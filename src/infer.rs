@@ -2484,6 +2484,15 @@ impl Cx {
         for f in &fields {
             typed.push(FieldDef { name: f.name.clone(), ty: self.field_ty(&generics, &args, &f.ty) });
         }
+        // `struct Guard<T, F: FnMut(&mut T)>`: what a closure given for F is passed.
+        for (g, a) in generics.iter().zip(&args) {
+            for b in &g.bounds {
+                if let Ty::Fn(_, _) = b {
+                    let f = self.field_ty(&generics, &args, b);
+                    self.unify(a, &f);
+                }
+            }
+        }
         Some(Ctor { ty, fields: typed, shape, variant })
     }
 
@@ -3578,12 +3587,16 @@ impl Cx {
     fn foreign_cmp(&mut self, a: &Ty, b: &Ty, name: &str) -> Option<Callee> {
         let a = self.shallow(&strip(&self.shallow(a)));
         let b = self.shallow(&strip(&self.shallow(b)));
-        if con_name(&a) == con_name(&b) || !self.known(&a) || !self.known(&b) {
+        let (fa, fb) = (self.resolved(&a), self.resolved(&b));
+        let alike = con_name(&a) == con_name(&b) && (fa == fb || has_var(&fa) || has_var(&fb) || !self.is_user(&con_name(&a)));
+        if alike || !self.known(&a) || !self.known(&b) {
             return None;
         }
         let ids = self.operator(&a, name);
         let id = ids.into_iter().find(|i| self.matches(&strip(&self.sigs[*i].params[0]), &b, &mut HashMap::new()))?;
-        Some(self.inst(id, Some(a), &Vec::new()).callee)
+        let i = self.inst(id, Some(a), &Vec::new());
+        self.unify(&strip(&i.params[0]), &b);
+        Some(i.callee)
     }
 
     // What is behind any references, a Box or an Arc being something by itself.
@@ -3971,7 +3984,14 @@ impl Cx {
             "Weak" if p.canon.contains(&"sync".to_string()) => "ArcWeak".to_string(),
             _ => name,
         };
-        let low = self.lower(&Ty::Con(name.clone(), p.owner_gens.clone()));
+        let mut gens = p.owner_gens.clone();
+        if gens.is_empty() {
+            // `CapacityError::new(x)`: in an expression, a parameter's default means nothing.
+            let n = self.aliases.get(&name).map(|a| a.generics.len()).or(self.structs.get(&name).map(|s| s.generics.len()));
+            let n = n.or(self.enums.get(&name).map(|e| e.generics.len())).unwrap_or(0);
+            gens = vec![con("_"); n];
+        }
+        let low = self.lower(&Ty::Con(name.clone(), gens));
         let t = self.holes(&low);
         if let Ty::Con(n, args) = &t {
             if args.is_empty() {

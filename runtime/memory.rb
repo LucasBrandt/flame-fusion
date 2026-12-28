@@ -965,7 +965,8 @@ module Rust
     # A bitwise copy of what is there.
     def read = wide? ? v : @type.copy(v)
     def write(x) = (self.v = x; nil)
-    def swap(x) = read.tap { self.v = x }
+    def swap(x, j = (one = true)) = one ? read.tap { self.v = x } : swap_elements(x, j)
+    def swap_elements(i, j) = (a, b = self[i], self[j]; self[i], self[j] = b, a; nil)
     def swap_with(o) = (a, b = read, o.read; self.v = b; o.v = a; nil)
     def ptr_mut = is_null ? None : Some[v]
     def ptr_mut_ref = is_null ? None : Some[cell]

@@ -471,6 +471,14 @@ impl Gen {
                     if !s.user || (s.generics.len() != s.n_impl && tr != "Hash") || !self.cx.matches(&s.self_ty, t, &mut map) {
                         continue;
                     }
+                    // `impl<A, B> PartialEq<Small<B>> for Small<A>`: Ruby's own `==` compares like with like.
+                    let own = s.generics.iter().all(|g| map.contains_key(g));
+                    if let (false, true, Some(rhs)) = (own, tr.starts_with("Partial"), s.trait_args.first()) {
+                        let rhs = subst(rhs, &map);
+                        if !self.cx.matches(&rhs, t, &mut map) {
+                            continue;
+                        }
+                    }
                     // `()` can also mean that inference never found out; it gets the benefit of the doubt.
                     let known = map.iter().filter(|(_, t)| **t != unit()).map(|(g, t)| (g.clone(), t.clone())).collect();
                     if self.cx.bounds_hold(&s.bounds, &known) {
@@ -913,7 +921,9 @@ impl Gen {
                         let own = self.own_args(*first);
                         let tail = if user || home.is_empty() { label(&own) } else { label(&format!("{} {}", self.instances[*first].self_args, own)) };
                         let mut name = format!("{}_{}", method_word(&self.instances[*first].base, &self.cx.sigs[self.instances[*first].callee.sig].name), tail);
-                        if tail.is_empty() || used.contains(&name) {
+                        if self.likes(*first) {
+                            name = self.instances[*first].base.clone();
+                        } else if tail.is_empty() || used.contains(&name) {
                             name = format!("{}_v{}", name.trim_end_matches('_'), k + 1);
                         }
                         used.push(name.clone());
@@ -944,6 +954,14 @@ impl Gen {
                 return;
             }
         }
+    }
+
+    // Whether this is the comparison of a type with itself, which Ruby's collections call by name.
+    fn likes(&self, i: usize) -> bool {
+        let c = &self.instances[i].callee;
+        let sig = &self.cx.sigs[c.sig];
+        let map: HashMap<String, Ty> = sig.generics.iter().cloned().zip(c.args.iter().cloned()).collect();
+        sig.trait_name.starts_with("Partial") && sig.params.first().map(|p| strip(&subst(p, &map)) == strip(&c.self_ty)).unwrap_or(false)
     }
 
     // The type arguments that belong to the function itself, not to its type.
