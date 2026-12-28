@@ -16,7 +16,7 @@ fn pointee(t: &Ty) -> Option<Ty> {
 
 impl Gen {
     pub fn exact_ty(&self, e: &Expr) -> Ty {
-        self.cx.exact(&self.cx.types[e.id])
+        unnamed(&self.cx.exact(&self.cx.types[e.id]))
     }
 
     // Do references to this type have to be cells, because somebody compares or prints addresses?
@@ -68,6 +68,7 @@ impl Gen {
 
     // `later`: something being defined points at this, so it cannot come first.
     fn type_const(&mut self, t: &Ty, later: bool) -> String {
+        let t = &unnamed(t);
         let shown = show(t);
         if let Some(name) = self.type_names.get(&shown) {
             return format!("Rust::T::{}", name);

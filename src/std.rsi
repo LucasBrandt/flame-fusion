@@ -1751,16 +1751,16 @@ impl panic {
     #[rb("$1")] fn AssertUnwindSafe<T>(x: T) -> T;
 }
 
-// Pin is erased, and these are what it adds. `Pin::new` is dealt with where Box is.
+// Pin is a mark like Box, and these are what it adds. `Pin::new` is dealt with where Box is.
 impl Pin {
-    #[rb("$1")] fn new_unchecked<P>(p: P) -> P;
-    #[rb("$1")] fn into_inner<P>(p: P) -> P;
-    #[rb("$1")] fn into_inner_unchecked<P>(p: P) -> P;
-    #[rb("$1")] fn get_ref<P>(p: P) -> P;
-    #[rb("$1")] fn get_mut<P>(p: P) -> P;
-    #[rb("$1")] fn get_unchecked_mut<P>(p: P) -> P;
-    #[rb("$1")] fn static_ref<P>(p: P) -> P;
-    #[rb("$1")] fn static_mut<P>(p: P) -> P;
+    #[rb("$1")] fn new_unchecked<P>(p: P) -> Pin<P>;
+    #[rb("$1")] fn into_inner<P>(p: Pin<P>) -> P;
+    #[rb("$1")] fn into_inner_unchecked<P>(p: Pin<P>) -> P;
+    #[rb("$1")] fn get_ref<P>(p: Pin<P>) -> P;
+    #[rb("$1")] fn get_mut<P>(p: Pin<P>) -> P;
+    #[rb("$1")] fn get_unchecked_mut<P>(p: Pin<P>) -> P;
+    #[rb("$1")] fn static_ref<P>(p: P) -> Pin<P>;
+    #[rb("$1")] fn static_mut<P>(p: P) -> Pin<P>;
     #[rb("Rust.map_pin($1)")] fn map_unchecked<T, U, F: Fn(&T) -> &U>(p: &T, f: F) -> &U;
     #[rb("Rust.map_pin($1)")] fn map_unchecked_mut<T, U, F: Fn(&mut T) -> &mut U>(p: &mut T, f: F) -> &mut U;
 }

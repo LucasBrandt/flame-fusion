@@ -467,6 +467,7 @@ impl Cx {
 
     // `t` with its marks on. The error says which type is not modelled.
     pub fn layout_of(&self, t: &Ty) -> Result<Layout, String> {
+        let t = &unnamed(t);
         let key = show(t);
         if let Some(l) = self.layouts.borrow().get(&key) {
             return Ok(l.clone());

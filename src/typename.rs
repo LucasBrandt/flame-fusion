@@ -12,6 +12,14 @@ pub struct Homes {
 }
 
 impl Homes {
+    // What std itself calls the types of src/std/*.rs; everything else keeps its name.
+    fn public<'a>(&'a self, name: &'a str) -> &'a str {
+        match self.paths.get(name) {
+            Some(p) if name.starts_with("std::") && p.starts_with("std::") => p,
+            _ => name,
+        }
+    }
+
     // The path in front of what a method of this impl declares, for an impl in module `here`.
     pub fn of_impl(&self, here: &str, trait_ty: Option<&Ty>, self_ty: &Ty, generics: &[String]) -> String {
         let map: HashMap<String, Ty> = generics.iter().map(|g| (g.clone(), con("_"))).collect();
@@ -31,43 +39,165 @@ impl Homes {
     }
 }
 
-fn std_home(name: &str) -> &str {
-    match name.trim_start_matches("std::") {
-        "String" => "alloc::string",
-        "Vec" => "alloc::vec",
-        "Rc" | "Weak" => "alloc::rcs::rc",
-        "Arc" | "ArcWeak" => "alloc::rcs::arc",
-        "Box" => "alloc::boxed",
-        "Mutex" => "std::sync::poison::mutex",
-        "RwLock" => "std::sync::poison::rwlock",
-        "Condvar" => "std::sync::poison::condvar",
-        "OnceLock" => "std::sync::once_lock",
-        "NonNull" => "core::ptr::non_null",
-        "MaybeUninit" => "core::mem::maybe_uninit",
-        "Cow" => "alloc::borrow",
-        "VecDeque" => "alloc::collections::vec_deque",
-        "LinkedList" => "alloc::collections::linked_list",
-        "BinaryHeap" => "alloc::collections::binary_heap",
-        "BTreeMap" => "alloc::collections::btree::map",
-        "BTreeSet" => "alloc::collections::btree::set",
-        "HashMap" => "std::collections::hash::map",
-        "HashSet" => "std::collections::hash::set",
-        "Option" => "core::option",
-        "Result" => "core::result",
-        "Ordering" | "Reverse" => "core::cmp",
-        "Cell" | "RefCell" | "UnsafeCell" => "core::cell",
-        "OnceCell" => "core::cell::once",
-        "Range" | "RangeFrom" | "RangeTo" | "RangeFull" | "RangeInclusive" | "RangeToInclusive" | "Bound" => "core::ops::range",
-        "ControlFlow" => "core::ops::control_flow",
-        "PhantomData" => "core::marker",
-        "ManuallyDrop" => "core::mem::manually_drop",
-        "Duration" => "core::time",
-        "Wrapping" => "core::num::wrapping",
-        "Saturating" => "core::num::saturating",
-        "NonZero" => "core::num::nonzero",
-        "ParseIntError" | "TryFromIntError" => "core::num::error",
-        "FmtError" => "core::fmt",
-        _ => "",
+// Where rustc's library declares what goes by these names here; some are told apart by the public
+// module. A quote after a name is for a lifetime. What is missing has no name: see `unknown`.
+#[rustfmt::skip]
+const HOMES: [(&str, &str); 123] = [
+    ("alloc::alloc", "Global"),
+    ("alloc::borrow", "Cow' ToOwned"),
+    ("alloc::boxed", "Box"),
+    ("alloc::collections", "TryReserveError"),
+    ("alloc::collections::binary_heap", "BinaryHeap"),
+    ("alloc::collections::btree::map", "BTreeMap"),
+    ("alloc::collections::btree::set", "BTreeSet"),
+    ("alloc::collections::linked_list", "LinkedList"),
+    ("alloc::collections::vec_deque", "VecDeque"),
+    ("alloc::ffi::c_str", "CString FromVecWithNulError IntoStringError NulError"),
+    ("alloc::io::buf_read", "BufRead"),
+    ("alloc::io::buffered", "IntoInnerError"),
+    ("alloc::io::buffered::bufreader", "BufReader"),
+    ("alloc::io::buffered::bufwriter", "BufWriter WriterPanicked"),
+    ("alloc::io::buffered::linewriter", "LineWriter"),
+    ("alloc::io::read", "Read"),
+    ("alloc::io::util", "io::Bytes io::Lines io::Split"),
+    ("alloc::rcs::arc", "Arc ArcWeak"),
+    ("alloc::rcs::rc", "Rc Weak"),
+    ("alloc::string", "FromUtf16Error FromUtf8Error String ToString"),
+    ("alloc::task", "Wake"),
+    ("alloc::vec", "Vec"),
+    ("core::alloc", "AllocError Allocator"),
+    ("core::alloc::global", "GlobalAlloc"),
+    ("core::alloc::layout", "Layout LayoutError"),
+    ("core::any", "Any TypeId"),
+    ("core::array", "TryFromSliceError"),
+    ("core::borrow", "Borrow BorrowMut"),
+    ("core::cell", "BorrowError BorrowMutError Cell RefCell UnsafeCell"),
+    ("core::cell::lazy", "LazyCell"),
+    ("core::cell::once", "OnceCell"),
+    ("core::char::convert", "CharTryFromError ParseCharError"),
+    ("core::clone", "Clone"),
+    ("core::cmp", "Eq Ord Ordering PartialEq PartialOrd Reverse"),
+    ("core::convert", "AsMut AsRef From Into TryFrom TryInto"),
+    ("core::default", "Default"),
+    ("core::error", "Error"),
+    ("core::ffi::c_str", "CStr FromBytesUntilNulError FromBytesWithNulError"),
+    ("core::fmt", "Alignment Arguments' Binary Debug Display FmtError Formatter' LowerExp LowerHex Octal Pointer UpperExp UpperHex fmt::Write"),
+    ("core::fmt::num_buffer", "NumBuffer"),
+    ("core::future::future", "Future"),
+    ("core::future::into_future", "IntoFuture"),
+    ("core::future::pending", "Pending"),
+    ("core::future::poll_fn", "PollFn"),
+    ("core::future::ready", "Ready"),
+    ("core::hash", "BuildHasher BuildHasherDefault Hash Hasher"),
+    ("core::io::cursor", "io::Cursor"),
+    ("core::io::error", "ErrorKind io::Error"),
+    ("core::io::io_slice", "IoSlice' IoSliceMut'"),
+    ("core::io::seek", "Seek SeekFrom"),
+    ("core::io::util", "Sink io::Chain io::Empty io::Repeat io::Take"),
+    ("core::io::write", "io::Write"),
+    ("core::iter::traits::accum", "Product Sum"),
+    ("core::iter::traits::collect", "Extend FromIterator IntoIterator"),
+    ("core::iter::traits::double_ended", "DoubleEndedIterator"),
+    ("core::iter::traits::exact_size", "ExactSizeIterator"),
+    ("core::iter::traits::iterator", "Iterator"),
+    ("core::marker", "Copy PhantomData PhantomPinned Send Sync Unpin"),
+    ("core::mem", "Discriminant"),
+    ("core::mem::drop_guard", "DropGuard"),
+    ("core::mem::manually_drop", "ManuallyDrop"),
+    ("core::mem::maybe_uninit", "MaybeUninit"),
+    ("core::net::ip_addr", "IpAddr Ipv4Addr Ipv6Addr"),
+    ("core::net::parser", "AddrParseError"),
+    ("core::net::socket_addr", "SocketAddr SocketAddrV4 SocketAddrV6"),
+    ("core::num", "FpCategory"),
+    ("core::num::error", "IntErrorKind ParseIntError TryFromIntError"),
+    ("core::num::float_parse", "ParseFloatError"),
+    ("core::num::nonzero", "NonZero"),
+    ("core::num::saturating", "Saturating"),
+    ("core::num::wrapping", "Wrapping"),
+    ("core::ops::arith", "Add AddAssign Div DivAssign Mul MulAssign Neg Rem RemAssign Sub SubAssign"),
+    ("core::ops::bit", "BitAnd BitOr BitXor Not Shl Shr"),
+    ("core::ops::control_flow", "ControlFlow"),
+    ("core::ops::deref", "Deref DerefMut"),
+    ("core::ops::drop", "Drop"),
+    ("core::ops::index", "Index IndexMut"),
+    ("core::ops::range", "Bound Range RangeBounds RangeFrom RangeFull RangeInclusive RangeTo RangeToInclusive"),
+    ("core::option", "Option"),
+    ("core::panic::location", "Location'"),
+    ("core::panic::unwind_safe", "AssertUnwindSafe RefUnwindSafe UnwindSafe"),
+    ("core::pin", "Pin"),
+    ("core::ptr::non_null", "NonNull"),
+    ("core::result", "Result"),
+    ("core::slice", "GetDisjointMutError"),
+    ("core::str::error", "ParseBoolError Utf8Error"),
+    ("core::str::traits", "FromStr"),
+    ("core::task::poll", "Poll"),
+    ("core::task::wake", "Context' RawWaker RawWakerVTable Waker"),
+    ("core::time", "Duration TryFromFloatSecsError"),
+    ("std::alloc", "System"),
+    ("std::backtrace", "Backtrace BacktraceStatus"),
+    ("std::collections::hash::map", "HashMap"),
+    ("std::collections::hash::set", "HashSet"),
+    ("std::env", "Args ArgsOs JoinPathsError SplitPaths' VarError Vars VarsOs"),
+    ("std::ffi::os_str", "OsStr OsString"),
+    ("std::fs", "DirBuilder DirEntry File FileTimes FileType Metadata OpenOptions Permissions ReadDir fs::TryLockError"),
+    ("std::hash::random", "DefaultHasher RandomState"),
+    ("std::io::pipe", "PipeReader PipeWriter"),
+    ("std::io::stdio", "Stderr StderrLock' Stdin StdinLock' Stdout StdoutLock'"),
+    ("std::net", "Shutdown"),
+    ("std::net::socket_addr", "ToSocketAddrs"),
+    ("std::net::tcp", "Incoming' TcpListener TcpStream"),
+    ("std::net::udp", "UdpSocket"),
+    ("std::panic", "PanicHookInfo'"),
+    ("std::path", "Ancestors' Component' Components' Path PathBuf Prefix' PrefixComponent' StripPrefixError path::Display' path::Iter'"),
+    ("std::process", "Child ChildStderr ChildStdin ChildStdout Command CommandArgs' CommandEnvs' ExitCode ExitStatus Output Stdio Termination"),
+    ("std::sync", "WaitTimeoutResult"),
+    ("std::sync::barrier", "Barrier BarrierWaitResult"),
+    ("std::sync::lazy_lock", "LazyLock"),
+    ("std::sync::mpsc", "Receiver RecvError RecvTimeoutError SendError Sender SyncSender TryRecvError TrySendError"),
+    ("std::sync::once", "Once OnceState"),
+    ("std::sync::once_lock", "OnceLock"),
+    ("std::sync::poison", "PoisonError sync::TryLockError"),
+    ("std::sync::poison::condvar", "Condvar"),
+    ("std::sync::poison::mutex", "Mutex"),
+    ("std::sync::poison::rwlock", "RwLock"),
+    ("std::thread::id", "ThreadId"),
+    ("std::thread::join_handle", "JoinHandle"),
+    ("std::thread::local", "AccessError LocalKey"),
+    ("std::thread::scoped", "Scope'' ScopedJoinHandle'"),
+    ("std::thread::thread", "Thread"),
+    ("std::time", "Instant SystemTime SystemTimeError"),
+];
+
+fn std_home(name: &str) -> &'static str {
+    find_home(name).map(|(home, _)| home).unwrap_or("")
+}
+
+// The module, and how many lifetimes the type has.
+fn find_home(name: &str) -> Option<(&'static str, usize)> {
+    let name = name.trim_start_matches("std::");
+    let last = &name[name.rfind("::").map(|i| i + 2).unwrap_or(0)..];
+    for wanted in [name, last] {
+        for (home, names) in &HOMES {
+            if let Some(found) = names.split(' ').find(|n| n.trim_end_matches('\'') == wanted) {
+                return Some((home, found.len() - wanted.len()));
+            }
+        }
+    }
+    None
+}
+
+// A type in here that rustc has a name for and Verneuil does not know it.
+pub fn unknown(t: &Ty, homes: &Homes) -> Option<String> {
+    match t {
+        Ty::Con(n, args) => {
+            let plain = ["tuple", "*ptr", "()", "!", "str", "bool", "char", "[]", "Vec", "Array"];
+            let own = homes.public(n.strip_prefix("dyn ").unwrap_or(n));
+            let named = plain.contains(&own) || own.starts_with('#') || own == "also" || crate::infer::is_int(own) || crate::infer::is_float(own);
+            if !named && !homes.paths.contains_key(own) && find_home(own).is_none() { Some(format!("`{}`", own)) } else { args.iter().find_map(|a| unknown(a, homes)) }
+        }
+        Ty::Ref(x) | Ty::RefMut(x) | Ty::Tag(_, x) => unknown(x, homes),
+        Ty::Fn(args, r) => args.iter().find_map(|a| unknown(a, homes)).or(unknown(r, homes)),
+        _ => None,
     }
 }
 
@@ -109,20 +239,25 @@ pub fn full_name(t: &Ty, homes: &Homes) -> String {
                 "Array" => return format!("[{}; {}]", full_name(&args[0], homes), full_name(&args[1], homes)),
                 _ => {}
             }
+            if n == "also" {
+                let more: Vec<String> = args[1..].iter().map(|a| format!(" + {}", full_name(a, homes))).collect();
+                return format!("{}{}", full_name(&args[0], homes), more.join(""));
+            }
             if let Some(count) = n.strip_prefix('#') {
                 return count.to_string();
             }
             let own = n.strip_prefix("dyn ").unwrap_or(n);
+            let own = homes.public(own);
             let home = std_home(own);
             let mut path = match homes.paths.get(own) {
                 Some(p) if home.is_empty() => p.clone(),
                 _ if home.is_empty() => own.to_string(),
-                _ => format!("{}::{}", home, if own == "FmtError" { "Error" } else { if own == "ArcWeak" { "Weak" } else { own.trim_start_matches("std::") } }),
+                _ => format!("{}::{}", home, if own == "FmtError" { "Error" } else { if own == "ArcWeak" { "Weak" } else { &own[own.rfind("::").map(|i| i + 2).unwrap_or(0)..] } }),
             };
-            if own.len() < n.len() {
+            if n.starts_with("dyn ") {
                 path = format!("dyn {}", path);
             }
-            let free = homes.lifetimes.get(own).copied().unwrap_or(if own == "Cow" { 1 } else { 0 });
+            let free = homes.lifetimes.get(own).copied().unwrap_or(find_home(own).map(|(_, n)| n).unwrap_or(0));
             let mut all = vec!["'_".to_string(); free];
             all.extend(args.iter().map(|a| full_name(a, homes)));
             if all.is_empty() { path } else { format!("{}<{}>", path, all.join(", ")) }

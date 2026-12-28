@@ -1,0 +1,17 @@
+box index
+2
+box index_mut
+box index_mut
+box index
+7 [1, 7, 9]
+index
+box index
+1 7
+index
+1
+box +=
+3 -7
+box index_mut
+[1, 7, 10]
+index
+7

@@ -47,6 +47,9 @@ pub struct Parser {
     pub prog: Program,
 }
 
+// The traits that say nothing about what a trait object does.
+const AUTO: [&str; 5] = ["Send", "Sync", "Unpin", "UnwindSafe", "RefUnwindSafe"];
+
 fn boxed(e: Expr) -> Box<Expr> {
     Box::new(e)
 }
@@ -1129,7 +1132,10 @@ impl Parser {
                 self_is_mut = is_mut && !by_ref;
                 if self.eat(":") {
                     // self: Box<Self>, Rc<Self>, Pin<&mut Self>...
-                    let t = self.ty();
+                    let t = match self.ty() {
+                        Ty::Con(n, args) if n == "Pin" && !args.is_empty() => args[0].clone(),
+                        t => t,
+                    };
                     match &t {
                         Ty::RefMut(_) => self_kind = SelfKind::Mut,
                         Ty::Ref(x) => {
@@ -1334,9 +1340,24 @@ impl Parser {
 
     // `dyn A + B`: what is inside the box is known by its first real trait.
     fn object(&mut self, bounds: Vec<Ty>, marked: bool) -> Ty {
-        if let Some(Ty::Con(name, _)) = bounds.iter().find(|b| matches!(b, Ty::Con(n, _) if n == "Send" || n == "Sync")) {
-            self.vague = name.clone();
+        // `dyn A + Send` is `dyn A` to everybody but type_name and TypeId.
+        let mut also: Vec<String> = Vec::new();
+        for b in &bounds {
+            match b {
+                Ty::Con(n, _) if AUTO.contains(&n.as_str()) && bounds.len() > 1 && !also.contains(n) => also.push(n.clone()),
+                _ => {}
+            }
         }
+        let real = bounds.iter().any(|b| !matches!(b, Ty::Con(n, _) if AUTO.contains(&n.as_str())));
+        let plain = self.plain_object(bounds, marked);
+        if also.is_empty() || !real {
+            return plain;
+        }
+        also.sort();
+        Ty::Con("also".to_string(), std::iter::once(plain).chain(also.iter().map(|a| con(a))).collect())
+    }
+
+    fn plain_object(&mut self, bounds: Vec<Ty>, marked: bool) -> Ty {
         let markers = ["Send", "Sync", "Unpin", "Copy", "Clone"];
         let iterators = ["Iterator", "IntoIterator", "DoubleEndedIterator", "ExactSizeIterator", "FusedIterator"];
         // Whichever of them says what the items are.
@@ -1346,6 +1367,7 @@ impl Parser {
         });
         for b in &bounds {
             match b {
+                Ty::Con(name, _) if AUTO.contains(&name.as_str()) => {}
                 Ty::Con(name, _) if markers.contains(&name.as_str()) => self.vague = name.clone(),
                 Ty::Con(name, _) if iterators.contains(&name.as_str()) => return con1("Iter", item.unwrap_or(con("_"))),
                 Ty::Con(name, args) if name == "Future" => {
@@ -1410,6 +1432,7 @@ impl Parser {
             return slice_of(t);
         }
         if self.eat("!") {
+            self.vague = "!".to_string();
             return Ty::Param("!".to_string());
         }
         if self.is("dyn") || self.is("impl") {
@@ -1496,10 +1519,7 @@ impl Parser {
         }
         match name.as_str() {
             "Box" if !args.is_empty() => return con1("Box", args.remove(0)),
-            "Pin" if !args.is_empty() => {
-                self.vague = "Pin".to_string();
-                return args.remove(0);
-            }
+            "Pin" if !args.is_empty() => return con1("Pin", args.remove(0)),
             // An allocator says nothing about the value.
             "Vec" if args.len() == 2 => args.truncate(1),
             "Weak" if !args.is_empty() && segs.contains(&"sync".to_string()) => return con1("ArcWeak", args.remove(0)),

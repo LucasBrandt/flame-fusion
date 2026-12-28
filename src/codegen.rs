@@ -8,7 +8,7 @@ use crate::layout::Layout;
 use crate::library::{is_lib, is_lib_line, is_plain, makers};
 use crate::names::*;
 use crate::places::{call_at, own_place, plain, Sites};
-use crate::typename::{full_name, unclear};
+use crate::typename::{full_name, unclear, unknown};
 use crate::program::{ConstJob, Instance, TypeUse, VTable};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -1027,7 +1027,7 @@ impl Gen {
     // It prints the type it stands for, so it has to know.
     fn phantom(&mut self, t: &Ty) -> String {
         let of = self.cx.exact(&payload(t)[0]);
-        if unclear(&of, true).is_some() {
+        if unclear(&of, true).is_some() || unknown(&of, &self.cx.homes).is_some() {
             return "Rust::PhantomData[nil]".to_string();
         }
         format!("Rust::PhantomData[\"{}\"]", full_name(&of, &self.cx.homes))
@@ -1882,10 +1882,17 @@ impl Gen {
 
     fn as_expected(&mut self, s: String, e: &Expr) -> String {
         let want = match self.cx.expect.get(&e.id) {
-            Some(t) => self.cx.exact(t),
+            Some(t) => unnamed(&self.cx.exact(t)),
             None => return s,
         };
         let have = self.exact_ty(e);
+        // Only `dyn Any` can tell that something is pinned.
+        let named = self.cx.exact(&self.cx.types[e.id]);
+        let pinned = if con_name(&strip(&want)) == "dyn Any" { if want == strip(&want) { Some(named) } else { behind(&named) } } else { None };
+        if let Some(t) = pinned.filter(|t| is_mark(t, "Pin")) {
+            let k = self.vtable(&t, "Any");
+            return format!("\u{5}{}\u{6}{}\u{7}", k, s);
+        }
         // What goes into a Box::new is wanted as what the Box is to hold.
         let inside = matches!(&want, Ty::Con(n, _) if n.starts_with("dyn "));
         if let (Some(a), Some(b)) = if inside { (Some(have.clone()), Some(want.clone())) } else { (behind(&have), behind(&want)) } {
@@ -4672,7 +4679,7 @@ impl Gen {
                 return format!("+{}", args[0]);
             }
             if sig.owner == "any" {
-                if let Some(what) = unclear(&c.args[0], true) {
+                if let Some(what) = unclear(&c.args[0], true).or(unknown(&c.args[0], &self.cx.homes)) {
                     die(line, &format!("Verneuil does not know what rustc calls {}", what));
                 }
                 return format!("\"{}\"", full_name(&c.args[0], &self.cx.homes));
@@ -5827,7 +5834,7 @@ impl Gen {
                     _ => false,
                 };
                 let inside = (opened || matches!(self.own_ty(recv), Ty::Ref(_) | Ty::RefMut(_))) && rname.starts_with("dyn ");
-                let own = match self.exact_ty(recv) {
+                let own = match self.cx.exact(&self.cx.types[recv.id]) {
                     Ty::Ref(x) | Ty::RefMut(x) => *x,
                     t => t,
                 };

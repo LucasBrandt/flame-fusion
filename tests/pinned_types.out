@@ -1,0 +1,11 @@
+core::pin::Pin<alloc::boxed::Box<i32>> dyn core::fmt::Debug + core::marker::Send
+alloc::boxed::Box<dyn pinned_types::Tr + core::marker::Send + core::marker::Sync>
+pinned_types::W<core::pin::Pin<&mut i32>>
+false false true
+true
+core::pin::Pin<alloc::boxed::Box<i32>>
+alloc::boxed::Box<dyn core::fmt::Debug + core::marker::Send>
+false
+core::pin::Pin<alloc::boxed::Box<i32>> pinned_types::G<alloc::boxed::Box<dyn core::any::Any + core::marker::Send>>
+false true
+true
