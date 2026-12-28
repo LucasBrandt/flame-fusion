@@ -984,6 +984,7 @@ impl Cx {
             ("Vec", "Array") if !is_borrow(&self.shallow(from)) => return self.shallow(from),
             (_, "Array") => "TryFromSliceError",
             (_, "NonZero") => "TryFromIntError",
+            ("Vec", "String") => "FromUtf8Error",
             ("char", "u8" | "u16") => "TryFromCharError",
             ("u8", "char") => "Infallible",
             (_, "char") => "CharTryFromError",
@@ -2581,7 +2582,10 @@ impl Cx {
                 return Some(if real == "f32" { con("f32") } else { con("f64") });
             }
         }
-        if real == "char" && (name == "MAX" || name == "MIN") {
+        if real == "char" && name.starts_with("MAX_LEN") {
+            return Some(con("usize"));
+        }
+        if real == "char" && ["MAX", "MIN", "REPLACEMENT_CHARACTER"].contains(&name) {
             return Some(con("char"));
         }
         let (key, t) = self.const_home(owner, name)?;

@@ -234,7 +234,7 @@ impl Int {
     #[rb("$0.v = $0.v.ascii_up")] fn make_ascii_uppercase(&mut self);
     #[rb("$0.v = $0.v.ascii_down")] fn make_ascii_lowercase(&mut self);
     #[rb("($0.ascii_down == %1.ascii_down)")] fn eq_ignore_ascii_case(&self, o: &Self) -> bool;
-    #[rb("Rust.escape_ascii([$0])")] fn escape_ascii(self) -> EscapeDefault;
+    #[rb("Rust.escape_ascii([$0])")] fn escape_ascii(self) -> Iter<u8>;
     #[rb("$0.utf8_boundary?")] fn is_utf8_char_boundary(self) -> bool;
     #[rb("Rust.parse_int($1, :$S, $2)")] fn from_str_radix(s: &str, radix: u32) -> Result<Self, ParseIntError>;
     fn max_value() -> Self;
@@ -321,6 +321,14 @@ impl Float {
     #[rb("$1.to_f")] fn from<U>(x: U) -> Self;
 }
 
+impl bool {
+    #[rb("Rust.then($0)")] fn then<T, F: Fn() -> T>(self, f: F) -> Option<T>;
+    #[rb("Rust.then_some($0, $1)")] fn then_some<T>(self, x: T) -> Option<T>;
+    #[rb("Rust.ok_or($0, $1)")] fn ok_or<E>(self, e: E) -> Result<(), E>;
+    #[rb("Rust.ok_or_else($0)")] fn ok_or_else<E, F: Fn() -> E>(self, f: F) -> Result<(), E>;
+    #[rb("$0.v = !$0.v")] fn toggle(&mut self);
+}
+
 impl f64 {
     fn to_bits(self) -> u64;
     #[rb("[$1].pack(\"Q\").unpack1(\"D\")")] fn from_bits(n: u64) -> f64;
@@ -392,8 +400,8 @@ impl char {
     #[rb("$0.escape_iter(:default)")] fn escape_default(self) -> Iter<char>;
     #[rb("$0.escape_iter(:unicode)")] fn escape_unicode(self) -> Iter<char>;
     #[rb("($0.ord > 0xFFFF ? 2 : 1)")] fn len_utf16(self) -> usize;
-    #[rb("$0.name.dup")] fn encode_utf8(self, b: &mut Vec<u8>) -> &mut str;
-    #[rb("$0.name.utf16")] fn encode_utf16(self, b: &mut Vec<u16>) -> &mut Vec<u16>;
+    fn encode_utf8(self, b: &mut Vec<u8>) -> &mut str;
+    fn encode_utf16(self, b: &mut Vec<u16>) -> &mut Vec<u16>;
     #[rb("($0.name.casecmp($1.name) == 0)")] fn eq_ignore_ascii_case(&self, o: &char) -> bool;
     #[rb("$0.v = $0.v.name.upcase(:ascii).to_sym")] fn make_ascii_uppercase(&mut self);
     #[rb("$0.v = $0.v.name.downcase(:ascii).to_sym")] fn make_ascii_lowercase(&mut self);

@@ -1940,6 +1940,9 @@ impl Gen {
             let owned = con_name(&payload(out)[1]) != "TryFromSliceError";
             return format!("Rust.to_array({}, {}{})", s, &con_name(&payload(&strip(&to))[1])[1..], if owned { ", slice: false" } else { "" });
         }
+        if name == "String" && con_name(from) == "Vec" {
+            return format!("Rust.from_utf8({}, owned: true)", s);
+        }
         if is_int(&name) || name == "char" {
             return format!("Rust.try_int({}, :{})", s, name);
         }
@@ -2672,6 +2675,9 @@ impl Gen {
             }
         }
         match (real.as_str(), last.as_str()) {
+            ("char", "MAX_LEN_UTF8") => return "4".to_string(),
+            ("char", "MAX_LEN_UTF16") => return "2".to_string(),
+            ("char", "REPLACEMENT_CHARACTER") => return ":\"\u{FFFD}\"".to_string(),
             ("char", "MIN") => return ":\"\\0\"".to_string(),
             ("char", "MAX") => return ":\"\\u{10FFFF}\"".to_string(),
             _ => {}
@@ -3444,10 +3450,12 @@ pub fn float_const(single: bool, name: &str) -> &'static str {
     }
 }
 
-// A literal argument rules out the awkward cases some integer methods have to check for.
+// A simple argument makes for simpler Ruby: evaluating it early does no harm, and a literal
+// rules out the awkward cases some integer methods have to check for.
 fn with_literal(sig: &Sig, arg: &str) -> String {
     let known = sig.owner == "Int" && is_digits(arg) && arg.len() < 3 && arg != "0";
     match sig.name.as_str() {
+        "then_some" if is_digits(arg) => "($0 ? Some[$1] : None)",
         "pow" if known => "($0 ** $1).$S",
         "rem_euclid" | "wrapping_rem_euclid" if known => "($0 % $1)",
         "div_euclid" if known => "$0.div($1)",

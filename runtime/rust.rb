@@ -1230,6 +1230,8 @@ module Rust
     def to_rc = Rc.new(to_a)
     def to_unit = each {}
     def iter = self
+    # The escaping and case-changing iterators can be printed, which shows what is left of them.
+    def to_s = deep_dup.to_a.map { |x| x.is_a?(::Integer) ? x.chr : x.name }.join
     def deep_dup = (items = to_a; again = Iter.of(items); @pull = again.method(:pull).to_proc; @back = -> { again.pull_back }; @size_left = -> { again.left }; @source = nil; Iter.of(items.deep_dup))
 
     def release
@@ -2457,6 +2459,9 @@ module Rust
     def min(a, b) = (a <=> b) > 0 ? b : a
     def deref(x) = x.is_a?(Cellular) ? x.v : x
     def assign(r, x) = r.is_a?(Cellular) ? r.v = x : r.replace(x)
+    def then_some(cond, x) = cond ? Some[x] : None
+    def ok_or(ok, e) = ok ? Ok[nil] : Err[e]
+    def ok_or_else(ok) = ok ? Ok[nil] : Err[yield]
     def then(cond) = cond ? Some[yield] : None
     def holds?(ordering, op) = ordering.some? && ordering.unwrap.discr.public_send(op, 0)
     def ordered?(a, op, b) = (c = a <=> b) ? c.public_send(op, 0) : false
@@ -2601,21 +2606,36 @@ module Rust
       Ok[n]
     end
 
-    def parse_float(s)
-      return Ok[s.to_f] if s.match?(/\A[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?\z/i)
-      case s.downcase
-      when "inf", "+inf", "infinity" then return Ok[Float::INFINITY]
-      when "-inf", "-infinity" then return Ok[-Float::INFINITY]
-      when "nan" then return Ok[Float::NAN]
+    def parse_float(s, single = false)
+      if s.match?(/\A[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?\z/i)
+        x = s.count("0-9") < 16 ? s.to_f : exact_float(s, single ? 24 : 53)
+        return Ok[single ? x.f32 : x]
       end
-      Err[ParseFloatError[kind: s.empty? ? FloatErrorKind::Empty : FloatErrorKind::Invalid]]
+      x = case s
+          when /\A\+?inf(inity)?\z/i then Float::INFINITY
+          when /\A-inf(inity)?\z/i then -Float::INFINITY
+          when /\A[+-]?nan\z/i then Float::NAN
+          else return Err[ParseFloatError[kind: s.empty? ? FloatErrorKind::Empty : FloatErrorKind::Invalid]]
+          end
+      Ok[single ? x.f32 : x]
+    end
+
+    # Any number of digits, rounded once.
+    def exact_float(s, bits)
+      mant, exp = s.downcase.split("e")
+      return s.to_f if exp && exp.to_i.abs > 5000 + s.size
+      whole, frac = mant.split(".")
+      places = frac.to_s.size
+      r = "#{whole}#{frac}".to_i.abs * 10.to_r**(exp.to_i - places)
+      x = r.zero? ? 0.0 : round_ratio(r, bits)
+      s.start_with?("-") ? -x : x
     end
 
     # ---- chars and strings ----
 
     def char(n) = n.is_a?(Symbol) ? n : [n].pack("U").to_sym
     def char_from_u32(n) = n > 0x10FFFF || (0xD800..0xDFFF).cover?(n) ? None : Some[char(n)]
-    def char_from_digit(n, radix) = n < radix ? Some[n.to_s(36).to_sym] : None
+    def char_from_digit(n, radix) = radix > 36 ? raise(Panic, "from_digit: radix is too high (maximum 36)") : n < radix ? Some[n.to_s(36).to_sym] : None
     def string(x) = x.is_a?(::String) ? x.dup : (x.is_a?(Rc) ? string(x.v) : display(x))
 
     def from_utf8(bytes, owned: false)
@@ -2745,6 +2765,13 @@ module Rust
       end
     end
 
+
+    # The bytes of what {u8,[u8]}::escape_ascii prints.
+    def escape_ascii(bytes)
+      Iter.of(bytes.flat_map { |b| (ESCAPES[b] || (b.between?(32, 126) ? b.chr : format("\\x%02x", b))).bytes })
+    end
+    ESCAPES = { 9 => "\\t", 10 => "\\n", 13 => "\\r", 34 => "\\\"", 39 => "\\'", 92 => "\\\\" }.freeze
+
     def escape(c)
       case c
       when "\n" then "\\n"
@@ -2809,7 +2836,7 @@ module Rust
     end
 
     def pad_num(s, prefix, opts)
-      s = "+#{s}" if opts[:plus] && !s.start_with?("-")
+      s = "+#{s}" if opts[:plus] && !s.start_with?("-") && s != "NaN"
       sign = s[/\A[+-]/] || ""
       body = s.delete_prefix(sign)
       return "#{sign}#{prefix}#{body.rjust(opts[:width] - sign.size - prefix.size, "0")}" if opts[:zero] && opts[:width]
@@ -3025,9 +3052,20 @@ class Symbol
   def is_digit(radix) = to_digit(radix).some?
 
   def to_digit(radix)
+    raise Rust::Panic, "to_digit: invalid radix -- radix must be in the range 2 to 36 inclusive" unless radix.between?(2, 36)
     return None unless ascii_alphanumeric?
     n = name.to_i(36)
     n < radix ? Some[n] : None
+  end
+
+  def encode_utf8(buf) = +fill(buf, name.bytes, "UTF-8").to_a.pack("C*").force_encoding("UTF-8")
+  def encode_utf16(buf) = fill(buf, name.utf16, "UTF-16")
+
+  # Writes the units to the front of the caller's buffer.
+  def fill(buf, units, what)
+    raise Rust::Panic, "encode_#{what.downcase.delete("-")}: need #{units.size} units to encode U+#{ord.to_s(16)}, but the buffer has just #{buf.size}" if units.size > buf.size
+    units.each_with_index { |u, i| buf[i] = u }
+    Rust::Slice.new(buf, 0, units.size)
   end
 end
 
@@ -3515,7 +3553,7 @@ class String
   def parse(type)
     case type
     when :f64 then Rust.parse_float(self)
-    when :f32 then Rust.parse_float(self).map(&:f32)
+    when :f32 then Rust.parse_float(self, true)
     when :String, :str then Ok[dup]
     when :char then size == 1 ? Ok[to_sym] : Err[Rust::ParseCharError[kind: empty? ? Rust::CharErrorKind::EmptyString : Rust::CharErrorKind::TooManyChars]]
     when :bool

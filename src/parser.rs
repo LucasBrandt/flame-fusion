@@ -1703,7 +1703,7 @@ impl Parser {
                 self.no_struct = saved;
                 return match name {
                     "line" | "column" => self.mk(line, ExprKind::Int(line.to_string(), "u32".to_string())),
-                    "cfg" => self.mk(line, ExprKind::Bool(text == "debug_assertions")),
+                    "cfg" => self.mk(line, ExprKind::Bool(["debug_assertions", "unix", "target_endian = \"little\"", "target_pointer_width = \"64\""].contains(&text.as_str()))),
                     "stringify" => self.mk(line, ExprKind::Str(text)),
                     _ => self.mk(line, ExprKind::Str("main".to_string())),
                 };
