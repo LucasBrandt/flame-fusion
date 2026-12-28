@@ -1,0 +1,80 @@
+n0
+args: f d0 d2 d1 false
+args2: f d2 d0 d1 false
+moved: f d0 d8 d7 false
+tuple: ok d1 d2 d0 false
+array: ok d1 d0 false
+vec: ok d1 d0 false
+struct: ok4 d1 d0 d3 false
+base: ok1 d1 d0 d3 d2 false
+enum: 1 d1 d0 false
+enum2: 1 d0 d1 false
+recv: d0 d1 false
+recvref: d0 d1 false
+add: d0 d1 d1 false
+add3: d2 d1 d0 d3 d3 d3 d6 false
+nested: d0 d2 f d3 d22 d1 false
+push: d4 d6 d5 d1 d0 false
+temp: d0 d2 d1 false
+some: d1 d0 false
+box: d1 d0 false
+block: d2 d1 d0 false
+closure: d0 d1 false
+macro:D(1) D(0)
+ d0 d1 false
+eq: d0 d1 true
+loop: it d0 d9 d1 it d2 d9 false
+break: d1 d5 false
+match: d1 d2 false
+div: d1 true
+idx: d1 false
+unwrap: d1 false
+map: d0 d1 d0 false
+amap: d1 d2 d3 d11 d0 d13 false
+afrom: d0 d1 d0 false
+fold: d0 d1 d2 d0 false
+assign: d1 0 d0 false
+field: d1 0 d0 d2 false
+ret: d1 d8 d9 false
+opas: d1 d3 d2 false
+n1
+args: d2 d1 true
+args2: d1 true
+moved: d8 d7 true
+tuple: d2 d1 true
+array: d1 true
+vec: d1 true
+struct: d1 d3 true
+base: d1 d2 d3 true
+enum: d1 true
+enum2: d1 true
+recv: d1 true
+recvref: d1 true
+add: d1 true
+add3: d2 d1 d3 true
+nested: d2 d1 true
+push: d1 true
+temp: d2 d1 true
+some: d1 true
+box: d1 true
+block: d2 d1 true
+closure: d1 true
+macro: d1 true
+eq: d1 true
+loop: it d0 d9 d1 it d2 d9 false
+break: d1 d5 false
+match: d1 true
+div: d1 false
+idx: d1 true
+unwrap: d1 true
+map: d0 d1 true
+amap: d1 d2 d11 d3 true
+afrom: d0 d1 true
+fold: d0 d1 d2 true
+assign: d1 true
+field: d1 d2 true
+ret: d1 d2 false
+opas: d3 d1 d2 true
+ f d2 d50 d1 d50 d1Some(53) None
+ got3 d1 d2 d1true
+ d3 d2 d1false

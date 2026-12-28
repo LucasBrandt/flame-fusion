@@ -1025,7 +1025,7 @@ module Rust
     def use_up(&)
       fold_each(&)
       release
-    rescue Panic
+    rescue StandardError
       release
       raise
     end
@@ -1036,7 +1036,7 @@ module Rust
       trusted? ? fold_each { |x| out << x } : each { |x| out << x }
       release
       out
-    rescue Panic
+    rescue StandardError
       out.each { |x| toss(x) }
       release
       raise
@@ -4945,6 +4945,17 @@ module Rust
       new
     end
 
+    # `list[i] = x`, for an x that is dropped if there is no such place.
+    def trade_in(list, i, x, get = :fetch, set = :set)
+      old = begin
+        list.public_send(get, i)
+      rescue StandardError
+        drop(x)
+        raise
+      end
+      list.public_send(set, i, swap_in(x, old))
+    end
+
     def reset(cell, x, parts = true)
       old = cell.v
       cell.v = x
@@ -4963,6 +4974,9 @@ module Rust
       yield
       x
     end
+
+    # A function without a result, where its result goes somewhere.
+    def hollow(f) = ->(*args) { (f.(*args); nil) }
 
     # Hands a closure to something that uses it up.
     def using(f)

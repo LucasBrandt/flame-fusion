@@ -1,0 +1,39 @@
+v[i(1)] = x(5);: x5 i1
+v[i(1)] += x(5);: x5 i1
+a[i(0)] = x(9);: x9 i0
+a[i(0)] *= x(2);: x2 i0
+w[i(1)] = d(9);: n9 i1 d2
+q[i(1)] = d(4);: n4 i1 d8
+vv[i(1)][i(0)] = x(8);: x8 i1 i0
+vv[i(1)][i(0)] -= x(1);: x1 i1 i0
+r(&mut v)[i(2)] = x(3);: x3 r i2
+r(&mut v)[i(2)] += x(3);: x3 r i2
+g(&mut s).a = x(4);: x4 g
+g(&mut s).a += x(4);: x4 g
+g(&mut s).d = d(11);: n11 g d5
+g(&mut s).v[i(0)] = x(2): x2 g i0
+g(&mut s).v[i(0)] += x(2: x2 g i0
+g(&mut s).t.1 = d(12);: n12 g d6
+*m.get_mut(&x(1)).unwrap: x2 x1
+*m.entry(x(1)).or_insert: x4 x1 x3
+*bm.get_mut(&x(1)).unwra: n20 x1 d1
+st[i(0)] = x(3).to_strin: x3 i0
+st[i(0)] += &x(3).to_str: i0 x3
+o[i(0)] = Some(x(2));: x2 i0
+*b = d(3);: n3 d1
+b.0 = x(2);: x2
+ d9 1 [D(1), D(40), D(3)]
+2 [1, 10, 7]
+[1, 50, 7] 1
+e[i(1)][i(1)] = x(7);: x7 i1 i1
+[[0, 0], [0, 7]] [18, 2, 3] [[1, 2], [7, 4]] ["33"] [Some(2)] 8 [4, 2] {1: 6}
+4
+20
+[3, 3]
+xy
+26
+5
+[3, 3, 6]
+(6, 0, 0)
+2
+3 100
