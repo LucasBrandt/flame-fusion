@@ -1,4 +1,4 @@
-# 3161 of 3270 pass, 103 rejected, 6 wrong
+# 3200 of 3270 pass, 64 rejected, 6 wrong
 alloc/src/boxed.rs:522 reject: error: cannot find `Box::new_in`, or Verneuil has not learned it yet
 alloc/src/boxed.rs:755 reject: error: cannot find `Box::take`, or Verneuil has not learned it yet
 alloc/src/boxed.rs:788 reject: error: cannot find `Box::map`, or Verneuil has not learned it yet
@@ -11,27 +11,6 @@ alloc/src/boxed.rs:1852 reject: error: cannot find `Box::new_in`, or Verneuil ha
 alloc/src/boxed.rs:1861 reject: error: cannot find `Box::new_in`, or Verneuil has not learned it yet
 alloc/src/boxed/convert.rs:205 wrong: exit 101: thread 'main' panicked: | assertion `left == right` failed | left: [104, 101, 108, 108, 111] | right: "hello"
 alloc/src/collections/vec_deque/mod.rs:4089 wrong: exit 101: thread 'main' panicked: | assertion `left == right` failed | left: 0x600000010000 | right: 0x600000010410
-alloc/src/ffi/c_str.rs:126 reject: error: cannot find `CString::new`, or Verneuil has not learned it yet
-alloc/src/ffi/c_str.rs:151 reject: error: cannot find `CString::from_vec_with_nul`, or Verneuil has not learned it yet
-alloc/src/ffi/c_str.rs:171 reject: error: cannot find `CString::from_vec_with_nul`, or Verneuil has not learned it yet
-alloc/src/ffi/c_str.rs:197 reject: error: cannot find `CString::from_vec_with_nul`, or Verneuil has not learned it yet
-alloc/src/ffi/c_str.rs:333 reject: error: cannot find `CString::from_vec_unchecked`, or Verneuil has not learned it yet
-alloc/src/ffi/c_str.rs:439 reject: error: cannot find `CString::from`, or Verneuil has not learned it yet
-alloc/src/ffi/c_str.rs:469 reject: error: cannot find `CString::new`, or Verneuil has not learned it yet
-alloc/src/ffi/c_str.rs:498 reject: error: cannot find `CString::from`, or Verneuil has not learned it yet
-alloc/src/ffi/c_str.rs:519 reject: error: cannot find `CString::from`, or Verneuil has not learned it yet
-alloc/src/ffi/c_str.rs:541 reject: error: cannot find `CString::from`, or Verneuil has not learned it yet
-alloc/src/ffi/c_str.rs:561 reject: error: cannot find `CString::from`, or Verneuil has not learned it yet
-alloc/src/ffi/c_str.rs:579 reject: error: cannot find `CString::from`, or Verneuil has not learned it yet
-alloc/src/ffi/c_str.rs:600 reject: error: no method `into_boxed_c_str` on `String`, or Verneuil has not learned it yet
-alloc/src/ffi/c_str.rs:634 reject: error: cannot find `CString::from_vec_with_nul_unchecked`, or Verneuil has not learned it yet
-alloc/src/ffi/c_str.rs:668 reject: error: cannot find `CString::from_vec_with_nul`, or Verneuil has not learned it yet
-alloc/src/ffi/c_str.rs:679 reject: error: cannot find `CString::from_vec_with_nul`, or Verneuil has not learned it yet
-alloc/src/ffi/c_str.rs:1006 reject: error: cannot find `CString::new`, or Verneuil has not learned it yet
-alloc/src/ffi/c_str.rs:1026 reject: error: cannot find `CString::new`, or Verneuil has not learned it yet
-alloc/src/ffi/c_str.rs:1194 reject: error: no method `to_string_lossy` on `&str`, or Verneuil has not learned it yet
-alloc/src/ffi/c_str.rs:1202 reject: error: no method `to_string_lossy` on `&str`, or Verneuil has not learned it yet
-alloc/src/ffi/c_str.rs:1222 reject: error: no method `into_c_string` on `CStr`, or Verneuil has not learned it yet
 alloc/src/string.rs:272 reject: error: no method `into_raw_parts` on `String`, or Verneuil has not learned it yet
 alloc/src/string.rs:955 reject: error: no method `into_raw_parts` on `String`, or Verneuil has not learned it yet
 alloc/src/string.rs:994 reject: error: no method `into_raw_parts` on `String`, or Verneuil has not learned it yet
@@ -52,24 +31,6 @@ alloc/src/vec/mod.rs:1305 reject: error: cannot find `Vec::new_in`, or Verneuil 
 core/src/alloc/mod.rs:62 reject: error: no method `deallocate` on `System`, or Verneuil has not learned it yet
 core/src/alloc/mod.rs:515 reject: error: a global allocator would have to see every allocation, but Ruby makes them its own way
 core/src/any.rs:672 reject: error: Verneuil does not keep the lifetimes that tell such function types apart
-core/src/ffi/c_str.rs:42 reject: error: cannot find `CStr::from_ptr`, or Verneuil has not learned it yet
-core/src/ffi/c_str.rs:58 reject: error: no method `as_ptr` on `&CStr`, or Verneuil has not learned it yet
-core/src/ffi/c_str.rs:73 reject: error: cannot find `CStr::from_ptr`, or Verneuil has not learned it yet
-core/src/ffi/c_str.rs:122 reject: error: cannot find `CStr::from_bytes_with_nul`, or Verneuil has not learned it yet
-core/src/ffi/c_str.rs:226 reject: error: cannot find `CStr::from_ptr`, or Verneuil has not learned it yet
-core/src/ffi/c_str.rs:239 reject: error: cannot find `CStr::from_ptr`, or Verneuil has not learned it yet
-core/src/ffi/c_str.rs:289 reject: error: cannot find `CStr::from_bytes_until_nul`, or Verneuil has not learned it yet
-core/src/ffi/c_str.rs:333 reject: error: cannot find `CStr::from_bytes_with_nul`, or Verneuil has not learned it yet
-core/src/ffi/c_str.rs:342 reject: error: cannot find `CStr::from_bytes_with_nul`, or Verneuil has not learned it yet
-core/src/ffi/c_str.rs:351 reject: error: cannot find `CStr::from_bytes_with_nul`, or Verneuil has not learned it yet
-core/src/ffi/c_str.rs:383 reject: error: cannot find `CStr::from_bytes_with_nul_unchecked`, or Verneuil has not learned it yet
-core/src/ffi/c_str.rs:477 reject: error: cannot find `CString::new`, or Verneuil has not learned it yet
-core/src/ffi/c_str.rs:513 reject: error: no method `count_bytes` on `&str`, or Verneuil has not learned it yet
-core/src/ffi/c_str.rs:556 reject: error: no method `to_bytes` on `&str`, or Verneuil has not learned it yet
-core/src/ffi/c_str.rs:582 reject: error: no method `to_bytes_with_nul` on `&str`, or Verneuil has not learned it yet
-core/src/ffi/c_str.rs:629 reject: error: no method `to_str` on `&str`, or Verneuil has not learned it yet
-core/src/ffi/c_str.rs:652 reject: error: no method `display` on `&str`, or Verneuil has not learned it yet
-core/src/ffi/c_str.rs:870 reject: error: no method `display` on `&str`, or Verneuil has not learned it yet
 core/src/ffi/va_list.rs:187 reject: error: expected identifier, found `...`
 core/src/fmt/num.rs:776 reject: error: cannot find `NumBuffer::new`, or Verneuil has not learned it yet
 core/src/fmt/num.rs:814 reject: error: cannot find `NumBuffer::new`, or Verneuil has not learned it yet

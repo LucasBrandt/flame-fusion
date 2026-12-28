@@ -182,3 +182,354 @@ impl fmt::Write for OsString {
 }
 
 use std::path::PathBuf;
+
+// ---- C strings ----
+
+// The bytes, with the nul that ends them. A CStr is a view of them, so making one costs nothing
+// and it starts at the same address.
+#[cfg(low)]
+#[derive(PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct CStr {
+    all: &'static [u8],
+}
+
+#[cfg(low)]
+#[derive(PartialEq, Eq, Hash, PartialOrd, Ord, Clone)]
+pub struct CString {
+    inner: Vec<u8>,
+}
+
+#[cfg(low)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FromBytesWithNulError {
+    InteriorNul { position: usize },
+    NotNulTerminated,
+}
+
+#[cfg(low)]
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct FromBytesUntilNulError(());
+
+#[cfg(low)]
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct NulError(usize, Vec<u8>);
+
+#[cfg(low)]
+#[derive(Clone, PartialEq, Eq, Debug)]
+enum FromBytesWithNulErrorKind {
+    InteriorNul(usize),
+    NotNulTerminated,
+}
+
+#[cfg(low)]
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct FromVecWithNulError {
+    error_kind: FromBytesWithNulErrorKind,
+    bytes: Vec<u8>,
+}
+
+#[cfg(low)]
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct IntoStringError {
+    inner: CString,
+    error: std::str::Utf8Error,
+}
+
+#[cfg(low)]
+impl CStr {
+    pub fn literal(all: &[u8]) -> &CStr {
+        &CStr { all }
+    }
+
+    pub unsafe fn from_ptr<'a>(p: *const c_char) -> &'a CStr {
+        let p = p as *const u8;
+        let mut n = 0;
+        while *p.add(n) != 0 {
+            n += 1;
+        }
+        &CStr { all: std::slice::from_raw_parts(p, n + 1) }
+    }
+
+    pub fn from_bytes_with_nul(bytes: &[u8]) -> Result<&CStr, FromBytesWithNulError> {
+        match bytes.iter().position(|b| *b == 0) {
+            Some(at) if at + 1 == bytes.len() => Ok(&CStr { all: bytes }),
+            Some(position) => Err(FromBytesWithNulError::InteriorNul { position }),
+            None => Err(FromBytesWithNulError::NotNulTerminated),
+        }
+    }
+
+    pub fn from_bytes_until_nul(bytes: &[u8]) -> Result<&CStr, FromBytesUntilNulError> {
+        match bytes.iter().position(|b| *b == 0) {
+            Some(at) => Ok(&CStr { all: &bytes[..at + 1] }),
+            None => Err(FromBytesUntilNulError(())),
+        }
+    }
+
+    pub unsafe fn from_bytes_with_nul_unchecked(bytes: &[u8]) -> &CStr {
+        &CStr { all: bytes }
+    }
+
+    pub fn as_ptr(&self) -> *const c_char {
+        self.all.as_ptr() as *const c_char
+    }
+
+    pub fn count_bytes(&self) -> usize {
+        self.all.len() - 1
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.all.len() == 1
+    }
+
+    pub fn to_bytes(&self) -> &[u8] {
+        &self.all[..self.all.len() - 1]
+    }
+
+    pub fn to_bytes_with_nul(&self) -> &[u8] {
+        self.all
+    }
+
+    pub fn bytes(&self) -> std::vec::IntoIter<u8> {
+        self.to_bytes().to_vec().into_iter()
+    }
+
+    pub fn to_str(&self) -> Result<&str, std::str::Utf8Error> {
+        std::str::from_utf8(self.to_bytes())
+    }
+
+    pub fn to_string_lossy(&self) -> Cow<'_, str> {
+        String::from_utf8_lossy(self.to_bytes())
+    }
+
+    pub fn display(&self) -> String {
+        String::from_utf8_lossy(self.to_bytes()).into_owned()
+    }
+
+    pub fn to_owned(&self) -> CString {
+        CString { inner: self.all.to_vec() }
+    }
+
+    pub fn into_c_string(self) -> CString {
+        CString { inner: self.all.to_vec() }
+    }
+}
+
+#[cfg(low)]
+fn show_c(bytes: &[u8], f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    f.write_str("\"")?;
+    for b in bytes {
+        write!(f, "{}", std::ascii::escape_default(*b))?;
+    }
+    f.write_str("\"")
+}
+
+#[cfg(low)]
+impl fmt::Debug for CStr {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        show_c(self.to_bytes(), f)
+    }
+}
+
+#[cfg(low)]
+impl CString {
+    pub fn new<T: Into<Vec<u8>>>(t: T) -> Result<CString, NulError> {
+        let mut inner: Vec<u8> = t.into();
+        match inner.iter().position(|b| *b == 0) {
+            Some(at) => Err(NulError(at, inner)),
+            None => {
+                inner.push(0);
+                Ok(CString { inner })
+            }
+        }
+    }
+
+    pub unsafe fn from_vec_unchecked(v: Vec<u8>) -> CString {
+        let mut inner = v;
+        inner.push(0);
+        CString { inner }
+    }
+
+    pub unsafe fn from_vec_with_nul_unchecked(v: Vec<u8>) -> CString {
+        CString { inner: v }
+    }
+
+    pub fn from_vec_with_nul(v: Vec<u8>) -> Result<CString, FromVecWithNulError> {
+        match v.iter().position(|b| *b == 0) {
+            Some(at) if at + 1 == v.len() => Ok(CString { inner: v }),
+            Some(at) => Err(FromVecWithNulError { error_kind: FromBytesWithNulErrorKind::InteriorNul(at), bytes: v }),
+            None => Err(FromVecWithNulError { error_kind: FromBytesWithNulErrorKind::NotNulTerminated, bytes: v }),
+        }
+    }
+
+    pub fn into_raw(self) -> *mut c_char {
+        let mut v = std::mem::ManuallyDrop::new(self.inner);
+        v.as_mut_ptr() as *mut c_char
+    }
+
+    pub unsafe fn from_raw(p: *mut c_char) -> CString {
+        let p = p as *mut u8;
+        let mut n = 0;
+        while *p.add(n) != 0 {
+            n += 1;
+        }
+        CString { inner: Vec::from_raw_parts(p, n + 1, n + 1) }
+    }
+
+    pub fn into_string(self) -> Result<String, IntoStringError> {
+        match String::from_utf8(self.as_bytes().to_vec()) {
+            Ok(s) => Ok(s),
+            Err(e) => Err(IntoStringError { error: e.utf8_error(), inner: self }),
+        }
+    }
+
+    pub fn into_bytes(self) -> Vec<u8> {
+        let mut v = self.inner;
+        v.pop();
+        v
+    }
+
+    pub fn into_bytes_with_nul(self) -> Vec<u8> {
+        self.inner
+    }
+
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.inner[..self.inner.len() - 1]
+    }
+
+    pub fn as_bytes_with_nul(&self) -> &[u8] {
+        &self.inner
+    }
+
+    pub fn as_c_str(&self) -> &CStr {
+        &CStr { all: &self.inner }
+    }
+
+    pub fn into_boxed_c_str(self) -> Box<CStr> {
+        Box::new(CStr { all: self.inner.leak() })
+    }
+}
+
+#[cfg(low)]
+impl std::ops::Deref for CString {
+    type Target = CStr;
+    fn deref(&self) -> &CStr {
+        &CStr { all: &self.inner }
+    }
+}
+
+#[cfg(low)]
+impl fmt::Debug for CString {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        show_c(self.as_bytes(), f)
+    }
+}
+
+#[cfg(low)]
+impl Default for CString {
+    fn default() -> CString {
+        CString { inner: vec![0] }
+    }
+}
+
+#[cfg(low)]
+impl From<&CStr> for CString {
+    fn from(s: &CStr) -> CString {
+        s.to_owned()
+    }
+}
+
+#[cfg(low)]
+impl AsRef<CStr> for CString {
+    fn as_ref(&self) -> &CStr {
+        &CStr { all: &self.inner }
+    }
+}
+
+#[cfg(low)]
+impl NulError {
+    pub fn nul_position(&self) -> usize {
+        self.0
+    }
+
+    pub fn into_vec(self) -> Vec<u8> {
+        self.1
+    }
+}
+
+#[cfg(low)]
+impl fmt::Display for NulError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "nul byte found in provided data at position: {}", self.0)
+    }
+}
+
+#[cfg(low)]
+impl std::error::Error for NulError {}
+
+#[cfg(low)]
+impl fmt::Display for FromBytesWithNulError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            FromBytesWithNulError::InteriorNul { position } => write!(f, "data provided contains an interior nul byte at position {}", position),
+            FromBytesWithNulError::NotNulTerminated => f.write_str("data provided is not nul terminated"),
+        }
+    }
+}
+
+#[cfg(low)]
+impl std::error::Error for FromBytesWithNulError {}
+
+#[cfg(low)]
+impl fmt::Display for FromBytesUntilNulError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("data provided does not contain a nul")
+    }
+}
+
+#[cfg(low)]
+impl std::error::Error for FromBytesUntilNulError {}
+
+#[cfg(low)]
+impl FromVecWithNulError {
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
+    pub fn into_bytes(self) -> Vec<u8> {
+        self.bytes
+    }
+}
+
+#[cfg(low)]
+impl fmt::Display for FromVecWithNulError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.error_kind {
+            FromBytesWithNulErrorKind::InteriorNul(at) => write!(f, "data provided contains an interior nul byte at pos {}", at),
+            FromBytesWithNulErrorKind::NotNulTerminated => f.write_str("data provided is not nul terminated"),
+        }
+    }
+}
+
+#[cfg(low)]
+impl std::error::Error for FromVecWithNulError {}
+
+#[cfg(low)]
+impl IntoStringError {
+    pub fn into_cstring(self) -> CString {
+        self.inner
+    }
+
+    pub fn utf8_error(&self) -> std::str::Utf8Error {
+        self.error.clone()
+    }
+}
+
+#[cfg(low)]
+impl fmt::Display for IntoStringError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("C string contained non-utf8 bytes")
+    }
+}
+
+#[cfg(low)]
+impl std::error::Error for IntoStringError {}

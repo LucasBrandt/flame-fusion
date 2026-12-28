@@ -76,7 +76,7 @@ pub fn is_low(toks: &[Tok]) -> bool {
                 let counted = (word == "into_raw" || word == "from_raw") && i > 1 && (at(i - 1, ".") || (!at(i - 2, "Box") && !at(i - 2, ">")));
                 union || raw || path || borrow || counted || word.starts_with("size_of") || word.starts_with("align_of") || LOW.contains(&word)
             }
-            T::Str => word.contains(":p}") || word.contains(":#p}"),
+            T::Str => toks[i].suffix == "c" || word.contains(":p}") || word.contains(":#p}"),
             _ => false,
         }
     })
@@ -111,7 +111,7 @@ pub fn parse_crates(crates: Vec<Crate>, std: &Parser) -> Parser {
     p.mods.crates = crates;
     let main = p.mods.crates.len() - 1;
     p.mods.main = main;
-    p.mods.crates.push(Crate { name: "std".to_string(), edition: 2021, ..Crate::default() });
+    p.mods.crates.push(Crate { name: "std".to_string(), edition: 2021, cfgs: if p.low { ["low".to_string()].into_iter().collect() } else { HashSet::new() }, ..Crate::default() });
     for name in file_names() {
         add_file(&name);
     }
@@ -624,6 +624,9 @@ impl Parser {
                 let slots: Vec<String> = (1..=kinds.len()).map(|i| format!("${}", i)).collect();
                 let ret = if f.ret == unit() { "void".to_string() } else { ffi_name(&f.ret) };
                 f.rb = format!("Rust.ffi(\"{}\", [{}], :{}).call({})", f.name, kinds.join(", "), ret, slots.join(", "));
+                if self.low && ret == "ptr" {
+                    f.rb.push_str(".cast($Lr)");
+                }
                 if let Some(n) = c_name {
                     f.rb = f.rb.replacen(&f.name, &n, 1);
                 }
@@ -1952,6 +1955,18 @@ impl Parser {
             return self.mk(line, ExprKind::Float(text));
         }
         if kind == T::Str {
+            if self.toks[self.pos].suffix == "c" {
+                let mut items = Vec::new();
+                for b in self.advance().chars().chain(['\0']) {
+                    items.push(self.mk(line, ExprKind::Int((b as u32).to_string(), "u8".to_string())));
+                }
+                let list = self.mk(line, ExprKind::Array(items, false));
+                let list = self.mk(line, ExprKind::Ref(false, boxed(list)));
+                let name = vec!["std::CStr".to_string(), "literal".to_string()];
+                let path = Path { segs: name.clone(), canon: name, gens: Vec::new(), owner_gens: Vec::new(), owner: None };
+                let f = self.mk(line, ExprKind::Path(path));
+                return self.mk(line, ExprKind::Call(boxed(f), vec![list]));
+            }
             if self.toks[self.pos].suffix == "b" {
                 let text = self.advance();
                 let mut bytes = Vec::new();
@@ -2734,7 +2749,7 @@ impl Parser {
 
 fn ffi_name(t: &Ty) -> String {
     match t {
-        Ty::Con(n, _) => match n.as_str() {
+        Ty::Con(n, args) => match n.as_str() {
             "c_int" => "i32".to_string(),
             "c_uint" => "u32".to_string(),
             "c_long" | "c_longlong" => "i64".to_string(),
@@ -2742,8 +2757,16 @@ fn ffi_name(t: &Ty) -> String {
             "c_float" => "f32".to_string(),
             "c_char" => "i8".to_string(),
             "*ptr" => "ptr".to_string(),
+            "Option" => match &args[0] {
+                Ty::Fn(_, _) => ffi_name(&args[0]),
+                _ => "ptr".to_string(),
+            },
             _ => n.clone(),
         },
+        Ty::Fn(params, ret) => {
+            let names: Vec<String> = params.iter().map(|p| ffi_name(p)).collect();
+            format!("\"fn {} {}\"", names.join(" "), if **ret == unit() { "void".to_string() } else { ffi_name(ret) })
+        }
         _ => "ptr".to_string(),
     }
 }

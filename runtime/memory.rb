@@ -97,7 +97,7 @@ module Rust
     # The copy stands for the same allocation, so it has the same address.
     def copy(v)
       return v unless v.is_a?(Array) || v.is_a?(::String) || v.is_a?(Hash) || v.is_a?(Set) || v.is_a?(BTreeMap) || v.is_a?(BTreeSet)
-      copy = v.dup
+      copy = v.respond_to?(:keep) ? v.keep : v.dup
       mem = v.instance_variable_get(:@buffer)
       copy.instance_variable_set(:@buffer, mem.twin(copy)) if mem && mem.owner.equal?(v)
       copy
@@ -715,6 +715,16 @@ module Rust
 
   NOTHING = Mem.new(0, 1)
 
+  class Mem
+    # How much of this memory there is to show to C.
+    def used
+      return @size if @size
+      type, cell = @slots[0]
+      return 0 if type.nil?
+      type.is_a?(Buffer) ? cell.v.then { |list| list.is_a?(::String) ? list.bytesize : list.size } * type.item.size : type.size
+    end
+  end
+
   # What unions and MaybeUninit are made of.
   module Raw
     attr_reader :memory, :layout
@@ -1028,6 +1038,84 @@ module Rust
     def window = @base.is_a?(Slice) ? @base.window.then { |b, at, _| [b, at + @at, @size] } : [@base, @at, @size]
   end
 
+  # ---- C ----
+
+  # Memory that C gave us. Offsets are its real addresses.
+  class Foreign < Mem
+    def initialize = super(nil, 1, self)
+    def addr = 0
+    def covering(_, _) = nil
+    def over(_, _) = nil
+    def bytes(at, size) = Fiddle::Pointer.new(at)[0, size].bytes
+    def load(at, type, _ = false) = type.build(self, at)
+    def store(at, type, x)
+      Fiddle::Pointer.new(at)[0, type.size] = type.bytes(x).pack("C*")
+      nil
+    end
+    def clear(_, _) = nil
+  end
+
+  FOREIGN = Foreign.new
+
+  # A C function that takes pointers. C cannot see into Ruby's objects, so for the length of the
+  # call it gets a copy of the memory each pointer leads to, and what it changes is copied back.
+  class Foreigner
+    def initialize(f, args, ret) = (@f, @args, @ret = f, args, ret)
+
+    def call(*args)
+      lent = {}.compare_by_identity
+      args = args.zip(@args).map { |x, type| type == :ptr ? lend(x, lent) : type.start_with?("fn ") ? callback(x, type) : x }
+      out = @f.call(*args)
+      lent.each { |mem, (copy, before)| give_back(mem, copy, before) }
+      @ret == :ptr ? ours(out, lent) : out
+    ensure
+      lent&.each_value { |copy, _| Fiddle.free(copy.to_i) }
+    end
+
+    def lend(p, lent)
+      p = Ptr.of(p, T::U8) unless p.is_a?(Ptr)
+      return p.at if p.mem.nil? || p.mem.is_a?(Foreign)
+      mem, at = p.place
+      copy, = lent[mem] ||= begin
+        bytes = mem.bytes(0, mem.used)
+        space = Fiddle::Pointer.new(Fiddle.malloc([bytes.size, 1].max))
+        space[0, bytes.size] = bytes.pack("C*") unless bytes.empty?
+        [space, bytes]
+      end
+      copy.to_i + at
+    end
+
+    def give_back(mem, copy, before)
+      return if before.empty?
+      after = copy[0, before.size].bytes
+      after.each_with_index { |b, i| mem.store(i, T::U8, b) if b != before[i] }
+    end
+
+    # C often returns one of the pointers it was given, moved along a bit.
+    def ours(addr, lent)
+      addr = addr.to_i
+      lent.each { |mem, (copy, before)| return Ptr.new(mem, addr - copy.to_i, T::U8) if addr.between?(copy.to_i, copy.to_i + before.size) }
+      addr == 0 ? Ptr.null(T::U8) : Ptr.new(FOREIGN, addr, T::U8)
+    end
+
+    def callback(f, type)
+      return 0 if f.nil? || f.equal?(None)
+      f = f.unwrap if f.is_a?(Option)
+      *args, ret = type.to_s.split.drop(1).map(&:to_sym)
+      (@kept ||= []) << Fiddle::Closure::BlockCaller.new(Rust.ffi_type(ret), args.map { |a| Rust.ffi_type(a) }) do |*given|
+        f.call(*given.zip(args).map { |x, a| a == :ptr ? Ptr.new(FOREIGN, x.to_i, T::U8) : x })
+      end
+      @kept.last
+    end
+  end
+
+  class << self
+    def ffi(name, args, ret)
+      require "fiddle"
+      (@ffi ||= {})[name] ||= Foreigner.new(Fiddle::Function.new(Fiddle.dlopen(nil)[name], args.map { |a| ffi_type(a) }, ffi_type(ret)), args, ret)
+    end
+  end
+
   # ---- alloc ----
 
   # std::alloc::Layout
@@ -1102,7 +1190,7 @@ module Rust
     def list_range(list, type) = Ptr.items(list, type).then { |p| p...p.add(list.size) }
 
     # Vec::from_raw_parts: the very Vec, if that is where the pointer came from.
-    def list_from(p, n, cap) = list_at(p, n).allot([cap, cap, cap])
+    def list_from(p, n, cap) = list_at(p, n).tap { |list| list.allot([cap, cap, cap]) if list.respond_to?(:allot) }
 
     def list_at(p, n)
       if p.mem && (type, cell = p.mem.slots[0]) && type.is_a?(Mem::Buffer) && p.at == 0 && cell.v.is_a?(Array)

@@ -67,9 +67,9 @@ module Rust
     def <<(x) = (room(size + 1); super)
     def push(*xs) = (room(size + xs.size); super)
     def concat(*lists) = (room(size + lists.sum(&:size)); super)
-    def unshift(x) = (room(size + 1); turn(-1); super)
+    def unshift(*xs) = (room(size + xs.size); turn(-xs.size); super)
     def shift(...) = (caps; turn(1); super)
-    def insert(i, x) = (room(size + 1); turn(-1) if size - i >= i; super)
+    def insert(i, *xs) = (room(size + xs.size); turn(-xs.size) if size - i >= i; super)
     def delete_at(i) = (caps; turn(1) if size - i - 1 >= i; super)
     def clear = (caps; @heads = ZERO; super)
     %i[pop slice! select! map!].each { |m| define_method(m) { |*args, &f| (caps; super(*args, &f)) } }

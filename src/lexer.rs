@@ -33,6 +33,7 @@ pub struct Lexer {
     line: usize,
     krate: usize,
     toks: Vec<Tok>,
+    c_bytes: bool,
 }
 
 fn is_ident_start(c: char) -> bool {
@@ -45,7 +46,7 @@ fn is_ident(c: char) -> bool {
 
 // `line` is the number of the first line, in the file that `ast::add_file` numbered.
 pub fn lex(src: &str, krate: usize, line: usize) -> Vec<Tok> {
-    let mut lx = Lexer { src: src.chars().collect(), pos: 0, line, krate, toks: Vec::new() };
+    let mut lx = Lexer { src: src.chars().collect(), pos: 0, line, krate, toks: Vec::new(), c_bytes: false };
     if lx.peek(0) == '\u{feff}' {
         lx.pos = 1;
     }
@@ -154,13 +155,18 @@ impl Lexer {
             self.toks[last].suffix = "u8".to_string();
         } else if (c == 'b' || c == 'c') && self.peek(1) == '"' {
             self.pos += 1;
+            self.c_bytes = c == 'c';
             self.string();
+            self.c_bytes = false;
             let last = self.toks.len() - 1;
             self.toks[last].suffix = c.to_string();
         } else if (c == 'b' || c == 'c') && self.peek(1) == 'r' && (self.peek(2) == '"' || (self.peek(2) == '#' && (self.peek(3) == '"' || self.peek(3) == '#'))) {
             self.pos += 1;
             self.raw_string();
             let last = self.toks.len() - 1;
+            if c == 'c' {
+                self.toks[last].text = self.toks[last].text.bytes().map(|b| b as char).collect();
+            }
             self.toks[last].suffix = c.to_string();
         } else if is_ident_start(c) {
             let mut s = String::new();
@@ -394,8 +400,14 @@ impl Lexer {
             if self.peek(0) == '\n' {
                 self.line += 1;
             }
+            // C strings are kept as one char for each byte.
+            let raw = self.peek(0) == '\\' && self.peek(1) == 'x';
             let c = self.char_body();
-            s.push(c);
+            if self.c_bytes && !raw {
+                s.extend(c.to_string().bytes().map(|b| b as char));
+            } else {
+                s.push(c);
+            }
         }
         self.pos += 1;
         self.push(T::Str, s);

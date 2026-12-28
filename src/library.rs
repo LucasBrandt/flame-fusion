@@ -77,6 +77,13 @@ pub fn mentions(toks: &Vec<Tok>, wanted: &mut Vec<usize>) {
         if toks[i].kind == T::Punct && toks[i].text == ";" {
             in_use = false;
         }
+        if toks[i].kind == T::Str && toks[i].suffix == "c" {
+            // c"text" is a std::ffi::CStr.
+            let k = FILES.iter().position(|f| f.0 == "ffi").unwrap();
+            if !wanted.contains(&k) {
+                wanted.push(k);
+            }
+        }
         if toks[i].kind != T::Ident {
             continue;
         }
