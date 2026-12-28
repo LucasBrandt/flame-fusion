@@ -4032,7 +4032,7 @@ impl Gen {
     // change in place, `other` is the cell while the patterns look at what is in it.
     fn binds_cell(&self, p: &Pat) -> bool {
         match (&p.kind, self.cx.full(&self.cx.types[p.id])) {
-            (PatKind::Bind(_, _, RefKind::Move, _), Ty::RefMut(t)) => self.kind(&t) == Kind::Value,
+            (PatKind::Bind(_, _, RefKind::Move | RefKind::Mut, _), Ty::RefMut(t)) => self.kind(&t) == Kind::Value,
             _ => false,
         }
     }
@@ -4041,6 +4041,7 @@ impl Gen {
     fn subject_cell(&mut self, e: &Expr) -> (String, String) {
         let cell = match &e.kind {
             ExprKind::Ref(true, inner) => self.mutref(inner),
+            _ if self.is_place(e) && !matches!(self.own_ty(e), Ty::RefMut(_)) => self.mutref(e), // `ref mut x`
             _ => self.expr(e),
         };
         self.keep_whole = true;
