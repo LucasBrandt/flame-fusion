@@ -795,6 +795,8 @@ module Rust
     def self.repeat_n(x, n) = RepeatN.new(x, n)
     def self.repeat_with(&f) = Iter.new(size: ENDLESS, &f).trusted
     def self.once_with(&f) = ArrayIter.new([f], true).map(&:call)
+    # extract_if on maps and sets: tests each key when asked, and takes out those that pass.
+    def self.picking(keys, test, &take) = new(size: -> { [0, keys.size] }) { (keys.shift until keys.empty? || test.(keys[0])); keys.empty? ? DONE : take.(keys.shift) }
     def self.from_fn = new { yield.unwrap_or(DONE) }
     def self.successors(first, &f) = Successors.new(first, f)
 
@@ -814,7 +816,7 @@ module Rust
       case @size
       when nil then [0, nil]
       when Array then @size
-      else [n = @size.call, n]
+      else (n = @size.call).is_a?(Array) ? n : [n, n]
       end
     end
 
@@ -1223,6 +1225,23 @@ module Rust
 
     def each
       yield @f.call((@i += 1) - 1) while @i < @j
+    end
+  end
+
+  # Vec::extract_if. What it has not looked at stays.
+  class ExtractIter < Iter
+    def initialize(list, lo, hi, f) = (@list, @i, @j, @f = list, lo, hi, f)
+    def hint = [0, @j - @i]
+
+    def pull
+      while @i < @j
+        if @f.call(@i)
+          @j -= 1
+          return @list.delete_at(@i)
+        end
+        @i += 1
+      end
+      DONE
     end
   end
 
@@ -2037,8 +2056,8 @@ module Rust
     def range_mut(r) = range(r)
     def append_all(o) = (merge!(o); o.clear)
     def split_off(k) = BTreeMap.from(to_a.select { |x, _| (x <=> k) >= 0 }.each { |x, _| remove(x) })
-    def extract_if = Iter.of(to_a.select { |k, v| yield(k, v) }.each { |k, _| remove(k) })
-    def extract_if_ref = Iter.of(to_a.select { |k, _| yield(k, IndexRef.new(@h, k)) }.map { |k, _| remove_entry(k).unwrap })
+    def extract_if(&f) = Iter.picking(keys.dup, ->(k) { f.(k, @h[k]) }) { |k| remove_entry(k).unwrap }
+    def extract_if_ref(&f) = Iter.picking(keys.dup, ->(k) { f.(k, ref_at(k)) }) { |k| remove_entry(k).unwrap }
     def deep_dup = BTreeMap.from(to_a.deep_dup)
 
     def []=(k, v)
@@ -2123,7 +2142,7 @@ module Rust
     def take_item(x) = get(x).map { |y| remove(y); y }
     def append_all(o) = (merge(o.to_a); o.clear)
     def split_off(x) = BTreeSet.new(to_a.select { |y| (y <=> x) >= 0 }.each { |y| remove(y) })
-    def extract_if = Iter.of(to_a.select { |x| yield(x) }.each { |x| remove(x) })
+    def extract_if(&f) = Iter.picking(to_a, f) { |x| remove(x); x }
     def deep_dup = BTreeSet.new(to_a.deep_dup)
     def ==(other) = other.is_a?(BTreeSet) && to_a == other.to_a
     def <=>(other) = to_a <=> other.to_a
@@ -3992,9 +4011,18 @@ class Array
     replace(kept)
   end
 
-  def dedup_by_ref = dedup_by { |a, b| yield(Rust::Cell.new(a), Rust::Cell.new(b)) }
+  # The closure may change what it looks at.
+  def dedup_by_ref
+    kept = []
+    each do |x|
+      cell = Rust::Cell.new(x)
+      kept << cell.v if kept.empty? || !yield(cell, kept.ref_at(kept.size - 1))
+    end
+    replace(kept)
+  end
+
   def dedup_by_key = dedup_by { |a, b| yield(a) == yield(b) }
-  def dedup_by_key_ref = dedup_by { |a, b| yield(Rust::Cell.new(a)) == yield(Rust::Cell.new(b)) }
+  def dedup_by_key_ref = dedup_by_ref { |a, b| yield(a) == yield(b) }
 
   def splice_at(range, items)
     lo, hi = bounds(range)
@@ -4003,14 +4031,8 @@ class Array
     Rust::Iter.of(gone)
   end
 
-  def extract_if_ref(range, &f) = extract_if(range) { |x| f.(Rust::Cell.new(x)) }
-
-  def extract_if(range)
-    lo, hi = bounds(range)
-    gone, kept = self[lo...hi].partition { |x| yield(x) }
-    self[lo...hi] = kept
-    Rust::Iter.of(gone)
-  end
+  def extract_if(range, &f) = Rust::ExtractIter.new(self, *bounds(range), ->(i) { f.(self[i]) })
+  def extract_if_ref(range, &f) = Rust::ExtractIter.new(self, *bounds(range), ->(i) { f.(ref_at(i)) })
 
   def write_fmt(s) = (concat(s.bytes); Ok[nil])
   def write_all(b) = (concat(b); Ok[nil])
@@ -4259,8 +4281,8 @@ class Hash
   def get_key_value(k) = (e = assoc(k)) ? Some[Tuple[*e]] : None
   def ref_at(k) = Rust::IndexRef.new(self, k)
   def drain_all = iter.tap { clear }
-  def extract_if = select { |k, v| yield(k, v) }.each_key { |k| delete(k) }.iter
-  def extract_if_ref = keys.select { |k| yield(k, ref_at(k)) }.map { |k| remove_entry(k).unwrap }.iter
+  def extract_if(&f) = Rust::Iter.picking(keys, ->(k) { f.(k, self[k]) }) { |k| remove_entry(k).unwrap }
+  def extract_if_ref(&f) = Rust::Iter.picking(keys, ->(k) { f.(k, ref_at(k)) }) { |k| remove_entry(k).unwrap }
   def iter_mut_ref = Rust::Iter.of(keys.map { |k| Tuple[k, Rust::IndexRef.new(self, k)] })
   def values_mut = Rust::Iter.of(values)
   def values_mut_ref = Rust::Iter.of(keys.map { |k| Rust::IndexRef.new(self, k) })
@@ -4285,7 +4307,7 @@ class Set
   def insert(x) = !add?(x).nil?
   def remove(x) = !delete?(x).nil?
   def get(x) = include?(x) ? Some[find { |y| y == x }] : None
-  def extract_if = Rust::Iter.of(select { |x| yield(x) }.each { |x| delete(x) }.to_a)
+  def extract_if(&f) = Rust::Iter.picking(to_a, f) { |x| delete(x); x }
   def take_item(x) = get(x).map { |y| delete(y); y }
   def drain_all = iter.tap { clear }
 
@@ -4356,7 +4378,7 @@ class String
   def truncate(n) = n < bytesize ? replace(byteslice(0, n)) : nil
 
   def byte_slice(range)
-    lo, hi = range.begin, range.end.nil? ? bytesize : (range.exclude_end? ? range.end : range.end + 1)
+    lo, hi = range.begin || 0, range.end.nil? ? bytesize : (range.exclude_end? ? range.end : range.end + 1)
     raise Rust::Panic, "range #{lo}..#{hi} out of bounds of `#{self}`" if lo > hi || hi > bytesize
     s = byteslice(lo...hi)
     s.valid_encoding? ? s : raise(Rust::Panic, "byte index is not a char boundary in `#{self}`")
