@@ -283,6 +283,10 @@ impl Lexer {
         self.toks[last].raw = raw_text(&self.toks[last].text);
         self.toks[last].suffix = "///".to_string();
         self.push(T::Punct, "]".to_string());
+        // `#[doc = r" text"]`, says rustc.
+        let n = self.toks.len();
+        self.toks[n - 4].gap = true;
+        self.toks[n - 3].gap = true;
         self.line = after;
     }
 

@@ -1,0 +1,8 @@
+#[doc = r" hello"] struct A;
+#[doc = r#" a "quoted" \ line"#] x #[doc = r" block "] y #![doc = r" inner"] z
+#[doc = "x"] fn f() {}
+#[doc = r" docs"] #[derive(Debug)] struct Q { #[doc = r" field"] a: i32 }
+["doc = r\" one\"", "doc = r\" two\"", "inline"] foo
+a b c
+d e f
+#[doc = r" z"] q!

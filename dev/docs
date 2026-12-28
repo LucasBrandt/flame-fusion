@@ -101,16 +101,20 @@ def run(*cmd, limit: 20, **opts)
 end
 require "tmpdir"
 
+# Some print it, and everybody has a different one.
+SEARCH = "/usr/bin:/bin:/usr/sbin:/sbin"
+PLAIN_ENV = { "PATH" => SEARCH }.freeze
+
 # These may do something else every time they run, though most of the time they do not.
 def fickle?(src) = src.match?(/Hash(Map|Set|er)|RandomState|thread|spawn|Instant|SystemTime/)
 
 # Runs it that often: [stdout, stderr, exit code], with nil for what varies.
 def outcome(bin, times)
-  seen = Array.new(times) { run(bin) }
+  seen = Array.new(times) { run(PLAIN_ENV, bin) }
   3.times.map { |i| seen.map { |s| i == 1 ? settle(s[1]) : s[i] }.uniq.then { |all| all.size == 1 ? all[0] : nil } }
 end
 
-def key_of(src) = File.join(CACHE, Digest::SHA256.hexdigest(FORMAT + EDITION + src)[0, 24])
+def key_of(src) = File.join(CACHE, Digest::SHA256.hexdigest(FORMAT + EDITION + src + (src.include?("PATH") ? SEARCH : ""))[0, 24])
 
 def compiled(src)
   own = "#{key_of(src)}.#{Process.pid}.#{Thread.current.object_id}" # several examples are identical
@@ -163,7 +167,7 @@ def verdict(id, src, want)
   File.write("#{base}.rs", src)
   _, err, status = run(NATIVE, "#{base}.rs", "-o", "#{base}.rb")
   return ["reject", err.include?("panicked at") ? "COMPILER PANIC #{err.lines[0, 3].join(" ").strip}" : err.lines.first.to_s.strip] unless status == 0
-  out, err, status = run(RbConfig.ruby, "--disable-gems", "#{base}.rb")
+  out, err, status = run(PLAIN_ENV, RbConfig.ruby, "--disable-gems", "#{base}.rb")
   # Panics say where they happen, and the two programs are not in the same place.
   err = settle(err)
   same = [[out, want[0]], [err, want[2]]].map do |ours, theirs|
