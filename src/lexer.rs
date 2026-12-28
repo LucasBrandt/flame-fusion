@@ -84,13 +84,22 @@ fn raw_text(text: &str) -> String {
 
 // Only macros can tell a doc comment from no comment, so it stays only in what a macro is given.
 fn without_docs(toks: Vec<Tok>, hosts: bool) -> Vec<Tok> {
-    let mut out: Vec<Tok> = Vec::new();
+    if !toks.iter().any(|t| t.suffix == "///") {
+        return toks;
+    }
+    let mut toks = toks;
+    let mut gone = Vec::new();
     let mut i = 0;
     let mut macro_end = 0;
     let mut attrs_end = 0;
     while i < toks.len() {
         let t = &toks[i];
-        if hosts && t.kind == T::Punct && t.text == "#" && i >= macro_end && i >= attrs_end {
+        if t.kind != T::Punct {
+            i += 1;
+            continue;
+        }
+        let doc = t.suffix == "///";
+        if hosts && t.text == "#" && i >= macro_end && i >= attrs_end {
             let (end, asks) = macro_attrs(&toks, i);
             attrs_end = end;
             if asks {
@@ -100,24 +109,32 @@ fn without_docs(toks: Vec<Tok>, hosts: bool) -> Vec<Tok> {
                 };
             }
         }
-        if t.suffix == "///" && t.kind == T::Punct && i >= macro_end {
-            i = group_end(&toks, if toks[i + 1].text == "!" { i + 2 } else { i + 1 });
+        if doc && i >= macro_end {
+            let end = group_end(&toks, if toks[i + 1].text == "!" { i + 2 } else { i + 1 });
+            gone.push((i, end));
+            i = end;
             continue;
         }
-        let bang = t.kind == T::Punct && t.text == "!" && i > 0 && toks[i - 1].kind == T::Ident && i >= macro_end;
-        if bang && i + 2 < toks.len() {
+        if t.text == "!" && i > 0 && toks[i - 1].kind == T::Ident && i >= macro_end && i + 2 < toks.len() {
             let open = if toks[i + 1].kind == T::Ident { i + 2 } else { i + 1 };
             if toks[open].kind == T::Punct && ["(", "[", "{"].contains(&toks[open].text.as_str()) {
                 macro_end = group_end(&toks, open);
             }
         }
-        out.push(t.clone());
-        if t.suffix == "///" {
-            let last = out.len() - 1;
-            out[last].suffix = String::new();
+        if doc {
+            toks[i].suffix = String::new();
         }
         i += 1;
     }
+    let mut out: Vec<Tok> = Vec::new();
+    let mut from = 0;
+    let mut rest = toks.into_iter();
+    for (a, b) in gone {
+        out.extend(rest.by_ref().take(a - from));
+        rest.by_ref().take(b - a).for_each(drop);
+        from = b;
+    }
+    out.extend(rest);
     out
 }
 
@@ -158,6 +175,18 @@ impl Lexer {
         self.push(T::Eof, String::new());
     }
 
+    // The rest of the word that starts here.
+    fn word(&mut self) -> String {
+        let start = self.pos;
+        let n = self.src[start..].iter().position(|c| !is_ident(*c)).unwrap_or(self.src.len() - start);
+        self.pos += n;
+        self.src[start..self.pos].iter().collect()
+    }
+
+    fn to_line_end(&mut self) {
+        self.pos += self.src[self.pos..].iter().position(|c| *c == '\n').unwrap_or(self.src.len() - self.pos);
+    }
+
     // One token, or one stretch of white space or comment.
     fn step(&mut self) {
         let c = self.peek(0);
@@ -169,20 +198,14 @@ impl Lexer {
         } else if self.at_doc() {
             self.doc();
         } else if c == '/' && self.peek(1) == '/' {
-            while self.pos < self.src.len() && self.peek(0) != '\n' {
-                self.pos += 1;
-            }
+            self.to_line_end();
         } else if c == '/' && self.peek(1) == '*' {
             self.block_comment();
         } else if c == 'r' && (self.peek(1) == '"' || (self.peek(1) == '#' && (self.peek(2) == '"' || self.peek(2) == '#'))) {
             self.raw_string();
         } else if c == 'r' && self.peek(1) == '#' && is_ident_start(self.peek(2)) {
             self.pos += 2;
-            let mut s = "r#".to_string();
-            while is_ident(self.peek(0)) {
-                s.push(self.peek(0));
-                self.pos += 1;
-            }
+            let s = format!("r#{}", self.word());
             self.push(T::Ident, s);
         } else if c == 'b' && self.peek(1) == '\'' {
             self.pos += 2;
@@ -207,11 +230,7 @@ impl Lexer {
             }
             self.toks[last].suffix = c.to_string();
         } else if is_ident_start(c) {
-            let mut s = String::new();
-            while is_ident(self.peek(0)) {
-                s.push(self.peek(0));
-                self.pos += 1;
-            }
+            let s = self.word();
             self.push(T::Ident, s);
         } else if c.is_ascii_digit() {
             self.number();
@@ -455,11 +474,7 @@ impl Lexer {
     fn quote(&mut self) {
         if self.peek(1) != '\\' && self.peek(2) != '\'' {
             self.pos += 1;
-            let mut s = String::new();
-            while is_ident(self.peek(0)) {
-                s.push(self.peek(0));
-                self.pos += 1;
-            }
+            let s = self.word();
             self.push(T::Life, s);
             return;
         }

@@ -33,7 +33,9 @@ Thread.new do
     names = stack.map { |at| by_line ? "#{at.label}:#{at.lineno}" : at.label.sub(/\A(block|rescue|ensure)( \(\d+ levels\))? in /, "") }
     weight = samples < 1000 ? 1 : 10
     samples += weight
-    mine = by_caller ? stack.index { |at| at.path.end_with?(File.basename(program)) && at.lineno > runtime } || 0 : 0
+  mine = by_caller ? stack.index { |at| at.path.end_with?(File.basename(program)) && at.lineno > runtime } || 0 : 0
+    # What is written in C appears at its caller's line.
+    mine += 1 while by_caller && stack[mine + 1] && stack[mine + 1].lineno == stack[mine].lineno
     own[names[mine]] += weight
     names.uniq.each { |name| total[name] += weight }
   end

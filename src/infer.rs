@@ -195,29 +195,43 @@ fn unmark(t: &Ty) -> Option<Ty> {
     }
 }
 
+fn is_marked(t: &Ty) -> bool {
+    matches!(t, Ty::Con(n, _) if ["Box", "dynfn", "fnitem", "closure", "Arc", "ArcWeak"].contains(&n.as_str()))
+}
+
+// Asked for all the time: these look first, and copy only what they return.
 pub fn peel(t: &Ty) -> Ty {
     match t {
+        Ty::Con(n, args) => match n.as_str() {
+            "Box" | "dynfn" | "fnitem" | "closure" => peel(&args[0]),
+            "Arc" => con1("Rc", args[0].clone()),
+            "ArcWeak" => con1("Weak", args[0].clone()),
+            _ => t.clone(),
+        },
         Ty::Ref(x) => ref_to(peel(x)),
         Ty::RefMut(x) => mut_to(peel(x)),
         Ty::Tag(_, x) => peel(x),
-        _ => match unmark(t) {
-            Some(x) => peel(&x),
-            None => t.clone(),
+        _ => t.clone(),
+    }
+}
+
+fn name_in(t: &Ty) -> &str {
+    match t {
+        Ty::Con(n, args) => match n.as_str() {
+            "Box" | "dynfn" | "fnitem" | "closure" => name_in(&args[0]),
+            "Arc" => "Rc",
+            "ArcWeak" => "Weak",
+            _ => n,
         },
+        Ty::Param(n) => n,
+        Ty::Ref(t) | Ty::RefMut(t) | Ty::Tag(_, t) => name_in(t),
+        Ty::Fn(_, _) => "fn",
+        Ty::Var(_) | Ty::Proj(_, _, _) => "_",
     }
 }
 
 pub fn con_name(t: &Ty) -> String {
-    if let Some(x) = unmark(t) {
-        return con_name(&x);
-    }
-    match t {
-        Ty::Con(n, _) => n.clone(),
-        Ty::Param(n) => n.clone(),
-        Ty::Ref(t) | Ty::RefMut(t) | Ty::Tag(_, t) => con_name(t),
-        Ty::Fn(_, _) => "fn".to_string(),
-        Ty::Var(_) | Ty::Proj(_, _, _) => "_".to_string(),
-    }
+    name_in(t).to_string()
 }
 
 // The key methods are filed under. `impl Add for &V` and `impl Add for V` are different places.
@@ -292,12 +306,21 @@ pub fn is_mark(t: &Ty, name: &str) -> bool {
 }
 
 pub fn is_con(t: &Ty, name: &str) -> bool {
-    if let Some(x) = unmark(t) {
-        return is_con(&x, name);
-    }
     match t {
         Ty::Tag(_, t) => is_con(t, name),
-        Ty::Con(n, _) => n == name,
+        Ty::Con(_, _) => name_in_con(t, name),
+        _ => false,
+    }
+}
+
+fn name_in_con(t: &Ty, name: &str) -> bool {
+    match t {
+        Ty::Con(n, args) => match n.as_str() {
+            "Box" | "dynfn" | "fnitem" | "closure" => is_con(&args[0], name),
+            "Arc" => name == "Rc",
+            "ArcWeak" => name == "Weak",
+            _ => n == name,
+        },
         _ => false,
     }
 }
@@ -399,12 +422,15 @@ pub fn op_trait(method: &str) -> &str {
 
 pub fn strip(t: &Ty) -> Ty {
     match t {
+        Ty::Con(n, args) => match n.as_str() {
+            "Box" | "dynfn" | "fnitem" | "closure" => strip(&args[0]),
+            "Arc" => con1("Rc", args[0].clone()),
+            "ArcWeak" => con1("Weak", args[0].clone()),
+            _ => t.clone(),
+        },
         Ty::Tag(_, inner) if is_borrow(inner) => strip(inner),
         Ty::Ref(inner) | Ty::RefMut(inner) => strip(inner),
-        other => match unmark(other) {
-            Some(x) => strip(&x),
-            None => other.clone(),
-        },
+        _ => t.clone(),
     }
 }
 
@@ -1122,12 +1148,12 @@ impl Cx {
 
     // `t` with everything known so far filled in, tags left out.
     fn resolved(&self, t: &Ty) -> Ty {
-        match self.raw(t) {
-            Ty::Con(n, args) => Ty::Con(n, args.iter().map(|a| self.resolved(a)).collect()),
-            Ty::Ref(x) => ref_to(self.resolved(&x)),
-            Ty::RefMut(x) => mut_to(self.resolved(&x)),
-            Ty::Fn(args, r) => Ty::Fn(args.iter().map(|a| self.resolved(a)).collect(), Box::new(self.resolved(&r))),
-            other => other,
+        match self.root(t) {
+            Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(|a| self.resolved(a)).collect()),
+            Ty::Ref(x) => ref_to(self.resolved(x)),
+            Ty::RefMut(x) => mut_to(self.resolved(x)),
+            Ty::Fn(args, r) => Ty::Fn(args.iter().map(|a| self.resolved(a)).collect(), Box::new(self.resolved(r))),
+            other => other.clone(),
         }
     }
 
@@ -1380,39 +1406,51 @@ impl Cx {
 
     // What a type is at the top, with variables and tags looked through.
     pub fn shallow(&self, t: &Ty) -> Ty {
-        let t = self.raw(t);
-        match unmark(&t) {
-            Some(x) => self.shallow(&x),
-            None => t,
+        let t = self.root(t);
+        match t {
+            Ty::Con(n, args) => match n.as_str() {
+                "Box" | "dynfn" | "fnitem" | "closure" => self.shallow(&args[0]),
+                "Arc" => con1("Rc", args[0].clone()),
+                "ArcWeak" => con1("Weak", args[0].clone()),
+                _ => t.clone(),
+            },
+            _ => t.clone(),
         }
     }
 
     // The same, but a Box or an Arc stays one.
     pub fn own(&self, t: &Ty) -> Ty {
-        let t = self.raw(t);
-        match unmark(&t) {
-            Some(x) if !is_own(&t) => self.own(&x),
-            _ => t,
+        let t = self.root(t);
+        match t {
+            Ty::Con(n, args) if n == "dynfn" || n == "fnitem" || n == "closure" => self.own(&args[0]),
+            _ => t.clone(),
         }
     }
 
-    // The same, but stopping at a mark.
     fn raw(&self, t: &Ty) -> Ty {
+        self.root(t).clone()
+    }
+
+    fn root<'a>(&'a self, t: &'a Ty) -> &'a Ty {
         let mut cur = t;
         loop {
             match cur {
                 Ty::Var(v) => match &self.bind[*v] {
                     Some(next) => cur = next,
-                    None => return cur.clone(),
+                    None => return cur,
                 },
                 Ty::Tag(_, inner) => cur = inner,
-                _ => return cur.clone(),
+                _ => return cur,
             }
         }
     }
 
     // The same, but stopping at a tag.
     fn tagged(&self, t: &Ty) -> Ty {
+        self.stem(t).clone()
+    }
+
+    fn stem<'a>(&'a self, t: &'a Ty) -> &'a Ty {
         let mut cur = t;
         while let Ty::Var(v) = cur {
             match &self.bind[*v] {
@@ -1420,7 +1458,7 @@ impl Cx {
                 None => break,
             }
         }
-        cur.clone()
+        cur
     }
 
     pub fn bound_to(&self, v: usize) -> Option<Ty> {
@@ -1440,27 +1478,27 @@ impl Cx {
 
     // The same with its marks still on.
     pub fn exact(&self, t: &Ty) -> Ty {
-        match self.raw(t) {
-            Ty::Var(v) => match self.kinds[v] {
+        match self.root(t) {
+            Ty::Var(v) => match self.kinds[*v] {
                 'i' => con("i32"),
                 'f' => con("f64"),
                 _ => unit(),
             },
-            Ty::Con(n, args) => Ty::Con(n, args.iter().map(|a| self.exact(a)).collect()),
-            Ty::Ref(inner) => ref_to(self.exact(&inner)),
-            Ty::RefMut(inner) => mut_to(self.exact(&inner)),
+            Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(|a| self.exact(a)).collect()),
+            Ty::Ref(inner) => ref_to(self.exact(inner)),
+            Ty::RefMut(inner) => mut_to(self.exact(inner)),
             Ty::Fn(args, ret) => {
-                Ty::Fn(args.iter().map(|a| self.exact(a)).collect(), Box::new(self.exact(&ret)))
+                Ty::Fn(args.iter().map(|a| self.exact(a)).collect(), Box::new(self.exact(ret)))
             }
             Ty::Proj(b, n, of) => {
-                let b = self.exact(&b);
-                let of = of.map(|t| self.exact(&t));
-                match self.project(&b, &n, of.as_ref()) {
+                let b = self.exact(b);
+                let of = of.as_ref().map(|t| self.exact(t));
+                match self.project(&b, n, of.as_ref()) {
                     Some(t) => self.exact(&t),
                     None => unit(),
                 }
             }
-            other => other,
+            other => other.clone(),
         }
     }
 

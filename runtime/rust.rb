@@ -5913,18 +5913,31 @@ end
 class Symbol
   def clamp(lo, hi) = lo <= hi ? super : Rust.panic_in("core/src/cmp.rs:1166:9", "assertion failed: min <= max")
   def ord = name.ord
-  def alphabetic? = (f = Rust.recent(name)) ? f.include?("a") : name.match?(/\A[[:alpha:]]\z/)
-  def numeric? = (f = Rust.recent(name)) ? f.include?("n") : name.match?(/\A\p{N}\z/)
-  def alphanumeric? = (f = Rust.recent(name)) ? f.match?(/[an]/) : name.match?(/\A[[:alpha:]\p{N}]\z/)
-  def whitespace? = name.match?(/\A[[:space:]]\z/)
-  def uppercase? = (f = Rust.recent(name)) ? f.include?("u") : name.match?(/\A[[:upper:]]\z/)
-  def lowercase? = (f = Rust.recent(name)) ? f.include?("l") : name.match?(/\A[[:lower:]]\z/)
-  def control? = name.match?(/\A[[:cntrl:]]\z/)
-  def ascii_whitespace? = name.match?(/\A[ \t\n\f\r]\z/)
-  def ascii_digit? = name.match?(/\A[0-9]\z/)
-  def ascii_hexdigit? = name.match?(/\A[0-9a-fA-F]\z/)
-  def ascii_alphabetic? = name.match?(/\A[a-zA-Z]\z/)
-  def ascii_alphanumeric? = name.match?(/\A[a-zA-Z0-9]\z/)
+  # Asked again and again of the same few characters, so the answers are kept.
+  ALPHABETIC = Hash.new { |all, c| name = c.name; all[c] = ((f = Rust.recent(name)) ? f.include?("a") : name.match?(/\A[[:alpha:]]\z/)) }
+  def alphabetic? = ALPHABETIC[self]
+  NUMERIC = Hash.new { |all, c| name = c.name; all[c] = ((f = Rust.recent(name)) ? f.include?("n") : name.match?(/\A\p{N}\z/)) }
+  def numeric? = NUMERIC[self]
+  ALPHANUMERIC = Hash.new { |all, c| name = c.name; all[c] = ((f = Rust.recent(name)) ? f.match?(/[an]/) : name.match?(/\A[[:alpha:]\p{N}]\z/)) }
+  def alphanumeric? = ALPHANUMERIC[self]
+  WHITESPACE = Hash.new { |all, c| name = c.name; all[c] = name.match?(/\A[[:space:]]\z/) }
+  def whitespace? = WHITESPACE[self]
+  UPPERCASE = Hash.new { |all, c| name = c.name; all[c] = ((f = Rust.recent(name)) ? f.include?("u") : name.match?(/\A[[:upper:]]\z/)) }
+  def uppercase? = UPPERCASE[self]
+  LOWERCASE = Hash.new { |all, c| name = c.name; all[c] = ((f = Rust.recent(name)) ? f.include?("l") : name.match?(/\A[[:lower:]]\z/)) }
+  def lowercase? = LOWERCASE[self]
+  CONTROL = Hash.new { |all, c| name = c.name; all[c] = name.match?(/\A[[:cntrl:]]\z/) }
+  def control? = CONTROL[self]
+  ASCII_WHITESPACE = Hash.new { |all, c| name = c.name; all[c] = name.match?(/\A[ \t\n\f\r]\z/) }
+  def ascii_whitespace? = ASCII_WHITESPACE[self]
+  ASCII_DIGIT = Hash.new { |all, c| name = c.name; all[c] = name.match?(/\A[0-9]\z/) }
+  def ascii_digit? = ASCII_DIGIT[self]
+  ASCII_HEXDIGIT = Hash.new { |all, c| name = c.name; all[c] = name.match?(/\A[0-9a-fA-F]\z/) }
+  def ascii_hexdigit? = ASCII_HEXDIGIT[self]
+  ASCII_ALPHABETIC = Hash.new { |all, c| name = c.name; all[c] = name.match?(/\A[a-zA-Z]\z/) }
+  def ascii_alphabetic? = ASCII_ALPHABETIC[self]
+  ASCII_ALPHANUMERIC = Hash.new { |all, c| name = c.name; all[c] = name.match?(/\A[a-zA-Z0-9]\z/) }
+  def ascii_alphanumeric? = ASCII_ALPHANUMERIC[self]
   def ascii_uppercase? = name.match?(/\A[A-Z]\z/)
   def ascii_lowercase? = name.match?(/\A[a-z]\z/)
   def ascii_punctuation? = ord < 128 && name.match?(/\A[!-\/:-@\[-`{-~]\z/)
