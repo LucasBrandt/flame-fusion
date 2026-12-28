@@ -494,6 +494,9 @@ impl Gen {
         if self.needs_drop(t) {
             self.drop_glue(t);
         }
+        if self.cx.is_user(&con_name(t)) {
+            self.clone_glue(t);
+        }
     }
 
     pub fn vtable(&mut self, t: &Ty, trait_name: &str) -> usize {
@@ -1140,13 +1143,15 @@ impl Gen {
         for i in &mine {
             let common = !split || versions.iter().all(|v| mine.iter().any(|j| self.instances[*j].self_args == *v && done[*j] == done[*i]));
             if common && !written.contains(&done[*i]) {
-                parts.push(indent(&done[*i]));
+                if !done[*i].is_empty() {
+                    parts.push(indent(&done[*i]));
+                }
                 written.push(done[*i].clone());
             }
         }
         if split {
             for v in &versions {
-                let body: Vec<String> = mine.iter().filter(|i| self.instances[**i].self_args == *v && !written.contains(&done[**i])).map(|i| done[*i].clone()).collect();
+                let body: Vec<String> = mine.iter().filter(|i| self.instances[**i].self_args == *v && !written.contains(&done[**i]) && !done[**i].is_empty()).map(|i| done[*i].clone()).collect();
                 let class = self.class_name(&TypeUse { canon: name.to_string(), args: v.clone() });
                 special.push(format!("{} = {}.specialize do\n{}\nend", class, type_name(name), indent(&body.join("\n\n"))));
             }
@@ -1181,7 +1186,7 @@ impl Gen {
                 parts.push(inc.join("\n"));
             }
             for (i, x) in self.instances.iter().enumerate() {
-                if x.home == *h && shared.get(&i) != Some(&true) && !parts.contains(&done[i]) {
+                if x.home == *h && shared.get(&i) != Some(&true) && !parts.contains(&done[i]) && !done[i].is_empty() {
                     parts.push(done[i].clone());
                 }
             }

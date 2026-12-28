@@ -99,6 +99,8 @@ pub struct Gen {
     pub wants_low: bool, // this does something only programs with `cx.low` can
     pub statics: HashSet<String>,
     glue: usize,
+    cloner: usize, // the same for `deep_dup` and `bit_dup`
+    copier: usize,
     asks_error: bool, // some error's real type matters
     any_drop: bool, // something in this program notices when it is dropped
     counts: bool,   // reference counts are observable
@@ -409,6 +411,10 @@ impl Gen {
         self.cx.open(&Vec::new(), &Ty::Param("Self".to_string()));
         self.glue = self.cx.add_sig(&f, "=glue", "", &Vec::new(), &Vec::new(), true, false);
         self.cx.sigs[self.glue].rname = "drop_fields".to_string();
+        self.cloner = self.cx.add_sig(&f, "=glue", "", &Vec::new(), &Vec::new(), true, false);
+        self.cx.sigs[self.cloner].rname = "deep_dup".to_string();
+        self.copier = self.cx.add_sig(&f, "=glue", "", &Vec::new(), &Vec::new(), true, false);
+        self.cx.sigs[self.copier].rname = "bit_dup".to_string();
     }
 
     // Does dropping a value of this type do anything?
@@ -485,7 +491,8 @@ impl Gen {
                 let ft = self.cx.field_ty(&s.generics, &args, &f.ty);
                 let ft = self.cx.full(&ft);
                 if self.needs_drop(&ft) {
-                    lines.push(format!("@{} = Rust.drop(@{})", ident(&f.name), ident(&f.name)));
+                    let name = format!("@{}", ident(&f.name));
+                    lines.push(format!("{} = {}", name, self.drop_value(&name, &ft)));
                 }
             }
         } else if let Some(e) = self.cx.enums.get(&name).cloned() {
@@ -496,7 +503,8 @@ impl Gen {
                     let ft = self.cx.field_ty(&e.generics, &args, &f.ty);
                     let ft = self.cx.full(&ft);
                     if self.needs_drop(&ft) {
-                        acts.push(format!("@{} = Rust.drop(@{})", ident(&f.name), ident(&f.name)));
+                        let name = format!("@{}", ident(&f.name));
+                        acts.push(format!("{} = {}", name, self.drop_value(&name, &ft)));
                     }
                 }
                 if !acts.is_empty() {
@@ -508,6 +516,79 @@ impl Gen {
             }
         }
         format!("def \u{1}{}\u{2}\n{}\nend", id, indent(&or_nil(lines.join("\n"))))
+    }
+
+    // Ruby cannot see that a field is `&T` and not a T, and `deep_dup` would copy what is behind it.
+    // So types with such fields are told how to clone themselves. Empty if there is no need.
+    pub fn clone_glue(&mut self, t: &Ty) {
+        let name = con_name(t);
+        let generic = !payload(t).is_empty();
+        if !generic && !self.cx.field_types(t).iter().any(|f| self.cx.dup_parts(f).is_some()) {
+            return;
+        }
+        if self.cx.derives(&name, "Clone") {
+            self.instance(&Callee { sig: self.cloner, args: Vec::new(), self_ty: t.clone() });
+        }
+        if self.clones_itself(t, 0) {
+            self.instance(&Callee { sig: self.copier, args: Vec::new(), self_ty: t.clone() });
+        }
+    }
+
+    fn clone_text(&mut self, t: &Ty, id: usize, how: &str) -> String {
+        let args = payload(t);
+        let name = con_name(t);
+        let (generics, variants) = match (self.cx.structs.get(&name), self.cx.enums.get(&name)) {
+            (Some(s), _) => (s.generics.clone(), vec![(String::new(), s.shape, s.fields.clone())]),
+            (_, Some(e)) => (e.generics.clone(), e.variants.iter().map(|v| (v.name.clone(), v.shape, v.fields.clone())).collect()),
+            _ => return String::new(),
+        };
+        let mut needed = false;
+        let mut arms = Vec::new();
+        for (variant, shape, fields) in &variants {
+            let mut parts = Vec::new();
+            for f in fields {
+                let ft = self.cx.field_ty(&generics, &args, &f.ty);
+                let ft = self.cx.full(&ft);
+                needed = needed || self.cx.dup_parts(&ft).is_some();
+                let v = self.dup_with(&format!("@{}", ident(&f.name)), &ft, how);
+                parts.push(if *shape == Shape::Named { format!("{}: {}", ident(&f.name), v) } else { v });
+            }
+            let whole = format!("self.class[{}]", parts.join(", "));
+            if variant.is_empty() {
+                arms.push(whole);
+            } else if !fields.is_empty() {
+                arms.push(format!("in {}::{} then {}", type_name(&name), type_name(variant), whole));
+            }
+        }
+        if !needed {
+            return String::new();
+        }
+        let body = if self.cx.enums.contains_key(&name) { format!("case self\n{}\nelse self\nend", arms.join("\n")) } else { arms.join("\n") };
+        format!("def \u{1}{}\u{2}\n{}\nend", id, indent(&body))
+    }
+
+    // A second one of `s`, which is a `t`.
+    fn dup_with(&self, s: &str, t: &Ty, how: &str) -> String {
+        match self.cx.dup_parts(t).as_deref() {
+            Some("false") => s.to_string(),
+            Some(parts) if how == "deep_dup" => format!("Rust.dup_parts({}, {})", s, parts),
+            Some(parts) => format!("Rust.dup_parts({}, {}, :{})", s, parts, how),
+            None if scalar(t) => s.to_string(),
+            None => format!("{}.{}", atom(s), how),
+        }
+    }
+
+    fn copied(&self, s: &str, t: &Ty) -> String {
+        let how = if self.clones_itself(t, 0) { "bit_dup" } else { "deep_dup" };
+        self.dup_with(s, t, how)
+    }
+
+    // `{ |x| .. }` for the library calls that clone something many times, if it is not all copied.
+    fn dup_block(&self, t: &Ty) -> String {
+        match self.cx.dup_parts(t) {
+            Some(_) => format!(" {{ |x| {} }}", self.dup_with("x", t, "deep_dup")),
+            None => String::new(),
+        }
     }
 
     // ---- functions ----
@@ -530,6 +611,9 @@ impl Gen {
     pub fn fn_def(&mut self, c: &Callee, id: usize) -> String {
         if c.sig == self.glue {
             return self.glue_text(&c.self_ty, id);
+        }
+        if c.sig == self.cloner || c.sig == self.copier {
+            return self.clone_text(&c.self_ty, id, if c.sig == self.cloner { "deep_dup" } else { "bit_dup" });
         }
         self.cx.infer_fn(c);
         let f = Rc::clone(&self.cx.defs[c.sig]);
@@ -564,7 +648,7 @@ impl Gen {
             } else if self.is_copy_object(&t) && f.self_is_mut {
                 self.self_name = "this".to_string();
                 self.taken.insert("this".to_string());
-                lines.push(format!("this = {}", self.copier(&t)));
+                lines.push(format!("this = {}", self.copied("self", &t)));
             } else if f.self_is_mut && self.kind(&t) == Kind::Value {
                 self.self_name = "this".to_string();
                 self.taken.insert("this".to_string());
@@ -576,7 +660,7 @@ impl Gen {
             if let PatKind::Bind(_, true, _, _) = &p.pat.kind {
                 let t = self.cx.full(&self.cx.types[p.pat.id]);
                 if self.is_copy_object(&t) {
-                    lines.push(format!("{} = {}.{}", name, name, self.copier(&t)));
+                    lines.push(format!("{} = {}", name, self.copied(&name, &t)));
                 }
             }
             params.push(name);
@@ -700,12 +784,7 @@ impl Gen {
         }
     }
 
-    // The Ruby method that copies a Copy value. `deep_dup` is `clone`, and if the program wrote
-    // that itself, a plain copy must not run it.
-    fn copier(&self, t: &Ty) -> &'static str {
-        if self.clones_itself(t, 0) { "bit_dup" } else { "deep_dup" }
-    }
-
+    // `deep_dup` is `clone`. If the program wrote that itself, a plain copy must not run it.
     fn clones_itself(&self, t: &Ty, depth: usize) -> bool {
         let args = match peel(t) {
             Ty::Con(_, args) => args,
@@ -1327,7 +1406,7 @@ impl Gen {
                     let ruby = self.declare_pat(p, name, *m);
                     let t = self.cx.full(&self.cx.types[p.id]);
                     if self.is_copy_object(&t) && (*m || !self.under_ref) {
-                        self.takes.push(format!("{} = {}.{}", ruby, ruby, self.copier(&t)));
+                        self.takes.push(format!("{} = {}", ruby, self.copied(&ruby, &t)));
                     }
                     ruby
                 }
@@ -1905,7 +1984,7 @@ impl Gen {
             let t = self.own_ty(e);
             if self.is_copy_object(&t) && !is_mark(&self.exact_ty(e), "Box") {
                 let s = self.coerced(e);
-                return format!("{}.{}", atom(&s), self.copier(&t));
+                return self.copied(&s, &t);
             }
             if let ExprKind::Path(p) = &e.kind {
                 let local = p.segs[0] == "self" || self.name_of(&p.segs[0]).is_some();
@@ -1915,7 +1994,7 @@ impl Gen {
                         Ty::Con(_, _) => self.kind(&t) == Kind::InPlace,
                         _ => false,
                     };
-                    return if fresh { format!("{}.{}", atom(&s), self.copier(&t)) } else { s };
+                    return if fresh { self.copied(&s, &t) } else { s };
                 }
             }
             if let (Ty::Fn(_, _), ExprKind::Path(_), false) = (&t, &e.kind, self.needs_drop(&t)) {
@@ -3399,12 +3478,13 @@ impl Gen {
                     _ => false,
                 };
                 if object {
+                    let how = self.dup_block(&t);
                     if !self.needs_drop(&t) {
-                        return in_turn(&first, format!("Rust.repeat({}, {})", v, n));
+                        return in_turn(&first, format!("Rust.repeat({}, {}){}", v, n, how));
                     }
                     self.tidies = true;
                     let parts = self.drop_parts(&t).unwrap_or("true".to_string());
-                    return in_turn(&first, format!("Rust.repeat({}, {}, {})", v, n, parts));
+                    return in_turn(&first, format!("Rust.repeat({}, {}, {}){}", v, n, parts, how));
                 }
                 in_turn(&first, format!("Array.new({}, {})", n, v))
             }
@@ -3438,6 +3518,25 @@ impl Gen {
                 for f in fields {
                     let v = self.val(&f.value);
                     parts.push(if c.shape == Shape::Named || base.is_some() { format!("{}: {}", ident(&f.name), v) } else { v });
+                }
+                if let (Some(b), false) = (base, self.needs_drop(&t)) {
+                    // What `..b` leaves usable in b is Copy, and copied.
+                    let mut from = self.hold(b);
+                    if self.is_place(b) {
+                        let whole = self.cx.field_types(&t);
+                        let rest: Vec<(usize, &FieldDef)> = c.fields.iter().enumerate().filter(|(i, d)| !fields.iter().any(|f| f.name == d.name) && self.is_copy_object(&whole[*i])).collect();
+                        if !rest.is_empty() {
+                            let base = if is_word(&from) { from.clone() } else { self.temp() };
+                            for (i, d) in rest {
+                                let name = ident(&d.name);
+                                parts.push(format!("{}: {}", name, self.copied(&format!("{}.{}", base, name), &whole[i])));
+                            }
+                            if base != from {
+                                from = format!("({} = {})", base, from);
+                            }
+                        }
+                    }
+                    return format!("Rust.with({}, {{ {} }})", from, parts.join(", ")).replace("{  }", "{}");
                 }
                 if let Some(b) = base {
                     let how = if self.needs_drop(&t) { "with_moved" } else { "with" };
@@ -4051,7 +4150,7 @@ impl Gen {
         // Every mention of a `const` is a new value, which shows if it can change in place.
         let fixed = self.is_static(p);
         let t = self.cx.full(&self.cx.types[e.id]);
-        if !fixed && self.shifts(&t, &mut Vec::new()) { format!("{}.{}", name, self.copier(&t)) } else { name }
+        if !fixed && self.shifts(&t, &mut Vec::new()) { self.copied(&name, &t) } else { name }
     }
 
     // A template that makes one of std's own types needs its class to be there.
@@ -4071,6 +4170,30 @@ impl Gen {
     }
 
     fn fill(&mut self, sig: &Sig, recv: &str, callee: &Callee, args: &Vec<String>, ret: &Ty) -> String {
+        // What a copy of `&T`, or of something with one inside, must leave alone.
+        let made = ret.clone();
+        if sig.rb.contains(".deep_dup") {
+            let whole = if made == unit() { strip(&self.cx.full(&callee.self_ty)) } else { made.clone() };
+            if let Some(parts) = self.cx.dup_parts(&whole) {
+                let mut sig = sig.clone();
+                for k in ["$0", "$1"] {
+                    let new = if parts == "false" { k.to_string() } else { format!("Rust.dup_parts({}, {})", k, parts) };
+                    sig.rb = sig.rb.replace(&format!("{}.deep_dup", k), &new);
+                }
+                return self.fill(&sig, recv, callee, args, ret);
+            }
+        }
+        if (sig.rb.starts_with("Rust::Iter.repeat") || sig.rb.starts_with("Rust.times") && con_name(&made) == "Vec") && sig.name != "repeat_with" {
+            let how = self.dup_block(&payload(&made)[0]);
+            if !how.is_empty() {
+                let mut sig = sig.clone();
+                sig.name = "repeat_with".to_string();
+                return format!("{}{}", self.fill(&sig, recv, callee, args, ret), how);
+            }
+        }
+        if sig.owner == "Cell" && sig.name == "get" && self.cx.dup_parts(&made).is_some() {
+            return self.dup_with(&format!("{}.v", atom(recv)), &made, "deep_dup");
+        }
         if sig.rb.starts_with('=') {
             let op = sig.rb[1..].to_string();
             if op.ends_with('=') {
@@ -4720,6 +4843,14 @@ impl Gen {
     // Renders the arguments of a library call; a trailing closure becomes a block.
     fn with_block(&mut self, c: &Callee, recv: &str, args: &Vec<Expr>, out: &Ty) -> String {
         let sig = self.cx.sigs[c.sig].clone();
+        let item = payload(out).first().cloned();
+        if let (true, Some(t)) = (sig.owner == "Iter" && (sig.name == "cloned" || sig.name == "copied"), &item) {
+            match self.cx.dup_parts(t).as_deref() {
+                Some("false") => return recv.to_string(),
+                Some(_) => return format!("{}.map{}", atom(recv), self.dup_block(t)),
+                None => {}
+            }
+        }
         let mut vals = Vec::new();
         let mut block = String::new();
         let mut in_parens = false;
@@ -4741,6 +4872,14 @@ impl Gen {
             } else {
                 vals.push(self.val(a));
             }
+        }
+        // These clone what they are given.
+        let many = match sig.name.as_str() {
+            "resize" | "fill" => payload(&strip(&self.cx.full(&c.self_ty))).first().cloned(),
+            _ => None,
+        };
+        if let Some(t) = many {
+            block = self.dup_block(&t);
         }
         let mut used_up = String::new();
         let keeps = ["Iter", "JoinHandle", "Lazy"].iter().any(|k| *k == con_name(out)) || sig.name.starts_with("spawn");

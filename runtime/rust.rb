@@ -930,8 +930,8 @@ module Rust
     def self.of(array) = ArrayIter.new(array)
     def self.once(x) = ListIter.new([x], true)
     def self.empty = ListIter.new([])
-    def self.repeat(x) = Repeat.new(x)
-    def self.repeat_n(x, n) = RepeatN.new(x, n)
+    def self.repeat(x, &) = Repeat.new(x, &)
+    def self.repeat_n(x, n, &) = RepeatN.new(x, n, &)
     def self.repeat_with(&f) = Iter.new(size: ENDLESS, &f).trusted
     def self.once_with(&f) = ArrayIter.new([f], true).map(&:call)
     # extract_if on hash maps and sets: tests each key when asked, and takes out those that pass.
@@ -1822,22 +1822,22 @@ module Rust
   end
 
   class Repeat < Iter
-    def initialize(x) = @x = x
-    def pull = @x.deep_dup
+    def initialize(x, &copy) = (@x, @copy = x, copy || :deep_dup.to_proc)
+    def pull = @copy.(@x)
     alias pull_back pull
     def nth_item(_) = pull
     def nth_back_item(_) = pull
     def hint = ENDLESS
     def trusted? = true
-    def fork = @x = @x.deep_dup
+    def fork = @x = pull
     def release = toss(@x)
   end
 
   class RepeatN < Iter
-    def initialize(x, n) = (@x, @n = x, n; release if n == 0)
+    def initialize(x, n, &copy) = (@x, @n, @copy = x, n, copy || :deep_dup.to_proc; release if n == 0)
     def pull
       return DONE if @n == 0
-      return @x.deep_dup if (@n -= 1) > 0
+      return @copy.(@x) if (@n -= 1) > 0
       x, @x = @x, nil
       x
     end
@@ -1845,7 +1845,7 @@ module Rust
     alias pull_back pull
     def hint = [@n, @n]
     def trusted? = true
-    def fork = @x = @x.deep_dup
+    def fork = @x = @copy.(@x)
     def owning(parts = true) = super.tap { release if @n == 0 }
 
     def release
@@ -2944,12 +2944,11 @@ module Rust
       @ctrl, @ks, @vs = @ctrl.dup, @ks.dup, @vs.dup
     end
 
-    def deep_dup
-      dup.tap do |t|
-        t.instance_variable_set(:@hasher, @hasher.deep_dup)
-        t.instance_variable_set(:@ks, @ks.deep_dup)
-        t.instance_variable_set(:@vs, @vs.deep_dup)
-      end
+    def deep_dup = dup.replace_parts { |list| list.deep_dup }
+
+    def replace_parts
+      @hasher, @ks, @vs = @hasher.deep_dup, yield(@ks, 0), yield(@vs, 1)
+      self
     end
 
     def replace(other)
@@ -4849,6 +4848,29 @@ module Rust
       nil
     end
 
+    # deep_dup, for something with references inside: `parts` mirrors its type, and is false where
+    # both copies are to have the same thing.
+    def dup_parts(x, parts, how = :deep_dup)
+      return parts ? x.public_send(how) : x unless parts.is_a?(Array)
+      case x
+      when Tuple then Tuple.new(x.each_with_index.map { |v, i| dup_parts(v, parts[i], how) })
+      when Array then x.to_a.map { |v| dup_parts(v, parts[0], how) }
+      when Hash then x.to_h { |k, v| [dup_parts(k, parts[0], how), dup_parts(v, parts[1], how)] }
+      when BTreeMap then BTreeMap.new.set(dup_parts(x.ks, parts, how), dup_parts(x.vs, parts[1..], how))
+      when Set then x.to_set { |v| dup_parts(v, parts[0], how) }
+      when BTreeSet then BTreeSet.new.adopt(dup_parts(x.m, [*parts, true], how))
+      when BinaryHeap then BinaryHeap.new.replace(dup_parts(x.a, parts, how))
+      when HashTable then x.dup.replace_parts { |list, i| dup_parts(list, [parts[i]], how) }
+      when HashTableSet then x.dup.tap { |s| s.instance_variable_set(:@m, dup_parts(x.m, [*parts, true], how)) }
+      when Result::Err then x.class[dup_parts(x._0, parts[1], how)]
+      when Cell then x.class.new(dup_parts(x.v, parts[0], how))
+      when Value
+        fields = x.deconstruct
+        fields.empty? ? x : x.class[*fields.each_with_index.map { |v, i| dup_parts(v, parts[i], how) }]
+      else x.public_send(how)
+      end
+    end
+
     # drop, for something of which only parts are owned; `parts` mirrors its type.
     def drop_parts(x, parts)
       return parts ? drop(x) : nil unless parts.is_a?(Array)
@@ -4994,14 +5016,14 @@ module Rust
     def to_array_view(x, n) = x.size == n ? Ok[x] : Err[TryFromSliceError[nil]]
     def to_array(x, n, slice: true) = x.size == n ? Ok[x.to_a] : Err[slice ? TryFromSliceError[nil] : x]
     def discriminant(x) = x.class.root ? [x.class.root, x.discr] : x
-    def times(x, n)
+    def times(x, n, &copy)
       return x.dup if x.empty?
       held = x.is_a?(::String) ? x.bytesize : x.size
       raise Panic, +"capacity overflow" if held * n >= 1 << 64
       fits(held * n, 1)
-      (x * n).deep_dup
+      copy ? Array.new(held * n) { |i| copy.(x[i % held]) } : (x * n).deep_dup
     end
-    def repeat(x, n) = n > (1 << 40) ? TooMany.new(n) : Array.new(n) { |i| i + 1 < n ? x.deep_dup : x }
+    def repeat(x, n) = n > (1 << 40) ? TooMany.new(n) : Array.new(n) { |i| i + 1 < n ? (block_given? ? yield(x) : x.deep_dup) : x }
     def array_from(n) = Array.new(n) { |i| yield(i) }
     def to_vec(x) = x.is_a?(Cow) ? to_vec(x.v) : (x.is_a?(::String) ? x.bytes : x.iter.to_a)
 
@@ -5054,7 +5076,7 @@ module Rust
       out
     end
 
-    def with(base, changes) = base.deep_dup.tap { |b| changes.each { |k, v| b.instance_variable_set(:"@#{k}", v) } }
+    def with(base, changes) = base.dup.tap { |b| changes.each { |k, v| b.instance_variable_set(:"@#{k}", v) } }
     def div(a, b) = a.is_a?(::Integer) ? a.tdiv(b) : a / b
 
     def iter(x)
@@ -5875,8 +5897,8 @@ class Array
     Rust::Slice.new(self, lo, hi - lo)
   end
 
-  def fill_with(x) = map!.with_index(1) { |_, i| i < size ? x.deep_dup : x }
-  def resize(n, x) = n < size ? truncate(n) : (Rust.fits(n, 8); push(size + 1 < n ? x.deep_dup : x) while size < n)
+  def fill_with(x) = map!.with_index(1) { |_, i| i < size ? (block_given? ? yield(x) : x.deep_dup) : x }
+  def resize(n, x) = n < size ? truncate(n) : (Rust.fits(n, 8); push(size + 1 < n ? (block_given? ? yield(x) : x.deep_dup) : x) while size < n)
 
   def swap(i, j)
     oob!(i) if i >= size

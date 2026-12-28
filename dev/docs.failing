@@ -1,5 +1,5 @@
 # 3256 of 3270 pass, 9 rejected, 5 wrong
-alloc/src/collections/vec_deque/mod.rs:4089 wrong: exit 1: /alloc_collections_vec_deque_mod.rs_4089.rb:7145:in 'Rust::Ptr.items': Verneuil does not know the addresses in a VecDeque that wraps
+alloc/src/collections/vec_deque/mod.rs:4089 wrong: exit 1: /alloc_collections_vec_deque_mod.rs_4089.rb:7192:in 'Rust::Ptr.items': Verneuil does not know the addresses in a VecDeque that wraps
 core/src/alloc/mod.rs:62 reject: error: Ruby allocates everything its own way, so an allocator of your own would never be asked
 core/src/alloc/mod.rs:515 reject: error: a global allocator would have to see every allocation, but Ruby makes them its own way
 core/src/any.rs:672 reject: error: Verneuil does not keep the lifetimes that tell such function types apart

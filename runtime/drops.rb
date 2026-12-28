@@ -64,8 +64,8 @@ module Rust
       nil
     end
 
-    def resize(n, v)
-      return @x.resize(n, v) if n > @x.size
+    def resize(n, v, &)
+      return @x.resize(n, v, &) if n > @x.size
       truncate(n)
       toss(v)
     end
@@ -75,7 +75,7 @@ module Rust
     def fill_with(v)
       return toss(v) if @x.empty?
       last = @x.size - 1
-      @x.each_index { |i| put(i, i < last ? v.deep_dup : v) }
+      @x.each_index { |i| put(i, i < last ? (block_given? ? yield(v) : v.deep_dup) : v) }
       nil
     end
 
@@ -316,7 +316,7 @@ module Rust
 
   class << self
     def then_some(cond, x, parts = false) = cond ? Some[x] : (drop_parts(x, parts); None)
-    def repeat(x, n, parts = false) = (drop_parts(x, parts) if n == 0; n > (1 << 40) ? TooMany.new(n) : Array.new(n) { |i| i + 1 < n ? x.deep_dup : x })
+    def repeat(x, n, parts = false) = (drop_parts(x, parts) if n == 0; n > (1 << 40) ? TooMany.new(n) : Array.new(n) { |i| i + 1 < n ? (block_given? ? yield(x) : x.deep_dup) : x })
     def ok_or(cond, e, parts = false) = cond ? (drop_parts(e, parts); Ok[nil]) : Err[e]
   end
 
