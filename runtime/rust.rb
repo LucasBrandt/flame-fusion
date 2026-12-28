@@ -1,6 +1,7 @@
 # The Verneuil runtime: enough of Rust's standard library, wearing Ruby's clothes.
 require "set"
 require "monitor"
+require "rbconfig"
 
 # A Rust tuple. An Array in every way, except that it knows it is not a Vec.
 class Tuple < Array
