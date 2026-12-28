@@ -1779,7 +1779,8 @@ impl Gen {
                 let t = self.temp();
                 let mut holder = String::new();
                 let own = self.cx.full(&self.cx.types[p.id]);
-                if self.needs_drop(&own) {
+                self.keep_whole = self.cx.lent.contains(&p.id);
+                if self.needs_drop(&own) && !self.keep_whole {
                     self.on_exit(&t, &own);
                 }
                 if spread(p).len() > 1 {

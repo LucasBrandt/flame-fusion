@@ -153,6 +153,7 @@ pub struct Cx {
     pub chains: HashMap<usize, Vec<Ty>>,
     pub mut_inner: HashMap<usize, Ty>,
     pub ref_binds: HashMap<usize, RefKind>,
+    pub lent: HashSet<usize>, // patterns for what is only behind a reference
     pub behind_mut: HashSet<usize>, // patterns that look through a `&mut`
     pub env: HashMap<String, Ty>,
     pub in_scope: HashSet<String>, // std's traits that the program imports
@@ -3182,6 +3183,11 @@ impl Cx {
                 _ => break,
             };
             t = next;
+        }
+        if mode == RefKind::Move {
+            self.lent.remove(&p.id);
+        } else {
+            self.lent.insert(p.id);
         }
         self.types[p.id] = t.clone();
         match &p.kind {
