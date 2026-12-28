@@ -1,0 +1,18 @@
+
+thread 'main' panicked at tests/float_edges.rs:5:1087:
+assertion `left == right` failed
+  left: [NaN]
+ right: [NaN]
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at std:core/src/iter/traits/accum.rs:206:1:
+attempt to add with overflow
+
+thread 'main' panicked at std:core/src/iter/traits/accum.rs:206:1:
+attempt to add with overflow
+
+thread 'main' panicked at std:core/src/iter/traits/accum.rs:206:1:
+attempt to multiply with overflow
+
+thread 'main' panicked at tests/float_edges.rs:6:988:
+index out of bounds: the len is 2 but the index is 2

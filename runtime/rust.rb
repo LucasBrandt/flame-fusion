@@ -5371,12 +5371,32 @@ module Rust
       b = b.to_a if b.is_a?(Slice)
       return a.size == b.size && a.each_with_index.all? { |x, i| eq(x, b[i]) } if a.is_a?(Array)
       return a.size == b.size && a.all? { |k, v| b.key?(k) && eq(v, b[k]) } if a.is_a?(Hash)
+      return b.is_a?(a.class) && eq(a.v, b.v) if a.is_a?(Rc) || a.is_a?(Cell)
+      return a == b && !nan_in?(a.start) && !nan_in?(a.end) if a.is_a?(Span)
+      return b.is_a?(BTreeMap) && eq(a.ks, b.ks) && eq(a.vs, b.vs) if a.is_a?(BTreeMap)
       return a == b unless a.is_a?(Value) && a.method(:==).owner == Value
       a.discr_key == b.discr_key && eq(a.deconstruct, b.deconstruct)
     end
 
     def cmp(a, b) = Ordering.of(a <=> b)
-    def partial_cmp(a, b) = (c = order(a, b)) ? Some[Ordering.of(c)] : None
+    def partial_cmp(a, b) = (c = order(a, b)) && !(c == 0 && nan_in?(a)) ? Some[Ordering.of(c)] : None
+
+    def holds(list, x) = list.any? { |y| eq(x, y) }
+    def starts_with(list, some) = eq(list.first(some.size), some)
+    def ends_with(list, some) = eq(list.last(some.size), some)
+
+    # Ruby takes any object, even NaN, to be equal to itself if it finds it inside another. So if two
+    # things came out as equal: did they?
+    def nan_in?(x)
+      case x
+      when ::Integer, ::String, ::Symbol then false
+      when ::Float, F32 then x.nan?
+      when ::Array, Slice then x.to_a.any? { |y| nan_in?(y) }
+      when Rc, Cell, Cow then nan_in?(x.v)
+      when BTreeMap then nan_in?(x.vs)
+      when Value then !x.respond_to?(:cmp) && !x.respond_to?(:partial_cmp) && x.deconstruct.any? { |y| nan_in?(y) }
+      end
+    end
     def max(a, b) = order(a, b) > 0 ? a : b
     def min(a, b) = order(a, b) > 0 ? b : a
 
@@ -5386,8 +5406,8 @@ module Rust
     def order(a, b) = a <=> b
     def lt?(a, b) = (c = a <=> b) ? c < 0 : false
     def gt?(a, b) = (c = a <=> b) ? c > 0 : false
-    def le?(a, b) = (c = a <=> b) ? c <= 0 : false
-    def ge?(a, b) = (c = a <=> b) ? c >= 0 : false
+    def le?(a, b) = (c = a <=> b) ? c < 0 || c == 0 && !nan_in?(a) : false
+    def ge?(a, b) = (c = a <=> b) ? c > 0 || c == 0 && !nan_in?(a) : false
     def deref(x) = x.is_a?(Cellular) ? x.v : x
     def ne(a, b) = !eq(a, b)
     def assign(r, x) = r.is_a?(Cellular) ? r.v = x : r.replace(x)
@@ -5904,7 +5924,7 @@ module Rust
     end
 
     def assert_ne(a, b, same = nil)
-      return unless same ? same.(a, b) : a == b
+      return unless same ? same.(a, b) : eq(a, b)
       raise Panic, "assertion `left != right` failed#{": #{yield}" if block_given?}\n  left: #{debug(a)}\n right: #{debug(b)}"
     end
   end
@@ -6234,8 +6254,8 @@ class Array
   def split_last_mut_ref = empty? ? None : Some[Tuple[ref_at(size - 1), slice_mut(0...size - 1)]]
   def split_at_checked(i) = i <= size ? Some[split_at(i)] : None
 
-  def strip_front(p) = first(p.size) == p.to_a ? Some[self[p.size..]] : None
-  def strip_back(p) = last(p.size) == p.to_a ? Some[self[0, size - p.size]] : None
+  def strip_front(p) = Rust.eq(first(p.size), p.to_a) ? Some[self[p.size..]] : None
+  def strip_back(p) = Rust.eq(last(p.size), p.to_a) ? Some[self[0, size - p.size]] : None
   def strip_both(p, q) = size >= p.size + q.size ? strip_front(p).and_then { |x| x.strip_back(q) } : None
   def split_last_chunk(n) = n <= size ? Some[split_at(size - n)] : None
   def first_chunk(n) = n <= size ? Some[first(n)] : None

@@ -1,0 +1,51 @@
+f: false true false false false false None false true false false
+vec: false true false false false false None false true false false
+clone: false true false false false false None false true false false
+vec2: false true true true false false Some(Less) false true true false
+one: false true false false false false None false true false false
+ok: true false false true false true Some(Equal) true false true true
+slice: false true false false false false None false true false false
+tup: false true false false false false None false true false false
+tup2: false true true true false false Some(Less) false true true false
+opt: false true false false false false None false true false false
+st: false true false false false false None false true false false
+st2: false true false false false false None false true false false
+en: false true false false false false None false true false false
+en32: false true false false false false None false true false false
+enc: true false false true false true Some(Equal) true false true true
+o: true false false true false true Some(Equal) true false true true
+vo: true false false true false true Some(Equal) true false true true
+dq: false true false false false false None false true false false
+bt: false true false false false false None false true false false
+rc: false true false false false false None false true false false
+rcv: false true false false false false None false true false false
+cell: false true false false false false None false true false false
+refc: false true false false false false None false true false false
+box: false true false false false false None false true false false
+ll: false true false false false false None false true false false
+arr2: false true false false false false None false true false false
+ref: false true false false false false None false true false false
+res: false true false false false false None false true false false
+rev: false true false false false false None false true false false
+false true false
+false true false
+None Some([NaN])
+3
+3
+false false
+false
+false false
+false true
+None false
+false true
+3
+false
+false
+true
+false
+Some(1)
+false false
+true true
+false
+false
+1

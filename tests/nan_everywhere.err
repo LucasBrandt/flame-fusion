@@ -1,0 +1,6 @@
+
+thread 'main' panicked at tests/nan_everywhere.rs:7:1045:
+assertion `left == right` failed
+  left: F(NaN, [])
+ right: F(NaN, [])
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

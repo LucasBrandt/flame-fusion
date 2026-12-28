@@ -66,11 +66,13 @@ module Rust
 
     def ne(a, b)
       case a
-      when RefCell then !(a == b)
+      when RefCell then !eq(a, b)
       when Cellular, Rc then ne(a.v, b.v)
       when Tuple then a.each_with_index.any? { |x, i| ne(x, b[i]) }
       when ::Array, Slice then a.size != b.size || a.size.times.any? { |i| ne(a[i], b[i]) }
-      when Reverse, Option then !(a == b)
+      when Reverse, Option then !eq(a, b)
+      when Value then a.method(:!=).owner == ::BasicObject ? !eq(a, b) : a != b
+      when BTreeMap then !eq(a, b)
       else a != b
       end
     end

@@ -311,6 +311,18 @@ fn is_still(items: &Expr) -> bool {
     }
 }
 
+// Comparisons that get NaN right wherever it is.
+fn float_test(op: &str) -> &'static str {
+    match op {
+        "==" => "eq",
+        "!=" => "ne",
+        "<" => "lt?",
+        "<=" => "le?",
+        ">" => "gt?",
+        _ => "ge?",
+    }
+}
+
 // What a program calls if it can tell how much room a Vec has.
 const GROWN: [&str; 8] =
     ["capacity", "as_slices", "as_mut_slices", "from_raw_parts", "into_raw_parts", "from_parts", "into_parts", "spare_capacity_mut"];
@@ -2747,6 +2759,9 @@ impl Gen {
             return format!("{}Rust.eq({}, {})", if op == "!=" { "!" } else { "" }, x, y);
         }
         if is_comparison(e) {
+            if self.nested_float(&t) {
+                return format!("Rust.{}({}, {})", float_test(op), x, y);
+            }
             return format!("{} {} {}", atom(&x), op, atom(&y));
         }
         let t = self.ty(a);
@@ -6031,6 +6046,19 @@ impl Gen {
             "clone_from" if self.asks_capacity && self.kind(&recv_ty) == Kind::InPlace => {
                 let from = self.rv(&args[0]);
                 return format!("Rust.clone_from({}, {})", r, from);
+            }
+            // The same operators as methods, and what goes by `==` in a list. See Rust.nan_in?.
+            "eq" | "ne" | "lt" | "le" | "gt" | "ge" if !sig.user && sig.owner != "Iter" && self.nested_float(&recv_ty) && !self.holds_order(&recv_ty) && !self.holds_ne(&recv_ty) => {
+                let y = self.rv(&args[0]);
+                let op = match name { "eq" => "==", "ne" => "!=", "lt" => "<", "le" => "<=", "gt" => ">", _ => ">=" };
+                return format!("Rust.{}({}, {})", float_test(op), r, y);
+            }
+            "contains" | "starts_with" | "ends_with" | "dedup" if ["Vec", "Array", "VecDeque", "LinkedList", "Slice"].contains(&sig.owner.as_str()) && self.nested_float(&recv_ty) => {
+                if name == "dedup" {
+                    return format!("{}.dedup_by {{ |a, b| Rust.eq(a, b) }}", atom(r));
+                }
+                let y = self.rv(&args[0]);
+                return format!("Rust.{}({}, {})", if name == "contains" { "holds" } else { name }, r, y);
             }
             "splice" if sig.owner == "Vec" && (self.splices || self.asks_capacity) => {
                 let call = self.with_block(&res.callee, r, args, out);
