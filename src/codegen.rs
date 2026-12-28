@@ -699,6 +699,24 @@ impl Gen {
         }
     }
 
+    // The Ruby method that copies a Copy value. `deep_dup` is `clone`, and if the program wrote
+    // that itself, a plain copy must not run it.
+    fn copier(&self, t: &Ty) -> &'static str {
+        if self.clones_itself(t, 0) { "bit_dup" } else { "deep_dup" }
+    }
+
+    fn clones_itself(&self, t: &Ty, depth: usize) -> bool {
+        let args = match peel(t) {
+            Ty::Con(_, args) => args,
+            _ => return false,
+        };
+        if depth > 8 || !self.cx.is_copy(t) {
+            return false;
+        }
+        let own = self.cx.is_user(&con_name(t)) && self.cx.has_impl(t, "Clone");
+        own || args.iter().chain(self.cx.field_types(t).iter()).any(|x| self.clones_itself(x, depth + 1))
+    }
+
     fn default_of(&mut self, t: &Ty) -> String {
         let t = &peel(t);
         match t {
@@ -1855,12 +1873,6 @@ impl Gen {
             _ => false,
         };
         if junk { format!("({}; nil)", s) } else { s }
-    }
-
-    // The method that makes a plain copy. A Clone of the program's own has no part in that, and may
-    // well be `*self` itself.
-    fn copier(&self, t: &Ty) -> &'static str {
-        if self.cx.has_impl(t, "Clone") { "bit_dup" } else { "deep_dup" }
     }
 
     fn val_or_junk(&mut self, e: &Expr) -> String {

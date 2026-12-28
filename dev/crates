@@ -62,7 +62,7 @@ def check(name, version, flags)
   want = results(File.read(truth))
   env = { "VERNEUIL" => ENV["VERNEUIL"] || File.join(ROOT, "target/debug/verneuil") }
   started = Time.now
-  said = run(env, RbConfig.ruby, File.join(ROOT, "bin/verneuil-cargo"), "test", "--keep-going", "--build-scripts", *flags, dir:, limit: 120)
+  said = run(env, RbConfig.ruby, File.join(ROOT, "bin/verneuil-cargo"), "test", "--keep-going", "--build-code", *flags, dir:, limit: 120)
   File.write("#{dir}.ruby", said)
   said << format("took %.0f s\n", Time.now - started)
   [name, version, want, results(said), said]

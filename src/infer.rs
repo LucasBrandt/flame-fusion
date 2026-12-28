@@ -1693,8 +1693,9 @@ impl Cx {
     fn assume_iters(&mut self) {
         let mut found = Vec::new();
         for p in &self.pending {
-            if let Pending::Assoc(of, name, _, out) = p {
-                if name == "Item" && matches!(self.shallow(of), Ty::Var(_)) && self.known(out) {
+            if let Pending::Assoc(of, name, tr, out) = p {
+                let iterates = tr.as_ref().map(|t| ["Iterator", "IntoIterator"].contains(&con_name(t).as_str())).unwrap_or(true);
+                if name == "Item" && iterates && matches!(self.shallow(of), Ty::Var(_)) && self.known(out) {
                     found.push((of.clone(), out.clone()));
                 }
             }
@@ -2195,7 +2196,7 @@ impl Cx {
     // The method `name` of a value written as a type parameter: as rustc does, by value first, then
     // by reference. Gives the method, its receiver and the bound it came from.
     fn by_bound(&self, t: &Ty, name: &str) -> Option<(usize, Ty, Ty)> {
-        let tag = self.tag_of(t)?;
+        let tag = self.known_as(t)?;
         let own = self.raw(t);
         let cur = if is_own(&own) { own } else { self.shallow(t) };
         if let Some((id, b)) = self.promised(&tag, &cur, name) {
@@ -2207,6 +2208,14 @@ impl Cx {
             }
         }
         None
+    }
+
+    fn probe(&self, t: &Ty, name: &str) -> Option<(usize, Ty, Option<Ty>)> {
+        if let Some((id, recv, bound)) = self.by_bound(t, name) {
+            return Some((id, recv, Some(bound)));
+        }
+        let ids = self.lookup(t, name);
+        if ids.is_empty() { None } else { Some((ids[0], self.shallow(t), None)) }
     }
 
     fn find_method(&mut self, ty: &Ty, name: &str, line: usize) -> Res {
@@ -2270,6 +2279,30 @@ impl Cx {
                 }
             }
             let place = chain[chain.len() - 1].clone();
+            if let Some(kind) = match &cur {
+                Ty::Ref(_) => Some(SelfKind::Shared),
+                Ty::RefMut(_) => Some(SelfKind::Mut),
+                _ => None,
+            } {
+                // For `r: &mut R`, `r.gen()` takes `&mut self` of R before it would borrow r again.
+                // With `impl<T: RngCore> Rng for T`, both would do.
+                let inner = self.deref_step(&self.tagged(&place)).unwrap();
+                let taken = match (self.probe(&place, name), self.tagged(&place)) {
+                    // Written as a type parameter, it is no reference as far as the caller can tell.
+                    (Some(_), Ty::Tag(_, _)) => true,
+                    // `impl Write for &mut [u8]`: a slice finds Vec's methods here, and should not.
+                    (Some(c), _) => self.sigs[c.0].self_kind == SelfKind::Value || is_slice(&self.shallow(&inner)) && is_borrow(&self.sigs[c.0].self_ty),
+                    (None, _) => false,
+                };
+                if let (Some((id, recv, bound)), false) = (self.probe(&inner, name), taken) {
+                    if self.sigs[id].user && self.sigs[id].self_kind == kind && self.sigs[id].recv.is_none() && recv == self.shallow(&inner) {
+                        chain.push(inner);
+                        let mut res = self.found(id, recv, chain, false);
+                        res.bound = bound;
+                        return res;
+                    }
+                }
+            }
             if let Some((id, recv, bound)) = self.by_bound(&place, name) {
                 let mut res = self.found(id, recv, chain, false);
                 res.bound = Some(bound);
@@ -4003,7 +4036,7 @@ impl Cx {
             let ty = self.owner_ty(p);
             let real = con_name(&ty);
             let named = p.canon[p.canon.len() - 2].clone();
-            if let (true, Some(tag)) = (named == "<>" || p.owner.is_none(), self.tag_of(&ty)) {
+            if let (true, Some(tag)) = (named == "<>" || p.owner.is_none(), self.known_as(&ty)) {
                 let plain = self.own(&ty);
                 if let Some((id, bound)) = self.promised(&tag, &plain, &last) {
                     let i = self.inst(id, Some(plain), &p.gens);

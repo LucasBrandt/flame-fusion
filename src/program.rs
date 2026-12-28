@@ -352,6 +352,7 @@ impl Gen {
         }
         let plain_eq = base == "==" && im.trait_ty.as_ref().map(|t| con_args(t).is_empty()).unwrap_or(false);
         if ids.len() > 1 && !plain_eq && base != "drop!" {
+            let mut used: HashSet<String> = HashSet::new();
             for i in ids {
                 let s = &self.cx.sigs[i];
                 if s.rname == "==" && s.params.first() == Some(&ref_to(s.self_ty.clone())) {
@@ -363,7 +364,19 @@ impl Gen {
                 };
                 let lead = if s.owner.starts_with('&') { "ref_" } else { "" };
                 let first = if arg.starts_with('&') && lead == "ref_" { "ref_" } else { "" };
-                self.cx.sigs[i].rname = format!("{}_{}{}{}", method_ident(&self.cx.sigs[i].name), lead, first, label(&arg));
+                let mut name = format!("{}_{}{}{}", method_ident(&s.name), lead, first, label(&arg));
+                if used.contains(&name) && !s.trait_args.is_empty() {
+                    // `Distribution<u32>` and `Distribution<u64>` both sample from an `&mut R`.
+                    let of: Vec<String> = s.trait_args.iter().map(|t| label(&show(t))).collect();
+                    name = format!("{}_{}", method_ident(&s.name), of.join("_"));
+                }
+                let plain = name.clone();
+                let mut n = 2;
+                while !used.insert(name.clone()) {
+                    name = format!("{}_{}", plain, n);
+                    n += 1;
+                }
+                self.cx.sigs[i].rname = name;
             }
         }
     }

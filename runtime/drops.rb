@@ -316,7 +316,7 @@ module Rust
 
   class << self
     def then_some(cond, x, parts = false) = cond ? Some[x] : (drop_parts(x, parts); None)
-    def repeat(x, n, parts = false) = (drop_parts(x, parts) if n == 0; Array.new(n) { |i| i + 1 < n ? x.deep_dup : x })
+    def repeat(x, n, parts = false) = (drop_parts(x, parts) if n == 0; n > (1 << 40) ? TooMany.new(n) : Array.new(n) { |i| i + 1 < n ? x.deep_dup : x })
     def ok_or(cond, e, parts = false) = cond ? (drop_parts(e, parts); Ok[nil]) : Err[e]
   end
 

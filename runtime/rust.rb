@@ -6,12 +6,21 @@ require "rbconfig"
 # A Rust tuple. An Array in every way, except that it knows it is not a Vec.
 class Tuple < Array
   def deep_dup = Tuple.new(map(&:deep_dup))
+  def bit_dup = Tuple.new(map(&:bit_dup))
 end
 
 # Where the parts of std that are themselves written in Rust end up.
 module Std; end
 
 module Rust
+  # `[(); usize::MAX]` takes no room in Rust. Here it would, so it only exists until it is used.
+  class TooMany < BasicObject
+    def initialize(n) = @n = n
+    def deep_dup = self
+    def method_missing(*) = ::Kernel.raise(::NotImplementedError, "an array of #{@n} elements does not fit in Ruby")
+    def respond_to_missing?(*) = false
+  end
+
   # What `--keep-going` leaves behind. Not a panic: nothing written in Rust may catch it.
   class NotCompiled < StandardError; end
 
@@ -84,7 +93,15 @@ module Rust
       end
       copy
     end
-    alias bit_dup deep_dup
+
+    # What moving a Copy value does, even if its `clone` does something else.
+    def bit_dup
+      copy = dup
+      copy.instance_variables.each do |iv|
+        copy.instance_variable_set(iv, copy.instance_variable_get(iv).bit_dup)
+      end
+      copy
+    end
 
     def to_s
       return super unless respond_to?(:fmt)
@@ -4978,7 +4995,7 @@ module Rust
       fits(held * n, 1)
       (x * n).deep_dup
     end
-    def repeat(x, n) = Array.new(n) { |i| i + 1 < n ? x.deep_dup : x }
+    def repeat(x, n) = n > (1 << 40) ? TooMany.new(n) : Array.new(n) { |i| i + 1 < n ? x.deep_dup : x }
     def array_from(n) = Array.new(n) { |i| yield(i) }
     def to_vec(x) = x.is_a?(Cow) ? to_vec(x.v) : (x.is_a?(::String) ? x.bytes : x.iter.to_a)
 
@@ -5476,6 +5493,7 @@ Rust::FINE = Ok[nil]
 
 class Object
   def deep_dup = self
+  def bit_dup = deep_dup
 end
 
 class Integer
@@ -5698,6 +5716,7 @@ end
 class Array
   include Comparable
   def deep_dup = map(&:deep_dup)
+  def bit_dup = map(&:bit_dup)
   # For methods that only rearrange things; runtime/growth.rb tells the two apart.
   def refill(items) = replace(items)
   def iter = Rust::Iter.of(self)

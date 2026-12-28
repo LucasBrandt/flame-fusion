@@ -1,0 +1,4 @@
+1002 3
+4 5006
+7
+seq own &seq | seq | &seq | own &seq

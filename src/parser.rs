@@ -981,21 +981,23 @@ impl Parser {
             self.expect(":");
             self.saw_unsized = false;
             let bounds = self.bounds();
-            // `T::Item: Into<i64>` is filed under T, as the made-up bound `where<T::Item, Into<i64>>`.
+            // `T::Item: Into<i64>` is filed under T, as the made-up bound `where<T::Item, Into<i64>>`;
+            // one about no parameter at all, `Standard: Distribution<T>`, under the last of them.
             let mut base = &t;
-            while let Ty::Proj(b, _, _) = base {
+            while let Ty::Proj(b, _, _) | Ty::Ref(b) | Ty::RefMut(b) = base {
                 base = b;
             }
-            if let Ty::Con(name, _) = base {
-                for g in generics.iter_mut() {
-                    if g.name == *name {
-                        g.maybe_unsized = g.maybe_unsized || self.saw_unsized;
-                        if *base == t {
-                            g.bounds.extend(bounds.clone());
-                        } else {
-                            g.bounds.extend(bounds.iter().map(|b| Ty::Con("where".to_string(), vec![t.clone(), b.clone()])));
-                        }
-                    }
+            let at = match base {
+                Ty::Con(name, _) => generics.iter().position(|g| g.name == *name),
+                _ => None,
+            };
+            let last = generics.len();
+            if let Some(g) = generics.get_mut(at.unwrap_or(last.max(1) - 1)) {
+                g.maybe_unsized = g.maybe_unsized || at.is_some() && self.saw_unsized;
+                if at.is_some() && *base == t {
+                    g.bounds.extend(bounds.clone());
+                } else {
+                    g.bounds.extend(bounds.iter().map(|b| Ty::Con("where".to_string(), vec![t.clone(), b.clone()])));
                 }
             }
             self.eat(",");

@@ -75,10 +75,10 @@ impl Cx {
             list.push((Ty::Param("Self".to_string()), Ty::Con(sig.trait_name.clone(), args)));
         }
         for (of, bound) in list {
-            if let Some(key) = param_key(&of) {
-                let bound = self.concrete(&bound);
-                self.given.entry(key).or_insert_with(Vec::new).push(bound);
-            }
+            // `where Standard: Distribution<T>` promises something about a type we know.
+            let key = param_key(&of).unwrap_or(format!("={}", show(&self.concrete(&of))));
+            let bound = self.concrete(&bound);
+            self.given.entry(key).or_insert_with(Vec::new).push(bound);
         }
     }
 
@@ -94,6 +94,16 @@ impl Cx {
             Ty::RefMut(x) => self.tag_of(x).map(|n| format!("&mut {}", n)),
             _ => None,
         }
+    }
+
+    // What the promises about `t` are filed under.
+    pub fn known_as(&self, t: &Ty) -> Option<String> {
+        let tag = self.tag_of(t);
+        if tag.is_some() || self.given.is_empty() {
+            return tag;
+        }
+        let key = format!("={}", show(&self.full(t)));
+        if self.given.contains_key(&key) { Some(key) } else { None }
     }
 
     // Everything known about a tag: its own bounds, what its trait says about an associated type,
