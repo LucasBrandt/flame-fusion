@@ -1,0 +1,8 @@
+[Some(0), Some(2)]
+[None, Some(9)]
+6
+None
+None
+[Some(0), Some(2), Some(0)]
+[None, Some(2), Some(0)]
+[Some(3), Some(2), Some(0)]

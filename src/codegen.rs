@@ -1346,9 +1346,14 @@ impl Gen {
     // `value in pattern`, as a condition. Ruby has no `A(x) | B(x)`, so each way of matching is
     // tried in turn.
     fn test_pat(&mut self, v: &str, p: &Pat) -> String {
+        self.test_cell(v, p, "")
+    }
+
+    fn test_cell(&mut self, v: &str, p: &Pat, cell: &str) -> String {
         let alts = spread(p);
         if alts.len() == 1 {
-            let s = self.pat(p);
+            let p = self.peel_cell(&alts[0], cell);
+            let s = self.pat(&p);
             return format!("({} in {})", atom(v), s);
         }
         let name = if is_word(v) { v.to_string() } else { self.temp() };
@@ -1357,7 +1362,8 @@ impl Gen {
         for (i, a) in alts.iter().enumerate() {
             let before = std::mem::take(&mut self.prologue);
             let taken = std::mem::take(&mut self.takes);
-            let s = self.pat(a);
+            let a = self.peel_cell(a, cell);
+            let s = self.pat(&a);
             self.same_names = true;
             let subject = if i == 0 && name != v { format!("({} = {})", name, v) } else { name.clone() };
             let mut acts = std::mem::replace(&mut self.prologue, before);
@@ -3098,6 +3104,10 @@ impl Gen {
                 format!("{}\nend", s)
             }
             ExprKind::Let(p, inner) => {
+                if spread(p).iter().any(|p| self.binds_cell(p)) {
+                    let (s, cell) = self.subject_cell(inner);
+                    return self.test_cell(&s, p, &cell);
+                }
                 let s = self.subject(inner, p);
                 self.test_pat(&s, p)
             }
@@ -3437,6 +3447,40 @@ impl Gen {
         String::new()
     }
 
+    // `match r { Some(_) => .., other => *other = None }`: with `r` a `&mut` to something Ruby cannot
+    // change in place, `other` is the cell while the patterns look at what is in it.
+    fn binds_cell(&self, p: &Pat) -> bool {
+        match (&p.kind, self.cx.full(&self.cx.types[p.id])) {
+            (PatKind::Bind(_, _, RefKind::Move, _), Ty::RefMut(t)) => self.kind(&t) == Kind::Value,
+            _ => false,
+        }
+    }
+
+    // What to look at, and the cell it is in.
+    fn subject_cell(&mut self, e: &Expr) -> (String, String) {
+        let cell = match &e.kind {
+            ExprKind::Ref(true, inner) => self.mutref(inner),
+            _ => self.expr(e),
+        };
+        self.keep_whole = true;
+        if is_word(&cell) {
+            return (format!("{}.v", cell), cell);
+        }
+        let tmp = self.temp();
+        (format!("({} = {}).v", tmp, cell), tmp)
+    }
+
+    fn peel_cell(&mut self, p: &Pat, cell: &str) -> Pat {
+        match &p.kind {
+            PatKind::Bind(name, _, _, sub) if !cell.is_empty() && self.binds_cell(p) => {
+                let ruby = self.declare(name, false);
+                self.prologue.push(format!("{} = {}", ruby, cell));
+                sub.as_ref().map(|s| (**s).clone()).unwrap_or(Pat { id: 0, line: p.line, kind: PatKind::Wild })
+            }
+            _ => p.clone(),
+        }
+    }
+
     // What a match or `if let` looks at. `&mut place` needs no cell just to be taken apart.
     fn subject(&mut self, e: &Expr, pat: &Pat) -> String {
         if let ExprKind::Ref(is_mut, inner) = &e.kind {
@@ -3466,7 +3510,11 @@ impl Gen {
 
     fn match_expr(&mut self, subject: &Expr, arms: &Vec<Arm>) -> String {
         let blank = Pat { id: 0, line: subject.line, kind: PatKind::Wild };
-        let first = self.subject(subject, &blank);
+        let (first, cell) = if arms.iter().any(|a| spread(&a.pat).iter().any(|p| self.binds_cell(p))) {
+            self.subject_cell(subject)
+        } else {
+            (self.subject(subject, &blank), String::new())
+        };
         let keep = self.keep_whole;
         let mut out = format!("case {}", first);
         if arms.is_empty() {
@@ -3477,6 +3525,7 @@ impl Gen {
             for p in spread(&a.pat) {
                 self.scopes.push(Scope::default());
                 self.keep_whole = keep;
+                let p = self.peel_cell(&p, &cell);
                 let mut whole = &p;
                 while let PatKind::Ref(inner) = &whole.kind {
                     whole = inner;

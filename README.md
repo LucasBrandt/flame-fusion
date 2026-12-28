@@ -82,8 +82,9 @@ These are compile errors:
 These run, but can give a different answer, because Ruby has nothing to answer with:
 
 - Numbers have no address, so `ptr::eq` on two equal integers says yes.
-- `capacity()` follows Vec's growth rule but not every special case.
-- `HashMap` iterates in insertion order. Rust's order is random, so do not rely on either.
+- `HashMap` iterates in insertion order. Rust's order is random, so do not rely on either. With a
+  hasher of your own Rust's order is always the same, and then so is Verneuil's.
+- A `size_hint` of your own is not asked as often as std asks it, should it print something.
 - Threads take turns on Ruby's global lock. Results are the same; speedups are not.
 - `f32` maths functions such as `sin` are computed in double precision and rounded, so the
   last digit can occasionally differ.
