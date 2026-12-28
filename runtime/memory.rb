@@ -1359,7 +1359,15 @@ module Rust
 
     def realloc(p, size)
       mem = Mem.new(size, p.mem.align)
-      p.mem.slots.each { |k, (t, cell)| mem.slots[k] = [t, cell] if k + t.size <= size }
+      t, cell = p.mem.slots[0]
+      if t.is_a?(Mem::Buffer)
+        # What was a Vec's or a String's: the list itself moves, and knows it.
+        mem.adopt(cell.v, t.item)
+        mem.slots[0] = [t, cell]
+        cell.v.instance_variable_set(:@buffer, mem)
+      else
+        p.mem.slots.each { |k, (type, at)| mem.slots[k] = [type, at] if k + type.size <= size }
+      end
       Ptr.new(mem, 0, p.type)
     end
 
