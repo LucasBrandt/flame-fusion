@@ -82,6 +82,11 @@ Things worth knowing before you start:
 - What macros see is exact, because they can print it: `Tok.raw` and `Tok.gap` keep the spelling and
   spacing, brackets with the suffix `~` are groups nobody wrote, and `~0` are the ones only procedural
   macros get to see (`macros::EXACT`).
+  Known to differ from rustc: the later characters of `+=` and friends have the span of the first;
+  `to_string` of a stream nobody touched writes doc comments as `#[doc = ..]`; `{:?}` of a Span makes up
+  its byte range; a derive of std's above an attribute macro is still there for the macro to see; a
+  call_site token has the edition of the caller; None groups around single tokens get lost when one
+  `macro_rules!` passes them to the next.
 
 - Every generic function is inferred and generated once per set of concrete types. Identical results
   are merged. Names are placeholders (`\u{1}N\u{2}` and friends) until the end.
