@@ -236,7 +236,12 @@ module Rust
           sub = Class.new(base) { include spec }
           sub.include(spec)
           %i[@rust_name @root @field_names @debug_names @positional @discr].each { |iv| sub.instance_variable_set(iv, base.instance_variable_get(iv)) }
-          sub.define_method(:===) { |o| equal?(o) } if unit
+          if unit
+            # Now there are two of it, and either stands for the other.
+            base.define_method(:===) { |o| o.is_a?(base) }
+            sub.define_method(:===) { |o| equal?(o) }
+            base.remove_method(:==) if base.method_defined?(:==, false)
+          end
           spec.const_set(c, unit ? sub[] : sub)
         end
         spec
@@ -248,9 +253,16 @@ module Rust
       def unit(name, discr = nil)
         c = variant(name, [], true, discr)
         c.define_method(:unit?) { true }
-        # `in Shape::Unit` has to match the unit of any specialised version too.
-        c.define_method(:===) { |o| o.is_a?(c) }
+        # There is only one of it: see `specialize`, and `method_added` for types that compare their own way.
+        c.alias_method(:==, :equal?)
+        c.alias_method(:===, :equal?)
         c[]
+      end
+
+      def method_added(name)
+        super
+        return unless name == :==
+        constants(false).map { |c| const_get(c) }.each { |v| v.class.remove_method(:==) if v.is_a?(self) && v.class.method_defined?(:==, false) }
       end
 
       def variant(name, fields, positional, discr = nil)
@@ -270,6 +282,7 @@ module Rust
     def discr_key = discr
     def unit? = false
     def deep_dup = unit? ? self : super
+    def bit_dup = unit? ? self : super
     def order_key = [discr, *deconstruct]
   end
 

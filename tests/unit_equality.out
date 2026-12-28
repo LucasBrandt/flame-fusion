@@ -1,0 +1,23 @@
+[true, false, false, false, true]
+[false, true, false, false, false]
+[false, false, true, false, false]
+[false, false, false, true, false]
+[true, false, false, false, true]
+4
+Some(1) true
+2 true
+  eq Red Pink
+  eq Red Blue
+true true
+  eq Blue Blue
+  eq Blue Blue
+  eq Red Pink
+  eq Blue Red
+true false
+  eq Red Pink
+true
+1 on int leaf | "x" under text leaf | true true
+true true
+  clone Here
+  clone There("there")
+true
