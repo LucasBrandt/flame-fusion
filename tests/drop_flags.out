@@ -1,0 +1,33 @@
+condmove: -a | | .
+condmove2: | -a .
+many: -b | -a .
+many2: -a | -b .
+reinit: -1 | | -2 | -3 .
+loopmove: 0 -o | .
+partial: 1 | -a | -b -c .
+partial2: in -a | -b -c .
+refield: -a | -b -c | -a2 -b2 -c2 .
+enum: in1 -1 | -2 .
+enumref: xy got -y | -x .
+enumc: | -x -y | .
+early: -sb -sa | true .
+early2: | -sa -sb -sc .
+break: -a | -b .
+shadow: | -2 | -3 -1 .
+tmp: -u -t 2 .
+args: -2 f -3 -1 | .
+clos: run -a | -b .
+clos2: | -a | .
+clos3: | -a .
+vecidx: -1 | | -2 -3 -4 .
+boxd: | | b -b | .
+guard: ref -g | .
+nestfn: -z -y -x | -end .
+letelse: | -o .
+arr: | -1 | -3 -2 .
+ref tmp: -r | .
+iflet else: else -i | .
+while: -c 1 -c 2 -c .
+opchain: t -1 | -2 .
+cat: -t -s -a true .
+stat: never .

@@ -1,0 +1,14 @@
+Ok("(1 + (2 * 3)) = 7 ~ (1 + (2 * 3))")
+Ok("(2 ^ (3 ^ 2)) = 512 ~ (2 ^ (3 ^ 2))")
+Ok("(-(4 - 6) * 1) = 2 ~ -(4 - 6)")
+Err("unexpected None")
+Err("no )")
+Err("bad '$' at 2")
+Err("invalid float literal at 0")
+Ok("((8 / 3) - 1) = 1.6666666666666665 ~ ((8 / 3) - 1)")
+["cat1", "cat2", "cat3"] Cat { l: 1, k: [] } [Cat { l: 1, k: [2, 3] }]
+[[89, 55], [55, 34]]
+Some(["a", "b", "c", "d"])
+None
+abc,acb,bac,bca,cba,cab
+[Some(0), Some(3), Some(1), Some(4), None]
