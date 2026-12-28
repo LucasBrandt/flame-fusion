@@ -38,6 +38,8 @@ struct LoopCtx {
 pub struct Gen {
     pub cx: Cx,
     pub unchecked: bool,
+    ahead: Vec<String>,          // what a format string needs done before it
+    settled: Vec<(usize, String)>, // format arguments that are in a variable by now
     pub test: bool,
     streams: bool, // some formatting may fail or be watched, so `write!` has to go piece by piece
     sinks: bool,   // the program has its own fmt::Write
@@ -1030,6 +1032,13 @@ impl Gen {
         }
     }
 
+    // A pattern below the top: what it looks at may still be in its cell.
+    fn nested(&mut self, p: &Pat) -> String {
+        let s = self.pat(p);
+        let cell = self.cx.behind_mut.contains(&p.id) && self.kind(&self.cx.full(&self.cx.types[p.id])) != Kind::InPlace;
+        if cell { format!("Rust::Cellular[{}]", s) } else { s }
+    }
+
     fn sub_pat(&mut self, p: &Pat, holder: &mut String, key: &str) -> String {
         if self.needs_ref(p) {
             if let PatKind::Bind(name, _, _, sub) = &p.kind {
@@ -1037,7 +1046,7 @@ impl Gen {
                 let ruby = self.declare(name, false);
                 self.prologue.push(format!("{} = {}.ref_at({})", ruby, holder, key));
                 if let Some(s) = sub {
-                    return self.pat(s);
+                    return self.nested(s);
                 }
             }
             return "_".to_string();
@@ -1047,6 +1056,9 @@ impl Gen {
                 let s = self.pat(inner);
                 return format!("Rust::Cellular[{}]", s);
             }
+        }
+        if self.cx.behind_mut.contains(&p.id) {
+            return self.nested(p);
         }
         if let PatKind::Bind(name, _, _, None) = &p.kind {
             let t = self.cx.full(&self.cx.types[p.id]);
@@ -1107,7 +1119,7 @@ impl Gen {
                     if let PatKind::Rest = &s.kind {
                         return format!("*{}", self.declare(name, *m));
                     }
-                    let inner = self.pat(s);
+                    let inner = self.nested(s);
                     format!("{} => {}", atom(&inner), self.declare_pat(p, name, *m))
                 }
                 None => {
@@ -2109,6 +2121,7 @@ impl Gen {
     // ---- formatting ----
 
     fn interp(&mut self, pieces: &Vec<Piece>) -> String {
+        self.settle_args(pieces);
         let mut out = String::new();
         self.ends_clean = false;
         for p in pieces {
@@ -2143,6 +2156,7 @@ impl Gen {
         let mut out: Vec<String> = Vec::new();
         let mut lit = String::new();
         if let ExprKind::Format(pieces) = &e.kind {
+            self.settle_args(pieces);
             for p in pieces {
                 lit.push_str(&p.lit);
                 if let Some(a) = &p.arg {
@@ -2175,7 +2189,8 @@ impl Gen {
     // The value to print, its spec if it has one, and any width or precision the spec asks for.
     fn format_arg(&mut self, a: &Expr, p: &Piece) -> Vec<String> {
         let t = self.ty(a);
-        let mut out = vec![radix_view(&self.rv(a), &con_name(&t), &p.spec)];
+        let shown = self.shown(a);
+        let mut out = vec![radix_view(&shown, &con_name(&t), &p.spec)];
         if !p.spec.is_empty() {
             // `P` is the address of what a reference points at; `p` lets the type itself decide.
             let spec = match &p.spec {
@@ -2184,7 +2199,8 @@ impl Gen {
             };
             out.push(format!("\"{}\"", escape(&spec)));
             for x in &p.spec_args {
-                out.push(self.rv(x));
+                let x = self.shown(x);
+                out.push(x);
             }
         }
         out
@@ -2205,6 +2221,81 @@ impl Gen {
             }),
             _ => false,
         }
+    }
+
+    fn shown(&mut self, a: &Expr) -> String {
+        match self.settled.iter().find(|(id, _)| *id == a.id) {
+            Some((_, name)) => name.clone(),
+            None => self.rv(a),
+        }
+    }
+
+    // Rust evaluates each argument of a format string once, in the order they are written, and only
+    // then starts printing. Where Ruby's interpolation would show the difference, they go into
+    // variables first. Captured names come last, which their ids say too.
+    fn settle_args(&mut self, pieces: &Vec<Piece>) {
+        let mut used: Vec<Expr> = Vec::new();
+        for p in pieces {
+            used.extend(p.spec_args.iter().cloned());
+            used.extend(p.arg.iter().cloned());
+        }
+        let mut last = 0;
+        let mut needed = false;
+        for (i, a) in used.iter().enumerate() {
+            if self.is_fixed(a) {
+                continue;
+            }
+            needed = needed || a.id <= last || used[..i].iter().any(|b| self.could_change(b, a));
+            last = a.id;
+        }
+        if !needed {
+            return;
+        }
+        let mut late: Vec<Expr> = used.into_iter().filter(|a| !self.is_fixed(a)).collect();
+        late.sort_by_key(|a| a.id);
+        late.dedup_by_key(|a| a.id);
+        for a in late {
+            let v = self.rv(&a);
+            let name = self.temp();
+            self.ahead.push(format!("{} = {}", name, v));
+            self.settled.push((a.id, name));
+        }
+    }
+
+    fn is_fixed(&self, a: &Expr) -> bool {
+        self.repeatable(a) || matches!(&a.kind, ExprKind::Str(_) | ExprKind::Float(_) | ExprKind::Char(_) | ExprKind::Bool(_))
+    }
+
+    // Whether working out `later` might change what `shown` looks like.
+    fn could_change(&mut self, shown: &Expr, later: &Expr) -> bool {
+        if let ExprKind::Path(p) = &shown.kind {
+            let mut touched = false;
+            walk(later, &mut |e| {
+                if let ExprKind::Path(q) = &e.kind {
+                    touched = touched || q.segs == p.segs;
+                }
+            });
+            if touched && shown.id > later.id {
+                return true;
+            }
+        }
+        let t = self.ty(shown);
+        self.repeatable(shown) && self.has_cell(&t, &mut Vec::new())
+    }
+
+    fn has_cell(&mut self, t: &Ty, seen: &mut Vec<String>) -> bool {
+        let t = strip(t);
+        let name = con_name(&t);
+        if ["Cell", "RefCell", "Mutex", "RwLock", "OnceCell", "OnceLock"].contains(&name.as_str()) || name.starts_with("Atomic") || name.starts_with("dyn ") {
+            return true;
+        }
+        if seen.contains(&show(&t)) {
+            return false;
+        }
+        seen.push(show(&t));
+        let mut inner = payload(&t);
+        inner.extend(self.field_types(&t));
+        inner.iter().any(|x| self.has_cell(x, seen))
     }
 
     // `{:x?}` on something with negative numbers inside has to know how wide they are.
@@ -2247,6 +2338,21 @@ impl Gen {
     }
 
     fn macro_call(&mut self, e: &Expr, name: &str, args: &Vec<Expr>) -> String {
+        let outer = std::mem::take(&mut self.ahead);
+        let s = self.macro_text(e, name, args);
+        let ahead = std::mem::replace(&mut self.ahead, outer);
+        if ahead.is_empty() { s } else { format!("({}; {})", ahead.join("; "), s) }
+    }
+
+    // The message of a failed assertion, which only gets worked out if it does fail.
+    fn message(&mut self, e: &Expr) -> String {
+        let outer = std::mem::take(&mut self.ahead);
+        let s = self.format_of(e);
+        let ahead = std::mem::replace(&mut self.ahead, outer);
+        if ahead.is_empty() { format!("{{ \"{}\" }}", s) } else { format!("{{ {}; \"{}\" }}", ahead.join("; "), s) }
+    }
+
+    fn macro_text(&mut self, e: &Expr, name: &str, args: &Vec<Expr>) -> String {
         match name {
             "matches" => self.expr(&args[0]),
             "println" | "eprintln" => {
@@ -2302,7 +2408,7 @@ impl Gen {
             "assert" | "debug_assert" => {
                 let c = self.rv(&args[0]);
                 if args.len() > 1 {
-                    return format!("Rust.assert({}) {{ \"{}\" }}", c, self.format_of(&args[1]));
+                    return format!("Rust.assert({}) {}", c, self.message(&args[1]));
                 }
                 format!("Rust.assert({})", c)
             }
@@ -2311,7 +2417,7 @@ impl Gen {
                 let b = self.rv(&args[1]);
                 let f = if name.ends_with("_ne") { "assert_ne" } else { "assert_eq" };
                 if args.len() > 2 {
-                    return format!("Rust.{}({}, {}) {{ \"{}\" }}", f, a, b, self.format_of(&args[2]));
+                    return format!("Rust.{}({}, {}) {}", f, a, b, self.message(&args[2]));
                 }
                 format!("Rust.{}({}, {})", f, a, b)
             }

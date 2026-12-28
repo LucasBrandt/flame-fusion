@@ -115,6 +115,7 @@ pub struct Cx {
     pub chains: HashMap<usize, Vec<Ty>>,
     pub mut_inner: HashMap<usize, Ty>,
     pub ref_binds: HashMap<usize, RefKind>,
+    pub behind_mut: HashSet<usize>, // patterns that look through a `&mut`
     pub env: HashMap<String, Ty>,
     bind: Vec<Option<Ty>>,
     kinds: Vec<char>,
@@ -1782,6 +1783,9 @@ impl Cx {
                     self.bind_pat(a, &t, mode);
                 }
                 return;
+            }
+            _ if self.is_mut(&t) => {
+                self.behind_mut.insert(p.id);
             }
             _ => {}
         }

@@ -1,4 +1,4 @@
-# 2353 of 3270 pass, 863 rejected, 54 wrong
+# 2391 of 3270 pass, 828 rejected, 51 wrong
 alloc/src/alloc.rs:131 reject: error: cannot find `Layout::new`, or Verneuil has not learned it yet
 alloc/src/alloc.rs:297 reject: error: cannot find `Layout::new`, or Verneuil has not learned it yet
 alloc/src/boxed.rs:382 reject: error: cannot find `Box::new_uninit`, or Verneuil has not learned it yet
@@ -11,7 +11,7 @@ alloc/src/boxed.rs:1299 reject: error: cannot find `Box::new_uninit`, or Verneui
 alloc/src/boxed.rs:1326 reject: error: cannot find `Box::new_uninit`, or Verneuil has not learned it yet
 alloc/src/boxed.rs:1424 reject: error: cannot find `Layout::new`, or Verneuil has not learned it yet
 alloc/src/boxed.rs:1477 reject: error: cannot find `Box::into_non_null`, or Verneuil has not learned it yet
-alloc/src/boxed.rs:1483 reject: COMPILER PANIC thread 'main' (21851427) panicked at src/infer.rs:387:64:
+alloc/src/boxed.rs:1483 reject: COMPILER PANIC thread 'main' (22144308) panicked at src/infer.rs:393:64:
  index out of bounds: the len is 0 but the index is 0
 alloc/src/boxed.rs:1538 reject: error: cannot find `ptr::drop_in_place`, or Verneuil has not learned it yet
 alloc/src/boxed.rs:1599 reject: error: cannot find `Box::into_non_null`, or Verneuil has not learned it yet
@@ -26,9 +26,9 @@ alloc/src/boxed.rs:1852 reject: error: cannot find `Box::new_in`, or Verneuil ha
 alloc/src/boxed.rs:1861 reject: error: cannot find `Box::new_in`, or Verneuil has not learned it yet
 alloc/src/boxed.rs:1899 reject: error: cannot find `Box::as_mut_ptr`, or Verneuil has not learned it yet
 alloc/src/boxed.rs:1945 reject: error: cannot find `Box::as_ptr`, or Verneuil has not learned it yet
-alloc/src/boxed.rs:2050 wrong: exit 1: /alloc_boxed.rs_2050.rb:4491:in 'Object#main': undefined method 'v' for an instance of Integer (NoMethodError) | from /alloc_boxed.r
+alloc/src/boxed.rs:2050 wrong: exit 1: /alloc_boxed.rs_2050.rb:4780:in 'Object#main': undefined method 'v' for an instance of Integer (NoMethodError) | from /alloc_boxed.r
 alloc/src/boxed.rs:2222 wrong: exit 101: thread 'main' panicked: | assertion `left != right` failed | left: 5 | right: 5
-alloc/src/boxed.rs:2247 wrong: exit 1: /alloc_boxed.rs_2247.rb:4494:in 'Object#main': undefined method 'v' for an instance of Integer (NoMethodError) | from /alloc_boxed.r
+alloc/src/boxed.rs:2247 wrong: exit 1: /alloc_boxed.rs_2247.rb:4783:in 'Object#main': undefined method 'v' for an instance of Integer (NoMethodError) | from /alloc_boxed.r
 alloc/src/boxed/convert.rs:205 wrong: exit 101: thread 'main' panicked: | assertion `left == right` failed | left: [104, 101, 108, 108, 111] | right: "hello"
 alloc/src/boxed/convert.rs:513 reject: error: the size of `dyn Error` depends on rustc's layout tricks, which Verneuil does not model
 alloc/src/boxed/convert.rs:546 reject: error: the size of `dyn Error` depends on rustc's layout tricks, which Verneuil does not model
@@ -51,12 +51,12 @@ alloc/src/collections/binary_heap/mod.rs:1354 reject: error: cannot find `io::si
 alloc/src/collections/binary_heap/mod.rs:1406 wrong: stdout differs
 alloc/src/collections/binary_heap/mod.rs:1983 reject: error: no conversion from `Array<i32, 4>` to `BinaryHeap<i32>`
 alloc/src/collections/binary_heap/mod.rs:2028 wrong: stdout differs
-alloc/src/collections/btree/map.rs:1620 reject: COMPILER PANIC thread 'main' (21852527) panicked at src/codegen.rs:3556:37:
+alloc/src/collections/btree/map.rs:1620 reject: COMPILER PANIC thread 'main' (22145527) panicked at src/codegen.rs:3775:37:
  index out of bounds: the len is 1 but the index is 1
 alloc/src/collections/btree/map/entry.rs:327 reject: error: no method `insert_entry` on `Entry<&str, String>`, or Verneuil has not learned it yet
 alloc/src/collections/btree/map/entry.rs:435 reject: error: no method `insert_entry` on `VacantEntry<&str, u32>`, or Verneuil has not learned it yet
 alloc/src/collections/btree/set.rs:918 reject: error: no method `replace` on `BTreeSet<Vec<i32>>`, or Verneuil has not learned it yet
-alloc/src/collections/btree/set.rs:1206 reject: COMPILER PANIC thread 'main' (21853400) panicked at src/codegen.rs:3309:33:
+alloc/src/collections/btree/set.rs:1206 reject: COMPILER PANIC thread 'main' (22146402) panicked at src/codegen.rs:3528:33:
  index out of bounds: the len is 1 but the index is 1
 alloc/src/collections/btree/set.rs:1499 reject: error: no conversion from `Array<i32, 4>` to `BTreeSet<i32>`
 alloc/src/collections/linked_list.rs:36 reject: error: cannot find `LinkedList::from`, or Verneuil has not learned it yet
@@ -111,8 +111,6 @@ alloc/src/ffi/c_str.rs:1026 reject: error: cannot find `CString::new`, or Verneu
 alloc/src/ffi/c_str.rs:1194 reject: error: no method `to_string_lossy` on `&str`, or Verneuil has not learned it yet
 alloc/src/ffi/c_str.rs:1202 reject: error: no method `to_string_lossy` on `&str`, or Verneuil has not learned it yet
 alloc/src/ffi/c_str.rs:1222 reject: error: no method `into_c_string` on `CStr`, or Verneuil has not learned it yet
-alloc/src/fmt.rs:432 wrong: stdout differs
-alloc/src/fmt.rs:630 reject: error: cannot find `fmt::format`, or Verneuil has not learned it yet
 alloc/src/io/buf_read.rs:178 reject: error: cannot find `io::Cursor::new`, or Verneuil has not learned it yet
 alloc/src/io/buf_read.rs:242 reject: error: cannot find `io::Cursor::new`, or Verneuil has not learned it yet
 alloc/src/io/buf_read.rs:315 reject: error: cannot find `io::Cursor::new`, or Verneuil has not learned it yet
@@ -148,7 +146,7 @@ alloc/src/rcs/arc.rs:3362 reject: error: no method `into_raw` on `Weak<String>`,
 alloc/src/rcs/arc.rs:3540 reject: error: no method `ptr_eq` on `Weak<i32>`, or Verneuil has not learned it yet
 alloc/src/rcs/arc.rs:3557 reject: error: no method `ptr_eq` on `Weak<()>`, or Verneuil has not learned it yet
 alloc/src/rcs/arc.rs:3623 reject: error: no default value for `Weak<i64>`
-alloc/src/rcs/arc.rs:4265 wrong: exit 1: /alloc_rcs_arc.rs_4265.rb:3229:in 'Rust.eq': undefined method 'size' for an instance of Rust::Rc (NoMethodError) | from /alloc_rcs_a
+alloc/src/rcs/arc.rs:4265 wrong: exit 1: /alloc_rcs_arc.rs_4265.rb:3574:in 'Rust.eq': undefined method 'size' for an instance of Rust::Rc (NoMethodError) | from /alloc_rcs_a
 alloc/src/rcs/rc.rs:510 reject: error: cannot find `Rc::new_uninit`, or Verneuil has not learned it yet
 alloc/src/rcs/rc.rs:544 reject: error: cannot find `Rc::new_zeroed`, or Verneuil has not learned it yet
 alloc/src/rcs/rc.rs:1026 wrong: exit 101: thread 'main' panicked: | assertion `left == right` failed | left: None | right: Some(4)
@@ -163,7 +161,7 @@ alloc/src/rcs/rc.rs:1560 reject: error: cannot find `Rc::into_raw`, or Verneuil 
 alloc/src/rcs/rc.rs:1590 reject: error: cannot find `Rc::into_raw`, or Verneuil has not learned it yet
 alloc/src/rcs/rc.rs:1628 reject: error: cannot find `Rc::into_raw`, or Verneuil has not learned it yet
 alloc/src/rcs/rc.rs:2289 reject: error: no method `as_ptr` on `String`, or Verneuil has not learned it yet
-alloc/src/rcs/rc.rs:3230 wrong: exit 1: /alloc_rcs_rc.rs_3230.rb:3229:in 'Rust.eq': undefined method 'size' for an instance of Rust::Rc (NoMethodError) | from /alloc_rcs_rc
+alloc/src/rcs/rc.rs:3230 wrong: exit 1: /alloc_rcs_rc.rs_3230.rb:3574:in 'Rust.eq': undefined method 'size' for an instance of Rust::Rc (NoMethodError) | from /alloc_rcs_rc
 alloc/src/rcs/rc.rs:3471 reject: error: no method `into_raw` on `Weak<String>`, or Verneuil has not learned it yet
 alloc/src/rcs/rc.rs:3511 reject: error: no method `into_raw` on `Weak<String>`, or Verneuil has not learned it yet
 alloc/src/rcs/rc.rs:3549 reject: error: no method `as_ptr` on `Weak<String>`, or Verneuil has not learned it yet
@@ -276,48 +274,8 @@ core/src/ffi/c_str.rs:629 reject: error: no method `to_str` on `&str`, or Verneu
 core/src/ffi/c_str.rs:652 reject: error: no method `display` on `&str`, or Verneuil has not learned it yet
 core/src/ffi/c_str.rs:870 reject: error: no method `display` on `&str`, or Verneuil has not learned it yet
 core/src/ffi/va_list.rs:187 reject: error: expected identifier, found `...`
-core/src/fmt/builders.rs:189 reject: error: no method `field_with` on `DebugBuilder`, or Verneuil has not learned it yet
-core/src/fmt/builders.rs:226 reject: error: no method `finish_non_exhaustive` on `&mut DebugBuilder`, or Verneuil has not learned it yet
-core/src/fmt/builders.rs:318 reject: COMPILER PANIC thread 'main' (21862491) panicked at src/codegen.rs:2960:39:
- index out of bounds: the len is 1 but the index is 1
-core/src/fmt/builders.rs:360 reject: COMPILER PANIC thread 'main' (21862486) panicked at src/codegen.rs:2960:39:
- index out of bounds: the len is 1 but the index is 1
-core/src/fmt/builders.rs:409 reject: error: no method `field_with` on `DebugBuilder`, or Verneuil has not learned it yet
-core/src/fmt/builders.rs:442 reject: error: no method `finish_non_exhaustive` on `&mut DebugBuilder`, or Verneuil has not learned it yet
-core/src/fmt/builders.rs:484 reject: COMPILER PANIC thread 'main' (21862532) panicked at src/codegen.rs:2960:39:
- index out of bounds: the len is 1 but the index is 1
-core/src/fmt/builders.rs:635 reject: error: no method `entry_with` on `&mut DebugBuilder`, or Verneuil has not learned it yet
-core/src/fmt/builders.rs:704 reject: error: no method `finish_non_exhaustive` on `&mut DebugBuilder`, or Verneuil has not learned it yet
-core/src/fmt/builders.rs:850 reject: error: no method `entry_with` on `&mut DebugBuilder`, or Verneuil has not learned it yet
-core/src/fmt/builders.rs:919 reject: error: no method `finish_non_exhaustive` on `&mut DebugBuilder`, or Verneuil has not learned it yet
-core/src/fmt/builders.rs:1037 reject: COMPILER PANIC thread 'main' (21862724) panicked at src/codegen.rs:3309:33:
- index out of bounds: the len is 1 but the index is 1
-core/src/fmt/builders.rs:1074 reject: error: no method `key` on `DebugBuilder`, or Verneuil has not learned it yet
-core/src/fmt/builders.rs:1138 reject: error: no method `key_with` on `DebugBuilder`, or Verneuil has not learned it yet
-core/src/fmt/builders.rs:1183 reject: error: no method `key` on `DebugBuilder`, or Verneuil has not learned it yet
-core/src/fmt/builders.rs:1236 reject: error: no method `key_with` on `DebugBuilder`, or Verneuil has not learned it yet
-core/src/fmt/builders.rs:1309 reject: error: no method `finish_non_exhaustive` on `&mut DebugBuilder`, or Verneuil has not learned it yet
-core/src/fmt/builders.rs:1406 reject: error: cannot find `fmt::from_fn`, or Verneuil has not learned it yet
-core/src/fmt/mod.rs:101 reject: error: cannot find `write`, or Verneuil has not learned it yet
-core/src/fmt/mod.rs:201 reject: error: no method `write_fmt` on `&mut String`, or Verneuil has not learned it yet
-core/src/fmt/mod.rs:601 wrong: exit 101: thread 'main' panicked: | assertion `left == right` failed | left: "1 foo 2" | right: "\"1 foo 2\""
-core/src/fmt/mod.rs:848 reject: error: no method `as_str` on `&Arguments`, or Verneuil has not learned it yet
 core/src/fmt/mod.rs:862 reject: error: cannot find `std::env::current_dir`, or Verneuil has not learned it yet
-core/src/fmt/mod.rs:1058 reject: COMPILER PANIC thread 'main' (21862941) panicked at src/codegen.rs:2960:39:
- index out of bounds: the len is 1 but the index is 1
-core/src/fmt/mod.rs:1243 reject: error: cannot find `fmt::Octal::fmt`, or Verneuil has not learned it yet
-core/src/fmt/mod.rs:1297 reject: error: cannot find `fmt::Binary::fmt`, or Verneuil has not learned it yet
-core/src/fmt/mod.rs:1357 reject: error: cannot find `fmt::LowerHex::fmt`, or Verneuil has not learned it yet
-core/src/fmt/mod.rs:1412 reject: error: cannot find `fmt::UpperHex::fmt`, or Verneuil has not learned it yet
-core/src/fmt/mod.rs:1467 reject: error: cannot find `fmt::Pointer::fmt`, or Verneuil has not learned it yet
-core/src/fmt/mod.rs:1517 reject: error: cannot find `fmt::LowerExp::fmt`, or Verneuil has not learned it yet
-core/src/fmt/mod.rs:1568 reject: error: cannot find `fmt::UpperExp::fmt`, or Verneuil has not learned it yet
-core/src/fmt/mod.rs:1609 reject: error: cannot find `fmt::write`, or Verneuil has not learned it yet
-core/src/fmt/mod.rs:2134 reject: error: cannot find `fmt::write`, or Verneuil has not learned it yet
-core/src/fmt/mod.rs:2229 reject: error: no method `align` on `&mut Formatter`, or Verneuil has not learned it yet
 core/src/fmt/mod.rs:2460 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/fmt/mod.rs:2617 reject: COMPILER PANIC thread 'main' (21863341) panicked at src/codegen.rs:2960:39:
- index out of bounds: the len is 1 but the index is 1
 core/src/fmt/num.rs:776 reject: error: cannot find `NumBuffer::new`, or Verneuil has not learned it yet
 core/src/fmt/num.rs:814 reject: error: cannot find `NumBuffer::new`, or Verneuil has not learned it yet
 core/src/fmt/num_buffer.rs:53 reject: error: cannot find `NumBuffer::new`, or Verneuil has not learned it yet
@@ -359,8 +317,6 @@ core/src/macros/mod.rs:210 reject: error: macro `cfg_select!` is not supported
 core/src/macros/mod.rs:227 reject: error: macro `cfg_select!` is not supported
 core/src/macros/mod.rs:380 reject: error: macro `debug_assert_matches!` is not supported
 core/src/macros/mod.rs:464 reject: error: macro `r#try!` is not supported
-core/src/macros/mod.rs:960 wrong: exit 101: thread 'main' panicked: | assertion `left == right` failed | left: "1 foo 2" | right: "\"1 foo 2\""
-core/src/macros/mod.rs:980 reject: error: cannot find `fmt::format`, or Verneuil has not learned it yet
 core/src/macros/mod.rs:1054 reject: error: environment variable `PATH` is not set at compile time
 core/src/macros/mod.rs:1204 wrong: stdout differs
 core/src/macros/mod.rs:1212 wrong: exit 101: thread 'main' panicked: | assertion `left != right` failed | left: 1 | right: 1
@@ -368,7 +324,7 @@ core/src/macros/mod.rs:1254 wrong: stdout differs
 core/src/mem/drop_guard.rs:12 reject: error: cannot find `DropGuard::new`, or Verneuil has not learned it yet
 core/src/mem/drop_guard.rs:49 reject: error: cannot find `DropGuard::new`, or Verneuil has not learned it yet
 core/src/mem/drop_guard.rs:72 reject: error: cannot find `DropGuard::new`, or Verneuil has not learned it yet
-core/src/mem/manually_drop.rs:165 wrong: exit 1: /core_mem_manually_drop.rs_165.rb:4490:in 'Object#main': undefined method 'truncate' for an instance of Rust::ManuallyDrop (NoMethod
+core/src/mem/manually_drop.rs:165 wrong: exit 1: /core_mem_manually_drop.rs_165.rb:4779:in 'Object#main': undefined method 'truncate' for an instance of Rust::ManuallyDrop (NoMethod
 core/src/mem/maybe_uninit.rs:77 reject: error: cannot find `MaybeUninit::uninit`, or Verneuil has not learned it yet
 core/src/mem/maybe_uninit.rs:103 reject: error: cannot find `MaybeUninit::uninit`, or Verneuil has not learned it yet
 core/src/mem/maybe_uninit.rs:123 reject: error: expected `,`, found `;`
@@ -499,9 +455,9 @@ core/src/panic/location.rs:17 reject: error: cannot infer the receiver type of `
 core/src/panic/location.rs:208 reject: error: cannot infer the receiver type of `.location()`; add an annotation
 core/src/panic/location.rs:255 reject: error: cannot infer the receiver type of `.location()`; add an annotation
 core/src/panic/location.rs:280 reject: error: cannot infer the receiver type of `.location()`; add an annotation
-core/src/pin.rs:67 wrong: exit 1: /core_pin.rs_67.rb:4492:in 'AddrTracker#check_for_move': undefined method 'discr' for an instance of AddrTracker (NoMethodError) | f
+core/src/pin.rs:67 wrong: exit 1: /core_pin.rs_67.rb:4781:in 'AddrTracker#check_for_move': undefined method 'discr' for an instance of AddrTracker (NoMethodError) | f
 core/src/pin.rs:288 reject: error: no method `get_unchecked_mut` on `&mut AddrTracker`, or Verneuil has not learned it yet
-core/src/pin.rs:407 reject: COMPILER PANIC thread 'main' (21873905) panicked at src/infer.rs:387:64:
+core/src/pin.rs:407 reject: COMPILER PANIC thread 'main' (22182588) panicked at src/infer.rs:393:64:
  index out of bounds: the len is 0 but the index is 0
 core/src/pin.rs:566 reject: error: cannot find `Pin::map_unchecked_mut`, or Verneuil has not learned it yet
 core/src/pin.rs:653 reject: error: cannot find `Pin::into_inner_unchecked`, or Verneuil has not learned it yet
@@ -513,7 +469,7 @@ core/src/pin.rs:2014 reject: error: no method `unpark` on `Thread`, or Verneuil 
 core/src/primitive_docs.rs:212 reject: error: cannot implement a trait for `!`: it has no values, and Ruby has no class for that
 core/src/primitive_docs.rs:354 reject: error: cannot find `Layout::new`, or Verneuil has not learned it yet
 core/src/primitive_docs.rs:547 reject: error: expected `;`, found `const`
-core/src/primitive_docs.rs:560 reject: COMPILER PANIC thread 'main' (21874488) panicked at src/infer.rs:387:64:
+core/src/primitive_docs.rs:560 reject: COMPILER PANIC thread 'main' (22183450) panicked at src/infer.rs:393:64:
  index out of bounds: the len is 0 but the index is 0
 core/src/primitive_docs.rs:693 reject: error: no conversion from `(u32, u32, u32)` to `Array<u32, 3>`
 core/src/primitive_docs.rs:864 reject: error: the size of `Vec<u8>` depends on rustc's layout tricks, which Verneuil does not model
@@ -533,8 +489,8 @@ core/src/ptr/const_ptr.rs:664 reject: error: no method `offset_from_unsigned` on
 core/src/ptr/const_ptr.rs:692 reject: error: no method `offset_from_unsigned` on `&mut i32`, or Verneuil has not learned it yet
 core/src/ptr/const_ptr.rs:831 reject: error: no method `as_ptr` on `&str`, or Verneuil has not learned it yet
 core/src/ptr/const_ptr.rs:913 reject: error: no method `as_ptr` on `&str`, or Verneuil has not learned it yet
-core/src/ptr/const_ptr.rs:1026 wrong: exit 1: /core_ptr_const_ptr.rs_1026.rb:4494:in 'Object#_inner': undefined method 'v' for an instance of Integer (NoMethodError) | from /core
-core/src/ptr/const_ptr.rs:1106 wrong: exit 1: /core_ptr_const_ptr.rs_1106.rb:4495:in 'Object#_inner': undefined method 'v' for an instance of Integer (NoMethodError) | from /core
+core/src/ptr/const_ptr.rs:1026 wrong: exit 1: /core_ptr_const_ptr.rs_1026.rb:4783:in 'Object#_inner': undefined method 'v' for an instance of Integer (NoMethodError) | from /core
+core/src/ptr/const_ptr.rs:1106 wrong: exit 1: /core_ptr_const_ptr.rs_1106.rb:4784:in 'Object#_inner': undefined method 'v' for an instance of Integer (NoMethodError) | from /core
 core/src/ptr/const_ptr.rs:1283 reject: error: no method `align_offset` on `&mut u8`, or Verneuil has not learned it yet
 core/src/ptr/const_ptr.rs:1325 reject: error: no method `is_aligned` on `&mut AlignedI32`, or Verneuil has not learned it yet
 core/src/ptr/const_ptr.rs:1407 reject: error: no method `cast_slice` on `&mut i32`, or Verneuil has not learned it yet
@@ -545,8 +501,8 @@ core/src/ptr/mod.rs:326 reject: error: no method `map_addr` on `&mut u32`, or Ve
 core/src/ptr/mod.rs:502 reject: error: cannot find `ptr::copy_nonoverlapping`, or Verneuil has not learned it yet
 core/src/ptr/mod.rs:704 reject: error: cannot find `ptr::write_bytes`, or Verneuil has not learned it yet
 core/src/ptr/mod.rs:798 reject: error: cannot find `ptr::drop_in_place`, or Verneuil has not learned it yet
-core/src/ptr/mod.rs:860 wrong: exit 1: /core_ptr_mod.rs_860.rb:4491:in 'Object#main': undefined method 'v' for nil (NoMethodError) | from /core_ptr_mod.rs_860.rb:4494:in '
-core/src/ptr/mod.rs:885 wrong: exit 1: /core_ptr_mod.rs_885.rb:4491:in 'Object#main': undefined method 'v' for nil (NoMethodError) | from /core_ptr_mod.rs_885.rb:4494:in '
+core/src/ptr/mod.rs:860 wrong: exit 1: /core_ptr_mod.rs_860.rb:4780:in 'Object#main': undefined method 'v' for nil (NoMethodError) | from /core_ptr_mod.rs_860.rb:4783:in '
+core/src/ptr/mod.rs:885 wrong: exit 1: /core_ptr_mod.rs_885.rb:4780:in 'Object#main': undefined method 'v' for nil (NoMethodError) | from /core_ptr_mod.rs_885.rb:4783:in '
 core/src/ptr/mod.rs:1107 reject: error: cannot find `ptr::from_ref`, or Verneuil has not learned it yet
 core/src/ptr/mod.rs:1158 reject: error: cannot find `ptr::from_mut`, or Verneuil has not learned it yet
 core/src/ptr/mod.rs:1186 reject: error: cannot find `ptr::slice_from_raw_parts`, or Verneuil has not learned it yet
@@ -554,7 +510,7 @@ core/src/ptr/mod.rs:1199 reject: error: cannot find `ptr::slice_from_raw_parts`,
 core/src/ptr/mod.rs:1228 reject: error: cannot find `ptr::slice_from_raw_parts_mut`, or Verneuil has not learned it yet
 core/src/ptr/mod.rs:1245 reject: error: cannot find `ptr::slice_from_raw_parts_mut`, or Verneuil has not learned it yet
 core/src/ptr/mod.rs:1294 wrong: exit 101: thread 'main' panicked: | assertion `left == right` failed | left: [2, 3, 0, 1] | right: [2, 1, 0, 3]
-core/src/ptr/mod.rs:1311 wrong: exit 1: /core_ptr_mod.rs_1311.rb:3240:in 'Rust.assign': undefined method 'replace' for nil (NoMethodError) | from /core_ptr_mod.rs_1311.rb:3
+core/src/ptr/mod.rs:1311 wrong: exit 1: /core_ptr_mod.rs_1311.rb:3585:in 'Rust.assign': undefined method 'replace' for nil (NoMethodError) | from /core_ptr_mod.rs_1311.rb:3
 core/src/ptr/mod.rs:1380 reject: error: cannot find `ptr::swap_nonoverlapping`, or Verneuil has not learned it yet
 core/src/ptr/mod.rs:1559 reject: error: cannot find `ptr::replace`, or Verneuil has not learned it yet
 core/src/ptr/mod.rs:1636 reject: error: cannot find `ptr::copy_nonoverlapping`, or Verneuil has not learned it yet
@@ -586,8 +542,8 @@ core/src/ptr/mut_ptr.rs:844 reject: error: no method `offset_from_unsigned` on `
 core/src/ptr/mut_ptr.rs:872 reject: error: no method `offset_from_unsigned` on `&mut i32`, or Verneuil has not learned it yet
 core/src/ptr/mut_ptr.rs:930 reject: error: no method `as_mut_ptr` on `String`, or Verneuil has not learned it yet
 core/src/ptr/mut_ptr.rs:1012 reject: error: no method `as_ptr` on `&str`, or Verneuil has not learned it yet
-core/src/ptr/mut_ptr.rs:1125 wrong: exit 1: /core_ptr_mut_ptr.rs_1125.rb:4493:in 'Object#main': undefined method 'v' for an instance of Integer (NoMethodError) | from /core_ptr
-core/src/ptr/mut_ptr.rs:1202 wrong: exit 1: /core_ptr_mut_ptr.rs_1202.rb:4494:in 'Object#main': undefined method 'v' for an instance of Integer (NoMethodError) | from /core_ptr
+core/src/ptr/mut_ptr.rs:1125 wrong: exit 1: /core_ptr_mut_ptr.rs_1125.rb:4782:in 'Object#main': undefined method 'v' for an instance of Integer (NoMethodError) | from /core_ptr
+core/src/ptr/mut_ptr.rs:1202 wrong: exit 1: /core_ptr_mut_ptr.rs_1202.rb:4783:in 'Object#main': undefined method 'v' for an instance of Integer (NoMethodError) | from /core_ptr
 core/src/ptr/mut_ptr.rs:1565 reject: error: no method `align_offset` on `&mut u8`, or Verneuil has not learned it yet
 core/src/ptr/mut_ptr.rs:1612 reject: error: no method `is_aligned` on `&mut AlignedI32`, or Verneuil has not learned it yet
 core/src/ptr/mut_ptr.rs:1701 reject: error: no method `cast_slice` on `&mut i32`, or Verneuil has not learned it yet
@@ -596,40 +552,40 @@ core/src/ptr/mut_ptr.rs:1753 reject: error: cannot find `ptr::slice_from_raw_par
 core/src/ptr/mut_ptr.rs:1770 reject: error: cannot find `ptr::slice_from_raw_parts_mut`, or Verneuil has not learned it yet
 core/src/ptr/non_null.rs:60 reject: error: the size of `Option<&mut i16>` depends on rustc's layout tricks, which Verneuil does not model
 core/src/ptr/non_null.rs:119 reject: error: cannot find `NonNull::dangling`, or Verneuil has not learned it yet
-core/src/ptr/non_null.rs:219 reject: COMPILER PANIC thread 'main' (21875480) panicked at src/infer.rs:387:64:
+core/src/ptr/non_null.rs:219 reject: COMPILER PANIC thread 'main' (22185352) panicked at src/infer.rs:393:64:
  index out of bounds: the len is 0 but the index is 0
 core/src/ptr/non_null.rs:265 reject: error: cannot find `NonNull::new`, or Verneuil has not learned it yet
-core/src/ptr/non_null.rs:392 reject: COMPILER PANIC thread 'main' (21875498) panicked at src/infer.rs:387:64:
+core/src/ptr/non_null.rs:392 reject: COMPILER PANIC thread 'main' (22185362) panicked at src/infer.rs:393:64:
  index out of bounds: the len is 0 but the index is 0
-core/src/ptr/non_null.rs:434 reject: COMPILER PANIC thread 'main' (21875510) panicked at src/infer.rs:387:64:
+core/src/ptr/non_null.rs:434 reject: COMPILER PANIC thread 'main' (22185384) panicked at src/infer.rs:393:64:
  index out of bounds: the len is 0 but the index is 0
-core/src/ptr/non_null.rs:470 reject: COMPILER PANIC thread 'main' (21875533) panicked at src/infer.rs:387:64:
+core/src/ptr/non_null.rs:470 reject: COMPILER PANIC thread 'main' (22185395) panicked at src/infer.rs:393:64:
  index out of bounds: the len is 0 but the index is 0
-core/src/ptr/non_null.rs:497 reject: COMPILER PANIC thread 'main' (21875538) panicked at src/infer.rs:387:64:
+core/src/ptr/non_null.rs:497 reject: COMPILER PANIC thread 'main' (22185426) panicked at src/infer.rs:393:64:
  index out of bounds: the len is 0 but the index is 0
-core/src/ptr/non_null.rs:523 reject: COMPILER PANIC thread 'main' (21875547) panicked at src/infer.rs:387:64:
+core/src/ptr/non_null.rs:523 reject: COMPILER PANIC thread 'main' (22185415) panicked at src/infer.rs:393:64:
  index out of bounds: the len is 0 but the index is 0
-core/src/ptr/non_null.rs:546 reject: COMPILER PANIC thread 'main' (21875552) panicked at src/infer.rs:387:64:
+core/src/ptr/non_null.rs:546 reject: COMPILER PANIC thread 'main' (22185438) panicked at src/infer.rs:393:64:
  index out of bounds: the len is 0 but the index is 0
-core/src/ptr/non_null.rs:604 reject: COMPILER PANIC thread 'main' (21875560) panicked at src/infer.rs:387:64:
+core/src/ptr/non_null.rs:604 reject: COMPILER PANIC thread 'main' (22185450) panicked at src/infer.rs:393:64:
  index out of bounds: the len is 0 but the index is 0
-core/src/ptr/non_null.rs:662 reject: COMPILER PANIC thread 'main' (21875566) panicked at src/infer.rs:387:64:
+core/src/ptr/non_null.rs:662 reject: COMPILER PANIC thread 'main' (22185473) panicked at src/infer.rs:393:64:
  index out of bounds: the len is 0 but the index is 0
-core/src/ptr/non_null.rs:773 reject: COMPILER PANIC thread 'main' (21875574) panicked at src/infer.rs:387:64:
+core/src/ptr/non_null.rs:773 reject: COMPILER PANIC thread 'main' (22185465) panicked at src/infer.rs:393:64:
  index out of bounds: the len is 0 but the index is 0
 core/src/ptr/non_null.rs:855 reject: error: no method `offset_from_unsigned` on `&mut u32`, or Verneuil has not learned it yet
-core/src/ptr/non_null.rs:883 reject: COMPILER PANIC thread 'main' (21875584) panicked at src/infer.rs:387:64:
+core/src/ptr/non_null.rs:883 reject: COMPILER PANIC thread 'main' (22185496) panicked at src/infer.rs:393:64:
  index out of bounds: the len is 0 but the index is 0
-core/src/ptr/non_null.rs:1260 reject: COMPILER PANIC thread 'main' (21875589) panicked at src/infer.rs:387:64:
+core/src/ptr/non_null.rs:1260 reject: COMPILER PANIC thread 'main' (22185511) panicked at src/infer.rs:393:64:
  index out of bounds: the len is 0 but the index is 0
 core/src/ptr/non_null.rs:1298 reject: error: cannot find `NonNull::from`, or Verneuil has not learned it yet
-core/src/ptr/non_null.rs:1378 reject: COMPILER PANIC thread 'main' (21875599) panicked at src/infer.rs:387:64:
+core/src/ptr/non_null.rs:1378 reject: COMPILER PANIC thread 'main' (22185534) panicked at src/infer.rs:393:64:
  index out of bounds: the len is 0 but the index is 0
-core/src/ptr/non_null.rs:1421 reject: COMPILER PANIC thread 'main' (21875605) panicked at src/infer.rs:387:64:
+core/src/ptr/non_null.rs:1421 reject: COMPILER PANIC thread 'main' (22185544) panicked at src/infer.rs:393:64:
  index out of bounds: the len is 0 but the index is 0
-core/src/ptr/non_null.rs:1451 reject: COMPILER PANIC thread 'main' (21875610) panicked at src/infer.rs:387:64:
+core/src/ptr/non_null.rs:1451 reject: COMPILER PANIC thread 'main' (22185557) panicked at src/infer.rs:393:64:
  index out of bounds: the len is 0 but the index is 0
-core/src/ptr/non_null.rs:1469 reject: COMPILER PANIC thread 'main' (21875615) panicked at src/infer.rs:387:64:
+core/src/ptr/non_null.rs:1469 reject: COMPILER PANIC thread 'main' (22185570) panicked at src/infer.rs:393:64:
  index out of bounds: the len is 0 but the index is 0
 core/src/range.rs:6 reject: error: cannot find `RangeToInclusive::from`, or Verneuil has not learned it yet
 core/src/range.rs:57 reject: error: cannot find `Range::from`, or Verneuil has not learned it yet
