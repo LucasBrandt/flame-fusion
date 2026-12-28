@@ -193,8 +193,8 @@ fn has_let(e: &Expr) -> bool {
 }
 
 fn payload(t: &Ty) -> Vec<Ty> {
-    match t {
-        Ty::Con(_, args) => args.clone(),
+    match peel(t) {
+        Ty::Con(_, args) => args,
         _ => Vec::new(),
     }
 }
@@ -1648,6 +1648,9 @@ impl Gen {
         }
         let target = strip(want);
         let name = con_name(&target);
+        if let Some(key) = as_key(&s, &strip(&h), &target) {
+            return key;
+        }
         if name == "Rc" && name == con_name(&h) {
             if let (Ty::Con(_, a), Ty::Con(_, b)) = (&strip(&h), &target) {
                 if con_name(&b[0]).starts_with("dyn ") && !con_name(&a[0]).starts_with("dyn ") {
@@ -3013,6 +3016,7 @@ impl Gen {
                 }
                 format!("Rust.{}({}, {})", f, a, b)
             }
+            "asm" | "naked_asm" => die(e.line, "there is no assembler in Ruby"),
             _ => die(e.line, &format!("macro `{}!` is not supported", name)),
         }
     }
@@ -3199,7 +3203,13 @@ impl Gen {
                     return format!("{}.{}({})", atom(&s), self.name_ref(&c), k);
                 }
                 let k = if cuts(&self.ty(i)) { self.slice_range(i) } else { self.rv(i) };
-                let n = con_name(&self.chain_end(e.id));
+                let whole = self.chain_end(e.id);
+                let n = con_name(&whole);
+                if n == "HashMap" || n == "BTreeMap" {
+                    let have = self.ty(i);
+                    let k = as_key(&k, &have, &payload(&whole)[0]).unwrap_or(k);
+                    return format!("{}.fetch({})", atom(&s), k);
+                }
                 if n == "str" || n == "String" {
                     if self.placed.contains("str") {
                         return format!("Rust.piece({}, {})", s, strip_parens(&k));
@@ -4516,6 +4526,9 @@ impl Gen {
                     if !self.cx.low && ["leak", "into_raw"].contains(&p.segs[n - 1].as_str()) && self.kind(&self.own_ty(&args[0])) == Kind::Value {
                         self.wants_low = true;
                     }
+                    if is_slice(&strip(&self.own_ty(e))) && con_name(&self.ty(&args[0])) == "str" {
+                        return format!("{}.bytes", atom(&self.rv(&args[0])));
+                    }
                     return self.val(&args[0]);
                 }
                 if let Some(c) = self.cx.calls.get(&f.id).cloned() {
@@ -4725,6 +4738,14 @@ impl Gen {
         let rname = con_name(&recv_ty);
         let out = self.own_ty(e);
         let by_mut = sig.self_kind == SelfKind::Mut;
+        let keyed = ["HashMap", "BTreeMap", "HashSet", "BTreeSet"].contains(&rname.as_str());
+        if !sig.user && keyed && args.len() == 1 && ["get", "get_mut", "contains", "contains_key", "remove", "take", "get_key_value", "remove_entry"].contains(&name) {
+            // `Rc<str>: Borrow<str>`: a map with such keys can be asked about a str.
+            let key = payload(&recv_ty)[0].clone();
+            if ["Rc", "Cow"].contains(&con_name(&key).as_str()) {
+                self.cx.expect.insert(args[0].id, ref_to(key));
+            }
+        }
         if sig.user {
             if sig.recv.is_some() {
                 // self: Rc<Self>
@@ -5490,6 +5511,16 @@ fn split_capacity(rb: &str) -> (String, String) {
     let inner = &rb[3..rb.len() - 1];
     let at = inner.rfind(", $1").unwrap();
     (inner[..at].to_string(), inner[at..].to_string())
+}
+
+// What a map with keys of type `key` finds something borrowed from one by.
+fn as_key(s: &str, have: &Ty, key: &Ty) -> Option<String> {
+    let have = con_name(have);
+    match con_name(key).as_str() {
+        "Rc" if have != "Rc" => Some(format!("Rust::Rc.new({})", s)),
+        "Cow" if have != "Cow" => Some(format!("Rust::Cow::Borrowed[{}]", s)),
+        _ => None,
+    }
 }
 
 // What a reference or a Box leads to.

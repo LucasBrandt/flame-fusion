@@ -517,7 +517,7 @@ impl Cx {
             "Capacity~" => return Ok(with_niche(8, 0, largest(8) >> 1)),
             "Nanos~" => return Ok(with_niche(4, 0, 999_999_999)),
             "*ptr" => return Ok(self.pointer(&args[0], false)),
-            "Box" | "Rc" | "Arc" | "Weak" | "NonNull" => return Ok(self.pointer(&args[0], true)),
+            "Box" | "Rc" | "Arc" | "Weak" | "ArcWeak" | "NonNull" => return Ok(self.pointer(&args[0], true)),
             "ManuallyDrop" | "Reverse" | "Wrapping" | "Saturating" | "Pin" | "AssertUnwindSafe" => {
                 let inner = self.layout_in(&args[0], busy)?;
                 return Ok(Layout { offsets: vec![0], ..inner });
@@ -650,8 +650,8 @@ impl Cx {
 
     // What a struct or enum holds, all its variants together.
     pub fn field_types(&self, t: &Ty) -> Vec<Ty> {
-        let args = match t {
-            Ty::Con(_, args) => args.clone(),
+        let args = match peel(t) {
+            Ty::Con(_, args) => args,
             _ => Vec::new(),
         };
         let (generics, fields) = match (self.structs.get(&con_name(t)), self.enums.get(&con_name(t))) {

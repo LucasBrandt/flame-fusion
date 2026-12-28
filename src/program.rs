@@ -1255,8 +1255,8 @@ fn method_word(base: &str, name: &str) -> String {
 }
 
 fn con_args(t: &Ty) -> Vec<Ty> {
-    match t {
-        Ty::Con(_, a) => a.clone(),
+    match peel(t) {
+        Ty::Con(_, a) => a,
         _ => Vec::new(),
     }
 }

@@ -1,5 +1,4 @@
-# 3255 of 3270 pass, 9 rejected, 6 wrong
-alloc/src/boxed/convert.rs:205 wrong: exit 101: thread 'main' panicked: | assertion `left == right` failed | left: [104, 101, 108, 108, 111] | right: "hello"
+# 3256 of 3270 pass, 9 rejected, 5 wrong
 alloc/src/collections/vec_deque/mod.rs:4089 wrong: exit 101: thread 'main' panicked: | assertion `left == right` failed | left: 0x600000010000 | right: 0x600000010410
 core/src/alloc/mod.rs:62 reject: error: Ruby allocates everything its own way, so an allocator of your own would never be asked
 core/src/alloc/mod.rs:515 reject: error: a global allocator would have to see every allocation, but Ruby makes them its own way

@@ -953,7 +953,7 @@ impl Cx {
             // Only a Box is a Box; but where inference has lost sight of one, it says so.
             return match (p, &exact) {
                 (Ty::Con(n, x), Ty::Con(m, y)) if n == m && is_own(&exact) => self.matches(&x[0], &y[0], map),
-                (_, Ty::Var(_)) => true,
+                (_, Ty::Var(v)) => self.kinds[*v] == 'a',
                 _ => self.lenient.get() && self.matches(&peel_one(p), &t, map),
             };
         }
@@ -3002,6 +3002,14 @@ impl Cx {
                     Ty::Var(_) => self.fresh(),
                     other => other,
                 };
+                if is_slice(&self.shallow(&inside)) && matches!(&f.kind, ExprKind::Path(p) if p.segs[p.segs.len() - 1] == "from") {
+                    // Box<[u8]> from a Box<str>: its bytes.
+                    let t = self.infer(&args[0]);
+                    if ["str", "String"].contains(&con_name(&strip(&self.shallow(&t))).as_str()) {
+                        self.types[e.id] = want.clone();
+                        return;
+                    }
+                }
                 self.check(&args[0], &inside);
                 let t = self.types[args[0].id].clone();
                 let t = self.boxed_ty(f, t);
@@ -3438,6 +3446,7 @@ impl Cx {
                 }
                 con("String")
             }
+            ExprKind::Macro(name, _) if ["?asm", "?naked_asm", "asm"].contains(&name.as_str()) => die(e.line, "there is no assembler in Ruby"),
             ExprKind::Macro(name, _) if name.starts_with('?') => die(e.line, &format!("macro `{}!` is not supported", &name[1..])),
             ExprKind::Macro(name, args) => {
                 let mut tys = Vec::new();

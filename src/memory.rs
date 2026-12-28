@@ -153,7 +153,7 @@ impl Gen {
                 let by_cell = self.kind(&peel(&args[0])) == Kind::Value;
                 return format!("box(\"{}\"{}{}) {{ {} }}", shown, wide, if by_cell { ", cell: true" } else { "" }, self.type_const(&args[0], true));
             }
-            "Rc" | "Weak" => return format!("{}(\"{}\"{}) {{ {} }}", n.to_lowercase(), shown, wide, self.type_const(&args[0], true)),
+            "Rc" | "Weak" | "Arc" | "ArcWeak" => return format!("{}(\"{}\"{}) {{ {} }}", if n.ends_with("Weak") { "weak" } else { "rc" }, shown, wide, self.type_const(&args[0], true)),
             "Vec" if is_slice(t) => return format!("slice(\"{}\", {})", shown, self.type_ref(&args[0])),
             "Array" => return format!("array(\"{}\", {}, {})", shown, self.type_ref(&args[0]), &con_name(&args[1])[1..]),
             "Cell" | "UnsafeCell" | "ManuallyDrop" => {

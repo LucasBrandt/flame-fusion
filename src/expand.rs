@@ -638,6 +638,7 @@ impl Parser {
                 self.pos = pos;
                 self.walk(&body, place, out);
             }
+            "global_asm" => die(line, "there is no assembler in Ruby"),
             _ => {
                 self.unresolved.push((format!("macro `{}!`", name), line));
                 out.extend(toks[at..end].iter().cloned());

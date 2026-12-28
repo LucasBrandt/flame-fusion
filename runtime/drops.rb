@@ -132,8 +132,10 @@ module Rust
 
     def entry(k)
       return @x.entry(k).own(@parts.fetch(0, true)) unless @x.key?(k)
+      # A released Rc has no value left to look it up by.
+      own = @x.get_key_value(k).unwrap[0]
       toss(k)
-      @x.entry(@x.get_key_value(k).unwrap[0])
+      @x.entry(own)
     end
 
     def retain = @x.retain { |k, v| yield(k, v) || toss_pair(k, v) }

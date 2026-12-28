@@ -833,7 +833,7 @@ impl Parser {
                     self.prog.consts.push(c);
                 }
                 self.pos += 1;
-            } else if name == "global_asm" {
+            } else if ["asm", "global_asm", "naked_asm"].contains(&name.as_str()) {
                 die(line, "there is no assembler in Ruby");
             } else {
                 die(line, &format!("macro `{}!` is not supported", name));

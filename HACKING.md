@@ -27,6 +27,9 @@ Machinery (cells, drop glue, borrow counting, capacity) is emitted only when the
 | `src/program.rs` | Which generic instances exist, what they are called, how classes are assembled. |
 | `src/codegen.rs` | Expressions, statements, patterns, drops, closures (`Gen`). |
 | `src/tokens.rs` | `stringify!`: tokens back to text. |
+| `src/layout.rs` | Sizes, alignments, offsets and niches of types, by rustc's own rules. |
+| `src/memory.rs`, `runtime/memory.rb` | Pointers, places and bytes, for programs that look at memory. |
+| `src/typename.rs` | What `type_name` calls things. |
 | `src/names.rs` | Rust names to Ruby names that collide with nothing. |
 | `src/std.rsi` | The standard library: signatures, each with the Ruby it becomes. Its header explains the template letters. |
 | `src/std/*.rs` | The parts of std that are Rust themselves, and `src/library.rs`, which picks the files a program needs. |
@@ -64,6 +67,19 @@ Things worth knowing before you start:
   Library methods that hand out such cells have a `_ref` twin in the runtime (`iter_mut` /
   `iter_mut_ref`), picked by `$M` or by default naming.
 - Chars are Ruby Symbols. Tuples are `Tuple < Array`. A unit enum variant is a constant.
+- Box and Arc are only there for the checker. A `Box<T>` is `Con("Box", [T])` around the T, an `Arc<T>`
+  the same around an Rc, and `shallow`, `full` and `con_name` see through both, because in Ruby there
+  is nothing to see. Where a program can tell (an impl for `Box<T>`, `type_name`, `Any`), ask `own`,
+  `full_own` or `exact`, and `is_own`. A type that went through `shallow` has forgotten its Box, so
+  pass the original on.
+- Low mode (`cx.low`) is for programs that look at memory: raw pointers used as such, unions,
+  transmute, size_of, addresses, C strings, type names. `is_low` in the parser decides from the
+  tokens, and code generation can still ask for it with `wants_low`, which starts over. Then a raw
+  pointer is a `Rust::Ptr` (a `Mem` and an offset), `Rust::T` has a descriptor for every type
+  involved, and more marks like Box's stay on types (`dynfn`, `fnitem`, `closure`). References have
+  no address until something needs one: that type then goes into `placed`, and the program is
+  generated again. In `std.rsi`, `#[low("..")]` is the template for this mode and `#[cfg(low)]` hides an
+  item from all others. `verneuil --low x.rs` forces it, and every test should survive that.
 - The compiler compiles itself, so `src/` may only use Rust that Verneuil supports. `dev/land`
   tells you if you slip. Error reporting is `die(line, message)`: one error, then exit.
 - All crates of a program share one namespace of full names. The program's own items keep short
@@ -87,6 +103,8 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
 - `dev/docs [path parts]` runs the standard library's own documentation examples and compares with
   rustc. `dev/docs vec/mod.rs` prints each failure; `dev/docs -s vec/mod.rs:123` shows the example.
   `dev/docs.failing` is the list of what does not pass yet.
+- `dev/layouts [count [seed]]` compares the layouts of random types with rustc's. Run it after a new
+  rustc: layouts are not promised to stay the same.
 - `dev/land` rebases your branch on main, regenerates `bin/verneuil`, runs everything on both
   Rubies, checks the compiler still reproduces itself, and fast-forwards main. It refuses if any
   documentation example that used to pass no longer does.
