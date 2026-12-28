@@ -94,6 +94,8 @@ pub struct Gen {
     pub leaps: bool, // the program skips items without looking at them
     filling: Option<Callee>, // whose template `fill` is working on
     pub crate_name: String,
+    eats: bool, // the closure just written uses up something it captured, so it can only be called once
+    single_use: HashSet<String>, // variables with such a closure in them
     caught_types: HashMap<String, Ty>,
     caught: HashMap<String, String>, // how to clone what the closure at hand captures
     pub boxes: HashMap<String, Vec<(Seen, usize)>>, // see box_seen
@@ -782,6 +784,7 @@ impl Gen {
         self.self_name = "self".to_string();
         self.temp_count = 0;
         self.settled.clear();
+        self.single_use.clear();
         self.quiet = true;
         self.elide = false;
         self.unique = false;
@@ -1495,6 +1498,7 @@ impl Gen {
             let other = self.block_body(b);
             return format!("unless {}\n{}\nend", self.test_pat(&v, pat), indent(&other));
         }
+        self.eats = false;
         if let PatKind::Bind(name, m, RefKind::Move, None) = &pat.kind {
             let mark = self.temps.len();
             let v = self.kept_val(e);
@@ -1502,7 +1506,9 @@ impl Gen {
                 // `let x = &make();` keeps the temporary for as long as x.
                 self.temps.truncate(mark);
             }
-            return format!("{} = {}", self.declare_pat(pat, name, *m), v);
+            let ruby = self.declare_pat(pat, name, *m);
+            if self.eats && matches!(&e.kind, ExprKind::Closure(_, _, _)) { self.single_use.insert(ruby.clone()) } else { self.single_use.remove(&ruby) };
+            return format!("{} = {}", ruby, v);
         }
         if let PatKind::Bind(name, _, by, None) = &pat.kind {
             let v = if *by == RefKind::Mut { self.mutref(e) } else { self.expr(e) };
@@ -2184,7 +2190,8 @@ impl Gen {
     fn derefs_to(&self, t: &Ty, name: &str) -> bool {
         let mut cur = t.clone();
         for _ in 0..8 {
-            if con_name(&cur) == name {
+            let have = con_name(&cur);
+            if have == name || have == "String" && name == "str" || have == "Array" && name == "Vec" {
                 return true;
             }
             match self.cx.deref_step(&strip(&cur)) {
@@ -4555,7 +4562,7 @@ impl Gen {
     // The same, but variables of the first `from` scopes stay where they are.
     fn own_captures_from(&mut self, code: String, mark: usize, from: usize, depth: usize, is_move: bool) -> String {
         // Without `move`, it still takes what it uses up.
-        let used_up = |n: &String| code.contains(&format!("Rust.moved({}, {} = nil)", n, n)) || code.contains(&format!("Rust.handed({}) {{ {} = nil }}", n, n));
+        let used_up = |n: &String| code.contains(&format!(".moved({}, {} = nil)", n, n)) || code.contains(&format!(".handed({}) {{ {} = nil }}", n, n));
         if !is_move && !self.used[mark..].iter().any(|n| used_up(n)) {
             return code;
         }
@@ -4586,6 +4593,7 @@ impl Gen {
             });
             if drops {
                 owned.push(self.drop_name(&n));
+                self.eats = self.eats || used_up(&n);
             }
             names.push(n);
         }
@@ -5445,7 +5453,11 @@ impl Gen {
                 }
             }
         }
-        if self.any_drop && self.cx.once.contains(&e.id) {
+        let spent = match &f.kind {
+            ExprKind::Path(p) if p.segs.len() == 1 => self.name_of(&p.segs[0]).map(|n| self.single_use.contains(&n)).unwrap_or(false),
+            _ => false,
+        };
+        if self.any_drop && (spent || self.cx.once.contains(&e.id)) {
             // This uses the closure up, and what it owns goes with it.
             let mut vals = vec![self.val(f)];
             vals.extend(self.vals(args));

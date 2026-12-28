@@ -1,0 +1,10 @@
+2 1
+9 1 1
+1 0
+o
+p
+x
+true false true
+6 5
+Some(1) None
+7 1 RefCell { value: 5 }

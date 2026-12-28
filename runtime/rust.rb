@@ -4372,6 +4372,7 @@ module Rust
 
   # std::sync::Once, and what OnceLock and LazyLock are built on.
   class Once
+    def deep_dup = self.class.new # only a constant's, which nobody has used
     def initialize = (@state, @m, @cv = :new, ::Thread::Mutex.new, ::Thread::ConditionVariable.new)
     def is_completed = @state == :done
     def poisoned? = @state == :poisoned

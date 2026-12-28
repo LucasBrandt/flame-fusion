@@ -1,0 +1,3 @@
+use std::ops::Deref; use std::rc::Rc; struct W<T>(T); impl<T> Deref for W<T> { type Target = T; fn deref(&self) -> &T { &self.0 } }
+fn s(x: &str) -> usize { x.len() } fn l(x: &[i32]) -> usize { x.len() } fn v(x: &Vec<i32>) -> usize { x.len() }
+fn main() { let a = W(String::from("abc")); let c = W(vec![1, 2, 3]); let d = W(W(String::from("zz"))); let e = Rc::new(W(Box::new(String::from("q")))); println!("{} {} {} {} {}", s(&a), l(&c), v(&c), s(&d), s(&e)); let x: &str = &a; let y: &[i32] = &c; println!("{} {:?}", x, y); let z: &String = &d; println!("{}", z); println!("{}", "k".to_string() + &a); let o: Option<&str> = Some(&a); println!("{:?}", o); }
