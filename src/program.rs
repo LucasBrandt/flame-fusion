@@ -690,11 +690,10 @@ impl Gen {
 
     // Runs one step of the compiler. With --keep-going, a failure comes back as its message.
     fn attempt<F: FnOnce(&mut Gen) -> String>(&mut self, f: F) -> Result<String, String> {
-        if !KEEP_GOING.load(std::sync::atomic::Ordering::Relaxed) {
-            return Ok(f(self));
-        }
+        // (With `f` in two places, Verneuil thinks that it may be copied, and compiles itself twice.)
         let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self)));
-        if done.as_ref().is_err_and(|why| why.is::<Missing>()) {
+        let stops = !KEEP_GOING.load(std::sync::atomic::Ordering::Relaxed);
+        if done.as_ref().is_err_and(|why| stops || why.is::<Missing>()) {
             std::panic::resume_unwind(done.unwrap_err());
         }
         done.map_err(|why| match why.downcast_ref::<String>() {

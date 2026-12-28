@@ -103,7 +103,7 @@ pub struct Gen {
     borrowing: bool, // a library method is about to be called on a place, which leaves Boxes where they are
     pub lending: bool, // a place is only wanted as a cell
     pub fn_count: usize,
-    given: HashSet<String>, // closures in variables that were moved, or copied, somewhere
+    given: HashMap<String, usize>, // closures in variables that were moved, or copied, and by which expression
     own_order: HashSet<String>, // types with an Ord or PartialOrd of their own, not made from the other
     own_operators: HashSet<String>, // types that say what `<`, `<=`, `>` or `>=` mean themselves
     own_max: HashSet<String>,   // types with a `max`, `min` or `clamp` that is not made from `<`
@@ -801,6 +801,7 @@ impl Gen {
         self.temp_count = 0;
         self.settled.clear();
         self.single_use.clear();
+        self.given.clear();
         self.quiet = true;
         self.elide = false;
         self.unique = false;
@@ -2379,7 +2380,7 @@ impl Gen {
                 // If this is not the last time it is used, it is a copy.
                 let s = self.coerced(e);
                 self.clones_code = self.clones_code || !self.loops.is_empty();
-                self.given.insert(s.clone());
+                self.given.entry(s.clone()).or_insert(e.id);
                 return if self.placed.contains("closures") { format!("{}.copy", atom(&s)) } else { s };
             }
             // `F: Fn() + Copy` stays where it is, whatever it stands for this time.
@@ -2389,7 +2390,7 @@ impl Gen {
                     // This may be a copy, too. Then the variable is used again.
                     let n = self.expr(e);
                     self.reused = self.reused || !self.loops.is_empty();
-                    self.given.insert(n.clone());
+                    self.given.entry(n.clone()).or_insert(e.id);
                     if self.placed.contains("copied closures") && p.segs[0] != "self" {
                         self.clones_code = true;
                         return format!("Rust.handed({}) {{ {} = nil }}", n, n);
@@ -3726,7 +3727,7 @@ impl Gen {
             ExprKind::Bool(b) => b.to_string(),
             ExprKind::Path(p) => {
                 let s = self.path(e, p);
-                if self.given.contains(&s) {
+                if self.given.get(&s).is_some_and(|by| *by != e.id) {
                     self.clones_code = true;
                     self.reused = true;
                 }
