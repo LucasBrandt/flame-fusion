@@ -3332,7 +3332,12 @@ impl Cx {
                 return self.bind_pat(inner, &x, RefKind::Move);
             }
             PatKind::Wild | PatKind::Rest => {
-                self.types[p.id] = t;
+                // Part of something borrowed is borrowed, and not for `_` to drop.
+                self.types[p.id] = match mode {
+                    RefKind::Move => t,
+                    RefKind::Ref => ref_to(t),
+                    RefKind::Mut => mut_to(t),
+                };
                 return;
             }
             PatKind::Or(alts) => {

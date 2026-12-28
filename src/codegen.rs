@@ -1900,7 +1900,14 @@ impl Gen {
                 }
                 "_".to_string()
             }
-            PatKind::Ref(inner) if !self.reads_cell(p) => self.param(inner, lines),
+            PatKind::Ref(inner) if !self.reads_cell(p) => {
+                // What is behind a `&` is not for us to drop.
+                let scope = self.scopes.len() - 1;
+                let before = self.scopes[scope].drops.len();
+                let name = self.param(inner, lines);
+                self.scopes[scope].drops.truncate(before);
+                name
+            }
             PatKind::Tuple(items) if self.param_simple(p) => {
                 let mut parts = Vec::new();
                 let scope = self.scopes.len() - 1;
