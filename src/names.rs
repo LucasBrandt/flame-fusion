@@ -77,39 +77,44 @@ pub fn atom(s: &str) -> String {
     s.to_string()
 }
 
-// Bytes that need no escaping.
-const PLAIN: [bool; 256] = plain_bytes();
+// What needs escaping, short of what is not ASCII.
+const SPECIAL: [char; 36] = [
+    '\0', '\x01', '\x02', '\x03', '\x04', '\x05', '\x06', '\x07', '\x08', '\t', '\n', '\x0b', '\x0c', '\r', '\x0e', '\x0f', '\x10', '\x11', '\x12', '\x13', '\x14', '\x15',
+    '\x16', '\x17', '\x18', '\x19', '\x1a', '\x1b', '\x1c', '\x1d', '\x1e', '\x1f', '\x7f', '\\', '"', '#',
+];
 
-const fn plain_bytes() -> [bool; 256] {
-    let mut out = [false; 256];
-    let mut b = 32;
-    while b < 127 {
-        out[b] = b != b'"' as usize && b != b'#' as usize && b != b'\\' as usize;
-        b += 1;
+pub fn escape(s: &str) -> String {
+    let mut out = String::new();
+    let bytes = s.as_bytes();
+    let mut from = 0;
+    for (k, _) in s.match_indices(&SPECIAL) {
+        push_plain(&s[from..k], &mut out);
+        let next = if k + 1 < bytes.len() { bytes[k + 1] } else { b' ' };
+        match bytes[k] {
+            b'\n' => out.push_str("\\n"),
+            b'\t' => out.push_str("\\t"),
+            b'\r' => out.push_str("\\r"),
+            // `\01` would be octal.
+            b'\0' => out.push_str(if next.is_ascii_digit() { "\\u0000" } else { "\\0" }),
+            b'\\' => out.push_str("\\\\"),
+            b'"' => out.push_str("\\\""),
+            b'#' => out.push_str(if b"{$@".contains(&next) { "\\#" } else { "#" }),
+            c => out.push_str(&format!("\\u{{{:x}}}", c)),
+        }
+        from = k + 1;
     }
+    push_plain(&s[from..], &mut out);
     out
 }
 
-pub fn escape(s: &str) -> String {
-    if s.bytes().all(|b| PLAIN[b as usize]) {
-        return s.to_string();
+fn push_plain(s: &str, out: &mut String) {
+    if s.is_ascii() {
+        out.push_str(s);
+        return;
     }
-    let mut out = String::new();
-    let chars: Vec<char> = s.chars().collect();
-    for (i, c) in chars.iter().enumerate() {
-        match c {
-            '\n' => out.push_str("\\n"),
-            '\t' => out.push_str("\\t"),
-            '\r' => out.push_str("\\r"),
-            // `\01` would be octal.
-            '\0' => out.push_str(if i + 1 < chars.len() && chars[i + 1].is_ascii_digit() { "\\u0000" } else { "\\0" }),
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            '#' if i + 1 < chars.len() && ['{', '$', '@'].contains(&chars[i + 1]) => out.push_str("\\#"),
-            _ => if c.is_control() || *c >= crate::places::FIRST_MARK { out.push_str(&format!("\\u{{{:x}}}", *c as u32)) } else { out.push(*c) },
-        }
+    for c in s.chars() {
+        if c.is_control() || c >= crate::places::FIRST_MARK { out.push_str(&format!("\\u{{{:x}}}", c as u32)) } else { out.push(c) }
     }
-    out
 }
 
 pub fn quoted(s: &str) -> String {
