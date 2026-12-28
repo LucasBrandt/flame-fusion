@@ -31,6 +31,7 @@ const OS: &str = include_str!("../runtime/os.rb");
 const MEMORY: &str = include_str!("../runtime/memory.rb");
 const GROWTH: &str = include_str!("../runtime/growth.rb");
 const DROPS: &str = include_str!("../runtime/drops.rb");
+const ITERS: &str = include_str!("../runtime/iters.rb");
 const SORT: &str = include_str!("../runtime/sort.rb");
 const ORDERS: &str = include_str!("../runtime/orders.rb");
 const STD: &str = include_str!("std.rsi");
@@ -145,6 +146,7 @@ fn main() {
     let mut edition = 2021;
     let mut cfgs = Vec::new();
     let mut grows = false;
+    let mut shows = false;
     let mut sorts = false;
     let mut orders = false;
     let mut tidies = false;
@@ -214,6 +216,7 @@ fn main() {
                 std::process::exit(1);
             }
         }
+        shows = placed.contains("iterators");
         grows = gen.asks_capacity;
         sorts = gen.sorts || gen.orders_differ();
         orders = gen.orders_differ();
@@ -231,6 +234,9 @@ fn main() {
     }
     if testing {
         head = format!("{}\n\n{}", head, unframed(TESTER));
+    }
+    if shows {
+        head = if bare { format!("{}\nrequire \"iters\"", head) } else { format!("{}\n\n{}", head, ITERS.trim_end()) };
     }
     if tidies {
         head = if bare { format!("{}\nrequire \"drops\"", head) } else { format!("{}\n\n{}", head, unframed(DROPS)) };

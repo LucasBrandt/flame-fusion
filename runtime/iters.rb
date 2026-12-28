@@ -1,0 +1,83 @@
+# ---- iterators, printed ----
+
+module Rust
+  # What `{:?}` shows of std's iterators. Only programs that do that load this, and there each source
+  # knows what it is `called`. Gen::is_printable decides which iterators may get here.
+  class Iter
+    def called(name) = (@called = name; self)
+
+    def fmt_debug(f)
+      list = rest_array
+      case @called
+      when "[]" then f.fmt(list, "?")
+      when "option Iter", "option IntoIter"
+        f.debug_struct(@called.split[1]).field("inner", Parts.new("Item", opt: list.empty? ? None : Some[list[0]])).finish
+      when "Once"
+        f.debug_struct("Once").field("inner", ListIter.new(list).called("option IntoIter")).finish
+      when "Bytes" then f.debug_tuple("Bytes").field(Parts.new("Copied", it: ArrayIter.new(list).called("Iter"))).finish
+      when "CharIndices" then f.debug_struct("CharIndices").field("front_offset", offset).field("iter", ArrayIter.new(list).called("Chars")).finish
+      when "Empty" then f.write_str("Empty")
+      else f.debug_tuple(@called || raise(Unsupported, "an iterator std would print in a way Verneuil does not know")).field(list).finish
+      end
+    end
+
+    # A struct that only exists to be shown.
+    class Parts
+      def initialize(name, **fields) = (@name, @fields = name, fields)
+      def fmt_debug(f) = @fields.each_with_object(f.debug_struct(@name)) { |(k, v), s| s.field(k.to_s, v) }.finish
+    end
+  end
+
+  def self.show_iter(type, name, **fields)
+    type.define_method(:fmt_debug) { |f| Iter::Parts.new(name, **fields.transform_values { |get| instance_exec(&get) }).fmt_debug(f) }
+  end
+
+  it = -> { @it }
+  { Map => "Map", Inspect => "Inspect", Filter => "Filter", FilterMap => "FilterMap", Rev => "Rev" }.each { |type, name| show_iter(type, name, iter: it) }
+  show_iter(Cloned, "Cloned", it:)
+  show_iter(Copied, "Copied", it:)
+  show_iter(Enumerate, "Enumerate", iter: it, count: -> { @n })
+  show_iter(Take, "Take", iter: it, n: -> { @n })
+  show_iter(Skip, "Skip", iter: it, n: -> { @n })
+  show_iter(StepBy, "StepBy", iter: it, step_minus_one: -> { @step - 1 }, first_take: -> { @first })
+  show_iter(Chain, "Chain", a: -> { @a ? Some[@a] : None }, b: -> { @b ? Some[@b] : None })
+  show_iter(Cycle, "Cycle", orig: -> { @orig }, iter: it)
+  show_iter(Peekable, "Peekable", iter: it, peeked: -> { @peeked ? Some[Iter::DONE.equal?(@peeked[0]) ? None : Some[@peeked[0]]] : None })
+  show_iter(TakeWhile, "TakeWhile", iter: it, flag: -> { @over ? true : false })
+  show_iter(SkipWhile, "SkipWhile", iter: it, flag: -> { @started ? true : false })
+  show_iter(Repeat, "Repeat", element: -> { @x })
+  show_iter(Successors, "Successors", next: -> { @cur })
+
+  class MapWhile
+    def fmt_debug(f)
+      s = f.debug_struct(@state ? "Scan" : "MapWhile").field("iter", @it)
+      (@state ? s.field("state", @state.v) : s).finish
+    end
+  end
+
+  class RepeatN
+    def fmt_debug(f) = f.debug_struct("RepeatN").field("count", @n).field("element", @n > 0 ? Some[@x] : None).finish
+  end
+
+  class Zip
+    def fmt_debug(f) = @indexed ? f.write_str("Zip") : f.debug_struct("Zip").field("a", @a).field("b", @b).finish
+  end
+
+  class RangeIter
+    # The folds of `a..=b` stop at b and say so.
+    def spend
+      while @i < @j
+        @spent = @i == @j - 1
+        yield((@i += 1) - 1)
+      end
+    end
+
+    def try_each(&) = @closed ? spend(&) : each(&)
+    def fold_each(&) = try_each(&)
+    def fmt_debug(f) = f.fmt(@spent ? SpentRange.new(@j - 1, @j - 1) : now, "?")
+  end
+
+  class ByRef
+    def fmt_debug(f) = f.fmt(@it, "?")
+  end
+end

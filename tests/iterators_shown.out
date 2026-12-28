@@ -1,0 +1,65 @@
+Iter([1, 2, 3])
+IntoIter([1, 2, 3])
+Iter([2, 3])
+Chars(['h', 'é', 'y'])
+Bytes(Copied { it: Iter([97, 98]) })
+CharIndices { front_offset: 0, iter: Chars(['a', 'b']) }
+IntoIter([1, 2])
+Iter { inner: Item { opt: Some(1) } }
+IntoIter { inner: Item { opt: Some(1) } }
+Map { iter: Iter([1, 2, 3]) }
+Filter { iter: Iter([1, 2, 3]) }
+Enumerate { iter: Iter([1, 2, 3]), count: 0 }
+Rev { iter: Iter([1, 2, 3]) }
+Zip
+Take { iter: Iter([1, 2, 3]), n: 2 }
+Skip { iter: Iter([1, 2, 3]), n: 1 }
+Chain { a: Some(Iter([1, 2, 3])), b: Some(Iter([1, 2, 3])) }
+Peekable { iter: Iter([1, 2, 3]), peeked: None }
+Cloned { it: Iter([1, 2, 3]) }
+Copied { it: Iter([1, 2, 3]) }
+StepBy { iter: 0..9, step_minus_one: 2, first_take: true }
+Cycle { orig: Iter([1, 2, 3]), iter: Iter([1, 2, 3]) }
+Map { iter: 0..3 }
+SkipWhile { iter: Iter([1, 2, 3]), flag: false }
+TakeWhile { iter: Iter([1, 2, 3]), flag: false }
+Inspect { iter: Iter([1, 2, 3]) }
+Scan { iter: Iter([1, 2, 3]), state: 3 }
+FilterMap { iter: Iter([1, 2, 3]) }
+MapWhile { iter: Iter([1, 2, 3]) }
+Once { inner: IntoIter { inner: Item { opt: Some(1) } } }
+Repeat { element: 1 }
+Empty
+RepeatN { count: 2, element: Some(1) }
+Successors { next: Some(1) }
+[(1, 'a')] [1] ['a'] [(1, 'a')]
+[(1, 'a')] [1] ['a']
+Iter([1]) [1]
+Drain([2, 3])
+IterMut([1])
+[(1, 'a')]
+[(1, 'a')]
+Enumerate {
+    iter: Iter(
+        [
+            1,
+            2,
+            3,
+        ],
+    ),
+    count: 0,
+}
+Peekable { iter: Skip { iter: Enumerate { iter: Map { iter: Iter([3]) }, count: 2 }, n: 0 }, peeked: Some(Some((1, 4))) }
+Peekable { iter: Skip { iter: Enumerate { iter: Map { iter: Iter([3]) }, count: 2 }, n: 0 }, peeked: None } Rev { iter: Peekable { iter: Skip { iter: Enumerate { iter: Map { iter: Iter([3]) }, count: 2 }, n: 0 }, peeked: None } }
+None
+Peekable { iter: Skip { iter: Enumerate { iter: Map { iter: Iter([]) }, count: 2 }, n: 0 }, peeked: Some(None) }
+Chain { a: Some(0..2), b: Some(5..=6) }
+Chain { a: None, b: Some(6..=6) }
+Chain { a: None, b: Some(6..=6 (exhausted)) }
+CharIndices { front_offset: 1, iter: Chars(['b']) } Skip { iter: Rev { iter: 'a'..'d' }, n: 1 }
+Scan { iter: Iter([2, 3]), state: 2 }
+SkipWhile { iter: Iter([3]), flag: true }
+Cycle { orig: Iter([1, 2, 3]), iter: Iter([2, 3]) } Take { iter: Iter(["a", "b"]), n: 1 }
+Zip { a: IntoIter([Some('x')]), b: 0.. }
+StepBy { iter: 1..9, step_minus_one: 3, first_take: false }
+Map { iter: Iter([1.5, 2.0]) }

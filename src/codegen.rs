@@ -81,6 +81,7 @@ pub struct Gen {
     offered: Vec<usize>, // arguments to keep a hold of until the call has succeeded
     held: Vec<String>, // the variables they are in
     risky: HashSet<String>, // the program's functions that may panic, and "calm f" for all
+    iters: HashMap<String, Expr>, // variables that hold iterators, and what made those
     pub clones: bool, // the program may clone an iterator
     catches: bool, // the program can go on after a panic
     pub leaps: bool, // the program skips items without looking at them
@@ -1337,6 +1338,16 @@ impl Gen {
     }
 
     fn let_stmt(&mut self, pat: &Pat, init: &Option<Expr>, els: &Option<Block>) -> String {
+        let text = self.let_text(pat, init, els);
+        if let (PatKind::Bind(name, _, _, None), Some(e)) = (&pat.kind, init) {
+            if let (true, Some(n)) = (is_con(&self.ty(e), "Iter"), self.name_of(name)) {
+                self.iters.insert(n, e.clone());
+            }
+        }
+        text
+    }
+
+    fn let_text(&mut self, pat: &Pat, init: &Option<Expr>, els: &Option<Block>) -> String {
         let e = match init {
             Some(e) => e,
             None => {
@@ -2059,6 +2070,14 @@ impl Gen {
     }
 
     fn to_iter(&mut self, s: &str, t: &Ty) -> String {
+        let text = self.into_items(s, t);
+        if self.placed.contains("iterators") && ["Vec", "Array"].contains(&con_name(t).as_str()) {
+            return format!("{}.called(\"{}\")", atom(&text), iter_name("Vec", "iter", t).unwrap_or("Iter"));
+        }
+        text
+    }
+
+    fn into_items(&mut self, s: &str, t: &Ty) -> String {
         let own = strip(t);
         let n = con_name(&own);
         if let (true, "Vec", Ty::Con(_, a)) = (self.asks_capacity, n.as_str(), t) {
@@ -2426,6 +2445,7 @@ impl Gen {
             ExprKind::Path(p) if p.segs[0] == "_" => if drops { self.drop_value(v, &t) } else { v.to_string() },
             ExprKind::Path(_) => {
                 let s = self.expr(target);
+                self.iters.remove(&s);
                 if s == "me" {
                     return format!("me.v = {}", over("me.v"));
                 }
@@ -3127,7 +3147,9 @@ impl Gen {
         let whole = self.own_ty(a);
         let mut out = vec![radix_view(&shown, &con_name(&t), &p.spec)];
         if !p.spec.is_empty() {
-            if p.spec.ends_with('?') && self.shows_iter(&whole, &mut Vec::new()) {
+            if p.spec.ends_with('?') && is_con(&t, "Iter") && self.is_printable(a) {
+                self.wants_placed.insert("iterators".to_string());
+            } else if p.spec.ends_with('?') && self.shows_iter(&whole, &mut Vec::new()) {
                 die(a.line, "`{:?}` on an iterator would print the private parts of std's; collect it first");
             }
             // `P` is the address of what a reference points at; `p` lets the type itself decide.
@@ -3223,6 +3245,43 @@ impl Gen {
         }
         let t = self.ty(shown);
         self.repeatable(shown) && self.shifts(&t, &mut Vec::new())
+    }
+
+    // An iterator whose every part is known, down to where the items come from, prints like std's.
+    fn is_printable(&self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Ref(_, x) => self.is_printable(x),
+            ExprKind::Path(p) if p.segs.len() == 1 => self.name_of(&p.segs[0]).and_then(|n| self.iters.get(&n)).map(|init| self.is_printable(init)).unwrap_or(false),
+            ExprKind::Call(f, _) => match (&f.kind, self.cx.calls.get(&f.id)) {
+                (ExprKind::Path(p), Some(c)) => self.cx.sigs[c.sig].owner == "iter" && ["repeat", "repeat_n", "once", "successors", "empty"].contains(&p.segs[p.segs.len() - 1].as_str()),
+                _ => false,
+            },
+            ExprKind::Method(recv, name, _, args) => {
+                let sig = match self.cx.res.get(&e.id) {
+                    Some(r) if !self.cx.sigs[r.callee.sig].user => &self.cx.sigs[r.callee.sig],
+                    _ => return false,
+                };
+                let adapters = [
+                    "map", "filter", "enumerate", "rev", "zip", "take", "skip", "chain", "peekable", "cloned", "copied", "step_by", "cycle", "skip_while", "take_while",
+                    "inspect", "scan", "filter_map", "map_while", "by_ref", "clone", "iter", "into_iter",
+                ];
+                let from = self.ty(recv);
+                let closed = |t: &Ty| is_con(t, "RangeInclusive") && con_name(&payload(t)[0]) == "char";
+                if closed(&from) || args.first().map(|a| closed(&self.ty(a))).unwrap_or(false) {
+                    return false;
+                }
+                if sig.owner == "Iter" || sig.name == "clone" {
+                    // std counts steps through unsigned ranges in a way of its own.
+                    let odd = name == "step_by" && (is_range(&from) && !is_signed(&con_name(&payload(&from)[0])) || !is_range(&from) && !is_con(&from, "Iter"));
+                    return adapters.contains(&name.as_str()) && !odd && (is_range(&from) || self.is_printable(recv)) && (name != "chain" && name != "zip" || is_range(&self.ty(&args[0])) || ["Vec", "Array"].contains(&con_name(&self.ty(&args[0])).as_str()) || self.is_printable(&args[0]));
+                }
+                match self.cx.exact(&self.cx.types[e.id]) {
+                    Ty::Con(_, item) if !item.is_empty() => iter_name(&sig.owner, name, &item[0]).is_some(),
+                    _ => false,
+                }
+            }
+            _ => false,
+        }
     }
 
     fn shows_iter(&mut self, t: &Ty, seen: &mut Vec<String>) -> bool {
@@ -5052,6 +5111,10 @@ impl Gen {
                             self.modest = false;
                             made
                         };
+                        let made = match iter_name(&sig.owner, &sig.name, &out) {
+                            Some(called) if self.placed.contains("iterators") => format!("{}.called(\"{}\")", atom(&made), called),
+                            _ => made,
+                        };
                         return if sig.user { made } else { self.owning(made, &out) };
                     }
                     let recv = self.val(&args[0]);
@@ -5442,6 +5505,13 @@ impl Gen {
             Some(state) if name == "scan" && sig.owner == "Iter" && self.needs_drop(&state) => {
                 format!("{}.holding({})", own, self.drop_parts(&state).unwrap_or("true".to_string()))
             }
+            _ => own,
+        };
+        let own = match &out {
+            Ty::Con(n, item) if n == "Iter" && !sig.user && self.placed.contains("iterators") => match iter_name(&sig.owner, name, &item[0]) {
+                Some(called) => format!("{}.called(\"{}\")", atom(&own), called),
+                None => own,
+            },
             _ => own,
         };
         let own = if name == "into_iter" && !sig.user { self.keeping(own, &out) } else { own };
@@ -6120,6 +6190,28 @@ impl Gen {
 }
 
 // Iterators over hash tables are plain arrays here, but std does not vouch for their length.
+// What std calls the iterators that its collections make.
+fn iter_name(owner: &str, name: &str, item: &Ty) -> Option<&'static str> {
+    Some(match (owner, name) {
+        ("Vec" | "Array", "iter" | "iter_mut" | "into_iter") => match item {
+            Ty::Ref(_) => "Iter",
+            Ty::RefMut(_) => "IterMut",
+            _ => "IntoIter",
+        },
+        ("Vec", "drain") => "Drain",
+        ("Option", "iter") => "option Iter",
+        ("Option", "into_iter") if !matches!(item, Ty::Ref(_) | Ty::RefMut(_)) => "option IntoIter",
+        ("str", "chars") => "Chars",
+        ("str", "bytes") => "Bytes",
+        ("str", "char_indices") => "CharIndices",
+        ("BTreeMap" | "HashMap", "iter" | "keys" | "values" | "into_iter" | "range") | ("HashSet", "iter" | "into_iter") => "[]",
+        ("BTreeSet", "iter") => "Iter",
+        ("iter", "once") => "Once",
+        ("iter", "empty") => "Empty",
+        _ => return None,
+    })
+}
+
 fn hint_of(owner: &str, name: &str) -> Option<&'static str> {
     let counted = ["iter", "iter_mut", "into_iter", "keys", "values", "values_mut", "into_keys", "into_values", "drain"];
     match owner {
