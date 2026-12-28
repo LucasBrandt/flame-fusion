@@ -168,6 +168,10 @@ impl Attrs {
 
     // Reads what is between the brackets.
     fn add(&mut self, toks: &Vec<Tok>, cfgs: &HashSet<String>) {
+        if !toks.is_empty() && is_hidden(&toks[0]) {
+            // `#[$outer]`, where the macro got it from another one.
+            return self.add(&toks.iter().filter(|t| !is_hidden(t)).cloned().collect(), cfgs);
+        }
         let mut i = 0;
         let mut name = String::new();
         while i < toks.len() && (toks[i].kind == T::Ident || toks[i].text == "::") {

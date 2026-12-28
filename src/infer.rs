@@ -2798,52 +2798,57 @@ impl Cx {
         if let ("Cow", "from", Ty::Con(_, of), false) = (sig.owner.as_str(), sig.name.as_str(), &st, sig.user) {
             self.pending.push(Pending::CowFrom(map["U"].clone(), of[0].clone()));
         }
-        for g in &sig.bounds {
-            for b in &g.bounds {
-                let of = map[&g.name].clone();
-                match b {
-                    Ty::Fn(_, _) => {
-                        let f = subst(b, &map);
-                        let f = self.holes(&f);
-                        self.unify(&of, &f);
-                    }
-                    Ty::Con(n, args) if n == "Iterator" || n == "IntoIterator" => {
-                        if !args.is_empty() {
-                            let item = subst(&args[0], &map);
-                            let item = self.holes(&item);
-                            self.pending.push(Pending::Item(of, item));
-                        }
-                    }
-                    Ty::Con(n, _) if n == "SliceIndex" => {
-                        self.pending.push(Pending::Assoc(of, "=Idx".to_string(), None, con("usize")));
-                    }
-                    Ty::Con(n, args) if n == "RangeBounds" && args.len() == 1 => {
+        for (target, b) in &bounds_in(&sig.bounds) {
+            let of = match target {
+                Ty::Param(n) => map[n].clone(),
+                // `where T::Item: Into<X>`
+                other => {
+                    let t = subst(other, &map);
+                    self.holes(&t)
+                }
+            };
+            match b {
+                Ty::Fn(_, _) => {
+                    let f = subst(b, &map);
+                    let f = self.holes(&f);
+                    self.unify(&of, &f);
+                }
+                Ty::Con(n, args) if n == "Iterator" || n == "IntoIterator" => {
+                    if !args.is_empty() {
                         let item = subst(&args[0], &map);
                         let item = self.holes(&item);
-                        self.pending.push(Pending::Assoc(of, "=Idx".to_string(), None, item));
+                        self.pending.push(Pending::Item(of, item));
                     }
-                    Ty::Con(tr, args) => {
-                        if self.traits.contains_key(tr) || tr == "Into" {
-                            let wanted: Vec<Ty> = args.iter().filter(|a| !is_binding(a)).map(|a| subst(a, &map)).collect();
-                            let mut open = Vec::new();
-                            for a in &wanted {
-                                open.push(self.holes(a));
-                            }
-                            self.pending.push(Pending::Bound(of.clone(), Ty::Con(tr.clone(), open)));
-                        }
-                        for a in args {
-                            if is_binding(a) {
-                                if let Ty::Con(n, inner) = a {
-                                    let t = subst(&inner[0], &map);
-                                    let t = self.holes(&t);
-                                    let of_trait = subst(&Ty::Con(tr.clone(), args.iter().filter(|a| !is_binding(a)).cloned().collect()), &map);
-                                    self.pending.push(Pending::Assoc(of.clone(), n[1..].to_string(), Some(Box::new(of_trait)), t));
-                                }
-                            }
-                        }
-                    }
-                    _ => {}
                 }
+                Ty::Con(n, _) if n == "SliceIndex" => {
+                    self.pending.push(Pending::Assoc(of, "=Idx".to_string(), None, con("usize")));
+                }
+                Ty::Con(n, args) if n == "RangeBounds" && args.len() == 1 => {
+                    let item = subst(&args[0], &map);
+                    let item = self.holes(&item);
+                    self.pending.push(Pending::Assoc(of, "=Idx".to_string(), None, item));
+                }
+                Ty::Con(tr, args) => {
+                    if self.traits.contains_key(tr) || tr == "Into" {
+                        let wanted: Vec<Ty> = args.iter().filter(|a| !is_binding(a)).map(|a| subst(a, &map)).collect();
+                        let mut open = Vec::new();
+                        for a in &wanted {
+                            open.push(self.holes(a));
+                        }
+                        self.pending.push(Pending::Bound(of.clone(), Ty::Con(tr.clone(), open)));
+                    }
+                    for a in args {
+                        if is_binding(a) {
+                            if let Ty::Con(n, inner) = a {
+                                let t = subst(&inner[0], &map);
+                                let t = self.holes(&t);
+                                let of_trait = subst(&Ty::Con(tr.clone(), args.iter().filter(|a| !is_binding(a)).cloned().collect()), &map);
+                                self.pending.push(Pending::Assoc(of.clone(), n[1..].to_string(), Some(Box::new(of_trait)), t));
+                            }
+                        }
+                    }
+                }
+                _ => {}
             }
         }
         let mut params = Vec::new();
@@ -2997,7 +3002,7 @@ impl Cx {
             if !self.is_user(&con_name(to)) {
                 return true;
             }
-            if con_name(to) == con_name(&of) && has_var(to) {
+            if con_name(to) == con_name(&of) && (has_var(to) || has_var(&of)) {
                 // Everything is also `Into` itself.
                 let other = self.impls.get("From").map(|l| l.iter().any(|i| self.matches(&i.self_ty, to, &mut HashMap::new()) && {
                     let mut map = HashMap::new();

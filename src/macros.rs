@@ -388,6 +388,9 @@ impl Parser {
                 return Some(if is(&self.toks[end], ";") { end + 1 } else { end });
             }
             "meta" => {
+                if is_hidden(&t) && opens {
+                    return Some(group_end(&self.toks, at)); // one that another macro has matched
+                }
                 let mut k = at;
                 while self.toks[k].kind == T::Ident || is(&self.toks[k], "::") {
                     k += 1;
