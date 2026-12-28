@@ -1803,6 +1803,7 @@ impl Cx {
                                 let mut map = HashMap::new();
                                 if self.matches(&imp.self_ty, &t, &mut map) {
                                     if let Some(a) = imp.assoc.iter().find(|a| a.name == "Item") {
+                                        self.settle_map(&imp.bounds, &mut map);
                                         return Some(subst(&a.ty, &map));
                                     }
                                 }
@@ -1827,6 +1828,7 @@ impl Cx {
                             let mut map = HashMap::new();
                             if self.matches(&imp.self_ty, &t, &mut map) {
                                 if let Some(a) = imp.assoc.iter().find(|a| a.name == "Item") {
+                                    self.settle_map(&imp.bounds, &mut map);
                                     return Some(self.renormalize(&subst(&a.ty, &map)));
                                 }
                             }
