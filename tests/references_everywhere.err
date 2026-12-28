@@ -1,0 +1,46 @@
+
+thread 'main' panicked at tests/references_everywhere.rs:9:68:
+attempt to add with overflow
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/references_everywhere.rs:9:80:
+attempt to negate with overflow
+
+thread 'main' panicked at std:core/src/num/mod.rs:437:5:
+attempt to negate with overflow
+
+thread 'main' panicked at tests/references_everywhere.rs:9:157:
+attempt to divide with overflow
+
+thread 'main' panicked at tests/references_everywhere.rs:9:197:
+attempt to divide by zero
+
+thread 'main' panicked at tests/references_everywhere.rs:9:229:
+attempt to calculate the remainder with a divisor of zero
+
+thread 'main' panicked at tests/references_everywhere.rs:9:261:
+attempt to subtract with overflow
+
+thread 'main' panicked at tests/references_everywhere.rs:9:307:
+attempt to shift left with overflow
+
+thread 'main' panicked at tests/references_everywhere.rs:9:341:
+attempt to multiply with overflow
+
+thread 'main' panicked at tests/references_everywhere.rs:9:391:
+attempt to add with overflow
+
+thread 'main' panicked at std:core/src/num/mod.rs:437:5:
+attempt to exponentiate with overflow
+
+thread 'main' panicked at tests/references_everywhere.rs:9:477:
+index out of bounds: the len is 2 but the index is 2
+
+thread 'main' panicked at tests/references_everywhere.rs:9:516:
+start byte index 1 is not a char boundary; it is inside 'é' (bytes 0..2 of string)
+
+thread 'main' panicked at tests/references_everywhere.rs:9:569:
+removal index (is 1) should be < len (is 1)
+
+thread 'main' panicked at tests/references_everywhere.rs:9:683:
+called `Result::unwrap()` on an `Err` value: TryFromIntError(PosOverflow)

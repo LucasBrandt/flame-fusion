@@ -1,0 +1,47 @@
+(7, 12)
+[3, 0, 4]
+[3, 1, 5]
+(3, [50, 1, 5])
+Cur { r: 8, v: [50, 1, 5, 8], o: Some(10), c: G(1) }
+(8, [50, 1, 5, 8], Some(10), G(1))
+G(1)>G(2) true G(2)>B { a: 2 } true B { a: 2 }>B { a: 4 } true B { a: 4 }>B { a: 8 } true B { a: 8 }>R false R>G(1) true 
+[G(1), G(2), G(3)]
+[G(1), R, B { a: 3 }]
+(V2 { x: 1.0, y: 2.0 }, V2 { x: 2.0, y: 4.0 }, V2 { x: 5.0, y: 10.0 })
+([V2 { x: 6.0, y: 12.0 }, V2 { x: 1.0, y: 2.0 }], V2 { x: 3.0, y: 6.0 })
+[0, 1, 2, 3, 4]
+[4, 3, 2, 1, 0]
+[3, 1, 0]
+[3, 77, 0]
+[-9, 3, 4, 5, 8, 9]
+[[0, 0, 0], [0, 5, 0], [0, 0, 1]]
+(G(9), {"a": B { a: 9 }})
+B { a: 1 }
+((Some(2), [Some(2), Some(1)]), (Some(1), [Some(2), Some(2)]))
+(Some(Some(2)), Some(Some(1)))
+(Some(6), Some(0))
+(6, 7)
+["z", "b"]
+"xyxy"
+(Err("e!"), Ok(2))
+([Some(4), Some(6)], Some(1))
+([B { a: 2 }, G(1)], [G(1), R], G(2))
+{R, G(1), B { a: 2 }}
+Some(G(1))
+Err(Some("attempt to add with overflow"))
+Err(Some("attempt to negate with overflow"))
+Err(Some("attempt to negate with overflow"))
+Err(Some("attempt to divide with overflow"))
+Err(Some("attempt to divide by zero"))
+Err(Some("attempt to calculate the remainder with a divisor of zero"))
+Err(Some("attempt to subtract with overflow"))
+Err(Some("attempt to shift left with overflow"))
+Err(Some("attempt to multiply with overflow"))
+Err(Some("attempt to add with overflow"))
+Err(Some("attempt to exponentiate with overflow"))
+Err(Some("index out of bounds: the len is 2 but the index is 2"))
+Err(Some("start byte index 1 is not a char boundary; it is inside 'é' (bytes 0..2 of string)"))
+Err(Some("removal index (is 1) should be < len (is 1)"))
+Ok(0)
+Err(Some("called `Result::unwrap()` on an `Err` value: TryFromIntError(PosOverflow)"))
+Ok(251)

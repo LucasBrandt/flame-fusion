@@ -57,7 +57,8 @@ impl Loud {
                 ExprKind::Call(f, _) => match &f.kind {
                     ExprKind::Path(p) => {
                         let last = p.segs[p.segs.len() - 1].as_str();
-                        !last.starts_with(|c: char| c.is_uppercase()) && (self.method(last) || p.segs.len() == 1 && !self.known.contains_key(last))
+                        let makes = last.starts_with(|c: char| c.is_uppercase());
+                        makes && self.is_loud("drop") && !["Some", "Ok", "Err"].contains(&last) || !makes && (self.method(last) || p.segs.len() == 1 && !self.known.contains_key(last))
                     }
                     _ => true,
                 },

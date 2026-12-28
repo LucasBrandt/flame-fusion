@@ -291,6 +291,15 @@ fn result_args(t: &Ty) -> Option<Vec<Ty>> {
     }
 }
 
+// With something harmless for what is not known yet.
+fn settled(t: &Ty) -> Ty {
+    match t {
+        Ty::Var(_) => unit(),
+        Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(settled).collect()),
+        other => other.clone(),
+    }
+}
+
 pub fn con_name(t: &Ty) -> String {
     name_in(t).to_string()
 }
@@ -1308,7 +1317,7 @@ impl Cx {
             "Iterator" => ["Iter", "Range", "RangeInclusive", "RangeFrom"].contains(&name.as_str()),
             "DoubleEndedIterator" | "ExactSizeIterator" | "FusedIterator" => ["Iter", "Range", "RangeInclusive"].contains(&name.as_str()),
             // A function is Copy, and a closure can be: nobody wrote down which this is.
-            "Copy" => self.is_copy(&t) || matches!(t, Ty::Fn(_, _)),
+            "Copy" => self.is_copy(&settled(&self.resolved(&t))) || matches!(t, Ty::Fn(_, _)),
             "Display" => !self.is_user(&name) && !["Vec", "Array", "HashMap", "Option", "Result", "tuple", "()"].contains(&name.as_str()),
             "Debug" | "PartialEq" | "Eq" | "Hash" | "PartialOrd" | "Ord" | "Default" | "Clone" if self.is_user(&name) => self.derives(&name, trait_name),
             "Error" => name.contains("Error") && !self.is_user(&name),

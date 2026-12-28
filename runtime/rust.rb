@@ -6279,6 +6279,7 @@ class Array
   def copy_within(range, to)
     part = slice_at(range)
     raise Rust::Panic, "dest is out of bounds" if to > size - part.size
+    part = part.to_a.bit_dup unless part[0].is_a?(::Numeric)
     part.each_with_index { |x, i| set(to + i, x) }
   end
 

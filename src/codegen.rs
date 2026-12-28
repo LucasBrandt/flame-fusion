@@ -4567,6 +4567,8 @@ impl Gen {
             let live = self.scopes.iter().take(depth).skip(from).any(|s| s.names.iter().any(|x| x.ruby == n));
             let drops = (self.whole.contains(&n) || n == "this") && self.scopes.iter().take(depth).skip(from).any(|s| s.drops.contains(&n));
             let is_mut = self.scopes.iter().take(depth).skip(from).any(|s| s.names.iter().any(|x| x.ruby == n && x.is_mut));
+            // Dropped out here, while the closure lives on with the copy it took of some number in there.
+            let is_mut = is_mut || self.scopes.iter().take(depth).any(|s| s.drops.contains(&n));
             let changes = shared || is_mut;
             if names.contains(&n) || !(live && (changes || drops) || drops && n == "this") || !is_move && !(drops && used_up(&n)) {
                 continue;
@@ -5231,7 +5233,8 @@ impl Gen {
     fn is_loud_body(&self, body: &Expr) -> bool {
         let mut loud = false;
         walk(body, &mut |x| {
-            loud = loud || match &x.kind {
+            let made = matches!(&x.kind, ExprKind::Call(_, _) | ExprKind::Method(_, _, _, _) | ExprKind::Struct(_, _, _));
+            loud = loud || made && self.destructors && self.cx.has_drop_glue(&self.own_ty(x), 0) || match &x.kind {
                 ExprKind::Assign(_, _, _) => true,
                 ExprKind::Macro(name, _) => name != "format" && name != "vec" && name != "matches",
                 ExprKind::Method(_, m, _, _) => match self.cx.res.get(&x.id) {
