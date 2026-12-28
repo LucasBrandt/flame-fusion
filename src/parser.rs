@@ -2,6 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::ast::*;
+use crate::infer::FMT_TRAITS;
 use crate::lexer::{lex, Tok, T};
 use crate::crates::{cfg_true, Attrs, Crate};
 use crate::library::{file_names, library_of, mentions};
@@ -29,6 +30,7 @@ pub struct Parser {
     saw_unsized: bool,
     pub looks_low: bool,
     impl_args: Option<Vec<Generic>>, // `impl Trait` arguments met while reading a signature
+    impl_trait: String, // the trait of the impl being read
     pub prog: Program,
 }
 
@@ -235,6 +237,41 @@ pub fn is_binding(t: &Ty) -> bool {
     }
 }
 
+// The operator behind a method of std's operator traits.
+fn operator_of(tr: &str, name: &str) -> Option<&'static str> {
+    Some(match (tr, name) {
+        ("Add", "add") => "+",
+        ("Sub", "sub") => "-",
+        ("Mul", "mul") => "*",
+        ("Div", "div") => "/",
+        ("Rem", "rem") => "%",
+        ("BitAnd", "bitand") => "&",
+        ("BitOr", "bitor") => "|",
+        ("BitXor", "bitxor") => "^",
+        ("Shl", "shl") => "<<",
+        ("Shr", "shr") => ">>",
+        ("AddAssign", "add_assign") => "+=",
+        ("SubAssign", "sub_assign") => "-=",
+        ("MulAssign", "mul_assign") => "*=",
+        ("DivAssign", "div_assign") => "/=",
+        ("RemAssign", "rem_assign") => "%=",
+        ("BitAndAssign", "bitand_assign") => "&=",
+        ("BitOrAssign", "bitor_assign") => "|=",
+        ("BitXorAssign", "bitxor_assign") => "^=",
+        ("ShlAssign", "shl_assign") => "<<=",
+        ("ShrAssign", "shr_assign") => ">>=",
+        ("PartialEq", "eq") => "==",
+        ("PartialEq", "ne") => "!=",
+        ("PartialOrd", "lt") => "<",
+        ("PartialOrd", "le") => "<=",
+        ("PartialOrd", "gt") => ">",
+        ("PartialOrd", "ge") => ">=",
+        ("Neg", "neg") => "neg",
+        ("Not", "not") => "!",
+        _ => return None,
+    })
+}
+
 fn binary_prec(op: &str) -> usize {
     match op {
         "*" | "/" | "%" => 10,
@@ -280,6 +317,7 @@ impl Parser {
             saw_unsized: false,
             looks_low: false,
             impl_args: None,
+            impl_trait: String::new(),
             prog: Program::default(),
         }
     }
@@ -857,7 +895,7 @@ impl Parser {
             } else if self.eat("?") {
                 self.saw_unsized = true;
                 self.ty();
-            } else if self.kind() == T::Ident || self.is("(") {
+            } else if self.kind() == T::Ident || self.is("(") || self.is("::") || self.is("<") {
                 let paren = self.eat("(");
                 self.for_lifetimes();
                 out.push(self.ty());
@@ -975,7 +1013,13 @@ impl Parser {
             self_ty = self.ty();
         }
         self.where_clause(&mut generics);
+        let name = match &trait_ty {
+            Some(Ty::Con(n, _)) => n.clone(),
+            _ => String::new(),
+        };
+        let outer = std::mem::replace(&mut self.impl_trait, name);
         let mut body = self.impl_body();
+        self.impl_trait = outer;
         body.generics = generics;
         body.trait_ty = trait_ty;
         body.self_ty = self_ty;
@@ -1082,6 +1126,7 @@ impl Parser {
     }
 
     pub fn ty(&mut self) -> Ty {
+        self.for_lifetimes();
         if self.is("&&") {
             self.split(self.pos, 1);
             return self.ty();
@@ -1248,6 +1293,10 @@ impl Parser {
         self.expect("(");
         let mut ps = Vec::new();
         while !self.eat(")") {
+            self.attrs();
+            if self.kind() == T::Ident && self.is_at(1, ":") {
+                self.pos += 2; // fn(word: &str)
+            }
             ps.push(self.ty());
             self.eat(",");
         }
@@ -1335,7 +1384,7 @@ impl Parser {
         let is_word = k == T::Ident && !self.is("true") && !self.is("false");
         if !is_word {
             let lo = self.pat_literal();
-            let incl = self.is("..=");
+            let incl = self.is("..=") || self.is("...");
             if incl || self.is("..") {
                 self.pos += 1;
                 let open = self.is("=>") || self.is(")") || self.is(",") || self.is("if") || self.is("|");
@@ -1405,12 +1454,14 @@ impl Parser {
         let upper = name.chars().next().unwrap().is_uppercase();
         let named = segs.len() > 1 || (upper && !by_ref && !is_mut && !self.is("@") && (name == "None" || self.dry || self.mods.known(self.cur, &segs).is_some()));
         if named {
-            if self.is("..=") {
+            let incl = self.is("..=") || self.is("...");
+            if incl || self.is("..") {
                 self.pos += 1;
                 let path = self.path_of(segs, name);
                 let lo = self.mk(line, ExprKind::Path(path));
-                let hi = self.pat_literal();
-                return self.mkpat(line, PatKind::Range(Some(boxed(lo)), Some(boxed(hi)), true));
+                let open = self.is("=>") || self.is(")") || self.is(",") || self.is("if") || self.is("|") || self.is("]");
+                let hi = if open { None } else { Some(boxed(self.pat_literal())) };
+                return self.mkpat(line, PatKind::Range(Some(boxed(lo)), hi, incl));
             }
             let path = self.path_of(segs, name);
             return self.mkpat(line, PatKind::Path(path));
@@ -1617,6 +1668,7 @@ impl Parser {
     }
 
     fn unary(&mut self) -> Expr {
+        self.attrs(); // `#[allow(..)] x + 1`
         let line = self.line();
         let mut e = self.prefixed();
         while self.is("as") {
@@ -1724,7 +1776,10 @@ impl Parser {
                 }
                 if self.eat("(") {
                     let args = self.args(")");
-                    let traits = if name == "fmt" { self.mods.fmt_traits(self.cur) } else { Vec::new() };
+                    let mut traits = if name == "fmt" { self.mods.fmt_traits(self.cur) } else { Vec::new() };
+                    if name == "fmt" && FMT_TRAITS.contains(&self.impl_trait.as_str()) {
+                        traits.push(self.impl_trait.clone()); // the trait being implemented is in scope
+                    }
                     e = self.mk(line, ExprKind::Method(boxed(e), name, gens, args));
                     if !traits.is_empty() {
                         self.prog.fmt_scopes.insert(e.id, traits);
@@ -1973,6 +2028,41 @@ impl Parser {
         self.mk(line, ExprKind::Array(items, is_vec))
     }
 
+    // An operator's trait method, called or handed on as a function.
+    fn operator(&mut self, line: usize, op: &str) -> Expr {
+        let unary = op == "neg" || op == "!";
+        let mut args = Vec::new();
+        let mut params = Vec::new();
+        if self.eat("(") {
+            args = self.args(")");
+        } else {
+            self.closures += 1;
+            for name in ["a", "b"].iter().take(if unary { 1 } else { 2 }) {
+                self.marks += 1;
+                let local = format!("{}#{}", name, self.marks);
+                let pat = self.mkpat(line, PatKind::Bind(local.clone(), false, RefKind::Move, None));
+                params.push(ParamDef { pat, ty: None });
+                let path = Path { segs: vec![local.clone()], canon: vec![local], gens: Vec::new(), owner_gens: Vec::new(), owner: None };
+                args.push(self.mk(line, ExprKind::Path(path)));
+            }
+        }
+        let b = if unary { None } else { args.pop() };
+        let a = match args.pop() {
+            Some(a) => a,
+            None => die(line, "this operator needs its operands"),
+        };
+        let kind = match b {
+            None => ExprKind::Unary(if op == "neg" { "-" } else { "!" }.to_string(), boxed(a)),
+            Some(b) if op.ends_with('=') && !["==", "!=", "<=", ">="].contains(&op) => {
+                let place = self.mk(line, ExprKind::Unary("*".to_string(), boxed(a)));
+                ExprKind::Assign(op.to_string(), boxed(place), boxed(b))
+            }
+            Some(b) => ExprKind::Binary(op.to_string(), boxed(a), boxed(b)),
+        };
+        let body = self.mk(line, kind);
+        if params.is_empty() { body } else { self.mk(line, ExprKind::Closure(params, boxed(body), false)) }
+    }
+
     fn path_expr(&mut self, line: usize) -> Expr {
         if self.eat_lt() {
             let owner = self.ty();
@@ -1993,6 +2083,9 @@ impl Parser {
             } else {
                 Vec::new()
             };
+            if let Some(op) = operator_of(&of, &name) {
+                return self.operator(line, op);
+            }
             let segs = vec![of, name];
             return self.mk(line, ExprKind::Path(Path { segs: segs.clone(), canon: segs, gens, owner_gens, owner: Some(owner) }));
         }
@@ -2038,6 +2131,19 @@ impl Parser {
             return self.mk(line, ExprKind::Path(Path { segs: segs.clone(), canon: segs, gens, owner_gens: Vec::new(), owner: Some(Ty::Proj(Box::new(base), of, None)) }));
         }
         let mut path = self.path_of(segs, local);
+        if path.canon.len() > 1 {
+            // Std's own traits by name: `Add::add(a, b)` is `a + b`, `From::from(x)` is `x.into()`.
+            let n = path.canon.len();
+            if let Some(op) = operator_of(&path.canon[n - 2], &path.canon[n - 1]) {
+                return self.operator(line, op);
+            }
+            for (from, to, short, long) in [("From", "Into", "from", "into"), ("TryFrom", "TryInto", "try_from", "try_into")] {
+                if path.canon[n - 2] == from && path.canon[n - 1] == short && gens.is_empty() {
+                    path.canon = vec![to.to_string(), long.to_string()];
+                    path.segs = path.canon.clone();
+                }
+            }
+        }
         path.gens = gens;
         path.owner_gens = owner_gens;
         let upper = path.segs[path.segs.len() - 1].chars().next().unwrap().is_uppercase();
@@ -2131,6 +2237,7 @@ impl Parser {
         } else {
             "}"
         };
+        let edition = self.edition(self.pos - 2);
         self.pos += 1;
         let saved = self.no_struct;
         self.no_struct = false;
@@ -2346,8 +2453,16 @@ impl Parser {
                     Err(_) => die(line, &format!("include_str!: cannot read {}", path)),
                 };
             }
-            "println" | "print" | "eprintln" | "eprint" | "format" | "format_args" | "panic" | "unreachable" | "todo" | "unimplemented" => {
+            "println" | "print" | "eprintln" | "eprint" | "format" | "format_args" | "todo" | "unimplemented" => {
                 args.push(self.format_args(line, close));
+            }
+            "panic" | "unreachable" => {
+                args.push(self.panic_args(line, close, edition));
+                if let ExprKind::Call(_, _) = &args[0].kind {
+                    self.expect(close);
+                    self.no_struct = saved;
+                    return args.remove(0);
+                }
             }
             "write" | "writeln" => {
                 args.push(self.expr());
@@ -2362,7 +2477,7 @@ impl Parser {
                 args.push(self.expr());
                 self.eat(",");
                 if !self.is(close) {
-                    args.push(self.format_args(line, close));
+                    args.push(self.panic_args(line, close, edition));
                 }
             }
             "assert_eq" | "assert_ne" | "debug_assert_eq" | "debug_assert_ne" => {
@@ -2381,20 +2496,40 @@ impl Parser {
         self.mk(line, ExprKind::Macro(name.to_string(), args))
     }
 
+    // Before 2021 a lone argument to `panic!` was no format string: a literal was the message as it
+    // stood, and anything else became the payload itself.
+    fn panic_args(&mut self, line: usize, close: &str, edition: usize) -> Expr {
+        let start = self.pos;
+        if edition >= 2021 || self.is(close) {
+            return self.format_args(line, close);
+        }
+        let only = self.expr();
+        self.eat(",");
+        if !self.is(close) {
+            self.pos = start;
+            return self.format_args(line, close);
+        }
+        if let ExprKind::Str(lit) = &only.kind {
+            let piece = Piece { lit: lit.clone(), arg: None, spec: String::new(), spec_args: Vec::new() };
+            return self.mk(line, ExprKind::Format(vec![piece]));
+        }
+        let segs = vec!["panic".to_string(), "panic_any".to_string()];
+        let path = Path { segs: segs.clone(), canon: segs, gens: Vec::new(), owner_gens: Vec::new(), owner: None };
+        let f = self.mk(line, ExprKind::Path(path));
+        self.mk(line, ExprKind::Call(boxed(f), vec![only]))
+    }
+
     fn format_args(&mut self, line: usize, close: &str) -> Expr {
         if self.is(close) {
             return self.mk(line, ExprKind::Format(Vec::new()));
         }
         let mark = self.toks[self.pos].mark;
-        let fmt: Vec<char> = if self.kind() == T::Str {
-            self.advance().chars().collect()
-        } else {
-            // concat!(..) and the like, once they are strings.
-            match self.expr().kind {
-                ExprKind::Str(s) => s.chars().collect(),
-                _ => die(line, "expected a format string literal"),
-            }
+        // Usually a literal, but `concat!("a", "b")` and a literal that came through a macro do too.
+        let text = match self.expr().kind {
+            ExprKind::Str(s) => s,
+            _ => die(line, "expected a format string literal"),
         };
+        let fmt: Vec<char> = text.chars().collect();
         self.eat(",");
         let mut names: Vec<String> = Vec::new();
         let mut args: Vec<Expr> = Vec::new();

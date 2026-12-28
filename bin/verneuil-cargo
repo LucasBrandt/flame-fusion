@@ -470,10 +470,15 @@ class Package
     @features = (@data["features"] || {}).dup
     @deps = []
     collect_deps(@data)
-    (@data["target"] || {}).each { |key, table| collect_deps(table) if Cfg.match?(key) }
+    elsewhere = []
+    (@data["target"] || {}).each do |key, table|
+      Cfg.match?(key) ? collect_deps(table) : elsewhere.concat(SECTIONS.keys.flat_map { |s| (table[s] || {}).keys })
+    end
     # An optional dependency is a feature of its own, unless something says `dep:` about it.
     named = @features.values.flatten.filter_map { |f| f[/\Adep:(.*)/, 1] }
     @deps.select { |d| d.optional && !named.include?(d.key) }.each { |d| @features[d.key] ||= ["dep:#{d.key}"] }
+    # Another platform's dependencies can be mentioned as features here too; they do nothing.
+    elsewhere.each { |key| @features[key] ||= [] }
     find_targets
   end
 
@@ -809,7 +814,13 @@ class Plan
     @built[p.id] ||= begin
       script = p.build_script
       if !script then { cfg: [], env: {} }
-      elsif @opts[:build_scripts] then run_script(p, script)
+      elsif @opts[:build_scripts]
+        begin
+          run_script(p, script)
+        rescue Stop => e
+          # Only a problem if the program turns out to need this crate.
+          { cfg: [], env: {}, blocked: e.message }
+        end
       else { cfg: [], env: {}, blocked: "#{p.id} has a build script, a program that wants to run on this computer before the crate is compiled:\n  #{script}\nLook at it, then allow it with --build-scripts." }
       end
     end
@@ -827,7 +838,8 @@ class Plan
     end
     File.write(File.join(dir, "plan"), text.join("\n") + "\n")
     program = File.join(dir, "build.rb")
-    compile(File.join(dir, "plan"), program, []) or stop("the build script of #{p.id} does not compile")
+    problems, status = compile_script(File.join(dir, "plan"), program)
+    stop "the build script of #{p.id} does not compile:\n#{problems}" unless status.success?
     said, err, status = Open3.capture3(script_env(p, dir), RbConfig.ruby, program, chdir: p.dir)
     stop "the build script of #{p.id} failed:\n#{said}#{err}" unless status.success?
     found = { cfg: [], env: { "OUT_DIR" => File.join(dir, "out") } }
@@ -856,11 +868,9 @@ class Plan
   end
 end
 
-def compile(plan, out, flags)
-  native = ENV["VERNEUIL"]
-  cmd = native ? [File.expand_path(native)] : [RbConfig.ruby, File.join(__dir__, "verneuil")]
-  system(*cmd, "--plan", plan, "-o", out, *flags)
-end
+def compiler = ENV["VERNEUIL"] ? [File.expand_path(ENV["VERNEUIL"])] : [RbConfig.ruby, File.join(__dir__, "verneuil")]
+def compile(plan, out, flags) = system(*compiler, "--plan", plan, "-o", out, *flags)
+def compile_script(plan, out) = Open3.capture2e(*compiler, "--plan", plan, "-o", out)
 
 def options(args)
   o = { features: [], flags: [], rest: [], pick: [] }

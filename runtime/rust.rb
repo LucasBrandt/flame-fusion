@@ -3377,7 +3377,8 @@ module Rust
 
     # A panic that carries a value: resume_unwind says nothing on the way.
     def throw_panic(value, silent)
-      e = Panic.new("Box<dyn Any>")
+      text = value.is_a?(Dyn) && ["&str", "String"].include?(value.tag)
+      e = Panic.new(text ? value.v : "Box<dyn Any>")
       e.payload, e.silent = value, silent
       raise e
     end

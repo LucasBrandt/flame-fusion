@@ -486,7 +486,10 @@ impl Gen {
             }
             params.push(name);
         }
-        let body = self.block_body(f.body.as_ref().unwrap());
+        let body = match &f.body {
+            Some(b) => self.block_body(b),
+            None => die(f.line, &format!("cannot find the impl of `{}::{}` for `{}`", sig.trait_name, sig.name, show(&c.self_ty))),
+        };
         if !body.is_empty() {
             lines.push(body);
         }

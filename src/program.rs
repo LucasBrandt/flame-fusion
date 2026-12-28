@@ -369,7 +369,12 @@ impl Gen {
                     let mut map = HashMap::new();
                     // `fn hash<H: Hasher>` is generic, but only ever meets one Hasher.
                     let free = if tr == "Hash" { con("DefaultHasher") } else { unit() };
-                    if s.user && (s.generics.len() == s.n_impl || tr == "Hash") && self.cx.matches(&s.self_ty, t, &mut map) {
+                    if !s.user || (s.generics.len() != s.n_impl && tr != "Hash") || !self.cx.matches(&s.self_ty, t, &mut map) {
+                        continue;
+                    }
+                    // `()` can also mean that inference never found out; it gets the benefit of the doubt.
+                    let known = map.iter().filter(|(_, t)| **t != unit()).map(|(g, t)| (g.clone(), t.clone())).collect();
+                    if self.cx.bounds_hold(&s.bounds, &known) {
                         let args = s.generics.iter().map(|g| map.get(g).cloned().unwrap_or(free.clone())).collect();
                         wanted.push(Callee { sig: *id, args, self_ty: t.clone() });
                     }
@@ -786,7 +791,7 @@ impl Gen {
             }
         }
         let mut out: Vec<String> = Vec::new();
-        for t in &user.traits {
+        for t in supers_first(&user.traits) {
             if self.foreign.contains(&t.name) && !self.used_types.contains(&t.name) {
                 continue;
             }
@@ -1006,6 +1011,28 @@ impl Gen {
         }
         lines.join("\n")
     }
+}
+
+// A module has to exist before another includes it.
+fn supers_first(traits: &Vec<TraitDef>) -> Vec<&TraitDef> {
+    fn visit<'a>(t: &'a TraitDef, all: &HashMap<&str, &'a TraitDef>, done: &mut HashSet<String>, out: &mut Vec<&'a TraitDef>) {
+        if !done.insert(t.name.clone()) {
+            return;
+        }
+        for s in &t.supers {
+            if let Some(s) = all.get(con_name(s).as_str()) {
+                visit(s, all, done, out);
+            }
+        }
+        out.push(t);
+    }
+    let all: HashMap<&str, &TraitDef> = traits.iter().map(|t| (t.name.as_str(), t)).collect();
+    let mut done = HashSet::new();
+    let mut out = Vec::new();
+    for t in traits {
+        visit(t, &all, &mut done, &mut out);
+    }
+    out
 }
 
 // Field names that Ruby made us change, as `{:?}` should still print them.

@@ -86,6 +86,9 @@ Array.new(done.size) { done.pop }.sort_by(&:first).each do |name, version, want,
   (good - pass).first(40).each { |k| puts "    #{got[k] || "missing"}  #{k}" }
   # Passing where rustc fails is just as wrong.
   want.select { |k, v| v == "FAILED" && got[k] == "ok" }.each_key { |k| puts "    passes but should not  #{k}" }
-  puts said.lines.grep(/^cannot compile|^error/).uniq.first(60).map { |l| "    #{l}" } if verbose
+  next unless verbose
+  # One line for each complaint, however many types it came up with.
+  said.lines.grep(/^cannot compile|^error/).map { |l| l.strip.sub(/, or Verneuil has not learned it yet/, "").gsub(%r{/\S*/((?:src|tests)/)}, '\1').sub("cannot compile ", "") }
+      .group_by { |l| l[/: (.*)/, 1] }.sort_by { |_, ls| -ls.size }.first(40).each { |why, ls| puts "    #{ls.size} x #{why}"[0, 170] }
 end
 puts format("%-31s %4d / %d", "all", *sum)

@@ -275,7 +275,7 @@ impl Parser {
                 let end = self.fragment(&kind, at)?;
                 let whole = match kind.as_str() {
                     "expr" if end - at > 1 => Whole::Expr,
-                    "ty" if end - at > 1 => Whole::Type,
+                    "ty" => Whole::Type,
                     _ => Whole::No,
                 };
                 let mut toks = self.toks[at..end].to_vec();
@@ -490,8 +490,8 @@ fn transcribe(body: &Vec<Tok>, vars: &Vars, from: &Origin, out: &mut Vec<Tok>) {
             }
             if let Some(Bound::One(toks, whole)) = vars.get(&n.text) {
                 let whole = match whole {
-                    // `$t::new()` is `<Vec<u8>>::new()`.
-                    Whole::Type if i + 2 < body.len() && is(&body[i + 2], "::") => Some(("<", ">")),
+                    // `$t::new()` is `<Vec<u8>>::new()`, and in `x as $t << 1` nothing can join the type.
+                    Whole::Type if i + 2 < body.len() && (toks.len() > 1 && is(&body[i + 2], "::") || is(&body[i + 2], "<") || is(&body[i + 2], "<<")) => Some(("<", ">")),
                     Whole::Expr => Some(("(", ")")),
                     _ => None,
                 };
