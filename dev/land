@@ -43,7 +43,7 @@ File.write("bin/verneuil", "#!/usr/bin/env ruby\n" + File.read("target/stage1.rb
 
 checks = {
   "tests/run" => Thread.new { sh("tests/run") },
-  "tests/run on Ruby 3.4" => Thread.new { sh("ruby", "tests/run", env: { "ASDF_RUBY_VERSION" => "3.4.6" }) },
+  "tests/run on Ruby 3.4" => Thread.new { sh("asdf", "exec", "ruby", "tests/run", env: { "ASDF_RUBY_VERSION" => "3.4.6" }) },
   "dev/docs" => Thread.new { sh("dev/docs", "-u") }
 }.map { |name, t| [name, *t.value] }
 bad = checks.reject { |_, _, good| good }

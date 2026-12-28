@@ -445,8 +445,8 @@ impl char {
     fn to_digit(self, radix: u32) -> Option<u32>;
     #[rb("$0.name.upcase(:ascii).to_sym")] fn to_ascii_uppercase(&self) -> char;
     #[rb("$0.name.downcase(:ascii).to_sym")] fn to_ascii_lowercase(&self) -> char;
-    #[rb("$0.name.upcase.chars_iter")] fn to_uppercase(self) -> Iter<char>;
-    #[rb("$0.name.downcase.chars_iter")] fn to_lowercase(self) -> Iter<char>;
+    #[rb("Rust.upcase($0.name).chars_iter")] fn to_uppercase(self) -> Iter<char>;
+    #[rb("Rust.downcase($0.name).chars_iter")] fn to_lowercase(self) -> Iter<char>;
     #[rb("$0.name.bytesize")] fn len_utf8(self) -> usize;
     #[rb("$0.to_s")] fn to_string(&self) -> String;
     #[rb("Rust.char_from_digit($1, $2)")] fn from_digit(n: u32, radix: u32) -> Option<char>;
@@ -458,6 +458,9 @@ impl str {
     #[rb("$0.iter_escaped(:debug)")] fn escape_debug(&self) -> Iter<char>;
     #[rb("$0.iter_escaped(:default)")] fn escape_default(&self) -> Iter<char>;
     #[rb("$0.iter_escaped(:unicode)")] fn escape_unicode(&self) -> Iter<char>;
+    fn strip_circumfix(&self, p: Pattern, q: Pattern) -> Option<&str>;
+    fn trim_prefix(&self, p: Pattern) -> &str;
+    fn trim_suffix(&self, p: Pattern) -> &str;
     #[rb("$0.trim_start")] fn trim_left(&self) -> &str;
     #[rb("$0.trim_end")] fn trim_right(&self) -> &str;
     #[rb("$0.trim_start_matches($1)")] fn trim_left_matches(&self, p: Pattern) -> &str;
@@ -466,9 +469,9 @@ impl str {
     #[rb("$0.sub(/\\A[ \\t\\n\\f\\r]+/, \"\")")] fn trim_ascii_start(&self) -> &str;
     #[rb("$0.sub(/[ \\t\\n\\f\\r]+\\z/, \"\")")] fn trim_ascii_end(&self) -> &str;
     #[rb("$0.utf16.iter")] fn encode_utf16(&self) -> Iter<u16>;
-    #[rb("$0.matches($1).rev")] fn rmatches(&self, p: Pattern) -> Iter<&str>;
+    fn rmatches(&self, p: Pattern) -> Iter<&str>;
     fn rmatch_indices(&self, p: Pattern) -> Iter<(usize, &str)>;
-    #[rb("$0.split_terminator($1).rev")] fn rsplit_terminator(&self, p: Pattern) -> Iter<&str>;
+    fn rsplit_terminator(&self, p: Pattern) -> Iter<&str>;
     #[rb("$0.split_at_checked($1)")] fn split_at_checked(&self, i: usize) -> Option<(&str, &str)>;
     #[rb("$0.byte_slice($1)")] fn get_unchecked(&self, r: Range<usize>) -> &str;
     #[rb("$0.replace($0.upcase(:ascii))")] fn make_ascii_uppercase(&mut self);
@@ -486,7 +489,7 @@ impl str {
     #[rb("$0.rsplit_iter($2, $1)")] fn rsplitn(&self, n: usize, p: Pattern) -> Iter<&str>;
     #[rb("$0.split_terminator($1)")] fn split_terminator(&self, p: Pattern) -> Iter<&str>;
     #[rb("$0.split_inclusive($1)")] fn split_inclusive(&self, p: Pattern) -> Iter<&str>;
-    #[rb("$0.words.iter")] fn split_ascii_whitespace(&self) -> Iter<&str>;
+    #[rb("Rust::Pieces.new($0.ascii_words)")] fn split_ascii_whitespace(&self) -> Iter<&str>;
     fn rsplit_once(&self, p: Pattern) -> Option<(&str, &str)>;
     fn matches(&self, p: Pattern) -> Iter<&str>;
     fn match_indices(&self, p: Pattern) -> Iter<(usize, &str)>;
@@ -504,12 +507,12 @@ impl str {
     fn trim_end_matches(&self, p: Pattern) -> &str;
     #[rb("$0.split_iter($1)")] fn split(&self, p: Pattern) -> Iter<&str>;
     #[rb("$0.split_iter($2, $1)")] fn splitn(&self, n: usize, p: Pattern) -> Iter<&str>;
-    #[rb("$0.words.iter")] fn split_whitespace(&self) -> Iter<&str>;
+    #[rb("Rust::Pieces.new($0.words)")] fn split_whitespace(&self) -> Iter<&str>;
     #[rb("$0.split_at($1)")] fn split_at(&self, i: usize) -> (&str, &str);
     fn split_once(&self, p: Pattern) -> Option<(&str, &str)>;
-    #[rb("$0.lines(chomp: true).iter")] fn lines(&self) -> Iter<&str>;
-    #[rb("$0.upcase")] fn to_uppercase(&self) -> String;
-    #[rb("$0.lower")] fn to_lowercase(&self) -> String;
+    #[rb("Rust::Pieces.new($0.text_lines)")] fn lines(&self) -> Iter<&str>;
+    #[rb("Rust.upcase($0)")] fn to_uppercase(&self) -> String;
+    #[rb("Rust.downcase($0)")] fn to_lowercase(&self) -> String;
     #[rb("$0.upcase(:ascii)")] fn to_ascii_uppercase(&self) -> String;
     #[rb("$0.downcase(:ascii)")] fn to_ascii_lowercase(&self) -> String;
     #[rb("($0.casecmp($1) == 0)")] fn eq_ignore_ascii_case(&self, o: &str) -> bool;
@@ -896,6 +899,7 @@ impl<T> Iter<T> {
     fn is_sorted_by<F: Fn(&T, &T) -> bool>(self, f: F) -> bool;
     fn is_sorted_by_key<K, F: Fn(T) -> K>(self, f: F) -> bool;
     #[rb("$0.rest_string")] fn as_str(&self) -> &str;
+    fn offset(&self) -> usize;
     #[rb("$0.rest_string")] fn into_string(self) -> String;
     #[rb("$0.rest_array")] fn as_slice(&self) -> &Vec<T>;
     #[rb("$0.into_slice")] fn as_mut_slice(&mut self) -> &mut [T];

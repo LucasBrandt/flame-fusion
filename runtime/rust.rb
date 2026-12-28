@@ -1502,6 +1502,163 @@ module Rust
     def indexed? = false
   end
 
+  # Where a pattern matches, from either end, never twice over the same text. Matches are [from, to).
+  class TextSearch
+    def initialize(s, p) = (@s, @p, @a, @b = s, p, 0, s.bytesize)
+
+    def front
+      return empty_front if @p.empty?
+      i = @s.byteindex(@p, @a)
+      return if i.nil? || i + @p.bytesize > @b
+      [i, @a = i + @p.bytesize]
+    end
+
+    def back
+      return empty_back if @p.empty?
+      from = @b - @p.bytesize
+      return if from < @a
+      i = @s.byteslice(0, @b).byterindex(@p)
+      return if i.nil? || i < @a
+      [@b = i, i + @p.bytesize]
+    end
+
+    # An empty pattern matches between any two characters and at both ends.
+    def empty_front
+      return if @a > @b
+      at = @a
+      @a += 1
+      @a += 1 until @s.is_char_boundary(@a) || @a > @b
+      [at, at]
+    end
+
+    def empty_back
+      return if @b < @a
+      at = @b
+      @b -= 1
+      @b -= 1 until @b <= 0 || @s.is_char_boundary(@b)
+      [at, at]
+    end
+  end
+
+  class CharSearch
+    def initialize(s, p)
+      @chars = s.chars
+      @test = s.char_test(p)
+      @i, @j, @a, @b = 0, @chars.size, 0, s.bytesize
+    end
+
+    def front
+      while @i < @j
+        c = @chars[@i]
+        @i += 1
+        from = @a
+        @a += c.bytesize
+        return [from, @a] if @test.(c.to_sym)
+      end
+    end
+
+    def back
+      while @i < @j
+        c = @chars[@j -= 1]
+        to = @b
+        @b -= c.bytesize
+        return [@b, to] if @test.(c.to_sym)
+      end
+    end
+  end
+
+  # str::split and its relations.
+  class Split < Iter
+    def initialize(s, search, limit = nil, trailing: true, inclusive: false, reversed: false)
+      @s, @search, @limit, @trailing, @inclusive = s, search, limit, trailing, inclusive
+      @a, @b, @over = 0, s.bytesize, false
+      @flip = reversed
+    end
+
+    def pull = @flip ? from_back : from_front
+    def pull_back = @flip ? from_front : from_back
+    def fork = @search = @search.dup
+
+    def last?
+      return false unless @limit
+      @limit -= 1
+      return @limit == 0 unless @limit < 0
+      @over = true
+      false
+    end
+
+    def rest
+      return DONE if @over
+      @over = true
+      @trailing || @b > @a ? @s.byteslice(@a...@b) : DONE
+    end
+
+    def from_front
+      last = last?
+      return DONE if @over
+      hit = last ? nil : @search.front
+      return rest unless hit
+      piece = @s.byteslice(@a...(@inclusive ? hit[1] : hit[0]))
+      @a = hit[1]
+      piece
+    end
+
+    def from_back
+      last = last?
+      return DONE if @over
+      unless @trailing
+        @trailing = true
+        piece = from_back
+        return piece unless piece == ""
+        return DONE if @over
+      end
+      hit = last ? nil : @search.back
+      unless hit
+        @over = true
+        return @s.byteslice(@a...@b)
+      end
+      piece = @s.byteslice(hit[1]...@b)
+      @b = @inclusive ? hit[1] : hit[0]
+      piece
+    end
+  end
+
+  # Pieces of text that were easier to find all at once than one by one.
+  class Pieces < ArrayIter
+    def hint = [0, nil]
+    def trusted? = false
+    def indexed? = false
+  end
+
+  class CharIndices < CharsIter
+    def initialize(s)
+      super(s.chars.map!(&:to_sym))
+      @offset = 0
+      @tail = s.bytesize
+    end
+
+    attr_reader :offset
+
+    def pull
+      return DONE if DONE.equal?(c = super)
+      at = @offset
+      @offset += c.name.bytesize
+      Tuple[at, c]
+    end
+
+    def pull_back = DONE.equal?(c = super) ? DONE : Tuple[@tail -= c.name.bytesize, c]
+
+    def each
+      until DONE.equal?(x = pull)
+        yield x
+      end
+    end
+
+    def nth_item(n) = (n.times { pull }; pull)
+    def nth_back_item(n) = (n.times { pull_back }; pull_back)
+    def rest_array = @a[@i...@j]
+  end
+
   class Repeat < Iter
     def initialize(x) = @x = x
     def pull = @x.deep_dup
@@ -2344,6 +2501,60 @@ module Rust
 
   # ---- text ----
 
+  # rustc's tables are for Unicode 18; Ruby's are older, and which it has depends on its version. These
+  # are the characters that would come out differently: a(lphabetic), n(umeric), u(pper), l(ower),
+  # e(scaped by {:?}). From dev/unicode.
+  RECENT = {
+    "a" => "295 88f c5c cdc 208f 105c0-105f3 10940-10959 10d4a-10d4f 10d6f 10ec2-10ec7 10ed9-10eee 11380-11389 1138b 1138e 11390-113b5 113b7 113b9-113ba 113ca 113cc-113cd 113d1 113d3 1171e 11b0a 11b61 11b65 11b67 11bc0-11be0 11db0-11ddb 11df1 13460-143fa 16100-1611d 1612a-1612c 16d40-16d6c 16ff2-16ff3 187f8-187ff 18cd6-18cda 18cff 18d09-18d20 18d80-18df2 18e00-19191 191a0-191d2 1b123-1b128 1b168 1df80-1df81 1e5d0-1e5ed 1e5f0 1e6c0-1e6de 1e6e0-1e6e2 1e6e4-1e6e5 1e6e7-1e6ed 1e6f0-1e6f4 1e6fe-1e6ff 2b73a-2b73f 2b81e 2cea2-2cead 2ebf0-2ee5d 323b0-33479 3d000-3fc3f",
+    "ae" => "363-36f 5c8-5c9 897 cc0 cc7-cc8 cca-ccb 1b3b 1b3d 1b43 1dd3-1de6 10d69 10ecb-10ecd 10ef3 10ef5 10ef7-10ef8 10efa-10efc 113b8 113bb-113c0 113c2 113c5 113c7-113c9 11b60 11b62-11b64 11b66 11df0 1611e-16129 1612d-1612e 16ff0-16ff1 1e6e3 1e6e6 1e6ee-1e6ef 1e6f5",
+    "al" => "558 58b-58c 1c8a 209d-209f a7cd a7cf a7db a7f1 107bb-107bf 10d70-10d85 16ebb-16ed3 1d6a6 1df1f-1df24 1df2b-1df3f 1df41-1df47 1df49 1df4b-1df4c 1df4e-1df50 1df52-1df67 1df69 1df6b 1df6d 1df6f-1df71 1df73 1df75 1df77 1df79 1df7b 1df7d 1df7f 1df90-1df96 1dfcd-1dfff",
+    "e" => "1715 1734 1b44 1baa 1bf2-1bf3 a953 a9c0 111c0 11235 1134d 116b6 1193d 11f41 1d166 1d16d",
+    "" => "1b4e-1b4f 1b7f 20c1-20c4 2427-2429 2b96 2e60-2e63 2ffc-2fff 31e4-31e5 31ef fbc3-fbd2 fd90-fd91 fdc8-fdce 10d6e 10d8e-10d8f 10ec9-10eca 10ed0-10ed8 113d4-113d5 113d7-113d8 11be1 16d6d-16d6f 1cc00-1ccef 1ccfa-1ccfc 1cd00-1ceb3 1ceba-1ced0 1ced2-1ced4 1cedd-1cefd 1d1eb-1d1ff 1d253-1d25a 1d25d-1d25e 1d260-1d27f 1db00-1db1c 1e5ff 1f1ae 1f6d8-1f6d9 1f777-1f77a 1f7da-1f7db 1f7f1-1f7ff 1f8b2-1f8bb 1f8c0-1f8c1 1f8d0-1f8d8 1fa54-1fa57 1fa89-1fa8f 1fabe 1fac6 1fac8 1facc-1facd 1fadc-1fadd 1fadf 1fae9-1faeb 1faef 1faf9-1fafa 1fbcb-1fbef 1fbfa",
+    "au" => "1c89 a7cb-a7cc a7ce a7d2 a7d4 a7da a7dc-a7dd a7e2 ab6c-ab6d 10d50-10d65 16ea0-16eb8 1df40 1df48 1df4a 1df4d 1df51 1df68 1df6a 1df6c 1df6e 1df72 1df74 1df76 1df78 1df7a 1df7c 1df7e",
+    "n" => "10d40-10d49 116d0-116e3 11bf0-11bf9 11de0-11de9 16130-16139 16d70-16d79 1ccf0-1ccf9 1e5f1-1e5fa",
+    "an" => "1246f 12475-1247f 12550-12686 16ff4-16ff6",
+  }
+  NEW_UPPER = "19b>a7dc 264>a7cb 277>a7dd 27c>a7e2 1c8a>1c89 a7cd>a7cc a7cf>a7ce a7d3>a7d2 a7d5>a7d4 a7db>a7da ab4b-ab4c>ab6c 10d70-10d85>10d50 16ebb-16ed3>16ea0 1df41>1df40 1df49>1df48 1df4b>1df4a 1df4e>1df4d 1df52>1df51 1df69>1df68 1df6b>1df6a 1df6d>1df6c 1df6f>1df6e 1df73>1df72 1df75>1df74 1df77>1df76 1df79>1df78 1df7b>1df7a 1df7d>1df7c 1df7f>1df7e 1df95>53"
+  NEW_LOWER = "1c89>1c8a a7cb>264 a7cc>a7cd a7ce>a7cf a7d2>a7d3 a7d4>a7d5 a7da>a7db a7dc>19b a7dd>277 a7e2>27c ab6c-ab6d>ab4b 10d50-10d65>10d70 16ea0-16eb8>16ebb 1df40>1df41 1df48>1df49 1df4a>1df4b 1df4d>1df4e 1df51>1df52 1df68>1df69 1df6a>1df6b 1df6c>1df6d 1df6e>1df6f 1df72>1df73 1df74>1df75 1df76>1df77 1df78>1df79 1df7a>1df7b 1df7c>1df7d 1df7e>1df7f"
+
+  class << self
+    def spans(text) = text.split.map { |r| r.split("-").map(&:hex).then { |a, b| [a, b || a] } }
+
+    # What the tables above say about a character: its letters, or nil if Ruby knows best.
+    def recent(c)
+      n = c.ord
+      return if n < 0x19b
+      @recent ||= RECENT.flat_map { |flags, text| spans(text).map { |a, b| [a, b, flags] } }.sort
+      r = @recent.bsearch { |_, b, _| b >= n }
+      r && r[0] <= n ? r[2] : nil
+    end
+
+    def case_map(text)
+      text.split.each_with_object({}) do |r, map|
+        from, to = r.split(">")
+        a, b = spans(from)[0]
+        (a..b).each { |n| map[[n].pack("U")] = [to.hex + n - a].pack("U") }
+      end
+    end
+
+    def upcase(s)
+      up = s.upcase
+      return up if up.ascii_only?
+      @upper ||= case_map(NEW_UPPER)
+      @upper_set ||= Regexp.union(@upper.keys)
+      up.gsub(@upper_set, @upper)
+    end
+
+    # The one rule that depends on the neighbours is that a word ends in ς, not σ.
+    def downcase(s)
+      return s.downcase if s.ascii_only?
+      s = s.gsub("Σ") { $`.match?(/\p{Cased}\p{Case_Ignorable}*\z/) && !$'.match?(/\A\p{Case_Ignorable}*\p{Cased}/) ? "ς" : "σ" }
+      @lower ||= case_map(NEW_LOWER)
+      @lower_set ||= Regexp.union(@lower.keys)
+      s.downcase.gsub(@lower_set, @lower)
+    end
+  end
+
   PLAIN = {}.freeze
 
   # What `{}`, `{:?}` and friends print to. The text goes to a String, or in pieces to a block that
@@ -2468,7 +2679,7 @@ module Rust
       return put(s.inspect) if !@sink && s.match?(/\A[ !$-\[\]-~]*\z/)
       put_char("\"")
       run = +""
-      s.scan(/[^\\"\p{Cc}\p{Co}\p{Cf}\p{Cn}\p{White_Space}\p{Grapheme_Extend}\p{Default_Ignorable_Code_Point}]+|./m) do |part|
+      s.scan(/[^\\"\u{363}-\u{36f}\u{5c8}-\u{5c9}\u{897}\u{cc0}\u{cc7}-\u{cc8}\u{cca}-\u{ccb}\u{1b3b}\u{1b3d}\u{1b43}\u{1dd3}-\u{1de6}\u{10d69}\u{10ecb}-\u{10ecd}\u{10ef3}\u{10ef5}\u{10ef7}-\u{10ef8}\u{10efa}-\u{10efc}\u{113b8}\u{113bb}-\u{113c0}\u{113c2}\u{113c5}\u{113c7}-\u{113c9}\u{11b60}\u{11b62}-\u{11b64}\u{11b66}\u{11df0}\u{1611e}-\u{16129}\u{1612d}-\u{1612e}\u{16ff0}-\u{16ff1}\u{1e6e3}\u{1e6e6}\u{1e6ee}-\u{1e6ef}\u{1e6f5}\u{1715}\u{1734}\u{1b44}\u{1baa}\u{1bf2}-\u{1bf3}\u{a953}\u{a9c0}\u{111c0}\u{11235}\u{1134d}\u{116b6}\u{1193d}\u{11f41}\u{1d166}\u{1d16d}\p{Cc}\p{Co}\p{Cf}\p{Cn}\p{White_Space}\p{Grapheme_Extend}\p{Default_Ignorable_Code_Point}]+|./m) do |part|
         next run << part if part.size > 1 || part == "'" || (e = Rust.escape(part)) == part
         put(run)
         put(e)
@@ -3976,7 +4187,7 @@ module Rust
       when "\\" then "\\\\"
       when "\"" then "\\\""
       when "'" then "\\'"
-      else c.match?(UNPRINTABLE) ? "\\u{#{c.ord.to_s(16)}}" : c
+      else ((f = recent(c)) ? f.include?("e") : c.match?(UNPRINTABLE)) ? "\\u{#{c.ord.to_s(16)}}" : c
       end
     end
 
@@ -4194,12 +4405,12 @@ end
 
 class Symbol
   def ord = name.ord
-  def alphabetic? = name.match?(/\A[[:alpha:]]\z/)
-  def numeric? = name.match?(/\A\p{N}\z/)
-  def alphanumeric? = name.match?(/\A[[:alpha:]\p{N}]\z/)
+  def alphabetic? = (f = Rust.recent(name)) ? f.include?("a") : name.match?(/\A[[:alpha:]]\z/)
+  def numeric? = (f = Rust.recent(name)) ? f.include?("n") : name.match?(/\A\p{N}\z/)
+  def alphanumeric? = (f = Rust.recent(name)) ? f.match?(/[an]/) : name.match?(/\A[[:alpha:]\p{N}]\z/)
   def whitespace? = name.match?(/\A[[:space:]]\z/)
-  def uppercase? = name.match?(/\A[[:upper:]]\z/)
-  def lowercase? = name.match?(/\A[[:lower:]]\z/)
+  def uppercase? = (f = Rust.recent(name)) ? f.include?("u") : name.match?(/\A[[:upper:]]\z/)
+  def lowercase? = (f = Rust.recent(name)) ? f.include?("l") : name.match?(/\A[[:lower:]]\z/)
   def control? = name.match?(/\A[[:cntrl:]]\z/)
   def ascii_whitespace? = name.match?(/\A[ \t\n\f\r]\z/)
   def ascii_digit? = name.match?(/\A[0-9]\z/)
@@ -4682,20 +4893,9 @@ class String
   def write_str(s) = (self << s; Rust::FINE)
   def write_char(c) = (self << c.name; Rust::FINE)
   def write_fmt(s) = Rust::Formatter.new(nil, self).write_fmt(s)
-  def rmatch_indices(p)
-    out = []
-    edge = bytesize
-    while edge >= 0 && (i = byteslice(0, edge).byterindex(p.is_a?(String) ? p : pattern(p)))
-      hit = p.is_a?(String) ? p : byteslice(i..)[/\A(?:#{pattern(p).source})/]
-      out << Tuple[i, hit]
-      edge = hit.empty? ? i - 1 : i
-    end
-    Rust::Iter.of(out)
-  end
-
   def words = split(/[[:space:]]+/).tap { |w| w.shift if w[0] == "" }
-  # Greek final sigma is the one lowercase rule that depends on the neighbours.
-  def lower = downcase.gsub(/(?<=\p{L})σ(?!\p{L})/, "ς")
+  def ascii_words = split(/[ \t\n\f\r]+/).tap { |w| w.shift if w[0] == "" }
+  def text_lines = each_line("\n").map { |l| l.end_with?("\r\n") ? l[0...-2] : l.delete_suffix("\n") }
   def utf16 = encode("UTF-16LE").unpack("S<*")
   def split_at_checked(i) = is_char_boundary(i) ? Some[split_at(i)] : None
   def floor_char_boundary(i) = i >= bytesize ? bytesize : i.downto(0).find { |k| is_char_boundary(k) }
@@ -4718,27 +4918,27 @@ class String
     end.join
   end
 
+  # Panics unless `i` is between two characters.
+  def boundary(i) = is_char_boundary(i) ? i : raise(Rust::Panic, "byte index #{i} is out of bounds or not a char boundary of `#{self}`")
   def pop_char = empty? ? None : Some[slice!(-1).to_sym]
-  def insert_byte(i, s) = replace(byteslice(0, i) + s + byteslice(i..))
+  def insert_byte(i, s) = replace(byteslice(0, boundary(i)) + s + byteslice(i..))
 
-  def char_indices
-    at = 0
-    Rust::Iter.of(chars.map { |c| Tuple[at, c.to_sym].tap { at += c.bytesize } })
-  end
+  def char_indices = Rust::CharIndices.new(self)
 
   def remove_char(i)
-    c = byteslice(i..)[0]
+    c = byteslice(boundary(i)..)[0] or raise(Rust::Panic, "cannot remove a char from the end of a string")
     replace(byteslice(0, i) + byteslice((i + c.bytesize)..))
     c.to_sym
   end
 
-  def truncate(n) = n < bytesize ? replace(byteslice(0, n)) : nil
+  def truncate(n) = n < bytesize ? replace(byteslice(0, boundary(n))) : nil
 
   def byte_slice(range)
     lo, hi = range.begin || 0, range.end.nil? ? bytesize : (range.exclude_end? ? range.end : range.end + 1)
     raise Rust::Panic, "range #{lo}..#{hi} out of bounds of `#{self}`" if lo > hi || hi > bytesize
-    s = byteslice(lo...hi)
-    s.valid_encoding? ? s : raise(Rust::Panic, "byte index is not a char boundary in `#{self}`")
+    boundary(lo)
+    boundary(hi)
+    byteslice(lo...hi)
   end
 
   def get_range(range)
@@ -4747,64 +4947,52 @@ class String
     None
   end
 
-  # Patterns: a string, a char, a list of chars, or a closure on chars.
-  def pattern(p)
+  # Patterns: a string, a char, a list of chars, or a closure on chars. All but the last are something
+  # Ruby can search for by itself.
+  def needle(p)
     case p
-    when String then Regexp.new(Regexp.escape(p))
-    when Symbol then Regexp.new(Regexp.escape(p.name))
-    when Array, Rust::Slice then Regexp.union(p.to_a.map(&:to_s))
-    else
-      hits = chars.uniq.select { |c| p.(c.to_sym) }
-      hits.empty? ? /(?!)/ : Regexp.union(hits)
+    when String then p
+    when Symbol then p.name
+    when Array, Rust::Slice then Regexp.union(p.to_a.map(&:name))
     end
   end
 
-  def split_iter(p, limit = 0)
-    return Rust::Iter.of([dup]) if empty?
-    return Rust::Iter.of(["", *chars, ""]) if p == ""
-    Rust::Iter.of(split(pattern(p), limit > 0 ? limit : -1))
+  def search(p) = p.is_a?(String) ? Rust::TextSearch.new(self, p) : Rust::CharSearch.new(self, p)
+  def char_test(p) = p.is_a?(Proc) ? p : (p.is_a?(Symbol) ? ->(c) { c == p } : ->(c) { p.include?(c) })
+
+  # The pieces between matches, all at once if working them out early makes no difference.
+  def split_iter(p, limit = nil)
+    n = needle(p)
+    return Rust::Split.new(self, search(p), limit) if n.nil? || n == "" || limit == 0
+    return Rust::Pieces.new([+""]) if empty?
+    Rust::Pieces.new(split(n == " " ? / / : n, limit || -1))
   end
 
+  def rsplit_iter(p, limit = nil)
+    n = needle(p)
+    return Rust::Pieces.new(split_iter(p).to_a.reverse) if limit.nil? && (n.is_a?(Regexp) || n&.size == 1)
+    Rust::Split.new(self, search(p), limit, reversed: true)
+  end
+
+  def split_terminator(p) = Rust::Split.new(self, search(p), trailing: false)
+  def rsplit_terminator(p) = Rust::Split.new(self, search(p), trailing: false, reversed: true)
+  def split_inclusive(p) = Rust::Split.new(self, search(p), trailing: false, inclusive: true)
   def split_at(i) = Tuple[byte_slice(0...i), byte_slice(i..)]
-
-  def split_once(p)
-    a, sep, b = partition(pattern(p))
-    sep.empty? ? None : Some[Tuple[a, b]]
-  end
-
-  def rsplit_once(p)
-    i = rfind_pat(p)
-    return None if i.none?
-    i = i.unwrap
-    sep = byteslice(i..)[/\A(?:#{pattern(p).source})/]
-    Some[Tuple[byteslice(0, i), byteslice((i + sep.bytesize)..)]]
-  end
-
-  def rsplit_iter(p, limit = 0)
-    out = []
-    rest = self
-    while (limit == 0 || out.size + 1 < limit) && (hit = rest.rsplit_once(p)).some?
-      rest, last = hit.unwrap
-      out << last
-    end
-    Rust::Iter.of(out << rest)
-  end
-
-  def split_terminator(p) = Rust::Iter.of(split_iter(p).to_a.tap { |a| a.pop if a.last == "" })
-  def split_inclusive(p) = Rust::Iter.of(scan(/(?:(?!#{pattern(p).source}).)*(?:#{pattern(p).source})|(?:(?!#{pattern(p).source}).)+\z/m))
-  def matches(p) = Rust::Iter.of(scan(pattern(p)))
   def is_char_boundary(i) = i == bytesize || (i < bytesize && (getbyte(i) & 0xC0) != 0x80)
   def retain_chars = replace(each_char.select { |c| yield(c.to_sym) }.join)
 
-  def match_indices(p)
-    out = []
-    at = 0
-    while (i = byteindex(pattern(p), at))
-      hit = byteslice(i..)[/\A(?:#{pattern(p).source})/]
-      out << Tuple[i, hit]
-      at = i + [hit.bytesize, 1].max
-    end
-    Rust::Iter.of(out)
+  def split_around(hit) = hit ? Some[Tuple[byteslice(0, hit[0]), byteslice(hit[1]..)]] : None
+  def split_once(p) = split_around(search(p).front)
+  def rsplit_once(p) = split_around(search(p).back)
+
+  def match_indices(p) = hits(p) { |a, b| Tuple[a, byteslice(a...b)] }
+  def matches(p) = hits(p) { |a, b| byteslice(a...b) }
+  def rmatch_indices(p) = match_indices(p).rev
+  def rmatches(p) = matches(p).rev
+
+  def hits(p)
+    s = search(p)
+    Rust::Iter.new(back: -> { (h = s.back) ? yield(h) : Rust::Iter::DONE }) { (h = s.front) ? yield(h) : Rust::Iter::DONE }
   end
 
   def drain_bytes(range)
@@ -4814,16 +5002,46 @@ class String
     out.chars_iter
   end
 
-  def starts_with(p) = p.is_a?(String) ? start_with?(p) : match?(/\A(?:#{pattern(p).source})/)
-  def ends_with(p) = p.is_a?(String) ? end_with?(p) : match?(/(?:#{pattern(p).source})\z/)
-  def contains(p) = p.is_a?(String) ? include?(p) : match?(pattern(p))
-  def find_pat(p) = (i = byteindex(p.is_a?(String) ? p : pattern(p))) ? Some[i] : None
-  def rfind_pat(p) = (i = byterindex(p.is_a?(String) ? p : pattern(p))) ? Some[i] : None
-  def replace_pat(p, to, n = nil) = n ? +gsub(pattern(p)) { |m| (n -= 1) >= 0 ? to : m } : +gsub(p.is_a?(String) ? p : pattern(p)) { to }
-  def strip_prefix(p) = starts_with(p) ? Some[sub(/\A(?:#{pattern(p).source})/, "")] : None
-  def strip_suffix(p) = ends_with(p) ? Some[sub(/(?:#{pattern(p).source})\z/, "")] : None
-  def trim_start_matches(p) = +sub(/\A(?:#{pattern(p).source})+/, "")
-  def trim_end_matches(p) = +sub(/(?:#{pattern(p).source})+\z/, "")
+  def starts_with(p) = p.is_a?(String) ? start_with?(p) : !empty? && char_test(p).(self[0].to_sym)
+  def ends_with(p) = p.is_a?(String) ? end_with?(p) : !empty? && char_test(p).(self[-1].to_sym)
+  def contains(p) = p.is_a?(String) ? include?(p) : !search(p).front.nil?
+  def find_pat(p) = (i = p.is_a?(Proc) ? search(p).front&.first : byteindex(needle(p))) ? Some[i] : None
+  def rfind_pat(p) = (i = p.is_a?(Proc) ? search(p).back&.first : byterindex(needle(p))) ? Some[i] : None
+
+  def replace_pat(p, to, limit = nil)
+    n = needle(p)
+    return +gsub(n) { to } if n && n != "" && limit.nil?
+    out = +""
+    at = 0
+    s = search(p)
+    while limit != 0 && (hit = s.front)
+      out << byteslice(at...hit[0]) << to
+      at = hit[1]
+      limit -= 1 if limit
+    end
+    out << byteslice(at..)
+  end
+
+  def strip_prefix(p) = starts_with(p) ? Some[byteslice((p.is_a?(String) ? p.bytesize : self[0].bytesize)..)] : None
+  def strip_suffix(p) = ends_with(p) ? Some[byteslice(0, bytesize - (p.is_a?(String) ? p.bytesize : self[-1].bytesize))] : None
+  def strip_circumfix(p, q) = strip_prefix(p).and_then { |s| s.strip_suffix(q) }
+  def trim_prefix(p) = strip_prefix(p).unwrap_or(dup)
+  def trim_suffix(p) = strip_suffix(p).unwrap_or(dup)
+
+  def trim_start_matches(p)
+    return dup if p == ""
+    s = self
+    s = s.strip_prefix(p).unwrap while s.starts_with(p)
+    s.dup
+  end
+
+  def trim_end_matches(p)
+    return dup if p == ""
+    s = self
+    s = s.strip_suffix(p).unwrap while s.ends_with(p)
+    s.dup
+  end
+
   def trim_matches(p) = trim_start_matches(p).trim_end_matches(p)
 
   def parse(type)

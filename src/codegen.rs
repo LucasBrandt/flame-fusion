@@ -1967,7 +1967,13 @@ impl Gen {
             return format!("{}.{}({})", atom(&x), self.name_ref(&c), y);
         }
         let x = self.rv(a);
-        let y = if self.cx.is_pointer(&self.cx.types[a.id]) { self.coerced(b) } else { self.rv(b) };
+        let y = if self.cx.is_pointer(&self.cx.types[a.id]) {
+            self.coerced(b)
+        } else if op == "+" {
+            self.added(a, b)
+        } else {
+            self.rv(b)
+        };
         if (op == "==" || op == "!=") && self.nested_float(&self.ty(a)) {
             // Ruby thinks an array holding NaN equals itself.
             return format!("{}Rust.eq({}, {})", if op == "!=" { "!" } else { "" }, x, y);
@@ -1977,6 +1983,16 @@ impl Gen {
         }
         let t = self.ty(a);
         self.arith(op, &x, &y, &t)
+    }
+
+    // `text + &cow`: whatever comes after the plus in string addition turns into a &str.
+    fn added(&mut self, a: &Expr, b: &Expr) -> String {
+        let y = self.rv(b);
+        let have = self.own_ty(b);
+        if con_name(&self.ty(a)) != "String" || ["str", "String"].contains(&con_name(&have).as_str()) {
+            return y;
+        }
+        self.coerce(y, &have, &ref_to(con("str")))
     }
 
     // A condition gives up its temporaries before anything acts on it.
@@ -2005,7 +2021,7 @@ impl Gen {
             let s = self.rv(a);
             return format!("{}.{}({})", atom(&s), name, rhs);
         }
-        let mut rhs = self.rv(b);
+        let mut rhs = if op == "+=" { self.added(a, b) } else { self.rv(b) };
         let mut first = String::new();
         if !self.simple_place(a) && !self.repeatable(b) {
             let tmp = self.temp();

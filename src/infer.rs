@@ -3108,6 +3108,11 @@ impl Cx {
         }
         let na = con_name(&sa);
         if na == "str" || na == "String" {
+            if let Ty::Con(n, args) = &sb {
+                if n == "Cow" {
+                    self.unify(&args[0], &con("str"));
+                }
+            }
             return con("String");
         }
         if na == "HashSet" || na == "BTreeSet" {

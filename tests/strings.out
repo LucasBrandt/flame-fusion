@@ -1,0 +1,292 @@
+== ""
+[""] ["", ""] [""]
+[""] [""]
+[""] [""] [""]
+[] [""] [""]
+[] []
+[] []
+[] [] []
+None None None None
+[] []
+[] []
+[(0, "")] [(0, "")] []
+None None None None Some(0) Some(0)
+None None None None
+"" "" "" ""
+"" "" ""
+None None None Some("")
+"" "" "" "-"
+false false true false
+false false false
+"" ""
+"" "" true
+""
+"" [] None
+  0
+[(true, Some(""), Some(0), 0, 0), (false, None, None, 0, 0)]
+None None
+"" None 0
+"" Less
+== "a,b, c"
+["a", "b", " c"] ["", "a", ",", "b", ",", " ", "c", ""] ["a,b", "c"]
+["a,b,", "c"] ["a", "b", "", "c"]
+[" c", "b", "a"] ["a", "b, c"] [" c", "a,b"]
+[] ["a,b, c"] [",b, c", ""]
+["a", "b", " c"] [" c", "b", "a"]
+["a,", "b,", " c"] ["a", ",b, c"]
+["a,b,", "c"] ["c", "a,b,"] ["a,b, c"]
+Some(("a", "b, c")) Some(("a,b", " c")) Some(("", "b, c")) Some(("a,b, ", ""))
+[] []
+[] []
+[(0, ""), (1, ""), (2, ""), (3, ""), (4, ""), (5, ""), (6, "")] [(6, ""), (5, ""), (4, ""), (3, ""), (2, ""), (1, ""), (0, "")] []
+Some(0) Some(0) None None Some(0) Some(6)
+None None None Some(0)
+"a,b, c" "a,b, c" "a,b, c" "b, c"
+"a,b, c" "a,b, c" ",b, "
+Some(",b, c") None None Some("a,b, c")
+"[&\\0],b, c" "a,b, c" "\\1,b, c" "-a-,-b-,- -c-"
+true false true false
+true false false
+"A,B, C" "a,b, c"
+"A,B, C" "a,b, c" true
+"5c|4 |3,|2b|1,|0a"
+"c ,b,a" [99, 32, 44] Some('c')
+a,b, c a,b, c 36
+[(true, Some("a,b, c"), Some(0), 0, 0), (true, Some(",b, c"), Some(1), 1, 1), (true, Some("b, c"), Some(2), 2, 2), (true, Some(", c"), Some(3), 3, 3), (true, Some(" c"), Some(4), 4, 4), (true, Some("c"), Some(5), 5, 5), (true, Some(""), Some(6), 6, 6), (false, None, None, 6, 6)]
+Some(("a,", "b, c")) None
+",B, " Some('C') 4
+"a,b, ca,b, c" Less
+== "aaaa"
+["aaaa"] ["", "a", "a", "a", "a", ""] ["aaaa"]
+["aaaa"] ["aaaa"]
+["aaaa"] ["aaaa"] ["aaaa"]
+[] ["aaaa"] ["", "", "aa"]
+["aaaa"] ["aaaa"]
+["aaaa"] ["a", "a", "a", "a"]
+["aaaa"] ["aaaa"] ["aaaa"]
+None None None Some(("aaa", ""))
+["aa", "aa"] []
+[(0, "aa"), (2, "aa")] [(2, "aa"), (0, "aa")]
+[(0, ""), (1, ""), (2, ""), (3, ""), (4, "")] [(4, ""), (3, ""), (2, ""), (1, ""), (0, "")] []
+Some(0) Some(3) Some(0) Some(2) Some(0) Some(4)
+None None None Some(0)
+"aaaa" "aaaa" "aaaa" ""
+"" "" ""
+Some("aaa") Some("aaa") None Some("aaaa")
+"[&\\0][&\\0][&\\0][&\\0]" "" "\\1\\1aa" "-a-a-a-a-"
+true true true false
+false false true
+"AAAA" "aaaa"
+"AAAA" "aaaa" true
+"3a|2a|1a|0a"
+"aaaa" [97, 97, 97] Some('a')
+aaaa aaaa 24
+[(true, Some("aaaa"), Some(0), 0, 0), (true, Some("aaa"), Some(1), 1, 1), (true, Some("aa"), Some(2), 2, 2), (true, Some("a"), Some(3), 3, 3), (true, Some(""), Some(4), 4, 4), (false, None, None, 4, 4)]
+Some(("aa", "aa")) None
+"" None 0
+"aaaaaaaa" Greater
+== " aa,Aé a\n"
+[" aa", "Aé a\n"] ["", " ", "a", "a", ",", "A", "é", " ", "a", "\n", ""] [" aa,Aé a\n"]
+["", "aa,Aé", "a", ""] ["", "aa", "Aé", "a\n"]
+["Aé a\n", " aa"] [" aa", "Aé a\n"] ["Aé a\n", " aa"]
+[] [" aa,Aé a\n"] ["\n", ",Aé ", " a"]
+[" aa", "Aé a\n"] ["Aé a\n", " aa"]
+[" aa,", "Aé a\n"] [" a", "a", ",Aé a", "\n"]
+["aa,Aé", "a"] ["a", "aa,Aé"] [" aa,Aé a"]
+Some((" aa", "Aé a\n")) Some((" aa", "Aé a\n")) Some((" a", "Aé a\n")) Some((" aa,Aé ", "\n"))
+["aa"] ["A"]
+[(1, "aa")] [(1, "aa")]
+[(0, ""), (1, ""), (2, ""), (3, ""), (4, ""), (5, ""), (7, ""), (8, ""), (9, ""), (10, "")] [(10, ""), (9, ""), (8, ""), (7, ""), (5, ""), (4, ""), (3, ""), (2, ""), (1, ""), (0, "")] [(5, "é")]
+Some(1) Some(8) Some(1) Some(1) Some(0) Some(10)
+Some(5) Some(5) Some(5) Some(1)
+"aa,Aé a" "aa,Aé a\n" " aa,Aé a" "Aé a\n"
+" aa,Aé a\n" " aa,Aé a\n" " aa,Aé a\n"
+None None None Some(" aa,Aé a\n")
+" [&\\0][&\\0],Aé [&\\0]\n" " ,Aé a\n" " \\1\\1,Aé a\n" "- -a-a-,-A-é- -a-\n-"
+false false true true
+true true true
+" AA,AÉ A\n" " aa,aé a\n"
+" AA,Aé A\n" " aa,aé a\n" false
+"9\n|8a|7 |5é|4A|3,|2a|1a|0 "
+"\na éA,aa " [10, 97, 32] Some('\n')
+ aa,Aé a\n  aa,A\u{e9} a\n 53
+[(true, Some(" aa,Aé a\n"), Some(0), 0, 0), (true, Some("aa,Aé a\n"), Some(1), 1, 1), (true, Some("a,Aé a\n"), Some(2), 2, 2), (true, Some(",Aé a\n"), Some(3), 3, 3), (true, Some("Aé a\n"), Some(4), 4, 4), (true, Some("é a\n"), Some(5), 5, 5), (false, None, None, 5, 7), (true, Some(" a\n"), Some(7), 7, 7), (true, Some("a\n"), Some(8), 8, 8), (true, Some("\n"), Some(9), 9, 9), (true, Some(""), Some(10), 10, 10), (false, None, None, 10, 10)]
+Some((" a", "a,Aé a\n")) None
+" ,Aé " Some('\n') 6
+" aa,Aé a\n aa,Aé a\n" Less
+== ","
+["", ""] ["", ",", ""] [","]
+[","] ["", ""]
+["", ""] ["", ""] ["", ""]
+[] [","] [","]
+[""] [""]
+[","] [","]
+[","] [","] [","]
+Some(("", "")) Some(("", "")) None None
+[] []
+[] []
+[(0, ""), (1, "")] [(1, ""), (0, "")] []
+None None None None Some(0) Some(1)
+None None None None
+"," "," "," ""
+"," "," ","
+None None None Some(",")
+"," "," "," "-,-"
+false false true false
+false false false
+"," ","
+"," "," true
+"0,"
+"," [44] Some(',')
+, , 6
+[(true, Some(","), Some(0), 0, 0), (true, Some(""), Some(1), 1, 1), (false, None, None, 1, 1)]
+None None
+"" Some(',') 0
+",," Less
+== "a\tbb \u{a0}x\r\ny\n"
+["a\tbb \u{a0}x\r\ny\n"] ["", "a", "\t", "b", "b", " ", "\u{a0}", "x", "\r", "\n", "y", "\n", ""] ["a\tbb \u{a0}x\r\ny\n"]
+["a", "bb", "", "x", "", "y", ""] ["a\tbb", "\u{a0}x\r\ny\n"]
+["a\tbb \u{a0}x\r\ny\n"] ["a\tbb \u{a0}x\r\ny\n"] ["a\tbb \u{a0}x\r\ny\n"]
+[] ["a\tbb \u{a0}x\r\ny\n"] ["\tbb \u{a0}x\r\ny\n", ""]
+["a\tbb \u{a0}x\r\ny\n"] ["a\tbb \u{a0}x\r\ny\n"]
+["a\tbb \u{a0}x\r\ny\n"] ["a", "\tbb \u{a0}x\r\n", "y\n"]
+["a", "bb", "x", "y"] ["y", "\u{a0}x", "bb", "a"] ["a\tbb \u{a0}x", "y"]
+None None None Some(("a\tbb \u{a0}x\r\n", "\n"))
+[] []
+[] []
+[(0, ""), (1, ""), (2, ""), (3, ""), (4, ""), (5, ""), (7, ""), (8, ""), (9, ""), (10, ""), (11, ""), (12, "")] [(12, ""), (11, ""), (10, ""), (9, ""), (8, ""), (7, ""), (5, ""), (4, ""), (3, ""), (2, ""), (1, ""), (0, "")] []
+Some(0) Some(0) None None Some(0) Some(12)
+Some(7) Some(7) Some(5) Some(0)
+"a\tbb \u{a0}x\r\ny" "a\tbb \u{a0}x\r\ny\n" "a\tbb \u{a0}x\r\ny" "\tbb \u{a0}x\r\ny\n"
+"a\tbb \u{a0}x\r\ny\n" "a\tbb \u{a0}x\r\ny\n" "\tbb \u{a0}x\r\ny\n"
+Some("\tbb \u{a0}x\r\ny\n") None None Some("a\tbb \u{a0}x\r\ny\n")
+"[&\\0]\tbb \u{a0}x\r\ny\n" "a\tbb \u{a0}x\r\ny\n" "\\1\tbb \u{a0}x\r\ny\n" "-a-\t-b-b- -\u{a0}-x-\r-\n-y-\n-"
+true false true true
+false false false
+"A\tBB \u{a0}X\r\nY\n" "a\tbb \u{a0}x\r\ny\n"
+"A\tBB \u{a0}X\r\nY\n" "a\tbb \u{a0}x\r\ny\n" false
+"11\n|10y|9\n|8\r|7x|5\u{a0}|4 |3b|2b|1\t|0a"
+"\ny\n\rx\u{a0} bb\ta" [10, 121, 10] Some('\n')
+a\tbb \u{a0}x\r\ny\n a\tbb \u{a0}x\r\ny\n 62
+[(true, Some("a\tbb \u{a0}x\r\ny\n"), Some(0), 0, 0), (true, Some("\tbb \u{a0}x\r\ny\n"), Some(1), 1, 1), (true, Some("bb \u{a0}x\r\ny\n"), Some(2), 2, 2), (true, Some("b \u{a0}x\r\ny\n"), Some(3), 3, 3), (true, Some(" \u{a0}x\r\ny\n"), Some(4), 4, 4), (true, Some("\u{a0}x\r\ny\n"), Some(5), 5, 5), (false, None, None, 5, 7), (true, Some("x\r\ny\n"), Some(7), 7, 7), (true, Some("\r\ny\n"), Some(8), 8, 8), (true, Some("\ny\n"), Some(9), 9, 9), (true, Some("y\n"), Some(10), 10, 10), (true, Some("\n"), Some(11), 11, 11), (true, Some(""), Some(12), 12, 12), (false, None, None, 12, 12)]
+Some(("a\t", "bb \u{a0}x\r\ny\n")) None
+"\tBB \u{a0}X\r\nY" Some('\n') 10
+"a\tbb \u{a0}x\r\ny\na\tbb \u{a0}x\r\ny\n" Less
+== "日本語a,"
+["日本語a", ""] ["", "日", "本", "語", "a", ",", ""] ["日本語a,"]
+["日本語a,"] ["日本語a", ""]
+["", "日本語a"] ["日本語a", ""] ["", "日本語a"]
+[] ["日本語a,"] [",", "日本語"]
+["日本語a"] ["日本語a"]
+["日本語a,"] ["日本語a", ","]
+["日本語a,"] ["日本語a,"] ["日本語a,"]
+Some(("日本語a", "")) Some(("日本語a", "")) Some(("日本語", "")) Some(("日本語", ","))
+[] []
+[] []
+[(0, ""), (3, ""), (6, ""), (9, ""), (10, ""), (11, "")] [(11, ""), (10, ""), (9, ""), (6, ""), (3, ""), (0, "")] []
+Some(9) Some(9) None None Some(0) Some(11)
+None None Some(0) Some(9)
+"日本語a," "日本語a," "日本語a," "日本語"
+"日本語a," "日本語a," ","
+None None None Some("日本語a,")
+"日本語[&\\0]," "日本語a," "日本語\\1," "-日-本-語-a-,-"
+false false true false
+true false false
+"日本語A," "日本語a,"
+"日本語A," "日本語a," false
+"10,|9a|6語|3本|0日"
+",a語本日" [44, 97, 158] Some(',')
+日本語a, \u{65e5}\u{672c}\u{8a9e}a, 36
+[(true, Some("日本語a,"), Some(0), 0, 0), (false, None, None, 0, 3), (false, None, None, 0, 3), (true, Some("本語a,"), Some(3), 3, 3), (false, None, None, 3, 6), (false, None, None, 3, 6), (true, Some("語a,"), Some(6), 6, 6), (false, None, None, 6, 9), (false, None, None, 6, 9), (true, Some("a,"), Some(9), 9, 9), (true, Some(","), Some(10), 10, 10), (true, Some(""), Some(11), 11, 11), (false, None, None, 11, 11)]
+None None
+"日本語" Some(',') 9
+"日本語a,日本語a," Greater
+<<h¡llo wörl 'é' Some('d') 14
+"<<h¡"
+"h" <<¡abcdef
+ZZZ¡ "abcdefend"
+ZZZ¡xy123qr+abZZ Some((3, '¡'))
+abxyboxedboxedccowboxed abc--d
+["a", "b", "c"] ["Mary", "had"]
+Some("a") Some("d") 1 ["b", "c"]
+"añb" [1, 2, 1]
+ñb 1 Some((1, 'ñ'))
+["One", "Two", "Three"]
+"SS" "ας ασα σ aς"
+true true true
+[("x", "1"), ("y", "2")] 5
+"10810197100"
+"ok" "a\\0b\\u{7f}"
+Ok(5) true Ok("5")
+["line1", "line2", "", "line4\r"]
+2 5 true
+1
+[71, 114, 252, 223, 101] ["b", "a"]
+hello olleh
+["apple", "Bob", "cat"] Some("apple")
+'a' true false true false false true false None Some(10) "A" "a" 1
+false true true 'A' a
+\u{61} a 97
+'Z' true false true false true false false None None "Z" "z" 1
+false true false 'Z' Z
+\u{5a} Z 90
+'5' false true true false false false false Some(5) Some(5) "5" "5" 1
+false true true '5' 5
+\u{35} 5 53
+' ' false false false true false false false None None " " " " 1
+false false false ' '  
+\u{20}   32
+'é' true false true false false true false None None "É" "é" 2
+false false false 'é' \u{e9}
+\u{e9} é 233
+'ß' true false true false false true false None None "SS" "ß" 2
+false false false 'ß' \u{df}
+\u{df} ß 223
+'٣' false true true false false false false None None "٣" "٣" 2
+false false false '٣' \u{663}
+\u{663} ٣ 1635
+'½' false true true false false false false None None "½" "½" 2
+false false false '½' \u{bd}
+\u{bd} ½ 189
+'\n' false false false true false false true None None "\n" "\n" 1
+false false false '\n' \n
+\u{a} \n 10
+'\u{3000}' false false false true false false false None None "\u{3000}" "\u{3000}" 3
+false false false '\u{3000}' \u{3000}
+\u{3000} \u{3000} 12288
+'ǅ' true false true false false false false None None "Ǆ" "ǆ" 2
+false false false 'ǅ' \u{1c5}
+\u{1c5} ǅ 453
+'中' true false true false false false false None None "中" "中" 3
+false false false '中' \u{4e2d}
+\u{4e2d} 中 20013
+'\u{301}' false false false false false false false None None "\u{301}" "\u{301}" 2
+false false false '\u{301}' \u{301}
+\u{301} \u{301} 769
+'\0' false false false false false false true None None "\0" "\0" 1
+false false false '\0' \u{0}
+\u{0} \0 0
+'😀' false false false false false false false None None "😀" "😀" 4
+false false false '😀' \u{1f600}
+\u{1f600} 😀 128512
+'Ⅷ' true true true false true false false None None "Ⅷ" "ⅷ" 3
+false false false 'Ⅷ' \u{2167}
+\u{2167} Ⅷ 8551
+'²' false true true false false false false None None "²" "²" 2
+false false false '²' \u{b2}
+\u{b2} ² 178
+'ı' true false true false false true false None None "I" "ı" 2
+false false false 'ı' \u{131}
+\u{131} ı 305
+'İ' true false true false true false false None None "İ" "i\u{307}" 2
+false false false 'İ' \u{130}
+\u{130} İ 304
+'ŉ' true false true false false true false None None "ʼN" "ŉ" 2
+false false false 'ŉ' \u{149}
+\u{149} ŉ 329
+'ﬁ' true false true false false true false None None "FI" "ﬁ" 3
+false false false 'ﬁ' \u{fb01}
+\u{fb01} ﬁ 64257
+"abcde" ['d', 'b'] Some('7')
+[55294, 55295, 57344, 57345] 'b'
+true
