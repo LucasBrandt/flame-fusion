@@ -486,7 +486,7 @@ pub fn ref_to(t: Ty) -> Ty {
     Ty::Ref(Box::new(t))
 }
 
-fn mut_to(t: Ty) -> Ty {
+pub fn mut_to(t: Ty) -> Ty {
     Ty::RefMut(Box::new(t))
 }
 
@@ -3311,6 +3311,13 @@ impl Cx {
                     // Box<[u8]> from a Box<str>: its bytes.
                     let t = self.infer(&args[0]);
                     if ["str", "String"].contains(&con_name(&strip(&self.shallow(&t))).as_str()) {
+                        self.types[e.id] = want.clone();
+                        return;
+                    }
+                    if is_borrow(&self.shallow(&t)) {
+                        let have = self.item_of(&strip(&self.shallow(&t))).unwrap_or(unit());
+                        let item = self.item_of(&self.shallow(&inside)).unwrap_or(unit());
+                        self.unify(&item, &have);
                         self.types[e.id] = want.clone();
                         return;
                     }

@@ -976,17 +976,6 @@ impl Gen {
         made.contains('\u{1}') || self.needs_drop(t)
     }
 
-    // What to add to a list of borrowed things to make it one of clones.
-    fn copying(&mut self, t: &Ty) -> &'static str {
-        if self.kind(t) != Kind::InPlace && self.is_copy_kind(t) { "" } else { ".deep_dup" }
-    }
-
-    // Numbers and such, which nothing can tell from their copies.
-    fn is_copy_kind(&self, t: &Ty) -> bool {
-        let n = con_name(&strip(t));
-        is_int(&n) || is_float(&n) || ["bool", "char", "()"].contains(&n.as_str()) || matches!(t, Ty::Ref(_))
-    }
-
     // `T::default()`, for a T that derives it.
     fn is_derived_default(&mut self, e: &Expr, t: &Ty) -> bool {
         let ExprKind::Call(f, _) = &e.kind else { return false };
@@ -2261,8 +2250,13 @@ impl Gen {
     fn move_out(&mut self, e: &Expr) -> String {
         match &e.kind {
             ExprKind::Path(_) => {
+                let place = self.marks.remove(&e.id);
                 let n = self.expr(e);
-                if n == "self" { n } else { format!("Rust.moved({}, {} = nil)", n, n) }
+                let s = if n == "self" { n } else { format!("Rust.moved({}, {} = nil)", n, n) };
+                match place {
+                    Some(p) => format!("Rust.at({}, {})", p, s),
+                    None => s,
+                }
             }
             ExprKind::Unary(_, inner) => match self.own_ty(inner) {
                 Ty::Ref(_) | Ty::RefMut(_) => self.expr(e),
@@ -2933,6 +2927,18 @@ impl Gen {
 
     // ---- From, Into and ? ----
 
+    // `Vec::from(slice)`, or anything else that owns its items, starts with copies of what was borrowed.
+    fn owned_list(&self, s: &str, from: &Ty, to: &Ty) -> Option<String> {
+        let list = strip(&peel(from));
+        let borrows = matches!(peel(to), Ty::Ref(_) | Ty::RefMut(_)) || con_name(to) == "Cow";
+        if !matches!(peel(from), Ty::Ref(_) | Ty::RefMut(_)) || borrows || !["Vec", "Array"].contains(&con_name(&list).as_str()) {
+            return None;
+        }
+        let item = payload(&list)[0].clone();
+        let shared = scalar(&item) || self.cx.dup_parts(&item).as_deref() == Some("false");
+        Some(if shared { format!("{}.dup", atom(s)) } else { self.dup_with(s, &list, "deep_dup") })
+    }
+
     fn convert(&mut self, s: &str, from: &Ty, to: &Ty, line: usize) -> String {
         if show(from) == show(to) {
             return s.to_string();
@@ -2973,6 +2979,9 @@ impl Gen {
         let have = con_name(from);
         if let Some(all) = self.gather(&s, to) {
             return all;
+        }
+        if let Some(copy) = self.owned_list(&s, from, to) {
+            s = copy;
         }
         match name.as_str() {
             "String" => format!("Rust.string({})", s),
@@ -3018,6 +3027,8 @@ impl Gen {
         }
         if name == "Array" {
             let owned = con_name(&payload(out)[1]) != "TryFromSliceError";
+            let copy = self.owned_list(s, from, &to);
+            let s = copy.as_deref().unwrap_or(s);
             if matches!(to, Ty::RefMut(_)) || self.cx.low && matches!(to, Ty::Ref(_)) {
                 // `&[T; N]` is the same memory as the slice it is made from.
                 return format!("Rust.to_array_view({}, {})", s, &con_name(&payload(&strip(&to))[1])[1..]);
@@ -4655,6 +4666,10 @@ impl Gen {
             if op == "!" {
                 return self.negated(recv, &con_name(&callee.self_ty));
             }
+            if op == "neg" {
+                let n = con_name(&callee.self_ty);
+                return if is_int(&n) && !self.unchecked { format!("(-{}).{}", atom(recv), self.checked(&n, "neg")) } else { format!("(-{})", atom(recv)) };
+            }
             if op.ends_with('=') {
                 let place = format!("{}.v", atom(recv));
                 return format!("{} = {}", place, self.arith(&op[..op.len() - 1], &place, &args[0], &strip(&callee.self_ty)));
@@ -5218,7 +5233,9 @@ impl Gen {
                     if is_slice(&strip(&self.own_ty(e))) && con_name(&self.ty(&args[0])) == "str" {
                         return format!("{}.bytes", atom(&self.rv(&args[0])));
                     }
-                    return self.val(&args[0]);
+                    let v = self.val(&args[0]);
+                    let copy = if p.segs[n - 1] == "from" { self.owned_list(&v, &self.own_ty(&args[0]), &out) } else { None };
+                    return copy.unwrap_or(v);
                 }
                 if let Some(c) = self.cx.calls.get(&f.id).cloned() {
                     let c = self.cx.close(&c);
@@ -5237,7 +5254,15 @@ impl Gen {
                         let made = if !sig.user && sig.params.iter().any(|p| is_fn(p)) {
                             self.with_block(&c, "", args, &out)
                         } else {
-                            let vals = self.vals(args);
+                            let mut vals = self.vals(args);
+                            if sig.name == "from" && !sig.user && args.len() == 1 {
+                                if let Some(copy) = self.owned_list(&vals[0], &self.own_ty(&args[0]), &out) {
+                                    if sig.owner == "Vec" {
+                                        return copy;
+                                    }
+                                    vals[0] = copy;
+                                }
+                            }
                             self.modest = !args.is_empty() && self.is_modest(&args[0]);
                             let made = self.static_call(&c, &vals, &out, e.line);
                             self.modest = false;
@@ -5438,6 +5463,19 @@ impl Gen {
         }
         if vals.len() > 1 {
             vals = self.guarded(&args.iter().take(vals.len()).collect(), vals, mark);
+        }
+        if !sig.user && args.len() == 1 && (sig.name == "extend" || sig.name == "copy_from_slice") {
+            // From references to Copy things, if the items change in place.
+            let whole = strip(&self.cx.full(&c.self_ty));
+            let have = self.cx.item_of(&self.cx.types[args[0].id]).map(|t| self.cx.full(&t));
+            if let (Some(have), Some(own)) = (have, self.cx.item_of(&whole)) {
+                let own = self.cx.full(&own);
+                if sig.name == "extend" && show(&peel(&have)) != show(&peel(&own)) && !scalar(&own) && con_name(&own) != "char" {
+                    vals[0] = format!("{}.copied", atom(&vals[0]));
+                } else if sig.name == "copy_from_slice" && !scalar(&own) {
+                    vals[0] = self.dup_with(&vals[0], &whole, "deep_dup");
+                }
+            }
         }
         // These clone what they are given.
         let many = match sig.name.as_str() {
@@ -6039,11 +6077,13 @@ impl Gen {
                 if con_name(out) == "String" {
                     return format!("{}.join", atom(r));
                 }
-                return format!("{}.flatten(1){}", atom(r), self.copying(&payload(out)[0]));
+                let all = format!("{}.flatten(1)", atom(r));
+                return if scalar(&payload(out)[0]) { all } else { self.dup_with(&all, out, "deep_dup") };
             }
             "join" | "connect" if con_name(out) == "Vec" => {
                 let sep = self.val(&args[0]);
-                return format!("{}.join_slices({}){}", atom(r), sep, self.copying(&payload(out)[0]));
+                let all = format!("{}.join_slices({})", atom(r), sep);
+                return if scalar(&payload(out)[0]) { all } else { self.dup_with(&all, out, "deep_dup") };
             }
             "or_default" => {
                 let v = payload(&recv_ty)[1].clone();

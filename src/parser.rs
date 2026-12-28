@@ -1185,6 +1185,21 @@ impl Parser {
         f
     }
 
+    // Whether there is a `:` before the parameter ends.
+    fn has_colon(&self) -> bool {
+        let mut i = self.pos;
+        loop {
+            let t = &self.toks[i];
+            if t.kind == T::Eof || t.text == "," || t.text.starts_with(')') {
+                return false;
+            }
+            if t.text == ":" {
+                return true;
+            }
+            i = if ["(", "[", "{"].iter().any(|b| t.text.starts_with(b)) { group_end(&self.toks, i) } else { i + 1 };
+        }
+    }
+
     fn fn_here(&mut self, is_async: bool) -> FnDef {
         let line = self.line();
         let is_const = self.is_const;
@@ -1247,8 +1262,12 @@ impl Parser {
                 }
             } else {
                 self.pos = start;
-                let pat = self.pat();
-                self.expect(":");
+                // In 2015, `fn seek(&mut self, u64)` in a trait went without a name.
+                let named = self.edition(start) >= 2018 || self.has_colon();
+                let pat = if named { self.pat() } else { self.mkpat(line, PatKind::Wild) };
+                if named {
+                    self.expect(":");
+                }
                 let ty = Some(self.ty());
                 params.push(ParamDef { pat, ty });
             }
@@ -1608,7 +1627,11 @@ impl Parser {
             let owner = if own { con(&segs[0]) } else { con(&self.canon(&vec![segs[0].clone()])[0]) };
             return Ty::Proj(Box::new(owner), segs.remove(1), None);
         }
-        let segs = self.canon(&segs);
+        let written = segs.remove(0);
+        let mut segs = if segs.is_empty() { self.canon(&vec![written.clone()]) } else { segs.insert(0, written.clone()); self.canon(&segs) };
+        if segs.len() == 1 && segs[0] != written && self.mods.values.contains(&segs[0]) && (crate::infer::is_int(&written) || ["bool", "char", "str", "f32", "f64"].contains(&written.as_str())) {
+            segs[0] = written; // `fn u64()` is no type
+        }
         let name = segs[segs.len() - 1].clone();
         if self.is("(") && ["Fn", "FnMut", "FnOnce"].contains(&name.as_str()) {
             let t = self.fn_ty();

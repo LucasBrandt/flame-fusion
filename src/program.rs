@@ -1215,6 +1215,8 @@ impl Gen {
                 homes.push(x.home.clone());
             }
         }
+        // An impl for something std has and the runtime does not, like `uint8x16_t`: nobody can have one.
+        homes.retain(|h| h.rsplit("::").next().unwrap().starts_with(|c: char| c.is_uppercase()));
         let mut out = Vec::new();
         for h in &homes {
             let generics: Vec<String> = user.impls.iter().flat_map(|i| i.generics.iter().map(|g| g.name.clone())).collect();
@@ -1336,8 +1338,19 @@ fn con_args(t: &Ty) -> Vec<Ty> {
 }
 
 fn args_of(t: &Ty) -> String {
-    let parts: Vec<String> = con_args(t).iter().map(|a| show(a)).collect();
+    let parts: Vec<String> = con_args(t).iter().map(|a| show(&unlabelled(a))).collect();
     parts.join(", ")
+}
+
+// How the checker found out that something is a function does not make it another type.
+fn unlabelled(t: &Ty) -> Ty {
+    match t {
+        Ty::Con(n, args) if ["closure", "once", "fnitem", "dynfn"].contains(&n.as_str()) => unlabelled(&args[0]),
+        Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(|a| unlabelled(a)).collect()),
+        Ty::Ref(x) => ref_to(unlabelled(x)),
+        Ty::RefMut(x) => mut_to(unlabelled(x)),
+        other => other.clone(),
+    }
 }
 
 fn owner_key(t: &Ty) -> String {

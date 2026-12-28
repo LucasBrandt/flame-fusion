@@ -1,0 +1,5 @@
+Err(Incomplete(1))
+Err(Error("e!"))
+Err(Failure("f"))
+Ok(6)
+1
