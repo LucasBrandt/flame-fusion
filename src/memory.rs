@@ -142,6 +142,11 @@ impl Gen {
             _ => {}
         }
         let (n, args) = match t {
+            // A number in a struct of its own: any bytes will do, if they are not all zero.
+            Ty::Con(n, args) if n == "std::NonZero" => {
+                let class = self.class_ref(t);
+                return format!("struct(\"{}\", {}, {}, {}, [0, {}, :_0])", shown, size, align, class, self.type_ref(&args[0]));
+            }
             Ty::Con(n, _) if n.starts_with("std::") => return format!("opaque(\"{}\", {}, {}{})", shown, size, align, cell),
             Ty::Con(n, args) => (n.clone(), args.clone()),
             _ => return format!("opaque(\"{}\", {}, {}{})", shown, size, align, cell),

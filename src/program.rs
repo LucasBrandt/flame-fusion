@@ -706,9 +706,6 @@ impl Gen {
     fn drain(&mut self) {
         while let Some(id) = self.queue.pop() {
             let c = self.instances[id].callee.clone();
-            if std::env::var("VTRACE").is_ok() {
-                eprintln!("TRACE {}::{} {} [{}]", self.cx.sigs[c.sig].owner, self.cx.sigs[c.sig].name, show(&c.self_ty), c.args.iter().map(|a| show(a)).collect::<Vec<_>>().join(", "));
-            }
             let outer = std::mem::take(&mut self.const_deps);
             let text = self.attempt(|g| g.fn_def(&c, id));
             self.instances[id].consts = std::mem::replace(&mut self.const_deps, outer);
