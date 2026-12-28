@@ -3275,7 +3275,9 @@ module Rust
       @pieces.each do |p|
         next f.put(p) if p.is_a?(::String)
         x, spec, *args = p
+        extra = args.last.is_a?(::Hash) ? args.pop : nil
         opts = spec ? Rust.spec(spec, args) : PLAIN
+        opts = opts.merge(extra) if extra
         f.with(opts).show(x, opts[:type])
       end
     end
@@ -5097,6 +5099,13 @@ module Rust
 
     def bare_pointer(x) = x.nil? ? 0 : (x.is_a?(::Integer) ? x : x.object_id)
     def static_text(args) = args.is_a?(Arguments) ? args.as_str : None
+
+    # print!, when an argument may refuse half way: what came before it is out already.
+    def print_pieces(args, tail = "")
+      r = args.deliver { |s, _| print(s); FINE }
+      raise Panic, "failed printing to stdout: formatter error" if r.is_a?(Err)
+      print(tail)
+    end
 
     # format!("{x:spec}"). `bits` is the width of the signed integers in x, for `{:x?}`.
     def fmt(x, text, *args, bits: nil, refs: nil)

@@ -46,6 +46,7 @@ pub struct Gen {
     settled: Vec<(usize, String)>, // format arguments that are in a variable by now
     pub test: bool,
     streams: bool, // some formatting may fail or be watched, so `write!` has to go piece by piece
+    fails: bool,   // the program makes a fmt::Error somewhere
     sinks: bool,   // the program has its own fmt::Write
     pub instances: Vec<Instance>,
     pub by_key: HashMap<String, usize>,
@@ -253,7 +254,8 @@ impl Gen {
         let mine: Vec<String> = calls.keys().cloned().collect();
         let drops = droppers.iter().any(|d| !is_lib(d) || makers(d).iter().any(|m| words.contains(*m)));
         self.sinks = p.impls.iter().any(|im| !is_lib_line(im.line) && im.trait_ty.as_ref().map(|t| con_name(t) == "std::fmt::Write").unwrap_or(false));
-        self.streams = self.sinks || words.contains("FmtError");
+        self.fails = words.contains("FmtError");
+        self.streams = self.sinks || self.fails;
         let channel = words.contains("channel") || words.contains("sync_channel");
         self.counts = ["unwrap_or_clone", "increment_strong_count", "decrement_strong_count", "from_raw", "downgrade", "strong_count", "try_unwrap", "make_mut", "get_mut", "into_inner"].iter().any(|w| words.contains(*w));
         self.asks_error = ["downcast_ref", "downcast_mut", "downcast", "is"].iter().any(|w| words.contains(*w));
@@ -2461,7 +2463,9 @@ impl Gen {
                         out.push(format!("\"{}\"", escape(&lit)));
                         lit = String::new();
                     }
-                    out.push(format!("[{}]", self.format_arg(a, p).join(", ")));
+                    let parts = self.format_arg(a, p).join(", ");
+                    // As keywords in a call; in a list they are a hash at the end.
+                    out.push(format!("[{}{}]", parts, self.debug_bits(a, &p.spec)));
                 }
             }
         }
@@ -2497,9 +2501,10 @@ impl Gen {
 
     // Whether printing these could fail, or go to something that sees the pieces.
     fn may_stop(&mut self, e: &Expr) -> bool {
-        if self.sinks {
-            return true;
-        }
+        self.sinks || self.may_fail(e)
+    }
+
+    fn may_fail(&mut self, e: &Expr) -> bool {
         match &e.kind {
             ExprKind::Format(pieces) => pieces.iter().any(|p| match &p.arg {
                 Some(a) => {
@@ -2692,6 +2697,9 @@ impl Gen {
     fn macro_text(&mut self, e: &Expr, name: &str, args: &Vec<Expr>) -> String {
         match name {
             "matches" => self.expr(&args[0]),
+            "println" | "print" if self.fails && self.may_fail(&args[0]) => {
+                format!("Rust.print_pieces({}{})", self.arguments(&args[0]), if name == "println" { ", \"\\n\"" } else { "" })
+            }
             "println" | "eprintln" => {
                 let s = self.format_of(&args[0]);
                 let puts = if name == "println" { "puts" } else { "$stderr.puts" };
