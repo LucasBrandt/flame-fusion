@@ -25,7 +25,7 @@ impl Duration {
     }
 
     pub const fn new(secs: u64, nanos: u32) -> Duration {
-        Duration::within(secs as u128 * NANOS + nanos as u128, "overflow in Duration::new")
+        Duration::within(secs as u128 * NANOS + nanos as u128, "adding carry-over seconds from nanoseconds should not exceed u64::MAX")
     }
 
     #[rb("Rust::Duration[ns: $1 * 1_000_000_000]")]
@@ -140,7 +140,7 @@ impl Duration {
     }
 
     pub fn mul_f32(self, rhs: f32) -> Duration {
-        Duration::from_secs_f32(rhs * self.as_secs_f32())
+        self.mul_f64(rhs as f64)
     }
 
     pub fn div_f64(self, rhs: f64) -> Duration {
@@ -148,22 +148,22 @@ impl Duration {
     }
 
     pub fn div_f32(self, rhs: f32) -> Duration {
-        Duration::from_secs_f32(self.as_secs_f32() / rhs)
+        self.div_f64(rhs as f64)
     }
 
     pub const fn div_duration_f64(self, rhs: Duration) -> f64 {
-        self.ns as f64 / rhs.ns as f64
+        (self.as_secs() as f64 * 1e9 + self.subsec_nanos() as f64) / (rhs.as_secs() as f64 * 1e9 + rhs.subsec_nanos() as f64)
     }
 
     pub const fn div_duration_f32(self, rhs: Duration) -> f32 {
-        self.ns as f32 / rhs.ns as f32
+        (self.as_secs() as f32 * 1e9f32 + self.subsec_nanos() as f32) / (rhs.as_secs() as f32 * 1e9f32 + rhs.subsec_nanos() as f32)
     }
 }
 
 impl Add for Duration {
     type Output = Duration;
     fn add(self, rhs: Duration) -> Duration {
-        self.checked_add(rhs).expect("overflow when adding durations")
+        self.checked_add(rhs).expect("adding durations should not exceed u64::MAX")
     }
 }
 
@@ -176,7 +176,7 @@ impl AddAssign for Duration {
 impl Sub for Duration {
     type Output = Duration;
     fn sub(self, rhs: Duration) -> Duration {
-        self.checked_sub(rhs).expect("overflow when subtracting durations")
+        self.checked_sub(rhs).expect("subtracting durations should not be negative")
     }
 }
 
@@ -189,7 +189,7 @@ impl SubAssign for Duration {
 impl Mul<u32> for Duration {
     type Output = Duration;
     fn mul(self, rhs: u32) -> Duration {
-        self.checked_mul(rhs).expect("overflow when multiplying duration by scalar")
+        self.checked_mul(rhs).expect("multiplying duration by scalar should not exceed u64::MAX")
     }
 }
 
@@ -209,7 +209,7 @@ impl MulAssign<u32> for Duration {
 impl Div<u32> for Duration {
     type Output = Duration;
     fn div(self, rhs: u32) -> Duration {
-        self.checked_div(rhs).expect("divide by zero error when dividing duration by scalar")
+        self.checked_div(rhs).expect("divisor should not be zero")
     }
 }
 
@@ -221,13 +221,13 @@ impl DivAssign<u32> for Duration {
 
 impl Sum for Duration {
     fn sum<I: Iterator<Item = Duration>>(iter: I) -> Duration {
-        iter.fold(Duration::ZERO, |a, b| a.checked_add(b).expect("overflow in iter::sum over durations"))
+        iter.fold(Duration::ZERO, |a, b| a.checked_add(b).expect("sum over duration iterator should not overflow u64::MAX"))
     }
 }
 
 impl<'a> Sum<&'a Duration> for Duration {
     fn sum<I: Iterator<Item = &'a Duration>>(iter: I) -> Duration {
-        iter.fold(Duration::ZERO, |a, b| a.checked_add(*b).expect("overflow in iter::sum over durations"))
+        iter.fold(Duration::ZERO, |a, b| a.checked_add(*b).expect("sum over duration iterator should not overflow u64::MAX"))
     }
 }
 
@@ -439,7 +439,7 @@ impl SystemTime {
 impl Add<Duration> for SystemTime {
     type Output = SystemTime;
     fn add(self, dur: Duration) -> SystemTime {
-        self.checked_add(dur).expect("overflow when adding duration to instant")
+        self.checked_add(dur).expect("overflow when adding duration to `SystemTime`")
     }
 }
 
@@ -452,7 +452,7 @@ impl AddAssign<Duration> for SystemTime {
 impl Sub<Duration> for SystemTime {
     type Output = SystemTime;
     fn sub(self, dur: Duration) -> SystemTime {
-        self.checked_sub(dur).expect("overflow when subtracting duration from instant")
+        self.checked_sub(dur).expect("overflow when subtracting duration from `SystemTime`")
     }
 }
 
