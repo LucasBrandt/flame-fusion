@@ -4,6 +4,7 @@ struct SV<A: Array> { v: Vec<A::Item> }
 struct IntoIt<A: Array> { data: SV<A>, at: usize }
 impl<A: Array> SV<A> { fn as_slice(&self) -> &[A::Item] { &self.v } }
 impl<'a, A: Array> From<&'a [A::Item]> for SV<A> where A::Item: Clone { fn from(s: &'a [A::Item]) -> Self { SV { v: s.iter().cloned().collect() } } }
+impl<A: Array> From<A> for SV<A> { fn from(_: A) -> Self { SV { v: Vec::new() } } }
 impl<A: Array> From<Vec<A::Item>> for SV<A> { fn from(v: Vec<A::Item>) -> Self { SV { v } } }
 impl<A: Array> IntoIterator for SV<A> where A::Item: Clone { type Item = A::Item; type IntoIter = IntoIt<A>; fn into_iter(self) -> Self::IntoIter { IntoIt { data: self, at: 0 } } }
 impl<A: Array> IntoIt<A> { fn as_slice(&self) -> &[A::Item] { &self.data.v[self.at..] } }

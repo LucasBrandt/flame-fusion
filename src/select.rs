@@ -17,7 +17,7 @@ const SELFISH: [&str; 22] = [
 // Which of std's traits has an associated type of this name.
 pub fn std_assoc(trait_name: &str, name: &str) -> bool {
     match name {
-        "Output" => SELFISH[..10].contains(&trait_name) || ["Neg", "Not", "Index", "Future", "Fn", "FnMut", "FnOnce"].contains(&trait_name),
+        "Output" => SELFISH[..10].contains(&trait_name) || ["Neg", "Not", "Index", "SliceIndex", "Future", "Fn", "FnMut", "FnOnce"].contains(&trait_name),
         "Item" => ["Iterator", "IntoIterator", "DoubleEndedIterator", "ExactSizeIterator"].contains(&trait_name),
         "IntoIter" => trait_name == "IntoIterator",
         "Err" => trait_name == "FromStr",

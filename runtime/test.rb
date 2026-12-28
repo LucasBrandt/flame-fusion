@@ -38,11 +38,13 @@ module Rust
         result = t.body.call
         # libtest prints an Err like this and counts it as a failure.
         "Error: #{Rust.debug(result.unwrap_err)}" if t.fallible && result.is_a?(Err)
-      rescue *PANICS, ::StandardError => e
+      rescue *PANICS, ::StandardError, ::NotImplementedError => e
         Rust.report(e, t.path)
         e
       end.value
       return "not compiled: #{failure.message}" if failure.is_a?(NotCompiled)
+      # Not a panic of the program: `should_panic` must not be satisfied by it.
+      return seen.string if failure.is_a?(::NotImplementedError)
       if t.panics
         return "note: test did not panic as expected" unless failure
         text = failure.is_a?(::Exception) ? Rust.panic_message(failure) : ""

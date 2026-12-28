@@ -632,6 +632,11 @@ impl Cx {
                     (Some(t), _) => Some(Box::new(self.lower_in(t, env))),
                     // Signatures are read before anything is concrete: only the bounds can tell.
                     (None, Ty::Param(p)) => self.declared_trait(p, name).map(|t| Box::new(self.lower_in(&t, env))),
+                    (None, Ty::Var(_)) => match base.as_ref() {
+                        // A field's type, in a struct whose arguments are still to be found out.
+                        Ty::Con(p, _) => self.declared_trait(p, name).map(|t| Box::new(self.lower_in(&t, env))),
+                        _ => None,
+                    },
                     (None, _) => None,
                 };
                 self.projection(b, name, of)
@@ -967,6 +972,12 @@ impl Cx {
             (Ty::Param(n), _) => {
                 if let Some(old) = map.get(n) {
                     let old = old.clone();
+                    if let (Ty::Var(v), false) = (self.shallow(&old), matches!(t, Ty::Var(_))) {
+                        if self.kinds[v] == 'a' {
+                            map.insert(n.clone(), exact);
+                            return true;
+                        }
+                    }
                     return old == exact || (old != *p && self.matches(&old, &exact, map));
                 }
                 map.insert(n.clone(), exact);
@@ -1074,8 +1085,9 @@ impl Cx {
 
     // Does `t` implement `trait_name<args>`? No arguments: with any.
     pub fn fits(&self, t: &Ty, trait_name: &str, args: &Vec<Ty>) -> bool {
-        // Cheap answers first: this is asked all the time.
-        if let Ty::Var(_) = self.shallow(t) {
+        // Cheap answers first: this is asked all the time. A parameter only shows up here while
+        // signatures are read, and rustc has made sure that its bounds are enough.
+        if let Ty::Var(_) | Ty::Param(_) = self.shallow(t) {
             return true;
         }
         if !self.impls.contains_key(trait_name) {
@@ -1275,6 +1287,7 @@ impl Cx {
         }
         match name {
             "=Idx" => match &t {
+                Ty::Con(n, _) if is_int(n) => Some(t.clone()),
                 // What a range, or a pair of Bounds, is measured in.
                 Ty::Con(n, args) if (is_range(&t) || n == "tuple") && !args.is_empty() => match self.shallow(&args[0]) {
                     Ty::Con(b, a) if b == "Bound" => a.first().map(|x| strip(x)),
@@ -1290,6 +1303,11 @@ impl Cx {
             "Unsigned" => Some(con(&format!("u{}", &con_name(&t)[1..]))),
             "Signed" => Some(con(&format!("i{}", &con_name(&t)[1..]))),
             "Bytes" => Some(array_ty(con("u8"), int_bits(&con_name(&t)) as usize / 8, false)),
+            "Output" if tr == "SliceIndex" && !args.is_empty() => match (&t, self.shallow(&args[0])) {
+                (_, list) if is_range(&t) || is_con(&t, "tuple") => Some(list),
+                (_, Ty::Con(_, item)) => item.first().cloned(),
+                _ => None,
+            },
             "Output" => match &t {
                 Ty::Con(n, args) if n == "Future" => Some(args[0].clone()),
                 Ty::Fn(_, r) => Some(*r.clone()),
@@ -1737,6 +1755,12 @@ impl Cx {
                 }
             }
             Pending::Assoc(of, name, tr, out) => {
+                if let (Ty::Var(v), "=Idx") = (self.shallow(of), name.as_str()) {
+                    if self.kinds[v] == 'i' {
+                        self.unify(of, out); // `v[0]`: the 0 is what the list is indexed by
+                        return;
+                    }
+                }
                 if self.known(of) {
                     if let Some(t) = self.project(of, name, tr.as_deref()) {
                         let t = self.holes(&t);
@@ -2068,7 +2092,12 @@ impl Cx {
                 let s = &self.sigs[*id];
                 let mut map = HashMap::new();
                 self.matches(&s.self_ty, on, &mut map); // `T` may be settled by the type already
-                if !s.params.is_empty() && self.matches(&s.params[0], &arg, &mut map) && (!strict || self.bounds_hold(&s.bounds, &map)) {
+                if s.params.is_empty() || !self.matches(&s.params[0], &arg, &mut map) {
+                    continue;
+                }
+                // `From<A>` and `From<Vec<A::Item>>`: a Vec is only an A if A's bounds say so.
+                let p = self.renormalize(&subst(&s.params[0], &map));
+                if !strict || self.matches(&p, &arg, &mut map) && self.bounds_hold(&s.bounds, &map) {
                     return *id;
                 }
             }
@@ -2464,8 +2493,10 @@ impl Cx {
             env.insert(g.name.clone(), a.clone());
         }
         let saved = std::mem::replace(&mut self.env, env);
+        let scope = std::mem::replace(&mut self.scope, generics.clone());
         let lowered = self.lower(t);
         self.env = saved;
+        self.scope = scope;
         self.holes(&lowered)
     }
 
@@ -2524,6 +2555,9 @@ impl Cx {
                             let item = self.holes(&item);
                             self.pending.push(Pending::Item(of, item));
                         }
+                    }
+                    Ty::Con(n, _) if n == "SliceIndex" => {
+                        self.pending.push(Pending::Assoc(of, "=Idx".to_string(), None, con("usize")));
                     }
                     Ty::Con(n, args) if n == "RangeBounds" && args.len() == 1 => {
                         let item = subst(&args[0], &map);
@@ -3454,6 +3488,15 @@ impl Cx {
                 Some(c) => {
                     if let Some(w) = &want {
                         self.unify(w, &c.ty);
+                    }
+                    let gens = if c.variant.is_empty() || !p.gens.is_empty() { &p.gens } else { &p.owner_gens };
+                    if !gens.is_empty() {
+                        // `Pair::<u8> { a, b }`
+                        if let Ty::Con(n, _) = &c.ty {
+                            let low = self.lower(&Ty::Con(n.clone(), gens.clone()));
+                            let t = self.holes(&low);
+                            self.unify(&c.ty, &t);
+                        }
                     }
                     for f in fields {
                         match c.fields.iter().find(|d| d.name == f.name) {
