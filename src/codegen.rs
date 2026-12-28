@@ -111,6 +111,7 @@ pub struct Gen {
     counts: bool,   // reference counts are observable
     tracks: bool,   // there is anything at all to drop: guards count too
     drop_memo: HashMap<String, bool>,
+    code_memo: HashMap<String, bool>, // see holds_code
     loud: HashSet<String>, // functions that may borrow a RefCell
     scopes: Vec<Scope>,
     taken: HashSet<String>,
@@ -3989,12 +3990,29 @@ impl Gen {
     }
 
     // Is there a closure or an iterator inside, which may have some state of its own?
-    fn holds_code(&mut self, t: &Ty, depth: usize) -> bool {
+    fn holds_code(&mut self, t: &Ty) -> bool {
+        let key = show(t);
+        if let Some(known) = self.code_memo.get(&key) {
+            return *known;
+        }
+        let answer = self.code_in(t, &mut Vec::new());
+        self.code_memo.insert(key, answer);
+        answer
+    }
+
+    fn code_in(&self, t: &Ty, seen: &mut Vec<String>) -> bool {
         match t {
             Ty::Fn(_, _) => true,
             Ty::Con(n, _) if n == "Iter" || n == "closure" => true,
-            Ty::Con(n, _) if self.cx.is_user(n) && depth < 4 => self.cx.field_types(t).iter().any(|f| self.holds_code(f, depth + 1)),
-            Ty::Con(_, args) => args.iter().any(|a| self.holds_code(a, depth)),
+            Ty::Con(n, _) if self.cx.is_user(n) => {
+                let key = show(t);
+                if seen.contains(&key) {
+                    return false;
+                }
+                seen.push(key);
+                self.cx.field_types(t).iter().any(|f| self.code_in(f, seen))
+            }
+            Ty::Con(_, args) => args.iter().any(|a| self.code_in(a, seen)),
             _ => false,
         }
     }
@@ -5102,7 +5120,7 @@ impl Gen {
             name = "iter_mut";
         }
         let by_mut = by_mut || sig.self_kind == SelfKind::Mut;
-        if (name == "clone" || name == "cycle") && self.holds_code(&recv_ty, 0) {
+        if (name == "clone" || name == "cycle") && self.holds_code(&recv_ty) {
             self.clones_code = true;
         }
         if name == "clone" || name == "to_owned" {

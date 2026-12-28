@@ -1,4 +1,6 @@
 // Turning Rust names into Ruby names, and other small text helpers.
+use std::collections::HashSet;
+use std::sync::OnceLock;
 
 pub fn indent(s: &str) -> String {
     let lines: Vec<String> = s.split('\n').map(|l| if l.is_empty() { String::new() } else { format!("  {}", l) }).collect();
@@ -150,11 +152,11 @@ pub const RUNTIME: &str = include_str!("../runtime/rust.rb");
 
 // Whether the runtime defines a method of this name anywhere.
 fn in_runtime(name: &str) -> bool {
-    let def = format!("def {}", name);
-    RUNTIME.match_indices(&def).any(|(i, _)| {
-        let next = RUNTIME[i + def.len()..].chars().next().unwrap_or(' ');
-        !next.is_alphanumeric() && next != '_'
-    })
+    static NAMES: OnceLock<HashSet<&str>> = OnceLock::new();
+    let names = NAMES.get_or_init(|| {
+        RUNTIME.split("def ").skip(1).map(|rest| rest.split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap_or("")).collect()
+    });
+    names.contains(name)
 }
 
 // Methods on Ruby's own classes must not shadow the ones that are already there.
