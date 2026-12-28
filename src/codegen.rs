@@ -5126,7 +5126,14 @@ impl Gen {
                         };
                         return if sig.user { made } else { self.owning(made, &out) };
                     }
-                    let recv = self.val(&args[0]);
+                    let have = self.own_ty(&args[0]);
+                    let twice = matches!(&have, Ty::RefMut(x) if matches!(&**x, Ty::RefMut(_)));
+                    let recv = match &args[0].kind {
+                        // `Access::next(&mut map)`, where map is itself a `&mut Map`.
+                        ExprKind::Ref(true, inner) if twice && sig.user && !self.uses_me(&c) => self.val(inner),
+                        _ if twice && sig.user && !self.uses_me(&c) => format!("{}.v", atom(&self.val(&args[0]))),
+                        _ => self.val(&args[0]),
+                    };
                     let mut vals = self.vals(&args[1..].to_vec());
                     if sig.user && self.uses_me(&c) {
                         vals.insert(0, recv.clone());
