@@ -2,6 +2,7 @@
 mod ast;
 mod bridge;
 mod codegen;
+mod discards;
 mod crates;
 mod expand;
 mod infer;
@@ -130,6 +131,7 @@ fn main() {
     let mut orders = false;
     let mut tidies = false;
     let mut low = false;
+    let mut audit = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -140,6 +142,7 @@ fn main() {
             "--keep-going" => keep_going = true,
             "--edition" => edition = args.next().unwrap_or_default().parse().unwrap_or(0),
             "--cfg" => cfgs.push(args.next().unwrap_or_default()),
+            "--audit" => audit = true,
             "--low" => low = true, // for testing: treat any program as one that looks at memory
             "-o" => output = args.next().unwrap_or_default(),
             _ => input = a,
@@ -183,6 +186,11 @@ fn main() {
         while !gen.wants_placed.is_subset(&placed) {
             placed.extend(gen.wants_placed);
             gen = compile(&std, &user, unchecked, keep_going, &placed);
+        }
+        if audit {
+            for sig in &gen.cx.sigs {
+                if discards::may_discard(sig) { println!("{}::{} {}", sig.owner, sig.name, sig.rb); }
+            }
         }
         grows = gen.asks_capacity;
         sorts = gen.sorts || gen.orders_differ();

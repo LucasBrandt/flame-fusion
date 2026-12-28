@@ -489,10 +489,15 @@ module Rust
     # `how` is :stable, :unstable or the index for select_nth. The block orders two items (`by` is
     # :cmp), gives an item's key (:key), or is not needed (nil). With `loud` it does more than that,
     # and every call counts; without, the shortcut is good if there are no ties.
-    def sort_exactly(how, by, loud, size, copy, frozen, &f)
+    def sort_exactly(how, by, loud, size, copy, frozen, keys = nil, &f)
       less = case by
              when :cmp then ->(a, b) { f.(a, b).discr < 0 }
-             when :key then ->(a, b) { Rust.lt?(f.(a), f.(b)) }
+             when :key
+               plain = ->(a, b) { Rust.lt?(f.(a), f.(b)) }
+               keys.nil? ? plain : lambda do |a, b|
+                 x, y = f.(a), f.(b)
+                 Rust.lt?(x, y).tap { [y, x].each { |k| Rust.drop_parts(k, keys) } }
+               end
              else ->(a, b) { Rust.lt?(a, b) }
              end
       items = to_a.dup

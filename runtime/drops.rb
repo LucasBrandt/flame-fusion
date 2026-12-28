@@ -52,8 +52,31 @@ module Rust
     end
 
     def dedup = dedup_by { |a, b| Rust.eq(a, b) }
-    def dedup_by_key = dedup_by { |a, b| Rust.eq(yield(a), yield(b)) }
-    def dedup_by_key_ref = dedup_by_ref { |a, b| Rust.eq(yield(a), yield(b)) }
+    def dedup_by_key(&f) = dedup_by { |a, b| same_key?(a, b, &f) }
+    def dedup_by_key_ref(&f) = dedup_by_ref { |a, b| same_key?(a, b, &f) }
+    def sorted_by_key?(&) = @x.iter.keyed(@parts.fetch(1, true)).is_sorted_by_key(&)
+
+    def same_key?(a, b)
+      x, y = yield(a), yield(b)
+      Rust.eq(x, y).tap { [y, x].each { |k| toss(k, 1) } }
+    end
+
+    def binary_search_by_key(k)
+      @x.binary_search_by do |v|
+        key = yield(v)
+        Rust.cmp(key, k).tap { toss(key, 1) }
+      end
+    end
+
+    # sort_by_cached_key: the keys go when all is done.
+    def stable_sort_by_key!
+      return if @x.size < 2
+      keys = @x.map { |v| yield(v) }
+      order = keys.each_index.to_a.stable_sort_by_key! { |i| keys[i] }
+      @x.refill(@x.values_at(*order))
+      order.each { |i| toss(keys[i], 1) }
+      nil
+    end
     def dedup_by(&) = dedup_at(@x.to_a, &)
     def dedup_by_ref = dedup_at(@x.each_index.map { |i| @x.ref_at(i) }) { |a, b| yield(a, b) }
 
@@ -235,7 +258,14 @@ module Rust
     end
   end
 
+  class TidyFlow < Tidy
+    def break_value = (toss(@x.continue_value.unwrap, 1) if @x.is_continue; @x.break_value)
+    def continue_value = (toss(@x.break_value.unwrap) if @x.is_break; @x.continue_value)
+  end
+
   class TidyEntry < Tidy
+    def or_insert_with(&) = @x.or_insert_with(&)
+    def or_insert_with_ref(&) = @x.or_insert_with_ref(&)
     def or_insert(v) = (toss(v, 1) if @x.occupied?; @x.or_insert(v))
     def or_insert_ref(v) = (toss(v, 1) if @x.occupied?; @x.or_insert_ref(v))
 
@@ -295,6 +325,7 @@ module Rust
     def map_or(d, &) = @x.map_or(d, &).tap { ok? ? arg(d) : drop_err }
     def or(o) = (ok? ? arg(o) : drop_err; @x.or(o))
     def and(o) = (ok? ? drop_ok : arg(o); @x.and(o))
+    def or_default(&) = (drop_err; @x.or_default(&))
     def ok = (drop_err; @x.ok)
     def err = (drop_ok; @x.err)
     def is_ok_and(&) = (drop_err; @x.is_ok_and(&))
@@ -315,13 +346,33 @@ module Rust
   end
 
   class << self
+    # One of two, as the block says. The other one gets dropped.
+    def pick(a, b, parts)
+      yield(a, b).tap { |it| drop_parts(it.equal?(a) ? b : a, parts) }
+    end
+
+    def clamp_tidily(x, lo, hi, parts)
+      it = Rust.le?(lo, hi) ? (Rust.lt?(x, lo) ? lo : (Rust.lt?(hi, x) ? hi : x)) : raise(Panic, "assertion failed: min <= max")
+      [hi, lo, x].each { |v| drop_parts(v, parts) unless v.equal?(it) }
+      it
+    end
+
+    # max_by and so on: `how`. `keys` says how to drop what the block makes of the two.
+    def pick_by(how, a, b, parts, keys = nil, &f)
+      return pick(a, b, parts) { |x, y| public_send(how, x, y, &f) } unless keys
+      l, k = f.(b), f.(a)
+      first = Rust.lt?(l, k) == (how == :max_by_key)
+      [k, l].each { |v| drop_parts(v, keys) }
+      pick(a, b, parts) { |x, y| first ? x : y }
+    end
+
     def then_some(cond, x, parts = false) = cond ? Some[x] : (drop_parts(x, parts); None)
     def repeat(x, n, parts = false) = (drop_parts(x, parts) if n == 0; n > (1 << 40) ? TooMany.new(n) : Array.new(n) { |i| i + 1 < n ? (block_given? ? yield(x) : x.deep_dup) : x })
     def ok_or(cond, e, parts = false) = cond ? (drop_parts(e, parts); Ok[nil]) : Err[e]
   end
 
   { BTreeMap => TidyMap, HashTable => TidyMap, BTreeSet => TidySet, HashTableSet => TidySet, BinaryHeap => TidyHeap,
-    Option => TidyOption, Result => TidyResult, ::Array => TidyList, ::Hash => TidyMap, ::Set => TidySet }.each do |type, tidy|
+    Option => TidyOption, ControlFlow => TidyFlow, Result => TidyResult, ::Array => TidyList, ::Hash => TidyMap, ::Set => TidySet }.each do |type, tidy|
     type.define_method(:tidy) { |*parts| tidy.new(self, parts) }
   end
 end

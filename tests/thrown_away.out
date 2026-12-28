@@ -1,0 +1,163 @@
+cached: d-3 d-2 d-1 | d3 d2 d1
+bykey: d-1 d-2 d-1 d-3 d-2 d-3 | d3 d2 d1
+ubykey: d-1 d-2 d-1 d-3 d-2 d-3 | d3 d2 d1
+sortedkey: d-2 d-1 d1 d2 d3 |
+isortedkey: d-2 d-1 d1 d2 d3 |
+bskey: d2 d3 d2 d1 d2 d3 d2 |
+ddkey: d0 d1 d1 d1 d3 | d1 d2
+minkey: d-1 d-2 d-3 d1 d2 d3 |
+maxkey: d-2 d2 d-3 d3 d-1 | d1
+ominkey: d-1 d1 d-2 d2 d-3 | d3
+max: d1 d2 | d3
+min: d2 d3 | d1
+maxby: d2 d3 | d1
+reduce: d1 d3 | d2
+last: d1 d2 | d3
+nth: d1 d3 d4 | d2
+eq: d1 d1 d2 d2 d3 d3 |
+cmp: d1 d1 d2 d2 d3 |
+lt: d1 d1 d2 d2 d3 d3 |
+all: d1 d2 d3 d4 |
+any: d1 d2 d3 d4 |
+pos: d1 d2 d3 d4 |
+find: d1 d3 d4 | d2
+fmap: d1 d3 d4 | d2
+rpos: d4 d3 d2 d1 |
+sorted: d1 d2 d3 |
+count: d1 d11 d2 d12 d3 d13 |
+sum: d1 d2 d3 |
+fold: d1 d9 d2 d10 d3 d12 | d15
+tfold: d1 d9 d2 d10 d3 d12 d4 |
+scan: d1 d2 d3 d56 | d51 d53 d56
+tw: d3 d4 | d1 d2
+sw: d1 d2 | d3 d4
+mw: d3 d4 | d1 d2
+zip: d1 d1 d2 d2 d3 d4 |
+zip2: d3 d4 | d1 d1 d2 d2
+chain: d1 d2 d2 | d1
+cycle: c1 c2 c101 c102 c101 c102 d101 d102 d202 | d1 d2 d201 d202 d201
+step: d2 d4 | d1 d3 d5
+peek: d2 d3 d4 | d1
+part: | d2 d4 d1 d3
+unzip: d1 d2 | d11 d12
+flat: d1 d2 d1 d3 | d2
+skip: d1 d2 | d3 d4
+rev: d1 d2 | d4 d3
+repeat: c7 c7 d7 | d107 d107
+repn: c7 | d107 d7
+repn0: d7 |
+once: d3 |
+succ: d1 d2 d3 |
+omapor: d1 |
+odef: | d1
+ondef: | d0
+isand: d1 |
+isnor: d1 |
+repl: d1 | d2
+ins: d1 | d2
+takeif: d1 |
+goid: | d4
+xor: d1 d2 |
+zipo: d1 |
+oror: d2 | d1
+oand: d1 | d2
+oelse: | d1
+okor: d2 | d1
+filt: d1 |
+oflat: | d1
+rok: d1 |
+rerr: d1 |
+rdef: d1 | d0
+ror: d1 | d2
+ror2: d2 | d1
+rand: d1 | d2
+rand2: d2 | d1
+rmapor: d1 | d3
+rmoe: d1 | d2
+ruoe: d1 | d2
+ruo: d1 | d4
+ruo2: d4 | d1
+rand_then: | d1
+risok: d1 |
+rtr: d1 |
+riter: d1 |
+riter2: d1 |
+hdup: d1 d2 | d1 d3
+hins: d1 d1 d3 | d2
+hrem: d1 d1 | d2
+hreme: d1 | d1 d2
+hret: d1 d2 |
+hkeys: d2 | d1
+hvals: d1 | d2
+hent: d1 d5 | d1 d2
+hentw: d1 d3 d3 d3 | d1 d2
+hentd: d1 d1 | d1 d7
+entocc: d1 d2 d1 d6 d8 |
+bins: d1 d2 | d1 d3
+bent: d1 d3 | d1 d2
+bpop: d1 d2 | d2 d4
+bsplit: d2 d4 d2 | d1 d2
+bapp: d2 d1 | d1 d7 d2 d4
+sins: d1 d1 d1 d1 |
+bsins: d1 d1 d1 d1 | d3
+ext: d1 | d1
+heap: d3 d2 | d0 d1
+heapr: d3 d1 | d2
+heapp: d3 | d1 d2
+vsplice: d2 d3 | d1 d8 d9 d10 d4
+extract: d2 d4 | d1 d3
+drain: d2 d3 | d1 d4
+drain2: d2 d3 d4 | d1
+popif: d4 | d1 d2 d3
+efw: c1 | d1 d2 d101
+srm: d1 | d3 d2
+fillw: d1 d2 | d0 d0
+sel: d-1 d-2 d-1 d-3 d-2 d-3 | d3 d2 d1
+idx: d2 | d1 d9 d3
+app: | d1 d1 d2
+dq: d4 d2 d3 | d9 d1
+dqdr: d2 d3 | d1 d4
+ll: d1 d3 | d2
+cset: d1 d2 | d3
+ctake: d1 | d0
+rcset: d1 d2 d3 d4 | d0
+once: d2 | d1
+oncel: d2 | d1
+cmpmax: d1 | d2
+cmpmin: d2 | d1
+mmax: d1 | d2
+mmin: d3 | d2
+clamp: d1 d5 | d3
+maxby2: d2 | d1
+maxbyk2: d-1 d-2 d2 | d1
+tmax: d1 | d1
+omax: | d1
+fmax: d1 d2 | d3
+sel_un: d2 | d1
+mrep: d1 d2 d0 | d5
+bb: | d1
+cfb: d1 |
+cfc: d1 |
+rcmap: | d1
+rcu: | d1
+cloned: c1 d1 | d101
+vd: c1 c1 | d101 d101 d1
+vd0: d1 |
+thsome: | d1
+thsome2: d1 |
+amap: d1 d2 | d6 d7
+cow: | d1
+mtx: d1 | d2
+thr: d4 |
+cu: d4 |
+tc: d4 d1 d2 | d3
+to: d3 d4 d1 d2 |
+inter: d1 d3 d2 |
+arrit: d1 | d2 d3
+arrcmp: d2 d1 |
+bmap: d1 |
+rmm: d1 |
+rexp: | d1
+assign: d1 |
+ass2: d1 | d3 d2
+popq: d3 d2 | d1

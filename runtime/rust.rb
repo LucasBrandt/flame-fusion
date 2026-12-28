@@ -396,6 +396,7 @@ module Rust
     def unwrap_or(d) = d
     def unwrap_or_else = yield
     def map = self
+    def or_default = yield
     def map_or(d) = d
     def map_or_else(d) = d.()
     def and_then = self
@@ -420,6 +421,7 @@ module Rust
     def unwrap_or(_) = @_0
     def unwrap_or_else = @_0
     def map = Some[yield(@_0)]
+    def or_default = @_0
     def map_or(_) = yield(@_0)
     def map_or_else(_) = yield(@_0)
     def and_then = yield(@_0)
@@ -446,6 +448,7 @@ module Rust
     Err = variant(:Err, [:_0], true)
 
     def expect_err(msg) = err? ? unwrap_err : raise(Panic, "#{msg}: #{Rust.debug(unwrap)}")
+    def or_default = ok? ? unwrap : yield
     def map_or(d) = ok? ? yield(unwrap) : d
     def map_or_else(f) = ok? ? yield(unwrap) : f.(unwrap_err)
     def is_ok_and = ok? && yield(unwrap)
@@ -959,6 +962,9 @@ module Rust
     def owning(parts = true) = (@owned = parts; self)
     def toss(x) = @owned && !DONE.equal?(x) ? Rust.drop_parts(x, @owned) : nil
 
+    # Marks one whose items are nobody else's, so that a clone of it needs clones of them.
+    def mine = (@mine = true; self)
+
     # TrustedLen, and TrustedRandomAccess: std takes shortcuts with these that closures can notice.
     # An owning iterator is only `:mostly` the latter.
     def trusted = (@trusted = true; self)
@@ -1167,15 +1173,24 @@ module Rust
       over = true
       try_each do |x|
         c = DONE.equal?(y = other.pull) ? 1 : yield(x, y)
+        other.toss(y)
+        toss(x)
         break over = false unless c == 0
       end
-      c = DONE.equal?(other.pull) ? 0 : -1 if over
-      release
+      c = DONE.equal?(y = other.pull) ? 0 : (other.toss(y); -1) if over
       other.release
+      release
       c
     end
 
-    def eq(other) = compare(other) { |x, y| Rust.eq(x, y) ? 0 : 1 } == 0
+    # Where lengths can be trusted, different ones are all it takes.
+    def eq(other)
+      return compare(other) { |x, y| Rust.eq(x, y) ? 0 : 1 } == 0 unless trusted? && other.trusted? && hint[1] != other.hint[1]
+      other.release
+      release
+      false
+    end
+
     def ne(other) = !eq(other)
     def cmp(other) = Ordering.of(compare(other) { |x, y| x <=> y })
     def partial_cmp(other) = (c = compare(other) { |x, y| Rust.order(x, y) }) ? Some[Ordering.of(c)] : None
@@ -1183,13 +1198,27 @@ module Rust
 
     def sorted?
       return true if DONE.equal?(a = pull)
-      try_each { |b| return false unless yield(a, b); a = b }
+      try_each do |b|
+        unless yield(a, b)
+          toss(b)
+          return false
+        end
+        toss(a)
+        a = b
+      end
       true
+    ensure
+      toss(a)
+      release
     end
 
     def is_sorted = sorted? { |a, b| Rust.le?(a, b) }
     def is_sorted_by(&) = sorted?(&)
-    def is_sorted_by_key(&f) = map(&f).is_sorted
+    def is_sorted_by_key(&f) = map(&f).tap { |keys| keys.owned = @keyed }.is_sorted
+
+    # Marks one whose max_by_key and the like have to drop the keys.
+    def keyed(parts) = (@keyed = parts; self)
+    def toss_key(k) = @keyed && Rust.drop_parts(k, @keyed)
     def is_partitioned(&f) = all?(&f) || !any?(&f)
 
     # On ties Rust's max keeps the last element and min keeps the first.
@@ -1217,10 +1246,11 @@ module Rust
       key = yield(out)
       use_up do |x|
         k = yield(x)
-        next toss(x) if Rust.lt?(k, key) == (worse < 0)
-        toss(out)
-        key, out = k, x
+        k, key, x, out = key, k, out, x unless Rust.lt?(k, key) == (worse < 0)
+        toss_key(k)
+        toss(x)
       end
+      toss_key(key)
       Some[out]
     end
 
@@ -1340,7 +1370,7 @@ module Rust
     def into_slice = @a.slice_mut(@i...@j)
 
     def fork
-      @a, @i, @j = rest_array.deep_dup, 0, @j - @i if @mine
+      @a, @i, @j = rest_array.deep_dup, 0, @j - @i if @mine || @owned
     end
 
     def release
@@ -2473,6 +2503,8 @@ module Rust
     def fold_each(&) = try_each(&)
     def try_each = @it.try_each { |x| (x = ask(x)).some? ? yield(x.unwrap) : break }
     def fork = (super; @state &&= @state.deep_dup)
+    def holding(parts) = (@holding = parts; self)
+    def release = (super; Rust.drop_parts(@state.v, @holding) if @holding; @holding = nil)
   end
 
   # Runs until something says None or Err, and keeps that.
@@ -2656,7 +2688,12 @@ module Rust
     def hint = @vague ? [0, nil] : super
     def trusted? = !@vague
     def indexed? = false
-    def fork = nil
+
+    def fork
+      return unless @mine || @owned
+      pairs = rest_array.deep_dup
+      @f, @i, @j = pairs.method(:[]), 0, pairs.size
+    end
   end
 
   class ExtractPairs < ExtractIter
@@ -4693,10 +4730,10 @@ module Rust
       new
     end
 
-    def reset(cell, x)
+    def reset(cell, x, parts = true)
       old = cell.v
       cell.v = x
-      drop(old)
+      drop_parts(old, parts)
       nil
     end
 

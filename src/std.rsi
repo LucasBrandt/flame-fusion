@@ -2093,7 +2093,7 @@ impl iter {
 
 impl array {
     #[rb("Rust.repeat($1, $N)")] fn repeat<T, N>(x: T) -> Array<T, N>;
-    #[rb("Rust.array_from($R)")] fn from_fn<A, T, F: Fn(usize) -> T>(f: F) -> A;
+    #[rb("Array.new($N)")] fn from_fn<T, N, F: Fn(usize) -> T>(f: F) -> Array<T, N>;
 }
 
 impl TypeId {

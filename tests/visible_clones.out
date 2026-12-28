@@ -1,0 +1,144 @@
+a
+  default
+b
+  default
+c
+  default
+d
+e
+  default
+f
+e
+  default
+f
+{1: S(1)}
+g
+  default
+Some(S(3))
+h Some(S(3))
+  default
+i S(5)
+  default
+j S(6)
+  default
+k S(7)
+l
+  clone 1
+  clone 2
+m [S(1), S(2)] [S(2), S(3)]
+  clone 1
+  clone 2
+  clone 2
+  clone 3
+  clone 2
+  clone 3
+n [S(2), S(3), S(4), S(3)]
+o [S(1), S(2), S(1)]
+p
+  clone 2
+  clone 3
+[S(2), S(3)] [S(3), S(4)]
+  clone 4
+Some(S(5))
+  clone 5
+Some(S(6))
+  clone 5
+Some(S(6))
+  clone 5
+  clone 6
+Some(S(7))
+  clone 5
+Some(S(6))
+q
+  clone 1
+  clone 2
+Some(3)
+r
+  clone 2
+  clone 1
+2
+s
+  clone 1
+  clone 1
+  clone 2
+  clone 2
+  clone 1
+  clone 2
+  clone 1
+5
+t
+  clone 2
+  clone 2
+  clone 1
+  clone 2
+  clone 3
+  clone 8
+  clone 8
+  clone 8
+[S(3), S(3), S(2), S(3), S(4), S(9), S(9), S(9), S(8)]
+u
+  clone 3
+  clone 3
+  clone 3
+  clone 3
+  clone 3
+  clone 3
+  clone 3
+  clone 3
+  clone 4
+  clone 4
+v [S(5), S(5)]
+  clone 1
+w Some(S(2))
+  clone 2
+  clone 2
+x Some(S(3))
+  clone 2
+  clone 2
+  clone 1
+y Some(S(2))
+  clone 1
+  clone 2
+  clone 2
+z [S(3), S(3)]
+  clone 2
+A Some(S(3))
+  clone 2
+  clone 2
+  clone 1
+  clone 3
+  clone 3
+  clone 2
+B [S(4), S(4), S(3)]
+C 3
+  clone 1
+D S(9) S(1)
+  clone 1
+  clone 1
+E [S(2), S(2), S(1)]
+  clone 0
+  clone 1
+F [S(1), S(2)]
+  clone 1
+  clone 3
+G (S(2), 2, [S(4)])
+  clone 1
+  clone 2
+H 1
+  clone 1
+  clone 2
+  clone 3
+I 2
+  clone 1
+  clone 2
+J 2
+  clone 1
+  clone 2
+K 2
+  clone 1
+  clone 2
+L [S(2), S(3)]
+  clone 1
+  clone 9
+  clone 2
+M [S(2), S(10), S(3)]
