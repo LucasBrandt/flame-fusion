@@ -12,6 +12,7 @@
 # VERNEUIL=target/debug/verneuil tests/run uses a native build, which is quicker while developing.
 require "open3"
 require "tmpdir"
+require_relative "slots"
 require "fileutils"
 require_relative "settle"
 
@@ -41,11 +42,13 @@ def first_error(text)
   "#{[message, help].compact.join(": ")} at #{place}\n"
 end
 
+def job(&work) = Thread.new { Slots.hold(&work) }
+
 Dir.mktmpdir do |tmp|
   sources = Dir[File.join(root, "tests/*.rs")].sort
   sources.select! { |f| ARGV.include?(File.basename(f, ".rs")) } unless ARGV.empty?
   jobs = sources.map do |src|
-    Thread.new do
+    job do
       name = File.basename(src, ".rs")
       rb = File.join(tmp, "#{name}.rb")
       # Panics say which file they are in the way it was named here.
@@ -64,7 +67,7 @@ Dir.mktmpdir do |tmp|
   packages = Dir[File.join(root, "tests/packages/*/{run,test,fail}.out")].sort
   packages.select! { |f| ARGV.include?(File.basename(File.dirname(f))) } unless ARGV.empty?
   packages.each do |want|
-    jobs << Thread.new do
+    jobs << job do
       dir, command = File.dirname(want), File.basename(want, ".out")
       name = "#{File.basename(dir)} (#{command})"
       copy = File.join(tmp, "#{File.basename(dir)}-#{command}")
@@ -89,7 +92,7 @@ Dir.mktmpdir do |tmp|
     end
   end
   if ARGV.empty? && !native
-    jobs << Thread.new do
+    jobs << job do
       out, = Open3.capture2e(*compiler, "src/main.rs", chdir: root)
       ["self-host: compiling the compiler gives back bin/verneuil", out == File.read(compiler.last).sub(/\A#!.*\n/, "")]
     end

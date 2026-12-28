@@ -8,6 +8,7 @@
 #
 # These tests run code from crates.io, build scripts included, both natively and as Ruby. Read a
 # crate before adding it to the list.
+require_relative "../tests/slots"
 require "etc"
 require "fileutils"
 require "open3"
@@ -76,7 +77,7 @@ done = Queue.new
     until jobs.empty?
       r = jobs.pop
       begin
-        done << check(r[0], r[1], r[2..])
+        done << Slots.hold { check(r[0], r[1], r[2..]) }
       rescue StandardError => e
         done << [r[0], r[1], {}, {}, "error: #{e.message}"]
       end
