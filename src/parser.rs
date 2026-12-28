@@ -31,6 +31,7 @@ pub struct Parser {
     pub mods: Modules,
     pub cur: usize,
     no_struct: bool,
+    defining: String, // the struct whose fields are being read: what `Self` is in their array lengths
     params: Vec<String>, // the type parameters in scope, which hide items of the same name
     closures: usize,
     pub low: bool, // the program looks at memory: keep what is normally erased from types
@@ -392,6 +393,7 @@ impl Parser {
             mods: Modules::default(),
             cur: 0,
             no_struct: false,
+            defining: String::new(),
             params: Vec::new(),
             closures: 0,
             low: false,
@@ -583,7 +585,10 @@ impl Parser {
     }
 
     fn path_of(&self, segs: Vec<String>, name: String) -> Path {
-        let canon = self.canon_value(&segs);
+        let mut canon = self.canon_value(&segs);
+        if !self.defining.is_empty() && segs[0] == "Self" && segs.len() > 1 {
+            canon[0] = self.defining.clone();
+        }
         let mut segs = segs;
         if segs.len() == 1 {
             segs[0] = name;
@@ -782,7 +787,9 @@ impl Parser {
             let name = self.define(&name);
             let mut generics = self.generics();
             self.where_clause(&mut generics);
+            let outer = std::mem::replace(&mut self.defining, name.clone());
             let (shape, fields) = self.shape_fields();
+            self.defining = outer;
             self.where_clause(&mut generics);
             self.eat(";");
             self.prog.structs.push(StructDef { name, generics, shape, fields, derives, repr, is_union });
@@ -1517,7 +1524,7 @@ impl Parser {
                 break;
             }
         }
-        if segs.len() == 2 && segs[0].chars().next().unwrap().is_uppercase() {
+        if segs.len() == 2 && (segs[0].starts_with(|c: char| c.is_uppercase()) || self.params.contains(&segs[0])) {
             let owner = con(&self.canon(&vec![segs[0].clone()])[0]);
             return Ty::Proj(Box::new(owner), segs.remove(1), None);
         }
@@ -2523,7 +2530,7 @@ impl Parser {
             self.call.col = self.toks[self.pos - 2 * segs.len()].col;
             return self.macro_expr(line, &name);
         }
-        if segs.len() == 3 && segs[0].starts_with(|c: char| c.is_uppercase()) {
+        if segs.len() == 3 && (segs[0].starts_with(|c: char| c.is_uppercase()) || self.params.contains(&segs[0])) {
             // `Self::Item::new()`
             let name = segs.pop().unwrap();
             let of = segs.pop().unwrap();

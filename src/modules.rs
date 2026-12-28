@@ -64,6 +64,12 @@ fn plain(name: &str) -> &str {
     name.trim_start_matches("r#")
 }
 
+const STD_MODULES: [&str; 48] = [
+    "alloc", "any", "arch", "array", "ascii", "backtrace", "borrow", "boxed", "cell", "char", "clone", "cmp", "collections", "convert", "default", "env",
+    "error", "f32", "f64", "ffi", "fmt", "fs", "future", "hash", "hint", "io", "iter", "marker", "mem", "net", "num", "ops", "option", "os", "panic", "path",
+    "pin", "prelude", "process", "ptr", "rc", "result", "slice", "str", "string", "sync", "task", "vec",
+];
+
 fn opens(s: &str) -> bool {
     s == "(" || s == "[" || s == "{"
 }
@@ -666,6 +672,10 @@ impl Modules {
                         if found.is_some() {
                             return found;
                         }
+                    }
+                    // `use std::*;`, where most of std is no module of ours.
+                    if self.main + 1 < self.crates.len() && target == self.crates[self.main + 1].root && STD_MODULES.contains(&name.as_str()) {
+                        return Some(Found::Item(segs.to_vec()));
                     }
                 }
                 Some(Found::Item(e)) => {

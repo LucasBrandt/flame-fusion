@@ -157,6 +157,7 @@ pub struct Cx {
     bind: Vec<Option<Ty>>,
     kinds: Vec<char>,
     locals: Vec<Local>,
+    tries: Vec<(Ty, Ty)>, // for every `?`, the error it meets and the one it returns
     pending: Vec<Pending>,
     pub given: HashMap<String, Vec<Ty>>, // the current function's bounds: see select.rs
     pub with_assoc: HashMap<String, Vec<ImplInfo>>, // impls by the associated types they set
@@ -243,6 +244,13 @@ fn name_in(t: &Ty) -> &str {
         Ty::Ref(t) | Ty::RefMut(t) | Ty::Tag(_, t) => name_in(t),
         Ty::Fn(_, _) => "fn",
         Ty::Var(_) | Ty::Proj(_, _, _) => "_",
+    }
+}
+
+fn result_args(t: &Ty) -> Option<Vec<Ty>> {
+    match t {
+        Ty::Con(n, args) if n == "Result" => Some(args.clone()),
+        _ => None,
     }
 }
 
@@ -751,6 +759,17 @@ impl Cx {
         }
     }
 
+    // `u128::MAX`, or i128's, neither of which `constant_in` can hold.
+    fn is_max_128(&self, e: &Expr, env: &HashMap<String, Ty>) -> bool {
+        match &e.kind {
+            ExprKind::Path(p) if p.owner.is_none() && p.canon.len() == 2 && p.canon[1] == "MAX" => {
+                let owner = con_name(&self.shallow(&self.lower_in(&con(&p.canon[0]), env)));
+                owner == "u128" || owner == "i128"
+            }
+            _ => false,
+        }
+    }
+
     // None if it depends on something not known yet.
     pub fn constant_in(&self, e: &Expr, env: &HashMap<String, Ty>) -> Option<i128> {
         Some(match &e.kind {
@@ -810,6 +829,7 @@ impl Cx {
                     match &self.shallow(&owner) {
                         Ty::Param(_) | Ty::Proj(_, _, _) => return None,
                         Ty::Con(n, _) if is_int(n) && name == "BITS" => return Some(int_bits(n) as i128),
+                        Ty::Con(n, _) if is_float(n) && float_limit(n == "f32", name).parse::<i128>().is_ok() => return float_limit(n == "f32", name).parse().ok(),
                         Ty::Con(n, _) if is_int(n) && name == "MAX" => return if int_bits(n) == 128 { None } else { Some((1i128 << (int_bits(n) - is_signed(n) as u32)) - 1) },
                         _ => {}
                     }
@@ -842,6 +862,7 @@ impl Cx {
                 }
                 _ => die(e.line, CLEVER),
             },
+            ExprKind::Method(recv, name, _, _) if name == "ilog10" && self.is_max_128(recv, env) => 38,
             ExprKind::Method(recv, name, _, args) => {
                 if let (ExprKind::Str(s), "len") = (&recv.kind, name.as_str()) {
                     return Some(s.len() as i128);
@@ -2717,6 +2738,7 @@ impl Cx {
         self.bind = Vec::new();
         self.kinds = Vec::new();
         self.pending = Vec::new();
+        self.tries = Vec::new();
         self.want = None;
         self.expect = HashMap::new();
         self.res = HashMap::new();
@@ -2896,11 +2918,51 @@ impl Cx {
         for p in std::mem::take(&mut self.pending) {
             match p {
                 Pending::Same(a, b) | Pending::AsRef(a, b) => self.unify(&a, &strip(&b)),
+                Pending::Into(from, to) if matches!(self.shallow(&to), Ty::Var(_)) => {
+                    if let Some(t) = self.promised_into(&from) {
+                        self.unify(&to, &t);
+                    }
+                    self.pending.push(Pending::Into(from, to));
+                }
                 other => self.pending.push(other),
             }
         }
         self.solve_pending();
+        // `missing_field("x")?`, generic in its error: whatever this function fails with.
+        for (from, to) in std::mem::take(&mut self.tries) {
+            if matches!(self.shallow(&from), Ty::Var(_)) {
+                self.unify(&from, &to);
+            }
+        }
         self.assume_iters();
+    }
+
+    // `(bits >> 52).into() as i64`: the bounds of the function name one type to convert to.
+    fn promised_into(&self, from: &Ty) -> Option<Ty> {
+        let from = self.resolved(from);
+        let mut tags: Vec<String> = self.given.keys().cloned().collect();
+        for t in tags.clone() {
+            for b in self.promises(&t) {
+                if let Some(def) = self.traits.get(&con_name(&b)) {
+                    tags.extend(def.assoc.iter().map(|a| format!("{}::{}", t, a.name)));
+                }
+            }
+        }
+        tags.sort();
+        tags.iter().find_map(|tag| {
+            let mut parts = tag.trim_start_matches("&mut ").trim_start_matches('&').split("::");
+            let mut t = self.env.get(parts.next()?)?.clone();
+            for name in parts {
+                t = self.project(&t, name, None)?;
+            }
+            if peel(&self.resolved(&t)) != peel(&from) {
+                return None;
+            }
+            self.promises(tag).into_iter().find_map(|b| match b {
+                Ty::Con(n, args) if n == "Into" && args.len() == 1 => Some(args[0].clone()),
+                _ => None,
+            })
+        })
     }
 
     fn block(&mut self, b: &Block, want: Option<Ty>) -> Ty {
@@ -3478,6 +3540,11 @@ impl Cx {
             ExprKind::Try(inner) => {
                 let t = self.infer(inner);
                 self.solve_pending();
+                if let (Some(a), Some(Ty::Con(n, b))) = (result_args(&self.shallow(&t)), self.rets.last().map(|r| self.shallow(r))) {
+                    if n == "Result" {
+                        self.tries.push((a[1].clone(), b[1].clone()));
+                    }
+                }
                 match self.shallow(&t) {
                     Ty::Con(n, args) if n == "Option" || n == "Result" => args[0].clone(),
                     Ty::Con(n, args) if n == "Poll" => match self.shallow(&args[0]) {
@@ -4310,8 +4377,17 @@ impl Cx {
                 if s.in_trait && self.traits.contains_key(&real) {
                     // Trait::method(x): the type comes from the argument.
                     if let (Some(a), true) = (args.first(), s.self_kind != SelfKind::Static) {
-                        let t = self.unborrowed(a);
-                        let better = self.lookup(&t, &last);
+                        let mut t = self.unborrowed(a);
+                        let mut better = self.lookup(&t, &last);
+                        if (better.is_empty() || self.sigs[better[0]].in_trait) && s.self_kind == SelfKind::Value {
+                            // `Deserializer::deserialize_any(d, v)`, implemented for `&mut D`.
+                            let whole = self.own(a);
+                            let on_ref = self.lookup(&whole, &last);
+                            if !on_ref.is_empty() && !self.sigs[on_ref[0]].in_trait {
+                                t = whole;
+                                better = on_ref;
+                            }
+                        }
                         let id = if better.is_empty() { id } else { better[0] };
                         return self.inst(id, Some(t), &p.gens);
                     }

@@ -1198,7 +1198,9 @@ impl Gen {
         for im in &user.impls {
             let n = con_name(&im.self_ty);
             let generic = im.generics.iter().any(|g| g.name == n);
-            if !self.cx.is_user(&n) && !generic && !homes.contains(&core_class(&n)) {
+            // A vector register is no class of Ruby's.
+            let real = core_class(&n).rsplit("::").next().is_some_and(|w| w.starts_with(|c: char| c.is_uppercase()));
+            if real && !self.cx.is_user(&n) && !generic && !homes.contains(&core_class(&n)) {
                 homes.push(core_class(&n));
             }
         }

@@ -847,6 +847,8 @@ class Plan
     @out << "crate #{name} #{target.edition} #{target.path}"
     @out << "proc-macro" if target.proc_macro
     @out << "test" if test
+    # Libraries leave out their assembly and vector code for miri, which like Ruby can run neither.
+    @out << "cfg miri" if p.from_registry
     @out << "blocked #{built[:blocked].gsub("\n", "\\n")}" if built[:blocked]
     @features.on[p.id].each_key { |f| @out << "cfg feature=\"#{f}\"" }
     built[:cfg].each { |c| @out << "cfg #{c}" }

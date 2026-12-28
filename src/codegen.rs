@@ -131,6 +131,7 @@ pub struct Gen {
     scopes: Vec<Scope>,
     taken: HashSet<String>,
     unique: bool,
+    hashing: Vec<(String, bool)>, // the types being hashed, and whether they turned up inside themselves
     prologue: Vec<String>, // bindings a pattern cannot express, run before the arm
     takes: Vec<String>,    // fields a pattern moved out of, cleared before the arm
     keep_whole: bool,
@@ -6074,6 +6075,26 @@ impl Gen {
             let lead = self.hash_write(h, ht, "isize", &format!("{}.discr", atom(s)));
             return format!("{}; {}.map {{ |x| {} }}", lead, atom(s), inner);
         }
+        // A type that contains itself takes a function that calls itself.
+        let key = show(&own);
+        if let Some(i) = self.hashing.iter().position(|(k, _)| *k == key) {
+            self.hashing[i].1 = true;
+            return format!("hash_{}.({})", i, s);
+        }
+        let depth = self.hashing.len();
+        self.hashing.push((key.clone(), false));
+        let mut text = self.hash_fields(s, &own, h, ht);
+        if self.hashing[depth].1 {
+            let x = format!("x_{}", depth);
+            text = format!("(hash_{} = ->({}) {{ {} }}).({})", depth, x, self.hash_fields(&x, &own, h, ht), s);
+        }
+        self.hashing.truncate(depth);
+        text
+    }
+
+    fn hash_fields(&mut self, s: &str, own: &Ty, h: &str, ht: &Ty) -> String {
+        let n = con_name(own);
+        let args = payload(own);
         let mut parts = Vec::new();
         if let Some(d) = self.cx.structs.get(&n).cloned() {
             for f in &d.fields {
@@ -6084,7 +6105,7 @@ impl Gen {
             return format!("({})", parts.join("; "));
         }
         if let Some(d) = self.cx.enums.get(&n).cloned() {
-            let class = if self.cx.is_user(&n) { type_name(&n) } else { self.ctor_name(&own, "", false) };
+            let class = if self.cx.is_user(&n) { type_name(&n) } else { self.ctor_name(own, "", false) };
             let lead = self.hash_write(h, ht, "isize", &format!("{}.discr", atom(s)));
             let mut arms = Vec::new();
             for v in &d.variants {
@@ -6101,7 +6122,7 @@ impl Gen {
         if n == "*ptr" || n == "NonNull" {
             return format!("{}.write_int({}.addr, :usize)", atom(h), atom(s));
         }
-        die(self.line, &format!("cannot hash `{}`", show(t)))
+        die(self.line, &format!("cannot hash `{}`", show(own)))
     }
 
     // One `hasher.write_xyz(x)`.
