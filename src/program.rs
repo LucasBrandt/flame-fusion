@@ -1258,6 +1258,15 @@ impl Gen {
         if self.cx.is_user(&class) { format!("::{}", class) } else { class }
     }
 
+    // Does the program have a method that changes the slice it is called on?
+    fn changes_slices(&self, user: &Program) -> bool {
+        user.impls.iter().any(|im| {
+            let of_trait = im.trait_ty.as_ref().and_then(|t| self.cx.traits.get(&con_name(t)));
+            let inherited = of_trait.is_some_and(|t| t.fns.iter().any(|f| f.self_kind == SelfKind::Mut));
+            is_slice(&im.self_ty) && (inherited || im.fns.iter().any(|f| f.self_kind == SelfKind::Mut))
+        })
+    }
+
     fn core_classes(&self, from: &Includes, user: &Program, done: &Vec<String>, shared: &HashMap<usize, bool>) -> Vec<String> {
         let mut homes: Vec<String> = Vec::new();
         for im in &user.impls {
@@ -1290,6 +1299,12 @@ impl Gen {
                 }
             }
             if !parts.is_empty() {
+                if h == "Array" && self.changes_slices(user) {
+                    // `v[1..3].fill_with(0)` has to reach v: part of a list is a class of its own.
+                    let both = "class Array\n  include Rust::OnSlices\nend\n\nclass Rust::Slice\n  include Rust::OnSlices\nend";
+                    out.push(format!("# For lists and for parts of them.\nmodule Rust::OnSlices\n{}\nend\n\n{}", indent(&parts.join("\n\n")), both));
+                    continue;
+                }
                 let word = if h == "Rust::Bool" || h == "Rust::Bounds" { "module" } else { "class" };
                 out.push(format!("{} {}\n{}\nend", word, h, indent(&parts.join("\n\n"))));
                 // Ruby has two classes for what Rust calls functions.

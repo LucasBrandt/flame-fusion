@@ -1,0 +1,8 @@
+trait Shift { fn shift(&mut self, n: usize); fn head(&mut self) -> &mut i32; fn both(&mut self) { self.shift(1); *self.head() += 100; } fn reverse(&mut self) -> usize { self.shift(2); 7 } fn sum(&self) -> i32; }
+impl Shift for [i32] { fn shift(&mut self, n: usize) { self.rotate_left(n); } fn head(&mut self) -> &mut i32 { &mut self[0] } fn sum(&self) -> i32 { self.iter().fold(0, |a, b| a + b * 2) } }
+trait Def { fn len2(&self) -> usize; fn clear_all(&mut self) where Self: Sized { } } impl Def for Vec<i32> { fn len2(&self) -> usize { self.len() * 2 } }
+trait Fill2<T> { fn put(&mut self, t: T); } impl<T: Clone> Fill2<T> for [T] { fn put(&mut self, t: T) { for i in 0..self.len() { self[i] = t.clone(); } } } impl Fill2<u8> for str { fn put(&mut self, _: u8) { self.make_ascii_uppercase(); } }
+fn gen<S: Shift + ?Sized>(s: &mut S) -> i32 { s.both(); s.sum() } fn dynamic(s: &mut Box<[i32]>) { s[1..].shift(1); }
+fn main() { let mut v = vec![1, 2, 3, 4, 5]; *v[2..].head() = 9; println!("{:?}", v); v[1..4].both(); println!("{:?}", v); println!("{} {:?}", gen(&mut v[2..]), v); println!("{} {:?}", Shift::reverse(&mut v[..3]), v); println!("{} {}", v[1..].sum(), v[1..].iter().sum::<i32>());
+ let mut n = vec![vec![1, 2, 3], vec![4]]; n[0][1..].shift(1); n[..1].put(vec![0, 7]); println!("{:?}", n); let mut b: Box<[i32]> = vec![1, 2, 3].into(); dynamic(&mut b); println!("{:?} {}", b, v.len2()); if let [_, rest @ ..] = &mut v[..] { rest.put(3); } println!("{:?}", v); let mut s = String::from("abc"); s[1..].put(0); println!("{}", s);
+ let (a, b) = v.split_at_mut(2); a.put(1); b.shift(1); b[1..].put(8); println!("{:?}", v); let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| { v[..2].put(5); panic!("p") })); println!("{} {:?}", r.is_err(), v); }
