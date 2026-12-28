@@ -5496,16 +5496,24 @@ class Array
 
   def write_fmt(s) = (concat(s.bytes); Ok[nil])
   def write_all(b) = (concat(b); Ok[nil])
-  def partition_point = bsearch_index { |x| !yield(x) } || size
+  def partition_point = binary_search_by { |x| yield(x) ? Rust::Ordering::Less : Rust::Ordering::Greater }.unwrap_or_else { |i| i }
 
   def copy_from_slice(other)
     raise Rust::Panic, "copy_from_slice: source slice length (#{other.size}) does not match destination slice length (#{size})" if other.size != size
     refill(other.to_a)
   end
 
+  # Which of several equal items is found is std's business, so this goes the same way.
   def binary_search_by
-    i = bsearch_index { |y| yield(y).discr >= 0 } || size
-    i < size && yield(self[i]).discr == 0 ? Ok[i] : Err[i]
+    return Err[0] if empty?
+    at, n = 0, size
+    while n > 1
+      half = n / 2
+      at += half unless yield(self[at + half]).discr > 0
+      n -= half
+    end
+    c = yield(self[at]).discr
+    c == 0 ? Ok[at] : Err[c < 0 ? at + 1 : at]
   end
 
   def binary_search_by_key(k) = binary_search_by { |x| Rust.cmp(yield(x), k) }
@@ -5575,10 +5583,7 @@ class Array
     refill(map { |x| [yield(x), i += 1, x] }.sort { |a, b| (c = a[0] <=> b[0]) == 0 ? a[1] <=> b[1] : c }.map!(&:last))
   end
 
-  def binary_search(x)
-    i = bsearch_index { |y| (y <=> x) >= 0 } || size
-    i < size && self[i] == x ? Ok[i] : Err[i]
-  end
+  def binary_search(x) = binary_search_by { |y| Rust.cmp(y, x) }
 end
 
 module Rust
@@ -5641,13 +5646,6 @@ module Rust
 
     def parts_around(i) = Tuple[slice_mut(0...i), self[i], slice_mut(i + 1..)]
     def parts_around_ref(i) = Tuple[slice_mut(0...i), ref_at(i), slice_mut(i + 1..)]
-    def nth_oob!(i) = i < size || raise(Panic, "partition_at_index index #{i} greater than length of slice #{size}")
-    def select_nth(i) = (nth_oob!(i); stable_sort!; parts_around(i))
-    def select_nth_ref(i) = (nth_oob!(i); stable_sort!; parts_around_ref(i))
-    def select_nth_by(i, &) = (nth_oob!(i); stable_sort_by!(&); parts_around(i))
-    def select_nth_by_ref(i, &) = (nth_oob!(i); stable_sort_by!(&); parts_around_ref(i))
-    def select_nth_by_key(i, &) = (nth_oob!(i); stable_sort_by_key!(&); parts_around(i))
-    def select_nth_by_key_ref(i, &) = (nth_oob!(i); stable_sort_by_key!(&); parts_around_ref(i))
   end
 
   ::Array.include(Views)

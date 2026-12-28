@@ -25,6 +25,7 @@ const TESTER: &str = include_str!("../runtime/test.rb");
 const OS: &str = include_str!("../runtime/os.rb");
 const MEMORY: &str = include_str!("../runtime/memory.rb");
 const GROWTH: &str = include_str!("../runtime/growth.rb");
+const SORT: &str = include_str!("../runtime/sort.rb");
 const STD: &str = include_str!("std.rsi");
 
 const USAGE: &str = "usage: verneuil [options] file.rs
@@ -107,6 +108,7 @@ fn main() {
     let mut edition = 2021;
     let mut cfgs = Vec::new();
     let mut grows = false;
+    let mut sorts = false;
     let mut low = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -162,6 +164,7 @@ fn main() {
             gen = compile(&std, &user, unchecked, &placed);
         }
         grows = gen.asks_capacity;
+        sorts = gen.sorts;
         if low || !gen.wants_low {
             break gen.output;
         }
@@ -175,6 +178,9 @@ fn main() {
     }
     if testing {
         head = format!("{}\n\n{}", head, TESTER.trim_end());
+    }
+    if sorts {
+        head = if bare { format!("{}\nrequire \"sort\"", head) } else { format!("{}\n\n{}", head, SORT.trim_end()) };
     }
     if grows {
         head = if bare { format!("{}\nrequire \"growth\"", head) } else { format!("{}\n\n{}", head, GROWTH.trim_end()) };

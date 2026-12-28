@@ -72,6 +72,7 @@ pub struct Gen {
     asks_panic: bool, // the program can find out what a panic says
     filling: Option<Callee>, // whose template `fill` is working on
     pub crate_name: String,
+    pub sorts: bool, // some sort needs runtime/sort.rb
     asks_size: bool, // size_hint, or anything else that shows it
     pub const_deps: Vec<String>,
     pub const_done: HashSet<String>,
@@ -3938,6 +3939,117 @@ impl Gen {
         format!("{}.{}{}", class, self.name_ref(c), list)
     }
 
+    // A sort whose every step may show, or None if Ruby's own will do.
+    fn sort(&mut self, r: &str, t: &Ty, name: &str, args: &Vec<Expr>, callee: &Callee, out: &Ty) -> Option<String> {
+        let item = payload(t)[0].clone();
+        let by = if name.contains("_by_key") { ":key" } else if name.contains("_by") { ":cmp" } else { "nil" };
+        let loud = match args.last() {
+            Some(f) if by != "nil" => self.is_loud(f, 0),
+            _ => self.cx.callee(&strip(&item), "cmp", &Vec::new()).map(|c| self.is_loud_fn(c.sig, 0)).unwrap_or(false),
+        };
+        let select = name.starts_with("select");
+        if !loud && (name.starts_with("sort_by") || name == "sort" || by == "nil" && !select && self.ties_are_equal(&item)) {
+            return None;
+        }
+        self.sorts = true;
+        let (size, _) = self.bytes_of(&item);
+        let at = if select { self.val(&args[0]) } else { String::new() };
+        let how = if select { "i" } else if name.contains("unstable") { ":unstable" } else { ":stable" };
+        let mut head = format!("{}.sort_exactly({}, {}, {}, {}, {}, {}", if select { "x".to_string() } else { atom(r) }, how, by, loud, size, self.cx.is_copy(&item), !self.has_cells(&item));
+        if by != "nil" {
+            let (inside, text) = self.block_arg(&args[args.len() - 1]);
+            if inside && text.contains("Rust.owning(") {
+                // The call consumes the closure, and with it whatever the closure owned.
+                head = format!("Rust.using({}) {{ |f| {}, &f) }}", &text[1..], head);
+            } else {
+                head = if inside { format!("{}, {})", head, text) } else { format!("{}){}", head, text) };
+            }
+        } else {
+            head.push(')');
+        }
+        if !select {
+            return Some(head);
+        }
+        let sig = self.cx.sigs[callee.sig].clone();
+        self.filling = Some(callee.clone());
+        let rest = self.fill(&sig, "x", callee, &vec!["i".to_string()], out);
+        Some(format!("{}.then {{ |x| (i = {}; {}; {}) }}", atom(r), at, head, rest))
+    }
+
+    // Does evaluating this do anything but compute? What a closure or function calls counts too.
+    fn is_loud(&self, e: &Expr, depth: usize) -> bool {
+        let body = match &e.kind {
+            ExprKind::Closure(_, body, _) => &**body,
+            ExprKind::Path(_) => return self.cx.calls.get(&e.id).map(|c| self.is_loud_fn(c.sig, depth)).unwrap_or(true),
+            _ => return true,
+        };
+        self.is_loud_body(body, depth)
+    }
+
+    fn is_loud_body(&self, body: &Expr, depth: usize) -> bool {
+        let mut loud = false;
+        walk(body, &mut |x| {
+            loud = loud || match &x.kind {
+                ExprKind::Assign(_, _, _) => true,
+                ExprKind::Macro(name, _) => name != "format" && name != "vec" && name != "matches",
+                ExprKind::Method(_, m, _, _) => match self.cx.res.get(&x.id) {
+                    Some(r) if self.cx.sigs[r.callee.sig].user => self.is_loud_fn(r.callee.sig, depth),
+                    Some(r) => {
+                        let s = &self.cx.sigs[r.callee.sig];
+                        s.self_kind == SelfKind::Mut || ["Cell", "RefCell", "Mutex"].contains(&s.owner.as_str()) || s.owner.starts_with("Atomic")
+                    }
+                    None => m != "cmp" && m != "partial_cmp",
+                },
+                ExprKind::Call(f, _) => match self.cx.calls.get(&f.id) {
+                    Some(c) if self.cx.sigs[c.sig].user => self.is_loud_fn(c.sig, depth),
+                    Some(_) => false,
+                    None => !matches!(&f.kind, ExprKind::Path(p) if p.canon[p.canon.len() - 1].starts_with(|c: char| c.is_uppercase())),
+                },
+                _ => false,
+            };
+        });
+        loud
+    }
+
+    // A function's body is not checked here, so this one goes by the look of it.
+    fn is_loud_fn(&self, sig: usize, depth: usize) -> bool {
+        let quiet = ["cmp", "partial_cmp", "then", "then_with", "reverse", "len", "unwrap", "abs", "clone", "eq", "to_string", "as_str", "max", "min", "is_empty", "unwrap_or"];
+        let mut loud = depth > 3;
+        if let Some(b) = &self.cx.defs[sig].body {
+            walk_block(b, &mut |x| {
+                loud = loud || match &x.kind {
+                    ExprKind::Assign(_, _, _) | ExprKind::Macro(_, _) | ExprKind::Call(_, _) => true,
+                    ExprKind::Method(_, m, _, _) => !quiet.contains(&m.as_str()),
+                    _ => false,
+                };
+            });
+        }
+        loud
+    }
+
+    // Are two items of this type that compare as equal the same to anyone who looks?
+    fn ties_are_equal(&self, t: &Ty) -> bool {
+        let n = con_name(t);
+        match t {
+            Ty::Ref(x) => self.ties_are_equal(x),
+            _ if is_int(&n) || ["bool", "char", "str", "String", "()"].contains(&n.as_str()) => true,
+            Ty::Con(_, args) if ["tuple", "Vec", "Option", "Result", "Reverse"].contains(&n.as_str()) => args.iter().all(|a| con_name(a).starts_with('[') || self.ties_are_equal(a)),
+            Ty::Con(_, args) if n == "Array" => self.ties_are_equal(&args[0]),
+            _ => self.cx.is_user(&n) && self.cx.derives(&n, "Ord") && self.cx.derives(&n, "PartialOrd"),
+        }
+    }
+
+    // Is there a cell right inside a value of this type?
+    fn has_cells(&mut self, t: &Ty) -> bool {
+        let n = con_name(t);
+        match t {
+            Ty::Con(_, args) if ["Cell", "RefCell", "Mutex", "RwLock", "OnceCell", "UnsafeCell"].contains(&n.as_str()) || n.starts_with("Atomic") => !args.is_empty() || n.starts_with("Atomic"),
+            Ty::Con(_, args) if ["tuple", "Option", "Result", "Reverse", "Array"].contains(&n.as_str()) => args.iter().any(|a| self.has_cells(a)),
+            Ty::Con(_, _) if self.cx.is_user(&n) && !self.cx.is_copy(t) => self.field_types(t).iter().any(|f| self.has_cells(f)),
+            _ => false,
+        }
+    }
+
     // What type_name says.
     fn full_name(&self, t: &Ty, line: usize) -> String {
         let args: Vec<String> = match t {
@@ -4494,6 +4606,11 @@ impl Gen {
                 let h = self.val(&args[0]);
                 let ht = self.ty(&args[0]);
                 return self.hash_into(r, &recv_ty, &h, &ht);
+            }
+            _ if sig.owner == "Vec" && (name.starts_with("sort") || name.starts_with("select_nth")) && name != "sort_by_cached_key" => {
+                if let Some(s) = self.sort(r, &recv_ty, name, args, &res.callee, out) {
+                    return s;
+                }
             }
             "type_id" => {
                 // A bare `dyn Any` is a boxed one: the box has a type of its own.

@@ -686,9 +686,9 @@ impl<T> Vec<T> {
     #[rb("$0.strip_back($1).unwrap_or($0)")] fn trim_suffix(&self, p: &Vec<T>) -> &Vec<T>;
     #[rb("$0.get_disjoint$E($1)")] fn get_disjoint_mut<I, N>(&mut self, at: Array<I, N>) -> Result<Array<&mut T, N>, GetDisjointMutError>;
     #[rb("$0.get_disjoint$E($1).unwrap")] fn get_disjoint_unchecked_mut<I, N>(&mut self, at: Array<I, N>) -> Array<&mut T, N>;
-    #[rb("$0.select_nth$E($1)")] fn select_nth_unstable(&mut self, i: usize) -> (&mut [T], &mut T, &mut [T]);
-    #[rb("$0.select_nth_by$E($1)")] fn select_nth_unstable_by<F: Fn(&T, &T) -> Ordering>(&mut self, i: usize, f: F) -> (&mut [T], &mut T, &mut [T]);
-    #[rb("$0.select_nth_by_key$E($1)")] fn select_nth_unstable_by_key<K, F: Fn(&T) -> K>(&mut self, i: usize, f: F) -> (&mut [T], &mut T, &mut [T]);
+    #[rb("$0.parts_around$E($1)")] fn select_nth_unstable(&mut self, i: usize) -> (&mut [T], &mut T, &mut [T]);
+    #[rb("$0.parts_around$E($1)")] fn select_nth_unstable_by<F: Fn(&T, &T) -> Ordering>(&mut self, i: usize, f: F) -> (&mut [T], &mut T, &mut [T]);
+    #[rb("$0.parts_around$E($1)")] fn select_nth_unstable_by_key<K, F: Fn(&T) -> K>(&mut self, i: usize, f: F) -> (&mut [T], &mut T, &mut [T]);
     #[rb("$0.fill_by")] fn fill_with<F: Fn() -> T>(&mut self, f: F);
     #[rb("$0.copy_within($1, $2)")] fn copy_within(&mut self, r: Range<usize>, to: usize);
     fn swap_with_slice(&mut self, o: &mut Vec<T>);
