@@ -1065,21 +1065,46 @@ impl Gen {
             if items.is_empty() {
                 return self.val(e);
             }
+            let kept = items.iter().any(|i| {
+                let t = self.cx.full(&self.cx.types[i.id]);
+                matches!(i.kind, PatKind::Wild) && self.needs_drop(&t)
+            });
+            if self.all_simple(items) && kept && self.is_place(e) {
+                // Only the parts with a name move; the rest stays where it is.
+                let from = self.expr(e);
+                let mut moves = Vec::new();
+                for (at, i) in items.iter().enumerate() {
+                    if !matches!(i.kind, PatKind::Wild) {
+                        let t = self.cx.full(&self.cx.types[i.id]);
+                        let part = if self.needs_drop(&t) { format!("{}.move_out({})", atom(&from), at) } else { format!("{}[{}]", atom(&from), at) };
+                        moves.push(format!("{} = {}", self.pat(i), part));
+                    }
+                }
+                return moves.join("\n");
+            }
             if self.all_simple(items) {
                 let v = self.val(e);
                 let mut names = Vec::new();
+                let mut rest = String::new();
                 for i in items {
+                    let t = self.cx.full(&self.cx.types[i.id]);
+                    if matches!(i.kind, PatKind::Wild) && !self.is_place(e) && self.needs_drop(&t) {
+                        // Nobody wants this part of a value that is gone after this line.
+                        names.push(self.temp());
+                        rest.push_str(&format!("\n{}", self.drop_value(&names[names.len() - 1], &t)));
+                        continue;
+                    }
                     names.push(self.pat(i));
                 }
                 if let ExprKind::Tuple(parts) = &e.kind {
                     if parts.len() > 1 {
-                        return format!("{} = {}", names.join(", "), &v[6..v.len() - 1]);
+                        return format!("{} = {}{}", names.join(", "), &v[6..v.len() - 1], rest);
                     }
                 }
                 if names.len() == 1 {
-                    return format!("{} = {}[0]", names[0], atom(&v));
+                    return format!("{} = {}[0]{}", names[0], atom(&v), rest);
                 }
-                return format!("{} = {}", names.join(", "), v);
+                return format!("{} = {}{}", names.join(", "), v, rest);
             }
         }
         let v = self.subject(e, pat);
@@ -1391,8 +1416,15 @@ impl Gen {
             PatKind::Ref(inner) if !self.reads_cell(p) => self.param(inner, lines),
             PatKind::Tuple(items) if self.param_simple(p) => {
                 let mut parts = Vec::new();
+                let scope = self.scopes.len() - 1;
+                let start = self.scopes[scope].drops.len();
                 for i in items {
                     parts.push(self.param(i, lines));
+                    if matches!(i.kind, PatKind::Wild) && self.scopes[scope].drops.len() > start {
+                        // What has no name goes after what has one.
+                        let d = self.scopes[scope].drops.pop().unwrap();
+                        if parts[parts.len() - 1] == d { self.scopes[scope].drops.insert(start, d) } else { self.scopes[scope].drops.push(d) }
+                    }
                 }
                 format!("({})", parts.join(", "))
             }
@@ -1917,7 +1949,7 @@ impl Gen {
         // Assigning over a value drops the old one, after the new one has been computed.
         let over = |old: &str| if drops { format!("Rust.swap_in({}, {})", v, old) } else { v.to_string() };
         match &target.kind {
-            ExprKind::Path(p) if p.segs[0] == "_" => v.to_string(),
+            ExprKind::Path(p) if p.segs[0] == "_" => if drops { self.drop_value(v, &t) } else { v.to_string() },
             ExprKind::Path(_) => {
                 let s = self.expr(target);
                 if s == "me" {
@@ -1990,6 +2022,7 @@ impl Gen {
             ExprKind::Tuple(items) | ExprKind::Array(items, _) => {
                 let tmp = self.temp();
                 let mut parts = vec![format!("{} = {}", tmp, v)];
+                let mut rest = Vec::new();
                 for (i, x) in items.iter().enumerate() {
                     let blank = match &x.kind {
                         ExprKind::Path(p) => p.segs[0] == "_",
@@ -1997,8 +2030,14 @@ impl Gen {
                     };
                     if !blank {
                         parts.push(self.assign(x, &format!("{}[{}]", tmp, i)));
+                    } else {
+                        let t = self.own_ty(x);
+                        if self.needs_drop(&t) {
+                            rest.push(self.drop_value(&format!("{}[{}]", tmp, i), &t));
+                        }
                     }
                 }
+                parts.extend(rest);
                 parts.join("\n")
             }
             _ => die(target.line, "cannot assign to this expression"),
@@ -3036,6 +3075,9 @@ impl Gen {
             ExprKind::Assign(op, a, b) => {
                 if op != "=" {
                     return self.compound(e, op, a, b);
+                }
+                if matches!(&a.kind, ExprKind::Path(p) if p.segs[0] == "_") && self.is_place(b) {
+                    return self.expr(b);
                 }
                 let v = self.val(b);
                 if self.simple_place(a) || self.repeatable(b) {

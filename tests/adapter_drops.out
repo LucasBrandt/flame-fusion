@@ -1,0 +1,45 @@
+for break: ~0 ~1 ~2 ~3 |
+early: ~0 ~1 ~2 ~3 Err("at 2") |
+?: ~0 ~2 ~3 found ~1 Some(1) |
+skip: ~0 ~1 3 ~2 ~3 ~4 |
+take: ~2 ~3 ~4 2 ~0 ~1 |
+step: ~1 ~3 3 ~0 ~2 ~4 |
+filter: ~1 ~3 3 ~0 ~2 ~4 |
+nth: ~0 ~1 got Some(D(2)) ~3 ~4 i ~2 |
+rev: 2 ~2 1 ~1 0 ~0 |
+zip: 00 ~0 ~0 11 ~1 ~1 ~2 |
+chain: ~0 n ~1 ~0 |
+peek: p q ~1 ~2 ~0 |
+max: ~0 ~1 ~2 Some(D(3)) ~3 |
+min_by_key: ~0 ~1 ~3 Some(D(2)) ~2 |
+last: ~0 ~1 ~2 Some(D(3)) ~3 |
+fold: ~0 ~1 ~2 ~3 6 |
+reduce: ~0 ~2 ~3 Some(D(1)) ~1 |
+partition: ~0 ~1 2 ~2 ~3 |
+flat: ~0 one ~1 ~0 ~1 ~2 |
+map_while: ~0 ~1 ~2 ~3 [0, 1] |
+take_while: ~2 ~3 [D(0), D(1)] ~0 ~1 |
+dedup: ~0 ~1 ~2 3 ~0 ~1 ~2 |
+drain: ~1 n ~2 ~3 [D(0), D(4)] ~0 ~4 |
+array: ~2 1 3 ~3 ~1 |
+array map: ~1 ~2 [2, 4] |
+array iter: ~3 nb ~1 ~2 |
+eq: true ~0 ~1 ~2 ~0 ~1 ~2 |
+swap: r ~1 ~2 ~9 ~0 |
+btree range: s ~0 ~1 h ~2 ~3 |
+bt into: ~0 b ~1 ~2 ~3 |
+heap: ~3 ~2 left ~1 ~0 |
+option: ~1 None in 2 ~2 after |
+tuple: ~2 t 1 ~1 |
+nested: ~3 [1] ~2 ~1 [4] ~4 |
+unzip: 3 3 ~0 ~1 ~2 |
+collect res: ~3 ~0 ~1 Err(D(2)) ~2 |
+sum: 3 ~0 ~1 ~2 |
+closure: 2 2 ~0 ~1 |
+box iter: ~0 ~1 x ~2 |
+extend: ~1 1 ~1 |
+windows: [D(1), D(2)] ~1 ~2 ~0 ~1 ~2 |
+group: {false: [D(1), D(3)], true: [D(0), D(2)]} ~0 ~2 rm ~1 ~3 |
+temp: 2 ~0 ~1 ~2 |
+match temp: f0 ~0 ~1 |
+shadow: s2 ~2 ~1 |

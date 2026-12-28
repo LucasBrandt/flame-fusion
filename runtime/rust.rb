@@ -1365,6 +1365,10 @@ module Rust
     def each
       yield @f.call((@i += 1) - 1) while @i < @j
     end
+
+    def release
+      toss(pull) while @owned && @i < @j
+    end
   end
 
   # Vec::extract_if. What it has not looked at stays.
@@ -4610,7 +4614,8 @@ module Rust
       when Value
         x.drop!  if x.respond_to?(:drop!)
         x.drop_fields if x.respond_to?(:drop_fields)
-      when Array then x.each { |v| drop(v) }
+      # What is left of an array that something was moved out of goes back to front.
+      when Array then x.broken? ? x.reverse_each { |v| drop(v) } : x.each { |v| drop(v) }
       when Hash, BTreeMap, HashTable then x.to_a.each { |k, v| drop(k); drop(v) }
       when Set, BTreeSet, HashTableSet, BinaryHeap then x.to_a.each { |v| drop(v) }
       when Rc, Weak, Guard, Iter, Entry, Sender, Receiver, Future, Waker, RawWaker then x.release
@@ -5509,7 +5514,8 @@ class Array
   def split_first = empty? ? None : Some[Tuple[self[0], self[1..]]]
   def split_last = empty? ? None : Some[Tuple[self[-1], self[0...-1]]]
   def windows(n) = Rust::ViewIter.new(n == 0 ? raise(Rust::Panic, "window size must be non-zero") : [size - n + 1, 0].max) { |i| self[i, n] }
-  def move_out(i) = self[i].tap { self[i] = nil }
+  def move_out(i) = self[i].tap { self[i] = nil; @broken = true }
+  def broken? = @broken && !is_a?(Tuple)
   def remove_opt(i) = i < size ? Some[delete_at(i)] : None
   # To the left, or to the right if negative.
   def rotate_by!(n) = n.abs <= size ? refill(rotate(n)) : raise(Rust::Panic, "assertion failed: #{n < 0 ? "k" : "mid"} <= self.len()")

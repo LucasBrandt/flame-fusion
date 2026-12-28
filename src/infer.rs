@@ -3272,7 +3272,7 @@ impl Cx {
         if op == "=" {
             if let ExprKind::Path(p) = &a.kind {
                 if p.segs[0] == "_" {
-                    self.infer(b);
+                    self.types[a.id] = self.infer(b);
                     return unit();
                 }
             }
@@ -3288,6 +3288,8 @@ impl Cx {
                         if !blank {
                             let x = self.infer(i);
                             self.unify(&x, t);
+                        } else {
+                            self.types[i.id] = t.clone();
                         }
                     }
                 }

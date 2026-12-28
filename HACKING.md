@@ -31,6 +31,9 @@ Machinery (cells, drop glue, borrow counting, capacity) is emitted only when the
 | `src/std.rsi` | The standard library: signatures, each with the Ruby it becomes. Its header explains the template letters. |
 | `src/std/*.rs` | The parts of std that are Rust themselves, and `src/library.rs`, which picks the files a program needs. |
 | `runtime/rust.rb` | The Ruby those templates call. |
+| `runtime/growth.rb` | Included if a program asks for a capacity: how much room std's collections make. |
+| `runtime/drops.rb` | Included if a library call throws droppable things away: `list.tidy.clear`. |
+| `runtime/sort.rb` | Included if somebody could tell how std sorts: driftsort, ipnsort and select, step by step. |
 
 Things worth knowing before you start:
 
