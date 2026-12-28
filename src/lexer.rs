@@ -373,7 +373,7 @@ impl Lexer {
                     self.pos += 1;
                 }
                 self.pos += 1;
-                char::from_u32(u32::from_str_radix(&hex, 16).unwrap()).unwrap()
+                char::from_u32(u32::from_str_radix(&hex.replace("_", ""), 16).unwrap()).unwrap()
             }
             other => other,
         }

@@ -263,7 +263,7 @@ impl Gen {
         self.asks_capacity = GROWN.iter().any(|w| words.contains(*w));
         self.asks_panic = self.test || self.locates || ["catch_unwind", "set_hook", "take_hook", "panic_any", "join"].iter().any(|w| words.contains(*w));
         self.any_drop = drops || self.counts || channel;
-        let guards = ["peek_mut", "borrow", "borrow_mut", "try_borrow", "try_borrow_mut", "lock", "try_lock", "read", "write", "wait"];
+        let guards = ["peek_mut", "borrow", "borrow_mut", "try_borrow", "try_borrow_mut", "lock", "try_lock", "read", "write", "wait", "call_once", "call_once_force"];
         self.tracks = self.any_drop || calls.values().any(|seen| guards.iter().any(|g| seen.contains(*g)));
         for b in BORROWS {
             self.loud.insert(b.to_string());
@@ -3816,6 +3816,9 @@ impl Gen {
     fn call_sig(&mut self, c: &Callee, recv: &str, args: &Vec<String>, ret: &Ty) -> String {
         self.filling = Some(c.clone());
         let sig = self.cx.sigs[c.sig].clone();
+        if sig.rb.starts_with('?') {
+            die(self.line, &format!("cannot call `{}`: {} is not supported", sig.name, &sig.rb[1..]));
+        }
         if !sig.rb.is_empty() {
             return self.fill(&sig, recv, c, args, ret);
         }

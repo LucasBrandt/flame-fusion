@@ -37,6 +37,7 @@ pub struct Modules {
     pub variants: HashMap<String, Vec<String>>,
     pub taken: HashSet<String>,
     pub homes: HashMap<String, String>, // full paths, by the name an item goes by
+    pub traits: HashSet<String>,
     pub types: HashSet<String>, // full names of structs, enums and unions
     pub std: HashSet<String>,
     pub crates: Vec<Crate>,
@@ -283,7 +284,7 @@ impl Modules {
         found
     }
 
-    fn declare(&mut self, toks: &Vec<Tok>, it: &ItemAt, at: usize, vis: usize, m: usize) {
+    pub fn declare(&mut self, toks: &Vec<Tok>, it: &ItemAt, at: usize, vis: usize, m: usize) {
         let name = plain(&toks[it.name].text).to_string();
         match it.kind.as_str() {
             "mod" => {
@@ -299,6 +300,9 @@ impl Modules {
                 }
                 let canon = self.define(m, &name);
                 self.list[m].vis.insert(name, vis);
+                if it.kind == "trait" {
+                    self.traits.insert(canon.clone());
+                }
                 if ["struct", "enum", "union"].contains(&it.kind.as_str()) {
                     self.types.insert(canon.clone());
                 }
@@ -327,6 +331,13 @@ impl Modules {
             "extern crate" => {
                 let new = if is(toks, it.name + 1, "as") { toks[it.name + 2].text.clone() } else { name.clone() };
                 let path = if name == "self" { vec!["crate".to_string()] } else { vec!["::".to_string(), name] };
+                // At the root it also joins the names every module can start a path with.
+                let krate = self.krate;
+                if m == self.crates[krate].root {
+                    if let Some(d) = path.get(1).and_then(|n| self.crates[krate].deps.get(n)).copied() {
+                        self.crates[krate].deps.insert(new.clone(), d);
+                    }
+                }
                 if new != "_" {
                     self.list[m].uses.insert(new, Import { path, vis });
                 }

@@ -2026,6 +2026,7 @@ impl atomic {
 
 impl hint {
     #[rb("nil")] fn assert_unchecked(x: bool);
+    #[rb("raise(Rust::Panic, \"unsafe precondition(s) violated: hint::unreachable_unchecked must never be reached\")")] fn unreachable_unchecked() -> !;
     #[rb("$1")] fn black_box<T>(x: T) -> T;
     #[rb("nil")] fn spin_loop();
 }

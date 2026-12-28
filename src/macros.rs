@@ -18,6 +18,7 @@ pub struct MacroDef {
     pub name: String,
     pub rules: Vec<Rule>,
     pub krate: usize, // what `$crate` means
+    pub local: bool,  // local_inner_macros: the macros it calls are its own crate's
 }
 
 type Vars = HashMap<String, Bound>;
@@ -105,7 +106,7 @@ impl Parser {
         }
         self.pos = end;
         self.eat(";");
-        self.macro_list.push(Rc::new(MacroDef { name: name.clone(), rules, krate }));
+        self.macro_list.push(Rc::new(MacroDef { name: name.clone(), rules, krate, local: false }));
         self.set_macro(&name, self.macro_list.len() - 1);
         name
     }
@@ -206,7 +207,7 @@ impl Parser {
             if let Some(m) = self.match_seq(&r.pattern, 0) {
                 if m.end + 1 == self.toks.len() {
                     let mut made = Vec::new();
-                    let from = Origin { mark, line, col: self.call_col, krate: def.krate };
+                    let from = Origin { mark, line, col: self.call_col, krate: def.krate, local: def.local };
                     transcribe(&r.body, &m.vars, &from, &mut made);
                     out = Some(made);
                     break;
@@ -295,13 +296,7 @@ impl Parser {
                 return None;
             }
             if t.text != p.text {
-                // `>>` can close two brackets the pattern wrote apart, and the other way round.
-                if t.kind == T::Punct && t.text.len() > p.text.len() && t.text.starts_with(p.text.as_str()) {
-                    let n = p.text.len();
-                    self.split(at, n);
-                } else {
-                    return None;
-                }
+                return None;
             }
             at += 1;
             i += 1;
@@ -450,6 +445,7 @@ struct Origin {
     line: usize,
     col: usize,
     krate: usize,
+    local: bool,
 }
 
 fn transcribe(body: &Vec<Tok>, vars: &Vars, from: &Origin, out: &mut Vec<Tok>) {
@@ -517,6 +513,14 @@ fn transcribe(body: &Vec<Tok>, vars: &Vars, from: &Origin, out: &mut Vec<Tok>) {
                 i += 2;
                 continue;
             }
+        }
+        let call = t.kind == T::Ident && i + 2 < body.len() && is(&body[i + 1], "!") && ["(", "[", "{"].contains(&body[i + 2].text.as_str());
+        if from.local && call && !(i > 0 && is(&body[i - 1], "::")) {
+            let mut c = t.clone();
+            c.text = format!("$crate#{}", from.krate);
+            c.line = from.line;
+            out.push(c);
+            out.push(punct("::", from.line));
         }
         let mut c = t.clone();
         if c.mark == 0 {

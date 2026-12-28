@@ -71,6 +71,16 @@ fn number_after(s: &str, from: usize) -> (usize, usize) {
 impl Gen {
     fn register(&mut self, p: &Program, user: bool) {
         let none = Vec::new();
+        // What a signature can mention comes before the signatures: constants, and what impls say
+        // about associated types.
+        for c in &p.consts {
+            if let Some(v) = &c.value {
+                self.cx.const_vals.insert(c.name.clone(), v.clone());
+            }
+        }
+        for im in &p.impls {
+            self.register_impl(im, user, true);
+        }
         for f in &p.fns {
             self.cx.open(&none, &unit());
             let user = user && !(is_lib_line(f.line) && (f.body.is_none() || !f.rb.is_empty()));
@@ -98,28 +108,43 @@ impl Gen {
             }
         }
         for im in &p.impls {
-            let written = con_name(&im.self_ty);
-            self.cx.open(&im.generics, &unit());
-            let pseudo = ["Int", "UInt", "Float", "Any", "PtrTo"].contains(&written.as_str()) && !user;
-            // Functions of Box itself; its methods are those of what is in it.
-            let of_box = is_mark(&im.self_ty, "Box") && !user;
-            let self_ty = if pseudo { Ty::Param("Self".to_string()) } else { self.cx.lower(&im.self_ty) };
-            self.cx.open(&im.generics, &self_ty);
-            let owner = if of_box { "Box".to_string() } else if pseudo { written } else { owner_key(&self_ty) };
-            if self_ty == Ty::Param("!".to_string()) {
-                die(im.line, "cannot implement a trait for `!`: it has no values, and Ruby has no class for that");
+            self.register_impl(im, user, false);
+        }
+        self.cx.open(&none, &unit());
+        for c in &p.consts {
+            let ty = self.cx.lower(&c.ty);
+            self.cx.consts.insert(c.name.clone(), ty);
+            if c.is_static {
+                self.statics.insert(c.name.clone());
             }
-            let trait_name = match &im.trait_ty {
-                Some(t) => con_name(t),
-                None => String::new(),
-            };
-            let targs = match &im.trait_ty {
-                Some(Ty::Con(_, args)) => args.iter().map(|a| self.cx.lower(a)).collect(),
-                _ => Vec::new(),
-            };
-            if !trait_name.is_empty() {
-                self.cx.add_impl(im, &trait_name, &self_ty, user);
+            if c.is_mut {
+                self.globals.insert(c.name.clone());
             }
+        }
+    }
+
+    // Two rounds: first the facts about an impl, then its methods.
+    fn register_impl(&mut self, im: &ImplDef, user: bool, facts: bool) {
+        let written = con_name(&im.self_ty);
+        self.cx.open(&im.generics, &unit());
+        let pseudo = ["Int", "UInt", "Float", "Any", "PtrTo"].contains(&written.as_str()) && !user;
+        // Functions of Box itself; its methods are those of what is in it.
+        let of_box = is_mark(&im.self_ty, "Box") && !user;
+        let self_ty = if pseudo { Ty::Param("Self".to_string()) } else { self.cx.lower(&im.self_ty) };
+        self.cx.open(&im.generics, &self_ty);
+        let owner = if of_box { "Box".to_string() } else if pseudo { written } else { owner_key(&self_ty) };
+        if self_ty == Ty::Param("!".to_string()) {
+            die(im.line, "cannot implement a trait for `!`: it has no values, and Ruby has no class for that");
+        }
+        let trait_name = match &im.trait_ty {
+            Some(t) => con_name(t),
+            None => String::new(),
+        };
+        let targs = match &im.trait_ty {
+            Some(Ty::Con(_, args)) => args.iter().map(|a| self.cx.lower(a)).collect(),
+            _ => Vec::new(),
+        };
+        if !facts {
             for f in &im.fns {
                 let user = user && !(is_lib_line(f.line) && (f.body.is_none() || !f.rb.is_empty()));
                 let id = self.cx.add_sig(f, &owner, &trait_name, &targs, &im.generics, user, false);
@@ -127,39 +152,29 @@ impl Gen {
                     self.name_method(id, f, &owner, &trait_name, im);
                 }
             }
-            for c in &im.consts {
-                let ty = self.cx.lower(&c.ty);
-                // Two traits, or two impls of one, can each give a type an `ID`.
-                let mut key = format!("{}::{}", con_name(&self_ty), c.name);
-                if self.cx.consts.contains_key(&key) {
-                    key = format!("{}_{}", key, label(&im.trait_ty.as_ref().map(|t| show(t)).unwrap_or_default()).to_uppercase());
-                }
-                let base = key.clone();
-                let mut n = 2;
-                while self.cx.consts.contains_key(&key) {
-                    key = format!("{}_{}", base, n);
-                    n += 1;
-                }
-                self.cx.consts.insert(key.clone(), ty);
-                let at = ConstAt { key: key.clone(), trait_name: trait_name.clone(), trait_args: targs.clone(), self_ty: self_ty.clone(), bounds: self.cx.lower_bounds(&im.generics), in_trait: false };
-                self.cx.const_list.entry(c.name.clone()).or_insert_with(Vec::new).push(at);
-                if let Some(v) = &c.value {
-                    self.cx.const_vals.insert(key, v.clone());
-                }
-            }
+            return;
         }
-        self.cx.open(&none, &unit());
-        for c in &p.consts {
+        if !trait_name.is_empty() {
+            self.cx.add_impl(im, &trait_name, &self_ty, user);
+        }
+        for c in &im.consts {
             let ty = self.cx.lower(&c.ty);
-            self.cx.consts.insert(c.name.clone(), ty);
+            // Two traits, or two impls of one, can each give a type an `ID`.
+            let mut key = format!("{}::{}", con_name(&self_ty), c.name);
+            if self.cx.consts.contains_key(&key) {
+                key = format!("{}_{}", key, label(&im.trait_ty.as_ref().map(|t| show(t)).unwrap_or_default()).to_uppercase());
+            }
+            let base = key.clone();
+            let mut n = 2;
+            while self.cx.consts.contains_key(&key) {
+                key = format!("{}_{}", base, n);
+                n += 1;
+            }
+            self.cx.consts.insert(key.clone(), ty);
+            let at = ConstAt { key: key.clone(), trait_name: trait_name.clone(), trait_args: targs.clone(), self_ty: self_ty.clone(), bounds: self.cx.lower_bounds(&im.generics), in_trait: false };
+            self.cx.const_list.entry(c.name.clone()).or_insert_with(Vec::new).push(at);
             if let Some(v) = &c.value {
-                self.cx.const_vals.insert(c.name.clone(), v.clone());
-            }
-            if c.is_static {
-                self.statics.insert(c.name.clone());
-            }
-            if c.is_mut {
-                self.globals.insert(c.name.clone());
+                self.cx.const_vals.insert(key, v.clone());
             }
         }
     }
@@ -219,6 +234,11 @@ impl Gen {
     }
 
     fn name_method(&mut self, id: usize, f: &FnDef, owner: &str, trait_name: &str, im: &ImplDef) {
+        if owner.trim_start_matches("&mut ").trim_start_matches('&').starts_with("dyn ") {
+            // The class is Object, so the name has to say whose method it is.
+            self.cx.sigs[id].rname = format!("{}_on_{}", method_ident(&f.name), label(owner));
+            return;
+        }
         let by_ref = owner.starts_with('&');
         let on_user = self.cx.is_user(owner);
         let op = if on_user { operator(trait_name) } else { "" };
@@ -413,6 +433,18 @@ impl Gen {
                 }
             }
         }
+        // `impl Display for dyn Shape` is not what the value itself would print.
+        let object = con(&format!("dyn {}", trait_name));
+        let mut own = false;
+        for (tr, method, base) in [("Display", "fmt", "fmt"), ("Debug", "fmt", "fmt_debug"), ("PartialEq", "eq", "=="), ("PartialOrd", "partial_cmp", "partial_cmp"), ("Ord", "cmp", "cmp"), ("Hash", "hash", "hash_into")] {
+            let found = if self.cx.has_impl(&object, tr) { self.cx.select(&object, tr, &Vec::new(), method) } else { None };
+            if let Some(id) = found {
+                let free = self.cx.sigs[id].generics.iter().map(|_| con("DefaultHasher")).collect();
+                let instance = self.instance(&Callee { sig: id, args: free, self_ty: object.clone() });
+                slots.push(Slot { base: base.to_string(), instance, by_cell: false });
+                own = true;
+            }
+        }
         // `Box<dyn Error>` made from a string is not a String to downcast_ref, but a private type.
         let tag = match show(t).as_str() {
             "str" | "String" if trait_name == "Error" => "StringError".to_string(),
@@ -427,7 +459,7 @@ impl Gen {
                 self.type_defs.push(line);
             }
         }
-        self.vtables.push(VTable { slots, tag, force: trait_name == "Any" || sized || trait_name == "Error", is_error: trait_name == "Error" });
+        self.vtables.push(VTable { slots, tag, force: trait_name == "Any" || sized || own || trait_name == "Error", is_error: trait_name == "Error" });
         self.vtable_keys.insert(key, self.vtables.len() - 1);
         self.vtables.len() - 1
     }
@@ -528,21 +560,24 @@ impl Gen {
         self.assemble(user, &heads)
     }
 
+    // Runs one step of the compiler. With --keep-going, a failure comes back as its message.
+    fn attempt<F: FnOnce(&mut Gen) -> String>(&mut self, f: F) -> Result<String, String> {
+        if !KEEP_GOING.load(std::sync::atomic::Ordering::Relaxed) {
+            return Ok(f(self));
+        }
+        let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self)));
+        done.map_err(|why| match why.downcast_ref::<String>() {
+            Some(s) => s.clone(),
+            None => "the compiler panicked".to_string(),
+        })
+    }
+
     fn drain(&mut self) {
         while let Some(id) = self.queue.pop() {
             let c = self.instances[id].callee.clone();
-            if !KEEP_GOING.load(std::sync::atomic::Ordering::Relaxed) {
-                self.instances[id].text = self.fn_def(&c, id);
-                continue;
-            }
-            let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.fn_def(&c, id)));
-            self.instances[id].text = match done {
+            self.instances[id].text = match self.attempt(|g| g.fn_def(&c, id)) {
                 Ok(text) => text,
                 Err(why) => {
-                    let why = match why.downcast_ref::<String>() {
-                        Some(s) => s.clone(),
-                        None => "the compiler panicked".to_string(),
-                    };
                     let sig = &self.cx.sigs[c.sig];
                     eprintln!("cannot compile {}{}{}: {}", sig.owner, if sig.owner.is_empty() { "" } else { "::" }, sig.name, why);
                     let prefix = if sig.self_kind == SelfKind::Static && !sig.owner.is_empty() { "self." } else { "" };
@@ -589,19 +624,27 @@ impl Gen {
     // Constants are compiled between functions, because checking one resets the checker.
     fn compile_consts(&mut self) {
         while let Some(job) = self.const_queue.pop() {
-            self.cx.env = job.env.clone();
-            self.cx.infer_const(&job.value, &job.ty);
-            self.reset();
             self.const_deps = Vec::new();
-            let value = self.val(&job.value);
-            let value = match &job.ty {
-                Ty::Con(n, args) if n == "LocalKey" => {
-                    let drops = if self.needs_drop(&args[0]) { "(true)" } else { "" };
-                    format!("Rust::LocalKey.new{} {}", drops, braces("", &value))
+            let value = self.attempt(|g| {
+                g.cx.env = job.env.clone();
+                g.cx.infer_const(&job.value, &job.ty);
+                g.reset();
+                let value = g.val(&job.value);
+                match &job.ty {
+                    Ty::Con(n, args) if n == "LocalKey" => {
+                        let drops = if g.needs_drop(&args[0]) { "(true)" } else { "" };
+                        format!("Rust::LocalKey.new{} {}", drops, braces("", &value))
+                    }
+                    _ => value,
                 }
-                _ => value,
+            });
+            let text = match value {
+                Ok(v) => format!("{} = {}", job.name, v),
+                Err(why) => {
+                    eprintln!("cannot compile {}: {}", job.id, why);
+                    format!("# {} could not be compiled", job.name)
+                }
             };
-            let text = format!("{} = {}", job.name, value);
             let deps = std::mem::take(&mut self.const_deps);
             self.const_text.insert(job.id, (text, deps));
             self.drain();
@@ -689,7 +732,7 @@ impl Gen {
         }
         let mut parts = Vec::new();
         for s in &v.slots {
-            parts.push(format!("{}: [:{}, {}]", s.base, self.instances[s.instance].name, s.by_cell));
+            parts.push(format!("{}: [:{}, {}]", if is_word(&s.base) { s.base.clone() } else { quoted(&s.base) }, self.instances[s.instance].name, s.by_cell));
         }
         let class = if v.is_error { "Rust::DynError" } else { "Rust::Dyn" };
         format!("{}.new({}, {{ {} }}, \"{}\")", class, x, parts.join(", "), v.tag).replace("{  }", "{}")

@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::ast::*;
-use crate::infer::FMT_TRAITS;
+use crate::infer::{subst_con, FMT_TRAITS};
 use crate::lexer::{lex, Tok, T};
 use crate::crates::{cfg_true, Attrs, Crate};
 use crate::library::{file_names, library_of, mentions};
@@ -30,6 +30,7 @@ pub struct Parser {
     saw_unsized: bool,
     pub looks_low: bool,
     impl_args: Option<Vec<Generic>>, // `impl Trait` arguments met while reading a signature
+    variadic: bool,     // the signature just read ended in `...`
     impl_trait: String, // the trait of the impl being read
     pub prog: Program,
 }
@@ -141,6 +142,18 @@ pub fn parse_crates(crates: Vec<Crate>, std: &Parser) -> Parser {
         p.parse_crate(k, toks);
     }
     p.mods.krate = main;
+    // `impl Alias<T> { .. }` is about the type behind the alias.
+    let aliases: HashMap<String, AliasDef> = p.prog.aliases.iter().map(|a| (a.name.clone(), a.clone())).collect();
+    for im in p.prog.impls.iter_mut() {
+        while let Ty::Con(name, args) = &im.self_ty {
+            let a = match aliases.get(name) {
+                Some(a) if !im.generics.iter().any(|g| g.name == *name) => a,
+                _ => break,
+            };
+            let map: HashMap<String, Ty> = a.generics.iter().map(|g| g.name.clone()).zip(args.iter().cloned()).collect();
+            im.self_ty = subst_con(&a.ty, &map);
+        }
+    }
     p
 }
 
@@ -329,6 +342,7 @@ impl Parser {
             saw_unsized: false,
             looks_low: false,
             impl_args: None,
+            variadic: false,
             impl_trait: String::new(),
             prog: Program::default(),
         }
@@ -562,7 +576,7 @@ impl Parser {
             "thread_local" => self.is_at(1, "!"),
             "unsafe" | "async" | "extern" => {
                 let next = self.toks[self.pos + 1].text.as_str();
-                ["fn", "impl", "trait", "unsafe", "extern"].contains(&next) || (self.is("extern") && next == "{") || self.toks[self.pos + 1].kind == T::Str
+                ["fn", "impl", "trait", "unsafe", "extern", "crate"].contains(&next) || (self.is("extern") && next == "{") || self.toks[self.pos + 1].kind == T::Str
             }
             _ => false,
         }
@@ -618,10 +632,22 @@ impl Parser {
                 }
                 self.eat("safe");
                 if self.is("static") {
-                    die(self.line(), "a `static` from C has no Ruby counterpart");
+                    // Nothing in Ruby can reach it, which only matters if the program tries.
+                    let mut c = self.const_def();
+                    c.name = self.define(&c.name);
+                    c.value = Some(self.mk(c.line, ExprKind::Macro("?extern static".to_string(), Vec::new())));
+                    self.prog.consts.push(c);
+                    continue;
                 }
                 let c_name = attrs.text("link_name");
+                self.variadic = false;
                 let mut f = self.fn_def(false);
+                if self.variadic {
+                    f.rb = "?a C function with `...`".to_string();
+                    f.name = self.define(&f.name);
+                    self.prog.fns.push(f);
+                    continue;
+                }
                 let kinds: Vec<String> = f.params.iter().map(|p| format!(":{}", ffi_name(p.ty.as_ref().unwrap()))).collect();
                 let slots: Vec<String> = (1..=kinds.len()).map(|i| format!("${}", i)).collect();
                 let ret = if f.ret == unit() { "void".to_string() } else { ffi_name(&f.ret) };
@@ -698,6 +724,9 @@ impl Parser {
             self.prog.traits.push(TraitDef { name, generics, supers, assoc: body.decls, fns: body.fns, consts: body.consts });
         } else if self.is("const") || self.is("static") {
             let mut c = self.const_def();
+            if c.name == "_" && self.in_dependency() {
+                return; // an assertion that only ever mattered to rustc
+            }
             c.name = self.define(&c.name);
             self.prog.consts.push(c);
         } else if self.eat("type") {
@@ -746,6 +775,8 @@ impl Parser {
                     self.prog.consts.push(c);
                 }
                 self.pos += 1;
+            } else if name == "global_asm" {
+                die(line, "there is no assembler in Ruby");
             } else {
                 die(line, &format!("macro `{}!` is not supported", name));
             }
@@ -768,7 +799,7 @@ impl Parser {
                 if self.toks[self.pos + 1].kind == T::Str {
                     self.pos += 1;
                 }
-            } else if !(self.is("unsafe") || (self.is("const") && (self.is_at(1, "fn") || self.is_at(1, "unsafe") || self.is_at(1, "async")))) {
+            } else if !(self.is("unsafe") || (self.is("const") && ["fn", "unsafe", "async", "extern"].contains(&self.toks[self.pos + 1].text.as_str()))) {
                 return is_async;
             }
             self.pos += 1;
@@ -920,7 +951,7 @@ impl Parser {
             } else if self.kind() == T::Ident || self.is("(") || self.is("::") || self.is("<") {
                 let paren = self.eat("(");
                 self.for_lifetimes();
-                out.push(self.ty());
+                out.push(self.ty_or_trait());
                 if paren {
                     self.expect(")");
                 }
@@ -971,6 +1002,11 @@ impl Parser {
         while !self.eat(")") {
             if self.attrs().off {
                 self.skip_part(true);
+                continue;
+            }
+            if self.eat("...") {
+                self.variadic = true;
+                self.eat(",");
                 continue;
             }
             let start = self.pos;
@@ -1033,7 +1069,12 @@ impl Parser {
         let mut generics = self.generics();
         let mut trait_ty = None;
         self.eat("!");
-        let mut self_ty = self.ty();
+        let start = self.pos;
+        let mut self_ty = self.ty_or_trait();
+        if !self.is("for") && self.is("+") {
+            self.pos = start; // impl Trait + Send { .. }
+            self_ty = self.ty();
+        }
         if self.is("for") {
             self.pos += 1;
             trait_ty = Some(self_ty);
@@ -1154,6 +1195,54 @@ impl Parser {
     }
 
     pub fn ty(&mut self) -> Ty {
+        let start = self.pos;
+        let t = self.ty_or_trait();
+        // Before 2021, `Box<Trait>` was how to write `Box<dyn Trait>`.
+        if self.edition(start) < 2021 && !self.toks[start].text.starts_with('&') {
+            let bare = match &t {
+                Ty::Con(n, _) => self.mods.traits.contains(n) || ["Any", "Error", "Display", "Debug", "Write", "Read", "BufRead", "Iterator", "Hasher"].contains(&n.as_str()) && !self.mods.is_type(n),
+                Ty::Fn(_, _) => ["Fn", "FnMut", "FnOnce"].contains(&self.toks[start].text.as_str()),
+                _ => false,
+            };
+            if bare {
+                let mut bounds = vec![t];
+                if self.eat("+") {
+                    bounds.extend(self.bounds());
+                }
+                let marked = self.low;
+                return self.object(bounds, marked);
+            }
+        }
+        t
+    }
+
+    // `dyn A + B`: what is inside the box is known by its first real trait.
+    fn object(&mut self, bounds: Vec<Ty>, marked: bool) -> Ty {
+        let markers = ["Send", "Sync", "Unpin", "Copy", "Clone"];
+        for b in &bounds {
+            match b {
+                Ty::Con(name, _) if markers.contains(&name.as_str()) => {}
+                Ty::Con(name, args) if name == "Iterator" || name == "IntoIterator" => return Ty::Con("Iter".to_string(), args.clone()),
+                Ty::Con(name, args) if name == "Future" => {
+                    return match &args[0] {
+                        Ty::Con(_, out) => Ty::Con("Future".to_string(), out.clone()),
+                        other => other.clone(),
+                    };
+                }
+                Ty::Con(name, args) => {
+                    let plain: Vec<Ty> = args.iter().filter(|a| !is_binding(a)).cloned().collect();
+                    return Ty::Con(format!("dyn {}", name), plain);
+                }
+                other if marked => return con1("dynfn", other.clone()),
+                other if self.low => return con1("closure", other.clone()),
+                other => return other.clone(),
+            }
+        }
+        bounds[0].clone()
+    }
+
+    // A path that may name a trait: in a bound, an impl's header, or `<T as Trait>`.
+    fn ty_or_trait(&mut self) -> Ty {
         self.for_lifetimes();
         if self.is("&&") {
             self.split(self.pos, 1);
@@ -1210,27 +1299,7 @@ impl Parser {
                     return con(&name);
                 }
             }
-            let markers = ["Send", "Sync", "Unpin", "Copy", "Clone"];
-            for b in &bounds {
-                match b {
-                    Ty::Con(name, _) if markers.contains(&name.as_str()) => {}
-                    Ty::Con(name, args) if name == "Iterator" || name == "IntoIterator" => return Ty::Con("Iter".to_string(), args.clone()),
-                    Ty::Con(name, args) if name == "Future" => {
-                        return match &args[0] {
-                            Ty::Con(_, out) => Ty::Con("Future".to_string(), out.clone()),
-                            other => other.clone(),
-                        };
-                    }
-                    Ty::Con(name, args) => {
-                        let plain: Vec<Ty> = args.iter().filter(|a| !is_binding(a)).cloned().collect();
-                        return Ty::Con(format!("dyn {}", name), plain);
-                    }
-                    other if marked => return con1("dynfn", other.clone()),
-                    other if self.low => return con1("closure", other.clone()),
-                    other => return other.clone(),
-                }
-            }
-            return bounds[0].clone();
+            return self.object(bounds, marked);
         }
         let extern_fn = self.is("extern") || (self.is("unsafe") && (self.is_at(1, "fn") || self.is_at(1, "extern")));
         if extern_fn {
@@ -1241,13 +1310,23 @@ impl Parser {
         }
         if self.eat_lt() {
             let owner = self.ty();
-            let of = if self.eat("as") { Some(Box::new(self.ty())) } else { None };
+            let of = if self.eat("as") { Some(Box::new(self.ty_or_trait())) } else { None };
             self.expect_gt();
             if !self.is("::") {
                 return owner; // brackets the expander put around a type
             }
             self.expect("::");
-            return Ty::Proj(Box::new(owner), self.ident(), of);
+            let mut t = Ty::Proj(Box::new(owner), self.ident(), of);
+            loop {
+                if self.at_lt(0) {
+                    self.generic_args(); // of a generic associated type
+                } else if self.is("::") && self.kind_at(1) == T::Ident {
+                    self.pos += 1;
+                    t = Ty::Proj(Box::new(t), self.ident(), None);
+                } else {
+                    return t;
+                }
+            }
         }
         if let Some((id, at)) = self.macro_at(self.pos) {
             self.pos = at + 1;
@@ -1821,7 +1900,7 @@ impl Parser {
             let start = self.start_of(&e);
             if self.eat("?") {
                 e = self.mk(line, ExprKind::Try(boxed(e)));
-            } else if self.eat("(") {
+            } else if self.toks[self.pos].suffix != "~" && self.eat("(") {
                 let mut args = self.args(")");
                 let from = match &e.kind {
                     ExprKind::Path(p) => p.canon == ["From", "from"] && args.len() == 1,
@@ -2051,7 +2130,6 @@ impl Parser {
             self.expect("{");
             let mut arms = Vec::new();
             while !self.eat("}") {
-                self.attrs(); // #![allow(..)]
                 let attrs = self.attrs();
                 if attrs.off {
                     while !self.eat("=>") {
@@ -2177,14 +2255,24 @@ impl Parser {
             let mut of = "<>".to_string();
             let mut owner_gens = Vec::new();
             if self.eat("as") {
-                if let Ty::Con(n, args) = self.ty() {
+                if let Ty::Con(n, args) = self.ty_or_trait() {
                     of = n;
                     owner_gens = args;
                 }
             }
             self.expect_gt();
             self.expect("::");
-            let name = self.ident();
+            let mut name = self.ident();
+            let mut owner = owner;
+            while self.is("::") && self.kind_at(1) == T::Ident {
+                // `<T as Trait>::Item::new`
+                let tr = if of == "<>" { None } else { Some(Box::new(Ty::Con(of, owner_gens))) };
+                owner = Ty::Proj(Box::new(owner), name, tr);
+                self.pos += 1;
+                name = self.ident();
+                of = "<>".to_string();
+                owner_gens = Vec::new();
+            }
             let gens = if self.is("::") && self.at_lt(1) {
                 self.pos += 1;
                 self.generic_args()
@@ -2605,7 +2693,12 @@ impl Parser {
                     args.push(self.format_args(line, close));
                 }
             }
-            _ => die(line, &format!("macro `{}!` is not supported", name)),
+            _ => {
+                // An error only if this code turns out to be needed.
+                self.pos = end;
+                self.no_struct = saved;
+                return self.mk(line, ExprKind::Macro(format!("?{}", name), Vec::new()));
+            }
         }
         self.expect(close);
         self.no_struct = saved;

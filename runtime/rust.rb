@@ -870,8 +870,9 @@ module Rust
     end
 
     def v = @cell.v
-    def to_s = Rust.display(v)
+    def to_s = Rust.display(respond_to?(:fmt) ? self : v)
     def any? = @tag && @table.empty?
+    def slot?(name) = @table.key?(name)
     def fmt_debug(f) = any? ? f.write_str("Any { .. }") : f.fmt(v, "?")
     def deep_dup = Dyn.new(v.deep_dup, @table, @tag)
     def ==(other) = other.is_a?(Dyn) && v == other.v
@@ -3091,7 +3092,7 @@ module Rust
 
     # One value, the way the trait behind `type` prints it.
     def show(x, type)
-      x = x.v while x.is_a?(Rc) || x.is_a?(Guard) || x.is_a?(Cow) || x.is_a?(Dyn) && !x.any?
+      x = x.v while x.is_a?(Rc) || x.is_a?(Guard) || x.is_a?(Cow) || x.is_a?(Dyn) && !x.any? && !x.slot?(type == "?" ? :fmt_debug : :fmt)
       return display(x) if type.nil?
       return debug(x) if type == "?"
       return must(x.public_send(TRAIT_METHODS[type], self)) if type != "P" && x.respond_to?(TRAIT_METHODS[type])

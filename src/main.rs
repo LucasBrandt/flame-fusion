@@ -57,7 +57,7 @@ fn expand(text: &str) -> String {
     text
 }
 
-fn compile(std: &parser::Parser, user: &parser::Parser, unchecked: bool, placed: &HashSet<String>) -> Gen {
+fn compile(std: &parser::Parser, user: &parser::Parser, unchecked: bool, keep_going: bool, placed: &HashSet<String>) -> Gen {
     let mut gen = Gen::default();
     gen.cx.low = user.low;
     gen.test = user.testing();
@@ -66,7 +66,17 @@ fn compile(std: &parser::Parser, user: &parser::Parser, unchecked: bool, placed:
     gen.crate_name = user.mods.crates[user.mods.main].name.replace("-", "_");
     gen.placed = placed.clone();
     gen.cx.types = vec![ast::unit(); user.next_id];
-    gen.output = gen.compile(&std.prog, &user.prog);
+    // With --keep-going a failure unwinds; one that nothing caught on the way ends here.
+    ast::KEEP_GOING.store(keep_going, std::sync::atomic::Ordering::Relaxed);
+    let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| gen.compile(&std.prog, &user.prog)));
+    ast::KEEP_GOING.store(false, std::sync::atomic::Ordering::Relaxed);
+    match done {
+        Ok(text) => gen.output = text,
+        Err(why) => {
+            eprintln!("error: {}", why.downcast_ref::<String>().cloned().unwrap_or("the compiler panicked".to_string()));
+            std::process::exit(1)
+        }
+    }
     gen
 }
 
@@ -142,9 +152,6 @@ fn main() {
         let name = file.trim_end_matches(".rs").replace("-", "_");
         vec![crates::Crate { name, edition, path: input.clone(), cfgs: cfgs.into_iter().collect(), test, ..crates::Crate::default() }]
     };
-    if keep_going {
-        ast::KEEP_GOING.store(true, std::sync::atomic::Ordering::Relaxed);
-    }
     // Some things only show while compiling: that this program looks at memory, or that references
     // to some type need an identity. Then it starts over, knowing that.
     let mut testing = false;
@@ -158,10 +165,10 @@ fn main() {
             continue;
         }
         let mut placed = HashSet::new();
-        let mut gen = compile(&std, &user, unchecked, &placed);
+        let mut gen = compile(&std, &user, unchecked, keep_going, &placed);
         while !gen.wants_placed.is_subset(&placed) {
             placed.extend(gen.wants_placed);
-            gen = compile(&std, &user, unchecked, &placed);
+            gen = compile(&std, &user, unchecked, keep_going, &placed);
         }
         grows = gen.asks_capacity;
         sorts = gen.sorts;

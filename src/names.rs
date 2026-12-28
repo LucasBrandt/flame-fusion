@@ -112,6 +112,10 @@ pub fn ident(name: &str) -> String {
         Some(i) => &name[..i],
         None => name,
     };
+    // A capital would make it a constant.
+    if name.starts_with(|c: char| c.is_uppercase()) {
+        return format!("_{}", name);
+    }
     if is_keyword(name) { format!("{}_", name) } else { name.to_string() }
 }
 
@@ -249,6 +253,8 @@ pub fn core_class(name: &str) -> String {
         "fn" => "Proc",
         "()" => "NilClass",
         "bool" => "Rust::Bool",
+        "*ptr" => "Rust::Ptr",
+        _ if name.starts_with("dyn ") => "Object", // whatever is in the box
         _ if name.starts_with("Range") => "Rust::Bounds",
         _ if !crate::library::native(name).is_empty() => crate::library::native(name),
         _ => return if crate::infer::is_int(name) { "Integer".to_string() } else { format!("Rust::{}", name) },

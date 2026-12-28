@@ -1,5 +1,6 @@
 // The type checker. Bodies are only ever checked with concrete types: a generic function is
 // checked once per instantiation, so there are no type parameters left to reason about.
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -145,6 +146,8 @@ pub struct Cx {
     pub with_assoc: HashMap<String, Vec<ImplInfo>>, // impls by the associated types they set
     pub const_res: HashMap<usize, (ConstAt, Ty)>,
     pub const_list: HashMap<String, Vec<ConstAt>>,
+    proving: RefCell<Vec<String>>, // the questions `fits` is in the middle of
+    proved: RefCell<HashMap<String, bool>>,
     scope: Vec<Generic>, // bounds in force while signatures are read
     want: Option<Ty>,
     rets: Vec<Ty>,
@@ -303,6 +306,37 @@ fn is_borrow(t: &Ty) -> bool {
         Ty::Tag(_, t) => is_borrow(t),
         Ty::Ref(_) | Ty::RefMut(_) => true,
         _ => false,
+    }
+}
+
+pub fn op_trait(method: &str) -> &str {
+    match method {
+        "add" => "Add",
+        "sub" => "Sub",
+        "mul" => "Mul",
+        "div" => "Div",
+        "rem" => "Rem",
+        "bitand" => "BitAnd",
+        "bitor" => "BitOr",
+        "bitxor" => "BitXor",
+        "shl" => "Shl",
+        "shr" => "Shr",
+        "add_assign" => "AddAssign",
+        "sub_assign" => "SubAssign",
+        "mul_assign" => "MulAssign",
+        "div_assign" => "DivAssign",
+        "rem_assign" => "RemAssign",
+        "bitand_assign" => "BitAndAssign",
+        "bitor_assign" => "BitOrAssign",
+        "bitxor_assign" => "BitXorAssign",
+        "shl_assign" => "ShlAssign",
+        "shr_assign" => "ShrAssign",
+        "eq" => "PartialEq",
+        "partial_cmp" => "PartialOrd",
+        "neg" => "Neg",
+        "not" => "Not",
+        "index" => "Index",
+        _ => "",
     }
 }
 
@@ -476,6 +510,10 @@ impl Cx {
             Ty::Con(name, args) => {
                 if let Some(t) = env.get(name) {
                     return t.clone();
+                }
+                if args.is_empty() && self.const_vals.contains_key(name) && !self.structs.contains_key(name) && !self.enums.contains_key(name) {
+                    // `[u8; TAIL_BYTES]`
+                    return self.constant_in(&self.const_vals[name], &HashMap::new()).map(|n| con(&format!("#{}", n))).unwrap_or(t.clone());
                 }
                 if name.starts_with("#?") {
                     let k: usize = name[2..].parse().unwrap();
@@ -782,6 +820,46 @@ impl Cx {
 
     // Does `t` implement `trait_name<args>`? No arguments: with any.
     pub fn fits(&self, t: &Ty, trait_name: &str, args: &Vec<Ty>) -> bool {
+        // Cheap answers first: this is asked all the time.
+        if let Ty::Var(_) = self.shallow(t) {
+            return true;
+        }
+        if !self.impls.contains_key(trait_name) {
+            return self.fits_inner(t, trait_name, args);
+        }
+        let t = self.resolved(t);
+        let open = has_var(&t) || args.iter().any(|a| has_var(a));
+        let key = format!("{}: {}<{}>", show(&t), trait_name, args.iter().map(|a| show(a)).collect::<Vec<_>>().join(", "));
+        if !open {
+            if let Some(known) = self.proved.borrow().get(&key) {
+                return *known;
+            }
+        }
+        // Something that would follow from itself does not, and nothing real goes this deep.
+        if self.proving.borrow().contains(&key) || self.proving.borrow().len() > 40 {
+            return false;
+        }
+        self.proving.borrow_mut().push(key.clone());
+        let found = self.fits_inner(&t, trait_name, args);
+        self.proving.borrow_mut().pop();
+        if !open && self.proving.borrow().is_empty() {
+            self.proved.borrow_mut().insert(key, found);
+        }
+        found
+    }
+
+    // `t` with everything known so far filled in, tags left out.
+    fn resolved(&self, t: &Ty) -> Ty {
+        match self.shallow(t) {
+            Ty::Con(n, args) => Ty::Con(n, args.iter().map(|a| self.resolved(a)).collect()),
+            Ty::Ref(x) => ref_to(self.resolved(&x)),
+            Ty::RefMut(x) => mut_to(self.resolved(&x)),
+            Ty::Fn(args, r) => Ty::Fn(args.iter().map(|a| self.resolved(a)).collect(), Box::new(self.resolved(&r))),
+            other => other,
+        }
+    }
+
+    fn fits_inner(&self, t: &Ty, trait_name: &str, args: &Vec<Ty>) -> bool {
         let t = self.shallow(t);
         if let Ty::Var(_) = t {
             return true;
@@ -802,7 +880,7 @@ impl Cx {
         if name.starts_with("dyn ") && !by_ref {
             return self.trait_reaches(&name[4..], trait_name);
         }
-        if self.traits.contains_key(trait_name) {
+        if self.traits.contains_key(trait_name) && trait_name != "Error" {
             return false;
         }
         match trait_name {
@@ -810,7 +888,7 @@ impl Cx {
             "Copy" => self.is_copy(&t),
             "Display" => !self.is_user(&name) && !["Vec", "Array", "HashMap", "Option", "Result", "tuple", "()"].contains(&name.as_str()),
             "Debug" | "PartialEq" | "Eq" | "Hash" | "PartialOrd" | "Ord" | "Default" if self.is_user(&name) => self.derives(&name, trait_name),
-            "Error" => name.contains("Error"),
+            "Error" => name.contains("Error") && !self.is_user(&name),
             _ => true,
         }
     }
@@ -1629,6 +1707,12 @@ impl Cx {
 
     pub fn inst_ret(&self, c: &Callee) -> Ty {
         self.full(&self.sigs[c.sig].ret)
+    }
+
+    // The program's own impls of an operator for `t`. A method that happens to be called `mul` but
+    // belongs to another trait is no operator.
+    fn operator(&self, t: &Ty, method: &str) -> Vec<usize> {
+        self.lookup(t, method).into_iter().filter(|i| self.sigs[*i].user && self.sigs[*i].trait_name == op_trait(method)).collect()
     }
 
     // What `t` uses for one particular trait's method, whatever else shares the name.
@@ -2848,6 +2932,7 @@ impl Cx {
                 }
                 con("String")
             }
+            ExprKind::Macro(name, _) if name.starts_with('?') => die(e.line, &format!("macro `{}!` is not supported", &name[1..])),
             ExprKind::Macro(name, args) => {
                 let mut tys = Vec::new();
                 for a in args {
@@ -2905,7 +2990,7 @@ impl Cx {
         if con_name(&a) == con_name(&b) || !self.known(&a) || !self.known(&b) {
             return None;
         }
-        let ids: Vec<usize> = self.lookup(&a, name).into_iter().filter(|i| self.sigs[*i].user).collect();
+        let ids = self.operator(&a, name);
         let id = ids.into_iter().find(|i| self.matches(&strip(&self.sigs[*i].params[0]), &b, &mut HashMap::new()))?;
         Some(self.inst(id, Some(a), &Vec::new()).callee)
     }
@@ -2934,7 +3019,7 @@ impl Cx {
         }
         let name = if op == "-" { "neg" } else { "not" };
         for s in [t.clone(), strip(&t)] {
-            let ids: Vec<usize> = self.lookup(&s, name).into_iter().filter(|i| self.sigs[*i].user).collect();
+            let ids = self.operator(&s, name);
             if !ids.is_empty() {
                 let i = self.inst(ids[0], Some(s), &Vec::new());
                 self.calls.insert(e.id, i.callee);
@@ -2976,7 +3061,7 @@ impl Cx {
         let t = self.infer(a);
         let u = self.infer(b);
         let s = strip(&self.shallow(&t));
-        let ids: Vec<usize> = self.lookup(&s, op_method(op)).into_iter().filter(|i| self.sigs[*i].user).collect();
+        let ids = self.operator(&s, op_method(op));
         if !ids.is_empty() {
             let id = self.pick(&s, &ids, &vec![u.clone()]);
             let i = self.inst(id, Some(s), &Vec::new());
@@ -3020,7 +3105,7 @@ impl Cx {
                         Some(args[1].clone())
                     }
                     _ => {
-                        let ids = self.lookup(&t, "index");
+                        let ids: Vec<usize> = self.lookup(&t, "index").into_iter().filter(|i| self.sigs[*i].trait_name == "Index" || !self.sigs[*i].user).collect();
                         if ids.is_empty() { None } else {
                             let id = self.pick(&t, &ids, &vec![it.clone()]);
                             let i = self.inst(id, Some(t.clone()), &Vec::new());
@@ -3126,7 +3211,7 @@ impl Cx {
             }
         }
         for s in [&ra, &sa] {
-            let ids: Vec<usize> = self.lookup(s, op_method(op)).into_iter().filter(|i| self.sigs[*i].user).collect();
+            let ids = self.operator(s, op_method(op));
             if ids.is_empty() {
                 continue;
             }
@@ -3948,6 +4033,15 @@ fn strip_tag(tag: &str) -> String {
     tag.trim_start_matches("&mut ").trim_start_matches('&').to_string()
 }
 
+fn has_var(t: &Ty) -> bool {
+    match t {
+        Ty::Var(_) | Ty::Proj(_, _, _) | Ty::Param(_) => true,
+        Ty::Con(_, args) => args.iter().any(|a| has_var(a)),
+        Ty::Ref(x) | Ty::RefMut(x) | Ty::Tag(_, x) => has_var(x),
+        Ty::Fn(args, r) => args.iter().any(|a| has_var(a)) || has_var(r),
+    }
+}
+
 fn is_user_side(cx: &Cx, t: &Ty) -> bool {
     cx.is_user(&con_name(t))
 }
@@ -3985,7 +4079,7 @@ pub fn subst(t: &Ty, map: &HashMap<String, Ty>) -> Ty {
     }
 }
 
-fn subst_con(t: &Ty, map: &HashMap<String, Ty>) -> Ty {
+pub fn subst_con(t: &Ty, map: &HashMap<String, Ty>) -> Ty {
     match t {
         Ty::Con(n, args) => match map.get(n) {
             Some(r) => r.clone(),

@@ -1,6 +1,8 @@
 // Reads a crate's source into one stream of tokens, ready to parse: pulls in the files its `mod`
 // items name, leaves out what a cfg turned off, and expands the macros that write items. What is
 // inside function bodies is left for the parser.
+use std::rc::Rc;
+
 use crate::ast::{add_file, die, file_of};
 use crate::crates::Attrs;
 use crate::lexer::{lex, Tok, T};
@@ -170,13 +172,24 @@ impl Parser {
                     let name = self.macro_def();
                     self.toks = outer;
                     self.pos = pos;
-                    if attrs.has("macro_export") {
+                    if let Some(a) = attrs.get("macro_export") {
+                        if a.args.iter().any(|t| t.text == "local_inner_macros") {
+                            let last = self.macro_list.len() - 1;
+                            let mut def = (*self.macro_list[last]).clone();
+                            def.local = true;
+                            self.macro_list[last] = Rc::new(def);
+                        }
                         let root = self.mods.crates[self.mods.krate].root;
                         self.mods.list[root].macros.insert(name.clone(), self.macro_list.len() - 1);
                         self.mods.list[root].exports.insert(name);
                     }
                 }
-                "extern crate" if attrs.has("macro_use") => self.use_macros(&toks[it.name].text),
+                "extern crate" => {
+                    self.mods.declare(toks, &it, at, vis, self.cur);
+                    if attrs.has("macro_use") {
+                        self.use_macros(&toks[it.name].text);
+                    }
+                }
                 "use" => {
                     self.mods.scan_use(toks, it.name, self.cur, &Vec::new(), vis);
                     // `pub(crate) use name;` lifts a macro out of textual scope.
