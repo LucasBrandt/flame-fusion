@@ -1,0 +1,34 @@
+wc panic None Some("capacity overflow")
+wc64 panic None Some("capacity overflow")
+wcz ok 18446744073709551615
+rs panic None Some("capacity overflow")
+rs2 panic None Some("capacity overflow")
+rse panic None Some("capacity overflow")
+rsz panic None Some("capacity overflow")
+rsz1 ok [()]
+try ok true
+trym ok "memory allocation failed because the computed capacity exceeded the collection's maximum"
+st panic None Some("capacity overflow")
+sr panic None Some("capacity overflow")
+sre panic None Some("capacity overflow")
+strep panic Some("capacity overflow") None
+slrep panic Some("capacity overflow") None
+dq panic None Some("capacity overflow")
+dr panic Some("capacity overflow") None
+dr2 panic None Some("capacity overflow")
+dre panic Some("capacity overflow") None
+dtr ok "memory allocation failed because the computed capacity exceeded the collection's maximum"
+hm panic None Some("Hash table capacity overflow")
+hr panic None Some("Hash table capacity overflow")
+htr ok "memory allocation failed because the computed capacity exceeded the collection's maximum"
+hs panic None Some("Hash table capacity overflow")
+hsr panic None Some("Hash table capacity overflow")
+bh panic None Some("capacity overflow")
+bhr panic None Some("capacity overflow")
+ve panic None Some("capacity overflow")
+os panic None Some("capacity overflow")
+res panic None Some("capacity overflow")
+resw panic None Some("capacity overflow")
+coll panic None Some("capacity overflow")
+ext panic None Some("capacity overflow")
+rin panic None Some("capacity overflow")

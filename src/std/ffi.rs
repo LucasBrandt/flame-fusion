@@ -82,17 +82,17 @@ impl OsString {
     pub fn clear(&mut self);
     #[rb("Rust.capacity($0, 1)")]
     pub fn capacity(&self) -> usize;
-    #[rb("Rust.reserve($0, $1)")]
+    #[rb("Rust.reserve($0, $1, $B)")]
     pub fn reserve(&mut self, n: usize);
-    #[rb("Rust.reserve($0, $1)")]
+    #[rb("Rust.reserve($0, $1, $B)")]
     pub fn reserve_exact(&mut self, n: usize);
     #[rb("Rust.shrink($0)")]
     pub fn shrink_to_fit(&mut self);
     #[rb("Rust.shrink($0, $1)")]
     pub fn shrink_to(&mut self, n: usize);
-    #[rb("Rust.try_reserve($0, $1)")]
+    #[rb("Rust.try_reserve($0, $1, $B)")]
     pub fn try_reserve(&mut self, n: usize) -> Result<(), TryReserveError>;
-    #[rb("Rust.try_reserve($0, $1)")]
+    #[rb("Rust.try_reserve($0, $1, $B)")]
     pub fn try_reserve_exact(&mut self, n: usize) -> Result<(), TryReserveError>;
     #[rb("$0")]
     pub fn into_boxed_os_str(self) -> Box<OsStr>;

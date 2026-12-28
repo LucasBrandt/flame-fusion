@@ -80,9 +80,9 @@ module Rust
     def replace(other) = (c = other.is_a?(Growth) ? [other.caps, other.heads] : [[n = other.size, n, n], ZERO]; super; allot(*c))
     def refill(items) = (c = [caps, heads]; replace(items); allot(*c))
 
-    def splice_at(range, items)
+    def splice_at(range, items, size = 8)
       lo, hi = bounds(range)
-      items = items.to_a
+      items = items.is_a?(Iter) ? items.to_vec(size, 0) : items.to_a
       c = caps
       gone = self[lo...hi]
       self[lo...hi] = items
@@ -190,12 +190,13 @@ module Rust
         caps = src.caps
         return to_a.allot(caps.map { |c| c * src.item_size / size })
       end
-      return hint[1].then { |n| to_a.allot([n, n, n]) } if trusted?
+      return hint[1].then { |n| Rust.fits(n || ENDLESS[0], size); to_a.allot([n, n, n]) } if trusted?
       first = pull
       return (release; []) if DONE.equal?(first)
-      least = hint[0] + 1
+      least = [hint[0] + 1, ENDLESS[0]].min
+      Rust.fits(least, size)
       out = [first].allot(Growth::LEAST.map { |n| [n, least].max })
-      Rust.extend(out, self)
+      Rust.extend(out, self, :vec, size)
     end
 
     # `kind`: what String is collected from. Of several Strings, the first is reused.
@@ -206,9 +207,26 @@ module Rust
     end
 
     def to_heap_of(size, align) = BinaryHeap.new(to_vec(size, align))
+    def to_rc_of(size, align) = Rc.new(to_vec(size, align))
+    def to_btree_map_of(size, align) = BTreeMap.from(to_vec(size, align)) { |pair| toss(pair) }
+    def to_btree_set_of(size, align) = BTreeSet.new(to_vec(size, align)) { |x| toss(x) }
     def to_hash_map = Rust.extend({}, self)
     def to_hash_set = Rust.extend(Set.new, self)
   end
+
+  # Both halves make room for what is promised, and then take item by item.
+  Iter.prepend(Module.new do
+    def unzip(*into)
+      least = hint[0]
+      lists = into.map do |how, *|
+        list = { to_hash_map: {}, to_hash_set: Set.new }.fetch(how) { [] }
+        list.is_a?(::Array) ? list.room(least) : list.reserve(least) if least > 0
+        list
+      end
+      use_up { |x| lists.each_with_index { |l, i| l.is_a?(::Array) ? l << x[i] : l.insert(*x[i]) } }
+      Tuple.new(into.zip(lists).map { |(how, *more), l| how == :to_heap_of ? BinaryHeap.new(l) : (%i[to_vec to_hash_map to_hash_set].include?(how) ? l : Iter.of(l).public_send(how, *more)) })
+    end
+  end)
 
   [Map, Filter, FilterMap, TakeWhile, SkipWhile, MapWhile, Skip, Take, Enumerate, Inspect, Shunt].each { |c| c.define_method(:source) { @it&.source } }
   Zip.define_method(:source) { @a.source }
@@ -216,19 +234,20 @@ module Rust
 
   class << self
     prepend(Module.new do
-      def with_capacity(x, n)
+      def with_capacity(x, n, size)
+        super
         inner = x.is_a?(BinaryHeap) ? x.a : (x.class.name == "Rust::Path" ? x.s : nil)
         return x.tap { inner.allot([n, n, n]) } if inner
         x.is_a?(TableGrowth) ? x.allot(HashTable.buckets_for(n)) : x.allot([n, n, n])
       end
 
-      def reserve(x, n, exact = false)
-        super(x, n)
-        x.is_a?(TableGrowth) || x.is_a?(HashTable) || x.is_a?(HashTableSet) ? x.reserve(n) : x.room(x.held + n, exact)
+      def reserve(x, n, size, exact = false)
+        super(x, n, size)
+        table?(x) ? x.is_a?(TableGrowth) && x.reserve(n) : x.room(x.held + n, exact)
         nil
       end
 
-      def reserve_exact(x, n) = reserve(x, n, true)
+      def reserve_exact(x, n, size) = reserve(x, n, size, true)
       def shrink(x, least = 0) = (x.is_a?(HashTable) || x.is_a?(HashTableSet) ? x.shrink(least) : x.shrink_room(least); nil)
       def keep(x) = x.respond_to?(:keep) ? x.keep : super
       def deque(x) = x.to_a.then { |a| a.allot(a.caps) }
@@ -242,8 +261,8 @@ module Rust
         pieces.each_with_object((+"").allot([guess] * 3)) { |s, out| out << s unless s.empty? }
       end
 
-      # `kind`: :chars or :deque, where that makes a difference.
-      def extend(x, items, kind = nil)
+      # `kind`: :chars or :deque, where that makes a difference. `size`: that of an item.
+      def extend(x, items, kind = nil, size = 8)
         case x
         when ::String
           items = Rust.iter(items)
@@ -254,8 +273,9 @@ module Rust
           items = Rust.iter(items)
           return x.concat(items.to_a) if items.trusted?
           first = kind == :deque
+          k = Growth.kind(size)
           items.each do |v|
-            x.room_for_more(x.size, items.hint[0] + 1, first) if first || x.caps.include?(x.size)
+            x.room_for_more(x.size, items.hint[0] + 1, first) if first || x.caps[k] == x.size
             first = false
             x << v
           end

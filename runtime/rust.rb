@@ -974,8 +974,17 @@ module Rust
       end
     end
 
-    # What fold and for_each do. The same, but for a few adapters.
+    # What fold and for_each do, and what try_fold does: any(), find() and everything else that may
+    # stop early. The same, but for a few adapters, and for `a..=b` behind a `&mut`.
     def fold_each(&) = each(&)
+    def try_each(&) = each(&)
+
+    # rfold and try_rfold.
+    def back_each
+      until DONE.equal?(x = pull_back)
+        yield x
+      end
+    end
 
     # Whoever is consumed by value drops what was not wanted.
     def use_up(&)
@@ -988,6 +997,7 @@ module Rust
 
     def to_a
       out = []
+      raise Panic, "capacity overflow" if trusted? && hint[0] >= 1 << 60
       trusted? ? fold_each { |x| out << x } : each { |x| out << x }
       release
       out
@@ -1060,7 +1070,7 @@ module Rust
 
     # `good` is what going on looks like: Some, Ok or ControlFlow::Continue.
     def try_fold(good, acc)
-      each do |x|
+      try_each do |x|
         r = yield(acc, x)
         return r unless r.is_a?(good)
         acc = r.unwrap
@@ -1071,7 +1081,7 @@ module Rust
     def try_rfold(good, acc, &f) = rev.try_fold(good, acc, &f)
 
     def try_for_each(good)
-      each do |x|
+      try_each do |x|
         r = yield(x)
         return r unless r.is_a?(good)
       end
@@ -1107,51 +1117,48 @@ module Rust
     end
 
     def all?
-      each { |x| return false unless yield(x) }
+      try_each { |x| return false unless yield(x) }
       true
     end
 
     def any?
-      each { |x| return true if yield(x) }
+      try_each { |x| return true if yield(x) }
       false
     end
 
     def find
-      each { |x| return Some[x] if yield(x); toss(x) }
+      try_each { |x| return Some[x] if yield(x); toss(x) }
       None
     end
 
     def rfind(&) = rev.tap { |r| r.owned = @owned }.find(&)
 
     def find_map
-      each { |x| r = yield(x); return r if r.some? }
+      try_each { |x| r = yield(x); return r if r.some? }
       None
     end
 
     def position
       i = 0
-      each { |x| return Some[i] if yield(x); i += 1 }
+      try_each { |x| return Some[i] if yield(x); i += 1 }
       None
     end
 
     def rposition
       i = left
-      until DONE.equal?(x = pull_back)
-        i -= 1
-        return Some[i] if yield(x)
-      end
+      back_each { |x| i -= 1; return Some[i] if yield(x) }
       None
     end
 
     # Item by item, no further than it takes. nil if two items cannot be compared.
     def compare(other)
-      c = x = nil
-      until DONE.equal?(x = pull)
-        break c = 1 if DONE.equal?(y = other.pull)
-        c = yield(x, y)
-        break unless c == 0
+      c = nil
+      over = true
+      try_each do |x|
+        c = DONE.equal?(y = other.pull) ? 1 : yield(x, y)
+        break over = false unless c == 0
       end
-      c = DONE.equal?(other.pull) ? 0 : -1 if DONE.equal?(x)
+      c = DONE.equal?(other.pull) ? 0 : -1 if over
       release
       other.release
       c
@@ -1165,7 +1172,7 @@ module Rust
 
     def sorted?
       return true if DONE.equal?(a = pull)
-      each { |b| return false unless yield(a, b); a = b }
+      try_each { |b| return false unless yield(a, b); a = b }
       true
     end
 
@@ -1176,14 +1183,14 @@ module Rust
 
     # On ties Rust's max keeps the last element and min keeps the first.
     def best(worse)
-      out = DONE
+      out = pull
+      return (release; None) if DONE.equal?(out)
       use_up do |x|
-        next out = x if DONE.equal?(out)
         c = yield(out, x)
         x, out = out, x if c == worse || (c == 0 && worse < 0)
         toss(x)
       end
-      DONE.equal?(out) ? None : Some[out]
+      Some[out]
     end
 
     def max = best(-1) { |a, b| Rust.order(a, b) }
@@ -1194,14 +1201,16 @@ module Rust
     def min_by_key(&) = best_by_key(1, &)
 
     def best_by_key(worse)
-      key = out = DONE
+      out = pull
+      return (release; None) if DONE.equal?(out)
+      key = yield(out)
       use_up do |x|
         k = yield(x)
-        next toss(x) unless DONE.equal?(out) || (c = Rust.order(key, k)) == worse || (c == 0 && worse < 0)
+        next toss(x) unless (c = Rust.order(key, k)) == worse || (c == 0 && worse < 0)
         toss(out)
         key, out = k, x
       end
-      DONE.equal?(out) ? None : Some[out]
+      Some[out]
     end
 
     def partition(into = nil)
@@ -1219,6 +1228,7 @@ module Rust
     # ---- collecting ----
 
     def to_h
+      Rust.fits_table(hint[0], 8)
       out = {}
       use_up do |k, v|
         toss(Tuple[k, out[k]]) if @owned && out.key?(k)
@@ -1227,15 +1237,15 @@ module Rust
       out
     end
 
-    def fill(table) = table.is_a?(HashTable) ? table.merge!(self) : table.merge(self)
-    def to_set = Set.new.tap { |s| use_up { |x| s.add?(x) || toss(x) } }
+    def fill(table) = Rust.fits_table(hint[0], 8) && table.is_a?(HashTable) ? table.merge!(self) : table.merge(self)
+    def to_set = Rust.fits_table(hint[0], 8) && Set.new.tap { |s| use_up { |x| s.add?(x) || toss(x) } }
     def to_btree_map = BTreeMap.from(to_a) { |pair| toss(pair) }
     def to_btree_set = BTreeSet.new(to_a) { |x| toss(x) }
     def to_heap = BinaryHeap.new(to_a)
     def to_list = LinkedList.new(to_a)
     def to_string = +to_a.join
     def to_rc = Rc.new(to_a)
-    def to_unit = (each {}; release)
+    def to_unit = for_each { |x| toss(x) }
 
     def try_collect(ok, into)
       shunt = Shunt.new(self, ok)
@@ -1494,9 +1504,14 @@ module Rust
 
     def pull = @j && @i >= @j ? DONE : (@i += 1) - 1
     def pull_back = @j > @i ? @j -= 1 : DONE
-    def hint = @j ? [n = @j > @i ? @j - @i : 0, n] : ENDLESS
+    def hint = @j && (n = @j > @i ? @j - @i : 0) <= ENDLESS[0] ? [n, n] : ENDLESS
     def trusted? = true
     def indexed? = @j && !@closed
+
+    def count
+      return super unless @j
+      hint[1] || raise(Panic, +"count overflowed usize")
+    end
 
     def each
       yield((@i += 1) - 1) while @j.nil? || @i < @j
@@ -1543,26 +1558,78 @@ module Rust
     def initialize(cell, type = nil) = (@cell, @type = cell, type)
     def hint = @cell.v.iter.hint
     def trusted? = true
-    def pull = step(&:pull)
-    def pull_back = step(&:pull_back)
-
-    # Past the end of `a..=b` it leaves the start where it got to.
-    def nth_item(n)
-      r = @cell.v
-      x = step { |it| it.nth_item(n) }
-      @cell.v = (r.begin + n + 1..r.end) if DONE.equal?(x) && r.end.is_a?(::Integer) && !r.exclude_end? && !r.void?
-      x
-    end
-
-    def nth_back_item(n) = step { |it| it.nth_back_item(n) }
+    def pull = closed? ? nth_item(0) : step(&:pull)
+    def pull_back = closed? ? nth_back_item(0) : step(&:pull_back)
     def release = nil
+    def fold_each(&) = try_each(&)
+    def closed? = (r = @cell.v).end && !r.exclude_end?
 
     def step
       r = @cell.v
       return DONE if r.void?
-      x = yield(it = r.iter(*@type))
+      x = yield(it = r.iter(*(@type unless r.end)))
       @cell.v = it.now
       x
+    end
+
+    # Past the end of `a..=b` it leaves the start where it got to. At the end of the type it says so.
+    def nth_item(n)
+      return step { |it| it.nth_item(n) } unless closed?
+      r = @cell.v
+      return DONE if r.void?
+      x, over = along(r.begin, n)
+      start, spent = along(x, 1)
+      @cell.v = over || spent ? SpentRange.new(start, r.end) : start..r.end
+      !over && (x <=> r.end) <= 0 ? x : DONE
+    end
+
+    def nth_back_item(n)
+      return step { |it| it.nth_back_item(n) } unless closed?
+      r = @cell.v
+      return DONE if r.void?
+      x, over = along(r.end, -n)
+      stop, spent = along(x, -1)
+      @cell.v = over || spent ? SpentRange.new(r.begin, stop) : r.begin..stop
+      !over && (x <=> r.begin) >= 0 ? x : DONE
+    end
+
+    # The one that is n steps further, and whether that was too far.
+    def along(x, n)
+      if x.is_a?(::Integer)
+        all = INT_RANGES[@type]
+        x += n
+        return all.cover?(x) ? [x, false] : [(x - all.begin) % (all.end - all.begin + 1) + all.begin, true]
+      end
+      i = x.ord
+      i = (i < 0xD800 ? i : i - 0x800) + n
+      return [n < 0 ? :"\0" : :"\u{10FFFF}", true] unless i.between?(0, 0x10F7FF)
+      [[i < 0xD800 ? i : i + 0x800].pack("U").to_sym, false]
+    end
+
+    def try_each
+      return super unless closed?
+      r = @cell.v
+      return if r.void?
+      while (r.begin <=> r.end) < 0
+        x = r.begin
+        @cell.v = r = along(x, 1)[0]..r.end
+        yield x
+      end
+      @cell.v = SpentRange.new(r.begin, r.end)
+      yield r.begin
+    end
+
+    def back_each
+      return super unless closed?
+      r = @cell.v
+      return if r.void?
+      while (r.begin <=> r.end) < 0
+        x = r.end
+        @cell.v = r = r.begin..along(x, -1)[0]
+        yield x
+      end
+      @cell.v = SpentRange.new(r.begin, r.end)
+      yield r.begin
     end
   end
 
@@ -1819,13 +1886,14 @@ module Rust
     module Proxy
       %i[pull pull_back hint left trusted? indexed? rest_array into_slice release remainder].each { |m| define_method(m) { @it.public_send(m) } }
       %i[nth_item nth_back_item].each { |m| define_method(m) { |n| @it.public_send(m, n) } }
-      %i[each fold_each next_if next_if_map next_if_map_mut next_if_map_mut_ref].each { |m| define_method(m) { |&f| @it.public_send(m, &f) } }
+      %i[each fold_each try_each back_each next_if next_if_map next_if_map_mut next_if_map_mut_ref].each { |m| define_method(m) { |&f| @it.public_send(m, &f) } }
       %i[peek peek_mut peek_mut_ref look].each { |m| define_method(m) { @it.public_send(m) } }
       def replace(other) = (@it = other.dup; self)
       def dup = clone
     end
 
     include Proxy
+    def fold_each(&) = @it.try_each(&)
     def release = nil
   end
 
@@ -1834,6 +1902,7 @@ module Rust
     def hint = @counted ? @it.hint : [0, nil]
     def trusted? = false
     def indexed? = false
+    def fold_each(&) = @it.fold_each(&)
     def release = @it.release
   end
 
@@ -1852,6 +1921,16 @@ module Rust
       f = @f
       @it.fold_each { |x| yield f.call(x) }
     end
+
+    def try_each
+      f = @f
+      @it.try_each { |x| yield f.call(x) }
+    end
+
+    def back_each
+      f = @f
+      @it.back_each { |x| yield f.call(x) }
+    end
   end
 
   class Cloned < Map
@@ -1868,49 +1947,40 @@ module Rust
     def pull = @it.pull.tap { |x| @f.call(x) unless DONE.equal?(x) }
     def pull_back = @it.pull_back.tap { |x| @f.call(x) unless DONE.equal?(x) }
     def fold_each = @it.fold_each { |x| @f.call(x); yield x }
+    def try_each = @it.try_each { |x| @f.call(x); yield x }
+    def back_each = @it.back_each { |x| @f.call(x); yield x }
   end
 
   class Filter < Adapter
     def hint = [0, @it.hint[1]]
 
-    def pull
-      until DONE.equal?(x = @it.pull) || @f.call(x)
-        toss(x)
-      end
-      x
-    end
-
-    def pull_back
-      until DONE.equal?(x = @it.pull_back) || @f.call(x)
-        toss(x)
-      end
-      x
-    end
+    def pull = try_each { |x| return x }.then { DONE }
+    def pull_back = back_each { |x| return x }.then { DONE }
 
     def fold_each
       f = @f
       @it.fold_each { |x| f.call(x) ? yield(x) : toss(x) }
+    end
+
+    def try_each
+      f = @f
+      @it.try_each { |x| f.call(x) ? yield(x) : toss(x) }
+    end
+
+    def back_each
+      f = @f
+      @it.back_each { |x| f.call(x) ? yield(x) : toss(x) }
     end
   end
 
   class FilterMap < Adapter
     def hint = [0, @it.hint[1]]
 
-    def pull
-      until DONE.equal?(x = @it.pull)
-        r = @f.call(x)
-        return r.unwrap if r.some?
-      end
-      x
-    end
-
-    def pull_back
-      until DONE.equal?(x = @it.pull_back)
-        r = @f.call(x)
-        return r.unwrap if r.some?
-      end
-      x
-    end
+    def pull = try_each { |x| return x }.then { DONE }
+    def pull_back = back_each { |x| return x }.then { DONE }
+    def fold_each = @it.fold_each { |x| yield x.unwrap if (x = @f.call(x)).some? }
+    def try_each = @it.try_each { |x| yield x.unwrap if (x = @f.call(x)).some? }
+    def back_each = @it.back_each { |x| yield x.unwrap if (x = @f.call(x)).some? }
   end
 
   class Flatten < Adapter
@@ -1968,6 +2038,17 @@ module Rust
 
     def trusted? = @each && @it.trusted?
     def release = (@front&.release; @rear&.release; @it.release)
+    def fold_each(&) = through(:fold_each, &)
+    def try_each(&) = through(:try_each, &)
+
+    def through(how, &)
+      @front&.public_send(how, &)
+      @it.public_send(how) { |x| (@front = outer(x)).public_send(how, &) } unless @over
+      @front = nil
+      @over = true
+      @rear&.public_send(how, &)
+      @rear = nil
+    end
   end
 
   class Enumerate < Adapter
@@ -1988,6 +2069,12 @@ module Rust
 
     def each = @it.each { |x| yield Tuple[(@n += 1) - 1, x] }
     def fold_each = @it.fold_each { |x| yield Tuple[(@n += 1) - 1, x] }
+    def try_each = @it.try_each { |x| yield Tuple[(@n += 1) - 1, x] }
+
+    def back_each
+      n = @n + @it.left
+      @it.back_each { |x| yield Tuple[n -= 1, x] }
+    end
   end
 
   class Zip < Iter
@@ -2024,10 +2111,10 @@ module Rust
       [a < b ? a : b, m && n ? [m, n].min : m || n]
     end
 
-    # Over two slices std counts first, so the longer one is not asked for an item too many.
+    # Where std trusts the lengths it counts first, so the longer one is not asked for an item too many.
     def fold_each(&f)
-      return each(&f) unless @indexed
-      hint[0].times { yield Tuple[@a.pull, @b.pull] }
+      return each(&f) unless (@indexed || trusted?) && (n = hint[1])
+      n.times { yield Tuple[@a.pull, @b.pull] }
     end
   end
 
@@ -2038,12 +2125,25 @@ module Rust
     def nth_back_item(n) = @it.nth_item(n)
     def trusted? = @it.trusted?
     def left = @it.left
+    def fold_each(&) = @it.back_each(&)
+    def try_each(&) = @it.back_each(&)
+    def back_each(&) = @it.try_each(&)
   end
 
   class Take < Adapter
     def initialize(it, n) = (@it, @n = it, n)
     def pull = @n > 0 ? (@n -= 1; @it.pull) : DONE
     def trusted? = @it.trusted?
+    def fold_each(&) = try_each(&)
+
+    def try_each
+      return if @n == 0
+      @it.try_each do |x|
+        @n -= 1
+        yield x
+        break if @n == 0
+      end
+    end
 
     def nth_item(n)
       return (@n -= n + 1; @it.nth_item(n)) if @n > n
@@ -2081,13 +2181,15 @@ module Rust
       DONE
     end
 
-    def fold_each(&)
-      if @n > 0
-        k, @n = @n, 0
-        return if DONE.equal?(x = @it.nth_item(k - 1))
-        toss(x)
-      end
-      @it.fold_each(&)
+    def fold_each(&) = skipped && @it.fold_each(&)
+    def try_each(&) = skipped && @it.try_each(&)
+
+    def skipped
+      return true if @n == 0
+      k, @n = @n, 0
+      return false if DONE.equal?(x = @it.nth_item(k - 1))
+      toss(x)
+      true
     end
   end
 
@@ -2156,6 +2258,18 @@ module Rust
       @a = nil
       @b&.fold_each(&)
     end
+
+    def try_each(&)
+      @a&.try_each(&)
+      @a = nil
+      @b&.try_each(&)
+    end
+
+    def back_each(&)
+      @b&.back_each(&)
+      @b = nil
+      @a&.back_each(&)
+    end
   end
 
   class Cycle < Iter
@@ -2197,12 +2311,14 @@ module Rust
       DONE.equal?(x = @it.pull_back) ? pull : x
     end
 
-    def each(&)
-      if @peeked
-        return if DONE.equal?(x = pull)
-        yield x
+    %i[each fold_each try_each].each do |how|
+      define_method(how) do |&f|
+        if @peeked
+          next if DONE.equal?(x = pull)
+          f.call(x)
+        end
+        @it.public_send(how, &f)
       end
-      @it.each(&)
     end
 
     def nth_item(n)
@@ -2275,6 +2391,9 @@ module Rust
     def hint = @it ? @it.hint : [0, 0]
     def trusted? = @it.nil? || @it.trusted?
     def release = @it&.release
+    def fold_each(&) = (@it&.fold_each(&); @it = nil)
+    def try_each(&) = (@it&.try_each(&); @it = nil)
+    def back_each(&) = (@it&.back_each(&); @it = nil)
   end
 
   class TakeWhile < Adapter
@@ -2287,18 +2406,44 @@ module Rust
       toss(x)
       DONE
     end
+
+    def fold_each(&) = try_each(&)
+
+    def try_each
+      @over || @it.try_each do |x|
+        next yield(x) if @f.call(x)
+        @over = true
+        toss(x)
+        break
+      end
+    end
   end
 
   class SkipWhile < Adapter
     def hint = [0, @it.hint[1]]
 
     def pull
-      return @it.pull if @started
-      until DONE.equal?(x = @it.pull) || !@f.call(x)
-        toss(x)
+      from_start { |x| return x }
+      DONE
+    end
+
+    def from_start
+      @it.try_each do |x|
+        next toss(x) if !@started && @f.call(x)
+        @started = true
+        yield x
       end
-      @started = true unless DONE.equal?(x)
-      x
+    end
+
+    def fold_each(&) = after(:fold_each, &)
+    def try_each(&) = after(:try_each, &)
+
+    def after(how, &)
+      unless @started
+        return if DONE.equal?(x = pull)
+        yield x
+      end
+      @it.public_send(how, &)
     end
   end
 
@@ -2314,6 +2459,8 @@ module Rust
     def hint = [0, @it.hint[1]]
     def pull = DONE.equal?(x = @it.pull) ? x : ask(x).unwrap_or(DONE)
     def ask(x) = @state ? @f.call(@by_cell ? @state : @state.v, x) : @f.call(x)
+    def fold_each(&) = try_each(&)
+    def try_each = @it.try_each { |x| (x = ask(x)).some? ? yield(x.unwrap) : break }
     def fork = (super; @state &&= @state.deep_dup)
   end
 
@@ -2322,12 +2469,15 @@ module Rust
     attr_reader :failed
     def hint = [0, @failed ? 0 : @it.hint[1]]
 
-    def pull
-      x = @it.pull
-      return x if DONE.equal?(x)
-      return x.unwrap if x.is_a?(@f)
-      @failed = x
-      DONE
+    def pull = try_each { |x| return x }.then { DONE }
+    def each(&) = try_each(&)
+    def fold_each(&) = try_each(&)
+
+    def try_each
+      @it.try_each do |x|
+        next yield(x.unwrap) if x.is_a?(@f)
+        break @failed = x
+      end
     end
   end
 
@@ -3199,9 +3349,10 @@ module Rust
       when Hash, BTreeMap, HashTable then x.to_a.each_with_object(debug_map) { |(k, v), m| m.entry(k, v) }.close
       when Set, BTreeSet, HashTableSet then x.to_a.each_with_object(debug_set) { |v, l| l.entry(v) }.close
       when ::Range, Span
-        debug(x.begin) unless x.begin.nil?
+        debug(x.start) unless x.start.nil?
         put(x.exclude_end? || x.end.nil? ? ".." : "..=")
         debug(x.end) unless x.end.nil?
+        put(" (exhausted)") if x.is_a?(SpentRange)
       when Arguments then x.write_to(self)
       when Proc then radix(x.object_id, 16, "0x")
       else
@@ -4549,10 +4700,44 @@ module Rust
 
     # Capacity means nothing to Ruby. In programs that ask for it, runtime/growth.rb takes over.
     # This much is for std::io, whose reads are as big as the buffer has room.
-    def with_capacity(x, _) = x
+    # Its limits are the same everywhere, though: `size` is that of an item.
+    def with_capacity(x, n, size)
+      x.is_a?(::Hash) || x.is_a?(::Set) ? fits_table(n, size) : fits(n, size)
+      x
+    end
 
-    def reserve(x, n)
-      raise Panic, "capacity overflow" if n >= 1 << 63
+    def fits(n, size)
+      raise Panic, "capacity overflow" if n * size >= 1 << 63
+      no_memory(n * size) if n * size >= 1 << 47
+      n
+    end
+
+    def fits_table(n, size)
+      return n if n < 1 << 28
+      buckets = HashTable.buckets_for(n)
+      raise Panic, "Hash table capacity overflow" if n >= 1 << 61 || buckets * (size + 1) + 32 >= 1 << 63
+      no_memory(buckets * (size + 1)) if buckets * size >= 1 << 47
+      n
+    end
+
+    def no_memory(bytes)
+      $stdout.flush
+      warn "memory allocation of #{bytes} bytes failed"
+      Signal.trap(:ABRT, "SYSTEM_DEFAULT")
+      Process.kill(:ABRT, $$)
+      sleep
+    end
+
+    def table?(x) = x.is_a?(::Hash) || x.is_a?(::Set) || x.is_a?(HashTable) || x.is_a?(HashTableSet)
+
+    def reserve(x, n, size, *)
+      if table?(x)
+        fits_table(x.size + n, size)
+        x.reserve(n) if x.is_a?(HashTable) || x.is_a?(HashTableSet)
+        return
+      end
+      raise Panic, "capacity overflow" if n >= 1 << 64 - x.size.bit_length && x.size + n >= 1 << 64
+      fits(x.size + n, size)
       need = x.size + n
       cap = x.instance_variable_get(:@cap) || x.size
       x.instance_variable_set(:@cap, [cap * 2, need].max) if need > cap
@@ -4565,15 +4750,22 @@ module Rust
       x.instance_variable_set(:@cap, cap)
     end
 
-    def reserve_exact(x, n) = reserve(x, n)
+    def reserve_exact(x, n, size) = reserve(x, n, size)
+    def reserve_deque(x, n, size, exact = false)
+      raise Panic, +"capacity overflow" if x.size + n >= 1 << 64
+      exact ? reserve_exact(x, n, size) : reserve(x, n, size)
+    end
+
     def shrink(_, _ = 0) = nil
     def shrunk(x) = (shrink(x); x)
     def keep(x) = x.dup
     def deque(x) = x.to_a
 
-    def try_reserve(x, n, exact = false)
-      return Err[StdError.new("TryReserveError", "memory allocation failed because the computed capacity exceeded the collection's maximum", "TryReserveError { kind: CapacityOverflow }")] if n >= 1 << 60
-      Ok[exact ? reserve_exact(x, n) : reserve(x, n)]
+    def try_reserve(x, n, size, exact = false)
+      full = x.is_a?(::String) ? x.bytesize + n : x.size + n
+      over = table?(x) ? n >= 1 << 61 || HashTable.buckets_for(full) * (size + 1) + 32 >= 1 << 63 : full * size >= 1 << 63 || full >= 1 << 64
+      return Err[StdError.new("TryReserveError", "memory allocation failed because the computed capacity exceeded the collection's maximum", "TryReserveError { kind: CapacityOverflow }")] if over
+      Ok[exact ? reserve_exact(x, n, size) : reserve(x, n, size)]
     end
 
     def range(lo, hi, open)
@@ -4779,7 +4971,13 @@ module Rust
     def to_array_view(x, n) = x.size == n ? Ok[x] : Err[TryFromSliceError[nil]]
     def to_array(x, n, slice: true) = x.size == n ? Ok[x.to_a] : Err[slice ? TryFromSliceError[nil] : x]
     def discriminant(x) = x.class.root ? [x.class.root, x.discr] : x
-    def times(x, n) = n > (1 << 62) / [x.size, 1].max ? raise(Panic, "capacity overflow") : (x * n).deep_dup
+    def times(x, n)
+      return x.dup if x.empty?
+      held = x.is_a?(::String) ? x.bytesize : x.size
+      raise Panic, +"capacity overflow" if held * n >= 1 << 64
+      fits(held * n, 1)
+      (x * n).deep_dup
+    end
     def repeat(x, n) = Array.new(n) { |i| i + 1 < n ? x.deep_dup : x }
     def array_from(n) = Array.new(n) { |i| yield(i) }
     def to_vec(x) = x.is_a?(Cow) ? to_vec(x.v) : (x.is_a?(::String) ? x.bytes : x.iter.to_a)
@@ -5431,6 +5629,7 @@ module Rust
 
     def contain?(x) = Rust.within?(self, x)
     def deep_dup = self
+    def start = self.begin
     def with_start(x) = Rust.range(x, self.end, exclude_end?)
     def with_end(x) = Rust.range(self.begin, x, exclude_end?)
     def deconstruct_keys(_) = { start: self.begin, end: self.end }
@@ -5451,6 +5650,29 @@ end
 
 class Range
   include Rust::Bounds
+end
+
+module Rust
+  # `a..=b` when that has been stepped through to the very end, or the end of its type. As an index
+  # it is the empty place behind `b`.
+  class SpentRange < ::Range
+    attr_reader :start
+    def initialize(start, stop)
+      @start = start
+      super(stop.is_a?(::Integer) ? stop + 1 : stop, stop)
+    end
+
+    def void? = true
+    def iter(*) = Iter.empty
+    def contain?(x) = Rust.within?(@start...self.end, x)
+    def ==(o) = o.is_a?(SpentRange) && start == o.start && self.end == o.end
+    alias eql? ==
+    def hash = [start, self.end].hash
+    def with_start(x) = SpentRange.new(x, self.end)
+    def with_end(x) = SpentRange.new(start, x)
+    def start_bound = Bound::Included[start]
+    def end_bound = Bound::Excluded[self.end]
+  end
 end
 
 class TrueClass
@@ -5562,7 +5784,7 @@ class Array
   def fill_by = map! { yield }
   def copy_within(range, to) = slice_at(range).each_with_index { |x, i| set(to + i, x) }
   def swap_with_slice(o) = (mine = to_a.dup; replace(o.to_a.dup); o.replace(mine))
-  def resize_by(n) = n < size ? truncate(n) : (push(yield) while size < n)
+  def resize_by(n) = n < size ? truncate(n) : (Rust.fits(n, 8); push(yield) while size < n)
   def pop_if = !empty? && yield(self[-1]) ? pop_opt : None
   def pop_if_ref = !empty? && yield(ref_at(size - 1)) ? pop_opt : None
   def retain_mut(&) = select!(&)
@@ -5629,7 +5851,7 @@ class Array
   end
 
   def fill_with(x) = map!.with_index(1) { |_, i| i < size ? x.deep_dup : x }
-  def resize(n, x) = n < size ? truncate(n) : (push(size + 1 < n ? x.deep_dup : x) while size < n)
+  def resize(n, x) = n < size ? truncate(n) : (Rust.fits(n, 8); push(size + 1 < n ? x.deep_dup : x) while size < n)
 
   def swap(i, j)
     oob!(i) if i >= size

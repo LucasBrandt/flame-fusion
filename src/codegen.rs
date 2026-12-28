@@ -70,6 +70,9 @@ pub struct Gen {
     pub globals: HashSet<String>,
     pub recursive: bool,
     pub asks_capacity: bool,
+    pub huge: bool,  // the program has ways to come by numbers no collection has room for
+    pub modest: bool, // what the next `with_capacity` asks for is nothing special
+    pub leaps: bool, // the program skips items without looking at them
     asks_panic: bool, // the program can find out what a panic says
     filling: Option<Callee>, // whose template `fill` is working on
     pub crate_name: String,
@@ -198,6 +201,20 @@ fn payload(t: &Ty) -> Vec<Ty> {
 
 const BORROWS: [&str; 6] = ["borrow", "borrow_mut", "try_borrow", "try_borrow_mut", "with_borrow", "with_borrow_mut"];
 
+// A `size_hint` nobody notices being called: it only reads what is there. Anything else is called
+// exactly when std would, which is when a collection makes room.
+fn just_looks(b: &Block) -> bool {
+    let mut plain = true;
+    walk_block(b, &mut |e| match &e.kind {
+        ExprKind::Path(p) => plain = plain && p.segs[p.segs.len() - 1] != "MAX",
+        ExprKind::Field(_, _) | ExprKind::Tuple(_) | ExprKind::Int(_, _) | ExprKind::Block(_) => {}
+        ExprKind::Call(f, _) => plain = plain && matches!(&f.kind, ExprKind::Path(p) if p.segs[p.segs.len() - 1] == "Some"),
+        ExprKind::Method(x, m, _, _) => plain = plain && ["len", "size_hint"].contains(&m.as_str()) && !matches!(&x.kind, ExprKind::Path(p) if p.segs[0] == "self"),
+        _ => plain = false,
+    });
+    plain
+}
+
 // What a program calls if it can tell how much room a Vec has.
 const GROWN: [&str; 8] =
     ["capacity", "as_slices", "as_mut_slices", "from_raw_parts", "into_raw_parts", "from_parts", "into_parts", "spare_capacity_mut"];
@@ -256,8 +273,12 @@ impl Gen {
             bodies.push((f.name.clone(), f.body.clone().unwrap_or(empty.clone()), f.line));
         }
         let mut droppers = Vec::new();
+        let mut hints = false;
         for im in &p.impls {
             let of = im.trait_ty.as_ref().map(con_name).unwrap_or_default();
+            if of == "Iterator" && !is_lib_line(im.line) {
+                hints = hints || im.fns.iter().any(|f| f.name == "size_hint" && f.body.as_ref().map(|b| !just_looks(b)).unwrap_or(false));
+            }
             if of == "Ord" || of == "PartialOrd" {
                 self.note_order(&con_name(&im.self_ty), &of, &im.fns);
             }
@@ -278,12 +299,18 @@ impl Gen {
         // std's own functions neither count references nor recurse, so only the program matters.
         let mut calls: HashMap<String, HashSet<String>> = HashMap::new();
         let mut words: HashSet<String> = HashSet::new();
+        let mut huge = false;
         for (name, b, _) in bodies.iter().filter(|(_, _, line)| !is_lib_line(*line)) {
             let mut seen: HashSet<String> = HashSet::new();
             walk_block(b, &mut |e| match &e.kind {
                 ExprKind::Method(_, m, _, _) => {
                     seen.insert(m.clone());
                 }
+                ExprKind::Int(n, _) => huge = huge || n.len() > 10,
+                ExprKind::Unary(op, x) => huge = huge || op == "!" && !matches!(&x.kind, ExprKind::Method(_, _, _, _) | ExprKind::Call(_, _) | ExprKind::Path(_) | ExprKind::Field(_, _) | ExprKind::Macro(_, _)),
+                ExprKind::Cast(x, t) => huge = huge || int_bits(&con_name(t)) > 32 && !matches!(&x.kind, ExprKind::Int(_, _) | ExprKind::Method(_, _, _, _)),
+                ExprKind::Binary(op, _, _) => huge = huge || op == "<<",
+                ExprKind::Assign(op, _, x) => huge = huge || op == "*=" || op == "<<=" || op == "=" && matches!(&x.kind, ExprKind::Binary(o, _, _) if o == "*"),
                 ExprKind::Path(path) => {
                     words.extend(path.canon.iter().filter(|s| is_lib(s)).cloned());
                     let last = &path.canon[path.canon.len() - 1];
@@ -318,7 +345,9 @@ impl Gen {
         self.counts = ["unwrap_or_clone", "increment_strong_count", "decrement_strong_count", "from_raw", "downgrade", "strong_count", "try_unwrap", "make_mut", "get_mut", "into_inner"].iter().any(|w| words.contains(*w));
         self.asks_error = ["downcast_ref", "downcast_mut", "downcast", "is"].iter().any(|w| words.contains(*w));
         self.asks_size = words.contains("size_hint") || words.contains("capacity");
-        self.asks_capacity = GROWN.iter().any(|w| words.contains(*w));
+        self.asks_capacity = hints || GROWN.iter().any(|w| words.contains(*w));
+        self.huge = huge || words.iter().any(|w| ["MAX", "MIN", "pow", "parse", "finish", "from_str", "from_str_radix", "to_bits", "reverse_bits", "swap_bytes"].contains(&w.as_str()) || w.starts_with("wrapping_") || w.starts_with("overflowing_") || w.starts_with("rotate_") || w.starts_with("from_ne_") || w.starts_with("from_le_") || w.starts_with("from_be_"));
+        self.leaps = ["nth", "skip", "step_by", "advance_by"].iter().any(|w| words.contains(*w));
         self.asks_panic = self.test || self.locates || ["catch_unwind", "set_hook", "take_hook", "panic_any", "join"].iter().any(|w| words.contains(*w));
         self.any_drop = drops || self.counts || channel;
         let guards = ["peek_mut", "borrow", "borrow_mut", "try_borrow", "try_borrow_mut", "lock", "try_lock", "read", "write", "wait", "call_once", "call_once_force"];
@@ -1794,20 +1823,16 @@ impl Gen {
         format!("{}.iter{}", atom(s), self.limit(&atom(s), &strip(t)))
     }
 
-    // `(250u8..).iter` has to panic after 254. Wider types only matter if they start far up.
+    // `(250u8..).iter` has to panic after 254. Nobody counts from a small number to the end of a wider
+    // type, but `nth` and its like may jump there.
     fn limit(&self, s: &str, t: &Ty) -> String {
         let n = if con_name(t) == "RangeFrom" { con_name(&payload(t)[0]) } else { String::new() };
         if !is_int(&n) || self.unchecked {
             return String::new();
         }
-        let digits = s.split(|c: char| !c.is_ascii_digit()).map(|d| d.len()).max().unwrap_or(0);
-        let small = s.len() < 14 && s.starts_with('(') && s[1..].starts_with(|c: char| c.is_ascii_digit());
-        let near = match n.as_str() {
-            "u8" | "i8" | "u16" | "i16" => true,
-            "u32" | "i32" => !small,
-            _ => digits > 9,
-        };
-        if near { format!("(:{})", n) } else { String::new() }
+        let digits = s.strip_prefix('(').and_then(|s| s.strip_suffix("..)")).unwrap_or("");
+        let small = !digits.is_empty() && digits.len() < 9 && digits.chars().all(|c| c.is_ascii_digit());
+        if small && int_bits(&n) > 16 && !self.leaps { String::new() } else { format!("(:{})", n) }
     }
 
     // A by-value use. Copies are copied; anything that will be dropped is moved for real.
@@ -3301,23 +3326,33 @@ impl Gen {
                 if items.is_empty() { "nil".to_string() } else { format!("Tuple[{}]", self.vals(items).join(", ")) }
             }
             ExprKind::Array(items, _) => format!("[{}]", self.vals(items).join(", ")),
-            ExprKind::Repeat(x, n, _) => {
-                let v = self.val(x);
-                let n = self.rv(n);
+            ExprKind::Repeat(x, n, is_vec) => {
+                let mut v = self.val(x);
+                let mut first = String::new();
+                if !self.repeatable(n) && !matches!(&x.kind, ExprKind::Int(_, _) | ExprKind::Float(_) | ExprKind::Str(_) | ExprKind::Char(_) | ExprKind::Bool(_)) {
+                    let tmp = self.temp();
+                    first = format!("{} = {}; ", tmp, v);
+                    v = tmp;
+                }
                 let t = self.own_ty(x);
+                let modest = !*is_vec || self.is_modest(n);
+                let mut n = self.rv(n);
+                if !modest {
+                    n = format!("Rust.fits({}, {})", n, self.bytes_of(&t).0);
+                }
                 let object = match &t {
                     Ty::Con(name, _) => !is_int(name) && !is_float(name) && !["bool", "char", "()"].contains(&name.as_str()),
                     _ => false,
                 };
                 if object {
                     if !self.needs_drop(&t) {
-                        return format!("Rust.repeat({}, {})", v, n);
+                        return in_turn(&first, format!("Rust.repeat({}, {})", v, n));
                     }
                     self.tidies = true;
                     let parts = self.drop_parts(&t).unwrap_or("true".to_string());
-                    return format!("Rust.repeat({}, {}, {})", v, n, parts);
+                    return in_turn(&first, format!("Rust.repeat({}, {}, {})", v, n, parts));
                 }
-                format!("Array.new({}, {})", n, v)
+                in_turn(&first, format!("Array.new({}, {})", n, v))
             }
             ExprKind::Struct(p, fields, base) => {
                 let t = self.own_ty(e);
@@ -3471,6 +3506,7 @@ impl Gen {
         let s = match t {
             Ty::Con(_, _) => self.val(it),
             Ty::RefMut(x) if self.cx.is_user(&n) && self.kind(x) == Kind::Value => self.val(it),
+            Ty::RefMut(inner) if self.steps_in_place(inner) => self.val(it),
             _ => self.rv(it),
         };
         if let Ty::RefMut(_) = t {
@@ -4040,17 +4076,14 @@ impl Gen {
                 let (builder, cap) = (args[args.len() - 1].clone(), if args.len() > 1 { Some(args[0].clone()) } else { None });
                 let plain = if con_name(ret) == "HashMap" { "{}" } else { "Set[]" };
                 let plain = match &cap {
-                    Some(n) if self.asks_capacity => format!("Rust.with_capacity({}, {})", plain, n),
+                    Some(n) if self.asks_capacity || !self.modest => format!("Rust.with_capacity({}, {}, {})", plain, n, self.item_size(&sig.owner, ret)),
                     _ => plain.to_string(),
                 };
                 out.push_str(&self.table(ret, Some(builder), cap).unwrap_or(plain));
                 i += 2;
             } else if c == '$' && next == 'B' {
-                let t = payload(&self.filling.as_ref().unwrap().self_ty);
-                let pair = tuple(t.iter().take(2).cloned().collect());
-                let is_map = sig.owner == "HashMap";
-                let bytes = if sig.owner == "String" { 1 } else { self.bytes_of(if is_map { &pair } else { &t[0] }).0 };
-                out.push_str(&bytes.to_string());
+                let own = self.filling.as_ref().unwrap().self_ty.clone();
+                out.push_str(&self.item_size(&sig.owner, &own).to_string());
                 i += 2;
             } else if c == '$' && next == 'E' {
                 let item = payload(&self.filling.as_ref().unwrap().self_ty).first().cloned();
@@ -4091,9 +4124,13 @@ impl Gen {
                 i += 2;
             } else if c == '$' && next == 'C' {
                 // Capacity is only worth remembering in programs that ask about it.
-                let (body, rest) = split_capacity(&sig.rb);
-                let _ = rest;
-                out.push_str(&if self.asks_capacity { format!("Rust.with_capacity({}, {})", body, args[0]) } else { body });
+                let body = split_capacity(&sig.rb).0;
+                if self.asks_capacity || !self.modest {
+                    let size = self.item_size(&sig.owner, ret);
+                    out.push_str(&format!("Rust.with_capacity({}, {}, {})", body, args[0], size));
+                } else {
+                    out.push_str(&body);
+                }
                 i = t.len();
             } else if c == '$' && next == 'R' {
                 out.push_str(&con_name(payload(ret).first().unwrap_or(ret)));
@@ -4390,6 +4427,34 @@ impl Gen {
     }
 
     // Size and alignment, for capacities: how far a Vec grows depends on them.
+    // How many bytes one item of this collection takes.
+    fn item_size(&mut self, owner: &str, t: &Ty) -> usize {
+        let items = payload(t);
+        match owner {
+            "HashMap" => self.bytes_of(&tuple(items.iter().take(2).cloned().collect())).0,
+            "Vec" | "VecDeque" | "BinaryHeap" | "HashSet" => self.bytes_of(&items[0]).0,
+            _ => 1,
+        }
+    }
+
+    // A number of items that needs no second look: it has no side effects, and memory would run out
+    // long before it got too big.
+    fn is_modest(&self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Int(n, _) => n.len() < 10,
+            ExprKind::Path(_) => !self.huge,
+            ExprKind::Field(b, _) => !self.huge && self.repeatable(b),
+            ExprKind::Method(b, name, _, args) => name == "len" && args.is_empty() && self.repeatable(b),
+            ExprKind::Binary(op, a, b) => match op.as_str() {
+                "+" | "*" => self.is_modest(a) && self.is_modest(b),
+                "/" | "%" => self.is_modest(a) && matches!(&b.kind, ExprKind::Int(n, _) if n != "0"),
+                _ => false,
+            },
+            ExprKind::Cast(a, _) => self.is_modest(a) && !is_signed(&con_name(&self.own_ty(a))) && !is_float(&con_name(&self.own_ty(a))),
+            _ => false,
+        }
+    }
+
     fn bytes_of(&mut self, t: &Ty) -> (usize, usize) {
         match self.cx.layout_of(t) {
             Ok(l) => (l.size, l.align),
@@ -4465,7 +4530,10 @@ impl Gen {
                             self.with_block(&c, "", args, &out)
                         } else {
                             let vals = self.vals(args);
-                            self.static_call(&c, &vals, &out, e.line)
+                            self.modest = !args.is_empty() && self.is_modest(&args[0]);
+                            let made = self.static_call(&c, &vals, &out, e.line);
+                            self.modest = false;
+                            made
                         };
                         return if sig.user { made } else { self.owning(made, &out) };
                     }
@@ -4504,9 +4572,8 @@ impl Gen {
 
     fn iter_cell(&self, cell: &str, t: &Ty) -> String {
         let t = self.cx.full(t);
-        let limit = self.limit("(0..)", &t);
-        if !limit.is_empty() {
-            return format!("Rust.range_iter({}, {})", cell, strip_parens(&limit));
+        if (con_name(&t) == "RangeInclusive" || con_name(&t) == "RangeFrom" && !self.unchecked) && is_int(&con_name(&payload(&t)[0])) {
+            return format!("Rust.range_iter({}, :{})", cell, con_name(&payload(&t)[0]));
         }
         format!("Rust.{}({})", if is_range(&t) { "range_iter" } else { "iter_cell" }, cell)
     }
@@ -4911,7 +4978,14 @@ impl Gen {
             "extend" if self.asks_capacity && ["Vec", "VecDeque", "String", "HashMap", "HashSet"].contains(&sig.owner.as_str()) => {
                 let item = self.cx.item_of(&self.ty(&args[0])).map(|t| con_name(&self.cx.full(&t))).unwrap_or_default();
                 let items = self.val(&args[0]);
-                let kind = if sig.owner == "String" && item == "char" { ", :chars" } else if sig.owner == "VecDeque" { ", :deque" } else { "" };
+                let kind = match sig.owner.as_str() {
+                    "String" if item == "char" => ", :chars".to_string(),
+                    "Vec" | "VecDeque" => {
+                        let size = self.bytes_of(&payload(&recv_ty)[0]).0;
+                        format!(", {}, {}", if sig.owner == "Vec" { ":vec" } else { ":deque" }, size)
+                    }
+                    _ => String::new(),
+                };
                 return format!("Rust.extend({}, {}{})", r, items, kind);
             }
             "into_iter" if self.asks_capacity && sig.owner == "Vec" && con_name(&recv_ty) == "Vec" && sig.self_kind == SelfKind::Value => {
@@ -5233,9 +5307,17 @@ impl Gen {
     fn collector(&mut self, t: &Ty, line: usize) -> String {
         if let Ty::Con(n, args) = t {
             let s = match n.as_str() {
-                "Vec" | "VecDeque" | "BinaryHeap" if self.asks_capacity => {
-                    let (size, align) = self.bytes_of(&args[0]);
-                    return format!("{}({}, {})", if n == "BinaryHeap" { "to_heap_of" } else { "to_vec" }, size, align);
+                "Vec" | "VecDeque" | "BinaryHeap" | "Rc" | "BTreeSet" | "BTreeMap" if self.asks_capacity => {
+                    let item = if n == "BTreeMap" { tuple(args.clone()) } else if n == "Rc" { payload(&args[0])[0].clone() } else { args[0].clone() };
+                    let (size, align) = self.bytes_of(&item);
+                    let how = match n.as_str() {
+                        "BinaryHeap" => "to_heap_of",
+                        "Rc" => "to_rc_of",
+                        "BTreeSet" => "to_btree_set_of",
+                        "BTreeMap" => "to_btree_map_of",
+                        _ => "to_vec",
+                    };
+                    return format!("{}({}, {})", how, size, align);
                 }
                 "Vec" | "VecDeque" | "LinkedList" => "to_a",
                 "HashMap" | "HashSet" => match self.table(t, None, None) {
@@ -5400,6 +5482,10 @@ fn strip_ref(t: &Ty) -> Ty {
 }
 
 // "$C([], $1)" -> "[]"
+fn in_turn(first: &str, then: String) -> String {
+    if first.is_empty() { then } else { format!("({}{})", first, then) }
+}
+
 fn split_capacity(rb: &str) -> (String, String) {
     let inner = &rb[3..rb.len() - 1];
     let at = inner.rfind(", $1").unwrap();
