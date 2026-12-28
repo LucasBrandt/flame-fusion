@@ -1,6 +1,6 @@
 // The type checker. Bodies are only ever checked with concrete types: a generic function is
 // checked once per instantiation, so there are no type parameters left to reason about.
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -135,9 +135,10 @@ pub struct Cx {
     pub const_fns: HashMap<String, Rc<FnDef>>, // for the lengths of arrays
     pub lengths: Vec<Expr>,
     pub fmt_scopes: HashMap<usize, Vec<String>>,
-    pub homes: HashMap<String, String>,
+    pub homes: crate::typename::Homes,
     fmt_bounds: Vec<(Ty, String)>, // `T: Display` in the function at hand
     pub low: bool, // see `peel`
+    lenient: Cell<bool>, // an impl for Box<T> will do for a T
     pub user_types: HashSet<String>,
     pub std_traits: HashSet<String>,
     pub types: Vec<Ty>,
@@ -188,6 +189,8 @@ pub fn is_float(name: &str) -> bool {
 fn unmark(t: &Ty) -> Option<Ty> {
     match t {
         Ty::Con(n, args) if n == "Box" || n == "dynfn" || n == "fnitem" || n == "closure" => Some(args[0].clone()),
+        Ty::Con(n, args) if n == "Arc" => Some(con1("Rc", args[0].clone())),
+        Ty::Con(n, args) if n == "ArcWeak" => Some(con1("Weak", args[0].clone())),
         _ => None,
     }
 }
@@ -242,7 +245,41 @@ pub fn key_of(t: &Ty) -> String {
         Ty::Ref(t) => format!("&{}", key_of(t)),
         Ty::RefMut(t) => format!("&mut {}", key_of(t)),
         Ty::Param(n) if n != "Self" => "*".to_string(),
+        Ty::Con(n, _) if is_own(t) => n.clone(),
         other => con_name(other),
+    }
+}
+
+// Box and Arc: marks that make a type of its own, which can have impls that what is in it, or an
+// Rc, does not. Everything else about them is what is underneath.
+pub fn is_own(t: &Ty) -> bool {
+    matches!(t, Ty::Con(n, _) if n == "Box" || n == "Arc" || n == "ArcWeak")
+}
+
+fn is_arc(t: &Ty) -> bool {
+    is_own(t) && !is_mark(t, "Box")
+}
+
+// What is in a Box; the Rc that an Arc amounts to.
+pub fn peel_one(t: &Ty) -> Ty {
+    unmark(t).unwrap_or(t.clone())
+}
+
+// Where std.rsi says Rc, for an Arc.
+fn arced(t: &Ty) -> Ty {
+    match t {
+        Ty::Con(n, args) => {
+            let name = match n.as_str() {
+                "Rc" => "Arc",
+                "Weak" => "ArcWeak",
+                _ => n,
+            };
+            Ty::Con(name.to_string(), args.iter().map(|a| arced(a)).collect())
+        }
+        Ty::Ref(x) => ref_to(arced(x)),
+        Ty::RefMut(x) => mut_to(arced(x)),
+        Ty::Fn(args, r) => Ty::Fn(args.iter().map(|a| arced(a)).collect(), Box::new(arced(r))),
+        other => other.clone(),
     }
 }
 
@@ -469,7 +506,7 @@ impl Cx {
             bounds: self.lower_bounds(&all),
             self_kind: f.self_kind,
             self_ty: self.env["Self"].clone(),
-            recv: f.self_ty.as_ref().map(|t| self.lower(t)),
+            recv: f.self_ty.as_ref().map(|t| self.lower(t)).filter(|t| !is_mark(t, "Box")),
             params: f.params.iter().map(|p| self.lower(p.ty.as_ref().unwrap())).collect(),
             never: f.ret == Ty::Param("!".to_string()),
             ret: if f.is_async { con1("Future", ret) } else { ret },
@@ -912,6 +949,17 @@ impl Cx {
     pub fn matches(&self, p: &Ty, t: &Ty, map: &mut HashMap<String, Ty>) -> bool {
         let exact = self.raw(t);
         let t = self.shallow(t);
+        if is_own(p) {
+            // Only a Box is a Box; but where inference has lost sight of one, it says so.
+            return match (p, &exact) {
+                (Ty::Con(n, x), Ty::Con(m, y)) if n == m && is_own(&exact) => self.matches(&x[0], &y[0], map),
+                (_, Ty::Var(_)) => true,
+                _ => self.lenient.get() && self.matches(&peel_one(p), &t, map),
+            };
+        }
+        if is_own(&exact) && !self.lenient.get() && matches!(p, Ty::Con(_, _)) {
+            return false;
+        }
         if let Some(p) = unmark(p) {
             return self.matches(&p, &t, map);
         }
@@ -919,7 +967,7 @@ impl Cx {
             (Ty::Param(n), _) => {
                 if let Some(old) = map.get(n) {
                     let old = old.clone();
-                    return old == t || (old != *p && self.matches(&old, &t, map));
+                    return old == exact || (old != *p && self.matches(&old, &exact, map));
                 }
                 map.insert(n.clone(), exact);
                 true
@@ -941,8 +989,7 @@ impl Cx {
                         return false;
                     }
                 }
-                // Neither does writing to a Box<[u8]>.
-                n != "std::Cursor" || !is_con(&xs[0], "Vec") || is_slice(&xs[0]) == is_slice(&self.shallow(&ys[0]))
+                true
             }
             // Writing to a `&mut Vec<u8>` makes it longer, writing to a `&mut [u8]` does not.
             (Ty::RefMut(a), Ty::RefMut(b)) if is_con(a, "Vec") && is_con(&self.shallow(b), "Vec") && is_slice(a) != is_slice(&self.shallow(b)) => false,
@@ -1013,7 +1060,7 @@ impl Cx {
 
     // `t` with everything known so far filled in, tags left out.
     fn resolved(&self, t: &Ty) -> Ty {
-        match self.shallow(t) {
+        match self.raw(t) {
             Ty::Con(n, args) => Ty::Con(n, args.iter().map(|a| self.resolved(a)).collect()),
             Ty::Ref(x) => ref_to(self.resolved(&x)),
             Ty::RefMut(x) => mut_to(self.resolved(&x)),
@@ -1023,6 +1070,18 @@ impl Cx {
     }
 
     fn fits_inner(&self, t: &Ty, trait_name: &str, args: &Vec<Ty>) -> bool {
+        let own = self.raw(t);
+        if is_own(&own) {
+            for i in self.impls.get(trait_name).unwrap_or(&Vec::new()) {
+                let mut map = HashMap::new();
+                let about = is_own(&i.self_ty) || matches!(i.self_ty, Ty::Param(_));
+                if about && self.matches(&i.self_ty, &own, &mut map) && (args.is_empty() || self.args_fit(trait_name, &i.args, args, &own, &mut map)) && self.bounds_hold(&i.bounds, &map) {
+                    return true;
+                }
+            }
+            // Of the program's own traits a Box has only what it was given.
+            return !self.own_trait(trait_name) && self.fits(&peel_one(&own), trait_name, args);
+        }
         let t = self.shallow(t);
         if let Ty::Var(_) = t {
             return true;
@@ -1128,6 +1187,19 @@ impl Cx {
 
     // <t as _>::name
     pub fn project(&self, t: &Ty, name: &str, of: Option<&Ty>) -> Option<Ty> {
+        let own = self.raw(t);
+        if is_own(&own) {
+            for i in self.with_assoc.get(name).unwrap_or(&Vec::new()) {
+                let mut map = HashMap::new();
+                let about = i.user && (is_own(&i.self_ty) || matches!(i.self_ty, Ty::Param(_)));
+                if about && self.matches(&i.self_ty, &own, &mut map) && self.bounds_hold(&i.bounds, &map) {
+                    let a = i.assoc.iter().find(|a| a.name == name)?;
+                    map.insert("Self".to_string(), own.clone());
+                    return Some(self.renormalize(&subst(&a.ty, &map)));
+                }
+            }
+            return self.project(&peel_one(&own), name, of);
+        }
         let t = self.shallow(t);
         match &t {
             Ty::Var(_) | Ty::Param(_) | Ty::Proj(_, _, _) => return None,
@@ -1241,6 +1313,15 @@ impl Cx {
         }
     }
 
+    // The same, but a Box or an Arc stays one.
+    pub fn own(&self, t: &Ty) -> Ty {
+        let t = self.raw(t);
+        match unmark(&t) {
+            Some(x) if !is_own(&t) => self.own(&x),
+            _ => t,
+        }
+    }
+
     // The same, but stopping at a mark.
     fn raw(&self, t: &Ty) -> Ty {
         let mut cur = t;
@@ -1275,6 +1356,12 @@ impl Cx {
     // The type with everything inference found out filled in, ready to be matched on.
     pub fn full(&self, t: &Ty) -> Ty {
         peel(&self.exact(t))
+    }
+
+    // The same, but a Box or an Arc stays one.
+    pub fn full_own(&self, t: &Ty) -> Ty {
+        let t = self.exact(t);
+        if is_own(&t) { t } else { peel(&t) }
     }
 
     // The same with its marks still on.
@@ -1764,8 +1851,37 @@ impl Cx {
         self.in_lib || !is_lib(trait_name) || self.in_scope.contains(trait_name)
     }
 
+    // What a Box or an Arc has by itself: impls for it, and for every type.
+    fn lookup_own(&self, t: &Ty, name: &str) -> Vec<usize> {
+        for key in keys_of(t) {
+            let ids = self.under(&key, name).into_iter().filter(|id| {
+                let s = &self.sigs[*id];
+                let mut map = HashMap::new();
+                s.user && !s.in_trait && self.can_call(&s.trait_name) && self.matches(&s.self_ty, t, &mut map) && self.bounds_hold(&s.bounds, &map)
+            });
+            let ids: Vec<usize> = ids.collect();
+            if !ids.is_empty() {
+                return ids;
+            }
+        }
+        for tr in self.trait_methods.get(name).unwrap_or(&Vec::new()) {
+            if self.own_trait(tr) && self.implements(t, tr) {
+                return self.under(tr, name);
+            }
+        }
+        Vec::new()
+    }
+
     // Every method called `name` that exists on exactly this type, best candidates first.
     pub fn lookup(&self, t: &Ty, name: &str) -> Vec<usize> {
+        let own = self.raw(t);
+        if is_own(&own) {
+            let ids = self.lookup_own(&own, name);
+            if !ids.is_empty() {
+                return ids;
+            }
+            return self.lookup(&peel_one(&own), name);
+        }
         let t = self.shallow(t);
         let mut key = key_of(&t);
         if let Ty::Var(v) = &t {
@@ -1880,15 +1996,17 @@ impl Cx {
         if ids.len() == 1 || args.is_empty() {
             return ids[0];
         }
-        let arg = self.shallow(&args[0]);
-        for id in ids {
-            let s = &self.sigs[*id];
-            let mut map = HashMap::new();
-            self.matches(&s.self_ty, on, &mut map); // `T` may be settled by the type already
-            if !s.params.is_empty() && self.matches(&s.params[0], &arg, &mut map) {
-                return *id;
+        for arg in [self.own(&args[0]), self.shallow(&args[0])] {
+            for id in ids {
+                let s = &self.sigs[*id];
+                let mut map = HashMap::new();
+                self.matches(&s.self_ty, on, &mut map); // `T` may be settled by the type already
+                if !s.params.is_empty() && self.matches(&s.params[0], &arg, &mut map) {
+                    return *id;
+                }
             }
         }
+        let arg = self.shallow(&args[0]);
         let want = con_name(&self.full(&arg));
         for id in ids {
             let s = &self.sigs[*id];
@@ -1916,6 +2034,11 @@ impl Cx {
         }
         self.solve_pending();
         Some(self.close(&inst.callee))
+    }
+
+    // A trait of the program's own. Std's are implemented for every Box, as far as they go.
+    pub fn own_trait(&self, name: &str) -> bool {
+        self.is_user_trait(name) && !is_lib(name)
     }
 
     pub fn is_user_trait(&self, name: &str) -> bool {
@@ -1949,6 +2072,12 @@ impl Cx {
     // Like lookup, but keeps every candidate: impls first, then trait defaults.
     fn lookup_all(&self, t: &Ty, name: &str) -> Vec<usize> {
         let mut out = Vec::new();
+        let own = self.raw(t);
+        if is_own(&own) {
+            out = self.lookup_own(&own, name);
+            out.extend(self.lookup_all(&peel_one(&own), name));
+            return out;
+        }
         for key in keys_of(t) {
             for id in self.under(&key, name) {
                 let s = &self.sigs[id];
@@ -1969,9 +2098,12 @@ impl Cx {
     }
 
     pub fn close(&self, c: &Callee) -> Callee {
-        let mut out = Callee { sig: c.sig, args: c.args.iter().map(|a| self.exact(a)).collect(), self_ty: self.full(&c.self_ty) };
+        let mut out = Callee { sig: c.sig, args: c.args.iter().map(|a| self.exact(a)).collect(), self_ty: self.full_own(&c.self_ty) };
         let sig = &self.sigs[c.sig];
-        if !sig.in_trait || con_name(&out.self_ty).starts_with("dyn ") {
+        if sig.in_trait && !self.own_trait(&sig.trait_name) {
+            out.self_ty = peel(&out.self_ty);
+        }
+        if !sig.in_trait || !is_own(&out.self_ty) && con_name(&out.self_ty).starts_with("dyn ") {
             return out;
         }
         // Resolved to the trait's declaration while the type was still open. Now it is not.
@@ -1998,7 +2130,8 @@ impl Cx {
     // by reference. Gives the method, its receiver and the bound it came from.
     fn by_bound(&self, t: &Ty, name: &str) -> Option<(usize, Ty, Ty)> {
         let tag = self.tag_of(t)?;
-        let cur = self.shallow(t);
+        let own = self.raw(t);
+        let cur = if is_own(&own) { own } else { self.shallow(t) };
         if let Some((id, b)) = self.promised(&tag, &cur, name) {
             return Some((id, cur, b));
         }
@@ -2033,6 +2166,7 @@ impl Cx {
             return self.found(sig, t, chain, false);
         }
         let mut chain = vec![self.tagged(ty)];
+        let mut nearer_than = false;
         loop {
             let mut cur = self.shallow(&chain[chain.len() - 1]);
             if let (Ty::Con(n, args), Some(tag)) = (&cur, self.tag_of(&chain[chain.len() - 1])) {
@@ -2075,9 +2209,43 @@ impl Cx {
                 res.bound = Some(bound);
                 return res;
             }
-            let ids = self.lookup(&cur, name);
+            let mut own = self.raw(&place);
+            let mut arc = None;
+            while is_own(&own) {
+                if is_arc(&own) {
+                    arc = Some(own.clone());
+                }
+                let ids = self.lookup_own(&own, name);
+                if !ids.is_empty() {
+                    return self.found(ids[0], own, chain, false);
+                }
+                own = self.raw(&peel_one(&own));
+            }
+            let mut ids = self.lookup(&cur, name);
+            if ids.is_empty() && self.deref_step(&cur).is_none() {
+                self.lenient.set(true);
+                ids = self.lookup(&cur, name);
+                self.lenient.set(false);
+            }
+            if let (Ty::Ref(x) | Ty::RefMut(x), Some(id)) = (&cur, ids.first()) {
+                // `(&x).f()` where both X and &X have an `f(&self)`: X's needs no further borrow.
+                if self.sigs[*id].user && self.sigs[*id].self_kind != SelfKind::Value && !nearer_than {
+                    let nearer = match self.by_bound(x, name) {
+                        Some((id, _, _)) => Some(id),
+                        None => self.lookup(x, name).first().copied(),
+                    };
+                    // What Vec has, a slice need not have.
+                    let nearer = nearer.filter(|i| !is_slice(&self.shallow(x)) || is_slice(&self.sigs[*i].self_ty) || !is_con(&self.sigs[*i].self_ty, "Vec"));
+                    let kind = nearer.map(|i| self.sigs[i].self_kind);
+                    if kind == Some(SelfKind::Shared) || (kind == Some(SelfKind::Mut) && matches!(cur, Ty::RefMut(_))) {
+                        chain.push(*x.clone());
+                        nearer_than = true;
+                        continue;
+                    }
+                }
+            }
             if !ids.is_empty() {
-                return self.found(ids[0], cur, chain, false);
+                return self.found(ids[0], arc.unwrap_or(cur), chain, false);
             }
             match &cur {
                 Ty::Ref(_) | Ty::RefMut(_) => {}
@@ -2090,7 +2258,7 @@ impl Cx {
                     }
                     for by in ways {
                         let ids = self.lookup(&by, name);
-                        if !ids.is_empty() && self.sigs[ids[0]].user {
+                        if !ids.is_empty() && self.sigs[ids[0]].user && self.sigs[ids[0]].self_kind == SelfKind::Value {
                             return self.found(ids[0], by, chain, false);
                         }
                     }
@@ -2197,7 +2365,11 @@ impl Cx {
     }
 
     fn inst(&mut self, id: usize, self_ty: Option<Ty>, gens: &Vec<Ty>) -> Inst {
-        let sig = self.sigs[id].clone();
+        let mut sig = self.sigs[id].clone();
+        if !sig.user && self_ty.as_ref().map(|t| is_arc(&self.raw(t))).unwrap_or(false) {
+            sig.ret = arced(&sig.ret);
+            sig.params = sig.params.iter().map(|p| arced(p)).collect();
+        }
         let mut map = HashMap::new();
         for g in &sig.generics {
             let v = self.fresh();
@@ -2218,7 +2390,11 @@ impl Cx {
                 } else {
                     let pattern = subst(&sig.self_ty, &map);
                     let pattern = self.holes(&pattern);
-                    self.unify(&pattern, s);
+                    let mut s = self.raw(s);
+                    while is_own(&s) && !is_own(&pattern) && !matches!(pattern, Ty::Var(_)) {
+                        s = self.raw(&peel_one(&s));
+                    }
+                    self.unify(&pattern, &s);
                     pattern
                 }
             }
@@ -2732,24 +2908,19 @@ impl Cx {
                 self.unify(want, &t);
             }
             ExprKind::Call(f, args) if args.len() == 1 && self.is_box_new(f) => {
-                if self.low {
-                    let inside = match self.raw(want) {
-                        Ty::Con(n, x) if n == "Box" => x[0].clone(),
-                        Ty::Var(_) => self.fresh(),
-                        other => other,
-                    };
-                    self.check(&args[0], &inside);
-                    let t = self.types[args[0].id].clone();
-                    let t = self.boxed_ty(f, t);
-                    if let Ty::Con(_, to) = &t {
-                        self.expect.insert(args[0].id, to[0].clone());
-                    }
-                    self.types[e.id] = t.clone();
-                    self.unify(want, &t);
-                    return;
+                let inside = match self.raw(want) {
+                    Ty::Con(n, x) if n == "Box" => x[0].clone(),
+                    Ty::Var(_) => self.fresh(),
+                    other => other,
+                };
+                self.check(&args[0], &inside);
+                let t = self.types[args[0].id].clone();
+                let t = self.boxed_ty(f, t);
+                if let Ty::Con(_, to) = &t {
+                    self.expect.insert(args[0].id, to[0].clone());
                 }
-                self.check(&args[0], want);
-                self.types[e.id] = self.types[args[0].id].clone();
+                self.types[e.id] = t.clone();
+                self.unify(want, &t);
             }
             ExprKind::Block(b) => {
                 let t = self.block(b, Some(want.clone()));
@@ -2826,13 +2997,20 @@ impl Cx {
         match &f.kind {
             ExprKind::Path(p) => {
                 let n = p.segs.len();
-                if self.low && n > 1 && p.segs[n - 2] == "Box" {
-                    return ["new", "pin", "from"].contains(&p.segs[n - 1].as_str());
-                }
-                n > 1 && ((p.segs[n - 2] == "Box" && ["new", "pin", "from", "leak", "into_raw", "from_raw", "into_pin", "into_inner"].contains(&p.segs[n - 1].as_str())) || (p.segs[n - 2] == "Pin" && p.segs[n - 1] == "new"))
+                n > 1 && p.segs[n - 2] == "Box" && ["new", "pin", "from"].contains(&p.segs[n - 1].as_str())
             }
             _ => false,
         }
+    }
+
+    // `Box::leak` and friends, in programs that do not look at memory.
+    fn box_step(&self, p: &Path) -> Option<String> {
+        let n = p.segs.len();
+        if n < 2 {
+            return None;
+        }
+        let known = !self.low && p.segs[n - 2] == "Box" && ["leak", "into_raw", "from_raw", "into_pin", "into_inner"].contains(&p.segs[n - 1].as_str());
+        if known || (p.segs[n - 2] == "Pin" && p.segs[n - 1] == "new") { Some(format!("{}::{}", p.segs[n - 2], p.segs[n - 1])) } else { None }
     }
 
     fn closure(&mut self, params: &Vec<ParamDef>, body: &Expr, want: &Ty) -> Ty {
@@ -2992,7 +3170,7 @@ impl Cx {
                 let t = self.holes(&low);
                 match &t {
                     Ty::Fn(_, _) | Ty::RefMut(_) | Ty::Ref(_) => self.check(inner, &t),
-                    Ty::Con(n, _) if n.starts_with("dyn ") => self.check(inner, &t),
+                    Ty::Con(n, _) if n.starts_with("dyn ") || n == "Rc" || is_own(&t) => self.check(inner, &t),
                     Ty::Con(n, to) if n == "*ptr" => {
                         let from = self.infer(inner);
                         let from = match self.raw(&from) {
@@ -3234,6 +3412,24 @@ impl Cx {
         Some(self.inst(id, Some(a), &Vec::new()).callee)
     }
 
+    // What is behind any references, a Box or an Arc being something by itself.
+    fn unborrowed(&self, t: &Ty) -> Ty {
+        match self.own(t) {
+            Ty::Ref(x) | Ty::RefMut(x) => self.unborrowed(&x),
+            other => other,
+        }
+    }
+
+    // The same, with its tag.
+    fn unborrowed_tagged(&self, t: &Ty) -> Ty {
+        match self.tagged(t) {
+            Ty::Tag(_, x) if is_borrow(&x) => self.unborrowed_tagged(&x),
+            Ty::Ref(x) | Ty::RefMut(x) => self.unborrowed_tagged(&x),
+            t if is_own(&t) => t,
+            other => strip(&other),
+        }
+    }
+
     pub fn is_pointer(&self, t: &Ty) -> bool {
         let t = self.raw(t);
         is_mark(&t, "*ptr") || is_mark(&t, "NonNull")
@@ -3257,7 +3453,8 @@ impl Cx {
             };
         }
         let name = if op == "-" { "neg" } else { "not" };
-        for s in [t.clone(), strip(&t)] {
+        let own = self.own(&self.types[inner.id]);
+        for s in [own, t.clone(), strip(&t)] {
             let ids = self.operator(&s, name);
             if !ids.is_empty() {
                 let i = self.inst(ids[0], Some(s), &Vec::new());
@@ -3301,7 +3498,10 @@ impl Cx {
         }
         let t = self.infer(a);
         let u = self.infer(b);
-        let s = strip(&self.shallow(&t));
+        let mut s = self.unborrowed(&t);
+        if self.operator(&s, op_method(op)).is_empty() {
+            s = strip(&s);
+        }
         let mut ids = self.operator(&s, op_method(op));
         if !is_user_side(self, &s) {
             // `u32 /= Wrapper` may exist; `u32 /= 10` is still the usual thing.
@@ -3455,7 +3655,8 @@ impl Cx {
                 }
             }
         }
-        for s in [&ra, &sa] {
+        let bare = self.unborrowed(&ta);
+        for s in [&bare, &ra, &sa] {
             let ids = self.operator(s, op_method(op));
             if ids.is_empty() {
                 continue;
@@ -3592,8 +3793,8 @@ impl Cx {
         }
         let name = p.canon[p.canon.len() - 2].clone();
         let name = match name.as_str() {
-            "Arc" => "Rc".to_string(),
             "ScopedJoinHandle" => "JoinHandle".to_string(),
+            "Weak" if p.canon.contains(&"sync".to_string()) => "ArcWeak".to_string(),
             _ => name,
         };
         let low = self.lower(&Ty::Con(name.clone(), p.owner_gens.clone()));
@@ -3649,7 +3850,7 @@ impl Cx {
             }),
             _ => None,
         };
-        let plain = self.shallow(owner);
+        let plain = self.own(owner);
         let at = self.const_at(&plain, name, of.as_ref())?;
         let t = self.consts[&at.key].clone();
         // Its type may mention its owner's parameters.
@@ -3705,7 +3906,7 @@ impl Cx {
             let real = con_name(&ty);
             let named = p.canon[p.canon.len() - 2].clone();
             if let (true, Some(tag)) = (named == "<>" || p.owner.is_none(), self.tag_of(&ty)) {
-                let plain = self.shallow(&ty);
+                let plain = self.own(&ty);
                 if let Some((id, bound)) = self.promised(&tag, &plain, &last) {
                     let i = self.inst(id, Some(plain), &p.gens);
                     self.settle_bound(&i.callee, &bound);
@@ -3716,7 +3917,7 @@ impl Cx {
                 let targs: Vec<Ty> = p.owner_gens.iter().map(|t| self.lower(t)).collect();
                 if self.known(&ty) {
                     if let Some(id) = self.select(&ty, &named, &targs, &last) {
-                        let i = self.inst(id, Some(self.shallow(&ty)), &p.gens);
+                        let i = self.inst(id, Some(self.own(&ty)), &p.gens);
                         self.settle_bound(&i.callee, &Ty::Con(named, targs));
                         return i;
                     }
@@ -3726,7 +3927,7 @@ impl Cx {
                 // Trait::method(x) or <T as Trait>::method: that trait's version and no other.
                 let t = match (&p.owner, args.first()) {
                     (Some(_), _) => Some(ty.clone()),
-                    (None, Some(a)) => Some(strip(&self.tagged(a))),
+                    (None, Some(a)) => Some(self.unborrowed_tagged(a)),
                     _ => None,
                 };
                 if let Some(t) = t {
@@ -3763,7 +3964,7 @@ impl Cx {
                 if s.in_trait && self.traits.contains_key(&real) {
                     // Trait::method(x): the type comes from the argument.
                     if let (Some(a), true) = (args.first(), s.self_kind != SelfKind::Static) {
-                        let t = strip(&self.shallow(a));
+                        let t = self.unborrowed(a);
                         let better = self.lookup(&t, &last);
                         let id = if better.is_empty() { id } else { better[0] };
                         return self.inst(id, Some(t), &p.gens);
@@ -3789,7 +3990,7 @@ impl Cx {
                 } else if args.is_empty() {
                     None
                 } else {
-                    Some(strip(&self.tagged(&args[0])))
+                    Some(self.unborrowed_tagged(&args[0]))
                 };
                 return self.inst(any[0], recv, &p.gens);
             }
@@ -3834,7 +4035,7 @@ impl Cx {
             return e.generics.len();
         }
         match name {
-            "Vec" | "VecDeque" | "LinkedList" | "HashSet" | "BTreeSet" | "BinaryHeap" | "Rc" | "RefCell" | "Cell" | "Weak" | "Mutex" => 1,
+            "Vec" | "VecDeque" | "LinkedList" | "HashSet" | "BTreeSet" | "BinaryHeap" | "Rc" | "Arc" | "ArcWeak" | "RefCell" | "Cell" | "Weak" | "Mutex" => 1,
             "MaybeUninit" | "ManuallyDrop" | "UnsafeCell" | "NonNull" | "*ptr" | "Box" => 1,
             "RwLock" | "OnceLock" | "OnceCell" | "Lazy" | "Sender" | "Receiver" | "LocalKey" | "Poll" | "Iter" => 1,
             "HashMap" | "BTreeMap" => 2,
@@ -3875,15 +4076,27 @@ impl Cx {
         if let ExprKind::Path(p) = &f.kind {
             let is_local = p.segs.len() == 1 && self.local(&p.segs[0]).is_some();
             if self.is_box_new(f) {
-                if self.low {
-                    let t = self.infer(&args[0]);
-                    let t = self.boxed_ty(f, t);
-                    if let Ty::Con(_, to) = &t {
-                        self.expect.insert(args[0].id, to[0].clone());
-                    }
-                    return t;
+                let t = self.infer(&args[0]);
+                let t = self.boxed_ty(f, t);
+                if let Ty::Con(_, to) = &t {
+                    self.expect.insert(args[0].id, to[0].clone());
                 }
-                return self.infer(&args[0]);
+                return t;
+            }
+            if let Some(how) = self.box_step(p) {
+                // Nobody looks at memory: the box, the pointer and what is in them are one and the same.
+                let t = self.infer(&args[0]);
+                let inside = match self.raw(&t) {
+                    Ty::Con(n, x) if n == "Box" => x[0].clone(),
+                    Ty::RefMut(x) => *x,
+                    other => other,
+                };
+                return match how.as_str() {
+                    "Pin::new" => t,
+                    "Box::leak" | "Box::into_raw" => mut_to(inside),
+                    "Box::into_inner" => inside,
+                    _ => con1("Box", inside),
+                };
             }
             if !is_local {
                 let c = if p.owner.is_none() { self.ctor(&p.canon) } else { None };
@@ -3963,7 +4176,7 @@ impl Cx {
         }
         // Type::method(receiver, args...)
         let rt = self.infer(&args[0]);
-        let mut recv = self.shallow(&rt);
+        let mut recv = self.own(&rt);
         if sig.self_kind != SelfKind::Value {
             recv = match recv {
                 Ty::Ref(x) | Ty::RefMut(x) => *x,
@@ -4118,6 +4331,16 @@ impl Cx {
         let owner = sig.owner.clone();
         let r = if prelude && self.borrows_only(&res, name, args, &r) { Ty::Con("Iter".to_string(), vec![self.item_of(&r).unwrap(), con("borrowed")]) } else { r };
         self.res.insert(e.id, res);
+        if name == "clone" && args.is_empty() {
+            // A copy of a T is a T.
+            let own = match self.raw(&rt) {
+                Ty::Ref(x) | Ty::RefMut(x) => self.raw(&x),
+                other => other,
+            };
+            if is_own(&own) {
+                return own;
+            }
+        }
         if !prelude {
             return r;
         }
@@ -4173,13 +4396,6 @@ impl Cx {
             }
             // A copy of a T is a T.
             "clone" if args.is_empty() => {
-                let own = match self.raw(&rt) {
-                    Ty::Ref(x) | Ty::RefMut(x) => self.raw(&x),
-                    other => other,
-                };
-                if is_mark(&own, "Box") {
-                    return own;
-                }
                 let mut of = self.tagged(&rt);
                 if let (Ty::Ref(x), true) = (&of, self.full(&of) != self.full(&r)) {
                     of = self.tagged(x);

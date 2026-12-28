@@ -1,0 +1,16 @@
+8 (8, "box") [(8, "box"), (8, "box")]
+Some((2, "box")) ((Some(4), "box"), [6, 6])
+(42, (42, "box"))
+[(2, "box"), (4, "box")]
+[(10, "box")]
+anon=3 chain3=50
+4.5 4 4.5
+8 1
+17.5
+boxed str b | arc str a | rc str r | &s | string o
+box of boxed str b; boxed str c
+arc str a; arc str d
+locked arc str a
+string up gone arc weak
+6 3 1 2
+{Key(1, "k", Some(Key(0, "", None))): [1, 2]} true true

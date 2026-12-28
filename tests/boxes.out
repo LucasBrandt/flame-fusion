@@ -1,0 +1,18 @@
+alloc::boxed::Box<i32> alloc::rcs::arc::Arc<str> alloc::rcs::rc::Rc<core::option::Option<alloc::boxed::Box<u8>>>
+PhantomData<alloc::boxed::Box<u8>> PhantomData<alloc::rcs::arc::Arc<alloc::vec::Vec<alloc::boxed::Box<u8>>>>
+false false
+dog1 [dog2] [[dog3]]
+dog:dog1 box:[dog2] box:[[dog3]]
+rc:rc dog4 arc:arc [dog5]
+i32:int 5 box:[int 5]
+?:[dog6]+[dog7]
+[dog8] dog8 / [[int 9]] [int 9] / [rc dog9] rc dog9 / box:[dog8]
+201 201 alloc::boxed::Box<alloc::boxed::Box<u8>> u8
+u8 Box<u8> Rc<u8> Arc<u8> Arc<u8>
+Wrap<alloc::boxed::Box<u8>>(5) Wrap<u8>(6)
+bare boxed arc rc
+bare other Some(6)
+boxed Some(7)
+3 30 300
+   7    x
+7 Some(1) 8

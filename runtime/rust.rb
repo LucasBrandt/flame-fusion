@@ -240,7 +240,7 @@ module Rust
   class PhantomData < Struct
     tuple_fields :_0
     def deep_dup = self
-    def fmt_debug(f) = f.write_str("PhantomData<#{@_0}>")
+    def fmt_debug(f) = f.write_str("PhantomData<#{@_0 || raise("Verneuil does not know what rustc calls the type in this PhantomData")}>")
   end
 
   class ControlFlow < Enum
@@ -5825,6 +5825,9 @@ module Rust
     def dup = to_a.dup
     def deep_dup = to_a.deep_dup
     def ==(other) = to_a == other.to_a
+    # A HashSet<Vec<T>> can be asked about a slice.
+    def eql?(other) = to_a.eql?(other.to_a)
+    def hash = to_a.hash
     def <=>(other) = to_a <=> other.to_a
     def each(&) = to_a.each(&)
 

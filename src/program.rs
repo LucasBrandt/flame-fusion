@@ -156,7 +156,9 @@ impl Gen {
         if !facts {
             for f in &im.fns {
                 let user = user && !(is_lib_line(f.line) && (f.body.is_none() || !f.rb.is_empty()));
-                let id = self.cx.add_sig(f, &owner, &trait_name, &targs, &im.generics, user, false);
+                // An impl for Box<T> is looked up as one, though its methods live in T's class.
+                let key = if user { key_of(&self_ty) } else { owner.clone() };
+                let id = self.cx.add_sig(f, &key, &trait_name, &targs, &im.generics, user, false);
                 if user {
                     self.name_method(id, f, &owner, &trait_name, im);
                 }
@@ -325,6 +327,8 @@ impl Gen {
         let sig = self.cx.sigs[c.sig].clone();
         let own = strip(&c.self_ty);
         let name = con_name(&own);
+        // `speak` of a trait object is whatever is in it; a Box of one may have a `speak` of its own.
+        let base = if is_own(&c.self_ty) && sig.user && sig.rname.ends_with(|c: char| c.is_alphanumeric() || c == '_') && name.starts_with("dyn ") { format!("{}_on_box", sig.rname) } else { sig.rname.clone() };
         let (home, self_args) = if sig.owner.is_empty() {
             (String::new(), String::new())
         } else if self.cx.is_user(&name) {
@@ -337,8 +341,8 @@ impl Gen {
         self.instances.push(Instance {
             callee: c.clone(),
             text: String::new(),
-            base: sig.rname.clone(),
-            name: sig.rname.clone(),
+            base: base.clone(),
+            name: base,
             home,
             self_args,
             is_static: sig.self_kind == SelfKind::Static,
@@ -614,7 +618,7 @@ impl Gen {
             let plain = con_name(t);
             id = format!("{}|{}", key, show(t));
             name = format!("{}_{}", label(&show(t)).to_uppercase(), last);
-            if self.cx.is_user(&plain) {
+            if self.cx.is_user(&plain) && !is_own(t) {
                 self.class_ref(t);
                 let args = label(&args_of(t)).to_uppercase();
                 name = format!("{}::{}{}{}", type_name(&plain), last, if args.is_empty() { "" } else { "_" }, args);
@@ -876,6 +880,7 @@ impl Gen {
             if !self.cx.sigs[x.callee.sig].in_trait {
                 continue;
             }
+            // (Not without a self: including a module does not bring those.)
             let same = !x.is_static && self.instances.iter().enumerate().all(|(j, y)| y.callee.sig != x.callee.sig || (done[j] == done[i] && y.name == x.base));
             shared.insert(i, same);
             let home = &self.cx.sigs[x.callee.sig].owner;

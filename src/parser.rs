@@ -38,6 +38,7 @@ pub struct Parser {
     is_const: bool,     // the qualifiers just read included `const`
     variadic: bool,     // the signature just read ended in `...`
     impl_trait: String, // the trait of the impl being read
+    of_impl: String, // how the full path of the next method starts
     pub prog: Program,
 }
 
@@ -56,11 +57,11 @@ pub fn parent_dir(path: &str) -> String {
 pub const DERIVES: [&str; 9] = ["Debug", "Clone", "Copy", "PartialEq", "Eq", "Hash", "PartialOrd", "Ord", "Default"];
 
 // Names that only matter to a program that cares how values lie in memory.
-const LOW: [&str; 48] = [
+const LOW: [&str; 51] = [
     "size_of", "size_of_val", "align_of", "align_of_val", "min_align_of", "min_align_of_val", "offset_of", "transmute", "transmute_copy", "MaybeUninit",
     "alloc", "dealloc", "realloc", "alloc_zeroed", "NonNull", "addr_of", "addr_of_mut", "from_raw_parts", "from_raw_parts_mut", "from_raw_parts_in",
     "as_ptr", "as_mut_ptr", "as_ptr_range", "as_mut_ptr_range", "spare_capacity_mut", "set_len", "new_uninit", "increment_strong_count", "decrement_strong_count", "into_non_null", "new_zeroed_slice", "new_uninit_slice", "new_zeroed",
-    "align_to", "align_to_mut", "element_offset", "subslice_range", "substr_range",
+    "type_name", "type_name_of_val", "TypeId", "align_to", "align_to_mut", "element_offset", "subslice_range", "substr_range",
     "conjure_zst", "from_ref", "from_mut", "slice_from_raw_parts", "slice_from_raw_parts_mut", "copy_nonoverlapping", "swap_nonoverlapping", "as_mut_vec", "CStr", "CString",
 ];
 
@@ -154,6 +155,7 @@ pub fn parse_crates(crates: Vec<Crate>, std: &Parser, bridge: Bridge) -> Parser 
         p.parse_crate(k, toks);
     }
     p.mods.krate = main;
+    p.prog.homes = p.mods.homes.clone();
     let aliases: HashMap<String, AliasDef> = p.prog.aliases.iter().map(|a| (a.name.clone(), a.clone())).collect();
     for (k, link) in std::mem::take(&mut p.prog.externs) {
         let f = &mut p.prog.fns[k];
@@ -371,6 +373,7 @@ impl Parser {
             is_const: false,
             variadic: false,
             impl_trait: String::new(),
+            of_impl: String::new(),
             prog: Program::default(),
         }
     }
@@ -419,7 +422,6 @@ impl Parser {
         self.pos = 0;
         self.macros.clear();
         self.macro_log.clear();
-        self.prog.homes = self.mods.homes.clone();
         self.run();
     }
 
@@ -767,7 +769,8 @@ impl Parser {
             let mut generics = self.generics();
             let supers = if self.eat(":") { self.bounds() } else { Vec::new() };
             self.where_clause(&mut generics);
-            let body = self.impl_body();
+            let of = self.mods.homes.paths.get(&name).cloned().unwrap_or_default();
+            let body = self.impl_body(&of);
             self.prog.traits.push(TraitDef { name, generics, supers, assoc: body.decls, fns: body.fns, consts: body.consts });
         } else if self.is("const") || self.is("static") {
             let mut c = self.const_def();
@@ -1081,7 +1084,7 @@ impl Parser {
                         Ty::RefMut(_) => self_kind = SelfKind::Mut,
                         Ty::Ref(x) => {
                             self_kind = SelfKind::Shared;
-                            if matches!(&**x, Ty::Con(n, _) if n == "Rc") {
+                            if matches!(&**x, Ty::Con(n, _) if n == "Rc" || n == "Arc") {
                                 self_ty = Some(t.clone());
                             }
                         }
@@ -1110,7 +1113,11 @@ impl Parser {
         };
         self.where_clause(&mut generics);
         let before = self.closures;
+        // What it declares inside is called after it.
+        let owner = if self.of_impl.is_empty() { self.mods.path_of(self.cur) } else { std::mem::take(&mut self.of_impl) };
+        let here = std::mem::replace(&mut self.mods.here, format!("{}::{}", owner, name));
         let body = if self.eat(";") { None } else { Some(self.block()) };
+        self.mods.here = here;
         let has_closure = self.closures > before;
         FnDef { name, generics, self_kind, self_is_mut, params, ret, body, rb: String::new(), has_closure, is_async, is_const, self_ty, line, foreign: self.in_dependency(), tracked: false }
     }
@@ -1136,7 +1143,9 @@ impl Parser {
             _ => String::new(),
         };
         let outer = std::mem::replace(&mut self.impl_trait, name);
-        let mut body = self.impl_body();
+        let names: Vec<String> = generics.iter().map(|g| g.name.clone()).collect();
+        let of = self.mods.homes.of_impl(&self.mods.path_of(self.cur), trait_ty.as_ref(), &self_ty, &names);
+        let mut body = self.impl_body(&of);
         self.impl_trait = outer;
         body.generics = generics;
         body.trait_ty = trait_ty;
@@ -1145,7 +1154,7 @@ impl Parser {
         self.prog.impls.push(body);
     }
 
-    fn impl_body(&mut self) -> ImplDef {
+    fn impl_body(&mut self, of: &str) -> ImplDef {
         let mut fns: Vec<FnDef> = Vec::new();
         let mut assoc = Vec::new();
         let mut decls = Vec::new();
@@ -1190,6 +1199,7 @@ impl Parser {
                     continue;
                 }
                 let is_async = self.qualifiers();
+                self.of_impl = of.to_string();
                 let mut f = self.fn_def(is_async);
                 f.rb = rb;
                 f.tracked = attrs.has("track_caller");
@@ -1427,11 +1437,12 @@ impl Parser {
             };
         }
         match name.as_str() {
-            "Box" if self.low => return con1("Box", args.remove(0)),
-            "Box" | "Pin" if !args.is_empty() => return args.remove(0),
+            "Box" if !args.is_empty() => return con1("Box", args.remove(0)),
+            "Pin" if !args.is_empty() => return args.remove(0),
             // An allocator says nothing about the value.
             "Vec" if args.len() == 2 => args.truncate(1),
-            "Arc" => return con1("Rc", args.remove(0)),
+            "Weak" if !args.is_empty() && segs.contains(&"sync".to_string()) => return con1("ArcWeak", args.remove(0)),
+            "Arc" if !args.is_empty() => return con1("Arc", args.remove(0)),
             "Ref" | "RefMut" | "PeekMut" if args.len() == 1 => return con1("Guard", args.remove(0)),
             "MutexGuard" | "RwLockReadGuard" | "RwLockWriteGuard" if !args.is_empty() => return con1("Guard", args.remove(0)),
             "Iterator" | "IntoIterator" | "DoubleEndedIterator" | "ExactSizeIterator" => {
@@ -2093,12 +2104,18 @@ impl Parser {
             // With a type, the body is just the block: `|| -> T { .. }()` calls the closure.
             let ret = self.ty();
             let block_line = self.line();
+            let here = format!("{}::{{{{closure}}}}", self.mods.here);
+            let here = std::mem::replace(&mut self.mods.here, here);
             let b = self.block();
+            self.mods.here = here;
             let body = self.mk(block_line, ExprKind::Block(b));
             self.prog.closure_rets.insert(body.id, ret);
             return self.mk(line, ExprKind::Closure(params, boxed(body), is_move));
         }
+        let here = format!("{}::{{{{closure}}}}", self.mods.here);
+        let here = std::mem::replace(&mut self.mods.here, here);
         let body = self.expr();
+        self.mods.here = here;
         self.mk(line, ExprKind::Closure(params, boxed(body), is_move))
     }
 

@@ -7,7 +7,7 @@ use crate::infer::*;
 use crate::layout::Layout;
 use crate::library::{is_lib, is_lib_line, is_plain, makers};
 use crate::names::*;
-use crate::typename::full_name;
+use crate::typename::{full_name, unclear};
 use crate::program::{ConstJob, Instance, TypeUse, VTable};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -733,7 +733,10 @@ impl Gen {
 
     // It prints the type it stands for, so it has to know.
     fn phantom(&mut self, t: &Ty) -> String {
-        let of = self.cx.full(&payload(t)[0]);
+        let of = self.cx.exact(&payload(t)[0]);
+        if unclear(&of, true).is_some() {
+            return "Rust::PhantomData[nil]".to_string();
+        }
         format!("Rust::PhantomData[\"{}\"]", full_name(&of, &self.cx.homes))
     }
 
@@ -1568,12 +1571,27 @@ impl Gen {
             }
         }
         let s = self.expr(e);
+        self.as_expected(s, e)
+    }
+
+    fn as_expected(&mut self, s: String, e: &Expr) -> String {
         let want = match self.cx.expect.get(&e.id) {
-            Some(t) => self.cx.full(t),
+            Some(t) => self.cx.exact(t),
             None => return s,
         };
-        let have = self.own_ty(e);
-        self.coerce(s, &have, &want)
+        let have = self.exact_ty(e);
+        // What goes into a Box::new is wanted as what the Box is to hold.
+        let inside = matches!(&want, Ty::Con(n, _) if n.starts_with("dyn "));
+        if let (Some(a), Some(b)) = if inside { (Some(have.clone()), Some(want.clone())) } else { (behind(&have), behind(&want)) } {
+            // A Box or an Arc as a trait object: its own impl, not that of what is in it.
+            let name = con_name(&b);
+            let object = name.starts_with("dyn ") && !is_own(&b);
+            if is_own(&a) && object && (name == "dyn Any" || self.cx.own_trait(&name[4..]) && self.cx.implements(&a, &name[4..])) {
+                let k = self.vtable(&a, &name[4..]);
+                return format!("\u{5}{}\u{6}{}\u{7}", k, s);
+            }
+        }
+        self.coerce(s, &peel(&have), &peel(&want))
     }
 
     fn coerce(&mut self, s: String, have: &Ty, want: &Ty) -> String {
@@ -1812,11 +1830,7 @@ impl Gen {
             }
             if self.needs_drop(&t) {
                 let s = self.move_out(e);
-                let want = self.cx.expect.get(&e.id).map(|w| self.cx.full(w));
-                return match want {
-                    Some(w) => self.coerce(s, &t, &w),
-                    None => s,
-                };
+                return self.as_expected(s, e);
             }
         }
         self.coerced(e)
@@ -2239,7 +2253,8 @@ impl Gen {
             let name = self.name_ref(&c);
             if self.uses_me(&c) {
                 let cell = self.mutref(a);
-                return format!("Rust.on({}) {{ |x, me| x.{}(me, {}) }}", cell, name, rhs);
+                let (x, me) = (free_name("x", &rhs), free_name("me", &rhs));
+                return format!("Rust.on({}) {{ |{}, {}| {}.{}({}, {}) }}", cell, x, me, x, name, me, rhs);
             }
             let s = self.rv(a);
             return format!("{}.{}({})", atom(&s), name, rhs);
@@ -2377,6 +2392,16 @@ impl Gen {
         if show(from) == show(to) {
             return s.to_string();
         }
+        if is_own(from) || is_own(to) {
+            // Somebody's own `From<X> for Box<Y>`, or from a Box.
+            if let Some(c) = self.cx.callee(to, "from", &vec![from.clone()]) {
+                if self.cx.matches(&self.cx.sigs[c.sig].params[0], from, &mut HashMap::new()) {
+                    let class = self.class_ref(&peel(to));
+                    return format!("{}.{}({})", class, self.name_ref(&c), s);
+                }
+            }
+        }
+        let (from, to) = (&peel(from), &peel(to));
         let name = con_name(to);
         if self.cx.in_rust(&name) || name == "Waker" {
             if let Some(c) = self.cx.callee(to, "from", &vec![from.clone()]) {
@@ -3812,8 +3837,8 @@ impl Gen {
             _ => {}
         }
         let at = match self.cx.const_res.get(&e.id) {
-            Some((at, t)) => Some((at.clone(), self.cx.full(t))),
-            None => self.cx.const_at(&owner, &last, None).map(|at| (at, self.cx.full(&owner))),
+            Some((at, t)) => Some((at.clone(), self.cx.full_own(t))),
+            None => self.cx.const_at(&owner, &last, None).map(|at| (at, self.cx.full_own(&owner))),
         };
         if let Some((at, t)) = at {
             return self.const_ref(&at.key.clone(), Some((at, t)));
@@ -4070,7 +4095,7 @@ impl Gen {
         }
         let name = if !sig.user {
             sig.name.clone()
-        } else if con_name(&c.self_ty).starts_with("dyn ") && sig.in_trait {
+        } else if !is_own(&c.self_ty) && con_name(&c.self_ty).starts_with("dyn ") && sig.in_trait {
             sig.rname.clone()
         } else {
             self.name_ref(c)
@@ -4113,7 +4138,10 @@ impl Gen {
             if sig.owner == "String" && sig.name == "from" && args[0].starts_with('"') {
                 return format!("+{}", args[0]);
             }
-            if sig.owner == "any" && sig.name == "type_name" {
+            if sig.owner == "any" {
+                if let Some(what) = unclear(&c.args[0], true) {
+                    die(line, &format!("Verneuil does not know what rustc calls {}", what));
+                }
                 return format!("\"{}\"", full_name(&c.args[0], &self.cx.homes));
             }
             if sig.owner == "Int" && sig.name.ends_with("_value") {
@@ -4122,17 +4150,17 @@ impl Gen {
             if sig.name == "try_from" && c.args.len() == 1 {
                 return self.try_convert(&args[0], &c.args[0], ret, line);
             }
-            if sig.owner == "any" || sig.owner == "TypeId" {
+            if sig.owner == "TypeId" {
                 let t = c.args[0].clone();
-                if sig.owner == "TypeId" {
-                    if let Ty::Fn(ps, _) = &t {
-                        if ps.iter().any(|p| matches!(p, Ty::Ref(_) | Ty::RefMut(_))) {
-                            die(line, "Verneuil does not keep the lifetimes that tell such function types apart");
-                        }
+                if let Ty::Fn(ps, _) = &t {
+                    if ps.iter().any(|p| matches!(p, Ty::Ref(_) | Ty::RefMut(_))) {
+                        die(line, "Verneuil does not keep the lifetimes that tell such function types apart");
                     }
-                    return format!("Rust::TypeId.new(\"{}\")", show(&t));
                 }
-                return format!("\"{}\"", self.full_name(&t, line));
+                if let Some(what) = unclear(&t, false) {
+                    die(line, &format!("Verneuil does not know a TypeId for {}", what));
+                }
+                return format!("Rust::TypeId.new(\"{}\")", show(&t));
             }
             if sig.name == "hash_slice" {
                 let ht = strip(&c.args[c.args.len() - 1]);
@@ -4230,7 +4258,8 @@ impl Gen {
             let (inside, text) = self.block_arg(&args[args.len() - 1]);
             if inside && text.contains("Rust.owning(") {
                 // The call consumes the closure, and with it whatever the closure owned.
-                head = format!("Rust.using({}) {{ |f| {}, &f) }}", &text[1..], head);
+                let f = free_name("f", &head);
+                head = format!("Rust.using({}) {{ |{}| {}, &{}) }}", &text[1..], f, head, f);
             } else {
                 head = if inside { format!("{}, {})", head, text) } else { format!("{}){}", head, text) };
             }
@@ -4318,53 +4347,6 @@ impl Gen {
             Ty::Con(_, _) if self.cx.is_user(&n) && !self.cx.is_copy(t) => self.cx.field_types(t).iter().any(|f| self.has_cells(f)),
             _ => false,
         }
-    }
-
-    // What type_name says.
-    fn full_name(&self, t: &Ty, line: usize) -> String {
-        let args: Vec<String> = match t {
-            Ty::Con(_, a) => a.iter().filter(|a| !con_name(a).starts_with('[')).map(|a| self.full_name(a, line)).collect(),
-            _ => Vec::new(),
-        };
-        let n = match t {
-            Ty::Ref(x) => return format!("&{}", self.full_name(x, line)),
-            Ty::RefMut(x) => return format!("&mut {}", self.full_name(x, line)),
-            Ty::Fn(ps, r) => {
-                let ps: Vec<String> = ps.iter().map(|p| self.full_name(p, line)).collect();
-                let r = if **r == unit() { String::new() } else { format!(" -> {}", self.full_name(r, line)) };
-                return format!("fn({}){}", ps.join(", "), r);
-            }
-            other => con_name(other),
-        };
-        if is_slice(t) {
-            return format!("[{}]", args[0]);
-        }
-        let path = match n.as_str() {
-            "Array" => return format!("[{}; {}]", args[0], args[1]),
-            "tuple" => return format!("({}{})", args.join(", "), if args.len() == 1 { "," } else { "" }),
-            "String" => "alloc::string::",
-            "Vec" => "alloc::vec::",
-            "Rc" | "Weak" => "alloc::rc::",
-            "Option" => "core::option::",
-            "Result" => "core::result::",
-            "HashMap" => "std::collections::hash::map::",
-            "HashSet" => "std::collections::hash::set::",
-            "BTreeMap" => "alloc::collections::btree::map::",
-            "BTreeSet" => "alloc::collections::btree::set::",
-            "VecDeque" => "alloc::collections::vec_deque::",
-            "LinkedList" => "alloc::collections::linked_list::",
-            "BinaryHeap" => "alloc::collections::binary_heap::",
-            "Range" | "RangeFrom" | "RangeTo" | "RangeInclusive" | "RangeToInclusive" | "RangeFull" => "core::ops::range::",
-            "RefCell" | "Cell" => "core::cell::",
-            "PhantomData" => "core::marker::",
-            "Ordering" => "core::cmp::",
-            _ if n.starts_with('#') => return n[1..].to_string(),
-            _ if is_int(&n) || is_float(&n) || ["bool", "char", "str", "()"].contains(&n.as_str()) => return n,
-            _ if n.starts_with("dyn ") => return format!("dyn {}::{}", self.crate_name, &n[4..]),
-            _ if self.cx.is_user(&n) && !is_lib(&n) => return format!("{}::{}{}", self.crate_name, n, if args.is_empty() { String::new() } else { format!("<{}>", args.join(", ")) }),
-            _ => die(line, &format!("Verneuil does not know the full name of `{}`", show(t))),
-        };
-        format!("{}{}{}", path, n, if args.is_empty() { String::new() } else { format!("<{}>", args.join(", ")) })
     }
 
     // Size and alignment, for capacities: how far a Vec grows depends on them.
@@ -4608,7 +4590,7 @@ impl Gen {
         if sig.rb.is_empty() {
             let list = if vals.is_empty() { String::new() } else { format!("({})", vals.join(", ")) };
             let call = format!("{}.{}{}{}", atom(recv), sig.name, list, block);
-            return if used_up.is_empty() { call } else { format!("Rust.using({}) {{ |f| {} }}", used_up, call) };
+            return if used_up.is_empty() { call } else { using(&used_up, &call) };
         }
         self.filling = Some(c.clone());
         let mut head = self.fill(&sig, recv, c, &vals, out);
@@ -4621,7 +4603,7 @@ impl Gen {
             };
         }
         let call = format!("{}{}", head, block);
-        if used_up.is_empty() { call } else { format!("Rust.using({}) {{ |f| {} }}", used_up, call) }
+        if used_up.is_empty() { call } else { using(&used_up, &call) }
     }
 
     fn method(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, elide: bool) -> String {
@@ -4649,9 +4631,11 @@ impl Gen {
                     vals.extend(self.vals(args));
                     return self.call_sig(&res.callee, &format!("{}.v", cell), &vals, &out);
                 }
-                vals.push("me".to_string());
-                vals.extend(self.vals(args));
-                return format!("Rust.on({}) {{ |x, me| {} }}", cell, self.call_sig(&res.callee, "x", &vals, &out));
+                let given = self.vals(args);
+                let (x, me) = (free_name("x", &given.join(" ")), free_name("me", &given.join(" ")));
+                vals.push(me.clone());
+                vals.extend(given);
+                return format!("Rust.on({}) {{ |{}, {}| {} }}", cell, x, me, self.call_sig(&res.callee, &x, &vals, &out));
             }
             let r = self.receiver(recv, &res, sig.self_kind);
             let vals = self.vals(args);
@@ -4932,8 +4916,9 @@ impl Gen {
                 return format!("{}.{}{}", atom(r), name, how);
             }
             "into" => {
-                let from = self.own_ty(recv);
-                return self.convert(r, &from, out, e.line);
+                let from = self.cx.full_own(&self.cx.types[recv.id]);
+                let to = self.cx.full_own(&self.cx.types[e.id]);
+                return self.convert(r, &from, &to, e.line);
             }
             "parse" => {
                 let target = payload(out)[0].clone();
@@ -4999,7 +4984,11 @@ impl Gen {
                     _ => false,
                 };
                 let inside = (opened || matches!(self.own_ty(recv), Ty::Ref(_) | Ty::RefMut(_))) && rname.starts_with("dyn ");
-                return if inside { format!("{}.type_id", atom(r)) } else { format!("Rust::TypeId.new(\"{}\")", show(&recv_ty)) };
+                let own = match self.exact_ty(recv) {
+                    Ty::Ref(x) | Ty::RefMut(x) => *x,
+                    t => t,
+                };
+                return if inside { format!("{}.type_id", atom(r)) } else { format!("Rust::TypeId.new(\"{}\")", show(&own)) };
             }
             "downcast_ref" | "is" | "downcast_mut" | "downcast" => {
                 let t = if name == "is" { self.turbofish(e) } else { payload(out)[0].clone() };
@@ -5364,6 +5353,22 @@ fn split_capacity(rb: &str) -> (String, String) {
     let inner = &rb[3..rb.len() - 1];
     let at = inner.rfind(", $1").unwrap();
     (inner[..at].to_string(), inner[at..].to_string())
+}
+
+// What a reference or a Box leads to.
+fn behind(t: &Ty) -> Option<Ty> {
+    match t {
+        Ty::Ref(x) | Ty::RefMut(x) => Some(*x.clone()),
+        Ty::Con(n, args) if n == "Box" => Some(args[0].clone()),
+        _ => None,
+    }
+}
+
+// `call` gets the closure as `&f`, and nothing is left of what it owns afterwards.
+fn using(closure: &str, call: &str) -> String {
+    let at = call.rfind("&f").unwrap();
+    let f = free_name("f", &format!("{} {}", &call[..at], &call[at + 2..]));
+    format!("Rust.using({}) {{ |{}| {}&{}{} }}", closure, f, &call[..at], f, &call[at + 2..])
 }
 
 fn has_slice(t: &Ty) -> bool {

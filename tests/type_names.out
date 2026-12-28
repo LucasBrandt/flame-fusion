@@ -1,0 +1,11 @@
+alloc::rcs::rc::Rc<u8> alloc::rcs::arc::Arc<u8> alloc::boxed::Box<dyn type_names::Tr2>
+alloc::rcs::rc::Weak<u8> alloc::rcs::arc::Weak<u8>
+type_names::Top type_names::inner::In<type_names::Top> type_names::inner::f::Loc
+type_names::Top::m::E <type_names::Top as type_names::Tr3>::t::Q type_names::Tr3::d::D type_names::gen::G<u8>
+type_names::main::Deep
+type_names::main::Local type_names::main::Local
+type_names::main::{{closure}}::InC fn(alloc::boxed::Box<u8>) -> alloc::rcs::arc::Arc<str>
+PhantomData<type_names::main::Local> PhantomData<dyn type_names::inner::Tr>
+std::sync::poison::mutex::Mutex<u8> std::sync::poison::rwlock::RwLock<alloc::boxed::Box<u8>> std::sync::once_lock::OnceLock<u8>
+core::mem::maybe_uninit::MaybeUninit<u8>
+alloc::borrow::Cow<'_, str>

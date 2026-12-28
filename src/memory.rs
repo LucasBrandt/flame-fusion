@@ -50,10 +50,11 @@ impl Gen {
         None
     }
 
-    // A list whose items are about to be handed out as references.
+    // A list whose items are about to be handed out as references. (No list has a str or a slice for
+    // an item: then the references are the items.)
     pub fn linked_items(&mut self, list: String, item: Option<Ty>) -> String {
         match item {
-            Some(Ty::Ref(t) | Ty::RefMut(t)) if self.is_linked(&t) => format!("Rust.linked({}, {})", list, self.type_ref(&t)),
+            Some(Ty::Ref(t) | Ty::RefMut(t)) if self.is_linked(&t) && !is_slice(&t) && con_name(&t) != "str" => format!("Rust.linked({}, {})", list, self.type_ref(&t)),
             _ => list,
         }
     }
@@ -401,7 +402,7 @@ impl Gen {
             self.pointer_to(e, &to)
         } else if is_mark(&t, "NonNull") {
             self.hold(e)
-        } else if is_box(&t) || is_mark(&t, "Rc") {
+        } else if is_box(&t) || is_mark(&t, "Rc") || is_mark(&t, "Arc") {
             let to = match &t {
                 Ty::Con(_, args) => args[0].clone(),
                 _ => unit(),
@@ -430,7 +431,7 @@ impl Gen {
         let name = con_name(to);
         if name.starts_with("dyn ") && !con_name(from).starts_with("dyn ") {
             let have = self.type_ref(from);
-            let k = self.vtable(&peel(from), &name[4..]);
+            let k = self.vtable(&if is_own(from) { from.clone() } else { peel(from) }, &name[4..]);
             return format!("{}.unsize({}, {}) {{ |x| \u{5}{}\u{6}x\u{7} }}", s, ty, have, k);
         }
         format!("{}.cast({})", s, ty)

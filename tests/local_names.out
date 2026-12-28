@@ -1,0 +1,5 @@
+local_names::Life<'_, u8> core::option::Option<local_names::Life<'_, local_names::Life<'_, u8>>>
+local_names::a::b::<impl local_names::Top>::far::F local_names::a::b::<impl local_names::Tr<u8> for local_names::Top>::t::F
+local_names::c::<impl local_names::a::b::Far for u8>::far::F
+local_names::W<_>::m::E <local_names::W<_> as local_names::Tr<_>>::t::E
+local_names::main::inner::X::m::Y

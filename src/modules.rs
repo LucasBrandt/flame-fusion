@@ -23,6 +23,7 @@ pub struct Module {
     pub is_block: bool,
     pub krate: usize,
     pub path: String,
+    pub inside: String, // for a block, the function it is in
     pub items: HashMap<String, String>,
     pub vals: HashMap<String, String>, // values whose name a type here has too
     pub uses: HashMap<String, Import>,
@@ -39,7 +40,8 @@ pub struct Modules {
     pub list: Vec<Module>,
     pub variants: HashMap<String, Vec<String>>,
     pub taken: HashSet<String>,
-    pub homes: HashMap<String, String>, // full paths, by the name an item goes by
+    pub homes: crate::typename::Homes,
+    pub here: String, // the full path of the function being parsed
     pub traits: HashSet<String>,
     pub values: HashSet<String>, // functions, constants and statics
     pub types: HashSet<String>, // full names of structs, enums and unions
@@ -189,7 +191,7 @@ pub fn visibility(toks: &Vec<Tok>, i: usize) -> (usize, usize) {
 
 impl Modules {
     pub fn add(&mut self, parent: usize, is_block: bool, path: &str) -> usize {
-        self.list.push(Module { parent, is_block, krate: self.krate, path: path.to_string(), ..Module::default() });
+        self.list.push(Module { parent, is_block, krate: self.krate, path: path.to_string(), inside: self.here.clone(), ..Module::default() });
         self.list.len() - 1
     }
 
@@ -248,11 +250,19 @@ impl Modules {
         let clash = value && self.list[m].items.contains_key(name);
         let map = if clash { &mut self.list[m].vals } else { &mut self.list[m].items };
         map.insert(name.to_string(), canon.clone());
-        let place = &self.list[m].path;
-        let first = if self.krate == self.main { self.crates[self.krate].name.as_str() } else { "" };
-        let home = [first, place.as_str(), name].iter().filter(|s| !s.is_empty()).map(|s| s.to_string()).collect::<Vec<_>>().join("::");
-        self.homes.insert(canon.clone(), home);
+        let home = format!("{}::{}", self.path_of(m), name);
+        self.homes.paths.insert(canon.clone(), home.trim_start_matches("::").to_string());
         canon
+    }
+
+    // The full path of a module, or of the function a block is in.
+    pub fn path_of(&self, m: usize) -> String {
+        let at = &self.list[m];
+        if at.is_block && !at.inside.is_empty() {
+            return at.inside.clone();
+        }
+        let first = if self.krate == self.main { self.crates[self.krate].name.as_str() } else { "" };
+        [first, at.path.as_str()].iter().filter(|s| !s.is_empty()).map(|s| s.to_string()).collect::<Vec<_>>().join("::")
     }
 
     // Declares every item between two token positions. Returns how many were found.
@@ -326,6 +336,10 @@ impl Modules {
                 }
                 if ["struct", "enum", "union", "type"].contains(&it.kind.as_str()) {
                     self.types.insert(canon.clone());
+                    if is(toks, it.name + 1, "<") {
+                        let free = (0..).step_by(2).take_while(|k| toks[it.name + 2 + k].kind == T::Life).count();
+                        self.homes.lifetimes.insert(canon.clone(), free);
+                    }
                 }
                 if it.kind == "enum" {
                     self.scan_variants(toks, at, it.end, &canon);

@@ -21,6 +21,15 @@ pub fn is_word(s: &str) -> bool {
     !s.is_empty()
 }
 
+// A name for a block's parameter that `inside`, which goes in the block, does not mean anything by.
+pub fn free_name(name: &str, inside: &str) -> String {
+    let mut out = name.to_string();
+    while inside.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w == out) {
+        out.push('_');
+    }
+    out
+}
+
 // `return if x` is a modifier in Ruby, not a value.
 pub fn jump_value(s: String) -> String {
     if s.starts_with("if ") { format!("({})", s) } else { s }
