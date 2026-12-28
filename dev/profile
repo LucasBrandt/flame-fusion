@@ -1,9 +1,9 @@
 #!/usr/bin/env ruby
 # Where does the compiler spend its time when it runs as Ruby?
-#   dev/profile [-n LINES] [-l] [-r] [compiler.rb] args..   e.g. dev/profile tests/hello.rs
+#   dev/profile [-n LINES] [-l] [-r] [-a] [compiler.rb] args..   e.g. dev/profile tests/hello.rs
 # Samples the thread that does the work. Prints the share of samples each method was running (self) and was
 # somewhere on the stack (total); -l goes by line instead of by method, and -r
-# charges what the runtime does to whoever called it. bin/verneuil unless told otherwise.
+# charges what the runtime does to whoever called it. -a counts objects made instead of time. bin/verneuil unless told otherwise.
 unless ENV["RUBY_THREAD_TIMESLICE"]
   exec({ "RUBY_THREAD_TIMESLICE" => "2", "RUBY_THREAD_VM_STACK_SIZE" => "268435456", "RUBY_THREAD_MACHINE_STACK_SIZE" => "268435456" }, "ruby", __FILE__, *ARGV)
 end
@@ -11,11 +11,14 @@ end
 shown = 40
 by_line = false
 by_caller = false
+by_objects = false
+made = 0
 while ARGV[0]&.start_with?("-")
   case ARGV.shift
   when "-n" then shown = ARGV.shift.to_i
   when "-l" then by_line = true
   when "-r" then by_caller = true
+  when "-a" then by_objects = true
   end
 end
 program = ARGV[0]&.end_with?(".rs") || !ARGV[0] ? File.join(__dir__, "../bin/verneuil") : ARGV.shift
@@ -23,6 +26,7 @@ ARGV.push("-o", "/dev/null") unless ARGV.include?("-o")
 
 # The runtime comes first, the program after it.
 runtime = File.foreach(program).with_index(1).find { |l, _| l.start_with?("$stdout.extend(Rust::Sys") }&.last || File.foreach(File.join(__dir__, "../runtime/rust.rb")).count
+SOURCE = by_line ? File.readlines(program).map { |l| l.strip[0, 100] } : []
 own = Hash.new(0)
 total = Hash.new(0)
 samples = 0
@@ -30,14 +34,16 @@ Thread.new do
   loop do
     sleep(samples < 1000 ? 0.002 : 0.02)
     stack = (Thread.list - [Thread.current]).last.backtrace_locations or next
-    names = stack.map { |at| by_line ? "#{at.label}:#{at.lineno}" : at.label.sub(/\A(block|rescue|ensure)( \(\d+ levels\))? in /, "") }
+    names = stack.map { |at| by_line ? "#{at.label.sub(/\A.* in /, "")}:#{at.lineno}: #{SOURCE[at.lineno - 1]}" : at.label.sub(/\A(block|rescue|ensure)( \(\d+ levels\))? in /, "") }
     weight = samples < 1000 ? 1 : 10
+    weight = GC.stat(:total_allocated_objects) - made if by_objects
     samples += weight
-  mine = by_caller ? stack.index { |at| at.path.end_with?(File.basename(program)) && at.lineno > runtime } || 0 : 0
+    mine = by_caller ? stack.index { |at| at.path.end_with?(File.basename(program)) && at.lineno > runtime } || 0 : 0
     # What is written in C appears at its caller's line.
     mine += 1 while by_caller && stack[mine + 1] && stack[mine + 1].lineno == stack[mine].lineno
     own[names[mine]] += weight
     names.uniq.each { |name| total[name] += weight }
+    made = GC.stat(:total_allocated_objects)
   end
 end
 

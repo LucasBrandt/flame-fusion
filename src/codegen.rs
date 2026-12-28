@@ -985,6 +985,13 @@ impl Gen {
         is_int(&n) || is_float(&n) || ["bool", "char", "()"].contains(&n.as_str()) || matches!(t, Ty::Ref(_))
     }
 
+    // `T::default()`, for a T that derives it.
+    fn is_derived_default(&mut self, e: &Expr, t: &Ty) -> bool {
+        let ExprKind::Call(f, _) = &e.kind else { return false };
+        let called = self.cx.calls.get(&f.id).map(|c| &self.cx.sigs[c.sig]);
+        called.is_some_and(|s| !s.user && s.name == "default") && self.cx.is_user(&con_name(t)) && self.cx.callee(t, "default", &Vec::new()).is_none()
+    }
+
     fn default_of(&mut self, t: &Ty) -> String {
         let t = &peel(t);
         match t {
@@ -3802,6 +3809,19 @@ impl Gen {
                 for (f, v) in fields.iter().zip(self.guarded(&values, texts, mark)) {
                     parts.push(if c.shape == Shape::Named || base.is_some() { format!("{}: {}", ident(&f.name), v) } else { v });
                 }
+                if let Some(b) = base {
+                    if c.shape == Shape::Named && !self.needs_drop(&t) && self.is_derived_default(b, &t) {
+                        // `..T::default()`: the other fields can go right in.
+                        let args = payload(&t);
+                        let def = self.cx.structs[&con_name(&t)].clone();
+                        for f in def.fields.iter().filter(|d| !fields.iter().any(|f| f.name == d.name)) {
+                            let ft = self.cx.field_ty(&def.generics, &args, &f.ty);
+                            let ft = self.cx.full(&ft);
+                            parts.push(format!("{}: {}", ident(&f.name), self.default_of(&ft)));
+                        }
+                        return format!("{}[{}]", class, parts.join(", "));
+                    }
+                }
                 if let (Some(b), false) = (base, self.needs_drop(&t)) {
                     // What `..b` leaves usable in b is Copy, and copied.
                     let mut from = self.hold(b);
@@ -4089,6 +4109,13 @@ impl Gen {
             (self.subject(subject, &blank), String::new())
         };
         let keep = self.keep_whole;
+        // `match (a, b)`: if no pattern keeps the tuple, it need not be one.
+        let apart = matches!(&subject.kind, ExprKind::Tuple(_)) && first.starts_with("Tuple[") && !self.cx.low;
+        let first = if apart && arms.iter().flat_map(|a| spread(&a.pat)).all(|p| matches!(p.kind, PatKind::Tuple(_) | PatKind::Wild)) {
+            first["Tuple".len()..].to_string()
+        } else {
+            first
+        };
         let mut out = format!("case {}", first);
         if arms.is_empty() {
             return "nil".to_string();
@@ -5792,6 +5819,7 @@ impl Gen {
                 return call;
             }
             "next" if sig.owner == "Iter" && r.ends_with(".chars_iter") && !self.cx.low => return format!("{}.first_char", &r[..r.len() - 11]),
+            "count" if sig.owner == "Iter" && r.ends_with(".chars_iter") && !self.cx.low => return format!("{}.length", &r[..r.len() - 11]),
             "then_some" if args.iter().all(|a| self.repeatable(a)) => {
                 let x = self.val(&args[0]);
                 return format!("({} ? Some[{}] : None)", atom(r), x);

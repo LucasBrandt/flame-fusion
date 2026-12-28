@@ -167,7 +167,7 @@ pub const RUNTIME: &str = include_str!("../runtime/rust.rb");
 fn in_runtime(name: &str) -> bool {
     static NAMES: OnceLock<HashSet<&str>> = OnceLock::new();
     let names = NAMES.get_or_init(|| {
-        RUNTIME.split("def ").skip(1).map(|rest| rest.split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap_or("")).collect()
+RUNTIME.split("def ").skip(1).map(|rest| &rest[..rest.find([' ', '(', '\n', '?', '!', '=', '.', ';', '[', '#', '<', '>', '+', '-', '*', '/', '%', '&', '|', '^', '~', '"', '`', ')', ',', ':']).unwrap_or(rest.len())]).collect()
     });
     names.contains(name)
 }

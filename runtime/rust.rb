@@ -1406,7 +1406,7 @@ module Rust
       pull_back
     end
 
-    def rest_array = @a[@i...@j]
+    def rest_array = @a[@i, @j - @i]
     def into_slice = @a.slice_mut(@i...@j)
 
     def to_a
@@ -5425,7 +5425,8 @@ module Rust
       out
     end
 
-    def with(base, changes) = base.dup.tap { |b| changes.each { |k, v| b.instance_variable_set(:"@#{k}", v) } }
+    IVARS = Hash.new { |all, name| all[name] = :"@#{name}" }
+    def with(base, changes) = base.dup.tap { |b| changes.each { |k, v| b.instance_variable_set(IVARS[k], v) } }
     def div(a, b) = a.is_a?(::Integer) ? a.tdiv(b) : a / b
 
     def iter(x)
@@ -5545,6 +5546,10 @@ module Rust
 
     def parse_int(s, type, radix = 10)
       return int_error(IntErrorKind::Empty) if s.empty?
+      if radix == 10 && s.match?(/\A[0-9]+\z/)
+        n = s.to_i
+        return n > INT_RANGES[type].end ? int_error(IntErrorKind::PosOverflow) : Ok[n]
+      end
       raise Panic, "from_ascii_bytes_radix: radix must lie in the range `[2, 36]` - found #{radix}" unless radix.between?(2, 36)
       digits = [*"0".."9", *"a".."z"].first(radix).join
       sign = type.start_with?("i") ? "[+-]?" : "\\+?"
@@ -6321,8 +6326,10 @@ class Array
   end
 
   def slice_at(range)
+    lo, hi = range.begin, range.end
+    return self[lo, hi - lo] if hi && range.exclude_end? && lo && lo <= hi && hi <= size
     lo, hi = bounds(range, true)
-    self[lo...hi]
+    self[lo, hi - lo]
   end
 
   def escape_ascii = Rust::Iter.of(flat_map { |b| Rust.escape_byte(b).bytes })
@@ -6646,9 +6653,13 @@ class String
     case p
     when String then p
     when Symbol then p.name
-    when Array, Rust::Slice then Regexp.union(p.to_a.map(&:name))
+    when Array, Rust::Slice
+      list = p.to_a
+      NEEDLES.clear if NEEDLES.size > 1000
+      NEEDLES[list] ||= Regexp.union(list.map(&:name))
     end
   end
+  NEEDLES = {}
 
   def search(p) = p.is_a?(String) ? Rust::TextSearch.new(self, p) : Rust::CharSearch.new(self, p)
   def char_test(p) = p.is_a?(Proc) ? p : (p.is_a?(Symbol) ? ->(c) { c == p } : ->(c) { p.include?(c) })
