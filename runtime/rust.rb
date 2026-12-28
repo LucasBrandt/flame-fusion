@@ -4723,6 +4723,7 @@ module Rust
     def min_by(a, b) = yield(a, b).discr > 0 ? b : a
     def max_by_key(a, b) = (yield(a) <=> yield(b)) > 0 ? a : b
     def min_by_key(a, b) = (yield(a) <=> yield(b)) > 0 ? b : a
+    def to_array_view(x, n) = x.size == n ? Ok[x] : Err[TryFromSliceError[nil]]
     def to_array(x, n, slice: true) = x.size == n ? Ok[x.to_a] : Err[slice ? TryFromSliceError[nil] : x]
     def discriminant(x) = x.class.root ? [x.class.root, x.discr] : x
     def times(x, n) = n > (1 << 62) / [x.size, 1].max ? raise(Panic, "capacity overflow") : (x * n).deep_dup

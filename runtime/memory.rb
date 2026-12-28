@@ -1302,7 +1302,6 @@ module Rust
       n >= 0 && n < list.size * type.size && n % type.size == 0 ? Some[n / type.size] : None
     end
 
-    def to_array_view(x, n) = x.size == n ? Ok[x] : Err[TryFromSliceError[nil]]
 
     # [[T; N]] as [T]
     def flat(list, type) = Slice.new(Ptr.items(list, type).cast(type.item), 0, list.size * type.count)

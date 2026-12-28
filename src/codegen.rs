@@ -2338,7 +2338,7 @@ impl Gen {
         }
         if name == "Array" {
             let owned = con_name(&payload(out)[1]) != "TryFromSliceError";
-            if self.cx.low && matches!(to, Ty::Ref(_) | Ty::RefMut(_)) {
+            if matches!(to, Ty::RefMut(_)) || self.cx.low && matches!(to, Ty::Ref(_)) {
                 // `&[T; N]` is the same memory as the slice it is made from.
                 return format!("Rust.to_array_view({}, {})", s, &con_name(&payload(&strip(&to))[1])[1..]);
             }

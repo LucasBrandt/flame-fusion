@@ -1860,7 +1860,15 @@ impl Cx {
                 }
             }
         };
-        if fallback.is_empty() { Vec::new() } else { self.prelude(fallback, name) }
+        if fallback.is_empty() {
+            return Vec::new();
+        }
+        let ids = self.prelude(fallback, name);
+        if ids.is_empty() && fallback == "Vec" {
+            // The parts of std written in Rust have some methods for slices, too.
+            return self.under("Vec", name).into_iter().filter(|i| is_slice(&self.sigs[*i].self_ty) && self.sigs[*i].trait_name.is_empty()).collect();
+        }
+        ids
     }
 
     fn prelude(&self, key: &str, name: &str) -> Vec<usize> {
