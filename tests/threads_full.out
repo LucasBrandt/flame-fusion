@@ -1,0 +1,58 @@
+Some("main") true
+init a
+a
+9 None
+drop b
+drop a
+7 7
+3
+conf
+Some(1)
+2
+None v Err("w") OnceLock("v")
+once
+true
+pool done
+45
+Some("worker")
+worker
+true
+[10, 2, 3, 40] 55
+Some("a scoped thread panicked")
+None true
+poisoned lock: another task failed inside PoisonError { .. }
+Mutex { data: 7, poisoned: true, .. }
+7
+Mutex { data: "<locked>", poisoned: false, .. } Err(true)
+0
+2 true
+RwLock { data: [1, 2], poisoned: false, .. } Some(2)
+3
+3 true
+true WaitTimeoutResult(true)
+1
+Err(TrySendError::Full(..))
+Ok(1) Err(Empty)
+true
+Err(RecvError) true
+[0, 1, 2]
+[0, 1, 4]
+drop msg
+rx gone
+sending on a closed channel SendError { .. } late
+drop late
+true
+Err(TrySendError::Disconnected(..))
+250 4 4
+Ok(4) Err(9)
+Ok(9) 18
+true false true
+-7
+5
+6
+["a", "b"]
+["a", "b"]
+true
+init a
+bye
+drop a

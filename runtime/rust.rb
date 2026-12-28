@@ -263,13 +263,15 @@ module Rust
     tuple_fields :_0
     def to_s = "sending on a closed channel"
     def fmt_debug(f) = f.debug_struct("SendError").finish_non_exhaustive
+    def drop_fields = @_0 = Rust.drop(@_0)
   end
 
   class TrySendError < Enum
     Full = tuple(:Full, 1)
     Disconnected = tuple(:Disconnected, 1)
+    def drop_fields = @_0 = Rust.drop(@_0)
     def to_s = is_a?(Full) ? "sending on a full channel" : "sending on a closed channel"
-    def fmt_debug(f) = f.write_str(is_a?(Full) ? "Full(..)" : "Disconnected(..)")
+    def fmt_debug(f) = f.write_str(is_a?(Full) ? "TrySendError::Full(..)" : "TrySendError::Disconnected(..)")
   end
 
   class TryRecvError < Enum
@@ -439,6 +441,10 @@ module Rust
     end
 
     def transpose = err? ? Some[self] : unwrap.map { |x| Ok[x] }
+  end
+
+  class Result
+    def either = @_0
   end
 
   class Result::Ok
@@ -665,6 +671,7 @@ module Rust
       halves = yield(guard.v).map { |x| new(x.is_a?(Cellular) ? x : Cell.new(x)) { guard.release if (left -= 1) == 0 } }
       Tuple.new(halves)
     end
+    def forget = (@release = nil)
 
     def self.map(guard)
       x = yield(guard.v)
@@ -3214,23 +3221,54 @@ module Rust
 
   # ---- threads ----
 
-  # Rust.current is the JoinHandle of the running thread, if it is not the main one.
-  class JoinHandle
+  # What thread::current() gives, and where a parked thread waits.
+  class ThreadHandle
     @next_id = 1
+    @ids = ::Thread::Mutex.new
+
     class << self
-      def fresh_id = @next_id += 1
+      def fresh_id = @ids.synchronize { @next_id += 1 }
+      def current = ::Thread.current.thread_variable_get(:rust) || new("main", 1).tap { |h| h.adopt }
     end
 
-    attr_reader :id
+    attr_reader :label
 
-    attr_reader :name
+    def initialize(label = nil, id = ThreadHandle.fresh_id)
+      @label, @id = label, id
+      @m, @cv, @token = ::Thread::Mutex.new, ::Thread::ConditionVariable.new, false
+    end
+
+    def adopt = ::Thread.current.thread_variable_set(:rust, self)
+    def id = ThreadId.new(@id)
+    def name = @label ? Some[@label] : None
+    def deep_dup = self
+    def fmt_debug(f) = f.debug_struct("Thread").field("id", id).field("name", name).finish_non_exhaustive
+
+    def park(limit = nil)
+      @m.synchronize do
+        limit ? (@cv.wait(@m, limit) unless @token) : (@cv.wait(@m) until @token)
+        @token = false
+      end
+      nil
+    end
+
+    def unpark
+      @m.synchronize do
+        @token = true
+        @cv.signal
+      end
+      nil
+    end
+  end
+
+  class JoinHandle
+    attr_reader :thread, :joined
 
     def initialize(name = nil, &body)
-      @name = name
-      @id = JoinHandle.fresh_id
-      @thread = ::Thread.new do
-        ::Thread.current[:rust] = self
+      @thread = ThreadHandle.new(name)
+      @task = ::Thread.new do
         ::Thread.current.report_on_exception = false
+        @thread.adopt
         begin
           Ok[body.call]
         rescue *PANICS => e
@@ -3238,22 +3276,22 @@ module Rust
           Err[Rust.payload(e)]
         ensure
           Rust.drop(body)
+          LocalKey.finish
         end
       end
     end
 
-    def join = @thread.value
-    def is_finished = !@thread.alive?
-  end
-
-  module Thread
-    def self.id = ThreadId.new(::Thread.current[:rust]&.id || 1)
-    def self.name = (t = ::Thread.current[:rust]) ? (t.name ? Some[t.name] : None) : Some["main"]
+    def join = (@joined = true; @task.value)
+    def wait = @task.value
+    def is_finished = !@task.alive?
+    def fmt_debug(f) = f.write_str("JoinHandle { .. }")
   end
 
   class Builder
     def name(s) = (@name = s; self)
     def spawn(&f) = Ok[JoinHandle.new(@name, &f)]
+    def spawn_scoped(scope, &f) = Ok[scope.spawn(@name, &f)]
+    def fmt_debug(f) = f.debug_struct("Builder").field("name", @name ? Some[@name] : None).finish_non_exhaustive
   end
 
   class ThreadId
@@ -3266,107 +3304,306 @@ module Rust
   end
 
   class Scope
+    # Leaves only when every thread is done, and complains about panics nobody has looked at.
     def self.run
       s = new
-      out = yield(s)
-      s.finish
+      out = begin
+        yield(s)
+      ensure
+        s.finish
+      end
+      raise Panic, "a scoped thread panicked" if s.failed?
       out
     end
 
     def initialize = @handles = []
-    def spawn(&f) = JoinHandle.new(&f).tap { |h| @handles << h }
-    def finish = @handles.map(&:join).any?(&:err?) && raise(Panic, "a scoped thread panicked")
+    def spawn(name = nil, &f) = JoinHandle.new(name, &f).tap { |h| @handles << h }
+    def finish = @handles.each(&:wait) # a thread may still add to them
+    def failed? = @handles.any? { |h| !h.joined && h.wait.is_a?(Err) }
   end
 
-  class Mutex < Cell
-    attr_reader :lock_
+  # A thread_local!. Values that need dropping go when their thread ends, last one first.
+  class LocalKey
+    def self.table
+      t = ::Thread.current
+      t.thread_variable_get(:rust_locals) || {}.compare_by_identity.tap { |h| t.thread_variable_set(:rust_locals, h) }
+    end
 
-    def initialize(v) = (@v, @lock_, @poisoned = v, ::Thread::Mutex.new, false)
-
-    def guard
-      Guard.new(self) do
-        @poisoned = true if $!.is_a?(Panic)
-        @lock_.unlock
+    def self.finish
+      t = table
+      while (key = t.keys.reverse.find { |k| k.drops && t[k] != :gone })
+        v, t[key] = t[key], :gone
+        Rust.drop(v[0])
       end
     end
 
-    def lock
-      @lock_.lock
-      @poisoned ? Err[PoisonError.new(guard)] : Ok[guard]
+    attr_reader :drops
+    def initialize(drops = false, &init) = (@drops, @init = drops, init)
+
+    def slot
+      t = LocalKey.table
+      return if t[self] == :gone
+      return t[self] if t[self]
+      v = [@init.call]
+      t.delete(self)
+      t[self] = v
     end
 
-    def try_lock = @lock_.try_lock ? Ok[guard] : Err[StdError.new("TryLockError", "try_lock failed because the operation would block", "WouldBlock")]
+    def v = (slot || raise(Panic, "cannot access a Thread Local Storage value during or after destruction: AccessError"))[0]
+    def with = yield(v)
+
+    # Replaces what is in the cell. If there is none yet, this one saves running the initializer.
+    def put(cell)
+      t = LocalKey.table
+      return t[self] = [cell] unless t[self]
+      old = v.is_a?(RefCell) ? v.borrow_mut.swap(cell.v) : v.swap(cell.v)
+      Rust.drop(old) if @drops
+      nil
+    end
+
+    def try_with = (s = slot) ? Ok[yield(s[0])] : Err[AccessError[]]
+    def with_borrow = Rust.using(v.borrow!) { |g| yield(g.v) }
+    def with_borrow_mut = Rust.using(v.borrow_mut!) { |g| yield(g.v) }
+    def with_borrow_mut_ref = Rust.using(v.borrow_mut!) { |g| yield(g) }
+    def fmt_debug(f) = f.write_str("LocalKey { .. }")
+  end
+
+  class AccessError < Struct
+    def to_s = "already destroyed"
+  end
+
+  class Mutex < Cell
+    attr_reader :m
+
+    def initialize(v) = (@v, @m, @poisoned = v, ::Thread::Mutex.new, false)
     def is_poisoned = @poisoned
-    def into_inner = @poisoned ? Err[PoisonError.new(@v)] : Ok[@v]
-    def fmt_debug(f) = f.debug_struct("Mutex").field("data", @v).field("poisoned", @poisoned).finish_non_exhaustive
+    def clear_poison = (@poisoned = false; nil)
+    def checked(x) = @poisoned ? Err[PoisonError.new(x)] : Ok[x]
+
+    # A guard that is dropped by a panic, one that began after the lock was taken, leaves its mark.
+    def guard
+      calm = !Rust.panicking?
+      Guard.new(self) do
+        @poisoned = true if calm && Rust.panicking?
+        @m.unlock
+      end
+    end
+
+    def lock = (@m.lock; checked(guard))
+    def try_guard = @m.try_lock ? Some[checked(guard)] : None
+    def into_inner = checked(@v)
+    def get_mut = checked(@v)
+    def get_mut_ref = checked(self)
+
+    def fmt_debug(f)
+      b = f.debug_struct("Mutex")
+      if @m.try_lock
+        b.field("data", @v)
+        @m.unlock
+      else
+        b.field("data", "<locked>")
+      end
+      b.field("poisoned", @poisoned).finish_non_exhaustive
+    end
   end
 
   class PoisonError < StdError
     def initialize(inner) = (super("PoisonError", "poisoned lock: another task failed inside", "PoisonError { .. }"); @inner = inner)
+    def self.wrap(x) = new(x)
     def into_inner = @inner
+    def ==(other) = equal?(other)
   end
 
   class RwLock < Cell
-    def initialize(v) = (@v, @m, @cv, @readers = v, ::Thread::Mutex.new, ::Thread::ConditionVariable.new, 0)
+    attr_writer :readers
 
-    def read
-      @m.synchronize do
-        @cv.wait(@m) while @readers < 0
-        @readers += 1
+    def initialize(v) = (@v, @m, @cv, @readers, @poisoned = v, ::Thread::Mutex.new, ::Thread::ConditionVariable.new, 0, false)
+    def is_poisoned = @poisoned
+    def clear_poison = (@poisoned = false; nil)
+    def checked(x) = @poisoned ? Err[PoisonError.new(x)] : Ok[x]
+    def reading = Guard.new(self) { update { @readers -= 1 } }
+
+    def writing
+      calm = !Rust.panicking?
+      Guard.new(self) do
+        @poisoned = true if calm && Rust.panicking?
+        update { @readers = 0 }
       end
-      Ok[Guard.new(self) { done(@readers - 1) }]
     end
 
-    def write
+    def update
       @m.synchronize do
-        @cv.wait(@m) while @readers != 0
-        @readers = -1
-      end
-      Ok[Guard.new(self) { done(0) }]
-    end
-
-    def done(n)
-      @m.synchronize do
-        @readers = n
+        yield
         @cv.broadcast
       end
     end
 
-    def into_inner = Ok[@v]
+    # Waits until the block takes the lock, or gives up at once.
+    def claim(wait)
+      @m.synchronize do
+        until yield
+          return false unless wait
+          @cv.wait(@m)
+        end
+      end
+      true
+    end
+
+    def claim_read(wait) = claim(wait) { @readers >= 0 && @readers += 1 }
+    def claim_write(wait) = claim(wait) { @readers == 0 && @readers = -1 }
+    def read = (claim_read(true); checked(reading))
+    def write = (claim_write(true); checked(writing))
+    def try_read_guard = claim_read(false) ? Some[checked(reading)] : None
+    def try_write_guard = claim_write(false) ? Some[checked(writing)] : None
+
+    def self.downgrade(guard)
+      guard.forget
+      lock = guard.cell
+      lock.update { lock.readers = 1 }
+      lock.reading
+    end
+
+    def into_inner = checked(@v)
+    def get_mut = checked(@v)
+    def get_mut_ref = checked(self)
+
+    def fmt_debug(f)
+      b = f.debug_struct("RwLock")
+      if claim_read(false)
+        b.field("data", @v)
+        update { @readers -= 1 }
+      else
+        b.field("data", Arguments["<locked>"])
+      end
+      b.field("poisoned", @poisoned).finish_non_exhaustive
+    end
   end
 
   class Condvar
     def initialize = @cv = ::Thread::ConditionVariable.new
-    def wait(g) = (@cv.wait(g.cell.lock_); Ok[g])
-    def wait_while(g) = (@cv.wait(g.cell.lock_) while yield(g.v); Ok[g])
-    def wait_while_ref(g) = (@cv.wait(g.cell.lock_) while yield(g); Ok[g])
+    def wait(g) = (@cv.wait(g.cell.m); g.cell.checked(g))
+    def wait_while(g) = (@cv.wait(g.cell.m) while yield(g.v); g.cell.checked(g))
+    def wait_while_ref(g) = (@cv.wait(g.cell.m) while yield(g); g.cell.checked(g))
+    # Whether it was woken up in time.
+    def wait_up_to(g, ns) = !!@cv.wait(g.cell.m, Rational(ns, 1_000_000_000))
     def notify_one = (@cv.signal; nil)
     def notify_all = (@cv.broadcast; nil)
+    def fmt_debug(f) = f.write_str("Condvar { .. }")
   end
 
   class Barrier
     def initialize(n) = (@n, @here, @round, @m, @cv = n, 0, 0, ::Thread::Mutex.new, ::Thread::ConditionVariable.new)
+    def fmt_debug(f) = f.write_str("Barrier { .. }")
 
+    # The last one to arrive is the leader.
     def wait
       @m.synchronize do
         round = @round
-        if (@here += 1) == @n
+        if (@here += 1) >= @n
           @here = 0
           @round += 1
           @cv.broadcast
-        else
-          @cv.wait(@m) while round == @round
+          next true
+        end
+        @cv.wait(@m) while round == @round
+        false
+      end
+    end
+  end
+
+  # std::sync::Once, and what OnceLock and LazyLock are built on.
+  class Once
+    def initialize = (@state, @m, @cv = :new, ::Thread::Mutex.new, ::Thread::ConditionVariable.new)
+    def is_completed = @state == :done
+    def fmt_debug(f) = f.write_str("Once { .. }")
+
+    def call_once(force = false, what = "Once instance")
+      return if @state == :done
+      @m.synchronize do
+        @cv.wait(@m) while @state == :running
+        return if @state == :done
+        raise Panic, "#{what} has previously been poisoned" if @state == :poisoned && !force
+        @before, @state = @state, :running
+      end
+      after = :poisoned
+      begin
+        yield @before == :poisoned
+        after = :done
+      ensure
+        settle(after)
+      end
+      nil
+    end
+
+    def settle(state)
+      @m.synchronize do
+        @state = state
+        @cv.broadcast
+      end
+    end
+
+    def wait(force = false)
+      @m.synchronize do
+        until @state == :done
+          raise Panic, "Once instance has previously been poisoned" if @state == :poisoned && !force
+          @cv.wait(@m)
         end
       end
       nil
     end
   end
 
+  class OnceLock < Cell
+    def initialize(v = None) = (@v, @once = v, Once.new)
+    def get_or_init = (fill { yield } unless @v.some?; @v.unwrap)
+    def get = @v
+    def get_mut = @v
+    def get_mut_ref = @v.some? ? Some[ref_at(0)] : None
+    def take = (x, @v, @once = @v, None, Once.new; x)
+    def deep_dup = OnceLock.new(@v.deep_dup)
+    def ==(other) = @v == other.v
+    def fmt_debug(f) = f.debug_tuple("OnceLock").field(@v.some? ? @v.unwrap : Arguments["<uninit>"]).finish
+
+    def fill
+      @once.call_once(true) { @v = Some[yield] }
+    end
+
+    def set(x)
+      mine = false
+      fill { mine = true; x } unless @v.some?
+      mine ? Ok[nil] : Err[x]
+    end
+
+    def wait
+      @once.wait(true) unless @v.some?
+      @v.unwrap
+    end
+  end
+
+  class LazyLock < Lazy
+    def initialize(&f) = (@f, @once = f, Once.new)
+
+    def v
+      @once.call_once(false, "LazyLock instance") { @v = @f.call } unless @once.is_completed
+      @v
+    end
+
+    def v=(x)
+      v
+      @v = x
+    end
+
+    def get = @once.is_completed ? Some[@v] : None
+    def get_mut = get
+    def get_mut_ref = @once.is_completed ? Some[self] : None
+    def fmt_debug(f) = f.debug_tuple("LazyLock").field(@once.is_completed ? @v : Arguments["<uninit>"]).finish
+  end
+
   class Atomic < Cell
     def initialize(v, type) = (@v, @type, @m = v, type, ::Thread::Mutex.new)
-    def deep_dup = self.class.new(@v, @type)
-    def load(_) = @v
-    def store(x, _) = (@m.synchronize { @v = x }; nil)
+    def deep_dup = self.class.new(v, @type)
+    def load(_) = v
+    def store(x, _) = (@m.synchronize { self.v = x }; nil)
     def swap(x, _) = step { x }
     def fetch_add(x, _) = step { |v| v + x }
     def fetch_sub(x, _) = step { |v| v - x }
@@ -3375,53 +3612,92 @@ module Rust
     def fetch_or(x, _) = step { |v| v | x }
     def fetch_and(x, _) = step { |v| v & x }
     def fetch_xor(x, _) = step { |v| v ^ x }
-    def debug(_) = @v.to_s
+    def fetch_nand(x, _) = step { |v| @type == :bool ? !(v & x) : ~(v & x) }
+    def fetch_not(_) = step { |v| @type == :bool ? !v : ~v }
+    def fmt_debug(f) = f.fmt(v, "?")
 
     def step
       @m.synchronize do
-        old = @v
+        old = v
         new = yield(old)
-        @v = @type == :bool ? new : new.public_send(:"as_#{@type}")
+        self.v = @type == :bool || @type == :ptr ? new : new.public_send(:"as_#{@type}")
         old
       end
     end
 
     def compare_exchange(want, new, _, _)
       @m.synchronize do
-        old = @v
+        old = v
         next Err[old] unless old == want
-        @v = new
+        self.v = new
         Ok[old]
       end
+    end
+
+    # The closure runs outside the lock, and again if somebody was faster.
+    def fetch_update(_, _)
+      loop do
+        old = v
+        new = yield(old)
+        return Err[old] if new.none?
+        return Ok[old] if @m.synchronize { v.equal?(old) || v == old ? (self.v = new.unwrap; true) : false }
+      end
+    end
+
+    def atomic_update(a, b) = fetch_update(a, b) { |v| Some[yield(v)] }.unwrap
+  end
+
+  # An atomic made from a pointer to an ordinary number.
+  class AtomicView < Atomic
+    def initialize(cell, type) = (super(nil, type); @cell = cell)
+    def v = @cell.v
+    def v=(x)
+      @cell.v = x
     end
   end
 
   class Channel
+    Parcel = ::Struct.new(:item, :taken)
     attr_accessor :senders, :open
-    attr_reader :queue, :m, :cv
+    attr_reader :queue
 
     def self.pair(bound = nil)
       c = new(bound)
       Tuple[Sender.new(c), Receiver.new(c)]
     end
 
-    def initialize(bound) = (@bound, @queue, @m, @cv, @senders, @open = bound, [], ::Thread::Mutex.new, ::Thread::ConditionVariable.new, 1, true)
+    def initialize(bound)
+      @bound, @queue, @senders, @open, @waiting = bound, [], 1, true, 0
+      @m, @cv = ::Thread::Mutex.new, ::Thread::ConditionVariable.new
+    end
+
+    def room? = @bound.nil? || @queue.size < [@bound, 1].max
 
     def send(x)
       @m.synchronize do
-        @cv.wait(@m) while @open && @bound && @queue.size >= [@bound, 1].max
+        @cv.wait(@m) until !@open || room?
         next Err[SendError[x]] unless @open
-        @queue << x
-        @cv.broadcast
-        @cv.wait(@m) while @bound == 0 && @open && @queue.include?(x)
-        Ok[nil]
+        put(x)
       end
     end
 
+    # With no buffer at all, the two ends have to meet.
+    def put(x)
+      @queue << (parcel = Parcel.new(x, false))
+      @cv.broadcast
+      if @bound == 0
+        @cv.wait(@m) until parcel.taken || !@open
+        return Err[SendError[x]] unless parcel.taken || @queue.delete_if { |p| p.equal?(parcel) }.nil?
+      end
+      Ok[nil]
+    end
+
     def try_send(x)
-      full = @m.synchronize { @open && @bound && @queue.size >= @bound }
-      return Err[TrySendError::Full[x]] if full
-      send(x).map_err { TrySendError::Disconnected[x] }
+      @m.synchronize do
+        next Err[TrySendError::Disconnected[x]] unless @open
+        next Err[TrySendError::Full[x]] unless @bound == 0 ? @waiting > @queue.size : room?
+        put(x)
+      end
     end
 
     def recv(limit = nil)
@@ -3431,11 +3707,17 @@ module Rust
           return :closed if @senders == 0
           left = stop && stop - Process.clock_gettime(Process::CLOCK_MONOTONIC)
           return :late if left && left <= 0
-          @cv.wait(@m, left)
+          @waiting += 1
+          begin
+            @cv.wait(@m, left)
+          ensure
+            @waiting -= 1
+          end
         end
-        x = @queue.shift
+        parcel = @queue.shift
+        parcel.taken = true
         @cv.broadcast
-        [x]
+        [parcel.item]
       end
     end
 
@@ -3462,6 +3744,7 @@ module Rust
     def recv = (x = @c.recv) == :closed ? Err[RecvError[]] : Ok[x[0]]
     def iter = Iter.new { (x = @c.recv) == :closed ? Iter::DONE : x[0] }
     def try_iter = Iter.new { (x = @c.recv(0)).is_a?(Array) ? x[0] : Iter::DONE }
+    def debug(_) = "Receiver { .. }"
 
     def try_recv
       x = @c.recv(0)
@@ -3479,7 +3762,7 @@ module Rust
       c, @c = @c, nil
       return unless c
       c.leave { c.open = false }
-      Rust.drop(c.queue)
+      Rust.drop(c.queue.map(&:item))
     end
   end
 
@@ -3587,17 +3870,21 @@ module Rust
 
     def run_main(fallible)
       result = yield
-      if fallible && result.is_a?(Err)
-        $stdout.flush
-        warn "Error: #{debug(result.unwrap_err)}"
-        exit!(1)
-      end
+      failed = fallible && result.is_a?(Err)
+      warn "Error: #{debug(result.unwrap_err)}" if failed
+      LocalKey.finish
       $stdout.flush
+      exit!(1) if failed
       exit!(0)
     rescue *PANICS => e
       report(e, "main")
-      exit!(e.is_a?(SystemStackError) ? 134 : 101)
+      exit!(134) if e.is_a?(SystemStackError)
+      LocalKey.finish
+      $stdout.flush
+      exit!(101)
     end
+
+    def panicking? = PANICS.any? { |c| c === $! }
 
     def panic_message(e)
       case e
@@ -3617,7 +3904,7 @@ module Rust
     def catch_unwind
       Ok[yield]
     rescue *PANICS => e
-      report(e, ::Thread.current[:rust] ? "<unnamed>" : "main")
+      report(e, ThreadHandle.current.label || "<unnamed>")
       Err[payload(e)]
     end
 
@@ -3744,6 +4031,7 @@ module Rust
       when Set, BTreeSet, BinaryHeap then x.to_a.each { |v| drop(v) }
       when Rc, Weak, Guard, Iter, Sender, Receiver, Future, RawWaker then x.release
       when Cell then drop(x.v)
+      when LazyLock then drop(x.get)
       when Dyn then drop(x.v)
       when PoisonError then drop(x.into_inner)
       when Proc
@@ -3858,12 +4146,8 @@ module Rust
 
     LOCALS = {}.compare_by_identity
 
-    def with_local(init)
-      store = (::Thread.current[:rust_locals] ||= {}.compare_by_identity)
-      yield(store[init] ||= init.deep_dup)
-    end
-
     def exit(code)
+      LocalKey.finish
       $stdout.flush
       exit!(code)
     end

@@ -630,6 +630,7 @@ impl Gen {
                 "Option" => "None".to_string(),
                 "()" => "nil".to_string(),
                 "Weak" => "Rust::Weak.new(nil)".to_string(),
+                "OnceLock" | "Condvar" => format!("Rust::{}.new", n),
                 "Rc" => format!("Rust::Rc.new({})", self.default_of(&args[0])),
                 "RefCell" | "Cell" | "Mutex" | "RwLock" => format!("Rust::{}.new({})", n, self.default_of(&args[0])),
                 "Array" => {
@@ -647,8 +648,11 @@ impl Gen {
                     if is_int(n) {
                         return "0".to_string();
                     }
+                    if n == "AtomicPtr" {
+                        return "Rust::Atomic.new(nil, :ptr)".to_string();
+                    }
                     if n.starts_with("Atomic") {
-                        return format!("Rust::Cell.new({})", if n == "AtomicBool" { "false" } else { "0" });
+                        return format!("Rust::Atomic.new({}, :{})", if n == "AtomicBool" { "false" } else { "0" }, n[6..].to_lowercase());
                     }
                     if let Some(c) = self.cx.callee(t, "default", &Vec::new()) {
                         let class = self.class_ref(t);
@@ -2271,6 +2275,13 @@ impl Gen {
                     out.push_str(&escape(s));
                     self.ends_clean = !s.is_empty() && !s.ends_with('\n');
                     continue;
+                }
+                if let (ExprKind::Int(s, _), "") = (&a.kind, p.spec.as_str()) {
+                    if is_digits(s) {
+                        out.push_str(s);
+                        self.ends_clean = true;
+                        continue;
+                    }
                 }
                 let parts = self.format_arg(a, p);
                 let s = parts[0].clone();

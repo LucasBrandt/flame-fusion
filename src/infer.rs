@@ -493,6 +493,9 @@ impl Cx {
                 match name.as_str() {
                     "LazyCell" | "LazyLock" if !args.is_empty() => return con1("Lazy", self.lower_in(&args[0], env)),
                     "ControlFlow" if args.len() == 1 => return Ty::Con(name.clone(), vec![self.lower_in(&args[0], env), unit()]),
+                    "MutexGuard" | "RwLockReadGuard" | "RwLockWriteGuard" if args.len() == 1 => return con1("Guard", self.lower(&args[0])),
+                    "ScopedJoinHandle" if args.len() == 1 => return con1("JoinHandle", self.lower(&args[0])),
+                    "LazyLock" if !args.is_empty() => return con1("Lazy", self.lower(&args[0])),
                     "c_int" => return con("i32"),
                     "c_uint" => return con("u32"),
                     "c_long" | "c_longlong" => return con("i64"),
@@ -3244,6 +3247,7 @@ impl Cx {
         let name = p.canon[p.canon.len() - 2].clone();
         let name = match name.as_str() {
             "Arc" => "Rc".to_string(),
+            "ScopedJoinHandle" => "JoinHandle".to_string(),
             _ => name,
         };
         let low = self.lower(&Ty::Con(name.clone(), p.owner_gens.clone()));

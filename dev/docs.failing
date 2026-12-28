@@ -1,4 +1,4 @@
-# 2955 of 3270 pass, 295 rejected, 20 wrong
+# 3038 of 3270 pass, 213 rejected, 19 wrong
 alloc/src/boxed.rs:522 reject: error: cannot find `Box::new_in`, or Verneuil has not learned it yet
 alloc/src/boxed.rs:755 reject: error: cannot find `Box::take`, or Verneuil has not learned it yet
 alloc/src/boxed.rs:788 reject: error: cannot find `Box::map`, or Verneuil has not learned it yet
@@ -23,12 +23,12 @@ alloc/src/collections/binary_heap/mod.rs:1354 reject: error: no method `as_slice
 alloc/src/collections/binary_heap/mod.rs:1406 wrong: stdout differs
 alloc/src/collections/binary_heap/mod.rs:1983 reject: error: no conversion from `Array<i32, 4>` to `BinaryHeap<i32>`
 alloc/src/collections/binary_heap/mod.rs:2028 wrong: stdout differs
-alloc/src/collections/btree/map.rs:1620 reject: COMPILER PANIC thread 'main' (23004978) panicked at src/codegen.rs:4007:37:
+alloc/src/collections/btree/map.rs:1620 reject: COMPILER PANIC thread 'main' (23050630) panicked at src/codegen.rs:4018:37:
  index out of bounds: the len is 1 but the index is 1
 alloc/src/collections/btree/map/entry.rs:327 reject: error: no method `insert_entry` on `Entry<&str, String>`, or Verneuil has not learned it yet
 alloc/src/collections/btree/map/entry.rs:435 reject: error: no method `insert_entry` on `VacantEntry<&str, u32>`, or Verneuil has not learned it yet
 alloc/src/collections/btree/set.rs:918 reject: error: no method `replace` on `BTreeSet<Vec<i32>>`, or Verneuil has not learned it yet
-alloc/src/collections/btree/set.rs:1206 reject: COMPILER PANIC thread 'main' (23005687) panicked at src/codegen.rs:3751:33:
+alloc/src/collections/btree/set.rs:1206 reject: COMPILER PANIC thread 'main' (23051430) panicked at src/codegen.rs:3762:33:
  index out of bounds: the len is 1 but the index is 1
 alloc/src/collections/btree/set.rs:1499 reject: error: no conversion from `Array<i32, 4>` to `BTreeSet<i32>`
 alloc/src/collections/linked_list.rs:36 reject: error: cannot find `LinkedList::from`, or Verneuil has not learned it yet
@@ -87,7 +87,7 @@ alloc/src/string.rs:272 reject: error: no method `into_raw_parts` on `String`, o
 alloc/src/string.rs:955 reject: error: no method `into_raw_parts` on `String`, or Verneuil has not learned it yet
 alloc/src/string.rs:994 reject: error: no method `into_raw_parts` on `String`, or Verneuil has not learned it yet
 alloc/src/string.rs:1875 reject: error: no method `as_mut_vec` on `String`, or Verneuil has not learned it yet
-alloc/src/task.rs:53 reject: error: no method `unpark` on `Thread`, or Verneuil has not learned it yet
+alloc/src/task.rs:53 reject: error: no conversion from `Rc<ThreadWaker>` to `Waker`
 alloc/src/vec/mod.rs:504 wrong: exit 101: thread 'main' panicked: | assertion `left == right` failed | left: 10 | right: 18446744073709551615
 alloc/src/vec/mod.rs:586 reject: error: no method `into_raw_parts` on `Vec<i32>`, or Verneuil has not learned it yet
 alloc/src/vec/mod.rs:668 reject: error: no method `into_parts` on `Vec<i32>`, or Verneuil has not learned it yet
@@ -113,9 +113,9 @@ core/src/alloc/mod.rs:62 reject: error: no method `deallocate` on `System`, or V
 core/src/alloc/mod.rs:515 reject: error: a global allocator would have to see every allocation, but Ruby makes them its own way
 core/src/any.rs:27 reject: error: no method `type_id` on `&dyn Any`, or Verneuil has not learned it yet
 core/src/any.rs:127 reject: error: cannot find `TypeId::of`, or Verneuil has not learned it yet
-core/src/any.rs:245 wrong: exit 1: /core_any.rs_245.rb:5147:in 'Object#modify_if_u32': undefined method 'v=' for an instance of Integer (NoMethodError) | from /core_an
-core/src/any.rs:388 wrong: exit 1: /core_any.rs_388.rb:5147:in 'Object#modify_if_u32': undefined method 'v=' for an instance of Integer (NoMethodError) | from /core_an
-core/src/any.rs:522 wrong: exit 1: /core_any.rs_522.rb:5147:in 'Object#modify_if_u32': undefined method 'v=' for an instance of Integer (NoMethodError) | from /core_an
+core/src/any.rs:245 wrong: exit 1: /core_any.rs_245.rb:5431:in 'Object#modify_if_u32': undefined method 'v=' for an instance of Integer (NoMethodError) | from /core_an
+core/src/any.rs:388 wrong: exit 1: /core_any.rs_388.rb:5431:in 'Object#modify_if_u32': undefined method 'v=' for an instance of Integer (NoMethodError) | from /core_an
+core/src/any.rs:522 wrong: exit 1: /core_any.rs_522.rb:5431:in 'Object#modify_if_u32': undefined method 'v=' for an instance of Integer (NoMethodError) | from /core_an
 core/src/any.rs:672 reject: error: cannot find `TypeId::of`, or Verneuil has not learned it yet
 core/src/any.rs:755 reject: error: cannot find `TypeId::of`, or Verneuil has not learned it yet
 core/src/any.rs:897 wrong: exit 101: thread 'main' panicked: | assertion `left == right` failed | left: "any" | right: "core::option::Option<alloc::string::String>"
@@ -166,7 +166,7 @@ core/src/panic/location.rs:17 reject: error: cannot infer the receiver type of `
 core/src/panic/location.rs:208 reject: error: cannot infer the receiver type of `.location()`; add an annotation
 core/src/panic/location.rs:255 reject: error: cannot infer the receiver type of `.location()`; add an annotation
 core/src/panic/location.rs:280 reject: error: cannot infer the receiver type of `.location()`; add an annotation
-core/src/pin.rs:2014 reject: error: no method `unpark` on `Thread`, or Verneuil has not learned it yet
+core/src/pin.rs:2014 reject: error: no conversion from `Rc<ThreadWaker>` to `Waker`
 core/src/primitive_docs.rs:212 reject: error: cannot implement a trait for `!`: it has no values, and Ruby has no class for that
 core/src/primitive_docs.rs:693 reject: error: no conversion from `(u32, u32, u32)` to `Array<u32, 3>`
 core/src/primitive_docs.rs:1110 reject: error: no conversion from `Array<u32, 3>` to `(u32, u32, u32)`
@@ -193,37 +193,6 @@ core/src/slice/mod.rs:5263 reject: error: no method `element_offset` on `&[Array
 core/src/slice/mod.rs:5316 reject: error: no method `subslice_range` on `&Array<i32, 6>`, or Verneuil has not learned it yet
 core/src/slice/mod.rs:5331 reject: error: no method `subslice_range` on `&[Array<u8, 4>]`, or Verneuil has not learned it yet
 core/src/str/mod.rs:3247 reject: error: no method `substr_range` on `&str`, or Verneuil has not learned it yet
-core/src/sync/atomic.rs:565 reject: error: cannot find `AtomicBool::from_ptr`, or Verneuil has not learned it yet
-core/src/sync/atomic.rs:625 reject: error: cannot assign to this expression
-core/src/sync/atomic.rs:645 reject: error: cannot find `AtomicBool::from_mut`, or Verneuil has not learned it yet
-core/src/sync/atomic.rs:950 reject: error: no method `compare_and_swap` on `AtomicBool`, or Verneuil has not learned it yet
-core/src/sync/atomic.rs:1223 reject: error: no method `fetch_nand` on `AtomicBool`, or Verneuil has not learned it yet
-core/src/sync/atomic.rs:1364 reject: error: no method `fetch_not` on `AtomicBool`, or Verneuil has not learned it yet
-core/src/sync/atomic.rs:1485 reject: error: no method `try_update` on `AtomicBool`, or Verneuil has not learned it yet
-core/src/sync/atomic.rs:1548 reject: error: no method `update` on `AtomicBool`, or Verneuil has not learned it yet
-core/src/sync/atomic.rs:1584 reject: error: cannot find `AtomicPtr::new`, or Verneuil has not learned it yet
-core/src/sync/atomic.rs:1603 reject: error: cannot find `AtomicPtr::from_ptr`, or Verneuil has not learned it yet
-core/src/sync/atomic.rs:1681 reject: error: cannot find `AtomicPtr::new`, or Verneuil has not learned it yet
-core/src/sync/atomic.rs:1705 reject: error: cannot find `AtomicPtr::from_mut`, or Verneuil has not learned it yet
-core/src/sync/atomic.rs:1813 reject: error: cannot find `AtomicPtr::new`, or Verneuil has not learned it yet
-core/src/sync/atomic.rs:1840 reject: error: cannot find `AtomicPtr::new`, or Verneuil has not learned it yet
-core/src/sync/atomic.rs:1935 reject: error: cannot find `AtomicPtr::new`, or Verneuil has not learned it yet
-core/src/sync/atomic.rs:2030 reject: error: cannot find `AtomicPtr::new`, or Verneuil has not learned it yet
-core/src/sync/atomic.rs:2090 reject: error: cannot find `AtomicPtr::new`, or Verneuil has not learned it yet
-core/src/sync/atomic.rs:2134 reject: error: cannot find `AtomicPtr::new`, or Verneuil has not learned it yet
-core/src/sync/atomic.rs:2195 reject: error: cannot find `AtomicPtr::new`, or Verneuil has not learned it yet
-core/src/sync/atomic.rs:2303 reject: error: cannot find `AtomicPtr::new`, or Verneuil has not learned it yet
-core/src/sync/atomic.rs:2377 reject: error: cannot find `AtomicPtr::new`, or Verneuil has not learned it yet
-core/src/sync/atomic.rs:2433 reject: error: cannot find `AtomicPtr::new`, or Verneuil has not learned it yet
-core/src/sync/atomic.rs:2474 reject: error: cannot find `AtomicPtr::new`, or Verneuil has not learned it yet
-core/src/sync/atomic.rs:2513 reject: error: cannot find `AtomicPtr::new`, or Verneuil has not learned it yet
-core/src/sync/atomic.rs:2549 reject: error: cannot find `AtomicPtr::new`, or Verneuil has not learned it yet
-core/src/sync/atomic.rs:2595 reject: error: cannot find `AtomicPtr::new`, or Verneuil has not learned it yet
-core/src/sync/atomic.rs:2646 reject: error: cannot find `AtomicPtr::new`, or Verneuil has not learned it yet
-core/src/sync/atomic.rs:2696 reject: error: cannot find `AtomicPtr::new`, or Verneuil has not learned it yet
-core/src/sync/atomic.rs:2764 reject: error: cannot find `AtomicBool::from`, or Verneuil has not learned it yet
-core/src/sync/atomic.rs:4775 reject: error: cannot find `fence`, or Verneuil has not learned it yet
-core/src/sync/atomic.rs:4870 reject: error: cannot find `compiler_fence`, or Verneuil has not learned it yet
 core/src/task/poll.rs:108 reject: error: no method `map_ok` on `Poll<Result<u8, ParseIntError>>`, or Verneuil has not learned it yet
 core/src/task/poll.rs:136 reject: error: no method `map_err` on `Poll<Result<u8, ParseIntError>>`, or Verneuil has not learned it yet
 core/src/task/poll.rs:165 reject: error: no method `map_ok` on `Poll<Option<Result<u8, ParseIntError>>>`, or Verneuil has not learned it yet
@@ -260,59 +229,7 @@ std/src/panic.rs:77 reject: error: cannot infer the receiver type of `.payload()
 std/src/panic.rs:112 reject: error: cannot infer the receiver type of `.payload_as_str()`; add an annotation
 std/src/panic.rs:144 reject: error: cannot infer the receiver type of `.location()`; add an annotation
 std/src/panicking.rs:130 wrong: stdout differs
-std/src/sync/barrier.rs:155 reject: error: no method `is_leader` on `BarrierWaitResult`, or Verneuil has not learned it yet
-std/src/sync/lazy_lock.rs:165 reject: error: cannot find `LazyLock::force_mut`, or Verneuil has not learned it yet
-std/src/sync/lazy_lock.rs:230 reject: error: cannot find `LazyLock::force`, or Verneuil has not learned it yet
-std/src/sync/lazy_lock.rs:271 reject: error: cannot find `LazyLock::force`, or Verneuil has not learned it yet
-std/src/sync/lazy_lock.rs:299 reject: error: cannot find `LazyLock::get`, or Verneuil has not learned it yet
-std/src/sync/mod.rs:275 reject: error: no method `wait_timeout` on `&Condvar`, or Verneuil has not learned it yet
 std/src/sync/mpsc.rs:774 wrong: stdout differs
-std/src/sync/once.rs:22 reject: error: no method `call_once` on `Once`, or Verneuil has not learned it yet
-std/src/sync/once.rs:64 reject: error: cannot find `ONCE_INIT`, or Verneuil has not learned it yet
-std/src/sync/once.rs:115 reject: error: no method `call_once` on `Once`, or Verneuil has not learned it yet
-std/src/sync/once.rs:188 reject: error: no method `call_once` on `Once`, or Verneuil has not learned it yet
-std/src/sync/once.rs:246 reject: error: no method `is_completed` on `Once`, or Verneuil has not learned it yet
-std/src/sync/once.rs:258 reject: error: no method `is_completed` on `Once`, or Verneuil has not learned it yet
-std/src/sync/once.rs:281 reject: error: no method `wait` on `Once`, or Verneuil has not learned it yet
-std/src/sync/once.rs:369 reject: error: no method `call_once` on `Once`, or Verneuil has not learned it yet
-std/src/sync/once_lock.rs:55 reject: error: no method `get` on `usize`, or Verneuil has not learned it yet
-std/src/sync/once_lock.rs:216 reject: error: no method `wait` on `OnceLock<i32>`, or Verneuil has not learned it yet
-std/src/sync/once_lock.rs:495 reject: error: no method `into_inner` on `OnceLock<String>`, or Verneuil has not learned it yet
-std/src/sync/once_lock.rs:520 reject: error: no method `take` on `OnceLock<String>`, or Verneuil has not learned it yet
-std/src/sync/once_lock.rs:667 reject: error: no default value for `OnceLock<()>`
-std/src/sync/once_lock.rs:706 reject: error: cannot find `OnceLock::from`, or Verneuil has not learned it yet
-std/src/sync/poison/condvar.rs:220 reject: error: no method `wait_timeout_ms` on `&Condvar`, or Verneuil has not learned it yet
-std/src/sync/poison/condvar.rs:291 reject: error: no method `wait_timeout` on `&Condvar`, or Verneuil has not learned it yet
-std/src/sync/poison/condvar.rs:360 reject: error: no method `wait_timeout_while` on `&Condvar`, or Verneuil has not learned it yet
-std/src/sync/poison/mutex.rs:592 reject: error: no method `clear_poison` on `Rc<Mutex<i32>>`, or Verneuil has not learned it yet
-std/src/sync/poison/mutex.rs:660 reject: error: no method `unwrap` on `Mutex<i32>`, or Verneuil has not learned it yet
-std/src/sync/poison/rwlock.rs:454 reject: error: no method `try_read` on `RwLock<i32>`, or Verneuil has not learned it yet
-std/src/sync/poison/rwlock.rs:500 reject: error: no method `try_read` on `RwLock<i32>`, or Verneuil has not learned it yet
-std/src/sync/poison/rwlock.rs:548 reject: error: no method `try_write` on `RwLock<i32>`, or Verneuil has not learned it yet
-std/src/sync/poison/rwlock.rs:579 reject: error: no method `is_poisoned` on `Rc<RwLock<i32>>`, or Verneuil has not learned it yet
-std/src/sync/poison/rwlock.rs:608 reject: error: no method `is_poisoned` on `Rc<RwLock<i32>>`, or Verneuil has not learned it yet
-std/src/sync/poison/rwlock.rs:682 reject: error: no method `unwrap` on `RwLock<i32>`, or Verneuil has not learned it yet
-std/src/sync/poison/rwlock.rs:847 reject: error: cannot find `RwLockWriteGuard::downgrade`, or Verneuil has not learned it yet
-std/src/sync/poison/rwlock.rs:863 reject: error: cannot find `RwLockWriteGuard::downgrade`, or Verneuil has not learned it yet
+std/src/sync/once_lock.rs:55 reject: error: no method `get` on `NonZero<usize>`, or Verneuil has not learned it yet
 std/src/thread/builder.rs:230 reject: error: no method `spawn_unchecked` on `Builder`, or Verneuil has not learned it yet
-std/src/thread/functions.rs:478 reject: error: cannot find `thread::park`, or Verneuil has not learned it yet
-std/src/thread/functions.rs:686 reject: error: no method `get` on `usize`, or Verneuil has not learned it yet
-std/src/thread/join_handle.rs:83 reject: error: no method `thread` on `JoinHandle<()>`, or Verneuil has not learned it yet
-std/src/thread/local.rs:58 reject: error: no method `get` on `LocalKey<Cell<u32>>`, or Verneuil has not learned it yet
-std/src/thread/local.rs:313 reject: error: no method `get` on `LocalKey<Cell<u32>>`, or Verneuil has not learned it yet
-std/src/thread/local.rs:337 reject: error: no method `with_borrow` on `LocalKey<RefCell<Vec<u32>>>`, or Verneuil has not learned it yet
-std/src/thread/local.rs:453 reject: error: no method `try_with` on `LocalKey<String>`, or Verneuil has not learned it yet
-std/src/thread/local.rs:516 reject: error: no method `set` on `LocalKey<Cell<i32>>`, or Verneuil has not learned it yet
-std/src/thread/local.rs:553 reject: error: no method `get` on `LocalKey<Cell<i32>>`, or Verneuil has not learned it yet
-std/src/thread/local.rs:582 reject: error: no method `take` on `LocalKey<Cell<Option<i32>>>`, or Verneuil has not learned it yet
-std/src/thread/local.rs:612 reject: error: no method `replace` on `LocalKey<Cell<i32>>`, or Verneuil has not learned it yet
-std/src/thread/local.rs:640 reject: error: no method `update` on `LocalKey<Cell<i32>>`, or Verneuil has not learned it yet
-std/src/thread/local.rs:674 reject: error: no method `with_borrow` on `LocalKey<RefCell<Vec<i32>>>`, or Verneuil has not learned it yet
-std/src/thread/local.rs:705 reject: error: no method `with_borrow_mut` on `LocalKey<RefCell<Vec<i32>>>`, or Verneuil has not learned it yet
-std/src/thread/local.rs:739 reject: error: no method `set` on `LocalKey<RefCell<Vec<i32>>>`, or Verneuil has not learned it yet
-std/src/thread/local.rs:778 reject: error: no method `with_borrow_mut` on `LocalKey<RefCell<Vec<i32>>>`, or Verneuil has not learned it yet
-std/src/thread/local.rs:812 reject: error: no method `replace` on `LocalKey<RefCell<Vec<i32>>>`, or Verneuil has not learned it yet
-std/src/thread/scoped.rs:222 reject: error: no method `spawn_scoped` on `Builder`, or Verneuil has not learned it yet
-std/src/thread/scoped.rs:277 reject: error: no method `thread` on `JoinHandle<()>`, or Verneuil has not learned it yet
-std/src/thread/scoped.rs:311 wrong: exit 101: thread '<unnamed>' panicked: | oh no | thread 'main' panicked: | a scoped thread panicked
-std/src/thread/thread.rs:177 reject: error: cannot find `thread::park`, or Verneuil has not learned it yet
+std/src/thread/functions.rs:686 reject: error: no method `get` on `NonZero<usize>`, or Verneuil has not learned it yet

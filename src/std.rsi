@@ -29,6 +29,7 @@ pub enum Alignment { Left, Right, Center }
 pub enum FpCategory { Nan, Infinite, Zero, Subnormal, Normal }
 pub struct ManuallyDrop<T>(T);
 pub struct RecvError;
+pub struct AccessError;
 pub struct SendError<T>(T);
 pub enum TrySendError<T> { Full(T), Disconnected(T) }
 pub enum GetDisjointMutError { IndexOutOfBounds, OverlappingIndices }
@@ -1401,14 +1402,23 @@ impl<T> OnceCell<T> {
 }
 
 impl<T> OnceLock<T> {
-    #[rb("Rust::Cell.new(None)")] fn new() -> OnceLock<T>;
-    #[rb("$0.v")] fn get(&self) -> Option<&T>;
-    #[rb("$0.set_once($1)")] fn set(&self, x: T) -> Result<(), T>;
-    #[rb("$0.get_or_insert_with")] fn get_or_init<F: Fn() -> T>(&self, f: F) -> &T;
+    #[rb("Rust::OnceLock.new")] fn new() -> OnceLock<T>;
+    #[rb("Rust::OnceLock.new(Some[$1])")] fn from(x: T) -> OnceLock<T>;
+    fn get(&self) -> Option<&T>;
+    #[rb("$0.get_mut$M")] fn get_mut(&mut self) -> Option<&mut T>;
+    fn set(&self, x: T) -> Result<(), T>;
+    #[rb("$0.get_or_init")] fn get_or_init<F: Fn() -> T>(&self, f: F) -> &T;
+    fn wait(&self) -> &T;
+    fn take(&mut self) -> Option<T>;
+    #[rb("$0.v")] fn into_inner(self) -> Option<T>;
 }
 
 impl LazyLock {
-    #[rb("Rust::Lazy.new")] fn new<T, F: Fn() -> T>(f: F) -> Lazy<T>;
+    #[rb("Rust::LazyLock.new")] fn new<T, F: Fn() -> T>(f: F) -> Lazy<T>;
+    #[rb("$1.v")] fn force<T>(this: &Lazy<T>) -> &T;
+    #[rb("$1.get_mut$M")] fn get_mut<T>(this: &mut Lazy<T>) -> Option<&mut T>;
+    #[rb("$1")] fn force_mut<T>(this: &mut Lazy<T>) -> &mut T;
+    #[rb("$1.get")] fn get<T>(this: &Lazy<T>) -> Option<&T>;
 }
 
 impl LazyCell {
@@ -1420,22 +1430,49 @@ impl LazyCell {
 }
 
 impl<T> LocalKey<T> {
-    #[rb("Rust.with_local($0)")] fn with<R, F: Fn(&T) -> R>(&self, f: F) -> R;
+    fn with<R, F: Fn(&T) -> R>(&self, f: F) -> R;
+    fn try_with<R, F: Fn(&T) -> R>(&self, f: F) -> Result<R, AccessError>;
+}
+
+impl<T> LocalKey<Cell<T>> {
+    #[rb("$0.put(Rust::Cell.new($1))")] fn set(&self, x: T);
+    #[rb("$0.v.get")] fn get(&self) -> T;
+    #[rb("$0.v.swap($D)")] fn take(&self) -> T;
+    #[rb("$0.v.swap($1)")] fn replace(&self, x: T) -> T;
+    #[rb("$0.v.update")] fn update<F: Fn(T) -> T>(&self, f: F);
+}
+
+impl<T> LocalKey<RefCell<T>> {
+    fn with_borrow<R, F: Fn(&T) -> R>(&self, f: F) -> R;
+    fn with_borrow_mut<R, F: Fn(&mut T) -> R>(&self, f: F) -> R;
+    #[rb("$0.put(Rust::RefCell.new($1))")] fn set(&self, x: T);
+    #[rb("$0.v.borrow_mut.swap($D)")] fn take(&self) -> T;
+    #[rb("$0.v.borrow_mut.swap($1)")] fn replace(&self, x: T) -> T;
 }
 
 impl<T> Mutex<T> {
     #[rb("Rust::Mutex.new($1)")] fn new(x: T) -> Mutex<T>;
+    #[rb("Rust::Mutex.new($1)")] fn from(x: T) -> Mutex<T>;
     fn lock(&self) -> Result<Guard<T>, PoisonError<Guard<T>>>;
-    fn try_lock(&self) -> Result<Guard<T>, TryLockError>;
-    #[rb("$0.into_inner")] fn into_inner(self) -> Result<T, PoisonError<T>>;
+    fn into_inner(self) -> Result<T, PoisonError<T>>;
+    #[rb("$0.get_mut$M")] fn get_mut(&mut self) -> Result<&mut T, PoisonError<&mut T>>;
     fn is_poisoned(&self) -> bool;
+    fn clear_poison(&self);
 }
 
 impl<T> RwLock<T> {
     #[rb("Rust::RwLock.new($1)")] fn new(x: T) -> RwLock<T>;
+    #[rb("Rust::RwLock.new($1)")] fn from(x: T) -> RwLock<T>;
     fn read(&self) -> Result<Guard<T>, PoisonError<Guard<T>>>;
     fn write(&self) -> Result<Guard<T>, PoisonError<Guard<T>>>;
-    #[rb("$0.into_inner")] fn into_inner(self) -> Result<T, PoisonError<T>>;
+    fn into_inner(self) -> Result<T, PoisonError<T>>;
+    #[rb("$0.get_mut$M")] fn get_mut(&mut self) -> Result<&mut T, PoisonError<&mut T>>;
+    fn is_poisoned(&self) -> bool;
+    fn clear_poison(&self);
+}
+
+impl RwLockWriteGuard {
+    #[rb("Rust::RwLock.downgrade($1)")] fn downgrade<T>(g: Guard<T>) -> Guard<T>;
 }
 
 impl Condvar {
@@ -1448,7 +1485,14 @@ impl Condvar {
 
 impl Barrier {
     #[rb("Rust::Barrier.new($1)")] fn new(n: usize) -> Barrier;
-    fn wait(&self) -> BarrierWaitResult;
+}
+
+impl Once {
+    #[rb("Rust::Once.new")] fn new() -> Once;
+    fn call_once<F: Fn()>(&self, f: F);
+    fn is_completed(&self) -> bool;
+    fn wait(&self);
+    #[rb("$0.wait(true)")] fn wait_force(&self);
 }
 
 impl Atomic_ {
@@ -1466,6 +1510,48 @@ impl Atomic_ {
     fn compare_exchange(&self, a: _T_, b: _T_, x: Ordering, y: Ordering) -> Result<_T_, _T_>;
     #[rb("$0.compare_exchange($1, $2, $3, $4)")] fn compare_exchange_weak(&self, a: _T_, b: _T_, x: Ordering, y: Ordering) -> Result<_T_, _T_>;
     #[rb("$0.v")] fn into_inner(self) -> _T_;
+    #[rb("Rust::Atomic.new($1, :_T_)")] fn from(x: _T_) -> Atomic_;
+    #[rb("Rust::AtomicView.new($1, :_T_)")] fn from_ptr(x: *mut _T_) -> &Atomic_;
+    #[rb("Rust::AtomicView.new($1, :_T_)")] fn from_mut(x: &mut _T_) -> &mut Atomic_;
+    fn fetch_nand(&self, x: _T_, o: Ordering) -> _T_;
+    fn fetch_not(&self, o: Ordering) -> _T_;
+    #[rb("$0")] fn get_mut(&mut self) -> &mut _T_;
+    #[rb("$0")] fn as_ptr(&self) -> *mut _T_;
+    fn fetch_update<F: Fn(_T_) -> Option<_T_>>(&self, a: Ordering, b: Ordering, f: F) -> Result<_T_, _T_>;
+    #[rb("$0.fetch_update($1, $2)")] fn try_update<F: Fn(_T_) -> Option<_T_>>(&self, a: Ordering, b: Ordering, f: F) -> Result<_T_, _T_>;
+    #[rb("$0.atomic_update($1, $2)")] fn update<F: Fn(_T_) -> _T_>(&self, a: Ordering, b: Ordering, f: F) -> _T_;
+    #[rb("$0.compare_exchange($1, $2, $3, $3).either")] fn compare_and_swap(&self, a: _T_, b: _T_, x: Ordering) -> _T_;
+}
+
+impl<T> AtomicPtr<T> {
+    #[rb("Rust::Atomic.new($1, :ptr)")] fn new(x: *mut T) -> AtomicPtr<T>;
+    #[rb("Rust::Atomic.new($1, :ptr)")] fn from(x: *mut T) -> AtomicPtr<T>;
+    #[rb("Rust::AtomicView.new($1, :ptr)")] fn from_ptr(x: *mut *mut T) -> &AtomicPtr<T>;
+    #[rb("Rust::AtomicView.new($1, :ptr)")] fn from_mut(x: &mut *mut T) -> &mut AtomicPtr<T>;
+    #[rb("$0.load($1)")] fn load(&self, o: Ordering) -> *mut T;
+    #[rb("$0.store($1, $2)")] fn store(&self, x: *mut T, o: Ordering);
+    #[rb("$0.swap($1, $2)")] fn swap(&self, x: *mut T, o: Ordering) -> *mut T;
+    #[rb("$0.compare_exchange($1, $2, $3, $4)")] fn compare_exchange(&self, a: *mut T, b: *mut T, x: Ordering, y: Ordering) -> Result<*mut T, *mut T>;
+    #[rb("$0.compare_exchange($1, $2, $3, $4)")] fn compare_exchange_weak(&self, a: *mut T, b: *mut T, x: Ordering, y: Ordering) -> Result<*mut T, *mut T>;
+    #[rb("$0.compare_exchange($1, $2, $3, $3).either")] fn compare_and_swap(&self, a: *mut T, b: *mut T, x: Ordering) -> *mut T;
+    #[rb("$0.fetch_update($1, $2)")] fn fetch_update<F: Fn(*mut T) -> Option<*mut T>>(&self, a: Ordering, b: Ordering, f: F) -> Result<*mut T, *mut T>;
+    #[rb("$0.fetch_update($1, $2)")] fn try_update<F: Fn(*mut T) -> Option<*mut T>>(&self, a: Ordering, b: Ordering, f: F) -> Result<*mut T, *mut T>;
+    #[rb("$0.atomic_update($1, $2)")] fn update<F: Fn(*mut T) -> *mut T>(&self, a: Ordering, b: Ordering, f: F) -> *mut T;
+    #[rb("$0.step { |p| p.wrapping_add(%1) }")] fn fetch_ptr_add(&self, n: usize, o: Ordering) -> *mut T;
+    #[rb("$0.step { |p| p.wrapping_sub(%1) }")] fn fetch_ptr_sub(&self, n: usize, o: Ordering) -> *mut T;
+    #[rb("$0.step { |p| p.wrapping(%1) }")] fn fetch_byte_add(&self, n: usize, o: Ordering) -> *mut T;
+    #[rb("$0.step { |p| p.wrapping(-%1) }")] fn fetch_byte_sub(&self, n: usize, o: Ordering) -> *mut T;
+    #[rb("$0.step { |p| p.map_addr { |a| a | $1 } }")] fn fetch_or(&self, n: usize, o: Ordering) -> *mut T;
+    #[rb("$0.step { |p| p.map_addr { |a| a & $1 } }")] fn fetch_and(&self, n: usize, o: Ordering) -> *mut T;
+    #[rb("$0.step { |p| p.map_addr { |a| a ^ $1 } }")] fn fetch_xor(&self, n: usize, o: Ordering) -> *mut T;
+    #[rb("$0")] fn get_mut(&mut self) -> &mut *mut T;
+    #[rb("$0")] fn as_ptr(&self) -> *mut *mut T;
+    #[rb("$0.v")] fn into_inner(self) -> *mut T;
+}
+
+impl atomic {
+    #[rb("nil")] fn fence(o: Ordering);
+    #[rb("nil")] fn compiler_fence(o: Ordering);
 }
 
 impl Builder {
@@ -1477,14 +1563,16 @@ impl Builder {
 impl thread {
     #[rb("Rust::JoinHandle.new")] fn spawn<T, F: Fn() -> T>(f: F) -> JoinHandle<T>;
     #[rb("Rust::Scope.run")] fn scope<R, F: Fn(&Scope) -> R>(f: F) -> R;
-    #[rb("Rust::Thread")] fn current() -> Thread;
+    #[rb("Rust::ThreadHandle.current")] fn current() -> Thread;
+    #[rb("Rust::ThreadHandle.current.park")] fn park();
     #[rb("::Thread.pass")] fn yield_now();
-    #[rb("$!.nil?.!")] fn panicking() -> bool;
+    #[rb("Rust.panicking?")] fn panicking() -> bool;
 }
 
 impl Thread {
     fn id(&self) -> ThreadId;
     fn name(&self) -> Option<&str>;
+    fn unpark(&self);
 }
 
 impl Scope {
@@ -1494,6 +1582,7 @@ impl Scope {
 impl<T> JoinHandle<T> {
     fn join(self) -> Result<T, dyn Any>;
     fn is_finished(&self) -> bool;
+    fn thread(&self) -> &Thread;
 }
 
 impl mpsc {
@@ -1593,8 +1682,10 @@ impl PtrTo {
 }
 
 impl<T> PoisonError<T> {
+    #[rb("Rust::PoisonError.wrap($1)")] fn new(x: T) -> PoisonError<T>;
     fn into_inner(self) -> T;
     #[rb("$0.into_inner")] fn get_ref(&self) -> &T;
+    #[rb("$0.into_inner")] fn get_mut(&mut self) -> &mut T;
 }
 
 impl ptr {

@@ -1260,7 +1260,7 @@ impl Parser {
             "Box" | "Pin" if !args.is_empty() => return args.remove(0),
             "Arc" => return con1("Rc", args.remove(0)),
             "Ref" | "RefMut" if args.len() == 1 => return con1("Guard", args.remove(0)),
-            "MutexGuard" | "RwLockReadGuard" | "RwLockWriteGuard" => return con1("Guard", args.remove(0)),
+            "MutexGuard" | "RwLockReadGuard" | "RwLockWriteGuard" if !args.is_empty() => return con1("Guard", args.remove(0)),
             "Iterator" | "IntoIterator" | "DoubleEndedIterator" | "ExactSizeIterator" => {
                 if args.is_empty() {
                     return con(&name);

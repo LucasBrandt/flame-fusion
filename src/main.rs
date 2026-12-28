@@ -38,7 +38,7 @@ const USAGE: &str = "usage: verneuil [options] file.rs
 // std.rsi describes the atomics once, and pointers; every width and kind gets its own copy.
 fn expand(text: &str) -> String {
     let mut text = text.to_string();
-    let mut list: Vec<(&str, &str)> = vec![("I32", "i32"), ("U32", "u32"), ("I64", "i64"), ("U64", "u64"), ("Usize", "usize"), ("Isize", "isize"), ("Bool", "bool"), ("U8", "u8")];
+    let mut list: Vec<(&str, &str)> = vec![("I8", "i8"), ("I16", "i16"), ("U16", "u16"), ("I32", "i32"), ("U32", "u32"), ("I64", "i64"), ("U64", "u64"), ("Usize", "usize"), ("Isize", "isize"), ("Bool", "bool"), ("U8", "u8")];
     for (head, name) in [("impl Atomic_ {", "Atomic"), ("#[cfg(low)]\nimpl<T> Pointer_<T> {", "")] {
         let start = text.find(head).unwrap();
         let end = start + text[start..].find("\n}\n").unwrap() + 3;

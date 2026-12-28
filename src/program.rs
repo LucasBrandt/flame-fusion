@@ -591,7 +591,15 @@ impl Gen {
             self.cx.infer_const(&job.value, &job.ty);
             self.reset();
             self.const_deps = Vec::new();
-            let text = format!("{} = {}", job.name, self.val(&job.value));
+            let value = self.val(&job.value);
+            let value = match &job.ty {
+                Ty::Con(n, args) if n == "LocalKey" => {
+                    let drops = if self.needs_drop(&args[0]) { "(true)" } else { "" };
+                    format!("Rust::LocalKey.new{} {}", drops, braces("", &value))
+                }
+                _ => value,
+            };
+            let text = format!("{} = {}", job.name, value);
             let deps = std::mem::take(&mut self.const_deps);
             self.const_text.insert(job.id, (text, deps));
             self.drain();
