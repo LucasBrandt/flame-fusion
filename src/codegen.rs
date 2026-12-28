@@ -546,7 +546,8 @@ impl Gen {
     }
 
     fn drops_in(&mut self, t: &Ty, seen: &mut Vec<String>) -> bool {
-        match &peel(t) {
+        let t = &peel(t); // an Option<Box<D>> drops a D
+        match t {
             Ty::Con(n, _) if ["*ptr", "NonNull", "MaybeUninit", "ManuallyDrop", "PhantomData"].contains(&n.as_str()) => false,
             Ty::Con(n, args) => match n.as_str() {
                 "Guard" => true,
@@ -574,7 +575,7 @@ impl Gen {
                     if self.any_drop && self.cx.has_impl(t, "Drop") {
                         return true;
                     }
-                    if self.cx.is_copy(&peel(t)) {
+                    if self.cx.is_copy(t) {
                         return false;
                     }
                     self.cx.field_types(t).iter().any(|f| self.drops_in(f, seen))
@@ -4403,6 +4404,10 @@ impl Gen {
     }
 
     fn path(&mut self, e: &Expr, p: &Path) -> String {
+        let n = p.segs.len();
+        if n > 1 && p.segs[n - 2] == "Box" && ["new", "pin", "from"].contains(&p.segs[n - 1].as_str()) {
+            return "->(x) { x }".to_string();
+        }
         if p.segs.len() == 1 {
             if p.segs[0] == "self" {
                 let n = self.self_name.clone();

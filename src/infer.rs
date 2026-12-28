@@ -3405,6 +3405,13 @@ impl Cx {
             ExprKind::Str(_) => ref_to(con("str")),
             ExprKind::Char(_) => con("char"),
             ExprKind::Bool(_) => con("bool"),
+            ExprKind::Path(_) if self.is_box_new(e) => {
+                // `.map(Box::new)`
+                let t = self.fresh();
+                let boxed = self.boxed_ty(e, t.clone());
+                let f = Ty::Fn(vec![t], Box::new(boxed));
+                if self.low { con1("fnitem", f) } else { f }
+            }
             ExprKind::Path(p) => {
                 self.want = want;
                 let t = self.path(e, p);

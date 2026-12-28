@@ -31,6 +31,7 @@ pub struct Parser {
     pub mods: Modules,
     pub cur: usize,
     no_struct: bool,
+    params: Vec<String>, // the type parameters in scope, which hide items of the same name
     closures: usize,
     pub low: bool, // the program looks at memory: keep what is normally erased from types
     saw_unsized: bool,
@@ -391,6 +392,7 @@ impl Parser {
             mods: Modules::default(),
             cur: 0,
             no_struct: false,
+            params: Vec::new(),
             closures: 0,
             low: false,
             saw_unsized: false,
@@ -541,14 +543,14 @@ impl Parser {
     }
 
     fn canon(&self, segs: &Vec<String>) -> Vec<String> {
-        if segs[0] == "Self" || self.dry {
+        if segs[0] == "Self" || self.dry || self.params.contains(&segs[0]) {
             return segs.clone();
         }
         self.mods.resolve(self.cur, segs)
     }
 
     fn canon_value(&self, segs: &Vec<String>) -> Vec<String> {
-        if segs[0] == "Self" || self.dry {
+        if segs[0] == "Self" || self.dry || self.params.contains(&segs[0]) {
             return segs.clone();
         }
         self.mods.resolve_value(self.cur, segs)
@@ -676,6 +678,12 @@ impl Parser {
     }
 
     fn item(&mut self) {
+        let outer = self.params.len();
+        self.item_here();
+        self.params.truncate(outer);
+    }
+
+    fn item_here(&mut self) {
         let attrs = self.attrs();
         if attrs.off || (attrs.has("test") && !self.mods.crates[self.mods.krate].test) {
             self.skip_stmt();
@@ -974,12 +982,14 @@ impl Parser {
                     }
                 } else if self.eat("const") {
                     let name = self.ident();
+                    self.params.push(name.clone());
                     self.expect(":");
                     let const_ty = Some(self.ty());
                     let default = if self.eat("=") { Some(self.const_arg()) } else { None };
                     out.push(Generic { name, bounds: Vec::new(), const_ty, default, maybe_unsized: false, called: String::new() });
                 } else {
                     let name = self.ident();
+                    self.params.push(name.clone());
                     self.saw_unsized = false;
                     self.saw_fn.clear();
                     let bounds = if self.eat(":") { self.bounds() } else { Vec::new() };
@@ -1089,6 +1099,13 @@ impl Parser {
     }
 
     fn fn_def(&mut self, is_async: bool) -> FnDef {
+        let outer = self.params.len();
+        let f = self.fn_here(is_async);
+        self.params.truncate(outer);
+        f
+    }
+
+    fn fn_here(&mut self, is_async: bool) -> FnDef {
         let line = self.line();
         let is_const = self.is_const;
         let mut start = self.pos;
