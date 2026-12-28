@@ -1,0 +1,6 @@
+Some((1, 7)) None
+Some((2, 9))
+Some((0, 5))
+Some((1, "b")) Some((0, "a"))
+2
+true

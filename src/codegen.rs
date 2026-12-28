@@ -5485,6 +5485,9 @@ impl Gen {
                         // `Access::next(&mut map)`, where map is itself a `&mut Map`.
                         ExprKind::Ref(true, inner) if twice && sig.user && !self.uses_me(&c) => self.val(inner),
                         _ if twice && sig.user && !self.uses_me(&c) => format!("{}.v", atom(&self.val(&args[0]))),
+                        // The method is one of Integer's, and a reference to a number may be a cell here.
+                        ExprKind::Ref(false, inner) if sig.user && matches!(&have, Ty::Ref(x) if self.is_placed(x)) => self.hold(inner),
+                        _ if sig.user && matches!(&have, Ty::Ref(x) if self.is_placed(x)) => format!("{}.v", atom(&self.val(&args[0]))),
                         _ => self.val(&args[0]),
                     };
                     let mut vals = self.vals(&args[1..].to_vec());
