@@ -123,6 +123,17 @@ pub fn method_ident(name: &str) -> String {
     if taken.contains(&name) || is_keyword(name) { format!("{}_", name) } else { name.to_string() }
 }
 
+pub const RUNTIME: &str = include_str!("../runtime/rust.rb");
+
+// Whether the runtime defines a method of this name anywhere.
+fn in_runtime(name: &str) -> bool {
+    let def = format!("def {}", name);
+    RUNTIME.match_indices(&def).any(|(i, _)| {
+        let next = RUNTIME[i + def.len()..].chars().next().unwrap_or(' ');
+        !next.is_alphanumeric() && next != '_'
+    })
+}
+
 // Methods on Ruby's own classes must not shadow the ones that are already there.
 pub fn core_method_ident(name: &str) -> String {
     let taken = [
@@ -178,7 +189,7 @@ pub fn core_method_ident(name: &str) -> String {
         "upto", "usize", "v", "values", "values_at", "values_mut", "values_mut_ref", "windows",
         "wrapping_shl", "wrapping_shr", "write_all", "write_fmt", "yield_self", "zip",
     ];
-    if taken.contains(&name) { format!("{}_", name) } else { method_ident(name) }
+    if taken.contains(&name) || in_runtime(name) { format!("{}_", name) } else { method_ident(name) }
 }
 
 pub fn free_ident(canon: &str) -> String {

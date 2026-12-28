@@ -96,7 +96,7 @@ impl Gen {
         for im in &p.impls {
             let written = con_name(&im.self_ty);
             self.cx.open(&im.generics, &unit());
-            let pseudo = ["Int", "Float", "Any", "PtrTo"].contains(&written.as_str()) && !user;
+            let pseudo = ["Int", "UInt", "Float", "Any", "PtrTo"].contains(&written.as_str()) && !user;
             let self_ty = if pseudo { Ty::Param("Self".to_string()) } else { self.cx.lower(&im.self_ty) };
             self.cx.open(&im.generics, &self_ty);
             let owner = if pseudo { written } else { owner_key(&self_ty) };

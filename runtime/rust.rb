@@ -1565,14 +1565,94 @@ module Rust
     def hash = @dbg.hash
   end
 
-  class Utf8Error < StdError
-    def initialize(bytes, good)
-      super("Utf8Error", "invalid utf-8 sequence of 1 bytes from index #{good}", "Utf8Error { valid_up_to: #{good}, error_len: Some(1) }")
-      @bytes, @good = bytes, good
-    end
+  # Errors with something to ask about, or fields to show.
+  class IntErrorKind < Enum
+    %i[Empty InvalidDigit PosOverflow NegOverflow Zero].each { |n| const_set(n, unit(n)) }
 
+    MESSAGES = {
+      Empty => "cannot parse integer from empty string", InvalidDigit => "invalid digit found in string",
+      PosOverflow => "number too large to fit in target type", NegOverflow => "number too small to fit in target type",
+      Zero => "number would be zero for non-zero type"
+    }.freeze
+  end
+
+  class ParseIntError < Struct
+    fields :kind
+    def to_s = IntErrorKind::MESSAGES[@kind]
+  end
+
+  class TryFromIntError < Struct
+    tuple_fields :_0
+    def to_s = IntErrorKind::MESSAGES[@_0]
+  end
+
+  class FloatErrorKind < Enum
+    Empty = unit(:Empty)
+    Invalid = unit(:Invalid)
+  end
+
+  class ParseFloatError < Struct
+    fields :kind
+    def to_s = @kind.equal?(FloatErrorKind::Empty) ? "cannot parse float from empty string" : "invalid float literal"
+  end
+
+  class CharErrorKind < Enum
+    EmptyString = unit(:EmptyString)
+    TooManyChars = unit(:TooManyChars)
+  end
+
+  class ParseCharError < Struct
+    fields :kind
+    def to_s = @kind.equal?(CharErrorKind::EmptyString) ? "cannot parse char from empty string" : "too many characters in string"
+  end
+
+  class ParseBoolError < Struct
+    def to_s = "provided string was not `true` or `false`"
+  end
+
+  class CharTryFromError < Struct
+    tuple_fields :_0
+    def to_s = "converted integer out of range for `char`"
+  end
+
+  class TryFromCharError < Struct
+    tuple_fields :_0
+    def to_s = "unicode code point out of range"
+  end
+
+  class TryFromSliceError < Struct
+    tuple_fields :_0
+    def to_s = "could not convert slice to array"
+  end
+
+  class DecodeUtf16Error < Struct
+    fields :code
+    def to_s = "unpaired surrogate found: #{@code.to_s(16)}"
+  end
+
+  class FromUtf16ErrorKind < Enum
+    LoneSurrogate = unit(:LoneSurrogate)
+    OddBytes = unit(:OddBytes)
+  end
+
+  class FromUtf16Error < Struct
+    fields :kind
+    def to_s = "invalid utf-16: #{@kind.equal?(FromUtf16ErrorKind::OddBytes) ? "odd number of bytes" : "lone surrogate found"}"
+  end
+
+  class Utf8Error < Struct
+    fields :valid_up_to, :error_len
+
+    def to_s
+      return "incomplete utf-8 byte sequence from index #{@valid_up_to}" if @error_len.none?
+      "invalid utf-8 sequence of #{@error_len.unwrap} bytes from index #{@valid_up_to}"
+    end
+  end
+
+  class FromUtf8Error < Struct
+    fields :bytes, :error
+    def to_s = @error.to_s
     def into_bytes = @bytes
-    def valid_up_to = @good
   end
 
   module Stdout
@@ -2266,7 +2346,7 @@ module Rust
     def min_by(a, b) = yield(a, b).discr > 0 ? b : a
     def max_by_key(a, b) = (yield(a) <=> yield(b)) > 0 ? a : b
     def min_by_key(a, b) = (yield(a) <=> yield(b)) > 0 ? b : a
-    def to_array(x, n) = x.size == n ? Ok[x.to_a] : Err[x]
+    def to_array(x, n, slice: true) = x.size == n ? Ok[x.to_a] : Err[slice ? TryFromSliceError[nil] : x]
     def discriminant(x) = x.class.root ? [x.class.root, x.discr] : x
     def repeat(x, n) = n == 0 ? (drop(x); []) : [x, *Array.new(n - 1) { x.deep_dup }]
     def array_from(n) = Array.new(n) { |i| yield(i) }
@@ -2329,8 +2409,38 @@ module Rust
     def from_bytes(b, type) = b.each_with_index.sum { |x, i| x << (8 * i) }.public_send(:"as_#{type}")
 
     def checked(n, type) = INT_RANGES[type].cover?(n) ? Some[n] : None
-    def checked_div(a, b) = b == 0 ? None : Some[a.tdiv(b)]
-    def checked_rem(a, b) = b == 0 ? None : Some[a.remainder(b)]
+    def checked_shr(a, n, type) = n < a.bits_of(type) ? Some[a >> n] : None
+    def checked_div(a, b, type, op = :tdiv) = b == 0 || (b == -1 && a == INT_RANGES[type].begin) ? None : Some[a.public_send(op, op == :modulo ? b.abs : b)]
+    def checked_exact(a, b, type) = b != 0 && a.remainder(b) != 0 ? None : checked_div(a, b, type)
+    def checked_log(n, base) = n <= 0 || base < 2 ? None : Some[n.ilog(base)]
+    def checked_multiple(a, b, type) = b == 0 ? None : checked(a.div_ceil(b) * b, type)
+
+    def overflowing_rem(a, b, type, op)
+      raise Panic, "attempt to calculate the remainder with a divisor of zero" if b == 0
+      Tuple[a.public_send(op, op == :modulo ? b.abs : b), b == -1 && a == INT_RANGES[type].begin]
+    end
+
+    def overflowing_pow(a, n, type) = Tuple[a.wrapping_pow(n, type), !INT_RANGES[type].cover?(a.big_pow(n))]
+    def overflowing_shift(a, n, type, op) = Tuple[a.public_send(op, n, type), n >= a.bits_of(type)]
+
+    # A double-width answer as (low, high).
+    def wide(n, type) = Tuple[n & INT_RANGES[:"u#{type[1..]}"].end, n >> n.bits_of(type)]
+
+    def funnel_shl(high, low, n, type)
+      bits = high.bits_of(type)
+      raise Panic, "attempt to funnel shift left with overflow" if n >= bits
+      (((high << bits | low) << n) >> bits) & ((1 << bits) - 1)
+    end
+
+    def funnel_shr(high, low, n, type)
+      bits = high.bits_of(type)
+      raise Panic, "attempt to funnel shift right with overflow" if n >= bits
+      ((high << bits | low) >> n) & ((1 << bits) - 1)
+    end
+
+    def highest_one(x, type) = x == 0 ? None : Some[x < 0 ? x.bits_of(type) - 1 : x.bit_length - 1]
+    def lowest_one(x, type) = x == 0 ? None : Some[x.trailing_zeros(type)]
+    def midpoint(a, b) = (a + b) < 0 ? -(-(a + b) / 2) : (a + b) / 2
     def saturate(n, type) = n.clamp(INT_RANGES[type])
     def float_to_int(x, type) = x.nan? ? 0 : (x.infinite? ? (x > 0 ? INT_RANGES[type].end : INT_RANGES[type].begin) : saturate(x.to_i, type))
 
@@ -2344,19 +2454,32 @@ module Rust
     end
 
     def try_int(x, type)
-      INT_RANGES[type].cover?(x) ? Ok[x] : Err[StdError.new("TryFromIntError", "out of range integral type conversion attempted", "TryFromIntError(())")]
+      return try_char(x) if type == :char
+      if x.is_a?(Symbol)
+        return INT_RANGES[type].cover?(x.ord) ? Ok[x.ord] : Err[TryFromCharError[nil]] if type == :u8 || type == :u16
+        x = x.ord
+      end
+      return Ok[to_int(x)] if INT_RANGES[type].cover?(x)
+      Err[TryFromIntError[x < 0 ? IntErrorKind::NegOverflow : IntErrorKind::PosOverflow]]
     end
 
-    def int_error(msg, kind) = Err[StdError.new("ParseIntError", msg, "ParseIntError { kind: #{kind} }")]
+    def try_char(x)
+      return Ok[x] if x.is_a?(Symbol)
+      c = char_from_u32(x)
+      c.some? ? Ok[c.unwrap] : Err[CharTryFromError[nil]]
+    end
+
+    def int_error(kind) = Err[ParseIntError[kind: kind]]
 
     def parse_int(s, type, radix = 10)
-      return int_error("cannot parse integer from empty string", "Empty") if s.empty?
+      return int_error(IntErrorKind::Empty) if s.empty?
+      raise Panic, "from_ascii_radix: radix must lie in the range `[2, 36]`" unless radix.between?(2, 36)
       digits = [*"0".."9", *"a".."z"].first(radix).join
       sign = type.start_with?("i") ? "[+-]?" : "\\+?"
-      return int_error("invalid digit found in string", "InvalidDigit") unless s.match?(/\A#{sign}[#{digits}]+\z/i)
+      return int_error(IntErrorKind::InvalidDigit) unless s.match?(/\A#{sign}[#{digits}]+\z/i)
       n = s.to_i(radix)
-      return int_error("number too large to fit in target type", "PosOverflow") if n > INT_RANGES[type].end
-      return int_error("number too small to fit in target type", "NegOverflow") if n < INT_RANGES[type].begin
+      return int_error(IntErrorKind::PosOverflow) if n > INT_RANGES[type].end
+      return int_error(IntErrorKind::NegOverflow) if n < INT_RANGES[type].begin
       Ok[n]
     end
 
@@ -2367,9 +2490,7 @@ module Rust
       when "-inf", "-infinity" then return Ok[-Float::INFINITY]
       when "nan" then return Ok[Float::NAN]
       end
-      kind = s.empty? ? "Empty" : "Invalid"
-      msg = s.empty? ? "cannot parse float from empty string" : "invalid float literal"
-      Err[StdError.new("ParseFloatError", msg, "ParseFloatError { kind: #{kind} }")]
+      Err[ParseFloatError[kind: s.empty? ? FloatErrorKind::Empty : FloatErrorKind::Invalid]]
     end
 
     # ---- chars and strings ----
@@ -2379,23 +2500,39 @@ module Rust
     def char_from_digit(n, radix) = n < radix ? Some[n.to_s(36).to_sym] : None
     def string(x) = x.is_a?(::String) ? x.dup : (x.is_a?(Rc) ? string(x.v) : display(x))
 
-    def from_utf8(bytes)
+    def from_utf8(bytes, owned: false)
       s = bytes.pack("C*").force_encoding("UTF-8")
       return Ok[s] if s.valid_encoding?
-      good = s.each_char.take_while(&:valid_encoding?).sum(&:bytesize)
-      Err[Utf8Error.new(bytes, good)]
+      e = utf8_error(s)
+      Err[owned ? FromUtf8Error[bytes: bytes, error: e] : e]
     end
+
+    # Where the text stops being UTF-8, and how many bytes to skip; none if it merely ends too soon.
+    def utf8_error(s)
+      good = s.each_char.take_while(&:valid_encoding?).sum(&:bytesize)
+      rest = s.byteslice(good..).bytes
+      Utf8Error[valid_up_to: good, error_len: bad_length(rest) == rest.size && unfinished?(rest) ? None : Some[bad_length(rest)]]
+    end
+
+    # How many bytes of a bad sequence could still have become a character.
+    def bad_length(b)
+      second = { 0xE0 => 0xA0..0xBF, 0xED => 0x80..0x9F, 0xF0 => 0x90..0xBF, 0xF4 => 0x80..0x8F }.fetch(b[0], 0x80..0xBF)
+      return 1 unless b[0].between?(0xC2, 0xF4) && b[1] && second.cover?(b[1])
+      b[2]&.between?(0x80, 0xBF) && b[0] >= 0xF0 ? 3 : 2
+    end
+
+    def unfinished?(b) = b[0].between?(0xC2, 0xF4) && b.size < (b[0] < 0xE0 ? 2 : (b[0] < 0xF0 ? 3 : 4))
 
     def from_utf16_lossy(units) = units.pack("S<*").force_encoding("UTF-16LE").encode("UTF-8", invalid: :replace, replace: "\u{FFFD}")
 
     def from_utf16(units)
       s = units.pack("S<*").force_encoding("UTF-16LE")
-      s.valid_encoding? ? Ok[s.encode("UTF-8")] : Err[StdError.new("FromUtf16Error", "invalid utf-16: lone surrogate found", "FromUtf16Error(())")]
+      s.valid_encoding? ? Ok[s.encode("UTF-8")] : Err[FromUtf16Error[kind: FromUtf16ErrorKind::LoneSurrogate]]
     end
 
     def decode_utf16(units)
       s = units.to_a.pack("S<*").force_encoding("UTF-16LE")
-      Iter.of(s.each_char.map { |c| c.valid_encoding? ? Ok[c.encode("UTF-8").to_sym] : Err[StdError.new("DecodeUtf16Error", "unpaired surrogate found: #{c.unpack1("S<").to_s(16)}", "DecodeUtf16Error { code: #{c.unpack1("S<")} }")] })
+      Iter.of(s.each_char.map { |c| c.valid_encoding? ? Ok[c.encode("UTF-8").to_sym] : Err[DecodeUtf16Error[code: c.unpack1("S<")]] })
     end
 
     def io(path)
@@ -2610,13 +2747,32 @@ class Integer
   def f32 = Rust::F32.new(to_f_once)
   # Rounding straight to 24 bits; going through a double first could round twice.
   def to_f_once = bit_length <= 53 ? to_f : (s = bit_length - 40; (((self >> s) | ((self & ((1 << s) - 1)).zero? ? 0 : 1)) << s).to_f)
+# `**` for exponents nobody can mean: past every integer type, only the sign still matters.
+  def big_pow(n) = n > 128 && abs > 1 ? (self < 0 && n.odd? ? -1 : 1) << 129 : self**n
+  def pow_in(n, type) = big_pow(n).public_send(type)
+  def wrapping_pow(n, type) = pow(n, 1 << bits_of(type)).public_send(:"as_#{type}")
+  def unbounded_shl(n, type) = n < bits_of(type) ? (self << n).public_send(:"as_#{type}") : 0
+  def isqrt = self < 0 ? raise(Rust::Panic, "argument of integer square root cannot be negative") : ::Integer.sqrt(self)
+  def isolate_lowest_one(type) = (self & -self).public_send(:"as_#{type}")
+  def isolate_highest_one(type) = self < 0 ? Rust::INT_RANGES[type].begin : (self == 0 ? 0 : 1 << (bit_length - 1))
+  def is_multiple_of(o) = o == 0 ? self == 0 : self % o == 0
+
+  # How often `base` goes into self: the logarithm, rounded down.
+  def ilog(base)
+    raise Rust::Panic, "argument of integer logarithm must be positive" if self <= 0
+    raise Rust::Panic, "base of integer logarithm must be at least 2" if base < 2
+    digits(base).size - 1
+  end
+
+  def ascii_sym = self < 128 ? chr.to_sym : :"\u{FFFD}"
+  def ascii_up = between?(97, 122) ? self - 32 : self
+  def ascii_down = between?(65, 90) ? self + 32 : self
   def next_power_of_two = self <= 1 ? 1 : 1 << (self - 1).bit_length
   def div_ceil(o) = -(-self / o)
   def to_bytes(type) = Array.new(bits_of(type) / 8) { |i| (self >> (8 * i)) & 0xff }
   def swap_bytes(type) = Rust.from_bytes(to_bytes(type).reverse, type)
   def reverse_bits(type) = (self & ((1 << bits_of(type)) - 1)).to_s(2).rjust(bits_of(type), "0").reverse.to_i(2).public_send(:"as_#{type}")
   def count_zeros(type) = bits_of(type) - count_ones(type)
-  def leading_zeros_one(type) = (~self).leading_zeros(type)
   def div_euclid(other) = (self - self % other.abs) / other
   def bits_of(type) = (Rust::INT_RANGES[type].end - Rust::INT_RANGES[type].begin).bit_length
   def count_ones(type) = (self & ((1 << bits_of(type)) - 1)).to_s(2).count("1")
@@ -2671,6 +2827,7 @@ class Symbol
   def uppercase? = name.match?(/\A[[:upper:]]\z/)
   def lowercase? = name.match?(/\A[[:lower:]]\z/)
   def control? = name.match?(/\A[[:cntrl:]]\z/)
+  def ascii_whitespace? = name.match?(/\A[ \t\n\f\r]\z/)
   def ascii_digit? = name.match?(/\A[0-9]\z/)
   def ascii_hexdigit? = name.match?(/\A[0-9a-fA-F]\z/)
   def ascii_alphabetic? = name.match?(/\A[a-zA-Z]\z/)
@@ -3174,10 +3331,10 @@ class String
     when :f64 then Rust.parse_float(self)
     when :f32 then Rust.parse_float(self).map(&:f32)
     when :String, :str then Ok[dup]
-    when :char then size == 1 ? Ok[to_sym] : Err[Rust::StdError.new("ParseCharError", "too many characters in string", "TooManyChars")]
+    when :char then size == 1 ? Ok[to_sym] : Err[Rust::ParseCharError[kind: empty? ? Rust::CharErrorKind::EmptyString : Rust::CharErrorKind::TooManyChars]]
     when :bool
       return Ok[self == "true"] if self == "true" || self == "false"
-      Err[Rust::StdError.new("ParseBoolError", "provided string was not `true` or `false`", "ParseBoolError")]
+      Err[Rust::ParseBoolError[]]
     else Rust.parse_int(self, type)
     end
   end

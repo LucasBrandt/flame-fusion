@@ -1926,6 +1926,26 @@ impl Gen {
         }
     }
 
+    // TryFrom, into the Ok type of `out`.
+    fn try_convert(&mut self, s: &str, from: &Ty, out: &Ty, line: usize) -> String {
+        let to = payload(out)[0].clone();
+        let name = con_name(&to);
+        if self.cx.is_user(&name) {
+            if let Some(c) = self.cx.callee(&to, "try_from", &vec![from.clone()]) {
+                let class = self.class_ref(&to);
+                return format!("{}.{}({})", class, self.name_ref(&c), s);
+            }
+        }
+        if name == "Array" {
+            let owned = con_name(&payload(out)[1]) != "TryFromSliceError";
+            return format!("Rust.to_array({}, {}{})", s, &con_name(&payload(&strip(&to))[1])[1..], if owned { ", slice: false" } else { "" });
+        }
+        if is_int(&name) || name == "char" {
+            return format!("Rust.try_int({}, :{})", s, name);
+        }
+        format!("Ok[{}]", self.convert(s, from, &to, line))
+    }
+
     fn try_expr(&mut self, inner: &Expr) -> String {
         let own = self.own_ty(inner);
         let s = if self.is_place(inner) && self.needs_drop(&own) { self.move_out(inner) } else { self.expr(inner) };
@@ -2063,12 +2083,18 @@ impl Gen {
         match &e.kind {
             ExprKind::Int(text, _) => match con_name(&self.ty(e)).as_str() {
                 "f64" => format!("{}.0", text.trim_end_matches('_')),
-                _ => text.clone(),
+                _ => ruby_number(text),
             },
             ExprKind::Float(text) => {
-                let text = text.replace("f32", "");
+                let text = ruby_number(&text.replace("f32", ""));
                 let s = if text.contains('.') { text.clone() } else { text.replace("e", ".0e") };
-                if con_name(&self.ty(e)) == "f32" { format!("{}.f32", s) } else { s }
+                if con_name(&self.ty(e)) != "f32" {
+                    return s;
+                }
+                // Straight to 24 bits: by way of a double it could round twice.
+                let digits = text.replace("_", "");
+                let (once, twice) = (digits.parse::<f32>().unwrap(), digits.parse::<f64>().unwrap() as f32);
+                if once == twice { format!("{}.f32", s) } else { format!("{:?}.f32", once as f64) }
             }
             ExprKind::Str(s) => format!("\"{}\"", escape(s)),
             ExprKind::Char(c) => char_lit(*c),
@@ -2768,7 +2794,7 @@ impl Gen {
         let recv = if single { format!("{}.to_f", atom(recv)) } else { recv.to_string() };
         let args: Vec<String> = args.iter().map(|a| if single { format!("{}.to_f", atom(a)) } else { a.clone() }).collect();
         let mut out = String::new();
-        let t: Vec<char> = sig.rb.chars().collect();
+        let t: Vec<char> = if args.len() == 1 { with_literal(sig, &args[0]) } else { sig.rb.clone() }.chars().collect();
         let mut i = 0;
         while i < t.len() {
             let c = t[i];
@@ -2848,6 +2874,12 @@ impl Gen {
         if !sig.user {
             if sig.owner == "String" && sig.name == "from" && args[0].starts_with('"') {
                 return format!("+{}", args[0]);
+            }
+            if sig.owner == "Int" && sig.name.ends_with("_value") {
+                return int_const(&con_name(&c.self_ty), if sig.name == "max_value" { "MAX" } else { "MIN" });
+            }
+            if sig.name == "try_from" && c.args.len() == 1 {
+                return self.try_convert(&args[0], &c.args[0], ret, line);
             }
             if sig.rb.is_empty() {
                 let cell = find_mut(ret).map(|t| self.kind(&t) != Kind::InPlace).unwrap_or(false);
@@ -3187,9 +3219,9 @@ impl Gen {
             "clone_from" if self.kind(&recv_ty) == Kind::InPlace => {
                 return format!("{}.replace({}.deep_dup)", atom(r), atom(&self.val(&args[0])));
             }
-            "try_into" if con_name(&payload(out)[0]) == "Array" => {
-                let n = con_name(&payload(&payload(out)[0])[1]);
-                return format!("Rust.to_array({}, {})", r, &n[1..]);
+            "try_into" => {
+                let from = self.cx.types[recv.id].clone();
+                return self.try_convert(r, &from, out, e.line);
             }
             "sum" | "product" => {
                 let n = con_name(out);
@@ -3206,14 +3238,6 @@ impl Gen {
             "into" => {
                 let from = self.own_ty(recv);
                 return self.convert(r, &from, out, e.line);
-            }
-            "try_into" if self.cx.is_user(&con_name(&payload(out)[0])) => {
-                let target = payload(out)[0].clone();
-                let from = self.own_ty(recv);
-                if let Some(c) = self.cx.callee(&target, "try_from", &vec![from]) {
-                    let class = self.class_ref(&target);
-                    return format!("{}.{}({})", class, self.name_ref(&c), r);
-                }
             }
             "parse" => {
                 let target = payload(out)[0].clone();
@@ -3393,6 +3417,32 @@ fn is_fn(t: &Ty) -> bool {
         // Closure parameters are written `F: Fn(..)` in the library file.
         Ty::Param(n) => n == "F" || n == "G",
         _ => false,
+    }
+}
+
+// A literal argument rules out the awkward cases some integer methods have to check for.
+fn with_literal(sig: &Sig, arg: &str) -> String {
+    let known = sig.owner == "Int" && is_digits(arg) && arg.len() < 3 && arg != "0";
+    match sig.name.as_str() {
+        "pow" if known => "($0 ** $1).$S",
+        "rem_euclid" | "wrapping_rem_euclid" if known => "($0 % $1)",
+        "div_euclid" if known => "$0.div($1)",
+        _ => &sig.rb,
+    }
+    .to_string()
+}
+
+// Ruby is fussier about underscores, and takes a leading zero for octal.
+fn ruby_number(text: &str) -> String {
+    let odd = text.contains("__") || text.contains("_.") || text.contains("_e") || text.contains("e_") || text.contains("._");
+    let s = if odd || text[1..].starts_with("b_") || text[1..].starts_with("x_") || text[1..].starts_with("o_") { text.replace("_", "") } else { text.to_string() };
+    let plain = s.trim_start_matches(|c| c == '0' || c == '_');
+    if s.starts_with('0') && plain.starts_with(|c: char| c.is_ascii_digit()) {
+        plain.to_string()
+    } else if s.len() > 1 && (plain.is_empty() || (plain.starts_with(['.', 'e']) && s.starts_with("00"))) {
+        format!("0{}", plain)
+    } else {
+        s
     }
 }
 

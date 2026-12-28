@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::ast::*;
+use crate::names::{int_bits, int_fits, is_signed};
 use crate::parser::is_binding;
 
 #[derive(Clone, Debug)]
@@ -31,6 +32,7 @@ pub struct Sig {
 pub struct ImplInfo {
     pub trait_name: String,
     pub self_ty: Ty,
+    pub args: Vec<Ty>, // of the trait
     pub bounds: Vec<Generic>,
     pub assoc: Vec<FieldDef>,
     pub user: bool,
@@ -75,6 +77,7 @@ enum Pending {
     Assoc(Ty, String, Ty),
     Same(Ty, Ty),
     Into(Ty, Ty),
+    TryInto(Ty, Ty, Ty),
     Join(Ty, Ty),
 }
 
@@ -181,6 +184,13 @@ pub fn op_method(op: &str) -> &str {
         "<<=" => "shl_assign",
         ">>=" => "shr_assign",
         _ => "",
+    }
+}
+
+fn is_borrow(t: &Ty) -> bool {
+    match t {
+        Ty::Ref(_) | Ty::RefMut(_) => true,
+        _ => false,
     }
 }
 
@@ -307,8 +317,13 @@ impl Cx {
         for a in &im.assoc {
             assoc.push(FieldDef { name: a.name.clone(), ty: self.lower(&a.ty) });
         }
+        let args = match &im.trait_ty {
+            Some(Ty::Con(_, args)) => args.iter().map(|a| self.lower(a)).collect(),
+            _ => Vec::new(),
+        };
         let info = ImplInfo {
             trait_name: trait_name.to_string(),
+            args,
             self_ty: self_ty.clone(),
             bounds: self.lower_bounds(&im.generics),
             assoc,
@@ -379,8 +394,10 @@ impl Cx {
         match &e.kind {
             ExprKind::Int(s, _) => {
                 let digits = s.replace("_", "");
-                if digits.starts_with("0x") {
-                    return i128::from_str_radix(&digits[2..], 16).unwrap();
+                for (lead, radix) in [("0x", 16), ("0b", 2), ("0o", 8)] {
+                    if digits.starts_with(lead) {
+                        return i128::from_str_radix(&digits[2..], radix).unwrap();
+                    }
                 }
                 digits.parse().unwrap()
             }
@@ -581,7 +598,9 @@ impl Cx {
                 Some(if name == "Item" { item } else { con1("Iter", item) })
             }
             "Error" if self.is_user(&con_name(&t)) => None,
-            "Unsigned" => Some(con(&con_name(&t).replace("i", "u").replace("uszue", "usize").replace("usuze", "usize"))),
+            "Unsigned" => Some(con(&format!("u{}", &con_name(&t)[1..]))),
+            "Signed" => Some(con(&format!("i{}", &con_name(&t)[1..]))),
+            "Bytes" => Some(array_ty(con("u8"), int_bits(&con_name(&t)) as usize / 8, false)),
             "Output" => match &t {
                 Ty::Con(n, args) if n == "Future" => Some(args[0].clone()),
                 Ty::Fn(_, r) => Some(*r.clone()),
@@ -926,6 +945,13 @@ impl Cx {
                     return;
                 }
             }
+            Pending::TryInto(from, to, err) => {
+                if self.known(from) && self.known(to) {
+                    let e = self.try_error(from, to);
+                    self.unify(err, &e);
+                    return;
+                }
+            }
             Pending::Same(a, b) => {
                 if self.known(a) {
                     return;
@@ -934,6 +960,39 @@ impl Cx {
             }
         }
         self.pending.push(p);
+    }
+
+    // <to as TryFrom<from>>::Error
+    fn try_error(&self, from: &Ty, to: &Ty) -> Ty {
+        let (f, t) = (con_name(&self.shallow(from)), con_name(&self.shallow(to)));
+        if self.is_user(&t) {
+            if let Some(list) = self.impls.get("TryFrom") {
+                for i in list {
+                    let mut map = HashMap::new();
+                    if self.matches(&i.self_ty, to, &mut map) && i.args.iter().all(|a| self.matches(a, from, &mut map)) {
+                        if let Some(a) = i.assoc.iter().find(|a| a.name == "Error") {
+                            return subst(&a.ty, &map);
+                        }
+                    }
+                }
+            }
+            return con("Infallible");
+        }
+        let sized = |n: &str| n.ends_with("size");
+        let name = match (f.as_str(), t.as_str()) {
+            ("Vec", "Array") if !is_borrow(&self.shallow(from)) => return self.shallow(from),
+            (_, "Array") => "TryFromSliceError",
+            (_, "NonZero") => "TryFromIntError",
+            ("char", "u8" | "u16") => "TryFromCharError",
+            ("u8", "char") => "Infallible",
+            (_, "char") => "CharTryFromError",
+            _ if f == t => "Infallible",
+            _ if !is_int(&f) || !is_int(&t) => "Infallible",
+            _ if sized(&f) || (sized(&t) && (int_bits(&f) > 16 || f == "i16" && t == "usize")) => "TryFromIntError",
+            _ if int_fits(&f, &t) && !(sized(&t) && f == "u16" && t == "isize") => "Infallible",
+            _ => "TryFromIntError",
+        };
+        con(name)
     }
 
     // Conversions between std's containers keep the item type.
@@ -1076,6 +1135,10 @@ impl Cx {
             "Array" | "VecDeque" => "Vec",
             _ => {
                 if is_int(&key) {
+                    let plain = if is_signed(&key) { Vec::new() } else { self.prelude("UInt", name) };
+                    if !plain.is_empty() {
+                        return plain;
+                    }
                     "Int"
                 } else if is_float(&key) {
                     "Float"
@@ -2737,6 +2800,10 @@ impl Cx {
         }
         if sig.self_kind == SelfKind::Static {
             self.check_args(args, &i.params);
+            if sig.name == "try_from" && !sig.user && args.len() == 1 {
+                let from = self.types[args[0].id].clone();
+                return self.try_result(from, &i.ret);
+            }
             if sig.name == "from" && !sig.user && args.len() == 1 {
                 let from = self.types[args[0].id].clone();
                 self.pending.push(Pending::Into(from, i.ret.clone()));
@@ -2762,6 +2829,17 @@ impl Cx {
         self.check_args(&args[1..].to_vec(), &i.params);
         self.solve_pending();
         i.ret
+    }
+
+    // Result<to, _>, with the error filled in once both ends are known.
+    fn try_result(&mut self, from: Ty, ret: &Ty) -> Ty {
+        let to = match self.shallow(ret) {
+            Ty::Con(_, a) => a[0].clone(),
+            other => other,
+        };
+        let err = self.fresh();
+        self.pending.push(Pending::TryInto(from, to.clone(), err.clone()));
+        Ty::Con("Result".to_string(), vec![to, err])
     }
 
     fn method(&mut self, e: &Expr, recv: &Expr, name: &str, gens: &Vec<Ty>, args: &Vec<Expr>) -> Ty {
@@ -2821,6 +2899,14 @@ impl Cx {
         match name {
             "collect" => self.pending.push(Pending::Collect(r.clone(), item)),
             "into" => self.pending.push(Pending::Into(rt.clone(), r.clone())),
+            "try_into" => {
+                // `v[1..5]` is a slice, and only its borrow can be converted.
+                let slice = match &recv.kind {
+                    ExprKind::Index(_, _) => is_con(&self.shallow(&rt), "Vec"),
+                    _ => false,
+                };
+                return self.try_result(if slice { ref_to(rt.clone()) } else { rt.clone() }, &r);
+            }
             "sum" | "product" => {
                 if !self.known(&r) {
                     self.pending.push(Pending::Same(r.clone(), item));

@@ -744,9 +744,22 @@ impl Parser {
 
     // ---- types ----
 
+    fn at_lt(&self, n: usize) -> bool {
+        self.is_at(n, "<") || self.is_at(n, "<<")
+    }
+
+    // `Option<<T as Trait>::Item>`: the lexer sees one `<<` there.
+    fn eat_lt(&mut self) -> bool {
+        if self.is("<<") {
+            self.toks[self.pos].text = "<".to_string();
+            return true;
+        }
+        self.eat("<")
+    }
+
     fn expect_gt(&mut self) {
-        if self.is(">>") {
-            self.toks[self.pos].text = ">".to_string();
+        if self.is(">>") || self.is(">=") || self.is(">>=") {
+            self.toks[self.pos].text = self.toks[self.pos].text[1..].to_string();
             return;
         }
         self.expect(">");
@@ -754,8 +767,10 @@ impl Parser {
 
     fn generic_args(&mut self) -> Vec<Ty> {
         let mut out = Vec::new();
-        self.expect("<");
-        while !self.is(">") && !self.is(">>") {
+        if !self.eat_lt() {
+            self.expect("<");
+        }
+        while ![">", ">>", ">=", ">>="].iter().any(|s| self.is(s)) {
             if self.kind() == T::Life {
                 self.pos += 1;
             } else if self.kind() == T::Int || self.kind() == T::Char || self.is("{") || self.is("-") || self.is("true") || self.is("false") {
@@ -861,7 +876,7 @@ impl Parser {
         if self.eat("fn") {
             return self.fn_ty();
         }
-        if self.eat("<") {
+        if self.eat_lt() {
             let owner = self.ty();
             if self.eat("as") {
                 self.ty();
@@ -874,11 +889,11 @@ impl Parser {
         let mut segs = vec![self.ident()];
         let mut args = Vec::new();
         loop {
-            if self.is("::") && !self.is_at(1, "<") {
+            if self.is("::") && !self.at_lt(1) {
                 self.pos += 1;
                 let s = self.ident();
                 segs.push(s);
-            } else if self.is("<") || self.is("::") {
+            } else if self.at_lt(0) || self.is("::") {
                 self.eat("::");
                 args = self.generic_args();
             } else {
@@ -1034,7 +1049,7 @@ impl Parser {
         let name = self.ident();
         let mut segs = vec![name.clone()];
         while self.eat("::") {
-            if self.is("<") {
+            if self.at_lt(0) {
                 self.generic_args();
                 continue;
             }
@@ -1572,7 +1587,7 @@ impl Parser {
     }
 
     fn path_expr(&mut self, line: usize) -> Expr {
-        if self.eat("<") {
+        if self.eat_lt() {
             let owner = self.ty();
             let mut of = "<>".to_string();
             if self.eat("as") {
@@ -1583,7 +1598,7 @@ impl Parser {
             self.expect_gt();
             self.expect("::");
             let name = self.ident();
-            let gens = if self.is("::") && self.is_at(1, "<") {
+            let gens = if self.is("::") && self.at_lt(1) {
                 self.pos += 1;
                 self.generic_args()
             } else {
@@ -1599,7 +1614,7 @@ impl Parser {
         let mut owner_gens = Vec::new();
         while self.is("::") {
             self.pos += 1;
-            if self.is("<") {
+            if self.at_lt(0) {
                 gens = self.generic_args();
             } else {
                 let s = self.ident();

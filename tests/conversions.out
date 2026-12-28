@@ -1,0 +1,121 @@
+Int(ParseIntError { kind: InvalidDigit })
+Int(
+    ParseIntError {
+        kind: InvalidDigit,
+    },
+)
+Float(ParseFloatError { kind: Invalid })
+Float(
+    ParseFloatError {
+        kind: Invalid,
+    },
+)
+Narrow(TryFromIntError(PosOverflow))
+Narrow(
+    TryFromIntError(
+        PosOverflow,
+    ),
+)
+Bool(ParseBoolError)
+Bool(
+    ParseBoolError,
+)
+Char(ParseCharError { kind: TooManyChars })
+Char(
+    ParseCharError {
+        kind: TooManyChars,
+    },
+)
+Code(CharTryFromError(()))
+Code(
+    CharTryFromError(
+        (),
+    ),
+)
+Slice(TryFromSliceError(()))
+Slice(
+    TryFromSliceError(
+        (),
+    ),
+)
+Text(Utf8Error { valid_up_to: 1, error_len: None })
+Text(
+    Utf8Error {
+        valid_up_to: 1,
+        error_len: None,
+    },
+)
+Narrow(TryFromIntError(NegOverflow))
+Narrow(
+    TryFromIntError(
+        NegOverflow,
+    ),
+)
+cannot parse integer from empty string / ParseIntError { kind: Empty } / ParseIntError {
+    kind: Empty,
+}
+invalid digit found in string / ParseIntError { kind: InvalidDigit } / ParseIntError {
+    kind: InvalidDigit,
+}
+number too small to fit in target type / ParseIntError { kind: NegOverflow } / ParseIntError {
+    kind: NegOverflow,
+}
+number too large to fit in target type / ParseIntError { kind: PosOverflow } / ParseIntError {
+    kind: PosOverflow,
+}
+cannot parse float from empty string / ParseFloatError { kind: Empty } / ParseFloatError {
+    kind: Empty,
+}
+cannot parse char from empty string / ParseCharError { kind: EmptyString } / ParseCharError {
+    kind: EmptyString,
+}
+ok true
+ok 233
+unicode code point out of range / TryFromCharError(()) / TryFromCharError(
+    (),
+)
+unicode code point out of range / TryFromCharError(()) / TryFromCharError(
+    (),
+)
+ok 'A'
+number too small to fit in target type / TryFromIntError(NegOverflow) / TryFromIntError(
+    NegOverflow,
+)
+number too small to fit in target type / TryFromIntError(NegOverflow) / TryFromIntError(
+    NegOverflow,
+)
+number too large to fit in target type / TryFromIntError(PosOverflow) / TryFromIntError(
+    PosOverflow,
+)
+Ok(5)
+14
+too big
+[Some(Empty), Some(InvalidDigit), Some(InvalidDigit), Some(PosOverflow), None] true
+Ok(Even(6)) Err("7 is odd") Err("number too small to fit in target type")
+Err([1, 2, 3])
+1 2 3
+16777218
+Err("could not convert slice to array")
+[Some(1), Some(2), None, Some(-4)] [Some('a'), Some('é'), None, None]
+[Some(1.0), Some(0.5), Some(5.0), None, Some(1000.0), None, Some(inf), Some(-inf), Some(NaN), Some(NaN), None, None, None, None, Some(0.005)]
+233 È 1
+3 1.5 18446744073709551615
+invalid utf-8 sequence of 1 bytes from index 0 0 Some(1)
+invalid utf-8 sequence of 1 bytes from index 0 Utf8Error { valid_up_to: 0, error_len: Some(1) } [255] "�"
+incomplete utf-8 byte sequence from index 2 2 None
+incomplete utf-8 byte sequence from index 2 Utf8Error { valid_up_to: 2, error_len: None } [104, 105, 195] "hi�"
+invalid utf-8 sequence of 1 bytes from index 0 0 Some(1)
+invalid utf-8 sequence of 1 bytes from index 0 Utf8Error { valid_up_to: 0, error_len: Some(1) } [226, 40, 161] "�(�"
+incomplete utf-8 byte sequence from index 0 0 None
+incomplete utf-8 byte sequence from index 0 Utf8Error { valid_up_to: 0, error_len: None } [240, 159, 152] "�"
+invalid utf-8 sequence of 3 bytes from index 0 0 Some(3)
+invalid utf-8 sequence of 3 bytes from index 0 Utf8Error { valid_up_to: 0, error_len: Some(3) } [240, 159, 152, 65] "�A"
+invalid utf-8 sequence of 1 bytes from index 0 0 Some(1)
+invalid utf-8 sequence of 1 bytes from index 0 Utf8Error { valid_up_to: 0, error_len: Some(1) } [192, 128] "��"
+invalid utf-8 sequence of 1 bytes from index 0 0 Some(1)
+invalid utf-8 sequence of 1 bytes from index 0 Utf8Error { valid_up_to: 0, error_len: Some(1) } [237, 160, 128] "���"
+invalid utf-8 sequence of 1 bytes from index 0 0 Some(1)
+invalid utf-8 sequence of 1 bytes from index 0 Utf8Error { valid_up_to: 0, error_len: Some(1) } [245] "�"
+Err(FromUtf8Error { bytes: [120, 255], error: Utf8Error { valid_up_to: 1, error_len: Some(1) } })
+Err(FromUtf16Error { kind: LoneSurrogate }) "H�I"
+H 😀 [unpaired surrogate found: dc00 dc00 DecodeUtf16Error { code: 56320 }] [unpaired surrogate found: d800 d800 DecodeUtf16Error { code: 55296 }] I 

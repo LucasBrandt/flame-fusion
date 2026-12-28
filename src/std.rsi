@@ -17,6 +17,7 @@ pub enum Bound<T> { Included(T), Excluded(T), Unbounded }
 pub enum ControlFlow<B, C> { Continue(C), Break(B) }
 pub enum Entry<K, V> { Occupied(OccupiedEntry<K, V>), Vacant(VacantEntry<K, V>) }
 pub enum ErrorKind { NotFound, PermissionDenied, AlreadyExists, InvalidInput, InvalidData, UnexpectedEof, Other }
+pub enum IntErrorKind { Empty, InvalidDigit, PosOverflow, NegOverflow, Zero }
 pub struct ManuallyDrop<T>(T);
 pub struct RecvError;
 pub struct SendError<T>(T);
@@ -34,7 +35,8 @@ impl Any {
     #[rb("Rust.display($0)")] fn to_string(&self) -> String;
     #[rb("$0.deep_dup")] fn to_owned(&self) -> Self;
     fn into<U>(self) -> U;
-    #[rb("Rust.try_int($0, :$R)")] fn try_into<U>(self) -> Result<U, TryFromIntError>;
+    fn try_into<U>(self) -> Result<U, TryError>;
+    fn try_from<U>(x: U) -> Result<Self, TryError>;
     #[rb("Rust.cmp($0, $1)")] fn cmp(&self, o: &Self) -> Ordering;
     #[rb("Rust.partial_cmp($0, $1)")] fn partial_cmp(&self, o: &Self) -> Option<Ordering>;
     #[rb("($0 == %1)")] fn eq(&self, o: &Self) -> bool;
@@ -73,69 +75,185 @@ impl Ordering {
 impl Int {
     #[rb("$0.abs.$S")] fn abs(self) -> Self;
     #[rb("$0.abs")] fn unsigned_abs(self) -> <Self as Num>::Unsigned;
-    #[rb("($0 ** %1).$S")] fn pow(self, n: u32) -> Self;
+    #[rb("$0.pow_in($1, :$S)")] fn pow(self, n: u32) -> Self;
     #[rb("($0 + %1).as_$S")] fn wrapping_add(self, o: Self) -> Self;
     #[rb("($0 - %1).as_$S")] fn wrapping_sub(self, o: Self) -> Self;
     #[rb("($0 * %1).as_$S")] fn wrapping_mul(self, o: Self) -> Self;
+    #[rb("$0.tdiv($1).as_$S")] fn wrapping_div(self, o: Self) -> Self;
+    #[rb("$0.div_euclid($1).as_$S")] fn wrapping_div_euclid(self, o: Self) -> Self;
+    #[rb("$0.remainder($1)")] fn wrapping_rem(self, o: Self) -> Self;
+    #[rb("($0 % %1.abs)")] fn wrapping_rem_euclid(self, o: Self) -> Self;
+    #[rb("(-$0).as_$S")] fn wrapping_neg(self) -> Self;
+    #[rb("$0.abs.as_$S")] fn wrapping_abs(self) -> Self;
+    #[rb("$0.wrapping_pow($1, :$S)")] fn wrapping_pow(self, o: u32) -> Self;
+    #[rb("$0.wrapping_shl($1, :$S)")] fn wrapping_shl(self, n: u32) -> Self;
+    #[rb("$0.wrapping_shr($1, :$S)")] fn wrapping_shr(self, n: u32) -> Self;
+    #[rb("($0 + %1).as_$S")] fn wrapping_add_signed(self, o: <Self as Num>::Signed) -> Self;
+    #[rb("($0 - %1).as_$S")] fn wrapping_sub_signed(self, o: <Self as Num>::Signed) -> Self;
+    #[rb("($0 + %1).as_$S")] fn wrapping_add_unsigned(self, o: <Self as Num>::Unsigned) -> Self;
+    #[rb("($0 - %1).as_$S")] fn wrapping_sub_unsigned(self, o: <Self as Num>::Unsigned) -> Self;
     #[rb("Rust.checked($0 + %1, :$S)")] fn checked_add(self, o: Self) -> Option<Self>;
     #[rb("Rust.checked($0 - %1, :$S)")] fn checked_sub(self, o: Self) -> Option<Self>;
     #[rb("Rust.checked($0 * %1, :$S)")] fn checked_mul(self, o: Self) -> Option<Self>;
-    #[rb("(-$0).as_$S")] fn wrapping_neg(self) -> Self;
-    #[rb("$0.abs.as_$S")] fn wrapping_abs(self) -> Self;
-    #[rb("($0 ** %1).as_$S")] fn wrapping_pow(self, o: u32) -> Self;
-    #[rb("$0.wrapping_shl($1, :$S)")] fn wrapping_shl(self, n: u32) -> Self;
-    #[rb("$0.wrapping_shr($1, :$S)")] fn wrapping_shr(self, n: u32) -> Self;
-    #[rb("$0.tdiv($1).as_$S")] fn wrapping_div(self, o: Self) -> Self;
-    #[rb("Rust.overflowing($0 + %1, :$S)")] fn overflowing_add(self, o: Self) -> (Self, bool);
-    #[rb("Rust.overflowing($0 - %1, :$S)")] fn overflowing_sub(self, o: Self) -> (Self, bool);
-    #[rb("Rust.overflowing($0 * %1, :$S)")] fn overflowing_mul(self, o: Self) -> (Self, bool);
+    #[rb("Rust.checked_div($0, $1, :$S)")] fn checked_div(self, o: Self) -> Option<Self>;
+    #[rb("Rust.checked_div($0, $1, :$S, :div_euclid)")] fn checked_div_euclid(self, o: Self) -> Option<Self>;
+    #[rb("Rust.checked_div($0, $1, :$S, :remainder)")] fn checked_rem(self, o: Self) -> Option<Self>;
+    #[rb("Rust.checked_div($0, $1, :$S, :modulo)")] fn checked_rem_euclid(self, o: Self) -> Option<Self>;
+    #[rb("Rust.checked_exact($0, $1, :$S)")] fn checked_div_exact(self, o: Self) -> Option<Self>;
+    #[rb("Rust.checked($0.big_pow($1), :$S)")] fn checked_pow(self, o: u32) -> Option<Self>;
     #[rb("Rust.checked(-$0, :$S)")] fn checked_neg(self) -> Option<Self>;
     #[rb("Rust.checked($0.abs, :$S)")] fn checked_abs(self) -> Option<Self>;
     #[rb("Rust.checked_shl($0, $1, :$S)")] fn checked_shl(self, n: u32) -> Option<Self>;
-    #[rb("Rust.saturate($0 ** %1, :$S)")] fn saturating_pow(self, o: u32) -> Self;
-    #[rb("$0.next_power_of_two")] fn next_power_of_two(self) -> Self;
-    #[rb("$0.div_ceil($1)")] fn div_ceil(self, o: Self) -> Self;
-    #[rb("$0.swap_bytes(:$S)")] fn swap_bytes(self) -> Self;
-    #[rb("$0.reverse_bits(:$S)")] fn reverse_bits(self) -> Self;
-    #[rb("$0.to_bytes(:$S)")] fn to_le_bytes(self) -> Vec<u8>;
-    #[rb("$0.to_bytes(:$S).reverse")] fn to_be_bytes(self) -> Vec<u8>;
-    #[rb("Rust.from_bytes($1, :$S)")] fn from_le_bytes(b: Vec<u8>) -> Self;
-    #[rb("Rust.from_bytes($1.reverse, :$S)")] fn from_be_bytes(b: Vec<u8>) -> Self;
-    #[rb("$0.count_zeros(:$S)")] fn count_zeros(self) -> u32;
-    #[rb("$0.leading_zeros_one(:$S)")] fn leading_ones(self) -> u32;
-    #[rb("($0.bit_length - 1)")] fn ilog2(self) -> u32;
-    #[rb("($0.to_s.size - 1)")] fn ilog10(self) -> u32;
-    #[rb("$0.chr.to_sym.ascii_alphabetic?")] fn is_ascii_alphabetic(&self) -> bool;
-    #[rb("$0.chr.to_sym.ascii_alphanumeric?")] fn is_ascii_alphanumeric(&self) -> bool;
-    #[rb("$0.chr.to_sym.whitespace?")] fn is_ascii_whitespace(&self) -> bool;
-    #[rb("$0.between?(65, 90)")] fn is_ascii_uppercase(&self) -> bool;
-    #[rb("$0.between?(97, 122)")] fn is_ascii_lowercase(&self) -> bool;
-    #[rb("$0.chr.to_sym.ascii_punctuation?")] fn is_ascii_punctuation(&self) -> bool;
-    #[rb("$0.chr.upcase(:ascii).ord")] fn to_ascii_uppercase(&self) -> Self;
-    #[rb("$0.chr.downcase(:ascii).ord")] fn to_ascii_lowercase(&self) -> Self;
-    #[rb("Rust.checked_div($0, $1)")] fn checked_div(self, o: Self) -> Option<Self>;
-    #[rb("Rust.checked_rem($0, $1)")] fn checked_rem(self, o: Self) -> Option<Self>;
-    #[rb("Rust.checked($0 ** %1, :$S)")] fn checked_pow(self, o: u32) -> Option<Self>;
+    #[rb("Rust.checked_shr($0, $1, :$S)")] fn checked_shr(self, n: u32) -> Option<Self>;
+    #[rb("Rust.checked($0 + %1, :$S)")] fn checked_add_signed(self, o: <Self as Num>::Signed) -> Option<Self>;
+    #[rb("Rust.checked($0 - %1, :$S)")] fn checked_sub_signed(self, o: <Self as Num>::Signed) -> Option<Self>;
+    #[rb("Rust.checked($0 + %1, :$S)")] fn checked_add_unsigned(self, o: <Self as Num>::Unsigned) -> Option<Self>;
+    #[rb("Rust.checked($0 - %1, :$S)")] fn checked_sub_unsigned(self, o: <Self as Num>::Unsigned) -> Option<Self>;
+    #[rb("Rust.checked($0 - %1, :$R)")] fn checked_signed_diff(self, o: Self) -> Option<<Self as Num>::Signed>;
+    #[rb("Rust.checked_log($0, $1)")] fn checked_ilog(self, base: Self) -> Option<u32>;
+    #[rb("Rust.checked_log($0, 2)")] fn checked_ilog2(self) -> Option<u32>;
+    #[rb("Rust.checked_log($0, 10)")] fn checked_ilog10(self) -> Option<u32>;
+    #[rb("($0 < 0 ? None : Some[Integer.sqrt($0)])")] fn checked_isqrt(self) -> Option<Self>;
+    #[rb("Rust.checked($0.next_power_of_two, :$S)")] fn checked_next_power_of_two(self) -> Option<Self>;
+    #[rb("Rust.checked_multiple($0, $1, :$S)")] fn checked_next_multiple_of(self, o: Self) -> Option<Self>;
     #[rb("Rust.saturate($0 + %1, :$S)")] fn saturating_add(self, o: Self) -> Self;
     #[rb("Rust.saturate($0 - %1, :$S)")] fn saturating_sub(self, o: Self) -> Self;
     #[rb("Rust.saturate($0 * %1, :$S)")] fn saturating_mul(self, o: Self) -> Self;
-    #[rb("($0 % %1.abs)")] fn rem_euclid(self, o: Self) -> Self;
-    fn div_euclid(self, o: Self) -> Self;
+    #[rb("Rust.saturate($0.tdiv($1), :$S)")] fn saturating_div(self, o: Self) -> Self;
+    #[rb("Rust.saturate($0.big_pow($1), :$S)")] fn saturating_pow(self, o: u32) -> Self;
+    #[rb("Rust.saturate(-$0, :$S)")] fn saturating_neg(self) -> Self;
+    #[rb("Rust.saturate($0.abs, :$S)")] fn saturating_abs(self) -> Self;
+    #[rb("Rust.saturate($0 + %1, :$S)")] fn saturating_add_signed(self, o: <Self as Num>::Signed) -> Self;
+    #[rb("Rust.saturate($0 - %1, :$S)")] fn saturating_sub_signed(self, o: <Self as Num>::Signed) -> Self;
+    #[rb("Rust.saturate($0 + %1, :$S)")] fn saturating_add_unsigned(self, o: <Self as Num>::Unsigned) -> Self;
+    #[rb("Rust.saturate($0 - %1, :$S)")] fn saturating_sub_unsigned(self, o: <Self as Num>::Unsigned) -> Self;
+    #[rb("Rust.overflowing($0 + %1, :$S)")] fn overflowing_add(self, o: Self) -> (Self, bool);
+    #[rb("Rust.overflowing($0 - %1, :$S)")] fn overflowing_sub(self, o: Self) -> (Self, bool);
+    #[rb("Rust.overflowing($0 * %1, :$S)")] fn overflowing_mul(self, o: Self) -> (Self, bool);
+    #[rb("Rust.overflowing($0.tdiv($1), :$S)")] fn overflowing_div(self, o: Self) -> (Self, bool);
+    #[rb("Rust.overflowing($0.div_euclid($1), :$S)")] fn overflowing_div_euclid(self, o: Self) -> (Self, bool);
+    #[rb("Rust.overflowing_rem($0, $1, :$S, :remainder)")] fn overflowing_rem(self, o: Self) -> (Self, bool);
+    #[rb("Rust.overflowing_rem($0, $1, :$S, :modulo)")] fn overflowing_rem_euclid(self, o: Self) -> (Self, bool);
+    #[rb("Rust.overflowing(-$0, :$S)")] fn overflowing_neg(self) -> (Self, bool);
+    #[rb("Rust.overflowing($0.abs, :$S)")] fn overflowing_abs(self) -> (Self, bool);
+    #[rb("Rust.overflowing_pow($0, $1, :$S)")] fn overflowing_pow(self, o: u32) -> (Self, bool);
+    #[rb("Rust.overflowing_shift($0, $1, :$S, :wrapping_shl)")] fn overflowing_shl(self, n: u32) -> (Self, bool);
+    #[rb("Rust.overflowing_shift($0, $1, :$S, :wrapping_shr)")] fn overflowing_shr(self, n: u32) -> (Self, bool);
+    #[rb("Rust.overflowing($0 + %1, :$S)")] fn overflowing_add_signed(self, o: <Self as Num>::Signed) -> (Self, bool);
+    #[rb("Rust.overflowing($0 - %1, :$S)")] fn overflowing_sub_signed(self, o: <Self as Num>::Signed) -> (Self, bool);
+    #[rb("Rust.overflowing($0 + %1, :$S)")] fn overflowing_add_unsigned(self, o: <Self as Num>::Unsigned) -> (Self, bool);
+    #[rb("Rust.overflowing($0 - %1, :$S)")] fn overflowing_sub_unsigned(self, o: <Self as Num>::Unsigned) -> (Self, bool);
+    #[rb("Rust.overflowing($0 + %1 + (%2 ? 1 : 0), :$S)")] fn carrying_add(self, o: Self, carry: bool) -> (Self, bool);
+    #[rb("Rust.overflowing($0 - %1 - (%2 ? 1 : 0), :$S)")] fn borrowing_sub(self, o: Self, borrow: bool) -> (Self, bool);
+    #[rb("Rust.wide($0 * %1, :$S)")] fn widening_mul(self, o: Self) -> (Self, Self);
+    #[rb("Rust.wide($0 * %1 + %2, :$S)")] fn carrying_mul(self, o: Self, carry: Self) -> (Self, Self);
+    #[rb("Rust.wide($0 * %1 + %2 + %3, :$S)")] fn carrying_mul_add(self, o: Self, carry: Self, add: Self) -> (Self, Self);
+    #[rb("($0 + %1).$S")] fn strict_add(self, o: Self) -> Self;
+    #[rb("($0 - %1).$S")] fn strict_sub(self, o: Self) -> Self;
+    #[rb("($0 * %1).$S")] fn strict_mul(self, o: Self) -> Self;
+    #[rb("$0.tdiv($1).$S")] fn strict_div(self, o: Self) -> Self;
+    #[rb("$0.div_euclid($1).$S")] fn strict_div_euclid(self, o: Self) -> Self;
+    #[rb("$0.trem($1, :$S)")] fn strict_rem(self, o: Self) -> Self;
+    #[rb("($0.trem($1, :$S) % %1.abs)")] fn strict_rem_euclid(self, o: Self) -> Self;
+    #[rb("(-$0).$S")] fn strict_neg(self) -> Self;
+    #[rb("$0.abs.$S")] fn strict_abs(self) -> Self;
+    #[rb("$0.pow_in($1, :$S)")] fn strict_pow(self, o: u32) -> Self;
+    #[rb("$0.shl($1, :$S)")] fn strict_shl(self, n: u32) -> Self;
+    #[rb("$0.shr($1, :$S)")] fn strict_shr(self, n: u32) -> Self;
+    #[rb("($0 + %1).$S")] fn strict_add_signed(self, o: <Self as Num>::Signed) -> Self;
+    #[rb("($0 - %1).$S")] fn strict_sub_signed(self, o: <Self as Num>::Signed) -> Self;
+    #[rb("($0 + %1).$S")] fn strict_add_unsigned(self, o: <Self as Num>::Unsigned) -> Self;
+    #[rb("($0 - %1).$S")] fn strict_sub_unsigned(self, o: <Self as Num>::Unsigned) -> Self;
+    #[rb("($0 + %1).$S")] fn unchecked_add(self, o: Self) -> Self;
+    #[rb("($0 - %1).$S")] fn unchecked_sub(self, o: Self) -> Self;
+    #[rb("($0 * %1).$S")] fn unchecked_mul(self, o: Self) -> Self;
+    #[rb("(-$0).$S")] fn unchecked_neg(self) -> Self;
+    #[rb("$0.shl($1, :$S)")] fn unchecked_shl(self, n: u32) -> Self;
+    #[rb("$0.shr($1, :$S)")] fn unchecked_shr(self, n: u32) -> Self;
+    #[rb("$0.unbounded_shl($1, :$S)")] fn unbounded_shl(self, n: u32) -> Self;
+    #[rb("($0 >> %1)")] fn unbounded_shr(self, n: u32) -> Self;
+    #[rb("Rust.funnel_shl($0, $1, $2, :$S)")] fn funnel_shl(self, low: Self, n: u32) -> Self;
+    #[rb("Rust.funnel_shr($0, $1, $2, :$S)")] fn funnel_shr(self, low: Self, n: u32) -> Self;
+    #[rb("$0.next_power_of_two.$S")] fn next_power_of_two(self) -> Self;
+    #[rb("$0.div_ceil($1)")] fn div_ceil(self, o: Self) -> Self;
+    #[rb("($0.div_ceil($1) * %1).$S")] fn next_multiple_of(self, o: Self) -> Self;
+    #[rb("$0.is_multiple_of($1)")] fn is_multiple_of(self, o: Self) -> bool;
+    #[rb("Rust.midpoint($0, $1)")] fn midpoint(self, o: Self) -> Self;
+    #[rb("$0.swap_bytes(:$S)")] fn swap_bytes(self) -> Self;
+    #[rb("$0.swap_bytes(:$S)")] fn to_be(self) -> Self;
+    #[rb("$0")] fn to_le(self) -> Self;
+    #[rb("$1.swap_bytes(:$S)")] fn from_be(x: Self) -> Self;
+    #[rb("$1")] fn from_le(x: Self) -> Self;
+    #[rb("$0.reverse_bits(:$S)")] fn reverse_bits(self) -> Self;
+    #[rb("$0.to_bytes(:$S)")] fn to_le_bytes(self) -> <Self as Num>::Bytes;
+    #[rb("$0.to_bytes(:$S)")] fn to_ne_bytes(self) -> <Self as Num>::Bytes;
+    #[rb("$0.to_bytes(:$S).reverse")] fn to_be_bytes(self) -> <Self as Num>::Bytes;
+    #[rb("Rust.from_bytes($1, :$S)")] fn from_le_bytes(b: <Self as Num>::Bytes) -> Self;
+    #[rb("Rust.from_bytes($1, :$S)")] fn from_ne_bytes(b: <Self as Num>::Bytes) -> Self;
+    #[rb("Rust.from_bytes($1.reverse, :$S)")] fn from_be_bytes(b: <Self as Num>::Bytes) -> Self;
+    #[rb("$0.as_$R")] fn cast_signed(self) -> <Self as Num>::Signed;
+    #[rb("$0.as_$R")] fn cast_unsigned(self) -> <Self as Num>::Unsigned;
+    #[rb("$0.count_ones(:$S)")] fn count_ones(self) -> u32;
+    #[rb("$0.count_zeros(:$S)")] fn count_zeros(self) -> u32;
+    #[rb("$0.leading_zeros(:$S)")] fn leading_zeros(self) -> u32;
+    #[rb("$0.trailing_zeros(:$S)")] fn trailing_zeros(self) -> u32;
+    #[rb("(~$0).leading_zeros(:$S)")] fn leading_ones(self) -> u32;
+    #[rb("(~$0).trailing_zeros(:$S)")] fn trailing_ones(self) -> u32;
+    #[rb("$0.isolate_highest_one(:$S)")] fn isolate_highest_one(self) -> Self;
+    #[rb("$0.isolate_lowest_one(:$S)")] fn isolate_lowest_one(self) -> Self;
+    #[rb("Rust.highest_one($0, :$S)")] fn highest_one(self) -> Option<u32>;
+    #[rb("Rust.lowest_one($0, :$S)")] fn lowest_one(self) -> Option<u32>;
+    #[rb("$0.bit_length")] fn bit_width(self) -> u32;
+    #[rb("$0.ilog($1)")] fn ilog(self, base: Self) -> u32;
+    #[rb("$0.ilog(2)")] fn ilog2(self) -> u32;
+    #[rb("$0.ilog(10)")] fn ilog10(self) -> u32;
+    #[rb("($0.trem($1, :$S) % %1.abs)")] fn rem_euclid(self, o: Self) -> Self;
+    #[rb("$0.div_euclid($1).$S")] fn div_euclid(self, o: Self) -> Self;
     #[rb("($0 <=> 0)")] fn signum(self) -> Self;
     #[rb("($0 > 0)")] fn is_positive(self) -> bool;
     #[rb("($0 < 0)")] fn is_negative(self) -> bool;
     #[rb("($0 - %1).abs")] fn abs_diff(self, o: Self) -> <Self as Num>::Unsigned;
-    #[rb("Integer.sqrt($0)")] fn isqrt(self) -> Self;
-    #[rb("$0.count_ones(:$S)")] fn count_ones(self) -> u32;
-    #[rb("$0.leading_zeros(:$S)")] fn leading_zeros(self) -> u32;
-    #[rb("$0.trailing_zeros(:$S)")] fn trailing_zeros(self) -> u32;
+    #[rb("$0.isqrt")] fn isqrt(self) -> Self;
     #[rb("$0.rotate_left($1, :$S)")] fn rotate_left(self, n: u32) -> Self;
     #[rb("$0.rotate_left(-%1, :$S)")] fn rotate_right(self, n: u32) -> Self;
     #[rb("($0.count_ones(:$S) == 1)")] fn is_power_of_two(self) -> bool;
+    #[rb("$0.ascii_sym.ascii_alphabetic?")] fn is_ascii_alphabetic(&self) -> bool;
+    #[rb("$0.ascii_sym.ascii_alphanumeric?")] fn is_ascii_alphanumeric(&self) -> bool;
+    #[rb("$0.ascii_sym.ascii_whitespace?")] fn is_ascii_whitespace(&self) -> bool;
+    #[rb("$0.ascii_sym.ascii_hexdigit?")] fn is_ascii_hexdigit(&self) -> bool;
+    #[rb("$0.ascii_sym.ascii_punctuation?")] fn is_ascii_punctuation(&self) -> bool;
     #[rb("$0.between?(48, 57)")] fn is_ascii_digit(&self) -> bool;
+    #[rb("$0.between?(65, 90)")] fn is_ascii_uppercase(&self) -> bool;
+    #[rb("$0.between?(97, 122)")] fn is_ascii_lowercase(&self) -> bool;
+    #[rb("$0.between?(33, 126)")] fn is_ascii_graphic(&self) -> bool;
+    #[rb("($0 < 32 || $0 == 127)")] fn is_ascii_control(&self) -> bool;
+    #[rb("($0 < 128)")] fn is_ascii(&self) -> bool;
+    #[rb("$0.ascii_up")] fn to_ascii_uppercase(&self) -> Self;
+    #[rb("$0.ascii_down")] fn to_ascii_lowercase(&self) -> Self;
+    #[rb("$0.v = $0.v.ascii_up")] fn make_ascii_uppercase(&mut self);
+    #[rb("$0.v = $0.v.ascii_down")] fn make_ascii_lowercase(&mut self);
+    #[rb("($0.ascii_down == %1.ascii_down)")] fn eq_ignore_ascii_case(&self, o: &Self) -> bool;
+    #[rb("Rust.escape_ascii([$0])")] fn escape_ascii(self) -> EscapeDefault;
+    #[rb("$0.utf8_boundary?")] fn is_utf8_char_boundary(self) -> bool;
     #[rb("Rust.parse_int($1, :$S, $2)")] fn from_str_radix(s: &str, radix: u32) -> Result<Self, ParseIntError>;
+    fn max_value() -> Self;
+    fn min_value() -> Self;
     #[rb("Rust.to_int($1)")] fn from<U>(x: U) -> Self;
-    #[rb("Rust.try_int($1, :$S)")] fn try_from<U>(x: U) -> Result<Self, TryFromIntError>;
+}
+
+// Where being unsigned makes for simpler Ruby.
+impl UInt {
+    #[rb("($0 / %1)")] fn wrapping_div(self, o: Self) -> Self;
+    #[rb("($0 / %1)")] fn wrapping_div_euclid(self, o: Self) -> Self;
+    #[rb("($0 % %1)")] fn wrapping_rem(self, o: Self) -> Self;
+    #[rb("($0 % %1)")] fn wrapping_rem_euclid(self, o: Self) -> Self;
+    #[rb("($0 / %1)")] fn saturating_div(self, o: Self) -> Self;
+    #[rb("($0 / %1)")] fn strict_div(self, o: Self) -> Self;
+    #[rb("($0 / %1)")] fn strict_div_euclid(self, o: Self) -> Self;
+    #[rb("($0 / %1)")] fn div_euclid(self, o: Self) -> Self;
+    #[rb("($0 % %1)")] fn strict_rem(self, o: Self) -> Self;
+    #[rb("($0 % %1)")] fn strict_rem_euclid(self, o: Self) -> Self;
+    #[rb("($0 % %1)")] fn rem_euclid(self, o: Self) -> Self;
 }
 
 impl Float {
@@ -227,7 +345,7 @@ impl char {
     #[rb("$0.numeric?")] fn is_numeric(self) -> bool;
     #[rb("$0.alphanumeric?")] fn is_alphanumeric(self) -> bool;
     #[rb("$0.whitespace?")] fn is_whitespace(self) -> bool;
-    #[rb("$0.whitespace?")] fn is_ascii_whitespace(&self) -> bool;
+    #[rb("$0.ascii_whitespace?")] fn is_ascii_whitespace(&self) -> bool;
     #[rb("$0.uppercase?")] fn is_uppercase(self) -> bool;
     #[rb("$0.lowercase?")] fn is_lowercase(self) -> bool;
     #[rb("$0.ascii_digit?")] fn is_ascii_digit(&self) -> bool;
@@ -347,7 +465,7 @@ impl String {
     #[rb("+\"\"")] fn new() -> String;
     #[rb("$C(+\"\", $1)")] fn with_capacity(n: usize) -> String;
     #[rb("Rust.string($1)")] fn from<U>(s: U) -> String;
-    #[rb("Rust.from_utf8($1)")] fn from_utf8(b: Vec<u8>) -> Result<String, FromUtf8Error>;
+    #[rb("Rust.from_utf8($1, owned: true)")] fn from_utf8(b: Vec<u8>) -> Result<String, FromUtf8Error>;
     #[rb("$1.pack(\"C*\").force_encoding(\"UTF-8\").scrub(\"\\u{FFFD}\")")] fn from_utf8_lossy(b: &Vec<u8>) -> String;
     #[rb("$1.to_a.join")] fn from_iter<U>(it: Iter<U>) -> String;
     #[rb("$0 << %1")] fn push_str(&mut self, s: &str);
@@ -368,14 +486,23 @@ impl String {
     #[rb("$0 << $1.to_a.join")] fn extend<U>(&mut self, it: Iter<U>);
 }
 
+impl ParseIntError {
+    fn kind(&self) -> &IntErrorKind;
+}
+
+impl DecodeUtf16Error {
+    #[rb("$0.code")] fn unpaired_surrogate(&self) -> u16;
+}
+
 impl FromUtf8Error {
     fn into_bytes(self) -> Vec<u8>;
     #[rb("$0.into_bytes")] fn as_bytes(&self) -> &Vec<u8>;
-    #[rb("$0")] fn utf8_error(&self) -> Utf8Error;
+    #[rb("$0.error")] fn utf8_error(&self) -> Utf8Error;
 }
 
 impl Utf8Error {
     fn valid_up_to(&self) -> usize;
+    fn error_len(&self) -> Option<usize>;
 }
 
 impl<T> Vec<T> {
