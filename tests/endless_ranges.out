@@ -1,0 +1,15 @@
+250 251 252 253 254  true
+125,0 126,1  true
+65533 65534  true
+2147483645 2147483646  true
+[253, 254] false
+ true
+ true
+Some(254) false
+Some(254) 255..  true
+1.. 1 true false
+[0, 100, 200] false
+Some((2, 'c')) false
+250 251 252 253 254  true
+254 1  true
+"abc" false

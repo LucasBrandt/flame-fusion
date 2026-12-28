@@ -54,6 +54,7 @@ module Rust
   module Value
     include Comparable
 
+    def clamp(lo, hi) = lo <= hi ? super : raise(Panic, "assertion failed: min <= max")
     def ==(other) = equal?(other) || (other.is_a?(self.class.root) && other.discr_key == discr_key && other.deconstruct == deconstruct)
     def eql?(other) = self == other
     def discr_key = nil
@@ -970,6 +971,9 @@ module Rust
     def use_up(&)
       fold_each(&)
       release
+    rescue Panic
+      release
+      raise
     end
 
     def to_a
@@ -977,6 +981,10 @@ module Rust
       trusted? ? fold_each { |x| out << x } : each { |x| out << x }
       release
       out
+    rescue Panic
+      out.each { |x| toss(x) }
+      release
+      raise
     end
 
     def next = DONE.equal?(x = pull) ? None : Some[x]
@@ -1497,6 +1505,13 @@ module Rust
   end
 
   # Ranges of chars skip the surrogates.
+  # From some number of a type on, for as long as that has more.
+  class CountIter < RangeIter
+    def initialize(lo, max) = (super(lo, nil); @max = max)
+    def pull = @i >= @max ? raise(Panic, "attempt to add with overflow") : super
+    def each = (yield pull while true)
+  end
+
   class CharRangeIter < RangeIter
     def initialize(lo, hi, closed)
       lo, hi = [lo, hi || :"\u{10FFFF}"].map { |c| c.ord < 0xD800 ? c.ord : c.ord - 0x800 }
@@ -1511,7 +1526,7 @@ module Rust
 
   # `&mut` to a range: every step is written back to where the range lives.
   class RangeCell < Iter
-    def initialize(cell) = @cell = cell
+    def initialize(cell, type = nil) = (@cell, @type = cell, type)
     def hint = @cell.v.iter.hint
     def trusted? = true
     def pull = step(&:pull)
@@ -1523,7 +1538,7 @@ module Rust
     def step
       r = @cell.v
       return DONE if r.void?
-      x = yield(it = r.iter)
+      x = yield(it = r.iter(*@type))
       @cell.v = it.now
       x
     end
@@ -4392,6 +4407,7 @@ module Rust
       case e
       when ZeroDivisionError then e.backtrace&.first&.match?(/Integer#%|modulo|remainder/) ? "attempt to calculate the remainder with a divisor of zero" : "attempt to divide by zero"
       when SystemStackError then +"stack overflow"
+      when KeyError then +"no entry found for key"
       else e.message.sub(/\Aindex (\d+) outside of array bounds: -?\d+\.\.\.(\d+)\z/) { "index out of bounds: the len is #{$2} but the index is #{$1}" }
       end
     end
@@ -4528,7 +4544,7 @@ module Rust
     end
 
     # Steps a Range held in a variable, writing back where it has got to.
-    def range_iter(cell) = RangeCell.new(cell)
+    def range_iter(cell, type = nil) = RangeCell.new(cell, type)
 
     # Ties cleanup to a closure: it runs when the closure itself is dropped.
     def owning(f, &cleanup)
@@ -5197,6 +5213,8 @@ class Object
 end
 
 class Integer
+  def clamp(*ends) = ends.size == 1 || ends[0] <= ends[1] ? super : raise(Rust::Panic, "min > max. min = #{ends[0]}, max = #{ends[1]}")
+
   def tdiv(other)
     raise ZeroDivisionError if other == 0
     q = abs / other.abs
@@ -5336,9 +5354,10 @@ end
 module Rust
   # What std::ops ranges add to Ruby's.
   module Bounds
-    def iter
+    def iter(type = nil)
       lo, hi = self.begin, self.end
       return CharRangeIter.new(lo, hi, !exclude_end?) if lo.is_a?(Symbol)
+      return CountIter.new(lo, INT_RANGES[type].end) if type
       RangeIter.new(lo, hi && (exclude_end? ? hi : hi + 1), !exclude_end?)
     end
 
@@ -5415,20 +5434,33 @@ class Array
   def shift_opt = empty? ? None : Some[shift]
   def oob!(i) = raise(Rust::Panic, "index out of bounds: the len is #{size} but the index is #{i}")
   def set(i, x) = i < size ? self[i] = x : oob!(i)
-  def insert_at(i, x) = i <= size ? insert(i, x) : oob!(i)
-  def remove_at(i) = i < size ? delete_at(i) : oob!(i)
+  # The same for a VecDeque or a LinkedList, whose panics say something else.
+  def swap_deque(i, j)
+    raise Rust::Panic, "assertion failed: #{i < size ? "j" : "i"} < self.len()" if i >= size || j >= size
+    swap(i, j)
+  end
+
+  def insert_deque(i, x) = i <= size ? insert(i, x) : raise(Rust::Panic, "index out of bounds")
+  def rotate_deque!(n) = n.abs <= size ? refill(rotate(n)) : raise(Rust::Panic, "assertion failed: n <= self.len()")
+  def split_deque(i) = i <= size ? slice!(i..) : raise(Rust::Panic, "`at` out of bounds")
+  def split_list(i) = i <= size ? slice!(i..) : raise(Rust::Panic, "Cannot split off at a nonexistent index")
+  def pick(i) = i < size ? self[i] : raise(Rust::Panic, "out of bounds access")
+  def put_at(i, x) = i < size ? self[i] = x : raise(Rust::Panic, "out of bounds access")
+  def insert_at(i, x) = i <= size ? insert(i, x) : raise(Rust::Panic, "insertion index (is #{i}) should be <= len (is #{size})")
+  def remove_at(i) = i < size ? delete_at(i) : raise(Rust::Panic, "removal index (is #{i}) should be < len (is #{size})")
   def truncate(n) = n < size ? slice!(n..) : nil
   def dedup = refill(chunk_while { |a, b| a == b }.map(&:first))
   def retain(&) = select!(&)
   def split_off(i) = i <= size ? slice!(i..) : raise(Rust::Panic, "`at` split index (is #{i}) should be <= len (is #{size})")
-  def split_at(i) = Tuple[slice_at(0...i), slice_at(i..)]
-  def split_at_mut(i) = Tuple[slice_mut(0...i), slice_mut(i..)]
+  def split_at(i) = i <= size ? Tuple[slice_at(0...i), slice_at(i..)] : raise(Rust::Panic, "mid > len")
+  def split_at_mut(i) = i <= size ? Tuple[slice_mut(0...i), slice_mut(i..)] : raise(Rust::Panic, "mid > len")
   def split_first = empty? ? None : Some[Tuple[self[0], self[1..]]]
   def split_last = empty? ? None : Some[Tuple[self[-1], self[0...-1]]]
   def windows(n) = Rust::ViewIter.new(n == 0 ? raise(Rust::Panic, "window size must be non-zero") : [size - n + 1, 0].max) { |i| self[i, n] }
   def move_out(i) = self[i].tap { self[i] = nil }
   def remove_opt(i) = i < size ? Some[delete_at(i)] : None
-  def rotate_by!(n) = refill(rotate(n))
+  # To the left, or to the right if negative.
+  def rotate_by!(n) = n.abs <= size ? refill(rotate(n)) : raise(Rust::Panic, "assertion failed: #{n < 0 ? "k" : "mid"} <= self.len()")
   def as_ptr = ref_at(0)
   alias as_mut_ptr as_ptr
   def is_sorted = each_cons(2).all? { |a, b| (c = a <=> b) && c <= 0 } && none? { |x| x.is_a?(Float) && x.nan? && size > 1 }
@@ -5536,6 +5568,7 @@ class Array
   end
 
   def swap_remove(i)
+    raise Rust::Panic, "swap_remove index (is #{i}) should be < len (is #{size})" if i >= size
     swap(i, size - 1)
     pop
   end
@@ -5550,16 +5583,22 @@ class Array
     Rust::Iter.of(slice!(lo...hi))
   end
 
-  def bounds(range)
+  # `indexing` looks at the start first.
+  def bounds(range, indexing = false)
     range = Rust.plain_range(range) if range.is_a?(Tuple)
     lo, hi = range.begin || 0, range.end.nil? ? size : (range.exclude_end? ? range.end : range.end + 1)
-    raise Rust::Panic, "slice index starts at #{lo} but ends at #{hi}" if lo > hi
-    raise Rust::Panic, "range end index #{hi} out of range for slice of length #{size}" if hi > size
+    range_oob!(indexing || hi <= size ? lo : 0, range.end || size) if lo > hi || hi > size
     [lo, hi]
   end
 
+  def range_oob!(lo, hi)
+    raise Rust::Panic, "range start index #{lo} out of range for slice of length #{size}" if lo > size
+    raise Rust::Panic, "slice index starts at #{lo} but ends at #{hi}" if lo > hi && hi <= size
+    raise Rust::Panic, "range end index #{hi} out of range for slice of length #{size}"
+  end
+
   def slice_at(range)
-    lo, hi = bounds(range)
+    lo, hi = bounds(range, true)
     self[lo...hi]
   end
 
@@ -5704,13 +5743,13 @@ module Rust
     def fetch(i) = i < @size ? @base[@at + i] : oob!(i)
     def set(i, x) = i < @size ? self[i] = x : oob!(i)
     def ref_at(i) = @base.ref_at(@at + (i < 0 ? i + @size : i))
-    def slice_mut(range) = to_a.bounds(range).then { |lo, hi| Slice.new(@base, @at + lo, hi - lo) }
+    def slice_mut(range) = to_a.bounds(range, true).then { |lo, hi| Slice.new(@base, @at + lo, hi - lo) }
     def replace(items) = (items.to_a.each_with_index { |x, i| self[i] = x }; self)
     def iter_mut_ref = RefIter.new(self)
     def get_mut_ref(i) = i < @size ? Some[ref_at(i)] : None
     def first_mut_ref = get_mut_ref(0)
     def last_mut_ref = @size == 0 ? None : Some[ref_at(@size - 1)]
-    def split_at_mut(i) = Tuple[slice_mut(0...i), slice_mut(i..)]
+    def split_at_mut(i) = i <= size ? Tuple[slice_mut(0...i), slice_mut(i..)] : raise(Rust::Panic, "mid > len")
     def split_first_mut_ref = @size == 0 ? None : Some[Tuple[ref_at(0), slice_mut(1..)]]
     def split_last_mut_ref = @size == 0 ? None : Some[Tuple[ref_at(@size - 1), slice_mut(0...@size - 1)]]
     def split_first_mut = @size == 0 ? None : Some[Tuple[self[0], slice_mut(1..)]]

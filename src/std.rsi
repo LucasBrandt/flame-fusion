@@ -839,7 +839,7 @@ impl<T> VecDeque<T> {
     #[rb("$0.pop_if$E")] fn pop_back_if<F: Fn(&mut T) -> bool>(&mut self, f: F) -> Option<T>;
     #[rb("$0.unshift($1).item$M(0)")] fn push_front_mut(&mut self, x: T) -> &mut T;
     #[rb("$0.push($1).item$M(-1)")] fn push_back_mut(&mut self, x: T) -> &mut T;
-    #[rb("$0.insert_at($1, $2).item$M($1)")] fn insert_mut(&mut self, i: usize, x: T) -> &mut T;
+    #[rb("$0.insert_deque($1, $2).item$M($1)")] fn insert_mut(&mut self, i: usize, x: T) -> &mut T;
     #[rb("$0.truncate_front($1)")] fn retain_back(&mut self, n: usize);
     #[rb("$0.slice_at($1).iter")] fn range(&self, r: Range<usize>) -> Iter<&T>;
     #[rb("$0.swap_remove_front($1)")] fn swap_remove_front(&mut self, i: usize) -> Option<T>;
@@ -861,14 +861,15 @@ impl<T> VecDeque<T> {
     #[rb("$0.first_mut$M")] fn front_mut(&mut self) -> Option<&mut T>;
     #[rb("$0.last_mut$M")] fn back_mut(&mut self) -> Option<&mut T>;
     fn get_mut<I>(&mut self, i: I) -> Option<&mut T>;
-    fn swap(&mut self, i: usize, j: usize);
+    #[rb("$0.swap_deque($1, $2)")] fn swap(&mut self, i: usize, j: usize);
     fn truncate(&mut self, n: usize);
     fn retain<F: Fn(&T) -> bool>(&mut self, f: F);
     fn drain(&mut self, r: Range<usize>) -> Iter<T>;
-    #[rb("$0.insert_at($1, $2)")] fn insert(&mut self, i: usize, x: T);
+    #[rb("$0.insert_deque($1, $2)")] fn insert(&mut self, i: usize, x: T);
     #[rb("$0.remove_opt($1)")] fn remove(&mut self, i: usize) -> Option<T>;
-    #[rb("$0.rotate_by!($1)")] fn rotate_left(&mut self, n: usize);
-    #[rb("$0.rotate_by!(-%1)")] fn rotate_right(&mut self, n: usize);
+    #[rb("$0.split_deque($1)")] fn split_off(&mut self, i: usize) -> VecDeque<T>;
+    #[rb("$0.rotate_deque!($1)")] fn rotate_left(&mut self, n: usize);
+    #[rb("$0.rotate_deque!(-%1)")] fn rotate_right(&mut self, n: usize);
     #[rb("$0.make_contiguous($B)")] fn make_contiguous(&mut self) -> &mut [T];
     fn get<I>(&self, i: I) -> Option<&T>;
     fn iter(&self) -> Iter<&T>;
@@ -895,7 +896,7 @@ impl<T> LinkedList<T> {
     #[rb("$0.clear")] fn clear(&mut self);
     #[rb("$0.append_all($1)")] fn append(&mut self, o: &mut LinkedList<T>);
     #[rb("$0.concat($1.to_a)")] fn extend(&mut self, it: Iter<T>);
-    fn split_off(&mut self, i: usize) -> LinkedList<T>;
+    #[rb("$0.split_list($1)")] fn split_off(&mut self, i: usize) -> LinkedList<T>;
     fn retain<F: Fn(&T) -> bool>(&mut self, f: F);
     fn retain_mut<F: Fn(&mut T) -> bool>(&mut self, f: F);
     #[rb("$0.extract_if$E(nil..)")] fn extract_if<F: Fn(&mut T) -> bool>(&mut self, f: F) -> Iter<T>;

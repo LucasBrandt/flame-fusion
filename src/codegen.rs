@@ -1674,7 +1674,23 @@ impl Gen {
             let item = self.cx.item_of(t).map(|i| self.cx.full(&i)).unwrap_or(unit());
             return self.owning(format!("{}.iter", atom(s)), &con1("Iter", item));
         }
-        format!("{}.iter", atom(s))
+        format!("{}.iter{}", atom(s), self.limit(&atom(s), &strip(t)))
+    }
+
+    // `(250u8..).iter` has to panic after 254. Wider types only matter if they start far up.
+    fn limit(&self, s: &str, t: &Ty) -> String {
+        let n = if con_name(t) == "RangeFrom" { con_name(&payload(t)[0]) } else { String::new() };
+        if !is_int(&n) || self.unchecked {
+            return String::new();
+        }
+        let digits = s.split(|c: char| !c.is_ascii_digit()).map(|d| d.len()).max().unwrap_or(0);
+        let small = s.len() < 14 && s.starts_with('(') && s[1..].starts_with(|c: char| c.is_ascii_digit());
+        let near = match n.as_str() {
+            "u8" | "i8" | "u16" | "i16" => true,
+            "u32" | "i32" => !small,
+            _ => digits > 9,
+        };
+        if near { format!("(:{})", n) } else { String::new() }
     }
 
     // A by-value use. Copies are copied; anything that will be dropped is moved for real.
@@ -1920,7 +1936,8 @@ impl Gen {
                     };
                 }
                 let k = self.rv(i);
-                format!("{}.set({}, {})", atom(&s), k, over(&format!("{}.fetch({})", atom(&s), k)))
+                let (get, set) = if con_name(&self.chain_end(base.id)) == "VecDeque" { ("pick", "put_at") } else { ("fetch", "set") };
+                format!("{}.{}({}, {})", atom(&s), set, k, over(&format!("{}.{}({})", atom(&s), get, k)))
             }
             ExprKind::Tuple(items) | ExprKind::Array(items, _) => {
                 let tmp = self.temp();
@@ -3010,7 +3027,7 @@ impl Gen {
                     // The same slice, wherever it is asked for, starts at the same address.
                     return format!("{}.slice_{}({})", atom(&s), if self.cx.low { "mut" } else { "at" }, strip_parens(&k));
                 }
-                format!("{}.fetch({})", atom(&s), k)
+                format!("{}.{}({})", atom(&s), if n == "VecDeque" { "pick" } else { "fetch" }, k)
             }
             ExprKind::Range(a, b, incl) => {
                 let t = self.own_ty(e);
@@ -3324,6 +3341,12 @@ impl Gen {
                 if name == "iter" && (["Vec", "Array", "VecDeque", "LinkedList", "HashSet"].contains(&from.as_str()) || (pairs && from == "HashMap")) {
                     return s[..s.len() - 5].to_string();
                 }
+            }
+        }
+        if n == "RangeFrom" {
+            let limit = self.limit(&atom(&s), &own);
+            if !limit.is_empty() {
+                return format!("{}.iter{}", atom(&s), limit);
             }
         }
         s
@@ -4265,7 +4288,12 @@ impl Gen {
     }
 
     fn iter_cell(&self, cell: &str, t: &Ty) -> String {
-        format!("Rust.{}({})", if is_range(&self.cx.full(t)) { "range_iter" } else { "iter_cell" }, cell)
+        let t = self.cx.full(t);
+        let limit = self.limit("(0..)", &t);
+        if !limit.is_empty() {
+            return format!("Rust.range_iter({}, {})", cell, strip_parens(&limit));
+        }
+        format!("Rust.{}({})", if is_range(&t) { "range_iter" } else { "iter_cell" }, cell)
     }
 
     // A range that only says which part of a slice is meant: `..n` may as well start at 0.

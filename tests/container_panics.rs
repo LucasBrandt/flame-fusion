@@ -1,0 +1,58 @@
+use std::collections::*;
+use std::panic::{catch_unwind, AssertUnwindSafe as A};
+struct D(i32);
+impl Drop for D { fn drop(&mut self) { print!("d{} ", self.0); } }
+fn main() {
+    std::panic::set_hook(Box::new(|i| print!("P({}) ", i.payload().downcast_ref::<String>().cloned().or(i.payload().downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_default())));
+    macro_rules! t { ($($b:tt)*) => { println!("{}", catch_unwind(A(|| { $($b)* })).is_err()) } }
+    t!(let v = vec![D(1), D(2)]; let _x = &v[5];);
+    t!(let mut v = vec![D(1), D(2)]; v.remove(2););
+    t!(let mut v = vec![D(1), D(2)]; v.swap_remove(2););
+    t!(let mut v = vec![D(1), D(2)]; v.drain(1..4););
+    t!(let mut v = vec![D(1), D(2)]; v.drain(2..1););
+    t!(let mut v = vec![D(1), D(2)]; v.split_off(3););
+    t!(let v = vec![1, 2, 3]; let _ = v.chunks(0).count(););
+    t!(let v = [1, 2, 3]; let n = v.len(); let _ = &v[n..2];);
+    t!(let v = [1, 2, 3]; let n = v.len(); let _ = &v[..=n];);
+    t!(let mut v = [1, 2, 3]; v.copy_from_slice(&[1, 2]););
+    t!(let mut v = [1, 2, 3]; v.swap(0, 3););
+    t!(let mut v = [1, 2, 3]; v.rotate_left(4););
+    t!(let v: Vec<D> = (0..5).map(|i| if i == 3 { panic!("three") } else { D(i) }).collect(); drop(v););
+    t!(let mut v: Vec<D> = (0..5).map(D).collect(); v.retain(|d| { if d.0 == 3 { panic!("r") } d.0 != 1 }););
+    t!(let v: Vec<D> = (0..4).map(D).collect(); for d in v { if d.0 == 1 { panic!("loop") } });
+    t!(let v: Vec<D> = (0..4).map(D).collect(); v.into_iter().for_each(|d| if d.0 == 1 { panic!("each") }););
+    t!(let m: HashMap<i32, i32> = HashMap::new(); m[&3];);
+    t!(let m: BTreeMap<&str, i32> = BTreeMap::new(); m["x"];);
+    t!(let m: BTreeMap<i32, i32> = (0..3).map(|i| (i, i)).collect(); m.range(3..1).count(););
+    t!(let m: BTreeSet<i32> = (0..3).collect(); m.range((std::ops::Bound::Excluded(1), std::ops::Bound::Excluded(1))).count(););
+    t!(let q: VecDeque<i32> = (0..3).collect(); q[3];);
+    t!(let mut q: VecDeque<i32> = (0..3).collect(); q.insert(4, 1););
+    t!(let mut q: VecDeque<i32> = (0..3).collect(); q.rotate_right(4););
+    t!(let mut q: VecDeque<i32> = (0..3).collect(); q.swap(0, 3););
+    t!(let mut q: VecDeque<D> = (0..3).map(D).collect(); q.split_off(4););
+    t!(let mut l: LinkedList<D> = (0..3).map(D).collect(); l.split_off(4););
+    t!((0..3).step_by(0););
+    t!(let n: Option<i32> = None; n.expect("no luck"););
+    t!(let r: Result<i32, String> = Err("bad".into()); r.expect("ctx"););
+    t!(let r: Result<i32, String> = Ok(3); r.unwrap_err(););
+    t!(let r: Result<i32, String> = Ok(3); r.expect_err("wanted"););
+    t!(let a: [i32; 2] = vec![1, 2, 3].try_into().unwrap(); a;);
+    t!(let a: [i32; 2] = <[i32; 2]>::try_from(&[1, 2, 3][..]).unwrap(); a;);
+    t!([1u8, 255].iter().sum::<u8>(););
+    t!([1i32 << 20; 3].iter().product::<i32>(););
+    t!((0u8..).map(|x| x).nth(300););
+    t!((0..usize::MAX).chain(0..1).enumerate().nth(3).unwrap(););
+    t!([3, 1].binary_search_by(|_| panic!("cmp")).ok(););
+    t!(1.clamp(3, 2););
+    t!(1.0f64.clamp(3.0, 2.0););
+    t!([1.0, f64::NAN].iter().max_by(|a, b| a.partial_cmp(b).unwrap()););
+    t!(let mut v = vec![1]; v.splice(2..3, [1]);); 
+    t!([1, 2].windows(0););
+    t!([1, 2].split_at(3););
+    t!([1, 2, 3].chunks_exact(0););
+    t!("héy"[..2].len(););
+    t!(let mut v = vec![1, 2, 3]; v.copy_within(1..4, 0););
+    t!(let mut v = vec![1, 2, 3]; v.extend_from_within(2..5););
+    t!([[1, 2], [3, 4]].concat()[4];);
+    t!(let mut h = BinaryHeap::from(vec![3, 1]); *h.peek_mut().unwrap() = 0; println!("{:?}", h.into_vec()););
+}

@@ -102,7 +102,8 @@ module Rust
       super
     end
 
-    def rotate_by!(n)
+    def rotate_deque!(n)
+      return super if n.abs > size
       c = caps
       n < 0 ? (-n <= size + n ? turn(n) : turn(size + n)) : (n <= size - n ? turn(n) : turn(n - size))
       super.allot(c, @heads)

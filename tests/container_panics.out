@@ -1,0 +1,51 @@
+P(index out of bounds: the len is 2 but the index is 5) d1 d2 true
+P(removal index (is 2) should be < len (is 2)) d1 d2 true
+P(swap_remove index (is 2) should be < len (is 2)) d1 d2 true
+P(range end index 4 out of range for slice of length 2) d1 d2 true
+P(slice index starts at 2 but ends at 1) d1 d2 true
+P(`at` split index (is 3) should be <= len (is 2)) d1 d2 true
+P(chunk size must be non-zero) true
+P(slice index starts at 3 but ends at 2) true
+P(range end index 3 out of range for slice of length 3) true
+P(copy_from_slice: source slice length (2) does not match destination slice length (3)) true
+P(index out of bounds: the len is 3 but the index is 3) true
+P(assertion failed: mid <= self.len()) true
+P(three) d0 d1 d2 true
+d1 P(r) d0 d2 d3 d4 true
+d0 P(loop) d1 d2 d3 true
+d0 P(each) d1 d2 d3 true
+P(no entry found for key) true
+P(no entry found for key) true
+P(range start is greater than range end in BTreeMap) true
+P(range start and end are equal and excluded in BTreeSet) true
+P(out of bounds access) true
+P(index out of bounds) true
+P(assertion failed: n <= self.len()) true
+P(assertion failed: j < self.len()) true
+P(`at` out of bounds) d0 d1 d2 true
+P(Cannot split off at a nonexistent index) d0 d1 d2 true
+P(assertion failed: step != 0) true
+P(no luck) true
+P(ctx: "bad") true
+P(called `Result::unwrap_err()` on an `Ok` value: 3) true
+P(wanted: 3) true
+P(called `Result::unwrap()` on an `Err` value: [1, 2, 3]) true
+P(called `Result::unwrap()` on an `Err` value: TryFromSliceError(())) true
+P(attempt to add with overflow) true
+P(attempt to multiply with overflow) true
+P(attempt to add with overflow) true
+false
+P(cmp) true
+P(min > max. min = 3, max = 2) true
+P(min > max, or either was NaN. min = 3.0, max = 2.0) true
+P(called `Option::unwrap()` on a `None` value) true
+P(range end index 3 out of range for slice of length 1) true
+P(window size must be non-zero) true
+P(mid > len) true
+P(chunk size must be non-zero) true
+P(end byte index 2 is not a char boundary; it is inside 'é' (bytes 1..3 of string)) true
+P(range end index 4 out of range for slice of length 3) true
+P(range end index 5 out of range for slice of length 3) true
+P(index out of bounds: the len is 4 but the index is 4) true
+[1, 0]
+false
