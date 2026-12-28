@@ -786,6 +786,7 @@ class Plan
     @out << "crate #{name} #{target.edition} #{target.path}"
     @out << "proc-macro" if target.proc_macro
     @out << "test" if test
+    @out << "blocked #{built[:blocked].gsub("\n", "\\n")}" if built[:blocked]
     @features.on[p.id].each_key { |f| @out << "cfg feature=\"#{f}\"" }
     built[:cfg].each { |c| @out << "cfg #{c}" }
     deps.each { |extern, i| @out << "dep #{extern} #{i}" }
@@ -809,8 +810,7 @@ class Plan
       script = p.build_script
       if !script then { cfg: [], env: {} }
       elsif @opts[:build_scripts] then run_script(p, script)
-      else
-        stop "#{p.id} has a build script, a program that wants to run on this computer before the crate is compiled:\n  #{script}\nLook at it, then allow it with --build-scripts."
+      else { cfg: [], env: {}, blocked: "#{p.id} has a build script, a program that wants to run on this computer before the crate is compiled:\n  #{script}\nLook at it, then allow it with --build-scripts." }
       end
     end
   end

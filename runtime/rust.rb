@@ -9,6 +9,9 @@ class Tuple < Array
 end
 
 module Rust
+  # What `--keep-going` leaves behind. Not a panic: nothing written in Rust may catch it.
+  class NotCompiled < StandardError; end
+
   class Panic < StandardError
     attr_accessor :payload, :silent
   end

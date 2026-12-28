@@ -17,6 +17,7 @@ pub struct Parser {
     pub macro_log: Vec<(String, Option<usize>)>,
     pub marks: usize,
     pub dry: bool, // only measuring: declare nothing
+    pub sources: Vec<(usize, Vec<Tok>)>, // crates read and declared, dependencies first
     pub unresolved: Vec<(String, usize)>, // item macros the last walk could not find
     pub mods: Modules,
     pub cur: usize,
@@ -77,19 +78,18 @@ pub fn parse_crates(crates: Vec<Crate>, std: &Parser) -> Parser {
         p.mods.crates[k].root = root;
     }
     // Everything is read and declared before anything is parsed, so that paths can be resolved.
-    let mut sources = Vec::new();
+    p.declare_crate(main, None);
     let mut wanted = Vec::new();
-    for k in 0..main + 1 {
-        let toks = p.declare_crate(k, None);
-        mentions(&toks, &mut wanted);
-        sources.push(toks);
+    for (_, toks) in &p.sources {
+        mentions(toks, &mut wanted);
     }
     let lib = library_of(wanted, main + 1);
-    sources.push(p.declare_crate(main + 1, Some(lib)));
+    p.declare_crate(main + 1, Some(lib));
     // The library first: the rest may use its types in constants.
+    let mut sources = std::mem::take(&mut p.sources);
     sources.rotate_right(1);
-    for (i, toks) in sources.into_iter().enumerate() {
-        p.parse_crate((i + main + 1) % (main + 2), toks);
+    for (k, toks) in sources {
+        p.parse_crate(k, toks);
     }
     p.mods.krate = main;
     p
@@ -222,6 +222,7 @@ impl Parser {
             macro_log: Vec::new(),
             marks: 0,
             dry: false,
+            sources: Vec::new(),
             unresolved: Vec::new(),
             mods: Modules::default(),
             cur: 0,
@@ -232,16 +233,31 @@ impl Parser {
         }
     }
 
-    fn declare_crate(&mut self, k: usize, given: Option<Vec<Tok>>) -> Vec<Tok> {
+    // Reads a crate and declares its items. Happens in the middle of reading another crate, as soon
+    // as that one mentions it, so that its macros are ready.
+    pub fn declare_crate(&mut self, k: usize, given: Option<Vec<Tok>>) {
+        self.mods.crates[k].loaded = true;
+        if self.mods.crates[k].proc_macro {
+            return; // an error once something asks it to expand
+        }
+        if !self.mods.crates[k].blocked.is_empty() {
+            die(0, &self.mods.crates[k].blocked);
+        }
         let root = self.mods.crates[k].root;
+        let saved = (self.mods.krate, self.cur);
+        let macros = std::mem::take(&mut self.macros);
+        let log = std::mem::take(&mut self.macro_log);
+        let unresolved = std::mem::take(&mut self.unresolved);
         self.mods.krate = k;
         self.cur = root;
-        if self.mods.crates[k].proc_macro {
-            die(0, &format!("`{}` is a procedural macro; Verneuil cannot run those yet", self.mods.crates[k].name));
-        }
         let toks = self.load_crate(k, given);
         self.mods.scan(&toks, 0, toks.len() - 1, root);
-        toks
+        self.sources.push((k, toks));
+        self.macros = macros;
+        self.macro_log = log;
+        self.unresolved = unresolved;
+        self.mods.krate = saved.0;
+        self.cur = saved.1;
     }
 
     fn parse_crate(&mut self, k: usize, toks: Vec<Tok>) {

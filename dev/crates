@@ -1,0 +1,91 @@
+#!/usr/bin/env ruby
+# Compiles real crates from crates.io, runs their own tests, and compares with what `cargo test`
+# says. Needs cargo and, the first time, the network. Everything lands in target/crates.
+#
+#   dev/crates                 every crate in dev/crates.list
+#   dev/crates hex either      just these, listing each test that differs
+#   dev/crates -v hex          ... and what the compiler could not do
+#
+# These tests run code from crates.io, build scripts included, both natively and as Ruby. Read a
+# crate before adding it to the list.
+require "etc"
+require "fileutils"
+require "open3"
+require "timeout"
+
+ROOT = File.expand_path("..", __dir__)
+HOME = File.join(ROOT, "target/crates")
+load File.join(ROOT, "bin/verneuil-cargo")
+
+verbose = ARGV.delete("-v")
+rows = File.readlines(File.join(__dir__, "crates.list"), chomp: true).reject { |l| l.empty? || l.start_with?("#") }.map(&:split)
+rows.select! { |r| ARGV.include?(r[0]) } unless ARGV.empty?
+
+# { "src/lib.rs tests::name" => "ok" }
+def results(text)
+  target = nil
+  text.scrub.each_line.with_object({}) do |l, out|
+    target = $1 if l =~ /^\s*Running (?:unittests )?(\S+)/
+    # What a test prints can land on the same line.
+    out["#{target} #{$1}"] = $2 if l =~ /^test (\S+)(?: - should panic)? \.\.\. .*?(ok|FAILED|ignored)/
+  end
+end
+
+def run(env, *cmd, dir:, limit:)
+  Open3.popen2e(env, *cmd, chdir: dir, pgroup: true) do |i, o, t|
+    i.close
+    reader = Thread.new { o.read }
+    unless t.join(limit)
+      Process.kill("KILL", -t.pid)
+      return "#{reader.value}\nerror: took more than #{limit} seconds\n"
+    end
+    reader.value
+  end
+end
+
+def check(name, version, flags)
+  dir = File.join(HOME, "#{name}-#{version}")
+  FileUtils.mkdir_p(HOME)
+  FileUtils.cp_r(Registry.source(name, version), dir) unless File.exist?(dir)
+  File.write(File.join(dir, "Cargo.toml"), "\n[workspace]\n", mode: "a") unless File.read(File.join(dir, "Cargo.toml")).include?("[workspace")
+  truth = "#{dir}.cargo"
+  unless File.exist?(truth)
+    File.write(truth, run({ "CARGO_TARGET_DIR" => File.join(HOME, "native") }, "cargo", "test", "--no-fail-fast", "--lib", "--tests", "--bins", *flags, dir:, limit: 600))
+  end
+  want = results(File.read(truth))
+  env = { "VERNEUIL" => ENV["VERNEUIL"] || File.join(ROOT, "target/debug/verneuil") }
+  said = run(env, RbConfig.ruby, File.join(ROOT, "bin/verneuil-cargo"), "test", "--keep-going", "--build-scripts", *flags, dir:, limit: 300)
+  File.write("#{dir}.ruby", said)
+  [name, version, want, results(said), said]
+end
+
+jobs = Queue.new
+rows.each { |r| jobs << r }
+done = Queue.new
+[4, rows.size].min.times.map do
+  Thread.new do
+    until jobs.empty?
+      r = jobs.pop
+      begin
+        done << check(r[0], r[1], r[2..])
+      rescue StandardError => e
+        done << [r[0], r[1], {}, {}, "error: #{e.message}"]
+      end
+    end
+  end
+end.each(&:join)
+
+sum = [0, 0]
+Array.new(done.size) { done.pop }.sort_by(&:first).each do |name, version, want, got, said|
+  good = want.select { |_, v| v == "ok" }.keys
+  pass = good.select { |k| got[k] == "ok" }
+  sum = [sum[0] + pass.size, sum[1] + good.size]
+  error = said.lines.grep(/^error/).first&.strip if pass.empty?
+  puts format("%-20s %-10s %4d / %-4d %s", name, version, pass.size, good.size, error)
+  next if ARGV.empty?
+  (good - pass).first(40).each { |k| puts "    #{got[k] || "missing"}  #{k}" }
+  # Passing where rustc fails is just as wrong.
+  want.select { |k, v| v == "FAILED" && got[k] == "ok" }.each_key { |k| puts "    passes but should not  #{k}" }
+  puts said.lines.grep(/^cannot compile|^error/).uniq.first(60).map { |l| "    #{l}" } if verbose
+end
+puts format("%-31s %4d / %d", "all", *sum)

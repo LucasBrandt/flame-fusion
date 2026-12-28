@@ -7,6 +7,7 @@
 //   dep EXTERN_NAME INDEX
 //   env NAME=VALUE
 //   proc-macro                     to be run by the compiler, not by the program
+//   blocked REASON                 cannot be compiled; an error only if something needs it
 //   test                           build the test runner instead of main
 use std::collections::{HashMap, HashSet};
 
@@ -24,7 +25,9 @@ pub struct Crate {
     pub env: HashMap<String, String>,
     pub proc_macro: bool,
     pub test: bool,
+    pub blocked: String,
     pub root: usize, // its module
+    pub loaded: bool,
 }
 
 pub fn read_plan(text: &str) -> Vec<Crate> {
@@ -66,6 +69,7 @@ pub fn read_plan(text: &str) -> Vec<Crate> {
                 c.env.insert(rest[..at].to_string(), rest[at + 1..].replace("\\n", "\n"));
             }
             "proc-macro" => c.proc_macro = true,
+            "blocked" => c.blocked = rest.replace("\\n", "\n"),
             "test" => {
                 c.test = true;
                 c.cfgs.insert("test".to_string());

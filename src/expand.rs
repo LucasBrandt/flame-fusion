@@ -37,6 +37,16 @@ impl Parser {
         let base = add_file(path);
         let mut toks = lex(&text, self.mods.krate, base + 1);
         toks.pop();
+        let deps = self.mods.crates[self.mods.krate].deps.clone();
+        for t in &toks {
+            if t.kind == T::Ident {
+                if let Some(d) = deps.get(&t.text) {
+                    if !self.mods.crates[*d].loaded {
+                        self.declare_crate(*d, None);
+                    }
+                }
+            }
+        }
         toks
     }
 

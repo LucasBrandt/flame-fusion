@@ -42,6 +42,7 @@ module Rust
         Rust.report(e, t.path)
         e
       end.value
+      return "not compiled: #{failure.message}" if failure.is_a?(NotCompiled)
       if t.panics
         return "note: test did not panic as expected" unless failure
         text = failure.is_a?(::Exception) ? Rust.panic_message(failure) : ""

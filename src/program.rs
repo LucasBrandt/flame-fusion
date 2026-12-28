@@ -474,8 +474,24 @@ impl Gen {
     fn drain(&mut self) {
         while let Some(id) = self.queue.pop() {
             let c = self.instances[id].callee.clone();
-            let text = self.fn_def(&c, id);
-            self.instances[id].text = text;
+            if !KEEP_GOING.load(std::sync::atomic::Ordering::Relaxed) {
+                self.instances[id].text = self.fn_def(&c, id);
+                continue;
+            }
+            let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.fn_def(&c, id)));
+            self.instances[id].text = match done {
+                Ok(text) => text,
+                Err(why) => {
+                    let why = match why.downcast_ref::<String>() {
+                        Some(s) => s.clone(),
+                        None => "the compiler panicked".to_string(),
+                    };
+                    let sig = &self.cx.sigs[c.sig];
+                    eprintln!("cannot compile {}{}{}: {}", sig.owner, if sig.owner.is_empty() { "" } else { "::" }, sig.name, why);
+                    let prefix = if sig.self_kind == SelfKind::Static && !sig.owner.is_empty() { "self." } else { "" };
+                    format!("def {}\u{1}{}\u{2}(*, &)\n  raise Rust::NotCompiled, {}\nend", prefix, id, quoted(&why))
+                }
+            };
         }
     }
 
