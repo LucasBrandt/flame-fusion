@@ -1139,11 +1139,9 @@ impl Gen {
             }
             let body = match &self.report {
                 Some(name) => format!("Rust.exit(main.{}.code)", self.resolve(name, usize::MAX)),
+                None if con_name(&self.cx.sigs[self.cx.fns["main"]].ret) == "Result" => "Rust.finish(main)".to_string(),
                 None => "main".to_string(),
             };
-            if self.report.is_none() && con_name(&self.cx.sigs[self.cx.fns["main"]].ret) == "Result" {
-                how.push("fallible: true");
-            }
             start = Some(if how.is_empty() { format!("Rust.run {{ {} }}", body) } else { format!("Rust.run({}) {{ {} }}", how.join(", "), body) });
         }
         let (body, places) = self.strip(&out.join("\n\n"));

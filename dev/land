@@ -55,6 +55,9 @@ File.write(File.join(CLEAN, "bin/verneuil"), "#!/usr/bin/env ruby\n" + File.read
 checks = {
   "tests/run" => Thread.new { sh("tests/run", chdir: CLEAN) },
   "tests/run on Ruby 3.4" => Thread.new { sh("asdf", "exec", "ruby", "tests/run", env: { "ASDF_RUBY_VERSION" => "3.4.6" }, chdir: CLEAN) },
+  # Leaving out most of the runtime must not make a difference.
+  "tests/run with the full runtime" => Thread.new { sh("tests/run", env: { "VERNEUIL_FULL_RUNTIME" => "1" }, chdir: CLEAN) },
+  "dev/reach" => Thread.new { [sh("dev/reach", chdir: CLEAN), sh("dev/reach", *Dir.glob("tests/*.rs", base: CLEAN), chdir: CLEAN)].then { |a, b| [a[0] + b[0], a[1] && b[1]] } },
   "dev/docs" => Thread.new { sh("dev/docs", "-u", chdir: CLEAN) }
 }.map { |name, t| [name, *t.value] }
 # On its own, once the others are done.

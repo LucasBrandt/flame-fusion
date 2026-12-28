@@ -34,6 +34,7 @@ Machinery (cells, drop glue, borrow counting, capacity) is emitted only when the
 | `src/names.rs` | Rust names to Ruby names that collide with nothing. |
 | `src/std.rsi` | The standard library: signatures, each with the Ruby it becomes. Its header explains the template letters. |
 | `src/std/*.rs` | The parts of std that are Rust themselves, and `src/library.rs`, which picks the files a program needs. |
+| `src/trim.rs` | Leaves out what the program cannot reach of all the Ruby below. |
 | `runtime/rust.rb` | The Ruby those templates call. |
 | `runtime/growth.rb` | Included if a program asks for a capacity: how much room std's collections make. |
 | `runtime/drops.rb` | Included if a library call throws droppable things away: `list.tidy.clear`. |
@@ -115,6 +116,28 @@ Things worth knowing before you start:
 - Most missing std methods are one line in `std.rsi` plus, sometimes, a Ruby method. Look at the
   neighbours first. Only write the special case in `codegen.rs` if a template cannot say it.
 
+## Writing for the runtime
+
+A program only gets the part of `runtime/*.rb` that it can reach, and what can be reached is decided by
+names alone: `src/trim.rs` says how. A method stays if its name comes up in anything else that stays, as
+`x.name`, `name` or `:name`, whoever `x` is, so ordinary code needs no thought. What does:
+
+- Indentation is the structure. A class, a `def` or a statement starts at the indentation of what is
+  around it plus two, and ends at the next thing there. Comments are indented like the code.
+- A method's name that is put together while running (`:"#{op}_all"`) has to be spelled out in a comment
+  in the same method or statement: `# names: add_all, sub_all`. Passing a `:name` around is fine.
+- Statements in the body of a class or module always come with it, and bring what they mention. Prefer a
+  method. A constant only comes if somebody mentions it, unless a function of the class makes it.
+- `Rust` is only ever followed by `.name` or `::Name`. A module may be mixed into it.
+- `Thing.finish if defined?(Thing)` is for what only matters to programs that have a `Thing` anyway.
+- Something Ruby itself calls, without a word in our code, has to be in `HOOKS` there; a class of Ruby's
+  own that the runtime adds to for the first time, in `CORE`.
+
+`dev/reach` checks this with Ruby's own parser: that every piece is where `src/trim.rs` thinks it is and
+mentions what it thinks. `dev/reach tests/json.rs` checks a whole program: that nothing in it asks for
+something that was left out. `--full-runtime`, or `VERNEUIL_FULL_RUNTIME=1`, leaves nothing out; the
+program must do the same.
+
 ## Checking
 
 Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; using it needs only Ruby.
@@ -130,6 +153,7 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
 - `dev/layouts [count [seed]]` compares the layouts of random types with rustc's. Run it after a new
   rustc: layouts are not promised to stay the same.
 - `dev/expect [names]` writes down what the real rustc's binaries print, for `tests/run` to compare with.
+- `dev/reach` checks that leaving out most of the runtime is safe; see above.
 - `dev/budget` checks that the compiler is still quick when it runs as Ruby, which is how it is used.
   `dev/profile tests/hello.rs` shows where the time goes, `-r -l` by line of the compiler, `-a` which
   lines make the most objects. What makes Ruby slow is mostly copying: look at a type before cloning it.

@@ -55,6 +55,7 @@ def needs(node, in_rust, test = false, &found)
   when Prism::ConstantReadNode
     found.(node.name == :Rust ? :module : test ? :test : :class, node.name.to_s, node)
   when Prism::ConstantPathNode
+    return found.(:top, node.name.to_s, node) if node.parent.nil?
     found.(test ? :test : :class, node.name.to_s, node)
     parent = node.parent
     needs(parent, in_rust, true, &found) unless parent.nil? || parent.is_a?(Prism::ConstantReadNode) && parent.name == :Rust
@@ -113,6 +114,7 @@ ALL = FILES.values.flatten
 DEFS = ALL.select { |p| p.kind == "Def" && !p.name.empty? }.map(&:name).uniq
 CLASSES = ALL.select { |p| %w[Class Module].include?(p.kind) }.map(&:name).uniq - ["self"]
 CONSTS = CLASSES | ALL.select { |p| p.kind == "Const" }.map(&:name)
+TOPS = ALL.select { |p| p.path.empty? && p.kind != "Def" }.map(&:name)
 BAD = []
 def bad(where, what) = BAD << "#{where}: #{what}"
 
@@ -135,7 +137,7 @@ def check_runtime
         bad(where, "#{p.name} is one of Ruby's own classes: add it to CORE in src/trim.rs")
       end
       if box?(s)
-        needs(s.superclass, false) { |_, name, _| bad(where, "misses #{name}") if name && CONSTS.include?(name) && !p.says.include?(name) } if s.is_a?(Prism::ClassNode) && s.superclass
+        needs(s.superclass, false) { |kind, name, _| bad(where, "misses #{name}") if name && kind != :top && CONSTS.include?(name) && !p.says.include?(name) } if s.is_a?(Prism::ClassNode) && s.superclass
         next
       end
       text = source.lines[(p.from - 1)..(p.to - 1)].join
@@ -145,7 +147,8 @@ def check_runtime
         when :call then DEFS.include?(name) && !p.says.include?(name)
         when :rust then DEFS.include?("Rust.#{name}") && !p.says.include?("Rust.#{name}")
         when :either then [name, "Rust.#{name}"].any? { |n| DEFS.include?(n) && !p.says.include?(n) }
-        when :class then CONSTS.include?(name) && !p.says.include?(name)
+        when :class then CONSTS.include?(name) && !p.says.include?(name) && !source.lines[node.location.start_line - 1].include?("defined?(#{name})")
+        when :top then TOPS.include?(name) && !p.says.include?(name) && !p.says.include?("::#{name}") && !p.says.include?("? ::#{name}")
         when :test then CONSTS.include?(name) && !p.says.include?(name) && !p.says.include?("? #{name}")
         when :module then bad(at, "the module Rust as a value: src/trim.rs only follows `Rust.name`")
         when :made
@@ -192,7 +195,9 @@ def check_program(file)
     hit = case kind
     when :call then (calls[[false, name]]&.select { |path, _| bodies[path] } || []) + (node.is_a?(Prism::CallNode) && node.receiver.nil? && in_rust?(tree, node) && calls[[true, name]] || [])
     when :rust then calls[[true, name]]
+    when :top then consts[name]&.select { |path, _| path.empty? }
     when :class, :test
+      next if tree.source.lines[node.location.start_line - 1].include?("defined?(#{name})")
       # `Name::Other` says whose it is; for a bare name, any will do.
       whose = node.is_a?(Prism::ConstantPathNode) && node.parent.respond_to?(:name) && node.parent.name.to_s
       whose && whose != "Rust" ? consts[name]&.select { |path, _| path.end_with?("#{whose}/") } : (consts[name] unless left[name])
@@ -207,6 +212,13 @@ def in_rust?(tree, node)
   spans.bsearch { |r| r.end >= node.location.start_line }&.cover?(node.location.start_line)
 end
 
+if ARGV.size > 20
+  # Many programs: split them up.
+  jobs = ARGV.each_slice((ARGV.size / 8.0).ceil).map { |some| IO.popen([RbConfig.ruby, __FILE__, *some]) }
+  said = jobs.map { |io| io.read.tap { io.close } }
+  puts said.reject(&:empty?)
+  exit said.all?(&:empty?)
+end
 ARGV.empty? ? check_runtime : ARGV.each { |f| check_program(f) }
 puts BAD.uniq.first(ENV["ALL"] ? 999 : 60)
 puts "#{BAD.uniq.size} problems" unless BAD.empty?

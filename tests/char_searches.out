@@ -1,0 +1,22 @@
+[(0, "aba"), (16, "aba")]
+[(18, "aba"), (2, "aba")]
+[(0, "a"), (2, "a"), (4, "a"), (9, "a"), (12, "ú"), (16, "a"), (18, "a"), (20, "a")]
+[(12, "ú"), (7, "ñ")]
+4
+["ñ", ";"]
+[" ", " "]
+None 3
+true false true
+true false true
+Some(5) Some(12)
+Some(1000) Some(2401)
+[500, 700, 90]
+[90, 2401]
+Some('a') None
+Tok { text: "x", line: 0, tags: [] } Tok { text: "", line: 3, tags: [] } false
+one
+none a
+7 b
+(3, "z")
+true false [6, 2, 4]
+[3, 2]

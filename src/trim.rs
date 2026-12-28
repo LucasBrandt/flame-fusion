@@ -11,9 +11,11 @@
 //     is on the way to something else (`Name::Other`), it stays without its methods, because then
 //     nobody can have made one. A module always stays as if mentioned, and so does a class that makes
 //     constants with const_set.
-//   - Statements stay with the class or module they are in, and so do constants of a class, whose
-//     order may matter. A constant of a module needs a mention.
+//   - Statements stay with the class or module they are in, and so do constants that a function of the
+//     class makes (`Less = unit(:Less)`), whose order may matter. Other constants need a mention.
 //   - Methods Ruby calls by itself stay with their class: HOOKS.
+//
+// `LocalKey.finish if defined?(LocalKey)` does not make the class stay: that line has thought of it.
 //
 // A name that a piece makes up while it runs (`:"as_#{type}"`) has to be in a comment in that piece,
 // `# names: as_i8, as_u8`. dev/reach checks all of this against Ruby's own parser.
@@ -91,6 +93,11 @@ fn word_at(s: &str) -> &str {
 // Does this line belong to what the line before it started, at the same indentation?
 fn goes_on(line: &str) -> bool {
     line.starts_with(['}', ']', ')']) || ["end", "else", "elsif", "when", "in", "rescue", "ensure", "RUBY"].contains(&word_at(line))
+}
+
+// `Less = unit(:Less)`: a constant that a function of the class itself makes, which may count them.
+fn made_here(line: &str) -> bool {
+    line[line.find(" = ").unwrap() + 3..].starts_with(|c: char| c.is_ascii_lowercase())
 }
 
 pub struct Trimmer<'a> {
@@ -174,7 +181,7 @@ impl<'a> Trimmer<'a> {
             let of_rust = path == "Rust/self/" || (path == "Rust/" && bare.starts_with("def self."));
             let name = if kind == Kind::Def && of_rust && !name.is_empty() {
                 format!("Rust.{}", name)
-            } else if kind == Kind::Def && HOOKS.contains(&name) || kind == Kind::Const && whose == Kind::Class && !path.ends_with("/self/") {
+            } else if kind == Kind::Def && HOOKS.contains(&name) || kind == Kind::Const && whose == Kind::Class && made_here(head) {
                 String::new()
             } else {
                 name.to_string()
@@ -221,6 +228,10 @@ impl<'a> Trimmer<'a> {
     }
 
     fn await_name(&mut self, name: String, id: usize, stay: Stay) {
+        if id != 0 && self.pieces[id].path.is_empty() && self.pieces[id].kind != Kind::Def && !name.contains("::") {
+            let last = name.rfind(' ').map(|k| k + 1).unwrap_or(0);
+            self.await_name(format!("{}::{}", &name[..last], &name[last..]), id, stay);
+        }
         if self.known.contains(&name) {
             self.want(id, stay);
         } else {
@@ -249,8 +260,12 @@ impl<'a> Trimmer<'a> {
             if stay == Stay::Shell {
                 words = words.into_iter().map(|w| if w.starts_with("? ") { w } else { format!("? {}", w) }).collect();
             }
-            self.know(words);
             let is_class = self.pieces[id].kind == Kind::Class;
+            if stay == Stay::Whole && (is_class || self.pieces[id].kind == Kind::Module) {
+                // It may be opened again elsewhere.
+                words.insert(self.pieces[id].name.clone());
+            }
+            self.know(words);
             // A constant or a class in here is no use without what is around it.
             let parent = self.pieces[id].parent;
             self.want(parent, if self.pieces[id].kind == Kind::Const && self.pieces[parent].kind == Kind::Class { Stay::Whole } else { Stay::Shell });
@@ -330,11 +345,13 @@ struct Scan<'a> {
     params: bool, // in the `(..)` after a method's own name
     names: Vec<(&'a str, char)>, // bare names, to go through once the variables are known, and what follows
     vars: HashSet<&'a str>,
+    asked: Vec<&'a str>, // `defined?(Name)`, in this line
+    classes: Vec<(&'a str, bool)>, // mentioned in this line, and whether only to compare with
 }
 
 impl<'a> Scan<'a> {
     fn over(s: &'a str, of_rust: bool) -> Scan<'a> {
-        Scan { s, bytes: s.as_bytes(), at: 0, of_rust, params: false, names: Vec::new(), vars: HashSet::new() }
+        Scan { s, bytes: s.as_bytes(), at: 0, of_rust, params: false, names: Vec::new(), vars: HashSet::new(), asked: Vec::new(), classes: Vec::new() }
     }
 
     fn peek(&self, n: usize) -> u8 {
@@ -343,6 +360,7 @@ impl<'a> Scan<'a> {
 
     fn run(mut self, out: &mut HashSet<String>) {
         self.code(b'\0', out);
+        self.end_line(out);
         for (name, after) in &self.names {
             if after != &'(' && self.vars.contains(name) {
                 continue;
@@ -375,6 +393,7 @@ impl<'a> Scan<'a> {
                 }
                 b'\n' => {
                     self.at += 1;
+                    self.end_line(out);
                     if let Some(tag) = heredoc.take() {
                         // Code to be evaluated: any word may matter.
                         let end = self.s[self.at..].find(&format!("{}\n", tag)).map(|k| self.at + k).unwrap_or(self.s.len());
@@ -533,13 +552,19 @@ impl<'a> Scan<'a> {
             if from > 1 && !s[..from].ends_with("::") {
                 list.clear();
             }
+            // `::Struct` is not Rust::Struct.
+            let w = if s[..from].ends_with("::") && !s[..from - 2].ends_with(|c: char| is_word_char(c) || c == ')') { &s[from - 2..from + w.len()] } else { w };
             // `Name::Other`, `Name === x`
             let passing = after == b':' && self.peek(1) == b':' && self.peek(2) != b' ';
             let only = passing || *asks || s[self.at..].starts_with(" === ");
             if after == b':' && !passing && self.peek(1) != b':' {
                 return true; // a label
             }
-            out.insert(if only { format!("? {}", w) } else { w.to_string() });
+            if s[..from].ends_with("defined?(") {
+                self.asked.push(w);
+            } else {
+                self.classes.push((w, only));
+            }
             return false;
         }
         if after == b':' && self.peek(1) != b':' && !(from > 1 && s[..from].ends_with("? ")) {
@@ -594,6 +619,15 @@ impl<'a> Scan<'a> {
     // `name x`, and not `name / x`?
     fn argument(&self) -> bool {
         self.peek(0) == b' ' && !b"=+-*/<>?%&|".contains(&self.peek(1))
+    }
+
+    fn end_line(&mut self, out: &mut HashSet<String>) {
+        for (name, only) in std::mem::take(&mut self.classes) {
+            if !self.asked.contains(&name) {
+                out.insert(if only { format!("? {}", name) } else { name.to_string() });
+            }
+        }
+        self.asked.clear();
     }
 
     // Past the `?` or `!` that a method's name may end in.

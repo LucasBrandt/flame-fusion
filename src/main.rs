@@ -171,7 +171,7 @@ fn main() {
     let mut input = String::new();
     let mut output = String::new();
     let mut bare = false;
-    let mut full = false;
+    let mut full = std::env::var("VERNEUIL_FULL_RUNTIME").is_ok();
     let mut unchecked = false;
     let mut test = false;
     let mut plan = false;

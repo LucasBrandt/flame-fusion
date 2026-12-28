@@ -1451,11 +1451,12 @@ module Rust
       pull_back
     end
 
+    def simple? = instance_of?(ArrayIter) || instance_of?(CharsIter)
     def rest_array = @a[@i, @j - @i]
     def into_slice = @a.slice_mut(@i...@j)
 
     def to_a
-      return super if @owned || !SIMPLE.include?(self.class)
+      return super if @owned || !simple?
       rest_array.tap { @i = @j }
     end
 
@@ -1791,8 +1792,6 @@ module Rust
     def trusted? = false
     def indexed? = false
   end
-
-  ArrayIter::SIMPLE = [ArrayIter, CharsIter].freeze
 
   # Where a pattern matches, from either end, never twice over the same text. Matches are [from, to).
   class TextSearch
@@ -2903,10 +2902,7 @@ module Rust
     attr_reader :hasher, :size
     def hash_fn = @hash
 
-    def self.buckets_for(n)
-      return 0 if n == 0
-      n < 4 ? 4 : (n < 8 ? 8 : (n < 15 ? 16 : 1 << (n * 8 / 7 - 1).bit_length))
-    end
+    def self.buckets_for(n) = Rust.buckets_for(n)
 
     def self.room(buckets) = buckets <= 8 ? [buckets - 1, 0].max : buckets / 8 * 7
 
@@ -4757,30 +4753,30 @@ module Rust
     # Rust gives main 8 MB of stack, Ruby about one. A recursive program starts over with more.
     STACK = { "RUBY_THREAD_VM_STACK_SIZE" => "268435456", "RUBY_THREAD_MACHINE_STACK_SIZE" => "268435456" }.freeze
 
-    def run(deep: false, fallible: false, &main)
+    def run(deep: false, &main)
       if deep && !ENV["RUBY_THREAD_VM_STACK_SIZE"] && File.file?($PROGRAM_NAME)
         $stdout.flush
         exec(STACK, RbConfig.ruby, $PROGRAM_NAME, *ARGV)
       end
       TracePoint.new(:raise) { |t| panic_starts(t.raised_exception, t) }.enable(target_thread: nil)
-      return ::Thread.new { run_main(fallible, &main) }.join if deep
-      run_main(fallible, &main)
+      return ::Thread.new { run_main(&main) }.join if deep
+      run_main(&main)
     end
 
-    def run_main(fallible)
-      result = yield
-      failed = fallible && result.is_a?(Err)
-      warn "Error: #{debug(result.unwrap_err)}" if failed
-      LocalKey.finish
-      $stdout.flush
-      exit!(1) if failed
-      exit!(0)
+    def run_main
+      yield
+      exit(0)
     rescue *PANICS => e
       overflowed if e.is_a?(SystemStackError)
       panic_starts(e)
-      LocalKey.finish
-      $stdout.flush
-      exit!(101)
+      exit(101)
+    end
+
+    # What a main that returns a Result comes to.
+    def finish(result)
+      return unless result.is_a?(Err)
+      warn "Error: #{debug(result.unwrap_err)}"
+      exit(1)
     end
 
     # Ruby's own errors are bugs of Verneuil's; a destructor's complaint must not hide them.
@@ -5118,9 +5114,14 @@ module Rust
       n
     end
 
+    def buckets_for(n)
+      return 0 if n == 0
+      n < 4 ? 4 : (n < 8 ? 8 : (n < 15 ? 16 : 1 << (n * 8 / 7 - 1).bit_length))
+    end
+
     def fits_table(n, size)
       return n if n < 1 << 28
-      buckets = HashTable.buckets_for(n)
+      buckets = buckets_for(n)
       panic_in("/cargo/registry/25cdd57fae9f0462/hashbrown-0.17.1/src/raw.rs:36:40", "Hash table capacity overflow") if n >= 1 << 61 || buckets * (size + 1) + 32 >= 1 << 63
       no_memory(buckets * (size + 1)) if buckets * size >= 1 << 47
       n
@@ -5383,7 +5384,7 @@ module Rust
     LOCALS = {}.compare_by_identity
 
     def exit(code)
-      LocalKey.finish
+      LocalKey.finish if defined?(LocalKey)
       $stdout.flush
       exit!(code)
     end
@@ -6787,8 +6788,9 @@ class String
   end
 
   def matches(p) = (n = needle(p)) && n != "" ? Rust::Pieces.new(scan(n)) : hits(p) { |a, b| byteslice(a...b) }
-  def rmatch_indices(p) = match_indices(p).rev
-  def rmatches(p) = matches(p).rev
+  # From the end, `aba` is somewhere else in `ababa`.
+  def rmatch_indices(p) = hits(p) { |a, b| Tuple[a, byteslice(a...b)] }.rev
+  def rmatches(p) = hits(p) { |a, b| byteslice(a...b) }.rev
 
   def hits(p)
     s = search(p)
