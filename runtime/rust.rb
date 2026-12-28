@@ -37,6 +37,12 @@ module Rust
     RUBY
   end
 
+  # The same check, for programs that can see what a panic says: x.i32_add knows how x came about.
+  %w[add subtract multiply negate divide exponentiate].each do |word|
+    message = "attempt to #{word} with overflow".freeze
+    INT_RANGES.each { |name, range| ::Integer.define_method(:"#{name}_#{word}") { range.cover?(self) ? self : raise(Panic, message) } }
+  end
+
   OS = { "darwin" => "macos", "linux" => "linux", "mswin" => "windows", "mingw" => "windows", "freebsd" => "freebsd" }.find { |k, _| RUBY_PLATFORM.include?(k) }&.last || "linux"
   ARCH = { "arm64" => "aarch64", "aarch64" => "aarch64", "x86_64" => "x86_64", "x64" => "x86_64", "i686" => "x86" }.find { |k, _| RUBY_PLATFORM.include?(k) }&.last || "x86_64"
   FAMILY = OS == "windows" ? "windows" : "unix"
@@ -357,7 +363,7 @@ module Rust
     def some? = false
     def none? = true
     def unwrap = raise(Panic, "called `Option::unwrap()` on a `None` value")
-    def expect(msg) = raise(Panic, msg)
+    def expect(msg) = raise(Panic, +msg)
     def unwrap_or(d) = d
     def unwrap_or_else = yield
     def map = self
@@ -4336,7 +4342,7 @@ module Rust
 
     def panic_message(e)
       case e
-      when ZeroDivisionError then +"attempt to divide by zero"
+      when ZeroDivisionError then e.backtrace&.first&.match?(/Integer#%|modulo|remainder/) ? "attempt to calculate the remainder with a divisor of zero" : "attempt to divide by zero"
       when SystemStackError then +"stack overflow"
       else e.message.sub(/\Aindex (\d+) outside of array bounds: -?\d+\.\.\.(\d+)\z/) { "index out of bounds: the len is #{$2} but the index is #{$1}" }
       end
@@ -4365,7 +4371,7 @@ module Rust
     end
 
     # panic!("literal") carries a &str, panic!("{x}") a String; only the first is frozen.
-    def payload(e) = e.is_a?(Panic) && e.payload || Dyn.new(panic_message(e), {}, e.message.frozen? && e.is_a?(Panic) ? "&str" : "String")
+    def payload(e) = e.is_a?(Panic) && e.payload || Dyn.new(panic_message(e), {}, e.message.frozen? && e.is_a?(Panic) || e.is_a?(ZeroDivisionError) ? "&str" : "String")
 
     def quiet_panics! = (@quiet = true; nil)
 
@@ -4804,7 +4810,7 @@ module Rust
 
     def parse_int(s, type, radix = 10)
       return int_error(IntErrorKind::Empty) if s.empty?
-      raise Panic, "from_ascii_radix: radix must lie in the range `[2, 36]`" unless radix.between?(2, 36)
+      raise Panic, "from_ascii_bytes_radix: radix must lie in the range `[2, 36]` - found #{radix}" unless radix.between?(2, 36)
       digits = [*"0".."9", *"a".."z"].first(radix).join
       sign = type.start_with?("i") ? "[+-]?" : "\\+?"
       return int_error(IntErrorKind::InvalidDigit) unless s.match?(/\A#{sign}[#{digits}]+\z/i)
@@ -5145,7 +5151,7 @@ class Integer
   def to_f_once = bit_length <= 53 ? to_f : (s = bit_length - 40; (((self >> s) | ((self & ((1 << s) - 1)).zero? ? 0 : 1)) << s).to_f)
 # `**` for exponents nobody can mean: past every integer type, only the sign still matters.
   def big_pow(n) = n > 128 && abs > 1 ? (self < 0 && n.odd? ? -1 : 1) << 129 : self**n
-  def pow_in(n, type) = big_pow(n).public_send(type)
+  def pow_in(n, type) = Rust::INT_RANGES[type].cover?(x = big_pow(n)) ? x : raise(Rust::Panic, "attempt to exponentiate with overflow")
   def wrapping_pow(n, type) = pow(n, 1 << bits_of(type)).public_send(:"as_#{type}")
   def unbounded_shl(n, type) = n < bits_of(type) ? (self << n).public_send(:"as_#{type}") : 0
   def isqrt = self < 0 ? raise(Rust::Panic, "argument of integer square root cannot be negative") : ::Integer.sqrt(self)
@@ -5169,7 +5175,7 @@ class Integer
   def swap_bytes(type) = Rust.from_bytes(to_bytes(type).reverse, type)
   def reverse_bits(type) = (self & ((1 << bits_of(type)) - 1)).to_s(2).rjust(bits_of(type), "0").reverse.to_i(2).public_send(:"as_#{type}")
   def count_zeros(type) = bits_of(type) - count_ones(type)
-  def div_euclid(other) = (self - self % other.abs) / other
+  def div_euclid(other) = other == 0 ? raise(ZeroDivisionError) : (self - self % other.abs) / other
   def bits_of(type) = (Rust::INT_RANGES[type].end - Rust::INT_RANGES[type].begin).bit_length
   def count_ones(type) = (self & ((1 << bits_of(type)) - 1)).to_s(2).count("1")
   def leading_zeros(type) = bits_of(type) - (self & ((1 << bits_of(type)) - 1)).bit_length
@@ -5253,7 +5259,7 @@ class Symbol
 
   # Writes the units to the front of the caller's buffer.
   def fill(buf, units, what)
-    raise Rust::Panic, "encode_#{what.downcase.delete("-")}: need #{units.size} units to encode U+#{ord.to_s(16)}, but the buffer has just #{buf.size}" if units.size > buf.size
+    raise Rust::Panic, format("encode_%s: need %d bytes to encode U+%04X but buffer has just %d", what.downcase.delete("-"), units.size, ord, buf.size) if units.size > buf.size
     units.each_with_index { |u, i| buf[i] = u }
     Rust::Slice.new(buf, 0, units.size)
   end
@@ -5732,7 +5738,7 @@ class String
   def split_at_checked(i) = is_char_boundary(i) ? Some[split_at(i)] : None
   def floor_char_boundary(i) = i >= bytesize ? bytesize : i.downto(0).find { |k| is_char_boundary(k) }
   def ceil_char_boundary(i) = i >= bytesize ? bytesize : i.upto(bytesize).find { |k| is_char_boundary(k) }
-  def split_off_bytes(i) = byte_slice(i..).tap { refill(byteslice(0, i)) }
+  def split_off_bytes(i) = byteslice(boundary(i, "at")..).tap { refill(byteslice(0, i)) }
   def iter_escaped(how) = Rust::Iter.of(escaped(how).chars.map!(&:to_sym))
 
   def replace_bytes(range, to)
@@ -5750,27 +5756,29 @@ class String
     end.join
   end
 
-  # Panics unless `i` is between two characters.
-  def boundary(i) = is_char_boundary(i) ? i : raise(Rust::Panic, "byte index #{i} is out of bounds or not a char boundary of `#{self}`")
+  # Panics unless `i` is between two characters; std calls it `what` where it checks.
+  def boundary(i, what) = is_char_boundary(i) ? i : raise(Rust::Panic, "assertion failed: self.is_char_boundary(#{what})".freeze)
   def pop_char = empty? ? None : Some[slice!(-1).to_sym]
-  def insert_byte(i, s) = refill(byteslice(0, boundary(i)) + s + byteslice(i..))
+  def insert_byte(i, s) = refill(byteslice(0, boundary(i, "idx")) + s + byteslice(i..))
 
   def char_indices = Rust::CharIndices.new(self)
 
   def remove_char(i)
-    c = byteslice(boundary(i)..)[0] or raise(Rust::Panic, "cannot remove a char from the end of a string")
+    c = byte_slice(i..)[0] or raise(Rust::Panic, "cannot remove a char from the end of a string")
     refill(byteslice(0, i) + byteslice((i + c.bytesize)..))
     c.to_sym
   end
 
-  def truncate(n) = n < bytesize ? refill(byteslice(0, boundary(n))) : nil
+  def truncate(n) = n < bytesize ? refill(byteslice(0, boundary(n, "new_len"))) : nil
 
   def byte_slice(range)
     lo, hi = range.begin || 0, range.end.nil? ? bytesize : (range.exclude_end? ? range.end : range.end + 1)
-    raise Rust::Panic, "range #{lo}..#{hi} out of bounds of `#{self}`" if lo > hi || hi > bytesize
-    boundary(lo)
-    boundary(hi)
-    byteslice(lo...hi)
+    return byteslice(lo...hi) if lo <= hi && is_char_boundary(lo) && is_char_boundary(hi)
+    [["start", lo], ["end", hi]].each { |name, i| raise Rust::Panic, "#{name} byte index #{i} is out of bounds for string of length #{bytesize}" if i > bytesize }
+    raise Rust::Panic, "byte range starts at #{lo} but ends at #{hi}" if lo > hi
+    name, i = is_char_boundary(lo) ? ["end", hi] : ["start", lo]
+    a, b = floor_char_boundary(i), ceil_char_boundary(i)
+    raise Rust::Panic, "#{name} byte index #{i} is not a char boundary; it is inside #{Rust.debug(byteslice(a...b).to_sym)} (bytes #{a}..#{b} of string)"
   end
 
   def slice_mut(range) = Rust::StrMut.over(self, range.begin || 0, byte_slice(range).bytesize)
@@ -5780,7 +5788,7 @@ class String
   end
 
   def split_at_mut(i)
-    boundary(i)
+    byte_slice(0...i)
     Tuple[Rust::StrMut.over(self, 0, i), Rust::StrMut.over(self, i, bytesize - i)]
   end
 

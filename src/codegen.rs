@@ -64,6 +64,7 @@ pub struct Gen {
     pub globals: HashSet<String>,
     pub recursive: bool,
     pub asks_capacity: bool,
+    asks_panic: bool, // the program can find out what a panic says
     filling: Option<Callee>, // whose template `fill` is working on
     pub crate_name: String,
     asks_size: bool, // size_hint, or anything else that shows it
@@ -252,6 +253,7 @@ impl Gen {
         self.asks_error = ["downcast_ref", "downcast_mut", "downcast", "is"].iter().any(|w| words.contains(*w));
         self.asks_size = words.contains("size_hint") || words.contains("capacity");
         self.asks_capacity = GROWN.iter().any(|w| words.contains(*w));
+        self.asks_panic = self.test || ["catch_unwind", "set_hook", "take_hook", "panic_any", "join"].iter().any(|w| words.contains(*w));
         self.any_drop = drops || self.counts || channel;
         let guards = ["peek_mut", "borrow", "borrow_mut", "try_borrow", "try_borrow_mut", "lock", "try_lock", "read", "write", "wait"];
         self.tracks = self.any_drop || calls.values().any(|seen| guards.iter().any(|g| seen.contains(*g)));
@@ -1949,14 +1951,29 @@ impl Gen {
 
     // ---- arithmetic ----
 
+    // The method that checks an integer's range: `i32`, or `i32_add` if somebody might read why.
+    fn checked(&self, n: &str, op: &str) -> String {
+        let word = match op {
+            _ if !self.asks_panic => "",
+            "+" | "strict_add" | "unchecked_add" => "_add",
+            "-" | "strict_sub" | "unchecked_sub" => "_subtract",
+            "*" | "strict_mul" | "unchecked_mul" => "_multiply",
+            "/" | "div_euclid" | "strict_div" | "strict_div_euclid" => "_divide",
+            "neg" | "abs" | "strict_neg" | "strict_abs" => "_negate",
+            "pow" | "strict_pow" => "_exponentiate",
+            _ => "",
+        };
+        format!("{}{}", n, word)
+    }
+
     fn arith(&self, op: &str, a: &str, b: &str, t: &Ty) -> String {
         let n = con_name(t);
         let plain = format!("{} {} {}", atom(a), op, atom(b));
         let small = is_digits(b) && b.len() < 3;
         if is_int(&n) {
             return match op {
-                "+" | "-" | "*" => if self.unchecked { plain } else { format!("({}).{}", plain, n) },
-                "/" if is_signed(&n) => if small { format!("{}.tdiv({})", atom(a), b) } else { format!("{}.tdiv({}).{}", atom(a), b, n) },
+                "+" | "-" | "*" => if self.unchecked { plain } else { format!("({}).{}", plain, self.checked(&n, op)) },
+                "/" if is_signed(&n) => if small { format!("{}.tdiv({})", atom(a), b) } else { format!("{}.tdiv({}).{}", atom(a), b, self.checked(&n, op)) },
                 "%" if is_signed(&n) => if small && b != "0" { format!("{}.remainder({})", atom(a), b) } else { format!("{}.trem({}, :{})", atom(a), b, n) },
                 "<<" if small && b.parse::<u32>().unwrap() < int_bits(&n) => format!("({}).as_{}", plain, n),
                 ">>" if small && b.parse::<u32>().unwrap() < int_bits(&n) => plain,
@@ -2361,7 +2378,7 @@ impl Gen {
                     continue;
                 }
                 if let (ExprKind::Int(s, _), "") = (&a.kind, p.spec.as_str()) {
-                    if is_digits(s) {
+                    if is_digits(s) && ruby_number(s) == *s && con_name(&self.ty(a)) != "f32" {
                         out.push_str(s);
                         self.ends_clean = true;
                         continue;
@@ -2654,12 +2671,20 @@ impl Gen {
                 } else {
                     format!("{}: {}", lead, s)
                 };
-                format!("raise(Rust::Panic, \"{}\")", msg)
+                // `panic!("{}", text)` hands over the text itself, which always makes a String.
+                let bare = match &args[0].kind {
+                    ExprKind::Format(p) => p.len() == 1 && p[0].lit.is_empty() && p[0].spec.is_empty(),
+                    _ => false,
+                };
+                format!("raise(Rust::Panic, {}\"{}\")", if bare && !msg.contains("#{") { "+" } else { "" }, msg)
             }
             "assert" | "debug_assert" => {
                 let c = self.rv(&args[0]);
-                if args.len() > 1 {
+                if args.len() == 2 {
                     return format!("Rust.assert({}) {}", c, self.message(&args[1]));
+                }
+                if self.asks_panic {
+                    return format!("Rust.assert({}) {{ {} }}", c, self.expr(&args[1]));
                 }
                 format!("Rust.assert({})", c)
             }
@@ -2963,7 +2988,7 @@ impl Gen {
             return if is_signed(&n) { format!("~{}", atom(&s)) } else { format!("(~{}).as_{}", atom(&s), n) };
         }
         if op == "-" && is_int(&n) && !is_digits(&s) && !self.unchecked {
-            return format!("(-{}).{}", atom(&s), n);
+            return format!("(-{}).{}", atom(&s), self.checked(&n, "neg"));
         }
         format!("{}{}", op, atom(&s))
     }
@@ -3565,6 +3590,9 @@ impl Gen {
                 out.push(c);
                 i += 1;
             }
+        }
+        if self.asks_panic && is_int(recv_ty) && out.ends_with(&format!(".{}", recv_ty)) {
+            out = format!("{}{}", &out[..out.len() - recv_ty.len()], self.checked(recv_ty, &sig.name));
         }
         if self.unchecked && ["pow", "abs"].contains(&sig.name.as_str()) {
             out = out.trim_end_matches(&format!(".{}", recv_ty)).to_string();

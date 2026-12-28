@@ -2498,9 +2498,15 @@ impl Parser {
                 args.push(self.mk(line, ExprKind::Macro("format_args".to_string(), vec![f])));
             }
             "assert" | "debug_assert" => {
+                let from = self.pos;
                 args.push(self.expr());
+                let text = tokens_text(&self.toks[from..self.pos].to_vec());
                 self.eat(",");
-                if !self.is(close) {
+                if self.is(close) {
+                    // Told apart from a message by the unit after it.
+                    args.push(self.mk(line, ExprKind::Str(format!("assertion failed: {}", text))));
+                    args.push(self.mk(line, ExprKind::Tuple(Vec::new())));
+                } else {
                     args.push(self.panic_args(line, close, edition));
                 }
             }

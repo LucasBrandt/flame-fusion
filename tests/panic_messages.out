@@ -1,0 +1,51 @@
+&str attempt to add with overflow
+&str attempt to subtract with overflow
+&str attempt to multiply with overflow
+&str attempt to negate with overflow
+&str attempt to divide by zero
+&str attempt to calculate the remainder with a divisor of zero
+&str attempt to calculate the remainder with a divisor of zero
+&str attempt to divide with overflow
+&str attempt to calculate the remainder with overflow
+&str attempt to shift left with overflow
+&str attempt to shift right with overflow
+&str attempt to add with overflow
+&str attempt to negate with overflow
+&str attempt to exponentiate with overflow
+&str argument of integer logarithm must be positive
+&str attempt to divide by zero
+&str attempt to calculate the remainder with a divisor of zero
+&str attempt to divide by zero
+&str attempt to add with overflow
+String called `Result::unwrap()` on an `Err` value: ParseIntError { kind: InvalidDigit }
+String end byte index 2 is not a char boundary; it is inside 'é' (bytes 1..3 of string)
+String byte range starts at 3 but ends at 2
+String end byte index 9 is out of bounds for string of length 5
+&str to_digit: invalid radix -- radix must be in the range 2 to 36 inclusive
+String min > max, or either was NaN. min = 2.0, max = 1.0
+&str assertion failed: id(1) == 2
+&str x 5
+String assertion `left == right` failed: x 5
+  left: 1
+ right: 2
+String assertion `left != right` failed
+  left: 1
+ right: 1
+&str plain
+String inlined
+String x1
+&str internal error: entered unreachable code
+&str internal error: entered unreachable code: a 1
+&str not yet implemented
+&str not implemented: later
+&str called `Option::unwrap()` on a `None` value
+String wanted
+String called `Result::unwrap()` on an `Err` value: "bad"
+String oh: "bad"
+String index out of bounds: the len is 1 but the index is 3
+&str assertion failed: self.is_char_boundary(idx)
+&str assertion failed: self.is_char_boundary(new_len)
+&str cannot remove a char from the end of a string
+&str assertion failed: self.is_char_boundary(at)
+String end byte index 1 is not a char boundary; it is inside 'é' (bytes 0..2 of string)
+String from_ascii_bytes_radix: radix must lie in the range `[2, 36]` - found 50
