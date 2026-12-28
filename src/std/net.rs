@@ -1090,6 +1090,29 @@ pub struct TcpStream {
     handle: Handle,
 }
 
+// Unix sockets share these.
+pub fn limit(h: &Handle, which: &str, dur: Option<Duration>) -> io::Result<()> {
+    set_timeout(h, which, to_ns(dur)?);
+    Ok(())
+}
+
+pub fn limit_of(h: &Handle, which: &str) -> Option<Duration> {
+    to_duration(timeout(h, which))
+}
+
+pub fn error_of(h: &Handle) -> io::Result<Option<io::Error>> {
+    let code = check(sockopt(h, "error"))?;
+    Ok(if code == 0 { None } else { Some(io::Error::from_raw_os_error(code as i32)) })
+}
+
+pub fn shut(h: &Handle, how: Shutdown) -> io::Result<()> {
+    check(shutdown(h, match how {
+        Shutdown::Read => "read",
+        Shutdown::Write => "write",
+        Shutdown::Both => "both",
+    }))
+}
+
 impl TcpStream {
     pub fn connect<A: ToSocketAddrs>(addr: A) -> io::Result<TcpStream> {
         each_addr(addr, |a| Ok(TcpStream { handle: check(connect(&a.ip().to_string(), a.port(), None))? }))
@@ -1105,11 +1128,7 @@ impl TcpStream {
     }
 
     pub fn shutdown(&self, how: Shutdown) -> io::Result<()> {
-        check(shutdown(&self.handle, match how {
-            Shutdown::Read => "read",
-            Shutdown::Write => "write",
-            Shutdown::Both => "both",
-        }))
+        shut(&self.handle, how)
     }
 
     pub fn peek(&self, buf: &mut [u8]) -> io::Result<usize> {
@@ -1131,21 +1150,19 @@ impl TcpStream {
     }
 
     pub fn set_read_timeout(&self, dur: Option<Duration>) -> io::Result<()> {
-        set_timeout(&self.handle, "read", to_ns(dur)?);
-        Ok(())
+        limit(&self.handle, "read", dur)
     }
 
     pub fn set_write_timeout(&self, dur: Option<Duration>) -> io::Result<()> {
-        set_timeout(&self.handle, "write", to_ns(dur)?);
-        Ok(())
+        limit(&self.handle, "write", dur)
     }
 
     pub fn read_timeout(&self) -> io::Result<Option<Duration>> {
-        Ok(to_duration(timeout(&self.handle, "read")))
+        Ok(limit_of(&self.handle, "read"))
     }
 
     pub fn write_timeout(&self) -> io::Result<Option<Duration>> {
-        Ok(to_duration(timeout(&self.handle, "write")))
+        Ok(limit_of(&self.handle, "write"))
     }
 
     pub fn local_addr(&self) -> io::Result<SocketAddr> {
@@ -1169,8 +1186,7 @@ impl TcpStream {
     }
 
     pub fn take_error(&self) -> io::Result<Option<io::Error>> {
-        let code = check(sockopt(&self.handle, "error"))?;
-        Ok(if code == 0 { None } else { Some(io::Error::from_raw_os_error(code as i32)) })
+        error_of(&self.handle)
     }
 
     pub fn handle(&self) -> &Handle {
@@ -1298,8 +1314,7 @@ impl TcpListener {
     }
 
     pub fn take_error(&self) -> io::Result<Option<io::Error>> {
-        let code = check(sockopt(&self.handle, "error"))?;
-        Ok(if code == 0 { None } else { Some(io::Error::from_raw_os_error(code as i32)) })
+        error_of(&self.handle)
     }
 
     pub fn handle(&self) -> &Handle {
@@ -1392,21 +1407,19 @@ impl UdpSocket {
     }
 
     pub fn set_read_timeout(&self, dur: Option<Duration>) -> io::Result<()> {
-        set_timeout(&self.handle, "read", to_ns(dur)?);
-        Ok(())
+        limit(&self.handle, "read", dur)
     }
 
     pub fn set_write_timeout(&self, dur: Option<Duration>) -> io::Result<()> {
-        set_timeout(&self.handle, "write", to_ns(dur)?);
-        Ok(())
+        limit(&self.handle, "write", dur)
     }
 
     pub fn read_timeout(&self) -> io::Result<Option<Duration>> {
-        Ok(to_duration(timeout(&self.handle, "read")))
+        Ok(limit_of(&self.handle, "read"))
     }
 
     pub fn write_timeout(&self) -> io::Result<Option<Duration>> {
-        Ok(to_duration(timeout(&self.handle, "write")))
+        Ok(limit_of(&self.handle, "write"))
     }
 
     pub fn local_addr(&self) -> io::Result<SocketAddr> {
@@ -1430,8 +1443,7 @@ impl UdpSocket {
     }
 
     pub fn take_error(&self) -> io::Result<Option<io::Error>> {
-        let code = check(sockopt(&self.handle, "error"))?;
-        Ok(if code == 0 { None } else { Some(io::Error::from_raw_os_error(code as i32)) })
+        error_of(&self.handle)
     }
 
     pub fn handle(&self) -> &Handle {

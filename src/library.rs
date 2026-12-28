@@ -56,6 +56,8 @@ pub fn makers(name: &str) -> &[&str] {
     match name {
         "std::File" => &["std::File", "std::OpenOptions"],
         "std::TcpStream" => &["std::TcpStream", "std::TcpListener"],
+        "std::UnixStream" => &["std::UnixStream", "std::UnixListener"],
+        "std::UnixListener" => &["std::UnixListener"],
         "std::TcpListener" => &["std::TcpListener"],
         "std::UdpSocket" => &["std::UdpSocket"],
         "std::OwnedFd" => &["std::OwnedFd"],

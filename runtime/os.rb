@@ -400,6 +400,38 @@ module Rust
       end
     end
 
+    def unix_connect(path) = unix(path) { |sock, addr| sock.connect(addr) }
+    def unix_listen(path) = unix(path) { |sock, addr| sock.bind(addr); sock.listen(128) }
+
+    def unix(path)
+      require "socket"
+      try do
+        sock = ::Socket.new(:UNIX, :STREAM)
+        sock.binmode
+        yield sock, ::Socket.sockaddr_un(path.s)
+        sock
+      rescue SystemCallError
+        sock.close
+        raise
+      end
+    end
+
+    def unix_accept(sock)
+      try do
+        io, addr = sock.instance_variable_get(:@nonblocking) ? sock.accept_nonblock : sock.accept
+        io.binmode
+        Tuple[io, unix_path(addr)]
+      end
+    end
+
+    def unix_pair
+      require "socket"
+      try { Tuple[*::Socket.pair(:UNIX, :STREAM).each(&:binmode)] }
+    end
+
+    def unix_name(sock, peer) = try { unix_path(peer ? sock.remote_address : sock.local_address) }
+    def unix_path(addr) = (s = addr.unix_path).empty? ? None : Some[Path[+s]]
+
     def socket_name(sock, peer) = try { numbers(peer ? sock.remote_address : sock.local_address) }
     def shutdown(sock, how) = try { sock.shutdown({ "read" => :RD, "write" => :WR, "both" => :RDWR }[how]); nil }
 

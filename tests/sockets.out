@@ -1,0 +1,24 @@
+3 [112, 105, 110] true
+Ok("pong")
+Err(true)
+Err(WouldBlock)
+true
+Ok("dcba") true
+0
+4
+Err(ConnectionRefused)
+[121, 120]
+2
+"line\n"
+hello 0 "hello 1"
+"0: from one"
+"1: from two\n"
+0
+Ok(1.2.3.4:80) None
+Ok([::1]:9) None
+Err("invalid socket address syntax") None
+Err("invalid socket address syntax") Some((true, ::1))
+Ok([fe80::1%3]:22) None
+Err("invalid socket address syntax") None
+Err((InvalidInput, "invalid port value"))
+true

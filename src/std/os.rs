@@ -259,6 +259,266 @@ pub mod unix {
         }
     }
 
+    pub mod net {
+        use std::fmt;
+        use std::io::{self, check, close, Handle, IoSlice, IoSliceMut, Read, Write};
+        use std::net::{self, Shutdown};
+        use std::os::fd::{AsRawFd, number};
+        use std::path::{Path, PathBuf};
+        use std::time::Duration;
+
+        #[rb("Rust::Sys.unix_connect($1)")]
+        fn connect(path: &Path) -> std::result::Result<Handle, i32>;
+        #[rb("Rust::Sys.unix_listen($1)")]
+        fn listen(path: &Path) -> std::result::Result<Handle, i32>;
+        #[rb("Rust::Sys.unix_accept($1)")]
+        fn accept(h: &Handle) -> std::result::Result<(Handle, Option<PathBuf>), i32>;
+        #[rb("Rust::Sys.unix_pair")]
+        fn pair() -> std::result::Result<(Handle, Handle), i32>;
+        #[rb("Rust::Sys.unix_name($1, $2)")]
+        fn name(h: &Handle, peer: bool) -> std::result::Result<Option<PathBuf>, i32>;
+
+        fn short(path: &Path) -> io::Result<&Path> {
+            let limit = if cfg!(target_os = "macos") { 104 } else { 108 };
+            if path.as_os_str().len() < limit { Ok(path) } else { Err(io::plain_error(io::ErrorKind::InvalidInput, "path must be shorter than SUN_LEN")) }
+        }
+
+        #[derive(Clone)]
+        pub struct SocketAddr {
+            path: Option<PathBuf>,
+        }
+
+        impl SocketAddr {
+            pub fn is_unnamed(&self) -> bool {
+                self.path.is_none()
+            }
+
+            pub fn as_pathname(&self) -> Option<&Path> {
+                self.path.as_deref()
+            }
+        }
+
+        impl fmt::Debug for SocketAddr {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                match &self.path {
+                    Some(p) => write!(f, "{:?} (pathname)", p),
+                    None => f.write_str("(unnamed)"),
+                }
+            }
+        }
+
+        pub struct UnixStream {
+            handle: Handle,
+        }
+
+        impl UnixStream {
+            pub fn connect<P: AsRef<Path>>(path: P) -> io::Result<UnixStream> {
+                Ok(UnixStream { handle: check(connect(short(path.as_ref())?))? })
+            }
+
+            pub fn pair() -> io::Result<(UnixStream, UnixStream)> {
+                let (a, b) = check(pair())?;
+                Ok((UnixStream { handle: a }, UnixStream { handle: b }))
+            }
+
+            pub fn try_clone(&self) -> io::Result<UnixStream> {
+                Ok(UnixStream { handle: check(io::duplicate(&self.handle))? })
+            }
+
+            pub fn local_addr(&self) -> io::Result<SocketAddr> {
+                Ok(SocketAddr { path: check(name(&self.handle, false))? })
+            }
+
+            pub fn peer_addr(&self) -> io::Result<SocketAddr> {
+                Ok(SocketAddr { path: check(name(&self.handle, true))? })
+            }
+
+            pub fn set_read_timeout(&self, dur: Option<Duration>) -> io::Result<()> {
+                net::limit(&self.handle, "read", dur)
+            }
+
+            pub fn set_write_timeout(&self, dur: Option<Duration>) -> io::Result<()> {
+                net::limit(&self.handle, "write", dur)
+            }
+
+            pub fn read_timeout(&self) -> io::Result<Option<Duration>> {
+                Ok(net::limit_of(&self.handle, "read"))
+            }
+
+            pub fn write_timeout(&self) -> io::Result<Option<Duration>> {
+                Ok(net::limit_of(&self.handle, "write"))
+            }
+
+            pub fn set_nonblocking(&self, on: bool) -> io::Result<()> {
+                check(net::nonblocking(&self.handle, on))
+            }
+
+            pub fn take_error(&self) -> io::Result<Option<io::Error>> {
+                net::error_of(&self.handle)
+            }
+
+            pub fn shutdown(&self, how: Shutdown) -> io::Result<()> {
+                net::shut(&self.handle, how)
+            }
+        }
+
+        impl Drop for UnixStream {
+            fn drop(&mut self) {
+                close(&self.handle);
+            }
+        }
+
+        impl fmt::Debug for UnixStream {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                let mut d = f.debug_struct("UnixStream");
+                d.field("fd", &number(&self.handle));
+                if let Ok(a) = self.local_addr() {
+                    d.field("local", &a);
+                }
+                if let Ok(a) = self.peer_addr() {
+                    d.field("peer", &a);
+                }
+                d.finish()
+            }
+        }
+
+        impl AsRawFd for UnixStream {
+            fn as_raw_fd(&self) -> i32 {
+                number(&self.handle)
+            }
+        }
+
+        impl Read for UnixStream {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                io::read_into(&self.handle, buf)
+            }
+
+            fn read_vectored(&mut self, bufs: &mut [IoSliceMut<'_>]) -> io::Result<usize> {
+                io::read_each(self, bufs)
+            }
+
+            fn read_to_end(&mut self, buf: &mut Vec<u8>) -> io::Result<usize> {
+                io::read_rest(&self.handle, buf)
+            }
+        }
+
+        impl Write for UnixStream {
+            fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+                io::write_from(&self.handle, buf)
+            }
+
+            fn write_vectored(&mut self, bufs: &[IoSlice<'_>]) -> io::Result<usize> {
+                io::write_each(self, bufs)
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        impl Read for &UnixStream {
+            fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+                io::read_into(&self.handle, buf)
+            }
+
+            fn read_vectored(&mut self, bufs: &mut [IoSliceMut<'_>]) -> io::Result<usize> {
+                io::read_each(self, bufs)
+            }
+
+            fn read_to_end(&mut self, buf: &mut Vec<u8>) -> io::Result<usize> {
+                io::read_rest(&self.handle, buf)
+            }
+        }
+
+        impl Write for &UnixStream {
+            fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+                io::write_from(&self.handle, buf)
+            }
+
+            fn write_vectored(&mut self, bufs: &[IoSlice<'_>]) -> io::Result<usize> {
+                io::write_each(self, bufs)
+            }
+
+            fn flush(&mut self) -> io::Result<()> {
+                Ok(())
+            }
+        }
+
+        pub struct UnixListener {
+            handle: Handle,
+        }
+
+        impl UnixListener {
+            pub fn bind<P: AsRef<Path>>(path: P) -> io::Result<UnixListener> {
+                Ok(UnixListener { handle: check(listen(short(path.as_ref())?))? })
+            }
+
+            pub fn accept(&self) -> io::Result<(UnixStream, SocketAddr)> {
+                let (handle, path) = check(accept(&self.handle))?;
+                Ok((UnixStream { handle }, SocketAddr { path }))
+            }
+
+            pub fn incoming(&self) -> Incoming<'_> {
+                Incoming { listener: self }
+            }
+
+            pub fn try_clone(&self) -> io::Result<UnixListener> {
+                Ok(UnixListener { handle: check(io::duplicate(&self.handle))? })
+            }
+
+            pub fn local_addr(&self) -> io::Result<SocketAddr> {
+                Ok(SocketAddr { path: check(name(&self.handle, false))? })
+            }
+
+            pub fn set_nonblocking(&self, on: bool) -> io::Result<()> {
+                check(net::nonblocking(&self.handle, on))
+            }
+
+            pub fn take_error(&self) -> io::Result<Option<io::Error>> {
+                net::error_of(&self.handle)
+            }
+        }
+
+        impl Drop for UnixListener {
+            fn drop(&mut self) {
+                close(&self.handle);
+            }
+        }
+
+        impl fmt::Debug for UnixListener {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                let mut d = f.debug_struct("UnixListener");
+                d.field("fd", &number(&self.handle));
+                if let Ok(a) = self.local_addr() {
+                    d.field("local", &a);
+                }
+                d.finish()
+            }
+        }
+
+        impl AsRawFd for UnixListener {
+            fn as_raw_fd(&self) -> i32 {
+                number(&self.handle)
+            }
+        }
+
+        #[derive(Debug)]
+        pub struct Incoming<'a> {
+            listener: &'a UnixListener,
+        }
+
+        impl<'a> Iterator for Incoming<'a> {
+            type Item = io::Result<UnixStream>;
+            fn next(&mut self) -> Option<io::Result<UnixStream>> {
+                Some(self.listener.accept().map(|x| x.0))
+            }
+
+            fn size_hint(&self) -> (usize, Option<usize>) {
+                (usize::MAX, None)
+            }
+        }
+    }
+
     pub mod process {
         use std::ffi::OsStr;
         use std::io;

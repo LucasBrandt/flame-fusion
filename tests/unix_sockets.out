@@ -1,0 +1,5 @@
+Err((InvalidInput, "path must be shorter than SUN_LEN"))
+Err(NotFound)
+(unnamed) None
+true Ok(Some(5ms))
+true
