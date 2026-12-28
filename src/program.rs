@@ -320,7 +320,11 @@ impl Gen {
             ("Hash", _) => "hash_into".to_string(),
             ("Iterator", "next") => "next".to_string(),
             ("Error", _) | ("Ord", "cmp") | ("PartialOrd", "partial_cmp") => f.name.clone(),
-            ("PartialEq", "ne") => "ne".to_string(),
+            ("PartialEq", "ne") if on_user => "!=".to_string(),
+            ("PartialOrd", "lt") if on_user => "<".to_string(),
+            ("PartialOrd", "le") if on_user => "<=".to_string(),
+            ("PartialOrd", "gt") if on_user => ">".to_string(),
+            ("PartialOrd", "ge") if on_user => ">=".to_string(),
             _ => {
                 if !op.is_empty() {
                     op.to_string()

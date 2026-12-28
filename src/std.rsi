@@ -1355,6 +1355,7 @@ impl<T> Rc<T> {
     #[low("Rust.rc_ptr($1, $L0)")] #[rb("$1")] fn as_ptr(r: &Rc<T>) -> *mut T;
     #[rb("Rust::Rc.new($1)")] fn new(x: T) -> Rc<T>;
     #[rb("$0.deep_dup")] fn clone(&self) -> Rc<T>;
+    #[rb("$0.v = $1.deep_dup")] fn clone_from(&mut self, o: &Rc<T>);
     #[rb("$0.v")] fn as_ref(&self) -> &T;
     #[rb("$1.equal?($2)")] fn ptr_eq(a: &Rc<T>, b: &Rc<T>) -> bool;
 }

@@ -492,8 +492,8 @@ module Rust
     def sort_exactly(how, by, loud, size, copy, frozen, &f)
       less = case by
              when :cmp then ->(a, b) { f.(a, b).discr < 0 }
-             when :key then ->(a, b) { Rust.order(f.(a), f.(b)) < 0 }
-             else ->(a, b) { Rust.order(a, b) < 0 }
+             when :key then ->(a, b) { Rust.lt?(f.(a), f.(b)) }
+             else ->(a, b) { Rust.lt?(a, b) }
              end
       items = to_a.dup
       if how == :unstable && !loud

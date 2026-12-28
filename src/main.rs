@@ -28,6 +28,7 @@ const MEMORY: &str = include_str!("../runtime/memory.rb");
 const GROWTH: &str = include_str!("../runtime/growth.rb");
 const DROPS: &str = include_str!("../runtime/drops.rb");
 const SORT: &str = include_str!("../runtime/sort.rb");
+const ORDERS: &str = include_str!("../runtime/orders.rb");
 const STD: &str = include_str!("std.rsi");
 
 const USAGE: &str = "usage: verneuil [options] file.rs
@@ -126,6 +127,7 @@ fn main() {
     let mut cfgs = Vec::new();
     let mut grows = false;
     let mut sorts = false;
+    let mut orders = false;
     let mut tidies = false;
     let mut low = false;
     let mut args = std::env::args().skip(1);
@@ -183,7 +185,8 @@ fn main() {
             gen = compile(&std, &user, unchecked, keep_going, &placed);
         }
         grows = gen.asks_capacity;
-        sorts = gen.sorts;
+        sorts = gen.sorts || gen.orders_differ();
+        orders = gen.orders_differ();
         tidies = gen.tidies;
         if low || !gen.wants_low {
             break gen.output;
@@ -204,6 +207,9 @@ fn main() {
     }
     if sorts {
         head = if bare { format!("{}\nrequire \"sort\"", head) } else { format!("{}\n\n{}", head, SORT.trim_end()) };
+    }
+    if orders {
+        head = if bare { format!("{}\nrequire \"orders\"", head) } else { format!("{}\n\n{}", head, ORDERS.trim_end()) };
     }
     if grows {
         head = if bare { format!("{}\nrequire \"growth\"", head) } else { format!("{}\n\n{}", head, GROWTH.trim_end()) };

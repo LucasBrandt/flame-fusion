@@ -1,0 +1,142 @@
+max 1 2
+min 1 2
+clamp
+M(3) M(-1) M(6)
+max 1 2
+min 1 2
+max 4 5
+M(3) M(-1) M(9)
+max 1 2
+clamp
+M(3) M(5) Some(M(3))
+Some(M(2)) (M(1), 3)
+max 1 3
+max 4 2
+Some(M(6))
+max 0 1
+max 1 3
+M(4)
+max 1 3
+Some(M(4))
+lt
+le
+gt
+ge
+ne
+(false, false, true, true, false)
+eq
+ne
+true true
+lt
+false
+pc
+pc
+pc
+pc
+ne
+(true, true, false, false, false)
+pc
+pc
+pc
+pc
+ne
+(true, true, false, false, false)
+pc
+pc
+pc
+pc
+eq
+(true, true, false, false, true)
+pc
+pc
+pc
+pc
+ne
+(true, true, false, false, false)
+lt
+le
+gt
+ge
+ne
+(false, false, true, true, false)
+lt
+le
+gt
+ge
+ne
+(false, false, true, true, false)
+lt
+le
+gt
+ge
+ne
+(false, false, true, true, false)
+pc
+pc
+pc
+pc
+eq
+(true, true, false, false, true)
+lt
+le
+gt
+ge
+ne
+(false, false, true, true, false)
+lt
+le
+gt
+ge
+eq
+(false, false, true, true, true)
+lt
+le
+gt
+ge
+eq
+(true, false, true, true, true)
+le
+pc
+false true
+eq
+eq
+true
+le
+false
+le
+false
+clone_from
+[2, 99]
+clone_from
+1 [3, 99]
+clone_from
+[6, 99]
+clone_from
+[6, 99]
+clone
+[2] 3
+clone_from
+[3, 99]
+clone_from
+clone_from
+[4, 99]
+false false
+false true
+zlt
+(true, true, false, false, true)
+zlt
+zlt
+zlt
+[Z(1), Z(2), Z(3)]
+zlt
+zlt
+zlt
+zlt
+[Z(1), Z(2), Z(3)] Some(Z(3))
+Ok(1)
+Some(Z(9))
+zlt
+[Z(1), Z(2), Z(3)]
+zlt
+Z(2)
+eq

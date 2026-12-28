@@ -1,0 +1,197 @@
+shrink
+  drop 3
+  from 1 4
+  from 2 5
+  drop 4
+  drop 5
+[D(4), D(5)] grow
+  from 4 6
+  from 5 7
+  clone 8
+  drop 6
+  drop 7
+  drop 8
+[D(6), D(7), D(108)]
+some
+  from 1 2
+  drop 2
+none
+  drop 2
+some
+  clone 3
+  drop 3
+Some(D(103))
+ok
+  from 1 2
+  drop 2
+err
+  drop 2
+Err(1)
+deque
+  drop 1
+  clone 2
+  clone 3
+  drop 2
+  drop 3
+[D(102), D(103)]
+list
+  from 1 2
+  clone 3
+  drop 2
+  drop 3
+[D(2), D(103)]
+map
+  clone 2
+  drop 1
+  drop 2
+{1: D(102)}
+tuple
+  clone 3
+  drop 1
+  drop 3
+(D(103), 4)
+box
+  from 1 2
+  drop 2
+D(2)
+cell
+  from 1 2
+  drop 2
+RefCell { value: D(2) }
+rc
+  drop 1
+D(2)
+arrays
+  from 1 3
+  from 2 4
+  drop 3
+  drop 4
+[[D(3)], [D(4)]]
+enum
+  efrom
+A(6)
+  efrom
+B
+  efrom
+  efrom
+  eclone
+[A(2), B, B]
+  efrom
+[A(9), B, B]
+generic
+  from 1 2
+  drop 2
+D(2)
+  from 2 9
+  drop 9
+  from 9 10
+  drop 10
+D(10)
+  drop 7
+  drop 108
+  from 6 0
+  drop 0
+end
+sort
+  lt Lo Hi(3)
+  lt Hi(1) Hi(3)
+  lt Hi(1) Lo
+  lt Hi(2) Hi(3)
+  lt Hi(2) Hi(1)
+[Lo, Hi(1), Hi(2), Hi(3)]
+  lt Hi(1) Lo
+  lt Hi(2) Hi(1)
+  lt Hi(3) Hi(2)
+max Some(Hi(3))
+  lt Hi(1) Lo
+  lt Hi(2) Lo
+  lt Hi(3) Lo
+min_by_key Some(Lo)
+  le Lo Hi(1)
+  le Hi(1) Hi(2)
+  le Hi(2) Hi(3)
+sorted true
+  le Lo Hi(1)
+  le Hi(1) Hi(2)
+  le Hi(2) Hi(3)
+sorted true
+by key
+  lt Lo Hi(1)
+  lt Lo Hi(2)
+  lt Hi(1) Hi(2)
+  lt Lo Hi(3)
+  lt Hi(1) Hi(3)
+  lt Hi(2) Hi(3)
+[Hi(3), Hi(2), Hi(1), Lo]
+cached
+[Lo, Hi(1), Hi(2), Hi(3)]
+unstable
+  lt Hi(1) Lo
+  lt Hi(2) Hi(1)
+  lt Hi(3) Hi(2)
+[Lo, Hi(1), Hi(2), Hi(3)]
+heap
+  lt Hi(1) Hi(3)
+  le Hi(3) Hi(2)
+  ge Lo Hi(3)
+  lt Lo Hi(1)
+  le Hi(1) Hi(2)
+  le Lo Hi(2)
+Some(Hi(3))
+  le Hi(7) Hi(1)
+  le Hi(7) Hi(2)
+  le Hi(2) Lo
+  ge Hi(1) Hi(2)
+  lt Lo Hi(1)
+[Lo, Hi(1), Hi(2), Hi(7)]
+select
+  lt Hi(1) Lo
+  lt Hi(2) Hi(1)
+  lt Hi(3) Hi(2)
+Hi(1)
+btree
+{Lo, Hi(1), Hi(2), Hi(3)}
+  lt Hi(1) Lo
+  lt Hi(2) Hi(1)
+  lt Hi(3) Hi(2)
+3 true
+  le Lo Hi(2)
+  lt Hi(2) Hi(3)
+  le Lo Hi(5)
+  le Hi(5) Hi(3)
+contains true false
+  lt Lo Lo
+  le Lo Lo
+empty true false
+  le Lo Hi(2)
+  lt Hi(4) Lo
+clamp Hi(2)
+  lt Hi(1) Lo
+max Hi(1) None
+  lt Hi(2) Lo
+Hi(2)
+Some((Lo, 1))
+  xeq
+  xne
+  xpc
+  xgt
+foreign true false false true
+false
+  lt Hi(2) Hi(1)
+  lt Hi(1) Hi(1)
+  lt Lo Hi(1)
+bin true 1
+  drop 10
+  drop 3
+  drop 4
+  drop 2
+  drop 2
+  drop 2
+  drop 103
+  drop 102
+  drop 2
+  drop 103
+  drop 102
+  drop 103
+  drop 103
+  drop 0

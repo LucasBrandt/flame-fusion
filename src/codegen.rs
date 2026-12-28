@@ -80,6 +80,10 @@ pub struct Gen {
     caught: HashMap<String, String>, // how to clone what the closure at hand captures
     given: HashSet<String>, // closures in variables that were moved, or copied, somewhere
     own_order: HashSet<String>, // types with an Ord or PartialOrd of their own, not made from the other
+    own_operators: HashSet<String>, // types that say what `<`, `<=`, `>` or `>=` mean themselves
+    own_max: HashSet<String>,   // types with a `max`, `min` or `clamp` that is not made from `<`
+    own_clone_from: HashSet<String>,
+    own_ne: HashSet<String>,    // types that say what `!=` means themselves
     one_order: HashSet<String>, // types where one of the two uses the other
     pub stateful: bool, // some closure has variables of its own that change
     pub clones_code: bool, // something that may hold a closure is cloned
@@ -226,13 +230,28 @@ impl Gen {
     // ---- whole-program facts ----
 
     // Unless one of Ord and PartialOrd goes by the other, they may disagree, and std asks now this
-    // one, now that one.
+    // one, now that one. The same goes for operators that are not made from partial_cmp and eq.
     fn note_order(&mut self, t: &str, of: &str, fns: &[FnDef]) {
+        if of == "Clone" {
+            if fns.iter().any(|f| f.name == "clone_from") {
+                self.own_clone_from.insert(t.to_string());
+            }
+            return;
+        }
+        if of == "Ord" && fns.iter().any(|f| ["max", "min", "clamp"].contains(&f.name.as_str())) {
+            self.own_max.insert(t.to_string());
+        }
+        if of == "PartialEq" {
+            if fns.iter().any(|f| f.name == "ne") {
+                self.own_ne.insert(t.to_string());
+            }
+            return;
+        }
         let mut one = false;
         for f in fns {
             let other = if of == "Ord" { "partial_cmp" } else { "cmp" };
             if ["lt", "le", "gt", "ge"].contains(&f.name.as_str()) {
-                die(f.line, &format!("Verneuil derives all comparisons from `partial_cmp`: it has no use for a separate `{}`", f.name));
+                self.own_operators.insert(t.to_string());
             }
             if let Some(b) = &f.body {
                 walk_block(b, &mut |e| match &e.kind {
@@ -245,28 +264,41 @@ impl Gen {
         if one { self.one_order.insert(t.to_string()) } else { self.own_order.insert(t.to_string()) };
     }
 
-    // One order is all that lists, tuples and derived comparisons have here.
-    fn check_order(&mut self, t: &Ty, line: usize) {
-        let own = strip(t);
-        if !self.own_order.is_empty() && !self.splits_order(&con_name(&own)) {
-            if let Some(n) = self.split_inside(&own, 0) {
-                die(line, &format!("`{}` may order differently through PartialOrd than through Ord, and Verneuil cannot tell the two apart inside of another type", n));
-            }
-        }
-    }
-
-    fn split_inside(&mut self, t: &Ty, depth: usize) -> Option<String> {
+    // Whether something in a value of this type compares in ways of its own: such that `test` knows.
+    fn compares_oddly(&mut self, t: &Ty, seen: &mut Vec<String>, test: &dyn Fn(&Gen, &str) -> bool) -> bool {
         let own = strip(t);
         let n = con_name(&own);
-        if self.splits_order(&n) {
-            return Some(n);
+        if test(self, &n) {
+            return true;
         }
+        let shown = show(&own);
+        if seen.contains(&shown) {
+            return false;
+        }
+        seen.push(shown);
         let parts = if self.cx.is_user(&n) { self.cx.field_types(&own) } else { payload(&own) };
-        parts.iter().filter(|_| depth < 5).find_map(|p| self.split_inside(p, depth + 1))
+        parts.iter().any(|p| self.compares_oddly(p, seen, test))
+    }
+
+    // Something in it has an order of its own, but not the thing itself: `<` there finds its method.
+    fn holds_order(&mut self, t: &Ty) -> bool {
+        self.orders_differ() && !self.splits_order(&con_name(&strip(t))) && self.has_order(t)
+    }
+
+    fn has_order(&mut self, t: &Ty) -> bool {
+        self.orders_differ() && self.compares_oddly(t, &mut Vec::new(), &|g, n| g.splits_order(n))
+    }
+
+    fn holds_ne(&mut self, t: &Ty) -> bool {
+        !self.own_ne.is_empty() && !self.own_ne.contains(&con_name(&strip(t))) && self.compares_oddly(t, &mut Vec::new(), &|g, n| g.own_ne.contains(n))
+    }
+
+    pub fn orders_differ(&self) -> bool {
+        !self.own_operators.is_empty() || !self.own_ne.is_empty() || !self.own_clone_from.is_empty() || self.own_order.iter().any(|t| !self.one_order.contains(t))
     }
 
     pub fn splits_order(&self, t: &str) -> bool {
-        self.own_order.contains(t) && !self.one_order.contains(t)
+        self.own_operators.contains(t) || self.own_order.contains(t) && !self.one_order.contains(t)
     }
 
     pub fn survey(&mut self, p: &Program) {
@@ -282,7 +314,7 @@ impl Gen {
             if of == "Iterator" && !is_lib_line(im.line) {
                 hints = hints || im.fns.iter().any(|f| f.name == "size_hint" && f.body.as_ref().map(|b| !just_looks(b)).unwrap_or(false));
             }
-            if of == "Ord" || of == "PartialOrd" {
+            if ["Ord", "PartialOrd", "PartialEq", "Clone"].contains(&of.as_str()) && !is_lib_line(im.line) {
                 self.note_order(&con_name(&im.self_ty), &of, &im.fns);
             }
             if im.trait_ty.as_ref().map(|t| con_name(t) == "Drop").unwrap_or(false) {
@@ -2351,10 +2383,11 @@ impl Gen {
             let r = self.cx.sigs[c.sig].rname.clone();
             if is_word(&r) {
                 let s = format!("{}.{}({})", atom(&x), self.name_ref(&c), y);
-                if ["<", ">", "<=", ">="].contains(&op) {
-                    return format!("Rust.holds?({}, :{})", s, op);
-                }
-                return if op == "!=" { format!("!{}", s) } else { s };
+                return match self.cx.sigs[c.sig].name.as_str() {
+                    "partial_cmp" => format!("Rust.holds?({}, :{})", s, op),
+                    "eq" if op == "!=" => format!("!{}", s),
+                    _ => s,
+                };
             }
             // Generic operators may get a word for a name in the end, so always use a dot then.
             if c.args.is_empty() {
@@ -2363,10 +2396,9 @@ impl Gen {
             }
             return format!("{}.{}({})", atom(&x), self.name_ref(&c), y);
         }
-        if ["<", ">", "<=", ">="].contains(&op) {
-            let t = self.ty(a);
-            self.check_order(&t, e.line);
-        }
+        let t = self.ty(a);
+        let ordered = ["<", ">", "<=", ">="].contains(&op) && self.holds_order(&t);
+        let differs = op == "!=" && self.holds_ne(&t);
         let x = self.rv(a);
         let y = if self.cx.is_pointer(&self.cx.types[a.id]) {
             self.coerced(b)
@@ -2381,7 +2413,13 @@ impl Gen {
             (_, "Cow") if is_comparison(e) => (x, format!("{}.v", atom(&y))),
             _ => (x, y),
         };
-        if (op == "==" || op == "!=") && self.nested_float(&self.ty(a)) {
+        if ordered {
+            return format!("Rust.ordered?({}, :{}, {})", x, op, y);
+        }
+        if differs {
+            return if con_name(&strip(&t)) == "VecDeque" { format!("!({} == {})", atom(&x), atom(&y)) } else { format!("Rust.ne({}, {})", x, y) };
+        }
+        if (op == "==" || op == "!=" && !self.own_ne.contains(&con_name(&strip(&t)))) && self.nested_float(&t) {
             // Ruby thinks an array holding NaN equals itself.
             return format!("{}Rust.eq({}, {})", if op == "!=" { "!" } else { "" }, x, y);
         }
@@ -4202,6 +4240,35 @@ impl Gen {
             }
             return format!("({})", self.arith(&op, recv, &args[0], &strip(&callee.self_ty)));
         }
+        if let ("max" | "min" | "clamp", true) = (sig.name.as_str(), sig.owner == "Any" || sig.owner == "cmp") {
+            // The type may have its own idea of this.
+            let (t, x, rest) = if sig.owner == "Any" { (callee.self_ty.clone(), recv, &args[..]) } else { (callee.args[0].clone(), args[0].as_str(), &args[1..]) };
+            if self.own_max.contains(&con_name(&t)) && matches!(t, Ty::Con(_, _)) {
+                if let Some(c) = self.cx.callee(&t, &sig.name, &Vec::new()) {
+                    return format!("{}.{}({})", atom(x), self.name_ref(&c), rest.join(", "));
+                }
+            }
+            if sig.name == "clamp" && self.has_order(&t) {
+                return format!("Rust.clamp({}, {})", x, rest.join(", "));
+            }
+        }
+        if sig.name == "clone_from" && !sig.user {
+            let t = strip(&callee.self_ty);
+            let found = if self.own_clone_from.contains(&con_name(&t)) { self.cx.callee(&t, "clone_from", &Vec::new()) } else { None };
+            if let Some(c) = found {
+                return if self.uses_me(&c) { format!("{}.v.{}({}, {})", atom(recv), self.name_ref(&c), recv, args[0]) } else { format!("{}.{}({})", atom(recv), self.name_ref(&c), args[0]) };
+            }
+            if self.compares_oddly(&t, &mut Vec::new(), &|g, n| g.own_clone_from.contains(n)) {
+                let deque = if ["VecDeque", "HashMap", "HashSet"].contains(&con_name(&t).as_str()) { ", true" } else { "" };
+                return if self.kind(&t) == Kind::InPlace { format!("Rust.refresh({}, {}{})", recv, args[0], deque) } else { format!("{}.v = Rust.refresh({}.v, {})", atom(recv), atom(recv), args[0]) };
+            }
+            if self.needs_drop(&t) {
+                return format!("Rust.{}({}, {}.deep_dup)", if self.kind(&t) == Kind::InPlace { "overwrite" } else { "reset" }, recv, atom(&args[0]));
+            }
+            if self.kind(&t) == Kind::InPlace {
+                return format!("{}.replace({}.deep_dup)", atom(recv), atom(&args[0]));
+            }
+        }
         let recv_ty = &con_name(&callee.self_ty);
         if self.cx.low && !sig.user && ["as_ptr", "as_ptr_range", "substr_range", "subslice_range", "element_offset"].contains(&sig.name.as_str()) {
             if sig.owner == "str" {
@@ -4502,6 +4569,11 @@ impl Gen {
             Some(f) if by != "nil" => self.is_loud(f, 0),
             _ => self.cx.callee(&strip(&item), "cmp", &Vec::new()).map(|c| self.is_loud_fn(c.sig, 0)).unwrap_or(false),
         };
+        let keyed = match args.last().map(|f| self.own_ty(f)) {
+            Some(Ty::Fn(_, key)) if by == ":key" => *key,
+            _ => item.clone(),
+        };
+        let loud = loud || by != ":cmp" && self.has_order(&keyed);
         let select = name.starts_with("select");
         if !loud && (name.starts_with("sort_by") || name == "sort" || by == "nil" && !select && self.ties_are_equal(&item)) {
             return None;
@@ -5129,15 +5201,49 @@ impl Gen {
     #[allow(clippy::too_many_arguments)]
     fn finish_method(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, res: &Res, sig: &Sig, r: &str, out: &Ty, wants_ref: bool, rname: &str) -> String {
         let recv_ty = self.cx.full(&res.recv);
-        let by_order = ["partial_cmp", "lt", "le", "gt", "ge", "max", "min", "clamp", "sort", "sort_unstable", "is_sorted", "sort_by_key", "sort_unstable_by_key", "sort_by_cached_key", "max_by_key", "min_by_key"];
-        if !self.own_order.is_empty() && by_order.contains(&name) {
-            let lists = ["Vec", "Iter", "Array", "VecDeque"].contains(&rname) && !["partial_cmp", "lt", "le", "gt", "ge"].contains(&name);
-            let t = match args.first().map(|a| self.own_ty(a)) {
-                Some(Ty::Fn(_, key)) => *key,
-                _ if lists => payload(&recv_ty)[0].clone(),
-                _ => recv_ty.clone(),
+        if !sig.user && ["lt", "le", "gt", "ge", "ne"].contains(&name) && sig.owner == "Any" {
+            let op = match name {
+                "lt" => "<",
+                "le" => "<=",
+                "gt" => ">",
+                "ge" => ">=",
+                _ => name,
             };
-            self.check_order(&t, e.line);
+            let with = strip(&self.own_ty(&args[0]));
+            if con_name(&with) != con_name(&strip(&recv_ty)) {
+                // The type can be compared with others, but left this operator to its trait.
+                if let Some(c) = self.cx.callee(&strip(&recv_ty), if name == "ne" { "eq" } else { "partial_cmp" }, &vec![with]) {
+                    let x = self.rv(&args[0]);
+                    let call = format!("{}.{}({})", atom(r), self.name_ref(&c), x);
+                    return if name == "ne" { format!("!{}", call) } else { format!("Rust.holds?({}, :{})", call, op) };
+                }
+            }
+            if name == "ne" && self.holds_ne(&recv_ty) {
+                let x = self.rv(&args[0]);
+                return format!("Rust.ne({}, {})", r, x);
+            }
+            if op != name && self.holds_order(&recv_ty) {
+                let x = self.rv(&args[0]);
+                return format!("Rust.ordered?({}, :{}, {})", r, op, x);
+            }
+        }
+        if name.starts_with("clone_from") && !sig.user && !self.own_clone_from.is_empty() && self.compares_oddly(&recv_ty, &mut Vec::new(), &|g, n| g.own_clone_from.contains(n)) {
+            let from = self.rv(&args[0]);
+            if name == "clone_from_slice" {
+                return format!("Rust.refresh_slice({}, {})", r, from);
+            }
+            return self.fill(sig, r, &res.callee, &vec![from], out);
+        }
+        if name == "max" || name == "min" {
+            // Of owned items, these ask the items themselves.
+            let item = payload(&recv_ty).first().cloned();
+            if let (Some(t @ Ty::Con(_, _)), "Iter") = (&item, sig.owner.as_str()) {
+                if self.own_max.contains(&con_name(t)) {
+                    if let Some(c) = self.cx.callee(t, name, &Vec::new()) {
+                        return format!("{}.reduce {{ |a, b| a.{}(b) }}", atom(r), self.name_ref(&c));
+                    }
+                }
+            }
         }
         let tidied = self.tidy(sig, args, &recv_ty);
         let tidier = tidied.as_ref().map(|t| format!("{}{}", atom(r), t)).unwrap_or(r.to_string());

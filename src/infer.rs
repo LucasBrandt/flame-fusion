@@ -388,8 +388,8 @@ pub fn op_trait(method: &str) -> &str {
         "bitxor_assign" => "BitXorAssign",
         "shl_assign" => "ShlAssign",
         "shr_assign" => "ShrAssign",
-        "eq" => "PartialEq",
-        "partial_cmp" => "PartialOrd",
+        "eq" | "ne" => "PartialEq",
+        "partial_cmp" | "lt" | "le" | "gt" | "ge" => "PartialOrd",
         "neg" => "Neg",
         "not" => "Not",
         "index" => "Index",
@@ -3858,7 +3858,16 @@ impl Cx {
         let sb = self.shallow(&strip(&rb));
         if ["==", "!=", "<", ">", "<=", ">="].contains(&op) {
             let cmp = if op == "==" || op == "!=" { "eq" } else { "partial_cmp" };
-            if let Some(c) = self.foreign_cmp(&ta, &tb, cmp) {
+            let own = match op {
+                "!=" => "ne",
+                "<" => "lt",
+                "<=" => "le",
+                ">" => "gt",
+                ">=" => "ge",
+                _ => cmp,
+            };
+            let own = if own == cmp { None } else { self.foreign_cmp(&ta, &tb, own) };
+            if let Some(c) = own.or_else(|| self.foreign_cmp(&ta, &tb, cmp)) {
                 self.calls.insert(e.id, c);
                 return con("bool");
             }
