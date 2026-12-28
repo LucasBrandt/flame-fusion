@@ -26,6 +26,7 @@ pub enum ControlFlow<B, C> { Continue(C), Break(B) }
 pub enum Entry<K, V> { Occupied(OccupiedEntry<K, V>), Vacant(VacantEntry<K, V>) }
 pub enum IntErrorKind { Empty, InvalidDigit, PosOverflow, NegOverflow, Zero }
 pub struct FmtError;
+pub struct NumBuffer<T>;
 pub enum Alignment { Left, Right, Center }
 pub enum FpCategory { Nan, Infinite, Zero, Subnormal, Normal }
 pub struct ManuallyDrop<T>(T);
@@ -196,6 +197,8 @@ impl Int {
     #[rb("($0 >> %1)")] fn unbounded_shr(self, n: u32) -> Self;
     #[rb("Rust.funnel_shl($0, $1, $2, :$S)")] fn funnel_shl(self, low: Self, n: u32) -> Self;
     #[rb("Rust.funnel_shr($0, $1, $2, :$S)")] fn funnel_shr(self, low: Self, n: u32) -> Self;
+    #[rb("Rust.funnel_shl($0, $1, $2, :$S)")] fn unchecked_funnel_shl(self, low: Self, n: u32) -> Self;
+    #[rb("Rust.funnel_shr($0, $1, $2, :$S)")] fn unchecked_funnel_shr(self, low: Self, n: u32) -> Self;
     #[rb("$0.next_power_of_two.$S")] fn next_power_of_two(self) -> Self;
     #[rb("$0.div_ceil($1)")] fn div_ceil(self, o: Self) -> Self;
     #[rb("($0.div_ceil($1) * %1).$S")] fn next_multiple_of(self, o: Self) -> Self;
@@ -215,6 +218,7 @@ impl Int {
     #[rb("Rust.from_bytes($1.reverse, :$S)")] fn from_be_bytes(b: <Self as Num>::Bytes) -> Self;
     #[rb("$0.as_$R")] fn cast_signed(self) -> <Self as Num>::Signed;
     #[rb("$0.as_$R")] fn cast_unsigned(self) -> <Self as Num>::Unsigned;
+    #[rb("$0.to_s")] fn format_into(self, b: &mut NumBuffer<Self>) -> &str;
     #[rb("$0.count_ones(:$S)")] fn count_ones(self) -> u32;
     #[rb("$0.count_zeros(:$S)")] fn count_zeros(self) -> u32;
     #[rb("$0.leading_zeros(:$S)")] fn leading_zeros(self) -> u32;
@@ -471,6 +475,8 @@ impl str {
     #[rb("$0.part_mut($1)")] fn get_mut(&mut self, r: Range<usize>) -> Option<&mut str>;
     #[rb("$0.part_mut($1).unwrap")] fn get_unchecked_mut(&mut self, r: Range<usize>) -> &mut str;
     #[rb("$0.byte_slice($1...$2)")] fn slice_unchecked(&self, a: usize, b: usize) -> &str;
+    #[rb("$0.slice_mut($1...$2)")] fn slice_mut_unchecked(&mut self, a: usize, b: usize) -> &mut str;
+    #[rb("Rust::Pieces.new($0.text_lines)")] fn lines_any(&self) -> Iter<&str>;
     fn split_at_mut(&mut self, i: usize) -> (&mut str, &mut str);
     #[rb("($0.is_char_boundary($1) ? Some[$0.split_at_mut($1)] : None)")] fn split_at_mut_checked(&mut self, i: usize) -> Option<(&mut str, &mut str)>;
     fn strip_circumfix(&self, p: Pattern, q: Pattern) -> Option<&str>;
@@ -2109,6 +2115,10 @@ impl DebugMap {
 impl Arguments {
     #[rb("$0.to_s.bytes")] fn as_bytes(&self) -> &Vec<u8>;
     #[rb("Rust.static_text($0)")] fn as_str(&self) -> Option<&str>;
+}
+
+impl<T> NumBuffer<T> {
+    #[rb("nil")] fn new() -> NumBuffer<T>;
 }
 
 impl fmt {

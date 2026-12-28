@@ -3297,6 +3297,9 @@ impl Cx {
                 return Some(if real == "f32" { con("f32") } else { con("f64") });
             }
         }
+        if real == "char" && name == "UNICODE_VERSION" {
+            return Some(tuple(vec![con("u8"), con("u8"), con("u8")]));
+        }
         if real == "char" && name.starts_with("MAX_LEN") {
             return Some(con("usize"));
         }
@@ -3459,6 +3462,14 @@ impl Cx {
                     Some(strip(&self.tagged(&args[0])))
                 };
                 return self.inst(any[0], recv, &p.gens);
+            }
+            if let ("AsciiExt", Some(a)) = (real.as_str(), args.first()) {
+                // The old trait whose methods the types have for themselves now.
+                let t = strip(&self.shallow(a));
+                let ids = self.lookup(&t, &last);
+                if !ids.is_empty() {
+                    return self.inst(ids[0], Some(t), &p.gens);
+                }
             }
             if real == "Iterator" || real == "IntoIterator" {
                 let ids = self.under("Iter", &last);

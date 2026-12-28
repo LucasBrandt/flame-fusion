@@ -57,6 +57,12 @@ Things worth knowing before you start:
 - All crates of a program share one namespace of full names. The program's own items keep short
   names; a dependency's start with its crate's name, and are compiled only if something uses them.
 - A `line` says which file it is in too: print it with `file_of` and `line_in_file`.
+- Everything `{}` and `{:?}` print goes through `Rust::Formatter` in the runtime, a port of core::fmt.
+  `write!` is a plain interpolated string unless the program could tell (`Gen::streams`: it has its
+  own `fmt::Write`, or makes a `fmt::Error`); then it is `Rust::Arguments[..]`, printed piece by piece.
+- `x.i32` checks a result. Programs that can read panic messages (`Gen::asks_panic`) get `x.i32_add`.
+- Ruby's Unicode tables are older than rustc's, and differ between Rubies. `dev/unicode` prints the
+  corrections kept in `runtime/rust.rb`; run it when rustc or the supported Rubies change.
 - Most missing std methods are one line in `std.rsi` plus, sometimes, a Ruby method. Look at the
   neighbours first. Only write the special case in `codegen.rs` if a template cannot say it.
 

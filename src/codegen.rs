@@ -3564,6 +3564,7 @@ impl Gen {
             }
         }
         match (real.as_str(), last.as_str()) {
+            ("char", "UNICODE_VERSION") => return "Tuple[18, 0, 0]".to_string(),
             ("char", "MAX_LEN_UTF8") => return "4".to_string(),
             ("char", "MAX_LEN_UTF16") => return "2".to_string(),
             ("char", "REPLACEMENT_CHARACTER") => return ":\"\u{FFFD}\"".to_string(),
