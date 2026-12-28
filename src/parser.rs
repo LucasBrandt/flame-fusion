@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use crate::ast::*;
 use crate::lexer::{lex, Tok, T};
+use crate::library::library_for;
 use crate::macros::Rule;
 use crate::modules::{group_end, Modules};
 
@@ -70,7 +71,9 @@ fn inline_mods(toks: Vec<Tok>, dir: &str) -> Vec<Tok> {
 
 pub fn parse_file(path: &str, std: &Parser) -> Parser {
     let dir = parent_dir(path);
-    let toks = inline_mods(lex(&read(path)), &dir);
+    let user = inline_mods(lex(&read(path)), &dir);
+    let mut toks = library_for(&user);
+    toks.extend(user);
     let mut p = Parser::over(toks, &dir, std.next_id);
     for s in &std.prog.structs {
         p.mods.taken.insert(s.name.clone());

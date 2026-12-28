@@ -310,6 +310,9 @@ fn capitalize(s: &str) -> String {
 
 // Rust type names that would clobber a Ruby class get a trailing underscore.
 pub fn type_name(canon: &str) -> String {
+    if canon.starts_with("std::") {
+        return format!("Rust::{}", type_name(&canon[5..]).trim_end_matches('_'));
+    }
     let flat = canon.replace("crate::", "");
     let parts: Vec<String> = flat.split("::").map(|p| p.split('_').map(|w| capitalize(w)).collect::<Vec<_>>().join("_")).collect();
     let name = parts.join("");

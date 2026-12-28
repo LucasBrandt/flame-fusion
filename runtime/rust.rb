@@ -134,7 +134,7 @@ module Rust
     def self.inherited(sub)
       super
       return if sub.name.nil?
-      sub.instance_variable_set(:@rust_name, sub.name)
+      sub.instance_variable_set(:@rust_name, sub.name.delete_prefix("Rust::"))
       sub.instance_variable_set(:@root, sub)
       sub.define_fields([], true)
     end
@@ -1520,6 +1520,7 @@ module Rust
       write_fmt(Rust.pad_to(s, @opts, "<"))
     end
 
+    def pad_whole(s) = write_fmt(Rust.pad_to(s, @opts, "<"))
     def fill_char = (@opts[:fill] || " ").to_sym
     def plus? = !!@opts[:plus]
     def minus? = !!@opts[:minus]
@@ -1614,44 +1615,6 @@ module Rust
       s = $stdin.read
       buf << s
       Ok[s.bytesize]
-    end
-  end
-
-  class Instant
-    include Comparable
-    attr_reader :at
-    def initialize(at = Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond)) = @at = at
-    def elapsed = Duration.new(Instant.new.at - @at)
-    def -(other) = other.is_a?(Instant) ? Duration.new(@at - other.at) : Instant.new(@at - other.ns)
-    def +(other) = Instant.new(@at + other.ns)
-    def <=>(other) = @at <=> other.at
-    def duration_since(o) = self - o
-  end
-
-  class Duration
-    include Comparable
-    attr_reader :ns
-    def initialize(ns) = @ns = ns
-    def as_secs_f64 = @ns / 1e9
-    def as_nanos = @ns
-    def as_micros = @ns / 1000
-    def as_millis = @ns / 1_000_000
-    def as_secs = @ns / 1_000_000_000
-    def subsec_nanos = @ns % 1_000_000_000
-    def subsec_millis = subsec_nanos / 1_000_000
-    def +(other) = Duration.new(@ns + other.ns)
-    def -(other) = @ns < other.ns ? raise(Panic, "overflow when subtracting durations") : Duration.new(@ns - other.ns)
-    def *(n) = Duration.new(@ns * n)
-    def /(n) = Duration.new(@ns / n)
-    def <=>(other) = @ns <=> other.ns
-    def hash = @ns.hash
-    def eql?(other) = self == other
-
-    def debug(_)
-      return "#{Rust.display(@ns / 1e9)}s" if @ns >= 1_000_000_000
-      return "#{Rust.display(@ns / 1e6)}ms" if @ns >= 1_000_000
-      return "#{Rust.display(@ns / 1e3)}µs" if @ns >= 1000
-      "#{@ns}ns"
     end
   end
 
@@ -1952,8 +1915,8 @@ module Rust
       Err[x == :late ? TryRecvError::Empty : TryRecvError::Disconnected]
     end
 
-    def recv_timeout(d)
-      x = @c.recv(d.ns / 1e9)
+    def recv_timeout(ns)
+      x = @c.recv(Rational(ns, 1_000_000_000))
       return Ok[x[0]] if x.is_a?(Array)
       Err[x == :late ? RecvTimeoutError::Timeout : RecvTimeoutError::Disconnected]
     end
@@ -2265,12 +2228,6 @@ module Rust
         end
         cx = Fiber[:rust_cx] = Fiber.yield(:pending)
       end
-    end
-
-    def sleep(d)
-      $stdout.flush if false
-      Kernel.sleep(d.ns / 1e9)
-      nil
     end
 
     LOCALS = {}.compare_by_identity

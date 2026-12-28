@@ -536,7 +536,7 @@ impl Cx {
         match t {
             Ty::Ref(_) => true,
             Ty::Con(n, args) => {
-                if is_int(n) || is_float(n) || ["bool", "char", "()", "ThreadId", "Instant", "Duration"].contains(&n.as_str()) {
+                if is_int(n) || is_float(n) || ["bool", "char", "()", "ThreadId"].contains(&n.as_str()) {
                     return true;
                 }
                 match n.as_str() {
@@ -2367,6 +2367,23 @@ impl Cx {
             }
             return con("bool");
         }
+        // `3 * duration`: which integer (or float) the literal is depends on who can multiply one.
+        if let (Ty::Var(v), Ty::Con(n, _)) = (&sa, &sb) {
+            let owners: &[&str] = match self.kinds[*v] {
+                'i' if self.is_user(n) => &["i32", "i64", "u32", "u64", "usize", "u8", "u16", "i8", "i16", "i128", "u128", "isize"],
+                'f' if self.is_user(n) => &["f64", "f32"],
+                _ => &[],
+            };
+            for owner in owners {
+                let ids = self.under(owner, op_method(op));
+                if let Some(id) = ids.into_iter().find(|i| self.matches(&strip(&self.sigs[*i].params[0]), &sb, &mut HashMap::new())) {
+                    self.unify(&sa, &con(owner));
+                    let i = self.inst(id, Some(con(owner)), &Vec::new());
+                    self.calls.insert(e.id, i.callee);
+                    return i.ret;
+                }
+            }
+        }
         for s in [&ra, &sa] {
             let ids: Vec<usize> = self.lookup(s, op_method(op)).into_iter().filter(|i| self.sigs[*i].user).collect();
             if ids.is_empty() {
@@ -2385,10 +2402,7 @@ impl Cx {
         if na == "str" || na == "String" {
             return con("String");
         }
-        if na == "HashSet" || na == "BTreeSet" || na == "Instant" || na == "Duration" {
-            if na == "Instant" && con_name(&sb) == "Instant" {
-                return con("Duration");
-            }
+        if na == "HashSet" || na == "BTreeSet" {
             return sa;
         }
         if op != "<<" && op != ">>" {
@@ -2503,9 +2517,6 @@ impl Cx {
         }
         if real == "char" && (name == "MAX" || name == "MIN") {
             return Some(con("char"));
-        }
-        if real == "Duration" && (name == "ZERO" || name == "MAX") {
-            return Some(con("Duration"));
         }
         let (key, t) = self.const_home(owner, name)?;
         // An associated constant's type may mention its owner's parameters.

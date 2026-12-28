@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use crate::ast::*;
 use crate::infer::*;
+use crate::library::{is_lib, is_lib_line, is_plain};
 use crate::names::*;
 use crate::program::{ConstJob, Instance, TypeUse, VTable};
 
@@ -49,6 +50,7 @@ pub struct Gen {
     pub core_traits: HashSet<String>,
     pub members: HashSet<String>, // every method and field name in the program
     pub split: HashSet<String>,
+    pub lib_types: HashSet<String>, // which of std's own types and traits the program ends up using
     pub globals: HashSet<String>,
     pub recursive: bool,
     asks_capacity: bool,
@@ -159,36 +161,39 @@ impl Gen {
     // ---- whole-program facts ----
 
     pub fn survey(&mut self, p: &Program) {
-        let mut bodies: Vec<(String, Block)> = Vec::new();
-        let mut drops = false;
+        let mut bodies: Vec<(String, Block, usize)> = Vec::new();
+        let empty = Block { stmts: Vec::new(), tail: None };
         for f in &p.fns {
-            bodies.push((f.name.clone(), f.body.clone().unwrap_or(Block { stmts: Vec::new(), tail: None })));
+            bodies.push((f.name.clone(), f.body.clone().unwrap_or(empty.clone()), f.line));
         }
+        let mut droppers = Vec::new();
         for im in &p.impls {
             if im.trait_ty.as_ref().map(|t| con_name(t) == "Drop").unwrap_or(false) {
-                drops = true;
+                droppers.push(con_name(&im.self_ty));
             }
             for f in &im.fns {
-                bodies.push((f.name.clone(), f.body.clone().unwrap()));
+                bodies.push((f.name.clone(), f.body.clone().unwrap_or(empty.clone()), f.line));
             }
         }
         for t in &p.traits {
             for f in &t.fns {
                 if let Some(b) = &f.body {
-                    bodies.push((f.name.clone(), b.clone()));
+                    bodies.push((f.name.clone(), b.clone(), f.line));
                 }
             }
         }
-        let mut counts = false;
-        let mut channel = false;
         let mut calls: HashMap<String, HashSet<String>> = HashMap::new();
-        for (name, b) in &bodies {
+        let mut words: HashSet<String> = HashSet::new();
+        let mut todo = Vec::new();
+        for (name, b, line) in bodies {
             let mut seen: HashSet<String> = HashSet::new();
-            walk_block(b, &mut |e| match &e.kind {
+            let mut types: HashSet<String> = HashSet::new();
+            walk_block(&b, &mut |e| match &e.kind {
                 ExprKind::Method(_, m, _, _) => {
                     seen.insert(m.clone());
                 }
-                ExprKind::Path(path) => {
+                ExprKind::Path(path) | ExprKind::Struct(path, _, _) => {
+                    types.extend(path.canon.iter().filter(|s| is_lib(s)).cloned());
                     seen.insert(path.canon[path.canon.len() - 1].clone());
                 }
                 ExprKind::Call(f, _) => {
@@ -202,13 +207,33 @@ impl Gen {
                 }
                 _ => {}
             });
-            for w in ["strong_count", "weak_count", "downgrade", "upgrade", "try_unwrap", "make_mut", "get_mut", "into_inner"] {
-                counts = counts || seen.contains(w);
-            }
-            channel = channel || seen.contains("channel") || seen.contains("sync_channel");
-            calls.entry(name.clone()).or_insert_with(HashSet::new).extend(seen);
+            todo.push((name, is_lib_line(line), seen, types));
         }
-        self.counts = counts && bodies.iter().any(|(n, _)| calls[n].contains("downgrade") || calls[n].contains("strong_count") || calls[n].contains("try_unwrap") || calls[n].contains("make_mut") || calls[n].contains("get_mut") || calls[n].contains("into_inner"));
+        // std's own functions only count once something could call them.
+        let mut mine: HashSet<String> = HashSet::new();
+        loop {
+            let mut later = Vec::new();
+            let before = todo.len();
+            for (name, lib, seen, types) in todo {
+                if lib && !words.contains(&name) {
+                    later.push((name, lib, seen, types));
+                    continue;
+                }
+                if !lib {
+                    mine.insert(name.clone());
+                }
+                words.extend(seen.iter().cloned());
+                words.extend(types);
+                calls.entry(name).or_insert_with(HashSet::new).extend(seen);
+            }
+            todo = later;
+            if todo.len() == before {
+                break;
+            }
+        }
+        let drops = droppers.iter().any(|d| !is_lib(d) || words.contains(d));
+        let channel = words.contains("channel") || words.contains("sync_channel");
+        self.counts = ["downgrade", "strong_count", "try_unwrap", "make_mut", "get_mut", "into_inner"].iter().any(|w| words.contains(*w));
         self.asks_capacity = calls.values().any(|seen| seen.contains("capacity"));
         self.any_drop = drops || self.counts || channel;
         let guards = ["borrow", "borrow_mut", "try_borrow", "try_borrow_mut", "lock", "try_lock", "read", "write", "wait"];
@@ -229,7 +254,7 @@ impl Gen {
             }
         }
         // Anything that can reach itself may go deep; Ruby's default stack is far smaller than Rust's.
-        for start in calls.keys() {
+        for start in &mine {
             let mut todo = vec![start.clone()];
             let mut seen: HashSet<String> = HashSet::new();
             while let Some(n) = todo.pop() {
@@ -484,8 +509,8 @@ impl Gen {
         match t {
             Ty::Ref(_) => Kind::Value, // `*r = &other` points r elsewhere
             Ty::Con(n, _) => match n.as_str() {
-                "bool" | "char" | "()" | "Rc" | "Weak" | "Duration" | "Instant" | "ThreadId" | "Range" | "Waker" => Kind::Value,
-                _ => if is_int(n) || is_float(n) || self.cx.enums.contains_key(n) { Kind::Value } else { Kind::InPlace },
+                "bool" | "char" | "()" | "Rc" | "Weak" | "ThreadId" | "Range" | "Waker" => Kind::Value,
+                _ => if is_int(n) || is_float(n) || is_plain(n) || self.cx.enums.contains_key(n) { Kind::Value } else { Kind::InPlace },
             },
             _ => Kind::Value,
         }
@@ -528,7 +553,7 @@ impl Gen {
                 "tuple" => args.iter().all(|a| self.cx.is_copy(a)),
                 "Option" => self.is_copy_object(&args[0]),
                 _ => match self.cx.structs.get(n) {
-                    Some(s) => !s.fields.is_empty() && self.cx.is_copy(t),
+                    Some(s) => !s.fields.is_empty() && !is_plain(n) && self.cx.is_copy(t),
                     None => false,
                 },
             },
@@ -550,7 +575,6 @@ impl Gen {
                 "BTreeMap" | "BTreeSet" | "BinaryHeap" | "DefaultHasher" => format!("Rust::{}.new", n),
                 "Option" => "None".to_string(),
                 "()" => "nil".to_string(),
-                "Duration" => "Rust::Duration.new(0)".to_string(),
                 "Rc" => format!("Rust::Rc.new({})", self.default_of(&args[0])),
                 "RefCell" | "Cell" | "Mutex" | "RwLock" => format!("Rust::{}.new({})", n, self.default_of(&args[0])),
                 "Array" => {
@@ -2649,7 +2673,6 @@ impl Gen {
         match (real.as_str(), last.as_str()) {
             ("char", "MIN") => return ":\"\\0\"".to_string(),
             ("char", "MAX") => return ":\"\\u{10FFFF}\"".to_string(),
-            ("Duration", "ZERO") => return "Rust::Duration.new(0)".to_string(),
             _ => {}
         }
         if let Some((key, _)) = self.cx.const_home(&owner, &last) {
@@ -2722,7 +2745,24 @@ impl Gen {
         self.path_const(e, p)
     }
 
+    // A template that makes one of std's own types needs its class to be there.
+    fn note_types(&mut self, t: &Ty) {
+        match t {
+            Ty::Ref(x) | Ty::RefMut(x) => self.note_types(x),
+            Ty::Con(n, args) => {
+                for a in args {
+                    self.note_types(a);
+                }
+                if is_lib(n) && self.cx.is_user(n) {
+                    self.class_ref(t);
+                }
+            }
+            _ => {}
+        }
+    }
+
     fn fill(&mut self, sig: &Sig, recv: &str, recv_ty: &str, args: &Vec<String>, ret: &Ty) -> String {
+        self.note_types(ret);
         // f32 borrows f64's methods and rounds the answer.
         let single = sig.owner == "Float" && recv_ty == "f32";
         let recv = if single { format!("{}.to_f", atom(recv)) } else { recv.to_string() };

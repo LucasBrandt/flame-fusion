@@ -14,6 +14,7 @@ use std::collections::{HashMap, HashSet};
 use crate::ast::*;
 use crate::codegen::{Gen, Kind};
 use crate::infer::*;
+use crate::library::{is_lib, is_lib_line};
 use crate::names::*;
 
 #[derive(Clone, Debug)]
@@ -71,6 +72,7 @@ impl Gen {
         let none = Vec::new();
         for f in &p.fns {
             self.cx.open(&none, &unit());
+            let user = user && (f.rb.is_empty() || !is_lib_line(f.line));
             let id = self.cx.add_sig(f, "", "", &none, user, false);
             // Inside a class, `total()` would find a method or field called `total` first.
             let name = free_ident(&f.name);
@@ -109,6 +111,7 @@ impl Gen {
                 self.cx.add_impl(im, &trait_name, &self_ty, user);
             }
             for f in &im.fns {
+                let user = user && (f.rb.is_empty() || !is_lib_line(f.line));
                 let id = self.cx.add_sig(f, &owner, &trait_name, &im.generics, user, false);
                 if user {
                     self.name_method(id, f, &owner, &trait_name, im);
@@ -296,6 +299,9 @@ impl Gen {
         if !self.cx.is_user(&name) {
             return core_class(&name);
         }
+        if is_lib(&name) && self.lib_types.insert(name.clone()) && args.is_empty() {
+            self.touch(t);
+        }
         if args.is_empty() {
             return type_name(&name);
         }
@@ -397,7 +403,7 @@ impl Gen {
         // Everything that is not generic gets compiled whether or not it is used.
         let mut roots = Vec::new();
         for (id, s) in self.cx.sigs.iter().enumerate() {
-            if s.user && s.generics.is_empty() && !s.in_trait && s.has_body {
+            if s.user && s.generics.is_empty() && !s.in_trait && s.has_body && !is_lib_line(self.cx.defs[id].line) {
                 roots.push(Callee { sig: id, args: Vec::new(), self_ty: s.self_ty.clone() });
             }
         }
@@ -408,19 +414,19 @@ impl Gen {
         for s in &user.structs {
             let head = self.struct_head(s);
             heads.insert(s.name.clone(), head);
-            if s.generics.is_empty() {
+            if s.generics.is_empty() && !is_lib(&s.name) {
                 self.touch(&con(&s.name));
             }
         }
         for e in &user.enums {
             let head = self.enum_head(e);
             heads.insert(e.name.clone(), head);
-            if e.generics.is_empty() {
+            if e.generics.is_empty() && !is_lib(&e.name) {
                 self.touch(&con(&e.name));
             }
         }
         self.drain();
-        for c in &user.consts {
+        for c in user.consts.iter().filter(|c| !is_lib_line(c.line)) {
             self.const_ref(&c.name, None);
         }
         self.drain();
@@ -670,9 +676,16 @@ impl Gen {
             }
             let same = self.instances.iter().enumerate().all(|(j, y)| y.callee.sig != x.callee.sig || (done[j] == done[i] && y.name == x.base));
             shared.insert(i, same);
+            let home = &self.cx.sigs[x.callee.sig].owner;
+            if same && is_lib(home) {
+                self.lib_types.insert(home.clone());
+            }
         }
         let mut out: Vec<String> = Vec::new();
         for t in &user.traits {
+            if is_lib(&t.name) && !self.lib_types.contains(&t.name) {
+                continue;
+            }
             let mut parts = Vec::new();
             for s in &t.supers {
                 if self.cx.is_user_trait(&con_name(s)) {
@@ -689,7 +702,7 @@ impl Gen {
                 }
                 if !text.is_empty() {
                     parts.push(text);
-                } else if f.body.is_none() {
+                } else if f.body.is_none() && !is_lib(&t.name) {
                     parts.push(format!("# fn {} is required", f.name));
                 }
             }
@@ -698,7 +711,7 @@ impl Gen {
         }
         let mut types: Vec<String> = user.structs.iter().map(|s| s.name.clone()).collect();
         types.extend(user.enums.iter().map(|e| e.name.clone()));
-        for name in &types {
+        for name in types.iter().filter(|n| !is_lib(n) || self.lib_types.contains(*n)) {
             out.push(self.class_text(name, &heads[name], user, &done, &shared));
         }
         out.extend(self.core_classes(user, &done, &shared));
@@ -711,7 +724,7 @@ impl Gen {
         }
         let mut consts = Vec::new();
         let mut seen = HashSet::new();
-        let mut keys: Vec<String> = user.consts.iter().map(|c| c.name.clone()).collect();
+        let mut keys: Vec<String> = user.consts.iter().filter(|c| !is_lib_line(c.line)).map(|c| c.name.clone()).collect();
         let mut rest: Vec<String> = self.const_text.keys().cloned().collect();
         rest.sort();
         keys.extend(rest);
@@ -740,7 +753,8 @@ impl Gen {
             if let Some(t) = &im.trait_ty {
                 let name = con_name(t);
                 let line = format!("include {}", type_name(&name));
-                if self.cx.is_user_trait(&name) && is_mine(&im.self_ty) && !out.contains(&line) {
+                let wanted = !is_lib(&name) || self.lib_types.contains(&name);
+                if wanted && self.cx.is_user_trait(&name) && is_mine(&im.self_ty) && !out.contains(&line) {
                     out.push(line);
                 }
             }
@@ -836,7 +850,7 @@ impl Gen {
             Some(i) => s.name[i + 2..].to_string(),
             None => s.name.clone(),
         };
-        let head = if type_name(&s.name) == raw { head } else { format!("{}\n  named_in_rust \"{}\"", head, raw) };
+        let head = if type_name(&s.name).trim_start_matches("Rust::") == raw { head } else { format!("{}\n  named_in_rust \"{}\"", head, raw) };
         match written_names(&s.fields) {
             Some(names) => format!("{}\n  debug_names {}", head, names),
             None => head,

@@ -3,6 +3,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::lexer::{Tok, T};
+use crate::library::is_lib;
 
 #[derive(Clone, Debug, Default)]
 pub struct Module {
@@ -85,8 +86,15 @@ impl Modules {
             return c.clone();
         }
         let mut canon = name.to_string();
-        if self.taken.contains(&canon) {
-            let path = &self.list[m].path;
+        let path = &self.list[m].path;
+        if is_lib(path) {
+            // `std::Duration` for types, unless std has two of them; full paths for the rest.
+            let is_type = name.starts_with(|c: char| c.is_uppercase()) && name.contains(|c: char| c.is_lowercase());
+            canon = format!("std::{}", name);
+            if !is_type || self.std.contains(name) || self.taken.contains(&canon) {
+                canon = format!("{}::{}", path, name);
+            }
+        } else if self.taken.contains(&canon) {
             if !path.is_empty() {
                 canon = format!("{}::{}", path, name);
             } else if self.std.contains(name) {
@@ -292,7 +300,11 @@ impl Modules {
         let mut exact = false;
         while i < segs.len() {
             match segs[i].as_str() {
-                "std" | "core" | "alloc" if i == 0 && segs.len() > 1 => return Some(segs[1..].to_vec()),
+                "std" | "core" | "alloc" if i == 0 && segs.len() > 1 => {
+                    let rest = segs[1..].to_vec();
+                    let own = self.list[0].children.get("std").and_then(|s| self.find(*s, &rest, depth + 1));
+                    return Some(own.unwrap_or(rest));
+                }
                 "crate" => k = 0,
                 "self" => k = self.home(k),
                 "super" => {
@@ -371,6 +383,7 @@ impl Modules {
         for (i, s) in path.iter().enumerate() {
             match s.as_str() {
                 "crate" => k = 0,
+                "std" | "core" | "alloc" if i == 0 => k = *self.list[0].children.get("std")?,
                 "self" => {}
                 "super" => k = self.list[k].parent,
                 _ => {

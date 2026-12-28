@@ -280,7 +280,7 @@ pub fn unit() -> Ty {
 
 pub fn die(line: usize, msg: &str) -> ! {
     eprintln!("error: {}", msg);
-    eprintln!("  --> line {}", line);
+    eprintln!("  --> {}", crate::library::place(line));
     std::process::exit(1)
 }
 

@@ -3,6 +3,7 @@ mod ast;
 mod codegen;
 mod infer;
 mod lexer;
+mod library;
 mod macros;
 mod modules;
 mod names;

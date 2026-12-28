@@ -1050,7 +1050,6 @@ impl Builder {
 impl thread {
     #[rb("Ok[4]")] fn available_parallelism() -> Result<usize, io::Error>;    #[rb("Rust::JoinHandle.new")] fn spawn<T, F: Fn() -> T>(f: F) -> JoinHandle<T>;
     #[rb("Rust::Scope.run")] fn scope<R, F: Fn(&Scope) -> R>(f: F) -> R;
-    #[rb("Rust.sleep($1)")] fn sleep(d: Duration);
     #[rb("Rust::Thread")] fn current() -> Thread;
     #[rb("::Thread.pass")] fn yield_now();
     #[rb("$!.nil?.!")] fn panicking() -> bool;
@@ -1089,7 +1088,6 @@ impl<T> SyncSender<T> {
 impl<T> Receiver<T> {
     fn recv(&self) -> Result<T, RecvError>;
     fn try_recv(&self) -> Result<T, TryRecvError>;
-    fn recv_timeout(&self, d: Duration) -> Result<T, RecvTimeoutError>;
     fn iter(&self) -> Iter<T>;
     fn try_iter(&self) -> Iter<T>;
     #[rb("$0.iter")] fn into_iter(self) -> Iter<T>;
@@ -1298,24 +1296,4 @@ impl Stdout {
     #[rb("$0.write_all($1)")] fn write_all(&mut self, b: &Vec<u8>) -> Result<(), io::Error>;
     #[rb("$0")] fn lock(self) -> Stdout;
     fn flush(&mut self) -> Result<(), io::Error>;
-}
-
-impl Instant {
-    #[rb("Rust::Instant.new")] fn now() -> Instant;
-    fn elapsed(&self) -> Duration;
-}
-
-impl Duration {
-    fn as_secs_f64(&self) -> f64;
-    fn as_millis(&self) -> u128;
-    fn as_micros(&self) -> u128;
-    fn as_nanos(&self) -> u128;
-    fn as_secs(&self) -> u64;
-    fn subsec_nanos(&self) -> u32;
-    fn subsec_millis(&self) -> u32;
-    #[rb("Rust::Duration.new($1 * 1_000_000_000)")] fn from_secs(n: u64) -> Duration;
-    #[rb("Rust::Duration.new($1 * 1_000_000)")] fn from_millis(n: u64) -> Duration;
-    #[rb("Rust::Duration.new($1 * 1000)")] fn from_micros(n: u64) -> Duration;
-    #[rb("Rust::Duration.new($1)")] fn from_nanos(n: u64) -> Duration;
-    #[rb("Rust::Duration.new(($1 * 1e9).round)")] fn from_secs_f64(n: f64) -> Duration;
 }
