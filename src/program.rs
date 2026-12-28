@@ -101,9 +101,11 @@ impl Gen {
             let written = con_name(&im.self_ty);
             self.cx.open(&im.generics, &unit());
             let pseudo = ["Int", "UInt", "Float", "Any", "PtrTo"].contains(&written.as_str()) && !user;
+            // Functions of Box itself; its methods are those of what is in it.
+            let of_box = is_mark(&im.self_ty, "Box") && !user;
             let self_ty = if pseudo { Ty::Param("Self".to_string()) } else { self.cx.lower(&im.self_ty) };
             self.cx.open(&im.generics, &self_ty);
-            let owner = if pseudo { written } else { owner_key(&self_ty) };
+            let owner = if of_box { "Box".to_string() } else if pseudo { written } else { owner_key(&self_ty) };
             if self_ty == Ty::Param("!".to_string()) {
                 die(im.line, "cannot implement a trait for `!`: it has no values, and Ruby has no class for that");
             }
@@ -152,6 +154,9 @@ impl Gen {
             self.cx.consts.insert(c.name.clone(), ty);
             if let Some(v) = &c.value {
                 self.cx.const_vals.insert(c.name.clone(), v.clone());
+            }
+            if c.is_static {
+                self.statics.insert(c.name.clone());
             }
             if c.is_mut {
                 self.globals.insert(c.name.clone());
@@ -408,7 +413,16 @@ impl Gen {
             "str" | "String" if trait_name == "Error" => "StringError".to_string(),
             shown => shown.to_string(),
         };
-        self.vtables.push(VTable { slots, tag, force: trait_name == "Any" || trait_name == "Error", is_error: trait_name == "Error" });
+        // Somebody asks how big the thing behind a trait object is.
+        let sized = self.placed.contains("dyn");
+        if sized {
+            let ty = self.type_ref(t);
+            let line = format!("BEHIND[\"{}\"] = {}", tag, &ty[9..]);
+            if !self.type_defs.contains(&line) {
+                self.type_defs.push(line);
+            }
+        }
+        self.vtables.push(VTable { slots, tag, force: trait_name == "Any" || sized || trait_name == "Error", is_error: trait_name == "Error" });
         self.vtable_keys.insert(key, self.vtables.len() - 1);
         self.vtables.len() - 1
     }
@@ -812,6 +826,10 @@ impl Gen {
                 out.push(done[i].clone());
             }
         }
+        if !self.type_defs.is_empty() {
+            let defs: Vec<String> = self.type_defs.iter().map(|d| self.resolve(d, usize::MAX)).collect();
+            out.push(format!("module Rust::T\n{}\nend", indent(&defs.join("\n"))));
+        }
         let mut consts = Vec::new();
         let mut seen = HashSet::new();
         let mut keys: Vec<String> = user.consts.iter().filter(|c| !self.foreign.contains(&c.name)).map(|c| c.name.clone()).collect();
@@ -946,6 +964,9 @@ impl Gen {
     }
 
     fn struct_head(&mut self, s: &StructDef) -> String {
+        if s.is_union {
+            return format!("class {} < Rust::Union", type_name(&s.name));
+        }
         let names: Vec<String> = s.fields.iter().map(|f| format!(":{}", ident(&f.name))).collect();
         let macro_name = if s.shape == Shape::Named { "fields" } else { "tuple_fields" };
         let head = format!("class {} < Rust::Struct\n  {} {}", type_name(&s.name), macro_name, names.join(", "));

@@ -1,0 +1,50 @@
+Reordered     16   8  16
+InOrder       24   8  32
+Packed         7   1   8
+CacheLine     64  64 128
+Meters         8   8  16
+Shape         24   8  24
+Tree          16   8  24
+ListNode<u8>  16   8  24
+ListNode<S>   32   8  32
+Fieldless      1   1   1
+Wide           4   4   4
+Byte           8   4   8
+Void           0   1   0
+Bits           8   4  12
+bool           1   1   1
+char           4   4   4
+u128          16  16  32
+()             0   1   1
+&u8            8   8   8
+&str          16   8  16
+&[u16]        16   8  16
+&Vec           8   8   8
+[u16; 3]       6   2   8
+Box<i32>       8   8   8
+Box<[i32]>    16   8  16
+Box<dyn>      16   8  16
+Box<dyn Fn>   16   8  16
+fn             8   8   8
+*const u8      8   8  16
+Rc             8   8   8
+Arc<str>      16   8  16
+Vec           24   8  24
+String        24   8  24
+VecDeque      32   8  32
+HashMap       48   8  48
+BTreeMap      24   8  32
+Cell<bool>     1   1   2
+RefCell<u8>   16   8  24
+nested         1   1   1
+Result        24   8  24
+tuple          8   4  12
+0 8 16
+0 1 5
+0 10
+25
+4
+57
+24 6 20 4
+16 8 4
+8 32

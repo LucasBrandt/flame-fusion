@@ -459,6 +459,9 @@ impl Modules {
         if !["std", "core", "alloc"].contains(&segs[0].as_str()) {
             return None;
         }
+        if self.main + 1 >= self.crates.len() {
+            return None; // std.rsi itself
+        }
         // The parts of std that are written in Rust are a crate too, the one after the program.
         let own = self.crates[self.main + 1].root;
         if segs.len() == 1 {

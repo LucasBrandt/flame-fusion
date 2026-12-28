@@ -1,0 +1,85 @@
+#!/usr/bin/env ruby
+# Makes up types, asks rustc and Verneuil for their size, alignment and field offsets, and compares.
+#
+#   dev/layouts [count [seed]]
+require "fileutils"
+require "open3"
+
+ROOT = File.expand_path("..", __dir__)
+WORK = File.join(ROOT, "target/layouts")
+FileUtils.mkdir_p(WORK)
+COUNT = (ARGV[0] || 300).to_i
+SEED = (ARGV[1] || 1).to_i
+RNG = Random.new(SEED)
+
+LEAVES = %w[u8 u8 u8 i8 u16 i16 u32 i32 u64 i64 usize u128 f32 f64 bool bool bool char char () String Vec<u8> Vec<u32> &'static\ str
+  &'static\ u8 Box<u32> Box<str> Rc<u8> Rc<[u8]> Arc<u32> Box<dyn\ Fn()> fn() *const\ u8 *mut\ [u8] *const\ str Ordering Duration
+  std::cell::Cell<bool> RefCell<u8> RefCell<u64> Box<dyn\ Debug> &'static\ [u8] HashMap<u8,u8> BTreeMap<u8,u8> VecDeque<u8>
+  NonNull<u8> NonNull<[u8]> MaybeUninit<bool> ManuallyDrop<bool> PhantomData<u64> Never NonZeroU8 NonZeroU32 AtomicBool
+  AtomicU64 std::sync::Mutex<u8> std::sync::Weak<u8> std::ops::Range<u16> std::cell::OnceCell<u8> std::sync::OnceLock<u32>]
+
+def pick(list) = list[RNG.rand(list.size)]
+
+def type(names, depth = 0)
+  case depth > 2 ? RNG.rand(7) : RNG.rand(16)
+  when 0..6 then pick(LEAVES)
+  when 7, 8 then names.empty? ? pick(LEAVES) : pick(names)
+  when 9, 10, 11 then "Option<#{type(names, depth + 1)}>"
+  when 12 then "[#{type(names, depth + 1)}; #{RNG.rand(7)}]"
+  when 13 then "(#{Array.new(RNG.rand(2..4)) { type(names, depth + 1) }.join(", ")})"
+  when 14 then "Result<#{type(names, depth + 1)}, #{type(names, depth + 1)}>"
+  else "G<#{type(names, depth + 1)}>"
+  end
+end
+
+defs, checks, names = [], [], []
+show = ->(label, t) { "println!(\"#{label} {} {}\", size_of::<#{t}>(), align_of::<#{t}>());" }
+COUNT.times do |i|
+  name = "T#{i}"
+  fields = ->(max) { Array.new(RNG.rand(0..max)) { type(names.last(30)) } }
+  case RNG.rand(10)
+  when 0..4
+    repr = ["", "", "", "", "#[repr(C)]", "#[repr(align(16))]", "#[repr(C, align(8))]"][RNG.rand(7)]
+    fs = fields.(6)
+    defs << "#{repr}\nstruct #{name} { #{fs.each_with_index.map { |t, k| "f#{k}: #{t}" }.join(", ")} }"
+    checks.concat(fs.each_index.map { |k| "println!(\"#{name}.f#{k} {}\", offset_of!(#{name}, f#{k}));" })
+  when 5..8
+    repr = ["", "", "", "", "", "#[repr(u8)]", "#[repr(C)]", "#[repr(i16)]"][RNG.rand(8)]
+    n = RNG.rand(repr.empty? ? 0..5 : 1..5)
+    defs << "#{repr}\nenum #{name} { #{Array.new(n) { |k| RNG.rand(3) == 0 ? "V#{k}" : "V#{k}(#{fields.(3).join(", ")})" }.join(", ")} }"
+  else
+    n = RNG.rand(1..5)
+    discr = pick([0, 0, 0, 250, 70_000, -3])
+    defs << "enum #{name} { #{Array.new(n) { |k| k == 0 && discr != 0 ? "V0 = #{discr}" : "V#{k}" }.join(", ")} }"
+  end
+  names << name
+  checks << show.(name, name) << show.("Option<#{name}>", "Option<#{name}>")
+end
+LEAVES.uniq.each { |t| checks << show.(t.inspect[1..-2], t) << show.("Option #{t.inspect[1..-2]}", "Option<#{t}>") }
+
+source = <<~RUST
+  #![allow(dead_code, unused_imports)]
+  use std::{cell::RefCell, cmp::Ordering, collections::*, fmt::Debug, marker::PhantomData, mem::*, num::*, ptr::NonNull, rc::Rc, sync::atomic::*, sync::Arc, time::Duration};
+  enum Never {}
+  struct G<T> { a: u8, t: T, b: Option<T> }
+  #{defs.join("\n")}
+  fn main() {
+  #{checks.join("\n")}
+  }
+RUST
+path = File.join(WORK, "types_#{SEED}")
+File.write("#{path}.rs", source)
+out, ok = Open3.capture2e("rustc", "--edition", "2021", "-A", "warnings", "-o", path, "#{path}.rs")
+abort out.lines.grep(/^error/).first(5).join unless ok.success?
+want = `#{path}`.lines
+out, ok = Open3.capture2e(File.join(ROOT, "target/debug/verneuil"), "#{path}.rs", "-o", "#{path}.rb")
+abort out.lines.first(5).join unless ok.success?
+got = `ruby #{path}.rb`.lines
+bad = want.zip(got).reject { |a, b| a == b }
+bad.first(12).each do |a, b|
+  puts "rustc #{a.chomp}   verneuil #{b.to_s[/\S+ \S+$/]}"
+  name = a[/T\d+/]
+  puts "    #{source[/^(#\[.*\n)?.*\b#{name} \{.*/].tr("\n", " ")}" if name
+end
+puts "#{want.size} facts, #{bad.size} wrong"
+exit bad.empty?

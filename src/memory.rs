@@ -1,0 +1,403 @@
+// Pointers, for programs that look at memory (`cx.low`): which Ruby describes a type's layout,
+// and which Ruby points at a place. runtime/memory.rb is the other half.
+use crate::ast::*;
+use crate::codegen::{Gen, Kind};
+use crate::infer::*;
+use crate::layout::Layout;
+use crate::names::*;
+
+fn pointee(t: &Ty) -> Option<Ty> {
+    match t {
+        Ty::Con(n, args) if n == "*ptr" => Some(args[0].clone()),
+        Ty::Ref(x) | Ty::RefMut(x) => Some(*x.clone()),
+        _ => None,
+    }
+}
+
+impl Gen {
+    pub fn exact_ty(&self, e: &Expr) -> Ty {
+        self.cx.exact(&self.cx.types[e.id])
+    }
+
+    // Do references to this type have to be cells, because somebody compares or prints addresses?
+    pub fn is_placed(&self, t: &Ty) -> bool {
+        self.cx.low && self.kind(t) == Kind::Value && self.placed.contains(&show(&peel(t)))
+    }
+
+    // Says so. The compiler starts over with this known.
+    pub fn place_type(&mut self, t: &Ty) {
+        if self.kind(t) == Kind::Value {
+            self.wants_placed.insert(show(&peel(t)));
+        }
+    }
+
+    // ---- layouts ----
+
+    // The Ruby constant describing how `t` lies in memory. Defines it if this is the first use.
+    pub fn type_ref(&mut self, t: &Ty) -> String {
+        self.type_const(t, false)
+    }
+
+    // `later`: something being defined points at this, so it cannot come first.
+    fn type_const(&mut self, t: &Ty, later: bool) -> String {
+        let shown = show(t);
+        if let Some(name) = self.type_names.get(&shown) {
+            return format!("Rust::T::{}", name);
+        }
+        let simple = match shown.as_str() {
+            "()" => "Unit".to_string(),
+            "bool" | "char" | "str" | "f32" | "f64" => capital(&shown),
+            _ => if is_int(&shown) { capital(&shown) } else { String::new() },
+        };
+        if !simple.is_empty() {
+            return format!("Rust::T::{}", simple);
+        }
+        let words = shown.replace("*mut", "Ptr").replace("&mut", "Mut").replace('&', "Ref ").replace('[', "Slice ").replace("()", "Unit");
+        let mut name = capital(&words.replace("crate::", ""));
+        let builtin = ["U8", "I8", "U16", "I16", "U32", "I32", "U64", "I64", "Usize", "Isize", "F32", "F64", "U128", "I128", "Bool", "Char", "Unit", "Str"];
+        let base = name.clone();
+        let mut n = 2;
+        while builtin.contains(&name.as_str()) || self.type_names.values().any(|x| *x == name) {
+            name = format!("{}{}", base, n);
+            n += 1;
+        }
+        self.type_names.insert(shown.clone(), name.clone());
+        if later {
+            self.type_queue.push(t.clone());
+        } else {
+            self.define_type(t);
+        }
+        format!("Rust::T::{}", name)
+    }
+
+    fn define_type(&mut self, t: &Ty) {
+        let shown = show(t);
+        let outermost = self.type_queue.is_empty();
+        let mark = self.type_queue.len();
+        self.type_queue.push(unit());
+        let text = self.describe(t, &shown);
+        self.type_defs.push(format!("{} = {}", self.type_names[&shown], text));
+        self.type_queue.remove(mark);
+        while outermost && !self.type_queue.is_empty() {
+            let next = self.type_queue.remove(0);
+            self.define_type(&next);
+        }
+    }
+
+    fn describe(&mut self, t: &Ty, shown: &str) -> String {
+        let layout = self.layout_of(t).ok();
+        let (size, align) = match &layout {
+            Some(l) => (l.size.to_string(), l.align),
+            None => ("nil".to_string(), 8),
+        };
+        let cell = if self.kind(t) == Kind::Value { ", cell: true" } else { "" };
+        let wide = if size == "16" { ", 16" } else { "" };
+        match t {
+            Ty::Ref(x) | Ty::RefMut(x) => {
+                let by_cell = self.kind(&peel(x)) == Kind::Value;
+                if let Ty::Ref(_) = t {
+                    self.place_type(x);
+                }
+                let to = self.type_const(x, true);
+                return format!("ref(\"{}\"{}{}) {{ {} }}", shown, wide, if by_cell { ", cell: true" } else { "" }, to);
+            }
+            Ty::Fn(_, _) => return format!("code(\"{}\")", shown),
+            _ => {}
+        }
+        let (n, args) = match t {
+            Ty::Con(n, _) if n.starts_with("std::") => return format!("opaque(\"{}\", {}, {}{})", shown, size, align, cell),
+            Ty::Con(n, args) => (n.clone(), args.clone()),
+            _ => return format!("opaque(\"{}\", {}, {}{})", shown, size, align, cell),
+        };
+        if n.starts_with("Atomic") && !self.cx.is_user(&n) {
+            let inner = if n == "AtomicPtr" { con1("*ptr", args[0].clone()) } else { con(&n[6..].to_lowercase()) };
+            let inner = self.type_ref(&inner);
+            return format!("wrap(\"{}\", {}, Rust::Atomic)", shown, inner);
+        }
+        if n.starts_with("dyn ") || n == "dynfn" {
+            return format!("dyn(\"{}\")", shown);
+        }
+        match n.as_str() {
+            "*ptr" | "NonNull" => return format!("ptr(\"{}\"{}) {{ {} }}", shown, wide, self.type_const(&args[0], true)),
+            "Box" => {
+                let by_cell = self.kind(&peel(&args[0])) == Kind::Value;
+                return format!("box(\"{}\"{}{}) {{ {} }}", shown, wide, if by_cell { ", cell: true" } else { "" }, self.type_const(&args[0], true));
+            }
+            "Rc" | "Weak" => return format!("{}(\"{}\"{}) {{ {} }}", n.to_lowercase(), shown, wide, self.type_const(&args[0], true)),
+            "Vec" if is_slice(t) => return format!("slice(\"{}\", {})", shown, self.type_ref(&args[0])),
+            "Array" => return format!("array(\"{}\", {}, {})", shown, self.type_ref(&args[0]), &con_name(&args[1])[1..]),
+            "Cell" | "UnsafeCell" | "ManuallyDrop" => {
+                let class = if n == "ManuallyDrop" { "ManuallyDrop" } else { "Cell" };
+                return format!("wrap(\"{}\", {}, Rust::{})", shown, self.type_ref(&args[0]), class);
+            }
+            "MaybeUninit" => return format!("raw(\"{}\", {}, {}, Rust::MaybeUninit)", shown, size, align),
+            "PhantomData" => return format!("struct(\"{}\", 0, 1, Rust::PhantomData)", shown),
+            "Ordering" => {
+                return format!("enum(\"{}\", 1, 1, [0, 1], [255, Rust::Ordering::Less], [0, Rust::Ordering::Equal], [1, Rust::Ordering::Greater])", shown);
+            }
+            _ => {}
+        }
+        let layout = match layout {
+            Some(l) => l,
+            None => return format!("opaque(\"{}\", nil, 8{})", shown, cell),
+        };
+        if n == "tuple" || n == "Range" {
+            let args = if n == "Range" { vec![args[0].clone(), args[0].clone()] } else { args };
+            let mut items = Vec::new();
+            for (at, x) in layout.offsets.iter().zip(&args) {
+                items.push(format!(", [{}, {}]", at, self.type_ref(x)));
+            }
+            return format!("{}(\"{}\", {}, {}{})", n.to_lowercase(), shown, size, align, items.join(""));
+        }
+        if let Some(s) = self.cx.structs.get(&n).cloned() {
+            if s.is_union {
+                return format!("raw(\"{}\", {}, {}, {})", shown, size, align, self.class_ref(t));
+            }
+            if self.cx.is_user(&n) || n == "Reverse" || n == "Wrapping" {
+                let types = self.fields_of(&s.generics, &args, &s.fields);
+                let class = if self.cx.is_user(&n) { self.class_ref(t) } else { format!("Rust::{}", n) };
+                return format!("struct(\"{}\", {}, {}, {}{})", shown, size, align, class, self.pieces(&layout, &types, &s.fields));
+            }
+        } else if let Some(e) = self.cx.enums.get(&n).cloned() {
+            let tag = match layout.tag {
+                Some((at, size)) => format!("[{}, {}]", at, size),
+                None => "nil".to_string(),
+            };
+            let mut variants = Vec::new();
+            for (i, v) in e.variants.iter().enumerate() {
+                let types = self.fields_of(&e.generics, &args, &v.fields);
+                let number = match &layout.tags[i] {
+                    Some(k) => k.to_string(),
+                    None => "nil".to_string(),
+                };
+                let class = self.ctor_name(t, &v.name, true);
+                variants.push(format!(", [{}, {}{}]", number, class, self.pieces(&layout.variants[i], &types, &v.fields)));
+            }
+            return format!("enum(\"{}\", {}, {}, {}{})", shown, size, align, tag, variants.join(""));
+        }
+        format!("opaque(\"{}\", {}, {}{})", shown, size, align, cell)
+    }
+
+    fn pieces(&mut self, layout: &Layout, types: &[Ty], fields: &[FieldDef]) -> String {
+        let mut out = String::new();
+        for (i, t) in types.iter().enumerate() {
+            out.push_str(&format!(", [{}, {}, :{}]", layout.offsets[i], self.type_ref(t), ident(&fields[i].name)));
+        }
+        out
+    }
+
+    // ---- places ----
+
+    // A Ptr to a place: `&raw mut e`.
+    pub fn place(&mut self, e: &Expr, is_mut: bool) -> String {
+        let t = self.exact_ty(e);
+        let ty = self.type_ref(&t);
+        // A Box is a pointer of its own, even where the thing in it stands for both.
+        let boxed = is_box(&t);
+        let by_cell = boxed || self.kind(&t) == Kind::Value;
+        match &e.kind {
+            ExprKind::Path(p) => {
+                let n = self.expr(e);
+                if n == "me" || n == "self" || !by_cell {
+                    return format!("Rust::Ptr.of({}, {})", n, ty);
+                }
+                if p.segs.len() == 1 && self.name_of(&p.segs[0]).is_some() {
+                    return self.local_place(&n, "at", &ty);
+                }
+                if n.starts_with('$') {
+                    return format!("Rust::Ptr.global(:{}, {}, -> {{ {} }}, ->(new) {{ {} = new }})", n, ty, n, n);
+                }
+                if self.is_static(p) {
+                    return format!("Rust::Ptr.global(:{}, {}, -> {{ {} }}, nil)", n, ty, n);
+                }
+                format!("Rust::Ptr.temp({}, {})", ty, n)
+            }
+            ExprKind::Field(base, name) => {
+                let owner = self.owner_place(base, e.id, is_mut);
+                let from = match self.cx.chains.get(&e.id) {
+                    Some(c) => self.cx.exact(&c[c.len() - 1]),
+                    None => return format!("Rust::Ptr.of({}, {})", self.expr(e), ty),
+                };
+                match self.field_place(&unbox(&from), name) {
+                    Some((at, _)) => format!("{}.field({}, {})", owner, at, ty),
+                    None => {
+                        // The layout is unknown, but the object is there to point into.
+                        let s = self.base(base, e.id);
+                        let key = if name.starts_with('_') { name[1..].to_string() } else { format!(":{}", ident(name)) };
+                        if by_cell { format!("Rust::Ptr.of({}.ref_at({}), {})", atom(&s), key, ty) } else { format!("Rust::Ptr.of({}, {})", self.expr(e), ty) }
+                    }
+                }
+            }
+            ExprKind::Index(base, i) if self.cx.calls.get(&e.id).is_none() => {
+                let owner = con_name(&self.chain_end(e.id));
+                if ["Vec", "Array"].contains(&owner.as_str()) {
+                    let s = self.base(base, e.id);
+                    let k = self.rv(i);
+                    if con_name(&self.ty(i)) == "Range" {
+                        return format!("Rust::Ptr.of({}.slice_mut({}), {})", atom(&s), strip_parens(&k), ty);
+                    }
+                    if owner == "Array" {
+                        let from = self.cx.exact(&self.cx.chains[&e.id][self.cx.chains[&e.id].len() - 1]);
+                        let whole = self.type_ref(&unbox(&from));
+                        return format!("Rust.element({}, {}, {}, {})", s, k, ty, whole);
+                    }
+                    return format!("Rust.element({}, {}, {})", s, k, ty);
+                }
+                if by_cell && owner != "str" && owner != "String" {
+                    let s = self.base(base, e.id);
+                    let k = self.rv(i);
+                    return format!("Rust::Ptr.of({}.ref_at({}), {})", atom(&s), k, ty);
+                }
+                format!("Rust::Ptr.of({}, {})", self.expr(e), ty)
+            }
+            ExprKind::Index(base, i) if is_mut && by_cell => {
+                let s = self.base(base, e.id);
+                format!("Rust::Ptr.of({}, {})", self.index_mut(e, &s, i), ty)
+            }
+            ExprKind::Index(_, _) => format!("Rust::Ptr.of({}, {})", self.expr(e), ty),
+            ExprKind::Unary(op, inner) if op == "*" => self.target(inner, &t, &ty, is_mut),
+            _ => {
+                let s = self.hold(e);
+                format!("Rust::Ptr.temp({}, {})", ty, s)
+            }
+        }
+    }
+
+    // Two references to one variable have to agree, so the variable gets one Ptr, on demand.
+    fn local_place(&mut self, n: &str, what: &str, ty: &str) -> String {
+        let at = format!("{}_{}", n.trim_end_matches(['?', '!']), what);
+        self.pin(n, &at);
+        format!("({} ||= Rust::Ptr.local({}, -> {{ {} }}, ->(new) {{ {} = new }}))", at, ty, n, n)
+    }
+
+    // What dereferencing `inner` leads to.
+    fn target(&mut self, inner: &Expr, t: &Ty, ty: &str, is_mut: bool) -> String {
+        let from = self.exact_ty(inner);
+        if let Some(to) = pointee(&from) {
+            let s = self.hold(inner);
+            if is_con(&from, "*ptr") {
+                return s;
+            }
+            if let Ty::Ref(_) = &from {
+                self.place_type(&to);
+            }
+            return format!("Rust::Ptr.of({}, {})", s, ty);
+        }
+        if is_box(&from) {
+            if self.kind(t) == Kind::InPlace {
+                let s = self.hold(inner);
+                return format!("Rust::Ptr.of({}, {})", s, ty);
+            }
+            if let ExprKind::Path(p) = &inner.kind {
+                if p.segs.len() == 1 && self.name_of(&p.segs[0]).is_some() {
+                    let n = self.expr(inner);
+                    return self.local_place(&n, "box", ty);
+                }
+            }
+            return format!("Rust.box_ptr({}, {})", self.place(inner, is_mut), ty);
+        }
+        if con_name(&from) == "Rc" {
+            let s = self.hold(inner);
+            return format!("Rust.rc_ptr({}, {})", s, ty);
+        }
+        let s = self.hold(inner);
+        if con_name(&from) == "Guard" {
+            return format!("Rust::Ptr.of({}, {})", if self.kind(t) == Kind::InPlace { format!("{}.v", atom(&s)) } else { s }, ty);
+        }
+        if con_name(&from) == "ManuallyDrop" {
+            let at = if self.kind(t) == Kind::InPlace { "v" } else { "ref_at(0)" };
+            return format!("Rust::Ptr.of({}.{}, {})", atom(&s), at, ty);
+        }
+        let s = match self.cx.callee(&peel(&from), "deref_mut", &Vec::new()) {
+            Some(c) if is_mut && self.kind(t) == Kind::Value => format!("{}.{}", atom(&s), self.name_ref(&c)),
+            _ => self.step(s, &peel(&from)),
+        };
+        format!("Rust::Ptr.of({}, {})", s, ty)
+    }
+
+    // The place of whatever `.field` is a field of, after auto-deref.
+    fn owner_place(&mut self, base: &Expr, at: usize, is_mut: bool) -> String {
+        let chain = self.cx.chains[&at].clone();
+        if chain.len() == 1 && self.is_place(base) && !is_box(&self.exact_ty(base)) {
+            return self.place(base, is_mut);
+        }
+        let end = self.cx.exact(&chain[chain.len() - 1]);
+        let ty = self.type_ref(&unbox(&end));
+        let s = self.base(base, at);
+        format!("Rust::Ptr.of({}, {})", s, ty)
+    }
+
+    // Any expression that is a reference or a pointer, as a pointer to `to`.
+    pub fn pointer_to(&mut self, e: &Expr, to: &Ty) -> String {
+        let from = self.exact_ty(e);
+        if let ExprKind::Ref(is_mut, x) = &e.kind {
+            let have = self.exact_ty(x);
+            let s = self.place(x, *is_mut);
+            return self.retype(s, &have, to);
+        }
+        let s = self.expr(e);
+        if is_con(&from, "*ptr") {
+            return self.retype(s, &pointee(&from).unwrap(), to);
+        }
+        if let Some(x) = pointee(&from) {
+            if let Ty::Ref(_) = &from {
+                self.place_type(&x);
+            }
+            let ty = self.type_ref(&x);
+            return self.retype(format!("Rust::Ptr.of({}, {})", s, ty), &x, to);
+        }
+        let ty = self.type_ref(to);
+        if is_int(&con_name(&from)) {
+            return format!("Rust::Ptr.at({}, {})", s, ty);
+        }
+        if let Ty::Fn(_, _) = &from {
+            return format!("Rust::Ptr.code({}, {})", s, ty);
+        }
+        die(e.line, &format!("cannot make a pointer out of `{}`", show(&from)))
+    }
+
+    // The same address, looked at as another type.
+    pub fn retype(&mut self, s: String, from: &Ty, to: &Ty) -> String {
+        if show(from) == show(to) {
+            return s;
+        }
+        let ty = self.type_ref(to);
+        if is_slice(to) && is_con(from, "Array") {
+            if let Ty::Con(_, args) = from {
+                return format!("{}.slice_of({}, {})", s, &con_name(&args[1])[1..], ty);
+            }
+        }
+        let name = con_name(to);
+        if name.starts_with("dyn ") && !con_name(from).starts_with("dyn ") {
+            let have = self.type_ref(from);
+            let k = self.vtable(&peel(from), &name[4..]);
+            return format!("{}.unsize({}, {}) {{ |x| \u{5}{}\u{6}x\u{7} }}", s, ty, have, k);
+        }
+        format!("{}.cast({})", s, ty)
+    }
+}
+
+fn is_box(t: &Ty) -> bool {
+    is_mark(t, "Box")
+}
+
+fn unbox(t: &Ty) -> Ty {
+    match t {
+        Ty::Con(n, args) if n == "Box" => unbox(&args[0]),
+        Ty::Ref(x) | Ty::RefMut(x) => unbox(x),
+        other => other.clone(),
+    }
+}
+
+// `u8` to `U8`, `list node u8` to `ListNodeU8`.
+fn capital(s: &str) -> String {
+    let mut out = String::new();
+    for word in s.split(|c: char| !c.is_alphanumeric()) {
+        let mut chars = word.chars();
+        if let Some(c) = chars.next() {
+            out.push_str(&c.to_uppercase().to_string());
+            out.push_str(chars.as_str());
+        }
+    }
+    out
+}

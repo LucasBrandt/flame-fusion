@@ -1,0 +1,1036 @@
+# Memory, for programs that look at it: raw pointers, layouts, unions, allocation. Values stay
+# ordinary Ruby objects. What Verneuil adds is, for each type a pointer can point at, a
+# description of its layout (Rust::T), and for each thing pointed at, a Mem: something with an
+# address, holding typed values at byte offsets. Reading through the type that was written gives
+# the very same object; reading through another one goes by way of the bytes.
+module Rust
+  class Unsupported < NotImplementedError; end
+
+  # ---- layouts ----
+
+  # A type as memory sees it. `parts` are the pieces that lie inside a value: [offset, type, key].
+  class Type
+    attr_reader :name, :align
+
+    def initialize(name, size, align) = (@name, @size, @align = name, size, align)
+    def size = @size || unknown("the size of `#{@name}` is not known")
+    def sized? = !@size.nil?
+    def least = @size || 0
+    def most = @size || Float::INFINITY
+    def deep_dup = self
+    def in_place? = false
+    def handle? = false
+    def unknown(why) = raise(Unsupported, "#{why}: it depends on internals Verneuil does not model")
+    def parts(_value) = []
+    def same?(other) = equal?(other) || (@name == other.name && self.class == other.class)
+    # A bitwise copy, for ptr::read: the pieces inside get a new home, whatever they point at does not.
+    def copy(v) = v
+    # A finer place inside this one that covers `size` bytes at `off`, as [cell, type, rest].
+    def inside(cell, off, size)
+      v = cell.v
+      parts(v).each do |at, type, key|
+        return [sub(v, key), type, off - at] if off >= at && off + size <= at + type.size && (type.size > 0 || size == 0)
+      end
+      nil
+    end
+
+    def sub(value, key) = FieldRef.new(value, key)
+    def bytes(v)
+      out = Array.new(size, 0)
+      parts(v).each { |at, type, key| out[at, type.size] = type.bytes(sub(v, key).v) }
+      out
+    end
+
+    def inspect = "#<layout #{@name}>"
+  end
+
+  class ScalarType < Type
+    def initialize(name, size, code) = (super(name, size, size); @code = code)
+    def bytes(v) = [v].pack(@code).bytes
+    def build(mem, at) = mem.bytes(at, size).pack("C*").unpack1(@code)
+  end
+
+  class BigType < Type
+    def bytes(v) = Array.new(size) { |i| (v >> (8 * i)) & 0xff }
+    def build(mem, at)
+      n = mem.bytes(at, size).each_with_index.sum { |b, i| b << (8 * i) }
+      @name == "i128" ? n.as_i128 : n
+    end
+  end
+
+  class SingleType < Type
+    def bytes(v) = [v.to_f].pack("e").bytes
+    def build(mem, at) = F32.new(mem.bytes(at, 4).pack("C*").unpack1("e"))
+  end
+
+  class BoolType < Type
+    def bytes(v) = [v ? 1 : 0]
+    def build(mem, at) = mem.bytes(at, 1)[0] != 0
+  end
+
+  class CharType < Type
+    def bytes(v) = [v.ord].pack("L<").bytes
+    def build(mem, at) = [mem.bytes(at, 4).pack("C*").unpack1("L<")].pack("U").to_sym
+  end
+
+  class UnitType < Type
+    def bytes(_) = []
+    def build(_, _) = nil
+  end
+
+  # Things Ruby has no way to take apart: they can be moved around whole, and that is all.
+  class OpaqueType < Type
+    def initialize(name, size, align, cell: false) = (super(name, size, align); @cell = cell)
+    def in_place? = !@cell
+
+    # The copy stands for the same allocation, so it has the same address.
+    def copy(v)
+      return v unless v.is_a?(Array) || v.is_a?(::String) || v.is_a?(Hash) || v.is_a?(Set) || v.is_a?(BTreeMap) || v.is_a?(BTreeSet)
+      copy = v.dup
+      mem = v.instance_variable_get(:@buffer)
+      copy.instance_variable_set(:@buffer, mem.twin(copy)) if mem && mem.owner.equal?(v)
+      copy
+    end
+
+    def bytes(_) = unknown("cannot look at the bytes of `#{@name}`")
+    def build(_, _) = raise(Unsupported, "these bytes were not written as a `#{@name}`, and cannot be read as one")
+  end
+
+  # Pointers of every kind. What stands for them differs: a raw pointer is a Ptr, a reference is
+  # the thing itself or a cell, a Box is its contents, an Rc is an Rc. All go by way of Ptr.
+  class HandleType < Type
+    attr_reader :kind
+
+    def initialize(name, size, kind, by_cell, &to) = (super(name, size, 8); @kind, @by_cell, @to = kind, by_cell, to)
+    def handle? = true
+    def to = @to.()
+
+    def pointer(v)
+      case @kind
+      when :ptr then v
+      when :rc then Ptr.new(Mem.of_rc(v), 0, to)
+      when :weak then v.rc ? Ptr.new(Mem.of_rc(v.rc), 0, to) : Ptr.new(nil, 2**64 - 1, to)
+      when :fn then Ptr.new(Mem.of_code(v), 0, to)
+      when :box then @by_cell ? Ptr.new(Mem.alloc(to.size, to.align, to => v), 0, to) : Ptr.of(v, to)
+      else Ptr.of(v, to)
+      end
+    end
+
+    def from(p)
+      case @kind
+      when :ptr then p.cast(to)
+      when :rc then p.owner
+      when :weak then p.mem ? Weak.new(p.owner) : Weak.new(nil)
+      when :fn then p.code
+      when :box then p.cast(to).v
+      else @by_cell ? p.cast(to) : p.cast(to).v
+      end
+    end
+
+    def bytes(v)
+      p = pointer(v)
+      out = [p.addr].pack("Q<").bytes
+      out += [p.extra].pack("Q<").bytes if size == 16
+      out
+    end
+
+    def build(mem, at)
+      word = mem.bytes(at, size).pack("C*").unpack("Q<*")
+      p = Ptr.at(word[0], to)
+      p = Ptr.new(p.mem, p.at, p.type, word[1]) if size == 16
+      from(p)
+    end
+  end
+
+  class ArrayType < Type
+    attr_reader :item, :count
+
+    def initialize(name, item, count) = (super(name, item.sized? ? item.size * count : nil, item.align); @item, @count = item, count)
+    def in_place? = true
+    def parts(v) = Array.new(v.size) { |i| [i * @item.size, @item, i] }
+    def sub(v, i) = v.is_a?(Slice) && @item.in_place? ? Cell.new(v[i]) : v.ref_at(i)
+    def copy(v) = Array.new(v.size) { |i| @item.copy(v[i]) }
+    def inside(cell, off, size)
+      return if @item.size == 0
+      i, rest = off.divmod(@item.size)
+      [sub(cell.v, i), @item, rest] if rest + size <= @item.size && i < cell.v.size
+    end
+
+    # `count` items from here on, as an array.
+    def window(list, off, count)
+      return if @item.size == 0 || off % @item.size != 0
+      at = off / @item.size
+      return if at + count > list.size
+      Window.new(at == 0 && list.size == count ? list : Slice.new(list, at, count))
+    end
+
+    # Patches some bytes, wherever the items' borders are.
+    def patch(list, off, bytes)
+      each = @item.size
+      from, to = off / each, (off + bytes.size - 1) / each
+      all = (from..to).flat_map { |i| @item.bytes(sub(list, i).v || 0) }
+      all[off - from * each, bytes.size] = bytes
+      (from..to).each { |i| sub(list, i).v = @item.build(Bytes.new(all), (i - from) * each) }
+    end
+
+    def bytes(v) = v.to_a.flat_map { |x| @item.bytes(x) }
+    def build(mem, at) = Array.new(@count) { |i| mem.load(at + i * @item.size, @item) }
+  end
+
+  class TupleType < Type
+    def initialize(name, size, align, *items) = (super(name, size, align); @items = items)
+    def in_place? = true
+    def parts(_) = @items.each_with_index.map { |(at, type), i| [at, type, i] }
+    def sub(v, i) = v.ref_at(i)
+    def copy(v) = Tuple.new(@items.each_with_index.map { |(_, type), i| type.copy(v[i]) })
+    def build(mem, at) = Tuple.new(@items.map { |off, type| mem.load(at + off, type) })
+  end
+
+  class StructType < Type
+    def initialize(name, size, align, klass, *fields)
+      super(name, size, align)
+      @klass, @fields = klass, fields.map { |at, type, key| [at, type, :"@#{key}"] }
+    end
+
+    def in_place? = true
+    def parts(_) = @fields
+    def copy(v) = fill { |_, type, key| type.copy(v.instance_variable_get(key)) }
+    def build(mem, at) = fill { |off, type, _| mem.load(at + off, type) }
+    def fill
+      v = @klass.is_a?(Proc) ? @klass.call : @klass.allocate
+      @fields.each { |f| v.instance_variable_set(f[2], yield(f)) }
+      v
+    end
+  end
+
+  # Ruby's ranges never change: writing to an end makes a new one.
+  class RangeType < Type
+    ENDS = [[:begin, :with_start], [:end, :with_end]].freeze
+    def initialize(name, size, align, *ends) = (super(name, size, align); @ends = ends)
+    def bytes(v) = @ends.zip(ENDS).each_with_object(Array.new(size, 0)) { |((at, type), (get, _)), out| out[at, type.size] = type.bytes(v.public_send(get)) }
+    def build(mem, at) = Range.new(*@ends.map { |off, type| mem.load(at + off, type) }, true)
+    def inside(cell, off, size)
+      @ends.zip(ENDS).each do |(at, type), (get, set)|
+        return [Ref.new(-> { cell.v.public_send(get) }, ->(x) { cell.v = cell.v.public_send(set, x) }), type, off - at] if off >= at && off + size <= at + type.size
+      end
+      nil
+    end
+  end
+
+  # `tag` is [offset, size]. Each variant has its number there, or nil for the one that keeps
+  # the others in its niche.
+  class EnumType < Type
+    def initialize(name, size, align, tag, *variants) = (super(name, size, align); @tag, @variants = tag, variants)
+    def variant(v) = @variants.find { |_, unit, _| unit.is_a?(::Class) ? v.is_a?(unit) : unit === v || unit.equal?(v) }
+    def parts(v) = variant(v)[2..].map { |at, type, key| [at, type, :"@#{key}"] }
+    def handle? = false
+
+    def copy(v)
+      return v if parts(v).empty?
+      v.dup.tap { |c| parts(v).each { |_, type, key| c.instance_variable_set(key, type.copy(v.instance_variable_get(key))) } }
+    end
+
+    def bytes(v)
+      out = super
+      number = variant(v)[0]
+      @tag[1].times { |i| out[@tag[0] + i] = (number >> (8 * i)) & 0xff } if number
+      out
+    end
+
+    def build(mem, at)
+      number = @tag && mem.bytes(at + @tag[0], @tag[1]).each_with_index.sum { |b, i| b << (8 * i) }
+      found = @variants.find { |n, *| n == number && !n.nil? } || @variants.find { |n, *| n.nil? }
+      raise Unsupported, "these bytes are not a valid `#{@name}`" unless found
+      _, make, *fields = found
+      return make unless make.is_a?(::Class)
+      v = make.allocate
+      fields.each { |off, type, key| v.instance_variable_set(:"@#{key}", mem.load(at + off, type)) }
+      v
+    end
+  end
+
+  # Unions and MaybeUninit: values that are memory themselves.
+  class RawType < Type
+    def initialize(name, size, align, klass) = (super(name, size, align); @klass = klass)
+    def in_place? = true
+    def raw? = true
+    def bytes(v) = v.memory.bytes(0, size)
+    def copy(v) = v.deep_dup
+    def build(mem, at) = wrap(mem.slice(at, size, align))
+    def wrap(mem) = @klass.allocate.adopt(mem, self)
+  end
+
+  # Cell, UnsafeCell and ManuallyDrop: one thing in a box Ruby needs and Rust does not.
+  class WrapType < Type
+    def initialize(name, inner, klass) = (super(name, inner.sized? ? inner.size : nil, inner.align); @inner, @klass = inner, klass)
+    def in_place? = true
+    def parts(_) = [[0, @inner, @klass == ManuallyDrop ? :@_0 : :@v]]
+    def copy(v) = wrap(@inner.copy(v.instance_variable_get(parts(v)[0][2])))
+    def build(mem, at) = wrap(mem.load(at, @inner))
+    def wrap(x) = @klass == ManuallyDrop ? ManuallyDrop[x] : @klass.new(x)
+  end
+
+  # What a pointer to a slice or a str points at.
+  class SliceType < Type
+    attr_reader :item
+
+    def initialize(name, item) = (super(name, nil, item.align); @item = item)
+    def in_place? = true
+    def size = @item.size
+    def str? = false
+  end
+
+  class StrType < SliceType
+    def str? = true
+  end
+
+  # Trait objects: the pointer remembers the real type.
+  class DynType < Type
+    def in_place? = true
+    def size = unknown("the size behind a `#{@name}`")
+  end
+
+  # The layouts of a program's own types are added to these.
+  module T
+    { U8: "C", I8: "c", U16: "S<", I16: "s<", U32: "L<", I32: "l<", U64: "Q<", I64: "q<", Usize: "Q<", Isize: "q<", F64: "E" }.each do |name, code|
+      const_set(name, ScalarType.new(name.to_s.downcase, [0].pack(code).bytesize, code))
+    end
+    U128 = BigType.new("u128", 16, 16)
+    I128 = BigType.new("i128", 16, 16)
+    F32 = SingleType.new("f32", 4, 4)
+    Bool = BoolType.new("bool", 1, 1)
+    Char = CharType.new("char", 4, 4)
+    Unit = UnitType.new("()", 0, 1)
+    Str = StrType.new("str", U8)
+    BEHIND = {} # what the trait objects of this program are made of, by name
+
+    class << self
+      def struct(...) = StructType.new(...)
+      def range(...) = RangeType.new(...)
+      def tuple(...) = TupleType.new(...)
+      def enum(...) = EnumType.new(...)
+      def array(...) = ArrayType.new(...)
+      def slice(...) = SliceType.new(...)
+      def dyn(name) = DynType.new(name, nil, 8)
+      def opaque(...) = OpaqueType.new(...)
+      def raw(...) = RawType.new(...)
+      def wrap(...) = WrapType.new(...)
+      def ptr(name, size = 8, &) = HandleType.new(name, size, :ptr, true, &)
+      def ref(name, size = 8, cell: false, &) = HandleType.new(name, size, :ref, cell, &)
+      def box(name, size = 8, cell: false, &) = HandleType.new(name, size, :box, cell, &)
+      def rc(name, size = 8, &) = HandleType.new(name, size, :rc, false, &)
+      def weak(name, size = 8, &) = HandleType.new(name, size, :weak, false, &)
+      def code(name) = HandleType.new(name, 8, :fn, false) { Unit }
+    end
+  end
+
+  # ---- memory ----
+
+  # A cell for something that can only be changed in place.
+  class Window < Cell; end
+
+  # A stretch of memory: `slots` maps offsets to [type, cell]. Heap memory starts out empty and
+  # takes whatever is written. Memory that belongs to a variable or an object has one slot, whose
+  # cell is the variable itself.
+  class Mem
+    attr_reader :size, :align, :slots, :owner
+    attr_accessor :home, :code, :rc
+
+    def initialize(size, align, owner = nil)
+      @size, @align, @owner, @slots = size, align, owner, {}
+    end
+
+    def deep_dup = self
+    def inspect = "#<memory>"
+
+    def self.alloc(size, align, init = {})
+      mem = new(size, align)
+      init.each { |type, v| mem.slots[0] = [type, Cell.new(v)] }
+      mem
+    end
+
+    # The memory a Ruby object stands for. `slot` tells apart the several things one object can be:
+    # a Vec is both three words on the stack and the buffer they point to.
+    def self.of(obj, slot = :@mem)
+      mem = obj.frozen? ? (FROZEN[obj] ||= {})[slot] : obj.instance_variable_get(slot)
+      return mem if mem && mem.owner.equal?(obj)
+      mem = yield
+      obj.frozen? ? FROZEN[obj][slot] = mem : obj.instance_variable_set(slot, mem)
+      mem
+    end
+
+    FROZEN = {}.compare_by_identity
+
+    def self.root(obj, type, cell, slot = :@mem)
+      mem = of(obj, slot) { new(nil, type.align, obj) }
+      mem.slots[0] = [type, cell] if mem.slots.empty? || (mem.slots[0][0].is_a?(DynType) && !type.is_a?(DynType))
+      mem
+    end
+
+    def self.of_rc(rc)
+      box = rc.box
+      of(box, :@mem) do
+        mem = new(nil, 8, box)
+        mem.rc = box
+        mem
+      end
+    end
+
+    CODE = {}
+    def self.of_code(f) = CODE[f] ||= new(1, 1, f).tap { |m| m.code = f }
+
+    # Buffers of Vec, String and arrays: as many items as there happen to be.
+    def self.buffer(list, item)
+      of(list, :@buffer) { new(nil, item.align, list) }.tap { |m| m.slots[0] ||= [Buffer.new(item), Cell.new(list)] }
+    end
+
+    class Buffer < ArrayType
+      def initialize(item) = (super("buffer", item, 0); @size = nil)
+      def size = Float::INFINITY
+      def sized? = true
+      def in_place? = false
+      def same?(_) = false
+      def sub(v, i) = i < 0 ? raise(Unsupported, "pointer before the start of its buffer") : Element.new(v, i)
+      def inside(cell, off, size)
+        return if @item.size == 0
+        i, rest = off.divmod(@item.size)
+        [sub(cell.v, i), @item, rest] if rest + size <= @item.size
+      end
+    end
+
+    # One element, which may lie beyond what the Vec admits to having.
+    class Element < IndexRef
+      def v = inside? ? @obj[@key] : (@obj.instance_variable_get(:@spare) || {})[@key]
+      def inside? = !@obj.is_a?(Array) || @key < @obj.size
+      def v=(x)
+        return @obj[@key] = x if inside?
+        @obj.instance_variable_set(:@spare, {}) unless @obj.instance_variable_get(:@spare)
+        @obj.instance_variable_get(:@spare)[@key] = x
+      end
+    end
+
+    class StringBuffer < Buffer
+      class Byte < IndexRef
+        def v = @key < @obj.bytesize ? @obj.getbyte(@key) : (@obj.instance_variable_get(:@spare) || {})[@key]
+        def v=(x)
+          return @obj.setbyte(@key, x) if @key < @obj.bytesize
+          @obj.instance_variable_set(:@spare, {}) unless @obj.instance_variable_get(:@spare)
+          @obj.instance_variable_get(:@spare)[@key] = x
+        end
+      end
+
+      def sub(s, i) = Byte.new(s, i)
+    end
+
+    def self.string(s) = of(s, :@buffer) { new(nil, 1, s).tap { |m| m.slots[0] = [StringBuffer.new(T::U8), Cell.new(s)] } }
+
+    # The slot that covers this range entirely.
+    def covering(at, size)
+      s = @slots[at]
+      return [at, *s] if s && s[0].most >= size
+      @slots.each { |k, (type, cell)| return [k, type, cell] if k <= at && at + size <= k + type.most && type.most > 0 }
+      nil
+    end
+
+    # Walks from the slot down to exactly this type, or to the smallest place that covers it.
+    def find(at, type)
+      base, t, cell = covering(at, type.least)
+      return unless t
+      off = at - base
+      loop do
+        return [cell, t, 0, true] if off == 0 && t.same?(type)
+        if t.is_a?(RawType) || cell.v.is_a?(Raw)
+          return cell.v.memory.find(off, type) || [cell, t, off, false]
+        end
+        if type.is_a?(ArrayType) && t.is_a?(ArrayType) && !type.is_a?(Buffer) && t.item.same?(type.item) && (window = t.window(cell.v, off, type.count))
+          return [window, type, 0, true]
+        end
+        inner = t.inside(cell, off, type.size)
+        return [cell, t, off, off == 0 && t.handle? && type.handle?] unless inner
+        cell, t, off = inner
+        link(cell.v, base_of(at, off)) if t.in_place?
+      end
+    end
+
+    def base_of(at, off) = [self, at - off]
+
+    # An object that was pointed at before anyone knew what it was part of.
+    def link(obj, place)
+      return if obj.nil? || obj.frozen?
+      mem = obj.instance_variable_get(:@mem)
+      mem.home = place if mem && !mem.equal?(self) && mem.owner.equal?(obj) && mem.home != place
+    end
+
+    def load(at, type)
+      return type.build(NOTHING, 0) if type.sized? && type.size == 0 && !covering(at, 0)
+      cell, t, off, exact = find(at, type)
+      return t.same?(type) ? cell.v : type.from(t.pointer(cell.v)) if exact
+      return alias_of(cell, t, off, type) if cell && type.is_a?(RawType)
+      return View.new(cell.v, t).then { |view| type.build(view, off) } if cell && !type.in_place?
+      x = type.build(self, at)
+      return x unless type.in_place?
+      cell ? overlay(at, type, x, t) : settle(at, type, x)
+    end
+
+    # A union or MaybeUninit laid over something else shares its memory.
+    def alias_of(cell, t, off, type)
+      mem = Mem.new(type.size, type.align)
+      mem.slots[-off] = [t, cell]
+      type.wrap(mem)
+    end
+
+    # From now on these bytes are one object.
+    def settle(at, type, x)
+      clear(at, type.size)
+      @slots[at] = [type, Cell.new(x)]
+      x
+    end
+
+    # An object made from the bytes of something else. Changes to it could not find their way back.
+    def overlay(_, _, x, _) = x.freeze
+
+    def clear(at, size)
+      @slots.to_a.each do |k, (type, cell)|
+        next if k + type.size <= at || k >= at + size
+        @slots.delete(k)
+        next if k >= at && k + type.size <= at + size
+        type.bytes(cell.v).each_with_index { |b, i| @slots[k + i] = [T::U8, Cell.new(b)] unless (at...at + size).cover?(k + i) }
+      end
+    end
+
+    def store(at, type, x)
+      return if type.sized? && type.size == 0
+      cell, t, off, exact = find(at, type)
+      if exact
+        x = t.from(type.pointer(x)) unless t.same?(type)
+        return put(cell, t, x)
+      end
+      return write_bytes(cell, t, off, type, x) if cell && !(@owner.nil? && t.size == type.size)
+      raise Unsupported, "write outside the memory this pointer came from" if @owner && !@slots.empty?
+      clear(at, type.size)
+      @slots[at] = [type, Cell.new(x)]
+      nil
+    end
+
+    def put(cell, type, x)
+      if type.in_place? && (cell.is_a?(Window) || (@owner && !cell.is_a?(IndexRef) && !cell.is_a?(FieldRef)))
+        cell.v.replace(x) unless cell.v.equal?(x)
+      else
+        cell.v = x
+      end
+      nil
+    end
+
+    def write_bytes(cell, t, off, type, x)
+      return t.patch(cell.v, off, type.bytes(x)) if t.is_a?(ArrayType)
+      all = t.bytes(cell.v)
+      all[off, type.size] = type.bytes(x)
+      put(cell, t, t.build(Bytes.new(all), 0))
+    end
+
+    def bytes(at, size)
+      out = Array.new(size, 0)
+      @slots.each do |k, (type, cell)|
+        next if k >= at + size || k + type.size <= at
+        if type.is_a?(Buffer)
+          each = type.item.size
+          (at / each..(at + size - 1) / each).each { |i| copy_in(out, type.item.bytes(type.sub(cell.v, i).v || 0), k + i * each - at) }
+        else
+          copy_in(out, type.bytes(cell.v), k - at)
+        end
+      end
+      out
+    end
+
+    def copy_in(out, bytes, at)
+      bytes.each_with_index { |b, i| out[at + i] = b if at + i >= 0 && at + i < out.size }
+    end
+
+    # A copy of part of this memory, whatever is in it.
+    def slice(at, size, align)
+      mem = Mem.new(size, align)
+      if at == 0 && @slots.all? { |k, (t, _)| k + t.size <= size }
+        @slots.each { |k, (t, cell)| mem.slots[k] = [t, Cell.new(t.copy(cell.v))] }
+      elsif (found = covering(at, size)) && found[0] == at && found[1].size == size
+        mem.slots[0] = [found[1], Cell.new(found[1].copy(found[2].v))]
+      elsif size > 0
+        bytes(at, size).each_with_index { |b, i| mem.slots[i] = [T::U8, Cell.new(b)] }
+      end
+      mem
+    end
+
+    # ---- addresses ----
+
+    BASES = []
+    @next = 0x6000_0001_0000
+
+    class << self
+      attr_accessor :next
+    end
+
+    # Where this memory begins, decided the first time somebody asks.
+    def addr
+      return @home[0].addr + @home[1] if @home
+      @addr ||= begin
+        at = (Mem.next + [@align, 16].max - 1) / [@align, 16].max * [@align, 16].max
+        Mem.next = at + extent + 16
+        BASES << [at, self]
+        at
+      end
+    end
+
+    # Another object that is, bit for bit, this one.
+    def twin(owner)
+      mem = Mem.new(@size, @align, owner)
+      mem.slots[0] = [@slots[0][0], Cell.new(owner)]
+      mem.settle_at(addr)
+    end
+
+    def settle_at(addr) = (@addr = addr; self)
+
+    # How many bytes to set aside. A Vec's buffer may still grow.
+    def extent
+      return @size if @size
+      type, cell = @slots[0]
+      return 16 unless type
+      return type.size if !type.is_a?(Buffer) && type.sized?
+      list = cell&.v
+      list.respond_to?(:size) && type.is_a?(Buffer) ? [list.size, 64].max * [type.item.size, 1].max * 4 : 64
+    end
+
+    def self.at(addr)
+      i = BASES.bsearch_index { |a, _| a > addr } || BASES.size
+      return if i == 0
+      base, mem = BASES[i - 1]
+      addr <= base + mem.extent ? [mem, addr - base] : nil
+    end
+
+    # This memory and offset, expressed in whatever it turned out to be part of.
+    def outermost(at)
+      mem = self
+      mem, at = mem.home[0], mem.home[1] + at while mem.home
+      [mem, at]
+    end
+  end
+
+  # Bytes that are not in any memory.
+  class Bytes
+    def initialize(list) = @list = list
+    def bytes(at, size) = @list[at, size]
+    def load(at, type) = type.build(self, at)
+    def slice(at, size, align) = Mem.new(size, align).tap { |m| @list[at, size].each_with_index { |b, i| m.slots[i] = [T::U8, Cell.new(b)] } }
+  end
+
+  # The bytes of one value, worked out only if needed.
+  class View < Bytes
+    def initialize(v, type) = (@v, @type = v, type)
+    def bytes(at, size) = (@list ||= @type.bytes(@v))[at, size]
+    def slice(...) = (bytes(0, 0); super)
+  end
+
+  NOTHING = Mem.new(0, 1)
+
+  # What unions and MaybeUninit are made of.
+  module Raw
+    attr_reader :memory, :layout
+
+    def adopt(memory, layout) = (@memory, @layout = memory, layout; self)
+    def load(type) = @memory.load(0, type)
+    def store(type, x) = (@memory.store(0, type, x); nil)
+    def at(type) = Ptr.new(@memory, 0, type)
+    def deep_dup = self.class.allocate.adopt(@memory.slice(0, @memory.size, @memory.align), @layout)
+    def replace(o) = (@memory.clear(0, @memory.size); o.memory.slots.each { |k, s| @memory.slots[k] = s }; self)
+    def respond_to_missing?(*) = false
+  end
+
+  class Union < Struct
+    include Raw
+    def self.make(layout, type = nil, x = nil)
+      u = allocate.adopt(Mem.new(layout.size, layout.align), layout)
+      u.store(type, x) if type
+      u
+    end
+    def deconstruct_keys(_) = raise(Unsupported, "matching on a union")
+  end
+
+  class MaybeUninit
+    include Raw
+    def self.uninit(layout) = allocate.adopt(Mem.new(layout.size, layout.align), layout)
+    def self.of(layout, type, x) = uninit(layout).tap { |u| u.store(type, x) }
+    def self.zeroed(layout) = uninit(layout).tap { |u| layout.size.times { |i| u.memory.slots[i] = [T::U8, Cell.new(0)] } }
+    def write(type, x) = at(type).tap { |p| p.v = x }
+    def fill_in(type, x) = write(type, x).v
+    def debug(_) = "MaybeUninit<#{@layout.name[/<(.*)>/, 1]}>"
+  end
+
+  # ---- pointers ----
+
+  # A raw pointer, and any reference whose identity somebody might ask about. `mem` is nil for null
+  # and for addresses that lead nowhere; `at` is then the address itself. `extra` is the length of
+  # a slice, or how to turn what is there into a trait object.
+  class Ptr
+    include Cellular
+    include Comparable
+    attr_reader :mem, :at, :type, :extra
+
+    def initialize(mem, at, type, extra = nil) = (@mem, @at, @type, @extra = mem, at, type, extra)
+
+    # The pointer to what a reference stands for.
+    def self.of(x, type)
+      case x
+      when Ptr then x.cast(type)
+      when Mem::Element, IndexRef
+        obj, key = x.instance_variable_get(:@obj), x.instance_variable_get(:@key)
+        return new(Mem.buffer(obj, type), key * type.size, type) if obj.is_a?(Array) && !obj.is_a?(Tuple)
+        new(Mem.of(obj, :"@mem_#{key.hash.abs}") { Mem.new(nil, type.align, obj).tap { |m| m.slots[0] = [type, x] } }, 0, type)
+      when FieldRef
+        obj, ivar = x.instance_variable_get(:@obj), x.instance_variable_get(:@ivar)
+        return new(Mem.of_rc(obj).tap { |m| m.slots[0] ||= [type, x] }, 0, type) if obj.is_a?(Rc)
+        new(Mem.of(obj, :"@mem_#{ivar[1..]}") { Mem.new(nil, type.align, obj).tap { |m| m.slots[0] = [type, x] } }, 0, type)
+      when Guard then of(x.cell, type)
+      when Slice
+        base, at, size = x.window
+        return new(base.mem, base.at + at * base.type.size, type, size).narrow if base.is_a?(Ptr)
+        list(base, type, at, size)
+      when Dyn
+        inner = T::BEHIND[x.tag]
+        p = inner ? of(inner.in_place? ? x.v : x.cell, inner) : of(x.cell, type)
+        new(p.mem, p.at, type, Unsize.new(inner, ->(_) { x }))
+      else
+        return list(x, type, 0, x.is_a?(::String) ? x.bytesize : x.size) if type.is_a?(SliceType) && (x.is_a?(Array) || x.is_a?(::String))
+        return new(Mem.buffer(x, type.item), 0, type) if type.is_a?(ArrayType) && x.is_a?(Array)
+        return new(Mem.root(x, type, Cell.new(x)), 0, type) if type.in_place? && !x.nil?
+        return new(Mem.of(x, :@mem) { Mem.new(nil, type.align, x).tap { |m| m.slots[0] = [type, FieldRef.new(x, :@v)] } }, 0, type) if x.is_a?(Cell)
+        # Only the value is left of this reference.
+        new(Mem.alloc(type.size, type.align, type => x).tap { |m| m.home = :lost }, 0, type)
+      end
+    end
+
+    def self.list(x, type, at, size)
+      item = type.item
+      return new(Mem.string(x), at, type, size) if x.is_a?(::String)
+      new(Mem.buffer(x, item), at * item.size, type, size)
+    end
+
+    def self.items(x, type) = x.is_a?(::String) ? new(Mem.string(x), 0, type) : x.is_a?(Slice) ? of(x, T.slice("", type)).cast(type) : new(Mem.buffer(x, type), 0, type)
+    def self.local(type, get, set) = new(Mem.new(type.sized? ? type.size : nil, type.align, get).tap { |m| m.slots[0] = [type, Ref.new(get, set)] }, 0, type)
+    def self.temp(type, x) = type.in_place? ? of(x, type) : new(Mem.alloc(type.sized? ? type.size : nil, type.align, type => x), 0, type)
+    def self.code(f, type) = new(Mem.of_code(f), 0, type)
+    def self.null(type) = new(nil, 0, type)
+    def self.dangling(type) = new(nil, type.align, type)
+    def self.at(addr, type) = (mem, at = Mem.at(addr); mem ? new(mem, at, type) : new(nil, addr, type))
+
+    GLOBALS = {}
+    def self.global(name, type, get, set) = GLOBALS[name] ||= local(type, get, set)
+
+    def narrow = @type.is_a?(SliceType) ? self : Ptr.new(@mem, @at, @type)
+    def deep_dup = self
+    def wide? = @type.is_a?(SliceType)
+    def nowhere! = raise(Unsupported, @at == 0 ? "null pointer dereference" : "dangling pointer dereference")
+
+    def v
+      return slice if wide?
+      return @type.build(NOTHING, 0) if @mem.nil? && @type.sized? && @type.size == 0
+      nowhere! if @mem.nil?
+      return @extra.call(@mem.load(@at, @extra.type)) if @extra.is_a?(Unsize)
+      @mem.load(@at, @type)
+    end
+
+    def v=(x)
+      return slice.replace(x) if wide?
+      return if @mem.nil? && @type.size == 0
+      nowhere! if @mem.nil?
+      @mem.store(@at, @type, x)
+    end
+
+    # The slice this points at: the very object if it is all of one.
+    def slice
+      item = @type.item
+      if @mem && (type, cell = @mem.slots[0]) && type.is_a?(Mem::Buffer) && type.item.same?(item)
+        list = cell.v
+        return list if @at == 0 && @extra == (list.is_a?(::String) ? list.bytesize : list.size) && (@type.str? || !list.is_a?(::String))
+        return list.byteslice(@at, @extra).force_encoding("UTF-8") if @type.str? && list.is_a?(::String)
+        return Slice.new(list, item.size == 0 ? 0 : @at / item.size, @extra) if list.is_a?(Array) && (item.size == 0 || @at % item.size == 0) && item.size > 0
+      end
+      return (0...@extra).map { |i| (self.cast(T::U8) + i).v }.pack("C*").force_encoding("UTF-8") if @type.str?
+      Slice.new(cast(item), 0, @extra)
+    end
+
+    # What Slice needs from whatever it is a window on.
+    def [](i) = add(i).v
+    def []=(i, x)
+      add(i).v = x
+    end
+    def ref_at(i) = add(i)
+    def slice_at(range) = range.map { |i| self[i] }
+    def list_swap(i, j) = (a, b = self[i], self[j]; self[i] = b; self[j] = a; nil)
+
+    def cast(type)
+      return self if type.equal?(@type)
+      Ptr.new(@mem, @at, type, type.is_a?(SliceType) || type.is_a?(DynType) ? @extra : nil)
+    end
+
+    def unsize(type, from, &wrap) = Ptr.new(@mem, @at, type, Unsize.new(from, wrap))
+    Unsize = ::Struct.new(:type, :wrap) do
+      def call(x) = wrap.call(x)
+    end
+
+    def unit = wide? ? @type.item.size : @type.size
+    def move(n) = Ptr.new(@mem, @at + n, @type, @extra)
+    def add(n) = move(n * unit)
+    def sub(n) = move(-n * unit)
+    alias offset add
+    alias byte_add move
+    def byte_sub(n) = move(-n)
+    def wrapping(n) = @mem ? move(n) : Ptr.new(nil, (@at + n) % 2**64, @type, @extra)
+    def wrapping_add(n) = wrapping(n * unit)
+    def wrapping_sub(n) = wrapping(-n * unit)
+    def +(n) = add(n)
+
+    # A field of what this points at.
+    def field(off, type) = Ptr.new(@mem, @at + off, type)
+
+    def is_null = @mem.nil? && @at == 0
+    def lost? = @mem && @mem.home == :lost
+    def place = lost? ? raise(Unsupported, "Verneuil lost track of where this reference points") : @mem.outermost(@at)
+
+    # Lets the objects on the way learn what they are part of.
+    def settle
+      lost? && place
+      return if @mem.nil? || !@mem.slots.any? || !@type.sized? || wide?
+      _, _, _, exact = @mem.find(@at, @type)
+      @mem.link(@mem.load(@at, @type), [@mem, @at]) if exact && @type.in_place?
+    end
+
+    def addr
+      return @at if @mem.nil?
+      settle
+      mem, at = place
+      mem.addr + at
+    end
+
+    def same_place?(o)
+      return addr == o.addr if @mem.nil? || o.mem.nil?
+      return @at == o.at if @mem.equal?(o.mem)
+      settle
+      o.settle
+      a, b = place, o.place
+      a[0].equal?(b[0]) ? a[1] == b[1] : addr == o.addr
+    end
+
+    def ==(o) = o.is_a?(Ptr) && same_place?(o) && (wide? ? @extra == o.extra : !@extra || !o.extra || @extra.type.equal?(o.extra.type))
+    alias eql? ==
+    def equal?(o) = self == o
+    def hash = addr.hash
+    def <=>(o) = [addr, wide? ? @extra : 0] <=> [o.addr, o.wide? ? o.extra : 0]
+    %i[< <= > >=].each { |op| define_method(op) { |o| (self <=> o).public_send(op, 0) } }
+    def between(o) = @mem && @mem.equal?(o.mem) ? @at - o.at : addr - o.addr
+    def offset_from(o) = between(o) / unit
+    def debug(opts = nil) = opts&.dig(:alt) ? format("0x%016x", addr) : "0x#{addr.to_s(16)}"
+    def to_s = debug
+
+    # A bitwise copy of what is there.
+    def read = wide? ? v : @type.copy(v)
+    def write(x) = (self.v = x; nil)
+    def swap(x) = read.tap { self.v = x }
+    def swap_with(o) = (a, b = read, o.read; self.v = b; o.v = a; nil)
+    def ptr_mut = is_null ? None : Some[v]
+    def ptr_mut_ref = is_null ? None : Some[self]
+    def slice_of(n, type) = Ptr.new(@mem, @at, type, n)
+    def len = @extra
+    def replace(x) = (self.v = x; self)
+
+    def copy_from(src, n)
+      items = (0...n).map { |i| src.add(i).peek }
+      items.each_with_index { |(type, x), i| add(i).poke(type, x) }
+      nil
+    end
+
+    # Copies whatever is there, even if it is nothing yet.
+    def peek
+      return [@type, @type.build(NOTHING, 0)] if @type.size == 0
+      nowhere! if @mem.nil?
+      _, t, _, exact = @mem.find(@at, @type)
+      exact || t || @mem.bytes_written?(@at, @type.size) ? [@type, read] : [nil, nil]
+    end
+
+    def poke(type, x) = type ? cast(type).v = x : @mem.clear(@at, @type.size)
+
+    def write_bytes(byte, n)
+      size = n * unit
+      return if size == 0
+      bytes = Bytes.new(Array.new(unit, byte))
+      n.times { |i| add(i).v = @type.build(bytes, 0) }
+      nil
+    end
+
+    def drop_in_place
+      Rust.drop(v)
+      @mem.slots.delete(@at) if @mem && @mem.owner.nil? && !wide?
+      nil
+    end
+
+    def size_behind = wide? ? @extra * @type.item.size : behind.size
+    def align_behind = wide? ? @type.item.align : behind.align
+    def behind = @extra.is_a?(Unsize) ? @extra.type : @extra.is_a?(::String) ? T::BEHIND.fetch(@extra) : @type.is_a?(DynType) ? @mem.slots[0][0] : @type
+
+    def align_offset(n) = (r = addr % n) == 0 ? 0 : (n - r) % [unit, 1].max == 0 ? (n - r) / [unit, 1].max : 2**64 - 1
+    def map_addr = with_addr(yield(addr))
+    def with_addr(a) = @mem ? move(a - addr) : Ptr.at(a, @type)
+
+    # ---- handles ----
+
+    # The Rc whose contents this points at.
+    def owner
+      nowhere! if @mem.nil?
+      @mem.rc || raise(Unsupported, "this pointer did not come from Rc::into_raw")
+    end
+
+    def code = @mem&.code || raise(Unsupported, "this is not a pointer to a function")
+  end
+
+  class Mem
+    # The memory now belongs to this Vec.
+    def adopt(list, type)
+      @owner = list
+      @size = nil
+      @slots = { 0 => [Buffer.new(type), Cell.new(list)] }
+    end
+
+    def bytes_written?(at, size) = @slots.any? { |k, (t, _)| k < at + size && k + t.size > at }
+  end
+
+  class Slice
+    def window = @base.is_a?(Slice) ? @base.window.then { |b, at, _| [b, at + @at, @size] } : [@base, @at, @size]
+  end
+
+  # ---- alloc ----
+
+  # std::alloc::Layout
+  class Layout
+    include Value
+    extend Fields
+    @rust_name, @root = "Layout", self
+    attr_reader :size, :align
+
+    def initialize(size, align) = (@size, @align = size, align)
+    def self.of(type) = new(type.size, type.align)
+    def self.error = Err[StdError.new("LayoutError", "invalid parameters to Layout::from_size_align")]
+    def self.array(type, n) = (size = type.size * n) > 2**63 - type.align ? error : Ok[new(size, type.align)]
+    def self.from_size_align(size, align)
+      align > 0 && (align & (align - 1)) == 0 && size <= 2**63 - align ? Ok[new(size, align)] : error
+    end
+
+    def deconstruct = [@size, @align]
+    def deep_dup = self
+    def padding_needed_for(n) = -@size % n
+    def pad_to_align = Layout.new(@size + padding_needed_for(@align), @align)
+    def align_to(n) = Layout.from_size_align(@size, [@align, n].max)
+    def extend(o)
+      at = @size + padding_needed_for(o.align)
+      Layout.from_size_align(at + o.size, [@align, o.align].max).map { |l| Tuple[l, at] }
+    end
+
+    def debug(opts) = Rust.debug_group("Layout {", ["size: #{@size}", "align: #{@align} (1 << #{@align.bit_length - 1})"], "}", opts)
+  end
+
+  class << self
+    # `&raw mut list[i]`
+    def element(list, i, type, whole = nil)
+      size = list.size
+      list.oob!(i) if i >= size
+      whole && list.is_a?(Array) ? Ptr.of(list, whole).field(i * type.size, type) : Ptr.items(list, type).add(i)
+    end
+
+    # What an Rc points to. The Rc's count lives with it, so that Rc::from_raw can find it again.
+    def rc_ptr(rc, type)
+      mem = Mem.of_rc(rc)
+      return Ptr.of(rc.v, type).tap { |p| p.mem.rc ||= rc.box } if type.is_a?(SliceType)
+      mem.slots[0] ||= [type, FieldRef.new(rc.box, :@v)]
+      p = Ptr.new(mem, 0, type)
+      type.is_a?(DynType) ? Ptr.new(mem, 0, type, Ptr::Unsize.new(mem.slots[0][0], ->(_) { rc.v })) : p
+    end
+
+    # The number in a Box, which Ruby keeps where the Box itself would be.
+    def box_ptr(at, type)
+      mem = at.mem
+      key = :"@box_#{at.at}"
+      inner = Mem.of(mem, key) { Mem.new(type.size, type.align, mem).tap { |m| m.slots[0] = [type, Ref.new(-> { at.v }, ->(x) { at.v = x })] } }
+      Ptr.new(inner, 0, type)
+    end
+
+    def nonnull(p) = p.is_null ? None : Some[p]
+    def swap_ranges(a, b, n) = n.times { |i| a.add(i).swap_with(b.add(i)) }
+    def alloc_failed(l) = Rust.abort("memory allocation of #{l.size} bytes failed")
+    def list_range(list, type) = Ptr.items(list, type).then { |p| p...p.add(list.size) }
+
+    # Vec::from_raw_parts: the very Vec, if that is where the pointer came from.
+    def list_from(p, n, cap) = list_at(p, n).tap { |list| list.instance_variable_set(:@cap, cap) }
+
+    def list_at(p, n)
+      if p.mem && (type, cell = p.mem.slots[0]) && type.is_a?(Mem::Buffer) && p.at == 0 && cell.v.is_a?(Array)
+        set_len(cell.v, n)
+        return cell.v
+      end
+      Array.new(n) { |i| p.add(i).v }.tap { |a| a.instance_variable_set(:@buffer, p.mem.tap { |m| m.adopt(a, p.type) }) if p.mem && p.at == 0 }
+    end
+
+    def string_from(p, n)
+      if p.mem && (type, cell = p.mem.slots[0]) && type.is_a?(Mem::StringBuffer) && p.at == 0
+        set_len(cell.v, n)
+        return cell.v
+      end
+      (0...n).map { |i| p.add(i).v }.pack("C*").force_encoding("UTF-8")
+    end
+
+    # The room a Vec has left, as cells to write to. set_len makes them part of it.
+    def spare(list, type, uninit)
+      cap = [list.instance_variable_get(:@cap) || list.size, list.size].max
+      Slice.new(Ptr.items(list, type).cast(uninit), list.size, cap - list.size)
+    end
+
+    def align_to(list, from, to)
+      p = Ptr.items(list, from)
+      skip = [p.align_offset(to.align), list.size].min
+      n = (list.size - skip) * from.size / to.size
+      rest = skip + n * to.size / from.size
+      Tuple[list.slice_mut(0...skip), Slice.new(p.add(skip).cast(to), 0, n), list.slice_mut(rest..)]
+    end
+
+    def alloc(layout, type) = Ptr.new(layout.size == 0 ? nil : Mem.new(layout.size, layout.align), layout.size == 0 ? layout.align : 0, type)
+    def alloc_zeroed(layout, type) = alloc(layout, type).tap { |p| layout.size.times { |i| p.mem.slots[i] = [T::U8, Cell.new(0)] } }
+    def dealloc(p) = (p.mem&.slots&.clear; nil)
+
+    def realloc(p, size)
+      mem = Mem.new(size, p.mem.align)
+      p.mem.slots.each { |k, (t, cell)| mem.slots[k] = [t, cell] if k + t.size <= size }
+      Ptr.new(mem, 0, p.type)
+    end
+
+    # Reads one type's bytes as another's.
+    def reinterpret(x, from, to)
+      return x if from.same?(to)
+      Mem.alloc(from.size, from.align, from => x).load(0, to).then { |y| y.frozen? && to.in_place? ? y.deep_dup : y }
+    end
+
+    def reinterpret_at(p, to) = p.cast(to).read.then { |y| y.frozen? && to.in_place? ? y.deep_dup : y }
+    def zeroed(type) = type.build(Bytes.new(Array.new(type.size, 0)), 0)
+
+    def set_len(list, n)
+      if list.is_a?(::String)
+        spare = list.instance_variable_get(:@spare) || {}
+        list.replace(((0...n).map { |i| i < list.bytesize ? list.getbyte(i) : spare[i] }).pack("C*").force_encoding("UTF-8"))
+        return
+      end
+      spare = list.instance_variable_get(:@spare) || {}
+      if n < list.size
+        gone = list.slice!(n..)
+        gone.each_with_index { |x, i| spare[n + i] = x }
+        list.instance_variable_set(:@spare, spare)
+      else
+        (list.size...n).each { |i| list << spare.delete(i) }
+      end
+      nil
+    end
+  end
+end

@@ -800,6 +800,9 @@ module Rust
     def self.once_with(&f) = ArrayIter.new([f], true).map(&:call)
     # extract_if on maps and sets: tests each key when asked, and takes out those that pass.
     def self.picking(keys, test, &take) = new(size: -> { [0, keys.size] }) { (keys.shift until keys.empty? || test.(keys[0])); keys.empty? ? DONE : take.(keys.shift) }
+
+    def replace(other) = (other.instance_variables.each { |iv| instance_variable_set(iv, other.instance_variable_get(iv)) }; self)
+
     def self.from_fn = new { yield.unwrap_or(DONE) }
     def self.successors(first, &f) = Successors.new(first, f)
 
@@ -3311,6 +3314,8 @@ module Rust
 
     # moved(x, x = nil): the old value of x, with x cleared.
     def moved(x, _) = x
+
+    def forget(_) = nil
 
     # The new value for a place, after dropping the one it had.
     def swap_in(new, old)

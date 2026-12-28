@@ -121,6 +121,7 @@ pub struct Cx {
     pub lengths: Vec<Expr>,
     pub fmt_scopes: HashMap<usize, Vec<String>>,
     fmt_bounds: Vec<(Ty, String)>, // `T: Display` in the function at hand
+    pub low: bool, // see `peel`
     pub user_types: HashSet<String>,
     pub std_traits: HashSet<String>,
     pub types: Vec<Ty>,
@@ -162,7 +163,32 @@ pub fn is_float(name: &str) -> bool {
     name == "f64" || name == "f32"
 }
 
+// Programs that look at memory keep a little more in their types than anything else needs to know:
+// `Box<T>`, which otherwise is just T, and closure traits,
+// functions and closures themselves, which otherwise are function pointers. These marks say so; peeling one off gives the ordinary type.
+fn unmark(t: &Ty) -> Option<Ty> {
+    match t {
+        Ty::Con(n, args) if n == "Box" || n == "dynfn" || n == "fnitem" || n == "closure" => Some(args[0].clone()),
+        _ => None,
+    }
+}
+
+pub fn peel(t: &Ty) -> Ty {
+    match t {
+        Ty::Ref(x) => ref_to(peel(x)),
+        Ty::RefMut(x) => mut_to(peel(x)),
+        Ty::Tag(_, x) => peel(x),
+        _ => match unmark(t) {
+            Some(x) => peel(&x),
+            None => t.clone(),
+        },
+    }
+}
+
 pub fn con_name(t: &Ty) -> String {
+    if let Some(x) = unmark(t) {
+        return con_name(&x);
+    }
     match t {
         Ty::Con(n, _) => n.clone(),
         Ty::Param(n) => n.clone(),
@@ -183,7 +209,18 @@ pub fn key_of(t: &Ty) -> String {
     }
 }
 
+// Is this exactly that, marks included?
+pub fn is_mark(t: &Ty, name: &str) -> bool {
+    match t {
+        Ty::Con(n, _) => n == name,
+        _ => false,
+    }
+}
+
 pub fn is_con(t: &Ty, name: &str) -> bool {
+    if let Some(x) = unmark(t) {
+        return is_con(&x, name);
+    }
     match t {
         Ty::Tag(_, t) => is_con(t, name),
         Ty::Con(n, _) => n == name,
@@ -248,7 +285,10 @@ pub fn strip(t: &Ty) -> Ty {
     match t {
         Ty::Tag(_, inner) if is_borrow(inner) => strip(inner),
         Ty::Ref(inner) | Ty::RefMut(inner) => strip(inner),
-        other => other.clone(),
+        other => match unmark(other) {
+            Some(x) => strip(&x),
+            None => other.clone(),
+        },
     }
 }
 
@@ -326,7 +366,7 @@ impl Cx {
         let mut out = Vec::new();
         for g in generics {
             let bounds = g.bounds.iter().map(|b| self.lower(b)).collect();
-            out.push(Generic { name: g.name.clone(), bounds, const_ty: g.const_ty.clone(), default: None });
+            out.push(Generic { name: g.name.clone(), bounds, const_ty: g.const_ty.clone(), default: None, maybe_unsized: g.maybe_unsized });
         }
         out
     }
@@ -341,7 +381,7 @@ impl Cx {
         self.scope = all.clone();
         if in_trait {
             let args = outer.iter().map(|g| con(&g.name)).collect();
-            self.scope.push(Generic { name: "Self".to_string(), bounds: vec![Ty::Con(trait_name.to_string(), args)], const_ty: None, default: None });
+            self.scope.push(Generic { name: "Self".to_string(), bounds: vec![Ty::Con(trait_name.to_string(), args)], const_ty: None, default: None, maybe_unsized: false });
         }
         let ret = self.lower(&f.ret);
         let sig = Sig {
@@ -439,7 +479,8 @@ impl Cx {
                     "c_double" => return con("f64"),
                     "c_float" => return con("f32"),
                     "c_char" => return con("i8"),
-                    "NonNull" => return mut_to(self.lower_in(&args[0], env)),
+                    // Without anyone looking at addresses, a raw pointer is as good as `&mut`; null is nil.
+                    "*ptr" | "NonNull" if !self.low => return mut_to(self.lower_in(&args[0], env)),
                     _ => {}
                 }
                 let mut out: Vec<Ty> = args.iter().map(|a| self.lower_in(a, env)).collect();
@@ -639,14 +680,18 @@ impl Cx {
 
     // Does `t` fit the pattern `p`, whose type parameters may stand for anything?
     pub fn matches(&self, p: &Ty, t: &Ty, map: &mut HashMap<String, Ty>) -> bool {
+        let exact = self.raw(t);
         let t = self.shallow(t);
+        if let Some(p) = unmark(p) {
+            return self.matches(&p, &t, map);
+        }
         match (p, &t) {
             (Ty::Param(n), _) => {
                 if let Some(old) = map.get(n) {
                     let old = old.clone();
                     return old == t || (old != *p && self.matches(&old, &t, map));
                 }
-                map.insert(n.clone(), t.clone());
+                map.insert(n.clone(), exact);
                 true
             }
             (Ty::Con(n, _), Ty::Var(v)) => match self.kinds[*v] {
@@ -779,7 +824,8 @@ impl Cx {
                 }
                 match n.as_str() {
                     "tuple" | "Option" | "Reverse" => args.iter().all(|a| self.is_copy(a)),
-                    "Array" => self.is_copy(&args[0]),
+                    "Array" | "MaybeUninit" | "ManuallyDrop" => self.is_copy(&args[0]),
+                    "*ptr" | "NonNull" | "PhantomData" | "Layout" => true,
                     "Ordering" => true,
                     _ => self.derives(n, "Copy") || (self.is_user(n) && self.impls.contains_key("Copy") && self.has_impl(t, "Copy")),
                 }
@@ -874,7 +920,7 @@ impl Cx {
         match &t {
             Ty::Ref(x) | Ty::RefMut(x) => Some(*x.clone()),
             Ty::Con(n, args) => match n.as_str() {
-                "Rc" | "Guard" | "Lazy" | "Cow" | "ManuallyDrop" => Some(args[0].clone()),
+                "Rc" | "Guard" | "Lazy" | "Cow" | "ManuallyDrop" | "*ptr" => Some(args[0].clone()),
                 _ => {
                     for i in self.impls.get("Deref")? {
                         let mut map = HashMap::new();
@@ -904,6 +950,15 @@ impl Cx {
 
     // What a type is at the top, with variables and tags looked through.
     pub fn shallow(&self, t: &Ty) -> Ty {
+        let t = self.raw(t);
+        match unmark(&t) {
+            Some(x) => self.shallow(&x),
+            None => t,
+        }
+    }
+
+    // The same, but stopping at a mark.
+    fn raw(&self, t: &Ty) -> Ty {
         let mut cur = t;
         loop {
             match cur {
@@ -933,24 +988,30 @@ impl Cx {
         self.bind[v].clone()
     }
 
+    // The type with everything inference found out filled in, ready to be matched on.
     pub fn full(&self, t: &Ty) -> Ty {
-        match self.shallow(t) {
+        peel(&self.exact(t))
+    }
+
+    // The same with its marks still on.
+    pub fn exact(&self, t: &Ty) -> Ty {
+        match self.raw(t) {
             Ty::Var(v) => match self.kinds[v] {
                 'i' => con("i32"),
                 'f' => con("f64"),
                 _ => unit(),
             },
-            Ty::Con(n, args) => Ty::Con(n, args.iter().map(|a| self.full(a)).collect()),
-            Ty::Ref(inner) => ref_to(self.full(&inner)),
-            Ty::RefMut(inner) => mut_to(self.full(&inner)),
+            Ty::Con(n, args) => Ty::Con(n, args.iter().map(|a| self.exact(a)).collect()),
+            Ty::Ref(inner) => ref_to(self.exact(&inner)),
+            Ty::RefMut(inner) => mut_to(self.exact(&inner)),
             Ty::Fn(args, ret) => {
-                Ty::Fn(args.iter().map(|a| self.full(a)).collect(), Box::new(self.full(&ret)))
+                Ty::Fn(args.iter().map(|a| self.exact(a)).collect(), Box::new(self.exact(&ret)))
             }
             Ty::Proj(b, n, of) => {
-                let b = self.full(&b);
-                let of = of.map(|t| self.full(&t));
+                let b = self.exact(&b);
+                let of = of.map(|t| self.exact(&t));
                 match self.project(&b, &n, of.as_ref()) {
-                    Some(t) => self.full(&t),
+                    Some(t) => self.exact(&t),
                     None => unit(),
                 }
             }
@@ -1037,8 +1098,8 @@ impl Cx {
     // error. Learn what we can and move on.
     pub fn unify(&mut self, a: &Ty, b: &Ty) {
         let (ta, tb) = (self.tagged(a), self.tagged(b));
-        let a = self.shallow(&ta);
-        let b = self.shallow(&tb);
+        let a = self.raw(&ta);
+        let b = self.raw(&tb);
         match (&a, &b) {
             (Ty::Var(x), Ty::Var(y)) => {
                 if x != y {
@@ -1051,8 +1112,16 @@ impl Cx {
             }
             (Ty::Var(x), _) => self.bind_var(*x, &tb),
             (_, Ty::Var(y)) => self.bind_var(*y, &ta),
+            _ if unmark(&a).is_some() || unmark(&b).is_some() => {
+                match (&a, &b) {
+                    (Ty::Con(n, xs), Ty::Con(m, ys)) if n == m => self.unify(&xs[0], &ys[0]),
+                    _ => self.unify(&unmark(&a).unwrap_or(a.clone()), &unmark(&b).unwrap_or(b.clone())),
+                }
+            }
             (Ty::Ref(p), Ty::Ref(q)) | (Ty::RefMut(p), Ty::RefMut(q)) => self.unify(p, q),
             (Ty::Ref(p), Ty::RefMut(q)) | (Ty::RefMut(p), Ty::Ref(q)) => self.unify(p, q),
+            // `&mut x` where a raw pointer is wanted.
+            (Ty::Ref(p) | Ty::RefMut(p), Ty::Con(n, q)) | (Ty::Con(n, q), Ty::Ref(p) | Ty::RefMut(p)) if n == "*ptr" && !is_mark(&self.raw(p), "*ptr") => self.unify(p, &q[0]),
             (Ty::Ref(p), _) | (Ty::RefMut(p), _) => self.unify(p, &b),
             (_, Ty::Ref(q)) | (_, Ty::RefMut(q)) => self.unify(&a, q),
             (Ty::Fn(ps, r), Ty::Fn(qs, s)) => {
@@ -1555,7 +1624,7 @@ impl Cx {
     }
 
     pub fn close(&self, c: &Callee) -> Callee {
-        let mut out = Callee { sig: c.sig, args: c.args.iter().map(|a| self.full(a)).collect(), self_ty: self.full(&c.self_ty) };
+        let mut out = Callee { sig: c.sig, args: c.args.iter().map(|a| self.exact(a)).collect(), self_ty: self.full(&c.self_ty) };
         let sig = &self.sigs[c.sig];
         if !sig.in_trait || con_name(&out.self_ty).starts_with("dyn ") {
             return out;
@@ -2080,6 +2149,7 @@ impl Cx {
                 if let Some(s) = sub {
                     self.bind_pat(s, &t, mode);
                 }
+                t = self.raw(ty);
                 let by = if *kind == RefKind::Move { mode } else { *kind };
                 t = self.tagged(ty);
                 match by {
@@ -2245,10 +2315,27 @@ impl Cx {
                 let w = self.shallow(&strip(&self.shallow(want)));
                 let w = if is_con(&w, "Rc") { self.deref_step(&w).unwrap() } else { w };
                 let t = self.closure(params, body, &w);
+                let t = if self.low { con1("closure", t) } else { t };
                 self.types[e.id] = t.clone();
                 self.unify(want, &t);
             }
             ExprKind::Call(f, args) if args.len() == 1 && self.is_box_new(f) => {
+                if self.low {
+                    let inside = match self.raw(want) {
+                        Ty::Con(n, x) if n == "Box" => x[0].clone(),
+                        Ty::Var(_) => self.fresh(),
+                        other => other,
+                    };
+                    self.check(&args[0], &inside);
+                    let t = self.types[args[0].id].clone();
+                    let t = self.boxed_ty(f, t);
+                    if let Ty::Con(_, to) = &t {
+                        self.expect.insert(args[0].id, to[0].clone());
+                    }
+                    self.types[e.id] = t.clone();
+                    self.unify(want, &t);
+                    return;
+                }
                 self.check(&args[0], want);
                 self.types[e.id] = self.types[args[0].id].clone();
             }
@@ -2326,6 +2413,9 @@ impl Cx {
         match &f.kind {
             ExprKind::Path(p) => {
                 let n = p.segs.len();
+                if self.low && n > 1 && p.segs[n - 2] == "Box" {
+                    return ["new", "pin", "from"].contains(&p.segs[n - 1].as_str());
+                }
                 n > 1 && ((p.segs[n - 2] == "Box" && ["new", "pin", "from", "leak", "into_raw", "from_raw"].contains(&p.segs[n - 1].as_str())) || (p.segs[n - 2] == "Pin" && p.segs[n - 1] == "new"))
             }
             _ => false,
@@ -2485,6 +2575,21 @@ impl Cx {
                 match &t {
                     Ty::Fn(_, _) | Ty::RefMut(_) | Ty::Ref(_) => self.check(inner, &t),
                     Ty::Con(n, _) if n.starts_with("dyn ") => self.check(inner, &t),
+                    Ty::Con(n, to) if n == "*ptr" => {
+                        let from = self.infer(inner);
+                        let from = match self.raw(&from) {
+                            Ty::Ref(x) | Ty::RefMut(x) => self.raw(&x),
+                            Ty::Con(n, x) if n == "*ptr" => self.raw(&x[0]),
+                            other => {
+                                self.unify(&other, &con("usize"));
+                                return t;
+                            }
+                        };
+                        match (&from, self.raw(&to[0])) {
+                            (_, Ty::Var(_)) | (Ty::Var(_), _) => self.unify(&from, &to[0]),
+                            _ => {}
+                        }
+                    }
                     _ => {
                         self.infer(inner);
                     }
@@ -2582,7 +2687,8 @@ impl Cx {
             }
             ExprKind::Closure(params, body, _) => {
                 let w = unit();
-                self.closure(params, body, &w)
+                let t = self.closure(params, body, &w);
+                if self.low { con1("closure", t) } else { t }
             }
             ExprKind::Tuple(items) => {
                 if items.is_empty() {
@@ -2685,6 +2791,11 @@ impl Cx {
         if op == "*" {
             if !self.known(&t) {
                 self.solve_pending();
+            }
+            if let Ty::Con(n, args) = self.raw(&self.types[inner.id]) {
+                if n == "Box" {
+                    return args[0].clone();
+                }
             }
             return match self.deref_step(&t) {
                 Some(x) => x,
@@ -2984,7 +3095,19 @@ impl Cx {
         if ps.len() == 1 && self.sigs[i.callee.sig].name == "into" && !self.sigs[i.callee.sig].user {
             self.pending.push(Pending::Into(ps[0].clone(), i.ret.clone()));
         }
-        Ty::Fn(ps, Box::new(i.ret))
+        let f = Ty::Fn(ps, Box::new(i.ret));
+        if self.low { con1("fnitem", f) } else { f }
+    }
+
+    // `Box::new(x)`, `Box::<dyn Error>::from(x)`
+    fn boxed_ty(&mut self, f: &Expr, inside: Ty) -> Ty {
+        if let ExprKind::Path(p) = &f.kind {
+            if let Some(t) = p.owner_gens.first() {
+                let low = self.lower(t);
+                return con1("Box", self.holes(&low));
+            }
+        }
+        con1("Box", inside)
     }
 
     // `None::<String>`, `Ok::<_, E>(x)`.
@@ -3159,7 +3282,10 @@ impl Cx {
                 let id = self.under("Any", &if named == "Pointer" && through { "fmt_Address".to_string() } else { format!("fmt_{}", named) })[0];
                 return self.inst(id, Some(t), &p.gens);
             }
-            let mut ids = self.lookup(&ty, &last);
+            let mut ids = if named == "Box" && self.low { self.under("Box", &last) } else { Vec::new() };
+            if ids.is_empty() {
+                ids = self.lookup(&ty, &last);
+            }
             if ids.is_empty() {
                 ids = self.under(&real, &last);
             }
@@ -3228,6 +3354,7 @@ impl Cx {
         }
         match name {
             "Vec" | "VecDeque" | "HashSet" | "BTreeSet" | "BinaryHeap" | "Rc" | "RefCell" | "Cell" | "Weak" | "Mutex" => 1,
+            "MaybeUninit" | "ManuallyDrop" | "UnsafeCell" | "NonNull" | "*ptr" | "Box" => 1,
             "RwLock" | "OnceLock" | "OnceCell" | "Lazy" | "Sender" | "Receiver" | "LocalKey" | "Poll" | "Iter" => 1,
             "HashMap" | "BTreeMap" => 2,
             "RangeInclusive" => 1,
@@ -3267,6 +3394,14 @@ impl Cx {
         if let ExprKind::Path(p) = &f.kind {
             let is_local = p.segs.len() == 1 && self.local(&p.segs[0]).is_some();
             if self.is_box_new(f) {
+                if self.low {
+                    let t = self.infer(&args[0]);
+                    let t = self.boxed_ty(f, t);
+                    if let Ty::Con(_, to) = &t {
+                        self.expect.insert(args[0].id, to[0].clone());
+                    }
+                    return t;
+                }
                 return self.infer(&args[0]);
             }
             if !is_local {
@@ -3702,6 +3837,15 @@ pub fn show(t: &Ty) -> String {
             let parts: Vec<String> = args.iter().map(|a| show(a)).collect();
             if n == "tuple" {
                 return format!("({})", parts.join(", "));
+            }
+            if n == "*ptr" {
+                return format!("*mut {}", parts[0]);
+            }
+            if is_slice(t) {
+                return format!("[{}]", parts[0]);
+            }
+            if n == "dynfn" {
+                return format!("dyn {}", parts[0]);
             }
             if n.starts_with('#') {
                 return n[1..].to_string();

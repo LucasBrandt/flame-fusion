@@ -4,9 +4,11 @@ mod codegen;
 mod crates;
 mod expand;
 mod infer;
+mod layout;
 mod lexer;
 mod library;
 mod macros;
+mod memory;
 mod modules;
 mod names;
 mod parser;
@@ -14,10 +16,13 @@ mod program;
 mod select;
 mod tokens;
 
+use std::collections::HashSet;
+
 use codegen::Gen;
 
 const TESTER: &str = include_str!("../runtime/test.rb");
 const OS: &str = include_str!("../runtime/os.rb");
+const MEMORY: &str = include_str!("../runtime/memory.rb");
 const STD: &str = include_str!("std.rsi");
 
 const USAGE: &str = "usage: verneuil [options] file.rs
@@ -30,17 +35,35 @@ const USAGE: &str = "usage: verneuil [options] file.rs
   --bare        leave out the runtime; the output does `require \"rust\"` instead
   --unchecked   drop integer overflow checks (like `cargo build --release`, but slow)";
 
-// std.rsi describes the atomics once; every width gets its own copy.
-fn with_atomics(text: &str) -> String {
-    let start = text.find("impl Atomic_ {").unwrap();
-    let end = start + text[start..].find("\n}\n").unwrap() + 3;
-    let block = &text[start..end];
-    let mut out = text[..start].to_string();
-    for (name, ty) in [("I32", "i32"), ("U32", "u32"), ("I64", "i64"), ("U64", "u64"), ("Usize", "usize"), ("Isize", "isize"), ("Bool", "bool"), ("U8", "u8")] {
-        out.push_str(&block.replace("Atomic_", &format!("Atomic{}", name)).replace("_T_", ty));
+// std.rsi describes the atomics once, and pointers; every width and kind gets its own copy.
+fn expand(text: &str) -> String {
+    let mut text = text.to_string();
+    let mut list: Vec<(&str, &str)> = vec![("I32", "i32"), ("U32", "u32"), ("I64", "i64"), ("U64", "u64"), ("Usize", "usize"), ("Isize", "isize"), ("Bool", "bool"), ("U8", "u8")];
+    for (head, name) in [("impl Atomic_ {", "Atomic"), ("#[cfg(low)]\nimpl<T> Pointer_<T> {", "")] {
+        let start = text.find(head).unwrap();
+        let end = start + text[start..].find("\n}\n").unwrap() + 3;
+        let block = text[start..end].to_string();
+        let mut out = text[..start].to_string();
+        for (suffix, ty) in &list {
+            out.push_str(&block.replace("Atomic_", &format!("{}{}", name, suffix)).replace("_T_", ty).replace("Pointer_<T>", ty));
+        }
+        out.push_str(&text[end..]);
+        text = out;
+        list = vec![("", "*mut T"), ("", "NonNull<T>")];
     }
-    out.push_str(&text[end..]);
-    out
+    text
+}
+
+fn compile(std: &parser::Parser, user: &parser::Parser, unchecked: bool, placed: &HashSet<String>) -> Gen {
+    let mut gen = Gen::default();
+    gen.cx.low = user.low;
+    gen.test = user.testing();
+    gen.cx.in_scope = user.mods.imported();
+    gen.unchecked = unchecked;
+    gen.placed = placed.clone();
+    gen.cx.types = vec![ast::unit(); user.next_id];
+    gen.output = gen.compile(&std.prog, &user.prog);
+    gen
 }
 
 // What rustc would answer on this machine, short of the vector units, which Ruby cannot reach.
@@ -80,6 +103,7 @@ fn main() {
     let mut keep_going = false;
     let mut edition = 2021;
     let mut cfgs = Vec::new();
+    let mut low = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -90,6 +114,7 @@ fn main() {
             "--keep-going" => keep_going = true,
             "--edition" => edition = args.next().unwrap_or_default().parse().unwrap_or(0),
             "--cfg" => cfgs.push(args.next().unwrap_or_default()),
+            "--low" => low = true, // for testing: treat any program as one that looks at memory
             "-o" => output = args.next().unwrap_or_default(),
             _ => input = a,
         }
@@ -111,20 +136,39 @@ fn main() {
         let name = file.trim_end_matches(".rs").replace("-", "_");
         vec![crates::Crate { name, edition, path: input.clone(), cfgs: cfgs.into_iter().collect(), test, ..crates::Crate::default() }]
     };
-    let std = parser::parse_std(&with_atomics(STD));
-    let user = parser::parse_crates(crates, &std);
     if keep_going {
         ast::KEEP_GOING.store(true, std::sync::atomic::Ordering::Relaxed);
     }
-    let mut gen = Gen::default();
-    gen.unchecked = unchecked;
-    gen.test = user.testing();
-    gen.cx.types = vec![ast::unit(); user.next_id];
-    gen.cx.in_scope = user.mods.imported();
-    let body = gen.compile(&std.prog, &user.prog);
+    // Some things only show while compiling: that this program looks at memory, or that references
+    // to some type need an identity. Then it starts over, knowing that.
+    let mut testing = false;
+    let body = loop {
+        ast::forget_files();
+        let std = parser::parse_std(&expand(STD), low);
+        let user = parser::parse_crates(crates.clone(), &std);
+        testing = user.testing();
+        if user.looks_low && !low {
+            low = true;
+            continue;
+        }
+        let mut placed = HashSet::new();
+        let mut gen = compile(&std, &user, unchecked, &placed);
+        while !gen.wants_placed.is_subset(&placed) {
+            placed.extend(gen.wants_placed);
+            gen = compile(&std, &user, unchecked, &placed);
+        }
+        if low || !gen.wants_low {
+            break gen.output;
+        }
+        low = true;
+    };
 
     let mut head = if bare { "require \"rust\"" } else { names::RUNTIME.trim_end() }.to_string();
-    if user.testing() {
+    if low {
+        head.push_str("\n\n");
+        head.push_str(if bare { "require \"memory\"" } else { MEMORY.trim_end() });
+    }
+    if testing {
         head = format!("{}\n\n{}", head, TESTER.trim_end());
     }
     if body.contains("Rust::Sys.") || body.contains("Rust::Path") {

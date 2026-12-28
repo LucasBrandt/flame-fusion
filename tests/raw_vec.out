@@ -1,0 +1,17 @@
+[0, 10, 99, 20, 30, 40] 6 8
+0 199
+Some(41) Some(11) Some(31)
+[8, 11, 21, 31]
+Some("ccc") a-bb!
+Some("bb!") Some("a") None
+removed 1
+drop 1
+drained 0
+drop 0
+drop 2
+drop 3
+drop 10
+rest
+drop 11
+drop 12
+3 Some(()) 2

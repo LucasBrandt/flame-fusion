@@ -155,6 +155,7 @@ pub struct Generic {
     pub bounds: Vec<Ty>,
     pub const_ty: Option<Ty>,
     pub default: Option<Ty>,
+    pub maybe_unsized: bool, // `T: ?Sized`, which keeps the last field of a struct last
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -202,6 +203,8 @@ pub struct StructDef {
     pub shape: Shape,
     pub fields: Vec<FieldDef>,
     pub derives: Vec<String>,
+    pub repr: Vec<String>, // `C`, `packed(2)`, `align(16)`, `u8`...
+    pub is_union: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -219,11 +222,13 @@ pub struct EnumDef {
     pub generics: Vec<Generic>,
     pub variants: Vec<Variant>,
     pub derives: Vec<String>,
+    pub repr: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
 pub struct ConstDef {
     pub name: String,
+    pub is_static: bool,
     pub is_mut: bool,
     pub line: usize,
     pub ty: Ty,
@@ -322,6 +327,10 @@ pub fn add_file(path: &str) -> usize {
     let mut files = FILES.lock().unwrap();
     files.push(path.to_string());
     (files.len() - 1) * LINES
+}
+
+pub fn forget_files() {
+    FILES.lock().unwrap().clear();
 }
 
 pub fn file_of(line: usize) -> String {

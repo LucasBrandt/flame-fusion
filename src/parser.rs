@@ -25,6 +25,9 @@ pub struct Parser {
     pub cur: usize,
     no_struct: bool,
     closures: usize,
+    pub low: bool, // the program looks at memory: keep what is normally erased from types
+    saw_unsized: bool,
+    pub looks_low: bool,
     impl_args: Option<Vec<Generic>>, // `impl Trait` arguments met while reading a signature
     pub prog: Program,
 }
@@ -40,8 +43,44 @@ pub fn parent_dir(path: &str) -> String {
     }
 }
 
+// Names that only matter to a program that cares how values lie in memory.
+const LOW: [&str; 39] = [
+    "size_of", "size_of_val", "align_of", "align_of_val", "min_align_of", "min_align_of_val", "offset_of", "transmute", "transmute_copy", "MaybeUninit",
+    "alloc", "dealloc", "realloc", "alloc_zeroed", "NonNull", "addr_of", "addr_of_mut", "from_raw_parts", "from_raw_parts_mut", "from_raw_parts_in",
+    "as_ptr", "as_mut_ptr", "as_ptr_range", "as_mut_ptr_range", "spare_capacity_mut", "set_len", "new_uninit", "new_uninit_slice", "new_zeroed",
+    "conjure_zst", "from_ref", "from_mut", "slice_from_raw_parts", "slice_from_raw_parts_mut", "copy_nonoverlapping", "swap_nonoverlapping", "as_mut_vec", "CStr", "CString",
+];
+
+// Names that mean pointer arithmetic, but only if there are any pointers.
+const RAW: [&str; 24] = [
+    "add", "sub", "offset", "offset_from", "read", "write", "cast", "swap", "replace", "as_ref", "as_mut", "eq", "addr", "copy_to", "copy_from", "copy",
+    "is_aligned", "align_offset", "drop_in_place", "write_bytes", "as_ref_unchecked", "as_mut_unchecked", "cast_mut", "cast_const",
+];
+
+// Does this program look at memory? If its raw pointers only link things together, they can stay
+// ordinary Ruby references.
+pub fn is_low(toks: &[Tok]) -> bool {
+    let at = |i: usize, text: &str| i < toks.len() && toks[i].text == text;
+    let pointers = (0..toks.len()).any(|i| (at(i, "*") && (at(i + 1, "const") || at(i + 1, "mut"))) || (at(i, "ptr") && at(i + 1, "::")));
+    (0..toks.len()).any(|i| {
+        let word = toks[i].text.as_str();
+        match toks[i].kind {
+            T::Ident => {
+                let union = word == "union" && i > 0 && !at(i - 1, "fn") && toks[i + 1].kind == T::Ident;
+                let raw = pointers && (RAW.contains(&word) || word.starts_with("wrapping_") || word.starts_with("byte_"));
+                let path = i > 1 && at(i - 1, "::") && at(i - 2, "ptr") && !["null", "null_mut"].contains(&word);
+                let borrow = word == "raw" && i > 0 && at(i - 1, "&") && (at(i + 1, "const") || at(i + 1, "mut"));
+                union || raw || path || borrow || LOW.contains(&word)
+            }
+            T::Str => word.contains(":p}") || word.contains(":#p}"),
+            _ => false,
+        }
+    })
+}
+
 pub fn parse_crates(crates: Vec<Crate>, std: &Parser) -> Parser {
     let mut p = Parser::over(Vec::new(), std.next_id);
+    p.low = std.low;
     for s in &std.prog.structs {
         p.mods.taken.insert(s.name.clone());
     }
@@ -84,6 +123,7 @@ pub fn parse_crates(crates: Vec<Crate>, std: &Parser) -> Parser {
     let mut wanted = Vec::new();
     for (_, toks) in &p.sources {
         mentions(toks, &mut wanted);
+        p.looks_low = p.looks_low || is_low(toks);
     }
     let lib = library_of(wanted, main + 1);
     p.declare_crate(main + 1, Some(lib));
@@ -97,9 +137,12 @@ pub fn parse_crates(crates: Vec<Crate>, std: &Parser) -> Parser {
     p
 }
 
-pub fn parse_std(src: &str) -> Parser {
+pub fn parse_std(src: &str, low: bool) -> Parser {
     let mut p = Parser::over(lex(src, 0, add_file("std.rsi") + 1), 0);
-    p.mods.crates.push(Crate { name: "std".to_string(), edition: 2021, ..Crate::default() });
+    p.low = low;
+    // `#[cfg(low)]` marks what only exists for programs that look at memory.
+    let cfgs = if low { vec!["low".to_string()] } else { Vec::new() };
+    p.mods.crates.push(Crate { name: "std".to_string(), edition: 2021, cfgs: cfgs.into_iter().collect(), ..Crate::default() });
     p.mods.add(0, false, "");
     p.run();
     p
@@ -231,6 +274,9 @@ impl Parser {
             cur: 0,
             no_struct: false,
             closures: 0,
+            low: false,
+            saw_unsized: false,
+            looks_low: false,
             impl_args: None,
             prog: Program::default(),
         }
@@ -453,7 +499,9 @@ impl Parser {
         let t = self.toks[self.pos].text.as_str();
         match t {
             "fn" | "struct" | "enum" | "impl" | "trait" | "use" | "mod" | "pub" | "static" | "type" => true,
-            "const" | "macro_rules" => true,
+            "const" => !self.is_at(1, "{"),
+            "union" => self.toks[self.pos + 1].kind == T::Ident,
+            "macro_rules" => true,
             "unsafe" | "async" | "extern" => {
                 let next = self.toks[self.pos + 1].text.as_str();
                 ["fn", "impl", "trait", "unsafe", "extern"].contains(&next) || (self.is("extern") && next == "{") || self.toks[self.pos + 1].kind == T::Str
@@ -478,6 +526,15 @@ impl Parser {
                         die(t.line, &format!("`#[derive({})]` is a procedural macro; Verneuil cannot run those yet", t.text));
                     }
                     derives.push(t.text.clone());
+                }
+            }
+        }
+        let mut repr: Vec<String> = Vec::new();
+        for a in attrs.list.iter().filter(|a| a.name == "repr") {
+            for (i, t) in a.args.iter().enumerate() {
+                if t.kind == T::Ident {
+                    let arg = if a.args[i + 1].text == "(" { format!("({})", a.args[i + 2].text) } else { String::new() };
+                    repr.push(format!("{}{}", t.text, arg));
                 }
             }
         }
@@ -532,9 +589,7 @@ impl Parser {
             }
             self.prog.fns.push(f);
         } else if self.is("struct") || (self.is("union") && self.kind() == T::Ident) {
-            if self.is("union") {
-                die(line, "unions are not supported yet");
-            }
+            let is_union = self.is("union");
             self.pos += 1;
             let name = self.ident();
             let name = self.define(&name);
@@ -543,7 +598,7 @@ impl Parser {
             let (shape, fields) = self.shape_fields();
             self.where_clause(&mut generics);
             self.eat(";");
-            self.prog.structs.push(StructDef { name, generics, shape, fields, derives });
+            self.prog.structs.push(StructDef { name, generics, shape, fields, derives, repr, is_union });
         } else if self.eat("enum") {
             let name = self.ident();
             let name = self.define(&name);
@@ -565,7 +620,7 @@ impl Parser {
                 variants.push(Variant { name: vname, shape, fields, discr, is_default });
                 self.eat(",");
             }
-            self.prog.enums.push(EnumDef { name, generics, variants, derives });
+            self.prog.enums.push(EnumDef { name, generics, variants, derives, repr });
         } else if self.eat("impl") {
             self.impl_def(line);
         } else if self.eat("trait") {
@@ -672,6 +727,7 @@ impl Parser {
 
     fn const_def(&mut self) -> ConstDef {
         let line = self.line();
+        let is_static = self.is("static");
         self.pos += 1;
         let is_mut = self.eat("mut");
         let name = self.ident();
@@ -681,7 +737,7 @@ impl Parser {
         if !self.is("}") && !self.is(")") {
             self.expect(";");
         }
-        ConstDef { name, is_mut, line, ty, value }
+        ConstDef { name, is_static, is_mut, line, ty, value }
     }
 
     fn shape_fields(&mut self) -> (Shape, Vec<FieldDef>) {
@@ -734,12 +790,14 @@ impl Parser {
                     self.expect(":");
                     let const_ty = Some(self.ty());
                     let default = if self.eat("=") { Some(self.const_arg()) } else { None };
-                    out.push(Generic { name, bounds: Vec::new(), const_ty, default });
+                    out.push(Generic { name, bounds: Vec::new(), const_ty, default, maybe_unsized: false });
                 } else {
                     let name = self.ident();
+                    self.saw_unsized = false;
                     let bounds = if self.eat(":") { self.bounds() } else { Vec::new() };
+                    let maybe_unsized = self.saw_unsized;
                     let default = if self.eat("=") { Some(self.ty()) } else { None };
-                    out.push(Generic { name, bounds, const_ty: None, default });
+                    out.push(Generic { name, bounds, const_ty: None, default, maybe_unsized });
                 }
                 self.eat(",");
             }
@@ -763,6 +821,7 @@ impl Parser {
             self.for_lifetimes();
             let t = self.ty();
             self.expect(":");
+            self.saw_unsized = false;
             let bounds = self.bounds();
             // `T::Item: Into<i64>` is filed under T, as the made-up bound `where<T::Item, Into<i64>>`.
             let mut base = &t;
@@ -772,6 +831,7 @@ impl Parser {
             if let Ty::Con(name, _) = base {
                 for g in generics.iter_mut() {
                     if g.name == *name {
+                        g.maybe_unsized = g.maybe_unsized || self.saw_unsized;
                         if *base == t {
                             g.bounds.extend(bounds.clone());
                         } else {
@@ -790,6 +850,7 @@ impl Parser {
             if self.kind() == T::Life {
                 self.pos += 1;
             } else if self.eat("?") {
+                self.saw_unsized = true;
                 self.ty();
             } else if self.kind() == T::Ident || self.is("(") {
                 let paren = self.eat("(");
@@ -929,7 +990,8 @@ impl Parser {
                 self.skip_stmt();
                 continue;
             }
-            let rb = attrs.text("rb").unwrap_or_default();
+            let low = if self.low { attrs.text("low") } else { None };
+            let rb = low.or(attrs.text("rb")).unwrap_or_default();
             self.visibility();
             if self.eat("type") {
                 let name = self.ident();
@@ -941,7 +1003,7 @@ impl Parser {
                 if let Some(ty) = &default {
                     assoc.push(FieldDef { name: name.clone(), ty: ty.clone() });
                 }
-                decls.push(Generic { name, bounds, const_ty: None, default });
+                decls.push(Generic { name, bounds, const_ty: None, default, maybe_unsized: false });
                 self.expect(";");
             } else if self.is("const") && self.is_at(2, ":") {
                 consts.push(self.const_def());
@@ -1030,10 +1092,8 @@ impl Parser {
             return Ty::Ref(Box::new(self.ty()));
         }
         if self.is("*") {
-            // Raw pointers are the same cells `&mut` uses. Null is nil.
             self.pos += 2;
-            let inner = self.ty();
-            return Ty::RefMut(Box::new(inner));
+            return con1("*ptr", self.ty());
         }
         if self.eat("(") {
             let mut items = Vec::new();
@@ -1062,12 +1122,13 @@ impl Parser {
         }
         if self.is("dyn") || self.is("impl") {
             let generic = self.is("impl") && self.impl_args.is_some();
+            let marked = self.is("dyn") && self.low;
             self.pos += 1;
             let bounds = self.bounds();
             if generic {
                 if let Some(list) = self.impl_args.as_mut() {
                     let name = format!("impl#{}", list.len());
-                    list.push(Generic { name: name.clone(), bounds, const_ty: None, default: None });
+                    list.push(Generic { name: name.clone(), bounds, const_ty: None, default: None, maybe_unsized: false });
                     return con(&name);
                 }
             }
@@ -1086,7 +1147,7 @@ impl Parser {
                         let plain: Vec<Ty> = args.iter().filter(|a| !is_binding(a)).cloned().collect();
                         return Ty::Con(format!("dyn {}", name), plain);
                     }
-                    other => return other.clone(),
+                    other => return if marked { con1("dynfn", other.clone()) } else { other.clone() },
                 }
             }
             return bounds[0].clone();
@@ -1140,6 +1201,7 @@ impl Parser {
             return self.fn_ty();
         }
         match name.as_str() {
+            "Box" if self.low => return con1("Box", args.remove(0)),
             "Box" | "Pin" => return args.remove(0),
             "Arc" => return con1("Rc", args.remove(0)),
             "Ref" | "RefMut" if args.len() == 1 => return con1("Guard", args.remove(0)),
@@ -1551,35 +1613,47 @@ impl Parser {
 
     fn unary(&mut self) -> Expr {
         let line = self.line();
-        if self.is("&&") {
-            self.split(self.pos, 1);
-            return self.unary();
-        }
-        if self.eat("&") {
-            let m = self.eat("mut");
-            let e = self.unary();
-            return self.cast_after(line, if m { "&mut" } else { "&" }.to_string(), e);
-        }
-        if self.is("-") || self.is("!") || self.is("*") {
-            let op = self.advance();
-            let e = self.unary();
-            return self.cast_after(line, op, e);
-        }
-        let e = self.primary();
-        let mut p = self.postfix(e);
+        let mut e = self.prefixed();
         while self.is("as") {
             self.pos += 1;
             let t = self.ty();
-            p = self.mk(line, ExprKind::Cast(boxed(p), t));
+            e = self.mk(line, ExprKind::Cast(boxed(e), t));
         }
-        p
+        e
     }
 
-    // `-x as u8` parses as `(-x) as u8`; the operand grabbed the cast, so rotate it out.
-    fn cast_after(&mut self, line: usize, op: String, e: Expr) -> Expr {
-        if let ExprKind::Cast(inner, t) = &e.kind {
-            let rotated = self.cast_after(line, op, *inner.clone());
-            return self.mk(line, ExprKind::Cast(boxed(rotated), t.clone()));
+    fn prefixed(&mut self) -> Expr {
+        let line = self.line();
+        if self.is("&&") {
+            self.split(self.pos, 1);
+            self.pos += 1;
+            let e = self.prefixed();
+            return self.prefix(line, "&".to_string(), e);
+        }
+        if self.eat("&") {
+            if self.is("raw") && (self.is_at(1, "const") || self.is_at(1, "mut")) {
+                self.pos += 1;
+                let op = format!("&raw {}", self.advance());
+                let e = self.prefixed();
+                return self.prefix(line, op, e);
+            }
+            let m = self.eat("mut");
+            let e = self.prefixed();
+            return self.prefix(line, if m { "&mut" } else { "&" }.to_string(), e);
+        }
+        if self.is("-") || self.is("!") || self.is("*") {
+            let op = self.advance();
+            let e = self.prefixed();
+            return self.prefix(line, op, e);
+        }
+        let e = self.primary();
+        self.postfix(e)
+    }
+
+    fn prefix(&mut self, line: usize, op: String, e: Expr) -> Expr {
+        if op.starts_with("&raw") {
+            let place = self.mk(line, ExprKind::Ref(op == "&raw mut", boxed(e)));
+            return self.mk(line, ExprKind::Cast(boxed(place), con1("*ptr", con("_"))));
         }
         if op.starts_with('&') {
             return self.mk(line, ExprKind::Ref(op == "&mut", boxed(e)));
@@ -1712,6 +1786,9 @@ impl Parser {
     }
 
     fn primary(&mut self) -> Expr {
+        if self.is("const") && self.is_at(1, "{") {
+            self.pos += 1;
+        }
         let line = self.line();
         let kind = self.kind();
         if kind == T::Int {
@@ -1833,6 +1910,9 @@ impl Parser {
             let c = self.cond();
             let b = self.block();
             return self.mk(line, ExprKind::While(label, boxed(c), b));
+        }
+        if self.is("const") && self.is_at(1, "{") {
+            self.pos += 1;
         }
         if self.eat("loop") {
             let b = self.block();
@@ -2226,6 +2306,27 @@ impl Parser {
                     Err(_) => die(line, &format!("include_bytes!: cannot read {}", path)),
                 };
             }
+            "addr_of" | "addr_of_mut" => {
+                let e = self.expr();
+                self.expect(close);
+                self.no_struct = saved;
+                return self.prefix(line, if name == "addr_of" { "&raw const" } else { "&raw mut" }.to_string(), e);
+            }
+            "offset_of" => {
+                let gens = vec![self.ty()];
+                self.expect(",");
+                let mut field = String::new();
+                while !self.is(close) {
+                    field.push_str(&self.advance());
+                }
+                self.expect(close);
+                self.no_struct = saved;
+                let name = vec!["mem".to_string(), "offset_of".to_string()];
+                let path = Path { segs: name.clone(), canon: name, gens, owner_gens: Vec::new(), owner: None };
+                let f = self.mk(line, ExprKind::Path(path));
+                let arg = self.mk(line, ExprKind::Str(field.trim_end_matches(',').to_string()));
+                return self.mk(line, ExprKind::Call(boxed(f), vec![arg]));
+            }
             "include_str" => {
                 let rel = match self.expr().kind {
                     ExprKind::Str(s) => s,
@@ -2403,6 +2504,7 @@ fn ffi_name(t: &Ty) -> String {
             "c_double" => "f64".to_string(),
             "c_float" => "f32".to_string(),
             "c_char" => "i8".to_string(),
+            "*ptr" => "ptr".to_string(),
             _ => n.clone(),
         },
         _ => "ptr".to_string(),
