@@ -2224,6 +2224,10 @@ impl Gen {
         if let (Ty::Con(_, x), true) = (to, is_mark(to, "*ptr")) {
             return self.pointer_to(inner, &x[0]);
         }
+        // `x as &mut dyn Trait` does what writing that type on a variable does.
+        if con_name(&strip(to)).starts_with("dyn ") || matches!(to, Ty::Con(n, a) if n == "Rc" && con_name(&a[0]).starts_with("dyn ")) {
+            return self.val(inner);
+        }
         match to {
             Ty::RefMut(_) => {
                 // To a raw pointer. `&x as *const T` still has to point at x itself.
@@ -2243,7 +2247,6 @@ impl Gen {
             }
             Ty::Con(n, _) if is_int(n) && matches!(self.own_ty(inner), Ty::RefMut(_)) => self.wants_low = true,
             Ty::Ref(_) | Ty::Fn(_, _) => return self.val(inner),
-            Ty::Con(n, _) if n.starts_with("dyn ") => return self.val(inner),
             _ => {}
         }
         let s = self.rv(inner);

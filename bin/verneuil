@@ -11959,6 +11959,9 @@ class Gen < Rust::Struct
     if (Tuple[to, is_mark(to, "*ptr")] in [Ty::Con[_, x], true])
       return self.pointer_to(inner, x.fetch(0))
     end
+    if con_name(strip(to)).starts_with("dyn ") || ((to in Ty::Con[n, a]) && n == "Rc" && con_name(a.fetch(0)).starts_with("dyn "))
+      return self.val(inner)
+    end
     case to
     in Ty::RefMut
       if (inner.kind in ExprKind::Ref[_, x])
@@ -11975,7 +11978,6 @@ class Gen < Rust::Struct
       return self.expr(inner)
     in Ty::Con[n, _] if is_int(n) && (self.own_ty(inner) in Ty::RefMut) then @wants_low = true
     in Ty::Ref | Ty::Fn then return self.val(inner)
-    in Ty::Con[n, _] if n.starts_with("dyn ") then return self.val(inner)
     else nil
     end
     s = self.rv(inner)

@@ -1,0 +1,18 @@
+"world\n" Err("before start")
+["hello", "B007k world"] 18
+5 "llo\nB"
+007k world
+11
+0 ""
+2 "  1 raw\n  2 bytes\n"
+1 "  1 zzzzz\n"
+2 "  1 qqq\n  2 end\n"
+[01] a    |[02] 1.5  |done 2
+"[10] c    |done 10\n"
+4
+["f", "t4", "t4", "[1, 2]"]
+2 0
+1
+["one", "two"] 3
+Ok(()) Err(2)
+3
