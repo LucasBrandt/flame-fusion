@@ -2345,9 +2345,6 @@ impl Cx {
             return None;
         }
         let name = self.sigs[ids[0]].name.clone();
-        if !op_trait(&name).is_empty() && !["eq", "partial_cmp"].contains(&name.as_str()) {
-            return None; // operators have their own way of telling
-        }
         let kind = if is_int(&key) { "Int" } else if is_float(&key) { "Float" } else { key.as_str() };
         self.prelude(kind, &name).first().copied().or(self.prelude("Any", &name).first().copied())
     }
@@ -4321,7 +4318,9 @@ impl Cx {
             if ids.is_empty() {
                 continue;
             }
-            let id = self.pick(s, &ids, &vec![rb.clone()], e.line);
+            // `u64 | Mask` may be the program's, and then `u64 | u64` still is not: no complaint if none fits.
+            let line = if is_user_side(self, &sa) { e.line } else { 0 };
+            let id = self.pick(s, &ids, &vec![rb.clone()], line);
             if !is_user_side(self, &sa) && !self.matches(&strip(&self.sigs[id].params[0]), &sb, &mut HashMap::new()) {
                 continue;
             }
@@ -5007,6 +5006,18 @@ impl Cx {
             if (ids.len() > 1 || ids.len() == 1 && self.std_way(&res.recv, &ids).is_some()) && !args.is_empty() {
                 let t = self.infer(&args[0]);
                 res.callee.sig = self.pick(&res.recv, &ids, &vec![t], e.line);
+            }
+        }
+        if args.len() == 1 && !op_trait(name).is_empty() && self.sigs[res.callee.sig].user && !self.is_user(&con_name(&res.recv)) {
+            // `4.rem(3)`, where the program has `impl Rem<Mask> for usize`
+            let t = self.infer(&args[0]);
+            let number = match self.shallow(&strip(&self.shallow(&t))) {
+                Ty::Var(v) => self.kinds[v] != 'a',
+                Ty::Con(n, _) => is_int(&n) || is_float(&n),
+                _ => false,
+            };
+            if number && self.is_user(&con_name(&strip(&self.sigs[res.callee.sig].params[0]))) {
+                die(e.line, &format!("`{}` as a method on a number, next to the program's own `{}`, is not supported: write the operator", name, op_trait(name)));
             }
         }
         if let Some(decl) = self.undecided(&res, args) {
