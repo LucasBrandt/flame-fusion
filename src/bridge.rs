@@ -83,6 +83,7 @@ pub fn main_of(exports: &Vec<Export>) -> String {
 }
 
 struct Server {
+    krate: usize,
     _child: Child,
     to: ChildStdin,
     from: BufReader<ChildStdout>,
@@ -96,7 +97,7 @@ struct Made {
 
 #[derive(Default)]
 pub struct Bridge {
-    servers: HashMap<usize, Server>,
+    servers: Vec<Server>,
     table: Vec<Tok>, // by number, the first two being the call itself
     made: Vec<Made>, // so far, in case the compiler starts over: a macro runs once
     next: usize,
@@ -223,9 +224,10 @@ impl Bridge {
         answer
     }
 
-    fn start(&mut self, c: &Call) {
-        if self.servers.contains_key(&c.krate) {
-            return;
+    // The process that serves this macro crate, by its place in the list.
+    fn start(&mut self, c: &Call) -> usize {
+        if let Some(i) = self.servers.iter().position(|s| s.krate == c.krate) {
+            return i;
         }
         let ruby = std::env::var("VERNEUIL_RUBY").unwrap_or("ruby".to_string());
         let child = Command::new(&ruby).arg(c.program).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn();
@@ -235,18 +237,19 @@ impl Bridge {
         };
         let to = child.stdin.take().unwrap();
         let from = BufReader::new(child.stdout.take().unwrap());
-        self.servers.insert(c.krate, Server { _child: child, to, from, env_of: usize::MAX });
+        self.servers.push(Server { krate: c.krate, _child: child, to, from, env_of: usize::MAX });
+        self.servers.len() - 1
     }
 
     fn ask(&mut self, c: &Call, args: Option<Vec<Tok>>, input: Vec<Tok>) -> Vec<Tok> {
-        self.start(c);
+        let i = self.start(c);
         self.table.resize(self.table.len().max(2), Tok::default());
         let mut inside = c.at.clone();
         inside.mark = c.mark;
         self.table[0] = c.at.clone();
         self.table[1] = inside;
         let mut out = String::new();
-        if self.servers[&c.krate].env_of != c.user {
+        if self.servers[i].env_of != c.user {
             let mut names: Vec<&String> = c.env.keys().collect();
             names.sort();
             for n in names {
@@ -258,14 +261,14 @@ impl Bridge {
             self.send(a, &mut out);
         }
         self.send(input, &mut out);
-        let server = self.servers.get_mut(&c.krate).unwrap();
+        let server = &mut self.servers[i];
         server.env_of = c.user;
         let mut said = server.to.write_all(out.as_bytes()).is_ok() && server.to.flush().is_ok();
         while said {
-            let line = self.hear(c.krate);
+            let line = self.hear(i);
             let (word, rest) = line.split_once(' ').unwrap_or((line.as_str(), ""));
             let reply = match word {
-                "done" => return self.receive(c.krate),
+                "done" => return self.receive(i),
                 "panic" => {
                     let what = match c.kind {
                         ProcKind::Bang => "proc macro",
@@ -276,7 +279,7 @@ impl Bridge {
                     die(c.at.line, &format!("{} panicked{}", what, help));
                 }
                 "print" => {
-                    let toks = self.receive(c.krate);
+                    let toks = self.receive(i);
                     one_line(&tokens_text(&toks))
                 }
                 "lex" => match lexed(&rest.replace("\r", "\n"), &c.at) {
@@ -301,15 +304,15 @@ impl Bridge {
                 }
                 _ => break,
             };
-            let server = self.servers.get_mut(&c.krate).unwrap();
+            let server = &mut self.servers[i];
             said = writeln!(server.to, "{}", reply).is_ok() && server.to.flush().is_ok();
         }
         die(c.at.line, "the procedural macro's process ended before it answered")
     }
 
-    fn hear(&mut self, krate: usize) -> String {
+    fn hear(&mut self, i: usize) -> String {
         let mut line = String::new();
-        let server = self.servers.get_mut(&krate).unwrap();
+        let server = &mut self.servers[i];
         if server.from.read_line(&mut line).is_err() {
             return String::new();
         }
@@ -353,11 +356,12 @@ impl Bridge {
     }
 
     // Reads the tokens of an answer or a question, up to `end`.
-    fn receive(&mut self, krate: usize) -> Vec<Tok> {
+    fn receive(&mut self, i: usize) -> Vec<Tok> {
+        let krate = self.servers[i].krate;
         let mut out: Vec<Tok> = Vec::new();
         let mut joint = false; // could the last token go on?
         loop {
-            let line = self.hear(krate);
+            let line = self.hear(i);
             if line == "end" || line.is_empty() {
                 return out;
             }

@@ -1,5 +1,6 @@
 // The names rustc has for types, as any::type_name and PhantomData print them.
 use std::collections::HashMap;
+use std::sync::OnceLock;
 
 use crate::ast::{con, is_slice, Ty};
 use crate::infer::con_name;
@@ -176,15 +177,21 @@ fn std_home(name: &str) -> &'static str {
 fn find_home(name: &str) -> Option<(&'static str, usize)> {
     let name = name.trim_start_matches("std::");
     let last = &name[name.rfind("::").map(|i| i + 2).unwrap_or(0)..];
-    for wanted in [name, last] {
-        for (home, names) in &HOMES {
-            if let Some(found) = names.split(' ').find(|n| n.trim_end_matches('\'') == wanted) {
-                return Some((home, found.len() - wanted.len()));
+    let table = BY_NAME.get_or_init(|| {
+        let mut table = HashMap::new();
+        for (home, names) in HOMES {
+            for n in names.split(' ') {
+                let plain = n.trim_end_matches('\'');
+                table.entry(plain).or_insert((home, n.len() - plain.len()));
             }
         }
-    }
-    None
+        table
+    });
+    table.get(name).or(table.get(last)).copied()
 }
+
+// HOMES, turned around.
+static BY_NAME: OnceLock<HashMap<&'static str, (&'static str, usize)>> = OnceLock::new();
 
 // A type in here that rustc has a name for and Verneuil does not know it.
 pub fn unknown(t: &Ty, homes: &Homes) -> Option<String> {

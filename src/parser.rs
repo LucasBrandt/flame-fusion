@@ -1107,7 +1107,9 @@ impl Parser {
                 _ => None,
             };
             let last = generics.len();
-            if let Some(g) = generics.get_mut(at.unwrap_or(last.max(1) - 1)) {
+            let nearest = at.unwrap_or(last.max(1) - 1);
+            if nearest < last {
+                let g = &mut generics[nearest];
                 g.maybe_unsized = g.maybe_unsized || at.is_some() && self.saw_unsized;
                 if at.is_some() && !self.saw_fn.is_empty() {
                     g.called = self.saw_fn.clone();
