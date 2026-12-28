@@ -64,9 +64,11 @@ module Rust
     include Comparable
 
     def clamp(lo, hi) = lo <= hi ? (self < lo ? lo : (self > hi ? hi : self)) : Rust.panic_in("core/src/cmp.rs:1166:9", "assertion failed: min <= max")
-    def ==(other) = equal?(other) || (other.is_a?(self.class.root) && other.discr_key == discr_key && other.deconstruct == deconstruct)
+    def ==(other) = equal?(other) || __eq(other)
+    def __eq(other) = other.is_a?(self.class.root) && other.discr_key == discr_key && other.deconstruct == deconstruct
     def eql?(other) = self == other
     def discr_key = nil
+    def __kind = nil
 
     def hash
       return [discr_key, *deconstruct].hash unless respond_to?(:hash_into)
@@ -86,22 +88,14 @@ module Rust
       define_method(op) { |other| (c = self <=> other) ? c.public_send(op, 0) : false }
     end
 
-    def deep_dup
-      copy = dup
-      copy.instance_variables.each do |iv|
-        copy.instance_variable_set(iv, copy.instance_variable_get(iv).deep_dup)
-      end
-      copy
-    end
+    def deep_dup = dup.__dup_fields
 
     # What moving a Copy value does, even if its `clone` does something else.
-    def bit_dup
-      copy = dup
-      copy.instance_variables.each do |iv|
-        copy.instance_variable_set(iv, copy.instance_variable_get(iv).bit_dup)
-      end
-      copy
-    end
+    def bit_dup = dup.__bit_dup_fields
+
+    # Types that say what their fields are have quicker versions of these: see define_fields.
+    def __dup_fields = (instance_variables.each { |iv| instance_variable_set(iv, instance_variable_get(iv).deep_dup) }; self)
+    def __bit_dup_fields = (instance_variables.each { |iv| instance_variable_set(iv, instance_variable_get(iv).bit_dup) }; self)
 
     def to_s
       return super unless respond_to?(:fmt)
@@ -130,6 +124,7 @@ module Rust
   end
 
   module Fields
+    singleton_class.attr_accessor :kinds
     attr_reader :field_names, :positional, :rust_name, :root
 
     # For a type whose Ruby name had to differ from its Rust one.
@@ -137,8 +132,11 @@ module Rust
     def debug_names(*names) = @debug_names = names
     def shown_names = @debug_names || @field_names
 
+    # What copies and compares the fields is written out for each type: these run all the time.
+    # A type is known by a number here, which its specialised versions inherit.
     def define_fields(names, positional)
       @field_names, @positional = names, positional
+      kind = Fields.kinds = (Fields.kinds || 0) + 1
       ivars = names.map { |n| "@#{n}" }
       own = names - ::Object.instance_methods - Value.instance_methods
       args = positional ? names.map { |n| "arg#{n}" } : names # `_1` is reserved as a parameter name
@@ -152,6 +150,11 @@ module Rust
           self
         end
         def deconstruct = [#{ivars.join(", ")}]
+        def __kind = #{kind}
+        def __eq(other) = Value === other && other.__kind == #{kind}#{" && other.__same(#{ivars.join(", ")})" unless names.empty?}
+        def __same(#{args.join(", ")}) = #{names.empty? ? true : ivars.zip(args).map { |iv, a| "#{a} == #{iv}" }.join(" && ")}
+        def __dup_fields = (#{ivars.map { |iv| "#{iv} = #{iv}.deep_dup; " }.join}self)
+        def __bit_dup_fields = (#{ivars.map { |iv| "#{iv} = #{iv}.bit_dup; " }.join}self)
         def deconstruct_keys(_) = { #{names.map { |n| "#{n}: @#{n}" }.join(", ")} }
       RUBY
     end
