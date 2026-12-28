@@ -145,3 +145,9 @@ the way an awkward user would: through generics, trait objects, closures, `&mut`
 have a `Drop`.
 
 `bin/verneuil` and `dev/docs.failing` are generated. Do not commit them; `dev/land` does, by amending your last commit.
+
+### Copies of enums, and of what closures capture
+
+An enum value is shared between "copies", because nothing usually changes one in place. A `&mut` to its payload does (`if let Some(x) = &mut o { *x = 1 }`). `poke` notes such types and `is_poked` the ones that were copied without copying; a type that is both sends the program through a second pass in which its copies are real.
+
+A `move` closure takes what it mentions as arguments of an outer lambda (`own_captures`). Structs, arrays and tuples that are Copy are copied there; a Copy field of something else goes along as `x.part(copy: [..])`. `async` blocks do the same, and the body of an async closure takes only the arguments (`Takes`).
