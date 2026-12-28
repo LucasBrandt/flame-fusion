@@ -1,0 +1,58 @@
+#!/usr/bin/env ruby
+# Puts the current branch on top of main: rebases, rebuilds bin/verneuil, runs every check, and only
+# then fast-forwards main. One landing at a time; others wait. Run it from a worktree, all committed.
+# bin/verneuil and dev/docs.failing are generated: never commit them by hand, this does it.
+require "open3"
+
+ROOT = File.expand_path("..", __dir__)
+Dir.chdir(ROOT)
+MAIN = File.dirname(File.expand_path(`git rev-parse --git-common-dir`.strip))
+GENERATED = %w[bin/verneuil dev/docs.failing]
+
+def stop(msg)
+  warn msg
+  exit 1
+end
+
+def sh(*cmd, env: {})
+  out, status = Open3.capture2e(env, *cmd)
+  [out, status.success?]
+end
+
+def must(what, *cmd)
+  out, ok = sh(*cmd)
+  ok ? out : stop("#{what} failed:\n#{out.lines.last(30).join}")
+end
+
+branch = `git branch --show-current`.strip
+stop "not on a branch of its own" if branch.empty? || branch == "main"
+system("git", "checkout", "-q", "--", *GENERATED)
+stop "commit your work first:\n#{`git status --short`}" unless `git status --porcelain`.empty?
+
+lock = File.open(File.join(MAIN, ".git/land.lock"), File::RDWR | File::CREAT)
+puts "waiting for another landing to finish" unless lock.flock(File::LOCK_EX | File::LOCK_NB)
+lock.flock(File::LOCK_EX)
+
+out, ok = sh("git", "rebase", "main")
+stop "#{out}\nResolve the conflicts, `git rebase --continue`, then run dev/land again." unless ok
+stop "nothing to land" if `git rev-parse HEAD` == `git rev-parse main`
+
+must("native build", "cargo", "build")
+must("self-compile", "target/debug/verneuil", "src/main.rs", "-o", "target/stage1.rb")
+File.write("bin/verneuil", "#!/usr/bin/env ruby\n" + File.read("target/stage1.rb"))
+
+checks = {
+  "tests/run" => Thread.new { sh("tests/run") },
+  "tests/run on Ruby 3.4" => Thread.new { sh("ruby", "tests/run", env: { "ASDF_RUBY_VERSION" => "3.4.6" }) },
+  "dev/docs" => Thread.new { sh("dev/docs", "-u") }
+}.map { |name, t| [name, *t.value] }
+bad = checks.reject { |_, _, good| good }
+unless bad.empty?
+  system("git", "checkout", "-q", "--", *GENERATED)
+  stop bad.map { |name, o, _| "#{name} failed:\n#{o.lines.grep_v(/^ok/).first(40).join}" }.join("\n")
+end
+
+must("commit", "git", "add", *GENERATED)
+must("commit", "git", "commit", "-q", "--amend", "--no-edit", "--allow-empty")
+must("updating main", "git", "-C", MAIN, "merge", "--ff-only", "-q", branch)
+puts "landed #{`git log --oneline -1`}#{checks.last[1].lines.last}"

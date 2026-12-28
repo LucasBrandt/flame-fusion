@@ -1,0 +1,170 @@
+#!/usr/bin/env ruby
+# Runs the standard library's own documentation examples through Verneuil.
+#
+#   dev/docs                 everything; prints a summary and what changed against dev/docs.failing
+#   dev/docs option.rs vec   only examples whose path contains one of these; prints each failure
+#   dev/docs -u              everything, and rewrites dev/docs.failing
+#   dev/docs -s core/src/option.rs:123    shows one example
+#
+# Needs rustc, cargo and the rust-src component. An example only counts if the real rustc accepts
+# it and it behaves; stdout and exit code are then compared. rustc's answers are cached.
+require "digest"
+require "etc"
+require "fileutils"
+require "json"
+require "open3"
+require "timeout"
+
+ROOT = File.expand_path("..", __dir__)
+main_repo = File.dirname(File.expand_path(`git -C #{ROOT} rev-parse --git-common-dir`.strip, ROOT))
+CACHE = File.join(main_repo, "target/docs-reference")
+WORK = File.join(ROOT, "target/docs")
+FAILING = File.join(ROOT, "dev/docs.failing")
+SKIP = %r{/(core_arch|core_simd|simd|intrinsics|os|sys|bench|benches|tests|portable-simd|stdarch|autodiff|contracts)(/|\.rs)|keyword_docs}
+EDITION = "2021"
+[CACHE, WORK].each { |d| FileUtils.mkdir_p(d) }
+
+# `#[doc = concat!("let x = ", stringify!($SelfT), "::MAX;")]`, as it reads for i32 (or u32, f64).
+def macro_line(text, self_type)
+  parts = text.scan(/"((?:[^"\\]|\\.)*)"|stringify!\(\$(\w+)\)|(\$\w+)/)
+  parts.map do |lit, var, other|
+    next lit.gsub(/\\(.)/) { $1 == "n" ? "\n" : $1 } if lit
+    return nil if other || !%w[SelfT Ty].include?(var)
+    self_type
+  end.join
+end
+
+def examples
+  lib = File.join(`rustc --print sysroot`.strip, "lib/rustlib/src/rust/library")
+  %w[core alloc std].flat_map { |c| Dir[File.join(lib, c, "src/**/*.rs")] }.sort.grep_v(SKIP).flat_map do |file|
+    name = file.delete_prefix("#{lib}/")
+    self_type = { "int_macros.rs" => "i32", "uint_macros.rs" => "u32" }.fetch(File.basename(file), "u32")
+    found, block, tags, start = [], nil, nil, 0
+    File.foreach(file).with_index(1) do |line, no|
+      text = line[%r{^\s*//[/!] ?(.*)$}, 1]
+      text ||= (m = line[/^\s*#!?\[doc = (?:concat!\()?(".*)\]\s*$/, 1]) && macro_line(m, self_type)
+      if text.nil?
+        # Doc comments inside macros are sometimes split by `#[cfg_attr(..)]` lines; anything else ends the block.
+        block = nil unless line.match?(/^\s*#\[/) && block
+        block = nil if line.include?("#[doc")
+        next
+      end
+      if text.strip.start_with?("```")
+        if block
+          found << ["#{name}:#{start}", tags, block] if (tags - ["rust", "should_panic", "edition2021", "edition2018"]).empty?
+          block = nil
+        else
+          block, tags, start = [], text.strip.delete_prefix("```").split(/[,\s]+/).reject(&:empty?), no
+        end
+      elsif block
+        block << text
+      end
+    end
+    found
+  end
+end
+
+def program(lines)
+  code = lines.map { |l| l.sub(/^\s*#(?: |$)/, "").sub(/^(\s*)##/, '\1#') }
+  attrs, code = code.partition { |l| l.start_with?("#![") }
+  body = code.join("\n")
+  unless body.match?(/^\s*(pub )?(async )?fn main\(\)/)
+    body = if body.rstrip.end_with?("(())")
+      "fn main() {\nfn _inner() -> core::result::Result<(), impl core::fmt::Debug> {\n#{body}\n}\n_inner().unwrap()\n}"
+    else
+      "fn main() {\n#{body}\n}"
+    end
+  end
+  "#{attrs.join("\n")}\n#{body}\n"
+end
+
+def run(*cmd, limit: 20, **opts)
+  out, err, status = nil
+  Dir.mktmpdir do |dir|
+    Open3.popen3(*cmd, chdir: dir, **opts) do |i, o, e, t|
+      i.close
+      readers = [Thread.new { o.read }, Thread.new { e.read }]
+      unless t.join(limit)
+        Process.kill(:KILL, t.pid)
+        return ["", "timeout", 124]
+      end
+      out, err = readers.map(&:value)
+      status = t.value.exitstatus || 128 + t.value.termsig
+    end
+  end
+  [out.force_encoding("UTF-8"), err.force_encoding("UTF-8").scrub, status]
+end
+require "tmpdir"
+
+# What rustc's binary does: nil if it does not build or misbehaves, else [stdout or nil if it varies, exit code].
+def reference(src, panics)
+  key = File.join(CACHE, Digest::SHA256.hexdigest(EDITION + src)[0, 24])
+  return JSON.parse(File.read(key)) if File.exist?(key)
+  own = "#{key}.#{Process.pid}.#{Thread.current.object_id}" # several examples are identical
+  File.write("#{own}.rs", src)
+  _, _, ok = run("rustc", "--edition", EDITION, "-A", "warnings", "#{own}.rs", "-o", "#{own}.bin", "--crate-name", "example", limit: 60)
+  want = if ok == 0
+    a, b = run("#{own}.bin"), run("#{own}.bin")
+    [a[0] == b[0] && a[0].valid_encoding? ? a[0] : nil, a[2]] if a[2] == b[2] && a[2] == (panics ? 101 : 0)
+  end
+  FileUtils.rm_f(["#{own}.bin", "#{own}.rs"])
+  File.write("#{own}.tmp", JSON.dump(want))
+  File.rename("#{own}.tmp", key)
+  want
+end
+
+def verdict(id, src, want)
+  base = File.join(WORK, id.tr("/:", "__").sub("_src", ""))
+  File.write("#{base}.rs", src)
+  _, err, status = run(NATIVE, "#{base}.rs", "-o", "#{base}.rb")
+  return ["reject", err.include?("panicked at") ? "COMPILER PANIC #{err.lines[0, 3].join(" ").strip}" : err.lines.first.to_s.strip] unless status == 0
+  out, err, status = run(RbConfig.ruby, "--disable-gems", "#{base}.rb")
+  return ["ok", ""] if status == want[1] && (want[0].nil? || out == want[0])
+  ["wrong", status == want[1] ? "stdout differs" : "exit #{status}: #{err.strip.gsub(/\s*\n\s*/, " | ").gsub(WORK, "")[0, 220]}"]
+end
+
+NATIVE = ENV["VERNEUIL"] || File.join(ROOT, "target/debug/verneuil")
+update = !!ARGV.delete("-u")
+show = !!ARGV.delete("-s")
+filters = ARGV
+list = examples.map { |id, tags, lines| [id, tags.include?("should_panic"), program(lines)] }
+list.select! { |id, *| filters.any? { |f| id.include?(f) } } unless filters.empty?
+(puts list.map(&:last); exit) if show
+
+queue = Queue.new
+list.each { |x| queue << x }
+queue.close
+results = Queue.new
+Array.new((ENV["JOBS"] || Etc.nprocessors / 2).to_i) do
+  Thread.new do
+    while (job = queue.pop)
+      id, panics, src = job
+      want = reference(src, panics) or next
+      results << [id, *verdict(id, src, want)]
+    end
+  end
+end.each(&:join)
+known = File.exist?(FAILING) ? File.readlines(FAILING, chomp: true).grep_v(/^#/).to_h { |l| l.split(" ", 2) } : {}
+results = Array.new(results.size) { results.pop }
+# A busy machine can make an example time out: ask again, one at a time, before calling it broken.
+sources = list.to_h { |id, panics, src| [id, [panics, src]] }
+results.map! do |id, kind, why|
+  kind == "wrong" && known[id].nil? ? [id, *verdict(id, sources[id][1], reference(*sources[id].reverse))] : [id, kind, why]
+end
+results = results.sort_by { |id, *| id.split(":").then { |f, n| [f, n.to_i] } }
+
+count = results.group_by { |r| r[1] }.transform_values(&:size)
+summary = "#{count["ok"].to_i} of #{results.size} pass, #{count["reject"].to_i} rejected, #{count["wrong"].to_i} wrong"
+bad = results.reject { |r| r[1] == "ok" }
+if filters.empty?
+  worse = bad.select { |id, kind, _| known[id].nil? || (kind == "wrong" && known[id].start_with?("reject")) }
+  puts "newly passing: #{(known.keys - bad.map(&:first)).size}"
+  worse.each { |r| puts "REGRESSION #{r.join(" ")}" }
+else
+  bad.each { |id, kind, why| puts "#{id} #{kind}: #{why}" }
+end
+if update
+  File.write(FAILING, "# #{summary}\n" + bad.map { |id, kind, why| "#{id} #{kind}: #{why[0, 140]}\n" }.join)
+end
+puts summary
+exit(worse.nil? || worse.empty?)

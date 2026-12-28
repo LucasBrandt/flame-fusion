@@ -1,0 +1,61 @@
+# Working on Verneuil
+
+`README.md` says what it does. This says how it is put together, and how to change it safely.
+
+## The rule
+
+A program that compiles must behave as it does under rustc: same output, same panics, same exit
+code, same drop order. If something cannot be done right, reject it with an error that says why.
+A wrong answer is worse than a rejection, and "Ruby is different here" is not a reason for either.
+
+The generated Ruby should look like something a person would write wherever the program allows it.
+Machinery (cells, drop glue, borrow counting, capacity) is emitted only when the program can tell.
+
+## The pipeline
+
+| File | Job |
+|---|---|
+| `src/lexer.rs` | Tokens. Each carries a hygiene `mark`. |
+| `src/modules.rs` | Before parsing: finds every `mod` and `use`, resolves paths to full names. |
+| `src/macros.rs` | `macro_rules!`, on tokens. |
+| `src/parser.rs`, `src/ast.rs` | The tree. `parse_std` reads `std.rsi` with the same parser. |
+| `src/infer.rs` | Type inference and trait resolution (`Cx`). Questions it cannot answer yet wait in `Pending`. |
+| `src/program.rs` | Which generic instances exist, what they are called, how classes are assembled. |
+| `src/codegen.rs` | Expressions, statements, patterns, drops, closures (`Gen`). |
+| `src/names.rs` | Rust names to Ruby names that collide with nothing. |
+| `src/std.rsi` | The standard library: signatures, each with the Ruby it becomes. Its header explains the template letters. |
+| `runtime/rust.rb` | The Ruby those templates call. |
+
+Things worth knowing before you start:
+
+- Every generic function is inferred and generated once per set of concrete types. Identical results
+  are merged. Names are placeholders (`\u{1}N\u{2}` and friends) until the end.
+- `Kind::InPlace` types (structs, Vec, String) are mutated through the object itself. `Kind::Value`
+  types (numbers, enums, Option) need a cell for `&mut`: `Rust::Ref`, `FieldRef`, `IndexRef`, `Cell`.
+  Library methods that hand out such cells have a `_ref` twin in the runtime (`iter_mut` /
+  `iter_mut_ref`), picked by `$M` or by default naming.
+- Chars are Ruby Symbols. Tuples are `Tuple < Array`. A unit enum variant is a constant.
+- The compiler compiles itself, so `src/` may only use Rust that Verneuil supports. `dev/land`
+  tells you if you slip. Error reporting is `die(line, message)`: one error, then exit.
+- Most missing std methods are one line in `std.rsi` plus, sometimes, a Ruby method. Look at the
+  neighbours first. Only write the special case in `codegen.rs` if a template cannot say it.
+
+## Checking
+
+Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; using it needs only Ruby.
+
+- `dev/check [names]` builds natively and runs `tests/`. A second or two; run it all the time.
+- `dev/docs [path parts]` runs the standard library's own documentation examples and compares with
+  rustc. `dev/docs vec/mod.rs` prints each failure; `dev/docs -s vec/mod.rs:123` shows the example.
+  `dev/docs.failing` is the list of what does not pass yet.
+- `dev/land` rebases your branch on main, regenerates `bin/verneuil`, runs everything on both
+  Rubies, checks the compiler still reproduces itself, and fast-forwards main. It refuses if any
+  documentation example that used to pass no longer does.
+
+New behaviour gets a program in `tests/`. Write it, get `tests/name.out` from the real rustc
+(`rustc --edition 2021`), never by hand. `// exit: N` on the first line if it should not exit 0;
+`tests/name.in` is stdin. The documentation examples are easy ones, so also try the feature the
+way an awkward user would: through generics, trait objects, closures, `&mut`, and with values that
+have a `Drop`.
+
+`bin/verneuil` and `dev/docs.failing` are generated. Do not commit them; `dev/land` does.

@@ -1,12 +1,18 @@
 #!/usr/bin/env ruby
 # Compiles every tests/*.rs with bin/verneuil and compares stdout (and any expected exit code)
 # with what rustc's binary printed. Also rebuilds the compiler with itself. Needs no Rust.
+#
+#   tests/run               everything
+#   tests/run drops json    just these
+#
+# VERNEUIL=target/debug/verneuil tests/run uses a native build, which is quicker while developing.
 require "open3"
 require "tmpdir"
 
 root = File.expand_path("..", __dir__)
-compiler = File.join(root, "bin/verneuil")
 ruby = RbConfig.ruby
+native = ENV["VERNEUIL"]
+compiler = native ? [File.expand_path(native)] : [ruby, File.join(root, "bin/verneuil")]
 
 def report(name, ok, detail = nil)
   puts "#{ok ? "ok  " : "FAIL"} #{name}"
@@ -15,11 +21,13 @@ def report(name, ok, detail = nil)
 end
 
 Dir.mktmpdir do |tmp|
-  jobs = Dir[File.join(root, "tests/*.rs")].sort.map do |src|
+  sources = Dir[File.join(root, "tests/*.rs")].sort
+  sources.select! { |f| ARGV.include?(File.basename(f, ".rs")) } unless ARGV.empty?
+  jobs = sources.map do |src|
     Thread.new do
       name = File.basename(src, ".rs")
       rb = File.join(tmp, "#{name}.rb")
-      out, status = Open3.capture2e(ruby, compiler, src, "-o", rb)
+      out, status = Open3.capture2e(*compiler, src, "-o", rb)
       next [name, false, out] unless status.success?
       input = src.sub(/rs\z/, "in")
       out, err, status = Open3.capture3(ruby, rb, stdin_data: File.exist?(input) ? File.read(input) : "")
@@ -28,9 +36,11 @@ Dir.mktmpdir do |tmp|
       [name, out == want && status.exitstatus == code, "exit #{status.exitstatus}\n#{err}#{out}"]
     end
   end
-  jobs << Thread.new do
-    out, = Open3.capture2e(ruby, compiler, File.join(root, "src/main.rs"))
-    ["self-host: compiling the compiler gives back bin/verneuil", out == File.read(compiler).sub(/\A#!.*\n/, "")]
+  if ARGV.empty? && !native
+    jobs << Thread.new do
+      out, = Open3.capture2e(*compiler, File.join(root, "src/main.rs"))
+      ["self-host: compiling the compiler gives back bin/verneuil", out == File.read(compiler.last).sub(/\A#!.*\n/, "")]
+    end
   end
   exit(jobs.map { |j| report(*j.value) }.all?)
 end
