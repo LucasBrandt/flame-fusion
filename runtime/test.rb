@@ -54,6 +54,9 @@ module Rust
         return nil if text.include?(t.panics)
         return "#{seen.string}note: panic did not contain expected string\n      panic message: #{text.inspect}\n expected substring: #{t.panics.inspect}"
       end
+      # Ruby's own complaints are about what Verneuil made, not about the program.
+      odd = failure.is_a?(::NameError) || failure.is_a?(::TypeError) || failure.is_a?(::ArgumentError)
+      return "#{seen.string}error: #{failure.message.lines.first&.chomp} (#{failure.class}) at #{failure.backtrace&.first}" if odd
       failure && "#{seen.string}#{failure if failure.is_a?(::String)}"
     ensure
       $stdout, $stderr = out, log

@@ -1652,6 +1652,7 @@ impl Gen {
     fn reads_cell(&self, p: &Pat) -> bool {
         match (&p.kind, self.cx.full(&self.cx.types[p.id])) {
             (PatKind::Ref(_), Ty::RefMut(t)) => self.kind(&t) != Kind::InPlace,
+            (PatKind::Ref(_), Ty::Ref(t)) => self.is_placed(&t),
             _ => false,
         }
     }
