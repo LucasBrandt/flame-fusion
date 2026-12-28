@@ -1,0 +1,28 @@
+a+b * c, d;e.f(x, y) [1,2] {a} {} -> :: <T> 'a' "s\n" r#"raw"# 0x1F 1_000u8
+1.5e3 b'x' &&x #[attr] if (a) let (b) !x
+Vec < u8 >
+|x => y
+1+1 = 2
+vec![1,2].len() as u8 = 2
+"q\"uote".len() * 2 = 12
+tts: let x = 5;
+a: Vec<u8> = vec![1u8, 2] -> [1, 2]
+b: Option<&str> = Some("z") -> Some("z")
+c: (i32, bool) = (-1, !true) -> (-1, false)
+"ab12.5true-32551000nx y" ""
+fmt 1    2
+56 32
+(57, 27) (57, 45)
+(59, 13) true true
+"first\nsecond é\n"
+[195, 169, 10] 16
+(3, "included")
+None false
+true false
+true
+Ok(42) true
+unix-like 64
+debug true true
+2x[4]
+{} {1} "{}"
+12

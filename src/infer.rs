@@ -2648,6 +2648,7 @@ impl Cx {
                     "format" => con("String"),
                     "format_args" => con("Arguments"),
                     "matches" => con("bool"),
+                    "dbg" => tys.remove(1),
                     "write" | "writeln" => {
                         // On a type with its own fmt::Write, it is a call to that. So it is on an io::Write.
                         let mut at = Some(tys[0].clone());

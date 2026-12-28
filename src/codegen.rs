@@ -2365,6 +2365,16 @@ impl Gen {
             }
             "format_args" if std::mem::take(&mut self.flat) => format!("\"{}\"", self.format_of(&args[0])),
             "format_args" => self.arguments(&args[0]),
+            "dbg" => {
+                let text = self.expr(&args[0]);
+                if let ExprKind::Tuple(items) = &args[1].kind {
+                    if items.is_empty() {
+                        return format!("$stderr.puts {}", text);
+                    }
+                }
+                let v = self.val(&args[1]);
+                format!("Rust.dbg({}, {})", text, v)
+            }
             "write" | "writeln" => {
                 if self.cx.res.contains_key(&e.id) {
                     // Most of std's own writers take the text as a whole.

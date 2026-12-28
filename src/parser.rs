@@ -6,6 +6,7 @@ use crate::lexer::{lex, Tok, T};
 use crate::crates::{cfg_true, Attrs, Crate};
 use crate::library::{file_names, library_of, mentions};
 use crate::macros::{hidden, MacroDef};
+use crate::tokens::tokens_text;
 use crate::modules::{group_end, item_at, visibility, Modules};
 
 pub struct Parser {
@@ -16,6 +17,7 @@ pub struct Parser {
     pub macros: HashMap<String, usize>, // the ones in textual scope
     pub macro_log: Vec<(String, Option<usize>)>,
     pub marks: usize,
+    pub call_col: usize, // the column of the macro call being expanded
     pub dry: bool, // only measuring: declare nothing
     pub sources: Vec<(usize, Vec<Tok>)>, // crates read and declared, dependencies first
     pub unresolved: Vec<(String, usize)>, // item macros the last walk could not find
@@ -224,6 +226,7 @@ impl Parser {
             dry: false,
             sources: Vec::new(),
             unresolved: Vec::new(),
+            call_col: 1,
             mods: Modules::default(),
             cur: 0,
             no_struct: false,
@@ -1392,6 +1395,18 @@ impl Parser {
                 self.item();
                 continue;
             }
+            if self.is("cfg_select") && self.is_at(1, "!") {
+                let end = group_end(&self.toks, self.pos + 2);
+                let next = self.toks[end].text.clone();
+                if next != "." && next != "?" {
+                    let from = self.pos;
+                    self.pos += 2;
+                    let body = self.cfg_select(self.line());
+                    self.pos = from;
+                    self.splice(end, body, false);
+                    continue;
+                }
+            }
             if let Some((id, at)) = self.macro_at(self.pos) {
                 // In statement position a macro may leave several statements behind.
                 let after = group_end(&self.toks, at + 1);
@@ -1926,6 +1941,7 @@ impl Parser {
                 self.pos = group_end(&self.toks, self.pos);
                 return self.mk(line, ExprKind::Tuple(Vec::new()));
             }
+            self.call_col = self.toks[self.pos - 2].col;
             return self.macro_expr(line, &name);
         }
         if segs.len() == 3 && segs[0].starts_with(|c: char| c.is_uppercase()) {
@@ -1972,6 +1988,55 @@ impl Parser {
 
     // ---- macros ----
 
+    // Puts `body` where the tokens up to `end` are.
+    fn splice(&mut self, end: usize, body: Vec<Tok>, whole: bool) {
+        let line = self.line();
+        let tail = self.toks.split_off(end);
+        self.toks.truncate(self.pos);
+        if whole {
+            self.toks.push(hidden("(", line));
+        }
+        self.toks.extend(body);
+        if whole {
+            self.toks.push(hidden(")", line));
+        }
+        self.toks.extend(tail);
+    }
+
+    // The parser sits on the opening bracket of `cfg_select! { predicate => body, .. }`.
+    pub fn cfg_select(&mut self, line: usize) -> Vec<Tok> {
+        let end = group_end(&self.toks, self.pos) - 1;
+        let mut i = self.pos + 1;
+        while i < end {
+            let from = i;
+            while i < end && self.toks[i].text != "=>" {
+                i += 1;
+            }
+            let test = self.toks[from..i].to_vec();
+            let on = test[0].text == "_" || cfg_true(&test, &self.mods.crates[self.mods.krate].cfgs);
+            i += 1;
+            let start = i;
+            let braces = self.toks[i].text == "{" && self.toks[i].kind == T::Punct;
+            while i < end && (i == start || !braces) && !(self.toks[i].text == "," && self.toks[i].kind == T::Punct) {
+                let group = self.toks[i].kind == T::Punct && ["(", "[", "{"].contains(&self.toks[i].text.as_str());
+                i = if group { group_end(&self.toks, i) } else { i + 1 };
+            }
+            if on {
+                return if braces { self.toks[start + 1..i - 1].to_vec() } else { self.toks[start..i].to_vec() };
+            }
+            if i < end && self.toks[i].text == "," {
+                i += 1;
+            }
+        }
+        die(line, "none of the predicates in this `cfg_select` evaluated to true")
+    }
+
+    fn byte_string(&mut self, line: usize, bytes: Vec<u32>) -> Expr {
+        let items = bytes.iter().map(|b| self.mk(line, ExprKind::Int(b.to_string(), "u8".to_string()))).collect();
+        let array = self.mk(line, ExprKind::Array(items, false));
+        self.mk(line, ExprKind::Ref(false, boxed(array)))
+    }
+
     fn macro_expr(&mut self, line: usize, name: &str) -> Expr {
         let end = group_end(&self.toks, self.pos);
         let close = if self.is("(") {
@@ -2012,7 +2077,7 @@ impl Parser {
                 let krate = &self.mods.crates[self.mods.krate];
                 return match name {
                     "line" => self.mk(line, ExprKind::Int(line_in_file(line).to_string(), "u32".to_string())),
-                    "column" => self.mk(line, ExprKind::Int("1".to_string(), "u32".to_string())),
+                    "column" => self.mk(line, ExprKind::Int(self.call_col.to_string(), "u32".to_string())),
                     "cfg" => {
                         let on = cfg_true(&words, &krate.cfgs);
                         self.mk(line, ExprKind::Bool(on))
@@ -2031,7 +2096,7 @@ impl Parser {
                 let key = self.advance();
                 self.pos = end;
                 self.no_struct = saved;
-                let known = self.mods.crates[self.mods.krate].env.get(&key).cloned();
+                let known = self.mods.crates[self.mods.krate].env.get(&key).cloned().or(std::env::var(&key).ok());
                 let value = known.map(|v| self.mk(line, ExprKind::Str(v)));
                 if name == "env" {
                     return match value {
@@ -2056,7 +2121,13 @@ impl Parser {
                 while !self.eat(close) {
                     let e = self.expr();
                     match &e.kind {
-                        ExprKind::Str(s) | ExprKind::Int(s, _) | ExprKind::Float(s) => out.push_str(s),
+                        ExprKind::Str(s) | ExprKind::Float(s) => out.push_str(s),
+                        ExprKind::Int(s, _) => out.push_str(&int_value(s).to_string()),
+                        ExprKind::Unary(op, x) if op == "-" => match &x.kind {
+                            ExprKind::Int(s, _) => out.push_str(&format!("-{}", int_value(s))),
+                            ExprKind::Float(s) => out.push_str(&format!("-{}", s)),
+                            _ => die(line, "concat! takes literals"),
+                        },
                         ExprKind::Char(c) => out.push(*c),
                         ExprKind::Bool(b) => out.push_str(&b.to_string()),
                         _ => die(line, "concat! takes literals"),
@@ -2066,12 +2137,94 @@ impl Parser {
                 self.no_struct = saved;
                 return self.mk(line, ExprKind::Str(out));
             }
-            "pin" | "dbg" => {
+            "pin" => {
                 let e = self.expr();
                 self.eat(",");
                 self.expect(close);
                 self.no_struct = saved;
-                return if name == "pin" { self.mk(line, ExprKind::Ref(true, boxed(e))) } else { e };
+                return self.mk(line, ExprKind::Ref(true, boxed(e)));
+            }
+            "dbg" => {
+                let place = format!("[{}:{}:{}]", file_of(line), line_in_file(line), self.call_col);
+                let mut shown = Vec::new();
+                while !self.eat(close) {
+                    let from = self.pos;
+                    let e = self.expr();
+                    let text = format!("{} {} = ", place, tokens_text(&self.toks[from..self.pos].to_vec()));
+                    let text = self.mk(line, ExprKind::Str(text));
+                    shown.push(self.mk(line, ExprKind::Macro("dbg".to_string(), vec![text, e])));
+                    self.eat(",");
+                }
+                self.no_struct = saved;
+                if shown.is_empty() {
+                    let text = self.mk(line, ExprKind::Str(place));
+                    let nothing = self.mk(line, ExprKind::Tuple(Vec::new()));
+                    return self.mk(line, ExprKind::Macro("dbg".to_string(), vec![text, nothing]));
+                }
+                return if shown.len() == 1 { shown.remove(0) } else { self.mk(line, ExprKind::Tuple(shown)) };
+            }
+            "try" | "r#try" => {
+                let e = self.expr();
+                self.eat(",");
+                self.expect(close);
+                self.no_struct = saved;
+                return self.mk(line, ExprKind::Try(boxed(e)));
+            }
+            "assert_matches" | "debug_assert_matches" => {
+                let subject = self.expr();
+                self.expect(",");
+                let from = self.pos;
+                let pat = self.pat();
+                let mut e = self.mk(line, ExprKind::Let(pat, boxed(subject)));
+                if self.eat("if") {
+                    let g = self.expr();
+                    e = self.mk(line, ExprKind::Binary("&&".to_string(), boxed(e), boxed(g)));
+                }
+                let text = tokens_text(&self.toks[from..self.pos].to_vec());
+                self.eat(",");
+                let mut msg = Vec::new();
+                if !self.is(close) {
+                    match self.format_args(line, close).kind {
+                        ExprKind::Format(pieces) => msg = pieces,
+                        _ => {}
+                    }
+                }
+                let lead = format!("assertion `left matches right` failed{}", if msg.is_empty() { "" } else { ": " });
+                msg.insert(0, Piece { lit: lead, arg: None, spec: String::new(), spec_args: Vec::new() });
+                msg.push(Piece { lit: format!("\n right: {}", text), arg: None, spec: String::new(), spec_args: Vec::new() });
+                args.push(self.mk(line, ExprKind::Macro("matches".to_string(), vec![e])));
+                args.push(self.mk(line, ExprKind::Format(msg)));
+                self.expect(close);
+                self.no_struct = saved;
+                return self.mk(line, ExprKind::Macro("assert".to_string(), args));
+            }
+            "include" => {
+                let toks = self.toks[self.pos..end - 1].to_vec();
+                let body = self.included(toks, line);
+                self.pos -= 1;
+                self.splice(end, body, true);
+                self.no_struct = saved;
+                return self.primary();
+            }
+            "cfg_select" => {
+                self.pos -= 1;
+                let body = self.cfg_select(line);
+                self.splice(end, body, true);
+                self.no_struct = saved;
+                return self.primary();
+            }
+            "include_bytes" => {
+                let path = match self.expr().kind {
+                    ExprKind::Str(s) => beside(line, &s),
+                    _ => die(line, "include_bytes! takes a string literal"),
+                };
+                self.eat(",");
+                self.expect(close);
+                self.no_struct = saved;
+                return match std::fs::read(&path) {
+                    Ok(bytes) => self.byte_string(line, bytes.iter().map(|b| *b as u32).collect()),
+                    Err(_) => die(line, &format!("include_bytes!: cannot read {}", path)),
+                };
             }
             "include_str" => {
                 let rel = match self.expr().kind {
@@ -2081,7 +2234,7 @@ impl Parser {
                 self.eat(",");
                 self.expect(close);
                 self.no_struct = saved;
-                let path = if rel.starts_with('/') { rel } else { format!("{}/{}", parent_dir(&file_of(line)), rel) };
+                let path = beside(line, &rel);
                 return match std::fs::read_to_string(&path) {
                     Ok(s) => self.mk(line, ExprKind::Str(s)),
                     Err(_) => die(line, &format!("include_str!: cannot read {}", path)),
@@ -2126,11 +2279,16 @@ impl Parser {
         if self.is(close) {
             return self.mk(line, ExprKind::Format(Vec::new()));
         }
-        if self.kind() != T::Str {
-            die(line, "expected a format string literal");
-        }
         let mark = self.toks[self.pos].mark;
-        let fmt: Vec<char> = self.advance().chars().collect();
+        let fmt: Vec<char> = if self.kind() == T::Str {
+            self.advance().chars().collect()
+        } else {
+            // concat!(..) and the like, once they are strings.
+            match self.expr().kind {
+                ExprKind::Str(s) => s.chars().collect(),
+                _ => die(line, "expected a format string literal"),
+            }
+        };
         self.eat(",");
         let mut names: Vec<String> = Vec::new();
         let mut args: Vec<Expr> = Vec::new();
@@ -2251,27 +2409,17 @@ fn ffi_name(t: &Ty) -> String {
     }
 }
 
-fn tokens_text(toks: &Vec<Tok>) -> String {
-    let mut out = String::new();
-    // Parentheses the expander added to keep an argument together were never written.
-    let toks: Vec<&Tok> = toks.iter().filter(|t| t.suffix != "~").collect();
-    for (i, t) in toks.iter().enumerate() {
-        let text = match t.kind {
-            T::Ident if t.text.starts_with("$crate#") => "$crate".to_string(),
-            T::Str => format!("{:?}", t.text),
-            T::Char => format!("'{}'", t.text),
-            _ => format!("{}{}", t.text, t.suffix),
-        };
-        if i > 0 {
-            let p = toks[i - 1].text.as_str();
-            let tight = [",", ";", ".", ")", "]", "?", "::", "("].contains(&t.text.as_str()) && t.kind == T::Punct;
-            let open = toks[i - 1].kind == T::Punct && ["(", "[", ".", "!", "&", "::"].contains(&p);
-            let bang = t.text == "!" || (t.text == "[" && toks[i - 1].kind == T::Ident);
-            if !tight && !open && !bang {
-                out.push(' ');
-            }
+// Relative paths in include_str! and its family start at the file they are in.
+fn beside(line: usize, path: &str) -> String {
+    if path.starts_with('/') { path.to_string() } else { format!("{}/{}", parent_dir(&file_of(line)), path) }
+}
+
+fn int_value(text: &str) -> u128 {
+    let digits = text.replace('_', "");
+    for (lead, radix) in [("0x", 16), ("0b", 2), ("0o", 8)] {
+        if digits.starts_with(lead) {
+            return u128::from_str_radix(&digits[2..], radix).unwrap();
         }
-        out.push_str(&text);
     }
-    out
+    digits.parse().unwrap()
 }

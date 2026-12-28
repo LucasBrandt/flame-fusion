@@ -12,6 +12,7 @@ mod names;
 mod parser;
 mod program;
 mod select;
+mod tokens;
 
 use codegen::Gen;
 

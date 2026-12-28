@@ -3972,6 +3972,12 @@ module Rust
 
     # ---- assertions ----
 
+    def dbg(place, x)
+      $stdout.flush
+      $stderr.puts "#{place}#{debug(x, spec("#?"))}"
+      x
+    end
+
     def assert(ok)
       raise Panic, block_given? ? yield : "assertion failed" unless ok
     end

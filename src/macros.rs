@@ -170,6 +170,7 @@ impl Parser {
             return false;
         }
         let line = self.line();
+        self.call_col = self.toks[self.pos - 2].col;
         let end = group_end(&self.toks, self.pos);
         let input = self.toks[self.pos + 1..end - 1].to_vec();
         let mut out = self.expansion(id, input, line);
@@ -195,7 +196,7 @@ impl Parser {
         }
         let mark = self.marks;
         let mut toks = input;
-        toks.push(Tok { kind: T::Eof, text: String::new(), suffix: String::new(), line, mark: 0, krate: 0 });
+        toks.push(Tok { kind: T::Eof, text: String::new(), line, krate: 0, gap: true, ..Tok::default() });
         // Fragments are measured by parsing them, which must leave no trace.
         let outer = std::mem::replace(&mut self.toks, toks);
         let (pos, next_id, was_dry, lengths) = (self.pos, self.next_id, self.dry, self.prog.lengths.len());
@@ -205,7 +206,7 @@ impl Parser {
             if let Some(m) = self.match_seq(&r.pattern, 0) {
                 if m.end + 1 == self.toks.len() {
                     let mut made = Vec::new();
-                    let from = Origin { mark, line, krate: def.krate };
+                    let from = Origin { mark, line, col: self.call_col, krate: def.krate };
                     transcribe(&r.body, &m.vars, &from, &mut made);
                     out = Some(made);
                     break;
@@ -277,7 +278,11 @@ impl Parser {
                     "ty" if end - at > 1 => Whole::Type,
                     _ => Whole::No,
                 };
-                vars.insert(pat[i + 1].text.clone(), Bound::One(Rc::new(self.toks[at..end].to_vec()), whole));
+                let mut toks = self.toks[at..end].to_vec();
+                if let (Some(t), false) = (toks.last_mut(), ["tt", "ident", "lifetime"].contains(&kind.as_str())) {
+                    t.gap = true;
+                }
+                vars.insert(pat[i + 1].text.clone(), Bound::One(Rc::new(toks), whole));
                 at = end;
                 i += 4;
                 continue;
@@ -408,7 +413,7 @@ impl Parser {
 }
 
 pub fn punct(s: &str, line: usize) -> Tok {
-    Tok { kind: T::Punct, text: s.to_string(), suffix: String::new(), line, mark: 0, krate: 0 }
+    Tok { kind: T::Punct, text: s.to_string(), line, krate: 0, gap: true, ..Tok::default() }
 }
 
 // A bracket nobody wrote, around an operand that arrived in one piece.
@@ -431,6 +436,7 @@ fn names_in(pat: &Vec<Tok>) -> Vec<String> {
 struct Origin {
     mark: usize,
     line: usize,
+    col: usize,
     krate: usize,
 }
 
@@ -505,6 +511,8 @@ fn transcribe(body: &Vec<Tok>, vars: &Vars, from: &Origin, out: &mut Vec<Tok>) {
             c.mark = from.mark;
         }
         c.line = from.line;
+        c.col = from.col;
+        c.gap = c.gap || i + 1 < body.len() && is(&body[i + 1], "$");
         out.push(c);
         i += 1;
     }

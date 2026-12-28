@@ -25,6 +25,7 @@ Machinery (cells, drop glue, borrow counting, capacity) is emitted only when the
 | `src/infer.rs` | Type inference and trait resolution (`Cx`). Questions it cannot answer yet wait in `Pending`. |
 | `src/program.rs` | Which generic instances exist, what they are called, how classes are assembled. |
 | `src/codegen.rs` | Expressions, statements, patterns, drops, closures (`Gen`). |
+| `src/tokens.rs` | `stringify!`: tokens back to text. |
 | `src/names.rs` | Rust names to Ruby names that collide with nothing. |
 | `src/std.rsi` | The standard library: signatures, each with the Ruby it becomes. Its header explains the template letters. |
 | `runtime/rust.rb` | The Ruby those templates call. |

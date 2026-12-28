@@ -1,6 +1,6 @@
 use crate::ast::die;
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum T {
     Ident,
     Life,
@@ -9,10 +9,11 @@ pub enum T {
     Str,
     Char,
     Punct,
+    #[default]
     Eof,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Tok {
     pub kind: T,
     pub text: String,
@@ -20,6 +21,9 @@ pub struct Tok {
     pub line: usize, // and which file: see ast::place
     pub mark: usize, // which macro expansion wrote this token, for hygiene
     pub krate: usize, // whose source it comes from
+    pub gap: bool,    // whether white space comes after it
+    pub col: usize,
+    pub raw: String, // strings and chars as they were written
 }
 
 pub struct Lexer {
@@ -59,68 +63,90 @@ impl Lexer {
     }
 
     fn push(&mut self, kind: T, text: String) {
-        self.toks.push(Tok { kind, text, suffix: String::new(), line: self.line, mark: 0, krate: self.krate });
+        self.toks.push(Tok { kind, text, line: self.line, krate: self.krate, ..Tok::default() });
     }
 
     fn run(&mut self) {
+        let mut end = 0;
+        let mut bol = 0;
         while self.pos < self.src.len() {
-            let c = self.peek(0);
-            if c == '\n' {
-                self.line += 1;
-                self.pos += 1;
-            } else if c.is_whitespace() {
-                self.pos += 1;
-            } else if c == '/' && self.peek(1) == '/' {
-                while self.pos < self.src.len() && self.peek(0) != '\n' {
-                    self.pos += 1;
+            let (from, n) = (self.pos, self.toks.len());
+            self.step();
+            if self.toks.len() > n {
+                if n > 0 {
+                    self.toks[n - 1].gap = from > end;
                 }
-            } else if c == '/' && self.peek(1) == '*' {
-                self.block_comment();
-            } else if c == 'r' && (self.peek(1) == '"' || (self.peek(1) == '#' && (self.peek(2) == '"' || self.peek(2) == '#'))) {
-                self.raw_string();
-            } else if c == 'r' && self.peek(1) == '#' && is_ident_start(self.peek(2)) {
-                self.pos += 2;
-                let mut s = "r#".to_string();
-                while is_ident(self.peek(0)) {
-                    s.push(self.peek(0));
-                    self.pos += 1;
+                let t = &mut self.toks[n];
+                t.col = from - bol + 1;
+                if t.kind == T::Str || t.kind == T::Char || self.src[from] == 'b' && t.kind == T::Int {
+                    t.raw = self.src[from..self.pos].iter().collect();
                 }
-                self.push(T::Ident, s);
-            } else if c == 'b' && self.peek(1) == '\'' {
-                self.pos += 2;
-                let ch = self.char_body();
-                self.pos += 1;
-                self.push(T::Int, (ch as u32).to_string());
-                let last = self.toks.len() - 1;
-                self.toks[last].suffix = "u8".to_string();
-            } else if (c == 'b' || c == 'c') && self.peek(1) == '"' {
-                self.pos += 1;
-                self.string();
-                let last = self.toks.len() - 1;
-                self.toks[last].suffix = c.to_string();
-            } else if (c == 'b' || c == 'c') && self.peek(1) == 'r' && (self.peek(2) == '"' || (self.peek(2) == '#' && (self.peek(3) == '"' || self.peek(3) == '#'))) {
-                self.pos += 1;
-                self.raw_string();
-                let last = self.toks.len() - 1;
-                self.toks[last].suffix = c.to_string();
-            } else if is_ident_start(c) {
-                let mut s = String::new();
-                while is_ident(self.peek(0)) {
-                    s.push(self.peek(0));
-                    self.pos += 1;
-                }
-                self.push(T::Ident, s);
-            } else if c.is_ascii_digit() {
-                self.number();
-            } else if c == '"' {
-                self.string();
-            } else if c == '\'' {
-                self.quote();
-            } else {
-                self.punct();
+                end = self.pos;
+            }
+            if let Some(k) = self.src[from..self.pos].iter().rposition(|c| *c == '\n') {
+                bol = from + k + 1;
             }
         }
         self.push(T::Eof, String::new());
+    }
+
+    // One token, or one stretch of white space or comment.
+    fn step(&mut self) {
+        let c = self.peek(0);
+        if c == '\n' {
+            self.line += 1;
+            self.pos += 1;
+        } else if c.is_whitespace() {
+            self.pos += 1;
+        } else if c == '/' && self.peek(1) == '/' {
+            while self.pos < self.src.len() && self.peek(0) != '\n' {
+                self.pos += 1;
+            }
+        } else if c == '/' && self.peek(1) == '*' {
+            self.block_comment();
+        } else if c == 'r' && (self.peek(1) == '"' || (self.peek(1) == '#' && (self.peek(2) == '"' || self.peek(2) == '#'))) {
+            self.raw_string();
+        } else if c == 'r' && self.peek(1) == '#' && is_ident_start(self.peek(2)) {
+            self.pos += 2;
+            let mut s = "r#".to_string();
+            while is_ident(self.peek(0)) {
+                s.push(self.peek(0));
+                self.pos += 1;
+            }
+            self.push(T::Ident, s);
+        } else if c == 'b' && self.peek(1) == '\'' {
+            self.pos += 2;
+            let ch = self.char_body();
+            self.pos += 1;
+            self.push(T::Int, (ch as u32).to_string());
+            let last = self.toks.len() - 1;
+            self.toks[last].suffix = "u8".to_string();
+        } else if (c == 'b' || c == 'c') && self.peek(1) == '"' {
+            self.pos += 1;
+            self.string();
+            let last = self.toks.len() - 1;
+            self.toks[last].suffix = c.to_string();
+        } else if (c == 'b' || c == 'c') && self.peek(1) == 'r' && (self.peek(2) == '"' || (self.peek(2) == '#' && (self.peek(3) == '"' || self.peek(3) == '#'))) {
+            self.pos += 1;
+            self.raw_string();
+            let last = self.toks.len() - 1;
+            self.toks[last].suffix = c.to_string();
+        } else if is_ident_start(c) {
+            let mut s = String::new();
+            while is_ident(self.peek(0)) {
+                s.push(self.peek(0));
+                self.pos += 1;
+            }
+            self.push(T::Ident, s);
+        } else if c.is_ascii_digit() {
+            self.number();
+        } else if c == '"' {
+            self.string();
+        } else if c == '\'' {
+            self.quote();
+        } else {
+            self.punct();
+        }
     }
 
     fn block_comment(&mut self) {

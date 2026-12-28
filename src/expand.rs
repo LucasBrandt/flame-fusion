@@ -76,7 +76,7 @@ impl Parser {
             }
             stuck = self.unresolved.len();
         }
-        toks.push(Tok { kind: T::Eof, text: String::new(), suffix: String::new(), line: 0, mark: 0, krate: k });
+        toks.push(Tok { kind: T::Eof, text: String::new(), line: 0, krate: k, gap: true, ..Tok::default() });
         toks
     }
 
@@ -229,9 +229,15 @@ impl Parser {
             "thread_local" => out.extend(toks[at..end].iter().cloned()),
             "compile_error" => die(line, &input[0].text),
             "include" => {
-                let path = self.const_text(&input, line);
-                let path = if path.starts_with('/') { path } else { format!("{}/{}", parent_dir(&file_of(line)), path) };
-                let body = self.read_source(&path);
+                let body = self.included(input, line);
+                self.walk(&body, place, out);
+            }
+            "cfg_select" => {
+                let outer = std::mem::replace(&mut self.toks, toks[i + 1..close].to_vec());
+                let pos = std::mem::replace(&mut self.pos, 0);
+                let body = self.cfg_select(line);
+                self.toks = outer;
+                self.pos = pos;
                 self.walk(&body, place, out);
             }
             _ => {
@@ -242,10 +248,17 @@ impl Parser {
         end
     }
 
+    // The tokens of the file `include!(..)` names.
+    pub fn included(&mut self, name: Vec<Tok>, line: usize) -> Vec<Tok> {
+        let path = self.const_text(&name, line);
+        let path = if path.starts_with('/') { path } else { format!("{}/{}", parent_dir(&file_of(line)), path) };
+        self.read_source(&path)
+    }
+
     // A string built from literals, concat! and env!.
     fn const_text(&mut self, toks: &Vec<Tok>, line: usize) -> String {
         let mut toks = toks.clone();
-        toks.push(Tok { kind: T::Eof, text: String::new(), suffix: String::new(), line, mark: 0, krate: self.mods.krate });
+        toks.push(Tok { kind: T::Eof, text: String::new(), line, krate: self.mods.krate, gap: true, ..Tok::default() });
         let outer = std::mem::replace(&mut self.toks, toks);
         let pos = std::mem::replace(&mut self.pos, 0);
         let text = self.expr().kind;

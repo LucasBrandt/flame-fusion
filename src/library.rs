@@ -106,5 +106,5 @@ pub fn library_of(wanted: Vec<usize>, krate: usize) -> Vec<Tok> {
 }
 
 fn word(text: &str) -> Tok {
-    Tok { kind: T::Ident, text: text.to_string(), suffix: String::new(), line: LINES, mark: 0, krate: 0 }
+    Tok { kind: T::Ident, text: text.to_string(), line: LINES, krate: 0, gap: true, ..Tok::default() }
 }
