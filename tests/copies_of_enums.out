@@ -1,0 +1,21 @@
+Some(1) Some(5)
+Some(2) Some(1)
+Some(3) Some(2)
+Ok(9) Ok(1)
+Ok(10) Ok(9)
+B { n: 2 } B { n: 1 }
+B { n: 3 } B { n: 2 }
+[B { n: 3 }, B { n: 2 }, B { n: 2 }]
+B { n: 3 } B { n: 4 }
+[A(P { x: 0 }), A(P { x: 0 })] [A(P { x: 0 }), A(P { x: 1 })]
+S { e: B { n: 3 }, o: Some(-1), r: Ok(-1) } S { e: B { n: 2 }, o: Some(2), r: Ok(10) }
+C(Some(2)) C(Some(1))
+X(6) X(5) Y
+[B { n: 4 }, B { n: 2 }, B { n: 2 }]
+B { n: 4 } B { n: 2 }
+B { n: 3 } B { n: 2 }
+[Some(7), None] [Some(1), None]
+(B { n: 2 }, 1) (B { n: 3 }, 1)
+B { n: 2 } [B { n: 5 }, B { n: 3 }, B { n: 3 }]
+Some(B { n: 3 }) Some(B { n: 2 })
+N

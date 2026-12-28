@@ -94,6 +94,7 @@ fn compile(std: &mut parser::Parser, user: &parser::Parser, unchecked: bool, kee
             if gen.stateful && gen.clones_code {
                 gen.wants_placed.insert("closures".to_string());
             }
+            gen.note_pokes();
             if gen.any_drop && gen.reused {
                 gen.wants_placed.insert("copied closures".to_string());
             }

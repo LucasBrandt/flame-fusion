@@ -1,4 +1,5 @@
 // The function-at-a-time half of code generation: checked Rust in, Ruby text out.
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -110,6 +111,8 @@ pub struct Gen {
     pub stateful: bool, // some closure has variables of its own that change
     outside: usize, // how many scopes there are around the closure we are in
     pub reused: bool, // a closure is used after it was given away
+    shared_enums: RefCell<HashSet<String>>, // types copied without a copy being made
+    poked: HashSet<String>,                 // types changed from the inside
     pub clones_code: bool, // something that may hold a closure is cloned
     pub tidies: bool, // some call throws away things to drop, and needs runtime/drops.rb
     pub sorts: bool, // some sort needs runtime/sort.rb
@@ -323,6 +326,15 @@ fn float_test(op: &str) -> &'static str {
         "<=" => "le?",
         ">" => "gt?",
         _ => "ge?",
+    }
+}
+
+fn has_mut(t: &Ty) -> bool {
+    match t {
+        Ty::RefMut(_) => true,
+        Ty::Ref(x) => has_mut(x),
+        Ty::Con(_, args) => args.iter().any(has_mut),
+        _ => false,
     }
 }
 
@@ -981,14 +993,67 @@ impl Gen {
             Ty::Con(n, args) => match n.as_str() {
                 "Array" => self.cx.is_copy(&args[0]),
                 "tuple" => args.iter().all(|a| self.cx.is_copy(a)),
-                "Option" => self.is_copy_object(&args[0]),
+                "Option" if self.is_copy_object(&args[0]) => true,
                 _ => match self.cx.structs.get(n) {
                     Some(s) => !s.fields.is_empty() && !is_plain(n) && self.cx.is_copy(t),
-                    None => false,
+                    None => self.has_payload(t) && self.is_poked(t),
                 },
             },
             _ => false,
         }
+    }
+
+    // An enum that is Copy and more than a name.
+    fn has_payload(&self, t: &Ty) -> bool {
+        match t {
+            Ty::Con(n, args) => match n.as_str() {
+                "Option" => self.cx.is_copy(&args[0]),
+                "Result" => args.iter().all(|a| self.cx.is_copy(a)),
+                _ => self.cx.enums.get(n).map(|e| e.variants.iter().any(|v| !v.fields.is_empty())).unwrap_or(false) && self.cx.is_copy(t),
+            },
+            _ => false,
+        }
+    }
+
+    // Enums are shared for as long as nobody changes one from the inside, through a `&mut` to what it
+    // holds. If the program does both to a type, it is compiled again, and then copies are copies.
+    fn is_poked(&self, t: &Ty) -> bool {
+        let key = format!("poked {}", show(&strip(t)));
+        let known = self.placed.contains(&key);
+        if !known {
+            self.shared_enums.borrow_mut().insert(key);
+        }
+        known
+    }
+
+    fn poke(&mut self, t: &Ty) {
+        match t {
+            Ty::Ref(x) | Ty::RefMut(x) => self.poke(x),
+            Ty::Con(_, args) => {
+                let t = peel(t);
+                if self.has_payload(&t) {
+                    self.poked.insert(format!("poked {}", show(&strip(&t))));
+                }
+                for a in args {
+                    self.poke(a);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn binds_mut(&self, p: &Pat) -> bool {
+        match &p.kind {
+            PatKind::Bind(_, _, _, sub) => self.cx.ref_binds.get(&p.id) == Some(&RefKind::Mut) || sub.as_ref().map(|s| self.binds_mut(s)).unwrap_or(false),
+            PatKind::Tuple(items) | PatKind::Slice(items) | PatKind::TupleStruct(_, items) | PatKind::Or(items) => items.iter().any(|i| self.binds_mut(i)),
+            PatKind::Struct(_, fields) => fields.iter().any(|f| self.binds_mut(&f.pat)),
+            _ => false,
+        }
+    }
+
+    pub fn note_pokes(&mut self) {
+        let shared = self.shared_enums.borrow();
+        self.wants_placed.extend(self.poked.iter().filter(|k| shared.contains(*k)).cloned());
     }
 
     // `deep_dup` is `clone`. If the program wrote that itself, a plain copy must not run it.
@@ -1633,6 +1698,10 @@ impl Gen {
     }
 
     fn pat(&mut self, p: &Pat) -> String {
+        if matches!(&p.kind, PatKind::TupleStruct(_, _) | PatKind::Struct(_, _)) && self.binds_mut(p) {
+            let t = self.cx.full(&self.cx.types[p.id]);
+            self.poke(&t);
+        }
         let mut holder = String::new();
         let s = match &p.kind {
             PatKind::Wild => "_".to_string(),
@@ -4486,7 +4555,7 @@ impl Gen {
     // The same, but variables of the first `from` scopes stay where they are.
     fn own_captures_from(&mut self, code: String, mark: usize, from: usize, depth: usize, is_move: bool) -> String {
         // Without `move`, it still takes what it uses up.
-        let used_up = |n: &String| code.contains(&format!("Rust.moved({}, {} = nil)", n, n));
+        let used_up = |n: &String| code.contains(&format!("Rust.moved({}, {} = nil)", n, n)) || code.contains(&format!("Rust.handed({}) {{ {} = nil }}", n, n));
         if !is_move && !self.used[mark..].iter().any(|n| used_up(n)) {
             return code;
         }
@@ -5995,6 +6064,13 @@ impl Gen {
         let recv_ty = self.cx.full(&res.recv);
         self.check_known(sig, args, Some(&recv_ty), e.line);
         self.watch_tree(sig, &recv_ty, e.line);
+        if !sig.user && has_mut(&out) {
+            self.poke(&recv_ty);
+            for a in args {
+                let t = self.own_ty(a);
+                self.poke(&t);
+            }
+        }
         let tidied = self.tidy(sig, args, &recv_ty);
         let mut tidier = tidied.as_ref().map(|t| format!("{}{}", atom(r), t)).unwrap_or(r.to_string());
         if sig.owner == "Iter" && ["max_by_key", "min_by_key", "is_sorted_by_key"].contains(&name) {
