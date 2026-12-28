@@ -58,7 +58,8 @@ def check(name, version, flags)
   File.write(File.join(dir, "Cargo.toml"), "\n[workspace]\n", mode: "a") unless File.read(File.join(dir, "Cargo.toml")).include?("[workspace")
   truth = "#{dir}.cargo"
   unless File.exist?(truth)
-    File.write(truth, run({ "CARGO_TARGET_DIR" => File.join(HOME, "native"), "RUSTFLAGS" => "--cap-lints=warn" }, "cargo", "test", "--no-fail-fast", *(flags.include?("--lib") ? [] : %w[--lib --tests --bins]), *flags, dir:, limit: 600))
+    # All of this runs in one slot, so cargo must not take every core for itself.
+    File.write(truth, run({ "CARGO_BUILD_JOBS" => "2", "RUST_TEST_THREADS" => "2", "CARGO_TARGET_DIR" => File.join(HOME, "native"), "RUSTFLAGS" => "--cap-lints=warn" }, "cargo", "test", "--no-fail-fast", *(flags.include?("--lib") ? [] : %w[--lib --tests --bins]), *flags, dir:, limit: 600))
   end
   want = results(File.read(truth))
   env = { "VERNEUIL_TEST_LIMIT" => "15", "VERNEUIL" => ENV["VERNEUIL"] || File.join(ROOT, "target/debug/verneuil") }
