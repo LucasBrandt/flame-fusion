@@ -102,16 +102,16 @@ impl ExitStatus {
         if self.raw & 0x7f == 0 { Some((self.raw >> 8) & 0xff) } else { None }
     }
 
-    pub fn signal(&self) -> Option<i32> {
+    pub fn killed_by(&self) -> Option<i32> {
         let n = self.raw & 0x7f;
         if n != 0 && n != 0x7f { Some(n) } else { None }
     }
 
-    pub fn core_dumped(&self) -> bool {
-        self.signal().is_some() && self.raw & 0x80 != 0
+    pub fn dumped(&self) -> bool {
+        self.killed_by().is_some() && self.raw & 0x80 != 0
     }
 
-    pub fn stopped_signal(&self) -> Option<i32> {
+    pub fn stopped_by(&self) -> Option<i32> {
         if self.raw & 0xff == 0x7f { Some((self.raw >> 8) & 0xff) } else { None }
     }
 }
@@ -127,16 +127,16 @@ impl fmt::Display for ExitStatus {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if let Some(code) = self.code() {
             write!(f, "exit status: {}", code)
-        } else if let Some(signal) = self.signal() {
+        } else if let Some(signal) = self.killed_by() {
             f.write_str("signal: ")?;
             write_signal(f, signal)?;
-            if self.core_dumped() {
+            if self.dumped() {
                 f.write_str(" (core dumped)")?;
             }
             Ok(())
         } else {
             f.write_str("stopped (not terminated) by signal: ")?;
-            write_signal(f, self.stopped_signal().unwrap_or(0))
+            write_signal(f, self.stopped_by().unwrap_or(0))
         }
     }
 }
@@ -394,8 +394,8 @@ impl Command {
         self
     }
 
-    pub fn arg0<S: AsRef<OsStr>>(&mut self, arg: S) -> &mut Command {
-        self.arg0 = Some(arg.as_ref().to_os_string());
+    pub fn set_arg0(&mut self, arg: &OsStr) -> &mut Command {
+        self.arg0 = Some(arg.to_os_string());
         self
     }
 
@@ -432,7 +432,7 @@ impl Command {
         self
     }
 
-    pub fn process_group(&mut self, group: i32) -> &mut Command {
+    pub fn set_group(&mut self, group: i32) -> &mut Command {
         self.group = Some(group);
         self
     }
@@ -503,7 +503,7 @@ impl Command {
         self.start("inherit", "inherit", "inherit")?.wait()
     }
 
-    pub fn exec(&mut self) -> io::Error {
+    pub fn replace_process(&mut self) -> io::Error {
         io::Error::from_raw_os_error(exec(self.argv(), self.changes(), self.clear, self.dir.as_deref()))
     }
 

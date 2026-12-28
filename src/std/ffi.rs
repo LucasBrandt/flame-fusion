@@ -136,6 +136,14 @@ impl<T: ?Sized + AsRef<OsStr>> From<&T> for OsString {
     }
 }
 
+impl<'a> TryFrom<&'a OsStr> for &'a str {
+    type Error = std::str::Utf8Error;
+    fn try_from(s: &'a OsStr) -> Result<&'a str, std::str::Utf8Error> {
+        std::str::from_utf8(s.as_encoded_bytes())?;
+        Ok(s.to_str().unwrap())
+    }
+}
+
 impl From<PathBuf> for OsString {
     #[rb("$1.s")]
     fn from(p: PathBuf) -> OsString;

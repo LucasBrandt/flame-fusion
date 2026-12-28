@@ -12,6 +12,7 @@ const FILES: &[(&str, &str)] = &[
     ("fmt", include_str!("std/fmt.rs")),
     ("fs", include_str!("std/fs.rs")),
     ("io", include_str!("std/io.rs")),
+    ("os", include_str!("std/os.rs")),
     ("path", include_str!("std/path.rs")),
     ("process", include_str!("std/process.rs")),
     ("sync", include_str!("std/sync.rs")),
@@ -43,6 +44,7 @@ pub fn is_plain(name: &str) -> bool {
 pub fn makers(name: &str) -> &[&str] {
     match name {
         "std::File" => &["std::File", "std::OpenOptions"],
+        "std::OwnedFd" => &["std::OwnedFd"],
         "std::BufWriter" => &["std::BufWriter", "std::LineWriter"],
         "std::ChildStdin" | "std::ChildStdout" | "std::ChildStderr" => &["std::Command"],
         _ => &["drop"],

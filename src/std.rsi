@@ -585,6 +585,7 @@ impl Utf8Error {
 }
 
 impl<T> Vec<T> {
+    #[rb("$0")] fn as_mut(&mut self) -> &mut [T];
     #[rb("$0.first_chunk($N)")] fn first_chunk<N>(&self) -> Option<&Array<T, N>>;
     #[rb("$0.last_chunk($N)")] fn last_chunk<N>(&self) -> Option<&Array<T, N>>;
     #[rb("$0.first_chunk_mut($N)")] fn first_chunk_mut<N>(&mut self) -> Option<&mut Array<T, N>>;

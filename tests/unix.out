@@ -1,0 +1,8 @@
+100640 100640 11 1 Permissions(FilePermissions { mode: 0o100640 (-rw-r-----) })
+"f" true true
+"world" true
+600
+Some(9) None signal: 9 (SIGKILL)
+"a\xFFb.té" a�b.té None Some("té")
+[97, 255, 98, 46, 116, 195, 169]
+a�b.té "a\xFFb.té"

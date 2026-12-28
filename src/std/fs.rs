@@ -145,13 +145,13 @@ impl File {
         })
     }
 
-    pub fn read_at(&self, buf: &mut [u8], offset: u64) -> io::Result<usize> {
+    pub fn read_from(&self, buf: &mut [u8], offset: u64) -> io::Result<usize> {
         let bytes = check(pread(&self.handle, buf.len(), offset))?;
         buf[..bytes.len()].copy_from_slice(&bytes);
         Ok(bytes.len())
     }
 
-    pub fn write_at(&self, buf: &[u8], offset: u64) -> io::Result<usize> {
+    pub fn write_to(&self, buf: &[u8], offset: u64) -> io::Result<usize> {
         check(pwrite(&self.handle, buf, offset))
     }
 }
@@ -318,12 +318,12 @@ impl OpenOptions {
         self
     }
 
-    pub fn mode(&mut self, mode: u32) -> &mut Self {
+    pub fn set_unix_mode(&mut self, mode: u32) -> &mut Self {
         self.mode = mode;
         self
     }
 
-    pub fn custom_flags(&mut self, flags: i32) -> &mut Self {
+    pub fn set_custom_flags(&mut self, flags: i32) -> &mut Self {
         self.custom_flags = flags;
         self
     }
@@ -611,7 +611,7 @@ impl DirBuilder {
         self
     }
 
-    pub fn mode(&mut self, mode: u32) -> &mut Self {
+    pub fn set_unix_mode(&mut self, mode: u32) -> &mut Self {
         self.mode = mode;
         self
     }

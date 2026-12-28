@@ -274,6 +274,8 @@ module Rust
     end
 
     def write(io, bytes) = try { io.syswrite(bytes.to_a.pack("C*")) }
+    def adopt(fd) = IO.for_fd(fd, File.for_fd(fd, autoclose: false).then { |f| f.fcntl(3) & 3 }).tap(&:binmode)
+    def release(io) = (io.autoclose = false; io.fileno)
     def close(io) = (io.close unless io.closed?; nil)
     def duplicate(io) = try { io.dup }
     def sync(io, metadata) = try { metadata ? io.fsync : io.fdatasync; nil }

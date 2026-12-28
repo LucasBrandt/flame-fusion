@@ -775,7 +775,7 @@ module Rust
 
   # A `dyn Error` in a program that asks what is inside.
   class DynError < Dyn
-    def debug(opts) = Rust.debug(v, opts)
+    def fmt_debug(f) = f.fmt(v, "?")
     def source = v.source
     def description = v.description
   end
@@ -2382,6 +2382,9 @@ module Rust
     end
 
     def quoted(s)
+      unless s.valid_encoding? # an OsStr
+        return put("\"#{s.each_char.map { |c| !c.valid_encoding? ? c.bytes.map { |b| format("\\x%02X", b) }.join : c == "'" ? c : Rust.escape(c) }.join}\"")
+      end
       return put(s.inspect) if !@sink && s.match?(/\A[ !$-\[\]-~]*\z/)
       put_char("\"")
       run = +""
@@ -4574,6 +4577,10 @@ class Set
 end
 
 class String
+  # As a `Box<dyn Error>`.
+  def source = None
+  def description = self
+
   def deep_dup = dup
   def chars_iter = Rust::CharsIter.new(chars.map!(&:to_sym))
   def trim = +gsub(/\A[[:space:]]+|[[:space:]]+\z/, "")

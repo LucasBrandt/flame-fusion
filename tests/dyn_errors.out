@@ -1,0 +1,32 @@
+0 plain | "plain" | plain
+  false false 1
+  back plain
+1 io: entity not found | Io(Kind(NotFound)) | io: entity not found <- entity not found
+  app io: entity not found
+  false false 1
+  back io: entity not found
+2 invalid digit found in string | ParseIntError { kind: InvalidDigit } | invalid digit found in string
+  false true 1
+  back invalid digit found in string
+3 line 7 | Parse { line: 7, source: ParseIntError { kind: Empty } } | line 7 <- cannot parse integer from empty string
+  app line 7
+  false false 1
+  back line 7
+4 fmt 4 | "fmt 4" | fmt 4
+  false false 1
+  back fmt 4
+5 other: deep | Custom { kind: Other, error: Other("deep") } | other: deep <- deep
+  true false 1
+  io Other Some("other: deep")
+  in Other("deep")
+6 invalid utf-8 sequence of 1 bytes from index 0 | Utf8Error { valid_up_to: 0, error_len: Some(1) } | invalid utf-8 sequence of 1 bytes from index 0
+  false false 1
+  back invalid utf-8 sequence of 1 bytes from index 0
+7 an error occurred when formatting an argument | Error | an error occurred when formatting an argument
+  false false 1
+  back an error occurred when formatting an argument
+8 invalid float literal | ParseFloatError { kind: Invalid } | invalid float literal
+  false false 1
+  back invalid float literal
+ok 9
+["a", "b", Error]
