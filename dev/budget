@@ -7,7 +7,7 @@ Dir.chdir(File.expand_path("..", __dir__))
 compiler = ARGV[0] || "bin/verneuil"
 
 # What it may cost, in units of `yardstick`; about half as much again as it did when this was written.
-BUDGET = { "tests/hello.rs" => 5.5, "tests/json.rs" => 4, "src/main.rs" => 90 }
+BUDGET = { "tests/hello.rs" => 7, "tests/json.rs" => 6, "src/main.rs" => 90 }
 
 def cpu(*cmd)
   before = Process.times

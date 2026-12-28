@@ -6740,12 +6740,15 @@ class String
     when String then p
     when Symbol then p.name
     when Array, Rust::Slice
+      # A constant list needs no look at what is in it.
+      return FROZEN_NEEDLES[p] ||= Regexp.union(p.map(&:name)) if p.frozen? && p.is_a?(Array)
       list = p.to_a
       NEEDLES.clear if NEEDLES.size > 1000
       NEEDLES[list] ||= Regexp.union(list.map(&:name))
     end
   end
   NEEDLES = {}
+  FROZEN_NEEDLES = {}.compare_by_identity
 
   def search(p) = p.is_a?(String) ? Rust::TextSearch.new(self, p) : Rust::CharSearch.new(self, p)
   def char_test(p) = p.is_a?(Proc) ? p : (p.is_a?(Symbol) ? ->(c) { c == p } : ->(c) { p.include?(c) })

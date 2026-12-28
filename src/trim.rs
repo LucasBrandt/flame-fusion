@@ -87,7 +87,7 @@ fn is_word_char(c: char) -> bool {
 
 // The name at the start of this.
 fn word_at(s: &str) -> &str {
-    &s[..s.find(APART).unwrap_or(s.len())]
+    &s[..s.find(&APART).unwrap_or(s.len())]
 }
 
 // Does this line belong to what the line before it started, at the same indentation?
@@ -397,7 +397,7 @@ impl<'a> Scan<'a> {
                     if let Some(tag) = heredoc.take() {
                         // Code to be evaluated: any word may matter.
                         let end = self.s[self.at..].find(&format!("{}\n", tag)).map(|k| self.at + k).unwrap_or(self.s.len());
-                        for w in self.s[self.at..end].split(APART) {
+                        for w in self.s[self.at..end].split(&APART) {
                             self.both(w, out);
                         }
                         self.at = (end + tag.len()).min(self.s.len());
@@ -481,7 +481,7 @@ impl<'a> Scan<'a> {
                 b'|' if self.at > 0 && (self.before(" {") || self.before("do") || self.before("(") || self.before("{")) => {
                     // The parameters of a block.
                     let end = self.s[self.at + 1..].find('|').map(|k| self.at + 1 + k).unwrap_or(self.at);
-                    for w in self.s[self.at + 1..end].split(APART) {
+                    for w in self.s[self.at + 1..end].split(&APART) {
                         self.vars.insert(w);
                     }
                     self.at = end + 1;
@@ -690,7 +690,7 @@ fn is_word_byte(b: u8) -> bool {
 fn words_of(body: &str) -> HashSet<String> {
     // `Rust.name` as one word: \u{1} keeps it together.
     let marked = body.replace("Rust.", "\u{1}");
-    let mut out: HashSet<String> = marked.split(APART).map(|w| if w.starts_with('\u{1}') { format!("Rust.{}", &w[1..]) } else { w.to_string() }).collect();
+    let mut out: HashSet<String> = marked.split(&APART).map(|w| if w.starts_with('\u{1}') { format!("Rust.{}", &w[1..]) } else { w.to_string() }).collect();
     for rest in body.split(':').skip(1) {
         let w = word_at(rest);
         if !w.is_empty() {

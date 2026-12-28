@@ -765,10 +765,14 @@ impl Gen {
                 g.cx.infer_const(&job.value, &job.ty);
                 g.reset();
                 let value = g.val(&job.value);
-                match &job.ty {
+                match &strip(&job.ty) {
                     Ty::Con(n, args) if n == "LocalKey" => {
                         let drops = if g.needs_drop(&args[0]) { "(true)" } else { "" };
                         format!("Rust::LocalKey.new{} {}", drops, braces("", &value))
+                    }
+                    // Nobody can change it, and Ruby may as well know.
+                    Ty::Con(n, args) if ["Vec", "Array"].contains(&n.as_str()) && value.starts_with('[') && value.ends_with(']') && !g.cx.low && !g.globals.contains(&job.id) && ["char", "str"].contains(&con_name(&strip(&args[0])).as_str()) => {
+                        format!("{}.freeze", value)
                     }
                     _ => value,
                 }
