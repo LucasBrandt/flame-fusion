@@ -66,6 +66,11 @@ const LOW: [&str; 51] = [
     "conjure_zst", "from_ref", "from_mut", "slice_from_raw_parts", "slice_from_raw_parts_mut", "copy_nonoverlapping", "swap_nonoverlapping", "as_mut_vec", "CStr", "CString",
 ];
 
+// Those of them that are functions and nothing else, so that a program may well have its own.
+const LOW_FNS: [&str; 11] = [
+    "size_of", "size_of_val", "align_of", "align_of_val", "min_align_of", "min_align_of_val", "transmute", "transmute_copy", "type_name", "type_name_of_val", "offset_of",
+];
+
 // Names that mean pointer arithmetic, but only if there are any pointers.
 const RAW: [&str; 24] = [
     "add", "sub", "offset", "offset_from", "read", "write", "cast", "swap", "replace", "as_ref", "as_mut", "eq", "addr", "copy_to", "copy_from", "copy",
@@ -76,25 +81,57 @@ const RAW: [&str; 24] = [
 // ordinary Ruby references.
 pub fn is_low(toks: &[Tok]) -> bool {
     let at = |i: usize, text: &str| i < toks.len() && toks[i].text == text;
-    let pointers = (0..toks.len()).any(|i| (at(i, "*") && (at(i + 1, "const") || at(i + 1, "mut"))) || (at(i, "ptr") && at(i + 1, "::")));
-    (0..toks.len()).any(|i| {
+    let mut pointers = false;
+    let mut raw = false;
+    // Names the program gives to functions of its own: those are std's only after `mem::` or in a `use`.
+    let mut own: HashSet<&str> = HashSet::new();
+    let mut named: Vec<&str> = Vec::new();
+    let mut in_use = false;
+    for i in 0..toks.len() {
         let word = toks[i].text.as_str();
         match toks[i].kind {
+            T::Punct => match word {
+                "*" => pointers = pointers || at(i + 1, "const") || at(i + 1, "mut"),
+                ";" => in_use = false,
+                _ => {}
+            },
             T::Ident => {
+                if word == "use" {
+                    in_use = true;
+                }
+                pointers = pointers || (word == "ptr" && at(i + 1, "::"));
+                raw = raw || RAW.contains(&word) || word.starts_with("wrapping_") || word.starts_with("byte_");
                 let union = word == "union" && i > 0 && !at(i - 1, "fn") && toks[i + 1].kind == T::Ident;
-                let raw = pointers && (RAW.contains(&word) || word.starts_with("wrapping_") || word.starts_with("byte_"));
                 let path = i > 1 && at(i - 1, "::") && at(i - 2, "ptr") && !["null", "null_mut"].contains(&word);
                 let borrow = word == "raw" && i > 0 && at(i - 1, "&") && (at(i + 1, "const") || at(i + 1, "mut"));
                 // A Box can be a pointer and back without anyone minding; a count has to come along.
                 let counted = (word == "into_raw" || word == "from_raw") && i > 1 && (at(i - 1, ".") || (!at(i - 2, "Box") && !at(i - 2, ">")));
                 let boxed = (word == "take" || word == "map") && i > 1 && at(i - 1, "::") && at(i - 2, "Box");
                 let parts = word.starts_with("into_raw_") || word.starts_with("into_parts") || word == "from_parts" || word == "System" || word == "Global";
-                union || raw || path || borrow || counted || boxed || parts || word.starts_with("size_of") || word.starts_with("align_of") || LOW.contains(&word)
+                if union || path || borrow || counted || boxed || parts {
+                    return true;
+                }
+                if word.starts_with("size_of") || word.starts_with("align_of") || LOW.contains(&word) {
+                    if !LOW_FNS.contains(&word) || in_use || i > 1 && at(i - 1, "::") && !["self", "Self", "crate", "super"].contains(&toks[i - 2].text.as_str()) {
+                        return true;
+                    }
+                    if i > 0 && at(i - 1, "fn") {
+                        own.insert(word);
+                    } else {
+                        named.push(word);
+                    }
+                }
             }
-            T::Str => toks[i].suffix == "c" || word.contains(":p}") || word.contains(":#p}"),
-            _ => false,
+            // `{:p}`, but these lines are in a program too.
+            T::Str => {
+                if toks[i].suffix == "c" || (word.contains("p}") && (word.contains(&format!("{}p}}", ':')) || word.contains(&format!("{}#p}}", ':')))) {
+                    return true;
+                }
+            }
+            _ => {}
         }
-    })
+    }
+    (pointers && raw) || named.iter().any(|w| !own.contains(w))
 }
 
 pub fn parse_crates(crates: Vec<Crate>, std: &Parser, bridge: Bridge) -> Parser {
