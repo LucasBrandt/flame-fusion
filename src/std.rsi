@@ -1679,7 +1679,7 @@ impl<T> Receiver<T> {
     fn try_recv(&self) -> Result<T, TryRecvError>;
     fn iter(&self) -> Iter<T>;
     fn try_iter(&self) -> Iter<T>;
-    #[rb("$0.iter")] fn into_iter(self) -> Iter<T>;
+    fn into_iter(self) -> Iter<T>;
 }
 
 impl<T> Future<T> {

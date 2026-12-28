@@ -1,4 +1,4 @@
-// exit: no newline9
+// exit: 9
 use std::any::Any; use std::collections::{HashMap, VecDeque}; use std::error::Error; use std::fmt; use std::io::{self, BufRead, BufReader, BufWriter, Cursor, Read, Seek, SeekFrom, Write, LineWriter, IsTerminal}; use std::process::{Command, ExitCode, Stdio, Termination}; use std::rc::Rc; use std::cell::RefCell; use std::sync::{Arc, Mutex, Condvar, OnceLock}; use std::thread; use std::time::{Duration, SystemTime, UNIX_EPOCH};
 struct Rot13<R>(R); impl<R: Read> Read for Rot13<R> { fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> { let n = self.0.read(buf)?; for b in &mut buf[..n] { *b = match *b { b @ b'a'..=b'z' => (b - b'a' + 13) % 26 + b'a', b => b }; } Ok(n) } }
 struct Tee<A: Write, B: Write> { a: A, b: B, n: usize } impl<A: Write, B: Write> Write for Tee<A, B> { fn write(&mut self, x: &[u8]) -> io::Result<usize> { let k = self.a.write(&x[..x.len().min(3)])?; self.b.write_all(&x[..k])?; self.n += 1; Ok(k) } fn flush(&mut self) -> io::Result<()> { self.a.flush()?; self.b.flush() } }

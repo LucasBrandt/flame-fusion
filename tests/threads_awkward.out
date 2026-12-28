@@ -1,0 +1,35 @@
+2 2
+200
+["<1>", "<2>", "<3>", "<4>", "<5>"]
+Ok(42) Err(RecvError)
+["hi"]
+true
+~2!
+~3!
+~1!
+Err("index out of bounds: the len is 2 but the index is 2")
+Err("other Some(5)")
+Err("no go")
+Err("n is 1") 1
+inner Err("nested")
+Err("outer")
+true
+Err(2) true
+RwLock { data: 2, poisoned: false, .. }
+true
+Err("Once instance has previously been poisoned")
+forced true
+true
+Err("init") Err("LazyLock instance has previously been poisoned")
+(Id(1), Id(1), (Id(2), Id(2)), Id(1))
+~8
+~9
+Ok(1)
+true
+1 Ok([1])
+Err(Timeout) true
+Err(Disconnected) 0
+true
+Some("main") true
+bye
+~0

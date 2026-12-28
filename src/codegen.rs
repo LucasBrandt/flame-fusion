@@ -1667,6 +1667,9 @@ impl Gen {
             Ty::Con(_, _) => self.needs_drop(t),
             _ => false,
         };
+        if owned && n == "Receiver" {
+            return format!("{}.into_iter", atom(s));
+        }
         if owned {
             let item = self.cx.item_of(t).map(|i| self.cx.full(&i)).unwrap_or(unit());
             return self.owning(format!("{}.iter", atom(s)), &con1("Iter", item));
@@ -4434,6 +4437,9 @@ impl Gen {
                     break;
                 }
             }
+        }
+        if wants_ref && name == "into_iter" {
+            name = "iter_mut";
         }
         let by_mut = by_mut || sig.self_kind == SelfKind::Mut;
         if name == "clone" || name == "to_owned" {

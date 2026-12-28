@@ -7,6 +7,7 @@ use crate::lexer::{lex, Tok, T};
 use crate::macros::punct;
 
 const FILES: &[(&str, &str)] = &[
+    ("backtrace", include_str!("std/backtrace.rs")),
     ("env", include_str!("std/env.rs")),
     ("ffi", include_str!("std/ffi.rs")),
     ("fmt", include_str!("std/fmt.rs")),

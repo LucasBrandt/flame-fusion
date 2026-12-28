@@ -49,3 +49,4 @@ Some("x")
 true
 false
 1.000000005s
+no newline

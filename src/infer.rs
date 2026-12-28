@@ -1238,6 +1238,12 @@ impl Cx {
                     _ => self.unify(&unmark(&a).unwrap_or(a.clone()), &unmark(&b).unwrap_or(b.clone())),
                 }
             }
+            // Iterating over a borrowed collection yields borrows.
+            (Ty::Con(n, xs), Ty::Ref(_) | Ty::RefMut(_)) if n == "Iter" && self.item_of(&b).is_some() => {
+                if let Some(item) = self.item_of(&b) {
+                    self.unify(&xs[0], &item);
+                }
+            }
             (Ty::Ref(p), Ty::Ref(q)) | (Ty::RefMut(p), Ty::RefMut(q)) => self.unify(p, q),
             (Ty::Ref(p), Ty::RefMut(q)) | (Ty::RefMut(p), Ty::Ref(q)) => self.unify(p, q),
             // `&mut x` where a raw pointer is wanted.

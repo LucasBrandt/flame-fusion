@@ -244,6 +244,8 @@ module Rust
       sleep
     end
 
+    def frames = caller_locations(3).reject { |l| l.path.start_with?("<") }.map { |l| Tuple[+(l.label || "main"), "#{l.path}:#{l.lineno}"] }
+
     def signal_name(n) = (name = Signal.signame(n)) ? Some["SIG#{name}"] : None
 
     # How Process.spawn and exec like their arguments.

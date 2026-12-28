@@ -4230,7 +4230,9 @@ module Rust
   class Receiver
     def initialize(c) = @c = c
     def recv = (x = @c.recv) == :closed ? Err[RecvError[]] : Ok[x[0]]
-    def iter = Iter.new { (x = @c.recv) == :closed ? Iter::DONE : x[0] }
+    def iter = Iter.new { pull }
+    def into_iter = Received.new(self)
+    def pull = (x = @c.recv) == :closed ? Iter::DONE : x[0]
     def try_iter = Iter.new { (x = @c.recv(0)).is_a?(Array) ? x[0] : Iter::DONE }
     def fmt_debug(f) = f.write_str("Receiver { .. }")
 
@@ -4252,6 +4254,13 @@ module Rust
       c.leave { c.open = false }
       Rust.drop(c.queue.map(&:item))
     end
+  end
+
+  # Owns its Receiver, so that senders notice when nobody listens any more.
+  class Received < Iter
+    def initialize(rx) = @rx = rx
+    def pull = @rx.pull
+    def release = (rx, @rx = @rx, nil; rx&.release)
   end
 
   # ---- async ----
