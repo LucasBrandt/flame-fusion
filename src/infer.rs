@@ -3800,6 +3800,27 @@ impl Cx {
             self.solve_pending();
         }
         let mut chain = vec![self.shallow(&bt)];
+        // `impl Index<..> for Box<Mine>` comes before what the box holds.
+        let mut whole = self.own(&bt);
+        while let Ty::Ref(x) | Ty::RefMut(x) = &whole {
+            whole = self.own(x);
+        }
+        let ids: Vec<usize> = if is_own(&whole) { self.lookup_own(&whole, "index") } else { Vec::new() };
+        let ids: Vec<usize> = ids.into_iter().filter(|i| self.sigs[*i].user && self.sigs[*i].trait_name == "Index").collect();
+        if !ids.is_empty() {
+            let id = self.pick(&whole, &ids, &vec![it.clone()]);
+            let i = self.inst(id, Some(whole.clone()), &Vec::new());
+            self.unify(&i.params[0], &it);
+            self.calls.insert(e.id, i.callee);
+            while let Ty::Ref(x) | Ty::RefMut(x) = self.own(&chain[chain.len() - 1]) {
+                chain.push(self.shallow(&x));
+            }
+            self.chains.insert(e.id, chain);
+            return match self.shallow(&i.ret) {
+                Ty::Ref(x) => *x,
+                other => other,
+            };
+        }
         loop {
             let t = self.shallow(&chain[chain.len() - 1]);
             let is_range = cuts(&strip(&self.shallow(&it)));

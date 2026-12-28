@@ -2367,7 +2367,10 @@ impl Gen {
 
     pub fn index_mut(&mut self, e: &Expr, base: &str, i: &Expr) -> String {
         let owner = self.cx.calls[&e.id].self_ty.clone();
-        let owner = strip(&self.cx.full(&owner));
+        let mut owner = self.cx.full_own(&owner);
+        while let Ty::Ref(x) | Ty::RefMut(x) = owner {
+            owner = *x;
+        }
         let it = self.own_ty(i);
         let k = self.val(i);
         match self.cx.callee(&owner, "index_mut", &vec![it]) {
