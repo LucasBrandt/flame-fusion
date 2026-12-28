@@ -149,6 +149,7 @@ pub struct Gen {
     ends_clean: bool,
     used: Vec<String>,
     whole: Vec<String>, // see taken_whole
+    captured: HashMap<String, String>, // variables a closure takes only some fields of, and which
     line: usize, // for error messages
     under_ref: bool, // inside a `&pattern`, whose target cannot change meanwhile
     shapes: HashMap<String, String>, // see drop_parts
@@ -1341,11 +1342,13 @@ impl Gen {
                 ExprKind::Block(b) => self.block_body(b),
                 _ => self.val(e),
             });
-            // Temporaries in a tail expression outlive the block's own variables.
             self.temps.truncate(mark);
-            let late = self.scopes[depth].drops.split_off(owned);
-            for (i, t) in late.into_iter().enumerate() {
-                self.scopes[depth].drops.insert(i, t);
+            if self.cx.edition(e.id) < 2024 {
+                // Temporaries in a tail expression used to outlive the block's own variables.
+                let late = self.scopes[depth].drops.split_off(owned);
+                for (i, t) in late.into_iter().enumerate() {
+                    self.scopes[depth].drops.insert(i, t);
+                }
             }
         }
         self.quiet = outer_quiet;
@@ -4016,20 +4019,34 @@ impl Gen {
             if has_let(c) {
                 self.listen(e);
             }
+            let mark = self.temps.len();
             let cond = self.cond(c);
             let body = self.block_body(then);
-            // The pattern's variables belong to the branch, but what it looked at does not.
+            // The pattern's variables belong to the branch, but what it looked at does not. Since 2024
+            // that goes before an `else`.
             let depth = self.scopes.len() - 1;
-            let mut mine = Vec::new();
-            for d in std::mem::take(&mut self.scopes[depth].drops) {
-                if self.temps.contains(&d) { self.scopes[depth - 1].drops.push(d) } else { mine.push(d) }
+            let rescoped = self.cx.edition(e.id) >= 2024;
+            let mut before = Vec::new();
+            if rescoped {
+                before = self.drop_temps(mark);
+            } else {
+                let mut mine = Vec::new();
+                for d in std::mem::take(&mut self.scopes[depth].drops) {
+                    if self.temps.contains(&d) { self.scopes[depth - 1].drops.push(d) } else { mine.push(d) }
+                }
+                self.scopes[depth].drops = mine;
             }
-            self.scopes[depth].drops = mine;
             let body = self.close_scope(body, false);
             self.quiet = outer;
             let mut out = format!("{} {}\n{}", word, cond, indent(&body));
+            if els.is_none() && !before.is_empty() {
+                out.push_str(&format!("\nelse\n{}", indent(&or_nil(before.join("\n")))));
+            }
             if let Some(b) = els {
-                if let ExprKind::If(_, _, _) = &b.kind {
+                if !before.is_empty() {
+                    let other = self.body_of(b);
+                    out.push_str(&format!("\nelse\n{}\n{}", indent(&before.join("\n")), indent(&or_nil(other))));
+                } else if let ExprKind::If(_, _, _) = &b.kind {
                     out.push_str(&format!("\n{}", self.if_expr(b, "elsif")));
                 } else {
                     let other = self.body_of(b);
@@ -4241,6 +4258,11 @@ impl Gen {
         let list = if ps.is_empty() { "->".to_string() } else { format!("->({})", ps.join(", ")) };
         let code = format!("{} {}", list, braces("", &text));
         self.whole = self.taken_whole(body);
+        self.captured = self.taken_parts(body);
+        if self.cx.edition(e.id) < 2021 {
+            self.whole = self.used.clone();
+            self.captured.clear();
+        }
         self.caught = self.captures(body);
         self.own_captures(code, mark, depth, is_move)
     }
@@ -4261,6 +4283,66 @@ impl Gen {
             _ => {}
         });
         out
+    }
+
+    // Since 2021 a closure captures `pair.0`, not all of pair, if that is all it mentions. (Not from
+    // behind a Box, and not out of something with a Drop of its own.) The paths, as Ruby symbols.
+    fn taken_parts(&self, body: &Expr) -> HashMap<String, String> {
+        let named = |n: &String| if n == "self" { Some(self.self_name.clone()) } else { self.name_of(n) };
+        let mut inside: HashSet<usize> = HashSet::new();
+        let mut out: HashMap<String, Vec<(String, bool)>> = HashMap::new();
+        let mut whole: HashSet<String> = HashSet::new();
+        walk(body, &mut |e| match &e.kind {
+            ExprKind::Field(_, _) if !inside.contains(&e.id) => {
+                let copy = self.cx.is_copy(&self.own_ty(e));
+                let mut path = Vec::new();
+                let mut x = e;
+                while let ExprKind::Field(inner, name) = &x.kind {
+                    let t = self.cx.own(&self.cx.types[inner.id]);
+                    let shut = !matches!(&t, Ty::Con(n, _) if n == "tuple" || self.cx.structs.contains_key(n)) || self.cx.has_impl(&t, "Drop");
+                    if shut {
+                        path.clear();
+                    } else {
+                        path.push(if name.starts_with(|c: char| c.is_ascii_digit()) || is_digits(name.trim_start_matches('_')) { name.trim_start_matches('_').to_string() } else { format!(":{}", ident(name)) });
+                    }
+                    inside.insert(inner.id);
+                    x = inner;
+                }
+                if let ExprKind::Path(p) = &x.kind {
+                    if let Some(n) = named(&p.segs[0]) {
+                        path.reverse();
+                        match path.len() {
+                            0 => {
+                                whole.insert(n);
+                            }
+                            1 => out.entry(n).or_insert_with(Vec::new).push((path.remove(0), copy)),
+                            _ => out.entry(n).or_insert_with(Vec::new).push((format!("[{}]", path.join(", ")), copy)),
+                        }
+                    }
+                }
+            }
+            ExprKind::Path(p) if !inside.contains(&e.id) => whole.extend(named(&p.segs[0])),
+            _ => {}
+        });
+        let mut texts = HashMap::new();
+        for (n, paths) in out.iter().filter(|(n, _)| !whole.contains(*n)) {
+            let mut moved: Vec<String> = Vec::new();
+            let mut copied: Vec<String> = Vec::new();
+            for (p, copy) in paths {
+                if paths.iter().any(|(q, _)| p.starts_with(&format!("[{}, ", q.trim_start_matches('[').trim_end_matches(']')))) {
+                    continue; // all of what it is in goes along anyway
+                }
+                let list = if *copy { &mut copied } else { &mut moved };
+                if !list.contains(p) {
+                    list.push(p.clone());
+                }
+            }
+            if !copied.is_empty() {
+                moved.push(format!("copy: [{}]", copied.join(", ")));
+            }
+            texts.insert(n.clone(), moved.join(", "));
+        }
+        texts
     }
 
     // Is there a closure or an iterator inside, which may have some state of its own?
@@ -4329,7 +4411,11 @@ impl Gen {
                 continue;
             }
             self.stateful = self.stateful || changes || drops;
-            args.push(if drops { format!("Rust.moved({}, {} = nil)", n, n) } else { n.clone() });
+            args.push(match self.captured.get(&n) {
+                Some(fields) if drops => format!("{}.part({})", n, fields),
+                _ if drops => format!("Rust.moved({}, {} = nil)", n, n),
+                _ => n.clone(),
+            });
             if drops {
                 owned.push(self.drop_name(&n));
             }

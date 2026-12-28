@@ -1,0 +1,12 @@
+[package]
+name = "editions"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+e2018 = { path = "e2018" }
+e2021 = { path = "e2021" }
+e2024 = { path = "e2024" }
+
+[workspace]
+members = ["e2018", "e2021", "e2024"]

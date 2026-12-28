@@ -1,0 +1,24 @@
+2018
+&u8 &u8 u8 u8 &u16
+in called -left -right after
+-a -b end
+
+temp? -local -temp 4
+tail? -inner -tail 5 
+else -cond yes? 3 -yes none -match -while 
+2021
+u8 &u8 u8 u8 u16
+in called -left after
+-a -b end
+-right 
+temp? -local -temp 4
+tail? -inner -tail 5 
+else -cond yes? 3 -yes none -match -while 
+2024
+u8 u8 u8 u8 u16
+in called -left after
+-a -b end
+-right 
+temp? -temp -local 4
+tail? -tail -inner 5 
+-cond else yes? 3 -yes none -match -while 

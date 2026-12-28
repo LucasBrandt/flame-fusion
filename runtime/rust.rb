@@ -5,8 +5,32 @@ require "set"
 require "monitor"
 require "rbconfig"
 
+# What a closure captures of a value if it only mentions some of its fields.
+module Parted
+  # Paths to the fields to move out of this, and to those to copy.
+  def part(*moved, copy: [])
+    self.class.allocate.tap do |it|
+      moved.each { |path| it.adopt_part(self, *path, &:move_out) }
+      copy.each { |path| it.adopt_part(self, *path) { |from, name| from.look_in(name).bit_dup } }
+    end
+  end
+
+  def adopt_part(other, name, *rest, &how)
+    return put_in(name, how.(other, name)) if rest.empty?
+    put_in(name, other.look_in(name).class.allocate) unless look_in(name)
+    look_in(name).adopt_part(other.look_in(name), *rest, &how)
+  end
+
+  def put_in(name, x) = instance_variable_set(name.is_a?(::Integer) ? :"@_#{name}" : :"@#{name}", x)
+  def look_in(name) = instance_variable_get(name.is_a?(::Integer) ? :"@_#{name}" : :"@#{name}")
+end
+
 # A Rust tuple. An Array in every way, except that it knows it is not a Vec.
 class Tuple < Array
+  include Parted
+
+  def put_in(i, x) = self[i] = x
+  def look_in(i) = self[i]
   def deep_dup = Tuple.new(map(&:deep_dup))
   def bit_dup = Tuple.new(map(&:bit_dup))
 end
@@ -61,6 +85,7 @@ module Rust
   # ---- user-defined types ----
 
   module Value
+    include Parted
     include Comparable
 
     def clamp(lo, hi) = lo <= hi ? (self < lo ? lo : (self > hi ? hi : self)) : Rust.panic_in("core/src/cmp.rs:1166:9", "assertion failed: min <= max")

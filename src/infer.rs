@@ -134,6 +134,7 @@ pub struct Cx {
     pub aliases: HashMap<String, AliasDef>,
     pub consts: HashMap<String, Ty>,
     pub const_vals: HashMap<String, Expr>,
+    pub editions: HashMap<usize, usize>,
     pub closure_rets: HashMap<usize, Ty>,
     pub const_fns: HashMap<String, Rc<FnDef>>, // for the lengths of arrays
     pub lengths: Vec<Expr>,
@@ -517,6 +518,7 @@ impl Cx {
             }
         }
         if user {
+            self.editions = p.editions.clone();
             self.closure_rets = p.closure_rets.clone();
             self.lengths = p.lengths.clone();
             self.fmt_scopes = p.fmt_scopes.clone();
@@ -2281,6 +2283,10 @@ impl Cx {
             }
             _ => None,
         }
+    }
+
+    pub fn edition(&self, id: usize) -> usize {
+        self.editions.get(&id).copied().unwrap_or(2021)
     }
 
     // One particular method, on a type that is fully known.
@@ -4725,7 +4731,11 @@ impl Cx {
         let mut res = if name == "fmt" && args.len() == 1 {
             self.find_fmt(e, &rt)
         } else {
-            self.find_method(&rt, name, e.line)
+            // An array used to iterate over references when asked by method call, and a boxed slice did until 2024.
+            let (edition, own) = if name == "into_iter" { (self.edition(e.id), self.own(&rt)) } else { (2024, unit()) };
+            let boxed = is_mark(&own, "Box") && is_slice(&self.shallow(&rt));
+            let refs = edition < 2021 && is_mark(&own, "Array") || edition < 2024 && boxed;
+            if refs { self.find_method(&ref_to(rt.clone()), name, e.line) } else { self.find_method(&rt, name, e.line) }
         };
         let target = self.as_ref_target(&rt, name, &res);
         if let Some(target) = &target {

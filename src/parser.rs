@@ -700,6 +700,13 @@ impl Parser {
         Expr { id: self.next_id - 1, line, kind }
     }
 
+    fn note_edition(&mut self, id: usize, krate: usize) {
+        let edition = self.mods.crates[krate].edition;
+        if edition != 2021 {
+            self.prog.editions.insert(id, edition);
+        }
+    }
+
     fn mkpat(&mut self, line: usize, kind: PatKind) -> Pat {
         self.next_id += 1;
         Pat { id: self.next_id - 1, line, kind }
@@ -1839,6 +1846,7 @@ impl Parser {
         let mut tail = None;
         let outer = self.cur;
         let end = group_end(&self.toks, self.pos - 1) - 1;
+        let open = self.toks[self.pos - 1].krate;
         let mark = self.macro_log.len();
         if !self.dry {
             let inner = self.mods.add(outer, true, &self.mods.list[outer].path.clone());
@@ -1935,6 +1943,9 @@ impl Parser {
         self.no_struct = saved;
         self.cur = outer;
         self.forget_macros(mark);
+        if let Some(e) = &tail {
+            self.note_edition(e.id, open);
+        }
         Block { stmts, tail }
     }
 
@@ -2201,7 +2212,11 @@ impl Parser {
                     if name == "fmt" && FMT_TRAITS.contains(&self.impl_trait.as_str()) {
                         traits.push(self.impl_trait.clone()); // the trait being implemented is in scope
                     }
+                    let by_value = name == "into_iter";
                     e = self.mk(line, ExprKind::Method(boxed(e), name, gens, args));
+                    if by_value {
+                        self.note_edition(e.id, self.toks[self.pos - 1].krate);
+                    }
                     self.place(&e, named);
                     if !traits.is_empty() {
                         self.prog.fmt_scopes.insert(e.id, traits);
@@ -2226,6 +2241,7 @@ impl Parser {
 
     fn if_expr(&mut self) -> Expr {
         let line = self.line();
+        let krate = self.toks[self.pos].krate;
         self.expect("if");
         let c = self.cond();
         let then = self.block();
@@ -2238,7 +2254,9 @@ impl Parser {
                 els = Some(boxed(self.mk(line, ExprKind::Block(b))));
             }
         }
-        self.mk(line, ExprKind::If(boxed(c), then, els))
+        let e = self.mk(line, ExprKind::If(boxed(c), then, els));
+        self.note_edition(e.id, krate);
+        e
     }
 
     fn jump_value(&mut self) -> Option<Box<Expr>> {
@@ -2250,6 +2268,7 @@ impl Parser {
 
     fn closure(&mut self, line: usize, is_move: bool) -> Expr {
         self.closures += 1;
+        let krate = self.toks[self.pos].krate;
         let mut params = Vec::new();
         if !self.eat("||") {
             self.expect("|");
@@ -2270,13 +2289,17 @@ impl Parser {
             self.mods.here = here;
             let body = self.mk(block_line, ExprKind::Block(b));
             self.prog.closure_rets.insert(body.id, ret);
-            return self.mk(line, ExprKind::Closure(params, boxed(body), is_move));
+            let e = self.mk(line, ExprKind::Closure(params, boxed(body), is_move));
+            self.note_edition(e.id, krate);
+            return e;
         }
         let here = format!("{}::{{{{closure}}}}", self.mods.here);
         let here = std::mem::replace(&mut self.mods.here, here);
         let body = self.expr();
         self.mods.here = here;
-        self.mk(line, ExprKind::Closure(params, boxed(body), is_move))
+        let e = self.mk(line, ExprKind::Closure(params, boxed(body), is_move));
+        self.note_edition(e.id, krate);
+        e
     }
 
     fn primary(&mut self) -> Expr {
