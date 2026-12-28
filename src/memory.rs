@@ -29,6 +29,13 @@ impl Gen {
         self.wants_placed.insert(show(&peel(t)));
     }
 
+    // A reference of type `from` becomes a pointer. `&mut` to a number is a cell in any case.
+    fn point_at(&mut self, from: &Ty, to: &Ty) {
+        if matches!(from, Ty::Ref(_)) || self.kind(to) == Kind::InPlace {
+            self.place_type(to);
+        }
+    }
+
     // A struct is its own reference, but `&s.field` has to know what it is a field of.
     pub fn is_linked(&self, t: &Ty) -> bool {
         self.cx.low && self.kind(t) == Kind::InPlace && self.placed.contains(&show(&peel(t)))
@@ -310,9 +317,7 @@ impl Gen {
             if is_con(&from, "*ptr") {
                 return s;
             }
-            if let Ty::Ref(_) = &from {
-                self.place_type(&to);
-            }
+            self.point_at(&from, &to);
             return format!("Rust::Ptr.of({}, {})", s, ty);
         }
         if is_box(&from) {
@@ -372,9 +377,7 @@ impl Gen {
             return self.retype(s, &pointee(&from).unwrap(), to);
         }
         if let Some(x) = pointee(&from) {
-            if let Ty::Ref(_) = &from {
-                self.place_type(&x);
-            }
+            self.point_at(&from, &x);
             let ty = self.type_ref(&x);
             return self.retype(format!("Rust::Ptr.of({}, {})", s, ty), &x, to);
         }

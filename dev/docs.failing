@@ -1,34 +1,8 @@
-# 3204 of 3270 pass, 60 rejected, 6 wrong
-alloc/src/boxed.rs:522 reject: error: cannot find `Box::new_in`, or Verneuil has not learned it yet
-alloc/src/boxed.rs:755 reject: error: cannot find `Box::take`, or Verneuil has not learned it yet
-alloc/src/boxed.rs:788 reject: error: cannot find `Box::map`, or Verneuil has not learned it yet
-alloc/src/boxed.rs:1670 reject: error: cannot find `Box::new_in`, or Verneuil has not learned it yet
-alloc/src/boxed.rs:1732 reject: error: cannot find `Box::new_in`, or Verneuil has not learned it yet
-alloc/src/boxed.rs:1740 reject: error: no method `allocate` on `System`, or Verneuil has not learned it yet
-alloc/src/boxed.rs:1786 reject: error: cannot find `Box::new_in`, or Verneuil has not learned it yet
-alloc/src/boxed.rs:1795 reject: error: cannot find `Box::new_in`, or Verneuil has not learned it yet
-alloc/src/boxed.rs:1852 reject: error: cannot find `Box::new_in`, or Verneuil has not learned it yet
-alloc/src/boxed.rs:1861 reject: error: cannot find `Box::new_in`, or Verneuil has not learned it yet
+# 3233 of 3270 pass, 31 rejected, 6 wrong
 alloc/src/boxed/convert.rs:205 wrong: exit 101: thread 'main' panicked: | assertion `left == right` failed | left: [104, 101, 108, 108, 111] | right: "hello"
 alloc/src/collections/vec_deque/mod.rs:4089 wrong: exit 101: thread 'main' panicked: | assertion `left == right` failed | left: 0x600000010000 | right: 0x600000010410
-alloc/src/string.rs:272 reject: error: no method `into_raw_parts` on `String`, or Verneuil has not learned it yet
-alloc/src/string.rs:955 reject: error: no method `into_raw_parts` on `String`, or Verneuil has not learned it yet
-alloc/src/string.rs:994 reject: error: no method `into_raw_parts` on `String`, or Verneuil has not learned it yet
 alloc/src/string.rs:1875 reject: error: no method `as_mut_vec` on `String`, or Verneuil has not learned it yet
-alloc/src/vec/mod.rs:586 reject: error: no method `into_raw_parts` on `Vec<i32>`, or Verneuil has not learned it yet
-alloc/src/vec/mod.rs:668 reject: error: no method `into_parts` on `Vec<i32>`, or Verneuil has not learned it yet
-alloc/src/vec/mod.rs:688 reject: error: cannot find `Vec::from_parts`, or Verneuil has not learned it yet
-alloc/src/vec/mod.rs:787 reject: error: no method `into_raw_parts` on `Vec<i32>`, or Verneuil has not learned it yet
-alloc/src/vec/mod.rs:827 reject: error: no method `into_parts` on `Vec<i32>`, or Verneuil has not learned it yet
-alloc/src/vec/mod.rs:910 reject: error: cannot find `Vec::with_capacity_in`, or Verneuil has not learned it yet
-alloc/src/vec/mod.rs:1023 reject: error: cannot find `Vec::new_in`, or Verneuil has not learned it yet
-alloc/src/vec/mod.rs:1082 reject: error: cannot find `Vec::with_capacity_in`, or Verneuil has not learned it yet
-alloc/src/vec/mod.rs:1109 reject: error: cannot find `Global`, or Verneuil has not learned it yet
-alloc/src/vec/mod.rs:1176 reject: error: cannot find `Vec::with_capacity_in`, or Verneuil has not learned it yet
-alloc/src/vec/mod.rs:1201 reject: error: cannot find `Global`, or Verneuil has not learned it yet
-alloc/src/vec/mod.rs:1256 reject: error: cannot find `Vec::new_in`, or Verneuil has not learned it yet
-alloc/src/vec/mod.rs:1305 reject: error: cannot find `Vec::new_in`, or Verneuil has not learned it yet
-core/src/alloc/mod.rs:62 reject: error: no method `deallocate` on `System`, or Verneuil has not learned it yet
+core/src/alloc/mod.rs:62 reject: error: Ruby allocates everything its own way, so an allocator of your own would never be asked
 core/src/alloc/mod.rs:515 reject: error: a global allocator would have to see every allocation, but Ruby makes them its own way
 core/src/any.rs:672 reject: error: Verneuil does not keep the lifetimes that tell such function types apart
 core/src/ffi/va_list.rs:187 reject: error: expected identifier, found `...`
@@ -38,9 +12,6 @@ core/src/hint.rs:726 reject: error: cannot find `cold_path`, or Verneuil has not
 core/src/hint.rs:751 reject: error: cannot find `cold_path`, or Verneuil has not learned it yet
 core/src/hint.rs:814 reject: error: cannot find `hint::select_unpredictable`, or Verneuil has not learned it yet
 core/src/io/io_slice.rs:109 reject: error: cannot find `IoSliceMut::advance_slices`, or Verneuil has not learned it yet
-core/src/mem/drop_guard.rs:12 reject: error: cannot find `DropGuard::new`, or Verneuil has not learned it yet
-core/src/mem/drop_guard.rs:49 reject: error: cannot find `DropGuard::new`, or Verneuil has not learned it yet
-core/src/mem/drop_guard.rs:72 reject: error: cannot find `DropGuard::new`, or Verneuil has not learned it yet
 core/src/mem/mod.rs:1683 reject: error: the size of `dyn Debug` depends on internals of rustc that Verneuil does not model
 core/src/primitive_docs.rs:212 reject: error: cannot implement a trait for `!`: it has no values, and Ruby has no class for that
 core/src/primitive_docs.rs:693 reject: error: no conversion from `(u32, u32, u32)` to `Array<u32, 3>`

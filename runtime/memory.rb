@@ -330,6 +330,7 @@ module Rust
     Char = CharType.new("char", 4, 4)
     Unit = UnitType.new("()", 0, 1)
     Str = StrType.new("str", U8)
+    BYTES = SliceType.new("[u8]", U8)
     BEHIND = {} # what the trait objects of this program are made of, by name
 
     class << self
@@ -473,6 +474,9 @@ module Rust
       base, t, cell = over(at, type.least) || covering(at, type.least)
       return unless t
       off = at - base
+      # A trait object is whatever it is a trait object of.
+      @slots[base][0] = t = type if t.is_a?(DynType) && !type.is_a?(DynType) && off == 0 && @slots[base]
+      return [cell, type, 0, true] if type.is_a?(DynType) && off == 0
       loop do
         return [cell, t, 0, true] if off == 0 && t.same?(type)
         if t.is_a?(RawType) || cell.v.is_a?(Raw)
@@ -982,6 +986,7 @@ module Rust
     end
 
     def drop_in_place
+      return @extra.times { |i| cast(@type.item).add(i).drop_in_place } && nil if @type.is_a?(SliceType) && !@type.str?
       Rust.drop(v)
       @mem.slots.delete(@at) if @mem && @mem.owner.nil? && !wide?
       nil
@@ -1152,6 +1157,8 @@ module Rust
   end
 
   class System < Struct; end
+  class Global < Struct; end
+  class AllocError < Struct; end
 
   class << self
     # `&raw mut list[i]`
@@ -1194,7 +1201,13 @@ module Rust
 
     def list_at(p, n)
       if p.mem && (type, cell = p.mem.slots[0]) && type.is_a?(Mem::Buffer) && p.at == 0 && cell.v.is_a?(Array)
-        set_len(cell.v, n)
+        if type.item.same?(p.type)
+          set_len(cell.v, n)
+        else
+          items = Array.new(n) { |i| p.add(i).v }
+          p.mem.slots[0] = [Mem::Buffer.new(p.type), cell]
+          cell.v.replace(items)
+        end
         return cell.v
       end
       Array.new(n) { |i| p.add(i).v }.tap { |a| a.instance_variable_set(:@buffer, p.mem.tap { |m| m.adopt(a, p.type) }) if p.mem && p.at == 0 }
@@ -1223,6 +1236,16 @@ module Rust
     end
 
     def size_check(a, b) = a.size == b.size || raise(Panic, "source slice length (#{b.size}) does not match destination slice length (#{a.size})")
+
+    def raw_parts(list, type, *rest)
+      kind = type.size <= 1 ? 0 : (type.size <= 1024 ? 1 : 2)
+      size = list.is_a?(::String) ? list.bytesize : list.size
+      cap = type.size == 0 ? 2**64 - 1 : list.respond_to?(:caps) ? list.caps[kind] : size
+      Tuple[Ptr.items(list, type), size, cap, *rest]
+    end
+
+    def allocate(layout) = Ok[alloc(layout, T::U8).slice_of(layout.size, T::BYTES)]
+    def then_map(x) = yield(x)
 
     def align_to(list, from, to)
       p = Ptr.items(list, from)

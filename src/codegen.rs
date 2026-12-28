@@ -3846,6 +3846,9 @@ impl Gen {
         self.filling = Some(c.clone());
         let sig = self.cx.sigs[c.sig].clone();
         if !sig.user {
+            if sig.name.ends_with("_in") && ["Box", "Vec"].contains(&sig.owner.as_str()) && !["System", "Global"].contains(&con_name(&c.args[c.args.len() - 1]).as_str()) {
+                die(line, "Ruby allocates everything its own way, so an allocator of your own would never be asked");
+            }
             if sig.owner == "String" && sig.name == "from" && args[0].starts_with('"') {
                 return format!("+{}", args[0]);
             }
@@ -4615,7 +4618,11 @@ impl Gen {
             }
             "type_id" => {
                 // A bare `dyn Any` is a boxed one: the box has a type of its own.
-                let inside = matches!(self.own_ty(recv), Ty::Ref(_) | Ty::RefMut(_)) && rname.starts_with("dyn ");
+                let opened = match &recv.kind {
+                    ExprKind::Unary(op, b) => op == "*" && !matches!(self.own_ty(b), Ty::Ref(_) | Ty::RefMut(_)),
+                    _ => false,
+                };
+                let inside = (opened || matches!(self.own_ty(recv), Ty::Ref(_) | Ty::RefMut(_))) && rname.starts_with("dyn ");
                 return if inside { format!("{}.type_id", atom(r)) } else { format!("Rust::TypeId.new(\"{}\")", show(&recv_ty)) };
             }
             "downcast_ref" | "is" | "downcast_mut" | "downcast" => {

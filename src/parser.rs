@@ -74,7 +74,9 @@ pub fn is_low(toks: &[Tok]) -> bool {
                 let borrow = word == "raw" && i > 0 && at(i - 1, "&") && (at(i + 1, "const") || at(i + 1, "mut"));
                 // A Box can be a pointer and back without anyone minding; a count has to come along.
                 let counted = (word == "into_raw" || word == "from_raw") && i > 1 && (at(i - 1, ".") || (!at(i - 2, "Box") && !at(i - 2, ">")));
-                union || raw || path || borrow || counted || word.starts_with("size_of") || word.starts_with("align_of") || LOW.contains(&word)
+                let boxed = (word == "take" || word == "map") && i > 1 && at(i - 1, "::") && at(i - 2, "Box");
+                let parts = word.starts_with("into_raw_") || word.starts_with("into_parts") || word == "from_parts" || word == "System" || word == "Global";
+                union || raw || path || borrow || counted || boxed || parts || word.starts_with("size_of") || word.starts_with("align_of") || LOW.contains(&word)
             }
             T::Str => toks[i].suffix == "c" || word.contains(":p}") || word.contains(":#p}"),
             _ => false,
@@ -1281,6 +1283,8 @@ impl Parser {
         match name.as_str() {
             "Box" if self.low => return con1("Box", args.remove(0)),
             "Box" | "Pin" if !args.is_empty() => return args.remove(0),
+            // An allocator says nothing about the value.
+            "Vec" if args.len() == 2 => args.truncate(1),
             "Arc" => return con1("Rc", args.remove(0)),
             "Ref" | "RefMut" | "PeekMut" if args.len() == 1 => return con1("Guard", args.remove(0)),
             "MutexGuard" | "RwLockReadGuard" | "RwLockWriteGuard" if !args.is_empty() => return con1("Guard", args.remove(0)),
