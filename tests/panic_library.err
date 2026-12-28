@@ -1,0 +1,248 @@
+env set
+
+thread 'main' panicked at std:std/src/env.rs:364:9:
+failed to set environment variable `"a=b"` to `"c"`: Invalid argument (os error 22)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+env set2
+
+thread 'main' panicked at std:std/src/env.rs:364:9:
+failed to set environment variable `""` to `"c"`: Invalid argument (os error 22)
+env rm
+
+thread 'main' panicked at std:std/src/env.rs:435:29:
+failed to remove environment variable `""`: Invalid argument (os error 22)
+ready
+
+thread 'main' panicked at std:core/src/future/ready.rs:23:35:
+`Ready` should not be polled after completion
+take
+
+thread 'main' panicked at std:alloc/src/io/util.rs:244:9:
+number of read bytes exceeds limit
+read_exact
+
+thread 'main' panicked at tests/panic_library.rs:20:80:
+called `Result::unwrap()` on an `Err` value: Error { kind: UnexpectedEof, message: "failed to fill whole buffer" }
+bufread
+
+thread 'main' panicked at std:core/src/io/borrowed_buf.rs:380:9:
+assertion failed: n <= init_unfilled
+ioslice
+
+thread 'main' panicked at std:core/src/io/io_slice/repr_iovec.rs:30:9:
+advancing IoSlice beyond its length
+ioslices
+
+thread 'main' panicked at std:core/src/io/io_slice.rs:308:13:
+advancing io slices beyond their length
+instant sub
+
+thread 'main' panicked at tests/panic_library.rs:24:25:
+overflow when subtracting duration from instant
+instant +=
+
+thread 'main' panicked at std:std/src/time.rs:435:17:
+overflow when adding duration to instant
+systime
+
+thread 'main' panicked at tests/panic_library.rs:26:21:
+overflow when adding duration to `SystemTime`
+systime sub
+
+thread 'main' panicked at tests/panic_library.rs:27:25:
+overflow when subtracting duration from `SystemTime`
+durs
+
+thread 'main' panicked at std:core/src/time.rs:1520:9:
+sum over duration iterator should not overflow u64::MAX
+durs2
+
+thread 'main' panicked at std:core/src/time.rs:1513:9:
+sum over duration iterator should not overflow u64::MAX
+u32*dur
+
+thread 'main' panicked at std:core/src/time.rs:1437:31:
+multiplying duration by scalar should not exceed u64::MAX
+from f32
+
+thread 'main' panicked at std:core/src/time.rs:1089:23:
+cannot convert float seconds to Duration: value is negative
+f big
+
+thread 'main' panicked at std:core/src/time.rs:1052:23:
+cannot convert float seconds to Duration: value is either too big or NaN
+div f
+
+thread 'main' panicked at std:core/src/time.rs:1052:23:
+cannot convert float seconds to Duration: value is either too big or NaN
+dur mins
+
+thread 'main' panicked at std:core/src/time.rs:542:13:
+overflow in Duration::from_mins
+dbgmap
+
+thread 'main' panicked at std:core/src/fmt/builders.rs:1204:13:
+attempted to format a map value before its key
+dbgmap2
+
+thread 'main' panicked at std:core/src/fmt/builders.rs:1389:13:
+attempted to finish a map with a partial entry
+dbgmap3
+
+thread 'main' panicked at std:core/src/fmt/builders.rs:1095:13:
+attempted to begin a new map entry without completing the previous one
+write
+
+thread 'main' panicked at tests/panic_library.rs:36:103:
+called `Result::unwrap()` on an `Err` value: Error
+print
+
+thread 'main' panicked at std:core/src/io/write.rs:411:17:
+a formatting trait implementation returned an error when the underlying stream did not
+eprint
+
+thread 'main' panicked at std:core/src/io/write.rs:411:17:
+a formatting trait implementation returned an error when the underlying stream did not
+linked
+
+thread 'main' panicked at std:alloc/src/collections/linked_list.rs:1047:9:
+Cannot split off at a nonexistent index
+heap
+
+thread 'main' panicked at tests/panic_library.rs:39:70:
+called `Option::unwrap()` on a `None` value
+utf8
+
+thread 'main' panicked at tests/panic_library.rs:40:48:
+called `Result::unwrap()` on an `Err` value: FromUtf8Error { bytes: [255], error: Utf8Error { valid_up_to: 0, error_len: Some(1) } }
+utf8b
+
+thread 'main' panicked at tests/panic_library.rs:40:106:
+called `Result::unwrap()` on an `Err` value: Utf8Error { valid_up_to: 1, error_len: Some(1) }
+tls
+
+thread 'main' panicked at std:std/src/thread/local.rs:688:34:
+RefCell already mutably borrowed
+tls set
+
+thread 'main' panicked at std:std/src/thread/local.rs:759:23:
+RefCell already borrowed
+tls thread
+late false
+cell mutborrow
+
+thread 'main' panicked at tests/panic_library.rs:44:109:
+busy 1
+condvar
+
+thread 'main' panicked at tests/panic_library.rs:45:169:
+assertion failed: !r.timed_out()
+sort order
+
+thread 'main' panicked at std:core/src/slice/sort/shared/smallsort.rs:854:5:
+user-provided comparison function does not correctly implement a total order
+array from slice
+
+thread 'main' panicked at tests/panic_library.rs:47:78:
+called `Result::unwrap()` on an `Err` value: TryFromSliceError(())
+char
+
+thread 'main' panicked at tests/panic_library.rs:48:45:
+called `Option::unwrap()` on a `None` value
+char try
+
+thread 'main' panicked at tests/panic_library.rs:48:117:
+attempt to multiply with overflow
+parse f
+
+thread 'main' panicked at tests/panic_library.rs:49:40:
+called `Result::unwrap()` on an `Err` value: ParseFloatError { kind: Invalid }
+parse b
+
+thread 'main' panicked at tests/panic_library.rs:49:87:
+called `Result::unwrap()` on an `Err` value: ParseBoolError
+parse c
+
+thread 'main' panicked at tests/panic_library.rs:49:135:
+called `Result::unwrap()` on an `Err` value: ParseCharError { kind: TooManyChars }
+chunk by
+
+thread 'main' panicked at tests/panic_library.rs:50:56:
+attempt to divide by zero
+bsearch
+
+thread 'main' panicked at tests/panic_library.rs:51:60:
+attempt to divide by zero
+retain
+
+thread 'main' panicked at tests/panic_library.rs:52:75:
+attempt to divide by zero
+entry
+
+thread 'main' panicked at tests/panic_library.rs:53:128:
+called `Option::unwrap()` on a `None` value
+scope
+
+thread '<unnamed>' panicked at tests/panic_library.rs:54:72:
+s1
+
+thread 'main' panicked at tests/panic_library.rs:54:98:
+called `Result::unwrap()` on an `Err` value: Any { .. }
+oncelock
+
+thread 'main' panicked at tests/panic_library.rs:55:95:
+called `Result::unwrap()` on an `Err` value: 2
+rc
+
+thread 'main' panicked at tests/panic_library.rs:56:101:
+called `Result::unwrap()` on an `Err` value: 5
+exit
+
+thread 'main' panicked at tests/panic_library.rs:57:70:
+called `Result::unwrap()` on an `Err` value: Os { code: 2, kind: NotFound, message: "No such file or directory" }
+file
+
+thread 'main' panicked at tests/panic_library.rs:58:58:
+called `Result::unwrap()` on an `Err` value: Os { code: 2, kind: NotFound, message: "No such file or directory" }
+cstr
+
+thread 'main' panicked at tests/panic_library.rs:59:49:
+called `Result::unwrap()` on an `Err` value: NulError(1, [97, 0, 98])
+ptr
+
+thread 'main' panicked at tests/panic_library.rs:60:77:
+nth
+zst
+
+thread 'main' panicked at tests/panic_library.rs:61:32:
+index out of bounds: the len is 3 but the index is 3
+range idx
+ends
+
+thread 'main' panicked at tests/panic_library.rs:63:35:
+range end index 5 out of range for slice of length 3
+array_windows
+
+thread 'main' panicked at tests/panic_library.rs:64:73:
+attempt to multiply with overflow
+i128
+
+thread 'main' panicked at tests/panic_library.rs:65:18:
+attempt to add with overflow
+usize neg
+
+thread 'main' panicked at tests/panic_library.rs:65:56:
+attempt to subtract with overflow
+i8 cast
+
+thread 'main' panicked at tests/panic_library.rs:65:93:
+attempt to multiply with overflow
+wrapping type
+
+thread 'main' panicked at std:core/src/num/wrapping.rs:566:1:
+attempt to divide by zero
+saturating
+
+thread 'main' panicked at std:core/src/num/saturating.rs:555:1:
+attempt to divide by zero
+late false

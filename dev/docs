@@ -148,6 +148,8 @@ end
 def look_again(src, want)
   return want unless want && fickle?(src)
   out, err, = compiled(src) { |bin| outcome(bin, 60) }
+  # What a thread prints that nobody waits for is a race with the end of main, and a rare one.
+  out = nil if src.include?("spawn(") && !src.match?(/\bjoin\(|scope\(/)
   remember(src, [want[0] && want[0] == out ? out : nil, want[1], want[2] && want[2] == err ? err : nil])
 end
 def first_difference(ours, theirs)
@@ -198,8 +200,8 @@ results = Array.new(results.size) { results.pop }
 # A busy machine can make an example time out: ask again, one at a time, before calling it broken.
 sources = list.to_h { |id, panics, src| [id, [panics, src]] }
 results.map! do |id, kind, why|
-  next [id, kind, why] unless kind == "wrong" && known[id].nil?
   src = sources[id][1]
+  next [id, kind, why] unless kind == "wrong" && (known[id].nil? || fickle?(src))
   [id, *verdict(id, src, look_again(src, reference(src, sources[id][0])))]
 end
 results = results.sort_by { |id, *| id.split(":").then { |f, n| [f, n.to_i] } }

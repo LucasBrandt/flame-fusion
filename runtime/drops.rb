@@ -354,7 +354,7 @@ module Rust
     end
 
     def clamp_tidily(x, lo, hi, parts)
-      it = Rust.le?(lo, hi) ? (Rust.lt?(x, lo) ? lo : (Rust.lt?(hi, x) ? hi : x)) : raise(Panic, "assertion failed: min <= max")
+      it = Rust.le?(lo, hi) ? (Rust.lt?(x, lo) ? lo : (Rust.lt?(hi, x) ? hi : x)) : Rust.panic_in("core/src/cmp.rs:1166:9", "assertion failed: min <= max")
       [hi, lo, x].each { |v| drop_parts(v, parts) unless v.equal?(it) }
       it
     end

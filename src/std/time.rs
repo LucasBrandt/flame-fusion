@@ -42,10 +42,12 @@ impl Duration {
         Duration::within(nanos, "overflow in `Duration::from_nanos_u128`")
     }
 
+    #[at("core/src/time.rs:542:13")]
     pub const fn from_mins(mins: u64) -> Duration {
         Duration::within(mins as u128 * 60 * NANOS, "overflow in Duration::from_mins")
     }
 
+    #[at("core/src/time.rs:512:13")]
     pub const fn from_hours(hours: u64) -> Duration {
         Duration::within(hours as u128 * 3600 * NANOS, "overflow in Duration::from_hours")
     }
@@ -119,9 +121,12 @@ impl Duration {
         }
     }
 
-    #[at("core/src/time.rs:1052:23")]
+    #[at("core/src/time.rs:1089:23")]
     pub fn from_secs_f32(secs: f32) -> Duration {
-        Duration::from_secs_f64(secs as f64)
+        match Duration::try_from_secs_f64(secs as f64) {
+            Ok(d) => d,
+            Err(e) => panic!("{}", e),
+        }
     }
 
     pub fn try_from_secs_f64(secs: f64) -> Result<Duration, TryFromFloatSecsError> {
@@ -226,12 +231,14 @@ impl DivAssign<u32> for Duration {
 }
 
 impl Sum for Duration {
+    #[at("core/src/time.rs:1513:9")]
     fn sum<I: Iterator<Item = Duration>>(iter: I) -> Duration {
         iter.fold(Duration::ZERO, |a, b| a.checked_add(b).expect("sum over duration iterator should not overflow u64::MAX"))
     }
 }
 
 impl<'a> Sum<&'a Duration> for Duration {
+    #[at("core/src/time.rs:1520:9")]
     fn sum<I: Iterator<Item = &'a Duration>>(iter: I) -> Duration {
         iter.fold(Duration::ZERO, |a, b| a.checked_add(*b).expect("sum over duration iterator should not overflow u64::MAX"))
     }
@@ -370,6 +377,7 @@ impl Add<Duration> for Instant {
 }
 
 impl AddAssign<Duration> for Instant {
+    #[at("std/src/time.rs:435:17")]
     fn add_assign(&mut self, other: Duration) {
         *self = *self + other;
     }
@@ -383,6 +391,7 @@ impl Sub<Duration> for Instant {
 }
 
 impl SubAssign<Duration> for Instant {
+    #[at("std/src/time.rs:452:17")]
     fn sub_assign(&mut self, other: Duration) {
         *self = *self - other;
     }

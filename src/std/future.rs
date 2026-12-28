@@ -10,6 +10,7 @@ pub fn ready<T>(value: T) -> Ready<T> {
 }
 
 impl<T> Ready<T> {
+    #[at("core/src/future/ready.rs:46:16")]
     pub fn into_inner(self) -> T {
         self.0.expect("`into_inner()` should not be called on `Ready` after completion")
     }
@@ -17,6 +18,7 @@ impl<T> Ready<T> {
 
 impl<T> Future for Ready<T> {
     type Output = T;
+    #[at("core/src/future/ready.rs:23:35")]
     fn poll(self: Pin<&mut Self>, _cx: &mut Context<'_>) -> Poll<T> {
         Poll::Ready(self.0.take().expect("`Ready` should not be polled after completion"))
     }

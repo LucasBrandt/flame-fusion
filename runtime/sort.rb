@@ -130,7 +130,7 @@ module Rust
         out[n - 1 - d] = less(a[re], a[le]) ? a[(le -= 1) + 1] : a[(re -= 1) + 1]
       end
       out[half] = l <= le ? a[(l += 1) - 1] : a[(r += 1) - 1] if n.odd?
-      raise Panic, "user-provided comparison function does not correctly implement a total order" if l != le + 1 || r != re + 1
+      Rust.panic_in "core/src/slice/sort/shared/smallsort.rs:854:5", "user-provided comparison function does not correctly implement a total order" if l != le + 1 || r != re + 1
       out
     end
 

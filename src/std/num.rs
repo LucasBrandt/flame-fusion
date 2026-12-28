@@ -14,6 +14,7 @@ macro_rules! by_value_and_ref {
     ($name:ident $trait:ident $method:ident $assign:ident $assign_method:ident |$a:ident, $b:ident| $e:expr) => {
         impl<T> $trait for $name<T> {
             type Output = $name<T>;
+            #[at($name)]
             fn $method(self, o: $name<T>) -> $name<T> {
                 let ($a, $b) = (self.0, o.0);
                 $name($e)
@@ -21,6 +22,7 @@ macro_rules! by_value_and_ref {
         }
         impl<T> $trait<&$name<T>> for $name<T> {
             type Output = $name<T>;
+            #[at($name)]
             fn $method(self, o: &$name<T>) -> $name<T> {
                 let ($a, $b) = (self.0, o.0);
                 $name($e)
@@ -28,6 +30,7 @@ macro_rules! by_value_and_ref {
         }
         impl<T> $trait<$name<T>> for &$name<T> {
             type Output = $name<T>;
+            #[at($name)]
             fn $method(self, o: $name<T>) -> $name<T> {
                 let ($a, $b) = (self.0, o.0);
                 $name($e)
@@ -35,30 +38,35 @@ macro_rules! by_value_and_ref {
         }
         impl<T> $trait<&$name<T>> for &$name<T> {
             type Output = $name<T>;
+            #[at($name)]
             fn $method(self, o: &$name<T>) -> $name<T> {
                 let ($a, $b) = (self.0, o.0);
                 $name($e)
             }
         }
         impl<T> $assign for $name<T> {
+            #[at($name)]
             fn $assign_method(&mut self, o: $name<T>) {
                 let ($a, $b) = (self.0, o.0);
                 self.0 = $e;
             }
         }
         impl<T> $assign<&$name<T>> for $name<T> {
+            #[at($name)]
             fn $assign_method(&mut self, o: &$name<T>) {
                 let ($a, $b) = (self.0, o.0);
                 self.0 = $e;
             }
         }
         impl<T> $assign<T> for $name<T> {
+            #[at($name)]
             fn $assign_method(&mut self, o: T) {
                 let ($a, $b) = (self.0, o);
                 self.0 = $e;
             }
         }
         impl<T> $assign<&T> for $name<T> {
+            #[at($name)]
             fn $assign_method(&mut self, o: &T) {
                 let ($a, $b) = (self.0, *o);
                 self.0 = $e;

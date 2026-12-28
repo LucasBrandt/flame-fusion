@@ -565,6 +565,7 @@ impl<T> Take<T> {
 }
 
 impl<T: Read> Read for Take<T> {
+    #[at("alloc/src/io/util.rs:244:9")]
     fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
         if self.limit == 0 {
             return Ok(0);
@@ -765,6 +766,7 @@ pub trait Write {
         Ok(())
     }
 
+    #[at("core/src/io/write.rs:411:17")]
     fn write_fmt(&mut self, args: fmt::Arguments<'_>) -> Result<()> {
         let mut result = Ok(());
         let done = deliver(args, |s: &str, _: bool| match self.write_all(s.as_bytes()) {
@@ -969,6 +971,7 @@ fn skip_slices<T>(bufs: &mut &mut [T], n: usize);
 pub struct IoSlice<'a>(&'a [u8]);
 
 impl<'a> IoSlice<'a> {
+    #[at("core/src/io/io_slice.rs:308:13")]
     pub fn advance_slices(bufs: &mut &mut [IoSlice<'a>], n: usize) {
         let mut left = n;
         let mut whole = 0;
@@ -991,6 +994,7 @@ impl<'a> IoSlice<'a> {
         IoSlice(buf)
     }
 
+    #[at("core/src/io/io_slice/repr_iovec.rs:30:9")]
     pub fn advance(&mut self, n: usize) {
         if self.0.len() < n {
             panic!("advancing IoSlice beyond its length");
@@ -1015,6 +1019,7 @@ impl fmt::Debug for IoSlice<'_> {
 pub struct IoSliceMut<'a>(&'a mut [u8]);
 
 impl<'a> IoSliceMut<'a> {
+    #[at("core/src/io/io_slice.rs:145:13")]
     pub fn advance_slices(bufs: &mut &mut [IoSliceMut<'a>], n: usize) {
         let mut left = n;
         let mut whole = 0;
@@ -1037,6 +1042,7 @@ impl<'a> IoSliceMut<'a> {
         IoSliceMut(buf)
     }
 
+    #[at("core/src/io/io_slice/repr_iovec.rs:66:9")]
     pub fn advance(&mut self, n: usize) {
         if self.0.len() < n {
             panic!("advancing IoSliceMut beyond its length");
@@ -1371,6 +1377,12 @@ impl<R: Read> Read for BufReader<R> {
     }
 }
 
+// A reader may say it read more than there was room for.
+#[at("core/src/io/borrowed_buf.rs:380:9")]
+fn believe(n: usize, init_unfilled: usize) {
+    assert!(n <= init_unfilled);
+}
+
 impl<R: Read> BufRead for BufReader<R> {
     fn fill_buf(&mut self) -> Result<&[u8]> {
         if self.pos >= self.buf.len() {
@@ -1378,6 +1390,7 @@ impl<R: Read> BufRead for BufReader<R> {
             self.buf.clear();
             let mut chunk = vec![0; self.cap];
             let n = self.inner.read(&mut chunk)?;
+            believe(n, chunk.len());
             chunk.truncate(n);
             self.buf = chunk;
         }

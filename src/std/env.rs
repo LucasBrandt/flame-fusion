@@ -136,6 +136,7 @@ pub fn var_os<K: AsRef<OsStr>>(key: K) -> Option<OsString> {
     getenv(key.as_ref())
 }
 
+#[at("std/src/env.rs:364:9")]
 pub fn set_var<K: AsRef<OsStr>, V: AsRef<OsStr>>(key: K, value: V) {
     let (key, value) = (key.as_ref(), value.as_ref());
     if let Err(e) = check(setenv(key, Some(value))) {
@@ -143,6 +144,7 @@ pub fn set_var<K: AsRef<OsStr>, V: AsRef<OsStr>>(key: K, value: V) {
     }
 }
 
+#[at("std/src/env.rs:435:29")]
 pub fn remove_var<K: AsRef<OsStr>>(key: K) {
     let key = key.as_ref();
     if let Err(e) = check(setenv(key, None)) {

@@ -921,7 +921,7 @@ impl<T> LinkedList<T> {
     #[rb("$0.clear")] fn clear(&mut self);
     #[rb("$0.append_all($1)")] fn append(&mut self, o: &mut LinkedList<T>);
     #[rb("$0.concat($1.to_a)")] fn extend(&mut self, it: Iter<T>);
-    #[rb("$0.split_list($1)")] fn split_off(&mut self, i: usize) -> LinkedList<T>;
+    #[at("alloc/src/collections/linked_list.rs:1047:9")] #[rb("$0.split_list($1)")] fn split_off(&mut self, i: usize) -> LinkedList<T>;
     fn retain<F: Fn(&T) -> bool>(&mut self, f: F);
     fn retain_mut<F: Fn(&mut T) -> bool>(&mut self, f: F);
     #[rb("$0.extract_if$E(nil..)")] fn extract_if<F: Fn(&mut T) -> bool>(&mut self, f: F) -> Iter<T>;
@@ -1543,9 +1543,9 @@ impl<T> LocalKey<Cell<T>> {
 }
 
 impl<T> LocalKey<RefCell<T>> {
-    fn with_borrow<R, F: Fn(&T) -> R>(&self, f: F) -> R;
-    fn with_borrow_mut<R, F: Fn(&mut T) -> R>(&self, f: F) -> R;
-    #[rb("$0.put(Rust::RefCell.new($1))")] fn set(&self, x: T);
+    #[at("std/src/thread/local.rs:688:34")] fn with_borrow<R, F: Fn(&T) -> R>(&self, f: F) -> R;
+    #[at("std/src/thread/local.rs:721:38")] fn with_borrow_mut<R, F: Fn(&mut T) -> R>(&self, f: F) -> R;
+    #[at("std/src/thread/local.rs:759:23")] #[rb("$0.put(Rust::RefCell.new($1))")] fn set(&self, x: T);
     #[rb("$0.v.borrow_mut.swap($D)")] fn take(&self) -> T;
     #[rb("$0.v.borrow_mut.swap($1)")] fn replace(&self, x: T) -> T;
 }

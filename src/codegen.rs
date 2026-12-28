@@ -7,7 +7,7 @@ use crate::infer::*;
 use crate::layout::Layout;
 use crate::library::{is_lib, is_lib_line, is_plain, makers};
 use crate::names::*;
-use crate::places::{call_at, plain, Sites};
+use crate::places::{call_at, own_place, plain, Sites};
 use crate::typename::{full_name, unclear};
 use crate::program::{ConstJob, Instance, TypeUse, VTable};
 
@@ -662,7 +662,7 @@ impl Gen {
         self.unique = f.has_closure || f.is_async;
         self.tracked = self.is_tracked(c.sig);
         self.def_at = (f.line, f.col);
-        self.def_std = f.at.clone();
+        self.def_std = own_place(&f.at).to_string();
         self.sites.here.clear();
         let ret = self.cx.concrete(&sig.ret);
         let ret = match &ret {
@@ -2412,7 +2412,7 @@ impl Gen {
             // Generic operators may get a word for a name in the end, so always use a dot then.
             if c.args.is_empty() {
                 self.instance(&c);
-                return format!("{} {} {}", atom(&x), r, atom(&y));
+                return format!("{}{} {} {}", atom(&x), self.sites.plant(), r, atom(&y));
             }
             return format!("{}.{}({})", atom(&x), self.name_ref(&c), y);
         }
@@ -3086,8 +3086,9 @@ impl Gen {
     fn macro_text(&mut self, e: &Expr, name: &str, args: &Vec<Expr>) -> String {
         match name {
             "matches" => self.expr(&args[0]),
-            "println" | "print" if self.fails && self.may_fail(&args[0]) => {
-                format!("Rust.print_pieces({}{})", self.arguments(&args[0]), if name == "println" { ", \"\\n\"" } else { "" })
+            "println" | "print" | "eprintln" | "eprint" if self.fails && self.may_fail(&args[0]) => {
+                let to = if name.starts_with('e') { "$stderr" } else { "$stdout" };
+                format!("Rust.print_pieces({}, {}{})", to, self.arguments(&args[0]), if name.ends_with("ln") { ", \"\\n\"" } else { "" })
             }
             "println" | "eprintln" => {
                 let s = self.format_of(&args[0]);

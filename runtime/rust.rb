@@ -3722,7 +3722,7 @@ module Rust
 
     def key_with
       return self if @result.is_a?(Err)
-      raise Panic, "attempted to begin a new map entry without completing the previous one" if @open
+      Rust.panic_in("core/src/fmt/builders.rs:1095:13", "attempted to begin a new map entry without completing the previous one") if @open
       @result = @f.answer do
         @f.put(pretty? ? "\n" : "") unless @any
         @f.put(", ") if @any && !pretty?
@@ -3736,7 +3736,7 @@ module Rust
 
     def value_with
       return self if @result.is_a?(Err)
-      raise Panic, "attempted to format a map value before its key" unless @open
+      Rust.panic_in("core/src/fmt/builders.rs:1204:13", "attempted to format a map value before its key") unless @open
       step do
         f = pretty? ? @f.indented(@line) : @f
         f.must(yield(f))
@@ -3746,12 +3746,12 @@ module Rust
     end
 
     def finish
-      raise Panic, "attempted to finish a map with a partial entry" if @open && !@result.is_a?(Err)
+      Rust.panic_in("core/src/fmt/builders.rs:1389:13", "attempted to finish a map with a partial entry") if @open && !@result.is_a?(Err)
       finish_with("}")
     end
 
     def finish_non_exhaustive
-      raise Panic, "attempted to finish a map with a partial entry" if @open && !@result.is_a?(Err)
+      Rust.panic_in("core/src/fmt/builders.rs:1339:13", "attempted to finish a map with a partial entry") if @open && !@result.is_a?(Err)
       end_open("}", "")
     end
   end
@@ -4579,6 +4579,7 @@ module Rust
         Fiber[:rust_cx] = first
         [@body.call]
       end
+      raise Panic, "`async fn` resumed after panicking" unless @fiber.alive?
       r = @fiber.resume(cx)
       return Poll::Pending unless r.is_a?(Array)
       @done = true
@@ -5689,10 +5690,10 @@ module Rust
     def static_text(args) = args.is_a?(Arguments) ? args.as_str : None
 
     # print!, when an argument may refuse half way: what came before it is out already.
-    def print_pieces(args, tail = "")
-      r = args.deliver { |s, _| print(s); FINE }
+    def print_pieces(to, args, tail = "")
+      r = args.deliver { |s, _| to.print(s); FINE }
       Rust.panic_in("core/src/io/write.rs:411:17", "a formatting trait implementation returned an error when the underlying stream did not") if r.is_a?(Err)
-      print(tail)
+      to.print(tail)
     end
 
     # format!("{x:spec}"). `bits` is the width of the signed integers in x, for `{:x?}`.

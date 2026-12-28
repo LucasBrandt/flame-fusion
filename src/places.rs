@@ -89,7 +89,7 @@ impl Sites {
     }
 
     // In the real std, for what is not #[track_caller] there.
-    pub fn mark_std(&mut self, place: &str, kind: char) -> String {
+    pub fn mark_std(&mut self, place: &str, kind: char, said: usize) -> String {
         let k = match self.outside.iter().position(|p| p == place) {
             Some(k) => k,
             None => {
@@ -97,7 +97,7 @@ impl Sites {
                 self.outside.len() - 1
             }
         };
-        self.marker((0, k + 1, kind, 0))
+        self.marker((0, k + 1, kind, said))
     }
 
     // Marks the calls in `s` with the current marker, unless that has been done.
@@ -109,6 +109,15 @@ impl Sites {
     pub fn plant(&mut self) -> String {
         self.planted = true;
         self.here.clone()
+    }
+}
+
+// `#[at($name)]` in the macro that writes the operators of these.
+pub fn own_place(at: &str) -> &str {
+    match at {
+        "Wrapping" => "core/src/num/wrapping.rs:566:1",
+        "Saturating" => "core/src/num/saturating.rs:555:1",
+        _ => at,
     }
 }
 
@@ -189,7 +198,7 @@ impl Gen {
     // The marker for a function's own `def`: what holds for all of it that says nothing else.
     pub fn def_mark(&mut self, f: &FnDef, tracked: bool) -> String {
         if !f.at.is_empty() {
-            return self.sites.mark_std(&f.at, ',');
+            return self.sites.mark_std(own_place(&f.at), ',', 0);
         }
         let (line, col) = if is_lib_line(f.line) { (0, 0) } else { (f.line, f.col) };
         self.sites.mark(line, col, if tracked || is_lib_line(f.line) { '^' } else { ',' })
@@ -216,7 +225,7 @@ impl Gen {
 
     // Calls to a function that is only a value here.
     pub fn mark_value(&mut self, pointer: bool) -> String {
-        if self.cx.in_lib { String::new() } else { self.sites.mark_std(FN_ONCE, if pointer { '@' } else { ',' }) }
+        if self.cx.in_lib { String::new() } else { self.sites.mark_std(FN_ONCE, if pointer { '@' } else { ',' }, 0) }
     }
 
     // An attribute on a trait's method holds for every impl of it.
@@ -235,7 +244,7 @@ impl Gen {
             _ => at.to_string(),
         };
         let kind = if at == "int" { overflow_in(name).unwrap_or('+') } else { ',' };
-        self.sites.mark_std(&place, kind)
+        self.sites.mark_std(&place, kind, 0)
     }
 
     // Where a panic in this very expression, not in a part of it, comes from.
@@ -297,7 +306,7 @@ impl Gen {
         // In std's own code, and in a #[track_caller] function, there is no column: it is up to the caller.
         if self.cx.in_lib {
             let at = self.def_std.clone();
-            return if at.is_empty() { self.sites.marker((0, 0, kind, said)) } else { self.sites.mark_std(&at, kind) };
+            return if at.is_empty() { self.sites.marker((0, 0, kind, said)) } else { self.sites.mark_std(&at, kind, said) };
         }
         if let Some((sig, of)) = std {
             let def = Rc::clone(&self.cx.defs[sig]);
