@@ -3,6 +3,7 @@
 # a fixed piece of work on the same machine at the same moment, so that neither a slow machine nor
 # a busy one makes a difference. If this fails, `dev/profile` says where the time went.
 #   dev/budget [compiler.rb]
+require_relative "../tests/slots"
 Dir.chdir(File.expand_path("..", __dir__))
 compiler = ARGV[0] || "bin/verneuil"
 
@@ -19,7 +20,7 @@ end
 YARDSTICK = "h = {}; 700_000.times { |i| s = \"k\#{i % 1000}\"; h[s] = [i, h[s]&.first].dup; s.sub(/k/, '') if i % 7 == 0 }"
 def yardstick = cpu("ruby", "--disable-gems", "-e", YARDSTICK)
 
-over = BUDGET.reject do |file, most|
+over = Slots.hold { BUDGET.reject do |file, most|
   # A second opinion before complaining.
   best = 3.times.lazy.map do
     unit = yardstick
@@ -28,7 +29,7 @@ over = BUDGET.reject do |file, most|
     puts format("%-16s %6.2f s, %5.1f of %g units", file, time, time / unit, most)
     time / unit
   end.find { |units| units <= most }
-end
+end }
 exit if over.empty?
 warn "too slow: #{over.keys.join(", ")}. See dev/profile."
 exit 1

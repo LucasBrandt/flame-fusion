@@ -713,6 +713,8 @@ pub fn trim(runtime: &str, body: &str) -> String {
 pub fn audit(runtime: &str) {
     let runtime = format!("{}\n", runtime.trim_end());
     let mut t = Trimmer::new(&runtime);
+    let starts: Vec<usize> = runtime.match_indices('\n').map(|(i, _)| i).collect();
+    let line = |at: usize| starts.partition_point(|s| *s < at) + 1;
     let mut todo = vec![0];
     while let Some(id) = todo.pop() {
         for k in t.open(id) {
@@ -720,7 +722,6 @@ pub fn audit(runtime: &str) {
             let p = &t.pieces[k];
             let mut words: Vec<String> = t.mentions(k).into_iter().collect();
             words.sort();
-            let line = |at: usize| runtime[..at].matches('\n').count() + 1;
             println!("{}\t{}\t{:?}\t{}\t{}\t{}", p.path, p.name, p.kind, line(p.from), line(p.to) - 1, words.join(","));
         }
     }

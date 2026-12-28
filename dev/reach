@@ -6,6 +6,7 @@
 # VERNEUIL is the compiler; target/debug/verneuil unless it says otherwise.
 require "prism"
 require "open3"
+require_relative "../tests/slots"
 
 Dir.chdir(File.expand_path("..", __dir__))
 VERNEUIL = ENV["VERNEUIL"]&.split || ["target/debug/verneuil"]
@@ -102,24 +103,29 @@ end
 BOXES = [Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].freeze
 def box?(node) = BOXES.any? { |c| c === node } && node.location.start_line != node.location.end_line
 
-out, status = Open3.capture2(*VERNEUIL, "--audit-runtime")
-abort "no answer from #{VERNEUIL.join(" ")}" unless status.success?
-*lines, hooks, core = out.lines(chomp: true)
-HOOKS = hooks.split
-CORE = core.split
-FILES = lines.slice_before(/\A= /).to_h do |(title, *rows)|
-  [title.delete_prefix("= "), rows.map { |r| r.split("\t", -1).then { |path, name, kind, from, to, says| Piece.new(path, name, kind, from.to_i, to.to_i, says.split(",")) } }]
-end
-ALL = FILES.values.flatten
-DEFS = ALL.select { |p| p.kind == "Def" && !p.name.empty? }.map(&:name).uniq
-CLASSES = ALL.select { |p| %w[Class Module].include?(p.kind) }.map(&:name).uniq - ["self"]
-CONSTS = CLASSES | ALL.select { |p| p.kind == "Const" }.map(&:name)
-TOPS = ALL.select { |p| p.path.empty? && p.kind != "Def" }.map(&:name)
 BAD = []
 def bad(where, what) = BAD << "#{where}: #{what}"
 
+# Asks the compiler, which takes a while: only for checking the runtime itself.
+def read_audit
+  out, status = Open3.capture2(*VERNEUIL, "--audit-runtime")
+  abort "no answer from #{VERNEUIL.join(" ")}" unless status.success?
+  *lines, hooks, core = out.lines(chomp: true)
+  $hooks = hooks.split
+  $core = core.split
+  $files = lines.slice_before(/\A= /).to_h do |(title, *rows)|
+    [title.delete_prefix("= "), rows.map { |r| r.split("\t", -1).then { |path, name, kind, from, to, says| Piece.new(path, name, kind, from.to_i, to.to_i, says.split(",")) } }]
+  end
+  all = $files.values.flatten
+  $defs = all.select { |p| p.kind == "Def" && !p.name.empty? }.map(&:name).uniq
+  classes = all.select { |p| %w[Class Module].include?(p.kind) }.map(&:name).uniq - ["self"]
+  $consts = classes | all.select { |p| p.kind == "Const" }.map(&:name)
+  $tops = all.select { |p| p.path.empty? && p.kind != "Def" }.map(&:name)
+end
+
 def check_runtime
-  FILES.each do |file, pieces|
+  read_audit
+  $files.each do |file, pieces|
     source = File.read("runtime/#{file}.rb")
     starts = pieces.to_h { |p| [p.from, p] }
     modules = { "" => true }
@@ -133,27 +139,27 @@ def check_runtime
       next bad(where, "src/trim.rs does not see where this starts") unless p
       bad(where, "src/trim.rs thinks that this ends at line #{p.to}, not #{to}") if p.to < to
       bad(where, "src/trim.rs thinks that this is in `#{p.path}`, not `#{path}`") if p.path != path
-      if path.empty? && BOXES.any? { |c| c === s } && Object.const_defined?(s.constant_path.slice) && !CORE.include?(p.name)
-        bad(where, "#{p.name} is one of Ruby's own classes: add it to CORE in src/trim.rs")
+      if path.empty? && BOXES.any? { |c| c === s } && Object.const_defined?(s.constant_path.slice) && !$core.include?(p.name)
+        bad(where, "#{p.name} is one of Ruby's own classes: add it to $core in src/trim.rs")
       end
       if box?(s)
-        needs(s.superclass, false) { |kind, name, _| bad(where, "misses #{name}") if name && kind != :top && CONSTS.include?(name) && !p.says.include?(name) } if s.is_a?(Prism::ClassNode) && s.superclass
+        needs(s.superclass, false) { |kind, name, _| bad(where, "misses #{name}") if name && kind != :top && $consts.include?(name) && !p.says.include?(name) } if s.is_a?(Prism::ClassNode) && s.superclass
         next
       end
       text = source.lines[(p.from - 1)..(p.to - 1)].join
       needs(s, path == "Rust/self/" || modules[path]) do |kind, name, node|
         at = "runtime/#{file}.rb:#{node.location.start_line}"
         missing = case kind
-        when :call then DEFS.include?(name) && !p.says.include?(name)
-        when :rust then DEFS.include?("Rust.#{name}") && !p.says.include?("Rust.#{name}")
-        when :either then [name, "Rust.#{name}"].any? { |n| DEFS.include?(n) && !p.says.include?(n) }
-        when :class then CONSTS.include?(name) && !p.says.include?(name) && !source.lines[node.location.start_line - 1].include?("defined?(#{name})")
-        when :top then TOPS.include?(name) && !p.says.include?(name) && !p.says.include?("::#{name}") && !p.says.include?("? ::#{name}")
-        when :test then CONSTS.include?(name) && !p.says.include?(name) && !p.says.include?("? #{name}")
+        when :call then $defs.include?(name) && !p.says.include?(name)
+        when :rust then $defs.include?("Rust.#{name}") && !p.says.include?("Rust.#{name}")
+        when :either then [name, "Rust.#{name}"].any? { |n| $defs.include?(n) && !p.says.include?(n) }
+        when :class then $consts.include?(name) && !p.says.include?(name) && !source.lines[node.location.start_line - 1].include?("defined?(#{name})")
+        when :top then $tops.include?(name) && !p.says.include?(name) && !p.says.include?("::#{name}") && !p.says.include?("? ::#{name}")
+        when :test then $consts.include?(name) && !p.says.include?(name) && !p.says.include?("? #{name}")
         when :module then bad(at, "the module Rust as a value: src/trim.rs only follows `Rust.name`")
         when :made
           next if text.include?("# names:")
-          likely = name ? DEFS.grep(name) - p.says : DEFS
+          likely = name ? $defs.grep(name) - p.says : $defs
           bad(at, "a name made up on the spot, say `# names: ` and what it can be#{" (#{likely.first(5).join(", ")}?)" if name}") unless likely.empty?
           false
         end
@@ -212,14 +218,24 @@ def in_rust?(tree, node)
   spans.bsearch { |r| r.end >= node.location.start_line }&.cover?(node.location.start_line)
 end
 
-if ARGV.size > 20
-  # Many programs: split them up.
-  jobs = ARGV.each_slice((ARGV.size / 8.0).ceil).map { |some| IO.popen([RbConfig.ruby, __FILE__, *some]) }
-  said = jobs.map { |io| io.read.tap { io.close } }
-  puts said.reject(&:empty?)
-  exit said.all?(&:empty?)
+# A process for each program, and no more of them than there are slots.
+if ARGV.size > 1
+  queue = Queue.new
+  ARGV.each { |f| queue << f }
+  queue.close
+  said = Queue.new
+  Array.new(Slots::COUNT) do
+    Thread.new do
+      while (f = queue.pop)
+        said << Slots.hold { IO.popen([RbConfig.ruby, __FILE__, f], &:read) }
+      end
+    end
+  end.each(&:join)
+  said = Array.new(said.size) { said.pop }.reject(&:empty?)
+  puts said
+  exit said.empty?
 end
-ARGV.empty? ? check_runtime : ARGV.each { |f| check_program(f) }
-puts BAD.uniq.first(ENV["ALL"] ? 999 : 60)
+ARGV.empty? ? check_runtime : check_program(ARGV[0])
+puts BAD.uniq.first(60)
 puts "#{BAD.uniq.size} problems" unless BAD.empty?
 exit BAD.empty?
