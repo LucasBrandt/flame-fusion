@@ -575,6 +575,9 @@ impl Gen {
     fn drain(&mut self) {
         while let Some(id) = self.queue.pop() {
             let c = self.instances[id].callee.clone();
+            if std::env::var("VTRACE").is_ok() {
+                eprintln!("TRACE {}::{} {} [{}]", self.cx.sigs[c.sig].owner, self.cx.sigs[c.sig].name, show(&c.self_ty), c.args.iter().map(|a| show(a)).collect::<Vec<_>>().join(", "));
+            }
             self.instances[id].text = match self.attempt(|g| g.fn_def(&c, id)) {
                 Ok(text) => text,
                 Err(why) => {
@@ -592,15 +595,16 @@ impl Gen {
     pub fn const_ref(&mut self, key: &str, owner: Option<(ConstAt, Ty)>) -> String {
         let at = key.rfind("::").map(|i| i + 2).unwrap_or(0);
         let mut id = key.to_string();
+        let last = &if key[at..].starts_with(|c: char| c.is_uppercase()) { key[at..].to_string() } else { format!("N{}", &key[at..]) };
         let mut name = key.replace("crate::", "").replace("::", "_").to_uppercase();
         if let Some((_, t)) = &owner {
             let plain = con_name(t);
             id = format!("{}|{}", key, show(t));
-            name = format!("{}_{}", label(&show(t)).to_uppercase(), &key[at..]);
+            name = format!("{}_{}", label(&show(t)).to_uppercase(), last);
             if self.cx.is_user(&plain) {
                 self.class_ref(t);
                 let args = label(&args_of(t)).to_uppercase();
-                name = format!("{}::{}{}{}", type_name(&plain), &key[at..], if args.is_empty() { "" } else { "_" }, args);
+                name = format!("{}::{}{}{}", type_name(&plain), last, if args.is_empty() { "" } else { "_" }, args);
             }
         }
         if self.globals.contains(key) {

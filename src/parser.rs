@@ -2344,7 +2344,7 @@ impl Parser {
         path.owner_gens = owner_gens;
         let upper = path.segs[path.segs.len() - 1].chars().next().unwrap().is_uppercase();
         // `string { len: 3 }`: a lowercase name can be a struct too.
-        let fields = self.is("{") && ((self.kind_at(1) == T::Ident && self.is_at(2, ":")) || (self.is_at(1, "}") && path.canon.len() == 1 && self.mods.is_type(&path.canon[0])));
+        let fields = self.is("{") && ((self.kind_at(1) == T::Ident && (self.is_at(2, ":") || self.is_at(2, ","))) || (self.is_at(1, "}") && path.canon.len() == 1 && self.mods.is_type(&path.canon[0])));
         if self.is("{") && !self.no_struct && (upper || fields) {
             self.pos += 1;
             let mut fields = Vec::new();

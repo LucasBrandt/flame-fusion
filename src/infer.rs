@@ -883,11 +883,22 @@ impl Cx {
         if self.traits.contains_key(trait_name) && trait_name != "Error" {
             return false;
         }
+        // Std's own types: what they are made of decides.
+        let structural = ["Debug", "PartialEq", "Eq", "Hash", "PartialOrd", "Ord", "Clone"].contains(&trait_name);
+        if let (Ty::Con(_, args), true) = (&t, structural && !self.is_user(&name)) {
+            let shared = trait_name == "Clone" && ["Rc", "Weak", "Sender", "PhantomData"].contains(&name.as_str());
+            return shared || args.iter().all(|a| con_name(a).starts_with('#') || self.fits(a, trait_name, &Vec::new()));
+        }
         match trait_name {
+            "Iterator" | "Future" if by_ref => match &t {
+                Ty::RefMut(x) => self.fits(x, trait_name, &Vec::new()),
+                _ => false,
+            },
+            "Future" => name == "Future",
             "Iterator" => ["Iter", "Range", "RangeInclusive", "RangeFrom"].contains(&name.as_str()),
             "Copy" => self.is_copy(&t),
             "Display" => !self.is_user(&name) && !["Vec", "Array", "HashMap", "Option", "Result", "tuple", "()"].contains(&name.as_str()),
-            "Debug" | "PartialEq" | "Eq" | "Hash" | "PartialOrd" | "Ord" | "Default" if self.is_user(&name) => self.derives(&name, trait_name),
+            "Debug" | "PartialEq" | "Eq" | "Hash" | "PartialOrd" | "Ord" | "Default" | "Clone" if self.is_user(&name) => self.derives(&name, trait_name),
             "Error" => name.contains("Error") && !self.is_user(&name),
             _ => true,
         }
@@ -896,7 +907,7 @@ impl Cx {
     // `impl<R: Read> Read for &mut R`, which would only call itself here: `&mut R` is `R` in Ruby.
     pub fn forwards(&self, t: &Ty, trait_name: &str) -> bool {
         match self.shallow(t) {
-            Ty::RefMut(x) if ["std::Read", "std::Write", "std::BufRead", "std::Seek"].contains(&trait_name) => {
+            Ty::RefMut(x) if ["std::Read", "std::Write", "std::BufRead", "std::Seek", "std::fmt::Write"].contains(&trait_name) => {
                 self.implements(&x, trait_name) || self.forwards(&x, trait_name)
             }
             _ => false,

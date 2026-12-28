@@ -1,4 +1,4 @@
-# 3233 of 3270 pass, 31 rejected, 6 wrong
+# 3235 of 3270 pass, 29 rejected, 6 wrong
 alloc/src/boxed/convert.rs:205 wrong: exit 101: thread 'main' panicked: | assertion `left == right` failed | left: [104, 101, 108, 108, 111] | right: "hello"
 alloc/src/collections/vec_deque/mod.rs:4089 wrong: exit 101: thread 'main' panicked: | assertion `left == right` failed | left: 0x600000010000 | right: 0x600000010410
 alloc/src/string.rs:1875 reject: error: no method `as_mut_vec` on `String`, or Verneuil has not learned it yet
@@ -6,8 +6,6 @@ core/src/alloc/mod.rs:62 reject: error: Ruby allocates everything its own way, s
 core/src/alloc/mod.rs:515 reject: error: a global allocator would have to see every allocation, but Ruby makes them its own way
 core/src/any.rs:672 reject: error: Verneuil does not keep the lifetimes that tell such function types apart
 core/src/ffi/va_list.rs:187 reject: error: expected identifier, found `...`
-core/src/hint.rs:39 reject: error: cannot find `std::hint::unreachable_unchecked`, or Verneuil has not learned it yet
-core/src/hint.rs:84 reject: error: cannot find `unreachable_unchecked`, or Verneuil has not learned it yet
 core/src/hint.rs:726 reject: error: cannot find `cold_path`, or Verneuil has not learned it yet
 core/src/hint.rs:751 reject: error: cannot find `cold_path`, or Verneuil has not learned it yet
 core/src/hint.rs:814 reject: error: cannot find `hint::select_unpredictable`, or Verneuil has not learned it yet

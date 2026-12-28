@@ -344,7 +344,10 @@ pub fn type_name(canon: &str) -> String {
     }
     let flat = canon.replace("crate::", "");
     let parts: Vec<String> = flat.split("::").map(|p| p.split('_').map(|w| capitalize(w)).collect::<Vec<_>>().join("_")).collect();
-    let name = parts.join("");
+    let mut name = parts.join("");
+    if !name.starts_with(|c: char| c.is_uppercase()) {
+        name = format!("N{}", name); // `__Private`, and letters that have no capitals
+    }
     let taken = [
         "Array", "BasicObject", "Binding", "Class", "Comparable", "Complex", "Data", "Dir", "ENV", "Encoding",
         "Enumerable", "Enumerator", "Err", "Exception", "Fiber", "File", "Float", "GC", "Hash", "IO", "Integer",
