@@ -740,7 +740,7 @@ impl Cx {
     }
 
     // `impl<R: Read> Read for &mut R`, which would only call itself here: `&mut R` is `R` in Ruby.
-    fn forwards(&self, t: &Ty, trait_name: &str) -> bool {
+    pub fn forwards(&self, t: &Ty, trait_name: &str) -> bool {
         match self.shallow(t) {
             Ty::RefMut(x) if ["std::Read", "std::Write", "std::BufRead", "std::Seek"].contains(&trait_name) => {
                 self.implements(&x, trait_name) || self.forwards(&x, trait_name)
@@ -3531,6 +3531,16 @@ impl Cx {
                     let err = self.fresh();
                     self.pending.push(Pending::Parse(a[0].clone(), err.clone()));
                     return Ty::Con("Result".to_string(), vec![a[0].clone(), err]);
+                }
+            }
+            // A copy of a T is a T.
+            "clone" if args.is_empty() => {
+                let mut of = self.tagged(&rt);
+                if let (Ty::Ref(x), true) = (&of, self.full(&of) != self.full(&r)) {
+                    of = self.tagged(x);
+                }
+                if let (Ty::Tag(n, _), true) = (&of, self.full(&of) == self.full(&r)) {
+                    return Ty::Tag(n.clone(), Box::new(r));
                 }
             }
             "as_ref" if owner == "Any" => {

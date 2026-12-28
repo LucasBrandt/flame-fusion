@@ -198,6 +198,10 @@ impl Cx {
                 let declared = !self.under(tr, name).is_empty();
                 let found = self.select(t, tr, args, name);
                 if let Some(id) = found {
+                    // R = &mut File: the file is what can read. But `r.bytes()` takes the reference.
+                    if self.forwards(t, tr) && self.sigs[id].self_kind != SelfKind::Value {
+                        continue;
+                    }
                     if declared || self.sigs[id].user {
                         return Some((id, b.clone()));
                     }
