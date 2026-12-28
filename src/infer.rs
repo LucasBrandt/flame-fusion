@@ -122,7 +122,7 @@ struct Inst {
 
 #[derive(Default)]
 pub struct Cx {
-    pub sigs: Vec<Sig>,
+    pub sigs: Vec<Rc<Sig>>,
     pub defs: Vec<Rc<FnDef>>,
     pub methods: HashMap<String, Vec<usize>>,
     pub unread: HashSet<String>, // names std.rsi has methods of that were left out: see prelude.rs
@@ -622,7 +622,7 @@ impl Cx {
             in_trait,
         };
         self.env = saved;
-        self.sigs.push(sig);
+        self.sigs.push(Rc::new(sig));
         self.defs.push(Rc::clone(f));
         let id = self.sigs.len() - 1;
         if owner.is_empty() {
@@ -2851,8 +2851,9 @@ impl Cx {
     fn inst(&mut self, id: usize, self_ty: Option<Ty>, gens: &Vec<Ty>) -> Inst {
         let mut sig = self.sigs[id].clone();
         if !sig.user && self_ty.as_ref().map(|t| is_arc(&self.raw(t))).unwrap_or(false) {
-            sig.ret = arced(&sig.ret);
-            sig.params = sig.params.iter().map(|p| arced(p)).collect();
+            let own = Rc::make_mut(&mut sig);
+            own.ret = arced(&own.ret);
+            own.params = own.params.iter().map(|p| arced(p)).collect();
         }
         let mut map = HashMap::new();
         for g in &sig.generics {

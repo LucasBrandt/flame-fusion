@@ -10,6 +10,7 @@
 //   \u{3}N\u{2}         the class for generic type N
 //   \u{5}N\u{6}x\u{7}   x, turned into trait object N
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use crate::ast::*;
 use crate::codegen::{Gen, Kind};
@@ -163,14 +164,14 @@ impl Gen {
             let id = self.cx.add_sig(f, "", "", &Vec::new(), &none, user, false);
             // Inside a class, `total()` would find a method or field called `total` first.
             let name = free_ident(&f.name);
-            self.cx.sigs[id].rname = if name != "main" && self.members.contains(&name) { format!("fn_{}", name) } else { name };
+            Rc::make_mut(&mut self.cx.sigs[id]).rname = if name != "main" && self.members.contains(&name) { format!("fn_{}", name) } else { name };
         }
         for t in &p.traits {
             self.cx.open(&t.generics, &Ty::Param("Self".to_string()));
             let targs = t.generics.iter().map(|g| Ty::Param(g.name.clone())).collect();
             for f in &t.fns {
                 let id = self.cx.add_sig(f, &t.name, &t.name, &targs, &t.generics, user, true);
-                self.cx.sigs[id].rname = self.slot_name(&t.name, &f.name);
+                Rc::make_mut(&mut self.cx.sigs[id]).rname = self.slot_name(&t.name, &f.name);
             }
             for c in &t.consts {
                 let ty = self.cx.lower(&c.ty);
@@ -314,7 +315,7 @@ impl Gen {
     fn name_method(&mut self, id: usize, f: &FnDef, owner: &str, trait_name: &str, im: &ImplDef) {
         if owner.trim_start_matches("&mut ").trim_start_matches('&').starts_with("dyn ") {
             // The class is Object, so the name has to say whose method it is.
-            self.cx.sigs[id].rname = format!("{}_on_{}", method_ident(&f.name), label(owner));
+            Rc::make_mut(&mut self.cx.sigs[id]).rname = format!("{}_on_{}", method_ident(&f.name), label(owner));
             return;
         }
         let by_ref = owner.starts_with('&');
@@ -352,7 +353,7 @@ impl Gen {
                 }
             }
         };
-        self.cx.sigs[id].rname = base.clone();
+        Rc::make_mut(&mut self.cx.sigs[id]).rname = base.clone();
         // From<A> and From<B>, or `V * f64` and `V * V`: one Ruby name each.
         let mut bare = owner.replace("&mut ", "").replace("&", "");
         if bare.starts_with("Range") && !self.cx.is_user(&bare) {
@@ -366,7 +367,7 @@ impl Gen {
         if foreign && im.trait_ty.as_ref().map(|t| con_args(t).iter().any(|a| con_name(a) != "Self" && con_name(a) != con_name(&self.cx.sigs[id].self_ty))).unwrap_or(false) {
             // `impl PartialEq<Other>`: `==` itself belongs to Self against Self.
             let arg = label(&show(&self.cx.sigs[id].params[0]));
-            self.cx.sigs[id].rname = format!("{}_{}", f.name, arg);
+            Rc::make_mut(&mut self.cx.sigs[id]).rname = format!("{}_{}", f.name, arg);
             return;
         }
         let plain_eq = base == "==" && im.trait_ty.as_ref().map(|t| con_args(t).is_empty()).unwrap_or(false);
@@ -382,7 +383,7 @@ impl Gen {
                     on_user && !by_ref && !o.owner.starts_with('&') && !is_own(&o.self_ty) && !is_own(&s.self_ty) && o.trait_name == s.trait_name && args(o) == args(s) && show(&o.self_ty) != show(&s.self_ty)
                 });
                 if apart {
-                    self.cx.sigs[i].rname = base.clone();
+                    Rc::make_mut(&mut self.cx.sigs[i]).rname = base.clone();
                     continue;
                 }
                 if s.rname == "==" && s.params.first() == Some(&ref_to(s.self_ty.clone())) {
@@ -406,7 +407,7 @@ impl Gen {
                     name = format!("{}_{}", plain, n);
                     n += 1;
                 }
-                self.cx.sigs[i].rname = name;
+                Rc::make_mut(&mut self.cx.sigs[i]).rname = name;
             }
         }
     }

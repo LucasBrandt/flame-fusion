@@ -601,11 +601,11 @@ impl Gen {
         let f = Rc::new(f);
         self.cx.open(&Vec::new(), &Ty::Param("Self".to_string()));
         self.glue = self.cx.add_sig(&f, "=glue", "", &Vec::new(), &Vec::new(), true, false);
-        self.cx.sigs[self.glue].rname = "drop_fields".to_string();
+        Rc::make_mut(&mut self.cx.sigs[self.glue]).rname = "drop_fields".to_string();
         self.cloner = self.cx.add_sig(&f, "=glue", "", &Vec::new(), &Vec::new(), true, false);
-        self.cx.sigs[self.cloner].rname = "deep_dup".to_string();
+        Rc::make_mut(&mut self.cx.sigs[self.cloner]).rname = "deep_dup".to_string();
         self.copier = self.cx.add_sig(&f, "=glue", "", &Vec::new(), &Vec::new(), true, false);
-        self.cx.sigs[self.copier].rname = "bit_dup".to_string();
+        Rc::make_mut(&mut self.cx.sigs[self.copier]).rname = "bit_dup".to_string();
     }
 
     // Does dropping a value of this type do anything?
@@ -5713,14 +5713,14 @@ impl Gen {
             let taken = if sig.name == "map" { payload(&self.cx.full(&c.self_ty))[0].clone() } else { unit() };
             if self.needs_drop(&made) || self.needs_drop(&taken) {
                 let from = if sig.name == "map" { self.owning("$0.iter".to_string(), &con1("Iter", taken)) } else { "(0...$N).iter".to_string() };
-                sig.rb = format!("{}.map", from);
+                Rc::make_mut(&mut sig).rb = format!("{}.map", from);
                 let whole = self.with_text(&sig, c, recv, &vals, out, &block);
                 return format!("{}.to_a", self.owning(whole, &con1("Iter", made)));
             }
         }
         if sig.rb.is_empty() && shown == "f32" {
             let list: Vec<String> = (1..=vals.len()).map(|i| format!("${}", i)).collect();
-            sig.rb = if list.is_empty() { format!("$0.{}", sig.name) } else { format!("$0.{}({})", sig.name, list.join(", ")) };
+            Rc::make_mut(&mut sig).rb = if list.is_empty() { format!("$0.{}", sig.name) } else { format!("$0.{}({})", sig.name, list.join(", ")) };
         }
         if sig.rb.is_empty() {
             let list = if vals.is_empty() { String::new() } else { format!("({})", vals.join(", ")) };
