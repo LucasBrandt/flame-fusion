@@ -286,7 +286,7 @@ impl From<ErrorKind> for Error {
 // ---- Read ----
 
 // A `usize` that stands for the capacity a real Vec would have here.
-#[rb("Rust.capacity($1, $1.size, 8)")]
+#[rb("Rust.capacity($1, 1)")]
 fn capacity_of(buf: &mut Vec<u8>) -> usize;
 #[rb("Rust.reserve($1, $2)")]
 fn reserve(buf: &mut Vec<u8>, n: usize);

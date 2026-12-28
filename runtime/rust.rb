@@ -882,7 +882,7 @@ module Rust
     def self.repeat_n(x, n) = RepeatN.new(x, n)
     def self.repeat_with(&f) = Iter.new(size: ENDLESS, &f).trusted
     def self.once_with(&f) = ArrayIter.new([f], true).map(&:call)
-    # extract_if on maps and sets: tests each key when asked, and takes out those that pass.
+    # extract_if on hash maps and sets: tests each key when asked, and takes out those that pass.
     def self.picking(keys, test, &take) = new(size: -> { [0, keys.size] }) { (keys.shift until keys.empty? || test.(keys[0])); keys.empty? ? DONE : take.(keys.shift) }
 
     def replace(other) = (other.instance_variables.each { |iv| instance_variable_set(iv, other.instance_variable_get(iv)) }; self)
@@ -992,6 +992,9 @@ module Rust
 
     # by_ref(), for programs that would notice if dropping the borrower dropped the iterator.
     def lend = ByRef.new(self)
+
+    # In programs that look at size_hint: this one does not know its length, or will not swear to it.
+    def guessing(counted = false) = Guessing.new(self, counted)
 
     def inspect(&f)
       return super() unless f
@@ -1180,6 +1183,7 @@ module Rust
       out
     end
 
+    def fill(table) = table.is_a?(HashTable) ? table.merge!(self) : table.merge(self)
     def to_set = Set.new.tap { |s| use_up { |x| s << x } }
     def to_btree_map = BTreeMap.from(to_a)
     def to_btree_set = BTreeSet.new(to_a)
@@ -1291,6 +1295,8 @@ module Rust
       @most = most
     end
 
+    # HashMap's: the length is known, but not to be trusted.
+    def self.exact(array) = new(array, ->(n) { n }, ->(n) { n })
     def hint = [@least ? @least.(left) : 0, @most&.(left)]
     def trusted? = false
     def indexed? = false
@@ -1500,7 +1506,7 @@ module Rust
   class CharsIter < ArrayIter
     def hint
       bytes = 0
-      @i.upto(@j - 1) { |i| bytes += @a[i].name.bytesize }
+      @i.upto(@j - 1) { |i| bytes += (@a[i].is_a?(Tuple) ? @a[i][1] : @a[i]).name.bytesize }
       [(bytes + 3) / 4, bytes]
     end
 
@@ -1756,6 +1762,14 @@ module Rust
 
     include Proxy
     def release = nil
+  end
+
+  class Guessing < ByRef
+    def initialize(it, counted) = (@it, @counted = it, counted)
+    def hint = @counted ? @it.hint : [0, nil]
+    def trusted? = false
+    def indexed? = false
+    def release = @it.release
   end
 
   class Map < Adapter
@@ -2260,196 +2274,621 @@ module Rust
 
   # ---- collections Ruby does not have ----
 
+  # Two sorted arrays. Everything goes by the keys' order, as in Rust: `==` and `hash` are never asked.
   class BTreeMap
     include Comparable
-    attr_reader :h
+    attr_reader :ks, :vs
 
-    def self.from(pairs) = new.tap { |m| pairs.each { |k, v| m[k] = v } }
+    # Sorted by order, then thinned out by equality, of which the last wins.
+    def self.from(pairs) = new.tap { |m| m.load(pairs.to_a) }
 
-    def initialize
-      @h = {}
-      @keys = []
+    def initialize = (@ks, @vs = [], [])
+
+    def load(pairs)
+      ks = pairs.map { |k, _| k }
+      sorted = ks.each_cons(2).all? { |a, b| (a <=> b) < 0 }
+      unless sorted
+        pairs = pairs.dup.stable_sort_by_key!(&:first)
+        pairs = pairs.each_with_index.reject { |(k, _), i| i + 1 < pairs.size && Rust.eq(k, pairs[i + 1][0]) }.map(&:first)
+        ks = pairs.map(&:first)
+      end
+      @ks, @vs = ks, pairs.map { |_, v| v }
     end
 
-    def keys = @keys ||= @h.keys.sort
-    def values = keys.map { |k| @h[k] }
-    def to_a = keys.map { |k| Tuple[k, @h[k]] }
-    def each = keys.each { |k| yield [k, @h[k]] }
-    def iter = Iter.of(to_a)
-    def [](k) = @h[k]
-    def fetch(k) = @h.fetch(k)
-    def key?(k) = @h.key?(k)
-    def size = @h.size
-    def empty? = @h.empty?
-    def get(k) = @h.get(k)
-    def get_mut(k) = @h.get_mut(k)
-    def get_mut_ref(k) = @h.get_mut_ref(k)
-    def entry(k) = Entry.new(self, k)
-    def ==(other) = other.is_a?(BTreeMap) && @h == other.h
-    def <=>(other) = to_a <=> other.to_a
-    def hash = to_a.hash
-    alias eql? ==
-    def values_mut = Iter.of(values)
-    def values_mut_ref = Iter.of(keys.map { |k| IndexRef.new(@h, k) })
-    def iter_mut = iter
-    def iter_mut_ref = Iter.of(keys.map { |k| Tuple[k, IndexRef.new(@h, k)] })
-    def remove_entry(k) = get_key_value(k).map { |e| remove(k); e }
-    def get_key_value(k) = (e = @h.assoc(k)) ? Some[Tuple[*e]] : None
-    def ref_at(k) = IndexRef.new(@h, k)
-    def drain_all = Iter.of(to_a.tap { clear })
-    def first_entry = empty? ? None : Some[Entry.new(self, keys[0])]
-    def last_entry = empty? ? None : Some[Entry.new(self, keys[-1])]
-    def range_mut_ref(r) = Iter.of(keys.select { |k| Rust.within?(r, k) }.map { |k| Tuple[k, IndexRef.new(@h, k)] })
-    def range_mut(r) = range(r)
-    def append_all(o) = (merge!(o); o.clear)
-    def split_off(k) = BTreeMap.from(to_a.select { |x, _| (x <=> k) >= 0 }.each { |x, _| remove(x) })
-    def extract_if(&f) = Iter.picking(keys.dup, ->(k) { f.(k, @h[k]) }) { |k| remove_entry(k).unwrap }
-    def extract_if_ref(&f) = Iter.picking(keys.dup, ->(k) { f.(k, ref_at(k)) }) { |k| remove_entry(k).unwrap }
-    def deep_dup = BTreeMap.from(to_a.deep_dup)
+    # Where the key is, or where it would go.
+    def spot(k)
+      n = @ks.size
+      return n if n == 0 || (@ks[-1] <=> k) < 0
+      @ks.bsearch_index { |x| (x <=> k) >= 0 }
+    end
+
+    def find(k) = (i = spot(k)) < @ks.size && (@ks[i] <=> k) == 0 ? i : nil
 
     def []=(k, v)
-      @keys = nil unless @h.key?(k)
-      @h[k] = v
+      i = spot(k)
+      if i < @ks.size && (@ks[i] <=> k) == 0
+        @vs[i] = v
+      else
+        @ks.insert(i, k)
+        @vs.insert(i, v)
+      end
     end
 
     def insert(k, v)
-      old = get(k)
-      self[k] = v
-      old
+      i = spot(k)
+      if i < @ks.size && (@ks[i] <=> k) == 0
+        old, @vs[i] = @vs[i], v
+        return Some[old]
+      end
+      @ks.insert(i, k)
+      @vs.insert(i, v)
+      None
     end
 
-    def remove(k)
-      @keys = nil if @h.key?(k)
-      @h.remove(k)
-    end
-
-    def clear
-      @h.clear
-      @keys = []
-    end
-
-    def replace(other)
-      @h = other.h
-      @keys = nil
-      self
-    end
-
-    def dup = BTreeMap.new.tap { |m| m.replace(self) }
+    def keys = @ks
+    def values = @vs
+    def size = @ks.size
+    def empty? = @ks.empty?
+    def pair(i) = Tuple[@ks[i], @vs[i]]
+    def pair_ref(i) = Tuple[@ks[i], @vs.ref_at(i)]
+    def to_a = Array.new(size) { |i| pair(i) }
+    def each = @ks.each_index { |i| yield [@ks[i], @vs[i]] }
+    def iter = PairIter.new(self, 0, size)
+    alias iter_mut iter
+    def iter_mut_ref = PairIter.new(self, 0, size, ref: true)
+    def values_mut = ListIter.new(@vs)
+    def values_mut_ref = RefIter.new(@vs)
+    def [](k) = (i = find(k)) && @vs[i]
+    def fetch(k) = (i = find(k)) ? @vs[i] : raise(Panic, "no entry found for key")
+    def key?(k) = !find(k).nil?
+    def get(k) = (i = find(k)) ? Some[@vs[i]] : None
+    alias get_mut get
+    def get_mut_ref(k) = (i = find(k)) ? Some[@vs.ref_at(i)] : None
+    def ref_at(k) = @vs.ref_at(find(k))
+    def get_key_value(k) = (i = find(k)) ? Some[pair(i)] : None
+    def remove_at(i) = Tuple[@ks.delete_at(i), @vs.delete_at(i)]
+    def remove_entry(k) = (i = find(k)) ? Some[remove_at(i)] : None
+    def remove(k) = (i = find(k)) ? Some[remove_at(i)[1]] : None
+    def entry(k) = Entry.new(self, k)
+    def first_entry = empty? ? None : Some[Entry.new(self, @ks[0])]
+    def last_entry = empty? ? None : Some[Entry.new(self, @ks[-1])]
+    def first_pair = empty? ? None : Some[pair(0)]
+    def last_pair = empty? ? None : Some[pair(size - 1)]
+    def pop_first = empty? ? None : Some[remove_at(0)]
+    def pop_last = empty? ? None : Some[remove_at(size - 1)]
+    def ==(other) = other.is_a?(BTreeMap) && @ks == other.ks && @vs == other.vs
+    def <=>(other) = to_a <=> other.to_a
+    def hash = to_a.hash
+    alias eql? ==
+    def drain_all = PairIter.new(dup, 0, size).tap { clear }
+    def clear = (initialize; nil)
+    def dup = BTreeMap.new.replace(self)
+    def deep_dup = BTreeMap.new.set(@ks.deep_dup, @vs.deep_dup)
+    def replace(other) = set(other.ks.dup, other.vs.dup)
+    def set(ks, vs) = (@ks, @vs = ks, vs; self)
+    def append_all(o) = (merge!(o); o.clear)
 
     def merge!(other)
       other.each { |k, v| self[k] = v }
       self
     end
 
-    def retain
-      keys.dup.each { |k| remove(k) unless yield(k, @h[k]) }
+    def split_off(k)
+      i = spot(k)
+      BTreeMap.new.set(@ks.slice!(i..), @vs.slice!(i..))
     end
 
-    def retain_ref
-      keys.dup.each { |k| remove(k) unless yield(k, IndexRef.new(@h, k)) }
+    def retain(&f) = retain_at { |i| f.(@ks[i], @vs[i]) }
+    def retain_ref(&f) = retain_at { |i| f.(@ks[i], @vs.ref_at(i)) }
+
+    def retain_at(&)
+      kept = @ks.each_index.select(&)
+      replace(BTreeMap.new.set(@ks.values_at(*kept), @vs.values_at(*kept)))
+      nil
     end
 
-    def pop_first = empty? ? None : keys[0].then { |k| Some[Tuple[k, remove(k).unwrap]] }
-    def pop_last = empty? ? None : keys[-1].then { |k| Some[Tuple[k, remove(k).unwrap]] }
-    def range(r) = Iter.of(to_a.select { |k, _| Rust.within?(r, k) })
+    def span(range, what = "Map")
+      lo, hi = range.is_a?(Tuple) ? range : [range.start_bound, range.end_bound]
+      if !lo.equal?(Bound::Unbounded) && !hi.equal?(Bound::Unbounded)
+        c = lo.v <=> hi.v
+        raise Panic, "range start is greater than range end in BTree#{what}" if c > 0
+        raise Panic, "range start and end are equal and excluded in BTree#{what}" if c == 0 && lo.is_a?(Bound::Excluded) && hi.is_a?(Bound::Excluded)
+      end
+      from = lo.equal?(Bound::Unbounded) ? 0 : spot(lo.v)
+      from += 1 if lo.is_a?(Bound::Excluded) && from < size && (@ks[from] <=> lo.v) == 0
+      to = hi.equal?(Bound::Unbounded) ? size : spot(hi.v)
+      to += 1 if hi.is_a?(Bound::Included) && to < size && (@ks[to] <=> hi.v) == 0
+      [from, to < from ? from : to]
+    end
+
+    def range(r) = PairIter.new(self, *span(r), vague: true)
+    alias range_mut range
+    def range_mut_ref(r) = PairIter.new(self, *span(r), ref: true, vague: true)
+    def extract_if(r = (nil..), &f) = ExtractPairs.new(self, *span(r), ->(i) { f.(@ks[i], @vs[i]) })
+    def extract_if_ref(r = (nil..), &f) = ExtractPairs.new(self, *span(r), ->(i) { f.(@ks[i], @vs.ref_at(i)) })
+  end
+
+  # Some of a BTreeMap's entries, in order.
+  class PairIter < ViewIter
+    def initialize(map, lo, hi, ref: false, vague: false)
+      @i = lo
+      @j = hi
+      @vague = vague
+      @f = map.method(ref ? :pair_ref : :pair)
+    end
+
+    def hint = @vague ? [0, nil] : super
+    def trusted? = !@vague
+    def indexed? = false
+    def fork = nil
+  end
+
+  class ExtractPairs < ExtractIter
+    def pull
+      while @i < @j
+        if @f.call(@i)
+          @j -= 1
+          return @list.remove_at(@i)
+        end
+        @i += 1
+      end
+      DONE
+    end
   end
 
   class BTreeSet
     include Comparable
     attr_reader :m
 
-    def initialize(items = [])
-      @m = BTreeMap.new
-      items.each { |x| @m[x] = true }
+    def initialize(items = []) = (@m = BTreeMap.new; @m.load(items.to_a.map { |x| [x, nil] }))
+
+    def insert(x) = @m.key?(x) ? false : (@m[x] = nil; true)
+    def include?(x) = @m.key?(x)
+    def remove(x) = @m.remove_entry(x).some?
+    def take_item(x) = @m.remove_entry(x).map { |k, _| k }
+    def get(x) = (i = @m.find(x)) ? Some[@m.ks[i]] : None
+
+    def replace_item(x)
+      old = get(x)
+      old.some? ? @m.ks[@m.find(x)] = x : @m[x] = nil
+      old
     end
 
-    def insert(x) = !@m.key?(x) && (@m[x] = true)
-    def include?(x) = @m.key?(x)
-    def remove(x) = @m.remove(x).some?
-    def to_a = @m.keys.dup
-    def each(&) = @m.keys.each(&)
-    def iter = Iter.of(to_a)
+    def to_a = @m.ks.dup
+    def each(&) = @m.ks.each(&)
+    def iter = ListIter.new(@m.ks)
     def size = @m.size
     def empty? = @m.empty?
     def clear = @m.clear
-    def merge(items) = items.each { |x| @m[x] = true }
+    def merge(items) = items.each { |x| insert(x) }
+    def first = @m.first_pair.map { |k, _| k }
+    def last = @m.last_pair.map { |k, _| k }
     def pop_first = @m.pop_first.map { |k, _| k }
     def pop_last = @m.pop_last.map { |k, _| k }
-    def retain = to_a.each { |x| @m.remove(x) unless yield(x) }
-    def range(r) = Iter.of(to_a.select { |x| Rust.within?(r, x) })
-    def union(o) = BTreeSet.new(to_a + o.to_a).iter
-    def intersection(o) = Iter.of(to_a.select { |x| o.include?(x) })
-    def difference(o) = Iter.of(to_a.reject { |x| o.include?(x) })
-    def is_subset(o) = to_a.all? { |x| o.include?(x) }
-    def |(o) = BTreeSet.new(to_a + o.to_a)
-    def &(o) = intersection(o).to_btree_set
-    def -(o) = difference(o).to_btree_set
-    def ^(o) = (self | o) - (self & o)
-    def get(x) = include?(x) ? Some[to_a.find { |y| (y <=> x) == 0 }] : None
-    def take_item(x) = get(x).map { |y| remove(y); y }
+    def retain = @m.retain { |k, _| yield(k) }
+    def split_off(x) = BTreeSet.new.tap { |s| s.adopt(@m.split_off(x)) }
+    def adopt(m) = (@m = m; self)
     def append_all(o) = (merge(o.to_a); o.clear)
-    def split_off(x) = BTreeSet.new(to_a.select { |y| (y <=> x) >= 0 }.each { |y| remove(y) })
-    def extract_if(&f) = Iter.picking(to_a, f) { |x| remove(x); x }
-    def deep_dup = BTreeSet.new(to_a.deep_dup)
-    def ==(other) = other.is_a?(BTreeSet) && to_a == other.to_a
-    def <=>(other) = to_a <=> other.to_a
-    def hash = to_a.hash
-    alias eql? ==
-    def dup = BTreeSet.new(to_a)
 
-    def replace(other)
-      @m = other.m
+    def range(r)
+      lo, hi = @m.span(r, "Set")
+      VagueIter.new(@m.ks[lo...hi])
+    end
+
+    def extract_if(r = (nil..), &f) = ExtractPairs.new(@m, *@m.span(r, "Set"), ->(i) { f.(@m.ks[i]) }).map(&:first)
+    def |(o) = BTreeSet.new(o.to_a + to_a)
+    def &(o) = BTreeSet.new.adopt(@m.dup.tap { |m| m.retain { |k, _| o.include?(k) } })
+    def -(o) = BTreeSet.new.adopt(@m.dup.tap { |m| m.retain { |k, _| !o.include?(k) } })
+    def ^(o) = (self - o) | (o - self)
+    def union(o) = VagueIter.new((self | o).to_a, ->(_) { [size, o.size].max }, ->(_) { size + o.size })
+    def intersection(o) = VagueIter.new((self & o).to_a, nil, ->(_) { [size, o.size].min })
+    def difference(o) = VagueIter.new((self - o).to_a, ->(_) { [size - o.size, 0].max }, ->(_) { size })
+    def symmetric_difference(o) = VagueIter.new((self ^ o).to_a, nil, ->(_) { size + o.size })
+    def is_subset(o) = size <= o.size && @m.ks.all? { |x| o.include?(x) }
+    def is_disjoint(o) = @m.ks.none? { |x| o.include?(x) }
+    def deep_dup = BTreeSet.new.adopt(@m.deep_dup)
+    def dup = BTreeSet.new.adopt(@m.dup)
+    def replace(other) = adopt(other.m.dup)
+    def ==(other) = other.is_a?(BTreeSet) && @m.ks == other.m.ks
+    def <=>(other) = @m.ks <=> other.m.ks
+    def hash = @m.ks.hash
+    alias eql? ==
+  end
+
+  # A HashMap whose hasher the program chose. Its order is no secret in Rust, so this is hashbrown's
+  # table, bucket for bucket: control bytes (here nil for empty, :gone, or 7 bits of hash), probed a
+  # group at a time.
+  class HashTable
+    include Comparable
+    WIDTH = RbConfig::CONFIG["host_cpu"].match?(/arm64|aarch64/) ? 8 : 16
+    attr_reader :hasher, :size
+    def hash_fn = @hash
+
+    def self.buckets_for(n)
+      return 0 if n == 0
+      n < 4 ? 4 : (n < 8 ? 8 : (n < 15 ? 16 : 1 << (n * 8 / 7 - 1).bit_length))
+    end
+
+    def self.room(buckets) = buckets <= 8 ? [buckets - 1, 0].max : buckets / 8 * 7
+
+    def initialize(hasher, hash, capacity = 0)
+      @hasher = hasher
+      @hash = hash
+      allot(HashTable.buckets_for(capacity))
+    end
+
+    def allot(buckets)
+      @n = buckets
+      @ctrl = Array.new(buckets + WIDTH)
+      @ks = Array.new(buckets)
+      @vs = Array.new(buckets)
+      @size = 0
+      @left = HashTable.room(buckets)
+    end
+
+    def hash_of(k) = @hash.(@hasher, k)
+    def capacity = @size + @left
+
+    def set_ctrl(i, tag)
+      @ctrl[i] = tag
+      @ctrl[((i - WIDTH) & (@n - 1)) + WIDTH] = tag
+    end
+
+    def probe(hash)
+      at = hash & (@n - 1)
+      step = 0
+      loop do
+        yield at
+        step += WIDTH
+        at = (at + step) & (@n - 1)
+      end
+    end
+
+    def find(k, hash = hash_of(k))
+      return nil if @size == 0
+      tag = hash >> 57
+      probe(hash) do |at|
+        empty = false
+        WIDTH.times do |d|
+          c = @ctrl[at + d]
+          empty ||= c.nil?
+          next unless c == tag
+          i = (at + d) & (@n - 1)
+          return i if Rust.eq(k, @ks[i])
+        end
+        return nil if empty
+      end
+    end
+
+    def vacancy(hash)
+      probe(hash) do |at|
+        d = (0...WIDTH).find { |j| !@ctrl[at + j].is_a?(::Integer) }
+        next unless d
+        i = (at + d) & (@n - 1)
+        # In a table smaller than a group, what looked free may be padding.
+        return @ctrl[i].is_a?(::Integer) ? (0...WIDTH).find { |j| !@ctrl[j].is_a?(::Integer) } : i
+      end
+    end
+
+    def reserve(more)
+      return if more <= @left
+      full = HashTable.room(@n)
+      return tidy if @size + more <= full / 2
+      resize([@size + more, full + 1].max)
+    end
+
+    def resize(capacity)
+      pairs = to_a
+      allot(HashTable.buckets_for(capacity))
+      pairs.each { |k, v| place(k, v, hash_of(k)) }
+    end
+
+    # Rehashes in place, to be rid of tombstones.
+    def tidy
+      @ctrl[0, @n] = @ctrl[0, @n].map { |c| c.is_a?(::Integer) ? :gone : nil }
+      @n.times { |i| set_ctrl(i, @ctrl[i]) }
+      @n.times do |i|
+        next unless @ctrl[i] == :gone
+        loop do
+          hash = hash_of(@ks[i])
+          to = vacancy(hash)
+          start = hash & (@n - 1)
+          if ((i - start) & (@n - 1)) / WIDTH == ((to - start) & (@n - 1)) / WIDTH
+            set_ctrl(i, hash >> 57)
+            break
+          end
+          was = @ctrl[to]
+          set_ctrl(to, hash >> 57)
+          @ks[i], @ks[to], @vs[i], @vs[to] = @ks[to], @ks[i], @vs[to], @vs[i]
+          break set_ctrl(i, nil) if was.nil?
+        end
+      end
+      @left = HashTable.room(@n) - @size
+    end
+
+    def place(k, v, hash)
+      i = vacancy(hash)
+      @left -= 1 if @ctrl[i].nil?
+      set_ctrl(i, hash >> 57)
+      @ks[i] = k
+      @vs[i] = v
+      @size += 1
+    end
+
+    def erase(i)
+      before = (i - WIDTH) & (@n - 1)
+      run = (1..WIDTH).find { |d| @ctrl[before + WIDTH - d].nil? }&.pred || WIDTH
+      run += (0...WIDTH).find { |d| @ctrl[i + d].nil? } || WIDTH
+      @left += 1 if run < WIDTH
+      set_ctrl(i, run < WIDTH ? nil : :gone)
+      @size -= 1
+      pair = Tuple[@ks[i], @vs[i]]
+      @ks[i] = @vs[i] = nil
+      pair
+    end
+
+    def insert(k, v)
+      hash = hash_of(k)
+      reserve(1)
+      if (i = find(k, hash))
+        old, @vs[i] = @vs[i], v
+        return Some[old]
+      end
+      place(k, v, hash)
+      None
+    end
+
+    def []=(k, v)
+      insert(k, v)
+    end
+
+    def full = (0...@n).select { |i| @ctrl[i].is_a?(::Integer) }
+    def pair(i) = Tuple[@ks[i], @vs[i]]
+    def pair_ref(i) = Tuple[@ks[i], @vs.ref_at(i)]
+    def empty? = @size == 0
+    def keys = full.map { |i| @ks[i] }
+    def values = full.map { |i| @vs[i] }
+    def to_a = full.map { |i| pair(i) }
+    def each = full.each { |i| yield [@ks[i], @vs[i]] }
+    def iter = VagueIter.exact(to_a)
+    alias iter_mut iter
+    def iter_mut_ref = VagueIter.exact(full.map { |i| pair_ref(i) })
+    def values_mut = VagueIter.exact(values)
+    def values_mut_ref = VagueIter.exact(full.map { |i| @vs.ref_at(i) })
+    def [](k) = (i = find(k)) && @vs[i]
+    def fetch(k) = (i = find(k)) ? @vs[i] : raise(Panic, "no entry found for key")
+    def key?(k) = !find(k).nil?
+    def get(k) = (i = find(k)) ? Some[@vs[i]] : None
+    alias get_mut get
+    def get_mut_ref(k) = (i = find(k)) ? Some[@vs.ref_at(i)] : None
+    def ref_at(k) = @vs.ref_at(find(k))
+    def get_key_value(k) = (i = find(k)) ? Some[pair(i)] : None
+    def remove_entry(k) = (i = find(k)) ? Some[erase(i)] : None
+    def remove(k) = (i = find(k)) ? Some[erase(i)[1]] : None
+    def entry(k) = (reserve(1) unless key?(k); Entry.new(self, k))
+    def drain_all = iter.tap { clear }
+    def retain = full.each { |i| erase(i) unless yield(@ks[i], @vs[i]) }
+    def retain_ref = full.each { |i| erase(i) unless yield(@ks[i], @vs.ref_at(i)) }
+    def extract_if(&f) = Iter.picking(full, ->(i) { f.(@ks[i], @vs[i]) }) { |i| erase(i) }
+    def extract_if_ref(&f) = Iter.picking(full, ->(i) { f.(@ks[i], @vs.ref_at(i)) }) { |i| erase(i) }
+    def ==(other) = @size == other.size && to_a.all? { |k, v| (o = other.get(k)).some? && Rust.eq(v, o.unwrap) }
+
+    def clear
+      n = @n
+      allot(n)
+      nil
+    end
+
+    def shrink(least)
+      least = [@size, least].max
+      return allot(0) if least == 0
+      resize(least) if HashTable.buckets_for(least) < @n
+    end
+
+    # extend(), and collect() into a new one.
+    def merge!(items)
+      items = Rust.iter(items)
+      least = items.hint[0]
+      reserve(@size == 0 ? least : (least + 1) / 2)
+      items.for_each { |k, v| insert(k, v) }
       self
     end
 
+    def initialize_copy(other)
+      super
+      @ctrl, @ks, @vs = @ctrl.dup, @ks.dup, @vs.dup
+    end
+
+    def deep_dup
+      dup.tap do |t|
+        t.instance_variable_set(:@hasher, @hasher.deep_dup)
+        t.instance_variable_set(:@ks, @ks.deep_dup)
+        t.instance_variable_set(:@vs, @vs.deep_dup)
+      end
+    end
+
+    def replace(other)
+      other.dup.then { |o| o.instance_variables.each { |v| instance_variable_set(v, o.instance_variable_get(v)) } }
+      self
+    end
   end
 
+  class HashTableSet
+    attr_reader :m
+
+    def initialize(*args) = @m = HashTable.new(*args)
+    def hasher = @m.hasher
+    def capacity = @m.capacity
+    def reserve(n) = @m.reserve(n)
+    def shrink(n) = @m.shrink(n)
+    def size = @m.size
+    def empty? = @m.empty?
+    def clear = @m.clear
+    def include?(x) = @m.key?(x)
+    def insert(x) = @m.insert(x, nil).none?
+    def remove(x) = @m.remove_entry(x).some?
+    def get(x) = @m.get_key_value(x).map { |k, _| k }
+    def take_item(x) = @m.remove_entry(x).map { |k, _| k }
+
+    def replace_item(x)
+      old = take_item(x)
+      @m.insert(x, nil)
+      old
+    end
+
+    def to_a = @m.keys
+    def each(&) = to_a.each(&)
+    def iter = VagueIter.exact(to_a)
+    def drain_all = iter.tap { clear }
+    def retain = @m.retain { |k, _| yield(k) }
+    alias select! retain
+    def extract_if(&f) = @m.extract_if { |k, _| f.(k) }.map(&:first)
+    def merge(items) = (@m.merge!(Rust.iter(items).map { |x| [x, nil] }); self)
+    def pick(others) = VagueIter.new(others, nil, ->(n) { n })
+    def difference(o) = pick(to_a.reject { |x| o.include?(x) })
+    def intersection(o) = size <= o.size ? pick(to_a.select { |x| o.include?(x) }) : o.intersection(self)
+    def union(o) = size >= o.size ? iter.chain(o.difference(self)) : o.iter.chain(difference(o))
+    def symmetric_difference(o) = difference(o).chain(o.difference(self))
+    def subset?(o) = size <= o.size && to_a.all? { |x| o.include?(x) }
+    def superset?(o) = o.subset?(self)
+    def disjoint?(o) = to_a.none? { |x| o.include?(x) }
+    def like(items) = HashTableSet.new(hasher, @m.hash_fn).merge(items)
+    def |(o) = like(union(o))
+    def &(o) = like(intersection(o))
+    def -(o) = like(difference(o))
+    def ^(o) = like(symmetric_difference(o))
+    def ==(o) = size == o.size && subset?(o)
+    def initialize_copy(other) = (super; @m = @m.dup)
+    def deep_dup = dup.tap { |s| s.instance_variable_set(:@m, @m.deep_dup) }
+    def replace(o) = (@m = o.m.dup; self)
+  end
+
+  # std's own heap, move for move: into_vec() and iter() show what is where.
   class BinaryHeap
+    attr_accessor :a
+
     def initialize(items = [])
-      @a = []
-      items.each { |x| push(x) }
+      @a = items.to_a
+      rebuild
     end
 
     def size = @a.size
     def empty? = @a.empty?
     def peek = @a.first_opt
-    def into_sorted_vec = @a.sort
     def to_a = @a.dup
-    def iter = Iter.of(@a.dup)
+    def iter = ListIter.new(@a)
     def clear = @a.clear
-    def extend(it) = it.each { |x| push(x) }
-    def append_all(o) = o.drain_all.each { |x| push(x) }
-    def drain_all = Iter.of(@a.dup.tap { @a.clear })
-    def retain = replace(BinaryHeap.new(@a.select { |x| yield(x) }))
-    def deep_dup = BinaryHeap.new(@a.deep_dup)
-    def replace(o) = (@a = o.to_a; self)
+    def drain_all = ListIter.new([*@a]).tap { @a.clear }
+    def deep_dup = BinaryHeap.new.replace(@a.deep_dup)
+    def dup = BinaryHeap.new.replace(@a)
+    def replace(o) = (@a = o.to_a.dup; self)
+
+    def sift_up(start, at)
+      x = @a[at]
+      while at > start && (x <=> @a[up = (at - 1) / 2]) > 0
+        @a[at] = @a[up]
+        at = up
+      end
+      @a[at] = x
+    end
+
+    def sift_down(at, ending = @a.size)
+      x = @a[at]
+      while (c = 2 * at + 1) + 1 < ending
+        c += 1 if (@a[c] <=> @a[c + 1]) <= 0
+        return @a[at] = x if (x <=> @a[c]) >= 0
+        @a[at] = @a[c]
+        at = c
+      end
+      if c == ending - 1 && (x <=> @a[c]) < 0
+        @a[at] = @a[c]
+        at = c
+      end
+      @a[at] = x
+    end
+
+    # All the way down, then back up: cheaper for what was a leaf just now.
+    def sift_to_bottom
+      at = 0
+      x = @a[0]
+      while (c = 2 * at + 1) + 1 < @a.size
+        c += 1 if (@a[c] <=> @a[c + 1]) <= 0
+        @a[at] = @a[c]
+        at = c
+      end
+      if c == @a.size - 1
+        @a[at] = @a[c]
+        at = c
+      end
+      @a[at] = x
+      sift_up(0, at)
+    end
+
+    def rebuild = (@a.size / 2 - 1).downto(0) { |n| sift_down(n) }
+
+    def rebuild_tail(start)
+      tail = @a.size - start
+      return if tail == 0
+      cheap = start < tail || 2 * @a.size < tail * (@a.size <= 2048 ? start.bit_length - 1 : 11)
+      cheap ? rebuild : (start...@a.size).each { |i| sift_up(0, i) }
+    end
 
     def push(x)
-      i = @a.size
       @a << x
-      while i > 0 && (@a[p = (i - 1) / 2] <=> x) < 0
-        @a[i] = @a[p]
-        i = p
-      end
-      @a[i] = x
+      sift_up(0, @a.size - 1)
       nil
     end
 
     def pop
       return None if @a.empty?
-      top = @a[0]
       x = @a.pop
-      return Some[top] if @a.empty?
-      i = 0
-      n = @a.size
-      while (c = 2 * i + 1) < n
-        c += 1 if c + 1 < n && (@a[c + 1] <=> @a[c]) > 0
-        break if (@a[c] <=> x) <= 0
-        @a[i] = @a[c]
-        i = c
+      return Some[x] if @a.empty?
+      x, @a[0] = @a[0], x
+      sift_to_bottom
+      Some[x]
+    end
+
+    def extend(items)
+      start = @a.size
+      Rust.extend(@a, items)
+      rebuild_tail(start)
+    end
+
+    def append_all(o)
+      @a, o.a = o.a, @a if size < o.size
+      start = size
+      @a.append_all(o.a)
+      rebuild_tail(start)
+    end
+
+    def retain
+      first = nil
+      i = -1
+      @a = @a.select { |x| i += 1; yield(x) || (first ||= i; false) }
+      rebuild_tail(first) if first && first < @a.size
+      nil
+    end
+
+    def into_sorted_vec
+      (@a.size - 1).downto(1) do |n|
+        @a[0], @a[n] = @a[n], @a[0]
+        sift_down(0, n)
       end
-      @a[i] = x
-      Some[top]
+      @a
+    end
+
+    # Dropping what peek_mut() gave puts the top back in order.
+    def peek_mut = empty? ? None : Some[Guard.new(Top.new(self)) { sift_down(0) unless @a.empty? }]
+    def self.pop_top(guard) = guard.cell.pop
+
+    class Top
+      include Cellular
+      def initialize(heap) = @heap = heap
+      def v = @heap.a[0]
+      def v=(x)
+        @heap.a[0] = x
+      end
+      def pop = @heap.pop.unwrap
     end
   end
 
@@ -2463,6 +2902,7 @@ module Rust
     def get_mut = fetch
     def get_mut_ref = IndexRef.new(@map, @key)
     def put(v) = fetch.tap { @map[@key] = v }
+    def set_to(v) = (@map[@key] = v; self)
     def take_out = @map.remove(@key).unwrap
     def take_pair = Tuple[@key, take_out]
 
@@ -2658,8 +3098,8 @@ module Rust
       when true, false then put_padded(x.to_s)
       when Tuple then x.each_with_object(debug_tuple("")) { |v, t| t.field(v) }.close
       when Array, Slice, BinaryHeap then x.to_a.each_with_object(debug_list) { |v, l| l.entry(v) }.close
-      when Hash, BTreeMap then x.to_a.each_with_object(debug_map) { |(k, v), m| m.entry(k, v) }.close
-      when Set, BTreeSet then x.to_a.each_with_object(debug_set) { |v, l| l.entry(v) }.close
+      when Hash, BTreeMap, HashTable then x.to_a.each_with_object(debug_map) { |(k, v), m| m.entry(k, v) }.close
+      when Set, BTreeSet, HashTableSet then x.to_a.each_with_object(debug_set) { |v, l| l.entry(v) }.close
       when ::Range, Span
         debug(x.begin) unless x.begin.nil?
         put(x.exclude_end? || x.end.nil? ? ".." : "..=")
@@ -3824,17 +4264,16 @@ module Rust
   class DefaultHasher
     M = 0xFFFFFFFFFFFFFFFF
 
-    def initialize
-      @bytes = "".b
-    end
+    def initialize(k0 = 0, k1 = 0) = (@bytes, @k0, @k1 = "".b, k0, k1)
 
     def write(bytes) = (@bytes << bytes.pack("C*"); nil)
     def write_str(s) = (@bytes << s.b << "\xff".b; nil)
     def write_int(n, type) = (@bytes << n.to_bytes(type).pack("C*"); nil)
-    def deep_dup = DefaultHasher.new.tap { |h| h.write(@bytes.bytes) }
+    def deep_dup = DefaultHasher.new(@k0, @k1).tap { |h| h.write(@bytes.bytes) }
+    def debug(_) = "DefaultHasher(SipHasher13 { .. })"
 
     def finish
-      v0, v1, v2, v3 = 0x736f6d6570736575, 0x646f72616e646f6d, 0x6c7967656e657261, 0x7465646279746573
+      v0, v1, v2, v3 = 0x736f6d6570736575 ^ @k0, 0x646f72616e646f6d ^ @k1, 0x6c7967656e657261 ^ @k0, 0x7465646279746573 ^ @k1
       round = lambda do
         v0 = (v0 + v1) & M; v1 = ((v1 << 13) | (v1 >> 51)) & M; v1 ^= v0; v0 = ((v0 << 32) | (v0 >> 32)) & M
         v2 = (v2 + v3) & M; v3 = ((v3 << 16) | (v3 >> 48)) & M; v3 ^= v2
@@ -3937,7 +4376,7 @@ module Rust
     end
 
     def overwrite(place, x)
-      old = place.dup
+      old = keep(place)
       place.replace(x)
       drop(old)
       nil
@@ -3955,23 +4394,34 @@ module Rust
       drop(f)
     end
 
-    # Vec's growth policy, for programs that look at it.
-    def with_capacity(x, n) = x.tap { x.instance_variable_set(:@cap, n) }
+    # Capacity means nothing to Ruby. In programs that ask for it, runtime/growth.rb takes over.
+    # This much is for std::io, whose reads are as big as the buffer has room.
+    def with_capacity(x, _) = x
 
     def reserve(x, n)
-      size = x.is_a?(::String) ? x.bytesize : x.size
-      cap = x.instance_variable_get(:@cap) || size
-      x.instance_variable_set(:@cap, [cap * 2, size + n].max) if size + n > cap
+      raise Panic, "capacity overflow" if n >= 1 << 63
+      need = x.size + n
+      cap = x.instance_variable_get(:@cap) || x.size
+      x.instance_variable_set(:@cap, [cap * 2, need].max) if need > cap
       nil
     end
 
-    def shrink(x, least = 0)
-      size = x.is_a?(::String) ? x.bytesize : x.size
-      x.instance_variable_set(:@cap, [size, least].max)
-      nil
+    def capacity(x, _)
+      cap = x.instance_variable_get(:@cap) || x.size
+      cap = [cap * 2, x.size, 8].max if x.size > cap
+      x.instance_variable_set(:@cap, cap)
     end
 
+    def reserve_exact(x, n) = reserve(x, n)
+    def shrink(_, _ = 0) = nil
     def shrunk(x) = (shrink(x); x)
+    def keep(x) = x.dup
+    def deque(x) = x.to_a
+
+    def try_reserve(x, n, exact = false)
+      return Err[StdError.new("TryReserveError", "memory allocation failed because the computed capacity exceeded the collection's maximum", "TryReserveError { kind: CapacityOverflow }")] if n >= 1 << 60
+      Ok[exact ? reserve_exact(x, n) : reserve(x, n)]
+    end
 
     def range(lo, hi, open)
       ::Range.new(lo, hi, open)
@@ -3981,14 +4431,6 @@ module Rust
 
     # Steps a Range held in a variable, writing back where it has got to.
     def range_iter(cell) = RangeCell.new(cell)
-
-    def capacity(x, size, least)
-      cap = x.instance_variable_get(:@cap) || size
-      cap = [cap * 2, size, least].max if size > cap
-      x.instance_variable_set(:@cap, cap)
-    end
-
-    def roomy(s) = (capacity(s, s.bytesize, 8); s)
 
     # Ties cleanup to a closure: it runs when the closure itself is dropped.
     def owning(f, &cleanup)
@@ -4004,14 +4446,14 @@ module Rust
         before = coll.to_a.to_h { |x| [(x.is_a?(Array) ? x : [x]).map(&:__id__), x] }
         out = yield
         coll.to_a.each { |x| before.delete((x.is_a?(Array) ? x : [x]).map(&:__id__)) }
-        parts = [parts] if coll.is_a?(BTreeMap) || coll.is_a?(Hash)
+        parts = [parts] if [BTreeMap, Hash, HashTable].any? { |c| coll.is_a?(c) }
         before.each_value { |x| drop_parts(x, parts[0]) }
         return out
       end
-      before = coll.is_a?(BTreeMap) || coll.is_a?(Hash) ? coll.to_a.flat_map(&:to_a) : coll.to_a.dup
+      before = [BTreeMap, Hash, HashTable].any? { |c| coll.is_a?(c) } ? coll.to_a.flat_map(&:to_a) : coll.to_a.dup
       out = yield
       after = {}.compare_by_identity
-      now = coll.is_a?(BTreeMap) || coll.is_a?(Hash) ? coll.to_a.flat_map(&:to_a) : coll.to_a
+      now = [BTreeMap, Hash, HashTable].any? { |c| coll.is_a?(c) } ? coll.to_a.flat_map(&:to_a) : coll.to_a
       now.each { |x| after[x] = (after[x] || 0) + 1 }
       before.each { |x| (after[x] || 0) > 0 ? after[x] -= 1 : drop(x) }
       out
@@ -4027,8 +4469,8 @@ module Rust
         x.drop!  if x.respond_to?(:drop!)
         x.drop_fields if x.respond_to?(:drop_fields)
       when Array then x.each { |v| drop(v) }
-      when Hash, BTreeMap then x.to_a.each { |k, v| drop(k); drop(v) }
-      when Set, BTreeSet, BinaryHeap then x.to_a.each { |v| drop(v) }
+      when Hash, BTreeMap, HashTable then x.to_a.each { |k, v| drop(k); drop(v) }
+      when Set, BTreeSet, HashTableSet, BinaryHeap then x.to_a.each { |v| drop(v) }
       when Rc, Weak, Guard, Iter, Sender, Receiver, Future, RawWaker then x.release
       when Cell then drop(x.v)
       when LazyLock then drop(x.get)
@@ -4047,8 +4489,8 @@ module Rust
       return parts ? drop(x) : nil unless parts.is_a?(Array)
       case x
       when Tuple then x.each_with_index { |v, i| drop_parts(v, parts[i]) }
-      when Hash, BTreeMap then x.to_a.each { |k, v| (drop_parts(k, parts[0]); drop_parts(v, parts[1])) }
-      when Array, Set, BTreeSet, BinaryHeap then x.to_a.each { |v| drop_parts(v, parts[0]) }
+      when Hash, BTreeMap, HashTable then x.to_a.each { |k, v| (drop_parts(k, parts[0]); drop_parts(v, parts[1])) }
+      when Array, Set, BTreeSet, HashTableSet, BinaryHeap then x.to_a.each { |v| drop_parts(v, parts[0]) }
       when Option::Some, Result::Ok, Poll::Ready then drop_parts(x.move_out(0), parts[0])
       when Result::Err then drop_parts(x.move_out(0), parts[1])
       when Iter, Rc, Weak, Guard then x.release
@@ -4214,13 +4656,13 @@ module Rust
 
     def replace(r, x)
       return r.swap(x) if r.is_a?(Cellular)
-      old = r.dup
+      old = keep(r)
       r.replace(x)
       old
     end
 
     def swap(a, b)
-      old = a.is_a?(Cellular) ? a.v : a.dup
+      old = a.is_a?(Cellular) ? a.v : keep(a)
       assign(a, b.is_a?(Cellular) ? b.v : b)
       assign(b, old)
       nil
@@ -4257,13 +4699,18 @@ module Rust
       end
     end
 
+    # HashMap::get_disjoint_mut
+    def disjoint(ks, &) = ks.uniq.size < ks.size && ks.map(&).any?(&:some?) ? raise(Panic, "duplicate keys found") : ks.map(&)
+
+    def extend(x, items, _ = nil) = (extend_all(x, items); x)
+
     # extend(), whatever the collection; a tuple of them takes its items apart.
     def extend_all(to, items)
       return items.each { |x| to.each_with_index { |part, i| extend_all(part, [x[i]]) } } && nil if to.is_a?(Tuple)
       case to
       when Array then to.concat(items.to_a)
-      when Hash, BTreeMap then items.each { |k, v| to[k] = v }
-      when Set, BTreeSet, BinaryHeap then items.each { |x| to.is_a?(BinaryHeap) ? to.push(x) : to.insert(x) }
+      when Hash, BTreeMap, HashTable then items.each { |k, v| to[k] = v }
+      when Set, BTreeSet, HashTableSet, BinaryHeap then items.each { |x| to.is_a?(BinaryHeap) ? to.push(x) : to.insert(x) }
       when ::String then items.each { |x| to << x.to_s }
       else raise Panic, "Verneuil cannot extend this"
       end
@@ -4851,6 +5298,8 @@ end
 class Array
   include Comparable
   def deep_dup = map(&:deep_dup)
+  # For methods that only rearrange things; runtime/growth.rb tells the two apart.
+  def refill(items) = replace(items)
   def iter = Rust::Iter.of(self)
   def iter_mut = iter
   def iter_mut_ref = Rust::RefIter.new(self)
@@ -4865,6 +5314,13 @@ class Array
   def join_slices(sep) = each_with_index.flat_map { |x, i| i == 0 ? x : [*(sep.is_a?(Array) ? sep : [sep]), *x] }
   def first_mut_ref = get_mut_ref(0)
   def last_mut_ref = empty? ? None : Some[ref_at(size - 1)]
+  def item(i) = self[i]
+  def item_ref(i) = ref_at(i < 0 ? i + size : i)
+  def pop_front_if = !empty? && yield(self[0]) ? shift_opt : None
+  def pop_front_if_ref = !empty? && yield(ref_at(0)) ? shift_opt : None
+  def truncate_front(n) = n < size ? shift(size - n) : nil
+  def halves(_, _ = false) = Tuple[self, []]
+  def make_contiguous(_) = self
   def pop_opt = empty? ? None : Some[pop]
   def shift_opt = empty? ? None : Some[shift]
   def oob!(i) = raise(Rust::Panic, "index out of bounds: the len is #{size} but the index is #{i}")
@@ -4872,9 +5328,9 @@ class Array
   def insert_at(i, x) = i <= size ? insert(i, x) : oob!(i)
   def remove_at(i) = i < size ? delete_at(i) : oob!(i)
   def truncate(n) = n < size ? slice!(n..) : nil
-  def dedup = replace(chunk_while { |a, b| a == b }.map(&:first))
+  def dedup = refill(chunk_while { |a, b| a == b }.map(&:first))
   def retain(&) = select!(&)
-  def split_off(i) = slice!(i..)
+  def split_off(i) = i <= size ? slice!(i..) : raise(Rust::Panic, "`at` split index (is #{i}) should be <= len (is #{size})")
   def split_at(i) = Tuple[slice_at(0...i), slice_at(i..)]
   def split_at_mut(i) = Tuple[slice_mut(0...i), slice_mut(i..)]
   def split_first = empty? ? None : Some[Tuple[self[0], self[1..]]]
@@ -4882,7 +5338,7 @@ class Array
   def windows(n) = Rust::ViewIter.new(n == 0 ? raise(Rust::Panic, "window size must be non-zero") : [size - n + 1, 0].max) { |i| self[i, n] }
   def move_out(i) = self[i].tap { self[i] = nil }
   def remove_opt(i) = i < size ? Some[delete_at(i)] : None
-  def rotate_by!(n) = replace(rotate(n))
+  def rotate_by!(n) = refill(rotate(n))
   def as_ptr = ref_at(0)
   alias as_mut_ptr as_ptr
   def is_sorted = each_cons(2).all? { |a, b| (c = a <=> b) && c <= 0 } && none? { |x| x.is_a?(Float) && x.nan? && size > 1 }
@@ -4918,14 +5374,14 @@ class Array
   def pop_if = !empty? && yield(self[-1]) ? pop_opt : None
   def pop_if_ref = !empty? && yield(ref_at(size - 1)) ? pop_opt : None
   def retain_mut(&) = select!(&)
-  def retain_mut_ref = replace((0...size).select { |i| yield(ref_at(i)) }.map { |i| self[i] })
+  def retain_mut_ref = refill((0...size).select { |i| yield(ref_at(i)) }.map { |i| self[i] })
   def swap_remove_front(i) = i < size ? (swap(0, i); shift_opt) : None
   def swap_remove_back(i) = i < size ? (swap(size - 1, i); pop_opt) : None
 
   def dedup_by
     kept = []
     each { |x| kept << x if kept.empty? || !yield(x, kept[-1]) }
-    replace(kept)
+    refill(kept)
   end
 
   # The closure may change what it looks at.
@@ -4935,7 +5391,7 @@ class Array
       cell = Rust::Cell.new(x)
       kept << cell.v if kept.empty? || !yield(cell, kept.ref_at(kept.size - 1))
     end
-    replace(kept)
+    refill(kept)
   end
 
   def dedup_by_key = dedup_by { |a, b| yield(a) == yield(b) }
@@ -4957,7 +5413,7 @@ class Array
 
   def copy_from_slice(other)
     raise Rust::Panic, "copy_from_slice: source slice length (#{other.size}) does not match destination slice length (#{size})" if other.size != size
-    replace(other.to_a)
+    refill(other.to_a)
   end
 
   def binary_search_by
@@ -5019,17 +5475,17 @@ class Array
   def stable_sort!
     return sort! if all?(Integer) || all?(String)
     i = -1
-    replace(map { |x| [x, i += 1] }.sort { |a, b| (c = a[0] <=> b[0]) == 0 ? a[1] <=> b[1] : c }.map!(&:first))
+    refill(map { |x| [x, i += 1] }.sort { |a, b| (c = a[0] <=> b[0]) == 0 ? a[1] <=> b[1] : c }.map!(&:first))
   end
 
   def stable_sort_by!
     i = -1
-    replace(map { |x| [x, i += 1] }.sort { |a, b| (c = yield(a[0], b[0]).discr) == 0 ? a[1] <=> b[1] : c }.map!(&:first))
+    refill(map { |x| [x, i += 1] }.sort { |a, b| (c = yield(a[0], b[0]).discr) == 0 ? a[1] <=> b[1] : c }.map!(&:first))
   end
 
   def stable_sort_by_key!
     i = -1
-    replace(map { |x| [yield(x), i += 1, x] }.sort { |a, b| (c = a[0] <=> b[0]) == 0 ? a[1] <=> b[1] : c }.map!(&:last))
+    refill(map { |x| [yield(x), i += 1, x] }.sort { |a, b| (c = a[0] <=> b[0]) == 0 ? a[1] <=> b[1] : c }.map!(&:last))
   end
 
   def binary_search(x)
@@ -5206,6 +5662,10 @@ class Hash
   def get(k) = key?(k) ? Some[self[k]] : None
   alias get_mut get
   def get_mut_ref(k) = key?(k) ? Some[Rust::IndexRef.new(self, k)] : None
+  def get_disjoint_mut(ks) = Rust.disjoint(ks) { |k| get(k) }
+  def get_disjoint_mut_ref(ks) = Rust.disjoint(ks) { |k| get_mut_ref(k) }
+  alias get_disjoint_unchecked_mut get_disjoint_mut
+  alias get_disjoint_unchecked_mut_ref get_disjoint_mut_ref
   def remove(k) = key?(k) ? Some[delete(k)] : None
   def entry(k) = Rust::Entry.new(self, k)
   def retain(&) = select!(&)
@@ -5241,6 +5701,7 @@ class String
   def description = self
 
   def deep_dup = dup
+  def refill(s) = replace(s)
   def chars_iter = Rust::CharsIter.new(chars.map!(&:to_sym))
   def trim = +gsub(/\A[[:space:]]+|[[:space:]]+\z/, "")
   def trim_start = +sub(/\A[[:space:]]+/, "")
@@ -5255,13 +5716,13 @@ class String
   def split_at_checked(i) = is_char_boundary(i) ? Some[split_at(i)] : None
   def floor_char_boundary(i) = i >= bytesize ? bytesize : i.downto(0).find { |k| is_char_boundary(k) }
   def ceil_char_boundary(i) = i >= bytesize ? bytesize : i.upto(bytesize).find { |k| is_char_boundary(k) }
-  def split_off_bytes(i) = byte_slice(i..).tap { replace(byteslice(0, i)) }
+  def split_off_bytes(i) = byte_slice(i..).tap { refill(byteslice(0, i)) }
   def iter_escaped(how) = Rust::Iter.of(escaped(how).chars.map!(&:to_sym))
 
   def replace_bytes(range, to)
     cut = byte_slice(range)
     lo = range.begin || 0
-    replace(byteslice(0, lo) + to + byteslice((lo + cut.bytesize)..))
+    refill(byteslice(0, lo) + to + byteslice((lo + cut.bytesize)..))
   end
 
   def escaped(how)
@@ -5276,17 +5737,17 @@ class String
   # Panics unless `i` is between two characters.
   def boundary(i) = is_char_boundary(i) ? i : raise(Rust::Panic, "byte index #{i} is out of bounds or not a char boundary of `#{self}`")
   def pop_char = empty? ? None : Some[slice!(-1).to_sym]
-  def insert_byte(i, s) = replace(byteslice(0, boundary(i)) + s + byteslice(i..))
+  def insert_byte(i, s) = refill(byteslice(0, boundary(i)) + s + byteslice(i..))
 
   def char_indices = Rust::CharIndices.new(self)
 
   def remove_char(i)
     c = byteslice(boundary(i)..)[0] or raise(Rust::Panic, "cannot remove a char from the end of a string")
-    replace(byteslice(0, i) + byteslice((i + c.bytesize)..))
+    refill(byteslice(0, i) + byteslice((i + c.bytesize)..))
     c.to_sym
   end
 
-  def truncate(n) = n < bytesize ? replace(byteslice(0, boundary(n))) : nil
+  def truncate(n) = n < bytesize ? refill(byteslice(0, boundary(n))) : nil
 
   def byte_slice(range)
     lo, hi = range.begin || 0, range.end.nil? ? bytesize : (range.exclude_end? ? range.end : range.end + 1)
@@ -5345,7 +5806,7 @@ class String
   def split_inclusive(p) = Rust::Split.new(self, search(p), trailing: false, inclusive: true)
   def split_at(i) = Tuple[byte_slice(0...i), byte_slice(i..)]
   def is_char_boundary(i) = i == bytesize || (i < bytesize && (getbyte(i) & 0xC0) != 0x80)
-  def retain_chars = replace(each_char.select { |c| yield(c.to_sym) }.join)
+  def retain_chars = refill(each_char.select { |c| yield(c.to_sym) }.join)
 
   def split_around(hit) = hit ? Some[Tuple[byteslice(0, hit[0]), byteslice(hit[1]..)]] : None
   def split_once(p) = split_around(search(p).front)
@@ -5364,7 +5825,7 @@ class String
   def drain_bytes(range)
     out = byte_slice(range)
     lo = range.begin || 0
-    replace(byteslice(0, lo) + byteslice((lo + out.bytesize)..))
+    refill(byteslice(0, lo) + byteslice((lo + out.bytesize)..))
     out.chars_iter
   end
 

@@ -981,7 +981,7 @@ module Rust
     def list_range(list, type) = Ptr.items(list, type).then { |p| p...p.add(list.size) }
 
     # Vec::from_raw_parts: the very Vec, if that is where the pointer came from.
-    def list_from(p, n, cap) = list_at(p, n).tap { |list| list.instance_variable_set(:@cap, cap) }
+    def list_from(p, n, cap) = list_at(p, n).allot([cap, cap, cap])
 
     def list_at(p, n)
       if p.mem && (type, cell = p.mem.slots[0]) && type.is_a?(Mem::Buffer) && p.at == 0 && cell.v.is_a?(Array)
@@ -1001,7 +1001,7 @@ module Rust
 
     # The room a Vec has left, as cells to write to. set_len makes them part of it.
     def spare(list, type, uninit)
-      cap = [list.instance_variable_get(:@cap) || list.size, list.size].max
+      cap = [list.caps[Growth.kind(type.size)], list.size].max
       Slice.new(Ptr.items(list, type).cast(uninit), list.size, cap - list.size)
     end
 

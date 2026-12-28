@@ -6,6 +6,7 @@
 //   $S      the receiver's type     $D      the default value of the return type
 //   $M      "_ref" when the caller needs a cell for the result, otherwise nothing
 //   $K      Some, Ok or Continue, whichever the return type calls success
+//   $B      how many bytes one item takes
 //   $E      "_ref" when the receiver's items need cells, otherwise nothing
 //   $N      the method's const parameter N
 //   $R, $C, $Z, $A, $T              one-offs: see Gen::fill and Gen::static_call
@@ -69,6 +70,7 @@ impl Any {
     #[rb("($0 <= %1)")] fn le(&self, o: &Self) -> bool;
     #[rb("($0 >= %1)")] fn ge(&self, o: &Self) -> bool;
     fn hash<H>(&self, h: &mut H);
+    fn hash_slice<T, H>(xs: &Vec<T>, h: &mut H);
     #[rb("$0.clamp($1, $2)")] fn clamp(self, a: Self, b: Self) -> Self;
     fn downcast_ref<X>(&self) -> Option<&X>;
     fn downcast_mut<X>(&mut self) -> Option<&mut X>;
@@ -556,8 +558,8 @@ impl String {
     #[rb("Ok[Rust.reserve($0, $1)]")] fn try_reserve_exact(&mut self, n: usize) -> Result<(), TryReserveError>;
     #[rb("$0.chars_iter")] fn into_chars(self) -> Iter<char>;
     #[rb("$0")] fn leak(self) -> &mut str;
-    #[rb("Rust.reserve($0, $1)")] fn reserve_exact(&mut self, n: usize);
-    #[rb("Ok[Rust.reserve($0, $1)]")] fn try_reserve(&mut self, n: usize) -> Result<(), TryReserveError>;
+    #[rb("Rust.reserve_exact($0, $1)")] fn reserve_exact(&mut self, n: usize);
+    #[rb("Rust.try_reserve($0, $1)")] fn try_reserve(&mut self, n: usize) -> Result<(), TryReserveError>;
     #[rb("Rust.shrink($0)")] fn shrink_to_fit(&mut self);
     #[rb("Rust.shrink($0, $1)")] fn shrink_to(&mut self, n: usize);
     #[rb("$0.split_off_bytes($1)")] fn split_off(&mut self, i: usize) -> String;
@@ -582,7 +584,7 @@ impl String {
     #[rb("$0")] fn as_mut_str(&mut self) -> &mut String;
     #[rb("$0.drain_bytes($1)")] fn drain(&mut self, r: Range<usize>) -> Iter<char>;
     #[rb("$0.retain_chars")] fn retain<F: Fn(char) -> bool>(&mut self, f: F);
-    #[rb("Rust.capacity($0, $0.bytesize, 8)")] fn capacity(&self) -> usize;
+    #[rb("Rust.capacity($0, $B)")] fn capacity(&self) -> usize;
     #[rb("Rust.reserve($0, $1)")] fn reserve(&mut self, n: usize);
     fn write_str(&mut self, s: &str) -> Result<(), FmtError>;
     fn write_char(&mut self, c: char) -> Result<(), FmtError>;
@@ -694,9 +696,9 @@ impl<T> Vec<T> {
     #[rb("$0.flat_mut")] fn as_flattened_mut(&mut self) -> T;
     #[rb("$0.flatten(1)")] fn into_flattened(self) -> T;
     #[rb("$0.stable_sort_by_key!")] fn sort_by_cached_key<K, F: Fn(&T) -> K>(&mut self, f: F);
-    #[rb("Rust.reserve($0, $1)")] fn reserve_exact(&mut self, n: usize);
-    #[rb("Ok[Rust.reserve($0, $1)]")] fn try_reserve(&mut self, n: usize) -> Result<(), TryReserveError>;
-    #[rb("Ok[nil]")] fn try_reserve_exact(&mut self, n: usize) -> Result<(), TryReserveError>;
+    #[rb("Rust.reserve_exact($0, $1)")] fn reserve_exact(&mut self, n: usize);
+    #[rb("Rust.try_reserve($0, $1)")] fn try_reserve(&mut self, n: usize) -> Result<(), TryReserveError>;
+    #[rb("Rust.try_reserve($0, $1, true)")] fn try_reserve_exact(&mut self, n: usize) -> Result<(), TryReserveError>;
     #[rb("Rust.shrink($0, $1)")] fn shrink_to(&mut self, n: usize);
     #[low("Rust.set_len($0, $1)")] #[rb("$0.truncate($1)")] fn set_len(&mut self, n: usize);
     fn retain_mut<F: Fn(&mut T) -> bool>(&mut self, f: F);
@@ -713,6 +715,10 @@ impl<T> Vec<T> {
     #[rb("$C([], $1)")] fn with_capacity(n: usize) -> Vec<T>;
     #[rb("Rust.to_vec($1)")] fn from<U: IntoIterator<Item = T>>(x: U) -> Vec<T>;
     #[rb("$0 << %1")] fn push(&mut self, x: T);
+    #[rb("$0.push($1).item$M(-1)")] fn push_mut(&mut self, x: T) -> &mut T;
+    #[rb("$0.insert_at($1, $2).item$M($1)")] fn insert_mut(&mut self, i: usize, x: T) -> &mut T;
+    #[rb("$0.remove_opt($1)")] fn try_remove(&mut self, i: usize) -> Option<T>;
+    #[rb("Array.new($1)")] fn from_fn<F: Fn(usize) -> T>(n: usize, f: F) -> Vec<T>;
     #[rb("$0.pop_opt")] fn pop(&mut self) -> Option<T>;
     #[rb("$0.size")] fn len(&self) -> usize;
     #[rb("$0.empty?")] fn is_empty(&self) -> bool;
@@ -766,7 +772,7 @@ impl<T> Vec<T> {
     #[rb("$0")] fn into_vec(self) -> Vec<T>;
     #[rb("$0")] fn leak(self) -> &mut [T];
     #[rb("Rust.times($0, $1)")] fn repeat(&self, n: usize) -> Vec<T>;
-    #[rb("Rust.capacity($0, $0.size, 4)")] fn capacity(&self) -> usize;
+    #[rb("Rust.capacity($0, $B)")] fn capacity(&self) -> usize;
     #[rb("Rust.reserve($0, $1)")] fn reserve(&mut self, n: usize);
     #[rb("Rust.shrink($0)")] fn shrink_to_fit(&mut self);
     fn dedup_by_key<K, F: Fn(&mut T) -> K>(&mut self, f: F);
@@ -812,13 +818,21 @@ impl<T> &mut [T] {
 }
 
 impl<T> VecDeque<T> {
-    #[rb("Tuple[$0, []]")] fn as_slices(&self) -> (&Vec<T>, &Vec<T>);
+    #[rb("$0.halves($B)")] fn as_slices(&self) -> (&Vec<T>, &Vec<T>);
+    #[rb("$0.halves($B, true)")] fn as_mut_slices(&mut self) -> (&mut Vec<T>, &mut Vec<T>);
+    #[rb("$0.slice_mut($1).iter_mut$M")] fn range_mut(&mut self, r: Range<usize>) -> Iter<&mut T>;
+    #[rb("$0.pop_front_if$E")] fn pop_front_if<F: Fn(&mut T) -> bool>(&mut self, f: F) -> Option<T>;
+    #[rb("$0.pop_if$E")] fn pop_back_if<F: Fn(&mut T) -> bool>(&mut self, f: F) -> Option<T>;
+    #[rb("$0.unshift($1).item$M(0)")] fn push_front_mut(&mut self, x: T) -> &mut T;
+    #[rb("$0.push($1).item$M(-1)")] fn push_back_mut(&mut self, x: T) -> &mut T;
+    #[rb("$0.insert_at($1, $2).item$M($1)")] fn insert_mut(&mut self, i: usize, x: T) -> &mut T;
+    #[rb("$0.truncate_front($1)")] fn retain_back(&mut self, n: usize);
     #[rb("$0.slice_at($1).iter")] fn range(&self, r: Range<usize>) -> Iter<&T>;
     #[rb("$0.swap_remove_front($1)")] fn swap_remove_front(&mut self, i: usize) -> Option<T>;
     #[rb("$0.swap_remove_back($1)")] fn swap_remove_back(&mut self, i: usize) -> Option<T>;
     #[rb("[]")] fn new() -> VecDeque<T>;
     #[rb("$C([], $1)")] fn with_capacity(n: usize) -> VecDeque<T>;
-    #[rb("$1.deep_dup")] fn from(x: Vec<T>) -> VecDeque<T>;
+    #[rb("Rust.deque($1)")] fn from<U: IntoIterator<Item = T>>(x: U) -> VecDeque<T>;
     #[rb("$0 << %1")] fn push_back(&mut self, x: T);
     #[rb("$0.unshift($1)")] fn push_front(&mut self, x: T);
     #[rb("$0.pop_opt")] fn pop_back(&mut self) -> Option<T>;
@@ -841,8 +855,36 @@ impl<T> VecDeque<T> {
     #[rb("$0.remove_opt($1)")] fn remove(&mut self, i: usize) -> Option<T>;
     #[rb("$0.rotate_by!($1)")] fn rotate_left(&mut self, n: usize);
     #[rb("$0.rotate_by!(-%1)")] fn rotate_right(&mut self, n: usize);
-    #[rb("$0")] fn make_contiguous(&mut self) -> &mut [T];
+    #[rb("$0.make_contiguous($B)")] fn make_contiguous(&mut self) -> &mut [T];
     fn get<I>(&self, i: I) -> Option<&T>;
+    fn iter(&self) -> Iter<&T>;
+    fn iter_mut(&mut self) -> Iter<&mut T>;
+    #[rb("$0.iter")] fn into_iter(self) -> Iter<T>;
+}
+
+impl<T> LinkedList<T> {
+    #[rb("[]")] fn new() -> LinkedList<T>;
+    #[rb("$1")] fn from<U: IntoIterator<Item = T>>(x: U) -> LinkedList<T>;
+    #[rb("$0 << %1")] fn push_back(&mut self, x: T);
+    #[rb("$0.unshift($1)")] fn push_front(&mut self, x: T);
+    #[rb("$0.push($1).item$M(-1)")] fn push_back_mut(&mut self, x: T) -> &mut T;
+    #[rb("$0.unshift($1).item$M(0)")] fn push_front_mut(&mut self, x: T) -> &mut T;
+    #[rb("$0.pop_opt")] fn pop_back(&mut self) -> Option<T>;
+    #[rb("$0.shift_opt")] fn pop_front(&mut self) -> Option<T>;
+    #[rb("$0.first_opt")] fn front(&self) -> Option<&T>;
+    #[rb("$0.last_opt")] fn back(&self) -> Option<&T>;
+    #[rb("$0.first_mut$M")] fn front_mut(&mut self) -> Option<&mut T>;
+    #[rb("$0.last_mut$M")] fn back_mut(&mut self) -> Option<&mut T>;
+    #[rb("$0.size")] fn len(&self) -> usize;
+    #[rb("$0.empty?")] fn is_empty(&self) -> bool;
+    #[rb("$0.include?($1)")] fn contains(&self, x: &T) -> bool;
+    #[rb("$0.clear")] fn clear(&mut self);
+    #[rb("$0.append_all($1)")] fn append(&mut self, o: &mut LinkedList<T>);
+    #[rb("$0.concat($1.to_a)")] fn extend(&mut self, it: Iter<T>);
+    fn split_off(&mut self, i: usize) -> LinkedList<T>;
+    fn retain<F: Fn(&T) -> bool>(&mut self, f: F);
+    fn retain_mut<F: Fn(&mut T) -> bool>(&mut self, f: F);
+    #[rb("$0.extract_if$E(nil..)")] fn extract_if<F: Fn(&mut T) -> bool>(&mut self, f: F) -> Iter<T>;
     fn iter(&self) -> Iter<&T>;
     fn iter_mut(&mut self) -> Iter<&mut T>;
     #[rb("$0.iter")] fn into_iter(self) -> Iter<T>;
@@ -1026,9 +1068,14 @@ impl<T, E> Result<T, E> {
 }
 
 impl<K, V> HashMap<K, V> {
-    #[rb("{}")] fn with_hasher<S>(s: S) -> HashMap<K, V>;
-    #[rb("{}")] fn with_capacity_and_hasher<S>(n: usize, s: S) -> HashMap<K, V>;
-    #[rb("Rust.capacity($0, $0.size, 3)")] fn capacity(&self) -> usize;
+    #[rb("$H")] fn with_hasher<S>(s: S) -> HashMap<K, V, S>;
+    #[rb("$H")] fn with_capacity_and_hasher<S>(n: usize, s: S) -> HashMap<K, V, S>;
+    #[rb("$0.hasher")] fn hasher<S>(&self) -> &S;
+    fn get_disjoint_mut<N>(&mut self, ks: Array<&K, N>) -> Array<Option<&mut V>, N>;
+    fn get_disjoint_unchecked_mut<N>(&mut self, ks: Array<&K, N>) -> Array<Option<&mut V>, N>;
+    #[rb("Rust.try_reserve($0, $1)")] fn try_reserve(&mut self, n: usize) -> Result<(), TryReserveError>;
+    #[rb("Rust.shrink($0, $1)")] fn shrink_to(&mut self, n: usize);
+    #[rb("Rust.capacity($0, $B)")] fn capacity(&self) -> usize;
     #[rb("Rust.reserve($0, $1)")] fn reserve(&mut self, n: usize);
     #[rb("Rust.shrink($0)")] fn shrink_to_fit(&mut self);
     fn extract_if<F: Fn(&K, &mut V) -> bool>(&mut self, f: F) -> Iter<(K, V)>;
@@ -1060,41 +1107,40 @@ impl<K, V> HashMap<K, V> {
 }
 
 impl<K, V> BTreeMap<K, V> {
-    fn extract_if<F: Fn(&K, &mut V) -> bool>(&mut self, f: F) -> Iter<(K, V)>;
-    #[rb("$0.append_all($1)")] fn append(&mut self, o: &mut BTreeMap<K, V>);
-    fn split_off(&mut self, k: &K) -> BTreeMap<K, V>;
-    fn range_mut(&mut self, r: Range<K>) -> Iter<(&K, &mut V)>;
-    fn first_entry(&mut self) -> Option<OccupiedEntry<K, V>>;
-    fn last_entry(&mut self) -> Option<OccupiedEntry<K, V>>;
     #[rb("Rust::BTreeMap.new")] fn new() -> BTreeMap<K, V>;
     #[rb("Rust::BTreeMap.from($1)")] fn from(x: Vec<(K, V)>) -> BTreeMap<K, V>;
     fn insert(&mut self, k: K, v: V) -> Option<V>;
     fn get(&self, k: &K) -> Option<&V>;
     fn get_mut(&mut self, k: &K) -> Option<&mut V>;
+    fn get_key_value(&self, k: &K) -> Option<(&K, &V)>;
     #[rb("$0.key?($1)")] fn contains_key(&self, k: &K) -> bool;
     fn remove(&mut self, k: &K) -> Option<V>;
+    fn remove_entry(&mut self, k: &K) -> Option<(K, V)>;
     fn entry(&mut self, k: K) -> Entry<K, V>;
+    fn first_entry(&mut self) -> Option<OccupiedEntry<K, V>>;
+    fn last_entry(&mut self) -> Option<OccupiedEntry<K, V>>;
+    #[rb("$0.first_pair")] fn first_key_value(&self) -> Option<(&K, &V)>;
+    #[rb("$0.last_pair")] fn last_key_value(&self) -> Option<(&K, &V)>;
+    fn pop_first(&mut self) -> Option<(K, V)>;
+    fn pop_last(&mut self) -> Option<(K, V)>;
     #[rb("$0.keys.iter")] fn keys(&self) -> Iter<&K>;
     #[rb("$0.values.iter")] fn values(&self) -> Iter<&V>;
+    fn values_mut(&mut self) -> Iter<&mut V>;
     #[rb("$0.keys.iter")] fn into_keys(self) -> Iter<K>;
     #[rb("$0.values.iter")] fn into_values(self) -> Iter<V>;
-    fn values_mut(&mut self) -> Iter<&mut V>;
     fn iter(&self) -> Iter<(&K, &V)>;
     fn iter_mut(&mut self) -> Iter<(&K, &mut V)>;
     #[rb("$0.iter")] fn into_iter(self) -> Iter<(K, V)>;
+    fn range(&self, r: Range<K>) -> Iter<(&K, &V)>;
+    fn range_mut(&mut self, r: Range<K>) -> Iter<(&K, &mut V)>;
+    fn extract_if<F: Fn(&K, &mut V) -> bool>(&mut self, r: Range<K>, f: F) -> Iter<(K, V)>;
+    fn retain<F: Fn(&K, &mut V) -> bool>(&mut self, f: F);
+    #[rb("$0.append_all($1)")] fn append(&mut self, o: &mut BTreeMap<K, V>);
+    #[rb("$0.merge!($1)")] fn extend(&mut self, it: Iter<(K, V)>);
+    fn split_off(&mut self, k: &K) -> BTreeMap<K, V>;
     #[rb("$0.size")] fn len(&self) -> usize;
     #[rb("$0.empty?")] fn is_empty(&self) -> bool;
     #[rb("$0.clear")] fn clear(&mut self);
-    #[rb("$0.merge!($1.to_a.to_h)")] fn extend(&mut self, it: Iter<(K, V)>);
-    fn retain<F: Fn(&K, &mut V) -> bool>(&mut self, f: F);
-    fn remove_entry(&mut self, k: &K) -> Option<(K, V)>;
-    fn get_key_value(&self, k: &K) -> Option<(&K, &V)>;
-    #[rb("$0.drain_all")] fn drain(&mut self) -> Iter<(K, V)>;
-    #[rb("$0.iter.next")] fn first_key_value(&self) -> Option<(&K, &V)>;
-    #[rb("$0.iter.last")] fn last_key_value(&self) -> Option<(&K, &V)>;
-    fn pop_first(&mut self) -> Option<(K, V)>;
-    fn pop_last(&mut self) -> Option<(K, V)>;
-    fn range(&self, r: Range<K>) -> Iter<(&K, &V)>;
 }
 
 impl<K, V> OccupiedEntry<K, V> {
@@ -1109,11 +1155,13 @@ impl<K, V> OccupiedEntry<K, V> {
 
 impl<K, V> VacantEntry<K, V> {
     #[rb("$0.or_insert$M($1)")] fn insert(self, v: V) -> &mut V;
+    #[rb("$0.set_to($1)")] fn insert_entry(self, v: V) -> OccupiedEntry<K, V>;
     #[rb("$0.key")] fn into_key(self) -> K;
     fn key(&self) -> &K;
 }
 
 impl<K, V> Entry<K, V> {
+    #[rb("$0.set_to($1)")] fn insert_entry(self, v: V) -> OccupiedEntry<K, V>;
     fn or_insert(self, v: V) -> &mut V;
     fn or_insert_with<F: Fn() -> V>(self, f: F) -> &mut V;
     fn or_default(self) -> &mut V;
@@ -1123,8 +1171,12 @@ impl<K, V> Entry<K, V> {
 }
 
 impl<T> HashSet<T> {
-    #[rb("Set[]")] fn with_hasher<S>(s: S) -> HashSet<T>;
-    #[rb("Rust.capacity($0, $0.size, 3)")] fn capacity(&self) -> usize;
+    #[rb("$H")] fn with_hasher<S>(s: S) -> HashSet<T, S>;
+    #[rb("$H")] fn with_capacity_and_hasher<S>(n: usize, s: S) -> HashSet<T, S>;
+    #[rb("$0.hasher")] fn hasher<S>(&self) -> &S;
+    #[rb("Rust.try_reserve($0, $1)")] fn try_reserve(&mut self, n: usize) -> Result<(), TryReserveError>;
+    #[rb("Rust.shrink($0, $1)")] fn shrink_to(&mut self, n: usize);
+    #[rb("Rust.capacity($0, $B)")] fn capacity(&self) -> usize;
     #[rb("Rust.reserve($0, $1)")] fn reserve(&mut self, n: usize);
     #[rb("Rust.shrink($0)")] fn shrink_to_fit(&mut self);
     fn extract_if<F: Fn(&T) -> bool>(&mut self, f: F) -> Iter<T>;
@@ -1148,63 +1200,76 @@ impl<T> HashSet<T> {
     #[rb("$0.superset?($1)")] fn is_superset(&self, o: &HashSet<T>) -> bool;
     fn get(&self, x: &T) -> Option<&T>;
     #[rb("$0.take_item($1)")] fn take(&mut self, x: &T) -> Option<T>;
-    fn replace(&mut self, x: T) -> Option<T>;
+    #[rb("$0.replace_item($1)")] fn replace(&mut self, x: T) -> Option<T>;
     #[rb("$0.drain_all")] fn drain(&mut self) -> Iter<T>;
     #[rb("$0.disjoint?($1)")] fn is_disjoint(&self, o: &HashSet<T>) -> bool;
     #[rb("$0.select!")] fn retain<F: Fn(&T) -> bool>(&mut self, f: F);
 }
 
 impl<T> BTreeSet<T> {
-    #[rb("($0 ^ %1).iter")] fn symmetric_difference(&self, o: &BTreeSet<T>) -> Iter<&T>;
-    #[rb("$0.intersection($1).to_a.empty?")] fn is_disjoint(&self, o: &BTreeSet<T>) -> bool;
-    #[rb("$1.is_subset($0)")] fn is_superset(&self, o: &BTreeSet<T>) -> bool;
-    fn get(&self, x: &T) -> Option<&T>;
-    #[rb("$0.take_item($1)")] fn take(&mut self, x: &T) -> Option<T>;
-    #[rb("$0.append_all($1)")] fn append(&mut self, o: &mut BTreeSet<T>);
-    fn split_off(&mut self, x: &T) -> BTreeSet<T>;
-    fn extract_if<F: Fn(&T) -> bool>(&mut self, f: F) -> Iter<T>;
     #[rb("Rust::BTreeSet.new")] fn new() -> BTreeSet<T>;
     #[rb("Rust::BTreeSet.new($1)")] fn from(x: Vec<T>) -> BTreeSet<T>;
     fn insert(&mut self, x: T) -> bool;
+    #[rb("$0.replace_item($1)")] fn replace(&mut self, x: T) -> Option<T>;
     #[rb("$0.include?($1)")] fn contains(&self, x: &T) -> bool;
+    fn get(&self, x: &T) -> Option<&T>;
     fn remove(&mut self, x: &T) -> bool;
-    fn iter(&self) -> Iter<&T>;
-    #[rb("$0.iter")] fn into_iter(self) -> Iter<T>;
-    #[rb("$0.size")] fn len(&self) -> usize;
-    #[rb("$0.empty?")] fn is_empty(&self) -> bool;
-    #[rb("$0.clear")] fn clear(&mut self);
-    #[rb("$0.merge($1.to_a)")] fn extend(&mut self, it: Iter<T>);
-    #[rb("$0.iter.next")] fn first(&self) -> Option<&T>;
-    #[rb("$0.iter.last")] fn last(&self) -> Option<&T>;
+    #[rb("$0.take_item($1)")] fn take(&mut self, x: &T) -> Option<T>;
+    fn first(&self) -> Option<&T>;
+    fn last(&self) -> Option<&T>;
     fn pop_first(&mut self) -> Option<T>;
     fn pop_last(&mut self) -> Option<T>;
-    fn retain<F: Fn(&T) -> bool>(&mut self, f: F);
+    fn iter(&self) -> Iter<&T>;
+    #[rb("$0.iter")] fn into_iter(self) -> Iter<T>;
     fn range(&self, r: Range<T>) -> Iter<&T>;
+    fn extract_if<F: Fn(&T) -> bool>(&mut self, r: Range<T>, f: F) -> Iter<T>;
+    fn retain<F: Fn(&T) -> bool>(&mut self, f: F);
     fn union(&self, o: &BTreeSet<T>) -> Iter<&T>;
     fn intersection(&self, o: &BTreeSet<T>) -> Iter<&T>;
     fn difference(&self, o: &BTreeSet<T>) -> Iter<&T>;
+    fn symmetric_difference(&self, o: &BTreeSet<T>) -> Iter<&T>;
     fn is_subset(&self, o: &BTreeSet<T>) -> bool;
+    #[rb("$1.is_subset($0)")] fn is_superset(&self, o: &BTreeSet<T>) -> bool;
+    fn is_disjoint(&self, o: &BTreeSet<T>) -> bool;
+    #[rb("$0.append_all($1)")] fn append(&mut self, o: &mut BTreeSet<T>);
+    #[rb("$0.merge($1)")] fn extend(&mut self, it: Iter<T>);
+    fn split_off(&mut self, x: &T) -> BTreeSet<T>;
+    #[rb("$0.size")] fn len(&self) -> usize;
+    #[rb("$0.empty?")] fn is_empty(&self) -> bool;
+    #[rb("$0.clear")] fn clear(&mut self);
 }
 
 impl<T> BinaryHeap<T> {
-    #[rb("Rust::BinaryHeap.new")] fn with_capacity(n: usize) -> BinaryHeap<T>;
-    #[rb("$0.append_all($1)")] fn append(&mut self, o: &mut BinaryHeap<T>);
-    fn retain<F: Fn(&T) -> bool>(&mut self, f: F);
-    #[rb("$0.drain_all")] fn drain(&mut self) -> Iter<T>;
-    #[rb("Rust.reserve($0, $1)")] fn reserve(&mut self, n: usize);
     #[rb("Rust::BinaryHeap.new")] fn new() -> BinaryHeap<T>;
+    #[rb("$C(Rust::BinaryHeap.new, $1)")] fn with_capacity(n: usize) -> BinaryHeap<T>;
     #[rb("Rust::BinaryHeap.new($1)")] fn from(x: Vec<T>) -> BinaryHeap<T>;
     fn push(&mut self, x: T);
     fn pop(&mut self) -> Option<T>;
     fn peek(&self) -> Option<&T>;
-    #[rb("$0.size")] fn len(&self) -> usize;
-    #[rb("$0.empty?")] fn is_empty(&self) -> bool;
-    fn into_sorted_vec(self) -> Vec<T>;
-    #[rb("$0.to_a")] fn into_vec(self) -> Vec<T>;
+    fn peek_mut(&mut self) -> Option<Guard<T>>;
     fn iter(&self) -> Iter<&T>;
     #[rb("$0.iter")] fn into_iter(self) -> Iter<T>;
+    fn into_sorted_vec(self) -> Vec<T>;
+    #[rb("$0.a")] fn into_vec(self) -> Vec<T>;
+    #[rb("$0.a")] fn as_slice(&self) -> &Vec<T>;
+    #[rb("$0.drain_all")] fn drain(&mut self) -> Iter<T>;
+    fn retain<F: Fn(&T) -> bool>(&mut self, f: F);
+    #[rb("$0.append_all($1)")] fn append(&mut self, o: &mut BinaryHeap<T>);
     fn extend(&mut self, it: Iter<T>);
+    #[rb("$0.size")] fn len(&self) -> usize;
+    #[rb("$0.empty?")] fn is_empty(&self) -> bool;
     fn clear(&mut self);
+    #[rb("Rust.capacity($0.a, $B)")] fn capacity(&self) -> usize;
+    #[rb("Rust.reserve($0.a, $1)")] fn reserve(&mut self, n: usize);
+    #[rb("Rust.reserve_exact($0.a, $1)")] fn reserve_exact(&mut self, n: usize);
+    #[rb("Rust.try_reserve($0.a, $1)")] fn try_reserve(&mut self, n: usize) -> Result<(), TryReserveError>;
+    #[rb("Rust.try_reserve($0.a, $1, true)")] fn try_reserve_exact(&mut self, n: usize) -> Result<(), TryReserveError>;
+    #[rb("Rust.shrink($0.a)")] fn shrink_to_fit(&mut self);
+    #[rb("Rust.shrink($0.a, $1)")] fn shrink_to(&mut self, n: usize);
+}
+
+impl PeekMut {
+    #[rb("Rust::BinaryHeap.pop_top($1)")] fn pop<T>(g: Guard<T>) -> T;
 }
 
 impl<T> Range<T> {
@@ -1370,10 +1435,6 @@ impl<T> ManuallyDrop<T> {
     #[rb("Rust.drop($1.v)")] fn drop(x: &mut ManuallyDrop<T>);
     #[rb("$1.v")] fn into_inner(x: ManuallyDrop<T>) -> T;
     #[rb("$1.v")] fn take(x: &mut ManuallyDrop<T>) -> T;
-}
-
-impl RandomState {
-    #[rb("nil")] fn new() -> RandomState;
 }
 
 impl<B, C> ControlFlow<B, C> {
@@ -1967,12 +2028,7 @@ impl any {
 
 impl DefaultHasher {
     #[rb("Rust::DefaultHasher.new")] fn new() -> DefaultHasher;
-    fn finish(&self) -> u64;
-    #[rb("$0.write_int($1, :u8)")] fn write_u8(&mut self, n: u8);
-    #[rb("$0.write_int($1, :u32)")] fn write_u32(&mut self, n: u32);
-    #[rb("$0.write_int($1, :u64)")] fn write_u64(&mut self, n: u64);
-    #[rb("$0.write_int($1, :usize)")] fn write_usize(&mut self, n: usize);
-    fn write(&mut self, b: &Vec<u8>);
+    #[rb("$0.deep_dup")] fn clone(&self) -> DefaultHasher;
 }
 
 impl<B> Cow<B> {

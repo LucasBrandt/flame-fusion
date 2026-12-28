@@ -1155,7 +1155,7 @@ impl Cx {
                 self.unify(r, s);
             }
             (Ty::Con(n, xs), Ty::Con(m, ys)) => {
-                let list = |x: &str| x == "Vec" || x == "Array" || x == "VecDeque";
+                let list = |x: &str| x == "Vec" || x == "Array" || x == "VecDeque" || x == "LinkedList";
                 let seq = list(n) && list(m);
                 if n == m || seq || is_range(&a) && is_range(&b) {
                     for (x, y) in xs.iter().zip(ys) {
@@ -1202,7 +1202,7 @@ impl Cx {
                 let wrap = |x: &Ty| if is_mut { mut_to(x.clone()) } else { ref_to(x.clone()) };
                 match &i {
                     Ty::Con(n, args) => match n.as_str() {
-                        "Vec" | "Array" | "VecDeque" | "HashSet" | "BTreeSet" | "Option" | "Result" | "BinaryHeap" | "Slice" => Some(wrap(&args[0])),
+                        "Vec" | "Array" | "VecDeque" | "LinkedList" | "HashSet" | "BTreeSet" | "Option" | "Result" | "BinaryHeap" | "Slice" => Some(wrap(&args[0])),
                         "HashMap" | "BTreeMap" => Some(tuple(vec![ref_to(args[0].clone()), wrap(&args[1])])),
                         _ => {
                             for imp in self.impls.get("IntoIterator").unwrap_or(&Vec::new()) {
@@ -1221,7 +1221,7 @@ impl Cx {
                 }
             }
             Ty::Con(n, args) => match n.as_str() {
-                "Vec" | "Array" | "VecDeque" | "Iter" | "Range" | "RangeInclusive" | "RangeFrom" | "HashSet" | "BTreeSet" | "Option" | "Result" | "BinaryHeap" | "Receiver" => {
+                "Vec" | "Array" | "VecDeque" | "LinkedList" | "Iter" | "Range" | "RangeInclusive" | "RangeFrom" | "HashSet" | "BTreeSet" | "Option" | "Result" | "BinaryHeap" | "Receiver" => {
                     Some(args[0].clone())
                 }
                 "HashMap" | "BTreeMap" => Some(tuple(args.clone())),
@@ -1386,7 +1386,7 @@ impl Cx {
         if let Ty::Con(m, b) = &t {
             let n = &con_name(&f);
             let a = b;
-            let lists = ["Vec", "Array", "VecDeque", "HashSet", "BTreeSet", "BinaryHeap", "HashMap", "BTreeMap"];
+            let lists = ["Vec", "Array", "VecDeque", "LinkedList", "HashSet", "BTreeSet", "BinaryHeap", "HashMap", "BTreeMap"];
             if lists.contains(&n.as_str()) && lists.contains(&m.as_str()) {
                 if let (Some(x), Some(y)) = (self.item_of(&f), self.item_of(&t)) {
                     self.unify(&y, &x);
@@ -1550,7 +1550,7 @@ impl Cx {
         }
         let fallback = match key.as_str() {
             "String" => "str",
-            "Array" | "VecDeque" => "Vec",
+            "Array" | "VecDeque" | "LinkedList" => "Vec",
             _ if is_range(&t) => "Range",
             _ => {
                 if is_int(&key) {
@@ -1751,7 +1751,7 @@ impl Cx {
                 // Iterating a borrowed collection yields borrowed items.
                 if let Ty::Ref(x) | Ty::RefMut(x) = &cur {
                     let inner = self.shallow(x);
-                    let builtin = ["Vec", "Array", "VecDeque", "HashMap", "BTreeMap", "HashSet", "BTreeSet", "Option"];
+                    let builtin = ["Vec", "Array", "VecDeque", "LinkedList", "HashMap", "BTreeMap", "HashSet", "BTreeSet", "Option"];
                     if name == "into_iter" && builtin.contains(&con_name(&inner).as_str()) && self.deref_step(&inner).is_none() {
                         let is_mut = self.is_mut(&cur);
                         let ids = self.lookup(&inner, if is_mut { "iter_mut" } else { "iter" });
@@ -2986,7 +2986,7 @@ impl Cx {
             let is_range = is_range(&strip(&self.shallow(&it)));
             let found = match &t {
                 Ty::Con(n, args) => match n.as_str() {
-                    "Vec" | "Array" | "VecDeque" => {
+                    "Vec" | "Array" | "VecDeque" | "LinkedList" => {
                         if is_range { 
                             self.unify(&it, &con1("Range", con("usize")));
                             Some(slice_of(args[0].clone()))
@@ -3474,7 +3474,7 @@ impl Cx {
             return e.generics.len();
         }
         match name {
-            "Vec" | "VecDeque" | "HashSet" | "BTreeSet" | "BinaryHeap" | "Rc" | "RefCell" | "Cell" | "Weak" | "Mutex" => 1,
+            "Vec" | "VecDeque" | "LinkedList" | "HashSet" | "BTreeSet" | "BinaryHeap" | "Rc" | "RefCell" | "Cell" | "Weak" | "Mutex" => 1,
             "MaybeUninit" | "ManuallyDrop" | "UnsafeCell" | "NonNull" | "*ptr" | "Box" => 1,
             "RwLock" | "OnceLock" | "OnceCell" | "Lazy" | "Sender" | "Receiver" | "LocalKey" | "Poll" | "Iter" => 1,
             "HashMap" | "BTreeMap" => 2,
@@ -3751,7 +3751,7 @@ impl Cx {
         if !prelude {
             return r;
         }
-        if (name == "get" || name == "get_mut") && owner == "Vec" || (name == "get" || name == "get_mut") && owner == "VecDeque" {
+        if (name == "get" || name == "get_mut") && (owner == "Vec" || owner == "VecDeque") {
             let at = self.types[args[0].id].clone();
             if is_range(&self.shallow(&at)) {
                 self.unify(&at, &con1("Range", con("usize")));
@@ -3775,6 +3775,12 @@ impl Cx {
         match name {
             "collect" => self.pending.push(Pending::Collect(r.clone(), item)),
             "into" => self.pending.push(Pending::Into(rt.clone(), r.clone())),
+            "hasher" => {
+                if let Ty::Con(_, a) = self.res[&e.id].recv.clone() {
+                    let last = a.get(if owner == "HashMap" { 2 } else { 1 }).cloned();
+                    return ref_to(last.unwrap_or(con("std::RandomState")));
+                }
+            }
             "try_into" => {
                 // `v[1..5]` is a slice, and only its borrow can be converted.
                 let slice = match &recv.kind {

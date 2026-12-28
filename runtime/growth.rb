@@ -1,0 +1,289 @@
+# ---- capacity ----
+
+module Rust
+  # What std's containers would have allocated. Only programs that ask for a capacity load this:
+  # it follows every push. How far an empty Vec first grows depends on the size of its items (see
+  # LEAST), which only the program's text knows, so all three possibilities are kept up to date.
+  # `@heads` is where a VecDeque's first item would sit in its ring, for as_slices().
+  module Growth
+    LEAST = [8, 4, 1].freeze
+    ZERO = [0, 0, 0].freeze
+
+    def self.kind(bytes) = bytes <= 1 ? 0 : (bytes <= 1024 ? 1 : 2)
+
+    def held = size
+    def caps = @caps || [n = held, n, n].freeze.then { |c| frozen? ? c : @caps = c }
+    def heads = @heads ||= ZERO
+
+    def allot(caps, heads = ZERO) = (@caps, @heads = caps, heads; self)
+
+    # An exact copy, down to its spare room. A `dup` has none.
+    def keep = dup.allot(caps, heads)
+    def initialize_copy(other) = (super; @caps = @heads = nil)
+
+    # Makes room for `n` items in all.
+    def room(n, exact = false)
+      return if n <= caps.min
+      regrow { |c, k| n <= c ? c : (exact ? n : [c * 2, n, LEAST[k]].max) }
+    end
+
+    # What extend() does when it cannot trust the iterator: whenever it is full, it asks how many
+    # more there will be at least. A VecDeque also asks before the first.
+    def room_for_more(n, least, ask)
+      regrow { |c, k| (ask || n == c) && n + least > c ? [c * 2, n + least, LEAST[k]].max : c }
+    end
+
+    def regrow(&)
+      old = caps
+      @caps = old.each_with_index.map(&)
+      return if heads == ZERO || @caps == old
+      @heads = heads.each_with_index.map do |h, k|
+        front = old[k] - h
+        next h if h <= old[k] - held
+        back = held - front
+        front > back && @caps[k] - old[k] >= back ? h : @caps[k] - front
+      end
+    end
+
+    def shrink_room(least)
+      n = [held, least].max
+      old = caps
+      @heads = heads.each_with_index.map do |h, k|
+        next h if old[k] <= n
+        next 0 if held == 0
+        cut = (n + 1..old[k]).cover?(h + held)
+        next 0 if h >= n && cut
+        next h if cut || h + held <= old[k]
+        n - (old[k] - h)
+      end
+      @caps = old.map { |c| [c, n].min }
+    end
+
+    def turn(by) = @heads = heads.each_with_index.map { |h, k| caps[k] == 0 ? 0 : (h + by) % caps[k] }
+  end
+
+  module VecGrowth
+    include Growth
+    def <<(x) = (room(size + 1); super)
+    def push(*xs) = (room(size + xs.size); super)
+    def concat(*lists) = (room(size + lists.sum(&:size)); super)
+    def unshift(x) = (room(size + 1); turn(-1); super)
+    def shift(...) = (caps; turn(1); super)
+    def insert(i, x) = (room(size + 1); turn(-1) if size - i >= i; super)
+    def delete_at(i) = (caps; turn(1) if size - i - 1 >= i; super)
+    def clear = (caps; @heads = ZERO; super)
+    %i[pop slice! select! map!].each { |m| define_method(m) { |*args, &f| (caps; super(*args, &f)) } }
+    def resize(n, x) = (room(n); super)
+    def resize_by(n, &) = (room(n); super)
+
+    # `*v = other` takes over the other's allocation; refill is for methods that only rearrange.
+    def replace(other) = (c = other.is_a?(Growth) ? [other.caps, other.heads] : [[n = other.size, n, n], ZERO]; super; allot(*c))
+    def refill(items) = (c = [caps, heads]; replace(items); allot(*c))
+
+    def splice_at(range, items)
+      lo, hi = bounds(range)
+      items = items.to_a
+      c = caps
+      gone = self[lo...hi]
+      self[lo...hi] = items
+      final = size
+      @caps = c
+      room(final) if items.size > hi - lo
+      Iter.of(gone)
+    end
+
+    def drain(range)
+      lo, hi = bounds(range)
+      caps
+      if hi > lo
+        back = size - hi
+        lo == 0 && back == 0 ? @heads = ZERO : (turn(hi - lo) if back > 0 && lo <= back)
+      end
+      super
+    end
+
+    def rotate_by!(n)
+      c = caps
+      n < 0 ? (-n <= size + n ? turn(n) : turn(size + n)) : (n <= size - n ? turn(n) : turn(n - size))
+      super.allot(c, @heads)
+    end
+
+    def seam(k) = heads[k] + size <= caps[k] ? size : caps[k] - heads[k]
+    def halves(bytes, mut = false) = seam(Growth.kind(bytes)).then { |at| Tuple[view(0, at, mut), view(at, size, mut)] }
+
+    def make_contiguous(bytes)
+      k = Growth.kind(bytes)
+      return self if seam(k) == size
+      front = caps[k] - heads[k]
+      back = size - front
+      free = caps[k] - size
+      head = free >= front ? 0 : (free >= back ? back : (front > back ? free : 0))
+      allot(caps, [head] * 3)
+    end
+  end
+
+  module TextGrowth
+    include Growth
+    def held = bytesize
+    def <<(s) = (room(bytesize + s.bytesize); super)
+    def clear = (caps; super)
+    def slice!(...) = (caps; super)
+    def deep_dup = dup
+    def insert_byte(i, s) = (room(bytesize + s.bytesize); super)
+    def replace(other) = (c = other.caps; super; allot(c))
+    def refill(s) = (c = caps; replace(s); allot(c))
+
+    def replace_bytes(range, to)
+      n = byte_slice(range).bytesize
+      c = caps
+      super
+      final = bytesize
+      @caps = c
+      room(final) if to.bytesize > n
+      self
+    end
+  end
+
+  # HashMap and HashSet: a power of two of buckets, seven eighths of which may be used.
+  module TableGrowth
+    def buckets = @buckets ||= HashTable.buckets_for(size)
+    def allot(n) = (@buckets = n; self)
+    def keep = dup.allot(buckets)
+    def deep_dup = super.allot(buckets)
+    def initialize_copy(other) = (super; @buckets = other.buckets)
+
+    def reserve(more)
+      full = HashTable.room(buckets)
+      @buckets = HashTable.buckets_for([size + more, full + 1].max) if size + more > full
+    end
+
+    def shrink_room(least) = @buckets = [buckets, HashTable.buckets_for([size, least].max)].min
+    def insert(*x) = (reserve(1); super)
+    def entry(k) = (reserve(1) unless key?(k); super)
+    %i[clear delete delete? select! subtract].each { |m| define_method(m) { |*args, &f| (buckets; super(*args, &f)) } }
+    def replace(other) = (n = other.buckets; super; allot(n))
+  end
+
+  # A Vec being consumed: it remembers whose allocation it is, and how big its items are.
+  class VecIter < ArrayIter
+    attr_reader :at, :item_size, :align
+    def initialize(array, size, align) = (super(array, true); @caps = array.caps; @item_size = size; @align = align)
+    def source = self
+    def caps = @caps
+
+    def pass_on
+      return [].concat(rest_array) if @i > 0 && @j - @i < @caps.min / 2
+      rest_array.allot(@caps)
+    end
+  end
+
+  class Iter
+    # The Vec whose memory a collect() could reuse.
+    def source = nil
+
+    # collect::<Vec<_>>(), for items of this size.
+    def to_vec(size, align)
+      src = source
+      return src.pass_on if equal?(src)
+      if src && src.align == align && size > 0 && src.item_size >= size
+        caps = src.caps
+        return to_a.allot(caps.map { |c| c * src.item_size / size })
+      end
+      return hint[1].then { |n| to_a.allot([n, n, n]) } if trusted?
+      first = pull
+      return (release; []) if DONE.equal?(first)
+      least = hint[0] + 1
+      out = [first].allot(Growth::LEAST.map { |n| [n, least].max })
+      Rust.extend(out, self)
+    end
+
+    # `kind`: what String is collected from. Of several Strings, the first is reused.
+    def to_text(kind)
+      return Rust.extend(+"", self, kind) unless kind == :owned
+      first = pull
+      DONE.equal?(first) ? (release; +"") : Rust.extend(first.is_a?(Cow) ? first.into_owned : first, self, kind)
+    end
+
+    def to_heap_of(size, align) = BinaryHeap.new(to_vec(size, align))
+    def to_hash_map = Rust.extend({}, self)
+    def to_hash_set = Rust.extend(Set.new, self)
+  end
+
+  [Map, Filter, FilterMap, TakeWhile, SkipWhile, MapWhile, Skip, Take, Enumerate, Inspect, Shunt].each { |c| c.define_method(:source) { @it&.source } }
+  Zip.define_method(:source) { @a.source }
+  [Cloned, Copied].each { |c| c.define_method(:source) { nil } }
+
+  class << self
+    prepend(Module.new do
+      def with_capacity(x, n)
+        inner = x.is_a?(BinaryHeap) ? x.a : (x.class.name == "Rust::Path" ? x.s : nil)
+        return x.tap { inner.allot([n, n, n]) } if inner
+        x.is_a?(TableGrowth) ? x.allot(HashTable.buckets_for(n)) : x.allot([n, n, n])
+      end
+
+      def reserve(x, n, exact = false)
+        super(x, n)
+        x.is_a?(TableGrowth) || x.is_a?(HashTable) || x.is_a?(HashTableSet) ? x.reserve(n) : x.room(x.held + n, exact)
+        nil
+      end
+
+      def reserve_exact(x, n) = reserve(x, n, true)
+      def shrink(x, least = 0) = (x.is_a?(HashTable) || x.is_a?(HashTableSet) ? x.shrink(least) : x.shrink_room(least); nil)
+      def keep(x) = x.respond_to?(:keep) ? x.keep : super
+      def deque(x) = x.to_a.then { |a| a.allot(a.caps) }
+      def plus(a, b) = a << b
+      def clone_from(x, y) = (y = y.deep_dup; return x.replace(y) unless x.is_a?(Growth); x.clear; x.concat(y))
+
+      def digits(n, most) = (+"").allot([n < 0 ? most + 1 : most] * 3) << n.to_s
+
+      # format!(): the buffer starts at a guess and grows piece by piece.
+      def formatted(guess, *pieces)
+        pieces.each_with_object((+"").allot([guess] * 3)) { |s, out| out << s unless s.empty? }
+      end
+
+      # `kind`: :chars or :deque, where that makes a difference.
+      def extend(x, items, kind = nil)
+        case x
+        when ::String
+          items = Rust.iter(items)
+          x.room(x.bytesize + items.hint[0]) if kind == :chars
+          items.for_each { |s| x << (s.is_a?(Symbol) ? s.name : s) }
+          x
+        when ::Array
+          items = Rust.iter(items)
+          return x.concat(items.to_a) if items.trusted?
+          first = kind == :deque
+          items.each do |v|
+            x.room_for_more(x.size, items.hint[0] + 1, first) if first || x.caps.include?(x.size)
+            first = false
+            x << v
+          end
+          items.release
+          x
+        when TableGrowth, HashTable, HashTableSet
+          items = Rust.iter(items)
+          least = items.hint[0]
+          x.reserve(x.empty? ? least : (least + 1) / 2)
+          items.for_each { |v| x.is_a?(::Set) || x.is_a?(HashTableSet) ? x.insert(v) : x.insert(*v) }
+          x
+        else super
+        end
+      end
+    end)
+
+    def capacity(x, size)
+      return x.capacity if x.is_a?(HashTable) || x.is_a?(HashTableSet)
+      if x.is_a?(TableGrowth)
+        least = size <= 1 ? HashTable::WIDTH : (size <= 3 && HashTable::WIDTH == 16 ? 8 : 4)
+        return HashTable.room(x.buckets == 0 ? 0 : [x.buckets, least].max)
+      end
+      return INT_RANGES[:usize].end if size == 0
+      x.caps[Growth.kind(size)]
+    end
+  end
+
+  ::Array.prepend(VecGrowth)
+  ::String.prepend(TextGrowth)
+  ::Hash.prepend(TableGrowth)
+  ::Set.prepend(TableGrowth)
+end

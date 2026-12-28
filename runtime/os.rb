@@ -9,7 +9,7 @@ module Rust
     def self.[](s) = allocate.__init(s)
     def __init(s) = (@s = s; self)
     def deep_dup = Path[+@s.dup]
-    def replace(other) = (@s = other.s; self)
+    def replace(other) = (@s = Rust.keep(+other.s); self)
     def root? = @s.start_with?("/")
 
     # Where each component starts and ends. "." only counts at the start of a relative path.
@@ -51,14 +51,15 @@ module Rust
       Ok[Path[+"#{lead}#{names.join("/")}#{"/" if !names.empty? && @s.end_with?("/")}"]]
     end
 
-    def cut(len) = (@s.replace(@s.byteslice(0, len)); nil)
+    def cut(len) = (@s.refill(@s.byteslice(0, len)); nil)
 
     def join!(other)
       if other.root?
-        @s = +other.s.dup
+        @s = (+@s).clear << other.s
       else
-        @s = +"#{@s}/" unless @s.empty? || @s.end_with?("/")
-        @s = @s + other.s
+        @s = +@s
+        @s << "/" unless @s.empty? || @s.end_with?("/")
+        @s << other.s
       end
       nil
     end

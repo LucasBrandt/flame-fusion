@@ -1,4 +1,4 @@
-# 3038 of 3270 pass, 213 rejected, 19 wrong
+# 3115 of 3270 pass, 142 rejected, 13 wrong
 alloc/src/boxed.rs:522 reject: error: cannot find `Box::new_in`, or Verneuil has not learned it yet
 alloc/src/boxed.rs:755 reject: error: cannot find `Box::take`, or Verneuil has not learned it yet
 alloc/src/boxed.rs:788 reject: error: cannot find `Box::map`, or Verneuil has not learned it yet
@@ -10,57 +10,6 @@ alloc/src/boxed.rs:1795 reject: error: cannot find `Box::new_in`, or Verneuil ha
 alloc/src/boxed.rs:1852 reject: error: cannot find `Box::new_in`, or Verneuil has not learned it yet
 alloc/src/boxed.rs:1861 reject: error: cannot find `Box::new_in`, or Verneuil has not learned it yet
 alloc/src/boxed/convert.rs:205 wrong: exit 101: thread 'main' panicked: | assertion `left == right` failed | left: [104, 101, 108, 108, 111] | right: "hello"
-alloc/src/collections/binary_heap/mod.rs:631 reject: error: no method `peek_mut` on `BinaryHeap<()>`, or Verneuil has not learned it yet
-alloc/src/collections/binary_heap/mod.rs:1090 wrong: stdout differs
-alloc/src/collections/binary_heap/mod.rs:1158 reject: error: no method `capacity` on `BinaryHeap<()>`, or Verneuil has not learned it yet
-alloc/src/collections/binary_heap/mod.rs:1187 reject: error: no method `reserve_exact` on `BinaryHeap<()>`, or Verneuil has not learned it yet
-alloc/src/collections/binary_heap/mod.rs:1215 reject: error: no method `capacity` on `BinaryHeap<()>`, or Verneuil has not learned it yet
-alloc/src/collections/binary_heap/mod.rs:1247 reject: error: no method `try_reserve_exact` on `BinaryHeap<()>`, or Verneuil has not learned it yet
-alloc/src/collections/binary_heap/mod.rs:1283 reject: error: no method `try_reserve` on `BinaryHeap<()>`, or Verneuil has not learned it yet
-alloc/src/collections/binary_heap/mod.rs:1311 reject: error: no method `capacity` on `BinaryHeap<i32>`, or Verneuil has not learned it yet
-alloc/src/collections/binary_heap/mod.rs:1333 reject: error: no method `capacity` on `BinaryHeap<i32>`, or Verneuil has not learned it yet
-alloc/src/collections/binary_heap/mod.rs:1354 reject: error: no method `as_slice` on `BinaryHeap<i32>`, or Verneuil has not learned it yet
-alloc/src/collections/binary_heap/mod.rs:1406 wrong: stdout differs
-alloc/src/collections/binary_heap/mod.rs:1983 reject: error: no conversion from `Array<i32, 4>` to `BinaryHeap<i32>`
-alloc/src/collections/binary_heap/mod.rs:2028 wrong: stdout differs
-alloc/src/collections/btree/map.rs:1620 reject: COMPILER PANIC thread 'main' (23050630) panicked at src/codegen.rs:4018:37:
- index out of bounds: the len is 1 but the index is 1
-alloc/src/collections/btree/map/entry.rs:327 reject: error: no method `insert_entry` on `Entry<&str, String>`, or Verneuil has not learned it yet
-alloc/src/collections/btree/map/entry.rs:435 reject: error: no method `insert_entry` on `VacantEntry<&str, u32>`, or Verneuil has not learned it yet
-alloc/src/collections/btree/set.rs:918 reject: error: no method `replace` on `BTreeSet<Vec<i32>>`, or Verneuil has not learned it yet
-alloc/src/collections/btree/set.rs:1206 reject: COMPILER PANIC thread 'main' (23051430) panicked at src/codegen.rs:3762:33:
- index out of bounds: the len is 1 but the index is 1
-alloc/src/collections/btree/set.rs:1499 reject: error: no conversion from `Array<i32, 4>` to `BTreeSet<i32>`
-alloc/src/collections/linked_list.rs:36 reject: error: cannot find `LinkedList::from`, or Verneuil has not learned it yet
-alloc/src/collections/linked_list.rs:479 reject: error: cannot find `LinkedList::new`, or Verneuil has not learned it yet
-alloc/src/collections/linked_list.rs:501 reject: error: cannot find `LinkedList::new`, or Verneuil has not learned it yet
-alloc/src/collections/linked_list.rs:564 reject: error: cannot find `LinkedList::new`, or Verneuil has not learned it yet
-alloc/src/collections/linked_list.rs:589 reject: error: cannot find `LinkedList::new`, or Verneuil has not learned it yet
-alloc/src/collections/linked_list.rs:660 reject: error: cannot find `LinkedList::new`, or Verneuil has not learned it yet
-alloc/src/collections/linked_list.rs:683 reject: error: cannot find `LinkedList::new`, or Verneuil has not learned it yet
-alloc/src/collections/linked_list.rs:712 reject: error: cannot find `LinkedList::new`, or Verneuil has not learned it yet
-alloc/src/collections/linked_list.rs:747 reject: error: cannot find `LinkedList::new`, or Verneuil has not learned it yet
-alloc/src/collections/linked_list.rs:774 reject: error: cannot find `LinkedList::new`, or Verneuil has not learned it yet
-alloc/src/collections/linked_list.rs:799 reject: error: cannot find `LinkedList::new`, or Verneuil has not learned it yet
-alloc/src/collections/linked_list.rs:829 reject: error: cannot find `LinkedList::new`, or Verneuil has not learned it yet
-alloc/src/collections/linked_list.rs:853 reject: error: cannot find `LinkedList::new`, or Verneuil has not learned it yet
-alloc/src/collections/linked_list.rs:881 reject: error: cannot find `LinkedList::new`, or Verneuil has not learned it yet
-alloc/src/collections/linked_list.rs:903 reject: error: cannot find `LinkedList::from`, or Verneuil has not learned it yet
-alloc/src/collections/linked_list.rs:931 reject: error: cannot find `LinkedList::new`, or Verneuil has not learned it yet
-alloc/src/collections/linked_list.rs:954 reject: error: cannot find `LinkedList::new`, or Verneuil has not learned it yet
-alloc/src/collections/linked_list.rs:974 reject: error: cannot find `LinkedList::from`, or Verneuil has not learned it yet
-alloc/src/collections/linked_list.rs:1002 reject: error: cannot find `LinkedList::new`, or Verneuil has not learned it yet
-alloc/src/collections/linked_list.rs:1027 reject: error: cannot find `LinkedList::new`, or Verneuil has not learned it yet
-alloc/src/collections/linked_list.rs:1199 reject: error: cannot find `LinkedList::new`, or Verneuil has not learned it yet
-alloc/src/collections/linked_list.rs:2335 reject: error: cannot find `LinkedList::from`, or Verneuil has not learned it yet
-alloc/src/collections/vec_deque/mod.rs:1514 reject: error: no method `retain_back` on `VecDeque<i32>`, or Verneuil has not learned it yet
-alloc/src/collections/vec_deque/mod.rs:1757 reject: error: no method `as_mut_slices` on `VecDeque<i32>`, or Verneuil has not learned it yet
-alloc/src/collections/vec_deque/mod.rs:1919 reject: error: no method `range_mut` on `VecDeque<i32>`, or Verneuil has not learned it yet
-alloc/src/collections/vec_deque/mod.rs:2293 reject: error: no method `pop_front_if` on `VecDeque<i32>`, or Verneuil has not learned it yet
-alloc/src/collections/vec_deque/mod.rs:2315 reject: error: no method `pop_back_if` on `VecDeque<i32>`, or Verneuil has not learned it yet
-alloc/src/collections/vec_deque/mod.rs:2352 reject: error: no method `push_front_mut` on `VecDeque<i32>`, or Verneuil has not learned it yet
-alloc/src/collections/vec_deque/mod.rs:2395 reject: error: no method `push_back_mut` on `VecDeque<i32>`, or Verneuil has not learned it yet
-alloc/src/collections/vec_deque/mod.rs:2602 reject: error: no method `insert_mut` on `VecDeque<i32>`, or Verneuil has not learned it yet
 alloc/src/collections/vec_deque/mod.rs:4089 wrong: exit 101: thread 'main' panicked: | assertion `left == right` failed | left: 0x600000010000 | right: 0x600000010410
 alloc/src/ffi/c_str.rs:126 reject: error: cannot find `CString::new`, or Verneuil has not learned it yet
 alloc/src/ffi/c_str.rs:151 reject: error: cannot find `CString::from_vec_with_nul`, or Verneuil has not learned it yet
@@ -88,16 +37,12 @@ alloc/src/string.rs:955 reject: error: no method `into_raw_parts` on `String`, o
 alloc/src/string.rs:994 reject: error: no method `into_raw_parts` on `String`, or Verneuil has not learned it yet
 alloc/src/string.rs:1875 reject: error: no method `as_mut_vec` on `String`, or Verneuil has not learned it yet
 alloc/src/task.rs:53 reject: error: no conversion from `Rc<ThreadWaker>` to `Waker`
-alloc/src/vec/mod.rs:504 wrong: exit 101: thread 'main' panicked: | assertion `left == right` failed | left: 10 | right: 18446744073709551615
 alloc/src/vec/mod.rs:586 reject: error: no method `into_raw_parts` on `Vec<i32>`, or Verneuil has not learned it yet
 alloc/src/vec/mod.rs:668 reject: error: no method `into_parts` on `Vec<i32>`, or Verneuil has not learned it yet
 alloc/src/vec/mod.rs:688 reject: error: cannot find `Vec::from_parts`, or Verneuil has not learned it yet
-alloc/src/vec/mod.rs:731 reject: error: cannot find `Vec::from_fn`, or Verneuil has not learned it yet
-alloc/src/vec/mod.rs:750 reject: error: cannot find `Vec::from_fn`, or Verneuil has not learned it yet
 alloc/src/vec/mod.rs:787 reject: error: no method `into_raw_parts` on `Vec<i32>`, or Verneuil has not learned it yet
 alloc/src/vec/mod.rs:827 reject: error: no method `into_parts` on `Vec<i32>`, or Verneuil has not learned it yet
 alloc/src/vec/mod.rs:910 reject: error: cannot find `Vec::with_capacity_in`, or Verneuil has not learned it yet
-alloc/src/vec/mod.rs:977 reject: error: no method `push_mut` on `Vec<i32>`, or Verneuil has not learned it yet
 alloc/src/vec/mod.rs:1023 reject: error: cannot find `Vec::new_in`, or Verneuil has not learned it yet
 alloc/src/vec/mod.rs:1082 reject: error: cannot find `Vec::with_capacity_in`, or Verneuil has not learned it yet
 alloc/src/vec/mod.rs:1109 reject: error: cannot find `Global`, or Verneuil has not learned it yet
@@ -105,22 +50,17 @@ alloc/src/vec/mod.rs:1176 reject: error: cannot find `Vec::with_capacity_in`, or
 alloc/src/vec/mod.rs:1201 reject: error: cannot find `Global`, or Verneuil has not learned it yet
 alloc/src/vec/mod.rs:1256 reject: error: cannot find `Vec::new_in`, or Verneuil has not learned it yet
 alloc/src/vec/mod.rs:1305 reject: error: cannot find `Vec::new_in`, or Verneuil has not learned it yet
-alloc/src/vec/mod.rs:1346 wrong: exit 101: thread 'main' panicked: | assertion `left == right` failed | left: 0 | right: 18446744073709551615
-alloc/src/vec/mod.rs:2239 reject: error: no method `insert_mut` on `Vec<i32>`, or Verneuil has not learned it yet
-alloc/src/vec/mod.rs:2349 reject: error: no method `try_remove` on `Vec<i32>`, or Verneuil has not learned it yet
-alloc/src/vec/mod.rs:4100 reject: error: no method `hash_one` on `RandomState`, or Verneuil has not learned it yet
 core/src/alloc/mod.rs:62 reject: error: no method `deallocate` on `System`, or Verneuil has not learned it yet
 core/src/alloc/mod.rs:515 reject: error: a global allocator would have to see every allocation, but Ruby makes them its own way
 core/src/any.rs:27 reject: error: no method `type_id` on `&dyn Any`, or Verneuil has not learned it yet
 core/src/any.rs:127 reject: error: cannot find `TypeId::of`, or Verneuil has not learned it yet
-core/src/any.rs:245 wrong: exit 1: /core_any.rs_245.rb:5431:in 'Object#modify_if_u32': undefined method 'v=' for an instance of Integer (NoMethodError) | from /core_an
-core/src/any.rs:388 wrong: exit 1: /core_any.rs_388.rb:5431:in 'Object#modify_if_u32': undefined method 'v=' for an instance of Integer (NoMethodError) | from /core_an
-core/src/any.rs:522 wrong: exit 1: /core_any.rs_522.rb:5431:in 'Object#modify_if_u32': undefined method 'v=' for an instance of Integer (NoMethodError) | from /core_an
+core/src/any.rs:245 wrong: exit 1: /core_any.rs_245.rb:5892:in 'Object#modify_if_u32': undefined method 'v=' for an instance of Integer (NoMethodError) | from /core_an
+core/src/any.rs:388 wrong: exit 1: /core_any.rs_388.rb:5892:in 'Object#modify_if_u32': undefined method 'v=' for an instance of Integer (NoMethodError) | from /core_an
+core/src/any.rs:522 wrong: exit 1: /core_any.rs_522.rb:5892:in 'Object#modify_if_u32': undefined method 'v=' for an instance of Integer (NoMethodError) | from /core_an
 core/src/any.rs:672 reject: error: cannot find `TypeId::of`, or Verneuil has not learned it yet
 core/src/any.rs:755 reject: error: cannot find `TypeId::of`, or Verneuil has not learned it yet
 core/src/any.rs:897 wrong: exit 101: thread 'main' panicked: | assertion `left == right` failed | left: "any" | right: "core::option::Option<alloc::string::String>"
 core/src/any.rs:932 reject: error: cannot find `type_name_of_val`, or Verneuil has not learned it yet
-core/src/array/mod.rs:338 reject: error: no method `hash_one` on `RandomState`, or Verneuil has not learned it yet
 core/src/ffi/c_str.rs:42 reject: error: cannot find `CStr::from_ptr`, or Verneuil has not learned it yet
 core/src/ffi/c_str.rs:58 reject: error: no method `as_ptr` on `&CStr`, or Verneuil has not learned it yet
 core/src/ffi/c_str.rs:73 reject: error: cannot find `CStr::from_ptr`, or Verneuil has not learned it yet
@@ -147,15 +87,11 @@ core/src/future/poll_fn.rs:14 reject: error: cannot find `poll_fn`, or Verneuil 
 core/src/future/poll_fn.rs:32 reject: error: cannot find `future::pending`, or Verneuil has not learned it yet
 core/src/future/poll_fn.rs:76 reject: error: cannot find `future::pending`, or Verneuil has not learned it yet
 core/src/future/ready.rs:36 reject: error: no method `into_inner` on `Future<i32>`, or Verneuil has not learned it yet
-core/src/hash/mod.rs:219 reject: error: cannot find `Hash::hash_slice`, or Verneuil has not learned it yet
-core/src/hash/mod.rs:620 reject: error: no method `build_hasher` on `RandomState`, or Verneuil has not learned it yet
-core/src/hash/mod.rs:649 reject: error: no method `build_hasher` on `RandomState`, or Verneuil has not learned it yet
-core/src/hash/mod.rs:671 reject: error: no method `hash_one` on `RandomState`, or Verneuil has not learned it yet
 core/src/hint.rs:39 reject: error: cannot find `std::hint::unreachable_unchecked`, or Verneuil has not learned it yet
 core/src/hint.rs:84 reject: error: cannot find `unreachable_unchecked`, or Verneuil has not learned it yet
 core/src/hint.rs:726 reject: error: cannot find `cold_path`, or Verneuil has not learned it yet
 core/src/hint.rs:751 reject: error: cannot find `cold_path`, or Verneuil has not learned it yet
-core/src/hint.rs:814 reject: error: no method `hash_one` on `&RandomState`, or Verneuil has not learned it yet
+core/src/hint.rs:814 reject: error: cannot find `hint::select_unpredictable`, or Verneuil has not learned it yet
 core/src/io/io_slice.rs:109 reject: error: cannot find `IoSliceMut::advance_slices`, or Verneuil has not learned it yet
 core/src/macros/mod.rs:1254 wrong: stdout differs
 core/src/mem/drop_guard.rs:12 reject: error: cannot find `DropGuard::new`, or Verneuil has not learned it yet
@@ -205,21 +141,6 @@ std/src/alloc.rs:114 reject: error: a global allocator would have to see every a
 std/src/ascii.rs:26 reject: error: cannot find `AsciiExt::to_ascii_uppercase`, or Verneuil has not learned it yet
 std/src/collections/hash/map.rs:71 wrong: stdout differs
 std/src/collections/hash/map.rs:183 wrong: stdout differs
-std/src/collections/hash/map.rs:225 reject: error: cannot find `BuildHasherDefault::new`, or Verneuil has not learned it yet
-std/src/collections/hash/map.rs:874 reject: error: no method `hasher` on `HashMap<i32, i32>`, or Verneuil has not learned it yet
-std/src/collections/hash/map.rs:932 reject: error: no method `try_reserve` on `HashMap<&str, isize>`, or Verneuil has not learned it yet
-std/src/collections/hash/map.rs:974 reject: error: no method `shrink_to` on `HashMap<i32, i32>`, or Verneuil has not learned it yet
-std/src/collections/hash/map.rs:1114 reject: error: no method `get_disjoint_mut` on `HashMap<String, i32>`, or Verneuil has not learned it yet
-std/src/collections/hash/map.rs:1156 reject: error: no method `get_disjoint_mut` on `HashMap<String, i32>`, or Verneuil has not learned it yet
-std/src/collections/hash/map.rs:1199 reject: error: no method `get_disjoint_unchecked_mut` on `HashMap<String, i32>`, or Verneuil has not learned it yet
-std/src/collections/hash/map.rs:2700 reject: error: no method `insert_entry` on `Entry<&str, String>`, or Verneuil has not learned it yet
-std/src/collections/hash/map.rs:2985 reject: error: no method `insert_entry` on `VacantEntry<&str, u32>`, or Verneuil has not learned it yet
-std/src/collections/hash/set.rs:114 reject: error: cannot find `BuildHasherDefault::new`, or Verneuil has not learned it yet
-std/src/collections/hash/set.rs:267 reject: error: cannot find `HashSet::with_capacity_and_hasher`, or Verneuil has not learned it yet
-std/src/collections/hash/set.rs:547 reject: error: no method `hasher` on `HashSet<i32>`, or Verneuil has not learned it yet
-std/src/collections/hash/set.rs:606 reject: error: no method `try_reserve` on `HashSet<i32>`, or Verneuil has not learned it yet
-std/src/collections/hash/set.rs:646 reject: error: no method `shrink_to` on `HashSet<i32>`, or Verneuil has not learned it yet
-std/src/collections/hash/set.rs:1043 wrong: exit 101: thread 'main' panicked: | called `Option::unwrap()` on a `None` value
 std/src/collections/hash/set.rs:1682 wrong: stdout differs
 std/src/env.rs:582 reject: error: no method `as_encoded_bytes` on `&std::Path`, or Verneuil has not learned it yet
 std/src/env.rs:600 reject: error: no method `as_encoded_bytes` on `&std::Path`, or Verneuil has not learned it yet

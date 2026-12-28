@@ -412,21 +412,21 @@ impl PathBuf {
     pub fn as_mut_os_string(&mut self) -> &mut OsString;
     #[rb("$0.s")]
     pub fn into_os_string(self) -> OsString;
-    #[rb("Rust.capacity($0, $0.s.bytesize, 8)")]
+    #[rb("Rust.capacity($0.s, 1)")]
     pub fn capacity(&self) -> usize;
     #[rb("$0.s.clear")]
     pub fn clear(&mut self);
-    #[rb("Rust.reserve($0, $1)")]
+    #[rb("Rust.reserve($0.s, $1)")]
     pub fn reserve(&mut self, n: usize);
-    #[rb("Rust.reserve($0, $1)")]
+    #[rb("Rust.reserve($0.s, $1)")]
     pub fn reserve_exact(&mut self, n: usize);
-    #[rb("Rust.shrink($0)")]
+    #[rb("Rust.shrink($0.s)")]
     pub fn shrink_to_fit(&mut self);
-    #[rb("Rust.shrink($0, $1)")]
+    #[rb("Rust.shrink($0.s, $1)")]
     pub fn shrink_to(&mut self, n: usize);
-    #[rb("Ok[Rust.reserve($0, $1)]")]
+    #[rb("Rust.try_reserve($0.s, $1)")]
     pub fn try_reserve(&mut self, n: usize) -> Result<(), TryReserveError>;
-    #[rb("Ok[Rust.reserve($0, $1)]")]
+    #[rb("Rust.try_reserve($0.s, $1)")]
     pub fn try_reserve_exact(&mut self, n: usize) -> Result<(), TryReserveError>;
 
     pub fn into_string(self) -> Result<String, PathBuf> {

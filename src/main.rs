@@ -23,6 +23,7 @@ use codegen::Gen;
 const TESTER: &str = include_str!("../runtime/test.rb");
 const OS: &str = include_str!("../runtime/os.rb");
 const MEMORY: &str = include_str!("../runtime/memory.rb");
+const GROWTH: &str = include_str!("../runtime/growth.rb");
 const STD: &str = include_str!("std.rsi");
 
 const USAGE: &str = "usage: verneuil [options] file.rs
@@ -103,6 +104,7 @@ fn main() {
     let mut keep_going = false;
     let mut edition = 2021;
     let mut cfgs = Vec::new();
+    let mut grows = false;
     let mut low = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -157,6 +159,7 @@ fn main() {
             placed.extend(gen.wants_placed);
             gen = compile(&std, &user, unchecked, &placed);
         }
+        grows = gen.asks_capacity;
         if low || !gen.wants_low {
             break gen.output;
         }
@@ -170,6 +173,9 @@ fn main() {
     }
     if testing {
         head = format!("{}\n\n{}", head, TESTER.trim_end());
+    }
+    if grows {
+        head = if bare { format!("{}\nrequire \"growth\"", head) } else { format!("{}\n\n{}", head, GROWTH.trim_end()) };
     }
     if body.contains("Rust::Sys.") || body.contains("Rust::Path") {
         head = if bare { format!("{}\nrequire \"os\"", head) } else { format!("{}\n\n{}", head, OS.trim_end()) };

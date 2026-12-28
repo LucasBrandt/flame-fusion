@@ -63,7 +63,7 @@ pub struct Gen {
     pub foreign: HashSet<String>, // see Program: written out only if used
     pub globals: HashSet<String>,
     pub recursive: bool,
-    asks_capacity: bool,
+    pub asks_capacity: bool,
     filling: Option<Callee>, // whose template `fill` is working on
     asks_size: bool, // size_hint, or anything else that shows it
     pub const_deps: Vec<String>,
@@ -182,6 +182,10 @@ fn payload(t: &Ty) -> Vec<Ty> {
 
 const BORROWS: [&str; 6] = ["borrow", "borrow_mut", "try_borrow", "try_borrow_mut", "with_borrow", "with_borrow_mut"];
 
+// What a program calls if it can tell how much room a Vec has.
+const GROWN: [&str; 8] =
+    ["capacity", "as_slices", "as_mut_slices", "from_raw_parts", "into_raw_parts", "from_parts", "into_parts", "spare_capacity_mut"];
+
 impl Gen {
     // ---- whole-program facts ----
 
@@ -218,7 +222,10 @@ impl Gen {
                 }
                 ExprKind::Path(path) => {
                     words.extend(path.canon.iter().filter(|s| is_lib(s)).cloned());
-                    seen.insert(path.canon[path.canon.len() - 1].clone());
+                    let last = &path.canon[path.canon.len() - 1];
+                    if path.canon.len() > 1 || !GROWN.contains(&last.as_str()) {
+                        seen.insert(last.clone());
+                    }
                 }
                 ExprKind::Call(f, _) => {
                     let named = match &f.kind {
@@ -242,9 +249,9 @@ impl Gen {
         self.counts = ["unwrap_or_clone", "increment_strong_count", "decrement_strong_count", "from_raw", "downgrade", "strong_count", "try_unwrap", "make_mut", "get_mut", "into_inner"].iter().any(|w| words.contains(*w));
         self.asks_error = ["downcast_ref", "downcast_mut", "downcast", "is"].iter().any(|w| words.contains(*w));
         self.asks_size = words.contains("size_hint") || words.contains("capacity");
-        self.asks_capacity = self.cx.low || calls.values().any(|seen| seen.contains("capacity"));
+        self.asks_capacity = GROWN.iter().any(|w| words.contains(*w));
         self.any_drop = drops || self.counts || channel;
-        let guards = ["borrow", "borrow_mut", "try_borrow", "try_borrow_mut", "lock", "try_lock", "read", "write", "wait"];
+        let guards = ["peek_mut", "borrow", "borrow_mut", "try_borrow", "try_borrow_mut", "lock", "try_lock", "read", "write", "wait"];
         self.tracks = self.any_drop || calls.values().any(|seen| guards.iter().any(|g| seen.contains(*g)));
         for b in BORROWS {
             self.loud.insert(b.to_string());
@@ -611,9 +618,9 @@ impl Gen {
                 "bool" => "false".to_string(),
                 "char" => ":\"\\0\"".to_string(),
                 "String" | "str" => "+\"\"".to_string(),
-                "Vec" | "VecDeque" => "[]".to_string(),
-                "HashMap" => "{}".to_string(),
-                "HashSet" => "Set[]".to_string(),
+                "Vec" | "VecDeque" | "LinkedList" => "[]".to_string(),
+                "HashMap" => self.table(t, None, None).unwrap_or("{}".to_string()),
+                "HashSet" => self.table(t, None, None).unwrap_or("Set[]".to_string()),
                 "Iter" => match args.get(1) {
                     Some(Ty::Con(adapter, of)) if !of.is_empty() => {
                         let mut parts = Vec::new();
@@ -1031,7 +1038,7 @@ impl Gen {
                 let res = self.cx.res[&e.id].clone();
                 let owner = con_name(&res.recv);
                 let t = self.cx.full(&res.recv);
-                if (owner == "HashMap" || owner == "BTreeMap") && !self.needs_drop(&t) {
+                if (owner == "HashMap" && !self.asks_capacity || owner == "BTreeMap") && !self.needs_drop(&t) {
                     self.listen(e);
                     let r = self.receiver(recv, &res, SelfKind::Mut);
                     let k = self.val(&args[0]);
@@ -1043,7 +1050,7 @@ impl Gen {
         self.listen(e);
         let t = self.own_ty(e);
         let place = self.is_place(e);
-        let s = if place { self.expr(e) } else { self.val(e) };
+        let s = if place { self.expr(e) } else { self.val_or_junk(e) };
         let flows = match &e.kind {
             ExprKind::If(_, _, None) | ExprKind::While(_, _, _) | ExprKind::For(_, _, _, _) => true,
             _ => self.cx.expr_diverges(e),
@@ -1417,7 +1424,8 @@ impl Gen {
         }
         let t = self.own_ty(e);
         if !self.needs_drop(&t) {
-            return self.expr(e);
+            let s = self.expr(e);
+            return self.unit_value(e, s);
         }
         if self.quiet && self.is_borrow(e) {
             self.elide = true;
@@ -1580,6 +1588,10 @@ impl Gen {
     fn to_iter(&mut self, s: &str, t: &Ty) -> String {
         let own = strip(t);
         let n = con_name(&own);
+        if let (true, "Vec", Ty::Con(_, a)) = (self.asks_capacity, n.as_str(), t) {
+            let (size, align) = self.bytes_of(&a[0]);
+            return self.owning(format!("Rust::VecIter.new({}, {}, {})", s, size, align), &con1("Iter", a[0].clone()));
+        }
         if self.cx.is_user(&n) {
             if self.cx.has_impl(&own, "Iterator") {
                 return format!("Rust.iter({})", s);
@@ -1624,6 +1636,24 @@ impl Gen {
 
     // A by-value use. Copies are copied; anything that will be dropped is moved for real.
     pub fn val(&mut self, e: &Expr) -> String {
+        let s = self.val_or_junk(e);
+        self.unit_value(e, s)
+    }
+
+    // Calls that return () leave something else behind in Ruby.
+    fn unit_value(&mut self, e: &Expr, s: String) -> String {
+        let junk = match &e.kind {
+            ExprKind::Method(_, _, _, _) if self.own_ty(e) == unit() => {
+                let sig = &self.cx.sigs[self.cx.res[&e.id].callee.sig];
+                sig.user || sig.ret == unit()
+            }
+            ExprKind::Call(_, _) => self.own_ty(e) == unit(),
+            _ => false,
+        };
+        if junk { format!("({}; nil)", s) } else { s }
+    }
+
+    fn val_or_junk(&mut self, e: &Expr) -> String {
         if self.is_place(e) {
             let t = self.own_ty(e);
             if self.is_copy_object(&t) {
@@ -1995,6 +2025,9 @@ impl Gen {
         if con_name(&t) == "Cow" {
             return format!("Rust::Cow::Owned[{} + {}]", x, atom(&y));
         }
+        if self.asks_capacity && op == "+" && con_name(&t) == "String" {
+            return format!("Rust.plus({}, {})", x, y);
+        }
         self.arith(op, &x, &y, &t)
     }
 
@@ -2202,6 +2235,7 @@ impl Gen {
             "HashMap" => format!("{}.to_h", atom(&s)),
             "HashSet" => format!("{}.to_set", atom(&s)),
             "BTreeMap" => format!("Rust::BTreeMap.from({})", s),
+            "BTreeSet" | "BinaryHeap" if have != name => format!("Rust::{}.new({})", name, s),
             _ => {
                 if name.starts_with("dyn ") {
                     return self.coerce(s, from, to);
@@ -2209,7 +2243,7 @@ impl Gen {
                 if is_int(&name) {
                     return format!("Rust.to_int({})", s);
                 }
-                if name == con_name(from) || (name == "Vec" || name == "VecDeque") {
+                if name == con_name(from) || (name == "Vec" || name == "VecDeque" || name == "LinkedList") {
                     return s;
                 }
                 die(line, &format!("no conversion from `{}` to `{}`", show(from), show(to)))
@@ -2262,6 +2296,43 @@ impl Gen {
     }
 
     // ---- formatting ----
+
+    // format!() in a program that may look at the capacity of what comes out: as interp has it, but
+    // in the pieces that std would write one by one.
+    fn measured(&mut self, pieces: &Vec<Piece>, whole: &str) -> String {
+        let lits: usize = pieces.iter().map(|p| p.lit.len()).sum();
+        let args = pieces.iter().filter(|p| p.arg.is_some()).count();
+        if args == 0 {
+            return format!("\"{}\"", whole);
+        }
+        let guess = if pieces[0].lit.is_empty() && lits < 16 { 0 } else { lits * 2 };
+        let mut parts = Vec::new();
+        let (mut from, mut depth) = (0, 0);
+        let bytes: Vec<char> = whole.chars().collect();
+        let mut i = 0;
+        while i < bytes.len() {
+            if bytes[i] == '\\' {
+                i += 1;
+            } else if bytes[i] == '#' && depth == 0 && i + 1 < bytes.len() && bytes[i + 1] == '{' {
+                parts.push(bytes[from..i].iter().collect::<String>());
+                from = i;
+                depth = 1;
+                i += 1;
+            } else if depth > 0 && bytes[i] == '{' {
+                depth += 1;
+            } else if depth > 0 && bytes[i] == '}' {
+                depth -= 1;
+                if depth == 0 {
+                    parts.push(bytes[from..i + 1].iter().collect::<String>());
+                    from = i + 1;
+                }
+            }
+            i += 1;
+        }
+        parts.push(bytes[from..].iter().collect::<String>());
+        let quoted: Vec<String> = parts.iter().filter(|p| !p.is_empty()).map(|p| format!("\"{}\"", p)).collect();
+        format!("Rust.formatted({}, {})", guess, quoted.join(", "))
+    }
 
     fn interp(&mut self, pieces: &Vec<Piece>) -> String {
         self.settle_args(pieces);
@@ -2521,6 +2592,9 @@ impl Gen {
             "eprint" => format!("$stderr.print \"{}\"", self.format_of(&args[0])),
             "format" => {
                 let s = self.format_of(&args[0]);
+                if let (true, ExprKind::Format(pieces)) = (self.asks_capacity && s.contains("#{"), &args[0].kind) {
+                    return self.measured(pieces, &s);
+                }
                 if s.contains("#{") { format!("\"{}\"", s) } else { format!("+\"{}\"", s) }
             }
             "format_args" if std::mem::take(&mut self.flat) => format!("\"{}\"", self.format_of(&args[0])),
@@ -2970,7 +3044,7 @@ impl Gen {
             if let ExprKind::Method(recv, name, _, _) = &it.kind {
                 let from = con_name(&self.cx.full(&self.cx.res[&it.id].recv));
                 let _ = recv;
-                if name == "iter" && (["Vec", "Array", "VecDeque", "HashSet"].contains(&from.as_str()) || (pairs && from == "HashMap")) {
+                if name == "iter" && (["Vec", "Array", "VecDeque", "LinkedList", "HashSet"].contains(&from.as_str()) || (pairs && from == "HashMap")) {
                     return s[..s.len() - 5].to_string();
                 }
             }
@@ -3389,6 +3463,22 @@ impl Gen {
                     out.push_str("_ref");
                 }
                 i += 2;
+            } else if c == '$' && next == 'H' {
+                let (builder, cap) = (args[args.len() - 1].clone(), if args.len() > 1 { Some(args[0].clone()) } else { None });
+                let plain = if con_name(ret) == "HashMap" { "{}" } else { "Set[]" };
+                let plain = match &cap {
+                    Some(n) if self.asks_capacity => format!("Rust.with_capacity({}, {})", plain, n),
+                    _ => plain.to_string(),
+                };
+                out.push_str(&self.table(ret, Some(builder), cap).unwrap_or(plain));
+                i += 2;
+            } else if c == '$' && next == 'B' {
+                let t = payload(&self.filling.as_ref().unwrap().self_ty);
+                let pair = tuple(t.iter().take(2).cloned().collect());
+                let is_map = sig.owner == "HashMap";
+                let bytes = if sig.owner == "String" { 1 } else { self.bytes_of(if is_map { &pair } else { &t[0] }).0 };
+                out.push_str(&bytes.to_string());
+                i += 2;
             } else if c == '$' && next == 'E' {
                 let item = payload(&self.filling.as_ref().unwrap().self_ty).first().cloned();
                 if item.map(|t| self.kind(&t) != Kind::InPlace).unwrap_or(false) {
@@ -3510,6 +3600,11 @@ impl Gen {
             if sig.name == "try_from" && c.args.len() == 1 {
                 return self.try_convert(&args[0], &c.args[0], ret, line);
             }
+            if sig.name == "hash_slice" {
+                let ht = strip(&c.args[c.args.len() - 1]);
+                let all = self.hash_into(&args[0], &con1("Vec", c.args[c.args.len() - 2].clone()), &args[1], &ht);
+                return all[all.find("; ").unwrap() + 2..].to_string();
+            }
             if sig.rb.is_empty() {
                 let cell = find_mut(ret).map(|t| self.kind(&t) != Kind::InPlace).unwrap_or(false);
                 return format!("Rust::{}.{}{}({})", sig.owner, sig.name, if cell { "_ref" } else { "" }, args.join(", "));
@@ -3573,6 +3668,14 @@ impl Gen {
         let list = if args.is_empty() { String::new() } else { format!("({})", args.join(", ")) };
         let class = self.class_ref(&strip(&c.self_ty));
         format!("{}.{}{}", class, self.name_ref(c), list)
+    }
+
+    // Size and alignment, for capacities: how far a Vec grows depends on them.
+    fn bytes_of(&mut self, t: &Ty) -> (usize, usize) {
+        match self.layout_of(t) {
+            Ok(l) => (l.size, l.align),
+            Err(_) => (8, 8),
+        }
     }
 
     fn layout(&mut self, t: &Ty, line: usize) -> (usize, usize) {
@@ -3873,7 +3976,13 @@ impl Gen {
         }
         let own = self.finish_method(e, recv, name, args, &res, &sig, &r, &out, wants_ref, &rname);
         // Adapters over owned items have to drop the ones nobody looks at.
-        self.owning(own, &out)
+        let own = self.owning(own, &out);
+        if !sig.user && self.asks_size {
+            if let Some(how) = hint_of(&sig.owner, name) {
+                return format!("{}.guessing{}", atom(&own), how);
+            }
+        }
+        own
     }
 
     fn owning(&mut self, s: String, t: &Ty) -> String {
@@ -3890,6 +3999,15 @@ impl Gen {
     fn finish_method(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, res: &Res, sig: &Sig, r: &str, out: &Ty, wants_ref: bool, rname: &str) -> String {
         let recv_ty = self.cx.full(&res.recv);
         match name {
+            "collect" if con_name(out) == "String" && self.asks_capacity => {
+                let item = con_name(&payload(&recv_ty)[0]);
+                let kind = match item.as_str() {
+                    "char" => ":chars",
+                    "String" | "Cow" if !self.cx.full(&payload(&recv_ty)[0]).eq(&ref_to(con(&item))) => ":owned",
+                    _ => ":texts",
+                };
+                return format!("{}.to_text({})", atom(r), kind);
+            }
             "collect" => {
                 if let Some(c) = self.from_iter(out, &recv_ty) {
                     let class = self.class_ref(out);
@@ -3918,6 +4036,24 @@ impl Gen {
             "then_some" if args.iter().all(|a| self.repeatable(a)) => {
                 let x = self.val(&args[0]);
                 return format!("({} ? Some[{}] : None)", atom(r), x);
+            }
+            "to_string" if self.asks_capacity && is_int(&rname) && is_signed(&rname) => {
+                let digits = (int_bits(&rname) as f64 * 0.30103) as usize + 1;
+                return format!("Rust.digits({}, {})", r, if rname == "i64" || rname == "isize" { 19 } else { digits });
+            }
+            "extend" if self.asks_capacity && ["Vec", "VecDeque", "String", "HashMap", "HashSet"].contains(&sig.owner.as_str()) => {
+                let item = self.cx.item_of(&self.ty(&args[0])).map(|t| con_name(&self.cx.full(&t))).unwrap_or_default();
+                let items = self.val(&args[0]);
+                let kind = if sig.owner == "String" && item == "char" { ", :chars" } else if sig.owner == "VecDeque" { ", :deque" } else { "" };
+                return format!("Rust.extend({}, {}{})", r, items, kind);
+            }
+            "into_iter" if self.asks_capacity && sig.owner == "Vec" && con_name(&recv_ty) == "Vec" && sig.self_kind == SelfKind::Value => {
+                let (size, align) = self.bytes_of(&payload(&recv_ty)[0]);
+                return format!("Rust::VecIter.new({}, {}, {})", r, size, align);
+            }
+            "clone_from" if self.asks_capacity && self.kind(&recv_ty) == Kind::InPlace => {
+                let from = self.rv(&args[0]);
+                return format!("Rust.clone_from({}, {})", r, from);
             }
             "by_ref" if self.any_drop => return format!("{}.lend", atom(r)),
             "peekable" if !self.cx.is_copy(&payload(&recv_ty)[0]) => return format!("{}.peekable(true)", atom(r)),
@@ -3993,9 +4129,20 @@ impl Gen {
                     _ => r.to_string(),
                 };
             }
+            "union" | "intersection" | "difference" | "symmetric_difference" if sig.owner == "HashSet" && payload(&recv_ty).len() > 1 => {
+                let other = self.rv(&args[0]);
+                return format!("{}.{}({})", atom(r), name, other);
+            }
+            "hasher" => {
+                if self.table(&recv_ty, None, None).is_none() {
+                    return self.default_of(&strip(out));
+                }
+                return format!("{}.hasher", atom(r));
+            }
             "hash" => {
                 let h = self.val(&args[0]);
-                return self.hash_into(r, &recv_ty, &h);
+                let ht = self.ty(&args[0]);
+                return self.hash_into(r, &recv_ty, &h, &ht);
             }
             "downcast_ref" | "is" | "downcast_mut" | "downcast" => {
                 let t = if name == "is" { self.turbofish(e) } else if name == "downcast" { payload(out)[0].clone() } else { strip_ref(&payload(out)[0]) };
@@ -4036,10 +4183,6 @@ impl Gen {
             let at = atom(r).len();
             return format!("{}{}", &call[..at], call[at..].replacen(&format!(".{}", name), &format!(".{}_owned", name), 1));
         }
-        if self.asks_capacity && rname == "String" && ["clear", "truncate", "pop", "remove", "drain", "retain", "split_off"].contains(&name) {
-            // What gets shorter keeps the room it had.
-            return self.with_block(&res.callee, &format!("Rust.roomy({})", r), args, out);
-        }
         self.with_block(&res.callee, r, args, out)
     }
 
@@ -4057,62 +4200,73 @@ impl Gen {
         self.cx.callee(t, "from_iter", &vec![from.clone()])
     }
 
-    // Feeds a value to a Hasher the way #[derive(Hash)] would, byte for byte.
-    fn hash_into(&mut self, s: &str, t: &Ty, h: &str) -> String {
+    // Feeds a value to a Hasher the way #[derive(Hash)] would, call for call. `ht` is the hasher's type.
+    fn hash_into(&mut self, s: &str, t: &Ty, h: &str, ht: &Ty) -> String {
         let own = strip(t);
         let n = con_name(&own);
         if self.cx.has_impl(&own, "Hash") {
-            if let Some(c) = self.cx.callee(&own, "hash", &Vec::new()) {
+            if let Some(c) = self.cx.callee(&own, "hash", &vec![Ty::RefMut(Box::new(ht.clone()))]) {
                 return format!("{}.{}({})", atom(s), self.name_ref(&c), h);
             }
         }
         let args = payload(&own);
         if is_int(&n) {
-            return format!("{}.write_int({}, :{})", atom(h), s, n);
+            return self.hash_write(h, ht, &n, s);
         }
         match n.as_str() {
-            "bool" => return format!("{}.write_int({} ? 1 : 0, :u8)", atom(h), atom(s)),
-            "char" => return format!("{}.write_int({}.ord, :u32)", atom(h), atom(s)),
-            "str" | "String" => return format!("{}.write_str({})", atom(h), s),
-            "()" => return "nil".to_string(),
-            "Rc" => return self.hash_into(&format!("{}.v", atom(s)), &args[0], h),
+            "bool" => return self.hash_write(h, ht, "u8", &format!("({} ? 1 : 0)", atom(s))),
+            "char" => return self.hash_write(h, ht, "u32", &format!("{}.ord", atom(s))),
+            "str" | "String" => return self.hash_write(h, ht, "str", s),
+            "()" | "PhantomData" => return "nil".to_string(),
+            "Rc" | "Cow" | "Guard" => return self.hash_into(&format!("{}.v", atom(s)), &args[0], h, ht),
+            "Ordering" => return self.hash_write(h, ht, "i8", &format!("{}.discr", atom(s))),
             _ => {}
         }
         if n == "tuple" {
             let mut parts = Vec::new();
             for (i, a) in args.iter().enumerate() {
-                parts.push(self.hash_into(&format!("{}[{}]", atom(s), i), a, h));
+                parts.push(self.hash_into(&format!("{}[{}]", atom(s), i), a, h, ht));
             }
             return parts.join("; ");
         }
-        if n == "Vec" || n == "Array" || n == "VecDeque" {
-            let inner = self.hash_into("x", &args[0], h);
-            let lead = if n == "Array" { String::new() } else { format!("{}.write_int({}.size, :usize); ", atom(h), atom(s)) };
-            return format!("{}{}.each {{ |x| {} }}", lead, atom(s), inner);
+        let maps = n == "BTreeMap";
+        if maps || ["Vec", "Array", "VecDeque", "LinkedList", "BTreeSet"].contains(&n.as_str()) {
+            let lead = self.hash_write(h, ht, "length_prefix", &format!("{}.size", atom(s)));
+            let item = con_name(&args[0]);
+            if is_int(&item) && (n == "Vec" || n == "Array") {
+                // A slice of numbers is written in one go.
+                let bytes = format!("{}.flat_map {{ |x| x.to_bytes(:{}) }}", atom(s), item);
+                return format!("{}; {}", lead, self.hash_write(h, ht, "", if item == "u8" { s } else { &bytes }));
+            }
+            let inner = self.hash_into("x", &if maps { tuple(args.clone()) } else { args[0].clone() }, h, ht);
+            return format!("{}; {}.each {{ |x| {} }}", lead, atom(s), inner);
         }
         if n == "Option" {
-            let inner = self.hash_into("x", &args[0], h);
-            return format!("{}.write_int({}.discr, :isize); {}.map {{ |x| {} }}", atom(h), atom(s), atom(s), inner);
+            let inner = self.hash_into("x", &args[0], h, ht);
+            let lead = self.hash_write(h, ht, "isize", &format!("{}.discr", atom(s)));
+            return format!("{}; {}.map {{ |x| {} }}", lead, atom(s), inner);
         }
         let mut parts = Vec::new();
         if let Some(d) = self.cx.structs.get(&n).cloned() {
             for f in &d.fields {
                 let ft = self.cx.field_ty(&d.generics, &args, &f.ty);
                 let ft = self.cx.full(&ft);
-                parts.push(self.hash_into(&format!("{}.instance_variable_get(:@{})", atom(s), ident(&f.name)), &ft, h));
+                parts.push(self.hash_into(&format!("{}.instance_variable_get(:@{})", atom(s), ident(&f.name)), &ft, h, ht));
             }
             return format!("({})", parts.join("; "));
         }
         if let Some(d) = self.cx.enums.get(&n).cloned() {
+            let class = if self.cx.is_user(&n) { type_name(&n) } else { self.ctor_name(&own, "", false) };
+            let lead = self.hash_write(h, ht, "isize", &format!("{}.discr", atom(s)));
             let mut arms = Vec::new();
             for v in &d.variants {
-                let mut acts = vec![format!("{}.write_int({}.discr, :isize)", atom(h), atom(s))];
+                let mut acts = if d.variants.len() > 1 { vec![lead.clone()] } else { Vec::new() };
                 for f in &v.fields {
                     let ft = self.cx.field_ty(&d.generics, &args, &f.ty);
                     let ft = self.cx.full(&ft);
-                    acts.push(self.hash_into(&format!("{}.instance_variable_get(:@{})", atom(s), ident(&f.name)), &ft, h));
+                    acts.push(self.hash_into(&format!("{}.instance_variable_get(:@{})", atom(s), ident(&f.name)), &ft, h, ht));
                 }
-                arms.push(format!("in {}::{} then {}", type_name(&n), type_name(&v.name), acts.join("; ")));
+                arms.push(format!("in {}{} then {}", if class.is_empty() { String::new() } else { format!("{}::", class) }, type_name(&v.name), or_nil(acts.join("; "))));
             }
             return format!("(case {}\n{}\nend)", s, arms.join("\n"));
         }
@@ -4120,6 +4274,46 @@ impl Gen {
             return format!("{}.write_int({}.addr, :usize)", atom(h), atom(s));
         }
         die(self.line, &format!("cannot hash `{}`", show(t)))
+    }
+
+    // One `hasher.write_xyz(x)`.
+    fn hash_write(&mut self, h: &str, ht: &Ty, what: &str, x: &str) -> String {
+        if con_name(ht) == "DefaultHasher" {
+            return match what {
+                "" => format!("{}.write({})", atom(h), x),
+                "str" => format!("{}.write_str({})", atom(h), x),
+                "length_prefix" => format!("{}.write_int({}, :usize)", atom(h), x),
+                _ => format!("{}.write_int({}, :{})", atom(h), x, what),
+            };
+        }
+        let name = if what.is_empty() { "write".to_string() } else { format!("write_{}", what) };
+        match self.cx.callee(ht, &name, &Vec::new()) {
+            Some(c) => format!("{}.{}({})", atom(h), self.name_ref(&c), x),
+            None => die(self.line, &format!("cannot hash into `{}`", show(ht))),
+        }
+    }
+
+    // How a HashMap or HashSet comes to be. With std's RandomState it is a plain Hash or Set; with
+    // anybody else's hasher it has to be laid out as std would, because then the order shows.
+    fn table(&mut self, t: &Ty, builder: Option<String>, capacity: Option<String>) -> Option<String> {
+        let args = payload(t);
+        let is_map = con_name(t) == "HashMap";
+        let s = args.get(if is_map { 2 } else { 1 })?.clone();
+        if con_name(&s) == "std::RandomState" || !self.cx.is_user(&con_name(&s)) {
+            return None;
+        }
+        let builder = builder.unwrap_or_else(|| self.default_of(&s));
+        let make = self.cx.callee(&s, "build_hasher", &Vec::new())?;
+        let ht = self.cx.project(&s, "Hasher", None).map(|t| self.cx.full(&t))?;
+        let body = self.hash_into("k", &args[0], "h", &ht);
+        let done = match self.cx.callee(&ht, "finish", &Vec::new()) {
+            Some(c) => self.name_ref(&c),
+            None => "finish".to_string(),
+        };
+        let made = if self.cx.sigs[make.sig].rb.is_empty() { format!("s.{}", self.name_ref(&make)) } else { "Rust::DefaultHasher.new(s.k0, s.k1)".to_string() };
+        let hash = format!("->(s, k) {{ h = {}; {}; h.{} }}", made, body, done);
+        let cap = capacity.map(|c| format!(", {}", c)).unwrap_or_default();
+        Some(format!("Rust::Hash{}.new({}, {}{})", if is_map { "Table" } else { "TableSet" }, builder, hash, cap))
     }
 
     // The collector as an argument for public_send: `:to_a`, or `[:unzip, :to_a, :to_set]`.
@@ -4134,9 +4328,16 @@ impl Gen {
     fn collector(&mut self, t: &Ty, line: usize) -> String {
         if let Ty::Con(n, args) = t {
             let s = match n.as_str() {
-                "Vec" | "VecDeque" => "to_a",
-                "HashMap" => "to_h",
-                "HashSet" => "to_set",
+                "Vec" | "VecDeque" | "BinaryHeap" if self.asks_capacity => {
+                    let (size, align) = self.bytes_of(&args[0]);
+                    return format!("{}({}, {})", if n == "BinaryHeap" { "to_heap_of" } else { "to_vec" }, size, align);
+                }
+                "Vec" | "VecDeque" | "LinkedList" => "to_a",
+                "HashMap" | "HashSet" => match self.table(t, None, None) {
+                    Some(new) => return format!("fill({})", new),
+                    None if self.asks_capacity => if n == "HashMap" { "to_hash_map" } else { "to_hash_set" },
+                    None => if n == "HashMap" { "to_h" } else { "to_set" },
+                },
                 "BTreeMap" => "to_btree_map",
                 "BTreeSet" => "to_btree_set",
                 "BinaryHeap" => "to_heap",
@@ -4154,6 +4355,15 @@ impl Gen {
             return s.to_string();
         }
         die(line, "cannot tell what to collect into; add an annotation")
+    }
+}
+
+// Iterators over hash tables are plain arrays here, but std does not vouch for their length.
+fn hint_of(owner: &str, name: &str) -> Option<&'static str> {
+    let counted = ["iter", "iter_mut", "into_iter", "keys", "values", "values_mut", "into_keys", "into_values", "drain"];
+    match owner {
+        "HashMap" | "HashSet" if counted.contains(&name) => Some("(true)"),
+        _ => None,
     }
 }
 

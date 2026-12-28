@@ -484,6 +484,11 @@ impl Modules {
         if segs[1..] == ["fmt", "Error"] {
             return Some(Found::Item(vec!["FmtError".to_string()]));
         }
+        if segs.len() > 3 && segs[2].starts_with("hash_") && ["RandomState", "DefaultHasher"].contains(&segs[3].as_str()) {
+            let mut moved = vec!["std".to_string(), "hash".to_string()];
+            moved.extend(segs[3..].to_vec());
+            return self.external(m, &moved, as_mod, seen);
+        }
         let found = self.find(own, &segs[1..], as_mod, seen);
         if found.is_some() { found } else { Some(Found::Item(segs[1..].to_vec())) }
     }

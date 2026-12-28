@@ -80,7 +80,7 @@ impl OsString {
     pub fn from_encoded_bytes_unchecked(bytes: Vec<u8>) -> OsString;
     #[rb("$0.clear")]
     pub fn clear(&mut self);
-    #[rb("Rust.capacity($0, $0.bytesize, 8)")]
+    #[rb("Rust.capacity($0, 1)")]
     pub fn capacity(&self) -> usize;
     #[rb("Rust.reserve($0, $1)")]
     pub fn reserve(&mut self, n: usize);
@@ -90,9 +90,9 @@ impl OsString {
     pub fn shrink_to_fit(&mut self);
     #[rb("Rust.shrink($0, $1)")]
     pub fn shrink_to(&mut self, n: usize);
-    #[rb("Ok[Rust.reserve($0, $1)]")]
+    #[rb("Rust.try_reserve($0, $1)")]
     pub fn try_reserve(&mut self, n: usize) -> Result<(), TryReserveError>;
-    #[rb("Ok[Rust.reserve($0, $1)]")]
+    #[rb("Rust.try_reserve($0, $1)")]
     pub fn try_reserve_exact(&mut self, n: usize) -> Result<(), TryReserveError>;
     #[rb("$0")]
     pub fn into_boxed_os_str(self) -> Box<OsStr>;

@@ -11,6 +11,7 @@ const FILES: &[(&str, &str)] = &[
     ("ffi", include_str!("std/ffi.rs")),
     ("fmt", include_str!("std/fmt.rs")),
     ("fs", include_str!("std/fs.rs")),
+    ("hash", include_str!("std/hash.rs")),
     ("io", include_str!("std/io.rs")),
     ("net", include_str!("std/net.rs")),
     ("os", include_str!("std/os.rs")),
@@ -81,7 +82,9 @@ pub fn mentions(toks: &Vec<Tok>, wanted: &mut Vec<usize>) {
         if !in_use && !(i + 1 < toks.len() && toks[i + 1].text == "::") {
             continue;
         }
-        if let Some(k) = FILES.iter().position(|f| f.0 == toks[i].text) {
+        // `hash_map::RandomState` lives in `hash` too.
+        let name = if ["RandomState", "DefaultHasher"].contains(&toks[i].text.as_str()) { "hash" } else { &toks[i].text };
+        if let Some(k) = FILES.iter().position(|f| f.0 == name) {
             if !wanted.contains(&k) {
                 wanted.push(k);
             }

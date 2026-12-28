@@ -241,7 +241,7 @@ pub fn core_class(name: &str) -> String {
         "f32" => "Rust::F32",
         "str" | "String" => "String",
         "char" => "Symbol",
-        "Vec" | "Array" | "VecDeque" => "Array",
+        "Vec" | "Array" | "VecDeque" | "LinkedList" => "Array",
         "tuple" => "Tuple",
         "HashMap" => "Hash",
         "HashSet" => "Set",
