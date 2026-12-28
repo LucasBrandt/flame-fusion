@@ -136,6 +136,7 @@ pub struct Cx {
     pub aliases: HashMap<String, AliasDef>,
     pub consts: HashMap<String, Ty>,
     pub const_vals: HashMap<String, Expr>,
+    pub indexed: HashSet<usize>, // method calls that stand for `&x[i]`
     pub once: HashSet<usize>, // calls that use up the closure
     pub editions: HashMap<usize, usize>,
     pub closure_rets: HashMap<usize, Ty>,
@@ -2876,6 +2877,7 @@ impl Cx {
         self.calls = HashMap::new();
         self.chains = HashMap::new();
         self.once = HashSet::new();
+        self.indexed = HashSet::new();
         self.const_res = HashMap::new();
         self.mut_inner = HashMap::new();
         self.ref_binds = HashMap::new();
@@ -4871,8 +4873,12 @@ impl Cx {
         if name == "unwrap_or_default" || name == "map_err" {
             self.solve_pending();
         }
-        if let (Ty::Con(n, a), "call") = (self.shallow(&strip(&self.shallow(&rt))), name) {
-            let _ = (n, a);
+        let own = strip(&self.shallow(&rt));
+        if args.len() == 1 && (name == "index" || name == "index_mut") && ["Vec", "Array", "VecDeque", "String", "str", "HashMap", "BTreeMap"].contains(&con_name(&own).as_str()) && self.lookup(&own, name).is_empty() {
+            // `list.index(i)`, with the trait in scope, is `&list[i]`.
+            let t = self.index(e, recv, &args[0]);
+            self.indexed.insert(e.id);
+            return if name == "index" { ref_to(t) } else { mut_to(t) };
         }
         let mut res = if name == "fmt" && args.len() == 1 {
             self.find_fmt(e, &rt)

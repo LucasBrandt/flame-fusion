@@ -106,6 +106,15 @@ impl Cx {
         if self.given.contains_key(&key) { Some(key) } else { None }
     }
 
+    // The type a tag stands for: `M::Wide` is what M's impl says.
+    fn tag_ty(&self, tag: &str) -> Option<Ty> {
+        if let Some(at) = tag.rfind("::") {
+            let base = self.tag_ty(&tag[..at])?;
+            return self.project(&base, &tag[at + 2..], None).map(|t| Ty::Tag(tag.to_string(), Box::new(t)));
+        }
+        self.env.get(tag).cloned()
+    }
+
     // Everything known about a tag: its own bounds, what its trait says about an associated type,
     // and all their supertraits.
     pub fn promises(&self, tag: &str) -> Vec<Ty> {
@@ -125,7 +134,8 @@ impl Cx {
                     }
                     if let Some(def) = self.traits.get(tr) {
                         if let Some(a) = def.assoc.iter().find(|a| a.name == name) {
-                            let env = self.trait_env(def, args, None);
+                            let of = self.tag_ty(&tag[..at]);
+                            let env = self.trait_env(def, args, of.as_ref());
                             out.extend(a.bounds.iter().map(|x| self.lower_in(x, &env)));
                         }
                     }

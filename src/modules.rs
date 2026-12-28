@@ -550,6 +550,9 @@ impl Modules {
             inside.extend(segs.to_vec());
             return self.external(m, &inside, as_mod, seen);
         }
+        if ["Option", "Result"].contains(&segs[0].as_str()) {
+            return Some(Found::Item(segs.to_vec())); // `use Option::{None as Done}`: from the prelude
+        }
         if !["std", "core", "alloc"].contains(&segs[0].as_str()) {
             return None;
         }
