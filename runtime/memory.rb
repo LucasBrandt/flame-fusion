@@ -1156,6 +1156,16 @@ module Rust
     def fmt_debug(f) = f.debug_struct("Layout").field("size", @size).field("align", Rust::Arguments["#{@align} (1 << #{@align.bit_length - 1})"]).finish
   end
 
+  # String::as_mut_vec: the bytes, which find their way back after every change.
+  class TextBytes < ::Array
+    def initialize(s) = (super(s.bytes); @text = s)
+    (::Array.public_instance_methods(false) + ::Array.ancestors.take_while { |m| m != ::Object }.flat_map { |m| m.instance_methods(false) }).uniq.grep(/[a-z]|<<|\[\]=/).each do |m|
+      next if %i[pack hash object_id size length each to_a to_ary frozen? respond_to_missing? method_missing].include?(m)
+      define_method(m) { |*args, &f| super(*args, &f).tap { sync } }
+    end
+    def sync = (now = pack("C*").force_encoding("UTF-8"); @text.replace(now) if @text && now != @text)
+  end
+
   class System < Struct; end
   class Global < Struct; end
   class AllocError < Struct; end
@@ -1169,6 +1179,7 @@ module Rust
     end
 
     def linked(list, type)
+      return list.tap { linked(list.v, type) } if list.is_a?(Cellular)
       p = Ptr.items(list, type)
       list.size.times { |i| p.add(i).linked }
       list
@@ -1193,7 +1204,15 @@ module Rust
 
     def nonnull(p) = p.is_null ? None : Some[p]
     def swap_ranges(a, b, n) = n.times { |i| a.add(i).swap_with(b.add(i)) }
-    def alloc_failed(l) = Rust.abort("memory allocation of #{l.size} bytes failed")
+    def alloc_failed(l) = abort("memory allocation of #{l.size} bytes failed")
+
+    def abort(why)
+      $stdout.flush
+      warn why
+      Signal.trap(:ABRT, "SYSTEM_DEFAULT")
+      Process.kill(:ABRT, $$)
+      sleep
+    end
     def list_range(list, type) = Ptr.items(list, type).then { |p| p...p.add(list.size) }
 
     # Vec::from_raw_parts: the very Vec, if that is where the pointer came from.
@@ -1236,6 +1255,57 @@ module Rust
     end
 
     def size_check(a, b) = a.size == b.size || raise(Panic, "source slice length (#{b.size}) does not match destination slice length (#{a.size})")
+
+    # `&s[a..b]`, which knows where in s it starts.
+    def piece(s, range) = place_text(s, s.byte_slice(range), range.begin || 0)
+
+    def place_text(whole, text, at)
+      return text if text.equal?(whole)
+      text = text.dup if text.frozen?
+      Mem.string(text).home = at && [Mem.string(whole), at] || :lost
+      text
+    end
+
+    # The same for methods that return part of a string. Where the answer alone does not say which
+    # part, asking for its address is an error.
+    def part(s, how, apart)
+      out = yield(s)
+      find = ->(x, at) { place_text(s, x, at) }
+      case how
+      when :trim, :trim_matches, :trim_left_matches then find.(out, out.empty? ? nil : s.byteindex(out))
+      when :trim_start, :trim_left, :trim_start_matches then find.(out, s.bytesize - out.bytesize)
+      when :trim_end, :trim_right, :trim_end_matches then find.(out, 0)
+      when :strip_prefix then out.map { |x| find.(x, s.bytesize - x.bytesize) }
+      when :strip_suffix then out.map { |x| find.(x, 0) }
+      when :split_at then Tuple[find.(out[0], 0), find.(out[1], out[0].bytesize)]
+      when :split_once, :rsplit_once then out.map { |t| Tuple[find.(t[0], 0), find.(t[1], s.bytesize - t[1].bytesize)] }
+      when :lines, :split_whitespace, :split_ascii_whitespace
+        at = 0
+        out.map { |x| find.(x, i = s.byteindex(x, at)).tap { at = i + x.bytesize } }
+      when :split, :split_terminator, :splitn
+        at = nil
+        out.map do |x|
+          at = at ? at + (apart || s.byteslice(at..)[0].bytesize) : 0
+          find.(x, at).tap { at += x.bytesize }
+        end
+      else
+        case out
+        when ::String then find.(out, nil)
+        when Iter, Option, Result then out.map { |x| x.is_a?(::String) ? find.(x, nil) : x }
+        else out
+        end
+      end
+    end
+
+    def element_offset(list, p, type)
+      n = p.between(Ptr.items(list, type))
+      n >= 0 && n < list.size * type.size && n % type.size == 0 ? Some[n / type.size] : None
+    end
+
+    def to_array_view(x, n) = x.size == n ? Ok[x] : Err[TryFromSliceError[nil]]
+
+    # [[T; N]] as [T]
+    def flat(list, type) = Slice.new(Ptr.items(list, type).cast(type.item), 0, list.size * type.count)
 
     def raw_parts(list, type, *rest)
       kind = type.size <= 1 ? 0 : (type.size <= 1024 ? 1 : 2)

@@ -2303,6 +2303,8 @@ impl Gen {
             "Cell" | "RefCell" | "UnsafeCell" if have != name => format!("Rust::{}.new({})", if name == "RefCell" { "RefCell" } else { "Cell" }, s),
             "Rc" if have != "Rc" => format!("Rust::Rc.new({})", s),
             "Vec" if have == "str" || have == "String" => format!("{}.bytes", atom(&s)),
+            "Array" if have == "tuple" => format!("{}.to_a", atom(&s)),
+            "tuple" if have == "Array" => format!("Tuple.new({})", s),
             "Vec" if have != "Vec" && have != "Array" => format!("{}.to_a", atom(&s)),
             "HashMap" => format!("{}.to_h", atom(&s)),
             "HashSet" => format!("{}.to_set", atom(&s)),
@@ -2335,6 +2337,10 @@ impl Gen {
         }
         if name == "Array" {
             let owned = con_name(&payload(out)[1]) != "TryFromSliceError";
+            if self.cx.low && matches!(to, Ty::Ref(_) | Ty::RefMut(_)) {
+                // `&[T; N]` is the same memory as the slice it is made from.
+                return format!("Rust.to_array_view({}, {})", s, &con_name(&payload(&strip(&to))[1])[1..]);
+            }
             return format!("Rust.to_array({}, {}{})", s, &con_name(&payload(&strip(&to))[1])[1..], if owned { ", slice: false" } else { "" });
         }
         if name == "String" && con_name(from) == "Vec" {
@@ -2995,6 +3001,9 @@ impl Gen {
                 let k = if cuts(&self.ty(i)) { self.slice_range(i) } else { self.rv(i) };
                 let n = con_name(&self.chain_end(e.id));
                 if n == "str" || n == "String" {
+                    if self.placed.contains("str") {
+                        return format!("Rust.piece({}, {})", s, strip_parens(&k));
+                    }
                     return format!("{}.byte_slice({})", atom(&s), strip_parens(&k));
                 }
                 if cuts(&self.ty(i)) {
@@ -3704,6 +3713,13 @@ impl Gen {
 
     fn fill(&mut self, sig: &Sig, recv: &str, callee: &Callee, args: &Vec<String>, ret: &Ty) -> String {
         let recv_ty = &con_name(&callee.self_ty);
+        if self.cx.low && !sig.user && ["as_ptr", "as_ptr_range", "substr_range", "subslice_range", "element_offset"].contains(&sig.name.as_str()) {
+            if sig.owner == "str" {
+                self.wants_placed.insert("str".to_string());
+            } else if sig.owner == "Vec" {
+                self.wants_placed.insert("[]".to_string());
+            }
+        }
         self.note_types(ret);
         // f32 borrows f64's methods and rounds the answer.
         let single = sig.owner == "Float" && recv_ty == "f32";
@@ -4425,17 +4441,16 @@ impl Gen {
             wants_ref = self.kind(&self.cx.full(t)) != Kind::InPlace;
         }
         let mut name = name;
-        if self.cx.low && sig.self_kind == SelfKind::Shared && self.wants_cell(&out) {
+        let twin = if name == "as_ref" { "as_mut".to_string() } else { format!("{}_mut", name) };
+        let parts = self.placed.contains("[]") && has_slice(&out);
+        if self.cx.low && sig.self_kind == SelfKind::Shared && (parts || self.wants_cell(&out)) {
             // References that know their place come from the methods that hand out `&mut`.
-            for (shared, unique) in [("iter", "iter_mut"), ("get", "get_mut"), ("first", "first_mut"), ("last", "last_mut"), ("values", "values_mut"), ("as_ref", "as_mut")] {
-                let twin = self.cx.lookup(&recv_ty, unique).into_iter().find(|i| !self.cx.sigs[*i].user && self.cx.sigs[*i].owner != "Any");
-                if let (true, Some(id)) = (name == shared, twin) {
-                    res.callee.sig = id;
-                    sig = self.cx.sigs[id].clone();
-                    name = unique;
-                    wants_ref = true;
-                    break;
-                }
+            let id = self.cx.lookup(&recv_ty, &twin).into_iter().find(|i| !self.cx.sigs[*i].user && self.cx.sigs[*i].owner != "Any");
+            if let Some(id) = id {
+                res.callee.sig = id;
+                sig = self.cx.sigs[id].clone();
+                name = &twin;
+                wants_ref = self.wants_cell(&out);
             }
         }
         if wants_ref && name == "into_iter" {
@@ -4472,7 +4487,17 @@ impl Gen {
         } else {
             r
         };
-        let own = self.finish_method(e, recv, name, args, &res, &sig, &r, &out, wants_ref, &rname);
+        let own = if sig.owner == "str" && self.placed.contains("str") && has_str(&out) && !["as_str", "to_str"].contains(&name) {
+            // Somebody asks where in a string this one starts.
+            let apart = match args.first().map(|a| &a.kind) {
+                Some(ExprKind::Str(p)) => p.len().to_string(),
+                _ => "nil".to_string(),
+            };
+            let call = self.finish_method(e, recv, name, args, &res, &sig, "whole", &out, wants_ref, &rname);
+            format!("Rust.part({}, :{}, {}) {{ |whole| {} }}", r, name, apart, call)
+        } else {
+            self.finish_method(e, recv, name, args, &res, &sig, &r, &out, wants_ref, &rname)
+        };
         // Adapters over owned items have to drop the ones nobody looks at.
         let own = self.owning(own, &out);
         if !sig.user && self.asks_size {
@@ -5105,6 +5130,22 @@ fn split_capacity(rb: &str) -> (String, String) {
     let inner = &rb[3..rb.len() - 1];
     let at = inner.rfind(", $1").unwrap();
     (inner[..at].to_string(), inner[at..].to_string())
+}
+
+fn has_slice(t: &Ty) -> bool {
+    match t {
+        Ty::Ref(x) => is_slice(x) || has_slice(x),
+        Ty::Con(_, args) => args.iter().any(has_slice),
+        _ => false,
+    }
+}
+
+fn has_str(t: &Ty) -> bool {
+    match t {
+        Ty::Ref(x) => is_mark(x, "str") || has_str(x),
+        Ty::Con(_, args) => args.iter().any(has_str),
+        _ => false,
+    }
 }
 
 fn is_digits(s: &str) -> bool {

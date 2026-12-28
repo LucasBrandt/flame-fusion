@@ -47,10 +47,11 @@ pub fn parent_dir(path: &str) -> String {
 }
 
 // Names that only matter to a program that cares how values lie in memory.
-const LOW: [&str; 43] = [
+const LOW: [&str; 48] = [
     "size_of", "size_of_val", "align_of", "align_of_val", "min_align_of", "min_align_of_val", "offset_of", "transmute", "transmute_copy", "MaybeUninit",
     "alloc", "dealloc", "realloc", "alloc_zeroed", "NonNull", "addr_of", "addr_of_mut", "from_raw_parts", "from_raw_parts_mut", "from_raw_parts_in",
     "as_ptr", "as_mut_ptr", "as_ptr_range", "as_mut_ptr_range", "spare_capacity_mut", "set_len", "new_uninit", "increment_strong_count", "decrement_strong_count", "into_non_null", "new_zeroed_slice", "new_uninit_slice", "new_zeroed",
+    "align_to", "align_to_mut", "element_offset", "subslice_range", "substr_range",
     "conjure_zst", "from_ref", "from_mut", "slice_from_raw_parts", "slice_from_raw_parts_mut", "copy_nonoverlapping", "swap_nonoverlapping", "as_mut_vec", "CStr", "CString",
 ];
 
