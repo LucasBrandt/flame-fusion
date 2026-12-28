@@ -830,6 +830,14 @@ module Rust
 
   # A trait object whose type Ruby cannot tell from the value alone: an i32 and a u8 are both
   # Integer. Maps each trait method to the version that belongs to the original type.
+  # std::any::TypeId goes by the type's name here. Its order is as good as any.
+  TypeId = ::Struct.new(:name) do
+    include Comparable
+    def <=>(other) = name <=> other.name
+    def deep_dup = self
+    def debug(_) = "TypeId(0x#{name.sum(128).to_s(16).rjust(32, "0")})"
+  end
+
   class Dyn
     attr_reader :cell, :tag
 
@@ -849,6 +857,7 @@ module Rust
     def fmt_debug(f) = any? ? f.write_str("Any { .. }") : f.fmt(v, "?")
     def deep_dup = Dyn.new(v.deep_dup, @table, @tag)
     def ==(other) = other.is_a?(Dyn) && v == other.v
+    def type_id = TypeId.new(@tag)
     def is_type(tag) = @tag == tag
     def downcast_ref(tag) = @tag == tag ? Some[v] : None
     def downcast_mut(tag) = @tag == tag ? Some[v] : None
@@ -4632,6 +4641,13 @@ module Rust
     def repeat(x, n) = n == 0 ? (drop(x); []) : [x, *Array.new(n - 1) { x.deep_dup }]
     def array_from(n) = Array.new(n) { |i| yield(i) }
     def to_vec(x) = x.is_a?(Cow) ? to_vec(x.v) : (x.is_a?(::String) ? x.bytes : x.iter.to_a)
+
+    # std::range::Range and its siblings, as a Ruby range.
+    def span_of(r)
+      lo = r.respond_to?(:start) ? r.start : 0
+      return (lo..r.last) if r.respond_to?(:last)
+      r.respond_to?(:end_) ? (lo...r.end_) : (lo..)
+    end
 
     # (Bound<usize>, Bound<usize>) as a range of positions.
     def plain_range(pair)

@@ -61,6 +61,7 @@ fn compile(std: &parser::Parser, user: &parser::Parser, unchecked: bool, placed:
     gen.test = user.testing();
     gen.cx.in_scope = user.mods.imported();
     gen.unchecked = unchecked;
+    gen.crate_name = user.mods.crates[user.mods.main].name.replace("-", "_");
     gen.placed = placed.clone();
     gen.cx.types = vec![ast::unit(); user.next_id];
     gen.output = gen.compile(&std.prog, &user.prog);

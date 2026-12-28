@@ -39,6 +39,7 @@ pub enum RecvTimeoutError { Timeout, Disconnected }
 pub trait Error { fn source(&self) -> Option<&dyn Error>; fn description(&self) -> &str; }
 pub struct Reverse<T>(T);
 pub struct PhantomData<T>;
+pub struct TypeId;
 pub struct PhantomPinned;
 #[cfg(low)]
 pub struct System;
@@ -76,6 +77,7 @@ impl Any {
     fn downcast_mut<X>(&mut self) -> Option<&mut X>;
     fn downcast<X>(self) -> Result<X, Self>;
     fn is<X>(&self) -> bool;
+    fn type_id(&self) -> TypeId;
     #[rb("$D")] fn default() -> Self;
     #[rb("$1.parse(:$S)")] fn from_str(s: &str) -> Result<Self, <Self as FromStr>::Err>;
 }
@@ -2027,8 +2029,13 @@ impl array {
     #[rb("Rust.array_from($R)")] fn from_fn<A, T, F: Fn(usize) -> T>(f: F) -> A;
 }
 
+impl TypeId {
+    fn of<T>() -> TypeId;
+}
+
 impl any {
-    #[rb("\"$S\"")] fn type_name<T>() -> &str;
+    fn type_name<T>() -> &str;
+    fn type_name_of_val<T>(x: &T) -> &str;
 }
 
 impl DefaultHasher {

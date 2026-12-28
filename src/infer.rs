@@ -255,6 +255,11 @@ pub fn is_range(t: &Ty) -> bool {
     }
 }
 
+// Can `v[t]` be a slice? With std::range's new types, too.
+pub fn cuts(t: &Ty) -> bool {
+    is_range(t) || con_name(t).starts_with("std::range::Range")
+}
+
 pub fn range_type(from: bool, to: bool, inclusive: bool) -> &'static str {
     match (from, to, inclusive) {
         (true, true, false) => "Range",
@@ -843,7 +848,7 @@ impl Cx {
         match t {
             Ty::Ref(_) => true,
             Ty::Con(n, args) => {
-                if is_int(n) || is_float(n) || ["bool", "char", "()", "ThreadId"].contains(&n.as_str()) {
+                if is_int(n) || is_float(n) || ["bool", "char", "()", "ThreadId", "TypeId"].contains(&n.as_str()) {
                     return true;
                 }
                 match n.as_str() {
@@ -1157,7 +1162,7 @@ impl Cx {
             (Ty::Con(n, xs), Ty::Con(m, ys)) => {
                 let list = |x: &str| x == "Vec" || x == "Array" || x == "VecDeque" || x == "LinkedList";
                 let seq = list(n) && list(m);
-                if n == m || seq || is_range(&a) && is_range(&b) {
+                if n == m || seq || cuts(&a) && cuts(&b) {
                     for (x, y) in xs.iter().zip(ys) {
                         self.unify(x, y);
                     }
@@ -2984,7 +2989,7 @@ impl Cx {
         let mut chain = vec![self.shallow(&bt)];
         loop {
             let t = self.shallow(&chain[chain.len() - 1]);
-            let is_range = is_range(&strip(&self.shallow(&it)));
+            let is_range = cuts(&strip(&self.shallow(&it)));
             let found = match &t {
                 Ty::Con(n, args) => match n.as_str() {
                     "Vec" | "Array" | "VecDeque" | "LinkedList" => {
@@ -3757,7 +3762,7 @@ impl Cx {
         }
         if (name == "get" || name == "get_mut") && (owner == "Vec" || owner == "VecDeque") {
             let at = self.types[args[0].id].clone();
-            if is_range(&self.shallow(&at)) {
+            if cuts(&self.shallow(&at)) {
                 self.unify(&at, &con1("Range", con("usize")));
                 self.mut_inner.remove(&e.id);
                 let whole = slice_of(item);

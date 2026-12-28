@@ -65,6 +65,7 @@ pub struct Gen {
     pub recursive: bool,
     pub asks_capacity: bool,
     filling: Option<Callee>, // whose template `fill` is working on
+    pub crate_name: String,
     asks_size: bool, // size_hint, or anything else that shows it
     pub const_deps: Vec<String>,
     pub const_done: HashSet<String>,
@@ -1530,7 +1531,7 @@ impl Gen {
             // Somebody's own RangeBounds.
             let b: Vec<Callee> = ["start_bound", "end_bound"].iter().filter_map(|m| self.cx.callee(&strip(&h), m, &Vec::new())).collect();
             if b.len() == 2 {
-                return format!("Tuple[{}.{}, {}.{}]", atom(&s), self.name_ref(&b[0]), atom(&s), self.name_ref(&b[1]));
+                return format!("{}.then {{ |r| Tuple[r.{}, r.{}] }}", atom(&s), self.name_ref(&b[0]), self.name_ref(&b[1]));
             }
         }
         if name == "Future" && con_name(&h) != "Future" {
@@ -1730,7 +1731,7 @@ impl Gen {
             return format!("{}.cell", self.place(e, true));
         }
         if let ExprKind::Index(base, i) = &e.kind {
-            if is_range(&self.ty(i)) && self.cx.calls.get(&e.id).is_none() {
+            if cuts(&self.ty(i)) && self.cx.calls.get(&e.id).is_none() {
                 let s = self.base(base, e.id);
                 let k = self.slice_range(i);
                 return format!("{}.slice_mut({})", atom(&s), strip_parens(&k));
@@ -2764,12 +2765,12 @@ impl Gen {
                     }
                     return format!("{}.{}({})", atom(&s), self.name_ref(&c), k);
                 }
-                let k = if is_range(&self.ty(i)) { self.slice_range(i) } else { self.rv(i) };
+                let k = if cuts(&self.ty(i)) { self.slice_range(i) } else { self.rv(i) };
                 let n = con_name(&self.chain_end(e.id));
                 if n == "str" || n == "String" {
                     return format!("{}.byte_slice({})", atom(&s), strip_parens(&k));
                 }
-                if is_range(&self.ty(i)) {
+                if cuts(&self.ty(i)) {
                     // The same slice, wherever it is asked for, starts at the same address.
                     return format!("{}.slice_{}({})", atom(&s), if self.cx.low { "mut" } else { "at" }, strip_parens(&k));
                 }
@@ -3122,7 +3123,7 @@ impl Gen {
     // What a match or `if let` looks at. `&mut place` needs no cell just to be taken apart.
     fn subject(&mut self, e: &Expr, pat: &Pat) -> String {
         if let ExprKind::Ref(is_mut, inner) = &e.kind {
-            let part = matches!(&inner.kind, ExprKind::Index(_, i) if is_range(&self.ty(i)));
+            let part = matches!(&inner.kind, ExprKind::Index(_, i) if cuts(&self.ty(i)));
             return if *is_mut && part { self.mutref(inner) } else { self.rv(inner) };
         }
         let t = self.own_ty(e);
@@ -3633,6 +3634,18 @@ impl Gen {
             if sig.name == "try_from" && c.args.len() == 1 {
                 return self.try_convert(&args[0], &c.args[0], ret, line);
             }
+            if sig.owner == "any" || sig.owner == "TypeId" {
+                let t = c.args[0].clone();
+                if sig.owner == "TypeId" {
+                    if let Ty::Fn(ps, _) = &t {
+                        if ps.iter().any(|p| matches!(p, Ty::Ref(_) | Ty::RefMut(_))) {
+                            die(line, "Verneuil does not keep the lifetimes that tell such function types apart");
+                        }
+                    }
+                    return format!("Rust::TypeId.new(\"{}\")", show(&t));
+                }
+                return format!("\"{}\"", self.full_name(&t, line));
+            }
             if sig.name == "hash_slice" {
                 let ht = strip(&c.args[c.args.len() - 1]);
                 let all = self.hash_into(&args[0], &con1("Vec", c.args[c.args.len() - 2].clone()), &args[1], &ht);
@@ -3701,6 +3714,53 @@ impl Gen {
         let list = if args.is_empty() { String::new() } else { format!("({})", args.join(", ")) };
         let class = self.class_ref(&strip(&c.self_ty));
         format!("{}.{}{}", class, self.name_ref(c), list)
+    }
+
+    // What type_name says.
+    fn full_name(&self, t: &Ty, line: usize) -> String {
+        let args: Vec<String> = match t {
+            Ty::Con(_, a) => a.iter().filter(|a| !con_name(a).starts_with('[')).map(|a| self.full_name(a, line)).collect(),
+            _ => Vec::new(),
+        };
+        let n = match t {
+            Ty::Ref(x) => return format!("&{}", self.full_name(x, line)),
+            Ty::RefMut(x) => return format!("&mut {}", self.full_name(x, line)),
+            Ty::Fn(ps, r) => {
+                let ps: Vec<String> = ps.iter().map(|p| self.full_name(p, line)).collect();
+                let r = if **r == unit() { String::new() } else { format!(" -> {}", self.full_name(r, line)) };
+                return format!("fn({}){}", ps.join(", "), r);
+            }
+            other => con_name(other),
+        };
+        if is_slice(t) {
+            return format!("[{}]", args[0]);
+        }
+        let path = match n.as_str() {
+            "Array" => return format!("[{}; {}]", args[0], args[1]),
+            "tuple" => return format!("({}{})", args.join(", "), if args.len() == 1 { "," } else { "" }),
+            "String" => "alloc::string::",
+            "Vec" => "alloc::vec::",
+            "Rc" | "Weak" => "alloc::rc::",
+            "Option" => "core::option::",
+            "Result" => "core::result::",
+            "HashMap" => "std::collections::hash::map::",
+            "HashSet" => "std::collections::hash::set::",
+            "BTreeMap" => "alloc::collections::btree::map::",
+            "BTreeSet" => "alloc::collections::btree::set::",
+            "VecDeque" => "alloc::collections::vec_deque::",
+            "LinkedList" => "alloc::collections::linked_list::",
+            "BinaryHeap" => "alloc::collections::binary_heap::",
+            "Range" | "RangeFrom" | "RangeTo" | "RangeInclusive" | "RangeToInclusive" | "RangeFull" => "core::ops::range::",
+            "RefCell" | "Cell" => "core::cell::",
+            "PhantomData" => "core::marker::",
+            "Ordering" => "core::cmp::",
+            _ if n.starts_with('#') => return n[1..].to_string(),
+            _ if is_int(&n) || is_float(&n) || ["bool", "char", "str", "()"].contains(&n.as_str()) => return n,
+            _ if n.starts_with("dyn ") => return format!("dyn {}::{}", self.crate_name, &n[4..]),
+            _ if self.cx.is_user(&n) && !is_lib(&n) => return format!("{}::{}{}", self.crate_name, n, if args.is_empty() { String::new() } else { format!("<{}>", args.join(", ")) }),
+            _ => die(line, &format!("Verneuil does not know the full name of `{}`", show(t))),
+        };
+        format!("{}{}{}", path, n, if args.is_empty() { String::new() } else { format!("<{}>", args.join(", ")) })
     }
 
     // Size and alignment, for capacities: how far a Vec grows depends on them.
@@ -3827,7 +3887,10 @@ impl Gen {
                 let hi = self.rv(b);
                 format!("(0{}{})", if *incl { ".." } else { "..." }, atom(&hi))
             }
-            _ => self.rv(e),
+            _ => {
+                let s = self.rv(e);
+                if is_range(&self.ty(e)) { s } else { format!("Rust.span_of({})", s) }
+            }
         }
     }
 
@@ -3900,6 +3963,11 @@ impl Gen {
                 in_parens = inside;
                 block = text;
             } else if is_con(&sig.params[i], "Range") {
+                if !cuts(&self.ty(a)) {
+                    let k = self.val(a);
+                    vals.push(k);
+                    continue;
+                }
                 let k = self.slice_range(a);
                 let (have, want) = (self.own_ty(a), sig.params[i].clone());
                 let k = self.coerce(k, &have, &want);
@@ -4126,7 +4194,7 @@ impl Gen {
             "cloned" | "copied" if matches!(payload(&recv_ty).first(), Some(Ty::RefMut(t)) if self.kind(t) == Kind::Value) => {
                 return format!("{}.map {{ |x| x.v }}", atom(r));
             }
-            "get" | "get_mut" if !args.is_empty() && is_range(&self.ty(&args[0])) && sig.owner != "str" && sig.owner.starts_with("Vec") => {
+            "get" | "get_mut" if !args.is_empty() && cuts(&self.ty(&args[0])) && sig.owner != "str" && sig.owner.starts_with("Vec") => {
                 let k = self.slice_range(&args[0]);
                 return format!("{}.get_slice({}, {})", atom(r), strip_parens(&k), name == "get_mut");
             }
@@ -4205,9 +4273,19 @@ impl Gen {
                 let ht = self.ty(&args[0]);
                 return self.hash_into(r, &recv_ty, &h, &ht);
             }
+            "type_id" => {
+                // A bare `dyn Any` is a boxed one: the box has a type of its own.
+                let inside = matches!(self.own_ty(recv), Ty::Ref(_) | Ty::RefMut(_)) && rname.starts_with("dyn ");
+                return if inside { format!("{}.type_id", atom(r)) } else { format!("Rust::TypeId.new(\"{}\")", show(&recv_ty)) };
+            }
             "downcast_ref" | "is" | "downcast_mut" | "downcast" => {
-                let t = if name == "is" { self.turbofish(e) } else if name == "downcast" { payload(out)[0].clone() } else { strip_ref(&payload(out)[0]) };
-                return format!("{}.{}(\"{}\")", atom(r), if name == "is" { "is_type" } else { name }, show(&t));
+                let t = if name == "is" { self.turbofish(e) } else { payload(out)[0].clone() };
+                let t = match &t {
+                    Ty::Ref(x) | Ty::RefMut(x) if name != "is" && name != "downcast" => *x.clone(),
+                    _ => t,
+                };
+                let how = if name == "is" { "is_type" } else if name == "downcast_mut" && wants_ref { "downcast_mut_ref" } else { name };
+                return format!("{}.{}(\"{}\")", atom(r), how, show(&t));
             }
             "clear" | "truncate" | "retain" | "dedup" | "resize" if self.any_drop && self.needs_drop(&recv_ty) => {
                 let v = if name == "clear" { String::new() } else { String::from("") };

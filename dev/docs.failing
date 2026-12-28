@@ -1,4 +1,4 @@
-# 3115 of 3270 pass, 142 rejected, 13 wrong
+# 3139 of 3270 pass, 122 rejected, 9 wrong
 alloc/src/boxed.rs:522 reject: error: cannot find `Box::new_in`, or Verneuil has not learned it yet
 alloc/src/boxed.rs:755 reject: error: cannot find `Box::take`, or Verneuil has not learned it yet
 alloc/src/boxed.rs:788 reject: error: cannot find `Box::map`, or Verneuil has not learned it yet
@@ -52,15 +52,7 @@ alloc/src/vec/mod.rs:1256 reject: error: cannot find `Vec::new_in`, or Verneuil 
 alloc/src/vec/mod.rs:1305 reject: error: cannot find `Vec::new_in`, or Verneuil has not learned it yet
 core/src/alloc/mod.rs:62 reject: error: no method `deallocate` on `System`, or Verneuil has not learned it yet
 core/src/alloc/mod.rs:515 reject: error: a global allocator would have to see every allocation, but Ruby makes them its own way
-core/src/any.rs:27 reject: error: no method `type_id` on `&dyn Any`, or Verneuil has not learned it yet
-core/src/any.rs:127 reject: error: cannot find `TypeId::of`, or Verneuil has not learned it yet
-core/src/any.rs:245 wrong: exit 1: /core_any.rs_245.rb:5892:in 'Object#modify_if_u32': undefined method 'v=' for an instance of Integer (NoMethodError) | from /core_an
-core/src/any.rs:388 wrong: exit 1: /core_any.rs_388.rb:5892:in 'Object#modify_if_u32': undefined method 'v=' for an instance of Integer (NoMethodError) | from /core_an
-core/src/any.rs:522 wrong: exit 1: /core_any.rs_522.rb:5892:in 'Object#modify_if_u32': undefined method 'v=' for an instance of Integer (NoMethodError) | from /core_an
-core/src/any.rs:672 reject: error: cannot find `TypeId::of`, or Verneuil has not learned it yet
-core/src/any.rs:755 reject: error: cannot find `TypeId::of`, or Verneuil has not learned it yet
-core/src/any.rs:897 wrong: exit 101: thread 'main' panicked: | assertion `left == right` failed | left: "any" | right: "core::option::Option<alloc::string::String>"
-core/src/any.rs:932 reject: error: cannot find `type_name_of_val`, or Verneuil has not learned it yet
+core/src/any.rs:672 reject: error: Verneuil does not keep the lifetimes that tell such function types apart
 core/src/ffi/c_str.rs:42 reject: error: cannot find `CStr::from_ptr`, or Verneuil has not learned it yet
 core/src/ffi/c_str.rs:58 reject: error: no method `as_ptr` on `&CStr`, or Verneuil has not learned it yet
 core/src/ffi/c_str.rs:73 reject: error: cannot find `CStr::from_ptr`, or Verneuil has not learned it yet
@@ -106,22 +98,6 @@ core/src/pin.rs:2014 reject: error: no conversion from `Rc<ThreadWaker>` to `Wak
 core/src/primitive_docs.rs:212 reject: error: cannot implement a trait for `!`: it has no values, and Ruby has no class for that
 core/src/primitive_docs.rs:693 reject: error: no conversion from `(u32, u32, u32)` to `Array<u32, 3>`
 core/src/primitive_docs.rs:1110 reject: error: no conversion from `Array<u32, 3>` to `(u32, u32, u32)`
-core/src/range.rs:6 reject: error: cannot find `RangeToInclusive::from`, or Verneuil has not learned it yet
-core/src/range.rs:57 reject: error: cannot find `Range::from`, or Verneuil has not learned it yet
-core/src/range.rs:98 reject: error: cannot find `Range::from`, or Verneuil has not learned it yet
-core/src/range.rs:118 reject: error: cannot find `Range::from`, or Verneuil has not learned it yet
-core/src/range.rs:149 reject: error: cannot find `Range::from`, or Verneuil has not learned it yet
-core/src/range.rs:159 reject: error: cannot find `Range::from`, or Verneuil has not learned it yet
-core/src/range.rs:238 reject: error: cannot find `RangeInclusive::from`, or Verneuil has not learned it yet
-core/src/range.rs:276 reject: error: cannot find `RangeInclusive::from`, or Verneuil has not learned it yet
-core/src/range.rs:308 reject: error: cannot find `RangeInclusive::from`, or Verneuil has not learned it yet
-core/src/range.rs:318 reject: error: cannot find `RangeInclusive::from`, or Verneuil has not learned it yet
-core/src/range.rs:344 reject: error: cannot find `RangeInclusive::from`, or Verneuil has not learned it yet
-core/src/range.rs:416 reject: error: cannot find `RangeInclusive::from`, or Verneuil has not learned it yet
-core/src/range.rs:429 reject: error: cannot find `RangeInclusive::from`, or Verneuil has not learned it yet
-core/src/range.rs:475 reject: error: cannot find `RangeFrom::from`, or Verneuil has not learned it yet
-core/src/range.rs:512 reject: error: cannot find `RangeFrom::from`, or Verneuil has not learned it yet
-core/src/range.rs:532 reject: error: cannot find `RangeFrom::from`, or Verneuil has not learned it yet
 core/src/slice/mod.rs:4504 reject: error: no method `align_to` on `Array<u8, 7>`, or Verneuil has not learned it yet
 core/src/slice/mod.rs:4569 reject: error: no method `align_to_mut` on `Array<u8, 7>`, or Verneuil has not learned it yet
 core/src/slice/mod.rs:5255 reject: error: no method `element_offset` on `&[u32]`, or Verneuil has not learned it yet

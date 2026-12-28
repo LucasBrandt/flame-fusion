@@ -18,6 +18,7 @@ const FILES: &[(&str, &str)] = &[
     ("path", include_str!("std/path.rs")),
     ("process", include_str!("std/process.rs")),
     ("num", include_str!("std/num.rs")),
+    ("range", include_str!("std/range.rs")),
     ("sync", include_str!("std/sync.rs")),
     ("thread", include_str!("std/thread.rs")),
     ("time", include_str!("std/time.rs")),
