@@ -1609,10 +1609,15 @@ impl Gen {
     // ---- patterns ----
 
     fn needs_ref(&self, p: &Pat) -> bool {
-        if self.cx.ref_binds.get(&p.id) != Some(&RefKind::Mut) {
+        let by = self.cx.ref_binds.get(&p.id);
+        let t = self.cx.full(&self.cx.types[p.id]);
+        if let (Some(RefKind::Ref), Ty::Ref(x)) = (by, &t) {
+            return self.is_placed(x); // somebody asks where such a thing is
+        }
+        if by != Some(&RefKind::Mut) {
             return false;
         }
-        match self.cx.full(&self.cx.types[p.id]) {
+        match t {
             Ty::RefMut(t) => self.kind(&t) != Kind::InPlace,
             _ => false,
         }
