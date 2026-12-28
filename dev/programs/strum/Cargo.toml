@@ -1,0 +1,6 @@
+[package]
+name = "uses-strum"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+strum = { version = "0.27", features = ["derive"] }

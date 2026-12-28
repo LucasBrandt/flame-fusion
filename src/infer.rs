@@ -3500,6 +3500,12 @@ impl Cx {
                 self.types[e.id] = t.clone();
                 self.unify(want, &t);
             }
+            // Any iterator will do, but it has to be the same type in every branch.
+            ExprKind::If(_, _, _) | ExprKind::Match(_, _) if is_con(&self.shallow(want), "Iter") => {
+                let t = self.branches(e, None);
+                self.types[e.id] = t.clone();
+                self.unify(want, &t);
+            }
             ExprKind::If(_, _, _) | ExprKind::Match(_, _) => {
                 let t = self.branches(e, Some(want.clone()));
                 self.types[e.id] = t;

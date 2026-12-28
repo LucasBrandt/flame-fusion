@@ -1,0 +1,5 @@
+use async_trait::async_trait; use std::future::Future; use std::pin::pin; use std::task::{Context, Poll, Waker};
+fn run<F: Future>(f: F) -> F::Output { let mut f = pin!(f); let mut c = Context::from_waker(Waker::noop()); loop { if let Poll::Ready(x) = f.as_mut().poll(&mut c) { return x; } } }
+#[async_trait] trait Store: Send + Sync { async fn get(&self, k: &str) -> Option<String>; async fn put(&mut self, k: String, v: String); async fn both(&mut self, k: &str) -> String { self.put(k.to_string(), "d".into()).await; self.get(k).await.unwrap() + "!" } }
+struct M(Vec<(String, String)>); #[async_trait] impl Store for M { async fn get(&self, k: &str) -> Option<String> { self.0.iter().find(|(a, _)| a == k).map(|x| x.1.clone()) } async fn put(&mut self, k: String, v: String) { self.0.push((k, v)); } }
+fn main() { let mut b: Box<dyn Store> = Box::new(M(vec![])); run(async { b.put("a".into(), "1".into()).await; println!("{:?} {:?}", b.get("a").await, b.get("z").await); println!("{}", b.both("q").await); }); }
