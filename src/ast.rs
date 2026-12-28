@@ -337,7 +337,19 @@ pub fn forget_files() {
     FILES.lock().unwrap().clear();
 }
 
+// Where cargo would have started rustc; the names of files below it leave it out.
+pub static ROOT: Mutex<String> = Mutex::new(String::new());
+
+// The file as messages name it.
 pub fn file_of(line: usize) -> String {
+    let path = file_path(line);
+    match path.strip_prefix(ROOT.lock().unwrap().as_str()) {
+        Some(rest) => rest.to_string(),
+        None => path,
+    }
+}
+
+pub fn file_path(line: usize) -> String {
     let files = FILES.lock().unwrap();
     match files.get(line / LINES) {
         Some(f) => f.clone(),

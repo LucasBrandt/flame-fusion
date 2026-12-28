@@ -1,5 +1,6 @@
 use crate::ast::die;
-use crate::modules::group_end;
+use crate::expand::macro_attrs;
+use crate::modules::{group_end, item_at, visibility};
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum T {
@@ -36,6 +37,11 @@ pub struct Lexer {
     c_bytes: bool,
 }
 
+// Operators of more than one character.
+pub const JOINED: [&str; 24] = [
+    "..=", "...", "<<=", ">>=", "::", "->", "=>", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "^=", "|=", "&=", "<<", ">>", "..",
+];
+
 fn is_ident_start(c: char) -> bool {
     c.is_alphabetic() || c == '_'
 }
@@ -46,6 +52,11 @@ fn is_ident(c: char) -> bool {
 
 // `line` is the number of the first line, in the file that `ast::add_file` numbered.
 pub fn lex(src: &str, krate: usize, line: usize) -> Vec<Tok> {
+    lex_for(src, krate, line, false)
+}
+
+// The same for a crate that uses procedural macros, if `hosts`: they can tell more.
+pub fn lex_for(src: &str, krate: usize, line: usize, hosts: bool) -> Vec<Tok> {
     let mut lx = Lexer { src: src.chars().collect(), pos: 0, line, krate, toks: Vec::new(), c_bytes: false };
     if lx.peek(0) == '\u{feff}' {
         lx.pos = 1;
@@ -56,16 +67,39 @@ pub fn lex(src: &str, krate: usize, line: usize) -> Vec<Tok> {
         }
     }
     lx.run();
-    without_docs(lx.toks)
+    without_docs(lx.toks, hosts)
+}
+
+// `r"text"`, with as many hashes as it takes.
+fn raw_text(text: &str) -> String {
+    let mut most = 0;
+    let mut run = 0;
+    for c in text.chars() {
+        run = if c == '"' { 1 } else if c == '#' && run > 0 { run + 1 } else { 0 };
+        most = most.max(run);
+    }
+    let hashes = "#".repeat(most);
+    format!("r{}\"{}\"{}", hashes, text, hashes)
 }
 
 // Only macros can tell a doc comment from no comment, so it stays only in what a macro is given.
-fn without_docs(toks: Vec<Tok>) -> Vec<Tok> {
+fn without_docs(toks: Vec<Tok>, hosts: bool) -> Vec<Tok> {
     let mut out: Vec<Tok> = Vec::new();
     let mut i = 0;
     let mut macro_end = 0;
+    let mut attrs_end = 0;
     while i < toks.len() {
         let t = &toks[i];
+        if hosts && t.kind == T::Punct && t.text == "#" && i >= macro_end && i >= attrs_end {
+            let (end, asks) = macro_attrs(&toks, i);
+            attrs_end = end;
+            if asks {
+                macro_end = match item_at(&toks, visibility(&toks, end).1) {
+                    Some(it) => it.end,
+                    None => end,
+                };
+            }
+        }
         if t.suffix == "///" && t.kind == T::Punct && i >= macro_end {
             i = group_end(&toks, if toks[i + 1].text == "!" { i + 2 } else { i + 1 });
             continue;
@@ -108,8 +142,12 @@ impl Lexer {
                 }
                 let t = &mut self.toks[n];
                 t.col = from - bol + 1;
-                if t.kind == T::Str || t.kind == T::Char || self.src[from] == 'b' && t.kind == T::Int {
+                let odd = [T::Int, T::Float].contains(&t.kind) && (self.pos - from != t.text.len() + t.suffix.len() || self.src[from..self.pos].contains(&'E'));
+                if odd || t.kind == T::Str || t.kind == T::Char {
                     t.raw = self.src[from..self.pos].iter().collect();
+                }
+                for t in self.toks[n + 1..].iter_mut() {
+                    t.col = from - bol + 1; // the rest of a doc comment
                 }
                 end = self.pos;
             }
@@ -223,7 +261,8 @@ impl Lexer {
         self.push(T::Punct, "=".to_string());
         self.push(T::Str, text);
         let last = self.toks.len() - 1;
-        self.toks[last].raw = format!("{:?}", self.toks[last].text);
+        self.toks[last].raw = raw_text(&self.toks[last].text);
+        self.toks[last].suffix = "///".to_string();
         self.push(T::Punct, "]".to_string());
         self.line = after;
     }
@@ -434,9 +473,9 @@ impl Lexer {
         let three: String = vec![self.peek(0), self.peek(1), self.peek(2)].iter().collect();
         let two: String = vec![self.peek(0), self.peek(1)].iter().collect();
         let mut s = self.peek(0).to_string();
-        if ["..=", "...", "<<=", ">>="].contains(&three.as_str()) {
+        if JOINED.contains(&three.as_str()) {
             s = three;
-        } else if ["::", "->", "=>", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "^=", "|=", "&=", "<<", ">>", ".."].contains(&two.as_str()) {
+        } else if JOINED.contains(&two.as_str()) {
             s = two;
         }
         self.pos += s.len();

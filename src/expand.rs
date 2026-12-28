@@ -1,14 +1,16 @@
 // Reads a crate's source into one stream of tokens, ready to parse: pulls in the files its `mod`
 // items name, leaves out what a cfg turned off, and expands the macros that write items. What is
 // inside function bodies is left for the parser.
+use std::collections::HashSet;
 use std::rc::Rc;
 
-use crate::ast::{add_file, die, file_of};
-use crate::crates::Attrs;
-use crate::lexer::{lex, Tok, T};
-use crate::macros::punct;
+use crate::ast::{add_file, die, file_path};
+use crate::crates::{Attr, Attrs};
+use crate::bridge::{Call, Export, ProcKind};
+use crate::lexer::{lex_for, Tok, T};
+use crate::macros::{punct, settle, EXACT};
 use crate::modules::{group_end, item_at, visibility};
-use crate::parser::{parent_dir, Parser};
+use crate::parser::{parent_dir, Parser, DERIVES};
 
 // Where a module's children live, and what a #[path] on them is relative to.
 #[derive(Clone)]
@@ -27,7 +29,371 @@ fn word(s: &str, line: usize) -> Tok {
     t
 }
 
+// Attributes the compiler knows itself. No macro can take these names.
+const BUILTIN: [&str; 53] = [
+    "allow", "automatically_derived", "bench", "cfg", "cfg_attr", "cold", "crate_name", "crate_type", "debugger_visualizer", "default", "deny", "deprecated",
+    "derive", "doc", "expect", "export_name", "feature", "forbid", "global_allocator", "ignore", "inline", "instruction_set", "link", "link_name",
+    "link_ordinal", "link_section", "macro_export", "macro_use", "must_use", "naked", "no_builtins", "no_core", "no_implicit_prelude", "no_main", "no_mangle",
+    "no_std", "non_exhaustive", "panic_handler", "path", "proc_macro", "proc_macro_attribute", "proc_macro_derive", "recursion_limit", "repr", "rb", "should_panic",
+    "target_feature", "test", "track_caller", "type_length_limit", "used", "warn", "windows_subsystem",
+];
+
+// The tools rustc lets annotate code: `#[rustfmt::skip]`.
+fn tool(name: &str) -> bool {
+    ["rustfmt::", "clippy::", "diagnostic::", "miri::", "rust_analyzer::"].iter().any(|t| name.starts_with(t))
+}
+
+// Where the attributes from `i` on end, and whether any of them could be a procedural macro.
+pub fn macro_attrs(toks: &Vec<Tok>, i: usize) -> (usize, bool) {
+    let mut i = i;
+    let mut asks = false;
+    while is(toks, i, "#") && i + 1 < toks.len() {
+        let open = if is(toks, i + 1, "!") { i + 2 } else { i + 1 };
+        let end = group_end(toks, open);
+        let name = toks[open + 1].text.as_str();
+        asks = asks || match name {
+            "derive" | "cfg_attr" => toks[open + 2..end].iter().any(|t| t.kind == T::Ident && !DERIVES.contains(&t.text.as_str())),
+            _ => !BUILTIN.contains(&name),
+        };
+        i = end;
+    }
+    (i, asks)
+}
+
+// What an item's attributes came to.
+enum Ran {
+    Nothing,
+    Later, // some macro is not known yet
+    Made(Vec<Tok>, usize), // tokens to put in its place, and where it ended
+}
+
+// An attribute as it could have been written.
+fn written(a: &Attr, line: usize, out: &mut Vec<Tok>) {
+    let mut hash = punct("#", line);
+    hash.gap = false;
+    let mut open = punct("[", line);
+    open.gap = false;
+    out.extend([hash, open]);
+    out.extend(a.path.iter().cloned());
+    out.extend(a.args.iter().cloned());
+    out.push(punct("]", line));
+}
+
+fn strip_brackets(args: &Vec<Tok>) -> Vec<Tok> {
+    if args.len() > 2 { args[1..args.len() - 1].to_vec() } else { Vec::new() }
+}
+
+// A type as a derive macro gets to see it: without what a cfg turned off.
+fn configured(toks: &Vec<Tok>, cfgs: &HashSet<String>) -> Vec<Tok> {
+    if !toks.iter().any(|t| t.kind == T::Ident && (t.text == "cfg" || t.text == "cfg_attr")) {
+        return toks.clone();
+    }
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < toks.len() {
+        if !is(toks, i, "#") || !is(toks, i + 1, "[") {
+            out.push(toks[i].clone());
+            i += 1;
+            continue;
+        }
+        let mut attrs = Attrs::default();
+        let start = i;
+        i = attrs.read(toks, start, cfgs);
+        if attrs.off {
+            let mut angles = 0;
+            while i < toks.len() && !is(toks, i, ")") && !is(toks, i, "}") {
+                if is(toks, i, ",") && angles <= 0 {
+                    i += 1;
+                    break;
+                }
+                angles += match toks[i].text.as_str() {
+                    "<" => 1,
+                    ">" => -1,
+                    ">>" => -2,
+                    _ => 0,
+                };
+                i = if is(toks, i, "(") || is(toks, i, "[") || is(toks, i, "{") { group_end(toks, i) } else { i + 1 };
+            }
+            continue;
+        }
+        // A cfg that holds stays where it is.
+        let mut k = start;
+        while k < i {
+            let end = group_end(toks, k + 1);
+            if is(toks, k + 2, "cfg_attr") {
+                let mut some = Attrs::default();
+                some.read(&toks[k..end].to_vec(), 0, cfgs);
+                for a in &some.list {
+                    written(a, toks[k].line, &mut out);
+                }
+            } else {
+                out.extend(toks[k..end].iter().cloned());
+            }
+            k = end;
+        }
+    }
+    out
+}
+
 impl Parser {
+    // Has a procedural macro do its work. The call is `self.call`.
+    pub fn run_proc(&mut self, id: usize, args: Option<Vec<Tok>>, input: Vec<Tok>) -> Vec<Tok> {
+        let def = Rc::clone(&self.macro_list[id]);
+        let proc = def.proc.as_ref().unwrap();
+        self.marks += 1;
+        let user = self.mods.krate;
+        let call = Call {
+            krate: def.krate,
+            program: &self.mods.crates[def.krate].path,
+            index: proc.index,
+            kind: proc.kind,
+            at: self.call.clone(),
+            mark: self.marks,
+            user,
+            env: &self.mods.crates[user].env,
+        };
+        self.bridge.call(call, args, input)
+    }
+
+    // The procedural macro a path of tokens names, if it is one of this kind.
+    fn proc_named(&self, path: &Vec<Tok>, kind: ProcKind) -> Option<usize> {
+        let mut segs: Vec<String> = path.iter().filter(|t| t.kind == T::Ident).map(|t| t.text.clone()).collect();
+        if !path.is_empty() && path[0].text == "::" {
+            segs.insert(0, "::".to_string());
+        }
+        if segs.is_empty() {
+            return None;
+        }
+        let id = self.find_macro(&segs)?;
+        if self.macro_list[id].proc.as_ref().is_some_and(|p| p.kind == kind) { Some(id) } else { None }
+    }
+
+    // The body of a macro_rules! rule, with every `$` marked that a procedural macro will see.
+    pub fn tag_exact(&self, body: &Vec<Tok>) -> Vec<Tok> {
+        let mut out = body.clone();
+        let mut i = 0;
+        while i < body.len() {
+            let mut end = i;
+            if is(body, i, "!") && i + 1 < body.len() {
+                let mut from = i;
+                while from > 0 && (body[from - 1].kind == T::Ident || is(body, from - 1, "::")) {
+                    from -= 1;
+                }
+                if self.proc_named(&body[from..i].to_vec(), ProcKind::Bang).is_some() {
+                    end = group_end(body, i + 1);
+                }
+            } else if is(body, i, "#") && is(body, i + 1, "[") {
+                let (past, asks) = macro_attrs(body, i);
+                if asks && self.any_proc(&body[i..past].to_vec()) {
+                    end = self.item_end(body, past);
+                }
+                end = end.max(past);
+            }
+            for t in out[i..end].iter_mut().filter(|t| t.kind == T::Punct && t.text == "$") {
+                t.suffix = EXACT.to_string();
+            }
+            i = end.max(i + 1);
+        }
+        out
+    }
+
+    // Is there a procedural macro among these attributes?
+    fn any_proc(&self, toks: &Vec<Tok>) -> bool {
+        let mut i = 0;
+        while i + 2 < toks.len() {
+            let end = group_end(toks, i + 1);
+            let inside = toks[i + 2..end - 1].to_vec();
+            if is(&inside, 0, "derive") {
+                let args = strip_brackets(&inside[1..].to_vec());
+                if args.split(|t| t.text == ",").any(|p| self.proc_named(&p.to_vec(), ProcKind::Derive).is_some()) {
+                    return true;
+                }
+            }
+            let path: Vec<Tok> = inside.iter().take_while(|t| t.kind == T::Ident || t.text == "::").cloned().collect();
+            if self.proc_named(&path, ProcKind::Attribute).is_some() {
+                return true;
+            }
+            i = end;
+        }
+        false
+    }
+
+    // Runs the first procedural macro among the attributes at `at`.
+    fn run_attributes(&mut self, toks: &Vec<Tok>, at: usize) -> Ran {
+        let (start, asks) = macro_attrs(toks, at);
+        let test = (at..start).any(|i| is(toks, i, "test"));
+        if !asks && !test {
+            return Ran::Nothing;
+        }
+        let cfgs = self.mods.crates[self.mods.krate].cfgs.clone();
+        let mut attrs = Attrs::default();
+        attrs.read(toks, at, &cfgs);
+        if attrs.off {
+            return Ran::Nothing;
+        }
+        let line = if start < toks.len() { toks[start].line } else { return Ran::Nothing };
+        let end = self.item_end(toks, start);
+        let mut later = false;
+        for (k, a) in attrs.list.iter().enumerate() {
+            if a.name == "derive" {
+                match self.run_derives(&attrs.list, k, &toks[start..end].to_vec(), line) {
+                    Ran::Nothing => continue,
+                    Ran::Later => return Ran::Later,
+                    Ran::Made(made, _) => return Ran::Made(made, end),
+                }
+            }
+            if a.name != "test" && BUILTIN.contains(&a.name.as_str()) || tool(&a.name) || self.helpers.contains(&a.name) {
+                continue;
+            }
+            let Some(id) = self.proc_named(&a.path, ProcKind::Attribute) else {
+                later = later || a.name != "test";
+                continue;
+            };
+            let mut rest = Vec::new();
+            for (n, other) in attrs.list.iter().enumerate() {
+                if n != k {
+                    written(other, line, &mut rest);
+                }
+            }
+            rest.extend(toks[start..end].iter().cloned());
+            self.call = a.path[a.path.len() - 1].clone();
+            if !a.args.is_empty() && a.args[0].text == "=" {
+                die(self.call.line, "key-value macro attributes are not supported");
+            }
+            return Ran::Made(self.run_proc(id, Some(strip_brackets(&a.args)), rest), end);
+        }
+        if later { Ran::Later } else { Ran::Nothing }
+    }
+
+    // Runs the procedural macros in the `#[derive(..)]` that is attribute `k`, and leaves the others.
+    fn run_derives(&mut self, list: &Vec<Attr>, k: usize, item: &Vec<Tok>, line: usize) -> Ran {
+        let mut kept: Vec<Tok> = Vec::new();
+        let mut found = Vec::new();
+        for path in strip_brackets(&list[k].args).split(|t| t.text == ",") {
+            let path = path.to_vec();
+            if path.is_empty() {
+                continue;
+            }
+            let last = path[path.len() - 1].clone();
+            if let Some(id) = self.proc_named(&path, ProcKind::Derive) {
+                found.push((id, last));
+            } else if DERIVES.contains(&last.text.as_str()) {
+                kept.extend(path);
+                kept.push(punct(",", line));
+            } else {
+                let name: String = path.iter().map(|t| t.text.as_str()).collect();
+                self.unresolved.push((format!("derive macro `{}`", name), last.line));
+                return Ran::Later;
+            }
+        }
+        if found.is_empty() {
+            return Ran::Nothing;
+        }
+        let cfgs = self.mods.crates[self.mods.krate].cfgs.clone();
+        let mut input = Vec::new();
+        for (n, a) in list.iter().enumerate() {
+            if n != k {
+                written(a, line, &mut input);
+            }
+        }
+        input.extend(configured(item, &cfgs));
+        let mut out = Vec::new();
+        if !kept.is_empty() {
+            out.extend([punct("#", line), punct("[", line), word("derive", line), punct("(", line)]);
+            out.extend(kept);
+            out.extend([punct(")", line), punct("]", line)]);
+        }
+        for a in list.iter().enumerate().filter(|(n, _)| *n != k).map(|x| x.1) {
+            written(a, line, &mut out);
+        }
+        out.extend(item.iter().cloned());
+        out = settle(&out);
+        for (id, name) in found {
+            let helpers = self.macro_list[id].proc.as_ref().unwrap().helpers.clone();
+            self.helpers.extend(helpers);
+            self.call = name;
+            out.extend(self.run_proc(id, None, input.clone()));
+        }
+        Ran::Made(out, 0)
+    }
+
+    // The end of the item, macro call or statement that starts at `at`, past its attributes.
+    fn item_end(&self, toks: &Vec<Tok>, at: usize) -> usize {
+        let at = visibility(toks, at).1;
+        if let Some(it) = item_at(toks, at) {
+            return it.end;
+        }
+        let mut i = at;
+        while i < toks.len() && !is(toks, i, ";") && !is(toks, i, "}") {
+            let brace = is(toks, i, "{");
+            i = if brace || is(toks, i, "(") || is(toks, i, "[") { group_end(toks, i) } else { i + 1 };
+            if brace {
+                return i;
+            }
+        }
+        if is(toks, i, ";") { i + 1 } else { i }
+    }
+
+    // Runs the attributes on the items of a block, or of the part of it that ends at `end`.
+    pub fn block_attributes(&mut self, outer: usize, end: usize) {
+        let mut end = end;
+        let mut i = self.pos;
+        let mut start = true;
+        while i < end {
+            if start && is(&self.toks, i, "#") {
+                let toks = std::mem::take(&mut self.toks);
+                let ran = self.run_attributes(&toks, i);
+                self.toks = toks;
+                if let Ran::Made(made, stop) = ran {
+                    let n = made.len();
+                    self.toks.splice(i..stop, made);
+                    end = end + n + i - stop;
+                    self.scan_expansion(outer, end);
+                    continue;
+                }
+                i = macro_attrs(&self.toks, i).0;
+            }
+            if i < end && start {
+                if let Some(it) = item_at(&self.toks, visibility(&self.toks, i).1) {
+                    i = it.end;
+                    continue;
+                }
+            }
+            start = is(&self.toks, i, ";") || is(&self.toks, i, "{");
+            let group = is(&self.toks, i, "(") || is(&self.toks, i, "[") || is(&self.toks, i, "{");
+            i = if group { group_end(&self.toks, i) } else { i + 1 };
+        }
+    }
+
+    // On an item of an impl or a trait: runs the first macro among its attributes, if there is one.
+    pub fn assoc_attributes(&mut self) -> bool {
+        let toks = std::mem::take(&mut self.toks);
+        let ran = self.run_attributes(&toks, self.pos);
+        self.toks = toks;
+        if let Ran::Made(made, end) = ran {
+            self.toks.splice(self.pos..end, made);
+            return true;
+        }
+        false
+    }
+
+    // Notes a macro that a macro crate defines.
+    fn export(&mut self, attrs: &Attrs, function: &str) {
+        let mut e = Export { kind: ProcKind::Bang, name: function.to_string(), function: function.to_string(), helpers: Vec::new() };
+        if attrs.has("proc_macro_attribute") {
+            e.kind = ProcKind::Attribute;
+        } else if let Some(a) = attrs.get("proc_macro_derive") {
+            // `(Name, attributes(a, b))`
+            let words: Vec<&Tok> = a.args.iter().filter(|t| t.kind == T::Ident).collect();
+            e.kind = ProcKind::Derive;
+            e.name = words[0].text.clone();
+            e.helpers = words.iter().skip(2).map(|t| t.text.clone()).collect();
+        } else if !attrs.has("proc_macro") {
+            return;
+        }
+        self.exports.push(e);
+    }
+
     fn read_source(&mut self, path: &str) -> Vec<Tok> {
         let text = match std::fs::read_to_string(path) {
             Ok(s) => s,
@@ -37,7 +403,7 @@ impl Parser {
             }
         };
         let base = add_file(path);
-        let mut toks = lex(&text, self.mods.krate, base + 1);
+        let mut toks = lex_for(&text, self.mods.krate, base + 1, self.mods.crates[self.mods.krate].hosts);
         toks.pop();
         let deps = self.mods.crates[self.mods.krate].deps.clone();
         for t in &toks {
@@ -66,17 +432,23 @@ impl Parser {
             self.unresolved = Vec::new();
             self.macros.clear();
             self.macro_log.clear();
+            if k == self.mods.main {
+                self.exports.clear();
+            }
+            self.waiting = 0;
             let mut out = Vec::new();
             self.walk(&toks, &place, &mut out);
             toks = out;
-            if self.unresolved.is_empty() {
+            let left = self.unresolved.len() + self.waiting;
+            if left == 0 || (left == stuck && self.unresolved.is_empty()) {
                 break;
             }
-            if self.unresolved.len() == stuck {
+            if left == stuck {
                 let (name, line) = self.unresolved[0].clone();
-                die(line, &format!("cannot find macro `{}!`, or Verneuil has not learned it yet", name));
+                let excuse = if name.starts_with("derive") { "" } else { ", or Verneuil has not learned it yet" };
+                die(line, &format!("cannot find {} in this scope{}", name, excuse));
             }
-            stuck = self.unresolved.len();
+            stuck = left;
         }
         toks.push(Tok { kind: T::Eof, text: String::new(), line: 0, krate: k, gap: true, ..Tok::default() });
         toks
@@ -105,7 +477,19 @@ impl Parser {
             }
             i = end;
         }
+        let hosts = self.mods.crates[self.mods.krate].hosts;
         while i < toks.len() {
+            if hosts && is(toks, i, "#") {
+                match self.run_attributes(toks, i) {
+                    Ran::Made(made, end) => {
+                        self.walk(&made, place, out);
+                        i = end;
+                        continue;
+                    }
+                    Ran::Later => self.waiting += 1,
+                    Ran::Nothing => {}
+                }
+            }
             let mut attrs = Attrs::default();
             let start = attrs.read(toks, i, &self.mods.crates[self.mods.krate].cfgs);
             let (vis, at) = visibility(toks, start);
@@ -126,11 +510,7 @@ impl Parser {
             }
             let begin = out.len();
             for a in &attrs.list {
-                out.push(punct("#", line));
-                out.push(punct("[", line));
-                out.push(word(&a.name, line));
-                out.extend(a.args.iter().cloned());
-                out.push(punct("]", line));
+                written(a, line, out);
             }
             out.extend(toks[start..at].iter().cloned());
             match it.kind.as_str() {
@@ -190,6 +570,10 @@ impl Parser {
                         self.use_macros(&toks[it.name].text);
                     }
                 }
+                "fn" if self.mods.krate == self.mods.main && self.mods.crates[self.mods.krate].proc_macro => {
+                    let name = toks[it.name].text.clone();
+                    self.export(&attrs, &name);
+                }
                 "use" => {
                     self.mods.scan_use(toks, it.name, self.cur, &Vec::new(), vis);
                     // `pub(crate) use name;` lifts a macro out of textual scope.
@@ -234,6 +618,7 @@ impl Parser {
         let input = toks[i + 2..close - 1].to_vec();
         let name = segs[segs.len() - 1].clone();
         if let Some(id) = self.find_macro(&segs) {
+            self.call = toks[i - 1].clone();
             let made = self.expansion(id, input, line);
             self.walk(&made, place, out);
             return end;
@@ -254,7 +639,7 @@ impl Parser {
                 self.walk(&body, place, out);
             }
             _ => {
-                self.unresolved.push((name, line));
+                self.unresolved.push((format!("macro `{}!`", name), line));
                 out.extend(toks[at..end].iter().cloned());
             }
         }
@@ -264,7 +649,7 @@ impl Parser {
     // The tokens of the file `include!(..)` names.
     pub fn included(&mut self, name: Vec<Tok>, line: usize) -> Vec<Tok> {
         let path = self.const_text(&name, line);
-        let path = if path.starts_with('/') { path } else { format!("{}/{}", parent_dir(&file_of(line)), path) };
+        let path = if path.starts_with('/') { path } else { format!("{}/{}", parent_dir(&file_path(line)), path) };
         self.read_source(&path)
     }
 

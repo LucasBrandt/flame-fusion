@@ -20,8 +20,10 @@ bin/verneuil-cargo test path/to/package
 ```
 
 This reads `Cargo.toml` and `Cargo.lock`, and downloads what is missing into `~/.cache/verneuil`,
-checked against the index. Nothing downloaded is executed, except build scripts if you pass
-`--build-scripts`. Procedural macros do not work yet.
+checked against the index. Nothing downloaded is executed while compiling, except build scripts if
+you pass `--build-scripts`, and those and procedural macros if you pass `--build-code`. Procedural
+macros that come with your program, and use nothing from crates.io, need no permission. Macro crates
+are compiled to Ruby like everything else, once, and kept in `~/.cache/verneuil`.
 
 ## What it looks like
 
@@ -73,7 +75,7 @@ you get Ruby. It assumes edition 2021.
 
 These are compile errors:
 
-- inline assembly, unions, procedural macros, and crates from crates.io
+- inline assembly
 - `transmute` on anything but numbers, and `size_of` for types whose layout rustc optimises
 - standard library items that neither `std.rsi` nor `src/std/` has
 

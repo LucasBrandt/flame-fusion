@@ -3,6 +3,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::ast::die;
+use crate::bridge::ProcKind;
 use crate::lexer::{Tok, T};
 use crate::modules::{group_end, item_at, visibility};
 use crate::parser::Parser;
@@ -19,13 +20,22 @@ pub struct MacroDef {
     pub rules: Vec<Rule>,
     pub krate: usize, // what `$crate` means
     pub local: bool,  // local_inner_macros: the macros it calls are its own crate's
+    pub proc: Option<Proc>,
+}
+
+// A procedural macro: the one `krate`'s program calls number `index`.
+#[derive(Clone, Debug)]
+pub struct Proc {
+    pub index: usize,
+    pub kind: ProcKind,
+    pub helpers: Vec<String>,
 }
 
 type Vars = HashMap<String, Bound>;
 
 #[derive(Clone, Debug)]
 enum Bound {
-    One(Rc<Vec<Tok>>, Whole),
+    One(Rc<Vec<Tok>>, Whole, bool), // the last says: another operator came right after it
     Many(Rc<Vec<Vars>>),
 }
 
@@ -35,6 +45,7 @@ enum Whole {
     No,
     Expr,
     Type,
+    Single, // one token tree that is not even a group to a procedural macro
 }
 
 struct Match {
@@ -106,7 +117,7 @@ impl Parser {
         }
         self.pos = end;
         self.eat(";");
-        self.macro_list.push(Rc::new(MacroDef { name: name.clone(), rules, krate, local: false }));
+        self.macro_list.push(Rc::new(MacroDef { name: name.clone(), rules, krate, local: false, proc: None }));
         self.set_macro(&name, self.macro_list.len() - 1);
         name
     }
@@ -171,7 +182,7 @@ impl Parser {
             return false;
         }
         let line = self.line();
-        self.call_col = self.toks[self.pos - 2].col;
+        self.call = self.toks[self.pos - 2].clone();
         let end = group_end(&self.toks, self.pos);
         let input = self.toks[self.pos + 1..end - 1].to_vec();
         let mut out = self.expansion(id, input, line);
@@ -195,8 +206,15 @@ impl Parser {
         if self.marks > 200000 {
             die(line, &format!("`{}!` expands forever", def.name));
         }
+        if def.proc.is_some() {
+            return self.run_proc(id, None, input);
+        }
         let mark = self.marks;
         let mut toks = input;
+        for t in toks.iter_mut().filter(|t| t.kind == T::Str && t.suffix == "///") {
+            t.suffix.clear(); // no longer a comment
+        }
+        let hosts = self.mods.crates[def.krate].hosts;
         toks.push(Tok { kind: T::Eof, text: String::new(), line, krate: 0, gap: true, ..Tok::default() });
         // Fragments are measured by parsing them, which must leave no trace.
         let outer = std::mem::replace(&mut self.toks, toks);
@@ -207,8 +225,9 @@ impl Parser {
             if let Some(m) = self.match_seq(&r.pattern, 0) {
                 if m.end + 1 == self.toks.len() {
                     let mut made = Vec::new();
-                    let from = Origin { mark, line, col: self.call_col, krate: def.krate, local: def.local };
-                    transcribe(&r.body, &m.vars, &from, &mut made);
+                    let from = Origin { mark, line, col: self.call.col, krate: def.krate, local: def.local };
+                    let body = if hosts { self.tag_exact(&r.body) } else { r.body.clone() };
+                    transcribe(&body, &m.vars, &from, &mut made);
                     out = Some(made);
                     break;
                 }
@@ -277,13 +296,15 @@ impl Parser {
                 let whole = match kind.as_str() {
                     "expr" if end - at > 1 => Whole::Expr,
                     "ty" => Whole::Type,
+                    "ident" | "tt" => Whole::Single,
                     _ => Whole::No,
                 };
                 let mut toks = self.toks[at..end].to_vec();
+                let tight = end > at && !self.toks[end - 1].gap && joins(&self.toks[end]);
                 if let (Some(t), false) = (toks.last_mut(), ["tt", "ident", "lifetime"].contains(&kind.as_str())) {
                     t.gap = true;
                 }
-                vars.insert(pat[i + 1].text.clone(), Bound::One(Rc::new(toks), whole));
+                vars.insert(pat[i + 1].text.clone(), Bound::One(Rc::new(toks), whole, tight));
                 at = end;
                 i += 4;
                 continue;
@@ -315,6 +336,7 @@ impl Parser {
         let mut second = self.toks[at].clone();
         second.text = second.text[n..].to_string();
         self.toks[at].text.truncate(n);
+        self.toks[at].gap = false;
         self.toks.insert(at + 1, second);
     }
 
@@ -430,6 +452,39 @@ pub fn hidden(s: &str, line: usize) -> Tok {
     t
 }
 
+// The suffix of brackets that only procedural macros get to see, and of a `$` whose fragment has them.
+pub const EXACT: &str = "~0";
+
+fn shown_only(s: &str, line: usize) -> Tok {
+    let mut t = punct(s, line);
+    t.suffix = EXACT.to_string();
+    t
+}
+
+// Can it be the second half of an operator? Whatever comes before it is `Joint` then.
+pub fn joins(t: &Tok) -> bool {
+    t.kind == T::Punct && !["(", ")", "[", "]", "{", "}"].contains(&t.text.as_str())
+}
+
+pub fn is_hidden(t: &Tok) -> bool {
+    t.kind == T::Punct && t.suffix.starts_with('~')
+}
+
+// Takes out hidden brackets that the parser has no use for: those, and any around a single token.
+pub fn settle(toks: &[Tok]) -> Vec<Tok> {
+    let mut out: Vec<Tok> = Vec::new();
+    for t in toks.iter().filter(|t| t.suffix != EXACT) {
+        let n = out.len();
+        let lone = is_hidden(t) && t.text == ")" && n > 1 && is_hidden(&out[n - 2]) && out[n - 2].text == "(";
+        if lone && !(out[n - 1].kind == T::Punct && [")", "]", "}"].contains(&out[n - 1].text.as_str())) {
+            out.remove(n - 2);
+        } else {
+            out.push(t.clone());
+        }
+    }
+    out
+}
+
 fn names_in(pat: &Vec<Tok>) -> Vec<String> {
     let mut out = Vec::new();
     for i in 0..pat.len() {
@@ -496,19 +551,29 @@ fn transcribe(body: &Vec<Tok>, vars: &Vars, from: &Origin, out: &mut Vec<Tok>) {
                 i = next;
                 continue;
             }
-            if let Some(Bound::One(toks, whole)) = vars.get(&n.text) {
-                let whole = match whole {
+            if let Some(Bound::One(toks, fragment, tight)) = vars.get(&n.text) {
+                let whole = match fragment {
                     // `$t::new()` is `<Vec<u8>>::new()`, and in `x as $t << 1` nothing can join the type.
                     Whole::Type if i + 2 < body.len() && (toks.len() > 1 && is(&body[i + 2], "::") || is(&body[i + 2], "<") || is(&body[i + 2], "<<")) => Some(("<", ">")),
                     Whole::Expr => Some(("(", ")")),
                     _ => None,
                 };
+                // A procedural macro gets to see every fragment as a group.
+                let shown = t.suffix == EXACT && *fragment != Whole::Single && whole != Some(("(", ")"));
+                if shown {
+                    out.push(shown_only("(", from.line));
+                }
                 if let Some((open, _)) = whole {
                     out.push(hidden(open, from.line));
                 }
                 out.extend(toks.iter().cloned());
                 if let Some((_, close)) = whole {
                     out.push(hidden(close, from.line));
+                }
+                if shown {
+                    let n = out.len() - 1;
+                    out[n].gap = out[n].gap && !tight;
+                    out.push(shown_only(")", from.line));
                 }
                 i += 2;
                 continue;

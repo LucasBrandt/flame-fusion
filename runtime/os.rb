@@ -232,6 +232,23 @@ module Rust
 
     def let_go(io) = (io.turn.leave; nil)
 
+    # A macro's own output must not get between its answers, so that goes elsewhere.
+    def macro_open
+      @from, @to = $stdin.dup, $stdout.dup
+      @from.set_encoding("UTF-8")
+      $stdin.reopen(File::NULL)
+      $stdout.reopen($stderr)
+    end
+
+    def macro_line = @from.gets(chomp: true) || +""
+
+    def macro_say(s)
+      @to.puts(s)
+      @to.flush
+    end
+
+    def macro_env(name, value) = ENV[name] = value
+
     def write_text(io, s) = try { io.print(s); nil }
     def write_bytes(io, b) = try { io.write(b.to_a.pack("C*")); nil }
     def flush(io) = try { io.flush; nil }

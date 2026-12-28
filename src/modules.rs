@@ -28,6 +28,7 @@ pub struct Module {
     pub children: HashMap<String, usize>,
     pub vis: HashMap<String, usize>, // of items and children
     pub macros: HashMap<String, usize>,
+    pub macro_uses: HashMap<String, Import>, // imports from macro crates, which can share a name with a trait
     pub exports: HashSet<String>, // macros other crates can see
 }
 
@@ -422,7 +423,11 @@ impl Modules {
             // Nobody can say this name, but a trait imported this way still counts.
             name = format!("_ {}", path.join("::"));
         }
-        self.list[m].uses.insert(name, Import { path, vis });
+        // A macro crate has nothing but macros.
+        let head = if path[0] == "::" { path.get(1) } else { path.first() };
+        let from_macros = head.and_then(|h| self.crates[self.krate].deps.get(h)).is_some_and(|d| self.crates[*d].proc_macro);
+        let list = if from_macros { &mut self.list[m].macro_uses } else { &mut self.list[m].uses };
+        list.insert(name, Import { path, vis });
         i
     }
 
@@ -485,6 +490,12 @@ impl Modules {
         if let Some(d) = krate.deps.get(&segs[0]) {
             let root = self.crates[*d].root;
             return if segs.len() == 1 { Some(Found::Module(root)) } else { self.find(root, &segs[1..], as_mod, seen) };
+        }
+        if segs[0] == "proc_macro" {
+            // `proc_macro::Span` is `std::proc_macro::Span` in here.
+            let mut inside = vec!["std".to_string()];
+            inside.extend(segs.to_vec());
+            return self.external(m, &inside, as_mod, seen);
         }
         if !["std", "core", "alloc"].contains(&segs[0].as_str()) {
             return None;
@@ -678,7 +689,7 @@ impl Modules {
         if let Some(k) = module.macros.get(name) {
             return Some(*k);
         }
-        if let Some(u) = module.uses.get(name) {
+        for u in [module.macro_uses.get(name), module.uses.get(name)].into_iter().flatten() {
             let last = &u.path[u.path.len() - 1];
             if u.path.len() > 1 {
                 if let Some(at) = self.module(m, &u.path[..u.path.len() - 1].to_vec()) {

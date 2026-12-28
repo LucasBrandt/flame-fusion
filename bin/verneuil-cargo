@@ -6,8 +6,9 @@
 # hands the compiler a plan. Needs only Ruby.
 #
 # What it downloads is data: checked against the index's sha256, unpacked by a reader that writes
-# plain files below one directory and nothing else, and never run. The one exception is a build
-# script, and only if you say --build-scripts.
+# plain files below one directory and nothing else, and never run while compiling. The exceptions
+# are build scripts, and only if you say --build-scripts, and macro crates that come from crates.io or
+# use something that does, and only if you say --build-code, which allows both.
 require "digest"
 require "fileutils"
 require "json"
@@ -30,6 +31,8 @@ USAGE = <<~TEXT
     --bin NAME, --example NAME, --lib, --test NAME
     --features A,B          --all-features, --no-default-features
     --build-scripts         allow build.rs of this package and its dependencies to run
+    --build-code            allow that, and procedural macros from crates.io, which are
+                            programs that run while yours is compiled, too
     --offline               never touch the network
     --unchecked, --keep-going   passed on to verneuil
 TEXT
@@ -699,6 +702,7 @@ class Plan
     @root = choose_member(dir)
     @graphs = {}
     @built = {}
+    @programs = {}
   end
 
   def home = root.workspace ? root.workspace["dir"] : root.dir
@@ -767,6 +771,7 @@ class Plan
     saved = [@out, @index]
     @out, @index = Cfg.host.map { |c| "cfg #{c}" }, {}
     @out << "cfg debug_assertions" if debug
+    @out << "root #{home}"
     yield
     @out
   ensure
@@ -781,7 +786,58 @@ class Plan
     end
   end
 
-  def add_lib(p) = @index[p.id] ||= add(p, p.lib, links(p, [:normal]))
+  def add_lib(p) = @index[p.id] ||= p.lib.proc_macro ? add_macros(p) : add(p, p.lib, links(p, [:normal]))
+
+  # A macro crate goes into the plan as the program it was compiled to.
+  def add_macros(p)
+    @programs[p.id] ||= begin
+      { path: macro_program(p) }
+    rescue Stop => e
+      { path: p.lib.path, blocked: e.message }
+    end
+    n = @out.count { |l| l.start_with?("crate ") }
+    @out << "crate #{p.lib.name.tr("-", "_")} #{p.lib.edition} #{@programs[p.id][:path]}" << "proc-macro"
+    @out << "blocked #{@programs[p.id][:blocked].gsub("\n", "\\n")}" if @programs[p.id][:blocked]
+    n
+  end
+
+  # Compiles a macro crate, unless the same sources have been through the same compiler before.
+  def macro_program(p)
+    from = downloaded(p)
+    unless from.empty? || @opts[:build_code]
+      what = p.from_registry ? "comes from crates.io" : "uses code from crates.io (#{from.map(&:id).join(", ")})"
+      stop "#{p.id} has procedural macros, which are programs that run on this computer while yours is compiled, and it #{what}:\n  #{p.dir}\nLook at it, then allow it with --build-code."
+    end
+    text = fresh(true) { add(p, p.lib, links(p, [:normal])) }.join("\n") + "\n"
+    sum = Digest::SHA256.new
+    sum << Digest::SHA256.file(compiler.last).digest << text
+    dirs = [p, *closure(p)].uniq.flat_map { |x| [x.from_registry ? nil : x.dir, script_output(x)[:env]["OUT_DIR"]] }.compact
+    dirs.each { |d| sources(d).each { |f| sum << f << "\0" << File.binread(f) << "\0" } }
+    base = File.join(Registry.cache, "macros", "#{p.name}-#{p.version}-#{sum.hexdigest[0, 32]}")
+    return "#{base}.rb" if File.exist?("#{base}.rb")
+    FileUtils.mkdir_p(File.dirname(base))
+    warn "  compiling macros of #{p.id}"
+    File.write("#{base}.plan", text)
+    fresh = "#{base}.#{Process.pid}"
+    problems, status = compile_script("#{base}.plan", fresh)
+    stop "the macro crate #{p.id} does not compile:\n#{problems}" unless status.success?
+    File.rename(fresh, "#{base}.rb")
+    "#{base}.rb"
+  ensure
+    FileUtils.rm_f(fresh) if fresh.is_a?(String)
+  end
+
+  # Everything a package is compiled with, itself not included.
+  def closure(p)
+    p.deps.select { |d| d.kind == :normal && @features.active?(p, d) }.filter_map { |d| Resolver.find(@picks, d) }.flat_map { |x| [x, *closure(x)] }.uniq
+  end
+
+  def downloaded(p) = [p, *closure(p)].select(&:from_registry)
+
+  # The files that can end up in a crate: all of them, short of what builds leave behind.
+  def sources(dir)
+    Dir.glob("**/*", base: dir).sort.reject { |f| f.start_with?("target/") }.map { |f| File.join(dir, f) }.select { |f| File.file?(f) }
+  end
 
   # Writes down one crate, and returns its number.
   def add(p, target, deps, test: false)
@@ -821,7 +877,7 @@ class Plan
           # Only a problem if the program turns out to need this crate.
           { cfg: [], env: {}, blocked: e.message }
         end
-      else { cfg: [], env: {}, blocked: "#{p.id} has a build script, a program that wants to run on this computer before the crate is compiled:\n  #{script}\nLook at it, then allow it with --build-scripts." }
+      else { cfg: [], env: {}, blocked: "#{p.id} has a build script, a program that wants to run on this computer before the crate is compiled:\n  #{script}\nLook at it, then allow it with --build-scripts, or --build-code if it is about procedural macros too." }
       end
     end
   end
@@ -886,6 +942,7 @@ def options(args)
     when "--all-features" then o[:all_features] = true
     when "--no-default-features" then o[:no_default] = true
     when "--build-scripts" then o[:build_scripts] = true
+    when "--build-code" then o[:build_scripts] = o[:build_code] = true
     when "--offline" then Registry.offline = true
     when "--unchecked", "--keep-going"
       o[:unchecked] = true if a == "--unchecked"
@@ -945,6 +1002,7 @@ def build(plan, target, o)
 end
 
 def main(args)
+  ENV["VERNEUIL_RUBY"] ||= RbConfig.ruby # for running macros
   o = options(args)
   plan = Plan.new(o)
   if o[:command] == "fetch"

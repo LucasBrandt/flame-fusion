@@ -3,10 +3,11 @@ use std::rc::Rc;
 
 use crate::ast::*;
 use crate::infer::{subst_con, FMT_TRAITS};
+use crate::bridge::{main_of, read_header, Bridge, Export};
 use crate::lexer::{lex, Tok, T};
 use crate::crates::{cfg_true, Attrs, Crate};
 use crate::library::{file_names, library_of, mentions};
-use crate::macros::{hidden, MacroDef};
+use crate::macros::{hidden, MacroDef, Proc};
 use crate::tokens::tokens_text;
 use crate::modules::{group_end, item_at, visibility, Modules};
 
@@ -18,7 +19,11 @@ pub struct Parser {
     pub macros: HashMap<String, usize>, // the ones in textual scope
     pub macro_log: Vec<(String, Option<usize>)>,
     pub marks: usize,
-    pub call_col: usize, // the column of the macro call being expanded
+    pub call: Tok, // the name in the macro call being expanded
+    pub bridge: Bridge,
+    pub waiting: usize, // attributes nobody knows yet: a macro, or read by one
+    pub exports: Vec<Export>, // if this is a macro crate
+    pub helpers: HashSet<String>, // attributes that derive macros read
     pub dry: bool, // only measuring: declare nothing
     pub sources: Vec<(usize, Vec<Tok>)>, // crates read and declared, dependencies first
     pub unresolved: Vec<(String, usize)>, // item macros the last walk could not find
@@ -45,6 +50,9 @@ pub fn parent_dir(path: &str) -> String {
         None => ".".to_string(),
     }
 }
+
+// What the compiler derives itself.
+pub const DERIVES: [&str; 9] = ["Debug", "Clone", "Copy", "PartialEq", "Eq", "Hash", "PartialOrd", "Ord", "Default"];
 
 // Names that only matter to a program that cares how values lie in memory.
 const LOW: [&str; 48] = [
@@ -86,8 +94,10 @@ pub fn is_low(toks: &[Tok]) -> bool {
     })
 }
 
-pub fn parse_crates(crates: Vec<Crate>, std: &Parser) -> Parser {
+pub fn parse_crates(crates: Vec<Crate>, std: &Parser, bridge: Bridge) -> Parser {
     let mut p = Parser::over(Vec::new(), std.next_id);
+    p.bridge = bridge;
+    p.bridge.rewind();
     p.low = std.low;
     for s in &std.prog.structs {
         p.mods.taken.insert(s.name.clone());
@@ -334,7 +344,11 @@ impl Parser {
             dry: false,
             sources: Vec::new(),
             unresolved: Vec::new(),
-            call_col: 1,
+            call: Tok { col: 1, ..Tok::default() },
+            bridge: Bridge::default(),
+            waiting: 0,
+            exports: Vec::new(),
+            helpers: HashSet::new(),
             mods: Modules::default(),
             cur: 0,
             no_struct: false,
@@ -353,20 +367,30 @@ impl Parser {
     // as that one mentions it, so that its macros are ready.
     pub fn declare_crate(&mut self, k: usize, given: Option<Vec<Tok>>) {
         self.mods.crates[k].loaded = true;
-        if self.mods.crates[k].proc_macro {
-            return; // an error once something asks it to expand
-        }
         if !self.mods.crates[k].blocked.is_empty() {
             die(0, &self.mods.crates[k].blocked);
         }
         let root = self.mods.crates[k].root;
+        if self.mods.crates[k].proc_macro && k != self.mods.main {
+            for (index, e) in read_header(&self.mods.crates[k].path).into_iter().enumerate() {
+                let proc = Some(Proc { index, kind: e.kind, helpers: e.helpers });
+                self.macro_list.push(Rc::new(MacroDef { name: e.name.clone(), rules: Vec::new(), krate: k, local: false, proc }));
+                self.mods.list[root].macros.insert(e.name.clone(), self.macro_list.len() - 1);
+                self.mods.list[root].exports.insert(e.name);
+            }
+            return;
+        }
         let saved = (self.mods.krate, self.cur);
         let macros = std::mem::take(&mut self.macros);
         let log = std::mem::take(&mut self.macro_log);
         let unresolved = std::mem::take(&mut self.unresolved);
         self.mods.krate = k;
         self.cur = root;
-        let toks = self.load_crate(k, given);
+        let mut toks = self.load_crate(k, given);
+        if self.mods.crates[k].proc_macro && !self.mods.crates[k].test {
+            let end = toks.pop().unwrap();
+            toks.extend(lex(&main_of(&self.exports), k, end.line));
+        }
         self.mods.scan(&toks, 0, toks.len() - 1, root);
         self.sources.push((k, toks));
         self.macros = macros;
@@ -597,9 +621,8 @@ impl Parser {
         for a in attrs.list.iter().filter(|a| a.name == "derive") {
             for (i, t) in a.args.iter().enumerate() {
                 if t.kind == T::Ident && a.args[i + 1].text != "::" {
-                    let known = ["Debug", "Clone", "Copy", "PartialEq", "Eq", "Hash", "PartialOrd", "Ord", "Default"];
-                    if !known.contains(&t.text.as_str()) {
-                        die(t.line, &format!("`#[derive({})]` is a procedural macro; Verneuil cannot run those yet", t.text));
+                    if !DERIVES.contains(&t.text.as_str()) {
+                        die(t.line, &format!("cannot find derive macro `{}` in this scope", t.text));
                     }
                     derives.push(t.text.clone());
                 }
@@ -1102,7 +1125,12 @@ impl Parser {
         let mut decls = Vec::new();
         let mut consts = Vec::new();
         self.expect("{");
+        let hosts = !self.dry && self.mods.crates[self.mods.krate].hosts;
         while !self.eat("}") {
+            while hosts && self.is("#") && self.assoc_attributes() {}
+            if self.eat("}") {
+                break;
+            }
             let attrs = self.attrs();
             if attrs.off {
                 self.skip_stmt();
@@ -1621,6 +1649,10 @@ impl Parser {
                 self.mods.list.pop();
             }
         }
+        let hosts = !self.dry && self.mods.crates[self.mods.krate].hosts;
+        if hosts {
+            self.block_attributes(outer, end);
+        }
         while !self.eat("}") {
             if self.eat(";") {
                 continue;
@@ -1668,6 +1700,9 @@ impl Parser {
                     if self.expand(id, false) {
                         let end = self.toks.len() - rest;
                         self.scan_expansion(outer, end);
+                        if hosts {
+                            self.block_attributes(outer, end);
+                        }
                     }
                     continue;
                 }
@@ -1705,7 +1740,7 @@ impl Parser {
     }
 
     // Declares the items a macro just wrote into this block.
-    fn scan_expansion(&mut self, outer: usize, end: usize) {
+    pub fn scan_expansion(&mut self, outer: usize, end: usize) {
         if self.cur == outer {
             let inner = self.mods.add(outer, true, &self.mods.list[outer].path.clone());
             if self.mods.scan(&self.toks, self.pos, end, inner) > 0 {
@@ -2332,7 +2367,7 @@ impl Parser {
                 self.pos = group_end(&self.toks, self.pos);
                 return self.mk(line, ExprKind::Tuple(Vec::new()));
             }
-            self.call_col = self.toks[self.pos - 2].col;
+            self.call.col = self.toks[self.pos - 2].col;
             return self.macro_expr(line, &name);
         }
         if segs.len() == 3 && segs[0].starts_with(|c: char| c.is_uppercase()) {
@@ -2484,7 +2519,7 @@ impl Parser {
                 let krate = &self.mods.crates[self.mods.krate];
                 return match name {
                     "line" => self.mk(line, ExprKind::Int(line_in_file(line).to_string(), "u32".to_string())),
-                    "column" => self.mk(line, ExprKind::Int(self.call_col.to_string(), "u32".to_string())),
+                    "column" => self.mk(line, ExprKind::Int(self.call.col.to_string(), "u32".to_string())),
                     "cfg" => {
                         let on = cfg_true(&words, &krate.cfgs);
                         self.mk(line, ExprKind::Bool(on))
@@ -2552,7 +2587,7 @@ impl Parser {
                 return self.mk(line, ExprKind::Ref(true, boxed(e)));
             }
             "dbg" => {
-                let place = format!("[{}:{}:{}]", file_of(line), line_in_file(line), self.call_col);
+                let place = format!("[{}:{}:{}]", file_of(line), line_in_file(line), self.call.col);
                 let mut shown = Vec::new();
                 while !self.eat(close) {
                     let from = self.pos;
@@ -2887,7 +2922,7 @@ fn ffi_name(t: &Ty) -> String {
 
 // Relative paths in include_str! and its family start at the file they are in.
 fn beside(line: usize, path: &str) -> String {
-    if path.starts_with('/') { path.to_string() } else { format!("{}/{}", parent_dir(&file_of(line)), path) }
+    if path.starts_with('/') { path.to_string() } else { format!("{}/{}", parent_dir(&file_path(line)), path) }
 }
 
 fn int_value(text: &str) -> u128 {

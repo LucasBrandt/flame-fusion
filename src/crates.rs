@@ -2,16 +2,18 @@
 // for a package, bin/verneuil-cargo works the graph out and writes it down as a plan:
 //
 //   cfg unix                       before the first crate: true everywhere
+//   root DIR                       where cargo would run rustc: paths are shown from here
 //   crate NAME EDITION PATH        dependencies first, the program itself last
 //   cfg feature="std"              each of these belongs to the crate above it
 //   dep EXTERN_NAME INDEX
 //   env NAME=VALUE
-//   proc-macro                     to be run by the compiler, not by the program
+//   proc-macro                     PATH is what this macro crate was compiled to, for the compiler to
+//                                  run; or, if it is the last crate, its source, to be compiled
 //   blocked REASON                 cannot be compiled; an error only if something needs it
 //   test                           build the test runner instead of main
 use std::collections::{HashMap, HashSet};
 
-use crate::ast::die;
+use crate::ast::{die, ROOT};
 use crate::lexer::{Tok, T};
 use crate::modules::group_end;
 
@@ -24,6 +26,7 @@ pub struct Crate {
     pub deps: HashMap<String, usize>,
     pub env: HashMap<String, String>,
     pub proc_macro: bool,
+    pub hosts: bool, // it can reach procedural macros, directly or through another crate
     pub test: bool,
     pub blocked: String,
     pub root: usize, // its module
@@ -48,6 +51,10 @@ pub fn read_plan(text: &str) -> Vec<Crate> {
             continue;
         }
         if list.is_empty() {
+            if word == "root" {
+                *ROOT.lock().unwrap() = format!("{}/", rest);
+                continue;
+            }
             if word != "cfg" {
                 die(0, &format!("line {} of the build plan comes before any crate", n + 1));
             }
@@ -55,14 +62,18 @@ pub fn read_plan(text: &str) -> Vec<Crate> {
             continue;
         }
         let k = list.len() - 1;
+        if word == "dep" {
+            let (name, number) = rest.split_once(' ').unwrap();
+            let d: usize = number.parse().unwrap();
+            let hosts = list[d].proc_macro || list[d].hosts;
+            list[k].hosts = list[k].hosts || hosts;
+            list[k].deps.insert(name.to_string(), d);
+            continue;
+        }
         let c = &mut list[k];
         match word {
             "cfg" => {
                 c.cfgs.insert(rest.to_string());
-            }
-            "dep" => {
-                let at = rest.find(' ').unwrap();
-                c.deps.insert(rest[..at].to_string(), rest[at + 1..].parse().unwrap());
             }
             "env" => {
                 let at = rest.find('=').unwrap();
@@ -127,6 +138,7 @@ pub struct Attrs {
 #[derive(Clone, Debug)]
 pub struct Attr {
     pub name: String,
+    pub path: Vec<Tok>,
     pub args: Vec<Tok>, // `= "x"`, or `(...)` with its brackets
 }
 
@@ -182,7 +194,7 @@ impl Attrs {
             }
             return;
         }
-        self.list.push(Attr { name, args });
+        self.list.push(Attr { name, path: toks[..i].to_vec(), args });
     }
 
     // Reads every `#[...]` (and `#![...]`) from `i` on; returns where they stop.

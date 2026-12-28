@@ -18,7 +18,7 @@ enum Node {
 
 pub fn tokens_text(toks: &Vec<Tok>) -> String {
     // Brackets the expander put around an operand were never written.
-    let shown: Vec<Tok> = toks.iter().filter(|t| t.suffix != "~").cloned().collect();
+    let shown: Vec<Tok> = toks.iter().filter(|t| !t.suffix.starts_with('~')).cloned().collect();
     let mut out = String::new();
     let mut col = 0;
     print(&nodes(&shown), 0, &mut col, &mut out);
@@ -28,8 +28,9 @@ pub fn tokens_text(toks: &Vec<Tok>) -> String {
 fn text_of(t: &Tok) -> String {
     match t.kind {
         T::Ident if t.text.starts_with("$crate#") => "$crate".to_string(),
+        T::Life => format!("'{}", t.text),
         T::Str | T::Char => t.raw.clone(),
-        T::Int if !t.raw.is_empty() => t.raw.clone(),
+        T::Int | T::Float if !t.raw.is_empty() => t.raw.clone(),
         _ => format!("{}{}", t.text, t.suffix),
     }
 }

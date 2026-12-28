@@ -21,6 +21,7 @@ const FILES: &[(&str, &str)] = &[
     ("os", include_str!("std/os.rs")),
     ("panic", include_str!("std/panic.rs")),
     ("path", include_str!("std/path.rs")),
+    ("proc_macro", include_str!("std/proc_macro.rs")),
     ("process", include_str!("std/process.rs")),
     ("num", include_str!("std/num.rs")),
     ("range", include_str!("std/range.rs")),
@@ -46,7 +47,7 @@ pub fn native(name: &str) -> &str {
 
 // Small Copy types that never change in place, so that copying one costs nothing.
 pub fn is_plain(name: &str) -> bool {
-    ["std::Duration", "std::Instant", "std::SystemTime", "std::Ipv4Addr", "std::Ipv6Addr"].contains(&name)
+    ["std::Span", "std::Duration", "std::Instant", "std::SystemTime", "std::Ipv4Addr", "std::Ipv6Addr"].contains(&name)
 }
 
 // Types of std's with a destructor, and what a program has to mention to get one. A program that

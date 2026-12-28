@@ -21,6 +21,7 @@ Machinery (cells, drop glue, borrow counting, capacity) is emitted only when the
 | `src/expand.rs` | One crate's files into one token stream: `mod x;`, cfg, macros that write items. |
 | `src/modules.rs` | Before parsing: finds every `mod` and `use`, resolves paths to full names, across crates. |
 | `src/macros.rs` | `macro_rules!`, on tokens. |
+| `src/bridge.rs` | Procedural macros: starts the compiled macro crate as a Ruby process and talks to it. |
 | `src/parser.rs`, `src/ast.rs` | The tree. `parse_std` reads `std.rsi` with the same parser. |
 | `src/infer.rs` | Type inference and trait resolution (`Cx`). Questions it cannot answer yet wait in `Pending`. |
 | `src/program.rs` | Which generic instances exist, what they are called, how classes are assembled. |
@@ -44,6 +45,14 @@ Things worth knowing before you start:
 - `library::makers` lists the types with destructors, so that programs without them stay plain.
 - A program that asks where panics come from (`Location`, a panic hook) gets `Rust.at(file, line,
   col, x)` around the last operand of whatever may panic. See `Gen::place_of`.
+
+- A macro crate is compiled first, by `bin/verneuil-cargo`, to a program that serves its macros
+  (`src/std/proc_macro.rs`, which is also the `proc_macro` crate), and kept in the cache by a hash of
+  everything that went into it. The plan names that program instead of the source. Tokens are numbered
+  as they are sent, and come back by number, so lines, files and hygiene stay in the compiler.
+- What macros see is exact, because they can print it: `Tok.raw` and `Tok.gap` keep the spelling and
+  spacing, brackets with the suffix `~` are groups nobody wrote, and `~0` are the ones only procedural
+  macros get to see (`macros::EXACT`).
 
 - Every generic function is inferred and generated once per set of concrete types. Identical results
   are merged. Names are placeholders (`\u{1}N\u{2}` and friends) until the end.
@@ -82,7 +91,8 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
 New behaviour gets a program in `tests/`. Write it, get `tests/name.out` from the real rustc
 (`rustc --edition 2021`), never by hand. `// exit: N` on the first line if it should not exit 0;
 `tests/name.in` is stdin. A Cargo package goes in `tests/packages/`, with what `cargo run` prints in
-`run.out` and the sorted `test ... ok` lines of `cargo test` in `test.out`; no network. The documentation examples are easy ones, so also try the feature the
+`run.out`, the sorted `test ... ok` lines of `cargo test` in `test.out`, and the first error of every binary
+that must not compile in `fail.out`; no network. The documentation examples are easy ones, so also try the feature the
 way an awkward user would: through generics, trait objects, closures, `&mut`, and with values that
 have a `Drop`.
 

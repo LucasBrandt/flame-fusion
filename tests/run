@@ -6,7 +6,8 @@
 #   tests/run drops json    just these
 #
 # A directory in tests/packages is a Cargo package: `run.out` is what `cargo run` prints, `test.out`
-# what `cargo test` says about each test. All of them are local; nothing here uses the network.
+# what `cargo test` says about each test, and `fail.out` the first error of every binary, which must not
+# compile. All of them are local; nothing here uses the network.
 #
 # VERNEUIL=target/debug/verneuil tests/run uses a native build, which is quicker while developing.
 require "open3"
@@ -22,6 +23,14 @@ def report(name, ok, detail = nil)
   puts "#{ok ? "ok  " : "FAIL"} #{name}"
   puts detail.lines.first(12).map { |l| "     #{l}" }.join if !ok && detail
   ok
+end
+
+# The first error in what a compiler said, on one line: `cargo run` of a package with a fail.out and
+# Verneuil have to agree on this. rustc keeps what a macro panicked with for a note further down.
+def first_error(text)
+  message, place = text.match(/^error(?:\[E\d+\])?: (.*)\n *--> (.*?:\d+)/)&.captures || text.match(/^error: (.*)\n(?:.*\n)*? *--> (.*?:\d+)/)&.captures
+  help = text[/help: message: (.*)/, 1]
+  "#{[message, help].compact.join(": ")} at #{place}\n"
 end
 
 Dir.mktmpdir do |tmp|
@@ -40,7 +49,7 @@ Dir.mktmpdir do |tmp|
       [name, out == want && status.exitstatus == code, "exit #{status.exitstatus}\n#{err}#{out}"]
     end
   end
-  packages = Dir[File.join(root, "tests/packages/*/{run,test}.out")].sort
+  packages = Dir[File.join(root, "tests/packages/*/{run,test,fail}.out")].sort
   packages.select! { |f| ARGV.include?(File.basename(File.dirname(f))) } unless ARGV.empty?
   packages.each do |want|
     jobs << Thread.new do
@@ -48,8 +57,17 @@ Dir.mktmpdir do |tmp|
       name = "#{File.basename(dir)} (#{command})"
       copy = File.join(tmp, "#{File.basename(dir)}-#{command}")
       FileUtils.cp_r(dir, copy)
+      cargo = [ruby, File.join(root, "bin/verneuil-cargo")]
       env = { "VERNEUIL" => native && compiler[0], "VERNEUIL_HOME" => File.join(tmp, "home") }
-      out, err, status = Open3.capture3(env, ruby, File.join(root, "bin/verneuil-cargo"), command, "--offline", copy)
+      if command == "fail"
+        got = Dir[File.join(copy, "src/bin/*.rs")].sort.map do |f|
+          bin = File.basename(f, ".rs")
+          out, status = Open3.capture2e(env, *cargo, "build", "--offline", "--bin", bin, copy)
+          "#{bin}: #{status.success? ? "compiled\n" : first_error(out)}"
+        end
+        next [name, got.join == File.read(want), got.join]
+      end
+      out, err, status = Open3.capture3(env, *cargo, command, "--offline", copy)
       # The order of the lines, and how long it took, are not the point.
       out = out.lines.grep(/^test .* \.\.\. /).sort.join if command == "test"
       [name, status.success? && !out.empty? && out == File.read(want), "exit #{status.exitstatus}\n#{err}#{out}"]

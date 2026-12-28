@@ -1,0 +1,7 @@
+attribute: custom attribute panicked: nothing at src/bin/attribute.rs:3
+bang: proc macro panicked: boom: 1 + 2 at src/bin/bang.rs:3
+derive: proc-macro derive panicked: index out of bounds: the len is 0 but the index is 3 at src/bin/derive.rs:3
+derived: cannot be derived at src/bin/derived.rs:5
+in_expression: 3 is a number at src/bin/in_expression.rs:3
+reported: 7 is a number at src/bin/reported.rs:3
+unknown: cannot find derive macro `Unknown` in this scope at src/bin/unknown.rs:1

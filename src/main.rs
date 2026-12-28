@@ -1,5 +1,6 @@
 // Verneuil: feed it rust, get a ruby.
 mod ast;
+mod bridge;
 mod codegen;
 mod crates;
 mod expand;
@@ -157,10 +158,14 @@ fn main() {
     // Some things only show while compiling: that this program looks at memory, or that references
     // to some type need an identity. Then it starts over, knowing that.
     let mut testing = false;
+    let mut bridge = bridge::Bridge::default();
+    let mut exports = Vec::new();
     let body = loop {
         ast::forget_files();
         let std = parser::parse_std(&expand(STD), low);
-        let user = parser::parse_crates(crates.clone(), &std);
+        let mut user = parser::parse_crates(crates.clone(), &std, bridge);
+        bridge = std::mem::take(&mut user.bridge);
+        exports = std::mem::take(&mut user.exports);
         testing = user.testing();
         if user.looks_low && !low {
             low = true;
@@ -204,7 +209,8 @@ fn main() {
             head.push_str("\n\n$stdout.extend(Rust::Sys::ByLine)");
         }
     }
-    let text = format!("# frozen_string_literal: true\n\n{}\n\n{}\n", head, body);
+    let about = if exports.is_empty() { String::new() } else { format!("{}\n", bridge::header(&exports)) };
+    let text = format!("# frozen_string_literal: true\n{}\n{}\n\n{}\n", about, head, body);
     if output.is_empty() {
         print!("{}", text);
     } else if std::fs::write(&output, &text).is_err() {
