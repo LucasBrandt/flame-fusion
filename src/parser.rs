@@ -30,6 +30,7 @@ pub struct Parser {
     pub unresolved: Vec<(String, usize)>, // item macros the last walk could not find
     pub mods: Modules,
     pub cur: usize,
+    open_mods: Vec<(usize, usize)>, // the modules around this item: where to return to, and which macros to keep
     no_struct: bool,
     defining: String, // the struct whose fields are being read: what `Self` is in their array lengths
     params: Vec<String>, // the type parameters in scope, which hide items of the same name
@@ -229,6 +230,45 @@ pub fn parse_crates(crates: Vec<Crate>, std: &Parser, bridge: Bridge) -> Parser 
     p
 }
 
+// Cuts a crate into its items, each with an end of its own. A module is its head, its items, and `}`.
+fn pieces(toks: Vec<Tok>) -> Vec<Vec<Tok>> {
+    let mut ends = Vec::new();
+    let mut i = 0;
+    let last = toks.len() - 1;
+    while i < last {
+        let mut at = i;
+        while toks[at].text == "#" && toks[at].kind == T::Punct {
+            at = group_end(&toks, if toks[at + 1].text == "!" { at + 2 } else { at + 1 });
+        }
+        at = visibility(&toks, at).1;
+        i = match item_at(&toks, at) {
+            Some(it) if it.kind == "mod" && toks[it.name + 1].text == "{" => it.name + 2,
+            Some(it) => it.end,
+            None => {
+                // A macro call, or a lone bracket or semicolon.
+                let mut k = at;
+                while k < last && (toks[k].kind == T::Ident || toks[k].text == "::" || toks[k].text == "!") {
+                    k += 1;
+                }
+                if k > at && k < last { group_end(&toks, k) } else { k + 1 }
+            }
+        };
+        i = i.min(last);
+        ends.push(i);
+    }
+    let mut out = Vec::new();
+    let mut rest = toks.into_iter();
+    let mut from = 0;
+    for end in ends {
+        let mut piece: Vec<Tok> = rest.by_ref().take(end - from).collect();
+        let line = piece[piece.len() - 1].line;
+        piece.push(Tok { kind: T::Eof, text: String::new(), line, gap: true, ..Tok::default() });
+        out.push(piece);
+        from = end;
+    }
+    out
+}
+
 fn ref_kind(by_ref: bool, is_mut: bool) -> RefKind {
     if !by_ref {
         return RefKind::Move;
@@ -392,6 +432,7 @@ impl Parser {
             helpers: HashSet::new(),
             mods: Modules::default(),
             cur: 0,
+            open_mods: Vec::new(),
             no_struct: false,
             defining: String::new(),
             params: Vec::new(),
@@ -452,11 +493,14 @@ impl Parser {
     fn parse_crate(&mut self, k: usize, toks: Vec<Tok>) {
         self.mods.krate = k;
         self.cur = self.mods.crates[k].root;
-        self.toks = toks;
-        self.pos = 0;
         self.macros.clear();
         self.macro_log.clear();
-        self.run();
+        // One item at a time: every macro call in it moves all the tokens that come after.
+        for piece in pieces(toks) {
+            self.toks = piece;
+            self.pos = 0;
+            self.run();
+        }
     }
 
     // The attributes at `pos`, which moves past them.
@@ -683,6 +727,14 @@ impl Parser {
     }
 
     fn item(&mut self) {
+        if self.is("}") {
+            if let Some((cur, mark)) = self.open_mods.pop() {
+                self.pos += 1;
+                self.forget_macros(mark);
+                self.cur = cur;
+                return;
+            }
+        }
         let outer = self.params.len();
         self.item_here();
         self.params.truncate(outer);
@@ -855,6 +907,11 @@ impl Parser {
             let saved = self.cur;
             self.cur = self.mods.child(saved, &name);
             let mark = self.macro_log.len();
+            if self.kind() == T::Eof {
+                // Its items follow, in pieces of their own.
+                self.open_mods.push((saved, if attrs.has("macro_use") { usize::MAX } else { mark }));
+                return;
+            }
             while !self.eat("}") {
                 self.item();
             }

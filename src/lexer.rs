@@ -28,13 +28,28 @@ pub struct Tok {
     pub raw: String, // strings and chars as they were written
 }
 
-pub struct Lexer {
-    src: Vec<char>,
-    pos: usize,
+pub struct Lexer<'a> {
+    src: &'a str,
+    bytes: &'a [u8],
+    pos: usize, // in bytes
     line: usize,
     krate: usize,
     toks: Vec<Tok>,
     c_bytes: bool,
+}
+
+// Which bytes can go on an identifier. What is not ASCII takes a closer look.
+const WORD: [bool; 256] = words();
+
+const fn words() -> [bool; 256] {
+    let mut out = [false; 256];
+    let mut i = 0;
+    while i < 128 {
+        let b = i as u8;
+        out[i] = b.is_ascii_alphanumeric() || b == b'_';
+        i += 1;
+    }
+    out
 }
 
 // Operators of more than one character.
@@ -57,14 +72,12 @@ pub fn lex(src: &str, krate: usize, line: usize) -> Vec<Tok> {
 
 // The same for a crate that uses procedural macros, if `hosts`: they can tell more.
 pub fn lex_for(src: &str, krate: usize, line: usize, hosts: bool) -> Vec<Tok> {
-    let mut lx = Lexer { src: src.chars().collect(), pos: 0, line, krate, toks: Vec::new(), c_bytes: false };
-    if lx.peek(0) == '\u{feff}' {
-        lx.pos = 1;
+    let mut lx = Lexer { src, bytes: src.as_bytes(), pos: 0, line, krate, toks: Vec::new(), c_bytes: false };
+    if src.starts_with('\u{feff}') {
+        lx.pos = 3;
     }
     if src.starts_with("#!") && !src[2..].trim_start().starts_with('[') {
-        while lx.pos < lx.src.len() && lx.peek(0) != '\n' {
-            lx.pos += 1;
-        }
+        lx.to_line_end();
     }
     lx.run();
     without_docs(lx.toks, hosts)
@@ -138,9 +151,42 @@ fn without_docs(toks: Vec<Tok>, hosts: bool) -> Vec<Tok> {
     out
 }
 
-impl Lexer {
-    fn peek(&self, n: usize) -> char {
-        if self.pos + n < self.src.len() { self.src[self.pos + n] } else { '\0' }
+impl Lexer<'_> {
+    // The byte `n` further on; 0 past the end.
+    fn peek(&self, n: usize) -> u8 {
+        if self.pos + n < self.bytes.len() { self.bytes[self.pos + n] } else { 0 }
+    }
+
+    fn char_here(&self) -> char {
+        let b = self.peek(0);
+        if b < 128 { b as char } else { self.src[self.pos..].chars().next().unwrap() }
+    }
+
+    fn to_line_end(&mut self) {
+        self.pos = match self.src[self.pos..].find('\n') {
+            Some(n) => self.pos + n,
+            None => self.bytes.len(),
+        };
+    }
+
+    // Moves past the identifier, or the rest of one, that goes on here, and returns it.
+    fn word(&mut self) -> &str {
+        let from = self.pos;
+        loop {
+            while self.pos < self.bytes.len() && WORD[self.bytes[self.pos] as usize] {
+                self.pos += 1;
+            }
+            let c = self.char_here();
+            if c.is_ascii() || !is_ident(c) {
+                return &self.src[from..self.pos];
+            }
+            self.pos += c.len_utf8();
+        }
+    }
+
+    fn at_word(&self, n: usize) -> bool {
+        let b = self.peek(n);
+        if b < 128 { WORD[b as usize] && !b.is_ascii_digit() } else { is_ident_start(self.src[self.pos + n..].chars().next().unwrap()) }
     }
 
     fn push(&mut self, kind: T, text: String) {
@@ -148,96 +194,100 @@ impl Lexer {
     }
 
     fn run(&mut self) {
+        let ascii = self.src.is_ascii();
         let mut end = 0;
         let mut bol = 0;
-        while self.pos < self.src.len() {
-            let (from, n) = (self.pos, self.toks.len());
+        while self.pos < self.bytes.len() {
+            let (from, n, line) = (self.pos, self.toks.len(), self.line);
             self.step();
             if self.toks.len() > n {
                 if n > 0 {
                     self.toks[n - 1].gap = from > end;
                 }
+                let col = if ascii { from - bol + 1 } else { self.src[bol..from].chars().count() + 1 };
                 let t = &mut self.toks[n];
-                t.col = from - bol + 1;
-                let odd = [T::Int, T::Float].contains(&t.kind) && (self.pos - from != t.text.len() + t.suffix.len() || self.src[from..self.pos].contains(&'E'));
-                if odd || t.kind == T::Str || t.kind == T::Char {
-                    t.raw = self.src[from..self.pos].iter().collect();
+                t.col = col;
+                if t.kind != T::Ident && t.kind != T::Punct {
+                    let number = t.kind == T::Int || t.kind == T::Float;
+                    let odd = number && (self.pos - from != t.text.len() + t.suffix.len() || self.src[from..self.pos].contains('E'));
+                    if odd || t.kind == T::Str || t.kind == T::Char {
+                        t.raw = self.src[from..self.pos].to_string();
+                    }
                 }
                 for t in self.toks[n + 1..].iter_mut() {
-                    t.col = from - bol + 1; // the rest of a doc comment
+                    t.col = col; // the rest of a doc comment
                 }
                 end = self.pos;
             }
-            if let Some(k) = self.src[from..self.pos].iter().rposition(|c| *c == '\n') {
-                bol = from + k + 1;
+            if self.line > line {
+                if let Some(k) = self.src[from..self.pos].rfind('\n') {
+                    bol = from + k + 1;
+                }
             }
         }
         self.push(T::Eof, String::new());
     }
 
-    // The rest of the word that starts here.
-    fn word(&mut self) -> String {
-        let start = self.pos;
-        let n = self.src[start..].iter().position(|c| !is_ident(*c)).unwrap_or(self.src.len() - start);
-        self.pos += n;
-        self.src[start..self.pos].iter().collect()
-    }
-
-    fn to_line_end(&mut self) {
-        self.pos += self.src[self.pos..].iter().position(|c| *c == '\n').unwrap_or(self.src.len() - self.pos);
-    }
-
     // One token, or one stretch of white space or comment.
     fn step(&mut self) {
         let c = self.peek(0);
-        if c == '\n' {
+        if c == b'\n' {
             self.line += 1;
             self.pos += 1;
-        } else if c.is_whitespace() {
+        } else if c == b' ' || c == b'\t' || c == b'\r' {
             self.pos += 1;
-        } else if self.at_doc() {
-            self.doc();
-        } else if c == '/' && self.peek(1) == '/' {
-            self.to_line_end();
-        } else if c == '/' && self.peek(1) == '*' {
-            self.block_comment();
-        } else if c == 'r' && (self.peek(1) == '"' || (self.peek(1) == '#' && (self.peek(2) == '"' || self.peek(2) == '#'))) {
+            while self.peek(0) == b' ' {
+                self.pos += 1;
+            }
+        } else if c == b'r' && (self.peek(1) == b'"' || (self.peek(1) == b'#' && (self.peek(2) == b'"' || self.peek(2) == b'#'))) {
             self.raw_string();
-        } else if c == 'r' && self.peek(1) == '#' && is_ident_start(self.peek(2)) {
+        } else if c == b'r' && self.peek(1) == b'#' && self.at_word(2) {
             self.pos += 2;
             let s = format!("r#{}", self.word());
             self.push(T::Ident, s);
-        } else if c == 'b' && self.peek(1) == '\'' {
+        } else if c == b'b' && self.peek(1) == b'\'' {
             self.pos += 2;
             let ch = self.char_body();
             self.pos += 1;
             self.push(T::Int, (ch as u32).to_string());
             let last = self.toks.len() - 1;
             self.toks[last].suffix = "u8".to_string();
-        } else if (c == 'b' || c == 'c') && self.peek(1) == '"' {
+        } else if (c == b'b' || c == b'c') && self.peek(1) == b'"' {
             self.pos += 1;
-            self.c_bytes = c == 'c';
+            self.c_bytes = c == b'c';
             self.string();
             self.c_bytes = false;
             let last = self.toks.len() - 1;
-            self.toks[last].suffix = c.to_string();
-        } else if (c == 'b' || c == 'c') && self.peek(1) == 'r' && (self.peek(2) == '"' || (self.peek(2) == '#' && (self.peek(3) == '"' || self.peek(3) == '#'))) {
+            self.toks[last].suffix = (c as char).to_string();
+        } else if (c == b'b' || c == b'c') && self.peek(1) == b'r' && (self.peek(2) == b'"' || (self.peek(2) == b'#' && (self.peek(3) == b'"' || self.peek(3) == b'#'))) {
             self.pos += 1;
             self.raw_string();
             let last = self.toks.len() - 1;
-            if c == 'c' {
+            if c == b'c' {
                 self.toks[last].text = self.toks[last].text.bytes().map(|b| b as char).collect();
             }
-            self.toks[last].suffix = c.to_string();
-        } else if is_ident_start(c) {
-            let s = self.word();
+            self.toks[last].suffix = (c as char).to_string();
+        } else if self.at_word(0) {
+            let s = self.word().to_string();
             self.push(T::Ident, s);
+        } else if self.at_doc() {
+            self.doc();
+        } else if c == b'/' && self.peek(1) == b'/' {
+            self.to_line_end();
+        } else if c == b'/' && self.peek(1) == b'*' {
+            self.block_comment();
         } else if c.is_ascii_digit() {
             self.number();
-        } else if c == '"' {
+        } else if c == b'"' {
             self.string();
-        } else if c == '\'' {
+        } else if c == b'\'' {
             self.quote();
+        } else if c >= 128 || c.is_ascii_whitespace() || c == 11 {
+            let c = self.char_here();
+            if !c.is_whitespace() {
+                die(self.line, &format!("unknown start of token: {}", c));
+            }
+            self.pos += c.len_utf8();
         } else {
             self.punct();
         }
@@ -245,29 +295,26 @@ impl Lexer {
 
     // `///`, `//!`, `/**` and `/*!`, but not `////`, `/***` or `/**/`.
     fn at_doc(&self) -> bool {
-        if self.peek(0) != '/' {
+        if self.peek(0) != b'/' {
             return false;
         }
         let (a, b, c) = (self.peek(1), self.peek(2), self.peek(3));
-        (a == '/' && (b == '!' || (b == '/' && c != '/'))) || (a == '*' && (b == '!' || (b == '*' && c != '*' && c != '/')))
+        (a == b'/' && (b == b'!' || (b == b'/' && c != b'/'))) || (a == b'*' && (b == b'!' || (b == b'*' && c != b'*' && c != b'/')))
     }
 
     // To a macro, a doc comment is `#[doc = "..."]`.
     fn doc(&mut self) {
         let line = self.line;
         let start = self.pos + 3;
-        let block = self.peek(1) == '*';
-        let inner = self.peek(2) == '!';
+        let block = self.peek(1) == b'*';
+        let inner = self.peek(2) == b'!';
         if block {
             self.block_comment();
         } else {
-            while self.pos < self.src.len() && self.peek(0) != '\n' {
-                self.pos += 1;
-            }
+            self.to_line_end();
         }
         let end = if block { self.pos - 2 } else { self.pos };
-        let text: String = self.src[start..end.max(start)].iter().collect();
-        let text = text.trim_end_matches('\r').to_string();
+        let text = self.src[start..end.max(start)].trim_end_matches('\r').to_string();
         let after = std::mem::replace(&mut self.line, line);
         self.push(T::Punct, "#".to_string());
         let last = self.toks.len() - 1;
@@ -293,20 +340,23 @@ impl Lexer {
     fn block_comment(&mut self) {
         let mut depth = 0;
         loop {
-            if self.pos >= self.src.len() {
+            // Nothing in between matters.
+            let Some(n) = self.src[self.pos..].find(['/', '*', '\n']) else {
                 die(self.line, "unterminated block comment");
-            }
-            if self.peek(0) == '/' && self.peek(1) == '*' {
+            };
+            self.pos += n;
+            let (a, b) = (self.peek(0), self.peek(1));
+            if a == b'/' && b == b'*' {
                 depth += 1;
                 self.pos += 2;
-            } else if self.peek(0) == '*' && self.peek(1) == '/' {
+            } else if a == b'*' && b == b'/' {
                 depth -= 1;
                 self.pos += 2;
                 if depth == 0 {
                     break;
                 }
             } else {
-                if self.peek(0) == '\n' {
+                if a == b'\n' {
                     self.line += 1;
                 }
                 self.pos += 1;
@@ -317,32 +367,18 @@ impl Lexer {
     fn raw_string(&mut self) {
         self.pos += 1;
         let mut hashes = 0;
-        while self.peek(0) == '#' {
+        while self.peek(0) == b'#' {
             hashes += 1;
             self.pos += 1;
         }
         self.pos += 1;
-        let mut s = String::new();
-        loop {
-            if self.pos >= self.src.len() {
-                die(self.line, "unterminated raw string");
-            }
-            if self.peek(0) == '"' {
-                let mut n = 0;
-                while n < hashes && self.peek(n + 1) == '#' {
-                    n += 1;
-                }
-                if n == hashes {
-                    self.pos += hashes + 1;
-                    break;
-                }
-            }
-            if self.peek(0) == '\n' {
-                self.line += 1;
-            }
-            s.push(self.peek(0));
-            self.pos += 1;
-        }
+        let close = format!("\"{}", "#".repeat(hashes));
+        let Some(n) = self.src[self.pos..].find(close.as_str()) else {
+            die(self.line, "unterminated raw string");
+        };
+        let s = self.src[self.pos..self.pos + n].to_string();
+        self.pos += n + close.len();
+        self.line += s.matches('\n').count();
         self.push(T::Str, s);
     }
 
@@ -350,38 +386,37 @@ impl Lexer {
         let mut s = String::new();
         let mut kind = T::Int;
         let mut suffix = String::new();
-        let radix = self.peek(0) == '0' && (self.peek(1) == 'x' || self.peek(1) == 'b' || self.peek(1) == 'o');
+        let radix = self.peek(0) == b'0' && [b'x', b'b', b'o'].contains(&self.peek(1));
         if radix {
-            let hex = self.peek(1) == 'x';
+            let hex = self.peek(1) == b'x';
             s.push('0');
-            s.push(self.peek(1));
+            s.push(self.peek(1) as char);
             self.pos += 2;
-            while self.peek(0) == '_' || self.peek(0).is_ascii_digit() || (hex && self.peek(0).is_ascii_hexdigit()) {
-                s.push(self.peek(0));
+            while self.peek(0) == b'_' || self.peek(0).is_ascii_digit() || (hex && self.peek(0).is_ascii_hexdigit()) {
+                s.push(self.peek(0) as char);
                 self.pos += 1;
             }
         } else {
             self.digits(&mut s);
-            if self.peek(0) == '.' && self.peek(1) != '.' && !is_ident_start(self.peek(1)) {
+            if self.peek(0) == b'.' && self.peek(1) != b'.' && !self.at_word(1) {
                 kind = T::Float;
                 self.pos += 1;
                 s.push('.');
                 if self.peek(0).is_ascii_digit() { self.digits(&mut s) } else { s.push('0') }
             }
-            if self.peek(0) == 'e' || self.peek(0) == 'E' {
+            if self.peek(0) == b'e' || self.peek(0) == b'E' {
                 kind = T::Float;
                 s.push('e');
                 self.pos += 1;
-                if self.peek(0) == '-' || self.peek(0) == '+' {
-                    s.push(self.peek(0));
+                if self.peek(0) == b'-' || self.peek(0) == b'+' {
+                    s.push(self.peek(0) as char);
                     self.pos += 1;
                 }
                 self.digits(&mut s);
             }
         }
-        while is_ident(self.peek(0)) {
-            suffix.push(self.peek(0));
-            self.pos += 1;
+        if self.at_word(0) {
+            suffix = self.word().to_string();
         }
         if suffix == "f64" || suffix == "f32" {
             // `1f32` is a float even without a dot.
@@ -402,36 +437,37 @@ impl Lexer {
     }
 
     fn digits(&mut self, s: &mut String) {
-        while self.peek(0).is_ascii_digit() || self.peek(0) == '_' {
-            s.push(self.peek(0));
+        let from = self.pos;
+        while self.peek(0).is_ascii_digit() || self.peek(0) == b'_' {
             self.pos += 1;
         }
+        s.push_str(&self.src[from..self.pos]);
     }
 
     // Reads one possibly escaped char and leaves pos after it.
     fn char_body(&mut self) -> char {
-        let c = self.peek(0);
-        self.pos += 1;
+        let c = self.char_here();
+        self.pos += c.len_utf8();
         if c != '\\' {
             return c;
         }
-        let e = self.peek(0);
-        self.pos += 1;
+        let e = self.char_here();
+        self.pos += e.len_utf8();
         match e {
             'n' => '\n',
             't' => '\t',
             'r' => '\r',
             '0' => '\0',
             'x' => {
-                let hex: String = vec![self.peek(0), self.peek(1)].iter().collect();
+                let hex = self.src[self.pos..self.pos + 2].to_string();
                 self.pos += 2;
                 char::from_u32(u32::from_str_radix(&hex, 16).unwrap()).unwrap()
             }
             'u' => {
                 let mut hex = String::new();
                 self.pos += 1;
-                while self.peek(0) != '}' {
-                    hex.push(self.peek(0));
+                while self.peek(0) != b'}' {
+                    hex.push(self.peek(0) as char);
                     self.pos += 1;
                 }
                 self.pos += 1;
@@ -445,25 +481,40 @@ impl Lexer {
         let start = self.line;
         self.pos += 1;
         let mut s = String::new();
-        while self.peek(0) != '"' {
-            if self.pos >= self.src.len() {
+        loop {
+            // Everything up to the next quote, escape or line end is as it looks.
+            let Some(n) = self.src[self.pos..].find(['"', '\\', '\n']) else {
                 die(start, "unterminated string");
+            };
+            let plain = &self.src[self.pos..self.pos + n];
+            if self.c_bytes {
+                s.extend(plain.bytes().map(|b| b as char));
+            } else {
+                s.push_str(plain);
             }
-            if self.peek(0) == '\\' && self.peek(1) == '\n' {
+            self.pos += n;
+            let b = self.peek(0);
+            if b == b'"' {
+                break;
+            }
+            if b == b'\n' {
+                self.line += 1;
                 self.pos += 1;
-                while self.peek(0).is_whitespace() {
-                    if self.peek(0) == '\n' {
+                s.push('\n');
+                continue;
+            }
+            if self.peek(1) == b'\n' {
+                self.pos += 1;
+                while self.char_here().is_whitespace() {
+                    if self.peek(0) == b'\n' {
                         self.line += 1;
                     }
-                    self.pos += 1;
+                    self.pos += self.char_here().len_utf8();
                 }
                 continue;
             }
-            if self.peek(0) == '\n' {
-                self.line += 1;
-            }
             // C strings are kept as one char for each byte.
-            let raw = self.peek(0) == '\\' && self.peek(1) == 'x';
+            let raw = self.peek(1) == b'x';
             let c = self.char_body();
             if self.c_bytes && !raw {
                 s.extend(c.to_string().bytes().map(|b| b as char));
@@ -476,28 +527,30 @@ impl Lexer {
     }
 
     fn quote(&mut self) {
-        if self.peek(1) != '\\' && self.peek(2) != '\'' {
-            self.pos += 1;
-            let s = self.word();
+        // `'a` is a lifetime unless another quote follows its first character.
+        let first = if self.peek(1) < 128 { 1 } else { self.src[self.pos + 1..].chars().next().unwrap().len_utf8() };
+        self.pos += 1;
+        if self.peek(0) != b'\\' && self.peek(first) != b'\'' {
+            let s = self.word().to_string();
             self.push(T::Life, s);
             return;
         }
-        self.pos += 1;
         let c = self.char_body();
         self.pos += 1;
         self.push(T::Char, c.to_string());
     }
 
     fn punct(&mut self) {
-        let three: String = vec![self.peek(0), self.peek(1), self.peek(2)].iter().collect();
-        let two: String = vec![self.peek(0), self.peek(1)].iter().collect();
-        let mut s = self.peek(0).to_string();
-        if JOINED.contains(&three.as_str()) {
-            s = three;
-        } else if JOINED.contains(&two.as_str()) {
-            s = two;
-        }
-        self.pos += s.len();
+        let left = &self.src[self.pos..];
+        let n = if left.len() > 2 && left.is_char_boundary(3) && JOINED.contains(&&left[..3]) {
+            3
+        } else if left.len() > 1 && left.is_char_boundary(2) && JOINED.contains(&&left[..2]) {
+            2
+        } else {
+            1
+        };
+        let s = left[..n].to_string();
+        self.pos += n;
         self.push(T::Punct, s);
     }
 }
