@@ -16,6 +16,7 @@ mod select;
 use codegen::Gen;
 
 const TESTER: &str = include_str!("../runtime/test.rb");
+const OS: &str = include_str!("../runtime/os.rb");
 const STD: &str = include_str!("std.rsi");
 
 const USAGE: &str = "usage: verneuil [options] file.rs
@@ -118,11 +119,15 @@ fn main() {
     gen.unchecked = unchecked;
     gen.test = user.testing();
     gen.cx.types = vec![ast::unit(); user.next_id];
+    gen.cx.in_scope = user.mods.imported();
     let body = gen.compile(&std.prog, &user.prog);
 
     let mut head = if bare { "require \"rust\"" } else { names::RUNTIME.trim_end() }.to_string();
     if user.testing() {
         head = format!("{}\n\n{}", head, TESTER.trim_end());
+    }
+    if body.contains("Rust::Sys.") || body.contains("Rust::Path") {
+        head = if bare { format!("{}\nrequire \"os\"", head) } else { format!("{}\n\n{}", head, OS.trim_end()) };
     }
     let text = format!("# frozen_string_literal: true\n\n{}\n\n{}\n", head, body);
     if output.is_empty() {

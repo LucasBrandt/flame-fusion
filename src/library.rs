@@ -6,8 +6,14 @@ use crate::ast::LINES;
 use crate::lexer::{lex, Tok, T};
 use crate::macros::punct;
 
-const FILES: [(&str, &str); 4] = [
+const FILES: &[(&str, &str)] = &[
+    ("env", include_str!("std/env.rs")),
+    ("ffi", include_str!("std/ffi.rs")),
     ("fmt", include_str!("std/fmt.rs")),
+    ("fs", include_str!("std/fs.rs")),
+    ("io", include_str!("std/io.rs")),
+    ("path", include_str!("std/path.rs")),
+    ("process", include_str!("std/process.rs")),
     ("sync", include_str!("std/sync.rs")),
     ("thread", include_str!("std/thread.rs")),
     ("time", include_str!("std/time.rs")),
@@ -17,9 +23,30 @@ pub fn is_lib(name: &str) -> bool {
     name.starts_with("std::")
 }
 
+// Types of std's that are written in Ruby: `struct Path;` in src/std/ only declares them.
+pub fn native(name: &str) -> &str {
+    match name {
+        "std::OsStr" | "std::OsString" => "String",
+        "std::Handle" => "IO",
+        "std::Path" | "std::PathBuf" => "Rust::Path",
+        _ => "",
+    }
+}
+
 // Small Copy types that never change in place, so that copying one costs nothing.
 pub fn is_plain(name: &str) -> bool {
     ["std::Duration", "std::Instant", "std::SystemTime"].contains(&name)
+}
+
+// Types of std's with a destructor, and what a program has to mention to get one. A program that
+// mentions none of these does not need any code for drops on their account.
+pub fn makers(name: &str) -> &[&str] {
+    match name {
+        "std::File" => &["std::File", "std::OpenOptions"],
+        "std::BufWriter" => &["std::BufWriter", "std::LineWriter"],
+        "std::ChildStdin" | "std::ChildStdout" | "std::ChildStderr" => &["std::Command"],
+        _ => &["drop"],
+    }
 }
 
 // The library's files come right after std.rsi, which is file 0.

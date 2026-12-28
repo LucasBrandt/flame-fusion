@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use crate::ast::*;
 use crate::infer::*;
-use crate::library::{is_lib, is_lib_line, is_plain};
+use crate::library::{is_lib, is_lib_line, is_plain, makers};
 use crate::names::*;
 use crate::program::{ConstJob, Instance, TypeUse, VTable};
 
@@ -55,6 +55,7 @@ pub struct Gen {
     pub core_traits: HashSet<String>,
     pub members: HashSet<String>, // every method and field name in the program
     pub split: HashSet<String>,
+    pub report: Option<String>, // Termination::report, if main returns something unusual
     pub used_types: HashSet<String>,
     pub foreign: HashSet<String>, // see Program: written out only if used
     pub globals: HashSet<String>,
@@ -67,6 +68,7 @@ pub struct Gen {
     pub const_queue: Vec<ConstJob>,
     pub const_text: HashMap<String, (String, Vec<String>)>,
     glue: usize,
+    asks_error: bool, // some error's real type matters
     any_drop: bool, // something in this program notices when it is dropped
     counts: bool,   // reference counts are observable
     tracks: bool,   // there is anything at all to drop: guards count too
@@ -81,6 +83,7 @@ pub struct Gen {
     temps: Vec<String>, // temporaries to drop at the end of the current statement
     quiet: bool,        // nothing in this statement can run into a RefCell borrow
     elide: bool,
+    flat: bool, // whoever gets the next format_args! only wants the text
     saw_return: bool,
     self_name: String,
     rets: Vec<Ty>,
@@ -192,18 +195,17 @@ impl Gen {
                 }
             }
         }
+        // std's own functions neither count references nor recurse, so only the program matters.
         let mut calls: HashMap<String, HashSet<String>> = HashMap::new();
         let mut words: HashSet<String> = HashSet::new();
-        let mut todo = Vec::new();
-        for (name, b, line) in bodies {
+        for (name, b, _) in bodies.iter().filter(|(_, _, line)| !is_lib_line(*line)) {
             let mut seen: HashSet<String> = HashSet::new();
-            let mut types: HashSet<String> = HashSet::new();
-            walk_block(&b, &mut |e| match &e.kind {
+            walk_block(b, &mut |e| match &e.kind {
                 ExprKind::Method(_, m, _, _) => {
                     seen.insert(m.clone());
                 }
-                ExprKind::Path(path) | ExprKind::Struct(path, _, _) => {
-                    types.extend(path.canon.iter().filter(|s| is_lib(s)).cloned());
+                ExprKind::Path(path) => {
+                    words.extend(path.canon.iter().filter(|s| is_lib(s)).cloned());
                     seen.insert(path.canon[path.canon.len() - 1].clone());
                 }
                 ExprKind::Call(f, _) => {
@@ -217,35 +219,16 @@ impl Gen {
                 }
                 _ => {}
             });
-            todo.push((name, is_lib_line(line), seen, types));
+            words.extend(seen.iter().cloned());
+            calls.entry(name.clone()).or_insert_with(HashSet::new).extend(seen);
         }
-        // std's own functions only count once something could call them.
-        let mut mine: HashSet<String> = HashSet::new();
-        loop {
-            let mut later = Vec::new();
-            let before = todo.len();
-            for (name, lib, seen, types) in todo {
-                if lib && !words.contains(&name) {
-                    later.push((name, lib, seen, types));
-                    continue;
-                }
-                if !lib {
-                    mine.insert(name.clone());
-                }
-                words.extend(seen.iter().cloned());
-                words.extend(types);
-                calls.entry(name).or_insert_with(HashSet::new).extend(seen);
-            }
-            todo = later;
-            if todo.len() == before {
-                break;
-            }
-        }
-        let drops = droppers.iter().any(|d| !is_lib(d) || words.contains(d));
+        let mine: Vec<String> = calls.keys().cloned().collect();
+        let drops = droppers.iter().any(|d| !is_lib(d) || makers(d).iter().any(|m| words.contains(*m)));
         self.sinks = p.impls.iter().any(|im| !is_lib_line(im.line) && im.trait_ty.as_ref().map(|t| con_name(t) == "std::fmt::Write").unwrap_or(false));
         self.streams = self.sinks || words.contains("FmtError");
         let channel = words.contains("channel") || words.contains("sync_channel");
         self.counts = ["downgrade", "strong_count", "try_unwrap", "make_mut", "get_mut", "into_inner"].iter().any(|w| words.contains(*w));
+        self.asks_error = ["downcast_ref", "downcast_mut", "downcast", "is"].iter().any(|w| words.contains(*w));
         self.asks_size = words.contains("size_hint") || words.contains("capacity");
         self.asks_capacity = calls.values().any(|seen| seen.contains("capacity"));
         self.any_drop = drops || self.counts || channel;
@@ -1146,6 +1129,7 @@ impl Gen {
                 };
                 format!("({}{}{})", a, if *incl || b.is_empty() { ".." } else { "..." }, b)
             }
+            PatKind::Tuple(items) if items.is_empty() => "nil".to_string(),
             PatKind::Tuple(items) | PatKind::Slice(items) => {
                 let inner = self.pat_seq(items, &mut holder);
                 format!("[{}]", inner)
@@ -1422,7 +1406,12 @@ impl Gen {
                 return s;
             }
             let trait_name = &name[4..];
-            if self.cx.is_user_trait(trait_name) || trait_name == "Any" {
+            if self.cx.is_user_trait(trait_name) || trait_name == "Any" || (trait_name == "Error" && self.asks_error) {
+                // `Box::new(&bytes[..])` as `Box<dyn Read>`: it is the reference that can be read from.
+                if have != &from && !self.cx.implements(&from, trait_name) && self.cx.implements(have, trait_name) {
+                    let k = self.vtable(have, trait_name);
+                    return format!("\u{5}{}\u{6}{}\u{7}", k, s);
+                }
                 // Auto-deref through smart pointers first: &Rc<Circle> as &dyn Shape.
                 let mut cur = from.clone();
                 while !self.cx.implements(&cur, trait_name) && trait_name != "Any" {
@@ -1533,7 +1522,8 @@ impl Gen {
             }
             let item = payload(inner);
             if !item.is_empty() {
-                let suffix = if self.kind(&item[item.len() - 1]) == Kind::InPlace { "" } else { "_ref" };
+                let yields = if n == "HashMap" || n == "BTreeMap" { &item[1] } else { &item[0] };
+                let suffix = if self.kind(yields) == Kind::InPlace { "" } else { "_ref" };
                 return format!("{}.iter_mut{}", atom(s), suffix);
             }
         }
@@ -2033,7 +2023,7 @@ impl Gen {
             return s.to_string();
         }
         let name = con_name(to);
-        if self.cx.is_user(&name) {
+        if self.cx.in_rust(&name) {
             if let Some(c) = self.cx.callee(to, "from", &vec![from.clone()]) {
                 let class = self.class_ref(to);
                 return format!("{}.{}({})", class, self.name_ref(&c), s);
@@ -2373,9 +2363,13 @@ impl Gen {
                 let s = self.format_of(&args[0]);
                 if s.contains("#{") { format!("\"{}\"", s) } else { format!("+\"{}\"", s) }
             }
+            "format_args" if std::mem::take(&mut self.flat) => format!("\"{}\"", self.format_of(&args[0])),
             "format_args" => self.arguments(&args[0]),
             "write" | "writeln" => {
                 if self.cx.res.contains_key(&e.id) {
+                    // Most of std's own writers take the text as a whole.
+                    let sig = &self.cx.sigs[self.cx.res[&e.id].callee.sig];
+                    self.flat = !sig.in_trait && sig.trait_name == "std::Write" && is_lib_line(self.cx.defs[self.cx.res[&e.id].callee.sig].line) && sig.owner != "std::BufWriter";
                     return self.method(e, &args[0], "write_fmt", &args[1..].to_vec(), false);
                 }
                 let t = self.rv(&args[0]);
@@ -3174,6 +3168,9 @@ impl Gen {
             let next = if i + 1 < t.len() { t[i + 1] } else { ' ' };
             if (c == '$' || c == '%') && next.is_ascii_digit() {
                 let k = next.to_digit(10).unwrap() as usize;
+                if k > args.len() {
+                    die(self.line, &format!("`{}` is missing an argument", sig.name));
+                }
                 if k == 0 {
                     // A template that is nothing but the receiver passes it through untouched.
                     out.push_str(&if t.len() == 2 { recv.clone() } else { atom(&recv) });
@@ -3488,7 +3485,7 @@ impl Gen {
             let cell = self.cell(recv, &chain);
             return self.iter_cell(&cell, &chain[chain.len() - 1]);
         }
-        let mut s = if res.to_iter && !self.is_place(recv) {
+        let mut s = if res.to_iter && !self.is_place(recv) && kind != SelfKind::Value {
             self.hold(recv)
         } else if chain.len() == 1 && kind == SelfKind::Value {
             self.val(recv)
@@ -3729,7 +3726,7 @@ impl Gen {
             "parse" => {
                 let target = payload(out)[0].clone();
                 let n = con_name(&target);
-                if self.cx.is_user(&n) {
+                if self.cx.in_rust(&n) {
                     if let Some(c) = self.cx.callee(&target, "from_str", &Vec::new()) {
                         let class = self.class_ref(&target);
                         return format!("{}.{}({})", class, self.name_ref(&c), r);
@@ -3753,6 +3750,15 @@ impl Gen {
                 let two = payload(out);
                 let (a, b) = (self.how(&two[0], e.line), self.how(&two[1], e.line));
                 return format!("{}.unzip({}, {})", atom(r), a, b);
+            }
+            "as_ref" if sig.owner == "Any" => {
+                let to = con_name(out);
+                return match (core_class(rname).as_str(), core_class(&to).as_str()) {
+                    ("String", "Array") => format!("{}.bytes", atom(r)),
+                    ("String", "Rust::Path") => format!("Rust::Path[{}]", r),
+                    ("Rust::Path", "String") => format!("{}.s", atom(r)),
+                    _ => r.to_string(),
+                };
             }
             "hash" => {
                 let h = self.val(&args[0]);
@@ -3809,7 +3815,7 @@ impl Gen {
     }
 
     fn from_iter(&mut self, t: &Ty, from: &Ty) -> Option<Callee> {
-        if !self.cx.is_user(&con_name(t)) {
+        if !self.cx.in_rust(&con_name(t)) {
             return None;
         }
         self.cx.callee(t, "from_iter", &vec![from.clone()])
@@ -4008,7 +4014,7 @@ fn radix_view(s: &str, t: &str, spec: &str) -> String {
 
 fn strip_ref(t: &Ty) -> Ty {
     match t {
-        Ty::Ref(x) => *x.clone(),
+        Ty::Ref(x) | Ty::RefMut(x) => *x.clone(),
         other => other.clone(),
     }
 }

@@ -1,0 +1,26 @@
+Output { status: ExitStatus(unix_wait_status(768, "exit status: 3")), stdout: "out\n", stderr: "err\n" } exit status: 3 Some(3)
+out
+true ExitStatus(unix_wait_status(0, "exit status: 0"))
+> a
+> b
+> c
+Some(0)
+HELLO
+"tr" "a-z" "A-Z"
+No such file or directory (os error 2) NotFound
+cd "/" && env -u BAR FOO="1" "sh" "-c" "printf %s \"$FOO-$BAR\"; pwd"
+Output { status: ExitStatus(unix_wait_status(0, "exit status: 0")), stdout: "1-/\n", stderr: "" }
+A=1
+B=2
+
+"env" [("A", Some("1")), ("B", Some("2"))] ["-c", "x"]
+ExitStatus(unix_wait_status(9, "signal: 9 (SIGKILL)"))
+None
+signal: 15 (SIGTERM)
+2
+before child
+after
+1
+ExitCode(unix_exit_status(0)) ExitCode(unix_exit_status(7)) true
+exit status: 0
+Ok("q") Err(NotPresent)

@@ -6,6 +6,7 @@ use std::rc::Rc;
 use crate::ast::*;
 use crate::codegen::{float_const, float_limit};
 use crate::names::{int_bits, int_fits, is_raw, is_signed};
+use crate::library::{is_lib, is_lib_line, native};
 use crate::parser::is_binding;
 use crate::select::{bounds_in, std_assoc, untag};
 
@@ -91,6 +92,7 @@ enum Pending {
     Item(Ty, Ty),
     Assoc(Ty, String, Option<Box<Ty>>, Ty),
     Same(Ty, Ty),
+    AsRef(Ty, Ty),
     Into(Ty, Ty),
     TryInto(Ty, Ty, Ty),
     Join(Ty, Ty),
@@ -130,6 +132,8 @@ pub struct Cx {
     pub ref_binds: HashMap<usize, RefKind>,
     pub behind_mut: HashSet<usize>, // patterns that look through a `&mut`
     pub env: HashMap<String, Ty>,
+    pub in_scope: HashSet<String>, // std's traits that the program imports
+    pub in_lib: bool,              // the function being checked is std's own
     bind: Vec<Option<Ty>>,
     kinds: Vec<char>,
     locals: Vec<Local>,
@@ -269,7 +273,7 @@ impl Cx {
     // ---- declarations ----
 
     pub fn declare(&mut self, p: &Program, user: bool) {
-        for s in &p.structs {
+        for s in p.structs.iter().filter(|s| native(&s.name).is_empty()) {
             if user {
                 self.user_types.insert(s.name.clone());
             }
@@ -301,6 +305,11 @@ impl Cx {
 
     pub fn is_user(&self, name: &str) -> bool {
         self.user_types.contains(name)
+    }
+
+    // A type whose `impl`s are Rust code, whoever wrote it.
+    pub fn in_rust(&self, name: &str) -> bool {
+        self.is_user(name) || !native(name).is_empty()
     }
 
     // Generics stand for themselves while signatures are read.
@@ -658,6 +667,8 @@ impl Cx {
                 }
                 true
             }
+            // Writing to a `&mut Vec<u8>` makes it longer, writing to a `&mut [u8]` does not.
+            (Ty::RefMut(a), Ty::RefMut(b)) if is_con(a, "Vec") && is_con(&self.shallow(b), "Vec") && is_slice(a) != is_slice(&self.shallow(b)) => false,
             (Ty::Ref(a), Ty::Ref(b)) | (Ty::RefMut(a), Ty::RefMut(b)) => self.matches(a, b, map),
             (Ty::Fn(xs, _), Ty::Fn(ys, _)) => xs.len() == ys.len(),
             _ => false,
@@ -677,7 +688,7 @@ impl Cx {
                 (Ty::Proj(_, _, _), _) => true,
                 (_, Ty::Con(n, args)) => {
                     let args: Vec<Ty> = args.iter().map(|a| subst(a, map)).collect();
-                    self.fits(&t, n, &args)
+                    self.fits(&t, n, &args) || self.forwards(&t, n)
                 }
                 (_, Ty::Fn(_, _)) => con_name(&t) == "fn",
                 _ => true,
@@ -725,6 +736,16 @@ impl Cx {
             "Debug" | "PartialEq" | "Eq" | "Hash" | "PartialOrd" | "Ord" | "Default" if self.is_user(&name) => self.derives(&name, trait_name),
             "Error" => name.contains("Error"),
             _ => true,
+        }
+    }
+
+    // `impl<R: Read> Read for &mut R`, which would only call itself here: `&mut R` is `R` in Ruby.
+    fn forwards(&self, t: &Ty, trait_name: &str) -> bool {
+        match self.shallow(t) {
+            Ty::RefMut(x) if ["std::Read", "std::Write", "std::BufRead", "std::Seek"].contains(&trait_name) => {
+                self.implements(&x, trait_name) || self.forwards(&x, trait_name)
+            }
+            _ => false,
         }
     }
 
@@ -1222,7 +1243,7 @@ impl Cx {
                     return;
                 }
             }
-            Pending::Same(a, b) => {
+            Pending::Same(a, b) | Pending::AsRef(a, b) => {
                 if self.known(a) {
                     return;
                 }
@@ -1351,6 +1372,11 @@ impl Cx {
         Vec::new()
     }
 
+    // `bytes.split(..)` only means BufRead::split where BufRead is imported.
+    fn can_call(&self, trait_name: &str) -> bool {
+        self.in_lib || !is_lib(trait_name) || self.in_scope.contains(trait_name)
+    }
+
     // Every method called `name` that exists on exactly this type, best candidates first.
     pub fn lookup(&self, t: &Ty, name: &str) -> Vec<usize> {
         let t = self.shallow(t);
@@ -1367,6 +1393,9 @@ impl Cx {
         for id in self.under(&key, name) {
             let s = &self.sigs[id];
             if s.in_trait {
+                continue;
+            }
+            if !self.can_call(&s.trait_name) {
                 continue;
             }
             let mut map = HashMap::new();
@@ -1399,9 +1428,16 @@ impl Cx {
             }
         }
         if let Some(ts) = self.trait_methods.get(name) {
-            for tr in ts {
+            for tr in ts.iter().filter(|tr| self.can_call(tr)) {
                 if self.implements(&t, tr) {
                     let ids = self.under(tr, name);
+                    if !ids.is_empty() {
+                        return ids;
+                    }
+                }
+                // A method that takes `self` by value has to take the reference, not what it points at.
+                if self.forwards(&t, tr) {
+                    let ids: Vec<usize> = self.under(tr, name).into_iter().filter(|i| self.sigs[*i].self_kind == SelfKind::Value).collect();
                     if !ids.is_empty() {
                         return ids;
                     }
@@ -1565,7 +1601,9 @@ impl Cx {
         if name == "clone" || name == "to_owned" {
             // `x.clone()` copies one level of reference, no more.
             let mut chain = vec![start.clone()];
+            let unsized_text = |x: &Ty| ["str", "std::OsStr", "std::Path"].contains(&con_name(&self.shallow(x)).as_str());
             let mut t = match &start {
+                Ty::Ref(x) if name == "clone" && unsized_text(x) => start.clone(),
                 Ty::Ref(x) | Ty::RefMut(x) => {
                     chain.push(self.shallow(x));
                     self.shallow(x)
@@ -1592,6 +1630,12 @@ impl Cx {
             }
             if !self.known(&cur) {
                 self.solve_pending();
+                for p in std::mem::take(&mut self.pending) {
+                    match p {
+                        Pending::AsRef(a, b) if self.shallow(&a) == cur => self.unify(&a, &strip(&b)),
+                        other => self.pending.push(other),
+                    }
+                }
                 if !self.known(&cur) {
                     die(line, &format!("cannot infer the receiver type of `.{}()`; add an annotation", name));
                 }
@@ -1623,7 +1667,13 @@ impl Cx {
             match &cur {
                 Ty::Ref(_) | Ty::RefMut(_) => {}
                 _ => {
-                    for by in [ref_to(cur.clone()), mut_to(cur.clone())] {
+                    let mut ways = vec![ref_to(cur.clone()), mut_to(cur.clone())];
+                    if let (Ty::Con(n, args), false) = (&cur, is_slice(&cur)) {
+                        if n == "Vec" || n == "Array" {
+                            ways.push(mut_to(slice_of(args[0].clone())));
+                        }
+                    }
+                    for by in ways {
                         let ids = self.lookup(&by, name);
                         if !ids.is_empty() && self.sigs[ids[0]].user {
                             return self.found(ids[0], by, chain, false);
@@ -1830,6 +1880,7 @@ impl Cx {
 
     // Sets up the types one instance stands for.
     pub fn enter(&mut self, c: &Callee) {
+        self.in_lib = is_lib_line(self.defs[c.sig].line);
         self.env = HashMap::new();
         for (g, t) in self.sigs[c.sig].generics.iter().zip(&c.args) {
             self.env.insert(g.clone(), t.clone());
@@ -1933,7 +1984,7 @@ impl Cx {
     fn settle(&mut self) {
         for p in std::mem::take(&mut self.pending) {
             match p {
-                Pending::Same(a, b) => self.unify(&a, &strip(&b)),
+                Pending::Same(a, b) | Pending::AsRef(a, b) => self.unify(&a, &strip(&b)),
                 other => self.pending.push(other),
             }
         }
@@ -2598,12 +2649,13 @@ impl Cx {
                     "format_args" => con("Arguments"),
                     "matches" => con("bool"),
                     "write" | "writeln" => {
-                        // On a type with its own fmt::Write, it is a call to that.
+                        // On a type with its own fmt::Write, it is a call to that. So it is on an io::Write.
                         let mut at = Some(tys[0].clone());
                         while let Some(t) = at {
                             let name = con_name(&self.shallow(&t));
                             let own = self.is_user(&name) || name.starts_with("dyn ");
-                            if own && !is_borrow(&self.shallow(&t)) && self.traits.contains_key("std::fmt::Write") && self.implements(&t, "std::fmt::Write") {
+                            let text = own && !is_borrow(&self.shallow(&t)) && self.traits.contains_key("std::fmt::Write") && self.implements(&t, "std::fmt::Write");
+                            if text || (self.traits.contains_key("std::Write") && self.known(&t) && self.implements(&t, "std::Write")) {
                                 let mut res = self.find_method(&tys[0], "write_fmt", e.line);
                                 let i = self.inst(res.callee.sig, Some(res.recv.clone()), &Vec::new());
                                 res.callee = i.callee;
@@ -2711,7 +2763,7 @@ impl Cx {
                     "Vec" | "Array" | "VecDeque" => {
                         if is_range { 
                             self.unify(&it, &con1("Range", con("usize")));
-                            Some(con1("Vec", args[0].clone()))
+                            Some(slice_of(args[0].clone()))
                         } else {
                             self.unify(&it, &con("usize"));
                             Some(args[0].clone())
@@ -3378,11 +3430,12 @@ impl Cx {
         } else {
             self.find_method(&rt, name, e.line)
         };
-        if let Some(target) = self.as_ref_target(&rt, name, &res) {
+        let target = self.as_ref_target(&rt, name, &res);
+        if let Some(target) = &target {
             // `T: AsRef<[u8]>`: a String gives its bytes, whatever its own `as_ref` would.
             let own = con_name(&strip(&self.shallow(&rt)));
-            let text = (own == "str" || own == "String") && is_con(&target, "Vec");
-            if text || (own == "String" && is_con(&target, "str")) {
+            let text = (own == "str" || own == "String") && is_con(target, "Vec");
+            if text || (own == "String" && is_con(target, "str")) {
                 let id = self.under("str", if text { "as_bytes" } else { "as_str" });
                 let id = if id.is_empty() { self.under("String", "as_str") } else { id };
                 res = self.found(id[0], con(&own), vec![self.shallow(&rt)], false);
@@ -3441,7 +3494,7 @@ impl Cx {
             if is_range(&self.shallow(&at)) {
                 self.unify(&at, &con1("Range", con("usize")));
                 self.mut_inner.remove(&e.id);
-                let whole = con1("Vec", item);
+                let whole = slice_of(item);
                 return con1("Option", if name == "get" { ref_to(whole) } else { mut_to(whole) });
             }
             self.unify(&at, &con("usize"));
@@ -3478,6 +3531,20 @@ impl Cx {
                     let err = self.fresh();
                     self.pending.push(Pending::Parse(a[0].clone(), err.clone()));
                     return Ty::Con("Result".to_string(), vec![a[0].clone(), err]);
+                }
+            }
+            "as_ref" if owner == "Any" => {
+                if let Some(to) = target {
+                    return ref_to(to);
+                }
+                let mut t = self.full(&rt);
+                while let Some(next) = self.deref_step(&t) {
+                    t = self.full(&next);
+                }
+                if ["str", "String", "Vec", "Array"].contains(&con_name(&t).as_str()) || !native(&con_name(&t)).is_empty() {
+                    let to = self.fresh();
+                    self.pending.push(Pending::AsRef(to.clone(), t));
+                    return ref_to(to);
                 }
             }
             "read" if owner == "PtrTo" => return self.deref_step(&rt).unwrap(),
@@ -3627,6 +3694,9 @@ pub fn show(t: &Ty) -> String {
             }
             if n.starts_with('#') {
                 return n[1..].to_string();
+            }
+            if is_slice(t) {
+                return format!("[{}]", parts[0]);
             }
             if parts.is_empty() { n.clone() } else { format!("{}<{}>", n, parts.join(", ")) }
         }

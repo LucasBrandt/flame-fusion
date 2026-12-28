@@ -392,10 +392,31 @@ impl Modules {
             name = plain(&toks[i + 1].text).to_string();
             i += 2;
         }
-        if name != "_" {
-            self.list[m].uses.insert(name, Import { path, vis });
+        if name == "_" {
+            // Nobody can say this name, but a trait imported this way still counts.
+            name = format!("_ {}", path.join("::"));
         }
+        self.list[m].uses.insert(name, Import { path, vis });
         i
+    }
+
+    // Which of std's own items the program can use without naming their module.
+    pub fn imported(&self) -> HashSet<String> {
+        let mut out = HashSet::new();
+        for (m, module) in self.list.iter().enumerate().filter(|(_, x)| x.krate != self.main + 1) {
+            for u in module.uses.values() {
+                out.extend(self.resolve(m, &u.path).into_iter().filter(|s| is_lib(s)));
+            }
+            for g in &module.globs {
+                if let Some(target) = self.module(m, &g.path) {
+                    let from = &self.list[target];
+                    for name in from.items.keys().chain(from.uses.keys()) {
+                        out.extend(self.resolve(target, &vec![name.clone()]).into_iter().filter(|s| is_lib(s)));
+                    }
+                }
+            }
+        }
+        out
     }
 
     // The full name of an item, or the path as it was if it is not one of the program's.

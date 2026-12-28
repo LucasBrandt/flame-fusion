@@ -1052,7 +1052,7 @@ impl Parser {
                 return Ty::Con("Array".to_string(), vec![t, n]);
             }
             self.expect("]");
-            return con1("Vec", t);
+            return slice_of(t);
         }
         if self.eat("!") {
             return Ty::Param("!".to_string());

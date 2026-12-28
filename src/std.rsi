@@ -23,7 +23,6 @@ pub struct RangeToInclusive<T> { end: T }
 pub struct RangeFull;
 pub enum ControlFlow<B, C> { Continue(C), Break(B) }
 pub enum Entry<K, V> { Occupied(OccupiedEntry<K, V>), Vacant(VacantEntry<K, V>) }
-pub enum ErrorKind { NotFound, PermissionDenied, AlreadyExists, InvalidInput, InvalidData, UnexpectedEof, Other }
 pub enum IntErrorKind { Empty, InvalidDigit, PosOverflow, NegOverflow, Zero }
 pub struct FmtError;
 pub enum Alignment { Left, Right, Center }
@@ -523,7 +522,6 @@ impl str {
     #[rb("$0.dup")] fn to_owned(&self) -> String;
     #[rb("$0.dup")] fn into_string(self) -> String;
     #[rb("$0")] fn as_str(&self) -> &str;
-    #[rb("$0")] fn as_ref(&self) -> &str;
     #[rb("$0.get_range($1)")] fn get(&self, r: Range<usize>) -> Option<&str>;
 }
 
@@ -593,27 +591,27 @@ impl<T> Vec<T> {
     #[rb("$0.last_chunk_mut($N)")] fn last_chunk_mut<N>(&mut self) -> Option<&mut Array<T, N>>;
     #[rb("$0.split_at_checked($N)")] fn split_first_chunk<N>(&self) -> Option<(&Array<T, N>, &Vec<T>)>;
     #[rb("$0.split_last_chunk($N)")] fn split_last_chunk<N>(&self) -> Option<(&Vec<T>, &Array<T, N>)>;
-    #[rb("$0.split_at_mut_checked($N)")] fn split_first_chunk_mut<N>(&mut self) -> Option<(&mut Array<T, N>, &mut Vec<T>)>;
-    #[rb("$0.split_last_chunk_mut($N)")] fn split_last_chunk_mut<N>(&mut self) -> Option<(&mut Vec<T>, &mut Array<T, N>)>;
+    #[rb("$0.split_at_mut_checked($N)")] fn split_first_chunk_mut<N>(&mut self) -> Option<(&mut Array<T, N>, &mut [T])>;
+    #[rb("$0.split_last_chunk_mut($N)")] fn split_last_chunk_mut<N>(&mut self) -> Option<(&mut [T], &mut Array<T, N>)>;
     #[rb("($0.size == $N ? Some[$0] : None)")] fn as_array<N>(&self) -> Option<&Array<T, N>>;
     #[rb("($0.size == $N ? Some[$0] : None)")] fn as_mut_array<N>(&mut self) -> Option<&mut Array<T, N>>;
     #[rb("$0.chunks_exact($N).to_a")] fn as_chunks_unchecked<N>(&self) -> &Vec<Array<T, N>>;
     #[rb("$0.as_chunks($N)")] fn as_chunks<N>(&self) -> (&Vec<Array<T, N>>, &Vec<T>);
     #[rb("$0.as_rchunks($N)")] fn as_rchunks<N>(&self) -> (&Vec<T>, &Vec<Array<T, N>>);
     #[rb("$0.as_chunks_mut($N)[0]")] fn as_chunks_unchecked_mut<N>(&mut self) -> &mut Vec<Array<T, N>>;
-    #[rb("$0.as_chunks_mut($N)")] fn as_chunks_mut<N>(&mut self) -> (&mut Vec<Array<T, N>>, &mut Vec<T>);
-    #[rb("$0.as_rchunks_mut($N)")] fn as_rchunks_mut<N>(&mut self) -> (&mut Vec<T>, &mut Vec<Array<T, N>>);
+    #[rb("$0.as_chunks_mut($N)")] fn as_chunks_mut<N>(&mut self) -> (&mut Vec<Array<T, N>>, &mut [T]);
+    #[rb("$0.as_rchunks_mut($N)")] fn as_rchunks_mut<N>(&mut self) -> (&mut [T], &mut Vec<Array<T, N>>);
     #[rb("$0.windows($N)")] fn array_windows<N>(&self) -> Iter<&Array<T, N>>;
     #[rb("$0.split_at($1)")] fn split_at_unchecked(&self, i: usize) -> (&Vec<T>, &Vec<T>);
-    #[rb("$0.split_at_mut($1)")] fn split_at_mut_unchecked(&mut self, i: usize) -> (&mut Vec<T>, &mut Vec<T>);
-    fn split_at_mut_checked(&mut self, i: usize) -> Option<(&mut Vec<T>, &mut Vec<T>)>;
-    fn split_first_mut(&mut self) -> Option<(&mut T, &mut Vec<T>)>;
-    fn split_last_mut(&mut self) -> Option<(&mut T, &mut Vec<T>)>;
+    #[rb("$0.split_at_mut($1)")] fn split_at_mut_unchecked(&mut self, i: usize) -> (&mut [T], &mut [T]);
+    fn split_at_mut_checked(&mut self, i: usize) -> Option<(&mut [T], &mut [T])>;
+    fn split_first_mut(&mut self) -> Option<(&mut T, &mut [T])>;
+    fn split_last_mut(&mut self) -> Option<(&mut T, &mut [T])>;
     #[rb("$0.fetch($1)")] fn get_unchecked(&self, i: usize) -> &T;
     #[rb("$0.ref_at($1)")] fn get_unchecked_mut(&mut self, i: usize) -> &mut T;
-    fn chunks_exact_mut(&mut self, n: usize) -> Iter<&mut Vec<T>>;
+    fn chunks_exact_mut(&mut self, n: usize) -> Iter<&mut [T]>;
     fn rchunks(&self, n: usize) -> Iter<&Vec<T>>;
-    fn rchunks_mut(&mut self, n: usize) -> Iter<&mut Vec<T>>;
+    fn rchunks_mut(&mut self, n: usize) -> Iter<&mut [T]>;
     #[rb("($0.ascii_case(:downcase) == %1.ascii_case(:downcase))")] fn eq_ignore_ascii_case(&self, o: &Vec<u8>) -> bool;
     #[rb("$0.replace($0.ascii_case(:upcase))")] fn make_ascii_uppercase(&mut self);
     #[rb("$0.replace($0.ascii_case(:downcase))")] fn make_ascii_lowercase(&mut self);
@@ -624,20 +622,20 @@ impl<T> Vec<T> {
     fn trim_ascii_start(&self) -> &Vec<u8>;
     fn trim_ascii_end(&self) -> &Vec<u8>;
     fn rchunks_exact(&self, n: usize) -> Iter<&Vec<T>>;
-    fn rchunks_exact_mut(&mut self, n: usize) -> Iter<&mut Vec<T>>;
+    fn rchunks_exact_mut(&mut self, n: usize) -> Iter<&mut [T]>;
     #[rb("$0.chunk_by")] fn chunk_by<F: Fn(&T, &T) -> bool>(&self, f: F) -> Iter<&Vec<T>>;
-    #[rb("$0.chunk_by_mut")] fn chunk_by_mut<F: Fn(&T, &T) -> bool>(&mut self, f: F) -> Iter<&mut Vec<T>>;
+    #[rb("$0.chunk_by_mut")] fn chunk_by_mut<F: Fn(&T, &T) -> bool>(&mut self, f: F) -> Iter<&mut [T]>;
     #[rb("$0.split_at_checked($1)")] fn split_at_checked(&self, i: usize) -> Option<(&Vec<T>, &Vec<T>)>;
     #[rb("$0.split_slice")] fn split<F: Fn(&T) -> bool>(&self, f: F) -> Iter<&Vec<T>>;
-    #[rb("$0.split_slice_mut")] fn split_mut<F: Fn(&T) -> bool>(&mut self, f: F) -> Iter<&mut Vec<T>>;
+    #[rb("$0.split_slice_mut")] fn split_mut<F: Fn(&T) -> bool>(&mut self, f: F) -> Iter<&mut [T]>;
     fn split_inclusive<F: Fn(&T) -> bool>(&self, f: F) -> Iter<&Vec<T>>;
-    fn split_inclusive_mut<F: Fn(&T) -> bool>(&mut self, f: F) -> Iter<&mut Vec<T>>;
+    fn split_inclusive_mut<F: Fn(&T) -> bool>(&mut self, f: F) -> Iter<&mut [T]>;
     fn rsplit<F: Fn(&T) -> bool>(&self, f: F) -> Iter<&Vec<T>>;
-    fn rsplit_mut<F: Fn(&T) -> bool>(&mut self, f: F) -> Iter<&mut Vec<T>>;
+    fn rsplit_mut<F: Fn(&T) -> bool>(&mut self, f: F) -> Iter<&mut [T]>;
     fn splitn<F: Fn(&T) -> bool>(&self, n: usize, f: F) -> Iter<&Vec<T>>;
-    fn splitn_mut<F: Fn(&T) -> bool>(&mut self, n: usize, f: F) -> Iter<&mut Vec<T>>;
+    fn splitn_mut<F: Fn(&T) -> bool>(&mut self, n: usize, f: F) -> Iter<&mut [T]>;
     fn rsplitn<F: Fn(&T) -> bool>(&self, n: usize, f: F) -> Iter<&Vec<T>>;
-    fn rsplitn_mut<F: Fn(&T) -> bool>(&mut self, n: usize, f: F) -> Iter<&mut Vec<T>>;
+    fn rsplitn_mut<F: Fn(&T) -> bool>(&mut self, n: usize, f: F) -> Iter<&mut [T]>;
     #[rb("$0.split_slice_once")] fn split_once<F: Fn(&T) -> bool>(&self, f: F) -> Option<(&Vec<T>, &Vec<T>)>;
     #[rb("$0.rsplit_slice_once")] fn rsplit_once<F: Fn(&T) -> bool>(&self, f: F) -> Option<(&Vec<T>, &Vec<T>)>;
     #[rb("$0.strip_front($1)")] fn strip_prefix(&self, p: &Vec<T>) -> Option<&Vec<T>>;
@@ -647,9 +645,9 @@ impl<T> Vec<T> {
     #[rb("$0.strip_back($1).unwrap_or($0)")] fn trim_suffix(&self, p: &Vec<T>) -> &Vec<T>;
     #[rb("$0.get_disjoint$E($1)")] fn get_disjoint_mut<I, N>(&mut self, at: Array<I, N>) -> Result<Array<&mut T, N>, GetDisjointMutError>;
     #[rb("$0.get_disjoint$E($1).unwrap")] fn get_disjoint_unchecked_mut<I, N>(&mut self, at: Array<I, N>) -> Array<&mut T, N>;
-    #[rb("$0.select_nth$E($1)")] fn select_nth_unstable(&mut self, i: usize) -> (&mut Vec<T>, &mut T, &mut Vec<T>);
-    #[rb("$0.select_nth_by$E($1)")] fn select_nth_unstable_by<F: Fn(&T, &T) -> Ordering>(&mut self, i: usize, f: F) -> (&mut Vec<T>, &mut T, &mut Vec<T>);
-    #[rb("$0.select_nth_by_key$E($1)")] fn select_nth_unstable_by_key<K, F: Fn(&T) -> K>(&mut self, i: usize, f: F) -> (&mut Vec<T>, &mut T, &mut Vec<T>);
+    #[rb("$0.select_nth$E($1)")] fn select_nth_unstable(&mut self, i: usize) -> (&mut [T], &mut T, &mut [T]);
+    #[rb("$0.select_nth_by$E($1)")] fn select_nth_unstable_by<F: Fn(&T, &T) -> Ordering>(&mut self, i: usize, f: F) -> (&mut [T], &mut T, &mut [T]);
+    #[rb("$0.select_nth_by_key$E($1)")] fn select_nth_unstable_by_key<K, F: Fn(&T) -> K>(&mut self, i: usize, f: F) -> (&mut [T], &mut T, &mut [T]);
     #[rb("$0.fill_by")] fn fill_with<F: Fn() -> T>(&mut self, f: F);
     #[rb("$0.copy_within($1, $2)")] fn copy_within(&mut self, r: Range<usize>, to: usize);
     fn swap_with_slice(&mut self, o: &mut Vec<T>);
@@ -718,18 +716,18 @@ impl<T> Vec<T> {
     fn split_at(&self, i: usize) -> (&Vec<T>, &Vec<T>);
     fn split_first(&self) -> Option<(&T, &Vec<T>)>;
     fn split_last(&self) -> Option<(&T, &Vec<T>)>;
-    fn split_at_mut(&mut self, i: usize) -> (&mut Vec<T>, &mut Vec<T>);
-    fn chunks_mut(&mut self, n: usize) -> Iter<&mut Vec<T>>;
+    fn split_at_mut(&mut self, i: usize) -> (&mut [T], &mut [T]);
+    fn chunks_mut(&mut self, n: usize) -> Iter<&mut [T]>;
     fn chunks_exact(&self, n: usize) -> Iter<&Vec<T>>;
     fn copy_from_slice(&mut self, o: &Vec<T>);
     #[rb("$0.copy_from_slice($1.deep_dup)")] fn clone_from_slice(&mut self, o: &Vec<T>);
     #[rb("$0.rotate_by!($1)")] fn rotate_left(&mut self, n: usize);
     #[rb("$0.rotate_by!(-%1)")] fn rotate_right(&mut self, n: usize);
     fn concat(&self) -> T;
-    #[rb("$0")] fn as_mut_slice(&mut self) -> &mut Vec<T>;
+    #[rb("$0")] fn as_mut_slice(&mut self) -> &mut [T];
     #[rb("Rust.shrunk($0)")] fn into_boxed_slice(self) -> Vec<T>;
     #[rb("$0")] fn into_vec(self) -> Vec<T>;
-    #[rb("$0")] fn leak(self) -> &mut Vec<T>;
+    #[rb("$0")] fn leak(self) -> &mut [T];
     #[rb("Rust.times($0, $1)")] fn repeat(&self, n: usize) -> Vec<T>;
     #[rb("Rust.capacity($0, $0.size, 4)")] fn capacity(&self) -> usize;
     #[rb("Rust.reserve($0, $1)")] fn reserve(&mut self, n: usize);
@@ -754,7 +752,7 @@ impl<T> Vec<T> {
 
 impl slice {
     #[rb("[$1]")] fn from_ref<T>(x: &T) -> &Vec<T>;
-    #[rb("Rust::Slice.new(Rust::Lone.new($1), 0, 1)")] fn from_mut<T>(x: &mut T) -> &mut Vec<T>;
+    #[rb("Rust::Slice.new(Rust::Lone.new($1), 0, 1)")] fn from_mut<T>(x: &mut T) -> &mut [T];
 }
 
 impl<T, N> Array<T, N> {
@@ -770,8 +768,8 @@ impl<T> &Vec<T> {
     #[rb("$0.split_off_end(-1, false)")] fn split_off_last(&mut self) -> Option<&T>;
 }
 
-impl<T> &mut Vec<T> {
-    #[rb("$0.split_off_part($1, true)")] fn split_off_mut(&mut self, r: Range<usize>) -> Option<&mut Vec<T>>;
+impl<T> &mut [T] {
+    #[rb("$0.split_off_part($1, true)")] fn split_off_mut(&mut self, r: Range<usize>) -> Option<&mut [T]>;
     #[rb("$0.split_off_end$M(0, true)")] fn split_off_first_mut(&mut self) -> Option<&mut T>;
     #[rb("$0.split_off_end$M(-1, true)")] fn split_off_last_mut(&mut self) -> Option<&mut T>;
 }
@@ -806,7 +804,7 @@ impl<T> VecDeque<T> {
     #[rb("$0.remove_opt($1)")] fn remove(&mut self, i: usize) -> Option<T>;
     #[rb("$0.rotate_by!($1)")] fn rotate_left(&mut self, n: usize);
     #[rb("$0.rotate_by!(-%1)")] fn rotate_right(&mut self, n: usize);
-    #[rb("$0")] fn make_contiguous(&mut self) -> &mut Vec<T>;
+    #[rb("$0")] fn make_contiguous(&mut self) -> &mut [T];
     fn get<I>(&self, i: I) -> Option<&T>;
     fn iter(&self) -> Iter<&T>;
     fn iter_mut(&mut self) -> Iter<&mut T>;
@@ -894,8 +892,8 @@ impl<T> Iter<T> {
     #[rb("$0.rest_string")] fn as_str(&self) -> &str;
     #[rb("$0.rest_string")] fn into_string(self) -> String;
     #[rb("$0.rest_array")] fn as_slice(&self) -> &Vec<T>;
-    #[rb("$0.into_slice")] fn as_mut_slice(&mut self) -> &mut Vec<T>;
-    #[rb("$0.into_slice")] fn into_slice(self) -> &mut Vec<T>;
+    #[rb("$0.into_slice")] fn as_mut_slice(&mut self) -> &mut [T];
+    #[rb("$0.into_slice")] fn into_slice(self) -> &mut [T];
     fn remainder(&self) -> T;
     #[rb("$0.remainder")] fn into_remainder(self) -> T;
 }
@@ -905,7 +903,7 @@ impl<T> Option<T> {
     #[rb("$0.map_or($D)")] fn map_or_default<U, F: Fn(T) -> U>(self, f: F) -> U;
     fn iter_mut(&mut self) -> Iter<&mut T>;
     #[rb("$0.iter.to_a")] fn as_slice(&self) -> &Vec<T>;
-    #[rb("$0.as_mut_slice$E")] fn as_mut_slice(&mut self) -> &mut Vec<T>;
+    #[rb("$0.as_mut_slice$E")] fn as_mut_slice(&mut self) -> &mut [T];
     #[rb("$0.unzip_opt")] fn unzip<A, B>(self) -> (Option<A>, Option<B>);
     #[rb("Some[$1]")] fn from<U>(x: U) -> Option<T>;
     #[rb("$0.some?")] fn is_some(&self) -> bool;
@@ -1362,11 +1360,10 @@ impl Builder {
     #[rb("Rust::Builder.new")] fn new() -> Builder;
     fn name(self, s: String) -> Builder;
     #[rb("$0")] fn stack_size(self, n: usize) -> Builder;
-    fn spawn<T, F: Fn() -> T>(self, f: F) -> Result<JoinHandle<T>, io::Error>;
 }
 
 impl thread {
-    #[rb("Ok[4]")] fn available_parallelism() -> Result<usize, io::Error>;    #[rb("Rust::JoinHandle.new")] fn spawn<T, F: Fn() -> T>(f: F) -> JoinHandle<T>;
+    #[rb("Rust::JoinHandle.new")] fn spawn<T, F: Fn() -> T>(f: F) -> JoinHandle<T>;
     #[rb("Rust::Scope.run")] fn scope<R, F: Fn(&Scope) -> R>(f: F) -> R;
     #[rb("Rust::Thread")] fn current() -> Thread;
     #[rb("::Thread.pass")] fn yield_now();
@@ -1636,46 +1633,3 @@ impl mem {
     #[rb("Rust.drop($1)")] fn drop<T>(a: T);
 }
 
-impl process {
-    #[rb("Rust.exit($1)")] fn exit(code: i32) -> !;
-}
-
-impl env {
-    #[rb("[$PROGRAM_NAME, *ARGV].iter")] fn args() -> Iter<String>;
-}
-
-impl fs {
-    #[rb("Rust.read_file($1)")] fn read_to_string(p: &str) -> Result<String, io::Error>;
-    #[rb("Rust.write_file($1, $2)")] fn write(p: &str, s: &str) -> Result<(), io::Error>;
-}
-
-impl io {
-    #[rb("Rust::Stdin")] fn stdin() -> Stdin;
-    #[rb("Rust::Stdout")] fn stdout() -> Stdout;
-    #[rb("Rust::Stdin.read_all")] fn read_to_string(s: Stdin) -> Result<String, io::Error>;
-}
-
-impl Stdin {
-    #[rb("$0")] fn lock(self) -> Stdin;
-    fn lines(self) -> Iter<Result<String, io::Error>>;
-    fn read_line(&self, s: &mut String) -> Result<usize, io::Error>;
-    #[rb("$0.read_into($1)")] fn read_to_string(&self, s: &mut String) -> Result<usize, io::Error>;
-}
-
-impl io {
-    #[rb("Rust::Stderr")] fn stderr() -> Stderr;
-}
-
-impl BufReader {
-    #[rb("$1")] fn new<R>(r: R) -> R;
-}
-
-impl BufWriter {
-    #[rb("$1")] fn new<W>(w: W) -> W;
-}
-
-impl Stdout {
-    #[rb("$0.write_all($1)")] fn write_all(&mut self, b: &Vec<u8>) -> Result<(), io::Error>;
-    #[rb("$0")] fn lock(self) -> Stdout;
-    fn flush(&mut self) -> Result<(), io::Error>;
-}

@@ -28,13 +28,13 @@ impl Duration {
         Duration::within(secs as u128 * NANOS + nanos as u128, "adding carry-over seconds from nanoseconds should not exceed u64::MAX")
     }
 
-    #[rb("Rust::Duration[ns: $1 * 1_000_000_000]")]
+    #[rb("Std::Duration[ns: $1 * 1_000_000_000]")]
     pub const fn from_secs(secs: u64) -> Duration;
-    #[rb("Rust::Duration[ns: $1 * 1_000_000]")]
+    #[rb("Std::Duration[ns: $1 * 1_000_000]")]
     pub const fn from_millis(millis: u64) -> Duration;
-    #[rb("Rust::Duration[ns: $1 * 1000]")]
+    #[rb("Std::Duration[ns: $1 * 1000]")]
     pub const fn from_micros(micros: u64) -> Duration;
-    #[rb("Rust::Duration[ns: $1]")]
+    #[rb("Std::Duration[ns: $1]")]
     pub const fn from_nanos(nanos: u64) -> Duration;
 
     pub const fn from_nanos_u128(nanos: u128) -> Duration {

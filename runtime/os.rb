@@ -1,0 +1,399 @@
+# The part of the Verneuil runtime that talks to the operating system. It is only included in
+# programs that need it. The rest of std::fs, std::io and friends is Rust: see src/std/.
+module Rust
+  # Both Path and PathBuf.
+  class Path
+    include Comparable
+    attr_reader :s
+
+    def self.[](s) = allocate.__init(s)
+    def __init(s) = (@s = s; self)
+    def deep_dup = Path[+@s.dup]
+    def replace(other) = (@s = other.s; self)
+    def root? = @s.start_with?("/")
+
+    # Where each component starts and ends. "." only counts at the start of a relative path.
+    def parts
+      out = root? ? [Tuple[0, 1]] : []
+      at = 0
+      @s.b.split("/", -1).each do |name|
+        out << Tuple[at, at + name.bytesize] unless name.empty? || (name == "." && at > 0)
+        at += name.bytesize + 1
+      end
+      out
+    end
+
+    def part(range) = @s.byteslice(range[0]...range[1])
+    def key = @key_of == @s ? @key : (@key_of = @s.dup; @key = parts.map { |r| Path.rank(part(r).b) })
+
+    def self.rank(name)
+      case name
+      when "/" then [1]
+      when "." then [2]
+      when ".." then [3]
+      else [4, name]
+      end
+    end
+
+    def ==(other) = key == (other.is_a?(Path) ? other : Path[other]).key
+    def eql?(other) = other.is_a?(Path) && self == other
+    def hash = key.hash
+    def <=>(other) = key <=> other.key
+    def debug(opts) = Rust.debug(@s, opts)
+
+    def size = @s.bytesize
+    # Like the real one, this keeps ".." and only tidies separators.
+    def absolute
+      return Err[nil] if @s.empty?
+      base = root? ? self : Path["#{Dir.pwd}/#{@s}"]
+      names = base.parts.map { |r| base.part(r) }.reject { |n| n == "/" || n == "." }
+      lead = @s.start_with?("//") && !@s.start_with?("///") ? "//" : "/"
+      Ok[Path[+"#{lead}#{names.join("/")}#{"/" if !names.empty? && @s.end_with?("/")}"]]
+    end
+
+    def cut(len) = (@s.replace(@s.byteslice(0, len)); nil)
+
+    def join!(other)
+      if other.root?
+        @s = +other.s.dup
+      else
+        @s = +"#{@s}/" unless @s.empty? || @s.end_with?("/")
+        @s = @s + other.s
+      end
+      nil
+    end
+  end
+
+  module Sys
+    module_function
+
+    # What a failed system call comes back as: Err with the errno.
+    def try
+      Ok[yield]
+    rescue SystemCallError => e
+      Err[e.errno]
+    rescue ArgumentError => e
+      raise unless e.message.include?("null byte")
+      Err[-1]
+    rescue IOError
+      Err[Errno::EBADF::Errno]
+    end
+
+    KINDS = {
+      ArgumentListTooLong: %i[E2BIG], AddrInUse: %i[EADDRINUSE], AddrNotAvailable: %i[EADDRNOTAVAIL],
+      ResourceBusy: %i[EBUSY], ConnectionAborted: %i[ECONNABORTED], ConnectionRefused: %i[ECONNREFUSED],
+      ConnectionReset: %i[ECONNRESET], Deadlock: %i[EDEADLK], QuotaExceeded: %i[EDQUOT], AlreadyExists: %i[EEXIST],
+      FileTooLarge: %i[EFBIG], HostUnreachable: %i[EHOSTUNREACH], Interrupted: %i[EINTR], InvalidInput: %i[EINVAL],
+      IsADirectory: %i[EISDIR], FilesystemLoop: %i[ELOOP], NotFound: %i[ENOENT], OutOfMemory: %i[ENOMEM],
+      StorageFull: %i[ENOSPC], TooManyLinks: %i[EMLINK], InvalidFilename: %i[ENAMETOOLONG], NetworkDown: %i[ENETDOWN],
+      NetworkUnreachable: %i[ENETUNREACH], NotConnected: %i[ENOTCONN], NotADirectory: %i[ENOTDIR],
+      DirectoryNotEmpty: %i[ENOTEMPTY], BrokenPipe: %i[EPIPE], ReadOnlyFilesystem: %i[EROFS], NotSeekable: %i[ESPIPE],
+      StaleNetworkFileHandle: %i[ESTALE], TimedOut: %i[ETIMEDOUT], ExecutableFileBusy: %i[ETXTBSY],
+      CrossesDevices: %i[EXDEV], InProgress: %i[EINPROGRESS], TooManyOpenFiles: %i[EMFILE ENFILE],
+      InputOutputError: %i[EIO], PermissionDenied: %i[EACCES EPERM], Unsupported: %i[ENOSYS EOPNOTSUPP ENOTSUP],
+      WouldBlock: %i[EAGAIN EWOULDBLOCK]
+    }.flat_map { |kind, names| names.map { |n| [Errno.const_get(n)::Errno, kind] } }.to_h
+
+    def error_kind(code) = Std::ErrorKind.const_get(KINDS.fetch(code, :Uncategorized))
+    def strerror(code) = SystemCallError.new(nil, code).message.delete_prefix("unknown error - ")
+    def errno = @errno || 0
+    def cores = (require "etc"; Etc.nprocessors)
+
+    # ---- the environment ----
+
+    def native(s) = (+s.dup).force_encoding("UTF-8")
+    def args = [$PROGRAM_NAME, *ARGV].map { |s| native(s) }
+    def getenv(key) = key.empty? || key.b.match?(/[=\0]/n) ? None : ((v = ENV[key]) ? Some[native(v)] : None)
+    def environ = ENV.map { |k, v| Tuple[native(k), native(v)] }
+
+    def setenv(key, value)
+      return Err[-1] if key.include?("\0") || (value.some? && value.unwrap.include?("\0"))
+      return Err[Errno::EINVAL::Errno] if key.empty? || key.include?("=")
+      try { ENV[key] = value.some? ? value.unwrap : nil; nil }
+    end
+
+    def getcwd = try { Path[native(Dir.pwd)] }
+    def chdir(path) = try { Dir.chdir(path.s); nil }
+    def program = Path[native(File.expand_path($PROGRAM_NAME))]
+    def home = (h = ENV["HOME"]) && !h.empty? ? Some[Path[native(h)]] : None
+
+    def tmpdir
+      return Path[native(ENV["TMPDIR"])] if ENV["TMPDIR"]
+      Path[OS == "macos" ? native(IO.popen(%w[getconf DARWIN_USER_TEMP_DIR], &:read).chomp) : +"/tmp"]
+    end
+
+    def split_path(s)
+      first, rest = s.split(":", 2)
+      Tuple[first || +"", rest ? Some[rest] : None]
+    end
+
+    # ---- the standard streams ----
+
+    def pieces(args, room)
+      if args.plain?
+        text = args.to_s
+        return [text] if text.bytesize < room
+      end
+      out = []
+      args.deliver { |s, _| out << s.dup; Formatter::FINE }
+      out
+    end
+
+    def stdin_fill
+      try do
+        chunk = $stdin.readpartial(8192)
+        $stdin.ungetbyte(chunk)
+        chunk.bytes
+      rescue EOFError
+        []
+      end
+    end
+
+    def stdin_skip(n) = ($stdin.read(n) if n > 0; nil)
+
+    # Ok(None) is a line that was not UTF-8.
+    def stdin_line(buf)
+      try do
+        line = $stdin.gets || ""
+        line.valid_encoding? ? (buf << line; Some[line.bytesize]) : None
+      end
+    end
+
+    def write_text(io, s) = try { io.print(s); nil }
+    def write_bytes(io, b) = try { io.write(b.to_a.pack("C*")); nil }
+    def flush(io) = try { io.flush; nil }
+
+    # ---- processes ----
+
+    def abort
+      $stdout.flush
+      Signal.trap(:ABRT, "SYSTEM_DEFAULT")
+      Process.kill(:ABRT, $$)
+      sleep
+    end
+
+    def signal_name(n) = (name = Signal.signame(n)) ? Some["SIG#{name}"] : None
+
+    # How Process.spawn and exec like their arguments.
+    def command(argv, vars, clear, dir)
+      env = vars.to_h { |k, v| [k, v.some? ? v.unwrap : nil] }
+      opts = { unsetenv_others: clear, close_others: true }
+      opts[:chdir] = dir.unwrap.s if dir.some?
+      [env, [argv[0], argv[1]], *argv[2..], opts]
+    end
+
+    def spawn(argv, vars, clear, dir, group, kinds, given)
+      try do
+        $stdout.flush
+        *cmd, opts = command(argv, vars, clear, dir)
+        opts[:pgroup] = group.unwrap if group.some?
+        mine, theirs = [], []
+        %i[in out err].each_with_index do |name, i|
+          case kinds[i]
+          when "null" then opts[name] = File::NULL
+          when "open" then opts[name] = given[i].unwrap
+          when "piped"
+            r, w = IO.pipe(binmode: true)
+            w.sync = true
+            opts[name], mine[i] = i == 0 ? [r, w] : [w, r]
+            theirs << opts[name]
+          end
+        end
+        begin
+          pid = Process.spawn(*cmd, opts)
+        rescue SystemCallError
+          mine.compact.each(&:close)
+          raise
+        ensure
+          theirs.each(&:close)
+        end
+        Tuple[pid, *(0..2).map { |i| mine[i] ? Some[mine[i]] : None }]
+      end
+    end
+
+    def exec(argv, vars, clear, dir)
+      $stdout.flush
+      Process.exec(*command(argv, vars, clear, dir))
+    rescue SystemCallError => e
+      e.errno
+    end
+
+    def wait(pid, block)
+      try do
+        _, status = Process.wait2(pid, block ? 0 : Process::WNOHANG)
+        status ? Some[status.to_i] : None
+      end
+    end
+
+    def kill(pid) = try { Process.kill(:KILL, pid); nil }
+
+    # Reads two pipes at once, so that neither fills up while we wait for the other.
+    def read_both(a, b)
+      try { Tuple[*[a, b].map { |io| ::Thread.new { io.some? ? io.unwrap.read.bytes : [] } }.map(&:value)] }
+    end
+
+    # ---- files ----
+
+    def read_file(path) = try { File.binread(path.s).bytes }
+    def read_text(path) = try { utf8(File.binread(path.s).force_encoding("UTF-8")) }
+    def write_file(path, bytes) = try { File.binwrite(path.s, bytes.to_a.pack("C*")); nil }
+
+    def open_flags(read, write, append, truncate, create)
+      flags = if append
+        File::APPEND | (read ? File::RDWR : File::WRONLY)
+      else
+        write ? (read ? File::RDWR : File::WRONLY) : File::RDONLY
+      end
+      flags |= File::TRUNC if truncate
+      flags |= { "new" => File::CREAT | File::EXCL, "yes" => File::CREAT, "no" => 0 }[create]
+      flags
+    end
+
+    def open(path, flags, mode)
+      try { File.for_fd(IO.sysopen(path.s, flags | File::BINARY, mode), flags & ~(File::CREAT | File::EXCL | File::TRUNC)).tap(&:binmode) }
+    end
+
+    def read(io, n)
+      try do
+        n == 0 ? [] : io.sysread(n).bytes
+      rescue EOFError
+        []
+      end
+    end
+
+    def read_rest(io)
+      try do
+        out = +"".b
+        begin
+          loop { out << io.sysread(65536) }
+        rescue EOFError
+          nil
+        end
+        out.bytes
+      end
+    end
+
+    def write(io, bytes) = try { io.syswrite(bytes.to_a.pack("C*")) }
+    def close(io) = (io.close unless io.closed?; nil)
+    def duplicate(io) = try { io.dup }
+    def sync(io, metadata) = try { metadata ? io.fsync : io.fdatasync; nil }
+    def truncate(io, size) = try { io.truncate(size); nil }
+    def seek(io, offset, whence) = try { io.sysseek(offset, whence) }
+    def pwrite(io, bytes, offset) = try { io.pwrite(bytes.to_a.pack("C*"), offset) }
+
+    def pread(io, n, offset)
+      try do
+        n == 0 ? [] : io.pread(n, offset).bytes
+      rescue EOFError
+        []
+      end
+    end
+
+    LOCKS = { "exclusive" => File::LOCK_EX, "shared" => File::LOCK_SH, "unlock" => File::LOCK_UN }.freeze
+    def flock(io, how) = try { io.flock(LOCKS[how.delete_prefix("try ")] | (how.start_with?("try") ? File::LOCK_NB : 0)) == 0 }
+
+    def nanos(time) = time.to_i * 1_000_000_000 + time.nsec
+
+    def stat_of(st)
+      born = begin
+        st.birthtime
+      rescue NotImplementedError
+        st.ctime
+      end
+      Std::Stat[mode: st.mode, size: st.size, modified: nanos(st.mtime), accessed: nanos(st.atime), created: nanos(born),
+           changed: nanos(st.ctime), dev: st.dev, ino: st.ino, nlink: st.nlink, uid: st.uid, gid: st.gid, rdev: st.rdev,
+           blksize: st.blksize, blocks: st.blocks]
+    end
+
+    def stat(path, follow) = try { stat_of(follow ? File.stat(path.s) : File.lstat(path.s)) }
+    def fstat(io) = try { stat_of(io.stat) }
+    def chmod(path, mode) = try { File.chmod(mode & 0o7777, path.s); nil }
+    def fchmod(io, mode) = try { io.chmod(mode & 0o7777); nil }
+    def moment(ns) = Time.at(ns / 1_000_000_000, ns % 1_000_000_000, :nsec)
+    def futimes(io, accessed, modified) = try { File.utime(moment(accessed), moment(modified), "/dev/fd/#{io.fileno}"); nil }
+
+    # "0o100644 (-rw-r--r--)"
+    def show_mode(mode)
+      kind = { 0o04 => "d", 0o06 => "b", 0o02 => "c", 0o12 => "l", 0o01 => "p", 0o10 => "-" }[mode >> 12]
+      number = format("0o%06o", mode)
+      return number unless kind
+      bits = 8.downto(0).map { |i| mode[i] == 1 ? "xwr"[i % 3] : "-" }
+      [[2, 11, "s"], [5, 10, "s"], [8, 9, "t"]].each { |at, bit, c| bits[at] = bits[at] == "x" ? c : c.upcase if mode[bit] == 1 }
+      "#{number} (#{kind}#{bits.join})"
+    end
+
+    def describe_file(io)
+      flags = io.fcntl(3) & 3 # F_GETFL
+      path = if RUBY_PLATFORM.include?("darwin")
+        io.fcntl(50, buf = "\0".b * 1024) && buf[/\A[^\0]*/n].force_encoding("UTF-8") # F_GETPATH
+      else
+        File.readlink("/proc/self/fd/#{io.fileno}")
+      end
+      "File { fd: #{io.fileno}, path: #{Rust.debug(path)}, read: #{flags != 1}, write: #{flags != 0} }"
+    end
+
+    def children(path) = try { Dir.children(path.s, encoding: "UTF-8") }
+    def mkdir(path, mode) = try { Dir.mkdir(path.s, mode); nil }
+    def rmdir(path) = try { Dir.rmdir(path.s); nil }
+
+    def unlink(path)
+      try do
+        # Ruby's own check would report a directory as EPERM on some systems.
+        File.unlink(path.s)
+        nil
+      end
+    end
+
+    def rename(from, to) = try { File.rename(from.s, to.s); nil }
+    def link(from, to) = try { File.link(from.s, to.s); nil }
+    def symlink(from, to) = try { File.symlink(from.s, to.s); nil }
+    def readlink(path) = try { Path[+File.readlink(path.s).force_encoding("UTF-8")] }
+    def realpath(path) = try { Path[+File.realpath(path.s).force_encoding("UTF-8")] }
+
+    def copy(from, to)
+      try do
+        mode = File.stat(from.s).mode & 0o7777
+        n = IO.copy_stream(from.s, to.s)
+        File.chmod(mode, to.s)
+        n
+      end
+    end
+
+    def remove_tree(path)
+      drop = lambda do |p|
+        next File.unlink(p) if File.symlink?(p) || !File.directory?(p)
+        Dir.children(p).each { |c| drop.(File.join(p, c)) }
+        Dir.rmdir(p)
+      end
+      try do
+        raise Errno::ENOTDIR if !File.lstat(path.s).directory? && !File.symlink?(path.s)
+        drop.(path.s)
+        nil
+      end
+    end
+
+    # ---- text ----
+
+    def utf8_bytes(bytes) = utf8(text(bytes))
+    def index(byte, bytes) = (i = bytes.index(byte)) ? Some[i] : None
+    def text(bytes) = bytes.pack("C*").force_encoding("UTF-8")
+    def utf8(s) = s.valid_encoding? ? Some[s] : None
+    def into_utf8(s) = s.valid_encoding? ? Ok[s] : Err[s]
+    def lossy(s) = s.valid_encoding? ? Cow::Borrowed[s] : Cow::Owned[s.scrub("\u{FFFD}")]
+    def swap_case(s, how) = s.b.public_send(how, :ascii).force_encoding("UTF-8")
+    def append(to, s) = (to << s; nil)
+
+    # "a.b.c" is "a.b" and "c". Names like ".vimrc" and ".." have no extension.
+    def split_at_last_dot(name)
+      at = name.b.rindex(".")
+      return Tuple[Some[name], None] if at == 0 || name == ".."
+      return Tuple[None, Some[name]] unless at
+      Tuple[Some[name.byteslice(0, at)], Some[name.byteslice(at + 1..)]]
+    end
+
+    def before_first_dot(name)
+      at = name == ".." ? nil : name.b.index(".", 1)
+      at ? name.byteslice(0, at) : name
+    end
+  end
+end

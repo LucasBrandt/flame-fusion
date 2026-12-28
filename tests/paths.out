@@ -1,0 +1,106 @@
+"" | [] | None None None None None | "" | false false
+   "" "zz" "q/r" "/abs"
+   [""]
+   [] None
+   "" None
+"/" | [RootDir] | None None None None None | "/" | true true
+   "/" "/zz" "/q/r" "/abs"
+   ["/"]
+   ["/"] Some("/")
+   "/" Some(1)
+"a" | [Normal("a")] | Some("") Some("a") Some("a") None Some("a") | "a" | false false
+   "a.rs" "zz" "a/q/r" "/abs"
+   ["a", ""]
+   ["a"] Some("a")
+   "a.bak" Some(1)
+"a/" | [Normal("a")] | Some("") Some("a") Some("a") None Some("a") | "a" | false false
+   "a.rs" "zz" "a/q/r" "/abs"
+   ["a/", ""]
+   ["a"] Some("a")
+   "a.bak" Some(1)
+"/a//b/../c/./d.tar.gz" | [RootDir, Normal("a"), Normal("b"), ParentDir, Normal("c"), Normal("d.tar.gz")] | Some("/a//b/../c") Some("d.tar.gz") Some("d.tar") Some("gz") Some("d") | "/a/c/d.tar.gz" | true true
+   "/a//b/../c/./d.tar.rs" "/a//b/../c/zz" "/a//b/../c/./d.tar.gz/q/r" "/abs"
+   ["/a//b/../c/./d.tar.gz", "/a//b/../c", "/a//b/..", "/a//b", "/a", "/"]
+   ["d.tar.gz", "c", "..", "b", "a", "/"] Some("d.tar.gz")
+   "/a//b/../c/./d.tar.gz.bak" Some(1)
+"./x/.hidden" | [CurDir, Normal("x"), Normal(".hidden")] | Some("./x") Some(".hidden") Some(".hidden") None Some(".hidden") | "x/.hidden" | false false
+   "./x/.hidden.rs" "./x/zz" "./x/.hidden/q/r" "/abs"
+   ["./x/.hidden", "./x", ".", ""]
+   [".hidden", "x", "."] Some(".hidden")
+   "./x/.hidden.bak" Some(1)
+".." | [ParentDir] | Some("") None None None None | "" | false false
+   ".." "../zz" "../q/r" "/abs"
+   ["..", ""]
+   [".."] Some("..")
+   ".." Some(1)
+"a/.." | [Normal("a"), ParentDir] | Some("a") None None None None | "" | false false
+   "a/.." "a/../zz" "a/../q/r" "/abs"
+   ["a/..", "a", ""]
+   ["..", "a"] Some("..")
+   "a/.." Some(1)
+"//double" | [RootDir, Normal("double")] | Some("/") Some("double") Some("double") None Some("double") | "/double" | true true
+   "//double.rs" "/zz" "//double/q/r" "/abs"
+   ["//double", "/"]
+   ["double", "/"] Some("double")
+   "//double.bak" Some(1)
+"foo/bar." | [Normal("foo"), Normal("bar.")] | Some("foo") Some("bar.") Some("bar") Some("") Some("bar") | "foo/bar." | false false
+   "foo/bar.rs" "foo/zz" "foo/bar./q/r" "/abs"
+   ["foo/bar.", "foo", ""]
+   ["bar.", "foo"] Some("bar.")
+   "foo/bar..bak" Some(1)
+"héé/ü.txt" | [Normal("héé"), Normal("ü.txt")] | Some("héé") Some("ü.txt") Some("ü") Some("txt") Some("ü") | "héé/ü.txt" | false false
+   "héé/ü.rs" "héé/zz" "héé/ü.txt/q/r" "/abs"
+   ["héé/ü.txt", "héé", ""]
+   ["ü.txt", "héé"] Some("ü.txt")
+   "héé/ü.txt.bak" Some(1)
+"." | [CurDir] | Some("") None None None None | "" | false false
+   "." "./zz" "./q/r" "/abs"
+   [".", ""]
+   ["."] Some(".")
+   "." Some(1)
+"./" | [CurDir] | Some("") None None None None | "" | false false
+   "./" "./zz" "./q/r" "/abs"
+   ["./", ""]
+   ["."] Some(".")
+   "./" Some(1)
+"a/./b" | [Normal("a"), Normal("b")] | Some("a") Some("b") Some("b") None Some("b") | "a/b" | false false
+   "a/./b.rs" "a/zz" "a/./b/q/r" "/abs"
+   ["a/./b", "a", ""]
+   ["b", "a"] Some("b")
+   "a/./b.bak" Some(1)
+"/.." | [RootDir, ParentDir] | Some("/") None None None None | "/" | true true
+   "/.." "/../zz" "/../q/r" "/abs"
+   ["/..", "/"]
+   ["..", "/"] Some("..")
+   "/.." Some(1)
+a/b x y/z w
+4 6
+3
+/root/d0/d1/d2
+Entry { path: "/root/d0/d1/d2/d0", name: Some("d2"), size: 3 } Entry {
+    path: "",
+    name: None,
+    size: 0,
+}
+"/root/d0/d1/d2" true
+true
+{"a/2": [2], "a.b/2": [3], "z/1": [1]}
+Some(1) {"k": 1}
+Ok("b") Err(StripPrefixError(()))
+false true true
+"Foo" Some("Foo") Ok("Foo") Foo
+/root/d0/d1/d2
+"rc" rc
+"bx"
+      ab|ab      |   ab   |
+'/' true
+"a/b/c"
+"b/c" Components([Normal("b"), Normal("c")])
+"conv"
+"conv"
+14
+src rs
+rs
+true
+"a/b.md"
+["b", "a"] ["a", "b"] Some("b")

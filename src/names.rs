@@ -250,6 +250,7 @@ pub fn core_class(name: &str) -> String {
         "()" => "NilClass",
         "bool" => "Rust::Bool",
         _ if name.starts_with("Range") => "Rust::Bounds",
+        _ if !crate::library::native(name).is_empty() => crate::library::native(name),
         _ => return if crate::infer::is_int(name) { "Integer".to_string() } else { format!("Rust::{}", name) },
     };
     ruby.to_string()
@@ -333,7 +334,7 @@ fn capitalize(s: &str) -> String {
 // Rust type names that would clobber a Ruby class get a trailing underscore.
 pub fn type_name(canon: &str) -> String {
     if canon.starts_with("std::") {
-        return format!("Rust::{}", type_name(&canon[5..]).trim_end_matches('_'));
+        return format!("Std::{}", type_name(&canon[5..]).trim_end_matches('_'));
     }
     let flat = canon.replace("crate::", "");
     let parts: Vec<String> = flat.split("::").map(|p| p.split('_').map(|w| capitalize(w)).collect::<Vec<_>>().join("_")).collect();
@@ -343,7 +344,7 @@ pub fn type_name(canon: &str) -> String {
         "Enumerable", "Enumerator", "Err", "Exception", "Fiber", "File", "Float", "GC", "Hash", "IO", "Integer",
         "Kernel", "Marshal", "MatchData", "Math", "Method", "Module", "Monitor", "Mutex", "None", "Numeric", "Object",
         "Ok", "Proc", "Process", "Queue", "Random", "Range", "Rational", "Regexp", "Ruby", "Rust", "Set", "Signal",
-        "Some", "String", "Struct", "Symbol", "Thread", "Time", "Tuple", "Ractor", "Warning", "Errno",
+        "Some", "String", "Struct", "Symbol", "Thread", "Time", "Tuple", "Ractor", "Warning", "Errno", "Std",
     ];
     if taken.contains(&name.as_str()) { format!("{}_", name) } else { name }
 }
@@ -351,7 +352,7 @@ pub fn type_name(canon: &str) -> String {
 // `Vec<Option<i32>>` as part of a method name: vec_option_i32.
 pub fn label(types: &str) -> String {
     let mut out = String::new();
-    for c in types.chars() {
+    for c in types.replace("std::", "").chars() {
         if c.is_ascii_alphanumeric() {
             out.push(c.to_ascii_lowercase());
         } else if !out.is_empty() && !out.ends_with('_') {

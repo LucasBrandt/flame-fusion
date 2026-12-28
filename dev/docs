@@ -99,7 +99,12 @@ require "tmpdir"
 # What rustc's binary does: nil if it does not build or misbehaves, else [stdout or nil if it varies, exit code].
 def reference(src, panics)
   key = File.join(CACHE, Digest::SHA256.hexdigest(EDITION + src)[0, 24])
-  return JSON.parse(File.read(key)) if File.exist?(key)
+  if File.exist?(key)
+    want = JSON.parse(File.read(key))
+    # What these print depends on who runs the program, and from where.
+    want[0] = nil if want && src.match?(/\benv::(vars|vars_os|args|args_os|current_exe)\b/)
+    return want
+  end
   own = "#{key}.#{Process.pid}.#{Thread.current.object_id}" # several examples are identical
   File.write("#{own}.rs", src)
   _, _, ok = run("rustc", "--edition", EDITION, "-A", "warnings", "#{own}.rs", "-o", "#{own}.bin", "--crate-name", "example", limit: 60)

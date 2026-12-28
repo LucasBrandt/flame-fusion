@@ -48,6 +48,7 @@ pub struct VTable {
     pub slots: Vec<Slot>,
     pub tag: String,
     pub force: bool,
+    pub is_error: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -72,7 +73,7 @@ impl Gen {
         let none = Vec::new();
         for f in &p.fns {
             self.cx.open(&none, &unit());
-            let user = user && (f.rb.is_empty() || !is_lib_line(f.line));
+            let user = user && !(is_lib_line(f.line) && (f.body.is_none() || !f.rb.is_empty()));
             let id = self.cx.add_sig(f, "", "", &Vec::new(), &none, user, false);
             // Inside a class, `total()` would find a method or field called `total` first.
             let name = free_ident(&f.name);
@@ -118,7 +119,7 @@ impl Gen {
                 self.cx.add_impl(im, &trait_name, &self_ty, user);
             }
             for f in &im.fns {
-                let user = user && (f.rb.is_empty() || !is_lib_line(f.line));
+                let user = user && !(is_lib_line(f.line) && (f.body.is_none() || !f.rb.is_empty()));
                 let id = self.cx.add_sig(f, &owner, &trait_name, &targs, &im.generics, user, false);
                 if user {
                     self.name_method(id, f, &owner, &trait_name, im);
@@ -402,7 +403,12 @@ impl Gen {
                 }
             }
         }
-        self.vtables.push(VTable { slots, tag: show(t), force: trait_name == "Any" });
+        // `Box<dyn Error>` made from a string is not a String to downcast_ref, but a private type.
+        let tag = match show(t).as_str() {
+            "str" | "String" if trait_name == "Error" => "StringError".to_string(),
+            shown => shown.to_string(),
+        };
+        self.vtables.push(VTable { slots, tag, force: trait_name == "Any" || trait_name == "Error", is_error: trait_name == "Error" });
         self.vtable_keys.insert(key, self.vtables.len() - 1);
         self.vtables.len() - 1
     }
@@ -463,6 +469,18 @@ impl Gen {
             }
         }
         self.drain();
+        // `fn main() -> ExitCode`, or anything else that can say how the program went.
+        if let Some(id) = self.cx.fns.get("main").copied() {
+            let ret = self.cx.sigs[id].ret.clone();
+            let plain = match &ret {
+                Ty::Con(n, args) => n == "()" || (n == "Result" && args[0] == unit()),
+                _ => true,
+            };
+            if !plain && !self.test {
+                self.report = self.cx.callee_in(&ret, "std::Termination", "report").map(|c| self.name_ref(&c));
+                self.drain();
+            }
+        }
         self.compile_consts();
         let mut heads: HashMap<String, String> = HashMap::new();
         loop {
@@ -643,7 +661,8 @@ impl Gen {
         for s in &v.slots {
             parts.push(format!("{}: [:{}, {}]", s.base, self.instances[s.instance].name, s.by_cell));
         }
-        format!("Rust::Dyn.new({}, {{ {} }}, \"{}\")", x, parts.join(", "), v.tag).replace("{  }", "{}")
+        let class = if v.is_error { "Rust::DynError" } else { "Rust::Dyn" };
+        format!("{}.new({}, {{ {} }}, \"{}\")", class, x, parts.join(", "), v.tag).replace("{  }", "{}")
     }
 
     fn settle_names(&mut self) {
@@ -820,10 +839,14 @@ impl Gen {
             if self.recursive {
                 how.push("deep: true");
             }
-            if con_name(&self.cx.sigs[self.cx.fns["main"]].ret) == "Result" {
+            let body = match &self.report {
+                Some(name) => format!("Rust.exit(main.{}.code)", self.resolve(name, usize::MAX)),
+                None => "main".to_string(),
+            };
+            if self.report.is_none() && con_name(&self.cx.sigs[self.cx.fns["main"]].ret) == "Result" {
                 how.push("fallible: true");
             }
-            out.push(if how.is_empty() { "Rust.run { main }".to_string() } else { format!("Rust.run({}) {{ main }}", how.join(", ")) });
+            out.push(if how.is_empty() { format!("Rust.run {{ {} }}", body) } else { format!("Rust.run({}) {{ {} }}", how.join(", "), body) });
         }
         out.join("\n\n")
     }
@@ -931,7 +954,7 @@ impl Gen {
             Some(i) => s.name[i + 2..].to_string(),
             None => s.name.clone(),
         };
-        let head = if type_name(&s.name).trim_start_matches("Rust::") == raw { head } else { format!("{}\n  named_in_rust \"{}\"", head, raw) };
+        let head = if type_name(&s.name).trim_start_matches("Std::") == raw { head } else { format!("{}\n  named_in_rust \"{}\"", head, raw) };
         match written_names(&s.fields) {
             Some(names) => format!("{}\n  debug_names {}", head, names),
             None => head,

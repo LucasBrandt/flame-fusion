@@ -1,0 +1,7 @@
+6
+hello
+"world"
+"last"
+"a1bz\"q\"\nxyz"
+["one two", "three"]
+Custom { kind: Other, error: "oh no" } oh no Other

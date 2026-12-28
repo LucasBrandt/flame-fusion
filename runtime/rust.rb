@@ -8,6 +8,9 @@ class Tuple < Array
   def deep_dup = Tuple.new(map(&:deep_dup))
 end
 
+# Where the parts of std that are themselves written in Rust end up.
+module Std; end
+
 module Rust
   # What `--keep-going` leaves behind. Not a panic: nothing written in Rust may catch it.
   class NotCompiled < StandardError; end
@@ -136,7 +139,7 @@ module Rust
     def self.inherited(sub)
       super
       return if sub.name.nil?
-      sub.instance_variable_set(:@rust_name, sub.name.delete_prefix("Rust::"))
+      sub.instance_variable_set(:@rust_name, sub.name.sub(/\A(Std|Rust)::/, ""))
       sub.instance_variable_set(:@root, sub)
       sub.define_fields([], true)
     end
@@ -240,10 +243,6 @@ module Rust
     def map_continue = is_continue ? Continue[yield(@_0)] : self
     def try = is_break ? yield(@_0) : @_0
     def unwrap = @_0
-  end
-
-  class ErrorKind < Enum
-    %i[NotFound PermissionDenied AlreadyExists InvalidInput InvalidData UnexpectedEof Other].each { |n| const_set(n, unit(n)) }
   end
 
   class ManuallyDrop < Struct
@@ -772,6 +771,13 @@ module Rust
     def downcast_mut_ref(tag) = @tag == tag ? Some[@cell] : None
     def downcast(tag) = @tag == tag ? Ok[v] : Err[self]
     def as_any = self
+  end
+
+  # A `dyn Error` in a program that asks what is inside.
+  class DynError < Dyn
+    def debug(opts) = Rust.debug(v, opts)
+    def source = v.source
+    def description = v.description
   end
 
   # ---- iterators ----
@@ -2505,6 +2511,8 @@ module Rust
 
     def bytes = to_s.bytes
     def deep_dup = self
+    # Nothing in here runs anybody's own code.
+    def plain? = @pieces.all? { |p| p.is_a?(::String) || p[0].is_a?(::String) || p[0].is_a?(::Numeric) }
     def as_str = @pieces.all?(::String) ? Some[@pieces.join] : None
     def deliver(&sink) = (f = Formatter.new(&sink)).answer { write_to(f) }
   end
@@ -2760,49 +2768,6 @@ module Rust
     fields :bytes, :error
     def to_s = @error.to_s
     def into_bytes = @bytes
-  end
-
-  module Stdout
-    def self.write_fmt(s)
-      print s
-      Ok[nil]
-    end
-
-    def self.write_all(b)
-      $stdout.write(b.pack("C*"))
-      Ok[nil]
-    end
-
-    def self.flush
-      $stdout.flush
-      Ok[nil]
-    end
-  end
-
-  module Stderr
-    def self.write_fmt(s)
-      $stderr.print s
-      Ok[nil]
-    end
-
-    def self.flush = Ok[nil]
-  end
-
-  module Stdin
-    def self.lines = Iter.new { (s = $stdin.gets) ? Ok[s.chomp] : Iter::DONE }
-    def self.read_all = Ok[$stdin.read]
-
-    def self.read_line(buf)
-      s = $stdin.gets || ""
-      buf << s
-      Ok[s.bytesize]
-    end
-
-    def self.read_into(buf)
-      s = $stdin.read
-      buf << s
-      Ok[s.bytesize]
-    end
   end
 
   # ---- single precision ----

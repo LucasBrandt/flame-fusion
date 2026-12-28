@@ -291,6 +291,19 @@ pub fn con1(name: &str, arg: Ty) -> Ty {
     Ty::Con(name.to_string(), vec![arg])
 }
 
+// A slice is an Array in Ruby like a Vec is, and mostly the same thing to the checker too. The
+// extra argument is there for the few places where it matters.
+pub fn slice_of(t: Ty) -> Ty {
+    Ty::Con("Vec".to_string(), vec![t, con("[]")])
+}
+
+pub fn is_slice(t: &Ty) -> bool {
+    match t {
+        Ty::Con(n, args) => n == "Vec" && args.len() == 2,
+        _ => false,
+    }
+}
+
 pub fn tuple(args: Vec<Ty>) -> Ty {
     Ty::Con("tuple".to_string(), args)
 }

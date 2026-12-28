@@ -1,0 +1,44 @@
+"one\ntwo\nthree\n"
+14
+14
+10
+0 one
+1 two
+2 three
+"one\ntwo\nthree\n4x" 16
+[53, 54, 120] 8
+Err((UnexpectedEof, "failed to fill whole buffer"))
+[48, 49, 50, 51]
+No such file or directory (os error 2) | Os { code: 2, kind: NotFound, message: "No such file or directory" } | NotFound Some(2)
+File exists (os error 17) | Os { code: 17, kind: AlreadyExists, message: "File exists" } | AlreadyExists Some(17)
+File exists (os error 17) | Os { code: 17, kind: AlreadyExists, message: "File exists" } | AlreadyExists Some(17)
+Directory not empty (os error 66) | Os { code: 66, kind: DirectoryNotEmpty, message: "Directory not empty" } | DirectoryNotEmpty Some(66)
+Not a directory (os error 20) | Os { code: 20, kind: NotADirectory, message: "Not a directory" } | NotADirectory Some(20)
+Is a directory (os error 21) | Os { code: 21, kind: IsADirectory, message: "Is a directory" } | IsADirectory Some(21)
+must specify at least one of read, write, or append access | Custom { kind: InvalidInput, error: "must specify at least one of read, write, or append access" } | InvalidInput None
+creating or truncating a file requires write or append access | Custom { kind: InvalidInput, error: "creating or truncating a file requires write or append access" } | InvalidInput None
+file name contained an unexpected NUL byte | Error { kind: InvalidInput, message: "file name contained an unexpected NUL byte" } | InvalidInput None
+the source path is neither a regular file nor a symlink to a regular file | Error { kind: InvalidInput, message: "the source path is neither a regular file nor a symlink to a regular file" } | InvalidInput None
+Not a directory (os error 20) | Os { code: 20, kind: NotADirectory, message: "Not a directory" } | NotADirectory Some(20)
+No such file or directory (os error 2) | Os { code: 2, kind: NotFound, message: "No such file or directory" } | NotFound Some(2)
+nf
+"a" true
+ "b" true
+  "c" true
+  "f" false
+ "h" false
+"rw" false
+"x.txt" false
+true false false FileType { is_file: true, is_dir: false, is_symlink: false, .. }
+true true
+true
+true true false
+stream did not contain valid UTF-8 Error { kind: InvalidData, message: "stream did not contain valid UTF-8" }
+"stream did not contain valid UTF-8"
+true
+16
+3
+0
+Err(Os { code: 2, kind: NotFound, message: "No such file or directory" }) No such file or directory (os error 2)
+Custom { kind: InvalidData, error: ParseIntError { kind: InvalidDigit } } invalid digit found in string
+gone false
