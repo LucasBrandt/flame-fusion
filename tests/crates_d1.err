@@ -1,0 +1,4 @@
+
+thread 'main' panicked at tests/crates_d1.rs:8:57:
+attempt to negate with overflow
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

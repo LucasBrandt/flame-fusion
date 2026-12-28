@@ -2259,13 +2259,8 @@ impl Gen {
     fn move_out(&mut self, e: &Expr) -> String {
         match &e.kind {
             ExprKind::Path(_) => {
-                let place = self.marks.remove(&e.id);
                 let n = self.expr(e);
-                let s = if n == "self" { n } else { format!("Rust.moved({}, {} = nil)", n, n) };
-                match place {
-                    Some(p) => format!("Rust.at({}, {})", p, s),
-                    None => s,
-                }
+                if n == "self" { n } else { format!("Rust.moved({}, {} = nil)", n, n) }
             }
             ExprKind::Unary(_, inner) => match self.own_ty(inner) {
                 Ty::Ref(_) | Ty::RefMut(_) => self.expr(e),
@@ -4677,7 +4672,7 @@ impl Gen {
             }
             if op == "neg" {
                 let n = con_name(&callee.self_ty);
-                return if is_int(&n) && !self.unchecked { format!("(-{}).{}", atom(recv), self.checked(&n, "neg")) } else { format!("(-{})", atom(recv)) };
+                return if is_int(&n) && !self.unchecked { format!("(-{}).{}", atom(recv), n) } else { format!("(-{})", atom(recv)) };
             }
             if op.ends_with('=') {
                 let place = format!("{}.v", atom(recv));
