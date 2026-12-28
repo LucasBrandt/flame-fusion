@@ -38,6 +38,7 @@ struct LoopCtx {
 pub struct Gen {
     pub cx: Cx,
     pub unchecked: bool,
+    pub test: bool,
     pub instances: Vec<Instance>,
     pub by_key: HashMap<String, usize>,
     pub queue: Vec<usize>,
@@ -50,7 +51,8 @@ pub struct Gen {
     pub core_traits: HashSet<String>,
     pub members: HashSet<String>, // every method and field name in the program
     pub split: HashSet<String>,
-    pub lib_types: HashSet<String>, // which of std's own types and traits the program ends up using
+    pub used_types: HashSet<String>,
+    pub foreign: HashSet<String>, // see Program: written out only if used
     pub globals: HashSet<String>,
     pub recursive: bool,
     asks_capacity: bool,
@@ -287,6 +289,7 @@ impl Gen {
             is_async: false,
             self_ty: None,
             line: 0,
+            foreign: false,
         };
         self.cx.open(&Vec::new(), &Ty::Param("Self".to_string()));
         self.glue = self.cx.add_sig(&f, "=glue", "", &Vec::new(), true, false);
@@ -602,6 +605,7 @@ impl Gen {
                     self.derived_default(t)
                 }
             },
+            Ty::Ref(x) | Ty::RefMut(x) if ["str", "Vec"].contains(&con_name(x).as_str()) => self.default_of(x),
             other => die(self.line, &format!("no default value for `{}`", show(other))),
         }
     }
@@ -1109,6 +1113,7 @@ impl Gen {
             _ => {}
         }
         let class = if self.cx.is_user(&name) {
+            self.use_type(t);
             if exact { self.class_ref(&self.cx.full(t)) } else { type_name(&name) }
         } else {
             format!("Rust::{}", name)
@@ -2662,6 +2667,9 @@ impl Gen {
         let real = con_name(&owner);
         if is_int(&real) && ["MAX", "MIN", "BITS"].contains(&last.as_str()) {
             return int_const(&real, &last);
+        }
+        if written == "consts" && ["OS", "ARCH", "FAMILY"].contains(&last.as_str()) {
+            return format!("Rust::{}", last);
         }
         if is_float(&real) || written == "consts" {
             let single = real == "f32" || con_name(&self.ty(e)) == "f32";

@@ -1326,6 +1326,7 @@ impl RawWakerVTable {
 
 impl panic {
     #[rb("Rust.catch_unwind")] fn catch_unwind<T, F: Fn() -> T>(f: F) -> Result<T, dyn Any>;
+    #[rb("Rust.throw_panic($1, true)")] fn resume_unwind(x: dyn Any) -> !;
     #[rb("$1")] fn AssertUnwindSafe<T>(x: T) -> T;
     #[rb("Rust.quiet_panics!")] fn set_hook<F>(f: F);
     #[rb("nil")] fn take_hook();

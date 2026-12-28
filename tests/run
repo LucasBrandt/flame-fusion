@@ -5,9 +5,13 @@
 #   tests/run               everything
 #   tests/run drops json    just these
 #
+# A directory in tests/packages is a Cargo package: `run.out` is what `cargo run` prints, `test.out`
+# what `cargo test` says about each test. All of them are local; nothing here uses the network.
+#
 # VERNEUIL=target/debug/verneuil tests/run uses a native build, which is quicker while developing.
 require "open3"
 require "tmpdir"
+require "fileutils"
 
 root = File.expand_path("..", __dir__)
 ruby = RbConfig.ruby
@@ -34,6 +38,21 @@ Dir.mktmpdir do |tmp|
       want = File.read(src.sub(/rs\z/, "out"))
       code = File.read(src)[%r{\A// exit: (\d+)}, 1].to_i
       [name, out == want && status.exitstatus == code, "exit #{status.exitstatus}\n#{err}#{out}"]
+    end
+  end
+  packages = Dir[File.join(root, "tests/packages/*/{run,test}.out")].sort
+  packages.select! { |f| ARGV.include?(File.basename(File.dirname(f))) } unless ARGV.empty?
+  packages.each do |want|
+    jobs << Thread.new do
+      dir, command = File.dirname(want), File.basename(want, ".out")
+      name = "#{File.basename(dir)} (#{command})"
+      copy = File.join(tmp, "#{File.basename(dir)}-#{command}")
+      FileUtils.cp_r(dir, copy)
+      env = { "VERNEUIL" => native && compiler[0], "VERNEUIL_HOME" => File.join(tmp, "home") }
+      out, err, status = Open3.capture3(env, ruby, File.join(root, "bin/verneuil-cargo"), command, "--offline", copy)
+      # The order of the lines, and how long it took, are not the point.
+      out = out.lines.grep(/^test .* \.\.\. /).sort.join if command == "test"
+      [name, status.success? && !out.empty? && out == File.read(want), "exit #{status.exitstatus}\n#{err}#{out}"]
     end
   end
   if ARGV.empty? && !native

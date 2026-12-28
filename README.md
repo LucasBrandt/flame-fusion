@@ -12,6 +12,17 @@ The compiler is written in Rust. You do not need Rust to run it, because `bin/ve
 the compiler after being compiled by itself, to Ruby. `bin/bootstrap` rebuilds it from `src/`
 the same way. Needs Ruby 3.4 or later.
 
+Packages work too, crates.io included:
+
+```
+bin/verneuil-cargo run path/to/package
+bin/verneuil-cargo test path/to/package
+```
+
+This reads `Cargo.toml` and `Cargo.lock`, and downloads what is missing into `~/.cache/verneuil`,
+checked against the index. Nothing downloaded is executed, except build scripts if you pass
+`--build-scripts`. Procedural macros do not work yet.
+
 ## What it looks like
 
 ```rust

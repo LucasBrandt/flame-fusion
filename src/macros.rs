@@ -1,9 +1,10 @@
 // macro_rules!: match an invocation against its rules and write out the tokens it stands for.
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use crate::ast::die;
 use crate::lexer::{Tok, T};
-use crate::modules::group_end;
+use crate::modules::{group_end, item_at, visibility};
 use crate::parser::Parser;
 
 #[derive(Clone, Debug)]
@@ -13,14 +14,31 @@ pub struct Rule {
 }
 
 #[derive(Clone, Debug)]
+pub struct MacroDef {
+    pub name: String,
+    pub rules: Vec<Rule>,
+    pub krate: usize, // what `$crate` means
+}
+
+type Vars = HashMap<String, Bound>;
+
+#[derive(Clone, Debug)]
 enum Bound {
-    One(Vec<Tok>, bool), // tokens, and whether they must stay one operand
-    Many(Vec<HashMap<String, Bound>>),
+    One(Rc<Vec<Tok>>, Whole),
+    Many(Rc<Vec<Vars>>),
+}
+
+// A fragment of several tokens that has to stay one operand, or one type, where it lands.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Whole {
+    No,
+    Expr,
+    Type,
 }
 
 struct Match {
     end: usize,
-    vars: HashMap<String, Bound>,
+    vars: Vars,
 }
 
 fn is(t: &Tok, s: &str) -> bool {
@@ -33,11 +51,42 @@ fn repeat_tail(toks: &Vec<Tok>, i: usize) -> (Option<Tok>, String, usize) {
     if t.kind == T::Punct && ["*", "+", "?"].contains(&t.text.as_str()) {
         return (None, t.text.clone(), i + 1);
     }
+    if i + 1 >= toks.len() {
+        die(t.line, "expected one of `*`, `+` or `?`");
+    }
     (Some(t.clone()), toks[i + 1].text.clone(), i + 2)
 }
 
+// Words that cannot start an expression, a type or a pattern.
+const RESERVED: [&str; 17] = [
+    "as", "else", "enum", "in", "let", "mod", "pub", "struct", "trait", "type", "use", "where", "static", "macro_rules", "fn", "impl", "extern",
+];
+
+fn may_start(kind: &str, t: &Tok) -> bool {
+    let p = t.text.as_str();
+    match t.kind {
+        T::Eof => false,
+        T::Punct => match kind {
+            "expr" | "stmt" => ["(", "[", "{", "!", "-", "*", "|", "||", "&", "&&", "..", "..=", "<", "<<", "::", "#"].contains(&p),
+            "ty" => ["(", "[", "!", "*", "&", "&&", "?", "<", "<<", "::"].contains(&p),
+            "path" => ["<", "<<", "::"].contains(&p),
+            _ => ["(", "[", "&", "&&", "-", "..", "..=", "<", "<<", "::", "|"].contains(&p),
+        },
+        T::Ident => match kind {
+            "ty" | "path" => p == "_" || ["fn", "impl", "extern"].contains(&p) || !RESERVED.contains(&p) && !["if", "match", "loop", "while", "return", "break", "mut", "ref", "move", "const", "true", "false"].contains(&p),
+            "expr" => p != "_" && p != "mut" && p != "ref" && !RESERVED.contains(&p),
+            "stmt" => p != "_",
+            _ => !RESERVED.contains(&p) && !["if", "match", "loop", "while", "return", "break"].contains(&p),
+        },
+        T::Life => kind == "expr" || kind == "stmt",
+        _ => kind != "ty" && kind != "path",
+    }
+}
+
 impl Parser {
-    pub fn macro_def(&mut self) {
+    // On `macro_rules! name { ... }`. Returns the name.
+    pub fn macro_def(&mut self) -> String {
+        let krate = self.toks[self.pos].krate;
         self.pos += 2;
         let name = self.ident();
         let end = group_end(&self.toks, self.pos);
@@ -56,54 +105,136 @@ impl Parser {
         }
         self.pos = end;
         self.eat(";");
-        self.macros.insert(name, rules);
+        self.macro_list.push(Rc::new(MacroDef { name: name.clone(), rules, krate }));
+        self.set_macro(&name, self.macro_list.len() - 1);
+        name
     }
 
-    // The parser sits on the opening bracket of `name!(...)`. Replaces the whole call.
-    pub fn expand(&mut self, name: &str, wrap: bool) {
+    // Textual scope: a definition lasts until its module or block ends.
+    pub fn set_macro(&mut self, name: &str, id: usize) {
+        let old = self.macros.insert(name.to_string(), id);
+        self.macro_log.push((name.to_string(), old));
+    }
+
+    pub fn forget_macros(&mut self, mark: usize) {
+        while self.macro_log.len() > mark {
+            if let Some((name, old)) = self.macro_log.pop() {
+                match old {
+                    Some(id) => self.macros.insert(name, id),
+                    None => self.macros.remove(&name),
+                };
+            }
+        }
+    }
+
+    pub fn find_macro(&self, segs: &Vec<String>) -> Option<usize> {
+        if segs.len() == 1 {
+            if let Some(id) = self.macros.get(&segs[0]) {
+                return Some(*id);
+            }
+        }
+        self.mods.find_macro(self.cur, segs)
+    }
+
+    // Is there a call of one of the program's macros at `at`? Its number, and where its `!` is.
+    pub fn macro_at(&self, at: usize) -> Option<(usize, usize)> {
+        let toks = &self.toks;
+        let mut i = at;
+        let mut segs = Vec::new();
+        if is(&toks[i], "::") {
+            segs.push("::".to_string());
+            i += 1;
+        }
+        loop {
+            if toks[i].kind != T::Ident {
+                return None;
+            }
+            segs.push(toks[i].text.clone());
+            i += 1;
+            if !is(&toks[i], "::") {
+                break;
+            }
+            i += 1;
+        }
+        if !is(&toks[i], "!") || !["(", "[", "{"].contains(&toks[i + 1].text.as_str()) || toks[i + 1].kind != T::Punct {
+            return None;
+        }
+        self.find_macro(&segs).map(|id| (id, i))
+    }
+
+    // The parser sits on the opening bracket of `name!(...)`. Replaces the whole call. False if
+    // it only stepped over it, because nothing but the length of this fragment matters.
+    pub fn expand(&mut self, id: usize, wrap: bool) -> bool {
+        if self.dry {
+            self.pos = group_end(&self.toks, self.pos);
+            return false;
+        }
         let line = self.line();
         let end = group_end(&self.toks, self.pos);
         let input = self.toks[self.pos + 1..end - 1].to_vec();
-        self.marks += 1;
-        if self.marks > 20000 {
-            die(line, &format!("`{}!` expands forever", name));
-        }
-        let mark = self.marks;
-        for r in self.macros[name].clone() {
-            let found = self.match_seq(&r.pattern, &input, 0);
-            if let Some(m) = found {
-                if m.end < input.len() {
-                    continue;
-                }
-                let mut out = Vec::new();
-                transcribe(&r.body, &m.vars, mark, line, &mut out);
-                if wrap {
-                    while !out.is_empty() && is(&out[out.len() - 1], ";") {
-                        out.pop();
-                    }
-                    out.insert(0, punct("(", line));
-                    out.push(punct(")", line));
-                }
-                let tail = self.toks.split_off(end);
-                self.toks.truncate(self.pos);
-                self.toks.extend(out);
-                self.toks.extend(tail);
-                return;
+        let mut out = self.expansion(id, input, line);
+        if wrap {
+            while !out.is_empty() && is(&out[out.len() - 1], ";") {
+                out.pop();
             }
+            out.insert(0, hidden("(", line));
+            out.push(hidden(")", line));
         }
-        die(line, &format!("no rule of `{}!` matches this call", name));
+        let tail = self.toks.split_off(end);
+        self.toks.truncate(self.pos);
+        self.toks.extend(out);
+        self.toks.extend(tail);
+        true
     }
 
-    fn match_seq(&mut self, pat: &Vec<Tok>, input: &Vec<Tok>, from: usize) -> Option<Match> {
-        let mut vars: HashMap<String, Bound> = HashMap::new();
+    pub fn expansion(&mut self, id: usize, input: Vec<Tok>, line: usize) -> Vec<Tok> {
+        let def = Rc::clone(&self.macro_list[id]);
+        self.marks += 1;
+        if self.marks > 200000 {
+            die(line, &format!("`{}!` expands forever", def.name));
+        }
+        let mark = self.marks;
+        let mut toks = input;
+        toks.push(Tok { kind: T::Eof, text: String::new(), suffix: String::new(), line, mark: 0, krate: 0 });
+        // Fragments are measured by parsing them, which must leave no trace.
+        let outer = std::mem::replace(&mut self.toks, toks);
+        let (pos, next_id, was_dry, lengths) = (self.pos, self.next_id, self.dry, self.prog.lengths.len());
+        self.dry = true;
+        let mut out = None;
+        for r in &def.rules {
+            if let Some(m) = self.match_seq(&r.pattern, 0) {
+                if m.end + 1 == self.toks.len() {
+                    let mut made = Vec::new();
+                    let from = Origin { mark, line, krate: def.krate };
+                    transcribe(&r.body, &m.vars, &from, &mut made);
+                    out = Some(made);
+                    break;
+                }
+            }
+        }
+        self.toks = outer;
+        self.pos = pos;
+        self.next_id = next_id;
+        self.dry = was_dry;
+        self.prog.lengths.truncate(lengths);
+        match out {
+            Some(made) => made,
+            None => die(line, &format!("no rule of `{}!` matches this call", def.name)),
+        }
+    }
+
+    // Matches `pat` against the tokens from `from` on.
+    fn match_seq(&mut self, pat: &Vec<Tok>, from: usize) -> Option<Match> {
+        let mut vars: Vars = HashMap::new();
         let mut at = from;
         let mut i = 0;
         while i < pat.len() {
+            let here = self.toks[at].kind == T::Eof;
             if is(&pat[i], "$") && i + 1 < pat.len() && is(&pat[i + 1], "(") {
                 let close = group_end(pat, i + 1);
                 let inner = pat[i + 2..close - 1].to_vec();
                 let (sep, op, next) = repeat_tail(pat, close);
-                let mut rounds: Vec<HashMap<String, Bound>> = Vec::new();
+                let mut rounds: Vec<Vars> = Vec::new();
                 loop {
                     let mut start = at;
                     if !rounds.is_empty() {
@@ -111,16 +242,16 @@ impl Parser {
                             break;
                         }
                         if let Some(s) = &sep {
-                            if at >= input.len() || input[at].text != s.text {
+                            if self.toks[at].text != s.text || self.toks[at].kind != s.kind {
                                 break;
                             }
                             start += 1;
                         }
                     }
-                    if start >= input.len() {
+                    if self.toks[start].kind == T::Eof || self.closes_here(start) {
                         break;
                     }
-                    match self.match_seq(&inner, input, start) {
+                    match self.match_seq(&inner, start) {
                         Some(m) if m.end > start => {
                             at = m.end;
                             rounds.push(m.vars);
@@ -131,23 +262,41 @@ impl Parser {
                 if op == "+" && rounds.is_empty() {
                     return None;
                 }
+                let rounds = Rc::new(rounds);
                 for n in names_in(&inner) {
-                    vars.insert(n, Bound::Many(rounds.clone()));
+                    vars.insert(n, Bound::Many(Rc::clone(&rounds)));
                 }
                 i = next;
                 continue;
             }
-            if is(&pat[i], "$") && i + 3 < pat.len() + 1 && pat[i + 1].kind == T::Ident && i + 3 < pat.len() + 1 && is(&pat[i + 2], ":") {
+            if is(&pat[i], "$") && i + 3 < pat.len() && pat[i + 1].kind == T::Ident && is(&pat[i + 2], ":") {
                 let kind = pat[i + 3].text.clone();
-                let end = self.fragment(&kind, input, at)?;
-                let group = kind == "expr" && end - at > 1;
-                vars.insert(pat[i + 1].text.clone(), Bound::One(input[at..end].to_vec(), group));
+                let end = self.fragment(&kind, at)?;
+                let whole = match kind.as_str() {
+                    "expr" if end - at > 1 => Whole::Expr,
+                    "ty" if end - at > 1 => Whole::Type,
+                    _ => Whole::No,
+                };
+                vars.insert(pat[i + 1].text.clone(), Bound::One(Rc::new(self.toks[at..end].to_vec()), whole));
                 at = end;
                 i += 4;
                 continue;
             }
-            if at >= input.len() || input[at].text != pat[i].text || input[at].kind != pat[i].kind {
+            if here {
                 return None;
+            }
+            let (t, p) = (&self.toks[at], &pat[i]);
+            if t.kind != p.kind || (t.suffix != p.suffix && p.kind != T::Str) {
+                return None;
+            }
+            if t.text != p.text {
+                // `>>` can close two brackets the pattern wrote apart, and the other way round.
+                if t.kind == T::Punct && t.text.len() > p.text.len() && t.text.starts_with(p.text.as_str()) {
+                    let n = p.text.len();
+                    self.split(at, n);
+                } else {
+                    return None;
+                }
             }
             at += 1;
             i += 1;
@@ -155,53 +304,91 @@ impl Parser {
         Some(Match { end: at, vars })
     }
 
+    // Inside a nested group the pattern has its own closing bracket to match.
+    fn closes_here(&self, at: usize) -> bool {
+        let t = &self.toks[at];
+        is(t, ")") || is(t, "]") || is(t, "}")
+    }
+
+    // Turns one operator token into two, the first `n` characters long.
+    pub fn split(&mut self, at: usize, n: usize) {
+        let mut second = self.toks[at].clone();
+        second.text = second.text[n..].to_string();
+        self.toks[at].text.truncate(n);
+        self.toks.insert(at + 1, second);
+    }
+
     // How far a `$x:kind` reaches. Like rustc, committing to a fragment means it has to parse.
-    fn fragment(&mut self, kind: &str, input: &Vec<Tok>, at: usize) -> Option<usize> {
+    fn fragment(&mut self, kind: &str, at: usize) -> Option<usize> {
+        let t = self.toks[at].clone();
         if kind == "vis" {
-            if at < input.len() && input[at].text == "pub" {
-                return Some(if at + 1 < input.len() && is(&input[at + 1], "(") { group_end(input, at + 1) } else { at + 1 });
-            }
-            return Some(at);
+            return Some(visibility(&self.toks, at).1);
         }
-        if at >= input.len() {
+        if t.kind == T::Eof {
             return None;
         }
-        let t = input[at].clone();
-        let literal = [T::Int, T::Float, T::Str, T::Char].contains(&t.kind) || t.text == "true" || t.text == "false";
+        let word = t.kind == T::Ident;
+        let literal = [T::Int, T::Float, T::Str, T::Char].contains(&t.kind) || (word && (t.text == "true" || t.text == "false"));
         let opens = is(&t, "(") || is(&t, "[") || is(&t, "{");
         match kind {
-            "ident" => return if t.kind == T::Ident && t.text != "_" { Some(at + 1) } else { None },
+            "ident" => return if word && t.text != "_" { Some(at + 1) } else { None },
             "lifetime" => return if t.kind == T::Life { Some(at + 1) } else { None },
-            "tt" => return Some(if opens { group_end(input, at) } else { at + 1 }),
-            "block" => return if is(&t, "{") { Some(group_end(input, at)) } else { None },
+            "tt" => return if self.closes_here(at) { None } else { Some(if opens { group_end(&self.toks, at) } else { at + 1 }) },
+            "block" => return if is(&t, "{") || (is(&t, "(") && t.suffix == "~") { Some(group_end(&self.toks, at)) } else { None },
             "literal" => {
                 if literal {
                     return Some(at + 1);
                 }
-                let negative = is(&t, "-") && at + 1 < input.len() && (input[at + 1].kind == T::Int || input[at + 1].kind == T::Float);
+                let negative = is(&t, "-") && (self.toks[at + 1].kind == T::Int || self.toks[at + 1].kind == T::Float);
                 return if negative { Some(at + 2) } else { None };
+            }
+            "item" => {
+                let mut k = at;
+                while is(&self.toks[k], "#") {
+                    k = group_end(&self.toks, k + 1);
+                }
+                let (_, k) = visibility(&self.toks, k);
+                return item_at(&self.toks, k).map(|it| it.end);
+            }
+            "meta" => {
+                let mut k = at;
+                while self.toks[k].kind == T::Ident || is(&self.toks[k], "::") {
+                    k += 1;
+                }
+                if k == at {
+                    return None;
+                }
+                if is(&self.toks[k], "(") || is(&self.toks[k], "[") || is(&self.toks[k], "{") {
+                    return Some(group_end(&self.toks, k));
+                }
+                if !is(&self.toks[k], "=") {
+                    return Some(k);
+                }
+                return self.fragment("expr", k + 1);
             }
             _ => {}
         }
-        if t.kind == T::Punct && [")", "]", "}", ",", ";", "=>", "=", ".", ">"].contains(&t.text.as_str()) {
+        if !may_start(kind, &t) {
             return None;
         }
-        let mut toks = input.clone();
-        toks.push(Tok { kind: T::Eof, text: String::new(), suffix: String::new(), line: t.line, mark: 0 });
-        let saved_toks = std::mem::replace(&mut self.toks, toks);
-        let saved_pos = self.pos;
         self.pos = at;
         match kind {
-            "expr" => {
+            "expr" | "expr_2021" => {
                 self.expr();
             }
             "ty" | "path" => {
                 self.ty();
             }
-            "pat" | "pat_param" => {
+            "pat" => {
                 self.pat();
             }
+            "pat_param" => {
+                self.pat_one();
+            }
             "stmt" => {
+                if let Some(it) = item_at(&self.toks, visibility(&self.toks, at).1) {
+                    return Some(it.end);
+                }
                 if self.eat("let") {
                     self.pat();
                     if self.eat(":") {
@@ -216,18 +403,16 @@ impl Parser {
             }
             _ => die(t.line, &format!("macro fragment `{}` is not supported", kind)),
         }
-        let end = self.pos;
-        self.toks = saved_toks;
-        self.pos = saved_pos;
-        Some(end)
+        Some(self.pos)
     }
 }
 
 pub fn punct(s: &str, line: usize) -> Tok {
-    Tok { kind: T::Punct, text: s.to_string(), suffix: String::new(), line, mark: 0 }
+    Tok { kind: T::Punct, text: s.to_string(), suffix: String::new(), line, mark: 0, krate: 0 }
 }
 
-fn hidden(s: &str, line: usize) -> Tok {
+// A bracket nobody wrote, around an operand that arrived in one piece.
+pub fn hidden(s: &str, line: usize) -> Tok {
     let mut t = punct(s, line);
     t.suffix = "~".to_string();
     t
@@ -243,7 +428,13 @@ fn names_in(pat: &Vec<Tok>) -> Vec<String> {
     out
 }
 
-fn transcribe(body: &Vec<Tok>, vars: &HashMap<String, Bound>, mark: usize, line: usize, out: &mut Vec<Tok>) {
+struct Origin {
+    mark: usize,
+    line: usize,
+    krate: usize,
+}
+
+fn transcribe(body: &Vec<Tok>, vars: &Vars, from: &Origin, out: &mut Vec<Tok>) {
     let mut i = 0;
     while i < body.len() {
         let t = &body[i];
@@ -251,7 +442,8 @@ fn transcribe(body: &Vec<Tok>, vars: &HashMap<String, Bound>, mark: usize, line:
             let n = &body[i + 1];
             if n.text == "crate" {
                 let mut c = n.clone();
-                c.line = line;
+                c.text = format!("$crate#{}", from.krate);
+                c.line = from.line;
                 out.push(c);
                 i += 2;
                 continue;
@@ -260,42 +452,49 @@ fn transcribe(body: &Vec<Tok>, vars: &HashMap<String, Bound>, mark: usize, line:
                 let close = group_end(body, i + 1);
                 let inner = body[i + 2..close - 1].to_vec();
                 let (sep, _, next) = repeat_tail(body, close);
-                let mut rounds: Vec<HashMap<String, Bound>> = Vec::new();
+                let mut many: Vec<(String, Rc<Vec<Vars>>)> = Vec::new();
                 for name in names_in(&inner) {
                     if let Some(Bound::Many(r)) = vars.get(&name) {
-                        if rounds.is_empty() {
-                            rounds = r.clone();
-                        } else {
-                            for (a, b) in rounds.iter_mut().zip(r.iter()) {
-                                for (k, v) in b {
-                                    a.insert(k.clone(), v.clone());
-                                }
-                            }
-                        }
+                        many.push((name, Rc::clone(r)));
                     }
                 }
-                for (k, r) in rounds.iter().enumerate() {
+                let rounds = match many.first() {
+                    Some((_, r)) => r.len(),
+                    None => 0,
+                };
+                if many.iter().any(|(_, r)| r.len() != rounds) {
+                    die(from.line, "variables in one macro repetition repeat a different number of times");
+                }
+                for k in 0..rounds {
                     if k > 0 {
                         if let Some(s) = &sep {
                             out.push(s.clone());
                         }
                     }
                     let mut all = vars.clone();
-                    for (name, v) in r {
-                        all.insert(name.clone(), v.clone());
+                    for (name, r) in &many {
+                        if let Some(v) = r[k].get(name) {
+                            all.insert(name.clone(), v.clone());
+                        }
                     }
-                    transcribe(&inner, &all, mark, line, out);
+                    transcribe(&inner, &all, from, out);
                 }
                 i = next;
                 continue;
             }
-            if let Some(Bound::One(toks, group)) = vars.get(&n.text) {
-                if *group {
-                    out.push(hidden("(", line));
+            if let Some(Bound::One(toks, whole)) = vars.get(&n.text) {
+                let whole = match whole {
+                    // `$t::new()` is `<Vec<u8>>::new()`.
+                    Whole::Type if i + 2 < body.len() && is(&body[i + 2], "::") => Some(("<", ">")),
+                    Whole::Expr => Some(("(", ")")),
+                    _ => None,
+                };
+                if let Some((open, _)) = whole {
+                    out.push(hidden(open, from.line));
                 }
-                out.extend(toks.clone());
-                if *group {
-                    out.push(hidden(")", line));
+                out.extend(toks.iter().cloned());
+                if let Some((_, close)) = whole {
+                    out.push(hidden(close, from.line));
                 }
                 i += 2;
                 continue;
@@ -303,9 +502,9 @@ fn transcribe(body: &Vec<Tok>, vars: &HashMap<String, Bound>, mark: usize, line:
         }
         let mut c = t.clone();
         if c.mark == 0 {
-            c.mark = mark;
+            c.mark = from.mark;
         }
-        c.line = line;
+        c.line = from.line;
         out.push(c);
         i += 1;
     }

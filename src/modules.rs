@@ -1,20 +1,33 @@
-// Which item does a path mean? Walks the token stream once, before parsing, to learn what every
-// module declares and imports. Items keep their own name unless two of them clash.
+// Which item does a path mean? Learns from the token stream, before parsing, what every module
+// declares and imports. Items keep their own name unless two of them clash; a dependency's items
+// always carry its crate's name.
 use std::collections::{HashMap, HashSet};
 
 use crate::codegen::float_const;
+use crate::crates::{Attrs, Crate};
 use crate::lexer::{Tok, T};
 use crate::library::is_lib;
+
+// How far a declaration can be seen: 0 its module, 1 its crate, 2 everywhere.
+#[derive(Clone, Debug)]
+pub struct Import {
+    pub path: Vec<String>,
+    pub vis: usize,
+}
 
 #[derive(Clone, Debug, Default)]
 pub struct Module {
     pub parent: usize,
     pub is_block: bool,
+    pub krate: usize,
     pub path: String,
     pub items: HashMap<String, String>,
-    pub uses: HashMap<String, Vec<String>>,
-    pub globs: Vec<Vec<String>>,
+    pub uses: HashMap<String, Import>,
+    pub globs: Vec<Import>,
     pub children: HashMap<String, usize>,
+    pub vis: HashMap<String, usize>, // of items and children
+    pub macros: HashMap<String, usize>,
+    pub exports: HashSet<String>, // macros other crates can see
 }
 
 #[derive(Default)]
@@ -23,6 +36,21 @@ pub struct Modules {
     pub variants: HashMap<String, Vec<String>>,
     pub taken: HashSet<String>,
     pub std: HashSet<String>,
+    pub crates: Vec<Crate>,
+    pub krate: usize, // the one being read
+    pub main: usize,  // the program itself
+}
+
+// What a path led to.
+#[derive(Clone, Debug)]
+pub enum Found {
+    Item(Vec<String>),
+    Module(usize),
+}
+
+// `r#async` and, in a crate from 2015, `async` are one name.
+fn plain(name: &str) -> &str {
+    name.trim_start_matches("r#")
 }
 
 fn opens(s: &str) -> bool {
@@ -60,11 +88,21 @@ fn is(toks: &Vec<Tok>, i: usize, s: &str) -> bool {
 // Skips to just past the first `;` or, if `braces`, the first `{...}` at this level.
 fn item_end(toks: &Vec<Tok>, from: usize, braces: bool) -> usize {
     let mut i = from;
+    let mut angles = 0;
     while i < toks.len() {
         if is(toks, i, ";") {
             return i + 1;
         }
-        if is(toks, i, "{") && braces {
+        if is(toks, i, "<") {
+            angles += 1;
+        } else if is(toks, i, ">") {
+            angles -= 1;
+        } else if is(toks, i, ">>") {
+            angles -= 2;
+        }
+        // `Foo<{ N + 1 }>` is not a body.
+        let argument = i > 0 && (is(toks, i - 1, "<") || (angles > 0 && is(toks, i - 1, ",")));
+        if is(toks, i, "{") && braces && !argument {
             return group_end(toks, i);
         }
         if is(toks, i, "(") || is(toks, i, "[") || is(toks, i, "{") {
@@ -76,26 +114,104 @@ fn item_end(toks: &Vec<Tok>, from: usize, braces: bool) -> usize {
     i
 }
 
+// The item whose first word (past attributes and visibility) is at `i`: what it is, where its
+// name is, and where it ends. None if this is no item, or a macro call.
+pub struct ItemAt {
+    pub kind: String,
+    pub name: usize,
+    pub end: usize,
+}
+
+pub fn item_at(toks: &Vec<Tok>, at: usize) -> Option<ItemAt> {
+    if at >= toks.len() || toks[at].kind != T::Ident {
+        return None;
+    }
+    let first = toks[at].text.as_str();
+    let made = |kind: &str, name: usize, braces: bool| Some(ItemAt { kind: kind.to_string(), name, end: item_end(toks, at, braces) });
+    let word = |k: usize| k < toks.len() && toks[k].kind == T::Ident;
+    match first {
+        "const" | "unsafe" | "async" | "extern" | "safe" | "default" => {
+            let mut k = at + 1;
+            while k < toks.len() && (["unsafe", "async", "extern", "const", "safe"].contains(&toks[k].text.as_str()) || toks[k].kind == T::Str) {
+                k += 1;
+            }
+            if is(toks, k, "fn") && word(k + 1) {
+                return made("fn", k + 1, true);
+            }
+            if first == "const" && word(at + 1) && (is(toks, at + 2, ":") || is(toks, at + 2, "=")) {
+                return made("const", at + 1, false);
+            }
+            if first == "unsafe" && is(toks, k, "impl") {
+                return made("impl", k, true);
+            }
+            if first == "unsafe" && is(toks, k, "trait") {
+                return made("trait", k + 1, true);
+            }
+            if first == "extern" && is(toks, at + 1, "crate") {
+                return made("extern crate", at + 2, false);
+            }
+            if (first == "extern" || is(toks, at + 1, "extern")) && is(toks, k, "{") {
+                return made("extern", k, true);
+            }
+            None
+        }
+        "union" if !(word(at + 1) && (is(toks, at + 2, "{") || is(toks, at + 2, "<"))) => None,
+        "fn" | "struct" | "enum" | "trait" | "mod" | "union" if word(at + 1) => made(first, at + 1, true),
+        "static" if word(at + 1) => made(first, if is(toks, at + 1, "mut") { at + 2 } else { at + 1 }, false),
+        "type" if word(at + 1) => made(first, at + 1, false),
+        "impl" => made(first, at, true),
+        "use" => made(first, at + 1, false),
+        "macro_rules" if is(toks, at + 1, "!") => {
+            let end = group_end(toks, at + 3);
+            Some(ItemAt { kind: first.to_string(), name: at + 2, end: if is(toks, end, ";") { end + 1 } else { end } })
+        }
+        _ => None,
+    }
+}
+
+// Past `pub`, `pub(crate)`, `pub(in a::b)`: how visible, and where the item starts.
+pub fn visibility(toks: &Vec<Tok>, i: usize) -> (usize, usize) {
+    if !is(toks, i, "pub") {
+        return (0, i);
+    }
+    let scoped = is(toks, i + 1, "(") && ["crate", "super", "self", "in"].contains(&toks[i + 2].text.as_str());
+    if scoped { (if is(toks, i + 2, "self") { 0 } else { 1 }, group_end(toks, i + 1)) } else { (2, i + 1) }
+}
+
 impl Modules {
     pub fn add(&mut self, parent: usize, is_block: bool, path: &str) -> usize {
-        self.list.push(Module { parent, is_block, path: path.to_string(), ..Module::default() });
+        self.list.push(Module { parent, is_block, krate: self.krate, path: path.to_string(), ..Module::default() });
         self.list.len() - 1
     }
 
+    // The module `name` inside `m`, made if it is new.
+    pub fn child(&mut self, m: usize, name: &str) -> usize {
+        let name = plain(name);
+        if let Some(c) = self.list[m].children.get(name) {
+            return *c;
+        }
+        let path = &self.list[m].path;
+        let path = if path.is_empty() { name.to_string() } else { format!("{}::{}", path, name) };
+        let c = self.add(m, false, &path);
+        self.list[m].children.insert(name.to_string(), c);
+        c
+    }
+
     pub fn define(&mut self, m: usize, name: &str) -> String {
+        let name = plain(name);
         if let Some(c) = self.list[m].items.get(name) {
             return c.clone();
         }
-        let mut canon = name.to_string();
+        let mut canon = if self.krate == self.main { name.to_string() } else { format!("{}::{}", self.crates[self.krate].name, name) };
         let path = &self.list[m].path;
         if is_lib(path) {
             // `std::Duration` for types, unless std has two of them; full paths for the rest.
             let is_type = name.starts_with(|c: char| c.is_uppercase()) && name.contains(|c: char| c.is_lowercase());
-            canon = format!("std::{}", name);
             if !is_type || self.std.contains(name) || self.taken.contains(&canon) {
                 canon = format!("{}::{}", path, name);
             }
-        } else if self.taken.contains(&canon) {
+        } else if self.taken.contains(&canon) || (name == "main" && m != self.crates[self.krate].root) {
+            // `main` is the program's own, whatever comes before it.
             if !path.is_empty() {
                 canon = format!("{}::{}", path, name);
             } else if self.std.contains(name) {
@@ -118,98 +234,88 @@ impl Modules {
         let mut i = from;
         let mut found = 0;
         let mut start = true;
-        let mut test_only = false;
         while i < to {
-            let word = toks[i].kind == T::Ident;
-            let text = toks[i].text.clone();
             if start && is(toks, i, "#") {
-                let open = if is(toks, i + 1, "!") { i + 2 } else { i + 1 };
-                let end = group_end(toks, open);
-                if is(toks, open + 1, "cfg") && (open..end).any(|k| is(toks, k, "test")) {
-                    test_only = true;
-                }
-                i = end;
-                continue;
-            }
-            if start && word && text == "pub" {
-                i += 1;
-                if is(toks, i, "(") {
-                    i = group_end(toks, i);
+                let mut attrs = Attrs::default();
+                i = attrs.read(toks, i, &self.crates[self.krate].cfgs);
+                if attrs.off {
+                    let (_, at) = visibility(toks, i);
+                    if let Some(it) = item_at(toks, at) {
+                        i = it.end;
+                    }
                 }
                 continue;
             }
-            let qualifier = ["unsafe", "async", "extern", "const"].contains(&text.as_str());
-            if start && word && qualifier && !is(toks, i + 1, "{") {
-                let mut k = i + 1;
-                while k < to && (["unsafe", "async", "extern", "fn"].contains(&toks[k].text.as_str()) || toks[k].kind == T::Str) {
-                    if toks[k].text == "fn" {
-                        break;
-                    }
-                    k += 1;
-                }
-                if is(toks, k, "fn") || (text == "unsafe" && (is(toks, k, "impl") || is(toks, k, "trait"))) {
-                    i = k;
-                    continue;
-                }
-            }
-            if start && word {
-                let named = i + 1 < to && toks[i + 1].kind == T::Ident;
-                let mut end = 0;
-                match text.as_str() {
-                    "mod" if named => {
-                        end = item_end(toks, i, true);
-                        if !test_only {
-                            let name = toks[i + 1].text.clone();
-                            let path = &self.list[m].path;
-                            let path = if path.is_empty() { name.clone() } else { format!("{}::{}", path, name) };
-                            let child = self.add(m, false, &path);
-                            self.list[m].children.insert(name, child);
-                            self.scan(toks, i + 3, end - 1, child);
-                            found += 1;
-                        }
-                    }
-                    "fn" | "struct" | "trait" | "enum" if named => {
-                        end = item_end(toks, i, true);
-                        if !test_only {
-                            let canon = self.define(m, &toks[i + 1].text);
-                            found += 1;
-                            if text == "enum" {
-                                self.scan_variants(toks, i, end, &canon);
-                            }
-                        }
-                    }
-                    "const" | "static" | "type" if named => {
-                        end = item_end(toks, i, false);
-                        let at = if is(toks, i + 1, "mut") { i + 2 } else { i + 1 };
-                        if !test_only {
-                            self.define(m, &toks[at].text);
-                            found += 1;
-                        }
-                    }
-                    "impl" => end = item_end(toks, i, true),
-                    "macro_rules" => end = group_end(toks, i + 3),
-                    "use" => {
-                        self.scan_use(toks, i + 1, m, &Vec::new());
-                        end = item_end(toks, i, false);
+            if start && toks[i].kind == T::Ident {
+                let (vis, at) = visibility(toks, i);
+                if let Some(it) = item_at(toks, at) {
+                    self.declare(toks, &it, at, vis, m);
+                    if it.kind != "impl" && it.kind != "macro_rules" {
                         found += 1;
                     }
-                    _ => {}
-                }
-                if end > 0 {
-                    i = end;
-                    test_only = false;
+                    i = it.end;
                     continue;
                 }
             }
-            if toks[i].kind == T::Punct && opens(&text) {
+            if toks[i].kind == T::Punct && opens(&toks[i].text) {
+                let brace = is(toks, i, "{");
                 i = group_end(toks, i);
-                start = text == "{" && !is(toks, i, ".") && !is(toks, i, "?");
+                start = brace && !is(toks, i, ".") && !is(toks, i, "?");
                 continue;
             }
-            start = toks[i].kind == T::Punct && text == ";";
+            start = is(toks, i, ";");
             i += 1;
         }
         found
+    }
+
+    fn declare(&mut self, toks: &Vec<Tok>, it: &ItemAt, at: usize, vis: usize, m: usize) {
+        let name = plain(&toks[it.name].text).to_string();
+        match it.kind.as_str() {
+            "mod" => {
+                let child = self.child(m, &name);
+                if is(toks, it.name + 1, "{") {
+                    self.scan(toks, it.name + 2, it.end - 1, child);
+                }
+                self.list[m].vis.insert(name, vis);
+            }
+            "fn" | "struct" | "trait" | "enum" | "union" | "const" | "static" | "type" => {
+                if name == "_" {
+                    return;
+                }
+                let canon = self.define(m, &name);
+                self.list[m].vis.insert(name, vis);
+                if it.kind == "enum" {
+                    self.scan_variants(toks, at, it.end, &canon);
+                }
+            }
+            "extern" => {
+                let mut k = it.name + 1;
+                while k < it.end - 1 {
+                    k = Attrs::default().read(toks, k, &HashSet::new());
+                    let (vis, start) = visibility(toks, k);
+                    let start = if is(toks, start, "safe") { start + 1 } else { start };
+                    match item_at(toks, start) {
+                        Some(inner) => {
+                            self.declare(toks, &inner, start, vis, m);
+                            k = inner.end;
+                        }
+                        None => k += 1,
+                    }
+                }
+            }
+            "use" => {
+                self.scan_use(toks, it.name, m, &Vec::new(), vis);
+            }
+            "extern crate" => {
+                let new = if is(toks, it.name + 1, "as") { toks[it.name + 2].text.clone() } else { name.clone() };
+                let path = if name == "self" { vec!["crate".to_string()] } else { vec!["::".to_string(), name] };
+                if new != "_" {
+                    self.list[m].uses.insert(new, Import { path, vis });
+                }
+            }
+            _ => {}
+        }
     }
 
     fn scan_variants(&mut self, toks: &Vec<Tok>, from: usize, end: usize, canon: &str) {
@@ -235,9 +341,16 @@ impl Modules {
     }
 
     // Returns the index after the tree.
-    fn scan_use(&mut self, toks: &Vec<Tok>, from: usize, m: usize, prefix: &Vec<String>) -> usize {
+    pub fn scan_use(&mut self, toks: &Vec<Tok>, from: usize, m: usize, prefix: &Vec<String>, vis: usize) -> usize {
         let mut path = prefix.clone();
         let mut i = from;
+        if prefix.is_empty() {
+            // Before 2018 every `use` started from the crate root.
+            let anchored = ["crate", "self", "super", "{", "*"].contains(&toks[i].text.as_str()) || toks[i].text.starts_with('$');
+            if is(toks, i, "::") || (self.crates[self.krate].edition < 2018 && !anchored) {
+                path.push("::".to_string());
+            }
+        }
         if is(toks, i, "::") {
             i += 1;
         }
@@ -245,7 +358,8 @@ impl Modules {
             if is(toks, i, "{") {
                 i += 1;
                 while !is(toks, i, "}") {
-                    i = self.scan_use(toks, i, m, &path);
+                    let next = if path.is_empty() { Vec::new() } else { path.clone() };
+                    i = self.scan_use(toks, i, m, &next, vis);
                     if is(toks, i, ",") {
                         i += 1;
                     }
@@ -253,10 +367,15 @@ impl Modules {
                 return i + 1;
             }
             if is(toks, i, "*") {
-                self.list[m].globs.push(path);
+                if path.is_empty() {
+                    path.push("crate".to_string());
+                }
+                if !self.list[m].globs.iter().any(|g| g.path == path) {
+                    self.list[m].globs.push(Import { path, vis });
+                }
                 return i + 1;
             }
-            let seg = toks[i].text.clone();
+            let seg = plain(&toks[i].text).to_string();
             i += 1;
             if !(seg == "self" && !path.is_empty()) {
                 path.push(seg);
@@ -268,19 +387,34 @@ impl Modules {
         }
         let mut name = path[path.len() - 1].clone();
         if is(toks, i, "as") {
-            name = toks[i + 1].text.clone();
+            name = plain(&toks[i + 1].text).to_string();
             i += 2;
         }
         if name != "_" {
-            self.list[m].uses.insert(name, path);
+            self.list[m].uses.insert(name, Import { path, vis });
         }
         i
     }
 
+    // The full name of an item, or the path as it was if it is not one of the program's.
     pub fn resolve(&self, m: usize, segs: &Vec<String>) -> Vec<String> {
-        match self.resolve_in(m, segs, 0) {
+        match self.known(m, segs) {
             Some(r) => r,
             None => segs.clone(),
+        }
+    }
+
+    pub fn known(&self, m: usize, segs: &Vec<String>) -> Option<Vec<String>> {
+        match self.lookup(m, segs, false, &mut Vec::new()) {
+            Some(Found::Item(r)) => Some(r),
+            _ => None,
+        }
+    }
+
+    pub fn module(&self, m: usize, segs: &Vec<String>) -> Option<usize> {
+        match self.lookup(m, segs, true, &mut Vec::new()) {
+            Some(Found::Module(k)) => Some(k),
+            _ => None,
         }
     }
 
@@ -292,37 +426,178 @@ impl Modules {
         k
     }
 
-    fn resolve_in(&self, m: usize, segs: &Vec<String>, depth: usize) -> Option<Vec<String>> {
-        if depth > 12 || segs.is_empty() || self.list.is_empty() {
+    // A crate by the name `m`'s crate knows it under.
+    fn external(&self, m: usize, segs: &[String], as_mod: bool, seen: &mut Vec<(usize, String, bool)>) -> Option<Found> {
+        let krate = &self.crates[self.list[m].krate];
+        if let Some(d) = krate.deps.get(&segs[0]) {
+            let root = self.crates[*d].root;
+            return if segs.len() == 1 { Some(Found::Module(root)) } else { self.find(root, &segs[1..], as_mod, seen) };
+        }
+        if !["std", "core", "alloc"].contains(&segs[0].as_str()) {
+            return None;
+        }
+        // The parts of std that are written in Rust are a crate too, the one after the program.
+        let own = self.crates[self.main + 1].root;
+        if segs.len() == 1 {
+            return Some(Found::Module(own));
+        }
+        let found = self.find(own, &segs[1..], as_mod, seen);
+        if found.is_some() { found } else { Some(Found::Item(segs[1..].to_vec())) }
+    }
+
+    fn lookup(&self, m: usize, segs: &[String], as_mod: bool, seen: &mut Vec<(usize, String, bool)>) -> Option<Found> {
+        if segs.is_empty() || self.list.is_empty() {
             return None;
         }
         let mut k = m;
         let mut i = 0;
-        let mut exact = false;
         while i < segs.len() {
             match segs[i].as_str() {
-                "std" | "core" | "alloc" if i == 0 && segs.len() > 1 => {
-                    let rest = segs[1..].to_vec();
-                    let own = self.list[0].children.get("std").and_then(|s| self.find(*s, &rest, depth + 1));
-                    return Some(own.unwrap_or(rest));
-                }
-                "crate" => k = 0,
+                "crate" => k = self.crates[self.list[k].krate].root,
                 "self" => k = self.home(k),
                 "super" => {
                     let h = self.home(k);
                     k = self.list[h].parent;
                 }
+                "::" => {
+                    let krate = self.list[k].krate;
+                    if self.crates[krate].edition < 2018 {
+                        let found = self.find(self.crates[krate].root, &segs[i + 1..], as_mod, seen);
+                        if found.is_some() {
+                            return found;
+                        }
+                    }
+                    return self.external(k, &segs[i + 1..], as_mod, seen);
+                }
+                s if s.starts_with("$crate#") => k = self.crates[s[7..].parse::<usize>().unwrap()].root,
                 _ => break,
             }
-            exact = true;
             i += 1;
         }
-        let rest = segs[i..].to_vec();
-        if exact {
-            return self.find(k, &rest, depth + 1);
+        if i == segs.len() {
+            return Some(Found::Module(k));
+        }
+        if i > 0 {
+            return self.find(k, &segs[i..], as_mod, seen);
         }
         loop {
-            let found = self.find(k, &rest, depth + 1);
+            let found = self.find(k, segs, as_mod, seen);
+            if found.is_some() {
+                return found;
+            }
+            if !self.list[k].is_block {
+                return self.external(k, segs, as_mod, seen);
+            }
+            k = self.list[k].parent;
+        }
+    }
+
+    // `segs` starting from what module `m` itself declares or imports.
+    fn find(&self, m: usize, segs: &[String], as_mod: bool, seen: &mut Vec<(usize, String, bool)>) -> Option<Found> {
+        let name = &plain(&segs[0]).to_string();
+        let through = segs.len() > 1 || as_mod;
+        let key = (m, name.clone(), through);
+        if seen.contains(&key) {
+            return None;
+        }
+        seen.push(key);
+        let found = self.find_inner(m, name, segs, as_mod, seen);
+        seen.pop();
+        found
+    }
+
+    fn find_inner(&self, m: usize, name: &String, segs: &[String], as_mod: bool, seen: &mut Vec<(usize, String, bool)>) -> Option<Found> {
+        let module = &self.list[m];
+        if segs.len() > 1 || as_mod {
+            if let Some(c) = module.children.get(name) {
+                return if segs.len() == 1 { Some(Found::Module(*c)) } else { self.find(*c, &segs[1..], as_mod, seen) };
+            }
+        }
+        if let Some(c) = module.items.get(name) {
+            let mut out = vec![c.clone()];
+            out.extend(segs[1..].to_vec());
+            return Some(Found::Item(out));
+        }
+        if let Some(p) = module.uses.get(name) {
+            let mut full = p.path.clone();
+            full.extend(segs[1..].to_vec());
+            if full != *segs {
+                let found = self.lookup(m, &full, as_mod, seen);
+                if found.is_some() {
+                    return found;
+                }
+            } else {
+                return self.external(m, segs, as_mod, seen);
+            }
+        }
+        for g in &module.globs {
+            match self.lookup(m, &g.path, true, seen) {
+                Some(Found::Module(target)) => {
+                    if target != m && self.sees(m, target, name) {
+                        let found = self.find(target, segs, as_mod, seen);
+                        if found.is_some() {
+                            return found;
+                        }
+                    }
+                }
+                Some(Found::Item(e)) => {
+                    if e.len() > 1 && e[e.len() - 1] == "consts" && !float_const(false, name).is_empty() {
+                        return Some(Found::Item(vec![e[e.len() - 2].clone(), "consts".to_string(), name.clone()]));
+                    }
+                    let known = match self.variants.get(&e[e.len() - 1]) {
+                        Some(names) => names.contains(name),
+                        None => false,
+                    };
+                    if known {
+                        let mut out = vec![e[e.len() - 1].clone()];
+                        out.extend(segs.to_vec());
+                        return Some(Found::Item(out));
+                    }
+                }
+                None => {}
+            }
+        }
+        None
+    }
+
+    // Does a glob import in `m` bring in what `target` calls `name`?
+    fn sees(&self, m: usize, target: usize, name: &str) -> bool {
+        let t = &self.list[target];
+        let vis = match (t.vis.get(name), t.uses.get(name)) {
+            (Some(v), None) => *v,
+            (None, Some(u)) => u.vis,
+            (Some(v), Some(u)) => u.vis.max(*v),
+            (None, None) => return t.globs.iter().any(|g| self.reaches(m, target, g.vis)) || t.items.contains_key(name),
+        };
+        self.reaches(m, target, vis)
+    }
+
+    fn reaches(&self, m: usize, target: usize, vis: usize) -> bool {
+        if vis == 2 || (vis == 1 && self.list[m].krate == self.list[target].krate) {
+            return true;
+        }
+        let mut k = m;
+        loop {
+            if k == target {
+                return true;
+            }
+            if self.list[k].parent == k || self.list[k].krate != self.list[target].krate {
+                return false;
+            }
+            k = self.list[k].parent;
+        }
+    }
+
+    // The macro a path names, if it is one of the program's.
+    pub fn find_macro(&self, m: usize, segs: &Vec<String>) -> Option<usize> {
+        let name = &segs[segs.len() - 1];
+        if segs.len() > 1 {
+            let at = self.module(m, &segs[..segs.len() - 1].to_vec())?;
+            return self.macro_in(at, name, &mut Vec::new());
+        }
+        let mut k = m;
+        loop {
+            let found = self.macro_in(k, name, &mut Vec::new());
             if found.is_some() || !self.list[k].is_block {
                 return found;
             }
@@ -330,80 +605,34 @@ impl Modules {
         }
     }
 
-    fn find(&self, m: usize, segs: &Vec<String>, depth: usize) -> Option<Vec<String>> {
-        if depth > 12 || segs.is_empty() {
+    fn macro_in(&self, m: usize, name: &String, seen: &mut Vec<usize>) -> Option<usize> {
+        if seen.contains(&m) {
             return None;
         }
+        seen.push(m);
         let module = &self.list[m];
-        let name = &segs[0];
-        if segs.len() > 1 {
-            if let Some(c) = module.children.get(name) {
-                return self.find(*c, &segs[1..].to_vec(), depth + 1);
-            }
+        if let Some(k) = module.macros.get(name) {
+            return Some(*k);
         }
-        if let Some(c) = module.items.get(name) {
-            let mut out = vec![c.clone()];
-            out.extend(segs[1..].to_vec());
-            return Some(out);
-        }
-        if let Some(p) = module.uses.get(name) {
-            let mut full = p.clone();
-            full.extend(segs[1..].to_vec());
-            if full != *segs {
-                return self.resolve_in(m, &full, depth + 1);
-            }
-        }
-        for g in &module.globs {
-            if g[g.len() - 1] == "consts" && g.len() > 1 && !float_const(false, name).is_empty() {
-                return Some(vec![g[g.len() - 2].clone(), "consts".to_string(), name.clone()]);
-            }
-            let mut full = g.clone();
-            full.push(name.clone());
-            if let Some(target) = self.module_at(m, g, depth + 1) {
-                let found = if target == m { None } else { self.find(target, segs, depth + 1) };
-                if found.is_some() {
-                    return found;
-                }
-            } else if let Some(e) = self.resolve_in(m, g, depth + 1) {
-                let known = match self.variants.get(&e[e.len() - 1]) {
-                    Some(names) => names.contains(name),
-                    None => false,
-                };
-                if known {
-                    let mut out = vec![e[e.len() - 1].clone()];
-                    out.extend(segs.clone());
-                    return Some(out);
-                }
-            }
-        }
-        None
-    }
-
-    fn module_at(&self, m: usize, path: &Vec<String>, depth: usize) -> Option<usize> {
-        if depth > 12 {
-            return None;
-        }
-        let mut k = self.home(m);
-        for (i, s) in path.iter().enumerate() {
-            match s.as_str() {
-                "crate" => k = 0,
-                "std" | "core" | "alloc" if i == 0 => k = *self.list[0].children.get("std")?,
-                "self" => {}
-                "super" => k = self.list[k].parent,
-                _ => {
-                    if let Some(c) = self.list[k].children.get(s) {
-                        k = *c;
-                    } else if let Some(p) = self.list[k].uses.get(s) {
-                        if i > 0 || p.len() == 1 {
-                            return None;
-                        }
-                        k = self.module_at(k, p, depth + 1)?;
-                    } else {
-                        return None;
+        if let Some(u) = module.uses.get(name) {
+            let last = &u.path[u.path.len() - 1];
+            if u.path.len() > 1 {
+                if let Some(at) = self.module(m, &u.path[..u.path.len() - 1].to_vec()) {
+                    let found = self.macro_in(at, last, seen);
+                    if found.is_some() {
+                        return found;
                     }
                 }
             }
         }
-        Some(k)
+        for g in &module.globs {
+            if let Some(at) = self.module(m, &g.path) {
+                let found = self.macro_in(at, name, seen);
+                if found.is_some() {
+                    return found;
+                }
+            }
+        }
+        None
     }
 }

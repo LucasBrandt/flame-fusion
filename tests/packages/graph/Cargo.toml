@@ -1,0 +1,26 @@
+[package]
+name = "graph-demo"
+version = "1.2.3-beta.1"
+edition = "2021"
+default-run = "graph-demo"
+description = "Several crates in one program"
+
+[workspace]
+members = ["shapes", "old", "tiny", "nowhere"]
+
+[features]
+default = ["loud", "shapes/solid"]
+loud = []
+quiet = ["dep:tiny"]
+polite = []
+
+[dependencies]
+shapes = { path = "shapes", default-features = false }
+vieux = { path = "old", package = "old-crate" }
+tiny = { path = "tiny", optional = true }
+
+[target.'cfg(any(unix, windows))'.dependencies]
+small = { path = "tiny", package = "tiny", features = ["extra"] }
+
+[target.'cfg(target_os = "none")'.dependencies]
+nowhere = { path = "nowhere" }

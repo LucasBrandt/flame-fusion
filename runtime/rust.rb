@@ -9,7 +9,9 @@ class Tuple < Array
 end
 
 module Rust
-  class Panic < StandardError; end
+  class Panic < StandardError
+    attr_accessor :payload, :silent
+  end
 
   INT_RANGES = {}
   [8, 16, 32, 64, 128].each do |bits|
@@ -28,6 +30,10 @@ module Rust
       def as_#{name} = (self <= #{hi} && self >= #{lo}) ? self : #{wrap}
     RUBY
   end
+
+  OS = { "darwin" => "macos", "linux" => "linux", "mswin" => "windows", "mingw" => "windows", "freebsd" => "freebsd" }.find { |k, _| RUBY_PLATFORM.include?(k) }&.last || "linux"
+  ARCH = { "arm64" => "aarch64", "aarch64" => "aarch64", "x86_64" => "x86_64", "x64" => "x86_64", "i686" => "x86" }.find { |k, _| RUBY_PLATFORM.include?(k) }&.last || "x86_64"
+  FAMILY = OS == "windows" ? "windows" : "unix"
 
   PANICS = [Panic, ZeroDivisionError, IndexError, FrozenError, SystemStackError].freeze
 
@@ -2210,7 +2216,7 @@ module Rust
 
     def report(e, name)
       $stdout.flush
-      return if @quiet
+      return if @quiet || (e.is_a?(Panic) && e.silent)
       $stderr.puts "thread '#{name}' panicked:\n#{panic_message(e)}"
       $stderr.puts e.backtrace.first(12).join("\n") if ENV["RUST_BACKTRACE"]
     end
@@ -2222,8 +2228,15 @@ module Rust
       Err[payload(e)]
     end
 
+    # A panic that carries a value: resume_unwind says nothing on the way.
+    def throw_panic(value, silent)
+      e = Panic.new("Box<dyn Any>")
+      e.payload, e.silent = value, silent
+      raise e
+    end
+
     # panic!("literal") carries a &str, panic!("{x}") a String; only the first is frozen.
-    def payload(e) = Dyn.new(panic_message(e), {}, e.message.frozen? && e.is_a?(Panic) ? "&str" : "String")
+    def payload(e) = e.is_a?(Panic) && e.payload || Dyn.new(panic_message(e), {}, e.message.frozen? && e.is_a?(Panic) ? "&str" : "String")
 
     def quiet_panics! = (@quiet = true; nil)
 

@@ -1,0 +1,6 @@
+test nested::sees_the_library ... ok
+test tests::fallible ... ok
+test tests::panics - should panic ... ok
+test tests::shouts ... ok
+test tests::slow ... ignored, slow
+test uses_a_dependency ... ok

@@ -1,0 +1,9 @@
+[package]
+name = "old-crate"
+version = "0.0.9"
+
+[lib]
+name = "ancient"
+
+[dependencies]
+tiny = { path = "../tiny" }

@@ -1,20 +1,25 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 use crate::ast::*;
 use crate::lexer::{lex, Tok, T};
-use crate::library::library_for;
-use crate::macros::Rule;
-use crate::modules::{group_end, Modules};
+use crate::crates::{cfg_true, Attrs, Crate};
+use crate::library::{file_names, library_of, mentions};
+use crate::macros::{hidden, MacroDef};
+use crate::modules::{group_end, item_at, visibility, Modules};
 
 pub struct Parser {
     pub toks: Vec<Tok>,
     pub pos: usize,
     pub next_id: usize,
-    pub macros: HashMap<String, Vec<Rule>>,
+    pub macro_list: Vec<Rc<MacroDef>>,
+    pub macros: HashMap<String, usize>, // the ones in textual scope
+    pub macro_log: Vec<(String, Option<usize>)>,
     pub marks: usize,
+    pub dry: bool, // only measuring: declare nothing
+    pub unresolved: Vec<(String, usize)>, // item macros the last walk could not find
     pub mods: Modules,
-    cur: usize,
-    dir: String,
+    pub cur: usize,
     no_struct: bool,
     closures: usize,
     impl_args: Option<Vec<Generic>>, // `impl Trait` arguments met while reading a signature
@@ -25,61 +30,21 @@ fn boxed(e: Expr) -> Box<Expr> {
     Box::new(e)
 }
 
-fn parent_dir(path: &str) -> String {
+pub fn parent_dir(path: &str) -> String {
     match path.rfind('/') {
         Some(i) => path[..i].to_string(),
         None => ".".to_string(),
     }
 }
 
-fn read(path: &str) -> String {
-    match std::fs::read_to_string(path) {
-        Ok(s) => s,
-        Err(_) => {
-            eprintln!("error: cannot read {}", path);
-            std::process::exit(1)
-        }
-    }
-}
-
-// Replaces every `mod name;` with the contents of its file. `sub` is where children of this
-// file live: beside main.rs, but inside a directory named after any other module.
-fn inline_mods(toks: Vec<Tok>, dir: &str) -> Vec<Tok> {
-    let mut out: Vec<Tok> = Vec::new();
-    let mut i = 0;
-    while i < toks.len() {
-        let is_mod = toks[i].text == "mod" && toks[i].kind == T::Ident && i + 2 < toks.len() && toks[i + 2].text == ";";
-        if !is_mod {
-            out.push(toks[i].clone());
-            i += 1;
-            continue;
-        }
-        let name = toks[i + 1].text.clone();
-        let flat = format!("{}/{}.rs", dir, name);
-        let path = if std::fs::read_to_string(&flat).is_err() { format!("{}/{}/mod.rs", dir, name) } else { flat };
-        let mut body = inline_mods(lex(&read(&path)), &format!("{}/{}", dir, name));
-        body.pop();
-        out.push(toks[i].clone());
-        out.push(toks[i + 1].clone());
-        out.push(crate::macros::punct("{", toks[i].line));
-        out.extend(body);
-        out.push(crate::macros::punct("}", toks[i].line));
-        i += 3;
-    }
-    out
-}
-
-pub fn parse_file(path: &str, std: &Parser) -> Parser {
-    let dir = parent_dir(path);
-    let user = inline_mods(lex(&read(path)), &dir);
-    let mut toks = library_for(&user);
-    toks.extend(user);
-    let mut p = Parser::over(toks, &dir, std.next_id);
+pub fn parse_crates(crates: Vec<Crate>, std: &Parser) -> Parser {
+    let mut p = Parser::over(Vec::new(), std.next_id);
     for s in &std.prog.structs {
         p.mods.taken.insert(s.name.clone());
     }
     for e in &std.prog.enums {
         p.mods.taken.insert(e.name.clone());
+        p.mods.variants.insert(e.name.clone(), e.variants.iter().map(|v| v.name.clone()).collect());
     }
     for t in &std.prog.traits {
         p.mods.taken.insert(t.name.clone());
@@ -93,14 +58,43 @@ pub fn parse_file(path: &str, std: &Parser) -> Parser {
         p.mods.taken.insert(n.to_string());
     }
     p.mods.std = p.mods.taken.clone();
-    let end = p.toks.len() - 1;
-    p.mods.scan(&p.toks, 0, end, 0);
-    p.run();
+    p.mods.crates = crates;
+    let main = p.mods.crates.len() - 1;
+    p.mods.main = main;
+    p.mods.crates.push(Crate { name: "std".to_string(), edition: 2021, ..Crate::default() });
+    for name in file_names() {
+        add_file(&name);
+    }
+    for k in 0..main + 2 {
+        let path = if k == main { String::new() } else { p.mods.crates[k].name.clone() };
+        let root = p.mods.list.len();
+        p.mods.krate = k;
+        p.mods.add(root, false, &path);
+        p.mods.crates[k].root = root;
+    }
+    // Everything is read and declared before anything is parsed, so that paths can be resolved.
+    let mut sources = Vec::new();
+    let mut wanted = Vec::new();
+    for k in 0..main + 1 {
+        let toks = p.declare_crate(k, None);
+        mentions(&toks, &mut wanted);
+        sources.push(toks);
+    }
+    let lib = library_of(wanted, main + 1);
+    sources.push(p.declare_crate(main + 1, Some(lib)));
+    // The library first: the rest may use its types in constants.
+    sources.rotate_right(1);
+    for (i, toks) in sources.into_iter().enumerate() {
+        p.parse_crate((i + main + 1) % (main + 2), toks);
+    }
+    p.mods.krate = main;
     p
 }
 
 pub fn parse_std(src: &str) -> Parser {
-    let mut p = Parser::over(lex(src), ".", 0);
+    let mut p = Parser::over(lex(src, 0, add_file("std.rsi") + 1), 0);
+    p.mods.crates.push(Crate { name: "std".to_string(), edition: 2021, ..Crate::default() });
+    p.mods.add(0, false, "");
     p.run();
     p
 }
@@ -143,23 +137,117 @@ fn block_like(e: &Expr) -> bool {
 }
 
 impl Parser {
-    fn over(toks: Vec<Tok>, dir: &str, next_id: usize) -> Parser {
-        let mut mods = Modules::default();
-        mods.add(0, false, "");
+    fn over(toks: Vec<Tok>, next_id: usize) -> Parser {
         Parser {
             toks,
             pos: 0,
             next_id,
+            macro_list: Vec::new(),
             macros: HashMap::new(),
+            macro_log: Vec::new(),
             marks: 0,
-            mods,
+            dry: false,
+            unresolved: Vec::new(),
+            mods: Modules::default(),
             cur: 0,
-            dir: dir.to_string(),
             no_struct: false,
             closures: 0,
             impl_args: None,
             prog: Program::default(),
         }
+    }
+
+    fn declare_crate(&mut self, k: usize, given: Option<Vec<Tok>>) -> Vec<Tok> {
+        let root = self.mods.crates[k].root;
+        self.mods.krate = k;
+        self.cur = root;
+        if self.mods.crates[k].proc_macro {
+            die(0, &format!("`{}` is a procedural macro; Verneuil cannot run those yet", self.mods.crates[k].name));
+        }
+        let toks = self.load_crate(k, given);
+        self.mods.scan(&toks, 0, toks.len() - 1, root);
+        toks
+    }
+
+    fn parse_crate(&mut self, k: usize, toks: Vec<Tok>) {
+        self.mods.krate = k;
+        self.cur = self.mods.crates[k].root;
+        self.toks = toks;
+        self.pos = 0;
+        self.macros.clear();
+        self.macro_log.clear();
+        self.run();
+    }
+
+    // The attributes at `pos`, which moves past them.
+    fn attrs(&mut self) -> Attrs {
+        let mut out = Attrs::default();
+        if self.is("#") {
+            self.pos = out.read(&self.toks, self.pos, &self.mods.crates[self.mods.krate].cfgs);
+        }
+        out
+    }
+
+    // Skips one field, variant, parameter or argument that a cfg turned off, and its comma.
+    // `types` says whether `<` opens a bracket here.
+    fn skip_part(&mut self, types: bool) {
+        let mut angles = 0;
+        while self.kind() != T::Eof && !self.is(")") && !self.is("]") && !self.is("}") {
+            if angles <= 0 && self.eat(",") {
+                return;
+            }
+            let generic = types || angles > 0 || (self.pos > 0 && self.toks[self.pos - 1].text == "::");
+            if self.is("(") || self.is("[") || self.is("{") {
+                self.skip_group();
+                continue;
+            }
+            if generic && self.is("<") {
+                angles += 1;
+            } else if generic && self.is(">") {
+                angles -= 1;
+            } else if generic && self.is(">>") {
+                angles -= 2;
+            }
+            self.pos += 1;
+        }
+    }
+
+    // Skips a statement that a cfg turned off.
+    fn skip_stmt(&mut self) {
+        let at = visibility(&self.toks, self.pos).1;
+        if let Some(it) = item_at(&self.toks, at) {
+            self.pos = it.end;
+            return;
+        }
+        let blocky = ["{", "if", "match", "loop", "while", "for", "unsafe"].contains(&self.toks[self.pos].text.as_str()) || self.kind() == T::Life;
+        while !self.is("}") {
+            if self.eat(";") {
+                return;
+            }
+            if self.is("(") || self.is("[") || self.is("{") {
+                let brace = self.is("{");
+                self.skip_group();
+                if brace && blocky && !self.is("else") && !self.is(".") && !self.is("?") {
+                    return;
+                }
+                continue;
+            }
+            self.pos += 1;
+        }
+    }
+
+    fn visibility(&mut self) -> bool {
+        let (vis, at) = visibility(&self.toks, self.pos);
+        self.pos = at;
+        vis == 2
+    }
+
+    fn edition(&self, at: usize) -> usize {
+        self.mods.crates[self.toks[at].krate].edition
+    }
+
+    pub fn testing(&self) -> bool {
+        self.mods.crates[self.mods.krate].test
     }
 
     fn run(&mut self) {
@@ -169,14 +257,27 @@ impl Parser {
     }
 
     fn canon(&self, segs: &Vec<String>) -> Vec<String> {
-        if segs[0] == "Self" {
+        if segs[0] == "Self" || self.dry {
             return segs.clone();
         }
         self.mods.resolve(self.cur, segs)
     }
 
+    fn in_dependency(&self) -> bool {
+        self.mods.krate != self.mods.main
+    }
+
     fn define(&mut self, name: &str) -> String {
-        self.mods.define(self.cur, name)
+        if name == "_" {
+            // `const _: () = ...;`, as many as you like.
+            self.next_id += 1;
+            return format!("_{}", self.next_id);
+        }
+        let canon = self.mods.define(self.cur, name);
+        if self.in_dependency() {
+            self.prog.foreign.insert(canon.clone());
+        }
+        canon
     }
 
     fn path_of(&self, segs: Vec<String>, name: String) -> Path {
@@ -268,62 +369,54 @@ impl Parser {
     }
 
     fn item(&mut self) {
-        let mut derives: Vec<String> = Vec::new();
-        let mut rb = String::new();
-        let mut skip = false;
-        while self.is("#") {
-            self.pos += 1;
-            self.eat("!");
-            self.expect("[");
-            let name = self.ident();
-            let mut depth = 1;
-            skip = skip || name == "test";
-            while depth > 0 {
-                if self.is("[") {
-                    depth += 1;
-                } else if self.is("]") {
-                    depth -= 1;
-                } else if name == "derive" && self.kind() == T::Ident {
-                    derives.push(self.toks[self.pos].text.clone());
-                } else if name == "rb" && self.kind() == T::Str {
-                    rb = self.toks[self.pos].text.clone();
-                } else if (name == "cfg" && self.is("test")) || name == "test" {
-                    skip = true;
-                }
-                self.pos += 1;
-            }
-        }
-        if self.eat("pub") && self.is("(") {
-            self.skip_group();
-        }
-        let line = self.line();
-        if skip {
-            while !self.is("{") && !self.is(";") {
-                self.pos += 1;
-            }
-            if !self.eat(";") {
-                self.skip_group();
-            }
+        let attrs = self.attrs();
+        if attrs.off || (attrs.has("test") && !self.mods.crates[self.mods.krate].test) {
+            self.skip_stmt();
             return;
         }
-        if self.is("macro_rules") {
+        let rb = attrs.text("rb").unwrap_or_default();
+        let mut derives: Vec<String> = Vec::new();
+        for a in attrs.list.iter().filter(|a| a.name == "derive") {
+            for (i, t) in a.args.iter().enumerate() {
+                if t.kind == T::Ident && a.args[i + 1].text != "::" {
+                    let known = ["Debug", "Clone", "Copy", "PartialEq", "Eq", "Hash", "PartialOrd", "Ord", "Default"];
+                    if !known.contains(&t.text.as_str()) {
+                        die(t.line, &format!("`#[derive({})]` is a procedural macro; Verneuil cannot run those yet", t.text));
+                    }
+                    derives.push(t.text.clone());
+                }
+            }
+        }
+        self.visibility();
+        let line = self.line();
+        if self.is("macro_rules") && self.is_at(1, "!") {
             self.macro_def();
             return;
         }
-        let is_async = self.qualifiers();
+        let is_async = if self.is_at(1, "crate") { false } else { self.qualifiers() };
         if self.is("{") {
             // extern "C" { fn abs(x: i32) -> i32; }
             self.pos += 1;
             while !self.eat("}") {
-                if self.eat("pub") && self.is("(") {
-                    self.skip_group();
+                let attrs = self.attrs();
+                self.visibility();
+                if attrs.off {
+                    self.skip_stmt();
+                    continue;
                 }
                 self.eat("safe");
+                if self.is("static") {
+                    die(self.line(), "a `static` from C has no Ruby counterpart");
+                }
+                let c_name = attrs.text("link_name");
                 let mut f = self.fn_def(false);
                 let kinds: Vec<String> = f.params.iter().map(|p| format!(":{}", ffi_name(p.ty.as_ref().unwrap()))).collect();
                 let slots: Vec<String> = (1..=kinds.len()).map(|i| format!("${}", i)).collect();
                 let ret = if f.ret == unit() { "void".to_string() } else { ffi_name(&f.ret) };
                 f.rb = format!("Rust.ffi(\"{}\", [{}], :{}).call({})", f.name, kinds.join(", "), ret, slots.join(", "));
+                if let Some(n) = c_name {
+                    f.rb = f.rb.replacen(&f.name, &n, 1);
+                }
                 f.name = self.define(&f.name);
                 self.prog.fns.push(f);
             }
@@ -332,9 +425,23 @@ impl Parser {
         if self.is("fn") {
             let mut f = self.fn_def(is_async);
             f.rb = rb;
+            let plain = f.name.clone();
             f.name = self.define(&f.name);
+            if attrs.has("test") {
+                let path = &self.mods.list[self.cur].path;
+                self.prog.tests.push(TestDef {
+                    path: if path.is_empty() { plain } else { format!("{}::{}", path, plain) },
+                    name: f.name.clone(),
+                    ignore: if attrs.has("ignore") { Some(attrs.text("ignore").unwrap_or_default()) } else { None },
+                    panics: if attrs.has("should_panic") { Some(attrs.text("should_panic").unwrap_or_default()) } else { None },
+                });
+            }
             self.prog.fns.push(f);
-        } else if self.eat("struct") {
+        } else if self.is("struct") || (self.is("union") && self.kind() == T::Ident) {
+            if self.is("union") {
+                die(line, "unions are not supported yet");
+            }
+            self.pos += 1;
             let name = self.ident();
             let name = self.define(&name);
             let mut generics = self.generics();
@@ -351,12 +458,13 @@ impl Parser {
             self.expect("{");
             let mut variants = Vec::new();
             while !self.eat("}") {
-                let mut is_default = false;
-                while self.is("#") {
-                    self.pos += 1;
-                    is_default = is_default || self.is_at(1, "default");
-                    self.skip_group();
+                let attrs = self.attrs();
+                if attrs.off {
+                    self.skip_part(true);
+                    continue;
                 }
+                let is_default = attrs.has("default");
+                self.visibility();
                 let vname = self.ident();
                 let (shape, fields) = self.shape_fields();
                 let discr = if self.eat("=") { Some(self.expr()) } else { None };
@@ -386,7 +494,11 @@ impl Parser {
             let ty = self.ty();
             self.expect(";");
             self.prog.aliases.push(AliasDef { name, generics, ty });
-        } else if self.eat("use") {
+        } else if self.is("use") || (self.is("extern") && self.is_at(1, "crate")) {
+            let named = self.toks[self.pos + 2].text.clone();
+            if attrs.has("macro_use") {
+                self.use_macros(&named);
+            }
             while !self.eat(";") {
                 self.pos += 1;
             }
@@ -394,20 +506,26 @@ impl Parser {
             let name = self.ident();
             self.expect("{");
             let saved = self.cur;
-            if let Some(c) = self.mods.list[saved].children.get(&name) {
-                self.cur = *c;
-            }
+            self.cur = self.mods.child(saved, &name);
+            let mark = self.macro_log.len();
             while !self.eat("}") {
                 self.item();
             }
+            if !attrs.has("macro_use") {
+                self.forget_macros(mark);
+            }
             self.cur = saved;
+        } else if let Some((id, at)) = self.macro_at(self.pos) {
+            self.pos = at + 1;
+            self.expand(id, false);
         } else if self.kind() == T::Ident && self.is_at(1, "!") {
             let name = self.ident();
             self.pos += 1;
             if name == "thread_local" {
                 self.pos += 1;
                 while !self.is(")") && !self.is("}") {
-                    self.eat("pub");
+                    self.attrs();
+                    self.visibility();
                     let mut c = self.const_def();
                     c.name = self.define(&c.name);
                     c.ty = con1("LocalKey", c.ty);
@@ -415,8 +533,7 @@ impl Parser {
                 }
                 self.pos += 1;
             } else {
-                self.expand(&name, false);
-                return;
+                die(line, &format!("macro `{}!` is not supported", name));
             }
             self.eat(";");
         } else if self.eat(";") {
@@ -477,9 +594,11 @@ impl Parser {
         let mut fields = Vec::new();
         if self.eat("(") {
             while !self.eat(")") {
-                if self.eat("pub") && self.is("(") {
-                    self.skip_group();
+                if self.attrs().off {
+                    self.skip_part(true);
+                    continue;
                 }
+                self.visibility();
                 let ty = self.ty();
                 fields.push(FieldDef { name: format!("_{}", fields.len()), ty });
                 self.eat(",");
@@ -488,12 +607,11 @@ impl Parser {
         }
         if self.eat("{") {
             while !self.eat("}") {
-                while self.eat("#") {
-                    self.skip_group();
+                if self.attrs().off {
+                    self.skip_part(true);
+                    continue;
                 }
-                if self.eat("pub") && self.is("(") {
-                    self.skip_group();
-                }
+                self.visibility();
                 let name = self.ident();
                 self.expect(":");
                 let ty = self.ty();
@@ -509,6 +627,7 @@ impl Parser {
         let mut out = Vec::new();
         if self.eat("<") {
             while !self.is(">") {
+                self.attrs();
                 if self.kind() == T::Life {
                     self.pos += 1;
                     if self.eat(":") {
@@ -625,8 +744,9 @@ impl Parser {
         let mut self_ty: Option<Ty> = None;
         let outer = std::mem::replace(&mut self.impl_args, Some(Vec::new()));
         while !self.eat(")") {
-            while self.eat("#") {
-                self.skip_group();
+            if self.attrs().off {
+                self.skip_part(true);
+                continue;
             }
             let start = self.pos;
             let by_ref = self.eat("&");
@@ -676,7 +796,7 @@ impl Parser {
         let before = self.closures;
         let body = if self.eat(";") { None } else { Some(self.block()) };
         let has_closure = self.closures > before;
-        FnDef { name, generics, self_kind, self_is_mut, params, ret, body, rb: String::new(), has_closure, is_async, self_ty, line }
+        FnDef { name, generics, self_kind, self_is_mut, params, ret, body, rb: String::new(), has_closure, is_async, self_ty, line, foreign: self.in_dependency() }
     }
 
     fn impl_def(&mut self, line: usize) {
@@ -704,16 +824,13 @@ impl Parser {
         let mut consts = Vec::new();
         self.expect("{");
         while !self.eat("}") {
-            let mut rb = String::new();
-            while self.eat("#") {
-                if self.is_at(1, "rb") {
-                    rb = self.toks[self.pos + 3].text.clone();
-                }
-                self.skip_group();
+            let attrs = self.attrs();
+            if attrs.off {
+                self.skip_stmt();
+                continue;
             }
-            if self.eat("pub") && self.is("(") {
-                self.skip_group();
-            }
+            let rb = attrs.text("rb").unwrap_or_default();
+            self.visibility();
             if self.eat("type") {
                 let name = self.ident();
                 if self.eat(":") {
@@ -724,13 +841,16 @@ impl Parser {
                     assoc.push(FieldDef { name, ty });
                 }
                 self.expect(";");
-            } else if self.is("const") && !self.is_at(1, "fn") {
+            } else if self.is("const") && self.is_at(2, ":") {
                 consts.push(self.const_def());
             } else {
-                if self.kind() == T::Ident && self.is_at(1, "!") {
-                    let name = self.ident();
-                    self.pos += 1;
-                    self.expand(&name, false);
+                if let Some((id, at)) = self.macro_at(self.pos) {
+                    self.pos = at + 1;
+                    self.expand(id, false);
+                    self.eat(";");
+                    continue;
+                }
+                if self.eat(";") {
                     continue;
                 }
                 let is_async = self.qualifiers();
@@ -751,26 +871,26 @@ impl Parser {
     // `Option<<T as Trait>::Item>`: the lexer sees one `<<` there.
     fn eat_lt(&mut self) -> bool {
         if self.is("<<") {
-            self.toks[self.pos].text = "<".to_string();
-            return true;
+            self.split(self.pos, 1);
         }
         self.eat("<")
     }
 
     fn expect_gt(&mut self) {
-        if self.is(">>") || self.is(">=") || self.is(">>=") {
-            self.toks[self.pos].text = self.toks[self.pos].text[1..].to_string();
-            return;
+        if self.kind() == T::Punct && self.toks[self.pos].text.len() > 1 && self.toks[self.pos].text.starts_with('>') {
+            self.split(self.pos, 1);
         }
         self.expect(">");
     }
 
+    fn closes_angle(&self) -> bool {
+        self.kind() == T::Punct && self.toks[self.pos].text.starts_with('>')
+    }
+
     fn generic_args(&mut self) -> Vec<Ty> {
         let mut out = Vec::new();
-        if !self.eat_lt() {
-            self.expect("<");
-        }
-        while ![">", ">>", ">=", ">>="].iter().any(|s| self.is(s)) {
+        self.eat_lt();
+        while !self.closes_angle() {
             if self.kind() == T::Life {
                 self.pos += 1;
             } else if self.kind() == T::Int || self.kind() == T::Char || self.is("{") || self.is("-") || self.is("true") || self.is("false") {
@@ -794,7 +914,7 @@ impl Parser {
 
     pub fn ty(&mut self) -> Ty {
         if self.is("&&") {
-            self.toks[self.pos].text = "&".to_string();
+            self.split(self.pos, 1);
             return self.ty();
         }
         if self.eat("&") {
@@ -882,11 +1002,21 @@ impl Parser {
                 self.ty();
             }
             self.expect_gt();
+            if !self.is("::") {
+                return owner; // brackets the expander put around a type
+            }
             self.expect("::");
             return Ty::Proj(Box::new(owner), self.ident());
         }
-        self.eat("::");
-        let mut segs = vec![self.ident()];
+        if let Some((id, at)) = self.macro_at(self.pos) {
+            self.pos = at + 1;
+            return if self.expand(id, false) { self.ty() } else { unit() };
+        }
+        let mut segs = Vec::new();
+        if self.eat("::") {
+            segs.push("::".to_string());
+        }
+        segs.push(self.ident());
         let mut args = Vec::new();
         loop {
             if self.is("::") && !self.at_lt(1) {
@@ -899,11 +1029,6 @@ impl Parser {
             } else {
                 break;
             }
-        }
-        if self.is("!") && self.macros.contains_key(&segs[0]) {
-            self.pos += 1;
-            self.expand(&segs[0], false);
-            return self.ty();
         }
         if segs.len() == 2 && segs[0].chars().next().unwrap().is_uppercase() {
             let owner = con(&self.canon(&vec![segs[0].clone()])[0]);
@@ -988,10 +1113,10 @@ impl Parser {
         self.primary()
     }
 
-    fn pat_one(&mut self) -> Pat {
+    pub fn pat_one(&mut self) -> Pat {
         let line = self.line();
         if self.is("&&") {
-            self.toks[self.pos].text = "&".to_string();
+            self.split(self.pos, 1);
             let inner = self.pat_one();
             return self.mkpat(line, PatKind::Ref(Box::new(inner)));
         }
@@ -1000,11 +1125,9 @@ impl Parser {
             let inner = self.pat_one();
             return self.mkpat(line, PatKind::Ref(Box::new(inner)));
         }
-        if self.kind() == T::Ident && self.is_at(1, "!") && self.macros.contains_key(&self.toks[self.pos].text) {
-            let name = self.ident();
-            self.pos += 1;
-            self.expand(&name, false);
-            return self.pat();
+        if let Some((id, at)) = self.macro_at(self.pos) {
+            self.pos = at + 1;
+            return if self.expand(id, false) { self.pat() } else { self.mkpat(line, PatKind::Wild) };
         }
         if self.eat("_") {
             return self.mkpat(line, PatKind::Wild);
@@ -1046,8 +1169,12 @@ impl Parser {
         let by_ref = self.eat("ref");
         let is_mut = self.eat("mut");
         let local = self.hygienic(self.pos);
+        let mut segs = Vec::new();
+        if self.eat("::") {
+            segs.push("::".to_string());
+        }
         let name = self.ident();
-        let mut segs = vec![name.clone()];
+        segs.push(name.clone());
         while self.eat("::") {
             if self.at_lt(0) {
                 self.generic_args();
@@ -1065,6 +1192,10 @@ impl Parser {
             self.pos += 1;
             let mut fields = Vec::new();
             while !self.eat("}") {
+                if self.attrs().off {
+                    self.skip_part(false);
+                    continue;
+                }
                 if self.eat("..") {
                     continue;
                 }
@@ -1092,8 +1223,10 @@ impl Parser {
             }
             return self.mkpat(line, PatKind::Struct(canon, fields));
         }
+        // One word is a variable unless it names a constant or a unit struct.
         let upper = name.chars().next().unwrap().is_uppercase();
-        if segs.len() > 1 || upper {
+        let named = segs.len() > 1 || (upper && !by_ref && !is_mut && !self.is("@") && (name == "None" || self.dry || self.mods.known(self.cur, &segs).is_some()));
+        if named {
             if self.is("..=") {
                 self.pos += 1;
                 let path = self.path_of(segs, name);
@@ -1118,42 +1251,51 @@ impl Parser {
         let mut tail = None;
         let outer = self.cur;
         let end = group_end(&self.toks, self.pos - 1) - 1;
-        let inner = self.mods.add(outer, true, &self.mods.list[outer].path.clone());
-        if self.mods.scan(&self.toks, self.pos, end, inner) > 0 {
-            self.cur = inner;
-        } else {
-            self.mods.list.pop();
+        let mark = self.macro_log.len();
+        if !self.dry {
+            let inner = self.mods.add(outer, true, &self.mods.list[outer].path.clone());
+            if self.mods.scan(&self.toks, self.pos, end, inner) > 0 {
+                self.cur = inner;
+            } else {
+                self.mods.list.pop();
+            }
         }
         while !self.eat("}") {
             if self.eat(";") {
                 continue;
             }
             if self.is("#") {
-                // `#[allow(..)] let x`: an attribute on a statement changes nothing here.
-                let mut k = self.pos;
-                while self.toks[k].text == "#" {
-                    k = group_end(&self.toks, k + 1);
+                let here = self.pos;
+                if self.attrs().off {
+                    self.skip_stmt();
+                    continue;
                 }
-                let here = std::mem::replace(&mut self.pos, k);
                 if self.at_item() {
                     self.pos = here;
                 } else {
                     continue;
                 }
             }
+            if self.dry && self.at_item() {
+                self.skip_stmt();
+                continue;
+            }
             if self.at_item() {
                 self.item();
                 continue;
             }
-            if self.kind() == T::Ident && self.is_at(1, "!") && self.macros.contains_key(&self.toks[self.pos].text) {
+            if let Some((id, at)) = self.macro_at(self.pos) {
                 // In statement position a macro may leave several statements behind.
-                let after = group_end(&self.toks, self.pos + 2);
+                let after = group_end(&self.toks, at + 1);
                 let next = &self.toks[after].text;
-                let braces = self.toks[self.pos + 2].text == "{";
+                let braces = self.toks[at + 1].text == "{";
                 if next == ";" || next == "}" || (braces && next != "." && next != "?") {
-                    let name = self.ident();
-                    self.pos += 1;
-                    self.expand(&name, false);
+                    self.pos = at + 1;
+                    let rest = self.toks.len() - after;
+                    if self.expand(id, false) {
+                        let end = self.toks.len() - rest;
+                        self.scan_expansion(outer, end);
+                    }
                     continue;
                 }
             }
@@ -1185,7 +1327,22 @@ impl Parser {
         }
         self.no_struct = saved;
         self.cur = outer;
+        self.forget_macros(mark);
         Block { stmts, tail }
+    }
+
+    // Declares the items a macro just wrote into this block.
+    fn scan_expansion(&mut self, outer: usize, end: usize) {
+        if self.cur == outer {
+            let inner = self.mods.add(outer, true, &self.mods.list[outer].path.clone());
+            if self.mods.scan(&self.toks, self.pos, end, inner) > 0 {
+                self.cur = inner;
+            } else {
+                self.mods.list.pop();
+            }
+        } else {
+            self.mods.scan(&self.toks, self.pos, end, self.cur);
+        }
     }
 
     fn stmt_expr(&mut self) -> Expr {
@@ -1272,7 +1429,7 @@ impl Parser {
     fn unary(&mut self) -> Expr {
         let line = self.line();
         if self.is("&&") {
-            self.toks[self.pos].text = "&".to_string();
+            self.split(self.pos, 1);
             return self.unary();
         }
         if self.eat("&") {
@@ -1312,6 +1469,10 @@ impl Parser {
         self.no_struct = false;
         let mut out = Vec::new();
         while !self.eat(close) {
+            if self.attrs().off {
+                self.skip_part(false);
+                continue;
+            }
             out.push(self.expr());
             if !self.is(close) {
                 self.expect(",");
@@ -1518,6 +1679,20 @@ impl Parser {
             self.expect("{");
             let mut arms = Vec::new();
             while !self.eat("}") {
+                self.attrs(); // #![allow(..)]
+                let attrs = self.attrs();
+                if attrs.off {
+                    while !self.eat("=>") {
+                        if self.is("(") || self.is("[") || self.is("{") { self.skip_group() } else { self.pos += 1 }
+                    }
+                    if self.is("{") {
+                        self.skip_group();
+                        self.eat(",");
+                    } else {
+                        self.skip_part(false);
+                    }
+                    continue;
+                }
                 let pat = self.pat();
                 let guard = if self.eat("if") { Some(self.expr()) } else { None };
                 self.expect("=>");
@@ -1607,9 +1782,16 @@ impl Parser {
             let segs = vec![of, name];
             return self.mk(line, ExprKind::Path(Path { segs: segs.clone(), canon: segs, gens, owner_gens: Vec::new(), owner: Some(owner) }));
         }
-        self.eat("::");
+        if let Some((id, at)) = self.macro_at(self.pos) {
+            self.pos = at + 1;
+            return if self.expand(id, true) { self.primary() } else { self.mk(line, ExprKind::Tuple(Vec::new())) };
+        }
+        let mut segs = Vec::new();
+        if self.eat("::") {
+            segs.push("::".to_string());
+        }
         let local = self.hygienic(self.pos);
-        let mut segs = vec![self.ident()];
+        segs.push(self.ident());
         let mut gens = Vec::new();
         let mut owner_gens = Vec::new();
         while self.is("::") {
@@ -1626,9 +1808,9 @@ impl Parser {
         if self.is("!") && !self.is_at(1, "=") {
             self.pos += 1;
             let name = segs[segs.len() - 1].clone();
-            if self.macros.contains_key(&name) {
-                self.expand(&name, true);
-                return self.primary();
+            if self.dry {
+                self.pos = group_end(&self.toks, self.pos);
+                return self.mk(line, ExprKind::Tuple(Vec::new()));
             }
             return self.macro_expr(line, &name);
         }
@@ -1641,6 +1823,10 @@ impl Parser {
             let mut fields = Vec::new();
             let mut base = None;
             while !self.eat("}") {
+                if self.attrs().off {
+                    self.skip_part(false);
+                    continue;
+                }
                 if self.eat("..") {
                     base = Some(boxed(self.expr()));
                     continue;
@@ -1698,15 +1884,50 @@ impl Parser {
                 return self.mk(line, ExprKind::Macro("matches".to_string(), vec![e]));
             }
             "stringify" | "line" | "file" | "column" | "module_path" | "cfg" => {
-                let text = tokens_text(&self.toks[self.pos..end - 1].to_vec());
+                let words = self.toks[self.pos..end - 1].to_vec();
                 self.pos = end;
                 self.no_struct = saved;
+                let krate = &self.mods.crates[self.mods.krate];
                 return match name {
-                    "line" | "column" => self.mk(line, ExprKind::Int(line.to_string(), "u32".to_string())),
-                    "cfg" => self.mk(line, ExprKind::Bool(["debug_assertions", "unix", "target_endian = \"little\"", "target_pointer_width = \"64\""].contains(&text.as_str()))),
-                    "stringify" => self.mk(line, ExprKind::Str(text)),
-                    _ => self.mk(line, ExprKind::Str("main".to_string())),
+                    "line" => self.mk(line, ExprKind::Int(line_in_file(line).to_string(), "u32".to_string())),
+                    "column" => self.mk(line, ExprKind::Int("1".to_string(), "u32".to_string())),
+                    "cfg" => {
+                        let on = cfg_true(&words, &krate.cfgs);
+                        self.mk(line, ExprKind::Bool(on))
+                    }
+                    "stringify" => self.mk(line, ExprKind::Str(tokens_text(&words))),
+                    "file" => self.mk(line, ExprKind::Str(file_of(line))),
+                    _ => {
+                        let path = &self.mods.list[self.cur].path;
+                        let last = self.mods.krate == self.mods.main;
+                        let text = if !last { path.clone() } else if path.is_empty() { krate.name.clone() } else { format!("{}::{}", krate.name, path) };
+                        self.mk(line, ExprKind::Str(text))
+                    }
                 };
+            }
+            "env" | "option_env" => {
+                let key = self.advance();
+                self.pos = end;
+                self.no_struct = saved;
+                let known = self.mods.crates[self.mods.krate].env.get(&key).cloned();
+                let value = known.map(|v| self.mk(line, ExprKind::Str(v)));
+                if name == "env" {
+                    return match value {
+                        Some(v) => v,
+                        None => die(line, &format!("environment variable `{}` is not set at compile time", key)),
+                    };
+                }
+                let segs = vec![if value.is_some() { "Some" } else { "None" }.to_string()];
+                let path = Path { segs: segs.clone(), canon: segs, gens: Vec::new(), owner_gens: Vec::new(), owner: None };
+                let f = self.mk(line, ExprKind::Path(path));
+                return match value {
+                    Some(v) => self.mk(line, ExprKind::Call(boxed(f), vec![v])),
+                    None => f,
+                };
+            }
+            "compile_error" => {
+                let msg = self.advance();
+                die(line, &msg)
             }
             "concat" => {
                 let mut out = String::new();
@@ -1731,10 +1952,14 @@ impl Parser {
                 return if name == "pin" { self.mk(line, ExprKind::Ref(true, boxed(e))) } else { e };
             }
             "include_str" => {
-                let rel = self.advance();
+                let rel = match self.expr().kind {
+                    ExprKind::Str(s) => s,
+                    _ => die(line, "include_str! takes a string literal"),
+                };
+                self.eat(",");
                 self.expect(close);
                 self.no_struct = saved;
-                let path = format!("{}/{}", self.dir, rel);
+                let path = if rel.starts_with('/') { rel } else { format!("{}/{}", parent_dir(&file_of(line)), rel) };
                 return match std::fs::read_to_string(&path) {
                     Ok(s) => self.mk(line, ExprKind::Str(s)),
                     Err(_) => die(line, &format!("include_str!: cannot read {}", path)),
@@ -1907,6 +2132,7 @@ fn tokens_text(toks: &Vec<Tok>) -> String {
     let toks: Vec<&Tok> = toks.iter().filter(|t| t.suffix != "~").collect();
     for (i, t) in toks.iter().enumerate() {
         let text = match t.kind {
+            T::Ident if t.text.starts_with("$crate#") => "$crate".to_string(),
             T::Str => format!("{:?}", t.text),
             T::Char => format!("'{}'", t.text),
             _ => format!("{}{}", t.text, t.suffix),

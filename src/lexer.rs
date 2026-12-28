@@ -17,14 +17,16 @@ pub struct Tok {
     pub kind: T,
     pub text: String,
     pub suffix: String,
-    pub line: usize,
+    pub line: usize, // and which file: see ast::place
     pub mark: usize, // which macro expansion wrote this token, for hygiene
+    pub krate: usize, // whose source it comes from
 }
 
 pub struct Lexer {
     src: Vec<char>,
     pos: usize,
     line: usize,
+    krate: usize,
     toks: Vec<Tok>,
 }
 
@@ -36,8 +38,17 @@ fn is_ident(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-pub fn lex(src: &str) -> Vec<Tok> {
-    let mut lx = Lexer { src: src.chars().collect(), pos: 0, line: 1, toks: Vec::new() };
+// `line` is the number of the first line, in the file that `ast::add_file` numbered.
+pub fn lex(src: &str, krate: usize, line: usize) -> Vec<Tok> {
+    let mut lx = Lexer { src: src.chars().collect(), pos: 0, line, krate, toks: Vec::new() };
+    if lx.peek(0) == '\u{feff}' {
+        lx.pos = 1;
+    }
+    if src.starts_with("#!") && !src[2..].trim_start().starts_with('[') {
+        while lx.pos < lx.src.len() && lx.peek(0) != '\n' {
+            lx.pos += 1;
+        }
+    }
     lx.run();
     lx.toks
 }
@@ -48,7 +59,7 @@ impl Lexer {
     }
 
     fn push(&mut self, kind: T, text: String) {
-        self.toks.push(Tok { kind, text, suffix: String::new(), line: self.line, mark: 0 });
+        self.toks.push(Tok { kind, text, suffix: String::new(), line: self.line, mark: 0, krate: self.krate });
     }
 
     fn run(&mut self) {
@@ -82,11 +93,16 @@ impl Lexer {
                 self.push(T::Int, (ch as u32).to_string());
                 let last = self.toks.len() - 1;
                 self.toks[last].suffix = "u8".to_string();
-            } else if c == 'b' && self.peek(1) == '"' {
+            } else if (c == 'b' || c == 'c') && self.peek(1) == '"' {
                 self.pos += 1;
                 self.string();
                 let last = self.toks.len() - 1;
-                self.toks[last].suffix = "b".to_string();
+                self.toks[last].suffix = c.to_string();
+            } else if (c == 'b' || c == 'c') && self.peek(1) == 'r' && (self.peek(2) == '"' || (self.peek(2) == '#' && (self.peek(3) == '"' || self.peek(3) == '#'))) {
+                self.pos += 1;
+                self.raw_string();
+                let last = self.toks.len() - 1;
+                self.toks[last].suffix = c.to_string();
             } else if is_ident_start(c) {
                 let mut s = String::new();
                 while is_ident(self.peek(0)) {

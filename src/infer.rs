@@ -2574,6 +2574,9 @@ impl Cx {
         if is_int(&real) && ["MAX", "MIN", "BITS"].contains(&name) {
             return Some(if name == "BITS" { con("u32") } else { owner.clone() });
         }
+        if written == "consts" && ["OS", "ARCH", "FAMILY"].contains(&name) {
+            return Some(ref_to(con("str")));
+        }
         if is_float(&real) || written == "consts" {
             if !float_limit(false, name).is_empty() {
                 return Some(con(if name.ends_with("_EXP") { "i32" } else { "u32" }));

@@ -70,7 +70,8 @@ pub fn escape(s: &str) -> String {
             '\n' => out.push_str("\\n"),
             '\t' => out.push_str("\\t"),
             '\r' => out.push_str("\\r"),
-            '\0' => out.push_str("\\0"),
+            // `\01` would be octal.
+            '\0' => out.push_str(if i + 1 < chars.len() && chars[i + 1].is_ascii_digit() { "\\u0000" } else { "\\0" }),
             '\\' => out.push_str("\\\\"),
             '"' => out.push_str("\\\""),
             '#' if i + 1 < chars.len() && ['{', '$', '@'].contains(&chars[i + 1]) => out.push_str("\\#"),
@@ -78,6 +79,10 @@ pub fn escape(s: &str) -> String {
         }
     }
     out
+}
+
+pub fn quoted(s: &str) -> String {
+    format!("\"{}\"", escape(s))
 }
 
 pub fn char_lit(c: char) -> String {

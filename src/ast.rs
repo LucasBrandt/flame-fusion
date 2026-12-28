@@ -1,3 +1,7 @@
+use std::collections::HashSet;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+
 // Box is erased while parsing types: Ruby is boxes all the way down. Shared references cost
 // nothing at runtime either, but the checker keeps them, because owning a value is what
 // decides who drops it.
@@ -173,6 +177,7 @@ pub struct FnDef {
     pub is_async: bool,
     pub self_ty: Option<Ty>, // self: Rc<Self>
     pub line: usize,
+    pub foreign: bool, // from a dependency: compiled only if something uses it
 }
 
 #[derive(Clone, Debug)]
@@ -260,6 +265,17 @@ pub struct Program {
     pub consts: Vec<ConstDef>,
     pub aliases: Vec<AliasDef>,
     pub lengths: Vec<Expr>, // array lengths and const arguments, by index
+    pub tests: Vec<TestDef>,
+    pub foreign: HashSet<String>, // the dependencies' types, traits and constants
+}
+
+// A `#[test]` function, for the runner.
+#[derive(Clone, Debug)]
+pub struct TestDef {
+    pub path: String,
+    pub name: String,
+    pub ignore: Option<String>,
+    pub panics: Option<String>, // what a should_panic message must contain
 }
 
 pub fn con(name: &str) -> Ty {
@@ -278,9 +294,39 @@ pub fn unit() -> Ty {
     con("()")
 }
 
+// A line number says which file it is in too: `file * LINES + line`.
+pub const LINES: usize = 1 << 20;
+
+static FILES: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+// Numbers a source file. Returns what to add to its line numbers.
+pub fn add_file(path: &str) -> usize {
+    let mut files = FILES.lock().unwrap();
+    files.push(path.to_string());
+    (files.len() - 1) * LINES
+}
+
+pub fn file_of(line: usize) -> String {
+    let files = FILES.lock().unwrap();
+    match files.get(line / LINES) {
+        Some(f) => f.clone(),
+        None => "?".to_string(),
+    }
+}
+
+pub fn line_in_file(line: usize) -> usize {
+    line % LINES
+}
+
+// With --keep-going, code that cannot be compiled fails when it is reached instead.
+pub static KEEP_GOING: AtomicBool = AtomicBool::new(false);
+
 pub fn die(line: usize, msg: &str) -> ! {
+    if KEEP_GOING.load(Ordering::Relaxed) {
+        std::panic::resume_unwind(Box::new(format!("{} ({}:{})", msg, file_of(line), line_in_file(line))));
+    }
     eprintln!("error: {}", msg);
-    eprintln!("  --> {}", crate::library::place(line));
+    eprintln!("  --> {}:{}", file_of(line), line_in_file(line));
     std::process::exit(1)
 }
 

@@ -15,8 +15,11 @@ Machinery (cells, drop glue, borrow counting, capacity) is emitted only when the
 
 | File | Job |
 |---|---|
-| `src/lexer.rs` | Tokens. Each carries a hygiene `mark`. |
-| `src/modules.rs` | Before parsing: finds every `mod` and `use`, resolves paths to full names. |
+| `bin/verneuil-cargo` | Packages: Cargo.toml, features, versions, downloads, build scripts. Hand-written Ruby. Writes a plan. |
+| `src/crates.rs` | The crates of one program: reads the plan, answers `cfg`, reads attributes. |
+| `src/lexer.rs` | Tokens. Each carries a hygiene `mark`, and the crate it was written in. |
+| `src/expand.rs` | One crate's files into one token stream: `mod x;`, cfg, macros that write items. |
+| `src/modules.rs` | Before parsing: finds every `mod` and `use`, resolves paths to full names, across crates. |
 | `src/macros.rs` | `macro_rules!`, on tokens. |
 | `src/parser.rs`, `src/ast.rs` | The tree. `parse_std` reads `std.rsi` with the same parser. |
 | `src/infer.rs` | Type inference and trait resolution (`Cx`). Questions it cannot answer yet wait in `Pending`. |
@@ -37,6 +40,9 @@ Things worth knowing before you start:
 - Chars are Ruby Symbols. Tuples are `Tuple < Array`. A unit enum variant is a constant.
 - The compiler compiles itself, so `src/` may only use Rust that Verneuil supports. `dev/land`
   tells you if you slip. Error reporting is `die(line, message)`: one error, then exit.
+- All crates of a program share one namespace of full names. The program's own items keep short
+  names; a dependency's start with its crate's name, and are compiled only if something uses them.
+- A `line` says which file it is in too: print it with `file_of` and `line_in_file`.
 - Most missing std methods are one line in `std.rsi` plus, sometimes, a Ruby method. Look at the
   neighbours first. Only write the special case in `codegen.rs` if a template cannot say it.
 
@@ -45,6 +51,7 @@ Things worth knowing before you start:
 Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; using it needs only Ruby.
 
 - `dev/check [names]` builds natively and runs `tests/`. A second or two; run it all the time.
+- `dev/self` checks that the compiler still compiles itself.
 - `dev/docs [path parts]` runs the standard library's own documentation examples and compares with
   rustc. `dev/docs vec/mod.rs` prints each failure; `dev/docs -s vec/mod.rs:123` shows the example.
   `dev/docs.failing` is the list of what does not pass yet.
@@ -54,7 +61,8 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
 
 New behaviour gets a program in `tests/`. Write it, get `tests/name.out` from the real rustc
 (`rustc --edition 2021`), never by hand. `// exit: N` on the first line if it should not exit 0;
-`tests/name.in` is stdin. The documentation examples are easy ones, so also try the feature the
+`tests/name.in` is stdin. A Cargo package goes in `tests/packages/`, with what `cargo run` prints in
+`run.out` and the sorted `test ... ok` lines of `cargo test` in `test.out`; no network. The documentation examples are easy ones, so also try the feature the
 way an awkward user would: through generics, trait objects, closures, `&mut`, and with values that
 have a `Drop`.
 

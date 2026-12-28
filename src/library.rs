@@ -2,11 +2,9 @@
 // the user's program, as if it had a `mod std { .. }` at the top, and only what the program
 // reaches ends up in the output. Methods marked #[rb("..")] are the bridge to Ruby: templates
 // like the ones in std.rsi, usually calling runtime/os.rb.
+use crate::ast::LINES;
 use crate::lexer::{lex, Tok, T};
 use crate::macros::punct;
-
-// Token lines in the n-th file start at n * FAR, so that errors can tell where they are.
-pub const FAR: usize = 10_000_000;
 
 const FILES: [(&str, &str); 3] = [
     ("sync", include_str!("std/sync.rs")),
@@ -23,19 +21,17 @@ pub fn is_plain(name: &str) -> bool {
     ["std::Duration", "std::Instant", "std::SystemTime"].contains(&name)
 }
 
+// The library's files come right after std.rsi, which is file 0.
 pub fn is_lib_line(line: usize) -> bool {
-    line >= FAR
+    line >= LINES && line < (FILES.len() + 1) * LINES
 }
 
-pub fn place(line: usize) -> String {
-    if !is_lib_line(line) {
-        return format!("line {}", line);
-    }
-    format!("line {} of Verneuil's own std/{}.rs", line % FAR, FILES[line / FAR - 1].0)
+pub fn file_names() -> Vec<String> {
+    FILES.iter().map(|f| format!("Verneuil's own std/{}.rs", f.0)).collect()
 }
 
 // Which of the files a piece of code names: `io::` or `use std::{io, fs}`.
-fn mentions(toks: &Vec<Tok>, wanted: &mut Vec<usize>) {
+pub fn mentions(toks: &Vec<Tok>, wanted: &mut Vec<usize>) {
     let mut in_use = false;
     for i in 0..toks.len() {
         if toks[i].kind == T::Punct && toks[i].text == ";" {
@@ -58,36 +54,27 @@ fn mentions(toks: &Vec<Tok>, wanted: &mut Vec<usize>) {
     }
 }
 
-// `mod std { mod time { .. } .. }` with everything `user` needs, directly or not.
-pub fn library_for(user: &Vec<Tok>) -> Vec<Tok> {
-    let mut wanted: Vec<usize> = Vec::new();
-    mentions(user, &mut wanted);
+// The source of a crate called std, with the files that were mentioned and what they need.
+pub fn library_of(wanted: Vec<usize>, krate: usize) -> Vec<Tok> {
+    let mut wanted = wanted;
     let mut out = Vec::new();
     let mut next = 0;
     while next < wanted.len() {
         let k = wanted[next];
         next += 1;
-        let mut body = lex(FILES[k].1);
+        let mut body = lex(FILES[k].1, krate, (k + 1) * LINES + 1);
         body.pop();
-        for t in body.iter_mut() {
-            t.line += (k + 1) * FAR;
-        }
         mentions(&body, &mut wanted);
+        out.push(word("pub"));
         out.push(word("mod"));
         out.push(word(FILES[k].0));
-        out.push(punct("{", FAR));
+        out.push(punct("{", LINES));
         out.extend(body);
-        out.push(punct("}", FAR));
+        out.push(punct("}", LINES));
     }
-    if out.is_empty() {
-        return out;
-    }
-    let mut all = vec![word("mod"), word("std"), punct("{", FAR)];
-    all.extend(out);
-    all.push(punct("}", FAR));
-    all
+    out
 }
 
 fn word(text: &str) -> Tok {
-    Tok { kind: T::Ident, text: text.to_string(), suffix: String::new(), line: FAR, mark: 0 }
+    Tok { kind: T::Ident, text: text.to_string(), suffix: String::new(), line: LINES, mark: 0, krate: 0 }
 }

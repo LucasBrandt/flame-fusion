@@ -1,0 +1,950 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Cargo packages for Verneuil. Reads Cargo.toml and Cargo.lock, works out which crates at which
+# versions with which features make up a program, downloads what is missing from crates.io, and
+# hands the compiler a plan. Needs only Ruby.
+#
+# What it downloads is data: checked against the index's sha256, unpacked by a reader that writes
+# plain files below one directory and nothing else, and never run. The one exception is a build
+# script, and only if you say --build-scripts.
+require "digest"
+require "fileutils"
+require "json"
+require "open3"
+require "rbconfig"
+require "strscan"
+require "zlib"
+
+USAGE = <<~TEXT
+  usage: verneuil-cargo COMMAND [options] [path to a package or its Cargo.toml] [-- arguments]
+
+    build     compile to Ruby: into target/verneuil/, or wherever -o says
+    run       build, then run
+    test      build every test target with --test, then run them; arguments go to the runner
+    plan      print what the compiler would be told
+    fetch     only download
+
+    -o FILE                 where to write the Ruby (- for stdout)
+    -p, --package NAME      one member of a workspace
+    --bin NAME, --example NAME, --lib, --test NAME
+    --features A,B          --all-features, --no-default-features
+    --build-scripts         allow build.rs of this package and its dependencies to run
+    --offline               never touch the network
+    --unchecked, --keep-going   passed on to verneuil
+TEXT
+
+class Stop < StandardError; end
+
+def stop(msg) = raise(Stop, msg)
+
+# ---- TOML ----
+
+class Toml
+  def self.read(path) = new(File.read(path, encoding: "UTF-8")).parse
+
+  def initialize(text)
+    @s = StringScanner.new(text.delete_prefix("\u{feff}").gsub("\r\n", "\n"))
+  end
+
+  def parse
+    root = {}
+    here = root
+    blank
+    until @s.eos?
+      if @s.skip(/\[\[/)
+        path = keys
+        @s.skip(/[ \t]*\]\]/) or bad
+        list = dig(root, path[0..-2])[path.last] ||= []
+        list << (here = {})
+      elsif @s.skip(/\[/)
+        path = keys
+        @s.skip(/[ \t]*\]/) or bad
+        here = dig(root, path)
+      else
+        pair(here)
+      end
+      @s.skip(/[ \t]*(#[^\n]*)?/)
+      @s.eos? || @s.skip(/\n/) or bad
+      blank
+    end
+    root
+  end
+
+  private
+
+  def bad = stop("line #{@s.string[0...@s.charpos].count("\n") + 1} of a TOML file makes no sense: #{@s.rest[0, 30].inspect}")
+  def blank = @s.skip(/(?:\s+|#[^\n]*)*/)
+
+  def dig(from, path)
+    path.reduce(from) do |t, k|
+      t = t[k] ||= {}
+      t.is_a?(Array) ? t.last : t
+    end
+  end
+
+  def keys
+    out = []
+    loop do
+      @s.skip(/[ \t]*/)
+      out << (@s.check(/["']/) ? string : @s.scan(/[A-Za-z0-9_-]+/) || bad)
+      @s.skip(/[ \t]*/)
+      break out unless @s.skip(/\./)
+    end
+  end
+
+  def pair(table)
+    path = keys
+    @s.skip(/[ \t]*=[ \t]*/) or bad
+    dig(table, path[0..-2])[path.last] = value
+  end
+
+  def value
+    if @s.check(/["']/) then string
+    elsif @s.skip(/\[/)
+      out = []
+      loop do
+        blank
+        break out if @s.skip(/\]/)
+        out << value
+        blank
+        @s.skip(/,/)
+      end
+    elsif @s.skip(/\{/)
+      out = {}
+      loop do
+        blank
+        break out if @s.skip(/\}/)
+        pair(out)
+        blank
+        @s.skip(/,/)
+      end
+    elsif @s.skip(/true\b/) then true
+    elsif @s.skip(/false\b/) then false
+    elsif @s.scan(/\d{4}-\d\d-\d\d([Tt ]\d\d:\d\d:\d\d[^\s,\]}]*)?|\d\d:\d\d:\d\d[^\s,\]}]*/) then @s.matched
+    elsif @s.scan(/[+-]?(0x[\h_]+|0o[0-7_]+|0b[01_]+)/) then Integer(@s.matched)
+    elsif @s.scan(/[+-]?(inf|nan)/) then @s.matched
+    elsif @s.scan(/[+-]?\d[\d_]*(\.[\d_]+)?([eE][+-]?\d+)?/)
+      text = @s.matched.delete("_")
+      text.match?(/[.eE]/) ? text.to_f : text.to_i
+    else bad
+    end
+  end
+
+  def string
+    if @s.skip(/'''\n?/) then (@s.scan_until(/'''/) || bad).delete_suffix("'''")
+    elsif @s.skip(/'/) then (@s.scan_until(/'/) || bad).chop
+    elsif @s.skip(/"""\n?/)
+      text = +""
+      text << (@s.scan(/[^"\\]+/) || (@s.skip(/\\[ \t]*\n\s*/) ? "" : escape || @s.getch || bad)) until @s.skip(/"""/)
+      text
+    else
+      @s.skip(/"/)
+      text = +""
+      text << (@s.scan(/[^"\\\n]+/) || escape || bad) until @s.skip(/"/)
+      text
+    end
+  end
+
+  def escape
+    return unless @s.skip(/\\/)
+    return [@s[1].hex].pack("U") if @s.scan(/u(\h{4})/) || @s.scan(/U(\h{8})/)
+    c = @s.getch
+    { "n" => "\n", "t" => "\t", "r" => "\r", "b" => "\b", "f" => "\f", "e" => "\e" }[c] || c
+  end
+end
+
+# ---- versions ----
+
+class Version
+  include Comparable
+  attr_reader :nums, :pre, :text
+
+  def initialize(text)
+    @text = text
+    m = text.match(/\A(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?\z/) or stop("`#{text}` is not a version")
+    @nums, @pre = m[1..3].map(&:to_i), (m[4] || "").split(".")
+  end
+
+  def <=>(other)
+    c = nums <=> other.nums
+    return c unless c == 0
+    return 0 if pre == other.pre
+    return pre.empty? ? 1 : -1 if pre.empty? || other.pre.empty?
+    pre.zip(other.pre).each do |a, b|
+      return 1 if b.nil?
+      x, y = [a, b].map { |p| p.match?(/\A\d+\z/) ? [0, p.to_i] : [1, p] }
+      c = x <=> y
+      return c unless c == 0
+    end
+    pre.size <=> other.pre.size
+  end
+
+  def to_s = text
+
+  # Versions of one family can stand in for each other, so a program holds only one of them.
+  def family = nums[0..(nums.index { |n| n > 0 } || 2)]
+end
+
+# A requirement as Cargo reads it: `1.2` means ^1.2, commas mean "and".
+class Req
+  attr_reader :text
+
+  def initialize(text)
+    @text = text
+    @parts = text.split(",").map(&:strip).reject { |p| p.empty? || p == "*" }.map do |p|
+      m = p.match(/\A(=|>=|<=|>|<|~|\^)?\s*v?(\d+)(?:\.(\d+|[*xX]))?(?:\.(\d+|[*xX]))?(?:-([0-9A-Za-z.-]+))?(?:\+\S*)?\z/) or stop("`#{text}` is not a version requirement")
+      nums = m[2..4].map { |n| n&.match?(/\A\d+\z/) ? n.to_i : nil }
+      wild = m[3..4].any? { |n| n && !n.match?(/\A\d+\z/) }
+      [m[1] || (wild ? "=" : "^"), nums, m[5]]
+    end
+  end
+
+  def match?(version)
+    return false unless @parts.all? { |op, nums, pre| part?(op, nums, pre, version) }
+    # A pre-release only matches a requirement that mentions one of the same version.
+    version.pre.empty? || @parts.any? { |_, nums, pre| pre && nums == version.nums }
+  end
+
+  private
+
+  def part?(op, nums, pre, v)
+    low = Version.new(nums.map { |n| n || 0 }.join(".") + (pre ? "-#{pre}" : ""))
+    given = nums.compact
+    same = ->(n) { v.nums[0...n] == given[0...n] }
+    case op
+    when "=" then given.size == 3 ? v.nums == given && v.pre == low.pre : same[given.size]
+    when ">=" then v >= low
+    when "<" then v < low
+    when ">" then given.size == 3 ? v > low : (v.nums[0...given.size] <=> given) == 1
+    when "<=" then given.size == 3 ? v <= low : (v.nums[0...given.size] <=> given) != 1
+    when "~" then v >= low && same[[given.size, 2].min]
+    else v >= low && same[(given.index { |n| n > 0 } || given.size - 1) + 1]
+    end
+  end
+end
+
+# ---- cfg ----
+
+# What rustc would answer here, short of the vector units, which Ruby cannot reach. The same list
+# as host_cfgs in src/main.rs.
+module Cfg
+  OSES = { "darwin" => "macos", "linux" => "linux", "mswin" => "windows", "mingw" => "windows", "freebsd" => "freebsd" }.freeze
+  ARCHES = { "arm64" => "aarch64", "aarch64" => "aarch64", "x86_64" => "x86_64", "x64" => "x86_64" }.freeze
+
+  def self.host
+    @host ||= begin
+      os = OSES.find { |k, _| RbConfig::CONFIG["host_os"].include?(k) }&.last || "linux"
+      arch = ARCHES.find { |k, _| RbConfig::CONFIG["host_cpu"].include?(k) }&.last || "x86_64"
+      family = os == "windows" ? "windows" : "unix"
+      env = { "linux" => "gnu", "windows" => "msvc" }[os] || ""
+      vendor = { "macos" => "apple", "windows" => "pc" }[os] || "unknown"
+      facts = { "os" => os, "arch" => arch, "family" => family, "env" => env, "abi" => "", "vendor" => vendor, "pointer_width" => "64", "endian" => "little" }
+      atomics = ["8", "16", "32", "64", *("128" if arch == "aarch64"), "ptr"]
+      [family, "panic=\"unwind\"", *facts.map { |k, v| "target_#{k}=\"#{v}\"" }, *atomics.map { |n| "target_has_atomic=\"#{n}\"" }]
+    end
+  end
+
+  def self.value(name) = host.filter_map { |c| c[/\A#{name}="(.*)"\z/, 1] }.first
+
+  def self.triple
+    arch, os = value("target_arch"), value("target_os")
+    { "macos" => "#{arch}-apple-darwin", "linux" => "#{arch}-unknown-linux-gnu", "windows" => "#{arch}-pc-windows-msvc" }[os] || "#{arch}-unknown-#{os}"
+  end
+
+  # The key of [target.KEY.dependencies]: cfg(...) or a triple.
+  def self.match?(key)
+    return key == triple unless key =~ /\Acfg\((.*)\)\z/m
+    holds?($1.scan(/"[^"]*"|[A-Za-z_][\w-]*|[(),=]/))
+  end
+
+  def self.holds?(words)
+    name = words.shift
+    if words.first == "("
+      words.shift
+      each = []
+      until words.first == ")"
+        each << holds?(words)
+        words.shift if words.first == ","
+      end
+      words.shift
+      return { "all" => each.all?, "any" => each.any?, "not" => !each[0] }[name]
+    end
+    if words.first == "="
+      words.shift
+      return host.include?("#{name}=#{words.shift}")
+    end
+    name == "true" || host.include?(name)
+  end
+end
+
+# ---- the registry ----
+
+module Registry
+  # Says what kind of program is asking and nothing about whose, or what for.
+  AGENT = "crates-index-reader"
+  LIMIT = 200 << 20 # unpacked bytes
+
+  class << self
+    attr_accessor :offline
+  end
+
+  def self.cache = @cache ||= ENV["VERNEUIL_HOME"] || File.join(ENV["XDG_CACHE_HOME"] || File.expand_path("~/.cache"), "verneuil")
+  def self.cargo_home = ENV["CARGO_HOME"] || File.expand_path("~/.cargo")
+
+  # The whole request: a path made of a crate's public name, and these headers.
+  def self.headers(tag = nil) = { "User-Agent" => AGENT, "Accept" => "*/*", **(tag ? { "If-None-Match" => tag } : {}) }
+
+  Answer = Struct.new(:code, :body, :etag)
+
+  def self.get(host, path, tag = nil)
+    stop "https://#{host}#{path} is needed, but --offline was given" if offline
+    tls? ? get_ruby(host, path, tag) : get_curl(host, path, tag)
+  rescue SocketError, SystemCallError, Timeout::Error, IOError => e
+    stop "cannot download https://#{host}#{path}: #{e.message}"
+  end
+
+  def self.tls?
+    return @tls unless @tls.nil?
+    require "net/http"
+    require "openssl"
+    @tls = true
+  rescue LoadError
+    @tls = false # a Ruby built without OpenSSL, or one that has lost it
+  end
+
+  def self.get_ruby(host, path, tag)
+    @conns ||= {}
+    http = @conns[host] ||= Net::HTTP.start(host, 443, use_ssl: true, open_timeout: 20, read_timeout: 60)
+    res = http.get(path, headers(tag))
+    Answer.new(res.code, res.body, res["etag"])
+  rescue OpenSSL::SSL::SSLError => e
+    stop "cannot download https://#{host}#{path}: #{e.message}"
+  end
+
+  # -q: whatever the user's own curlrc adds to a request is none of the server's business.
+  def self.get_curl(host, path, tag)
+    require "tmpdir"
+    Dir.mktmpdir do |dir|
+      head, body = File.join(dir, "head"), File.join(dir, "body")
+      cmd = ["curl", "-q", "-sS", "--proto", "=https", "--connect-timeout", "20", "--max-time", "120", "-D", head, "-o", body, "-w", "%{http_code}"]
+      headers(tag).each { |k, v| cmd += ["-H", "#{k}: #{v}"] }
+      code, err, status = Open3.capture3(*cmd, "https://#{host}#{path}")
+      stop "cannot download https://#{host}#{path}: #{err.strip}" unless status.success?
+      Answer.new(code, File.exist?(body) ? File.binread(body) : "", File.read(head)[/^etag:\s*(.*?)\r?$/i, 1])
+    end
+  rescue Errno::ENOENT
+    stop "this Ruby has no working OpenSSL and there is no curl, so nothing can be downloaded"
+  end
+
+  def self.check_name(name)
+    name.match?(/\A[A-Za-z][A-Za-z0-9_-]*\z/) or stop("`#{name}` is not a crate name")
+    name
+  end
+
+  # Every published version of a crate, from the sparse index.
+  def self.versions(name)
+    @versions ||= {}
+    @versions[name] ||= begin
+      low = check_name(name).downcase
+      path = case low.size
+             when 1, 2 then "#{low.size}/#{low}"
+             when 3 then "3/#{low[0]}/#{low}"
+             else "#{low[0, 2]}/#{low[2, 2]}/#{low}"
+             end
+      file = File.join(cache, "index", path)
+      refresh(name, path, file) unless File.exist?(file) && (offline || Time.now - File.mtime(file) < 600)
+      File.read(file, encoding: "UTF-8").lines.map { |l| JSON.parse(l) }.select { |e| (e["v"] || 1) <= 2 }
+    end
+  end
+
+  def self.refresh(name, path, file)
+    tag = File.exist?(file) && File.exist?("#{file}.etag") ? File.read("#{file}.etag") : nil
+    res = get("index.crates.io", "/#{path}", tag)
+    case res.code
+    when "200"
+      FileUtils.mkdir_p(File.dirname(file))
+      File.binwrite(file, res.body)
+      File.write("#{file}.etag", res.etag) if res.etag
+    when "304" then FileUtils.touch(file)
+    when "404", "410", "451" then stop "no crate called `#{name}` on crates.io"
+    else stop "the crates.io index answered #{res.code} for `#{name}`"
+    end
+  end
+
+  # The directory with a crate's source.
+  def self.source(name, version, checksum = nil)
+    dir = "#{check_name(name)}-#{version}"
+    here = File.join(cache, "src", dir)
+    return here if File.exist?(File.join(here, ".unpacked"))
+    cargo = Dir[File.join(cargo_home, "registry/src/*crates.io*/#{dir}")].find { |d| File.exist?(File.join(d, "Cargo.toml")) }
+    return cargo if cargo
+    entry = versions(name).find { |e| e["vers"].split("+")[0] == version.to_s.split("+")[0] } or stop("`#{name}` has no version #{version}")
+    want = entry["cksum"]
+    stop "Cargo.lock and the crates.io index disagree about the checksum of #{name} #{version}" if checksum && checksum != want
+    file = File.join(cache, "crates", "#{dir}.crate")
+    unless File.exist?(file) && Digest::SHA256.file(file).hexdigest == want
+      warn "  downloading #{name} #{version}"
+      res = get("static.crates.io", "/crates/#{name}/#{dir}.crate")
+      stop "crates.io answered #{res.code} for #{name} #{version}" unless res.code == "200"
+      stop "#{name} #{version} does not match its checksum; not using it" unless Digest::SHA256.hexdigest(res.body) == want
+      FileUtils.mkdir_p(File.dirname(file))
+      File.binwrite(file, res.body)
+    end
+    unpack(file, dir, here)
+    here
+  end
+
+  # Regular files only, all of them below `dir`, whatever the archive says.
+  def self.unpack(file, dir, target)
+    fresh = "#{target}.#{Process.pid}"
+    FileUtils.rm_rf(fresh)
+    total = 0
+    each_file(file) do |name, body|
+      parts = name.split("/").reject { |p| p.empty? || p == "." }
+      odd = name.start_with?("/") || parts.shift != dir || parts.empty? || parts.any? { |p| p == ".." || p.match?(/[\0-\x1f\\:]/) }
+      stop "#{File.basename(file)} contains the path #{name.inspect}; refusing to unpack it" if odd
+      total += body.bytesize
+      stop "#{File.basename(file)} unpacks to more than #{LIMIT >> 20} MB; refusing" if total > LIMIT
+      path = File.join(fresh, *parts)
+      FileUtils.mkdir_p(File.dirname(path))
+      File.open(path, File::WRONLY | File::CREAT | File::EXCL | File::BINARY, 0o644) { |f| f.write(body) }
+    end
+    File.write(File.join(fresh, ".unpacked"), "")
+    FileUtils.rm_rf(target)
+    File.rename(fresh, target)
+  ensure
+    FileUtils.rm_rf(fresh) if fresh
+  end
+
+  # The regular files of a .tar.gz. Links, devices and directories are passed over.
+  def self.each_file(file)
+    Zlib::GzipReader.open(file) do |gz|
+      long = nil
+      while (head = gz.read(512)) && head.size == 512 && head.count("\0") < 512
+        size = head[124, 12][/[0-7]+/].to_i(8)
+        stop "#{File.basename(file)} holds a file larger than #{LIMIT >> 20} MB; refusing" if size > LIMIT
+        body = size > 0 ? gz.read(size) : ""
+        gz.read(-size % 512) if size % 512 != 0
+        case head[156]
+        when "L" then long = body.unpack1("Z*")
+        when "x" then long = body[/^\d+ path=(.*)$/, 1] || long
+        when "g" then next
+        else
+          prefix = head[257, 5] == "ustar" ? head[345, 155].unpack1("Z*") : ""
+          name = long || [prefix, head[0, 100].unpack1("Z*")].reject(&:empty?).join("/")
+          long = nil
+          yield name.dup.force_encoding("UTF-8"), body if ["0", "\0"].include?(head[156])
+        end
+      end
+    end
+  end
+end
+
+# ---- packages ----
+
+Dep = Struct.new(:key, :name, :req, :path, :optional, :defaults, :features, :kind, :git, keyword_init: true) do
+  def extern = key.tr("-", "_")
+end
+
+Target = Struct.new(:kind, :name, :path, :harness, :needs, :edition, :proc_macro, keyword_init: true)
+
+class Package
+  SECTIONS = { "dependencies" => :normal, "dev-dependencies" => :dev, "dev_dependencies" => :dev, "build-dependencies" => :build, "build_dependencies" => :build }.freeze
+  attr_reader :dir, :name, :version, :edition, :deps, :features, :workspace, :targets, :from_registry
+
+  def self.load(dir, from_registry: false)
+    @loaded ||= {}
+    @loaded[File.expand_path(dir)] ||= new(File.expand_path(dir), from_registry)
+  end
+
+  def initialize(dir, from_registry)
+    @dir, @from_registry = dir, from_registry
+    @data = Toml.read(File.join(dir, "Cargo.toml"))
+    @workspace = from_registry ? nil : find_workspace
+    package = @data["package"] || @data["project"] or stop("#{dir}/Cargo.toml describes no package; name a member with --package")
+    @package = package.to_h { |k, v| [k, v.is_a?(Hash) && v["workspace"] ? @workspace&.dig("workspace", "package", k) : v] }
+    @name = @package["name"] or stop("the package in #{dir} has no name")
+    @version = Version.new(@package["version"] || "0.0.0")
+    @edition = (@package["edition"] || 2015).to_i
+    @features = (@data["features"] || {}).dup
+    @deps = []
+    collect_deps(@data)
+    (@data["target"] || {}).each { |key, table| collect_deps(table) if Cfg.match?(key) }
+    # An optional dependency is a feature of its own, unless something says `dep:` about it.
+    named = @features.values.flatten.filter_map { |f| f[/\Adep:(.*)/, 1] }
+    @deps.select { |d| d.optional && !named.include?(d.key) }.each { |d| @features[d.key] ||= ["dep:#{d.key}"] }
+    find_targets
+  end
+
+  def [](key) = @package[key]
+  def id = "#{name} #{version}"
+  def lib = targets.find { |t| t.kind == :lib }
+
+  def build_script
+    return nil if @package["build"] == false
+    file = File.join(dir, @package["build"].is_a?(String) ? @package["build"] : "build.rs")
+    File.exist?(file) ? file : nil
+  end
+
+  private
+
+  def find_workspace
+    return @data.merge("dir" => dir) if @data["workspace"]
+    if (up = @data.dig("package", "workspace"))
+      return Toml.read(File.join(dir, up, "Cargo.toml")).merge("dir" => File.join(dir, up))
+    end
+    at = dir
+    until at == File.dirname(at)
+      at = File.dirname(at)
+      file = File.join(at, "Cargo.toml")
+      next unless File.exist?(file)
+      data = Toml.read(file)
+      return data.merge("dir" => at) if data["workspace"]
+    end
+    nil
+  end
+
+  def collect_deps(table)
+    SECTIONS.each do |section, kind|
+      (table[section] || {}).each do |key, spec|
+        spec = { "version" => spec } if spec.is_a?(String)
+        base = dir
+        if spec["workspace"]
+          shared = @workspace&.dig("workspace", "dependencies", key) or stop("#{name}: the workspace has no dependency `#{key}`")
+          shared = { "version" => shared } if shared.is_a?(String)
+          base = @workspace["dir"]
+          spec = shared.merge(spec) { |k, a, b| k == "features" ? a + b : b }
+        end
+        @deps << Dep.new(
+          key:, name: spec["package"] || key, req: Req.new(spec["version"] || "*"), kind:,
+          path: !from_registry && spec["path"] ? File.expand_path(spec["path"], base) : nil,
+          git: !from_registry && spec["git"], optional: spec["optional"] || false,
+          defaults: spec.fetch("default-features", spec.fetch("default_features", true)), features: spec["features"] || []
+        )
+      end
+    end
+  end
+
+  def find_targets
+    @targets = []
+    lib = @data["lib"] || {}
+    path = File.join(dir, lib["path"] || "src/lib.rs")
+    if File.exist?(path)
+      macro = lib["proc-macro"] || lib["proc_macro"] || (lib["crate-type"] || []).include?("proc-macro")
+      add_target(:lib, (lib["name"] || name).tr("-", "_"), path, lib, macro)
+    end
+    main = File.join(dir, "src/main.rs")
+    { bin: ["src/bin", "autobins"], example: ["examples", "autoexamples"], test: ["tests", "autotests"] }.each do |kind, (folder, auto)|
+      listed = (@data[kind.to_s] || []).to_h { |t| [t["name"], t] }
+      found = {}
+      if @package[auto] != false
+        found[name] = main if kind == :bin && File.exist?(main)
+        Dir[File.join(dir, folder, "*.rs")].sort.each { |f| found[File.basename(f, ".rs")] = f }
+        Dir[File.join(dir, folder, "*/main.rs")].sort.each { |f| found[File.basename(File.dirname(f))] = f }
+      end
+      # A file listed under another name is that target, not one more.
+      paths = listed.values.filter_map { |t| t["path"] && File.join(dir, t["path"]) }
+      found.reject! { |n, f| !listed[n] && paths.include?(f) }
+      listed.each do |n, t|
+        guess = [File.join(dir, folder, "#{n}.rs"), (main if kind == :bin)].compact.find { |f| File.exist?(f) }
+        found[n] = t["path"] ? File.join(dir, t["path"]) : found[n] || guess
+      end
+      found.compact.each { |n, file| add_target(kind, n, file, listed[n] || {}) }
+    end
+  end
+
+  def add_target(kind, name, path, spec, macro = false)
+    harness = spec.fetch("harness", true) && spec.fetch("test", true)
+    @targets << Target.new(kind:, name:, path:, harness:, needs: spec["required-features"] || [], edition: (spec["edition"] || edition).to_i, proc_macro: macro)
+  end
+end
+
+# ---- resolving ----
+
+# Chooses one version for every requirement: what Cargo.lock says, else the newest that fits, with
+# versions of one semver family shared, and going back on a choice that leads nowhere.
+class Resolver
+  def initialize(lock)
+    @lock = lock
+    @on = Hash.new { |h, k| h[k] = [] } # optional dependencies known to be in use
+  end
+
+  attr_reader :on
+
+  # The package an edge of the graph leads to.
+  def self.find(picks, dep)
+    return Package.load(dep.path) if dep.path
+    picks.values.select { |p| p.from_registry && p.name == dep.name && dep.req.match?(p.version) }.max_by(&:version)
+  end
+
+  def run(name, deps)
+    solve(deps.map { |d| [name, d] }, {}) or stop("no set of versions satisfies every dependency#{": #{@why}" if @why}")
+  end
+
+  private
+
+  def solve(todo, picks)
+    return picks if todo.empty?
+    (from, dep), *rest = todo
+    stop "#{from} depends on `#{dep.name}` from git; only crates.io and local paths work" if dep.git && !dep.path
+    if dep.path
+      key = "path #{dep.path}"
+      return solve(rest, picks) if picks[key]
+      p = Package.load(dep.path)
+      return solve(rest + wanted(p), picks.merge(key => p))
+    end
+    return solve(rest, picks) if Resolver.find(picks, dep)
+    options = candidates(dep)
+    @why ||= "nothing on crates.io matches #{dep.name} #{dep.req.text}, wanted by #{from}" if options.empty?
+    options.each do |v|
+      key = "#{dep.name} #{v.family.join(".")}"
+      if picks[key]
+        @why = "#{from} wants #{dep.name} #{dep.req.text}, but #{picks[key].version} is already in use"
+        next
+      end
+      sum = locked(dep).find { |e| e["version"] == v.text }&.[]("checksum")
+      p = Package.load(Registry.source(dep.name, v, sum), from_registry: true)
+      found = solve(rest + wanted(p), picks.merge(key => p))
+      return found if found
+    end
+    nil
+  end
+
+  def locked(dep) = @lock[dep.name] || []
+
+  def candidates(dep)
+    fixed = locked(dep).map { |e| Version.new(e["version"]) }.select { |v| dep.req.match?(v) }.max
+    return [fixed] if fixed
+    Registry.versions(dep.name).reject { |e| e["yanked"] }.map { |e| Version.new(e["vers"]) }.select { |v| dep.req.match?(v) }.sort.reverse
+  end
+
+  def wanted(p) = p.deps.reject { |d| d.kind == :dev || (d.optional && !on[p.id].include?(d.key)) }.map { |d| [p.name, d] }
+end
+
+# Works out the features of every package, and with them which optional dependencies are used.
+class Features
+  attr_reader :on, :deps, :missing
+
+  def initialize(picks)
+    @picks = picks
+    @on = Hash.new { |h, k| h[k] = {} }   # package id => features
+    @deps = Hash.new { |h, k| h[k] = {} } # package id => keys of optional dependencies in use
+    @later = Hash.new { |h, k| h[k] = [] } # features to turn on once a dependency is in use
+    @seen = {}
+    @missing = []
+  end
+
+  def visit(p, dev: false)
+    return if @seen[p.id]
+    @seen[p.id] = true
+    p.deps.each { |d| edge(p, d) unless d.optional || (d.kind == :dev && !dev) }
+  end
+
+  def edge(p, d)
+    to = Resolver.find(@picks, d)
+    return @missing << [p, d] unless to
+    visit(to)
+    enable(to, "default") if d.defaults && to.features["default"]
+    (d.features + @later["#{p.id}|#{d.key}"]).each { |f| enable(to, f) }
+  end
+
+  def enable(p, f)
+    return if @on[p.id][f]
+    p.features.key?(f) or f == "default" or stop("#{p.id} has no feature `#{f}`")
+    @on[p.id][f] = true
+    (p.features[f] || []).each { |x| switch(p, x) }
+  end
+
+  # One entry of a feature's list: other, dep:name, name/feature or name?/feature.
+  def switch(p, x)
+    return use(p, x[4..]) if x.start_with?("dep:")
+    return enable(p, x) unless x.include?("/")
+    key, f = x.split("/", 2)
+    weak = key.end_with?("?")
+    key = key.delete_suffix("?")
+    deps = p.deps.select { |d| d.key == key && d.kind != :dev }
+    if !weak && deps.any?(&:optional)
+      use(p, key)
+      enable(p, key) if p.features.key?(key)
+    end
+    @later["#{p.id}|#{key}"] << f
+    deps.each { |d| (to = Resolver.find(@picks, d)) && enable(to, f) if active?(p, d) }
+  end
+
+  def use(p, key)
+    return if @deps[p.id][key]
+    @deps[p.id][key] = true
+    p.deps.each { |d| edge(p, d) if d.key == key && d.optional && d.kind != :dev }
+  end
+
+  def active?(p, d) = !d.optional || @deps[p.id][d.key]
+end
+
+# ---- the plan ----
+
+class Plan
+  attr_reader :root
+
+  def initialize(opts)
+    @opts = opts
+    dir = File.expand_path(opts[:path])
+    dir = File.dirname(dir) if File.basename(dir) == "Cargo.toml"
+    File.exist?(File.join(dir, "Cargo.toml")) or stop("there is no Cargo.toml in #{dir}")
+    @root = choose_member(dir)
+    @graphs = {}
+    @built = {}
+  end
+
+  def home = root.workspace ? root.workspace["dir"] : root.dir
+  def out_dir = File.join(home, "target", "verneuil")
+
+  # Versions and features feed on each other: a feature can bring in a dependency, whose own
+  # features count too. Repeat until nothing is missing.
+  def graph(dev)
+    @graphs[dev] ||= begin
+      resolver = Resolver.new(lock)
+      loop do
+        deps = root.deps.select { |d| d.kind == :dev ? dev : !d.optional || resolver.on[root.id].include?(d.key) }
+        picks = resolver.run(root.name, deps)
+        f = Features.new(picks)
+        f.visit(root, dev:)
+        names = @opts[:all_features] ? root.features.keys : @opts[:features].dup
+        names |= ["default"] if !@opts[:no_default] && root.features["default"]
+        names.each { |n| f.switch(root, n) }
+        break [picks, f] if f.missing.empty?
+        before = resolver.on.sum { |_, v| v.size }
+        f.missing.each { |p, d| resolver.on[p.id] |= [d.key] }
+        f.deps.each { |id, keys| resolver.on[id] |= keys.keys }
+        next if resolver.on.sum { |_, v| v.size } > before
+        stop "cannot resolve #{f.missing[0][1].name}, wanted by #{f.missing[0][0].name}"
+      end
+    end
+  end
+
+  # The lines that describe one target and everything it needs.
+  def lines(target, test: false)
+    @picks, @features = graph(test || target.kind == :example)
+    fresh(!@opts[:unchecked]) do
+      deps = links(root, test || target.kind == :example ? [:normal, :dev] : [:normal])
+      # A binary or an integration test also sees its own package's library.
+      deps[root.lib.name] = add_lib(root) if target.kind != :lib && root.lib
+      add(root, target, deps, test:)
+    end
+  end
+
+  private
+
+  def choose_member(dir)
+    data = Toml.read(File.join(dir, "Cargo.toml"))
+    want = @opts[:package]
+    return Package.load(dir) if data["package"] && (!want || data["package"]["name"] == want)
+    glob = ->(list) { (list || []).flat_map { |m| Dir[File.expand_path(m, dir)] }.select { |d| File.exist?(File.join(d, "Cargo.toml")) } }
+    members = (glob[data.dig("workspace", "members")] - glob[data.dig("workspace", "exclude")]).map { |d| Package.load(d) }
+    return members.find { |p| p.name == want } || stop("the workspace has no package `#{want}`") if want
+    defaults = glob[data.dig("workspace", "default-members")]
+    members = members.select { |p| defaults.include?(p.dir) } unless defaults.empty?
+    programs = members.select { |p| p.targets.any? { |t| t.kind == :bin } }
+    programs = members if programs.empty?
+    programs.size == 1 ? programs[0] : stop("this workspace has several packages; pick one with --package: #{members.map(&:name).join(", ")}")
+  end
+
+  def lock
+    @lock ||= begin
+      file = [root.dir, home].map { |d| File.join(d, "Cargo.lock") }.find { |f| File.exist?(f) }
+      list = file ? Toml.read(file)["package"] || [] : []
+      list.select { |e| e["source"].to_s.include?("crates.io") }.group_by { |e| e["name"] }
+    end
+  end
+
+  # Runs the block with an empty plan and returns the lines it wrote.
+  def fresh(debug)
+    saved = [@out, @index]
+    @out, @index = Cfg.host.map { |c| "cfg #{c}" }, {}
+    @out << "cfg debug_assertions" if debug
+    yield
+    @out
+  ensure
+    @out, @index = saved
+  end
+
+  def links(p, kinds)
+    p.deps.select { |d| kinds.include?(d.kind) && @features.active?(p, d) }.to_h do |d|
+      to = Resolver.find(@picks, d) or stop("#{p.name} needs #{d.name}, which was not resolved")
+      to.lib or stop("#{p.name} depends on #{to.name}, which is not a library")
+      [d.key == d.name ? to.lib.name : d.extern, add_lib(to)]
+    end
+  end
+
+  def add_lib(p) = @index[p.id] ||= add(p, p.lib, links(p, [:normal]))
+
+  # Writes down one crate, and returns its number.
+  def add(p, target, deps, test: false)
+    built = script_output(p)
+    n = @out.count { |l| l.start_with?("crate ") }
+    name = target.name.tr("-", "_")
+    @out << "crate #{name} #{target.edition} #{target.path}"
+    @out << "proc-macro" if target.proc_macro
+    @out << "test" if test
+    @features.on[p.id].each_key { |f| @out << "cfg feature=\"#{f}\"" }
+    built[:cfg].each { |c| @out << "cfg #{c}" }
+    deps.each { |extern, i| @out << "dep #{extern} #{i}" }
+    env = package_env(p).merge("CARGO_CRATE_NAME" => name).merge(built[:env])
+    env["CARGO_BIN_NAME"] = target.name if target.kind == :bin
+    env.each { |k, v| @out << "env #{k}=#{v.to_s.gsub("\n", "\\n")}" }
+    n
+  end
+
+  def package_env(p)
+    v = p.version
+    { "CARGO_PKG_NAME" => p.name, "CARGO_PKG_VERSION" => v.text, "CARGO_PKG_VERSION_MAJOR" => v.nums[0], "CARGO_PKG_VERSION_MINOR" => v.nums[1],
+      "CARGO_PKG_VERSION_PATCH" => v.nums[2], "CARGO_PKG_VERSION_PRE" => v.pre.join("."), "CARGO_PKG_AUTHORS" => (p["authors"] || []).join(":"),
+      "CARGO_PKG_DESCRIPTION" => p["description"], "CARGO_PKG_HOMEPAGE" => p["homepage"], "CARGO_PKG_REPOSITORY" => p["repository"],
+      "CARGO_PKG_LICENSE" => p["license"], "CARGO_PKG_RUST_VERSION" => p["rust-version"], "CARGO_MANIFEST_DIR" => p.dir }
+  end
+
+  # What a package's build script had to say.
+  def script_output(p)
+    @built[p.id] ||= begin
+      script = p.build_script
+      if !script then { cfg: [], env: {} }
+      elsif @opts[:build_scripts] then run_script(p, script)
+      else
+        stop "#{p.id} has a build script, a program that wants to run on this computer before the crate is compiled:\n  #{script}\nLook at it, then allow it with --build-scripts."
+      end
+    end
+  end
+
+  def run_script(p, script)
+    dir = File.join(out_dir, "build", "#{p.name}-#{p.version}")
+    FileUtils.mkdir_p(File.join(dir, "out"))
+    text = fresh(true) do
+      deps = links(p, [:build])
+      @out << "crate build_script_build #{p.edition} #{script}"
+      @features.on[p.id].each_key { |f| @out << "cfg feature=\"#{f}\"" }
+      deps.each { |extern, i| @out << "dep #{extern} #{i}" }
+      package_env(p).each { |k, v| @out << "env #{k}=#{v.to_s.gsub("\n", "\\n")}" }
+    end
+    File.write(File.join(dir, "plan"), text.join("\n") + "\n")
+    program = File.join(dir, "build.rb")
+    compile(File.join(dir, "plan"), program, []) or stop("the build script of #{p.id} does not compile")
+    said, err, status = Open3.capture3(script_env(p, dir), RbConfig.ruby, program, chdir: p.dir)
+    stop "the build script of #{p.id} failed:\n#{said}#{err}" unless status.success?
+    found = { cfg: [], env: { "OUT_DIR" => File.join(dir, "out") } }
+    said.each_line(chomp: true) do |l|
+      next unless l =~ /\Acargo::?([a-z-]+)=(.*)\z/
+      case $1
+      when "rustc-cfg" then found[:cfg] << $2.sub(/\A(\w+)\s*=\s*/, '\1=')
+      when "rustc-env" then found[:env].store(*$2.split("=", 2))
+      when "warning" then warn "warning: #{p.id}: #{$2}"
+      when "error" then stop "#{p.id}: #{$2}"
+      end
+    end
+    found
+  end
+
+  def script_env(p, dir)
+    env = package_env(p).transform_values(&:to_s)
+    env.merge!("OUT_DIR" => File.join(dir, "out"), "TARGET" => Cfg.triple, "HOST" => Cfg.triple, "PROFILE" => "debug", "OPT_LEVEL" => "0", "DEBUG" => "true", "NUM_JOBS" => "1")
+    @features.on[p.id].each_key { |f| env["CARGO_FEATURE_#{f.upcase.tr("-", "_")}"] = "1" }
+    Cfg.host.each do |c|
+      key, value = c.split("=", 2)
+      key = "CARGO_CFG_#{key.upcase}"
+      env[key] = [env[key], (value || "").delete('"')].compact.join(",")
+    end
+    env
+  end
+end
+
+def compile(plan, out, flags)
+  native = ENV["VERNEUIL"]
+  cmd = native ? [File.expand_path(native)] : [RbConfig.ruby, File.join(__dir__, "verneuil")]
+  system(*cmd, "--plan", plan, "-o", out, *flags)
+end
+
+def options(args)
+  o = { features: [], flags: [], rest: [], pick: [] }
+  o[:rest] = args.slice!(args.index("--")..).drop(1) if args.include?("--")
+  o[:command] = %w[build run test plan fetch].include?(args.first) ? args.shift : "build"
+  while (a = args.shift)
+    case a
+    when "-o" then o[:out] = args.shift
+    when "-p", "--package" then o[:package] = args.shift
+    when "--bin", "--example", "--test" then o[:pick] << [a[2..].to_sym, args.shift]
+    when "--lib" then o[:pick] << [:lib, nil]
+    when "--features" then o[:features] += args.shift.split(/[ ,]+/)
+    when "--all-features" then o[:all_features] = true
+    when "--no-default-features" then o[:no_default] = true
+    when "--build-scripts" then o[:build_scripts] = true
+    when "--offline" then Registry.offline = true
+    when "--unchecked", "--keep-going"
+      o[:unchecked] = true if a == "--unchecked"
+      o[:flags] << a
+    when "-h", "--help"
+      puts USAGE
+      exit
+    when /\A-/
+      warn USAGE
+      exit 2
+    else o[:path] ? o[:rest] << a : o[:path] = a
+    end
+  end
+  o[:path] ||= "."
+  o
+end
+
+def choose_targets(plan, o)
+  root = plan.root
+  if o[:pick].any?
+    return o[:pick].map { |kind, name| root.targets.find { |t| t.kind == kind && (name.nil? || t.name == name) } || stop("#{root.name} has no #{kind} #{name}") }
+  end
+  on = plan.graph(o[:command] == "test")[1].on[root.id]
+  usable = root.targets.select { |t| t.needs.all? { |f| on[f] } }
+  return usable.select { |t| t.harness && t.kind != :example } if o[:command] == "test"
+  bins = usable.select { |t| t.kind == :bin }
+  bins = bins.select { |t| t.name == root["default-run"] } if root["default-run"]
+  stop "#{root.name} has several binaries; pick one with --bin: #{bins.map(&:name).join(", ")}" if bins.size > 1 && o[:command] == "run"
+  bins = [root.lib].compact if bins.empty?
+  bins.empty? ? stop("#{root.name} has nothing to compile") : bins
+end
+
+def build(plan, target, o)
+  test = o[:command] == "test"
+  text = plan.lines(target, test:).join("\n") + "\n"
+  if o[:command] == "plan"
+    puts text
+    return 0
+  end
+  FileUtils.mkdir_p(plan.out_dir)
+  suffix = { lib: "-lib", test: "-test", example: "-example" }[target.kind].to_s + (test && target.kind != :test ? "-unit" : "")
+  base = File.join(plan.out_dir, target.name.tr("-", "_") + suffix)
+  File.write("#{base}.plan", text)
+  out = o[:out] && o[:out] != "-" ? o[:out] : "#{base}.rb"
+  return 1 unless compile("#{base}.plan", out, o[:flags])
+  case o[:command]
+  when "build" then o[:out] == "-" ? print(File.read(out)) : warn("  wrote #{out}")
+  when "run"
+    $stdout.flush
+    exec(RbConfig.ruby, out, *o[:rest])
+  when "test"
+    puts "     Running #{target.path.delete_prefix("#{plan.root.dir}/")}"
+    $stdout.flush
+    return 101 unless system(RbConfig.ruby, out, *o[:rest], chdir: plan.root.dir)
+  end
+  0
+end
+
+def main(args)
+  o = options(args)
+  plan = Plan.new(o)
+  if o[:command] == "fetch"
+    [false, true].each { |dev| plan.graph(dev) }
+    return 0
+  end
+  choose_targets(plan, o).map { |t| build(plan, t, o) }.max || 0
+rescue Stop => e
+  warn "error: #{e.message}"
+  1
+end
+
+exit main(ARGV.dup) if $PROGRAM_NAME == __FILE__
