@@ -1,0 +1,137 @@
+g.at
+
+thread 'main' panicked at tests/panic_program.rs:9:41:
+index out of bounds: the len is 2 but the index is 5
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+g.first
+
+thread 'main' panicked at tests/panic_program.rs:10:44:
+empty G
+g.need
+
+thread 'main' panicked at tests/panic_program.rs:36:41:
+need 3
+iter
+x3
+x2
+
+thread 'main' panicked at tests/panic_program.rs:13:101:
+last one
+iter collect
+
+thread 'main' panicked at tests/panic_program.rs:13:101:
+last one
+shown
+
+thread 'main' panicked at tests/panic_program.rs:15:102:
+attempt to divide by zero
+shown str
+
+thread 'main' panicked at tests/panic_program.rs:15:102:
+attempt to divide by zero
+eq
+
+thread 'main' panicked at tests/panic_program.rs:16:62:
+attempt to divide by zero
+assert eq user
+
+thread 'main' panicked at tests/panic_program.rs:42:28:
+assertion `left == right` failed
+  left: 6
+ right: 253
+parse
+
+thread 'main' panicked at tests/panic_program.rs:23:84:
+index out of bounds: the len is 4 but the index is 4
+parse2
+
+thread 'main' panicked at tests/panic_program.rs:25:22:
+internal error: entered unreachable code: bad 'x' at 1
+rec
+
+thread 'main' panicked at tests/panic_program.rs:31:49:
+index out of bounds: the len is 3 but the index is 7
+const generic
+
+thread 'main' panicked at tests/panic_program.rs:32:97:
+index out of bounds: the len is 3 but the index is 3
+map index
+
+thread 'main' panicked at tests/panic_program.rs:47:124:
+index out of bounds: the len is 1 but the index is 1
+map index2
+
+thread 'main' panicked at tests/panic_program.rs:48:86:
+no entry found for key
+string idx
+
+thread 'main' panicked at tests/panic_program.rs:49:115:
+index out of bounds: the len is 3 but the index is 3
+slice pat
+
+thread 'main' panicked at tests/panic_program.rs:50:94:
+attempt to divide by zero
+let else
+
+thread 'main' panicked at tests/panic_program.rs:51:57:
+no x
+while let
+
+thread 'main' panicked at tests/panic_program.rs:52:99:
+attempt to subtract with overflow
+nested idx
+
+thread 'main' panicked at tests/panic_program.rs:53:93:
+index out of bounds: the len is 2 but the index is 9
+compound idx
+
+thread 'main' panicked at tests/panic_program.rs:54:79:
+attempt to add with overflow
+shift amt
+
+thread 'main' panicked at tests/panic_program.rs:55:73:
+attempt to shift left with overflow
+chars nth
+
+thread 'main' panicked at tests/panic_program.rs:56:61:
+called `Option::unwrap()` on a `None` value
+block expr
+
+thread 'main' panicked at tests/panic_program.rs:57:49:
+attempt to subtract with overflow
+if cond
+
+thread 'main' panicked at tests/panic_program.rs:58:52:
+index out of bounds: the len is 0 but the index is 0
+closure fnmut
+
+thread 'main' panicked at tests/panic_program.rs:59:65:
+attempt to subtract with overflow
+sort cmp
+
+thread 'main' panicked at tests/panic_program.rs:60:81:
+cmp 1
+sum overflow by hand
+
+thread 'main' panicked at tests/panic_program.rs:61:93:
+attempt to add with overflow
+mutex
+
+thread 'main' panicked at tests/panic_program.rs:62:78:
+index out of bounds: the len is 1 but the index is 3
+boxed err
+
+thread 'main' panicked at tests/panic_program.rs:63:96:
+called `Result::unwrap()` on an `Err` value: "boxed"
+expect fmt
+
+thread 'main' panicked at tests/panic_program.rs:64:47:
+bad 3: ParseIntError { kind: InvalidDigit }
+multi
+
+thread 'main' panicked at tests/panic_program.rs:68:10:
+called `Option::unwrap()` on a `None` value
+args eval
+
+thread 'main' panicked at tests/panic_program.rs:69:130:
+called `Result::unwrap()` on an `Err` value: ParseIntError { kind: InvalidDigit }

@@ -1,0 +1,7 @@
+
+thread 'main' panicked at tests/once.rs:7:58:
+no
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/once.rs:9:52:
+Once instance has previously been poisoned

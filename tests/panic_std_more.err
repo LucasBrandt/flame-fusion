@@ -1,0 +1,367 @@
+vd remove: 
+thread 'main' panicked at std:alloc/src/collections/vec_deque/mod.rs:2726:9:
+`at` out of bounds
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+vd drain: 
+thread 'main' panicked at std:alloc/src/collections/vec_deque/mod.rs:2000:36:
+range start index 4 out of range for slice of length 1
+vd range: 
+thread 'main' panicked at std:alloc/src/collections/vec_deque/mod.rs:1847:36:
+range start index 4 out of range for slice of length 1
+vd rotate: 
+thread 'main' panicked at std:alloc/src/collections/vec_deque/mod.rs:3200:9:
+assertion failed: n <= self.len()
+vd idxmut: 
+thread 'main' panicked at tests/panic_std_more.rs:17:46:
+out of bounds access
+s drain: 
+thread 'main' panicked at tests/panic_std_more.rs:18:42:
+assertion failed: self.is_char_boundary(end)
+s replace_range: 
+thread 'main' panicked at tests/panic_std_more.rs:19:50:
+end of range should be a character boundary
+s replace_range2: 
+thread 'main' panicked at tests/panic_std_more.rs:20:51:
+range start index 5 out of range for slice of length 3
+s split_off: 
+thread 'main' panicked at tests/panic_std_more.rs:21:46:
+assertion failed: self.is_char_boundary(at)
+s insert_str: 
+thread 'main' panicked at tests/panic_std_more.rs:22:47:
+assertion failed: self.is_char_boundary(idx)
+s remove: 
+thread 'main' panicked at tests/panic_std_more.rs:23:43:
+start byte index 2 is not a char boundary; it is inside 'é' (bytes 1..3 of string)
+s split_at_mut: 
+thread 'main' panicked at std:core/src/str/mod.rs:908:13:
+end byte index 2 is not a char boundary; it is inside 'é' (bytes 1..3 of string)
+s range2: 
+thread 'main' panicked at tests/panic_std_more.rs:25:30:
+start byte index 5 is out of bounds for string of length 3
+bt range: 
+thread 'main' panicked at std:alloc/src/collections/btree/search.rs:121:21:
+range start is greater than range end in BTreeMap
+bt range mut: 
+thread 'main' panicked at std:alloc/src/collections/btree/search.rs:121:21:
+range start is greater than range end in BTreeMap
+bt set range: 
+thread 'main' panicked at std:alloc/src/collections/btree/search.rs:119:21:
+range start is greater than range end in BTreeSet
+splice: 
+thread 'main' panicked at std:alloc/src/vec/mod.rs:3093:36:
+range start index 3 out of range for slice of length 1
+extend_within: 
+thread 'main' panicked at std:alloc/src/vec/mod.rs:3702:21:
+range start index 3 out of range for slice of length 1
+chunks_mut: 
+thread 'main' panicked at tests/panic_std_more.rs:31:36:
+chunk size must be non-zero
+rchunks: 
+thread 'main' panicked at tests/panic_std_more.rs:32:33:
+chunk size must be non-zero
+rchunks_exact: 
+thread 'main' panicked at tests/panic_std_more.rs:33:39:
+chunk size must be non-zero
+chunks_exact_mut: 
+thread 'main' panicked at tests/panic_std_more.rs:34:42:
+chunk size must be non-zero
+swap_with_slice: 
+thread 'main' panicked at tests/panic_std_more.rs:35:41:
+destination and source slices have different lengths
+clone_from_slice: 
+thread 'main' panicked at tests/panic_std_more.rs:36:42:
+copy_from_slice: source slice length (2) does not match destination slice length (1)
+split_at_mut: 
+thread 'main' panicked at tests/panic_std_more.rs:37:38:
+mid > len
+rotate_right: 
+thread 'main' panicked at std:core/src/slice/mod.rs:3946:9:
+assertion failed: k <= self.len()
+copy_within2: 
+thread 'main' panicked at tests/panic_std_more.rs:39:38:
+dest is out of bounds
+select by: 
+thread 'main' panicked at std:core/src/slice/sort/select.rs:29:9:
+partition_at_index index 4 greater than length of slice 1
+select key: 
+thread 'main' panicked at std:core/src/slice/sort/select.rs:29:9:
+partition_at_index index 4 greater than length of slice 1
+vec repeat: 
+thread 'main' panicked at std:alloc/src/raw_vec/mod.rs:29:5:
+capacity overflow
+idx set: 
+thread 'main' panicked at tests/panic_std_more.rs:43:32:
+index out of bounds: the len is 1 but the index is 4
+idx add: 
+thread 'main' panicked at tests/panic_std_more.rs:44:45:
+index out of bounds: the len is 1 but the index is 4
+slice full: 
+thread 'main' panicked at tests/panic_std_more.rs:45:35:
+range end index 18446744073709551615 out of range for slice of length 1
+slice order: 
+thread 'main' panicked at tests/panic_std_more.rs:46:42:
+slice index starts at 2 but ends at 1
+slice end: 
+thread 'main' panicked at tests/panic_std_more.rs:47:40:
+range end index 9 out of range for slice of length 3
+slice range param: 
+thread 'main' panicked at tests/panic_std_more.rs:48:62:
+range start index 4 out of range for slice of length 1
+ilog: 
+thread 'main' panicked at tests/panic_std_more.rs:49:27:
+base of integer logarithm must be at least 2
+ilog0: 
+thread 'main' panicked at tests/panic_std_more.rs:50:28:
+argument of integer logarithm must be positive
+ilog10: 
+thread 'main' panicked at tests/panic_std_more.rs:51:29:
+argument of integer logarithm must be positive
+div_euclid: 
+thread 'main' panicked at tests/panic_std_more.rs:52:33:
+attempt to divide by zero
+div_euclid ov: 
+thread 'main' panicked at tests/panic_std_more.rs:53:40:
+attempt to divide with overflow
+rem_euclid ov: 
+thread 'main' panicked at tests/panic_std_more.rs:54:40:
+attempt to calculate the remainder with overflow
+div ov: 
+thread 'main' panicked at tests/panic_std_more.rs:55:20:
+attempt to divide with overflow
+rem ov: 
+thread 'main' panicked at tests/panic_std_more.rs:56:20:
+attempt to calculate the remainder with overflow
+rem: 
+thread 'main' panicked at tests/panic_std_more.rs:57:17:
+attempt to calculate the remainder with a divisor of zero
+strict_add: 
+thread 'main' panicked at tests/panic_std_more.rs:58:37:
+attempt to add with overflow
+strict_sub: 
+thread 'main' panicked at tests/panic_std_more.rs:59:32:
+attempt to subtract with overflow
+strict_mul: 
+thread 'main' panicked at tests/panic_std_more.rs:60:34:
+attempt to multiply with overflow
+strict_div: 
+thread 'main' panicked at tests/panic_std_more.rs:61:34:
+attempt to divide by zero
+strict_neg: 
+thread 'main' panicked at tests/panic_std_more.rs:62:37:
+attempt to negate with overflow
+strict_abs: 
+thread 'main' panicked at tests/panic_std_more.rs:63:37:
+attempt to negate with overflow
+strict_pow: 
+thread 'main' panicked at tests/panic_std_more.rs:64:33:
+attempt to exponentiate with overflow
+strict_shl: 
+thread 'main' panicked at tests/panic_std_more.rs:65:33:
+attempt to shift left with overflow
+strict_rem: 
+thread 'main' panicked at tests/panic_std_more.rs:66:33:
+attempt to calculate the remainder with a divisor of zero
+next_multiple_of: 
+thread 'main' panicked at std:core/src/num/mod.rs:594:5:
+attempt to calculate the remainder with a divisor of zero
+next_multiple_of ov: 
+thread 'main' panicked at std:core/src/num/mod.rs:594:5:
+attempt to add with overflow
+wrapping_div: 
+thread 'main' panicked at tests/panic_std_more.rs:69:34:
+attempt to divide by zero
+wrapping_rem: 
+thread 'main' panicked at tests/panic_std_more.rs:70:34:
+attempt to calculate the remainder with a divisor of zero
+overflowing_div: 
+thread 'main' panicked at tests/panic_std_more.rs:71:37:
+attempt to divide by zero
+saturating_div: 
+thread 'main' panicked at tests/panic_std_more.rs:72:36:
+attempt to divide by zero
+isize pow: 
+thread 'main' panicked at std:core/src/num/mod.rs:567:5:
+attempt to exponentiate with overflow
+u64 pow: 
+thread 'main' panicked at std:core/src/num/mod.rs:1331:5:
+attempt to exponentiate with overflow
+u64 sum: 
+thread 'main' panicked at std:core/src/iter/traits/accum.rs:206:1:
+attempt to add with overflow
+u8 parse: 
+thread 'main' panicked at std:core/src/num/mod.rs:1889:1:
+from_ascii_bytes_radix: radix must lie in the range `[2, 36]` - found 1
+f64 clamp: 
+thread 'main' panicked at std:core/src/num/f32.rs:1441:9:
+min > max, or either was NaN. min = NaN, max = 2.0
+ord clamp: 
+thread 'main' panicked at std:core/src/cmp.rs:1166:9:
+assertion failed: min <= max
+dur add: 
+thread 'main' panicked at std:core/src/time.rs:1397:31:
+adding durations should not exceed u64::MAX
+dur mul: 
+thread 'main' panicked at std:core/src/time.rs:1437:31:
+multiplying duration by scalar should not exceed u64::MAX
+dur div: 
+thread 'main' panicked at tests/panic_std_more.rs:81:21:
+divisor should not be zero
+dur new: 
+thread 'main' panicked at std:core/src/time.rs:283:18:
+adding carry-over seconds from nanoseconds should not exceed u64::MAX
+dur f: 
+thread 'main' panicked at std:core/src/time.rs:1052:23:
+cannot convert float seconds to Duration: value is negative
+dur mul f: 
+thread 'main' panicked at std:core/src/time.rs:1052:23:
+cannot convert float seconds to Duration: value is negative
+dur +=: 
+thread 'main' panicked at std:core/src/time.rs:1397:31:
+adding durations should not exceed u64::MAX
+dur -=: 
+thread 'main' panicked at std:core/src/time.rs:1417:31:
+subtracting durations should not be negative
+instant: 
+thread 'main' panicked at tests/panic_std_more.rs:87:21:
+overflow when adding duration to instant
+cell swap: 
+thread 'main' panicked at std:core/src/cell.rs:1085:30:
+RefCell already borrowed
+cell take: 
+thread 'main' panicked at std:core/src/cell.rs:1436:14:
+RefCell already borrowed
+cell replace_with: 
+thread 'main' panicked at tests/panic_std_more.rs:90:81:
+RefCell already borrowed
+cell cmp: 
+thread 'main' panicked at std:core/src/cell.rs:1506:15:
+RefCell already mutably borrowed
+rc refcell: 
+thread 'main' panicked at tests/panic_std_more.rs:92:101:
+RefCell already mutably borrowed
+shared then mut: 
+thread 'main' panicked at tests/panic_std_more.rs:93:94:
+RefCell already borrowed
+range collect: 
+thread 'main' panicked at tests/panic_std_more.rs:94:47:
+attempt to add with overflow
+iter count: 
+thread 'main' panicked at tests/panic_std_more.rs:95:39:
+attempt to divide by zero
+fold: 
+thread 'main' panicked at tests/panic_std_more.rs:96:44:
+attempt to multiply with overflow
+try_from: 
+thread 'main' panicked at tests/panic_std_more.rs:97:44:
+called `Result::unwrap()` on an `Err` value: TryFromIntError(PosOverflow)
+parse: 
+thread 'main' panicked at tests/panic_std_more.rs:98:42:
+called `Result::unwrap()` on an `Err` value: ParseIntError { kind: InvalidDigit }
+expect_err: 
+thread 'main' panicked at tests/panic_std_more.rs:99:46:
+no: 1
+unwrap_err: 
+thread 'main' panicked at tests/panic_std_more.rs:100:46:
+called `Result::unwrap_err()` on an `Ok` value: 1
+expect none: 
+thread 'main' panicked at tests/panic_std_more.rs:101:41:
+no
+char: 
+thread 'main' panicked at std:core/src/char/methods.rs:410:9:
+to_digit: invalid radix -- radix must be in the range 2 to 36 inclusive
+lazy: 
+thread 'main' panicked at tests/panic_std_more.rs:103:60:
+init
+
+thread 'main' panicked at std:core/src/cell/lazy.rs:386:5:
+LazyCell instance has previously been poisoned
+once: 
+thread 'main' panicked at tests/panic_std_more.rs:104:108:
+x
+
+thread 'main' panicked at tests/panic_std_more.rs:104:126:
+Once instance has previously been poisoned
+mutex: 
+thread 'main' panicked at tests/panic_std_more.rs:105:126:
+y
+
+thread 'main' panicked at tests/panic_std_more.rs:105:161:
+called `Result::unwrap()` on an `Err` value: PoisonError { .. }
+array from: 
+thread 'main' panicked at tests/panic_std_more.rs:106:68:
+attempt to divide by zero
+sum closure: 
+thread 'main' panicked at tests/panic_std_more.rs:107:55:
+attempt to divide by zero
+max_by: 
+thread 'main' panicked at tests/panic_std_more.rs:108:87:
+called `Option::unwrap()` on a `None` value
+unwrap_or_else: 
+thread 'main' panicked at tests/panic_std_more.rs:109:62:
+gone
+retain: 
+thread 'main' panicked at tests/panic_std_more.rs:110:43:
+attempt to divide by zero
+entry: 
+thread 'main' panicked at tests/panic_std_more.rs:111:49:
+attempt to subtract with overflow
+field: 
+thread 'main' panicked at tests/panic_std_more.rs:112:91:
+attempt to subtract with overflow
+fieldidx: 
+thread 'main' panicked at tests/panic_std_more.rs:113:77:
+index out of bounds: the len is 2 but the index is 4
+2d: 
+thread 'main' panicked at tests/panic_std_more.rs:114:59:
+index out of bounds: the len is 2 but the index is 2
+2d first: 
+thread 'main' panicked at tests/panic_std_more.rs:115:54:
+index out of bounds: the len is 2 but the index is 2
+2d arr: 
+thread 'main' panicked at tests/panic_std_more.rs:116:43:
+index out of bounds: the len is 2 but the index is 2
+neg cast: 
+thread 'main' panicked at tests/panic_std_more.rs:117:64:
+attempt to subtract with overflow
+multi: 
+thread 'main' panicked at tests/panic_std_more.rs:118:64:
+attempt to multiply with overflow
+shr: 
+thread 'main' panicked at tests/panic_std_more.rs:119:17:
+attempt to shift right with overflow
+shl assign: 
+thread 'main' panicked at tests/panic_std_more.rs:120:47:
+attempt to shift left with overflow
+index str range: 
+thread 'main' panicked at tests/panic_std_more.rs:121:76:
+end byte index 7 is out of bounds for string of length 3
+index by char: 
+thread 'main' panicked at tests/panic_std_more.rs:122:71:
+start byte index 2 is not a char boundary; it is inside 'é' (bytes 1..3 of string)
+layout: 
+thread 'main' panicked at tests/panic_std_more.rs:123:62:
+called `Result::unwrap()` on an `Err` value: LayoutError
+nonzero: 
+thread 'main' panicked at tests/panic_std_more.rs:124:53:
+called `Option::unwrap()` on a `None` value
+nested fn: 
+thread 'main' panicked at tests/panic_std_more.rs:125:54:
+index out of bounds: the len is 1 but the index is 9
+std mem: 
+thread 'main' panicked at std:core/src/iter/traits/accum.rs:206:1:
+attempt to add with overflow
+step: 
+thread 'main' panicked at std:core/src/iter/adapters/step_by.rs:36:9:
+assertion failed: step != 0
+array_chunks: concat: 
+thread 'main' panicked at tests/panic_std_more.rs:129:39:
+attempt to divide by zero
+skip: 
+thread 'main' panicked at tests/panic_std_more.rs:130:74:
+called `Option::unwrap()` on a `None` value
+drain range: 
+thread 'main' panicked at std:alloc/src/vec/mod.rs:3093:36:
+slice index starts at 2 but ends at 1
+heap: 
+thread 'main' panicked at tests/panic_std_more.rs:132:67:
+attempt to add with overflow

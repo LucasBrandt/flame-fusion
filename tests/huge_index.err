@@ -1,0 +1,7 @@
+
+thread 'main' panicked at tests/huge_index.rs:5:49:
+index out of bounds: the len is 1 but the index is 18446744073709551615
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/huge_index.rs:9:61:
+index out of bounds: the len is 2 but the index is 18446744073709551615

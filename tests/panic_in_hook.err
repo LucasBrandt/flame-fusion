@@ -1,0 +1,5 @@
+hook panicked at tests/panic_in_hook.rs:2:137:
+index out of bounds: the len is 0 but the index is 0
+panicked at tests/panic_in_hook.rs:2:72:
+inside
+thread panicked while processing panic. aborting.

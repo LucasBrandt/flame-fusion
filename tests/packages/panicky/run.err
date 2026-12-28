@@ -1,0 +1,20 @@
+
+thread 'main' panicked at helper/src/lib.rs:5:5:
+index out of bounds: the len is 1 but the index is 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at src/main.rs:11:29:
+-1 is negative
+
+thread 'main' panicked at src/main.rs:12:29:
+must
+
+thread 'main' panicked at helper/src/deep.rs:2:17:
+attempt to subtract with overflow
+
+thread 'main' panicked at src/main.rs:14:46:
+attempt to divide by zero
+bomb
+
+thread 'main' panicked at src/main.rs:5:9:
+not yet implemented: later

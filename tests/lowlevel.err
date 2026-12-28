@@ -1,0 +1,25 @@
+
+thread 'main' panicked at tests/lowlevel.rs:166:15:
+RefCell already borrowed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/lowlevel.rs:173:22:
+RefCell already mutably borrowed
+
+thread 'main' panicked at tests/lowlevel.rs:186:23:
+attempt to negate with overflow
+
+thread 'main' panicked at tests/lowlevel.rs:187:23:
+attempt to divide with overflow
+
+thread 'main' panicked at tests/lowlevel.rs:188:23:
+attempt to calculate the remainder with overflow
+
+thread 'main' panicked at tests/lowlevel.rs:189:23:
+attempt to divide by zero
+
+thread 'main' panicked at tests/lowlevel.rs:190:23:
+attempt to shift left with overflow
+
+thread 'main' panicked at std:core/src/num/mod.rs:437:5:
+attempt to negate with overflow

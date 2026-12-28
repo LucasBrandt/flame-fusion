@@ -1,0 +1,38 @@
+#!/usr/bin/env ruby
+# Asks the real rustc what the programs in tests/ print, and writes that down: stdout in name.out, and
+# stderr, if there is any, in name.err. For a package in tests/packages, what `cargo run` prints: run.out
+# and run.err. Look at the diff before you commit it.
+#
+#   dev/expect drops json    just these; without names, everything
+require "fileutils"
+require "open3"
+require "tmpdir"
+require_relative "../tests/settle"
+
+Dir.chdir(File.expand_path("..", __dir__))
+ENV.delete("RUST_BACKTRACE")
+names = ARGV.empty? ? (Dir["tests/*.rs"].map { |f| File.basename(f, ".rs") } + Dir["tests/packages/*/run.out"].map { |f| File.basename(File.dirname(f)) }).sort : ARGV
+
+def write(name, out, err)
+  File.write("#{name}.out", out)
+  err.empty? ? FileUtils.rm_f("#{name}.err") : File.write("#{name}.err", settle(err))
+end
+
+Dir.mktmpdir do |tmp|
+  names.each do |name|
+    if File.directory?("tests/packages/#{name}")
+      FileUtils.cp_r("tests/packages/#{name}", tmp)
+      out, err, = Open3.capture3({ "RUSTFLAGS" => "-A warnings" }, "cargo", "run", "-q", "--offline", chdir: File.join(tmp, name))
+      next write("tests/packages/#{name}/run", out, err)
+    end
+    bin = File.join(tmp, name)
+    log, ok = Open3.capture2e("rustc", "--edition", "2021", "-A", "warnings", "--error-format", "short", "tests/#{name}.rs", "-o", bin)
+    next warn("#{name}: rustc says no:\n#{log}") unless ok.success?
+    input = "tests/#{name}.in"
+    out, err, status = Open3.capture3(bin, stdin_data: File.exist?(input) ? File.read(input) : "")
+    code = status.exitstatus || 128 + status.termsig
+    want = File.read("tests/#{name}.rs")[%r{\A// exit: (\d+)}, 1].to_i
+    warn "#{name}: exits with #{code}; the first line should be `// exit: #{code}`" if code != want
+    write("tests/#{name}", out, err)
+  end
+end

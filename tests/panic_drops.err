@@ -1,0 +1,17 @@
+
+thread 'main' panicked at tests/panic_drops.rs:4:63:
+called `Option::unwrap()` on a `None` value
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/panic_drops.rs:3:103:
+index out of bounds: the len is 0 but the index is 0
+stack backtrace:
+true true
+
+thread 'main' panicked at tests/panic_drops.rs:3:103:
+index out of bounds: the len is 0 but the index is 0
+true false
+
+thread 'main' panicked at tests/panic_drops.rs:3:103:
+index out of bounds: the len is 0 but the index is 0
+true false

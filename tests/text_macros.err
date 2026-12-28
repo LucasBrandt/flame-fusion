@@ -1,0 +1,14 @@
+
+thread 'main' panicked at tests/text_macros.rs:69:46:
+assertion `left matches right` failed: msg 5
+  left: A(1)
+ right: E::B { .. } | E::A(2..)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+[tests/text_macros.rs:78:18] 1 + 1 = 2
+[tests/text_macros.rs:78:18] "x" = "x"
+[tests/text_macros.rs:79:38] a = 2
+[tests/text_macros.rs:79:28] vec![dbg!(a) * 2] = [
+    4,
+]
+[tests/text_macros.rs:80:5]
+not shown

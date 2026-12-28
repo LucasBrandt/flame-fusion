@@ -1,0 +1,10 @@
+
+thread '<unnamed>' panicked at tests/threads_full.rs:41:72:
+inner
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/threads_full.rs:41:41:
+a scoped thread panicked
+
+thread '<unnamed>' panicked at tests/threads_full.rs:42:119:
+boom 1

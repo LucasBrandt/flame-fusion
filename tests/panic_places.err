@@ -1,0 +1,209 @@
+add!: 
+
+thread 'main' panicked at tests/panic_places.rs:51:18:
+attempt to add with overflow
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+twice!: 
+
+thread 'main' panicked at tests/panic_places.rs:52:20:
+attempt to add with overflow
+idx!: 
+
+thread 'main' panicked at tests/panic_places.rs:53:37:
+index out of bounds: the len is 1 but the index is 3
+item!: 
+
+thread 'main' panicked at tests/panic_places.rs:15:1:
+called `Option::unwrap()` on a `None` value
+myassert: 
+
+thread 'main' panicked at tests/panic_places.rs:55:22:
+not 1 > id(2)
+area: 
+
+thread 'main' panicked at tests/panic_places.rs:56:25:
+negative
+twice: 
+
+thread 'main' panicked at tests/panic_places.rs:57:26:
+negative
+plain: 
+
+thread 'main' panicked at tests/panic_places.rs:22:30:
+plain
+dyn: 
+
+thread 'main' panicked at tests/panic_places.rs:59:63:
+negative
+dyn twice: 
+
+thread 'main' panicked at tests/panic_places.rs:60:69:
+negative
+dyn ci: 
+
+thread 'main' panicked at tests/panic_places.rs:61:49:
+called `Option::unwrap()` on a `None` value
+impl: 
+
+thread 'main' panicked at tests/panic_places.rs:62:53:
+called `Option::unwrap()` on a `None` value
+outer: 
+
+thread 'main' panicked at tests/panic_places.rs:63:19:
+index out of bounds: the len is 2 but the index is 9
+with_closure: 
+
+thread 'main' panicked at tests/panic_places.rs:35:51:
+attempt to divide by zero
+generic: 
+
+thread 'main' panicked at tests/panic_places.rs:65:21:
+called `Result::unwrap()` on an `Err` value: 3
+add op: 
+
+thread 'main' panicked at tests/panic_places.rs:66:20:
+attempt to add with overflow
+index op: 
+
+thread 'main' panicked at tests/panic_places.rs:67:26:
+only one
+add_assign op: 
+
+thread 'main' panicked at tests/panic_places.rs:68:54:
+attempt to add with overflow
+chain: 
+
+thread 'main' panicked at tests/panic_places.rs:71:10:
+m
+static: 
+
+thread 'main' panicked at tests/panic_places.rs:73:20:
+st 0
+const fn: 
+
+thread 'main' panicked at tests/panic_places.rs:49:30:
+attempt to subtract with overflow
+multi line: 
+
+thread 'main' panicked at tests/panic_places.rs:80:14:
+nothing
+args: 
+
+thread 'main' panicked at tests/panic_places.rs:84:9:
+attempt to subtract with overflow
+ref ops: 
+
+thread 'main' panicked at tests/panic_places.rs:87:21:
+attempt to add with overflow
+i32 method path: 
+
+thread 'main' panicked at std:core/src/num/mod.rs:437:5:
+attempt to exponentiate with overflow
+Option::expect path: 
+
+thread 'main' panicked at tests/panic_places.rs:89:33:
+via path
+drop order: 
+
+thread 'main' panicked at tests/panic_places.rs:90:60:
+first
+drop b
+drop a
+if let: 
+
+thread 'main' panicked at tests/panic_places.rs:91:53:
+attempt to divide by zero
+match guard: 
+
+thread 'main' panicked at tests/panic_places.rs:92:44:
+attempt to divide by zero
+while: 
+
+thread 'main' panicked at tests/panic_places.rs:93:49:
+attempt to subtract with overflow
+nested closure: 
+
+thread 'main' panicked at tests/panic_places.rs:94:66:
+attempt to divide by zero
+return closure: 
+
+thread 'main' panicked at tests/panic_places.rs:95:78:
+attempt to divide by zero
+boxed closure: 
+
+thread 'main' panicked at tests/panic_places.rs:96:75:
+attempt to divide by zero
+format arg: 
+
+thread 'main' panicked at tests/panic_places.rs:97:64:
+called `Option::unwrap()` on a `None` value
+println arg: 
+
+thread 'main' panicked at tests/panic_places.rs:98:51:
+index out of bounds: the len is 1 but the index is 4
+struct field: 
+
+thread 'main' panicked at tests/panic_places.rs:99:106:
+attempt to divide by zero
+lazy lock: 
+
+thread 'main' panicked at tests/panic_places.rs:100:68:
+lz
+
+thread 'main' panicked at std:std/src/sync/lazy_lock.rs:475:5:
+LazyLock instance has previously been poisoned
+rwlock: 
+
+thread '<unnamed>' panicked at tests/panic_places.rs:101:141:
+w
+
+thread 'main' panicked at tests/panic_places.rs:101:182:
+called `Result::unwrap()` on an `Err` value: PoisonError { .. }
+question: 
+
+thread 'main' panicked at tests/panic_places.rs:102:112:
+called `Result::unwrap()` on an `Err` value: ParseIntError { kind: InvalidDigit }
+tuple: 
+
+thread 'main' panicked at tests/panic_places.rs:103:27:
+attempt to subtract with overflow
+array: 
+
+thread 'main' panicked at tests/panic_places.rs:104:27:
+attempt to subtract with overflow
+shadow str: 
+
+thread 'main' panicked at tests/panic_places.rs:105:42:
+end byte index 2 is not a char boundary; it is inside 'ñ' (bytes 1..3 of string)
+cast: 
+
+thread 'main' panicked at tests/panic_places.rs:106:18:
+attempt to divide by zero
+bool ops: 
+
+thread 'main' panicked at tests/panic_places.rs:107:34:
+attempt to divide by zero
+unsafe: 
+
+thread 'main' panicked at tests/panic_places.rs:108:59:
+attempt to divide by zero
+Location { file: "tests/panic_places.rs", line: 110, column: 13 } tests/panic_places.rs 110 13
+tests/panic_places.rs:37:1
+hooked: 
+HOOK panicked at tests/panic_places.rs:113:20:
+attempt to divide by zero at Location { file: "tests/panic_places.rs", line: 113, column: 20 } thread Some("main")
+hooked2: 
+HOOK panicked at tests/panic_places.rs:114:21:
+x 1 at Location { file: "tests/panic_places.rs", line: 114, column: 21 } thread Some("main")
+HOOK panicked at tests/panic_places.rs:115:105:
+index out of bounds: the len is 0 but the index is 0 at Location { file: "tests/panic_places.rs", line: 115, column: 105 } thread Some("w")
+resume: 
+unhooked: 
+
+thread 'main' panicked at tests/panic_places.rs:118:22:
+attempt to divide by zero
+
+thread 'main' panicked at tests/panic_places.rs:122:7:
+called `Result::unwrap()` on an `Err` value: "end"
+drop d
+drop c

@@ -1,0 +1,12 @@
+[package]
+name = "panicky"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+members = ["inner"]
+exclude = ["helper"]
+
+[dependencies]
+helper = { path = "helper" }
+inner = { path = "inner" }

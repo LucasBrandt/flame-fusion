@@ -1,0 +1,265 @@
+add: 
+thread 'main' panicked at tests/panic_std.rs:15:17:
+attempt to add with overflow
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+refadd: 
+thread 'main' panicked at tests/panic_std.rs:16:20:
+attempt to add with overflow
+addassign: 
+thread 'main' panicked at tests/panic_std.rs:17:48:
+attempt to add with overflow
+neg: 
+thread 'main' panicked at tests/panic_std.rs:18:17:
+attempt to negate with overflow
+div: 
+thread 'main' panicked at tests/panic_std.rs:19:17:
+attempt to divide by zero
+divref: 
+thread 'main' panicked at tests/panic_std.rs:20:20:
+attempt to divide by zero
+shl: 
+thread 'main' panicked at tests/panic_std.rs:21:17:
+attempt to shift left with overflow
+sum: 
+thread 'main' panicked at std:core/src/iter/traits/accum.rs:206:1:
+attempt to add with overflow
+product: 
+thread 'main' panicked at std:core/src/iter/traits/accum.rs:206:1:
+attempt to multiply with overflow
+pow: 
+thread 'main' panicked at std:core/src/num/mod.rs:437:5:
+attempt to exponentiate with overflow
+abs: 
+thread 'main' panicked at std:core/src/num/mod.rs:437:5:
+attempt to negate with overflow
+rem_euclid: 
+thread 'main' panicked at tests/panic_std.rs:26:33:
+attempt to calculate the remainder with a divisor of zero
+isqrt: 
+thread 'main' panicked at tests/panic_std.rs:27:29:
+argument of integer square root cannot be negative
+ilog2: 
+thread 'main' panicked at tests/panic_std.rs:28:28:
+argument of integer logarithm must be positive
+div_ceil: 
+thread 'main' panicked at tests/panic_std.rs:29:31:
+attempt to divide by zero
+next_power: 
+thread 'main' panicked at std:core/src/num/mod.rs:594:5:
+attempt to add with overflow
+clamp: 
+thread 'main' panicked at tests/panic_std.rs:31:25:
+min > max. min = 3, max = 2
+fclamp: 
+thread 'main' panicked at std:core/src/num/f64.rs:1420:9:
+min > max, or either was NaN. min = 3.0, max = 2.0
+vecidx: 
+thread 'main' panicked at tests/panic_std.rs:33:31:
+index out of bounds: the len is 1 but the index is 3
+arridx: 
+thread 'main' panicked at tests/panic_std.rs:34:38:
+index out of bounds: the len is 2 but the index is 3
+vecslice: 
+thread 'main' panicked at tests/panic_std.rs:35:33:
+range start index 3 out of range for slice of length 1
+strslice: 
+thread 'main' panicked at tests/panic_std.rs:36:33:
+end byte index 2 is not a char boundary; it is inside 'é' (bytes 1..3 of string)
+strslice2: 
+thread 'main' panicked at tests/panic_std.rs:37:34:
+byte range starts at 4 but ends at 2
+stringslice: 
+thread 'main' panicked at tests/panic_std.rs:38:48:
+end byte index 2 is not a char boundary; it is inside 'é' (bytes 1..3 of string)
+hmidx: 
+thread 'main' panicked at tests/panic_std.rs:39:49:
+no entry found for key
+btidx: 
+thread 'main' panicked at tests/panic_std.rs:40:50:
+no entry found for key
+vdidx: 
+thread 'main' panicked at tests/panic_std.rs:41:45:
+out of bounds access
+unwrap: 
+thread 'main' panicked at tests/panic_std.rs:42:36:
+called `Option::unwrap()` on a `None` value
+expect: 
+thread 'main' panicked at tests/panic_std.rs:43:43:
+boo: "x"
+borrow: 
+thread 'main' panicked at tests/panic_std.rs:44:83:
+RefCell already borrowed
+borrow2: 
+thread 'main' panicked at tests/panic_std.rs:45:84:
+RefCell already mutably borrowed
+replace: 
+thread 'main' panicked at tests/panic_std.rs:46:75:
+RefCell already borrowed
+refclone: 
+thread 'main' panicked at tests/panic_std.rs:47:76:
+RefCell already mutably borrowed
+refeq: 
+thread 'main' panicked at std:core/src/cell.rs:1484:15:
+RefCell already mutably borrowed
+step_by: 
+thread 'main' panicked at std:core/src/iter/adapters/step_by.rs:36:9:
+assertion failed: step != 0
+chunks: 
+thread 'main' panicked at tests/panic_std.rs:50:32:
+chunk size must be non-zero
+windows: 
+thread 'main' panicked at tests/panic_std.rs:51:33:
+window size must be non-zero
+remove: 
+thread 'main' panicked at tests/panic_std.rs:52:32:
+removal index (is 3) should be < len (is 1)
+insert: 
+thread 'main' panicked at tests/panic_std.rs:53:32:
+insertion index (is 3) should be <= len (is 1)
+swap_remove: 
+thread 'main' panicked at std:alloc/src/vec/mod.rs:2180:13:
+swap_remove index (is 3) should be < len (is 1)
+swap: 
+thread 'main' panicked at tests/panic_std.rs:55:30:
+index out of bounds: the len is 1 but the index is 3
+split_off: 
+thread 'main' panicked at tests/panic_std.rs:56:35:
+`at` split index (is 3) should be <= len (is 1)
+drain: 
+thread 'main' panicked at std:alloc/src/vec/mod.rs:3093:36:
+range start index 3 out of range for slice of length 1
+split_at: 
+thread 'main' panicked at tests/panic_std.rs:58:34:
+mid > len
+copy_from_slice: 
+thread 'main' panicked at tests/panic_std.rs:59:41:
+copy_from_slice: source slice length (2) does not match destination slice length (1)
+rotate: 
+thread 'main' panicked at std:core/src/slice/mod.rs:3900:9:
+assertion failed: mid <= self.len()
+strsplit_at: 
+thread 'main' panicked at std:core/src/str/mod.rs:863:21:
+end byte index 1 is not a char boundary; it is inside 'é' (bytes 0..2 of string)
+string remove: 
+thread 'main' panicked at tests/panic_std.rs:62:47:
+start byte index 5 is out of bounds for string of length 2
+string insert: 
+thread 'main' panicked at tests/panic_std.rs:63:47:
+assertion failed: self.is_char_boundary(idx)
+string trunc: 
+thread 'main' panicked at tests/panic_std.rs:64:46:
+assertion failed: self.is_char_boundary(new_len)
+vdremove: 
+thread 'main' panicked at std:alloc/src/collections/vec_deque/mod.rs:2614:9:
+index out of bounds
+vdswap: 
+thread 'main' panicked at std:alloc/src/collections/vec_deque/mod.rs:1062:9:
+assertion failed: i < self.len()
+repeat: 
+thread 'main' panicked at std:alloc/src/slice.rs:526:50:
+capacity overflow
+to_digit: 
+thread 'main' panicked at std:core/src/char/methods.rs:410:9:
+to_digit: invalid radix -- radix must be in the range 2 to 36 inclusive
+from_digit: 
+thread 'main' panicked at std:core/src/char/convert.rs:332:9:
+from_digit: radix is too high (maximum 36)
+radix: 
+thread 'main' panicked at std:core/src/num/mod.rs:1888:1:
+from_ascii_bytes_radix: radix must lie in the range `[2, 36]` - found 40
+btrange: tracked: 
+thread 'main' panicked at tests/panic_std.rs:72:21:
+tracked
+tracked map: 
+thread 'main' panicked at std:core/src/ops/function.rs:166:5:
+tracked
+tracked ptr: 
+thread 'main' panicked at tests/panic_std.rs:11:1:
+tracked
+tracked closure: 
+thread 'main' panicked at tests/panic_std.rs:75:61:
+tracked
+unwrap fn: 
+thread 'main' panicked at std:core/src/ops/function.rs:166:5:
+called `Option::unwrap()` on a `None` value
+macro: 
+thread 'main' panicked at tests/panic_std.rs:77:19:
+called `Option::unwrap()` on a `None` value
+macro2: 
+thread 'main' panicked at tests/panic_std.rs:78:20:
+in macro
+assert: 
+thread 'main' panicked at tests/panic_std.rs:79:20:
+assertion failed: id(1) == 2
+assert_eq: 
+thread 'main' panicked at tests/panic_std.rs:80:23:
+assertion `left == right` failed: with 3
+  left: 1
+ right: 2
+unreachable: 
+thread 'main' panicked at tests/panic_std.rs:81:25:
+internal error: entered unreachable code
+todo: 
+thread 'main' panicked at tests/panic_std.rs:82:18:
+not yet implemented
+collect: 
+thread 'main' panicked at tests/panic_std.rs:83:40:
+attempt to divide by zero
+sort: 
+thread 'main' panicked at tests/panic_std.rs:84:49:
+attempt to divide by zero
+sort_by: 
+thread 'main' panicked at tests/panic_std.rs:85:77:
+called `Option::unwrap()` on a `None` value
+array try: 
+thread 'main' panicked at tests/panic_std.rs:86:66:
+called `Result::unwrap()` on an `Err` value: [1]
+panic_any: 
+thread 'main' panicked at tests/panic_std.rs:87:23:
+Box<dyn Any>
+cell oncecell: 
+thread 'main' panicked at tests/panic_std.rs:88:82:
+called `Result::unwrap()` on an `Err` value: 2
+reent: 
+thread 'main' panicked at std:core/src/cell/once.rs:325:66:
+reentrant init
+dur: 
+thread 'main' panicked at std:core/src/time.rs:1417:31:
+subtracting durations should not be negative
+write: 
+thread 'main' panicked at std:alloc/src/string.rs:3037:14:
+a Display implementation returned an error unexpectedly: Error
+writef: 
+thread 'main' panicked at std:alloc/src/fmt.rs:657:14:
+a formatting trait implementation returned an error when the underlying stream did not: Error
+enumsum: 
+thread 'main' panicked at tests/panic_std.rs:93:66:
+attempt to add with overflow
+select_nth: 
+thread 'main' panicked at std:core/src/slice/sort/select.rs:29:9:
+partition_at_index index 4 greater than length of slice 1
+copy_within: 
+thread 'main' panicked at tests/panic_std.rs:95:37:
+range start index 3 out of range for slice of length 1
+chunks_exact: 
+thread 'main' panicked at tests/panic_std.rs:96:38:
+chunk size must be non-zero
+thread: 
+thread '<unnamed>' panicked at tests/panic_std.rs:97:56:
+in scope
+
+thread 'main' panicked at tests/panic_std.rs:97:20:
+a scoped thread panicked
+join: 
+thread '<unnamed>' panicked at tests/panic_std.rs:98:42:
+t
+
+thread 'main' panicked at tests/panic_std.rs:98:64:
+called `Result::unwrap()` on an `Err` value: Any { .. }
+named: 
+thread 'bob' panicked at tests/panic_std.rs:99:77:
+t
+mpsc: 
+thread 'main' panicked at tests/panic_std.rs:100:87:
+called `Result::unwrap()` on an `Err` value: SendError { .. }
+resume: 

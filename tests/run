@@ -1,11 +1,11 @@
 #!/usr/bin/env ruby
-# Compiles every tests/*.rs with bin/verneuil and compares stdout (and any expected exit code)
-# with what rustc's binary printed. Also rebuilds the compiler with itself. Needs no Rust.
+# Compiles every tests/*.rs with bin/verneuil and compares stdout, stderr and the exit code with what
+# rustc's binary did (`dev/expect` writes that down: name.out, and name.err if there was any). Also rebuilds the compiler with itself. Needs no Rust.
 #
 #   tests/run               everything
 #   tests/run drops json    just these
 #
-# A directory in tests/packages is a Cargo package: `run.out` is what `cargo run` prints, `test.out`
+# A directory in tests/packages is a Cargo package: `run.out` (and `run.err`) is what `cargo run` prints, `test.out`
 # what `cargo test` says about each test, and `fail.out` the first error of every binary, which must not
 # compile. All of them are local; nothing here uses the network.
 #
@@ -13,16 +13,24 @@
 require "open3"
 require "tmpdir"
 require "fileutils"
+require_relative "settle"
 
 root = File.expand_path("..", __dir__)
 ruby = RbConfig.ruby
 native = ENV["VERNEUIL"]
+ENV.delete("RUST_BACKTRACE")
 compiler = native ? [File.expand_path(native)] : [ruby, File.join(root, "bin/verneuil")]
 
 def report(name, ok, detail = nil)
   puts "#{ok ? "ok  " : "FAIL"} #{name}"
   puts detail.lines.first(12).map { |l| "     #{l}" }.join if !ok && detail
   ok
+end
+
+def difference(ours, theirs)
+  a, b = ours.lines, theirs.lines
+  i = (0..a.size).find { |k| a[k] != b[k] }
+  "stderr, line #{i + 1}:\n- #{b[i]}+ #{a[i]}"
 end
 
 # The first error in what a compiler said, on one line: `cargo run` of a package with a fail.out and
@@ -40,13 +48,17 @@ Dir.mktmpdir do |tmp|
     Thread.new do
       name = File.basename(src, ".rs")
       rb = File.join(tmp, "#{name}.rb")
-      out, status = Open3.capture2e(*compiler, src, "-o", rb)
+      # Panics say which file they are in the way it was named here.
+      out, status = Open3.capture2e(*compiler, "tests/#{name}.rs", "-o", rb, chdir: root)
       next [name, false, out] unless status.success?
       input = src.sub(/rs\z/, "in")
       out, err, status = Open3.capture3(ruby, rb, stdin_data: File.exist?(input) ? File.read(input) : "")
       want = File.read(src.sub(/rs\z/, "out"))
+      said = src.sub(/rs\z/, "err")
+      err, said = settle(err), File.exist?(said) ? File.read(said) : ""
       code = File.read(src)[%r{\A// exit: (\d+)}, 1].to_i
-      [name, out == want && status.exitstatus == code, "exit #{status.exitstatus}\n#{err}#{out}"]
+      why = status.exitstatus != code ? "exit #{status.exitstatus}\n#{err}" : err == said ? out : difference(err, said)
+      [name, out == want && err == said && status.exitstatus == code, why]
     end
   end
   packages = Dir[File.join(root, "tests/packages/*/{run,test,fail}.out")].sort
@@ -70,12 +82,15 @@ Dir.mktmpdir do |tmp|
       out, err, status = Open3.capture3(env, *cargo, command, "--offline", copy)
       # The order of the lines, and how long it took, are not the point.
       out = out.lines.grep(/^test .* \.\.\. /).sort.join if command == "test"
+      said = want.sub(/out\z/, "err")
+      err, said = settle(err.gsub(/^  compiling macros .*\n/, "")), File.exist?(said) ? File.read(said) : ""
+      next [name, false, difference(err, said)] if command == "run" && status.success? && err != said
       [name, status.success? && !out.empty? && out == File.read(want), "exit #{status.exitstatus}\n#{err}#{out}"]
     end
   end
   if ARGV.empty? && !native
     jobs << Thread.new do
-      out, = Open3.capture2e(*compiler, File.join(root, "src/main.rs"))
+      out, = Open3.capture2e(*compiler, "src/main.rs", chdir: root)
       ["self-host: compiling the compiler gives back bin/verneuil", out == File.read(compiler.last).sub(/\A#!.*\n/, "")]
     end
   end

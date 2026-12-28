@@ -1,7 +1,9 @@
 #!/usr/bin/env ruby
 # Puts the current branch on top of main: rebases, rebuilds bin/verneuil, runs every check, and only
 # then fast-forwards main. One landing at a time; others wait. Run it from a worktree, all committed.
+# The checks run in a copy of the last commit, target/clean, so the worktree can be edited meanwhile.
 # bin/verneuil and dev/docs.failing are generated: never commit them by hand, this does it.
+require "fileutils"
 require "open3"
 
 ROOT = File.expand_path("..", __dir__)
@@ -14,13 +16,13 @@ def stop(msg)
   exit 1
 end
 
-def sh(*cmd, env: {})
-  out, status = Open3.capture2e(env, *cmd)
+def sh(*cmd, env: {}, chdir: ROOT)
+  out, status = Open3.capture2e(env, *cmd, chdir: chdir)
   [out, status.success?]
 end
 
-def must(what, *cmd)
-  out, ok = sh(*cmd)
+def must(what, *cmd, **opts)
+  out, ok = sh(*cmd, **opts)
   ok ? out : stop("#{what} failed:\n#{out.lines.last(30).join}")
 end
 
@@ -37,22 +39,32 @@ out, ok = sh("git", "rebase", "main")
 stop "#{out}\nResolve the conflicts, `git rebase --continue`, then run dev/land again." unless ok
 stop "nothing to land" if `git rev-parse HEAD` == `git rev-parse main`
 
-must("native build", "cargo", "build")
-must("self-compile", "target/debug/verneuil", "src/main.rs", "-o", "target/stage1.rb")
-File.write("bin/verneuil", "#!/usr/bin/env ruby\n" + File.read("target/stage1.rb"))
+rebased = `git rev-parse HEAD`.strip
+CLEAN = File.join(ROOT, "target/clean")
+unless sh("git", "-C", CLEAN, "rev-parse", "--show-toplevel") == ["#{File.realpath(ROOT)}/target/clean\n", true]
+  FileUtils.rm_rf(CLEAN)
+  must("making a clean copy", "git", "worktree", "add", "--force", "--detach", CLEAN, rebased)
+end
+must("making a clean copy", "git", "checkout", "-q", "--force", "--detach", rebased, chdir: CLEAN)
+must("making a clean copy", "git", "clean", "-fdq", chdir: CLEAN)
+
+must("native build", "cargo", "build", chdir: CLEAN)
+must("self-compile", "target/debug/verneuil", "src/main.rs", "-o", "target/stage1.rb", chdir: CLEAN)
+File.write(File.join(CLEAN, "bin/verneuil"), "#!/usr/bin/env ruby\n" + File.read(File.join(CLEAN, "target/stage1.rb")))
 
 checks = {
-  "tests/run" => Thread.new { sh("tests/run") },
-  "tests/run on Ruby 3.4" => Thread.new { sh("asdf", "exec", "ruby", "tests/run", env: { "ASDF_RUBY_VERSION" => "3.4.6" }) },
-  "dev/docs" => Thread.new { sh("dev/docs", "-u") }
+  "tests/run" => Thread.new { sh("tests/run", chdir: CLEAN) },
+  "tests/run on Ruby 3.4" => Thread.new { sh("asdf", "exec", "ruby", "tests/run", env: { "ASDF_RUBY_VERSION" => "3.4.6" }, chdir: CLEAN) },
+  "dev/docs" => Thread.new { sh("dev/docs", "-u", chdir: CLEAN) }
 }.map { |name, t| [name, *t.value] }
 bad = checks.reject { |_, _, good| good }
-unless bad.empty?
-  system("git", "checkout", "-q", "--", *GENERATED)
-  stop bad.map { |name, o, _| "#{name} failed:\n#{o.lines.grep_v(/^ok/).first(40).join}" }.join("\n")
-end
+stop bad.map { |name, o, _| "#{name} failed:\n#{o.lines.grep_v(/^ok/).first(40).join}" }.join("\n") unless bad.empty?
 
-must("commit", "git", "add", *GENERATED)
-must("commit", "git", "commit", "-q", "--amend", "--no-edit", "--allow-empty")
-must("updating main", "git", "-C", MAIN, "merge", "--ff-only", "-q", branch)
-puts "landed #{`git log --oneline -1`}#{checks.last[1].lines.last}"
+must("commit", "git", "add", *GENERATED, chdir: CLEAN)
+must("commit", "git", "commit", "-q", "--amend", "--no-edit", "--allow-empty", chdir: CLEAN)
+landed = must("commit", "git", "rev-parse", "HEAD", chdir: CLEAN).strip
+must("updating main", "git", "-C", MAIN, "merge", "--ff-only", "-q", landed)
+puts "landed #{`git log --oneline -1 #{landed}`}#{checks.last[1].lines.last}"
+# The branch follows, and keeps what was edited meanwhile; what was committed meanwhile is for you to rebase.
+moved = `git rev-parse HEAD`.strip != rebased || !sh("git", "reset", "-q", "--keep", landed)[1]
+puts "This branch has changed since: `git rebase main` before you go on." if moved

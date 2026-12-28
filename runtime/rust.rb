@@ -1029,7 +1029,7 @@ module Rust
 
     def to_a
       out = []
-      raise Panic, "capacity overflow" if trusted? && hint[0] >= 1 << 60
+      Rust.panic_in("alloc/src/raw_vec/mod.rs:29:5", "capacity overflow") if trusted? && hint[0] >= 1 << 60
       trusted? ? fold_each { |x| out << x } : each { |x| out << x }
       release
       out
@@ -4646,7 +4646,7 @@ module Rust
         $stdout.flush
         exec(STACK, RbConfig.ruby, $PROGRAM_NAME, *ARGV)
       end
-      TracePoint.new(:raise) { |t| panic_starts(t.raised_exception) }.enable(target_thread: nil)
+      TracePoint.new(:raise) { |t| panic_starts(t.raised_exception, t) }.enable(target_thread: nil)
       return ::Thread.new { run_main(fallible, &main) }.join if deep
       run_main(fallible, &main)
     end
@@ -4675,8 +4675,7 @@ module Rust
       when ZeroDivisionError then e.backtrace&.first&.match?(/Integer#%|modulo|remainder/) ? "attempt to calculate the remainder with a divisor of zero" : "attempt to divide by zero"
       when SystemStackError then +"stack overflow"
       when KeyError then +"no entry found for key"
-      # `v[i.wrapping_sub(1)]`. Ruby does not say which index it was, nor how long the array is.
-      when RangeError then e.message.start_with?("bignum too big") ? +"index out of bounds: the index is 2^63 or more" : e.message
+      when RangeError then e.instance_variable_get(:@text) || (e.message.start_with?("bignum too big") ? +"index out of bounds: the index is 2^63 or more" : e.message)
       when Unsaid then place_of(e).said || (word = WORDS[place_of(e).kind]) && "attempt to #{word} with overflow".freeze || e.message
       else e.message.sub(/\Aindex (\d+) outside of array bounds: -?\d+\.\.\.(\d+)\z/) { "index out of bounds: the len is #{$2} but the index is #{$1}" }
       end
@@ -4717,10 +4716,14 @@ module Rust
 
     # Rust says what happened where a panic starts, before anything is dropped: TracePoint calls this
     # when the exception is raised. An event handler must not raise anything itself, a fiber may.
-    def panic_starts(e)
+    def panic_starts(e, event = nil)
       return if PANICS.none? { |c| c === e } || e.is_a?(SystemStackError) || (e.is_a?(Panic) && e.silent) || e.instance_variable_defined?(:@told)
       e.instance_variable_set(:@told, true)
-      ::Fiber.new { tell(e) }.resume
+      huge = event if e.is_a?(RangeError) && e.message.start_with?("bignum too big")
+      ::Fiber.new do
+        note_index(e, huge.self, huge.binding) if huge
+        tell(e)
+      end.resume
     end
 
     def tell(e)
@@ -4748,7 +4751,7 @@ module Rust
 
     def place_of(e)
       e.instance_variable_get(:@at) || begin
-        at = e.is_a?(Panic) && e.place ? Place.new(*(STD_SOURCE + e.place).split(":").then { |f, l, c| [f, l.to_i, c.to_i] }) : panic_place(e.backtrace_locations || [])
+        at = e.is_a?(Panic) && e.place ? Place.new(*File.expand_path(e.place, STD_SOURCE).split(":").then { |f, l, c| [f, l.to_i, c.to_i] }) : panic_place(e.backtrace_locations || [])
         e.instance_variable_set(:@at, at)
       end
     end
@@ -4835,20 +4838,41 @@ module Rust
     end
 
     def column_of(frame)
-      require "prism"
-      @nodes ||= begin
-        nodes, todo = {}, [Prism.parse_file(@program).value]
-        while (node = todo.pop)
-          nodes[node.node_id] = node
-          todo.concat(node.compact_child_nodes)
-        end
-        nodes
-      end
-      node = @nodes[RubyVM::AbstractSyntaxTree.node_id_for_backtrace_location(frame)] or return
+      node = node_of(frame) or return
       at = node.respond_to?(:message_loc) && node.message_loc || node.location
       at.start_line == frame.lineno ? at.start_column : node.location.end_column
+    end
+
+    # What a frame is doing, in the Ruby's syntax tree; nil if the program came through a pipe.
+    def node_of(frame)
+      require "prism"
+      nodes = (@nodes ||= {})[frame.path] ||= begin
+        all, todo = {}, [Prism.parse_file(frame.path).value]
+        while (node = todo.pop)
+          all[node.node_id] = node
+          todo.concat(node.compact_child_nodes)
+        end
+        all
+      end
+      nodes[RubyVM::AbstractSyntaxTree.node_id_for_backtrace_location(frame)]
     rescue SystemCallError
       nil
+    end
+
+    # `v[i.wrapping_sub(1)]`. Ruby does not say which index was too big. If working it out again changes
+    # nothing, do that.
+    def note_index(e, list, scope)
+      index = node_of(e.backtrace_locations[1])&.then { |n| n.arguments&.arguments&.first if n.is_a?(Prism::CallNode) }
+      return unless index && scope && harmless?(index) && list.respond_to?(:size)
+      e.instance_variable_set(:@text, +"index out of bounds: the len is #{list.size} but the index is #{scope.eval(index.slice)}")
+    end
+
+    def harmless?(node)
+      fine = case node
+      when Prism::CallNode then node.block.nil? && node.name.match?(/\A([-+*\/%&|^~!]|-@|>>|\[\]|(as_)?[iu](\d+|size)|ord|size)\z/)
+      when Prism::LocalVariableReadNode, Prism::InstanceVariableReadNode, Prism::IntegerNode, Prism::SelfNode, Prism::ParenthesesNode, Prism::StatementsNode, Prism::ArgumentsNode then true
+      end
+      fine && node.compact_child_nodes.all? { |n| harmless?(n) }
     end
 
     def start_of(frame)
@@ -4939,7 +4963,7 @@ module Rust
     def fits_table(n, size)
       return n if n < 1 << 28
       buckets = HashTable.buckets_for(n)
-      raise Panic, "Hash table capacity overflow" if n >= 1 << 61 || buckets * (size + 1) + 32 >= 1 << 63
+      panic_in("/cargo/registry/25cdd57fae9f0462/hashbrown-0.17.1/src/raw.rs:36:40", "Hash table capacity overflow") if n >= 1 << 61 || buckets * (size + 1) + 32 >= 1 << 63
       no_memory(buckets * (size + 1)) if buckets * size >= 1 << 47
       n
     end
@@ -4960,7 +4984,7 @@ module Rust
         x.reserve(n) if x.is_a?(HashTable) || x.is_a?(HashTableSet)
         return
       end
-      raise Panic, "capacity overflow" if n >= 1 << 64 - x.size.bit_length && x.size + n >= 1 << 64
+      panic_in("alloc/src/raw_vec/mod.rs:29:5", "capacity overflow") if n >= 1 << 64 - x.size.bit_length && x.size + n >= 1 << 64
       fits(x.size + n, size)
       need = x.size + n
       cap = x.instance_variable_get(:@cap) || x.size
@@ -4976,7 +5000,7 @@ module Rust
 
     def reserve_exact(x, n, size) = reserve(x, n, size)
     def reserve_deque(x, n, size, exact = false)
-      raise Panic, +"capacity overflow" if x.size + n >= 1 << 64
+      panic_in("alloc/src/collections/vec_deque/mod.rs:#{exact ? 1111 : 1142}:56", +"capacity overflow") if x.size + n >= 1 << 64
       exact ? reserve_exact(x, n, size) : reserve(x, n, size)
     end
 
