@@ -1,0 +1,213 @@
+#!/usr/bin/env ruby
+# Is it safe to leave out what src/trim.rs leaves out of the runtime? It reads Ruby in a simple way;
+# this compares with what Ruby's own parser says.
+#   dev/reach                   every piece of runtime/*.rb: where it starts and ends, and all it mentions
+#   dev/reach tests/json.rs ..  these programs: nothing they still contain asks for something that is gone
+# VERNEUIL is the compiler; target/debug/verneuil unless it says otherwise.
+require "prism"
+require "open3"
+
+Dir.chdir(File.expand_path("..", __dir__))
+VERNEUIL = ENV["VERNEUIL"]&.split || ["target/debug/verneuil"]
+Piece = Struct.new(:path, :name, :kind, :from, :to, :says)
+SENDS = %i[send public_send __send__ method instance_method public_method public_instance_method define_method respond_to? method_defined?].freeze
+TESTS = %i[is_a? kind_of? instance_of?].freeze
+
+def plain(name) = name.to_s[/\A[[:alpha:]_][[:alnum:]_]*/]
+
+# What some code needs: yields :call, :rust, :either (a symbol), :class, :test, :made or :module, a name and the node.
+def needs(node, in_rust, test = false, &found)
+  case node
+  when Prism::CallNode
+    name = plain(node.name)
+    on = node.receiver
+    if on.is_a?(Prism::ConstantReadNode) && on.name == :Rust || on.is_a?(Prism::ConstantPathNode) && on.name == :Rust
+      found.(:rust, name, node) if name
+      on = nil
+    elsif name
+      found.((on.nil? || on.is_a?(Prism::SelfNode)) && in_rust ? :either : :call, name, node)
+    end
+    first = node.arguments&.arguments&.first
+    found.(:made, nil, node) if SENDS.include?(node.name) && first.is_a?(Prism::CallNode) && %i[to_sym intern].include?(first.name)
+    needs(on, in_rust, node.name == :===, &found) if on
+    node.arguments&.arguments&.each { |a| needs(a, in_rust, TESTS.include?(node.name), &found) }
+    needs(node.block, in_rust, &found) if node.block
+    return
+  when Prism::CallOperatorWriteNode, Prism::CallOrWriteNode, Prism::CallAndWriteNode then found.(:call, plain(node.read_name), node)
+  when Prism::CallTargetNode then found.(:call, plain(node.name), node)
+  when Prism::SymbolNode then
+    (w = plain(node.unescaped)) && w == node.unescaped.sub(/[?!=]\z/, "") && !label?(node) && found.(:either, w, node)
+  when Prism::AliasMethodNode then return found.(:call, plain(node.old_name.unescaped), node)
+  when Prism::ClassNode, Prism::ModuleNode
+    [(node.superclass if node.is_a?(Prism::ClassNode)), node.body].compact.each { |n| needs(n, false, &found) }
+    return
+  when Prism::InterpolatedSymbolNode
+    # What a variable called `type` or `bits` holds is clear.
+    likely = node.parts.map do |p|
+      next Regexp.escape(p.unescaped) if p.is_a?(Prism::StringNode)
+      case p.slice
+      when /\A\#\{@?type(\[1\.\.\])?\}\z/ then "([iu]?(8|16|32|64|128|size)|f32|f64)"
+      when /\A\#\{(bits|i)\}\z/ then "\\d+"
+      else ".*"
+      end
+    end.join
+    found.(:made, /\A#{likely}\z/, node)
+  when Prism::ConstantReadNode
+    found.(node.name == :Rust ? :module : test ? :test : :class, node.name.to_s, node)
+  when Prism::ConstantPathNode
+    found.(test ? :test : :class, node.name.to_s, node)
+    parent = node.parent
+    needs(parent, in_rust, true, &found) unless parent.nil? || parent.is_a?(Prism::ConstantReadNode) && parent.name == :Rust
+    return
+  when Prism::WhenNode
+    node.conditions.each { |c| needs(c, in_rust, true, &found) }
+    needs(node.statements, in_rust, &found) if node.statements
+    return
+  when Prism::RescueNode
+    node.exceptions.each { |c| needs(c, in_rust, true, &found) }
+    [node.reference, node.statements, node.subsequent].compact.each { |n| needs(n, in_rust, &found) }
+    return
+  when Prism::InNode, Prism::MatchPredicateNode, Prism::MatchRequiredNode
+    needs(node.pattern, in_rust, true, &found)
+    (node.compact_child_nodes - [node.pattern]).each { |n| needs(n, in_rust, &found) }
+    return
+  when Prism::ArrayPatternNode, Prism::HashPatternNode, Prism::FindPatternNode
+    needs(node.constant, in_rust, true, &found) if node.constant
+    (node.compact_child_nodes - [node.constant]).each { |n| needs(n, in_rust, true, &found) }
+    return
+  when Prism::AlternationPatternNode
+    node.compact_child_nodes.each { |n| needs(n, in_rust, test, &found) }
+    return
+  end
+  node.compact_child_nodes.each { |n| needs(n, in_rust, &found) }
+end
+
+def label?(node) = node.closing_loc&.slice&.end_with?(":")
+
+# Every statement right inside a class, a module or the file, with the path to it.
+def statements(node, path = "", &)
+  body = node.is_a?(Prism::ProgramNode) ? node.statements : node.body
+  return unless body
+  body.body.each do |s|
+    yield s, path
+    next if s.location.start_line == s.location.end_line
+    case s
+    when Prism::ClassNode, Prism::ModuleNode then statements(s, "#{path}#{s.name}/", &)
+    when Prism::SingletonClassNode then statements(s, "#{path}self/", &)
+    end
+  end
+end
+
+BOXES = [Prism::ClassNode, Prism::ModuleNode, Prism::SingletonClassNode].freeze
+def box?(node) = BOXES.any? { |c| c === node } && node.location.start_line != node.location.end_line
+
+out, status = Open3.capture2(*VERNEUIL, "--audit-runtime")
+abort "no answer from #{VERNEUIL.join(" ")}" unless status.success?
+*lines, hooks, core = out.lines(chomp: true)
+HOOKS = hooks.split
+CORE = core.split
+FILES = lines.slice_before(/\A= /).to_h do |(title, *rows)|
+  [title.delete_prefix("= "), rows.map { |r| r.split("\t", -1).then { |path, name, kind, from, to, says| Piece.new(path, name, kind, from.to_i, to.to_i, says.split(",")) } }]
+end
+ALL = FILES.values.flatten
+DEFS = ALL.select { |p| p.kind == "Def" && !p.name.empty? }.map(&:name).uniq
+CLASSES = ALL.select { |p| %w[Class Module].include?(p.kind) }.map(&:name).uniq - ["self"]
+CONSTS = CLASSES | ALL.select { |p| p.kind == "Const" }.map(&:name)
+BAD = []
+def bad(where, what) = BAD << "#{where}: #{what}"
+
+def check_runtime
+  FILES.each do |file, pieces|
+    source = File.read("runtime/#{file}.rb")
+    starts = pieces.to_h { |p| [p.from, p] }
+    modules = { "" => true }
+    statements(Prism.parse(source).value) do |s, path|
+      modules["#{path}#{s.name}/"] = true if s.is_a?(Prism::ModuleNode)
+      from, to = s.location.start_line, s.location.end_line
+      where = "runtime/#{file}.rb:#{from}"
+      # A heredoc ends after the statement does.
+      s.breadth_first_search { |n| to = [to, n.closing_loc.end_line - 1].max if n.is_a?(Prism::InterpolatedStringNode) && n.heredoc?; false }
+      p = starts[from] || pieces.find { |x| x.path == path && x.from <= from && to <= x.to }
+      next bad(where, "src/trim.rs does not see where this starts") unless p
+      bad(where, "src/trim.rs thinks that this ends at line #{p.to}, not #{to}") if p.to < to
+      bad(where, "src/trim.rs thinks that this is in `#{p.path}`, not `#{path}`") if p.path != path
+      if path.empty? && BOXES.any? { |c| c === s } && Object.const_defined?(s.constant_path.slice) && !CORE.include?(p.name)
+        bad(where, "#{p.name} is one of Ruby's own classes: add it to CORE in src/trim.rs")
+      end
+      if box?(s)
+        needs(s.superclass, false) { |_, name, _| bad(where, "misses #{name}") if name && CONSTS.include?(name) && !p.says.include?(name) } if s.is_a?(Prism::ClassNode) && s.superclass
+        next
+      end
+      text = source.lines[(p.from - 1)..(p.to - 1)].join
+      needs(s, path == "Rust/self/" || modules[path]) do |kind, name, node|
+        at = "runtime/#{file}.rb:#{node.location.start_line}"
+        missing = case kind
+        when :call then DEFS.include?(name) && !p.says.include?(name)
+        when :rust then DEFS.include?("Rust.#{name}") && !p.says.include?("Rust.#{name}")
+        when :either then [name, "Rust.#{name}"].any? { |n| DEFS.include?(n) && !p.says.include?(n) }
+        when :class then CONSTS.include?(name) && !p.says.include?(name)
+        when :test then CONSTS.include?(name) && !p.says.include?(name) && !p.says.include?("? #{name}")
+        when :module then bad(at, "the module Rust as a value: src/trim.rs only follows `Rust.name`")
+        when :made
+          next if text.include?("# names:")
+          likely = name ? DEFS.grep(name) - p.says : DEFS
+          bad(at, "a name made up on the spot, say `# names: ` and what it can be#{" (#{likely.first(5).join(", ")}?)" if name}") unless likely.empty?
+          false
+        end
+        bad(at, "src/trim.rs misses `#{name}`") if missing == true
+      end
+    end
+  end
+end
+
+# The methods and constants in a program, as [path, name].
+def defined_in(tree)
+  names = {}
+  statements(tree) do |s, path|
+    case s
+    when Prism::DefNode then names[[path + (s.receiver ? "self/" : ""), s.name.to_s]] = true
+    when Prism::AliasMethodNode then names[[path, s.new_name.unescaped]] = true
+    when Prism::ConstantWriteNode, Prism::ClassNode, Prism::ModuleNode then names[[path, s.name.to_s]] = true
+    when Prism::ConstantPathWriteNode then names[[path, s.target.name.to_s]] = true
+    end
+  end
+  names
+end
+
+def check_program(file)
+  flags = File.read(file, 200)[/edition: (\d+)/, 1]&.then { |e| ["--edition", e] } || []
+  trimmed, full = [[], ["--full-runtime"]].map { |more| Open3.capture2(*VERNEUIL, *flags, *more, file)[0] }
+  return if full.empty?
+  tree = Prism.parse(trimmed)
+  return bad(file, "does not parse: #{tree.errors[0].message}") unless tree.success?
+  there = defined_in(tree.value)
+  gone = defined_in(Prism.parse(full).value).keys - there.keys
+  left = trimmed.scan(/%i\[(.*?)\]/).flatten.flat_map(&:split).concat(there.keys.map(&:last)).to_h { |name| [name, true] }
+  classes = there.keys.map { |path, _| path }.uniq.to_h { |path| [path, true] }
+  calls = gone.select { |path, name| name !~ /\A[A-Z]/ && classes[path] }.group_by { |path, name| [path == "Rust/self/", plain(name)] }
+  consts = gone.select { |_, name| name =~ /\A[A-Z]/ }.group_by(&:last)
+  # Classes that only stayed for comparing with: nobody has an instance.
+  bodies = there.keys.select { |_, name| name !~ /\A[A-Z]/ }.map(&:first).to_h { |path| [path, true] }
+  needs(tree.value, false) do |kind, name, node|
+    hit = case kind
+    when :call then (calls[[false, name]]&.select { |path, _| bodies[path] } || []) + (node.is_a?(Prism::CallNode) && node.receiver.nil? && in_rust?(tree, node) && calls[[true, name]] || [])
+    when :rust then calls[[true, name]]
+    when :class, :test
+      # `Name::Other` says whose it is; for a bare name, any will do.
+      whose = node.is_a?(Prism::ConstantPathNode) && node.parent.respond_to?(:name) && node.parent.name.to_s
+      whose && whose != "Rust" ? consts[name]&.select { |path, _| path.end_with?("#{whose}/") } : (consts[name] unless left[name])
+    end
+    bad(file, "still says `#{name}` in line #{node.location.start_line}, but #{hit.map { |h| h.join.gsub("/", "::") }.first(3).join(", ")} is gone") if hit && !hit.empty?
+  end
+end
+
+def in_rust?(tree, node)
+  @spans ||= {}.compare_by_identity
+  spans = @spans[tree] ||= [].tap { |list| statements(tree.value) { |s, path| list << (s.location.start_line..s.location.end_line) if path == "Rust/self/" } }
+  spans.bsearch { |r| r.end >= node.location.start_line }&.cover?(node.location.start_line)
+end
+
+ARGV.empty? ? check_runtime : ARGV.each { |f| check_program(f) }
+puts BAD.uniq.first(ENV["ALL"] ? 999 : 60)
+puts "#{BAD.uniq.size} problems" unless BAD.empty?
+exit BAD.empty?

@@ -5991,7 +5991,7 @@ class Integer
   def f32 = Rust::F32.new(to_f_once)
   # Rounding straight to 24 bits; going through a double first could round twice.
   def to_f_once = bit_length <= 53 ? to_f : (s = bit_length - 40; (((self >> s) | ((self & ((1 << s) - 1)).zero? ? 0 : 1)) << s).to_f)
-# `**` for exponents nobody can mean: past every integer type, only the sign still matters.
+  # `**` for exponents nobody can mean: past every integer type, only the sign still matters.
   def big_pow(n) = n > 128 && abs > 1 ? (self < 0 && n.odd? ? -1 : 1) << 129 : self**n
   def pow_in(n, type) = Rust::INT_RANGES[type].cover?(x = big_pow(n)) ? x : raise(Rust::Panic, "attempt to exponentiate with overflow")
   def wrapping_pow(n, type) = pow(n, 1 << bits_of(type)).public_send(:"as_#{type}")

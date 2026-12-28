@@ -20,6 +20,7 @@ mod places;
 mod program;
 mod select;
 mod tokens;
+mod trim;
 mod typename;
 
 use std::collections::HashSet;
@@ -48,6 +49,7 @@ const USAGE: &str = "usage: verneuil [options] file.rs
   --edition N   2015, 2018, 2021 (the default) or 2024
   --cfg SPEC    turn on a cfg: name or name=\"value\"
   --keep-going  leave code that cannot be compiled to fail when it runs
+  --full-runtime  include all of the runtime, not just what the program can reach
   --bare        leave out the runtime; the output does `require \"rust\"` instead
   --unchecked   drop integer overflow checks (like `cargo build --release`, but slow)";
 
@@ -169,6 +171,7 @@ fn main() {
     let mut input = String::new();
     let mut output = String::new();
     let mut bare = false;
+    let mut full = false;
     let mut unchecked = false;
     let mut test = false;
     let mut plan = false;
@@ -191,6 +194,15 @@ fn main() {
     while let Some(a) = args.next() {
         match a.as_str() {
             "--bare" => bare = true,
+            "--full-runtime" => full = true,
+            "--audit-runtime" => { // for dev/reach
+                for (name, text) in [("rust", names::RUNTIME), ("memory", MEMORY), ("test", TESTER), ("iters", ITERS), ("drops", DROPS), ("sort", SORT), ("orders", ORDERS), ("btree", TREES), ("growth", GROWTH), ("os", OS)] {
+                    println!("= {}", name);
+                    trim::audit(text);
+                }
+                trim::audit_lists();
+                return;
+            }
             "--unchecked" => unchecked = true,
             "--test" => test = true,
             "--plan" => plan = true,
@@ -294,6 +306,9 @@ fn main() {
         if ["spawn", "exec", "abort"].iter().any(|f| body.contains(&format!("Rust::Sys.{}", f))) {
             head.push_str("\n\n$stdout.extend(Rust::Sys::ByLine)");
         }
+    }
+    if !bare && !full {
+        head = trim::trim(&head, &body);
     }
     let about = if exports.is_empty() { String::new() } else { format!("{}\n", bridge::header(&exports)) };
     let text = format!("{}{}\n{}\n\n{}\n", FROZEN, about, head, body);
