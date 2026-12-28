@@ -1387,6 +1387,11 @@ module Rust
     def rest_array = @a[@i...@j]
     def into_slice = @a.slice_mut(@i...@j)
 
+    def to_a
+      return super if @owned || !SIMPLE.include?(self.class)
+      rest_array.tap { @i = @j }
+    end
+
     def fork
       @a, @i, @j = rest_array.deep_dup, 0, @j - @i if @mine || @owned
     end
@@ -1705,6 +1710,8 @@ module Rust
     def indexed? = false
   end
 
+  ArrayIter::SIMPLE = [ArrayIter, CharsIter].freeze
+
   # Where a pattern matches, from either end, never twice over the same text. Matches are [from, to).
   class TextSearch
     def initialize(s, p) = (@s, @p, @a, @b = s, p, 0, s.bytesize)
@@ -1743,16 +1750,20 @@ module Rust
     end
   end
 
+  # The same for a char, a set of them or a closure. Looks at a stretch of text at a time.
   class CharSearch
     def initialize(s, p)
-      @chars = s.chars
+      @s, @a, @b = s, 0, s.bytesize
       @test = s.char_test(p)
-      @i, @j, @a, @b = 0, @chars.size, 0, s.bytesize
+      @ahead = @behind = [].freeze
+      @i = @j = 0
+      @size = 32
     end
 
     def front
-      while @i < @j
-        c = @chars[@i]
+      while @a < @b
+        @ahead, @i = stretch(@a, @a + @size), 0 if @i == @ahead.size
+        c = @ahead[@i]
         @i += 1
         from = @a
         @a += c.bytesize
@@ -1761,12 +1772,22 @@ module Rust
     end
 
     def back
-      while @i < @j
-        c = @chars[@j -= 1]
+      while @a < @b
+        (@behind = stretch(@b - @size, @b); @j = @behind.size) if @j == 0
+        c = @behind[@j -= 1]
         to = @b
         @b -= c.bytesize
         return [@b, to] if @test.(c.to_sym)
       end
+    end
+
+    def stretch(from, to)
+      @size *= 4
+      from = from < 0 ? 0 : from
+      to = @s.bytesize if to > @s.bytesize
+      from -= 1 until @s.is_char_boundary(from)
+      to += 1 until @s.is_char_boundary(to)
+      @s.byteslice(from...to).chars
     end
   end
 
@@ -6432,6 +6453,7 @@ class String
   def deep_dup = dup
   def refill(s) = replace(s)
   def chars_iter = Rust::CharsIter.new(chars.map!(&:to_sym))
+  def first_char = empty? ? None : Some[self[0].to_sym]
   def trim = +gsub(/\A[[:space:]]+|[[:space:]]+\z/, "")
   def trim_start = +sub(/\A[[:space:]]+/, "")
   def trim_end = +sub(/[[:space:]]+\z/, "")

@@ -115,6 +115,7 @@ pub struct Gen {
     tracks: bool,   // there is anything at all to drop: guards count too
     drop_memo: HashMap<String, bool>,
     code_memo: HashMap<String, bool>, // see holds_code
+    listed: Option<(String, String)>, // the last `list.iter.map { .. }`, and `list.map { .. }`
     loud: HashSet<String>, // functions that may borrow a RefCell
     scopes: Vec<Scope>,
     taken: HashSet<String>,
@@ -2340,7 +2341,7 @@ impl Gen {
         if s == "self" {
             return format!("@{}", f);
         }
-        if !self.cx.lookup(owner, name).is_empty() || method_ident(name) != *name {
+        if !self.cx.lookup(owner, name).is_empty() || is_object_method(&f) {
             return format!("{}.instance_variable_get(:@{})", atom(s), f);
         }
         format!("{}.{}", atom(s), f)
@@ -5104,7 +5105,18 @@ impl Gen {
             let call = self.finish_method(e, recv, name, args, &res, &sig, "whole", &out, wants_ref, &rname);
             format!("Rust.part({}, :{}, {}) {{ |whole| {} }}", r, name, apart, call)
         } else {
-            self.finish_method(e, recv, name, args, &res, &sig, &r, &out, wants_ref, &rname)
+            // What an array can do itself needs no iterator.
+            let direct = r.ends_with(".iter") && !self.cx.low && sig.owner == "Iter" && self.iterates_list(recv);
+            let list = if direct { r[..r.len() - 5].to_string() } else { String::new() };
+            if direct && (name == "any" || name == "all") {
+                self.finish_method(e, recv, name, args, &res, &sig, &list, &out, wants_ref, &rname)
+            } else {
+                let call = self.finish_method(e, recv, name, args, &res, &sig, &r, &out, wants_ref, &rname);
+                if direct && (name == "map" || name == "filter") && call.starts_with(&r) {
+                    self.listed = Some((call.clone(), format!("{}{}", list, &call[r.len()..])));
+                }
+                call
+            }
         };
         // Adapters over owned items have to drop the ones nobody looks at.
         let own = match args.first().map(|a| self.own_ty(a)) {
@@ -5209,6 +5221,14 @@ impl Gen {
     }
 
     #[allow(clippy::too_many_arguments)]
+    // `list.iter()`, for a Vec, an array or a slice.
+    fn iterates_list(&self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Method(list, name, _, _) => name == "iter" && con_name(&strip(&self.cx.full(&self.cx.types[list.id]))) == "Vec",
+            _ => false,
+        }
+    }
+
     fn finish_method(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, res: &Res, sig: &Sig, r: &str, out: &Ty, wants_ref: bool, rname: &str) -> String {
         let recv_ty = self.cx.full(&res.recv);
         if !sig.user && ["lt", "le", "gt", "ge", "ne"].contains(&name) && sig.owner == "Any" {
@@ -5281,7 +5301,13 @@ impl Gen {
                     let class = self.class_ref(out);
                     return format!("{}.{}({})", class, self.name_ref(&c), r);
                 }
-                return format!("{}.{}", atom(r), self.collector(out, e.line));
+                let how = self.collector(out, e.line);
+                if let Some((long, short)) = &self.listed {
+                    if how == "to_a" && long == r {
+                        return short.clone();
+                    }
+                }
+                return format!("{}.{}", atom(r), how);
             }
             "sum" | "product" if ["Option", "Result"].contains(&con_name(out).as_str()) => {
                 // Stops at the first None or Err.
@@ -5312,6 +5338,7 @@ impl Gen {
                 }
                 return call;
             }
+            "next" if sig.owner == "Iter" && r.ends_with(".chars_iter") && !self.cx.low => return format!("{}.first_char", &r[..r.len() - 11]),
             "then_some" if args.iter().all(|a| self.repeatable(a)) => {
                 let x = self.val(&args[0]);
                 return format!("({} ? Some[{}] : None)", atom(r), x);

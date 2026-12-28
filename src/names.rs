@@ -130,6 +130,19 @@ pub fn ident(name: &str) -> String {
     if is_keyword(name) { format!("{}_", name) } else { name.to_string() }
 }
 
+// What every object of the runtime's answers to already, so that a field needs another way in.
+pub fn is_object_method(name: &str) -> bool {
+    [
+        "bit_dup", "clamp", "class", "clone", "cmp", "deep_dup", "define_singleton_method", "discr_key", "display", "dup", "enum_for",
+        "extend", "fmt", "fmt_debug", "freeze", "hash", "hash_into", "inspect", "instance_eval", "instance_exec", "instance_variable_get",
+        "instance_variable_set", "instance_variables", "itself", "method", "methods", "move_out", "object_id", "partial_cmp",
+        "private_methods", "protected_methods", "public_method", "public_methods", "public_send", "ref_at",
+        "remove_instance_variable", "send", "singleton_class", "singleton_method", "singleton_methods", "source", "tap", "then",
+        "to_enum", "to_s", "yield_self", "discr",
+    ]
+    .contains(&name) || name.starts_with("__")
+}
+
 // Method names the runtime or Ruby itself relies on.
 pub fn method_ident(name: &str) -> String {
     let taken = [
