@@ -635,7 +635,7 @@ impl Modules {
         }
         let mut second = None;
         // A function can share its name with a crate or module, but nothing is inside it.
-        let inside = segs.len() > 1;
+        let inside = segs.len() > 1 || as_mod;
         if let Some(c) = module.items.get(name).filter(|c| !inside || !self.values.contains(*c)) {
             let mut out = vec![c.clone()];
             out.extend(segs[1..].to_vec());

@@ -4054,6 +4054,18 @@ impl Cx {
                     }
                 }
             }
+            if let (None, Some(a), false) = (&p.owner, args.first(), self.traits.contains_key(&named)) {
+                // `BorrowMut::<[u32]>::borrow_mut(&mut x)`: one of std's traits, on a type of ours.
+                let t = strip(&self.tagged(a));
+                let targs: Vec<Ty> = p.owner_gens.iter().map(|t| self.lower(t)).collect();
+                if self.impls.contains_key(&named) && self.known(&t) {
+                    if let Some(id) = self.select(&t, &named, &targs, &last) {
+                        let i = self.inst(id, Some(self.shallow(&t)), &p.gens);
+                        self.settle_bound(&i.callee, &Ty::Con(named, targs));
+                        return i;
+                    }
+                }
+            }
             if self.traits.contains_key(&named) {
                 // Trait::method(x) or <T as Trait>::method: that trait's version and no other.
                 let t = match (&p.owner, args.first()) {

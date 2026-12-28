@@ -4666,6 +4666,10 @@ impl Gen {
             let t = self.cx.full(&chain[chain.len() - 1]);
             let t = if chain.len() == 1 { own } else { t };
             s = self.to_iter(&s, &t);
+            if lent && kind == SelfKind::Value && self.needs_drop(&t) && self.cx.has_impl(&strip(&t), "Iterator") {
+                // `self.for_each(drop)` in a `&mut self` method: the same, for an iterator of the program's own.
+                return format!("{}.lend", s);
+            }
         }
         s
     }
