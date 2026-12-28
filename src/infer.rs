@@ -2110,6 +2110,10 @@ impl Cx {
                 if s.trait_name.is_empty() { own.push(id) } else { from_traits.push(id) }
             }
         }
+        // What a number can do by itself comes before a trait that calls something the same.
+        if own.is_empty() && !from_traits.is_empty() && name != "from" && name != "try_from" && (is_int(&key) || is_float(&key)) {
+            own = self.prelude(if is_int(&key) { "Int" } else { "Float" }, name);
+        }
         // `impl From<Mine> for u32` comes on top of the conversions u32 already has.
         if (name == "from" || name == "try_from") && !self.is_user(&key) && !from_traits.is_empty() {
             if own.is_empty() {
@@ -3962,7 +3966,7 @@ impl Cx {
         let ids: Vec<usize> = if is_own(&whole) { self.lookup_own(&whole, "index") } else { Vec::new() };
         let ids: Vec<usize> = ids.into_iter().filter(|i| self.sigs[*i].user && self.sigs[*i].trait_name == "Index").collect();
         if !ids.is_empty() {
-            let id = self.pick(&whole, &ids, &vec![it.clone()]);
+            let id = self.pick(&whole, &ids, &vec![it.clone()], e.line);
             let i = self.inst(id, Some(whole.clone()), &Vec::new());
             self.unify(&i.params[0], &it);
             self.calls.insert(e.id, i.callee);
@@ -4435,7 +4439,9 @@ impl Cx {
                 ids = self.under(&real, &last);
             }
             if !ids.is_empty() {
-                let id = self.pick(&ty, &ids, args, line);
+                // `Type::method(x, arg)`: only what follows the receiver tells impls apart.
+                let from = if self.sigs[ids[0]].self_kind == SelfKind::Static { 0 } else { 1.min(args.len()) };
+                let id = self.pick(&ty, &ids, &args[from..].to_vec(), line);
                 let s = &self.sigs[id];
                 if s.in_trait && self.traits.contains_key(&real) {
                     // Trait::method(x): the type comes from the argument.

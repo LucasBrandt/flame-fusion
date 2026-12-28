@@ -3876,12 +3876,16 @@ impl Gen {
         let s = self.rv(inner);
         let n = con_name(&self.ty(inner));
         if op == "!" && is_int(&n) {
-            return if is_signed(&n) { format!("~{}", atom(&s)) } else { format!("(~{}).as_{}", atom(&s), n) };
+            return self.negated(&s, &n);
         }
         if op == "-" && is_int(&n) && !is_digits(&s) && !self.unchecked {
             return format!("(-{}).{}", atom(&s), n);
         }
         format!("{}{}", op, atom(&s))
+    }
+
+    fn negated(&self, s: &str, n: &str) -> String {
+        if !is_int(n) { format!("!{}", atom(s)) } else if is_signed(n) { format!("~{}", atom(s)) } else { format!("(~{}).as_{}", atom(s), n) }
     }
 
     fn jump(&mut self, label: &str, word: &str, v: &str) -> String {
@@ -4648,6 +4652,9 @@ impl Gen {
         }
         if sig.rb.starts_with('=') {
             let op = sig.rb[1..].to_string();
+            if op == "!" {
+                return self.negated(recv, &con_name(&callee.self_ty));
+            }
             if op.ends_with('=') {
                 let place = format!("{}.v", atom(recv));
                 return format!("{} = {}", place, self.arith(&op[..op.len() - 1], &place, &args[0], &strip(&callee.self_ty)));

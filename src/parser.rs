@@ -742,6 +742,9 @@ impl Parser {
                 return;
             }
         }
+        if self.is("std") && self.is_at(1, "::") && self.is_at(2, "thread_local") {
+            self.pos += 2;
+        }
         let outer = self.params.len();
         self.item_here();
         self.params.truncate(outer);
@@ -1596,8 +1599,13 @@ impl Parser {
                 break;
             }
         }
-        if segs.len() == 2 && (segs[0].starts_with(|c: char| c.is_uppercase()) || self.params.contains(&segs[0])) {
-            let owner = con(&self.canon(&vec![segs[0].clone()])[0]);
+        // A type parameter, even if a constant is called T too.
+        let own = self.params.contains(&segs[0]);
+        if own && segs.len() == 1 && args.is_empty() {
+            return con(&segs[0]);
+        }
+        if segs.len() == 2 && (own || segs[0].starts_with(|c: char| c.is_uppercase())) {
+            let owner = if own { con(&segs[0]) } else { con(&self.canon(&vec![segs[0].clone()])[0]) };
             return Ty::Proj(Box::new(owner), segs.remove(1), None);
         }
         let segs = self.canon(&segs);
@@ -2017,7 +2025,7 @@ impl Parser {
     }
 
     fn range_end(&mut self) -> Option<Box<Expr>> {
-        let stop = self.is(")") || self.is("]") || self.is("}") || self.is(",") || self.is(";") || self.is("=>");
+        let stop = self.is(")") || self.is("]") || self.is("}") || self.is(",") || self.is(";") || self.is("=>") || self.is("=") || self.is("?") || self.kind() == T::Eof;
         if stop || (self.is("{") && self.no_struct) {
             return None;
         }
@@ -2643,6 +2651,17 @@ impl Parser {
         }
         path.gens = gens;
         path.owner_gens = owner_gens;
+        let n = path.canon.len();
+        if n > 1 && path.canon[n - 2] == "Box" && path.canon[n - 1] == "new" && !self.is("(") {
+            // As a function to pass on: `|x| Box::new(x)`.
+            let f = self.mk(line, ExprKind::Path(path));
+            let pat = self.mkpat(line, PatKind::Bind("x".to_string(), false, RefKind::Move, None));
+            let p = self.path_of(vec!["x".to_string()], "x".to_string());
+            let x = self.mk(line, ExprKind::Path(p));
+            let body = self.mk(line, ExprKind::Call(boxed(f), vec![x]));
+            self.closures += 1;
+            return self.mk(line, ExprKind::Closure(vec![ParamDef { pat, ty: None }], boxed(body), false));
+        }
         let upper = path.segs[path.segs.len() - 1].chars().next().unwrap().is_uppercase();
         // `string { len: 3 }`: a lowercase name can be a struct too.
         let fields = self.is("{") && ((self.kind_at(1) == T::Ident && (self.is_at(2, ":") || self.is_at(2, ","))) || self.is_at(1, "#") && self.is_at(2, "[") || (self.is_at(1, "}") && path.canon.len() == 1 && self.mods.is_type(&path.canon[0])));

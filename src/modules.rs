@@ -301,6 +301,9 @@ impl Modules {
                     continue;
                 }
             }
+            if start && is(toks, i, "std") && is(toks, i + 1, "::") && is(toks, i + 2, "thread_local") {
+                i += 2;
+            }
             if start && is(toks, i, "thread_local") && is(toks, i + 1, "!") {
                 let end = group_end(toks, i + 2);
                 found += self.scan(toks, i + 3, end - 1, m);

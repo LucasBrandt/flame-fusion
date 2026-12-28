@@ -291,7 +291,10 @@ impl Parser {
                 continue;
             }
             if is(&pat[i], "$") && i + 3 < pat.len() && pat[i + 1].kind == T::Ident && is(&pat[i + 2], ":") {
-                let kind = pat[i + 3].text.clone();
+                let mut kind = pat[i + 3].text.clone();
+                if kind == "pat" && self.mods.crates[pat[i + 3].krate].edition < 2021 {
+                    kind = "pat_param".to_string(); // `$p:pat | $q` was two patterns
+                }
                 let end = self.fragment(&kind, at)?;
                 let whole = match kind.as_str() {
                     "expr" if end - at > 1 => Whole::Expr,

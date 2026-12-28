@@ -76,6 +76,7 @@ impl Any {
     #[rb("=<<=")] fn shl_assign<T>(&mut self, o: T);
     #[rb("=>>=")] fn shr_assign<T>(&mut self, o: T);
     #[rb("(-%0).$S")] fn neg(&self) -> Self;
+    #[rb("=!")] fn not(&self) -> Self;
     #[rb("$0")] fn borrow(&self) -> &Self;
     #[rb("$0")] fn borrow_mut(&mut self) -> &mut Self;
     #[rb("Rust.assign($1, $0.deep_dup)")] fn clone_into<T>(&self, to: &mut T);
