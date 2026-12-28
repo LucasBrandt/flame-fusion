@@ -17,6 +17,7 @@ use crate::infer::*;
 use crate::library::is_lib_line;
 use crate::names::*;
 use crate::places::plain;
+use crate::prelude::Missing;
 
 #[derive(Clone, Debug)]
 pub struct Instance {
@@ -667,6 +668,9 @@ impl Gen {
             return Ok(f(self));
         }
         let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self)));
+        if done.as_ref().is_err_and(|why| why.is::<Missing>()) {
+            std::panic::resume_unwind(done.unwrap_err());
+        }
         done.map_err(|why| match why.downcast_ref::<String>() {
             Some(s) => s.clone(),
             None => "the compiler panicked".to_string(),

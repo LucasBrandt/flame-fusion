@@ -22,7 +22,8 @@ Machinery (cells, drop glue, borrow counting, capacity) is emitted only when the
 | `src/modules.rs` | Before parsing: finds every `mod` and `use`, resolves paths to full names, across crates. |
 | `src/macros.rs` | `macro_rules!`, on tokens. |
 | `src/bridge.rs` | Procedural macros: starts the compiled macro crate as a Ruby process and talks to it. |
-| `src/parser.rs`, `src/ast.rs` | The tree. `parse_std` reads `std.rsi` with the same parser. |
+| `src/parser.rs`, `src/ast.rs` | The tree. |
+| `src/prelude.rs` | Reads `std.rsi` with the same parser, a method only once its name comes up. |
 | `src/infer.rs` | Type inference and trait resolution (`Cx`). Questions it cannot answer yet wait in `Pending`. |
 | `src/program.rs` | Which generic instances exist, what they are called, how classes are assembled. |
 | `src/codegen.rs` | Expressions, statements, patterns, drops, closures (`Gen`). |
@@ -40,6 +41,8 @@ Machinery (cells, drop glue, borrow counting, capacity) is emitted only when the
 
 Things worth knowing before you start:
 
+- A method in `std.rsi` goes on one line, or it costs every program time: see `src/prelude.rs`. `VERNEUIL_MISSED=1`
+  prints the names that made the compiler start over; those it looks for itself belong in `ASKED`.
 - `src/std/` is real Rust, compiled along with the program and only as far as the program reaches.
   A file there is used if the program (or another such file) says `name::` or `use std::name`. Its
   types are called `std::Duration` inside the compiler and `Std::Duration` in Ruby. A fn with

@@ -10,6 +10,7 @@ use crate::bridge::{Call, Export, ProcKind};
 use crate::lexer::{lex_for, Tok, T};
 use crate::macros::{punct, settle, EXACT};
 use crate::modules::{group_end, item_at, visibility};
+use crate::prelude::words;
 use crate::parser::{parent_dir, Parser, DERIVES};
 
 // Where a module's children live, and what a #[path] on them is relative to.
@@ -546,6 +547,7 @@ impl Parser {
                 }
                 "macro_rules" => {
                     let mut def = toks[at..it.end].to_vec();
+                    words(&def, &mut self.words);
                     def.push(punct("", line));
                     let outer = std::mem::replace(&mut self.toks, def);
                     let pos = std::mem::replace(&mut self.pos, 0);

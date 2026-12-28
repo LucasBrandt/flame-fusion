@@ -8,6 +8,7 @@ use crate::lexer::{lex, Tok, T};
 use crate::crates::{cfg_true, Attrs, Crate};
 use crate::library::{file_names, library_of, mentions};
 use crate::macros::{hidden, MacroDef, Proc};
+use crate::prelude::{words, Late};
 use crate::tokens::tokens_text;
 use crate::modules::{group_end, item_at, visibility, Modules};
 
@@ -41,6 +42,8 @@ pub struct Parser {
     impl_trait: String, // the trait of the impl being read
     vague: String, // the last thing in a type that rustc's names tell apart and `Ty` does not
     of_impl: String, // how the full path of the next method starts
+    pub late: Vec<Late>, // of std.rsi: see prelude.rs
+    pub words: HashSet<String>, // every name in the source
     pub prog: Program,
 }
 
@@ -182,9 +185,11 @@ pub fn parse_crates(crates: Vec<Crate>, std: &Parser, bridge: Bridge) -> Parser 
     let mut wanted = Vec::new();
     for (_, toks) in &p.sources {
         mentions(toks, &mut wanted);
+        words(toks, &mut p.words);
         p.looks_low = p.looks_low || is_low(toks);
     }
     let lib = library_of(wanted, main + 1);
+    words(&lib, &mut p.words);
     p.declare_crate(main + 1, Some(lib));
     // The library first: the rest may use its types in constants.
     let mut sources = std::mem::take(&mut p.sources);
@@ -216,17 +221,6 @@ pub fn parse_crates(crates: Vec<Crate>, std: &Parser, bridge: Bridge) -> Parser 
             im.self_ty = subst_con(&a.ty, &map);
         }
     }
-    p
-}
-
-pub fn parse_std(src: &str, low: bool) -> Parser {
-    let mut p = Parser::over(lex(src, 0, add_file("std.rsi") + 1), 0);
-    p.low = low;
-    // `#[cfg(low)]` marks what only exists for programs that look at memory.
-    let cfgs = if low { vec!["low".to_string()] } else { Vec::new() };
-    p.mods.crates.push(Crate { name: "std".to_string(), edition: 2021, cfgs: cfgs.into_iter().collect(), ..Crate::default() });
-    p.mods.add(0, false, "");
-    p.run();
     p
 }
 
@@ -374,7 +368,7 @@ fn block_like(e: &Expr) -> bool {
 }
 
 impl Parser {
-    fn over(toks: Vec<Tok>, next_id: usize) -> Parser {
+    pub fn over(toks: Vec<Tok>, next_id: usize) -> Parser {
         Parser {
             toks,
             pos: 0,
@@ -405,6 +399,8 @@ impl Parser {
             impl_trait: String::new(),
             vague: String::new(),
             of_impl: String::new(),
+            late: Vec::new(),
+            words: HashSet::new(),
             prog: Program::default(),
         }
     }
@@ -535,7 +531,7 @@ impl Parser {
         self.mods.crates[self.mods.krate].test
     }
 
-    fn run(&mut self) {
+    pub fn run(&mut self) {
         while self.toks[self.pos].kind != T::Eof {
             self.item();
         }
@@ -1208,7 +1204,7 @@ impl Parser {
         self.prog.impls.push(body);
     }
 
-    fn impl_body(&mut self, of: &str) -> ImplDef {
+    pub fn impl_body(&mut self, of: &str) -> ImplDef {
         let mut fns: Vec<FnDef> = Vec::new();
         let mut assoc = Vec::new();
         let mut decls = Vec::new();

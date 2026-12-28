@@ -10,6 +10,7 @@ use crate::names::{int_bits, int_fits, is_raw, is_signed};
 use crate::library::{is_lib, is_lib_line, native};
 use crate::layout::Layout;
 use crate::parser::is_binding;
+use crate::prelude::Missing;
 use crate::select::{bounds_in, std_assoc, untag};
 
 #[derive(Clone, Debug)]
@@ -122,6 +123,7 @@ pub struct Cx {
     pub sigs: Vec<Sig>,
     pub defs: Vec<Rc<FnDef>>,
     pub methods: HashMap<String, Vec<usize>>,
+    pub unread: HashSet<String>, // names std.rsi has methods of that were left out: see prelude.rs
     pub fns: HashMap<String, usize>,
     pub impls: HashMap<String, Vec<ImplInfo>>, // by trait
     pub traits: HashMap<String, TraitDef>,
@@ -1960,6 +1962,7 @@ impl Cx {
     pub fn under(&self, key: &str, name: &str) -> Vec<usize> {
         match self.methods.get(&format!("{}::{}", key, name)) {
             Some(ids) => ids.clone(),
+            None if self.unread.contains(name) => std::panic::resume_unwind(Box::new(Missing(name.to_string()))),
             None => Vec::new(),
         }
     }

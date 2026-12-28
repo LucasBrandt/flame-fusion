@@ -14,6 +14,7 @@ mod memory;
 mod modules;
 mod names;
 mod parser;
+mod prelude;
 mod places;
 mod program;
 mod select;
@@ -23,6 +24,7 @@ mod typename;
 use std::collections::HashSet;
 
 use codegen::Gen;
+use prelude::Missing;
 
 const TESTER: &str = include_str!("../runtime/test.rb");
 const OS: &str = include_str!("../runtime/os.rb");
@@ -69,7 +71,7 @@ fn expand(text: &str) -> String {
     text
 }
 
-fn compile(std: &parser::Parser, user: &parser::Parser, unchecked: bool, keep_going: bool, placed: &HashSet<String>) -> Gen {
+fn compile(std: &mut parser::Parser, user: &parser::Parser, unchecked: bool, keep_going: bool, placed: &HashSet<String>) -> Gen {
     let mut gen = Gen::default();
     gen.cx.low = user.low;
     gen.test = user.testing();
@@ -77,7 +79,8 @@ fn compile(std: &parser::Parser, user: &parser::Parser, unchecked: bool, keep_go
     gen.unchecked = unchecked;
     gen.crate_name = user.mods.crates[user.mods.main].name.replace("-", "_");
     gen.placed = placed.clone();
-    gen.cx.types = vec![ast::unit(); user.next_id];
+    gen.cx.unread = std.unread();
+    gen.cx.types = vec![ast::unit(); std.next_id];
     // With --keep-going a failure unwinds; one that nothing caught on the way ends here.
     ast::KEEP_GOING.store(keep_going, std::sync::atomic::Ordering::Relaxed);
     let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| gen.compile(&std.prog, &user.prog)));
@@ -90,6 +93,13 @@ fn compile(std: &parser::Parser, user: &parser::Parser, unchecked: bool, keep_go
             }
         }
         Err(why) => {
+            if let Some(Missing(name)) = why.downcast_ref::<Missing>() {
+                if std::env::var("VERNEUIL_MISSED").is_ok() {
+                    eprintln!("looked up late: {}", name);
+                }
+                std.read_late(&[name.clone()].into_iter().collect());
+                return compile(std, user, unchecked, keep_going, placed);
+            }
             eprintln!("error: {}", why.downcast_ref::<String>().cloned().unwrap_or("the compiler panicked".to_string()));
             std::process::exit(1)
         }
@@ -180,7 +190,7 @@ fn main() {
     let mut exports = Vec::new();
     let body = loop {
         ast::forget_files();
-        let std = parser::parse_std(&expand(STD), low);
+        let mut std = prelude::parse_std(&expand(STD), low);
         let mut user = parser::parse_crates(crates.clone(), &std, bridge);
         bridge = std::mem::take(&mut user.bridge);
         exports = std::mem::take(&mut user.exports);
@@ -189,11 +199,13 @@ fn main() {
             low = true;
             continue;
         }
+        std.next_id = user.next_id;
+        std.read_late(&if audit { HashSet::new() } else { std::mem::take(&mut user.words) });
         let mut placed = HashSet::new();
-        let mut gen = compile(&std, &user, unchecked, keep_going, &placed);
+        let mut gen = compile(&mut std, &user, unchecked, keep_going, &placed);
         while !gen.wants_placed.is_subset(&placed) {
             placed.extend(gen.wants_placed);
-            gen = compile(&std, &user, unchecked, keep_going, &placed);
+            gen = compile(&mut std, &user, unchecked, keep_going, &placed);
         }
         if audit {
             for sig in &gen.cx.sigs {
