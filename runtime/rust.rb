@@ -228,6 +228,8 @@ module Rust
     def then_with = equal?(Equal) ? yield : self
   end
 
+  class PhantomPinned < Struct; end
+
   class PhantomData < Struct
     def to_s = "PhantomData"
   end
@@ -591,6 +593,15 @@ module Rust
       self
     end
 
+    def try_borrow_unguarded = @state < 0 ? try_borrow : Ok[@v]
+    def replace_with = swap(yield(get_mut))
+    def replace_with_ref = swap(yield(FieldRef.new(self, :@v)))
+
+    def try_init
+      return Ok[@v.unwrap] if @v.some?
+      yield.map { |x| (@v = Some[x]).unwrap }
+    end
+
     def set_once(x)
       return Err[x] if @v.some?
       @v = Some[x]
@@ -641,6 +652,20 @@ module Rust
       nil
     end
 
+    def self.filter_map(guard)
+      x = yield(guard.v)
+      return Err[guard] if x.none?
+      x = x.unwrap
+      Ok[new(x.is_a?(Cellular) ? x : Cell.new(x)) { guard.release }]
+    end
+
+    # Two halves of one borrow, which lasts until both are gone.
+    def self.map_split(guard)
+      left = 2
+      halves = yield(guard.v).map { |x| new(x.is_a?(Cellular) ? x : Cell.new(x)) { guard.release if (left -= 1) == 0 } }
+      Tuple.new(halves)
+    end
+
     def self.map(guard)
       x = yield(guard.v)
       Guard.new(x.is_a?(Cellular) ? x : Cell.new(x)) { guard.release }
@@ -649,6 +674,18 @@ module Rust
     def to_s = Rust.display(v)
     def fmt_debug(f) = f.fmt(v, "?")
     def ==(other) = v == (other.is_a?(Guard) ? other.v : other)
+  end
+
+  # `Cell::from_mut(&mut x)`: a Cell whose contents live elsewhere.
+  class CellView < Cell
+    def initialize(place) = @place = place
+    def v = Rust.deref(@place)
+    def v=(x)
+      Rust.assign(@place, x)
+    end
+    def get = v.deep_dup
+    def swap_with(o) = (x = get; self.v = o.v; o.v = x; nil)
+    def cells = Array.new(@place.size) { |i| CellView.new(@place.ref_at(i)) }
   end
 
   # Every clone of an Rc is this same object; it only keeps count.
@@ -680,6 +717,24 @@ module Rust
       Ok[@v]
     end
 
+    def unwrap_or_clone
+      return try_unwrap.unwrap if @strong == 1
+      x = @v.deep_dup
+      release
+      x
+    end
+
+    # Rc::map, which reuses the allocation if nobody else has it.
+    def map_in_place
+      x = Rc.new(yield(@v))
+      release
+      x
+    end
+
+    def as_bytes = RcView.new(box, @v.bytes)
+    def into_inner = @strong == 1 ? try_unwrap.ok : (release; None)
+    def refill = (@v = yield(@v); self)
+
     # The same allocation, seen as a trait object.
     def unsize
       x = yield(@v)
@@ -704,8 +759,14 @@ module Rust
     def self.own(cell)
       rc = cell.v
       return rc if rc.strong == 1 && rc.weak == 0
-      fresh = new(rc.v.deep_dup)
-      rc.release
+      if rc.strong == 1
+        # Only Weaks are left behind, with nothing to point at.
+        fresh = new(rc.v)
+        rc.strong, rc.v = 0, nil
+      else
+        fresh = new(rc.v.deep_dup)
+        rc.release
+      end
       cell.v = fresh
     end
   end
@@ -723,6 +784,8 @@ module Rust
   class Weak
     attr_reader :rc
     def initialize(rc) = @rc = rc
+    def weak = strong > 0 ? @rc.weak : 0
+    def ptr_eq(o) = @rc.nil? || o.rc.nil? ? @rc.equal?(o.rc) : @rc.equal?(o.rc)
     def upgrade = @rc && @rc.strong > 0 ? Some[@rc.deep_dup] : None
     def strong = @rc ? @rc.strong : 0
     def deep_dup = (@rc.box.weak += 1 if @rc; Weak.new(@rc))
@@ -736,12 +799,26 @@ module Rust
     def v
       @lock.synchronize do
         if @f
+          raise Panic, "LazyCell instance has previously been poisoned" if @failed
+          @failed = true
           @v = @f.call
           @f = nil
         end
       end
       @v
     end
+
+    def v=(x)
+      v
+      @v = x
+    end
+
+    def force_mut = v
+    def force_mut_ref = (v; FieldRef.new(self, :@v))
+    def peek = @f ? None : Some[@v]
+    def peek_mut = peek
+    def peek_mut_ref = @f ? None : Some[FieldRef.new(self, :@v)]
+    def fmt_debug(f) = @f ? f.write_str("LazyCell(<uninit>)") : f.debug_tuple("LazyCell").field(@v).finish
   end
 
   # A trait object whose type Ruby cannot tell from the value alone: an i32 and a u8 are both
@@ -3316,6 +3393,8 @@ module Rust
     def moved(x, _) = x
 
     def forget(_) = nil
+    def map_pin(x) = yield(x)
+    def set_pinned(place, x) = (drop(deref(place)); assign(place, x); nil)
 
     # The new value for a place, after dropping the one it had.
     def swap_in(new, old)

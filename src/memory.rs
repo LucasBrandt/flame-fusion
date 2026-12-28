@@ -232,10 +232,11 @@ impl Gen {
                 let owner = con_name(&self.chain_end(e.id));
                 if ["Vec", "Array"].contains(&owner.as_str()) {
                     let s = self.base(base, e.id);
-                    let k = self.rv(i);
-                    if con_name(&self.ty(i)) == "Range" {
+                    if is_range(&self.ty(i)) {
+                        let k = self.slice_range(i);
                         return format!("Rust::Ptr.of({}.slice_mut({}), {})", atom(&s), strip_parens(&k), ty);
                     }
+                    let k = self.rv(i);
                     if owner == "Array" {
                         let from = self.cx.exact(&self.cx.chains[&e.id][self.cx.chains[&e.id].len() - 1]);
                         let whole = self.type_ref(&unbox(&from));
@@ -347,6 +348,9 @@ impl Gen {
             return self.retype(format!("Rust::Ptr.of({}, {})", s, ty), &x, to);
         }
         let ty = self.type_ref(to);
+        if is_mark(&from, "NonNull") {
+            return format!("{}.cast({})", atom(&s), ty);
+        }
         if is_int(&con_name(&from)) {
             return format!("Rust::Ptr.at({}, {})", s, ty);
         }
@@ -354,6 +358,28 @@ impl Gen {
             return format!("Rust::Ptr.code({}, {})", s, ty);
         }
         die(e.line, &format!("cannot make a pointer out of `{}`", show(&from)))
+    }
+
+    // What `{:p}` prints for this.
+    pub fn address_of(&mut self, e: &Expr) -> String {
+        let t = self.exact_ty(e);
+        let p = if let Some(to) = pointee(&t) {
+            self.pointer_to(e, &to)
+        } else if is_mark(&t, "NonNull") {
+            self.hold(e)
+        } else if is_box(&t) || is_mark(&t, "Rc") {
+            let to = match &t {
+                Ty::Con(_, args) => args[0].clone(),
+                _ => unit(),
+            };
+            let ty = self.type_ref(&to);
+            self.target(e, &to, &ty, false)
+        } else if con_name(&t) == "fn" {
+            format!("Rust::Ptr.code({}, Rust::T::Unit)", self.hold(e))
+        } else {
+            return self.shown(e);
+        };
+        format!("{}.addr", atom(&p))
     }
 
     // The same address, looked at as another type.

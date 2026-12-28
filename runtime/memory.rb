@@ -464,6 +464,7 @@ module Rust
     def load(at, type)
       return type.build(NOTHING, 0) if type.sized? && type.size == 0 && !covering(at, 0)
       cell, t, off, exact = find(at, type)
+      return cell.v.memory.load(off, type) if t.is_a?(RawType) && !exact
       return t.same?(type) ? cell.v : type.from(t.pointer(cell.v)) if exact
       return alias_of(cell, t, off, type) if cell && type.is_a?(RawType)
       return View.new(cell.v, t).then { |view| type.build(view, off) } if cell && !type.in_place?
@@ -501,6 +502,7 @@ module Rust
     def store(at, type, x)
       return if type.sized? && type.size == 0
       cell, t, off, exact = find(at, type)
+      return cell.v.memory.store(off, type, x) if t.is_a?(RawType) && !exact
       if exact
         x = t.from(type.pointer(x)) unless t.same?(type)
         return put(cell, t, x)
@@ -700,7 +702,7 @@ module Rust
         return list(x, type, 0, x.is_a?(::String) ? x.bytesize : x.size) if type.is_a?(SliceType) && (x.is_a?(Array) || x.is_a?(::String))
         return new(Mem.buffer(x, type.item), 0, type) if type.is_a?(ArrayType) && x.is_a?(Array)
         return new(Mem.root(x, type, Cell.new(x)), 0, type) if type.in_place? && !x.nil?
-        return new(Mem.of(x, :@mem) { Mem.new(nil, type.align, x).tap { |m| m.slots[0] = [type, FieldRef.new(x, :@v)] } }, 0, type) if x.is_a?(Cell)
+        return new(Mem.of(x, :@mem) { Mem.new(nil, type.align, x).tap { |m| m.slots[0] = [type, x] } }, 0, type) if x.is_a?(Cell)
         # Only the value is left of this reference.
         new(Mem.alloc(type.size, type.align, type => x).tap { |m| m.home = :lost }, 0, type)
       end
@@ -770,6 +772,8 @@ module Rust
       Ptr.new(@mem, @at, type, type.is_a?(SliceType) || type.is_a?(DynType) ? @extra : nil)
     end
 
+    def aligned(type) = addr % type.align == 0 ? Some[cast(type)] : None
+
     def unsize(type, from, &wrap) = Ptr.new(@mem, @at, type, Unsize.new(from, wrap))
     Unsize = ::Struct.new(:type, :wrap) do
       def call(x) = wrap.call(x)
@@ -826,8 +830,8 @@ module Rust
     %i[< <= > >=].each { |op| define_method(op) { |o| (self <=> o).public_send(op, 0) } }
     def between(o) = @mem && @mem.equal?(o.mem) ? @at - o.at : addr - o.addr
     def offset_from(o) = between(o) / unit
-    def debug(opts = nil) = opts&.dig(:alt) ? format("0x%016x", addr) : "0x#{addr.to_s(16)}"
-    def to_s = debug
+    def fmt_debug(f) = f.show(addr, "p")
+    def to_s = "0x#{addr.to_s(16)}"
 
     # A bitwise copy of what is there.
     def read = wide? ? v : @type.copy(v)
@@ -900,6 +904,11 @@ module Rust
     def bytes_written?(at, size) = @slots.any? { |k, (t, _)| k < at + size && k + t.size > at }
   end
 
+  class Weak
+    def self.at(p) = new(p.mem && p.owner)
+    def pointer(type) = @rc ? Rust.rc_ptr(@rc, type) : Ptr.new(nil, 2**64 - 1, type)
+  end
+
   class Slice
     def window = @base.is_a?(Slice) ? @base.window.then { |b, at, _| [b, at + @at, @size] } : [@base, @at, @size]
   end
@@ -926,6 +935,11 @@ module Rust
     def padding_needed_for(n) = -@size % n
     def pad_to_align = Layout.new(@size + padding_needed_for(@align), @align)
     def align_to(n) = Layout.from_size_align(@size, [@align, n].max)
+    def repeat(n)
+      each = pad_to_align.size
+      Layout.from_size_align(n == 0 ? 0 : each * (n - 1) + @size, @align).map { |l| Tuple[l, each] }
+    end
+
     def extend(o)
       at = @size + padding_needed_for(o.align)
       Layout.from_size_align(at + o.size, [@align, o.align].max).map { |l| Tuple[l, at] }
@@ -933,6 +947,8 @@ module Rust
 
     def debug(opts) = Rust.debug_group("Layout {", ["size: #{@size}", "align: #{@align} (1 << #{@align.bit_length - 1})"], "}", opts)
   end
+
+  class System < Struct; end
 
   class << self
     # `&raw mut list[i]`
@@ -988,6 +1004,16 @@ module Rust
       cap = [list.instance_variable_get(:@cap) || list.size, list.size].max
       Slice.new(Ptr.items(list, type).cast(uninit), list.size, cap - list.size)
     end
+
+    # A slice of MaybeUninits as what they hold, after filling them in.
+    def init_slice(list, type, uninit, from = nil)
+      size_check(list, from) if from
+      out = Slice.new(Ptr.items(list, uninit).cast(type), 0, list.size)
+      from&.each_with_index { |x, i| out[i] = x.deep_dup }
+      out
+    end
+
+    def size_check(a, b) = a.size == b.size || raise(Panic, "source slice length (#{b.size}) does not match destination slice length (#{a.size})")
 
     def align_to(list, from, to)
       p = Ptr.items(list, from)

@@ -239,7 +239,7 @@ impl Gen {
         self.sinks = p.impls.iter().any(|im| !is_lib_line(im.line) && im.trait_ty.as_ref().map(|t| con_name(t) == "std::fmt::Write").unwrap_or(false));
         self.streams = self.sinks || words.contains("FmtError");
         let channel = words.contains("channel") || words.contains("sync_channel");
-        self.counts = ["downgrade", "strong_count", "try_unwrap", "make_mut", "get_mut", "into_inner"].iter().any(|w| words.contains(*w));
+        self.counts = ["unwrap_or_clone", "increment_strong_count", "decrement_strong_count", "from_raw", "downgrade", "strong_count", "try_unwrap", "make_mut", "get_mut", "into_inner"].iter().any(|w| words.contains(*w));
         self.asks_error = ["downcast_ref", "downcast_mut", "downcast", "is"].iter().any(|w| words.contains(*w));
         self.asks_size = words.contains("size_hint") || words.contains("capacity");
         self.asks_capacity = self.cx.low || calls.values().any(|seen| seen.contains("capacity"));
@@ -602,6 +602,7 @@ impl Gen {
                 "BTreeMap" | "BTreeSet" | "BinaryHeap" | "DefaultHasher" => format!("Rust::{}.new", n),
                 "Option" => "None".to_string(),
                 "()" => "nil".to_string(),
+                "Weak" => "Rust::Weak.new(nil)".to_string(),
                 "Rc" => format!("Rust::Rc.new({})", self.default_of(&args[0])),
                 "RefCell" | "Cell" | "Mutex" | "RwLock" => format!("Rust::{}.new({})", n, self.default_of(&args[0])),
                 "Array" => {
@@ -1431,6 +1432,10 @@ impl Gen {
     fn coerce(&mut self, s: String, have: &Ty, want: &Ty) -> String {
         let mut s = s;
         let mut h = have.clone();
+        if let (Ty::Ref(x), Ty::RefMut(_)) = (have, want) {
+            // Only a raw pointer can be made from a shared reference.
+            self.wants_low = self.wants_low || self.kind(x) == Kind::Value;
+        }
         let target = strip(want);
         let name = con_name(&target);
         if name == "Rc" && name == con_name(&h) {
@@ -1935,7 +1940,7 @@ impl Gen {
             return format!("{}.{}({})", atom(&x), self.name_ref(&c), y);
         }
         let x = self.rv(a);
-        let y = self.rv(b);
+        let y = if self.cx.is_pointer(&self.cx.types[a.id]) { self.coerced(b) } else { self.rv(b) };
         if (op == "==" || op == "!=") && self.nested_float(&self.ty(a)) {
             // Ruby thinks an array holding NaN equals itself.
             return format!("{}Rust.eq({}, {})", if op == "!=" { "!" } else { "" }, x, y);
@@ -2045,6 +2050,10 @@ impl Gen {
                 if let ExprKind::Ref(_, x) = &inner.kind {
                     return self.mutref(x);
                 }
+                if let (Ty::Ref(x) | Ty::RefMut(x), false) = (self.own_ty(inner), self.cx.low) {
+                    // A pointer to a mere number has little use but its address.
+                    self.wants_low = self.wants_low || self.kind(&x) == Kind::Value;
+                }
                 if let Ty::Con(n, _) = self.ty(inner) {
                     if is_int(&n) {
                         return "nil".to_string();
@@ -2116,6 +2125,7 @@ impl Gen {
             "f32" => format!("{}.f32", atom(&s)),
             "Option" if have != "Option" => format!("Some[{}]", s),
             "Cow" if have != "Cow" => format!("Rust::Cow::{}[{}]", if show(from).starts_with('&') { "Borrowed" } else { "Owned" }, s),
+            "Cell" | "RefCell" | "UnsafeCell" if have != name => format!("Rust::{}.new({})", if name == "RefCell" { "RefCell" } else { "Cell" }, s),
             "Rc" if have != "Rc" => format!("Rust::Rc.new({})", s),
             "Vec" if have == "str" || have == "String" => format!("{}.bytes", atom(&s)),
             "Vec" if have != "Vec" && have != "Array" => format!("{}.to_a", atom(&s)),
@@ -2252,7 +2262,7 @@ impl Gen {
     // The value to print, its spec if it has one, and any width or precision the spec asks for.
     fn format_arg(&mut self, a: &Expr, p: &Piece) -> Vec<String> {
         let t = self.ty(a);
-        let shown = self.shown(a);
+        let shown = if self.cx.low && p.spec.ends_with('p') { self.address_of(a) } else { self.shown(a) };
         let mut out = vec![radix_view(&shown, &con_name(&t), &p.spec)];
         if !p.spec.is_empty() {
             // `P` is the address of what a reference points at; `p` lets the type itself decide.
@@ -2286,7 +2296,7 @@ impl Gen {
         }
     }
 
-    fn shown(&mut self, a: &Expr) -> String {
+    pub fn shown(&mut self, a: &Expr) -> String {
         match self.settled.iter().find(|(id, _)| *id == a.id) {
             Some((_, name)) => name.clone(),
             None => self.rv(a),
@@ -2490,8 +2500,11 @@ impl Gen {
                 format!("Rust.assert({})", c)
             }
             "assert_eq" | "assert_ne" | "debug_assert_eq" | "debug_assert_ne" => {
+                if let (Ty::RefMut(_), Ty::RefMut(_), false) = (self.own_ty(&args[0]), self.own_ty(&args[1]), self.cx.low) {
+                    self.wants_low = true;
+                }
                 let a = self.rv(&args[0]);
-                let b = self.rv(&args[1]);
+                let b = if self.cx.is_pointer(&self.cx.types[args[0].id]) { self.coerced(&args[1]) } else { self.rv(&args[1]) };
                 let f = if name.ends_with("_ne") { "assert_ne" } else { "assert_eq" };
                 let b = match self.cx.calls.get(&e.id).cloned() {
                     Some(c) => {
@@ -3319,6 +3332,7 @@ impl Gen {
                 let own = callee.args.first().cloned().unwrap_or(unit());
                 let t = match t[i + 2] {
                     'r' => self.cx.exact(&payload(ret)[0]),
+                    'p' => payload(&payload(ret)[0])[0].clone(),
                     'B' => con1("Box", own),
                     'U' => con1("MaybeUninit", own),
                     'V' => slice_of(own),
@@ -3531,12 +3545,19 @@ impl Gen {
                         // The box itself gets coerced; its contents must not be, twice over.
                         self.cx.expect.remove(&args[0].id);
                     }
+                    if !self.cx.low && ["leak", "into_raw"].contains(&p.segs[n - 1].as_str()) && self.kind(&self.own_ty(&args[0])) == Kind::Value {
+                        self.wants_low = true;
+                    }
                     return self.val(&args[0]);
                 }
                 if let Some(c) = self.cx.calls.get(&f.id).cloned() {
                     let c = self.cx.close(&c);
                     let sig = self.cx.sigs[c.sig].clone();
                     if sig.self_kind == SelfKind::Static {
+                        if sig.owner == "Rc" && sig.name == "from" && !sig.user && con_name(&self.own_ty(&args[0])) == "Rc" {
+                            // Rc<str> to Rc<[u8]>
+                            return format!("{}.as_bytes", atom(&self.val(&args[0])));
+                        }
                         let made = if !sig.user && sig.params.iter().any(|p| is_fn(p)) {
                             self.with_block(&c, "", args, &out)
                         } else {
@@ -3583,7 +3604,7 @@ impl Gen {
     }
 
     // A range that only says which part of a slice is meant: `..n` may as well start at 0.
-    fn slice_range(&mut self, e: &Expr) -> String {
+    pub fn slice_range(&mut self, e: &Expr) -> String {
         match &e.kind {
             ExprKind::Range(None, Some(b), incl) => {
                 let hi = self.rv(b);
@@ -4010,6 +4031,9 @@ impl Gen {
                 arms.push(format!("in {}::{} then {}", type_name(&n), type_name(&v.name), acts.join("; ")));
             }
             return format!("(case {}\n{}\nend)", s, arms.join("\n"));
+        }
+        if n == "*ptr" || n == "NonNull" {
+            return format!("{}.write_int({}.addr, :usize)", atom(h), atom(s));
         }
         die(self.line, &format!("cannot hash `{}`", show(t)))
     }

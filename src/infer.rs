@@ -491,6 +491,7 @@ impl Cx {
                     return self.lower_in(&body, &HashMap::new());
                 }
                 match name.as_str() {
+                    "LazyCell" | "LazyLock" if !args.is_empty() => return con1("Lazy", self.lower_in(&args[0], env)),
                     "ControlFlow" if args.len() == 1 => return Ty::Con(name.clone(), vec![self.lower_in(&args[0], env), unit()]),
                     "c_int" => return con("i32"),
                     "c_uint" => return con("u32"),
@@ -2485,7 +2486,7 @@ impl Cx {
                 if self.low && n > 1 && p.segs[n - 2] == "Box" {
                     return ["new", "pin", "from"].contains(&p.segs[n - 1].as_str());
                 }
-                n > 1 && ((p.segs[n - 2] == "Box" && ["new", "pin", "from", "leak", "into_raw", "from_raw"].contains(&p.segs[n - 1].as_str())) || (p.segs[n - 2] == "Pin" && p.segs[n - 1] == "new"))
+                n > 1 && ((p.segs[n - 2] == "Box" && ["new", "pin", "from", "leak", "into_raw", "from_raw", "into_pin", "into_inner"].contains(&p.segs[n - 1].as_str())) || (p.segs[n - 2] == "Pin" && p.segs[n - 1] == "new"))
             }
             _ => false,
         }
@@ -2817,6 +2818,12 @@ impl Cx {
             ExprKind::Macro(name, args) => {
                 let mut tys = Vec::new();
                 for a in args {
+                    if tys.len() == 1 && self.is_pointer(&tys[0]) && (name.ends_with("assert_eq") || name.ends_with("assert_ne")) {
+                        let want: Ty = tys[0].clone();
+                        self.check(a, &want);
+                        tys.push(want);
+                        continue;
+                    }
                     tys.push(self.infer(a));
                 }
                 match name.as_str() {
@@ -2868,6 +2875,11 @@ impl Cx {
         let ids: Vec<usize> = self.lookup(&a, name).into_iter().filter(|i| self.sigs[*i].user).collect();
         let id = ids.into_iter().find(|i| self.matches(&strip(&self.sigs[*i].params[0]), &b, &mut HashMap::new()))?;
         Some(self.inst(id, Some(a), &Vec::new()).callee)
+    }
+
+    pub fn is_pointer(&self, t: &Ty) -> bool {
+        let t = self.raw(t);
+        is_mark(&t, "*ptr") || is_mark(&t, "NonNull")
     }
 
     fn unary(&mut self, e: &Expr, op: &str, inner: &Expr) -> Ty {
@@ -3034,6 +3046,11 @@ impl Cx {
 
     fn binary(&mut self, e: &Expr, op: &str, a: &Expr, b: &Expr) -> Ty {
         let ta = self.infer(a);
+        // `p == &x`: whatever a pointer is compared with becomes one.
+        if self.is_pointer(&ta) && op != "&&" && op != "||" {
+            self.check(b, &ta);
+            return con("bool");
+        }
         let tb = self.infer(b);
         if op == "&&" || op == "||" {
             return con("bool");
@@ -3550,6 +3567,11 @@ impl Cx {
             }
             if sig.name == "from" && !sig.user && args.len() == 1 {
                 let from = self.types[args[0].id].clone();
+                if let (Ty::Con(n, x), "Rc") = (self.shallow(&from), sig.owner.as_str()) {
+                    if n == "Rc" && is_con(&self.shallow(&x[0]), "str") {
+                        return con1("Rc", slice_of(con("u8")));
+                    }
+                }
                 self.pending.push(Pending::Into(from, i.ret.clone()));
             }
             return i.ret;
@@ -3750,6 +3772,13 @@ impl Cx {
             }
             // A copy of a T is a T.
             "clone" if args.is_empty() => {
+                let own = match self.raw(&rt) {
+                    Ty::Ref(x) | Ty::RefMut(x) => self.raw(&x),
+                    other => other,
+                };
+                if is_mark(&own, "Box") {
+                    return own;
+                }
                 let mut of = self.tagged(&rt);
                 if let (Ty::Ref(x), true) = (&of, self.full(&of) != self.full(&r)) {
                     of = self.tagged(x);

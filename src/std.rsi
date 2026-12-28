@@ -37,6 +37,11 @@ pub enum RecvTimeoutError { Timeout, Disconnected }
 pub trait Error { fn source(&self) -> Option<&dyn Error>; fn description(&self) -> &str; }
 pub struct Reverse<T>(T);
 pub struct PhantomData<T>;
+pub struct PhantomPinned;
+#[cfg(low)]
+pub struct System;
+#[cfg(low)]
+pub trait GlobalAlloc { fn alloc(&self, l: Layout) -> *mut u8; fn dealloc(&self, p: *mut u8, l: Layout); }
 
 impl Any {
     #[rb("$0")] fn borrow(&self) -> &Self;
@@ -1206,13 +1211,51 @@ impl<T> Rc<T> {
     #[rb("$1.weak")] fn weak_count(r: &Rc<T>) -> usize;
     #[rb("$1.downgrade")] fn downgrade(r: &Rc<T>) -> Weak<T>;
     #[rb("$1.try_unwrap")] fn try_unwrap(r: Rc<T>) -> Result<T, Rc<T>>;
-    #[rb("$1.try_unwrap.ok")] fn into_inner(r: Rc<T>) -> Option<T>;
+    #[rb("$1.into_inner")] fn into_inner(r: Rc<T>) -> Option<T>;
+    #[rb("$1.unwrap_or_clone")] fn unwrap_or_clone(r: Rc<T>) -> T;
+    #[rb("$1.map_in_place")] fn map<U, F: Fn(&T) -> U>(r: Rc<T>, f: F) -> Rc<U>;
     #[rb("Rust::Rc.new_cyclic")] fn new_cyclic<F: Fn(&Weak<T>) -> T>(f: F) -> Rc<T>;
     #[rb("Rust::Rc.new($1)")] fn from(x: T) -> Rc<T>;
     #[low("Rust.rc_ptr($1, $L0)")] #[rb("$1")] fn as_ptr(r: &Rc<T>) -> *mut T;
     #[rb("Rust::Rc.new($1)")] fn new(x: T) -> Rc<T>;
     #[rb("$0.deep_dup")] fn clone(&self) -> Rc<T>;
+    #[rb("$0.v")] fn as_ref(&self) -> &T;
     #[rb("$1.equal?($2)")] fn ptr_eq(a: &Rc<T>, b: &Rc<T>) -> bool;
+}
+
+#[cfg(low)]
+impl<T> Rc<T> {
+    #[rb("Rust.rc_ptr($1, $L0)")] fn into_raw(r: Rc<T>) -> *mut T;
+    #[rb("$1.owner")] fn from_raw(p: *mut T) -> Rc<T>;
+    #[rb("Rust.forget($1.owner.deep_dup)")] fn increment_strong_count(p: *mut T);
+    #[rb("$1.owner.release")] fn decrement_strong_count(p: *mut T);
+    #[rb("Rust.rc_ptr($1.v, $L0)$V")] fn get_mut_unchecked(r: &mut Rc<T>) -> &mut T;
+    #[rb("Rust::Rc.new(Rust::MaybeUninit.uninit($LU))")] fn new_uninit() -> Rc<MaybeUninit<T>>;
+    #[rb("Rust::Rc.new(Rust::MaybeUninit.zeroed($LU))")] fn new_zeroed() -> Rc<MaybeUninit<T>>;
+}
+
+#[cfg(low)]
+impl<T> Rc<[T]> {
+    #[rb("Rust::Rc.new(Array.new($1) { Rust::MaybeUninit.uninit($LU) })")] fn new_uninit_slice(n: usize) -> Rc<[MaybeUninit<T>]>;
+    #[rb("Rust::Rc.new(Array.new($1) { Rust::MaybeUninit.zeroed($LU) })")] fn new_zeroed_slice(n: usize) -> Rc<[MaybeUninit<T>]>;
+}
+
+#[cfg(low)]
+impl<T> Rc<MaybeUninit<T>> {
+    #[rb("$0.refill { |x| x.load($L0) }")] fn assume_init(self) -> Rc<T>;
+    #[rb("$1.refill { |x| x.fill_in($L0, $2) }")] fn write(r: Rc<MaybeUninit<T>>, x: T) -> Rc<T>;
+}
+
+#[cfg(low)]
+impl<T> Rc<[MaybeUninit<T>]> {
+    #[rb("$0.refill { |list| list.map { |x| x.load($L0) } }")] fn assume_init(self) -> Rc<[T]>;
+}
+
+#[cfg(low)]
+impl<T> Weak<T> {
+    #[rb("$0.pointer($L0)")] fn as_ptr(&self) -> *mut T;
+    #[rb("$0.pointer($L0)")] fn into_raw(self) -> *mut T;
+    #[rb("Rust::Weak.at($1)")] fn from_raw(p: *mut T) -> Weak<T>;
 }
 
 impl<T> Weak<T> {
@@ -1220,6 +1263,9 @@ impl<T> Weak<T> {
     fn upgrade(&self) -> Option<Rc<T>>;
     #[rb("$0.deep_dup")] fn clone(&self) -> Weak<T>;
     #[rb("$0.strong")] fn strong_count(&self) -> usize;
+    #[rb("$0.weak")] fn weak_count(&self) -> usize;
+    fn ptr_eq(&self, o: &Weak<T>) -> bool;
+    #[rb("Rust::Weak.new(nil)")] fn default() -> Weak<T>;
 }
 
 impl<T> RefCell<T> {
@@ -1233,14 +1279,22 @@ impl<T> RefCell<T> {
     #[rb("$0.borrow_mut.swap($D)")] fn take(&self) -> T;
     #[rb("$0.swap_with($1)")] fn swap(&self, o: &RefCell<T>);
     fn get_mut(&mut self) -> &mut T;
+    fn replace_with<F: Fn(&mut T) -> T>(&self, f: F) -> T;
+    #[low("Rust::Ptr.of($0, $L0)")] #[rb("$0.get_mut$M")] fn as_ptr(&self) -> *mut T;
+    fn try_borrow_unguarded(&self) -> Result<&T, BorrowError>;
 }
 
 impl Ref {
     #[rb("Rust::Guard.map($1)")] fn map<T, U, F: Fn(&T) -> &U>(g: Guard<T>, f: F) -> Guard<U>;
+    #[rb("Rust::Guard.filter_map($1)")] fn filter_map<T, U, F: Fn(&T) -> Option<&U>>(g: Guard<T>, f: F) -> Result<Guard<U>, Guard<T>>;
+    #[rb("Rust::Guard.map_split($1)")] fn map_split<T, U, V, F: Fn(&T) -> (&U, &V)>(g: Guard<T>, f: F) -> (Guard<U>, Guard<V>);
+    #[rb("$1.cell.borrow!")] fn clone<T>(g: &Guard<T>) -> Guard<T>;
 }
 
 impl RefMut {
     #[rb("Rust::Guard.map($1)")] fn map<T, U, F: Fn(&mut T) -> &mut U>(g: Guard<T>, f: F) -> Guard<U>;
+    #[rb("Rust::Guard.filter_map($1)")] fn filter_map<T, U, F: Fn(&mut T) -> Option<&mut U>>(g: Guard<T>, f: F) -> Result<Guard<U>, Guard<T>>;
+    #[rb("Rust::Guard.map_split($1)")] fn map_split<T, U, V, F: Fn(&mut T) -> (&mut U, &mut V)>(g: Guard<T>, f: F) -> (Guard<U>, Guard<V>);
 }
 
 impl<T> Cell<T> {
@@ -1254,9 +1308,25 @@ impl<T> Cell<T> {
     #[rb("$0.v")] fn into_inner(self) -> T;
     #[rb("$0.update")] fn update<F: Fn(T) -> T>(&self, f: F);
     #[rb("$0.swap_with($1)")] fn swap(&self, o: &Cell<T>);
+    #[rb("Rust::CellView.new($1)")] fn from_mut<'a>(x: &'a mut T) -> &'a Cell<T>;
+    #[rb("Rust::Cell.new($1)")] fn from(x: T) -> Cell<T>;
+}
+
+impl<T> Cell<[T]> {
+    #[rb("$0.cells")] fn as_slice_of_cells(&self) -> &[Cell<T>];
+}
+
+impl<T, const N: usize> Cell<Array<T, N>> {
+    #[rb("$0.cells")] fn as_array_of_cells(&self) -> &[Cell<T>];
 }
 
 impl<T> UnsafeCell<T> {
+    #[rb("Rust::Cell.new($1)")] fn from(x: T) -> UnsafeCell<T>;
+    #[rb("Rust::CellView.new($1)")] fn from_mut<'a>(x: &'a mut T) -> &'a mut UnsafeCell<T>;
+    #[rb("$0.swap($1)")] fn replace(&self, x: T) -> T;
+    #[low("Rust::Ptr.of($1.v, $L0)")] #[rb("$1.get_mut$M")] fn raw_get(p: *mut UnsafeCell<T>) -> *mut T;
+    #[rb("$0.v")] fn as_ref_unchecked(&self) -> &T;
+    #[rb("$0.get_mut$M")] fn as_mut_unchecked(&self) -> &mut T;
     #[rb("Rust::Cell.new($1)")] fn new(x: T) -> UnsafeCell<T>;
     #[low("Rust::Ptr.of($0, $L0)")] #[rb("$0.get_mut$M")] fn get(&self) -> *mut T;
     fn get_mut(&mut self) -> &mut T;
@@ -1291,6 +1361,12 @@ impl<T> OnceCell<T> {
     #[rb("$0.v")] fn get(&self) -> Option<&T>;
     #[rb("$0.set_once($1)")] fn set(&self, x: T) -> Result<(), T>;
     #[rb("$0.get_or_insert_with")] fn get_or_init<F: Fn() -> T>(&self, f: F) -> &T;
+    #[rb("$0.v")] fn into_inner(self) -> Option<T>;
+    #[rb("$0.swap(None)")] fn take(&mut self) -> Option<T>;
+    #[rb("$0.as_mut$M")] fn get_mut(&mut self) -> Option<&mut T>;
+    #[rb("Rust::Cell.new(Some[$1])")] fn from(x: T) -> OnceCell<T>;
+    #[rb("$0.try_init")] fn get_or_try_init<E, F: Fn() -> Result<T, E>>(&self, f: F) -> Result<&T, E>;
+    #[rb("$0.get_or_insert_with$M")] fn get_mut_or_init<F: Fn() -> T>(&mut self, f: F) -> &mut T;
 }
 
 impl<T> OnceLock<T> {
@@ -1306,6 +1382,10 @@ impl LazyLock {
 
 impl LazyCell {
     #[rb("Rust::Lazy.new")] fn new<T, F: Fn() -> T>(f: F) -> Lazy<T>;
+    #[rb("$1.v")] fn force<T>(x: &Lazy<T>) -> &T;
+    #[rb("$1.force_mut$M")] fn force_mut<T>(x: &mut Lazy<T>) -> &mut T;
+    #[rb("$1.peek")] fn get<T>(x: &Lazy<T>) -> Option<&T>;
+    #[rb("$1.peek_mut$M")] fn get_mut<T>(x: &mut Lazy<T>) -> Option<&mut T>;
 }
 
 impl<T> LocalKey<T> {
@@ -1453,7 +1533,24 @@ impl panic {
     #[rb("nil")] fn take_hook();
 }
 
+// Pin is erased, and these are what it adds. `Pin::new` is dealt with where Box is.
+impl Pin {
+    #[rb("$1")] fn new_unchecked<P>(p: P) -> P;
+    #[rb("$1")] fn into_inner<P>(p: P) -> P;
+    #[rb("$1")] fn into_inner_unchecked<P>(p: P) -> P;
+    #[rb("$1")] fn get_ref<P>(p: P) -> P;
+    #[rb("$1")] fn get_mut<P>(p: P) -> P;
+    #[rb("$1")] fn get_unchecked_mut<P>(p: P) -> P;
+    #[rb("$1")] fn static_ref<P>(p: P) -> P;
+    #[rb("$1")] fn static_mut<P>(p: P) -> P;
+    #[rb("Rust.map_pin($1)")] fn map_unchecked<T, U, F: Fn(&T) -> &U>(p: &T, f: F) -> &U;
+    #[rb("Rust.map_pin($1)")] fn map_unchecked_mut<T, U, F: Fn(&mut T) -> &mut U>(p: &mut T, f: F) -> &mut U;
+}
+
 impl PtrTo {
+    #[rb("Rust.set_pinned($0, $1)")] fn set<X>(self, x: X);
+    #[rb("$0")] fn get_unchecked_mut(self) -> Self;
+    #[rb("Rust.map_pin($0)")] fn map_unchecked_mut<T, U, F: Fn(&mut T) -> &mut U>(self, f: F) -> &mut U;
     fn add(self, n: usize) -> Self;
     fn sub(self, n: usize) -> Self;
     fn offset(self, n: isize) -> Self;
@@ -1490,7 +1587,7 @@ impl ptr {
     #[rb("$2.copy_from($1, $3)")] fn copy_nonoverlapping<T>(a: *mut T, b: *mut T, n: usize);
     #[rb("Rust.swap_ranges($1, $2, $3)")] fn swap_nonoverlapping<T>(a: *mut T, b: *mut T, n: usize);
     #[rb("$1.drop_in_place")] fn drop_in_place<T>(p: *mut T);
-    #[rb("$1.addr.hash_into($2)")] fn hash<T, H>(p: *mut T, h: &mut H);
+    #[rb("$2.write_int($1.addr, :usize)")] fn hash<T, H>(p: *mut T, h: &mut H);
     #[rb("Rust::Ptr.dangling($L0)")] fn dangling<T>() -> *mut T;
     #[rb("Rust::Ptr.dangling($L0)")] fn dangling_mut<T>() -> *mut T;
     #[rb("$1")] fn from_ref<T>(x: *mut T) -> *mut T;
@@ -1501,7 +1598,7 @@ impl ptr {
     #[rb("Rust::Ptr.at($1, $L0)")] fn with_exposed_provenance_mut<T>(a: usize) -> *mut T;
     #[rb("$1.slice_of($2, $Lr)")] fn slice_from_raw_parts<T>(p: *mut T, n: usize) -> *mut [T];
     #[rb("$1.slice_of($2, $Lr)")] fn slice_from_raw_parts_mut<T>(p: *mut T, n: usize) -> *mut [T];
-    #[rb("($1 == $2)")] fn fn_addr_eq<F, G>(a: F, b: G) -> bool;
+    #[rb("($1 == $2)")] fn fn_addr_eq<F, G>(a: *mut F, b: *mut G) -> bool;
 }
 
 // Expanded twice, for `*mut T` and for NonNull<T>.
@@ -1556,6 +1653,8 @@ impl<T> *mut T {
     #[rb("$0.ptr_mut$M")] fn as_ref<'a>(self) -> Option<&'a T>;
     #[rb("$0.ptr_mut$M")] fn as_mut<'a>(self) -> Option<&'a mut T>;
     #[rb("$0$V")] fn as_ref_unchecked<'a>(self) -> &'a T;
+    #[rb("$0.aligned($Lp)")] fn try_cast_aligned<U>(self) -> Option<*mut U>;
+    #[rb("$0.slice_of($1, $Lr)")] fn cast_slice(self, n: usize) -> *mut [T];
     #[rb("$0$V")] fn as_mut_unchecked<'a>(self) -> &'a mut T;
     fn addr(self) -> usize;
     #[rb("$0.addr")] fn expose_provenance(self) -> usize;
@@ -1581,6 +1680,8 @@ impl<T> NonNull<T> {
     #[rb("$0$V")] fn as_ref<'a>(&self) -> &'a T;
     #[rb("$0$V")] fn as_mut<'a>(self) -> &'a mut T;
     #[rb("$0.cast($Lr)")] fn cast<U>(self) -> NonNull<U>;
+    #[rb("$0.aligned($Lp)")] fn try_cast_aligned<U>(self) -> Option<NonNull<U>>;
+    #[rb("$0.slice_of($1, $Lr)")] fn cast_slice(self, n: usize) -> NonNull<[T]>;
     #[rb("$1.slice_of($2, $Lr)")] fn slice_from_raw_parts(p: NonNull<T>, n: usize) -> NonNull<[T]>;
     #[rb("Rust::NonZero.new($0.addr)")] fn addr(self) -> NonZero<usize>;
 }
@@ -1603,10 +1704,24 @@ impl<T> Box<T> {
     #[rb("$1")] fn into_inner(b: Box<T>) -> T;
     #[rb("$1")] fn into_pin(b: Box<T>) -> Box<T>;
     #[rb("Rust::MaybeUninit.uninit($LU)")] fn new_uninit() -> Box<MaybeUninit<T>>;
-    #[rb("Array.new($1) { Rust::MaybeUninit.uninit($LU) }")] fn new_uninit_slice(n: usize) -> Box<[MaybeUninit<T>]>;
     #[rb("Rust::MaybeUninit.zeroed($LU)")] fn new_zeroed() -> Box<MaybeUninit<T>>;
-    #[rb("Array.new($1) { Rust::MaybeUninit.zeroed($LU) }")] fn new_zeroed_slice(n: usize) -> Box<[MaybeUninit<T>]>;
     #[rb("$1.fill_in($L0, $2)")] fn write(b: Box<MaybeUninit<T>>, x: T) -> Box<T>;
+}
+
+#[cfg(low)]
+impl<T> Box<[T]> {
+    #[rb("Array.new($1) { Rust::MaybeUninit.uninit($LU) }")] fn new_uninit_slice(n: usize) -> Box<[MaybeUninit<T>]>;
+    #[rb("Array.new($1) { Rust::MaybeUninit.zeroed($LU) }")] fn new_zeroed_slice(n: usize) -> Box<[MaybeUninit<T>]>;
+}
+
+#[cfg(low)]
+impl<T> [MaybeUninit<T>] {
+    #[rb("$0.map { |x| x.load($L0) }")] fn assume_init(self) -> [T];
+    #[rb("Rust.init_slice($0, $L0, $LU)")] fn assume_init_ref(&self) -> &[T];
+    #[rb("Rust.init_slice($0, $L0, $LU)")] fn assume_init_mut(&mut self) -> &mut [T];
+    #[rb("Rust.init_slice($0, $L0, $LU).each { |x| Rust.drop(x) }")] fn assume_init_drop(&mut self);
+    #[rb("Rust.init_slice($0, $L0, $LU, $1)")] fn write_copy_of_slice(&mut self, o: &[T]) -> &mut [T];
+    #[rb("Rust.init_slice($0, $L0, $LU, $1)")] fn write_clone_of_slice(&mut self, o: &[T]) -> &mut [T];
 }
 
 #[cfg(low)]
@@ -1661,6 +1776,14 @@ impl alloc {
 }
 
 #[cfg(low)]
+impl System {
+    #[rb("Rust.alloc($1, Rust::T::U8)")] fn alloc(&self, l: Layout) -> *mut u8;
+    #[rb("Rust.alloc_zeroed($1, Rust::T::U8)")] fn alloc_zeroed(&self, l: Layout) -> *mut u8;
+    #[rb("Rust.dealloc($1)")] fn dealloc(&self, p: *mut u8, l: Layout);
+    #[rb("Rust.realloc($1, $3)")] fn realloc(&self, p: *mut u8, l: Layout, n: usize) -> *mut u8;
+}
+
+#[cfg(low)]
 impl Layout {
     #[rb("Rust::Layout.of($L0)")] fn new<T>() -> Layout;
     #[rb("Rust::Layout.of($L0)")] fn for_value<T>(x: &T) -> Layout;
@@ -1672,10 +1795,14 @@ impl Layout {
     fn extend(&self, o: Layout) -> Result<(Layout, usize), LayoutError>;
     fn pad_to_align(&self) -> Layout;
     fn padding_needed_for(&self, n: usize) -> usize;
+    fn repeat(&self, n: usize) -> Result<(Layout, usize), LayoutError>;
+    #[rb("$0.repeat($1).map { |x| x[0] }")] fn repeat_packed(&self, n: usize) -> Result<Layout, LayoutError>;
+    #[rb("Rust::Ptr.new(nil, $0.align, Rust::T::U8)")] fn dangling_ptr(&self) -> NonNull<u8>;
     fn align_to(&self, n: usize) -> Result<Layout, LayoutError>;
 }
 
 impl hint {
+    #[rb("nil")] fn assert_unchecked(x: bool);
     #[rb("$1")] fn black_box<T>(x: T) -> T;
     #[rb("nil")] fn spin_loop();
 }
@@ -1828,6 +1955,9 @@ impl mem {
     #[rb("Rust.reinterpret_at($1, $L1)")] fn transmute_copy<T, U>(x: *mut T) -> U;
     #[rb("$A")] fn min_align_of<T>() -> usize;
     #[rb("$A")] fn min_align_of_val<T>(x: &T) -> usize;
+    #[cfg(low)] #[rb("$1.size_behind")] fn size_of_val_raw<T>(p: *mut T) -> usize;
+    #[cfg(low)] #[rb("$1.align_behind")] fn align_of_val_raw<T>(p: *mut T) -> usize;
+    #[cfg(low)] #[rb("Rust.zeroed($L0)")] fn conjure_zst<T>() -> T;
     #[rb("$G")] fn needs_drop<T>() -> bool;
     #[rb("Rust.forget($1)")] fn forget<T>(x: T);
     #[rb("Rust.discriminant($1)")] fn discriminant<T>(x: &T) -> Discriminant;

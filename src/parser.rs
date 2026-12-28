@@ -44,10 +44,10 @@ pub fn parent_dir(path: &str) -> String {
 }
 
 // Names that only matter to a program that cares how values lie in memory.
-const LOW: [&str; 39] = [
+const LOW: [&str; 43] = [
     "size_of", "size_of_val", "align_of", "align_of_val", "min_align_of", "min_align_of_val", "offset_of", "transmute", "transmute_copy", "MaybeUninit",
     "alloc", "dealloc", "realloc", "alloc_zeroed", "NonNull", "addr_of", "addr_of_mut", "from_raw_parts", "from_raw_parts_mut", "from_raw_parts_in",
-    "as_ptr", "as_mut_ptr", "as_ptr_range", "as_mut_ptr_range", "spare_capacity_mut", "set_len", "new_uninit", "new_uninit_slice", "new_zeroed",
+    "as_ptr", "as_mut_ptr", "as_ptr_range", "as_mut_ptr_range", "spare_capacity_mut", "set_len", "new_uninit", "increment_strong_count", "decrement_strong_count", "into_non_null", "new_zeroed_slice", "new_uninit_slice", "new_zeroed",
     "conjure_zst", "from_ref", "from_mut", "slice_from_raw_parts", "slice_from_raw_parts_mut", "copy_nonoverlapping", "swap_nonoverlapping", "as_mut_vec", "CStr", "CString",
 ];
 
@@ -70,7 +70,9 @@ pub fn is_low(toks: &[Tok]) -> bool {
                 let raw = pointers && (RAW.contains(&word) || word.starts_with("wrapping_") || word.starts_with("byte_"));
                 let path = i > 1 && at(i - 1, "::") && at(i - 2, "ptr") && !["null", "null_mut"].contains(&word);
                 let borrow = word == "raw" && i > 0 && at(i - 1, "&") && (at(i + 1, "const") || at(i + 1, "mut"));
-                union || raw || path || borrow || LOW.contains(&word)
+                // A Box can be a pointer and back without anyone minding; a count has to come along.
+                let counted = (word == "into_raw" || word == "from_raw") && i > 1 && (at(i - 1, ".") || (!at(i - 2, "Box") && !at(i - 2, ">")));
+                union || raw || path || borrow || counted || word.starts_with("size_of") || word.starts_with("align_of") || LOW.contains(&word)
             }
             T::Str => word.contains(":p}") || word.contains(":#p}"),
             _ => false,
@@ -515,6 +517,9 @@ impl Parser {
         if attrs.off || (attrs.has("test") && !self.mods.crates[self.mods.krate].test) {
             self.skip_stmt();
             return;
+        }
+        if attrs.has("global_allocator") {
+            die(self.line(), "a global allocator would have to see every allocation, but Ruby makes them its own way");
         }
         let rb = attrs.text("rb").unwrap_or_default();
         let mut derives: Vec<String> = Vec::new();
@@ -1202,7 +1207,7 @@ impl Parser {
         }
         match name.as_str() {
             "Box" if self.low => return con1("Box", args.remove(0)),
-            "Box" | "Pin" => return args.remove(0),
+            "Box" | "Pin" if !args.is_empty() => return args.remove(0),
             "Arc" => return con1("Rc", args.remove(0)),
             "Ref" | "RefMut" if args.len() == 1 => return con1("Guard", args.remove(0)),
             "MutexGuard" | "RwLockReadGuard" | "RwLockWriteGuard" => return con1("Guard", args.remove(0)),
