@@ -243,7 +243,14 @@ impl Lexer<'_> {
             self.raw_string();
         } else if c == b'r' && self.peek(1) == b'#' && self.at_word(2) {
             self.pos += 2;
-            let s = format!("r#{}", self.word());
+            // `r#gen` and `gen` are the same name; the mark only matters on what is a word of the language.
+            const WORDS: [&str; 52] = [
+                "as", "break", "const", "continue", "crate", "else", "enum", "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut",
+                "pub", "ref", "return", "self", "Self", "static", "struct", "super", "trait", "true", "type", "unsafe", "use", "where", "while", "async", "await", "dyn",
+                "abstract", "become", "box", "do", "final", "macro", "override", "priv", "typeof", "unsized", "virtual", "yield", "try", "union",
+            ];
+            let word = self.word().to_string();
+            let s = if WORDS.iter().any(|w| *w == word) { format!("r#{}", word) } else { word };
             self.push(T::Ident, s);
         } else if c == b'b' && self.peek(1) == b'\'' {
             self.pos += 2;

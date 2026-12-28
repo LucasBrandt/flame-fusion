@@ -13,6 +13,7 @@
 //   test                           build the test runner instead of main
 use std::collections::{HashMap, HashSet};
 
+use crate::macros::is_hidden;
 use crate::ast::{die, ROOT};
 use crate::lexer::{Tok, T};
 use crate::modules::group_end;
@@ -125,7 +126,9 @@ fn cfg_at(toks: &Vec<Tok>, i: &mut usize, cfgs: &HashSet<String>) -> bool {
 }
 
 pub fn cfg_true(toks: &Vec<Tok>, cfgs: &HashSet<String>) -> bool {
-    cfg_at(toks, &mut 0, cfgs)
+    // `#[cfg($p)]` in a macro brings brackets along that nobody wrote.
+    let toks: Vec<Tok> = toks.iter().filter(|t| !is_hidden(t)).cloned().collect();
+    cfg_at(&toks, &mut 0, cfgs)
 }
 
 // The attributes in front of something, `cfg_attr` already opened up.

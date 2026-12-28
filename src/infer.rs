@@ -139,6 +139,8 @@ pub struct Cx {
     pub once: HashSet<usize>, // calls that use up the closure
     pub editions: HashMap<usize, usize>,
     pub closure_rets: HashMap<usize, Ty>,
+    pub reading: bool, // signatures, that is
+    gave_up: std::cell::Cell<bool>,
     pub const_fns: HashMap<String, Rc<FnDef>>, // for the lengths of arrays
     pub lengths: Vec<Expr>,
     pub fmt_scopes: HashMap<usize, Vec<String>>,
@@ -667,7 +669,9 @@ impl Cx {
                 if name.starts_with("#?") {
                     let k: usize = name[2..].parse().unwrap();
                     // `[T; N * 2]` waits until N is known.
-                    return self.constant_in(&self.lengths[k], env).map(|n| con(&format!("#{}", n))).unwrap_or(t.clone());
+                    let n = self.constant_in(&self.lengths[k], env);
+                    let failed = self.gave_up.replace(false);
+                    return n.filter(|_| !failed).map(|n| con(&format!("#{}", n))).unwrap_or(t.clone());
                 }
                 if let Some(a) = self.aliases.get(name) {
                     let mut map = HashMap::new();
@@ -794,7 +798,7 @@ impl Cx {
     pub fn eval(&self, e: &Expr) -> i128 {
         match self.constant_in(e, &self.env) {
             Some(n) => n,
-            None => die(e.line, CLEVER),
+            None => self.clever(e.line).unwrap_or(0),
         }
     }
 
@@ -844,7 +848,7 @@ impl Cx {
                     ">=" => (x >= y) as i128,
                     "&&" => x & y,
                     "||" => x | y,
-                    _ => die(e.line, CLEVER),
+                    _ => return self.clever(e.line),
                 }
             }
             ExprKind::Unary(op, a) if op == "-" => -self.constant_in(a, env)?,
@@ -899,7 +903,7 @@ impl Cx {
                     }
                     self.run_const_fn(e, p, vals)?
                 }
-                _ => die(e.line, CLEVER),
+                _ => return self.clever(e.line),
             },
             ExprKind::Method(recv, name, _, _) if name == "ilog10" && self.is_max_128(recv, env) => 38,
             ExprKind::Method(recv, name, _, args) => {
@@ -923,14 +927,23 @@ impl Cx {
                     "next_power_of_two" if x >= 0 => (x as u128).next_power_of_two() as i128,
                     "div_ceil" if y > 0 && x >= 0 => (x + y - 1) / y,
                     "saturating_sub" => (x - y).max(0),
-                    _ => die(e.line, CLEVER),
+                    _ => return self.clever(e.line),
                 }
             }
-            _ => die(e.line, CLEVER),
+            _ => return self.clever(e.line),
         })
     }
 
     // How many elements a constant array or list of bytes has.
+    // While signatures are read, a constant that cannot be worked out is kept for whoever needs it.
+    fn clever(&self, line: usize) -> Option<i128> {
+        if !self.reading {
+            die(line, CLEVER);
+        }
+        self.gave_up.set(true);
+        None
+    }
+
     fn items_of(&self, e: &Expr) -> Option<usize> {
         match &e.kind {
             ExprKind::Array(items, _) => Some(items.len()),
@@ -946,18 +959,18 @@ impl Cx {
         let name = &p.canon[p.canon.len() - 1];
         let f = match self.const_fns.get(name) {
             Some(f) => Rc::clone(f),
-            None => die(e.line, CLEVER),
+            None => return self.clever(e.line),
         };
         let mut vars: Vec<(String, i128)> = Vec::new();
         for (param, v) in f.params.iter().zip(args) {
             match &param.pat.kind {
                 PatKind::Bind(n, _, _, None) => vars.push((n.clone(), v)),
-                _ => die(e.line, CLEVER),
+                _ => return self.clever(e.line),
             }
         }
         match self.run_block(f.body.as_ref()?, &mut vars) {
             Flow::Value(v) | Flow::Return(v) => Some(v),
-            _ => die(e.line, CLEVER),
+            _ => self.clever(e.line),
         }
     }
 
@@ -973,7 +986,7 @@ impl Cx {
                     (_, other) => other,
                 },
                 Stmt::Expr(e) => self.run(e, vars),
-                _ => die(0, CLEVER),
+                _ => Flow::Value(self.clever(0).unwrap_or(0)),
             };
             match flow {
                 Flow::Value(_) => {}
@@ -1045,14 +1058,14 @@ impl Cx {
                         return Flow::Value(0);
                     }
                 }
-                die(e.line, CLEVER)
+                Flow::Value(self.clever(e.line).unwrap_or(0))
             }
             _ => {
                 // Plain arithmetic: the variables look like constant parameters to `constant_in`.
                 let env: HashMap<String, Ty> = vars.iter().map(|(n, v)| (n.clone(), con(&format!("#{}", v)))).collect();
                 match self.constant_in(e, &env) {
                     Some(v) => Flow::Value(v),
-                    None => die(e.line, CLEVER),
+                    None => Flow::Value(self.clever(e.line).unwrap_or(0)),
                 }
             }
         }
@@ -1262,6 +1275,9 @@ impl Cx {
             }
         }
         let name = con_name(&t);
+        if is_float(&name) && ["Eq", "Ord", "Hash"].contains(&trait_name) {
+            return false;
+        }
         let by_ref = match &t {
             Ty::Ref(_) | Ty::RefMut(_) => true,
             _ => false,
@@ -4484,7 +4500,16 @@ impl Cx {
                 // Trait::method(x) or <T as Trait>::method: that trait's version and no other.
                 let t = match (&p.owner, args.first()) {
                     (Some(_), _) => Some(ty.clone()),
-                    (None, Some(a)) => Some(self.unborrowed_tagged(a)),
+                    (None, Some(a)) => {
+                        // `Buf::chain(x, y)` takes a `&[u8]` as it is, if that has the trait.
+                        let by_value = self.in_trait(&named, &last).iter().any(|i| self.sigs[*i].self_kind == SelfKind::Value);
+                        let whole = match self.own(a) {
+                            Ty::Ref(x) | Ty::RefMut(x) if !by_value => self.own(&x),
+                            t => t,
+                        };
+                        let plain = is_borrow(&whole) && self.known(&whole) && self.lookup_all(&whole, &last).iter().any(|i| self.sigs[*i].trait_name == named);
+                        Some(if plain { whole } else { self.unborrowed_tagged(a) })
+                    }
                     _ => None,
                 };
                 if let Some(t) = t {

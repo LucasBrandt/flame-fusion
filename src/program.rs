@@ -137,6 +137,12 @@ fn mentions(text: &str) -> Vec<usize> {
 
 impl Gen {
     fn register(&mut self, p: &Program, user: bool) {
+        self.cx.reading = true;
+        self.register_all(p, user);
+        self.cx.reading = false;
+    }
+
+    fn register_all(&mut self, p: &Program, user: bool) {
         let none = Vec::new();
         // What a signature can mention comes before the signatures: constants, and what impls say
         // about associated types.
@@ -504,7 +510,9 @@ impl Gen {
                         }
                     }
                     // `()` can also mean that inference never found out; it gets the benefit of the doubt.
-                    let known = map.iter().filter(|(_, t)| **t != unit()).map(|(g, t)| (g.clone(), t.clone())).collect();
+                    // Not if it had to be a function, though.
+                    let calls = |g: &String| s.bounds.iter().any(|b| b.name == *g && b.bounds.iter().any(|b| matches!(b, Ty::Fn(_, _))));
+                    let known = map.iter().filter(|(g, t)| **t != unit() || calls(g)).map(|(g, t)| (g.clone(), t.clone())).collect();
                     if self.cx.bounds_hold(&s.bounds, &known) {
                         let args = s.generics.iter().map(|g| map.get(g).cloned().unwrap_or(free.clone())).collect();
                         wanted.push(Callee { sig: *id, args, self_ty: t.clone() });

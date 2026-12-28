@@ -585,7 +585,7 @@ impl Modules {
                 "self" => k = self.home(k),
                 "super" => {
                     let h = self.home(k);
-                    k = self.list[h].parent;
+                    k = self.home(self.list[h].parent);
                 }
                 "::" => {
                     let krate = self.list[k].krate;

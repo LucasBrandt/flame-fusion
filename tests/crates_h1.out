@@ -1,0 +1,6 @@
+(true, "u32") [(0, 1)] 1
+1
+(false, "u32") N(0)
+(false, "u8") 1
+(false, "u32")
+(false, "u8") N(0)

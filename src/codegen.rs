@@ -6493,6 +6493,9 @@ impl Gen {
         if n == "*ptr" || n == "NonNull" {
             return format!("{}.write_int({}.addr, :usize)", atom(h), atom(s));
         }
+        if n == "ThreadId" {
+            return format!("{}.write_int({}.n, :u64)", atom(h), atom(s));
+        }
         die(self.line, &format!("cannot hash `{}`", show(own)))
     }
 

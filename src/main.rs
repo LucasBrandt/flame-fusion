@@ -41,6 +41,7 @@ const STD: &str = include_str!("std.rsi");
 const FROZEN: &str = "# frozen_string_literal: true\n";
 
 const USAGE: &str = "usage: verneuil [options] file.rs
+       verneuil [options] Cargo.toml   a package, or its directory: see verneuil-cargo --help
 
   -o FILE       write the Ruby there instead of stdout
   --test        write a program that runs the #[test] functions
@@ -131,6 +132,29 @@ fn host_cfgs() -> Vec<String> {
     out
 }
 
+// `verneuil path/to/Cargo.toml` is the business of verneuil-cargo, which calls this program back.
+fn build_package(args: &Vec<String>) -> ! {
+    let me = std::env::current_exe().unwrap_or_default();
+    let dir = me.parent().map(|d| d.to_path_buf()).unwrap_or_default();
+    let tools = [dir.join("verneuil-cargo"), dir.join("../../bin/verneuil-cargo")];
+    let Some(tool) = tools.iter().find(|t| t.is_file()) else {
+        eprintln!("error: verneuil-cargo is not next to {}", me.display());
+        std::process::exit(1)
+    };
+    let mut command = std::process::Command::new("ruby");
+    command.arg(tool).arg("build").args(args);
+    if !args.iter().any(|a| a == "-o") {
+        command.args(["-o", "-"]);
+    }
+    match command.env("VERNEUIL", &me).status() {
+        Ok(status) => std::process::exit(status.code().unwrap_or(1)),
+        Err(e) => {
+            eprintln!("error: cannot run ruby: {}", e);
+            std::process::exit(1)
+        }
+    }
+}
+
 fn read(path: &str) -> String {
     match std::fs::read_to_string(path) {
         Ok(s) => s,
@@ -159,7 +183,11 @@ fn main() {
     let mut tidies = false;
     let mut low = false;
     let mut audit = false;
-    let mut args = std::env::args().skip(1);
+    let all: Vec<String> = std::env::args().skip(1).collect();
+    if all.iter().any(|a| !a.starts_with('-') && (a.ends_with("Cargo.toml") || std::path::Path::new(a).is_dir())) {
+        build_package(&all);
+    }
+    let mut args = all.into_iter();
     while let Some(a) = args.next() {
         match a.as_str() {
             "--bare" => bare = true,
