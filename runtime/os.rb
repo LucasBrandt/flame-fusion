@@ -253,9 +253,19 @@ module Rust
       try { File.for_fd(IO.sysopen(path.s, flags | File::BINARY, mode), flags & ~(File::CREAT | File::EXCL | File::TRUNC)).tap(&:binmode) }
     end
 
+    # Ruby likes its pipes and sockets non-blocking; Rust's only are if the program says so.
+    def patiently(io, how)
+      yield
+    rescue Errno::EAGAIN
+      raise if io.instance_variable_get(:@nonblocking)
+      limit = io.instance_variable_get(how == :read ? :@read_timeout : :@write_timeout)
+      raise unless how == :read ? io.wait_readable(limit) : io.wait_writable(limit)
+      retry
+    end
+
     def read(io, n)
       try do
-        n == 0 ? [] : io.sysread(n).bytes
+        n == 0 ? [] : patiently(io, :read) { io.sysread(n) }.bytes
       rescue EOFError
         []
       end
@@ -265,7 +275,7 @@ module Rust
       try do
         out = +"".b
         begin
-          loop { out << io.sysread(65536) }
+          loop { out << patiently(io, :read) { io.sysread(65536) } }
         rescue EOFError
           nil
         end
@@ -273,7 +283,11 @@ module Rust
       end
     end
 
-    def write(io, bytes) = try { io.syswrite(bytes.to_a.pack("C*")) }
+    def write(io, bytes)
+      data = bytes.to_a.pack("C*")
+      try { patiently(io, :write) { io.syswrite(data) } }
+    end
+
     def adopt(fd) = IO.for_fd(fd, File.for_fd(fd, autoclose: false).then { |f| f.fcntl(3) & 3 }).tap(&:binmode)
     def release(io) = (io.autoclose = false; io.fileno)
     def close(io) = (io.close unless io.closed?; nil)
