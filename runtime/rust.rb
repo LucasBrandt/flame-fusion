@@ -356,9 +356,6 @@ module Rust
     None = NoneClass[].freeze
 
     def as_mut = self
-    def unwrap_or_owned(d) = some? ? (Rust.drop(d); unwrap) : d
-    def or_owned(o) = some? ? (Rust.drop(o); self) : o
-    def and_owned(o) = some? ? (Rust.drop(self); o) : (Rust.drop(o); self)
     def and(o) = some? ? o : self
     def as_mut_slice = some? ? Slice.new(Lone.new(unwrap), 0, 1) : []
     def iter_mut = iter
@@ -426,11 +423,6 @@ module Rust
     Ok = variant(:Ok, [:_0], true)
     Err = variant(:Err, [:_0], true)
 
-    def unwrap_or_owned(d) = ok? ? (Rust.drop(d); unwrap) : (Rust.drop(self); d)
-    def or_owned(o) = ok? ? (Rust.drop(o); self) : (Rust.drop(self); o)
-    def and_owned(o) = ok? ? (Rust.drop(self); o) : (Rust.drop(o); self)
-    def ok_owned = ok? ? ok : (Rust.drop(self); None)
-    def err_owned = err? ? err : (Rust.drop(self); None)
     def expect_err(msg) = err? ? unwrap_err : raise(Panic, "#{msg}: #{Rust.debug(unwrap)}")
     def map_or(d) = ok? ? yield(unwrap) : d
     def map_or_else(f) = ok? ? yield(unwrap) : f.(unwrap_err)
@@ -552,6 +544,9 @@ module Rust
       self.v = Some[x]
       v.ref_at(0)
     end
+
+    def get_or_insert(x) = get_or_insert_with { x }
+    def get_or_insert_ref(x) = get_or_insert_with_ref { x }
 
     def get_or_insert_with
       self.v = Some[yield] if v.none?
@@ -1207,14 +1202,17 @@ module Rust
 
     def to_h
       out = {}
-      use_up { |k, v| out[k] = v }
+      use_up do |k, v|
+        toss(Tuple[k, out[k]]) if @owned && out.key?(k)
+        out[k] = v
+      end
       out
     end
 
     def fill(table) = table.is_a?(HashTable) ? table.merge!(self) : table.merge(self)
-    def to_set = Set.new.tap { |s| use_up { |x| s << x } }
-    def to_btree_map = BTreeMap.from(to_a)
-    def to_btree_set = BTreeSet.new(to_a)
+    def to_set = Set.new.tap { |s| use_up { |x| s.add?(x) || toss(x) } }
+    def to_btree_map = BTreeMap.from(to_a) { |pair| toss(pair) }
+    def to_btree_set = BTreeSet.new(to_a) { |x| toss(x) }
     def to_heap = BinaryHeap.new(to_a)
     def to_list = LinkedList.new(to_a)
     def to_string = +to_a.join
@@ -1356,6 +1354,7 @@ module Rust
   class ExtractIter < Iter
     def initialize(list, lo, hi, f) = (@list, @i, @j, @f = list, lo, hi, f)
     def hint = [0, @j - @i]
+    def release = nil
 
     def pull
       while @i < @j
@@ -2308,7 +2307,7 @@ module Rust
     attr_reader :ks, :vs
 
     # Sorted by order, then thinned out by equality, of which the last wins.
-    def self.from(pairs) = new.tap { |m| m.load(pairs.to_a) }
+    def self.from(pairs, &) = new.tap { |m| m.load(pairs.to_a, &) }
 
     def initialize = (@ks, @vs = [], [])
 
@@ -2317,7 +2316,8 @@ module Rust
       sorted = ks.each_cons(2).all? { |a, b| (a <=> b) < 0 }
       unless sorted
         pairs = pairs.dup.stable_sort_by_key!(&:first)
-        pairs = pairs.each_with_index.reject { |(k, _), i| i + 1 < pairs.size && Rust.eq(k, pairs[i + 1][0]) }.map(&:first)
+        pairs, twice = pairs.each_with_index.partition { |(k, _), i| i + 1 == pairs.size || !Rust.eq(k, pairs[i + 1][0]) }.map { |some| some.map(&:first) }
+        twice.each { |pair| yield pair } if block_given?
         ks = pairs.map(&:first)
       end
       @ks, @vs = ks, pairs.map { |_, v| v }
@@ -2468,7 +2468,10 @@ module Rust
     include Comparable
     attr_reader :m
 
-    def initialize(items = []) = (@m = BTreeMap.new; @m.load(items.to_a.map { |x| [x, nil] }))
+    def initialize(items = [], &toss)
+      @m = BTreeMap.new
+      @m.load(items.to_a.map { |x| [x, nil] }) { |x, _| toss&.call(x) }
+    end
 
     def insert(x) = @m.key?(x) ? false : (@m[x] = nil; true)
     def include?(x) = @m.key?(x)
@@ -2494,6 +2497,7 @@ module Rust
     def pop_first = @m.pop_first.map { |k, _| k }
     def pop_last = @m.pop_last.map { |k, _| k }
     def retain = @m.retain { |k, _| yield(k) }
+    alias select! retain
     def split_off(x) = BTreeSet.new.tap { |s| s.adopt(@m.split_off(x)) }
     def adopt(m) = (@m = m; self)
     def append_all(o) = (merge(o.to_a); o.clear)
@@ -2936,25 +2940,27 @@ module Rust
     Occupied = Object.new.tap { |o| def o.===(e) = e.occupied? }
     Vacant = Object.new.tap { |o| def o.===(e) = !e.occupied? }
     def occupied? = @map.key?(@key)
-    def deconstruct = [self]
+    def deconstruct = [dup]
     def fetch = @map.fetch(@key)
+
+    # A vacant entry still has its key to drop, if that was given away.
+    def own(parts) = (@owned = parts; self)
+    def release = @owned && !occupied? ? Rust.drop_parts(@key, @owned) : nil
+
+    def move_out(_) = @owned = nil
+
     def get_mut = fetch
     def get_mut_ref = IndexRef.new(@map, @key)
     def put(v) = fetch.tap { @map[@key] = v }
     def set_to(v) = (@map[@key] = v; self)
     def take_out = @map.remove(@key).unwrap
-    def take_pair = Tuple[@key, take_out]
+    def take_pair = @map.remove_entry(@key).unwrap
 
     def initialize(map, key) = (@map, @key = map, key)
 
     def or_insert(v)
       @map[@key] = v unless @map.key?(@key)
       @map.fetch(@key)
-    end
-
-    def or_insert_owned(v)
-      Rust.drop(v) if @map.key?(@key)
-      or_insert(v)
     end
 
     def or_insert_with
@@ -2965,7 +2971,7 @@ module Rust
     def or_insert_ref(v) = (or_insert(v); IndexRef.new(@map, @key))
     def or_insert_with_ref(&f) = (or_insert_with(&f); IndexRef.new(@map, @key))
 
-    def key = @key
+    def key = occupied? ? @map.get_key_value(@key).unwrap[0] : @key
 
     def or_insert_with_key
       @map[@key] = yield(@key) unless @map.key?(@key)
@@ -4523,25 +4529,6 @@ module Rust
 
     def on(cell) = yield(cell.v, cell)
 
-    # Drops whatever a shrinking operation removed from a collection.
-    def dropping(coll, parts = nil)
-      if parts
-        before = coll.to_a.to_h { |x| [(x.is_a?(Array) ? x : [x]).map(&:__id__), x] }
-        out = yield
-        coll.to_a.each { |x| before.delete((x.is_a?(Array) ? x : [x]).map(&:__id__)) }
-        parts = [parts] if [BTreeMap, Hash, HashTable].any? { |c| coll.is_a?(c) }
-        before.each_value { |x| drop_parts(x, parts[0]) }
-        return out
-      end
-      before = [BTreeMap, Hash, HashTable].any? { |c| coll.is_a?(c) } ? coll.to_a.flat_map(&:to_a) : coll.to_a.dup
-      out = yield
-      after = {}.compare_by_identity
-      now = [BTreeMap, Hash, HashTable].any? { |c| coll.is_a?(c) } ? coll.to_a.flat_map(&:to_a) : coll.to_a
-      now.each { |x| after[x] = (after[x] || 0) + 1 }
-      before.each { |x| (after[x] || 0) > 0 ? after[x] -= 1 : drop(x) }
-      out
-    end
-
     # Runs a value's Drop impl, then its fields', the way rustc's drop glue does.
     def drop(x)
       case x
@@ -4554,7 +4541,7 @@ module Rust
       when Array then x.each { |v| drop(v) }
       when Hash, BTreeMap, HashTable then x.to_a.each { |k, v| drop(k); drop(v) }
       when Set, BTreeSet, HashTableSet, BinaryHeap then x.to_a.each { |v| drop(v) }
-      when Rc, Weak, Guard, Iter, Sender, Receiver, Future, Waker, RawWaker then x.release
+      when Rc, Weak, Guard, Iter, Entry, Sender, Receiver, Future, Waker, RawWaker then x.release
       when Cell then drop(x.v)
       when LazyLock then drop(x.get)
       when Dyn then drop(x.v)
@@ -4576,7 +4563,7 @@ module Rust
       when Array, Set, BTreeSet, HashTableSet, BinaryHeap then x.to_a.each { |v| drop_parts(v, parts[0]) }
       when Option::Some, Result::Ok, Poll::Ready then drop_parts(x.move_out(0), parts[0])
       when Result::Err then drop_parts(x.move_out(0), parts[1])
-      when Iter, Rc, Weak, Guard then x.release
+      when Iter, Rc, Weak, Guard, Entry then x.release
       when Cell then drop_parts(x.v, parts[0])
       end
       nil
@@ -4700,9 +4687,6 @@ module Rust
     def ok_or(ok, e) = ok ? Ok[nil] : Err[e]
     def ok_or_else(ok) = ok ? Ok[nil] : Err[yield]
     def then(cond) = cond ? Some[yield] : None
-    def then_some(cond, x) = cond ? Some[x] : (drop(x); None)
-    def ok_or(cond, e) = cond ? (drop(e); Ok[nil]) : Err[e]
-    def ok_or_else(cond) = cond ? Ok[nil] : Err[yield]
     def holds?(ordering, op) = ordering.some? && ordering.unwrap.discr.public_send(op, 0)
     def ordered?(a, op, b) = (c = a <=> b) ? c.public_send(op, 0) : false
     def max_by(a, b) = yield(a, b).discr > 0 ? a : b
@@ -4712,7 +4696,7 @@ module Rust
     def to_array(x, n, slice: true) = x.size == n ? Ok[x.to_a] : Err[slice ? TryFromSliceError[nil] : x]
     def discriminant(x) = x.class.root ? [x.class.root, x.discr] : x
     def times(x, n) = n > (1 << 62) / [x.size, 1].max ? raise(Panic, "capacity overflow") : (x * n).deep_dup
-    def repeat(x, n) = n == 0 ? (drop(x); []) : [x, *Array.new(n - 1) { x.deep_dup }]
+    def repeat(x, n) = Array.new(n) { |i| i + 1 < n ? x.deep_dup : x }
     def array_from(n) = Array.new(n) { |i| yield(i) }
     def to_vec(x) = x.is_a?(Cow) ? to_vec(x.v) : (x.is_a?(::String) ? x.bytes : x.iter.to_a)
 
@@ -5533,8 +5517,8 @@ class Array
     Rust::Slice.new(self, lo, hi - lo)
   end
 
-  def fill_with(x) = map! { x.deep_dup }
-  def resize(n, x) = n < size ? truncate(n) : (push(x.deep_dup) while size < n)
+  def fill_with(x) = map!.with_index(1) { |_, i| i < size ? x.deep_dup : x }
+  def resize(n, x) = n < size ? truncate(n) : (push(size + 1 < n ? x.deep_dup : x) while size < n)
 
   def swap(i, j)
     oob!(i) if i >= size

@@ -1,0 +1,175 @@
+option
+  drop 1o
+  drop 3o
+zip
+  drop 1z
+None
+  drop 1z
+None
+xor
+  drop 1x
+  drop 2x
+None
+Some(D(1, "x"))
+  drop 1x
+filter
+look
+  drop 1f
+None
+  drop 1s
+true
+  drop 1n
+true
+  drop 1m
+  drop 9def
+2
+  drop 2m2
+9
+  drop 9def
+Some(D(2, "o"))
+  drop 2o
+None
+result
+  drop 1ok
+true
+  drop 1err
+D(2, "w")
+  drop 2w
+  drop 1err
+0
+  drop 1ok2
+1
+  drop 1err3
+Ok(D(5, "oe"))
+  drop 5oe
+  drop 1err4
+0
+vec
+  clone 1v
+  clone 1v
+  drop 1e
+  drop 1v
+  drop 7rs
+  clone 8rs
+  drop 9rs
+fill
+  clone 5fill
+  drop 1'
+  clone 5fill
+  drop 1'
+  clone 5fill
+  drop 8'
+  drop 8rs
+retain
+look 5
+look 6
+  drop 6'
+look 5
+look 6
+  drop 6fill
+  drop 6'
+  drop 6'
+dedup
+b a
+  drop 1b
+c a
+d c
+  drop 2d
+  drop 2c
+clone_from
+  clone 3w
+  drop 1a
+  clone 4w
+[D(3, "'"), D(4, "'")]
+  clone 3w
+  clone 4w
+  clone 3'
+  drop 3'
+  drop 4'
+  drop 3'
+  drop 4'
+  drop 3'
+maps
+  drop 1k
+  drop 0v
+  drop 1k
+  drop 1v
+  drop 1k
+  drop 2v
+extend
+  drop 1k'
+  drop 3v
+retain
+? 1
+occupied
+  drop 1p
+D(9, "v'")
+  drop 9v'
+  drop 1k
+D(10, "i")
+  drop 10i
+vacant
+D(1, "p")
+  drop 1p
+vacant2
+  drop 1ie
+  drop 3i
+clear
+  drop 1p
+  drop 4ie
+  drop 0k
+  drop 0v
+  drop 1k
+  drop 1v
+  drop 2k
+  drop 2v
+append
+  drop 4v
+  drop 1C
+extend
+  drop 7x
+  drop 7C
+pops
+  drop 7C
+  drop 7x
+  drop 0k
+  drop 3v
+Some((D(1, "k"), D(1, "C")))
+  drop 1k
+  drop 1C
+  drop 1p
+  drop 2k
+  drop 5v
+sets
+  drop 0s
+  drop 1s
+  drop 1s
+true
+  drop 1p
+  drop 0e
+Some(D(0, "s"))
+  drop 0p
+  drop 1h
+  drop 1h
+  drop 1h
+  drop 1e
+  drop 1h
+true
+  drop 1p
+deque
+  drop 4q
+  drop 9q
+  drop 2q
+  drop 1q
+  drop 3q
+heap
+  drop 3h
+D(5, "h")
+  drop 5h
+D(1, "h")
+  drop 1h
+end
+  drop 0s
+  drop 3w
+  drop 4w
+  drop 8r

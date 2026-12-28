@@ -25,6 +25,7 @@ const TESTER: &str = include_str!("../runtime/test.rb");
 const OS: &str = include_str!("../runtime/os.rb");
 const MEMORY: &str = include_str!("../runtime/memory.rb");
 const GROWTH: &str = include_str!("../runtime/growth.rb");
+const DROPS: &str = include_str!("../runtime/drops.rb");
 const SORT: &str = include_str!("../runtime/sort.rb");
 const STD: &str = include_str!("std.rsi");
 
@@ -119,6 +120,7 @@ fn main() {
     let mut cfgs = Vec::new();
     let mut grows = false;
     let mut sorts = false;
+    let mut tidies = false;
     let mut low = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
@@ -172,6 +174,7 @@ fn main() {
         }
         grows = gen.asks_capacity;
         sorts = gen.sorts;
+        tidies = gen.tidies;
         if low || !gen.wants_low {
             break gen.output;
         }
@@ -185,6 +188,9 @@ fn main() {
     }
     if testing {
         head = format!("{}\n\n{}", head, TESTER.trim_end());
+    }
+    if tidies {
+        head = if bare { format!("{}\nrequire \"drops\"", head) } else { format!("{}\n\n{}", head, DROPS.trim_end()) };
     }
     if sorts {
         head = if bare { format!("{}\nrequire \"sort\"", head) } else { format!("{}\n\n{}", head, SORT.trim_end()) };

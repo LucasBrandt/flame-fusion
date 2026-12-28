@@ -1219,10 +1219,16 @@ impl Parser {
     // `dyn A + B`: what is inside the box is known by its first real trait.
     fn object(&mut self, bounds: Vec<Ty>, marked: bool) -> Ty {
         let markers = ["Send", "Sync", "Unpin", "Copy", "Clone"];
+        let iterators = ["Iterator", "IntoIterator", "DoubleEndedIterator", "ExactSizeIterator", "FusedIterator"];
+        // Whichever of them says what the items are.
+        let item = bounds.iter().find_map(|b| match b {
+            Ty::Con(name, args) if iterators.contains(&name.as_str()) => args.first().cloned(),
+            _ => None,
+        });
         for b in &bounds {
             match b {
                 Ty::Con(name, _) if markers.contains(&name.as_str()) => {}
-                Ty::Con(name, args) if name == "Iterator" || name == "IntoIterator" => return Ty::Con("Iter".to_string(), args.clone()),
+                Ty::Con(name, _) if iterators.contains(&name.as_str()) => return con1("Iter", item.unwrap_or(con("_"))),
                 Ty::Con(name, args) if name == "Future" => {
                     return match &args[0] {
                         Ty::Con(_, out) => Ty::Con("Future".to_string(), out.clone()),

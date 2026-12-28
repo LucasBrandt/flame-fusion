@@ -1,0 +1,107 @@
+hashset
+  drop 1b
+false
+Some(D(1, "a"))
+  drop 1a
+taken
+  drop 1probe
+Some(D(1, "c"))
+  drop 1c
+btreeset
+  drop 1b
+false
+Some(D(2, "a"))
+  drop 2a
+  drop 1a
+end of btreeset
+  drop 2c
+hashmap
+  drop 1k2
+  drop 10v
+entry
+  drop 1k3
+  drop 12v3
+  drop 1k4
+  drop 1k5
+  drop 12v3
+  drop 11v2
+  drop 1k6
+  drop 14v5
+remove
+  drop 1k
+  drop 15v6
+  drop 1p
+btreemap
+  drop 1k2
+  drop 11v
+pop_first
+  drop 0k
+  drop 10v
+split_off
+  drop 2q
+  drop 1k
+  drop 21w
+into_keys
+  drop 12v
+D(2, "k")
+  drop 2k
+  drop 3k
+  drop 13v
+values
+  drop 0x
+collected
+vec
+  drop 2x
+  drop 1x
+deque
+  drop 4q
+  drop 2q
+after drain
+  drop 1q
+  drop 3q
+  drop 7e
+heap
+  drop 3h
+  drop 2h
+sorted
+[D(0, "z"), D(1, "h")]
+list
+  drop 3l
+  drop 1l
+vec ops
+  drop 1v
+  drop 3v
+  drop 5v
+  drop 7v
+  drop 0v
+  drop 6v
+spliced
+  drop 2v
+  drop 4v
+  drop 100s
+  drop 50i
+  drop 101s
+  drop 77r
+ex
+e
+  drop 1f
+  drop 1f
+x
+  drop 1arr
+  drop 0res
+  drop 1res
+Err(2)
+  drop 2opt
+  drop 1opt
+None [D(1, "box")]
+end
+  drop 1box
+  drop 2arr
+  drop 1f
+  drop 1f
+  drop 2l
+  drop 5o
+  drop 0z
+  drop 1h
+  drop 9new
+  drop 0q

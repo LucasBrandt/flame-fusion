@@ -1036,7 +1036,7 @@ impl<T> Option<T> {
     fn inspect<F: Fn(&T)>(self, f: F) -> Option<T>;
     fn take_if<F: Fn(&mut T) -> bool>(&mut self, f: F) -> Option<T>;
     #[rb("$0.get_or_insert_with$M { $D }")] fn get_or_insert_default(&mut self) -> &mut T;
-    #[rb("$0.get_or_insert_with$M { $1 }")] fn get_or_insert(&mut self, x: T) -> &mut T;
+    fn get_or_insert(&mut self, x: T) -> &mut T;
     #[rb("$0.unwrap_or(None)")] fn flatten(self) -> T;
     fn transpose(self) -> T;
 }

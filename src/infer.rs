@@ -1242,6 +1242,11 @@ impl Cx {
             (Ty::Ref(p), Ty::RefMut(q)) | (Ty::RefMut(p), Ty::Ref(q)) => self.unify(p, q),
             // `&mut x` where a raw pointer is wanted.
             (Ty::Ref(p) | Ty::RefMut(p), Ty::Con(n, q)) | (Ty::Con(n, q), Ty::Ref(p) | Ty::RefMut(p)) if n == "*ptr" && !is_mark(&self.raw(p), "*ptr") => self.unify(p, &q[0]),
+            // `&mut list` where anything iterable will do: that goes over `&mut` items.
+            (Ty::Con(n, xs), Ty::Ref(q) | Ty::RefMut(q)) if n == "Iter" && !is_con(&self.raw(q), "Iter") && self.item_of(&b).is_some() => {
+                let item = self.item_of(&b).unwrap();
+                self.unify(&xs[0], &item);
+            }
             (Ty::Ref(p), _) | (Ty::RefMut(p), _) => self.unify(p, &b),
             (_, Ty::Ref(q)) | (_, Ty::RefMut(q)) => self.unify(&a, q),
             (Ty::Fn(ps, r), Ty::Fn(qs, s)) => {
@@ -1360,6 +1365,24 @@ impl Cx {
             }
             rounds += 1;
         }
+    }
+
+    // `f::<I>(it: Peekable<I>)`: all that is left of `I` is what it iterates over.
+    fn assume_iters(&mut self) {
+        let mut found = Vec::new();
+        for p in &self.pending {
+            if let Pending::Assoc(of, name, _, out) = p {
+                if name == "Item" && matches!(self.shallow(of), Ty::Var(_)) && self.known(out) {
+                    found.push((of.clone(), out.clone()));
+                }
+            }
+        }
+        for (of, out) in found {
+            if !self.known(&of) {
+                self.unify(&of, &con1("Iter", out));
+            }
+        }
+        self.solve_pending();
     }
 
     fn solve(&mut self, p: Pending) {
@@ -1844,6 +1867,7 @@ impl Cx {
                         other => self.pending.push(other),
                     }
                 }
+                self.assume_iters();
                 if !self.known(&cur) {
                     die(line, &format!("cannot infer the receiver type of `.{}()`; add an annotation", name));
                 }
@@ -2247,6 +2271,7 @@ impl Cx {
             }
         }
         self.solve_pending();
+        self.assume_iters();
     }
 
     fn block(&mut self, b: &Block, want: Option<Ty>) -> Ty {
@@ -2278,6 +2303,7 @@ impl Cx {
             }
             if !self.pending.is_empty() {
                 self.solve_pending();
+                self.assume_iters();
             }
         }
         let t = match &b.tail {

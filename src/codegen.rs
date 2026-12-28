@@ -73,6 +73,7 @@ pub struct Gen {
     asks_panic: bool, // the program can find out what a panic says
     filling: Option<Callee>, // whose template `fill` is working on
     pub crate_name: String,
+    pub tidies: bool, // some call throws away things to drop, and needs runtime/drops.rb
     pub sorts: bool, // some sort needs runtime/sort.rb
     asks_size: bool, // size_hint, or anything else that shows it
     pub const_deps: Vec<String>,
@@ -2280,6 +2281,9 @@ impl Gen {
             s = self.step(s, from);
         }
         let have = con_name(from);
+        if let Some(all) = self.gather(&s, to) {
+            return all;
+        }
         match name.as_str() {
             "String" => format!("Rust.string({})", s),
             "f64" => format!("{}.to_f", atom(&s)),
@@ -3105,11 +3109,16 @@ impl Gen {
                 let n = self.rv(n);
                 let t = self.own_ty(x);
                 let object = match &t {
-                    Ty::Con(name, _) => self.kind(&t) == Kind::InPlace || name == "Option" || self.cx.is_user(name),
+                    Ty::Con(name, _) => !is_int(name) && !is_float(name) && !["bool", "char", "()"].contains(&name.as_str()),
                     _ => false,
                 };
                 if object {
-                    return format!("Rust.repeat({}, {})", v, n);
+                    if !self.needs_drop(&t) {
+                        return format!("Rust.repeat({}, {})", v, n);
+                    }
+                    self.tidies = true;
+                    let parts = self.drop_parts(&t).unwrap_or("true".to_string());
+                    return format!("Rust.repeat({}, {}, {})", v, n, parts);
                 }
                 format!("Array.new({}, {})", n, v)
             }
@@ -3897,6 +3906,11 @@ impl Gen {
                 let count = con_name(&payload(ret)[1]);
                 return format!("Array.new({}, {})", &count[1..], args[0]).replace(", &->", ", &->");
             }
+            if sig.name == "from" && !sig.user {
+                if let Some(all) = self.gather(&args[0], &c.self_ty) {
+                    return all;
+                }
+            }
             if sig.owner == "Option" && sig.name == "from" {
                 let given = c.args[c.args.len() - 1].clone();
                 if con_name(&given) == "Option" {
@@ -4456,6 +4470,19 @@ impl Gen {
         own
     }
 
+    // A map or set from a list whose duplicates have to be dropped.
+    fn gather(&mut self, list: &str, to: &Ty) -> Option<String> {
+        let n = con_name(to);
+        if !["HashMap", "HashSet", "BTreeMap", "BTreeSet"].contains(&n.as_str()) || !self.needs_drop(to) || self.cx.is_user(&n) {
+            return None;
+        }
+        let items: Vec<Ty> = payload(to).into_iter().take(if n.ends_with("Map") { 2 } else { 1 }).collect();
+        let item = if items.len() == 2 { tuple(items) } else { items[0].clone() };
+        let how = self.collector(to, 0);
+        let all = self.owning(format!("{}.iter", atom(list)), &con1("Iter", item));
+        Some(format!("{}.{}", all, how))
+    }
+
     fn owning(&mut self, s: String, t: &Ty) -> String {
         match t {
             Ty::Con(n, args) if n == "Iter" && self.any_drop && self.needs_drop(&args[0]) => {
@@ -4466,10 +4493,61 @@ impl Gen {
         }
     }
 
+    // Library calls that may throw away something droppable, held or given by value, go through
+    // runtime/drops.rb: `.tidy`, with what to drop if not everything inside is owned.
+    fn tidy(&mut self, sig: &Sig, args: &Vec<Expr>, recv_ty: &Ty) -> Option<String> {
+        if !self.any_drop {
+            return None;
+        }
+        let name = sig.name.as_str();
+        let list = ["clear", "truncate", "retain", "retain_mut", "dedup", "dedup_by", "dedup_by_key", "resize", "resize_with", "fill", "fill_with"];
+        let copies = name == "clone_from" || name == "clone_from_slice";
+        let given = ["unwrap_or", "map_or", "or", "and", "xor", "zip", "ok_or"].contains(&name);
+        let owner = if copies { con_name(recv_ty) } else { sig.owner.clone() };
+        let fits = match owner.as_str() {
+            "Vec" | "VecDeque" | "BinaryHeap" | "HashMap" | "BTreeMap" | "HashSet" | "BTreeSet" if copies => true,
+            "Vec" | "VecDeque" | "LinkedList" | "BinaryHeap" => list.contains(&name),
+            "HashMap" | "BTreeMap" => ["insert", "remove", "entry", "retain", "clear", "append", "extend", "into_keys", "into_values"].contains(&name),
+            "HashSet" | "BTreeSet" => ["insert", "remove", "retain", "clear", "append", "extend"].contains(&name),
+            "Entry" => ["or_insert", "or_default", "insert_entry"].contains(&name),
+            "OccupiedEntry" => name == "remove",
+            "Option" => given || ["filter", "insert", "get_or_insert"].contains(&name),
+            "Result" => given || ["ok", "err", "is_ok_and", "is_err_and", "unwrap_or_default", "into_iter"].contains(&name),
+            _ => false,
+        };
+        if !fits {
+            return None;
+        }
+        let mut held: Vec<Ty> = payload(recv_ty).into_iter().filter(|t| !con_name(t).starts_with('[')).collect();
+        if sig.owner.contains("Set") {
+            held.truncate(1);
+        }
+        if given {
+            held.push(self.own_ty(&args[0]));
+        }
+        if !held.iter().any(|t| self.needs_drop(t)) {
+            return None;
+        }
+        self.tidies = true;
+        let parts: Vec<String> = held
+            .iter()
+            .map(|t| {
+                let whole = if self.needs_drop(t) { "true" } else { "false" };
+                self.drop_parts(t).unwrap_or(whole.to_string())
+            })
+            .collect();
+        let plain = parts.iter().all(|p| p == "true");
+        Some(if plain { ".tidy".to_string() } else { format!(".tidy({})", parts.join(", ")) })
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn finish_method(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, res: &Res, sig: &Sig, r: &str, out: &Ty, wants_ref: bool, rname: &str) -> String {
         let recv_ty = self.cx.full(&res.recv);
-        match name {
+        let tidied = self.tidy(sig, args, &recv_ty);
+        let tidier = tidied.as_ref().map(|t| format!("{}{}", atom(r), t)).unwrap_or(r.to_string());
+        let r = tidier.as_str();
+        let done = tidied.is_some() && name != "or_default";
+        match if done { "" } else { name } {
             "collect" if con_name(out) == "String" && self.asks_capacity => {
                 let item = con_name(&payload(&recv_ty)[0]);
                 let kind = match item.as_str() {
@@ -4492,11 +4570,22 @@ impl Gen {
                 let ok = if con_name(out) == "Option" { "Some" } else { "Ok" };
                 return format!("{}.try_collect({}, :to_a).map {{ |x| x.iter.{}(:{}) }}", atom(r), ok, name, inner);
             }
-            "flatten" | "flat_map" if sig.owner == "Iter" && self.asks_size => {
+            "flatten" | "flat_map" if sig.owner == "Iter" => {
                 let inner = match args.first().map(|a| self.own_ty(a)) {
                     Some(Ty::Fn(_, r)) => *r,
                     _ => payload(&recv_ty)[0].clone(),
                 };
+                let inside = strip(&inner);
+                let each = self.to_iter("x", &inner);
+                let special = match &inner {
+                    Ty::RefMut(_) => each != "x.iter_mut" && !is_con(&inside, "Iter"),
+                    _ => self.cx.is_user(&con_name(&inside)) && !each.starts_with("Rust.iter(x)"),
+                };
+                if special {
+                    // Runtime's flatten can only guess how to go through things.
+                    let r = if name == "flatten" { r.to_string() } else { self.with_block(&res.callee, r, args, out).replacen(".flat_map", ".map", 1) };
+                    return format!("{}.map {{ |x| {} }}.flatten", atom(&r), each);
+                }
                 let mut call = self.with_block(&res.callee, r, args, out);
                 if con_name(&inner) == "Array" {
                     let at = atom(r).len() + 1 + name.len();
@@ -4546,6 +4635,10 @@ impl Gen {
             "get" | "get_mut" if !args.is_empty() && cuts(&self.ty(&args[0])) && sig.owner != "str" && sig.owner.starts_with("Vec") => {
                 let k = self.slice_range(&args[0]);
                 return format!("{}.get_slice({}, {})", atom(r), strip_parens(&k), name == "get_mut");
+            }
+            "clone_from" if self.kind(&recv_ty) == Kind::InPlace && self.needs_drop(&recv_ty) => {
+                let from = self.val(&args[0]);
+                return format!("Rust.overwrite({}, {}.deep_dup)", r, atom(&from));
             }
             "clone_from" if self.kind(&recv_ty) == Kind::InPlace => {
                 return format!("{}.replace({}.deep_dup)", atom(r), atom(&self.val(&args[0])));
@@ -4645,13 +4738,6 @@ impl Gen {
                 let how = if name == "is" { "is_type" } else if name == "downcast_mut" && wants_ref { "downcast_mut_ref" } else { name };
                 return format!("{}.{}(\"{}\")", atom(r), how, show(&t));
             }
-            "clear" | "truncate" | "retain" | "dedup" | "resize" if self.any_drop && self.needs_drop(&recv_ty) => {
-                let v = if name == "clear" { String::new() } else { String::from("") };
-                let _ = v;
-                let inner = self.with_block(&res.callee, r, args, out);
-                let parts = self.drop_parts(&recv_ty).map(|p| format!(", {}", p)).unwrap_or_default();
-                return format!("Rust.dropping({}{}) {{ {} }}", r, parts, inner);
-            }
             _ => {}
         }
         if sig.rb.is_empty() && wants_ref {
@@ -4673,14 +4759,24 @@ impl Gen {
             let list = if vals.is_empty() { String::new() } else { format!("({})", vals.join(", ")) };
             return format!("{}.{}_ref{}", atom(r), name, list);
         }
-        // Library calls that may throw away something they were given by value.
-        if self.any_drop && ["or_insert", "unwrap_or", "or", "and", "ok", "err"].contains(&name) && self.needs_drop(&recv_ty) {
-            let call = self.with_block(&res.callee, r, args, out);
-            // The call itself is the last thing in the text that follows the receiver.
-            let at = atom(r).len();
-            return format!("{}{}", &call[..at], call[at..].replacen(&format!(".{}", name), &format!(".{}_owned", name), 1));
+        if done && name == "clone_from" {
+            let from = self.rv(&args[0]);
+            let deque = if con_name(&recv_ty) == "VecDeque" { "_deque" } else { "" };
+            return format!("{}.clone_from{}({})", r, deque, from);
         }
-        self.with_block(&res.callee, r, args, out)
+        let call = self.with_block(&res.callee, r, args, out);
+        if done && con_name(&recv_ty) == "VecDeque" && name.starts_with("retain") {
+            return call.replacen(&format!(".tidy.{}", name), &format!(".tidy.{}_deque", name), 1);
+        }
+        if self.any_drop && sig.owner == "bool" && ["then_some", "ok_or"].contains(&name) {
+            let t = self.own_ty(&args[0]);
+            if self.needs_drop(&t) {
+                self.tidies = true;
+                let parts = self.drop_parts(&t).unwrap_or("true".to_string());
+                return format!("{}, {})", &call[..call.len() - 1], parts);
+            }
+        }
+        call
     }
 
     fn turbofish(&mut self, e: &Expr) -> Ty {

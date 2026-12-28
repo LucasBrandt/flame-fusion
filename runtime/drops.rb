@@ -1,0 +1,325 @@
+# ---- dropping what a call throws away ----
+
+module Rust
+  # For programs that would notice: `list.tidy.clear` is `list.clear`, but what the list held gets
+  # dropped, just when std does it. If something in there is only borrowed, `parts` tells for each type
+  # argument, and then for the call's own argument, what to drop: see drop_parts.
+  class Tidy
+    def initialize(x, parts) = (@x, @parts = x, parts)
+    def toss(v, i = 0) = Rust.drop_parts(v, @parts.fetch(i, true))
+
+    # Hash tables make room for what an iterator says is coming.
+    def expect(items)
+      return unless @x.respond_to?(:reserve)
+      least = items.hint[0]
+      @x.reserve(@x.empty? ? least : (least + 1) / 2)
+    end
+  end
+
+  class TidyList < Tidy
+    def clear = truncate(0)
+    def truncate(n) = n < @x.size ? @x.slice!(n..).each { |v| toss(v) } && nil : nil
+    def retain = keep { |i| yield(@x[i]) }
+    def retain_ref = keep { |i| yield(@x.ref_at(i)) }
+    alias retain_mut retain
+    alias retain_mut_ref retain_ref
+
+    def keep
+      kept = []
+      i = 0
+      while i < @x.size
+        yield(i) ? kept << @x[i] : toss(@x[i])
+        i += 1
+      end
+    ensure
+      @x.refill(kept + @x[i..])
+    end
+
+    # A VecDeque first moves what it keeps to the front.
+    def retain_deque = settle { |i| yield(@x[i]) }
+    def retain_deque_ref = settle { |i| yield(@x.ref_at(i)) }
+    alias retain_mut_deque retain_deque
+    alias retain_mut_deque_ref retain_deque_ref
+
+    def settle
+      n = 0
+      @x.each_index do |i|
+        next unless yield(i)
+        @x[n], @x[i] = @x[i], @x[n]
+        n += 1
+      end
+      truncate(n)
+    end
+
+    def dedup = dedup_by { |a, b| Rust.eq(a, b) }
+    def dedup_by_key = dedup_by { |a, b| Rust.eq(yield(a), yield(b)) }
+    def dedup_by_key_ref = dedup_by_ref { |a, b| Rust.eq(yield(a), yield(b)) }
+    def dedup_by(&) = dedup_at(@x.to_a, &)
+    def dedup_by_ref = dedup_at(@x.each_index.map { |i| @x.ref_at(i) }) { |a, b| yield(a, b) }
+
+    def dedup_at(items)
+      kept = []
+      items.each_with_index { |v, i| i == 0 || !yield(v, items[kept[-1]]) ? kept << i : toss(@x[i]) }
+      @x.refill(@x.values_at(*kept))
+      nil
+    end
+
+    def resize(n, v)
+      return @x.resize(n, v) if n > @x.size
+      truncate(n)
+      toss(v)
+    end
+
+    def resize_by(n, &) = n < @x.size ? truncate(n) : @x.resize_by(n, &)
+
+    def fill_with(v)
+      return toss(v) if @x.empty?
+      last = @x.size - 1
+      @x.each_index { |i| put(i, i < last ? v.deep_dup : v) }
+      nil
+    end
+
+    def fill_by = @x.each_index { |i| put(i, yield) } && nil
+
+    def clone_from(other)
+      truncate(other.size)
+      clone_from_slice(other[0, @x.size])
+      other[@x.size..].each { |v| @x << v.deep_dup }
+      nil
+    end
+
+    def clone_from_slice(other)
+      return @x.clone_from_slice(other) if @x.size != other.size
+      @x.each_index { |i| put(i, other[i].deep_dup) }
+      nil
+    end
+
+    def clone_from_deque(other)
+      clear
+      other.each { |v| @x << v.deep_dup }
+      nil
+    end
+
+    def put(i, v)
+      old = @x[i]
+      @x[i] = v
+      toss(old)
+    end
+  end
+
+  class TidyHeap < Tidy
+    def list = TidyList.new(@x.a, @parts)
+    def clear = list.clear
+    def clone_from(other) = list.clone_from(other.a)
+    def retain = @x.retain { |v| yield(v) || (toss(v); false) }
+  end
+
+  class TidyMap < Tidy
+    def toss_pair(k, v) = (toss(k); toss(v, 1); nil)
+
+    def insert(k, v)
+      old = @x.insert(k, v)
+      toss(k) if old.some?
+      old
+    end
+
+    def remove(k)
+      @x.remove_entry(k).map do |k, v|
+        toss(k)
+        v
+      end
+    end
+
+    def entry(k)
+      return @x.entry(k).own(@parts.fetch(0, true)) unless @x.key?(k)
+      toss(k)
+      @x.entry(@x.get_key_value(k).unwrap[0])
+    end
+
+    def retain = @x.retain { |k, v| yield(k, v) || toss_pair(k, v) }
+    def retain_ref = @x.retain_ref { |k, v| yield(k, v) || toss_pair(k, v.v) }
+
+    def clear
+      pairs = @x.to_a
+      @x.clear
+      pairs.each { |k, v| toss_pair(k, v) }
+      nil
+    end
+
+    def clone_from(other)
+      clear unless @x.is_a?(BTreeMap)
+      old = @x.to_a
+      @x.replace(other.deep_dup)
+      old.each { |k, v| toss_pair(k, v) }
+      nil
+    end
+
+    def merge!(items)
+      items = Rust.iter(items)
+      expect(items)
+      items.for_each { |k, v| insert(k, v).map { |old| toss(old, 1) } }
+      @x
+    end
+
+    def append_all(other)
+      return @x.append_all(other) if @x.empty?
+      twice = []
+      other.each do |k, v|
+        old = @x.insert(k, v)
+        next if old.none?
+        toss(old.unwrap, 1)
+        # The first pair is not dealt with in the loop, so its key stays until the end.
+        twice.empty? && k.equal?(other.ks[0]) ? twice << k : toss(k)
+      end
+      twice.each { |k| toss(k) }
+      other.clear
+    end
+
+    def keys = TidyPairs.new(@x.iter, 0, @parts)
+    def values = TidyPairs.new(@x.iter, 1, @parts)
+  end
+
+  # into_keys and into_values: the other half of each pair goes as it comes along.
+  class TidyPairs < Iter
+    def initialize(pairs, half, parts) = (@pairs, @half, @parts = pairs, half, parts)
+    def owning(_ = true) = self
+    def iter = self
+    def hint = @pairs.hint
+    def toss(x, i = @half) = DONE.equal?(x) ? nil : Rust.drop_parts(x, @parts.fetch(i, true))
+    def pull = part(@pairs.pull)
+    def pull_back = part(@pairs.pull_back)
+    def release = @pairs.each { |k, v| (toss(k, 0); toss(v, 1)) }
+
+    def part(pair)
+      return DONE if DONE.equal?(pair)
+      toss(pair[1 - @half], 1 - @half)
+      pair[@half]
+    end
+  end
+
+  class TidySet < Tidy
+    def insert(v) = @x.insert(v) || (toss(v); false)
+    def remove(v) = @x.take_item(v).map { |old| toss(old) }.some?
+    def select! = @x.select! { |v| yield(v) || (toss(v); false) }
+    def retain(&) = select!(&)
+
+    def clear
+      items = @x.to_a
+      @x.clear
+      items.each { |v| toss(v) }
+      nil
+    end
+
+    def clone_from(other)
+      clear unless @x.is_a?(BTreeSet)
+      old = @x.to_a
+      @x.replace(other.deep_dup)
+      old.each { |v| toss(v) }
+      nil
+    end
+
+    def merge(items)
+      items = Rust.iter(items)
+      expect(items)
+      items.for_each { |v| insert(v) }
+      @x
+    end
+
+    def append_all(other)
+      return @x.append_all(other) if @x.empty?
+      first, *rest = other.to_a.reject { |v| @x.insert(v) }.partition { |v| v.equal?(other.first.unwrap) }.reverse
+      (first + rest.flatten(1)).each { |v| toss(v) }
+      other.clear
+    end
+  end
+
+  class TidyEntry < Tidy
+    def or_insert(v) = (toss(v, 1) if @x.occupied?; @x.or_insert(v))
+    def or_insert_ref(v) = (toss(v, 1) if @x.occupied?; @x.or_insert_ref(v))
+
+    def take_out
+      k, v = *@x.take_pair
+      toss(k)
+      v
+    end
+
+    def set_to(v)
+      return @x.set_to(v) unless @x.occupied?
+      old = @x.put(v)
+      toss(old, 1)
+      @x
+    end
+  end
+
+  class TidyOption < Tidy
+    def some? = @x.some?
+    def arg(v) = toss(v, 1)
+    def rest = some? ? toss(@x.unwrap) : nil
+    def unwrap_or(d) = (arg(d) if some?; @x.unwrap_or(d))
+    def map_or(d, &) = @x.map_or(d, &).tap { arg(d) if some? }
+    def ok_or(e) = (arg(e) if some?; @x.ok_or(e))
+    def or(o) = (arg(o) if some?; @x.or(o))
+    def and(o) = (some? ? rest : arg(o); @x.and(o))
+    def filter = @x.filter { |v| yield(v) || (toss(v); false) }
+
+    def xor(o)
+      (rest; arg(o)) if some? && o.some?
+      @x.xor(o)
+    end
+
+    def zip(o)
+      return @x.zip(o) if some? == o.some?
+      arg(o)
+      rest
+      None
+    end
+  end
+
+  # An Option in a variable: `@x` is the cell.
+  class TidyCell < Tidy
+    def drop_old = @x.v.some? ? toss(@x.v.unwrap) : nil
+    def insert(v) = (drop_old; @x.insert(v))
+    def insert_ref(v) = (drop_old; @x.insert_ref(v))
+    def get_or_insert(v) = (toss(v) if @x.v.some?; @x.get_or_insert(v))
+    def get_or_insert_ref(v) = (toss(v) if @x.v.some?; @x.get_or_insert_ref(v))
+  end
+
+  class TidyResult < Tidy
+    def ok? = @x.ok?
+    def arg(v) = toss(v, 2)
+    def drop_ok = ok? ? toss(@x.unwrap) : nil
+    def drop_err = ok? ? nil : toss(@x.unwrap_err, 1)
+    def unwrap_or(d) = (ok? ? arg(d) : drop_err; @x.unwrap_or(d))
+    def map_or(d, &) = @x.map_or(d, &).tap { ok? ? arg(d) : drop_err }
+    def or(o) = (ok? ? arg(o) : drop_err; @x.or(o))
+    def and(o) = (ok? ? drop_ok : arg(o); @x.and(o))
+    def ok = (drop_err; @x.ok)
+    def err = (drop_ok; @x.err)
+    def is_ok_and(&) = (drop_err; @x.is_ok_and(&))
+    def is_err_and(&) = (drop_ok; @x.is_err_and(&))
+    def iter = (drop_err; @x.iter)
+  end
+
+  module Cellular
+    def tidy(*parts) = TidyCell.new(self, parts)
+  end
+
+  class Entry
+    def tidy(*parts) = TidyEntry.new(self, parts)
+  end
+
+  class Slice
+    def tidy(*parts) = TidyList.new(self, parts)
+  end
+
+  class << self
+    def then_some(cond, x, parts = false) = cond ? Some[x] : (drop_parts(x, parts); None)
+    def repeat(x, n, parts = false) = (drop_parts(x, parts) if n == 0; Array.new(n) { |i| i + 1 < n ? x.deep_dup : x })
+    def ok_or(cond, e, parts = false) = cond ? (drop_parts(e, parts); Ok[nil]) : Err[e]
+  end
+
+  { BTreeMap => TidyMap, HashTable => TidyMap, BTreeSet => TidySet, HashTableSet => TidySet, BinaryHeap => TidyHeap,
+    Option => TidyOption, Result => TidyResult, ::Array => TidyList, ::Hash => TidyMap, ::Set => TidySet }.each do |type, tidy|
+    type.define_method(:tidy) { |*parts| tidy.new(self, parts) }
+  end
+end
