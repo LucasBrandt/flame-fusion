@@ -1,0 +1,12 @@
+10 slow
+sleep cancelled
+right 50
+Ok(3)
+Err("abcdef too long")
+(Some(10), Some(4))
+left 2
+None [(2, 60), (1, 70), (0, 80)]
+polled
+drop half
+Ok(1)
+end

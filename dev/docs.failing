@@ -1,4 +1,4 @@
-# 3235 of 3270 pass, 29 rejected, 6 wrong
+# 3245 of 3270 pass, 19 rejected, 6 wrong
 alloc/src/boxed/convert.rs:205 wrong: exit 101: thread 'main' panicked: | assertion `left == right` failed | left: [104, 101, 108, 108, 111] | right: "hello"
 alloc/src/collections/vec_deque/mod.rs:4089 wrong: exit 101: thread 'main' panicked: | assertion `left == right` failed | left: 0x600000010000 | right: 0x600000010410
 alloc/src/string.rs:1875 reject: error: no method `as_mut_vec` on `String`, or Verneuil has not learned it yet
@@ -6,10 +6,6 @@ core/src/alloc/mod.rs:62 reject: error: Ruby allocates everything its own way, s
 core/src/alloc/mod.rs:515 reject: error: a global allocator would have to see every allocation, but Ruby makes them its own way
 core/src/any.rs:672 reject: error: Verneuil does not keep the lifetimes that tell such function types apart
 core/src/ffi/va_list.rs:187 reject: error: expected identifier, found `...`
-core/src/hint.rs:726 reject: error: cannot find `cold_path`, or Verneuil has not learned it yet
-core/src/hint.rs:751 reject: error: cannot find `cold_path`, or Verneuil has not learned it yet
-core/src/hint.rs:814 reject: error: cannot find `hint::select_unpredictable`, or Verneuil has not learned it yet
-core/src/io/io_slice.rs:109 reject: error: cannot find `IoSliceMut::advance_slices`, or Verneuil has not learned it yet
 core/src/mem/mod.rs:1683 reject: error: the size of `dyn Debug` depends on internals of rustc that Verneuil does not model
 core/src/primitive_docs.rs:212 reject: error: cannot implement a trait for `!`: it has no values, and Ruby has no class for that
 core/src/primitive_docs.rs:693 reject: error: no conversion from `(u32, u32, u32)` to `Array<u32, 3>`
@@ -27,10 +23,4 @@ std/src/alloc.rs:114 reject: error: a global allocator would have to see every a
 std/src/collections/hash/map.rs:71 wrong: stdout differs
 std/src/collections/hash/map.rs:183 wrong: stdout differs
 std/src/collections/hash/set.rs:1682 wrong: stdout differs
-std/src/env.rs:582 reject: error: no method `as_encoded_bytes` on `&std::Path`, or Verneuil has not learned it yet
-std/src/env.rs:600 reject: error: no method `as_encoded_bytes` on `&std::Path`, or Verneuil has not learned it yet
-std/src/env.rs:613 reject: error: no method `as_encoded_bytes` on `&std::Path`, or Verneuil has not learned it yet
 std/src/sync/mpsc.rs:774 wrong: stdout differs
-std/src/sync/once_lock.rs:55 reject: error: no method `get` on `NonZero<usize>`, or Verneuil has not learned it yet
-std/src/thread/builder.rs:230 reject: error: no method `spawn_unchecked` on `Builder`, or Verneuil has not learned it yet
-std/src/thread/functions.rs:686 reject: error: no method `get` on `NonZero<usize>`, or Verneuil has not learned it yet

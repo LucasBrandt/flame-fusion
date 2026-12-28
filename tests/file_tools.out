@@ -1,0 +1,36 @@
+a/b/two.txt:2:0: alphabet
+a/one.txt:1:0: alpha
+a/one.txt:2:5: beta alpha
+bad: binary (stream did not contain valid UTF-8)
+3 ["a", "a/b", "a/b/two.txt", "a/one.txt", "bad", "bin", "empty"]
+17 false true
+17
+false Some("beta alpha")
+Err((NotFound, "No such file or directory (os error 2)"))
+AlreadyExists
+true
+(11, "beta alpha")
+(4, "end")
+[97, 108, 112]
+"/a/./b/../c" -> "/a/c" Some("c") Some("/a") true
+"../x/.." -> ".." None Some("") false
+"a//b/" -> "a/b" Some("b") Some("a") false
+"/.." -> "/.." None Some("/") true
+"" -> "" None None false
+"./." -> "" None None false
+y.tar Some("gz") "/x/z" [11, 2, 1]
+true true Some("y.tar.gz")
+?
+"/abs" /abs/k
+"pq" Some("pq") true
+["a/z", "a-b", "b", "b/a"]
+0.0ns 0ns     0.00ns|None|
+1.5s 1.5s      1.50s|Some(500ms    )|
+1h2m5.0s 3725s   3725.00s|Some(3724s    )|
+1.2ms 1.234567ms     1.23ms|None|
+60.0s 59.96s     59.96s|Some(58.96s   )|
+None 2
+Err(NotPresent)
+Some("1=2") true
+Err("number too large to fit in target type")
+cleaned true

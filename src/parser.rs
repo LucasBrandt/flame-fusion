@@ -103,7 +103,7 @@ pub fn parse_crates(crates: Vec<Crate>, std: &Parser) -> Parser {
             p.mods.taken.insert(n.clone());
         }
     }
-    for n in ["Iterator", "Array", "tuple", "Box", "Arc", "Copy", "Clone", "Debug", "Display", "Ord", "Error", "Add", "Mul"] {
+    for n in ["Iterator", "Array", "tuple", "Box", "Arc", "Guard", "Layout", "ThreadId", "Copy", "Clone", "Debug", "Display", "Ord", "Error", "Add", "Mul"] {
         p.mods.taken.insert(n.to_string());
     }
     // For `use std::ops::Bound::*;`
@@ -1201,7 +1201,7 @@ impl Parser {
         if self.edition(start) < 2021 && !self.toks[start].text.starts_with('&') {
             let bare = match &t {
                 Ty::Con(n, _) => self.mods.traits.contains(n) || ["Any", "Error", "Display", "Debug", "Write", "Read", "BufRead", "Iterator", "Hasher"].contains(&n.as_str()) && !self.mods.is_type(n),
-                Ty::Fn(_, _) => ["Fn", "FnMut", "FnOnce"].contains(&self.toks[start].text.as_str()),
+                Ty::Fn(_, _) => ["Fn", "FnMut", "FnOnce", "AsyncFn", "AsyncFnMut", "AsyncFnOnce"].contains(&self.toks[start].text.as_str()),
                 _ => false,
             };
             if bare {
@@ -1364,6 +1364,12 @@ impl Parser {
         let name = segs[segs.len() - 1].clone();
         if self.is("(") && ["Fn", "FnMut", "FnOnce"].contains(&name.as_str()) {
             return self.fn_ty();
+        }
+        if self.is("(") && ["AsyncFn", "AsyncFnMut", "AsyncFnOnce"].contains(&name.as_str()) {
+            return match self.fn_ty() {
+                Ty::Fn(args, r) => Ty::Fn(args, Box::new(con1("Future", *r))),
+                other => other,
+            };
         }
         match name.as_str() {
             "Box" if self.low => return con1("Box", args.remove(0)),
