@@ -176,7 +176,7 @@ impl Cx {
     // The method `name` that `t` has through `Trait<args>`: an impl's own, else the default.
     pub fn select(&self, t: &Ty, tr: &str, args: &Vec<Ty>, name: &str) -> Option<usize> {
         let t = self.shallow(t);
-        for key in [key_of(&t), "*".to_string()] {
+        for key in keys_of(&t) {
             for id in self.under(&key, name) {
                 let s = &self.sigs[id];
                 if s.in_trait || s.trait_name != tr {

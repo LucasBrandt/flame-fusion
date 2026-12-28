@@ -2493,6 +2493,13 @@ impl Gen {
                 let a = self.rv(&args[0]);
                 let b = self.rv(&args[1]);
                 let f = if name.ends_with("_ne") { "assert_ne" } else { "assert_eq" };
+                let b = match self.cx.calls.get(&e.id).cloned() {
+                    Some(c) => {
+                        let c = self.cx.close(&c);
+                        format!("{}, ->(x, y) {{ {} }}", b, self.call_sig(&c, "x", &vec!["y".to_string()], &con("bool")))
+                    }
+                    None => b,
+                };
                 if args.len() > 2 {
                     return format!("Rust.{}({}, {}) {}", f, a, b, self.message(&args[2]));
                 }

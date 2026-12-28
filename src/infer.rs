@@ -139,6 +139,7 @@ pub struct Cx {
     kinds: Vec<char>,
     locals: Vec<Local>,
     pending: Vec<Pending>,
+    bounded: Vec<(Ty, String)>, // what was passed for a type parameter, and a trait it needs
     pub given: HashMap<String, Vec<Ty>>, // the current function's bounds: see select.rs
     pub with_assoc: HashMap<String, Vec<ImplInfo>>, // impls by the associated types they set
     pub const_res: HashMap<usize, (ConstAt, Ty)>,
@@ -199,6 +200,24 @@ pub fn con_name(t: &Ty) -> String {
 }
 
 // The key methods are filed under. `impl Add for &V` and `impl Add for V` are different places.
+// Where impls for `T`, `&T` and so on may be found for this type, besides its own key.
+pub fn blanket_keys(t: &Ty) -> Vec<String> {
+    let mut out = match t {
+        Ty::Tag(_, t) => return blanket_keys(t),
+        Ty::Ref(x) => blanket_keys(x).into_iter().map(|k| format!("&{}", k)).collect(),
+        Ty::RefMut(x) => blanket_keys(x).into_iter().map(|k| format!("&mut {}", k)).collect(),
+        _ => Vec::new(),
+    };
+    out.push("*".to_string());
+    out
+}
+
+pub fn keys_of(t: &Ty) -> Vec<String> {
+    let mut out = vec![key_of(t)];
+    out.extend(blanket_keys(t));
+    out
+}
+
 pub fn key_of(t: &Ty) -> String {
     match t {
         Ty::Tag(_, t) => key_of(t),
@@ -1489,7 +1508,7 @@ impl Cx {
         if key.starts_with("dyn ") {
             return self.in_trait(&key[4..], name);
         }
-        for id in self.under("*", name) {
+        for id in blanket_keys(&t).iter().flat_map(|k| self.under(k, name)) {
             let s = &self.sigs[id];
             let mut map = HashMap::new();
             if self.matches(&s.self_ty, &t, &mut map) && self.bounds_hold(&s.bounds, &map) {
@@ -1604,7 +1623,7 @@ impl Cx {
     // Like lookup, but keeps every candidate: impls first, then trait defaults.
     fn lookup_all(&self, t: &Ty, name: &str) -> Vec<usize> {
         let mut out = Vec::new();
-        for key in [key_of(t), "*".to_string()] {
+        for key in keys_of(t) {
             for id in self.under(&key, name) {
                 let s = &self.sigs[id];
                 let mut map = HashMap::new();
@@ -1904,6 +1923,9 @@ impl Cx {
                         self.pending.push(Pending::Assoc(of, "=Idx".to_string(), None, item));
                     }
                     Ty::Con(tr, args) => {
+                        if self.traits.contains_key(tr) {
+                            self.bounded.push((of.clone(), tr.clone()));
+                        }
                         for a in args {
                             if is_binding(a) {
                                 if let Ty::Con(n, inner) = a {
@@ -1937,6 +1959,7 @@ impl Cx {
         self.bind = Vec::new();
         self.kinds = Vec::new();
         self.pending = Vec::new();
+        self.bounded = Vec::new();
         self.want = None;
         self.expect = HashMap::new();
         self.res = HashMap::new();
@@ -2049,8 +2072,54 @@ impl Cx {
         self.settle();
     }
 
+    // Whether some number in here could still be of any width.
+    fn has_literal(&self, t: &Ty) -> bool {
+        match self.shallow(t) {
+            Ty::Var(v) => self.kinds[v] != 'a',
+            Ty::Con(_, args) => args.iter().any(|a| self.has_literal(a)),
+            Ty::Ref(x) | Ty::RefMut(x) => self.has_literal(&x),
+            _ => false,
+        }
+    }
+
+    // `connect(("localhost", 80))`: the 80 is a u16, because only that has an impl.
+    fn pin_literal(&mut self, of: &Ty, tr: &str) {
+        let mut found = None;
+        for i in self.impls.get(tr).unwrap_or(&Vec::new()) {
+            let mut map = HashMap::new();
+            if self.matches(&i.self_ty, of, &mut map) && self.bounds_hold(&i.bounds, &map) {
+                if found.is_some() {
+                    return;
+                }
+                found = Some((i.self_ty.clone(), i.bounds.clone()));
+            }
+        }
+        if let Some((pattern, bounds)) = found {
+            let mut map = HashMap::new();
+            for g in &bounds {
+                let v = self.fresh();
+                map.insert(g.name.clone(), v);
+            }
+            self.unify(&subst(&pattern, &map), of);
+            for g in &bounds {
+                for b in &g.bounds {
+                    if let Ty::Con(n, _) = b {
+                        if self.traits.contains_key(n) && self.has_literal(&map[&g.name]) {
+                            self.pin_literal(&map[&g.name].clone(), n);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // Sums whose type nobody pinned down add up to their own item type.
     fn settle(&mut self) {
+        for (of, tr) in std::mem::take(&mut self.bounded) {
+            if self.has_literal(&of) {
+                self.pin_literal(&of, &tr);
+            }
+        }
         for p in std::mem::take(&mut self.pending) {
             match p {
                 Pending::Same(a, b) | Pending::AsRef(a, b) => self.unify(&a, &strip(&b)),
@@ -2775,7 +2844,11 @@ impl Cx {
                         Ty::Con("Result".to_string(), vec![unit(), con(if io { "io::Error" } else { "FmtError" })])
                     }
                     "assert_eq" | "assert_ne" | "debug_assert_eq" | "debug_assert_ne" => {
-                        self.unify(&tys[0], &tys[1]);
+                        if let Some(c) = self.foreign_cmp(&tys[0], &tys[1], "eq") {
+                            self.calls.insert(e.id, c);
+                        } else {
+                            self.unify(&tys[0], &tys[1]);
+                        }
                         unit()
                     }
                     "panic" | "unreachable" | "todo" | "unimplemented" => self.fresh(),
@@ -2783,6 +2856,18 @@ impl Cx {
                 }
             }
         }
+    }
+
+    // Only a comparison with another type goes through its own method; `Self == Self` is `==`.
+    fn foreign_cmp(&mut self, a: &Ty, b: &Ty, name: &str) -> Option<Callee> {
+        let a = self.shallow(&strip(&self.shallow(a)));
+        let b = self.shallow(&strip(&self.shallow(b)));
+        if con_name(&a) == con_name(&b) || !self.known(&a) || !self.known(&b) {
+            return None;
+        }
+        let ids: Vec<usize> = self.lookup(&a, name).into_iter().filter(|i| self.sigs[*i].user).collect();
+        let id = ids.into_iter().find(|i| self.matches(&strip(&self.sigs[*i].params[0]), &b, &mut HashMap::new()))?;
+        Some(self.inst(id, Some(a), &Vec::new()).callee)
     }
 
     fn unary(&mut self, e: &Expr, op: &str, inner: &Expr) -> Ty {
@@ -2962,14 +3047,8 @@ impl Cx {
         let sb = self.shallow(&strip(&rb));
         if ["==", "!=", "<", ">", "<=", ">="].contains(&op) {
             let cmp = if op == "==" || op == "!=" { "eq" } else { "partial_cmp" };
-            let ids: Vec<usize> = self.lookup(&sa, cmp).into_iter().filter(|i| self.sigs[*i].user).collect();
-            // Only a comparison with another type goes through its own method; `Self == Self` is `==`.
-            let other = con_name(&sa) != con_name(&sb) && self.known(&sa) && self.known(&sb);
-            let ids: Vec<usize> = ids.into_iter().filter(|i| other && self.matches(&strip(&self.sigs[*i].params[0]), &sb, &mut HashMap::new())).collect();
-            if !ids.is_empty() {
-                let id = ids[0];
-                let i = self.inst(id, Some(sa.clone()), &Vec::new());
-                self.calls.insert(e.id, i.callee);
+            if let Some(c) = self.foreign_cmp(&ta, &tb, cmp) {
+                self.calls.insert(e.id, c);
                 return con("bool");
             }
             if con_name(&sa) == con_name(&sb) || !self.known(&sa) || !self.known(&sb) || con_name(&sa) == "_" || con_name(&sb) == "_" {

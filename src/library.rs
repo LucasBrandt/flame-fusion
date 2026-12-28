@@ -12,6 +12,7 @@ const FILES: &[(&str, &str)] = &[
     ("fmt", include_str!("std/fmt.rs")),
     ("fs", include_str!("std/fs.rs")),
     ("io", include_str!("std/io.rs")),
+    ("net", include_str!("std/net.rs")),
     ("os", include_str!("std/os.rs")),
     ("path", include_str!("std/path.rs")),
     ("process", include_str!("std/process.rs")),
@@ -36,7 +37,7 @@ pub fn native(name: &str) -> &str {
 
 // Small Copy types that never change in place, so that copying one costs nothing.
 pub fn is_plain(name: &str) -> bool {
-    ["std::Duration", "std::Instant", "std::SystemTime"].contains(&name)
+    ["std::Duration", "std::Instant", "std::SystemTime", "std::Ipv4Addr", "std::Ipv6Addr"].contains(&name)
 }
 
 // Types of std's with a destructor, and what a program has to mention to get one. A program that
@@ -44,6 +45,9 @@ pub fn is_plain(name: &str) -> bool {
 pub fn makers(name: &str) -> &[&str] {
     match name {
         "std::File" => &["std::File", "std::OpenOptions"],
+        "std::TcpStream" => &["std::TcpStream", "std::TcpListener"],
+        "std::TcpListener" => &["std::TcpListener"],
+        "std::UdpSocket" => &["std::UdpSocket"],
         "std::OwnedFd" => &["std::OwnedFd"],
         "std::BufWriter" => &["std::BufWriter", "std::LineWriter"],
         "std::ChildStdin" | "std::ChildStdout" | "std::ChildStderr" => &["std::Command"],

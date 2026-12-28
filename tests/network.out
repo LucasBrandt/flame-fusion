@@ -1,0 +1,46 @@
+127.0.0.1 true
+"echo a\necho b\n"
+echo one
+true
+0
+3
+Connection refused (os error 61) ConnectionRefused
+true Resource temporarily unavailable (os error 35)
+Some(20ms) Err(WouldBlock)
+cannot set a 0 duration timeout
+true None
+AddrInUse
+5
+5 [104, 101, 108, 108, 111] true
+1
+[121, 101]
+"invalid socket address" "invalid port value"
+"could not resolve to any addresses"
+::1 ::1 [::1]:80
+1.2.3.4 -> 1.2.3.4 false true
+01.2.3.4: invalid IP address syntax
+1.2.3: invalid IP address syntax
+:: -> :: false false
+1::2 -> 1::2 false false
+fe80::1:2:3 -> fe80::1:2:3 false false
+::ffff:1.2.3.4 -> ::ffff:1.2.3.4 false false
+1:2:3:4:5:6:7:8 -> 1:2:3:4:5:6:7:8 false false
+1:2:3:4:5:6:7:: -> 1:2:3:4:5:6:7:0 false false
+g::: invalid IP address syntax
+1.2.3.4.5: invalid IP address syntax
+256.1.1.1: invalid IP address syntax
+::1.2.3.4 -> ::102:304 false false
+1:0:0:2:0:0:0:3 -> 1:0:0:2::3 false false
+1.2.3.4:80 Ok(1.2.3.4:80)
+[::1]:80 Ok([::1]:80)
+[fe80::1%5]:1 Ok([fe80::1%5]:1)
+1.2.3.4 Err(AddrParseError(Socket))
+1.2.3.4: Err(AddrParseError(Socket))
+1.2.3.4:65536 Err(AddrParseError(Socket))
+[::1] Err(AddrParseError(Socket))
+x:1 Err(AddrParseError(Socket))
+[             1.2.3.4] [[::1]:80            ] [        ::1         ]
+[::]:81 10.0.0.1:81 Greater
+[1.2.3.4, 9.0.0.1, 127.0.0.1] 16909060
+192.168.7.0 128.255.255.254
+true

@@ -1,4 +1,4 @@
-# 2726 of 3270 pass, 512 rejected, 32 wrong
+# 2810 of 3270 pass, 429 rejected, 31 wrong
 alloc/src/boxed.rs:522 reject: error: cannot find `Box::new_in`, or Verneuil has not learned it yet
 alloc/src/boxed.rs:755 reject: error: cannot find `Box::take`, or Verneuil has not learned it yet
 alloc/src/boxed.rs:788 reject: error: cannot find `Box::map`, or Verneuil has not learned it yet
@@ -13,9 +13,9 @@ alloc/src/boxed.rs:1786 reject: error: cannot find `Box::new_in`, or Verneuil ha
 alloc/src/boxed.rs:1795 reject: error: cannot find `Box::new_in`, or Verneuil has not learned it yet
 alloc/src/boxed.rs:1852 reject: error: cannot find `Box::new_in`, or Verneuil has not learned it yet
 alloc/src/boxed.rs:1861 reject: error: cannot find `Box::new_in`, or Verneuil has not learned it yet
-alloc/src/boxed.rs:2050 wrong: exit 1: /alloc_boxed.rs_2050.rb:4766:in 'Object#main': undefined method 'v' for an instance of Integer (NoMethodError) | from /alloc_boxed.r
+alloc/src/boxed.rs:2050 wrong: exit 1: /alloc_boxed.rs_2050.rb:4767:in 'Object#main': undefined method 'v' for an instance of Integer (NoMethodError) | from /alloc_boxed.r
 alloc/src/boxed.rs:2222 wrong: exit 101: thread 'main' panicked: | assertion `left != right` failed | left: 5 | right: 5
-alloc/src/boxed.rs:2247 wrong: exit 1: /alloc_boxed.rs_2247.rb:4769:in 'Object#main': undefined method 'v' for an instance of Integer (NoMethodError) | from /alloc_boxed.r
+alloc/src/boxed.rs:2247 wrong: exit 1: /alloc_boxed.rs_2247.rb:4770:in 'Object#main': undefined method 'v' for an instance of Integer (NoMethodError) | from /alloc_boxed.r
 alloc/src/boxed/convert.rs:205 wrong: exit 101: thread 'main' panicked: | assertion `left == right` failed | left: [104, 101, 108, 108, 111] | right: "hello"
 alloc/src/collections/binary_heap/mod.rs:631 reject: error: no method `peek_mut` on `BinaryHeap<()>`, or Verneuil has not learned it yet
 alloc/src/collections/binary_heap/mod.rs:1090 wrong: stdout differs
@@ -30,12 +30,12 @@ alloc/src/collections/binary_heap/mod.rs:1354 reject: error: no method `as_slice
 alloc/src/collections/binary_heap/mod.rs:1406 wrong: stdout differs
 alloc/src/collections/binary_heap/mod.rs:1983 reject: error: no conversion from `Array<i32, 4>` to `BinaryHeap<i32>`
 alloc/src/collections/binary_heap/mod.rs:2028 wrong: stdout differs
-alloc/src/collections/btree/map.rs:1620 reject: COMPILER PANIC thread 'main' (22567277) panicked at src/codegen.rs:3909:37:
+alloc/src/collections/btree/map.rs:1620 reject: COMPILER PANIC thread 'main' (22636139) panicked at src/codegen.rs:3916:37:
  index out of bounds: the len is 1 but the index is 1
 alloc/src/collections/btree/map/entry.rs:327 reject: error: no method `insert_entry` on `Entry<&str, String>`, or Verneuil has not learned it yet
 alloc/src/collections/btree/map/entry.rs:435 reject: error: no method `insert_entry` on `VacantEntry<&str, u32>`, or Verneuil has not learned it yet
 alloc/src/collections/btree/set.rs:918 reject: error: no method `replace` on `BTreeSet<Vec<i32>>`, or Verneuil has not learned it yet
-alloc/src/collections/btree/set.rs:1206 reject: COMPILER PANIC thread 'main' (22567988) panicked at src/codegen.rs:3653:33:
+alloc/src/collections/btree/set.rs:1206 reject: COMPILER PANIC thread 'main' (22636792) panicked at src/codegen.rs:3660:33:
  index out of bounds: the len is 1 but the index is 1
 alloc/src/collections/btree/set.rs:1499 reject: error: no conversion from `Array<i32, 4>` to `BTreeSet<i32>`
 alloc/src/collections/linked_list.rs:36 reject: error: cannot find `LinkedList::from`, or Verneuil has not learned it yet
@@ -175,9 +175,9 @@ core/src/alloc/mod.rs:62 reject: error: cannot find `System`, or Verneuil has no
 core/src/alloc/mod.rs:515 reject: error: cannot find `System`, or Verneuil has not learned it yet
 core/src/any.rs:27 reject: error: no method `type_id` on `&dyn Any`, or Verneuil has not learned it yet
 core/src/any.rs:127 reject: error: cannot find `TypeId::of`, or Verneuil has not learned it yet
-core/src/any.rs:245 wrong: exit 1: /core_any.rs_245.rb:4765:in 'Object#modify_if_u32': undefined method 'v=' for an instance of Integer (NoMethodError) | from /core_an
-core/src/any.rs:388 wrong: exit 1: /core_any.rs_388.rb:4765:in 'Object#modify_if_u32': undefined method 'v=' for an instance of Integer (NoMethodError) | from /core_an
-core/src/any.rs:522 wrong: exit 1: /core_any.rs_522.rb:4765:in 'Object#modify_if_u32': undefined method 'v=' for an instance of Integer (NoMethodError) | from /core_an
+core/src/any.rs:245 wrong: exit 1: /core_any.rs_245.rb:4766:in 'Object#modify_if_u32': undefined method 'v=' for an instance of Integer (NoMethodError) | from /core_an
+core/src/any.rs:388 wrong: exit 1: /core_any.rs_388.rb:4766:in 'Object#modify_if_u32': undefined method 'v=' for an instance of Integer (NoMethodError) | from /core_an
+core/src/any.rs:522 wrong: exit 1: /core_any.rs_522.rb:4766:in 'Object#modify_if_u32': undefined method 'v=' for an instance of Integer (NoMethodError) | from /core_an
 core/src/any.rs:672 reject: error: cannot find `TypeId::of`, or Verneuil has not learned it yet
 core/src/any.rs:755 reject: error: cannot find `TypeId::of`, or Verneuil has not learned it yet
 core/src/any.rs:897 wrong: exit 101: thread 'main' panicked: | assertion `left == right` failed | left: "any" | right: "core::option::Option<alloc::string::String>"
@@ -227,7 +227,6 @@ core/src/ffi/c_str.rs:629 reject: error: no method `to_str` on `&str`, or Verneu
 core/src/ffi/c_str.rs:652 reject: error: no method `display` on `&str`, or Verneuil has not learned it yet
 core/src/ffi/c_str.rs:870 reject: error: no method `display` on `&str`, or Verneuil has not learned it yet
 core/src/ffi/va_list.rs:187 reject: error: expected identifier, found `...`
-core/src/fmt/mod.rs:2460 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
 core/src/fmt/num.rs:776 reject: error: cannot find `NumBuffer::new`, or Verneuil has not learned it yet
 core/src/fmt/num.rs:814 reject: error: cannot find `NumBuffer::new`, or Verneuil has not learned it yet
 core/src/fmt/num_buffer.rs:53 reject: error: cannot find `NumBuffer::new`, or Verneuil has not learned it yet
@@ -259,86 +258,6 @@ core/src/mem/mod.rs:453 reject: error: cannot find `mem::size_of_val_raw`, or Ve
 core/src/mem/mod.rs:626 reject: error: cannot find `mem::align_of_val_raw`, or Verneuil has not learned it yet
 core/src/mem/mod.rs:1683 reject: error: the size of `dyn Debug` depends on internals of rustc that Verneuil does not model
 core/src/mem/mod.rs:1831 reject: error: cannot find `conjure_zst`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:15 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:60 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:157 reject: error: cannot find `Ipv6Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:291 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:344 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:393 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:470 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:491 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:510 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:563 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:580 reject: error: cannot find `Ipv4Addr::BITS`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:598 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:605 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:627 reject: error: cannot find `Ipv4Addr::from_bits`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:645 reject: error: cannot find `Ipv4Addr::LOCALHOST`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:660 reject: error: cannot find `Ipv4Addr::UNSPECIFIED`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:674 reject: error: cannot find `Ipv4Addr::BROADCAST`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:687 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:705 reject: error: cannot find `Ipv4Addr::from_octets`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:747 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:769 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:795 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:827 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:1030 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:1053 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:1079 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:1107 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:1134 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:1175 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:1198 reject: error: cannot find `Ipv6Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:1332 reject: error: cannot find `Ipv4Addr::from`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:1351 reject: error: cannot find `IpAddr::from`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:1370 reject: error: cannot find `Ipv6Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:1401 reject: error: cannot find `Ipv6Addr::BITS`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:1419 reject: error: cannot find `Ipv6Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:1429 reject: error: cannot find `Ipv6Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:1459 reject: error: cannot find `Ipv6Addr::from_bits`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:1485 reject: error: cannot find `Ipv6Addr::LOCALHOST`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:1502 reject: error: cannot find `Ipv6Addr::UNSPECIFIED`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:1517 reject: error: cannot find `Ipv6Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:1548 reject: error: cannot find `Ipv6Addr::from_segments`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:1580 reject: error: cannot find `Ipv6Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:1604 reject: error: cannot find `Ipv6Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:1732 reject: error: cannot find `Ipv6Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:1802 reject: error: cannot find `Ipv6Addr::LOCALHOST`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:1968 reject: error: cannot find `Ipv6Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:2018 reject: error: cannot find `Ipv6Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:2059 reject: error: cannot find `Ipv6Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:2088 reject: error: cannot find `Ipv6Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:2108 reject: error: cannot find `Ipv6Addr::new`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:2126 reject: error: cannot find `Ipv6Addr::from_octets`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:2341 reject: error: cannot find `Ipv6Addr::from`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:2369 reject: error: cannot find `Ipv6Addr::from`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:2398 reject: error: cannot find `IpAddr::from`, or Verneuil has not learned it yet
-core/src/net/ip_addr.rs:2426 reject: error: cannot find `IpAddr::from`, or Verneuil has not learned it yet
-core/src/net/parser.rs:479 wrong: exit 101: thread 'main' panicked: | `parse` should succeed: ParseIntError { kind: InvalidDigit }
-core/src/net/socket_addr.rs:22 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/socket_addr.rs:70 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/socket_addr.rs:132 reject: error: cannot find `Ipv6Addr::new`, or Verneuil has not learned it yet
-core/src/net/socket_addr.rs:161 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/socket_addr.rs:183 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/socket_addr.rs:204 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/socket_addr.rs:227 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/socket_addr.rs:248 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/socket_addr.rs:273 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/socket_addr.rs:296 reject: error: cannot find `Ipv6Addr::new`, or Verneuil has not learned it yet
-core/src/net/socket_addr.rs:367 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/socket_addr.rs:384 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/socket_addr.rs:402 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/socket_addr.rs:420 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/socket_addr.rs:438 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/net/socket_addr.rs:465 reject: error: cannot find `Ipv6Addr::new`, or Verneuil has not learned it yet
-core/src/net/socket_addr.rs:482 reject: error: cannot find `Ipv6Addr::new`, or Verneuil has not learned it yet
-core/src/net/socket_addr.rs:500 reject: error: cannot find `Ipv6Addr::new`, or Verneuil has not learned it yet
-core/src/net/socket_addr.rs:518 reject: error: cannot find `Ipv6Addr::new`, or Verneuil has not learned it yet
-core/src/net/socket_addr.rs:536 reject: error: cannot find `Ipv6Addr::new`, or Verneuil has not learned it yet
-core/src/net/socket_addr.rs:564 reject: error: cannot find `Ipv6Addr::new`, or Verneuil has not learned it yet
-core/src/net/socket_addr.rs:584 reject: error: cannot find `Ipv6Addr::new`, or Verneuil has not learned it yet
-core/src/net/socket_addr.rs:607 reject: error: cannot find `Ipv6Addr::new`, or Verneuil has not learned it yet
-core/src/net/socket_addr.rs:627 reject: error: cannot find `Ipv6Addr::new`, or Verneuil has not learned it yet
 core/src/num/saturating.rs:26 reject: error: cannot find `Saturating`, or Verneuil has not learned it yet
 core/src/num/saturating.rs:665 reject: error: cannot find `Saturating`, or Verneuil has not learned it yet
 core/src/num/saturating.rs:691 reject: error: cannot find `Saturating`, or Verneuil has not learned it yet
@@ -365,7 +284,7 @@ core/src/primitive_docs.rs:1110 reject: error: no conversion from `Array<u32, 3>
 core/src/ptr/const_ptr.rs:59 reject: error: no method `try_cast_aligned` on `*mut u64`, or Verneuil has not learned it yet
 core/src/ptr/const_ptr.rs:1407 reject: error: no method `cast_slice` on `*mut i32`, or Verneuil has not learned it yet
 core/src/ptr/const_ptr.rs:1417 reject: error: no method `cast_slice` on `*mut u8`, or Verneuil has not learned it yet
-core/src/ptr/mod.rs:2495 wrong: exit 1: /core_ptr_mod.rs_2495.rb:5703:in 'Rust.element': undefined method '>=' for an instance of Range (NoMethodError) | from /core_ptr_mod
+core/src/ptr/mod.rs:2495 wrong: exit 1: /core_ptr_mod.rs_2495.rb:5704:in 'Rust.element': undefined method '>=' for an instance of Range (NoMethodError) | from /core_ptr_mod
 core/src/ptr/mod.rs:2548 reject: error: cannot find `assert_unchecked`, or Verneuil has not learned it yet
 core/src/ptr/mod.rs:2594 reject: error: cannot hash `*mut i32`
 core/src/ptr/mut_ptr.rs:42 reject: error: no method `try_cast_aligned` on `*mut u64`, or Verneuil has not learned it yet
@@ -479,9 +398,6 @@ std/src/collections/hash/set.rs:1682 wrong: stdout differs
 std/src/env.rs:582 reject: error: no method `as_encoded_bytes` on `&std::Path`, or Verneuil has not learned it yet
 std/src/env.rs:600 reject: error: no method `as_encoded_bytes` on `&std::Path`, or Verneuil has not learned it yet
 std/src/env.rs:613 reject: error: no method `as_encoded_bytes` on `&std::Path`, or Verneuil has not learned it yet
-std/src/net/socket_addr.rs:61 reject: error: cannot find `SocketAddr::from`, or Verneuil has not learned it yet
-std/src/net/socket_addr.rs:87 reject: error: cannot find `SocketAddr::from`, or Verneuil has not learned it yet
-std/src/net/socket_addr.rs:104 reject: error: no method `to_socket_addrs` on `&str`, or Verneuil has not learned it yet
 std/src/panic.rs:29 wrong: stdout differs
 std/src/panic.rs:77 reject: error: cannot infer the receiver type of `.payload()`; add an annotation
 std/src/panic.rs:112 reject: error: cannot infer the receiver type of `.payload_as_str()`; add an annotation

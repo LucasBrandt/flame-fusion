@@ -556,6 +556,7 @@ impl Gen {
             id = format!("{}|{}", key, show(t));
             name = format!("{}_{}", label(&show(t)).to_uppercase(), &key[at..]);
             if self.cx.is_user(&plain) {
+                self.class_ref(t);
                 let args = label(&args_of(t)).to_uppercase();
                 name = format!("{}::{}{}{}", type_name(&plain), &key[at..], if args.is_empty() { "" } else { "_" }, args);
             }
@@ -660,7 +661,7 @@ impl Gen {
 
     fn class_name(&self, u: &TypeUse) -> String {
         if self.split.contains(&u.canon) {
-            return format!("{}_{}", type_name(&u.canon), label(&u.args).to_uppercase());
+            return format!("{}_{}", type_name(&u.canon), label(&u.args.replace("&mut ", "mut ").replace("&", "ref ")).to_uppercase());
         }
         type_name(&u.canon)
     }

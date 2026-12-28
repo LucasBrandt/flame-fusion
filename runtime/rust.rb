@@ -3987,13 +3987,14 @@ module Rust
       raise Panic, block_given? ? yield : "assertion failed" unless ok
     end
 
-    def assert_eq(a, b)
-      return if eq(a, b)
+    # `same` is there for two types that only their own code can compare.
+    def assert_eq(a, b, same = nil)
+      return if same ? same.(a, b) : eq(a, b)
       raise Panic, "assertion `left == right` failed#{": #{yield}" if block_given?}\n  left: #{debug(a)}\n right: #{debug(b)}"
     end
 
-    def assert_ne(a, b)
-      return if a != b
+    def assert_ne(a, b, same = nil)
+      return if same ? !same.(a, b) : a != b
       raise Panic, "assertion `left != right` failed#{": #{yield}" if block_given?}\n  left: #{debug(a)}\n right: #{debug(b)}"
     end
   end

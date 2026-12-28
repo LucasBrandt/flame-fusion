@@ -232,6 +232,105 @@ module Rust
       try { Tuple[*[a, b].map { |io| ::Thread.new { io.some? ? io.unwrap.read.bytes : [] } }.map(&:value)] }
     end
 
+    # ---- sockets ----
+
+    def socket(ip, port, type)
+      require "socket"
+      addr = Addrinfo.new(["AF_INET", port, ip, ip].tap { |a| a[0] = "AF_INET6" if ip.include?(":") }, nil, type)
+      [::Socket.new(addr.pfamily, type), addr]
+    end
+
+    def opened(ip, port, type)
+      sock, addr = socket(ip, port, type)
+      yield sock, addr
+      sock.binmode
+      sock
+    rescue SystemCallError
+      sock&.close
+      raise
+    end
+
+    def numbers(addr)
+      ip, scope = addr.ip_address.split("%")
+      Tuple[+ip, addr.ip_port, scope ? ::Socket.getifaddrs.find { |i| i.name == scope }&.ifindex.to_i : 0]
+    end
+
+    def lookup(host)
+      require "socket"
+      Ok[Addrinfo.getaddrinfo(host, nil, nil, :STREAM).map { |a| +a.ip_address }]
+    rescue SocketError => e
+      Err[+e.message.sub(/\Agetaddrinfo[^:]*: /, "")]
+    end
+
+    # -2 is a connection that took too long.
+    def connect(ip, port, limit)
+      try do
+        opened(ip, port, :STREAM) do |sock, addr|
+          next sock.connect(addr) if limit.none?
+          begin
+            sock.connect_nonblock(addr)
+          rescue Errno::EINPROGRESS
+            unless sock.wait_writable(Rational(limit.unwrap, 1_000_000_000))
+              sock.close
+              return Err[-2]
+            end
+            code = sock.getsockopt(:SOCKET, :ERROR).int
+            raise SystemCallError.new(nil, code) unless code == 0
+          end
+        end
+      end
+    end
+
+    def listen(ip, port)
+      try do
+        opened(ip, port, :STREAM) do |sock, addr|
+          sock.setsockopt(:SOCKET, :REUSEADDR, true)
+          sock.bind(addr)
+          sock.listen(128)
+        end
+      end
+    end
+
+    def accept(sock)
+      try do
+        io, addr = sock.instance_variable_get(:@nonblocking) ? sock.accept_nonblock : sock.accept
+        io.binmode
+        Tuple[io, numbers(addr)]
+      end
+    end
+
+    def udp(ip, port) = try { opened(ip, port, :DGRAM) { |sock, addr| sock.bind(addr) } }
+    def udp_connect(sock, ip, port) = try { sock.connect(::Socket.sockaddr_in(port, ip)); nil }
+    def send_to(sock, bytes, ip, port) = try { patiently(sock, :write) { sock.send(bytes.to_a.pack("C*"), 0, ::Socket.sockaddr_in(port, ip)) } }
+
+    def receive(sock, n, peek)
+      try do
+        flags = peek ? ::Socket::MSG_PEEK : 0
+        data, from = patiently(sock, :read) { sock.instance_variable_get(:@nonblocking) ? sock.recvfrom_nonblock(n, flags) : sock.recvfrom(n, flags) }
+        Tuple[data.to_s.bytes, from&.ip? ? numbers(from) : Tuple[+"0.0.0.0", 0, 0]]
+      end
+    end
+
+    def socket_name(sock, peer) = try { numbers(peer ? sock.remote_address : sock.local_address) }
+    def shutdown(sock, how) = try { sock.shutdown({ "read" => :RD, "write" => :WR, "both" => :RDWR }[how]); nil }
+
+    def set_timeout(io, which, ns) = (io.instance_variable_set(which == "read" ? :@read_timeout : :@write_timeout, ns.unwrap_or(nil)); nil)
+    def timeout(io, which) = (ns = io.instance_variable_get(which == "read" ? :@read_timeout : :@write_timeout)) ? Some[ns] : None
+
+    def set_nonblocking(io, on)
+      require "io/nonblock"
+      try do
+        io.nonblock = on
+        io.instance_variable_set(:@nonblocking, on)
+        nil
+      end
+    end
+
+    OPTIONS = { "broadcast" => %i[SOCKET BROADCAST], "error" => %i[SOCKET ERROR], "nodelay" => %i[TCP NODELAY] }.freeze
+    def option(sock, name) = OPTIONS[name] || (sock.local_address.ipv6? ? %i[IPV6 UNICAST_HOPS] : %i[IP TTL])
+    def sockopt(sock, name) = try { sock.getsockopt(*option(sock, name)).int }
+    def set_sockopt(sock, name, value) = try { sock.setsockopt(*option(sock, name), value); nil }
+
     # ---- files ----
 
     def read_file(path) = try { File.binread(path.s).bytes }
@@ -255,12 +354,17 @@ module Rust
 
     # Ruby likes its pipes and sockets non-blocking; Rust's only are if the program says so.
     def patiently(io, how)
+      raise Errno::EAGAIN if io.instance_variable_get(how == :read ? :@read_timeout : :@write_timeout) && !ready(io, how)
       yield
     rescue Errno::EAGAIN
-      raise if io.instance_variable_get(:@nonblocking)
-      limit = io.instance_variable_get(how == :read ? :@read_timeout : :@write_timeout)
-      raise unless how == :read ? io.wait_readable(limit) : io.wait_writable(limit)
+      raise if io.instance_variable_get(:@nonblocking) || !ready(io, how)
       retry
+    end
+
+    def ready(io, how)
+      ns = io.instance_variable_get(how == :read ? :@read_timeout : :@write_timeout)
+      limit = ns && Rational(ns, 1_000_000_000)
+      how == :read ? io.wait_readable(limit) : io.wait_writable(limit)
     end
 
     def read(io, n)
