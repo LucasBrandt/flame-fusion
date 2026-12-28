@@ -1,0 +1,21 @@
+drop w
+drop e
+eaten
+drop r
+drop g1
+drop g2
+in
+drop h
+drop deep
+1 9
+3 3
+W([5, 2]) W([1, 2])
+4 6
+2 3
+7 7
+W(W([5, 2])) W(W([5, 2]))
+L(W(1)) L(W(1))
+W(D("moved"))
+drop moved
+drop v
+0

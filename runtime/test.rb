@@ -47,7 +47,7 @@ module Rust
       end.value
       return "not compiled: #{failure.message}" if failure.is_a?(NotCompiled)
       # Not a panic of the program: `should_panic` must not be satisfied by it.
-      return seen.string if failure.is_a?(::NotImplementedError)
+      return "#{seen.string}error: #{failure.message}" if failure.is_a?(::NotImplementedError)
       if t.panics
         return "note: test did not panic as expected" unless failure
         text = failure.is_a?(::Exception) ? Rust.panic_message(failure) : ""

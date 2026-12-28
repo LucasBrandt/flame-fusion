@@ -912,7 +912,8 @@ module Rust
     alias offset add
     alias byte_add move
     def byte_sub(n) = move(-n)
-    def wrapping(n) = @mem ? move(n) : Ptr.new(nil, (@at + n) % 2**64, @type, @extra)
+    # Once around the address space is no distance at all: tagged pointers come back that way.
+    def wrapping(n) = Ptr.new(@mem, @mem ? (@at + n + 2**63) % 2**64 - 2**63 : (@at + n) % 2**64, @type, @extra)
     def wrapping_add(n) = wrapping(n * unit)
     def wrapping_sub(n) = wrapping(-n * unit)
     def +(n) = add(n)

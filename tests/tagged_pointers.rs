@@ -1,0 +1,4 @@
+use std::ptr::NonNull;
+fn tag(o: *mut u8) -> NonNull<u8> { let m = (o as usize | 1).rotate_right(1); let d = m.wrapping_sub(o as usize); let m = o.wrapping_add(d); unsafe { NonNull::new_unchecked(m) } }
+fn untag(m: NonNull<u8>) -> *mut u8 { let m = m.as_ptr(); let o = (m as usize) << 1; let d = o.wrapping_sub(m as usize); m.wrapping_add(d) }
+fn main() { let mut v: Vec<u16> = vec![0x4241, 0x4443, 0x4645]; let p = v.as_mut_ptr() as *mut u8; let t = tag(p); let u = untag(t); println!("{} {}", p == u, unsafe { *u.add(2) }); let e = unsafe { NonNull::new_unchecked(!0 as *mut u8) }; println!("{} {} {}", t == e, t == tag(p), t.as_ptr() as usize >> 63); println!("{:?}", unsafe { std::slice::from_raw_parts(u, 6) }); println!("{}", (p as usize) % 2); let q = p.wrapping_sub(1); println!("{} {}", q == p, q.wrapping_add(1) == p); println!("{}", q as usize == p as usize - 1); }

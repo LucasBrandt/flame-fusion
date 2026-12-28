@@ -1368,11 +1368,35 @@ impl Cx {
                     "Array" | "MaybeUninit" | "ManuallyDrop" => self.is_copy(&args[0]),
                     "*ptr" | "NonNull" | "PhantomData" | "Layout" => true,
                     "Ordering" => true,
-                    _ => self.derives(n, "Copy") || (self.is_user(n) && self.impls.contains_key("Copy") && self.has_impl(t, "Copy")),
+                    // Derived, it asks the same of every type parameter: a `Full<Vec<i32>>` still has a list to drop.
+                    _ if self.derives(n, "Copy") => args.iter().all(|a| self.is_copy_arg(a)),
+                    _ => self.is_user(n) && self.impls.contains_key("Copy") && self.has_bounded_impl(t, "Copy"),
                 }
             }
             Ty::Var(v) => self.kinds[*v] != 'a',
             _ => false,
+        }
+    }
+
+    fn is_copy_arg(&self, t: &Ty) -> bool {
+        match self.shallow(t) {
+            Ty::Fn(_, _) => true, // a function; that a closure owns something is not in its type
+            Ty::Tag(_, x) => self.is_copy_arg(&x),
+            // The 3 of `Grid<T, 3>`
+            Ty::Con(n, a) if a.is_empty() && !n.starts_with(|c: char| c.is_alphabetic() || c == '(') => true,
+            Ty::Con(n, _) if n == "true" || n == "false" => true,
+            t => self.is_copy(&t),
+        }
+    }
+
+    // The same, and what the impl asks of its type parameters is true too.
+    fn has_bounded_impl(&self, t: &Ty, trait_name: &str) -> bool {
+        self.has_impl(t, trait_name) && {
+            let t = self.shallow(t);
+            self.impls[trait_name].iter().any(|i| {
+                let mut map = HashMap::new();
+                i.user && self.matches(&i.self_ty, &t, &mut map) && self.bounds_hold(&i.bounds, &map)
+            })
         }
     }
 
