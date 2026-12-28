@@ -5063,7 +5063,7 @@ impl Gen {
         if !user {
             match name.as_str() {
                 "into" => return self.convert(recv, from, ret, line),
-                "collect" => return format!("{}.{}", atom(recv), self.collector(ret, line)),
+                "collect" => return format!("{}.{}", atom(recv), self.collector(ret, &payload(from)[0], line)),
                 "sum" | "product" => return format!("{}.{}(:{})", atom(recv), name, con_name(ret)),
                 "parse" => return format!("{}.parse(:{})", atom(recv), con_name(&payload(ret)[0])),
                 "hash" => {
@@ -5908,7 +5908,7 @@ impl Gen {
         }
         let items: Vec<Ty> = payload(to).into_iter().take(if n.ends_with("Map") { 2 } else { 1 }).collect();
         let item = if items.len() == 2 { tuple(items) } else { items[0].clone() };
-        let how = self.collector(to, 0);
+        let how = self.collector(to, &unit(), 0);
         let all = self.owning(format!("{}.iter", atom(list)), &con1("Iter", item));
         Some(format!("{}.{}", all, how))
     }
@@ -6147,7 +6147,7 @@ impl Gen {
                     let class = self.class_ref(out);
                     return format!("{}.{}({})", class, self.name_ref(&c), r);
                 }
-                let how = self.collector(out, e.line);
+                let how = self.collector(out, &payload(&recv_ty)[0], e.line);
                 if let Some((long, short)) = &self.listed {
                     if how == "to_a" && long == r {
                         return short.clone();
@@ -6248,7 +6248,7 @@ impl Gen {
             "by_ref" if self.any_drop => return format!("{}.lend", atom(r)),
             "peekable" if !self.cx.is_copy(&payload(&recv_ty)[0]) => return format!("{}.peekable(true)", atom(r)),
             "partition" if con_name(&payload(out)[0]) != "Vec" => {
-                let into = self.how(&payload(out)[0], e.line);
+                let into = self.how(&payload(out)[0], &payload(&recv_ty)[0], e.line);
                 let call = self.with_block(&res.callee, r, args, out);
                 return call.replacen(".partition", &format!(".partition({})", into), 1);
             }
@@ -6340,7 +6340,8 @@ impl Gen {
             }
             "unzip" if sig.owner == "Iter" => {
                 let two = payload(out);
-                let (a, b) = (self.how(&two[0], e.line), self.how(&two[1], e.line));
+                let items = payload(&payload(&recv_ty)[0]);
+                let (a, b) = (self.how(&two[0], &items[0], e.line), self.how(&two[1], &items[1], e.line));
                 return format!("{}.unzip({}, {})", atom(r), a, b);
             }
             "as_ref" if sig.owner == "Any" => {
@@ -6448,7 +6449,7 @@ impl Gen {
         if !self.cx.in_rust(&con_name(t)) {
             return None;
         }
-        self.cx.callee(t, "from_iter", &vec![from.clone()])
+        self.cx.from_iter(t, from)
     }
 
     // Feeds a value to a Hasher the way #[derive(Hash)] would, call for call. `ht` is the hasher's type.
@@ -6595,15 +6596,25 @@ impl Gen {
     }
 
     // The collector as an argument for public_send: `:to_a`, or `[:unzip, :to_a, :to_set]`.
-    fn how(&mut self, t: &Ty, line: usize) -> String {
-        let s = self.collector(t, line);
+    // The same as something to pass along. `item` is what will be collected.
+    fn how(&mut self, t: &Ty, item: &Ty, line: usize) -> String {
+        let s = self.collector(t, item, line);
         match s.find('(') {
             Some(at) => format!("[:{}, {}]", &s[..at], &s[at + 1..s.len() - 1]),
             None => format!(":{}", s),
         }
     }
 
-    fn collector(&mut self, t: &Ty, line: usize) -> String {
+    // Only the likes of `Result<Tokens, E>` use from_iter for what is inside; unzip extends.
+    fn how_within(&mut self, t: &Ty, item: &Ty, line: usize) -> String {
+        if let Some(c) = self.from_iter(t, &con1("Iter", item.clone())) {
+            let class = self.class_ref(t);
+            return format!("->(all) {{ {}.{}(all) }}", class, self.name_ref(&c));
+        }
+        self.how(t, item, line)
+    }
+
+    fn collector(&mut self, t: &Ty, item: &Ty, line: usize) -> String {
         if let Ty::Con(n, args) = t {
             let s = match n.as_str() {
                 "Vec" | "VecDeque" | "BinaryHeap" | "Rc" | "BTreeSet" | "BTreeMap" if self.asks_capacity => {
@@ -6638,11 +6649,11 @@ impl Gen {
                 "Rc" => "to_rc",
                 "()" => "to_unit",
                 "tuple" => {
-                    let parts: Vec<String> = args.iter().map(|a| self.how(a, line)).collect();
+                    let parts: Vec<String> = args.iter().zip(payload(item)).map(|(a, x)| self.how(a, &x, line)).collect();
                     return format!("unzip({})", parts.join(", "));
                 }
-                "Result" => return format!("try_collect(Ok, {})", self.how(&args[0], line)),
-                "Option" => return format!("try_collect(Some, {})", self.how(&args[0], line)),
+                "Result" => return format!("try_collect(Ok, {})", self.how_within(&args[0], &payload(item)[0], line)),
+                "Option" => return format!("try_collect(Some, {})", self.how_within(&args[0], &payload(item)[0], line)),
                 _ => die(line, &format!("cannot collect into `{}`", show(t))),
             };
             return s.to_string();

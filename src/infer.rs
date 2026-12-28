@@ -1883,7 +1883,8 @@ impl Cx {
     fn solve(&mut self, p: Pending) {
         match &p {
             Pending::Collect(target, item) => {
-                if self.known(target) {
+                // An impl of the program's own is found by the items.
+                if self.known(target) && (self.known(item) || !self.is_user(&con_name(&self.shallow(target)))) {
                     let t = self.shallow(target);
                     self.solve_collect(&t, item);
                     return;
@@ -2071,8 +2072,17 @@ impl Cx {
                         self.pending.push(Pending::Collect(a.clone(), p));
                     }
                 }
+                _ if self.is_user(n) => {
+                    let found = self.collectors(target, item);
+                    if found.len() == 1 {
+                        let s = self.sigs[found[0]].clone();
+                        let map: HashMap<String, Ty> = s.generics.iter().map(|g| (g.clone(), self.fresh())).collect();
+                        self.unify(&subst(&s.trait_args[0], &map), item);
+                        self.unify(&subst(&s.self_ty, &map), target);
+                    }
+                }
                 _ => {
-                    if !args.is_empty() && !self.is_user(n) {
+                    if !args.is_empty() {
                         self.unify(&args[0], item);
                     }
                 }
@@ -2327,6 +2337,26 @@ impl Cx {
         for (p, a) in inst.params.iter().zip(args) {
             self.unify(p, a);
         }
+        self.solve_pending();
+        Some(self.close(&inst.callee))
+    }
+
+    // Which `impl FromIterator<X> for ..` makes a `t` out of these items. More than one can fit as long
+    // as not everything is known.
+    fn collectors(&self, t: &Ty, item: &Ty) -> Vec<usize> {
+        let fits = |i: &usize| {
+            let s = &self.sigs[*i];
+            let mut map = HashMap::new();
+            s.user && s.trait_name == "FromIterator" && s.trait_args.len() == 1 && self.matches(&s.self_ty, t, &mut map) && self.matches(&s.trait_args[0], item, &mut map)
+        };
+        self.lookup_all(t, "from_iter").into_iter().filter(fits).collect()
+    }
+
+    pub fn from_iter(&mut self, t: &Ty, from: &Ty) -> Option<Callee> {
+        let item = self.item_of(from)?;
+        let found = self.collectors(t, &item);
+        let inst = self.inst(*found.first()?, Some(t.clone()), &Vec::new());
+        self.unify(&inst.params[0], from);
         self.solve_pending();
         Some(self.close(&inst.callee))
     }

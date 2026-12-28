@@ -1315,16 +1315,19 @@ module Rust
     def partition(into = nil)
       yes, no = [], []
       use_up { |x| (yield(x) ? yes : no) << x }
-      into ? Tuple[Iter.of(yes).public_send(*into), Iter.of(no).public_send(*into)] : Tuple[yes, no]
+      into ? Tuple[Iter.of(yes).gather(into), Iter.of(no).gather(into)] : Tuple[yes, no]
     end
 
     def unzip(*into)
       lists = into.map { [] }
       use_up { |x| lists.each_with_index { |list, i| list << x[i] } }
-      Tuple.new(into.each_with_index.map { |how, i| Iter.of(lists[i]).public_send(*how) })
+      Tuple.new(into.each_with_index.map { |how, i| Iter.of(lists[i]).gather(how) })
     end
 
     # ---- collecting ----
+
+    # Into what a method of ours makes, or the program's own from_iter.
+    def gather(how) = how.is_a?(::Proc) ? how.(self) : public_send(*how)
 
     def to_h
       Rust.fits_table(hint[0], 8)
@@ -1370,7 +1373,7 @@ module Rust
 
     def try_collect(ok, into)
       shunt = Shunt.new(self, ok)
-      out = shunt.public_send(*into)
+      out = shunt.gather(into)
       return ok[out] unless shunt.failed
       Rust.drop(out) if @owned
       shunt.failed
