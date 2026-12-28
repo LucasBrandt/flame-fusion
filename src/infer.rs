@@ -247,6 +247,16 @@ fn name_in(t: &Ty) -> &str {
     }
 }
 
+// Does this mention `Self::Something`?
+fn names_self(t: &Ty) -> bool {
+    match t {
+        Ty::Proj(b, _, _) => matches!(&**b, Ty::Param(n) if n == "Self") || names_self(b),
+        Ty::Con(_, args) => args.iter().any(names_self),
+        Ty::Ref(x) | Ty::RefMut(x) | Ty::Tag(_, x) => names_self(x),
+        _ => false,
+    }
+}
+
 fn result_args(t: &Ty) -> Option<Vec<Ty>> {
     match t {
         Ty::Con(n, args) if n == "Result" => Some(args.clone()),
@@ -4709,6 +4719,18 @@ impl Cx {
             }
         }
         let mut i = self.inst(res.callee.sig, Some(res.recv.clone()), gens);
+        if let (Some(b), Some(tag)) = (&res.bound, res.chain.last().and_then(|t| self.tag_of(t))) {
+            // What a bound's method gives back can be `Self::SerializeMap`, of which more is promised.
+            let decl = self.in_trait(&con_name(b), name).into_iter().find(|d| self.sigs[*d].in_trait && *d != res.callee.sig && names_self(&self.sigs[*d].ret));
+            if let (Some(d), false) = (decl, tag.starts_with('&')) {
+                let told = self.inst(d, Some(Ty::Tag(tag, Box::new(res.recv.clone()))), gens);
+                for (a, b) in told.params.iter().zip(&i.params) {
+                    self.unify(a, b);
+                }
+                self.unify(&told.ret, &i.ret);
+                i.ret = told.ret;
+            }
+        }
         res.callee = i.callee.clone();
         if let (Ty::Con(n, args), Some(tag), "into_iter") = (self.shallow(&i.ret), self.tag_of(&rt), name) {
             if n == "Iter" {
@@ -4766,13 +4788,14 @@ impl Cx {
         if !prelude {
             return r;
         }
-        if (name == "get" || name == "get_mut") && (owner == "Vec" || owner == "VecDeque") {
+        if ["get", "get_mut", "get_unchecked", "get_unchecked_mut"].contains(&name) && (owner == "Vec" || owner == "VecDeque") {
             let at = self.types[args[0].id].clone();
             if cuts(&self.shallow(&at)) {
                 self.unify(&at, &con1("Range", con("usize")));
                 self.mut_inner.remove(&e.id);
                 let whole = slice_of(item);
-                return con1("Option", if name == "get" { ref_to(whole) } else { mut_to(whole) });
+                let part = if name.ends_with("_mut") { mut_to(whole) } else { ref_to(whole) };
+                return if name.contains("unchecked") { part } else { con1("Option", part) };
             }
             self.unify(&at, &con("usize"));
         }

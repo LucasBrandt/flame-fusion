@@ -6105,6 +6105,8 @@ class Array
   def iter_mut = iter
   def iter_mut_ref = Rust::RefIter.new(self)
   def ref_at(i) = Rust::IndexRef.new(self, i)
+  def at_unchecked(i) = self[i]
+  def at_unchecked_ref(i) = ref_at(i)
   def get(i) = i < size ? Some[self[i]] : None
   alias get_mut get
   def get_mut_ref(i) = i < size ? Some[ref_at(i)] : None
@@ -6447,6 +6449,8 @@ module Rust
     def fetch(i) = i < @size ? @base[@at + i] : oob!(i)
     def set(i, x) = i < @size ? self[i] = x : oob!(i)
     def ref_at(i) = @base.ref_at(@at + (i < 0 ? i + @size : i))
+    def at_unchecked(i) = self[i]
+    def at_unchecked_ref(i) = ref_at(i)
     def slice_mut(range) = to_a.bounds(range, true).then { |lo, hi| Slice.new(@base, @at + lo, hi - lo) }
     def replace(items) = (items.to_a.each_with_index { |x, i| self[i] = x }; self)
     def iter_mut_ref = RefIter.new(self)

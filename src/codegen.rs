@@ -1114,7 +1114,7 @@ impl Gen {
     }
 
     // Rust.drop looks at values, and a value does not say whether it was only borrowed. For the
-    // likes of `(&T, T)` this spells out which parts to drop: [false, true].
+    // likes of `(&T, T)` or `Result<Option<u8>, T>` this spells out which parts to drop: [false, true].
     fn drop_parts(&mut self, t: &Ty) -> Option<String> {
         if !self.lends(t, false) {
             return None;
@@ -1131,11 +1131,14 @@ impl Gen {
         Some(format!("[{}]", parts.join(", ")))
     }
 
-    // Is there a reference to something droppable among the library types that make up `t`?
+    // Is there a reference to something droppable, or something not to touch, among the library types that make up `t`?
     fn lends(&mut self, t: &Ty, inside: bool) -> bool {
         match t {
             Ty::Ref(x) | Ty::RefMut(x) => inside && self.needs_drop(x) || self.lends(x, true),
-            Ty::Con(n, args) => !self.cx.is_user(n) && args.iter().any(|a| self.lends(a, true)),
+            // An Option with nothing to drop in it may be somebody else's by now, too: dropping empties it.
+            Ty::Con(n, args) => {
+                !self.cx.is_user(n) && args.iter().any(|a| self.lends(a, true) || ["Option", "Result", "Poll"].contains(&con_name(a).as_str()) && !self.needs_drop(a))
+            }
             _ => false,
         }
     }
@@ -5844,9 +5847,10 @@ impl Gen {
             "cloned" | "copied" if matches!(payload(&recv_ty).first(), Some(Ty::RefMut(t)) if self.kind(t) == Kind::Value) => {
                 return format!("{}.map {{ |x| x.v }}", atom(r));
             }
-            "get" | "get_mut" if !args.is_empty() && cuts(&self.ty(&args[0])) && sig.owner != "str" && sig.owner.starts_with("Vec") => {
+            "get" | "get_mut" | "get_unchecked" | "get_unchecked_mut" if !args.is_empty() && cuts(&self.ty(&args[0])) && sig.owner != "str" && sig.owner.starts_with("Vec") => {
                 let k = self.slice_range(&args[0]);
-                return format!("{}.get_slice({}, {})", atom(r), strip_parens(&k), name == "get_mut");
+                let got = format!("{}.get_slice({}, {})", atom(r), strip_parens(&k), name.ends_with("_mut"));
+                return if name.contains("unchecked") { format!("{}.unwrap", got) } else { got };
             }
             "clone_from" if self.kind(&recv_ty) == Kind::InPlace && self.needs_drop(&recv_ty) => {
                 let from = self.val(&args[0]);

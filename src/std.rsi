@@ -683,7 +683,7 @@ impl<T> Vec<T> {
     fn split_first_mut(&mut self) -> Option<(&mut T, &mut [T])>;
     fn split_last_mut(&mut self) -> Option<(&mut T, &mut [T])>;
     #[rb("$0.fetch($1)")] fn get_unchecked(&self, i: usize) -> &T;
-    #[rb("$0.ref_at($1)")] fn get_unchecked_mut(&mut self, i: usize) -> &mut T;
+    #[rb("$0.at_unchecked$M($1)")] fn get_unchecked_mut(&mut self, i: usize) -> &mut T;
     fn chunks_exact_mut(&mut self, n: usize) -> Iter<&mut [T]>;
     fn rchunks(&self, n: usize) -> Iter<&[T]>;
     fn rchunks_mut(&mut self, n: usize) -> Iter<&mut [T]>;
