@@ -419,7 +419,9 @@ fn new_type_name(canon: &str) -> String {
 // `Vec<Option<i32>>` as part of a method name: vec_option_i32.
 pub fn label(types: &str) -> String {
     let mut out = String::new();
-    for c in types.replace("std::", "").chars() {
+    let types = types.replace("std::", "").replace("<()", "<unit").replace(", ()", ", unit").replace(" ()", " unit");
+    let types = if types.starts_with("()") { types.replacen("()", "unit", 1) } else { types };
+    for c in types.chars() {
         if c.is_ascii_alphanumeric() {
             out.push(c.to_ascii_lowercase());
         } else if !out.is_empty() && !out.ends_with('_') {

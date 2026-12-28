@@ -1,0 +1,5 @@
+#[derive(Clone, Debug)] struct Core<K, V> { k: Vec<K>, v: Vec<V> } struct Hold<T, const N: usize>([T; N]);
+impl<K: Clone + Default, V: Clone + Default> Core<K, V> { const CAP: usize = std::mem::size_of::<K>() * 100 + std::mem::size_of::<V>(); fn new() -> Self { Core { k: vec![K::default()], v: vec![V::default()] } } fn cap(&self) -> usize { Self::CAP } fn both(&self) -> (K, V) { (self.k[0].clone(), self.v[0].clone()) } }
+impl<T: Default + Copy, const N: usize> Hold<T, N> { fn new() -> Self { Hold([T::default(); N]) } fn n(&self) -> usize { N * std::mem::size_of::<T>() } }
+fn main() { let a = Core::<i32, ()>::new(); let b = Core::<(), i32>::new(); let c = Core::<i32, i32>::new(); let d = Core::<(), ()>::new(); println!("{} {} {} {}", a.cap(), b.cap(), c.cap(), d.cap()); println!("{:?} {:?} {:?} {:?}", a.both(), b.both(), c.both(), d.both());
+ let e = Core::<Vec<i32>, i32>::new(); let f = Core::<Vec<()>, i32>::new(); let g = Core::<(i32, i32), ()>::new(); let h = Core::<i32, (i32,)>::new(); println!("{:?} {:?} {:?} {:?} {} {}", e.both(), f.both(), g.both(), h.both(), g.cap(), h.cap()); println!("{} {}", Hold::<(), 3>::new().n(), Hold::<u8, 3>::new().n()); }

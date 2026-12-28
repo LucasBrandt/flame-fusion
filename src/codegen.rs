@@ -114,6 +114,7 @@ pub struct Gen {
     outside: usize, // how many scopes there are around the closure we are in
     pub reused: bool, // a closure is used after it was given away
     shared_enums: RefCell<HashSet<String>>, // types copied without a copy being made
+    pub labels: RefCell<HashMap<String, Vec<String>>>, // the type arguments that were given each name
     poked: HashSet<String>,                 // types changed from the inside
     pub clones_code: bool, // something that may hold a closure is cloned
     pub tidies: bool, // some call throws away things to drop, and needs runtime/drops.rb

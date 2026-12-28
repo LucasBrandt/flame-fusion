@@ -733,7 +733,7 @@ impl Gen {
             name = format!("{}_{}", label(&show(t)).to_uppercase(), last);
             if self.cx.is_user(&plain) && !is_own(t) {
                 self.class_ref(t);
-                let args = label(&args_of(t)).to_uppercase();
+                let args = self.args_label(&plain, &args_of(t));
                 name = format!("{}::{}{}{}", type_name(&plain), last, if args.is_empty() { "" } else { "_" }, args);
             }
         }
@@ -887,9 +887,25 @@ impl Gen {
 
     fn class_name(&self, u: &TypeUse) -> String {
         if self.split.contains(&u.canon) {
-            return format!("{}_{}", type_name(&u.canon), label(&u.args.replace("&mut ", "mut ").replace("&", "ref ")).to_uppercase());
+            return format!("{}_{}", type_name(&u.canon), self.args_label(&u.canon, &u.args));
         }
         type_name(&u.canon)
+    }
+
+    // `I32_UNIT` for `Map<i32, ()>`. Without the punctuation `<(i32, i32)>` and `<i32, i32>` read the same,
+    // so whoever comes second gets a number.
+    fn args_label(&self, canon: &str, args: &str) -> String {
+        let base = label(&args.replace("&mut ", "mut ").replace("&", "ref ")).to_uppercase();
+        let mut taken = self.labels.borrow_mut();
+        let all = taken.entry(format!("{} {}", canon, base)).or_insert_with(Vec::new);
+        let k = match all.iter().position(|a| a == args) {
+            Some(k) => k,
+            None => {
+                all.push(args.to_string());
+                all.len() - 1
+            }
+        };
+        if k == 0 { base } else { format!("{}_V{}", base, k + 1) }
     }
 
     fn boxed(&self, k: usize, x: &str) -> String {
