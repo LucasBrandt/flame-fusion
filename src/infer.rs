@@ -2965,7 +2965,7 @@ impl Cx {
             self.calls.insert(e.id, i.callee);
             return unit();
         }
-        if op != "<<=" && op != ">>=" {
+        if op != "<<=" && op != ">>=" && con_name(&s) != "Cow" {
             self.unify(&t, &u);
         }
         unit()
@@ -3129,7 +3129,7 @@ impl Cx {
             }
             return con("String");
         }
-        if na == "HashSet" || na == "BTreeSet" {
+        if na == "HashSet" || na == "BTreeSet" || na == "Cow" {
             return sa;
         }
         if op != "<<" && op != ">>" {
@@ -3429,7 +3429,9 @@ impl Cx {
             let any = self.under("Any", &last);
             if !any.is_empty() {
                 let std_trait = ["Default", "Clone", "Into", "Ord", "PartialOrd", "PartialEq", "ToString", "ToOwned"].contains(&real.as_str());
-                let recv = if !std_trait {
+                let recv = if real == "FromStr" && p.owner.is_none() {
+                    None
+                } else if !std_trait {
                     Some(ty)
                 } else if args.is_empty() {
                     None

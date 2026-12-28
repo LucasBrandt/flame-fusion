@@ -1974,6 +1974,12 @@ impl Gen {
         } else {
             self.rv(b)
         };
+        let (x, y) = match (con_name(&self.ty(a)).as_str(), con_name(&self.ty(b)).as_str()) {
+            ("Cow", "Cow") => (x, y),
+            ("Cow", _) => (format!("{}.v", atom(&x)), y),
+            (_, "Cow") if is_comparison(e) => (x, format!("{}.v", atom(&y))),
+            _ => (x, y),
+        };
         if (op == "==" || op == "!=") && self.nested_float(&self.ty(a)) {
             // Ruby thinks an array holding NaN equals itself.
             return format!("{}Rust.eq({}, {})", if op == "!=" { "!" } else { "" }, x, y);
@@ -1982,6 +1988,9 @@ impl Gen {
             return format!("{} {} {}", atom(&x), op, atom(&y));
         }
         let t = self.ty(a);
+        if con_name(&t) == "Cow" {
+            return format!("Rust::Cow::Owned[{} + {}]", x, atom(&y));
+        }
         self.arith(op, &x, &y, &t)
     }
 
@@ -2036,6 +2045,10 @@ impl Gen {
         let rhs = rhs.to_string();
         let t = self.ty(a);
         let bin = &op[..op.len() - 1];
+        if con_name(&t) == "Cow" {
+            let s = self.rv(a);
+            return self.assign(a, &format!("Rust::Cow::Owned[{}.v + {}]", atom(&s), atom(&rhs)));
+        }
         if con_name(&t) == "String" {
             let s = self.rv(a);
             return format!("{} << {}", atom(&s), atom(&rhs));
@@ -2175,6 +2188,7 @@ impl Gen {
             "String" => format!("Rust.string({})", s),
             "f64" => format!("{}.to_f", atom(&s)),
             "f32" => format!("{}.f32", atom(&s)),
+            "char" if have == "u8" => format!("Rust.char({})", s),
             "Option" if have != "Option" => format!("Some[{}]", s),
             "Cow" if have != "Cow" => format!("Rust::Cow::{}[{}]", if show(from).starts_with('&') { "Borrowed" } else { "Owned" }, s),
             "Cell" | "RefCell" | "UnsafeCell" if have != name => format!("Rust::{}.new({})", if name == "RefCell" { "RefCell" } else { "Cell" }, s),
@@ -4011,7 +4025,10 @@ impl Gen {
             let at = atom(r).len();
             return format!("{}{}", &call[..at], call[at..].replacen(&format!(".{}", name), &format!(".{}_owned", name), 1));
         }
-        let _ = rname;
+        if self.asks_capacity && rname == "String" && ["clear", "truncate", "pop", "remove", "drain", "retain", "split_off"].contains(&name) {
+            // What gets shorter keeps the room it had.
+            return self.with_block(&res.callee, &format!("Rust.roomy({})", r), args, out);
+        }
         self.with_block(&res.callee, r, args, out)
     }
 

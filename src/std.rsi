@@ -458,6 +458,16 @@ impl str {
     #[rb("$0.iter_escaped(:debug)")] fn escape_debug(&self) -> Iter<char>;
     #[rb("$0.iter_escaped(:default)")] fn escape_default(&self) -> Iter<char>;
     #[rb("$0.iter_escaped(:unicode)")] fn escape_unicode(&self) -> Iter<char>;
+    #[rb("Rust.str_mut($1)")] fn from_utf8_mut(b: &mut [u8]) -> Result<&mut str, Utf8Error>;
+    #[rb("Rust.str_mut($1).unwrap")] fn from_utf8_unchecked_mut(b: &mut [u8]) -> &mut str;
+    #[rb("Rust.from_utf8($1).unwrap")] fn from_boxed_utf8_unchecked(b: Vec<u8>) -> String;
+    #[rb("$0.bytes")] fn into_boxed_bytes(self) -> Vec<u8>;
+    #[rb("Rust::Slice.new(Rust::StrBytes.new($0), 0, $0.bytesize)")] fn as_bytes_mut(&mut self) -> &mut [u8];
+    #[rb("$0.part_mut($1)")] fn get_mut(&mut self, r: Range<usize>) -> Option<&mut str>;
+    #[rb("$0.part_mut($1).unwrap")] fn get_unchecked_mut(&mut self, r: Range<usize>) -> &mut str;
+    #[rb("$0.byte_slice($1...$2)")] fn slice_unchecked(&self, a: usize, b: usize) -> &str;
+    fn split_at_mut(&mut self, i: usize) -> (&mut str, &mut str);
+    #[rb("($0.is_char_boundary($1) ? Some[$0.split_at_mut($1)] : None)")] fn split_at_mut_checked(&mut self, i: usize) -> Option<(&mut str, &mut str)>;
     fn strip_circumfix(&self, p: Pattern, q: Pattern) -> Option<&str>;
     fn trim_prefix(&self, p: Pattern) -> &str;
     fn trim_suffix(&self, p: Pattern) -> &str;
@@ -537,6 +547,12 @@ impl String {
     #[rb("Rust.from_utf8($1).unwrap")] fn from_utf8_unchecked(b: Vec<u8>) -> String;
     #[rb("Rust.from_utf16($1)")] fn from_utf16(b: &Vec<u16>) -> Result<String, FromUtf16Error>;
     #[rb("Rust.from_utf16_lossy($1)")] fn from_utf16_lossy(b: &Vec<u16>) -> String;
+    #[rb("Rust.from_utf16_bytes($1, \"S<*\")")] fn from_utf16le(b: &[u8]) -> Result<String, FromUtf16Error>;
+    #[rb("Rust.from_utf16_bytes($1, \"S>*\")")] fn from_utf16be(b: &[u8]) -> Result<String, FromUtf16Error>;
+    #[rb("Rust.from_utf16_bytes_lossy($1, \"S<*\")")] fn from_utf16le_lossy(b: &[u8]) -> String;
+    #[rb("Rust.from_utf16_bytes_lossy($1, \"S>*\")")] fn from_utf16be_lossy(b: &[u8]) -> String;
+    #[rb("Rust.lossy($1).into_owned")] fn from_utf8_lossy_owned(b: Vec<u8>) -> String;
+    #[rb("Ok[Rust.reserve($0, $1)]")] fn try_reserve_exact(&mut self, n: usize) -> Result<(), TryReserveError>;
     #[rb("$0.chars_iter")] fn into_chars(self) -> Iter<char>;
     #[rb("$0")] fn leak(self) -> &mut str;
     #[rb("Rust.reserve($0, $1)")] fn reserve_exact(&mut self, n: usize);
@@ -552,7 +568,7 @@ impl String {
     #[rb("$C(+\"\", $1)")] fn with_capacity(n: usize) -> String;
     #[rb("Rust.string($1)")] fn from<U>(s: U) -> String;
     #[rb("Rust.from_utf8($1, owned: true)")] fn from_utf8(b: Vec<u8>) -> Result<String, FromUtf8Error>;
-    #[rb("$1.pack(\"C*\").force_encoding(\"UTF-8\").scrub(\"\\u{FFFD}\")")] fn from_utf8_lossy(b: &Vec<u8>) -> String;
+    #[rb("Rust.lossy($1)")] fn from_utf8_lossy(b: &[u8]) -> Cow<str>;
     #[rb("$1.to_a.join")] fn from_iter<U>(it: Iter<U>) -> String;
     #[rb("$0 << %1")] fn push_str(&mut self, s: &str);
     #[rb("$0 << %1.name")] fn push(&mut self, c: char);
@@ -583,8 +599,18 @@ impl DecodeUtf16Error {
 
 impl FromUtf8Error {
     fn into_bytes(self) -> Vec<u8>;
+    #[rb("Rust.lossy($0.into_bytes).into_owned")] fn into_utf8_lossy(self) -> String;
     #[rb("$0.into_bytes")] fn as_bytes(&self) -> &Vec<u8>;
     #[rb("$0.error")] fn utf8_error(&self) -> Utf8Error;
+}
+
+impl Utf8Chunk {
+    fn valid(&self) -> &str;
+    fn invalid(&self) -> &[u8];
+}
+
+impl ascii {
+    #[rb("Rust.escape_ascii([$1])")] fn escape_default(b: u8) -> Iter<u8>;
 }
 
 impl Utf8Error {
@@ -593,6 +619,7 @@ impl Utf8Error {
 }
 
 impl<T> Vec<T> {
+    #[rb("Rust.utf8_chunks($0)")] fn utf8_chunks(&self) -> Iter<Utf8Chunk>;
     #[rb("$0")] fn as_mut(&mut self) -> &mut [T];
     #[rb("$0.first_chunk($N)")] fn first_chunk<N>(&self) -> Option<&Array<T, N>>;
     #[rb("$0.last_chunk($N)")] fn last_chunk<N>(&self) -> Option<&Array<T, N>>;

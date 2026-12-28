@@ -1752,8 +1752,17 @@ impl Parser {
             if self.eat("?") {
                 e = self.mk(line, ExprKind::Try(boxed(e)));
             } else if self.eat("(") {
-                let args = self.args(")");
-                e = self.mk(line, ExprKind::Call(boxed(e), args));
+                let mut args = self.args(")");
+                let from = match &e.kind {
+                    ExprKind::Path(p) => p.canon == ["From", "from"] && args.len() == 1,
+                    _ => false,
+                };
+                // Which type `From::from` makes only shows in what becomes of it, just as with `into`.
+                e = if from {
+                    self.mk(line, ExprKind::Method(boxed(args.remove(0)), "into".to_string(), Vec::new(), Vec::new()))
+                } else {
+                    self.mk(line, ExprKind::Call(boxed(e), args))
+                };
             } else if self.eat("[") {
                 let saved = self.no_struct;
                 self.no_struct = false;

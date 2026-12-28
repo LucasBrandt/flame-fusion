@@ -1,0 +1,35 @@
+plain "plain" borrowed 5 true PLAIN
+[("plain", [])]
+plain plain
+a�b� "a�b�" owned 8 false A�B�
+[("a", [255]), ("b", [226, 130])]
+a�b� a�b�
+� "�" owned 3 false �
+[("", [240, 144, 128])]
+� �
+ "" borrowed 0 false 
+[]
+ 
+é���z "é���z" owned 12 false É���Z
+[("é", [237]), ("", [160]), ("", [128]), ("z", [])]
+é���z é���z
+false false
+a_b!x "a_b!xy" 5 true
+true true
+ab!x "ab!xy" 4 true
+Hello WöRLD true
+hel|LO WöRLD
+helLO WöRLD
+12
+JurLO WöRLD
+[83, 72, 79, 85, 84] SHOUT
+Ok("Hi") Err("invalid utf-16: odd number of bytes")
+"H��" Err("invalid utf-16: lone surrogate found")
+Ok(true) 8 'A'
+Ok(12) Err(Wrapped(ParseIntError { kind: InvalidDigit }))
+\n a\x00\"\xff\'\\ [120, 32, 121]
+[92, 116] \x9d
+"\\u{301}a\\u{301}" "\\u{301}"
+1 true
+k v=w
+x, y true

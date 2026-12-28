@@ -3058,6 +3058,40 @@ module Rust
     end
   end
 
+  # A `&mut str` that is only part of a string, or of some bytes. What can be done to one never
+  # changes its length.
+  class StrMut < ::String
+    def self.over(base, at, size)
+      text = base.is_a?(::String) ? base.byteslice(at, size) : base.to_a[at, size].pack("C*").force_encoding("UTF-8")
+      new(text).aim(base, at)
+    end
+
+    def aim(base, at) = (@base, @at = base, at; self)
+
+    def replace(text)
+      super
+      return text.each_byte.with_index { |b, i| @base[@at + i] = b } unless @base.is_a?(::String)
+      @base.replace(@base.byteslice(0, @at) + text + @base.byteslice((@at + text.bytesize)..))
+      self
+    end
+  end
+
+  # The bytes of a string, for writing to.
+  class StrBytes
+    def initialize(s) = @s = s
+    def [](i) = @s.getbyte(i)
+    def []=(i, b)
+      @s.setbyte(i, b)
+    end
+    def size = @s.bytesize
+    def slice_at(range) = @s.bytes[range]
+    def ref_at(i) = IndexRef.new(self, i)
+  end
+
+  class Utf8Chunk < Struct
+    fields :valid, :invalid
+  end
+
   class FromUtf8Error < Struct
     fields :bytes, :error
     def to_s = @error.to_s
@@ -3667,6 +3701,8 @@ module Rust
       x.instance_variable_set(:@cap, cap)
     end
 
+    def roomy(s) = (capacity(s, s.bytesize, 8); s)
+
     # Ties cleanup to a closure: it runs when the closure itself is dropped.
     def owning(f, &cleanup)
       f.instance_variable_set(:@cleanup, cleanup)
@@ -3835,6 +3871,8 @@ module Rust
     def option_to_i(o) = o.some? ? o.unwrap.discr : nil
     # Equality for types with floats in them, where identity is not enough.
     def eq(a, b)
+      a = a.v if a.is_a?(Cow)
+      b = b.v if b.is_a?(Cow)
       a = a.to_a if a.is_a?(Slice)
       b = b.to_a if b.is_a?(Slice)
       return a.size == b.size && a.each_with_index.all? { |x, i| eq(x, b[i]) } if a.is_a?(Array)
@@ -4067,6 +4105,39 @@ module Rust
       e = utf8_error(s)
       Err[owned ? FromUtf8Error[bytes: bytes, error: e] : e]
     end
+
+    def str_mut(bytes)
+      r = from_utf8(bytes)
+      r.ok? ? Ok[StrMut.over(bytes, 0, bytes.size)] : r
+    end
+
+    # Text and what is wrong after it, over and over.
+    def utf8_chunks(bytes)
+      s = bytes.to_a.pack("C*").force_encoding("UTF-8")
+      out = []
+      until s.empty?
+        next (out << Utf8Chunk[valid: s, invalid: []]; s = "") if s.valid_encoding?
+        e = utf8_error(s)
+        good = e.valid_up_to
+        bad = e.error_len.unwrap_or(s.bytesize - good)
+        out << Utf8Chunk[valid: s.byteslice(0, good), invalid: s.byteslice(good, bad).bytes]
+        s = s.byteslice((good + bad)..)
+      end
+      Iter.of(out)
+    end
+
+    def lossy(bytes)
+      s = bytes.pack("C*").force_encoding("UTF-8")
+      return Cow::Borrowed[s] if s.valid_encoding?
+      Cow::Owned[utf8_chunks(bytes).to_a.map { |c| c.valid + (c.invalid.empty? ? "" : "\u{FFFD}") }.join]
+    end
+
+    def from_utf16_bytes(bytes, order)
+      return Err[FromUtf16Error[kind: FromUtf16ErrorKind::OddBytes]] if bytes.size.odd?
+      from_utf16(bytes.pack("C*").unpack(order))
+    end
+
+    def from_utf16_bytes_lossy(bytes, order) = from_utf16_lossy(bytes.pack("C*").unpack(order)) + (bytes.size.odd? ? "\u{FFFD}" : "")
 
     # Where the text stops being UTF-8, and how many bytes to skip; none if it merely ends too soon.
     def utf8_error(s)
@@ -4939,6 +5010,17 @@ class String
     boundary(lo)
     boundary(hi)
     byteslice(lo...hi)
+  end
+
+  def slice_mut(range) = Rust::StrMut.over(self, range.begin || 0, byte_slice(range).bytesize)
+  def part_mut(range)
+    s = get_range(range)
+    s.some? ? Some[Rust::StrMut.over(self, range.begin || 0, s.unwrap.bytesize)] : None
+  end
+
+  def split_at_mut(i)
+    boundary(i)
+    Tuple[Rust::StrMut.over(self, 0, i), Rust::StrMut.over(self, i, bytesize - i)]
   end
 
   def get_range(range)
