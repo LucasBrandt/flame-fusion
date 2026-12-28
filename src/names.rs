@@ -134,7 +134,7 @@ pub fn method_ident(name: &str) -> String {
         "class", "hash", "send", "inspect", "to_s", "freeze", "dup", "method", "methods", "object_id", "display",
         "then", "tap", "extend", "initialize", "replace", "ref_at", "discr", "instance_variable_get", "deconstruct",
         "deconstruct_keys", "allocate", "raise", "catch", "throw", "puts", "print", "public_send", "fields", "itself",
-        "singleton_class", "deep_dup", "initialize_copy", "instance_variables", "is_a", "respond_to", "move_out",
+        "singleton_class", "deep_dup", "bit_dup", "initialize_copy", "instance_variables", "is_a", "respond_to", "move_out",
         "order_key", "drop_fields", "__id__", "__send__", "define_singleton_method", "instance_exec", "instance_variable_set",
         "method_missing", "define_fields", "field_names", "positional", "rust_name", "specialize", "named_in_rust",
         "tuple_fields", "inherited", "constants", "const_set", "attr_reader", "attr_writer", "instance_methods",
@@ -354,6 +354,10 @@ pub fn type_name(canon: &str) -> String {
     let flat = canon.replace("crate::", "");
     let parts: Vec<String> = flat.split("::").map(|p| p.split('_').map(|w| capitalize(w)).collect::<Vec<_>>().join("_")).collect();
     let mut name = parts.join("");
+    let last = flat.rsplit("::").next().unwrap_or_default();
+    if last.trim_start_matches("r#").starts_with(|c: char| c.is_lowercase()) {
+        name.push('_'); // `struct transparent` next to `struct Transparent`
+    }
     if !name.starts_with(|c: char| c.is_uppercase()) {
         name = format!("N{}", name); // `__Private`, and letters that have no capitals
     }

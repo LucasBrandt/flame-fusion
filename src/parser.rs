@@ -466,14 +466,22 @@ impl Parser {
             return;
         }
         let blocky = ["{", "if", "match", "loop", "while", "for", "unsafe"].contains(&self.toks[self.pos].text.as_str()) || self.kind() == T::Life;
+        let mut blocks = 0; // how many are still to come: `if match x { .. } && y { .. }` has two
         while !self.is("}") {
             if self.eat(";") {
                 return;
             }
+            let word = self.toks[self.pos].text.as_str();
+            if self.kind() == T::Ident && (["if", "match", "loop", "while", "for", "unsafe"].contains(&word) || word == "else" && !self.is_at(1, "if")) {
+                blocks += 1;
+            }
             if self.is("(") || self.is("[") || self.is("{") {
                 let brace = self.is("{");
                 self.skip_group();
-                if brace && blocky && !self.is("else") && !self.is(".") && !self.is("?") {
+                if brace {
+                    blocks -= 1;
+                }
+                if brace && blocky && blocks <= 0 && !self.is("else") && !self.is(".") && !self.is("?") {
                     return;
                 }
                 continue;
@@ -554,7 +562,7 @@ impl Parser {
     // A local's name, tagged with the macro expansion that wrote it.
     fn hygienic(&self, at: usize) -> String {
         let t = &self.toks[at];
-        if t.mark > 0 && t.text != "self" { format!("{}#{}", t.text, t.mark) } else { t.text.clone() }
+        if t.mark > 0 && t.text != "self" && t.text != "_" { format!("{}#{}", t.text, t.mark) } else { t.text.clone() }
     }
 
     pub fn line(&self) -> usize {
@@ -1034,7 +1042,9 @@ impl Parser {
                 return con(&canon[canon.len() - 1]);
             }
         }
-        let e = if self.is("{") { self.primary() } else { self.binary(5) };
+        // The `>>` in `A<B<false>>` shifts nothing.
+        let alone = self.pos + 1 < self.toks.len() && self.toks[self.pos + 1].text.starts_with('>') && self.kind() != T::Punct;
+        let e = if self.is("{") || alone { self.primary() } else { self.binary(5) };
         self.prog.lengths.push(e);
         let _ = line;
         con(&format!("#?{}", self.prog.lengths.len() - 1))
@@ -1607,7 +1617,7 @@ impl Parser {
             let s = self.ident();
             segs.push(s);
         }
-        let canon = self.canon_value(&segs);
+        let canon = if self.is("{") { self.canon(&segs) } else { self.canon_value(&segs) };
         if self.eat("(") {
             let items = self.pat_list(")");
             return self.mkpat(line, PatKind::TupleStruct(canon, items));

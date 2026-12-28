@@ -20,7 +20,10 @@ module Rust
     attr_reader :name, :align
 
     def initialize(name, size, align) = (@name, @size, @align = name, size, align)
-    def size = @size || unknown("the size of `#{@name}` is not known")
+    def told_size = @size || unknown("the size of `#{@name}` is not known")
+    # For stepping from one to the next any size will do, as long as nobody gets to see it.
+    def size = @size || APART
+    APART = 1 << 16
     def sized? = !@size.nil?
     def least = @size || 0
     def most = @size || Float::INFINITY
@@ -157,6 +160,8 @@ module Rust
     attr_reader :item, :count
 
     def initialize(name, item, count) = (super(name, item.sized? ? item.size * count : nil, item.align); @item, @count = item, count)
+    def size = @size || @item.size * @count
+    def told_size = @item.told_size * @count
     def in_place? = true
     def plain? = @item.plain?
     def parts(v) = Array.new(v.size) { |i| [i * @item.size, @item, i] }
@@ -927,6 +932,7 @@ module Rust
       return @at if @mem.nil?
       settle
       mem, at = place
+      @type.told_size if at > 0 && !wide?
       mem.addr + at
     end
 
@@ -992,7 +998,7 @@ module Rust
       nil
     end
 
-    def size_behind = wide? ? @extra * @type.item.size : behind.size
+    def size_behind = wide? ? @extra * @type.item.told_size : behind.told_size
     def align_behind = wide? ? @type.item.align : behind.align
     def behind = @extra.is_a?(Unsize) ? @extra.type : @extra.is_a?(::String) ? T::BEHIND.fetch(@extra) : @type.is_a?(DynType) ? @mem.slots[0][0] : @type
 
@@ -1131,9 +1137,9 @@ module Rust
     attr_reader :size, :align
 
     def initialize(size, align) = (@size, @align = size, align)
-    def self.of(type) = new(type.size, type.align)
+    def self.of(type) = new(type.told_size, type.align)
     def self.error = Err[StdError.new("LayoutError", "invalid parameters to Layout::from_size_align")]
-    def self.array(type, n) = (size = type.size * n) > 2**63 - type.align ? error : Ok[new(size, type.align)]
+    def self.array(type, n) = (size = type.told_size * n) > 2**63 - type.align ? error : Ok[new(size, type.align)]
     def self.from_size_align(size, align)
       align > 0 && (align & (align - 1)) == 0 && size <= 2**63 - align ? Ok[new(size, align)] : error
     end

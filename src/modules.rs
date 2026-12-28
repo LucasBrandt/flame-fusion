@@ -369,7 +369,8 @@ impl Modules {
                 // At the root it also joins the names every module can start a path with.
                 let krate = self.krate;
                 if m == self.crates[krate].root {
-                    if let Some(d) = path.get(1).and_then(|n| self.crates[krate].deps.get(n)).copied() {
+                    let known = if path.len() == 1 { Some(krate) } else { self.crates[krate].deps.get(&path[1]).copied() };
+                    if let Some(d) = known {
                         self.crates[krate].deps.insert(new.clone(), d);
                     }
                 }
@@ -632,12 +633,17 @@ impl Modules {
         if let (Some(c), 1, true) = (module.vals.get(name), segs.len(), self.want_value.get() && !as_mod) {
             return Some(Found::Item(vec![c.clone()]));
         }
+        let mut second = None;
         // A function can share its name with a crate or module, but nothing is inside it.
         let inside = segs.len() > 1;
         if let Some(c) = module.items.get(name).filter(|c| !inside || !self.values.contains(*c)) {
             let mut out = vec![c.clone()];
             out.extend(segs[1..].to_vec());
-            return Some(Found::Item(out));
+            second = Some(Found::Item(out));
+            // `fn Ident` does not hide the type that `use other::Ident` brings in.
+            if self.want_value.get() || !self.values.contains(c) {
+                return second;
+            }
         }
         if let Some(p) = module.uses.get(name) {
             let mut full = p.path.clone();
@@ -648,7 +654,8 @@ impl Modules {
                     return found;
                 }
             } else {
-                return self.external(m, segs, as_mod, seen);
+                let found = self.external(m, segs, as_mod, seen);
+                return if found.is_some() { found } else { second };
             }
         }
         for g in &module.globs {
@@ -678,7 +685,7 @@ impl Modules {
                 None => {}
             }
         }
-        None
+        second
     }
 
     // Does a glob import in `m` bring in what `target` calls `name`?

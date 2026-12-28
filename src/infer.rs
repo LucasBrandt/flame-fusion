@@ -1012,7 +1012,20 @@ impl Cx {
                 (Ty::Proj(_, _, _), _) => true,
                 (_, Ty::Con(n, args)) => {
                     let args: Vec<Ty> = args.iter().map(|a| subst(a, map)).collect();
-                    self.fits(&t, n, &args) || self.forwards(&t, n)
+                    // `I: Iterator<Item = X>` comes as `Iterator<X>`.
+                    let items = ["Iterator", "IntoIterator", "DoubleEndedIterator", "ExactSizeIterator"].contains(&n.as_str());
+                    let bound = args.iter().all(|a| {
+                        let (have, want) = match a {
+                            Ty::Con(name, want) if name.starts_with('=') => (self.project(&t, &name[1..], Some(&con(n))), &want[0]),
+                            other if items => (self.item_of(&t), other),
+                            _ => return true,
+                        };
+                        match have {
+                            Some(Ty::Proj(_, _, _)) | None => true,
+                            Some(h) => self.matches(want, &h, &mut HashMap::new()),
+                        }
+                    });
+                    bound && (self.fits(&t, n, &args) || self.forwards(&t, n))
                 }
                 (_, Ty::Fn(_, _)) => con_name(&t) == "fn",
                 _ => true,
@@ -1022,6 +1035,37 @@ impl Cx {
             }
         }
         true
+    }
+
+    // `impl<F: Fn(A) -> R, R> Tr for F`: only the bound says what R is.
+    pub fn settle_map(&self, bounds: &Vec<Generic>, map: &mut HashMap<String, Ty>) {
+        for (of, b) in bounds_in(bounds) {
+            let Ty::Param(n) = &of else { continue };
+            let Some(t) = map.get(n).cloned() else { continue };
+            match (&b, self.shallow(&t)) {
+                (Ty::Fn(ps, r), Ty::Fn(have, out)) => {
+                    for (p, h) in ps.iter().zip(&have) {
+                        self.matches(p, h, map);
+                    }
+                    self.matches(r, &out, map);
+                }
+                (Ty::Con(tr, args), t) => {
+                    for a in args {
+                        if let Ty::Con(name, want) = a {
+                            if name.starts_with('=') {
+                                if let Some(have) = self.project(&t, &name[1..], Some(&con(tr))) {
+                                    self.matches(&want[0], &have, map);
+                                }
+                            }
+                        }
+                        if let (true, Some(item)) = (tr == "Iterator" || tr == "IntoIterator", self.item_of(&t)) {
+                            self.matches(a, &item, map);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 
     pub fn implements(&self, t: &Ty, trait_name: &str) -> bool {
@@ -1106,6 +1150,9 @@ impl Cx {
             return false;
         }
         // Std's own types: what they are made of decides.
+        if let (Ty::Ref(_), "Clone" | "Copy") = (&t, trait_name) {
+            return true;
+        }
         let structural = ["Debug", "PartialEq", "Eq", "Hash", "PartialOrd", "Ord", "Clone"].contains(&trait_name);
         if let (Ty::Con(_, args), true) = (&t, structural && !self.is_user(&name)) {
             let shared = trait_name == "Clone" && ["Rc", "Weak", "Sender", "PhantomData"].contains(&name.as_str());
@@ -1119,7 +1166,9 @@ impl Cx {
             },
             "Future" => name == "Future",
             "Iterator" => ["Iter", "Range", "RangeInclusive", "RangeFrom"].contains(&name.as_str()),
-            "Copy" => self.is_copy(&t),
+            "DoubleEndedIterator" | "ExactSizeIterator" | "FusedIterator" => ["Iter", "Range", "RangeInclusive"].contains(&name.as_str()),
+            // A function is Copy, and a closure can be: nobody wrote down which this is.
+            "Copy" => self.is_copy(&t) || matches!(t, Ty::Fn(_, _)),
             "Display" => !self.is_user(&name) && !["Vec", "Array", "HashMap", "Option", "Result", "tuple", "()"].contains(&name.as_str()),
             "Debug" | "PartialEq" | "Eq" | "Hash" | "PartialOrd" | "Ord" | "Default" | "Clone" if self.is_user(&name) => self.derives(&name, trait_name),
             "Error" => name.contains("Error") && !self.is_user(&name),
@@ -1138,7 +1187,7 @@ impl Cx {
     }
 
     fn trait_reaches(&self, from: &str, to: &str) -> bool {
-        if from == to {
+        if from == to || (to == "Iterator" && ["DoubleEndedIterator", "ExactSizeIterator"].contains(&from)) {
             return true;
         }
         match self.traits.get(from) {
@@ -1218,6 +1267,7 @@ impl Cx {
             if let Some(a) = i.assoc.iter().find(|a| a.name == name) {
                 let mut map = HashMap::new();
                 if self.matches(&i.self_ty, &t, &mut map) && self.args_fit(&i.trait_name, &i.args, &args, &t, &mut map) && self.bounds_hold(&i.bounds, &map) {
+                    self.settle_map(&i.bounds, &mut map);
                     map.insert("Self".to_string(), t.clone());
                     return Some(self.renormalize(&subst(&a.ty, &map)));
                 }
@@ -1542,6 +1592,20 @@ impl Cx {
         })
     }
 
+    // What `dyn Tr<args>` yields, if Tr is an iterator and more.
+    fn dyn_item(&self, trait_name: &str, args: &Vec<Ty>) -> Option<Ty> {
+        let def = self.traits.get(trait_name)?;
+        let map: HashMap<String, Ty> = def.generics.iter().map(|g| g.name.clone()).zip(args.iter().cloned()).collect();
+        def.supers.iter().find_map(|s| {
+            let Ty::Con(n, inner) = self.lower(s) else { return None };
+            let inner: Vec<Ty> = inner.iter().map(|a| subst(a, &map)).collect();
+            match n.as_str() {
+                "Iterator" | "DoubleEndedIterator" | "ExactSizeIterator" => inner.first().cloned(),
+                _ => self.dyn_item(&n, &inner),
+            }
+        })
+    }
+
     // `t` is `<tag>::name`: worth remembering if something is promised about it.
     fn with_tag(&self, tag: &str, name: &str, t: Ty) -> Ty {
         let key = format!("{}::{}", tag, name);
@@ -1584,6 +1648,7 @@ impl Cx {
                 }
                 "HashMap" | "BTreeMap" => Some(tuple(args.clone())),
                 "Rc" | "Guard" => self.item_of(&ref_to(args[0].clone())),
+                _ if n.starts_with("dyn ") => self.dyn_item(&n[4..], args),
                 _ => {
                     for trait_name in ["Iterator", "IntoIterator"] {
                         for imp in self.impls.get(trait_name).unwrap_or(&Vec::new()) {
@@ -1996,12 +2061,13 @@ impl Cx {
         if ids.len() == 1 || args.is_empty() {
             return ids[0];
         }
-        for arg in [self.own(&args[0]), self.shallow(&args[0])] {
+        // `extend<I: IntoIterator<Item = A>>` and the same for B differ in nothing but the bound.
+        for (arg, strict) in [(self.own(&args[0]), true), (self.shallow(&args[0]), true), (self.own(&args[0]), false), (self.shallow(&args[0]), false)] {
             for id in ids {
                 let s = &self.sigs[*id];
                 let mut map = HashMap::new();
                 self.matches(&s.self_ty, on, &mut map); // `T` may be settled by the type already
-                if !s.params.is_empty() && self.matches(&s.params[0], &arg, &mut map) {
+                if !s.params.is_empty() && self.matches(&s.params[0], &arg, &mut map) && (!strict || self.bounds_hold(&s.bounds, &map)) {
                     return *id;
                 }
             }
@@ -2262,7 +2328,7 @@ impl Cx {
                             return self.found(ids[0], by, chain, false);
                         }
                     }
-                    let iterable = (is_range(&cur) && self.item_of(&cur).is_some()) || self.has_impl(&cur, "Iterator") || is_con(&cur, "Receiver") && name == "into_iter";
+                    let iterable = (is_range(&cur) && self.item_of(&cur).is_some()) || self.has_impl(&cur, "Iterator") || con_name(&cur).starts_with("dyn ") && self.item_of(&cur).is_some() || is_con(&cur, "Receiver") && name == "into_iter";
                     if iterable && !self.prelude("Iter", name).is_empty() {
                         let item = self.item_of(&cur).unwrap();
                         let sig = self.prelude("Iter", name)[0];
@@ -2305,6 +2371,12 @@ impl Cx {
 
     fn found(&self, sig: usize, recv: Ty, chain: Vec<Ty>, to_iter: bool) -> Res {
         Res { callee: Callee { sig, args: Vec::new(), self_ty: recv.clone() }, recv, chain, to_iter, bound: None }
+    }
+
+    // The same for a path that stands for a value. `struct Tok { .. }` leaves that name to a function.
+    pub fn value_ctor(&mut self, canon: &Vec<String>) -> Option<Ctor> {
+        let c = self.ctor(canon)?;
+        if c.variant.is_empty() && c.shape == Shape::Named { None } else { Some(c) }
     }
 
     pub fn ctor(&mut self, canon: &Vec<String>) -> Option<Ctor> {
@@ -2623,6 +2695,12 @@ impl Cx {
             }
         }
         for (t, b) in bounds_in(&found[0].bounds) {
+            if let Ty::Fn(_, _) = &b {
+                // `impl<F: Fn(A) -> R, R> Tr for F` says what F takes.
+                let (t, f) = (subst(&t, &map), subst(&b, &map));
+                let (t, f) = (self.holes(&t), self.holes(&f));
+                self.unify(&t, &f);
+            }
             if let Ty::Con(n, a) = &b {
                 if self.impls.contains_key(n) && self.traits.contains_key(n) {
                     let t = subst(&t, &map);
@@ -2817,6 +2895,17 @@ impl Cx {
                 }
             }
             PatKind::Slice(items) => {
+                let rest = items.iter().any(|i| match &i.kind {
+                    PatKind::Rest => true,
+                    PatKind::Bind(_, _, _, Some(sub)) => matches!(sub.kind, PatKind::Rest),
+                    _ => false,
+                });
+                if let (Ty::Con(n, a), false) = (strip(&self.shallow(&t)), rest) {
+                    // `[a, b]` says how long the array is.
+                    if n == "Array" && matches!(self.shallow(&a[1]), Ty::Var(_)) {
+                        self.unify(&a[1], &con(&format!("#{}", items.len())));
+                    }
+                }
                 let elem = self.fresh();
                 self.unify(&t, &con1("Vec", elem.clone()));
                 for i in items {
@@ -3708,7 +3797,7 @@ impl Cx {
             }
         }
         if p.owner.is_none() {
-            if let Some(c) = self.ctor(&p.canon) {
+            if let Some(c) = self.value_ctor(&p.canon) {
                 if p.canon.len() > 1 && !p.owner_gens.is_empty() {
                     let low = self.lower(&Ty::Con(p.canon[p.canon.len() - 2].clone(), p.owner_gens.clone()));
                     let t = self.holes(&low);
@@ -4099,7 +4188,7 @@ impl Cx {
                 };
             }
             if !is_local {
-                let c = if p.owner.is_none() { self.ctor(&p.canon) } else { None };
+                let c = if p.owner.is_none() { self.value_ctor(&p.canon) } else { None };
                 if let Some(c) = c {
                     if p.canon.len() > 1 && !p.owner_gens.is_empty() {
                         let low = self.lower(&Ty::Con(p.canon[p.canon.len() - 2].clone(), p.owner_gens.clone()));

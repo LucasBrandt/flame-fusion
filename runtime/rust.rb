@@ -84,6 +84,7 @@ module Rust
       end
       copy
     end
+    alias bit_dup deep_dup
 
     def to_s
       return super unless respond_to?(:fmt)
@@ -1801,6 +1802,7 @@ module Rust
     def nth_item(n) = can?(:nth) ? ask(:nth, n).unwrap_or(DONE) : super
     def nth_back_item(n) = can?(:nth_back) ? ask(:nth_back, n).unwrap_or(DONE) : super
     def left = can?(:len) ? ask(:len) : super
+    def len = can?(:len) ? ask(:len) : super
     def fork = @x = @x.deep_dup
     def release = Rust.drop(@x)
   end
@@ -4066,7 +4068,7 @@ module Rust
       end
       after = :poisoned
       begin
-        yield @before == :poisoned
+        force ? yield(@before == :poisoned) : yield
         after = :done
       ensure
         settle(after)
@@ -4437,7 +4439,8 @@ module Rust
       exit!(101)
     end
 
-    def panicking? = PANICS.any? { |c| c === $! }
+    # Ruby's own errors are bugs of Verneuil's; a destructor's complaint must not hide them.
+    def panicking? = PANICS.any? { |c| c === $! } || $!.is_a?(NameError) || $!.is_a?(TypeError) || $!.is_a?(ArgumentError)
 
     def panic_message(e)
       case e
@@ -4835,12 +4838,21 @@ module Rust
 
     def iter(x)
       return x if x.is_a?(Iter)
+      return iter(x.v) if x.is_a?(Dyn)
       return x.v.is_a?(Struct) ? iter(x.v) : iter_cell(x) if x.is_a?(Cellular)
       return UserIter.new(x.is_a?(Enum) ? Cell.new(x) : x) if x.is_a?(Value) && x.respond_to?(:next)
       x.iter
     end
 
     def iter_cell(cell) = UserIter.new(cell)
+
+    # Turns what a struct ends in into a trait object, for `Box<Holder<T>>` as `Box<Holder<dyn Tr>>`.
+    def unsize(x, &wrap)
+      key = x.instance_variables.last
+      inner = x.instance_variable_get(key)
+      inner.is_a?(ManuallyDrop) ? unsize(inner, &wrap) : x.instance_variable_set(key, wrap.(inner))
+      x
+    end
 
     def blank?(byte) = [9, 10, 12, 13, 32].include?(byte)
 

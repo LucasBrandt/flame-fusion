@@ -1,0 +1,39 @@
+init
+Ident { n: 3 } Tok { span: 2 } Tok { span: 8 }
+10
+Some(Span { inner: 3 }) id
+I { s: 3 } 
+Stream { v: [Tree(1), Tree(1), Tree(5), Tree(9)] }
+true false false true
+`,` no
+Comma { span: 3 }
+3
+[P { x: 3 }, P { x: 7 }] [7, 3]
+Some(4) Some(1) 2
+5
+[4, 3]
+6
+5
+Some(2)
+6
+5 Some(2)
+clone
+clone
+C { a: 1 } C { a: 2 } C { a: 1 } C { a: 2 }
+cloneg
+G { a: 1 } G { a: 1 }
+clone
+clone
+[C { a: 1 }, C { a: 2 }]
+clone
+clone
+clone
+H { c: C { a: 1 }, v: [C { a: 1 }, C { a: 2 }] }
+clone
+Some(C { a: 1 })
+Ok(A { t: 1, m: 3 }) Err("e")
+[A(2), A(3)]
+3
+2
+1
+drop x

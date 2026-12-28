@@ -169,7 +169,12 @@ impl Gen {
         }
         let layout = match layout {
             Some(l) => l,
-            None => return format!("opaque(\"{}\", nil, 8{})", shown, cell),
+            None => {
+                return match self.only_field(t, &n, &args) {
+                    Some(fields) => format!("struct(\"{}\", nil, 8, {}{})", shown, self.class_ref(t), fields),
+                    None => format!("opaque(\"{}\", nil, 8{})", shown, cell),
+                };
+            }
         };
         if n == "tuple" || n == "Range" {
             let args = if n == "Range" { vec![args[0].clone(), args[0].clone()] } else { args };
@@ -211,6 +216,20 @@ impl Gen {
             return format!("enum(\"{}\", {}, {}, {}{})", shown, size, align, tag, variants.join(""));
         }
         format!("opaque(\"{}\", {}, {}{})", shown, size, align, cell)
+    }
+
+    // A struct whose size nobody knows, but that is nothing but a wrapper: where its fields are.
+    fn only_field(&mut self, t: &Ty, n: &str, args: &Vec<Ty>) -> Option<String> {
+        let s = self.cx.structs.get(n).cloned()?;
+        if s.is_union || !self.cx.is_user(n) || self.kind(t) == Kind::Value {
+            return None;
+        }
+        let types = self.cx.fields_of(&s.generics, args, &s.fields);
+        let big = types.iter().filter(|t| !matches!(self.cx.layout_of(t), Ok(l) if l.size == 0)).count();
+        if big != 1 {
+            return None;
+        }
+        Some(types.iter().zip(&s.fields).map(|(t, f)| format!(", [0, {}, :{}]", self.type_ref(t), ident(&f.name))).collect())
     }
 
     fn pieces(&mut self, layout: &Layout, types: &[Ty], fields: &[FieldDef]) -> String {

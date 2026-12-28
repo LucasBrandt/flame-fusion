@@ -403,7 +403,7 @@ impl Gen {
 
     fn drops_in(&mut self, t: &Ty, seen: &mut Vec<String>) -> bool {
         match &peel(t) {
-            Ty::Con(n, _) if ["*ptr", "NonNull", "MaybeUninit", "ManuallyDrop"].contains(&n.as_str()) => false,
+            Ty::Con(n, _) if ["*ptr", "NonNull", "MaybeUninit", "ManuallyDrop", "PhantomData"].contains(&n.as_str()) => false,
             Ty::Con(n, args) => match n.as_str() {
                 "Guard" => true,
                 "Rc" => self.counts || (self.any_drop && self.drops_in(&args[0], seen)),
@@ -429,6 +429,9 @@ impl Gen {
                     seen.push(key);
                     if self.any_drop && self.cx.has_impl(t, "Drop") {
                         return true;
+                    }
+                    if self.cx.is_copy(&peel(t)) {
+                        return false;
                     }
                     self.cx.field_types(t).iter().any(|f| self.drops_in(f, seen))
                 }
@@ -531,7 +534,7 @@ impl Gen {
             } else if self.is_copy_object(&t) && f.self_is_mut {
                 self.self_name = "this".to_string();
                 self.taken.insert("this".to_string());
-                lines.push("this = deep_dup".to_string());
+                lines.push(format!("this = {}", self.copier(&t)));
             } else if f.self_is_mut && self.kind(&t) == Kind::Value {
                 self.self_name = "this".to_string();
                 self.taken.insert("this".to_string());
@@ -543,7 +546,7 @@ impl Gen {
             if let PatKind::Bind(_, true, _, _) = &p.pat.kind {
                 let t = self.cx.full(&self.cx.types[p.pat.id]);
                 if self.is_copy_object(&t) {
-                    lines.push(format!("{} = {}.deep_dup", name, name));
+                    lines.push(format!("{} = {}.{}", name, name, self.copier(&t)));
                 }
             }
             params.push(name);
@@ -1276,7 +1279,7 @@ impl Gen {
                     let ruby = self.declare_pat(p, name, *m);
                     let t = self.cx.full(&self.cx.types[p.id]);
                     if self.is_copy_object(&t) && (*m || !self.under_ref) {
-                        self.takes.push(format!("{} = {}.deep_dup", ruby, ruby));
+                        self.takes.push(format!("{} = {}.{}", ruby, ruby, self.copier(&t)));
                     }
                     ruby
                 }
@@ -1594,6 +1597,19 @@ impl Gen {
         self.coerce(s, &peel(&have), &peel(&want))
     }
 
+    // How the last field of a struct changes when that is what holds something turned into a trait object.
+    fn unsized_inside(&mut self, have: &Ty, want: &Ty) -> Option<String> {
+        let (Ty::Con(n, a), Ty::Con(m, b)) = (have, want) else { return None };
+        if n != m || a.is_empty() || !self.cx.is_user(n) && n != "ManuallyDrop" {
+            return None;
+        }
+        let (from, to) = (strip(&a[a.len() - 1]), strip(&b[b.len() - 1]));
+        if con_name(&to).starts_with("dyn ") && !con_name(&from).starts_with("dyn ") && con_name(&from) != "_" {
+            return Some(self.coerce("x".to_string(), &from, &to));
+        }
+        None
+    }
+
     fn coerce(&mut self, s: String, have: &Ty, want: &Ty) -> String {
         let mut s = s;
         let mut h = have.clone();
@@ -1618,7 +1634,7 @@ impl Gen {
             }
             let from = strip(&h);
             let fname = con_name(&from);
-            if fname.starts_with("dyn ") || fname == "Iter" {
+            if fname.starts_with("dyn ") || fname == "Iter" && !self.cx.is_user_trait(&name[4..]) {
                 return s;
             }
             let trait_name = &name[4..];
@@ -1644,10 +1660,17 @@ impl Gen {
                         None => break,
                     }
                 }
+                if con_name(&strip(&cur)).starts_with("dyn ") {
+                    return s; // it was one all along, inside something
+                }
                 let k = self.vtable(&strip(&cur), trait_name);
                 return format!("\u{5}{}\u{6}{}\u{7}", k, s);
             }
             return s;
+        }
+        if let Some(inside) = self.unsized_inside(&strip(&h), &target) {
+            // `Box<Holder<Circle>>` as `Box<Holder<dyn Shape>>`.
+            return format!("Rust.unsize({}) {{ |x| {} }}", s, inside);
         }
         if name == "Iter" && con_name(&h) != "Iter" {
             return self.to_iter(&s, &h);
@@ -1732,13 +1755,16 @@ impl Gen {
                     let sig = &self.cx.sigs[c.sig];
                     let ret = self.cx.full(&crate::infer::subst(&sig.ret, &HashMap::new()));
                     let name = self.name_ref(&c);
-                    let out = format!("{}.{}", atom(s), name);
+                    let out = if self.takes_cell(&c) { format!("Rust.on({}) {{ |x, me| x.{}(me) }}", s, name) } else { format!("{}.{}", atom(s), name) };
                     return if con_name(&ret) == "Iter" || con_name(&ret) == "_" { out } else { format!("Rust.iter({})", out) };
                 }
             }
         }
         if n == "Iter" {
             return s.to_string();
+        }
+        if n.starts_with("dyn ") {
+            return format!("Rust.iter({})", s);
         }
         if n == "Rc" {
             return format!("{}.v.iter", atom(s));
@@ -1803,12 +1829,18 @@ impl Gen {
         if junk { format!("({}; nil)", s) } else { s }
     }
 
+    // The method that makes a plain copy. A Clone of the program's own has no part in that, and may
+    // well be `*self` itself.
+    fn copier(&self, t: &Ty) -> &'static str {
+        if self.cx.has_impl(t, "Clone") { "bit_dup" } else { "deep_dup" }
+    }
+
     fn val_or_junk(&mut self, e: &Expr) -> String {
         if self.is_place(e) {
             let t = self.own_ty(e);
             if self.is_copy_object(&t) && !is_mark(&self.exact_ty(e), "Box") {
                 let s = self.coerced(e);
-                return format!("{}.deep_dup", atom(&s));
+                return format!("{}.{}", atom(&s), self.copier(&t));
             }
             if let ExprKind::Path(p) = &e.kind {
                 let local = p.segs[0] == "self" || self.name_of(&p.segs[0]).is_some();
@@ -1818,7 +1850,7 @@ impl Gen {
                         Ty::Con(_, _) => self.kind(&t) == Kind::InPlace,
                         _ => false,
                     };
-                    return if fresh { format!("{}.deep_dup", atom(&s)) } else { s };
+                    return if fresh { format!("{}.{}", atom(&s), self.copier(&t)) } else { s };
                 }
             }
             if let (Ty::Fn(_, _), ExprKind::Path(_), false) = (&t, &e.kind, self.needs_drop(&t)) {
@@ -3102,7 +3134,7 @@ impl Gen {
                     return self.compound(e, op, a, b);
                 }
                 if matches!(&a.kind, ExprKind::Path(p) if p.segs[0] == "_") && self.is_place(b) {
-                    return self.expr(b);
+                    return self.expr(b); // like `let _ = x`, this moves nothing
                 }
                 let v = self.val(b);
                 if self.simple_place(a) || self.repeatable(b) {
@@ -3438,6 +3470,7 @@ impl Gen {
         let n = con_name(&own);
         let s = match t {
             Ty::Con(_, _) => self.val(it),
+            Ty::RefMut(x) if self.cx.is_user(&n) && self.kind(x) == Kind::Value => self.val(it),
             _ => self.rv(it),
         };
         if let Ty::RefMut(_) = t {
@@ -3631,6 +3664,11 @@ impl Gen {
                 }
                 if head == "else" {
                     self.quiet = outer;
+                    if !out.contains("\nin ") {
+                        // Ruby has no `case` without an `in`.
+                        let subject = first;
+                        return if is_word(&subject) { body } else { format!("begin\n{}\nend", indent(&format!("{}\n{}", subject, body))) };
+                    }
                     out.push_str("\nend");
                     return out;
                 }
@@ -3737,7 +3775,9 @@ impl Gen {
     // A `move` closure gets its own copy of what it uses; a Ruby closure would share the
     // variable. What it owns is dropped along with it.
     fn own_captures(&mut self, code: String, mark: usize, depth: usize, is_move: bool) -> String {
-        if !is_move {
+        // Without `move`, it still takes what it uses up.
+        let used_up = |n: &String| code.contains(&format!("Rust.moved({}, {} = nil)", n, n));
+        if !is_move && !self.used[mark..].iter().any(|n| used_up(n)) {
             return code;
         }
         let shared = self.loops.iter().any(|l| l.shares);
@@ -3748,7 +3788,7 @@ impl Gen {
             let live = self.scopes.iter().take(depth).any(|s| s.names.iter().any(|x| x.ruby == n));
             let drops = (self.whole.contains(&n) || n == "this") && self.scopes.iter().take(depth).any(|s| s.drops.contains(&n));
             let changes = shared || self.scopes.iter().take(depth).any(|s| s.names.iter().any(|x| x.ruby == n && x.is_mut));
-            if names.contains(&n) || !(live && (changes || drops) || drops && n == "this") {
+            if names.contains(&n) || !(live && (changes || drops) || drops && n == "this") || !is_move && !(drops && used_up(&n)) {
                 continue;
             }
             self.stateful = self.stateful || changes || drops;
@@ -3896,7 +3936,7 @@ impl Gen {
             return format!("->({}) {{ {} }}", names.join(", "), body);
         }
         if p.owner.is_none() {
-            if let Some(c) = self.cx.ctor(&p.canon) {
+            if let Some(c) = self.cx.value_ctor(&p.canon) {
                 let t = match self.own_ty(e) {
                     Ty::Fn(_, r) => *r,
                     other => other,
@@ -3921,7 +3961,7 @@ impl Gen {
         // Every mention of a `const` is a new value, which shows if it can change in place.
         let fixed = self.is_static(p);
         let t = self.cx.full(&self.cx.types[e.id]);
-        if !fixed && self.shifts(&t, &mut Vec::new()) { format!("{}.deep_dup", name) } else { name }
+        if !fixed && self.shifts(&t, &mut Vec::new()) { format!("{}.{}", name, self.copier(&t)) } else { name }
     }
 
     // A template that makes one of std's own types needs its class to be there.
@@ -4442,7 +4482,7 @@ impl Gen {
                     let recv = if sig.user { recv } else { self.coerce(recv, &strip_ref(&have), &c.self_ty) };
                     return self.call_path(&c, &recv, &have, &vals, &out, e.line);
                 }
-                if let Some(c) = self.cx.ctor(&p.canon) {
+                if let Some(c) = self.cx.value_ctor(&p.canon) {
                     let name = self.ctor_name(&out, &c.variant, true);
                     return format!("{}[{}]", name, self.vals(args).join(", "));
                 }
@@ -4510,6 +4550,10 @@ impl Gen {
         }
         let mut s = if res.to_iter && !self.is_place(recv) && kind != SelfKind::Value {
             self.hold(recv)
+        } else if chain.len() == 1 && kind == SelfKind::Value && matches!(res.recv, Ty::Ref(_)) && !matches!(self.cx.shallow(&chain[0]), Ty::Ref(_) | Ty::RefMut(_)) {
+            self.hold(recv) // a method of `&T`, called on a T
+        } else if chain.len() == 1 && kind == SelfKind::Value && matches!(res.recv, Ty::RefMut(_)) && !matches!(self.cx.shallow(&chain[0]), Ty::RefMut(_)) {
+            self.mutref(recv)
         } else if chain.len() == 1 && kind == SelfKind::Value {
             self.val(recv)
         } else if kind == SelfKind::Mut && chain.len() == 1 {
@@ -4622,6 +4666,13 @@ impl Gen {
                 let mut vals = vec![tmp.clone()];
                 vals.extend(self.vals(args));
                 return self.call_sig(&res.callee, &format!("({} = {}).v", tmp, me), &vals, &out);
+            }
+            if self.takes_cell(&res.callee) {
+                let own = matches!(self.own_ty(recv), Ty::RefMut(_));
+                let me = if own { self.val(recv) } else { self.mutref(recv) };
+                let mut vals = vec!["me".to_string()];
+                vals.extend(self.vals(args));
+                return format!("Rust.on({}) {{ |x, me| {} }}", me, self.call_sig(&res.callee, "x", &vals, &out));
             }
             if self.uses_me(&res.callee) {
                 let cell = self.cell(recv, &res.chain);

@@ -59,10 +59,62 @@ pub struct Slot {
     pub by_cell: bool,
 }
 
-const RUNTIME_TRAITS: [&str; 19] = [
+const RUNTIME_TRAITS: [&str; 20] = [
     "Display", "Debug", "PartialEq", "PartialOrd", "Ord", "Hash", "Clone", "Iterator", "Drop", "Error", "Future", "LowerHex",
-    "UpperHex", "Binary", "Octal", "LowerExp", "UpperExp", "Pointer", "DoubleEndedIterator",
+    "UpperHex", "Binary", "Octal", "LowerExp", "UpperExp", "Pointer", "DoubleEndedIterator", "ExactSizeIterator",
 ];
+
+// Writes `Name` as `::Name` for these names, wherever they are code and not text.
+fn unhide(text: &str, names: &Vec<String>) -> String {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = String::new();
+    let mut open: Vec<char> = Vec::new(); // the strings and `#{` we are in
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        let quoted = open.last() == Some(&'"');
+        if quoted && c == '\\' && i + 1 < chars.len() {
+            out.push(c);
+            out.push(chars[i + 1]);
+            i += 2;
+            continue;
+        }
+        if quoted && c == '#' && i + 1 < chars.len() && chars[i + 1] == '{' {
+            open.push('{');
+            out.push_str("#{");
+            i += 2;
+            continue;
+        }
+        if c == '"' {
+            if quoted {
+                open.pop();
+            } else {
+                open.push('"');
+            }
+        } else if !quoted && c == '{' {
+            open.push('{');
+        } else if !quoted && c == '}' {
+            open.pop();
+        } else if !quoted && (c.is_alphabetic() || c == '_') {
+            let mut end = i;
+            while end < chars.len() && (chars[end].is_alphanumeric() || chars[end] == '_') {
+                end += 1;
+            }
+            let word: String = chars[i..end].iter().collect();
+            let free = i == 0 || ![':', '.', '@', '$'].contains(&chars[i - 1]);
+            let key = end < chars.len() && chars[end] == ':' && !(end + 1 < chars.len() && chars[end + 1] == ':');
+            if free && !key && names.contains(&word) {
+                out.push_str("::");
+            }
+            out.push_str(&word);
+            i = end;
+            continue;
+        }
+        out.push(c);
+        i += 1;
+    }
+    out
+}
 
 fn number_after(s: &str, from: usize) -> (usize, usize) {
     let end = from + s[from..].find('\u{2}').unwrap();
@@ -478,11 +530,17 @@ impl Gen {
         self.vtables.len() - 1
     }
 
+    // `impl IntoIterator for &mut Fields`, where Fields is an enum: its `self` is a cell.
+    pub fn takes_cell(&self, c: &Callee) -> bool {
+        let sig = &self.cx.sigs[c.sig];
+        sig.user && sig.self_kind == SelfKind::Value && matches!(&c.self_ty, Ty::RefMut(x) if self.kind(x) == Kind::Value)
+    }
+
     // `&mut self` on an enum or an integer: Ruby cannot change those in place, so the method
     // takes the cell the value lives in as an extra argument.
     pub fn uses_me(&self, c: &Callee) -> bool {
         let sig = &self.cx.sigs[c.sig];
-        if sig.recv.is_some() {
+        if sig.recv.is_some() || self.takes_cell(c) {
             return true;
         }
         sig.user && sig.self_kind == SelfKind::Mut && self.kind(&c.self_ty) == Kind::Value
@@ -672,12 +730,31 @@ impl Gen {
         }
     }
 
+    // Does the value of constant `from` mention `to`, itself or by way of others?
+    fn reaches(&self, from: &str, to: &str, seen: &mut HashSet<String>) -> bool {
+        let Some((_, deps)) = self.const_text.get(from) else { return false };
+        deps.iter().any(|d| d == to || seen.insert(d.clone()) && self.reaches(d, to, seen))
+    }
+
     fn emit_const(&self, key: &str, done: &mut HashSet<String>, out: &mut Vec<String>) {
         if done.contains(key) {
             return;
         }
         done.insert(key.to_string());
         if let Some((text, deps)) = self.const_text.get(key) {
+            // Tables that point at each other: the name comes first, what is in it later.
+            let split = match text.split_once(" = [") {
+                Some((name, rest)) if is_word(name.trim_start_matches('$')) && rest.ends_with(']') && self.reaches(key, key, &mut HashSet::new()) => Some((name, rest)),
+                _ => None,
+            };
+            if let Some((name, rest)) = split {
+                out.push(format!("{} = []", name));
+                for d in deps {
+                    self.emit_const(d, done, out);
+                }
+                out.push(self.resolve(&format!("{}.replace([{})", name, rest), usize::MAX));
+                return;
+            }
             for d in deps {
                 self.emit_const(d, done, out);
             }
@@ -868,11 +945,24 @@ impl Gen {
     // ---- output ----
 
     fn assemble(&mut self, user: &Program, heads: &HashMap<String, String>) -> String {
+        // Inside `enum Shape { Circle(Circle) }`, `Circle` is the variant to Ruby.
+        let tops: HashSet<String> = user.structs.iter().map(|s| type_name(&s.name)).chain(user.enums.iter().map(|e| type_name(&e.name))).collect();
+        let mut hidden: Vec<(String, Vec<String>)> = Vec::new();
+        for e in &user.enums {
+            let names: Vec<String> = e.variants.iter().map(|v| type_name(&v.name)).filter(|n| tops.contains(n)).collect();
+            if !names.is_empty() {
+                hidden.push((type_name(&e.name), names));
+            }
+        }
         let mut done: Vec<String> = Vec::new();
         for (i, x) in self.instances.iter().enumerate() {
             let own = format!("\u{1}{}\u{2}", i);
             let text = self.resolve(&x.text.replace(&own, &x.name), usize::MAX);
-            done.push(text);
+            let hidden = hidden.iter().find(|(e, _)| x.home == *e || x.home.starts_with(&format!("{}_", e)));
+            done.push(match hidden {
+                Some((_, names)) => unhide(&text, names),
+                None => text,
+            });
         }
         // A default method that looks the same everywhere lives in the trait's module.
         let mut shared: HashMap<usize, bool> = HashMap::new();
@@ -993,7 +1083,12 @@ impl Gen {
         let generics: Vec<String> = user.impls.iter().flat_map(|i| i.generics.iter().map(|g| g.name.clone())).collect();
         let inc = self.includes(user, &|t| con_name(t) == name || generics.contains(&con_name(t)));
         if !inc.is_empty() {
-            parts.push(indent(&inc.join("\n")));
+            // A variant can go by the name of a trait.
+            let hidden: Vec<String> = match user.enums.iter().find(|e| e.name == name) {
+                Some(e) => e.variants.iter().map(|v| type_name(&v.name)).collect(),
+                None => Vec::new(),
+            };
+            parts.push(indent(&unhide(&inc.join("\n"), &hidden)));
         }
         let mine: Vec<usize> = (0..self.instances.len()).filter(|i| self.instances[*i].home == name && shared.get(i) != Some(&true)).collect();
         let mut versions: Vec<String> = Vec::new();
@@ -1062,6 +1157,10 @@ impl Gen {
             if !parts.is_empty() {
                 let word = if h == "Rust::Bool" || h == "Rust::Bounds" { "module" } else { "class" };
                 out.push(format!("{} {}\n{}\nend", word, h, indent(&parts.join("\n\n"))));
+                // Ruby has two classes for what Rust calls functions.
+                if h == "Proc" && done.iter().any(|t| t.contains("method(:")) {
+                    out.push(format!("class Method\n{}\nend", indent(&parts.join("\n\n"))));
+                }
             }
         }
         out
