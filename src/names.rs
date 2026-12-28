@@ -95,9 +95,14 @@ fn is_keyword(name: &str) -> bool {
     .contains(&name)
 }
 
+// `r#type`, as opposed to `r#1`: a macro's own `r`.
+pub fn is_raw(name: &str) -> bool {
+    name.starts_with("r#") && !name[2..].starts_with(|c: char| c.is_ascii_digit())
+}
+
 // Local and field names: only Ruby's keywords need dodging. `x#3` is a macro's own `x`.
 pub fn ident(name: &str) -> String {
-    let name = if name.starts_with("r#") { &name[2..] } else { name };
+    let name = if is_raw(name) { &name[2..] } else { name };
     let name = match name.find('#') {
         Some(i) => &name[..i],
         None => name,
@@ -248,7 +253,7 @@ pub fn int_bits(name: &str) -> u32 {
     match name {
         "i8" | "u8" => 8,
         "i16" | "u16" => 16,
-        "i32" | "u32" => 32,
+        "i32" | "u32" | "f32" => 32,
         "i128" | "u128" => 128,
         _ => 64,
     }

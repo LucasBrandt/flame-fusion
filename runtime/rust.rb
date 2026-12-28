@@ -1095,8 +1095,8 @@ module Rust
     end
 
     def sum(type)
-      return fold(0.0) { |a, b| a + b } if type == :f64
-      return fold(0.0.f32) { |a, b| a + b } if type == :f32
+      return fold(-0.0) { |a, b| a + b } if type == :f64
+      return fold(-0.0.f32) { |a, b| a + b } if type == :f32
       range = INT_RANGES[type]
       fold(0) { |a, b| range.cover?(a += b) ? a : raise(Panic, "attempt to add with overflow") }
     end
@@ -1700,17 +1700,74 @@ module Rust
 
   # ---- single precision ----
 
+  class FpCategory < Enum
+    %i[Nan Infinite Zero Subnormal Normal].each { |n| const_set(n, unit(n)) }
+  end
+
+  # What f32 and f64 work out the same way, each in its own precision.
+  module Real
+    def powi(n)
+      r = make(1.0)
+      a = self
+      k = n.abs
+      loop do
+        r *= a if k.odd?
+        k >>= 1
+        break if k == 0
+        a *= a
+      end
+      n < 0 ? make(1.0) / r : r
+    end
+
+    def rem_euclid_f(o) = (r = frem(o)) < 0 ? r + o.abs : r
+
+    def div_euclid_f(o)
+      q = (self / o).trunc_f
+      frem(o) < 0 ? (o > 0 ? q - 1.0 : q + 1.0) : q
+    end
+
+    def atanh_f = ((self * 2.0) / (make(1.0) - self)).log1p * 0.5
+    def abs_sub(o) = nan? || o.nan? ? make(::Float::NAN) : (self > o ? self - o : make(0.0))
+    def max_f(o) = nan? ? o : (o.nan? || self > o || (self == o && !negative_sign?) ? self : o)
+    def min_f(o) = nan? ? o : (o.nan? || self < o || (self == o && negative_sign?) ? self : o)
+
+    def clamp_f(a, b)
+      raise Panic, "min > max, or either was NaN. min = #{Rust.debug(a)}, max = #{Rust.debug(b)}" unless a <= b
+      self < a ? a : (self > b ? b : self)
+    end
+
+    def classify
+      return FpCategory::Nan if nan?
+      return FpCategory::Infinite if infinite?
+      return FpCategory::Zero if self == 0
+      abs < self.class::MIN_NORMAL ? FpCategory::Subnormal : FpCategory::Normal
+    end
+  end
+
   # An f32 is a Float that gets rounded to 24 bits after every step.
   class F32
     include Comparable
+    include Real
     attr_reader :to_f
 
     MAX = 3.4028234663852886e38
+    MIN_NORMAL = 1.1754943508222875e-38
 
     # Ruby's pack turns anything above MAX into infinity; IEEE rounds the first half-step down.
-    def self.round(x) = x.abs > MAX && x.abs < 3.4028235677973366e38 ? (x < 0 ? -MAX : MAX) : [x].pack("f").unpack1("f")
+    def self.round(x) = x.nan? ? x * 1.0 : x.abs > MAX && x.abs < 3.4028235677973366e38 ? (x < 0 ? -MAX : MAX) : [x].pack("f").unpack1("f")
+
+    def self.from_bits(n)
+      return new([n].pack("L").unpack1("F")) unless n & 0x7FFFFFFF > 0x7F800000
+      # Not every NaN survives arithmetic, so no rounding here.
+      allocate.tap { |x| x.instance_variable_set(:@to_f, [n >> 31 << 63 | 0x7FF << 52 | (n & 0x7FFFFF) << 29].pack("Q").unpack1("D")) }
+    end
+
     def initialize(x) = @to_f = F32.round(x)
     def f32 = self
+    def make(x) = F32.new(x)
+    # pack forgets the sign and payload of a NaN.
+    def to_bits = nan? ? (b = @to_f.to_bits) >> 63 << 31 | 0xFF << 23 | (b >> 29 & 0x7FFFFF) : [@to_f].pack("F").unpack1("L")
+    def total_key = (b = to_bits) >> 31 == 0 ? b : (1 << 31) - 1 - b
     def +(o) = F32.new(@to_f + o.to_f)
     def -(o) = F32.new(@to_f - o.to_f)
     def *(o) = F32.new(@to_f * o.to_f)
@@ -1725,15 +1782,31 @@ module Rust
     def to_s = Rust.float(self, false)
     def nan? = @to_f.nan?
     def infinite? = @to_f.infinite?
+    def finite? = @to_f.finite?
+    def negative_sign? = @to_f.negative_sign?
     def abs = F32.new(@to_f.abs)
+    def trunc_f = F32.new(@to_f.trunc_f)
+    def log1p = libm(:log1pf)
+    def next_float = nan? || @to_f == ::Float::INFINITY ? self : (@to_f == 0 ? F32.from_bits(1) : F32.from_bits(to_bits + (@to_f > 0 ? 1 : -1)))
+    def prev_float = -(-self).next_float
 
-    # The shortest decimal that still reads back as this f32.
-    def shortest
-      (0..9).each do |p|
-        s = format("%.#{p}e", @to_f)
-        return s if F32.round(s.to_f) == @to_f
-      end
+    # Rust asks the platform's maths library, so we do as well: its last digit is its own. If Ruby
+    # was built without a way to call it, the double-precision answer, rounded, is as good as any.
+    def libm(name, o = nil)
+      return F32.new(Rust.libm(name, @to_f) { (m = DOUBLES[name]) && @to_f.respond_to?(m) ? @to_f.public_send(m) : Math.public_send(m, @to_f) }) unless o
+      F32.new(Rust.libm(name, @to_f, o.to_f) { name == :powf ? @to_f.powf(o.to_f) : Math.public_send(DOUBLES[name], @to_f, o.to_f) })
     end
+
+    DOUBLES = {
+      sinf: :sin, cosf: :cos, tanf: :tan, asinf: :asin, acosf: :acos, atanf: :atan, atan2f: :atan2, sinhf: :sinh, coshf: :cosh,
+      tanhf: :tanh, asinhf: :asinh, acoshf: :acosh, expf: :exp, exp2f: :exp2, expm1f: :expm1, logf: :ln, log10f: :log10,
+      log2f: :log2, log1pf: :log1p, cbrtf: :cbrt, hypotf: :hypot
+    }.freeze
+
+    def mul_add(a, b) = F32.new(Rust.libm(:fmaf, @to_f, a.to_f, b.to_f) { Rust.fused(@to_f, a.to_f, b.to_f, 24) })
+
+    RADIAN = new(1.7453292519943295e-2)
+    DEGREES = new(57.29577951308232)
   end
 
   # What `impl Trait for bool` lands on.
@@ -2281,9 +2354,54 @@ module Rust
       times ? out : out[0]
     end
 
+    # A function from C's maths library, or what the block says if there is no way to call it.
+    def libm(name, *args)
+      f = (@libm ||= {}).fetch(name) { @libm[name] = find_libm(name, args.size) }
+      f ? f.call(*args) : yield
+    end
+
+    def find_libm(name, arity)
+      type = name.end_with?("f") ? :f32 : :f64
+      ffi(name.to_s, [type] * arity, type)
+    rescue LoadError, StandardError
+      nil
+    end
+
+    # `require "fiddle"`, which needs RubyGems from Ruby 4 on.
+    def load_fiddle
+      require "fiddle"
+    rescue LoadError
+      raise if defined?(::Gem)
+      require "rubygems"
+      require "fiddle"
+    end
+
+    # x * a + b, rounded once.
+    def fused(x, a, b, bits)
+      plain = x * a + b
+      return plain unless x.finite? && a.finite? && b.finite?
+      exact = x.to_r * a.to_r + b.to_r
+      exact.zero? ? plain : round_ratio(exact, bits)
+    end
+
+    # The nearest float with that many bits, ties to even: Rational#to_f does not promise that.
+    def round_ratio(r, bits)
+      num, den = r.numerator.abs, r.denominator
+      least = bits == 24 ? -149 : -1074
+      exp = [num.bit_length - den.bit_length - bits, least].max
+      loop do
+        q, rem = exp >= 0 ? num.divmod(den << exp) : (num << -exp).divmod(den)
+        next exp += 1 if q.bit_length > bits
+        half = 2 * rem <=> (exp >= 0 ? den << exp : den)
+        q += 1 if half > 0 || (half == 0 && q.odd?)
+        x = Math.ldexp(q, exp)
+        return r < 0 ? -x : x
+      end
+    end
+
     # extern "C": the real thing, through Fiddle.
     def ffi(name, args, ret)
-      require "fiddle"
+      load_fiddle
       (@ffi ||= {})[name] ||= Fiddle::Function.new(Fiddle.dlopen(nil)[name], args.map { |a| ffi_type(a) }, ffi_type(ret))
     end
 
@@ -2554,25 +2672,50 @@ module Rust
       end
     end
 
+    # The shortest decimal that reads back as this float: its digits, and where the point goes.
+    # ["123", 1] is 1.23.
+    def digits_of(x)
+      mant, exp = (x.is_a?(F32) ? short_f32(x.to_f.abs) : x.abs.to_s).split("e")
+      whole, frac = mant.split(".")
+      digits = "#{whole}#{frac}"
+      lead = digits[/\A0*/].size
+      digits = digits.gsub(/\A0+|0+\z/, "")
+      return ["0", 1] if digits.empty?
+      point = whole.size - lead + exp.to_i
+      [tie_up(x.to_f.abs, digits, digits.size - point), point]
+    end
+
+    # Of two decimals equally near, C picks the even one and Rust the larger. A tie takes a float with
+    # exactly one more decimal place than `digits` has, and so with that many binary places.
+    def tie_up(x, digits, places)
+      return digits unless places.between?(0, 80) && digits.getbyte(-1).even?
+      scaled = Math.ldexp(x, places + 1)
+      return digits unless scaled < 2.0**53 && scaled % 2 == 1
+      digits.to_i << (places + 1) < scaled.to_i * 10**places ? digits.succ : digits
+    end
+
+    def short_f32(x)
+      1.upto(9) do |p|
+        s = format("%.#{p - 1}e", x)
+        return s if F32.round(s.to_f) == x
+        # Floats are denser below a power of two than above, so the nearest decimal can miss when the next one up does not.
+        next if s.to_f > x || Math.frexp(x)[0] != 0.5
+        mant, exp = s.split("e")
+        s = "#{mant.delete(".").to_i + 1}e#{exp.to_i - p + 1}"
+        return s if F32.round(s.to_f) == x
+      end
+    end
+
     def float(x, debug)
       return "NaN" if x.nan?
-      single = x.is_a?(F32)
-      f = x.to_f
-      return f > 0 ? "inf" : "-inf" if f.infinite?
-      return float_exp(x, nil, "e") if debug && f != 0 && (f.abs < 1e-5 || f.abs >= 1e16)
-      s = f == 0 ? f.to_s : (single ? x.shortest : f.to_s)
-      if s.include?("e")
-        digits, exp = s.delete_prefix("-").split("e")
-        whole, frac = digits.split(".")
-        frac = "" if frac.nil? || frac == "0"
-        point = whole.size + exp.to_i
-        all = whole + frac
-        s = point <= 0 ? "0.#{"0" * -point}#{all}" : "#{all.ljust(point, "0")[0, point]}.#{all[point..] || ""}"
-        s = "-#{s}" if f < 0
-        s = s.chomp(".")
-        s += ".0" if debug && !s.include?(".")
-      end
-      debug ? s : s.delete_suffix(".0")
+      return x.to_f > 0 ? "inf" : "-inf" if x.infinite?
+      size = x.to_f.abs
+      return float_exp(x, nil, "e") if debug && size != 0 && (size < 1e-4 || size >= 1e16)
+      digits, point = digits_of(x)
+      sign = x.negative_sign? ? "-" : ""
+      return "#{sign}0.#{"0" * -point}#{digits}" if point <= 0
+      return "#{sign}#{digits}#{"0" * (point - digits.size)}#{".0" if debug}" if point >= digits.size
+      "#{sign}#{digits[0, point]}.#{digits[point..]}"
     end
 
     # `opts` carries `{:#?}` and `{:.2?}` down to the leaves.
@@ -2654,7 +2797,7 @@ module Rust
           when "b" then x.to_s(2)
           when "o" then x.to_s(8)
           when "p" then "0x#{x.__id__.to_s(16)}"
-          when "e", "E" then float_exp(x, prec, type)
+          when "e", "E" then x.is_a?(::Integer) ? int_exp(x, prec, type) : float_exp(x, prec, type)
           else
             if num && !x.is_a?(::Integer) then prec ? float_fixed(x, prec) : display(x)
             elsif prec && !num then display(x)[0, prec]
@@ -2686,15 +2829,51 @@ module Rust
       end
     end
 
-    def float_fixed(x, prec) = x.nan? || x.infinite? ? float(x, false) : format("%.#{prec}f", x.to_f)
-
-    def float_exp(x, prec, type)
-      mant, exp = (prec ? format("%.#{prec}e", x.to_f) : (x.is_a?(F32) ? x.shortest : shortest_exp(x.to_f))).split("e")
-      "#{mant}#{type}#{exp.to_i}"
+    # sprintf("%.3f") would do, if it did not get the last digit wrong now and then.
+    def float_fixed(x, prec)
+      return float(x, false) if x.nan? || x.infinite?
+      digits = scaled(x.to_f.abs, prec).to_s.rjust(prec + 1, "0")
+      "#{"-" if x.negative_sign?}#{digits[0, digits.size - prec]}#{"." if prec > 0}#{digits[digits.size - prec..]}"
     end
 
-    def shortest_exp(x)
-      (0..17).each { |p| s = format("%.#{p}e", x); return s if s.to_f == x }
+    # x * 10**places as an integer, ties to even.
+    def scaled(x, places)
+      r = x.to_r
+      num, den = r.numerator, r.denominator
+      places < 0 ? den *= 10**-places : num *= 10**places
+      q, rest = num.divmod(den)
+      q += 1 if rest * 2 > den || (rest * 2 == den && q.odd?)
+      q
+    end
+
+    def float_exp(x, prec, type)
+      return float(x, false) if x.nan? || x.infinite?
+      if prec
+        size = x.to_f.abs
+        exp = size == 0 ? 0 : Math.log10(size).floor
+        exp += 1 while (digits = scaled(size, prec - exp)) >= 10**(prec + 1)
+        exp -= 1 while size > 0 && (digits = scaled(size, prec - exp)) < 10**prec
+        digits = digits.to_s.rjust(prec + 1, "0")
+        return "#{"-" if x.negative_sign?}#{digits[0]}#{"." if prec > 0}#{digits[1..]}#{type}#{exp}"
+      end
+      digits, point = digits_of(x)
+      "#{"-" if x.negative_sign?}#{digits[0]}#{"." if digits.size > 1}#{digits[1..]}#{type}#{digits == "0" ? 0 : point - 1}"
+    end
+
+    # `{:e}` for an integer keeps every digit it has.
+    def int_exp(x, prec, type)
+      digits = x.abs.to_s
+      exp = digits.size - 1
+      if prec && exp > prec
+        scale = 10**(exp - prec)
+        n, rest = x.abs.divmod(scale)
+        n += 1 if rest * 2 > scale || (rest * 2 == scale && n.odd?)
+        digits = n.to_s
+        exp += digits.size - 1 - prec
+        digits = digits[0, prec + 1]
+      end
+      frac = prec ? digits[1..].ljust(prec, "0") : digits[1..].sub(/0+\z/, "")
+      "#{"-" if x < 0}#{digits[0]}#{"." unless frac.empty?}#{frac}#{type}#{exp}"
     end
 
     # ---- assertions ----
@@ -2788,34 +2967,41 @@ class Integer
 end
 
 class Float
+  include Rust::Real
+  MIN_NORMAL = MIN
   def f32 = Rust::F32.new(self)
-  def negative_sign? = self < 0 || (self == 0 && 1 / self < 0)
-  def mul_add(a, b) = (to_r * a.to_r + b.to_r).to_f
+  def to_bits = [self].pack("D").unpack1("Q")
+  def make(x) = x
+  def total_key = (b = to_bits) >> 63 == 0 ? b : (1 << 63) - 1 - b
+  def negative_sign? = self < 0 || (self == 0 && 1 / self < 0) || (nan? && to_bits >> 63 == 1)
+  def mul_add(a, b) = Rust.libm(:fma, self, a, b) { Rust.fused(self, a, b, 53) }
+
   # C's fmod. Ruby's own remainder goes through a rounded modulo and can be off.
   def frem(o)
     return NAN if nan? || o.nan? || infinite? || o == 0
-    return self if o.infinite? || self == 0
-    r = to_r.remainder(o.to_r).to_f
-    r == 0 && self < 0 ? -0.0 : r
+    (abs % o.abs).copysign(self)
   end
 
-  def rem_euclid_f(o) = (r = frem(o)) < 0 ? r + o.abs : r
-  def div_euclid_f(o) = (q = (self / o).trunc_f; frem(o) < 0 ? (o > 0 ? q - 1.0 : q + 1.0) : q)
-  def round_even_f = finite? ? round(half: :even).to_f : self
-  def expm1 = abs < 1e-5 ? self + self * self / 2.0 : Math.exp(self) - 1.0
-  def log1p = abs < 1e-5 ? self - self * self / 2.0 : (1.0 + self).ln
-  def sqrt = self < 0 ? NAN : Math.sqrt(self)
+  def copysign(o) = o.negative_sign? ? -abs : abs
+  def round_even_f = finite? ? round(half: :even).to_f.copysign(self) : self
+  def floor_f = finite? ? floor.to_f.copysign(self) : self
+  def ceil_f = finite? ? ceil.to_f.copysign(self) : self
+  def round_f = finite? ? round.to_f.copysign(self) : self
+  def trunc_f = finite? ? truncate.to_f.copysign(self) : self
+  def sqrt = self < 0 ? NAN : (self == 0 ? self : Math.sqrt(self))
+  def asin = abs > 1 ? NAN : Math.asin(self)
+  def acos = abs > 1 ? NAN : Math.acos(self)
+  def acosh = self < 1 ? NAN : Math.acosh(self)
   def powf(n) = (r = self**n).is_a?(Complex) ? NAN : r
-  def floor_f = finite? ? floor.to_f : self
-  def ceil_f = finite? ? ceil.to_f : self
-  def round_f = finite? ? round.to_f : self
-  def trunc_f = finite? ? truncate.to_f : self
+  def cbrt = Rust.libm(:cbrt, self) { Math.cbrt(self) }
+  def exp2 = Rust.libm(:exp2, self) { 2.0**self }
+  def expm1 = Rust.libm(:expm1, self) { abs < 1e-5 ? self + self * self / 2.0 : Math.exp(self) - 1.0 }
+  def log1p = Rust.libm(:log1p, self) { abs < 1e-5 ? self - self * self / 2.0 : (1.0 + self).ln }
   def ln = self < 0 || nan? ? NAN : Math.log(self)
   def log10 = self < 0 ? NAN : Math.log10(self)
   def log2 = self < 0 ? NAN : Math.log2(self)
-  def max_f(o) = nan? ? o : (o.nan? || self > o ? self : o)
-  def min_f(o) = nan? ? o : (o.nan? || self < o ? self : o)
-  def signum = nan? ? self : (self < 0 || 1 / self < 0 ? -1.0 : 1.0)
+  def signum = nan? ? NAN : (negative_sign? ? -1.0 : 1.0)
+  def midpoint(o) = (s = self + o).infinite? && finite? && o.finite? ? self * 0.5 + o * 0.5 : s * 0.5
 end
 
 class Symbol

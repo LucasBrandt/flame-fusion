@@ -4,7 +4,8 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::ast::*;
-use crate::names::{int_bits, int_fits, is_signed};
+use crate::codegen::{float_const, float_limit};
+use crate::names::{int_bits, int_fits, is_raw, is_signed};
 use crate::parser::is_binding;
 
 #[derive(Clone, Debug)]
@@ -2000,7 +2001,7 @@ impl Cx {
         }
         // A name a macro mentions but did not bind itself.
         let at = name.rfind('#')?;
-        if at == 1 && name.starts_with("r#") {
+        if at == 1 && is_raw(name) {
             return None;
         }
         let plain = &name[..at];
@@ -2573,8 +2574,10 @@ impl Cx {
             return Some(if name == "BITS" { con("u32") } else { owner.clone() });
         }
         if is_float(&real) || written == "consts" {
-            let known = ["MAX", "MIN", "INFINITY", "NEG_INFINITY", "NAN", "EPSILON", "PI", "E", "TAU", "SQRT_2", "LN_2", "LN_10", "FRAC_PI_3", "FRAC_PI_4", "FRAC_PI_6", "FRAC_PI_8", "FRAC_1_PI", "FRAC_2_PI", "FRAC_1_SQRT_2", "LOG2_E", "LOG10_E", "LOG2_10", "LOG10_2", "FRAC_2_SQRT_PI", "DIGITS", "RADIX", "MIN_POSITIVE", "FRAC_PI_2"];
-            if known.contains(&name) {
+            if !float_limit(false, name).is_empty() {
+                return Some(con(if name.ends_with("_EXP") { "i32" } else { "u32" }));
+            }
+            if !float_const(false, name).is_empty() {
                 return Some(if real == "f32" { con("f32") } else { con("f64") });
             }
         }

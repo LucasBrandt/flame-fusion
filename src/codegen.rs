@@ -689,7 +689,7 @@ impl Gen {
             }
         }
         let at = name.rfind('#')?;
-        if at == 1 && name.starts_with("r#") {
+        if at == 1 && is_raw(name) {
             return None;
         }
         let plain = &name[..at];
@@ -2661,39 +2661,14 @@ impl Gen {
             return int_const(&real, &last);
         }
         if is_float(&real) || written == "consts" {
-            let single = real == "f32";
-            let s = match last.as_str() {
-                "MAX" => if single { "3.4028234663852886e38" } else { "Float::MAX" },
-                "MIN" => if single { "-3.4028234663852886e38" } else { "-Float::MAX" },
-                "INFINITY" => "Float::INFINITY",
-                "NEG_INFINITY" => "-Float::INFINITY",
-                "NAN" => "Float::NAN",
-                "EPSILON" => if single { "1.1920928955078125e-7" } else { "Float::EPSILON" },
-                "MIN_POSITIVE" => if single { "1.1754943508222875e-38" } else { "Float::MIN" },
-                "PI" => "Math::PI",
-                "TAU" => "(2.0 * Math::PI)",
-                "FRAC_PI_2" => "(Math::PI / 2.0)",
-                "E" => "Math::E",
-                "SQRT_2" => "Math.sqrt(2.0)",
-                "LN_2" => "Math.log(2.0)",
-                "LN_10" => "Math.log(10.0)",
-                "FRAC_PI_3" => "(Math::PI / 3.0)",
-                "FRAC_PI_4" => "(Math::PI / 4.0)",
-                "FRAC_PI_6" => "(Math::PI / 6.0)",
-                "FRAC_PI_8" => "(Math::PI / 8.0)",
-                "FRAC_1_PI" => "0.3183098861837907",
-                "FRAC_2_PI" => "0.6366197723675814",
-                "FRAC_1_SQRT_2" => "0.7071067811865476",
-                "FRAC_2_SQRT_PI" => "1.1283791670955126",
-                "LOG2_E" => "1.4426950408889634",
-                "LOG10_E" => "0.4342944819032518",
-                "LOG2_10" => "3.321928094887362",
-                "LOG10_2" => "0.3010299956639812",
-                _ => "",
-            };
+            let single = real == "f32" || con_name(&self.ty(e)) == "f32";
+            let whole = float_limit(single, &last);
+            if !whole.is_empty() {
+                return whole.to_string();
+            }
+            let s = float_const(single, &last);
             if !s.is_empty() {
-                let f32_wanted = con_name(&self.ty(e)) == "f32" || single;
-                return if f32_wanted { format!("{}.f32", atom(s)) } else { s.to_string() };
+                return if single { format!("{}.f32", atom(s)) } else { s.to_string() };
             }
         }
         match (real.as_str(), last.as_str()) {
@@ -3417,6 +3392,55 @@ fn is_fn(t: &Ty) -> bool {
         // Closure parameters are written `F: Fn(..)` in the library file.
         Ty::Param(n) => n == "F" || n == "G",
         _ => false,
+    }
+}
+
+// The integers that describe a float type.
+pub fn float_limit(single: bool, name: &str) -> &'static str {
+    let (f32s, f64s) = match name {
+        "RADIX" => ("2", "2"),
+        "MANTISSA_DIGITS" => ("24", "53"),
+        "DIGITS" => ("6", "15"),
+        "MIN_EXP" => ("-125", "-1021"),
+        "MAX_EXP" => ("128", "1024"),
+        "MIN_10_EXP" => ("-37", "-307"),
+        "MAX_10_EXP" => ("38", "308"),
+        _ => ("", ""),
+    };
+    if single { f32s } else { f64s }
+}
+
+pub fn float_const(single: bool, name: &str) -> &'static str {
+    match name {
+        "MAX" => if single { "3.4028234663852886e38" } else { "Float::MAX" },
+        "MIN" => if single { "-3.4028234663852886e38" } else { "-Float::MAX" },
+        "EPSILON" => if single { "1.1920928955078125e-7" } else { "Float::EPSILON" },
+        "MIN_POSITIVE" => if single { "1.1754943508222875e-38" } else { "Float::MIN" },
+        "INFINITY" => "Float::INFINITY",
+        "NEG_INFINITY" => "-Float::INFINITY",
+        "NAN" => "Float::NAN",
+        "PI" => "Math::PI",
+        "E" => "Math::E",
+        "TAU" => "(2.0 * Math::PI)",
+        "FRAC_PI_2" => "(Math::PI / 2.0)",
+        "FRAC_PI_3" => "1.0471975511965979",
+        "FRAC_PI_4" => "(Math::PI / 4.0)",
+        "FRAC_PI_6" => "0.5235987755982989",
+        "FRAC_PI_8" => "(Math::PI / 8.0)",
+        "SQRT_2" => "Math.sqrt(2.0)",
+        "FRAC_1_SQRT_2" => "0.7071067811865476",
+        "FRAC_1_PI" => "0.3183098861837907",
+        "FRAC_2_PI" => "0.6366197723675814",
+        "FRAC_2_SQRT_PI" => "1.1283791670955126",
+        "GOLDEN_RATIO" => "1.618033988749895",
+        "EULER_GAMMA" => "0.5772156649015329",
+        "LN_2" => "0.6931471805599453",
+        "LN_10" => "2.302585092994046",
+        "LOG2_E" => "1.4426950408889634",
+        "LOG10_E" => "0.4342944819032518",
+        "LOG2_10" => "3.321928094887362",
+        "LOG10_2" => "0.3010299956639812",
+        _ => "",
     }
 }
 

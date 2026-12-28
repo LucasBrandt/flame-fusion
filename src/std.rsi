@@ -18,6 +18,7 @@ pub enum ControlFlow<B, C> { Continue(C), Break(B) }
 pub enum Entry<K, V> { Occupied(OccupiedEntry<K, V>), Vacant(VacantEntry<K, V>) }
 pub enum ErrorKind { NotFound, PermissionDenied, AlreadyExists, InvalidInput, InvalidData, UnexpectedEof, Other }
 pub enum IntErrorKind { Empty, InvalidDigit, PosOverflow, NegOverflow, Zero }
+pub enum FpCategory { Nan, Infinite, Zero, Subnormal, Normal }
 pub struct ManuallyDrop<T>(T);
 pub struct RecvError;
 pub struct SendError<T>(T);
@@ -256,75 +257,134 @@ impl UInt {
     #[rb("($0 % %1)")] fn rem_euclid(self, o: Self) -> Self;
 }
 
+// f32 goes through these too, as a double rounded back at the end. Where that is not the same
+// as working in f32 all along, `impl f32` has its own.
 impl Float {
     fn sqrt(self) -> Self;
-    #[rb("($0 ** %1)")] fn powi(self, n: i32) -> Self;
+    fn powi(self, n: i32) -> Self;
     fn powf(self, n: Self) -> Self;
     #[rb("$0.abs")] fn abs(self) -> Self;
     #[rb("$0.floor_f")] fn floor(self) -> Self;
     #[rb("$0.ceil_f")] fn ceil(self) -> Self;
     #[rb("$0.round_f")] fn round(self) -> Self;
     #[rb("$0.trunc_f")] fn trunc(self) -> Self;
+    #[rb("$0.round_even_f")] fn round_ties_even(self) -> Self;
     #[rb("($0 - $0.trunc_f)")] fn fract(self) -> Self;
     #[rb("Math.sin($0)")] fn sin(self) -> Self;
     #[rb("Math.cos($0)")] fn cos(self) -> Self;
     #[rb("Math.tan($0)")] fn tan(self) -> Self;
+    fn asin(self) -> Self;
+    fn acos(self) -> Self;
     #[rb("Math.atan($0)")] fn atan(self) -> Self;
     #[rb("Math.atan2($0, $1)")] fn atan2(self, o: Self) -> Self;
-    #[rb("Math.exp($0)")] fn exp(self) -> Self;
-    #[rb("Math.asin($0)")] fn asin(self) -> Self;
-    #[rb("Math.acos($0)")] fn acos(self) -> Self;
+    #[rb("Tuple[Math.sin($0), Math.cos($0)]")] fn sin_cos(self) -> (Self, Self);
     #[rb("Math.sinh($0)")] fn sinh(self) -> Self;
     #[rb("Math.cosh($0)")] fn cosh(self) -> Self;
     #[rb("Math.tanh($0)")] fn tanh(self) -> Self;
-    #[rb("Math.cbrt($0)")] fn cbrt(self) -> Self;
-    #[rb("Tuple[Math.sin($0), Math.cos($0)]")] fn sin_cos(self) -> (Self, Self);
-    #[rb("(1.0 / $0)")] fn recip(self) -> Self;
-    #[rb("(2.0 ** $0)")] fn exp2(self) -> Self;
-    #[rb("($0.ln / %1.ln)")] fn log(self, b: Self) -> Self;
-    #[rb("$0.infinite?.!.!")] fn is_infinite(self) -> bool;
-    #[rb("$0.negative_sign?")] fn is_sign_negative(self) -> bool;
-    #[rb("$0.negative_sign?.!")] fn is_sign_positive(self) -> bool;
-    #[rb("($0.abs * $1.signum)")] fn copysign(self, o: Self) -> Self;
-    #[rb("$0.rem_euclid_f($1)")] fn rem_euclid(self, o: Self) -> Self;
-    #[rb("$0.round_even_f")] fn round_ties_even(self) -> Self;
-    #[rb("$0.div_euclid_f($1)")] fn div_euclid(self, o: Self) -> Self;
     #[rb("Math.asinh($0)")] fn asinh(self) -> Self;
-    #[rb("Math.acosh($0)")] fn acosh(self) -> Self;
-    #[rb("Math.atanh($0)")] fn atanh(self) -> Self;
+    fn acosh(self) -> Self;
+    #[rb("$0.atanh_f")] fn atanh(self) -> Self;
+    #[rb("Math.exp($0)")] fn exp(self) -> Self;
+    fn exp2(self) -> Self;
     #[rb("$0.expm1")] fn exp_m1(self) -> Self;
-    #[rb("$0.log1p")] fn ln_1p(self) -> Self;
-    #[rb("[$0 - %1, 0.0].max")] fn abs_sub(self, o: Self) -> Self;
-    fn mul_add(self, a: Self, b: Self) -> Self;
     fn ln(self) -> Self;
     fn log10(self) -> Self;
     fn log2(self) -> Self;
+    #[rb("$0.log1p")] fn ln_1p(self) -> Self;
+    #[rb("($0.ln / %1.ln)")] fn log(self, b: Self) -> Self;
+    fn cbrt(self) -> Self;
     #[rb("Math.hypot($0, $1)")] fn hypot(self, o: Self) -> Self;
+    #[rb("(1.0 / $0)")] fn recip(self) -> Self;
+    #[rb("$0.copysign($1)")] fn copysign(self, o: Self) -> Self;
+    fn signum(self) -> Self;
+    #[rb("$0.rem_euclid_f($1)")] fn rem_euclid(self, o: Self) -> Self;
+    #[rb("$0.div_euclid_f($1)")] fn div_euclid(self, o: Self) -> Self;
+    fn abs_sub(self, o: Self) -> Self;
+    fn mul_add(self, a: Self, b: Self) -> Self;
     #[rb("$0.max_f($1)")] fn max(self, o: Self) -> Self;
     #[rb("$0.min_f($1)")] fn min(self, o: Self) -> Self;
-    #[rb("$0.clamp($1, $2)")] fn clamp(self, a: Self, b: Self) -> Self;
+    #[rb("$0.clamp_f($1, $2)")] fn clamp(self, a: Self, b: Self) -> Self;
+    #[rb("(($0 + %1) * 0.5)")] fn midpoint(self, o: Self) -> Self;
     #[rb("$0.nan?")] fn is_nan(self) -> bool;
     #[rb("$0.finite?")] fn is_finite(self) -> bool;
-    fn signum(self) -> Self;
-    #[rb("($0 * Math::PI / 180.0)")] fn to_radians(self) -> Self;
-    #[rb("($0 * 180.0 / Math::PI)")] fn to_degrees(self) -> Self;
-    #[rb("Rust.cmp($0, $1)")] fn total_cmp(&self, o: &Self) -> Ordering;
+    #[rb("$0.infinite?.!.!")] fn is_infinite(self) -> bool;
+    #[rb("$0.negative_sign?")] fn is_sign_negative(self) -> bool;
+    #[rb("$0.negative_sign?.!")] fn is_sign_positive(self) -> bool;
+    #[rb("($0 * (Math::PI / 180.0))")] fn to_radians(self) -> Self;
+    #[rb("($0 * (180.0 / Math::PI))")] fn to_degrees(self) -> Self;
+    #[rb("($0 + %1)")] fn algebraic_add(self, o: Self) -> Self;
+    #[rb("($0 - %1)")] fn algebraic_sub(self, o: Self) -> Self;
+    #[rb("($0 * %1)")] fn algebraic_mul(self, o: Self) -> Self;
+    #[rb("($0 / %1)")] fn algebraic_div(self, o: Self) -> Self;
+    #[rb("$0.frem($1)")] fn algebraic_rem(self, o: Self) -> Self;
+    #[rb("Rust.float_to_int($0, :$R)")] fn to_int_unchecked<I>(self) -> I;
     #[rb("$1.to_f")] fn from<U>(x: U) -> Self;
 }
 
-impl bool {
-    #[rb("Rust.then($0)")] fn then<T, F: Fn() -> T>(self, f: F) -> Option<T>;
-    #[rb("($0 ? Some[$1] : None)")] fn then_some<T>(self, x: T) -> Option<T>;
-}
-
 impl f64 {
-    #[rb("[$0].pack(\"D\").unpack1(\"Q\")")] fn to_bits(self) -> u64;
+    fn to_bits(self) -> u64;
     #[rb("[$1].pack(\"Q\").unpack1(\"D\")")] fn from_bits(n: u64) -> f64;
+    #[rb("[$0].pack(\"E\").bytes")] fn to_le_bytes(self) -> <Self as Num>::Bytes;
+    #[rb("[$0].pack(\"D\").bytes")] fn to_ne_bytes(self) -> <Self as Num>::Bytes;
+    #[rb("[$0].pack(\"G\").bytes")] fn to_be_bytes(self) -> <Self as Num>::Bytes;
+    #[rb("%1.pack(\"C*\").unpack1(\"E\")")] fn from_le_bytes(b: <Self as Num>::Bytes) -> f64;
+    #[rb("%1.pack(\"C*\").unpack1(\"D\")")] fn from_ne_bytes(b: <Self as Num>::Bytes) -> f64;
+    #[rb("%1.pack(\"C*\").unpack1(\"G\")")] fn from_be_bytes(b: <Self as Num>::Bytes) -> f64;
+    fn classify(self) -> FpCategory;
+    #[rb("$0.classify.equal?(Rust::FpCategory::Normal)")] fn is_normal(self) -> bool;
+    #[rb("$0.classify.equal?(Rust::FpCategory::Subnormal)")] fn is_subnormal(self) -> bool;
+    #[rb("$0.next_float")] fn next_up(self) -> f64;
+    #[rb("$0.prev_float")] fn next_down(self) -> f64;
+    #[rb("Rust.cmp($0.total_key, %1.total_key)")] fn total_cmp(&self, o: &f64) -> Ordering;
+    #[rb("$0.midpoint($1)")] fn midpoint(self, o: f64) -> f64;
 }
 
 impl f32 {
-    #[rb("[$0.to_f].pack(\"F\").unpack1(\"L\")")] fn to_bits(self) -> u32;
-    #[rb("[$1].pack(\"L\").unpack1(\"F\").f32")] fn from_bits(n: u32) -> f32;
+    #[rb("$0.libm(:sinf)")] fn sin(self) -> f32;
+    #[rb("$0.libm(:cosf)")] fn cos(self) -> f32;
+    #[rb("$0.libm(:tanf)")] fn tan(self) -> f32;
+    #[rb("$0.libm(:asinf)")] fn asin(self) -> f32;
+    #[rb("$0.libm(:acosf)")] fn acos(self) -> f32;
+    #[rb("$0.libm(:atanf)")] fn atan(self) -> f32;
+    #[rb("$0.libm(:atan2f, $1)")] fn atan2(self, o: f32) -> f32;
+    #[rb("Tuple[$0.libm(:sinf), $0.libm(:cosf)]")] fn sin_cos(self) -> (f32, f32);
+    #[rb("$0.libm(:sinhf)")] fn sinh(self) -> f32;
+    #[rb("$0.libm(:coshf)")] fn cosh(self) -> f32;
+    #[rb("$0.libm(:tanhf)")] fn tanh(self) -> f32;
+    #[rb("$0.libm(:asinhf)")] fn asinh(self) -> f32;
+    #[rb("$0.libm(:acoshf)")] fn acosh(self) -> f32;
+    #[rb("$0.atanh_f")] fn atanh(self) -> f32;
+    #[rb("$0.libm(:expf)")] fn exp(self) -> f32;
+    #[rb("$0.libm(:exp2f)")] fn exp2(self) -> f32;
+    #[rb("$0.libm(:expm1f)")] fn exp_m1(self) -> f32;
+    #[rb("$0.libm(:logf)")] fn ln(self) -> f32;
+    #[rb("$0.libm(:log10f)")] fn log10(self) -> f32;
+    #[rb("$0.libm(:log2f)")] fn log2(self) -> f32;
+    #[rb("$0.libm(:log1pf)")] fn ln_1p(self) -> f32;
+    #[rb("($0.libm(:logf) / %1.libm(:logf))")] fn log(self, b: f32) -> f32;
+    #[rb("$0.libm(:cbrtf)")] fn cbrt(self) -> f32;
+    #[rb("$0.libm(:hypotf, $1)")] fn hypot(self, o: f32) -> f32;
+    #[rb("$0.libm(:powf, $1)")] fn powf(self, n: f32) -> f32;
+    fn powi(self, n: i32) -> f32;
+    fn mul_add(self, a: f32, b: f32) -> f32;
+    #[rb("$0.rem_euclid_f($1)")] fn rem_euclid(self, o: f32) -> f32;
+    #[rb("$0.div_euclid_f($1)")] fn div_euclid(self, o: f32) -> f32;
+    #[rb("($0 * Rust::F32::RADIAN)")] fn to_radians(self) -> f32;
+    #[rb("($0 * Rust::F32::DEGREES)")] fn to_degrees(self) -> f32;
+    fn to_bits(self) -> u32;
+    #[rb("Rust::F32.from_bits($1)")] fn from_bits(n: u32) -> f32;
+    #[rb("$0.to_bits.to_bytes(:u32)")] fn to_le_bytes(self) -> <Self as Num>::Bytes;
+    #[rb("$0.to_bits.to_bytes(:u32)")] fn to_ne_bytes(self) -> <Self as Num>::Bytes;
+    #[rb("$0.to_bits.to_bytes(:u32).reverse")] fn to_be_bytes(self) -> <Self as Num>::Bytes;
+    #[rb("Rust::F32.from_bits(Rust.from_bytes($1, :u32))")] fn from_le_bytes(b: <Self as Num>::Bytes) -> f32;
+    #[rb("Rust::F32.from_bits(Rust.from_bytes($1, :u32))")] fn from_ne_bytes(b: <Self as Num>::Bytes) -> f32;
+    #[rb("Rust::F32.from_bits(Rust.from_bytes($1.reverse, :u32))")] fn from_be_bytes(b: <Self as Num>::Bytes) -> f32;
+    fn classify(self) -> FpCategory;
+    #[rb("$0.classify.equal?(Rust::FpCategory::Normal)")] fn is_normal(self) -> bool;
+    #[rb("$0.classify.equal?(Rust::FpCategory::Subnormal)")] fn is_subnormal(self) -> bool;
+    #[rb("$0.next_float")] fn next_up(self) -> f32;
+    #[rb("$0.prev_float")] fn next_down(self) -> f32;
+    #[rb("Rust.cmp($0.total_key, %1.total_key)")] fn total_cmp(&self, o: &f32) -> Ordering;
 }
 
 impl char {

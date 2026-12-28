@@ -2,6 +2,7 @@
 // module declares and imports. Items keep their own name unless two of them clash.
 use std::collections::{HashMap, HashSet};
 
+use crate::codegen::float_const;
 use crate::lexer::{Tok, T};
 use crate::library::is_lib;
 
@@ -353,6 +354,9 @@ impl Modules {
             }
         }
         for g in &module.globs {
+            if g[g.len() - 1] == "consts" && g.len() > 1 && !float_const(false, name).is_empty() {
+                return Some(vec![g[g.len() - 2].clone(), "consts".to_string(), name.clone()]);
+            }
             let mut full = g.clone();
             full.push(name.clone());
             if let Some(target) = self.module_at(m, g, depth + 1) {
