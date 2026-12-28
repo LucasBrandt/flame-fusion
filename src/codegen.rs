@@ -2714,6 +2714,7 @@ impl Gen {
         };
         let (x, y) = match (con_name(&self.ty(a)).as_str(), con_name(&self.ty(b)).as_str()) {
             ("Cow", "Cow") => (x, y),
+            ("Cow", _) if op == "+" => (x, y),
             ("Cow", _) => (format!("{}.v", atom(&x)), y),
             (_, "Cow") if is_comparison(e) => (x, format!("{}.v", atom(&y))),
             _ => (x, y),
@@ -2733,7 +2734,7 @@ impl Gen {
         }
         let t = self.ty(a);
         if con_name(&t) == "Cow" {
-            return format!("Rust::Cow::Owned[{} + {}]", x, atom(&y));
+            return format!("{} + {}", atom(&x), atom(&y));
         }
         if self.asks_capacity && op == "+" && con_name(&t) == "String" {
             return format!("Rust.plus({}, {})", x, y);
@@ -2796,7 +2797,7 @@ impl Gen {
         let bin = &op[..op.len() - 1];
         if con_name(&t) == "Cow" {
             let s = self.rv(a);
-            return self.assign(a, &format!("Rust::Cow::Owned[{}.v + {}]", atom(&s), atom(&rhs)));
+            return self.assign(a, &format!("{} + {}", atom(&s), atom(&rhs)));
         }
         if con_name(&t) == "String" {
             let s = self.rv(a);
@@ -4547,6 +4548,13 @@ impl Gen {
                 sig.name = "repeat_with".to_string();
                 return format!("{}{}", self.fill(&sig, recv, callee, args, ret), how);
             }
+        }
+        if let (true, Some(from)) = (sig.owner == "Cow" && sig.name == "from", callee.args.last()) {
+            let from = self.cx.full(from);
+            return match con_name(&from).as_str() {
+                "Cow" => args[0].clone(),
+                _ => format!("Rust::Cow::{}[{}]", if show(&from).starts_with('&') { "Borrowed" } else { "Owned" }, args[0]),
+            };
         }
         if sig.owner == "Cell" && sig.name == "get" && self.cx.dup_parts(&made).is_some() {
             return self.dup_with(&format!("{}.v", atom(recv)), &made, "deep_dup");

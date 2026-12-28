@@ -355,7 +355,14 @@ module Rust
     def order_key = @_0
     def ==(other) = @_0 == (other.is_a?(Cow) ? other.v : other)
     def hash = @_0.hash
-    def self.wrap(x) = x.frozen? || !x.is_a?(::String) ? Borrowed[x] : Owned[x]
+
+    # Adding to nothing, or nothing, leaves what was borrowed borrowed.
+    def +(other)
+      other = Borrowed[other] unless other.is_a?(Cow)
+      return other if @_0.empty?
+      return self if other.v.empty?
+      Owned[@_0 + other.v]
+    end
 
     def self.to_mut(cell)
       cell.v = Owned[cell.v.v.deep_dup] unless cell.v.is_a?(Owned)

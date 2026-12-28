@@ -109,6 +109,7 @@ enum Pending {
     Into(Ty, Ty),
     TryInto(Ty, Ty, Ty),
     Join(Ty, Ty),
+    CowFrom(Ty, Ty), // `Cow::from(x)`: the types of x and of what the Cow borrows
     Bound(Ty, Ty), // what was passed for a type parameter, and a trait it needs
 }
 
@@ -1896,6 +1897,21 @@ impl Cx {
                     return;
                 }
             }
+            Pending::CowFrom(from, whole) => {
+                if self.known(from) {
+                    let from = strip(&self.shallow(from));
+                    let to = match con_name(&from).as_str() {
+                        "String" => con("str"),
+                        "Vec" | "Array" => slice_of(self.item_of(&from).unwrap()),
+                        "PathBuf" => con("Path"),
+                        "CString" => con("CStr"),
+                        "Cow" => return,
+                        _ => from,
+                    };
+                    self.unify(whole, &to);
+                    return;
+                }
+            }
             Pending::Bound(of, tr) => {
                 if self.settled_by(of, tr) {
                     return;
@@ -2533,6 +2549,9 @@ impl Cx {
             }
             match self.deref_step(&cur) {
                 Some(next) => chain.push(next),
+                // `impl Width for str`, called on a String.
+                None if is_con(&cur, "String") => chain.push(con("str")),
+                None if con_name(&cur) == "Array" => chain.push(slice_of(self.item_of(&cur).unwrap())),
                 None => break,
             }
         }
@@ -2682,6 +2701,9 @@ impl Cx {
             }
         };
         map.insert("Self".to_string(), st.clone());
+        if let ("Cow", "from", Ty::Con(_, of), false) = (sig.owner.as_str(), sig.name.as_str(), &st, sig.user) {
+            self.pending.push(Pending::CowFrom(map["U"].clone(), of[0].clone()));
+        }
         for g in &sig.bounds {
             for b in &g.bounds {
                 let of = map[&g.name].clone();

@@ -38,7 +38,7 @@ module Rust
       $stdout = $stderr = seen unless flag?("--nocapture", "--no-capture")
       failure = ::Thread.new do
         ThreadHandle.new(t.path).adopt
-        result = t.body.call
+        result = limited { t.body.call }
         # libtest prints an Err like this and counts it as a failure.
         "Error: #{Rust.debug(result.unwrap_err)}" if t.fallible && result.is_a?(Err)
       rescue *PANICS, ::StandardError, ::NotImplementedError => e
@@ -57,6 +57,13 @@ module Rust
       failure && "#{seen.string}#{failure if failure.is_a?(::String)}"
     ensure
       $stdout, $stderr = out, log
+    end
+
+    # dev/crates gives up on a test after a while, so that the others get their turn.
+    def limited(&)
+      limit = ::ENV["VERNEUIL_TEST_LIMIT"] or return yield
+      require "timeout"
+      ::Timeout.timeout(limit.to_f, ::NotImplementedError, "took more than #{limit} seconds", &)
     end
 
     def run
