@@ -12,7 +12,7 @@ alloc/src/boxed.rs:1299 reject: error: cannot find `Box::new_uninit`, or Verneui
 alloc/src/boxed.rs:1326 reject: error: cannot find `Box::new_uninit`, or Verneuil has not learned it yet
 alloc/src/boxed.rs:1424 reject: error: cannot find `Layout::new`, or Verneuil has not learned it yet
 alloc/src/boxed.rs:1477 reject: error: cannot find `Box::into_non_null`, or Verneuil has not learned it yet
-alloc/src/boxed.rs:1483 reject: COMPILER PANIC thread 'main' (21221511) panicked at src/infer.rs:356:64:
+alloc/src/boxed.rs:1483 reject: COMPILER PANIC thread 'main' (21284342) panicked at src/infer.rs:356:64:
  index out of bounds: the len is 0 but the index is 0
 alloc/src/boxed.rs:1538 reject: error: cannot find `ptr::drop_in_place`, or Verneuil has not learned it yet
 alloc/src/boxed.rs:1599 reject: error: cannot find `Box::into_non_null`, or Verneuil has not learned it yet
@@ -59,7 +59,7 @@ alloc/src/collections/btree/map.rs:396 reject: error: no default value for `Iter
 alloc/src/collections/btree/map.rs:434 reject: error: no method `len` on `IterMut<u8, u8>`, or Verneuil has not learned it yet
 alloc/src/collections/btree/map.rs:485 reject: error: no method `len` on `IntoIter<u8, u8>`, or Verneuil has not learned it yet
 alloc/src/collections/btree/map.rs:754 wrong: exit 1: /alloc_collections_btree_map.rs_754.rb:2066:in 'Rust.run': uninitialized constant #<Class:Rust>::RbConfig (NameError) | from /alloc_
-alloc/src/collections/btree/map.rs:1620 reject: COMPILER PANIC thread 'main' (21222372) panicked at src/codegen.rs:3227:37:
+alloc/src/collections/btree/map.rs:1620 reject: COMPILER PANIC thread 'main' (21285426) panicked at src/codegen.rs:3227:37:
  index out of bounds: the len is 1 but the index is 1
 alloc/src/collections/btree/map.rs:2078 reject: error: no method `len` on `Keys<u8, u8>`, or Verneuil has not learned it yet
 alloc/src/collections/btree/map.rs:2136 reject: error: no method `len` on `Values<u8, u8>`, or Verneuil has not learned it yet
@@ -71,7 +71,7 @@ alloc/src/collections/btree/map.rs:2496 reject: error: no method `len` on `IntoV
 alloc/src/collections/btree/map/entry.rs:327 reject: error: no method `insert_entry` on `Entry<&str, String>`, or Verneuil has not learned it yet
 alloc/src/collections/btree/map/entry.rs:435 reject: error: no method `insert_entry` on `VacantEntry<&str, u32>`, or Verneuil has not learned it yet
 alloc/src/collections/btree/set.rs:918 reject: error: no method `replace` on `BTreeSet<Vec<i32>>`, or Verneuil has not learned it yet
-alloc/src/collections/btree/set.rs:1206 reject: COMPILER PANIC thread 'main' (21222956) panicked at src/codegen.rs:3009:33:
+alloc/src/collections/btree/set.rs:1206 reject: COMPILER PANIC thread 'main' (21286112) panicked at src/codegen.rs:3009:33:
  index out of bounds: the len is 1 but the index is 1
 alloc/src/collections/btree/set.rs:1499 reject: error: no conversion from `Array<i32, 4>` to `BTreeSet<i32>`
 alloc/src/collections/btree/set.rs:1827 reject: error: no default value for `Iter<u8>`
@@ -346,13 +346,13 @@ core/src/fmt/builders.rs:131 wrong: exit 1: /core_fmt_builders.rs_131.rb:2066:in
 core/src/fmt/builders.rs:189 reject: error: no method `field_with` on `DebugBuilder`, or Verneuil has not learned it yet
 core/src/fmt/builders.rs:226 reject: error: no method `finish_non_exhaustive` on `&mut DebugBuilder`, or Verneuil has not learned it yet
 core/src/fmt/builders.rs:271 wrong: exit 1: /core_fmt_builders.rs_271.rb:2066:in 'Rust.run': uninitialized constant #<Class:Rust>::RbConfig (NameError) | from /core_fmt_builder
-core/src/fmt/builders.rs:318 reject: COMPILER PANIC thread 'main' (21232697) panicked at src/codegen.rs:2744:39:
+core/src/fmt/builders.rs:318 reject: COMPILER PANIC thread 'main' (21294315) panicked at src/codegen.rs:2744:39:
  index out of bounds: the len is 1 but the index is 1
-core/src/fmt/builders.rs:360 reject: COMPILER PANIC thread 'main' (21232679) panicked at src/codegen.rs:2744:39:
+core/src/fmt/builders.rs:360 reject: COMPILER PANIC thread 'main' (21294310) panicked at src/codegen.rs:2744:39:
  index out of bounds: the len is 1 but the index is 1
 core/src/fmt/builders.rs:409 reject: error: no method `field_with` on `DebugBuilder`, or Verneuil has not learned it yet
 core/src/fmt/builders.rs:442 reject: error: no method `finish_non_exhaustive` on `&mut DebugBuilder`, or Verneuil has not learned it yet
-core/src/fmt/builders.rs:484 reject: COMPILER PANIC thread 'main' (21232770) panicked at src/codegen.rs:2744:39:
+core/src/fmt/builders.rs:484 reject: COMPILER PANIC thread 'main' (21294335) panicked at src/codegen.rs:2744:39:
  index out of bounds: the len is 1 but the index is 1
 core/src/fmt/builders.rs:570 wrong: exit 1: /core_fmt_builders.rs_570.rb:2066:in 'Rust.run': uninitialized constant #<Class:Rust>::RbConfig (NameError) | from /core_fmt_builder
 core/src/fmt/builders.rs:603 wrong: exit 1: /core_fmt_builders.rs_603.rb:2066:in 'Rust.run': uninitialized constant #<Class:Rust>::RbConfig (NameError) | from /core_fmt_builder
@@ -367,7 +367,7 @@ core/src/fmt/builders.rs:883 wrong: exit 1: /core_fmt_builders.rs_883.rb:2066:in
 core/src/fmt/builders.rs:919 reject: error: no method `finish_non_exhaustive` on `&mut DebugBuilder`, or Verneuil has not learned it yet
 core/src/fmt/builders.rs:965 wrong: exit 1: /core_fmt_builders.rs_965.rb:2066:in 'Rust.run': uninitialized constant #<Class:Rust>::RbConfig (NameError) | from /core_fmt_builder
 core/src/fmt/builders.rs:999 wrong: exit 1: /core_fmt_builders.rs_999.rb:2066:in 'Rust.run': uninitialized constant #<Class:Rust>::RbConfig (NameError) | from /core_fmt_builder
-core/src/fmt/builders.rs:1037 reject: COMPILER PANIC thread 'main' (21232938) panicked at src/codegen.rs:3009:33:
+core/src/fmt/builders.rs:1037 reject: COMPILER PANIC thread 'main' (21294460) panicked at src/codegen.rs:3009:33:
  index out of bounds: the len is 1 but the index is 1
 core/src/fmt/builders.rs:1074 reject: error: no method `key` on `DebugBuilder`, or Verneuil has not learned it yet
 core/src/fmt/builders.rs:1138 reject: error: no method `key_with` on `DebugBuilder`, or Verneuil has not learned it yet
@@ -382,7 +382,7 @@ core/src/fmt/mod.rs:201 reject: error: no method `write_fmt` on `&mut String`, o
 core/src/fmt/mod.rs:601 wrong: exit 101: thread 'main' panicked: | assertion `left == right` failed | left: "1 foo 2" | right: "\"1 foo 2\""
 core/src/fmt/mod.rs:848 reject: error: no method `as_str` on `&Arguments`, or Verneuil has not learned it yet
 core/src/fmt/mod.rs:862 reject: error: cannot find `std::env::current_dir`, or Verneuil has not learned it yet
-core/src/fmt/mod.rs:1058 reject: COMPILER PANIC thread 'main' (21233302) panicked at src/codegen.rs:2744:39:
+core/src/fmt/mod.rs:1058 reject: COMPILER PANIC thread 'main' (21294618) panicked at src/codegen.rs:2744:39:
  index out of bounds: the len is 1 but the index is 1
 core/src/fmt/mod.rs:1243 reject: error: cannot find `fmt::Octal::fmt`, or Verneuil has not learned it yet
 core/src/fmt/mod.rs:1297 reject: error: cannot find `fmt::Binary::fmt`, or Verneuil has not learned it yet
@@ -395,7 +395,7 @@ core/src/fmt/mod.rs:1609 reject: error: cannot find `fmt::write`, or Verneuil ha
 core/src/fmt/mod.rs:2134 reject: error: cannot find `fmt::write`, or Verneuil has not learned it yet
 core/src/fmt/mod.rs:2229 reject: error: no method `align` on `&mut Formatter`, or Verneuil has not learned it yet
 core/src/fmt/mod.rs:2460 reject: error: cannot find `Ipv4Addr::new`, or Verneuil has not learned it yet
-core/src/fmt/mod.rs:2617 reject: COMPILER PANIC thread 'main' (21233872) panicked at src/codegen.rs:2744:39:
+core/src/fmt/mod.rs:2617 reject: COMPILER PANIC thread 'main' (21294919) panicked at src/codegen.rs:2744:39:
  index out of bounds: the len is 1 but the index is 1
 core/src/fmt/mod.rs:2648 wrong: exit 1: /core_fmt_mod.rs_2648.rb:2066:in 'Rust.run': uninitialized constant #<Class:Rust>::RbConfig (NameError) | from /core_fmt_mod.rs_2648
 core/src/fmt/mod.rs:2671 wrong: exit 1: /core_fmt_mod.rs_2671.rb:2066:in 'Rust.run': uninitialized constant #<Class:Rust>::RbConfig (NameError) | from /core_fmt_mod.rs_2671
@@ -834,7 +834,7 @@ core/src/panic/location.rs:255 reject: error: cannot infer the receiver type of 
 core/src/panic/location.rs:280 reject: error: cannot infer the receiver type of `.location()`; add an annotation
 core/src/pin.rs:67 wrong: exit 1: /core_pin.rs_67.rb:3234:in 'AddrTracker#check_for_move': undefined method 'discr' for an instance of AddrTracker (NoMethodError) | f
 core/src/pin.rs:288 reject: error: no method `get_unchecked_mut` on `&mut AddrTracker`, or Verneuil has not learned it yet
-core/src/pin.rs:407 reject: COMPILER PANIC thread 'main' (21250613) panicked at src/infer.rs:356:64:
+core/src/pin.rs:407 reject: COMPILER PANIC thread 'main' (21303307) panicked at src/infer.rs:356:64:
  index out of bounds: the len is 0 but the index is 0
 core/src/pin.rs:566 reject: error: cannot find `Pin::map_unchecked_mut`, or Verneuil has not learned it yet
 core/src/pin.rs:653 reject: error: cannot find `Pin::into_inner_unchecked`, or Verneuil has not learned it yet
@@ -931,40 +931,40 @@ core/src/ptr/mut_ptr.rs:1753 reject: error: cannot find `ptr::slice_from_raw_par
 core/src/ptr/mut_ptr.rs:1770 reject: error: cannot find `ptr::slice_from_raw_parts_mut`, or Verneuil has not learned it yet
 core/src/ptr/non_null.rs:60 reject: error: the size of `Option<&mut i16>` depends on rustc's layout tricks, which Verneuil does not model
 core/src/ptr/non_null.rs:119 reject: error: cannot find `NonNull::dangling`, or Verneuil has not learned it yet
-core/src/ptr/non_null.rs:219 reject: COMPILER PANIC thread 'main' (21253178) panicked at src/infer.rs:356:64:
+core/src/ptr/non_null.rs:219 reject: COMPILER PANIC thread 'main' (21304590) panicked at src/infer.rs:356:64:
  index out of bounds: the len is 0 but the index is 0
 core/src/ptr/non_null.rs:265 reject: error: cannot find `NonNull::new`, or Verneuil has not learned it yet
-core/src/ptr/non_null.rs:392 reject: COMPILER PANIC thread 'main' (21253231) panicked at src/infer.rs:356:64:
+core/src/ptr/non_null.rs:392 reject: COMPILER PANIC thread 'main' (21304595) panicked at src/infer.rs:356:64:
  index out of bounds: the len is 0 but the index is 0
-core/src/ptr/non_null.rs:434 reject: COMPILER PANIC thread 'main' (21253253) panicked at src/infer.rs:356:64:
+core/src/ptr/non_null.rs:434 reject: COMPILER PANIC thread 'main' (21304606) panicked at src/infer.rs:356:64:
  index out of bounds: the len is 0 but the index is 0
-core/src/ptr/non_null.rs:470 reject: COMPILER PANIC thread 'main' (21253272) panicked at src/infer.rs:356:64:
+core/src/ptr/non_null.rs:470 reject: COMPILER PANIC thread 'main' (21304617) panicked at src/infer.rs:356:64:
  index out of bounds: the len is 0 but the index is 0
-core/src/ptr/non_null.rs:497 reject: COMPILER PANIC thread 'main' (21253312) panicked at src/infer.rs:356:64:
+core/src/ptr/non_null.rs:497 reject: COMPILER PANIC thread 'main' (21304622) panicked at src/infer.rs:356:64:
  index out of bounds: the len is 0 but the index is 0
-core/src/ptr/non_null.rs:523 reject: COMPILER PANIC thread 'main' (21253300) panicked at src/infer.rs:356:64:
+core/src/ptr/non_null.rs:523 reject: COMPILER PANIC thread 'main' (21304628) panicked at src/infer.rs:356:64:
  index out of bounds: the len is 0 but the index is 0
-core/src/ptr/non_null.rs:546 reject: COMPILER PANIC thread 'main' (21253290) panicked at src/infer.rs:356:64:
+core/src/ptr/non_null.rs:546 reject: COMPILER PANIC thread 'main' (21304634) panicked at src/infer.rs:356:64:
  index out of bounds: the len is 0 but the index is 0
-core/src/ptr/non_null.rs:604 reject: COMPILER PANIC thread 'main' (21253353) panicked at src/infer.rs:356:64:
+core/src/ptr/non_null.rs:604 reject: COMPILER PANIC thread 'main' (21304639) panicked at src/infer.rs:356:64:
  index out of bounds: the len is 0 but the index is 0
-core/src/ptr/non_null.rs:662 reject: COMPILER PANIC thread 'main' (21253345) panicked at src/infer.rs:356:64:
+core/src/ptr/non_null.rs:662 reject: COMPILER PANIC thread 'main' (21304644) panicked at src/infer.rs:356:64:
  index out of bounds: the len is 0 but the index is 0
-core/src/ptr/non_null.rs:773 reject: COMPILER PANIC thread 'main' (21253394) panicked at src/infer.rs:356:64:
+core/src/ptr/non_null.rs:773 reject: COMPILER PANIC thread 'main' (21304651) panicked at src/infer.rs:356:64:
  index out of bounds: the len is 0 but the index is 0
 core/src/ptr/non_null.rs:855 reject: error: no method `offset_from_unsigned` on `&mut u32`, or Verneuil has not learned it yet
-core/src/ptr/non_null.rs:883 reject: COMPILER PANIC thread 'main' (21253363) panicked at src/infer.rs:356:64:
+core/src/ptr/non_null.rs:883 reject: COMPILER PANIC thread 'main' (21304663) panicked at src/infer.rs:356:64:
  index out of bounds: the len is 0 but the index is 0
-core/src/ptr/non_null.rs:1260 reject: COMPILER PANIC thread 'main' (21253373) panicked at src/infer.rs:356:64:
+core/src/ptr/non_null.rs:1260 reject: COMPILER PANIC thread 'main' (21304668) panicked at src/infer.rs:356:64:
  index out of bounds: the len is 0 but the index is 0
 core/src/ptr/non_null.rs:1298 reject: error: cannot find `NonNull::from`, or Verneuil has not learned it yet
-core/src/ptr/non_null.rs:1378 reject: COMPILER PANIC thread 'main' (21253383) panicked at src/infer.rs:356:64:
+core/src/ptr/non_null.rs:1378 reject: COMPILER PANIC thread 'main' (21304681) panicked at src/infer.rs:356:64:
  index out of bounds: the len is 0 but the index is 0
-core/src/ptr/non_null.rs:1421 reject: COMPILER PANIC thread 'main' (21253419) panicked at src/infer.rs:356:64:
+core/src/ptr/non_null.rs:1421 reject: COMPILER PANIC thread 'main' (21304687) panicked at src/infer.rs:356:64:
  index out of bounds: the len is 0 but the index is 0
-core/src/ptr/non_null.rs:1451 reject: COMPILER PANIC thread 'main' (21253430) panicked at src/infer.rs:356:64:
+core/src/ptr/non_null.rs:1451 reject: COMPILER PANIC thread 'main' (21304693) panicked at src/infer.rs:356:64:
  index out of bounds: the len is 0 but the index is 0
-core/src/ptr/non_null.rs:1469 reject: COMPILER PANIC thread 'main' (21253453) panicked at src/infer.rs:356:64:
+core/src/ptr/non_null.rs:1469 reject: COMPILER PANIC thread 'main' (21304699) panicked at src/infer.rs:356:64:
  index out of bounds: the len is 0 but the index is 0
 core/src/range.rs:6 reject: error: cannot find `RangeToInclusive::from`, or Verneuil has not learned it yet
 core/src/range.rs:57 reject: error: cannot find `Range::from`, or Verneuil has not learned it yet

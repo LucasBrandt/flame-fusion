@@ -58,4 +58,4 @@ New behaviour gets a program in `tests/`. Write it, get `tests/name.out` from th
 way an awkward user would: through generics, trait objects, closures, `&mut`, and with values that
 have a `Drop`.
 
-`bin/verneuil` and `dev/docs.failing` are generated. Do not commit them; `dev/land` does.
+`bin/verneuil` and `dev/docs.failing` are generated. Do not commit them; `dev/land` does, by amending your last commit.
