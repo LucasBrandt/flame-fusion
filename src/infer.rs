@@ -779,7 +779,8 @@ impl Cx {
                         return false;
                     }
                 }
-                true
+                // Neither does writing to a Box<[u8]>.
+                n != "std::Cursor" || !is_con(&xs[0], "Vec") || is_slice(&xs[0]) == is_slice(&self.shallow(&ys[0]))
             }
             // Writing to a `&mut Vec<u8>` makes it longer, writing to a `&mut [u8]` does not.
             (Ty::RefMut(a), Ty::RefMut(b)) if is_con(a, "Vec") && is_con(&self.shallow(b), "Vec") && is_slice(a) != is_slice(&self.shallow(b)) => false,

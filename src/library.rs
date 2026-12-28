@@ -60,7 +60,8 @@ pub fn makers(name: &str) -> &[&str] {
         "std::OwnedFd" => &["std::OwnedFd"],
         "std::DropGuard" => &["std::DropGuard"],
         "std::BufWriter" => &["std::BufWriter", "std::LineWriter"],
-        "std::ChildStdin" | "std::ChildStdout" | "std::ChildStderr" => &["std::Command"],
+        "std::ChildStdin" | "std::ChildStdout" | "std::ChildStderr" | "std::Stdio" => &["std::Command"],
+        "std::PipeReader" | "std::PipeWriter" => &["pipe", "std::io::pipe"],
         "std::StdoutLock" | "std::StderrLock" => &["held stream"],
         _ => &["drop"],
     }

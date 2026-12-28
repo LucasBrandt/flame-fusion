@@ -1,0 +1,4 @@
+"hi\nyo from thread\n"
+["err", "out"] true
+"through\n" Some(0)
+Err(BrokenPipe)

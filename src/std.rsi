@@ -782,7 +782,7 @@ impl<T> Vec<T> {
     #[rb("$0.rotate_by!(-%1)")] fn rotate_right(&mut self, n: usize);
     fn concat(&self) -> T;
     #[rb("$0")] fn as_mut_slice(&mut self) -> &mut [T];
-    #[rb("Rust.shrunk($0)")] fn into_boxed_slice(self) -> Vec<T>;
+    #[rb("Rust.shrunk($0)")] fn into_boxed_slice(self) -> Box<[T]>;
     #[rb("$0")] fn into_vec(self) -> Vec<T>;
     #[rb("$0")] fn leak(self) -> &mut [T];
     #[rb("Rust.times($0, $1)")] fn repeat(&self, n: usize) -> Vec<T>;

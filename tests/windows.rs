@@ -1,0 +1,2 @@
+use std::io::Write;
+fn main() { let mut arr = [0u8; 4]; let mut s = &mut arr[..]; s.write(b"12").unwrap(); s.write(b"34").unwrap(); println!("{arr:?}"); let mut arr = [0u8; 4]; let mut s = &mut arr[..]; s.write_all(b"12").unwrap(); s.write_all(b"3").unwrap(); let _ = s.write_all(b"3"); println!("{arr:?}");  let mut arr = [0u8; 4]; let mut s = &mut arr[..]; write!(s, "{}", 12).unwrap(); write!(s, "x").unwrap(); println!("{} {arr:?}", s.len()); }

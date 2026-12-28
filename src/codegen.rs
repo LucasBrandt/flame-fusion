@@ -454,6 +454,7 @@ impl Gen {
         self.loops = Vec::new();
         self.self_name = "self".to_string();
         self.temp_count = 0;
+        self.settled.clear();
         self.quiet = true;
         self.elide = false;
         self.unique = false;
@@ -2554,7 +2555,7 @@ impl Gen {
     }
 
     pub fn shown(&mut self, a: &Expr) -> String {
-        match self.settled.iter().find(|(id, _)| *id == a.id) {
+        match self.settled.iter().rev().find(|(id, _)| *id == a.id) {
             Some((_, name)) => name.clone(),
             None => self.rv(a),
         }

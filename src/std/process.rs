@@ -209,6 +209,27 @@ impl fmt::Debug for Stdio {
     }
 }
 
+impl From<io::PipeReader> for Stdio {
+    fn from(p: io::PipeReader) -> Stdio {
+        Stdio::of_handle(io::duplicate(p.handle()).unwrap())
+    }
+}
+
+impl From<io::PipeWriter> for Stdio {
+    fn from(p: io::PipeWriter) -> Stdio {
+        Stdio::of_handle(io::duplicate(p.handle()).unwrap())
+    }
+}
+
+// A Command holds on to what it was given until it is dropped, and the other end can tell.
+impl Drop for Stdio {
+    fn drop(&mut self) {
+        if let StdioKind::Open(h) = &self.kind {
+            close(h);
+        }
+    }
+}
+
 impl From<File> for Stdio {
     fn from(file: File) -> Stdio {
         Stdio::of_handle(io::duplicate(file.handle()).unwrap())
@@ -248,6 +269,10 @@ impl Write for ChildStdin {
         io::write_from(&self.handle, buf)
     }
 
+    fn write_vectored(&mut self, bufs: &[io::IoSlice<'_>]) -> io::Result<usize> {
+        io::write_each(self, bufs)
+    }
+
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
     }
@@ -256,6 +281,10 @@ impl Write for ChildStdin {
 impl Write for &ChildStdin {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         io::write_from(&self.handle, buf)
+    }
+
+    fn write_vectored(&mut self, bufs: &[io::IoSlice<'_>]) -> io::Result<usize> {
+        io::write_each(self, bufs)
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -296,6 +325,10 @@ impl Read for ChildStdout {
         io::read_into(&self.handle, buf)
     }
 
+    fn read_vectored(&mut self, bufs: &mut [io::IoSliceMut<'_>]) -> io::Result<usize> {
+        io::read_each(self, bufs)
+    }
+
     fn read_to_end(&mut self, buf: &mut Vec<u8>) -> io::Result<usize> {
         io::read_rest(&self.handle, buf)
     }
@@ -332,6 +365,10 @@ impl From<ChildStderr> for Stdio {
 impl Read for ChildStderr {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         io::read_into(&self.handle, buf)
+    }
+
+    fn read_vectored(&mut self, bufs: &mut [io::IoSliceMut<'_>]) -> io::Result<usize> {
+        io::read_each(self, bufs)
     }
 
     fn read_to_end(&mut self, buf: &mut Vec<u8>) -> io::Result<usize> {

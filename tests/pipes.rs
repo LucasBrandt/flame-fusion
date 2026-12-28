@@ -1,0 +1,5 @@
+use std::io::{self, prelude::*, BufReader}; use std::process::{Command, Stdio}; use std::thread;
+fn main() -> io::Result<()> { let (mut r, mut w) = io::pipe()?; w.write_all(b"hi\nyo")?; let w2 = w.try_clone()?; drop(w); let h = thread::spawn(move || { let mut w = w2; writeln!(w, " from thread").unwrap(); }); h.join().unwrap(); let mut s = String::new(); r.read_to_string(&mut s)?; println!("{s:?}");
+ let (r, w) = io::pipe()?; let mut c = Command::new("sh"); c.arg("-c").arg("echo out; echo err >&2").stdout(w.try_clone()?).stderr(w); let mut ch = c.spawn()?; drop(c); let mut v: Vec<String> = BufReader::new(r).lines().collect::<Result<_, _>>()?; v.sort(); println!("{v:?} {}", ch.wait()?.success());
+ let mut b = Command::new("cat").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?; Command::new("echo").arg("through").stdout(b.stdin.take().unwrap()).status()?; let mut s = String::new(); b.stdout.take().unwrap().read_to_string(&mut s)?; println!("{s:?} {:?}", b.wait()?.code());
+ let (r, mut w) = io::pipe()?; drop(r); println!("{:?}", w.write(b"x").map_err(|e| e.kind())); Ok(()) }

@@ -467,6 +467,7 @@ module Rust
     def adopt(fd) = IO.for_fd(fd, File.for_fd(fd, autoclose: false).then { |f| f.fcntl(3) & 3 }).tap(&:binmode)
     def release(io) = (io.autoclose = false; io.fileno)
     def close(io) = (io.close unless io.closed?; nil)
+    def pipe = try { Tuple[*IO.pipe(binmode: true)] }
     def duplicate(io) = try { io.dup }
     def sync(io, metadata) = try { metadata ? io.fsync : io.fdatasync; nil }
     def truncate(io, size) = try { io.truncate(size); nil }

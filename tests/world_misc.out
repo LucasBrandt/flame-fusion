@@ -1,0 +1,37 @@
+ok 3
+err Error { kind: WriteZero, message: "failed to write whole buffer" } / failed to write whole buffer
+Cursor { inner: [1, 2, 3], pos: 3 }
+err Error { kind: WriteZero, message: "failed to write whole buffer" } / failed to write whole buffer
+[97, 98]
+ok 2
+[0, 0, 120, 121]
+ok 2
+err Error { kind: WriteZero, message: "failed to write whole buffer" } / failed to write whole buffer
+[49, 50, 51, 52]
+ok ()
+ok 3
+[]
+ok 3
+ok 0
+ok 0
+err "neg" / neg
+ok 4
+ok "two"
+ok 7
+ok ()
+ok ()
+[12, 15, 8, 10]
+Mutex { data: [false, true, false], poisoned: false, .. }
+[("dbl", 8)]
+true 2
+1
+Custom { kind: TimedOut, error: "slow" } slow Some("slow")
+Os { code: 2, kind: NotFound, message: "No such file or directory" } | No such file or directory (os error 2) | Some(2)
+Kind(AddrInUse) address in use
+false
+unexpected end of file
+err Error { kind: UnexpectedEof, message: "failed to fill whole buffer" } / failed to fill whole buffer
+5
+OnceLock(Mutex { data: 3, poisoned: false, .. }) Some(3)
+true
+exiting
