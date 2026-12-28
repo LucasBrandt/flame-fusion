@@ -1,0 +1,40 @@
+Ok(Mid) Err("no 6") Err(TryFromIntError(PosOverflow))
+Hi Less 5
+None true P { a: 0.0, b: None, c: (0, []) }
+true
+1e9f734161d62dd9 fdeeed9472623ff0 2242fb575f828f75
+1 Some(2)
+Some(5) None Some(("k", 5))
+true
+true [1, 2] 3
+[4, 2, 77, 14]
+Continue(2) Break("at 3") Some(2)
+Some(3) None None
+12 7 [invalid digit found in string] [negative] [number too large to fit in target type] 
+-3 "b"
+Some(Reverse(3))
+Less true
+Some(true)
+true
+true true
+Some(Some(2))
+Some({1, 2})
+Err("invalid digit found in string")
+3 Err("e")
+3
+Some(4)
+None
+7
+14
+Some(4) (Some(1), Some('a'))
+Ok(Some(1)) Some(1)
+Ok("a") Err("lazy")
+true
+Err(-2) Ok(0) 3 None Some(-1)
+0
+4
+101
+[0, 0, 0]
+false
+Included(1) Included(3)
+[(5, 'b'), (9, 'c')]

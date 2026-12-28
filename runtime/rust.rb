@@ -54,7 +54,7 @@ module Rust
   module Value
     include Comparable
 
-    def clamp(lo, hi) = lo <= hi ? super : raise(Panic, "assertion failed: min <= max")
+    def clamp(lo, hi) = lo <= hi ? (self < lo ? lo : (self > hi ? hi : self)) : raise(Panic, "assertion failed: min <= max")
     def ==(other) = equal?(other) || (other.is_a?(self.class.root) && other.discr_key == discr_key && other.deconstruct == deconstruct)
     def eql?(other) = self == other
     def discr_key = nil
@@ -490,6 +490,15 @@ module Rust
     def or_else = yield(@_0)
     def iter = Iter.of([])
     def try = yield(@_0)
+  end
+
+  # For types whose PartialOrd and Ord may disagree: `<` goes by the one, `<=>` by the other.
+  module SplitOrder
+    def <=>(other) = respond_to?(:cmp) ? cmp(other).discr : order_key <=> other.order_key
+    def partial_order(other) = respond_to?(:partial_cmp) ? Rust.option_to_i(partial_cmp(other)) : order_key <=> other.order_key
+    %i[< <= > >=].each do |op|
+      define_method(op) { |other| (c = partial_order(other)) ? c.public_send(op, 0) : false }
+    end
   end
 
   # ---- references: `&mut` to anything Ruby cannot mutate in place ----
@@ -1159,7 +1168,7 @@ module Rust
       true
     end
 
-    def is_sorted = sorted? { |a, b| (c = a <=> b) && c <= 0 }
+    def is_sorted = sorted? { |a, b| (c = Rust.order(a, b)) && c <= 0 }
     def is_sorted_by(&) = sorted?(&)
     def is_sorted_by_key(&f) = map(&f).is_sorted
     def is_partitioned(&f) = all?(&f) || !any?(&f)
@@ -1176,8 +1185,8 @@ module Rust
       DONE.equal?(out) ? None : Some[out]
     end
 
-    def max = best(-1) { |a, b| a <=> b }
-    def min = best(1) { |a, b| a <=> b }
+    def max = best(-1) { |a, b| Rust.order(a, b) }
+    def min = best(1) { |a, b| Rust.order(a, b) }
     def max_by = best(-1) { |a, b| yield(a, b).discr }
     def min_by = best(1) { |a, b| yield(a, b).discr }
     def max_by_key(&) = best_by_key(-1, &)
@@ -1187,7 +1196,7 @@ module Rust
       key = out = DONE
       use_up do |x|
         k = yield(x)
-        next toss(x) unless DONE.equal?(out) || (c = key <=> k) == worse || (c == 0 && worse < 0)
+        next toss(x) unless DONE.equal?(out) || (c = Rust.order(key, k)) == worse || (c == 0 && worse < 0)
         toss(out)
         key, out = k, x
       end
@@ -2855,7 +2864,7 @@ module Rust
 
     def sift_up(start, at)
       x = @a[at]
-      while at > start && (x <=> @a[up = (at - 1) / 2]) > 0
+      while at > start && Rust.order(x, @a[up = (at - 1) / 2]) > 0
         @a[at] = @a[up]
         at = up
       end
@@ -2865,12 +2874,12 @@ module Rust
     def sift_down(at, ending = @a.size)
       x = @a[at]
       while (c = 2 * at + 1) + 1 < ending
-        c += 1 if (@a[c] <=> @a[c + 1]) <= 0
-        return @a[at] = x if (x <=> @a[c]) >= 0
+        c += 1 if Rust.order(@a[c], @a[c + 1]) <= 0
+        return @a[at] = x if Rust.order(x, @a[c]) >= 0
         @a[at] = @a[c]
         at = c
       end
-      if c == ending - 1 && (x <=> @a[c]) < 0
+      if c == ending - 1 && Rust.order(x, @a[c]) < 0
         @a[at] = @a[c]
         at = c
       end
@@ -2882,7 +2891,7 @@ module Rust
       at = 0
       x = @a[0]
       while (c = 2 * at + 1) + 1 < @a.size
-        c += 1 if (@a[c] <=> @a[c + 1]) <= 0
+        c += 1 if Rust.order(@a[c], @a[c + 1]) <= 0
         @a[at] = @a[c]
         at = c
       end
@@ -4741,9 +4750,12 @@ module Rust
     end
 
     def cmp(a, b) = Ordering.of(a <=> b)
-    def partial_cmp(a, b) = (c = a <=> b) ? Some[Ordering.of(c)] : None
-    def max(a, b) = (a <=> b) > 0 ? a : b
-    def min(a, b) = (a <=> b) > 0 ? b : a
+    def partial_cmp(a, b) = (c = order(a, b)) ? Some[Ordering.of(c)] : None
+    def max(a, b) = order(a, b) > 0 ? a : b
+    def min(a, b) = order(a, b) > 0 ? b : a
+
+    # What std finds with `<`, which is nearly always what `cmp` says.
+    def order(a, b) = a.is_a?(SplitOrder) ? a.partial_order(b) : a <=> b
     def deref(x) = x.is_a?(Cellular) ? x.v : x
     def assign(r, x) = r.is_a?(Cellular) ? r.v = x : r.replace(x)
     def then_some(cond, x) = cond ? Some[x] : None
@@ -5503,9 +5515,9 @@ class Array
   def rotate_by!(n) = n.abs <= size ? refill(rotate(n)) : raise(Rust::Panic, "assertion failed: #{n < 0 ? "k" : "mid"} <= self.len()")
   def as_ptr = ref_at(0)
   alias as_mut_ptr as_ptr
-  def is_sorted = each_cons(2).all? { |a, b| (c = a <=> b) && c <= 0 } && none? { |x| x.is_a?(Float) && x.nan? && size > 1 }
+  def is_sorted = each_cons(2).all? { |a, b| (c = Rust.order(a, b)) && c <= 0 } && none? { |x| x.is_a?(Float) && x.nan? && size > 1 }
   def sorted_by? = each_cons(2).all? { |a, b| yield(a, b) }
-  def sorted_by_key? = each_cons(2).all? { |a, b| (yield(a) <=> yield(b)) <= 0 }
+  def sorted_by_key? = each_cons(2).all? { |a, b| Rust.order(yield(a), yield(b)) <= 0 }
 
   def get_slice(range, writable)
     lo = range.begin || 0
@@ -5651,6 +5663,7 @@ class Array
   # Rust's sorts are stable; Ruby's is not.
   def stable_sort!
     return sort! if all?(Integer) || all?(String)
+    return sort_split!(self) if first.is_a?(Rust::SplitOrder)
     i = -1
     refill(map { |x| [x, i += 1] }.sort { |a, b| (c = a[0] <=> b[0]) == 0 ? a[1] <=> b[1] : c }.map!(&:first))
   end
@@ -5660,9 +5673,15 @@ class Array
     refill(map { |x| [x, i += 1] }.sort { |a, b| (c = yield(a[0], b[0]).discr) == 0 ? a[1] <=> b[1] : c }.map!(&:first))
   end
 
-  def stable_sort_by_key!
+  def sort_split!(keys)
+    order = keys.each_with_index.sort { |a, b| (c = a[0].partial_order(b[0])) == 0 ? a[1] <=> b[1] : c }
+    refill(order.map { |_, i| self[i] })
+  end
+
+  def stable_sort_by_key!(&f)
+    return sort_split!(map(&f)) if !empty? && Rust::SplitOrder === (k = f.(first)) && k
     i = -1
-    refill(map { |x| [yield(x), i += 1, x] }.sort { |a, b| (c = a[0] <=> b[0]) == 0 ? a[1] <=> b[1] : c }.map!(&:last))
+    refill(map { |x| [f.(x), i += 1, x] }.sort { |a, b| (c = a[0] <=> b[0]) == 0 ? a[1] <=> b[1] : c }.map!(&:last))
   end
 
   def binary_search(x) = binary_search_by { |y| Rust.cmp(y, x) }

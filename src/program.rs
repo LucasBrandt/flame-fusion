@@ -1075,6 +1075,7 @@ impl Gen {
             None => s.name.clone(),
         };
         let head = if type_name(&s.name).trim_start_matches("Std::") == raw { head } else { format!("{}\n  named_in_rust \"{}\"", head, raw) };
+        let head = if self.splits_order(&s.name) { format!("{}\n  include Rust::SplitOrder", head) } else { head };
         match written_names(&s.fields) {
             Some(names) => format!("{}\n  debug_names {}", head, names),
             None => head,
@@ -1083,6 +1084,9 @@ impl Gen {
 
     fn enum_head(&mut self, e: &EnumDef) -> String {
         let mut lines = vec![format!("class {} < Rust::Enum", type_name(&e.name))];
+        if self.splits_order(&e.name) {
+            lines.push("  include Rust::SplitOrder".to_string());
+        }
         for v in &e.variants {
             let name = type_name(&v.name);
             let discr = match &v.discr {

@@ -75,6 +75,8 @@ pub struct Gen {
     pub crate_name: String,
     caught: HashMap<String, String>, // how to clone what the closure at hand captures
     given: HashSet<String>, // closures in variables that were moved, or copied, somewhere
+    own_order: HashSet<String>, // types with an Ord or PartialOrd of their own, not made from the other
+    one_order: HashSet<String>, // types where one of the two uses the other
     pub stateful: bool, // some closure has variables of its own that change
     pub clones_code: bool, // something that may hold a closure is cloned
     pub tidies: bool, // some call throws away things to drop, and needs runtime/drops.rb
@@ -203,6 +205,50 @@ const GROWN: [&str; 8] =
 impl Gen {
     // ---- whole-program facts ----
 
+    // Unless one of Ord and PartialOrd goes by the other, they may disagree, and std asks now this
+    // one, now that one.
+    fn note_order(&mut self, t: &str, of: &str, fns: &[FnDef]) {
+        let mut one = false;
+        for f in fns {
+            let other = if of == "Ord" { "partial_cmp" } else { "cmp" };
+            if ["lt", "le", "gt", "ge"].contains(&f.name.as_str()) {
+                die(f.line, &format!("Verneuil derives all comparisons from `partial_cmp`: it has no use for a separate `{}`", f.name));
+            }
+            if let Some(b) = &f.body {
+                walk_block(b, &mut |e| match &e.kind {
+                    ExprKind::Method(x, m, _, _) => one = one || m == other && matches!(&x.kind, ExprKind::Path(p) if p.segs[0] == "self"),
+                    ExprKind::Path(p) => one = one || p.segs.len() > 1 && p.segs[p.segs.len() - 1] == other,
+                    _ => {}
+                });
+            }
+        }
+        if one { self.one_order.insert(t.to_string()) } else { self.own_order.insert(t.to_string()) };
+    }
+
+    // One order is all that lists, tuples and derived comparisons have here.
+    fn check_order(&mut self, t: &Ty, line: usize) {
+        let own = strip(t);
+        if !self.own_order.is_empty() && !self.splits_order(&con_name(&own)) {
+            if let Some(n) = self.split_inside(&own, 0) {
+                die(line, &format!("`{}` may order differently through PartialOrd than through Ord, and Verneuil cannot tell the two apart inside of another type", n));
+            }
+        }
+    }
+
+    fn split_inside(&mut self, t: &Ty, depth: usize) -> Option<String> {
+        let own = strip(t);
+        let n = con_name(&own);
+        if self.splits_order(&n) {
+            return Some(n);
+        }
+        let parts = if self.cx.is_user(&n) { self.cx.field_types(&own) } else { payload(&own) };
+        parts.iter().filter(|_| depth < 5).find_map(|p| self.split_inside(p, depth + 1))
+    }
+
+    pub fn splits_order(&self, t: &str) -> bool {
+        self.own_order.contains(t) && !self.one_order.contains(t)
+    }
+
     pub fn survey(&mut self, p: &Program) {
         let mut bodies: Vec<(String, Block, usize)> = Vec::new();
         let empty = Block { stmts: Vec::new(), tail: None };
@@ -211,6 +257,10 @@ impl Gen {
         }
         let mut droppers = Vec::new();
         for im in &p.impls {
+            let of = im.trait_ty.as_ref().map(con_name).unwrap_or_default();
+            if of == "Ord" || of == "PartialOrd" {
+                self.note_order(&con_name(&im.self_ty), &of, &im.fns);
+            }
             if im.trait_ty.as_ref().map(|t| con_name(t) == "Drop").unwrap_or(false) {
                 droppers.push(con_name(&im.self_ty));
             }
@@ -2078,6 +2128,10 @@ impl Gen {
             }
             return format!("{}.{}({})", atom(&x), self.name_ref(&c), y);
         }
+        if ["<", ">", "<=", ">="].contains(&op) {
+            let t = self.ty(a);
+            self.check_order(&t, e.line);
+        }
         let x = self.rv(a);
         let y = if self.cx.is_pointer(&self.cx.types[a.id]) {
             self.coerced(b)
@@ -3540,7 +3594,7 @@ impl Gen {
         match t {
             Ty::Fn(_, _) => true,
             Ty::Con(n, _) if n == "Iter" || n == "closure" => true,
-            Ty::Con(n, _) if self.cx.is_user(n) && depth < 4 => self.field_types(t).iter().any(|f| self.holds_code(f, depth + 1)),
+            Ty::Con(n, _) if self.cx.is_user(n) && depth < 4 => self.cx.field_types(t).iter().any(|f| self.holds_code(f, depth + 1)),
             Ty::Con(_, args) => args.iter().any(|a| self.holds_code(a, depth)),
             _ => false,
         }
@@ -4660,6 +4714,16 @@ impl Gen {
     #[allow(clippy::too_many_arguments)]
     fn finish_method(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, res: &Res, sig: &Sig, r: &str, out: &Ty, wants_ref: bool, rname: &str) -> String {
         let recv_ty = self.cx.full(&res.recv);
+        let by_order = ["partial_cmp", "lt", "le", "gt", "ge", "max", "min", "clamp", "sort", "sort_unstable", "is_sorted", "sort_by_key", "sort_unstable_by_key", "sort_by_cached_key", "max_by_key", "min_by_key"];
+        if !self.own_order.is_empty() && by_order.contains(&name) {
+            let lists = ["Vec", "Iter", "Array", "VecDeque"].contains(&rname) && !["partial_cmp", "lt", "le", "gt", "ge"].contains(&name);
+            let t = match args.first().map(|a| self.own_ty(a)) {
+                Some(Ty::Fn(_, key)) => *key,
+                _ if lists => payload(&recv_ty)[0].clone(),
+                _ => recv_ty.clone(),
+            };
+            self.check_order(&t, e.line);
+        }
         let tidied = self.tidy(sig, args, &recv_ty);
         let tidier = tidied.as_ref().map(|t| format!("{}{}", atom(r), t)).unwrap_or(r.to_string());
         let r = tidier.as_str();
