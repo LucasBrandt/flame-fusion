@@ -2154,6 +2154,15 @@ impl Gen {
                 return format!("{}.{}({})", class, self.name_ref(&c), s);
             }
         }
+        // `impl From<Mine> for u32`.
+        if self.cx.in_rust(&con_name(from)) {
+            if let Some(c) = self.cx.callee(to, "from", &vec![from.clone()]) {
+                if self.cx.matches(&self.cx.sigs[c.sig].params[0], from, &mut HashMap::new()) {
+                    let class = self.class_ref(to);
+                    return format!("{}.{}({})", class, self.name_ref(&c), s);
+                }
+            }
+        }
         if let Some(c) = self.cx.callee(&strip(from), "into", &Vec::new()) {
             return format!("{}.{}", atom(s), self.name_ref(&c));
         }
@@ -2194,7 +2203,7 @@ impl Gen {
     fn try_convert(&mut self, s: &str, from: &Ty, out: &Ty, line: usize) -> String {
         let to = payload(out)[0].clone();
         let name = con_name(&to);
-        if self.cx.is_user(&name) {
+        if self.cx.is_user(&name) || self.cx.in_rust(&con_name(from)) {
             if let Some(c) = self.cx.callee(&to, "try_from", &vec![from.clone()]) {
                 let class = self.class_ref(&to);
                 return format!("{}.{}({})", class, self.name_ref(&c), s);
