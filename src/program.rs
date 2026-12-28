@@ -73,15 +73,16 @@ impl Gen {
         for f in &p.fns {
             self.cx.open(&none, &unit());
             let user = user && (f.rb.is_empty() || !is_lib_line(f.line));
-            let id = self.cx.add_sig(f, "", "", &none, user, false);
+            let id = self.cx.add_sig(f, "", "", &Vec::new(), &none, user, false);
             // Inside a class, `total()` would find a method or field called `total` first.
             let name = free_ident(&f.name);
             self.cx.sigs[id].rname = if name != "main" && self.members.contains(&name) { format!("fn_{}", name) } else { name };
         }
         for t in &p.traits {
             self.cx.open(&t.generics, &Ty::Param("Self".to_string()));
+            let targs = t.generics.iter().map(|g| Ty::Param(g.name.clone())).collect();
             for f in &t.fns {
-                let id = self.cx.add_sig(f, &t.name, &t.name, &t.generics, user, true);
+                let id = self.cx.add_sig(f, &t.name, &t.name, &targs, &t.generics, user, true);
                 self.cx.sigs[id].rname = self.slot_name(&t.name, &f.name);
             }
             for c in &t.consts {
@@ -89,6 +90,8 @@ impl Gen {
                 let key = format!("{}::{}", t.name, c.name);
                 self.cx.consts.insert(key.clone(), ty);
                 if let Some(v) = &c.value {
+                    let at = ConstAt { key: key.clone(), trait_name: t.name.clone(), trait_args: Vec::new(), self_ty: unit(), bounds: Vec::new(), in_trait: true };
+                    self.cx.const_list.entry(c.name.clone()).or_insert_with(Vec::new).push(at);
                     self.cx.const_vals.insert(key, v.clone());
                 }
             }
@@ -107,21 +110,36 @@ impl Gen {
                 Some(t) => con_name(t),
                 None => String::new(),
             };
+            let targs = match &im.trait_ty {
+                Some(Ty::Con(_, args)) => args.iter().map(|a| self.cx.lower(a)).collect(),
+                _ => Vec::new(),
+            };
             if !trait_name.is_empty() {
                 self.cx.add_impl(im, &trait_name, &self_ty, user);
             }
             for f in &im.fns {
                 let user = user && (f.rb.is_empty() || !is_lib_line(f.line));
-                let id = self.cx.add_sig(f, &owner, &trait_name, &im.generics, user, false);
+                let id = self.cx.add_sig(f, &owner, &trait_name, &targs, &im.generics, user, false);
                 if user {
                     self.name_method(id, f, &owner, &trait_name, im);
                 }
             }
             for c in &im.consts {
                 let ty = self.cx.lower(&c.ty);
-                let key = format!("{}::{}", con_name(&self_ty), c.name);
+                // Two traits, or two impls of one, can each give a type an `ID`.
+                let mut key = format!("{}::{}", con_name(&self_ty), c.name);
+                if self.cx.consts.contains_key(&key) {
+                    key = format!("{}_{}", key, label(&im.trait_ty.as_ref().map(|t| show(t)).unwrap_or_default()).to_uppercase());
+                }
+                let base = key.clone();
+                let mut n = 2;
+                while self.cx.consts.contains_key(&key) {
+                    key = format!("{}_{}", base, n);
+                    n += 1;
+                }
                 self.cx.consts.insert(key.clone(), ty);
-                self.cx.const_impls.insert(key.clone(), self_ty.clone());
+                let at = ConstAt { key: key.clone(), trait_name: trait_name.clone(), trait_args: targs.clone(), self_ty: self_ty.clone(), bounds: self.cx.lower_bounds(&im.generics), in_trait: false };
+                self.cx.const_list.entry(c.name.clone()).or_insert_with(Vec::new).push(at);
                 if let Some(v) = &c.value {
                     self.cx.const_vals.insert(key, v.clone());
                 }
@@ -497,11 +515,11 @@ impl Gen {
 
     // Makes sure a constant gets compiled, and returns how to refer to it. An associated constant
     // is compiled once for every type that has it.
-    pub fn const_ref(&mut self, key: &str, owner: Option<Ty>) -> String {
+    pub fn const_ref(&mut self, key: &str, owner: Option<(ConstAt, Ty)>) -> String {
         let at = key.rfind("::").map(|i| i + 2).unwrap_or(0);
         let mut id = key.to_string();
         let mut name = key.replace("crate::", "").replace("::", "_").to_uppercase();
-        if let Some(t) = &owner {
+        if let Some((_, t)) = &owner {
             let plain = con_name(t);
             id = format!("{}|{}", key, show(t));
             name = format!("{}_{}", label(&show(t)).to_uppercase(), &key[at..]);
@@ -520,7 +538,7 @@ impl Gen {
         self.const_done.insert(id.clone());
         if let (Some(v), Some(ty)) = (self.cx.const_vals.get(key).cloned(), self.cx.consts.get(key).cloned()) {
             let env = match &owner {
-                Some(t) => self.cx.const_env(key, t),
+                Some((at, t)) => self.cx.const_env(at, t),
                 None => HashMap::new(),
             };
             self.const_queue.push(ConstJob { id, name: name.clone(), value: v, ty: subst(&ty, &env), env });

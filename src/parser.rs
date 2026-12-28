@@ -115,7 +115,7 @@ fn iter_item(module: &str, name: &str, args: &Vec<Ty>) -> Option<Ty> {
     let shared = |t: &Ty| Ty::Ref(Box::new(t.clone()));
     let unique = |t: &Ty| Ty::RefMut(Box::new(t.clone()));
     let list = |t: &Ty| con1("Vec", t.clone());
-    let project = |t: &Ty, what: &str| Ty::Proj(Box::new(t.clone()), what.to_string());
+    let project = |t: &Ty, what: &str| Ty::Proj(Box::new(t.clone()), what.to_string(), None);
     let string = || Ty::Ref(Box::new(con("str")));
     match module {
         "str" | "string" | "char" => {
@@ -572,7 +572,7 @@ impl Parser {
             let supers = if self.eat(":") { self.bounds() } else { Vec::new() };
             self.where_clause(&mut generics);
             let body = self.impl_body();
-            self.prog.traits.push(TraitDef { name, generics, supers, fns: body.fns, consts: body.consts });
+            self.prog.traits.push(TraitDef { name, generics, supers, assoc: body.decls, fns: body.fns, consts: body.consts });
         } else if self.is("const") || self.is("static") {
             let mut c = self.const_def();
             c.name = self.define(&c.name);
@@ -730,17 +730,13 @@ impl Parser {
                     let name = self.ident();
                     self.expect(":");
                     let const_ty = Some(self.ty());
-                    if self.eat("=") {
-                        self.const_arg();
-                    }
-                    out.push(Generic { name, bounds: Vec::new(), const_ty });
+                    let default = if self.eat("=") { Some(self.const_arg()) } else { None };
+                    out.push(Generic { name, bounds: Vec::new(), const_ty, default });
                 } else {
                     let name = self.ident();
                     let bounds = if self.eat(":") { self.bounds() } else { Vec::new() };
-                    if self.eat("=") {
-                        self.ty();
-                    }
-                    out.push(Generic { name, bounds, const_ty: None });
+                    let default = if self.eat("=") { Some(self.ty()) } else { None };
+                    out.push(Generic { name, bounds, const_ty: None, default });
                 }
                 self.eat(",");
             }
@@ -767,7 +763,7 @@ impl Parser {
             let bounds = self.bounds();
             // `T::Item: Into<i64>` is filed under T, as the made-up bound `where<T::Item, Into<i64>>`.
             let mut base = &t;
-            while let Ty::Proj(b, _) = base {
+            while let Ty::Proj(b, _, _) = base {
                 base = b;
             }
             if let Ty::Con(name, _) = base {
@@ -921,6 +917,7 @@ impl Parser {
     fn impl_body(&mut self) -> ImplDef {
         let mut fns: Vec<FnDef> = Vec::new();
         let mut assoc = Vec::new();
+        let mut decls = Vec::new();
         let mut consts = Vec::new();
         self.expect("{");
         while !self.eat("}") {
@@ -933,13 +930,15 @@ impl Parser {
             self.visibility();
             if self.eat("type") {
                 let name = self.ident();
-                if self.eat(":") {
-                    self.bounds();
+                self.generics();
+                let bounds = if self.eat(":") { self.bounds() } else { Vec::new() };
+                self.where_clause(&mut Vec::new());
+                let default = if self.eat("=") { Some(self.ty()) } else { None };
+                self.where_clause(&mut Vec::new());
+                if let Some(ty) = &default {
+                    assoc.push(FieldDef { name: name.clone(), ty: ty.clone() });
                 }
-                if self.eat("=") {
-                    let ty = self.ty();
-                    assoc.push(FieldDef { name, ty });
-                }
+                decls.push(Generic { name, bounds, const_ty: None, default });
                 self.expect(";");
             } else if self.is("const") && self.is_at(2, ":") {
                 consts.push(self.const_def());
@@ -959,7 +958,7 @@ impl Parser {
                 fns.push(f);
             }
         }
-        ImplDef { generics: Vec::new(), trait_ty: None, self_ty: unit(), fns, assoc, consts, line: 0 }
+        ImplDef { generics: Vec::new(), trait_ty: None, self_ty: unit(), fns, assoc, decls, consts, line: 0 }
     }
 
     // ---- types ----
@@ -1065,7 +1064,7 @@ impl Parser {
             if generic {
                 if let Some(list) = self.impl_args.as_mut() {
                     let name = format!("impl#{}", list.len());
-                    list.push(Generic { name: name.clone(), bounds, const_ty: None });
+                    list.push(Generic { name: name.clone(), bounds, const_ty: None, default: None });
                     return con(&name);
                 }
             }
@@ -1098,15 +1097,13 @@ impl Parser {
         }
         if self.eat_lt() {
             let owner = self.ty();
-            if self.eat("as") {
-                self.ty();
-            }
+            let of = if self.eat("as") { Some(Box::new(self.ty())) } else { None };
             self.expect_gt();
             if !self.is("::") {
                 return owner; // brackets the expander put around a type
             }
             self.expect("::");
-            return Ty::Proj(Box::new(owner), self.ident());
+            return Ty::Proj(Box::new(owner), self.ident(), of);
         }
         if let Some((id, at)) = self.macro_at(self.pos) {
             self.pos = at + 1;
@@ -1132,7 +1129,7 @@ impl Parser {
         }
         if segs.len() == 2 && segs[0].chars().next().unwrap().is_uppercase() {
             let owner = con(&self.canon(&vec![segs[0].clone()])[0]);
-            return Ty::Proj(Box::new(owner), segs.remove(1));
+            return Ty::Proj(Box::new(owner), segs.remove(1), None);
         }
         let segs = self.canon(&segs);
         let name = segs[segs.len() - 1].clone();
@@ -1880,9 +1877,11 @@ impl Parser {
         if self.eat_lt() {
             let owner = self.ty();
             let mut of = "<>".to_string();
+            let mut owner_gens = Vec::new();
             if self.eat("as") {
-                if let Ty::Con(n, _) = self.ty() {
+                if let Ty::Con(n, args) = self.ty() {
                     of = n;
+                    owner_gens = args;
                 }
             }
             self.expect_gt();
@@ -1895,7 +1894,7 @@ impl Parser {
                 Vec::new()
             };
             let segs = vec![of, name];
-            return self.mk(line, ExprKind::Path(Path { segs: segs.clone(), canon: segs, gens, owner_gens: Vec::new(), owner: Some(owner) }));
+            return self.mk(line, ExprKind::Path(Path { segs: segs.clone(), canon: segs, gens, owner_gens, owner: Some(owner) }));
         }
         if let Some((id, at)) = self.macro_at(self.pos) {
             self.pos = at + 1;
@@ -1928,6 +1927,14 @@ impl Parser {
                 return self.mk(line, ExprKind::Tuple(Vec::new()));
             }
             return self.macro_expr(line, &name);
+        }
+        if segs.len() == 3 && segs[0].starts_with(|c: char| c.is_uppercase()) {
+            // `Self::Item::new()`
+            let name = segs.pop().unwrap();
+            let of = segs.pop().unwrap();
+            let base = con(&self.canon(&segs)[0]);
+            let segs = vec!["<>".to_string(), name];
+            return self.mk(line, ExprKind::Path(Path { segs: segs.clone(), canon: segs, gens, owner_gens: Vec::new(), owner: Some(Ty::Proj(Box::new(base), of, None)) }));
         }
         let mut path = self.path_of(segs, local);
         path.gens = gens;

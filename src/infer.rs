@@ -7,12 +7,14 @@ use crate::ast::*;
 use crate::codegen::{float_const, float_limit};
 use crate::names::{int_bits, int_fits, is_raw, is_signed};
 use crate::parser::is_binding;
+use crate::select::{bounds_in, std_assoc, untag};
 
 #[derive(Clone, Debug)]
 pub struct Sig {
     pub name: String,
     pub owner: String,
     pub trait_name: String,
+    pub trait_args: Vec<Ty>,
     pub generics: Vec<String>,
     pub n_impl: usize,
     pub bounds: Vec<Generic>,
@@ -47,6 +49,17 @@ pub struct Callee {
     pub self_ty: Ty,
 }
 
+// An associated constant: where its value is, and what for.
+#[derive(Clone, Debug)]
+pub struct ConstAt {
+    pub key: String,
+    pub trait_name: String,
+    pub trait_args: Vec<Ty>,
+    pub self_ty: Ty,
+    pub bounds: Vec<Generic>,
+    pub in_trait: bool, // a default
+}
+
 #[derive(Clone, Debug)]
 pub struct Ctor {
     pub ty: Ty,
@@ -62,6 +75,7 @@ pub struct Res {
     pub recv: Ty,
     pub chain: Vec<Ty>,
     pub to_iter: bool,
+    pub bound: Option<Ty>, // the bound on a type parameter that it came from
 }
 
 #[derive(Clone, Debug)]
@@ -75,7 +89,7 @@ enum Pending {
     Collect(Ty, Ty),
     Parse(Ty, Ty),
     Item(Ty, Ty),
-    Assoc(Ty, String, Ty),
+    Assoc(Ty, String, Option<Box<Ty>>, Ty),
     Same(Ty, Ty),
     Into(Ty, Ty),
     TryInto(Ty, Ty, Ty),
@@ -102,7 +116,6 @@ pub struct Cx {
     pub aliases: HashMap<String, AliasDef>,
     pub consts: HashMap<String, Ty>,
     pub const_vals: HashMap<String, Expr>,
-    pub const_impls: HashMap<String, Ty>, // the self type of the impl it was written in
     pub lengths: Vec<Expr>,
     pub fmt_scopes: HashMap<usize, Vec<String>>,
     fmt_bounds: Vec<(Ty, String)>, // `T: Display` in the function at hand
@@ -121,7 +134,11 @@ pub struct Cx {
     kinds: Vec<char>,
     locals: Vec<Local>,
     pending: Vec<Pending>,
-    into: Vec<(Ty, Ty)>, // what the current function's bounds say `.into()` gives
+    pub given: HashMap<String, Vec<Ty>>, // the current function's bounds: see select.rs
+    pub with_assoc: HashMap<String, Vec<ImplInfo>>, // impls by the associated types they set
+    pub const_res: HashMap<usize, (ConstAt, Ty)>,
+    pub const_list: HashMap<String, Vec<ConstAt>>,
+    scope: Vec<Generic>, // bounds in force while signatures are read
     want: Option<Ty>,
     rets: Vec<Ty>,
     loops: Vec<(String, Ty)>,
@@ -145,15 +162,16 @@ pub fn con_name(t: &Ty) -> String {
     match t {
         Ty::Con(n, _) => n.clone(),
         Ty::Param(n) => n.clone(),
-        Ty::Ref(t) | Ty::RefMut(t) => con_name(t),
+        Ty::Ref(t) | Ty::RefMut(t) | Ty::Tag(_, t) => con_name(t),
         Ty::Fn(_, _) => "fn".to_string(),
-        Ty::Var(_) | Ty::Proj(_, _) => "_".to_string(),
+        Ty::Var(_) | Ty::Proj(_, _, _) => "_".to_string(),
     }
 }
 
 // The key methods are filed under. `impl Add for &V` and `impl Add for V` are different places.
-fn key_of(t: &Ty) -> String {
+pub fn key_of(t: &Ty) -> String {
     match t {
+        Ty::Tag(_, t) => key_of(t),
         Ty::Ref(t) => format!("&{}", key_of(t)),
         Ty::RefMut(t) => format!("&mut {}", key_of(t)),
         Ty::Param(n) if n != "Self" => "*".to_string(),
@@ -163,6 +181,7 @@ fn key_of(t: &Ty) -> String {
 
 pub fn is_con(t: &Ty, name: &str) -> bool {
     match t {
+        Ty::Tag(_, t) => is_con(t, name),
         Ty::Con(n, _) => n == name,
         _ => false,
     }
@@ -215,6 +234,7 @@ pub fn op_method(op: &str) -> &str {
 
 fn is_borrow(t: &Ty) -> bool {
     match t {
+        Ty::Tag(_, t) => is_borrow(t),
         Ty::Ref(_) | Ty::RefMut(_) => true,
         _ => false,
     }
@@ -222,6 +242,7 @@ fn is_borrow(t: &Ty) -> bool {
 
 pub fn strip(t: &Ty) -> Ty {
     match t {
+        Ty::Tag(_, inner) if is_borrow(inner) => strip(inner),
         Ty::Ref(inner) | Ty::RefMut(inner) => strip(inner),
         other => other.clone(),
     }
@@ -285,33 +306,40 @@ impl Cx {
     // Generics stand for themselves while signatures are read.
     pub fn open(&mut self, generics: &Vec<Generic>, self_ty: &Ty) {
         self.env = HashMap::new();
+        self.scope = generics.clone();
         for g in generics {
             self.env.insert(g.name.clone(), Ty::Param(g.name.clone()));
         }
         self.env.insert("Self".to_string(), self_ty.clone());
     }
 
-    fn lower_bounds(&self, generics: &Vec<Generic>) -> Vec<Generic> {
+    pub fn lower_bounds(&self, generics: &Vec<Generic>) -> Vec<Generic> {
         let mut out = Vec::new();
         for g in generics {
             let bounds = g.bounds.iter().map(|b| self.lower(b)).collect();
-            out.push(Generic { name: g.name.clone(), bounds, const_ty: g.const_ty.clone() });
+            out.push(Generic { name: g.name.clone(), bounds, const_ty: g.const_ty.clone(), default: None });
         }
         out
     }
 
-    pub fn add_sig(&mut self, f: &FnDef, owner: &str, trait_name: &str, outer: &Vec<Generic>, user: bool, in_trait: bool) -> usize {
+    pub fn add_sig(&mut self, f: &FnDef, owner: &str, trait_name: &str, trait_args: &Vec<Ty>, outer: &Vec<Generic>, user: bool, in_trait: bool) -> usize {
         let saved = self.env.clone();
         for g in &f.generics {
             self.env.insert(g.name.clone(), Ty::Param(g.name.clone()));
         }
         let mut all = outer.clone();
         all.extend(f.generics.clone());
+        self.scope = all.clone();
+        if in_trait {
+            let args = outer.iter().map(|g| con(&g.name)).collect();
+            self.scope.push(Generic { name: "Self".to_string(), bounds: vec![Ty::Con(trait_name.to_string(), args)], const_ty: None, default: None });
+        }
         let ret = self.lower(&f.ret);
         let sig = Sig {
             name: f.name.clone(),
             owner: owner.to_string(),
             trait_name: trait_name.to_string(),
+            trait_args: trait_args.clone(),
             generics: all.iter().map(|g| g.name.clone()).collect(),
             n_impl: outer.len(),
             bounds: self.lower_bounds(&all),
@@ -356,69 +384,157 @@ impl Cx {
             assoc,
             user,
         };
+        for a in &info.assoc {
+            self.with_assoc.entry(a.name.clone()).or_insert_with(Vec::new).push(info.clone());
+        }
         self.impls.entry(trait_name.to_string()).or_insert_with(Vec::new).push(info);
     }
 
     // ---- lowering ----
 
     pub fn lower(&self, t: &Ty) -> Ty {
+        self.lower_in(t, &self.env)
+    }
+
+    pub fn lower_in(&self, t: &Ty, env: &HashMap<String, Ty>) -> Ty {
         match t {
             Ty::Con(name, args) => {
-                if let Some(t) = self.env.get(name) {
+                if let Some(t) = env.get(name) {
                     return t.clone();
                 }
                 if name.starts_with("#?") {
                     let k: usize = name[2..].parse().unwrap();
-                    return con(&format!("#{}", self.eval(&self.lengths[k])));
+                    // `[T; N * 2]` waits until N is known.
+                    return self.constant_in(&self.lengths[k], env).map(|n| con(&format!("#{}", n))).unwrap_or(t.clone());
                 }
                 if let Some(a) = self.aliases.get(name) {
                     let mut map = HashMap::new();
                     for (g, arg) in a.generics.iter().zip(args) {
-                        map.insert(g.name.clone(), self.lower(arg));
+                        map.insert(g.name.clone(), self.lower_in(arg, env));
+                    }
+                    for g in a.generics.iter().skip(args.len()) {
+                        let t = g.default.as_ref().map(|d| self.lower_in(&subst_con(d, &map), env)).unwrap_or(con("_"));
+                        map.insert(g.name.clone(), t);
                     }
                     if a.generics.is_empty() && !args.is_empty() {
-                        return self.lower(&Ty::Con(con_name(&a.ty), args.clone()));
+                        return self.lower_in(&Ty::Con(con_name(&a.ty), args.clone()), env);
                     }
                     let body = subst_con(&a.ty, &map);
-                    return self.lower(&body);
+                    return self.lower_in(&body, &HashMap::new());
                 }
                 match name.as_str() {
-                    "ControlFlow" if args.len() == 1 => return Ty::Con(name.clone(), vec![self.lower(&args[0]), unit()]),
+                    "ControlFlow" if args.len() == 1 => return Ty::Con(name.clone(), vec![self.lower_in(&args[0], env), unit()]),
                     "c_int" => return con("i32"),
                     "c_uint" => return con("u32"),
                     "c_long" | "c_longlong" => return con("i64"),
                     "c_double" => return con("f64"),
                     "c_float" => return con("f32"),
                     "c_char" => return con("i8"),
-                    "NonNull" => return mut_to(self.lower(&args[0])),
+                    "NonNull" => return mut_to(self.lower_in(&args[0], env)),
                     _ => {}
                 }
-                Ty::Con(name.clone(), args.iter().map(|a| self.lower(a)).collect())
-            }
-            Ty::Ref(inner) => ref_to(self.lower(inner)),
-            Ty::RefMut(inner) => mut_to(self.lower(inner)),
-            Ty::Fn(args, ret) => {
-                Ty::Fn(args.iter().map(|a| self.lower(a)).collect(), Box::new(self.lower(ret)))
-            }
-            Ty::Proj(base, name) => {
-                let b = self.lower(base);
-                match self.project(&b, name) {
-                    Some(t) => t,
-                    None => Ty::Proj(Box::new(b), name.clone()),
+                let mut out: Vec<Ty> = args.iter().map(|a| self.lower_in(a, env)).collect();
+                // `Grid<T>` may leave out parameters that have a default.
+                let generics = match (self.structs.get(name), self.enums.get(name)) {
+                    (Some(s), _) => &s.generics,
+                    (_, Some(e)) => &e.generics,
+                    _ => return Ty::Con(name.clone(), out),
+                };
+                if out.len() < generics.len() && generics[out.len()].default.is_some() {
+                    let mut map: HashMap<String, Ty> = generics.iter().map(|g| g.name.clone()).zip(out.iter().cloned()).collect();
+                    for g in generics.iter().skip(args.len()) {
+                        let t = g.default.as_ref().map(|d| self.lower_in(d, &map)).unwrap_or(con("_"));
+                        map.insert(g.name.clone(), t.clone());
+                        out.push(t);
+                    }
                 }
+                Ty::Con(name.clone(), out)
+            }
+            Ty::Ref(inner) => ref_to(self.lower_in(inner, env)),
+            Ty::RefMut(inner) => mut_to(self.lower_in(inner, env)),
+            Ty::Tag(n, inner) => Ty::Tag(n.clone(), Box::new(self.lower_in(inner, env))),
+            Ty::Fn(args, ret) => {
+                Ty::Fn(args.iter().map(|a| self.lower_in(a, env)).collect(), Box::new(self.lower_in(ret, env)))
+            }
+            Ty::Proj(base, name, of) => {
+                let b = self.lower_in(base, env);
+                let of = match (of, &b) {
+                    (Some(t), _) => Some(Box::new(self.lower_in(t, env))),
+                    // Signatures are read before anything is concrete: only the bounds can tell.
+                    (None, Ty::Param(p)) => self.declared_trait(p, name).map(|t| Box::new(self.lower_in(&t, env))),
+                    (None, _) => None,
+                };
+                self.projection(b, name, of)
             }
             other => other.clone(),
         }
     }
 
+    // <base as of>::name, worked out if it can be.
+    fn projection(&self, base: Ty, name: &str, of: Option<Box<Ty>>) -> Ty {
+        let tag = self.tag_of(&base);
+        let of = match (of, &tag) {
+            (None, Some(tag)) => self.assoc_trait(tag, name).map(|t| Box::new(t)),
+            (of, _) => of,
+        };
+        match self.project(&base, name, of.as_deref()) {
+            Some(t) => match tag {
+                Some(tag) => self.with_tag(&tag, name, t),
+                None => t,
+            },
+            None => Ty::Proj(Box::new(base), name.to_string(), of),
+        }
+    }
+
+    // Which of the bounds on `param` has an associated type called `name`.
+    fn declared_trait(&self, param: &str, name: &str) -> Option<Ty> {
+        for (of, bound) in bounds_in(&self.scope) {
+            if of != Ty::Param(param.to_string()) && !is_con(&of, param) {
+                continue;
+            }
+            let mut todo = vec![bound];
+            let mut seen = 0;
+            while seen < todo.len() {
+                let b = todo[seen].clone();
+                seen += 1;
+                if let Ty::Con(tr, args) = &b {
+                    if let Some(def) = self.traits.get(tr) {
+                        if def.assoc.iter().any(|a| a.name == name) {
+                            return Some(b.clone());
+                        }
+                        let map: HashMap<String, Ty> = def.generics.iter().map(|g| g.name.clone()).zip(args.iter().cloned()).collect();
+                        for s in &def.supers {
+                            let s = subst_con(s, &map);
+                            if !todo.contains(&s) {
+                                todo.push(s);
+                            }
+                        }
+                    } else if std_assoc(tr, name) {
+                        return Some(b.clone());
+                    }
+                }
+            }
+        }
+        None
+    }
+
     // Constant expressions in types: array lengths and const generic arguments.
     pub fn eval(&self, e: &Expr) -> i128 {
-        match &e.kind {
+        match self.constant_in(e, &self.env) {
+            Some(n) => n,
+            None => die(e.line, "this constant is too clever to use in a type"),
+        }
+    }
+
+    // None if it depends on something not known yet.
+    pub fn constant_in(&self, e: &Expr, env: &HashMap<String, Ty>) -> Option<i128> {
+        let stuck = || die(e.line, "this constant is too clever to use in a type");
+        Some(match &e.kind {
             ExprKind::Int(s, _) => {
                 let digits = s.replace("_", "");
                 for (lead, radix) in [("0x", 16), ("0b", 2), ("0o", 8)] {
                     if digits.starts_with(lead) {
-                        return i128::from_str_radix(&digits[2..], radix).unwrap();
+                        return i128::from_str_radix(&digits[2..], radix).ok();
                     }
                 }
                 digits.parse().unwrap()
@@ -426,38 +542,87 @@ impl Cx {
             ExprKind::Bool(b) => *b as i128,
             ExprKind::Char(c) => *c as i128,
             ExprKind::Binary(op, a, b) => {
-                let (x, y) = (self.eval(a), self.eval(b));
+                let (x, y) = (self.constant_in(a, env)?, self.constant_in(b, env)?);
                 match op.as_str() {
                     "+" => x + y,
                     "-" => x - y,
                     "*" => x * y,
-                    "/" => x / y,
-                    "%" => x % y,
+                    "/" if y != 0 => x / y,
+                    "%" if y != 0 => x % y,
                     "<<" => x << y,
                     ">>" => x >> y,
-                    _ => die(e.line, "this constant is too clever to use in a type"),
+                    "&" => x & y,
+                    "|" => x | y,
+                    "^" => x ^ y,
+                    "==" => (x == y) as i128,
+                    "!=" => (x != y) as i128,
+                    "<" => (x < y) as i128,
+                    ">" => (x > y) as i128,
+                    "<=" => (x <= y) as i128,
+                    ">=" => (x >= y) as i128,
+                    "&&" => x & y,
+                    "||" => x | y,
+                    _ => stuck(),
                 }
             }
-            ExprKind::Unary(op, a) if op == "-" => -self.eval(a),
-            ExprKind::Cast(a, _) => self.eval(a),
-            ExprKind::Block(b) if b.stmts.is_empty() && b.tail.is_some() => self.eval(b.tail.as_ref().unwrap()),
+            ExprKind::Unary(op, a) if op == "-" => -self.constant_in(a, env)?,
+            ExprKind::Cast(a, _) => self.constant_in(a, env)?,
+            ExprKind::Block(b) if b.stmts.is_empty() && b.tail.is_some() => self.constant_in(b.tail.as_ref().unwrap(), env)?,
+            ExprKind::If(c, a, Some(b)) if a.stmts.is_empty() && a.tail.is_some() => {
+                if self.constant_in(c, env)? != 0 { self.constant_in(a.tail.as_ref().unwrap(), env)? } else { self.constant_in(b, env)? }
+            }
             ExprKind::Path(p) => {
                 let name = &p.canon[p.canon.len() - 1];
-                if let Some(Ty::Con(n, _)) = self.env.get(name) {
-                    if n.starts_with('#') {
-                        return n[1..].parse().unwrap();
+                match env.get(name) {
+                    Some(Ty::Con(n, _)) if n.starts_with('#') => return n[1..].parse().ok(),
+                    Some(_) if p.canon.len() == 1 => return None,
+                    _ => {}
+                }
+                if p.canon.len() > 1 {
+                    let owner = match &p.owner {
+                        Some(t) => self.lower_in(t, env),
+                        None => self.lower_in(&Ty::Con(p.canon[p.canon.len() - 2].clone(), p.owner_gens.clone()), env),
+                    };
+                    match &self.shallow(&owner) {
+                        Ty::Param(_) | Ty::Proj(_, _, _) => return None,
+                        Ty::Con(n, _) if is_int(n) && name == "BITS" => return Some(int_bits(n) as i128),
+                        Ty::Con(n, _) if is_int(n) && name == "MAX" => return if int_bits(n) == 128 { None } else { Some((1i128 << (int_bits(n) - is_signed(n) as u32)) - 1) },
+                        _ => {}
+                    }
+                    if let Some(at) = self.const_at(&owner, name, None) {
+                        let env = self.const_env(&at, &owner);
+                        return self.constant_in(self.const_vals.get(&at.key)?, &env);
                     }
                 }
-                let mut key = name.clone();
-                if p.canon.len() > 1 {
-                    key = format!("{}::{}", con_name(&self.lower(&con(&p.canon[p.canon.len() - 2]))), name);
-                }
-                match self.const_vals.get(&key) {
-                    Some(v) => self.eval(v),
+                match self.const_vals.get(name) {
+                    Some(v) => self.constant_in(v, &HashMap::new())?,
                     None => die(e.line, &format!("`{}` is not a constant", name)),
                 }
             }
-            _ => die(e.line, "this constant is too clever to use in a type"),
+            ExprKind::Call(f, args) => match &f.kind {
+                ExprKind::Path(p) if args.is_empty() && p.canon[p.canon.len() - 1] == "size_of" && !p.gens.is_empty() => {
+                    let t = self.lower_in(&p.gens[0], env);
+                    self.size_of(&t)? as i128
+                }
+                _ => stuck(),
+            },
+            _ => stuck(),
+        })
+    }
+
+    // The size of the types that have an obvious one.
+    fn size_of(&self, t: &Ty) -> Option<usize> {
+        match self.shallow(t) {
+            Ty::Con(n, args) => match n.as_str() {
+                _ if is_int(&n) => Some(int_bits(&n) as usize / 8),
+                "f64" => Some(8),
+                "f32" | "char" => Some(4),
+                "bool" => Some(1),
+                "()" => Some(0),
+                "Array" => Some(self.size_of(&args[0])? * con_name(&args[1])[1..].parse::<usize>().ok()?),
+                _ => None,
+            },
+            _ => None,
         }
     }
 
@@ -470,7 +635,7 @@ impl Cx {
             (Ty::Param(n), _) => {
                 if let Some(old) = map.get(n) {
                     let old = old.clone();
-                    return self.matches(&old, &t, map);
+                    return old == t || (old != *p && self.matches(&old, &t, map));
                 }
                 map.insert(n.clone(), t.clone());
                 true
@@ -480,7 +645,8 @@ impl Cx {
                 'f' => is_float(n),
                 _ => true,
             },
-            (_, Ty::Var(_)) | (Ty::Var(_), _) | (Ty::Proj(_, _), _) => true,
+            (Ty::Tag(_, p), _) => self.matches(p, &t, map),
+            (_, Ty::Var(_)) | (Ty::Var(_), _) | (Ty::Proj(_, _, _), _) => true,
             (Ty::Con(n, xs), Ty::Con(m, ys)) => {
                 if n != m {
                     return false;
@@ -498,25 +664,37 @@ impl Cx {
         }
     }
 
-    fn bounds_hold(&self, bounds: &Vec<Generic>, map: &HashMap<String, Ty>) -> bool {
-        for g in bounds {
-            if let Some(t) = map.get(&g.name) {
-                for b in &g.bounds {
-                    let ok = match b {
-                        Ty::Con(n, _) => self.implements(t, n),
-                        Ty::Fn(_, _) => con_name(t) == "fn",
-                        _ => true,
-                    };
-                    if !ok {
-                        return false;
-                    }
+    pub fn bounds_hold(&self, bounds: &Vec<Generic>, map: &HashMap<String, Ty>) -> bool {
+        for (of, b) in bounds_in(bounds) {
+            let t = match &of {
+                Ty::Param(n) => match map.get(n) {
+                    Some(t) => t.clone(),
+                    None => continue,
+                },
+                other => self.renormalize(&subst(other, map)),
+            };
+            let ok = match (&t, &b) {
+                (Ty::Proj(_, _, _), _) => true,
+                (_, Ty::Con(n, args)) => {
+                    let args: Vec<Ty> = args.iter().map(|a| subst(a, map)).collect();
+                    self.fits(&t, n, &args)
                 }
+                (_, Ty::Fn(_, _)) => con_name(&t) == "fn",
+                _ => true,
+            };
+            if !ok {
+                return false;
             }
         }
         true
     }
 
     pub fn implements(&self, t: &Ty, trait_name: &str) -> bool {
+        self.fits(t, trait_name, &Vec::new())
+    }
+
+    // Does `t` implement `trait_name<args>`? No arguments: with any.
+    pub fn fits(&self, t: &Ty, trait_name: &str, args: &Vec<Ty>) -> bool {
         let t = self.shallow(t);
         if let Ty::Var(_) = t {
             return true;
@@ -524,7 +702,7 @@ impl Cx {
         if let Some(list) = self.impls.get(trait_name) {
             for i in list {
                 let mut map = HashMap::new();
-                if self.matches(&i.self_ty, &t, &mut map) && self.bounds_hold(&i.bounds, &map) {
+                if self.matches(&i.self_ty, &t, &mut map) && (args.is_empty() || self.args_fit(trait_name, &i.args, args, &t, &mut map)) && self.bounds_hold(&i.bounds, &map) {
                     return true;
                 }
             }
@@ -598,19 +776,27 @@ impl Cx {
     }
 
     // <t as _>::name
-    pub fn project(&self, t: &Ty, name: &str) -> Option<Ty> {
+    pub fn project(&self, t: &Ty, name: &str, of: Option<&Ty>) -> Option<Ty> {
         let t = self.shallow(t);
         match &t {
-            Ty::Var(_) | Ty::Param(_) | Ty::Proj(_, _) => return None,
+            Ty::Var(_) | Ty::Param(_) | Ty::Proj(_, _, _) => return None,
             _ => {}
         }
-        for list in self.impls.values() {
-            for i in list {
-                if let Some(a) = i.assoc.iter().find(|a| a.name == name) {
-                    let mut map = HashMap::new();
-                    if self.matches(&i.self_ty, &t, &mut map) && self.bounds_hold(&i.bounds, &map) {
-                        return Some(self.renormalize(&subst(&a.ty, &map)));
-                    }
+        let (tr, args) = match of {
+            Some(Ty::Con(n, args)) => (n.clone(), args.clone()),
+            _ => (String::new(), Vec::new()),
+        };
+        // `DoubleEndedIterator`'s Item is Iterator's.
+        let owner = if tr.ends_with("Iterator") && tr != "IntoIterator" { "Iterator" } else { tr.as_str() };
+        for i in self.with_assoc.get(name).unwrap_or(&Vec::new()) {
+            if !owner.is_empty() && i.trait_name != owner {
+                continue;
+            }
+            if let Some(a) = i.assoc.iter().find(|a| a.name == name) {
+                let mut map = HashMap::new();
+                if self.matches(&i.self_ty, &t, &mut map) && self.args_fit(&i.trait_name, &i.args, &args, &t, &mut map) && self.bounds_hold(&i.bounds, &map) {
+                    map.insert("Self".to_string(), t.clone());
+                    return Some(self.renormalize(&subst(&a.ty, &map)));
                 }
             }
         }
@@ -647,13 +833,13 @@ impl Cx {
     // Projections inside a type may have become solvable once parameters are filled in.
     fn renormalize(&self, t: &Ty) -> Ty {
         match t {
-            Ty::Proj(b, name) => {
+            Ty::Proj(b, name, of) => {
                 let b = self.renormalize(b);
-                match self.project(&b, name) {
-                    Some(t) => t,
-                    None => Ty::Proj(Box::new(b), name.clone()),
-                }
+                let of = of.as_ref().map(|t| Box::new(self.renormalize(t)));
+                self.projection(b, name, of)
             }
+            Ty::Tag(n, x) => Ty::Tag(n.clone(), Box::new(self.renormalize(x))),
+            Ty::Con(n, _) if n.starts_with("#?") => self.lower(t),
             Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(|a| self.renormalize(a)).collect()),
             Ty::Ref(x) => ref_to(self.renormalize(x)),
             Ty::RefMut(x) => mut_to(self.renormalize(x)),
@@ -695,15 +881,35 @@ impl Cx {
         self.fresh_kind('a')
     }
 
+    // What a type is at the top, with variables and tags looked through.
     pub fn shallow(&self, t: &Ty) -> Ty {
-        let mut cur = t.clone();
-        while let Ty::Var(v) = cur {
-            match &self.bind[v] {
-                Some(next) => cur = next.clone(),
-                None => return Ty::Var(v),
+        let mut cur = t;
+        loop {
+            match cur {
+                Ty::Var(v) => match &self.bind[*v] {
+                    Some(next) => cur = next,
+                    None => return cur.clone(),
+                },
+                Ty::Tag(_, inner) => cur = inner,
+                _ => return cur.clone(),
             }
         }
-        cur
+    }
+
+    // The same, but stopping at a tag.
+    fn tagged(&self, t: &Ty) -> Ty {
+        let mut cur = t;
+        while let Ty::Var(v) = cur {
+            match &self.bind[*v] {
+                Some(next) => cur = next,
+                None => break,
+            }
+        }
+        cur.clone()
+    }
+
+    pub fn bound_to(&self, v: usize) -> Option<Ty> {
+        self.bind[v].clone()
     }
 
     pub fn full(&self, t: &Ty) -> Ty {
@@ -719,9 +925,10 @@ impl Cx {
             Ty::Fn(args, ret) => {
                 Ty::Fn(args.iter().map(|a| self.full(a)).collect(), Box::new(self.full(&ret)))
             }
-            Ty::Proj(b, n) => {
+            Ty::Proj(b, n, of) => {
                 let b = self.full(&b);
-                match self.project(&b, &n) {
+                let of = of.map(|t| self.full(&t));
+                match self.project(&b, &n, of.as_ref()) {
                     Some(t) => self.full(&t),
                     None => unit(),
                 }
@@ -754,14 +961,21 @@ impl Cx {
                 Ty::Fn(out, Box::new(r))
             }
             Ty::Param(n) if n == "!" => self.fresh(),
-            Ty::Proj(b, name) => {
+            Ty::Tag(n, x) => Ty::Tag(n.clone(), Box::new(self.holes(x))),
+            Ty::Proj(b, name, of) => {
                 let b = self.holes(b);
-                if let Some(t) = self.project(&b, name) {
-                    return self.holes(&t);
+                let of = match of {
+                    Some(t) => Some(Box::new(self.holes(t))),
+                    None => None,
+                };
+                match self.projection(b, name, of) {
+                    Ty::Proj(b, name, of) => {
+                        let v = self.fresh();
+                        self.pending.push(Pending::Assoc(*b, name, of, v.clone()));
+                        v
+                    }
+                    t => self.holes(&t),
                 }
-                let v = self.fresh();
-                self.pending.push(Pending::Assoc(b, name.clone(), v.clone()));
-                v
             }
             other => other.clone(),
         }
@@ -771,7 +985,7 @@ impl Cx {
         match self.shallow(t) {
             Ty::Var(w) => v == w,
             Ty::Con(_, args) => args.iter().any(|a| self.occurs(v, a)),
-            Ty::Ref(inner) | Ty::RefMut(inner) | Ty::Proj(inner, _) => self.occurs(v, &inner),
+            Ty::Ref(inner) | Ty::RefMut(inner) | Ty::Proj(inner, _, _) | Ty::Tag(_, inner) => self.occurs(v, &inner),
             Ty::Fn(args, ret) => args.iter().any(|a| self.occurs(v, a)) || self.occurs(v, &ret),
             Ty::Param(_) => false,
         }
@@ -782,7 +996,7 @@ impl Cx {
             return;
         }
         if self.kinds[v] != 'a' {
-            match t {
+            match &self.shallow(t) {
                 Ty::Ref(inner) | Ty::RefMut(inner) => {
                     self.unify(&Ty::Var(v), inner);
                     return;
@@ -801,8 +1015,9 @@ impl Cx {
     // rustc has already accepted the program, so a mismatch here is a coercion, never a user
     // error. Learn what we can and move on.
     pub fn unify(&mut self, a: &Ty, b: &Ty) {
-        let a = self.shallow(a);
-        let b = self.shallow(b);
+        let (ta, tb) = (self.tagged(a), self.tagged(b));
+        let a = self.shallow(&ta);
+        let b = self.shallow(&tb);
         match (&a, &b) {
             (Ty::Var(x), Ty::Var(y)) => {
                 if x != y {
@@ -813,8 +1028,8 @@ impl Cx {
                     }
                 }
             }
-            (Ty::Var(x), _) => self.bind_var(*x, &b),
-            (_, Ty::Var(y)) => self.bind_var(*y, &a),
+            (Ty::Var(x), _) => self.bind_var(*x, &tb),
+            (_, Ty::Var(y)) => self.bind_var(*y, &ta),
             (Ty::Ref(p), Ty::Ref(q)) | (Ty::RefMut(p), Ty::RefMut(q)) => self.unify(p, q),
             (Ty::Ref(p), Ty::RefMut(q)) | (Ty::RefMut(p), Ty::Ref(q)) => self.unify(p, q),
             (Ty::Ref(p), _) | (Ty::RefMut(p), _) => self.unify(p, &b),
@@ -837,7 +1052,7 @@ impl Cx {
                         self.unify(&xs[0], &item);
                     }
                 } else if n == "Future" {
-                    if let Some(out) = self.project(&b, "Output") {
+                    if let Some(out) = self.project(&b, "Output", None) {
                         self.unify(&xs[0], &out);
                     }
                 }
@@ -848,6 +1063,20 @@ impl Cx {
 
     // What iterating over a value of this type yields.
     pub fn item_of(&self, t: &Ty) -> Option<Ty> {
+        let item = self.item_in(t)?;
+        Some(match self.tag_of(t) {
+            Some(tag) => self.with_tag(&tag, "Item", item),
+            None => item,
+        })
+    }
+
+    // `t` is `<tag>::name`: worth remembering if something is promised about it.
+    fn with_tag(&self, tag: &str, name: &str, t: Ty) -> Ty {
+        let key = format!("{}::{}", tag, name);
+        if tag.starts_with('&') || self.promises(&key).is_empty() { t } else { Ty::Tag(key, Box::new(t)) }
+    }
+
+    fn item_in(&self, t: &Ty) -> Option<Ty> {
         let t = self.shallow(t);
         match &t {
             Ty::Ref(inner) | Ty::RefMut(inner) => {
@@ -935,7 +1164,7 @@ impl Cx {
             Pending::Parse(target, err) => {
                 if self.known(target) {
                     let t = self.shallow(target);
-                    let e = match self.project(&t, "Err") {
+                    let e = match self.project(&t, "Err", None) {
                         Some(e) => e,
                         None => con("ParseIntError"),
                     };
@@ -951,9 +1180,9 @@ impl Cx {
                     return;
                 }
             }
-            Pending::Assoc(of, name, out) => {
+            Pending::Assoc(of, name, tr, out) => {
                 if self.known(of) {
-                    if let Some(t) = self.project(of, name) {
+                    if let Some(t) = self.project(of, name, tr.as_deref()) {
                         let t = self.holes(&t);
                         self.unify(out, &t);
                     }
@@ -970,10 +1199,15 @@ impl Cx {
                 }
             }
             Pending::Into(from, to) => {
-                if self.known(from) && !self.known(to) && !self.into.is_empty() {
-                    let text = show(&self.full(from));
-                    if let Some((_, t)) = self.into.iter().find(|(f, _)| show(f) == text).cloned() {
-                        self.unify(to, &t);
+                if self.known(from) && !self.known(to) {
+                    if let Some(tag) = self.tag_of(from) {
+                        let target = self.promises(&tag).into_iter().find_map(|b| match b {
+                            Ty::Con(n, a) if n == "Into" && !a.is_empty() => Some(a[0].clone()),
+                            _ => None,
+                        });
+                        if let Some(t) = target {
+                            self.unify(to, &t);
+                        }
                     }
                 }
                 if self.known(from) && self.known(to) {
@@ -1094,7 +1328,7 @@ impl Cx {
 
     // ---- lookup ----
 
-    fn under(&self, key: &str, name: &str) -> Vec<usize> {
+    pub fn under(&self, key: &str, name: &str) -> Vec<usize> {
         match self.methods.get(&format!("{}::{}", key, name)) {
             Some(ids) => ids.clone(),
             None => Vec::new(),
@@ -1296,6 +1530,9 @@ impl Cx {
             if s.trait_name == sig.trait_name && !s.in_trait {
                 let mut map = HashMap::new();
                 self.matches(&s.self_ty, &out.self_ty, &mut map);
+                if !self.args_fit(&s.trait_name, &s.trait_args, &out.args[..sig.n_impl].to_vec(), &out.self_ty, &mut map) {
+                    continue;
+                }
                 let own = out.args[sig.n_impl..].to_vec();
                 let mut args: Vec<Ty> = s.generics.iter().take(s.n_impl).map(|g| map.get(g).cloned().unwrap_or(unit())).collect();
                 args.extend(own);
@@ -1305,6 +1542,22 @@ impl Cx {
             }
         }
         out
+    }
+
+    // The method `name` of a value written as a type parameter: as rustc does, by value first, then
+    // by reference. Gives the method, its receiver and the bound it came from.
+    fn by_bound(&self, t: &Ty, name: &str) -> Option<(usize, Ty, Ty)> {
+        let tag = self.tag_of(t)?;
+        let cur = self.shallow(t);
+        if let Some((id, b)) = self.promised(&tag, &cur, name) {
+            return Some((id, cur, b));
+        }
+        for (key, by) in [(format!("&{}", tag), ref_to(cur.clone())), (format!("&mut {}", tag), mut_to(cur))] {
+            if let Some((id, b)) = self.promised(&key, &by, name) {
+                return Some((id, by, b));
+            }
+        }
+        None
     }
 
     fn find_method(&mut self, ty: &Ty, name: &str, line: usize) -> Res {
@@ -1327,9 +1580,16 @@ impl Cx {
             let sig = if ids.is_empty() { self.under("Any", name)[0] } else { ids[0] };
             return self.found(sig, t, chain, false);
         }
-        let mut chain = vec![start.clone()];
+        let mut chain = vec![self.tagged(ty)];
         loop {
-            let cur = self.shallow(&chain[chain.len() - 1]);
+            let mut cur = self.shallow(&chain[chain.len() - 1]);
+            if let (Ty::Con(n, args), Some(tag)) = (&cur, self.tag_of(&chain[chain.len() - 1])) {
+                if n == "Iter" {
+                    let mut args = args.clone();
+                    args[0] = self.with_tag(&tag, "Item", args[0].clone());
+                    cur = Ty::Con(n.clone(), args);
+                }
+            }
             if !self.known(&cur) {
                 self.solve_pending();
                 if !self.known(&cur) {
@@ -1349,6 +1609,12 @@ impl Cx {
                         return self.found(ids[0], inner, chain, false);
                     }
                 }
+            }
+            let place = chain[chain.len() - 1].clone();
+            if let Some((id, recv, bound)) = self.by_bound(&place, name) {
+                let mut res = self.found(id, recv, chain, false);
+                res.bound = Some(bound);
+                return res;
             }
             let ids = self.lookup(&cur, name);
             if !ids.is_empty() {
@@ -1405,7 +1671,7 @@ impl Cx {
     }
 
     fn found(&self, sig: usize, recv: Ty, chain: Vec<Ty>, to_iter: bool) -> Res {
-        Res { callee: Callee { sig, args: Vec::new(), self_ty: recv.clone() }, recv, chain, to_iter }
+        Res { callee: Callee { sig, args: Vec::new(), self_ty: recv.clone() }, recv, chain, to_iter, bound: None }
     }
 
     pub fn ctor(&mut self, canon: &Vec<String>) -> Option<Ctor> {
@@ -1516,15 +1782,16 @@ impl Cx {
                     Ty::Con(n, args) if n == "RangeBounds" && args.len() == 1 => {
                         let item = subst(&args[0], &map);
                         let item = self.holes(&item);
-                        self.pending.push(Pending::Assoc(of, "=Idx".to_string(), item));
+                        self.pending.push(Pending::Assoc(of, "=Idx".to_string(), None, item));
                     }
-                    Ty::Con(_, args) => {
+                    Ty::Con(tr, args) => {
                         for a in args {
                             if is_binding(a) {
                                 if let Ty::Con(n, inner) = a {
                                     let t = subst(&inner[0], &map);
                                     let t = self.holes(&t);
-                                    self.pending.push(Pending::Assoc(of.clone(), n[1..].to_string(), t));
+                                    let of_trait = subst(&Ty::Con(tr.clone(), args.iter().filter(|a| !is_binding(a)).cloned().collect()), &map);
+                                    self.pending.push(Pending::Assoc(of.clone(), n[1..].to_string(), Some(Box::new(of_trait)), t));
                                 }
                             }
                         }
@@ -1556,6 +1823,7 @@ impl Cx {
         self.res = HashMap::new();
         self.calls = HashMap::new();
         self.chains = HashMap::new();
+        self.const_res = HashMap::new();
         self.mut_inner = HashMap::new();
         self.ref_binds = HashMap::new();
     }
@@ -1570,13 +1838,42 @@ impl Cx {
         self.clear();
     }
 
+    fn own_type(&self, c: &Callee) -> Ty {
+        self.env.get("Self").cloned().unwrap_or(c.self_ty.clone())
+    }
+
+    // For the length of one body, type parameters remember that they are parameters.
+    fn tag_env(&mut self, c: &Callee) {
+        let sig = self.sigs[c.sig].clone();
+        let plain = self.env.clone();
+        for g in &sig.generics {
+            if let Some(t) = self.env.get(g).cloned() {
+                if !con_name(&t).starts_with('#') {
+                    self.env.insert(g.clone(), Ty::Tag(g.clone(), Box::new(t)));
+                }
+            }
+        }
+        let own = if sig.in_trait { Ty::Tag("Self".to_string(), Box::new(c.self_ty.clone())) } else { subst(&sig.self_ty, &self.env) };
+        // Where the pattern says less than the type, keep the type.
+        let same = untag(&own) == c.self_ty;
+        self.env.insert("Self".to_string(), if same { own } else { plain["Self"].clone() });
+        self.promise(&sig);
+    }
+
+    fn untag_env(&mut self) {
+        for t in self.env.values_mut() {
+            *t = untag(t);
+        }
+        self.given = HashMap::new();
+    }
+
     pub fn self_param(&self, c: &Callee) -> Ty {
         let s = &self.sigs[c.sig];
         match (&s.recv, s.self_kind) {
             (Some(t), _) => self.concrete(t),
-            (None, SelfKind::Mut) => mut_to(c.self_ty.clone()),
-            (None, SelfKind::Shared) => ref_to(c.self_ty.clone()),
-            _ => c.self_ty.clone(),
+            (None, SelfKind::Mut) => mut_to(self.own_type(c)),
+            (None, SelfKind::Shared) => ref_to(self.own_type(c)),
+            _ => self.own_type(c),
         }
     }
 
@@ -1587,25 +1884,12 @@ impl Cx {
 
     pub fn infer_fn(&mut self, c: &Callee) {
         self.enter(c);
+        self.tag_env(c);
         let f = Rc::clone(&self.defs[c.sig]);
         let s = self.sigs[c.sig].clone();
         if f.self_kind != SelfKind::Static {
             let t = self.self_param(c);
             self.locals.push(Local { name: "self".to_string(), ty: t });
-        }
-        self.into = Vec::new();
-        for g in &s.bounds {
-            for b in &g.bounds {
-                let (of, b) = match b {
-                    Ty::Con(n, a) if n == "where" => (a[0].clone(), &a[1]),
-                    _ => (Ty::Param(g.name.clone()), b),
-                };
-                if let Ty::Con(n, a) = b {
-                    if n == "Into" && a.len() == 1 {
-                        self.into.push((self.concrete(&of), self.concrete(&a[0])));
-                    }
-                }
-            }
         }
         for (p, t) in f.params.iter().zip(&s.params) {
             let t = self.concrete(t);
@@ -1635,6 +1919,7 @@ impl Cx {
         self.rets.pop();
         self.solve_pending();
         self.settle();
+        self.untag_env();
     }
 
     pub fn infer_const(&mut self, e: &Expr, ty: &Ty) {
@@ -1745,6 +2030,7 @@ impl Cx {
                     self.bind_pat(s, &t, mode);
                 }
                 let by = if *kind == RefKind::Move { mode } else { *kind };
+                t = self.tagged(ty);
                 match by {
                     RefKind::Move => {}
                     RefKind::Ref => {
@@ -2092,7 +2378,7 @@ impl Cx {
     fn future_output(&mut self, t: &Ty, line: usize) -> Ty {
         self.solve_pending();
         let t = self.shallow(&strip(&self.shallow(t)));
-        match self.project(&t, "Output") {
+        match self.project(&t, "Output", None) {
             Some(t) => t,
             None => die(line, "`.await` needs a future"),
         }
@@ -2617,6 +2903,9 @@ impl Cx {
             if let Some(t) = self.assoc_const(&owner, &p.canon[p.canon.len() - 2], &last) {
                 return t;
             }
+            if let Some(t) = self.assoc_value(e, p, &owner, &last) {
+                return t;
+            }
         }
         if let Some(t) = self.consts.get(&last) {
             return t.clone();
@@ -2703,34 +2992,66 @@ impl Cx {
         if real == "char" && ["MAX", "MIN", "REPLACEMENT_CHARACTER"].contains(&name) {
             return Some(con("char"));
         }
-        let (key, t) = self.const_home(owner, name)?;
-        // An associated constant's type may mention its owner's parameters.
-        Some(self.renormalize(&subst(&t, &self.const_env(&key, owner))))
+        None
     }
 
-    pub fn const_env(&self, key: &str, owner: &Ty) -> HashMap<String, Ty> {
+    // The type of an associated constant, and where the code generator will find it.
+    fn assoc_value(&mut self, e: &Expr, p: &Path, owner: &Ty, name: &str) -> Option<Ty> {
+        let of = match (&p.owner, self.tag_of(owner)) {
+            (Some(_), _) if p.canon[0] != "<>" => Some(Ty::Con(p.canon[0].clone(), p.owner_gens.iter().map(|t| self.lower(t)).collect())),
+            (_, Some(tag)) => self.promises(&tag).into_iter().find(|b| match b {
+                Ty::Con(tr, _) => self.consts.contains_key(&format!("{}::{}", tr, name)),
+                _ => false,
+            }),
+            _ => None,
+        };
+        let plain = self.shallow(owner);
+        let at = self.const_at(&plain, name, of.as_ref())?;
+        let t = self.consts[&at.key].clone();
+        // Its type may mention its owner's parameters.
+        let t = self.renormalize(&subst(&t, &self.const_env(&at, &plain)));
+        self.const_res.insert(e.id, (at, plain));
+        Some(t)
+    }
+
+    pub fn const_env(&self, at: &ConstAt, owner: &Ty) -> HashMap<String, Ty> {
         let mut map = HashMap::new();
-        if let Some(t) = self.const_impls.get(key) {
-            self.matches(t, owner, &mut map);
+        if !at.in_trait {
+            self.matches(&at.self_ty, owner, &mut map);
         }
         map.insert("Self".to_string(), owner.clone());
         map
     }
 
-    // Where an associated constant lives: its key, and its type.
-    pub fn const_home(&self, owner: &Ty, name: &str) -> Option<(String, Ty)> {
-        let real = con_name(&self.shallow(owner));
-        let own = format!("{}::{}", real, name);
-        if let Some(t) = self.consts.get(&own) {
-            return Some((own, t.clone()));
-        }
-        for (tr, _) in &self.traits {
-            let key = format!("{}::{}", tr, name);
-            if self.consts.contains_key(&key) && self.implements(owner, tr) {
-                return Some((key.clone(), self.consts[&key].clone()));
+    // Where an associated constant lives. `of`: the trait it was asked for by.
+    pub fn const_at(&self, owner: &Ty, name: &str, of: Option<&Ty>) -> Option<ConstAt> {
+        let list = self.const_list.get(name)?;
+        let (tr, args) = match of {
+            Some(Ty::Con(n, a)) => (n.clone(), a.clone()),
+            _ => (String::new(), Vec::new()),
+        };
+        let mut best: Option<&ConstAt> = None;
+        for c in list {
+            if !tr.is_empty() && c.trait_name != tr {
+                continue;
+            }
+            if c.in_trait {
+                if best.is_none() && self.fits(owner, &c.trait_name, &args) {
+                    best = Some(c);
+                }
+                continue;
+            }
+            let mut map = HashMap::new();
+            if self.matches(&c.self_ty, owner, &mut map) && self.args_fit(&c.trait_name, &c.trait_args, &args, owner, &mut map) && self.bounds_hold(&c.bounds, &map) {
+                if c.trait_name.is_empty() {
+                    return Some(c.clone());
+                }
+                if best.map(|b| b.in_trait).unwrap_or(true) {
+                    best = Some(c);
+                }
             }
         }
-        None
+        best.cloned()
     }
 
     fn resolve_fn(&mut self, p: &Path, line: usize, args: &Vec<Ty>) -> Inst {
@@ -2739,11 +3060,29 @@ impl Cx {
             let ty = self.owner_ty(p);
             let real = con_name(&ty);
             let named = p.canon[p.canon.len() - 2].clone();
+            if let (true, Some(tag)) = (named == "<>" || p.owner.is_none(), self.tag_of(&ty)) {
+                let plain = self.shallow(&ty);
+                if let Some((id, bound)) = self.promised(&tag, &plain, &last) {
+                    let i = self.inst(id, Some(plain), &p.gens);
+                    self.settle_bound(&i.callee, &bound);
+                    return i;
+                }
+            }
+            if let (Some(_), false) = (&p.owner, named == "<>") {
+                let targs: Vec<Ty> = p.owner_gens.iter().map(|t| self.lower(t)).collect();
+                if self.known(&ty) {
+                    if let Some(id) = self.select(&ty, &named, &targs, &last) {
+                        let i = self.inst(id, Some(self.shallow(&ty)), &p.gens);
+                        self.settle_bound(&i.callee, &Ty::Con(named, targs));
+                        return i;
+                    }
+                }
+            }
             if self.traits.contains_key(&named) {
                 // Trait::method(x) or <T as Trait>::method: that trait's version and no other.
                 let t = match (&p.owner, args.first()) {
                     (Some(_), _) => Some(ty.clone()),
-                    (None, Some(a)) => Some(strip(&self.shallow(a))),
+                    (None, Some(a)) => Some(strip(&self.tagged(a))),
                     _ => None,
                 };
                 if let Some(t) = t {
@@ -2801,7 +3140,7 @@ impl Cx {
                 } else if args.is_empty() {
                     None
                 } else {
-                    Some(strip(&self.shallow(&args[0])))
+                    Some(strip(&self.tagged(&args[0])))
                 };
                 return self.inst(any[0], recv, &p.gens);
             }
@@ -3008,6 +3347,24 @@ impl Cx {
         Ty::Con("Result".to_string(), vec![to, err])
     }
 
+    // What the bounds say `.as_ref()` and its like give, for a method that is still std's own.
+    fn as_ref_target(&self, t: &Ty, name: &str, res: &Res) -> Option<Ty> {
+        let tr = match name {
+            "as_ref" => "AsRef",
+            "as_mut" => "AsMut",
+            "borrow" => "Borrow",
+            _ => return None,
+        };
+        let tag = strip_tag(&self.tag_of(t)?);
+        if self.sigs[res.callee.sig].user {
+            return None;
+        }
+        self.promises(&tag).into_iter().find_map(|b| match b {
+            Ty::Con(n, a) if n == tr && !a.is_empty() => Some(self.shallow(&a[0])),
+            _ => None,
+        })
+    }
+
     fn method(&mut self, e: &Expr, recv: &Expr, name: &str, gens: &Vec<Ty>, args: &Vec<Expr>) -> Ty {
         let rt = self.infer(recv);
         if name == "unwrap_or_default" || name == "map_err" {
@@ -3021,13 +3378,38 @@ impl Cx {
         } else {
             self.find_method(&rt, name, e.line)
         };
-        let ids = if self.sigs[res.callee.sig].name == name { self.lookup(&res.recv, name) } else { Vec::new() };
-        if ids.len() > 1 && !args.is_empty() {
-            let t = self.infer(&args[0]);
-            res.callee.sig = self.pick(&ids, &vec![t]);
+        if let Some(target) = self.as_ref_target(&rt, name, &res) {
+            // `T: AsRef<[u8]>`: a String gives its bytes, whatever its own `as_ref` would.
+            let own = con_name(&strip(&self.shallow(&rt)));
+            let text = (own == "str" || own == "String") && is_con(&target, "Vec");
+            if text || (own == "String" && is_con(&target, "str")) {
+                let id = self.under("str", if text { "as_bytes" } else { "as_str" });
+                let id = if id.is_empty() { self.under("String", "as_str") } else { id };
+                res = self.found(id[0], con(&own), vec![self.shallow(&rt)], false);
+                while let Some(next) = self.deref_step(&res.chain[res.chain.len() - 1]) {
+                    res.chain.push(self.shallow(&next));
+                }
+            }
         }
-        let i = self.inst(res.callee.sig, Some(res.recv.clone()), gens);
+        if res.bound.is_none() && self.sigs[res.callee.sig].name == name {
+            let ids = self.lookup(&res.recv, name);
+            if ids.len() > 1 && !args.is_empty() {
+                let t = self.infer(&args[0]);
+                res.callee.sig = self.pick(&ids, &vec![t]);
+            }
+        }
+        let mut i = self.inst(res.callee.sig, Some(res.recv.clone()), gens);
         res.callee = i.callee.clone();
+        if let (Ty::Con(n, args), Some(tag), "into_iter") = (self.shallow(&i.ret), self.tag_of(&rt), name) {
+            if n == "Iter" {
+                let mut args = args;
+                args[0] = self.with_tag(&tag, "Item", args[0].clone());
+                i.ret = Ty::Con(n, args);
+            }
+        }
+        if let Some(b) = &res.bound {
+            self.settle_bound(&i.callee, b);
+        }
         let sig = self.sigs[i.callee.sig].clone();
         let prelude = !sig.user;
         self.check_args(args, &i.params);
@@ -3179,6 +3561,11 @@ impl Cx {
     }
 }
 
+// `&T` as a receiver has T's bounds one deref away.
+fn strip_tag(tag: &str) -> String {
+    tag.trim_start_matches("&mut ").trim_start_matches('&').to_string()
+}
+
 fn is_user_side(cx: &Cx, t: &Ty) -> bool {
     cx.is_user(&con_name(t))
 }
@@ -3210,7 +3597,8 @@ pub fn subst(t: &Ty, map: &HashMap<String, Ty>) -> Ty {
         Ty::Ref(inner) => ref_to(subst(inner, map)),
         Ty::RefMut(inner) => mut_to(subst(inner, map)),
         Ty::Fn(args, ret) => Ty::Fn(args.iter().map(|a| subst(a, map)).collect(), Box::new(subst(ret, map))),
-        Ty::Proj(b, n) => Ty::Proj(Box::new(subst(b, map)), n.clone()),
+        Ty::Proj(b, n, of) => Ty::Proj(Box::new(subst(b, map)), n.clone(), of.as_ref().map(|t| Box::new(subst(t, map)))),
+        Ty::Tag(n, x) => Ty::Tag(n.clone(), Box::new(subst(x, map))),
         Ty::Var(_) => t.clone(),
     }
 }
@@ -3224,7 +3612,7 @@ fn subst_con(t: &Ty, map: &HashMap<String, Ty>) -> Ty {
         Ty::Ref(inner) => ref_to(subst_con(inner, map)),
         Ty::RefMut(inner) => mut_to(subst_con(inner, map)),
         Ty::Fn(args, ret) => Ty::Fn(args.iter().map(|a| subst_con(a, map)).collect(), Box::new(subst_con(ret, map))),
-        Ty::Proj(b, n) => Ty::Proj(Box::new(subst_con(b, map)), n.clone()),
+        Ty::Proj(b, n, of) => Ty::Proj(Box::new(subst_con(b, map)), n.clone(), of.as_ref().map(|t| Box::new(subst_con(t, map)))),
         other => other.clone(),
     }
 }
@@ -3250,6 +3638,7 @@ pub fn show(t: &Ty) -> String {
         }
         Ty::Param(n) => n.clone(),
         Ty::Var(_) => "_".to_string(),
-        Ty::Proj(b, n) => format!("<{}>::{}", show(b), n),
+        Ty::Proj(b, n, _) => format!("<{}>::{}", show(b), n),
+        Ty::Tag(_, x) => show(x),
     }
 }

@@ -1,0 +1,14 @@
+1000 3
+(1000, "size 1000") (2000, "size 2000")
+inherent trait trait
+471 197 5
+2 2
+8 2
+11 V(3, 6) (V(6, 8), 25)
+i32 6 [98, 99, 100]
+"i32 6" [98, 99, 100]
+4 legs, hay / 0 legs, a string
+5! x! c!
+3 2
+3 7
+Some(9) Some("b")

@@ -303,7 +303,7 @@ impl Gen {
             foreign: false,
         };
         self.cx.open(&Vec::new(), &Ty::Param("Self".to_string()));
-        self.glue = self.cx.add_sig(&f, "=glue", "", &Vec::new(), true, false);
+        self.glue = self.cx.add_sig(&f, "=glue", "", &Vec::new(), &Vec::new(), true, false);
         self.cx.sigs[self.glue].rname = "drop_fields".to_string();
     }
 
@@ -3062,8 +3062,12 @@ impl Gen {
             ("char", "MAX") => return ":\"\\u{10FFFF}\"".to_string(),
             _ => {}
         }
-        if let Some((key, _)) = self.cx.const_home(&owner, &last) {
-            return self.const_ref(&key, Some(self.cx.full(&owner)));
+        let at = match self.cx.const_res.get(&e.id) {
+            Some((at, t)) => Some((at.clone(), self.cx.full(t))),
+            None => self.cx.const_at(&owner, &last, None).map(|at| (at, self.cx.full(&owner))),
+        };
+        if let Some((at, t)) = at {
+            return self.const_ref(&at.key.clone(), Some((at, t)));
         }
         if self.cx.consts.contains_key(&last) {
             return self.const_ref(&last, None);

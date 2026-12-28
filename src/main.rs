@@ -11,6 +11,7 @@ mod modules;
 mod names;
 mod parser;
 mod program;
+mod select;
 
 use codegen::Gen;
 

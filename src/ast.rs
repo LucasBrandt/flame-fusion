@@ -13,7 +13,8 @@ pub enum Ty {
     Ref(Box<Ty>),
     RefMut(Box<Ty>),
     Fn(Vec<Ty>, Box<Ty>),
-    Proj(Box<Ty>, String), // <T as Trait>::Name
+    Proj(Box<Ty>, String, Option<Box<Ty>>), // <T as Trait>::Name; the trait, if it is known
+    Tag(String, Box<Ty>), // what a type parameter stands for, and its name: see select.rs
 }
 
 #[derive(Clone, Debug)]
@@ -153,6 +154,7 @@ pub struct Generic {
     pub name: String,
     pub bounds: Vec<Ty>,
     pub const_ty: Option<Ty>,
+    pub default: Option<Ty>,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -235,6 +237,7 @@ pub struct ImplDef {
     pub self_ty: Ty,
     pub fns: Vec<FnDef>,
     pub assoc: Vec<FieldDef>,
+    pub decls: Vec<Generic>, // `type X: Bounds;` in a trait
     pub consts: Vec<ConstDef>,
     pub line: usize,
 }
@@ -244,6 +247,7 @@ pub struct TraitDef {
     pub name: String,
     pub generics: Vec<Generic>,
     pub supers: Vec<Ty>,
+    pub assoc: Vec<Generic>, // associated types, with their bounds and defaults
     pub fns: Vec<FnDef>,
     pub consts: Vec<ConstDef>,
 }
