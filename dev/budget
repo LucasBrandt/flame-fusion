@@ -1,0 +1,34 @@
+#!/usr/bin/env ruby
+# Does the compiler still run fast enough as Ruby, the way users run it? CPU time, measured against
+# a fixed piece of work on the same machine at the same moment, so that neither a slow machine nor
+# a busy one makes a difference. If this fails, `dev/profile` says where the time went.
+#   dev/budget [compiler.rb]
+Dir.chdir(File.expand_path("..", __dir__))
+compiler = ARGV[0] || "bin/verneuil"
+
+# What it may cost, in units of `yardstick`; about half as much again as it did when this was written.
+BUDGET = { "tests/hello.rs" => 5.5, "tests/json.rs" => 4, "src/main.rs" => 90 }
+
+def cpu(*cmd)
+  before = Process.times
+  system(*cmd, exception: true)
+  after = Process.times
+  after.cutime + after.cstime - before.cutime - before.cstime
+end
+
+YARDSTICK = "h = {}; 700_000.times { |i| s = \"k\#{i % 1000}\"; h[s] = [i, h[s]&.first].dup; s.sub(/k/, '') if i % 7 == 0 }"
+def yardstick = cpu("ruby", "--disable-gems", "-e", YARDSTICK)
+
+over = BUDGET.reject do |file, most|
+  # A second opinion before complaining.
+  best = 3.times.lazy.map do
+    unit = yardstick
+    time = cpu("ruby", compiler, file, "-o", File::NULL)
+    unit = (unit + yardstick) / 2
+    puts format("%-16s %6.2f s, %5.1f of %g units", file, time, time / unit, most)
+    time / unit
+  end.find { |units| units <= most }
+end
+exit if over.empty?
+warn "too slow: #{over.keys.join(", ")}. See dev/profile."
+exit 1

@@ -588,7 +588,7 @@ impl Cx {
         out
     }
 
-    pub fn add_sig(&mut self, f: &FnDef, owner: &str, trait_name: &str, trait_args: &Vec<Ty>, outer: &Vec<Generic>, user: bool, in_trait: bool) -> usize {
+    pub fn add_sig(&mut self, f: &Rc<FnDef>, owner: &str, trait_name: &str, trait_args: &Vec<Ty>, outer: &Vec<Generic>, user: bool, in_trait: bool) -> usize {
         let saved = self.env.clone();
         for g in &f.generics {
             self.env.insert(g.name.clone(), Ty::Param(g.name.clone()));
@@ -623,7 +623,7 @@ impl Cx {
         };
         self.env = saved;
         self.sigs.push(sig);
-        self.defs.push(Rc::new(f.clone()));
+        self.defs.push(Rc::clone(f));
         let id = self.sigs.len() - 1;
         if owner.is_empty() {
             self.fns.insert(f.name.clone(), id);
@@ -4218,12 +4218,10 @@ impl Cx {
                     self.chains.insert(e.id, chain);
                     return args[i].clone();
                 }
-                if let Some(s) = self.structs.get(n) {
-                    let s = s.clone();
-                    if let Some(f) = s.fields.iter().find(|f| f.name == name) {
-                        self.chains.insert(e.id, chain);
-                        return self.field_ty(&s.generics, args, &f.ty);
-                    }
+                let field = self.structs.get(n).and_then(|s| s.fields.iter().find(|f| f.name == name).map(|f| (s.generics.clone(), f.ty.clone())));
+                if let Some((generics, ty)) = field {
+                    self.chains.insert(e.id, chain);
+                    return self.field_ty(&generics, args, &ty);
                 }
             }
             if let Ty::Var(_) = &cur {

@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
@@ -253,7 +254,7 @@ pub struct ImplDef {
     pub generics: Vec<Generic>,
     pub trait_ty: Option<Ty>,
     pub self_ty: Ty,
-    pub fns: Vec<FnDef>,
+    pub fns: Vec<Rc<FnDef>>,
     pub assoc: Vec<FieldDef>,
     pub decls: Vec<Generic>, // `type X: Bounds;` in a trait
     pub consts: Vec<ConstDef>,
@@ -266,7 +267,7 @@ pub struct TraitDef {
     pub generics: Vec<Generic>,
     pub supers: Vec<Ty>,
     pub assoc: Vec<Generic>, // associated types, with their bounds and defaults
-    pub fns: Vec<FnDef>,
+    pub fns: Vec<Rc<FnDef>>,
     pub consts: Vec<ConstDef>,
 }
 
@@ -279,7 +280,7 @@ pub struct AliasDef {
 
 #[derive(Clone, Debug, Default)]
 pub struct Program {
-    pub fns: Vec<FnDef>,
+    pub fns: Vec<Rc<FnDef>>,
     pub structs: Vec<StructDef>,
     pub enums: Vec<EnumDef>,
     pub impls: Vec<ImplDef>,

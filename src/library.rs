@@ -83,34 +83,31 @@ pub fn file_names() -> Vec<String> {
 pub fn mentions(toks: &Vec<Tok>, wanted: &mut Vec<usize>) {
     let mut in_use = false;
     for i in 0..toks.len() {
-        if toks[i].kind == T::Punct && toks[i].text == ";" {
-            in_use = false;
-        }
-        if toks[i].kind == T::Str && toks[i].suffix == "c" {
-            // c"text" is a std::ffi::CStr.
-            let k = FILES.iter().position(|f| f.0 == "ffi").unwrap();
-            if !wanted.contains(&k) {
-                wanted.push(k);
+        let t = &toks[i];
+        let name = match t.kind {
+            T::Punct => {
+                in_use = in_use && t.text != ";";
+                continue;
             }
-        }
-        if toks[i].kind != T::Ident {
-            continue;
-        }
-        if toks[i].text == "use" {
-            in_use = true;
-        }
-        let answers_range = toks[i].text == "subslice_range" || toks[i].text == "substr_range";
-        if !in_use && !answers_range && !(i + 1 < toks.len() && toks[i + 1].text == "::") {
-            continue;
-        }
-        // `hash_map::RandomState` lives in `hash` too.
-        let name = match toks[i].text.as_str() {
-            "RandomState" | "DefaultHasher" => "hash",
-            "subslice_range" | "substr_range" => "range",
-            other => other,
+            // c"text" is a std::ffi::CStr.
+            T::Str if t.suffix == "c" => "ffi",
+            T::Ident => match t.text.as_str() {
+                "use" => {
+                    in_use = true;
+                    continue;
+                }
+                "subslice_range" | "substr_range" => "range",
+                _ if !in_use && !(i + 1 < toks.len() && toks[i + 1].text == "::") => continue,
+                // `hash_map::RandomState` lives in `hash` too.
+                "RandomState" | "DefaultHasher" => "hash",
+                name => name,
+            },
+            _ => continue,
         };
         if let Some(k) = FILES.iter().position(|f| f.0 == name) {
-            if !wanted.contains(&k) {
+            // `std::num::ParseIntError` is not in there: std.rsi has it.
+            let last = i + 3 < toks.len() && toks[i + 1].text == "::" && toks[i + 2].kind == T::Ident && toks[i + 3].text != "::";
+            if !wanted.contains(&k) && (!last || t.text != name || FILES[k].1.contains(&toks[i + 2].text)) {
                 wanted.push(k);
             }
         }

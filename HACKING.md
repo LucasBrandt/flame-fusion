@@ -130,6 +130,9 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
 - `dev/layouts [count [seed]]` compares the layouts of random types with rustc's. Run it after a new
   rustc: layouts are not promised to stay the same.
 - `dev/expect [names]` writes down what the real rustc's binaries print, for `tests/run` to compare with.
+- `dev/budget` checks that the compiler is still quick when it runs as Ruby, which is how it is used.
+  `dev/profile tests/hello.rs` shows where the time goes, `-r -l` by line of the compiler, `-a` which
+  lines make the most objects. What makes Ruby slow is mostly copying: look at a type before cloning it.
 - `dev/land` rebases your branch on main, then works in a copy of it (`target/clean`), so you can go on
   editing. It regenerates `bin/verneuil`, runs everything on both Rubies, checks the compiler still
   reproduces itself, and fast-forwards main. It refuses if any documentation example that used to

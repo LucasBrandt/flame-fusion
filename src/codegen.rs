@@ -267,38 +267,44 @@ const CALM: [&str; 44] = [
 // own functions that may.
 fn may_quit(e: &Expr, risky: &HashSet<String>) -> bool {
     let mut quits = false;
-    walk(e, &mut |x| {
-        quits = quits || match &x.kind {
-            ExprKind::Int(_, _) | ExprKind::Float(_) | ExprKind::Str(_) | ExprKind::Char(_) | ExprKind::Bool(_) | ExprKind::Path(_) => false,
-            ExprKind::Ref(_, _) | ExprKind::Field(_, _) | ExprKind::Cast(_, _) | ExprKind::Tuple(_) | ExprKind::Array(_, _) | ExprKind::Struct(_, _, _) => false,
-            ExprKind::Closure(_, _, _) | ExprKind::Block(_) | ExprKind::If(_, _, _) | ExprKind::Match(_, _) | ExprKind::Let(_, _) | ExprKind::Range(_, _, _) => false,
-            ExprKind::Unary(op, a) => op == "-" && !matches!(&a.kind, ExprKind::Int(_, _) | ExprKind::Float(_)),
-            ExprKind::Binary(op, _, _) => ["+", "-", "*", "/", "%", "<<", ">>"].contains(&op.as_str()),
-            ExprKind::Assign(op, _, _) => op != "=",
-            ExprKind::Call(f, _) => match &f.kind {
-                ExprKind::Path(p) => {
-                    let name = &p.canon[p.canon.len() - 1];
-                    risky.contains(name) || !risky.contains(&format!("calm {}", name)) && !CALM.contains(&name.as_str()) && !name.starts_with(|c: char| c.is_uppercase())
-                }
-                _ => true,
-            },
-            ExprKind::Method(_, name, _, _) => risky.contains(name) || !risky.contains(&format!("calm {}", name)) && !CALM.contains(&name.as_str()),
-            ExprKind::Format(pieces) => risky.contains("fmt") && pieces.iter().any(|p| p.arg.is_some()),
-            ExprKind::Macro(name, _) => !["vec", "println", "print", "eprintln", "eprint", "format", "matches"].contains(&name.as_str()),
-            _ => true,
-        };
-    });
+    walk(e, &mut |x| quits = quits || quits_here(x, risky));
     quits
 }
 
+fn quits_here(x: &Expr, risky: &HashSet<String>) -> bool {
+    match &x.kind {
+        ExprKind::Int(_, _) | ExprKind::Float(_) | ExprKind::Str(_) | ExprKind::Char(_) | ExprKind::Bool(_) | ExprKind::Path(_) => false,
+        ExprKind::Ref(_, _) | ExprKind::Field(_, _) | ExprKind::Cast(_, _) | ExprKind::Tuple(_) | ExprKind::Array(_, _) | ExprKind::Struct(_, _, _) => false,
+        ExprKind::Closure(_, _, _) | ExprKind::Block(_) | ExprKind::If(_, _, _) | ExprKind::Match(_, _) | ExprKind::Let(_, _) | ExprKind::Range(_, _, _) => false,
+        ExprKind::Unary(op, a) => op == "-" && !matches!(&a.kind, ExprKind::Int(_, _) | ExprKind::Float(_)),
+        ExprKind::Binary(op, _, _) => ["+", "-", "*", "/", "%", "<<", ">>"].contains(&op.as_str()),
+        ExprKind::Assign(op, _, _) => op != "=",
+        ExprKind::Call(f, _) => match &f.kind {
+            ExprKind::Path(p) => {
+                let name = &p.canon[p.canon.len() - 1];
+                risky.contains(name) || !risky.contains(&format!("calm {}", name)) && !CALM.contains(&name.as_str()) && !name.starts_with(|c: char| c.is_uppercase())
+            }
+            _ => true,
+        },
+        ExprKind::Method(_, name, _, _) => risky.contains(name) || !risky.contains(&format!("calm {}", name)) && !CALM.contains(&name.as_str()),
+        ExprKind::Format(pieces) => risky.contains("fmt") && pieces.iter().any(|p| p.arg.is_some()),
+        ExprKind::Macro(name, _) => !["vec", "println", "print", "eprintln", "eprint", "format", "matches"].contains(&name.as_str()),
+        _ => true,
+    }
+}
+
 // Which of the program's functions may panic. The others are in there too, as calm ones.
-fn find_risky(bodies: &[(String, Block, usize)]) -> HashSet<String> {
+fn find_risky(bodies: &[(&String, &Block, usize)]) -> HashSet<String> {
     let mut out: HashSet<String> = bodies.iter().filter(|(_, _, line)| !is_lib_line(*line)).map(|(name, _, _)| format!("calm {}", name)).collect();
     loop {
         let before = out.len();
         for (name, body, line) in bodies {
-            if !is_lib_line(*line) && !out.contains(name) && may_quit(&Expr { id: 0, line: 0, kind: ExprKind::Block(body.clone()) }, &out) {
-                out.insert(name.clone());
+            if !is_lib_line(*line) && !out.contains(*name) {
+                let mut quits = false;
+                walk_block(body, &mut |x| quits = quits || quits_here(x, &out));
+                if quits {
+                    out.insert(name.to_string());
+                }
             }
         }
         if out.len() == before {
@@ -360,7 +366,7 @@ impl Gen {
 
     // Unless one of Ord and PartialOrd goes by the other, they may disagree, and std asks now this
     // one, now that one. The same goes for operators that are not made from partial_cmp and eq.
-    fn note_order(&mut self, t: &str, of: &str, fns: &[FnDef]) {
+    fn note_order(&mut self, t: &str, of: &str, fns: &[Rc<FnDef>]) {
         if of == "Clone" {
             if fns.iter().any(|f| f.name == "clone_from") {
                 self.own_clone_from.insert(t.to_string());
@@ -432,10 +438,10 @@ impl Gen {
     }
 
     pub fn survey(&mut self, p: &Program) {
-        let mut bodies: Vec<(String, Block, usize)> = Vec::new();
+        let mut bodies: Vec<(&String, &Block, usize)> = Vec::new();
         let empty = Block { stmts: Vec::new(), tail: None };
         for f in &p.fns {
-            bodies.push((f.name.clone(), f.body.clone().unwrap_or(empty.clone()), f.line));
+            bodies.push((&f.name, f.body.as_ref().unwrap_or(&empty), f.line));
         }
         let mut droppers = Vec::new();
         let mut hints = false;
@@ -451,17 +457,17 @@ impl Gen {
                 droppers.push(con_name(&im.self_ty));
             }
             for f in &im.fns {
-                bodies.push((f.name.clone(), f.body.clone().unwrap_or(empty.clone()), f.line));
+                bodies.push((&f.name, f.body.as_ref().unwrap_or(&empty), f.line));
             }
         }
         for t in &p.traits {
             for f in &t.fns {
                 if let Some(b) = &f.body {
-                    bodies.push((f.name.clone(), b.clone(), f.line));
+                    bodies.push((&f.name, b, f.line));
                 }
             }
         }
-        let own: Vec<(&str, &Block)> = bodies.iter().filter(|(_, _, line)| !is_lib_line(*line)).map(|(n, b, _)| (n.as_str(), b)).collect();
+        let own: Vec<(&str, &Block)> = bodies.iter().filter(|(_, _, line)| !is_lib_line(*line)).map(|(n, b, _)| (n.as_str(), *b)).collect();
         self.audible = Loud::new(&own);
         for im in p.impls.iter().filter(|im| !is_lib_line(im.line)) {
             let of = im.trait_ty.as_ref().map(con_name).unwrap_or_default();
@@ -506,7 +512,7 @@ impl Gen {
                 _ => {}
             });
             words.extend(seen.iter().cloned());
-            calls.entry(name.clone()).or_insert_with(HashSet::new).extend(seen);
+            calls.entry(name.to_string()).or_insert_with(HashSet::new).extend(seen);
         }
         let mine: Vec<String> = calls.keys().cloned().collect();
         // Holding on to stdout only matters if there is another thread to keep out.
@@ -591,6 +597,7 @@ impl Gen {
             col: 0,
             at: String::new(),
         };
+        let f = Rc::new(f);
         self.cx.open(&Vec::new(), &Ty::Param("Self".to_string()));
         self.glue = self.cx.add_sig(&f, "=glue", "", &Vec::new(), &Vec::new(), true, false);
         self.cx.sigs[self.glue].rname = "drop_fields".to_string();

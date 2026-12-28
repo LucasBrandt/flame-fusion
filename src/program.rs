@@ -152,7 +152,7 @@ impl Gen {
             }
         }
         for f in p.fns.iter().filter(|f| f.is_const) {
-            self.cx.const_fns.insert(f.name.clone(), std::rc::Rc::new(f.clone()));
+            self.cx.const_fns.insert(f.name.clone(), std::rc::Rc::clone(f));
         }
         for im in &p.impls {
             self.register_impl(im, user, true);

@@ -207,7 +207,7 @@ pub fn parse_crates(crates: Vec<Crate>, std: &Parser, bridge: Bridge) -> Parser 
     p.prog.homes = p.mods.homes.clone();
     let aliases: HashMap<String, AliasDef> = p.prog.aliases.iter().map(|a| (a.name.clone(), a.clone())).collect();
     for (k, link) in std::mem::take(&mut p.prog.externs) {
-        let f = &mut p.prog.fns[k];
+        let f = Rc::make_mut(&mut p.prog.fns[k]);
         let kinds: Vec<String> = f.params.iter().map(|x| format!(":{}", ffi_name(x.ty.as_ref().unwrap(), &aliases))).collect();
         let slots: Vec<String> = (1..=kinds.len()).map(|i| format!("${}", i)).collect();
         let ret = if f.ret == unit() { "void".to_string() } else { ffi_name(&f.ret, &aliases) };
@@ -825,13 +825,13 @@ impl Parser {
                 if self.variadic {
                     f.rb = "?a C function with `...`".to_string();
                     f.name = self.define_value(&f.name);
-                    self.prog.fns.push(f);
+                    self.prog.fns.push(Rc::new(f));
                     continue;
                 }
                 let link = c_name.unwrap_or(f.name.clone());
                 self.prog.externs.push((self.prog.fns.len(), link));
                 f.name = self.define_value(&f.name);
-                self.prog.fns.push(f);
+                self.prog.fns.push(Rc::new(f));
             }
             return;
         }
@@ -851,7 +851,7 @@ impl Parser {
                     panics: if attrs.has("should_panic") { Some(attrs.text("should_panic").unwrap_or_default()) } else { None },
                 });
             }
-            self.prog.fns.push(f);
+            self.prog.fns.push(Rc::new(f));
         } else if self.is("struct") || (self.is("union") && self.kind() == T::Ident) {
             let is_union = self.is("union");
             self.pos += 1;
@@ -1341,7 +1341,7 @@ impl Parser {
     }
 
     pub fn impl_body(&mut self, of: &str) -> ImplDef {
-        let mut fns: Vec<FnDef> = Vec::new();
+        let mut fns: Vec<Rc<FnDef>> = Vec::new();
         let mut assoc = Vec::new();
         let mut decls = Vec::new();
         let mut consts = Vec::new();
@@ -1390,7 +1390,7 @@ impl Parser {
                 f.rb = rb;
                 f.tracked = attrs.has("track_caller");
                 f.at = attrs.text("at").or(attrs.word("at")).unwrap_or_default();
-                fns.push(f);
+                fns.push(Rc::new(f));
             }
         }
         ImplDef { generics: Vec::new(), trait_ty: None, self_ty: unit(), fns, assoc, decls, consts, line: 0 }
