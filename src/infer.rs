@@ -4922,6 +4922,9 @@ impl Cx {
             t if is_range(&t) => true,
             other => self.is_copy(&other) || is_con(&strip(&other), "str"),
         };
+        if name == "splice" {
+            return false; // dropping it is what does the work
+        }
         let small = is_free(&item);
         let from = self.shallow(&res.recv);
         let source = match self.sigs[res.callee.sig].self_kind {

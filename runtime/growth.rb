@@ -82,9 +82,9 @@ module Rust
     def replace(other) = (c = other.is_a?(Growth) ? [other.caps, other.heads] : [[n = other.size, n, n], ZERO]; super; allot(*c))
     def refill(items) = (c = [caps, heads]; replace(items); allot(*c))
 
-    def splice_at(range, items, size = 8)
+    def splice_at(range, items, bytes = 8)
       lo, hi = bounds(range)
-      items = items.is_a?(Iter) ? items.to_vec(size, 0) : items.to_a
+      items = items.is_a?(Iter) ? items.to_vec(bytes, 0) : items.to_a
       c = caps
       gone = self[lo...hi]
       self[lo...hi] = items
@@ -135,6 +135,23 @@ module Rust
     def insert_byte(i, s) = (room(bytesize + s.bytesize); super)
     def replace(other) = (c = other.caps; super; allot(c))
     def refill(s) = (c = caps; replace(s); allot(c))
+
+    def write_fmt(args) = Rust::Formatter.new { |s| (self << s; Rust::FINE) }.write_fmt(args)
+
+    # replace() has a good guess if the text gets longer, and none if not. replacen() always starts at 32.
+    def replace_pat(pat, to, n = nil)
+      from = pat.is_a?(::Symbol) ? pat.name : pat
+      known = from.is_a?(::String)
+      return super.allot([bytesize] * 3) if known && !n && from.bytesize == 1 && to.bytesize == 1 && from.ascii_only? && to.ascii_only?
+      out = (+"").allot([n ? 32 : (known && from.bytesize <= to.bytesize ? bytesize : 0)] * 3)
+      at = 0
+      it = match_indices(pat)
+      (n ? it.take(n) : it).each do |i, part|
+        out << byteslice(at, i - at) << to
+        at = i + part.bytesize
+      end
+      out << byteslice(at..)
+    end
 
     def replace_bytes(range, to)
       n = byte_slice(range).bytesize
@@ -259,8 +276,12 @@ module Rust
       def digits(n, most) = (+"").allot([n < 0 ? most + 1 : most] * 3) << n.to_s
 
       # format!(): the buffer starts at a guess and grows piece by piece.
-      def formatted(guess, *pieces)
-        pieces.each_with_object((+"").allot([guess] * 3)) { |s, out| out << s unless s.empty? }
+      def formatted(guess, args)
+        out = (+"").allot([guess] * 3)
+        args.write_to(Formatter.new { |s| (out << s; FINE) })
+        out
+      rescue FormatStop
+        format_failed
       end
 
       # `kind`: :chars or :deque, where that makes a difference. `size`: that of an item.
@@ -269,6 +290,7 @@ module Rust
         when ::String
           items = Rust.iter(items)
           x.room(x.bytesize + items.hint[0]) if kind == :chars
+          x.room(x.bytesize + items.rest_array.sum(&:bytesize)) if kind == :whole
           items.for_each { |s| x << (s.is_a?(Symbol) ? s.name : s) }
           x
         when ::Array

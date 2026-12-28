@@ -1,0 +1,5 @@
+fn main() {
+ let mut v = vec![1, 2, 3, 4]; for x in v.splice(1..3, (0..2).map(|i| { println!("make {i}"); i * 10 })) { println!("gone {x}"); } println!("{v:?}"); let g: Vec<_> = v.splice(..1, (0..3).map(|i| { println!("make {i}"); i })).collect(); println!("{g:?} {v:?}");
+ v.splice(..2, std::iter::repeat_with(|| { println!("r"); 7 }).take(1)); println!("{v:?}"); { let mut s = v.splice(1.., (0..1).inspect(|_| println!("late"))); println!("next {:?}", s.next()); println!("before drop"); } println!("{v:?}"); let s = v.splice(0..0, (5..7).filter(|x| { println!("f{x}"); x % 2 == 0 })); println!("held"); drop(s); println!("{v:?}");
+ for x in v.splice(.., (0..2).map(|i| { println!("m{i}"); i })) { println!("b{x}"); break; } println!("{v:?}"); println!("{:?}", v.splice(1.., (0..2).map(|i| { println!("n{i}"); i })).next()); println!("{v:?}"); struct It(i32); impl Iterator for It { type Item = i32; fn next(&mut self) -> Option<i32> { println!("it"); self.0 -= 1; (self.0 > 0).then_some(self.0) } } let it = It(3); v.splice(0..1, it).for_each(|x| println!("e{x}")); println!("{v:?}"); let mut w = vec![1u8, 2]; w.splice(1..1, vec![9; 3]); println!("{w:?}");
+}

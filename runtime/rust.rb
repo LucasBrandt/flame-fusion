@@ -1468,6 +1468,21 @@ module Rust
     end
   end
 
+  # Vec::splice, if somebody can see when: what goes in is only asked for when this is dropped.
+  class SpliceIter < ArrayIter
+    def initialize(list, range, items, how)
+      super(list[Range.new(*list.bounds(range), true)])
+      @list, @range, @items, @how = list, range, items, how
+    end
+
+    def release
+      return unless @list
+      super
+      list, @list = @list, nil
+      list.splice_at(@range, @items, *@how)
+    end
+  end
+
   # Vec::extract_if. What it has not looked at stays.
   class ExtractIter < Iter
     def initialize(list, lo, hi, f) = (@list, @i, @j, @f = list, lo, hi, f)
@@ -6225,12 +6240,14 @@ class Array
   def dedup_by_key = dedup_by { |a, b| yield(a) == yield(b) }
   def dedup_by_key_ref = dedup_by_ref { |a, b| yield(a) == yield(b) }
 
-  def splice_at(range, items)
+  def splice_at(range, items, _ = 8)
     lo, hi = bounds(range)
     gone = self[lo...hi]
     self[lo...hi] = items.to_a
     Rust::Iter.of(gone)
   end
+
+  def splice_later(range, items, *how) = Rust::SpliceIter.new(self, range, items, how)
 
   def extract_if(range, &f) = Rust::ExtractIter.new(self, *bounds(range), ->(i) { f.(self[i]) })
   def extract_if_ref(range, &f) = Rust::ExtractIter.new(self, *bounds(range), ->(i) { f.(ref_at(i)) })

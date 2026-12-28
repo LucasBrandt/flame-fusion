@@ -82,6 +82,7 @@ pub struct Gen {
     held: Vec<String>, // the variables they are in
     risky: HashSet<String>, // the program's functions that may panic, and "calm f" for all
     iters: HashMap<String, Expr>, // variables that hold iterators, and what made those
+    splices: bool, // the program notices when a Splice asks for its items
     pub clones: bool, // the program may clone an iterator
     catches: bool, // the program can go on after a panic
     pub leaps: bool, // the program skips items without looking at them
@@ -292,6 +293,18 @@ fn find_risky(bodies: &[(String, Block, usize)]) -> HashSet<String> {
     }
 }
 
+// Items that are there already, or come out of a collection: nobody notices when they are asked for.
+fn is_still(items: &Expr) -> bool {
+    match &items.kind {
+        ExprKind::Array(_, _) | ExprKind::Macro(_, _) | ExprKind::Range(_, _, _) | ExprKind::Repeat(_, _, _) => true,
+        ExprKind::Method(x, m, _, args) => ["iter", "into_iter", "cloned", "copied", "clone", "to_vec", "bytes", "chars", "rev", "drain"].contains(&m.as_str()) && args.iter().all(is_still) && (is_still(x) || matches!(&x.kind, ExprKind::Path(_) | ExprKind::Field(_, _)) && m != "cloned" && m != "copied" && m != "rev"),
+        ExprKind::Str(_) => true,
+        ExprKind::Path(_) | ExprKind::Field(_, _) => false, // who knows
+        ExprKind::Ref(_, x) => is_still(x) || matches!(&x.kind, ExprKind::Path(_) | ExprKind::Field(_, _)),
+        _ => false,
+    }
+}
+
 // What a program calls if it can tell how much room a Vec has.
 const GROWN: [&str; 8] =
     ["capacity", "as_slices", "as_mut_slices", "from_raw_parts", "into_raw_parts", "from_parts", "into_parts", "spare_capacity_mut"];
@@ -405,11 +418,13 @@ impl Gen {
         let mut calls: HashMap<String, HashSet<String>> = HashMap::new();
         let mut words: HashSet<String> = HashSet::new();
         let mut huge = false;
+        let mut splices = false;
         for (name, b, _) in bodies.iter().filter(|(_, _, line)| !is_lib_line(*line)) {
             let mut seen: HashSet<String> = HashSet::new();
             walk_block(b, &mut |e| match &e.kind {
-                ExprKind::Method(_, m, _, _) => {
+                ExprKind::Method(_, m, _, args) => {
                     seen.insert(m.clone());
+                    splices = splices || m == "splice" && args.len() == 2 && !is_still(&args[1]);
                 }
                 ExprKind::Int(n, _) => huge = huge || n.len() > 10,
                 ExprKind::Unary(op, x) => huge = huge || op == "!" && !matches!(&x.kind, ExprKind::Method(_, _, _, _) | ExprKind::Call(_, _) | ExprKind::Path(_) | ExprKind::Field(_, _) | ExprKind::Macro(_, _)),
@@ -456,7 +471,8 @@ impl Gen {
         self.catches = ["catch_unwind", "join", "lock"].iter().any(|w| words.contains(*w));
         self.leaps = ["nth", "skip", "step_by", "advance_by"].iter().any(|w| words.contains(*w));
         self.destructors = drops;
-        self.any_drop = drops || self.counts || channel;
+        self.any_drop = drops || self.counts || channel || splices;
+        self.splices = splices;
         if self.any_drop {
             self.risky = find_risky(&bodies);
         }
@@ -3035,41 +3051,12 @@ impl Gen {
 
     // ---- formatting ----
 
-    // format!() in a program that may look at the capacity of what comes out: as interp has it, but
-    // in the pieces that std would write one by one.
-    fn measured(&mut self, pieces: &Vec<Piece>, whole: &str) -> String {
+    // format!() in a program that may look at the capacity of what comes out: std starts with a guess,
+    // and then writes piece by piece.
+    fn measured(&mut self, pieces: &Vec<Piece>, f: &Expr) -> String {
         let lits: usize = pieces.iter().map(|p| p.lit.len()).sum();
-        let args = pieces.iter().filter(|p| p.arg.is_some()).count();
-        if args == 0 {
-            return format!("\"{}\"", whole);
-        }
         let guess = if pieces[0].lit.is_empty() && lits < 16 { 0 } else { lits * 2 };
-        let mut parts = Vec::new();
-        let (mut from, mut depth) = (0, 0);
-        let bytes: Vec<char> = whole.chars().collect();
-        let mut i = 0;
-        while i < bytes.len() {
-            if bytes[i] == '\\' {
-                i += 1;
-            } else if bytes[i] == '#' && depth == 0 && i + 1 < bytes.len() && bytes[i + 1] == '{' {
-                parts.push(bytes[from..i].iter().collect::<String>());
-                from = i;
-                depth = 1;
-                i += 1;
-            } else if depth > 0 && bytes[i] == '{' {
-                depth += 1;
-            } else if depth > 0 && bytes[i] == '}' {
-                depth -= 1;
-                if depth == 0 {
-                    parts.push(bytes[from..i + 1].iter().collect::<String>());
-                    from = i + 1;
-                }
-            }
-            i += 1;
-        }
-        parts.push(bytes[from..].iter().collect::<String>());
-        let quoted: Vec<String> = parts.iter().filter(|p| !p.is_empty()).map(|p| format!("\"{}\"", p)).collect();
-        format!("Rust.formatted({}, {})", guess, quoted.join(", "))
+        format!("Rust.formatted({}, {})", guess, self.arguments(f))
     }
 
     fn interp(&mut self, pieces: &Vec<Piece>) -> String {
@@ -3430,10 +3417,14 @@ impl Gen {
             "print" => format!("print \"{}\"", self.format_of(&args[0])),
             "eprint" => format!("$stderr.print \"{}\"", self.format_of(&args[0])),
             "format" => {
-                let s = self.format_of(&args[0]);
-                if let (true, ExprKind::Format(pieces)) = (self.asks_capacity && s.contains("#{"), &args[0].kind) {
-                    return self.measured(pieces, &s);
+                if let (true, ExprKind::Format(pieces)) = (self.asks_capacity, &args[0].kind) {
+                    let pieces = folded(pieces);
+                    if pieces.iter().any(|p| p.arg.is_some()) {
+                        let f = Expr { kind: ExprKind::Format(pieces.clone()), ..args[0].clone() };
+                        return self.measured(&pieces, &f);
+                    }
                 }
+                let s = self.format_of(&args[0]);
                 if s.contains("#{") { format!("\"{}\"", s) } else { format!("+\"{}\"", s) }
             }
             "format_args" if std::mem::take(&mut self.flat) => format!("\"{}\"", self.format_of(&args[0])),
@@ -3460,7 +3451,7 @@ impl Gen {
                     ExprKind::Macro(_, f) => f[0].clone(),
                     _ => args[1].clone(),
                 };
-                if self.streams && self.may_stop(&f) {
+                if self.asks_capacity || self.streams && self.may_stop(&f) {
                     return format!("{}.write_fmt({})", atom(&t), self.arguments(&f));
                 }
                 format!("{}.write_fmt(\"{}\")", atom(&t), self.format_of(&f))
@@ -5805,6 +5796,7 @@ impl Gen {
                 let x = self.val(&args[0]);
                 return format!("({} ? Some[{}] : None)", atom(r), x);
             }
+            "to_string" if self.asks_capacity && !is_int(&rname) && !["str", "String", "Cow", "char", "bool"].contains(&rname) => return format!("Rust.formatted(0, Rust::Arguments[[{}]])", r),
             "to_string" if self.asks_capacity && is_int(&rname) && is_signed(&rname) => {
                 let digits = (int_bits(&rname) as f64 * 0.30103) as usize + 1;
                 return format!("Rust.digits({}, {})", r, if rname == "i64" || rname == "isize" { 19 } else { digits });
@@ -5819,6 +5811,7 @@ impl Gen {
                 let items = self.val(&args[0]);
                 let kind = match sig.owner.as_str() {
                     "String" if item == "char" => ", :chars".to_string(),
+                    "String" if is_con(&self.own_ty(&args[0]), "Array") && matches!(self.cx.item_of(&self.own_ty(&args[0])), Some(Ty::Ref(_))) => ", :whole".to_string(),
                     "Vec" | "VecDeque" => {
                         let size = self.bytes_of(&payload(&recv_ty)[0]).0;
                         format!(", {}, {}", if sig.owner == "Vec" { ":vec" } else { ":deque" }, size)
@@ -5834,6 +5827,11 @@ impl Gen {
             "clone_from" if self.asks_capacity && self.kind(&recv_ty) == Kind::InPlace => {
                 let from = self.rv(&args[0]);
                 return format!("Rust.clone_from({}, {})", r, from);
+            }
+            "splice" if sig.owner == "Vec" && (self.splices || self.asks_capacity) => {
+                let call = self.with_block(&res.callee, r, args, out);
+                let call = if self.splices { call.replacen(".splice_at(", ".splice_later(", 1) } else { call };
+                return format!("{}, {})", &call[..call.len() - 1], self.item_size("Vec", &recv_ty));
             }
             "set" if sig.owner == "Cell" && self.needs_drop(&recv_ty) => {
                 let held = payload(&recv_ty)[0].clone();
@@ -6287,6 +6285,25 @@ fn wants_result(sig: &Sig, i: usize) -> bool {
     let gives = |t: &Ty| matches!(t, Ty::Fn(_, r) if **r != unit());
     let bounds = sig.bounds.iter().find(|b| con(&b.name) == sig.params[i] || Ty::Param(b.name.clone()) == sig.params[i]);
     gives(&sig.params[i]) || bounds.map(|b| b.bounds.iter().any(gives)).unwrap_or(false)
+}
+
+// `format!("a{}", 5)` is `format!("a5")` before rustc ever counts characters.
+fn folded(pieces: &[Piece]) -> Vec<Piece> {
+    let mut out: Vec<Piece> = Vec::new();
+    let mut lit = String::new();
+    for p in pieces {
+        lit.push_str(&p.lit);
+        match &p.arg {
+            Some(Expr { kind: ExprKind::Str(s), .. }) if p.spec.is_empty() => lit.push_str(s),
+            Some(Expr { kind: ExprKind::Int(n, _), .. }) if p.spec.is_empty() => lit.push_str(n),
+            Some(_) => out.push(Piece { lit: std::mem::take(&mut lit), ..p.clone() }),
+            None => {}
+        }
+    }
+    if !lit.is_empty() {
+        out.push(Piece { lit, arg: None, spec: String::new(), spec_args: Vec::new() });
+    }
+    out
 }
 
 fn is_closure(e: &Expr) -> bool {
