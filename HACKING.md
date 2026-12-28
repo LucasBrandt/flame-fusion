@@ -37,6 +37,7 @@ Machinery (cells, drop glue, borrow counting, capacity) is emitted only when the
 | `runtime/rust.rb` | The Ruby those templates call. |
 | `runtime/growth.rb` | Included if a program asks for a capacity: how much room std's collections make. |
 | `runtime/drops.rb` | Included if a library call throws droppable things away: `list.tidy.clear`. |
+| `runtime/orders.rb` | Included if a type compares in ways of its own: a `lt` or `ne`, a `clone_from`, or a PartialOrd that differs from its Ord. |
 | `runtime/sort.rb` | Included if somebody could tell how std sorts: driftsort, ipnsort and select, step by step. |
 
 Things worth knowing before you start:
@@ -51,6 +52,13 @@ Things worth knowing before you start:
   Ruby for anything with traits, generics, drops or derived impls: the compiler already gets those
   right. The real std's source is in the `rust-src` component; read it for messages and edge cases.
 - std's traits from there (Read, Write, ...) only offer methods to programs that import them.
+- A library function that might throw values away has to be listed in `src/discards.rs`, or `dev/check`
+  complains and programs with destructors cannot use it. Raw memory is exempt.
+- Operands that own something wait in variables while a later one might still panic or return
+  (`Gen::guarded`); arguments a library call may refuse do the same (`Gen::may_refuse`).
+- std's iterators behave differently when folded than when asked for `next`, and a range shows it:
+  adapters in the runtime have `each` (a loop), `fold_each`, `try_each` (anything that may stop
+  early) and `back_each`. Implement the ones the Rust adapter overrides.
 - `library::makers` lists the types with destructors, so that programs without them stay plain.
 - Nothing in the generated code says where a panic comes from. The line `Rust.places` near its end maps
   the calls that can panic to places in the Rust, and the runtime looks there when there is a panic

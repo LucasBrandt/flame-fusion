@@ -160,7 +160,7 @@ fn main() {
             "--keep-going" => keep_going = true,
             "--edition" => edition = args.next().unwrap_or_default().parse().unwrap_or(0),
             "--cfg" => cfgs.push(args.next().unwrap_or_default()),
-            "--audit" => audit = true,
+            "--audit" => audit = true, // for dev/check
             "--low" => low = true, // for testing: treat any program as one that looks at memory
             "-o" => output = args.next().unwrap_or_default(),
             _ => input = a,
@@ -208,8 +208,10 @@ fn main() {
             gen = compile(&mut std, &user, unchecked, keep_going, &placed);
         }
         if audit {
-            for sig in &gen.cx.sigs {
-                if discards::may_discard(sig) { println!("{}::{} {}", sig.owner, sig.name, sig.rb); }
+            let unknown: Vec<String> = gen.cx.sigs.iter().filter(|s| !discards::is_known(s)).map(|s| format!("{}::{}", s.owner, s.name)).collect();
+            if !unknown.is_empty() {
+                eprintln!("nobody has checked what these drop, see src/discards.rs: {}", unknown.join(", "));
+                std::process::exit(1);
             }
         }
         grows = gen.asks_capacity;

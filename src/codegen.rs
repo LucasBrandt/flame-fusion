@@ -82,6 +82,7 @@ pub struct Gen {
     held: Vec<String>, // the variables they are in
     risky: HashSet<String>, // the program's functions that may panic, and "calm f" for all
     pub clones: bool, // the program may clone an iterator
+    catches: bool, // the program can go on after a panic
     pub leaps: bool, // the program skips items without looking at them
     filling: Option<Callee>, // whose template `fill` is working on
     pub crate_name: String,
@@ -445,6 +446,7 @@ impl Gen {
         self.asks_capacity = hints || GROWN.iter().any(|w| words.contains(*w));
         self.huge = huge || words.iter().any(|w| ["MAX", "MIN", "pow", "parse", "finish", "from_str", "from_str_radix", "to_bits", "reverse_bits", "swap_bytes"].contains(&w.as_str()) || w.starts_with("wrapping_") || w.starts_with("overflowing_") || w.starts_with("rotate_") || w.starts_with("from_ne_") || w.starts_with("from_le_") || w.starts_with("from_be_"));
         self.clones = words.contains("clone") || words.contains("cycle");
+        self.catches = ["catch_unwind", "join", "lock"].iter().any(|w| words.contains(*w));
         self.leaps = ["nth", "skip", "step_by", "advance_by"].iter().any(|w| words.contains(*w));
         self.destructors = drops;
         self.any_drop = drops || self.counts || channel;
@@ -4983,6 +4985,7 @@ impl Gen {
                     let c = self.cx.close(&c);
                     let sig = self.cx.sigs[c.sig].clone();
                     if sig.self_kind == SelfKind::Static {
+                        self.check_known(&sig, args, None, e.line);
                         if sig.owner == "Rc" && sig.name == "from" && !sig.user && con_name(&self.own_ty(&args[0])) == "Rc" {
                             // Rc<str> to Rc<[u8]>
                             return format!("{}.as_bytes", atom(&self.val(&args[0])));
@@ -5418,6 +5421,17 @@ impl Gen {
         }
     }
 
+    fn check_known(&mut self, sig: &Sig, args: &Vec<Expr>, recv: Option<&Ty>, line: usize) {
+        if !self.any_drop || sig.user || crate::discards::is_known(sig) {
+            return;
+        }
+        let parts = recv.map(|t| payload(t)).unwrap_or_default();
+        let given: Vec<Ty> = args.iter().map(|a| self.own_ty(a)).filter(|t| matches!(t, Ty::Con(_, _))).collect();
+        if parts.iter().chain(given.iter()).any(|t| self.needs_drop(t)) {
+            die(line, &format!("Verneuil has not been taught what `{}` drops, and these values would notice", sig.name));
+        }
+    }
+
     // Library calls that may throw away something droppable, held or given by value, go through
     // runtime/drops.rb: `.tidy`, with what to drop if not everything inside is owned.
     fn tidy(&mut self, sig: &Sig, args: &Vec<Expr>, recv_ty: &Ty) -> Option<String> {
@@ -5569,6 +5583,7 @@ impl Gen {
     #[allow(clippy::too_many_arguments)]
     fn take_call(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, res: &Res, sig: &Sig, r: &str, out: &Ty, wants_ref: bool, rname: &str) -> String {
         let recv_ty = self.cx.full(&res.recv);
+        self.check_known(sig, args, Some(&recv_ty), e.line);
         let tidied = self.tidy(sig, args, &recv_ty);
         let mut tidier = tidied.as_ref().map(|t| format!("{}{}", atom(r), t)).unwrap_or(r.to_string());
         if sig.owner == "Iter" && ["max_by_key", "min_by_key", "is_sorted_by_key"].contains(&name) {
@@ -5641,7 +5656,7 @@ impl Gen {
                 let digits = (int_bits(&rname) as f64 * 0.30103) as usize + 1;
                 return format!("Rust.digits({}, {})", r, if rname == "i64" || rname == "isize" { 19 } else { digits });
             }
-            "extend" if !self.asks_capacity && (self.asks_panic || self.any_drop) && tidied.is_none() && self.works(&args[0]) && ["Vec", "VecDeque", "LinkedList", "String", "HashMap", "HashSet"].contains(&sig.owner.as_str()) => {
+            "extend" if !self.asks_capacity && (self.catches || self.any_drop) && tidied.is_none() && self.works(&args[0]) && ["Vec", "VecDeque", "LinkedList", "String", "HashMap", "HashSet"].contains(&sig.owner.as_str()) => {
                 // What came before a panic is there to stay.
                 let items = self.val(&args[0]);
                 return format!("Rust.extend({}, {})", r, items);
