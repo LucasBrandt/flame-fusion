@@ -73,7 +73,12 @@ fn compile(std: &parser::Parser, user: &parser::Parser, unchecked: bool, keep_go
     let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| gen.compile(&std.prog, &user.prog)));
     ast::KEEP_GOING.store(false, std::sync::atomic::Ordering::Relaxed);
     match done {
-        Ok(text) => gen.output = text,
+        Ok(text) => {
+            gen.output = text;
+            if gen.stateful && gen.clones_code {
+                gen.wants_placed.insert("closures".to_string());
+            }
+        }
         Err(why) => {
             eprintln!("error: {}", why.downcast_ref::<String>().cloned().unwrap_or("the compiler panicked".to_string()));
             std::process::exit(1)

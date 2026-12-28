@@ -911,7 +911,7 @@ module Rust
 
     def replace(other) = (other.instance_variables.each { |iv| instance_variable_set(iv, other.instance_variable_get(iv)) }; self)
 
-    def self.from_fn = new { yield.unwrap_or(DONE) }
+    def self.from_fn(&f) = Puller.new(nil, f)
     def self.successors(first, &f) = Successors.new(first, f)
 
     attr_accessor :owned
@@ -1015,8 +1015,8 @@ module Rust
     def take_while(&f) = TakeWhile.new(self, f)
     def skip_while(&f) = SkipWhile.new(self, f)
     def map_while(&f) = MapWhile.new(self, f)
-    def scan(state) = MapWhile.new(self, (cell = Cell.new(state); ->(x) { yield(cell.v, x) }), cell)
-    def scan_ref(state) = MapWhile.new(self, (cell = Cell.new(state); ->(x) { yield(cell, x) }), cell)
+    def scan(state, &f) = MapWhile.new(self, f, Cell.new(state))
+    def scan_ref(state, &f) = MapWhile.new(self, f, Cell.new(state), true)
     def fuse = Fuse.new(self)
     def peekable(owned = false) = Peekable.new(self, owned)
     def intersperse(sep) = Intersperse.new(self, sep)
@@ -1253,7 +1253,7 @@ module Rust
     def fork
       instance_variables.each do |v|
         x = instance_variable_get(v)
-        instance_variable_set(v, x.deep_dup) if x.is_a?(Iter)
+        instance_variable_set(v, x.deep_dup) if x.is_a?(Iter) || x.is_a?(Proc)
       end
     end
 
@@ -1504,7 +1504,6 @@ module Rust
     end
   end
 
-  # Ranges of chars skip the surrogates.
   # From some number of a type on, for as long as that has more.
   class CountIter < RangeIter
     def initialize(lo, max) = (super(lo, nil); @max = max)
@@ -1512,6 +1511,7 @@ module Rust
     def each = (yield pull while true)
   end
 
+  # Ranges of chars skip the surrogates.
   class CharRangeIter < RangeIter
     def initialize(lo, hi, closed)
       lo, hi = [lo, hi || :"\u{10FFFF}"].map { |c| c.ord < 0xD800 ? c.ord : c.ord - 0x800 }
@@ -1531,7 +1531,15 @@ module Rust
     def trusted? = true
     def pull = step(&:pull)
     def pull_back = step(&:pull_back)
-    def nth_item(n) = step { |it| it.nth_item(n) }
+
+    # Past the end of `a..=b` it leaves the start where it got to.
+    def nth_item(n)
+      r = @cell.v
+      x = step { |it| it.nth_item(n) }
+      @cell.v = (r.begin + n + 1..r.end) if DONE.equal?(x) && r.end.is_a?(::Integer) && !r.exclude_end? && !r.void?
+      x
+    end
+
     def nth_back_item(n) = step { |it| it.nth_back_item(n) }
     def release = nil
 
@@ -2279,12 +2287,19 @@ module Rust
     end
   end
 
-  # map_while and scan. A scan's state lives in a cell, which its closure shares.
+  class Puller < Adapter
+    def hint = [0, nil]
+    def pull = @f.call.unwrap_or(DONE)
+    def release = Rust.drop(@f)
+  end
+
+  # map_while and scan. A scan has some state, which its closure may get as a cell.
   class MapWhile < Adapter
-    def initialize(it, f, state = nil) = (@it, @f, @state = it, f, state)
+    def initialize(it, f, state = nil, by_cell = false) = (@it, @f, @state, @by_cell = it, f, state, by_cell)
     def hint = [0, @it.hint[1]]
-    def pull = DONE.equal?(x = @it.pull) ? x : @f.call(x).unwrap_or(DONE)
-    def deep_dup = @state ? raise(Panic, "Verneuil cannot clone a scan() in progress") : super
+    def pull = DONE.equal?(x = @it.pull) ? x : ask(x).unwrap_or(DONE)
+    def ask(x) = @state ? @f.call(@by_cell ? @state : @state.v, x) : @f.call(x)
+    def fork = (super; @state &&= @state.deep_dup)
   end
 
   # Runs until something says None or Err, and keeps that.
@@ -2760,7 +2775,16 @@ module Rust
     end
   end
 
+  # What two HashSets have in common and so on, found out one by one like std does.
+  module SetIters
+    def union_iter(o) = size >= o.size ? iter.chain(o.difference_iter(self)) : o.iter.chain(difference_iter(o))
+    def intersection_iter(o) = size <= o.size ? iter.filter { |x| o.include?(x) } : o.intersection_iter(self)
+    def difference_iter(o) = iter.filter { |x| !o.include?(x) }
+    def symmetric_difference_iter(o) = difference_iter(o).chain(o.difference_iter(self))
+  end
+
   class HashTableSet
+    include SetIters
     attr_reader :m
 
     def initialize(*args) = @m = HashTable.new(*args)
@@ -2791,11 +2815,10 @@ module Rust
     alias select! retain
     def extract_if(&f) = @m.extract_if { |k, _| f.(k) }.map(&:first)
     def merge(items) = (@m.merge!(Rust.iter(items).map { |x| [x, nil] }); self)
-    def pick(others) = VagueIter.new(others, nil, ->(n) { n })
-    def difference(o) = pick(to_a.reject { |x| o.include?(x) })
-    def intersection(o) = size <= o.size ? pick(to_a.select { |x| o.include?(x) }) : o.intersection(self)
-    def union(o) = size >= o.size ? iter.chain(o.difference(self)) : o.iter.chain(difference(o))
-    def symmetric_difference(o) = difference(o).chain(o.difference(self))
+    alias union union_iter
+    alias intersection intersection_iter
+    alias difference difference_iter
+    alias symmetric_difference symmetric_difference_iter
     def subset?(o) = size <= o.size && to_a.all? { |x| o.include?(x) }
     def superset?(o) = o.subset?(self)
     def disjoint?(o) = to_a.none? { |x| o.include?(x) }
@@ -4546,6 +4569,16 @@ module Rust
     # Steps a Range held in a variable, writing back where it has got to.
     def range_iter(cell, type = nil) = RangeCell.new(cell, type)
 
+    # A closure with variables of its own, in a program that clones closures. The block makes it, and
+    # something that tells what a clone made right now would start with.
+    def closure(*own, &make)
+      f, now = make.(*own)
+      f.define_singleton_method(:deep_dup) { Rust.closure(*now.call, &make) }
+      # A closure is Copy if everything in it is.
+      f.singleton_class.alias_method(:copy, :deep_dup) if own.all? { |x| x.frozen? }
+      f
+    end
+
     # Ties cleanup to a closure: it runs when the closure itself is dropped.
     def owning(f, &cleanup)
       f.instance_variable_set(:@cleanup, cleanup)
@@ -5408,6 +5441,7 @@ end
 class Proc
   # A boxed closure handed around as `&f`.
   def v = self
+  def copy = self
 end
 
 class Array
@@ -5812,6 +5846,7 @@ class Hash
 end
 
 class Set
+  include Rust::SetIters
   def deep_dup = map(&:deep_dup).to_set
   def iter = Rust::Iter.of(to_a)
   def insert(x) = !add?(x).nil?

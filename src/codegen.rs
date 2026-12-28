@@ -73,6 +73,10 @@ pub struct Gen {
     asks_panic: bool, // the program can find out what a panic says
     filling: Option<Callee>, // whose template `fill` is working on
     pub crate_name: String,
+    caught: HashMap<String, String>, // how to clone what the closure at hand captures
+    given: HashSet<String>, // closures in variables that were moved, or copied, somewhere
+    pub stateful: bool, // some closure has variables of its own that change
+    pub clones_code: bool, // something that may hold a closure is cloned
     pub tidies: bool, // some call throws away things to drop, and needs runtime/drops.rb
     pub sorts: bool, // some sort needs runtime/sort.rb
     asks_size: bool, // size_hint, or anything else that shows it
@@ -1711,6 +1715,13 @@ impl Gen {
                     return if fresh { format!("{}.deep_dup", atom(&s)) } else { s };
                 }
             }
+            if let (Ty::Fn(_, _), ExprKind::Path(_), false) = (&t, &e.kind, self.needs_drop(&t)) {
+                // If this is not the last time it is used, it is a copy.
+                let s = self.coerced(e);
+                self.clones_code = self.clones_code || !self.loops.is_empty();
+                self.given.insert(s.clone());
+                return if self.placed.contains("closures") { format!("{}.copy", atom(&s)) } else { s };
+            }
             if self.needs_drop(&t) {
                 let s = self.move_out(e);
                 let want = self.cx.expect.get(&e.id).map(|w| self.cx.full(w));
@@ -2946,7 +2957,11 @@ impl Gen {
             ExprKind::Str(s) => format!("\"{}\"", escape(s)),
             ExprKind::Char(c) => char_lit(*c),
             ExprKind::Bool(b) => b.to_string(),
-            ExprKind::Path(p) => self.path(e, p),
+            ExprKind::Path(p) => {
+                let s = self.path(e, p);
+                self.clones_code = self.clones_code || self.given.contains(&s);
+                s
+            }
             ExprKind::Unary(op, inner) => self.unary(e, op, inner),
             ExprKind::Ref(is_mut, inner) => if let Some(s) = self.linked(inner) {
                 s
@@ -3498,6 +3513,7 @@ impl Gen {
         let list = if ps.is_empty() { "->".to_string() } else { format!("->({})", ps.join(", ")) };
         let code = format!("{} {}", list, braces("", &text));
         self.whole = self.taken_whole(body);
+        self.caught = self.captures(body);
         self.own_captures(code, mark, depth, is_move)
     }
 
@@ -3519,6 +3535,35 @@ impl Gen {
         out
     }
 
+    // Is there a closure or an iterator inside, which may have some state of its own?
+    fn holds_code(&mut self, t: &Ty, depth: usize) -> bool {
+        match t {
+            Ty::Fn(_, _) => true,
+            Ty::Con(n, _) if n == "Iter" || n == "closure" => true,
+            Ty::Con(n, _) if self.cx.is_user(n) && depth < 4 => self.field_types(t).iter().any(|f| self.holds_code(f, depth + 1)),
+            Ty::Con(_, args) => args.iter().any(|a| self.holds_code(a, depth)),
+            _ => false,
+        }
+    }
+
+    // How to clone each variable a closure captures, for when it is cloned itself.
+    fn captures(&mut self, body: &Expr) -> HashMap<String, String> {
+        let mut found: Vec<(String, Ty)> = Vec::new();
+        walk(body, &mut |e| {
+            if let ExprKind::Path(p) = &e.kind {
+                if let Some(n) = self.name_of(&p.segs[0]) {
+                    found.push((n, self.own_ty(e)));
+                }
+            }
+        });
+        let mut out = HashMap::new();
+        for (n, t) in found {
+            let plain = matches!(t, Ty::Ref(_)) || is_int(&con_name(&t)) || is_float(&con_name(&t));
+            out.insert(n.clone(), if plain { n } else { format!("{}.deep_dup", n) });
+        }
+        out
+    }
+
     // A `move` closure gets its own copy of what it uses; a Ruby closure would share the
     // variable. What it owns is dropped along with it.
     fn own_captures(&mut self, code: String, mark: usize, depth: usize, is_move: bool) -> String {
@@ -3536,6 +3581,7 @@ impl Gen {
             if names.contains(&n) || !(live && (changes || drops) || drops && n == "this") {
                 continue;
             }
+            self.stateful = self.stateful || changes || drops;
             args.push(if drops { format!("Rust.moved({}, {} = nil)", n, n) } else { n.clone() });
             if drops {
                 owned.push(self.drop_name(&n));
@@ -3546,6 +3592,11 @@ impl Gen {
             return code;
         }
         let body = if owned.is_empty() { code } else { format!("Rust.owning({}) {{ {} }}", code, owned.join("; ")) };
+        if self.placed.contains("closures") {
+            // Somebody clones closures. This one can say what a clone would start out with.
+            let now: Vec<String> = names.iter().map(|n| self.caught.get(n).unwrap_or(n).clone()).collect();
+            return format!("Rust.closure({}) {{ |{}| [{}, -> {{ [{}] }}] }}", args.join(", "), names.join(", "), body, now.join(", "));
+        }
         format!("->({}) {}.({})", names.join(", "), braces("", &body), args.join(", "))
     }
 
@@ -3563,6 +3614,7 @@ impl Gen {
             let list = if ps.is_empty() { "->".to_string() } else { format!("->({})", ps.join(", ")) };
             let code = format!("{} {}", list, braces("", &text));
             self.whole = self.taken_whole(body);
+            self.caught = self.captures(body);
             let owned = self.own_captures(code.clone(), mark, depth, *is_move);
             if owned != code {
                 return (true, format!("&({})", owned));
@@ -4481,6 +4533,9 @@ impl Gen {
             name = "iter_mut";
         }
         let by_mut = by_mut || sig.self_kind == SelfKind::Mut;
+        if (name == "clone" || name == "cycle") && self.holds_code(&recv_ty, 0) {
+            self.clones_code = true;
+        }
         if name == "clone" || name == "to_owned" {
             if let Ty::Ref(_) = &recv_ty {
                 return self.hold(recv);
@@ -4762,9 +4817,9 @@ impl Gen {
                     _ => r.to_string(),
                 };
             }
-            "union" | "intersection" | "difference" | "symmetric_difference" if sig.owner == "HashSet" && payload(&recv_ty).len() > 1 => {
+            "union" | "intersection" | "difference" | "symmetric_difference" if sig.owner == "HashSet" && (self.asks_size || payload(&recv_ty).len() > 1) => {
                 let other = self.rv(&args[0]);
-                return format!("{}.{}({})", atom(r), name, other);
+                return format!("{}.{}{}({})", atom(r), name, if self.asks_size { "_iter" } else { "" }, other);
             }
             "hasher" => {
                 if self.table(&recv_ty, None, None).is_none() {
