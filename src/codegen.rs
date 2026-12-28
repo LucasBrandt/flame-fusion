@@ -1,0 +1,3375 @@
+// The function-at-a-time half of code generation: checked Rust in, Ruby text out.
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+use crate::ast::*;
+use crate::infer::*;
+use crate::names::*;
+use crate::program::{ConstJob, Instance, TypeUse, VTable};
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Kind {
+    InPlace, // a mutable Ruby object: `&mut x` is just `x`
+    Value,   // immutable in Ruby: `&mut x` needs a cell
+}
+
+#[derive(Clone, Debug)]
+struct Name {
+    rust: String,
+    ruby: String,
+    is_mut: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+struct Scope {
+    names: Vec<Name>,
+    drops: Vec<String>, // owned variables to drop on the way out, in declaration order
+}
+
+#[derive(Clone, Debug)]
+struct LoopCtx {
+    label: String,
+    throwing: bool,
+    shares: bool, // `while` bodies reuse their variables on every pass; `each` blocks do not
+}
+
+#[derive(Default)]
+pub struct Gen {
+    pub cx: Cx,
+    pub unchecked: bool,
+    pub instances: Vec<Instance>,
+    pub by_key: HashMap<String, usize>,
+    pub queue: Vec<usize>,
+    pub type_uses: Vec<TypeUse>,
+    pub vtables: Vec<VTable>,
+    pub vtable_keys: HashMap<String, usize>,
+    pub trait_sigs: HashMap<String, Vec<usize>>,
+    pub rnames: HashMap<String, Vec<usize>>,
+    pub clashes: HashSet<String>,
+    pub core_traits: HashSet<String>,
+    pub members: HashSet<String>, // every method and field name in the program
+    pub split: HashSet<String>,
+    pub globals: HashSet<String>,
+    pub recursive: bool,
+    asks_capacity: bool,
+    pub const_deps: Vec<String>,
+    pub const_done: HashSet<String>,
+    pub const_queue: Vec<ConstJob>,
+    pub const_text: HashMap<String, (String, Vec<String>)>,
+    glue: usize,
+    any_drop: bool, // something in this program notices when it is dropped
+    counts: bool,   // reference counts are observable
+    tracks: bool,   // there is anything at all to drop: guards count too
+    drop_memo: HashMap<String, bool>,
+    loud: HashSet<String>, // functions that may borrow a RefCell
+    scopes: Vec<Scope>,
+    taken: HashSet<String>,
+    unique: bool,
+    prologue: Vec<String>, // bindings a pattern cannot express, run before the arm
+    takes: Vec<String>,    // fields a pattern moved out of, cleared before the arm
+    keep_whole: bool,
+    temps: Vec<String>, // temporaries to drop at the end of the current statement
+    quiet: bool,        // nothing in this statement can run into a RefCell borrow
+    elide: bool,
+    saw_return: bool,
+    self_name: String,
+    rets: Vec<Ty>,
+    loops: Vec<LoopCtx>,
+    temp_count: usize,
+    ends_clean: bool,
+    used: Vec<String>,
+    line: usize, // for error messages
+    under_ref: bool, // inside a `&pattern`, whose target cannot change meanwhile
+    same_names: bool, // alternatives of one pattern bind the same variables
+}
+
+fn has_binds(p: &Pat) -> bool {
+    match &p.kind {
+        PatKind::Bind(_, _, _, _) => true,
+        PatKind::Tuple(ps) | PatKind::Slice(ps) | PatKind::Or(ps) => ps.iter().any(|p| has_binds(p)),
+        PatKind::TupleStruct(_, ps) => ps.iter().any(|p| has_binds(p)),
+        PatKind::Struct(_, fs) => fs.iter().any(|f| has_binds(&f.pat)),
+        PatKind::Ref(p) => has_binds(p),
+        _ => false,
+    }
+}
+
+// `A(x) | B(x)` nested anywhere: every way to pick one alternative each time.
+fn spread(p: &Pat) -> Vec<Pat> {
+    let with = |kind: PatKind| Pat { id: p.id, line: p.line, kind };
+    let product = |ps: &Vec<Pat>| {
+        let mut rows: Vec<Vec<Pat>> = vec![Vec::new()];
+        for x in ps {
+            let mut next = Vec::new();
+            for alt in spread(x) {
+                for r in &rows {
+                    let mut row = r.clone();
+                    row.push(alt.clone());
+                    next.push(row);
+                }
+            }
+            rows = next;
+        }
+        rows
+    };
+    match &p.kind {
+        PatKind::Or(alts) if has_binds(p) => alts.iter().flat_map(|a| spread(a)).collect(),
+        PatKind::Tuple(ps) => product(ps).into_iter().map(|r| with(PatKind::Tuple(r))).collect(),
+        PatKind::Slice(ps) => product(ps).into_iter().map(|r| with(PatKind::Slice(r))).collect(),
+        PatKind::TupleStruct(s, ps) => product(ps).into_iter().map(|r| with(PatKind::TupleStruct(s.clone(), r))).collect(),
+        PatKind::Struct(s, fs) => {
+            let pats: Vec<Pat> = fs.iter().map(|f| f.pat.clone()).collect();
+            let mut out = Vec::new();
+            for row in product(&pats) {
+                let fields = fs.iter().zip(row).map(|(f, pat)| FieldPat { name: f.name.clone(), pat }).collect();
+                out.push(with(PatKind::Struct(s.clone(), fields)));
+            }
+            out
+        }
+        PatKind::Ref(x) => spread(x).into_iter().map(|a| with(PatKind::Ref(Box::new(a)))).collect(),
+        _ => vec![p.clone()],
+    }
+}
+
+fn is_comparison(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Binary(op, _, _) => ["==", "!=", "<", ">", "<=", ">="].contains(&op.as_str()),
+        _ => false,
+    }
+}
+
+fn has_let(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Let(_, _) => true,
+        ExprKind::Binary(op, a, b) if op == "&&" => has_let(a) || has_let(b),
+        _ => false,
+    }
+}
+
+fn payload(t: &Ty) -> Vec<Ty> {
+    match t {
+        Ty::Con(_, args) => args.clone(),
+        _ => Vec::new(),
+    }
+}
+
+const BORROWS: [&str; 6] = ["borrow", "borrow_mut", "try_borrow", "try_borrow_mut", "with_borrow", "with_borrow_mut"];
+
+impl Gen {
+    // ---- whole-program facts ----
+
+    pub fn survey(&mut self, p: &Program) {
+        let mut bodies: Vec<(String, Block)> = Vec::new();
+        let mut drops = false;
+        for f in &p.fns {
+            bodies.push((f.name.clone(), f.body.clone().unwrap_or(Block { stmts: Vec::new(), tail: None })));
+        }
+        for im in &p.impls {
+            if im.trait_ty.as_ref().map(|t| con_name(t) == "Drop").unwrap_or(false) {
+                drops = true;
+            }
+            for f in &im.fns {
+                bodies.push((f.name.clone(), f.body.clone().unwrap()));
+            }
+        }
+        for t in &p.traits {
+            for f in &t.fns {
+                if let Some(b) = &f.body {
+                    bodies.push((f.name.clone(), b.clone()));
+                }
+            }
+        }
+        let mut counts = false;
+        let mut channel = false;
+        let mut calls: HashMap<String, HashSet<String>> = HashMap::new();
+        for (name, b) in &bodies {
+            let mut seen: HashSet<String> = HashSet::new();
+            walk_block(b, &mut |e| match &e.kind {
+                ExprKind::Method(_, m, _, _) => {
+                    seen.insert(m.clone());
+                }
+                ExprKind::Path(path) => {
+                    seen.insert(path.canon[path.canon.len() - 1].clone());
+                }
+                ExprKind::Call(f, _) => {
+                    let named = match &f.kind {
+                        ExprKind::Path(_) => true,
+                        _ => false,
+                    };
+                    if !named {
+                        seen.insert("borrow_mut".to_string());
+                    }
+                }
+                _ => {}
+            });
+            for w in ["strong_count", "weak_count", "downgrade", "upgrade", "try_unwrap", "make_mut", "get_mut", "into_inner"] {
+                counts = counts || seen.contains(w);
+            }
+            channel = channel || seen.contains("channel") || seen.contains("sync_channel");
+            calls.entry(name.clone()).or_insert_with(HashSet::new).extend(seen);
+        }
+        self.counts = counts && bodies.iter().any(|(n, _)| calls[n].contains("downgrade") || calls[n].contains("strong_count") || calls[n].contains("try_unwrap") || calls[n].contains("make_mut") || calls[n].contains("get_mut") || calls[n].contains("into_inner"));
+        self.asks_capacity = calls.values().any(|seen| seen.contains("capacity"));
+        self.any_drop = drops || self.counts || channel;
+        let guards = ["borrow", "borrow_mut", "try_borrow", "try_borrow_mut", "lock", "try_lock", "read", "write", "wait"];
+        self.tracks = self.any_drop || calls.values().any(|seen| guards.iter().any(|g| seen.contains(*g)));
+        for b in BORROWS {
+            self.loud.insert(b.to_string());
+        }
+        loop {
+            let mut changed = false;
+            for (name, seen) in &calls {
+                if !self.loud.contains(name) && seen.iter().any(|s| self.loud.contains(s)) {
+                    self.loud.insert(name.clone());
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        // Anything that can reach itself may go deep; Ruby's default stack is far smaller than Rust's.
+        for start in calls.keys() {
+            let mut todo = vec![start.clone()];
+            let mut seen: HashSet<String> = HashSet::new();
+            while let Some(n) = todo.pop() {
+                if let Some(next) = calls.get(&n) {
+                    for m in next {
+                        if m == start {
+                            self.recursive = true;
+                        }
+                        if calls.contains_key(m) && seen.insert(m.clone()) {
+                            todo.push(m.clone());
+                        }
+                    }
+                }
+            }
+            if self.recursive {
+                break;
+            }
+        }
+        // A pretend function that stands for each type's generated `drop_fields`.
+        let f = FnDef {
+            name: "drop_fields".to_string(),
+            generics: Vec::new(),
+            self_kind: SelfKind::Value,
+            self_is_mut: false,
+            params: Vec::new(),
+            ret: unit(),
+            body: None,
+            rb: String::new(),
+            has_closure: false,
+            is_async: false,
+            self_ty: None,
+            line: 0,
+        };
+        self.cx.open(&Vec::new(), &Ty::Param("Self".to_string()));
+        self.glue = self.cx.add_sig(&f, "=glue", "", &Vec::new(), true, false);
+        self.cx.sigs[self.glue].rname = "drop_fields".to_string();
+    }
+
+    // Does dropping a value of this type do anything?
+    pub fn needs_drop(&mut self, t: &Ty) -> bool {
+        if !self.tracks {
+            return false;
+        }
+        match t {
+            Ty::Ref(_) | Ty::RefMut(_) => return false,
+            _ => {}
+        }
+        let key = show(t);
+        if let Some(known) = self.drop_memo.get(&key) {
+            return *known;
+        }
+        let mut seen = Vec::new();
+        let answer = self.drops_in(t, &mut seen);
+        self.drop_memo.insert(key, answer);
+        answer
+    }
+
+    fn drops_in(&mut self, t: &Ty, seen: &mut Vec<String>) -> bool {
+        match t {
+            Ty::Con(n, args) => match n.as_str() {
+                "Guard" => true,
+                "Rc" => self.counts || (self.any_drop && self.drops_in(&args[0], seen)),
+                "Weak" => self.counts,
+                "Sender" | "SyncSender" => true,
+                "Receiver" => true,
+                "Formatter" | "JoinHandle" | "Scope" => false,
+                "Future" => self.any_drop,
+                _ => {
+                    if n.starts_with("dyn ") {
+                        return self.any_drop;
+                    }
+                    if !self.cx.is_user(n) {
+                        return args.iter().any(|a| self.drops_in(a, seen));
+                    }
+                    let key = show(t);
+                    if seen.contains(&key) {
+                        return false;
+                    }
+                    seen.push(key);
+                    if self.any_drop && self.cx.has_impl(t, "Drop") {
+                        return true;
+                    }
+                    self.field_types(t).iter().any(|f| self.drops_in(f, seen))
+                }
+            },
+            Ty::Fn(_, _) => self.any_drop,
+            _ => false,
+        }
+    }
+
+    fn field_types(&mut self, t: &Ty) -> Vec<Ty> {
+        let args = payload(t);
+        let name = con_name(t);
+        let mut out = Vec::new();
+        if let Some(s) = self.cx.structs.get(&name).cloned() {
+            for f in &s.fields {
+                let t = self.cx.field_ty(&s.generics, &args, &f.ty);
+                out.push(self.cx.full(&t));
+            }
+        } else if let Some(e) = self.cx.enums.get(&name).cloned() {
+            for v in &e.variants {
+                for f in &v.fields {
+                    let t = self.cx.field_ty(&e.generics, &args, &f.ty);
+                    out.push(self.cx.full(&t));
+                }
+            }
+        }
+        out
+    }
+
+    pub fn drop_glue(&mut self, t: &Ty) {
+        let c = Callee { sig: self.glue, args: Vec::new(), self_ty: t.clone() };
+        self.instance(&c);
+    }
+
+    fn glue_text(&mut self, t: &Ty, id: usize) -> String {
+        let args = payload(t);
+        let name = con_name(t);
+        let mut lines = Vec::new();
+        if let Some(s) = self.cx.structs.get(&name).cloned() {
+            for f in &s.fields {
+                let ft = self.cx.field_ty(&s.generics, &args, &f.ty);
+                let ft = self.cx.full(&ft);
+                if self.needs_drop(&ft) {
+                    lines.push(format!("@{} = Rust.drop(@{})", ident(&f.name), ident(&f.name)));
+                }
+            }
+        } else if let Some(e) = self.cx.enums.get(&name).cloned() {
+            let mut arms = Vec::new();
+            for v in &e.variants {
+                let mut acts = Vec::new();
+                for f in &v.fields {
+                    let ft = self.cx.field_ty(&e.generics, &args, &f.ty);
+                    let ft = self.cx.full(&ft);
+                    if self.needs_drop(&ft) {
+                        acts.push(format!("@{} = Rust.drop(@{})", ident(&f.name), ident(&f.name)));
+                    }
+                }
+                if !acts.is_empty() {
+                    arms.push(format!("in {}::{} then {}", type_name(&name), type_name(&v.name), acts.join("; ")));
+                }
+            }
+            if !arms.is_empty() {
+                lines.push(format!("case self\n{}\nelse nil\nend", arms.join("\n")));
+            }
+        }
+        format!("def \u{1}{}\u{2}\n{}\nend", id, indent(&or_nil(lines.join("\n"))))
+    }
+
+    // ---- functions ----
+
+    pub fn reset(&mut self) {
+        self.scopes = vec![Scope::default()];
+        self.taken = HashSet::new();
+        self.prologue = Vec::new();
+        self.takes = Vec::new();
+        self.temps = Vec::new();
+        self.loops = Vec::new();
+        self.self_name = "self".to_string();
+        self.temp_count = 0;
+        self.quiet = true;
+        self.elide = false;
+        self.unique = false;
+    }
+
+    pub fn fn_def(&mut self, c: &Callee, id: usize) -> String {
+        if c.sig == self.glue {
+            return self.glue_text(&c.self_ty, id);
+        }
+        self.cx.infer_fn(c);
+        let f = Rc::clone(&self.cx.defs[c.sig]);
+        let sig = self.cx.sigs[c.sig].clone();
+        self.reset();
+        self.unique = f.has_closure || f.is_async;
+        let ret = self.cx.concrete(&sig.ret);
+        let ret = match &ret {
+            Ty::Con(_, args) if f.is_async => args[0].clone(),
+            other => other.clone(),
+        };
+        self.rets = vec![ret];
+        let mut params = Vec::new();
+        let mut lines = Vec::new();
+        self.scopes.push(Scope::default());
+        if self.uses_me(c) {
+            self.self_name = "me".to_string();
+            params.push("me".to_string());
+            self.taken.insert("me".to_string());
+            let t = self.cx.self_param(c);
+            if self.needs_drop(&t) {
+                self.on_exit("me");
+            }
+        } else if f.self_kind == SelfKind::Value {
+            let t = c.self_ty.clone();
+            if self.needs_drop(&t) {
+                self.self_name = "this".to_string();
+                self.taken.insert("this".to_string());
+                lines.push("this = self".to_string());
+                self.on_exit("this");
+            } else if self.is_copy_object(&t) && f.self_is_mut {
+                self.self_name = "this".to_string();
+                self.taken.insert("this".to_string());
+                lines.push("this = deep_dup".to_string());
+            } else if f.self_is_mut && self.kind(&t) == Kind::Value {
+                self.self_name = "this".to_string();
+                self.taken.insert("this".to_string());
+                lines.push("this = self".to_string());
+            }
+        }
+        for p in &f.params {
+            let name = self.param(&p.pat, &mut lines);
+            if let PatKind::Bind(_, true, _, _) = &p.pat.kind {
+                let t = self.cx.full(&self.cx.types[p.pat.id]);
+                if self.is_copy_object(&t) {
+                    lines.push(format!("{} = {}.deep_dup", name, name));
+                }
+            }
+            params.push(name);
+        }
+        let body = self.block_body(f.body.as_ref().unwrap());
+        if !body.is_empty() {
+            lines.push(body);
+        }
+        let mut text = self.close_scope(lines.join("\n"), !f.is_async);
+        if f.is_async {
+            text = format!("Rust::Future.new(-> {{\n{}\n}})", indent(&text));
+        }
+        let prefix = if f.self_kind == SelfKind::Static && !sig.owner.is_empty() { "self." } else { "" };
+        let list = if params.is_empty() { String::new() } else { format!("({})", params.join(", ")) };
+        if text.is_empty() {
+            return format!("def {}\u{1}{}\u{2}{}\nend", prefix, id, list);
+        }
+        if text.starts_with("ensure!") {
+            // The method body itself can carry the ensure.
+            let parts = &text[7..];
+            return format!("def {}\u{1}{}\u{2}{}\n{}\nend", prefix, id, list, parts);
+        }
+        format!("def {}\u{1}{}\u{2}{}\n{}\nend", prefix, id, list, indent(&text))
+    }
+
+    // ---- types ----
+
+    // The exact type, references included.
+    fn own_ty(&self, e: &Expr) -> Ty {
+        self.cx.full(&self.cx.types[e.id])
+    }
+
+    fn ty(&self, e: &Expr) -> Ty {
+        strip(&self.own_ty(e))
+    }
+
+    pub fn kind(&self, t: &Ty) -> Kind {
+        match t {
+            Ty::Ref(_) => Kind::Value, // `*r = &other` points r elsewhere
+            Ty::Con(n, _) => match n.as_str() {
+                "bool" | "char" | "()" | "Rc" | "Weak" | "Duration" | "Instant" | "ThreadId" | "Range" | "Waker" => Kind::Value,
+                _ => if is_int(n) || is_float(n) || self.cx.enums.contains_key(n) { Kind::Value } else { Kind::InPlace },
+            },
+            _ => Kind::Value,
+        }
+    }
+
+    // A float somewhere inside a compound type.
+    fn nested_float(&self, t: &Ty) -> bool {
+        let mut seen = Vec::new();
+        !is_float(&con_name(t)) && self.has_float(t, &mut seen)
+    }
+
+    fn has_float(&self, t: &Ty, seen: &mut Vec<String>) -> bool {
+        match t {
+            Ty::Ref(x) | Ty::RefMut(x) => self.has_float(x, seen),
+            Ty::Con(n, args) => {
+                if is_float(n) || args.iter().any(|a| self.has_float(a, seen)) {
+                    return true;
+                }
+                if !self.cx.is_user(n) || seen.contains(n) {
+                    return false;
+                }
+                seen.push(n.clone());
+                if let Some(s) = self.cx.structs.get(n) {
+                    return s.fields.iter().any(|f| self.has_float(&f.ty, seen));
+                }
+                match self.cx.enums.get(n) {
+                    Some(e) => e.variants.iter().any(|v| v.fields.iter().any(|f| self.has_float(&f.ty, seen))),
+                    None => false,
+                }
+            }
+            _ => false,
+        }
+    }
+
+    // Copy types that are mutable objects in Ruby, so an implicit copy has to be a real one.
+    fn is_copy_object(&self, t: &Ty) -> bool {
+        match t {
+            Ty::Con(n, args) => match n.as_str() {
+                "Array" => self.cx.is_copy(&args[0]),
+                "tuple" => args.iter().all(|a| self.cx.is_copy(a)),
+                "Option" => self.is_copy_object(&args[0]),
+                _ => match self.cx.structs.get(n) {
+                    Some(s) => !s.fields.is_empty() && self.cx.is_copy(t),
+                    None => false,
+                },
+            },
+            _ => false,
+        }
+    }
+
+    fn default_of(&mut self, t: &Ty) -> String {
+        match t {
+            Ty::Con(n, args) => match n.as_str() {
+                "f64" => "0.0".to_string(),
+                "f32" => "0.0.f32".to_string(),
+                "bool" => "false".to_string(),
+                "char" => ":\"\\0\"".to_string(),
+                "String" | "str" => "+\"\"".to_string(),
+                "Vec" | "VecDeque" => "[]".to_string(),
+                "HashMap" => "{}".to_string(),
+                "HashSet" => "Set[]".to_string(),
+                "BTreeMap" | "BTreeSet" | "BinaryHeap" | "DefaultHasher" => format!("Rust::{}.new", n),
+                "Option" => "None".to_string(),
+                "()" => "nil".to_string(),
+                "Duration" => "Rust::Duration.new(0)".to_string(),
+                "Rc" => format!("Rust::Rc.new({})", self.default_of(&args[0])),
+                "RefCell" | "Cell" | "Mutex" | "RwLock" => format!("Rust::{}.new({})", n, self.default_of(&args[0])),
+                "Array" => {
+                    let count = &con_name(&args[1])[1..];
+                    format!("Array.new({}) {}", count, braces("", &self.default_of(&args[0])))
+                }
+                "tuple" => {
+                    let mut parts = Vec::new();
+                    for a in args {
+                        parts.push(self.default_of(a));
+                    }
+                    format!("Tuple[{}]", parts.join(", "))
+                }
+                _ => {
+                    if is_int(n) {
+                        return "0".to_string();
+                    }
+                    if n.starts_with("Atomic") {
+                        return format!("Rust::Cell.new({})", if n == "AtomicBool" { "false" } else { "0" });
+                    }
+                    if let Some(c) = self.cx.callee(t, "default", &Vec::new()) {
+                        let class = self.class_ref(t);
+                        return format!("{}.{}", class, self.name_ref(&c));
+                    }
+                    self.derived_default(t)
+                }
+            },
+            other => die(self.line, &format!("no default value for `{}`", show(other))),
+        }
+    }
+
+    fn derived_default(&mut self, t: &Ty) -> String {
+        let name = con_name(t);
+        let args = payload(t);
+        let class = self.class_ref(t);
+        if let Some(s) = self.cx.structs.get(&name).cloned() {
+            let mut parts = Vec::new();
+            for f in &s.fields {
+                let ft = self.cx.field_ty(&s.generics, &args, &f.ty);
+                let ft = self.cx.full(&ft);
+                let d = self.default_of(&ft);
+                parts.push(if s.shape == Shape::Named { format!("{}: {}", ident(&f.name), d) } else { d });
+            }
+            return format!("{}[{}]", class, parts.join(", "));
+        }
+        if let Some(e) = self.cx.enums.get(&name) {
+            if let Some(v) = e.variants.iter().find(|v| v.is_default) {
+                return format!("{}::{}", class, type_name(&v.name));
+            }
+        }
+        die(self.line, &format!("no default value for `{}`", show(t)))
+    }
+
+    // ---- names and scopes ----
+
+    fn live(&self, ruby: &str, rust: &str) -> bool {
+        let outer = self.scopes.iter().take(self.scopes.len() - 1).any(|s| s.names.iter().any(|x| x.ruby == ruby));
+        let last = &self.scopes[self.scopes.len() - 1];
+        let other = last.names.iter().any(|x| x.ruby == ruby && x.rust != rust);
+        outer || other || self.scopes.iter().any(|s| s.drops.iter().any(|d| d == ruby))
+    }
+
+    fn declare(&mut self, name: &str, is_mut: bool) -> String {
+        let mut base = ident(name);
+        if base.len() == 2 && base.starts_with('_') && is_digits(&base[1..]) {
+            base = format!("_{}", base); // `_1` belongs to Ruby
+        }
+        if self.same_names {
+            let last = self.scopes.len() - 1;
+            if let Some(n) = self.scopes[last].names.iter().rev().find(|n| n.rust == name) {
+                return n.ruby.clone();
+            }
+        }
+        let mut cand = base.clone();
+        let mut n = 2;
+        loop {
+            let clash = if self.unique { self.taken.contains(&cand) } else { self.live(&cand, name) };
+            if !clash {
+                break;
+            }
+            cand = format!("{}_{}", base, n);
+            n += 1;
+        }
+        self.taken.insert(cand.clone());
+        let last = self.scopes.len() - 1;
+        self.scopes[last].names.push(Name { rust: name.to_string(), ruby: cand.clone(), is_mut });
+        cand
+    }
+
+    // Declares a pattern's variable, noting whether this scope now owns something droppable.
+    fn declare_pat(&mut self, p: &Pat, name: &str, is_mut: bool) -> String {
+        let ruby = self.declare(name, is_mut);
+        let t = self.cx.full(&self.cx.types[p.id]);
+        if self.needs_drop(&t) {
+            self.on_exit(&ruby);
+        }
+        ruby
+    }
+
+    fn on_exit(&mut self, ruby: &str) {
+        let last = self.scopes.len() - 1;
+        if self.scopes[last].drops.iter().any(|d| d == ruby) {
+            return;
+        }
+        self.scopes[last].drops.push(ruby.to_string());
+    }
+
+    fn name_of(&self, name: &str) -> Option<String> {
+        for s in self.scopes.iter().rev() {
+            if let Some(n) = s.names.iter().rev().find(|n| n.rust == name) {
+                return Some(n.ruby.clone());
+            }
+        }
+        let at = name.rfind('#')?;
+        if at == 1 && name.starts_with("r#") {
+            return None;
+        }
+        let plain = &name[..at];
+        self.name_of(plain)
+    }
+
+    fn temp(&mut self) -> String {
+        self.temp_count += 1;
+        format!("tmp_{}", self.temp_count)
+    }
+
+    // Leaves the innermost scope, dropping what it owns even on early exits and panics.
+    fn close_scope(&mut self, body: String, in_method: bool) -> String {
+        let scope = self.scopes.pop().unwrap();
+        if scope.drops.is_empty() {
+            return body;
+        }
+        let drops: Vec<String> = scope.drops.iter().rev().map(|d| format!("{} = Rust.drop({})", d, d)).collect();
+        if in_method {
+            return format!("ensure!{}\nensure\n{}", indent(&body), indent(&drops.join("\n")));
+        }
+        format!("begin\n{}\nensure\n{}\nend", indent(&body), indent(&drops.join("\n")))
+    }
+
+    // ---- statements ----
+
+    fn listen(&mut self, e: &Expr) {
+        self.quiet = self.is_quiet(e);
+    }
+
+    // True if no two RefCell borrows can overlap while this expression runs.
+    fn is_quiet(&self, e: &Expr) -> bool {
+        let mut shared = 0;
+        let mut unique = 0;
+        let mut loud = false;
+        walk(e, &mut |x| match &x.kind {
+            ExprKind::Method(_, m, _, _) => {
+                let user = match self.cx.res.get(&x.id) {
+                    Some(r) => self.cx.sigs[r.callee.sig].user,
+                    None => true,
+                };
+                if user {
+                    loud = loud || self.loud.contains(m);
+                } else if m == "borrow_mut" || m == "try_borrow_mut" {
+                    unique += 1;
+                } else if m == "borrow" || m == "try_borrow" {
+                    shared += 1;
+                }
+            }
+            ExprKind::Call(f, _) => match self.cx.calls.get(&f.id) {
+                Some(c) => {
+                    let s = &self.cx.sigs[c.sig];
+                    loud = loud || (s.user && self.loud.contains(&s.name));
+                }
+                None => {
+                    let ctor = match &f.kind {
+                        ExprKind::Path(p) => p.canon[p.canon.len() - 1].chars().next().unwrap().is_uppercase() || p.canon.len() > 1,
+                        _ => false,
+                    };
+                    loud = loud || !ctor;
+                }
+            },
+            ExprKind::Await(_) => loud = true,
+            _ => {}
+        });
+        !loud && (unique == 0 || unique + shared == 1)
+    }
+
+    fn drop_temps(&mut self, mark: usize) -> Vec<String> {
+        let mut out = Vec::new();
+        while self.temps.len() > mark {
+            let t = self.temps.pop().unwrap();
+            out.push(format!("{} = Rust.drop({})", t, t));
+        }
+        out
+    }
+
+    fn block_body(&mut self, b: &Block) -> String {
+        self.scopes.push(Scope::default());
+        let outer_quiet = self.quiet;
+        let mut lines: Vec<String> = std::mem::take(&mut self.prologue);
+        lines.extend(std::mem::take(&mut self.takes));
+        for s in &b.stmts {
+            let mark = self.temps.len();
+            match s {
+                Stmt::Let(pat, _, init, els) => lines.push(self.let_stmt(pat, init, els)),
+                Stmt::Expr(e) => lines.push(self.stmt(e)),
+            }
+            lines.extend(std::mem::take(&mut self.prologue));
+            lines.extend(std::mem::take(&mut self.takes));
+            let done = self.drop_temps(mark);
+            let leaves = match s {
+                Stmt::Expr(e) => self.cx.expr_diverges(e),
+                _ => false,
+            };
+            if !leaves {
+                lines.extend(done);
+            }
+        }
+        if let Some(e) = &b.tail {
+            let mark = self.temps.len();
+            let depth = self.scopes.len() - 1;
+            let owned = self.scopes[depth].drops.len();
+            self.listen(e);
+            lines.push(match &e.kind {
+                ExprKind::Block(b) => self.block_body(b),
+                _ => self.val(e),
+            });
+            // Temporaries in a tail expression outlive the block's own variables.
+            self.temps.truncate(mark);
+            let late = self.scopes[depth].drops.split_off(owned);
+            for (i, t) in late.into_iter().enumerate() {
+                self.scopes[depth].drops.insert(i, t);
+            }
+        }
+        self.quiet = outer_quiet;
+        lines.retain(|l| !l.is_empty());
+        self.close_scope(lines.join("\n"), false)
+    }
+
+    // An expression standing where a block could: an arm, a closure body, an else branch.
+    fn body_of(&mut self, e: &Expr) -> String {
+        if let ExprKind::Block(b) = &e.kind {
+            return self.block_body(b);
+        }
+        let tail = match &e.kind {
+            ExprKind::Tuple(items) if items.is_empty() => None,
+            _ => Some(Box::new(e.clone())),
+        };
+        let stmts = Vec::new();
+        self.block_body(&Block { stmts, tail })
+    }
+
+    fn let_stmt(&mut self, pat: &Pat, init: &Option<Expr>, els: &Option<Block>) -> String {
+        let e = match init {
+            Some(e) => e,
+            None => {
+                if let PatKind::Bind(name, _, _, _) = &pat.kind {
+                    return format!("{} = nil", self.declare_pat(pat, name, true));
+                }
+                return String::new();
+            }
+        };
+        self.listen(e);
+        if let PatKind::Wild = &pat.kind {
+            // `let _ = x` does not move; `let _ = f()` drops at once.
+            if self.is_place(e) {
+                return self.expr(e);
+            }
+            let t = self.own_ty(e);
+            let v = self.val(e);
+            return if self.needs_drop(&t) { format!("Rust.drop({})", v) } else { v };
+        }
+        if let Some(b) = els {
+            let v = self.subject(e, pat);
+            let mut held = Vec::new();
+            held.append(&mut self.takes);
+            let other = self.block_body(b);
+            return format!("unless {}\n{}\nend", self.test_pat(&v, pat), indent(&other));
+        }
+        if let PatKind::Bind(name, m, RefKind::Move, None) = &pat.kind {
+            let mark = self.temps.len();
+            let v = self.val(e);
+            if let ExprKind::Ref(_, _) = &e.kind {
+                // `let x = &make();` keeps the temporary for as long as x.
+                self.temps.truncate(mark);
+            }
+            return format!("{} = {}", self.declare_pat(pat, name, *m), v);
+        }
+        if let PatKind::Bind(name, _, by, None) = &pat.kind {
+            let v = if *by == RefKind::Mut { self.mutref(e) } else { self.expr(e) };
+            return format!("{} = {}", self.declare(name, false), v);
+        }
+        if let PatKind::Tuple(items) = &pat.kind {
+            if self.all_simple(items) {
+                let v = self.val(e);
+                let mut names = Vec::new();
+                for i in items {
+                    names.push(self.pat(i));
+                }
+                if let ExprKind::Tuple(parts) = &e.kind {
+                    if parts.len() > 1 {
+                        return format!("{} = {}", names.join(", "), &v[6..v.len() - 1]);
+                    }
+                }
+                if names.len() == 1 {
+                    return format!("{} = {}[0]", names[0], atom(&v));
+                }
+                return format!("{} = {}", names.join(", "), v);
+            }
+        }
+        let v = self.subject(e, pat);
+        if spread(pat).len() > 1 {
+            return self.test_pat(&v, pat);
+        }
+        let p = self.pat(pat);
+        format!("{} => {}", atom(&v), p)
+    }
+
+    fn all_simple(&self, items: &Vec<Pat>) -> bool {
+        items.iter().all(|p| match &p.kind {
+            PatKind::Bind(_, _, _, None) => !self.needs_ref(p),
+            PatKind::Wild => true,
+            _ => false,
+        })
+    }
+
+    fn stmt(&mut self, e: &Expr) -> String {
+        match &e.kind {
+            ExprKind::Block(b) => return self.block_body(b),
+            ExprKind::Method(recv, name, _, args) if name == "insert" && args.len() == 2 => {
+                let res = self.cx.res[&e.id].clone();
+                let owner = con_name(&res.recv);
+                let t = self.cx.full(&res.recv);
+                if (owner == "HashMap" || owner == "BTreeMap") && !self.needs_drop(&t) {
+                    self.listen(e);
+                    let r = self.receiver(recv, &res, SelfKind::Mut);
+                    let k = self.val(&args[0]);
+                    return format!("{}[{}] = {}", atom(&r), k, self.val(&args[1]));
+                }
+            }
+            _ => {}
+        }
+        self.listen(e);
+        let t = self.own_ty(e);
+        let place = self.is_place(e);
+        let s = if place { self.expr(e) } else { self.val(e) };
+        let flows = match &e.kind {
+            ExprKind::If(_, _, None) | ExprKind::While(_, _, _) | ExprKind::For(_, _, _, _) => true,
+            _ => self.cx.expr_diverges(e),
+        };
+        if !place && !flows && self.needs_drop(&t) {
+            return format!("Rust.drop({})", s);
+        }
+        s
+    }
+
+    // ---- patterns ----
+
+    fn needs_ref(&self, p: &Pat) -> bool {
+        if self.cx.ref_binds.get(&p.id) != Some(&RefKind::Mut) {
+            return false;
+        }
+        match self.cx.full(&self.cx.types[p.id]) {
+            Ty::RefMut(t) => self.kind(&t) != Kind::InPlace,
+            _ => false,
+        }
+    }
+
+    // `Some(&mut x)`: the binding is the value behind the cell.
+    fn reads_cell(&self, p: &Pat) -> bool {
+        match (&p.kind, self.cx.full(&self.cx.types[p.id])) {
+            (PatKind::Ref(_), Ty::RefMut(t)) => self.kind(&t) != Kind::InPlace,
+            _ => false,
+        }
+    }
+
+    fn holder(&mut self, holder: &mut String) {
+        if holder.is_empty() {
+            *holder = self.temp();
+        }
+    }
+
+    fn sub_pat(&mut self, p: &Pat, holder: &mut String, key: &str) -> String {
+        if self.needs_ref(p) {
+            if let PatKind::Bind(name, _, _, sub) = &p.kind {
+                self.holder(holder);
+                let ruby = self.declare(name, false);
+                self.prologue.push(format!("{} = {}.ref_at({})", ruby, holder, key));
+                if let Some(s) = sub {
+                    return self.pat(s);
+                }
+            }
+            return "_".to_string();
+        }
+        if self.reads_cell(p) {
+            if let PatKind::Ref(inner) = &p.kind {
+                let s = self.pat(inner);
+                return format!("Rust::Cellular[{}]", s);
+            }
+        }
+        if let PatKind::Bind(name, _, _, None) = &p.kind {
+            let t = self.cx.full(&self.cx.types[p.id]);
+            if !self.keep_whole && self.needs_drop(&t) {
+                let _ = name;
+                self.holder(holder);
+                self.takes.push(format!("{}.move_out({})", holder, key));
+            }
+        }
+        let s = self.pat(p);
+        match &p.kind {
+            PatKind::Or(_) => format!("({})", s),
+            _ => s,
+        }
+    }
+
+    fn pat_seq(&mut self, items: &Vec<Pat>, holder: &mut String) -> String {
+        let mut parts = Vec::new();
+        let rest = items.iter().position(|p| match &p.kind {
+            PatKind::Rest => true,
+            PatKind::Bind(_, _, _, Some(s)) => match &s.kind {
+                PatKind::Rest => true,
+                _ => false,
+            },
+            _ => false,
+        });
+        for (i, p) in items.iter().enumerate() {
+            let key = match rest {
+                Some(r) if i > r => format!("-{}", items.len() - i),
+                _ => i.to_string(),
+            };
+            parts.push(self.sub_pat(p, holder, &key));
+        }
+        parts.join(", ")
+    }
+
+    fn pat(&mut self, p: &Pat) -> String {
+        let mut holder = String::new();
+        let s = match &p.kind {
+            PatKind::Wild => "_".to_string(),
+            PatKind::Rest => "*".to_string(),
+            PatKind::Ref(inner) => {
+                let outer = std::mem::replace(&mut self.under_ref, true);
+                let s = self.pat(inner);
+                self.under_ref = outer;
+                return s;
+            }
+            PatKind::Bind(name, m, _, sub) => match sub {
+                Some(s) => {
+                    if let PatKind::Rest = &s.kind {
+                        return format!("*{}", self.declare(name, *m));
+                    }
+                    let inner = self.pat(s);
+                    format!("{} => {}", atom(&inner), self.declare_pat(p, name, *m))
+                }
+                None => {
+                    let ruby = self.declare_pat(p, name, *m);
+                    let t = self.cx.full(&self.cx.types[p.id]);
+                    if self.is_copy_object(&t) && (*m || !self.under_ref) {
+                        self.takes.push(format!("{} = {}.deep_dup", ruby, ruby));
+                    }
+                    ruby
+                }
+            },
+            PatKind::Lit(e) => {
+                let s = self.expr(e);
+                if con_name(&self.ty(e)) == "f32" { format!("^({})", s) } else { s }
+            }
+            PatKind::Range(lo, hi, incl) => {
+                let a = match lo {
+                    Some(e) => self.expr(e),
+                    None => String::new(),
+                };
+                let b = match hi {
+                    Some(e) => self.expr(e),
+                    None => String::new(),
+                };
+                format!("({}{}{})", a, if *incl || b.is_empty() { ".." } else { "..." }, b)
+            }
+            PatKind::Tuple(items) | PatKind::Slice(items) => {
+                let inner = self.pat_seq(items, &mut holder);
+                format!("[{}]", inner)
+            }
+            PatKind::Path(path) => match self.cx.ctor(&path.canon) {
+                Some(c) => self.ctor_pat(&c),
+                None => {
+                    let e = Expr { id: p.id, line: p.line, kind: ExprKind::Path(path.clone()) };
+                    format!("^({})", self.path_const(&e, path))
+                }
+            },
+            PatKind::TupleStruct(segs, items) => {
+                let c = self.cx.ctor(segs).unwrap();
+                let name = self.ctor_pat(&c);
+                let blank = items.iter().all(|i| match &i.kind {
+                    PatKind::Wild | PatKind::Rest => true,
+                    _ => false,
+                });
+                if blank { name } else {
+                    let inner = self.pat_seq(items, &mut holder);
+                    format!("{}[{}]", name, inner)
+                }
+            }
+            PatKind::Struct(segs, fields) => {
+                let c = self.cx.ctor(segs).unwrap();
+                let class = self.ctor_pat(&c);
+                let mut parts = Vec::new();
+                for f in fields {
+                    let name = ident(&f.name);
+                    let s = self.sub_pat(&f.pat, &mut holder, &format!(":{}", name));
+                    if s == "_" {
+                        continue;
+                    }
+                    parts.push(if s == name { format!("{}:", name) } else { format!("{}: {}", name, s) });
+                }
+                if parts.is_empty() { class } else { format!("{}[{}]", class, parts.join(", ")) }
+            }
+            PatKind::Or(alts) => {
+                let mut parts = Vec::new();
+                for a in alts {
+                    parts.push(self.pat(a));
+                }
+                parts.join(" | ")
+            }
+        };
+        if holder.is_empty() { s } else { format!("{} => {}", s, holder) }
+    }
+
+    // Patterns always name the general class; specialised versions inherit from it.
+    fn ctor_pat(&mut self, c: &Ctor) -> String {
+        self.ctor_name(&c.ty, &c.variant, false)
+    }
+
+    fn ctor_name(&mut self, t: &Ty, variant: &str, exact: bool) -> String {
+        let name = con_name(t);
+        match name.as_str() {
+            "Option" | "Result" => return variant.to_string(),
+            _ => {}
+        }
+        let class = if self.cx.is_user(&name) {
+            if exact { self.class_ref(&self.cx.full(t)) } else { type_name(&name) }
+        } else {
+            format!("Rust::{}", name)
+        };
+        if variant.is_empty() { class } else { format!("{}::{}", class, type_name(variant)) }
+    }
+
+    // `value in pattern`, as a condition. Ruby has no `A(x) | B(x)`, so each way of matching is
+    // tried in turn.
+    fn test_pat(&mut self, v: &str, p: &Pat) -> String {
+        let alts = spread(p);
+        if alts.len() == 1 {
+            let s = self.pat(p);
+            return format!("({} in {})", atom(v), s);
+        }
+        let name = if is_word(v) { v.to_string() } else { self.temp() };
+        let mut tests = Vec::new();
+        let outer = self.same_names;
+        for (i, a) in alts.iter().enumerate() {
+            let before = std::mem::take(&mut self.prologue);
+            let taken = std::mem::take(&mut self.takes);
+            let s = self.pat(a);
+            self.same_names = true;
+            let subject = if i == 0 && name != v { format!("({} = {})", name, v) } else { name.clone() };
+            let mut acts = std::mem::replace(&mut self.prologue, before);
+            acts.extend(std::mem::replace(&mut self.takes, taken));
+            let test = format!("({} in {})", subject, s);
+            tests.push(if acts.is_empty() { test } else { format!("({} && ({}; true))", test, acts.join("; ")) });
+        }
+        self.same_names = outer;
+        format!("({})", tests.join(" || "))
+    }
+
+    // A block, lambda or method parameter. Anything fancy is taken apart on the first line.
+    fn param(&mut self, p: &Pat, lines: &mut Vec<String>) -> String {
+        match &p.kind {
+            PatKind::Bind(name, m, _, None) if !self.needs_ref(p) => self.declare_pat(p, name, *m),
+            PatKind::Wild => {
+                let t = self.cx.full(&self.cx.types[p.id]);
+                if self.needs_drop(&t) {
+                    let name = self.temp();
+                    self.on_exit(&name);
+                    return name;
+                }
+                "_".to_string()
+            }
+            PatKind::Ref(inner) if !self.reads_cell(p) => self.param(inner, lines),
+            PatKind::Tuple(items) if self.param_simple(p) => {
+                let mut parts = Vec::new();
+                for i in items {
+                    parts.push(self.param(i, lines));
+                }
+                format!("({})", parts.join(", "))
+            }
+            _ => {
+                let t = self.temp();
+                let mut holder = String::new();
+                let own = self.cx.full(&self.cx.types[p.id]);
+                if self.needs_drop(&own) {
+                    self.on_exit(&t);
+                }
+                if spread(p).len() > 1 {
+                    let test = self.test_pat(&t, p);
+                    lines.push(test);
+                    return t;
+                }
+                let s = if self.reads_cell(p) { self.sub_pat(p, &mut holder, "0") } else { self.pat(p) };
+                lines.push(format!("{} => {}", t, s));
+                lines.extend(std::mem::take(&mut self.prologue));
+                lines.extend(std::mem::take(&mut self.takes));
+                t
+            }
+        }
+    }
+
+    fn param_simple(&self, p: &Pat) -> bool {
+        match &p.kind {
+            PatKind::Bind(_, _, _, None) => !self.needs_ref(p),
+            PatKind::Wild => true,
+            PatKind::Ref(inner) => !self.reads_cell(p) && self.param_simple(inner),
+            PatKind::Tuple(items) => items.len() > 1 && items.iter().all(|i| self.param_simple(i)),
+            _ => false,
+        }
+    }
+
+    // ---- values, places and references ----
+
+    fn is_place(&self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Path(p) => {
+                let last = p.canon[p.canon.len() - 1].chars().next().unwrap();
+                p.segs[0] == "self" || self.name_of(&p.segs[0]).is_some() || (!last.is_lowercase() && self.cx.calls.get(&e.id).is_none() && self.is_const(p))
+            }
+            ExprKind::Field(_, _) | ExprKind::Index(_, _) => true,
+            ExprKind::Unary(op, _) => op == "*",
+            _ => false,
+        }
+    }
+
+    fn is_const(&self, p: &Path) -> bool {
+        self.cx.consts.contains_key(&p.canon[p.canon.len() - 1])
+    }
+
+    // One step of dereferencing, in Ruby.
+    fn step(&mut self, s: String, from: &Ty) -> String {
+        match from {
+            Ty::Ref(_) => s,
+            Ty::RefMut(t) => match self.kind(t) {
+                Kind::InPlace => s,
+                Kind::Value => format!("{}.v", atom(&s)),
+            },
+            Ty::Con(n, _) if n == "Rc" || n == "Guard" || n == "Lazy" || n == "Cow" => format!("{}.v", atom(&s)),
+            _ => {
+                if let Some(c) = self.cx.callee(from, "deref", &Vec::new()) {
+                    return format!("{}.{}", atom(&s), self.name_ref(&c));
+                }
+                s
+            }
+        }
+    }
+
+    fn follow(&mut self, s: String, chain: &Vec<Ty>) -> String {
+        let mut s = s;
+        for i in 0..chain.len() - 1 {
+            let from = self.cx.full(&chain[i]);
+            s = self.step(s, &from);
+        }
+        s
+    }
+
+    // Reads through every reference: what the operand of `==`, `+` or `{}` looks like.
+    fn rv(&mut self, e: &Expr) -> String {
+        let mut s = self.hold(e);
+        let mut t = self.own_ty(e);
+        loop {
+            let next = match &t {
+                Ty::Ref(x) | Ty::RefMut(x) => *x.clone(),
+                Ty::Con(n, args) if n == "Guard" => args[0].clone(),
+                _ => return s,
+            };
+            s = self.step(s, &t);
+            t = next;
+        }
+    }
+
+    // An expression that is only borrowed. If it is a fresh value somebody has to drop it later.
+    fn hold(&mut self, e: &Expr) -> String {
+        if self.is_place(e) {
+            return self.expr(e);
+        }
+        let t = self.own_ty(e);
+        if !self.needs_drop(&t) {
+            return self.expr(e);
+        }
+        if self.quiet && self.is_borrow(e) {
+            self.elide = true;
+            let s = self.expr(e);
+            self.elide = false;
+            return s;
+        }
+        let s = self.expr(e);
+        let tmp = self.temp();
+        self.temps.push(tmp.clone());
+        self.on_exit(&tmp);
+        format!("({} = {})", tmp, s)
+    }
+
+    fn is_borrow(&self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Method(_, name, _, _) if name == "borrow" || name == "borrow_mut" => {
+                self.cx.sigs[self.cx.res[&e.id].callee.sig].owner == "RefCell"
+            }
+            _ => false,
+        }
+    }
+
+    // The expression, coerced to what its context expects.
+    fn coerced(&mut self, e: &Expr) -> String {
+        let s = self.expr(e);
+        let want = match self.cx.expect.get(&e.id) {
+            Some(t) => self.cx.full(t),
+            None => return s,
+        };
+        let have = self.own_ty(e);
+        self.coerce(s, &have, &want)
+    }
+
+    fn coerce(&mut self, s: String, have: &Ty, want: &Ty) -> String {
+        let mut s = s;
+        let mut h = have.clone();
+        let target = strip(want);
+        let name = con_name(&target);
+        if name == "Rc" && name == con_name(&h) {
+            if let (Ty::Con(_, a), Ty::Con(_, b)) = (&strip(&h), &target) {
+                if con_name(&b[0]).starts_with("dyn ") && !con_name(&a[0]).starts_with("dyn ") {
+                    let k = self.vtable(&a[0], &con_name(&b[0])[4..]);
+                    return format!("{}.unsize {{ |x| \u{5}{}\u{6}x\u{7} }}", atom(&s), k);
+                }
+            }
+        }
+        if name.starts_with("dyn ") {
+            let from = strip(&h);
+            let fname = con_name(&from);
+            if fname.starts_with("dyn ") || fname == "Iter" {
+                return s;
+            }
+            let trait_name = &name[4..];
+            if self.cx.is_user_trait(trait_name) || trait_name == "Any" {
+                // Auto-deref through smart pointers first: &Rc<Circle> as &dyn Shape.
+                let mut cur = from.clone();
+                while !self.cx.implements(&cur, trait_name) && trait_name != "Any" {
+                    match self.cx.deref_step(&cur) {
+                        Some(next) => {
+                            s = self.step(s, &cur);
+                            cur = self.cx.full(&next);
+                        }
+                        None => break,
+                    }
+                }
+                let k = self.vtable(&strip(&cur), trait_name);
+                return format!("\u{5}{}\u{6}{}\u{7}", k, s);
+            }
+            return s;
+        }
+        if name == "Iter" && con_name(&h) != "Iter" {
+            return self.to_iter(&s, &h);
+        }
+        if name == "Future" && con_name(&h) != "Future" {
+            return s;
+        }
+        // &mut T where T or &T is wanted, and deref coercion (&Rc<T> to &T, &String to &str).
+        let mut rounds = 0;
+        while rounds < 8 {
+            rounds += 1;
+            let done = match (&h, want) {
+                (Ty::RefMut(_), Ty::RefMut(b)) => con_name(&h) == con_name(b) || !self.derefs_to(&h, &name),
+                (Ty::Ref(a), Ty::Ref(b)) => con_name(a) == con_name(b) || !self.derefs_to(&h, &name),
+                (Ty::RefMut(_), _) => false,
+                (Ty::Con(_, _), _) => con_name(&h) == name || !self.derefs_to(&h, &name),
+                _ => true,
+            };
+            if done {
+                return s;
+            }
+            let next = match self.cx.deref_step(&h) {
+                Some(n) => self.cx.full(&n),
+                None => return s,
+            };
+            s = self.step(s, &h);
+            h = match (&h, next) {
+                (Ty::Ref(_), n) => ref_to(n),
+                (_, n) => n,
+            };
+            if let Ty::Ref(x) = &h {
+                if let Ty::Con(_, _) = &**x {
+                    if con_name(x) == name {
+                        return s;
+                    }
+                    h = *x.clone();
+                }
+            }
+        }
+        s
+    }
+
+    fn derefs_to(&self, t: &Ty, name: &str) -> bool {
+        let mut cur = t.clone();
+        for _ in 0..8 {
+            if con_name(&cur) == name {
+                return true;
+            }
+            match self.cx.deref_step(&strip(&cur)) {
+                Some(n) => cur = self.cx.full(&n),
+                None => return false,
+            }
+        }
+        false
+    }
+
+    fn to_iter(&mut self, s: &str, t: &Ty) -> String {
+        let own = strip(t);
+        let n = con_name(&own);
+        if self.cx.is_user(&n) {
+            if self.cx.has_impl(&own, "Iterator") {
+                return format!("Rust.iter({})", s);
+            }
+            for x in [t.clone(), own] {
+                if let Some(c) = self.cx.callee(&x, "into_iter", &Vec::new()) {
+                    let sig = &self.cx.sigs[c.sig];
+                    let ret = self.cx.full(&crate::infer::subst(&sig.ret, &HashMap::new()));
+                    let name = self.name_ref(&c);
+                    let out = format!("{}.{}", atom(s), name);
+                    return if con_name(&ret) == "Iter" || con_name(&ret) == "_" { out } else { format!("Rust.iter({})", out) };
+                }
+            }
+        }
+        if n == "Iter" {
+            return s.to_string();
+        }
+        if n == "Rc" {
+            return format!("{}.v.iter", atom(s));
+        }
+        if let Ty::RefMut(inner) = t {
+            let item = payload(inner);
+            if !item.is_empty() {
+                let suffix = if self.kind(&item[item.len() - 1]) == Kind::InPlace { "" } else { "_ref" };
+                return format!("{}.iter_mut{}", atom(s), suffix);
+            }
+        }
+        let owned = match t {
+            Ty::Con(_, _) => self.needs_drop(t),
+            _ => false,
+        };
+        format!("{}.iter{}", atom(s), if owned { ".owning" } else { "" })
+    }
+
+    // A by-value use. Copies are copied; anything that will be dropped is moved for real.
+    pub fn val(&mut self, e: &Expr) -> String {
+        if self.is_place(e) {
+            let t = self.own_ty(e);
+            if self.is_copy_object(&t) {
+                let s = self.coerced(e);
+                return format!("{}.deep_dup", atom(&s));
+            }
+            if let ExprKind::Path(p) = &e.kind {
+                let local = p.segs[0] == "self" || self.name_of(&p.segs[0]).is_some();
+                if !local {
+                    let s = self.coerced(e);
+                    let fresh = match &t {
+                        Ty::Con(_, _) => self.kind(&t) == Kind::InPlace,
+                        _ => false,
+                    };
+                    return if fresh { format!("{}.deep_dup", atom(&s)) } else { s };
+                }
+            }
+            if self.needs_drop(&t) {
+                let s = self.move_out(e);
+                let want = self.cx.expect.get(&e.id).map(|w| self.cx.full(w));
+                return match want {
+                    Some(w) => self.coerce(s, &t, &w),
+                    None => s,
+                };
+            }
+        }
+        self.coerced(e)
+    }
+
+    fn move_out(&mut self, e: &Expr) -> String {
+        match &e.kind {
+            ExprKind::Path(_) => {
+                let n = self.expr(e);
+                if n == "self" { n } else { format!("Rust.moved({}, {} = nil)", n, n) }
+            }
+            ExprKind::Unary(_, inner) => match self.own_ty(inner) {
+                Ty::Ref(_) | Ty::RefMut(_) => self.expr(e),
+                _ => self.move_out(inner),
+            },
+            ExprKind::Field(base, name) => {
+                let s = self.base(base, e.id);
+                if name.starts_with('_') && is_digits(&name[1..]) {
+                    return format!("{}.move_out({})", atom(&s), &name[1..]);
+                }
+                format!("{}.move_out(:{})", atom(&s), ident(name))
+            }
+            _ => self.expr(e),
+        }
+    }
+
+    fn vals(&mut self, es: &Vec<Expr>) -> Vec<String> {
+        let mut out = Vec::new();
+        for e in es {
+            out.push(self.val(e));
+        }
+        out
+    }
+
+    // The owner of a field, an index or a call, dereferenced as far as the checker had to go.
+    fn base(&mut self, e: &Expr, at: usize) -> String {
+        let s = self.hold(e);
+        match self.cx.chains.get(&at).cloned() {
+            Some(chain) => self.follow(s, &chain),
+            None => s,
+        }
+    }
+
+    // `&mut place`, or the cell behind a place that Ruby cannot mutate.
+    fn mutref(&mut self, e: &Expr) -> String {
+        let t = self.own_ty(e);
+        if let ExprKind::Index(base, i) = &e.kind {
+            if con_name(&self.ty(i)) == "Range" && self.cx.calls.get(&e.id).is_none() {
+                let s = self.base(base, e.id);
+                let k = self.rv(i);
+                return format!("{}.slice_mut({})", atom(&s), strip_parens(&k));
+            }
+        }
+        if let ExprKind::Unary(op, inner) = &e.kind {
+            if op == "*" {
+                match self.own_ty(inner) {
+                    Ty::RefMut(_) | Ty::Ref(_) => return self.hold(inner),
+                    Ty::Con(n, _) if n == "Guard" => {
+                        let s = self.hold(inner);
+                        return if self.kind(&t) == Kind::InPlace { format!("{}.v", atom(&s)) } else { s };
+                    }
+                    other => {
+                        if let Some(c) = self.cx.callee(&other, "deref_mut", &Vec::new()) {
+                            let s = self.hold(inner);
+                            return format!("{}.{}", atom(&s), self.name_ref(&c));
+                        }
+                    }
+                }
+                if self.kind(&t) != Kind::InPlace {
+                    return self.mutref(inner);
+                }
+            }
+        }
+        if self.kind(&t) == Kind::InPlace {
+            return self.hold(e);
+        }
+        match &e.kind {
+            ExprKind::Field(base, name) => {
+                let s = self.base(base, e.id);
+                if name.starts_with('_') && is_digits(&name[1..]) {
+                    return format!("{}.ref_at({})", atom(&s), &name[1..]);
+                }
+                format!("{}.ref_at(:{})", atom(&s), ident(name))
+            }
+            ExprKind::Index(base, i) => {
+                let s = self.base(base, e.id);
+                if self.cx.calls.get(&e.id).is_some() {
+                    return self.index_mut(e, &s, i);
+                }
+                let k = self.rv(i);
+                format!("{}.ref_at({})", atom(&s), k)
+            }
+            ExprKind::Path(_) => {
+                let n = self.expr(e);
+                if n == "me" {
+                    return n;
+                }
+                format!("Rust::Ref.new(-> {{ {} }}, ->(new) {{ {} = new }})", n, n)
+            }
+            _ => format!("Rust::Cell.new({})", self.hold(e)),
+        }
+    }
+
+    fn index_mut(&mut self, e: &Expr, base: &str, i: &Expr) -> String {
+        let owner = self.cx.calls[&e.id].self_ty.clone();
+        let owner = strip(&self.cx.full(&owner));
+        let it = self.own_ty(i);
+        let k = self.val(i);
+        match self.cx.callee(&owner, "index_mut", &vec![it]) {
+            Some(c) => format!("{}.{}({})", atom(base), self.name_ref(&c), k),
+            None => die(e.line, "this type implements Index but not IndexMut"),
+        }
+    }
+
+    fn assign(&mut self, target: &Expr, v: &str) -> String {
+        let t = self.own_ty(target);
+        let drops = self.needs_drop(&t);
+        // Assigning over a value drops the old one, after the new one has been computed.
+        let over = |old: &str| if drops { format!("Rust.swap_in({}, {})", v, old) } else { v.to_string() };
+        match &target.kind {
+            ExprKind::Path(p) if p.segs[0] == "_" => v.to_string(),
+            ExprKind::Path(_) => {
+                let s = self.expr(target);
+                if s == "me" {
+                    return format!("me.v = {}", over("me.v"));
+                }
+                format!("{} = {}", s, over(&s))
+            }
+            ExprKind::Unary(op, inner) if op == "*" => {
+                let it = self.own_ty(inner);
+                match &it {
+                    Ty::RefMut(t) => {
+                        let s = self.hold(inner);
+                        match self.kind(t) {
+                            Kind::Value => format!("{}.v = {}", atom(&s), over(&format!("{}.v", atom(&s)))),
+                            Kind::InPlace => if drops { format!("Rust.overwrite({}, {})", s, v) } else { format!("{}.replace({})", atom(&s), v) },
+                        }
+                    }
+                    Ty::Con(n, _) if n == "Guard" => {
+                        let s = self.hold(inner);
+                        if drops && !is_word(&s) {
+                            return format!("{}.update {{ |cur| Rust.swap_in({}, cur) }}", atom(&s), v);
+                        }
+                        format!("{}.v = {}", atom(&s), over(&format!("{}.v", atom(&s))))
+                    }
+                    other => {
+                        if let Some(c) = self.cx.callee(other, "deref_mut", &Vec::new()) {
+                            let s = self.hold(inner);
+                            let place = format!("{}.{}", atom(&s), self.name_ref(&c));
+                            return if self.kind(&t) == Kind::InPlace { format!("{}.replace({})", place, v) } else { format!("{}.v = {}", place, v) };
+                        }
+                        self.assign(inner, v)
+                    }
+                }
+            }
+            ExprKind::Field(base, name) => {
+                let s = self.base(base, target.id);
+                if con_name(&self.chain_end(target.id)) == "tuple" {
+                    return format!("{}[{}] = {}", atom(&s), &name[1..], over(&format!("{}[{}]", atom(&s), &name[1..])));
+                }
+                let f = ident(name);
+                if s == "self" {
+                    return format!("@{} = {}", f, over(&format!("@{}", f)));
+                }
+                let old = self.read_field(&s, name, &self.chain_end(target.id));
+                format!("{}.{} = {}", atom(&s), f, over(&old))
+            }
+            ExprKind::Index(base, i) => {
+                let s = self.base(base, target.id);
+                if self.cx.calls.get(&target.id).is_some() {
+                    let r = self.index_mut(target, &s, i);
+                    return match self.kind(&t) {
+                        Kind::InPlace => if drops { format!("Rust.overwrite({}, {})", r, v) } else { format!("{}.replace({})", r, v) },
+                        Kind::Value => format!("{}.v = {}", r, v),
+                    };
+                }
+                let k = self.rv(i);
+                format!("{}.set({}, {})", atom(&s), k, over(&format!("{}.fetch({})", atom(&s), k)))
+            }
+            ExprKind::Tuple(items) | ExprKind::Array(items, _) => {
+                let tmp = self.temp();
+                let mut parts = vec![format!("{} = {}", tmp, v)];
+                for (i, x) in items.iter().enumerate() {
+                    let blank = match &x.kind {
+                        ExprKind::Path(p) => p.segs[0] == "_",
+                        _ => false,
+                    };
+                    if !blank {
+                        parts.push(self.assign(x, &format!("{}[{}]", tmp, i)));
+                    }
+                }
+                parts.join("\n")
+            }
+            _ => die(target.line, "cannot assign to this expression"),
+        }
+    }
+
+    fn chain_end(&self, id: usize) -> Ty {
+        match self.cx.chains.get(&id) {
+            Some(c) => self.cx.full(&c[c.len() - 1]),
+            None => unit(),
+        }
+    }
+
+    fn read_field(&mut self, s: &str, name: &str, owner: &Ty) -> String {
+        let f = ident(name);
+        if s == "self" {
+            return format!("@{}", f);
+        }
+        if !self.cx.lookup(owner, name).is_empty() || method_ident(name) != *name {
+            return format!("{}.instance_variable_get(:@{})", atom(s), f);
+        }
+        format!("{}.{}", atom(s), f)
+    }
+
+    // ---- arithmetic ----
+
+    fn arith(&self, op: &str, a: &str, b: &str, t: &Ty) -> String {
+        let n = con_name(t);
+        let plain = format!("{} {} {}", atom(a), op, atom(b));
+        let small = is_digits(b) && b.len() < 3;
+        if is_int(&n) {
+            return match op {
+                "+" | "-" | "*" => if self.unchecked { plain } else { format!("({}).{}", plain, n) },
+                "/" if is_signed(&n) => if small { format!("{}.tdiv({})", atom(a), b) } else { format!("{}.tdiv({}).{}", atom(a), b, n) },
+                "%" if is_signed(&n) => if small && b != "0" { format!("{}.remainder({})", atom(a), b) } else { format!("{}.trem({}, :{})", atom(a), b, n) },
+                "<<" if small && b.parse::<u32>().unwrap() < int_bits(&n) => format!("({}).as_{}", plain, n),
+                ">>" if small && b.parse::<u32>().unwrap() < int_bits(&n) => plain,
+                "<<" => format!("{}.shl({}, :{})", atom(a), b, n),
+                ">>" => format!("{}.shr({}, :{})", atom(a), b, n),
+                _ => plain,
+            };
+        }
+        if op == "%" {
+            return format!("{}.frem({})", atom(a), b);
+        }
+        plain
+    }
+
+    fn operand(&mut self, e: &Expr) -> String {
+        self.val(e)
+    }
+
+    fn binary(&mut self, e: &Expr, op: &str, a: &Expr, b: &Expr) -> String {
+        if op == "&&" || op == "||" {
+            let mut parts = Vec::new();
+            for x in [a, b] {
+                let s = self.cond(x);
+                let same = match &x.kind {
+                    ExprKind::Binary(o, _, _) => o == op,
+                    _ => false,
+                };
+                let bare = is_comparison(x) || same || (s.starts_with('!') && atom(&s[1..]) == s[1..]);
+                parts.push(if bare { s } else { atom(&s) });
+            }
+            return parts.join(&format!(" {} ", op));
+        }
+        if let Some(c) = self.cx.calls.get(&e.id).cloned() {
+            let c = self.cx.close(&c);
+            let x = if is_comparison(e) { self.rv(a) } else { self.operand(a) };
+            let y = if is_comparison(e) { self.rv(b) } else { self.operand(b) };
+            let have = self.own_ty(a);
+            let x = if is_comparison(e) { x } else { self.coerce(x, &have, &c.self_ty) };
+            let r = self.cx.sigs[c.sig].rname.clone();
+            if is_word(&r) {
+                let s = format!("{}.{}({})", atom(&x), self.name_ref(&c), y);
+                if ["<", ">", "<=", ">="].contains(&op) {
+                    return format!("Rust.holds?({}, :{})", s, op);
+                }
+                return if op == "!=" { format!("!{}", s) } else { s };
+            }
+            // Generic operators may get a word for a name in the end, so always use a dot then.
+            if c.args.is_empty() {
+                self.instance(&c);
+                return format!("{} {} {}", atom(&x), r, atom(&y));
+            }
+            return format!("{}.{}({})", atom(&x), self.name_ref(&c), y);
+        }
+        let x = self.rv(a);
+        let y = self.rv(b);
+        if (op == "==" || op == "!=") && self.nested_float(&self.ty(a)) {
+            // Ruby thinks an array holding NaN equals itself.
+            return format!("{}Rust.eq({}, {})", if op == "!=" { "!" } else { "" }, x, y);
+        }
+        if is_comparison(e) {
+            return format!("{} {} {}", atom(&x), op, atom(&y));
+        }
+        let t = self.ty(a);
+        self.arith(op, &x, &y, &t)
+    }
+
+    // A condition gives up its temporaries before anything acts on it.
+    fn cond(&mut self, e: &Expr) -> String {
+        if has_let(e) {
+            return self.rv(e);
+        }
+        let mark = self.temps.len();
+        let outer = self.quiet;
+        self.listen(e);
+        let s = self.rv(e);
+        self.quiet = outer;
+        let done = self.drop_temps(mark);
+        if done.is_empty() { s } else { format!("Rust.after({}) {{ {} }}", s, done.join("; ")) }
+    }
+
+    fn compound(&mut self, e: &Expr, op: &str, a: &Expr, b: &Expr) -> String {
+        if let Some(c) = self.cx.calls.get(&e.id).cloned() {
+            let c = self.cx.close(&c);
+            let rhs = self.val(b);
+            let name = self.name_ref(&c);
+            if self.uses_me(&c) {
+                let cell = self.mutref(a);
+                return format!("Rust.on({}) {{ |x, me| x.{}(me, {}) }}", cell, name, rhs);
+            }
+            let s = self.rv(a);
+            return format!("{}.{}({})", atom(&s), name, rhs);
+        }
+        let mut rhs = self.rv(b);
+        let mut first = String::new();
+        if !self.simple_place(a) && !self.repeatable(b) {
+            let tmp = self.temp();
+            first = format!("{} = {}\n", tmp, rhs);
+            rhs = tmp;
+        }
+        let s = self.compound_op(a, op, &rhs);
+        format!("{}{}", first, s)
+    }
+
+    fn compound_op(&mut self, a: &Expr, op: &str, rhs: &str) -> String {
+        let rhs = rhs.to_string();
+        let t = self.ty(a);
+        let bin = &op[..op.len() - 1];
+        if con_name(&t) == "String" {
+            let s = self.rv(a);
+            return format!("{} << {}", atom(&s), atom(&rhs));
+        }
+        let simple = match &a.kind {
+            ExprKind::Path(_) => true,
+            ExprKind::Field(base, _) => self.repeatable(base),
+            ExprKind::Index(base, i) => self.repeatable(base) && self.repeatable(i) && self.cx.calls.get(&a.id).is_none(),
+            ExprKind::Unary(_, inner) => match &inner.kind {
+                ExprKind::Path(_) => true,
+                _ => false,
+            },
+            _ => false,
+        };
+        if !simple {
+            let r = self.mutref(a);
+            return format!("{}.update {{ |cur| {} }}", atom(&r), self.arith(bin, "cur", &rhs, &t));
+        }
+        let cur = self.rv(a);
+        let v = self.arith(bin, &cur, &rhs, &t);
+        if let (ExprKind::Path(_), Ty::RefMut(_)) = (&a.kind, self.own_ty(a)) {
+            let n = self.expr(a);
+            return format!("{}.v = {}", n, v);
+        }
+        self.assign(a, &v)
+    }
+
+    fn simple_place(&self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Path(_) => true,
+            ExprKind::Field(b, _) | ExprKind::Unary(_, b) => self.simple_place(b),
+            _ => self.repeatable(e),
+        }
+    }
+
+    // Safe to write out twice: no calls, no temporaries.
+    fn repeatable(&self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Path(_) | ExprKind::Int(_, _) => true,
+            ExprKind::Field(b, _) | ExprKind::Unary(_, b) | ExprKind::Cast(b, _) => self.repeatable(b),
+            ExprKind::Index(a, b) => self.cx.calls.get(&e.id).is_none() && self.repeatable(a) && self.repeatable(b),
+            ExprKind::Binary(_, a, b) => self.repeatable(a) && self.repeatable(b),
+            ExprKind::Method(b, name, _, args) => name == "len" && args.is_empty() && self.repeatable(b),
+            _ => false,
+        }
+    }
+
+    fn cast(&mut self, inner: &Expr, to: &Ty) -> String {
+        match to {
+            Ty::RefMut(_) => {
+                // To a raw pointer. `&x as *const T` still has to point at x itself.
+                if let ExprKind::Ref(_, x) = &inner.kind {
+                    return self.mutref(x);
+                }
+                if let Ty::Con(n, _) = self.ty(inner) {
+                    if is_int(&n) {
+                        return "nil".to_string();
+                    }
+                }
+                return self.expr(inner);
+            }
+            Ty::Ref(_) | Ty::Fn(_, _) => return self.val(inner),
+            Ty::Con(n, _) if n.starts_with("dyn ") => return self.val(inner),
+            _ => {}
+        }
+        let s = self.rv(inner);
+        let from = con_name(&self.ty(inner));
+        let to = con_name(to);
+        if from == to {
+            return s;
+        }
+        if is_float(&to) {
+            let word = if to == "f64" { "to_f" } else { "f32" };
+            return format!("{}.{}", atom(&s), word);
+        }
+        if to == "char" {
+            return format!("Rust.char({})", s);
+        }
+        if !is_int(&to) {
+            return s;
+        }
+        if is_int(&from) {
+            let literal = is_digits(&s) && s.len() < 3;
+            return if literal || int_fits(&from, &to) { s } else { format!("{}.as_{}", atom(&s), to) };
+        }
+        match from.as_str() {
+            "f64" => format!("Rust.float_to_int({}, :{})", s, to),
+            "f32" => format!("Rust.float_to_int({}.to_f, :{})", atom(&s), to),
+            "bool" => format!("({} ? 1 : 0)", atom(&s)),
+            "char" => if int_bits(&to) < 32 { format!("{}.ord.as_{}", atom(&s), to) } else { format!("{}.ord", atom(&s)) },
+            "fn" => format!("{}.object_id", atom(&s)),
+            _ => format!("{}.discr", atom(&s)),
+        }
+    }
+
+    // ---- From, Into and ? ----
+
+    fn convert(&mut self, s: &str, from: &Ty, to: &Ty, line: usize) -> String {
+        if show(from) == show(to) {
+            return s.to_string();
+        }
+        let name = con_name(to);
+        if self.cx.is_user(&name) {
+            if let Some(c) = self.cx.callee(to, "from", &vec![from.clone()]) {
+                let class = self.class_ref(to);
+                return format!("{}.{}({})", class, self.name_ref(&c), s);
+            }
+        }
+        if let Some(c) = self.cx.callee(&strip(from), "into", &Vec::new()) {
+            return format!("{}.{}", atom(s), self.name_ref(&c));
+        }
+        let mut s = s.to_string();
+        if let Ty::RefMut(_) = from {
+            s = self.step(s, from);
+        }
+        let have = con_name(from);
+        match name.as_str() {
+            "String" => format!("Rust.string({})", s),
+            "f64" => format!("{}.to_f", atom(&s)),
+            "f32" => format!("{}.f32", atom(&s)),
+            "Option" if have != "Option" => format!("Some[{}]", s),
+            "Cow" if have != "Cow" => format!("Rust::Cow::{}[{}]", if show(from).starts_with('&') { "Borrowed" } else { "Owned" }, s),
+            "Rc" if have != "Rc" => format!("Rust::Rc.new({})", s),
+            "Vec" if have == "str" || have == "String" => format!("{}.bytes", atom(&s)),
+            "Vec" if have != "Vec" && have != "Array" => format!("{}.to_a", atom(&s)),
+            "HashMap" => format!("{}.to_h", atom(&s)),
+            "HashSet" => format!("{}.to_set", atom(&s)),
+            "BTreeMap" => format!("Rust::BTreeMap.from({})", s),
+            _ => {
+                if name.starts_with("dyn ") {
+                    return self.coerce(s, from, to);
+                }
+                if is_int(&name) {
+                    return format!("Rust.to_int({})", s);
+                }
+                if name == con_name(from) || (name == "Vec" || name == "VecDeque") {
+                    return s;
+                }
+                die(line, &format!("no conversion from `{}` to `{}`", show(from), show(to)))
+            }
+        }
+    }
+
+    fn try_expr(&mut self, inner: &Expr) -> String {
+        let own = self.own_ty(inner);
+        let s = if self.is_place(inner) && self.needs_drop(&own) { self.move_out(inner) } else { self.expr(inner) };
+        self.saw_return = true;
+        let t = self.ty(inner);
+        if con_name(&t) == "Option" {
+            return format!("{}.try {{ return None }}", atom(&s));
+        }
+        let ret = self.cx.full(&self.rets[self.rets.len() - 1]);
+        let mut conv = "e".to_string();
+        if let (Ty::Con(_, a), Ty::Con(n, b)) = (&t, &ret) {
+            if n == "Result" {
+                conv = self.convert("e", &a[1], &b[1], inner.line);
+            }
+        }
+        format!("{}.try {{ |e| return Err[{}] }}", atom(&s), conv)
+    }
+
+    // ---- formatting ----
+
+    fn interp(&mut self, pieces: &Vec<Piece>) -> String {
+        let mut out = String::new();
+        self.ends_clean = false;
+        for p in pieces {
+            out.push_str(&escape(&p.lit));
+            self.ends_clean = !p.lit.is_empty() && !p.lit.ends_with('\n');
+            if let Some(a) = &p.arg {
+                if let (ExprKind::Str(s), "") = (&a.kind, p.spec.as_str()) {
+                    out.push_str(&escape(s));
+                    self.ends_clean = !s.is_empty() && !s.ends_with('\n');
+                    continue;
+                }
+                let mut s = self.rv(a);
+                let t = con_name(&self.ty(a));
+                if is_int(&t) && is_signed(&t) && ["x", "X", "b", "o"].iter().any(|k| p.spec.ends_with(k)) {
+                    s = format!("{}.as_u{}", atom(&s), &t[1..]);
+                }
+                let plain = is_int(&t) || t == "f32" || self.cx.is_user(&t) || ["str", "String", "char", "bool"].contains(&t.as_str());
+                let code = if p.spec.is_empty() {
+                    if plain { s } else { format!("Rust.display({})", s) }
+                } else if p.spec == "?" {
+                    format!("Rust.debug({})", s)
+                } else {
+                    let mut args = vec![s, format!("\"{}\"", escape(&p.spec))];
+                    for x in &p.spec_args {
+                        args.push(self.rv(x));
+                    }
+                    format!("Rust.fmt({})", args.join(", "))
+                };
+                self.ends_clean = is_int(&t) || is_float(&t) || t == "bool" || p.spec == "?";
+                out.push_str(&format!("#{{{}}}", code));
+            }
+        }
+        out
+    }
+
+    fn format_of(&mut self, e: &Expr) -> String {
+        match &e.kind {
+            ExprKind::Format(pieces) => self.interp(pieces),
+            _ => String::new(),
+        }
+    }
+
+    fn macro_call(&mut self, e: &Expr, name: &str, args: &Vec<Expr>) -> String {
+        match name {
+            "matches" => self.expr(&args[0]),
+            "println" | "eprintln" => {
+                let s = self.format_of(&args[0]);
+                let puts = if name == "println" { "puts" } else { "$stderr.puts" };
+                if s.is_empty() {
+                    return puts.to_string();
+                }
+                // `puts` swallows a trailing newline, so only use it when the text cannot end in one.
+                if self.ends_clean {
+                    return format!("{} \"{}\"", puts, s);
+                }
+                format!("{} \"{}\\n\"", puts.replace("puts", "print"), s)
+            }
+            "print" => format!("print \"{}\"", self.format_of(&args[0])),
+            "eprint" => format!("$stderr.print \"{}\"", self.format_of(&args[0])),
+            "format" => {
+                let s = self.format_of(&args[0]);
+                if s.contains("#{") { format!("\"{}\"", s) } else { format!("+\"{}\"", s) }
+            }
+            "write" | "writeln" => {
+                let t = self.rv(&args[0]);
+                let s = self.format_of(&args[1]);
+                let nl = if name == "writeln" { "\\n" } else { "" };
+                format!("{}.write_fmt(\"{}{}\")", atom(&t), s, nl)
+            }
+            "panic" | "unreachable" | "todo" | "unimplemented" => {
+                let s = self.format_of(&args[0]);
+                let lead = match name {
+                    "unreachable" => "internal error: entered unreachable code",
+                    "todo" => "not yet implemented",
+                    "unimplemented" => "not implemented",
+                    _ => "",
+                };
+                let msg = if lead.is_empty() {
+                    if s.is_empty() { "explicit panic".to_string() } else { s }
+                } else if s.is_empty() {
+                    lead.to_string()
+                } else {
+                    format!("{}: {}", lead, s)
+                };
+                format!("raise(Rust::Panic, \"{}\")", msg)
+            }
+            "assert" | "debug_assert" => {
+                let c = self.rv(&args[0]);
+                if args.len() > 1 {
+                    return format!("Rust.assert({}) {{ \"{}\" }}", c, self.format_of(&args[1]));
+                }
+                format!("Rust.assert({})", c)
+            }
+            "assert_eq" | "assert_ne" | "debug_assert_eq" | "debug_assert_ne" => {
+                let a = self.rv(&args[0]);
+                let b = self.rv(&args[1]);
+                let f = if name.ends_with("_ne") { "assert_ne" } else { "assert_eq" };
+                if args.len() > 2 {
+                    return format!("Rust.{}({}, {}) {{ \"{}\" }}", f, a, b, self.format_of(&args[2]));
+                }
+                format!("Rust.{}({}, {})", f, a, b)
+            }
+            _ => die(e.line, &format!("macro `{}!` is not supported", name)),
+        }
+    }
+
+    // ---- expressions ----
+
+    pub fn expr(&mut self, e: &Expr) -> String {
+        let elide = std::mem::replace(&mut self.elide, false);
+        if e.line > 0 {
+            self.line = e.line;
+        }
+        match &e.kind {
+            ExprKind::Int(text, _) => match con_name(&self.ty(e)).as_str() {
+                "f64" => format!("{}.0", text.trim_end_matches('_')),
+                _ => text.clone(),
+            },
+            ExprKind::Float(text) => {
+                let text = text.replace("f32", "");
+                let s = if text.contains('.') { text.clone() } else { text.replace("e", ".0e") };
+                if con_name(&self.ty(e)) == "f32" { format!("{}.f32", s) } else { s }
+            }
+            ExprKind::Str(s) => format!("\"{}\"", escape(s)),
+            ExprKind::Char(c) => char_lit(*c),
+            ExprKind::Bool(b) => b.to_string(),
+            ExprKind::Path(p) => self.path(e, p),
+            ExprKind::Unary(op, inner) => self.unary(e, op, inner),
+            ExprKind::Ref(is_mut, inner) => if *is_mut { self.mutref(inner) } else { self.hold(inner) },
+            ExprKind::Binary(op, a, b) => self.binary(e, op, a, b),
+            ExprKind::Assign(op, a, b) => {
+                if op != "=" {
+                    return self.compound(e, op, a, b);
+                }
+                let v = self.val(b);
+                if self.simple_place(a) || self.repeatable(b) {
+                    return self.assign(a, &v);
+                }
+                // Rust works out the new value before it looks at where to put it.
+                let tmp = self.temp();
+                format!("{} = {}\n{}", tmp, v, self.assign(a, &tmp))
+            }
+            ExprKind::Call(f, args) => self.call(e, f, args),
+            ExprKind::Method(recv, name, _, args) => self.method(e, recv, name, args, elide),
+            ExprKind::Field(base, name) => {
+                let s = self.base(base, e.id);
+                let t = self.chain_end(e.id);
+                if con_name(&t) == "tuple" {
+                    return format!("{}[{}]", atom(&s), &name[1..]);
+                }
+                self.read_field(&s, name, &t)
+            }
+            ExprKind::Index(base, i) => {
+                let s = self.base(base, e.id);
+                if let Some(c) = self.cx.calls.get(&e.id).cloned() {
+                    let c = self.cx.close(&c);
+                    let k = self.val(i);
+                    let ret = match self.cx.inst_ret(&c) {
+                        Ty::Ref(_) => String::new(),
+                        _ => String::new(),
+                    };
+                    if self.cx.sigs[c.sig].rname == "[]" && c.args.is_empty() {
+                        self.instance(&c);
+                        return format!("{}[{}]{}", atom(&s), k, ret);
+                    }
+                    return format!("{}.{}({})", atom(&s), self.name_ref(&c), k);
+                }
+                let k = self.rv(i);
+                let n = con_name(&self.chain_end(e.id));
+                if n == "str" || n == "String" {
+                    return format!("{}.byte_slice({})", atom(&s), strip_parens(&k));
+                }
+                if con_name(&self.ty(i)) == "Range" {
+                    return format!("{}.slice_at({})", atom(&s), strip_parens(&k));
+                }
+                format!("{}.fetch({})", atom(&s), k)
+            }
+            ExprKind::Range(a, b, incl) => {
+                let lo = match a {
+                    Some(x) => self.rv(x),
+                    None => "0".to_string(),
+                };
+                match b {
+                    Some(x) => {
+                        let hi = self.rv(x);
+                        format!("({}{}{})", atom(&lo), if *incl { ".." } else { "..." }, atom(&hi))
+                    }
+                    None => format!("({}..)", atom(&lo)),
+                }
+            }
+            ExprKind::Cast(inner, _) => {
+                let to = self.own_ty(e);
+                self.cast(inner, &to)
+            }
+            ExprKind::Try(inner) => self.try_expr(inner),
+            ExprKind::If(_, _, _) => {
+                let s = self.if_expr(e, "if");
+                format!("{}\nend", s)
+            }
+            ExprKind::Let(p, inner) => {
+                let s = self.subject(inner, p);
+                self.test_pat(&s, p)
+            }
+            ExprKind::Match(subject, arms) => self.match_expr(subject, arms),
+            ExprKind::Block(b) => {
+                let s = self.block_body(b);
+                if s.starts_with("begin\n") && s.matches("\nbegin").count() == 0 && s.ends_with("\nend") && s.contains("\nensure\n") {
+                    return s;
+                }
+                format!("begin\n{}\nend", indent(&s))
+            }
+            ExprKind::Labeled(label, b) => {
+                self.loops.push(LoopCtx { label: label.clone(), throwing: false, shares: false });
+                let s = self.block_body(b);
+                self.loops.pop();
+                format!("catch(:{}) do\n{}\nend", label, indent(&s))
+            }
+            ExprKind::Async(b) => {
+                let mark = self.used.len();
+                let ret = match self.own_ty(e) {
+                    Ty::Con(_, args) => args[0].clone(),
+                    _ => unit(),
+                };
+                self.rets.push(ret);
+                let loops = std::mem::take(&mut self.loops);
+                self.scopes.push(Scope::default());
+                let depth = self.scopes.len();
+                let body = self.block_body(b);
+                self.scopes.pop();
+                self.loops = loops;
+                self.rets.pop();
+                let code = format!("Rust::Future.new(-> {})", braces("", &body));
+                self.own_captures(code, mark, depth, true)
+            }
+            ExprKind::Await(inner) => {
+                self.saw_return = true;
+                let s = self.val(inner);
+                let t = self.own_ty(inner);
+                let own = strip(&t);
+                if con_name(&own) != "Future" {
+                    if let Some(c) = self.cx.callee(&own, "into_future", &Vec::new()) {
+                        return format!("Rust.await({}.{})", atom(&s), self.name_ref(&c));
+                    }
+                    self.cx.callee(&own, "poll", &Vec::new()).map(|c| self.instance(&c));
+                }
+                format!("Rust.await({})", s)
+            }
+            ExprKind::While(label, c, b) => {
+                self.scopes.push(Scope::default());
+                let mark = self.temps.len();
+                self.listen(e);
+                let cond = self.cond(c);
+                let mut lead = std::mem::take(&mut self.prologue);
+                lead.extend(std::mem::take(&mut self.takes));
+                // What `while let` looked at lives until the end of each pass.
+                let done = self.drop_temps(mark);
+                self.loops.push(LoopCtx { label: label.clone(), throwing: false, shares: true });
+                self.loops.pop();
+                let own = std::mem::take(&mut self.scopes[0].drops);
+                self.scopes[0].drops = own;
+                let depth = self.scopes.len() - 1;
+                let per_pass = std::mem::take(&mut self.scopes[depth].drops);
+                let mut s = self.loop_text(label, &format!("while {}", cond), b, &lead, &per_pass);
+                self.scopes.pop();
+                for t in done.iter().map(|d| d[..d.find(' ').unwrap()].to_string()) {
+                    self.on_exit(&t);
+                    s.push_str(&format!("\n{} = Rust.drop({})", t, t));
+                }
+                s
+            }
+            ExprKind::Loop(label, b) => self.loop_text(label, "while true", b, &Vec::new(), &Vec::new()),
+            ExprKind::For(label, p, it, b) => self.for_expr(label, p, it, b),
+            ExprKind::Break(label, v) => {
+                let v = match v {
+                    Some(x) => jump_value(self.val(x)),
+                    None => String::new(),
+                };
+                self.jump(label, "break", &v)
+            }
+            ExprKind::Continue(label) => self.jump(label, "next", ""),
+            ExprKind::Return(v) => {
+                let s = match v {
+                    Some(x) => format!("return {}", jump_value(self.val(x))),
+                    None => "return".to_string(),
+                };
+                self.saw_return = true;
+                s
+            }
+            ExprKind::Closure(params, body, is_move) => self.lambda(e, params, body, *is_move),
+            ExprKind::Tuple(items) => {
+                if items.is_empty() { "nil".to_string() } else { format!("Tuple[{}]", self.vals(items).join(", ")) }
+            }
+            ExprKind::Array(items, _) => format!("[{}]", self.vals(items).join(", ")),
+            ExprKind::Repeat(x, n, _) => {
+                let v = self.val(x);
+                let n = self.rv(n);
+                let t = self.own_ty(x);
+                let object = match &t {
+                    Ty::Con(name, _) => self.kind(&t) == Kind::InPlace || name == "Option" || self.cx.is_user(name),
+                    _ => false,
+                };
+                if object {
+                    return format!("Rust.repeat({}, {})", v, n);
+                }
+                format!("Array.new({}, {})", n, v)
+            }
+            ExprKind::Struct(p, fields, base) => {
+                let t = self.own_ty(e);
+                let c = self.cx.ctor(&p.canon).unwrap();
+                let class = self.ctor_name(&t, &c.variant, true);
+                let mut parts = Vec::new();
+                for f in fields {
+                    let v = self.val(&f.value);
+                    parts.push(if c.shape == Shape::Named || base.is_some() { format!("{}: {}", ident(&f.name), v) } else { v });
+                }
+                if let Some(b) = base {
+                    let how = if self.needs_drop(&t) { "with_moved" } else { "with" };
+                    let from = if self.needs_drop(&t) { self.hold(b) } else { self.expr(b) };
+                    return format!("Rust.{}({}, {{ {} }})", how, from, parts.join(", ")).replace("{  }", "{}");
+                }
+                format!("{}[{}]", class, parts.join(", "))
+            }
+            ExprKind::Format(pieces) => format!("\"{}\"", self.interp(pieces)),
+            ExprKind::Macro(name, args) => self.macro_call(e, name, args),
+        }
+    }
+
+    fn unary(&mut self, e: &Expr, op: &str, inner: &Expr) -> String {
+        if op == "*" {
+            let s = self.hold(inner);
+            let t = self.own_ty(inner);
+            return self.step(s, &t);
+        }
+        if let Some(c) = self.cx.calls.get(&e.id).cloned() {
+            let c = self.cx.close(&c);
+            let s = self.val(inner);
+            return format!("{}.{}", atom(&s), self.name_ref(&c));
+        }
+        let s = self.rv(inner);
+        let n = con_name(&self.ty(inner));
+        if op == "!" && is_int(&n) {
+            return if is_signed(&n) { format!("~{}", atom(&s)) } else { format!("(~{}).as_{}", atom(&s), n) };
+        }
+        if op == "-" && is_int(&n) && !is_digits(&s) && !self.unchecked {
+            return format!("(-{}).{}", atom(&s), n);
+        }
+        format!("{}{}", op, atom(&s))
+    }
+
+    fn jump(&mut self, label: &str, word: &str, v: &str) -> String {
+        let mut target = label.to_string();
+        if target.is_empty() {
+            if let Some(l) = self.loops.last() {
+                if l.throwing {
+                    target = l.label.clone();
+                }
+            }
+        }
+        if target.is_empty() {
+            return if v.is_empty() { word.to_string() } else { format!("{} {}", word, v) };
+        }
+        let tag = if word == "next" { format!("{}_next", target) } else { target };
+        if v.is_empty() { format!("throw :{}", tag) } else { format!("throw :{}, {}", tag, v) }
+    }
+
+    fn loop_body(&mut self, b: &Block, lead: &Vec<String>, drops: &Vec<String>) -> String {
+        self.prologue = lead.clone();
+        let body = self.block_body(b);
+        if drops.is_empty() {
+            return body;
+        }
+        self.scopes.push(Scope { names: Vec::new(), drops: drops.clone() });
+        self.close_scope(body, false)
+    }
+
+    // `lead` runs at the top of every pass; `drops` names what each pass owns.
+    fn loop_text(&mut self, label: &str, head: &str, b: &Block, lead: &Vec<String>, drops: &Vec<String>) -> String {
+        let shares = head.starts_with("while");
+        self.loops.push(LoopCtx { label: label.to_string(), throwing: false, shares });
+        let mut body = self.loop_body(b, lead, drops);
+        self.loops.pop();
+        let tag = format!("throw :{}_next", label);
+        if !label.is_empty() && body.contains(&tag) {
+            // The body now lives in a catch block, so plain break/next must throw as well.
+            self.loops.push(LoopCtx { label: label.to_string(), throwing: true, shares });
+            body = self.loop_body(b, lead, drops);
+            self.loops.pop();
+            body = format!("catch(:{}_next) do\n{}\nend", label, indent(&body));
+        }
+        let text = format!("{}\n{}\nend", head, indent(&body));
+        let stop = format!("throw :{}", label);
+        let thrown = !label.is_empty() && ["\n", ",", " ", ";"].iter().any(|c| text.contains(&format!("{}{}", stop, c)));
+        if thrown {
+            return format!("catch(:{}) do\n{}\nend", label, indent(&text));
+        }
+        text
+    }
+
+    fn for_expr(&mut self, label: &str, p: &Pat, it: &Expr, b: &Block) -> String {
+        let t = self.own_ty(it);
+        let owned = match &t {
+            Ty::Con(_, _) => self.needs_drop(&t),
+            _ => false,
+        };
+        let mut s = self.iterable(it, &t, p);
+        let mut after = String::new();
+        if owned {
+            // Whatever the loop does not get to still has to be dropped.
+            let tmp = self.temp();
+            self.on_exit(&tmp);
+            after = format!("\n{} = Rust.drop({})", tmp, tmp);
+            s = format!("({} = {})", tmp, s);
+        }
+        self.scopes.push(Scope::default());
+        let mut lines = Vec::new();
+        let mut param = self.param(p, &mut lines);
+        if param.starts_with('(') {
+            param = param[1..param.len() - 1].to_string();
+        }
+        let depth = self.scopes.len() - 1;
+        let drops = std::mem::take(&mut self.scopes[depth].drops);
+        let text = self.loop_text(label, &format!("{}.each do |{}|", atom(&s), param), b, &lines, &drops);
+        self.scopes.pop();
+        format!("{}{}", text, after)
+    }
+
+    fn iterable(&mut self, it: &Expr, t: &Ty, p: &Pat) -> String {
+        let own = strip(t);
+        let n = con_name(&own);
+        let s = match t {
+            Ty::Con(_, _) => self.val(it),
+            _ => self.rv(it),
+        };
+        if let Ty::RefMut(_) = t {
+            if n == "Iter" {
+                return s;
+            }
+            return self.to_iter(&s, t);
+        }
+        if self.cx.is_user(&n) || ["Option", "Rc", "Guard", "Receiver", "BinaryHeap"].contains(&n.as_str()) || self.needs_drop(t) {
+            return self.to_iter(&s, t);
+        }
+        let pairs = match &p.kind {
+            PatKind::Tuple(_) => true,
+            _ => false,
+        };
+        if n == "HashMap" || n == "BTreeMap" {
+            return if pairs { s } else { format!("{}.iter", atom(&s)) };
+        }
+        if n == "Iter" && s.ends_with(".iter") {
+            if let ExprKind::Method(recv, name, _, _) = &it.kind {
+                let from = con_name(&self.cx.full(&self.cx.res[&it.id].recv));
+                let _ = recv;
+                if name == "iter" && (["Vec", "Array", "VecDeque", "HashSet"].contains(&from.as_str()) || (pairs && from == "HashMap")) {
+                    return s[..s.len() - 5].to_string();
+                }
+            }
+        }
+        s
+    }
+
+    fn if_expr(&mut self, e: &Expr, word: &str) -> String {
+        if let ExprKind::If(c, then, els) = &e.kind {
+            self.scopes.push(Scope::default());
+            let outer = self.quiet;
+            if has_let(c) {
+                self.listen(e);
+            }
+            let cond = self.cond(c);
+            let body = self.block_body(then);
+            // The pattern's variables belong to the branch, but what it looked at does not.
+            let depth = self.scopes.len() - 1;
+            let mut mine = Vec::new();
+            for d in std::mem::take(&mut self.scopes[depth].drops) {
+                if self.temps.contains(&d) { self.scopes[depth - 1].drops.push(d) } else { mine.push(d) }
+            }
+            self.scopes[depth].drops = mine;
+            let body = self.close_scope(body, false);
+            self.quiet = outer;
+            let mut out = format!("{} {}\n{}", word, cond, indent(&body));
+            if let Some(b) = els {
+                if let ExprKind::If(_, _, _) = &b.kind {
+                    out.push_str(&format!("\n{}", self.if_expr(b, "elsif")));
+                } else {
+                    let other = self.body_of(b);
+                    out.push_str(&format!("\nelse\n{}", indent(&or_nil(other))));
+                }
+            }
+            return out;
+        }
+        String::new()
+    }
+
+    // What a match or `if let` looks at. `&mut place` needs no cell just to be taken apart.
+    fn subject(&mut self, e: &Expr, pat: &Pat) -> String {
+        if let ExprKind::Ref(_, inner) = &e.kind {
+            return self.rv(inner);
+        }
+        let t = self.own_ty(e);
+        self.keep_whole = !self.needs_drop(&t);
+        if !self.keep_whole && !self.is_place(e) {
+            // `while let Some(x) = stack.pop()`: the pattern takes everything there is to take.
+            if let (PatKind::TupleStruct(segs, items), "Option") = (&pat.kind, con_name(&t).as_str()) {
+                if let (Some(PatKind::Bind(_, _, RefKind::Move, None)), "Some") = (items.first().map(|i| i.kind.clone()), segs[segs.len() - 1].as_str()) {
+                    self.keep_whole = true;
+                    return self.expr(e);
+                }
+            }
+            if let PatKind::Bind(_, _, RefKind::Move, None) = &pat.kind {
+                self.keep_whole = true;
+                return self.expr(e);
+            }
+        }
+        if let (PatKind::Bind(_, _, RefKind::Move, None), true, false) = (&pat.kind, self.is_place(e), self.keep_whole) {
+            return self.move_out(e);
+        }
+        self.rv(e)
+    }
+
+    fn match_expr(&mut self, subject: &Expr, arms: &Vec<Arm>) -> String {
+        let blank = Pat { id: 0, line: subject.line, kind: PatKind::Wild };
+        let first = self.subject(subject, &blank);
+        let keep = self.keep_whole;
+        let mut out = format!("case {}", first);
+        if arms.is_empty() {
+            return "nil".to_string();
+        }
+        let outer = self.quiet;
+        for a in arms {
+            for p in spread(&a.pat) {
+                self.scopes.push(Scope::default());
+                self.keep_whole = keep;
+                let mut whole = &p;
+                while let PatKind::Ref(inner) = &whole.kind {
+                    whole = inner;
+                }
+                let mut head = match &whole.kind {
+                    PatKind::Wild if a.guard.is_none() => "else".to_string(),
+                    _ => {
+                        let s = self.pat(&p);
+                        if let (PatKind::Bind(_, _, RefKind::Move, None), ExprKind::Path(_), false) = (&whole.kind, &subject.kind, keep) {
+                            let from = self.expr(subject);
+                            self.takes.push(format!("{} = nil", from));
+                        }
+                        format!("in {}", if s.starts_with("[") && s.ends_with("]") && s != "[]" { s } else { strip_parens(&s) })
+                    }
+                };
+                let takes = std::mem::take(&mut self.takes);
+                if let Some(g) = &a.guard {
+                    let mut lead = self.prologue.join("; ");
+                    let cond = self.cond(g);
+                    if !lead.is_empty() {
+                        lead.push_str("; ");
+                        head = format!("{} if ({}{})", head, lead, cond);
+                    } else {
+                        head = format!("{} if {}", head, cond);
+                    }
+                }
+                self.takes = takes;
+                let body = self.body_of(&a.body);
+                let body = or_nil(self.close_scope(body, false));
+                if body.contains("\n") || head.len() + body.len() > 100 {
+                    out.push_str(&format!("\n{}\n{}", head, indent(&body)));
+                } else if head == "else" {
+                    out.push_str(&format!("\nelse {}", body));
+                } else {
+                    out.push_str(&format!("\n{} then {}", head, body));
+                }
+                if head == "else" {
+                    self.quiet = outer;
+                    out.push_str("\nend");
+                    return out;
+                }
+            }
+        }
+        self.quiet = outer;
+        out.push_str("\nend");
+        out
+    }
+
+    // ---- closures ----
+
+    fn closure_parts(&mut self, e: &Expr, params: &Vec<ParamDef>, body: &Expr) -> (Vec<String>, String) {
+        let ret = match strip(&self.own_ty(e)) {
+            Ty::Fn(_, r) => *r,
+            _ => unit(),
+        };
+        self.rets.push(ret);
+        self.scopes.push(Scope::default());
+        let loops = std::mem::take(&mut self.loops);
+        let temps = std::mem::take(&mut self.temps);
+        let mut lines = Vec::new();
+        let mut names = Vec::new();
+        for p in params {
+            names.push(self.param(&p.pat, &mut lines));
+        }
+        lines.push(self.body_of(body));
+        self.temps = temps;
+        self.loops = loops;
+        self.rets.pop();
+        lines.retain(|l| !l.is_empty());
+        let text = self.close_scope(lines.join("\n"), false);
+        (names, text)
+    }
+
+    fn lambda(&mut self, e: &Expr, params: &Vec<ParamDef>, body: &Expr, is_move: bool) -> String {
+        let mark = self.used.len();
+        let depth = self.scopes.len();
+        let saved = self.saw_return;
+        let (ps, text) = self.closure_parts(e, params, body);
+        self.saw_return = saved;
+        let list = if ps.is_empty() { "->".to_string() } else { format!("->({})", ps.join(", ")) };
+        let code = format!("{} {}", list, braces("", &text));
+        self.own_captures(code, mark, depth, is_move)
+    }
+
+    // A `move` closure gets its own copy of what it uses; a Ruby closure would share the
+    // variable. What it owns is dropped along with it.
+    fn own_captures(&mut self, code: String, mark: usize, depth: usize, is_move: bool) -> String {
+        if !is_move {
+            return code;
+        }
+        let shared = self.loops.iter().any(|l| l.shares);
+        let mut names: Vec<String> = Vec::new();
+        let mut args: Vec<String> = Vec::new();
+        let mut owned: Vec<String> = Vec::new();
+        for n in self.used[mark..].to_vec() {
+            let live = self.scopes.iter().take(depth).any(|s| s.names.iter().any(|x| x.ruby == n));
+            let drops = self.scopes.iter().take(depth).any(|s| s.drops.contains(&n));
+            let changes = shared || self.scopes.iter().take(depth).any(|s| s.names.iter().any(|x| x.ruby == n && x.is_mut));
+            if names.contains(&n) || !(live && (changes || drops) || drops && n == "this") {
+                continue;
+            }
+            args.push(if drops { format!("Rust.moved({}, {} = nil)", n, n) } else { n.clone() });
+            if drops {
+                owned.push(format!("{} = Rust.drop({})", n, n));
+            }
+            names.push(n);
+        }
+        if names.is_empty() {
+            return code;
+        }
+        let body = if owned.is_empty() { code } else { format!("Rust.owning({}) {{ {} }}", code, owned.join("; ")) };
+        format!("->({}) {}.({})", names.join(", "), braces("", &body), args.join(", "))
+    }
+
+    // A closure literal becomes a Ruby block, unless it returns early or owns what it captured:
+    // then it has to stay a lambda.
+    fn block_arg(&mut self, e: &Expr) -> (bool, String) {
+        if let ExprKind::Closure(params, body, is_move) = &e.kind {
+            let saved = self.saw_return;
+            self.saw_return = false;
+            let mark = self.used.len();
+            let depth = self.scopes.len();
+            let (ps, text) = self.closure_parts(e, params, body);
+            let returns = self.saw_return;
+            self.saw_return = saved;
+            let list = if ps.is_empty() { "->".to_string() } else { format!("->({})", ps.join(", ")) };
+            let code = format!("{} {}", list, braces("", &text));
+            let owned = self.own_captures(code.clone(), mark, depth, *is_move);
+            if owned != code {
+                return (true, format!("&({})", owned));
+            }
+            if returns {
+                return (true, format!("&{}", code));
+            }
+            return (false, format!(" {}", braces(&ps.join(", "), &text)));
+        }
+        (true, format!("&{}", atom(&self.val(e))))
+    }
+
+    // ---- paths and calls ----
+
+    fn path_const(&mut self, e: &Expr, p: &Path) -> String {
+        let last = p.canon[p.canon.len() - 1].clone();
+        if p.canon.len() < 2 {
+            return if self.cx.consts.contains_key(&last) { self.const_ref(&last, None) } else { die(e.line, &format!("cannot find `{}`", last)) };
+        }
+        let written = p.canon[p.canon.len() - 2].clone();
+        let owner = match &p.owner {
+            Some(t) => self.cx.lower(t),
+            None => self.cx.lower(&Ty::Con(written.clone(), p.owner_gens.clone())),
+        };
+        let real = con_name(&owner);
+        if is_int(&real) && ["MAX", "MIN", "BITS"].contains(&last.as_str()) {
+            return int_const(&real, &last);
+        }
+        if is_float(&real) || written == "consts" {
+            let single = real == "f32";
+            let s = match last.as_str() {
+                "MAX" => if single { "3.4028234663852886e38" } else { "Float::MAX" },
+                "MIN" => if single { "-3.4028234663852886e38" } else { "-Float::MAX" },
+                "INFINITY" => "Float::INFINITY",
+                "NEG_INFINITY" => "-Float::INFINITY",
+                "NAN" => "Float::NAN",
+                "EPSILON" => if single { "1.1920928955078125e-7" } else { "Float::EPSILON" },
+                "MIN_POSITIVE" => if single { "1.1754943508222875e-38" } else { "Float::MIN" },
+                "PI" => "Math::PI",
+                "TAU" => "(2.0 * Math::PI)",
+                "FRAC_PI_2" => "(Math::PI / 2.0)",
+                "E" => "Math::E",
+                "SQRT_2" => "Math.sqrt(2.0)",
+                "LN_2" => "Math.log(2.0)",
+                "LN_10" => "Math.log(10.0)",
+                "FRAC_PI_3" => "(Math::PI / 3.0)",
+                "FRAC_PI_4" => "(Math::PI / 4.0)",
+                "FRAC_PI_6" => "(Math::PI / 6.0)",
+                "FRAC_PI_8" => "(Math::PI / 8.0)",
+                "FRAC_1_PI" => "0.3183098861837907",
+                "FRAC_2_PI" => "0.6366197723675814",
+                "FRAC_1_SQRT_2" => "0.7071067811865476",
+                "FRAC_2_SQRT_PI" => "1.1283791670955126",
+                "LOG2_E" => "1.4426950408889634",
+                "LOG10_E" => "0.4342944819032518",
+                "LOG2_10" => "3.321928094887362",
+                "LOG10_2" => "0.3010299956639812",
+                _ => "",
+            };
+            if !s.is_empty() {
+                let f32_wanted = con_name(&self.ty(e)) == "f32" || single;
+                return if f32_wanted { format!("{}.f32", atom(s)) } else { s.to_string() };
+            }
+        }
+        match (real.as_str(), last.as_str()) {
+            ("char", "MIN") => return ":\"\\0\"".to_string(),
+            ("char", "MAX") => return ":\"\\u{10FFFF}\"".to_string(),
+            ("Duration", "ZERO") => return "Rust::Duration.new(0)".to_string(),
+            _ => {}
+        }
+        if let Some((key, _)) = self.cx.const_home(&owner, &last) {
+            return self.const_ref(&key, Some(self.cx.full(&owner)));
+        }
+        if self.cx.consts.contains_key(&last) {
+            return self.const_ref(&last, None);
+        }
+        die(e.line, &format!("cannot find `{}`", p.segs.join("::")))
+    }
+
+    fn path(&mut self, e: &Expr, p: &Path) -> String {
+        if p.segs.len() == 1 {
+            if p.segs[0] == "self" {
+                let n = self.self_name.clone();
+                self.used.push(n.clone());
+                return n;
+            }
+            if let Some(n) = self.name_of(&p.segs[0]) {
+                self.used.push(n.clone());
+                return n;
+            }
+            if let Some(Ty::Con(n, _)) = self.cx.env.get(&p.canon[0]) {
+                if n.starts_with('#') {
+                    return n[1..].to_string();
+                }
+            }
+        }
+        if let Some(c) = self.cx.calls.get(&e.id).cloned() {
+            let c = self.cx.close(&c);
+            let sig = self.cx.sigs[c.sig].clone();
+            if sig.owner.is_empty() && sig.user {
+                return format!("method(:{})", self.name_ref(&c));
+            }
+            let extra = if sig.self_kind == SelfKind::Static { 0 } else { 1 };
+            let names: Vec<String> = (0..sig.params.len() + extra).map(|i| format!("a{}", i + 1)).collect();
+            let ret = match self.own_ty(e) {
+                Ty::Fn(_, r) => *r,
+                _ => unit(),
+            };
+            let body = if extra == 1 {
+                let mut args = names[1..].to_vec();
+                let mut recv = names[0].clone();
+                if sig.user && self.uses_me(&c) {
+                    args.insert(0, recv.clone());
+                    recv = format!("{}.v", recv);
+                }
+                self.call_sig(&c, &recv, &args, &ret)
+            } else {
+                self.static_call(&c, &names, &ret, e.line)
+            };
+            return format!("->({}) {{ {} }}", names.join(", "), body);
+        }
+        if p.owner.is_none() {
+            if let Some(c) = self.cx.ctor(&p.canon) {
+                let t = match self.own_ty(e) {
+                    Ty::Fn(_, r) => *r,
+                    other => other,
+                };
+                let name = self.ctor_name(&t, &c.variant, true);
+                return match c.shape {
+                    Shape::Tuple => {
+                        let names: Vec<String> = (0..c.fields.len()).map(|i| format!("a{}", i + 1)).collect();
+                        format!("->({}) {{ {}[{}] }}", names.join(", "), name, names.join(", "))
+                    }
+                    _ => if c.variant.is_empty() { format!("{}[]", name) } else { name },
+                };
+            }
+        }
+        self.path_const(e, p)
+    }
+
+    fn fill(&mut self, sig: &Sig, recv: &str, recv_ty: &str, args: &Vec<String>, ret: &Ty) -> String {
+        // f32 borrows f64's methods and rounds the answer.
+        let single = sig.owner == "Float" && recv_ty == "f32";
+        let recv = if single { format!("{}.to_f", atom(recv)) } else { recv.to_string() };
+        let args: Vec<String> = args.iter().map(|a| if single { format!("{}.to_f", atom(a)) } else { a.clone() }).collect();
+        let mut out = String::new();
+        let t: Vec<char> = sig.rb.chars().collect();
+        let mut i = 0;
+        while i < t.len() {
+            let c = t[i];
+            let next = if i + 1 < t.len() { t[i + 1] } else { ' ' };
+            if (c == '$' || c == '%') && next.is_ascii_digit() {
+                let k = next.to_digit(10).unwrap() as usize;
+                if k == 0 {
+                    // A template that is nothing but the receiver passes it through untouched.
+                    out.push_str(&if t.len() == 2 { recv.clone() } else { atom(&recv) });
+                } else if c == '%' || (i == 0 && t.len() > 2) {
+                    out.push_str(&atom(&args[k - 1]));
+                } else {
+                    out.push_str(&args[k - 1]);
+                }
+                i += 2;
+            } else if c == '$' && next == 'S' {
+                out.push_str(recv_ty);
+                i += 2;
+            } else if c == '$' && next == 'D' {
+                out.push_str(&self.default_of(ret));
+                i += 2;
+            } else if c == '$' && next == 'M' {
+                // `_ref` when the caller needs a cell for what comes back.
+                let inner = find_mut(ret);
+                if inner.map(|t| self.kind(&t) != Kind::InPlace).unwrap_or(false) {
+                    out.push_str("_ref");
+                }
+                i += 2;
+            } else if c == '$' && next == 'K' {
+                out.push_str(match con_name(ret).as_str() {
+                    "Option" => "Some",
+                    "ControlFlow" => "Rust::ControlFlow::Continue",
+                    _ => "Ok",
+                });
+                i += 2;
+            } else if c == '$' && next == 'C' {
+                // Capacity is only worth remembering in programs that ask about it.
+                let (body, rest) = split_capacity(&sig.rb);
+                let _ = rest;
+                out.push_str(&if self.asks_capacity { format!("Rust.with_capacity({}, {})", body, args[0]) } else { body });
+                i = t.len();
+            } else if c == '$' && next == 'R' {
+                out.push_str(&con_name(payload(ret).first().unwrap_or(ret)));
+                i += 2;
+            } else {
+                out.push(c);
+                i += 1;
+            }
+        }
+        if self.unchecked && ["pow", "abs"].contains(&sig.name.as_str()) {
+            out = out.trim_end_matches(&format!(".{}", recv_ty)).to_string();
+        }
+        if single && con_name(ret) == "f32" { format!("{}.f32", atom(&out)) } else { out }
+    }
+
+    // Applies an already rendered receiver and arguments to a signature.
+    fn call_sig(&mut self, c: &Callee, recv: &str, args: &Vec<String>, ret: &Ty) -> String {
+        let sig = self.cx.sigs[c.sig].clone();
+        if !sig.rb.is_empty() {
+            return self.fill(&sig, recv, &con_name(&c.self_ty), args, ret);
+        }
+        let name = if !sig.user {
+            sig.name.clone()
+        } else if con_name(&c.self_ty).starts_with("dyn ") && sig.in_trait {
+            sig.rname.clone()
+        } else {
+            self.name_ref(c)
+        };
+        if args.is_empty() {
+            return format!("{}.{}", atom(recv), name);
+        }
+        format!("{}.{}({})", atom(recv), name, args.join(", "))
+    }
+
+    fn static_call(&mut self, c: &Callee, args: &Vec<String>, ret: &Ty, line: usize) -> String {
+        let sig = self.cx.sigs[c.sig].clone();
+        if !sig.user {
+            if sig.owner == "String" && sig.name == "from" && args[0].starts_with('"') {
+                return format!("+{}", args[0]);
+            }
+            if sig.rb.is_empty() {
+                let cell = find_mut(ret).map(|t| self.kind(&t) != Kind::InPlace).unwrap_or(false);
+                return format!("Rust::{}.{}{}({})", sig.owner, sig.name, if cell { "_ref" } else { "" }, args.join(", "));
+            }
+            if sig.owner == "array" {
+                let count = con_name(&payload(ret)[1]);
+                return format!("Array.new({}, {})", &count[1..], args[0]).replace(", &->", ", &->");
+            }
+            if sig.owner == "Option" && sig.name == "from" {
+                let given = c.args[c.args.len() - 1].clone();
+                if con_name(&given) == "Option" {
+                    let suffix = match find_mut(ret) {
+                        Some(t) if self.kind(&t) == Kind::Value => ".as_mut_ref",
+                        Some(_) => ".v",
+                        None => "",
+                    };
+                    return format!("{}{}", atom(&args[0]), suffix);
+                }
+            }
+            if sig.owner == "mem" && ["$Z", "$A", "$T"].contains(&sig.rb.as_str()) {
+                let wide = strip(&c.args[0]);
+                if sig.name == "size_of_val" && (is_con(&wide, "Vec") || is_con(&wide, "str")) {
+                    let (each, _) = if is_con(&wide, "str") { (1, 1) } else { self.layout(&payload(&wide)[0], line) };
+                    return format!("{}.{} * {}", atom(&args[0]), if each == 1 && is_con(&wide, "str") { "bytesize" } else { "size" }, each);
+                }
+                let (size, align) = self.layout(&c.args[0], line);
+                return match sig.rb.as_str() {
+                    "$Z" => size.to_string(),
+                    "$A" => align.to_string(),
+                    _ => self.transmute(&args[0], &c.args[0], ret, line),
+                };
+            }
+            return self.fill(&sig, "", &con_name(&c.self_ty), args, ret);
+        }
+        if !sig.rb.is_empty() {
+            return self.fill(&sig, "", "", args, ret);
+        }
+        if sig.in_trait && !sig.has_body {
+            die(line, &format!("cannot tell which `{}` this means", sig.name));
+        }
+        if sig.owner.is_empty() {
+            return format!("{}({})", self.name_ref(c), args.join(", "));
+        }
+        let list = if args.is_empty() { String::new() } else { format!("({})", args.join(", ")) };
+        let class = self.class_ref(&strip(&c.self_ty));
+        format!("{}.{}{}", class, self.name_ref(c), list)
+    }
+
+    // What rustc would answer on a 64-bit machine, for types made of numbers and pointers.
+    fn layout(&mut self, t: &Ty, line: usize) -> (usize, usize) {
+        let args = payload(t);
+        let n = con_name(t);
+        match t {
+            Ty::Ref(x) | Ty::RefMut(x) => {
+                let wide = ["str", "Vec"].contains(&con_name(x).as_str()) || con_name(x).starts_with("dyn ");
+                return (if wide { 16 } else { 8 }, 8);
+            }
+            _ => {}
+        }
+        if is_int(&n) {
+            let size = int_bits(&n) as usize / 8;
+            return (size, size);
+        }
+        match n.as_str() {
+            "f64" | "Rc" | "Weak" => return (8, 8),
+            "f32" | "char" => return (4, 4),
+            "bool" => return (1, 1),
+            "()" | "PhantomData" => return (0, 1),
+            "String" => return (24, 8),
+            "Array" => {
+                let (size, align) = self.layout(&args[0], line);
+                let count: usize = con_name(&args[1])[1..].parse().unwrap();
+                return (size * count, align);
+            }
+            _ => {}
+        }
+        let fields = if n == "tuple" { args } else { self.field_types(t) };
+        if n != "tuple" && !(self.cx.is_user(&n) && self.cx.structs.contains_key(&n)) {
+            die(line, &format!("the size of `{}` depends on rustc's layout tricks, which Verneuil does not model", show(t)));
+        }
+        let (mut size, mut align) = (0, 1);
+        for f in &fields {
+            let (s, a) = self.layout(f, line);
+            size += s;
+            align = align.max(a);
+        }
+        (size.div_ceil(align) * align, align)
+    }
+
+    fn transmute(&mut self, x: &str, from: &Ty, to: &Ty, line: usize) -> String {
+        let mut parts = Vec::new();
+        for t in [from, to] {
+            let many = con_name(t) == "Array";
+            let item = if many { payload(t)[0].clone() } else { t.clone() };
+            let n = con_name(&item);
+            if !is_int(&n) && !is_float(&n) {
+                die(line, "transmute only works on numbers and arrays of numbers: Ruby objects have no bytes to reinterpret");
+            }
+            parts.push(format!(":{}, {}", n, many));
+        }
+        format!("Rust.transmute({}, {})", x, parts.join(", "))
+    }
+
+    fn call(&mut self, e: &Expr, f: &Expr, args: &Vec<Expr>) -> String {
+        let out = self.own_ty(e);
+        if let ExprKind::Path(p) = &f.kind {
+            let is_local = p.segs.len() == 1 && self.name_of(&p.segs[0]).is_some();
+            if !is_local {
+                let n = p.segs.len();
+                if n > 1 && (p.segs[n - 2] == "Box" || p.segs[n - 2] == "Pin") && self.cx.calls.get(&f.id).is_none() {
+                    if self.cx.expect.contains_key(&e.id) {
+                        // The box itself gets coerced; its contents must not be, twice over.
+                        self.cx.expect.remove(&args[0].id);
+                    }
+                    return self.val(&args[0]);
+                }
+                if let Some(c) = self.cx.calls.get(&f.id).cloned() {
+                    let c = self.cx.close(&c);
+                    let sig = self.cx.sigs[c.sig].clone();
+                    if sig.self_kind == SelfKind::Static {
+                        if !sig.user && sig.params.iter().any(|p| is_fn(p)) {
+                            return self.with_block(&c, "", args, &out);
+                        }
+                        let vals = self.vals(args);
+                        return self.static_call(&c, &vals, &out, e.line);
+                    }
+                    let recv = self.val(&args[0]);
+                    let mut vals = self.vals(&args[1..].to_vec());
+                    if sig.user && self.uses_me(&c) {
+                        vals.insert(0, recv.clone());
+                        return self.call_sig(&c, &format!("{}.v", atom(&recv)), &vals, &out);
+                    }
+                    if !sig.user && args.len() > 1 && is_fn(&sig.params[sig.params.len() - 1]) {
+                        return self.with_block(&c, &recv, &args[1..].to_vec(), &out);
+                    }
+                    let have = self.own_ty(&args[0]);
+                    let recv = if sig.user { recv } else { self.coerce(recv, &strip_ref(&have), &c.self_ty) };
+                    return self.call_sig(&c, &recv, &vals, &out);
+                }
+                if let Some(c) = self.cx.ctor(&p.canon) {
+                    let name = self.ctor_name(&out, &c.variant, true);
+                    return format!("{}[{}]", name, self.vals(args).join(", "));
+                }
+            }
+        }
+        let s = self.hold(f);
+        let s = match self.cx.chains.get(&f.id).cloned() {
+            Some(chain) => self.follow(s, &chain),
+            None => s,
+        };
+        format!("{}.({})", atom(&s), self.vals(args).join(", "))
+    }
+
+    fn receiver(&mut self, recv: &Expr, res: &Res, kind: SelfKind) -> String {
+        let chain = res.chain.clone();
+        let own = self.own_ty(recv);
+        if res.to_iter && kind == SelfKind::Mut && self.is_place(recv) && con_name(&self.cx.full(&chain[chain.len() - 1])) == "Range" {
+            // `r.next()` moves the range itself along.
+            let cell = self.cell(recv, &chain);
+            return format!("Rust.range_iter({})", cell);
+        }
+        let mut s = if res.to_iter && !self.is_place(recv) {
+            self.hold(recv)
+        } else if chain.len() == 1 && kind == SelfKind::Value {
+            self.val(recv)
+        } else if kind == SelfKind::Mut && chain.len() == 1 {
+            self.mutref(recv)
+        } else {
+            self.hold(recv)
+        };
+        s = self.follow(s, &chain);
+        if res.to_iter {
+            let t = self.cx.full(&chain[chain.len() - 1]);
+            let t = if chain.len() == 1 { own } else { t };
+            s = self.to_iter(&s, &t);
+        }
+        s
+    }
+
+    // The cell a value-typed receiver lives in, for `&mut self` methods.
+    fn cell(&mut self, recv: &Expr, chain: &Vec<Ty>) -> String {
+        if chain.len() == 1 {
+            return self.mutref(recv);
+        }
+        let s = self.hold(recv);
+        let mut upto = chain.clone();
+        upto.pop();
+        self.follow(s, &upto)
+    }
+
+    // Renders the arguments of a library call; a trailing closure becomes a block.
+    fn with_block(&mut self, c: &Callee, recv: &str, args: &Vec<Expr>, out: &Ty) -> String {
+        let sig = self.cx.sigs[c.sig].clone();
+        let mut vals = Vec::new();
+        let mut block = String::new();
+        let mut in_parens = false;
+        for (i, a) in args.iter().enumerate() {
+            if is_fn(&sig.params[i]) && i == args.len() - 1 {
+                let (inside, text) = self.block_arg(a);
+                in_parens = inside;
+                block = text;
+            } else {
+                vals.push(self.val(a));
+            }
+        }
+        let mut used_up = String::new();
+        if in_parens && block.contains("Rust.owning(") && !["Iter", "JoinHandle", "Lazy"].contains(&con_name(out).as_str()) && sig.name != "scope" {
+            // The call consumes the closure, and with it whatever the closure owned.
+            used_up = block[1..].to_string();
+            block = "&f".to_string();
+        }
+        if in_parens {
+            vals.push(block);
+            block = String::new();
+        }
+        let shown = con_name(&c.self_ty);
+        let mut sig = sig;
+        if sig.owner == "array" && sig.name == "from_fn" {
+            sig.rb = format!("Array.new({})", &con_name(&payload(out)[1])[1..]);
+        }
+        if sig.rb.is_empty() && shown == "f32" {
+            let list: Vec<String> = (1..=vals.len()).map(|i| format!("${}", i)).collect();
+            sig.rb = if list.is_empty() { format!("$0.{}", sig.name) } else { format!("$0.{}({})", sig.name, list.join(", ")) };
+        }
+        if sig.rb.is_empty() {
+            let list = if vals.is_empty() { String::new() } else { format!("({})", vals.join(", ")) };
+            let call = format!("{}.{}{}{}", atom(recv), sig.name, list, block);
+            return if used_up.is_empty() { call } else { format!("Rust.using({}) {{ |f| {} }}", used_up, call) };
+        }
+        let mut head = self.fill(&sig, recv, &shown, &vals, out);
+        if in_parens {
+            let last = &vals[vals.len() - 1];
+            head = if head.ends_with(')') && !head.contains(last.as_str()) && sig.rb.ends_with(')') && !sig.rb.starts_with('(') {
+                format!("{}, {})", &head[..head.len() - 1], last)
+            } else {
+                format!("{}({})", head, last)
+            };
+        }
+        let call = format!("{}{}", head, block);
+        if used_up.is_empty() { call } else { format!("Rust.using({}) {{ |f| {} }}", used_up, call) }
+    }
+
+    fn method(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, elide: bool) -> String {
+        let mut res = self.cx.res[&e.id].clone();
+        res.callee = self.cx.close(&res.callee);
+        let sig = self.cx.sigs[res.callee.sig].clone();
+        let recv_ty = self.cx.full(&res.recv);
+        let rname = con_name(&recv_ty);
+        let out = self.own_ty(e);
+        let by_mut = sig.self_kind == SelfKind::Mut;
+        if sig.user {
+            if sig.recv.is_some() {
+                // self: Rc<Self>
+                let me = self.val(recv);
+                let tmp = self.temp();
+                let mut vals = vec![tmp.clone()];
+                vals.extend(self.vals(args));
+                return self.call_sig(&res.callee, &format!("({} = {}).v", tmp, me), &vals, &out);
+            }
+            if self.uses_me(&res.callee) {
+                let cell = self.cell(recv, &res.chain);
+                let mut vals = Vec::new();
+                if is_word(&cell) {
+                    vals.push(cell.clone());
+                    vals.extend(self.vals(args));
+                    return self.call_sig(&res.callee, &format!("{}.v", cell), &vals, &out);
+                }
+                vals.push("me".to_string());
+                vals.extend(self.vals(args));
+                return format!("Rust.on({}) {{ |x, me| {} }}", cell, self.call_sig(&res.callee, "x", &vals, &out));
+            }
+            let r = self.receiver(recv, &res, sig.self_kind);
+            let vals = self.vals(args);
+            return self.call_sig(&res.callee, &r, &vals, &out);
+        }
+        let mut wants_ref = false;
+        if let Some(t) = self.cx.mut_inner.get(&e.id) {
+            wants_ref = self.kind(&self.cx.full(t)) != Kind::InPlace;
+        }
+        if name == "clone" || name == "to_owned" {
+            if let Ty::Ref(_) = &recv_ty {
+                return self.hold(recv);
+            }
+            if let Ty::Ref(_) = self.cx.full(&res.recv) {
+                return self.hold(recv);
+            }
+        }
+        if sig.owner == "RefCell" && (name == "borrow" || name == "borrow_mut") {
+            let r = self.receiver(recv, &res, SelfKind::Shared);
+            return format!("{}.{}{}", atom(&r), name, if elide { "" } else { "!" });
+        }
+        let r = if (name == "as_mut" || name == "as_deref_mut") && !wants_ref {
+            return self.receiver(recv, &res, SelfKind::Shared);
+        } else if by_mut && self.kind(&recv_ty) == Kind::Value && !res.to_iter {
+            self.cell(recv, &res.chain)
+        } else {
+            self.receiver(recv, &res, sig.self_kind)
+        };
+        if let ExprKind::Str(_) = &recv.kind {
+            if sig.owner == "str" && (name == "to_string" || name == "to_owned") {
+                return format!("+{}", r);
+            }
+        }
+        let own = self.finish_method(e, recv, name, args, &res, &sig, &r, &out, wants_ref, &rname);
+        // Adapters over owned items have to drop the ones nobody looks at.
+        if self.any_drop && con_name(&out) == "Iter" && self.needs_drop(&out) {
+            return format!("{}.owning", atom(&own));
+        }
+        own
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn finish_method(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, res: &Res, sig: &Sig, r: &str, out: &Ty, wants_ref: bool, rname: &str) -> String {
+        let recv_ty = self.cx.full(&res.recv);
+        match name {
+            "collect" => {
+                if let Some(c) = self.from_iter(out, &recv_ty) {
+                    let class = self.class_ref(out);
+                    return format!("{}.{}({})", class, self.name_ref(&c), r);
+                }
+                return format!("{}.{}", atom(r), self.collector(out, e.line));
+            }
+            "sum" | "product" if ["Option", "Result"].contains(&con_name(out).as_str()) => {
+                // Stops at the first None or Err.
+                let inner = con_name(&payload(out)[0]);
+                let ok = if con_name(out) == "Option" { "Some" } else { "Ok" };
+                return format!("{}.try_collect({}, :to_a).map {{ |x| x.iter.{}(:{}) }}", atom(r), ok, name, inner);
+            }
+            "cloned" | "copied" if matches!(payload(&recv_ty).first(), Some(Ty::RefMut(t)) if self.kind(t) == Kind::Value) => {
+                return format!("{}.map {{ |x| x.v }}", atom(r));
+            }
+            "get" | "get_mut" if !args.is_empty() && con_name(&self.ty(&args[0])) == "Range" && sig.owner != "str" && sig.owner.starts_with("Vec") => {
+                let k = self.rv(&args[0]);
+                return format!("{}.get_slice({}, {})", atom(r), strip_parens(&k), name == "get_mut");
+            }
+            "clone_from" if self.kind(&recv_ty) == Kind::InPlace => {
+                return format!("{}.replace({}.deep_dup)", atom(r), atom(&self.val(&args[0])));
+            }
+            "try_into" if con_name(&payload(out)[0]) == "Array" => {
+                let n = con_name(&payload(&payload(out)[0])[1]);
+                return format!("Rust.to_array({}, {})", r, &n[1..]);
+            }
+            "sum" | "product" => {
+                let n = con_name(out);
+                if self.cx.is_user(&n) {
+                    let item = payload(&recv_ty);
+                    if let Some(c) = self.cx.callee(out, name, &vec![con1("Iter", item[0].clone())]) {
+                        let class = self.class_ref(out);
+                        return format!("{}.{}({})", class, self.name_ref(&c), r);
+                    }
+                }
+                let how = if is_int(&n) && !self.unchecked { format!("(:{})", n) } else if is_float(&n) { if n == "f64" { "(:f64)".to_string() } else { "(:f32)".to_string() } } else { String::new() };
+                return format!("{}.{}{}", atom(r), name, how);
+            }
+            "into" => {
+                let from = self.own_ty(recv);
+                return self.convert(r, &from, out, e.line);
+            }
+            "try_into" if self.cx.is_user(&con_name(&payload(out)[0])) => {
+                let target = payload(out)[0].clone();
+                let from = self.own_ty(recv);
+                if let Some(c) = self.cx.callee(&target, "try_from", &vec![from]) {
+                    let class = self.class_ref(&target);
+                    return format!("{}.{}({})", class, self.name_ref(&c), r);
+                }
+            }
+            "parse" => {
+                let target = payload(out)[0].clone();
+                let n = con_name(&target);
+                if self.cx.is_user(&n) {
+                    if let Some(c) = self.cx.callee(&target, "from_str", &Vec::new()) {
+                        let class = self.class_ref(&target);
+                        return format!("{}.{}({})", class, self.name_ref(&c), r);
+                    }
+                }
+                return format!("{}.parse(:{})", atom(r), n);
+            }
+            "concat" if sig.owner == "Vec" => {
+                return if con_name(out) == "String" { format!("{}.join", atom(r)) } else { format!("{}.flatten(1)", atom(r)) };
+            }
+            "join" if con_name(out) == "Vec" => {
+                let sep = self.val(&args[0]);
+                return format!("{}.join_slices({})", atom(r), sep);
+            }
+            "or_default" => {
+                let v = payload(&recv_ty)[1].clone();
+                let d = self.default_of(&v);
+                return format!("{}.or_insert{}({})", atom(r), if wants_ref { "_ref" } else { "" }, d);
+            }
+            "unzip" => {
+                let two = payload(out);
+                let (a, b) = (self.collector(&two[0], e.line), self.collector(&two[1], e.line));
+                return format!("{}.unzip(:{}, :{})", atom(r), a, b);
+            }
+            "hash" => {
+                let h = self.val(&args[0]);
+                return self.hash_into(r, &recv_ty, &h);
+            }
+            "downcast_ref" | "is" | "downcast_mut" | "downcast" => {
+                let t = if name == "is" { self.turbofish(e) } else if name == "downcast" { payload(out)[0].clone() } else { strip_ref(&payload(out)[0]) };
+                return format!("{}.{}(\"{}\")", atom(r), if name == "is" { "is_type" } else { name }, show(&t));
+            }
+            "clear" | "truncate" | "retain" | "dedup" | "resize" if self.any_drop && self.needs_drop(&recv_ty) => {
+                let v = if name == "clear" { String::new() } else { String::from("") };
+                let _ = v;
+                let inner = self.with_block(&res.callee, r, args, out);
+                return format!("Rust.dropping({}) {{ {} }}", r, inner);
+            }
+            _ => {}
+        }
+        if sig.rb.is_empty() && wants_ref {
+            let mut c = sig.clone();
+            c.rb = format!("$0.{}_ref{}", name, "");
+            let mut vals = Vec::new();
+            for (i, a) in args.iter().enumerate() {
+                if is_fn(&sig.params[i]) && i == args.len() - 1 {
+                    let (inside, text) = self.block_arg(a);
+                    let list = if vals.is_empty() { String::new() } else { format!("({})", vals.join(", ")) };
+                    if inside {
+                        vals.push(text);
+                        return format!("{}.{}_ref({})", atom(r), name, vals.join(", "));
+                    }
+                    return format!("{}.{}_ref{}{}", atom(r), name, list, text);
+                }
+                vals.push(self.val(a));
+            }
+            let list = if vals.is_empty() { String::new() } else { format!("({})", vals.join(", ")) };
+            return format!("{}.{}_ref{}", atom(r), name, list);
+        }
+        // Library calls that may throw away something they were given by value.
+        if self.any_drop && ["or_insert", "unwrap_or", "or", "and", "ok", "err"].contains(&name) && self.needs_drop(&recv_ty) {
+            let call = self.with_block(&res.callee, r, args, out);
+            // The call itself is the last thing in the text that follows the receiver.
+            let at = atom(r).len();
+            return format!("{}{}", &call[..at], call[at..].replacen(&format!(".{}", name), &format!(".{}_owned", name), 1));
+        }
+        let _ = rname;
+        self.with_block(&res.callee, r, args, out)
+    }
+
+    fn turbofish(&mut self, e: &Expr) -> Ty {
+        match &e.kind {
+            ExprKind::Method(_, _, gens, _) if !gens.is_empty() => self.cx.lower(&gens[0]),
+            _ => unit(),
+        }
+    }
+
+    fn from_iter(&mut self, t: &Ty, from: &Ty) -> Option<Callee> {
+        if !self.cx.is_user(&con_name(t)) {
+            return None;
+        }
+        self.cx.callee(t, "from_iter", &vec![from.clone()])
+    }
+
+    // Feeds a value to a Hasher the way #[derive(Hash)] would, byte for byte.
+    fn hash_into(&mut self, s: &str, t: &Ty, h: &str) -> String {
+        let own = strip(t);
+        let n = con_name(&own);
+        if self.cx.has_impl(&own, "Hash") {
+            if let Some(c) = self.cx.callee(&own, "hash", &Vec::new()) {
+                return format!("{}.{}({})", atom(s), self.name_ref(&c), h);
+            }
+        }
+        let args = payload(&own);
+        if is_int(&n) {
+            return format!("{}.write_int({}, :{})", atom(h), s, n);
+        }
+        match n.as_str() {
+            "bool" => return format!("{}.write_int({} ? 1 : 0, :u8)", atom(h), atom(s)),
+            "char" => return format!("{}.write_int({}.ord, :u32)", atom(h), atom(s)),
+            "str" | "String" => return format!("{}.write_str({})", atom(h), s),
+            "()" => return "nil".to_string(),
+            "Rc" => return self.hash_into(&format!("{}.v", atom(s)), &args[0], h),
+            _ => {}
+        }
+        if n == "tuple" {
+            let mut parts = Vec::new();
+            for (i, a) in args.iter().enumerate() {
+                parts.push(self.hash_into(&format!("{}[{}]", atom(s), i), a, h));
+            }
+            return parts.join("; ");
+        }
+        if n == "Vec" || n == "Array" || n == "VecDeque" {
+            let inner = self.hash_into("x", &args[0], h);
+            let lead = if n == "Array" { String::new() } else { format!("{}.write_int({}.size, :usize); ", atom(h), atom(s)) };
+            return format!("{}{}.each {{ |x| {} }}", lead, atom(s), inner);
+        }
+        if n == "Option" {
+            let inner = self.hash_into("x", &args[0], h);
+            return format!("{}.write_int({}.discr, :isize); {}.map {{ |x| {} }}", atom(h), atom(s), atom(s), inner);
+        }
+        let mut parts = Vec::new();
+        if let Some(d) = self.cx.structs.get(&n).cloned() {
+            for f in &d.fields {
+                let ft = self.cx.field_ty(&d.generics, &args, &f.ty);
+                let ft = self.cx.full(&ft);
+                parts.push(self.hash_into(&format!("{}.instance_variable_get(:@{})", atom(s), ident(&f.name)), &ft, h));
+            }
+            return format!("({})", parts.join("; "));
+        }
+        if let Some(d) = self.cx.enums.get(&n).cloned() {
+            let mut arms = Vec::new();
+            for v in &d.variants {
+                let mut acts = vec![format!("{}.write_int({}.discr, :isize)", atom(h), atom(s))];
+                for f in &v.fields {
+                    let ft = self.cx.field_ty(&d.generics, &args, &f.ty);
+                    let ft = self.cx.full(&ft);
+                    acts.push(self.hash_into(&format!("{}.instance_variable_get(:@{})", atom(s), ident(&f.name)), &ft, h));
+                }
+                arms.push(format!("in {}::{} then {}", type_name(&n), type_name(&v.name), acts.join("; ")));
+            }
+            return format!("(case {}\n{}\nend)", s, arms.join("\n"));
+        }
+        die(self.line, &format!("cannot hash `{}`", show(t)))
+    }
+
+    fn collector(&mut self, t: &Ty, line: usize) -> String {
+        if let Ty::Con(n, args) = t {
+            let s = match n.as_str() {
+                "Vec" | "VecDeque" => "to_a",
+                "HashMap" => "to_h",
+                "HashSet" => "to_set",
+                "BTreeMap" => "to_btree_map",
+                "BTreeSet" => "to_btree_set",
+                "BinaryHeap" => "to_heap",
+                "String" => "to_string",
+                "Rc" => "to_rc",
+                "()" => "to_unit",
+                "Result" => return format!("try_collect(Ok, :{})", self.collector(&args[0], line)),
+                "Option" => return format!("try_collect(Some, :{})", self.collector(&args[0], line)),
+                _ => die(line, &format!("cannot collect into `{}`", show(t))),
+            };
+            return s.to_string();
+        }
+        die(line, "cannot tell what to collect into; add an annotation")
+    }
+}
+
+fn is_fn(t: &Ty) -> bool {
+    match t {
+        Ty::Fn(_, _) => true,
+        // Closure parameters are written `F: Fn(..)` in the library file.
+        Ty::Param(n) => n == "F" || n == "G",
+        _ => false,
+    }
+}
+
+fn strip_ref(t: &Ty) -> Ty {
+    match t {
+        Ty::Ref(x) => *x.clone(),
+        other => other.clone(),
+    }
+}
+
+// "$C([], $1)" -> "[]"
+fn split_capacity(rb: &str) -> (String, String) {
+    let inner = &rb[3..rb.len() - 1];
+    let at = inner.rfind(", $1").unwrap();
+    (inner[..at].to_string(), inner[at..].to_string())
+}
+
+fn is_digits(s: &str) -> bool {
+    !s.is_empty() && s.chars().all(|c| c.is_ascii_digit())
+}

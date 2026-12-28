@@ -1,0 +1,32 @@
+3 14.5 9
+15 225
+[5, 4, 3, 2, 1] [(1, 2), (3, 4), (5, 6)]
+"badc"
+x y z 
+A!! 2:1:b Numbered { n: 2 }
+["Q!", "3:q"]
+plugin-v1 plugin-v7
+{"a":[1,2.5,-300,[]],"b
+":{"c":null,"d":true},"s":"q\"x"} 3
+Arr([Num(1.0), Num(2.5), Num(-300.0), Arr([])])
+Err("expected ',' got None at 2")
+Err("expected ':' got Some('1') at 5")
+Err("expected 'e' got None at 3")
+Err("trailing at 4")
+Err("1.2.3: invalid float literal")
+Flags(5) Flags(250) Flags(10) 10
+Some(4)
+true 123
+[('a', [2, 6, 10]), ('b', [0, 8]), ('c', [4])]
+shared {"a", "b", "c"} ["b", "c"]
+many
+0007|ab  |  +3
+3 2
+(1, 2) 1
+[3, 2, 1] [3, 4, 6]
+[1, 2] ['a', 'b']
+[2, 6]
+["one", "two", "three"] Some(("k=v", "w"))
+Err("invalid digit found in string")
+3x
+4

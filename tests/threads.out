@@ -1,0 +1,12 @@
+1600 [0, 1, 4, 9, 16, 25, 36, 49] rc=1
+[(1, 5050), (2, 20100), (3, 45150), (4, 80200)] hits=4
+a b c 
+[10, 20, 30, 40, 50, 60] 210
+1 1
+[1, 2]
+ready true
+joined a panic: Some("thread went wrong")
+poisoned true
+balance 50
+Ok(false) true
+true

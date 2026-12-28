@@ -1,0 +1,21 @@
+start one
+one pending 2
+one pending 1
+done one
+woken 2 times
+9
+start fallible
+fallible pending 1
+done fallible
+woken 1 times
+Err("nope")
+nothing printed yet
+task pending 1
+task pending 2
+task pending 1
+task pending 1
+task pending 2
+task pending 1
+[(0, 0), (0, 1), (1, 0), (2, 0), (1, 1), (2, 1)]
+woken 0 times
+12

@@ -1,0 +1,1908 @@
+use std::collections::HashMap;
+
+use crate::ast::*;
+use crate::lexer::{lex, Tok, T};
+use crate::macros::Rule;
+use crate::modules::{group_end, Modules};
+
+pub struct Parser {
+    pub toks: Vec<Tok>,
+    pub pos: usize,
+    pub next_id: usize,
+    pub macros: HashMap<String, Vec<Rule>>,
+    pub marks: usize,
+    pub mods: Modules,
+    cur: usize,
+    dir: String,
+    no_struct: bool,
+    closures: usize,
+    impl_args: Option<Vec<Generic>>, // `impl Trait` arguments met while reading a signature
+    pub prog: Program,
+}
+
+fn boxed(e: Expr) -> Box<Expr> {
+    Box::new(e)
+}
+
+fn parent_dir(path: &str) -> String {
+    match path.rfind('/') {
+        Some(i) => path[..i].to_string(),
+        None => ".".to_string(),
+    }
+}
+
+fn read(path: &str) -> String {
+    match std::fs::read_to_string(path) {
+        Ok(s) => s,
+        Err(_) => {
+            eprintln!("error: cannot read {}", path);
+            std::process::exit(1)
+        }
+    }
+}
+
+// Replaces every `mod name;` with the contents of its file. `sub` is where children of this
+// file live: beside main.rs, but inside a directory named after any other module.
+fn inline_mods(toks: Vec<Tok>, dir: &str) -> Vec<Tok> {
+    let mut out: Vec<Tok> = Vec::new();
+    let mut i = 0;
+    while i < toks.len() {
+        let is_mod = toks[i].text == "mod" && toks[i].kind == T::Ident && i + 2 < toks.len() && toks[i + 2].text == ";";
+        if !is_mod {
+            out.push(toks[i].clone());
+            i += 1;
+            continue;
+        }
+        let name = toks[i + 1].text.clone();
+        let flat = format!("{}/{}.rs", dir, name);
+        let path = if std::fs::read_to_string(&flat).is_err() { format!("{}/{}/mod.rs", dir, name) } else { flat };
+        let mut body = inline_mods(lex(&read(&path)), &format!("{}/{}", dir, name));
+        body.pop();
+        out.push(toks[i].clone());
+        out.push(toks[i + 1].clone());
+        out.push(crate::macros::punct("{", toks[i].line));
+        out.extend(body);
+        out.push(crate::macros::punct("}", toks[i].line));
+        i += 3;
+    }
+    out
+}
+
+pub fn parse_file(path: &str, std: &Parser) -> Parser {
+    let dir = parent_dir(path);
+    let toks = inline_mods(lex(&read(path)), &dir);
+    let mut p = Parser::over(toks, &dir, std.next_id);
+    for s in &std.prog.structs {
+        p.mods.taken.insert(s.name.clone());
+    }
+    for e in &std.prog.enums {
+        p.mods.taken.insert(e.name.clone());
+    }
+    for t in &std.prog.traits {
+        p.mods.taken.insert(t.name.clone());
+    }
+    for i in &std.prog.impls {
+        if let Ty::Con(n, _) = &i.self_ty {
+            p.mods.taken.insert(n.clone());
+        }
+    }
+    for n in ["Iterator", "Array", "tuple", "Box", "Arc", "Copy", "Clone", "Debug", "Display", "Ord", "Error", "Add", "Mul"] {
+        p.mods.taken.insert(n.to_string());
+    }
+    p.mods.std = p.mods.taken.clone();
+    let end = p.toks.len() - 1;
+    p.mods.scan(&p.toks, 0, end, 0);
+    p.run();
+    p
+}
+
+pub fn parse_std(src: &str) -> Parser {
+    let mut p = Parser::over(lex(src), ".", 0);
+    p.run();
+    p
+}
+
+fn ref_kind(by_ref: bool, is_mut: bool) -> RefKind {
+    if !by_ref {
+        return RefKind::Move;
+    }
+    if is_mut { RefKind::Mut } else { RefKind::Ref }
+}
+
+pub fn is_binding(t: &Ty) -> bool {
+    match t {
+        Ty::Con(n, _) => n.starts_with('='),
+        _ => false,
+    }
+}
+
+fn binary_prec(op: &str) -> usize {
+    match op {
+        "*" | "/" | "%" => 10,
+        "+" | "-" => 9,
+        "<<" | ">>" => 8,
+        "&" => 7,
+        "^" => 6,
+        "|" => 5,
+        "==" | "!=" | "<" | ">" | "<=" | ">=" => 4,
+        "&&" => 3,
+        "||" => 2,
+        _ => 0,
+    }
+}
+
+fn block_like(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::If(_, _, _) | ExprKind::Match(_, _) | ExprKind::Block(_) | ExprKind::Labeled(_, _) => true,
+        ExprKind::While(_, _, _) | ExprKind::Loop(_, _) | ExprKind::For(_, _, _, _) => true,
+        _ => false,
+    }
+}
+
+impl Parser {
+    fn over(toks: Vec<Tok>, dir: &str, next_id: usize) -> Parser {
+        let mut mods = Modules::default();
+        mods.add(0, false, "");
+        Parser {
+            toks,
+            pos: 0,
+            next_id,
+            macros: HashMap::new(),
+            marks: 0,
+            mods,
+            cur: 0,
+            dir: dir.to_string(),
+            no_struct: false,
+            closures: 0,
+            impl_args: None,
+            prog: Program::default(),
+        }
+    }
+
+    fn run(&mut self) {
+        while self.toks[self.pos].kind != T::Eof {
+            self.item();
+        }
+    }
+
+    fn canon(&self, segs: &Vec<String>) -> Vec<String> {
+        if segs[0] == "Self" {
+            return segs.clone();
+        }
+        self.mods.resolve(self.cur, segs)
+    }
+
+    fn define(&mut self, name: &str) -> String {
+        self.mods.define(self.cur, name)
+    }
+
+    fn path_of(&self, segs: Vec<String>, name: String) -> Path {
+        let canon = self.canon(&segs);
+        let mut segs = segs;
+        if segs.len() == 1 {
+            segs[0] = name;
+        }
+        Path { segs, canon, gens: Vec::new(), owner_gens: Vec::new(), owner: None }
+    }
+
+    // A local's name, tagged with the macro expansion that wrote it.
+    fn hygienic(&self, at: usize) -> String {
+        let t = &self.toks[at];
+        if t.mark > 0 && t.text != "self" { format!("{}#{}", t.text, t.mark) } else { t.text.clone() }
+    }
+
+    pub fn line(&self) -> usize {
+        self.toks[self.pos].line
+    }
+
+    fn is(&self, s: &str) -> bool {
+        let t = &self.toks[self.pos];
+        t.text == s && (t.kind == T::Punct || t.kind == T::Ident)
+    }
+
+    fn is_at(&self, n: usize, s: &str) -> bool {
+        self.pos + n < self.toks.len() && self.toks[self.pos + n].text == s && self.toks[self.pos + n].kind != T::Str
+    }
+
+    pub fn eat(&mut self, s: &str) -> bool {
+        if self.is(s) {
+            self.pos += 1;
+            return true;
+        }
+        false
+    }
+
+    pub fn expect(&mut self, s: &str) {
+        if !self.eat(s) {
+            let msg = format!("expected `{}`, found `{}`", s, self.toks[self.pos].text);
+            die(self.line(), &msg);
+        }
+    }
+
+    fn kind(&self) -> T {
+        self.toks[self.pos].kind
+    }
+
+    pub fn ident(&mut self) -> String {
+        if self.kind() != T::Ident {
+            let msg = format!("expected identifier, found `{}`", self.toks[self.pos].text);
+            die(self.line(), &msg);
+        }
+        self.advance()
+    }
+
+    fn advance(&mut self) -> String {
+        self.pos += 1;
+        self.toks[self.pos - 1].text.clone()
+    }
+
+    fn mk(&mut self, line: usize, kind: ExprKind) -> Expr {
+        self.next_id += 1;
+        Expr { id: self.next_id - 1, line, kind }
+    }
+
+    fn mkpat(&mut self, line: usize, kind: PatKind) -> Pat {
+        self.next_id += 1;
+        Pat { id: self.next_id - 1, line, kind }
+    }
+
+    // ---- items ----
+
+    fn at_item(&self) -> bool {
+        if self.kind() != T::Ident {
+            return self.is("#");
+        }
+        let t = self.toks[self.pos].text.as_str();
+        match t {
+            "fn" | "struct" | "enum" | "impl" | "trait" | "use" | "mod" | "pub" | "static" | "type" => true,
+            "const" | "macro_rules" => true,
+            "unsafe" | "async" | "extern" => {
+                let next = self.toks[self.pos + 1].text.as_str();
+                ["fn", "impl", "trait", "unsafe", "extern"].contains(&next) || (self.is("extern") && next == "{") || self.toks[self.pos + 1].kind == T::Str
+            }
+            _ => false,
+        }
+    }
+
+    fn item(&mut self) {
+        let mut derives: Vec<String> = Vec::new();
+        let mut rb = String::new();
+        let mut skip = false;
+        while self.is("#") {
+            self.pos += 1;
+            self.eat("!");
+            self.expect("[");
+            let name = self.ident();
+            let mut depth = 1;
+            skip = skip || name == "test";
+            while depth > 0 {
+                if self.is("[") {
+                    depth += 1;
+                } else if self.is("]") {
+                    depth -= 1;
+                } else if name == "derive" && self.kind() == T::Ident {
+                    derives.push(self.toks[self.pos].text.clone());
+                } else if name == "rb" && self.kind() == T::Str {
+                    rb = self.toks[self.pos].text.clone();
+                } else if (name == "cfg" && self.is("test")) || name == "test" {
+                    skip = true;
+                }
+                self.pos += 1;
+            }
+        }
+        if self.eat("pub") && self.is("(") {
+            self.skip_group();
+        }
+        let line = self.line();
+        if skip {
+            while !self.is("{") && !self.is(";") {
+                self.pos += 1;
+            }
+            if !self.eat(";") {
+                self.skip_group();
+            }
+            return;
+        }
+        if self.is("macro_rules") {
+            self.macro_def();
+            return;
+        }
+        let is_async = self.qualifiers();
+        if self.is("{") {
+            // extern "C" { fn abs(x: i32) -> i32; }
+            self.pos += 1;
+            while !self.eat("}") {
+                if self.eat("pub") && self.is("(") {
+                    self.skip_group();
+                }
+                self.eat("safe");
+                let mut f = self.fn_def(false);
+                let kinds: Vec<String> = f.params.iter().map(|p| format!(":{}", ffi_name(p.ty.as_ref().unwrap()))).collect();
+                let slots: Vec<String> = (1..=kinds.len()).map(|i| format!("${}", i)).collect();
+                let ret = if f.ret == unit() { "void".to_string() } else { ffi_name(&f.ret) };
+                f.rb = format!("Rust.ffi(\"{}\", [{}], :{}).call({})", f.name, kinds.join(", "), ret, slots.join(", "));
+                f.name = self.define(&f.name);
+                self.prog.fns.push(f);
+            }
+            return;
+        }
+        if self.is("fn") {
+            let mut f = self.fn_def(is_async);
+            f.rb = rb;
+            f.name = self.define(&f.name);
+            self.prog.fns.push(f);
+        } else if self.eat("struct") {
+            let name = self.ident();
+            let name = self.define(&name);
+            let mut generics = self.generics();
+            self.where_clause(&mut generics);
+            let (shape, fields) = self.shape_fields();
+            self.where_clause(&mut generics);
+            self.eat(";");
+            self.prog.structs.push(StructDef { name, generics, shape, fields, derives });
+        } else if self.eat("enum") {
+            let name = self.ident();
+            let name = self.define(&name);
+            let mut generics = self.generics();
+            self.where_clause(&mut generics);
+            self.expect("{");
+            let mut variants = Vec::new();
+            while !self.eat("}") {
+                let mut is_default = false;
+                while self.is("#") {
+                    self.pos += 1;
+                    is_default = is_default || self.is_at(1, "default");
+                    self.skip_group();
+                }
+                let vname = self.ident();
+                let (shape, fields) = self.shape_fields();
+                let discr = if self.eat("=") { Some(self.expr()) } else { None };
+                variants.push(Variant { name: vname, shape, fields, discr, is_default });
+                self.eat(",");
+            }
+            self.prog.enums.push(EnumDef { name, generics, variants, derives });
+        } else if self.eat("impl") {
+            self.impl_def(line);
+        } else if self.eat("trait") {
+            let name = self.ident();
+            let name = self.define(&name);
+            let mut generics = self.generics();
+            let supers = if self.eat(":") { self.bounds() } else { Vec::new() };
+            self.where_clause(&mut generics);
+            let body = self.impl_body();
+            self.prog.traits.push(TraitDef { name, generics, supers, fns: body.fns, consts: body.consts });
+        } else if self.is("const") || self.is("static") {
+            let mut c = self.const_def();
+            c.name = self.define(&c.name);
+            self.prog.consts.push(c);
+        } else if self.eat("type") {
+            let name = self.ident();
+            let name = self.define(&name);
+            let generics = self.generics();
+            self.expect("=");
+            let ty = self.ty();
+            self.expect(";");
+            self.prog.aliases.push(AliasDef { name, generics, ty });
+        } else if self.eat("use") {
+            while !self.eat(";") {
+                self.pos += 1;
+            }
+        } else if self.eat("mod") {
+            let name = self.ident();
+            self.expect("{");
+            let saved = self.cur;
+            if let Some(c) = self.mods.list[saved].children.get(&name) {
+                self.cur = *c;
+            }
+            while !self.eat("}") {
+                self.item();
+            }
+            self.cur = saved;
+        } else if self.kind() == T::Ident && self.is_at(1, "!") {
+            let name = self.ident();
+            self.pos += 1;
+            if name == "thread_local" {
+                self.pos += 1;
+                while !self.is(")") && !self.is("}") {
+                    self.eat("pub");
+                    let mut c = self.const_def();
+                    c.name = self.define(&c.name);
+                    c.ty = con1("LocalKey", c.ty);
+                    self.prog.consts.push(c);
+                }
+                self.pos += 1;
+            } else {
+                self.expand(&name, false);
+                return;
+            }
+            self.eat(";");
+        } else if self.eat(";") {
+            return;
+        } else {
+            let msg = format!("unsupported item starting with `{}`", self.toks[self.pos].text);
+            die(line, &msg);
+        }
+    }
+
+    // `unsafe`, `extern "C"`, `const fn`, `async`: only the last one means anything here.
+    fn qualifiers(&mut self) -> bool {
+        let mut is_async = false;
+        loop {
+            if self.is("async") {
+                is_async = true;
+            } else if self.is("extern") {
+                if self.toks[self.pos + 1].kind == T::Str {
+                    self.pos += 1;
+                }
+            } else if !(self.is("unsafe") || (self.is("const") && (self.is_at(1, "fn") || self.is_at(1, "unsafe") || self.is_at(1, "async")))) {
+                return is_async;
+            }
+            self.pos += 1;
+        }
+    }
+
+    fn skip_group(&mut self) {
+        let mut depth = 0;
+        loop {
+            if self.is("(") || self.is("[") || self.is("{") {
+                depth += 1;
+            } else if self.is(")") || self.is("]") || self.is("}") {
+                depth -= 1;
+            }
+            self.pos += 1;
+            if depth == 0 {
+                break;
+            }
+        }
+    }
+
+    fn const_def(&mut self) -> ConstDef {
+        let line = self.line();
+        self.pos += 1;
+        let is_mut = self.eat("mut");
+        let name = self.ident();
+        self.expect(":");
+        let ty = self.ty();
+        let value = if self.eat("=") { Some(self.expr()) } else { None };
+        if !self.is("}") && !self.is(")") {
+            self.expect(";");
+        }
+        ConstDef { name, is_mut, line, ty, value }
+    }
+
+    fn shape_fields(&mut self) -> (Shape, Vec<FieldDef>) {
+        let mut fields = Vec::new();
+        if self.eat("(") {
+            while !self.eat(")") {
+                if self.eat("pub") && self.is("(") {
+                    self.skip_group();
+                }
+                let ty = self.ty();
+                fields.push(FieldDef { name: format!("_{}", fields.len()), ty });
+                self.eat(",");
+            }
+            return (Shape::Tuple, fields);
+        }
+        if self.eat("{") {
+            while !self.eat("}") {
+                while self.eat("#") {
+                    self.skip_group();
+                }
+                if self.eat("pub") && self.is("(") {
+                    self.skip_group();
+                }
+                let name = self.ident();
+                self.expect(":");
+                let ty = self.ty();
+                fields.push(FieldDef { name, ty });
+                self.eat(",");
+            }
+            return (Shape::Named, fields);
+        }
+        (Shape::Unit, fields)
+    }
+
+    fn generics(&mut self) -> Vec<Generic> {
+        let mut out = Vec::new();
+        if self.eat("<") {
+            while !self.is(">") {
+                if self.kind() == T::Life {
+                    self.pos += 1;
+                    if self.eat(":") {
+                        while self.kind() == T::Life || self.is("+") {
+                            self.pos += 1;
+                        }
+                    }
+                } else if self.eat("const") {
+                    let name = self.ident();
+                    self.expect(":");
+                    let const_ty = Some(self.ty());
+                    if self.eat("=") {
+                        self.const_arg();
+                    }
+                    out.push(Generic { name, bounds: Vec::new(), const_ty });
+                } else {
+                    let name = self.ident();
+                    let bounds = if self.eat(":") { self.bounds() } else { Vec::new() };
+                    if self.eat("=") {
+                        self.ty();
+                    }
+                    out.push(Generic { name, bounds, const_ty: None });
+                }
+                self.eat(",");
+            }
+            self.expect(">");
+        }
+        out
+    }
+
+    fn where_clause(&mut self, generics: &mut Vec<Generic>) {
+        if !self.eat("where") {
+            return;
+        }
+        while !self.is("{") && !self.is(";") {
+            if self.kind() == T::Life {
+                self.pos += 1;
+                self.expect(":");
+                self.bounds();
+                self.eat(",");
+                continue;
+            }
+            self.for_lifetimes();
+            let t = self.ty();
+            self.expect(":");
+            let bounds = self.bounds();
+            if let Ty::Con(name, _) = &t {
+                for g in generics.iter_mut() {
+                    if g.name == *name {
+                        g.bounds.extend(bounds.clone());
+                    }
+                }
+            }
+            self.eat(",");
+        }
+    }
+
+    fn bounds(&mut self) -> Vec<Ty> {
+        let mut out = Vec::new();
+        loop {
+            if self.kind() == T::Life {
+                self.pos += 1;
+            } else if self.eat("?") {
+                self.ty();
+            } else if self.kind() == T::Ident || self.is("(") {
+                let paren = self.eat("(");
+                self.for_lifetimes();
+                out.push(self.ty());
+                if paren {
+                    self.expect(")");
+                }
+            }
+            if !self.eat("+") {
+                break;
+            }
+        }
+        out
+    }
+
+    fn for_lifetimes(&mut self) {
+        if self.is("for") && self.is_at(1, "<") {
+            while !self.eat(">") {
+                self.pos += 1;
+            }
+        }
+    }
+
+    // A const generic argument or an array length.
+    fn const_arg(&mut self) -> Ty {
+        let line = self.line();
+        if self.kind() == T::Ident && !self.is("true") && !self.is("false") && !self.is_at(1, "::") {
+            let next = &self.toks[self.pos + 1].text;
+            if next == "]" || next == "," || next == ">" || next == "}" || next == ";" {
+                let name = self.ident();
+                let canon = self.canon(&vec![name]);
+                return con(&canon[canon.len() - 1]);
+            }
+        }
+        let e = if self.is("{") { self.primary() } else { self.binary(5) };
+        self.prog.lengths.push(e);
+        let _ = line;
+        con(&format!("#?{}", self.prog.lengths.len() - 1))
+    }
+
+    fn fn_def(&mut self, is_async: bool) -> FnDef {
+        let line = self.line();
+        self.expect("fn");
+        let name = self.ident();
+        let mut generics = self.generics();
+        self.expect("(");
+        let mut self_kind = SelfKind::Static;
+        let mut self_is_mut = false;
+        let mut params = Vec::new();
+        let mut self_ty: Option<Ty> = None;
+        let outer = std::mem::replace(&mut self.impl_args, Some(Vec::new()));
+        while !self.eat(")") {
+            while self.eat("#") {
+                self.skip_group();
+            }
+            let start = self.pos;
+            let by_ref = self.eat("&");
+            if by_ref && self.kind() == T::Life {
+                self.pos += 1;
+            }
+            let is_mut = self.eat("mut");
+            if self.eat("self") {
+                self_kind = if by_ref && is_mut {
+                    SelfKind::Mut
+                } else if by_ref {
+                    SelfKind::Shared
+                } else {
+                    SelfKind::Value
+                };
+                self_is_mut = is_mut && !by_ref;
+                if self.eat(":") {
+                    // self: Box<Self>, Rc<Self>, Pin<&mut Self>...
+                    let t = self.ty();
+                    match &t {
+                        Ty::RefMut(_) => self_kind = SelfKind::Mut,
+                        Ty::Ref(_) => self_kind = SelfKind::Shared,
+                        Ty::Con(n, _) if n != "Self" => self_ty = Some(t.clone()),
+                        _ => {}
+                    }
+                }
+            } else {
+                self.pos = start;
+                let pat = self.pat();
+                self.expect(":");
+                let ty = Some(self.ty());
+                params.push(ParamDef { pat, ty });
+            }
+            self.eat(",");
+        }
+        let anon = std::mem::replace(&mut self.impl_args, outer);
+        generics.extend(anon.unwrap());
+        let ret = if self.eat("->") {
+            let saved = self.impl_args.take();
+            let t = self.ty();
+            self.impl_args = saved;
+            t
+        } else {
+            unit()
+        };
+        self.where_clause(&mut generics);
+        let before = self.closures;
+        let body = if self.eat(";") { None } else { Some(self.block()) };
+        let has_closure = self.closures > before;
+        FnDef { name, generics, self_kind, self_is_mut, params, ret, body, rb: String::new(), has_closure, is_async, self_ty, line }
+    }
+
+    fn impl_def(&mut self, line: usize) {
+        let mut generics = self.generics();
+        let mut trait_ty = None;
+        self.eat("!");
+        let mut self_ty = self.ty();
+        if self.is("for") {
+            self.pos += 1;
+            trait_ty = Some(self_ty);
+            self_ty = self.ty();
+        }
+        self.where_clause(&mut generics);
+        let mut body = self.impl_body();
+        body.generics = generics;
+        body.trait_ty = trait_ty;
+        body.self_ty = self_ty;
+        body.line = line;
+        self.prog.impls.push(body);
+    }
+
+    fn impl_body(&mut self) -> ImplDef {
+        let mut fns: Vec<FnDef> = Vec::new();
+        let mut assoc = Vec::new();
+        let mut consts = Vec::new();
+        self.expect("{");
+        while !self.eat("}") {
+            let mut rb = String::new();
+            while self.eat("#") {
+                if self.is_at(1, "rb") {
+                    rb = self.toks[self.pos + 3].text.clone();
+                }
+                self.skip_group();
+            }
+            if self.eat("pub") && self.is("(") {
+                self.skip_group();
+            }
+            if self.eat("type") {
+                let name = self.ident();
+                if self.eat(":") {
+                    self.bounds();
+                }
+                if self.eat("=") {
+                    let ty = self.ty();
+                    assoc.push(FieldDef { name, ty });
+                }
+                self.expect(";");
+            } else if self.is("const") && !self.is_at(1, "fn") {
+                consts.push(self.const_def());
+            } else {
+                if self.kind() == T::Ident && self.is_at(1, "!") {
+                    let name = self.ident();
+                    self.pos += 1;
+                    self.expand(&name, false);
+                    continue;
+                }
+                let is_async = self.qualifiers();
+                let mut f = self.fn_def(is_async);
+                f.rb = rb;
+                fns.push(f);
+            }
+        }
+        ImplDef { generics: Vec::new(), trait_ty: None, self_ty: unit(), fns, assoc, consts, line: 0 }
+    }
+
+    // ---- types ----
+
+    fn expect_gt(&mut self) {
+        if self.is(">>") {
+            self.toks[self.pos].text = ">".to_string();
+            return;
+        }
+        self.expect(">");
+    }
+
+    fn generic_args(&mut self) -> Vec<Ty> {
+        let mut out = Vec::new();
+        self.expect("<");
+        while !self.is(">") && !self.is(">>") {
+            if self.kind() == T::Life {
+                self.pos += 1;
+            } else if self.kind() == T::Int || self.kind() == T::Char || self.is("{") || self.is("-") || self.is("true") || self.is("false") {
+                out.push(self.const_arg());
+            } else if self.is_at(1, "=") {
+                let name = self.ident();
+                self.pos += 1;
+                let t = self.ty();
+                out.push(con1(&format!("={}", name), t));
+            } else if self.is_at(1, ":") {
+                self.pos += 2;
+                self.bounds();
+            } else {
+                out.push(self.ty());
+            }
+            self.eat(",");
+        }
+        self.expect_gt();
+        out
+    }
+
+    pub fn ty(&mut self) -> Ty {
+        if self.is("&&") {
+            self.toks[self.pos].text = "&".to_string();
+            return self.ty();
+        }
+        if self.eat("&") {
+            if self.kind() == T::Life {
+                self.pos += 1;
+            }
+            if self.eat("mut") {
+                let inner = self.ty();
+                return Ty::RefMut(Box::new(inner));
+            }
+            return Ty::Ref(Box::new(self.ty()));
+        }
+        if self.is("*") {
+            // Raw pointers are the same cells `&mut` uses. Null is nil.
+            self.pos += 2;
+            let inner = self.ty();
+            return Ty::RefMut(Box::new(inner));
+        }
+        if self.eat("(") {
+            let mut items = Vec::new();
+            let mut comma = false;
+            while !self.eat(")") {
+                items.push(self.ty());
+                comma = self.eat(",");
+            }
+            if items.len() == 1 && !comma {
+                return items.remove(0);
+            }
+            return if items.is_empty() { unit() } else { Ty::Con("tuple".to_string(), items) };
+        }
+        if self.eat("[") {
+            let t = self.ty();
+            if self.eat(";") {
+                let n = self.const_arg();
+                self.expect("]");
+                return Ty::Con("Array".to_string(), vec![t, n]);
+            }
+            self.expect("]");
+            return con1("Vec", t);
+        }
+        if self.eat("!") {
+            return Ty::Param("!".to_string());
+        }
+        if self.is("dyn") || self.is("impl") {
+            let generic = self.is("impl") && self.impl_args.is_some();
+            self.pos += 1;
+            let bounds = self.bounds();
+            if generic {
+                if let Some(list) = self.impl_args.as_mut() {
+                    let name = format!("impl#{}", list.len());
+                    list.push(Generic { name: name.clone(), bounds, const_ty: None });
+                    return con(&name);
+                }
+            }
+            let markers = ["Send", "Sync", "Unpin", "Copy", "Clone"];
+            for b in &bounds {
+                match b {
+                    Ty::Con(name, _) if markers.contains(&name.as_str()) => {}
+                    Ty::Con(name, args) if name == "Iterator" || name == "IntoIterator" => return Ty::Con("Iter".to_string(), args.clone()),
+                    Ty::Con(name, args) if name == "Future" => {
+                        return match &args[0] {
+                            Ty::Con(_, out) => Ty::Con("Future".to_string(), out.clone()),
+                            other => other.clone(),
+                        };
+                    }
+                    Ty::Con(name, args) => {
+                        let plain: Vec<Ty> = args.iter().filter(|a| !is_binding(a)).cloned().collect();
+                        return Ty::Con(format!("dyn {}", name), plain);
+                    }
+                    other => return other.clone(),
+                }
+            }
+            return bounds[0].clone();
+        }
+        let extern_fn = self.is("extern") || (self.is("unsafe") && (self.is_at(1, "fn") || self.is_at(1, "extern")));
+        if extern_fn {
+            self.qualifiers();
+        }
+        if self.eat("fn") {
+            return self.fn_ty();
+        }
+        if self.eat("<") {
+            let owner = self.ty();
+            if self.eat("as") {
+                self.ty();
+            }
+            self.expect_gt();
+            self.expect("::");
+            return Ty::Proj(Box::new(owner), self.ident());
+        }
+        self.eat("::");
+        let mut segs = vec![self.ident()];
+        let mut args = Vec::new();
+        loop {
+            if self.is("::") && !self.is_at(1, "<") {
+                self.pos += 1;
+                let s = self.ident();
+                segs.push(s);
+            } else if self.is("<") || self.is("::") {
+                self.eat("::");
+                args = self.generic_args();
+            } else {
+                break;
+            }
+        }
+        if self.is("!") && self.macros.contains_key(&segs[0]) {
+            self.pos += 1;
+            self.expand(&segs[0], false);
+            return self.ty();
+        }
+        if segs.len() == 2 && segs[0].chars().next().unwrap().is_uppercase() {
+            let owner = con(&self.canon(&vec![segs[0].clone()])[0]);
+            return Ty::Proj(Box::new(owner), segs.remove(1));
+        }
+        let segs = self.canon(&segs);
+        let name = segs[segs.len() - 1].clone();
+        if self.is("(") && ["Fn", "FnMut", "FnOnce"].contains(&name.as_str()) {
+            return self.fn_ty();
+        }
+        match name.as_str() {
+            "Box" | "Pin" => return args.remove(0),
+            "Arc" => return con1("Rc", args.remove(0)),
+            "Ref" | "RefMut" if args.len() == 1 => return con1("Guard", args.remove(0)),
+            "MutexGuard" | "RwLockReadGuard" | "RwLockWriteGuard" => return con1("Guard", args.remove(0)),
+            "Iterator" | "IntoIterator" | "DoubleEndedIterator" | "ExactSizeIterator" => {
+                if args.is_empty() {
+                    return con(&name);
+                }
+                return match &args[0] {
+                    Ty::Con(_, item) if !item.is_empty() => con1(&name, item[0].clone()),
+                    _ => con1(&name, con("_")),
+                };
+            }
+            "Result" if args.len() < 2 && segs.len() > 1 => {
+                let ok = if args.is_empty() { unit() } else { args.remove(0) };
+                let err = if segs[segs.len() - 2] == "fmt" { "fmt::Error" } else { "io::Error" };
+                return Ty::Con("Result".to_string(), vec![ok, con(err)]);
+            }
+            "Error" if segs.len() > 1 && segs[segs.len() - 2] != "error" => {
+                return con(&format!("{}::Error", segs[segs.len() - 2]));
+            }
+            _ => {}
+        }
+        Ty::Con(name, args)
+    }
+
+    fn fn_ty(&mut self) -> Ty {
+        self.expect("(");
+        let mut ps = Vec::new();
+        while !self.eat(")") {
+            ps.push(self.ty());
+            self.eat(",");
+        }
+        let ret = if self.eat("->") { self.ty() } else { unit() };
+        Ty::Fn(ps, Box::new(ret))
+    }
+
+    // ---- patterns ----
+
+    pub fn pat(&mut self) -> Pat {
+        let line = self.line();
+        self.eat("|");
+        let first = self.pat_one();
+        if !self.is("|") {
+            return first;
+        }
+        let mut alts = vec![first];
+        while self.eat("|") {
+            alts.push(self.pat_one());
+        }
+        self.mkpat(line, PatKind::Or(alts))
+    }
+
+    fn pat_list(&mut self, close: &str) -> Vec<Pat> {
+        let mut out = Vec::new();
+        while !self.eat(close) {
+            out.push(self.pat());
+            if !self.is(close) {
+                self.expect(",");
+            }
+        }
+        out
+    }
+
+    fn pat_literal(&mut self) -> Expr {
+        let line = self.line();
+        if self.eat("-") {
+            let inner = self.primary();
+            return self.mk(line, ExprKind::Unary("-".to_string(), boxed(inner)));
+        }
+        self.primary()
+    }
+
+    fn pat_one(&mut self) -> Pat {
+        let line = self.line();
+        if self.is("&&") {
+            self.toks[self.pos].text = "&".to_string();
+            let inner = self.pat_one();
+            return self.mkpat(line, PatKind::Ref(Box::new(inner)));
+        }
+        if self.eat("&") {
+            self.eat("mut");
+            let inner = self.pat_one();
+            return self.mkpat(line, PatKind::Ref(Box::new(inner)));
+        }
+        if self.kind() == T::Ident && self.is_at(1, "!") && self.macros.contains_key(&self.toks[self.pos].text) {
+            let name = self.ident();
+            self.pos += 1;
+            self.expand(&name, false);
+            return self.pat();
+        }
+        if self.eat("_") {
+            return self.mkpat(line, PatKind::Wild);
+        }
+        if self.eat("..") {
+            return self.mkpat(line, PatKind::Rest);
+        }
+        if self.eat("..=") {
+            let hi = self.pat_literal();
+            return self.mkpat(line, PatKind::Range(None, Some(boxed(hi)), true));
+        }
+        if self.is("(") {
+            let start = self.pos;
+            self.pos += 1;
+            let mut items = self.pat_list(")");
+            let single = items.len() == 1 && !self.toks[self.pos - 2].text.eq(",") && start + 1 < self.pos;
+            if single {
+                return items.remove(0);
+            }
+            return self.mkpat(line, PatKind::Tuple(items));
+        }
+        if self.eat("[") {
+            let items = self.pat_list("]");
+            return self.mkpat(line, PatKind::Slice(items));
+        }
+        let k = self.kind();
+        let is_word = k == T::Ident && !self.is("true") && !self.is("false");
+        if !is_word {
+            let lo = self.pat_literal();
+            let incl = self.is("..=");
+            if incl || self.is("..") {
+                self.pos += 1;
+                let open = self.is("=>") || self.is(")") || self.is(",") || self.is("if") || self.is("|");
+                let hi = if open { None } else { Some(boxed(self.pat_literal())) };
+                return self.mkpat(line, PatKind::Range(Some(boxed(lo)), hi, incl));
+            }
+            return self.mkpat(line, PatKind::Lit(boxed(lo)));
+        }
+        let by_ref = self.eat("ref");
+        let is_mut = self.eat("mut");
+        let local = self.hygienic(self.pos);
+        let name = self.ident();
+        let mut segs = vec![name.clone()];
+        while self.eat("::") {
+            if self.is("<") {
+                self.generic_args();
+                continue;
+            }
+            let s = self.ident();
+            segs.push(s);
+        }
+        let canon = self.canon(&segs);
+        if self.eat("(") {
+            let items = self.pat_list(")");
+            return self.mkpat(line, PatKind::TupleStruct(canon, items));
+        }
+        if self.is("{") {
+            self.pos += 1;
+            let mut fields = Vec::new();
+            while !self.eat("}") {
+                if self.eat("..") {
+                    continue;
+                }
+                let fline = self.line();
+                let r = self.eat("ref");
+                let m = self.eat("mut");
+                let flocal = self.hygienic(self.pos);
+                if self.kind() == T::Int {
+                    let i = self.advance();
+                    self.expect(":");
+                    let pat = self.pat();
+                    fields.push(FieldPat { name: format!("_{}", i), pat });
+                    self.eat(",");
+                    continue;
+                }
+                let fname = self.ident();
+                if self.eat(":") {
+                    let pat = self.pat();
+                    fields.push(FieldPat { name: fname, pat });
+                } else {
+                    let pat = self.mkpat(fline, PatKind::Bind(flocal, m && !r, ref_kind(r, m), None));
+                    fields.push(FieldPat { name: fname, pat });
+                }
+                self.eat(",");
+            }
+            return self.mkpat(line, PatKind::Struct(canon, fields));
+        }
+        let upper = name.chars().next().unwrap().is_uppercase();
+        if segs.len() > 1 || upper {
+            if self.is("..=") {
+                self.pos += 1;
+                let path = self.path_of(segs, name);
+                let lo = self.mk(line, ExprKind::Path(path));
+                let hi = self.pat_literal();
+                return self.mkpat(line, PatKind::Range(Some(boxed(lo)), Some(boxed(hi)), true));
+            }
+            let path = self.path_of(segs, name);
+            return self.mkpat(line, PatKind::Path(path));
+        }
+        let sub = if self.eat("@") { Some(Box::new(self.pat_one())) } else { None };
+        self.mkpat(line, PatKind::Bind(local, is_mut && !by_ref, ref_kind(by_ref, is_mut), sub))
+    }
+
+    // ---- statements ----
+
+    pub fn block(&mut self) -> Block {
+        self.expect("{");
+        let saved = self.no_struct;
+        self.no_struct = false;
+        let mut stmts = Vec::new();
+        let mut tail = None;
+        let outer = self.cur;
+        let end = group_end(&self.toks, self.pos - 1) - 1;
+        let inner = self.mods.add(outer, true, &self.mods.list[outer].path.clone());
+        if self.mods.scan(&self.toks, self.pos, end, inner) > 0 {
+            self.cur = inner;
+        } else {
+            self.mods.list.pop();
+        }
+        while !self.eat("}") {
+            if self.eat(";") {
+                continue;
+            }
+            if self.is("#") {
+                // `#[allow(..)] let x`: an attribute on a statement changes nothing here.
+                let mut k = self.pos;
+                while self.toks[k].text == "#" {
+                    k = group_end(&self.toks, k + 1);
+                }
+                let here = std::mem::replace(&mut self.pos, k);
+                if self.at_item() {
+                    self.pos = here;
+                } else {
+                    continue;
+                }
+            }
+            if self.at_item() {
+                self.item();
+                continue;
+            }
+            if self.kind() == T::Ident && self.is_at(1, "!") && self.macros.contains_key(&self.toks[self.pos].text) {
+                // In statement position a macro may leave several statements behind.
+                let after = group_end(&self.toks, self.pos + 2);
+                let next = &self.toks[after].text;
+                let braces = self.toks[self.pos + 2].text == "{";
+                if next == ";" || next == "}" || (braces && next != "." && next != "?") {
+                    let name = self.ident();
+                    self.pos += 1;
+                    self.expand(&name, false);
+                    continue;
+                }
+            }
+            if self.eat("let") {
+                let pat = self.pat();
+                let ty = if self.eat(":") { Some(self.ty()) } else { None };
+                let init = if self.eat("=") { Some(self.expr()) } else { None };
+                let els = if self.eat("else") { Some(self.block()) } else { None };
+                self.expect(";");
+                stmts.push(Stmt::Let(pat, ty, init, els));
+                continue;
+            }
+            let e = self.stmt_expr();
+            if self.eat(";") {
+                stmts.push(Stmt::Expr(e));
+            } else if self.is("}") {
+                tail = Some(boxed(e));
+            } else if block_like(&e) {
+                stmts.push(Stmt::Expr(e));
+            } else {
+                match &e.kind {
+                    ExprKind::Macro(_, _) => stmts.push(Stmt::Expr(e)),
+                    _ => {
+                        let msg = format!("expected `;`, found `{}`", self.toks[self.pos].text);
+                        die(self.line(), &msg)
+                    }
+                }
+            }
+        }
+        self.no_struct = saved;
+        self.cur = outer;
+        Block { stmts, tail }
+    }
+
+    fn stmt_expr(&mut self) -> Expr {
+        let starts = self.kind() == T::Life || self.is("if") || self.is("match") || self.is("while");
+        if starts || self.is("loop") || self.is("for") || self.is("{") || self.is("unsafe") {
+            let e = self.primary();
+            if self.is(".") || self.is("?") {
+                let p = self.postfix(e);
+                return self.binary_rest(p, 1);
+            }
+            return e;
+        }
+        self.expr()
+    }
+
+    // ---- expressions ----
+
+    pub fn expr(&mut self) -> Expr {
+        let line = self.line();
+        if self.is("..") || self.is("..=") {
+            let incl = self.is("..=");
+            self.pos += 1;
+            let hi = self.range_end();
+            return self.mk(line, ExprKind::Range(None, hi, incl));
+        }
+        let lhs = self.binary(1);
+        if self.is("..") || self.is("..=") {
+            let incl = self.is("..=");
+            self.pos += 1;
+            let hi = self.range_end();
+            return self.mk(line, ExprKind::Range(Some(boxed(lhs)), hi, incl));
+        }
+        if self.kind() == T::Punct {
+            let op = self.toks[self.pos].text.clone();
+            let compound = op.len() > 1 && op.ends_with('=') && binary_prec(&op[..op.len() - 1]) > 4;
+            if op == "=" || compound {
+                self.pos += 1;
+                let rhs = self.expr();
+                return self.mk(line, ExprKind::Assign(op, boxed(lhs), boxed(rhs)));
+            }
+        }
+        lhs
+    }
+
+    fn range_end(&mut self) -> Option<Box<Expr>> {
+        let stop = self.is(")") || self.is("]") || self.is("}") || self.is(",") || self.is(";") || self.is("=>");
+        if stop || (self.is("{") && self.no_struct) {
+            return None;
+        }
+        Some(boxed(self.binary(1)))
+    }
+
+    fn binary(&mut self, min: usize) -> Expr {
+        let lhs = self.unary();
+        self.binary_rest(lhs, min)
+    }
+
+    fn binary_rest(&mut self, first: Expr, min: usize) -> Expr {
+        let mut lhs = first;
+        loop {
+            if self.is("as") {
+                let line = self.line();
+                self.pos += 1;
+                let t = self.ty();
+                lhs = self.mk(line, ExprKind::Cast(boxed(lhs), t));
+                continue;
+            }
+            if self.kind() != T::Punct {
+                break;
+            }
+            let op = self.toks[self.pos].text.clone();
+            let prec = binary_prec(&op);
+            if prec == 0 || prec < min {
+                break;
+            }
+            let line = self.line();
+            self.pos += 1;
+            let rhs = self.binary(prec + 1);
+            lhs = self.mk(line, ExprKind::Binary(op, boxed(lhs), boxed(rhs)));
+        }
+        lhs
+    }
+
+    fn unary(&mut self) -> Expr {
+        let line = self.line();
+        if self.is("&&") {
+            self.toks[self.pos].text = "&".to_string();
+            return self.unary();
+        }
+        if self.eat("&") {
+            let m = self.eat("mut");
+            let e = self.unary();
+            return self.cast_after(line, if m { "&mut" } else { "&" }.to_string(), e);
+        }
+        if self.is("-") || self.is("!") || self.is("*") {
+            let op = self.advance();
+            let e = self.unary();
+            return self.cast_after(line, op, e);
+        }
+        let e = self.primary();
+        let mut p = self.postfix(e);
+        while self.is("as") {
+            self.pos += 1;
+            let t = self.ty();
+            p = self.mk(line, ExprKind::Cast(boxed(p), t));
+        }
+        p
+    }
+
+    // `-x as u8` parses as `(-x) as u8`; the operand grabbed the cast, so rotate it out.
+    fn cast_after(&mut self, line: usize, op: String, e: Expr) -> Expr {
+        if let ExprKind::Cast(inner, t) = &e.kind {
+            let rotated = self.cast_after(line, op, *inner.clone());
+            return self.mk(line, ExprKind::Cast(boxed(rotated), t.clone()));
+        }
+        if op.starts_with('&') {
+            return self.mk(line, ExprKind::Ref(op == "&mut", boxed(e)));
+        }
+        self.mk(line, ExprKind::Unary(op, boxed(e)))
+    }
+
+    fn args(&mut self, close: &str) -> Vec<Expr> {
+        let saved = self.no_struct;
+        self.no_struct = false;
+        let mut out = Vec::new();
+        while !self.eat(close) {
+            out.push(self.expr());
+            if !self.is(close) {
+                self.expect(",");
+            }
+        }
+        self.no_struct = saved;
+        out
+    }
+
+    fn postfix(&mut self, first: Expr) -> Expr {
+        let mut e = first;
+        loop {
+            let line = self.line();
+            if self.eat("?") {
+                e = self.mk(line, ExprKind::Try(boxed(e)));
+            } else if self.eat("(") {
+                let args = self.args(")");
+                e = self.mk(line, ExprKind::Call(boxed(e), args));
+            } else if self.eat("[") {
+                let saved = self.no_struct;
+                self.no_struct = false;
+                let i = self.expr();
+                self.no_struct = saved;
+                self.expect("]");
+                e = self.mk(line, ExprKind::Index(boxed(e), boxed(i)));
+            } else if self.eat(".") {
+                if self.kind() == T::Int {
+                    let n = self.advance();
+                    e = self.mk(line, ExprKind::Field(boxed(e), format!("_{}", n)));
+                    continue;
+                }
+                if self.kind() == T::Float {
+                    let n = self.advance();
+                    for part in n.split('.') {
+                        e = self.mk(line, ExprKind::Field(boxed(e), format!("_{}", part)));
+                    }
+                    continue;
+                }
+                let name = self.ident();
+                if name == "await" && !self.is("(") {
+                    e = self.mk(line, ExprKind::Await(boxed(e)));
+                    continue;
+                }
+                let mut gens = Vec::new();
+                if self.eat("::") {
+                    gens = self.generic_args();
+                }
+                if self.eat("(") {
+                    let args = self.args(")");
+                    e = self.mk(line, ExprKind::Method(boxed(e), name, gens, args));
+                } else {
+                    e = self.mk(line, ExprKind::Field(boxed(e), name));
+                }
+            } else {
+                break;
+            }
+        }
+        e
+    }
+
+    fn cond(&mut self) -> Expr {
+        let saved = self.no_struct;
+        self.no_struct = true;
+        let e = self.expr();
+        self.no_struct = saved;
+        e
+    }
+
+    fn if_expr(&mut self) -> Expr {
+        let line = self.line();
+        self.expect("if");
+        let c = self.cond();
+        let then = self.block();
+        let mut els = None;
+        if self.eat("else") {
+            if self.is("if") {
+                els = Some(boxed(self.if_expr()));
+            } else {
+                let b = self.block();
+                els = Some(boxed(self.mk(line, ExprKind::Block(b))));
+            }
+        }
+        self.mk(line, ExprKind::If(boxed(c), then, els))
+    }
+
+    fn jump_value(&mut self) -> Option<Box<Expr>> {
+        if self.is(";") || self.is("}") || self.is(",") || self.is(")") || self.is("]") {
+            return None;
+        }
+        Some(boxed(self.expr()))
+    }
+
+    fn closure(&mut self, line: usize, is_move: bool) -> Expr {
+        self.closures += 1;
+        let mut params = Vec::new();
+        if !self.eat("||") {
+            self.expect("|");
+            while !self.eat("|") {
+                let pat = self.pat_one();
+                let ty = if self.eat(":") { Some(self.ty()) } else { None };
+                params.push(ParamDef { pat, ty });
+                self.eat(",");
+            }
+        }
+        if self.eat("->") {
+            self.ty();
+        }
+        let body = self.expr();
+        self.mk(line, ExprKind::Closure(params, boxed(body), is_move))
+    }
+
+    fn primary(&mut self) -> Expr {
+        let line = self.line();
+        let kind = self.kind();
+        if kind == T::Int {
+            let suffix = self.toks[self.pos].suffix.clone();
+            let text = self.advance();
+            return self.mk(line, ExprKind::Int(text, suffix));
+        }
+        if kind == T::Float {
+            let single = self.toks[self.pos].suffix == "f32";
+            let mut text = self.advance();
+            if single {
+                text.push_str("f32");
+            }
+            return self.mk(line, ExprKind::Float(text));
+        }
+        if kind == T::Str {
+            if self.toks[self.pos].suffix == "b" {
+                let text = self.advance();
+                let mut bytes = Vec::new();
+                for c in text.chars() {
+                    bytes.push(self.mk(line, ExprKind::Int((c as u32).to_string(), "u8".to_string())));
+                }
+                return self.mk(line, ExprKind::Array(bytes, false));
+            }
+            let text = self.advance();
+            return self.mk(line, ExprKind::Str(text));
+        }
+        if kind == T::Char {
+            let c = self.advance().chars().next().unwrap();
+            return self.mk(line, ExprKind::Char(c));
+        }
+        let mut label = String::new();
+        if kind == T::Life {
+            label = self.advance();
+            self.expect(":");
+        }
+        if self.is("(") {
+            self.pos += 1;
+            let mut items = self.args(")");
+            let comma = self.toks[self.pos - 2].text == ",";
+            if items.len() == 1 && !comma {
+                return items.remove(0);
+            }
+            return self.mk(line, ExprKind::Tuple(items));
+        }
+        if self.eat("[") {
+            return self.array(line, false);
+        }
+        self.eat("unsafe");
+        if self.is("async") {
+            self.pos += 1;
+            self.eat("move");
+            if self.is("|") || self.is("||") {
+                let mut c = self.closure(line, true);
+                if let ExprKind::Closure(ps, body, m) = &c.kind {
+                    let inner = Block { stmts: Vec::new(), tail: Some(body.clone()) };
+                    let fut = self.mk(line, ExprKind::Async(inner));
+                    c.kind = ExprKind::Closure(ps.clone(), boxed(fut), *m);
+                }
+                return c;
+            }
+            self.closures += 1;
+            let b = self.block();
+            return self.mk(line, ExprKind::Async(b));
+        }
+        if self.is("{") && !label.is_empty() {
+            let b = self.block();
+            return self.mk(line, ExprKind::Labeled(label, b));
+        }
+        if self.is("{") {
+            let b = self.block();
+            return self.mk(line, ExprKind::Block(b));
+        }
+        if self.is("|") || self.is("||") {
+            return self.closure(line, false);
+        }
+        if self.is("move") {
+            self.pos += 1;
+            return self.closure(line, true);
+        }
+        if self.is("if") {
+            return self.if_expr();
+        }
+        if self.eat("let") {
+            let p = self.pat();
+            self.expect("=");
+            let e = self.binary(4);
+            return self.mk(line, ExprKind::Let(p, boxed(e)));
+        }
+        if self.eat("match") {
+            let subject = self.cond();
+            self.expect("{");
+            let mut arms = Vec::new();
+            while !self.eat("}") {
+                let pat = self.pat();
+                let guard = if self.eat("if") { Some(self.expr()) } else { None };
+                self.expect("=>");
+                let body = if self.is("{") { self.primary() } else { self.expr() };
+                self.eat(",");
+                arms.push(Arm { pat, guard, body });
+            }
+            return self.mk(line, ExprKind::Match(boxed(subject), arms));
+        }
+        if self.eat("while") {
+            let c = self.cond();
+            let b = self.block();
+            return self.mk(line, ExprKind::While(label, boxed(c), b));
+        }
+        if self.eat("loop") {
+            let b = self.block();
+            return self.mk(line, ExprKind::Loop(label, b));
+        }
+        if self.eat("for") {
+            let p = self.pat();
+            self.expect("in");
+            let it = self.cond();
+            let b = self.block();
+            return self.mk(line, ExprKind::For(label, p, boxed(it), b));
+        }
+        if self.eat("break") {
+            let target = if self.kind() == T::Life { self.advance() } else { String::new() };
+            let v = self.jump_value();
+            return self.mk(line, ExprKind::Break(target, v));
+        }
+        if self.eat("continue") {
+            let target = if self.kind() == T::Life { self.advance() } else { String::new() };
+            return self.mk(line, ExprKind::Continue(target));
+        }
+        if self.eat("return") {
+            let v = self.jump_value();
+            return self.mk(line, ExprKind::Return(v));
+        }
+        if self.eat("true") {
+            return self.mk(line, ExprKind::Bool(true));
+        }
+        if self.eat("false") {
+            return self.mk(line, ExprKind::Bool(false));
+        }
+        self.path_expr(line)
+    }
+
+    fn array(&mut self, line: usize, is_vec: bool) -> Expr {
+        if self.eat("]") {
+            return self.mk(line, ExprKind::Array(Vec::new(), is_vec));
+        }
+        let saved = self.no_struct;
+        self.no_struct = false;
+        let first = self.expr();
+        if self.eat(";") {
+            let n = self.expr();
+            self.expect("]");
+            self.no_struct = saved;
+            return self.mk(line, ExprKind::Repeat(boxed(first), boxed(n), is_vec));
+        }
+        self.eat(",");
+        let mut items = vec![first];
+        let rest = self.args("]");
+        items.extend(rest);
+        self.no_struct = saved;
+        self.mk(line, ExprKind::Array(items, is_vec))
+    }
+
+    fn path_expr(&mut self, line: usize) -> Expr {
+        if self.eat("<") {
+            let owner = self.ty();
+            let mut of = "<>".to_string();
+            if self.eat("as") {
+                if let Ty::Con(n, _) = self.ty() {
+                    of = n;
+                }
+            }
+            self.expect_gt();
+            self.expect("::");
+            let name = self.ident();
+            let gens = if self.is("::") && self.is_at(1, "<") {
+                self.pos += 1;
+                self.generic_args()
+            } else {
+                Vec::new()
+            };
+            let segs = vec![of, name];
+            return self.mk(line, ExprKind::Path(Path { segs: segs.clone(), canon: segs, gens, owner_gens: Vec::new(), owner: Some(owner) }));
+        }
+        self.eat("::");
+        let local = self.hygienic(self.pos);
+        let mut segs = vec![self.ident()];
+        let mut gens = Vec::new();
+        let mut owner_gens = Vec::new();
+        while self.is("::") {
+            self.pos += 1;
+            if self.is("<") {
+                gens = self.generic_args();
+            } else {
+                let s = self.ident();
+                segs.push(s);
+                owner_gens = gens;
+                gens = Vec::new();
+            }
+        }
+        if self.is("!") && !self.is_at(1, "=") {
+            self.pos += 1;
+            let name = segs[segs.len() - 1].clone();
+            if self.macros.contains_key(&name) {
+                self.expand(&name, true);
+                return self.primary();
+            }
+            return self.macro_expr(line, &name);
+        }
+        let mut path = self.path_of(segs, local);
+        path.gens = gens;
+        path.owner_gens = owner_gens;
+        let upper = path.segs[path.segs.len() - 1].chars().next().unwrap().is_uppercase();
+        if self.is("{") && !self.no_struct && upper {
+            self.pos += 1;
+            let mut fields = Vec::new();
+            let mut base = None;
+            while !self.eat("}") {
+                if self.eat("..") {
+                    base = Some(boxed(self.expr()));
+                    continue;
+                }
+                let fline = self.line();
+                let flocal = self.hygienic(self.pos);
+                let name = if self.kind() == T::Int { format!("_{}", self.advance()) } else { self.ident() };
+                let value = if self.eat(":") {
+                    self.expr()
+                } else {
+                    let p = self.path_of(vec![name.clone()], flocal);
+                    self.mk(fline, ExprKind::Path(p))
+                };
+                fields.push(FieldInit { name, value });
+                self.eat(",");
+            }
+            return self.mk(line, ExprKind::Struct(path, fields, base));
+        }
+        self.mk(line, ExprKind::Path(path))
+    }
+
+    // ---- macros ----
+
+    fn macro_expr(&mut self, line: usize, name: &str) -> Expr {
+        let end = group_end(&self.toks, self.pos);
+        let close = if self.is("(") {
+            ")"
+        } else if self.is("[") {
+            "]"
+        } else {
+            "}"
+        };
+        self.pos += 1;
+        let saved = self.no_struct;
+        self.no_struct = false;
+        let mut args = Vec::new();
+        match name {
+            "vec" => {
+                let e = self.array(line, true);
+                self.no_struct = saved;
+                return e;
+            }
+            "matches" => {
+                let subject = self.expr();
+                self.expect(",");
+                let pat = self.pat();
+                let mut e = self.mk(line, ExprKind::Let(pat, boxed(subject)));
+                if self.eat("if") {
+                    let g = self.expr();
+                    e = self.mk(line, ExprKind::Binary("&&".to_string(), boxed(e), boxed(g)));
+                }
+                self.eat(",");
+                self.expect(close);
+                self.no_struct = saved;
+                return self.mk(line, ExprKind::Macro("matches".to_string(), vec![e]));
+            }
+            "stringify" | "line" | "file" | "column" | "module_path" | "cfg" => {
+                let text = tokens_text(&self.toks[self.pos..end - 1].to_vec());
+                self.pos = end;
+                self.no_struct = saved;
+                return match name {
+                    "line" | "column" => self.mk(line, ExprKind::Int(line.to_string(), "u32".to_string())),
+                    "cfg" => self.mk(line, ExprKind::Bool(text == "debug_assertions")),
+                    "stringify" => self.mk(line, ExprKind::Str(text)),
+                    _ => self.mk(line, ExprKind::Str("main".to_string())),
+                };
+            }
+            "concat" => {
+                let mut out = String::new();
+                while !self.eat(close) {
+                    let e = self.expr();
+                    match &e.kind {
+                        ExprKind::Str(s) | ExprKind::Int(s, _) | ExprKind::Float(s) => out.push_str(s),
+                        ExprKind::Char(c) => out.push(*c),
+                        ExprKind::Bool(b) => out.push_str(&b.to_string()),
+                        _ => die(line, "concat! takes literals"),
+                    }
+                    self.eat(",");
+                }
+                self.no_struct = saved;
+                return self.mk(line, ExprKind::Str(out));
+            }
+            "pin" | "dbg" => {
+                let e = self.expr();
+                self.eat(",");
+                self.expect(close);
+                self.no_struct = saved;
+                return if name == "pin" { self.mk(line, ExprKind::Ref(true, boxed(e))) } else { e };
+            }
+            "include_str" => {
+                let rel = self.advance();
+                self.expect(close);
+                self.no_struct = saved;
+                let path = format!("{}/{}", self.dir, rel);
+                return match std::fs::read_to_string(&path) {
+                    Ok(s) => self.mk(line, ExprKind::Str(s)),
+                    Err(_) => die(line, &format!("include_str!: cannot read {}", path)),
+                };
+            }
+            "println" | "print" | "eprintln" | "eprint" | "format" | "format_args" | "panic" | "unreachable" | "todo" | "unimplemented" => {
+                args.push(self.format_args(line, close));
+            }
+            "write" | "writeln" => {
+                args.push(self.expr());
+                self.eat(",");
+                args.push(self.format_args(line, close));
+            }
+            "assert" | "debug_assert" => {
+                args.push(self.expr());
+                self.eat(",");
+                if !self.is(close) {
+                    args.push(self.format_args(line, close));
+                }
+            }
+            "assert_eq" | "assert_ne" | "debug_assert_eq" | "debug_assert_ne" => {
+                args.push(self.expr());
+                self.expect(",");
+                args.push(self.expr());
+                self.eat(",");
+                if !self.is(close) {
+                    args.push(self.format_args(line, close));
+                }
+            }
+            _ => die(line, &format!("macro `{}!` is not supported", name)),
+        }
+        self.expect(close);
+        self.no_struct = saved;
+        let name = if name == "format_args" { "format" } else { name };
+        self.mk(line, ExprKind::Macro(name.to_string(), args))
+    }
+
+    fn format_args(&mut self, line: usize, close: &str) -> Expr {
+        if self.is(close) {
+            return self.mk(line, ExprKind::Format(Vec::new()));
+        }
+        if self.kind() != T::Str {
+            die(line, "expected a format string literal");
+        }
+        let mark = self.toks[self.pos].mark;
+        let fmt: Vec<char> = self.advance().chars().collect();
+        self.eat(",");
+        let mut names: Vec<String> = Vec::new();
+        let mut args: Vec<Expr> = Vec::new();
+        while !self.is(close) {
+            if self.kind() == T::Ident && self.is_at(1, "=") {
+                names.push(self.advance());
+                self.pos += 1;
+            } else {
+                names.push(String::new());
+            }
+            args.push(self.expr());
+            if !self.is(close) {
+                self.expect(",");
+            }
+        }
+        let mut pieces = Vec::new();
+        let mut lit = String::new();
+        let mut next = 0;
+        let mut i = 0;
+        while i < fmt.len() {
+            let c = fmt[i];
+            if (c == '{' || c == '}') && i + 1 < fmt.len() && fmt[i + 1] == c {
+                lit.push(c);
+                i += 2;
+                continue;
+            }
+            if c != '{' {
+                lit.push(c);
+                i += 1;
+                continue;
+            }
+            let mut inner = String::new();
+            i += 1;
+            while i < fmt.len() && fmt[i] != '}' {
+                inner.push(fmt[i]);
+                i += 1;
+            }
+            i += 1;
+            let (name, raw) = match inner.find(':') {
+                Some(k) => (inner[..k].trim().to_string(), inner[k + 1..].trim_end().to_string()),
+                None => (inner.trim().to_string(), String::new()),
+            };
+            let (mut spec, mut spec_args) = self.format_spec(line, &raw, &names, &args, mark);
+            if spec.contains(".*") {
+                // The precision comes first: `{:.*}` eats two arguments.
+                spec = spec.replace(".*", ".$");
+                spec_args.push(args[next].clone());
+                next += 1;
+            }
+            let arg = if name.is_empty() {
+                next += 1;
+                if next > args.len() {
+                    die(line, "too few format arguments");
+                }
+                args[next - 1].clone()
+            } else {
+                self.format_name(line, &name, &names, &args, mark)
+            };
+            pieces.push(Piece { lit, arg: Some(arg), spec, spec_args });
+            lit = String::new();
+        }
+        if !lit.is_empty() {
+            pieces.push(Piece { lit, arg: None, spec: String::new(), spec_args: Vec::new() });
+        }
+        self.mk(line, ExprKind::Format(pieces))
+    }
+
+    fn format_name(&mut self, line: usize, name: &str, names: &Vec<String>, args: &Vec<Expr>, mark: usize) -> Expr {
+        if name.chars().all(|c| c.is_ascii_digit()) {
+            let n: usize = name.parse().unwrap();
+            return args[n].clone();
+        }
+        for (i, n) in names.iter().enumerate() {
+            if n == name {
+                return args[i].clone();
+            }
+        }
+        let local = if mark > 0 { format!("{}#{}", name, mark) } else { name.to_string() };
+        let p = self.path_of(vec![name.to_string()], local);
+        self.mk(line, ExprKind::Path(p))
+    }
+
+    // `{:>w$}`: each `name$` becomes a bare `$`, and its expression goes in the side list.
+    fn format_spec(&mut self, line: usize, raw: &str, names: &Vec<String>, args: &Vec<Expr>, mark: usize) -> (String, Vec<Expr>) {
+        let mut spec = String::new();
+        let mut word = String::new();
+        let mut out = Vec::new();
+        for c in raw.chars() {
+            if c == '$' {
+                out.push(self.format_name(line, &word, names, args, mark));
+                spec.push('$');
+                word = String::new();
+            } else if c.is_alphanumeric() || c == '_' {
+                word.push(c);
+            } else {
+                spec.push_str(&word);
+                word = String::new();
+                spec.push(c);
+            }
+        }
+        spec.push_str(&word);
+        (spec, out)
+    }
+}
+
+fn ffi_name(t: &Ty) -> String {
+    match t {
+        Ty::Con(n, _) => match n.as_str() {
+            "c_int" => "i32".to_string(),
+            "c_uint" => "u32".to_string(),
+            "c_long" | "c_longlong" => "i64".to_string(),
+            "c_double" => "f64".to_string(),
+            "c_float" => "f32".to_string(),
+            "c_char" => "i8".to_string(),
+            _ => n.clone(),
+        },
+        _ => "ptr".to_string(),
+    }
+}
+
+fn tokens_text(toks: &Vec<Tok>) -> String {
+    let mut out = String::new();
+    // Parentheses the expander added to keep an argument together were never written.
+    let toks: Vec<&Tok> = toks.iter().filter(|t| t.suffix != "~").collect();
+    for (i, t) in toks.iter().enumerate() {
+        let text = match t.kind {
+            T::Str => format!("{:?}", t.text),
+            T::Char => format!("'{}'", t.text),
+            _ => format!("{}{}", t.text, t.suffix),
+        };
+        if i > 0 {
+            let p = toks[i - 1].text.as_str();
+            let tight = [",", ";", ".", ")", "]", "?", "::", "("].contains(&t.text.as_str()) && t.kind == T::Punct;
+            let open = toks[i - 1].kind == T::Punct && ["(", "[", ".", "!", "&", "::"].contains(&p);
+            let bang = t.text == "!" || (t.text == "[" && toks[i - 1].kind == T::Ident);
+            if !tight && !open && !bang {
+                out.push(' ');
+            }
+        }
+        out.push_str(&text);
+    }
+    out
+}

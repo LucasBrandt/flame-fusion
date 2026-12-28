@@ -1,0 +1,25 @@
+val 9
+say 1
+val 5
+say 2
+val 7
+slot
+val 1
+slot
+[8, 9, 8]
+val 1
+val 2
+3
+val 3
+val 4
+P { x: 4, f: 1.0 }
+P { x: 11, f: 0.5 } Some(P { x: 1, f: 0.5 })
+P { x: 1, f: 0.5 } Some(P { x: 77, f: 0.5 })
+P { x: 1, f: 0.0 } P { x: 60, f: 0.0 } (P { x: 50, f: 0.0 }, P { x: 2, f: 0.0 })
+P { x: 5, f: 0.0 } [P { x: 6, f: 0.0 }, P { x: 5, f: 0.0 }]
+P { x: 77, f: 0.5 } None
+[P { x: 50, f: 0.0 }, P { x: 50, f: 0.0 }] [P { x: -1, f: 0.0 }, P { x: 50, f: 0.0 }]
+P { x: 2, f: 0.0 } P { x: 1, f: 0.0 }
+false false true true
+60000
+20000

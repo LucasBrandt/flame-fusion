@@ -1,0 +1,8 @@
+Circle { r: 2.0 }: something with area 12.57
+Rect { w: 3.0, h: 4.5 }: something with area 13.50
+Unit: something with area 1.00
+['t', 's', 'i']
+42      a|b     |  c   |003.14
+Ok(42)
+error: invalid digit found in string
+Matz is nice

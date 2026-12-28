@@ -1,0 +1,10 @@
+Set { total: 0, class: "c", hash: 3, end: 2, debug: false, source: 4, v: 0, method: 5, name: "n" }
+100 1 true 1 6 2 mine 4 5 false n 3 9
+c 3 4 5 false <a> 1 19
+4 11 3 9
+3 1
+k
+2
+42 -1 7 8 9
+77 2 -1 3
+3 4

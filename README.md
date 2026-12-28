@@ -1,0 +1,86 @@
+# Verneuil
+
+Compiles Rust to Ruby.
+
+Named after Auguste Verneuil, who worked out how to turn a pile of oxide powder into rubies.
+
+```
+bin/verneuil life.rs -o life.rb && ruby life.rb
+```
+
+The compiler is written in Rust. You do not need Rust to run it, because `bin/verneuil` is
+the compiler after being compiled by itself, to Ruby. `bin/bootstrap` rebuilds it from `src/`
+the same way. Needs Ruby 3.4 or later.
+
+## What it looks like
+
+```rust
+impl Area for Shape {
+    fn area(&self) -> f64 {
+        match self {
+            Shape::Circle { r } => PI * r * r,
+            Shape::Rect { w, h } => w * h,
+        }
+    }
+}
+let n: i32 = part.trim().parse()?;
+```
+
+```ruby
+def area
+  case self
+  in Shape::Circle[r:] then (Math::PI * r) * r
+  in Shape::Rect[w:, h:] then w * h
+  end
+end
+n = part.trim.parse(:i32).try { |e| return Err[e] }
+```
+
+## How the awkward parts work
+
+- **Generics** are compiled once per set of concrete types, like rustc does. If every version
+  comes out as the same Ruby, only one is kept. If not, you get `largest_i32` and `largest_f64`.
+- **Drop** runs where Rust would run it: moves clear the variable, and `ensure` does the rest,
+  including during a panic. Programs that never notice a drop get no extra code.
+- **`&mut`** to a struct or a Vec is just the object. `&mut` to an integer or an enum is a small
+  cell. Raw pointers are the same cells, and null is `nil`.
+- **RefCell** counts its borrows and panics on a conflict.
+- **Threads** are Ruby threads. **Futures** are fibers. **`extern "C"`** goes through Fiddle.
+- **`macro_rules!`** is expanded on tokens, with hygiene.
+- **Recursion**: Rust's main thread has 8 MB of stack and Ruby's has one, so a recursive program
+  restarts itself once with a bigger stack.
+
+`std.rsi` lists the supported standard library: a signature and the Ruby each method turns into.
+A missing method is usually one line there. Using one that is not listed is a compile error.
+
+## What it does not do
+
+There is no borrow checker. Verneuil assumes your program already compiles; if it does not,
+you get Ruby. It assumes edition 2021.
+
+These are compile errors:
+
+- inline assembly, unions, procedural macros, and crates from crates.io
+- `transmute` on anything but numbers, and `size_of` for types whose layout rustc optimises
+- standard library items that `std.rsi` does not list, such as `std::path`, most of
+  `std::fs`, `std::net` and allocator APIs
+
+These run, but can give a different answer, because Ruby has nothing to answer with:
+
+- Numbers have no address, so `ptr::eq` on two equal integers says yes.
+- `capacity()` follows Vec's growth rule but not every special case.
+- `HashMap` iterates in insertion order. Rust's order is random, so do not rely on either.
+- Threads take turns on Ruby's global lock. Results are the same; speedups are not.
+- `f32` maths functions such as `sin` are computed in double precision and rounded, so the
+  last digit can occasionally differ.
+
+## Options
+
+- `--bare` leaves the runtime out of the output; run it with `ruby -I runtime`.
+- `--unchecked` drops integer overflow checks.
+
+## Tests
+
+`tests/run` compiles each `tests/*.rs`, runs the Ruby, and compares output and exit code with
+what the real rustc build did (saved in `tests/*.out`). It then checks that the compiler still
+reproduces itself byte for byte. It needs no Rust and takes a few seconds.

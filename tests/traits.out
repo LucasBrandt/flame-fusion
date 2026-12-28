@@ -1,0 +1,23 @@
+V2 { x: 5, y: 8 } V2 { x: -3, y: -4 } V2 { x: 12, y: 18 } 16
+7 [0, 0, 0, 0, 0, 7]
+Rex says woof (4 legs)
+TWEET (2 legs)
+[false, false]
+[true, false]
+42 abab
+[5, 13, 34, 89]
+88
+ok = 42
+neg -> negative: -1 / Negative(-1)
+bad -> bad number: invalid digit found in string / Parse(ParseIntError { kind: InvalidDigit })
+gone -> missing gone / Missing { key: "gone" }
+plain string | number too large to fit in target type
+<5>
+[11, 12, 13]
+1.5, 2
+2
+6 7 100
+[0, 2, 6]
+["b", "a"] Some(Some(3))
+Some(['b', 'a'])
+12045

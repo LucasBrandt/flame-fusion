@@ -1,0 +1,384 @@
+// Box is erased while parsing types: Ruby is boxes all the way down. Shared references cost
+// nothing at runtime either, but the checker keeps them, because owning a value is what
+// decides who drops it.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Ty {
+    Var(usize),
+    Param(String),
+    Con(String, Vec<Ty>),
+    Ref(Box<Ty>),
+    RefMut(Box<Ty>),
+    Fn(Vec<Ty>, Box<Ty>),
+    Proj(Box<Ty>, String), // <T as Trait>::Name
+}
+
+#[derive(Clone, Debug)]
+pub struct Path {
+    pub segs: Vec<String>, // as written, for locals
+    pub canon: Vec<String>, // after module resolution
+    pub gens: Vec<Ty>,
+    pub owner_gens: Vec<Ty>,
+    pub owner: Option<Ty>, // <Owner as Trait>::name
+}
+
+#[derive(Clone, Debug)]
+pub struct Expr {
+    pub id: usize,
+    pub line: usize,
+    pub kind: ExprKind,
+}
+
+#[derive(Clone, Debug)]
+pub struct Piece {
+    pub lit: String,
+    pub arg: Option<Expr>,
+    pub spec: String,
+    pub spec_args: Vec<Expr>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Arm {
+    pub pat: Pat,
+    pub guard: Option<Expr>,
+    pub body: Expr,
+}
+
+#[derive(Clone, Debug)]
+pub enum ExprKind {
+    Int(String, String),
+    Float(String),
+    Str(String),
+    Char(char),
+    Bool(bool),
+    Path(Path),
+    Unary(String, Box<Expr>),
+    Ref(bool, Box<Expr>),
+    Binary(String, Box<Expr>, Box<Expr>),
+    Assign(String, Box<Expr>, Box<Expr>),
+    Call(Box<Expr>, Vec<Expr>),
+    Method(Box<Expr>, String, Vec<Ty>, Vec<Expr>),
+    Field(Box<Expr>, String),
+    Index(Box<Expr>, Box<Expr>),
+    Range(Option<Box<Expr>>, Option<Box<Expr>>, bool),
+    Cast(Box<Expr>, Ty),
+    Try(Box<Expr>),
+    If(Box<Expr>, Block, Option<Box<Expr>>),
+    Let(Pat, Box<Expr>),
+    Match(Box<Expr>, Vec<Arm>),
+    Block(Block),
+    While(String, Box<Expr>, Block),
+    Loop(String, Block),
+    For(String, Pat, Box<Expr>, Block),
+    Break(String, Option<Box<Expr>>),
+    Continue(String),
+    Return(Option<Box<Expr>>),
+    Closure(Vec<ParamDef>, Box<Expr>, bool),
+    Async(Block),
+    Await(Box<Expr>),
+    Labeled(String, Block),
+    Tuple(Vec<Expr>),
+    Array(Vec<Expr>, bool),
+    Repeat(Box<Expr>, Box<Expr>, bool),
+    Struct(Path, Vec<FieldInit>, Option<Box<Expr>>),
+    Format(Vec<Piece>),
+    Macro(String, Vec<Expr>),
+}
+
+#[derive(Clone, Debug)]
+pub struct FieldInit {
+    pub name: String,
+    pub value: Expr,
+}
+
+#[derive(Clone, Debug)]
+pub struct ParamDef {
+    pub pat: Pat,
+    pub ty: Option<Ty>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Block {
+    pub stmts: Vec<Stmt>,
+    pub tail: Option<Box<Expr>>,
+}
+
+#[derive(Clone, Debug)]
+pub enum Stmt {
+    Let(Pat, Option<Ty>, Option<Expr>, Option<Block>),
+    Expr(Expr),
+}
+
+#[derive(Clone, Debug)]
+pub struct Pat {
+    pub id: usize,
+    pub line: usize,
+    pub kind: PatKind,
+}
+
+#[derive(Clone, Debug)]
+pub struct FieldPat {
+    pub name: String,
+    pub pat: Pat,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum RefKind {
+    Move,
+    Ref,
+    Mut,
+}
+
+#[derive(Clone, Debug)]
+pub enum PatKind {
+    Wild,
+    Rest,
+    Bind(String, bool, RefKind, Option<Box<Pat>>),
+    Ref(Box<Pat>),
+    Lit(Box<Expr>),
+    Range(Option<Box<Expr>>, Option<Box<Expr>>, bool),
+    Tuple(Vec<Pat>),
+    Slice(Vec<Pat>),
+    Path(Path),
+    TupleStruct(Vec<String>, Vec<Pat>),
+    Struct(Vec<String>, Vec<FieldPat>),
+    Or(Vec<Pat>),
+}
+
+#[derive(Clone, Debug)]
+pub struct Generic {
+    pub name: String,
+    pub bounds: Vec<Ty>,
+    pub const_ty: Option<Ty>,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum SelfKind {
+    Static,
+    Value,
+    Shared,
+    Mut,
+}
+
+#[derive(Clone, Debug)]
+pub struct FnDef {
+    pub name: String,
+    pub generics: Vec<Generic>,
+    pub self_kind: SelfKind,
+    pub self_is_mut: bool,
+    pub params: Vec<ParamDef>,
+    pub ret: Ty,
+    pub body: Option<Block>,
+    pub rb: String,
+    pub has_closure: bool,
+    pub is_async: bool,
+    pub self_ty: Option<Ty>, // self: Rc<Self>
+    pub line: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct FieldDef {
+    pub name: String,
+    pub ty: Ty,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Shape {
+    Unit,
+    Tuple,
+    Named,
+}
+
+#[derive(Clone, Debug)]
+pub struct StructDef {
+    pub name: String,
+    pub generics: Vec<Generic>,
+    pub shape: Shape,
+    pub fields: Vec<FieldDef>,
+    pub derives: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct Variant {
+    pub name: String,
+    pub shape: Shape,
+    pub fields: Vec<FieldDef>,
+    pub discr: Option<Expr>,
+    pub is_default: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct EnumDef {
+    pub name: String,
+    pub generics: Vec<Generic>,
+    pub variants: Vec<Variant>,
+    pub derives: Vec<String>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ConstDef {
+    pub name: String,
+    pub is_mut: bool,
+    pub line: usize,
+    pub ty: Ty,
+    pub value: Option<Expr>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ImplDef {
+    pub generics: Vec<Generic>,
+    pub trait_ty: Option<Ty>,
+    pub self_ty: Ty,
+    pub fns: Vec<FnDef>,
+    pub assoc: Vec<FieldDef>,
+    pub consts: Vec<ConstDef>,
+    pub line: usize,
+}
+
+#[derive(Clone, Debug)]
+pub struct TraitDef {
+    pub name: String,
+    pub generics: Vec<Generic>,
+    pub supers: Vec<Ty>,
+    pub fns: Vec<FnDef>,
+    pub consts: Vec<ConstDef>,
+}
+
+#[derive(Clone, Debug)]
+pub struct AliasDef {
+    pub name: String,
+    pub generics: Vec<Generic>,
+    pub ty: Ty,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Program {
+    pub fns: Vec<FnDef>,
+    pub structs: Vec<StructDef>,
+    pub enums: Vec<EnumDef>,
+    pub impls: Vec<ImplDef>,
+    pub traits: Vec<TraitDef>,
+    pub consts: Vec<ConstDef>,
+    pub aliases: Vec<AliasDef>,
+    pub lengths: Vec<Expr>, // array lengths and const arguments, by index
+}
+
+pub fn con(name: &str) -> Ty {
+    Ty::Con(name.to_string(), Vec::new())
+}
+
+pub fn con1(name: &str, arg: Ty) -> Ty {
+    Ty::Con(name.to_string(), vec![arg])
+}
+
+pub fn tuple(args: Vec<Ty>) -> Ty {
+    Ty::Con("tuple".to_string(), args)
+}
+
+pub fn unit() -> Ty {
+    con("()")
+}
+
+pub fn die(line: usize, msg: &str) -> ! {
+    eprintln!("error: {}", msg);
+    eprintln!("  --> line {}", line);
+    std::process::exit(1)
+}
+
+// Calls `f` on every expression below `e`, outermost first, closures included.
+pub fn walk(e: &Expr, f: &mut dyn FnMut(&Expr)) {
+    f(e);
+    match &e.kind {
+        ExprKind::Unary(_, a) | ExprKind::Ref(_, a) | ExprKind::Field(a, _) | ExprKind::Cast(a, _) => walk(a, f),
+        ExprKind::Try(a) | ExprKind::Await(a) | ExprKind::Let(_, a) | ExprKind::Closure(_, a, _) => walk(a, f),
+        ExprKind::Binary(_, a, b) | ExprKind::Assign(_, a, b) => {
+            walk(a, f);
+            walk(b, f);
+        }
+        ExprKind::Index(a, b) | ExprKind::Repeat(a, b, _) => {
+            walk(a, f);
+            walk(b, f);
+        }
+        ExprKind::Call(a, args) | ExprKind::Method(a, _, _, args) => {
+            walk(a, f);
+            for x in args {
+                walk(x, f);
+            }
+        }
+        ExprKind::Tuple(args) | ExprKind::Array(args, _) | ExprKind::Macro(_, args) => {
+            for x in args {
+                walk(x, f);
+            }
+        }
+        ExprKind::Range(a, b, _) => {
+            for x in [a, b] {
+                if let Some(x) = x {
+                    walk(x, f);
+                }
+            }
+        }
+        ExprKind::If(c, t, els) => {
+            walk(c, f);
+            walk_block(t, f);
+            if let Some(x) = els {
+                walk(x, f);
+            }
+        }
+        ExprKind::Match(s, arms) => {
+            walk(s, f);
+            for a in arms {
+                if let Some(g) = &a.guard {
+                    walk(g, f);
+                }
+                walk(&a.body, f);
+            }
+        }
+        ExprKind::Block(b) | ExprKind::Async(b) | ExprKind::Labeled(_, b) | ExprKind::Loop(_, b) => walk_block(b, f),
+        ExprKind::While(_, c, b) | ExprKind::For(_, _, c, b) => {
+            walk(c, f);
+            walk_block(b, f);
+        }
+        ExprKind::Break(_, v) | ExprKind::Return(v) => {
+            if let Some(x) = v {
+                walk(x, f);
+            }
+        }
+        ExprKind::Struct(_, fields, base) => {
+            for x in fields {
+                walk(&x.value, f);
+            }
+            if let Some(x) = base {
+                walk(x, f);
+            }
+        }
+        ExprKind::Format(pieces) => {
+            for p in pieces {
+                if let Some(x) = &p.arg {
+                    walk(x, f);
+                }
+                for x in &p.spec_args {
+                    walk(x, f);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+pub fn walk_block(b: &Block, f: &mut dyn FnMut(&Expr)) {
+    for s in &b.stmts {
+        match s {
+            Stmt::Let(_, _, init, els) => {
+                if let Some(x) = init {
+                    walk(x, f);
+                }
+                if let Some(x) = els {
+                    walk_block(x, f);
+                }
+            }
+            Stmt::Expr(x) => walk(x, f),
+        }
+    }
+    if let Some(x) = &b.tail {
+        walk(x, f);
+    }
+}

@@ -1,0 +1,7 @@
+[package]
+name = "verneuil"
+version = "0.1.0"
+edition = "2021"
+description = "Compiles Rust to Ruby. Someone had to."
+
+[dependencies]

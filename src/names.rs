@@ -1,0 +1,337 @@
+// Turning Rust names into Ruby names, and other small text helpers.
+
+pub fn indent(s: &str) -> String {
+    let lines: Vec<String> = s.split('\n').map(|l| if l.is_empty() { String::new() } else { format!("  {}", l) }).collect();
+    lines.join("\n")
+}
+
+pub fn or_nil(s: String) -> String {
+    if s.is_empty() { "nil".to_string() } else { s }
+}
+
+pub fn is_word(s: &str) -> bool {
+    let mut first = true;
+    for c in s.chars() {
+        let ok = c == '_' || c.is_ascii_alphabetic() || (!first && c.is_ascii_digit());
+        if !ok {
+            return false;
+        }
+        first = false;
+    }
+    !s.is_empty()
+}
+
+// `return if x` is a modifier in Ruby, not a value.
+pub fn jump_value(s: String) -> String {
+    if s.starts_with("if ") { format!("({})", s) } else { s }
+}
+
+// Parenthesise unless the text is already a single operand.
+pub fn atom(s: &str) -> String {
+    let mut depth = 0;
+    let mut quoted = false;
+    let mut escaped = false;
+    let mut first = true;
+    let mut gap = false;
+    let lambda = s.starts_with("->");
+    for c in s.chars() {
+        // `xs.map { ... }` is one operand; any other top-level space means an operator or keyword.
+        if gap {
+            if c != '{' || lambda {
+                return format!("({})", s);
+            }
+            gap = false;
+        }
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        if first && ['-', '!', '~', '+'].contains(&c) {
+            return format!("({})", s);
+        }
+        first = false;
+        match c {
+            '\\' if quoted => escaped = true,
+            '"' => quoted = !quoted,
+            '(' | '[' | '{' if !quoted => depth += 1,
+            ')' | ']' | '}' if !quoted => depth -= 1,
+            ' ' | '\n' if !quoted && depth == 0 => gap = true,
+            _ => {}
+        }
+    }
+    s.to_string()
+}
+
+pub fn escape(s: &str) -> String {
+    let mut out = String::new();
+    let chars: Vec<char> = s.chars().collect();
+    for (i, c) in chars.iter().enumerate() {
+        match c {
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            '\r' => out.push_str("\\r"),
+            '\0' => out.push_str("\\0"),
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '#' if i + 1 < chars.len() && ['{', '$', '@'].contains(&chars[i + 1]) => out.push_str("\\#"),
+            _ => if c.is_control() { out.push_str(&format!("\\u{{{:x}}}", *c as u32)) } else { out.push(*c) },
+        }
+    }
+    out
+}
+
+pub fn char_lit(c: char) -> String {
+    let s = c.to_string();
+    if is_word(&s) { format!(":{}", s) } else { format!(":\"{}\"", escape(&s)) }
+}
+
+fn is_keyword(name: &str) -> bool {
+    [
+        "alias", "and", "begin", "BEGIN", "case", "class", "def", "do", "end", "END", "ensure", "module", "next",
+        "nil", "not", "or", "redo", "rescue", "retry", "then", "undef", "unless", "until", "when", "yield", "defined",
+        "__method__", "raise", "catch", "throw", "puts", "print", "method", "lambda", "proc", "it", "self", "super",
+        "exit", "in", "if", "else", "for", "while", "return", "break", "true", "false",
+    ]
+    .contains(&name)
+}
+
+// Local and field names: only Ruby's keywords need dodging. `x#3` is a macro's own `x`.
+pub fn ident(name: &str) -> String {
+    let name = if name.starts_with("r#") { &name[2..] } else { name };
+    let name = match name.find('#') {
+        Some(i) => &name[..i],
+        None => name,
+    };
+    if is_keyword(name) { format!("{}_", name) } else { name.to_string() }
+}
+
+// Method names the runtime or Ruby itself relies on.
+pub fn method_ident(name: &str) -> String {
+    let taken = [
+        "class", "hash", "send", "inspect", "to_s", "freeze", "dup", "method", "methods", "object_id", "display",
+        "then", "tap", "extend", "initialize", "replace", "ref_at", "discr", "instance_variable_get", "deconstruct",
+        "deconstruct_keys", "allocate", "raise", "catch", "throw", "puts", "print", "public_send", "fields", "itself",
+        "singleton_class", "deep_dup", "initialize_copy", "instance_variables", "is_a", "respond_to", "move_out",
+        "order_key", "drop_fields", "__id__", "__send__", "define_singleton_method", "instance_exec", "instance_variable_set",
+        "method_missing", "define_fields", "field_names", "positional", "rust_name", "specialize", "named_in_rust",
+        "tuple_fields", "inherited", "constants", "const_set", "attr_reader", "attr_writer", "instance_methods",
+        "instance_method", "remove_instance_variable", "module_eval", "clamp", "debug", "variant", "tuple", "unit", "named", "name", "define_method", "private",
+        "public", "include", "loop", "exit", "sleep", "rand", "format", "eql", "equal", "clone", "frozen", "coerce",
+        "instance_eval", "class_eval", "source", "cmp", "partial_cmp", "fmt", "fmt_debug", "hash_into", "discr_key", "root", "cmp_", "is_a", "const_get", "superclass", "ancestors", "enum_for", "to_enum", "source_default",
+    ];
+    let name = name.trim_start_matches("r#");
+    if taken.contains(&name) || is_keyword(name) { format!("{}_", name) } else { name.to_string() }
+}
+
+// Methods on Ruby's own classes must not shadow the ones that are already there.
+pub fn core_method_ident(name: &str) -> String {
+    let taken = [
+        "__id__", "__send__", "abs", "abs2", "add", "angle", "append", "append_all", "append_as_bytes", "arg",
+        "arity", "as_i128", "as_i16", "as_i32", "as_i64", "as_i8", "as_isize", "as_mut_ptr", "as_ptr",
+        "as_u128", "as_u16", "as_u32", "as_u64", "as_u8", "as_usize", "assoc", "at", "b", "binary_search",
+        "binary_search_by", "binary_search_by_key", "binding", "bit_length", "bits_of", "bounds", "bsearch",
+        "bsearch_index", "byte_slice", "byteindex", "byterindex", "bytes", "bytesize", "byteslice",
+        "bytesplice", "call", "capitalize", "casecmp", "ceil", "ceil_f", "ceildiv", "center", "chain",
+        "char_indices", "chars", "chars_iter", "chomp", "chop", "chr", "chunk", "chunk_while", "chunks_exact",
+        "chunks_mut", "clamp", "classify", "clear", "codepoints", "collect", "collect_concat", "combination",
+        "compact", "compare_by_identity", "concat", "conj", "conjugate", "contains", "copy_from_slice",
+        "count", "count_ones", "count_zeros", "crypt", "curry", "cycle", "dedup", "default", "default_proc",
+        "define_singleton_method", "delete", "delete_at", "delete_if", "delete_prefix", "delete_suffix",
+        "denominator", "detect", "difference", "dig", "digits", "div", "div_ceil", "div_euclid", "divide",
+        "divmod", "downcase", "downto", "drain", "drain_all", "drain_bytes", "drop", "drop_while", "dump",
+        "each", "each_byte", "each_char", "each_codepoint", "each_cons", "each_entry",
+        "each_grapheme_cluster", "each_index", "each_key", "each_line", "each_pair", "each_slice",
+        "each_value", "each_with_index", "each_with_object", "encode", "encoding", "ends_with", "entries",
+        "entry", "except", "f32", "fdiv", "fetch", "fetch_values", "fill", "fill_with", "filter",
+        "filter_map", "find", "find_all", "find_index", "find_pat", "first", "first_mut", "first_mut_ref",
+        "first_opt", "flat_map", "flatten", "floor", "floor_f", "force_encoding", "gcd", "gcdlcm", "get",
+        "get_key_value", "get_mut", "get_mut_ref", "get_range", "getbyte", "grapheme_clusters", "grep",
+        "grep_v", "group_by", "gsub", "hex", "i", "i128", "i16", "i32", "i64", "i8", "id2name", "imag",
+        "imaginary", "index", "inject", "insert", "insert_at", "insert_byte", "instance_exec",
+        "instance_variable_set", "intern", "intersection", "invert", "is_char_boundary", "is_digit",
+        "is_sorted", "isize", "iter", "iter_mut", "iter_mut_ref", "join", "join_slices", "keep_if", "key",
+        "keys", "last", "last_mut", "last_mut_ref", "last_opt", "lazy", "lcm", "leading_zeros",
+        "leading_zeros_one", "length", "lines", "ljust", "ln", "log10", "log2", "lstrip", "magnitude", "map",
+        "match", "match_indices", "matches", "max", "max_by", "max_f", "merge", "min", "min_by", "min_f",
+        "minmax", "minmax_by", "modulo", "mul_add", "next_float", "next_power_of_two", "numerator", "oct",
+        "ord", "pack", "parameters", "parse", "partition", "partition_point", "pattern", "permutation",
+        "phase", "polar", "pop", "pop_char", "pop_opt", "pow", "powf", "pred", "prepend", "prev_float",
+        "private_methods", "product", "protected_methods", "public_method", "public_methods", "push", "quo",
+        "rassoc", "rationalize", "real", "rect", "rectangular", "reduce", "rehash", "reject", "rem_euclid_f",
+        "remainder", "remove", "remove_at", "remove_char", "remove_entry", "remove_instance_variable",
+        "remove_opt", "repeated_combination", "repeated_permutation", "replace_item", "replace_pat", "reset",
+        "resize", "retain", "retain_chars", "retain_ref", "reverse", "reverse_bits", "reverse_each", "rfind",
+        "rfind_pat", "rindex", "rjust", "rotate", "rotate_left", "round", "round_f", "rpartition",
+        "rsplit_iter", "rsplit_once", "rstrip", "ruby2_keywords", "sample", "scan", "scrub", "select", "set",
+        "setbyte", "shift", "shift_opt", "shl", "shr", "shuffle", "signum", "singleton_method",
+        "singleton_method_added", "singleton_methods", "size", "slice", "slice_after", "slice_at",
+        "slice_before", "slice_mut", "slice_when", "sort", "sort_by", "source_location", "split", "split_at",
+        "split_at_mut", "split_first", "split_inclusive", "split_iter", "split_last", "split_off",
+        "split_once", "split_slice", "split_terminator", "sqrt", "squeeze", "starts_with", "step", "store",
+        "strip", "strip_prefix", "strip_suffix", "sub", "subtract", "succ", "sum", "swap", "swap_bytes",
+        "swap_remove", "swapcase", "take", "take_item", "take_while", "tally", "tdiv", "times", "to_a",
+        "to_ary", "to_bytes", "to_c", "to_digit", "to_f", "to_f_once", "to_h", "to_hash", "to_i", "to_int",
+        "to_proc", "to_r", "to_set", "to_str", "to_sym", "tr", "tr_s", "trailing_zeros", "transform_keys",
+        "transform_values", "transpose", "trem", "trim", "trim_end", "trim_end_matches", "trim_matches",
+        "trim_start", "trim_start_matches", "trunc_f", "truncate", "u128", "u16", "u32", "u64", "u8",
+        "undump", "unicode_normalize", "union", "uniq", "unpack", "unpack1", "unshift", "upcase", "update",
+        "upto", "usize", "v", "values", "values_at", "values_mut", "values_mut_ref", "windows",
+        "wrapping_shl", "wrapping_shr", "write_all", "write_fmt", "yield_self", "zip",
+    ];
+    if taken.contains(&name) { format!("{}_", name) } else { method_ident(name) }
+}
+
+pub fn free_ident(canon: &str) -> String {
+    let taken = [
+        "abort", "at_exit", "autoload", "binding", "caller", "eval", "exec", "fail", "fork", "gets", "global_variables",
+        "load", "local_variables", "open", "p", "pp", "printf", "putc", "readline", "readlines", "require", "select",
+        "spawn", "sprintf", "srand", "syscall", "system", "test", "trap", "warn", "zip", "map", "max", "min", "pop",
+        "push", "sort", "sum", "size", "fetch", "each", "iter", "count", "first", "last", "reverse", "new", "default",
+        "from", "v", "fmt", "cmp", "drop", "some", "none", "ok", "err", "next", "unwrap", "try", "get", "set", "take",
+        "Integer", "Float", "String", "Array", "Hash", "Rational", "Complex",
+    ];
+    let flat = canon.replace("r#", "").replace("crate::", "").replace("::", "_");
+    if method_ident(&flat) != flat || taken.contains(&flat.as_str()) { format!("fn_{}", flat) } else { flat }
+}
+
+pub fn operator(trait_name: &str) -> &str {
+    match trait_name {
+        "Add" => "+",
+        "Sub" => "-",
+        "Mul" => "*",
+        "Div" => "/",
+        "Rem" => "%",
+        "BitAnd" => "&",
+        "BitOr" => "|",
+        "BitXor" => "^",
+        "Shl" => "<<",
+        "Shr" => ">>",
+        "Neg" => "-@",
+        "Not" => "!",
+        "PartialEq" => "==",
+        "Index" => "[]",
+        _ => "",
+    }
+}
+
+pub fn core_class(name: &str) -> String {
+    let ruby = match name {
+        "f64" | "Float" => "Float",
+        "f32" => "Rust::F32",
+        "str" | "String" => "String",
+        "char" => "Symbol",
+        "Vec" | "Array" | "VecDeque" => "Array",
+        "tuple" => "Tuple",
+        "HashMap" => "Hash",
+        "HashSet" => "Set",
+        "Int" => "Integer",
+        "fn" => "Proc",
+        "()" => "NilClass",
+        "bool" => "Rust::Bool",
+        _ => return if crate::infer::is_int(name) { "Integer".to_string() } else { format!("Rust::{}", name) },
+    };
+    ruby.to_string()
+}
+
+pub fn int_bits(name: &str) -> u32 {
+    match name {
+        "i8" | "u8" => 8,
+        "i16" | "u16" => 16,
+        "i32" | "u32" => 32,
+        "i128" | "u128" => 128,
+        _ => 64,
+    }
+}
+
+pub fn is_signed(name: &str) -> bool {
+    name.starts_with('i')
+}
+
+pub fn int_const(ty: &str, name: &str) -> String {
+    let bits = int_bits(ty);
+    if name == "BITS" {
+        return bits.to_string();
+    }
+    let min = name == "MIN";
+    if !is_signed(ty) {
+        if min {
+            return "0".to_string();
+        }
+        return if bits == 128 { u128::MAX.to_string() } else { ((1u128 << bits) - 1).to_string() };
+    }
+    let half = 1u128 << (bits - 1);
+    if min { format!("-{}", half) } else { (half - 1).to_string() }
+}
+
+pub fn int_fits(from: &str, to: &str) -> bool {
+    let (a, b) = (int_bits(from), int_bits(to));
+    if is_signed(from) == is_signed(to) {
+        return a <= b;
+    }
+    !is_signed(from) && a < b
+}
+
+pub fn braces(params: &str, body: &str) -> String {
+    let head = if params.is_empty() { "{".to_string() } else { format!("{{ |{}|", params) };
+    if body.contains("\n") {
+        return format!("{}\n{}\n}}", head, indent(body));
+    }
+    if body.is_empty() {
+        return format!("{} }}", head);
+    }
+    format!("{} {} }}", head, body)
+}
+
+pub fn strip_parens(s: &str) -> String {
+    if s.starts_with('(') && s.ends_with(')') {
+        let inner = &s[1..s.len() - 1];
+        let mut depth = 0;
+        for c in inner.chars() {
+            if c == '(' {
+                depth += 1;
+            } else if c == ')' {
+                depth -= 1;
+                if depth < 0 {
+                    return s.to_string();
+                }
+            }
+        }
+        return inner.to_string();
+    }
+    s.to_string()
+}
+
+fn capitalize(s: &str) -> String {
+    match s.chars().next() {
+        Some(c) => format!("{}{}", c.to_uppercase(), &s[c.len_utf8()..]),
+        None => String::new(),
+    }
+}
+
+// Rust type names that would clobber a Ruby class get a trailing underscore.
+pub fn type_name(canon: &str) -> String {
+    let flat = canon.replace("crate::", "");
+    let parts: Vec<String> = flat.split("::").map(|p| p.split('_').map(|w| capitalize(w)).collect::<Vec<_>>().join("_")).collect();
+    let name = parts.join("");
+    let taken = [
+        "Array", "BasicObject", "Binding", "Class", "Comparable", "Complex", "Data", "Dir", "ENV", "Encoding",
+        "Enumerable", "Enumerator", "Err", "Exception", "Fiber", "File", "Float", "GC", "Hash", "IO", "Integer",
+        "Kernel", "Marshal", "MatchData", "Math", "Method", "Module", "Monitor", "Mutex", "None", "Numeric", "Object",
+        "Ok", "Proc", "Process", "Queue", "Random", "Range", "Rational", "Regexp", "Ruby", "Rust", "Set", "Signal",
+        "Some", "String", "Struct", "Symbol", "Thread", "Time", "Tuple", "Ractor", "Warning", "Errno",
+    ];
+    if taken.contains(&name.as_str()) { format!("{}_", name) } else { name }
+}
+
+// `Vec<Option<i32>>` as part of a method name: vec_option_i32.
+pub fn label(types: &str) -> String {
+    let mut out = String::new();
+    for c in types.chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c.to_ascii_lowercase());
+        } else if !out.is_empty() && !out.ends_with('_') {
+            out.push('_');
+        }
+    }
+    out.trim_end_matches('_').to_string()
+}

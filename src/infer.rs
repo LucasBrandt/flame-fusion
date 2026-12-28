@@ -1,0 +1,2944 @@
+// The type checker. Bodies are only ever checked with concrete types: a generic function is
+// checked once per instantiation, so there are no type parameters left to reason about.
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+use crate::ast::*;
+use crate::parser::is_binding;
+
+#[derive(Clone, Debug)]
+pub struct Sig {
+    pub name: String,
+    pub owner: String,
+    pub trait_name: String,
+    pub generics: Vec<String>,
+    pub n_impl: usize,
+    pub bounds: Vec<Generic>,
+    pub self_kind: SelfKind,
+    pub self_ty: Ty,
+    pub recv: Option<Ty>,
+    pub params: Vec<Ty>,
+    pub ret: Ty,
+    pub rb: String,
+    pub rname: String,
+    pub user: bool,
+    pub never: bool,
+    pub has_body: bool,
+    pub in_trait: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct ImplInfo {
+    pub trait_name: String,
+    pub self_ty: Ty,
+    pub bounds: Vec<Generic>,
+    pub assoc: Vec<FieldDef>,
+    pub user: bool,
+}
+
+// A signature together with what its generics turned out to be.
+#[derive(Clone, Debug)]
+pub struct Callee {
+    pub sig: usize,
+    pub args: Vec<Ty>,
+    pub self_ty: Ty,
+}
+
+#[derive(Clone, Debug)]
+pub struct Ctor {
+    pub ty: Ty,
+    pub fields: Vec<FieldDef>,
+    pub shape: Shape,
+    pub variant: String,
+}
+
+// How a method call resolved. `chain` is the receiver's type and what each deref turned it into.
+#[derive(Clone, Debug)]
+pub struct Res {
+    pub callee: Callee,
+    pub recv: Ty,
+    pub chain: Vec<Ty>,
+    pub to_iter: bool,
+}
+
+#[derive(Clone, Debug)]
+struct Local {
+    name: String,
+    ty: Ty,
+}
+
+#[derive(Clone, Debug)]
+enum Pending {
+    Collect(Ty, Ty),
+    Parse(Ty, Ty),
+    Item(Ty, Ty),
+    Assoc(Ty, String, Ty),
+    Same(Ty, Ty),
+    Into(Ty, Ty),
+    Join(Ty, Ty),
+}
+
+struct Inst {
+    params: Vec<Ty>,
+    ret: Ty,
+    callee: Callee,
+}
+
+#[derive(Default)]
+pub struct Cx {
+    pub sigs: Vec<Sig>,
+    pub defs: Vec<Rc<FnDef>>,
+    pub methods: HashMap<String, Vec<usize>>,
+    pub fns: HashMap<String, usize>,
+    pub impls: HashMap<String, Vec<ImplInfo>>, // by trait
+    pub traits: HashMap<String, TraitDef>,
+    pub trait_methods: HashMap<String, Vec<String>>, // method name -> user traits declaring it
+    pub structs: HashMap<String, StructDef>,
+    pub enums: HashMap<String, EnumDef>,
+    pub aliases: HashMap<String, AliasDef>,
+    pub consts: HashMap<String, Ty>,
+    pub const_vals: HashMap<String, Expr>,
+    pub const_impls: HashMap<String, Ty>, // the self type of the impl it was written in
+    pub lengths: Vec<Expr>,
+    pub user_types: HashSet<String>,
+    pub std_traits: HashSet<String>,
+    pub types: Vec<Ty>,
+    pub expect: HashMap<usize, Ty>,
+    pub res: HashMap<usize, Res>,
+    pub calls: HashMap<usize, Callee>,
+    pub chains: HashMap<usize, Vec<Ty>>,
+    pub mut_inner: HashMap<usize, Ty>,
+    pub ref_binds: HashMap<usize, RefKind>,
+    pub env: HashMap<String, Ty>,
+    bind: Vec<Option<Ty>>,
+    kinds: Vec<char>,
+    locals: Vec<Local>,
+    pending: Vec<Pending>,
+    want: Option<Ty>,
+    rets: Vec<Ty>,
+    loops: Vec<(String, Ty)>,
+}
+
+pub fn is_int(name: &str) -> bool {
+    match name {
+        "i8" | "i16" | "i32" | "i64" | "i128" | "isize" => true,
+        "u8" | "u16" | "u32" | "u64" | "u128" | "usize" => true,
+        _ => false,
+    }
+}
+
+pub fn is_float(name: &str) -> bool {
+    name == "f64" || name == "f32"
+}
+
+pub fn con_name(t: &Ty) -> String {
+    match t {
+        Ty::Con(n, _) => n.clone(),
+        Ty::Param(n) => n.clone(),
+        Ty::Ref(t) | Ty::RefMut(t) => con_name(t),
+        Ty::Fn(_, _) => "fn".to_string(),
+        Ty::Var(_) | Ty::Proj(_, _) => "_".to_string(),
+    }
+}
+
+// The key methods are filed under. `impl Add for &V` and `impl Add for V` are different places.
+fn key_of(t: &Ty) -> String {
+    match t {
+        Ty::Ref(t) => format!("&{}", key_of(t)),
+        Ty::RefMut(t) => format!("&mut {}", key_of(t)),
+        Ty::Param(n) if n != "Self" => "*".to_string(),
+        other => con_name(other),
+    }
+}
+
+pub fn is_con(t: &Ty, name: &str) -> bool {
+    match t {
+        Ty::Con(n, _) => n == name,
+        _ => false,
+    }
+}
+
+pub fn op_method(op: &str) -> &str {
+    match op {
+        "+" => "add",
+        "-" => "sub",
+        "*" => "mul",
+        "/" => "div",
+        "%" => "rem",
+        "&" => "bitand",
+        "|" => "bitor",
+        "^" => "bitxor",
+        "<<" => "shl",
+        ">>" => "shr",
+        "+=" => "add_assign",
+        "-=" => "sub_assign",
+        "*=" => "mul_assign",
+        "/=" => "div_assign",
+        "%=" => "rem_assign",
+        "&=" => "bitand_assign",
+        "|=" => "bitor_assign",
+        "^=" => "bitxor_assign",
+        "<<=" => "shl_assign",
+        ">>=" => "shr_assign",
+        _ => "",
+    }
+}
+
+pub fn strip(t: &Ty) -> Ty {
+    match t {
+        Ty::Ref(inner) | Ty::RefMut(inner) => strip(inner),
+        other => other.clone(),
+    }
+}
+
+pub fn find_mut(t: &Ty) -> Option<Ty> {
+    match t {
+        Ty::RefMut(inner) => Some(*inner.clone()),
+        Ty::Con(_, args) => args.iter().find_map(|a| find_mut(a)),
+        Ty::Fn(args, ret) => args.iter().find_map(|a| find_mut(a)).or_else(|| find_mut(ret)),
+        _ => None,
+    }
+}
+
+pub fn ref_to(t: Ty) -> Ty {
+    Ty::Ref(Box::new(t))
+}
+
+fn mut_to(t: Ty) -> Ty {
+    Ty::RefMut(Box::new(t))
+}
+
+impl Cx {
+    // ---- declarations ----
+
+    pub fn declare(&mut self, p: &Program, user: bool) {
+        for s in &p.structs {
+            if user {
+                self.user_types.insert(s.name.clone());
+            }
+            self.structs.insert(s.name.clone(), s.clone());
+        }
+        for e in &p.enums {
+            if user {
+                self.user_types.insert(e.name.clone());
+            }
+            self.enums.insert(e.name.clone(), e.clone());
+        }
+        for a in &p.aliases {
+            self.aliases.insert(a.name.clone(), a.clone());
+        }
+        for t in &p.traits {
+            self.traits.insert(t.name.clone(), t.clone());
+            if !user {
+                self.std_traits.insert(t.name.clone());
+            }
+            for f in &t.fns {
+                self.trait_methods.entry(f.name.clone()).or_insert_with(Vec::new).push(t.name.clone());
+            }
+        }
+        if user {
+            self.lengths = p.lengths.clone();
+        }
+    }
+
+    pub fn is_user(&self, name: &str) -> bool {
+        self.user_types.contains(name)
+    }
+
+    // Generics stand for themselves while signatures are read.
+    pub fn open(&mut self, generics: &Vec<Generic>, self_ty: &Ty) {
+        self.env = HashMap::new();
+        for g in generics {
+            self.env.insert(g.name.clone(), Ty::Param(g.name.clone()));
+        }
+        self.env.insert("Self".to_string(), self_ty.clone());
+    }
+
+    fn lower_bounds(&self, generics: &Vec<Generic>) -> Vec<Generic> {
+        let mut out = Vec::new();
+        for g in generics {
+            let bounds = g.bounds.iter().map(|b| self.lower(b)).collect();
+            out.push(Generic { name: g.name.clone(), bounds, const_ty: g.const_ty.clone() });
+        }
+        out
+    }
+
+    pub fn add_sig(&mut self, f: &FnDef, owner: &str, trait_name: &str, outer: &Vec<Generic>, user: bool, in_trait: bool) -> usize {
+        let saved = self.env.clone();
+        for g in &f.generics {
+            self.env.insert(g.name.clone(), Ty::Param(g.name.clone()));
+        }
+        let mut all = outer.clone();
+        all.extend(f.generics.clone());
+        let ret = self.lower(&f.ret);
+        let sig = Sig {
+            name: f.name.clone(),
+            owner: owner.to_string(),
+            trait_name: trait_name.to_string(),
+            generics: all.iter().map(|g| g.name.clone()).collect(),
+            n_impl: outer.len(),
+            bounds: self.lower_bounds(&all),
+            self_kind: f.self_kind,
+            self_ty: self.env["Self"].clone(),
+            recv: f.self_ty.as_ref().map(|t| self.lower(t)),
+            params: f.params.iter().map(|p| self.lower(p.ty.as_ref().unwrap())).collect(),
+            never: f.ret == Ty::Param("!".to_string()),
+            ret: if f.is_async { con1("Future", ret) } else { ret },
+            rb: f.rb.clone(),
+            rname: String::new(),
+            user,
+            has_body: f.body.is_some(),
+            in_trait,
+        };
+        self.env = saved;
+        self.sigs.push(sig);
+        self.defs.push(Rc::new(f.clone()));
+        let id = self.sigs.len() - 1;
+        if owner.is_empty() {
+            self.fns.insert(f.name.clone(), id);
+        } else {
+            self.methods.entry(format!("{}::{}", owner, f.name)).or_insert_with(Vec::new).push(id);
+        }
+        id
+    }
+
+    pub fn add_impl(&mut self, im: &ImplDef, trait_name: &str, self_ty: &Ty, user: bool) {
+        let mut assoc = Vec::new();
+        for a in &im.assoc {
+            assoc.push(FieldDef { name: a.name.clone(), ty: self.lower(&a.ty) });
+        }
+        let info = ImplInfo {
+            trait_name: trait_name.to_string(),
+            self_ty: self_ty.clone(),
+            bounds: self.lower_bounds(&im.generics),
+            assoc,
+            user,
+        };
+        self.impls.entry(trait_name.to_string()).or_insert_with(Vec::new).push(info);
+    }
+
+    // ---- lowering ----
+
+    pub fn lower(&self, t: &Ty) -> Ty {
+        match t {
+            Ty::Con(name, args) => {
+                if let Some(t) = self.env.get(name) {
+                    return t.clone();
+                }
+                if name.starts_with("#?") {
+                    let k: usize = name[2..].parse().unwrap();
+                    return con(&format!("#{}", self.eval(&self.lengths[k])));
+                }
+                if let Some(a) = self.aliases.get(name) {
+                    let mut map = HashMap::new();
+                    for (g, arg) in a.generics.iter().zip(args) {
+                        map.insert(g.name.clone(), self.lower(arg));
+                    }
+                    if a.generics.is_empty() && !args.is_empty() {
+                        return self.lower(&Ty::Con(con_name(&a.ty), args.clone()));
+                    }
+                    let body = subst_con(&a.ty, &map);
+                    return self.lower(&body);
+                }
+                // Every iterator adapter is the same Rust::Iter at runtime.
+                match name.as_str() {
+                    "Chars" => return con1("Iter", con("char")),
+                    "Lines" | "SplitWhitespace" | "Split" => return con1("Iter", ref_to(con("str"))),
+                    "Peekable" | "Rev" | "Skip" | "Take" | "Cycle" | "StepBy" | "Fuse" if args.len() == 1 => return self.lower(&args[0]),
+                    "IntoIter" if args.len() == 1 => return con1("Iter", self.lower(&args[0])),
+                    "RangeInclusive" | "RangeFrom" | "RangeTo" if args.len() == 1 => return con1("Range", self.lower(&args[0])),
+                    "c_int" => return con("i32"),
+                    "c_uint" => return con("u32"),
+                    "c_long" | "c_longlong" => return con("i64"),
+                    "c_double" => return con("f64"),
+                    "c_float" => return con("f32"),
+                    "c_char" => return con("i8"),
+                    "NonNull" => return mut_to(self.lower(&args[0])),
+                    _ => {}
+                }
+                Ty::Con(name.clone(), args.iter().map(|a| self.lower(a)).collect())
+            }
+            Ty::Ref(inner) => ref_to(self.lower(inner)),
+            Ty::RefMut(inner) => mut_to(self.lower(inner)),
+            Ty::Fn(args, ret) => {
+                Ty::Fn(args.iter().map(|a| self.lower(a)).collect(), Box::new(self.lower(ret)))
+            }
+            Ty::Proj(base, name) => {
+                let b = self.lower(base);
+                match self.project(&b, name) {
+                    Some(t) => t,
+                    None => Ty::Proj(Box::new(b), name.clone()),
+                }
+            }
+            other => other.clone(),
+        }
+    }
+
+    // Constant expressions in types: array lengths and const generic arguments.
+    pub fn eval(&self, e: &Expr) -> i128 {
+        match &e.kind {
+            ExprKind::Int(s, _) => {
+                let digits = s.replace("_", "");
+                if digits.starts_with("0x") {
+                    return i128::from_str_radix(&digits[2..], 16).unwrap();
+                }
+                digits.parse().unwrap()
+            }
+            ExprKind::Bool(b) => *b as i128,
+            ExprKind::Char(c) => *c as i128,
+            ExprKind::Binary(op, a, b) => {
+                let (x, y) = (self.eval(a), self.eval(b));
+                match op.as_str() {
+                    "+" => x + y,
+                    "-" => x - y,
+                    "*" => x * y,
+                    "/" => x / y,
+                    "%" => x % y,
+                    "<<" => x << y,
+                    ">>" => x >> y,
+                    _ => die(e.line, "this constant is too clever to use in a type"),
+                }
+            }
+            ExprKind::Unary(op, a) if op == "-" => -self.eval(a),
+            ExprKind::Cast(a, _) => self.eval(a),
+            ExprKind::Block(b) if b.stmts.is_empty() && b.tail.is_some() => self.eval(b.tail.as_ref().unwrap()),
+            ExprKind::Path(p) => {
+                let name = &p.canon[p.canon.len() - 1];
+                if let Some(Ty::Con(n, _)) = self.env.get(name) {
+                    if n.starts_with('#') {
+                        return n[1..].parse().unwrap();
+                    }
+                }
+                let mut key = name.clone();
+                if p.canon.len() > 1 {
+                    key = format!("{}::{}", con_name(&self.lower(&con(&p.canon[p.canon.len() - 2]))), name);
+                }
+                match self.const_vals.get(&key) {
+                    Some(v) => self.eval(v),
+                    None => die(e.line, &format!("`{}` is not a constant", name)),
+                }
+            }
+            _ => die(e.line, "this constant is too clever to use in a type"),
+        }
+    }
+
+    // ---- traits ----
+
+    // Does `t` fit the pattern `p`, whose type parameters may stand for anything?
+    pub fn matches(&self, p: &Ty, t: &Ty, map: &mut HashMap<String, Ty>) -> bool {
+        let t = self.shallow(t);
+        match (p, &t) {
+            (Ty::Param(n), _) => {
+                if let Some(old) = map.get(n) {
+                    let old = old.clone();
+                    return self.matches(&old, &t, map);
+                }
+                map.insert(n.clone(), t.clone());
+                true
+            }
+            (Ty::Con(n, _), Ty::Var(v)) => match self.kinds[*v] {
+                'i' => is_int(n) || n == "Int",
+                'f' => is_float(n),
+                _ => true,
+            },
+            (_, Ty::Var(_)) | (Ty::Var(_), _) | (Ty::Proj(_, _), _) => true,
+            (Ty::Con(n, xs), Ty::Con(m, ys)) => {
+                if n != m {
+                    return false;
+                }
+                for (x, y) in xs.iter().zip(ys) {
+                    if !self.matches(x, y, map) {
+                        return false;
+                    }
+                }
+                true
+            }
+            (Ty::Ref(a), Ty::Ref(b)) | (Ty::RefMut(a), Ty::RefMut(b)) => self.matches(a, b, map),
+            (Ty::Fn(xs, _), Ty::Fn(ys, _)) => xs.len() == ys.len(),
+            _ => false,
+        }
+    }
+
+    fn bounds_hold(&self, bounds: &Vec<Generic>, map: &HashMap<String, Ty>) -> bool {
+        for g in bounds {
+            if let Some(t) = map.get(&g.name) {
+                for b in &g.bounds {
+                    let ok = match b {
+                        Ty::Con(n, _) => self.implements(t, n),
+                        Ty::Fn(_, _) => con_name(t) == "fn",
+                        _ => true,
+                    };
+                    if !ok {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    pub fn implements(&self, t: &Ty, trait_name: &str) -> bool {
+        let t = self.shallow(t);
+        if let Ty::Var(_) = t {
+            return true;
+        }
+        if let Some(list) = self.impls.get(trait_name) {
+            for i in list {
+                let mut map = HashMap::new();
+                if self.matches(&i.self_ty, &t, &mut map) && self.bounds_hold(&i.bounds, &map) {
+                    return true;
+                }
+            }
+        }
+        let name = con_name(&t);
+        let by_ref = match &t {
+            Ty::Ref(_) | Ty::RefMut(_) => true,
+            _ => false,
+        };
+        if name.starts_with("dyn ") && !by_ref {
+            return self.trait_reaches(&name[4..], trait_name);
+        }
+        if self.traits.contains_key(trait_name) {
+            return false;
+        }
+        match trait_name {
+            "Iterator" => name == "Iter" || name == "Range",
+            "Copy" => self.is_copy(&t),
+            "Display" => !self.is_user(&name) && !["Vec", "Array", "HashMap", "Option", "Result", "tuple", "()"].contains(&name.as_str()),
+            "Debug" | "PartialEq" | "Eq" | "Hash" | "PartialOrd" | "Ord" | "Default" if self.is_user(&name) => self.derives(&name, trait_name),
+            "Error" => name.contains("Error"),
+            _ => true,
+        }
+    }
+
+    fn trait_reaches(&self, from: &str, to: &str) -> bool {
+        if from == to {
+            return true;
+        }
+        match self.traits.get(from) {
+            Some(t) => t.supers.iter().any(|s| self.trait_reaches(&con_name(s), to)),
+            None => false,
+        }
+    }
+
+    pub fn derives(&self, name: &str, what: &str) -> bool {
+        let what = what.to_string();
+        if let Some(s) = self.structs.get(name) {
+            return s.derives.contains(&what);
+        }
+        if let Some(e) = self.enums.get(name) {
+            return e.derives.contains(&what);
+        }
+        false
+    }
+
+    pub fn is_copy(&self, t: &Ty) -> bool {
+        match t {
+            Ty::Ref(_) => true,
+            Ty::Con(n, args) => {
+                if is_int(n) || is_float(n) || ["bool", "char", "()", "ThreadId", "Instant", "Duration"].contains(&n.as_str()) {
+                    return true;
+                }
+                match n.as_str() {
+                    "tuple" | "Option" | "Reverse" => args.iter().all(|a| self.is_copy(a)),
+                    "Array" => self.is_copy(&args[0]),
+                    "Ordering" => true,
+                    _ => self.derives(n, "Copy") || (self.is_user(n) && self.impls.contains_key("Copy") && self.has_impl(t, "Copy")),
+                }
+            }
+            Ty::Var(v) => self.kinds[*v] != 'a',
+            _ => false,
+        }
+    }
+
+    pub fn has_impl(&self, t: &Ty, trait_name: &str) -> bool {
+        match self.impls.get(trait_name) {
+            Some(list) => list.iter().any(|i| i.user && self.matches(&i.self_ty, t, &mut HashMap::new())),
+            None => false,
+        }
+    }
+
+    // <t as _>::name
+    pub fn project(&self, t: &Ty, name: &str) -> Option<Ty> {
+        let t = self.shallow(t);
+        match &t {
+            Ty::Var(_) | Ty::Param(_) | Ty::Proj(_, _) => return None,
+            _ => {}
+        }
+        for list in self.impls.values() {
+            for i in list {
+                if let Some(a) = i.assoc.iter().find(|a| a.name == name) {
+                    let mut map = HashMap::new();
+                    if self.matches(&i.self_ty, &t, &mut map) && self.bounds_hold(&i.bounds, &map) {
+                        return Some(self.renormalize(&subst(&a.ty, &map)));
+                    }
+                }
+            }
+        }
+        match name {
+            "Item" | "IntoIter" => {
+                let item = self.item_of(&t)?;
+                Some(if name == "Item" { item } else { con1("Iter", item) })
+            }
+            "Error" if self.is_user(&con_name(&t)) => None,
+            "Unsigned" => Some(con(&con_name(&t).replace("i", "u").replace("uszue", "usize").replace("usuze", "usize"))),
+            "Output" => match &t {
+                Ty::Con(n, args) if n == "Future" => Some(args[0].clone()),
+                Ty::Fn(_, r) => Some(*r.clone()),
+                _ => Some(strip(&t)),
+            },
+            "Target" => self.deref_step(&t),
+            "Err" => Some(con(parse_error(&con_name(&t)))),
+            "Error" => Some(con("TryFromIntError")),
+            "Owned" => Some(if is_con(&t, "str") { con("String") } else { t.clone() }),
+            _ => None,
+        }
+    }
+
+    // Projections inside a type may have become solvable once parameters are filled in.
+    fn renormalize(&self, t: &Ty) -> Ty {
+        match t {
+            Ty::Proj(b, name) => {
+                let b = self.renormalize(b);
+                match self.project(&b, name) {
+                    Some(t) => t,
+                    None => Ty::Proj(Box::new(b), name.clone()),
+                }
+            }
+            Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(|a| self.renormalize(a)).collect()),
+            Ty::Ref(x) => ref_to(self.renormalize(x)),
+            Ty::RefMut(x) => mut_to(self.renormalize(x)),
+            Ty::Fn(args, r) => Ty::Fn(args.iter().map(|a| self.renormalize(a)).collect(), Box::new(self.renormalize(r))),
+            other => other.clone(),
+        }
+    }
+
+    pub fn deref_step(&self, t: &Ty) -> Option<Ty> {
+        let t = self.shallow(t);
+        match &t {
+            Ty::Ref(x) | Ty::RefMut(x) => Some(*x.clone()),
+            Ty::Con(n, args) => match n.as_str() {
+                "Rc" | "Guard" | "Lazy" | "Cow" | "ManuallyDrop" => Some(args[0].clone()),
+                _ => {
+                    for i in self.impls.get("Deref")? {
+                        let mut map = HashMap::new();
+                        if i.user && self.matches(&i.self_ty, &t, &mut map) {
+                            let target = i.assoc.iter().find(|a| a.name == "Target")?;
+                            return Some(subst(&target.ty, &map));
+                        }
+                    }
+                    None
+                }
+            },
+            _ => None,
+        }
+    }
+
+    // ---- unification ----
+
+    fn fresh_kind(&mut self, kind: char) -> Ty {
+        self.bind.push(None);
+        self.kinds.push(kind);
+        Ty::Var(self.bind.len() - 1)
+    }
+
+    fn fresh(&mut self) -> Ty {
+        self.fresh_kind('a')
+    }
+
+    pub fn shallow(&self, t: &Ty) -> Ty {
+        let mut cur = t.clone();
+        while let Ty::Var(v) = cur {
+            match &self.bind[v] {
+                Some(next) => cur = next.clone(),
+                None => return Ty::Var(v),
+            }
+        }
+        cur
+    }
+
+    pub fn full(&self, t: &Ty) -> Ty {
+        match self.shallow(t) {
+            Ty::Var(v) => match self.kinds[v] {
+                'i' => con("i32"),
+                'f' => con("f64"),
+                _ => unit(),
+            },
+            Ty::Con(n, args) => Ty::Con(n, args.iter().map(|a| self.full(a)).collect()),
+            Ty::Ref(inner) => ref_to(self.full(&inner)),
+            Ty::RefMut(inner) => mut_to(self.full(&inner)),
+            Ty::Fn(args, ret) => {
+                Ty::Fn(args.iter().map(|a| self.full(a)).collect(), Box::new(self.full(&ret)))
+            }
+            Ty::Proj(b, n) => {
+                let b = self.full(&b);
+                match self.project(&b, &n) {
+                    Some(t) => self.full(&t),
+                    None => unit(),
+                }
+            }
+            other => other,
+        }
+    }
+
+    // Replaces `_`, `!` and not-yet-solvable projections with fresh variables.
+    fn holes(&mut self, t: &Ty) -> Ty {
+        match t {
+            Ty::Con(n, args) => {
+                if n == "_" {
+                    return self.fresh();
+                }
+                let mut out = Vec::new();
+                for a in args {
+                    out.push(self.holes(a));
+                }
+                Ty::Con(n.clone(), out)
+            }
+            Ty::Ref(inner) => ref_to(self.holes(inner)),
+            Ty::RefMut(inner) => mut_to(self.holes(inner)),
+            Ty::Fn(args, ret) => {
+                let mut out = Vec::new();
+                for a in args {
+                    out.push(self.holes(a));
+                }
+                let r = self.holes(ret);
+                Ty::Fn(out, Box::new(r))
+            }
+            Ty::Param(n) if n == "!" => self.fresh(),
+            Ty::Proj(b, name) => {
+                let b = self.holes(b);
+                if let Some(t) = self.project(&b, name) {
+                    return self.holes(&t);
+                }
+                let v = self.fresh();
+                self.pending.push(Pending::Assoc(b, name.clone(), v.clone()));
+                v
+            }
+            other => other.clone(),
+        }
+    }
+
+    fn occurs(&self, v: usize, t: &Ty) -> bool {
+        match self.shallow(t) {
+            Ty::Var(w) => v == w,
+            Ty::Con(_, args) => args.iter().any(|a| self.occurs(v, a)),
+            Ty::Ref(inner) | Ty::RefMut(inner) | Ty::Proj(inner, _) => self.occurs(v, &inner),
+            Ty::Fn(args, ret) => args.iter().any(|a| self.occurs(v, a)) || self.occurs(v, &ret),
+            Ty::Param(_) => false,
+        }
+    }
+
+    fn bind_var(&mut self, v: usize, t: &Ty) {
+        if self.occurs(v, t) {
+            return;
+        }
+        if self.kinds[v] != 'a' {
+            match t {
+                Ty::Ref(inner) | Ty::RefMut(inner) => {
+                    self.unify(&Ty::Var(v), inner);
+                    return;
+                }
+                Ty::Con(n, _) => {
+                    if !is_int(n) && !is_float(n) {
+                        return;
+                    }
+                }
+                _ => return,
+            }
+        }
+        self.bind[v] = Some(t.clone());
+    }
+
+    // rustc has already accepted the program, so a mismatch here is a coercion, never a user
+    // error. Learn what we can and move on.
+    pub fn unify(&mut self, a: &Ty, b: &Ty) {
+        let a = self.shallow(a);
+        let b = self.shallow(b);
+        match (&a, &b) {
+            (Ty::Var(x), Ty::Var(y)) => {
+                if x != y {
+                    if self.kinds[*x] == 'a' {
+                        self.bind[*x] = Some(b.clone());
+                    } else {
+                        self.bind[*y] = Some(a.clone());
+                    }
+                }
+            }
+            (Ty::Var(x), _) => self.bind_var(*x, &b),
+            (_, Ty::Var(y)) => self.bind_var(*y, &a),
+            (Ty::Ref(p), Ty::Ref(q)) | (Ty::RefMut(p), Ty::RefMut(q)) => self.unify(p, q),
+            (Ty::Ref(p), Ty::RefMut(q)) | (Ty::RefMut(p), Ty::Ref(q)) => self.unify(p, q),
+            (Ty::Ref(p), _) | (Ty::RefMut(p), _) => self.unify(p, &b),
+            (_, Ty::Ref(q)) | (_, Ty::RefMut(q)) => self.unify(&a, q),
+            (Ty::Fn(ps, r), Ty::Fn(qs, s)) => {
+                for (p, q) in ps.iter().zip(qs) {
+                    self.unify(p, q);
+                }
+                self.unify(r, s);
+            }
+            (Ty::Con(n, xs), Ty::Con(m, ys)) => {
+                let list = |x: &str| x == "Vec" || x == "Array" || x == "VecDeque";
+                let seq = list(n) && list(m);
+                if n == m || seq {
+                    for (x, y) in xs.iter().zip(ys) {
+                        self.unify(x, y);
+                    }
+                } else if n == "Iter" {
+                    if let Some(item) = self.item_of(&b) {
+                        self.unify(&xs[0], &item);
+                    }
+                } else if n == "Future" {
+                    if let Some(out) = self.project(&b, "Output") {
+                        self.unify(&xs[0], &out);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    // What iterating over a value of this type yields.
+    pub fn item_of(&self, t: &Ty) -> Option<Ty> {
+        let t = self.shallow(t);
+        match &t {
+            Ty::Ref(inner) | Ty::RefMut(inner) => {
+                let is_mut = match &t {
+                    Ty::RefMut(_) => true,
+                    _ => false,
+                };
+                let i = self.shallow(inner);
+                let wrap = |x: &Ty| if is_mut { mut_to(x.clone()) } else { ref_to(x.clone()) };
+                match &i {
+                    Ty::Con(n, args) => match n.as_str() {
+                        "Vec" | "Array" | "VecDeque" | "HashSet" | "BTreeSet" | "Option" | "BinaryHeap" | "Slice" => Some(wrap(&args[0])),
+                        "HashMap" | "BTreeMap" => Some(tuple(vec![ref_to(args[0].clone()), wrap(&args[1])])),
+                        _ => {
+                            for imp in self.impls.get("IntoIterator").unwrap_or(&Vec::new()) {
+                                let mut map = HashMap::new();
+                                if self.matches(&imp.self_ty, &t, &mut map) {
+                                    if let Some(a) = imp.assoc.iter().find(|a| a.name == "Item") {
+                                        return Some(subst(&a.ty, &map));
+                                    }
+                                }
+                            }
+                            self.item_of(&i)
+                        }
+                    },
+                    Ty::Ref(_) | Ty::RefMut(_) => self.item_of(&i),
+                    _ => None,
+                }
+            }
+            Ty::Con(n, args) => match n.as_str() {
+                "Vec" | "Array" | "VecDeque" | "Iter" | "Range" | "HashSet" | "BTreeSet" | "Option" | "BinaryHeap" | "Receiver" => {
+                    Some(args[0].clone())
+                }
+                "HashMap" | "BTreeMap" => Some(tuple(args.clone())),
+                "Rc" | "Guard" => self.item_of(&ref_to(args[0].clone())),
+                _ => {
+                    for trait_name in ["Iterator", "IntoIterator"] {
+                        for imp in self.impls.get(trait_name).unwrap_or(&Vec::new()) {
+                            let mut map = HashMap::new();
+                            if self.matches(&imp.self_ty, &t, &mut map) {
+                                if let Some(a) = imp.assoc.iter().find(|a| a.name == "Item") {
+                                    return Some(self.renormalize(&subst(&a.ty, &map)));
+                                }
+                            }
+                        }
+                    }
+                    None
+                }
+            },
+            _ => None,
+        }
+    }
+
+    fn known(&self, t: &Ty) -> bool {
+        match self.shallow(t) {
+            Ty::Var(v) => self.kinds[v] != 'a',
+            _ => true,
+        }
+    }
+
+    fn solve_pending(&mut self) {
+        let mut rounds = 0;
+        while !self.pending.is_empty() && rounds < 6 {
+            let todo = std::mem::take(&mut self.pending);
+            let before = todo.len();
+            for p in todo {
+                self.solve(p);
+            }
+            if self.pending.len() == before {
+                break;
+            }
+            rounds += 1;
+        }
+    }
+
+    fn solve(&mut self, p: Pending) {
+        match &p {
+            Pending::Collect(target, item) => {
+                if self.known(target) {
+                    let t = self.shallow(target);
+                    self.solve_collect(&t, item);
+                    return;
+                }
+            }
+            Pending::Parse(target, err) => {
+                if self.known(target) {
+                    let t = self.shallow(target);
+                    let e = match self.project(&t, "Err") {
+                        Some(e) => e,
+                        None => con("ParseIntError"),
+                    };
+                    self.unify(err, &e);
+                    return;
+                }
+            }
+            Pending::Item(of, item) => {
+                if self.known(of) {
+                    if let Some(i) = self.item_of(of) {
+                        self.unify(item, &i);
+                    }
+                    return;
+                }
+            }
+            Pending::Assoc(of, name, out) => {
+                if self.known(of) {
+                    if let Some(t) = self.project(of, name) {
+                        let t = self.holes(&t);
+                        self.unify(out, &t);
+                    }
+                    return;
+                }
+            }
+            Pending::Join(item, out) => {
+                if self.known(item) {
+                    // ["a", "b"].join(..) is a String; [[1], [2]].join(..) is a Vec.
+                    let t = strip(&self.shallow(item));
+                    let joined = if is_con(&t, "str") || is_con(&t, "String") { con("String") } else { con1("Vec", self.item_of(&t).unwrap_or(unit())) };
+                    self.unify(out, &joined);
+                    return;
+                }
+            }
+            Pending::Into(from, to) => {
+                if self.known(from) && self.known(to) {
+                    self.solve_into(from, to);
+                    return;
+                }
+            }
+            Pending::Same(a, b) => {
+                if self.known(a) {
+                    return;
+                }
+                let _ = b;
+            }
+        }
+        self.pending.push(p);
+    }
+
+    // Conversions between std's containers keep the item type.
+    fn solve_into(&mut self, from: &Ty, to: &Ty) {
+        let (f, t) = (self.shallow(from), self.shallow(to));
+        if let Ty::Con(m, b) = &t {
+            let n = &con_name(&f);
+            let a = b;
+            let lists = ["Vec", "Array", "VecDeque", "HashSet", "BTreeSet", "BinaryHeap", "HashMap", "BTreeMap"];
+            if lists.contains(&n.as_str()) && lists.contains(&m.as_str()) {
+                if let (Some(x), Some(y)) = (self.item_of(&f), self.item_of(&t)) {
+                    self.unify(&y, &x);
+                }
+            } else if ["Option", "Rc", "RefCell", "Cell", "Mutex"].contains(&m.as_str()) && (n != m || !is_con(&f, m)) {
+                // &Option<T> becomes Option<&T>, &mut likewise.
+                let inner = match &f {
+                    Ty::Ref(x) | Ty::RefMut(x) if m == "Option" && is_con(&self.shallow(x), "Option") => {
+                        let item = match self.shallow(x) {
+                            Ty::Con(_, a) => a[0].clone(),
+                            other => other,
+                        };
+                        if self.is_mut(&f) { mut_to(item) } else { ref_to(item) }
+                    }
+                    other => other.clone(),
+                };
+                self.unify(&b[0], &inner);
+            }
+            let _ = (a, b);
+        }
+    }
+
+    fn solve_collect(&mut self, target: &Ty, item: &Ty) {
+        if let Ty::Con(n, args) = target {
+            match n.as_str() {
+                "HashMap" | "BTreeMap" => self.unify(&tuple(args.clone()), item),
+                "Result" => {
+                    let ok = self.fresh();
+                    self.unify(&Ty::Con("Result".to_string(), vec![ok.clone(), args[1].clone()]), item);
+                    self.pending.push(Pending::Collect(args[0].clone(), ok));
+                }
+                "Option" => {
+                    let some = self.fresh();
+                    self.unify(&con1("Option", some.clone()), item);
+                    self.pending.push(Pending::Collect(args[0].clone(), some));
+                }
+                "String" | "()" => {}
+                _ => {
+                    if !args.is_empty() && !self.is_user(n) {
+                        self.unify(&args[0], item);
+                    }
+                }
+            }
+        }
+    }
+
+    // ---- lookup ----
+
+    fn under(&self, key: &str, name: &str) -> Vec<usize> {
+        match self.methods.get(&format!("{}::{}", key, name)) {
+            Some(ids) => ids.clone(),
+            None => Vec::new(),
+        }
+    }
+
+    fn in_trait(&self, trait_name: &str, name: &str) -> Vec<usize> {
+        let ids = self.under(trait_name, name);
+        if !ids.is_empty() {
+            return ids;
+        }
+        if let Some(t) = self.traits.get(trait_name) {
+            for s in &t.supers {
+                let found = self.in_trait(&con_name(s), name);
+                if !found.is_empty() {
+                    return found;
+                }
+            }
+        }
+        Vec::new()
+    }
+
+    // Every method called `name` that exists on exactly this type, best candidates first.
+    pub fn lookup(&self, t: &Ty, name: &str) -> Vec<usize> {
+        let t = self.shallow(t);
+        let mut key = key_of(&t);
+        if let Ty::Var(v) = &t {
+            key = match self.kinds[*v] {
+                'i' => "i32".to_string(),
+                'f' => "f64".to_string(),
+                _ => return Vec::new(),
+            };
+        }
+        let mut own = Vec::new();
+        let mut from_traits = Vec::new();
+        for id in self.under(&key, name) {
+            let s = &self.sigs[id];
+            if s.in_trait {
+                continue;
+            }
+            let mut map = HashMap::new();
+            if self.matches(&s.self_ty, &t, &mut map) && self.bounds_hold(&s.bounds, &map) {
+                if s.trait_name.is_empty() { own.push(id) } else { from_traits.push(id) }
+            }
+        }
+        // std.rsi files slice methods under Vec, but rustc only finds those one deref later,
+        // after any trait implemented for Vec itself.
+        let own_to_vec = [
+            "len", "is_empty", "push", "pop", "insert", "remove", "swap_remove", "truncate", "clear", "append", "drain",
+            "retain", "dedup", "split_off", "resize", "capacity", "reserve", "as_slice", "extend_from_slice", "new",
+            "with_capacity", "leak",
+        ];
+        let sliced = (key == "Vec" || key == "Array") && !own.is_empty() && !self.sigs[own[0]].user && !own_to_vec.contains(&name);
+        if !own.is_empty() && !(sliced && !from_traits.is_empty()) {
+            return own;
+        }
+        if !from_traits.is_empty() {
+            return from_traits;
+        }
+        if key.starts_with("dyn ") {
+            return self.in_trait(&key[4..], name);
+        }
+        for id in self.under("*", name) {
+            let s = &self.sigs[id];
+            let mut map = HashMap::new();
+            if self.matches(&s.self_ty, &t, &mut map) && self.bounds_hold(&s.bounds, &map) {
+                return vec![id];
+            }
+        }
+        if let Some(ts) = self.trait_methods.get(name) {
+            for tr in ts {
+                if self.implements(&t, tr) {
+                    let ids = self.under(tr, name);
+                    if !ids.is_empty() {
+                        return ids;
+                    }
+                }
+            }
+        }
+        let fallback = match key.as_str() {
+            "String" => "str",
+            "Array" | "VecDeque" => "Vec",
+            _ => {
+                if is_int(&key) {
+                    "Int"
+                } else if is_float(&key) {
+                    "Float"
+                } else {
+                    ""
+                }
+            }
+        };
+        if fallback.is_empty() { Vec::new() } else { self.prelude(fallback, name) }
+    }
+
+    fn prelude(&self, key: &str, name: &str) -> Vec<usize> {
+        self.under(key, name).into_iter().filter(|i| !self.sigs[*i].user).collect()
+    }
+
+    // Several impls of one trait (From<A>, From<B>, Mul<f64>, Mul<V2>...): pick by argument.
+    fn pick(&self, ids: &Vec<usize>, args: &Vec<Ty>) -> usize {
+        if ids.len() == 1 || args.is_empty() {
+            return ids[0];
+        }
+        let arg = self.shallow(&args[0]);
+        for id in ids {
+            let s = &self.sigs[*id];
+            if !s.params.is_empty() && self.matches(&s.params[0], &arg, &mut HashMap::new()) {
+                return *id;
+            }
+        }
+        let want = con_name(&self.full(&arg));
+        for id in ids {
+            let s = &self.sigs[*id];
+            if !s.params.is_empty() {
+                let have = con_name(&s.params[0]);
+                let text = (have == "str" && want == "String") || (have == "String" && want == "str");
+                if have == want || text {
+                    return *id;
+                }
+            }
+        }
+        ids[0]
+    }
+
+    // For the code generator: the method `name` on `t`, once all types are known.
+    pub fn callee(&mut self, t: &Ty, name: &str, args: &Vec<Ty>) -> Option<Callee> {
+        let ids: Vec<usize> = self.lookup(t, name).into_iter().filter(|i| self.sigs[*i].user).collect();
+        if ids.is_empty() {
+            return None;
+        }
+        let id = self.pick(&ids, args);
+        let inst = self.inst(id, Some(t.clone()), &Vec::new());
+        for (p, a) in inst.params.iter().zip(args) {
+            self.unify(p, a);
+        }
+        self.solve_pending();
+        Some(self.close(&inst.callee))
+    }
+
+    pub fn is_user_trait(&self, name: &str) -> bool {
+        self.traits.contains_key(name) && !self.std_traits.contains(name)
+    }
+
+    pub fn inst_ret(&self, c: &Callee) -> Ty {
+        self.full(&self.sigs[c.sig].ret)
+    }
+
+    // What `t` uses for one particular trait's method, whatever else shares the name.
+    pub fn callee_in(&mut self, t: &Ty, trait_name: &str, name: &str) -> Option<Callee> {
+        let mut found = None;
+        for id in self.lookup_all(t, name) {
+            if self.sigs[id].trait_name == trait_name {
+                found = Some(id);
+                break;
+            }
+        }
+        let id = found?;
+        let i = self.inst(id, Some(t.clone()), &Vec::new());
+        Some(self.close(&i.callee))
+    }
+
+    // Like lookup, but keeps every candidate: impls first, then trait defaults.
+    fn lookup_all(&self, t: &Ty, name: &str) -> Vec<usize> {
+        let mut out = Vec::new();
+        for key in [key_of(t), "*".to_string()] {
+            for id in self.under(&key, name) {
+                let s = &self.sigs[id];
+                let mut map = HashMap::new();
+                if !s.in_trait && self.matches(&s.self_ty, t, &mut map) && self.bounds_hold(&s.bounds, &map) {
+                    out.push(id);
+                }
+            }
+        }
+        if let Some(ts) = self.trait_methods.get(name) {
+            for tr in ts {
+                if self.implements(t, tr) {
+                    out.extend(self.under(tr, name));
+                }
+            }
+        }
+        out
+    }
+
+    pub fn close(&self, c: &Callee) -> Callee {
+        let mut out = Callee { sig: c.sig, args: c.args.iter().map(|a| self.full(a)).collect(), self_ty: self.full(&c.self_ty) };
+        let sig = &self.sigs[c.sig];
+        if !sig.in_trait || con_name(&out.self_ty).starts_with("dyn ") {
+            return out;
+        }
+        // Resolved to the trait's declaration while the type was still open. Now it is not.
+        for id in self.lookup_all(&out.self_ty, &sig.name) {
+            let s = &self.sigs[id];
+            if s.trait_name == sig.trait_name && !s.in_trait {
+                let mut map = HashMap::new();
+                self.matches(&s.self_ty, &out.self_ty, &mut map);
+                let own = out.args[sig.n_impl..].to_vec();
+                let mut args: Vec<Ty> = s.generics.iter().take(s.n_impl).map(|g| map.get(g).cloned().unwrap_or(unit())).collect();
+                args.extend(own);
+                out.args = args;
+                out.sig = id;
+                break;
+            }
+        }
+        out
+    }
+
+    fn find_method(&mut self, ty: &Ty, name: &str, line: usize) -> Res {
+        let start = self.shallow(ty);
+        if name == "clone" || name == "to_owned" {
+            // `x.clone()` copies one level of reference, no more.
+            let mut chain = vec![start.clone()];
+            let mut t = match &start {
+                Ty::Ref(x) | Ty::RefMut(x) => {
+                    chain.push(self.shallow(x));
+                    self.shallow(x)
+                }
+                other => other.clone(),
+            };
+            while is_con(&t, "Guard") || self.is_mut(&t) {
+                t = self.shallow(&self.deref_step(&t).unwrap());
+                chain.push(t.clone());
+            }
+            let ids = self.lookup(&t, name);
+            let sig = if ids.is_empty() { self.under("Any", name)[0] } else { ids[0] };
+            return self.found(sig, t, chain, false);
+        }
+        let mut chain = vec![start.clone()];
+        loop {
+            let cur = self.shallow(&chain[chain.len() - 1]);
+            if !self.known(&cur) {
+                self.solve_pending();
+                if !self.known(&cur) {
+                    die(line, &format!("cannot infer the receiver type of `.{}()`; add an annotation", name));
+                }
+                continue;
+            }
+            if name == "into_iter" || name == "iter" {
+                // Iterating a borrowed collection yields borrowed items.
+                if let Ty::Ref(x) | Ty::RefMut(x) = &cur {
+                    let inner = self.shallow(x);
+                    let builtin = ["Vec", "Array", "VecDeque", "HashMap", "BTreeMap", "HashSet", "BTreeSet", "Option"];
+                    if name == "into_iter" && builtin.contains(&con_name(&inner).as_str()) && self.deref_step(&inner).is_none() {
+                        let is_mut = self.is_mut(&cur);
+                        let ids = self.lookup(&inner, if is_mut { "iter_mut" } else { "iter" });
+                        chain.push(inner.clone());
+                        return self.found(ids[0], inner, chain, false);
+                    }
+                }
+            }
+            let ids = self.lookup(&cur, name);
+            if !ids.is_empty() {
+                return self.found(ids[0], cur, chain, false);
+            }
+            match &cur {
+                Ty::Ref(_) | Ty::RefMut(_) => {}
+                _ => {
+                    for by in [ref_to(cur.clone()), mut_to(cur.clone())] {
+                        let ids = self.lookup(&by, name);
+                        if !ids.is_empty() && self.sigs[ids[0]].user {
+                            return self.found(ids[0], by, chain, false);
+                        }
+                    }
+                    let iterable = is_con(&cur, "Range") || self.has_impl(&cur, "Iterator") || is_con(&cur, "Receiver") && name == "into_iter";
+                    if iterable && !self.prelude("Iter", name).is_empty() {
+                        let item = self.item_of(&cur).unwrap();
+                        let sig = self.prelude("Iter", name)[0];
+                        return self.found(sig, con1("Iter", item), chain, true);
+                    }
+                }
+            }
+            match self.deref_step(&cur) {
+                Some(next) => chain.push(next),
+                None => break,
+            }
+        }
+        let raw = self.under("PtrTo", name);
+        if self.is_mut(&start) && !raw.is_empty() {
+            return self.found(raw[0], start.clone(), vec![start], false);
+        }
+        let any = self.under("Any", name);
+        if !any.is_empty() {
+            let by_ref = self.sigs[any[0]].self_kind != SelfKind::Value;
+            let mut chain = vec![start.clone()];
+            let t = match &start {
+                Ty::Ref(x) | Ty::RefMut(x) if by_ref => {
+                    chain.push(self.shallow(x));
+                    self.shallow(x)
+                }
+                other => other.clone(),
+            };
+            return self.found(any[0], t, chain, false);
+        }
+        let msg = format!("no method `{}` on `{}`, or Verneuil has not learned it yet", name, show(&self.full(ty)));
+        die(line, &msg)
+    }
+
+    pub fn is_mut(&self, t: &Ty) -> bool {
+        match self.shallow(t) {
+            Ty::RefMut(_) => true,
+            _ => false,
+        }
+    }
+
+    fn found(&self, sig: usize, recv: Ty, chain: Vec<Ty>, to_iter: bool) -> Res {
+        Res { callee: Callee { sig, args: Vec::new(), self_ty: recv.clone() }, recv, chain, to_iter }
+    }
+
+    pub fn ctor(&mut self, canon: &Vec<String>) -> Option<Ctor> {
+        let mut last = canon[canon.len() - 1].clone();
+        let mut owner = if canon.len() > 1 { canon[canon.len() - 2].clone() } else { String::new() };
+        let mut given: Option<Ty> = None;
+        for part in [&mut owner, &mut last] {
+            if part == "Self" || self.aliases.contains_key(part) {
+                let t = self.lower(&con(part));
+                *part = con_name(&t);
+                given = Some(t);
+            }
+        }
+        if owner.is_empty() {
+            owner = match last.as_str() {
+                "Some" | "None" => "Option".to_string(),
+                "Ok" | "Err" => "Result".to_string(),
+                _ => owner,
+            };
+        }
+        let mut found: Option<(String, Vec<Generic>, Vec<FieldDef>, Shape, String)> = None;
+        if let Some(e) = self.enums.get(&owner) {
+            if let Some(v) = e.variants.iter().find(|v| v.name == last) {
+                found = Some((owner.clone(), e.generics.clone(), v.fields.clone(), v.shape, last.clone()));
+            }
+        }
+        if found.is_none() && !self.enums.contains_key(&owner) {
+            if let Some(s) = self.structs.get(&last) {
+                found = Some((last.clone(), s.generics.clone(), s.fields.clone(), s.shape, String::new()));
+            }
+        }
+        let (name, generics, fields, shape, variant) = found?;
+        let mut args = Vec::new();
+        for _ in &generics {
+            args.push(self.fresh());
+        }
+        let ty = Ty::Con(name, args.clone());
+        if let Some(g) = &given {
+            let g = self.holes(g);
+            self.unify(&ty, &g);
+        }
+        let mut typed = Vec::new();
+        for f in &fields {
+            typed.push(FieldDef { name: f.name.clone(), ty: self.field_ty(&generics, &args, &f.ty) });
+        }
+        Some(Ctor { ty, fields: typed, shape, variant })
+    }
+
+    pub fn field_ty(&mut self, generics: &Vec<Generic>, args: &Vec<Ty>, t: &Ty) -> Ty {
+        let mut env = HashMap::new();
+        for (g, a) in generics.iter().zip(args) {
+            env.insert(g.name.clone(), a.clone());
+        }
+        let saved = std::mem::replace(&mut self.env, env);
+        let lowered = self.lower(t);
+        self.env = saved;
+        self.holes(&lowered)
+    }
+
+    fn inst(&mut self, id: usize, self_ty: Option<Ty>, gens: &Vec<Ty>) -> Inst {
+        let sig = self.sigs[id].clone();
+        let mut map = HashMap::new();
+        for g in &sig.generics {
+            let v = self.fresh();
+            map.insert(g.clone(), v);
+        }
+        if !gens.is_empty() {
+            let own: Vec<String> = sig.generics.iter().skip(sig.n_impl).filter(|g| !g.starts_with("impl#")).cloned().collect();
+            for (g, t) in own.iter().zip(gens) {
+                let lowered = self.lower(t);
+                let t = self.holes(&lowered);
+                map.insert(g.clone(), t);
+            }
+        }
+        let st = match &self_ty {
+            Some(s) => {
+                if sig.self_ty == Ty::Param("Self".to_string()) {
+                    s.clone()
+                } else {
+                    let pattern = subst(&sig.self_ty, &map);
+                    let pattern = self.holes(&pattern);
+                    self.unify(&pattern, s);
+                    pattern
+                }
+            }
+            None => {
+                let t = subst(&sig.self_ty, &map);
+                if t == Ty::Param("Self".to_string()) { self.fresh() } else { self.holes(&t) }
+            }
+        };
+        map.insert("Self".to_string(), st.clone());
+        for g in &sig.bounds {
+            for b in &g.bounds {
+                let of = map[&g.name].clone();
+                match b {
+                    Ty::Fn(_, _) => {
+                        let f = subst(b, &map);
+                        let f = self.holes(&f);
+                        self.unify(&of, &f);
+                    }
+                    Ty::Con(n, args) if n == "Iterator" || n == "IntoIterator" => {
+                        if !args.is_empty() {
+                            let item = subst(&args[0], &map);
+                            let item = self.holes(&item);
+                            self.pending.push(Pending::Item(of, item));
+                        }
+                    }
+                    Ty::Con(_, args) => {
+                        for a in args {
+                            if is_binding(a) {
+                                if let Ty::Con(n, inner) = a {
+                                    let t = subst(&inner[0], &map);
+                                    let t = self.holes(&t);
+                                    self.pending.push(Pending::Assoc(of.clone(), n[1..].to_string(), t));
+                                }
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let mut params = Vec::new();
+        for p in &sig.params {
+            let t = subst(p, &map);
+            params.push(self.holes(&t));
+        }
+        let r = subst(&sig.ret, &map);
+        let ret = self.holes(&r);
+        let args = sig.generics.iter().map(|g| map[g].clone()).collect();
+        Inst { params, ret, callee: Callee { sig: id, args, self_ty: st } }
+    }
+
+    // ---- functions ----
+
+    fn clear(&mut self) {
+        self.locals = Vec::new();
+        self.bind = Vec::new();
+        self.kinds = Vec::new();
+        self.pending = Vec::new();
+        self.want = None;
+        self.expect = HashMap::new();
+        self.res = HashMap::new();
+        self.calls = HashMap::new();
+        self.chains = HashMap::new();
+        self.mut_inner = HashMap::new();
+        self.ref_binds = HashMap::new();
+    }
+
+    // Sets up the types one instance stands for.
+    pub fn enter(&mut self, c: &Callee) {
+        self.env = HashMap::new();
+        for (g, t) in self.sigs[c.sig].generics.iter().zip(&c.args) {
+            self.env.insert(g.clone(), t.clone());
+        }
+        self.env.insert("Self".to_string(), c.self_ty.clone());
+        self.clear();
+    }
+
+    pub fn self_param(&self, c: &Callee) -> Ty {
+        let s = &self.sigs[c.sig];
+        match (&s.recv, s.self_kind) {
+            (Some(t), _) => self.concrete(t),
+            (None, SelfKind::Mut) => mut_to(c.self_ty.clone()),
+            (None, SelfKind::Shared) => ref_to(c.self_ty.clone()),
+            _ => c.self_ty.clone(),
+        }
+    }
+
+    // A signature's type under the current environment.
+    pub fn concrete(&self, t: &Ty) -> Ty {
+        self.renormalize(&subst(t, &self.env))
+    }
+
+    pub fn infer_fn(&mut self, c: &Callee) {
+        self.enter(c);
+        let f = Rc::clone(&self.defs[c.sig]);
+        let s = self.sigs[c.sig].clone();
+        if f.self_kind != SelfKind::Static {
+            let t = self.self_param(c);
+            self.locals.push(Local { name: "self".to_string(), ty: t });
+        }
+        for (p, t) in f.params.iter().zip(&s.params) {
+            let t = self.concrete(t);
+            let t = self.holes(&t);
+            self.bind_pat(&p.pat, &t, RefKind::Move);
+        }
+        let declared = self.concrete(&s.ret);
+        let mut ret = self.holes(&declared);
+        if f.is_async {
+            if let Ty::Con(_, args) = &ret {
+                ret = args[0].clone();
+            }
+        }
+        self.rets.push(ret.clone());
+        if let Some(b) = &f.body {
+            let t = self.block(b, Some(ret.clone()));
+            self.unify(&ret, &t);
+        }
+        self.rets.pop();
+        self.solve_pending();
+        self.settle();
+    }
+
+    pub fn infer_const(&mut self, e: &Expr, ty: &Ty) {
+        self.clear();
+        self.check(e, ty);
+        self.solve_pending();
+        self.settle();
+    }
+
+    // Sums whose type nobody pinned down add up to their own item type.
+    fn settle(&mut self) {
+        for p in std::mem::take(&mut self.pending) {
+            match p {
+                Pending::Same(a, b) => self.unify(&a, &strip(&b)),
+                other => self.pending.push(other),
+            }
+        }
+        self.solve_pending();
+    }
+
+    fn block(&mut self, b: &Block, want: Option<Ty>) -> Ty {
+        let mark = self.locals.len();
+        for s in &b.stmts {
+            match s {
+                Stmt::Let(pat, ty, init, els) => {
+                    let t = match ty {
+                        Some(t) => {
+                            let low = self.lower(t);
+                            self.holes(&low)
+                        }
+                        None => self.fresh(),
+                    };
+                    if let Some(e) = init {
+                        if ty.is_some() { self.check(e, &t) } else {
+                            let got = self.infer(e);
+                            self.unify(&t, &got);
+                        }
+                    }
+                    if let Some(b) = els {
+                        self.block(b, None);
+                    }
+                    self.bind_pat(pat, &t, RefKind::Move);
+                }
+                Stmt::Expr(e) => {
+                    self.infer(e);
+                }
+            }
+            if !self.pending.is_empty() {
+                self.solve_pending();
+            }
+        }
+        let t = match &b.tail {
+            Some(e) => match want {
+                Some(w) => {
+                    self.check(e, &w);
+                    self.types[e.id].clone()
+                }
+                None => self.infer(e),
+            },
+            None => if self.diverges(b) { self.fresh() } else { unit() },
+        };
+        self.locals.truncate(mark);
+        t
+    }
+
+    pub fn diverges(&self, b: &Block) -> bool {
+        if let Some(t) = &b.tail {
+            return self.expr_diverges(t);
+        }
+        match b.stmts.last() {
+            Some(Stmt::Expr(e)) => self.expr_diverges(e),
+            _ => false,
+        }
+    }
+
+    pub fn expr_diverges(&self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Return(_) | ExprKind::Break(_, _) | ExprKind::Continue(_) => true,
+            ExprKind::Macro(name, _) => ["panic", "unreachable", "todo", "unimplemented"].contains(&name.as_str()),
+            ExprKind::Call(f, _) => match self.calls.get(&f.id) {
+                Some(c) => self.sigs[c.sig].never,
+                None => false,
+            },
+            ExprKind::Block(b) => self.diverges(b),
+            ExprKind::If(_, a, Some(b)) => self.diverges(a) && self.expr_diverges(b),
+            ExprKind::Match(_, arms) => !arms.is_empty() && arms.iter().all(|a| self.expr_diverges(&a.body)),
+            ExprKind::Loop(label, b) => {
+                let mut breaks = false;
+                walk_block(b, &mut |x| {
+                    if let ExprKind::Break(l, _) = &x.kind {
+                        breaks = breaks || l.is_empty() || l == label;
+                    }
+                });
+                !breaks
+            }
+            _ => false,
+        }
+    }
+
+    // ---- patterns ----
+
+    fn bind_pat(&mut self, p: &Pat, ty: &Ty, mode: RefKind) {
+        let mut t = self.shallow(ty);
+        let mut mode = mode;
+        match &p.kind {
+            PatKind::Bind(name, _, kind, sub) => {
+                if let Some(s) = sub {
+                    self.bind_pat(s, &t, mode);
+                }
+                let by = if *kind == RefKind::Move { mode } else { *kind };
+                match by {
+                    RefKind::Move => {}
+                    RefKind::Ref => {
+                        self.ref_binds.insert(p.id, by);
+                        t = ref_to(t);
+                    }
+                    RefKind::Mut => {
+                        self.ref_binds.insert(p.id, by);
+                        t = mut_to(t);
+                    }
+                }
+                self.types[p.id] = t.clone();
+                self.locals.push(Local { name: name.clone(), ty: t });
+                return;
+            }
+            PatKind::Ref(inner) => {
+                let x = match &t {
+                    Ty::Ref(x) | Ty::RefMut(x) => *x.clone(),
+                    Ty::Var(_) => {
+                        let v = self.fresh();
+                        self.unify(&t, &ref_to(v.clone()));
+                        v
+                    }
+                    other => other.clone(),
+                };
+                self.types[p.id] = t;
+                return self.bind_pat(inner, &x, RefKind::Move);
+            }
+            PatKind::Wild | PatKind::Rest => {
+                self.types[p.id] = t;
+                return;
+            }
+            PatKind::Or(alts) => {
+                self.types[p.id] = t.clone();
+                for a in alts {
+                    self.bind_pat(a, &t, mode);
+                }
+                return;
+            }
+            _ => {}
+        }
+        loop {
+            let next = match &t {
+                Ty::Ref(inner) => {
+                    mode = RefKind::Ref;
+                    self.shallow(inner)
+                }
+                Ty::RefMut(inner) => {
+                    if mode != RefKind::Ref {
+                        mode = RefKind::Mut;
+                    }
+                    self.shallow(inner)
+                }
+                _ => break,
+            };
+            t = next;
+        }
+        self.types[p.id] = t.clone();
+        match &p.kind {
+            PatKind::Tuple(items) => {
+                if let Ty::Var(_) = &t {
+                    let mut vars = Vec::new();
+                    for _ in items {
+                        vars.push(self.fresh());
+                    }
+                    let tup = tuple(vars);
+                    self.unify(&t, &tup);
+                    t = tup;
+                }
+                if let Ty::Con(_, args) = &t {
+                    self.bind_list(items, args, mode);
+                }
+            }
+            PatKind::Slice(items) => {
+                let elem = self.fresh();
+                self.unify(&t, &con1("Vec", elem.clone()));
+                for i in items {
+                    if let PatKind::Bind(name, _, _, Some(sub)) = &i.kind {
+                        if let PatKind::Rest = &sub.kind {
+                            let slice = con1("Vec", elem.clone());
+                            let whole = if mode == RefKind::Mut { mut_to(slice) } else { ref_to(slice) };
+                            self.types[i.id] = whole.clone();
+                            self.locals.push(Local { name: name.clone(), ty: whole });
+                            continue;
+                        }
+                    }
+                    self.bind_pat(i, &elem, mode);
+                }
+            }
+            PatKind::TupleStruct(segs, items) => match self.ctor(segs) {
+                Some(c) => {
+                    self.unify(&t, &c.ty);
+                    let tys: Vec<Ty> = c.fields.iter().map(|f| f.ty.clone()).collect();
+                    self.bind_list(items, &tys, mode);
+                }
+                None => die(p.line, &format!("unknown pattern `{}`", segs.join("::"))),
+            },
+            PatKind::Struct(segs, fields) => match self.ctor(segs) {
+                Some(c) => {
+                    self.unify(&t, &c.ty);
+                    for f in fields {
+                        match c.fields.iter().find(|d| d.name == f.name) {
+                            Some(d) => self.bind_pat(&f.pat, &d.ty, mode),
+                            None => die(p.line, &format!("no field `{}`", f.name)),
+                        }
+                    }
+                }
+                None => die(p.line, &format!("unknown pattern `{}`", segs.join("::"))),
+            },
+            PatKind::Path(path) => {
+                if let Some(c) = self.ctor(&path.canon) {
+                    self.unify(&t, &c.ty);
+                }
+            }
+            PatKind::Lit(e) => {
+                let u = self.infer(e);
+                self.unify(&t, &u);
+            }
+            PatKind::Range(lo, hi, _) => {
+                for e in [lo, hi] {
+                    if let Some(e) = e {
+                        let u = self.infer(e);
+                        self.unify(&t, &u);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn bind_list(&mut self, items: &Vec<Pat>, tys: &Vec<Ty>, mode: RefKind) {
+        let mut i = 0;
+        for (n, p) in items.iter().enumerate() {
+            if let PatKind::Rest = &p.kind {
+                i = tys.len() - (items.len() - n - 1);
+                continue;
+            }
+            if i < tys.len() {
+                self.bind_pat(p, &tys[i], mode);
+            }
+            i += 1;
+        }
+    }
+
+    // ---- expressions ----
+
+    pub fn check(&mut self, e: &Expr, want: &Ty) {
+        self.expect.insert(e.id, want.clone());
+        match &e.kind {
+            ExprKind::Closure(params, body, _) => {
+                let w = self.shallow(&strip(&self.shallow(want)));
+                let w = if is_con(&w, "Rc") { self.deref_step(&w).unwrap() } else { w };
+                let t = self.closure(params, body, &w);
+                self.types[e.id] = t.clone();
+                self.unify(want, &t);
+            }
+            ExprKind::Call(f, args) if args.len() == 1 && self.is_box_new(f) => {
+                self.check(&args[0], want);
+                self.types[e.id] = self.types[args[0].id].clone();
+            }
+            ExprKind::Block(b) => {
+                let t = self.block(b, Some(want.clone()));
+                self.types[e.id] = t.clone();
+                self.unify(want, &t);
+            }
+            ExprKind::If(_, _, _) | ExprKind::Match(_, _) => {
+                let t = self.branches(e, Some(want.clone()));
+                self.types[e.id] = t;
+            }
+            ExprKind::Tuple(items) if !items.is_empty() => {
+                if let Ty::Con(n, args) = self.shallow(want) {
+                    if n == "tuple" && args.len() == items.len() {
+                        for (i, w) in items.iter().zip(&args) {
+                            self.check(i, w);
+                        }
+                        self.types[e.id] = tuple(items.iter().map(|i| self.types[i.id].clone()).collect());
+                        return;
+                    }
+                }
+                let t = self.infer(e);
+                self.unify(want, &t);
+            }
+            ExprKind::Array(items, is_vec) => {
+                let v = match self.shallow(&strip(&self.shallow(want))) {
+                    Ty::Con(n, args) if (n == "Vec" || n == "Array") && !args.is_empty() => args[0].clone(),
+                    _ => self.fresh(),
+                };
+                for i in items {
+                    self.check(i, &v);
+                }
+                let t = array_ty(v, items.len(), *is_vec);
+                self.types[e.id] = t.clone();
+                self.unify(want, &t);
+            }
+            ExprKind::Ref(is_mut, inner) => {
+                let w = match self.shallow(want) {
+                    Ty::Ref(x) | Ty::RefMut(x) => self.shallow(&x),
+                    other => other,
+                };
+                match &inner.kind {
+                    ExprKind::Array(_, _) | ExprKind::Closure(_, _, _) => {
+                        self.check(inner, &w);
+                        self.expect.remove(&inner.id);
+                        let t = self.types[inner.id].clone();
+                        let t = if *is_mut { mut_to(t) } else { ref_to(t) };
+                        self.types[e.id] = t.clone();
+                    }
+                    _ => {
+                        let t = self.infer(e);
+                        self.unify(want, &t);
+                    }
+                }
+            }
+            _ => {
+                let direct = match &e.kind {
+                    ExprKind::Call(_, _) | ExprKind::Struct(_, _, _) | ExprKind::Path(_) => true,
+                    _ => false,
+                };
+                // `Iter` stands for "anything iterable", so it says nothing about the value itself.
+                let vague = is_con(&self.shallow(want), "Iter") || is_con(&self.shallow(want), "Future");
+                if direct && !vague {
+                    self.want = Some(want.clone());
+                }
+                let t = self.infer(e);
+                self.want = None;
+                self.unify(want, &t);
+            }
+        }
+    }
+
+    fn is_box_new(&self, f: &Expr) -> bool {
+        match &f.kind {
+            ExprKind::Path(p) => {
+                let n = p.segs.len();
+                n > 1 && ((p.segs[n - 2] == "Box" && ["new", "pin", "from", "leak", "into_raw", "from_raw"].contains(&p.segs[n - 1].as_str())) || (p.segs[n - 2] == "Pin" && p.segs[n - 1] == "new"))
+            }
+            _ => false,
+        }
+    }
+
+    fn closure(&mut self, params: &Vec<ParamDef>, body: &Expr, want: &Ty) -> Ty {
+        let mark = self.locals.len();
+        let mut tys = Vec::new();
+        for (i, p) in params.iter().enumerate() {
+            let mut t = match &p.ty {
+                Some(t) => {
+                    let low = self.lower(t);
+                    self.holes(&low)
+                }
+                None => self.fresh(),
+            };
+            if let Ty::Fn(ws, _) = want {
+                if i < ws.len() {
+                    if p.ty.is_none() {
+                        t = ws[i].clone();
+                    } else {
+                        self.unify(&t, &ws[i]);
+                    }
+                }
+            }
+            self.bind_pat(&p.pat, &t, RefKind::Move);
+            tys.push(t);
+        }
+        let ret = match want {
+            Ty::Fn(_, r) => *r.clone(),
+            _ => self.fresh(),
+        };
+        self.rets.push(ret.clone());
+        let loops = std::mem::take(&mut self.loops);
+        if self.expr_diverges(body) { self.infer(body); } else { self.check(body, &ret) }
+        self.loops = loops;
+        self.rets.pop();
+        self.locals.truncate(mark);
+        Ty::Fn(tys, Box::new(ret))
+    }
+
+    fn branches(&mut self, e: &Expr, want: Option<Ty>) -> Ty {
+        let out = match want {
+            Some(w) => w,
+            None => self.fresh(),
+        };
+        match &e.kind {
+            ExprKind::If(c, then, els) => {
+                let mark = self.locals.len();
+                self.infer(c);
+                let t = self.block(then, Some(out.clone()));
+                self.locals.truncate(mark);
+                match els {
+                    Some(b) => {
+                        if !self.diverges(then) {
+                            self.unify(&out, &t);
+                        }
+                        if self.expr_diverges(b) { self.infer(b); } else { self.check(b, &out) }
+                    }
+                    None => return unit(),
+                }
+            }
+            ExprKind::Match(subject, arms) => {
+                let st = self.infer(subject);
+                self.solve_pending();
+                for a in arms {
+                    let mark = self.locals.len();
+                    self.bind_pat(&a.pat, &st, RefKind::Move);
+                    if let Some(g) = &a.guard {
+                        self.infer(g);
+                    }
+                    if self.expr_diverges(&a.body) { self.infer(&a.body); } else { self.check(&a.body, &out) }
+                    self.locals.truncate(mark);
+                }
+            }
+            _ => {}
+        }
+        out
+    }
+
+    pub fn infer(&mut self, e: &Expr) -> Ty {
+        let t = self.infer_kind(e);
+        self.types[e.id] = t.clone();
+        t
+    }
+
+    fn local(&self, name: &str) -> Option<Ty> {
+        if let Some(l) = self.locals.iter().rev().find(|l| l.name == name) {
+            return Some(l.ty.clone());
+        }
+        // A name a macro mentions but did not bind itself.
+        let at = name.rfind('#')?;
+        if at == 1 && name.starts_with("r#") {
+            return None;
+        }
+        let plain = &name[..at];
+        self.locals.iter().rev().find(|l| l.name == plain).map(|l| l.ty.clone())
+    }
+
+    fn future_output(&mut self, t: &Ty, line: usize) -> Ty {
+        self.solve_pending();
+        let t = self.shallow(&strip(&self.shallow(t)));
+        match self.project(&t, "Output") {
+            Some(t) => t,
+            None => die(line, "`.await` needs a future"),
+        }
+    }
+
+    fn infer_kind(&mut self, e: &Expr) -> Ty {
+        let want = self.want.take();
+        match &e.kind {
+            ExprKind::Int(_, suffix) => if suffix.is_empty() { self.fresh_kind('i') } else { con(suffix) },
+            ExprKind::Float(s) => if s.ends_with("f32") { con("f32") } else { self.fresh_kind('f') },
+            ExprKind::Str(_) => ref_to(con("str")),
+            ExprKind::Char(_) => con("char"),
+            ExprKind::Bool(_) => con("bool"),
+            ExprKind::Path(p) => {
+                self.want = want;
+                let t = self.path(e, p);
+                self.want = None;
+                t
+            }
+            ExprKind::Unary(op, inner) => self.unary(e, op, inner),
+            ExprKind::Ref(is_mut, inner) => {
+                let t = self.infer(inner);
+                if *is_mut { mut_to(t) } else { ref_to(t) }
+            }
+            ExprKind::Binary(op, a, b) => self.binary(e, op, a, b),
+            ExprKind::Assign(op, a, b) => self.assign(e, op, a, b),
+            ExprKind::Call(f, args) => {
+                self.want = want;
+                let t = self.call(f, args);
+                self.want = None;
+                t
+            }
+            ExprKind::Method(recv, name, gens, args) => self.method(e, recv, name, gens, args),
+            ExprKind::Field(base, name) => {
+                let t = self.infer(base);
+                self.field(e, &t, name)
+            }
+            ExprKind::Index(base, idx) => self.index(e, base, idx),
+            ExprKind::Range(a, b, _) => {
+                let v = self.fresh();
+                for x in [a, b] {
+                    if let Some(x) = x {
+                        let t = self.infer(x);
+                        self.unify(&v, &strip(&self.shallow(&t)));
+                    }
+                }
+                con1("Range", v)
+            }
+            ExprKind::Cast(inner, t) => {
+                let low = self.lower(t);
+                let t = self.holes(&low);
+                match &t {
+                    Ty::Fn(_, _) | Ty::RefMut(_) | Ty::Ref(_) => self.check(inner, &t),
+                    Ty::Con(n, _) if n.starts_with("dyn ") => self.check(inner, &t),
+                    _ => {
+                        self.infer(inner);
+                    }
+                }
+                t
+            }
+            ExprKind::Try(inner) => {
+                let t = self.infer(inner);
+                self.solve_pending();
+                match self.shallow(&t) {
+                    Ty::Con(n, args) if n == "Option" || n == "Result" => args[0].clone(),
+                    _ => die(e.line, "`?` needs a Result or an Option"),
+                }
+            }
+            ExprKind::If(_, _, _) | ExprKind::Match(_, _) => self.branches(e, None),
+            ExprKind::Let(p, inner) => {
+                let t = self.infer(inner);
+                self.solve_pending();
+                self.bind_pat(p, &t, RefKind::Move);
+                con("bool")
+            }
+            ExprKind::Block(b) => self.block(b, None),
+            ExprKind::Labeled(label, b) => {
+                let v = self.fresh();
+                self.loops.push((label.clone(), v.clone()));
+                let t = self.block(b, None);
+                self.loops.pop();
+                if !self.diverges(b) {
+                    self.unify(&v, &t);
+                }
+                v
+            }
+            ExprKind::Async(b) => {
+                let v = self.fresh();
+                self.rets.push(v.clone());
+                let loops = std::mem::take(&mut self.loops);
+                let t = self.block(b, Some(v.clone()));
+                self.loops = loops;
+                self.rets.pop();
+                self.unify(&v, &t);
+                con1("Future", v)
+            }
+            ExprKind::Await(inner) => {
+                let t = self.infer(inner);
+                self.future_output(&t, e.line)
+            }
+            ExprKind::While(label, c, b) => {
+                let mark = self.locals.len();
+                self.infer(c);
+                self.loops.push((label.clone(), unit()));
+                self.block(b, None);
+                self.loops.pop();
+                self.locals.truncate(mark);
+                unit()
+            }
+            ExprKind::Loop(label, b) => {
+                let v = self.fresh();
+                self.loops.push((label.clone(), v.clone()));
+                self.block(b, None);
+                self.loops.pop();
+                v
+            }
+            ExprKind::For(label, p, it, b) => {
+                let t = self.infer(it);
+                self.solve_pending();
+                let item = match self.item_of(&t) {
+                    Some(i) => i,
+                    None => die(e.line, &format!("cannot iterate over `{}`", show(&self.full(&t)))),
+                };
+                let mark = self.locals.len();
+                self.bind_pat(p, &item, RefKind::Move);
+                self.loops.push((label.clone(), unit()));
+                self.block(b, None);
+                self.loops.pop();
+                self.locals.truncate(mark);
+                unit()
+            }
+            ExprKind::Break(label, v) => {
+                if let Some(v) = v {
+                    let found = self.loops.iter().rev().find(|l| label.is_empty() || l.0 == *label).cloned();
+                    if let Some(l) = found {
+                        self.check(v, &l.1);
+                    }
+                }
+                self.fresh()
+            }
+            ExprKind::Continue(_) => self.fresh(),
+            ExprKind::Return(v) => {
+                if let Some(v) = v {
+                    let want = self.rets[self.rets.len() - 1].clone();
+                    self.check(v, &want);
+                }
+                self.fresh()
+            }
+            ExprKind::Closure(params, body, _) => {
+                let w = unit();
+                self.closure(params, body, &w)
+            }
+            ExprKind::Tuple(items) => {
+                if items.is_empty() {
+                    return unit();
+                }
+                let mut tys = Vec::new();
+                for i in items {
+                    tys.push(self.infer(i));
+                }
+                tuple(tys)
+            }
+            ExprKind::Array(items, is_vec) => {
+                let v = self.fresh();
+                for i in items {
+                    self.check(i, &v);
+                }
+                array_ty(v, items.len(), *is_vec)
+            }
+            ExprKind::Repeat(x, n, is_vec) => {
+                let t = self.infer(x);
+                self.check(n, &con("usize"));
+                if *is_vec {
+                    return con1("Vec", t);
+                }
+                let len = con(&format!("#{}", self.eval(n)));
+                Ty::Con("Array".to_string(), vec![t, len])
+            }
+            ExprKind::Struct(p, fields, base) => match self.ctor(&p.canon) {
+                Some(c) => {
+                    if let Some(w) = &want {
+                        self.unify(w, &c.ty);
+                    }
+                    for f in fields {
+                        match c.fields.iter().find(|d| d.name == f.name) {
+                            Some(d) => self.check(&f.value, &d.ty),
+                            None => die(e.line, &format!("no field `{}`", f.name)),
+                        }
+                    }
+                    if let Some(b) = base {
+                        self.check(b, &c.ty);
+                    }
+                    c.ty
+                }
+                None => die(e.line, &format!("unknown struct `{}`", p.segs.join("::"))),
+            },
+            ExprKind::Format(pieces) => {
+                for p in pieces {
+                    for a in &p.spec_args {
+                        self.check(a, &con("usize"));
+                    }
+                    if let Some(a) = &p.arg {
+                        self.infer(a);
+                    }
+                }
+                con("String")
+            }
+            ExprKind::Macro(name, args) => {
+                let mut tys = Vec::new();
+                for a in args {
+                    tys.push(self.infer(a));
+                }
+                match name.as_str() {
+                    "format" => con("String"),
+                    "matches" => con("bool"),
+                    "write" | "writeln" => {
+                        let io = ["Stdout", "Stderr", "Vec", "File"].contains(&con_name(&self.full(&tys[0])).as_str());
+                        Ty::Con("Result".to_string(), vec![unit(), con(if io { "io::Error" } else { "fmt::Error" })])
+                    }
+                    "assert_eq" | "assert_ne" | "debug_assert_eq" | "debug_assert_ne" => {
+                        self.unify(&tys[0], &tys[1]);
+                        unit()
+                    }
+                    "panic" | "unreachable" | "todo" | "unimplemented" => self.fresh(),
+                    _ => unit(),
+                }
+            }
+        }
+    }
+
+    fn unary(&mut self, e: &Expr, op: &str, inner: &Expr) -> Ty {
+        let t = self.infer(inner);
+        let t = self.shallow(&t);
+        if op == "*" {
+            if !self.known(&t) {
+                self.solve_pending();
+            }
+            return match self.deref_step(&t) {
+                Some(x) => x,
+                None => self.shallow(&t), // a Box
+            };
+        }
+        let name = if op == "-" { "neg" } else { "not" };
+        for s in [t.clone(), strip(&t)] {
+            let ids: Vec<usize> = self.lookup(&s, name).into_iter().filter(|i| self.sigs[*i].user).collect();
+            if !ids.is_empty() {
+                let i = self.inst(ids[0], Some(s), &Vec::new());
+                self.calls.insert(e.id, i.callee);
+                return i.ret;
+            }
+        }
+        strip(&t)
+    }
+
+    fn assign(&mut self, e: &Expr, op: &str, a: &Expr, b: &Expr) -> Ty {
+        if op == "=" {
+            if let ExprKind::Path(p) = &a.kind {
+                if p.segs[0] == "_" {
+                    self.infer(b);
+                    return unit();
+                }
+            }
+            if let ExprKind::Tuple(items) | ExprKind::Array(items, _) = &a.kind {
+                let got = self.infer(b);
+                if let Ty::Con(n, args) = self.shallow(&got) {
+                    let args = if n == "tuple" { args } else { vec![args[0].clone(); items.len()] };
+                    for (i, t) in items.iter().zip(&args) {
+                        let blank = match &i.kind {
+                            ExprKind::Path(p) => p.segs[0] == "_",
+                            _ => false,
+                        };
+                        if !blank {
+                            let x = self.infer(i);
+                            self.unify(&x, t);
+                        }
+                    }
+                }
+                return unit();
+            }
+            let t = self.infer(a);
+            self.check(b, &t);
+            return unit();
+        }
+        let t = self.infer(a);
+        let u = self.infer(b);
+        let s = strip(&self.shallow(&t));
+        let ids: Vec<usize> = self.lookup(&s, op_method(op)).into_iter().filter(|i| self.sigs[*i].user).collect();
+        if !ids.is_empty() {
+            let id = self.pick(&ids, &vec![u.clone()]);
+            let i = self.inst(id, Some(s), &Vec::new());
+            self.unify(&i.params[0], &u);
+            self.calls.insert(e.id, i.callee);
+            return unit();
+        }
+        if op != "<<=" && op != ">>=" {
+            self.unify(&t, &u);
+        }
+        unit()
+    }
+
+    fn index(&mut self, e: &Expr, base: &Expr, idx: &Expr) -> Ty {
+        let bt = self.infer(base);
+        let it = self.infer(idx);
+        if !self.known(&bt) {
+            self.solve_pending();
+        }
+        let mut chain = vec![self.shallow(&bt)];
+        loop {
+            let t = self.shallow(&chain[chain.len() - 1]);
+            let is_range = is_con(&strip(&self.shallow(&it)), "Range");
+            let found = match &t {
+                Ty::Con(n, args) => match n.as_str() {
+                    "Vec" | "Array" | "VecDeque" => {
+                        if is_range { 
+                            self.unify(&it, &con1("Range", con("usize")));
+                            Some(con1("Vec", args[0].clone()))
+                        } else {
+                            self.unify(&it, &con("usize"));
+                            Some(args[0].clone())
+                        }
+                    }
+                    "String" | "str" => {
+                        self.unify(&it, &con1("Range", con("usize")));
+                        Some(con("str"))
+                    }
+                    "HashMap" | "BTreeMap" => {
+                        self.unify(&it, &args[0]);
+                        Some(args[1].clone())
+                    }
+                    _ => {
+                        let ids = self.lookup(&t, "index");
+                        if ids.is_empty() { None } else {
+                            let id = self.pick(&ids, &vec![it.clone()]);
+                            let i = self.inst(id, Some(t.clone()), &Vec::new());
+                            self.unify(&i.params[0], &it);
+                            self.calls.insert(e.id, i.callee);
+                            Some(match self.shallow(&i.ret) {
+                                Ty::Ref(x) => *x,
+                                other => other,
+                            })
+                        }
+                    }
+                },
+                _ => None,
+            };
+            if let Some(out) = found {
+                self.chains.insert(e.id, chain);
+                return out;
+            }
+            match self.deref_step(&t) {
+                Some(next) => chain.push(next),
+                None => die(e.line, &format!("cannot index into `{}`", show(&self.full(&t)))),
+            }
+        }
+    }
+
+    fn field(&mut self, e: &Expr, t: &Ty, name: &str) -> Ty {
+        if !self.known(t) {
+            self.solve_pending();
+        }
+        let mut chain = vec![self.shallow(t)];
+        loop {
+            let cur = self.shallow(&chain[chain.len() - 1]);
+            if let Ty::Con(n, args) = &cur {
+                if n == "tuple" {
+                    let i: usize = name[1..].parse().unwrap();
+                    self.chains.insert(e.id, chain);
+                    return args[i].clone();
+                }
+                if let Some(s) = self.structs.get(n) {
+                    let s = s.clone();
+                    if let Some(f) = s.fields.iter().find(|f| f.name == name) {
+                        self.chains.insert(e.id, chain);
+                        return self.field_ty(&s.generics, args, &f.ty);
+                    }
+                }
+            }
+            if let Ty::Var(_) = &cur {
+                die(e.line, &format!("cannot infer the type of `.{}`'s owner; add an annotation", name));
+            }
+            match self.deref_step(&cur) {
+                Some(next) => chain.push(next),
+                None => die(e.line, &format!("no field `{}` on `{}`", name, show(&self.full(t)))),
+            }
+        }
+    }
+
+    fn binary(&mut self, e: &Expr, op: &str, a: &Expr, b: &Expr) -> Ty {
+        let ta = self.infer(a);
+        let tb = self.infer(b);
+        if op == "&&" || op == "||" {
+            return con("bool");
+        }
+        if !self.known(&ta) || !self.known(&tb) {
+            self.solve_pending();
+        }
+        let ra = self.shallow(&ta);
+        let rb = self.shallow(&tb);
+        let sa = self.shallow(&strip(&ra));
+        let sb = self.shallow(&strip(&rb));
+        if ["==", "!=", "<", ">", "<=", ">="].contains(&op) {
+            let cmp = if op == "==" || op == "!=" { "eq" } else { "partial_cmp" };
+            let ids: Vec<usize> = self.lookup(&sa, cmp).into_iter().filter(|i| self.sigs[*i].user).collect();
+            // Only a comparison with another type goes through its own method; `Self == Self` is `==`.
+            let other = con_name(&sa) != con_name(&sb) && self.known(&sa) && self.known(&sb);
+            let ids: Vec<usize> = ids.into_iter().filter(|i| other && self.matches(&strip(&self.sigs[*i].params[0]), &sb, &mut HashMap::new())).collect();
+            if !ids.is_empty() {
+                let id = ids[0];
+                let i = self.inst(id, Some(sa.clone()), &Vec::new());
+                self.calls.insert(e.id, i.callee);
+                return con("bool");
+            }
+            if con_name(&sa) == con_name(&sb) || !self.known(&sa) || !self.known(&sb) || con_name(&sa) == "_" || con_name(&sb) == "_" {
+                self.unify(&sa, &sb);
+            } else {
+                self.unify(&ra, &rb);
+            }
+            return con("bool");
+        }
+        for s in [&ra, &sa] {
+            let ids: Vec<usize> = self.lookup(s, op_method(op)).into_iter().filter(|i| self.sigs[*i].user).collect();
+            if ids.is_empty() {
+                continue;
+            }
+            let id = self.pick(&ids, &vec![rb.clone()]);
+            if !is_user_side(self, &sa) && !self.matches(&strip(&self.sigs[id].params[0]), &sb, &mut HashMap::new()) {
+                continue;
+            }
+            let i = self.inst(id, Some(s.clone()), &Vec::new());
+            self.unify(&i.params[0], &rb);
+            self.calls.insert(e.id, i.callee);
+            return i.ret;
+        }
+        let na = con_name(&sa);
+        if na == "str" || na == "String" {
+            return con("String");
+        }
+        if na == "HashSet" || na == "BTreeSet" || na == "Instant" || na == "Duration" {
+            if na == "Instant" && con_name(&sb) == "Instant" {
+                return con("Duration");
+            }
+            return sa;
+        }
+        if op != "<<" && op != ">>" {
+            self.unify(&sa, &sb);
+        }
+        sa
+    }
+
+    // ---- paths and calls ----
+
+    fn path(&mut self, e: &Expr, p: &Path) -> Ty {
+        let want = self.want.take();
+        let last = p.canon[p.canon.len() - 1].clone();
+        if p.segs.len() == 1 {
+            if let Some(t) = self.local(&p.segs[0]) {
+                return t;
+            }
+            if let Some(Ty::Con(n, _)) = self.env.get(&last) {
+                if n.starts_with('#') {
+                    let n = n[1..].to_string();
+                    if n == "true" || n == "false" {
+                        return con("bool");
+                    }
+                    return con("usize");
+                }
+            }
+        }
+        if p.owner.is_none() {
+            if let Some(c) = self.ctor(&p.canon) {
+                if p.canon.len() > 1 && !p.owner_gens.is_empty() {
+                    let low = self.lower(&Ty::Con(p.canon[p.canon.len() - 2].clone(), p.owner_gens.clone()));
+                    let t = self.holes(&low);
+                    self.unify(&c.ty, &t);
+                }
+                if let (Shape::Unit, Some(w)) = (c.shape, &want) {
+                    self.unify(w, &c.ty);
+                }
+                return match c.shape {
+                    Shape::Tuple => Ty::Fn(c.fields.iter().map(|f| f.ty.clone()).collect(), Box::new(c.ty)),
+                    _ => c.ty,
+                };
+            }
+        }
+        if p.canon.len() > 1 {
+            let owner = self.owner_ty(p);
+            if p.canon.len() > 2 && p.canon[0] == "f32" && p.canon[1] == "consts" {
+                return con("f32");
+            }
+            if let Some(t) = self.assoc_const(&owner, &p.canon[p.canon.len() - 2], &last) {
+                return t;
+            }
+        }
+        if let Some(t) = self.consts.get(&last) {
+            return t.clone();
+        }
+        let expected = match &want {
+            Some(w) => self.shallow(w),
+            None => unit(),
+        };
+        let first = match &expected {
+            Ty::Fn(ps, _) if !ps.is_empty() => vec![ps[0].clone()],
+            _ => Vec::new(),
+        };
+        let i = self.resolve_fn(p, e.line, &first);
+        self.calls.insert(e.id, i.callee.clone());
+        let mut ps = i.params;
+        let kind = self.sigs[i.callee.sig].self_kind;
+        match kind {
+            SelfKind::Static => {}
+            SelfKind::Value => ps.insert(0, i.callee.self_ty.clone()),
+            SelfKind::Shared => ps.insert(0, ref_to(i.callee.self_ty.clone())),
+            SelfKind::Mut => ps.insert(0, mut_to(i.callee.self_ty.clone())),
+        }
+        Ty::Fn(ps, Box::new(i.ret))
+    }
+
+    fn owner_ty(&mut self, p: &Path) -> Ty {
+        if let Some(t) = &p.owner {
+            let low = self.lower(t);
+            return self.holes(&low);
+        }
+        let name = p.canon[p.canon.len() - 2].clone();
+        let name = match name.as_str() {
+            "Arc" => "Rc".to_string(),
+            _ => name,
+        };
+        let low = self.lower(&Ty::Con(name.clone(), p.owner_gens.clone()));
+        let t = self.holes(&low);
+        if let Ty::Con(n, args) = &t {
+            if args.is_empty() {
+                let k = self.arity(n);
+                let mut vars = Vec::new();
+                for _ in 0..k {
+                    vars.push(self.fresh());
+                }
+                return Ty::Con(n.clone(), vars);
+            }
+        }
+        t
+    }
+
+    pub fn assoc_const(&self, owner: &Ty, written: &str, name: &str) -> Option<Ty> {
+        let real = con_name(&self.shallow(owner));
+        if is_int(&real) && ["MAX", "MIN", "BITS"].contains(&name) {
+            return Some(if name == "BITS" { con("u32") } else { owner.clone() });
+        }
+        if is_float(&real) || written == "consts" {
+            let known = ["MAX", "MIN", "INFINITY", "NEG_INFINITY", "NAN", "EPSILON", "PI", "E", "TAU", "SQRT_2", "LN_2", "LN_10", "FRAC_PI_3", "FRAC_PI_4", "FRAC_PI_6", "FRAC_PI_8", "FRAC_1_PI", "FRAC_2_PI", "FRAC_1_SQRT_2", "LOG2_E", "LOG10_E", "LOG2_10", "LOG10_2", "FRAC_2_SQRT_PI", "DIGITS", "RADIX", "MIN_POSITIVE", "FRAC_PI_2"];
+            if known.contains(&name) {
+                return Some(if real == "f32" { con("f32") } else { con("f64") });
+            }
+        }
+        if real == "char" && (name == "MAX" || name == "MIN") {
+            return Some(con("char"));
+        }
+        if real == "Duration" && (name == "ZERO" || name == "MAX") {
+            return Some(con("Duration"));
+        }
+        let (key, t) = self.const_home(owner, name)?;
+        // An associated constant's type may mention its owner's parameters.
+        Some(self.renormalize(&subst(&t, &self.const_env(&key, owner))))
+    }
+
+    pub fn const_env(&self, key: &str, owner: &Ty) -> HashMap<String, Ty> {
+        let mut map = HashMap::new();
+        if let Some(t) = self.const_impls.get(key) {
+            self.matches(t, owner, &mut map);
+        }
+        map.insert("Self".to_string(), owner.clone());
+        map
+    }
+
+    // Where an associated constant lives: its key, and its type.
+    pub fn const_home(&self, owner: &Ty, name: &str) -> Option<(String, Ty)> {
+        let real = con_name(&self.shallow(owner));
+        let own = format!("{}::{}", real, name);
+        if let Some(t) = self.consts.get(&own) {
+            return Some((own, t.clone()));
+        }
+        for (tr, _) in &self.traits {
+            let key = format!("{}::{}", tr, name);
+            if self.consts.contains_key(&key) && self.implements(owner, tr) {
+                return Some((key.clone(), self.consts[&key].clone()));
+            }
+        }
+        None
+    }
+
+    fn resolve_fn(&mut self, p: &Path, line: usize, args: &Vec<Ty>) -> Inst {
+        let last = p.canon[p.canon.len() - 1].clone();
+        if p.canon.len() > 1 {
+            let ty = self.owner_ty(p);
+            let real = con_name(&ty);
+            let named = p.canon[p.canon.len() - 2].clone();
+            if self.traits.contains_key(&named) {
+                // Trait::method(x) or <T as Trait>::method: that trait's version and no other.
+                let t = match (&p.owner, args.first()) {
+                    (Some(_), _) => Some(ty.clone()),
+                    (None, Some(a)) => Some(strip(&self.shallow(a))),
+                    _ => None,
+                };
+                if let Some(t) = t {
+                    for id in self.lookup_all(&t, &last) {
+                        if self.sigs[id].trait_name == named {
+                            return self.inst(id, Some(t), &p.gens);
+                        }
+                    }
+                }
+            }
+            let mut ids = self.lookup(&ty, &last);
+            if ids.is_empty() {
+                ids = self.under(&real, &last);
+            }
+            if !ids.is_empty() {
+                let id = self.pick(&ids, args);
+                let s = &self.sigs[id];
+                if s.in_trait && self.traits.contains_key(&real) {
+                    // Trait::method(x): the type comes from the argument.
+                    if let (Some(a), true) = (args.first(), s.self_kind != SelfKind::Static) {
+                        let t = strip(&self.shallow(a));
+                        let better = self.lookup(&t, &last);
+                        let id = if better.is_empty() { id } else { better[0] };
+                        return self.inst(id, Some(t), &p.gens);
+                    }
+                    return self.inst(id, None, &p.gens);
+                }
+                return self.inst(id, Some(ty), &p.gens);
+            }
+            if p.owner.is_none() && !self.is_user(&real) {
+                if let Some(id) = self.fns.get(&last) {
+                    let id = *id;
+                    return self.inst(id, None, &p.gens);
+                }
+            }
+            // `size_of::<T>()` is in the prelude now; anything else falls through.
+            let any = self.under("Any", &last);
+            if !any.is_empty() {
+                let std_trait = ["Default", "Clone", "Into", "Ord", "PartialOrd", "PartialEq", "ToString", "ToOwned"].contains(&real.as_str());
+                let recv = if !std_trait {
+                    Some(ty)
+                } else if args.is_empty() {
+                    None
+                } else {
+                    Some(strip(&self.shallow(&args[0])))
+                };
+                return self.inst(any[0], recv, &p.gens);
+            }
+            if real == "Iterator" || real == "IntoIterator" {
+                let ids = self.under("Iter", &last);
+                if !ids.is_empty() {
+                    let item = match args.first() {
+                        Some(a) => self.item_of(a),
+                        None => None,
+                    };
+                    let item = item.unwrap_or(unit());
+                    return self.inst(ids[0], Some(con1("Iter", item)), &p.gens);
+                }
+            }
+        } else if let Some(id) = self.fns.get(&last) {
+            let id = *id;
+            return self.inst(id, None, &p.gens);
+        }
+        if ["drop", "size_of", "size_of_val", "align_of", "align_of_val"].contains(&last.as_str()) {
+            let id = self.under("mem", &last)[0];
+            return self.inst(id, None, &p.gens);
+        }
+        die(line, &format!("cannot find `{}`, or Verneuil has not learned it yet", p.segs.join("::")))
+    }
+
+    fn arity(&self, name: &str) -> usize {
+        if let Some(s) = self.structs.get(name) {
+            return s.generics.len();
+        }
+        if let Some(e) = self.enums.get(name) {
+            return e.generics.len();
+        }
+        match name {
+            "Vec" | "VecDeque" | "HashSet" | "BTreeSet" | "BinaryHeap" | "Rc" | "RefCell" | "Cell" | "Weak" | "Mutex" => 1,
+            "RwLock" | "OnceLock" | "OnceCell" | "Lazy" | "Sender" | "Receiver" | "LocalKey" | "Poll" | "Iter" => 1,
+            "HashMap" | "BTreeMap" => 2,
+            _ => 0,
+        }
+    }
+
+    // Closures go last so the other arguments can pin down their parameter types.
+    fn check_args(&mut self, args: &Vec<Expr>, tys: &Vec<Ty>) {
+        for pass in 0..2 {
+            if pass == 1 {
+                self.solve_pending();
+            }
+            for (a, t) in args.iter().zip(tys) {
+                let is_closure = match &a.kind {
+                    ExprKind::Closure(_, _, _) => true,
+                    _ => false,
+                };
+                if is_closure != (pass == 1) {
+                    continue;
+                }
+                if is_con(t, "Pattern") {
+                    if is_closure {
+                        self.check(a, &Ty::Fn(vec![con("char")], Box::new(con("bool"))));
+                    } else {
+                        self.infer(a);
+                    }
+                } else {
+                    self.check(a, t);
+                }
+            }
+        }
+    }
+
+    fn call(&mut self, f: &Expr, args: &Vec<Expr>) -> Ty {
+        let want = self.want.take();
+        if let ExprKind::Path(p) = &f.kind {
+            let is_local = p.segs.len() == 1 && self.local(&p.segs[0]).is_some();
+            if self.is_box_new(f) {
+                return self.infer(&args[0]);
+            }
+            if !is_local {
+                let c = if p.owner.is_none() { self.ctor(&p.canon) } else { None };
+                if let Some(c) = c {
+                    if p.canon.len() > 1 && !p.owner_gens.is_empty() {
+                        let low = self.lower(&Ty::Con(p.canon[p.canon.len() - 2].clone(), p.owner_gens.clone()));
+                        let t = self.holes(&low);
+                        self.unify(&c.ty, &t);
+                    }
+                    if let Some(w) = &want {
+                        self.unify(&c.ty, w);
+                    }
+                    let tys: Vec<Ty> = c.fields.iter().map(|f| f.ty.clone()).collect();
+                    self.check_args(args, &tys);
+                    return c.ty;
+                }
+                return self.call_fn(f, p, args, want);
+            }
+        }
+        let t = self.infer(f);
+        let mut chain = vec![self.shallow(&t)];
+        loop {
+            let cur = self.shallow(&chain[chain.len() - 1]);
+            if let Ty::Fn(ps, r) = &cur {
+                self.chains.insert(f.id, chain);
+                self.check_args(args, ps);
+                return *r.clone();
+            }
+            match self.deref_step(&cur) {
+                Some(next) => chain.push(next),
+                None => die(f.line, "this is not callable"),
+            }
+        }
+    }
+
+    fn call_fn(&mut self, f: &Expr, p: &Path, args: &Vec<Expr>, want: Option<Ty>) -> Ty {
+        let last = &p.canon[p.canon.len() - 1];
+        let mut first = Vec::new();
+        if p.canon.len() > 1 && !args.is_empty() {
+            let t = self.owner_ty(p);
+            let owner = con_name(&t);
+            let std_trait = !self.known(&t) || self.arity(&owner) == 0 && !self.is_user(&owner);
+            if self.traits.contains_key(&p.canon[p.canon.len() - 2]) || self.lookup(&t, last).len() > 1 || (std_trait && !is_int(&owner)) {
+                let closure = match &args[0].kind {
+                    ExprKind::Closure(_, _, _) => true,
+                    _ => false,
+                };
+                if !closure {
+                    first.push(self.infer(&args[0]));
+                }
+            }
+        }
+        let i = self.resolve_fn(p, f.line, &first);
+        let sig = self.sigs[i.callee.sig].clone();
+        self.calls.insert(f.id, i.callee.clone());
+        if let Some(w) = &want {
+            self.unify(&i.ret, w);
+        }
+        if sig.self_kind == SelfKind::Static {
+            self.check_args(args, &i.params);
+            if sig.name == "from" && !sig.user && args.len() == 1 {
+                let from = self.types[args[0].id].clone();
+                self.pending.push(Pending::Into(from, i.ret.clone()));
+            }
+            return i.ret;
+        }
+        // Type::method(receiver, args...)
+        let rt = self.infer(&args[0]);
+        let mut recv = self.shallow(&rt);
+        if sig.self_kind != SelfKind::Value {
+            recv = match recv {
+                Ty::Ref(x) | Ty::RefMut(x) => *x,
+                other => other,
+            };
+        }
+        self.unify(&i.callee.self_ty, &recv);
+        let slot = match sig.self_kind {
+            SelfKind::Mut => mut_to(recv),
+            SelfKind::Shared => ref_to(recv),
+            _ => recv,
+        };
+        self.expect.insert(args[0].id, slot);
+        self.check_args(&args[1..].to_vec(), &i.params);
+        self.solve_pending();
+        i.ret
+    }
+
+    fn method(&mut self, e: &Expr, recv: &Expr, name: &str, gens: &Vec<Ty>, args: &Vec<Expr>) -> Ty {
+        let rt = self.infer(recv);
+        if name == "unwrap_or_default" || name == "map_err" {
+            self.solve_pending();
+        }
+        if let (Ty::Con(n, a), "call") = (self.shallow(&strip(&self.shallow(&rt))), name) {
+            let _ = (n, a);
+        }
+        let mut res = self.find_method(&rt, name, e.line);
+        let ids = self.lookup(&res.recv, name);
+        if ids.len() > 1 && !args.is_empty() {
+            let t = self.infer(&args[0]);
+            res.callee.sig = self.pick(&ids, &vec![t]);
+        }
+        let i = self.inst(res.callee.sig, Some(res.recv.clone()), gens);
+        res.callee = i.callee.clone();
+        let sig = self.sigs[i.callee.sig].clone();
+        let prelude = !sig.user;
+        self.check_args(args, &i.params);
+        let r = i.ret;
+        if prelude {
+            let mut inner = find_mut(&r);
+            for p in &i.params {
+                let p = self.shallow(p);
+                if let Ty::Fn(_, _) = &p {
+                    inner = inner.or(find_mut(&p));
+                }
+            }
+            if let (Some(t), true) = (inner, sig.owner != "PtrTo") {
+                self.mut_inner.insert(e.id, t);
+            }
+        }
+        let item = match &res.recv {
+            Ty::Con(_, a) if !a.is_empty() => a[0].clone(),
+            _ => unit(),
+        };
+        let owner = sig.owner.clone();
+        self.res.insert(e.id, res);
+        if !prelude {
+            return r;
+        }
+        if (name == "get" || name == "get_mut") && owner == "Vec" || (name == "get" || name == "get_mut") && owner == "VecDeque" {
+            let at = self.types[args[0].id].clone();
+            if is_con(&self.shallow(&at), "Range") {
+                self.unify(&at, &con1("Range", con("usize")));
+                self.mut_inner.remove(&e.id);
+                let whole = con1("Vec", item);
+                return con1("Option", if name == "get" { ref_to(whole) } else { mut_to(whole) });
+            }
+            self.unify(&at, &con("usize"));
+        }
+        if name == "split_off" && is_con(&self.shallow(&self.types[args[0].id]), "Range") {
+            die(e.line, "`split_off` on a slice is not supported");
+        }
+        match name {
+            "collect" => self.pending.push(Pending::Collect(r.clone(), item)),
+            "into" => self.pending.push(Pending::Into(rt.clone(), r.clone())),
+            "sum" | "product" => {
+                if !self.known(&r) {
+                    self.pending.push(Pending::Same(r.clone(), item));
+                }
+            }
+            "parse" => {
+                if let Ty::Con(_, a) = &r {
+                    let err = self.fresh();
+                    self.pending.push(Pending::Parse(a[0].clone(), err.clone()));
+                    return Ty::Con("Result".to_string(), vec![a[0].clone(), err]);
+                }
+            }
+            "read" if owner == "PtrTo" => return self.deref_step(&rt).unwrap(),
+            "cloned" | "copied" => {
+                let x = match self.shallow(&item) {
+                    Ty::Ref(x) | Ty::RefMut(x) => *x,
+                    other => other,
+                };
+                return con1(&owner, x);
+            }
+            "flatten" => {
+                if owner == "Option" {
+                    return self.shallow(&item);
+                }
+                return match self.item_of(&item) {
+                    Some(i) => con1("Iter", i),
+                    None => die(e.line, "cannot tell what `.flatten()` flattens"),
+                };
+            }
+            "transpose" => {
+                // Option<Result<T, E>> <-> Result<Option<T>, E>
+                if let Ty::Con(_, a) = self.shallow(&item) {
+                    if owner == "Option" {
+                        return Ty::Con("Result".to_string(), vec![con1("Option", a[0].clone()), a[1].clone()]);
+                    }
+                    if let Ty::Con(_, outer) = self.shallow(&rt) {
+                        return con1("Option", Ty::Con("Result".to_string(), vec![a[0].clone(), outer[1].clone()]));
+                    }
+                }
+            }
+            "unzip" => {
+                if let (Ty::Con(_, a), Ty::Con(_, b)) = (self.shallow(&item), &r) {
+                    self.pending.push(Pending::Collect(b[0].clone(), a[0].clone()));
+                    self.pending.push(Pending::Collect(b[1].clone(), a[1].clone()));
+                }
+            }
+            "concat" | "join" if owner == "Vec" => {
+                let out = self.fresh();
+                self.pending.push(Pending::Join(item, out.clone()));
+                self.solve_pending();
+                return out;
+            }
+            _ => {}
+        }
+        r
+    }
+}
+
+fn is_user_side(cx: &Cx, t: &Ty) -> bool {
+    cx.is_user(&con_name(t))
+}
+
+fn array_ty(elem: Ty, n: usize, is_vec: bool) -> Ty {
+    if is_vec {
+        return con1("Vec", elem);
+    }
+    Ty::Con("Array".to_string(), vec![elem, con(&format!("#{}", n))])
+}
+
+pub fn parse_error(target: &str) -> &str {
+    match target {
+        "f64" | "f32" => "ParseFloatError",
+        "bool" => "ParseBoolError",
+        "char" => "ParseCharError",
+        "String" => "Infallible",
+        _ => "ParseIntError",
+    }
+}
+
+pub fn subst(t: &Ty, map: &HashMap<String, Ty>) -> Ty {
+    match t {
+        Ty::Param(n) => match map.get(n) {
+            Some(r) => r.clone(),
+            None => t.clone(),
+        },
+        Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(|a| subst(a, map)).collect()),
+        Ty::Ref(inner) => ref_to(subst(inner, map)),
+        Ty::RefMut(inner) => mut_to(subst(inner, map)),
+        Ty::Fn(args, ret) => Ty::Fn(args.iter().map(|a| subst(a, map)).collect(), Box::new(subst(ret, map))),
+        Ty::Proj(b, n) => Ty::Proj(Box::new(subst(b, map)), n.clone()),
+        Ty::Var(_) => t.clone(),
+    }
+}
+
+fn subst_con(t: &Ty, map: &HashMap<String, Ty>) -> Ty {
+    match t {
+        Ty::Con(n, args) => match map.get(n) {
+            Some(r) => r.clone(),
+            None => Ty::Con(n.clone(), args.iter().map(|a| subst_con(a, map)).collect()),
+        },
+        Ty::Ref(inner) => ref_to(subst_con(inner, map)),
+        Ty::RefMut(inner) => mut_to(subst_con(inner, map)),
+        Ty::Fn(args, ret) => Ty::Fn(args.iter().map(|a| subst_con(a, map)).collect(), Box::new(subst_con(ret, map))),
+        Ty::Proj(b, n) => Ty::Proj(Box::new(subst_con(b, map)), n.clone()),
+        other => other.clone(),
+    }
+}
+
+// A type, written the way its author would.
+pub fn show(t: &Ty) -> String {
+    match t {
+        Ty::Con(n, args) => {
+            let parts: Vec<String> = args.iter().map(|a| show(a)).collect();
+            if n == "tuple" {
+                return format!("({})", parts.join(", "));
+            }
+            if n.starts_with('#') {
+                return n[1..].to_string();
+            }
+            if parts.is_empty() { n.clone() } else { format!("{}<{}>", n, parts.join(", ")) }
+        }
+        Ty::Ref(t) => format!("&{}", show(t)),
+        Ty::RefMut(t) => format!("&mut {}", show(t)),
+        Ty::Fn(args, r) => {
+            let parts: Vec<String> = args.iter().map(|a| show(a)).collect();
+            format!("fn({}) -> {}", parts.join(", "), show(r))
+        }
+        Ty::Param(n) => n.clone(),
+        Ty::Var(_) => "_".to_string(),
+        Ty::Proj(b, n) => format!("<{}>::{}", show(b), n),
+    }
+}

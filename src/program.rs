@@ -1,0 +1,908 @@
+// The whole-program half of code generation: which functions exist, in how many versions, and
+// what each version is called.
+//
+// Generic functions are compiled once per set of concrete types. Most of the time every version
+// comes out as the same Ruby, and then only one is kept, under its own name. When they differ,
+// they get suffixes (`largest_i32`), or the generic type splits into subclasses.
+//
+// Names are only settled at the end, so generated text refers to things by number:
+//   \u{1}N\u{2}         the name of function instance N
+//   \u{3}N\u{2}         the class for generic type N
+//   \u{5}N\u{6}x\u{7}   x, turned into trait object N
+use std::collections::{HashMap, HashSet};
+
+use crate::ast::*;
+use crate::codegen::{Gen, Kind};
+use crate::infer::*;
+use crate::names::*;
+
+#[derive(Clone, Debug)]
+pub struct Instance {
+    pub callee: Callee,
+    pub text: String,
+    pub base: String,
+    pub name: String,
+    pub home: String,      // the Ruby class it lives in, or "" for a plain function
+    pub self_args: String, // which version of a generic type it belongs to
+    pub is_static: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct ConstJob {
+    pub id: String,
+    pub name: String,
+    pub value: Expr,
+    pub ty: Ty,
+    pub env: HashMap<String, Ty>,
+}
+
+#[derive(Clone, Debug)]
+pub struct TypeUse {
+    pub canon: String,
+    pub args: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct VTable {
+    pub slots: Vec<Slot>,
+    pub tag: String,
+    pub force: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct Slot {
+    pub base: String,
+    pub instance: usize,
+    pub by_cell: bool,
+}
+
+const RUNTIME_TRAITS: [&str; 13] = [
+    "Display", "Debug", "PartialEq", "PartialOrd", "Ord", "Hash", "Clone", "Iterator", "Drop", "Error", "Future", "LowerHex",
+    "UpperHex",
+];
+
+fn number_after(s: &str, from: usize) -> (usize, usize) {
+    let end = from + s[from..].find('\u{2}').unwrap();
+    (s[from..end].parse().unwrap(), end + 1)
+}
+
+impl Gen {
+    fn register(&mut self, p: &Program, user: bool) {
+        let none = Vec::new();
+        for f in &p.fns {
+            self.cx.open(&none, &unit());
+            let id = self.cx.add_sig(f, "", "", &none, user, false);
+            // Inside a class, `total()` would find a method or field called `total` first.
+            let name = free_ident(&f.name);
+            self.cx.sigs[id].rname = if name != "main" && self.members.contains(&name) { format!("fn_{}", name) } else { name };
+        }
+        for t in &p.traits {
+            self.cx.open(&t.generics, &Ty::Param("Self".to_string()));
+            for f in &t.fns {
+                let id = self.cx.add_sig(f, &t.name, &t.name, &t.generics, user, true);
+                self.cx.sigs[id].rname = self.slot_name(&t.name, &f.name);
+            }
+            for c in &t.consts {
+                let ty = self.cx.lower(&c.ty);
+                let key = format!("{}::{}", t.name, c.name);
+                self.cx.consts.insert(key.clone(), ty);
+                if let Some(v) = &c.value {
+                    self.cx.const_vals.insert(key, v.clone());
+                }
+            }
+        }
+        for im in &p.impls {
+            let written = con_name(&im.self_ty);
+            self.cx.open(&im.generics, &unit());
+            let pseudo = ["Int", "Float", "Any", "PtrTo"].contains(&written.as_str()) && !user;
+            let self_ty = if pseudo { Ty::Param("Self".to_string()) } else { self.cx.lower(&im.self_ty) };
+            self.cx.open(&im.generics, &self_ty);
+            let owner = if pseudo { written } else { owner_key(&self_ty) };
+            if self_ty == Ty::Param("!".to_string()) {
+                die(im.line, "cannot implement a trait for `!`: it has no values, and Ruby has no class for that");
+            }
+            let trait_name = match &im.trait_ty {
+                Some(t) => con_name(t),
+                None => String::new(),
+            };
+            if !trait_name.is_empty() {
+                self.cx.add_impl(im, &trait_name, &self_ty, user);
+            }
+            for f in &im.fns {
+                let id = self.cx.add_sig(f, &owner, &trait_name, &im.generics, user, false);
+                if user {
+                    self.name_method(id, f, &owner, &trait_name, im);
+                }
+            }
+            for c in &im.consts {
+                let ty = self.cx.lower(&c.ty);
+                let key = format!("{}::{}", con_name(&self_ty), c.name);
+                self.cx.consts.insert(key.clone(), ty);
+                self.cx.const_impls.insert(key.clone(), self_ty.clone());
+                if let Some(v) = &c.value {
+                    self.cx.const_vals.insert(key, v.clone());
+                }
+            }
+        }
+        self.cx.open(&none, &unit());
+        for c in &p.consts {
+            let ty = self.cx.lower(&c.ty);
+            self.cx.consts.insert(c.name.clone(), ty);
+            if let Some(v) = &c.value {
+                self.cx.const_vals.insert(c.name.clone(), v.clone());
+            }
+            if c.is_mut {
+                self.globals.insert(c.name.clone());
+            }
+        }
+    }
+
+    // The name a trait method has inside every class that implements the trait. Two traits that
+    // share a method name must not overwrite each other when one type implements both.
+    fn slot_name(&self, trait_name: &str, method: &str) -> String {
+        if self.clashes.contains(&format!("{}::{}", trait_name, method)) {
+            return format!("{}_{}", label(trait_name), method);
+        }
+        if self.core_traits.contains(trait_name) { core_method_ident(method) } else { method_ident(method) }
+    }
+
+    fn find_clashes(&mut self, p: &Program) {
+        for s in &p.structs {
+            self.members.extend(s.fields.iter().map(|f| ident(&f.name)));
+        }
+        for e in &p.enums {
+            for v in &e.variants {
+                self.members.extend(v.fields.iter().map(|f| ident(&f.name)));
+            }
+        }
+        // A trait that also covers Ruby's own classes has to stay clear of their methods.
+        for im in &p.impls {
+            if let Some(t) = &im.trait_ty {
+                if !self.cx.is_user(&con_name(&im.self_ty)) {
+                    self.core_traits.insert(con_name(t));
+                }
+            }
+        }
+        for f in p.impls.iter().flat_map(|i| i.fns.iter()).chain(p.traits.iter().flat_map(|t| t.fns.iter())) {
+            self.members.insert(method_ident(&f.name));
+        }
+        let mut seen: HashMap<String, String> = HashMap::new();
+        for t in &p.traits {
+            for f in &t.fns {
+                match seen.get(&f.name) {
+                    Some(other) => {
+                        self.clashes.insert(format!("{}::{}", t.name, f.name));
+                        self.clashes.insert(format!("{}::{}", other, f.name));
+                    }
+                    None => {
+                        seen.insert(f.name.clone(), t.name.clone());
+                    }
+                }
+            }
+        }
+        for im in &p.impls {
+            if im.trait_ty.is_none() {
+                for f in &im.fns {
+                    if let Some(t) = seen.get(&f.name) {
+                        self.clashes.insert(format!("{}::{}", t, f.name));
+                    }
+                }
+            }
+        }
+    }
+
+    fn name_method(&mut self, id: usize, f: &FnDef, owner: &str, trait_name: &str, im: &ImplDef) {
+        let by_ref = owner.starts_with('&');
+        let on_user = self.cx.is_user(owner);
+        let op = if on_user { operator(trait_name) } else { "" };
+        let base = match (trait_name, f.name.as_str()) {
+            ("Display", _) => "fmt".to_string(),
+            ("Debug", _) => "fmt_debug".to_string(),
+            ("LowerHex", _) => "fmt_x".to_string(),
+            ("UpperHex", _) => "fmt_X".to_string(),
+            ("Clone", "clone") => "deep_dup".to_string(),
+            ("Drop", _) => "drop!".to_string(),
+            ("Hash", _) => "hash_into".to_string(),
+            ("Iterator", "next") => "next".to_string(),
+            ("Error", _) | ("Ord", "cmp") | ("PartialOrd", "partial_cmp") => f.name.clone(),
+            ("PartialEq", "ne") => "ne".to_string(),
+            _ => {
+                if !op.is_empty() {
+                    op.to_string()
+                } else if self.cx.traits.contains_key(trait_name) {
+                    self.slot_name(trait_name, &f.name)
+                } else if on_user {
+                    method_ident(&f.name)
+                } else {
+                    core_method_ident(&f.name)
+                }
+            }
+        };
+        self.cx.sigs[id].rname = base.clone();
+        // From<A> and From<B>, or `V * f64` and `V * V`: one Ruby name each.
+        let bare = owner.replace("&mut ", "").replace("&", "");
+        let key = format!("{}::{}::{}", core_or_user(self.cx.is_user(&bare), &bare), base, f.self_kind == SelfKind::Static);
+        let ids = self.rnames.entry(key).or_insert_with(Vec::new);
+        ids.push(id);
+        let ids = ids.clone();
+        let foreign = trait_name == "PartialEq" || trait_name == "PartialOrd";
+        if foreign && im.trait_ty.as_ref().map(|t| con_args(t).iter().any(|a| con_name(a) != "Self" && con_name(a) != con_name(&self.cx.sigs[id].self_ty))).unwrap_or(false) {
+            // `impl PartialEq<Other>`: `==` itself belongs to Self against Self.
+            let arg = label(&show(&self.cx.sigs[id].params[0]));
+            self.cx.sigs[id].rname = format!("{}_{}", f.name, arg);
+            return;
+        }
+        let plain_eq = base == "==" && im.trait_ty.as_ref().map(|t| con_args(t).is_empty()).unwrap_or(false);
+        if ids.len() > 1 && !plain_eq && base != "drop!" {
+            for i in ids {
+                let s = &self.cx.sigs[i];
+                if s.rname == "==" && s.params.first() == Some(&ref_to(s.self_ty.clone())) {
+                    continue;
+                }
+                let arg = match (s.params.first(), on_user || by_ref) {
+                    (Some(t), true) => show(t),
+                    _ => show(&s.self_ty),
+                };
+                let lead = if s.owner.starts_with('&') { "ref_" } else { "" };
+                let first = if arg.starts_with('&') && lead == "ref_" { "ref_" } else { "" };
+                self.cx.sigs[i].rname = format!("{}_{}{}{}", method_ident(&self.cx.sigs[i].name), lead, first, label(&arg));
+            }
+        }
+    }
+
+    // ---- instances ----
+
+    pub fn instance(&mut self, c: &Callee) -> usize {
+        let args: Vec<String> = c.args.iter().map(|a| show(a)).collect();
+        let key = format!("{}|{}|{}", c.sig, args.join(","), show(&c.self_ty));
+        if let Some(i) = self.by_key.get(&key) {
+            return *i;
+        }
+        let sig = self.cx.sigs[c.sig].clone();
+        let own = strip(&c.self_ty);
+        let name = con_name(&own);
+        let (home, self_args) = if sig.owner.is_empty() {
+            (String::new(), String::new())
+        } else if self.cx.is_user(&name) {
+            (name, args_of(&own))
+        } else {
+            (core_class(&name), show(&own))
+        };
+        let id = self.instances.len();
+        self.by_key.insert(key, id);
+        self.instances.push(Instance {
+            callee: c.clone(),
+            text: String::new(),
+            base: sig.rname.clone(),
+            name: sig.rname.clone(),
+            home,
+            self_args,
+            is_static: sig.self_kind == SelfKind::Static,
+        });
+        self.queue.push(id);
+        id
+    }
+
+    pub fn name_ref(&mut self, c: &Callee) -> String {
+        format!("\u{1}{}\u{2}", self.instance(c))
+    }
+
+    // The Ruby class of a user type.
+    pub fn class_ref(&mut self, t: &Ty) -> String {
+        let (name, args) = match t {
+            Ty::Con(n, a) => (n.clone(), a.clone()),
+            _ => (con_name(t), Vec::new()),
+        };
+        if !self.cx.is_user(&name) {
+            return core_class(&name);
+        }
+        if args.is_empty() {
+            return type_name(&name);
+        }
+        let shown = args_of(t);
+        let mut found = None;
+        for (i, u) in self.type_uses.iter().enumerate() {
+            if u.canon == name && u.args == shown {
+                found = Some(i);
+            }
+        }
+        if found.is_none() {
+            self.type_uses.push(TypeUse { canon: name.clone(), args: shown });
+            found = Some(self.type_uses.len() - 1);
+            self.touch(t);
+        }
+        format!("\u{3}{}\u{2}", found.unwrap())
+    }
+
+    // The runtime calls some methods behind our back (`{}`, `==`, `drop`), so once a type is
+    // built, its implementations of those traits have to exist.
+    fn touch(&mut self, t: &Ty) {
+        for tr in RUNTIME_TRAITS {
+            let mut wanted = Vec::new();
+            if let Some(list) = self.trait_sigs.get(tr) {
+                for id in list {
+                    let s = &self.cx.sigs[*id];
+                    let mut map = HashMap::new();
+                    // `fn hash<H: Hasher>` is generic, but only ever meets one Hasher.
+                    let free = if tr == "Hash" { con("DefaultHasher") } else { unit() };
+                    if s.user && (s.generics.len() == s.n_impl || tr == "Hash") && self.cx.matches(&s.self_ty, t, &mut map) {
+                        let args = s.generics.iter().map(|g| map.get(g).cloned().unwrap_or(free.clone())).collect();
+                        wanted.push(Callee { sig: *id, args, self_ty: t.clone() });
+                    }
+                }
+            }
+            for c in wanted {
+                self.instance(&c);
+            }
+        }
+        if self.needs_drop(t) {
+            self.drop_glue(t);
+        }
+    }
+
+    pub fn vtable(&mut self, t: &Ty, trait_name: &str) -> usize {
+        let key = format!("{} as {}", show(t), trait_name);
+        if let Some(k) = self.vtable_keys.get(&key) {
+            return *k;
+        }
+        let mut slots = Vec::new();
+        let mut todo = vec![trait_name.to_string()];
+        while let Some(tr) = todo.pop() {
+            if let Some(def) = self.cx.traits.get(&tr).cloned() {
+                for s in &def.supers {
+                    todo.push(con_name(s));
+                }
+                for f in &def.fns {
+                    if f.self_kind == SelfKind::Static || !f.generics.is_empty() || !self.cx.is_user_trait(&tr) {
+                        continue;
+                    }
+                    if let Some(c) = self.cx.callee_in(t, &tr, &f.name) {
+                        let base = self.slot_name(&tr, &f.name);
+                        let by_cell = self.uses_me(&c);
+                        slots.push(Slot { base, instance: self.instance(&c), by_cell });
+                    }
+                }
+            }
+        }
+        self.vtables.push(VTable { slots, tag: show(t), force: trait_name == "Any" });
+        self.vtable_keys.insert(key, self.vtables.len() - 1);
+        self.vtables.len() - 1
+    }
+
+    // `&mut self` on an enum or an integer: Ruby cannot change those in place, so the method
+    // takes the cell the value lives in as an extra argument.
+    pub fn uses_me(&self, c: &Callee) -> bool {
+        let sig = &self.cx.sigs[c.sig];
+        if sig.recv.is_some() {
+            return true;
+        }
+        sig.user && sig.self_kind == SelfKind::Mut && self.kind(&c.self_ty) == Kind::Value
+    }
+
+    // ---- compiling ----
+
+    pub fn compile(&mut self, prelude: &Program, user: &Program) -> String {
+        self.cx.declare(prelude, false);
+        self.cx.declare(user, true);
+        self.find_clashes(user);
+        self.register(prelude, false);
+        self.register(user, true);
+        self.survey(user);
+
+        for (id, s) in self.cx.sigs.iter().enumerate() {
+            if !s.trait_name.is_empty() && !s.in_trait {
+                self.trait_sigs.entry(s.trait_name.clone()).or_insert_with(Vec::new).push(id);
+            }
+        }
+        // Everything that is not generic gets compiled whether or not it is used.
+        let mut roots = Vec::new();
+        for (id, s) in self.cx.sigs.iter().enumerate() {
+            if s.user && s.generics.is_empty() && !s.in_trait && s.has_body {
+                roots.push(Callee { sig: id, args: Vec::new(), self_ty: s.self_ty.clone() });
+            }
+        }
+        for c in &roots {
+            self.instance(c);
+        }
+        let mut heads: HashMap<String, String> = HashMap::new();
+        for s in &user.structs {
+            let head = self.struct_head(s);
+            heads.insert(s.name.clone(), head);
+            if s.generics.is_empty() {
+                self.touch(&con(&s.name));
+            }
+        }
+        for e in &user.enums {
+            let head = self.enum_head(e);
+            heads.insert(e.name.clone(), head);
+            if e.generics.is_empty() {
+                self.touch(&con(&e.name));
+            }
+        }
+        self.drain();
+        for c in &user.consts {
+            self.const_ref(&c.name, None);
+        }
+        self.drain();
+        self.settle_names();
+        self.assemble(user, &heads)
+    }
+
+    fn drain(&mut self) {
+        while let Some(id) = self.queue.pop() {
+            let c = self.instances[id].callee.clone();
+            let text = self.fn_def(&c, id);
+            self.instances[id].text = text;
+        }
+    }
+
+    // Makes sure a constant gets compiled, and returns how to refer to it. An associated constant
+    // is compiled once for every type that has it.
+    pub fn const_ref(&mut self, key: &str, owner: Option<Ty>) -> String {
+        let at = key.rfind("::").map(|i| i + 2).unwrap_or(0);
+        let mut id = key.to_string();
+        let mut name = key.replace("crate::", "").replace("::", "_").to_uppercase();
+        if let Some(t) = &owner {
+            let plain = con_name(t);
+            id = format!("{}|{}", key, show(t));
+            name = format!("{}_{}", label(&show(t)).to_uppercase(), &key[at..]);
+            if self.cx.is_user(&plain) {
+                let args = label(&args_of(t)).to_uppercase();
+                name = format!("{}::{}{}{}", type_name(&plain), &key[at..], if args.is_empty() { "" } else { "_" }, args);
+            }
+        }
+        if self.globals.contains(key) {
+            name = format!("${}", name.to_lowercase());
+        }
+        self.const_deps.push(id.clone());
+        if self.const_done.contains(&id) {
+            return name;
+        }
+        self.const_done.insert(id.clone());
+        if let (Some(v), Some(ty)) = (self.cx.const_vals.get(key).cloned(), self.cx.consts.get(key).cloned()) {
+            let env = match &owner {
+                Some(t) => self.cx.const_env(key, t),
+                None => HashMap::new(),
+            };
+            self.const_queue.push(ConstJob { id, name: name.clone(), value: v, ty: subst(&ty, &env), env });
+        }
+        name
+    }
+
+    // Constants are compiled between functions, because checking one resets the checker.
+    fn compile_consts(&mut self) {
+        while let Some(job) = self.const_queue.pop() {
+            self.cx.env = job.env.clone();
+            self.cx.infer_const(&job.value, &job.ty);
+            self.reset();
+            self.const_deps = Vec::new();
+            let text = format!("{} = {}", job.name, self.val(&job.value));
+            let deps = std::mem::take(&mut self.const_deps);
+            self.const_text.insert(job.id, (text, deps));
+            self.drain();
+        }
+    }
+
+    fn emit_const(&self, key: &str, done: &mut HashSet<String>, out: &mut Vec<String>) {
+        if done.contains(key) {
+            return;
+        }
+        done.insert(key.to_string());
+        if let Some((text, deps)) = self.const_text.get(key) {
+            for d in deps {
+                self.emit_const(d, done, out);
+            }
+            out.push(self.resolve(text, usize::MAX));
+        }
+    }
+
+    // ---- names ----
+
+    // Fills in the numbered references. `me` is the instance the text belongs to, whose own name
+    // is irrelevant when comparing versions.
+    pub fn resolve(&self, text: &str, me: usize) -> String {
+        if !text.contains('\u{1}') && !text.contains('\u{3}') && !text.contains('\u{5}') {
+            return text.to_string();
+        }
+        let mut out = String::new();
+        let mut i = 0;
+        while i < text.len() {
+            let rest = &text[i..];
+            let next = rest.find(|c| c == '\u{1}' || c == '\u{3}' || c == '\u{5}');
+            let at = match next {
+                Some(k) => i + k,
+                None => {
+                    out.push_str(rest);
+                    break;
+                }
+            };
+            out.push_str(&text[i..at]);
+            if text[at..].starts_with('\u{5}') {
+                let mid = at + text[at..].find('\u{6}').unwrap();
+                let k: usize = text[at + 1..mid].parse().unwrap();
+                let mut depth = 1;
+                let mut end = mid + 1;
+                for c in text[mid + 1..].chars() {
+                    if c == '\u{5}' {
+                        depth += 1;
+                    } else if c == '\u{7}' {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                    end += c.len_utf8();
+                }
+                let inner = self.resolve(&text[mid + 1..end], me);
+                out.push_str(&self.boxed(k, &inner));
+                i = end + 1;
+                continue;
+            }
+            let (n, end) = number_after(text, at + 1);
+            if text[at..].starts_with('\u{1}') {
+                out.push_str(if n == me { "\u{1}" } else { &self.instances[n].name });
+            } else {
+                out.push_str(&self.class_name(&self.type_uses[n]));
+            }
+            i = end;
+        }
+        out
+    }
+
+    fn class_name(&self, u: &TypeUse) -> String {
+        if self.split.contains(&u.canon) {
+            return format!("{}_{}", type_name(&u.canon), label(&u.args).to_uppercase());
+        }
+        type_name(&u.canon)
+    }
+
+    fn boxed(&self, k: usize, x: &str) -> String {
+        let v = &self.vtables[k];
+        let direct = !v.force && v.slots.iter().all(|s| !s.by_cell && self.instances[s.instance].name == s.base);
+        if direct {
+            return x.to_string();
+        }
+        let mut parts = Vec::new();
+        for s in &v.slots {
+            parts.push(format!("{}: [:{}, {}]", s.base, self.instances[s.instance].name, s.by_cell));
+        }
+        format!("Rust::Dyn.new({}, {{ {} }}, \"{}\")", x, parts.join(", "), v.tag).replace("{  }", "{}")
+    }
+
+    fn settle_names(&mut self) {
+        self.compile_consts();
+        for _ in 0..30 {
+            let mut changed = false;
+            let mut families: HashMap<String, Vec<usize>> = HashMap::new();
+            let mut order = Vec::new();
+            let mut texts = Vec::new();
+            for (i, x) in self.instances.iter().enumerate() {
+                texts.push(self.resolve(&x.text, i));
+                let key = format!("{}|{}|{}", x.home, x.base, x.is_static);
+                if !families.contains_key(&key) {
+                    order.push(key.clone());
+                }
+                families.entry(key).or_insert_with(Vec::new).push(i);
+            }
+            for key in &order {
+                let family = families[key].clone();
+                let home = self.instances[family[0]].home.clone();
+                let user = self.cx.is_user(&home);
+                if user && !self.split.contains(&home) {
+                    let differs = family.iter().any(|i| {
+                        family.iter().any(|j| {
+                            let (a, b) = (&self.instances[*i], &self.instances[*j]);
+                            a.self_args != b.self_args && a.callee.sig == b.callee.sig && self.own_args(*i) == self.own_args(*j) && texts[*i] != texts[*j]
+                        })
+                    });
+                    if differs {
+                        self.split.insert(home.clone());
+                        changed = true;
+                        continue;
+                    }
+                }
+                let mut rooms: HashMap<String, Vec<usize>> = HashMap::new();
+                for i in &family {
+                    let room = if user { self.instances[*i].self_args.clone() } else { String::new() };
+                    rooms.entry(room).or_insert_with(Vec::new).push(*i);
+                }
+                for room in rooms.values() {
+                    let mut kinds: Vec<String> = Vec::new();
+                    for i in room {
+                        if !kinds.contains(&texts[*i]) {
+                            kinds.push(texts[*i].clone());
+                        }
+                    }
+                    if kinds.len() < 2 {
+                        continue;
+                    }
+                    let mut used: Vec<String> = Vec::new();
+                    let mut names: Vec<String> = Vec::new();
+                    for (k, text) in kinds.iter().enumerate() {
+                        let first = room.iter().find(|i| texts[**i] == *text).unwrap();
+                        let own = self.own_args(*first);
+                        let tail = if user || home.is_empty() { label(&own) } else { label(&format!("{} {}", self.instances[*first].self_args, own)) };
+                        let mut name = format!("{}_{}", method_word(&self.instances[*first].base, &self.cx.sigs[self.instances[*first].callee.sig].name), tail);
+                        if tail.is_empty() || used.contains(&name) {
+                            name = format!("{}_v{}", name.trim_end_matches('_'), k + 1);
+                        }
+                        used.push(name.clone());
+                        names.push(name);
+                    }
+                    for i in room {
+                        let k = kinds.iter().position(|t| *t == texts[*i]).unwrap();
+                        if self.instances[*i].name != names[k] {
+                            self.instances[*i].name = names[k].clone();
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            if !changed {
+                return;
+            }
+        }
+    }
+
+    // The type arguments that belong to the function itself, not to its type.
+    fn own_args(&self, i: usize) -> String {
+        let c = &self.instances[i].callee;
+        let sig = &self.cx.sigs[c.sig];
+        let skip = if sig.owner.is_empty() { 0 } else { sig.n_impl };
+        let parts: Vec<String> = c.args.iter().skip(skip).map(|a| show(a)).collect();
+        parts.join(" ")
+    }
+
+    // ---- output ----
+
+    fn assemble(&mut self, user: &Program, heads: &HashMap<String, String>) -> String {
+        let mut done: Vec<String> = Vec::new();
+        for (i, x) in self.instances.iter().enumerate() {
+            let own = format!("\u{1}{}\u{2}", i);
+            let text = self.resolve(&x.text.replace(&own, &x.name), usize::MAX);
+            done.push(text);
+        }
+        // A default method that looks the same everywhere lives in the trait's module.
+        let mut shared: HashMap<usize, bool> = HashMap::new();
+        for (i, x) in self.instances.iter().enumerate() {
+            if !self.cx.sigs[x.callee.sig].in_trait {
+                continue;
+            }
+            let same = self.instances.iter().enumerate().all(|(j, y)| y.callee.sig != x.callee.sig || (done[j] == done[i] && y.name == x.base));
+            shared.insert(i, same);
+        }
+        let mut out: Vec<String> = Vec::new();
+        for t in &user.traits {
+            let mut parts = Vec::new();
+            for s in &t.supers {
+                if self.cx.is_user_trait(&con_name(s)) {
+                    parts.push(format!("include {}", type_name(&con_name(s))));
+                }
+            }
+            for f in &t.fns {
+                let mut text = String::new();
+                for (i, same) in &shared {
+                    let sig = &self.cx.sigs[self.instances[*i].callee.sig];
+                    if *same && sig.owner == t.name && sig.name == f.name {
+                        text = done[*i].clone();
+                    }
+                }
+                if !text.is_empty() {
+                    parts.push(text);
+                } else if f.body.is_none() {
+                    parts.push(format!("# fn {} is required", f.name));
+                }
+            }
+            let body = parts.join("\n\n");
+            out.push(if body.is_empty() { format!("module {}\nend", type_name(&t.name)) } else { format!("module {}\n{}\nend", type_name(&t.name), indent(&body)) });
+        }
+        let mut types: Vec<String> = user.structs.iter().map(|s| s.name.clone()).collect();
+        types.extend(user.enums.iter().map(|e| e.name.clone()));
+        for name in &types {
+            out.push(self.class_text(name, &heads[name], user, &done, &shared));
+        }
+        out.extend(self.core_classes(user, &done, &shared));
+        let mut written = HashSet::new();
+        for (i, x) in self.instances.iter().enumerate() {
+            if x.home.is_empty() && !written.contains(&done[i]) {
+                written.insert(done[i].clone());
+                out.push(done[i].clone());
+            }
+        }
+        let mut consts = Vec::new();
+        let mut seen = HashSet::new();
+        let mut keys: Vec<String> = user.consts.iter().map(|c| c.name.clone()).collect();
+        let mut rest: Vec<String> = self.const_text.keys().cloned().collect();
+        rest.sort();
+        keys.extend(rest);
+        for k in &keys {
+            self.emit_const(k, &mut seen, &mut consts);
+        }
+        if !consts.is_empty() {
+            out.push(consts.join("\n"));
+        }
+        if user.fns.iter().any(|f| f.name == "main") {
+            let mut how = Vec::new();
+            if self.recursive {
+                how.push("deep: true");
+            }
+            if con_name(&self.cx.sigs[self.cx.fns["main"]].ret) == "Result" {
+                how.push("fallible: true");
+            }
+            out.push(if how.is_empty() { "Rust.run { main }".to_string() } else { format!("Rust.run({}) {{ main }}", how.join(", ")) });
+        }
+        out.join("\n\n")
+    }
+
+    fn includes(&self, user: &Program, is_mine: &dyn Fn(&Ty) -> bool) -> Vec<String> {
+        let mut out: Vec<String> = Vec::new();
+        for im in &user.impls {
+            if let Some(t) = &im.trait_ty {
+                let name = con_name(t);
+                let line = format!("include {}", type_name(&name));
+                if self.cx.is_user_trait(&name) && is_mine(&im.self_ty) && !out.contains(&line) {
+                    out.push(line);
+                }
+            }
+        }
+        out
+    }
+
+    fn class_text(&self, name: &str, head: &str, user: &Program, done: &Vec<String>, shared: &HashMap<usize, bool>) -> String {
+        let mut parts = vec![self.resolve(head, usize::MAX)];
+        let generics: Vec<String> = user.impls.iter().flat_map(|i| i.generics.iter().map(|g| g.name.clone())).collect();
+        let inc = self.includes(user, &|t| con_name(t) == name || generics.contains(&con_name(t)));
+        if !inc.is_empty() {
+            parts.push(indent(&inc.join("\n")));
+        }
+        let mine: Vec<usize> = (0..self.instances.len()).filter(|i| self.instances[*i].home == name && shared.get(i) != Some(&true)).collect();
+        let mut versions: Vec<String> = Vec::new();
+        for i in &mine {
+            let a = &self.instances[*i].self_args;
+            if !versions.contains(a) {
+                versions.push(a.clone());
+            }
+        }
+        for u in &self.type_uses {
+            if u.canon == name && !versions.contains(&u.args) {
+                versions.push(u.args.clone());
+            }
+        }
+        let split = self.split.contains(name);
+        let mut written: Vec<String> = Vec::new();
+        let mut special: Vec<String> = Vec::new();
+        for i in &mine {
+            let common = !split || versions.iter().all(|v| mine.iter().any(|j| self.instances[*j].self_args == *v && done[*j] == done[*i]));
+            if common && !written.contains(&done[*i]) {
+                parts.push(indent(&done[*i]));
+                written.push(done[*i].clone());
+            }
+        }
+        if split {
+            for v in &versions {
+                let body: Vec<String> = mine.iter().filter(|i| self.instances[**i].self_args == *v && !written.contains(&done[**i])).map(|i| done[*i].clone()).collect();
+                let class = self.class_name(&TypeUse { canon: name.to_string(), args: v.clone() });
+                special.push(format!("{} = {}.specialize do\n{}\nend", class, type_name(name), indent(&body.join("\n\n"))));
+            }
+        }
+        let mut text = format!("{}\nend", parts.join("\n\n"));
+        for s in special {
+            text.push_str(&format!("\n\n{}", s));
+        }
+        text
+    }
+
+    fn core_classes(&self, user: &Program, done: &Vec<String>, shared: &HashMap<usize, bool>) -> Vec<String> {
+        let mut homes: Vec<String> = Vec::new();
+        for im in &user.impls {
+            let n = con_name(&im.self_ty);
+            let generic = im.generics.iter().any(|g| g.name == n);
+            if !self.cx.is_user(&n) && !generic && !homes.contains(&core_class(&n)) {
+                homes.push(core_class(&n));
+            }
+        }
+        for x in &self.instances {
+            if !x.home.is_empty() && !self.cx.is_user(&x.home) && !homes.contains(&x.home) {
+                homes.push(x.home.clone());
+            }
+        }
+        let mut out = Vec::new();
+        for h in &homes {
+            let generics: Vec<String> = user.impls.iter().flat_map(|i| i.generics.iter().map(|g| g.name.clone())).collect();
+            let mut parts = Vec::new();
+            let inc = self.includes(user, &|t| core_class(&con_name(t)) == *h || generics.contains(&con_name(t)));
+            if !inc.is_empty() {
+                parts.push(inc.join("\n"));
+            }
+            for (i, x) in self.instances.iter().enumerate() {
+                if x.home == *h && shared.get(&i) != Some(&true) && !parts.contains(&done[i]) {
+                    parts.push(done[i].clone());
+                }
+            }
+            if !parts.is_empty() {
+                let word = if h == "Rust::Bool" { "module" } else { "class" };
+                out.push(format!("{} {}\n{}\nend", word, h, indent(&parts.join("\n\n"))));
+            }
+        }
+        out
+    }
+
+    fn struct_head(&mut self, s: &StructDef) -> String {
+        let names: Vec<String> = s.fields.iter().map(|f| format!(":{}", ident(&f.name))).collect();
+        let macro_name = if s.shape == Shape::Named { "fields" } else { "tuple_fields" };
+        let head = format!("class {} < Rust::Struct\n  {} {}", type_name(&s.name), macro_name, names.join(", "));
+        let head = head.trim_end().to_string();
+        let raw = match s.name.rfind("::") {
+            Some(i) => s.name[i + 2..].to_string(),
+            None => s.name.clone(),
+        };
+        let head = if type_name(&s.name) == raw { head } else { format!("{}\n  named_in_rust \"{}\"", head, raw) };
+        match written_names(&s.fields) {
+            Some(names) => format!("{}\n  debug_names {}", head, names),
+            None => head,
+        }
+    }
+
+    fn enum_head(&mut self, e: &EnumDef) -> String {
+        let mut lines = vec![format!("class {} < Rust::Enum", type_name(&e.name))];
+        for v in &e.variants {
+            let name = type_name(&v.name);
+            let discr = match &v.discr {
+                Some(d) => format!(", {}", self.cx.eval(d)),
+                None => String::new(),
+            };
+            let line = match v.shape {
+                Shape::Unit => format!("  {} = unit(:{}{})", name, v.name, discr),
+                Shape::Tuple => format!("  {} = tuple(:{}, {})", name, v.name, v.fields.len()),
+                Shape::Named => {
+                    let names: Vec<String> = v.fields.iter().map(|f| format!(":{}", ident(&f.name))).collect();
+                    format!("  {} = named(:{}, {})", name, v.name, names.join(", "))
+                }
+            };
+            lines.push(line);
+            if let Some(names) = written_names(&v.fields) {
+                lines.push(format!("  {}.debug_names {}", name, names));
+            }
+        }
+        lines.join("\n")
+    }
+}
+
+// Field names that Ruby made us change, as `{:?}` should still print them.
+fn written_names(fields: &Vec<FieldDef>) -> Option<String> {
+    if fields.iter().all(|f| ident(&f.name) == f.name) {
+        return None;
+    }
+    let names: Vec<String> = fields.iter().map(|f| format!("\"{}\"", f.name.trim_start_matches("r#"))).collect();
+    Some(names.join(", "))
+}
+
+fn core_or_user(is_user: bool, name: &str) -> String {
+    if is_user { name.to_string() } else { core_class(name) }
+}
+
+// `+` cannot take a suffix; `add` can.
+fn method_word(base: &str, name: &str) -> String {
+    if is_word(base) { base.to_string() } else { method_ident(name) }
+}
+
+fn con_args(t: &Ty) -> Vec<Ty> {
+    match t {
+        Ty::Con(_, a) => a.clone(),
+        _ => Vec::new(),
+    }
+}
+
+fn args_of(t: &Ty) -> String {
+    let parts: Vec<String> = con_args(t).iter().map(|a| show(a)).collect();
+    parts.join(", ")
+}
+
+fn owner_key(t: &Ty) -> String {
+    match t {
+        Ty::Ref(t) => format!("&{}", owner_key(t)),
+        Ty::RefMut(t) => format!("&mut {}", owner_key(t)),
+        Ty::Param(_) => "*".to_string(),
+        other => con_name(other),
+    }
+}

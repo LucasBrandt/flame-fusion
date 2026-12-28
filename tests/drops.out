@@ -1,0 +1,121 @@
+-- order
+drop 3
+drop 2
+drop 1
+-- shadow
+have second
+drop second
+drop first
+-- underscore
+make ignored
+drop ignored
+make kept
+make statement
+drop statement
+end
+drop kept
+-- assign
+make old
+before
+make new
+drop old
+after new
+drop new
+-- moves
+make arg
+eating arg
+drop arg
+make round trip
+got round trip
+drop round trip
+drop early-b
+drop early-a
+drop early-c
+drop early-a
+-- control flow 1 2
+eating maybe
+drop maybe
+end of maybe
+end of maybe
+drop maybe
+drop fails-guard
+Err("bad")
+-- fields
+make pa
+make pb
+took pa
+drop pa
+drop pb
+outer O going
+drop oa
+drop ob
+-- collections
+popped v3
+drop v0
+removed
+drop v2
+truncated
+visit v1
+drop v1
+drop v4
+loop done
+drop v3
+drop m1
+replaced
+removed m2
+drop m2
+map done
+-- enums
+full f
+drop f
+next
+empty
+next
+two x
+drop x
+next
+drop y
+-- options
+replaced true
+drop o1
+taken true true
+true
+drop o2
+drop o3
+-- boxes and traits
+hi from t1
+hi from t2
+drop t1
+drop t2
+-- temporaries
+make tmp
+len 3
+drop tmp
+make by value
+consume by value
+drop by value
+n 8
+make scrutinee
+nine
+drop scrutinee
+-- closures
+in closure captured
+in closure captured
+closure done
+drop captured
+before call
+drop once
+after call
+-- rc
+count 2
+count 1
+drop shared
+parent None
+parent Some(5)
+1 1 2 1
+parent None 1
+-- unwind
+drop unwind-b
+drop unwind-a
+caught true
+drop main

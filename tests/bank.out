@@ -1,0 +1,35 @@
+Ok(Cents(500))
+Err("ann has only 500")
+Ok(Cents(300))
+Err("no such account")
+[
+    Account {
+        id: 2,
+        owner: "cat",
+        balance: Cents(
+            200,
+        ),
+        history: [],
+    },
+    Account {
+        id: 1,
+        owner: "ann",
+        balance: Cents(
+            300,
+        ),
+        history: [
+            Deposit(
+                Cents(
+                    500,
+                ),
+            ),
+            Transfer {
+                to: 2,
+                amount: Cents(
+                    200,
+                ),
+            },
+        ],
+    },
+]
+Cents(500)
