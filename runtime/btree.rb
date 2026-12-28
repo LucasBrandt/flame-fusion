@@ -1,0 +1,301 @@
+# ---- which keys a BTreeMap looks at ----
+
+module Rust
+  # Included if comparing two keys does something one can see. The keys are in one sorted array as
+  # always, but next to it stands the shape of std's tree, and searches go down that, node by node.
+  class BTreeShape
+    CAPACITY = 11
+    MIN = 5
+    Node = ::Struct.new(:n, :kids) do
+      def total = kids ? n + kids.sum(&:total) : n
+      def copy = Node.new(n, kids&.map(&:copy))
+    end
+
+    attr_accessor :root
+
+    # As std builds one from sorted items: every node full, except on the right border.
+    def initialize(count = 0)
+      @root = Node.new(0)
+      path = [@root]
+      count.times do
+        next path[-1].n += 1 if path[-1].n < CAPACITY
+        path.pop until path.empty? || path[-1].n < CAPACITY
+        path = [@root = Node.new(0, [@root])] if path.empty?
+        path[-1].n += 1
+        height = height_of(path[-1]) - 1
+        path[-1].kids << height.times.inject(Node.new(0)) { |kid, _| Node.new(0, [kid]) }
+        path << path[-1].kids[-1] while path[-1].kids
+      end
+      node = @root
+      while node.kids
+        steal_left(node, node.n, MIN - node.kids[-1].n) if node.kids[-1].n < MIN
+        node = node.kids[-1]
+      end
+    end
+
+    def copy = BTreeShape.new.tap { |s| s.root = @root.copy }
+    def height_of(node) = node.kids ? 1 + height_of(node.kids[0]) : 0
+
+    # The block compares with the key at some index. Where the key is, or ~ where it would go.
+    def seek
+      node, at = @root, 0
+      loop do
+        i = 0
+        while i < node.n
+          kv = node.kids ? at + node.kids[i].total : at
+          c = yield(kv)
+          return kv if c == 0
+          break if c < 0
+          at = kv + 1
+          i += 1
+        end
+        return ~at unless node.kids
+        node = node.kids[i]
+      end
+    end
+
+    # Where edges and keys of a node are, in a range search: goes on from the `from`th key.
+    def scan(node, at, from)
+      from.times { |i| at += (node.kids ? node.kids[i].total : 0) + 1 }
+      i = from
+      while i < node.n
+        kv = node.kids ? at + node.kids[i].total : at
+        c = yield(kv)
+        return [i, at, c == 0] if c <= 0
+        at = kv + 1
+        i += 1
+      end
+      [i, at, false]
+    end
+
+    # One end of a range in one node: which edge to follow, where that starts, and how to go on.
+    # `key` is what to look for, or :first or :last if that is settled.
+    def bound(node, at, key, after, from, &)
+      return [0, at, key] if key == :first
+      return [node.n, at + node.total - (node.kids ? node.kids[-1].total : 0), key] if key == :last
+      i, start, found = scan(node, at, from) { |kv| yield(key, kv) }
+      return [i, start, key] unless found
+      after ? [i + 1, start + (node.kids ? node.kids[i].total : 0) + 1, :first] : [i, start, :last]
+    end
+
+    # The indexes a range covers. Both ends go down together until they part.
+    def span(lo, lo_after, hi, hi_after, &)
+      low = high = @root
+      a = b = 0
+      together = true
+      loop do
+        i, a, lo = bound(low, a, lo, lo_after, 0, &)
+        j, b, hi = bound(high, b, hi, hi_after, together ? i : 0, &)
+        unless low.kids
+          return [a, b]
+        end
+        low, high = low.kids[i], high.kids[j]
+        together &&= i == j
+      end
+    end
+
+    # A new key at this index.
+    def add(at)
+      node, path = @root, []
+      while node.kids
+        i = 0
+        while at > (t = node.kids[i].total)
+          at -= t + 1
+          i += 1
+        end
+        path << [node, i]
+        node = node.kids[i]
+      end
+      right = put(node, at, nil)
+      while right
+        return @root = Node.new(1, [@root, right]) if path.empty?
+        parent, i = path.pop
+        right = put(parent, i, right)
+      end
+    end
+
+    # Puts a key, and what is to the right of it, into a node. If that has to be split: the right half.
+    def put(node, i, kid)
+      right = nil
+      if node.n == CAPACITY
+        middle, i, to_right = i < 5 ? [4, i] : (i == 5 ? [5, 5] : (i == 6 ? [5, 0, true] : [6, i - 7, true]))
+        right = Node.new(CAPACITY - middle - 1, node.kids&.slice!(middle + 1..))
+        node.n = middle
+        node = right if to_right
+      end
+      node.n += 1
+      node.kids&.insert(i + 1, kid)
+      right
+    end
+
+    def take(at)
+      node, path = @root, []
+      while node.kids
+        i = 0
+        while i < node.n && at > (t = node.kids[i].total)
+          at -= t + 1
+          i += 1
+        end
+        path << [node, i]
+        inner = i < node.n && at == node.kids[i].total
+        node = node.kids[i]
+        next unless inner
+        # The last key before it takes its place.
+        (path << [node, node.n]; node = node.kids[-1]) while node.kids
+        break
+      end
+      node.n -= 1
+      node = mend(node, path) while node
+    end
+
+    # Takes from a neighbour, or joins it. In that case the parent may need the same.
+    def mend(node, path)
+      parent, i = path.pop
+      unless parent
+        @root = node.kids[0] if node.n == 0 && node.kids
+        return
+      end
+      return node.kids ? nil : parent if node.n >= MIN
+      left = i > 0 ? i - 1 : 0
+      a, b = parent.kids[left], parent.kids[left + 1]
+      if a.n + b.n + 1 <= CAPACITY
+        a.n += b.n + 1
+        a.kids&.concat(b.kids)
+        parent.kids.delete_at(left + 1)
+        parent.n -= 1
+        return parent
+      end
+      i > 0 ? steal_left(parent, i, MIN - node.n) : steal_right(parent, MIN - node.n)
+      node.kids ? nil : parent
+    end
+
+    def steal_left(parent, i, count)
+      a, b = parent.kids[i - 1], parent.kids[i]
+      a.n -= count
+      b.n += count
+      b.kids&.unshift(*a.kids.pop(count))
+    end
+
+    def steal_right(parent, count)
+      a, b = parent.kids[0], parent.kids[1]
+      a.n += count
+      b.n -= count
+      a.kids&.concat(b.kids.shift(count))
+    end
+  end
+
+  class BTreeMap
+    def initialize = set([], [])
+    def clear = (set([], []); nil)
+    def shape = @shape ||= BTreeShape.new(@ks.size)
+    def initialize_copy(other) = (super; @shape = other.shape.copy)
+
+    # `how` is what sort_exactly has to know about the items.
+    def load(pairs, set = false, how = [8, false, true])
+      pairs = pairs.map { |k, v| [k, v] }
+      set ? pairs.sort_exactly(:stable, :key, true, *how, &:first) : pairs.sort_exactly(:stable, :cmp, true, *how) { |a, b| Rust.cmp(a[0], b[0]) }
+      kept = []
+      pairs.each_with_index { |(k, v), i| i + 1 < pairs.size && !Rust.ne(k, pairs[i + 1][0]) ? (yield [k, v] if block_given?) : kept << [k, v] }
+      set(kept.map(&:first), kept.map(&:last))
+    end
+
+    def set(ks, vs) = (@ks, @vs, @shape, @known = ks, vs, nil, nil; self)
+    def replace(other) = set(other.ks.dup, other.vs.dup).tap { @shape = other.shape.copy }
+    def deep_dup = BTreeMap.new.set(@ks.deep_dup, @vs.deep_dup).tap { |m| m.instance_variable_set(:@shape, shape.copy) }
+
+    # What an entry() has found out it need not ask again.
+    def seek(k) = @known && @known[0].equal?(k) ? @known[1] : shape.seek { |i| k <=> @ks[i] }
+    def spot(k) = (i = seek(k)) < 0 ? ~i : i
+    def find(k) = (i = seek(k)) < 0 ? nil : i
+    def entry(k) = (@known = nil; @known = [k, seek(k)]; Entry.new(self, k))
+
+    def first_entry = empty? ? None : (@known = [@ks[0], 0]; Some[Entry.new(self, @ks[0])])
+    def last_entry = empty? ? None : (@known = [@ks[-1], size - 1]; Some[Entry.new(self, @ks[-1])])
+
+    def put_new(i, k, v)
+      @ks.insert(i, k)
+      @vs.insert(i, v)
+      shape.add(i)
+      @known &&= [@known[0], i]
+    end
+
+    def []=(k, v)
+      i = seek(k)
+      i < 0 ? put_new(~i, k, v) : @vs[i] = v
+    end
+
+    def insert(k, v)
+      @known = nil
+      i = seek(k)
+      return (put_new(~i, k, v); None) if i < 0
+      old, @vs[i] = @vs[i], v
+      Some[old]
+    end
+
+    def remove_at(i)
+      shape.take(i)
+      @known = nil
+      Tuple[@ks.delete_at(i), @vs.delete_at(i)]
+    end
+
+    %i[get get_mut get_mut_ref fetch key? remove remove_entry get_key_value].each do |m|
+      plain = instance_method(m)
+      define_method(m) { |k| (@known = nil unless @known && @known[0].equal?(k); plain.bind_call(self, k)) }
+    end
+
+    def retain_at
+      i = 0
+      n = 0
+      size.times { yield(n) ? n += 1 : remove_at(n) }
+      nil
+    end
+
+    def span(range, what = "Map")
+      lo, hi = range.is_a?(Tuple) ? range : [range.start_bound, range.end_bound]
+      return [0, 0] if empty?
+      if !lo.equal?(Bound::Unbounded) && !hi.equal?(Bound::Unbounded)
+        raise Panic, "range start and end are equal and excluded in BTree#{what}" if lo.is_a?(Bound::Excluded) && hi.is_a?(Bound::Excluded) && Rust.eq(lo.v, hi.v)
+        raise Panic, "range start is greater than range end in BTree#{what}" if Rust.gt?(lo.v, hi.v)
+      end
+      a, b = [lo, hi].map { |x| x.equal?(Bound::Unbounded) ? nil : x.v }
+      shape.span(a.nil? ? :first : a, lo.is_a?(Bound::Excluded), b.nil? ? :last : b, hi.is_a?(Bound::Included)) { |k, i| k <=> @ks[i] }
+    end
+  end
+
+  class Iter
+    def to_btree_map_by(*how) = whole { |all| BTreeMap.new.tap { |m| m.load(all, false, how) { |pair| toss(Tuple[*pair]) } } }
+    def to_btree_set_by(*how) = whole { |all| BTreeSet.new.tap { |s| s.m.load(all.map { |x| [x, nil] }, true, how) { |x, _| toss(x) } } }
+  end
+
+  class BTreeSet
+    def insert(x) = (i = @m.tap(&:forget).seek(x)) < 0 ? (@m.put_new(~i, x, nil); true) : false
+
+    def replace_item(x)
+      i = @m.tap(&:forget).seek(x)
+      return (@m.put_new(~i, x, nil); None) if i < 0
+      old, @m.ks[i] = @m.ks[i], x
+      Some[old]
+    end
+  end
+
+  class BTreeMap
+    def forget = @known = nil
+
+    # Looks for a key by what it can be borrowed as.
+    def stored(q)
+      i = shape.seek { |at| q <=> yield(@ks[at]) }
+      k = i < 0 ? NOT_STORED : @ks[i]
+      @known = [k, i]
+      k
+    end
+  end
+
+  class BTreeSet
+    def stored(q, &) = @m.stored(q, &)
+  end
+
+  class << self
+    alias stored_anywhere stored
+    def stored(coll, q, &) = coll.respond_to?(:stored) ? coll.stored(q, &) : stored_anywhere(coll, q, &)
+  end
+end

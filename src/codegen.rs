@@ -6,6 +6,7 @@ use crate::ast::*;
 use crate::infer::*;
 use crate::memory::{unbox, Seen};
 use crate::library::{is_lib, is_lib_line, is_plain, makers};
+use crate::loud::Loud;
 use crate::names::*;
 use crate::places::{call_at, own_place, plain, Sites};
 use crate::typename::{full_name, unclear, unknown};
@@ -83,6 +84,10 @@ pub struct Gen {
     risky: HashSet<String>, // the program's functions that may panic, and "calm f" for all
     iters: HashMap<String, Expr>, // variables that hold iterators, and what made those
     splices: bool, // the program notices when a Splice asks for its items
+    pub loud_order: bool, // some comparison does more than compare
+    loud_orders: HashSet<String>,
+    audible: Loud,
+    pub trees: bool,      // the program uses BTreeMap or BTreeSet
     pub clones: bool, // the program may clone an iterator
     catches: bool, // the program can go on after a panic
     pub leaps: bool, // the program skips items without looking at them
@@ -414,6 +419,15 @@ impl Gen {
                 if let Some(b) = &f.body {
                     bodies.push((f.name.clone(), b.clone(), f.line));
                 }
+            }
+        }
+        let own: Vec<(&str, &Block)> = bodies.iter().filter(|(_, _, line)| !is_lib_line(*line)).map(|(n, b, _)| (n.as_str(), b)).collect();
+        self.audible = Loud::new(&own);
+        for im in p.impls.iter().filter(|im| !is_lib_line(im.line)) {
+            let of = im.trait_ty.as_ref().map(con_name).unwrap_or_default();
+            if ["Ord", "PartialOrd", "PartialEq"].contains(&of.as_str()) && im.fns.iter().any(|f| f.body.as_ref().map(|b| self.audible.hears(b)).unwrap_or(false)) {
+                self.loud_order = true;
+                self.loud_orders.insert(con_name(&im.self_ty));
             }
         }
         // std's own functions neither count references nor recurse, so only the program matters.
@@ -5028,8 +5042,8 @@ impl Gen {
         let item = payload(t)[0].clone();
         let by = if name.contains("_by_key") { ":key" } else if name.contains("_by") { ":cmp" } else { "nil" };
         let loud = match args.last() {
-            Some(f) if by != "nil" => self.is_loud(f, 0),
-            _ => self.cx.callee(&strip(&item), "cmp", &Vec::new()).map(|c| self.is_loud_fn(c.sig, 0)).unwrap_or(false),
+            Some(f) if by != "nil" => self.is_loud(f),
+            _ => self.cx.callee(&strip(&item), "cmp", &Vec::new()).map(|c| self.is_loud_fn(c.sig)).unwrap_or(false),
         };
         let keyed = match args.last().map(|f| self.own_ty(f)) {
             Some(Ty::Fn(_, key)) if by == ":key" => *key,
@@ -5072,23 +5086,23 @@ impl Gen {
     }
 
     // Does evaluating this do anything but compute? What a closure or function calls counts too.
-    fn is_loud(&self, e: &Expr, depth: usize) -> bool {
+    fn is_loud(&self, e: &Expr) -> bool {
         let body = match &e.kind {
             ExprKind::Closure(_, body, _) => &**body,
-            ExprKind::Path(_) => return self.cx.calls.get(&e.id).map(|c| self.is_loud_fn(c.sig, depth)).unwrap_or(true),
+            ExprKind::Path(_) => return self.cx.calls.get(&e.id).map(|c| self.is_loud_fn(c.sig)).unwrap_or(true),
             _ => return true,
         };
-        self.is_loud_body(body, depth)
+        self.is_loud_body(body)
     }
 
-    fn is_loud_body(&self, body: &Expr, depth: usize) -> bool {
+    fn is_loud_body(&self, body: &Expr) -> bool {
         let mut loud = false;
         walk(body, &mut |x| {
             loud = loud || match &x.kind {
                 ExprKind::Assign(_, _, _) => true,
                 ExprKind::Macro(name, _) => name != "format" && name != "vec" && name != "matches",
                 ExprKind::Method(_, m, _, _) => match self.cx.res.get(&x.id) {
-                    Some(r) if self.cx.sigs[r.callee.sig].user => self.is_loud_fn(r.callee.sig, depth),
+                    Some(r) if self.cx.sigs[r.callee.sig].user => self.is_loud_fn(r.callee.sig),
                     Some(r) => {
                         let s = &self.cx.sigs[r.callee.sig];
                         s.self_kind == SelfKind::Mut || ["Cell", "RefCell", "Mutex"].contains(&s.owner.as_str()) || s.owner.starts_with("Atomic")
@@ -5096,7 +5110,7 @@ impl Gen {
                     None => m != "cmp" && m != "partial_cmp",
                 },
                 ExprKind::Call(f, _) => match self.cx.calls.get(&f.id) {
-                    Some(c) if self.cx.sigs[c.sig].user => self.is_loud_fn(c.sig, depth),
+                    Some(c) if self.cx.sigs[c.sig].user => self.is_loud_fn(c.sig),
                     Some(_) => false,
                     None => !matches!(&f.kind, ExprKind::Path(p) if p.canon[p.canon.len() - 1].starts_with(|c: char| c.is_uppercase())),
                 },
@@ -5107,19 +5121,8 @@ impl Gen {
     }
 
     // A function's body is not checked here, so this one goes by the look of it.
-    fn is_loud_fn(&self, sig: usize, depth: usize) -> bool {
-        let quiet = ["cmp", "partial_cmp", "then", "then_with", "reverse", "len", "unwrap", "abs", "clone", "eq", "to_string", "as_str", "max", "min", "is_empty", "unwrap_or"];
-        let mut loud = depth > 3;
-        if let Some(b) = &self.cx.defs[sig].body {
-            walk_block(b, &mut |x| {
-                loud = loud || match &x.kind {
-                    ExprKind::Assign(_, _, _) | ExprKind::Macro(_, _) | ExprKind::Call(_, _) => true,
-                    ExprKind::Method(_, m, _, _) => !quiet.contains(&m.as_str()),
-                    _ => false,
-                };
-            });
-        }
-        loud
+    fn is_loud_fn(&self, sig: usize) -> bool {
+        self.cx.defs[sig].body.as_ref().map(|b| self.audible.hears(b)).unwrap_or(false)
     }
 
     // Are two items of this type that compare as equal the same to anyone who looks?
@@ -5252,6 +5255,7 @@ impl Gen {
                             }
                         }
                         self.check_known(&sig, args, None, e.line);
+                        self.watch_tree(&sig, &out, e.line);
                         if sig.owner == "Rc" && sig.name == "from" && !sig.user && con_name(&self.own_ty(&args[0])) == "Rc" {
                             // Rc<str> to Rc<[u8]>
                             return format!("{}.as_bytes", atom(&self.val(&args[0])));
@@ -5353,6 +5357,7 @@ impl Gen {
         // Ruby will not make a range of things it cannot compare.
         let safe = is_int(&item) || ["char", "str", "String", "()"].contains(&item.as_str()) || lo.is_none() || hi.is_none();
         match (lo, hi) {
+            (Some(a), Some(b)) if !safe && self.loud_order => format!("Rust::Span.new({}, {}, {})", a, b, !incl), // Range.new would compare
             (Some(a), Some(b)) if !safe => format!("Rust.range({}, {}, {})", a, b, !incl),
             (Some(a), Some(b)) => format!("({}{}{})", atom(&a), dots, atom(&b)),
             (Some(a), None) => format!("({}..)", atom(&a)),
@@ -5452,7 +5457,7 @@ impl Gen {
                 let (inside, text) = self.block_arg(a, hollow);
                 in_parens = inside;
                 block = text;
-            } else if is_con(&sig.params[i], "Range") {
+            } else if is_con(&sig.params[i], "Range") && !sig.owner.starts_with("BTree") {
                 if !cuts(&self.ty(a)) {
                     let k = self.val(a);
                     vals.push(k);
@@ -5743,6 +5748,25 @@ impl Gen {
         }
     }
 
+    // How often a tree compares its keys only matters if somebody can tell: runtime/btree.rb.
+    fn watch_tree(&mut self, sig: &Sig, t: &Ty, line: usize) {
+        if sig.user || !["BTreeMap", "BTreeSet"].contains(&sig.owner.as_str()) {
+            return;
+        }
+        self.trees = self.trees || self.loud_order && payload(&strip(t)).first().map(|k| self.has_loud_order(k)).unwrap_or(true);
+        let whole = ["append", "split_off", "union", "intersection", "difference", "symmetric_difference", "is_subset", "is_superset", "is_disjoint"];
+        if self.loud_order && whole.contains(&sig.name.as_str()) {
+            let key = payload(&strip(t)).first().cloned().unwrap_or(unit());
+            if self.has_loud_order(&key) {
+                die(line, &format!("the order of these keys does more than compare, and Verneuil does not know how often `{}` asks for it", sig.name));
+            }
+        }
+    }
+
+    fn has_loud_order(&mut self, t: &Ty) -> bool {
+        self.compares_oddly(t, &mut Vec::new(), &|g, n| g.loud_orders.contains(n))
+    }
+
     fn check_known(&mut self, sig: &Sig, args: &Vec<Expr>, recv: Option<&Ty>, line: usize) {
         if !self.any_drop || sig.user || crate::discards::is_known(sig) {
             return;
@@ -5906,6 +5930,7 @@ impl Gen {
     fn take_call(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, res: &Res, sig: &Sig, r: &str, out: &Ty, wants_ref: bool, rname: &str) -> String {
         let recv_ty = self.cx.full(&res.recv);
         self.check_known(sig, args, Some(&recv_ty), e.line);
+        self.watch_tree(sig, &recv_ty, e.line);
         let tidied = self.tidy(sig, args, &recv_ty);
         let mut tidier = tidied.as_ref().map(|t| format!("{}{}", atom(r), t)).unwrap_or(r.to_string());
         if sig.owner == "Iter" && ["max_by_key", "min_by_key", "is_sorted_by_key"].contains(&name) {
@@ -6388,6 +6413,13 @@ impl Gen {
                     None if self.asks_capacity => if n == "HashMap" { "to_hash_map" } else { "to_hash_set" },
                     None => if n == "HashMap" { "to_h" } else { "to_set" },
                 },
+                "BTreeMap" | "BTreeSet" if self.loud_order && self.has_loud_order(&args[0]) => {
+                    self.trees = true;
+                    let item = if n == "BTreeMap" { tuple(args.clone()) } else { args[0].clone() };
+                    let (size, _) = self.bytes_of(&item);
+                    let name = if n == "BTreeMap" { "to_btree_map_by" } else { "to_btree_set_by" };
+                    return format!("{}({}, {}, {})", name, size, self.cx.is_copy(&item), !self.has_cells(&item));
+                }
                 "BTreeMap" => "to_btree_map",
                 "BTreeSet" => "to_btree_set",
                 "BinaryHeap" => "to_heap",

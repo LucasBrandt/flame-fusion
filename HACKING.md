@@ -38,6 +38,8 @@ Machinery (cells, drop glue, borrow counting, capacity) is emitted only when the
 | `runtime/growth.rb` | Included if a program asks for a capacity: how much room std's collections make. |
 | `runtime/drops.rb` | Included if a library call throws droppable things away: `list.tidy.clear`. |
 | `runtime/orders.rb` | Included if a type compares in ways of its own: a `lt` or `ne`, a `clone_from`, or a PartialOrd that differs from its Ord. |
+| `runtime/btree.rb` | Included if comparing keys of a BTreeMap or BTreeSet can be noticed (`src/loud.rs` decides): keeps the shape of std's tree next to the sorted keys, so the same keys are compared in the same order. |
+| `runtime/iters.rb` | Included if the program prints an iterator with `{:?}`. `is_printable` in codegen lets only those through whose make-up is known down to the source; `iter_name` has std's names. |
 | `runtime/sort.rb` | Included if somebody could tell how std sorts: driftsort, ipnsort and select, step by step. |
 
 Things worth knowing before you start:

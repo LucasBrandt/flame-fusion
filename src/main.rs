@@ -9,6 +9,7 @@ mod infer;
 mod layout;
 mod lexer;
 mod library;
+mod loud;
 mod macros;
 mod memory;
 mod modules;
@@ -32,6 +33,7 @@ const MEMORY: &str = include_str!("../runtime/memory.rb");
 const GROWTH: &str = include_str!("../runtime/growth.rb");
 const DROPS: &str = include_str!("../runtime/drops.rb");
 const ITERS: &str = include_str!("../runtime/iters.rb");
+const TREES: &str = include_str!("../runtime/btree.rb");
 const SORT: &str = include_str!("../runtime/sort.rb");
 const ORDERS: &str = include_str!("../runtime/orders.rb");
 const STD: &str = include_str!("std.rsi");
@@ -146,6 +148,7 @@ fn main() {
     let mut edition = 2021;
     let mut cfgs = Vec::new();
     let mut grows = false;
+    let mut trees = false;
     let mut shows = false;
     let mut sorts = false;
     let mut orders = false;
@@ -217,8 +220,9 @@ fn main() {
             }
         }
         shows = placed.contains("iterators");
+        trees = gen.trees && gen.loud_order;
         grows = gen.asks_capacity;
-        sorts = gen.sorts || gen.orders_differ();
+        sorts = trees || gen.sorts || gen.orders_differ();
         orders = gen.orders_differ();
         tidies = gen.tidies;
         if low || !gen.wants_low {
@@ -246,6 +250,9 @@ fn main() {
     }
     if orders {
         head = if bare { format!("{}\nrequire \"orders\"", head) } else { format!("{}\n\n{}", head, ORDERS.trim_end()) };
+    }
+    if trees {
+        head = if bare { format!("{}\nrequire \"btree\"", head) } else { format!("{}\n\n{}", head, TREES.trim_end()) };
     }
     if grows {
         head = if bare { format!("{}\nrequire \"growth\"", head) } else { format!("{}\n\n{}", head, unframed(GROWTH)) };

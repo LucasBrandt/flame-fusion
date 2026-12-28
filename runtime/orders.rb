@@ -47,6 +47,7 @@ module Rust
     end
 
     def lt?(a, b) = ordered?(a, :<, b)
+    def gt?(a, b) = ordered?(a, :>, b)
     def le?(a, b) = ordered?(a, :<=, b)
     def ge?(a, b) = ordered?(a, :>=, b)
     def max(a, b) = lt?(b, a) ? a : b

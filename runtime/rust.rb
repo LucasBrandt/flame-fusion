@@ -5385,6 +5385,7 @@ module Rust
     def orders_differ? = false
     def order(a, b) = a <=> b
     def lt?(a, b) = (c = a <=> b) ? c < 0 : false
+    def gt?(a, b) = (c = a <=> b) ? c > 0 : false
     def le?(a, b) = (c = a <=> b) ? c <= 0 : false
     def ge?(a, b) = (c = a <=> b) ? c >= 0 : false
     def deref(x) = x.is_a?(Cellular) ? x.v : x

@@ -1,0 +1,4 @@
+use std::collections::*; use std::cmp::Ordering;
+#[derive(Debug, Clone, PartialEq, Eq)] struct Name(String); impl Name { fn key(&self) -> (usize, &str) { (self.0.len(), helper(&self.0)) } } fn helper(s: &str) -> &str { s.trim() }
+impl Ord for Name { fn cmp(&self, o: &Self) -> Ordering { let (a, b) = (self.key(), o.key()); if a.0 != b.0 { return a.0.cmp(&b.0); } a.1.cmp(b.1) } } impl PartialOrd for Name { fn partial_cmp(&self, o: &Self) -> Option<Ordering> { Some(self.cmp(o)) } }
+fn main() { let n = |s: &str| Name(s.to_string()); let a: BTreeSet<Name> = ["b", "aa", "c"].map(n).into(); let b: BTreeSet<Name> = ["c", "dd"].map(n).into(); println!("{:?}", a.union(&b).collect::<Vec<_>>()); println!("{:?}", a.intersection(&b).count()); let mut m = a.clone(); let mut c = b.clone(); m.append(&mut c); println!("{:?} {:?}", m.split_off(&n("dd")), m); }
