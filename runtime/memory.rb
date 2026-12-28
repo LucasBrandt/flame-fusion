@@ -426,7 +426,20 @@ module Rust
       def sized? = true
       def in_place? = false
       def same?(_) = false
-      def sub(v, i) = i < 0 ? raise(Unsupported, "pointer before the start of its buffer") : Element.new(v, i)
+      # Where in the buffer an item is. A VecDeque may start anywhere, and goes on at the front.
+      def self.place(list, i, bytes, back = false)
+        return i unless list.respond_to?(:heads)
+        k = bytes <= 1 ? 0 : (bytes <= 1024 ? 1 : 2)
+        head, cap = list.heads[k], list.caps[k]
+        head == 0 ? i : (back ? i - head : i + head) % cap
+      end
+
+      def sub(v, i)
+        i = Buffer.place(v, i, @item.size, true)
+        element(v, i)
+      end
+
+      def element(v, i) = i < 0 ? raise(Unsupported, "pointer before the start of its buffer") : Element.new(v, i)
       def inside(cell, off, size)
         return if @item.size == 0
         i, rest = off.divmod(@item.size)
@@ -789,7 +802,7 @@ module Rust
       when Ptr then x.cast(type)
       when Mem::Element, IndexRef
         obj, key = x.instance_variable_get(:@obj), x.instance_variable_get(:@key)
-        return new(Mem.buffer(obj, type), key * type.size, type) if obj.is_a?(Array) && !obj.is_a?(Tuple)
+        return new(Mem.buffer(obj, type), Mem::Buffer.place(obj, key, type.size) * type.size, type) if obj.is_a?(Array) && !obj.is_a?(Tuple)
         new(Mem.of(obj, :"@mem_#{key.hash.abs}") { Mem.new(nil, type.align, obj).tap { |m| m.slots[0] = [type, x] } }, 0, type)
       when FieldRef
         obj, ivar = x.instance_variable_get(:@obj), x.instance_variable_get(:@ivar)
@@ -817,13 +830,10 @@ module Rust
     def self.list(x, type, at, size)
       item = type.item
       return new(Mem.string(x), at, type, size) if x.is_a?(::String)
-      new(Mem.buffer(x, item), at * item.size, type, size)
+      new(Mem.buffer(x, item), Mem::Buffer.place(x, at, item.size) * item.size, type, size)
     end
 
-    # The halves of a VecDeque that goes around the end of its buffer are not where their indices say.
     def self.items(x, type)
-      list = x.is_a?(Slice) && x.window[0]
-      raise Unsupported, "Verneuil does not know the addresses in a VecDeque that wraps around" if list && x.window[1] > 0 && list.respond_to?(:heads) && list.heads.any? { |n| n > 0 }
       x.is_a?(::String) ? new(Mem.string(x), 0, type) : x.is_a?(Slice) ? of(x, T.slice("", type)).cast(type) : new(Mem.buffer(x, type), 0, type)
     end
 
@@ -868,7 +878,7 @@ module Rust
         list = cell.v
         return list if @at == 0 && @extra == (list.is_a?(::String) ? list.bytesize : list.size) && @type.str? == list.is_a?(::String)
         return list.byteslice(@at, @extra).force_encoding("UTF-8") if @type.str? && list.is_a?(::String)
-        return Slice.new(list, item.size == 0 ? 0 : @at / item.size, @extra) if list.is_a?(Array) && !@type.str? && (item.size == 0 || @at % item.size == 0) && item.size > 0
+        return Slice.new(list, item.size == 0 ? 0 : Mem::Buffer.place(list, @at / item.size, item.size, true), @extra) if list.is_a?(Array) && !@type.str? && (item.size == 0 || @at % item.size == 0) && item.size > 0
       end
       return (0...@extra).map { |i| (self.cast(T::U8) + i).v }.pack("C*").force_encoding("UTF-8") if @type.str?
       Slice.new(cast(item), 0, @extra)

@@ -2950,6 +2950,7 @@ impl Cx {
                 Some(c) => self.sigs[c.sig].never,
                 None => false,
             },
+            ExprKind::Method(_, _, _, _) => self.res.get(&e.id).map(|r| self.sigs[r.callee.sig].never).unwrap_or(false),
             ExprKind::Block(b) => self.diverges(b),
             ExprKind::If(_, a, Some(b)) => self.diverges(a) && self.expr_diverges(b),
             ExprKind::Match(_, arms) => !arms.is_empty() && arms.iter().all(|a| self.expr_diverges(&a.body)),

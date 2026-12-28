@@ -819,24 +819,30 @@ impl Gen {
 
     // Has no value, by the look of it, though in Ruby it will have one.
     fn is_hollow(&self, e: &Expr) -> bool {
+        if self.cx.expr_diverges(e) || self.own_ty(e) != unit() {
+            return false;
+        }
         match &e.kind {
             ExprKind::Assign(_, _, _) | ExprKind::While(_, _, _) | ExprKind::For(_, _, _, _) => true,
-            ExprKind::Loop(_, b) | ExprKind::Labeled(_, b) if !b.stmts.is_empty() || b.tail.is_some() => {
+            ExprKind::Loop(_, b) | ExprKind::Labeled(_, b) => {
                 let mut gives = b.tail.is_some() && matches!(&e.kind, ExprKind::Labeled(_, _));
                 walk_block(b, &mut |x| gives = gives || matches!(&x.kind, ExprKind::Break(_, Some(_))));
                 !gives
             }
-            ExprKind::Block(b) => match &b.tail {
-                Some(x) => self.is_hollow(x),
-                None => self.own_ty(e) == unit() && !b.stmts.is_empty(),
+            ExprKind::Block(b) => self.is_hollow_block(b),
+            ExprKind::If(_, b, els) => match els {
+                None => true,
+                Some(y) => self.is_hollow_block(b) || self.is_hollow(y),
             },
-            ExprKind::If(_, b, els) => match (&b.tail, els) {
-                (_, None) => true,
-                (None, Some(_)) => self.own_ty(e) == unit(),
-                (Some(x), Some(y)) => self.is_hollow(x) || self.is_hollow(y),
-            },
-            ExprKind::Match(_, arms) => self.own_ty(e) == unit() && arms.iter().any(|a| self.is_hollow(&a.body)),
+            ExprKind::Match(_, arms) => arms.iter().any(|a| self.is_hollow(&a.body)),
             _ => false,
+        }
+    }
+
+    fn is_hollow_block(&self, b: &Block) -> bool {
+        match &b.tail {
+            Some(x) => self.is_hollow(x),
+            None => !b.stmts.is_empty() && !self.cx.diverges(b),
         }
     }
 
