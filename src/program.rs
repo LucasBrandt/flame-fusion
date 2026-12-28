@@ -834,14 +834,14 @@ impl Gen {
     // Fills in the numbered references. `me` is the instance the text belongs to, whose own name
     // is irrelevant when comparing versions.
     pub fn resolve(&self, text: &str, me: usize) -> String {
-        if !text.contains('\u{1}') && !text.contains('\u{3}') && !text.contains('\u{5}') {
+        if !text.contains(['\u{1}', '\u{3}', '\u{5}']) {
             return text.to_string();
         }
         let mut out = String::new();
         let mut i = 0;
         while i < text.len() {
             let rest = &text[i..];
-            let next = rest.find(|c| c == '\u{1}' || c == '\u{3}' || c == '\u{5}');
+            let next = rest.find(['\u{1}', '\u{3}', '\u{5}']);
             let at = match next {
                 Some(k) => i + k,
                 None => {
@@ -1196,7 +1196,7 @@ impl Gen {
             };
             parts.push(indent(&unhide(&inc.join("\n"), &hidden)));
         }
-        let mine: Vec<usize> = (0..self.instances.len()).filter(|i| self.instances[*i].home == name && shared.get(i) != Some(&true)).collect();
+        let mine: Vec<usize> = (0..self.instances.len()).filter(|i| shared.get(i) != Some(&true) && self.instances[*i].home == name).collect();
         let mut versions: Vec<String> = Vec::new();
         for i in &mine {
             let a = &self.instances[*i].self_args;

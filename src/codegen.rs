@@ -1327,8 +1327,10 @@ impl Gen {
 
     pub fn name_of(&self, name: &str) -> Option<String> {
         for s in self.scopes.iter().rev() {
-            if let Some(n) = s.names.iter().rev().find(|n| n.rust == name) {
-                return Some(n.ruby.clone());
+            for n in s.names.iter().rev() {
+                if n.rust == name {
+                    return Some(n.ruby.clone());
+                }
             }
         }
         let at = name.rfind('#')?;

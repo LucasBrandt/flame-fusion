@@ -84,6 +84,8 @@ module Rust
 
   # ---- user-defined types ----
 
+  IVARS = Hash.new { |all, name| all[name] = name.is_a?(::Integer) ? :"@_#{name}" : :"@#{name}" }
+
   module Value
     include Parted
     include Comparable
@@ -139,7 +141,7 @@ module Rust
 
     def source = None
 
-    def ref_at(name) = FieldRef.new(self, name.is_a?(::Integer) ? :"@_#{name}" : :"@#{name}")
+    def ref_at(name) = FieldRef.new(self, IVARS[name])
 
     # #[derive(Debug)], unless the type has its own.
     def fmt_debug(f)
@@ -5508,7 +5510,6 @@ module Rust
       out
     end
 
-    IVARS = Hash.new { |all, name| all[name] = :"@#{name}" }
     def with(base, changes) = base.dup.tap { |b| changes.each { |k, v| b.instance_variable_set(IVARS[k], v) } }
     def div(a, b) = a.is_a?(::Integer) ? a.tdiv(b) : a / b
 
@@ -6773,8 +6774,19 @@ class String
   def split_once(p) = split_around(search(p).front)
   def rsplit_once(p) = split_around(search(p).back)
 
-  def match_indices(p) = hits(p) { |a, b| Tuple[a, byteslice(a...b)] }
-  def matches(p) = hits(p) { |a, b| byteslice(a...b) }
+  def match_indices(p)
+    n = needle(p)
+    return hits(p) { |a, b| Tuple[a, byteslice(a...b)] } if n.nil? || n == ""
+    list = []
+    at = 0
+    while (i = byteindex(n, at))
+      list << Tuple[i, m = n.is_a?(String) ? n.dup : $~[0]]
+      at = i + m.bytesize
+    end
+    Rust::Pieces.new(list)
+  end
+
+  def matches(p) = (n = needle(p)) && n != "" ? Rust::Pieces.new(scan(n)) : hits(p) { |a, b| byteslice(a...b) }
   def rmatch_indices(p) = match_indices(p).rev
   def rmatches(p) = matches(p).rev
 
@@ -6790,9 +6802,9 @@ class String
     out.chars_iter
   end
 
-  def starts_with(p) = p.is_a?(String) ? start_with?(p) : !empty? && char_test(p).(self[0].to_sym)
-  def ends_with(p) = p.is_a?(String) ? end_with?(p) : !empty? && char_test(p).(self[-1].to_sym)
-  def contains(p) = p.is_a?(String) ? include?(p) : !search(p).front.nil?
+  def starts_with(p) = p.is_a?(String) ? start_with?(p) : p.is_a?(Symbol) ? start_with?(p.name) : !empty? && char_test(p).(self[0].to_sym)
+  def ends_with(p) = p.is_a?(String) ? end_with?(p) : p.is_a?(Symbol) ? end_with?(p.name) : !empty? && char_test(p).(self[-1].to_sym)
+  def contains(p) = p.is_a?(Proc) ? !search(p).front.nil? : (n = needle(p)).is_a?(String) ? include?(n) : match?(n)
   def find_pat(p) = (i = p.is_a?(Proc) ? search(p).front&.first : byteindex(needle(p))) ? Some[i] : None
   def rfind_pat(p) = (i = p.is_a?(Proc) ? search(p).back&.first : byterindex(needle(p))) ? Some[i] : None
 

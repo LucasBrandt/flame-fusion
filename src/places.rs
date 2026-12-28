@@ -166,18 +166,33 @@ pub fn plain(s: &str) -> String {
 
 // Puts the marker before every call that has none yet.
 fn mark_calls(s: &str, site: &str) -> String {
-    let t: Vec<char> = s.chars().collect();
     let mut out = String::new();
     // `foo(x)`
-    if !t.is_empty() && (t[0] == '\u{1}' || t[0].is_alphabetic()) {
+    if s.starts_with(|c: char| c == '\u{1}' || c.is_alphabetic()) {
         out.push_str(site);
     }
-    for i in 0..t.len() {
-        if call_at(&t, i) && (i == 0 || t[i - 1] < FIRST_MARK) {
+    let mut from = 0;
+    for (k, hit) in s.match_indices(['.', '[', '/', '%']) {
+        let mut before = s[..k].chars();
+        let mut last = before.next_back().unwrap_or(' ');
+        let mut at = k;
+        let starts = match hit {
+            "." => last != '.' && last != ' ' && s[k + 1..].starts_with(|c: char| c.is_ascii_lowercase() || c == '$' || c == '\u{1}'),
+            "[" => last.is_alphanumeric() || [')', ']', '}', '_'].contains(&last),
+            _ if last == ' ' && k > 0 && s[k + 1..].starts_with(' ') => {
+                last = before.next_back().unwrap_or(' ');
+                at = k - 1;
+                true
+            }
+            _ => false,
+        };
+        if starts && last < FIRST_MARK {
+            out.push_str(&s[from..at]);
             out.push_str(site);
+            from = at;
         }
-        out.push(t[i]);
     }
+    out.push_str(&s[from..]);
     out
 }
 

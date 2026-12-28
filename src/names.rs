@@ -1,5 +1,6 @@
 // Turning Rust names into Ruby names, and other small text helpers.
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 pub fn indent(s: &str) -> String {
@@ -39,6 +40,9 @@ pub fn jump_value(s: String) -> String {
 
 // Parenthesise unless the text is already a single operand.
 pub fn atom(s: &str) -> String {
+    if !s.contains([' ', '\n']) {
+        return if s.starts_with(['-', '!', '~', '+']) { format!("({})", s) } else { s.to_string() };
+    }
     let mut depth = 0;
     let mut quoted = false;
     let mut escaped = false;
@@ -73,7 +77,23 @@ pub fn atom(s: &str) -> String {
     s.to_string()
 }
 
+// Bytes that need no escaping.
+const PLAIN: [bool; 256] = plain_bytes();
+
+const fn plain_bytes() -> [bool; 256] {
+    let mut out = [false; 256];
+    let mut b = 32;
+    while b < 127 {
+        out[b] = b != b'"' as usize && b != b'#' as usize && b != b'\\' as usize;
+        b += 1;
+    }
+    out
+}
+
 pub fn escape(s: &str) -> String {
+    if s.bytes().all(|b| PLAIN[b as usize]) {
+        return s.to_string();
+    }
     let mut out = String::new();
     let chars: Vec<char> = s.chars().collect();
     for (i, c) in chars.iter().enumerate() {
@@ -363,6 +383,16 @@ fn capitalize(s: &str) -> String {
 
 // Rust type names that would clobber a Ruby class get a trailing underscore.
 pub fn type_name(canon: &str) -> String {
+    thread_local!(static KNOWN: RefCell<HashMap<String, String>> = RefCell::new(HashMap::new()));
+    if let Some(name) = KNOWN.with_borrow(|k| k.get(canon).cloned()) {
+        return name;
+    }
+    let name = new_type_name(canon);
+    KNOWN.with_borrow_mut(|k| k.insert(canon.to_string(), name.clone()));
+    name
+}
+
+fn new_type_name(canon: &str) -> String {
     if canon.starts_with("std::") {
         return format!("Std::{}", type_name(&canon[5..]).trim_end_matches('_'));
     }
