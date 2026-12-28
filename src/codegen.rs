@@ -562,6 +562,30 @@ impl Gen {
         }
     }
 
+    // Can it change behind a shared reference, without a heap block in between?
+    fn shifts(&self, t: &Ty, seen: &mut Vec<String>) -> bool {
+        match t {
+            Ty::Con(n, args) => {
+                if ["Cell", "RefCell", "Mutex", "RwLock", "OnceCell", "OnceLock", "UnsafeCell", "Once"].contains(&n.as_str()) || n.starts_with("Atomic") {
+                    return true;
+                }
+                if n == "Rc" || n == "Vec" || n == "LocalKey" || seen.contains(n) {
+                    return false;
+                }
+                if args.iter().any(|a| self.shifts(a, seen)) {
+                    return true;
+                }
+                seen.push(n.clone());
+                match (self.cx.structs.get(n), self.cx.enums.get(n)) {
+                    (Some(s), _) => s.fields.iter().any(|f| self.shifts(&f.ty, seen)),
+                    (_, Some(e)) => e.variants.iter().any(|v| v.fields.iter().any(|f| self.shifts(&f.ty, seen))),
+                    _ => false,
+                }
+            }
+            _ => false,
+        }
+    }
+
     // Copy types that are mutable objects in Ruby, so an implicit copy has to be a real one.
     fn is_copy_object(&self, t: &Ty) -> bool {
         match &peel(t) {
@@ -2356,7 +2380,7 @@ impl Gen {
             }
         }
         let t = self.ty(shown);
-        self.repeatable(shown) && self.has_cell(&t, &mut Vec::new())
+        self.repeatable(shown) && self.shifts(&t, &mut Vec::new())
     }
 
     fn has_cell(&mut self, t: &Ty, seen: &mut Vec<String>) -> bool {
@@ -3251,7 +3275,11 @@ impl Gen {
                 };
             }
         }
-        self.path_const(e, p)
+        let name = self.path_const(e, p);
+        // Every mention of a `const` is a new value, which shows if it can change in place.
+        let fixed = self.is_static(p);
+        let t = self.cx.full(&self.cx.types[e.id]);
+        if !fixed && self.shifts(&t, &mut Vec::new()) { format!("{}.deep_dup", name) } else { name }
     }
 
     // A template that makes one of std's own types needs its class to be there.

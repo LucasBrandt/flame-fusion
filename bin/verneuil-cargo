@@ -857,7 +857,7 @@ class Plan
 
   def script_env(p, dir)
     env = package_env(p).transform_values(&:to_s)
-    env.merge!("OUT_DIR" => File.join(dir, "out"), "TARGET" => Cfg.triple, "HOST" => Cfg.triple, "PROFILE" => "debug", "OPT_LEVEL" => "0", "DEBUG" => "true", "NUM_JOBS" => "1")
+    env.merge!("OUT_DIR" => File.join(dir, "out"), "TARGET" => Cfg.triple, "HOST" => Cfg.triple, "PROFILE" => "debug", "OPT_LEVEL" => "0", "DEBUG" => "true", "NUM_JOBS" => "1", "RUSTC" => File.join(__dir__, "verneuil-rustc"))
     @features.on[p.id].each_key { |f| env["CARGO_FEATURE_#{f.upcase.tr("-", "_")}"] = "1" }
     Cfg.host.each do |c|
       key, value = c.split("=", 2)

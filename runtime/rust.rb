@@ -3119,6 +3119,7 @@ module Rust
 
   class Atomic < Cell
     def initialize(v, type) = (@v, @type, @m = v, type, ::Thread::Mutex.new)
+    def deep_dup = self.class.new(@v, @type)
     def load(_) = @v
     def store(x, _) = (@m.synchronize { @v = x }; nil)
     def swap(x, _) = step { x }

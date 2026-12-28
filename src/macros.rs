@@ -353,7 +353,19 @@ impl Parser {
                     k = group_end(&self.toks, k + 1);
                 }
                 let (_, k) = visibility(&self.toks, k);
-                return item_at(&self.toks, k).map(|it| it.end);
+                if let Some(it) = item_at(&self.toks, k) {
+                    return Some(it.end);
+                }
+                // A macro call is an item too.
+                let mut i = k;
+                while self.toks[i].kind == T::Ident || is(&self.toks[i], "::") {
+                    i += 1;
+                }
+                if i == k || !is(&self.toks[i], "!") {
+                    return None;
+                }
+                let end = group_end(&self.toks, i + 1);
+                return Some(if is(&self.toks[end], ";") { end + 1 } else { end });
             }
             "meta" => {
                 let mut k = at;

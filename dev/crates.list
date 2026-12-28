@@ -1,6 +1,6 @@
 # name version [flags for cargo test]. Popular, few dependencies, no procedural macros.
 fnv 1.0.7
-hex 0.4.3 --no-default-features --features alloc
+hex 0.4.3
 either 1.13.0
 semver 1.0.23
 itoa 1.0.14
@@ -9,7 +9,6 @@ bitflags 2.6.0
 oorandom 11.1.4
 strsim 0.11.1
 heck 0.5.0
-percent-encoding 2.3.1
 unicode-width 0.2.0
 textwrap 0.16.1 --no-default-features
 arrayvec 0.7.6
@@ -17,7 +16,7 @@ smallvec 1.13.2
 scopeguard 1.2.0
 humantime 2.1.0
 base64 0.22.1
-regex-lite 0.1.6
+regex-lite 0.1.6 --lib
 fixedbitset 0.5.7
 adler2 2.0.0
 shlex 1.3.0

@@ -36,6 +36,7 @@ pub struct Modules {
     pub list: Vec<Module>,
     pub variants: HashMap<String, Vec<String>>,
     pub taken: HashSet<String>,
+    pub types: HashSet<String>, // full names of structs, enums and unions
     pub std: HashSet<String>,
     pub crates: Vec<Crate>,
     pub krate: usize, // the one being read
@@ -259,6 +260,12 @@ impl Modules {
                     continue;
                 }
             }
+            if start && is(toks, i, "thread_local") && is(toks, i + 1, "!") {
+                let end = group_end(toks, i + 2);
+                found += self.scan(toks, i + 3, end - 1, m);
+                i = end;
+                continue;
+            }
             if toks[i].kind == T::Punct && opens(&toks[i].text) {
                 let brace = is(toks, i, "{");
                 i = group_end(toks, i);
@@ -287,6 +294,9 @@ impl Modules {
                 }
                 let canon = self.define(m, &name);
                 self.list[m].vis.insert(name, vis);
+                if ["struct", "enum", "union"].contains(&it.kind.as_str()) {
+                    self.types.insert(canon.clone());
+                }
                 if it.kind == "enum" {
                     self.scan_variants(toks, at, it.end, &canon);
                 }
@@ -425,6 +435,10 @@ impl Modules {
             Some(r) => r,
             None => segs.clone(),
         }
+    }
+
+    pub fn is_type(&self, name: &str) -> bool {
+        self.types.contains(name)
     }
 
     pub fn known(&self, m: usize, segs: &Vec<String>) -> Option<Vec<String>> {

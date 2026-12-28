@@ -1,4 +1,4 @@
-# 2914 of 3270 pass, 334 rejected, 22 wrong
+# 2916 of 3270 pass, 332 rejected, 22 wrong
 alloc/src/boxed.rs:522 reject: error: cannot find `Box::new_in`, or Verneuil has not learned it yet
 alloc/src/boxed.rs:755 reject: error: cannot find `Box::take`, or Verneuil has not learned it yet
 alloc/src/boxed.rs:788 reject: error: cannot find `Box::map`, or Verneuil has not learned it yet
@@ -23,12 +23,12 @@ alloc/src/collections/binary_heap/mod.rs:1354 reject: error: no method `as_slice
 alloc/src/collections/binary_heap/mod.rs:1406 wrong: stdout differs
 alloc/src/collections/binary_heap/mod.rs:1983 reject: error: no conversion from `Array<i32, 4>` to `BinaryHeap<i32>`
 alloc/src/collections/binary_heap/mod.rs:2028 wrong: stdout differs
-alloc/src/collections/btree/map.rs:1620 reject: COMPILER PANIC thread 'main' (22843276) panicked at src/codegen.rs:3937:37:
+alloc/src/collections/btree/map.rs:1620 reject: COMPILER PANIC thread 'main' (22941164) panicked at src/codegen.rs:3968:37:
  index out of bounds: the len is 1 but the index is 1
 alloc/src/collections/btree/map/entry.rs:327 reject: error: no method `insert_entry` on `Entry<&str, String>`, or Verneuil has not learned it yet
 alloc/src/collections/btree/map/entry.rs:435 reject: error: no method `insert_entry` on `VacantEntry<&str, u32>`, or Verneuil has not learned it yet
 alloc/src/collections/btree/set.rs:918 reject: error: no method `replace` on `BTreeSet<Vec<i32>>`, or Verneuil has not learned it yet
-alloc/src/collections/btree/set.rs:1206 reject: COMPILER PANIC thread 'main' (22844175) panicked at src/codegen.rs:3681:33:
+alloc/src/collections/btree/set.rs:1206 reject: COMPILER PANIC thread 'main' (22941865) panicked at src/codegen.rs:3712:33:
  index out of bounds: the len is 1 but the index is 1
 alloc/src/collections/btree/set.rs:1499 reject: error: no conversion from `Array<i32, 4>` to `BTreeSet<i32>`
 alloc/src/collections/linked_list.rs:36 reject: error: cannot find `LinkedList::from`, or Verneuil has not learned it yet
@@ -124,9 +124,9 @@ core/src/alloc/mod.rs:62 reject: error: no method `deallocate` on `System`, or V
 core/src/alloc/mod.rs:515 reject: error: a global allocator would have to see every allocation, but Ruby makes them its own way
 core/src/any.rs:27 reject: error: no method `type_id` on `&dyn Any`, or Verneuil has not learned it yet
 core/src/any.rs:127 reject: error: cannot find `TypeId::of`, or Verneuil has not learned it yet
-core/src/any.rs:245 wrong: exit 1: /core_any.rs_245.rb:4845:in 'Object#modify_if_u32': undefined method 'v=' for an instance of Integer (NoMethodError) | from /core_an
-core/src/any.rs:388 wrong: exit 1: /core_any.rs_388.rb:4845:in 'Object#modify_if_u32': undefined method 'v=' for an instance of Integer (NoMethodError) | from /core_an
-core/src/any.rs:522 wrong: exit 1: /core_any.rs_522.rb:4845:in 'Object#modify_if_u32': undefined method 'v=' for an instance of Integer (NoMethodError) | from /core_an
+core/src/any.rs:245 wrong: exit 1: /core_any.rs_245.rb:4847:in 'Object#modify_if_u32': undefined method 'v=' for an instance of Integer (NoMethodError) | from /core_an
+core/src/any.rs:388 wrong: exit 1: /core_any.rs_388.rb:4847:in 'Object#modify_if_u32': undefined method 'v=' for an instance of Integer (NoMethodError) | from /core_an
+core/src/any.rs:522 wrong: exit 1: /core_any.rs_522.rb:4847:in 'Object#modify_if_u32': undefined method 'v=' for an instance of Integer (NoMethodError) | from /core_an
 core/src/any.rs:672 reject: error: cannot find `TypeId::of`, or Verneuil has not learned it yet
 core/src/any.rs:755 reject: error: cannot find `TypeId::of`, or Verneuil has not learned it yet
 core/src/any.rs:897 wrong: exit 101: thread 'main' panicked: | assertion `left == right` failed | left: "any" | right: "core::option::Option<alloc::string::String>"
@@ -169,7 +169,6 @@ core/src/hint.rs:726 reject: error: cannot find `cold_path`, or Verneuil has not
 core/src/hint.rs:751 reject: error: cannot find `cold_path`, or Verneuil has not learned it yet
 core/src/hint.rs:814 reject: error: no method `hash_one` on `&RandomState`, or Verneuil has not learned it yet
 core/src/io/io_slice.rs:109 reject: error: cannot find `IoSliceMut::advance_slices`, or Verneuil has not learned it yet
-core/src/macros/mod.rs:464 reject: error: cannot find `From::from`, or Verneuil has not learned it yet
 core/src/macros/mod.rs:1254 wrong: stdout differs
 core/src/mem/drop_guard.rs:12 reject: error: cannot find `DropGuard::new`, or Verneuil has not learned it yet
 core/src/mem/drop_guard.rs:49 reject: error: cannot find `DropGuard::new`, or Verneuil has not learned it yet
@@ -338,21 +337,20 @@ std/src/thread/builder.rs:230 reject: error: no method `spawn_unchecked` on `Bui
 std/src/thread/functions.rs:478 reject: error: cannot find `thread::park`, or Verneuil has not learned it yet
 std/src/thread/functions.rs:686 reject: error: no method `get` on `usize`, or Verneuil has not learned it yet
 std/src/thread/join_handle.rs:83 reject: error: no method `thread` on `JoinHandle<()>`, or Verneuil has not learned it yet
-std/src/thread/local.rs:58 reject: error: macro `thread_local!` is not supported
-std/src/thread/local.rs:313 reject: error: macro `thread_local!` is not supported
-std/src/thread/local.rs:337 reject: error: macro `thread_local!` is not supported
-std/src/thread/local.rs:419 reject: error: macro `thread_local!` is not supported
-std/src/thread/local.rs:453 reject: error: macro `thread_local!` is not supported
-std/src/thread/local.rs:516 reject: error: macro `thread_local!` is not supported
-std/src/thread/local.rs:553 reject: error: macro `thread_local!` is not supported
-std/src/thread/local.rs:582 reject: error: macro `thread_local!` is not supported
-std/src/thread/local.rs:612 reject: error: macro `thread_local!` is not supported
-std/src/thread/local.rs:640 reject: error: macro `thread_local!` is not supported
-std/src/thread/local.rs:674 reject: error: macro `thread_local!` is not supported
-std/src/thread/local.rs:705 reject: error: macro `thread_local!` is not supported
-std/src/thread/local.rs:739 reject: error: macro `thread_local!` is not supported
-std/src/thread/local.rs:778 reject: error: macro `thread_local!` is not supported
-std/src/thread/local.rs:812 reject: error: macro `thread_local!` is not supported
+std/src/thread/local.rs:58 reject: error: no method `get` on `LocalKey<Cell<u32>>`, or Verneuil has not learned it yet
+std/src/thread/local.rs:313 reject: error: no method `get` on `LocalKey<Cell<u32>>`, or Verneuil has not learned it yet
+std/src/thread/local.rs:337 reject: error: no method `with_borrow` on `LocalKey<RefCell<Vec<u32>>>`, or Verneuil has not learned it yet
+std/src/thread/local.rs:453 reject: error: no method `try_with` on `LocalKey<String>`, or Verneuil has not learned it yet
+std/src/thread/local.rs:516 reject: error: no method `set` on `LocalKey<Cell<i32>>`, or Verneuil has not learned it yet
+std/src/thread/local.rs:553 reject: error: no method `get` on `LocalKey<Cell<i32>>`, or Verneuil has not learned it yet
+std/src/thread/local.rs:582 reject: error: no method `take` on `LocalKey<Cell<Option<i32>>>`, or Verneuil has not learned it yet
+std/src/thread/local.rs:612 reject: error: no method `replace` on `LocalKey<Cell<i32>>`, or Verneuil has not learned it yet
+std/src/thread/local.rs:640 reject: error: no method `update` on `LocalKey<Cell<i32>>`, or Verneuil has not learned it yet
+std/src/thread/local.rs:674 reject: error: no method `with_borrow` on `LocalKey<RefCell<Vec<i32>>>`, or Verneuil has not learned it yet
+std/src/thread/local.rs:705 reject: error: no method `with_borrow_mut` on `LocalKey<RefCell<Vec<i32>>>`, or Verneuil has not learned it yet
+std/src/thread/local.rs:739 reject: error: no method `set` on `LocalKey<RefCell<Vec<i32>>>`, or Verneuil has not learned it yet
+std/src/thread/local.rs:778 reject: error: no method `with_borrow_mut` on `LocalKey<RefCell<Vec<i32>>>`, or Verneuil has not learned it yet
+std/src/thread/local.rs:812 reject: error: no method `replace` on `LocalKey<RefCell<Vec<i32>>>`, or Verneuil has not learned it yet
 std/src/thread/scoped.rs:222 reject: error: no method `spawn_scoped` on `Builder`, or Verneuil has not learned it yet
 std/src/thread/scoped.rs:277 reject: error: no method `thread` on `JoinHandle<()>`, or Verneuil has not learned it yet
 std/src/thread/scoped.rs:311 wrong: exit 101: thread '<unnamed>' panicked: | oh no | thread 'main' panicked: | a scoped thread panicked

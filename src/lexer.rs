@@ -1,4 +1,5 @@
 use crate::ast::die;
+use crate::modules::group_end;
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum T {
@@ -54,7 +55,35 @@ pub fn lex(src: &str, krate: usize, line: usize) -> Vec<Tok> {
         }
     }
     lx.run();
-    lx.toks
+    without_docs(lx.toks)
+}
+
+// Only macros can tell a doc comment from no comment, so it stays only in what a macro is given.
+fn without_docs(toks: Vec<Tok>) -> Vec<Tok> {
+    let mut out: Vec<Tok> = Vec::new();
+    let mut i = 0;
+    let mut macro_end = 0;
+    while i < toks.len() {
+        let t = &toks[i];
+        if t.suffix == "///" && t.kind == T::Punct && i >= macro_end {
+            i = group_end(&toks, if toks[i + 1].text == "!" { i + 2 } else { i + 1 });
+            continue;
+        }
+        let bang = t.kind == T::Punct && t.text == "!" && i > 0 && toks[i - 1].kind == T::Ident && i >= macro_end;
+        if bang && i + 2 < toks.len() {
+            let open = if toks[i + 1].kind == T::Ident { i + 2 } else { i + 1 };
+            if toks[open].kind == T::Punct && ["(", "[", "{"].contains(&toks[open].text.as_str()) {
+                macro_end = group_end(&toks, open);
+            }
+        }
+        out.push(t.clone());
+        if t.suffix == "///" {
+            let last = out.len() - 1;
+            out[last].suffix = String::new();
+        }
+        i += 1;
+    }
+    out
 }
 
 impl Lexer {
@@ -98,6 +127,8 @@ impl Lexer {
             self.pos += 1;
         } else if c.is_whitespace() {
             self.pos += 1;
+        } else if self.at_doc() {
+            self.doc();
         } else if c == '/' && self.peek(1) == '/' {
             while self.pos < self.src.len() && self.peek(0) != '\n' {
                 self.pos += 1;
@@ -147,6 +178,48 @@ impl Lexer {
         } else {
             self.punct();
         }
+    }
+
+    // `///`, `//!`, `/**` and `/*!`, but not `////`, `/***` or `/**/`.
+    fn at_doc(&self) -> bool {
+        if self.peek(0) != '/' {
+            return false;
+        }
+        let (a, b, c) = (self.peek(1), self.peek(2), self.peek(3));
+        (a == '/' && (b == '!' || (b == '/' && c != '/'))) || (a == '*' && (b == '!' || (b == '*' && c != '*' && c != '/')))
+    }
+
+    // To a macro, a doc comment is `#[doc = "..."]`.
+    fn doc(&mut self) {
+        let line = self.line;
+        let start = self.pos + 3;
+        let block = self.peek(1) == '*';
+        let inner = self.peek(2) == '!';
+        if block {
+            self.block_comment();
+        } else {
+            while self.pos < self.src.len() && self.peek(0) != '\n' {
+                self.pos += 1;
+            }
+        }
+        let end = if block { self.pos - 2 } else { self.pos };
+        let text: String = self.src[start..end.max(start)].iter().collect();
+        let text = text.trim_end_matches('\r').to_string();
+        let after = std::mem::replace(&mut self.line, line);
+        self.push(T::Punct, "#".to_string());
+        let last = self.toks.len() - 1;
+        self.toks[last].suffix = "///".to_string();
+        if inner {
+            self.push(T::Punct, "!".to_string());
+        }
+        self.push(T::Punct, "[".to_string());
+        self.push(T::Ident, "doc".to_string());
+        self.push(T::Punct, "=".to_string());
+        self.push(T::Str, text);
+        let last = self.toks.len() - 1;
+        self.toks[last].raw = format!("{:?}", self.toks[last].text);
+        self.push(T::Punct, "]".to_string());
+        self.line = after;
     }
 
     fn block_comment(&mut self) {

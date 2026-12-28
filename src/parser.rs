@@ -484,6 +484,10 @@ impl Parser {
         t.text == s && (t.kind == T::Punct || t.kind == T::Ident)
     }
 
+    fn kind_at(&self, n: usize) -> T {
+        if self.pos + n < self.toks.len() { self.toks[self.pos + n].kind } else { T::Eof }
+    }
+
     fn is_at(&self, n: usize, s: &str) -> bool {
         self.pos + n < self.toks.len() && self.toks[self.pos + n].text == s && self.toks[self.pos + n].kind != T::Str
     }
@@ -542,6 +546,7 @@ impl Parser {
             "const" => !self.is_at(1, "{"),
             "union" => self.toks[self.pos + 1].kind == T::Ident,
             "macro_rules" => true,
+            "thread_local" => self.is_at(1, "!"),
             "unsafe" | "async" | "extern" => {
                 let next = self.toks[self.pos + 1].text.as_str();
                 ["fn", "impl", "trait", "unsafe", "extern"].contains(&next) || (self.is("extern") && next == "{") || self.toks[self.pos + 1].kind == T::Str
@@ -1359,6 +1364,10 @@ impl Parser {
         if self.eat("_") {
             return self.mkpat(line, PatKind::Wild);
         }
+        if self.kind() == T::Ident && self.is_at(1, "!") {
+            let lit = self.primary(); // stringify!(x), concat!(..)
+            return self.mkpat(line, PatKind::Lit(boxed(lit)));
+        }
         if self.eat("..") {
             return self.mkpat(line, PatKind::Rest);
         }
@@ -1897,7 +1906,9 @@ impl Parser {
         if self.eat("[") {
             return self.array(line, false);
         }
-        self.eat("unsafe");
+        if self.is_at(1, "{") {
+            let _ = self.eat("unsafe") || self.eat("const");
+        }
         if self.is("async") {
             self.pos += 1;
             self.eat("move");
@@ -2147,7 +2158,9 @@ impl Parser {
         path.gens = gens;
         path.owner_gens = owner_gens;
         let upper = path.segs[path.segs.len() - 1].chars().next().unwrap().is_uppercase();
-        if self.is("{") && !self.no_struct && upper {
+        // `string { len: 3 }`: a lowercase name can be a struct too.
+        let fields = self.is("{") && ((self.kind_at(1) == T::Ident && self.is_at(2, ":")) || (self.is_at(1, "}") && path.canon.len() == 1 && self.mods.is_type(&path.canon[0])));
+        if self.is("{") && !self.no_struct && (upper || fields) {
             self.pos += 1;
             let mut fields = Vec::new();
             let mut base = None;
