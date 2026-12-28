@@ -826,6 +826,14 @@ module Rust
     end
 
     def as_bytes = RcView.new(box, @v.bytes)
+
+    # The other way around from unsize.
+    def downcast(tag)
+      x = v.downcast_ref(tag)
+      return Err[self] if x.none?
+      Ok[box.v.equal?(x.unwrap) ? box : RcView.new(box, x.unwrap)]
+    end
+
     def into_inner = @strong == 1 ? try_unwrap.ok : (release; None)
     def refill = (@v = yield(@v); self)
 

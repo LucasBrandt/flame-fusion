@@ -97,7 +97,7 @@ const KNOWN: [(&str, &str); 67] = [
     ("RangeInclusive", "new into_inner"),
     ("tuple", "extend"),
     ("Bound", "map cloned copied"),
-    ("Rc", "try_unwrap into_inner unwrap_or_clone map new_cyclic from new clone_from"),
+    ("Rc", "downcast try_unwrap into_inner unwrap_or_clone map new_cyclic from new clone_from"),
     ("RefCell", "new into_inner replace get_mut replace_with"),
     ("Ref", "map filter_map map_split"),
     ("RefMut", "map filter_map map_split"),

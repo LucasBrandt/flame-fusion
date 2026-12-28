@@ -1143,7 +1143,12 @@ impl Gen {
                     self.derived_default(t)
                 }
             },
-            Ty::Ref(x) | Ty::RefMut(x) if ["str", "Vec"].contains(&con_name(x).as_str()) => self.default_of(x),
+            Ty::Ref(x) | Ty::RefMut(x) if ["str", "String", "Vec"].contains(&con_name(x).as_str()) => self.default_of(x),
+            // `impl Default for &Styles`
+            Ty::Ref(x) if self.cx.is_user(&con_name(x)) => match self.cx.callee(t, "default", &Vec::new()) {
+                Some(c) if self.cx.sigs[c.sig].owner.starts_with('&') => format!("{}.{}", self.class_ref(x), self.name_ref(&c)),
+                _ => die(self.line, &format!("no default value for `{}`", show(t))),
+            },
             other => die(self.line, &format!("no default value for `{}`", show(other))),
         }
     }
@@ -4931,7 +4936,8 @@ impl Gen {
                 out.push_str(recv_ty);
                 i += 2;
             } else if c == '$' && next == 'D' {
-                let t = strip(ret);
+                // `&Styles` may have a default that is not that of Styles.
+                let t = if matches!(ret, Ty::Ref(x) if self.cx.is_user(&con_name(x))) { ret.clone() } else { strip(ret) };
                 out.push_str(&self.default_of(&t));
                 i += 2;
             } else if c == '$' && next == 'M' {
@@ -5064,7 +5070,15 @@ impl Gen {
                     let ht = strip(&self.cx.full(&c.args[c.args.len() - 1]));
                     return self.hash_into(recv, from, &args[0], &ht);
                 }
-                "try_into" | "unzip" | "downcast_ref" | "downcast_mut" | "downcast" | "is" | "or_default" | "concat" | "join" => {
+                "downcast_ref" | "downcast" => {
+                    let t = match payload(ret)[0].clone() {
+                        Ty::Ref(x) if name == "downcast_ref" => *x,
+                        Ty::Con(n, of) if (n == "Rc" || n == "Arc") && is_con(&strip(from), "Rc") => of[0].clone(),
+                        t => t,
+                    };
+                    return format!("{}.{}(\"{}\")", atom(recv), name, show(&t));
+                }
+                "try_into" | "unzip" | "downcast_mut" | "is" | "or_default" | "concat" | "join" => {
                     die(line, &format!("`{}` through a path is not supported; write it as a method call, inside a closure if need be", name))
                 }
                 _ => {}
@@ -5796,6 +5810,18 @@ impl Gen {
             let r = self.receiver(recv, &res, SelfKind::Shared);
             return format!("{}.{}{}", atom(&r), name, if elide { "" } else { "!" });
         }
+        if name.starts_with("as_deref") && !sig.user && (sig.owner == "Option" || sig.owner == "Result") {
+            let from = strip(&payload(&self.cx.full(&res.recv))[0]);
+            let by = if name == "as_deref" { "deref" } else { "deref_mut" };
+            if self.cx.is_user(&con_name(&from)) && self.cx.has_impl(&from, "Deref") {
+                let Some(c) = self.cx.callee(&from, by, &Vec::new()) else { die(self.line, &format!("no `{}` on `{}`", by, show(&from))) };
+                if self.uses_me(&c) {
+                    die(self.line, &format!("`{}` of `{}` is not supported", name, show(&from)));
+                }
+                let r = self.receiver(recv, &res, SelfKind::Shared);
+                return format!("{}.map(&:{})", atom(&r), self.name_ref(&c));
+            }
+        }
         let r = if (name == "as_mut" || name == "as_deref_mut") && !wants_ref && sig.owner != "*ptr" && sig.owner != "NonNull" {
             return self.receiver(recv, &res, SelfKind::Shared);
         } else if by_mut && self.kind(&recv_ty) == Kind::Value && !res.to_iter {
@@ -6363,6 +6389,7 @@ impl Gen {
                 let t = if name == "is" { self.turbofish(e) } else { payload(out)[0].clone() };
                 let t = match &t {
                     Ty::Ref(x) | Ty::RefMut(x) if name != "is" && name != "downcast" => *x.clone(),
+                    Ty::Con(n, of) if name == "downcast" && (n == "Rc" || n == "Arc") && is_con(&strip(&recv_ty), "Rc") => of[0].clone(),
                     _ => t,
                 };
                 let how = if name == "is" { "is_type" } else if name == "downcast_mut" && wants_ref { "downcast_mut_ref" } else { name };
@@ -6441,6 +6468,10 @@ impl Gen {
             "bool" => return self.hash_write(h, ht, "u8", &format!("({} ? 1 : 0)", atom(s))),
             "char" => return self.hash_write(h, ht, "u32", &format!("{}.ord", atom(s))),
             "str" | "String" => return self.hash_write(h, ht, "str", s),
+            "std::OsStr" | "std::OsString" => {
+                let lead = self.hash_write(h, ht, "length_prefix", &format!("{}.bytesize", atom(s)));
+                return format!("{}; {}", lead, self.hash_write(h, ht, "", &format!("{}.bytes", atom(s))));
+            }
             "()" | "PhantomData" => return "nil".to_string(),
             "Rc" | "Cow" | "Guard" => return self.hash_into(&format!("{}.v", atom(s)), &args[0], h, ht),
             "Ordering" => return self.hash_write(h, ht, "i8", &format!("{}.discr", atom(s))),

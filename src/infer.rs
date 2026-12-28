@@ -5041,7 +5041,23 @@ impl Cx {
             }
         }
         match name {
+            // Through the program's own Deref.
+            "as_deref" | "as_deref_mut" if owner == "Option" || owner == "Result" => {
+                let from = strip(&self.shallow(&item));
+                if self.is_user(&con_name(&from)) {
+                    if let (Some(to), Ty::Con(n, mut args)) = (self.deref_step(&from), self.shallow(&r)) {
+                        args[0] = if name == "as_deref" { ref_to(to) } else { mut_to(to) };
+                        return Ty::Con(n, args);
+                    }
+                }
+            }
             "collect" => self.pending.push(Pending::Collect(r.clone(), item)),
+            // `(Vec<_>, Vec<_>)`: both are the same collection, of what comes along.
+            "partition" if owner == "Iter" => {
+                if let Ty::Con(_, both) = &r {
+                    self.pending.push(Pending::Collect(both[0].clone(), item));
+                }
+            }
             "into" => self.pending.push(Pending::Into(rt.clone(), r.clone())),
             "hasher" => {
                 if let Ty::Con(_, a) = self.res[&e.id].recv.clone() {

@@ -269,6 +269,16 @@ fn pieces(toks: Vec<Tok>) -> Vec<Vec<Tok>> {
     out
 }
 
+// `struct Command { subcommands: Vec<Self> }`: whoever looks at a field has another Self in mind.
+fn name_self(mut fields: Vec<FieldDef>, name: &str, generics: &[Generic]) -> Vec<FieldDef> {
+    let own = Ty::Con(name.to_string(), generics.iter().map(|g| con(&g.name)).collect());
+    let map = HashMap::from([("Self".to_string(), own)]);
+    for f in fields.iter_mut() {
+        f.ty = crate::infer::subst_con(&f.ty, &map);
+    }
+    fields
+}
+
 fn ref_kind(by_ref: bool, is_mut: bool) -> RefKind {
     if !by_ref {
         return RefKind::Move;
@@ -854,6 +864,7 @@ impl Parser {
             self.defining = outer;
             self.where_clause(&mut generics);
             self.eat(";");
+            let fields = name_self(fields, &name, &generics);
             self.prog.structs.push(StructDef { name, generics, shape, fields, derives, repr, is_union });
         } else if self.eat("enum") {
             let name = self.ident();
@@ -872,6 +883,7 @@ impl Parser {
                 self.visibility();
                 let vname = self.ident();
                 let (shape, fields) = self.shape_fields();
+                let fields = name_self(fields, &name, &generics);
                 let discr = if self.eat("=") { Some(self.expr()) } else { None };
                 variants.push(Variant { name: vname, shape, fields, discr, is_default });
                 self.eat(",");

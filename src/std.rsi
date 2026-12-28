@@ -1348,6 +1348,7 @@ impl<T> Rc<T> {
     #[rb("$1.weak")] fn weak_count(r: &Rc<T>) -> usize;
     #[rb("$1.downgrade")] fn downgrade(r: &Rc<T>) -> Weak<T>;
     #[rb("$1.try_unwrap")] fn try_unwrap(r: Rc<T>) -> Result<T, Rc<T>>;
+    fn downcast<X>(self) -> Result<Rc<X>, Rc<T>>;
     #[rb("$1.into_inner")] fn into_inner(r: Rc<T>) -> Option<T>;
     #[rb("$1.unwrap_or_clone")] fn unwrap_or_clone(r: Rc<T>) -> T;
     #[rb("$1.map_in_place")] fn map<U, F: Fn(&T) -> U>(r: Rc<T>, f: F) -> Rc<U>;
