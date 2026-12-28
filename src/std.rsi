@@ -855,7 +855,7 @@ impl<T> &mut [T] {
 }
 
 impl<T> VecDeque<T> {
-    #[rb("$0.halves($B)")] fn as_slices(&self) -> (&[T], &[T]);
+    #[low("$0.halves($B, true)")] #[rb("$0.halves($B)")] fn as_slices(&self) -> (&[T], &[T]);
     #[rb("$0.halves($B, true)")] fn as_mut_slices(&mut self) -> (&mut [T], &mut [T]);
     #[rb("$0.slice_mut($1).iter_mut$M")] fn range_mut(&mut self, r: Range<usize>) -> Iter<&mut T>;
     #[rb("$0.pop_front_if$E")] fn pop_front_if<F: Fn(&mut T) -> bool>(&mut self, f: F) -> Option<T>;

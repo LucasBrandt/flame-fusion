@@ -4237,6 +4237,9 @@ impl Gen {
             if sig.name == "try_from" && c.args.len() == 1 {
                 return self.try_convert(&args[0], &c.args[0], ret, line);
             }
+            if self.cx.low && sig.owner == "Vec" && sig.name == "from" && matches!(c.args.last(), Some(Ty::Con(n, _)) if n == "VecDeque") {
+                return format!("Rust.undeque({})", args[0]);
+            }
             if sig.owner == "TypeId" {
                 let t = c.args[0].clone();
                 if let Ty::Fn(ps, _) = &t {

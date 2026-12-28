@@ -38,6 +38,7 @@ pub struct Parser {
     is_const: bool,     // the qualifiers just read included `const`
     variadic: bool,     // the signature just read ended in `...`
     impl_trait: String, // the trait of the impl being read
+    vague: String, // the last thing in a type that rustc's names tell apart and `Ty` does not
     of_impl: String, // how the full path of the next method starts
     pub prog: Program,
 }
@@ -373,6 +374,7 @@ impl Parser {
             is_const: false,
             variadic: false,
             impl_trait: String::new(),
+            vague: String::new(),
             of_impl: String::new(),
             prog: Program::default(),
         }
@@ -1293,6 +1295,9 @@ impl Parser {
 
     // `dyn A + B`: what is inside the box is known by its first real trait.
     fn object(&mut self, bounds: Vec<Ty>, marked: bool) -> Ty {
+        if let Some(Ty::Con(name, _)) = bounds.iter().find(|b| matches!(b, Ty::Con(n, _) if n == "Send" || n == "Sync")) {
+            self.vague = name.clone();
+        }
         let markers = ["Send", "Sync", "Unpin", "Copy", "Clone"];
         let iterators = ["Iterator", "IntoIterator", "DoubleEndedIterator", "ExactSizeIterator", "FusedIterator"];
         // Whichever of them says what the items are.
@@ -1302,7 +1307,7 @@ impl Parser {
         });
         for b in &bounds {
             match b {
-                Ty::Con(name, _) if markers.contains(&name.as_str()) => {}
+                Ty::Con(name, _) if markers.contains(&name.as_str()) => self.vague = name.clone(),
                 Ty::Con(name, _) if iterators.contains(&name.as_str()) => return con1("Iter", item.unwrap_or(con("_"))),
                 Ty::Con(name, args) if name == "Future" => {
                     return match &args[0] {
@@ -1448,7 +1453,10 @@ impl Parser {
         }
         match name.as_str() {
             "Box" if !args.is_empty() => return con1("Box", args.remove(0)),
-            "Pin" if !args.is_empty() => return args.remove(0),
+            "Pin" if !args.is_empty() => {
+                self.vague = "Pin".to_string();
+                return args.remove(0);
+            }
             // An allocator says nothing about the value.
             "Vec" if args.len() == 2 => args.truncate(1),
             "Weak" if !args.is_empty() && segs.contains(&"sync".to_string()) => return con1("ArcWeak", args.remove(0)),
@@ -2411,7 +2419,12 @@ impl Parser {
         while self.is("::") {
             self.pos += 1;
             if self.at_lt(0) {
+                self.vague = String::new();
                 gens = self.generic_args();
+                let last = segs[segs.len() - 1].as_str();
+                if !self.vague.is_empty() && (last == "type_name" || (last == "of" && segs.contains(&"TypeId".to_string()))) {
+                    die(line, &format!("Verneuil forgets the `{}` in this type, so it cannot say what rustc calls it", self.vague));
+                }
             } else {
                 let s = self.ident();
                 segs.push(s);

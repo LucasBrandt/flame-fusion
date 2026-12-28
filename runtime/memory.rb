@@ -818,7 +818,13 @@ module Rust
       new(Mem.buffer(x, item), at * item.size, type, size)
     end
 
-    def self.items(x, type) = x.is_a?(::String) ? new(Mem.string(x), 0, type) : x.is_a?(Slice) ? of(x, T.slice("", type)).cast(type) : new(Mem.buffer(x, type), 0, type)
+    # The halves of a VecDeque that goes around the end of its buffer are not where their indices say.
+    def self.items(x, type)
+      list = x.is_a?(Slice) && x.window[0]
+      raise Unsupported, "Verneuil does not know the addresses in a VecDeque that wraps around" if list && x.window[1] > 0 && list.respond_to?(:heads) && list.heads.any? { |n| n > 0 }
+      x.is_a?(::String) ? new(Mem.string(x), 0, type) : x.is_a?(Slice) ? of(x, T.slice("", type)).cast(type) : new(Mem.buffer(x, type), 0, type)
+    end
+
     def self.local(type, get, set) = new(Mem.new(type.sized? ? type.size : nil, type.align, get).tap { |m| m.slots[0] = [type, Ref.new(get, set)] }, 0, type)
     def self.temp(type, x) = type.in_place? ? of(x, type) : new(Mem.alloc(type.sized? ? type.size : nil, type.align, type => x), 0, type)
     def self.code(f, type) = new(Mem.of_code(f), 0, type)
@@ -1311,6 +1317,9 @@ module Rust
 
     # [[T; N]] as [T]
     def flat(list, type) = Slice.new(Ptr.items(list, type).cast(type.item), 0, list.size * type.count)
+
+    # Vec::from(VecDeque) keeps the buffer.
+    def undeque(list) = list.respond_to?(:heads) ? list.allot(list.caps) : list
 
     def raw_parts(list, type, *rest)
       kind = type.size <= 1 ? 0 : (type.size <= 1024 ? 1 : 2)
