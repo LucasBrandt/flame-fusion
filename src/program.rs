@@ -405,7 +405,7 @@ impl Gen {
         } else if self.cx.is_user(&name) {
             (name, args_of(&own))
         } else {
-            (core_class(&name), show(&own))
+            (self.core_home(&name), show(&own))
         };
         let id = self.instances.len();
         self.by_key.insert(key, id);
@@ -1193,15 +1193,21 @@ impl Gen {
         text
     }
 
+    // The class of a type of std's. `char` is `::Symbol` if the program has a Symbol of its own.
+    fn core_home(&self, name: &str) -> String {
+        let class = core_class(name);
+        if self.cx.is_user(&class) { format!("::{}", class) } else { class }
+    }
+
     fn core_classes(&self, user: &Program, done: &Vec<String>, shared: &HashMap<usize, bool>) -> Vec<String> {
         let mut homes: Vec<String> = Vec::new();
         for im in &user.impls {
             let n = con_name(&im.self_ty);
             let generic = im.generics.iter().any(|g| g.name == n);
             // A vector register is no class of Ruby's.
-            let real = core_class(&n).rsplit("::").next().is_some_and(|w| w.starts_with(|c: char| c.is_uppercase()));
-            if real && !self.cx.is_user(&n) && !generic && !homes.contains(&core_class(&n)) {
-                homes.push(core_class(&n));
+            let real = self.core_home(&n).rsplit("::").next().is_some_and(|w| w.starts_with(|c: char| c.is_uppercase()));
+            if real && !self.cx.is_user(&n) && !generic && !homes.contains(&self.core_home(&n)) {
+                homes.push(self.core_home(&n));
             }
         }
         for x in &self.instances {
@@ -1213,7 +1219,7 @@ impl Gen {
         for h in &homes {
             let generics: Vec<String> = user.impls.iter().flat_map(|i| i.generics.iter().map(|g| g.name.clone())).collect();
             let mut parts = Vec::new();
-            let inc = self.includes(user, &|t| core_class(&con_name(t)) == *h || generics.contains(&con_name(t)));
+            let inc = self.includes(user, &|t| self.core_home(&con_name(t)) == *h || generics.contains(&con_name(t)));
             if !inc.is_empty() {
                 parts.push(inc.join("\n"));
             }

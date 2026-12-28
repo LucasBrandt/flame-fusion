@@ -2221,7 +2221,9 @@ impl Gen {
                 self.given.insert(s.clone());
                 return if self.placed.contains("closures") { format!("{}.copy", atom(&s)) } else { s };
             }
-            if self.needs_drop(&t) {
+            // `F: Fn() + Copy` stays where it is, whatever it stands for this time.
+            let promised = self.cx.tag_of(&self.cx.types[e.id]).is_some_and(|tag| self.cx.promises(&tag).iter().any(|b| is_con(b, "Copy")));
+            if self.needs_drop(&t) && !promised {
                 let s = self.move_out(e);
                 return self.as_expected(s, e);
             }

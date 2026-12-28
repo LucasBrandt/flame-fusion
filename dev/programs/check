@@ -1,0 +1,41 @@
+#!/usr/bin/env ruby
+# Programs that use well-known macro crates (and so the libraries behind them), each against what
+# `cargo run` prints. Needs cargo and, the first time, the network; everything lands in target/programs.
+# Prints how long the compiler took, for the macro crates and then for the program.
+#
+#   dev/programs/check                 all of them, natively compiled
+#   dev/programs/check -r serde        just this one, with the compiler running as Ruby, as users have it
+#
+# This runs build scripts and macros from crates.io, at the versions in each Cargo.lock.
+require "fileutils"
+require "open3"
+
+ROOT = File.expand_path("../..", __dir__)
+HOME = File.join(ROOT, "target/programs")
+hosted = ARGV.delete("-r")
+names = Dir[File.join(__dir__, "*/Cargo.toml")].map { |f| File.basename(File.dirname(f)) }.sort
+names &= ARGV unless ARGV.empty?
+env = { "VERNEUIL" => hosted ? nil : File.join(ROOT, "target/release/verneuil"), "VERNEUIL_HOME" => File.join(HOME, "cache#{"-r" if hosted}") }
+system("cargo", "build", "--release", "-q", chdir: ROOT) || exit(1) unless hosted
+clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
+
+bad = names.reject do |name|
+  dir = File.join(HOME, name)
+  FileUtils.mkdir_p(HOME)
+  FileUtils.rm_rf(dir)
+  FileUtils.cp_r(File.join(__dir__, name), dir)
+  want, said, ok = Open3.capture3({ "CARGO_TARGET_DIR" => File.join(HOME, "native") }, "cargo", "run", "-q", "--locked", chdir: dir)
+  abort "cargo cannot run #{name}:\n#{said}" unless ok.success?
+  cargo = ["ruby", File.join(ROOT, "bin/verneuil-cargo")]
+  times = Array.new(2) do
+    start = clock.()
+    said, ok = Open3.capture2e(env, *cargo, "build", "--build-code", "-o", "#{dir}/out.rb", dir)
+    clock.() - start
+  end
+  got, err, = Open3.capture3("ruby", "#{dir}/out.rb") if ok.success?
+  good = got == want
+  puts "#{good ? "ok  " : "FAIL"} #{name} (first #{times[0].round(1)}s, again #{times[1].round(1)}s)"
+  puts (ok.success? ? "#{err}#{got}" : said).lines.first(20).map { |l| "     #{l}" } unless good
+  good
+end
+exit bad.empty?
