@@ -237,7 +237,9 @@ module Rust
   class PhantomPinned < Struct; end
 
   class PhantomData < Struct
-    def to_s = "PhantomData"
+    tuple_fields :_0
+    def deep_dup = self
+    def fmt_debug(f) = f.write_str("PhantomData<#{@_0}>")
   end
 
   class ControlFlow < Enum
@@ -259,6 +261,7 @@ module Rust
     def v=(x)
       @_0 = x
     end
+    def fmt_debug(f) = f.debug_struct("ManuallyDrop").field("value", @_0).finish
   end
 
   class RecvError < Struct
@@ -597,7 +600,9 @@ module Rust
     def deep_dup = self.class.new(@v.deep_dup)
     def ==(other) = other.is_a?(Cell) && @v == other.v
     def <=>(other) = @v <=> other.v
-    def fmt_debug(f) = f.debug_struct(self.class.name.delete_prefix("Rust::")).field("value", @v).finish
+    # A plain Cell also stands in for the target of `&mut 3`; those say so.
+    def fmt_debug(f) = @temp ? f.fmt(@v, "?") : f.debug_struct(self.class.name.delete_prefix("Rust::")).field("value", @v).finish
+    def self.temp(x) = new(x).tap { |c| c.instance_variable_set(:@temp, true) }
     def swap_with(o) = (@v, o.v = o.v, @v; nil)
 
     def replace(other)
@@ -803,7 +808,7 @@ module Rust
     def strong = @rc ? @rc.strong : 0
     def deep_dup = (@rc.box.weak += 1 if @rc; Weak.new(@rc))
     def release = (@rc.box.weak -= 1 if @rc; nil)
-    def debug(_) = "(Weak)"
+    def fmt_debug(f) = f.write_str("(Weak)")
   end
 
   class Lazy
@@ -1223,7 +1228,7 @@ module Rust
     alias into_slice rest_array
 
     def to_s = rest_string # char::to_uppercase() can be printed
-    def debug(opts) = Rust.debug_group("Iter(", [Rust.debug(rest_array, opts)], ")", opts)
+    def fmt_debug(f) = f.debug_tuple("Iter").field(rest_array).finish
 
     # Cloning an iterator clones its position, not what it borrows.
     def deep_dup
@@ -2907,7 +2912,18 @@ module Rust
     end
   end
 
+  # std::cell::OnceCell: a Cell that prints differently.
+  class OnceCell < Cell
+    def fmt_debug(f) = f.debug_tuple("OnceCell").field(@v.some? ? @v.unwrap : Arguments["<uninit>"]).finish
+  end
+
   class Entry
+    def fmt_debug(f)
+      f.write_str("Entry(")
+      occupied? ? f.debug_struct("OccupiedEntry").field("key", @key).field("value", fetch).finish_non_exhaustive : f.debug_tuple("VacantEntry").field(@key).finish
+      f.write_str(")")
+    end
+
     # `match map.entry(k) { Entry::Occupied(e) => ..., Entry::Vacant(e) => ... }`
     Occupied = Object.new.tap { |o| def o.===(e) = e.occupied? }
     Vacant = Object.new.tap { |o| def o.===(e) = !e.occupied? }
@@ -3425,12 +3441,12 @@ module Rust
 
   # Errors from std are plain messages with a name.
   class StdError
-    attr_reader :name, :msg
+    attr_reader :name, :msg, :dbg
     def initialize(name, msg, dbg) = (@name, @msg, @dbg = name, msg, dbg)
     def to_s = @msg
-    def debug(_) = @dbg
+    def fmt_debug(f) = f.write_str(@dbg)
     def deep_dup = self
-    def ==(other) = other.is_a?(StdError) && @dbg == other.debug(nil)
+    def ==(other) = other.is_a?(StdError) && @dbg == other.dbg
     def source = None
     def eql?(other) = self == other
     def hash = @dbg.hash
@@ -3752,7 +3768,7 @@ module Rust
   class ThreadId
     attr_reader :n
     def initialize(n) = @n = n
-    def debug(_) = "ThreadId(#{@n})"
+    def fmt_debug(f) = f.write_str("ThreadId(#{@n})")
     def ==(o) = o.is_a?(ThreadId) && @n == o.n
     alias eql? ==
     def hash = @n.hash
@@ -3873,6 +3889,7 @@ module Rust
     attr_writer :readers
 
     def initialize(v) = (@v, @m, @cv, @readers, @poisoned = v, ::Thread::Mutex.new, ::Thread::ConditionVariable.new, 0, false)
+    def fmt_debug(f) = f.debug_struct("RwLock").field("data", @v).field("poisoned", @poisoned).finish_non_exhaustive
     def is_poisoned = @poisoned
     def clear_poison = (@poisoned = false; nil)
     def checked(x) = @poisoned ? Err[PoisonError.new(x)] : Ok[x]
@@ -4191,7 +4208,7 @@ module Rust
     def try_send(x) = @c.try_send(x)
     def deep_dup = (@c.leave { @c.senders += 1 }; Sender.new(@c))
     def release = (c, @c = @c, nil; c&.leave { c.senders -= 1 })
-    def debug(_) = "Sender { .. }"
+    def fmt_debug(f) = f.write_str("Sender { .. }")
   end
 
   class Receiver
@@ -4199,7 +4216,7 @@ module Rust
     def recv = (x = @c.recv) == :closed ? Err[RecvError[]] : Ok[x[0]]
     def iter = Iter.new { (x = @c.recv) == :closed ? Iter::DONE : x[0] }
     def try_iter = Iter.new { (x = @c.recv(0)).is_a?(Array) ? x[0] : Iter::DONE }
-    def debug(_) = "Receiver { .. }"
+    def fmt_debug(f) = f.write_str("Receiver { .. }")
 
     def try_recv
       x = @c.recv(0)
@@ -4285,7 +4302,7 @@ module Rust
     def write_str(s) = (@bytes << s.b << "\xff".b; nil)
     def write_int(n, type) = (@bytes << n.to_bytes(type).pack("C*"); nil)
     def deep_dup = DefaultHasher.new(@k0, @k1).tap { |h| h.write(@bytes.bytes) }
-    def debug(_) = "DefaultHasher(SipHasher13 { .. })"
+    def fmt_debug(f) = f.write_str("DefaultHasher(SipHasher13 { .. })")
 
     def finish
       v0, v1, v2, v3 = 0x736f6d6570736575 ^ @k0, 0x646f72616e646f6d ^ @k1, 0x6c7967656e657261 ^ @k0, 0x7465646279746573 ^ @k1
@@ -5034,9 +5051,9 @@ module Rust
     def static_text(args) = args.is_a?(Arguments) ? args.as_str : None
 
     # format!("{x:spec}"). `bits` is the width of the signed integers in x, for `{:x?}`.
-    def fmt(x, text, *args, bits: nil)
+    def fmt(x, text, *args, bits: nil, refs: nil)
       opts = spec(text, args)
-      opts = opts.merge(bits: bits) if bits
+      opts = opts.merge(bits: bits, refs: refs) if bits || refs
       f = Formatter.new(opts)
       f.show(x, opts[:type])
       f.out

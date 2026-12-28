@@ -1452,14 +1452,14 @@ impl<B, C> ControlFlow<B, C> {
 
 
 impl<T> OnceCell<T> {
-    #[rb("Rust::Cell.new(None)")] fn new() -> OnceCell<T>;
+    #[rb("Rust::OnceCell.new(None)")] fn new() -> OnceCell<T>;
     #[rb("$0.v")] fn get(&self) -> Option<&T>;
     #[rb("$0.set_once($1)")] fn set(&self, x: T) -> Result<(), T>;
     #[rb("$0.get_or_insert_with")] fn get_or_init<F: Fn() -> T>(&self, f: F) -> &T;
     #[rb("$0.v")] fn into_inner(self) -> Option<T>;
     #[rb("$0.swap(None)")] fn take(&mut self) -> Option<T>;
     #[rb("$0.as_mut$M")] fn get_mut(&mut self) -> Option<&mut T>;
-    #[rb("Rust::Cell.new(Some[$1])")] fn from(x: T) -> OnceCell<T>;
+    #[rb("Rust::OnceCell.new(Some[$1])")] fn from(x: T) -> OnceCell<T>;
     #[rb("$0.try_init")] fn get_or_try_init<E, F: Fn() -> Result<T, E>>(&self, f: F) -> Result<&T, E>;
     #[rb("$0.get_or_insert_with$M")] fn get_mut_or_init<F: Fn() -> T>(&mut self, f: F) -> &mut T;
 }

@@ -15,6 +15,7 @@ mod parser;
 mod program;
 mod select;
 mod tokens;
+mod typename;
 
 use std::collections::HashSet;
 

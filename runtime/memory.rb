@@ -746,7 +746,7 @@ module Rust
     def self.zeroed(layout) = uninit(layout).tap { |u| layout.size.times { |i| u.memory.slots[i] = [T::U8, Cell.new(0)] } }
     def write(type, x) = at(type).tap { |p| p.v = x }
     def fill_in(type, x) = write(type, x).v
-    def debug(_) = "MaybeUninit<#{@layout.name[/<(.*)>/, 1]}>"
+    def fmt_debug(f) = f.write_str("MaybeUninit<#{@layout.name[/<(.*)>/, 1]}>")
   end
 
   # ---- pointers ----
@@ -933,7 +933,7 @@ module Rust
     %i[< <= > >=].each { |op| define_method(op) { |o| (self <=> o).public_send(op, 0) } }
     def between(o) = @mem && @mem.equal?(o.mem) ? @at - o.at : addr - o.addr
     def offset_from(o) = between(o) / unit
-    def fmt_debug(f) = f.show(addr, "p")
+    def fmt_debug(f) = f.opts[:refs] ? f.fmt(v, "?") : f.fmt(addr, "p")
     def to_s = "0x#{addr.to_s(16)}"
 
     # A bitwise copy of what is there.
@@ -1060,7 +1060,7 @@ module Rust
       Layout.from_size_align(at + o.size, [@align, o.align].max).map { |l| Tuple[l, at] }
     end
 
-    def debug(opts) = Rust.debug_group("Layout {", ["size: #{@size}", "align: #{@align} (1 << #{@align.bit_length - 1})"], "}", opts)
+    def fmt_debug(f) = f.debug_struct("Layout").field("size", @size).field("align", Rust::Arguments["#{@align} (1 << #{@align.bit_length - 1})"]).finish
   end
 
   class System < Struct; end

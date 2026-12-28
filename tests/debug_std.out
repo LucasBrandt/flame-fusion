@@ -1,0 +1,17 @@
+Tagged { tag: PhantomData<alloc::vec::Vec<i32>>, n: 1 } Tagged { tag: PhantomData<alloc::string::String>, n: 0 } true
+PhantomData<(&str, &mut [u8], [i32; 3], std::collections::hash::map::HashMap<char, f32>, fn(u8) -> alloc::string::String)>
+Tagged { tag: PhantomData<core::option::Option<debug_std::units::Meters>>, n: 1 } debug_std::Tagged<debug_std::units::Meters>
+Cell { value: 1 } RefCell { value: "x" } Cell {
+    value: 2,
+}
+Mutex { data: 1, poisoned: false, .. } RwLock { data: Some(2), poisoned: false, .. }
+4 true (Weak)
+OnceCell(<uninit>) OnceLock(3) (Weak)
+"x" "y"
+SeqCst Reverse(3) Included(4)
+Break(3) Normal
+[1] [1, 2]
+1 1 Some(3)
+ManuallyDrop { value: 3 } Layout { size: 4, align: 4 (1 << 2) }
+Entry(OccupiedEntry { key: 1, value: 2, .. }) Entry(VacantEntry(5))
+5 Some(5) (1, 'c')

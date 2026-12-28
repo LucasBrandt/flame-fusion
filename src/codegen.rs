@@ -7,6 +7,7 @@ use crate::infer::*;
 use crate::layout::Layout;
 use crate::library::{is_lib, is_lib_line, is_plain, makers};
 use crate::names::*;
+use crate::typename::full_name;
 use crate::program::{ConstJob, Instance, TypeUse, VTable};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -677,7 +678,16 @@ impl Gen {
         }
     }
 
+    // It prints the type it stands for, so it has to know.
+    fn phantom(&mut self, t: &Ty) -> String {
+        let of = self.cx.full(&payload(t)[0]);
+        format!("Rust::PhantomData[\"{}\"]", full_name(&of, &self.cx.homes))
+    }
+
     fn derived_default(&mut self, t: &Ty) -> String {
+        if is_con(t, "PhantomData") {
+            return self.phantom(t);
+        }
         let name = con_name(t);
         let args = payload(t);
         let class = self.class_ref(t);
@@ -1790,11 +1800,11 @@ impl Gen {
                     return n;
                 }
                 if !is_word(&n) || n.starts_with(|c: char| c.is_uppercase()) {
-                    return format!("Rust::Cell.new({})", n); // a constant: `&mut None`
+                    return format!("Rust::Cell.temp({})", n); // a constant: `&mut None`
                 }
                 format!("Rust::Ref.new(-> {{ {} }}, ->(new) {{ {} = new }})", n, n)
             }
-            _ => format!("Rust::Cell.new({})", self.hold(e)),
+            _ => format!("Rust::Cell.temp({})", self.hold(e)),
         }
     }
 
@@ -2390,7 +2400,7 @@ impl Gen {
                 let plain = is_int(&t) || t == "f32" || self.cx.is_user(&t) || ["str", "String", "char", "bool"].contains(&t.as_str());
                 let code = if p.spec.is_empty() {
                     if plain { s } else { format!("Rust.display({})", s) }
-                } else if p.spec == "?" {
+                } else if p.spec == "?" && !self.shows_borrow(a) {
                     format!("Rust.debug({})", s)
                 } else {
                     format!("Rust.fmt({}{})", parts.join(", "), self.debug_bits(a, &p.spec))
@@ -2441,8 +2451,12 @@ impl Gen {
     fn format_arg(&mut self, a: &Expr, p: &Piece) -> Vec<String> {
         let t = self.ty(a);
         let shown = if self.cx.low && p.spec.ends_with('p') { self.address_of(a) } else { self.shown(a) };
+        let whole = self.own_ty(a);
         let mut out = vec![radix_view(&shown, &con_name(&t), &p.spec)];
         if !p.spec.is_empty() {
+            if p.spec.ends_with('?') && self.shows_iter(&whole, &mut Vec::new()) {
+                die(a.line, "`{:?}` on an iterator would print the private parts of std's; collect it first");
+            }
             // `P` is the address of what a reference points at; `p` lets the type itself decide.
             let spec = match &p.spec {
                 s if s.ends_with('p') && self.own_ty(a) != t => format!("{}P", &s[..s.len() - 1]),
@@ -2534,6 +2548,22 @@ impl Gen {
         self.repeatable(shown) && self.shifts(&t, &mut Vec::new())
     }
 
+    fn shows_iter(&mut self, t: &Ty, seen: &mut Vec<String>) -> bool {
+        let t = strip(t);
+        if con_name(&t) == "Iter" {
+            return true;
+        }
+        if seen.contains(&show(&t)) {
+            return false;
+        }
+        seen.push(show(&t));
+        let mut inner = payload(&t);
+        if self.cx.derives(&con_name(&t), "Debug") {
+            inner.extend(self.field_types(&t));
+        }
+        inner.iter().any(|x| self.shows_iter(x, seen))
+    }
+
     fn has_cell(&mut self, t: &Ty, seen: &mut Vec<String>) -> bool {
         let t = strip(t);
         let name = con_name(&t);
@@ -2552,6 +2582,9 @@ impl Gen {
     // `{:x?}` on something with negative numbers inside has to know how wide they are.
     fn debug_bits(&mut self, a: &Expr, spec: &str) -> String {
         let t = self.ty(a);
+        if spec.ends_with('?') && self.shows_borrow(a) {
+            return ", refs: true".to_string();
+        }
         if !(spec.ends_with("x?") || spec.ends_with("X?")) || is_int(&con_name(&t)) {
             return String::new();
         }
@@ -2562,6 +2595,35 @@ impl Gen {
             1 => format!(", bits: {}", found[0]),
             _ => die(a.line, "`{:x?}` over signed integers of several sizes is not supported"),
         }
+    }
+
+    // Programs with raw pointers have the same object for `&mut x`, but Debug follows only that one.
+    fn shows_borrow(&mut self, a: &Expr) -> bool {
+        if !self.cx.low {
+            return false;
+        }
+        let (mut borrowed, mut raw) = (false, false);
+        let mut todo = vec![strip(&self.ty(a))];
+        let mut seen: Vec<String> = Vec::new();
+        while let Some(t) = todo.pop() {
+            borrowed = borrowed || matches!(&t, Ty::RefMut(x) if self.kind(x) != Kind::InPlace);
+            raw = raw || is_con(&t, "*ptr");
+            if raw && borrowed {
+                die(a.line, "printing `&mut` references and raw pointers in one `{:?}` is not supported");
+            }
+            if !is_con(&t, "*ptr") && !seen.contains(&show(&t)) {
+                seen.push(show(&t));
+                if let Ty::Ref(x) | Ty::RefMut(x) = &t {
+                    todo.push(*x.clone());
+                    continue;
+                }
+                todo.extend(payload(&t));
+                if self.cx.derives(&con_name(&t), "Debug") {
+                    todo.extend(self.field_types(&t));
+                }
+            }
+        }
+        borrowed
     }
 
     fn signed_widths(&mut self, t: &Ty, seen: &mut Vec<String>, found: &mut Vec<u32>) {
@@ -3450,6 +3512,9 @@ impl Gen {
                 if is_range(&t) {
                     return "(nil..)".to_string();
                 }
+                if is_con(&t, "PhantomData") {
+                    return self.phantom(&t);
+                }
                 let name = self.ctor_name(&t, &c.variant, true);
                 return match c.shape {
                     Shape::Tuple => {
@@ -3655,6 +3720,9 @@ impl Gen {
         if !sig.user {
             if sig.owner == "String" && sig.name == "from" && args[0].starts_with('"') {
                 return format!("+{}", args[0]);
+            }
+            if sig.owner == "any" && sig.name == "type_name" {
+                return format!("\"{}\"", full_name(&c.args[0], &self.cx.homes));
             }
             if sig.owner == "Int" && sig.name.ends_with("_value") {
                 return int_const(&con_name(&c.self_ty), if sig.name == "max_value" { "MAX" } else { "MIN" });

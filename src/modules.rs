@@ -36,6 +36,7 @@ pub struct Modules {
     pub list: Vec<Module>,
     pub variants: HashMap<String, Vec<String>>,
     pub taken: HashSet<String>,
+    pub homes: HashMap<String, String>, // full paths, by the name an item goes by
     pub types: HashSet<String>, // full names of structs, enums and unions
     pub std: HashSet<String>,
     pub crates: Vec<Crate>,
@@ -229,6 +230,10 @@ impl Modules {
         }
         self.taken.insert(canon.clone());
         self.list[m].items.insert(name.to_string(), canon.clone());
+        let place = &self.list[m].path;
+        let first = if self.krate == self.main { self.crates[self.krate].name.as_str() } else { "" };
+        let home = [first, place.as_str(), name].iter().filter(|s| !s.is_empty()).map(|s| s.to_string()).collect::<Vec<_>>().join("::");
+        self.homes.insert(canon.clone(), home);
         canon
     }
 

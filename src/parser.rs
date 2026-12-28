@@ -356,6 +356,7 @@ impl Parser {
         self.pos = 0;
         self.macros.clear();
         self.macro_log.clear();
+        self.prog.homes = self.mods.homes.clone();
         self.run();
     }
 

@@ -39,7 +39,7 @@ module Rust
     def eql?(other) = other.is_a?(Path) && self == other
     def hash = key.hash
     def <=>(other) = key <=> other.key
-    def debug(opts) = Rust.debug(@s, opts)
+    def fmt_debug(f) = f.fmt(@s, "?")
 
     def size = @s.bytesize
     # Like the real one, this keeps ".." and only tidies separators.

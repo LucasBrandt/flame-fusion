@@ -120,6 +120,7 @@ pub struct Cx {
     pub const_vals: HashMap<String, Expr>,
     pub lengths: Vec<Expr>,
     pub fmt_scopes: HashMap<usize, Vec<String>>,
+    pub homes: HashMap<String, String>,
     fmt_bounds: Vec<(Ty, String)>, // `T: Display` in the function at hand
     pub low: bool, // see `peel`
     pub user_types: HashSet<String>,
@@ -364,6 +365,7 @@ impl Cx {
         if user {
             self.lengths = p.lengths.clone();
             self.fmt_scopes = p.fmt_scopes.clone();
+            self.homes = p.homes.clone();
         }
     }
 

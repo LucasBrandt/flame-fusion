@@ -273,6 +273,7 @@ pub struct Program {
     pub traits: Vec<TraitDef>,
     pub consts: Vec<ConstDef>,
     pub aliases: Vec<AliasDef>,
+    pub homes: HashMap<String, String>, // the full paths of what the program declares
     pub fmt_scopes: HashMap<usize, Vec<String>>, // by `x.fmt(f)` expression: the formatting traits in scope
     pub lengths: Vec<Expr>, // array lengths and const arguments, by index
     pub tests: Vec<TestDef>,
