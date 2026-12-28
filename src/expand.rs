@@ -69,6 +69,12 @@ enum Ran {
 }
 
 // An attribute as it could have been written.
+// What a walk over tokens leaves: some of them, and new ones.
+enum Part {
+    Kept(usize, usize),
+    Made(Vec<Tok>),
+}
+
 fn written(a: &Attr, line: usize, out: &mut Vec<Tok>) {
     let mut hash = punct("#", line);
     hash.gap = false;
@@ -438,8 +444,11 @@ impl Parser {
             }
             self.waiting = 0;
             let mut out = Vec::new();
-            self.walk(&toks, &place, &mut out);
-            toks = out;
+            self.walk(toks, &place, &mut out);
+            toks = match out.pop() {
+                Some(Part::Made(made)) => made,
+                _ => Vec::new(),
+            };
             let left = self.unresolved.len() + self.waiting;
             if left == 0 || (left == stuck && self.unresolved.is_empty()) {
                 break;
@@ -467,8 +476,29 @@ impl Parser {
     }
 
     // The items of module `self.cur`. False if an inner cfg turns the whole module off.
-    fn walk(&mut self, toks: &Vec<Tok>, place: &Place, out: &mut Vec<Tok>) -> bool {
-        let mut i = 0;
+    fn walk(&mut self, toks: Vec<Tok>, place: &Place, out: &mut Vec<Part>) -> bool {
+        let mut parts = Vec::new();
+        let on = self.walk_in(&toks, 0, toks.len(), place, &mut parts);
+        let mut made = Vec::new();
+        let mut rest = toks.into_iter();
+        let mut at = 0;
+        for p in parts {
+            match p {
+                Part::Kept(from, to) => {
+                    rest.by_ref().take(from - at).for_each(drop);
+                    made.extend(rest.by_ref().take(to - from));
+                    at = to;
+                }
+                Part::Made(toks) => made.extend(toks),
+            }
+        }
+        out.push(Part::Made(made));
+        on
+    }
+
+    // The same for some of these tokens.
+    fn walk_in(&mut self, toks: &Vec<Tok>, from: usize, to: usize, place: &Place, out: &mut Vec<Part>) -> bool {
+        let mut i = from;
         while is(toks, i, "#") && is(toks, i + 1, "!") {
             let end = group_end(toks, i + 2);
             let mut inner = Attrs::default();
@@ -479,11 +509,11 @@ impl Parser {
             i = end;
         }
         let hosts = self.mods.crates[self.mods.krate].hosts;
-        while i < toks.len() {
+        while i < to {
             if hosts && is(toks, i, "#") {
                 match self.run_attributes(toks, i) {
                     Ran::Made(made, end) => {
-                        self.walk(&made, place, out);
+                        self.walk(made, place, out);
                         i = end;
                         continue;
                     }
@@ -494,12 +524,15 @@ impl Parser {
             let mut attrs = Attrs::default();
             let start = attrs.read(toks, i, &self.mods.crates[self.mods.krate].cfgs);
             let (vis, at) = visibility(toks, start);
+            if at >= to {
+                break;
+            }
             if is(toks, at, ";") {
                 i = at + 1;
                 continue;
             }
             let found = item_at(toks, at);
-            let line = if at < toks.len() { toks[at].line } else { 0 };
+            let line = toks[at].line;
             if found.is_none() {
                 i = self.walk_macro(toks, at, &attrs, place, out);
                 continue;
@@ -510,10 +543,14 @@ impl Parser {
                 continue;
             }
             let begin = out.len();
-            for a in &attrs.list {
-                written(a, line, out);
+            if !attrs.list.is_empty() {
+                let mut made = Vec::new();
+                for a in &attrs.list {
+                    written(a, line, &mut made);
+                }
+                out.push(Part::Made(made));
             }
-            out.extend(toks[start..at].iter().cloned());
+            out.push(Part::Kept(start, at));
             match it.kind.as_str() {
                 "mod" => {
                     let name = toks[it.name].text.clone();
@@ -521,20 +558,19 @@ impl Parser {
                     self.cur = self.mods.child(saved, &name);
                     self.mods.list[saved].vis.insert(name.clone(), vis);
                     let mark = self.macro_log.len();
-                    out.extend([toks[at].clone(), toks[it.name].clone(), punct("{", line)]);
+                    out.push(Part::Made(vec![toks[at].clone(), toks[it.name].clone(), punct("{", line)]));
                     let plain = name.trim_start_matches("r#");
                     let on = if is(toks, it.name + 1, ";") {
                         let (body, inside) = self.module_file(plain, attrs.text("path"), place, line);
-                        self.walk(&body, &inside, out)
+                        self.walk(body, &inside, out)
                     } else {
                         let dir = match attrs.text("path") {
                             Some(p) => format!("{}/{}", place.beside, p),
                             None => format!("{}/{}", place.children, plain),
                         };
-                        let body = toks[it.name + 2..it.end - 1].to_vec();
-                        self.walk(&body, &Place { children: dir.clone(), beside: dir }, out)
+                        self.walk_in(toks, it.name + 2, it.end - 1, &Place { children: dir.clone(), beside: dir }, out)
                     };
-                    out.push(punct("}", line));
+                    out.push(Part::Made(vec![punct("}", line)]));
                     if !on {
                         out.truncate(begin);
                         self.mods.list[saved].children.remove(&name);
@@ -590,13 +626,13 @@ impl Parser {
                 }
                 _ => {}
             }
-            out.extend(toks[at..it.end].iter().cloned());
+            out.push(Part::Kept(at, it.end));
         }
         true
     }
 
     // `name! { ... }` where items go. Returns where it ends.
-    fn walk_macro(&mut self, toks: &Vec<Tok>, at: usize, attrs: &Attrs, place: &Place, out: &mut Vec<Tok>) -> usize {
+    fn walk_macro(&mut self, toks: &Vec<Tok>, at: usize, attrs: &Attrs, place: &Place, out: &mut Vec<Part>) -> usize {
         let mut i = at;
         let mut segs = Vec::new();
         while i < toks.len() && (toks[i].kind == T::Ident || is(toks, i, "::")) {
@@ -622,15 +658,15 @@ impl Parser {
         if let Some(id) = self.find_macro(&segs) {
             self.call = toks[i - 1].clone();
             let made = self.expansion(id, input, line);
-            self.walk(&made, place, out);
+            self.walk(made, place, out);
             return end;
         }
         match name.as_str() {
-            "thread_local" => out.extend(toks[at..end].iter().cloned()),
+            "thread_local" => out.push(Part::Kept(at, end)),
             "compile_error" => die(line, &input[0].text),
             "include" => {
                 let body = self.included(input, line);
-                self.walk(&body, place, out);
+                self.walk(body, place, out);
             }
             "cfg_select" => {
                 let outer = std::mem::replace(&mut self.toks, toks[i + 1..close].to_vec());
@@ -638,12 +674,12 @@ impl Parser {
                 let body = self.cfg_select(line);
                 self.toks = outer;
                 self.pos = pos;
-                self.walk(&body, place, out);
+                self.walk(body, place, out);
             }
             "global_asm" => die(line, "there is no assembler in Ruby"),
             _ => {
                 self.unresolved.push((format!("macro `{}!`", name), line));
-                out.extend(toks[at..end].iter().cloned());
+                out.push(Part::Kept(at, end));
             }
         }
         end

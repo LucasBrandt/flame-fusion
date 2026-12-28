@@ -81,21 +81,23 @@ fn closes(s: &str) -> bool {
 // The index just past the group that opens at `i`.
 pub fn group_end(toks: &Vec<Tok>, i: usize) -> usize {
     let mut depth = 0;
-    let mut k = i;
-    while k < toks.len() {
-        if toks[k].kind == T::Punct {
-            if opens(&toks[k].text) {
-                depth += 1;
-            } else if closes(&toks[k].text) {
+    for k in i..toks.len() {
+        let t = &toks[k];
+        if t.kind != T::Punct {
+            continue;
+        }
+        match t.text.as_str() {
+            "(" | "[" | "{" => depth += 1,
+            ")" | "]" | "}" => {
                 depth -= 1;
                 if depth == 0 {
                     return k + 1;
                 }
             }
+            _ => {}
         }
-        k += 1;
     }
-    k
+    i.max(toks.len())
 }
 
 fn is(toks: &Vec<Tok>, i: usize, s: &str) -> bool {
