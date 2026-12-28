@@ -95,6 +95,7 @@ pub struct Gen {
     temps: Vec<String>, // temporaries to drop at the end of the current statement
     quiet: bool,        // nothing in this statement can run into a RefCell borrow
     elide: bool,
+    live: bool, // the next `*p` is about to be changed
     flat: bool, // whoever gets the next format_args! only wants the text
     saw_return: bool,
     self_name: String,
@@ -1423,7 +1424,8 @@ impl Gen {
             return self.expr(e);
         }
         let t = self.own_ty(e);
-        if !self.needs_drop(&t) {
+        let constant = matches!(&e.kind, ExprKind::Path(_)) && !self.has_drop_glue(&t, 0);
+        if constant || !self.needs_drop(&t) {
             let s = self.expr(e);
             return self.unit_value(e, s);
         }
@@ -1656,7 +1658,7 @@ impl Gen {
     fn val_or_junk(&mut self, e: &Expr) -> String {
         if self.is_place(e) {
             let t = self.own_ty(e);
-            if self.is_copy_object(&t) {
+            if self.is_copy_object(&t) && !is_mark(&self.exact_ty(e), "Box") {
                 let s = self.coerced(e);
                 return format!("{}.deep_dup", atom(&s));
             }
@@ -1725,7 +1727,7 @@ impl Gen {
     fn mutref(&mut self, e: &Expr) -> String {
         let t = self.own_ty(e);
         if self.cx.low && self.kind(&t) == Kind::Value {
-            return self.place(e, true);
+            return format!("{}.cell", self.place(e, true));
         }
         if let ExprKind::Index(base, i) = &e.kind {
             if is_range(&self.ty(i)) && self.cx.calls.get(&e.id).is_none() {
@@ -1738,7 +1740,7 @@ impl Gen {
             if op == "*" {
                 match self.own_ty(inner) {
                     Ty::RefMut(_) | Ty::Ref(_) => return self.hold(inner),
-                    Ty::Con(n, _) if n == "*ptr" => return format!("{}.v", atom(&self.hold(inner))),
+                    Ty::Con(n, _) if n == "*ptr" => return format!("{}.live", atom(&self.hold(inner))),
                     Ty::Con(n, _) if n == "Guard" => {
                         let s = self.hold(inner);
                         return if self.kind(&t) == Kind::InPlace { format!("{}.v", atom(&s)) } else { s };
@@ -1851,6 +1853,7 @@ impl Gen {
             }
             ExprKind::Field(base, name) if is_range(&self.chain_end(target.id)) => self.assign_bound(base, name, v),
             ExprKind::Field(base, name) => {
+                self.live = self.through_raw(base);
                 let s = self.base(base, target.id);
                 if con_name(&self.chain_end(target.id)) == "tuple" {
                     return format!("{}[{}] = {}", atom(&s), &name[1..], over(&format!("{}[{}]", atom(&s), &name[1..])));
@@ -1913,6 +1916,15 @@ impl Gen {
         match self.cx.chains.get(&id) {
             Some(c) => self.cx.full(&c[c.len() - 1]),
             None => unit(),
+        }
+    }
+
+    // `(*p).a.b`, for a raw p.
+    fn through_raw(&self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Field(base, _) => self.cx.chains.get(&e.id).map(|c| c.len() == 1).unwrap_or(false) && self.through_raw(base),
+            ExprKind::Unary(op, inner) => op == "*" && self.cx.low && is_mark(&self.exact_ty(inner), "*ptr"),
+            _ => false,
         }
     }
 
@@ -2701,10 +2713,12 @@ impl Gen {
             ExprKind::Bool(b) => b.to_string(),
             ExprKind::Path(p) => self.path(e, p),
             ExprKind::Unary(op, inner) => self.unary(e, op, inner),
-            ExprKind::Ref(is_mut, inner) => if *is_mut {
+            ExprKind::Ref(is_mut, inner) => if let Some(s) = self.linked(inner) {
+                s
+            } else if *is_mut {
                 self.mutref(inner)
             } else if self.is_placed(&self.own_ty(inner)) {
-                self.place(inner, false)
+                format!("{}.cell", self.place(inner, false))
             } else {
                 self.hold(inner)
             },
@@ -2901,6 +2915,15 @@ impl Gen {
                     return self.range_lit(lo, hi, con_name(&t).ends_with("Inclusive"), &t);
                 }
                 let class = self.ctor_name(&t, &c.variant, true);
+                if self.is_union(&t) {
+                    let whole = self.exact_ty(e);
+                    let (_, of) = match self.field_place(&whole, &fields[0].name) {
+                        Some(found) => found,
+                        None => die(e.line, &format!("cannot tell how `{}` lies in memory", show(&whole))),
+                    };
+                    let v = self.val(&fields[0].value);
+                    return format!("{}.make({}, {}, {})", class, self.type_ref(&whole), self.type_ref(&of), v);
+                }
                 let mut parts = Vec::new();
                 for f in fields {
                     let v = self.val(&f.value);
@@ -2920,7 +2943,11 @@ impl Gen {
 
     fn unary(&mut self, e: &Expr, op: &str, inner: &Expr) -> String {
         if op == "*" {
+            let live = std::mem::replace(&mut self.live, false);
             let s = self.hold(inner);
+            if live {
+                return format!("{}.live", atom(&s));
+            }
             let t = self.own_ty(inner);
             return self.step(s, &t);
         }
@@ -3029,6 +3056,14 @@ impl Gen {
                 return s;
             }
             return self.to_iter(&s, t);
+        }
+        if let (Ty::Ref(_), Some(Ty::Ref(x))) = (t, self.cx.item_of(t)) {
+            if self.is_linked(&x) && ["Vec", "Array", "VecDeque"].contains(&n.as_str()) {
+                return self.linked_items(s, Some(Ty::Ref(x)));
+            }
+            if self.is_placed(&x) && ["Vec", "Array", "VecDeque", "Option"].contains(&n.as_str()) {
+                return format!("{}.iter_mut_ref", atom(&s));
+            }
         }
         if self.cx.is_user(&n) || ["Option", "Rc", "Guard", "Receiver", "BinaryHeap"].contains(&n.as_str()) || self.needs_drop(t) {
             return self.to_iter(&s, t);
@@ -3495,9 +3530,7 @@ impl Gen {
                 i += 2;
             } else if c == '$' && next == 'V' {
                 // From a pointer to a reference, which is a cell only if it has to be.
-                if !self.wants_cell(ret) {
-                    out.push_str(".v");
-                }
+                out.push_str(if self.wants_cell(ret) { ".cell" } else if find_mut(ret).is_some() { ".live" } else { ".v" });
                 i += 2;
             } else if c == '$' && next == 'L' {
                 let own = callee.args.first().cloned().unwrap_or(unit());
@@ -3916,7 +3949,7 @@ impl Gen {
     fn method(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, elide: bool) -> String {
         let mut res = self.cx.res[&e.id].clone();
         res.callee = self.cx.close(&res.callee);
-        let sig = self.cx.sigs[res.callee.sig].clone();
+        let mut sig = self.cx.sigs[res.callee.sig].clone();
         let recv_ty = self.cx.full(&res.recv);
         let rname = con_name(&recv_ty);
         let out = self.own_ty(e);
@@ -3950,6 +3983,21 @@ impl Gen {
         if let Some(t) = self.cx.mut_inner.get(&e.id) {
             wants_ref = self.kind(&self.cx.full(t)) != Kind::InPlace;
         }
+        let mut name = name;
+        if self.cx.low && sig.self_kind == SelfKind::Shared && self.wants_cell(&out) {
+            // References that know their place come from the methods that hand out `&mut`.
+            for (shared, unique) in [("iter", "iter_mut"), ("get", "get_mut"), ("first", "first_mut"), ("last", "last_mut"), ("values", "values_mut"), ("as_ref", "as_mut")] {
+                let twin = self.cx.lookup(&recv_ty, unique).into_iter().find(|i| !self.cx.sigs[*i].user && self.cx.sigs[*i].owner != "Any");
+                if let (true, Some(id)) = (name == shared, twin) {
+                    res.callee.sig = id;
+                    sig = self.cx.sigs[id].clone();
+                    name = unique;
+                    wants_ref = true;
+                    break;
+                }
+            }
+        }
+        let by_mut = by_mut || sig.self_kind == SelfKind::Mut;
         if name == "clone" || name == "to_owned" {
             if let Ty::Ref(_) = &recv_ty {
                 return self.hold(recv);
@@ -3974,6 +4022,12 @@ impl Gen {
                 return format!("+{}", r);
             }
         }
+        let r = if self.cx.low && ["Vec", "Array", "VecDeque"].contains(&rname.as_str()) {
+            let item = if con_name(&out) == "Iter" || con_name(&out) == "Option" { payload(&out).first().cloned() } else { None };
+            self.linked_items(r, item)
+        } else {
+            r
+        };
         let own = self.finish_method(e, recv, name, args, &res, &sig, &r, &out, wants_ref, &rname);
         // Adapters over owned items have to drop the ones nobody looks at.
         let own = self.owning(own, &out);
@@ -4061,6 +4115,13 @@ impl Gen {
                 let into = self.how(&payload(out)[0], e.line);
                 let call = self.with_block(&res.callee, r, args, out);
                 return call.replacen(".partition", &format!(".partition({})", into), 1);
+            }
+            "cloned" | "copied" | "sum" | "product" if self.cx.low && matches!(payload(&recv_ty).first(), Some(Ty::Ref(t)) if self.is_placed(t)) => {
+                let plain = format!("{}.map {{ |x| Rust.deref(x) }}", atom(r));
+                if name == "cloned" || name == "copied" {
+                    return plain;
+                }
+                return format!("{}.{}(:{})", plain, name, con_name(out));
             }
             "cloned" | "copied" if matches!(payload(&recv_ty).first(), Some(Ty::RefMut(t)) if self.kind(t) == Kind::Value) => {
                 return format!("{}.map {{ |x| x.v }}", atom(r));

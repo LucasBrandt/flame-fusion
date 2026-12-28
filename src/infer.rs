@@ -2463,6 +2463,7 @@ impl Cx {
             ExprKind::Ref(is_mut, inner) => {
                 let w = match self.shallow(want) {
                     Ty::Ref(x) | Ty::RefMut(x) => self.shallow(&x),
+                    Ty::Con(n, x) if n == "*ptr" => self.shallow(&x[0]),
                     other => other,
                 };
                 match &inner.kind {
@@ -3459,9 +3460,12 @@ impl Cx {
             let id = *id;
             return self.inst(id, None, &p.gens);
         }
-        if ["drop", "size_of", "size_of_val", "align_of", "align_of_val"].contains(&last.as_str()) {
-            let id = self.under("mem", &last)[0];
-            return self.inst(id, None, &p.gens);
+        // `use std::mem::*;`
+        for module in ["mem", "ptr", "alloc", "cmp", "iter", "hint"] {
+            if let (Some(id), 1) = (self.under(module, &last).first(), p.canon.len()) {
+                let id = *id;
+                return self.inst(id, None, &p.gens);
+            }
         }
         die(line, &format!("cannot find `{}`, or Verneuil has not learned it yet", p.segs.join("::")))
     }

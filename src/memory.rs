@@ -26,8 +26,28 @@ impl Gen {
 
     // Says so. The compiler starts over with this known.
     pub fn place_type(&mut self, t: &Ty) {
-        if self.kind(t) == Kind::Value {
-            self.wants_placed.insert(show(&peel(t)));
+        self.wants_placed.insert(show(&peel(t)));
+    }
+
+    // A struct is its own reference, but `&s.field` has to know what it is a field of.
+    pub fn is_linked(&self, t: &Ty) -> bool {
+        self.cx.low && self.kind(t) == Kind::InPlace && self.placed.contains(&show(&peel(t)))
+    }
+
+    // `&e`, where e is part of something and its address matters.
+    pub fn linked(&mut self, e: &Expr) -> Option<String> {
+        let part = matches!(&e.kind, ExprKind::Field(_, _)) || matches!(&e.kind, ExprKind::Index(_, i) if !is_range(&self.ty(i)));
+        if part && self.cx.calls.get(&e.id).is_none() && self.is_linked(&self.exact_ty(e)) {
+            return Some(format!("{}.linked", self.place(e, true)));
+        }
+        None
+    }
+
+    // A list whose items are about to be handed out as references.
+    pub fn linked_items(&mut self, list: String, item: Option<Ty>) -> String {
+        match item {
+            Some(Ty::Ref(t) | Ty::RefMut(t)) if self.is_linked(&t) => format!("Rust.linked({}, {})", list, self.type_ref(&t)),
+            _ => list,
         }
     }
 
@@ -109,7 +129,8 @@ impl Gen {
             Ty::Con(n, args) => (n.clone(), args.clone()),
             _ => return format!("opaque(\"{}\", {}, {}{})", shown, size, align, cell),
         };
-        if n.starts_with("Atomic") && !self.cx.is_user(&n) {
+        let own = self.cx.is_user(&n);
+        if n.starts_with("Atomic") && !own {
             let inner = if n == "AtomicPtr" { con1("*ptr", args[0].clone()) } else { con(&n[6..].to_lowercase()) };
             let inner = self.type_ref(&inner);
             return format!("wrap(\"{}\", {}, Rust::Atomic)", shown, inner);
@@ -118,6 +139,7 @@ impl Gen {
             return format!("dyn(\"{}\")", shown);
         }
         match n.as_str() {
+            _ if own => {}
             "*ptr" | "NonNull" => return format!("ptr(\"{}\"{}) {{ {} }}", shown, wide, self.type_const(&args[0], true)),
             "Box" => {
                 let by_cell = self.kind(&peel(&args[0])) == Kind::Value;
@@ -151,7 +173,12 @@ impl Gen {
         }
         if let Some(s) = self.cx.structs.get(&n).cloned() {
             if s.is_union {
-                return format!("raw(\"{}\", {}, {}, {})", shown, size, align, self.class_ref(t));
+                let types = self.fields_of(&s.generics, &args, &s.fields);
+                let mut fields = Vec::new();
+                for (f, t) in s.fields.iter().zip(&types) {
+                    fields.push(format!(", {}: {}", ident(&f.name), self.type_ref(t)));
+                }
+                return format!("raw(\"{}\", {}, {}, {}{})", shown, size, align, self.class_ref(t), fields.join(""));
             }
             if self.cx.is_user(&n) || n == "Reverse" || n == "Wrapping" {
                 let types = self.fields_of(&s.generics, &args, &s.fields);
@@ -231,6 +258,10 @@ impl Gen {
             ExprKind::Index(base, i) if self.cx.calls.get(&e.id).is_none() => {
                 let owner = con_name(&self.chain_end(e.id));
                 if ["Vec", "Array"].contains(&owner.as_str()) {
+                    if owner == "Array" && !is_range(&self.ty(i)) && self.cx.chains[&e.id].len() == 1 && self.is_place(base) {
+                        let whole = self.place(base, is_mut);
+                        return format!("{}.item({}, {})", whole, self.rv(i), ty);
+                    }
                     let s = self.base(base, e.id);
                     if is_range(&self.ty(i)) {
                         let k = self.slice_range(i);
@@ -354,7 +385,7 @@ impl Gen {
         if is_int(&con_name(&from)) {
             return format!("Rust::Ptr.at({}, {})", s, ty);
         }
-        if let Ty::Fn(_, _) = &from {
+        if con_name(&from) == "fn" {
             return format!("Rust::Ptr.code({}, {})", s, ty);
         }
         die(e.line, &format!("cannot make a pointer out of `{}`", show(&from)))

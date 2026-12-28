@@ -1,0 +1,10 @@
+W 65535
+E3 255 254
+H 1 255 9 2 249 255 255 1
+I -6
+char ffffffff fffffffe ffffffff fffffffd
+bool 2 ff 2
+dur ffffffff
+vec ffffffffffffffff
+vec2 fffffffffffffffe
+ord fe 2

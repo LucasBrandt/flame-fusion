@@ -1985,6 +1985,11 @@ impl Layout {
     fn align_to(&self, n: usize) -> Result<Layout, LayoutError>;
 }
 
+impl atomic {
+    #[rb("nil")] fn fence(o: Ordering);
+    #[rb("nil")] fn compiler_fence(o: Ordering);
+}
+
 impl hint {
     #[rb("nil")] fn assert_unchecked(x: bool);
     #[rb("$1")] fn black_box<T>(x: T) -> T;

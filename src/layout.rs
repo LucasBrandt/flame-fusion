@@ -61,8 +61,11 @@ impl Niche {
         let after = self.end.wrapping_add(count) & max;
         let at_start = (before, Niche { start: before, ..self.clone() });
         let at_end = (self.end.wrapping_add(1) & max, Niche { end: after, ..self.clone() });
-        // Zero is the best pattern to leave out, so grow towards it if that gets us there.
-        let to_end = if self.start > self.end {
+        let to_end = if count == 1 {
+            // One value goes where it is cheapest to compare with, except that 0 and 1 go on to 2.
+            let near = |n: u128| n.min(max - n + 1);
+            (self.start == 0 && self.end == 1) || near(after) < near(before)
+        } else if self.start > self.end {
             true
         } else if self.start <= max - self.end {
             count > self.start
@@ -289,6 +292,27 @@ fn niche_layout(variants: &[Vec<Layout>], repr: &[String]) -> Option<Layout> {
     Some(Layout { size: round_up(size, align), align, niche: left, offsets: Vec::new(), variants: all, tag: Some((niche.offset, niche.size)), tags, never, forced })
 }
 
+// The shortest range that has all of these, which may go around past zero.
+fn tightest(used: &[i128], max: u128) -> (u128, u128) {
+    let mut all: Vec<u128> = used.iter().map(|d| (*d as u128) & max).collect();
+    all.sort();
+    if all.is_empty() {
+        return (0, 0);
+    }
+    let last = all.len() - 1;
+    let mut best = (all[0], all[last]);
+    let mut gap = all[0].wrapping_sub(all[last]) & max;
+    if last > 0 {
+        for i in 0..last {
+            if all[i + 1] - all[i] > gap {
+                gap = all[i + 1] - all[i];
+                best = (all[i + 1], all[i]);
+            }
+        }
+    }
+    best
+}
+
 fn tagged_layout(variants: &[Vec<Layout>], discrs: &[i128], repr: &[String]) -> Layout {
     let possible = |i: &usize| is_c(repr) || !variants[*i].iter().any(|f| f.never);
     let used: Vec<i128> = (0..variants.len()).filter(possible).map(|i| discrs[i]).collect();
@@ -334,7 +358,8 @@ fn tagged_layout(variants: &[Vec<Layout>], discrs: &[i128], repr: &[String]) -> 
         }
     }
     let max = largest(tag);
-    let niche = Niche { offset: 0, size: tag, start: (low as u128) & max, end: (high as u128) & max };
+    let (start, end) = tightest(&used, max);
+    let niche = Niche { offset: 0, size: tag, start, end };
     let niche = if niche.available() > 0 { Some(niche) } else { None };
     let tags = discrs.iter().map(|d| Some((*d as u128) & max)).collect();
     let never = !variants.is_empty() && variants.iter().all(|v| v.iter().any(|f| f.never));
@@ -461,6 +486,9 @@ impl Gen {
             Ty::Con(n, args) => (n.trim_start_matches("std::").to_string(), args.clone()),
             _ => return Err(show(t)),
         };
+        if self.cx.is_user(&n) && !show(t).starts_with("std::") {
+            return self.own_layout(t, &n, &args, busy);
+        }
         if is_int(&n) {
             return Ok(scalar(int_bits(&n) as usize / 8));
         }
@@ -545,15 +573,23 @@ impl Gen {
             let open = ["RefCell", "Mutex", "RwLock"].contains(&n.as_str());
             return Ok(struct_layout(&fields, &[], if open { Shaped::MaybeUnsized } else { Shaped::Sized }));
         }
+        if show(t).starts_with("std::") {
+            return Err(show(t));
+        }
+        self.own_layout(t, &n, &args, busy)
+    }
+
+    // Structs and enums, the program's own and Option and its like.
+    fn own_layout(&mut self, t: &Ty, n: &String, args: &Vec<Ty>, busy: &mut Vec<String>) -> Result<Layout, String> {
         let key = show(t);
-        if busy.contains(&key) || key.starts_with("std::") {
+        if busy.contains(&key) {
             return Err(key);
         }
         busy.push(key.clone());
         let mut found = Err(key);
-        if let Some(s) = self.cx.structs.get(&n).cloned() {
-            if self.cx.is_user(&n) {
-                let types = self.fields_of(&s.generics, &args, &s.fields);
+        if let Some(s) = self.cx.structs.get(n).cloned() {
+            if self.cx.is_user(n) {
+                let types = self.fields_of(&s.generics, args, &s.fields);
                 let fields = self.many(&types, busy)?;
                 found = Ok(if s.is_union {
                     union_layout(&fields, &s.repr)
@@ -564,7 +600,7 @@ impl Gen {
                     struct_layout(&fields, &s.repr, if open { Shaped::MaybeUnsized } else { Shaped::Sized })
                 });
             }
-        } else if let Some(e) = self.cx.enums.get(&n).cloned() {
+        } else if let Some(e) = self.cx.enums.get(n).cloned() {
             let mut variants = Vec::new();
             let mut discrs = Vec::new();
             let mut next: i128 = 0;
@@ -574,7 +610,7 @@ impl Gen {
                 }
                 discrs.push(next);
                 next += 1;
-                let types = self.fields_of(&e.generics, &args, &v.fields);
+                let types = self.fields_of(&e.generics, args, &v.fields);
                 variants.push(self.many(&types, busy)?);
             }
             found = Ok(enum_layout(&variants, &discrs, &e.repr));

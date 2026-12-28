@@ -1,0 +1,17 @@
+6 7 2
+true
+Some(6)
+shared true
+one left
+drop shared
+[4, 5, 6] 1
+[-1, 0, 10, 20, 35] Some(-1) 5
+[36, 21, 11, 1, 0]
+[35, 20, 10, 0, -1]
+Some(35)
+drop x
+list goes
+drop y
+drop z
+Some(100) Some(2) true
+Some(3) None

@@ -1202,7 +1202,9 @@ impl Parser {
                         let plain: Vec<Ty> = args.iter().filter(|a| !is_binding(a)).cloned().collect();
                         return Ty::Con(format!("dyn {}", name), plain);
                     }
-                    other => return if marked { con1("dynfn", other.clone()) } else { other.clone() },
+                    other if marked => return con1("dynfn", other.clone()),
+                    other if self.low => return con1("closure", other.clone()),
+                    other => return other.clone(),
                 }
             }
             return bounds[0].clone();

@@ -1,0 +1,26 @@
+true false
+true false
+true false
+true
+false
+false 5
+true true false Some(7)
+[0, 1, 2]
+2 true
+8 16 24
+4 true
+Point { x: 20, y: 13 } 4
+[20, 13] 20
+[100, 1, 2] 3
+1
+[[0, 2, 4, 6], [8, 10, 12, 14], [16, 18, 20, 22]] 9
+true true
+Point { x: 6, y: 2 } 8 1099511627777 24
+9 node! true
+4 [1, 2] true false
+1 2
+true 2
+Some("five") "other" 2
+true 1
+0x0 true 0x0 None
+None 8

@@ -58,9 +58,9 @@ pub struct Slot {
     pub by_cell: bool,
 }
 
-const RUNTIME_TRAITS: [&str; 18] = [
+const RUNTIME_TRAITS: [&str; 19] = [
     "Display", "Debug", "PartialEq", "PartialOrd", "Ord", "Hash", "Clone", "Iterator", "Drop", "Error", "Future", "LowerHex",
-    "UpperHex", "Binary", "Octal", "LowerExp", "UpperExp", "Pointer",
+    "UpperHex", "Binary", "Octal", "LowerExp", "UpperExp", "Pointer", "DoubleEndedIterator",
 ];
 
 fn number_after(s: &str, from: usize) -> (usize, usize) {

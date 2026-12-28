@@ -1,0 +1,15 @@
+1 8 hi there 11 [1, 9, 3] 56
+drop 2
+drop 11
+dog:8 32
+ant:8 4
+bye dog:8
+--
+bye ant:8
+int -5 Header { kind: 1, len: 8 }
+pair 3 4 Header { kind: 2, len: 2 }
+IntObj { head: Header { kind: 1, len: 8 }, value: -5 }
+one two
+one
+Some(0) Some(2) None
+two
