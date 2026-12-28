@@ -56,6 +56,8 @@ pub struct Gen {
     pub globals: HashSet<String>,
     pub recursive: bool,
     asks_capacity: bool,
+    filling: Option<Callee>, // whose template `fill` is working on
+    asks_size: bool, // size_hint, or anything else that shows it
     pub const_deps: Vec<String>,
     pub const_done: HashSet<String>,
     pub const_queue: Vec<ConstJob>,
@@ -82,8 +84,10 @@ pub struct Gen {
     temp_count: usize,
     ends_clean: bool,
     used: Vec<String>,
+    whole: Vec<String>, // see taken_whole
     line: usize, // for error messages
     under_ref: bool, // inside a `&pattern`, whose target cannot change meanwhile
+    shapes: HashMap<String, String>, // see drop_parts
     same_names: bool, // alternatives of one pattern bind the same variables
 }
 
@@ -236,6 +240,7 @@ impl Gen {
         let drops = droppers.iter().any(|d| !is_lib(d) || words.contains(d));
         let channel = words.contains("channel") || words.contains("sync_channel");
         self.counts = ["downgrade", "strong_count", "try_unwrap", "make_mut", "get_mut", "into_inner"].iter().any(|w| words.contains(*w));
+        self.asks_size = words.contains("size_hint") || words.contains("capacity");
         self.asks_capacity = calls.values().any(|seen| seen.contains("capacity"));
         self.any_drop = drops || self.counts || channel;
         let guards = ["borrow", "borrow_mut", "try_borrow", "try_borrow_mut", "lock", "try_lock", "read", "write", "wait"];
@@ -325,6 +330,8 @@ impl Gen {
                 "Receiver" => true,
                 "Formatter" | "JoinHandle" | "Scope" => false,
                 "Future" => self.any_drop,
+                // Unless the checker saw that it only borrows: see Cx::borrows_only.
+                "Iter" => self.any_drop && !(args.len() > 1 && is_con(&args[1], "borrowed")),
                 _ => {
                     if n.starts_with("dyn ") {
                         return self.any_drop;
@@ -447,7 +454,7 @@ impl Gen {
             self.taken.insert("me".to_string());
             let t = self.cx.self_param(c);
             if self.needs_drop(&t) {
-                self.on_exit("me");
+                self.on_exit("me", &t);
             }
         } else if f.self_kind == SelfKind::Value {
             let t = c.self_ty.clone();
@@ -455,7 +462,7 @@ impl Gen {
                 self.self_name = "this".to_string();
                 self.taken.insert("this".to_string());
                 lines.push("this = self".to_string());
-                self.on_exit("this");
+                self.on_exit("this", &t);
             } else if self.is_copy_object(&t) && f.self_is_mut {
                 self.self_name = "this".to_string();
                 self.taken.insert("this".to_string());
@@ -512,7 +519,8 @@ impl Gen {
         match t {
             Ty::Ref(_) => Kind::Value, // `*r = &other` points r elsewhere
             Ty::Con(n, _) => match n.as_str() {
-                "bool" | "char" | "()" | "Rc" | "Weak" | "ThreadId" | "Range" | "Waker" => Kind::Value,
+                "bool" | "char" | "()" | "Rc" | "Weak" | "ThreadId" | "Waker" => Kind::Value,
+                _ if is_range(t) => Kind::Value,
                 _ => if is_int(n) || is_float(n) || is_plain(n) || self.cx.enums.contains_key(n) { Kind::Value } else { Kind::InPlace },
             },
             _ => Kind::Value,
@@ -575,6 +583,18 @@ impl Gen {
                 "Vec" | "VecDeque" => "[]".to_string(),
                 "HashMap" => "{}".to_string(),
                 "HashSet" => "Set[]".to_string(),
+                "Iter" => match args.get(1) {
+                    Some(Ty::Con(adapter, of)) if !of.is_empty() => {
+                        let mut parts = Vec::new();
+                        for t in of {
+                            let d = self.default_of(t);
+                            parts.push(self.to_iter(&d, t));
+                        }
+                        let rest = if parts.len() > 1 { format!("({})", parts[1]) } else { String::new() };
+                        format!("{}.{}{}", atom(&parts[0]), adapter, rest)
+                    }
+                    _ => "Rust::Iter.empty".to_string(),
+                },
                 "BTreeMap" | "BTreeSet" | "BinaryHeap" | "DefaultHasher" => format!("Rust::{}.new", n),
                 "Option" => "None".to_string(),
                 "()" => "nil".to_string(),
@@ -673,12 +693,58 @@ impl Gen {
         let ruby = self.declare(name, is_mut);
         let t = self.cx.full(&self.cx.types[p.id]);
         if self.needs_drop(&t) {
-            self.on_exit(&ruby);
+            self.on_exit(&ruby, &t);
         }
         ruby
     }
 
-    fn on_exit(&mut self, ruby: &str) {
+    // Rust.drop looks at values, and a value does not say whether it was only borrowed. For the
+    // likes of `(&T, T)` this spells out which parts to drop: [false, true].
+    fn drop_parts(&mut self, t: &Ty) -> Option<String> {
+        if !self.lends(t, false) {
+            return None;
+        }
+        if !self.needs_drop(t) {
+            return Some("false".to_string());
+        }
+        let mut parts = Vec::new();
+        for a in payload(t) {
+            let part = self.drop_parts(&a);
+            let plain = if self.needs_drop(&a) { "true" } else { "false" };
+            parts.push(part.unwrap_or(plain.to_string()));
+        }
+        Some(format!("[{}]", parts.join(", ")))
+    }
+
+    // Is there a reference to something droppable among the library types that make up `t`?
+    fn lends(&mut self, t: &Ty, inside: bool) -> bool {
+        match t {
+            Ty::Ref(x) | Ty::RefMut(x) => inside && self.needs_drop(x) || self.lends(x, true),
+            Ty::Con(n, args) => !self.cx.is_user(n) && args.iter().any(|a| self.lends(a, true)),
+            _ => false,
+        }
+    }
+
+    fn drop_value(&mut self, s: &str, t: &Ty) -> String {
+        match self.drop_parts(t) {
+            Some(parts) => format!("Rust.drop_parts({}, {})", s, parts),
+            None => format!("Rust.drop({})", s),
+        }
+    }
+
+    // `x = Rust.drop(x)`, for a variable that on_exit was told about.
+    fn drop_name(&self, ruby: &str) -> String {
+        match self.shapes.get(ruby) {
+            Some(parts) => format!("{} = Rust.drop_parts({}, {})", ruby, ruby, parts),
+            None => format!("{} = Rust.drop({})", ruby, ruby),
+        }
+    }
+
+    fn on_exit(&mut self, ruby: &str, t: &Ty) {
+        match self.drop_parts(t) {
+            Some(parts) => self.shapes.insert(ruby.to_string(), parts),
+            None => self.shapes.remove(ruby),
+        };
         let last = self.scopes.len() - 1;
         if self.scopes[last].drops.iter().any(|d| d == ruby) {
             return;
@@ -711,7 +777,7 @@ impl Gen {
         if scope.drops.is_empty() {
             return body;
         }
-        let drops: Vec<String> = scope.drops.iter().rev().map(|d| format!("{} = Rust.drop({})", d, d)).collect();
+        let drops: Vec<String> = scope.drops.iter().rev().map(|d| self.drop_name(d)).collect();
         if in_method {
             return format!("ensure!{}\nensure\n{}", indent(&body), indent(&drops.join("\n")));
         }
@@ -766,7 +832,7 @@ impl Gen {
         let mut out = Vec::new();
         while self.temps.len() > mark {
             let t = self.temps.pop().unwrap();
-            out.push(format!("{} = Rust.drop({})", t, t));
+            out.push(self.drop_name(&t));
         }
         out
     }
@@ -845,7 +911,7 @@ impl Gen {
             }
             let t = self.own_ty(e);
             let v = self.val(e);
-            return if self.needs_drop(&t) { format!("Rust.drop({})", v) } else { v };
+            return if self.needs_drop(&t) { self.drop_value(&v, &t) } else { v };
         }
         if let Some(b) = els {
             let v = self.subject(e, pat);
@@ -868,6 +934,9 @@ impl Gen {
             return format!("{} = {}", self.declare(name, false), v);
         }
         if let PatKind::Tuple(items) = &pat.kind {
+            if items.is_empty() {
+                return self.val(e);
+            }
             if self.all_simple(items) {
                 let v = self.val(e);
                 let mut names = Vec::new();
@@ -926,7 +995,7 @@ impl Gen {
             _ => self.cx.expr_diverges(e),
         };
         if !place && !flows && self.needs_drop(&t) {
-            return format!("Rust.drop({})", s);
+            return self.drop_value(&s, &t);
         }
         s
     }
@@ -1005,6 +1074,14 @@ impl Gen {
                 Some(r) if i > r => format!("-{}", items.len() - i),
                 _ => i.to_string(),
             };
+            if let (PatKind::Bind(name, _, _, Some(_)), true, Ty::RefMut(_)) = (&p.kind, rest == Some(i), self.cx.full(&self.cx.types[p.id])) {
+                // `rest @ ..` of a `&mut [T]` is a window, not a copy.
+                self.holder(holder);
+                let ruby = self.declare(name, false);
+                self.prologue.push(format!("{} = {}.slice_mut({}...{}.size - {})", ruby, holder, i, holder, items.len() - i - 1));
+                parts.push("*".to_string());
+                continue;
+            }
             parts.push(self.sub_pat(p, holder, &key));
         }
         parts.join(", ")
@@ -1086,7 +1163,11 @@ impl Gen {
                     if s == "_" {
                         continue;
                     }
+                    let name = if is_range(&c.ty) { f.name.clone() } else { name };
                     parts.push(if s == name { format!("{}:", name) } else { format!("{}: {}", name, s) });
+                }
+                if is_range(&c.ty) {
+                    return if parts.is_empty() { "_".to_string() } else { format!("{{{}}}", parts.join(", ")) };
                 }
                 if parts.is_empty() { class } else { format!("{}[{}]", class, parts.join(", ")) }
             }
@@ -1155,7 +1236,7 @@ impl Gen {
                 let t = self.cx.full(&self.cx.types[p.id]);
                 if self.needs_drop(&t) {
                     let name = self.temp();
-                    self.on_exit(&name);
+                    self.on_exit(&name, &t);
                     return name;
                 }
                 "_".to_string()
@@ -1173,7 +1254,7 @@ impl Gen {
                 let mut holder = String::new();
                 let own = self.cx.full(&self.cx.types[p.id]);
                 if self.needs_drop(&own) {
-                    self.on_exit(&t);
+                    self.on_exit(&t, &own);
                 }
                 if spread(p).len() > 1 {
                     let test = self.test_pat(&t, p);
@@ -1277,7 +1358,7 @@ impl Gen {
         let s = self.expr(e);
         let tmp = self.temp();
         self.temps.push(tmp.clone());
-        self.on_exit(&tmp);
+        self.on_exit(&tmp, &t);
         format!("({} = {})", tmp, s)
     }
 
@@ -1340,6 +1421,16 @@ impl Gen {
         }
         if name == "Iter" && con_name(&h) != "Iter" {
             return self.to_iter(&s, &h);
+        }
+        if let (true, Ty::RefMut(_), Ty::Con(_, _)) = (name == "Iter" && self.any_drop, &h, want) {
+            return format!("{}.lend", atom(&s));
+        }
+        if name == "Range" && self.cx.is_user(&con_name(&h)) {
+            // Somebody's own RangeBounds.
+            let b: Vec<Callee> = ["start_bound", "end_bound"].iter().filter_map(|m| self.cx.callee(&strip(&h), m, &Vec::new())).collect();
+            if b.len() == 2 {
+                return format!("Tuple[{}.{}, {}.{}]", atom(&s), self.name_ref(&b[0]), atom(&s), self.name_ref(&b[1]));
+            }
         }
         if name == "Future" && con_name(&h) != "Future" {
             return s;
@@ -1417,6 +1508,9 @@ impl Gen {
             return format!("{}.v.iter", atom(s));
         }
         if let Ty::RefMut(inner) = t {
+            if self.steps_in_place(inner) {
+                return self.iter_cell(s, inner);
+            }
             let item = payload(inner);
             if !item.is_empty() {
                 let suffix = if self.kind(&item[item.len() - 1]) == Kind::InPlace { "" } else { "_ref" };
@@ -1427,7 +1521,11 @@ impl Gen {
             Ty::Con(_, _) => self.needs_drop(t),
             _ => false,
         };
-        format!("{}.iter{}", atom(s), if owned { ".owning" } else { "" })
+        if owned {
+            let item = self.cx.item_of(t).map(|i| self.cx.full(&i)).unwrap_or(unit());
+            return self.owning(format!("{}.iter", atom(s)), &con1("Iter", item));
+        }
+        format!("{}.iter", atom(s))
     }
 
     // A by-value use. Copies are copied; anything that will be dropped is moved for real.
@@ -1503,9 +1601,9 @@ impl Gen {
     fn mutref(&mut self, e: &Expr) -> String {
         let t = self.own_ty(e);
         if let ExprKind::Index(base, i) = &e.kind {
-            if con_name(&self.ty(i)) == "Range" && self.cx.calls.get(&e.id).is_none() {
+            if is_range(&self.ty(i)) && self.cx.calls.get(&e.id).is_none() {
                 let s = self.base(base, e.id);
-                let k = self.rv(i);
+                let k = self.slice_range(i);
                 return format!("{}.slice_mut({})", atom(&s), strip_parens(&k));
             }
         }
@@ -1533,6 +1631,11 @@ impl Gen {
             return self.hold(e);
         }
         match &e.kind {
+            ExprKind::Field(base, name) if is_range(&self.chain_end(e.id)) => {
+                let read = self.expr(e);
+                let write = self.assign_bound(base, name, "new");
+                format!("Rust::Ref.new(-> {{ {} }}, ->(new) {{ {} }})", read, write)
+            }
             ExprKind::Field(base, name) => {
                 let s = self.base(base, e.id);
                 if name.starts_with('_') && is_digits(&name[1..]) {
@@ -1552,6 +1655,9 @@ impl Gen {
                 let n = self.expr(e);
                 if n == "me" {
                     return n;
+                }
+                if !is_word(&n) || n.starts_with(|c: char| c.is_uppercase()) {
+                    return format!("Rust::Cell.new({})", n); // a constant: `&mut None`
                 }
                 format!("Rust::Ref.new(-> {{ {} }}, ->(new) {{ {} = new }})", n, n)
             }
@@ -1611,6 +1717,7 @@ impl Gen {
                     }
                 }
             }
+            ExprKind::Field(base, name) if is_range(&self.chain_end(target.id)) => self.assign_bound(base, name, v),
             ExprKind::Field(base, name) => {
                 let s = self.base(base, target.id);
                 if con_name(&self.chain_end(target.id)) == "tuple" {
@@ -1653,6 +1760,19 @@ impl Gen {
         }
     }
 
+    // Ruby's ranges never change: `r.start = x` makes a new one.
+    fn assign_bound(&mut self, base: &Expr, name: &str, v: &str) -> String {
+        let old = self.rv(base);
+        let new = format!("{}.with_{}({})", atom(&old), name, v);
+        match self.own_ty(base) {
+            Ty::RefMut(_) => {
+                let cell = self.hold(base);
+                format!("{}.v = {}", atom(&cell), new)
+            }
+            _ => self.assign(base, &new),
+        }
+    }
+
     fn chain_end(&self, id: usize) -> Ty {
         match self.cx.chains.get(&id) {
             Some(c) => self.cx.full(&c[c.len() - 1]),
@@ -1661,6 +1781,9 @@ impl Gen {
     }
 
     fn read_field(&mut self, s: &str, name: &str, owner: &Ty) -> String {
+        if is_range(owner) {
+            return format!("{}.{}", atom(s), if name == "start" { "begin" } else { "end" });
+        }
         let f = ident(name);
         if s == "self" {
             return format!("@{}", f);
@@ -1962,6 +2085,9 @@ impl Gen {
         if con_name(&t) == "Option" {
             return format!("{}.try {{ return None }}", atom(&s));
         }
+        if con_name(&t) == "ControlFlow" {
+            return format!("{}.try {{ |b| return Rust::ControlFlow::Break[b] }}", atom(&s));
+        }
         let ret = self.cx.full(&self.rets[self.rets.len() - 1]);
         let mut conv = "e".to_string();
         if let (Ty::Con(_, a), Ty::Con(n, b)) = (&t, &ret) {
@@ -2148,28 +2274,21 @@ impl Gen {
                     }
                     return format!("{}.{}({})", atom(&s), self.name_ref(&c), k);
                 }
-                let k = self.rv(i);
+                let k = if is_range(&self.ty(i)) { self.slice_range(i) } else { self.rv(i) };
                 let n = con_name(&self.chain_end(e.id));
                 if n == "str" || n == "String" {
                     return format!("{}.byte_slice({})", atom(&s), strip_parens(&k));
                 }
-                if con_name(&self.ty(i)) == "Range" {
+                if is_range(&self.ty(i)) {
                     return format!("{}.slice_at({})", atom(&s), strip_parens(&k));
                 }
                 format!("{}.fetch({})", atom(&s), k)
             }
             ExprKind::Range(a, b, incl) => {
-                let lo = match a {
-                    Some(x) => self.rv(x),
-                    None => "0".to_string(),
-                };
-                match b {
-                    Some(x) => {
-                        let hi = self.rv(x);
-                        format!("({}{}{})", atom(&lo), if *incl { ".." } else { "..." }, atom(&hi))
-                    }
-                    None => format!("({}..)", atom(&lo)),
-                }
+                let t = self.own_ty(e);
+                let lo = a.as_ref().map(|x| self.rv(x));
+                let hi = b.as_ref().map(|x| self.rv(x));
+                self.range_lit(lo, hi, *incl, &t)
             }
             ExprKind::Cast(inner, _) => {
                 let to = self.own_ty(e);
@@ -2213,6 +2332,7 @@ impl Gen {
                 self.loops = loops;
                 self.rets.pop();
                 let code = format!("Rust::Future.new(-> {})", braces("", &body));
+                self.whole = self.used.clone();
                 self.own_captures(code, mark, depth, true)
             }
             ExprKind::Await(inner) => {
@@ -2245,9 +2365,9 @@ impl Gen {
                 let per_pass = std::mem::take(&mut self.scopes[depth].drops);
                 let mut s = self.loop_text(label, &format!("while {}", cond), b, &lead, &per_pass);
                 self.scopes.pop();
-                for t in done.iter().map(|d| d[..d.find(' ').unwrap()].to_string()) {
-                    self.on_exit(&t);
-                    s.push_str(&format!("\n{} = Rust.drop({})", t, t));
+                for d in done {
+                    self.scopes[depth - 1].drops.push(d[..d.find(' ').unwrap()].to_string());
+                    s.push_str(&format!("\n{}", d));
                 }
                 s
             }
@@ -2290,6 +2410,19 @@ impl Gen {
             ExprKind::Struct(p, fields, base) => {
                 let t = self.own_ty(e);
                 let c = self.cx.ctor(&p.canon).unwrap();
+                if is_range(&t) {
+                    let (mut lo, mut hi) = (None, None);
+                    if let Some(b) = base {
+                        let whole = self.hold(b);
+                        lo = Some(format!("{}.begin", atom(&whole)));
+                        hi = Some(format!("{}.end", atom(&whole)));
+                    }
+                    for f in fields {
+                        let v = self.val(&f.value);
+                        if f.name == "start" { lo = Some(v) } else { hi = Some(v) }
+                    }
+                    return self.range_lit(lo, hi, con_name(&t).ends_with("Inclusive"), &t);
+                }
                 let class = self.ctor_name(&t, &c.variant, true);
                 let mut parts = Vec::new();
                 for f in fields {
@@ -2390,8 +2523,8 @@ impl Gen {
         if owned {
             // Whatever the loop does not get to still has to be dropped.
             let tmp = self.temp();
-            self.on_exit(&tmp);
-            after = format!("\n{} = Rust.drop({})", tmp, tmp);
+            self.on_exit(&tmp, &t);
+            after = format!("\n{}", self.drop_name(&tmp));
             s = format!("({} = {})", tmp, s);
         }
         self.scopes.push(Scope::default());
@@ -2476,8 +2609,9 @@ impl Gen {
 
     // What a match or `if let` looks at. `&mut place` needs no cell just to be taken apart.
     fn subject(&mut self, e: &Expr, pat: &Pat) -> String {
-        if let ExprKind::Ref(_, inner) = &e.kind {
-            return self.rv(inner);
+        if let ExprKind::Ref(is_mut, inner) = &e.kind {
+            let part = matches!(&inner.kind, ExprKind::Index(_, i) if is_range(&self.ty(i)));
+            return if *is_mut && part { self.mutref(inner) } else { self.rv(inner) };
         }
         let t = self.own_ty(e);
         self.keep_whole = !self.needs_drop(&t);
@@ -2594,7 +2728,26 @@ impl Gen {
         self.saw_return = saved;
         let list = if ps.is_empty() { "->".to_string() } else { format!("->({})", ps.join(", ")) };
         let code = format!("{} {}", list, braces("", &text));
+        self.whole = self.taken_whole(body);
         self.own_captures(code, mark, depth, is_move)
+    }
+
+    // The outer variables a closure uses as a whole, not just for a field it can copy out.
+    fn taken_whole(&self, body: &Expr) -> Vec<String> {
+        let mut parts: HashSet<usize> = HashSet::new();
+        let mut out = Vec::new();
+        walk(body, &mut |e| match &e.kind {
+            ExprKind::Field(_, _) if self.cx.is_copy(&self.own_ty(e)) => {
+                let mut x = e;
+                while let ExprKind::Field(inner, _) = &x.kind {
+                    x = inner;
+                }
+                parts.insert(x.id);
+            }
+            ExprKind::Path(p) if !parts.contains(&e.id) => out.extend(self.name_of(&p.segs[0])),
+            _ => {}
+        });
+        out
     }
 
     // A `move` closure gets its own copy of what it uses; a Ruby closure would share the
@@ -2609,14 +2762,14 @@ impl Gen {
         let mut owned: Vec<String> = Vec::new();
         for n in self.used[mark..].to_vec() {
             let live = self.scopes.iter().take(depth).any(|s| s.names.iter().any(|x| x.ruby == n));
-            let drops = self.scopes.iter().take(depth).any(|s| s.drops.contains(&n));
+            let drops = (self.whole.contains(&n) || n == "this") && self.scopes.iter().take(depth).any(|s| s.drops.contains(&n));
             let changes = shared || self.scopes.iter().take(depth).any(|s| s.names.iter().any(|x| x.ruby == n && x.is_mut));
             if names.contains(&n) || !(live && (changes || drops) || drops && n == "this") {
                 continue;
             }
             args.push(if drops { format!("Rust.moved({}, {} = nil)", n, n) } else { n.clone() });
             if drops {
-                owned.push(format!("{} = Rust.drop({})", n, n));
+                owned.push(self.drop_name(&n));
             }
             names.push(n);
         }
@@ -2640,6 +2793,7 @@ impl Gen {
             self.saw_return = saved;
             let list = if ps.is_empty() { "->".to_string() } else { format!("->({})", ps.join(", ")) };
             let code = format!("{} {}", list, braces("", &text));
+            self.whole = self.taken_whole(body);
             let owned = self.own_captures(code.clone(), mark, depth, *is_move);
             if owned != code {
                 return (true, format!("&({})", owned));
@@ -2735,7 +2889,11 @@ impl Gen {
                     args.insert(0, recv.clone());
                     recv = format!("{}.v", recv);
                 }
-                self.call_sig(&c, &recv, &args, &ret)
+                let from = match self.own_ty(e) {
+                    Ty::Fn(ps, _) if !ps.is_empty() => ps[0].clone(),
+                    _ => unit(),
+                };
+                self.call_path(&c, &recv, &from, &args, &ret, e.line)
             } else {
                 self.static_call(&c, &names, &ret, e.line)
             };
@@ -2747,6 +2905,9 @@ impl Gen {
                     Ty::Fn(_, r) => *r,
                     other => other,
                 };
+                if is_range(&t) {
+                    return "(nil..)".to_string();
+                }
                 let name = self.ctor_name(&t, &c.variant, true);
                 return match c.shape {
                     Shape::Tuple => {
@@ -2803,7 +2964,8 @@ impl Gen {
                 out.push_str(recv_ty);
                 i += 2;
             } else if c == '$' && next == 'D' {
-                out.push_str(&self.default_of(ret));
+                let t = strip(ret);
+                out.push_str(&self.default_of(&t));
                 i += 2;
             } else if c == '$' && next == 'M' {
                 // `_ref` when the caller needs a cell for what comes back.
@@ -2811,6 +2973,17 @@ impl Gen {
                 if inner.map(|t| self.kind(&t) != Kind::InPlace).unwrap_or(false) {
                     out.push_str("_ref");
                 }
+                i += 2;
+            } else if c == '$' && next == 'E' {
+                let item = payload(&self.filling.as_ref().unwrap().self_ty).first().cloned();
+                if item.map(|t| self.kind(&t) != Kind::InPlace).unwrap_or(false) {
+                    out.push_str("_ref");
+                }
+                i += 2;
+            } else if c == '$' && next == 'N' {
+                let c = self.filling.as_ref().unwrap();
+                let at = self.cx.sigs[c.sig].generics.iter().position(|g| g == "N").unwrap();
+                out.push_str(&con_name(&c.args[at])[1..]);
                 i += 2;
             } else if c == '$' && next == 'K' {
                 out.push_str(match con_name(ret).as_str() {
@@ -2841,6 +3014,7 @@ impl Gen {
 
     // Applies an already rendered receiver and arguments to a signature.
     fn call_sig(&mut self, c: &Callee, recv: &str, args: &Vec<String>, ret: &Ty) -> String {
+        self.filling = Some(c.clone());
         let sig = self.cx.sigs[c.sig].clone();
         if !sig.rb.is_empty() {
             return self.fill(&sig, recv, &con_name(&c.self_ty), args, ret);
@@ -2858,7 +3032,26 @@ impl Gen {
         format!("{}.{}({})", atom(recv), name, args.join(", "))
     }
 
+    // `Trait::method(recv, args)`, where finish_method would have seen `recv.method(args)`.
+    fn call_path(&mut self, c: &Callee, recv: &str, from: &Ty, args: &Vec<String>, ret: &Ty, line: usize) -> String {
+        let (user, name) = (self.cx.sigs[c.sig].user, self.cx.sigs[c.sig].name.clone());
+        if !user {
+            match name.as_str() {
+                "into" => return self.convert(recv, from, ret, line),
+                "collect" => return format!("{}.{}", atom(recv), self.collector(ret, line)),
+                "sum" | "product" => return format!("{}.{}(:{})", atom(recv), name, con_name(ret)),
+                "parse" => return format!("{}.parse(:{})", atom(recv), con_name(&payload(ret)[0])),
+                "try_into" | "hash" | "unzip" | "downcast_ref" | "downcast_mut" | "downcast" | "is" | "or_default" | "concat" | "join" => {
+                    die(line, &format!("`{}` through a path is not supported; write it as a method call, inside a closure if need be", name))
+                }
+                _ => {}
+            }
+        }
+        self.call_sig(c, recv, args, ret)
+    }
+
     fn static_call(&mut self, c: &Callee, args: &Vec<String>, ret: &Ty, line: usize) -> String {
+        self.filling = Some(c.clone());
         let sig = self.cx.sigs[c.sig].clone();
         if !sig.user {
             if sig.owner == "String" && sig.name == "from" && args[0].starts_with('"') {
@@ -2874,7 +3067,7 @@ impl Gen {
                 let cell = find_mut(ret).map(|t| self.kind(&t) != Kind::InPlace).unwrap_or(false);
                 return format!("Rust::{}.{}{}({})", sig.owner, sig.name, if cell { "_ref" } else { "" }, args.join(", "));
             }
-            if sig.owner == "array" {
+            if sig.owner == "array" && sig.name != "repeat" {
                 let count = con_name(&payload(ret)[1]);
                 return format!("Array.new({}, {})", &count[1..], args[0]).replace(", &->", ", &->");
             }
@@ -2888,6 +3081,9 @@ impl Gen {
                     };
                     return format!("{}{}", atom(&args[0]), suffix);
                 }
+            }
+            if sig.owner == "mem" && sig.name == "drop" && self.any_drop {
+                return self.drop_value(&args[0], &c.args[0]);
             }
             if sig.owner == "mem" && ["$Z", "$A", "$T"].contains(&sig.rb.as_str()) {
                 let wide = strip(&c.args[0]);
@@ -2990,11 +3186,13 @@ impl Gen {
                     let c = self.cx.close(&c);
                     let sig = self.cx.sigs[c.sig].clone();
                     if sig.self_kind == SelfKind::Static {
-                        if !sig.user && sig.params.iter().any(|p| is_fn(p)) {
-                            return self.with_block(&c, "", args, &out);
-                        }
-                        let vals = self.vals(args);
-                        return self.static_call(&c, &vals, &out, e.line);
+                        let made = if !sig.user && sig.params.iter().any(|p| is_fn(p)) {
+                            self.with_block(&c, "", args, &out)
+                        } else {
+                            let vals = self.vals(args);
+                            self.static_call(&c, &vals, &out, e.line)
+                        };
+                        return if sig.user { made } else { self.owning(made, &out) };
                     }
                     let recv = self.val(&args[0]);
                     let mut vals = self.vals(&args[1..].to_vec());
@@ -3007,7 +3205,7 @@ impl Gen {
                     }
                     let have = self.own_ty(&args[0]);
                     let recv = if sig.user { recv } else { self.coerce(recv, &strip_ref(&have), &c.self_ty) };
-                    return self.call_sig(&c, &recv, &vals, &out);
+                    return self.call_path(&c, &recv, &have, &vals, &out, e.line);
                 }
                 if let Some(c) = self.cx.ctor(&p.canon) {
                     let name = self.ctor_name(&out, &c.variant, true);
@@ -3023,13 +3221,49 @@ impl Gen {
         format!("{}.({})", atom(&s), self.vals(args).join(", "))
     }
 
+    // Iterators that are values to Ruby, so that `&mut` to one is a cell: ranges and enums.
+    fn steps_in_place(&self, t: &Ty) -> bool {
+        let t = self.cx.full(t);
+        is_range(&t) || self.cx.enums.contains_key(&con_name(&t)) && self.cx.has_impl(&t, "Iterator")
+    }
+
+    fn iter_cell(&self, cell: &str, t: &Ty) -> String {
+        format!("Rust.{}({})", if is_range(&self.cx.full(t)) { "range_iter" } else { "iter_cell" }, cell)
+    }
+
+    // A range that only says which part of a slice is meant: `..n` may as well start at 0.
+    fn slice_range(&mut self, e: &Expr) -> String {
+        match &e.kind {
+            ExprKind::Range(None, Some(b), incl) => {
+                let hi = self.rv(b);
+                format!("(0{}{})", if *incl { ".." } else { "..." }, atom(&hi))
+            }
+            _ => self.rv(e),
+        }
+    }
+
+    fn range_lit(&mut self, lo: Option<String>, hi: Option<String>, incl: bool, t: &Ty) -> String {
+        let item = payload(t).first().map(|t| con_name(t)).unwrap_or("usize".to_string());
+        let dots = if incl { ".." } else { "..." };
+        // Ruby will not make a range of things it cannot compare.
+        let safe = is_int(&item) || ["char", "str", "String", "()"].contains(&item.as_str()) || lo.is_none() || hi.is_none();
+        match (lo, hi) {
+            (Some(a), Some(b)) if !safe => format!("Rust.range({}, {}, {})", a, b, !incl),
+            (Some(a), Some(b)) => format!("({}{}{})", atom(&a), dots, atom(&b)),
+            (Some(a), None) => format!("({}..)", atom(&a)),
+            (None, Some(b)) => format!("(nil{}{})", dots, atom(&b)),
+            (None, None) => "(nil..)".to_string(),
+        }
+    }
+
     fn receiver(&mut self, recv: &Expr, res: &Res, kind: SelfKind) -> String {
         let chain = res.chain.clone();
         let own = self.own_ty(recv);
-        if res.to_iter && kind == SelfKind::Mut && self.is_place(recv) && con_name(&self.cx.full(&chain[chain.len() - 1])) == "Range" {
+        let by_mut = kind == SelfKind::Mut && self.is_place(recv) || chain.len() > 1 && self.cx.is_mut(&chain[chain.len() - 2]);
+        if res.to_iter && by_mut && self.steps_in_place(&chain[chain.len() - 1]) {
             // `r.next()` moves the range itself along.
             let cell = self.cell(recv, &chain);
-            return format!("Rust.range_iter({})", cell);
+            return self.iter_cell(&cell, &chain[chain.len() - 1]);
         }
         let mut s = if res.to_iter && !self.is_place(recv) {
             self.hold(recv)
@@ -3041,6 +3275,11 @@ impl Gen {
             self.hold(recv)
         };
         s = self.follow(s, &chain);
+        let lent = chain.iter().any(|t| self.cx.is_mut(t));
+        if lent && kind == SelfKind::Value && self.any_drop && is_con(&self.cx.full(&chain[chain.len() - 1]), "Iter") {
+            // Whoever gets this may drop it, but it is only on loan.
+            return format!("{}.lend", atom(&s));
+        }
         if res.to_iter {
             let t = self.cx.full(&chain[chain.len() - 1]);
             let t = if chain.len() == 1 { own } else { t };
@@ -3071,6 +3310,11 @@ impl Gen {
                 let (inside, text) = self.block_arg(a);
                 in_parens = inside;
                 block = text;
+            } else if is_con(&sig.params[i], "Range") {
+                let k = self.slice_range(a);
+                let (have, want) = (self.own_ty(a), sig.params[i].clone());
+                let k = self.coerce(k, &have, &want);
+                vals.push(strip_parens(&k).to_string());
             } else {
                 vals.push(self.val(a));
             }
@@ -3099,6 +3343,7 @@ impl Gen {
             let call = format!("{}.{}{}{}", atom(recv), sig.name, list, block);
             return if used_up.is_empty() { call } else { format!("Rust.using({}) {{ |f| {} }}", used_up, call) };
         }
+        self.filling = Some(c.clone());
         let mut head = self.fill(&sig, recv, &shown, &vals, out);
         if in_parens {
             let last = &vals[vals.len() - 1];
@@ -3175,10 +3420,17 @@ impl Gen {
         }
         let own = self.finish_method(e, recv, name, args, &res, &sig, &r, &out, wants_ref, &rname);
         // Adapters over owned items have to drop the ones nobody looks at.
-        if self.any_drop && con_name(&out) == "Iter" && self.needs_drop(&out) {
-            return format!("{}.owning", atom(&own));
+        self.owning(own, &out)
+    }
+
+    fn owning(&mut self, s: String, t: &Ty) -> String {
+        match t {
+            Ty::Con(n, args) if n == "Iter" && self.any_drop && self.needs_drop(&args[0]) => {
+                let parts = self.drop_parts(&args[0]).map(|p| format!("({})", p)).unwrap_or_default();
+                format!("{}.owning{}", atom(&s), parts)
+            }
+            _ => s,
         }
-        own
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -3198,11 +3450,34 @@ impl Gen {
                 let ok = if con_name(out) == "Option" { "Some" } else { "Ok" };
                 return format!("{}.try_collect({}, :to_a).map {{ |x| x.iter.{}(:{}) }}", atom(r), ok, name, inner);
             }
+            "flatten" | "flat_map" if sig.owner == "Iter" && self.asks_size => {
+                let inner = match args.first().map(|a| self.own_ty(a)) {
+                    Some(Ty::Fn(_, r)) => *r,
+                    _ => payload(&recv_ty)[0].clone(),
+                };
+                let mut call = self.with_block(&res.callee, r, args, out);
+                if con_name(&inner) == "Array" {
+                    let at = atom(r).len() + 1 + name.len();
+                    call.insert_str(at, &format!("({})", &con_name(&payload(&strip(&inner))[1])[1..]));
+                }
+                return call;
+            }
+            "then_some" if args.iter().all(|a| self.repeatable(a)) => {
+                let x = self.val(&args[0]);
+                return format!("({} ? Some[{}] : None)", atom(r), x);
+            }
+            "by_ref" if self.any_drop => return format!("{}.lend", atom(r)),
+            "peekable" if !self.cx.is_copy(&payload(&recv_ty)[0]) => return format!("{}.peekable(true)", atom(r)),
+            "partition" if con_name(&payload(out)[0]) != "Vec" => {
+                let into = self.how(&payload(out)[0], e.line);
+                let call = self.with_block(&res.callee, r, args, out);
+                return call.replacen(".partition", &format!(".partition({})", into), 1);
+            }
             "cloned" | "copied" if matches!(payload(&recv_ty).first(), Some(Ty::RefMut(t)) if self.kind(t) == Kind::Value) => {
                 return format!("{}.map {{ |x| x.v }}", atom(r));
             }
-            "get" | "get_mut" if !args.is_empty() && con_name(&self.ty(&args[0])) == "Range" && sig.owner != "str" && sig.owner.starts_with("Vec") => {
-                let k = self.rv(&args[0]);
+            "get" | "get_mut" if !args.is_empty() && is_range(&self.ty(&args[0])) && sig.owner != "str" && sig.owner.starts_with("Vec") => {
+                let k = self.slice_range(&args[0]);
                 return format!("{}.get_slice({}, {})", atom(r), strip_parens(&k), name == "get_mut");
             }
             "clone_from" if self.kind(&recv_ty) == Kind::InPlace => {
@@ -3242,7 +3517,7 @@ impl Gen {
             "concat" if sig.owner == "Vec" => {
                 return if con_name(out) == "String" { format!("{}.join", atom(r)) } else { format!("{}.flatten(1)", atom(r)) };
             }
-            "join" if con_name(out) == "Vec" => {
+            "join" | "connect" if con_name(out) == "Vec" => {
                 let sep = self.val(&args[0]);
                 return format!("{}.join_slices({})", atom(r), sep);
             }
@@ -3251,10 +3526,10 @@ impl Gen {
                 let d = self.default_of(&v);
                 return format!("{}.or_insert{}({})", atom(r), if wants_ref { "_ref" } else { "" }, d);
             }
-            "unzip" => {
+            "unzip" if sig.owner == "Iter" => {
                 let two = payload(out);
-                let (a, b) = (self.collector(&two[0], e.line), self.collector(&two[1], e.line));
-                return format!("{}.unzip(:{}, :{})", atom(r), a, b);
+                let (a, b) = (self.how(&two[0], e.line), self.how(&two[1], e.line));
+                return format!("{}.unzip({}, {})", atom(r), a, b);
             }
             "hash" => {
                 let h = self.val(&args[0]);
@@ -3268,7 +3543,8 @@ impl Gen {
                 let v = if name == "clear" { String::new() } else { String::from("") };
                 let _ = v;
                 let inner = self.with_block(&res.callee, r, args, out);
-                return format!("Rust.dropping({}) {{ {} }}", r, inner);
+                let parts = self.drop_parts(&recv_ty).map(|p| format!(", {}", p)).unwrap_or_default();
+                return format!("Rust.dropping({}{}) {{ {} }}", r, parts, inner);
             }
             _ => {}
         }
@@ -3378,6 +3654,15 @@ impl Gen {
         die(self.line, &format!("cannot hash `{}`", show(t)))
     }
 
+    // The collector as an argument for public_send: `:to_a`, or `[:unzip, :to_a, :to_set]`.
+    fn how(&mut self, t: &Ty, line: usize) -> String {
+        let s = self.collector(t, line);
+        match s.find('(') {
+            Some(at) => format!("[:{}, {}]", &s[..at], &s[at + 1..s.len() - 1]),
+            None => format!(":{}", s),
+        }
+    }
+
     fn collector(&mut self, t: &Ty, line: usize) -> String {
         if let Ty::Con(n, args) = t {
             let s = match n.as_str() {
@@ -3390,8 +3675,12 @@ impl Gen {
                 "String" => "to_string",
                 "Rc" => "to_rc",
                 "()" => "to_unit",
-                "Result" => return format!("try_collect(Ok, :{})", self.collector(&args[0], line)),
-                "Option" => return format!("try_collect(Some, :{})", self.collector(&args[0], line)),
+                "tuple" => {
+                    let parts: Vec<String> = args.iter().map(|a| self.how(a, line)).collect();
+                    return format!("unzip({})", parts.join(", "));
+                }
+                "Result" => return format!("try_collect(Ok, {})", self.how(&args[0], line)),
+                "Option" => return format!("try_collect(Some, {})", self.how(&args[0], line)),
                 _ => die(line, &format!("cannot collect into `{}`", show(t))),
             };
             return s.to_string();

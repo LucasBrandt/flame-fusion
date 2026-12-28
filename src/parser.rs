@@ -57,6 +57,10 @@ pub fn parse_crates(crates: Vec<Crate>, std: &Parser) -> Parser {
     for n in ["Iterator", "Array", "tuple", "Box", "Arc", "Copy", "Clone", "Debug", "Display", "Ord", "Error", "Add", "Mul"] {
         p.mods.taken.insert(n.to_string());
     }
+    // For `use std::ops::Bound::*;`
+    for e in &std.prog.enums {
+        p.mods.variants.insert(e.name.clone(), e.variants.iter().map(|v| v.name.clone()).collect());
+    }
     p.mods.std = p.mods.taken.clone();
     p.mods.crates = crates;
     let main = p.mods.crates.len() - 1;
@@ -104,6 +108,77 @@ fn ref_kind(by_ref: bool, is_mut: bool) -> RefKind {
         return RefKind::Move;
     }
     if is_mut { RefKind::Mut } else { RefKind::Ref }
+}
+
+// Every std iterator is one `Iter` type here. This is what the one called `name` in `module` yields.
+fn iter_item(module: &str, name: &str, args: &Vec<Ty>) -> Option<Ty> {
+    let shared = |t: &Ty| Ty::Ref(Box::new(t.clone()));
+    let unique = |t: &Ty| Ty::RefMut(Box::new(t.clone()));
+    let list = |t: &Ty| con1("Vec", t.clone());
+    let project = |t: &Ty, what: &str| Ty::Proj(Box::new(t.clone()), what.to_string());
+    let string = || Ty::Ref(Box::new(con("str")));
+    match module {
+        "str" | "string" | "char" => {
+            return Some(match name {
+                "Chars" | "Drain" | "IntoChars" | "EscapeDebug" | "EscapeDefault" | "EscapeUnicode" | "ToUppercase" | "ToLowercase" => con("char"),
+                "CharIndices" => tuple(vec![con("usize"), con("char")]),
+                "Bytes" => con("u8"),
+                "EncodeUtf16" => con("u16"),
+                "MatchIndices" | "RMatchIndices" => tuple(vec![con("usize"), string()]),
+                "Lines" | "LinesAny" | "Split" | "RSplit" | "SplitN" | "RSplitN" | "SplitTerminator" | "RSplitTerminator" => string(),
+                "SplitInclusive" | "SplitWhitespace" | "SplitAsciiWhitespace" | "Matches" | "RMatches" => string(),
+                _ => return None,
+            });
+        }
+        "ascii" if name == "EscapeDefault" => return Some(con("u8")),
+        _ => {}
+    }
+    if args.is_empty() {
+        return if module == "slice" && name == "EscapeAscii" { Some(con("u8")) } else { None };
+    }
+    let first = &args[0];
+    let last = &args[args.len() - 1];
+    if ["hash_map", "btree_map"].contains(&module) && args.len() > 1 {
+        return Some(match name {
+            "Iter" | "Range" => tuple(vec![shared(first), shared(&args[1])]),
+            "IterMut" | "RangeMut" => tuple(vec![shared(first), unique(&args[1])]),
+            "IntoIter" | "Drain" | "ExtractIf" => tuple(vec![first.clone(), args[1].clone()]),
+            "Keys" => shared(first),
+            "Values" => shared(&args[1]),
+            "ValuesMut" => unique(&args[1]),
+            "IntoKeys" => first.clone(),
+            "IntoValues" => args[1].clone(),
+            _ => return None,
+        });
+    }
+    let item = project(first, "Item");
+    Some(match (module, name) {
+        ("iter", "Map") => project(last, "Output"),
+        ("iter", "FilterMap" | "MapWhile" | "Scan") => project(&project(last, "Output"), "Item"),
+        ("iter", "Filter" | "Inspect" | "Skip" | "SkipWhile" | "Take" | "TakeWhile" | "StepBy" | "Rev" | "Peekable" | "Fuse" | "Chain" | "Cycle") => item,
+        ("iter", "Cloned" | "Copied") => project(&item, "Target"),
+        ("iter", "Enumerate") => tuple(vec![con("usize"), item]),
+        ("iter", "Zip") => tuple(vec![item, project(last, "Item")]),
+        ("iter", "FlatMap") => project(&args[1], "Item"),
+        ("iter", "Flatten") => project(&item, "Item"),
+        ("iter", "Once" | "Empty" | "Repeat" | "RepeatN" | "Successors") => first.clone(),
+        ("iter", "FromFn") => project(&project(first, "Output"), "Item"),
+        ("iter", "RepeatWith" | "OnceWith") => project(first, "Output"),
+        ("slice", "Windows" | "Chunks" | "ChunksExact" | "RChunks" | "RChunksExact" | "ChunkBy") => shared(&list(first)),
+        ("slice", "Split" | "RSplit" | "SplitN" | "RSplitN" | "SplitInclusive") => shared(&list(first)),
+        ("slice", "ChunksMut" | "ChunksExactMut" | "RChunksMut" | "RChunksExactMut" | "ChunkByMut") => unique(&list(first)),
+        ("slice", "SplitMut" | "RSplitMut" | "SplitNMut" | "RSplitNMut" | "SplitInclusiveMut") => unique(&list(first)),
+        ("slice", "ArrayWindows") => shared(&Ty::Con("Array".to_string(), args.clone())),
+        ("vec", "Splice") => item,
+        ("mpsc", "Iter" | "TryIter" | "IntoIter") => first.clone(),
+        ("slice" | "vec" | "array" | "option" | "result" | "hash_set" | "btree_set" | "linked_list" | "vec_deque" | "binary_heap", _) => match name {
+            "Iter" | "Range" | "Union" | "Intersection" | "Difference" | "SymmetricDifference" => shared(first),
+            "IterMut" => unique(first),
+            "IntoIter" | "Drain" | "ExtractIf" | "IntoIterSorted" => first.clone(),
+            _ => return None,
+        },
+        _ => return None,
+    })
 }
 
 pub fn is_binding(t: &Ty) -> bool {
@@ -674,10 +749,19 @@ impl Parser {
             let t = self.ty();
             self.expect(":");
             let bounds = self.bounds();
-            if let Ty::Con(name, _) = &t {
+            // `T::Item: Into<i64>` is filed under T, as the made-up bound `where<T::Item, Into<i64>>`.
+            let mut base = &t;
+            while let Ty::Proj(b, _) = base {
+                base = b;
+            }
+            if let Ty::Con(name, _) = base {
                 for g in generics.iter_mut() {
                     if g.name == *name {
-                        g.bounds.extend(bounds.clone());
+                        if *base == t {
+                            g.bounds.extend(bounds.clone());
+                        } else {
+                            g.bounds.extend(bounds.iter().map(|b| Ty::Con("where".to_string(), vec![t.clone(), b.clone()])));
+                        }
                     }
                 }
             }
@@ -1062,6 +1146,16 @@ impl Parser {
                 return con(&format!("{}::Error", segs[segs.len() - 2]));
             }
             _ => {}
+        }
+        if segs.len() > 1 {
+            if let Some(item) = iter_item(&segs[segs.len() - 2], &name, &args) {
+                // These have a Default, which has to know what it wraps.
+                let adapters = ["Fuse", "Rev", "Enumerate", "Cloned", "Copied", "Flatten", "Chain"];
+                if segs[segs.len() - 2] == "iter" && adapters.contains(&name.as_str()) {
+                    return Ty::Con("Iter".to_string(), vec![item, Ty::Con(name.to_lowercase(), args)]);
+                }
+                return con1("Iter", item);
+            }
         }
         Ty::Con(name, args)
     }

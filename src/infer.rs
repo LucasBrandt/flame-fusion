@@ -118,6 +118,7 @@ pub struct Cx {
     kinds: Vec<char>,
     locals: Vec<Local>,
     pending: Vec<Pending>,
+    into: Vec<(Ty, Ty)>, // what the current function's bounds say `.into()` gives
     want: Option<Ty>,
     rets: Vec<Ty>,
     loops: Vec<(String, Ty)>,
@@ -159,6 +160,25 @@ pub fn is_con(t: &Ty, name: &str) -> bool {
     match t {
         Ty::Con(n, _) => n == name,
         _ => false,
+    }
+}
+
+// `a..b` and its five siblings: one Ruby Range, but different types to whoever implements traits.
+pub fn is_range(t: &Ty) -> bool {
+    match t {
+        Ty::Con(n, _) => ["Range", "RangeInclusive", "RangeFrom", "RangeTo", "RangeToInclusive", "RangeFull"].contains(&n.as_str()),
+        _ => false,
+    }
+}
+
+pub fn range_type(from: bool, to: bool, inclusive: bool) -> &'static str {
+    match (from, to, inclusive) {
+        (true, true, false) => "Range",
+        (true, true, true) => "RangeInclusive",
+        (true, false, _) => "RangeFrom",
+        (false, true, false) => "RangeTo",
+        (false, true, true) => "RangeToInclusive",
+        (false, false, _) => "RangeFull",
     }
 }
 
@@ -356,13 +376,8 @@ impl Cx {
                     let body = subst_con(&a.ty, &map);
                     return self.lower(&body);
                 }
-                // Every iterator adapter is the same Rust::Iter at runtime.
                 match name.as_str() {
-                    "Chars" => return con1("Iter", con("char")),
-                    "Lines" | "SplitWhitespace" | "Split" => return con1("Iter", ref_to(con("str"))),
-                    "Peekable" | "Rev" | "Skip" | "Take" | "Cycle" | "StepBy" | "Fuse" if args.len() == 1 => return self.lower(&args[0]),
-                    "IntoIter" if args.len() == 1 => return con1("Iter", self.lower(&args[0])),
-                    "RangeInclusive" | "RangeFrom" | "RangeTo" if args.len() == 1 => return con1("Range", self.lower(&args[0])),
+                    "ControlFlow" if args.len() == 1 => return Ty::Con(name.clone(), vec![self.lower(&args[0]), unit()]),
                     "c_int" => return con("i32"),
                     "c_uint" => return con("u32"),
                     "c_long" | "c_longlong" => return con("i64"),
@@ -520,7 +535,7 @@ impl Cx {
             return false;
         }
         match trait_name {
-            "Iterator" => name == "Iter" || name == "Range",
+            "Iterator" => ["Iter", "Range", "RangeInclusive", "RangeFrom"].contains(&name.as_str()),
             "Copy" => self.is_copy(&t),
             "Display" => !self.is_user(&name) && !["Vec", "Array", "HashMap", "Option", "Result", "tuple", "()"].contains(&name.as_str()),
             "Debug" | "PartialEq" | "Eq" | "Hash" | "PartialOrd" | "Ord" | "Default" if self.is_user(&name) => self.derives(&name, trait_name),
@@ -594,6 +609,14 @@ impl Cx {
             }
         }
         match name {
+            "=Idx" => match &t {
+                // What a range, or a pair of Bounds, is measured in.
+                Ty::Con(n, args) if (is_range(&t) || n == "tuple") && !args.is_empty() => match self.shallow(&args[0]) {
+                    Ty::Con(b, a) if b == "Bound" => a.first().map(|x| strip(x)),
+                    other => Some(other),
+                },
+                _ => None,
+            },
             "Item" | "IntoIter" => {
                 let item = self.item_of(&t)?;
                 Some(if name == "Item" { item } else { con1("Iter", item) })
@@ -799,7 +822,7 @@ impl Cx {
             (Ty::Con(n, xs), Ty::Con(m, ys)) => {
                 let list = |x: &str| x == "Vec" || x == "Array" || x == "VecDeque";
                 let seq = list(n) && list(m);
-                if n == m || seq {
+                if n == m || seq || is_range(&a) && is_range(&b) {
                     for (x, y) in xs.iter().zip(ys) {
                         self.unify(x, y);
                     }
@@ -830,7 +853,7 @@ impl Cx {
                 let wrap = |x: &Ty| if is_mut { mut_to(x.clone()) } else { ref_to(x.clone()) };
                 match &i {
                     Ty::Con(n, args) => match n.as_str() {
-                        "Vec" | "Array" | "VecDeque" | "HashSet" | "BTreeSet" | "Option" | "BinaryHeap" | "Slice" => Some(wrap(&args[0])),
+                        "Vec" | "Array" | "VecDeque" | "HashSet" | "BTreeSet" | "Option" | "Result" | "BinaryHeap" | "Slice" => Some(wrap(&args[0])),
                         "HashMap" | "BTreeMap" => Some(tuple(vec![ref_to(args[0].clone()), wrap(&args[1])])),
                         _ => {
                             for imp in self.impls.get("IntoIterator").unwrap_or(&Vec::new()) {
@@ -849,7 +872,7 @@ impl Cx {
                 }
             }
             Ty::Con(n, args) => match n.as_str() {
-                "Vec" | "Array" | "VecDeque" | "Iter" | "Range" | "HashSet" | "BTreeSet" | "Option" | "BinaryHeap" | "Receiver" => {
+                "Vec" | "Array" | "VecDeque" | "Iter" | "Range" | "RangeInclusive" | "RangeFrom" | "HashSet" | "BTreeSet" | "Option" | "Result" | "BinaryHeap" | "Receiver" => {
                     Some(args[0].clone())
                 }
                 "HashMap" | "BTreeMap" => Some(tuple(args.clone())),
@@ -941,6 +964,12 @@ impl Cx {
                 }
             }
             Pending::Into(from, to) => {
+                if self.known(from) && !self.known(to) && !self.into.is_empty() {
+                    let text = show(&self.full(from));
+                    if let Some((_, t)) = self.into.iter().find(|(f, _)| show(f) == text).cloned() {
+                        self.unify(to, &t);
+                    }
+                }
                 if self.known(from) && self.known(to) {
                     self.solve_into(from, to);
                     return;
@@ -1041,6 +1070,13 @@ impl Cx {
                     self.pending.push(Pending::Collect(args[0].clone(), some));
                 }
                 "String" | "()" => {}
+                "tuple" => {
+                    let parts: Vec<Ty> = args.iter().map(|_| self.fresh()).collect();
+                    self.unify(&tuple(parts.clone()), item);
+                    for (a, p) in args.iter().zip(parts) {
+                        self.pending.push(Pending::Collect(a.clone(), p));
+                    }
+                }
                 _ => {
                     if !args.is_empty() && !self.is_user(n) {
                         self.unify(&args[0], item);
@@ -1135,6 +1171,7 @@ impl Cx {
         let fallback = match key.as_str() {
             "String" => "str",
             "Array" | "VecDeque" => "Vec",
+            _ if is_range(&t) => "Range",
             _ => {
                 if is_int(&key) {
                     let plain = if is_signed(&key) { Vec::new() } else { self.prelude("UInt", name) };
@@ -1320,7 +1357,7 @@ impl Cx {
                             return self.found(ids[0], by, chain, false);
                         }
                     }
-                    let iterable = is_con(&cur, "Range") || self.has_impl(&cur, "Iterator") || is_con(&cur, "Receiver") && name == "into_iter";
+                    let iterable = (is_range(&cur) && self.item_of(&cur).is_some()) || self.has_impl(&cur, "Iterator") || is_con(&cur, "Receiver") && name == "into_iter";
                     if iterable && !self.prelude("Iter", name).is_empty() {
                         let item = self.item_of(&cur).unwrap();
                         let sig = self.prelude("Iter", name)[0];
@@ -1470,6 +1507,11 @@ impl Cx {
                             self.pending.push(Pending::Item(of, item));
                         }
                     }
+                    Ty::Con(n, args) if n == "RangeBounds" && args.len() == 1 => {
+                        let item = subst(&args[0], &map);
+                        let item = self.holes(&item);
+                        self.pending.push(Pending::Assoc(of, "=Idx".to_string(), item));
+                    }
                     Ty::Con(_, args) => {
                         for a in args {
                             if is_binding(a) {
@@ -1544,6 +1586,20 @@ impl Cx {
         if f.self_kind != SelfKind::Static {
             let t = self.self_param(c);
             self.locals.push(Local { name: "self".to_string(), ty: t });
+        }
+        self.into = Vec::new();
+        for g in &s.bounds {
+            for b in &g.bounds {
+                let (of, b) = match b {
+                    Ty::Con(n, a) if n == "where" => (a[0].clone(), &a[1]),
+                    _ => (Ty::Param(g.name.clone()), b),
+                };
+                if let Ty::Con(n, a) = b {
+                    if n == "Into" && a.len() == 1 {
+                        self.into.push((self.concrete(&of), self.concrete(&a[0])));
+                    }
+                }
+            }
         }
         for (p, t) in f.params.iter().zip(&s.params) {
             let t = self.concrete(t);
@@ -1755,7 +1811,14 @@ impl Cx {
                     if let PatKind::Bind(name, _, _, Some(sub)) = &i.kind {
                         if let PatKind::Rest = &sub.kind {
                             let slice = con1("Vec", elem.clone());
-                            let whole = if mode == RefKind::Mut { mut_to(slice) } else { ref_to(slice) };
+                            let whole = match (mode, self.shallow(&t)) {
+                                (RefKind::Mut, _) => mut_to(slice),
+                                (RefKind::Move, Ty::Con(n, a)) if n == "Array" => {
+                                    let size: usize = con_name(&a[1])[1..].parse().unwrap_or(items.len() - 1);
+                                    Ty::Con(n, vec![elem.clone(), con(&format!("#{}", size + 1 - items.len()))])
+                                }
+                                _ => ref_to(slice),
+                            };
                             self.types[i.id] = whole.clone();
                             self.locals.push(Local { name: name.clone(), ty: whole });
                             continue;
@@ -2051,7 +2114,7 @@ impl Cx {
                 self.field(e, &t, name)
             }
             ExprKind::Index(base, idx) => self.index(e, base, idx),
-            ExprKind::Range(a, b, _) => {
+            ExprKind::Range(a, b, incl) => {
                 let v = self.fresh();
                 for x in [a, b] {
                     if let Some(x) = x {
@@ -2059,7 +2122,8 @@ impl Cx {
                         self.unify(&v, &strip(&self.shallow(&t)));
                     }
                 }
-                con1("Range", v)
+                let name = range_type(a.is_some(), b.is_some(), *incl);
+                if name == "RangeFull" { con(name) } else { con1(name, v) }
             }
             ExprKind::Cast(inner, t) => {
                 let low = self.lower(t);
@@ -2078,6 +2142,7 @@ impl Cx {
                 self.solve_pending();
                 match self.shallow(&t) {
                     Ty::Con(n, args) if n == "Option" || n == "Result" => args[0].clone(),
+                    Ty::Con(n, args) if n == "ControlFlow" => args[1].clone(),
                     _ => die(e.line, "`?` needs a Result or an Option"),
                 }
             }
@@ -2322,7 +2387,7 @@ impl Cx {
         let mut chain = vec![self.shallow(&bt)];
         loop {
             let t = self.shallow(&chain[chain.len() - 1]);
-            let is_range = is_con(&strip(&self.shallow(&it)), "Range");
+            let is_range = is_range(&strip(&self.shallow(&it)));
             let found = match &t {
                 Ty::Con(n, args) => match n.as_str() {
                     "Vec" | "Array" | "VecDeque" => {
@@ -2502,6 +2567,7 @@ impl Cx {
                     let t = self.holes(&low);
                     self.unify(&c.ty, &t);
                 }
+                self.apply_gens(&c.ty, &p.gens);
                 if let (Shape::Unit, Some(w)) = (c.shape, &want) {
                     self.unify(w, &c.ty);
                 }
@@ -2541,7 +2607,21 @@ impl Cx {
             SelfKind::Shared => ps.insert(0, ref_to(i.callee.self_ty.clone())),
             SelfKind::Mut => ps.insert(0, mut_to(i.callee.self_ty.clone())),
         }
+        if ps.len() == 1 && self.sigs[i.callee.sig].name == "into" && !self.sigs[i.callee.sig].user {
+            self.pending.push(Pending::Into(ps[0].clone(), i.ret.clone()));
+        }
         Ty::Fn(ps, Box::new(i.ret))
+    }
+
+    // `None::<String>`, `Ok::<_, E>(x)`.
+    fn apply_gens(&mut self, t: &Ty, gens: &Vec<Ty>) {
+        if let Ty::Con(_, args) = t {
+            for (a, g) in args.iter().zip(gens) {
+                let low = self.lower(g);
+                let g = self.holes(&low);
+                self.unify(a, &g);
+            }
+        }
     }
 
     fn owner_ty(&mut self, p: &Path) -> Ty {
@@ -2713,6 +2793,7 @@ impl Cx {
             "Vec" | "VecDeque" | "HashSet" | "BTreeSet" | "BinaryHeap" | "Rc" | "RefCell" | "Cell" | "Weak" | "Mutex" => 1,
             "RwLock" | "OnceLock" | "OnceCell" | "Lazy" | "Sender" | "Receiver" | "LocalKey" | "Poll" | "Iter" => 1,
             "HashMap" | "BTreeMap" => 2,
+            "RangeInclusive" => 1,
             _ => 0,
         }
     }
@@ -2759,6 +2840,7 @@ impl Cx {
                         let t = self.holes(&low);
                         self.unify(&c.ty, &t);
                     }
+                    self.apply_gens(&c.ty, &p.gens);
                     if let Some(w) = &want {
                         self.unify(&c.ty, w);
                     }
@@ -2889,13 +2971,14 @@ impl Cx {
             _ => unit(),
         };
         let owner = sig.owner.clone();
+        let r = if prelude && self.borrows_only(&res, name, args, &r) { Ty::Con("Iter".to_string(), vec![self.item_of(&r).unwrap(), con("borrowed")]) } else { r };
         self.res.insert(e.id, res);
         if !prelude {
             return r;
         }
         if (name == "get" || name == "get_mut") && owner == "Vec" || (name == "get" || name == "get_mut") && owner == "VecDeque" {
             let at = self.types[args[0].id].clone();
-            if is_con(&self.shallow(&at), "Range") {
+            if is_range(&self.shallow(&at)) {
                 self.unify(&at, &con1("Range", con("usize")));
                 self.mut_inner.remove(&e.id);
                 let whole = con1("Vec", item);
@@ -2903,8 +2986,16 @@ impl Cx {
             }
             self.unify(&at, &con("usize"));
         }
-        if name == "split_off" && is_con(&self.shallow(&self.types[args[0].id]), "Range") {
-            die(e.line, "`split_off` on a slice is not supported");
+        if name.starts_with("get_disjoint") && owner == "Vec" {
+            if let Some(Ty::Con(_, n)) = args.first().map(|a| self.shallow(&self.types[a.id])) {
+                if is_range(&self.shallow(&n[0])) {
+                    self.unify(&n[0], &con1("Range", con("usize")));
+                    self.mut_inner.remove(&e.id);
+                    let parts = Ty::Con("Array".to_string(), vec![mut_to(con1("Vec", item)), n[1].clone()]);
+                    return if name == "get_disjoint_mut" { Ty::Con("Result".to_string(), vec![parts, con("GetDisjointMutError")]) } else { parts };
+                }
+                self.unify(&n[0], &con("usize"));
+            }
         }
         match name {
             "collect" => self.pending.push(Pending::Collect(r.clone(), item)),
@@ -2935,10 +3026,13 @@ impl Cx {
                     Ty::Ref(x) | Ty::RefMut(x) => *x,
                     other => other,
                 };
-                return con1(&owner, x);
+                return match &r {
+                    Ty::Con(_, a) if owner == "Result" => Ty::Con(owner, vec![x, a[1].clone()]),
+                    _ => con1(&owner, x),
+                };
             }
             "flatten" => {
-                if owner == "Option" {
+                if owner == "Option" || owner == "Result" {
                     return self.shallow(&item);
                 }
                 return match self.item_of(&item) {
@@ -2957,13 +3051,13 @@ impl Cx {
                     }
                 }
             }
-            "unzip" => {
+            "unzip" if owner == "Iter" => {
                 if let (Ty::Con(_, a), Ty::Con(_, b)) = (self.shallow(&item), &r) {
                     self.pending.push(Pending::Collect(b[0].clone(), a[0].clone()));
                     self.pending.push(Pending::Collect(b[1].clone(), a[1].clone()));
                 }
             }
-            "concat" | "join" if owner == "Vec" => {
+            "concat" | "join" | "connect" if owner == "Vec" => {
                 let out = self.fresh();
                 self.pending.push(Pending::Join(item, out.clone()));
                 self.solve_pending();
@@ -2972,6 +3066,38 @@ impl Cx {
             _ => {}
         }
         r
+    }
+
+    // Is `r`, the result of this library call, an iterator that owns nothing worth dropping?
+    fn borrows_only(&self, res: &Res, name: &str, args: &Vec<Expr>, r: &Ty) -> bool {
+        let item = match self.shallow(r) {
+            Ty::Con(n, a) if n == "Iter" && a.len() == 1 => a[0].clone(),
+            _ => return false,
+        };
+        let is_free = |t: &Ty| match self.shallow(t) {
+            Ty::Con(n, a) if n == "Iter" => a.len() > 1 && is_con(&a[1], "borrowed"),
+            t if is_range(&t) => true,
+            other => self.is_copy(&other) || is_con(&strip(&other), "str"),
+        };
+        let small = is_free(&item);
+        let from = self.shallow(&res.recv);
+        let source = match self.sigs[res.callee.sig].self_kind {
+            _ if is_con(&from, "Iter") => is_free(&from) || res.to_iter && is_range(&self.shallow(&res.chain[res.chain.len() - 1])),
+            SelfKind::Shared => true,
+            _ => small,
+        };
+        let holds = ["peekable", "flatten", "flat_map", "extract_if", "splice"].contains(&name);
+        source && (small || !holds) && args.iter().all(|a| match &a.kind {
+            ExprKind::Closure(_, _, is_move) => {
+                let inner = match self.shallow(&self.types[a.id]) {
+                    Ty::Fn(_, r) => self.shallow(&r),
+                    other => other,
+                };
+                !*is_move && !(is_con(&inner, "Iter") && !is_free(&inner))
+            }
+            ExprKind::Path(p) if p.segs.len() > 1 || self.local(&p.segs[0]).is_none() => true,
+            _ => is_free(&self.types[a.id]),
+        })
     }
 }
 

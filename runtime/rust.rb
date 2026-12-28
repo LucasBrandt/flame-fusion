@@ -239,6 +239,10 @@ module Rust
     def is_break = is_a?(Break)
     def is_continue = is_a?(Continue)
     def break_value = is_break ? Some[@_0] : None
+    def continue_value = is_continue ? Some[@_0] : None
+    def map_break = is_break ? Break[yield(@_0)] : self
+    def map_continue = is_continue ? Continue[yield(@_0)] : self
+    def try = is_break ? yield(@_0) : @_0
     def unwrap = @_0
   end
 
@@ -275,6 +279,12 @@ module Rust
     Empty = unit(:Empty)
     Disconnected = unit(:Disconnected)
     def to_s = equal?(Empty) ? "receiving on an empty channel" : "receiving on a closed channel"
+  end
+
+  class GetDisjointMutError < Enum
+    IndexOutOfBounds = unit(:IndexOutOfBounds)
+    OverlappingIndices = unit(:OverlappingIndices)
+    def to_s = equal?(IndexOutOfBounds) ? "an index is out of bounds" : "there were overlapping indices"
   end
 
   class RecvTimeoutError < Enum
@@ -319,6 +329,7 @@ module Rust
     Excluded = tuple(:Excluded, 1)
     Unbounded = unit(:Unbounded)
     def v = @_0
+    def map = equal?(Unbounded) ? self : self.class[yield(@_0)]
   end
 
   # ---- Option and Result ----
@@ -334,6 +345,7 @@ module Rust
     def or_owned(o) = some? ? (Rust.drop(o); self) : o
     def and_owned(o) = some? ? (Rust.drop(self); o) : (Rust.drop(o); self)
     def and(o) = some? ? o : self
+    def as_mut_slice = some? ? Slice.new(Lone.new(unwrap), 0, 1) : []
     def iter_mut = iter
     def iter_mut_ref = some? ? Iter.of([ref_at(0)]) : Iter.of([])
     def unzip_opt = some? ? Tuple[Some[unwrap[0]], Some[unwrap[1]]] : Tuple[None, None]
@@ -413,6 +425,10 @@ module Rust
     def and(o) = ok? ? o : self
     def as_mut = self
     def as_mut_ref = self.class[ref_at(0)]
+    alias as_deref_mut as_mut
+    alias as_deref_mut_ref as_mut_ref
+    def iter_mut = iter
+    def iter_mut_ref = ok? ? Iter.of([ref_at(0)]) : Iter.of([])
 
     def inspect
       return super unless block_given?
@@ -467,6 +483,8 @@ module Rust
   # ---- references: `&mut` to anything Ruby cannot mutate in place ----
 
   module Cellular
+    def as_mut_slice = v.none? ? [] : Slice.new(Lone.new(v.unwrap), 0, 1)
+    def as_mut_slice_ref = v.none? ? [] : Slice.new(Lone.new(v.ref_at(0)), 0, 1)
     def update = self.v = yield(v)
     def swap(x) = v.tap { self.v = x }
     def take = swap(None)
@@ -481,9 +499,27 @@ module Rust
     def to_s = Rust.display(v)
     def debug(opts) = Rust.debug(v, opts)
     def iter_mut = v.iter_mut
-    def iter_mut_ref = v.some? ? Iter.of([v.ref_at(0)]) : Iter.of([])
+    def iter_mut_ref = v.iter_mut_ref
     def get_mut = v
     def get_mut_ref = self
+
+    # For `&mut &[T]`: cut a piece off the slice, and move the slice along.
+    def split_off_part(range, mut)
+      hi = range.end && range.end + (range.exclude_end? ? 0 : 1)
+      s, at = v, hi || range.begin
+      return None if at > s.size
+      a, b = s.view(0, at, mut), s.view(at, s.size, mut)
+      self.v = hi ? b : a
+      Some[hi ? a : b]
+    end
+
+    def split_off_end(i, mut)
+      return None if (s = v).empty?
+      self.v = i == 0 ? s.view(1, s.size, mut) : s.view(0, s.size - 1, mut)
+      Some[block_given? ? yield(s, i == 0 ? 0 : s.size - 1) : s[i == 0 ? 0 : s.size - 1]]
+    end
+
+    def split_off_end_ref(i, mut) = split_off_end(i, mut) { |s, at| s.ref_at(at) }
 
     # Raw pointer arithmetic, for pointers into arrays.
     def add(n) = raise(Panic, "pointer arithmetic outside an array")
@@ -745,327 +781,140 @@ module Rust
 
   # Lazy and pull-based, like the real thing. `pull` yields the next item or DONE; `back` does
   # the same from the other end, and `size` says how many are left, where that is known.
+  # Iterators. `Iter` is every iterator's face, and by itself one made of lambdas. Each source and
+  # adapter below it says how to `pull` the next item (or DONE), and mirrors its Rust original
+  # wherever a program could tell: how often closures run, what size_hint says, what nth skips.
   class Iter
     DONE = Object.new.freeze
-    attr_reader :size_left
-    attr_accessor :owned
+    ENDLESS = [(1 << 64) - 1, nil].freeze
 
-    def self.of(array)
-      i = 0
-      j = array.size
-      it = new(back: -> { j > i ? array[j -= 1] : DONE }, size: -> { j - i }) { i < j ? array[(i += 1) - 1] : DONE }
-      # A tight loop for the common case. It advances the same `i`, so breaking out is safe.
-      it.source = lambda do |f|
-        while i < j
-          i += 1
-          f.call(array[i - 1])
-        end
-      end
-      it
-    end
-
-    def self.count_up(lo, hi)
-      i = lo
-      return new { (i += 1) - 1 }.tap { |it| it.most = :endless } if hi.nil?
-      j = hi
-      new(back: -> { j > i ? j -= 1 : DONE }, size: -> { j > i ? j - i : 0 }) { i < j ? (i += 1) - 1 : DONE }
-    end
-
-    def self.repeat(x) = new { x.deep_dup }
-    def self.repeat_with(&f) = new(&f)
+    def self.of(array) = ArrayIter.new(array)
+    def self.once(x) = ListIter.new([x], true)
+    def self.empty = ListIter.new([])
+    def self.repeat(x) = Repeat.new(x)
+    def self.repeat_n(x, n) = RepeatN.new(x, n)
+    def self.repeat_with(&f) = Iter.new(size: ENDLESS, &f).trusted
+    def self.once_with(&f) = ArrayIter.new([f], true).map(&:call)
     def self.from_fn = new { yield.unwrap_or(DONE) }
+    def self.successors(first, &f) = Successors.new(first, f)
 
-    def self.successors(first)
-      cur = first
-      new do
-        next DONE if cur.none?
-        x = cur.unwrap
-        cur = yield(x)
-        x
-      end
-    end
-
-    attr_writer :source
+    attr_accessor :owned
 
     def initialize(back: nil, size: nil, &pull)
       @pull = pull
       @back = back
-      @size_left = size
-      @peeked = nil
-      @source = nil
-      @owned = false
+      @size = size
     end
 
-    def owning = (@owned = true; self)
-    def toss(x) = @owned && !DONE.equal?(x) ? Rust.drop(x) : nil
+    def pull = @pull.call
+    def pull_back = @back.call
 
-    def pull
-      if @peeked
-        x = @peeked[0]
-        @peeked = nil
-        return x
+    # size_hint: at least this many, at most that many (or nil).
+    def hint
+      case @size
+      when nil then [0, nil]
+      when Array then @size
+      else [n = @size.call, n]
       end
-      @pull.call
     end
 
-    # From the back. An adapter that cannot do it (never the case in valid Rust) buffers.
-    def pull_back
-      unless @back
-        rest = []
-        until DONE.equal?(x = @pull.call)
-          rest << x
-        end
-        @pull = -> { rest.empty? ? DONE : rest.shift }
-        @back = -> { rest.empty? ? DONE : rest.pop }
-      end
-      x = @back.call
-      return x unless DONE.equal?(x) && @peeked
-      x = @peeked[0]
-      @peeked = nil
-      x
+    # Marks an iterator whose items are dropped if nobody takes them.
+    def owning(parts = true) = (@owned = parts; self)
+    def toss(x) = @owned && !DONE.equal?(x) ? Rust.drop_parts(x, @owned) : nil
+
+    # TrustedLen, and TrustedRandomAccess: std takes shortcuts with these that closures can notice.
+    # An owning iterator is only `:mostly` the latter.
+    def trusted = (@trusted = true; self)
+    def trusted? = @trusted
+    def indexed? = false
+
+    def left = hint[0]
+    alias len left
+
+    def nth_item(n)
+      n.times { DONE.equal?(x = pull) ? (return x) : toss(x) }
+      pull
     end
 
-    def left = (@size_left ? @size_left.call : nil)&.then { |n| n + (@peeked && !DONE.equal?(@peeked[0]) ? 1 : 0) }
+    def nth_back_item(n)
+      n.times { DONE.equal?(x = pull_back) ? (return x) : toss(x) }
+      pull_back
+    end
 
-    def each(&f)
-      return @source.call(f) if @source && !@peeked
+    # What a `for` loop does.
+    def each
       until DONE.equal?(x = pull)
         yield x
       end
     end
 
+    # What fold and for_each do. The same, but for a few adapters.
+    def fold_each(&) = each(&)
+
+    # Whoever is consumed by value drops what was not wanted.
+    def use_up(&)
+      fold_each(&)
+      release
+    end
+
     def to_a
       out = []
-      each { |x| out << x }
+      trusted? ? fold_each { |x| out << x } : each { |x| out << x }
+      release
       out
     end
 
     def next = DONE.equal?(x = pull) ? None : Some[x]
     def next_back = DONE.equal?(x = pull_back) ? None : Some[x]
-    def peek = DONE.equal?(x = (@peeked ||= [@pull.call])[0]) ? None : Some[x]
-    def peek_mut = peek
-    def peek_mut_ref = peek.some? ? Some[IndexRef.new(@peeked, 0)] : None
+    def nth(n) = DONE.equal?(x = nth_item(n)) ? None : Some[x]
+    def nth_back(n) = DONE.equal?(x = nth_back_item(n)) ? None : Some[x]
+    def size_hint = hint.then { |lo, hi| Tuple[lo, hi ? Some[hi] : None] }
+    def iter = self
+    alias into_iter iter
 
-    def next_if
-      p = peek
-      p.some? && yield(p.unwrap) ? self.next : None
+    # ---- adapters ----
+
+    def map(&f) = Map.new(self, f)
+    def cloned = Cloned.new(self, :deep_dup.to_proc)
+    def copied = Copied.new(self, :deep_dup.to_proc)
+    def filter(&f) = Filter.new(self, f)
+    def filter_map(&f) = FilterMap.new(self, f)
+    def flatten(each = nil) = Flatten.new(self, each)
+    def flat_map(each = nil, &f) = Flatten.new(Map.new(self, f), each)
+    def enumerate = Enumerate.new(self)
+    def zip(other) = Zip.new(self, other)
+    def rev = Rev.new(self)
+    def take(n) = Take.new(self, n)
+    def skip(n) = Skip.new(self, n)
+    def step_by(n) = n == 0 ? raise(Panic, "assertion failed: step != 0") : StepBy.new(self, n)
+    def chain(other) = Chain.new(self, other)
+    def cycle = Cycle.new(self)
+    def take_while(&f) = TakeWhile.new(self, f)
+    def skip_while(&f) = SkipWhile.new(self, f)
+    def map_while(&f) = MapWhile.new(self, f)
+    def scan(state) = MapWhile.new(self, (cell = Cell.new(state); ->(x) { yield(cell.v, x) }), cell)
+    def scan_ref(state) = MapWhile.new(self, (cell = Cell.new(state); ->(x) { yield(cell, x) }), cell)
+    def fuse = Fuse.new(self)
+    def peekable(owned = false) = Peekable.new(self, owned)
+    def intersperse(sep) = Intersperse.new(self, sep)
+
+    # by_ref(), for programs that would notice if dropping the borrower dropped the iterator.
+    def lend = ByRef.new(self)
+
+    def inspect(&f)
+      return super() unless f
+      Inspect.new(self, f)
     end
 
-    def next_if_eq(x) = next_if { |y| y == x }
-
-    def map
-      Iter.new(back: -> { DONE.equal?(x = pull_back) ? DONE : yield(x) }, size: -> { left }) do
-        DONE.equal?(x = pull) ? DONE : yield(x)
-      end
-    end
-
-    def cloned = map { |x| x.deep_dup }
-
-    def filter
-      step = lambda do |x, more|
-        until DONE.equal?(x) || yield(x)
-          toss(x)
-          x = more.call
-        end
-        x
-      end
-      Iter.new(back: -> { step.(pull_back, -> { pull_back }) }) { step.(pull, -> { pull }) }.at_most(self)
-    end
-
-    def filter_map
-      step = lambda do |more|
-        until DONE.equal?(x = more.call)
-          r = yield(x)
-          break x = r.unwrap if r.some?
-        end
-        x
-      end
-      Iter.new(back: -> { step.(-> { pull_back }) }) { step.(-> { pull }) }.at_most(self)
-    end
-
-    def map_while = Iter.new { DONE.equal?(x = pull) ? DONE : yield(x).unwrap_or(DONE) }
-
-    def scan(state)
-      cell = Cell.new(state)
-      Iter.new { DONE.equal?(x = pull) ? DONE : yield(cell.v, x).unwrap_or(DONE) }
-    end
-
-    def scan_ref(state)
-      cell = Cell.new(state)
-      Iter.new { DONE.equal?(x = pull) ? DONE : yield(cell, x).unwrap_or(DONE) }
-    end
-
-    def flatten
-      front = rear = nil
-      ahead = lambda do
-        loop do
-          if front
-            x = front.pull
-            break x unless DONE.equal?(x)
-          end
-          outer = pull
-          break rear ? rear.pull : DONE if DONE.equal?(outer)
-          front = Rust.iter(outer)
-        end
-      end
-      behind = lambda do
-        loop do
-          if rear
-            x = rear.pull_back
-            break x unless DONE.equal?(x)
-          end
-          outer = pull_back
-          break front ? front.pull_back : DONE if DONE.equal?(outer)
-          rear = Rust.iter(outer)
-        end
-      end
-      Iter.new(back: behind, &ahead)
-    end
-
-    def flat_map(&f) = map(&f).flatten
-
-    def enumerate
-      i = -1
-      size = -> { left }
-      back = lambda do
-        n = left
-        x = pull_back
-        DONE.equal?(x) ? DONE : Tuple[i + n, x]
-      end
-      Iter.new(back: @size_left && back, size: size) { DONE.equal?(x = pull) ? DONE : Tuple[i += 1, x] }
-    end
-
-    def zip(other)
-      back = lambda do
-        a, b = left, other.left
-        (a - b).times { pull_back } if a > b
-        (b - a).times { other.pull_back } if b > a
-        x = pull_back
-        DONE.equal?(x) ? DONE : Tuple[x, other.pull_back]
-      end
-      size = -> { [left, other.left].compact.min }
-      Iter.new(back: @size_left && other.size_left && back, size: (@size_left || other.size_left) && size) do
-        a = pull
-        next DONE if DONE.equal?(a)
-        b = other.pull
-        DONE.equal?(b) ? (toss(a); DONE) : Tuple[a, b]
-      end
-    end
-
-    def rev = Iter.new(back: -> { pull }, size: @size_left && -> { left }) { pull_back }
-
-    def take(n)
-      back = lambda do
-        extra = left - n
-        extra.times { pull_back } if extra > 0
-        n = [n, left].min
-        n > 0 ? (n -= 1; pull_back) : DONE
-      end
-      Iter.new(back: @size_left && back, size: -> { [n, left].compact.min }) { n > 0 ? (n -= 1; pull) : DONE }
-    end
-
-    def skip(n)
-      rest = lambda do
-        while n > 0
-          n -= 1
-          break if DONE.equal?(x = pull)
-          toss(x)
-        end
-      end
-      Iter.new(back: -> { rest.call; pull_back }, size: @size_left && -> { [left - n, 0].max }) do
-        rest.call if n > 0
-        pull
-      end
-    end
-
-    def step_by(n)
-      first = true
-      back = lambda do
-        have = left
-        have += n - 1 if first
-        extra = first ? (left - 1) % n : left % n
-        have.zero? || left.zero? ? DONE : (extra.times { pull_back }; x = pull_back; [n - 1, left].min.times { pull_back } if false; x)
-      end
-      size = -> { first ? (left + n - 1) / n : left / n }
-      return Iter.of(to_a.each_slice(n).map(&:first)) if @size_left && @source
-      Iter.new(back: nil && back, size: @size_left && size) do
-        first ? first = false : (n - 1).times { toss(pull) }
-        pull
-      end
-    end
-
-    def chain(other)
-      size = @size_left && other.size_left && -> { left + other.left }
-      it = Iter.new(back: -> { DONE.equal?(x = other.pull_back) ? pull_back : x }, size: size) do
-        DONE.equal?(x = pull) ? other.pull : x
-      end
-      it.least = -> { size_hint[0] + other.size_hint[0] }
-      it.most = -> { (a = upper) && (b = other.upper) && a + b }
-      it
-    end
-
-    def cycle
-      items = nil
-      i = -1
-      Iter.new do
-        items ||= to_a
-        items.empty? ? DONE : items[(i += 1) % items.size].deep_dup
-      end
-    end
-
-    def intersperse(sep)
-      started = false
-      waiting = nil
-      Iter.new do
-        if waiting
-          x, waiting = waiting, nil
-          next x[0]
-        end
-        x = pull
-        next x if DONE.equal?(x)
-        next (started = true; x) unless started
-        waiting = [x]
-        sep.deep_dup
-      end
-    end
-
-    def take_while
-      done = false
-      Iter.new do
-        x = done ? DONE : pull
-        unless DONE.equal?(x) || yield(x)
-          toss(x)
-          x = DONE
-        end
-        done = true if DONE.equal?(x)
-        x
-      end
-    end
-
-    def skip_while
-      skipping = true
-      Iter.new do
-        x = pull
-        while skipping && !DONE.equal?(x) && yield(x)
-          toss(x)
-          x = pull
-        end
-        skipping = false
-        x
-      end
-    end
-
-    def inspect
-      return super() unless block_given?
-      map { |x| yield(x); x }
-    end
+    # ---- consumers ----
 
     def fold(acc)
-      each { |x| acc = yield(acc, x) }
+      use_up { |x| acc = yield(acc, x) }
       acc
     end
 
     def rfold(acc, &f) = rev.fold(acc, &f)
+    def for_each(&) = use_up(&)
 
     def reduce
       first = pull
@@ -1083,6 +932,8 @@ module Rust
       good[acc]
     end
 
+    def try_rfold(good, acc, &f) = rev.try_fold(good, acc, &f)
+
     def try_for_each(good)
       each do |x|
         r = yield(x)
@@ -1091,59 +942,32 @@ module Rust
       good[nil]
     end
 
-    def fuse
-      over = false
-      Iter.new(back: @back, size: @size_left) do
-        x = over ? DONE : pull
-        over = true if DONE.equal?(x)
-        x
-      end
-    end
-
-    def sum(type)
+    def sum(type = nil)
       return fold(-0.0) { |a, b| a + b } if type == :f64
       return fold(-0.0.f32) { |a, b| a + b } if type == :f32
+      return fold(0) { |a, b| a + b } unless type
       range = INT_RANGES[type]
       fold(0) { |a, b| range.cover?(a += b) ? a : raise(Panic, "attempt to add with overflow") }
     end
 
-    def product(type)
+    def product(type = nil)
       return fold(1.0) { |a, b| a * b } if type == :f64
       return fold(1.0.f32) { |a, b| a * b } if type == :f32
+      return fold(1) { |a, b| a * b } unless type
       range = INT_RANGES[type]
       fold(1) { |a, b| range.cover?(a *= b) ? a : raise(Panic, "attempt to multiply with overflow") }
     end
 
     def count
       n = 0
-      each { |x| toss(x); n += 1 }
+      use_up { |x| toss(x); n += 1 }
       n
     end
 
-    def size_hint
-      n = left
-      return Tuple[n, Some[n]] if n
-      return Tuple[INT_RANGES[:usize].end, None] if @most == :endless
-      hi = @most&.call
-      Tuple[@least ? @least.call : 0, hi ? Some[hi] : None]
-    end
-
-    attr_writer :least
-
-    # An upper bound on what is left, or :endless.
-    attr_writer :most
-    def upper = left || (@most.is_a?(Proc) ? @most.call : nil)
-    def at_most(it) = tap { @most = -> { it.upper } }
-
     def last
       out = DONE
-      each { |x| toss(out); out = x }
+      use_up { |x| toss(out); out = x }
       DONE.equal?(out) ? None : Some[out]
-    end
-
-    def nth(n)
-      n.times { toss(pull) }
-      self.next
     end
 
     def all?
@@ -1161,7 +985,7 @@ module Rust
       None
     end
 
-    def rfind(&f) = rev.find(&f)
+    def rfind(&) = rev.tap { |r| r.owned = @owned }.find(&)
 
     def find_map
       each { |x| r = yield(x); return r if r.some? }
@@ -1175,88 +999,996 @@ module Rust
     end
 
     def rposition
-      until (n = left) == 0
-        return Some[n - 1] if yield(pull_back)
+      i = left
+      until DONE.equal?(x = pull_back)
+        i -= 1
+        return Some[i] if yield(x)
       end
       None
     end
 
-    def eq_iter?(other) = to_a == other.to_a
-    def is_sorted = to_a.is_sorted
-    def nth_back(n) = (n.times { toss(pull_back) }; next_back)
-    def rest_array = deep_dup.to_a
-    def rest_string = rest_array.join
+    # Item by item, no further than it takes. nil if two items cannot be compared.
+    def compare(other)
+      c = x = nil
+      until DONE.equal?(x = pull)
+        break c = 1 if DONE.equal?(y = other.pull)
+        c = yield(x, y)
+        break unless c == 0
+      end
+      c = DONE.equal?(other.pull) ? 0 : -1 if DONE.equal?(x)
+      release
+      other.release
+      c
+    end
 
-    def best(keep_last)
+    def eq(other) = compare(other) { |x, y| Rust.eq(x, y) ? 0 : 1 } == 0
+    def ne(other) = !eq(other)
+    def cmp(other) = Ordering.of(compare(other) { |x, y| x <=> y })
+    def partial_cmp(other) = (c = compare(other) { |x, y| x <=> y }) ? Some[Ordering.of(c)] : None
+    def ordered?(op, other) = (c = compare(other) { |x, y| x <=> y }) ? c.public_send(op, 0) : false
+
+    def sorted?
+      return true if DONE.equal?(a = pull)
+      each { |b| return false unless yield(a, b); a = b }
+      true
+    end
+
+    def is_sorted = sorted? { |a, b| (c = a <=> b) && c <= 0 }
+    def is_sorted_by(&) = sorted?(&)
+    def is_sorted_by_key(&f) = map(&f).is_sorted
+    def is_partitioned(&f) = all?(&f) || !any?(&f)
+
+    # On ties Rust's max keeps the last element and min keeps the first.
+    def best(worse)
       out = DONE
-      each do |x|
+      use_up do |x|
         next out = x if DONE.equal?(out)
-        c = yield(x, out)
-        if c > 0 || (c == 0 && keep_last)
-          toss(out)
-          out = x
-        else
-          toss(x)
-        end
+        c = yield(out, x)
+        x, out = out, x if c == worse || (c == 0 && worse < 0)
+        toss(x)
       end
       DONE.equal?(out) ? None : Some[out]
     end
 
-    # On ties Rust's max keeps the last element and min keeps the first.
-    def max = best(true) { |a, b| a <=> b }
-    def min = best(false) { |a, b| b <=> a }
-    def max_by = best(true) { |a, b| yield(a, b).discr }
-    def min_by = best(false) { |a, b| yield(b, a).discr }
-    def max_by_key = map { |x| [yield(x), x] }.best(true) { |a, b| a[0] <=> b[0] }.map { |x| x[1] }
-    def min_by_key = map { |x| [yield(x), x] }.best(false) { |a, b| b[0] <=> a[0] }.map { |x| x[1] }
+    def max = best(-1) { |a, b| a <=> b }
+    def min = best(1) { |a, b| a <=> b }
+    def max_by = best(-1) { |a, b| yield(a, b).discr }
+    def min_by = best(1) { |a, b| yield(a, b).discr }
+    def max_by_key(&) = best_by_key(-1, &)
+    def min_by_key(&) = best_by_key(1, &)
 
-    def partition
+    def best_by_key(worse)
+      key = out = DONE
+      use_up do |x|
+        k = yield(x)
+        next toss(x) unless DONE.equal?(out) || (c = key <=> k) == worse || (c == 0 && worse < 0)
+        toss(out)
+        key, out = k, x
+      end
+      DONE.equal?(out) ? None : Some[out]
+    end
+
+    def partition(into = nil)
       yes, no = [], []
-      each { |x| (yield(x) ? yes : no) << x }
-      Tuple[yes, no]
+      use_up { |x| (yield(x) ? yes : no) << x }
+      into ? Tuple[Iter.of(yes).public_send(*into), Iter.of(no).public_send(*into)] : Tuple[yes, no]
     end
 
-    def unzip(a, b)
-      pairs = to_a
-      Tuple[Iter.of(pairs.map { |x| x[0] }).public_send(a), Iter.of(pairs.map { |x| x[1] }).public_send(b)]
+    def unzip(*into)
+      lists = into.map { [] }
+      use_up { |x| lists.each_with_index { |list, i| list << x[i] } }
+      Tuple.new(into.each_with_index.map { |how, i| Iter.of(lists[i]).public_send(*how) })
     end
+
+    # ---- collecting ----
 
     def to_h
       out = {}
-      each { |k, v| out[k] = v }
+      use_up { |k, v| out[k] = v }
       out
     end
 
-    def to_set = to_a.to_set
+    def to_set = Set.new.tap { |s| use_up { |x| s << x } }
     def to_btree_map = BTreeMap.from(to_a)
     def to_btree_set = BTreeSet.new(to_a)
     def to_heap = BinaryHeap.new(to_a)
+    def to_list = LinkedList.new(to_a)
     def to_string = +to_a.join
-    def to_s = deep_dup.to_a.join # char::to_uppercase() can be printed
     def to_rc = Rc.new(to_a)
-    def to_unit = each {}
-    def iter = self
-    # The escaping and case-changing iterators can be printed, which shows what is left of them.
-    def to_s = deep_dup.to_a.map { |x| x.is_a?(::Integer) ? x.chr : x.name }.join
-    def deep_dup = (items = to_a; again = Iter.of(items); @pull = again.method(:pull).to_proc; @back = -> { again.pull_back }; @size_left = -> { again.left }; @source = nil; Iter.of(items.deep_dup))
+    def to_unit = (each {}; release)
 
-    def release
-      until DONE.equal?(x = pull)
-        Rust.drop(x) if @owned
+    def try_collect(ok, into)
+      shunt = Shunt.new(self, ok)
+      out = shunt.public_send(*into)
+      return ok[out] unless shunt.failed
+      Rust.drop(out) if @owned
+      shunt.failed
+    end
+
+    # ---- the rest ----
+
+    def rest_array = deep_dup.to_a
+    def rest_string = rest_array.map { |x| x.is_a?(::Integer) ? x.chr : x }.join
+    alias into_slice rest_array
+
+    def to_s = rest_string # char::to_uppercase() can be printed
+    def debug(opts) = Rust.debug_group("Iter(", [Rust.debug(rest_array, opts)], ")", opts)
+
+    # Cloning an iterator clones its position, not what it borrows.
+    def deep_dup
+      raise Panic, "Verneuil cannot clone this iterator" if @pull
+      dup.tap { |it| it.fork }
+    end
+
+    def fork
+      instance_variables.each do |v|
+        x = instance_variable_get(v)
+        instance_variable_set(v, x.deep_dup) if x.is_a?(Iter)
       end
     end
 
-    def try_collect(ok, into)
-      failed = nil
-      items = Iter.new do
-        x = pull
-        next DONE if DONE.equal?(x)
-        next x.unwrap if x.is_a?(ok)
-        failed = x
-        DONE
+    # `*iter = other`: from now on this object only passes things on to a copy of the other.
+    def replace(other) = (@it = other.dup; extend(ByRef::Proxy); self)
+
+    # Drops what is left of it.
+    def release
+      each { |x| toss(x) } if @owned && !@pull
+    end
+  end
+
+  # ---- where items come from ----
+
+  class ArrayIter < Iter
+    # `mine`: the items belong to the iterator, so cloning it clones them.
+    def initialize(array, mine = false)
+      @a = array
+      @i = 0
+      @j = array.size
+      @mine = mine
+    end
+
+    def pull = @i < @j ? @a[(@i += 1) - 1] : DONE
+    def pull_back = @j > @i ? @a[@j -= 1] : DONE
+    def left = @j - @i
+    def hint = [@j - @i, @j - @i]
+    def trusted? = true
+    def indexed? = @mine ? :mostly : true
+
+    # A tight loop for the common case. It advances the same `@i`, so breaking out is safe.
+    def each
+      a = @a
+      while (i = @i) < @j
+        @i = i + 1
+        yield a[i]
       end
-      out = items.public_send(into)
-      failed || ok[out]
+    end
+
+    def nth_item(n)
+      return super if @owned
+      @i = n < @j - @i ? @i + n : @j
+      pull
+    end
+
+    def nth_back_item(n)
+      return super if @owned
+      @j = n < @j - @i ? @j - n : @i
+      pull_back
+    end
+
+    def rest_array = @a[@i...@j]
+    def into_slice = @a.slice_mut(@i...@j)
+
+    def fork
+      @a, @i, @j = rest_array.deep_dup, 0, @j - @i if @mine
+    end
+
+    def release
+      return unless @owned
+      while @i < @j
+        @i += 1
+        toss(@a[@i - 1])
+      end
+    end
+  end
+
+  # An array's worth of items whose Rust original does not know its length so well.
+  class VagueIter < ArrayIter
+    def initialize(array, least = nil, most = nil)
+      super(array)
+      @least = least
+      @most = most
+    end
+
+    def hint = [@least ? @least.(left) : 0, @most&.(left)]
+    def trusted? = false
+    def indexed? = false
+  end
+
+  # Items worked out on demand from their position.
+  class ViewIter < ArrayIter
+    attr_writer :rest
+
+    def initialize(count, &item)
+      @f = item
+      @i = 0
+      @j = count
+    end
+
+    def pull = @i < @j ? @f.call((@i += 1) - 1) : DONE
+    def pull_back = @j > @i ? @f.call(@j -= 1) : DONE
+    def indexed? = true
+    def rest_array = (@i...@j).map(&@f)
+    def fork = nil
+    def remainder = @rest.call
+
+    def each
+      yield @f.call((@i += 1) - 1) while @i < @j
+    end
+  end
+
+  # slice.split(..) and its relatives.
+  class SplitIter < Iter
+    def initialize(list, f, mut) = (@v, @f, @mut, @lo, @hi = list, f, mut, 0, list.size)
+    def view(lo, hi) = @v.view(lo, hi, @mut)
+
+    # The separator stays at the end of the piece before it.
+    def inclusive
+      @inclusive = true
+      @over = @hi == 0
+      self
+    end
+
+    # At most `n` pieces, counted from the back if `back`.
+    def limit(n, back = false)
+      it = self
+      Iter.new(size: -> { it.hint.map { |k| [k, n].min } }) do
+        next DONE if n == 0
+        (n -= 1) == 0 ? it.finish : (back ? it.pull_back : it.pull)
+      end.tap { |s| s.define_singleton_method(:hint) { it.hint.map { |k| [k, n].min } } }
+    end
+
+    def hint = @over ? [0, 0] : [1, @inclusive ? [@hi - @lo, 1].max : @hi - @lo + 1]
+
+    def finish
+      return DONE if @over
+      @over = true
+      view(@lo, @hi)
+    end
+
+    def pull
+      return DONE if @over
+      i = @lo
+      i += 1 until i == @hi || @f.call(@v[i])
+      if @inclusive
+        i += 1 if i < @hi
+        @over = i == @hi
+      elsif i == @hi
+        return finish
+      end
+      from, @lo = @lo, @inclusive ? i : i + 1
+      view(from, i)
+    end
+
+    def pull_back
+      return DONE if @over
+      i = @inclusive ? [@hi - 1, @lo].max : @hi
+      i -= 1 until i == @lo || @f.call(@v[i - 1])
+      if @inclusive
+        @over = i == @lo
+      elsif i == @lo
+        return finish
+      end
+      to, @hi = @hi, @inclusive ? i : i - 1
+      view(i, to)
+    end
+  end
+
+  class ChunkByIter < Iter
+    def initialize(list, f, mut) = (@v, @f, @mut, @lo, @hi = list, f, mut, 0, list.size)
+    def hint = @lo == @hi ? [0, 0] : [1, @hi - @lo]
+
+    def pull
+      return DONE if @lo == @hi
+      i = @lo + 1
+      i += 1 while i < @hi && @f.call(@v[i - 1], @v[i])
+      from, @lo = @lo, i
+      @v.view(from, i, @mut)
+    end
+
+    def pull_back
+      return DONE if @lo == @hi
+      i = @hi - 1
+      i -= 1 while i > @lo && @f.call(@v[i - 1], @v[i])
+      to, @hi = @hi, i
+      @v.view(i, to, @mut)
+    end
+  end
+
+  # Exact length, but not a slice: maps, sets, lists, options.
+  class ListIter < ArrayIter
+    def indexed? = false
+  end
+
+  # iter_mut() over things Ruby cannot change in place.
+  class RefIter < ArrayIter
+    def pull = @i < @j ? @a.ref_at((@i += 1) - 1) : DONE
+    def pull_back = @j > @i ? @a.ref_at(@j -= 1) : DONE
+
+    def each
+      while @i < @j
+        yield @a.ref_at((@i += 1) - 1)
+      end
+    end
+  end
+
+  class RangeIter < Iter
+    def initialize(lo, hi, closed = false)
+      @i = lo
+      @j = hi
+      @closed = closed
+    end
+
+    def pull = @j && @i >= @j ? DONE : (@i += 1) - 1
+    def pull_back = @j > @i ? @j -= 1 : DONE
+    def hint = @j ? [n = @j > @i ? @j - @i : 0, n] : ENDLESS
+    def trusted? = true
+    def indexed? = @j && !@closed
+
+    def each
+      yield((@i += 1) - 1) while @j.nil? || @i < @j
+    end
+
+    def nth_item(n)
+      @i = @j ? [@i + n, [@i, @j].max].min : @i + n
+      pull
+    end
+
+    def item(i) = i
+
+    # What is left, as a range again.
+    def now = Rust.range(item(@i), @j && item(@closed ? @j - 1 : @j), !@closed)
+
+    def nth_back_item(n)
+      @j = [@j - n, [@i, @j].min].max
+      pull_back
+    end
+  end
+
+  # Ranges of chars skip the surrogates.
+  class CharRangeIter < RangeIter
+    def initialize(lo, hi, closed)
+      lo, hi = [lo, hi || :"\u{10FFFF}"].map { |c| c.ord < 0xD800 ? c.ord : c.ord - 0x800 }
+      super(lo, closed ? hi + 1 : hi, closed)
+    end
+
+    def item(i) = i.is_a?(::Integer) ? [i < 0xD800 ? i : i + 0x800].pack("U").to_sym : i
+    def pull = item(super)
+    def pull_back = item(super)
+    def each = super { |i| yield item(i) }
+  end
+
+  # `&mut` to a range: every step is written back to where the range lives.
+  class RangeCell < Iter
+    def initialize(cell) = @cell = cell
+    def hint = @cell.v.iter.hint
+    def trusted? = true
+    def pull = step(&:pull)
+    def pull_back = step(&:pull_back)
+    def nth_item(n) = step { |it| it.nth_item(n) }
+    def nth_back_item(n) = step { |it| it.nth_back_item(n) }
+    def release = nil
+
+    def step
+      r = @cell.v
+      return DONE if r.void?
+      x = yield(it = r.iter)
+      @cell.v = it.now
+      x
+    end
+  end
+
+  # chars() and friends: UTF-8 only knows roughly how many are left.
+  class CharsIter < ArrayIter
+    def hint
+      bytes = 0
+      @i.upto(@j - 1) { |i| bytes += @a[i].name.bytesize }
+      [(bytes + 3) / 4, bytes]
+    end
+
+    def count = left.tap { @i = @j }
+    def trusted? = false
+    def indexed? = false
+  end
+
+  class Repeat < Iter
+    def initialize(x) = @x = x
+    def pull = @x.deep_dup
+    alias pull_back pull
+    def nth_item(_) = pull
+    def nth_back_item(_) = pull
+    def hint = ENDLESS
+    def trusted? = true
+    def fork = @x = @x.deep_dup
+    def release = toss(@x)
+  end
+
+  class RepeatN < Iter
+    def initialize(x, n) = (@x, @n = x, n; release if n == 0)
+    def pull
+      return DONE if @n == 0
+      return @x.deep_dup if (@n -= 1) > 0
+      x, @x = @x, nil
+      x
+    end
+
+    alias pull_back pull
+    def hint = [@n, @n]
+    def trusted? = true
+    def fork = @x = @x.deep_dup
+    def owning(parts = true) = super.tap { release if @n == 0 }
+
+    def release
+      return unless @owned
+      @n = 0
+      toss(@x) if @x
+      @x = nil
+    end
+  end
+
+  class Successors < Iter
+    def initialize(first, f) = (@cur, @f = first, f)
+    def hint = @cur.some? ? [1, nil] : [0, 0]
+    def fork = @cur = @cur.deep_dup
+    def release = @cur.some? ? toss(@cur.unwrap) : nil
+
+    def pull
+      return DONE if @cur.none?
+      x = @cur.unwrap
+      @cur = @f.call(x)
+      x
+    end
+  end
+
+  # A type of the program's own that implements Iterator. `x` may be a cell holding one.
+  class UserIter < Iter
+    def initialize(x)
+      @x = x
+      @cell = x.is_a?(Cellular)
+      @known = {}
+    end
+
+    def me = @cell ? @x.v : @x
+    def ask(m, *args) = @cell && me.method(m).arity > args.size ? me.public_send(m, @x, *args) : me.public_send(m, *args)
+    def can?(m) = @known.fetch(m) { @known[m] = me.respond_to?(m) }
+    def pull = @cell ? ask(:next).unwrap_or(DONE) : @x.next.unwrap_or(DONE)
+    def pull_back = ask(:next_back).unwrap_or(DONE)
+    def hint = can?(:size_hint) ? ask(:size_hint).then { |lo, hi| [lo, hi.unwrap_or(nil)] } : super
+    def nth_item(n) = can?(:nth) ? ask(:nth, n).unwrap_or(DONE) : super
+    def nth_back_item(n) = can?(:nth_back) ? ask(:nth_back, n).unwrap_or(DONE) : super
+    def left = can?(:len) ? ask(:len) : super
+    def fork = @x = @x.deep_dup
+    def release = Rust.drop(@x)
+  end
+
+  # ---- adapters ----
+
+  class Adapter < Iter
+    def initialize(it, f = nil) = (@it, @f = it, f)
+    def hint = @it.hint
+    def release = (@it.release; Rust.drop(@f))
+  end
+
+  class ByRef < Adapter
+    module Proxy
+      %i[pull pull_back hint left trusted? indexed? rest_array into_slice release remainder].each { |m| define_method(m) { @it.public_send(m) } }
+      %i[nth_item nth_back_item].each { |m| define_method(m) { |n| @it.public_send(m, n) } }
+      %i[each fold_each next_if next_if_map next_if_map_mut next_if_map_mut_ref].each { |m| define_method(m) { |&f| @it.public_send(m, &f) } }
+      %i[peek peek_mut peek_mut_ref look].each { |m| define_method(m) { @it.public_send(m) } }
+      def replace(other) = (@it = other.dup; self)
+      def dup = clone
+    end
+
+    include Proxy
+    def release = nil
+  end
+
+  class Map < Adapter
+    def pull = DONE.equal?(x = @it.pull) ? x : @f.call(x)
+    def pull_back = DONE.equal?(x = @it.pull_back) ? x : @f.call(x)
+    def trusted? = @it.trusted?
+    def indexed? = @it.indexed?
+
+    def each
+      f = @f
+      @it.each { |x| yield f.call(x) }
+    end
+
+    def fold_each
+      f = @f
+      @it.fold_each { |x| yield f.call(x) }
+    end
+  end
+
+  class Cloned < Map
+  end
+
+  class Copied < Map
+    def nth_item(n) = DONE.equal?(x = @it.nth_item(n)) ? x : x.deep_dup
+    def nth_back_item(n) = DONE.equal?(x = @it.nth_back_item(n)) ? x : x.deep_dup
+    def count = @it.count
+    def rest_array = @it.rest_array
+  end
+
+  class Inspect < Adapter
+    def pull = @it.pull.tap { |x| @f.call(x) unless DONE.equal?(x) }
+    def pull_back = @it.pull_back.tap { |x| @f.call(x) unless DONE.equal?(x) }
+    def fold_each = @it.fold_each { |x| @f.call(x); yield x }
+  end
+
+  class Filter < Adapter
+    def hint = [0, @it.hint[1]]
+
+    def pull
+      until DONE.equal?(x = @it.pull) || @f.call(x)
+        toss(x)
+      end
+      x
+    end
+
+    def pull_back
+      until DONE.equal?(x = @it.pull_back) || @f.call(x)
+        toss(x)
+      end
+      x
+    end
+
+    def fold_each
+      f = @f
+      @it.fold_each { |x| f.call(x) ? yield(x) : toss(x) }
+    end
+  end
+
+  class FilterMap < Adapter
+    def hint = [0, @it.hint[1]]
+
+    def pull
+      until DONE.equal?(x = @it.pull)
+        r = @f.call(x)
+        return r.unwrap if r.some?
+      end
+      x
+    end
+
+    def pull_back
+      until DONE.equal?(x = @it.pull_back)
+        r = @f.call(x)
+        return r.unwrap if r.some?
+      end
+      x
+    end
+  end
+
+  class Flatten < Adapter
+    # `each`: how long every inner iterator is, if they are arrays.
+    def initialize(it, each)
+      @it = it
+      @each = each
+      @front = @rear = nil
+      @over = false
+    end
+
+    def outer(x)
+      return Rust.iter(x).tap { |it| it.owned ||= @owned } unless DONE.equal?(x)
+      @over = true
+      nil
+    end
+
+    def pull
+      loop do
+        if @front
+          x = @front.pull
+          return x unless DONE.equal?(x)
+          @front = nil
+        end
+        next if !@over && (@front = outer(@it.pull))
+        return DONE unless @rear
+        x = @rear.pull
+        @rear = nil if DONE.equal?(x)
+        return x
+      end
+    end
+
+    def pull_back
+      loop do
+        if @rear
+          x = @rear.pull_back
+          return x unless DONE.equal?(x)
+          @rear = nil
+        end
+        next if !@over && (@rear = outer(@it.pull_back))
+        return DONE unless @front
+        x = @front.pull_back
+        @front = nil if DONE.equal?(x)
+        return x
+      end
+    end
+
+    def hint
+      a, b = @front&.hint || [0, 0], @rear&.hint || [0, 0]
+      lo, hi = @over ? [0, 0] : @it.hint
+      ends = a[1] && b[1] && a[1] + b[1]
+      return [a[0] + b[0] + lo * @each, hi && ends && ends + hi * @each] if @each
+      [a[0] + b[0], hi == 0 ? ends : nil]
+    end
+
+    def trusted? = @each && @it.trusted?
+    def release = (@front&.release; @rear&.release; @it.release)
+  end
+
+  class Enumerate < Adapter
+    def initialize(it) = (@it, @n = it, 0)
+    def pull = DONE.equal?(x = @it.pull) ? x : Tuple[(@n += 1) - 1, x]
+    def pull_back = DONE.equal?(x = @it.pull_back) ? x : Tuple[@n + @it.left, x]
+    def nth_back_item(n) = DONE.equal?(x = @it.nth_back_item(n)) ? x : Tuple[@n + @it.left, x]
+    def count = @it.count
+    def trusted? = @it.trusted?
+    def indexed? = @it.indexed?
+
+    def nth_item(n)
+      x = @it.nth_item(n)
+      return x if DONE.equal?(x)
+      @n += n + 1
+      Tuple[@n - 1, x]
+    end
+
+    def each = @it.each { |x| yield Tuple[(@n += 1) - 1, x] }
+    def fold_each = @it.fold_each { |x| yield Tuple[(@n += 1) - 1, x] }
+  end
+
+  class Zip < Iter
+    def initialize(a, b)
+      @a, @b = a, b
+      x, y = a.indexed?, b.indexed?
+      @indexed = x && y && (x == true ? y : x)
+    end
+
+    def trusted? = @a.trusted? && @b.trusted?
+    def indexed? = @indexed
+    def release = (@a.release; @b.release)
+
+    def pull
+      return DONE if @indexed == true && @b.left == 0
+      x = @a.pull
+      return x if DONE.equal?(x)
+      y = @b.pull
+      return Tuple[x, y] unless DONE.equal?(y)
+      @a.toss(x)
+      y
+    end
+
+    def pull_back
+      return DONE if @indexed == true && hint[0] == 0
+      extra = @a.left - @b.left
+      extra.times { @a.toss(@a.pull_back) }
+      (-extra).times { @b.toss(@b.pull_back) }
+      DONE.equal?(x = @a.pull_back) ? x : Tuple[x, @b.pull_back]
+    end
+
+    def hint
+      (a, m), (b, n) = @a.hint, @b.hint
+      [a < b ? a : b, m && n ? [m, n].min : m || n]
+    end
+
+    # Over two slices std counts first, so the longer one is not asked for an item too many.
+    def fold_each(&f)
+      return each(&f) unless @indexed
+      hint[0].times { yield Tuple[@a.pull, @b.pull] }
+    end
+  end
+
+  class Rev < Adapter
+    def pull = @it.pull_back
+    def pull_back = @it.pull
+    def nth_item(n) = @it.nth_back_item(n)
+    def nth_back_item(n) = @it.nth_item(n)
+    def trusted? = @it.trusted?
+    def left = @it.left
+  end
+
+  class Take < Adapter
+    def initialize(it, n) = (@it, @n = it, n)
+    def pull = @n > 0 ? (@n -= 1; @it.pull) : DONE
+    def trusted? = @it.trusted?
+
+    def nth_item(n)
+      return (@n -= n + 1; @it.nth_item(n)) if @n > n
+      toss(@it.nth_item(@n - 1)) if @n > 0
+      @n = 0
+      DONE
+    end
+
+    def pull_back
+      return DONE if @n == 0
+      extra = @it.left - @n
+      @n -= 1
+      @it.nth_back_item(extra > 0 ? extra : 0)
+    end
+
+    def hint
+      return [0, 0] if @n == 0
+      lo, hi = @it.hint
+      [lo < @n ? lo : @n, hi && hi < @n ? hi : @n]
+    end
+  end
+
+  class Skip < Adapter
+    def initialize(it, n) = (@it, @n = it, n)
+    def pull = @n > 0 ? nth_item(0) : @it.pull
+    def nth_item(n) = (k, @n = @n, 0; @it.nth_item(k + n))
+    def pull_back = left > 0 ? @it.pull_back : DONE
+    def hint = @it.hint.then { |lo, hi| [lo > @n ? lo - @n : 0, hi && (hi > @n ? hi - @n : 0)] }
+    def trusted? = @it.indexed?
+
+    def nth_back_item(n)
+      have = left
+      return @it.nth_back_item(n) if n < have
+      @it.nth_back_item(have - 1) if have > 0
+      DONE
+    end
+
+    def fold_each(&)
+      if @n > 0
+        k, @n = @n, 0
+        return if DONE.equal?(x = @it.nth_item(k - 1))
+        toss(x)
+      end
+      @it.fold_each(&)
+    end
+  end
+
+  class StepBy < Adapter
+    def initialize(it, n)
+      @it = it
+      @step = n
+      @first = true
+    end
+
+    def pull = @it.nth_item(@first ? (@first = false; 0) : @step - 1)
+    def trusted? = @it.indexed?
+
+    def nth_item(n)
+      if @first
+        @first = false
+        x = @it.pull
+        return x if DONE.equal?(x) || n == 0
+        toss(x)
+        n -= 1
+      end
+      @it.nth_item((n + 1) * @step - 1)
+    end
+
+    def last_gap
+      extra = @it.left % @step
+      @first ? (extra == 0 ? @step - 1 : extra - 1) : extra
+    end
+
+    def pull_back = @it.nth_back_item(last_gap)
+    def nth_back_item(n) = @it.nth_back_item(n * @step + last_gap)
+    def hint = @it.hint.map { |n| n && (@first ? (n + @step - 1) / @step : n / @step) }
+  end
+
+  class Chain < Iter
+    def initialize(a, b) = (@a, @b = a, b)
+    def pull
+      if @a
+        x = @a.pull
+        return x unless DONE.equal?(x)
+        @a = nil
+      end
+      @b ? @b.pull : DONE
+    end
+
+    def pull_back
+      if @b
+        x = @b.pull_back
+        return x unless DONE.equal?(x)
+        @b = nil
+      end
+      @a ? @a.pull_back : DONE
+    end
+
+    def hint
+      return (@a || @b)&.hint || [0, 0] unless @a && @b
+      (a, m), (b, n) = @a.hint, @b.hint
+      [[a + b, ENDLESS[0]].min, m && n && m + n]
+    end
+
+    def trusted? = (@a.nil? || @a.trusted?) && (@b.nil? || @b.trusted?)
+    def release = (@a&.release; @b&.release)
+
+    def fold_each(&)
+      @a&.fold_each(&)
+      @a = nil
+      @b&.fold_each(&)
+    end
+  end
+
+  class Cycle < Iter
+    def initialize(it) = (@orig, @it = it.deep_dup, it)
+    def release = (@orig.release; @it.release)
+
+    def pull
+      x = @it.pull
+      return x unless DONE.equal?(x)
+      @it = @orig.deep_dup
+      @it.pull
+    end
+
+    def hint
+      lo, hi = @orig.hint
+      lo == 0 ? [0, hi == 0 ? 0 : nil] : ENDLESS
+    end
+  end
+
+  class Peekable < Adapter
+    # `mine`: the item peeked at belongs to this iterator, so a clone needs its own.
+    def initialize(it, mine) = (@it, @mine, @peeked = it, mine, nil)
+    def look = (@peeked ||= [@it.pull])[0]
+    def peek = DONE.equal?(x = look) ? None : Some[x]
+    alias peek_mut peek
+    def peek_mut_ref = peek.map { IndexRef.new(@peeked, 0) }
+    def held = @peeked && !DONE.equal?(@peeked[0]) ? 1 : 0
+    def trusted? = @it.trusted?
+
+    def pull
+      return @it.pull unless @peeked
+      x, @peeked = @peeked[0], nil
+      x
+    end
+
+    def pull_back
+      return @it.pull_back unless @peeked
+      return DONE if DONE.equal?(@peeked[0])
+      DONE.equal?(x = @it.pull_back) ? pull : x
+    end
+
+    def each(&)
+      if @peeked
+        return if DONE.equal?(x = pull)
+        yield x
+      end
+      @it.each(&)
+    end
+
+    def nth_item(n)
+      return @it.nth_item(n) unless @peeked
+      x = pull
+      return x if n == 0 || DONE.equal?(x)
+      toss(x)
+      @it.nth_item(n - 1)
+    end
+
+    def hint
+      return @it.hint unless @peeked
+      return [0, 0] if held == 0
+      lo, hi = @it.hint
+      [lo + 1, hi && hi + 1]
+    end
+
+    def next_if
+      x = pull
+      return Some[x] if !DONE.equal?(x) && yield(x)
+      @peeked = [x]
+      None
+    end
+
+    def next_if_eq(x) = next_if { |y| y == x }
+
+    def next_if_map
+      return None if DONE.equal?(x = look)
+      @peeked = nil
+      r = yield(x)
+      return r.ok if r.ok?
+      @peeked = [r.unwrap_err]
+      None
+    end
+
+    def next_if_map_mut
+      return None if DONE.equal?(look)
+      r = yield(@peeked[0])
+      @peeked = nil if r.some?
+      r
+    end
+
+    def next_if_map_mut_ref = next_if_map_mut { yield(IndexRef.new(@peeked, 0)) }
+
+    def fork
+      super
+      @peeked &&= [@mine ? @peeked[0].deep_dup : @peeked[0]]
+    end
+
+    def release
+      super
+      toss(@peeked[0]) if held > 0
+      @peeked = nil
+    end
+  end
+
+  class Fuse < Adapter
+    def pull
+      return DONE unless @it
+      @it = nil if DONE.equal?(x = @it.pull)
+      x
+    end
+
+    def pull_back
+      return DONE unless @it
+      @it = nil if DONE.equal?(x = @it.pull_back)
+      x
+    end
+
+    def hint = @it ? @it.hint : [0, 0]
+    def trusted? = @it.nil? || @it.trusted?
+    def release = @it&.release
+  end
+
+  class TakeWhile < Adapter
+    def hint = @over ? [0, 0] : [0, @it.hint[1]]
+
+    def pull
+      return DONE if @over || DONE.equal?(x = @it.pull)
+      return x if @f.call(x)
+      @over = true
+      toss(x)
+      DONE
+    end
+  end
+
+  class SkipWhile < Adapter
+    def hint = [0, @it.hint[1]]
+
+    def pull
+      return @it.pull if @started
+      until DONE.equal?(x = @it.pull) || !@f.call(x)
+        toss(x)
+      end
+      @started = true unless DONE.equal?(x)
+      x
+    end
+  end
+
+  # map_while and scan. A scan's state lives in a cell, which its closure shares.
+  class MapWhile < Adapter
+    def initialize(it, f, state = nil) = (@it, @f, @state = it, f, state)
+    def hint = [0, @it.hint[1]]
+    def pull = DONE.equal?(x = @it.pull) ? x : @f.call(x).unwrap_or(DONE)
+    def deep_dup = @state ? raise(Panic, "Verneuil cannot clone a scan() in progress") : super
+  end
+
+  # Runs until something says None or Err, and keeps that.
+  class Shunt < Adapter
+    attr_reader :failed
+    def hint = [0, @failed ? 0 : @it.hint[1]]
+
+    def pull
+      x = @it.pull
+      return x if DONE.equal?(x)
+      return x.unwrap if x.is_a?(@f)
+      @failed = x
+      DONE
+    end
+  end
+
+  class Intersperse < Adapter
+    def initialize(it, sep) = (@it, @sep = Peekable.new(it, false), sep)
+
+    def pull
+      return @it.pull unless @started
+      @gap = !@gap
+      return @it.pull unless @gap
+      DONE.equal?(@it.look) ? DONE : @sep.deep_dup
+    ensure
+      @started = true
     end
   end
 
@@ -2288,24 +3020,14 @@ module Rust
 
     def shrunk(x) = (shrink(x); x)
 
-    # Steps a Range held in a variable, writing back where it has got to.
-    def range_iter(cell)
-      Iter.new(
-        back: lambda do
-          r = cell.v
-          hi = r.exclude_end? ? r.end - 1 : r.end
-          next Iter::DONE if hi < r.begin
-          cell.v = (r.begin...hi)
-          hi
-        end,
-        size: cell.v.end && -> { r = cell.v; [r.end - r.begin + (r.exclude_end? ? 0 : 1), 0].max }
-      ) do
-        r = cell.v
-        next Iter::DONE if r.void?
-        cell.v = Range.new(r.begin + 1, r.end, r.exclude_end?)
-        r.begin
-      end
+    def range(lo, hi, open)
+      ::Range.new(lo, hi, open)
+    rescue ArgumentError
+      Span.new(lo, hi, open)
     end
+
+    # Steps a Range held in a variable, writing back where it has got to.
+    def range_iter(cell) = RangeCell.new(cell)
 
     def capacity(x, size, least)
       cap = x.instance_variable_get(:@cap) || size
@@ -2322,7 +3044,15 @@ module Rust
     def on(cell) = yield(cell.v, cell)
 
     # Drops whatever a shrinking operation removed from a collection.
-    def dropping(coll)
+    def dropping(coll, parts = nil)
+      if parts
+        before = coll.to_a.to_h { |x| [(x.is_a?(Array) ? x : [x]).map(&:__id__), x] }
+        out = yield
+        coll.to_a.each { |x| before.delete((x.is_a?(Array) ? x : [x]).map(&:__id__)) }
+        parts = [parts] if coll.is_a?(BTreeMap) || coll.is_a?(Hash)
+        before.each_value { |x| drop_parts(x, parts[0]) }
+        return out
+      end
       before = coll.is_a?(BTreeMap) || coll.is_a?(Hash) ? coll.to_a.flat_map(&:to_a) : coll.to_a.dup
       out = yield
       after = {}.compare_by_identity
@@ -2352,6 +3082,21 @@ module Rust
         f = x.instance_variable_get(:@cleanup)
         x.instance_variable_set(:@cleanup, nil) if f
         f&.call
+      end
+      nil
+    end
+
+    # drop, for something of which only parts are owned; `parts` mirrors its type.
+    def drop_parts(x, parts)
+      return parts ? drop(x) : nil unless parts.is_a?(Array)
+      case x
+      when Tuple then x.each_with_index { |v, i| drop_parts(v, parts[i]) }
+      when Hash, BTreeMap then x.to_a.each { |k, v| (drop_parts(k, parts[0]); drop_parts(v, parts[1])) }
+      when Array, Set, BTreeSet, BinaryHeap then x.to_a.each { |v| drop_parts(v, parts[0]) }
+      when Option::Some, Result::Ok, Poll::Ready then drop_parts(x.move_out(0), parts[0])
+      when Result::Err then drop_parts(x.move_out(0), parts[1])
+      when Iter, Rc, Weak, Guard then x.release
+      when Cell then drop_parts(x.v, parts[0])
       end
       nil
     end
@@ -2476,6 +3221,9 @@ module Rust
     def ok_or(ok, e) = ok ? Ok[nil] : Err[e]
     def ok_or_else(ok) = ok ? Ok[nil] : Err[yield]
     def then(cond) = cond ? Some[yield] : None
+    def then_some(cond, x) = cond ? Some[x] : (drop(x); None)
+    def ok_or(cond, e) = cond ? (drop(e); Ok[nil]) : Err[e]
+    def ok_or_else(cond) = cond ? Ok[nil] : Err[yield]
     def holds?(ordering, op) = ordering.some? && ordering.unwrap.discr.public_send(op, 0)
     def ordered?(a, op, b) = (c = a <=> b) ? c.public_send(op, 0) : false
     def max_by(a, b) = yield(a, b).discr > 0 ? a : b
@@ -2484,9 +3232,16 @@ module Rust
     def min_by_key(a, b) = (yield(a) <=> yield(b)) > 0 ? b : a
     def to_array(x, n, slice: true) = x.size == n ? Ok[x.to_a] : Err[slice ? TryFromSliceError[nil] : x]
     def discriminant(x) = x.class.root ? [x.class.root, x.discr] : x
+    def times(x, n) = n > (1 << 62) / [x.size, 1].max ? raise(Panic, "capacity overflow") : (x * n).deep_dup
     def repeat(x, n) = n == 0 ? (drop(x); []) : [x, *Array.new(n - 1) { x.deep_dup }]
     def array_from(n) = Array.new(n) { |i| yield(i) }
     def to_vec(x) = x.is_a?(Cow) ? to_vec(x.v) : (x.is_a?(::String) ? x.bytes : x.iter.to_a)
+
+    # (Bound<usize>, Bound<usize>) as a range of positions.
+    def plain_range(pair)
+      lo, hi = pair
+      ::Range.new(lo.equal?(Bound::Unbounded) ? 0 : lo.v + (lo.is_a?(Bound::Excluded) ? 1 : 0), hi.equal?(Bound::Unbounded) ? nil : hi.v, hi.is_a?(Bound::Excluded))
+    end
 
     def within?(range, x)
       if range.is_a?(Tuple)
@@ -2494,9 +3249,12 @@ module Rust
         return false if !lo.equal?(Bound::Unbounded) && (x <=> lo.v) < (lo.is_a?(Bound::Excluded) ? 1 : 0)
         return hi.equal?(Bound::Unbounded) || (x <=> hi.v) < (hi.is_a?(Bound::Included) ? 1 : 0)
       end
-      return false if range.begin && (x <=> range.begin) < 0
+      if range.begin
+        c = range.begin <=> x
+        return false if c.nil? || c > 0
+      end
       return true if range.end.nil?
-      c = x <=> range.end
+      c = x <=> range.end or return false
       c < 0 || (c == 0 && !range.exclude_end?)
     end
 
@@ -2527,16 +3285,36 @@ module Rust
     def iter(x)
       return x if x.is_a?(Iter)
       return x.v.is_a?(Struct) ? iter(x.v) : iter_cell(x) if x.is_a?(Cellular)
-      if x.is_a?(Value) && x.respond_to?(:next)
-        cell = x.is_a?(Enum) ? Cell.new(x) : nil
-        return iter_cell(cell) if cell
-        back = x.respond_to?(:next_back) ? -> { x.next_back.unwrap_or(Iter::DONE) } : nil
-        return Iter.new(back: back) { x.next.unwrap_or(Iter::DONE) }
-      end
+      return UserIter.new(x.is_a?(Enum) ? Cell.new(x) : x) if x.is_a?(Value) && x.respond_to?(:next)
       x.iter
     end
 
-    def iter_cell(cell) = Iter.new { cell.v.next(cell).unwrap_or(Iter::DONE) }
+    def iter_cell(cell) = UserIter.new(cell)
+
+    def blank?(byte) = [9, 10, 12, 13, 32].include?(byte)
+
+    def escape_byte(b)
+      case b
+      when 9 then "\\t"
+      when 10 then "\\n"
+      when 13 then "\\r"
+      when 34, 39, 92 then "\\#{b.chr}"
+      else b.between?(32, 126) ? b.chr : format("\\x%02x", b)
+      end
+    end
+
+    # extend(), whatever the collection; a tuple of them takes its items apart.
+    def extend_all(to, items)
+      return items.each { |x| to.each_with_index { |part, i| extend_all(part, [x[i]]) } } && nil if to.is_a?(Tuple)
+      case to
+      when Array then to.concat(items.to_a)
+      when Hash, BTreeMap then items.each { |k, v| to[k] = v }
+      when Set, BTreeSet, BinaryHeap then items.each { |x| to.is_a?(BinaryHeap) ? to.push(x) : to.insert(x) }
+      when ::String then items.each { |x| to << x.to_s }
+      else raise Panic, "Verneuil cannot extend this"
+      end
+      nil
+    end
 
     # ---- integers ----
 
@@ -2767,7 +3545,7 @@ module Rust
       when Hash, BTreeMap
         debug_group("{", x.to_a.map { |k, v| "#{debug(k, opts)}: #{debug(v, opts)}" }, "}", opts)
       when Set, BTreeSet then debug_group("{", x.to_a.map { |v| debug(v, opts) }, "}", opts)
-      when Range then "#{debug(x.begin)}#{x.exclude_end? || x.end.nil? ? ".." : "..="}#{debug(x.end) unless x.end.nil?}"
+      when ::Range, Span then "#{debug(x.begin, opts) unless x.begin.nil?}#{x.exclude_end? || x.end.nil? ? ".." : "..="}#{debug(x.end, opts) unless x.end.nil?}"
       when ::Integer
         return x.to_s unless opts
         hex = opts[:hex] && x.to_s(16)
@@ -3082,16 +3860,37 @@ class Symbol
   end
 end
 
-class Range
-  def iter
-    lo, hi = self.begin, self.end
-    return Rust::Iter.of(to_a) if lo.is_a?(Symbol)
-    Rust::Iter.count_up(lo, hi && (exclude_end? ? hi : hi + 1))
+module Rust
+  # What std::ops ranges add to Ruby's.
+  module Bounds
+    def iter
+      lo, hi = self.begin, self.end
+      return CharRangeIter.new(lo, hi, !exclude_end?) if lo.is_a?(Symbol)
+      RangeIter.new(lo, hi && (exclude_end? ? hi : hi + 1), !exclude_end?)
+    end
+
+    def contain?(x) = Rust.within?(self, x)
+    def deep_dup = self
+    def with_start(x) = Rust.range(x, self.end, exclude_end?)
+    def with_end(x) = Rust.range(self.begin, x, exclude_end?)
+    def deconstruct_keys(_) = { start: self.begin, end: self.end }
+    def start_bound = self.begin.nil? ? Bound::Unbounded : Bound::Included[self.begin]
+    def end_bound = self.end.nil? ? Bound::Unbounded : (exclude_end? ? Bound::Excluded[self.end] : Bound::Included[self.end])
+
+    def void?
+      return false if self.end.nil?
+      c = self.begin <=> self.end
+      c.nil? || (exclude_end? ? c >= 0 : c > 0)
+    end
   end
 
-  def contain?(x) = Rust.within?(self, x)
-  def void? = !self.end.nil? && (exclude_end? ? self.begin >= self.end : self.begin > self.end)
-  def deep_dup = self
+  # A range of things Ruby cannot compare, such as NaN.
+  Span = ::Struct.new(:begin, :end, :exclude_end?) { include Bounds }
+
+end
+
+class Range
+  include Rust::Bounds
 end
 
 class TrueClass
@@ -3118,7 +3917,7 @@ class Array
   def deep_dup = map(&:deep_dup)
   def iter = Rust::Iter.of(self)
   def iter_mut = iter
-  def iter_mut_ref = (0...size).iter.map { |i| ref_at(i) }
+  def iter_mut_ref = Rust::RefIter.new(self)
   def ref_at(i) = Rust::IndexRef.new(self, i)
   def get(i) = i < size ? Some[self[i]] : None
   alias get_mut get
@@ -3144,10 +3943,7 @@ class Array
   def split_at_mut(i) = Tuple[slice_mut(0...i), slice_mut(i..)]
   def split_first = empty? ? None : Some[Tuple[self[0], self[1..]]]
   def split_last = empty? ? None : Some[Tuple[self[-1], self[0...-1]]]
-  def windows(n) = Rust::Iter.of(each_cons(n).to_a)
-  def chunks_exact(n) = Rust::Iter.of(each_slice(n).select { |c| c.size == n })
-  def chunks_exact_mut(n) = Rust::Iter.of(chunks_mut(n).to_a.select { |c| c.size == n })
-  def chunks_mut(n) = Rust::Iter.of((0...size).step(n).map { |i| slice_mut(i...[i + n, size].min) })
+  def windows(n) = Rust::ViewIter.new(n == 0 ? raise(Rust::Panic, "window size must be non-zero") : [size - n + 1, 0].max) { |i| self[i, n] }
   def move_out(i) = self[i].tap { self[i] = nil }
   def remove_opt(i) = i < size ? Some[delete_at(i)] : None
   def rotate_by!(n) = replace(rotate(n))
@@ -3161,31 +3957,24 @@ class Array
     lo = range.begin || 0
     hi = range.end.nil? ? size : (range.exclude_end? ? range.end : range.end + 1)
     return None if lo > hi || hi > size
-    Some[writable ? slice_mut(lo...hi) : self[lo...hi]]
+    Some[writable ? slice_mut(lo...hi) : slice_at(lo...hi)]
   end
 
   def split_first_mut = empty? ? None : Some[Tuple[self[0], slice_mut(1..)]]
   def split_last_mut = empty? ? None : Some[Tuple[self[-1], slice_mut(0...size - 1)]]
   def split_first_mut_ref = empty? ? None : Some[Tuple[ref_at(0), slice_mut(1..)]]
   def split_last_mut_ref = empty? ? None : Some[Tuple[ref_at(size - 1), slice_mut(0...size - 1)]]
-  def back_ranges(n) = size.step(1, -n).map { |hi| [hi - n, 0].max...hi }
-  def rchunks(n) = Rust::Iter.of(back_ranges(n).map { |r| self[r] })
-  def rchunks_mut(n) = Rust::Iter.of(back_ranges(n).map { |r| slice_mut(r) })
-  def chunk_by(&f) = Rust::Iter.of(empty? ? [] : chunk_while(&f).to_a)
-  def spans(parts, gap = 0) = parts.reduce([[], 0]) { |(out, at), p| [out << (at...at + p.size), at + p.size + gap] }[0].map { |r| slice_mut(r) }
-  def chunk_by_mut(&f) = Rust::Iter.of(spans(chunk_by(&f).to_a))
-  def split_mut_by(&f) = Rust::Iter.of(spans(split_slice(&f).to_a, 1))
   def split_at_checked(i) = i <= size ? Some[split_at(i)] : None
-  def rsplit_slice(&f) = split_slice(&f).rev
-
-  def splitn_slice(n)
-    out = [[]]
-    each { |x| out.size < n && yield(x) ? out << [] : out[-1] << x }
-    Rust::Iter.of(out)
-  end
 
   def strip_front(p) = first(p.size) == p.to_a ? Some[self[p.size..]] : None
   def strip_back(p) = last(p.size) == p.to_a ? Some[self[0, size - p.size]] : None
+  def strip_both(p, q) = size >= p.size + q.size ? strip_front(p).and_then { |x| x.strip_back(q) } : None
+  def split_last_chunk(n) = n <= size ? Some[split_at(size - n)] : None
+  def first_chunk(n) = n <= size ? Some[first(n)] : None
+  def last_chunk(n) = n <= size ? Some[last(n)] : None
+  def as_chunks(n) = Tuple[chunks_exact(n).to_a, self[size / n * n..]]
+  def as_rchunks(n) = Tuple[self[0, size % n], self[size % n..].chunks_exact(n).to_a]
+  def is_partitioned(&) = iter.is_partitioned(&)
   def fill_by = map! { yield }
   def copy_within(range, to) = slice_at(range).each_with_index { |x, i| set(to + i, x) }
   def swap_with_slice(o) = (mine = to_a.dup; replace(o.to_a.dup); o.replace(mine))
@@ -3226,18 +4015,6 @@ class Array
   def write_fmt(s) = (concat(s.bytes); Ok[nil])
   def write_all(b) = (concat(b); Ok[nil])
   def partition_point = bsearch_index { |x| !yield(x) } || size
-
-  def split_slice(inclusive = false)
-    out = [[]]
-    each do |x|
-      hit = yield(x)
-      out[-1] << x if !hit || inclusive
-      out << [] if hit
-    end
-    out.pop if inclusive && out[-1].empty?
-    Rust::Iter.of(out)
-  end
-
 
   def copy_from_slice(other)
     raise Rust::Panic, "copy_from_slice: source slice length (#{other.size}) does not match destination slice length (#{size})" if other.size != size
@@ -3281,7 +4058,8 @@ class Array
   end
 
   def bounds(range)
-    lo, hi = range.begin, range.end.nil? ? size : (range.exclude_end? ? range.end : range.end + 1)
+    range = Rust.plain_range(range) if range.is_a?(Tuple)
+    lo, hi = range.begin || 0, range.end.nil? ? size : (range.exclude_end? ? range.end : range.end + 1)
     raise Rust::Panic, "slice index starts at #{lo} but ends at #{hi}" if lo > hi
     raise Rust::Panic, "range end index #{hi} out of range for slice of length #{size}" if hi > size
     [lo, hi]
@@ -3291,6 +4069,12 @@ class Array
     lo, hi = bounds(range)
     self[lo...hi]
   end
+
+  def escape_ascii = Rust::Iter.of(flat_map { |b| Rust.escape_byte(b).bytes })
+  def trim_ascii_start = self[(index { |b| !Rust.blank?(b) } || size)..]
+  def trim_ascii_end = self[0, (rindex { |b| !Rust.blank?(b) } || -1) + 1]
+  def trim_ascii = trim_ascii_start.trim_ascii_end
+  def ascii_case(how) = pack("C*").public_send(how, :ascii).bytes
 
   # Rust's sorts are stable; Ruby's is not.
   def stable_sort!
@@ -3316,9 +4100,113 @@ class Array
 end
 
 module Rust
+  # What arrays and slices share: views of parts, made as they are asked for.
+  module Views
+    # `mut`: write through to this list, rather than copy.
+    def view(lo, hi, mut) = mut ? slice_mut(lo...hi) : slice_at(lo...hi)
+
+    def chunk_views(n, mut, back: false, exact: false)
+      raise Panic, "chunk size must be non-zero" if n == 0
+      count = exact ? size / n : (size + n - 1) / n
+      it = ViewIter.new(count) do |i|
+        back ? view([size - (i + 1) * n, 0].max, size - i * n, mut) : view(i * n, [(i + 1) * n, size].min, mut)
+      end
+      it.rest = back ? -> { view(0, size % n, mut) } : -> { view(size / n * n, size, mut) } if exact
+      it
+    end
+
+    def chunks(n) = chunk_views(n, false)
+    def chunks_mut(n) = chunk_views(n, true)
+    def chunks_exact(n) = chunk_views(n, false, exact: true)
+    def chunks_exact_mut(n) = chunk_views(n, true, exact: true)
+    def rchunks(n) = chunk_views(n, false, back: true)
+    def rchunks_mut(n) = chunk_views(n, true, back: true)
+    def rchunks_exact(n) = chunk_views(n, false, back: true, exact: true)
+    def rchunks_exact_mut(n) = chunk_views(n, true, back: true, exact: true)
+    def chunk_by(&f) = ChunkByIter.new(self, f, false)
+    def chunk_by_mut(&f) = ChunkByIter.new(self, f, true)
+    def split_slice(&f) = SplitIter.new(self, f, false)
+    def split_slice_mut(&f) = SplitIter.new(self, f, true)
+    def split_inclusive(&f) = split_slice(&f).inclusive
+    def split_inclusive_mut(&f) = split_slice_mut(&f).inclusive
+    def rsplit(&f) = split_slice(&f).rev
+    def rsplit_mut(&f) = split_slice_mut(&f).rev
+    def splitn(n, &f) = split_slice(&f).limit(n)
+    def splitn_mut(n, &f) = split_slice_mut(&f).limit(n)
+    def rsplitn(n, &f) = split_slice(&f).limit(n, true)
+    def rsplitn_mut(n, &f) = split_slice_mut(&f).limit(n, true)
+    def split_slice_once = (i = to_a.index { |x| yield(x) }) ? Some[Tuple[self[0...i], self[i + 1..]]] : None
+    def rsplit_slice_once = (i = to_a.rindex { |x| yield(x) }) ? Some[Tuple[self[0...i], self[i + 1..]]] : None
+    def split_at_mut_checked(n) = n <= size ? Some[split_at_mut(n)] : None
+    def split_last_chunk_mut(n) = n <= size ? Some[split_at_mut(size - n)] : None
+    def first_chunk_mut(n) = n <= size ? Some[slice_mut(0...n)] : None
+    def last_chunk_mut(n) = n <= size ? Some[slice_mut(size - n...size)] : None
+    def grouped(n) = Slice.new(Grouped.new(self, n), 0, size / n)
+    def as_chunks_mut(n) = Tuple[slice_mut(0...size / n * n).grouped(n), slice_mut(size / n * n...size)]
+    def as_rchunks_mut(n) = Tuple[slice_mut(0...size % n), slice_mut(size % n...size).grouped(n)]
+    def flat_mut = empty? ? [] : Slice.new(Flat.new(self, self[0].size), 0, size * self[0].size)
+    def refs = to_a.dup
+    def refs_ref = Array.new(size) { |i| ref_at(i) }
+    def get_disjoint(at) = disjoint(at) { |i| i.is_a?(::Range) ? slice_mut(i) : self[i] }
+    def get_disjoint_ref(at) = disjoint(at) { |i| i.is_a?(::Range) ? slice_mut(i) : ref_at(i) }
+
+    def disjoint(at, &)
+      spans = at.map { |i| i.is_a?(::Range) ? [i.begin || 0, i.end.nil? ? size : i.end + (i.exclude_end? ? 0 : 1)] : [i, i + 1] }
+      bad = GetDisjointMutError::IndexOutOfBounds if spans.any? { |lo, hi| hi > size || lo > hi }
+      bad ||= GetDisjointMutError::OverlappingIndices if spans.combination(2).any? { |(a, b), (c, d)| a < d && c < b }
+      bad ? Err[bad] : Ok[at.map(&)]
+    end
+
+    def parts_around(i) = Tuple[slice_mut(0...i), self[i], slice_mut(i + 1..)]
+    def parts_around_ref(i) = Tuple[slice_mut(0...i), ref_at(i), slice_mut(i + 1..)]
+    def nth_oob!(i) = i < size || raise(Panic, "partition_at_index index #{i} greater than length of slice #{size}")
+    def select_nth(i) = (nth_oob!(i); stable_sort!; parts_around(i))
+    def select_nth_ref(i) = (nth_oob!(i); stable_sort!; parts_around_ref(i))
+    def select_nth_by(i, &) = (nth_oob!(i); stable_sort_by!(&); parts_around(i))
+    def select_nth_by_ref(i, &) = (nth_oob!(i); stable_sort_by!(&); parts_around_ref(i))
+    def select_nth_by_key(i, &) = (nth_oob!(i); stable_sort_by_key!(&); parts_around(i))
+    def select_nth_by_key_ref(i, &) = (nth_oob!(i); stable_sort_by_key!(&); parts_around_ref(i))
+  end
+
+  ::Array.include(Views)
+
+  # Behind `&mut [[T; N]]` made from `&mut [T]`, and the other way round.
+  class Grouped
+    def initialize(list, n) = (@list, @n = list, n)
+    def [](i) = @list.slice_mut(i * @n...(i + 1) * @n)
+    alias ref_at []
+    def []=(i, x)
+      self[i].replace(x)
+    end
+    def slice_at(range) = range.map { |i| self[i] }
+    def swap(i, j) = i == j ? nil : self[i].swap_with_slice(self[j])
+  end
+
+  class Flat < Grouped
+    def [](i) = @list[i / @n][i % @n]
+    def []=(i, x)
+      @list[i / @n][i % @n] = x
+    end
+    def ref_at(i) = @list[i / @n].ref_at(i % @n)
+    def swap(i, j) = (self[i], self[j] = self[j], self[i]; nil)
+  end
+
+  # A list of one, for slice::from_mut and Option::as_mut_slice.
+  class Lone
+    def initialize(cell) = @cell = cell
+    def [](_) = Rust.deref(@cell)
+    def []=(_, x)
+      Rust.assign(@cell, x)
+    end
+    def ref_at(_) = @cell
+    def slice_at(range) = range.map { |i| self[i] }
+    def swap(_, _) = nil
+  end
+
   # `&mut v[a..b]`: a window onto someone else's array. Reads copy, writes go through.
   class Slice
     include Comparable
+    include Views
     attr_reader :size
 
     def initialize(base, at, size) = (@base, @at, @size = base, at, size)
@@ -3332,10 +4220,10 @@ module Rust
     end
     def fetch(i) = i < @size ? @base[@at + i] : oob!(i)
     def set(i, x) = i < @size ? self[i] = x : oob!(i)
-    def ref_at(i) = @base.ref_at(@at + i)
+    def ref_at(i) = @base.ref_at(@at + (i < 0 ? i + @size : i))
     def slice_mut(range) = to_a.bounds(range).then { |lo, hi| Slice.new(@base, @at + lo, hi - lo) }
     def replace(items) = (items.to_a.each_with_index { |x, i| self[i] = x }; self)
-    def iter_mut_ref = (0...@size).iter.map { |i| ref_at(i) }
+    def iter_mut_ref = RefIter.new(self)
     def get_mut_ref(i) = i < @size ? Some[ref_at(i)] : None
     def first_mut_ref = get_mut_ref(0)
     def last_mut_ref = @size == 0 ? None : Some[ref_at(@size - 1)]
@@ -3344,12 +4232,8 @@ module Rust
     def split_last_mut_ref = @size == 0 ? None : Some[Tuple[ref_at(@size - 1), slice_mut(0...@size - 1)]]
     def split_first_mut = @size == 0 ? None : Some[Tuple[self[0], slice_mut(1..)]]
     def split_last_mut = @size == 0 ? None : Some[Tuple[self[@size - 1], slice_mut(0...@size - 1)]]
-    def rchunks_mut(n) = Iter.of(to_a.back_ranges(n).map { |r| slice_mut(r) })
-    def chunk_by_mut(&f) = Iter.of(to_a.chunk_by(&f).to_a.reduce([[], 0]) { |(o, i), c| [o << slice_mut(i...i + c.size), i + c.size] }[0])
     def swap_with_slice(o) = (mine = to_a.dup; replace(o.to_a.dup); o.replace(mine))
     def get_slice(range, writable) = to_a.get_slice(range, false).map { |x| writable ? slice_mut(range) : x }
-    def chunks_exact_mut(n) = Iter.of(chunks_mut(n).to_a.select { |c| c.size == n })
-    def chunks_mut(n) = Iter.of((0...@size).step(n).map { |i| slice_mut(i...[i + n, @size].min) })
     def swap(i, j) = (oob!(i) if i >= @size; oob!(j) if j >= @size; @base.swap(@at + i, @at + j))
     def dup = to_a.dup
     def deep_dup = to_a.deep_dup
@@ -3414,7 +4298,7 @@ end
 
 class String
   def deep_dup = dup
-  def chars_iter = Rust::Iter.of(chars.map!(&:to_sym))
+  def chars_iter = Rust::CharsIter.new(chars.map!(&:to_sym))
   def trim = +gsub(/\A[[:space:]]+|[[:space:]]+\z/, "")
   def trim_start = +sub(/\A[[:space:]]+/, "")
   def trim_end = +sub(/[[:space:]]+\z/, "")

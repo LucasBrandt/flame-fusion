@@ -249,6 +249,7 @@ pub fn core_class(name: &str) -> String {
         "fn" => "Proc",
         "()" => "NilClass",
         "bool" => "Rust::Bool",
+        _ if name.starts_with("Range") => "Rust::Bounds",
         _ => return if crate::infer::is_int(name) { "Integer".to_string() } else { format!("Rust::{}", name) },
     };
     ruby.to_string()

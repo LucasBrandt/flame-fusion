@@ -223,7 +223,10 @@ impl Gen {
         };
         self.cx.sigs[id].rname = base.clone();
         // From<A> and From<B>, or `V * f64` and `V * V`: one Ruby name each.
-        let bare = owner.replace("&mut ", "").replace("&", "");
+        let mut bare = owner.replace("&mut ", "").replace("&", "");
+        if bare.starts_with("Range") && !self.cx.is_user(&bare) {
+            bare = "Range".to_string();
+        }
         let key = format!("{}::{}::{}", core_or_user(self.cx.is_user(&bare), &bare), base, f.self_kind == SelfKind::Static);
         let ids = self.rnames.entry(key).or_insert_with(Vec::new);
         ids.push(id);
@@ -873,7 +876,7 @@ impl Gen {
                 }
             }
             if !parts.is_empty() {
-                let word = if h == "Rust::Bool" { "module" } else { "class" };
+                let word = if h == "Rust::Bool" || h == "Rust::Bounds" { "module" } else { "class" };
                 out.push(format!("{} {}\n{}\nend", word, h, indent(&parts.join("\n\n"))));
             }
         }
