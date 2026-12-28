@@ -84,9 +84,14 @@ module Rust
 
     def dedup_at(items)
       kept = []
-      items.each_with_index { |v, i| i == 0 || !yield(v, items[kept[-1]]) ? kept << i : toss(@x[i]) }
-      @x.refill(@x.values_at(*kept))
+      at = 0
+      while at < items.size
+        at == 0 || !yield(items[at], items[kept[-1]]) ? kept << at : toss(@x[at])
+        at += 1
+      end
       nil
+    ensure
+      @x.refill(@x.values_at(*kept) + (@x[at..] || []))
     end
 
     def resize(n, v, &)
@@ -266,8 +271,15 @@ module Rust
   end
 
   class TidyEntry < Tidy
-    def or_insert_with(&) = @x.or_insert_with(&)
-    def or_insert_with_ref(&) = @x.or_insert_with_ref(&)
+    # If the block fails, there is still the key.
+    %i[or_insert_with or_insert_with_ref or_insert_with_key or_insert_with_key_ref].each do |m|
+      define_method(m) do |&f|
+        @x.public_send(m, &f)
+      rescue StandardError
+        toss(@x.key) unless @x.occupied?
+        raise
+      end
+    end
     def or_insert(v) = (toss(v, 1) if @x.occupied?; @x.or_insert(v))
     def or_insert_ref(v) = (toss(v, 1) if @x.occupied?; @x.or_insert_ref(v))
 

@@ -78,6 +78,8 @@ pub struct Gen {
     pub asks_capacity: bool,
     pub huge: bool,  // the program has ways to come by numbers no collection has room for
     pub modest: bool, // what the next `with_capacity` asks for is nothing special
+    offered: Vec<usize>, // arguments to keep a hold of until the call has succeeded
+    held: Vec<String>, // the variables they are in
     risky: HashSet<String>, // the program's functions that may panic, and "calm f" for all
     pub clones: bool, // the program may clone an iterator
     pub leaps: bool, // the program skips items without looking at them
@@ -2257,6 +2259,12 @@ impl Gen {
     // A value that somebody will look at again, even if it is only `()`.
     fn kept_val(&mut self, e: &Expr) -> String {
         let s = self.val(e);
+        if self.offered.contains(&e.id) {
+            let (t, tmp) = (self.own_ty(e), self.temp());
+            self.on_exit(&tmp, &t);
+            self.held.push(tmp.clone());
+            return format!("({} = {})", tmp, s);
+        }
         self.pure_unit(e, s)
     }
 
@@ -2715,6 +2723,13 @@ impl Gen {
             return format!("{}.v = {}", n, v);
         }
         self.assign(a, &v)
+    }
+
+    // Does going through these items run code of the program's own?
+    fn works(&self, items: &Expr) -> bool {
+        let mut any = self.cx.is_user(&con_name(&self.ty(items)));
+        walk(items, &mut |x| any = any || matches!(&x.kind, ExprKind::Closure(_, _, _)));
+        any || matches!(&items.kind, ExprKind::Path(_) | ExprKind::Field(_, _)) && is_con(&self.ty(items), "Iter")
     }
 
     // Might evaluating this change a variable?
@@ -5420,7 +5435,7 @@ impl Gen {
             "Vec" | "VecDeque" | "LinkedList" | "BinaryHeap" => list.contains(&name) || keyed,
             "HashMap" | "BTreeMap" => ["insert", "remove", "entry", "retain", "clear", "append", "extend", "into_keys", "into_values"].contains(&name),
             "HashSet" | "BTreeSet" => ["insert", "remove", "retain", "clear", "append", "extend"].contains(&name),
-            "Entry" => ["or_insert", "or_default", "insert_entry"].contains(&name),
+            "Entry" => ["or_insert", "or_insert_with", "or_insert_with_key", "or_default", "insert_entry"].contains(&name),
             "OccupiedEntry" => name == "remove",
             "ControlFlow" => ["break_value", "continue_value"].contains(&name),
             "Option" => given || ["filter", "insert", "get_or_insert"].contains(&name),
@@ -5512,6 +5527,48 @@ impl Gen {
                 }
             }
         }
+        if self.may_refuse(sig, args, &recv_ty) {
+            // Then it drops what it was given.
+            let r = r.to_string();
+            self.offered = args.iter().filter(|a| matches!(self.own_ty(a), Ty::Con(_, _)) && self.needs_drop(&self.own_ty(a))).map(|a| a.id).collect();
+            if !self.offered.is_empty() {
+                let outer = std::mem::take(&mut self.held);
+                let call = self.take_call(e, recv, name, args, res, sig, &r, out, wants_ref, rname);
+                let mut held = std::mem::replace(&mut self.held, outer);
+                if sig.owner == "BTreeMap" && held.len() == 2 {
+                    // Its insert starts with an entry(), which has the key.
+                    let last = self.scopes.len() - 1;
+                    self.scopes[last].drops.retain(|d| *d != held[0]);
+                    self.scopes[last].drops.push(held[0].clone());
+                    held.reverse();
+                }
+                self.offered.clear();
+                return if held.is_empty() { call } else { format!("Rust.moved({}, {} = nil)", call, held.join(" = ")) };
+            }
+        }
+        self.take_call(e, recv, name, args, res, sig, r, out, wants_ref, rname)
+    }
+
+    // Can this library function panic before it has put away what it was given?
+    fn may_refuse(&mut self, sig: &Sig, args: &Vec<Expr>, recv_ty: &Ty) -> bool {
+        if !self.any_drop || sig.user || args.is_empty() || !self.offered.is_empty() {
+            return false;
+        }
+        let first = matches!(&args[0].kind, ExprKind::Int(n, _) if n == "0");
+        let clones = self.risky.contains("clone");
+        let compares = ["hash", "eq", "cmp", "partial_cmp"].iter().any(|f| self.risky.contains(*f));
+        match (sig.owner.as_str(), sig.name.as_str()) {
+            ("Vec" | "VecDeque", "insert") => !first,
+            ("Vec", "splice") | ("RefCell", "replace") => true,
+            ("Vec" | "VecDeque", "fill" | "resize") => clones,
+            ("HashMap" | "HashSet" | "BTreeMap" | "BTreeSet", "insert" | "entry" | "replace") => compares && !payload(recv_ty).is_empty(),
+            _ => false,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn take_call(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, res: &Res, sig: &Sig, r: &str, out: &Ty, wants_ref: bool, rname: &str) -> String {
+        let recv_ty = self.cx.full(&res.recv);
         let tidied = self.tidy(sig, args, &recv_ty);
         let mut tidier = tidied.as_ref().map(|t| format!("{}{}", atom(r), t)).unwrap_or(r.to_string());
         if sig.owner == "Iter" && ["max_by_key", "min_by_key", "is_sorted_by_key"].contains(&name) {
@@ -5583,6 +5640,11 @@ impl Gen {
             "to_string" if self.asks_capacity && is_int(&rname) && is_signed(&rname) => {
                 let digits = (int_bits(&rname) as f64 * 0.30103) as usize + 1;
                 return format!("Rust.digits({}, {})", r, if rname == "i64" || rname == "isize" { 19 } else { digits });
+            }
+            "extend" if !self.asks_capacity && (self.asks_panic || self.any_drop) && tidied.is_none() && self.works(&args[0]) && ["Vec", "VecDeque", "LinkedList", "String", "HashMap", "HashSet"].contains(&sig.owner.as_str()) => {
+                // What came before a panic is there to stay.
+                let items = self.val(&args[0]);
+                return format!("Rust.extend({}, {})", r, items);
             }
             "extend" if self.asks_capacity && ["Vec", "VecDeque", "String", "HashMap", "HashSet"].contains(&sig.owner.as_str()) => {
                 let item = self.cx.item_of(&self.ty(&args[0])).map(|t| con_name(&self.cx.full(&t))).unwrap_or_default();

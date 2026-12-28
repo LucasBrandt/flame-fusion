@@ -1,0 +1,265 @@
+insert
+  drop 9
+  drop 1
+  drop 2
+  -> true
+remove
+  drop 1
+  drop 2
+  -> true
+swap_remove
+  drop 1
+  drop 2
+  -> true
+split_off
+  drop 1
+  drop 2
+  -> true
+drain
+  drop 1
+  drop 2
+  -> true
+splice
+  drop 7
+  drop 8
+  drop 1
+  drop 2
+  -> true
+splice2
+  drop 7
+  drop 8
+  drop 1
+  drop 2
+  -> true
+index
+  drop 9
+  drop 1
+  drop 2
+  -> true
+truncate
+  drop 2
+  t
+  drop 1
+  -> false
+dq insert
+  drop 9
+  drop 1
+  drop 2
+  -> true
+dq index
+  drop 9
+  drop 1
+  drop 2
+  -> true
+dq swap
+  drop 1
+  drop 2
+  -> true
+dq remove
+  true
+  drop 1
+  drop 2
+  -> false
+fill
+  drop 1
+  drop 2
+  -> true
+fill2
+  drop 1
+  drop 2
+  drop 4
+  drop 4
+  -> false
+resize
+  r
+  drop 2
+  drop 4
+  drop 4
+  drop 5
+  r
+  drop 1
+  -> false
+resize_with
+  drop 1
+  drop 2
+  drop 11
+  -> true
+push
+  drop 1
+  drop 2
+  -> true
+hm insert hash
+  drop 2
+  dropk 2
+  dropk 1
+  drop 1
+  -> true
+hm insert eq
+  drop 2
+  dropk 1
+  dropk 1
+  drop 1
+  -> true
+hm entry
+  dropk 2
+  dropk 1
+  drop 1
+  -> true
+hm entry eq
+  dropk 1
+  dropk 1
+  drop 1
+  -> true
+hm entry occupied
+  dropk 1
+  drop 2
+  x
+  dropk 1
+  drop 1
+  -> false
+hm same
+  dropk 1
+  drop 1
+  x
+  dropk 1
+  drop 2
+  -> false
+hm get
+  dropk 1
+  dropk 1
+  drop 1
+  -> true
+hm remove
+  dropk 1
+  dropk 1
+  drop 1
+  -> true
+hm or_insert_with
+  dropk 2
+  dropk 1
+  drop 1
+  -> true
+hs insert
+  dropk 2
+  dropk 1
+  -> true
+hs same
+  dropk 1
+  x
+  dropk 1
+  -> false
+hs replace
+  dropk 1
+  x
+  dropk 1
+  -> false
+hs collect
+  dropk 2
+  dropk 3
+  dropk 1
+  -> true
+hm collect
+  drop 2
+  dropk 2
+  dropk 3
+  drop 3
+  dropk 1
+  drop 1
+  -> true
+bt insert
+  dropk 2
+  drop 2
+  dropk 1
+  drop 1
+  -> true
+bt same
+  dropk 1
+  drop 1
+  x
+  dropk 1
+  drop 2
+  -> false
+bs insert
+  dropk 2
+  dropk 1
+  -> true
+bs same
+  dropk 1
+  x
+  dropk 1
+  -> false
+heap push
+  dropk 1
+  dropk 2
+  -> true
+sort
+  dropk 2
+  dropk 3
+  dropk 1
+  -> true
+contains
+  dropk 1
+  dropk 3
+  dropk 2
+  dropk 1
+  -> true
+list split
+  drop 1
+  -> true
+array map
+  drop 1
+  drop 2
+  drop 11
+  drop 3
+  -> true
+from_fn
+  drop 0
+  drop 1
+  -> true
+retain
+  drop 1
+  drop 2
+  drop 3
+  drop 4
+  -> true
+dedup
+  dropk 1
+  dropk 1
+  dropk 2
+  dropk 3
+  -> true
+extend
+  drop 1
+  drop 2
+  drop 3
+  -> true
+collect
+  drop 2
+  drop 3
+  -> true
+clone
+  c
+  drop 1
+  drop 2
+  drop 1
+  drop 2
+  -> false
+tuple
+  drop 1
+  -> true
+struct
+  drop 1
+  -> true
+vec!
+  drop 2
+  drop 1
+  -> true
+args
+  drop 1
+  -> true
+remove str
+  -> true
+chain
+  drop 2
+  drop 1
+  -> true

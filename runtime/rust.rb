@@ -1289,18 +1289,40 @@ module Rust
     def to_h
       Rust.fits_table(hint[0], 8)
       out = {}
-      use_up do |k, v|
+      safely(out) do |k, v|
         toss(Tuple[k, out[k]]) if @owned && out.key?(k)
         out[k] = v
       end
-      out
+    end
+
+    # Whatever stops a collection halfway, a panicking `==` say, drops what it had so far.
+    def safely(sofar)
+      use_up do |x|
+        yield x
+      rescue StandardError
+        parts = @owned.is_a?(::Array) ? @owned : [@owned, @owned]
+        sofar.is_a?(::Hash) ? [1, 0].each { |i| Rust.drop_parts(x[i], parts[i]) if parts[i] } : toss(x)
+        raise
+      end
+      sofar
+    rescue StandardError
+      sofar.each { |*x| toss(sofar.is_a?(Hash) ? Tuple[*x[0]] : x[0]) } if @owned
+      raise
     end
 
     def fill(table) = Rust.fits_table(hint[0], 8) && table.is_a?(HashTable) ? table.merge!(self) : table.merge(self)
-    def to_set = Rust.fits_table(hint[0], 8) && Set.new.tap { |s| use_up { |x| s.add?(x) || toss(x) } }
-    def to_btree_map = BTreeMap.from(to_a) { |pair| toss(pair) }
-    def to_btree_set = BTreeSet.new(to_a) { |x| toss(x) }
-    def to_heap = BinaryHeap.new(to_a)
+    def to_set = Rust.fits_table(hint[0], 8) && Set.new.then { |s| safely(s) { |x| s.add?(x) || toss(x) } }
+    def to_btree_map = whole { |all| BTreeMap.from(all) { |pair| toss(pair) } }
+    def to_btree_set = whole { |all| BTreeSet.new(all) { |x| toss(x) } }
+    def to_heap = whole { |all| BinaryHeap.new(all) }
+
+    def whole
+      yield(all = to_a)
+    rescue StandardError
+      all&.each { |x| toss(x) }
+      raise
+    end
+
     def to_list = LinkedList.new(to_a)
     def to_string = +to_a.join
     def to_rc = Rc.new(to_a)
@@ -4985,6 +5007,28 @@ module Rust
       drop(f)
     end
 
+    # One by one, so that what was there before a panic stays.
+    def extend(x, items, *)
+      items = Rust.iter(items)
+      put = case x
+            when ::String then ->(s) { x << (s.is_a?(Symbol) ? s.name : s) }
+            when ::Hash then ->(pair) { x[pair[0]] = pair[1] }
+            when ::Set then x.method(:add)
+            when ::Array then x.method(:push)
+            else ->(pair) { x.insert(*pair) }
+            end
+      if items.trusted? || !x.is_a?(::Array)
+        items.for_each(&put)
+      else
+        items.each(&put)
+        items.release
+      end
+      x
+    rescue StandardError
+      items.release
+      raise
+    end
+
     # Capacity means nothing to Ruby. In programs that ask for it, runtime/growth.rb takes over.
     # This much is for std::io, whose reads are as big as the buffer has room.
     # Its limits are the same everywhere, though: `size` is that of an item.
@@ -5402,13 +5446,11 @@ module Rust
     # HashMap::get_disjoint_mut
     def disjoint(ks, &) = ks.uniq.size < ks.size && ks.map(&).any?(&:some?) ? raise(Panic, "duplicate keys found") : ks.map(&)
 
-    def extend(x, items, _ = nil) = (extend_all(x, items); x)
-
     # extend(), whatever the collection; a tuple of them takes its items apart.
     def extend_all(to, items)
       return items.each { |x| to.each_with_index { |part, i| extend_all(part, [x[i]]) } } && nil if to.is_a?(Tuple)
       case to
-      when Array then to.concat(items.to_a)
+      when Array then extend(to, items)
       when Hash, BTreeMap, HashTable then items.each { |k, v| to[k] = v }
       when Set, BTreeSet, HashTableSet, BinaryHeap then items.each { |x| to.is_a?(BinaryHeap) ? to.push(x) : to.insert(x) }
       when ::String then items.each { |x| to << x.to_s }
