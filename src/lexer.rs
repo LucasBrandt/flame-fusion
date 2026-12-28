@@ -214,8 +214,10 @@ impl Lexer<'_> {
                         t.raw = self.src[from..self.pos].to_string();
                     }
                 }
-                for t in self.toks[n + 1..].iter_mut() {
-                    t.col = col; // the rest of a doc comment
+                if self.toks.len() > n + 1 {
+                    for t in self.toks[n + 1..].iter_mut() {
+                        t.col = col; // the rest of a doc comment
+                    }
                 }
                 end = self.pos;
             }
@@ -547,16 +549,18 @@ impl Lexer<'_> {
         self.push(T::Char, c.to_string());
     }
 
+    // See JOINED.
     fn punct(&mut self) {
-        let left = &self.src[self.pos..];
-        let n = if left.len() > 2 && left.is_char_boundary(3) && JOINED.contains(&&left[..3]) {
-            3
-        } else if left.len() > 1 && left.is_char_boundary(2) && JOINED.contains(&&left[..2]) {
-            2
-        } else {
-            1
+        let (a, b, c) = (self.peek(0), self.peek(1), self.peek(2));
+        let n = match b {
+            b'.' if a == b'.' => if c == b'=' || c == b'.' { 3 } else { 2 },
+            b'<' | b'>' if a == b => if c == b'=' { 3 } else { 2 },
+            b'>' if a == b'-' || a == b'=' => 2,
+            b':' | b'&' | b'|' if a == b => 2,
+            b'=' if b"=!<>+-*/%^|&".contains(&a) => 2,
+            _ => self.src[self.pos..].chars().next().map(|c| c.len_utf8()).unwrap_or(1),
         };
-        let s = left[..n].to_string();
+        let s = self.src[self.pos..self.pos + n].to_string();
         self.pos += n;
         self.push(T::Punct, s);
     }
