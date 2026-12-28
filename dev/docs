@@ -124,7 +124,9 @@ def verdict(id, src, want)
   _, err, status = run(NATIVE, "#{base}.rs", "-o", "#{base}.rb")
   return ["reject", err.include?("panicked at") ? "COMPILER PANIC #{err.lines[0, 3].join(" ").strip}" : err.lines.first.to_s.strip] unless status == 0
   out, err, status = run(RbConfig.ruby, "--disable-gems", "#{base}.rb")
-  return ["ok", ""] if status == want[1] && (want[0].nil? || out == want[0])
+  # Panics say where they happen, and the two programs are not in the same place.
+  out, wanted = [out, want[0]].map { |s| s&.gsub(%r{/\S+?\.rs\b}, "main.rs") }
+  return ["ok", ""] if status == want[1] && (wanted.nil? || out == wanted)
   ["wrong", status == want[1] ? "stdout differs" : "exit #{status}: #{err.strip.gsub(/\s*\n\s*/, " | ").gsub(WORK, "")[0, 220]}"]
 end
 

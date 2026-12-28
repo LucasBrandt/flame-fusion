@@ -2696,6 +2696,14 @@ impl Cx {
                 self.solve_pending();
                 match self.shallow(&t) {
                     Ty::Con(n, args) if n == "Option" || n == "Result" => args[0].clone(),
+                    Ty::Con(n, args) if n == "Poll" => match self.shallow(&args[0]) {
+                        Ty::Con(m, inner) if m == "Result" => con1("Poll", inner[0].clone()),
+                        Ty::Con(m, inner) if m == "Option" => match self.shallow(&inner[0]) {
+                            Ty::Con(k, x) if k == "Result" => con1("Poll", con1("Option", x[0].clone())),
+                            _ => die(e.line, "`?` needs a Result in this Poll"),
+                        },
+                        _ => die(e.line, "`?` needs a Result in this Poll"),
+                    },
                     Ty::Con(n, args) if n == "ControlFlow" => args[1].clone(),
                     _ => die(e.line, "`?` needs a Result or an Option"),
                 }

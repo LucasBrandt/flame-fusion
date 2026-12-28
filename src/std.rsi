@@ -1302,7 +1302,6 @@ impl<T> Bound<T> {
     #[rb("$0.deep_dup")] fn copied(self) -> Bound<T>;
 }
 
-
 impl<T> Rc<T> {
     fn get_mut(r: &mut Rc<T>) -> Option<&mut T>;
     fn make_mut(r: &mut Rc<T>) -> &mut T;
@@ -1449,7 +1448,6 @@ impl<B, C> ControlFlow<B, C> {
     fn map_break<T, F: Fn(B) -> T>(self, f: F) -> ControlFlow<T, C>;
     fn map_continue<T, F: Fn(C) -> T>(self, f: F) -> ControlFlow<B, T>;
 }
-
 
 impl<T> OnceCell<T> {
     #[rb("Rust::OnceCell.new(None)")] fn new() -> OnceCell<T>;
@@ -1682,30 +1680,29 @@ impl<T> Poll<T> {
     fn map<U, F: Fn(T) -> U>(self, f: F) -> Poll<U>;
 }
 
-impl future {
-    #[rb("Rust::Future.new(-> { $1 })")] fn ready<T>(x: T) -> Future<T>;
-}
-
 impl Context {
     #[rb("Rust::Context.new($1)")] fn from_waker(w: &Waker) -> Context;
     fn waker(&self) -> &Waker;
 }
 
 impl Waker {
-    #[rb("Rust::Waker.new(nil)")] fn noop() -> &Waker;
-    #[rb("Rust::Waker.new($1)")] fn from<U>(x: U) -> Waker;
+    #[rb("Rust::RawWaker.noop")] fn noop() -> &Waker;
     #[rb("$1")] fn from_raw(r: RawWaker) -> Waker;
+    #[rb("Rust::RawWaker.new($1, $2)")] fn new<T>(p: *const T, v: &RawWakerVTable) -> Waker;
     fn wake(self);
-    #[rb("$0.wake_by_ref")] fn wake_by_ref(&self);
+    fn wake_by_ref(&self);
+    fn will_wake(&self, o: &Waker) -> bool;
+    fn data(&self) -> *const ();
+    fn vtable(&self) -> &RawWakerVTable;
     #[rb("$0.deep_dup")] fn clone(&self) -> Waker;
 }
 
 impl RawWaker {
-    #[rb("Rust::RawWaker.new($1, $2)")] fn new<T>(p: &mut T, v: &RawWakerVTable) -> RawWaker;
+    #[rb("Rust::RawWaker.new($1, $2)")] fn new<T>(p: *const T, v: &RawWakerVTable) -> RawWaker;
 }
 
 impl RawWakerVTable {
-    #[rb("[$1, $2, $3, $4]")] fn new<T, A, B, C, D>(a: A, b: B, c: C, d: D) -> RawWakerVTable;
+    #[rb("[$1, $2, $3, $4].freeze")] fn new(clone: fn(*const ()) -> RawWaker, wake: fn(*const ()), wake_by_ref: fn(*const ()), drop: fn(*const ())) -> RawWakerVTable;
 }
 
 impl panic {
@@ -1713,8 +1710,6 @@ impl panic {
     #[rb("Rust.throw_panic($1, true)")] fn resume_unwind(x: dyn Any) -> !;
     #[rb("Rust.throw_panic($1, false)")] fn panic_any(x: dyn Any) -> !;
     #[rb("$1")] fn AssertUnwindSafe<T>(x: T) -> T;
-    #[rb("Rust.quiet_panics!")] fn set_hook<F>(f: F);
-    #[rb("nil")] fn take_hook();
 }
 
 // Pin is erased, and these are what it adds. `Pin::new` is dealt with where Box is.

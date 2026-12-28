@@ -128,6 +128,7 @@ pub fn parse_crates(crates: Vec<Crate>, std: &Parser) -> Parser {
     for (_, toks) in &p.sources {
         mentions(toks, &mut wanted);
         p.looks_low = p.looks_low || is_low(toks);
+        p.prog.locates = p.prog.locates || asks_where(toks);
     }
     let lib = library_of(wanted, main + 1);
     p.declare_crate(main + 1, Some(lib));
@@ -139,6 +140,15 @@ pub fn parse_crates(crates: Vec<Crate>, std: &Parser) -> Parser {
     }
     p.mods.krate = main;
     p
+}
+
+// Does the program want to know where panics come from? A hook that ignores what it is told does not.
+fn asks_where(toks: &Vec<Tok>) -> bool {
+    (0..toks.len()).any(|i| {
+        let t = &toks[i];
+        let silent = t.text == "set_hook" && (i..toks.len().min(i + 16)).any(|k| toks[k].text == "|" && toks[k + 1].text == "_" && toks[k + 2].text == "|");
+        t.kind == T::Ident && (["Location", "location"].contains(&t.text.as_str()) || (t.text == "set_hook" && i + 1 < toks.len() && toks[i + 1].text == "(" && !silent))
+    })
 }
 
 pub fn parse_std(src: &str, low: bool) -> Parser {
@@ -625,6 +635,7 @@ impl Parser {
         if self.is("fn") {
             let mut f = self.fn_def(is_async);
             f.rb = rb;
+            f.tracked = attrs.has("track_caller");
             let plain = f.name.clone();
             f.name = self.define(&f.name);
             if attrs.has("test") {
@@ -977,7 +988,12 @@ impl Parser {
                     let t = self.ty();
                     match &t {
                         Ty::RefMut(_) => self_kind = SelfKind::Mut,
-                        Ty::Ref(_) => self_kind = SelfKind::Shared,
+                        Ty::Ref(x) => {
+                            self_kind = SelfKind::Shared;
+                            if matches!(&**x, Ty::Con(n, _) if n == "Rc") {
+                                self_ty = Some(t.clone());
+                            }
+                        }
                         Ty::Con(n, _) if n != "Self" => self_ty = Some(t.clone()),
                         _ => {}
                     }
@@ -1005,7 +1021,7 @@ impl Parser {
         let before = self.closures;
         let body = if self.eat(";") { None } else { Some(self.block()) };
         let has_closure = self.closures > before;
-        FnDef { name, generics, self_kind, self_is_mut, params, ret, body, rb: String::new(), has_closure, is_async, self_ty, line, foreign: self.in_dependency() }
+        FnDef { name, generics, self_kind, self_is_mut, params, ret, body, rb: String::new(), has_closure, is_async, self_ty, line, foreign: self.in_dependency(), tracked: false }
     }
 
     fn impl_def(&mut self, line: usize) {
@@ -1075,6 +1091,7 @@ impl Parser {
                 let is_async = self.qualifiers();
                 let mut f = self.fn_def(is_async);
                 f.rb = rb;
+                f.tracked = attrs.has("track_caller");
                 fns.push(f);
             }
         }
@@ -1634,7 +1651,10 @@ impl Parser {
             if op == "=" || compound {
                 self.pos += 1;
                 let rhs = self.expr();
-                return self.mk(line, ExprKind::Assign(op, boxed(lhs), boxed(rhs)));
+                let start = self.start_of(&lhs);
+                let e = self.mk(line, ExprKind::Assign(op, boxed(lhs), boxed(rhs)));
+                self.place_like(&e, start);
+                return e;
             }
         }
         lhs
@@ -1674,7 +1694,9 @@ impl Parser {
             let line = self.line();
             self.pos += 1;
             let rhs = self.binary(prec + 1);
+            let start = self.start_of(&lhs);
             lhs = self.mk(line, ExprKind::Binary(op, boxed(lhs), boxed(rhs)));
+            self.place_like(&lhs, start);
         }
         lhs
     }
@@ -1691,7 +1713,42 @@ impl Parser {
         e
     }
 
+    // Notes where an expression starts, or for a method call where the name is.
+    fn place(&mut self, e: &Expr, at: usize) {
+        if self.prog.locates {
+            let t = &self.toks[at];
+            self.prog.places.insert(e.id, (t.line, t.col));
+        }
+    }
+
+    fn place_like(&mut self, e: &Expr, first: Option<(usize, usize)>) {
+        if let Some(p) = first {
+            self.prog.places.insert(e.id, p);
+        }
+    }
+
+    fn start_of(&self, e: &Expr) -> Option<(usize, usize)> {
+        if !self.prog.locates {
+            return None;
+        }
+        // A method call is placed at its name, but starts with its receiver.
+        match &e.kind {
+            ExprKind::Method(x, _, _, _) | ExprKind::Field(x, _) | ExprKind::Index(x, _) | ExprKind::Try(x) | ExprKind::Await(x) | ExprKind::Call(x, _) => self.start_of(x),
+            ExprKind::Cast(x, _) | ExprKind::Binary(_, x, _) => self.start_of(x),
+            _ => self.prog.places.get(&e.id).copied(),
+        }
+    }
+
     fn prefixed(&mut self) -> Expr {
+        let at = self.pos;
+        let e = self.prefixed_expr();
+        if self.prog.locates && !self.prog.places.contains_key(&e.id) {
+            self.place(&e, at);
+        }
+        e
+    }
+
+    fn prefixed_expr(&mut self) -> Expr {
         let line = self.line();
         if self.is("&&") {
             self.split(self.pos, 1);
@@ -1715,7 +1772,9 @@ impl Parser {
             let e = self.prefixed();
             return self.prefix(line, op, e);
         }
+        let at = self.pos;
         let e = self.primary();
+        self.place(&e, at);
         self.postfix(e)
     }
 
@@ -1752,6 +1811,7 @@ impl Parser {
         let mut e = first;
         loop {
             let line = self.line();
+            let start = self.start_of(&e);
             if self.eat("?") {
                 e = self.mk(line, ExprKind::Try(boxed(e)));
             } else if self.eat("(") {
@@ -1766,13 +1826,17 @@ impl Parser {
                 } else {
                     self.mk(line, ExprKind::Call(boxed(e), args))
                 };
-            } else if self.eat("[") {
+                self.place_like(&e, start);
+            } else if self.is("[") {
+                let bracket = self.pos;
+                self.pos += 1;
                 let saved = self.no_struct;
                 self.no_struct = false;
                 let i = self.expr();
                 self.no_struct = saved;
                 self.expect("]");
                 e = self.mk(line, ExprKind::Index(boxed(e), boxed(i)));
+                self.place(&e, bracket);
             } else if self.eat(".") {
                 if self.kind() == T::Int {
                     let n = self.advance();
@@ -1786,6 +1850,7 @@ impl Parser {
                     }
                     continue;
                 }
+                let named = self.pos;
                 let name = self.ident();
                 if name == "await" && !self.is("(") {
                     e = self.mk(line, ExprKind::Await(boxed(e)));
@@ -1802,6 +1867,7 @@ impl Parser {
                         traits.push(self.impl_trait.clone()); // the trait being implemented is in scope
                     }
                     e = self.mk(line, ExprKind::Method(boxed(e), name, gens, args));
+                    self.place(&e, named);
                     if !traits.is_empty() {
                         self.prog.fmt_scopes.insert(e.id, traits);
                     }

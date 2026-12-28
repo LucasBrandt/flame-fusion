@@ -1,0 +1,29 @@
+use std::cell::{Cell, RefCell}; use std::collections::VecDeque; use std::future::{self, Future, IntoFuture, poll_fn}; use std::pin::{pin, Pin}; use std::rc::Rc; use std::sync::{Arc, Mutex, atomic::{AtomicUsize, Ordering}}; use std::task::{Context, Poll, Wake, Waker, RawWaker, RawWakerVTable}; use std::thread; use std::time::{Duration, Instant};
+struct Count(AtomicUsize); impl Wake for Count { fn wake(self: Arc<Self>) { self.0.fetch_add(1, Ordering::SeqCst); } fn wake_by_ref(self: &Arc<Self>) { self.0.fetch_add(100, Ordering::SeqCst); } }
+struct Unpark(thread::Thread); impl Wake for Unpark { fn wake(self: Arc<Self>) { self.0.unpark(); } }
+fn block_on<F: Future>(f: F) -> F::Output { let mut f = pin!(f); let w: Waker = Arc::new(Unpark(thread::current())).into(); let mut cx = Context::from_waker(&w); loop { match f.as_mut().poll(&mut cx) { Poll::Ready(x) => return x, Poll::Pending => thread::park() } } }
+struct Sleep { until: Instant, started: bool }
+impl Future for Sleep { type Output = &'static str; fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> { if Instant::now() >= self.until { return Poll::Ready("slept"); } if !self.started { self.started = true; let (w, u) = (cx.waker().clone(), self.until); thread::spawn(move || { thread::sleep(u - Instant::now()); w.wake(); }); } Poll::Pending } }
+struct Yield(bool); impl Future for Yield { type Output = (); fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> { if self.0 { Poll::Ready(()) } else { self.0 = true; cx.waker().wake_by_ref(); Poll::Pending } } }
+struct Req { n: u32 } impl IntoFuture for Req { type Output = u32; type IntoFuture = future::Ready<u32>; fn into_future(self) -> Self::IntoFuture { println!("into"); future::ready(self.n * 2) } }
+struct Task { fut: Mutex<Option<Pin<Box<dyn Future<Output = ()> + Send>>>>, q: Arc<Mutex<VecDeque<Arc<Task>>>>, name: &'static str }
+impl Wake for Task { fn wake(self: Arc<Self>) { let q = self.q.clone(); q.lock().unwrap().push_back(self); } }
+struct Join<A: Future, B: Future> { a: Pin<Box<A>>, b: Pin<Box<B>>, ra: Option<A::Output>, rb: Option<B::Output> }
+impl<A: Future, B: Future> Future for Join<A, B> where A::Output: Unpin, B::Output: Unpin { type Output = (A::Output, B::Output); fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> { let me = &mut *self; if me.ra.is_none() { if let Poll::Ready(x) = me.a.as_mut().poll(cx) { me.ra = Some(x); } } if me.rb.is_none() { if let Poll::Ready(x) = me.b.as_mut().poll(cx) { me.rb = Some(x); } } if me.ra.is_some() && me.rb.is_some() { Poll::Ready((me.ra.take().unwrap(), me.rb.take().unwrap())) } else { Poll::Pending } } }
+fn join<A: Future, B: Future>(a: A, b: B) -> Join<A, B> { Join { a: Box::pin(a), b: Box::pin(b), ra: None, rb: None } }
+async fn step(log: Rc<RefCell<Vec<String>>>, n: &str, k: usize) -> usize { for i in 0..k { log.borrow_mut().push(format!("{n}{i}")); Yield(false).await; } k }
+async fn fails(x: i32) -> Result<i32, String> { if x > 1 { Err(format!("big {x}")) } else { Ok(x) } }
+async fn chain() -> Result<i32, String> { let a = fails(1).await?; let b = fails(a + 1).await?; Ok(b) }
+static LIVE: AtomicUsize = AtomicUsize::new(0);
+fn vt() -> &'static RawWakerVTable { fn c(p: *const ()) -> RawWaker { LIVE.fetch_add(1, Ordering::SeqCst); RawWaker::new(p, vt()) } fn w(_: *const ()) { println!("raw wake"); LIVE.fetch_sub(1, Ordering::SeqCst); } fn r(_: *const ()) { println!("raw ref"); } fn d(_: *const ()) { LIVE.fetch_sub(1, Ordering::SeqCst); } static V: RawWakerVTable = RawWakerVTable::new(c, w, r, d); &V }
+fn main() {
+    let c = Arc::new(Count(AtomicUsize::new(0))); let w: Waker = c.clone().into(); w.wake_by_ref(); let w2 = w.clone(); println!("{} {}", w.will_wake(&w2), Arc::strong_count(&c)); w2.wake(); drop(w); println!("{} {}", c.0.load(Ordering::SeqCst), Arc::strong_count(&c));
+    println!("{}", block_on(Sleep { until: Instant::now() + Duration::from_millis(10), started: false })); println!("{}", block_on(async { Req { n: 4 }.await + 1 }));
+    let log = Rc::new(RefCell::new(vec![])); let r = block_on(join(step(log.clone(), "a", 2), step(log.clone(), "b", 3))); println!("{r:?} {:?}", log.borrow()); println!("{:?}", block_on(chain()));
+    let mut n = 0; println!("{}", block_on(poll_fn(|cx| { n += 1; if n < 3 { cx.waker().wake_by_ref(); Poll::Pending } else { Poll::Ready(n) } })));
+    let q = Arc::new(Mutex::new(VecDeque::new())); for (name, k) in [("x", 2), ("y", 1)] { let t = Arc::new(Task { fut: Mutex::new(Some(Box::pin(async move { for i in 0..k { println!("{name} {i}"); Yield(false).await; } println!("{name} done"); }))), q: q.clone(), name }); q.lock().unwrap().push_back(t); }
+    loop { let t = q.lock().unwrap().pop_front(); let Some(t) = t else { break }; let w = Waker::from(t.clone()); let mut cx = Context::from_waker(&w); let mut slot = t.fut.lock().unwrap(); if let Some(mut f) = slot.take() { if f.as_mut().poll(&mut cx).is_pending() { *slot = Some(f); } else { println!("finished {}", t.name); } } }
+    { LIVE.store(1, Ordering::SeqCst); let w = unsafe { Waker::from_raw(RawWaker::new(std::ptr::null(), vt())) }; let w2 = w.clone(); w.wake_by_ref(); println!("{}", LIVE.load(Ordering::SeqCst)); w2.wake(); println!("{}", w.will_wake(&w)); } println!("{}", LIVE.load(Ordering::SeqCst));
+    let hits = Cell::new(0); { let f = async { hits.set(1); Yield(false).await; hits.set(2); }; let mut f = Box::pin(f); let mut cx = Context::from_waker(Waker::noop()); println!("{:?} {}", f.as_mut().poll(&mut cx), hits.get()); } println!("{}", hits.get());
+    let p: Poll<Result<i32, String>> = Poll::Ready(Ok(1)); println!("{:?} {:?}", p.clone().map_ok(|x| x + 1), p.map(|r| r.is_ok())); println!("{:?}", future::ready(5)); let f: Pin<Box<dyn Future<Output = i32>>> = if hits.get() > 5 { Box::pin(async { 1 }) } else { Box::pin(future::ready(2)) }; println!("{}", block_on(f));
+}

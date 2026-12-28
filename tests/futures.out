@@ -1,0 +1,25 @@
+true 3
+101 1
+slept
+into
+9
+(2, 3) ["a0", "b0", "a1", "b1", "b2"]
+Err("big 2")
+3
+x 0
+y 0
+x 1
+y done
+finished y
+x done
+finished x
+raw ref
+2
+raw wake
+true
+0
+Pending 1
+1
+Ready(Ok(2)) Ready(true)
+Ready(Some(5))
+2

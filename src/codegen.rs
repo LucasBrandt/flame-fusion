@@ -59,6 +59,10 @@ pub struct Gen {
     pub core_traits: HashSet<String>,
     pub members: HashSet<String>, // every method and field name in the program
     pub split: HashSet<String>,
+    pub locates: bool,
+    pub places: HashMap<usize, (usize, usize)>,
+    marks: HashMap<usize, String>, // expressions after which to say where we are
+    tracked: bool, // in a #[track_caller] function, where we are is where the call was
     pub report: Option<String>, // Termination::report, if main returns something unusual
     pub used_types: HashSet<String>,
     pub foreign: HashSet<String>, // see Program: written out only if used
@@ -254,7 +258,7 @@ impl Gen {
         self.asks_error = ["downcast_ref", "downcast_mut", "downcast", "is"].iter().any(|w| words.contains(*w));
         self.asks_size = words.contains("size_hint") || words.contains("capacity");
         self.asks_capacity = GROWN.iter().any(|w| words.contains(*w));
-        self.asks_panic = self.test || ["catch_unwind", "set_hook", "take_hook", "panic_any", "join"].iter().any(|w| words.contains(*w));
+        self.asks_panic = self.test || self.locates || ["catch_unwind", "set_hook", "take_hook", "panic_any", "join"].iter().any(|w| words.contains(*w));
         self.any_drop = drops || self.counts || channel;
         let guards = ["peek_mut", "borrow", "borrow_mut", "try_borrow", "try_borrow_mut", "lock", "try_lock", "read", "write", "wait"];
         self.tracks = self.any_drop || calls.values().any(|seen| guards.iter().any(|g| seen.contains(*g)));
@@ -308,6 +312,7 @@ impl Gen {
             self_ty: None,
             line: 0,
             foreign: false,
+            tracked: false,
         };
         self.cx.open(&Vec::new(), &Ty::Param("Self".to_string()));
         self.glue = self.cx.add_sig(&f, "=glue", "", &Vec::new(), &Vec::new(), true, false);
@@ -344,6 +349,7 @@ impl Gen {
                 "Sender" | "SyncSender" => true,
                 "Receiver" => true,
                 "Formatter" | "JoinHandle" | "Scope" => false,
+                "Waker" | "RawWaker" => self.any_drop,
                 "Future" => self.any_drop,
                 // Unless the checker saw that it only borrows: see Cx::borrows_only.
                 "Iter" => self.any_drop && !(args.len() > 1 && is_con(&args[1], "borrowed")),
@@ -454,6 +460,7 @@ impl Gen {
         let sig = self.cx.sigs[c.sig].clone();
         self.reset();
         self.unique = f.has_closure || f.is_async;
+        self.tracked = self.locates && f.tracked;
         let ret = self.cx.concrete(&sig.ret);
         let ret = match &ret {
             Ty::Con(_, args) if f.is_async => args[0].clone(),
@@ -497,6 +504,9 @@ impl Gen {
                 }
             }
             params.push(name);
+        }
+        if self.tracked {
+            lines.push("at_ = Rust.here".to_string());
         }
         let body = match &f.body {
             Some(b) => self.block_body(b),
@@ -1511,6 +1521,11 @@ impl Gen {
                 return s;
             }
             let trait_name = &name[4..];
+            if let (Ty::Ref(_), Ty::Con(_, _), "Any") = (have, want, trait_name) {
+                // `Box::new("x")` holds a &str, not a str.
+                let k = self.vtable(have, trait_name);
+                return format!("\u{5}{}\u{6}{}\u{7}", k, s);
+            }
             if self.cx.is_user_trait(trait_name) || trait_name == "Any" || self.placed.contains("dyn") || (trait_name == "Error" && self.asks_error) {
                 // `Box::new(&bytes[..])` as `Box<dyn Read>`: it is the reference that can be read from.
                 if have != &from && !self.cx.implements(&from, trait_name) && self.cx.implements(have, trait_name) {
@@ -1984,6 +1999,7 @@ impl Gen {
             return match op {
                 "+" | "-" | "*" => if self.unchecked { plain } else { format!("({}).{}", plain, self.checked(&n, op)) },
                 "/" if is_signed(&n) => if small { format!("{}.tdiv({})", atom(a), b) } else { format!("{}.tdiv({}).{}", atom(a), b, self.checked(&n, op)) },
+                "%" if self.asks_panic => format!("{}.trem({}, :{})", atom(a), b, n),
                 "%" if is_signed(&n) => if small && b != "0" { format!("{}.remainder({})", atom(a), b) } else { format!("{}.trem({}, :{})", atom(a), b, n) },
                 "<<" if small && b.parse::<u32>().unwrap() < int_bits(&n) => format!("({}).as_{}", plain, n),
                 ">>" if small && b.parse::<u32>().unwrap() < int_bits(&n) => plain,
@@ -2238,7 +2254,7 @@ impl Gen {
             return s.to_string();
         }
         let name = con_name(to);
-        if self.cx.in_rust(&name) {
+        if self.cx.in_rust(&name) || name == "Waker" {
             if let Some(c) = self.cx.callee(to, "from", &vec![from.clone()]) {
                 let class = self.class_ref(to);
                 return format!("{}.{}({})", class, self.name_ref(&c), s);
@@ -2326,6 +2342,13 @@ impl Gen {
             return format!("{}.try {{ |b| return Rust::ControlFlow::Break[b] }}", atom(&s));
         }
         let ret = self.cx.full(&self.rets[self.rets.len() - 1]);
+        if con_name(&t) == "Poll" || con_name(&ret) == "Poll" {
+            // An Err leaves as whatever this function wraps its errors in.
+            let from = result_in(&t).map(|r| r[1].clone()).unwrap_or(unit());
+            let to = result_in(&ret).map(|r| r[1].clone()).unwrap_or(unit());
+            let conv = self.convert("e", &from, &to, inner.line);
+            return format!("{}.try {{ |e| return {} }}", atom(&s), wrap_err(&ret, &format!("Err[{}]", conv)));
+        }
         let mut conv = "e".to_string();
         if let (Ty::Con(_, a), Ty::Con(n, b)) = (&t, &ret) {
             if n == "Result" {
@@ -2776,6 +2799,101 @@ impl Gen {
     // ---- expressions ----
 
     pub fn expr(&mut self, e: &Expr) -> String {
+        if !self.locates {
+            return self.plain_expr(e);
+        }
+        // Panics are raised after the operands are there, so the last one to be evaluated gets to
+        // say where that is: `Rust.at("main.rs", 3, 7, x).unwrap`.
+        let place = if self.cx.in_lib { None } else { self.place_of(e) };
+        let mut lead = String::new();
+        if let Some((place, target)) = place {
+            match target {
+                Some(id) => {
+                    self.marks.insert(id, place);
+                }
+                None => lead = place,
+            }
+        }
+        let mut s = self.plain_expr(e);
+        if !lead.is_empty() {
+            let raises = "raise(Rust::Panic, ";
+            s = if s.starts_with(raises) { format!("{}Rust.at({}, {}))", raises, lead, &s[raises.len()..s.len() - 1]) } else { format!("(Rust.at({}); {})", lead, s) };
+        }
+        match self.marks.remove(&e.id) {
+            Some(place) => format!("Rust.at({}, {})", place, s),
+            None => s,
+        }
+    }
+
+    // Where a panic in this very expression would come from, and the operand that is last before it.
+    fn place_of(&mut self, e: &Expr) -> Option<(String, Option<usize>)> {
+        let target = match &e.kind {
+            ExprKind::Method(recv, name, _, args) => {
+                let sig = self.cx.res.get(&e.id)?.callee.sig;
+                if !self.may_panic_here(sig, name) {
+                    return None;
+                }
+                let last = args.iter().rev().find(|a| !is_closure(a));
+                match last {
+                    Some(a) => Some(a.id),
+                    None if self.is_place(recv) => None,
+                    None => Some(recv.id),
+                }
+            }
+            ExprKind::Call(f, args) => {
+                let sig = self.cx.calls.get(&f.id)?.sig;
+                let name = self.cx.sigs[sig].name.clone();
+                if !self.may_panic_here(sig, &name) {
+                    return None;
+                }
+                args.iter().rev().find(|a| !is_closure(a)).map(|a| a.id)
+            }
+            ExprKind::Binary(op, a, b) if ["+", "-", "*", "/", "%", "<<", ">>"].contains(&op.as_str()) && is_int(&con_name(&self.ty(a))) => Some(b.id),
+            ExprKind::Assign(op, a, b) if op != "=" && is_int(&con_name(&self.ty(a))) => Some(b.id),
+            ExprKind::Unary(op, a) if op == "-" && is_int(&con_name(&self.ty(a))) && !matches!(&a.kind, ExprKind::Int(_, _)) => Some(a.id),
+            ExprKind::Index(_, i) => Some(i.id),
+            ExprKind::Macro(name, args) => match name.trim_start_matches("debug_") {
+                "panic" | "unreachable" | "todo" | "unimplemented" => None,
+                "assert" => Some(args[0].id),
+                "assert_eq" | "assert_ne" => Some(args[1].id),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        if self.tracked {
+            return Some(("*at_".to_string(), target));
+        }
+        let mut at = e;
+        if let ExprKind::Index(base, i) = &e.kind {
+            // Arrays and slices are indexed by the compiler, everything else by a method at the `[`.
+            let t = self.ty(base);
+            if (con_name(&t) == "Array" || is_slice(&t)) && is_int(&con_name(&self.ty(i))) {
+                while let ExprKind::Method(x, _, _, _) | ExprKind::Field(x, _) | ExprKind::Index(x, _) | ExprKind::Try(x) | ExprKind::Call(x, _) = &at.kind {
+                    at = x;
+                }
+            }
+        }
+        let (line, col) = *self.places.get(&at.id)?;
+        Some((format!("\"{}\", {}, {}", escape(&file_of(line)), line_in_file(line), col), target))
+    }
+
+    // Of std's own methods only the ones that are known to panic, to keep the noise down.
+    fn may_panic_here(&self, sig: usize, name: &str) -> bool {
+        let def = &self.cx.defs[sig];
+        if self.cx.sigs[sig].user || is_lib_line(def.line) {
+            return def.tracked || is_lib_line(def.line);
+        }
+        [
+            "unwrap", "expect", "unwrap_err", "expect_err", "borrow", "borrow_mut", "replace", "swap", "copy_from_slice", "clone_from_slice",
+            "split_at", "split_at_mut", "insert", "remove", "swap_remove", "drain", "split_off", "pow", "abs", "div_euclid", "rem_euclid", "ilog2",
+            "ilog10", "ilog", "div_ceil", "next_power_of_two", "step_by", "chunks", "chunks_mut", "windows", "chunks_exact", "rchunks", "to_digit",
+            "from_digit", "sum", "product", "clamp", "rotate_left", "rotate_right", "copy_within", "select_nth_unstable", "repeat", "with_borrow",
+            "with_borrow_mut", "replace_range", "insert_str", "truncate", "set", "with", "call_once", "resume_unwind", "panic_any", "from_str_radix",
+        ]
+        .contains(&name)
+    }
+
+    fn plain_expr(&mut self, e: &Expr) -> String {
         let elide = std::mem::replace(&mut self.elide, false);
         if e.line > 0 {
             self.line = e.line;
@@ -3297,7 +3415,15 @@ impl Gen {
 
     // ---- closures ----
 
+    // A closure is not its function: it says where it is itself.
     fn closure_parts(&mut self, e: &Expr, params: &Vec<ParamDef>, body: &Expr) -> (Vec<String>, String) {
+        let tracked = std::mem::replace(&mut self.tracked, false);
+        let out = self.closure_text(e, params, body);
+        self.tracked = tracked;
+        out
+    }
+
+    fn closure_text(&mut self, e: &Expr, params: &Vec<ParamDef>, body: &Expr) -> (Vec<String>, String) {
         let ret = match strip(&self.own_ty(e)) {
             Ty::Fn(_, r) => *r,
             _ => unit(),
@@ -4054,7 +4180,7 @@ impl Gen {
         let mut block = String::new();
         let mut in_parens = false;
         for (i, a) in args.iter().enumerate() {
-            if is_fn(&sig.params[i]) && i == args.len() - 1 {
+            if takes_block(&sig, i) && i == args.len() - 1 {
                 let (inside, text) = self.block_arg(a);
                 in_parens = inside;
                 block = text;
@@ -4121,7 +4247,7 @@ impl Gen {
         if sig.user {
             if sig.recv.is_some() {
                 // self: Rc<Self>
-                let me = self.val(recv);
+                let me = if matches!(sig.recv, Some(Ty::Ref(_))) { self.hold(recv) } else { self.val(recv) };
                 let tmp = self.temp();
                 let mut vals = vec![tmp.clone()];
                 vals.extend(self.vals(args));
@@ -4397,7 +4523,7 @@ impl Gen {
             c.rb = format!("$0.{}_ref{}", name, "");
             let mut vals = Vec::new();
             for (i, a) in args.iter().enumerate() {
-                if is_fn(&sig.params[i]) && i == args.len() - 1 {
+                if takes_block(&sig, i) && i == args.len() - 1 {
                     let (inside, text) = self.block_arg(a);
                     let list = if vals.is_empty() { String::new() } else { format!("({})", vals.join(", ")) };
                     if inside {
@@ -4600,6 +4726,32 @@ fn hint_of(owner: &str, name: &str) -> Option<&'static str> {
         "HashMap" | "HashSet" if counted.contains(&name) => Some("(true)"),
         _ => None,
     }
+}
+
+// The Result inside a Poll or an Option.
+fn result_in(t: &Ty) -> Option<Vec<Ty>> {
+    match t {
+        Ty::Con(n, args) if n == "Result" => Some(args.clone()),
+        Ty::Con(n, args) if n == "Poll" || n == "Option" => result_in(&args[0]),
+        _ => None,
+    }
+}
+
+fn wrap_err(t: &Ty, err: &str) -> String {
+    match t {
+        Ty::Con(n, args) if n == "Poll" => format!("Rust::Poll::Ready[{}]", wrap_err(&args[0], err)),
+        Ty::Con(n, args) if n == "Option" => format!("Some[{}]", wrap_err(&args[0], err)),
+        _ => err.to_string(),
+    }
+}
+
+// A closure in last place becomes a block, unless the template says where it goes.
+fn takes_block(sig: &Sig, i: usize) -> bool {
+    is_fn(&sig.params[i]) && !sig.rb.contains(&format!("${}", i + 1))
+}
+
+fn is_closure(e: &Expr) -> bool {
+    matches!(&e.kind, ExprKind::Closure(_, _, _))
 }
 
 fn is_fn(t: &Ty) -> bool {

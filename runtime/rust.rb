@@ -312,6 +312,13 @@ module Rust
     def is_ready = is_a?(Ready)
     def is_pending = !is_ready
     def map = is_ready ? Ready[yield(@_0)] : self
+
+    # `?` on Poll<Result<..>> and Poll<Option<Result<..>>>: an Err is ready at once.
+    def try(&)
+      return self unless is_ready
+      return Ready[@_0.try(&)] if @_0.is_a?(Result)
+      @_0.some? ? Ready[Some[@_0.unwrap.try(&)]] : self
+    end
   end
 
   class Cow < Enum
@@ -4269,25 +4276,31 @@ module Rust
     def initialize(waker) = @waker = waker
   end
 
+  # A Waker made from an Arc<impl Wake>. The lambdas know how to call the Wake.
   class Waker
-    def initialize(target) = @target = target
-    def wake = wake_by_ref
-    def deep_dup = Waker.new(@target)
-
-    def wake_by_ref
-      return unless @target
-      return @target.v.wake(@target) if @target.is_a?(Rc)
-      @target.wake_by_ref
-      nil
-    end
+    attr_reader :target
+    def initialize(target, wake, by_ref) = (@target, @wake, @by_ref = target, wake, by_ref)
+    def wake = (t, @target = @target, nil; @wake.(t); nil)
+    def wake_by_ref = (@by_ref.(@target); nil)
+    def will_wake(other) = other.is_a?(Waker) && target.equal?(other.target)
+    def deep_dup = Waker.new(@target.deep_dup, @wake, @by_ref)
+    def release = (t, @target = @target, nil; Rust.drop(t))
+    def fmt_debug(f) = f.write_str("Waker { .. }")
   end
 
+  # A RawWaker, and the Waker made from it.
   class RawWaker
-    def initialize(data, table) = (@data, @table = data, table)
-    def deep_dup = @table[0].(@data)
-    def wake = @table[1].(@data)
-    def wake_by_ref = @table[2].(@data)
-    def release = @table[3].(@data)
+    SILENT = [->(_) { RawWaker.noop }, ->(_) {}, ->(_) {}, ->(_) {}].freeze
+    def self.noop = new(nil, SILENT)
+
+    attr_reader :data, :vtable
+    def initialize(data, vtable) = (@data, @vtable = data, vtable)
+    def deep_dup = @vtable[0].(@data)
+    def wake = (@gone = true; @vtable[1].(@data); nil)
+    def wake_by_ref = (@vtable[2].(@data); nil)
+    def will_wake(other) = other.is_a?(RawWaker) && data == other.data && vtable.equal?(other.vtable)
+    def release = @gone || (@gone = true; @vtable[3].(@data); nil)
+    def fmt_debug(f) = f.write_str("Waker { .. }")
   end
 
   # ---- hashing ----
@@ -4367,7 +4380,7 @@ module Rust
 
     def report(e, name)
       $stdout.flush
-      return if @quiet || (e.is_a?(Panic) && e.silent)
+      return if @hook || (e.is_a?(Panic) && e.silent)
       $stderr.puts "thread '#{name}' panicked:\n#{panic_message(e)}"
       $stderr.puts e.backtrace.first(12).join("\n") if ENV["RUST_BACKTRACE"]
     end
@@ -4390,7 +4403,42 @@ module Rust
     # panic!("literal") carries a &str, panic!("{x}") a String; only the first is frozen.
     def payload(e) = e.is_a?(Panic) && e.payload || Dyn.new(panic_message(e), {}, e.message.frozen? && e.is_a?(Panic) || e.is_a?(ZeroDivisionError) ? "&str" : "String")
 
-    def quiet_panics! = (@quiet = true; nil)
+    # ---- panic hooks ----
+
+    # The hook has to run where the panic starts, before anything is dropped.
+    def set_panic_hook(hook, call)
+      @hook, @call_hook = hook, call
+      @told = {}.compare_by_identity
+      @trace ||= TracePoint.new(:raise) { |t| panic_starts(t.raised_exception) }
+      @trace.enable(target_thread: nil) unless @trace.enabled?
+      nil
+    end
+
+    def take_panic_hook
+      hook, @hook = @hook, nil
+      @trace&.disable
+      hook ? Some[hook] : None
+    end
+
+    def panic_starts(e)
+      return if !@hook || PANICS.none? { |c| c === e } || (e.is_a?(Panic) && e.silent) || @told.key?(e)
+      @told[e] = true
+      @call_hook.(payload(e), here)
+    end
+
+    def default_panic_hook(text, at)
+      $stdout.flush
+      $stderr.puts "thread '#{ThreadHandle.current.label || "<unnamed>"}' panicked at #{at}:\n#{text}"
+      nil
+    end
+
+    # Where the program is, in programs that care: `at` is called on the way to anything that panics.
+    def here = Tuple[*(::Thread.current.thread_variable_get(:rust_at) || ["src/main.rs", 1, 1])]
+
+    def at(file, line, col, x = nil)
+      ::Thread.current.thread_variable_set(:rust_at, [file, line, col])
+      x
+    end
 
     # ---- ownership ----
 
@@ -4503,7 +4551,7 @@ module Rust
       when Array then x.each { |v| drop(v) }
       when Hash, BTreeMap, HashTable then x.to_a.each { |k, v| drop(k); drop(v) }
       when Set, BTreeSet, HashTableSet, BinaryHeap then x.to_a.each { |v| drop(v) }
-      when Rc, Weak, Guard, Iter, Sender, Receiver, Future, RawWaker then x.release
+      when Rc, Weak, Guard, Iter, Sender, Receiver, Future, Waker, RawWaker then x.release
       when Cell then drop(x.v)
       when LazyLock then drop(x.get)
       when Dyn then drop(x.v)

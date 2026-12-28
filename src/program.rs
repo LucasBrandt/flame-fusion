@@ -448,6 +448,8 @@ impl Gen {
         self.cx.declare(prelude, false);
         self.cx.declare(user, true);
         self.foreign = user.foreign.clone();
+        self.locates = user.locates;
+        self.places = user.places.clone();
         self.find_clashes(user);
         self.register(prelude, false);
         self.register(user, true);

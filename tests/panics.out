@@ -1,0 +1,53 @@
+12 40
+12:68 8
+true
+hook 16:23 Some("plain") | 2
+true
+hook 16:86 Some("called `Option::unwrap()` on a `None` value") | 2
+true
+hook 16:164 Some("called `Result::unwrap()` on an `Err` value: \"bad\"") | 2
+true
+hook 18:14 Some("number: ParseIntError { kind: InvalidDigit }") | 2
+true
+hook 19:77 Some("index out of bounds: the len is 1 but the index is 5") | 2
+true
+hook 9:33 Some("attempt to divide by zero") | 2
+true
+hook 19:156 Some("attempt to add with overflow") | 2
+true
+hook 20:39 Some("no 3") | 2
+true
+hook 4:156 Some("index out of bounds: the len is 0 but the index is 0") | 2
+true
+hook 20:108 Some("needed") | 2
+true
+hook 20:139 Some("assertion failed: 1 + 1 == 3") | 2
+true
+hook 20:173 Some("assertion `left == right` failed: msg 5\n  left: 1\n right: 2") | 4
+true
+hook 21:59 Some("attempt to add with overflow") | 2
+true
+hook 21:102 Some("internal error: entered unreachable code") | 2
+true
+hook 21:181 Some("index out of bounds: the len is 2 but the index is 2") | 2
+true
+hook 21:261 Some("attempt to negate with overflow") | 2
+true
+hook 21:335 Some("attempt to calculate the remainder with a divisor of zero") | 2
+true
+hook 21:413 Some("attempt to shift left with overflow") | 2
+true
+hook 21:503 Some("RefCell already mutably borrowed") | 2
+true
+hook 21:531 None | 1
+true
+hook 22:78 Some("attempt to divide by zero") | 2
+true
+2 1
+wrap hook 26:136 Some("again") | 2
+Some("again")
+wrap hook 28:50 Some("order") | 2
+dropping, panicking: true
+wrap hook 28:134 Some("in thread") | 2
+true
+"quiet"

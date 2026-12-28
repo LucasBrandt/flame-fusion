@@ -28,9 +28,22 @@ Machinery (cells, drop glue, borrow counting, capacity) is emitted only when the
 | `src/tokens.rs` | `stringify!`: tokens back to text. |
 | `src/names.rs` | Rust names to Ruby names that collide with nothing. |
 | `src/std.rsi` | The standard library: signatures, each with the Ruby it becomes. Its header explains the template letters. |
+| `src/std/*.rs` | The parts of std that are Rust themselves, and `src/library.rs`, which picks the files a program needs. |
 | `runtime/rust.rb` | The Ruby those templates call. |
 
 Things worth knowing before you start:
+
+- `src/std/` is real Rust, compiled along with the program and only as far as the program reaches.
+  A file there is used if the program (or another such file) says `name::` or `use std::name`. Its
+  types are called `std::Duration` inside the compiler and `Std::Duration` in Ruby. A fn with
+  `#[rb("..")]` and no body is a template as in `std.rsi`; that is how these files reach Ruby, mostly
+  `Rust::Sys` in `runtime/os.rb`, which is only included when something mentions it. Prefer this over
+  Ruby for anything with traits, generics, drops or derived impls: the compiler already gets those
+  right. The real std's source is in the `rust-src` component; read it for messages and edge cases.
+- std's traits from there (Read, Write, ...) only offer methods to programs that import them.
+- `library::makers` lists the types with destructors, so that programs without them stay plain.
+- A program that asks where panics come from (`Location`, a panic hook) gets `Rust.at(file, line,
+  col, x)` around the last operand of whatever may panic. See `Gen::place_of`.
 
 - Every generic function is inferred and generated once per set of concrete types. Identical results
   are merged. Names are placeholders (`\u{1}N\u{2}` and friends) until the end.

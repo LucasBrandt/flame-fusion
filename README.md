@@ -56,6 +56,8 @@ n = part.trim.parse(:i32).try { |e| return Err[e] }
 - **`&mut`** to a struct or a Vec is just the object. `&mut` to an integer or an enum is a small
   cell. Raw pointers are the same cells, and null is `nil`.
 - **RefCell** counts its borrows and panics on a conflict.
+- **Files, processes, sockets** and most of `std::io` are the standard library's own logic, in Rust
+  under `src/std/`, on top of a page or two of Ruby system calls (`runtime/os.rb`).
 - **Threads** are Ruby threads. **Futures** are fibers. **`extern "C"`** goes through Fiddle.
 - **`macro_rules!`** is expanded on tokens, with hygiene.
 - **Recursion**: Rust's main thread has 8 MB of stack and Ruby's has one, so a recursive program
@@ -73,8 +75,7 @@ These are compile errors:
 
 - inline assembly, unions, procedural macros, and crates from crates.io
 - `transmute` on anything but numbers, and `size_of` for types whose layout rustc optimises
-- standard library items that `std.rsi` does not list, such as `std::path`, most of
-  `std::fs`, `std::net` and allocator APIs
+- standard library items that neither `std.rsi` nor `src/std/` has
 
 These run, but can give a different answer, because Ruby has nothing to answer with:
 

@@ -1,4 +1,4 @@
-# 3139 of 3270 pass, 122 rejected, 9 wrong
+# 3161 of 3270 pass, 103 rejected, 6 wrong
 alloc/src/boxed.rs:522 reject: error: cannot find `Box::new_in`, or Verneuil has not learned it yet
 alloc/src/boxed.rs:755 reject: error: cannot find `Box::take`, or Verneuil has not learned it yet
 alloc/src/boxed.rs:788 reject: error: cannot find `Box::map`, or Verneuil has not learned it yet
@@ -36,7 +36,6 @@ alloc/src/string.rs:272 reject: error: no method `into_raw_parts` on `String`, o
 alloc/src/string.rs:955 reject: error: no method `into_raw_parts` on `String`, or Verneuil has not learned it yet
 alloc/src/string.rs:994 reject: error: no method `into_raw_parts` on `String`, or Verneuil has not learned it yet
 alloc/src/string.rs:1875 reject: error: no method `as_mut_vec` on `String`, or Verneuil has not learned it yet
-alloc/src/task.rs:53 reject: error: no conversion from `Rc<ThreadWaker>` to `Waker`
 alloc/src/vec/mod.rs:586 reject: error: no method `into_raw_parts` on `Vec<i32>`, or Verneuil has not learned it yet
 alloc/src/vec/mod.rs:668 reject: error: no method `into_parts` on `Vec<i32>`, or Verneuil has not learned it yet
 alloc/src/vec/mod.rs:688 reject: error: cannot find `Vec::from_parts`, or Verneuil has not learned it yet
@@ -75,26 +74,16 @@ core/src/ffi/va_list.rs:187 reject: error: expected identifier, found `...`
 core/src/fmt/num.rs:776 reject: error: cannot find `NumBuffer::new`, or Verneuil has not learned it yet
 core/src/fmt/num.rs:814 reject: error: cannot find `NumBuffer::new`, or Verneuil has not learned it yet
 core/src/fmt/num_buffer.rs:53 reject: error: cannot find `NumBuffer::new`, or Verneuil has not learned it yet
-core/src/future/poll_fn.rs:14 reject: error: cannot find `poll_fn`, or Verneuil has not learned it yet
-core/src/future/poll_fn.rs:32 reject: error: cannot find `future::pending`, or Verneuil has not learned it yet
-core/src/future/poll_fn.rs:76 reject: error: cannot find `future::pending`, or Verneuil has not learned it yet
-core/src/future/ready.rs:36 reject: error: no method `into_inner` on `Future<i32>`, or Verneuil has not learned it yet
 core/src/hint.rs:39 reject: error: cannot find `std::hint::unreachable_unchecked`, or Verneuil has not learned it yet
 core/src/hint.rs:84 reject: error: cannot find `unreachable_unchecked`, or Verneuil has not learned it yet
 core/src/hint.rs:726 reject: error: cannot find `cold_path`, or Verneuil has not learned it yet
 core/src/hint.rs:751 reject: error: cannot find `cold_path`, or Verneuil has not learned it yet
 core/src/hint.rs:814 reject: error: cannot find `hint::select_unpredictable`, or Verneuil has not learned it yet
 core/src/io/io_slice.rs:109 reject: error: cannot find `IoSliceMut::advance_slices`, or Verneuil has not learned it yet
-core/src/macros/mod.rs:1254 wrong: stdout differs
 core/src/mem/drop_guard.rs:12 reject: error: cannot find `DropGuard::new`, or Verneuil has not learned it yet
 core/src/mem/drop_guard.rs:49 reject: error: cannot find `DropGuard::new`, or Verneuil has not learned it yet
 core/src/mem/drop_guard.rs:72 reject: error: cannot find `DropGuard::new`, or Verneuil has not learned it yet
 core/src/mem/mod.rs:1683 reject: error: the size of `dyn Debug` depends on internals of rustc that Verneuil does not model
-core/src/panic/location.rs:17 reject: error: cannot infer the receiver type of `.location()`; add an annotation
-core/src/panic/location.rs:208 reject: error: cannot infer the receiver type of `.location()`; add an annotation
-core/src/panic/location.rs:255 reject: error: cannot infer the receiver type of `.location()`; add an annotation
-core/src/panic/location.rs:280 reject: error: cannot infer the receiver type of `.location()`; add an annotation
-core/src/pin.rs:2014 reject: error: no conversion from `Rc<ThreadWaker>` to `Waker`
 core/src/primitive_docs.rs:212 reject: error: cannot implement a trait for `!`: it has no values, and Ruby has no class for that
 core/src/primitive_docs.rs:693 reject: error: no conversion from `(u32, u32, u32)` to `Array<u32, 3>`
 core/src/primitive_docs.rs:1110 reject: error: no conversion from `Array<u32, 3>` to `(u32, u32, u32)`
@@ -105,12 +94,6 @@ core/src/slice/mod.rs:5263 reject: error: no method `element_offset` on `&[Array
 core/src/slice/mod.rs:5316 reject: error: no method `subslice_range` on `&Array<i32, 6>`, or Verneuil has not learned it yet
 core/src/slice/mod.rs:5331 reject: error: no method `subslice_range` on `&[Array<u8, 4>]`, or Verneuil has not learned it yet
 core/src/str/mod.rs:3247 reject: error: no method `substr_range` on `&str`, or Verneuil has not learned it yet
-core/src/task/poll.rs:108 reject: error: no method `map_ok` on `Poll<Result<u8, ParseIntError>>`, or Verneuil has not learned it yet
-core/src/task/poll.rs:136 reject: error: no method `map_err` on `Poll<Result<u8, ParseIntError>>`, or Verneuil has not learned it yet
-core/src/task/poll.rs:165 reject: error: no method `map_ok` on `Poll<Option<Result<u8, ParseIntError>>>`, or Verneuil has not learned it yet
-core/src/task/poll.rs:195 reject: error: no method `map_err` on `Poll<Option<Result<u8, ParseIntError>>>`, or Verneuil has not learned it yet
-core/src/task/poll.rs:223 reject: error: cannot find `Poll::from`, or Verneuil has not learned it yet
-core/src/task/ready.rs:10 reject: error: macro `ready!` is not supported
 std/src/alloc.rs:16 reject: error: a global allocator would have to see every allocation, but Ruby makes them its own way
 std/src/alloc.rs:93 reject: error: a global allocator would have to see every allocation, but Ruby makes them its own way
 std/src/alloc.rs:114 reject: error: a global allocator would have to see every allocation, but Ruby makes them its own way
@@ -121,11 +104,6 @@ std/src/collections/hash/set.rs:1682 wrong: stdout differs
 std/src/env.rs:582 reject: error: no method `as_encoded_bytes` on `&std::Path`, or Verneuil has not learned it yet
 std/src/env.rs:600 reject: error: no method `as_encoded_bytes` on `&std::Path`, or Verneuil has not learned it yet
 std/src/env.rs:613 reject: error: no method `as_encoded_bytes` on `&std::Path`, or Verneuil has not learned it yet
-std/src/panic.rs:29 wrong: stdout differs
-std/src/panic.rs:77 reject: error: cannot infer the receiver type of `.payload()`; add an annotation
-std/src/panic.rs:112 reject: error: cannot infer the receiver type of `.payload_as_str()`; add an annotation
-std/src/panic.rs:144 reject: error: cannot infer the receiver type of `.location()`; add an annotation
-std/src/panicking.rs:130 wrong: stdout differs
 std/src/sync/mpsc.rs:774 wrong: stdout differs
 std/src/sync/once_lock.rs:55 reject: error: no method `get` on `NonZero<usize>`, or Verneuil has not learned it yet
 std/src/thread/builder.rs:230 reject: error: no method `spawn_unchecked` on `Builder`, or Verneuil has not learned it yet

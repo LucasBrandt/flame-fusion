@@ -181,6 +181,7 @@ pub struct FnDef {
     pub self_ty: Option<Ty>, // self: Rc<Self>
     pub line: usize,
     pub foreign: bool, // from a dependency: compiled only if something uses it
+    pub tracked: bool, // #[track_caller]
 }
 
 #[derive(Clone, Debug)]
@@ -277,6 +278,8 @@ pub struct Program {
     pub fmt_scopes: HashMap<usize, Vec<String>>, // by `x.fmt(f)` expression: the formatting traits in scope
     pub lengths: Vec<Expr>, // array lengths and const arguments, by index
     pub tests: Vec<TestDef>,
+    pub locates: bool, // the program asks where a panic came from
+    pub places: HashMap<usize, (usize, usize)>, // by expression, if so: line and column
     pub foreign: HashSet<String>, // the dependencies' types, traits and constants
 }
 
