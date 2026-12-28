@@ -2243,6 +2243,15 @@ impl Gen {
                 let s = self.move_out(e);
                 return self.as_expected(s, e);
             }
+        } else if let ExprKind::Path(p) = &e.kind {
+            // `Block::NONE`: a new one each time, too.
+            let shouts = p.segs.len() > 1 && p.segs[p.segs.len() - 1].starts_with(|c: char| c.is_uppercase());
+            if shouts && self.cx.calls.get(&e.id).is_none() && self.cx.ctor(&p.canon).is_none() {
+                let t = self.own_ty(e);
+                let s = self.coerced(e);
+                let whole = matches!(&t, Ty::Con(_, _)) && self.kind(&t) == Kind::InPlace && con_name(&t) != "str";
+                return if whole { self.copied(&s, &t) } else { s };
+            }
         }
         self.coerced(e)
     }
