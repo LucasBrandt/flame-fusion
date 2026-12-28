@@ -1,0 +1,32 @@
+1 true
+true
+true
+true
+2
+Some(2)
+true true
+true
+1 true
+true
+true
+1 2 true
+true
+true
+1 true
+true
+1 true
+RefCell { value: [1, 2, 2, 0, 0] }
+1true 2true 2true 0true 0true 
+[0, 1, 3]
+5 Err(6)
+a
+lazy
+7
+~a | b
+~b 
+5 true
+~m1 ; 1
+false true
+1
+true
+~m2 ~c 

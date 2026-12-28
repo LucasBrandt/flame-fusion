@@ -1,0 +1,2 @@
+use std::sync::*; use std::time::Duration;
+fn main() { let l = RwLock::new(1); { let _r = l.try_read().unwrap(); } println!("{}", l.try_write().is_ok()); let r = l.try_read().unwrap(); let n = *r; match l.try_write() { Ok(_) => println!("w"), Err(e) => println!("{e}") } drop(r); println!("{n}"); let c = Condvar::new(); let m = Mutex::new(5); fn t(l: &RwLock<i32>) -> i32 { let w = l.try_write().unwrap(); *w } println!("{}{}", t(&l), t(&l)); let _ = (c, m, Duration::ZERO); }

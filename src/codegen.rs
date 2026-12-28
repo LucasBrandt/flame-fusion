@@ -326,6 +326,8 @@ fn float_test(op: &str) -> &'static str {
 // What a program calls if it can tell how much room a Vec has.
 const GROWN: [&str; 8] =
     ["capacity", "as_slices", "as_mut_slices", "from_raw_parts", "into_raw_parts", "from_parts", "into_parts", "spare_capacity_mut"];
+// And what the templates of all that can tell are made of.
+const GROWS: [&str; 5] = ["Rust.capacity(", "Rust.raw_parts(", "Rust.list_from(", "Rust.string_from(", "Rust.spare("];
 
 impl Gen {
     // ---- whole-program facts ----
@@ -493,7 +495,7 @@ impl Gen {
         self.counts = ["unwrap_or_clone", "increment_strong_count", "decrement_strong_count", "from_raw", "downgrade", "strong_count", "try_unwrap", "make_mut", "get_mut", "into_inner"].iter().any(|w| words.contains(*w));
         self.asks_error = ["downcast_ref", "downcast_mut", "downcast", "is"].iter().any(|w| words.contains(*w));
         self.asks_size = words.contains("size_hint") || words.contains("capacity");
-        self.asks_capacity = hints || GROWN.iter().any(|w| words.contains(*w));
+        self.asks_capacity = hints || GROWN.iter().any(|w| words.contains(*w)) || self.cx.sigs.iter().any(|s| GROWS.iter().any(|w| s.rb.contains(*w)) && words.contains(&s.name));
         self.huge = huge || words.iter().any(|w| ["MAX", "MIN", "pow", "parse", "finish", "from_str", "from_str_radix", "to_bits", "reverse_bits", "swap_bytes"].contains(&w.as_str()) || w.starts_with("wrapping_") || w.starts_with("overflowing_") || w.starts_with("rotate_") || w.starts_with("from_ne_") || w.starts_with("from_le_") || w.starts_with("from_be_"));
         self.clones = words.contains("clone") || words.contains("cycle");
         self.catches = ["catch_unwind", "join", "lock"].iter().any(|w| words.contains(*w));
@@ -504,8 +506,10 @@ impl Gen {
         if self.any_drop {
             self.risky = find_risky(&bodies);
         }
-        let guards = ["peek_mut", "borrow", "borrow_mut", "try_borrow", "try_borrow_mut", "lock", "try_lock", "read", "write", "wait", "call_once", "call_once_force"];
-        self.tracks = self.any_drop || calls.values().any(|seen| guards.iter().any(|g| seen.contains(*g)));
+        // Whatever in std hands out a guard, and a Once, which is taken while it runs.
+        let mut guards: HashSet<&str> = ["call_once", "call_once_force"].into();
+        guards.extend(self.cx.sigs.iter().zip(&self.cx.defs).filter(|(s, d)| (!s.user || is_lib_line(d.line)) && show(&s.ret).contains("Guard")).map(|(s, _)| s.name.as_str()));
+        self.tracks = self.any_drop || calls.values().any(|seen| seen.iter().any(|m| guards.contains(m.as_str())));
         for b in BORROWS {
             self.loud.insert(b.to_string());
         }
@@ -1285,6 +1289,8 @@ impl Gen {
         let mut unique = 0;
         let mut loud = false;
         walk(e, &mut |x| match &x.kind {
+            // `Ref::clone(&x.borrow())` is about the guard itself.
+            ExprKind::Path(p) if p.segs.len() > 1 && ["Ref", "RefMut"].contains(&p.segs[p.segs.len() - 2].as_str()) => loud = true,
             ExprKind::Method(_, m, _, _) => {
                 let user = match self.cx.res.get(&x.id) {
                     Some(r) => self.cx.sigs[r.callee.sig].user,
