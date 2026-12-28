@@ -1130,7 +1130,13 @@ impl Parser {
             } else if self.kind() == T::Ident || self.is("(") || self.is("::") || self.is("<") {
                 let paren = self.eat("(");
                 self.for_lifetimes();
-                out.push(self.ty_or_trait());
+                match self.ty_or_trait() {
+                    Ty::Con(n, mut args) if n == "once" => {
+                        out.push(args.remove(0));
+                        out.push(con("FnOnce"));
+                    }
+                    t => out.push(t),
+                }
                 if paren {
                     self.expect(")");
                 }
@@ -1537,7 +1543,9 @@ impl Parser {
                     return con(&name);
                 }
             }
-            return self.object(bounds, marked);
+            let once = bounds.contains(&con("FnOnce"));
+            let t = self.object(bounds, marked);
+            return if once { con1("once", t) } else { t };
         }
         let extern_fn = self.is("extern") || (self.is("unsafe") && (self.is_at(1, "fn") || self.is_at(1, "extern")));
         if extern_fn {
@@ -1597,7 +1605,7 @@ impl Parser {
         if self.is("(") && ["Fn", "FnMut", "FnOnce"].contains(&name.as_str()) {
             let t = self.fn_ty();
             self.saw_fn = name;
-            return t;
+            return if self.saw_fn == "FnOnce" { con1("once", t) } else { t };
         }
         if self.is("(") && ["AsyncFn", "AsyncFnMut", "AsyncFnOnce"].contains(&name.as_str()) {
             return match self.fn_ty() {

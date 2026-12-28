@@ -5004,6 +5004,12 @@ module Rust
     # moved(x, x = nil): the old value of x, with x cleared.
     def moved(x, _) = x
 
+    def call_once(f, *args)
+      f.(*args)
+    ensure
+      drop(f)
+    end
+
     def forget(_) = nil
     def map_pin(x) = yield(x)
     def set_pinned(place, x) = (drop(deref(place)); assign(place, x); nil)

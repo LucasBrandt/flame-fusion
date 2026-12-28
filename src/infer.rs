@@ -134,6 +134,7 @@ pub struct Cx {
     pub aliases: HashMap<String, AliasDef>,
     pub consts: HashMap<String, Ty>,
     pub const_vals: HashMap<String, Expr>,
+    pub once: HashSet<usize>, // calls that use up the closure
     pub editions: HashMap<usize, usize>,
     pub closure_rets: HashMap<usize, Ty>,
     pub const_fns: HashMap<String, Rc<FnDef>>, // for the lengths of arrays
@@ -194,7 +195,7 @@ pub fn is_float(name: &str) -> bool {
 fn unmark(t: &Ty) -> Option<Ty> {
     match t {
         Ty::Con(n, args) if (n == "Pin" || n == "also") && !args.is_empty() => Some(args[0].clone()),
-        Ty::Con(n, args) if n == "Box" || n == "dynfn" || n == "fnitem" || n == "closure" => Some(args[0].clone()),
+        Ty::Con(n, args) if n == "Box" || n == "dynfn" || n == "fnitem" || n == "closure" || n == "once" => Some(args[0].clone()),
         Ty::Con(n, args) if n == "Arc" => Some(con1("Rc", args[0].clone())),
         Ty::Con(n, args) if n == "ArcWeak" => Some(con1("Weak", args[0].clone())),
         _ => None,
@@ -213,14 +214,14 @@ pub fn unnamed(t: &Ty) -> Ty {
 }
 
 fn is_marked(t: &Ty) -> bool {
-    matches!(t, Ty::Con(n, args) if ["Box", "dynfn", "fnitem", "closure", "Arc", "ArcWeak"].contains(&n.as_str()) || (n == "Pin" || n == "also") && !args.is_empty())
+    matches!(t, Ty::Con(n, args) if ["Box", "dynfn", "fnitem", "closure", "once", "Arc", "ArcWeak"].contains(&n.as_str()) || (n == "Pin" || n == "also") && !args.is_empty())
 }
 
 // Asked for all the time: these look first, and copy only what they return.
 pub fn peel(t: &Ty) -> Ty {
     match t {
         Ty::Con(n, args) => match n.as_str() {
-            "Box" | "dynfn" | "fnitem" | "closure" | "also" => peel(&args[0]),
+            "Box" | "dynfn" | "fnitem" | "closure" | "once" | "also" => peel(&args[0]),
             "Pin" if !args.is_empty() => peel(&args[0]),
             "Arc" => con1("Rc", args[0].clone()),
             "ArcWeak" => con1("Weak", args[0].clone()),
@@ -236,7 +237,7 @@ pub fn peel(t: &Ty) -> Ty {
 fn name_in(t: &Ty) -> &str {
     match t {
         Ty::Con(n, args) => match n.as_str() {
-            "Box" | "dynfn" | "fnitem" | "closure" | "also" => name_in(&args[0]),
+            "Box" | "dynfn" | "fnitem" | "closure" | "once" | "also" => name_in(&args[0]),
             "Pin" if !args.is_empty() => name_in(&args[0]),
             "Arc" => "Rc",
             "ArcWeak" => "Weak",
@@ -352,7 +353,7 @@ pub fn is_con(t: &Ty, name: &str) -> bool {
 fn name_in_con(t: &Ty, name: &str) -> bool {
     match t {
         Ty::Con(n, args) => match n.as_str() {
-            "Box" | "dynfn" | "fnitem" | "closure" | "also" => is_con(&args[0], name),
+            "Box" | "dynfn" | "fnitem" | "closure" | "once" | "also" => is_con(&args[0], name),
             "Pin" if !args.is_empty() => is_con(&args[0], name),
             "Arc" => name == "Rc",
             "ArcWeak" => name == "Weak",
@@ -460,7 +461,7 @@ pub fn op_trait(method: &str) -> &str {
 pub fn strip(t: &Ty) -> Ty {
     match t {
         Ty::Con(n, args) => match n.as_str() {
-            "Box" | "dynfn" | "fnitem" | "closure" | "also" => strip(&args[0]),
+            "Box" | "dynfn" | "fnitem" | "closure" | "once" | "also" => strip(&args[0]),
             "Pin" if !args.is_empty() => strip(&args[0]),
             "Arc" => con1("Rc", args[0].clone()),
             "ArcWeak" => con1("Weak", args[0].clone()),
@@ -1461,7 +1462,7 @@ impl Cx {
         let t = self.root(t);
         match t {
             Ty::Con(n, args) => match n.as_str() {
-                "Box" | "dynfn" | "fnitem" | "closure" | "also" => self.shallow(&args[0]),
+                "Box" | "dynfn" | "fnitem" | "closure" | "once" | "also" => self.shallow(&args[0]),
                 "Pin" if !args.is_empty() => self.shallow(&args[0]),
                 "Arc" => con1("Rc", args[0].clone()),
                 "ArcWeak" => con1("Weak", args[0].clone()),
@@ -1475,7 +1476,7 @@ impl Cx {
     pub fn own(&self, t: &Ty) -> Ty {
         let t = self.root(t);
         match t {
-            Ty::Con(n, args) if ["dynfn", "fnitem", "closure", "also"].contains(&n.as_str()) || n == "Pin" && !args.is_empty() => self.own(&args[0]),
+            Ty::Con(n, args) if ["dynfn", "fnitem", "closure", "once", "also"].contains(&n.as_str()) || n == "Pin" && !args.is_empty() => self.own(&args[0]),
             _ => t.clone(),
         }
     }
@@ -2285,6 +2286,18 @@ impl Cx {
         }
     }
 
+    // Whether calling something of this type uses it up.
+    pub fn is_once(&self, t: &Ty) -> bool {
+        if let Some(tag) = self.tag_of(t) {
+            return self.promises(&strip_tag(&tag)).iter().any(|b| is_mark(b, "FnOnce"));
+        }
+        match self.raw(t) {
+            Ty::Con(n, _) if n == "once" => true,
+            Ty::Con(n, args) if n == "Box" || n == "dynfn" => self.is_once(&args[0]),
+            _ => false,
+        }
+    }
+
     pub fn edition(&self, id: usize) -> usize {
         self.editions.get(&id).copied().unwrap_or(2021)
     }
@@ -2786,6 +2799,7 @@ impl Cx {
         self.res = HashMap::new();
         self.calls = HashMap::new();
         self.chains = HashMap::new();
+        self.once = HashSet::new();
         self.const_res = HashMap::new();
         self.mut_inner = HashMap::new();
         self.ref_binds = HashMap::new();
@@ -3536,6 +3550,9 @@ impl Cx {
             ExprKind::Call(f, args) => {
                 self.want = want;
                 let t = self.call(f, args);
+                if self.is_once(&self.types[f.id].clone()) {
+                    self.once.insert(e.id);
+                }
                 self.want = None;
                 t
             }

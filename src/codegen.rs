@@ -5268,6 +5268,12 @@ impl Gen {
                 }
             }
         }
+        if self.any_drop && self.cx.once.contains(&e.id) {
+            // This uses the closure up, and what it owns goes with it.
+            let mut vals = vec![self.val(f)];
+            vals.extend(self.vals(args));
+            return format!("Rust.call_once({})", vals.join(", "));
+        }
         let s = self.hold(f);
         let s = match self.cx.chains.get(&f.id).cloned() {
             Some(chain) => self.follow(s, &chain),
