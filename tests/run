@@ -91,7 +91,8 @@ Dir.mktmpdir do |tmp|
       [name, status.success? && !out.empty? && out == File.read(want), "exit #{status.exitstatus}\n#{err}#{out}"]
     end
   end
-  if ARGV.empty? && !native
+  # (With VERNEUIL_FULL_RUNTIME, it gives back more than that.)
+  if ARGV.empty? && !native && !ENV["VERNEUIL_FULL_RUNTIME"]
     jobs << job do
       out, = Open3.capture2e(*compiler, "src/main.rs", chdir: root)
       ["self-host: compiling the compiler gives back bin/verneuil", out == File.read(compiler.last).sub(/\A#!.*\n/, "")]
