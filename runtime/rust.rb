@@ -4552,7 +4552,12 @@ module Rust
       f
     end
 
-    def on(cell) = yield(cell.v, cell)
+    # A method that takes its receiver's cell. What is in the cell may be a reference itself.
+    def on(cell)
+      x = cell.v
+      x = x.v while x.is_a?(Cellular) && !x.is_a?(Cell)
+      yield(x, cell)
+    end
 
     # Runs a value's Drop impl, then its fields', the way rustc's drop glue does.
     def drop(x)

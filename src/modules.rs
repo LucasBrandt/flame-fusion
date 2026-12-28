@@ -1,6 +1,7 @@
 // Which item does a path mean? Learns from the token stream, before parsing, what every module
 // declares and imports. Items keep their own name unless two of them clash; a dependency's items
 // always carry its crate's name.
+use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
 use crate::codegen::float_const;
@@ -23,6 +24,7 @@ pub struct Module {
     pub krate: usize,
     pub path: String,
     pub items: HashMap<String, String>,
+    pub vals: HashMap<String, String>, // values whose name a type here has too
     pub uses: HashMap<String, Import>,
     pub globs: Vec<Import>,
     pub children: HashMap<String, usize>,
@@ -45,6 +47,7 @@ pub struct Modules {
     pub crates: Vec<Crate>,
     pub krate: usize, // the one being read
     pub main: usize,  // the program itself
+    want_value: Cell<bool>, // the path being resolved is in an expression or a pattern
 }
 
 // What a path led to.
@@ -203,10 +206,20 @@ impl Modules {
         c
     }
 
-    pub fn define(&mut self, m: usize, name: &str) -> String {
+    // Types and values live apart: `struct LAZY` and `static LAZY` can share a module.
+    pub fn define(&mut self, m: usize, name: &str, value: bool) -> String {
         let name = plain(name);
-        if let Some(c) = self.list[m].items.get(name) {
+        if let (Some(c), true) = (self.list[m].vals.get(name), value) {
             return c.clone();
+        }
+        if let Some(c) = self.list[m].items.get(name).cloned() {
+            let other = if value { self.types.contains(&c) || self.traits.contains(&c) } else { self.values.contains(&c) };
+            if !other {
+                return c;
+            }
+            if !value {
+                self.list[m].vals.insert(name.to_string(), c);
+            }
         }
         let mut canon = if self.krate == self.main { name.to_string() } else { format!("{}::{}", self.crates[self.krate].name, name) };
         let path = &self.list[m].path;
@@ -232,7 +245,9 @@ impl Modules {
             n += 1;
         }
         self.taken.insert(canon.clone());
-        self.list[m].items.insert(name.to_string(), canon.clone());
+        let clash = value && self.list[m].items.contains_key(name);
+        let map = if clash { &mut self.list[m].vals } else { &mut self.list[m].items };
+        map.insert(name.to_string(), canon.clone());
         let place = &self.list[m].path;
         let first = if self.krate == self.main { self.crates[self.krate].name.as_str() } else { "" };
         let home = [first, place.as_str(), name].iter().filter(|s| !s.is_empty()).map(|s| s.to_string()).collect::<Vec<_>>().join("::");
@@ -300,15 +315,16 @@ impl Modules {
                 if name == "_" {
                     return;
                 }
-                let canon = self.define(m, &name);
+                let value = ["fn", "const", "static"].contains(&it.kind.as_str());
+                let canon = self.define(m, &name, value);
                 self.list[m].vis.insert(name, vis);
-                if ["fn", "const", "static"].contains(&it.kind.as_str()) {
+                if value {
                     self.values.insert(canon.clone());
                 }
                 if it.kind == "trait" {
                     self.traits.insert(canon.clone());
                 }
-                if ["struct", "enum", "union"].contains(&it.kind.as_str()) {
+                if ["struct", "enum", "union", "type"].contains(&it.kind.as_str()) {
                     self.types.insert(canon.clone());
                 }
                 if it.kind == "enum" {
@@ -462,6 +478,13 @@ impl Modules {
         }
     }
 
+    pub fn resolve_value(&self, m: usize, segs: &Vec<String>) -> Vec<String> {
+        self.want_value.set(true);
+        let out = self.resolve(m, segs);
+        self.want_value.set(false);
+        out
+    }
+
     pub fn is_type(&self, name: &str) -> bool {
         self.types.contains(name)
     }
@@ -591,6 +614,9 @@ impl Modules {
             if let Some(c) = module.children.get(name) {
                 return if segs.len() == 1 { Some(Found::Module(*c)) } else { self.find(*c, &segs[1..], as_mod, seen) };
             }
+        }
+        if let (Some(c), 1, true) = (module.vals.get(name), segs.len(), self.want_value.get() && !as_mod) {
+            return Some(Found::Item(vec![c.clone()]));
         }
         // A function can share its name with a crate or module, but nothing is inside it.
         let inside = segs.len() > 1;

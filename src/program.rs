@@ -833,6 +833,18 @@ impl Gen {
                         }
                     }
                 }
+                // Versions of a generic type that still do not agree on what a name means.
+                if user && !self.split.contains(&home) {
+                    let mut seen: HashMap<&str, usize> = HashMap::new();
+                    let clash = family.iter().any(|i| {
+                        let first = *seen.entry(self.instances[*i].name.as_str()).or_insert(*i);
+                        texts[first] != texts[*i]
+                    });
+                    if clash {
+                        self.split.insert(home.clone());
+                        changed = true;
+                    }
+                }
             }
             if !changed {
                 return;

@@ -3292,12 +3292,12 @@ impl Cx {
         let t = self.infer(a);
         let u = self.infer(b);
         let s = strip(&self.shallow(&t));
-        let ids = self.operator(&s, op_method(op));
-        // Numbers know what to do with numbers; an impl is for the rest.
-        let other = strip(&self.shallow(&u));
-        let number = |t: &Ty| is_int(&con_name(t)) || is_float(&con_name(t));
-        let plain = number(&s) && (number(&other) || matches!(&other, Ty::Var(_)));
-        if !ids.is_empty() && !plain {
+        let mut ids = self.operator(&s, op_method(op));
+        if !is_user_side(self, &s) {
+            // `u32 /= Wrapper` may exist; `u32 /= 10` is still the usual thing.
+            ids.retain(|i| self.matches(&strip(&self.sigs[*i].params[0]), &strip(&self.shallow(&u)), &mut HashMap::new()));
+        }
+        if !ids.is_empty() {
             let id = self.pick(&s, &ids, &vec![u.clone()]);
             let i = self.inst(id, Some(s), &Vec::new());
             self.unify(&i.params[0], &u);

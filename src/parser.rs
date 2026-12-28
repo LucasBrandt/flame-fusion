@@ -154,8 +154,18 @@ pub fn parse_crates(crates: Vec<Crate>, std: &Parser, bridge: Bridge) -> Parser 
         p.parse_crate(k, toks);
     }
     p.mods.krate = main;
-    // `impl Alias<T> { .. }` is about the type behind the alias.
     let aliases: HashMap<String, AliasDef> = p.prog.aliases.iter().map(|a| (a.name.clone(), a.clone())).collect();
+    for (k, link) in std::mem::take(&mut p.prog.externs) {
+        let f = &mut p.prog.fns[k];
+        let kinds: Vec<String> = f.params.iter().map(|x| format!(":{}", ffi_name(x.ty.as_ref().unwrap(), &aliases))).collect();
+        let slots: Vec<String> = (1..=kinds.len()).map(|i| format!("${}", i)).collect();
+        let ret = if f.ret == unit() { "void".to_string() } else { ffi_name(&f.ret, &aliases) };
+        f.rb = format!("Rust.ffi(\"{}\", [{}], :{}).call({})", link, kinds.join(", "), ret, slots.join(", "));
+        if p.low && ret == "ptr" {
+            f.rb.push_str(".cast($Lr)");
+        }
+    }
+    // `impl Alias<T> { .. }` is about the type behind the alias.
     for im in p.prog.impls.iter_mut() {
         while let Ty::Con(name, args) = &im.self_ty {
             let a = match aliases.get(name) {
@@ -497,17 +507,33 @@ impl Parser {
         self.mods.resolve(self.cur, segs)
     }
 
+    fn canon_value(&self, segs: &Vec<String>) -> Vec<String> {
+        if segs[0] == "Self" || self.dry {
+            return segs.clone();
+        }
+        self.mods.resolve_value(self.cur, segs)
+    }
+
     fn in_dependency(&self) -> bool {
         self.mods.krate != self.mods.main
     }
 
     fn define(&mut self, name: &str) -> String {
+        self.define_as(name, false)
+    }
+
+    // Functions, constants and statics: a type of the same name is something else.
+    fn define_value(&mut self, name: &str) -> String {
+        self.define_as(name, true)
+    }
+
+    fn define_as(&mut self, name: &str, value: bool) -> String {
         if name == "_" {
             // `const _: () = ...;`, as many as you like.
             self.next_id += 1;
             return format!("_{}", self.next_id);
         }
-        let canon = self.mods.define(self.cur, name);
+        let canon = self.mods.define(self.cur, name, value);
         if self.in_dependency() {
             self.prog.foreign.insert(canon.clone());
         }
@@ -515,7 +541,7 @@ impl Parser {
     }
 
     fn path_of(&self, segs: Vec<String>, name: String) -> Path {
-        let canon = self.canon(&segs);
+        let canon = self.canon_value(&segs);
         let mut segs = segs;
         if segs.len() == 1 {
             segs[0] = name;
@@ -663,7 +689,7 @@ impl Parser {
                 if self.is("static") {
                     // Nothing in Ruby can reach it, which only matters if the program tries.
                     let mut c = self.const_def();
-                    c.name = self.define(&c.name);
+                    c.name = self.define_value(&c.name);
                     c.value = Some(self.mk(c.line, ExprKind::Macro("?extern static".to_string(), Vec::new())));
                     self.prog.consts.push(c);
                     continue;
@@ -673,21 +699,13 @@ impl Parser {
                 let mut f = self.fn_def(false);
                 if self.variadic {
                     f.rb = "?a C function with `...`".to_string();
-                    f.name = self.define(&f.name);
+                    f.name = self.define_value(&f.name);
                     self.prog.fns.push(f);
                     continue;
                 }
-                let kinds: Vec<String> = f.params.iter().map(|p| format!(":{}", ffi_name(p.ty.as_ref().unwrap()))).collect();
-                let slots: Vec<String> = (1..=kinds.len()).map(|i| format!("${}", i)).collect();
-                let ret = if f.ret == unit() { "void".to_string() } else { ffi_name(&f.ret) };
-                f.rb = format!("Rust.ffi(\"{}\", [{}], :{}).call({})", f.name, kinds.join(", "), ret, slots.join(", "));
-                if self.low && ret == "ptr" {
-                    f.rb.push_str(".cast($Lr)");
-                }
-                if let Some(n) = c_name {
-                    f.rb = f.rb.replacen(&f.name, &n, 1);
-                }
-                f.name = self.define(&f.name);
+                let link = c_name.unwrap_or(f.name.clone());
+                self.prog.externs.push((self.prog.fns.len(), link));
+                f.name = self.define_value(&f.name);
                 self.prog.fns.push(f);
             }
             return;
@@ -697,7 +715,7 @@ impl Parser {
             f.rb = rb;
             f.tracked = attrs.has("track_caller");
             let plain = f.name.clone();
-            f.name = self.define(&f.name);
+            f.name = self.define_value(&f.name);
             if attrs.has("test") {
                 let path = &self.mods.list[self.cur].path;
                 self.prog.tests.push(TestDef {
@@ -756,7 +774,7 @@ impl Parser {
             if c.name == "_" && self.in_dependency() {
                 return; // an assertion that only ever mattered to rustc
             }
-            c.name = self.define(&c.name);
+            c.name = self.define_value(&c.name);
             self.prog.consts.push(c);
         } else if self.eat("type") {
             let name = self.ident();
@@ -799,7 +817,7 @@ impl Parser {
                     self.attrs();
                     self.visibility();
                     let mut c = self.const_def();
-                    c.name = self.define(&c.name);
+                    c.name = self.define_value(&c.name);
                     c.ty = con1("LocalKey", c.ty);
                     self.prog.consts.push(c);
                 }
@@ -1578,7 +1596,7 @@ impl Parser {
             let s = self.ident();
             segs.push(s);
         }
-        let canon = self.canon(&segs);
+        let canon = self.canon_value(&segs);
         if self.eat("(") {
             let items = self.pat_list(")");
             return self.mkpat(line, PatKind::TupleStruct(canon, items));
@@ -2392,6 +2410,7 @@ impl Parser {
             let segs = vec!["<>".to_string(), name];
             return self.mk(line, ExprKind::Path(Path { segs: segs.clone(), canon: segs, gens, owner_gens: Vec::new(), owner: Some(Ty::Proj(Box::new(base), of, None)) }));
         }
+        let written = segs.clone();
         let mut path = self.path_of(segs, local);
         if path.canon.len() > 1 {
             // Std's own traits by name: `Add::add(a, b)` is `a + b`, `From::from(x)` is `x.into()`.
@@ -2412,6 +2431,7 @@ impl Parser {
         // `string { len: 3 }`: a lowercase name can be a struct too.
         let fields = self.is("{") && ((self.kind_at(1) == T::Ident && (self.is_at(2, ":") || self.is_at(2, ","))) || (self.is_at(1, "}") && path.canon.len() == 1 && self.mods.is_type(&path.canon[0])));
         if self.is("{") && !self.no_struct && (upper || fields) {
+            path.canon = self.canon(&written); // a type here, whatever constant shares its name
             self.pos += 1;
             let mut fields = Vec::new();
             let mut base = None;
@@ -2910,7 +2930,7 @@ impl Parser {
     }
 }
 
-fn ffi_name(t: &Ty) -> String {
+fn ffi_name(t: &Ty, aliases: &HashMap<String, AliasDef>) -> String {
     match t {
         Ty::Con(n, args) => match n.as_str() {
             "c_int" => "i32".to_string(),
@@ -2921,14 +2941,17 @@ fn ffi_name(t: &Ty) -> String {
             "c_char" => "i8".to_string(),
             "*ptr" => "ptr".to_string(),
             "Option" => match &args[0] {
-                Ty::Fn(_, _) => ffi_name(&args[0]),
+                Ty::Fn(_, _) => ffi_name(&args[0], aliases),
                 _ => "ptr".to_string(),
             },
-            _ => n.clone(),
+            _ => match aliases.get(n) {
+                Some(a) => ffi_name(&a.ty, aliases),
+                None => n.clone(),
+            },
         },
         Ty::Fn(params, ret) => {
-            let names: Vec<String> = params.iter().map(|p| ffi_name(p)).collect();
-            format!("\"fn {} {}\"", names.join(" "), if **ret == unit() { "void".to_string() } else { ffi_name(ret) })
+            let names: Vec<String> = params.iter().map(|p| ffi_name(p, aliases)).collect();
+            format!("\"fn {} {}\"", names.join(" "), if **ret == unit() { "void".to_string() } else { ffi_name(ret, aliases) })
         }
         _ => "ptr".to_string(),
     }

@@ -279,6 +279,7 @@ pub struct Program {
     pub fmt_scopes: HashMap<usize, Vec<String>>, // by `x.fmt(f)` expression: the formatting traits in scope
     pub lengths: Vec<Expr>, // array lengths and const arguments, by index
     pub closure_rets: HashMap<usize, Ty>, // `|x| -> T { .. }`, by the body
+    pub externs: Vec<(usize, String)>, // C functions: which of `fns`, and what the linker calls it
     pub tests: Vec<TestDef>,
     pub locates: bool, // the program asks where a panic came from
     pub places: HashMap<usize, (usize, usize)>, // by expression, if so: line and column
