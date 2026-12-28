@@ -3657,7 +3657,7 @@ impl Cx {
                 }
                 v
             }
-            ExprKind::Async(b) => {
+            ExprKind::Async(b, _) => {
                 let v = self.fresh();
                 self.rets.push(v.clone());
                 let loops = std::mem::take(&mut self.loops);

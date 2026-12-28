@@ -94,6 +94,9 @@ fn compile(std: &mut parser::Parser, user: &parser::Parser, unchecked: bool, kee
             if gen.stateful && gen.clones_code {
                 gen.wants_placed.insert("closures".to_string());
             }
+            if gen.any_drop && gen.reused {
+                gen.wants_placed.insert("copied closures".to_string());
+            }
         }
         Err(why) => {
             if let Some(Missing(name)) = why.downcast_ref::<Missing>() {

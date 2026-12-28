@@ -2412,19 +2412,19 @@ impl Parser {
         }
         if self.is("async") {
             self.pos += 1;
-            self.eat("move");
+            let is_move = self.eat("move");
             if self.is("|") || self.is("||") {
-                let mut c = self.closure(line, true);
+                let mut c = self.closure(line, is_move);
                 if let ExprKind::Closure(ps, body, m) = &c.kind {
                     let inner = Block { stmts: Vec::new(), tail: Some(body.clone()) };
-                    let fut = self.mk(line, ExprKind::Async(inner));
+                    let fut = self.mk(line, ExprKind::Async(inner, Takes::Params));
                     c.kind = ExprKind::Closure(ps.clone(), boxed(fut), *m);
                 }
                 return c;
             }
             self.closures += 1;
             let b = self.block();
-            return self.mk(line, ExprKind::Async(b));
+            return self.mk(line, ExprKind::Async(b, if is_move { Takes::All } else { Takes::UsedUp }));
         }
         if self.is("{") && !label.is_empty() {
             let b = self.block();

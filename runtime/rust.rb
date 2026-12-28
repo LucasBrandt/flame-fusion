@@ -4646,7 +4646,7 @@ module Rust
       raise Panic, "`async fn` resumed after completion" if @done
       @fiber ||= Fiber.new do |first|
         Fiber[:rust_cx] = first
-        [@body.call]
+        [@body.call].tap { finish }
       end
       raise Panic, "`async fn` resumed after panicking" unless @fiber.alive?
       r = @fiber.resume(cx)
@@ -4658,7 +4658,15 @@ module Rust
     # Dropping a half-finished future unwinds it, running its drops.
     def release
       @fiber.kill if @fiber&.alive? && !@done
-      Rust.drop(@body) unless @fiber
+      finish
+    end
+
+    # What it captured goes when it is through, or when nobody will ask again.
+    def finish
+      cleanup, @cleanup = @cleanup, nil
+      cleanup&.call
+      body, @body = @body, nil
+      Rust.drop(body) if body
       nil
     end
   end
@@ -5166,10 +5174,14 @@ module Rust
     def closure(*own, &make)
       f, now = make.(*own)
       f.define_singleton_method(:deep_dup) { Rust.closure(*now.call, &make) }
-      # A closure is Copy if everything in it is.
-      f.singleton_class.alias_method(:copy, :deep_dup) if own.all? { |x| x.frozen? }
       f
     end
+
+    # A closure is Copy if everything in it is.
+    def copy_closure(*own, &) = closure(*own, &).tap { |f| f.singleton_class.alias_method(:copy, :deep_dup) }
+
+    # A closure that is given away: whoever had it still does if it is Copy. If it owns something it is not.
+    def handed(f) = f.instance_variable_get(:@cleanup) ? (yield; f) : (f.respond_to?(:copy) ? f.copy : f)
 
     # Ties cleanup to a closure: it runs when the closure itself is dropped.
     def owning(f, &cleanup)

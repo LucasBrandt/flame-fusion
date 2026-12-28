@@ -78,7 +78,7 @@ pub enum ExprKind {
     Continue(String),
     Return(Option<Box<Expr>>),
     Closure(Vec<ParamDef>, Box<Expr>, bool),
-    Async(Block),
+    Async(Block, Takes),
     Await(Box<Expr>),
     Labeled(String, Block),
     Tuple(Vec<Expr>),
@@ -87,6 +87,14 @@ pub enum ExprKind {
     Struct(Path, Vec<FieldInit>, Option<Box<Expr>>),
     Format(Vec<Piece>),
     Macro(String, Vec<Expr>),
+}
+
+// What of the variables it mentions an `async` block makes its own.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Takes {
+    UsedUp, // no `move`
+    Params, // the body of an async closure: the closure has the rest
+    All,
 }
 
 #[derive(Clone, Debug)]
@@ -428,7 +436,7 @@ pub fn walk(e: &Expr, f: &mut dyn FnMut(&Expr)) {
                 walk(&a.body, f);
             }
         }
-        ExprKind::Block(b) | ExprKind::Async(b) | ExprKind::Labeled(_, b) | ExprKind::Loop(_, b) => walk_block(b, f),
+        ExprKind::Block(b) | ExprKind::Async(b, _) | ExprKind::Labeled(_, b) | ExprKind::Loop(_, b) => walk_block(b, f),
         ExprKind::While(_, c, b) | ExprKind::For(_, _, c, b) => {
             walk(c, f);
             walk_block(b, f);

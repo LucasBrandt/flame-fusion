@@ -1,0 +1,3 @@
+fn ap(f: impl Fn(i32) -> i32) -> i32 { f(1) }
+struct D(i32); impl Drop for D { fn drop(&mut self) { println!("~{}", self.0); } }
+fn main() { let k = 5; let f = |x| x + k; println!("{} {}", ap(f), ap(f)); let g = f; println!("{} {}", g(1), f(2)); let d = D(1); let h = |x| x + d.0; println!("{} {}", ap(h), ap(h)); let j = h; println!("{}", j(1) + h(1)); let mut w = 0; let mut a = move || { w += 1; w }; let mut b = a; a(); a(); println!("{} {}", a(), b()); let v = vec![1, 2]; let c = |i: usize| v[i]; let e = c; println!("{} {}", c(0), e(1)); fn call(f: fn(i32) -> i32) -> i32 { f(2) } println!("{}", call(|x| x * 2)); let arr = [a, a]; for mut q in arr { println!("{}", q()); } }

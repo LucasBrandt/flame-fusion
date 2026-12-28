@@ -1,0 +1,30 @@
+("n1", 5) ("b", [0, 0, 0]) ("b", ["", "", ""])
+ok 6
+ok 8
+parse: invalid digit found in string | P(ParseIntError { kind: InvalidDigit }) |    36 Some("invalid digit found in string")
+neg -0003 | Neg(-3) |     9 None
+parse: cannot parse integer from empty string | P(ParseIntError { kind: Empty }) |    45 Some("cannot parse integer from empty string")
+io | Io |     2 None
+plain | "plain" |     5 None
+    io|io    |  io  |
+(7, Some(5)) 6
+[[1, 4], [2, 5], [3, 6]] 6
+Id(1, PhantomData<alloc::string::String>) true
+Ok(Rgb(255, 0, 16)) Err("no #") Err("len 2") Err("invalid digit found in string")
+Ok(Rgb(7, 7, 7)) Err(())
+[ww] 2
+[[w]] 1
+8 ['a', 'a', 'a', 'a']
+Some(1.5) None Some("c")
+Some(1000000000)
+[2, 4, 8, 16, 32]
+[3, 2, 1]
+Err(ParseIntError { kind: InvalidDigit })
+None
+[2, 4, 6][1, 3, 5, 7]
+15
+0
+Err("neg +0004")
+1+2+3
+"traits_and_errors::Id<alloc::vec::Vec<&str>>"
+[3, 4]
