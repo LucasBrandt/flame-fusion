@@ -1,0 +1,8 @@
+trait Conv<T> { fn conv(self) -> T; fn make(x: T) -> Self; } impl Conv<i32> for u8 { fn conv(self) -> i32 { self as i32 + 1 } fn make(x: i32) -> u8 { x as u8 } } impl Conv<String> for u8 { fn conv(self) -> String { format!("<{}>", self) } fn make(x: String) -> u8 { x.len() as u8 } }
+trait AsP<T: 'static + Copy>: 'static + Copy { fn as_(self) -> T; } macro_rules! asp { ($t:ty => $($u:ty),*) => { $(impl AsP<$u> for $t { fn as_(self) -> $u { self as $u } })* }; } asp!(i16 => u8, i32, f32, f64); asp!(f64 => f32, u8, i64); asp!(u8 => u8, char, i16);
+fn t(n: i32) -> i32 { n * 2 } struct S { a: String, b: i32 }
+fn gen<T: AsP<f64> + AsP<u8>>(x: T) -> (f64, u8) { (x.as_(), x.as_()) } fn hold<U: 'static + Copy, T: AsP<U>>(t: T) -> U { t.as_() }
+fn main() {
+    let a: String = 5u8.conv(); let b: i32 = 5u8.conv(); println!("{} {}", a, b); println!("{}", t(7u8.conv())); let s = S { a: 1u8.conv(), b: 2u8.conv() }; println!("{} {}", s.a, s.b);
+    let x: u8 = (768i16).as_(); let y: f32 = (1.625f64).as_(); let z: f32 = 768i16.as_(); println!("{} {} {}", x, y, z); println!("{:?}", gen(300i16)); println!("{} {}", hold::<f32, _>(3i16), hold::<char, u8>(97)); let v: Vec<String> = vec![1u8, 2].into_iter().map(|n| n.conv()).collect(); println!("{:?}", v); let w: Vec<i32> = vec![1u8].into_iter().map(Conv::conv).collect(); println!("{:?} {} {}", w, <u8 as Conv<i32>>::make(300), u8::make("abc".to_string())); let mut q = String::new(); q.push_str(&Conv::<String>::conv(3u8)); println!("{}", q); fn r() -> i32 { 4u8.conv() } println!("{}", r()); let m = match x { 0 => 1u8.conv(), _ => 5 }; println!("{}", m);
+}

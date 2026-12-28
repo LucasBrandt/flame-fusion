@@ -2367,6 +2367,31 @@ impl Cx {
         }
     }
 
+    // `let n: u8 = x.as_()`, with `impl As<u8>` and `impl As<f32>`: only the result will tell which. Then
+    // the call goes to the trait's declaration, and `close` finds the impl.
+    fn undecided(&mut self, res: &Res, args: &Vec<Expr>) -> Option<usize> {
+        let s = self.sigs[res.callee.sig].clone();
+        if s.in_trait || !s.user || !self.own_trait(&s.trait_name) || self.traits.get(&s.trait_name).map(|t| t.generics.is_empty()).unwrap_or(true) {
+            return None;
+        }
+        let mut ids: Vec<usize> = self.lookup_all(&res.recv, &s.name).into_iter().filter(|i| self.sigs[*i].trait_name == s.trait_name && !self.sigs[*i].in_trait).collect();
+        if let (Some(_), Some(tag)) = (&res.bound, res.chain.last().and_then(|t| self.tag_of(t))) {
+            // `T: As<u8> + As<f32>`
+            let told = self.promises(&strip_tag(&tag)).iter().filter(|b| con_name(b) == s.trait_name).count();
+            if told < 2 {
+                return None;
+            }
+        }
+        if ids.len() > 1 && !args.is_empty() {
+            let t = self.infer(&args[0]);
+            ids.retain(|i| self.matches(&self.sigs[*i].params[0], &t, &mut HashMap::new()));
+        }
+        if ids.len() < 2 {
+            return None;
+        }
+        self.in_trait(&s.trait_name, &s.name).into_iter().find(|i| self.sigs[*i].in_trait)
+    }
+
     // Whether calling something of this type uses it up.
     pub fn is_once(&self, t: &Ty) -> bool {
         if let Some(tag) = self.tag_of(t) {
@@ -4918,6 +4943,10 @@ impl Cx {
                 let t = self.infer(&args[0]);
                 res.callee.sig = self.pick(&res.recv, &ids, &vec![t], e.line);
             }
+        }
+        if let Some(decl) = self.undecided(&res, args) {
+            res.callee.sig = decl;
+            res.bound = None;
         }
         let mut i = self.inst(res.callee.sig, Some(res.recv.clone()), gens);
         if let (Some(b), Some(tag)) = (&res.bound, res.chain.last().and_then(|t| self.tag_of(t))) {
