@@ -3045,8 +3045,20 @@ impl Gen {
             return self.val(inner);
         }
         match to {
-            Ty::RefMut(_) => {
+            Ty::RefMut(t) => {
                 // To a raw pointer. `&x as *const T` still has to point at x itself.
+                if let Ty::Ref(x) | Ty::RefMut(x) = self.own_ty(inner) {
+                    if let Some(field) = self.wraps(&x, t) {
+                        let class = self.class_ref(t);
+                        let s = if let ExprKind::Ref(_, x) = &inner.kind { self.mutref(x) } else { self.expr(inner) };
+                        let named = !field.starts_with('_');
+                        return if named { format!("{}[{}: {}]", class, field, s) } else { format!("{}[{}]", class, s) };
+                    }
+                    if let Some(field) = self.wraps(t, &x) {
+                        let s = self.expr(inner);
+                        return self.read_field(&s, &field, &x);
+                    }
+                }
                 if let ExprKind::Ref(_, x) = &inner.kind {
                     return self.mutref(x);
                 }

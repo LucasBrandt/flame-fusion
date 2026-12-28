@@ -984,6 +984,13 @@ module Rust
     def ptr_mut = is_null ? None : Some[v]
     def ptr_mut_ref = is_null ? None : Some[cell]
     def slice_of(n, type) = Ptr.new(@mem, @at, type, n)
+
+    # A struct around the slice here: Ruby needs an object for it, which has the slice's address.
+    def wrapped(klass, field, type)
+      Ptr.of(klass.allocate.tap { |x| x.instance_variable_set(field, v) }, type).tap { |p| p.mem.home = [@mem, @at] if @mem }
+    end
+
+    def unwrapped(field, type) = Ptr.of(v.instance_variable_get(field), type)
     def len = @extra
     def replace(x) = (self.v = x; self)
 

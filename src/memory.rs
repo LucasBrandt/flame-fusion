@@ -516,12 +516,34 @@ impl Gen {
         format!("{}.addr", atom(&p))
     }
 
+    // `struct Text(str)`, `struct Slice<T> { items: [T] }`: a struct around this slice and nothing else.
+    // Gives the name of the field; None if `to` is anything else.
+    pub fn wraps(&mut self, from: &Ty, to: &Ty) -> Option<String> {
+        let s = self.cx.structs.get(&con_name(to)).cloned()?;
+        if !(is_slice(from) || con_name(from) == "str") || s.fields.len() != 1 || !self.cx.is_user(&con_name(to)) {
+            return None;
+        }
+        let args = match peel(to) {
+            Ty::Con(_, args) => args,
+            _ => Vec::new(),
+        };
+        let types = self.cx.fields_of(&s.generics, &args, &s.fields);
+        if show(&types[0]) == show(from) { Some(ident(&s.fields[0].name)) } else { None }
+    }
+
     // The same address, looked at as another type.
     pub fn retype(&mut self, s: String, from: &Ty, to: &Ty) -> String {
         if show(from) == show(to) {
             return s;
         }
         let ty = self.type_ref(to);
+        if let Some(field) = self.wraps(from, to) {
+            let class = self.class_ref(to);
+            return format!("{}.wrapped({}, :@{}, {})", s, class, field, ty);
+        }
+        if let Some(field) = self.wraps(to, from) {
+            return format!("{}.unwrapped(:@{}, {})", s, field, ty);
+        }
         if is_slice(to) && is_con(from, "Array") {
             if let Ty::Con(_, args) = from {
                 return format!("{}.slice_of({}, {})", s, &con_name(&args[1])[1..], ty);
