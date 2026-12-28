@@ -1102,7 +1102,7 @@ impl Cx {
             (Ty::Ref(_) | Ty::RefMut(_) | Ty::Fn(_, _), Ty::Var(v)) if self.kinds[*v] != 'a' => false,
             (_, Ty::Var(_)) | (Ty::Var(_), _) | (Ty::Proj(_, _, _), _) => true,
             (Ty::Con(n, xs), Ty::Con(m, ys)) => {
-                if n != m {
+                if n != m || n == "tuple" && xs.len() != ys.len() {
                     return false;
                 }
                 for (x, y) in xs.iter().zip(ys) {
@@ -2231,7 +2231,9 @@ impl Cx {
 
     // Several impls of one trait (From<A>, From<B>, Mul<f64>, Mul<V2>...): pick by argument.
     fn pick(&self, on: &Ty, ids: &Vec<usize>, args: &Vec<Ty>, line: usize) -> usize {
-        if ids.len() == 1 || args.is_empty() {
+        // `impl PartialOrd<Bytes> for [u8]` does not stop slices from being compared with slices.
+        let std = if line != 0 && !args.is_empty() { self.std_way(on, ids) } else { None };
+        if ids.len() == 1 && std.is_none() || args.is_empty() {
             return ids[0];
         }
         // `extend<I: IntoIterator<Item = A>>` and the same for B differ in nothing but the bound.
@@ -2251,6 +2253,9 @@ impl Cx {
             }
         }
         let arg = self.shallow(&args[0]);
+        if let (Some(id), false) = (std, has_var(&self.resolved(&args[0]))) {
+            return id;
+        }
         let want = con_name(&self.full(&arg));
         for id in ids {
             let s = &self.sigs[*id];
@@ -2267,6 +2272,22 @@ impl Cx {
             die(line, &format!("cannot tell which `{}` of `{}` takes a `{}`", name, show(&self.full(on)), show(&self.full(&arg))));
         }
         ids[0]
+    }
+
+    // Std's own version of a method that the program implements for one of std's types, with
+    // another type for the argument.
+    fn std_way(&self, on: &Ty, ids: &Vec<usize>) -> Option<usize> {
+        let key = key_of(&strip(&self.shallow(on)));
+        let theirs = ids.iter().all(|i| self.sigs[*i].user && !self.sigs[*i].trait_args.is_empty() && !self.own_trait(&self.sigs[*i].trait_name));
+        if self.is_user(&key) || !theirs {
+            return None;
+        }
+        let name = self.sigs[ids[0]].name.clone();
+        if !op_trait(&name).is_empty() && !["eq", "partial_cmp"].contains(&name.as_str()) {
+            return None; // operators have their own way of telling
+        }
+        let kind = if is_int(&key) { "Int" } else if is_float(&key) { "Float" } else { key.as_str() };
+        self.prelude(kind, &name).first().copied().or(self.prelude("Any", &name).first().copied())
     }
 
     // For the code generator: the method `name` on `t`, once all types are known.
@@ -2957,7 +2978,21 @@ impl Cx {
         }
         if let ("Into", Some(to)) = (name.as_str(), args.first()) {
             // `impl From<usize> for Options` is what makes a usize `Into<Options>`.
-            return !self.is_user(&con_name(to)) || self.settled_by(&to.clone(), &con1("From", of));
+            if !self.is_user(&con_name(to)) {
+                return true;
+            }
+            if con_name(to) == con_name(&of) && has_var(to) {
+                // Everything is also `Into` itself.
+                let other = self.impls.get("From").map(|l| l.iter().any(|i| self.matches(&i.self_ty, to, &mut HashMap::new()) && {
+                    let mut map = HashMap::new();
+                    self.matches(&i.self_ty, to, &mut map) && self.args_fit("From", &i.args, &vec![of.clone()], to, &mut map) && self.bounds_hold(&i.bounds, &map)
+                }));
+                if other != Some(true) {
+                    self.unify(&of, to);
+                }
+                return true;
+            }
+            return self.settled_by(&to.clone(), &con1("From", of));
         }
         if !has_var(&of) && !args.iter().any(|a| has_var(a)) {
             return true;
@@ -4453,10 +4488,19 @@ impl Cx {
                     _ => None,
                 };
                 if let Some(t) = t {
-                    for id in self.lookup_all(&t, &last) {
-                        if self.sigs[id].trait_name == named {
-                            return self.inst(id, Some(t), &p.gens);
-                        }
+                    let ids: Vec<usize> = self.lookup_all(&t, &last).into_iter().filter(|i| self.sigs[*i].trait_name == named).collect();
+                    // `<[u8] as PartialOrd<[u8]>>::partial_cmp` says which; otherwise the arguments do.
+                    let want: Vec<Ty> = p.owner_gens.iter().map(|t| self.lower(t)).collect();
+                    let told = ids.iter().find(|i| self.args_fit(&named, &self.sigs[**i].trait_args, &want, &t, &mut HashMap::new())).copied();
+                    let from = ids.first().map(|i| (self.sigs[*i].self_kind != SelfKind::Static) as usize).unwrap_or(0).min(args.len());
+                    let id = match told {
+                        _ if ids.is_empty() => None,
+                        Some(id) if !want.is_empty() => Some(id),
+                        None => Some(self.std_way(&t, &ids).unwrap_or(ids[0])),
+                        _ => Some(self.pick(&t, &ids, &args[from..].to_vec(), 0)),
+                    };
+                    if let Some(id) = id {
+                        return self.inst(id, Some(t), &p.gens);
                     }
                 }
             }
@@ -4483,7 +4527,14 @@ impl Cx {
             if !ids.is_empty() {
                 // `Type::method(x, arg)`: only what follows the receiver tells impls apart.
                 let from = if self.sigs[ids[0]].self_kind == SelfKind::Static { 0 } else { 1.min(args.len()) };
-                let id = self.pick(&ty, &ids, &args[from..].to_vec(), line);
+                let want: Vec<Ty> = p.owner_gens.iter().map(|t| self.lower(t)).collect();
+                let told = p.owner.is_some() && !want.is_empty() && self.std_way(&ty, &ids).is_some();
+                let id = if told {
+                    let fits = ids.iter().find(|i| self.args_fit(&named, &self.sigs[**i].trait_args, &want, &ty, &mut HashMap::new())).copied();
+                    fits.or(self.std_way(&ty, &ids)).unwrap()
+                } else {
+                    self.pick(&ty, &ids, &args[from..].to_vec(), line)
+                };
                 let s = &self.sigs[id];
                 if s.in_trait && self.traits.contains_key(&real) {
                     // Trait::method(x): the type comes from the argument.
@@ -4818,7 +4869,7 @@ impl Cx {
         }
         if res.bound.is_none() && self.sigs[res.callee.sig].name == name {
             let ids = self.lookup(&res.recv, name);
-            if ids.len() > 1 && !args.is_empty() {
+            if (ids.len() > 1 || ids.len() == 1 && self.std_way(&res.recv, &ids).is_some()) && !args.is_empty() {
                 let t = self.infer(&args[0]);
                 res.callee.sig = self.pick(&res.recv, &ids, &vec![t], e.line);
             }

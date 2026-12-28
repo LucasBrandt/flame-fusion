@@ -366,8 +366,19 @@ impl Gen {
         let plain_eq = base == "==" && im.trait_ty.as_ref().map(|t| con_args(t).is_empty()).unwrap_or(false);
         if ids.len() > 1 && !plain_eq && base != "drop!" {
             let mut used: HashSet<String> = HashSet::new();
-            for i in ids {
+            for i in ids.clone() {
                 let s = &self.cx.sigs[i];
+                // `impl Iterator for Zip<(A, B)>` and for `Zip<(A, B, C)>` never meet: each version of the
+                // class gets its own `next`.
+                let apart = ids.iter().filter(|j| **j != i).all(|j| {
+                    let o = &self.cx.sigs[*j];
+                    let args = |s: &Sig| s.trait_args.iter().map(|t| show(t)).collect::<Vec<_>>();
+                    on_user && !by_ref && !o.owner.starts_with('&') && !is_own(&o.self_ty) && !is_own(&s.self_ty) && o.trait_name == s.trait_name && args(o) == args(s) && show(&o.self_ty) != show(&s.self_ty)
+                });
+                if apart {
+                    self.cx.sigs[i].rname = base.clone();
+                    continue;
+                }
                 if s.rname == "==" && s.params.first() == Some(&ref_to(s.self_ty.clone())) {
                     continue;
                 }
