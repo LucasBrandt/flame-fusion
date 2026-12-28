@@ -65,9 +65,10 @@ pub struct Gen {
     pub places: HashMap<usize, (usize, usize)>,
     pub starts: HashMap<usize, (usize, usize)>,
     pub sites: Sites,
+    destructors: bool, // the program has a Drop of its own
     pub tracked: bool, // in a #[track_caller] function, panics come from where the call was
     pub def_at: (usize, usize), // where the function being generated is
-    pub passed: HashSet<usize>, // functions given to something generic over them, by expression
+    pub passed: HashMap<usize, usize>, // functions given to something generic over them, by expression: see note_passed
     pub def_std: String, // or where in the real std, if it is std's and says so
     pub report: Option<String>, // Termination::report, if main returns something unusual
     pub used_types: HashSet<String>,
@@ -390,6 +391,7 @@ impl Gen {
         self.huge = huge || words.iter().any(|w| ["MAX", "MIN", "pow", "parse", "finish", "from_str", "from_str_radix", "to_bits", "reverse_bits", "swap_bytes"].contains(&w.as_str()) || w.starts_with("wrapping_") || w.starts_with("overflowing_") || w.starts_with("rotate_") || w.starts_with("from_ne_") || w.starts_with("from_le_") || w.starts_with("from_be_"));
         self.clones = words.contains("clone") || words.contains("cycle");
         self.leaps = ["nth", "skip", "step_by", "advance_by"].iter().any(|w| words.contains(*w));
+        self.destructors = drops;
         self.any_drop = drops || self.counts || channel;
         let guards = ["peek_mut", "borrow", "borrow_mut", "try_borrow", "try_borrow_mut", "lock", "try_lock", "read", "write", "wait", "call_once", "call_once_force"];
         self.tracks = self.any_drop || calls.values().any(|seen| guards.iter().any(|g| seen.contains(*g)));
@@ -527,14 +529,19 @@ impl Gen {
         let name = con_name(t);
         let mut lines = Vec::new();
         if let Some(s) = self.cx.structs.get(&name).cloned() {
+            let mut names = Vec::new();
+            self.shapes.clear();
             for f in &s.fields {
                 let ft = self.cx.field_ty(&s.generics, &args, &f.ty);
                 let ft = self.cx.full(&ft);
                 if self.needs_drop(&ft) {
-                    let name = format!("@{}", ident(&f.name));
-                    lines.push(format!("{} = {}", name, self.drop_value(&name, &ft)));
+                    names.push(format!("@{}", ident(&f.name)));
+                    if let Some(parts) = self.drop_parts(&ft) {
+                        self.shapes.insert(names[names.len() - 1].clone(), parts);
+                    }
                 }
             }
+            lines = self.drop_names(&names);
         } else if let Some(e) = self.cx.enums.get(&name).cloned() {
             let mut arms = Vec::new();
             for v in &e.variants {
@@ -1041,6 +1048,19 @@ impl Gen {
         }
     }
 
+    // The same for several. A destructor that panics does not keep the others from running, so where
+    // there are destructors they go in one call: `b = a = Rust.drop_all(b, a)`.
+    fn drop_names(&self, names: &Vec<String>) -> Vec<String> {
+        if !self.destructors {
+            return names.iter().map(|n| self.drop_name(n)).collect();
+        }
+        let mut out = Vec::new();
+        for run in names.chunk_by(|a, b| !self.shapes.contains_key(a) && !self.shapes.contains_key(b)) {
+            out.push(if run.len() == 1 { self.drop_name(&run[0]) } else { format!("{} = Rust.drop_all({})", run.join(" = "), run.join(", ")) });
+        }
+        out
+    }
+
     fn on_exit(&mut self, ruby: &str, t: &Ty) {
         match self.drop_parts(t) {
             Some(parts) => self.shapes.insert(ruby.to_string(), parts),
@@ -1096,7 +1116,7 @@ impl Gen {
         if scope.drops.is_empty() {
             return body;
         }
-        let drops: Vec<String> = scope.drops.iter().rev().map(|d| self.drop_name(d)).collect();
+        let drops = self.drop_names(&scope.drops.iter().rev().cloned().collect());
         if in_method {
             return format!("ensure!{}\nensure\n{}", indent(&body), indent(&drops.join("\n")));
         }
@@ -4098,13 +4118,11 @@ impl Gen {
         if let Some(c) = self.cx.calls.get(&e.id).cloned() {
             let c = self.cx.close(&c);
             let sig = self.cx.sigs[c.sig].clone();
-            // Whoever calls a function that is only a value here does so from somewhere in std, unless
-            // it goes through a pointer: then a #[track_caller] function can only name itself.
             let tracked = self.is_tracked(c.sig);
             if sig.owner.is_empty() && sig.user && !tracked {
                 return format!("method(:{})", self.name_ref(&c));
             }
-            self.sites.here = self.mark_value(tracked && !self.passed.contains(&e.id));
+            self.sites.here = self.mark_value(e, tracked);
             let extra = if sig.self_kind == SelfKind::Static { 0 } else { 1 };
             let names: Vec<String> = (0..sig.params.len() + extra).map(|i| format!("a{}", i + 1)).collect();
             let ret = match self.own_ty(e) {

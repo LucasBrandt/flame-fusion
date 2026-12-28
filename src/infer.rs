@@ -484,7 +484,7 @@ impl Cx {
         let mut out = Vec::new();
         for g in generics {
             let bounds = g.bounds.iter().map(|b| self.lower(b)).collect();
-            out.push(Generic { name: g.name.clone(), bounds, const_ty: g.const_ty.clone(), default: None, maybe_unsized: g.maybe_unsized });
+            out.push(Generic { name: g.name.clone(), bounds, const_ty: g.const_ty.clone(), default: None, maybe_unsized: g.maybe_unsized, called: g.called.clone() });
         }
         out
     }
@@ -499,7 +499,7 @@ impl Cx {
         self.scope = all.clone();
         if in_trait {
             let args = outer.iter().map(|g| con(&g.name)).collect();
-            self.scope.push(Generic { name: "Self".to_string(), bounds: vec![Ty::Con(trait_name.to_string(), args)], const_ty: None, default: None, maybe_unsized: false });
+            self.scope.push(Generic { name: "Self".to_string(), bounds: vec![Ty::Con(trait_name.to_string(), args)], const_ty: None, default: None, maybe_unsized: false, called: String::new() });
         }
         let ret = self.lower(&f.ret);
         let sig = Sig {

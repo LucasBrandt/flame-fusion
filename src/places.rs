@@ -21,8 +21,6 @@ const MARK: char = '\u{10FFFD}';
 pub const FIRST_MARK: char = '\u{F0000}';
 const BASE: usize = 0x10000;
 
-// What a function that is passed around as a value is called by.
-const FN_ONCE: &str = "core/src/ops/function.rs:166:5";
 // Where the integer types get their methods; what overflows in there says so.
 const INTS: &[(&str, usize)] = &[
     ("i8", 387), ("i16", 412), ("i32", 437), ("i64", 462), ("i128", 487), ("isize", 567),
@@ -213,19 +211,34 @@ impl Gen {
         };
         let Some(sig) = sig.map(|s| &self.cx.sigs[s]) else { return };
         for (i, a) in args.iter().enumerate() {
-            let generic = match sig.params.get(i) {
-                Some(Ty::Param(p)) => sig.bounds.iter().any(|g| g.name == *p && g.bounds.iter().any(|b| matches!(b, Ty::Fn(_, _)))),
-                _ => false,
+            // std.rsi writes `Fn` for all three.
+            let once = ["Option", "Result", "bool", "Entry", "OnceCell", "OnceLock", "Once", "thread"].contains(&sig.owner.as_str());
+            let called = match sig.params.get(i) {
+                _ if !sig.user => if once { "FnOnce" } else { "FnMut" },
+                Some(Ty::Param(p)) => sig.bounds.iter().find(|g| g.name == *p).map(|g| g.called.as_str()).unwrap_or(""),
+                _ => "",
             };
-            if matches!(&a.kind, ExprKind::Path(_)) && (generic || !sig.user) {
-                self.passed.insert(a.id);
+            let line = match called {
+                "Fn" => 79,
+                "FnMut" => 166,
+                "FnOnce" => 250,
+                _ => continue,
+            };
+            if matches!(&a.kind, ExprKind::Path(_)) {
+                self.passed.insert(a.id, line);
             }
         }
     }
 
-    // Calls to a function that is only a value here.
-    pub fn mark_value(&mut self, pointer: bool) -> String {
-        if self.cx.in_lib { String::new() } else { self.sites.mark_std(FN_ONCE, if pointer { '@' } else { ',' }, 0) }
+    // Calls to a function that is only a value here. Whoever is given it calls it from somewhere in std,
+    // unless it goes through a pointer: then a #[track_caller] function can only name itself.
+    pub fn mark_value(&mut self, e: &Expr, tracked: bool) -> String {
+        if self.cx.in_lib {
+            return String::new();
+        }
+        let line = self.passed.get(&e.id).copied();
+        let kind = if tracked && line.is_none() { '@' } else { ',' };
+        self.sites.mark_std(&format!("core/src/ops/function.rs:{}:5", line.unwrap_or(250)), kind, 0)
     }
 
     // An attribute on a trait's method holds for every impl of it.

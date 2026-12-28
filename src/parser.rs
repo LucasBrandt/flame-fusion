@@ -33,6 +33,7 @@ pub struct Parser {
     closures: usize,
     pub low: bool, // the program looks at memory: keep what is normally erased from types
     saw_unsized: bool,
+    saw_fn: String, // the last of Fn, FnMut and FnOnce among some bounds
     pub looks_low: bool,
     impl_args: Option<Vec<Generic>>, // `impl Trait` arguments met while reading a signature
     is_const: bool,     // the qualifiers just read included `const`
@@ -396,6 +397,7 @@ impl Parser {
             closures: 0,
             low: false,
             saw_unsized: false,
+            saw_fn: String::new(),
             looks_low: false,
             impl_args: None,
             is_const: false,
@@ -976,14 +978,15 @@ impl Parser {
                     self.expect(":");
                     let const_ty = Some(self.ty());
                     let default = if self.eat("=") { Some(self.const_arg()) } else { None };
-                    out.push(Generic { name, bounds: Vec::new(), const_ty, default, maybe_unsized: false });
+                    out.push(Generic { name, bounds: Vec::new(), const_ty, default, maybe_unsized: false, called: String::new() });
                 } else {
                     let name = self.ident();
                     self.saw_unsized = false;
+                    self.saw_fn.clear();
                     let bounds = if self.eat(":") { self.bounds() } else { Vec::new() };
                     let maybe_unsized = self.saw_unsized;
                     let default = if self.eat("=") { Some(self.ty()) } else { None };
-                    out.push(Generic { name, bounds, const_ty: None, default, maybe_unsized });
+                    out.push(Generic { name, bounds, const_ty: None, default, maybe_unsized, called: self.saw_fn.clone() });
                 }
                 self.eat(",");
             }
@@ -1008,6 +1011,7 @@ impl Parser {
             let t = self.ty();
             self.expect(":");
             self.saw_unsized = false;
+            self.saw_fn.clear();
             let bounds = self.bounds();
             // `T::Item: Into<i64>` is filed under T, as the made-up bound `where<T::Item, Into<i64>>`;
             // one about no parameter at all, `Standard: Distribution<T>`, under the last of them.
@@ -1022,6 +1026,9 @@ impl Parser {
             let last = generics.len();
             if let Some(g) = generics.get_mut(at.unwrap_or(last.max(1) - 1)) {
                 g.maybe_unsized = g.maybe_unsized || at.is_some() && self.saw_unsized;
+                if at.is_some() && !self.saw_fn.is_empty() {
+                    g.called = self.saw_fn.clone();
+                }
                 if at.is_some() && *base == t {
                     g.bounds.extend(bounds.clone());
                 } else {
@@ -1231,7 +1238,7 @@ impl Parser {
                 if let Some(ty) = &default {
                     assoc.push(FieldDef { name: name.clone(), ty: ty.clone() });
                 }
-                decls.push(Generic { name, bounds, const_ty: None, default, maybe_unsized: false });
+                decls.push(Generic { name, bounds, const_ty: None, default, maybe_unsized: false, called: String::new() });
                 self.expect(";");
             } else if self.is("const") && self.is_at(2, ":") {
                 consts.push(self.const_def());
@@ -1413,11 +1420,13 @@ impl Parser {
             let generic = self.is("impl") && self.impl_args.is_some();
             let marked = self.is("dyn") && self.low;
             self.pos += 1;
+            self.saw_fn.clear();
             let bounds = self.bounds();
+            let called = self.saw_fn.clone();
             if generic {
                 if let Some(list) = self.impl_args.as_mut() {
                     let name = format!("impl#{}", list.len());
-                    list.push(Generic { name: name.clone(), bounds, const_ty: None, default: None, maybe_unsized: false });
+                    list.push(Generic { name: name.clone(), bounds, const_ty: None, default: None, maybe_unsized: false, called: called.clone() });
                     return con(&name);
                 }
             }
@@ -1479,7 +1488,9 @@ impl Parser {
         let segs = self.canon(&segs);
         let name = segs[segs.len() - 1].clone();
         if self.is("(") && ["Fn", "FnMut", "FnOnce"].contains(&name.as_str()) {
-            return self.fn_ty();
+            let t = self.fn_ty();
+            self.saw_fn = name;
+            return t;
         }
         if self.is("(") && ["AsyncFn", "AsyncFnMut", "AsyncFnOnce"].contains(&name.as_str()) {
             return match self.fn_ty() {

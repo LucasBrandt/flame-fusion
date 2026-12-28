@@ -1,0 +1,31 @@
+
+thread 'main' panicked at std:core/src/ops/function.rs:79:5:
+boom 2
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/panic_values.rs:4:17:
+boom 2
+
+thread 'main' panicked at tests/panic_values.rs:4:17:
+boom 3
+
+thread 'main' panicked at std:core/src/ops/function.rs:250:5:
+boom 2
+drop c
+drop bad
+
+thread 'main' panicked at tests/panic_values.rs:8:115:
+in drop
+drop a
+drop x
+drop bad
+
+thread 'main' panicked at tests/panic_values.rs:8:115:
+in drop
+drop y
+drop 1
+drop bad
+
+thread 'main' panicked at tests/panic_values.rs:8:115:
+in drop
+drop 3

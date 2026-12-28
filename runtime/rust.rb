@@ -5077,18 +5077,34 @@ module Rust
     end
 
     # Runs a value's Drop impl, then its fields', the way rustc's drop glue does.
+    # Several, one after the other, even if dropping one of them panics.
+    def drop_all(*list) = drop_each(list)
+
+    def drop_each(list, i = 0)
+      while i < list.size
+        i += 1
+        drop(list[i - 1])
+      end
+      nil
+    ensure
+      drop_each(list, i) if i < list.size
+    end
+
     def drop(x)
       case x
       when nil, ::Integer, Float, Symbol, ::String, true, false then nil
       when Option::Some, Result, Poll then x.is_a?(Poll) && x.is_pending ? nil : drop(x.move_out(0))
       when Reverse then drop(x.move_out(0))
       when Value
-        x.drop!  if x.respond_to?(:drop!)
-        x.drop_fields if x.respond_to?(:drop_fields)
+        begin
+          x.drop!  if x.respond_to?(:drop!)
+        ensure
+          x.drop_fields if x.respond_to?(:drop_fields)
+        end
       # What is left of an array that something was moved out of goes back to front.
-      when Array then x.broken? ? x.reverse_each { |v| drop(v) } : x.each { |v| drop(v) }
-      when Hash, BTreeMap, HashTable then x.to_a.each { |k, v| drop(k); drop(v) }
-      when Set, BTreeSet, HashTableSet, BinaryHeap then x.to_a.each { |v| drop(v) }
+      when Array then drop_each(x.broken? ? x.reverse : x)
+      when Hash, BTreeMap, HashTable then drop_each(x.to_a.flatten(1))
+      when Set, BTreeSet, HashTableSet, BinaryHeap then drop_each(x.to_a)
       when Rc, Weak, Guard, Iter, Entry, Sender, Receiver, Future, Waker, RawWaker then x.release
       when Cell then drop(x.v)
       when LazyLock then drop(x.get)

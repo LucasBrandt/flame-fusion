@@ -156,6 +156,7 @@ pub struct Generic {
     pub const_ty: Option<Ty>,
     pub default: Option<Ty>,
     pub maybe_unsized: bool, // `T: ?Sized`, which keeps the last field of a struct last
+    pub called: String, // Fn, FnMut or FnOnce, if it is one of these
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
