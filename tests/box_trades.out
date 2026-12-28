@@ -1,0 +1,9 @@
+true true S(1)
+S(2) S(1)
+true false S(5)
+true
+true true
+true
+false S(9)
+true (S(2), S(1))
+true S(3)

@@ -14,6 +14,14 @@ fn pointee(t: &Ty) -> Option<Ty> {
     }
 }
 
+// What becomes of a Box.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Seen {
+    Pointed,
+    Lent,
+    Moved,
+}
+
 impl Gen {
     pub fn exact_ty(&self, e: &Expr) -> Ty {
         unnamed(&self.cx.exact(&self.cx.types[e.id]))
@@ -330,6 +338,60 @@ impl Gen {
         format!("({} ||= Rust::Ptr.local({}, -> {{ {} }}, ->(new) {{ {} = new }}))", at, ty, n, n)
     }
 
+    // A number in a Box is in Ruby a number in whatever holds the Box, so its address does not
+    // survive the Box moving. `n` is a variable, or a field with a dot. Pointed at and moved is too much.
+    pub fn box_seen(&mut self, n: &str, what: Seen, line: usize) {
+        let key = if n.starts_with('.') { n.to_string() } else { format!("{} {}", self.fn_count, n) };
+        self.boxes.entry(key).or_insert_with(Vec::new).push((what, line));
+        self.check_boxes();
+    }
+
+    // A reference made from the Box only matters if references get turned into pointers.
+    fn check_boxes(&self) {
+        for seen in self.boxes.values() {
+            let moved = seen.iter().any(|(s, _)| *s == Seen::Moved);
+            let pointed = seen.iter().find(|(s, _)| *s == Seen::Pointed || *s == Seen::Lent && self.casts_refs);
+            if let (true, Some((_, line))) = (moved, pointed) {
+                die(*line, BOX_ADDRESS);
+            }
+        }
+    }
+
+    // mem::swap, replace and take of whole Boxes with objects in them: Ruby's would exchange what is in
+    // the objects, and pointers to them could tell.
+    pub fn trade_boxes(&mut self, name: &str, args: &Vec<Expr>) -> Option<String> {
+        let boxed = match self.cx.exact(&self.cx.types[args[0].id]) {
+            Ty::RefMut(x) if self.cx.low && is_box(&unnamed(&x)) => unbox(&unnamed(&x)),
+            _ => return None,
+        };
+        if self.kind(&boxed) != Kind::InPlace || con_name(&boxed).starts_with("dyn ") {
+            return None;
+        }
+        let places: Vec<&Expr> = args.iter().filter_map(|a| match &a.kind {
+            ExprKind::Ref(true, x) if self.simple_place(x) => Some(&**x),
+            _ => None,
+        }).collect();
+        if places.len() != if name == "swap" { 2 } else { 1 } {
+            self.box_seen(&format!(".*{}", show(&boxed)), Seen::Moved, args[0].line);
+            return None;
+        }
+        let tmp = self.temp();
+        let new = if name == "swap" { self.expr(places[1]) } else if name == "replace" { self.val(&args[1]) } else { return None };
+        let tracks = std::mem::replace(&mut self.tracks, false); // nothing is dropped here
+        let mut steps = vec![format!("{} = {}", tmp, self.expr(places[0])), self.assign(places[0], &new)];
+        steps.push(if name == "swap" { self.assign(places[1], &tmp) } else { tmp });
+        self.tracks = tracks;
+        Some(format!("({})", steps.join("; ")))
+    }
+
+    // Is this a Box around something Ruby has only by value?
+    pub fn boxes_value(&self, e: &Expr) -> bool {
+        self.cx.low && match self.exact_ty(e) {
+            Ty::Con(n, args) if n == "Box" => self.kind(&args[0]) == Kind::Value && !con_name(&args[0]).starts_with("dyn "),
+            _ => false,
+        }
+    }
+
     // What dereferencing `inner` leads to.
     fn target(&mut self, inner: &Expr, t: &Ty, ty: &str, is_mut: bool) -> String {
         let from = self.exact_ty(inner);
@@ -343,14 +405,22 @@ impl Gen {
         }
         if is_box(&from) {
             if self.kind(t) == Kind::InPlace {
+                self.box_seen(&format!(".*{}", show(t)), if self.lending { Seen::Lent } else { Seen::Pointed }, inner.line);
                 let s = self.hold(inner);
                 return format!("Rust::Ptr.of({}, {})", s, ty);
             }
             if let ExprKind::Path(p) = &inner.kind {
                 if p.segs.len() == 1 && self.name_of(&p.segs[0]).is_some() {
                     let n = self.expr(inner);
+                    self.box_seen(&n, if self.lending { Seen::Lent } else { Seen::Pointed }, inner.line);
                     return self.local_place(&n, "box", ty);
                 }
+            }
+            match &inner.kind {
+                // Structs stay the same object wherever they go, and what is in them goes along.
+                ExprKind::Field(_, name) => self.box_seen(&format!(".{}", name), if self.lending { Seen::Lent } else { Seen::Pointed }, inner.line),
+                _ if self.lending => {}
+                _ => die(inner.line, BOX_ADDRESS),
             }
             return format!("Rust.box_ptr({}, {})", self.place(inner, is_mut), ty);
         }
@@ -399,6 +469,10 @@ impl Gen {
         }
         if let Some(x) = pointee(&from) {
             self.point_at(&from, &x);
+            if self.kind(&x) == Kind::Value && !self.casts_refs {
+                self.casts_refs = true;
+                self.check_boxes();
+            }
             let ty = self.type_ref(&x);
             return self.retype(format!("Rust::Ptr.of({}, {})", s, ty), &x, to);
         }
@@ -458,11 +532,13 @@ impl Gen {
     }
 }
 
+const BOX_ADDRESS: &str = "the address of a number, enum or the like in a Box changes when the Box moves, unlike in Rust; box a struct around it";
+
 fn is_box(t: &Ty) -> bool {
     is_mark(t, "Box")
 }
 
-fn unbox(t: &Ty) -> Ty {
+pub fn unbox(t: &Ty) -> Ty {
     match t {
         Ty::Con(n, args) if n == "Box" => unbox(&args[0]),
         Ty::Ref(x) | Ty::RefMut(x) => unbox(x),

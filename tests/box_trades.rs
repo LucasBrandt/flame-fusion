@@ -1,0 +1,5 @@
+#[derive(Debug)] struct S(i32);
+fn main() {
+ let mut a = Box::new(S(1)); let mut z = Box::new(S(2)); let (pa, pz) = (&*a as *const S, &*z as *const S); std::mem::swap(&mut a, &mut z); println!("{} {} {:?}", std::ptr::eq(pa, &*z), std::ptr::eq(pz, &*a), unsafe { &*pa }); println!("{:?} {:?}", a, z);
+ let old = std::mem::replace(&mut a, Box::new(S(5))); println!("{} {} {:?}", std::ptr::eq(pz, &*old), std::ptr::eq(pz, &*a), a); let mut o = Some(old); let t = o.take().unwrap(); println!("{}", std::ptr::eq(pz, &*t)); let mut v = vec![t, z]; v.swap(0, 1); println!("{} {}", std::ptr::eq(pz, &*v[1]), std::ptr::eq(pa, &*v[0])); let k = v.remove(0); println!("{}", std::ptr::eq(pa, &*k)); let mut a = k; a = Box::new(S(9)); println!("{} {a:?}", std::ptr::eq(pz, &*a)); let mut st = (Box::new(S(1)), Box::new(S(2))); let p0 = &*st.0 as *const S; std::mem::swap(&mut st.0, &mut st.1); println!("{} {:?}", std::ptr::eq(p0, &*st.1), st); let mut w = [Box::new(S(3)), Box::new(S(4))]; let p = &*w[0] as *const S; w.reverse(); println!("{} {:?}", std::ptr::eq(p, &*w[1]), unsafe { &*p });
+}

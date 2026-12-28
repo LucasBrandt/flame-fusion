@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use crate::ast::*;
 use crate::infer::*;
-use crate::layout::Layout;
+use crate::memory::{unbox, Seen};
 use crate::library::{is_lib, is_lib_line, is_plain, makers};
 use crate::names::*;
 use crate::places::{call_at, own_place, plain, Sites};
@@ -87,6 +87,11 @@ pub struct Gen {
     filling: Option<Callee>, // whose template `fill` is working on
     pub crate_name: String,
     caught: HashMap<String, String>, // how to clone what the closure at hand captures
+    pub boxes: HashMap<String, Vec<(Seen, usize)>>, // see box_seen
+    pub casts_refs: bool,
+    borrowing: bool, // a library method is about to be called on a place, which leaves Boxes where they are
+    pub lending: bool, // a place is only wanted as a cell
+    pub fn_count: usize,
     given: HashSet<String>, // closures in variables that were moved, or copied, somewhere
     own_order: HashSet<String>, // types with an Ord or PartialOrd of their own, not made from the other
     own_operators: HashSet<String>, // types that say what `<`, `<=`, `>` or `>=` mean themselves
@@ -117,7 +122,7 @@ pub struct Gen {
     asks_error: bool, // some error's real type matters
     any_drop: bool, // something in this program notices when it is dropped
     counts: bool,   // reference counts are observable
-    tracks: bool,   // there is anything at all to drop: guards count too
+    pub tracks: bool,   // there is anything at all to drop: guards count too
     drop_memo: HashMap<String, bool>,
     code_memo: HashMap<String, bool>, // see holds_code
     listed: Option<(String, String)>, // the last `list.iter.map { .. }`, and `list.map { .. }`
@@ -705,6 +710,7 @@ impl Gen {
         self.taken = HashSet::new();
         self.prologue = Vec::new();
         self.takes = Vec::new();
+        self.fn_count += 1;
         self.temps = Vec::new();
         self.loops = Vec::new();
         self.self_name = "self".to_string();
@@ -1198,7 +1204,7 @@ impl Gen {
         self.name_of(plain)
     }
 
-    fn temp(&mut self) -> String {
+    pub fn temp(&mut self) -> String {
         self.temp_count += 1;
         format!("tmp_{}", self.temp_count)
     }
@@ -2164,6 +2170,9 @@ impl Gen {
     }
 
     fn val_or_junk(&mut self, e: &Expr) -> String {
+        if self.boxes_value(e) {
+            self.box_moves(e);
+        }
         if self.is_place(e) {
             let t = self.own_ty(e);
             if self.is_copy_object(&t) && !is_mark(&self.exact_ty(e), "Box") {
@@ -2214,6 +2223,18 @@ impl Gen {
                 format!("{}.move_out(:{})", atom(&s), ident(name))
             }
             _ => self.expr(e),
+        }
+    }
+
+    // This Box goes somewhere else, or something else comes in its place.
+    pub fn box_moves(&mut self, e: &Expr) {
+        match &e.kind {
+            ExprKind::Path(p) if p.segs.len() == 1 && self.name_of(&p.segs[0]).is_some() => {
+                let n = self.expr(e);
+                self.box_seen(&n, Seen::Moved, e.line);
+            }
+            ExprKind::Field(_, name) => self.box_seen(&format!(".{}", name), Seen::Moved, e.line),
+            _ => {}
         }
     }
 
@@ -2303,8 +2324,14 @@ impl Gen {
 
     fn mutref_to(&mut self, e: &Expr) -> String {
         let t = self.own_ty(e);
+        if self.boxes_value(e) && !self.borrowing {
+            self.box_moves(e);
+        }
         if self.cx.low && self.kind(&t) == Kind::Value {
-            return format!("{}.cell", self.place(e, true));
+            let outer = std::mem::replace(&mut self.lending, true);
+            let cell = format!("{}.cell", self.place(e, true));
+            self.lending = outer;
+            return cell;
         }
         if let ExprKind::Index(base, i) = &e.kind {
             if cuts(&self.ty(i)) && self.cx.calls.get(&e.id).is_none() {
@@ -2386,7 +2413,7 @@ impl Gen {
         }
     }
 
-    fn assign(&mut self, target: &Expr, v: &str) -> String {
+    pub fn assign(&mut self, target: &Expr, v: &str) -> String {
         if matches!(&target.kind, ExprKind::Index(_, _)) { self.sited(target, &|g| g.assign_to(target, v)) } else { self.assign_to(target, v) }
     }
 
@@ -2408,6 +2435,11 @@ impl Gen {
                 let it = self.own_ty(inner);
                 match &it {
                     Ty::RefMut(t) => {
+                        if let (true, Ty::RefMut(whole)) = (self.cx.low, self.exact_ty(inner)) {
+                            if is_mark(&whole, "Box") && self.kind(t) == Kind::InPlace {
+                                self.box_seen(&format!(".*{}", show(&unbox(&whole))), Seen::Moved, target.line);
+                            }
+                        }
                         let s = self.hold(inner);
                         match self.kind(t) {
                             Kind::Value => format!("{}.v = {}", atom(&s), over(&format!("{}.v", atom(&s)))),
@@ -2763,7 +2795,7 @@ impl Gen {
         any
     }
 
-    fn simple_place(&self, e: &Expr) -> bool {
+    pub fn simple_place(&self, e: &Expr) -> bool {
         match &e.kind {
             ExprKind::Path(_) => true,
             ExprKind::Field(b, _) | ExprKind::Unary(_, b) => self.simple_place(b),
@@ -5001,6 +5033,11 @@ impl Gen {
                     let c = self.cx.close(&c);
                     let sig = self.cx.sigs[c.sig].clone();
                     if sig.self_kind == SelfKind::Static {
+                        if sig.owner == "mem" && ["swap", "replace", "take"].contains(&sig.name.as_str()) {
+                            if let Some(s) = self.trade_boxes(&sig.name, args) {
+                                return s;
+                            }
+                        }
                         self.check_known(&sig, args, None, e.line);
                         if sig.owner == "Rc" && sig.name == "from" && !sig.user && con_name(&self.own_ty(&args[0])) == "Rc" {
                             // Rc<str> to Rc<[u8]>
@@ -5087,6 +5124,14 @@ impl Gen {
     }
 
     fn receiver(&mut self, recv: &Expr, res: &Res, kind: SelfKind) -> String {
+        let library = !self.cx.sigs[res.callee.sig].user;
+        let outer = std::mem::replace(&mut self.borrowing, library);
+        let s = self.receiver_of(recv, res, kind);
+        self.borrowing = outer;
+        s
+    }
+
+    fn receiver_of(&mut self, recv: &Expr, res: &Res, kind: SelfKind) -> String {
         let chain = res.chain.clone();
         let own = self.own_ty(recv);
         let by_mut = kind == SelfKind::Mut && self.is_place(recv) || chain.len() > 1 && self.cx.is_mut(&chain[chain.len() - 2]);
@@ -5341,7 +5386,10 @@ impl Gen {
         let r = if (name == "as_mut" || name == "as_deref_mut") && !wants_ref && sig.owner != "*ptr" && sig.owner != "NonNull" {
             return self.receiver(recv, &res, SelfKind::Shared);
         } else if by_mut && self.kind(&recv_ty) == Kind::Value && !res.to_iter {
-            self.cell(recv, &res.chain)
+            let outer = std::mem::replace(&mut self.borrowing, !sig.user);
+            let cell = self.cell(recv, &res.chain);
+            self.borrowing = outer;
+            cell
         } else {
             self.receiver(recv, &res, sig.self_kind)
         };
