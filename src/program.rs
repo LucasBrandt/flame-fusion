@@ -26,6 +26,7 @@ pub struct Instance {
     pub home: String,      // the Ruby class it lives in, or "" for a plain function
     pub self_args: String, // which version of a generic type it belongs to
     pub is_static: bool,
+    pub consts: Vec<String>, // the constants its text mentions
 }
 
 #[derive(Clone, Debug)]
@@ -68,6 +69,11 @@ fn number_after(s: &str, from: usize) -> (usize, usize) {
     (s[from..end].parse().unwrap(), end + 1)
 }
 
+// The functions a piece of text refers to.
+fn mentions(text: &str) -> Vec<usize> {
+    text.split('\u{1}').skip(1).filter_map(|s| s[..s.find('\u{2}')?].parse().ok()).collect()
+}
+
 impl Gen {
     fn register(&mut self, p: &Program, user: bool) {
         let none = Vec::new();
@@ -77,6 +83,9 @@ impl Gen {
             if let Some(v) = &c.value {
                 self.cx.const_vals.insert(c.name.clone(), v.clone());
             }
+        }
+        for f in p.fns.iter().filter(|f| f.is_const) {
+            self.cx.const_fns.insert(f.name.clone(), std::rc::Rc::new(f.clone()));
         }
         for im in &p.impls {
             self.register_impl(im, user, true);
@@ -154,9 +163,6 @@ impl Gen {
             }
             return;
         }
-        if !trait_name.is_empty() {
-            self.cx.add_impl(im, &trait_name, &self_ty, user);
-        }
         for c in &im.consts {
             let ty = self.cx.lower(&c.ty);
             // Two traits, or two impls of one, can each give a type an `ID`.
@@ -176,6 +182,9 @@ impl Gen {
             if let Some(v) = &c.value {
                 self.cx.const_vals.insert(key, v.clone());
             }
+        }
+        if !trait_name.is_empty() {
+            self.cx.add_impl(im, &trait_name, &self_ty, user);
         }
     }
 
@@ -333,6 +342,7 @@ impl Gen {
             home,
             self_args,
             is_static: sig.self_kind == SelfKind::Static,
+            consts: Vec::new(),
         });
         self.queue.push(id);
         id
@@ -578,7 +588,10 @@ impl Gen {
             if std::env::var("VTRACE").is_ok() {
                 eprintln!("TRACE {}::{} {} [{}]", self.cx.sigs[c.sig].owner, self.cx.sigs[c.sig].name, show(&c.self_ty), c.args.iter().map(|a| show(a)).collect::<Vec<_>>().join(", "));
             }
-            self.instances[id].text = match self.attempt(|g| g.fn_def(&c, id)) {
+            let outer = std::mem::take(&mut self.const_deps);
+            let text = self.attempt(|g| g.fn_def(&c, id));
+            self.instances[id].consts = std::mem::replace(&mut self.const_deps, outer);
+            self.instances[id].text = match text {
                 Ok(text) => text,
                 Err(why) => {
                     let sig = &self.cx.sigs[c.sig];
@@ -663,6 +676,17 @@ impl Gen {
         if let Some((text, deps)) = self.const_text.get(key) {
             for d in deps {
                 self.emit_const(d, done, out);
+            }
+            // ... and whatever the functions it calls will want.
+            let mut calls = mentions(text);
+            let mut seen: HashSet<usize> = HashSet::new();
+            while let Some(n) = calls.pop() {
+                if seen.insert(n) {
+                    for d in &self.instances[n].consts {
+                        self.emit_const(d, done, out);
+                    }
+                    calls.extend(mentions(&self.instances[n].text));
+                }
             }
             out.push(self.resolve(text, usize::MAX));
         }
@@ -840,7 +864,7 @@ impl Gen {
             if !self.cx.sigs[x.callee.sig].in_trait {
                 continue;
             }
-            let same = self.instances.iter().enumerate().all(|(j, y)| y.callee.sig != x.callee.sig || (done[j] == done[i] && y.name == x.base));
+            let same = !x.is_static && self.instances.iter().enumerate().all(|(j, y)| y.callee.sig != x.callee.sig || (done[j] == done[i] && y.name == x.base));
             shared.insert(i, same);
             let home = &self.cx.sigs[x.callee.sig].owner;
             if same && user.foreign.contains(home) {

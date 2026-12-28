@@ -383,7 +383,7 @@ fn record(fields: Vec<Ty>) -> Ty {
     Ty::Con("struct~".to_string(), fields)
 }
 
-impl Gen {
+impl Cx {
     // Is this something only a fat pointer can point at?
     pub fn is_unsized(&self, t: &Ty) -> bool {
         match t {
@@ -395,8 +395,8 @@ impl Gen {
                     if n.starts_with("dyn ") {
                         return true;
                     }
-                    match self.cx.structs.get(n) {
-                        Some(s) if self.cx.is_user(n) && !s.fields.is_empty() => {
+                    match self.structs.get(n) {
+                        Some(s) if self.is_user(n) && !s.fields.is_empty() => {
                             let mut map = HashMap::new();
                             for (g, a) in s.generics.iter().zip(args) {
                                 map.insert(g.name.clone(), a.clone());
@@ -428,7 +428,7 @@ impl Gen {
         out
     }
 
-    fn many(&mut self, ts: &[Ty], busy: &mut Vec<String>) -> Result<Vec<Layout>, String> {
+    fn many(&self, ts: &[Ty], busy: &mut Vec<String>) -> Result<Vec<Layout>, String> {
         let mut out = Vec::new();
         for t in ts {
             out.push(self.layout_in(t, busy)?);
@@ -436,17 +436,17 @@ impl Gen {
         Ok(out)
     }
 
-    pub fn fields_of(&mut self, generics: &Vec<Generic>, args: &Vec<Ty>, fields: &Vec<FieldDef>) -> Vec<Ty> {
+    pub fn fields_of(&self, generics: &Vec<Generic>, args: &Vec<Ty>, fields: &Vec<FieldDef>) -> Vec<Ty> {
         let mut out = Vec::new();
         for f in fields {
-            let t = self.cx.field_ty(generics, args, &f.ty);
-            out.push(self.cx.exact(&t));
+            let env: HashMap<String, Ty> = generics.iter().map(|g| g.name.clone()).zip(args.iter().cloned()).collect();
+            out.push(self.exact(&self.lower_in(&f.ty, &env)));
         }
         out
     }
 
     // The offset and type of one field of a struct, union or tuple.
-    pub fn field_place(&mut self, t: &Ty, field: &str) -> Option<(usize, Ty)> {
+    pub fn field_place(&self, t: &Ty, field: &str) -> Option<(usize, Ty)> {
         let field = field.trim_start_matches('_');
         let layout = self.layout_of(t).ok()?;
         if let Ty::Con(n, args) = t {
@@ -457,7 +457,7 @@ impl Gen {
                 let i: usize = field.parse().ok()?;
                 return Some((layout.offsets[i], args[i].clone()));
             }
-            let s = self.cx.structs.get(n).cloned()?;
+            let s = self.structs.get(n).cloned()?;
             let i = s.fields.iter().position(|f| f.name.trim_start_matches('_') == field)?;
             let types = self.fields_of(&s.generics, args, &s.fields);
             return Some((layout.offsets[i], types[i].clone()));
@@ -466,17 +466,17 @@ impl Gen {
     }
 
     // `t` with its marks on. The error says which type is not modelled.
-    pub fn layout_of(&mut self, t: &Ty) -> Result<Layout, String> {
+    pub fn layout_of(&self, t: &Ty) -> Result<Layout, String> {
         let key = show(t);
-        if let Some(l) = self.layouts.get(&key) {
+        if let Some(l) = self.layouts.borrow().get(&key) {
             return Ok(l.clone());
         }
         let l = self.layout_in(t, &mut Vec::new())?;
-        self.layouts.insert(key, l.clone());
+        self.layouts.borrow_mut().insert(key, l.clone());
         Ok(l)
     }
 
-    fn layout_in(&mut self, t: &Ty, busy: &mut Vec<String>) -> Result<Layout, String> {
+    fn layout_in(&self, t: &Ty, busy: &mut Vec<String>) -> Result<Layout, String> {
         let (n, args) = match t {
             Ty::Ref(x) | Ty::RefMut(x) => return Ok(self.pointer(x, true)),
             Ty::Fn(_, _) => return Ok(with_niche(8, 1, largest(8))),
@@ -486,17 +486,17 @@ impl Gen {
             Ty::Con(n, args) => (n.trim_start_matches("std::").to_string(), args.clone()),
             _ => return Err(show(t)),
         };
-        if self.cx.is_user(&n) && !show(t).starts_with("std::") {
+        if self.is_user(&n) && !show(t).starts_with("std::") {
             return self.own_layout(t, &n, &args, busy);
         }
         if is_int(&n) {
             return Ok(scalar(int_bits(&n) as usize / 8));
         }
-        if n.starts_with("Atomic") && !self.cx.is_user(&n) {
+        if n.starts_with("Atomic") && !self.is_user(&n) {
             let inner = n[6..].to_lowercase();
             return Ok(scalar(if inner == "bool" { 1 } else if inner == "ptr" { 8 } else { int_bits(&inner) as usize / 8 }));
         }
-        if n.starts_with("NonZero") && args.is_empty() && !self.cx.is_user(&n) {
+        if n.starts_with("NonZero") && args.is_empty() && !self.is_user(&n) {
             return self.layout_in(&con1("NonZero", con(&n[7..].to_lowercase())), busy);
         }
         let size = con("usize");
@@ -580,15 +580,15 @@ impl Gen {
     }
 
     // Structs and enums, the program's own and Option and its like.
-    fn own_layout(&mut self, t: &Ty, n: &String, args: &Vec<Ty>, busy: &mut Vec<String>) -> Result<Layout, String> {
+    fn own_layout(&self, t: &Ty, n: &String, args: &Vec<Ty>, busy: &mut Vec<String>) -> Result<Layout, String> {
         let key = show(t);
         if busy.contains(&key) {
             return Err(key);
         }
         busy.push(key.clone());
         let mut found = Err(key);
-        if let Some(s) = self.cx.structs.get(n).cloned() {
-            if self.cx.is_user(n) {
+        if let Some(s) = self.structs.get(n).cloned() {
+            if self.is_user(n) {
                 let types = self.fields_of(&s.generics, args, &s.fields);
                 let fields = self.many(&types, busy)?;
                 found = Ok(if s.is_union {
@@ -600,13 +600,13 @@ impl Gen {
                     struct_layout(&fields, &s.repr, if open { Shaped::MaybeUnsized } else { Shaped::Sized })
                 });
             }
-        } else if let Some(e) = self.cx.enums.get(n).cloned() {
+        } else if let Some(e) = self.enums.get(n).cloned() {
             let mut variants = Vec::new();
             let mut discrs = Vec::new();
             let mut next: i128 = 0;
             for v in &e.variants {
                 if let Some(d) = &v.discr {
-                    next = self.cx.eval(d);
+                    next = self.eval(d);
                 }
                 discrs.push(next);
                 next += 1;
@@ -620,9 +620,9 @@ impl Gen {
     }
 }
 
-impl Gen {
+impl Cx {
     // `mem::needs_drop`: what rustc would say, not whether Ruby has anything to do.
-    pub fn has_drop_glue(&mut self, t: &Ty, depth: usize) -> bool {
+    pub fn has_drop_glue(&self, t: &Ty, depth: usize) -> bool {
         let (n, args) = match t {
             Ty::Con(n, args) => (n.clone(), args.clone()),
             _ => return false,
@@ -639,12 +639,26 @@ impl Gen {
         if is_slice(t) {
             return self.has_drop_glue(&args[0], depth + 1);
         }
-        if self.cx.has_impl(t, "Drop") {
+        if self.has_impl(t, "Drop") {
             return true;
         }
-        if !self.cx.is_user(&n) && !self.cx.enums.contains_key(&n) {
+        if !self.is_user(&n) && !self.enums.contains_key(&n) {
             return true;
         }
         self.field_types(t).iter().any(|f| self.has_drop_glue(f, depth + 1))
+    }
+
+    // What a struct or enum holds, all its variants together.
+    pub fn field_types(&self, t: &Ty) -> Vec<Ty> {
+        let args = match t {
+            Ty::Con(_, args) => args.clone(),
+            _ => Vec::new(),
+        };
+        let (generics, fields) = match (self.structs.get(&con_name(t)), self.enums.get(&con_name(t))) {
+            (Some(s), _) => (&s.generics, s.fields.clone()),
+            (_, Some(e)) => (&e.generics, e.variants.iter().flat_map(|v| v.fields.clone()).collect()),
+            _ => return Vec::new(),
+        };
+        self.fields_of(generics, &args, &fields).iter().map(|t| self.full(t)).collect()
     }
 }

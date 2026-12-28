@@ -178,6 +178,7 @@ pub struct FnDef {
     pub rb: String,
     pub has_closure: bool,
     pub is_async: bool,
+    pub is_const: bool,
     pub self_ty: Option<Ty>, // self: Rc<Self>
     pub line: usize,
     pub foreign: bool, // from a dependency: compiled only if something uses it
@@ -277,6 +278,7 @@ pub struct Program {
     pub homes: HashMap<String, String>, // the full paths of what the program declares
     pub fmt_scopes: HashMap<usize, Vec<String>>, // by `x.fmt(f)` expression: the formatting traits in scope
     pub lengths: Vec<Expr>, // array lengths and const arguments, by index
+    pub closure_rets: HashMap<usize, Ty>, // `|x| -> T { .. }`, by the body
     pub tests: Vec<TestDef>,
     pub locates: bool, // the program asks where a panic came from
     pub places: HashMap<usize, (usize, usize)>, // by expression, if so: line and column

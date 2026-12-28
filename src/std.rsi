@@ -54,6 +54,28 @@ pub trait Allocator { fn allocate(&self, l: Layout) -> Result<NonNull<[u8]>, All
 pub trait GlobalAlloc { fn alloc(&self, l: Layout) -> *mut u8; fn dealloc(&self, p: *mut u8, l: Layout); }
 
 impl Any {
+    // The operators' own methods, `=`: written by Gen::arith.
+    #[rb("=+")] fn add<T>(&self, o: T) -> Self;
+    #[rb("=-")] fn sub<T>(&self, o: T) -> Self;
+    #[rb("=*")] fn mul<T>(&self, o: T) -> Self;
+    #[rb("=/")] fn div<T>(&self, o: T) -> Self;
+    #[rb("=%")] fn rem<T>(&self, o: T) -> Self;
+    #[rb("=&")] fn bitand<T>(&self, o: T) -> Self;
+    #[rb("=|")] fn bitor<T>(&self, o: T) -> Self;
+    #[rb("=^")] fn bitxor<T>(&self, o: T) -> Self;
+    #[rb("=<<")] fn shl<T>(&self, o: T) -> Self;
+    #[rb("=>>")] fn shr<T>(&self, o: T) -> Self;
+    #[rb("=+=")] fn add_assign<T>(&mut self, o: T);
+    #[rb("=-=")] fn sub_assign<T>(&mut self, o: T);
+    #[rb("=*=")] fn mul_assign<T>(&mut self, o: T);
+    #[rb("=/=")] fn div_assign<T>(&mut self, o: T);
+    #[rb("=%=")] fn rem_assign<T>(&mut self, o: T);
+    #[rb("=&=")] fn bitand_assign<T>(&mut self, o: T);
+    #[rb("=|=")] fn bitor_assign<T>(&mut self, o: T);
+    #[rb("=^=")] fn bitxor_assign<T>(&mut self, o: T);
+    #[rb("=<<=")] fn shl_assign<T>(&mut self, o: T);
+    #[rb("=>>=")] fn shr_assign<T>(&mut self, o: T);
+    #[rb("(-%0).$S")] fn neg(&self) -> Self;
     #[rb("$0")] fn borrow(&self) -> &Self;
     #[rb("$0")] fn borrow_mut(&mut self) -> &mut Self;
     #[rb("Rust.assign($1, $0.deep_dup)")] fn clone_into<T>(&self, to: &mut T);

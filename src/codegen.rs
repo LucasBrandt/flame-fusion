@@ -80,7 +80,6 @@ pub struct Gen {
     pub const_done: HashSet<String>,
     pub const_queue: Vec<ConstJob>,
     pub const_text: HashMap<String, (String, Vec<String>)>,
-    pub layouts: HashMap<String, Layout>,
     pub type_names: HashMap<String, String>, // constants in Rust::T
     pub type_defs: Vec<String>,
     pub type_queue: Vec<Ty>,
@@ -317,6 +316,7 @@ impl Gen {
             rb: String::new(),
             has_closure: false,
             is_async: false,
+            is_const: false,
             self_ty: None,
             line: 0,
             foreign: false,
@@ -376,32 +376,12 @@ impl Gen {
                     if self.any_drop && self.cx.has_impl(t, "Drop") {
                         return true;
                     }
-                    self.field_types(t).iter().any(|f| self.drops_in(f, seen))
+                    self.cx.field_types(t).iter().any(|f| self.drops_in(f, seen))
                 }
             },
             Ty::Fn(_, _) => self.any_drop,
             _ => false,
         }
-    }
-
-    pub fn field_types(&mut self, t: &Ty) -> Vec<Ty> {
-        let args = payload(t);
-        let name = con_name(t);
-        let mut out = Vec::new();
-        if let Some(s) = self.cx.structs.get(&name).cloned() {
-            for f in &s.fields {
-                let t = self.cx.field_ty(&s.generics, &args, &f.ty);
-                out.push(self.cx.full(&t));
-            }
-        } else if let Some(e) = self.cx.enums.get(&name).cloned() {
-            for v in &e.variants {
-                for f in &v.fields {
-                    let t = self.cx.field_ty(&e.generics, &args, &f.ty);
-                    out.push(self.cx.full(&t));
-                }
-            }
-        }
-        out
     }
 
     pub fn drop_glue(&mut self, t: &Ty) {
@@ -1458,7 +1438,7 @@ impl Gen {
             return self.expr(e);
         }
         let t = self.own_ty(e);
-        let constant = matches!(&e.kind, ExprKind::Path(_)) && !self.has_drop_glue(&t, 0);
+        let constant = matches!(&e.kind, ExprKind::Path(_)) && !self.cx.has_drop_glue(&t, 0);
         if constant || !self.needs_drop(&t) {
             let s = self.expr(e);
             return self.unit_value(e, s);
@@ -2628,7 +2608,7 @@ impl Gen {
         seen.push(show(&t));
         let mut inner = payload(&t);
         if self.cx.derives(&con_name(&t), "Debug") {
-            inner.extend(self.field_types(&t));
+            inner.extend(self.cx.field_types(&t));
         }
         inner.iter().any(|x| self.shows_iter(x, seen))
     }
@@ -2644,7 +2624,7 @@ impl Gen {
         }
         seen.push(show(&t));
         let mut inner = payload(&t);
-        inner.extend(self.field_types(&t));
+        inner.extend(self.cx.field_types(&t));
         inner.iter().any(|x| self.has_cell(x, seen))
     }
 
@@ -2688,7 +2668,7 @@ impl Gen {
                 }
                 todo.extend(payload(&t));
                 if self.cx.derives(&con_name(&t), "Debug") {
-                    todo.extend(self.field_types(&t));
+                    todo.extend(self.cx.field_types(&t));
                 }
             }
         }
@@ -2706,7 +2686,7 @@ impl Gen {
         }
         seen.push(show(&t));
         let mut inner = payload(&t);
-        inner.extend(self.field_types(&t));
+        inner.extend(self.cx.field_types(&t));
         for x in inner {
             self.signed_widths(&x, seen, found);
         }
@@ -3180,7 +3160,7 @@ impl Gen {
                 let class = self.ctor_name(&t, &c.variant, true);
                 if self.is_union(&t) {
                     let whole = self.exact_ty(e);
-                    let (_, of) = match self.field_place(&whole, &fields[0].name) {
+                    let (_, of) = match self.cx.field_place(&whole, &fields[0].name) {
                         Some(found) => found,
                         None => die(e.line, &format!("cannot tell how `{}` lies in memory", show(&whole))),
                     };
@@ -3739,6 +3719,14 @@ impl Gen {
     }
 
     fn fill(&mut self, sig: &Sig, recv: &str, callee: &Callee, args: &Vec<String>, ret: &Ty) -> String {
+        if sig.rb.starts_with('=') {
+            let op = sig.rb[1..].to_string();
+            if op.ends_with('=') {
+                let place = format!("{}.v", atom(recv));
+                return format!("{} = {}", place, self.arith(&op[..op.len() - 1], &place, &args[0], &strip(&callee.self_ty)));
+            }
+            return format!("({})", self.arith(&op, recv, &args[0], &strip(&callee.self_ty)));
+        }
         let recv_ty = &con_name(&callee.self_ty);
         if self.cx.low && !sig.user && ["as_ptr", "as_ptr_range", "substr_range", "subslice_range", "element_offset"].contains(&sig.name.as_str()) {
             if sig.owner == "str" {
@@ -3814,7 +3802,7 @@ impl Gen {
                 out.push_str(&con_name(&c.args[at])[1..]);
                 i += 2;
             } else if c == '$' && next == 'G' {
-                out.push_str(&self.has_drop_glue(&callee.args[0], 0).to_string());
+                out.push_str(&self.cx.has_drop_glue(&callee.args[0], 0).to_string());
                 i += 2;
             } else if c == '$' && next == 'V' {
                 // From a pointer to a reference, which is a cell only if it has to be.
@@ -3905,7 +3893,11 @@ impl Gen {
                 "collect" => return format!("{}.{}", atom(recv), self.collector(ret, line)),
                 "sum" | "product" => return format!("{}.{}(:{})", atom(recv), name, con_name(ret)),
                 "parse" => return format!("{}.parse(:{})", atom(recv), con_name(&payload(ret)[0])),
-                "try_into" | "hash" | "unzip" | "downcast_ref" | "downcast_mut" | "downcast" | "is" | "or_default" | "concat" | "join" => {
+                "hash" => {
+                    let ht = strip(&self.cx.full(&c.args[c.args.len() - 1]));
+                    return self.hash_into(recv, from, &args[0], &ht);
+                }
+                "try_into" | "unzip" | "downcast_ref" | "downcast_mut" | "downcast" | "is" | "or_default" | "concat" | "join" => {
                     die(line, &format!("`{}` through a path is not supported; write it as a method call, inside a closure if need be", name))
                 }
                 _ => {}
@@ -3979,7 +3971,7 @@ impl Gen {
             }
             if sig.owner == "mem" && ["$Z", "$A", "$O", "$T"].contains(&sig.rb.as_str()) {
                 let wide = c.args[0].clone();
-                if sig.name.ends_with("_of_val") && self.is_unsized(&wide) {
+                if sig.name.ends_with("_of_val") && self.cx.is_unsized(&wide) {
                     let is_size = sig.name == "size_of_val";
                     if !is_mark(&wide, "str") && !is_slice(&wide) {
                         self.wants_placed.insert("dyn".to_string());
@@ -4126,7 +4118,7 @@ impl Gen {
         match t {
             Ty::Con(_, args) if ["Cell", "RefCell", "Mutex", "RwLock", "OnceCell", "UnsafeCell"].contains(&n.as_str()) || n.starts_with("Atomic") => !args.is_empty() || n.starts_with("Atomic"),
             Ty::Con(_, args) if ["tuple", "Option", "Result", "Reverse", "Array"].contains(&n.as_str()) => args.iter().any(|a| self.has_cells(a)),
-            Ty::Con(_, _) if self.cx.is_user(&n) && !self.cx.is_copy(t) => self.field_types(t).iter().any(|f| self.has_cells(f)),
+            Ty::Con(_, _) if self.cx.is_user(&n) && !self.cx.is_copy(t) => self.cx.field_types(t).iter().any(|f| self.has_cells(f)),
             _ => false,
         }
     }
@@ -4180,14 +4172,14 @@ impl Gen {
 
     // Size and alignment, for capacities: how far a Vec grows depends on them.
     fn bytes_of(&mut self, t: &Ty) -> (usize, usize) {
-        match self.layout_of(t) {
+        match self.cx.layout_of(t) {
             Ok(l) => (l.size, l.align),
             Err(_) => (8, 8),
         }
     }
 
     fn layout(&mut self, t: &Ty, line: usize) -> (usize, usize) {
-        match self.layout_of(t) {
+        match self.cx.layout_of(t) {
             Ok(l) => (l.size, l.align),
             Err(what) => die(line, &format!("the size of `{}` depends on internals of rustc that Verneuil does not model", what)),
         }
@@ -4199,7 +4191,7 @@ impl Gen {
         let mut at = 0;
         for field in path.split('.') {
             self.layout(&t, line);
-            match self.field_place(&t, field) {
+            match self.cx.field_place(&t, field) {
                 Some((offset, inner)) => {
                     at += offset;
                     t = inner;

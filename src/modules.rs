@@ -39,6 +39,7 @@ pub struct Modules {
     pub taken: HashSet<String>,
     pub homes: HashMap<String, String>, // full paths, by the name an item goes by
     pub traits: HashSet<String>,
+    pub values: HashSet<String>, // functions, constants and statics
     pub types: HashSet<String>, // full names of structs, enums and unions
     pub std: HashSet<String>,
     pub crates: Vec<Crate>,
@@ -301,6 +302,9 @@ impl Modules {
                 }
                 let canon = self.define(m, &name);
                 self.list[m].vis.insert(name, vis);
+                if ["fn", "const", "static"].contains(&it.kind.as_str()) {
+                    self.values.insert(canon.clone());
+                }
                 if it.kind == "trait" {
                     self.traits.insert(canon.clone());
                 }
@@ -588,7 +592,9 @@ impl Modules {
                 return if segs.len() == 1 { Some(Found::Module(*c)) } else { self.find(*c, &segs[1..], as_mod, seen) };
             }
         }
-        if let Some(c) = module.items.get(name) {
+        // A function can share its name with a crate or module, but nothing is inside it.
+        let inside = segs.len() > 1;
+        if let Some(c) = module.items.get(name).filter(|c| !inside || !self.values.contains(*c)) {
             let mut out = vec![c.clone()];
             out.extend(segs[1..].to_vec());
             return Some(Found::Item(out));

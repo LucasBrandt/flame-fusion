@@ -8,6 +8,7 @@ use crate::ast::*;
 use crate::codegen::{float_const, float_limit};
 use crate::names::{int_bits, int_fits, is_raw, is_signed};
 use crate::library::{is_lib, is_lib_line, native};
+use crate::layout::Layout;
 use crate::parser::is_binding;
 use crate::select::{bounds_in, std_assoc, untag};
 
@@ -62,6 +63,16 @@ pub struct ConstAt {
     pub in_trait: bool, // a default
 }
 
+const CLEVER: &str = "this constant is too clever to use in a type";
+
+// How a statement of a `const fn` left off.
+enum Flow {
+    Value(i128),
+    Return(i128),
+    Break,
+    Continue,
+}
+
 #[derive(Clone, Debug)]
 pub struct Ctor {
     pub ty: Ty,
@@ -97,6 +108,7 @@ enum Pending {
     Into(Ty, Ty),
     TryInto(Ty, Ty, Ty),
     Join(Ty, Ty),
+    Bound(Ty, Ty), // what was passed for a type parameter, and a trait it needs
 }
 
 struct Inst {
@@ -119,6 +131,8 @@ pub struct Cx {
     pub aliases: HashMap<String, AliasDef>,
     pub consts: HashMap<String, Ty>,
     pub const_vals: HashMap<String, Expr>,
+    pub closure_rets: HashMap<usize, Ty>,
+    pub const_fns: HashMap<String, Rc<FnDef>>, // for the lengths of arrays
     pub lengths: Vec<Expr>,
     pub fmt_scopes: HashMap<usize, Vec<String>>,
     pub homes: HashMap<String, String>,
@@ -141,11 +155,11 @@ pub struct Cx {
     kinds: Vec<char>,
     locals: Vec<Local>,
     pending: Vec<Pending>,
-    bounded: Vec<(Ty, String)>, // what was passed for a type parameter, and a trait it needs
     pub given: HashMap<String, Vec<Ty>>, // the current function's bounds: see select.rs
     pub with_assoc: HashMap<String, Vec<ImplInfo>>, // impls by the associated types they set
     pub const_res: HashMap<usize, (ConstAt, Ty)>,
     pub const_list: HashMap<String, Vec<ConstAt>>,
+    pub layouts: RefCell<HashMap<String, Layout>>,
     proving: RefCell<Vec<String>>, // the questions `fits` is in the middle of
     proved: RefCell<HashMap<String, bool>>,
     scope: Vec<Generic>, // bounds in force while signatures are read
@@ -397,6 +411,7 @@ impl Cx {
             }
         }
         if user {
+            self.closure_rets = p.closure_rets.clone();
             self.lengths = p.lengths.clone();
             self.fmt_scopes = p.fmt_scopes.clone();
             self.homes = p.homes.clone();
@@ -640,13 +655,12 @@ impl Cx {
     pub fn eval(&self, e: &Expr) -> i128 {
         match self.constant_in(e, &self.env) {
             Some(n) => n,
-            None => die(e.line, "this constant is too clever to use in a type"),
+            None => die(e.line, CLEVER),
         }
     }
 
     // None if it depends on something not known yet.
     pub fn constant_in(&self, e: &Expr, env: &HashMap<String, Ty>) -> Option<i128> {
-        let stuck = || die(e.line, "this constant is too clever to use in a type");
         Some(match &e.kind {
             ExprKind::Int(s, _) => {
                 let digits = s.replace("_", "");
@@ -680,7 +694,7 @@ impl Cx {
                     ">=" => (x >= y) as i128,
                     "&&" => x & y,
                     "||" => x | y,
-                    _ => stuck(),
+                    _ => die(e.line, CLEVER),
                 }
             }
             ExprKind::Unary(op, a) if op == "-" => -self.constant_in(a, env)?,
@@ -718,29 +732,177 @@ impl Cx {
                 }
             }
             ExprKind::Call(f, args) => match &f.kind {
-                ExprKind::Path(p) if args.is_empty() && p.canon[p.canon.len() - 1] == "size_of" && !p.gens.is_empty() => {
-                    let t = self.lower_in(&p.gens[0], env);
-                    self.size_of(&t)? as i128
+                ExprKind::Path(p) => {
+                    let name = p.canon[p.canon.len() - 1].as_str();
+                    if args.is_empty() && !p.gens.is_empty() && ["size_of", "align_of", "min_align_of"].contains(&name) {
+                        let t = self.lower_in(&p.gens[0], env);
+                        if has_open(&t) {
+                            return None;
+                        }
+                        let l = self.layout_of(&t).ok()?;
+                        return Some(if name == "size_of" { l.size } else { l.align } as i128);
+                    }
+                    let mut vals = Vec::new();
+                    for a in args {
+                        vals.push(self.constant_in(a, env)?);
+                    }
+                    self.run_const_fn(e, p, vals)?
                 }
-                _ => stuck(),
+                _ => die(e.line, CLEVER),
             },
-            _ => stuck(),
+            ExprKind::Method(recv, name, _, args) => {
+                if let (ExprKind::Str(s), "len") = (&recv.kind, name.as_str()) {
+                    return Some(s.len() as i128);
+                }
+                let x = match (self.items_of(recv), name.as_str()) {
+                    (Some(n), "len") => return Some(n as i128),
+                    _ => self.constant_in(recv, env)?,
+                };
+                let y = match args.first() {
+                    Some(a) => self.constant_in(a, env)?,
+                    None => 0,
+                };
+                match name.as_str() {
+                    "ilog10" if x > 0 => x.to_string().len() as i128 - 1,
+                    "ilog2" if x > 0 => 127 - x.leading_zeros() as i128,
+                    "pow" => x.pow(y as u32),
+                    "count_ones" if x >= 0 => x.count_ones() as i128,
+                    "trailing_zeros" if x > 0 => x.trailing_zeros() as i128,
+                    "next_power_of_two" if x >= 0 => (x as u128).next_power_of_two() as i128,
+                    "div_ceil" if y > 0 && x >= 0 => (x + y - 1) / y,
+                    "saturating_sub" => (x - y).max(0),
+                    _ => die(e.line, CLEVER),
+                }
+            }
+            _ => die(e.line, CLEVER),
         })
     }
 
-    // The size of the types that have an obvious one.
-    fn size_of(&self, t: &Ty) -> Option<usize> {
-        match self.shallow(t) {
-            Ty::Con(n, args) => match n.as_str() {
-                _ if is_int(&n) => Some(int_bits(&n) as usize / 8),
-                "f64" => Some(8),
-                "f32" | "char" => Some(4),
-                "bool" => Some(1),
-                "()" => Some(0),
-                "Array" => Some(self.size_of(&args[0])? * con_name(&args[1])[1..].parse::<usize>().ok()?),
-                _ => None,
-            },
+    // How many elements a constant array or list of bytes has.
+    fn items_of(&self, e: &Expr) -> Option<usize> {
+        match &e.kind {
+            ExprKind::Array(items, _) => Some(items.len()),
+            ExprKind::Str(s) => Some(s.len()),
+            ExprKind::Ref(_, x) => self.items_of(x),
+            ExprKind::Path(p) => self.items_of(self.const_vals.get(&p.canon[p.canon.len() - 1])?),
             _ => None,
+        }
+    }
+
+    // A `const fn` over integers, run on the spot.
+    fn run_const_fn(&self, e: &Expr, p: &Path, args: Vec<i128>) -> Option<i128> {
+        let name = &p.canon[p.canon.len() - 1];
+        let f = match self.const_fns.get(name) {
+            Some(f) => Rc::clone(f),
+            None => die(e.line, CLEVER),
+        };
+        let mut vars: Vec<(String, i128)> = Vec::new();
+        for (param, v) in f.params.iter().zip(args) {
+            match &param.pat.kind {
+                PatKind::Bind(n, _, _, None) => vars.push((n.clone(), v)),
+                _ => die(e.line, CLEVER),
+            }
+        }
+        match self.run_block(f.body.as_ref()?, &mut vars) {
+            Flow::Value(v) | Flow::Return(v) => Some(v),
+            _ => die(e.line, CLEVER),
+        }
+    }
+
+    fn run_block(&self, b: &Block, vars: &mut Vec<(String, i128)>) -> Flow {
+        let mark = vars.len();
+        for s in &b.stmts {
+            let flow = match s {
+                Stmt::Let(pat, _, Some(init), None) => match (&pat.kind, self.run(init, vars)) {
+                    (PatKind::Bind(n, _, _, None), Flow::Value(v)) => {
+                        vars.push((n.clone(), v));
+                        Flow::Value(0)
+                    }
+                    (_, other) => other,
+                },
+                Stmt::Expr(e) => self.run(e, vars),
+                _ => die(0, CLEVER),
+            };
+            match flow {
+                Flow::Value(_) => {}
+                other => return other,
+            }
+        }
+        let out = match &b.tail {
+            Some(e) => self.run(e, vars),
+            None => Flow::Value(0),
+        };
+        vars.truncate(mark);
+        out
+    }
+
+    fn run(&self, e: &Expr, vars: &mut Vec<(String, i128)>) -> Flow {
+        match &e.kind {
+            ExprKind::Block(b) => self.run_block(b, vars),
+            ExprKind::Return(Some(x)) => match self.run(x, vars) {
+                Flow::Value(v) => Flow::Return(v),
+                other => other,
+            },
+            ExprKind::Break(label, None) if label.is_empty() => Flow::Break,
+            ExprKind::Continue(label) if label.is_empty() => Flow::Continue,
+            ExprKind::If(c, then, els) => match self.run(c, vars) {
+                Flow::Value(0) => els.as_ref().map(|x| self.run(x, vars)).unwrap_or(Flow::Value(0)),
+                Flow::Value(_) => self.run_block(then, vars),
+                other => other,
+            },
+            ExprKind::While(label, c, b) if label.is_empty() => {
+                let mut fuel = 1_000_000;
+                loop {
+                    match self.run(c, vars) {
+                        Flow::Value(0) => return Flow::Value(0),
+                        Flow::Value(_) => {}
+                        other => return other,
+                    }
+                    match self.run_block(b, vars) {
+                        Flow::Break => return Flow::Value(0),
+                        Flow::Return(v) => return Flow::Return(v),
+                        _ => {}
+                    }
+                    fuel -= 1;
+                    if fuel == 0 {
+                        die(e.line, "this constant takes too long to work out");
+                    }
+                }
+            }
+            ExprKind::Assign(op, place, value) => {
+                let v = match self.run(value, vars) {
+                    Flow::Value(v) => v,
+                    other => return other,
+                };
+                if let ExprKind::Path(p) = &place.kind {
+                    if let Some(at) = vars.iter().rposition(|(n, _)| *n == p.segs[0]) {
+                        let old = vars[at].1;
+                        vars[at].1 = match op.as_str() {
+                            "=" => v,
+                            "+=" => old + v,
+                            "-=" => old - v,
+                            "*=" => old * v,
+                            "/=" => old / v,
+                            "%=" => old % v,
+                            "<<=" => old << v,
+                            ">>=" => old >> v,
+                            "&=" => old & v,
+                            "|=" => old | v,
+                            _ => old ^ v,
+                        };
+                        return Flow::Value(0);
+                    }
+                }
+                die(e.line, CLEVER)
+            }
+            _ => {
+                // Plain arithmetic: the variables look like constant parameters to `constant_in`.
+                let env: HashMap<String, Ty> = vars.iter().map(|(n, v)| (n.clone(), con(&format!("#{}", v)))).collect();
+                match self.constant_in(e, &env) {
+                    Some(v) => Flow::Value(v),
+                    None => die(e.line, CLEVER),
+                }
+            }
         }
     }
 
@@ -891,6 +1053,7 @@ impl Cx {
             return shared || args.iter().all(|a| con_name(a).starts_with('#') || self.fits(a, trait_name, &Vec::new()));
         }
         match trait_name {
+            "DoubleEndedIterator" | "ExactSizeIterator" | "FusedIterator" => self.fits(&t, "Iterator", &Vec::new()),
             "Iterator" | "Future" if by_ref => match &t {
                 Ty::RefMut(x) => self.fits(x, trait_name, &Vec::new()),
                 _ => false,
@@ -1459,6 +1622,11 @@ impl Cx {
                 if self.known(from) && self.known(to) {
                     let e = self.try_error(from, to);
                     self.unify(err, &e);
+                    return;
+                }
+            }
+            Pending::Bound(of, tr) => {
+                if self.settled_by(of, tr) {
                     return;
                 }
             }
@@ -2075,7 +2243,12 @@ impl Cx {
                     }
                     Ty::Con(tr, args) => {
                         if self.traits.contains_key(tr) {
-                            self.bounded.push((of.clone(), tr.clone()));
+                            let wanted: Vec<Ty> = args.iter().filter(|a| !is_binding(a)).map(|a| subst(a, &map)).collect();
+                            let mut open = Vec::new();
+                            for a in &wanted {
+                                open.push(self.holes(a));
+                            }
+                            self.pending.push(Pending::Bound(of.clone(), Ty::Con(tr.clone(), open)));
                         }
                         for a in args {
                             if is_binding(a) {
@@ -2110,7 +2283,6 @@ impl Cx {
         self.bind = Vec::new();
         self.kinds = Vec::new();
         self.pending = Vec::new();
-        self.bounded = Vec::new();
         self.want = None;
         self.expect = HashMap::new();
         self.res = HashMap::new();
@@ -2223,54 +2395,64 @@ impl Cx {
         self.settle();
     }
 
-    // Whether some number in here could still be of any width.
-    fn has_literal(&self, t: &Ty) -> bool {
-        match self.shallow(t) {
-            Ty::Var(v) => self.kinds[v] != 'a',
-            Ty::Con(_, args) => args.iter().any(|a| self.has_literal(a)),
-            Ty::Ref(x) | Ty::RefMut(x) => self.has_literal(&x),
-            _ => false,
+    // `T: Trait<X>` with one of them not fully known: if only one impl can be meant, that says
+    // what they are. `connect(("localhost", 80))`: the 80 is a u16, because only that has an impl.
+    // False if it is worth asking again later.
+    fn settled_by(&mut self, of: &Ty, tr: &Ty) -> bool {
+        let of = self.resolved(of);
+        let (name, args) = match tr {
+            Ty::Con(n, args) => (n.clone(), args.iter().map(|a| self.resolved(a)).collect::<Vec<_>>()),
+            _ => return true,
+        };
+        if let Ty::Var(v) = of {
+            if self.kinds[v] == 'a' {
+                return false;
+            }
         }
-    }
-
-    // `connect(("localhost", 80))`: the 80 is a u16, because only that has an impl.
-    fn pin_literal(&mut self, of: &Ty, tr: &str) {
-        let mut found = None;
-        for i in self.impls.get(tr).unwrap_or(&Vec::new()) {
+        if !has_var(&of) && !args.iter().any(|a| has_var(a)) {
+            return true;
+        }
+        let mut found: Vec<ImplInfo> = Vec::new();
+        for i in self.impls.get(&name).unwrap_or(&Vec::new()) {
             let mut map = HashMap::new();
-            if self.matches(&i.self_ty, of, &mut map) && self.bounds_hold(&i.bounds, &map) {
-                if found.is_some() {
-                    return;
-                }
-                found = Some((i.self_ty.clone(), i.bounds.clone()));
+            if self.matches(&i.self_ty, &of, &mut map) && self.args_fit(&name, &i.args, &args, &of, &mut map) && self.bounds_hold(&i.bounds, &map) {
+                found.push(i.clone());
             }
         }
-        if let Some((pattern, bounds)) = found {
-            let mut map = HashMap::new();
-            for g in &bounds {
-                let v = self.fresh();
-                map.insert(g.name.clone(), v);
+        if found.len() != 1 {
+            return found.is_empty();
+        }
+        let mut map = HashMap::new();
+        for g in &found[0].bounds {
+            let v = self.fresh();
+            map.insert(g.name.clone(), v);
+        }
+        let pattern = subst(&found[0].self_ty, &map);
+        self.unify(&pattern, &of);
+        let have: Vec<Ty> = found[0].args.iter().map(|a| subst(a, &map)).collect();
+        let have = self.trait_args(&name, &have, &of);
+        let want = self.trait_args(&name, &args, &of);
+        for (h, w) in have.iter().zip(&want) {
+            if !is_con(h, "_") && !is_con(w, "_") {
+                let h = self.holes(h);
+                self.unify(&h, w);
             }
-            self.unify(&subst(&pattern, &map), of);
-            for g in &bounds {
-                for b in &g.bounds {
-                    if let Ty::Con(n, _) = b {
-                        if self.traits.contains_key(n) && self.has_literal(&map[&g.name]) {
-                            self.pin_literal(&map[&g.name].clone(), n);
-                        }
-                    }
+        }
+        for (t, b) in bounds_in(&found[0].bounds) {
+            if let Ty::Con(n, a) = &b {
+                if self.impls.contains_key(n) && self.traits.contains_key(n) {
+                    let t = subst(&t, &map);
+                    let t = self.holes(&t);
+                    let a = a.iter().filter(|a| !is_binding(a)).map(|a| subst(a, &map)).collect();
+                    self.pending.push(Pending::Bound(t, Ty::Con(n.clone(), a)));
                 }
             }
         }
+        true
     }
 
     // Sums whose type nobody pinned down add up to their own item type.
     fn settle(&mut self) {
-        for (of, tr) in std::mem::take(&mut self.bounded) {
-            if self.has_literal(&of) {
-                self.pin_literal(&of, &tr);
-            }
-        }
         for p in std::mem::take(&mut self.pending) {
             match p {
                 Pending::Same(a, b) | Pending::AsRef(a, b) => self.unify(&a, &strip(&b)),
@@ -2672,6 +2854,11 @@ impl Cx {
             Ty::Fn(_, r) => *r.clone(),
             _ => self.fresh(),
         };
+        if let Some(t) = self.closure_rets.get(&body.id).cloned() {
+            let low = self.lower(&t);
+            let t = self.holes(&low);
+            self.unify(&ret, &t);
+        }
         self.rets.push(ret.clone());
         let loops = std::mem::take(&mut self.loops);
         if self.expr_diverges(body) { self.infer(body); } else { self.check(body, &ret) }
@@ -3888,6 +4075,16 @@ impl Cx {
         if let Some(b) = &res.bound {
             self.settle_bound(&i.callee, b);
         }
+        if name == "start_bound" || name == "end_bound" {
+            // `R: RangeBounds<usize>`, even where R is `..` and has no index of its own.
+            let index = self.tag_of(&rt).and_then(|tag| self.promises(&strip_tag(&tag)).into_iter().find_map(|b| match b {
+                Ty::Con(n, a) if n == "RangeBounds" && !a.is_empty() => Some(a[0].clone()),
+                _ => None,
+            }));
+            if let Some(t) = index {
+                self.unify(&i.ret, &con1("Bound", ref_to(t)));
+            }
+        }
         let sig = self.sigs[i.callee.sig].clone();
         let prelude = !sig.user;
         self.check_args(args, &i.params);
@@ -4079,6 +4276,17 @@ impl Cx {
 // `&T` as a receiver has T's bounds one deref away.
 fn strip_tag(tag: &str) -> String {
     tag.trim_start_matches("&mut ").trim_start_matches('&').to_string()
+}
+
+// Does it still mention a type parameter?
+fn has_open(t: &Ty) -> bool {
+    match t {
+        Ty::Param(_) | Ty::Proj(_, _, _) => true,
+        Ty::Con(n, args) => n.starts_with("#?") || args.iter().any(|a| has_open(a)),
+        Ty::Ref(x) | Ty::RefMut(x) | Ty::Tag(_, x) => has_open(x),
+        Ty::Fn(args, r) => args.iter().any(|a| has_open(a)) || has_open(r),
+        Ty::Var(_) => false,
+    }
 }
 
 fn has_var(t: &Ty) -> bool {

@@ -35,6 +35,7 @@ pub struct Parser {
     saw_unsized: bool,
     pub looks_low: bool,
     impl_args: Option<Vec<Generic>>, // `impl Trait` arguments met while reading a signature
+    is_const: bool,     // the qualifiers just read included `const`
     variadic: bool,     // the signature just read ended in `...`
     impl_trait: String, // the trait of the impl being read
     pub prog: Program,
@@ -357,6 +358,7 @@ impl Parser {
             saw_unsized: false,
             looks_low: false,
             impl_args: None,
+            is_const: false,
             variadic: false,
             impl_trait: String::new(),
             prog: Program::default(),
@@ -622,7 +624,10 @@ impl Parser {
             for (i, t) in a.args.iter().enumerate() {
                 if t.kind == T::Ident && a.args[i + 1].text != "::" {
                     if !DERIVES.contains(&t.text.as_str()) {
-                        die(t.line, &format!("cannot find derive macro `{}` in this scope", t.text));
+                        if self.in_dependency() {
+                            continue; // whoever needs the impl will not find it
+                        }
+                        die(t.line, &format!("cannot find derive macro `{}` in this scope; if it is a procedural macro, Verneuil cannot run those yet", t.text));
                     }
                     derives.push(t.text.clone());
                 }
@@ -816,7 +821,9 @@ impl Parser {
     // `unsafe`, `extern "C"`, `const fn`, `async`: only the last one means anything here.
     fn qualifiers(&mut self) -> bool {
         let mut is_async = false;
+        self.is_const = false;
         loop {
+            self.is_const = self.is_const || self.is("const") && !self.is_at(1, "{");
             if self.is("async") {
                 is_async = true;
             } else if self.is("extern") {
@@ -1014,6 +1021,7 @@ impl Parser {
 
     fn fn_def(&mut self, is_async: bool) -> FnDef {
         let line = self.line();
+        let is_const = self.is_const;
         self.expect("fn");
         let name = self.ident();
         let mut generics = self.generics();
@@ -1086,7 +1094,7 @@ impl Parser {
         let before = self.closures;
         let body = if self.eat(";") { None } else { Some(self.block()) };
         let has_closure = self.closures > before;
-        FnDef { name, generics, self_kind, self_is_mut, params, ret, body, rb: String::new(), has_closure, is_async, self_ty, line, foreign: self.in_dependency(), tracked: false }
+        FnDef { name, generics, self_kind, self_is_mut, params, ret, body, rb: String::new(), has_closure, is_async, is_const, self_ty, line, foreign: self.in_dependency(), tracked: false }
     }
 
     fn impl_def(&mut self, line: usize) {
@@ -2064,7 +2072,13 @@ impl Parser {
             }
         }
         if self.eat("->") {
-            self.ty();
+            // With a type, the body is just the block: `|| -> T { .. }()` calls the closure.
+            let ret = self.ty();
+            let block_line = self.line();
+            let b = self.block();
+            let body = self.mk(block_line, ExprKind::Block(b));
+            self.prog.closure_rets.insert(body.id, ret);
+            return self.mk(line, ExprKind::Closure(params, boxed(body), is_move));
         }
         let body = self.expr();
         self.mk(line, ExprKind::Closure(params, boxed(body), is_move))

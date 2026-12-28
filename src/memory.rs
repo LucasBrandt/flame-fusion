@@ -112,7 +112,7 @@ impl Gen {
     }
 
     fn describe(&mut self, t: &Ty, shown: &str) -> String {
-        let layout = self.layout_of(t).ok();
+        let layout = self.cx.layout_of(t).ok();
         let (size, align) = match &layout {
             Some(l) => (l.size.to_string(), l.align),
             None => ("nil".to_string(), 8),
@@ -180,7 +180,7 @@ impl Gen {
         }
         if let Some(s) = self.cx.structs.get(&n).cloned() {
             if s.is_union {
-                let types = self.fields_of(&s.generics, &args, &s.fields);
+                let types = self.cx.fields_of(&s.generics, &args, &s.fields);
                 let mut fields = Vec::new();
                 for (f, t) in s.fields.iter().zip(&types) {
                     fields.push(format!(", {}: {}", ident(&f.name), self.type_ref(t)));
@@ -188,7 +188,7 @@ impl Gen {
                 return format!("raw(\"{}\", {}, {}, {}{})", shown, size, align, self.class_ref(t), fields.join(""));
             }
             if self.cx.is_user(&n) || n == "Reverse" || n == "Wrapping" {
-                let types = self.fields_of(&s.generics, &args, &s.fields);
+                let types = self.cx.fields_of(&s.generics, &args, &s.fields);
                 let class = if self.cx.is_user(&n) { self.class_ref(t) } else { format!("Rust::{}", n) };
                 return format!("struct(\"{}\", {}, {}, {}{})", shown, size, align, class, self.pieces(&layout, &types, &s.fields));
             }
@@ -199,7 +199,7 @@ impl Gen {
             };
             let mut variants = Vec::new();
             for (i, v) in e.variants.iter().enumerate() {
-                let types = self.fields_of(&e.generics, &args, &v.fields);
+                let types = self.cx.fields_of(&e.generics, &args, &v.fields);
                 let number = match &layout.tags[i] {
                     Some(k) => k.to_string(),
                     None => "nil".to_string(),
@@ -252,7 +252,7 @@ impl Gen {
                     Some(c) => self.cx.exact(&c[c.len() - 1]),
                     None => return format!("Rust::Ptr.of({}, {})", self.expr(e), ty),
                 };
-                match self.field_place(&unbox(&from), name) {
+                match self.cx.field_place(&unbox(&from), name) {
                     Some((at, _)) => format!("{}.field({}, {})", owner, at, ty),
                     None => {
                         // The layout is unknown, but the object is there to point into.
