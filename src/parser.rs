@@ -1139,9 +1139,10 @@ impl Parser {
             }
             "Result" if args.len() < 2 && segs.len() > 1 => {
                 let ok = if args.is_empty() { unit() } else { args.remove(0) };
-                let err = if segs[segs.len() - 2] == "fmt" { "fmt::Error" } else { "io::Error" };
+                let err = if segs[segs.len() - 2] == "fmt" { "FmtError" } else { "io::Error" };
                 return Ty::Con("Result".to_string(), vec![ok, con(err)]);
             }
+            "Error" if segs.len() > 1 && segs[segs.len() - 2] == "fmt" => return con("FmtError"),
             "Error" if segs.len() > 1 && segs[segs.len() - 2] != "error" => {
                 return con(&format!("{}::Error", segs[segs.len() - 2]));
             }
@@ -1616,7 +1617,11 @@ impl Parser {
                 }
                 if self.eat("(") {
                     let args = self.args(")");
+                    let traits = if name == "fmt" { self.mods.fmt_traits(self.cur) } else { Vec::new() };
                     e = self.mk(line, ExprKind::Method(boxed(e), name, gens, args));
+                    if !traits.is_empty() {
+                        self.prog.fmt_scopes.insert(e.id, traits);
+                    }
                 } else {
                     e = self.mk(line, ExprKind::Field(boxed(e), name));
                 }
@@ -2065,7 +2070,11 @@ impl Parser {
             "write" | "writeln" => {
                 args.push(self.expr());
                 self.eat(",");
-                args.push(self.format_args(line, close));
+                let mut f = self.format_args(line, close);
+                if let (ExprKind::Format(pieces), "writeln") = (&mut f.kind, name) {
+                    pieces.push(Piece { lit: "\n".to_string(), arg: None, spec: String::new(), spec_args: Vec::new() });
+                }
+                args.push(self.mk(line, ExprKind::Macro("format_args".to_string(), vec![f])));
             }
             "assert" | "debug_assert" => {
                 args.push(self.expr());
@@ -2087,7 +2096,6 @@ impl Parser {
         }
         self.expect(close);
         self.no_struct = saved;
-        let name = if name == "format_args" { "format" } else { name };
         self.mk(line, ExprKind::Macro(name.to_string(), args))
     }
 

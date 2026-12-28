@@ -25,6 +25,8 @@ pub enum ControlFlow<B, C> { Continue(C), Break(B) }
 pub enum Entry<K, V> { Occupied(OccupiedEntry<K, V>), Vacant(VacantEntry<K, V>) }
 pub enum ErrorKind { NotFound, PermissionDenied, AlreadyExists, InvalidInput, InvalidData, UnexpectedEof, Other }
 pub enum IntErrorKind { Empty, InvalidDigit, PosOverflow, NegOverflow, Zero }
+pub struct FmtError;
+pub enum Alignment { Left, Right, Center }
 pub enum FpCategory { Nan, Infinite, Zero, Subnormal, Normal }
 pub struct ManuallyDrop<T>(T);
 pub struct RecvError;
@@ -559,8 +561,9 @@ impl String {
     #[rb("$0.retain_chars")] fn retain<F: Fn(char) -> bool>(&mut self, f: F);
     #[rb("Rust.capacity($0, $0.bytesize, 8)")] fn capacity(&self) -> usize;
     #[rb("Rust.reserve($0, $1)")] fn reserve(&mut self, n: usize);
-    #[rb("$0.write_fmt($1)")] fn write_str(&mut self, s: &str) -> Result<(), fmt::Error>;
-    #[rb("$0.write_fmt($1.name)")] fn write_char(&mut self, c: char) -> Result<(), fmt::Error>;
+    fn write_str(&mut self, s: &str) -> Result<(), FmtError>;
+    fn write_char(&mut self, c: char) -> Result<(), FmtError>;
+    fn write_fmt(&mut self, args: Arguments) -> Result<(), FmtError>;
     #[rb("$0 << $1.to_a.join")] fn extend<U>(&mut self, it: Iter<U>);
 }
 
@@ -1533,30 +1536,89 @@ impl<B> Cow<B> {
 }
 
 impl Formatter {
-    #[rb("$0.write_fmt($1)")] fn write_str(&mut self, s: &str) -> Result<(), fmt::Error>;
-    fn pad(&mut self, s: &str) -> Result<(), fmt::Error>;
-    #[rb("$0.write_fmt($1.name)")] fn write_char(&mut self, c: char) -> Result<(), fmt::Error>;
+    fn write_str(&mut self, s: &str) -> Result<(), FmtError>;
+    fn write_char(&mut self, c: char) -> Result<(), FmtError>;
+    fn write_fmt(&mut self, args: Arguments) -> Result<(), FmtError>;
+    fn pad(&mut self, s: &str) -> Result<(), FmtError>;
+    fn pad_integral(&mut self, pos: bool, prefix: &str, s: &str) -> Result<(), FmtError>;
     #[rb("$0.width_opt")] fn width(&self) -> Option<usize>;
     #[rb("$0.precision_opt")] fn precision(&self) -> Option<usize>;
+    #[rb("$0.align_opt")] fn align(&self) -> Option<Alignment>;
     #[rb("$0.alternate?")] fn alternate(&self) -> bool;
     #[rb("$0.fill_char")] fn fill(&self) -> char;
     #[rb("$0.plus?")] fn sign_plus(&self) -> bool;
     #[rb("$0.minus?")] fn sign_minus(&self) -> bool;
     #[rb("$0.zero?")] fn sign_aware_zero_pad(&self) -> bool;
-    #[rb("$0.pad_integral($1, $2, $3)")] fn pad_integral(&mut self, pos: bool, prefix: &str, s: &str) -> Result<(), fmt::Error>;
-    #[rb("$0.write_fmt($1)")] fn write_fmt(&mut self, s: String) -> Result<(), fmt::Error>;
-    fn debug_struct(&mut self, n: &str) -> DebugBuilder;
-    fn debug_tuple(&mut self, n: &str) -> DebugBuilder;
-    fn debug_list(&mut self) -> DebugBuilder;
-    fn debug_map(&mut self) -> DebugBuilder;
-    fn debug_set(&mut self) -> DebugBuilder;
+    fn debug_struct(&mut self, n: &str) -> DebugStruct;
+    fn debug_tuple(&mut self, n: &str) -> DebugTuple;
+    fn debug_list(&mut self) -> DebugList;
+    fn debug_map(&mut self) -> DebugMap;
+    fn debug_set(&mut self) -> DebugSet;
 }
 
-impl DebugBuilder {
-    #[rb("$0.field($1, $2)")] fn field<T>(&mut self, n: &str, x: &T) -> &mut DebugBuilder;
-    #[rb("$0.entry($1)")] fn entry<T>(&mut self, x: &T) -> &mut DebugBuilder;
-    #[rb("$0.entries($1)")] fn entries<T>(&mut self, it: Iter<T>) -> &mut DebugBuilder;
-    fn finish(&mut self) -> Result<(), fmt::Error>;
+impl DebugStruct {
+    fn field<T>(&mut self, n: &str, x: &T) -> &mut DebugStruct;
+    fn field_with<F: Fn(&mut Formatter) -> Result<(), FmtError>>(&mut self, n: &str, f: F) -> &mut DebugStruct;
+    fn finish(&mut self) -> Result<(), FmtError>;
+    fn finish_non_exhaustive(&mut self) -> Result<(), FmtError>;
+}
+
+impl DebugTuple {
+    fn field<T>(&mut self, x: &T) -> &mut DebugTuple;
+    fn field_with<F: Fn(&mut Formatter) -> Result<(), FmtError>>(&mut self, f: F) -> &mut DebugTuple;
+    fn finish(&mut self) -> Result<(), FmtError>;
+    fn finish_non_exhaustive(&mut self) -> Result<(), FmtError>;
+}
+
+impl DebugList {
+    fn entry<T>(&mut self, x: &T) -> &mut DebugList;
+    fn entry_with<F: Fn(&mut Formatter) -> Result<(), FmtError>>(&mut self, f: F) -> &mut DebugList;
+    fn entries<T>(&mut self, it: Iter<T>) -> &mut DebugList;
+    fn finish(&mut self) -> Result<(), FmtError>;
+    fn finish_non_exhaustive(&mut self) -> Result<(), FmtError>;
+}
+
+impl DebugSet {
+    fn entry<T>(&mut self, x: &T) -> &mut DebugSet;
+    fn entry_with<F: Fn(&mut Formatter) -> Result<(), FmtError>>(&mut self, f: F) -> &mut DebugSet;
+    fn entries<T>(&mut self, it: Iter<T>) -> &mut DebugSet;
+    fn finish(&mut self) -> Result<(), FmtError>;
+    fn finish_non_exhaustive(&mut self) -> Result<(), FmtError>;
+}
+
+impl DebugMap {
+    fn entry<K, V>(&mut self, k: &K, v: &V) -> &mut DebugMap;
+    fn key<K>(&mut self, k: &K) -> &mut DebugMap;
+    fn value<V>(&mut self, v: &V) -> &mut DebugMap;
+    fn key_with<F: Fn(&mut Formatter) -> Result<(), FmtError>>(&mut self, f: F) -> &mut DebugMap;
+    fn value_with<F: Fn(&mut Formatter) -> Result<(), FmtError>>(&mut self, f: F) -> &mut DebugMap;
+    fn entries<K, V>(&mut self, it: Iter<(K, V)>) -> &mut DebugMap;
+    fn finish(&mut self) -> Result<(), FmtError>;
+    fn finish_non_exhaustive(&mut self) -> Result<(), FmtError>;
+}
+
+impl Arguments {
+    #[rb("$0.to_s.bytes")] fn as_bytes(&self) -> &Vec<u8>;
+    #[rb("Rust.static_text($0)")] fn as_str(&self) -> Option<&str>;
+}
+
+impl fmt {
+    #[rb("Rust::FromFn.from")] fn from_fn<F: Fn(&mut Formatter) -> Result<(), FmtError>>(f: F) -> FromFn;
+    #[rb("$1.to_s")] fn format(args: Arguments) -> String;
+}
+
+// `x.fmt(f)` and `fmt::LowerHex::fmt(&x, f)`; infer.rs finds out which trait is meant.
+impl Any {
+    #[rb("$1.fmt($0, nil)")] fn fmt_Display(&self, f: &mut Formatter) -> Result<(), FmtError>;
+    #[rb("$1.fmt($0, \"?\")")] fn fmt_Debug(&self, f: &mut Formatter) -> Result<(), FmtError>;
+    #[rb("$1.fmt($0, \"x\")")] fn fmt_LowerHex(&self, f: &mut Formatter) -> Result<(), FmtError>;
+    #[rb("$1.fmt($0, \"X\")")] fn fmt_UpperHex(&self, f: &mut Formatter) -> Result<(), FmtError>;
+    #[rb("$1.fmt($0, \"b\")")] fn fmt_Binary(&self, f: &mut Formatter) -> Result<(), FmtError>;
+    #[rb("$1.fmt($0, \"o\")")] fn fmt_Octal(&self, f: &mut Formatter) -> Result<(), FmtError>;
+    #[rb("$1.fmt($0, \"e\")")] fn fmt_LowerExp(&self, f: &mut Formatter) -> Result<(), FmtError>;
+    #[rb("$1.fmt($0, \"E\")")] fn fmt_UpperExp(&self, f: &mut Formatter) -> Result<(), FmtError>;
+    #[rb("$1.fmt($0, \"P\")")] fn fmt_Address(&self, f: &mut Formatter) -> Result<(), FmtError>;
+    #[rb("$1.fmt($0, \"p\")")] fn fmt_Pointer(&self, f: &mut Formatter) -> Result<(), FmtError>;
 }
 
 impl mem {

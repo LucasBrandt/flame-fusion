@@ -39,6 +39,8 @@ pub struct Gen {
     pub cx: Cx,
     pub unchecked: bool,
     pub test: bool,
+    streams: bool, // some formatting may fail or be watched, so `write!` has to go piece by piece
+    sinks: bool,   // the program has its own fmt::Write
     pub instances: Vec<Instance>,
     pub by_key: HashMap<String, usize>,
     pub queue: Vec<usize>,
@@ -238,6 +240,8 @@ impl Gen {
             }
         }
         let drops = droppers.iter().any(|d| !is_lib(d) || words.contains(d));
+        self.sinks = p.impls.iter().any(|im| !is_lib_line(im.line) && im.trait_ty.as_ref().map(|t| con_name(t) == "std::fmt::Write").unwrap_or(false));
+        self.streams = self.sinks || words.contains("FmtError");
         let channel = words.contains("channel") || words.contains("sync_channel");
         self.counts = ["downgrade", "strong_count", "try_unwrap", "make_mut", "get_mut", "into_inner"].iter().any(|w| words.contains(*w));
         self.asks_size = words.contains("size_hint") || words.contains("capacity");
@@ -1396,6 +1400,10 @@ impl Gen {
             }
         }
         if name.starts_with("dyn ") {
+            let fname = con_name(have);
+            if is_int(&fname) && is_signed(&fname) && ["dyn LowerHex", "dyn UpperHex", "dyn Binary", "dyn Octal"].contains(&name.as_str()) {
+                return radix_view(&s, &fname, "x");
+            }
             let from = strip(&h);
             let fname = con_name(&from);
             if fname.starts_with("dyn ") || fname == "Iter" {
@@ -2112,28 +2120,123 @@ impl Gen {
                     self.ends_clean = !s.is_empty() && !s.ends_with('\n');
                     continue;
                 }
-                let mut s = self.rv(a);
+                let parts = self.format_arg(a, p);
+                let s = parts[0].clone();
                 let t = con_name(&self.ty(a));
-                if is_int(&t) && is_signed(&t) && ["x", "X", "b", "o"].iter().any(|k| p.spec.ends_with(k)) {
-                    s = format!("{}.as_u{}", atom(&s), &t[1..]);
-                }
                 let plain = is_int(&t) || t == "f32" || self.cx.is_user(&t) || ["str", "String", "char", "bool"].contains(&t.as_str());
                 let code = if p.spec.is_empty() {
                     if plain { s } else { format!("Rust.display({})", s) }
                 } else if p.spec == "?" {
                     format!("Rust.debug({})", s)
                 } else {
-                    let mut args = vec![s, format!("\"{}\"", escape(&p.spec))];
-                    for x in &p.spec_args {
-                        args.push(self.rv(x));
-                    }
-                    format!("Rust.fmt({})", args.join(", "))
+                    format!("Rust.fmt({}{})", parts.join(", "), self.debug_bits(a, &p.spec))
                 };
                 self.ends_clean = is_int(&t) || is_float(&t) || t == "bool" || p.spec == "?";
                 out.push_str(&format!("#{{{}}}", code));
             }
         }
         out
+    }
+
+    // Rust::Arguments[..]: the pieces of a format string, still apart.
+    fn arguments(&mut self, e: &Expr) -> String {
+        let mut out: Vec<String> = Vec::new();
+        let mut lit = String::new();
+        if let ExprKind::Format(pieces) = &e.kind {
+            for p in pieces {
+                lit.push_str(&p.lit);
+                if let Some(a) = &p.arg {
+                    // rustc folds plain literals into the text around them.
+                    match &a.kind {
+                        ExprKind::Str(s) if p.spec.is_empty() => {
+                            lit.push_str(s);
+                            continue;
+                        }
+                        ExprKind::Int(s, _) if p.spec.is_empty() && is_digits(s) => {
+                            lit.push_str(s);
+                            continue;
+                        }
+                        _ => {}
+                    }
+                    if !lit.is_empty() {
+                        out.push(format!("\"{}\"", escape(&lit)));
+                        lit = String::new();
+                    }
+                    out.push(format!("[{}]", self.format_arg(a, p).join(", ")));
+                }
+            }
+        }
+        if !lit.is_empty() {
+            out.push(format!("\"{}\"", escape(&lit)));
+        }
+        format!("Rust::Arguments[{}]", out.join(", "))
+    }
+
+    // The value to print, its spec if it has one, and any width or precision the spec asks for.
+    fn format_arg(&mut self, a: &Expr, p: &Piece) -> Vec<String> {
+        let t = self.ty(a);
+        let mut out = vec![radix_view(&self.rv(a), &con_name(&t), &p.spec)];
+        if !p.spec.is_empty() {
+            // `P` is the address of what a reference points at; `p` lets the type itself decide.
+            let spec = match &p.spec {
+                s if s.ends_with('p') && self.own_ty(a) != t => format!("{}P", &s[..s.len() - 1]),
+                s => s.clone(),
+            };
+            out.push(format!("\"{}\"", escape(&spec)));
+            for x in &p.spec_args {
+                out.push(self.rv(x));
+            }
+        }
+        out
+    }
+
+    // Whether printing these could fail, or go to something that sees the pieces.
+    fn may_stop(&mut self, e: &Expr) -> bool {
+        if self.sinks {
+            return true;
+        }
+        match &e.kind {
+            ExprKind::Format(pieces) => pieces.iter().any(|p| match &p.arg {
+                Some(a) => {
+                    let t = con_name(&self.ty(a));
+                    !(is_int(&t) || is_float(&t) || ["str", "String", "char", "bool", "()"].contains(&t.as_str()))
+                }
+                None => false,
+            }),
+            _ => false,
+        }
+    }
+
+    // `{:x?}` on something with negative numbers inside has to know how wide they are.
+    fn debug_bits(&mut self, a: &Expr, spec: &str) -> String {
+        let t = self.ty(a);
+        if !(spec.ends_with("x?") || spec.ends_with("X?")) || is_int(&con_name(&t)) {
+            return String::new();
+        }
+        let mut found: Vec<u32> = Vec::new();
+        self.signed_widths(&t, &mut Vec::new(), &mut found);
+        match found.len() {
+            0 => String::new(),
+            1 => format!(", bits: {}", found[0]),
+            _ => die(a.line, "`{:x?}` over signed integers of several sizes is not supported"),
+        }
+    }
+
+    fn signed_widths(&mut self, t: &Ty, seen: &mut Vec<String>, found: &mut Vec<u32>) {
+        let t = strip(t);
+        let name = con_name(&t);
+        if is_int(&name) && is_signed(&name) && !found.contains(&int_bits(&name)) {
+            found.push(int_bits(&name));
+        }
+        if seen.contains(&show(&t)) {
+            return;
+        }
+        seen.push(show(&t));
+        let mut inner = payload(&t);
+        inner.extend(self.field_types(&t));
+        for x in inner {
+            self.signed_widths(&x, seen, found);
+        }
     }
 
     fn format_of(&mut self, e: &Expr) -> String {
@@ -2164,11 +2267,20 @@ impl Gen {
                 let s = self.format_of(&args[0]);
                 if s.contains("#{") { format!("\"{}\"", s) } else { format!("+\"{}\"", s) }
             }
+            "format_args" => self.arguments(&args[0]),
             "write" | "writeln" => {
+                if self.cx.res.contains_key(&e.id) {
+                    return self.method(e, &args[0], "write_fmt", &args[1..].to_vec(), false);
+                }
                 let t = self.rv(&args[0]);
-                let s = self.format_of(&args[1]);
-                let nl = if name == "writeln" { "\\n" } else { "" };
-                format!("{}.write_fmt(\"{}{}\")", atom(&t), s, nl)
+                let f = match &args[1].kind {
+                    ExprKind::Macro(_, f) => f[0].clone(),
+                    _ => args[1].clone(),
+                };
+                if self.streams && self.may_stop(&f) {
+                    return format!("{}.write_fmt({})", atom(&t), self.arguments(&f));
+                }
+                format!("{}.write_fmt(\"{}\")", atom(&t), self.format_of(&f))
             }
             "panic" | "unreachable" | "todo" | "unimplemented" => {
                 let s = self.format_of(&args[0]);
@@ -2941,7 +3053,8 @@ impl Gen {
         self.note_types(ret);
         // f32 borrows f64's methods and rounds the answer.
         let single = sig.owner == "Float" && recv_ty == "f32";
-        let recv = if single { format!("{}.to_f", atom(recv)) } else { recv.to_string() };
+        let bits = sig.owner == "Any" && is_int(recv_ty) && is_signed(recv_ty) && ["fmt_LowerHex", "fmt_UpperHex", "fmt_Binary", "fmt_Octal"].contains(&sig.name.as_str());
+        let recv = if bits { radix_view(recv, recv_ty, "x") } else if single { format!("{}.to_f", atom(recv)) } else { recv.to_string() };
         let args: Vec<String> = args.iter().map(|a| if single { format!("{}.to_f", atom(a)) } else { a.clone() }).collect();
         let mut out = String::new();
         let t: Vec<char> = if args.len() == 1 { with_literal(sig, &args[0]) } else { sig.rb.clone() }.chars().collect();
@@ -3773,6 +3886,14 @@ fn ruby_number(text: &str) -> String {
     } else {
         s
     }
+}
+
+// `{:x}` and its like show a negative number's bits.
+fn radix_view(s: &str, t: &str, spec: &str) -> String {
+    if is_int(t) && is_signed(t) && ["x", "X", "b", "o", "x?", "X?"].iter().any(|k| spec.ends_with(k)) {
+        return format!("{}.as_u{}", atom(s), &t[1..]);
+    }
+    s.to_string()
 }
 
 fn strip_ref(t: &Ty) -> Ty {

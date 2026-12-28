@@ -1,0 +1,137 @@
+   42|42   | 42  |   42|**42***|00042|+42|+0042|00042|00042
+  -42|-42  | -42 |-0042|-42|-0042|-42|-42|  -42
+ff FF 10 101 0xff 0xFF 0o10 0b101 0x000000ff 0000000101    0xa| 0xa   | +a
+ff 11111110 177777 0xffffff01 ffffffffffffffff 0xFF55 80000000000000000000000000000000
+1.0 0.2     2.35| -0003.14 +2 1.2345e3 1.2E-4 1.235e5        1.5e1| -0000001.5e1| 1.0E1       |
+NaN -0.0 -0 inf 1000000000000000000000 1e16 0.0000001
+NaN +inf -0000inf      NaN 00000inf +0000inf
+0e0 1.2e3 1.25e3 2e1 1.8446744073709551615E19 -7e0 1.000e5 1e2
+     3.14|     6|3.142| 3.142|3.14     |3.141590|3.14159
+0.30000000000000004 1000000000000000.0 1.2345678901234568e17 1.1754944e-38
+ab   |ab   | ab  |   ab|-abc--|hé|h    |  h  ||
+é  |  é| é ||'\''|'a'|  true|false |tr|
+"ab"|"a\"b"|"it's"|"tab\t nl\n cr\r nul\0 bell\u{7} del\u{7f}"|"é \u{301} \u{200b} \u{a0} 😀 \u{e000} ﾞ"
+'"' '\n' '\u{301}' '\u{200d}' '\u{10ffff}' 'ß'
+own       |        rc|    b     |Some("x")|None|()
+1 2 1 n "n" {} {1} 1
+Node { left: One(Leaf), type: "t", right: None }
+Node {
+    left: One(
+        Leaf,
+    ),
+    type: "t",
+    right: None,
+}
+Deep { unit: Unit, pair: Pair(-1, 0.5), list: [Some("a\nb"), None], map: {"": [], "k": [1, 200]}, set: {'a', 'z'}, empty: (), none: [], nested: (1, ('c', "s"), (9,)), cell: RefCell { value: Cell { value: 3 } } }
+Deep {
+    unit: Unit,
+    pair: Pair(
+        -1,
+        0.5,
+    ),
+    list: [
+        Some(
+            "a\nb",
+        ),
+        None,
+    ],
+    map: {
+        "": [],
+        "k": [
+            1,
+            200,
+        ],
+    },
+    set: {
+        'a',
+        'z',
+    },
+    empty: (),
+    none: [],
+    nested: (
+        1,
+        (
+            'c',
+            "s",
+        ),
+        (
+            9,
+        ),
+    ),
+    cell: RefCell {
+        value: Cell {
+            value: 3,
+        },
+    },
+}
+Deep { unit: Unit, pair: Pair(ffffffff, 0.5), list: [Some("a\nb"), None], map: {"": [], "k": [01, c8]}, set: {'a', 'z'}, empty: (), none: [], nested: (01, ('c', "s"), (09,)), cell: RefCell { value: Cell { value: 03 } } }
+{
+    "": [],
+    "k": [
+        0x01,
+        0xC8,
+    ],
+}
+(    1,  2.55, "x")|[1.2, 2.0]|(
+    1,
+)
+1..5 ..=3 .. 'a'..='c' 1.5..
+[1, 2] Some(
+    Some(
+        (),
+    ),
+)
+Manual { list: [1, -2, "end"], map: {"a": 1, "b": -2, 1: Unit}, set: {'x', ..}, with: T(2,    7), args: 1
+2, .. }
+Manual {
+    list: [
+        1,
+        -2,
+        "end",
+    ],
+    map: {
+        "a": 1,
+        "b": -2,
+        1: Unit,
+    },
+    set: {
+        'x',
+        ..
+    },
+    with: T(
+        2,
+           7,
+    ),
+    args: 1
+    2,
+    ..
+}
+AB { .. }C(..)[][..]{..}(1,){}
+AB { .. }C(..)[][..]{..}(
+    1,
+){}
+Unit Pair(0, 0.0) RefCell { value: 5 }
+RefCell { value: <borrowed> } RefCell {
+    value: <borrowed>,
+}
+Display=-300 Debug=-300 LowerHex=fed4 UpperHex=FED4 Binary=1111111011010100 Octal=177324 LowerExp=-3e2 UpperExp=-3E2 LowerHex=0xfed4 Display=-0000300 Display=    -300
+[' ' none None None false false false false] [' ' none Some(5) None false false false false] ['*' left Some(7) Some(3) true false false false] [' ' right None None false false true false] [' ' center None None false true false false] [' ' none Some(10) Some(0) false false true true] ['é' right Some(3) None false false false false]
+   abc/    ff|abc   /ff    | abc  / +ff       12/    ff|12    /ff    | +12  / +ff  
+Ok(()) <    é>!1é
+Ok(()) <    é>!1é< -4.5>!1-4.5
+[1, "s", Unit, [Some(1.0)]] [
+    Some(
+        1.0,
+    ),
+]
+ff LowerHex=0xfed4
+001-002
+true
+["a1b", " ", " ", "22", "+", "3", "0x", "ff", " ", "\"", "q", "\\n", "", "\"", "1", ".", "50", "-", "0", "0", "0", "0", "5", "||", "Some", "(", "1", ")", "|", "Pair", "(\n", "    ", "1", ",\n", "    ", "2", ".", "0", ",\n", ")", "\n", "\n"]
+Err(Error) Ok(()) Ok(())
+["x", "yz"] 3
+<q>HELLO WÖRLD <'><x><'><y>
+Err(Error) s:one 0.1. an error occurred when formatting an argument
+true
+true
+Some("lit") None   5

@@ -6,7 +6,8 @@ use crate::ast::LINES;
 use crate::lexer::{lex, Tok, T};
 use crate::macros::punct;
 
-const FILES: [(&str, &str); 3] = [
+const FILES: [(&str, &str); 4] = [
+    ("fmt", include_str!("std/fmt.rs")),
     ("sync", include_str!("std/sync.rs")),
     ("thread", include_str!("std/thread.rs")),
     ("time", include_str!("std/time.rs")),

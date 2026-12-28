@@ -104,6 +104,8 @@ pub struct Cx {
     pub const_vals: HashMap<String, Expr>,
     pub const_impls: HashMap<String, Ty>, // the self type of the impl it was written in
     pub lengths: Vec<Expr>,
+    pub fmt_scopes: HashMap<usize, Vec<String>>,
+    fmt_bounds: Vec<(Ty, String)>, // `T: Display` in the function at hand
     pub user_types: HashSet<String>,
     pub std_traits: HashSet<String>,
     pub types: Vec<Ty>,
@@ -123,6 +125,8 @@ pub struct Cx {
     rets: Vec<Ty>,
     loops: Vec<(String, Ty)>,
 }
+
+pub const FMT_TRAITS: [&str; 9] = ["Display", "Debug", "LowerHex", "UpperHex", "Binary", "Octal", "LowerExp", "UpperExp", "Pointer"];
 
 pub fn is_int(name: &str) -> bool {
     match name {
@@ -269,6 +273,7 @@ impl Cx {
         }
         if user {
             self.lengths = p.lengths.clone();
+            self.fmt_scopes = p.fmt_scopes.clone();
         }
     }
 
@@ -1613,6 +1618,14 @@ impl Cx {
                 ret = args[0].clone();
             }
         }
+        self.fmt_bounds = Vec::new();
+        for (g, a) in s.bounds.iter().zip(&c.args) {
+            for b in &g.bounds {
+                if FMT_TRAITS.contains(&con_name(b).as_str()) {
+                    self.fmt_bounds.push((strip(a), con_name(b)));
+                }
+            }
+        }
         self.rets.push(ret.clone());
         if let Some(b) = &f.body {
             let t = self.block(b, Some(ret.clone()));
@@ -2292,10 +2305,25 @@ impl Cx {
                 }
                 match name.as_str() {
                     "format" => con("String"),
+                    "format_args" => con("Arguments"),
                     "matches" => con("bool"),
                     "write" | "writeln" => {
+                        // On a type with its own fmt::Write, it is a call to that.
+                        let mut at = Some(tys[0].clone());
+                        while let Some(t) = at {
+                            let name = con_name(&self.shallow(&t));
+                            let own = self.is_user(&name) || name.starts_with("dyn ");
+                            if own && !is_borrow(&self.shallow(&t)) && self.traits.contains_key("std::fmt::Write") && self.implements(&t, "std::fmt::Write") {
+                                let mut res = self.find_method(&tys[0], "write_fmt", e.line);
+                                let i = self.inst(res.callee.sig, Some(res.recv.clone()), &Vec::new());
+                                res.callee = i.callee;
+                                self.res.insert(e.id, res);
+                                return i.ret;
+                            }
+                            at = self.deref_step(&t);
+                        }
                         let io = ["Stdout", "Stderr", "Vec", "File"].contains(&con_name(&self.full(&tys[0])).as_str());
-                        Ty::Con("Result".to_string(), vec![unit(), con(if io { "io::Error" } else { "fmt::Error" })])
+                        Ty::Con("Result".to_string(), vec![unit(), con(if io { "io::Error" } else { "FmtError" })])
                     }
                     "assert_eq" | "assert_ne" | "debug_assert_eq" | "debug_assert_ne" => {
                         self.unify(&tys[0], &tys[1]);
@@ -2722,6 +2750,19 @@ impl Cx {
                     }
                 }
             }
+            if last == "fmt" && FMT_TRAITS.contains(&named.as_str()) && !self.is_user(&named) {
+                let t = match (&p.owner, args.first()) {
+                    (None, Some(a)) => strip(&self.shallow(a)),
+                    (None, None) => self.fresh(),
+                    _ => strip(&ty),
+                };
+                let through = match args.first().map(|a| self.shallow(a)) {
+                    Some(Ty::Ref(x)) => is_borrow(&self.shallow(&x)),
+                    _ => false,
+                };
+                let id = self.under("Any", &if named == "Pointer" && through { "fmt_Address".to_string() } else { format!("fmt_{}", named) })[0];
+                return self.inst(id, Some(t), &p.gens);
+            }
             let mut ids = self.lookup(&ty, &last);
             if ids.is_empty() {
                 ids = self.under(&real, &last);
@@ -2874,7 +2915,8 @@ impl Cx {
             let t = self.owner_ty(p);
             let owner = con_name(&t);
             let std_trait = !self.known(&t) || self.arity(&owner) == 0 && !self.is_user(&owner);
-            if self.traits.contains_key(&p.canon[p.canon.len() - 2]) || self.lookup(&t, last).len() > 1 || (std_trait && !is_int(&owner)) {
+            let named = p.canon[p.canon.len() - 2].as_str();
+            if self.traits.contains_key(named) || FMT_TRAITS.contains(&named) || self.lookup(&t, last).len() > 1 || (std_trait && !is_int(&owner)) {
                 let closure = match &args[0].kind {
                     ExprKind::Closure(_, _, _) => true,
                     _ => false,
@@ -2923,6 +2965,34 @@ impl Cx {
         i.ret
     }
 
+    // `x.fmt(f)`: any of nine traits could be meant, and which one is up to what is in scope.
+    fn find_fmt(&mut self, e: &Expr, rt: &Ty) -> Res {
+        self.solve_pending();
+        let mut t = self.shallow(rt);
+        while let Ty::Ref(x) | Ty::RefMut(x) = &t {
+            t = self.shallow(x);
+        }
+        let own: Vec<usize> = self.lookup(&t, "fmt").into_iter().filter(|i| !FMT_TRAITS.contains(&self.sigs[*i].trait_name.as_str())).collect();
+        if !own.is_empty() {
+            return self.find_method(rt, "fmt", e.line);
+        }
+        let bounded: Vec<String> = self.fmt_bounds.iter().filter(|(b, _)| self.full(b) == self.full(&t)).map(|(_, tr)| tr.clone()).collect();
+        let mut traits = if bounded.is_empty() { self.fmt_scopes.get(&e.id).cloned().unwrap_or_default() } else { bounded };
+        let user = self.is_user(&con_name(&t));
+        traits.retain(|tr| !user || self.has_impl(&t, tr) || tr == "Debug" && self.implements(&t, tr));
+        traits.sort();
+        traits.dedup();
+        if traits.len() != 1 {
+            die(e.line, "cannot tell which trait this `fmt` belongs to; write `fmt::Display::fmt(&x, f)`");
+        }
+        let id = self.under("Any", &format!("fmt_{}", traits[0]))[0];
+        let mut chain = vec![self.shallow(rt)];
+        while let Ty::Ref(x) | Ty::RefMut(x) = &chain[chain.len() - 1].clone() {
+            chain.push(self.shallow(x));
+        }
+        self.found(id, t, chain, false)
+    }
+
     // Result<to, _>, with the error filled in once both ends are known.
     fn try_result(&mut self, from: Ty, ret: &Ty) -> Ty {
         let to = match self.shallow(ret) {
@@ -2942,8 +3012,12 @@ impl Cx {
         if let (Ty::Con(n, a), "call") = (self.shallow(&strip(&self.shallow(&rt))), name) {
             let _ = (n, a);
         }
-        let mut res = self.find_method(&rt, name, e.line);
-        let ids = self.lookup(&res.recv, name);
+        let mut res = if name == "fmt" && args.len() == 1 {
+            self.find_fmt(e, &rt)
+        } else {
+            self.find_method(&rt, name, e.line)
+        };
+        let ids = if self.sigs[res.callee.sig].name == name { self.lookup(&res.recv, name) } else { Vec::new() };
         if ids.len() > 1 && !args.is_empty() {
             let t = self.infer(&args[0]);
             res.callee.sig = self.pick(&ids, &vec![t]);

@@ -5,6 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use crate::codegen::float_const;
 use crate::crates::{Attrs, Crate};
+use crate::infer::FMT_TRAITS;
 use crate::lexer::{Tok, T};
 use crate::library::is_lib;
 
@@ -207,7 +208,8 @@ impl Modules {
         if is_lib(path) {
             // `std::Duration` for types, unless std has two of them; full paths for the rest.
             let is_type = name.starts_with(|c: char| c.is_uppercase()) && name.contains(|c: char| c.is_lowercase());
-            if !is_type || self.std.contains(name) || self.taken.contains(&canon) {
+            canon = format!("std::{}", name);
+            if !is_type || path == "std::fmt" || self.std.contains(name) || self.taken.contains(&canon) {
                 canon = format!("{}::{}", path, name);
             }
         } else if self.taken.contains(&canon) || (name == "main" && m != self.crates[self.krate].root) {
@@ -441,6 +443,9 @@ impl Modules {
         if segs.len() == 1 {
             return Some(Found::Module(own));
         }
+        if segs[1..] == ["fmt", "Error"] {
+            return Some(Found::Item(vec!["FmtError".to_string()]));
+        }
         let found = self.find(own, &segs[1..], as_mod, seen);
         if found.is_some() { found } else { Some(Found::Item(segs[1..].to_vec())) }
     }
@@ -634,5 +639,23 @@ impl Modules {
             }
         }
         None
+    }
+
+    // Which of the formatting traits `use` has brought in here, and so could lend `x.fmt(f)` its `fmt`.
+    pub fn fmt_traits(&self, m: usize) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut k = m;
+        loop {
+            for import in self.list[k].uses.values() {
+                let path = &import.path;
+                if path.len() > 2 && path[path.len() - 2] == "fmt" && FMT_TRAITS.contains(&path[path.len() - 1].as_str()) {
+                    out.push(path[path.len() - 1].clone());
+                }
+            }
+            if !self.list[k].is_block {
+                return out;
+            }
+            k = self.list[k].parent;
+        }
     }
 }

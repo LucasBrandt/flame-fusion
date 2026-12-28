@@ -57,9 +57,9 @@ pub struct Slot {
     pub by_cell: bool,
 }
 
-const RUNTIME_TRAITS: [&str; 13] = [
+const RUNTIME_TRAITS: [&str; 18] = [
     "Display", "Debug", "PartialEq", "PartialOrd", "Ord", "Hash", "Clone", "Iterator", "Drop", "Error", "Future", "LowerHex",
-    "UpperHex",
+    "UpperHex", "Binary", "Octal", "LowerExp", "UpperExp", "Pointer",
 ];
 
 fn number_after(s: &str, from: usize) -> (usize, usize) {
@@ -203,6 +203,11 @@ impl Gen {
             ("Debug", _) => "fmt_debug".to_string(),
             ("LowerHex", _) => "fmt_x".to_string(),
             ("UpperHex", _) => "fmt_X".to_string(),
+            ("Binary", _) => "fmt_b".to_string(),
+            ("Octal", _) => "fmt_o".to_string(),
+            ("LowerExp", _) => "fmt_e".to_string(),
+            ("UpperExp", _) => "fmt_E".to_string(),
+            ("Pointer", _) => "fmt_p".to_string(),
             ("Clone", "clone") => "deep_dup".to_string(),
             ("Drop", _) => "drop!".to_string(),
             ("Hash", _) => "hash_into".to_string(),

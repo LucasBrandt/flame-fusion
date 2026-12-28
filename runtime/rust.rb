@@ -75,7 +75,7 @@ module Rust
     def to_s
       return super unless respond_to?(:fmt)
       f = Formatter.new
-      fmt(f)
+      raise Panic, "a Display implementation returned an error unexpectedly: Error" if fmt(f).is_a?(Err)
       f.out
     end
 
@@ -91,17 +91,10 @@ module Rust
 
     def ref_at(name) = FieldRef.new(self, name.is_a?(::Integer) ? :"@_#{name}" : :"@#{name}")
 
-    def debug(opts)
-      if respond_to?(:fmt_debug)
-        f = Formatter.new(opts)
-        fmt_debug(f)
-        return f.out
-      end
-      names = self.class.field_names
-      return self.class.rust_name if names.empty?
-      vals = deconstruct.map { |v| Rust.debug(v, opts) }
-      return Rust.debug_group("#{self.class.rust_name}(", vals, ")", opts) if self.class.positional
-      Rust.debug_group("#{self.class.rust_name} {", self.class.shown_names.zip(vals).map { |k, v| "#{k}: #{v}" }, "}", opts)
+    # #[derive(Debug)], unless the type has its own.
+    def fmt_debug(f)
+      type = self.class
+      f.answer { f.fields(type.rust_name, type.positional ? nil : type.shown_names, deconstruct) }
     end
   end
 
@@ -265,14 +258,14 @@ module Rust
   class SendError < Struct
     tuple_fields :_0
     def to_s = "sending on a closed channel"
-    def debug(_) = "SendError { .. }"
+    def fmt_debug(f) = f.debug_struct("SendError").finish_non_exhaustive
   end
 
   class TrySendError < Enum
     Full = tuple(:Full, 1)
     Disconnected = tuple(:Disconnected, 1)
     def to_s = is_a?(Full) ? "sending on a full channel" : "sending on a closed channel"
-    def debug(_) = is_a?(Full) ? "Full(..)" : "Disconnected(..)"
+    def fmt_debug(f) = f.write_str(is_a?(Full) ? "Full(..)" : "Disconnected(..)")
   end
 
   class TryRecvError < Enum
@@ -311,7 +304,7 @@ module Rust
     Owned = tuple(:Owned, 1)
     def v = @_0
     def to_s = Rust.display(@_0)
-    def debug(opts) = Rust.debug(@_0, opts)
+    def fmt_debug(f) = f.fmt(@_0, "?")
     def into_owned = is_a?(Owned) ? @_0 : @_0.deep_dup
     def order_key = @_0
     def ==(other) = @_0 == (other.is_a?(Cow) ? other.v : other)
@@ -497,7 +490,7 @@ module Rust
     def ==(other) = v == (other.is_a?(Cellular) ? other.v : other)
     def <=>(other) = v <=> (other.is_a?(Cellular) ? other.v : other)
     def to_s = Rust.display(v)
-    def debug(opts) = Rust.debug(v, opts)
+    def fmt_debug(f) = f.fmt(v, "?")
     def iter_mut = v.iter_mut
     def iter_mut_ref = v.iter_mut_ref
     def get_mut = v
@@ -588,7 +581,7 @@ module Rust
     def deep_dup = self.class.new(@v.deep_dup)
     def ==(other) = other.is_a?(Cell) && @v == other.v
     def <=>(other) = @v <=> other.v
-    def debug(opts) = Rust.debug_group("#{self.class.name[6..]} {", ["value: #{Rust.debug(@v, opts)}"], "}", opts)
+    def fmt_debug(f) = f.debug_struct(self.class.name.delete_prefix("Rust::")).field("value", @v).finish
     def swap_with(o) = (@v, o.v = o.v, @v; nil)
 
     def replace(other)
@@ -626,7 +619,7 @@ module Rust
 
     def try_borrow = @state < 0 ? Err[StdError.new("BorrowError", "already mutably borrowed", "BorrowError")] : Ok[borrow!]
     def try_borrow_mut = @state != 0 ? Err[StdError.new("BorrowMutError", "already borrowed", "BorrowMutError")] : Ok[borrow_mut!]
-    def debug(opts) = @state < 0 ? "RefCell { value: <borrowed> }" : super
+    def fmt_debug(f) = @state < 0 ? f.debug_struct("RefCell").field("value", Rust::Arguments["<borrowed>"]).finish : super
   end
 
   # What borrow(), lock() and friends hand out. Dropping it gives the value back.
@@ -652,7 +645,7 @@ module Rust
     end
 
     def to_s = Rust.display(v)
-    def debug(opts) = Rust.debug(v, opts)
+    def fmt_debug(f) = f.fmt(v, "?")
     def ==(other) = v == (other.is_a?(Guard) ? other.v : other)
   end
 
@@ -665,7 +658,7 @@ module Rust
     def deep_dup = (@strong += 1; self)
     def downgrade = (@weak += 1; Weak.new(self))
     def to_s = Rust.display(@v)
-    def debug(opts) = Rust.debug(@v, opts)
+    def fmt_debug(f) = f.fmt(@v, "?")
     def ==(other) = other.is_a?(Rc) && @v == other.v
     def hash = @v.hash
     alias eql? ==
@@ -766,7 +759,8 @@ module Rust
 
     def v = @cell.v
     def to_s = Rust.display(v)
-    def debug(opts) = @tag && @table.empty? ? "Any { .. }" : Rust.debug(v, opts)
+    def any? = @tag && @table.empty?
+    def fmt_debug(f) = any? ? f.write_str("Any { .. }") : f.fmt(v, "?")
     def deep_dup = Dyn.new(v.deep_dup, @table, @tag)
     def ==(other) = other.is_a?(Dyn) && v == other.v
     def is_type(tag) = @tag == tag
@@ -2261,53 +2255,404 @@ module Rust
 
   # ---- text ----
 
+  PLAIN = {}.freeze
+
+  # What `{}`, `{:?}` and friends print to. The text goes to a String, or in pieces to a block that
+  # answers like fmt::Write::write_str. In here a refusal travels as FormatStop; the methods that
+  # Rust code calls turn it back into an Err.
   class Formatter
-    attr_reader :out
+    attr_reader :out, :opts
 
-    def initialize(opts = nil)
-      @opts = opts || {}
-      @out = +""
+    def initialize(opts = nil, out = nil, &sink)
+      @opts = opts || PLAIN
+      @out = out || +""
+      @sink = sink
     end
 
-    def write_fmt(s)
-      @out << s
-      Ok[nil]
+    # The same destination, asked for differently.
+    def with(opts) = Formatter.new(opts, @out, &@sink)
+    def put(s) = @sink ? must(@sink.call(s, false)) : @out << s
+    def put_char(c) = @sink ? must(@sink.call(c, true)) : @out << c
+    def must(result) = result.is_a?(Err) ? raise(FormatStop.new(result.unwrap_err)) : result
+
+    def answer
+      yield
+      FINE
+    rescue FormatStop => e
+      Err[e.error]
     end
 
-    def pad(s)
-      s = s[0, @opts[:prec]] if @opts[:prec]
-      write_fmt(Rust.pad_to(s, @opts, "<"))
-    end
+    def write_str(s) = @sink ? @sink.call(s, false) : (@out << s; FINE)
+    def write_char(c) = @sink ? @sink.call(c.name, true) : (@out << c.name; FINE)
+    def write_fmt(text) = text.is_a?(::String) ? write_str(text) : answer { text.write_to(self) }
+    def fmt(x, type) = answer { show(x, type) }
+    def pad(s) = answer { put_padded(s) }
+    def pad_integral(pos, prefix, digits) = answer { number(pos ? "" : "-", @opts[:alt] ? prefix : "", digits) }
 
-    def pad_whole(s) = write_fmt(Rust.pad_to(s, @opts, "<"))
+    def pad_whole(s) = with(@opts.merge(prec: nil)).pad(s)
     def fill_char = (@opts[:fill] || " ").to_sym
     def plus? = !!@opts[:plus]
     def minus? = !!@opts[:minus]
     def zero? = !!@opts[:zero]
-    def pad_integral(pos, prefix, s) = write_fmt(Rust.pad_num(pos ? s : "-#{s}", @opts[:alt] ? prefix : "", @opts))
+    def alternate? = !!@opts[:alt]
     def width_opt = (w = @opts[:width]) ? Some[w] : None
     def precision_opt = (p = @opts[:prec]) ? Some[p] : None
-    def alternate? = !!@opts[:pretty]
-    def debug_struct(name) = DebugBuilder.new(self, "#{name} {", "}", @opts)
-    def debug_tuple(name) = DebugBuilder.new(self, "#{name}(", ")", @opts)
-    def debug_list = DebugBuilder.new(self, "[", "]", @opts)
-    def debug_set = DebugBuilder.new(self, "{", "}", @opts)
-    alias debug_map debug_set
+    def align_opt = (a = @opts[:align]) ? Some[{ "<" => Alignment::Left, ">" => Alignment::Right, "^" => Alignment::Center }[a]] : None
+    def debug_struct(name) = DebugStruct.new(self, name)
+    def debug_tuple(name) = DebugTuple.new(self, name)
+    def debug_list = DebugList.new(self, "[", "]")
+    def debug_set = DebugList.new(self, "{", "}")
+    def debug_map = DebugMap.new(self)
+
+    # One value, the way the trait behind `type` prints it.
+    def show(x, type)
+      x = x.v while x.is_a?(Rc) || x.is_a?(Guard) || x.is_a?(Cow) || x.is_a?(Dyn) && !x.any?
+      return display(x) if type.nil?
+      return debug(x) if type == "?"
+      return must(x.public_send(TRAIT_METHODS[type], self)) if type != "P" && x.respond_to?(TRAIT_METHODS[type])
+      x = Rust.bare_pointer(x) if type == "p" || type == "P"
+      case type
+      when "p", "P" then number("", "0x", x.to_s(16).rjust(@opts[:alt] ? 16 : 1, "0"))
+      when "x" then radix(x, 16, "0x")
+      when "X" then number("", @opts[:alt] ? "0x" : "", x.to_s(16).upcase)
+      when "b" then radix(x, 2, "0b")
+      when "o" then radix(x, 8, "0o")
+      else signed(x.is_a?(::Integer) ? Rust.int_exp(x, @opts[:prec], type) : Rust.float_exp(x, @opts[:prec], type))
+      end
+    end
+
+    TRAIT_METHODS = { "x" => :fmt_x, "X" => :fmt_X, "b" => :fmt_b, "o" => :fmt_o, "e" => :fmt_e, "E" => :fmt_E, "p" => :fmt_p }.freeze
+
+    def display(x)
+      case x
+      when ::String then put_padded(x)
+      when ::Integer then signed(x.to_s)
+      when Symbol then @opts[:width] || @opts[:prec] ? put_padded(x.name) : put_char(x.name)
+      when true, false then put_padded(x.to_s)
+      when Float, F32 then real(x, false)
+      when Arguments then x.write_to(self)
+      else
+        return must(x.fmt(self)) if x.respond_to?(:fmt)
+        x.is_a?(Cellular) ? display(x.v) : put_padded(x.to_s)
+      end
+    end
+
+    def debug(x)
+      case x
+      when ::Integer then @opts[:hex] ? hex(x) : signed(x.to_s)
+      when ::String then quoted(x)
+      when Float, F32 then real(x, true)
+      when Symbol
+        put_char("'")
+        e = x == :"\"" ? "\"" : Rust.escape(x.name)
+        e.size == 1 ? put_char(e) : put(e)
+        put_char("'")
+      when nil then put_padded("()")
+      when true, false then put_padded(x.to_s)
+      when Tuple then x.each_with_object(debug_tuple("")) { |v, t| t.field(v) }.close
+      when Array, Slice, BinaryHeap then x.to_a.each_with_object(debug_list) { |v, l| l.entry(v) }.close
+      when Hash, BTreeMap then x.to_a.each_with_object(debug_map) { |(k, v), m| m.entry(k, v) }.close
+      when Set, BTreeSet then x.to_a.each_with_object(debug_set) { |v, l| l.entry(v) }.close
+      when ::Range, Span
+        debug(x.begin) unless x.begin.nil?
+        put(x.exclude_end? || x.end.nil? ? ".." : "..=")
+        debug(x.end) unless x.end.nil?
+      when Arguments then x.write_to(self)
+      when Proc then radix(x.object_id, 16, "0x")
+      else
+        return must(x.fmt_debug(self)) if x.respond_to?(:fmt_debug)
+        put(x.respond_to?(:debug) ? x.debug(@opts) : x.to_s)
+      end
+    end
+
+    # What #[derive(Debug)] prints.
+    def fields(name, names, values)
+      return put(name) if values.empty?
+      return values.each_with_object(debug_tuple(name)) { |v, t| t.field(v) }.close unless names
+      values.each_with_index.with_object(debug_struct(name)) { |(v, i), t| t.field(names[i], v) }.close
+    end
+
+    def quoted(s)
+      return put(s.inspect) if !@sink && s.match?(/\A[ !$-\[\]-~]*\z/)
+      put_char("\"")
+      run = +""
+      s.scan(/[^\\"\p{Cc}\p{Co}\p{Cf}\p{Cn}\p{White_Space}\p{Grapheme_Extend}\p{Default_Ignorable_Code_Point}]+|./m) do |part|
+        next run << part if part.size > 1 || part == "'" || (e = Rust.escape(part)) == part
+        put(run)
+        put(e)
+        run = +""
+      end
+      put(run)
+      put_char("\"")
+    end
+
+    def radix(x, base, prefix) = number("", @opts[:alt] ? prefix : "", x.to_s(base))
+
+    def hex(x)
+      x &= (1 << (@opts[:bits] || raise("Verneuil cannot tell how wide the negative number in this {:x?} is"))) - 1 if x < 0
+      number("", @opts[:alt] ? "0x" : "", @opts[:hex] == "X" ? x.to_s(16).upcase : x.to_s(16))
+    end
+
+    def signed(s) = s.start_with?("-") ? number("-", "", s[1..]) : number("", "", s)
+
+    def real(x, debug)
+      return signed(Rust.float_fixed(x, @opts[:prec])) if @opts[:prec]
+      @short = !!@sink
+      signed(Rust.float(x, debug))
+      @short = false
+    end
+
+    # A float's text in the pieces std writes it in, for those who watch.
+    def put_digits(s)
+      return put(s) unless s.match?(/[.e]/) || @short
+      if (m = s.match(/\A0\.(0*)(\d*)\z/))
+        return ["0.", m[1], m[2]].each { |p| put(p) unless p.empty? }
+      end
+      m = s.match(/\A(\d+?)(0*)(\.)?(\d+)?(e-?)?(\d+)?\z/) or return put(s)
+      whole = @short && !m[4]&.match?(/[1-9]/) && !m[5] ? [m[1], m[2]] : [m[1] + m[2]]
+      [*whole, *m[3..]].each { |p| put(p) if p && !p.empty? }
+    end
+
+    # Sign, then prefix, then digits; the zero flag pads between them, anything else outside.
+    def number(sign, prefix, digits)
+      sign = "+" if sign.empty? && @opts[:plus] && digits != "NaN"
+      room = (@opts[:width] || 0) - sign.size - prefix.size - digits.size
+      before, after = room <= 0 || @opts[:zero] ? [0, 0] : split_room(room, ">")
+      return put("#{fill_text(before)}#{sign}#{prefix}#{"0" * room if room > 0 && @opts[:zero]}#{digits}#{fill_text(after)}") unless @sink
+      before.times { put_char(fill_text(1)) }
+      put_char(sign) unless sign.empty?
+      put(prefix) unless prefix.empty?
+      room.times { put_char("0") } if room > 0 && @opts[:zero]
+      put_digits(digits)
+      after.times { put_char(fill_text(1)) }
+    end
+
+    def put_padded(s)
+      s = s[0, @opts[:prec]] if @opts[:prec] && @opts[:prec] < s.size
+      room = (@opts[:width] || 0) - s.size
+      return put(s) if room <= 0
+      before, after = split_room(room, "<")
+      return put("#{fill_text(before)}#{s}#{fill_text(after)}") unless @sink
+      before.times { put_char(fill_text(1)) }
+      put(s)
+      after.times { put_char(fill_text(1)) }
+    end
+
+    def fill_text(n) = (@opts[:fill] || " ") * n
+
+    def split_room(room, default)
+      case @opts[:align] || default
+      when "<" then [0, room]
+      when ">" then [room, 0]
+      else [room / 2, room - room / 2]
+      end
+    end
+
+    # Hands over a formatter that indents every line it is given.
+    def indented(state = { fresh: true })
+      Formatter.new(@opts) do |s, char|
+        r = FINE
+        s.each_line do |line|
+          r = write_str("    ") if state[:fresh]
+          break if r.is_a?(Err)
+          state[:fresh] = line.end_with?("\n")
+          r = char ? write_char(line.to_sym) : write_str(line)
+          break if r.is_a?(Err)
+        end
+        r
+      end
+    end
   end
 
-  class DebugBuilder
-    def initialize(f, open, close, opts) = (@f, @open, @close, @opts, @items = f, open, close, opts, [])
-    def field(name, x) = (@items << "#{name}: #{Rust.debug(x, @opts)}"; self)
-    def entry(x) = (@items << Rust.debug(x, @opts); self)
+  class FormatStop < StandardError
+    attr_reader :error
+    def initialize(error) = @error = error
+  end
 
-    def entries(it)
-      it.each { |x| @items << (x.is_a?(Tuple) && @open == "{" ? "#{Rust.debug(x[0], @opts)}: #{Rust.debug(x[1], @opts)}" : Rust.debug(x, @opts)) }
+  class FmtError < Struct
+    def to_s = "an error occurred when formatting an argument"
+  end
+  FmtError.named_in_rust("Error")
+
+  class Alignment < Enum
+    %i[Left Right Center].each { |n| const_set(n, unit(n)) }
+  end
+
+  # format_args!(..): literal text, and [value, spec, width or precision...] for what goes in between.
+  class Arguments
+    def initialize(*pieces) = @pieces = pieces
+    def self.[](*pieces) = new(*pieces)
+
+    def write_to(f)
+      @pieces.each do |p|
+        next f.put(p) if p.is_a?(::String)
+        x, spec, *args = p
+        opts = spec ? Rust.spec(spec, args) : PLAIN
+        f.with(opts).show(x, opts[:type])
+      end
+    end
+
+    def to_s
+      f = Formatter.new
+      write_to(f)
+      f.out
+    rescue FormatStop
+      raise Panic, "a formatting trait implementation returned an error when the underlying stream did not"
+    end
+
+    def bytes = to_s.bytes
+    def deep_dup = self
+    def as_str = @pieces.all?(::String) ? Some[@pieces.join] : None
+    def deliver(&sink) = (f = Formatter.new(&sink)).answer { write_to(f) }
+  end
+
+  # fmt::from_fn
+  class FromFn
+    def self.from(&f) = new(f)
+    def initialize(f) = @f = f
+    def fmt(f) = @f.call(f)
+    def fmt_debug(f) = @f.call(f)
+    def deep_dup = self
+  end
+
+  # The builders behind f.debug_struct() and the others. Each writes as it goes and remembers the
+  # first thing that went wrong.
+  class DebugBuilder
+    def initialize(f, open)
+      @f = f
+      @any = false
+      @result = f.write_str(open)
+    end
+
+    def pretty? = @f.opts[:alt]
+
+    def step
+      @result = @f.answer { yield } unless @result.is_a?(Err)
+      @any = true
       self
     end
 
+    # An item on its own line, or after the separator.
+    def item(first, later)
+      return @f.put(@any ? later : first).then { yield @f } unless pretty?
+      @f.put(first.rstrip + "\n") unless @any
+      inner = @f.indented
+      yield inner
+      inner.put(",\n")
+    end
+
+    def finish_with(text) = @result.is_a?(Err) ? @result : @result = @f.write_str(text)
+
+    def close
+      @f.must(finish)
+    end
+
+    def end_open(close, first)
+      return finish_with("#{first}..#{close}") unless @any
+      return finish_with(", ..#{close}") unless pretty?
+      step { @f.indented.put("..\n") }
+      finish_with(close.strip)
+    end
+  end
+
+  class DebugStruct < DebugBuilder
+    def field(name, x) = field_with(name) { |f| f.debug(x) }
+
+    def field_with(name)
+      step do
+        item(" { ", ", ") do |f|
+          f.put(name.to_s)
+          f.put(": ")
+          f.must(yield(f))
+        end
+      end
+    end
+
+    def finish = @any ? finish_with(pretty? ? "}" : " }") : @result
+    def finish_non_exhaustive = end_open(" }", " { ")
+  end
+
+  class DebugTuple < DebugBuilder
+    def initialize(f, name)
+      super
+      @bare = name.empty?
+      @count = 0
+    end
+
+    def field(x) = field_with { |f| f.debug(x) }
+
+    def field_with
+      @count += 1
+      step { item("(", ", ") { |f| f.must(yield(f)) } }
+    end
+
     def finish
-      open = @items.empty? ? @open.delete_suffix(" {") : @open
-      @f.write_fmt(@items.empty? && @open.end_with?(" {") ? open : Rust.debug_group(@open, @items, @close, @opts))
+      return @result unless @any
+      finish_with(",") if @count == 1 && @bare && !pretty?
+      finish_with(")")
+    end
+
+    def finish_non_exhaustive = end_open(")", "(")
+  end
+
+  class DebugList < DebugBuilder
+    def initialize(f, open, close)
+      super(f, open)
+      @close = close
+    end
+
+    def entry(x) = entry_with { |f| f.debug(x) }
+    def entry_with = step { item("", ", ") { |f| f.must(yield(f)) } }
+    def entries(it) = (it.each { |x| entry(x) }; self)
+    def finish = finish_with(@close)
+    def finish_non_exhaustive = end_open(@close, "")
+  end
+
+  class DebugMap < DebugBuilder
+    def initialize(f)
+      super(f, "{")
+      @open = false
+      @line = {}
+    end
+
+    def entry(k, v) = key(k).value(v)
+    def key(x) = key_with { |f| f.debug(x) }
+    def value(x) = value_with { |f| f.debug(x) }
+    def entries(it) = (it.each { |k, v| entry(k, v) }; self)
+
+    def key_with
+      return self if @result.is_a?(Err)
+      raise Panic, "attempted to begin a new map entry without completing the previous one" if @open
+      @result = @f.answer do
+        @f.put(pretty? ? "\n" : "") unless @any
+        @f.put(", ") if @any && !pretty?
+        f = pretty? ? @f.indented(@line = { fresh: true }) : @f
+        f.must(yield(f))
+        f.put(": ")
+        @open = true
+      end
+      self
+    end
+
+    def value_with
+      return self if @result.is_a?(Err)
+      raise Panic, "attempted to format a map value before its key" unless @open
+      step do
+        f = pretty? ? @f.indented(@line) : @f
+        f.must(yield(f))
+        f.put(",\n") if pretty?
+        @open = false
+      end
+    end
+
+    def finish
+      raise Panic, "attempted to finish a map with a partial entry" if @open && !@result.is_a?(Err)
+      finish_with("}")
+    end
+
+    def finish_non_exhaustive
+      raise Panic, "attempted to finish a map with a partial entry" if @open && !@result.is_a?(Err)
+      end_open("}", "")
     end
   end
 
@@ -2657,7 +3002,7 @@ module Rust
     def try_lock = @lock_.try_lock ? Ok[guard] : Err[StdError.new("TryLockError", "try_lock failed because the operation would block", "WouldBlock")]
     def is_poisoned = @poisoned
     def into_inner = @poisoned ? Err[PoisonError.new(@v)] : Ok[@v]
-    def debug(opts) = "Mutex { data: #{Rust.debug(@v, opts)}, poisoned: #{@poisoned}, .. }"
+    def fmt_debug(f) = f.debug_struct("Mutex").field("data", @v).field("poisoned", @poisoned).finish_non_exhaustive
   end
 
   class PoisonError < StdError
@@ -3496,9 +3841,9 @@ module Rust
 
     def display(x)
       case x
+      when ::String, ::Integer, true, false then +x.to_s
       when Float then float(x, false)
-      when true, false then x.to_s
-      else +x.to_s
+      else fmt(x, "")
       end
     end
 
@@ -3548,39 +3893,22 @@ module Rust
       "#{sign}#{digits[0, point]}.#{digits[point..]}"
     end
 
-    # `opts` carries `{:#?}` and `{:.2?}` down to the leaves.
+    # `{:?}` as a string; `opts` carries `{:#?}` and `{:.2?}` down to the leaves.
     def debug(x, opts = nil)
-      case x
-      when nil then "()"
-      when Float, F32
-        s = opts && opts[:prec] ? float_fixed(x, opts[:prec]) : float(x, true)
-        opts ? pad_num(s, "", opts) : s
-      when ::String then pad_to("\"#{x.each_char.map { |c| c == "'" ? c : escape(c) }.join}\"", opts, "<")
-      when Symbol then pad_to("'#{x == :"\"" ? "\"" : escape(x.name)}'", opts, "<")
-      when Tuple
-        items = x.map { |v| debug(v, opts) }
-        items.size == 1 && !(opts && opts[:pretty]) ? "(#{items[0]},)" : debug_group("(", items, ")", opts)
-      when Array, Slice, BinaryHeap then debug_group("[", x.to_a.map { |v| debug(v, opts) }, "]", opts)
-      when Hash, BTreeMap
-        debug_group("{", x.to_a.map { |k, v| "#{debug(k, opts)}: #{debug(v, opts)}" }, "}", opts)
-      when Set, BTreeSet then debug_group("{", x.to_a.map { |v| debug(v, opts) }, "}", opts)
-      when ::Range, Span then "#{debug(x.begin, opts) unless x.begin.nil?}#{x.exclude_end? || x.end.nil? ? ".." : "..="}#{debug(x.end, opts) unless x.end.nil?}"
-      when ::Integer
-        return x.to_s unless opts
-        hex = opts[:hex] && x.to_s(16)
-        hex = hex.upcase if opts[:hex] == "X"
-        pad_num(hex || x.to_s, hex && opts[:alt] ? "0x" : "", opts)
-      when true, false then x.to_s
-      else x.respond_to?(:debug) ? x.debug(opts) : x.to_s
-      end
+      f = Formatter.new(opts)
+      f.debug(x)
+      f.out
+    rescue FormatStop
+      raise Panic, "a formatting trait implementation returned an error when the underlying stream did not"
     end
-
 
     # The bytes of what {u8,[u8]}::escape_ascii prints.
     def escape_ascii(bytes)
       Iter.of(bytes.flat_map { |b| (ESCAPES[b] || (b.between?(32, 126) ? b.chr : format("\\x%02x", b))).bytes })
     end
     ESCAPES = { 9 => "\\t", 10 => "\\n", 13 => "\\r", 34 => "\\\"", 39 => "\\'", 92 => "\\\\" }.freeze
+
+    UNPRINTABLE = /[\p{Cc}\p{Co}\p{Cf}\p{Cn}\p{White_Space}\p{Grapheme_Extend}\p{Default_Ignorable_Code_Point}&&[^ \u{FF9E}\u{FF9F}]]/
 
     def escape(c)
       case c
@@ -3591,79 +3919,37 @@ module Rust
       when "\\" then "\\\\"
       when "\"" then "\\\""
       when "'" then "\\'"
-      else c.match?(/[[:cntrl:]]/) ? "\\u{#{c.ord.to_s(16)}}" : c
+      else c.match?(UNPRINTABLE) ? "\\u{#{c.ord.to_s(16)}}" : c
       end
     end
 
-    def debug_group(open, items, close, opts)
-      return "#{open}#{close}" if items.empty?
-      return "#{open}\n#{items.map { |i| "    #{i.gsub("\n", "\n    ")},\n" }.join}#{close}" if opts && opts[:pretty]
-      pad = open.end_with?(" {") ? " " : ""
-      "#{open}#{pad}#{items.join(", ")}#{pad}#{close}"
+    SPEC = /\A(?:(.)?([<^>]))?(?:(\+)|(-))?(#)?(0)?(\d+|\$)?(?:\.(\d+|\$))?([xXbeEopP]|[xX]?\?)?\z/m
+    # A format spec, taken apart. `$` stands for a width or precision among the arguments.
+    def spec(text, args = PLAIN)
+      return (@specs ||= {})[text] ||= read_spec(text, []) if args.empty?
+      read_spec(text, args.dup)
     end
 
-    SPEC = /\A(?:(.)?([<^>]))?(?:(\+)|(-))?(#)?(0)?(\d+|\$)?(?:\.(\d+|\$))?([xXbeEop]|[xX]?\?)?\z/m
-    PREFIX = { "x" => "0x", "X" => "0x", "b" => "0b", "o" => "0o" }.freeze
-
-    def fmt(x, spec, *args)
-      m = SPEC.match(spec) or raise(Panic, "unsupported format spec {:#{spec}}")
+    def read_spec(text, args)
+      m = SPEC.match(text) or raise("Verneuil does not know the format spec {:#{text}}")
       fill, align, plus, minus, alt, zero, width, prec, type = m.captures
-      width = width == "$" ? args.shift : width&.to_i
-      prec = prec == "$" ? args.shift : prec&.to_i
-      x = x.v while x.is_a?(Rc) || x.is_a?(Guard)
-      num = x.is_a?(Numeric) || x.is_a?(F32)
-      hex = type&.size == 2 ? type[0] : nil
-      type = "?" if hex
-      opts = { width: width, prec: prec, pretty: alt && type == "?", fill: fill, align: align, zero: zero, plus: plus, minus: minus, hex: hex, alt: alt }
-      if x.is_a?(Value) || x.is_a?(Dyn)
-        # `write!` in a user's Display ignores the width, exactly as it does in Rust.
-        return debug(x, opts) if type == "?"
-        opts[:pretty] = alt
-        x = x.v if x.is_a?(Dyn) && !x.v.is_a?(Value)
-        if x.is_a?(Value)
-          f = Formatter.new(opts)
-          x.public_send({ "x" => :fmt_x, "X" => :fmt_X }[type] || :fmt, f)
-          return f.out
-        end
-        num = x.is_a?(Numeric)
-      end
-      return debug(x, opts) if type == "?"
-      s = case type
-          when "x" then x.to_s(16)
-          when "X" then x.to_s(16).upcase
-          when "b" then x.to_s(2)
-          when "o" then x.to_s(8)
-          when "p" then "0x#{x.__id__.to_s(16)}"
-          when "e", "E" then x.is_a?(::Integer) ? int_exp(x, prec, type) : float_exp(x, prec, type)
-          else
-            if num && !x.is_a?(::Integer) then prec ? float_fixed(x, prec) : display(x)
-            elsif prec && !num then display(x)[0, prec]
-            else display(x)
-            end
-          end
-      prefix = alt && PREFIX[type] || ""
-      num ? pad_num(s, prefix, opts) : pad_to(prefix + s, opts, "<")
+      { fill: fill, align: align, plus: plus, minus: minus, alt: alt, pretty: alt, zero: zero,
+        width: width == "$" ? args.shift : width&.to_i, prec: prec == "$" ? args.shift : prec&.to_i,
+        type: type && type[-1], hex: type&.size == 2 ? type[0] : nil }.freeze
     end
 
-    def pad_num(s, prefix, opts)
-      s = "+#{s}" if opts[:plus] && !s.start_with?("-") && s != "NaN"
-      sign = s[/\A[+-]/] || ""
-      body = s.delete_prefix(sign)
-      return "#{sign}#{prefix}#{body.rjust(opts[:width] - sign.size - prefix.size, "0")}" if opts[:zero] && opts[:width]
-      pad_to("#{sign}#{prefix}#{body}", opts, ">")
-    end
+    def bare_pointer(x) = x.nil? ? 0 : (x.is_a?(::Integer) ? x : x.object_id)
+    def static_text(args) = args.is_a?(Arguments) ? args.as_str : None
 
-    def pad_to(s, opts, default)
-      width = opts && opts[:width]
-      return s unless width
-      fill = opts[:fill] || " "
-      case opts[:align] || default
-      when "<" then s.ljust(width, fill)
-      when ">" then s.rjust(width, fill)
-      else
-        left = [(width - s.size) / 2, 0].max
-        (fill * left + s).ljust(width, fill)
-      end
+    # format!("{x:spec}"). `bits` is the width of the signed integers in x, for `{:x?}`.
+    def fmt(x, text, *args, bits: nil)
+      opts = spec(text, args)
+      opts = opts.merge(bits: bits) if bits
+      f = Formatter.new(opts)
+      f.show(x, opts[:type])
+      f.out
+    rescue FormatStop
+      raise Panic, "a formatting trait implementation returned an error when the underlying stream did not"
     end
 
     # sprintf("%.3f") would do, if it did not get the last digit wrong now and then.
@@ -3735,6 +4021,7 @@ Some = Rust::Option::Some
 None = Rust::Option::None
 Ok = Rust::Result::Ok
 Err = Rust::Result::Err
+Rust::FINE = Ok[nil]
 
 # ---- core extensions: Ruby lets us, so we do ----
 
@@ -4324,7 +4611,9 @@ class String
   def trim = +gsub(/\A[[:space:]]+|[[:space:]]+\z/, "")
   def trim_start = +sub(/\A[[:space:]]+/, "")
   def trim_end = +sub(/[[:space:]]+\z/, "")
-  def write_fmt(s) = (self << s; Ok[nil])
+  def write_str(s) = (self << s; Rust::FINE)
+  def write_char(c) = (self << c.name; Rust::FINE)
+  def write_fmt(s) = Rust::Formatter.new(nil, self).write_fmt(s)
   def rmatch_indices(p)
     out = []
     edge = bytesize

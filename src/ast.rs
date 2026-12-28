@@ -1,4 +1,4 @@
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
@@ -264,6 +264,7 @@ pub struct Program {
     pub traits: Vec<TraitDef>,
     pub consts: Vec<ConstDef>,
     pub aliases: Vec<AliasDef>,
+    pub fmt_scopes: HashMap<usize, Vec<String>>, // by `x.fmt(f)` expression: the formatting traits in scope
     pub lengths: Vec<Expr>, // array lengths and const arguments, by index
     pub tests: Vec<TestDef>,
     pub foreign: HashSet<String>, // the dependencies' types, traits and constants
