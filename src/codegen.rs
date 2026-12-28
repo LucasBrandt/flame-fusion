@@ -381,7 +381,8 @@ impl Gen {
     }
 
     pub fn splits_order(&self, t: &str) -> bool {
-        self.own_operators.contains(t) || self.own_order.contains(t) && !self.one_order.contains(t)
+        let has = |tr: &str| self.cx.derives(t, tr) || self.cx.impls.get(tr).map(|l| l.iter().any(|i| con_name(&i.self_ty) == t)).unwrap_or(false);
+        self.own_operators.contains(t) || self.own_order.contains(t) && !self.one_order.contains(t) && has("Ord") && has("PartialOrd")
     }
 
     pub fn survey(&mut self, p: &Program) {

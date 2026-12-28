@@ -2193,7 +2193,7 @@ impl Cx {
     }
 
     // Several impls of one trait (From<A>, From<B>, Mul<f64>, Mul<V2>...): pick by argument.
-    fn pick(&self, on: &Ty, ids: &Vec<usize>, args: &Vec<Ty>) -> usize {
+    fn pick(&self, on: &Ty, ids: &Vec<usize>, args: &Vec<Ty>, line: usize) -> usize {
         if ids.len() == 1 || args.is_empty() {
             return ids[0];
         }
@@ -2225,6 +2225,10 @@ impl Cx {
                 }
             }
         }
+        if line != 0 && ids.iter().all(|i| self.sigs[*i].user) && !has_var(&self.resolved(&arg)) && !has_var(&self.resolved(on)) {
+            let name = &self.sigs[ids[0]].name;
+            die(line, &format!("cannot tell which `{}` of `{}` takes a `{}`", name, show(&self.full(on)), show(&self.full(&arg))));
+        }
         ids[0]
     }
 
@@ -2234,7 +2238,7 @@ impl Cx {
         if ids.is_empty() {
             return None;
         }
-        let id = self.pick(t, &ids, args);
+        let id = self.pick(t, &ids, args, 0);
         let inst = self.inst(id, Some(t.clone()), &Vec::new());
         for (p, a) in inst.params.iter().zip(args) {
             self.unify(p, a);
@@ -2729,7 +2733,7 @@ impl Cx {
                         self.pending.push(Pending::Assoc(of, "=Idx".to_string(), None, item));
                     }
                     Ty::Con(tr, args) => {
-                        if self.traits.contains_key(tr) {
+                        if self.traits.contains_key(tr) || tr == "Into" {
                             let wanted: Vec<Ty> = args.iter().filter(|a| !is_binding(a)).map(|a| subst(a, &map)).collect();
                             let mut open = Vec::new();
                             for a in &wanted {
@@ -2896,6 +2900,10 @@ impl Cx {
             if self.kinds[v] == 'a' {
                 return false;
             }
+        }
+        if let ("Into", Some(to)) = (name.as_str(), args.first()) {
+            // `impl From<usize> for Options` is what makes a usize `Into<Options>`.
+            return !self.is_user(&con_name(to)) || self.settled_by(&to.clone(), &con1("From", of));
         }
         if !has_var(&of) && !args.iter().any(|a| has_var(a)) {
             return true;
@@ -3904,7 +3912,7 @@ impl Cx {
             ids.retain(|i| self.matches(&strip(&self.sigs[*i].params[0]), &strip(&self.shallow(&u)), &mut HashMap::new()));
         }
         if !ids.is_empty() {
-            let id = self.pick(&s, &ids, &vec![u.clone()]);
+            let id = self.pick(&s, &ids, &vec![u.clone()], e.line);
             let i = self.inst(id, Some(s), &Vec::new());
             self.unify(&i.params[0], &u);
             self.calls.insert(e.id, i.callee);
@@ -3969,7 +3977,7 @@ impl Cx {
                     _ => {
                         let ids: Vec<usize> = self.lookup(&t, "index").into_iter().filter(|i| self.sigs[*i].trait_name == "Index" || !self.sigs[*i].user).collect();
                         if ids.is_empty() { None } else {
-                            let id = self.pick(&t, &ids, &vec![it.clone()]);
+                            let id = self.pick(&t, &ids, &vec![it.clone()], e.line);
                             let i = self.inst(id, Some(t.clone()), &Vec::new());
                             self.unify(&i.params[0], &it);
                             self.calls.insert(e.id, i.callee);
@@ -4087,7 +4095,7 @@ impl Cx {
             if ids.is_empty() {
                 continue;
             }
-            let id = self.pick(s, &ids, &vec![rb.clone()]);
+            let id = self.pick(s, &ids, &vec![rb.clone()], e.line);
             if !is_user_side(self, &sa) && !self.matches(&strip(&self.sigs[id].params[0]), &sb, &mut HashMap::new()) {
                 continue;
             }
@@ -4404,7 +4412,7 @@ impl Cx {
                 ids = self.under(&real, &last);
             }
             if !ids.is_empty() {
-                let id = self.pick(&ty, &ids, args);
+                let id = self.pick(&ty, &ids, args, line);
                 let s = &self.sigs[id];
                 if s.in_trait && self.traits.contains_key(&real) {
                     // Trait::method(x): the type comes from the argument.
@@ -4737,7 +4745,7 @@ impl Cx {
             let ids = self.lookup(&res.recv, name);
             if ids.len() > 1 && !args.is_empty() {
                 let t = self.infer(&args[0]);
-                res.callee.sig = self.pick(&res.recv, &ids, &vec![t]);
+                res.callee.sig = self.pick(&res.recv, &ids, &vec![t], e.line);
             }
         }
         let mut i = self.inst(res.callee.sig, Some(res.recv.clone()), gens);

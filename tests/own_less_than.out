@@ -1,0 +1,11 @@
+lt true
+cmp false
+ge false
+cmp true
+lt true
+cmp false
+lt true
+cmp Some(Less)
+lt true
+true
+false
