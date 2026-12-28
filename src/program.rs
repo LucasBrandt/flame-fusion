@@ -19,6 +19,13 @@ use crate::names::*;
 use crate::places::plain;
 use crate::prelude::Missing;
 
+// See Gen::all_includes. The numbers say which impl it was.
+#[derive(Default)]
+struct Includes {
+    by_name: HashMap<String, Vec<(usize, String)>>,
+    all: Vec<(usize, String)>,
+}
+
 #[derive(Clone, Debug)]
 pub struct Instance {
     pub callee: Callee,
@@ -1068,12 +1075,13 @@ impl Gen {
             let body = parts.join("\n\n");
             out.push(if body.is_empty() { format!("module {}\nend", type_name(&t.name)) } else { format!("module {}\n{}\nend", type_name(&t.name), indent(&body)) });
         }
+        let from = self.all_includes(user);
         let mut types: Vec<String> = user.structs.iter().map(|s| s.name.clone()).collect();
         types.extend(user.enums.iter().map(|e| e.name.clone()));
         for name in types.iter().filter(|n| heads.contains_key(*n)) {
-            out.push(self.class_text(name, &heads[name], user, &done, &shared));
+            out.push(self.class_text(name, &heads[name], &from, user, &done, &shared));
         }
-        out.extend(self.core_classes(user, &done, &shared));
+        out.extend(self.core_classes(&from, user, &done, &shared));
         let mut written = HashSet::new();
         for (i, x) in self.instances.iter().enumerate() {
             if x.home.is_empty() && !written.contains(&done[i]) {
@@ -1127,25 +1135,43 @@ impl Gen {
         format!("{}\n\n{}", body, end).trim_end().to_string()
     }
 
-    fn includes(&self, user: &Program, is_mine: &dyn Fn(&Ty) -> bool) -> Vec<String> {
-        let mut out: Vec<String> = Vec::new();
-        for im in &user.impls {
-            if let Some(t) = &im.trait_ty {
-                let name = con_name(t);
-                let line = format!("include {}", type_name(&name));
-                let wanted = !self.foreign.contains(&name) || self.used_types.contains(&name);
-                if wanted && self.cx.is_user_trait(&name) && is_mine(&im.self_ty) && !out.contains(&line) {
-                    out.push(line);
+    // Which classes include which modules: by the name of the type, and for every type there is.
+    fn all_includes(&self, user: &Program) -> Includes {
+        let mut out = Includes::default();
+        let generics: HashSet<String> = user.impls.iter().flat_map(|i| i.generics.iter().map(|g| g.name.clone())).collect();
+        for (at, im) in user.impls.iter().enumerate() {
+            let Some(t) = &im.trait_ty else { continue };
+            let name = con_name(t);
+            if (!self.foreign.contains(&name) || self.used_types.contains(&name)) && self.cx.is_user_trait(&name) {
+                let line = (at, format!("include {}", type_name(&name)));
+                let of = con_name(&im.self_ty);
+                if generics.contains(&of) {
+                    out.all.push(line.clone());
                 }
+                out.by_name.entry(of).or_insert_with(Vec::new).push(line);
             }
         }
         out
     }
 
-    fn class_text(&self, name: &str, head: &str, user: &Program, done: &Vec<String>, shared: &HashMap<usize, bool>) -> String {
+    fn includes(&self, from: &Includes, names: &[&String]) -> Vec<String> {
+        let mut lines: Vec<&(usize, String)> = from.all.iter().collect();
+        for n in names {
+            lines.extend(from.by_name.get(*n).into_iter().flatten());
+        }
+        lines.sort();
+        let mut out: Vec<String> = Vec::new();
+        for (_, line) in lines {
+            if !out.contains(line) {
+                out.push(line.clone());
+            }
+        }
+        out
+    }
+
+    fn class_text(&self, name: &str, head: &str, from: &Includes, user: &Program, done: &Vec<String>, shared: &HashMap<usize, bool>) -> String {
         let mut parts = vec![self.resolve(head, usize::MAX)];
-        let generics: Vec<String> = user.impls.iter().flat_map(|i| i.generics.iter().map(|g| g.name.clone())).collect();
-        let inc = self.includes(user, &|t| con_name(t) == name || generics.contains(&con_name(t)));
+        let inc = self.includes(from, &[&name.to_string()]);
         if !inc.is_empty() {
             // A variant can go by the name of a trait.
             let hidden: Vec<String> = match user.enums.iter().find(|e| e.name == name) {
@@ -1199,7 +1225,7 @@ impl Gen {
         if self.cx.is_user(&class) { format!("::{}", class) } else { class }
     }
 
-    fn core_classes(&self, user: &Program, done: &Vec<String>, shared: &HashMap<usize, bool>) -> Vec<String> {
+    fn core_classes(&self, from: &Includes, user: &Program, done: &Vec<String>, shared: &HashMap<usize, bool>) -> Vec<String> {
         let mut homes: Vec<String> = Vec::new();
         for im in &user.impls {
             let n = con_name(&im.self_ty);
@@ -1219,9 +1245,9 @@ impl Gen {
         homes.retain(|h| h.rsplit("::").next().unwrap().starts_with(|c: char| c.is_uppercase()));
         let mut out = Vec::new();
         for h in &homes {
-            let generics: Vec<String> = user.impls.iter().flat_map(|i| i.generics.iter().map(|g| g.name.clone())).collect();
             let mut parts = Vec::new();
-            let inc = self.includes(user, &|t| self.core_home(&con_name(t)) == *h || generics.contains(&con_name(t)));
+            let names: Vec<&String> = from.by_name.keys().filter(|n| self.core_home(n) == *h).collect();
+            let inc = self.includes(from, &names);
             if !inc.is_empty() {
                 parts.push(inc.join("\n"));
             }

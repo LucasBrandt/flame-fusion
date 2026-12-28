@@ -39,6 +39,7 @@ pub struct Sig {
 pub struct ImplInfo {
     pub trait_name: String,
     pub self_ty: Ty,
+    pub head: String, // what a type has to be called to match self_ty, or * if that does not matter
     pub args: Vec<Ty>, // of the trait
     pub bounds: Vec<Generic>,
     pub assoc: Vec<FieldDef>,
@@ -127,6 +128,7 @@ pub struct Cx {
     pub unread: HashSet<String>, // names std.rsi has methods of that were left out: see prelude.rs
     pub fns: HashMap<String, usize>,
     pub impls: HashMap<String, Vec<ImplInfo>>, // by trait
+    heads: HashMap<String, HashSet<String>>, // the heads of the program's own among them
     pub traits: HashMap<String, TraitDef>,
     pub trait_methods: HashMap<String, Vec<String>>, // method name -> user traits declaring it
     pub structs: HashMap<String, StructDef>,
@@ -248,6 +250,24 @@ fn name_in(t: &Ty) -> &str {
         Ty::Ref(t) | Ty::RefMut(t) | Ty::Tag(_, t) => name_in(t),
         Ty::Fn(_, _) => "fn",
         Ty::Var(_) | Ty::Proj(_, _, _) => "_",
+    }
+}
+
+// See ImplInfo::head.
+fn head_of(t: &Ty) -> String {
+    match t {
+        Ty::Param(n) if n != "Self" => "*".to_string(),
+        Ty::Ref(t) | Ty::RefMut(t) | Ty::Tag(_, t) => head_of(t),
+        Ty::Con(n, args) if ["Box", "dynfn", "fnitem", "closure", "once", "also", "Pin"].contains(&n.as_str()) && !args.is_empty() => head_of(&args[0]),
+        Ty::Var(_) | Ty::Proj(_, _, _) => "*".to_string(),
+        _ => name_in(t).to_string(),
+    }
+}
+
+impl ImplInfo {
+    // For a type called `name`, or _ if that is not known yet.
+    fn could_be(&self, name: &str) -> bool {
+        self.head == name || self.head == "*" || name == "_"
     }
 }
 
@@ -614,12 +634,16 @@ impl Cx {
             trait_name: trait_name.to_string(),
             args,
             self_ty: self_ty.clone(),
+            head: head_of(self_ty),
             bounds: self.lower_bounds(&im.generics),
             assoc,
             user,
         };
         for a in &info.assoc {
             self.with_assoc.entry(a.name.clone()).or_insert_with(Vec::new).push(info.clone());
+        }
+        if user {
+            self.heads.entry(trait_name.to_string()).or_insert_with(HashSet::new).insert(info.head.clone());
         }
         self.impls.entry(trait_name.to_string()).or_insert_with(Vec::new).push(info);
     }
@@ -1229,7 +1253,8 @@ impl Cx {
             return true;
         }
         if let Some(list) = self.impls.get(trait_name) {
-            for i in list {
+            let name = name_in(&t);
+            for i in list.iter().filter(|i| i.could_be(name)) {
                 let mut map = HashMap::new();
                 if self.matches(&i.self_ty, &t, &mut map) && (args.is_empty() || self.args_fit(trait_name, &i.args, args, &t, &mut map)) && self.bounds_hold(&i.bounds, &map) {
                     return true;
@@ -1326,10 +1351,14 @@ impl Cx {
     }
 
     pub fn has_impl(&self, t: &Ty, trait_name: &str) -> bool {
-        match self.impls.get(trait_name) {
-            Some(list) => list.iter().any(|i| i.user && self.matches(&i.self_ty, t, &mut HashMap::new())),
-            None => false,
+        // Asked all the time, and mostly the answer is no.
+        let Some(heads) = self.heads.get(trait_name) else { return false };
+        let t = self.shallow(t);
+        let name = name_in(&t);
+        if name != "_" && !heads.contains(name) && !heads.contains("*") {
+            return false;
         }
+        self.impls[trait_name].iter().any(|i| i.user && i.could_be(name) && self.matches(&i.self_ty, &t, &mut HashMap::new()))
     }
 
     // <t as _>::name
@@ -1359,7 +1388,7 @@ impl Cx {
         // `DoubleEndedIterator`'s Item is Iterator's.
         let owner = if tr.ends_with("Iterator") && tr != "IntoIterator" { "Iterator" } else { tr.as_str() };
         for i in self.with_assoc.get(name).unwrap_or(&Vec::new()) {
-            if !owner.is_empty() && i.trait_name != owner {
+            if !owner.is_empty() && i.trait_name != owner || !i.could_be(name_in(&t)) {
                 continue;
             }
             if let Some(a) = i.assoc.iter().find(|a| a.name == name) {
