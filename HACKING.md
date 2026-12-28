@@ -124,6 +124,9 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
 - `dev/docs [path parts]` runs the standard library's own documentation examples and compares with
   rustc. `dev/docs vec/mod.rs` prints each failure; `dev/docs -s vec/mod.rs:123` shows the example.
   `dev/docs.failing` is the list of what does not pass yet.
+- `dev/programs/check [-r] [names]` runs programs that use syn, thiserror and serde from crates.io, and
+  compares with cargo. `-r` hosts the compiler in Ruby, as users have it: minutes instead of seconds.
+  It needs the registry, so `dev/land` leaves it out. Run it after changes to inference or macros.
 - `dev/layouts [count [seed]]` compares the layouts of random types with rustc's. Run it after a new
   rustc: layouts are not promised to stay the same.
 - `dev/expect [names]` writes down what the real rustc's binaries print, for `tests/run` to compare with.

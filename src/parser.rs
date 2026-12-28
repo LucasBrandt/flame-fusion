@@ -1885,6 +1885,7 @@ impl Parser {
         self.no_struct = false;
         let mut stmts = Vec::new();
         let mut tail = None;
+        let mut loose = false; // the last statement is a block without a semicolon
         let outer = self.cur;
         let end = group_end(&self.toks, self.pos - 1) - 1;
         let open = self.toks[self.pos - 1].krate;
@@ -1903,6 +1904,7 @@ impl Parser {
         }
         while !self.eat("}") {
             if self.eat(";") {
+                loose = false;
                 continue;
             }
             if self.is("#") {
@@ -1962,15 +1964,18 @@ impl Parser {
                 let els = if self.eat("else") { Some(self.block()) } else { None };
                 self.expect(";");
                 stmts.push(Stmt::Let(pat, ty, init, els));
+                loose = false;
                 continue;
             }
             let e = self.stmt_expr();
+            loose = false;
             if self.eat(";") {
                 stmts.push(Stmt::Expr(e));
             } else if self.is("}") {
                 tail = Some(boxed(e));
             } else if block_like(&e) {
                 stmts.push(Stmt::Expr(e));
+                loose = true;
             } else {
                 match &e.kind {
                     ExprKind::Macro(_, _) => stmts.push(Stmt::Expr(e)),
@@ -1979,6 +1984,12 @@ impl Parser {
                         die(self.line(), &msg)
                     }
                 }
+            }
+        }
+        if loose && tail.is_none() {
+            // `{ #[cfg(a)] { x } #[cfg(not(a))] { y } }`: what came after it is not there.
+            if let Some(Stmt::Expr(e)) = stmts.pop() {
+                tail = Some(boxed(e));
             }
         }
         self.no_struct = saved;

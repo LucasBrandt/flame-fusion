@@ -1,0 +1,8 @@
+A(1) A(3) A(3) B
+pos
+()
+drop 1
+()
+drop 7
+end
+B A(2)

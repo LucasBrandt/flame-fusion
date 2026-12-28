@@ -384,7 +384,9 @@ pub fn die(line: usize, msg: &str) -> ! {
         std::panic::resume_unwind(Box::new(format!("{} ({}:{})", msg, file_of(line), line_in_file(line))));
     }
     eprintln!("error: {}", msg);
-    eprintln!("  --> {}:{}", file_of(line), line_in_file(line));
+    if line > 0 {
+        eprintln!("  --> {}:{}", file_of(line), line_in_file(line));
+    }
     std::process::exit(1)
 }
 
