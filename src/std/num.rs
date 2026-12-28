@@ -437,6 +437,7 @@ impl<T> TryFrom<T> for NonZero<T> {
 
 impl<T> Neg for NonZero<T> {
     type Output = NonZero<T>;
+    #[at("core/src/num/nonzero.rs:2994:1")]
     fn neg(self) -> NonZero<T> {
         NonZero(-self.0)
     }

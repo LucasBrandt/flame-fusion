@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 # The part of the Verneuil runtime that talks to the operating system. It is only included in
 # programs that need it. The rest of std::fs, std::io and friends is Rust: see src/std/.
 module Rust

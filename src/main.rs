@@ -14,6 +14,7 @@ mod memory;
 mod modules;
 mod names;
 mod parser;
+mod places;
 mod program;
 mod select;
 mod tokens;
@@ -32,6 +33,8 @@ const SORT: &str = include_str!("../runtime/sort.rb");
 const ORDERS: &str = include_str!("../runtime/orders.rb");
 const STD: &str = include_str!("std.rsi");
 
+const FROZEN: &str = "# frozen_string_literal: true\n";
+
 const USAGE: &str = "usage: verneuil [options] file.rs
 
   -o FILE       write the Ruby there instead of stdout
@@ -41,6 +44,11 @@ const USAGE: &str = "usage: verneuil [options] file.rs
   --keep-going  leave code that cannot be compiled to fail when it runs
   --bare        leave out the runtime; the output does `require \"rust\"` instead
   --unchecked   drop integer overflow checks (like `cargo build --release`, but slow)";
+
+// A file of the runtime, as a part of something that says once and for all that its strings are frozen.
+fn unframed(text: &str) -> &str {
+    text.trim_start_matches(FROZEN).trim()
+}
 
 // std.rsi describes the atomics once, and pointers; every width and kind gets its own copy.
 fn expand(text: &str) -> String {
@@ -202,34 +210,34 @@ fn main() {
         low = true;
     };
 
-    let mut head = if bare { "require \"rust\"" } else { names::RUNTIME.trim_end() }.to_string();
+    let mut head = if bare { "require \"rust\"" } else { unframed(names::RUNTIME) }.to_string();
     if low {
         head.push_str("\n\n");
-        head.push_str(if bare { "require \"memory\"" } else { MEMORY.trim_end() });
+        head.push_str(if bare { "require \"memory\"" } else { unframed(MEMORY) });
     }
     if testing {
-        head = format!("{}\n\n{}", head, TESTER.trim_end());
+        head = format!("{}\n\n{}", head, unframed(TESTER));
     }
     if tidies {
-        head = if bare { format!("{}\nrequire \"drops\"", head) } else { format!("{}\n\n{}", head, DROPS.trim_end()) };
+        head = if bare { format!("{}\nrequire \"drops\"", head) } else { format!("{}\n\n{}", head, unframed(DROPS)) };
     }
     if sorts {
-        head = if bare { format!("{}\nrequire \"sort\"", head) } else { format!("{}\n\n{}", head, SORT.trim_end()) };
+        head = if bare { format!("{}\nrequire \"sort\"", head) } else { format!("{}\n\n{}", head, unframed(SORT)) };
     }
     if orders {
         head = if bare { format!("{}\nrequire \"orders\"", head) } else { format!("{}\n\n{}", head, ORDERS.trim_end()) };
     }
     if grows {
-        head = if bare { format!("{}\nrequire \"growth\"", head) } else { format!("{}\n\n{}", head, GROWTH.trim_end()) };
+        head = if bare { format!("{}\nrequire \"growth\"", head) } else { format!("{}\n\n{}", head, unframed(GROWTH)) };
     }
     if body.contains("Rust::Sys.") || body.contains("Rust::Path") {
-        head = if bare { format!("{}\nrequire \"os\"", head) } else { format!("{}\n\n{}", head, OS.trim_end()) };
+        head = if bare { format!("{}\nrequire \"os\"", head) } else { format!("{}\n\n{}", head, unframed(OS)) };
         if ["spawn", "exec", "abort"].iter().any(|f| body.contains(&format!("Rust::Sys.{}", f))) {
             head.push_str("\n\n$stdout.extend(Rust::Sys::ByLine)");
         }
     }
     let about = if exports.is_empty() { String::new() } else { format!("{}\n", bridge::header(&exports)) };
-    let text = format!("# frozen_string_literal: true\n{}\n{}\n\n{}\n", about, head, body);
+    let text = format!("{}{}\n{}\n\n{}\n", FROZEN, about, head, body);
     if output.is_empty() {
         print!("{}", text);
     } else if std::fs::write(&output, &text).is_err() {

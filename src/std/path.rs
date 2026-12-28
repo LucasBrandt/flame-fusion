@@ -491,6 +491,7 @@ impl PathBuf {
     }
 }
 
+#[at("std/src/path.rs:386:13")]
 fn check_extension(extension: &OsStr) {
     if extension.as_encoded_bytes().contains(&b'/') {
         panic!("extension cannot contain path separators: {:?}", extension);

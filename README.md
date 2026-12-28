@@ -58,6 +58,8 @@ n = part.trim.parse(:i32).try { |e| return Err[e] }
 - **`&mut`** to a struct or a Vec is just the object. `&mut` to an integer or an enum is a small
   cell. Raw pointers are the same cells, and null is `nil`.
 - **RefCell** counts its borrows and panics on a conflict.
+- **Panics** say where they happened in the Rust. The last line but one of the output maps the Ruby to
+  it, and is only read when there is a panic. (Run the output as a file for this, not through a pipe.)
 - **Files, processes, sockets** and most of `std::io` are the standard library's own logic, in Rust
   under `src/std/`, on top of a page or two of Ruby system calls (`runtime/os.rb`).
 - **Threads** are Ruby threads. **Futures** are fibers. **`extern "C"`** goes through Fiddle.

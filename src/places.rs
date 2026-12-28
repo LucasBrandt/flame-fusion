@@ -1,0 +1,425 @@
+// Where panics come from. Nothing in the generated code says so: the program ends with one line
+// that maps positions in the Ruby to positions in the Rust, and the runtime looks a panic up there
+// only when there is one (`Rust.places` and what follows it in runtime/rust.rb).
+//
+// While code is still text, a marker sits in front of every call that may panic: `x·.unwrap`,
+// `(a + b)·.i32`. That is MARK and one or two characters for the number of the site. `Gen::strip`
+// takes them all out again, once the text is final. A marker is never the first or the last thing
+// in an expression (except before `raise`), so looking at how some text starts or ends still works;
+// comparing whole texts does not.
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use crate::ast::*;
+use crate::codegen::Gen;
+use crate::names::*;
+use crate::infer::*;
+use crate::library::is_lib_line;
+
+const MARK: char = '\u{10FFFD}';
+// No text of the program's own may contain one of these: see names::escape.
+pub const FIRST_MARK: char = '\u{F0000}';
+const BASE: usize = 0x10000;
+
+// What a function that is passed around as a value is called by.
+const FN_ONCE: &str = "core/src/ops/function.rs:166:5";
+// Where the integer types get their methods; what overflows in there says so.
+const INTS: &[(&str, usize)] = &[
+    ("i8", 387), ("i16", 412), ("i32", 437), ("i64", 462), ("i128", 487), ("isize", 567),
+    ("u8", 594), ("u16", 1243), ("u32", 1299), ("u64", 1331), ("u128", 1363), ("usize", 1461),
+];
+
+// Std's methods that never panic themselves, so that the common ones need no entry.
+const QUIET: &[&str] = &[
+    "all", "any", "as_bytes", "as_deref", "as_mut", "as_ref", "as_slice", "as_str", "borrowed", "bytes", "chain", "char_indices", "chars", "clear", "cloned", "contains", "contains_key",
+    "copied", "ends_with", "entry", "enumerate", "extend", "filter", "filter_map", "find", "first", "flat_map", "flatten", "fold", "for_each", "get", "get_mut", "into_iter", "is_empty",
+    "is_err", "is_none", "is_ok", "is_some", "iter", "iter_mut", "keys", "last", "len", "lines", "map", "map_err", "max", "min", "next", "ok", "or_insert", "or_insert_with", "parse", "peek",
+    "peekable", "pop", "position", "push", "push_str", "rev", "skip", "skip_while", "split_whitespace", "starts_with", "take", "take_while", "trim", "unwrap_or", "unwrap_or_default",
+    "unwrap_or_else", "values", "zip",
+];
+
+// A place in the Rust, and what to know about it:
+//   ,  nothing          ^  the start of a #[track_caller] function, or one of std's own
+//   @  the call goes through a pointer, so a #[track_caller] function there names itself
+//   =  an assert without a message; what it asserts comes after the place
+//   others: the arithmetic done there, which Ruby's own error does not mention (`!` negates, `&` is pow)
+type Site = (usize, usize, char, usize); // the last: 1 + index into `texts`, or 0
+
+#[derive(Default)]
+pub struct Sites {
+    list: Vec<Site>, // line, column, kind; or 0, 1 + index into `outside`, kind; or 0, 0, kind in std's own code
+    numbers: HashMap<Site, usize>,
+    texts: Vec<String>, // of asserts
+    outside: Vec<String>, // places in the real std, as file:line:column
+    pub here: String, // the marker for the expression being generated, or ""
+    planted: bool,
+}
+
+impl Sites {
+    fn number(&mut self, site: Site) -> usize {
+        if let Some(n) = self.numbers.get(&site) {
+            return *n;
+        }
+        self.list.push(site);
+        self.numbers.insert(site, self.list.len() - 1);
+        self.list.len() - 1
+    }
+
+    // Code that the compiler made up has no line, like std's.
+    pub fn mark(&mut self, line: usize, col: usize, kind: char) -> String {
+        self.marker((line, if line == 0 { 0 } else { col }, kind, 0))
+    }
+
+    fn marker(&mut self, site: Site) -> String {
+        let n = self.number(site);
+        let mut out = MARK.to_string();
+        if n >= BASE {
+            out.push(char::from_u32(0x100000 + (n / BASE) as u32).unwrap());
+        }
+        out.push(char::from_u32(0xF0000 + (n % BASE) as u32).unwrap());
+        out
+    }
+
+    fn text(&mut self, s: &str) -> usize {
+        if let Some(k) = self.texts.iter().position(|t| t == s) {
+            return k + 1;
+        }
+        self.texts.push(s.to_string());
+        self.texts.len()
+    }
+
+    // In the real std, for what is not #[track_caller] there.
+    pub fn mark_std(&mut self, place: &str, kind: char) -> String {
+        let k = match self.outside.iter().position(|p| p == place) {
+            Some(k) => k,
+            None => {
+                self.outside.push(place.to_string());
+                self.outside.len() - 1
+            }
+        };
+        self.marker((0, k + 1, kind, 0))
+    }
+
+    // Marks the calls in `s` with the current marker, unless that has been done.
+    pub fn finish(&mut self, s: String) -> String {
+        if self.here.is_empty() || self.planted { s } else { mark_calls(&s, &self.here) }
+    }
+
+    // The marker, for whoever writes the call itself.
+    pub fn plant(&mut self) -> String {
+        self.planted = true;
+        self.here.clone()
+    }
+}
+
+// The runtime knows where std is; other crates that it is made of come with their whole path.
+fn std_file(place: &str) -> String {
+    let file = place.split(':').next().unwrap();
+    if file.starts_with('/') { file.to_string() } else { format!("<{}", file) }
+}
+
+// What the methods of integers were doing when they overflowed.
+fn overflow_in(name: &str) -> Option<char> {
+    let plain = name.trim_start_matches("strict_").trim_start_matches("unchecked_").trim_end_matches("_unsigned").trim_end_matches("_signed");
+    Some(match plain {
+        "add" => '+',
+        "sub" => '-',
+        "mul" => '*',
+        "div" | "div_euclid" => '/',
+        "neg" | "abs" => '!',
+        "pow" => '&',
+        _ => return None,
+    })
+}
+
+// Does a call start at `i`? `.name` (or a number that will be a name), `x[..]`, and the operators
+// that can fail by themselves.
+pub fn call_at(t: &Vec<char>, i: usize) -> bool {
+    let after = if i + 1 < t.len() { t[i + 1] } else { ' ' };
+    let before = if i > 0 { t[i - 1] } else { ' ' };
+    match t[i] {
+        '.' => (after.is_ascii_lowercase() || after == '$' || after == '\u{1}') && before != '.' && before != ' ',
+        '[' => before.is_alphanumeric() || [')', ']', '}', '_'].contains(&before),
+        ' ' => (after == '/' || after == '%') && i + 2 < t.len() && t[i + 2] == ' ',
+        _ => false,
+    }
+}
+
+// The text without its markers.
+pub fn plain(s: &str) -> String {
+    if !s.contains(MARK) {
+        return s.to_string();
+    }
+    let mut out = String::new();
+    for (k, piece) in s.split(MARK).enumerate() {
+        out.push_str(if k == 0 { piece } else { piece.trim_start_matches(|c| c >= FIRST_MARK) });
+    }
+    out
+}
+
+// Puts the marker before every call that has none yet.
+fn mark_calls(s: &str, site: &str) -> String {
+    let t: Vec<char> = s.chars().collect();
+    let mut out = String::new();
+    // `foo(x)`
+    if !t.is_empty() && (t[0] == '\u{1}' || t[0].is_alphabetic()) {
+        out.push_str(site);
+    }
+    for i in 0..t.len() {
+        if call_at(&t, i) && (i == 0 || t[i - 1] < FIRST_MARK) {
+            out.push_str(site);
+        }
+        out.push(t[i]);
+    }
+    out
+}
+
+impl Gen {
+    // Generates code for `e`, and marks what may panic in it.
+    pub fn sited(&mut self, e: &Expr, f: &dyn Fn(&mut Gen) -> String) -> String {
+        let site = self.site_of(e);
+        let outer = (std::mem::replace(&mut self.sites.here, site), std::mem::replace(&mut self.sites.planted, false));
+        self.note_passed(e);
+        let s = f(self);
+        let planted = std::mem::replace(&mut self.sites.planted, outer.1);
+        let site = std::mem::replace(&mut self.sites.here, outer.0);
+        if site.is_empty() || planted { s } else { mark_calls(&s, &site) }
+    }
+
+    // The marker for a function's own `def`: what holds for all of it that says nothing else.
+    pub fn def_mark(&mut self, f: &FnDef, tracked: bool) -> String {
+        if !f.at.is_empty() {
+            return self.sites.mark_std(&f.at, ',');
+        }
+        let (line, col) = if is_lib_line(f.line) { (0, 0) } else { (f.line, f.col) };
+        self.sites.mark(line, col, if tracked || is_lib_line(f.line) { '^' } else { ',' })
+    }
+
+    // Which arguments are functions that whoever is called knows by their own type?
+    fn note_passed(&mut self, e: &Expr) {
+        let (sig, args) = match &e.kind {
+            ExprKind::Method(_, _, _, args) => (self.cx.res.get(&e.id).map(|r| r.callee.sig), args),
+            ExprKind::Call(f, args) => (self.cx.calls.get(&f.id).map(|c| c.sig), args),
+            _ => return,
+        };
+        let Some(sig) = sig.map(|s| &self.cx.sigs[s]) else { return };
+        for (i, a) in args.iter().enumerate() {
+            let generic = match sig.params.get(i) {
+                Some(Ty::Param(p)) => sig.bounds.iter().any(|g| g.name == *p && g.bounds.iter().any(|b| matches!(b, Ty::Fn(_, _)))),
+                _ => false,
+            };
+            if matches!(&a.kind, ExprKind::Path(_)) && (generic || !sig.user) {
+                self.passed.insert(a.id);
+            }
+        }
+    }
+
+    // Calls to a function that is only a value here.
+    pub fn mark_value(&mut self, pointer: bool) -> String {
+        if self.cx.in_lib { String::new() } else { self.sites.mark_std(FN_ONCE, if pointer { '@' } else { ',' }) }
+    }
+
+    // An attribute on a trait's method holds for every impl of it.
+    pub fn is_tracked(&self, sig: usize) -> bool {
+        let s = &self.cx.sigs[sig];
+        self.cx.defs[sig].tracked || self.cx.traits.get(&s.trait_name).map(|t| t.fns.iter().any(|f| f.tracked && f.name == s.name)).unwrap_or(false)
+    }
+
+    // The marker for one of std's own functions, which says so itself if it is not #[track_caller].
+    fn mark_at(&mut self, at: &str, name: &str, recv: &str) -> String {
+        // The methods of all integer types are one macro, which says where it was used.
+        let place = match at {
+            "int" => format!("core/src/num/mod.rs:{}:5", INTS.iter().find(|(n, _)| *n == recv).map(|(_, l)| *l).unwrap_or(0)),
+            "radix" => format!("core/src/num/mod.rs:{}:1", if is_signed(recv) { 1888 } else { 1889 }),
+            "fclamp" => (if recv == "f32" { "core/src/num/f32.rs:1441:9" } else { "core/src/num/f64.rs:1420:9" }).to_string(),
+            _ => at.to_string(),
+        };
+        let kind = if at == "int" { overflow_in(name).unwrap_or('+') } else { ',' };
+        self.sites.mark_std(&place, kind)
+    }
+
+    // Where a panic in this very expression, not in a part of it, comes from.
+    fn site_of(&mut self, e: &Expr) -> String {
+        let mut kind = ',';
+        let mut said = 0;
+        let mut std = None;
+        match &e.kind {
+            ExprKind::Method(_, _, _, _) | ExprKind::Call(_, _) | ExprKind::Index(_, _) if self.cx.in_lib => return String::new(),
+            ExprKind::Method(_, name, _, _) => {
+                let (sig, of) = match self.cx.res.get(&e.id) {
+                    Some(r) => (r.callee.sig, r.callee.self_ty.clone()),
+                    None => return String::new(),
+                };
+                std = Some((sig, of));
+                if !self.may_panic(sig, name) {
+                    return String::new();
+                }
+            }
+            ExprKind::Call(f, _) => {
+                let (sig, of) = match self.cx.calls.get(&f.id) {
+                    Some(c) => (c.sig, c.self_ty.clone()),
+                    None => return String::new(),
+                };
+                std = Some((sig, of));
+                let name = self.cx.sigs[sig].name.clone();
+                if !self.may_panic(sig, &name) {
+                    return String::new();
+                }
+            }
+            ExprKind::Binary(op, _, _) | ExprKind::Assign(op, _, _) => {
+                kind = match op.trim_end_matches('=') {
+                    "+" => '+',
+                    "-" => '-',
+                    "*" => '*',
+                    "/" => '/',
+                    "%" => '%',
+                    "<<" | ">>" => ',',
+                    _ => return String::new(),
+                }
+            }
+            ExprKind::Unary(op, a) if op == "-" && !matches!(&a.kind, ExprKind::Int(_, _)) => kind = '!',
+            ExprKind::Index(_, _) => {}
+            ExprKind::Macro(name, args) => {
+                let name = name.trim_start_matches("debug_");
+                // `{:1$}` can ask for too much.
+                let wide = args.iter().any(|a| matches!(&a.kind, ExprKind::Format(ps) if ps.iter().any(|p| !p.spec_args.is_empty())));
+                if !wide && !["panic", "unreachable", "todo", "unimplemented", "assert", "assert_eq", "assert_ne"].contains(&name) {
+                    return String::new();
+                }
+                // Told apart from one with a message by the unit after it.
+                if let ("assert", 3, Some(ExprKind::Str(text))) = (name, args.len(), args.get(1).map(|a| &a.kind)) {
+                    kind = '=';
+                    said = self.sites.text(text);
+                }
+            }
+            _ => return String::new(),
+        }
+        // In std's own code, and in a #[track_caller] function, there is no column: it is up to the caller.
+        if self.cx.in_lib {
+            let at = self.def_std.clone();
+            return if at.is_empty() { self.sites.marker((0, 0, kind, said)) } else { self.sites.mark_std(&at, kind) };
+        }
+        if let Some((sig, of)) = std {
+            let def = Rc::clone(&self.cx.defs[sig]);
+            let of = con_name(&self.cx.full(&of));
+            if !def.at.is_empty() && !self.cx.sigs[sig].user {
+                return self.mark_at(&def.at, &def.name, &of);
+            }
+            kind = if is_int(&of) { overflow_in(&def.name).unwrap_or(',') } else { ',' };
+        }
+        if self.tracked {
+            return self.sites.marker((self.def_at.0, 0, kind, said));
+        }
+        let mut at = e;
+        if let ExprKind::Index(base, i) = &e.kind {
+            // Arrays and slices are indexed by the compiler, everything else by a method at the `[`.
+            let t = self.ty(base);
+            if (con_name(&t) == "Array" || is_slice(&t)) && is_int(&con_name(&self.ty(i))) {
+                while let ExprKind::Method(x, _, _, _) | ExprKind::Field(x, _) | ExprKind::Index(x, _) | ExprKind::Try(x) | ExprKind::Call(x, _) = &at.kind {
+                    if at.id != e.id && self.starts.contains_key(&at.id) {
+                        break;
+                    }
+                    at = x;
+                }
+            }
+        }
+        let place = if at.id == e.id { None } else { self.starts.get(&at.id).copied() };
+        match place.or(self.places.get(&at.id).copied()) {
+            Some((line, col)) => self.sites.marker((line, if line == 0 { 0 } else { col }, kind, said)),
+            None => String::new(),
+        }
+    }
+
+    // A function of the program's own panics in its own code, which has markers of its own.
+    fn may_panic(&self, sig: usize, name: &str) -> bool {
+        let line = self.cx.defs[sig].line;
+        if self.cx.sigs[sig].user || is_lib_line(line) {
+            return is_lib_line(line) || self.is_tracked(sig);
+        }
+        !self.cx.defs[sig].at.is_empty() || !QUIET.contains(&name)
+    }
+
+    // Takes the markers out of the program, and says what they said: the line that maps one to the other.
+    pub fn strip(&self, text: &str) -> (String, String) {
+        let mut out = String::new();
+        let mut table = String::new();
+        let mut files: Vec<String> = Vec::new();
+        let mut names: HashMap<usize, usize> = HashMap::new();
+        let mut line_start = 0;
+        let mut last = usize::MAX; // the site before, if on the same line
+        let (mut col, mut file, mut from) = (0, 0, 0);
+        for (k, piece) in text.split(MARK).enumerate() {
+            let mut rest = piece;
+            if k > 0 {
+                let mut n = 0;
+                loop {
+                    let c = rest.chars().next().unwrap();
+                    rest = &rest[c.len_utf8()..];
+                    let c = c as usize;
+                    if c < 0x100000 {
+                        n += c - 0xF0000;
+                        break;
+                    }
+                    n = (c - 0x100000) * BASE;
+                }
+                if n != last {
+                    last = n;
+                    let (line, at, kind, said) = self.sites.list[n];
+                    let (path, line, at) = if line > 0 || at == 0 {
+                        (line - line_in_file(line), line_in_file(line), at)
+                    } else {
+                        let parts: Vec<&str> = self.sites.outside[at - 1].split(':').collect();
+                        (usize::MAX - at, parts[1].parse().unwrap(), parts[2].parse().unwrap())
+                    };
+                    let next = match names.get(&path) {
+                        Some(k) => *k,
+                        None => {
+                            let name = if path > usize::MAX / 2 { std_file(&self.sites.outside[usize::MAX - path - 1]) } else if path == 0 { String::new() } else { file_of(path + 1) };
+                            files.push(name);
+                            names.insert(path, files.len() - 1);
+                            files.len() - 1
+                        }
+                    };
+                    let now = out.len() - line_start;
+                    for d in [now as i64 - col as i64, next as i64 - file as i64, line as i64 - from as i64, at as i64] {
+                        digits(d, &mut table);
+                    }
+                    if said > 0 {
+                        digits(said as i64 - 1, &mut table);
+                    }
+                    table.push(kind);
+                    (col, file, from) = (now, next, line);
+                }
+            }
+            out.push_str(rest);
+            if let Some(k) = rest.rfind('\n') {
+                table.push_str(&";".repeat(rest.matches('\n').count()));
+                line_start = out.len() - (rest.len() - k - 1);
+                col = 0;
+                last = usize::MAX;
+            }
+        }
+        if files.is_empty() {
+            return (out, String::new());
+        }
+        let list: Vec<String> = files.iter().map(|f| quoted(f)).collect();
+        let texts: Vec<String> = self.sites.texts.iter().map(|t| quoted(t)).collect();
+        let texts = if texts.is_empty() { String::new() } else { format!(", [{}]", texts.join(", ")) };
+        let rows = out.matches('\n').count();
+        (out, format!("Rust.places {}, [{}], \"{}\"{}", rows, list.join(", "), table.trim_end_matches(';'), texts))
+    }
+}
+
+// A number in base 32, lowest digits first, the sign in its lowest bit: what source maps use, in
+// letters that mean nothing in a Ruby string.
+fn digits(n: i64, out: &mut String) {
+    let mut n = if n < 0 { (-n as usize) * 2 + 1 } else { n as usize * 2 };
+    loop {
+        let d = n % 32 + if n >= 32 { 32 } else { 0 };
+        out.push(b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_."[d] as char);
+        n /= 32;
+        if n == 0 {
+            return;
+        }
+    }
+}

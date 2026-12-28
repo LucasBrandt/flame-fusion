@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 # The program that `verneuil --test` writes: runs #[test] functions the way cargo test does.
 # Takes cargo test's own arguments: filters, --exact, --skip, --ignored, --include-ignored, --list,
 # --nocapture, --quiet.
@@ -35,11 +37,12 @@ module Rust
       seen = ::StringIO.new(+"")
       $stdout = $stderr = seen unless flag?("--nocapture", "--no-capture")
       failure = ::Thread.new do
+        ThreadHandle.new(t.path).adopt
         result = t.body.call
         # libtest prints an Err like this and counts it as a failure.
         "Error: #{Rust.debug(result.unwrap_err)}" if t.fallible && result.is_a?(Err)
       rescue *PANICS, ::StandardError, ::NotImplementedError => e
-        Rust.report(e, t.path)
+        Rust.panic_starts(e)
         e
       end.value
       return "not compiled: #{failure.message}" if failure.is_a?(NotCompiled)
@@ -94,6 +97,7 @@ module Rust
     if !ENV["RUBY_THREAD_VM_STACK_SIZE"] && File.file?($PROGRAM_NAME)
       exec(singleton_class::STACK, RbConfig.ruby, $PROGRAM_NAME, *ARGV)
     end
+    TracePoint.new(:raise) { |t| panic_starts(t.raised_exception) }.enable(target_thread: nil)
     code = Tests.new(list, ARGV.dup).run
     $stdout.flush
     exit!(code)

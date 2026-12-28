@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 # The Verneuil runtime: enough of Rust's standard library, wearing Ruby's clothes.
 require "set"
 require "monitor"
@@ -25,8 +27,11 @@ module Rust
   class NotCompiled < StandardError; end
 
   class Panic < StandardError
-    attr_accessor :payload, :silent
+    attr_accessor :payload, :silent, :place
   end
+
+  # A check failed that does not know what it checked: `Rust.places` does.
+  class Unsaid < Panic; end
 
   INT_RANGES = {}
   [8, 16, 32, 64, 128].each do |bits|
@@ -41,15 +46,9 @@ module Rust
     lo, hi = range.begin, range.end
     wrap = lo.zero? ? "self & #{hi}" : "((self + #{-lo}) & #{hi - lo}) - #{-lo}"
     ::Integer.class_eval <<~RUBY, __FILE__, __LINE__ + 1
-      def #{name} = (self <= #{hi} && self >= #{lo}) ? self : raise(Rust::Panic, "attempt to compute `\#{self}_#{name}`, which would overflow")
+      def #{name} = (self <= #{hi} && self >= #{lo}) ? self : raise(Rust::Unsaid, "arithmetic overflow".freeze)
       def as_#{name} = (self <= #{hi} && self >= #{lo}) ? self : #{wrap}
     RUBY
-  end
-
-  # The same check, for programs that can see what a panic says: x.i32_add knows how x came about.
-  %w[add subtract multiply negate divide exponentiate].each do |word|
-    message = "attempt to #{word} with overflow".freeze
-    INT_RANGES.each { |name, range| ::Integer.define_method(:"#{name}_#{word}") { range.cover?(self) ? self : raise(Panic, message) } }
   end
 
   OS = { "darwin" => "macos", "linux" => "linux", "mswin" => "windows", "mingw" => "windows", "freebsd" => "freebsd" }.find { |k, _| RUBY_PLATFORM.include?(k) }&.last || "linux"
@@ -64,7 +63,7 @@ module Rust
   module Value
     include Comparable
 
-    def clamp(lo, hi) = lo <= hi ? (self < lo ? lo : (self > hi ? hi : self)) : raise(Panic, "assertion failed: min <= max")
+    def clamp(lo, hi) = lo <= hi ? (self < lo ? lo : (self > hi ? hi : self)) : Rust.panic_in("core/src/cmp.rs:1166:9", "assertion failed: min <= max")
     def ==(other) = equal?(other) || (other.is_a?(self.class.root) && other.discr_key == discr_key && other.deconstruct == deconstruct)
     def eql?(other) = self == other
     def discr_key = nil
@@ -107,7 +106,7 @@ module Rust
     def to_s
       return super unless respond_to?(:fmt)
       f = Formatter.new
-      raise Panic, "a Display implementation returned an error unexpectedly: Error" if fmt(f).is_a?(Err)
+      Rust.format_failed if fmt(f).is_a?(Err)
       f.out
     end
 
@@ -620,6 +619,7 @@ module Rust
 
   # std::cell::Cell, and the parts every other cell shares.
   class Cell
+    include Comparable
     include Cellular
     attr_accessor :v
     def initialize(v) = @v = v
@@ -655,12 +655,26 @@ module Rust
 
   # Counts its borrows: `@state` is how many readers there are, or -1 for a writer.
   class RefCell < Cell
+    attr_reader :state
+
     def initialize(v) = (@v, @state = v, 0)
 
     # A borrow that is over before anyone else can look: check, do not record.
     def borrow = @state < 0 ? raise(Panic, "RefCell already mutably borrowed") : self
     def borrow_mut = @state == 0 ? self : raise(Panic, busy)
-    def busy = @state < 0 ? "RefCell already mutably borrowed" : "RefCell already borrowed"
+    def busy = "RefCell already borrowed"
+    def deep_dup = (borrow; super)
+    # Comparing borrows both, on a line of its own in std for each operator.
+    { :== => 1484, :<=> => 1498, :< => 1506, :<= => 1514, :> => 1522, :>= => 1530 }.each do |op, line|
+      define_method(op) do |other|
+        [self, other].each { |c| Rust.panic_in("core/src/cell.rs:#{line}:15", "RefCell already mutably borrowed") if c.state < 0 }
+        super(other)
+      end
+    end
+
+    def swap_with(other) = (borrow_mut; other.borrow_mut; super)
+    def replace_with = (borrow_mut; super)
+    def replace_with_ref = (borrow_mut; super)
 
     def borrow!
       borrow
@@ -840,11 +854,12 @@ module Rust
 
   class Lazy
     def initialize(&f) = (@f, @lock = f, Monitor.new)
+    def poisoned = ["core/src/cell/lazy.rs:386:5", "LazyCell instance has previously been poisoned"]
 
     def v
       @lock.synchronize do
         if @f
-          raise Panic, "LazyCell instance has previously been poisoned" if @failed
+          Rust.panic_in(*poisoned) if @failed
           @failed = true
           @v = @f.call
           @f = nil
@@ -2656,6 +2671,7 @@ module Rust
     end
 
     def span(range, what = "Map")
+      return [0, 0] if empty?
       lo, hi = range.is_a?(Tuple) ? range : [range.start_bound, range.end_bound]
       if !lo.equal?(Bound::Unbounded) && !hi.equal?(Bound::Unbounded)
         c = lo.v <=> hi.v
@@ -3178,6 +3194,14 @@ module Rust
 
   # std::cell::OnceCell: a Cell that prints differently.
   class OnceCell < Cell
+    def get_or_insert_with
+      return v.unwrap if v.some?
+      x = yield
+      Rust.panic_in("core/src/cell/once.rs:325:66", "reentrant init") if v.some?
+      self.v = Some[x]
+      x
+    end
+
     def fmt_debug(f) = f.debug_tuple("OnceCell").field(@v.some? ? @v.unwrap : Arguments["<uninit>"]).finish
   end
 
@@ -3547,7 +3571,7 @@ module Rust
       write_to(f)
       f.out
     rescue FormatStop
-      raise Panic, "a formatting trait implementation returned an error when the underlying stream did not"
+      Rust.format_failed
     end
 
     def bytes = to_s.bytes
@@ -4012,7 +4036,8 @@ module Rust
         begin
           Ok[body.call]
         rescue *PANICS => e
-          Rust.report(e, name || "<unnamed>")
+          Rust.overflowed if e.is_a?(SystemStackError)
+          Rust.panic_starts(e)
           Err[Rust.payload(e)]
         ensure
           Rust.drop(body)
@@ -4256,14 +4281,15 @@ module Rust
   class Once
     def initialize = (@state, @m, @cv = :new, ::Thread::Mutex.new, ::Thread::ConditionVariable.new)
     def is_completed = @state == :done
+    def poisoned? = @state == :poisoned
     def fmt_debug(f) = f.write_str("Once { .. }")
 
-    def call_once(force = false, what = "Once instance")
+    def call_once(force = false)
       return if @state == :done
       @m.synchronize do
         @cv.wait(@m) while @state == :running
         return if @state == :done
-        raise Panic, "#{what} has previously been poisoned" if @state == :poisoned && !force
+        raise Panic, "Once instance has previously been poisoned" if @state == :poisoned && !force
         @before, @state = @state, :running
       end
       after = :poisoned
@@ -4325,7 +4351,8 @@ module Rust
     def initialize(&f) = (@f, @once = f, Once.new)
 
     def v
-      @once.call_once(false, "LazyLock instance") { @v = @f.call } unless @once.is_completed
+      Rust.panic_in("std/src/sync/lazy_lock.rs:475:5", "LazyLock instance has previously been poisoned") if @once.poisoned?
+      @once.call_once { @v = @f.call } unless @once.is_completed
       @v
     end
 
@@ -4619,6 +4646,7 @@ module Rust
         $stdout.flush
         exec(STACK, RbConfig.ruby, $PROGRAM_NAME, *ARGV)
       end
+      TracePoint.new(:raise) { |t| panic_starts(t.raised_exception) }.enable(target_thread: nil)
       return ::Thread.new { run_main(fallible, &main) }.join if deep
       run_main(fallible, &main)
     end
@@ -4632,8 +4660,8 @@ module Rust
       exit!(1) if failed
       exit!(0)
     rescue *PANICS => e
-      report(e, "main")
-      exit!(134) if e.is_a?(SystemStackError)
+      overflowed if e.is_a?(SystemStackError)
+      panic_starts(e)
       LocalKey.finish
       $stdout.flush
       exit!(101)
@@ -4649,22 +4677,29 @@ module Rust
       when KeyError then +"no entry found for key"
       # `v[i.wrapping_sub(1)]`. Ruby does not say which index it was, nor how long the array is.
       when RangeError then e.message.start_with?("bignum too big") ? +"index out of bounds: the index is 2^63 or more" : e.message
+      when Unsaid then place_of(e).said || (word = WORDS[place_of(e).kind]) && "attempt to #{word} with overflow".freeze || e.message
       else e.message.sub(/\Aindex (\d+) outside of array bounds: -?\d+\.\.\.(\d+)\z/) { "index out of bounds: the len is #{$2} but the index is #{$1}" }
       end
     end
 
-    def report(e, name)
-      $stdout.flush
-      return if @hook || (e.is_a?(Panic) && e.silent)
-      $stderr.puts "thread '#{name}' panicked:\n#{panic_message(e)}"
-      $stderr.puts e.backtrace.first(12).join("\n") if ENV["RUST_BACKTRACE"]
+    # Rust does not unwind when the stack is full.
+    def overflowed
+      abort_with("", "thread '#{thread_name}' (#{::Thread.current.native_thread_id}) has overflowed its stack", "fatal runtime error: stack overflow, aborting")
     end
 
+    def thread_name = ThreadHandle.current.label || "<unnamed>"
+
     def catch_unwind
+      thread = ::Thread.current
+      outer = thread.thread_variable_get(:rust_catching)
+      thread.thread_variable_set(:rust_catching, $!)
       Ok[yield]
     rescue *PANICS => e
-      report(e, ThreadHandle.current.label || "<unnamed>")
+      overflowed if e.is_a?(SystemStackError)
+      panic_starts(e)
       Err[payload(e)]
+    ensure
+      thread.thread_variable_set(:rust_catching, outer)
     end
 
     # A panic that carries a value: resume_unwind says nothing on the way.
@@ -4678,41 +4713,172 @@ module Rust
     # panic!("literal") carries a &str, panic!("{x}") a String; only the first is frozen.
     def payload(e) = e.is_a?(Panic) && e.payload || Dyn.new(panic_message(e), {}, e.message.frozen? && e.is_a?(Panic) || e.is_a?(ZeroDivisionError) ? "&str" : "String")
 
-    # ---- panic hooks ----
+    # ---- panics ----
 
-    # The hook has to run where the panic starts, before anything is dropped.
-    def set_panic_hook(hook, call)
-      @hook, @call_hook = hook, call
-      @told = {}.compare_by_identity
-      @trace ||= TracePoint.new(:raise) { |t| panic_starts(t.raised_exception) }
-      @trace.enable(target_thread: nil) unless @trace.enabled?
+    # Rust says what happened where a panic starts, before anything is dropped: TracePoint calls this
+    # when the exception is raised. An event handler must not raise anything itself, a fiber may.
+    def panic_starts(e)
+      return if PANICS.none? { |c| c === e } || e.is_a?(SystemStackError) || (e.is_a?(Panic) && e.silent) || e.instance_variable_defined?(:@told)
+      e.instance_variable_set(:@told, true)
+      ::Fiber.new { tell(e) }.resume
+    end
+
+    def tell(e)
+      at, thread = place_of(e), ::Thread.current
+      abort_with("panicked at #{at}:", panic_message(e), "thread panicked while processing panic. aborting.") if thread.thread_variable_get(:rust_hook)
+      # Dropping things because of one panic, and here is another that nothing will catch in time.
+      again = PANICS.any? { |c| c === e.cause }
+      twice = again && !thread.thread_variable_get(:rust_catching).equal?(e.cause)
+      if @hook
+        thread.thread_variable_set(:rust_hook, true)
+        @call_hook.(payload(e), Tuple[at.path, at.line, at.col])
+        thread.thread_variable_set(:rust_hook, nil)
+      else
+        default_panic_hook(panic_message(e), at, e, again)
+      end
+      return unless twice
+      abort_with("", "thread '#{thread_name}' (#{thread.native_thread_id}) panicked at #{STD_SOURCE}core/src/panicking.rs:233:5:", "panic in a destructor during cleanup", "thread caused non-unwinding panic. aborting.")
+    end
+
+    def abort_with(*lines)
+      $stdout.flush
+      $stderr.puts(*lines)
+      exit!(134)
+    end
+
+    def place_of(e)
+      e.instance_variable_get(:@at) || begin
+        at = e.is_a?(Panic) && e.place ? Place.new(*(STD_SOURCE + e.place).split(":").then { |f, l, c| [f, l.to_i, c.to_i] }) : panic_place(e.backtrace_locations || [])
+        e.instance_variable_set(:@at, at)
+      end
+    end
+
+    def default_panic_hook(text, at, e = nil, full = false)
+      $stdout.flush
+      $stderr.puts "\nthread '#{thread_name}' (#{::Thread.current.native_thread_id}) panicked at #{at}:\n#{text}"
+      if full || ENV.fetch("RUST_BACKTRACE", "0") != "0"
+        $stderr.puts "stack backtrace:", (e&.backtrace || caller).first(40).map.with_index { |l, i| format("%4d: %s", i, l) }
+      elsif !@noted
+        $stderr.puts "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
+      end
+      @noted = true
       nil
     end
+
+    def set_panic_hook(hook, call) = (@hook, @call_hook = hook, call; nil)
 
     def take_panic_hook
       hook, @hook = @hook, nil
-      @trace&.disable
       hook ? Some[hook] : None
     end
 
-    def panic_starts(e)
-      return if !@hook || PANICS.none? { |c| c === e } || (e.is_a?(Panic) && e.silent) || @told.key?(e)
-      @told[e] = true
-      @call_hook.(payload(e), here)
+    # For what a method of std's says about itself, rather than about its caller.
+    def panic_in(place, message) = raise(Panic.new(message).tap { |e| e.place = place })
+
+    # ---- where panics come from ----
+
+    Place = ::Struct.new(:path, :line, :col, :kind, :said) do
+      # Not here but where this function was called from.
+      def up? = col == 0 || kind == "^"
+      def to_s = "#{path}:#{line}:#{col}"
     end
 
-    def default_panic_hook(text, at)
-      $stdout.flush
-      $stderr.puts "thread '#{ThreadHandle.current.label || "<unnamed>"}' panicked at #{at}:\n#{text}"
+    NOWHERE = Place.new("<unknown>", 0, 0, ",").freeze
+    STD_SOURCE = "/rustc/4fe83d837/library/"
+    WORDS = { "+" => "add", "-" => "subtract", "*" => "multiply", "/" => "divide", "%" => "calculate the remainder", "!" => "negate", "&" => "exponentiate" }.freeze
+    DIGITS = [*"A".."Z", *"a".."z", *"0".."9", "_", "."].each_with_index.to_h.freeze
+
+    # Called on the program's second to last line, `rows` after its first: which place in the Rust each
+    # call that may panic comes from. `;` ends a line of Ruby; an entry is four numbers (the column, the
+    # file, the line, the column there; all but the last relative to the entry before; for an assert, also
+    # which of the texts it asserts) and what kind of place that is. src/places.rs writes this.
+    def places(rows, files, table, texts = [])
+      here = caller_locations(1, 1)[0]
+      @program, @last_row, @first_row = here.path, here.lineno, here.lineno - rows - 2
+      @files, @table, @texts = files.map { |f| f.sub(/\A</, STD_SOURCE) }, table, texts
+    end
+
+    # By line of the program: its entries, as [column, place].
+    def rows
+      @rows ||= begin
+        file = line = 0
+        @table.split(";").map do |row|
+          col = 0
+          row.scan(/([\w.]+)([^\w.])/).map do |digits, kind|
+            n, shift, numbers = 0, 0, []
+            digits.each_char do |c|
+              d = DIGITS[c]
+              n |= (d & 31) << shift
+              next shift += 5 if d > 31
+              numbers << (n.odd? ? -(n >> 1) : n >> 1)
+              n = shift = 0
+            end
+            [col += numbers[0], Place.new(@files[file += numbers[1]], line += numbers[2], numbers[3], kind, numbers[4] && @texts[numbers[4]])]
+          end
+        end
+      end
+    end
+
+    def in_program?(frame) = frame.lineno.between?(@first_row, @last_row) && frame.path == @program
+
+    # The last entry before the call that this frame is in. Only a line with several needs the column,
+    # which takes the program's text: if that came through a pipe, there is no telling.
+    def entry_at(frame)
+      row = frame.lineno - @first_row
+      list = rows[row] || []
+      if list.size > 1
+        at = column_of(frame) or return NOWHERE
+        list = list.take_while { |col, _| col <= at }
+      end
+      list = rows[row -= 1] || [] while list.empty? && row > 0
+      list.empty? ? NOWHERE : list.last[1]
+    end
+
+    def column_of(frame)
+      require "prism"
+      @nodes ||= begin
+        nodes, todo = {}, [Prism.parse_file(@program).value]
+        while (node = todo.pop)
+          nodes[node.node_id] = node
+          todo.concat(node.compact_child_nodes)
+        end
+        nodes
+      end
+      node = @nodes[RubyVM::AbstractSyntaxTree.node_id_for_backtrace_location(frame)] or return
+      at = node.respond_to?(:message_loc) && node.message_loc || node.location
+      at.start_line == frame.lineno ? at.start_column : node.location.end_column
+    rescue SystemCallError
       nil
     end
 
-    # Where the program is, in programs that care: `at` is called on the way to anything that panics.
-    def here = Tuple[*(::Thread.current.thread_variable_get(:rust_at) || ["src/main.rs", 1, 1])]
+    def start_of(frame)
+      (frame.lineno - @first_row).downto(0) { |row| rows[row]&.reverse_each { |_, place| return place if place.kind == "^" && !place.path.empty? } }
+      nil
+    end
 
-    def at(file, line, col, x = nil)
-      ::Thread.current.thread_variable_set(:rust_at, [file, line, col])
-      x
+    # The innermost call that says where it is.
+    def panic_place(frames)
+      return NOWHERE unless @program
+      i = frames.index { |f| in_program?(f) }
+      first = own = nil
+      while i
+        place = entry_at(frames[i])
+        # Called through a pointer, a #[track_caller] function names itself.
+        return own if place.kind == "@" && own
+        first ||= place
+        return place.equal?(first) ? place : Place.new(*place.first(3), first.kind, first.said) unless place.up?
+        own = start_of(frames[i])
+        # Out of its blocks, then out of the function.
+        name = frames[i].label.sub(/\A.* in /, "")
+        i += 1 until i >= frames.size || (frames[i].label == name && in_program?(frames[i]))
+        i = (i + 1...frames.size).find { |k| in_program?(frames[k]) }
+      end
+      place || NOWHERE
+    end
+
+    def here
+      at = panic_place(caller_locations(1))
+      Tuple[at.path, at.line, at.col]
     end
 
     # ---- ownership ----
@@ -4765,7 +4931,7 @@ module Rust
     end
 
     def fits(n, size)
-      raise Panic, "capacity overflow" if n * size >= 1 << 63
+      panic_in("alloc/src/raw_vec/mod.rs:29:5", "capacity overflow") if n * size >= 1 << 63
       no_memory(n * size) if n * size >= 1 << 47
       n
     end
@@ -5368,9 +5534,16 @@ module Rust
       case x
       when ::String, ::Integer, true, false then +x.to_s
       when Float then float(x, false)
-      else fmt(x, "")
+      else
+        f = Formatter.new
+        f.display(x)
+        f.out
       end
+    rescue FormatStop
+      panic_in("alloc/src/string.rs:3037:14", "a Display implementation returned an error unexpectedly: Error")
     end
+
+    def format_failed = panic_in("alloc/src/fmt.rs:657:14", "a formatting trait implementation returned an error when the underlying stream did not: Error")
 
     # The shortest decimal that reads back as this float: its digits, and where the point goes.
     # ["123", 1] is 1.23.
@@ -5424,7 +5597,7 @@ module Rust
       f.debug(x)
       f.out
     rescue FormatStop
-      raise Panic, "a formatting trait implementation returned an error when the underlying stream did not"
+      Rust.format_failed
     end
 
     # The bytes of what {u8,[u8]}::escape_ascii prints.
@@ -5458,6 +5631,7 @@ module Rust
     def read_spec(text, args)
       m = SPEC.match(text) or raise("Verneuil does not know the format spec {:#{text}}")
       fill, align, plus, minus, alt, zero, width, prec, type = m.captures
+      raise Panic, "Formatting argument out of range" if args.first(2).any? { |n| n.is_a?(::Integer) && n > 65535 }
       { fill: fill, align: align, plus: plus, minus: minus, alt: alt, pretty: alt, zero: zero,
         width: width == "$" ? args.shift : width&.to_i, prec: prec == "$" ? args.shift : prec&.to_i,
         type: type && type[-1], hex: type&.size == 2 ? type[0] : nil }.freeze
@@ -5469,7 +5643,7 @@ module Rust
     # print!, when an argument may refuse half way: what came before it is out already.
     def print_pieces(args, tail = "")
       r = args.deliver { |s, _| print(s); FINE }
-      raise Panic, "failed printing to stdout: formatter error" if r.is_a?(Err)
+      Rust.panic_in("core/src/io/write.rs:411:17", "a formatting trait implementation returned an error when the underlying stream did not") if r.is_a?(Err)
       print(tail)
     end
 
@@ -5481,7 +5655,7 @@ module Rust
       f.show(x, opts[:type])
       f.out
     rescue FormatStop
-      raise Panic, "a formatting trait implementation returned an error when the underlying stream did not"
+      Rust.format_failed
     end
 
     # sprintf("%.3f") would do, if it did not get the last digit wrong now and then.
@@ -5540,7 +5714,7 @@ module Rust
     end
 
     def assert(ok)
-      raise Panic, block_given? ? yield : "assertion failed" unless ok
+      block_given? ? raise(Panic, yield) : raise(Unsaid, "assertion failed") unless ok
     end
 
     # `same` is there for two types that only their own code can compare.
@@ -5614,6 +5788,7 @@ class Integer
   def ascii_down = between?(65, 90) ? self + 32 : self
   def next_power_of_two = self <= 1 ? 1 : 1 << (self - 1).bit_length
   def div_ceil(o) = -(-self / o)
+  def next_multiple_of(o) = self % o == 0 ? self : self + o - self % o
   def to_bytes(type) = Array.new(bits_of(type) / 8) { |i| (self >> (8 * i)) & 0xff }
   def swap_bytes(type) = Rust.from_bytes(to_bytes(type).reverse, type)
   def reverse_bits(type) = (self & ((1 << bits_of(type)) - 1)).to_s(2).rjust(bits_of(type), "0").reverse.to_i(2).public_send(:"as_#{type}")
@@ -5671,6 +5846,7 @@ class Float
 end
 
 class Symbol
+  def clamp(lo, hi) = lo <= hi ? super : Rust.panic_in("core/src/cmp.rs:1166:9", "assertion failed: min <= max")
   def ord = name.ord
   def alphabetic? = (f = Rust.recent(name)) ? f.include?("a") : name.match?(/\A[[:alpha:]]\z/)
   def numeric? = (f = Rust.recent(name)) ? f.include?("n") : name.match?(/\A\p{N}\z/)
@@ -5873,8 +6049,19 @@ class Array
   def as_rchunks(n) = Tuple[self[0, size % n], self[size % n..].chunks_exact(n).to_a]
   def is_partitioned(&) = iter.is_partitioned(&)
   def fill_by = map! { yield }
-  def copy_within(range, to) = slice_at(range).each_with_index { |x, i| set(to + i, x) }
-  def swap_with_slice(o) = (mine = to_a.dup; replace(o.to_a.dup); o.replace(mine))
+  def copy_within(range, to)
+    part = slice_at(range)
+    raise Rust::Panic, "dest is out of bounds" if to > size - part.size
+    part.each_with_index { |x, i| set(to + i, x) }
+  end
+
+  def swap_with_slice(o)
+    raise Rust::Panic, "destination and source slices have different lengths" if size != o.size
+    mine = to_a.dup
+    replace(o.to_a.dup)
+    o.replace(mine)
+  end
+
   def resize_by(n) = n < size ? truncate(n) : (Rust.fits(n, 8); push(yield) while size < n)
   def pop_if = !empty? && yield(self[-1]) ? pop_opt : None
   def pop_if_ref = !empty? && yield(ref_at(size - 1)) ? pop_opt : None
@@ -5937,7 +6124,7 @@ class Array
   def binary_search_by_key(k) = binary_search_by { |x| Rust.cmp(yield(x), k) }
 
   def slice_mut(range)
-    lo, hi = bounds(range)
+    lo, hi = bounds(range, true)
     Rust::Slice.new(self, lo, hi - lo)
   end
 
@@ -6210,6 +6397,7 @@ class Set
 end
 
 class String
+  def clamp(lo, hi) = lo <= hi ? super : Rust.panic_in("core/src/cmp.rs:1166:9", "assertion failed: min <= max")
   # As a `Box<dyn Error>`.
   def source = None
   def description = self
@@ -6234,7 +6422,7 @@ class String
   def iter_escaped(how) = Rust::Iter.of(escaped(how).chars.map!(&:to_sym))
 
   def replace_bytes(range, to)
-    cut = byte_slice(range)
+    cut = byte_part(range) { |side| "#{side} of range should be a character boundary" }
     lo = range.begin || 0
     refill(byteslice(0, lo) + to + byteslice((lo + cut.bytesize)..))
   end
@@ -6263,6 +6451,13 @@ class String
 
   def truncate(n) = n < bytesize ? refill(byteslice(0, boundary(n, "new_len"))) : nil
 
+  # The same for methods that check their range the way slices do.
+  def byte_part(range)
+    lo, hi = bytes.bounds(range)
+    [["start", lo], ["end", hi]].each { |side, i| raise Rust::Panic, yield(side) unless is_char_boundary(i) }
+    byteslice(lo...hi)
+  end
+
   def byte_slice(range)
     lo, hi = range.begin || 0, range.end.nil? ? bytesize : (range.exclude_end? ? range.end : range.end + 1)
     return byteslice(lo...hi) if lo <= hi && is_char_boundary(lo) && is_char_boundary(hi)
@@ -6285,9 +6480,8 @@ class String
   end
 
   def get_range(range)
-    Some[byte_slice(range)]
-  rescue Rust::Panic
-    None
+    lo, hi = range.begin || 0, range.end.nil? ? bytesize : (range.exclude_end? ? range.end : range.end + 1)
+    lo <= hi && is_char_boundary(lo) && is_char_boundary(hi) ? Some[byteslice(lo...hi)] : None
   end
 
   # Patterns: a string, a char, a list of chars, or a closure on chars. All but the last are something
@@ -6339,7 +6533,7 @@ class String
   end
 
   def drain_bytes(range)
-    out = byte_slice(range)
+    out = byte_part(range) { |side| "assertion failed: self.is_char_boundary(#{side})" }
     lo = range.begin || 0
     refill(byteslice(0, lo) + byteslice((lo + out.bytesize)..))
     out.chars_iter

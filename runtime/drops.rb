@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 # ---- dropping what a call throws away ----
 
 module Rust

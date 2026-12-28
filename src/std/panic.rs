@@ -1,12 +1,12 @@
 use std::any::Any;
 use std::fmt;
 
-// Only programs that ask for one keep track of where they are: see Gen::locates.
+// Worked out from Ruby's backtrace: see src/places.rs.
 #[derive(Copy, Clone, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct Location<'a> {
     file: &'a str,
     line: u32,
-    col: u32,
+    column: u32,
 }
 
 #[rb("Rust.here")]
@@ -26,17 +26,17 @@ impl<'a> Location<'a> {
     }
 
     pub const fn column(&self) -> u32 {
-        self.col
+        self.column
     }
 }
 
 fn locate(at: (String, u32, u32)) -> Location<'static> {
-    Location { file: at.0, line: at.1, col: at.2 }
+    Location { file: at.0, line: at.1, column: at.2 }
 }
 
 impl fmt::Display for Location<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{}:{}:{}", self.file, self.line, self.col)
+        write!(f, "{}:{}:{}", self.file, self.line, self.column)
     }
 }
 

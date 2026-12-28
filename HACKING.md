@@ -49,8 +49,17 @@ Things worth knowing before you start:
   right. The real std's source is in the `rust-src` component; read it for messages and edge cases.
 - std's traits from there (Read, Write, ...) only offer methods to programs that import them.
 - `library::makers` lists the types with destructors, so that programs without them stay plain.
-- A program that asks where panics come from (`Location`, a panic hook) gets `Rust.at(file, line,
-  col, x)` around the last operand of whatever may panic. See `Gen::place_of`.
+- Nothing in the generated code says where a panic comes from. The line `Rust.places` near its end maps
+  the calls that can panic to places in the Rust, and the runtime looks there when there is a panic
+  (`Rust.panic_place`), or when somebody calls `Location::caller()`. While code is still text, a marker
+  character stands before each such call; `src/places.rs` puts them in and takes them out. So never
+  compare generated text as a whole, or measure it, without `plain()`. Code that writes a call by hand
+  gets its marker from `Gen::sited` afterwards, or places it itself with `self.sites.plant()`.
+- std functions that are not `#[track_caller]` in the real std blame a line in there. `#[at("..")]` in
+  `std.rsi` and `src/std/` says which; in the runtime, `Rust.panic_in(place, message)`. These lines are
+  those of the rustc that `Rust::STD_SOURCE` names; `tests/panic_std*.rs` notice when they move.
+- `x.i32` checks a result and knows no more than that it failed; so does `Rust.assert(x)`. What to say
+  about it (`attempt to add with overflow`) is also in the table.
 
 - A macro crate is compiled first, by `bin/verneuil-cargo`, to a program that serves its macros
   (`src/std/proc_macro.rs`, which is also the `proc_macro` crate), and kept in the cache by a hash of
@@ -88,7 +97,6 @@ Things worth knowing before you start:
 - Everything `{}` and `{:?}` print goes through `Rust::Formatter` in the runtime, a port of core::fmt.
   `write!` is a plain interpolated string unless the program could tell (`Gen::streams`: it has its
   own `fmt::Write`, or makes a `fmt::Error`); then it is `Rust::Arguments[..]`, printed piece by piece.
-- `x.i32` checks a result. Programs that can read panic messages (`Gen::asks_panic`) get `x.i32_add`.
 - Ruby's Unicode tables are older than rustc's, and differ between Rubies. `dev/unicode` prints the
   corrections kept in `runtime/rust.rb`; run it when rustc or the supported Rubies change.
 - Most missing std methods are one line in `std.rsi` plus, sometimes, a Ruby method. Look at the
@@ -105,16 +113,19 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
   `dev/docs.failing` is the list of what does not pass yet.
 - `dev/layouts [count [seed]]` compares the layouts of random types with rustc's. Run it after a new
   rustc: layouts are not promised to stay the same.
-- `dev/land` rebases your branch on main, regenerates `bin/verneuil`, runs everything on both
-  Rubies, checks the compiler still reproduces itself, and fast-forwards main. It refuses if any
-  documentation example that used to pass no longer does.
+- `dev/expect [names]` writes down what the real rustc's binaries print, for `tests/run` to compare with.
+- `dev/land` rebases your branch on main, then works in a copy of it (`target/clean`), so you can go on
+  editing. It regenerates `bin/verneuil`, runs everything on both Rubies, checks the compiler still
+  reproduces itself, and fast-forwards main. It refuses if any documentation example that used to
+  pass no longer does.
 
-New behaviour gets a program in `tests/`. Write it, get `tests/name.out` from the real rustc
-(`rustc --edition 2021`), never by hand. `// exit: N` on the first line if it should not exit 0;
-`tests/name.in` is stdin. A Cargo package goes in `tests/packages/`, with what `cargo run` prints in
-`run.out`, the sorted `test ... ok` lines of `cargo test` in `test.out`, and the first error of every binary
-that must not compile in `fail.out`; no network. The documentation examples are easy ones, so also try the feature the
-way an awkward user would: through generics, trait objects, closures, `&mut`, and with values that
+New behaviour gets a program in `tests/`. Write it, and let `dev/expect name` ask the real rustc what
+it prints (`tests/name.out`, and `tests/name.err` for stderr); never write those by hand. `// exit: N`
+on the first line if it should not exit 0; `tests/name.in` is stdin. A Cargo package goes in
+`tests/packages/`, with what `cargo run` prints in `run.out` and `run.err` (`dev/expect` again), the
+sorted `test ... ok` lines of `cargo test` in `test.out`, and the first error of every binary that must
+not compile in `fail.out`; no network. The documentation examples are easy ones, so also try the feature
+the way an awkward user would: through generics, trait objects, closures, `&mut`, and with values that
 have a `Drop`.
 
 `bin/verneuil` and `dev/docs.failing` are generated. Do not commit them; `dev/land` does, by amending your last commit.

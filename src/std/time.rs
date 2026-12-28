@@ -24,6 +24,7 @@ impl Duration {
         Duration { ns }
     }
 
+    #[at("core/src/time.rs:283:18")]
     pub const fn new(secs: u64, nanos: u32) -> Duration {
         Duration::within(secs as u128 * NANOS + nanos as u128, "adding carry-over seconds from nanoseconds should not exceed u64::MAX")
     }
@@ -110,6 +111,7 @@ impl Duration {
         self.as_secs() as f32 + self.subsec_nanos() as f32 / 1e9f32
     }
 
+    #[at("core/src/time.rs:1052:23")]
     pub fn from_secs_f64(secs: f64) -> Duration {
         match Duration::try_from_secs_f64(secs) {
             Ok(d) => d,
@@ -117,6 +119,7 @@ impl Duration {
         }
     }
 
+    #[at("core/src/time.rs:1052:23")]
     pub fn from_secs_f32(secs: f32) -> Duration {
         Duration::from_secs_f64(secs as f64)
     }
@@ -162,6 +165,7 @@ impl Duration {
 
 impl Add for Duration {
     type Output = Duration;
+    #[at("core/src/time.rs:1397:31")]
     fn add(self, rhs: Duration) -> Duration {
         self.checked_add(rhs).expect("adding durations should not exceed u64::MAX")
     }
@@ -175,6 +179,7 @@ impl AddAssign for Duration {
 
 impl Sub for Duration {
     type Output = Duration;
+    #[at("core/src/time.rs:1417:31")]
     fn sub(self, rhs: Duration) -> Duration {
         self.checked_sub(rhs).expect("subtracting durations should not be negative")
     }
@@ -188,6 +193,7 @@ impl SubAssign for Duration {
 
 impl Mul<u32> for Duration {
     type Output = Duration;
+    #[at("core/src/time.rs:1437:31")]
     fn mul(self, rhs: u32) -> Duration {
         self.checked_mul(rhs).expect("multiplying duration by scalar should not exceed u64::MAX")
     }

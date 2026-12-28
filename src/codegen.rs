@@ -7,6 +7,7 @@ use crate::infer::*;
 use crate::layout::Layout;
 use crate::library::{is_lib, is_lib_line, is_plain, makers};
 use crate::names::*;
+use crate::places::{call_at, plain, Sites};
 use crate::typename::{full_name, unclear};
 use crate::program::{ConstJob, Instance, TypeUse, VTable};
 
@@ -61,10 +62,13 @@ pub struct Gen {
     pub core_traits: HashSet<String>,
     pub members: HashSet<String>, // every method and field name in the program
     pub split: HashSet<String>,
-    pub locates: bool,
     pub places: HashMap<usize, (usize, usize)>,
-    marks: HashMap<usize, String>, // expressions after which to say where we are
-    tracked: bool, // in a #[track_caller] function, where we are is where the call was
+    pub starts: HashMap<usize, (usize, usize)>,
+    pub sites: Sites,
+    pub tracked: bool, // in a #[track_caller] function, panics come from where the call was
+    pub def_at: (usize, usize), // where the function being generated is
+    pub passed: HashSet<usize>, // functions given to something generic over them, by expression
+    pub def_std: String, // or where in the real std, if it is std's and says so
     pub report: Option<String>, // Termination::report, if main returns something unusual
     pub used_types: HashSet<String>,
     pub foreign: HashSet<String>, // see Program: written out only if used
@@ -75,7 +79,6 @@ pub struct Gen {
     pub modest: bool, // what the next `with_capacity` asks for is nothing special
     pub clones: bool, // the program may clone an iterator
     pub leaps: bool, // the program skips items without looking at them
-    asks_panic: bool, // the program can find out what a panic says
     filling: Option<Callee>, // whose template `fill` is working on
     pub crate_name: String,
     caught: HashMap<String, String>, // how to clone what the closure at hand captures
@@ -386,7 +389,6 @@ impl Gen {
         self.huge = huge || words.iter().any(|w| ["MAX", "MIN", "pow", "parse", "finish", "from_str", "from_str_radix", "to_bits", "reverse_bits", "swap_bytes"].contains(&w.as_str()) || w.starts_with("wrapping_") || w.starts_with("overflowing_") || w.starts_with("rotate_") || w.starts_with("from_ne_") || w.starts_with("from_le_") || w.starts_with("from_be_"));
         self.clones = words.contains("clone") || words.contains("cycle");
         self.leaps = ["nth", "skip", "step_by", "advance_by"].iter().any(|w| words.contains(*w));
-        self.asks_panic = self.test || self.locates || ["catch_unwind", "set_hook", "take_hook", "panic_any", "join"].iter().any(|w| words.contains(*w));
         self.any_drop = drops || self.counts || channel;
         let guards = ["peek_mut", "borrow", "borrow_mut", "try_borrow", "try_borrow_mut", "lock", "try_lock", "read", "write", "wait", "call_once", "call_once_force"];
         self.tracks = self.any_drop || calls.values().any(|seen| guards.iter().any(|g| seen.contains(*g)));
@@ -442,6 +444,8 @@ impl Gen {
             line: 0,
             foreign: false,
             tracked: false,
+            col: 0,
+            at: String::new(),
         };
         self.cx.open(&Vec::new(), &Ty::Param("Self".to_string()));
         self.glue = self.cx.add_sig(&f, "=glue", "", &Vec::new(), &Vec::new(), true, false);
@@ -655,7 +659,10 @@ impl Gen {
         let sig = self.cx.sigs[c.sig].clone();
         self.reset();
         self.unique = f.has_closure || f.is_async;
-        self.tracked = self.locates && f.tracked;
+        self.tracked = self.is_tracked(c.sig);
+        self.def_at = (f.line, f.col);
+        self.def_std = f.at.clone();
+        self.sites.here.clear();
         let ret = self.cx.concrete(&sig.ret);
         let ret = match &ret {
             Ty::Con(_, args) if f.is_async => args[0].clone(),
@@ -700,9 +707,6 @@ impl Gen {
             }
             params.push(name);
         }
-        if self.tracked {
-            lines.push("at_ = Rust.here".to_string());
-        }
         let body = match &f.body {
             Some(b) => self.block_body(b),
             None => die(f.line, &format!("cannot find the impl of `{}::{}` for `{}`", sig.trait_name, sig.name, show(&c.self_ty))),
@@ -715,7 +719,9 @@ impl Gen {
             text = format!("Rust::Future.new(-> {{\n{}\n}})", indent(&text));
         }
         let prefix = if f.self_kind == SelfKind::Static && !sig.owner.is_empty() { "self." } else { "" };
-        let list = if params.is_empty() { String::new() } else { format!("({})", params.join(", ")) };
+        let mut list = if params.is_empty() { String::new() } else { format!("({})", params.join(", ")) };
+        let tracked = self.is_tracked(c.sig);
+        list.push_str(&self.def_mark(&f, tracked));
         if text.is_empty() {
             return format!("def {}\u{1}{}\u{2}{}\nend", prefix, id, list);
         }
@@ -2103,6 +2109,10 @@ impl Gen {
 
     // `&mut place`, or the cell behind a place that Ruby cannot mutate.
     fn mutref(&mut self, e: &Expr) -> String {
+        if matches!(&e.kind, ExprKind::Index(_, _)) { self.sited(e, &|g| g.mutref_to(e)) } else { self.mutref_to(e) }
+    }
+
+    fn mutref_to(&mut self, e: &Expr) -> String {
         let t = self.own_ty(e);
         if self.cx.low && self.kind(&t) == Kind::Value {
             return format!("{}.cell", self.place(e, true));
@@ -2185,6 +2195,10 @@ impl Gen {
     }
 
     fn assign(&mut self, target: &Expr, v: &str) -> String {
+        if matches!(&target.kind, ExprKind::Index(_, _)) { self.sited(target, &|g| g.assign_to(target, v)) } else { self.assign_to(target, v) }
+    }
+
+    fn assign_to(&mut self, target: &Expr, v: &str) -> String {
         let t = self.own_ty(target);
         let drops = self.needs_drop(&t);
         // Assigning over a value drops the old one, after the new one has been computed.
@@ -2257,7 +2271,7 @@ impl Gen {
                     };
                 }
                 let k = self.rv(i);
-                let (get, set) = if con_name(&self.chain_end(base.id)) == "VecDeque" { ("pick", "put_at") } else { ("fetch", "set") };
+                let (get, set) = if con_name(&self.chain_end(target.id)) == "VecDeque" { ("pick", "put_at") } else { ("fetch", "set") };
                 format!("{}.{}({}, {})", atom(&s), set, k, over(&format!("{}.{}({})", atom(&s), get, k)))
             }
             ExprKind::Tuple(items) | ExprKind::Array(items, _) => {
@@ -2334,35 +2348,21 @@ impl Gen {
 
     // ---- arithmetic ----
 
-    // The method that checks an integer's range: `i32`, or `i32_add` if somebody might read why.
-    fn checked(&self, n: &str, op: &str) -> String {
-        let word = match op {
-            _ if !self.asks_panic => "",
-            "+" | "strict_add" | "unchecked_add" => "_add",
-            "-" | "strict_sub" | "unchecked_sub" => "_subtract",
-            "*" | "strict_mul" | "unchecked_mul" => "_multiply",
-            "/" | "div_euclid" | "strict_div" | "strict_div_euclid" => "_divide",
-            "neg" | "abs" | "strict_neg" | "strict_abs" => "_negate",
-            "pow" | "strict_pow" => "_exponentiate",
-            _ => "",
-        };
-        format!("{}{}", n, word)
-    }
-
-    fn arith(&self, op: &str, a: &str, b: &str, t: &Ty) -> String {
+    fn arith(&mut self, op: &str, a: &str, b: &str, t: &Ty) -> String {
         let n = con_name(t);
+        let site = self.sites.plant();
         let plain = format!("{} {} {}", atom(a), op, atom(b));
         let small = is_digits(b) && b.len() < 3;
         if is_int(&n) {
             return match op {
-                "+" | "-" | "*" => if self.unchecked { plain } else { format!("({}).{}", plain, self.checked(&n, op)) },
-                "/" if is_signed(&n) => if small { format!("{}.tdiv({})", atom(a), b) } else { format!("{}.tdiv({}).{}", atom(a), b, self.checked(&n, op)) },
-                "%" if self.asks_panic => format!("{}.trem({}, :{})", atom(a), b, n),
-                "%" if is_signed(&n) => if small && b != "0" { format!("{}.remainder({})", atom(a), b) } else { format!("{}.trem({}, :{})", atom(a), b, n) },
+                "+" | "-" | "*" => if self.unchecked { plain } else { format!("({}){}.{}", plain, site, n) },
+                "/" if is_signed(&n) => if small { format!("{}{}.tdiv({})", atom(a), site, b) } else { format!("{}{}.tdiv({}){}.{}", atom(a), site, b, site, n) },
+                "%" if is_signed(&n) => if small && b != "0" { format!("{}{}.remainder({})", atom(a), site, b) } else { format!("{}{}.trem({}, :{})", atom(a), site, b, n) },
                 "<<" if small && b.parse::<u32>().unwrap() < int_bits(&n) => format!("({}).as_{}", plain, n),
                 ">>" if small && b.parse::<u32>().unwrap() < int_bits(&n) => plain,
-                "<<" => format!("{}.shl({}, :{})", atom(a), b, n),
-                ">>" => format!("{}.shr({}, :{})", atom(a), b, n),
+                "<<" => format!("{}{}.shl({}, :{})", atom(a), site, b, n),
+                ">>" => format!("{}{}.shr({}, :{})", atom(a), site, b, n),
+                "/" | "%" => format!("{}{} {} {}", atom(a), site, op, atom(b)),
                 _ => plain,
             };
         }
@@ -3158,15 +3158,12 @@ impl Gen {
                     ExprKind::Format(p) => p.len() == 1 && p[0].lit.is_empty() && p[0].spec.is_empty(),
                     _ => false,
                 };
-                format!("raise(Rust::Panic, {}\"{}\")", if bare && !msg.contains("#{") { "+" } else { "" }, msg)
+                format!("{}raise(Rust::Panic, {}\"{}\")", self.sites.plant(), if bare && !msg.contains("#{") { "+" } else { "" }, msg)
             }
             "assert" | "debug_assert" => {
                 let c = self.rv(&args[0]);
                 if args.len() == 2 {
                     return format!("Rust.assert({}) {}", c, self.message(&args[1]));
-                }
-                if self.asks_panic {
-                    return format!("Rust.assert({}) {{ {} }}", c, self.expr(&args[1]));
                 }
                 format!("Rust.assert({})", c)
             }
@@ -3197,98 +3194,7 @@ impl Gen {
     // ---- expressions ----
 
     pub fn expr(&mut self, e: &Expr) -> String {
-        if !self.locates {
-            return self.plain_expr(e);
-        }
-        // Panics are raised after the operands are there, so the last one to be evaluated gets to
-        // say where that is: `Rust.at("main.rs", 3, 7, x).unwrap`.
-        let place = if self.cx.in_lib { None } else { self.place_of(e) };
-        let mut lead = String::new();
-        if let Some((place, target)) = place {
-            match target {
-                Some(id) => {
-                    self.marks.insert(id, place);
-                }
-                None => lead = place,
-            }
-        }
-        let mut s = self.plain_expr(e);
-        if !lead.is_empty() {
-            let raises = "raise(Rust::Panic, ";
-            s = if s.starts_with(raises) { format!("{}Rust.at({}, {}))", raises, lead, &s[raises.len()..s.len() - 1]) } else { format!("(Rust.at({}); {})", lead, s) };
-        }
-        match self.marks.remove(&e.id) {
-            Some(place) => format!("Rust.at({}, {})", place, s),
-            None => s,
-        }
-    }
-
-    // Where a panic in this very expression would come from, and the operand that is last before it.
-    fn place_of(&mut self, e: &Expr) -> Option<(String, Option<usize>)> {
-        let target = match &e.kind {
-            ExprKind::Method(recv, name, _, args) => {
-                let sig = self.cx.res.get(&e.id)?.callee.sig;
-                if !self.may_panic_here(sig, name) {
-                    return None;
-                }
-                let last = args.iter().rev().find(|a| !is_closure(a));
-                match last {
-                    Some(a) => Some(a.id),
-                    None if self.is_place(recv) => None,
-                    None => Some(recv.id),
-                }
-            }
-            ExprKind::Call(f, args) => {
-                let sig = self.cx.calls.get(&f.id)?.sig;
-                let name = self.cx.sigs[sig].name.clone();
-                if !self.may_panic_here(sig, &name) {
-                    return None;
-                }
-                args.iter().rev().find(|a| !is_closure(a)).map(|a| a.id)
-            }
-            ExprKind::Binary(op, a, b) if ["+", "-", "*", "/", "%", "<<", ">>"].contains(&op.as_str()) && is_int(&con_name(&self.ty(a))) => Some(b.id),
-            ExprKind::Assign(op, a, b) if op != "=" && is_int(&con_name(&self.ty(a))) => Some(b.id),
-            ExprKind::Unary(op, a) if op == "-" && is_int(&con_name(&self.ty(a))) && !matches!(&a.kind, ExprKind::Int(_, _)) => Some(a.id),
-            ExprKind::Index(_, i) => Some(i.id),
-            ExprKind::Macro(name, args) => match name.trim_start_matches("debug_") {
-                "panic" | "unreachable" | "todo" | "unimplemented" => None,
-                "assert" => Some(args[0].id),
-                "assert_eq" | "assert_ne" => Some(args[1].id),
-                _ => return None,
-            },
-            _ => return None,
-        };
-        if self.tracked {
-            return Some(("*at_".to_string(), target));
-        }
-        let mut at = e;
-        if let ExprKind::Index(base, i) = &e.kind {
-            // Arrays and slices are indexed by the compiler, everything else by a method at the `[`.
-            let t = self.ty(base);
-            if (con_name(&t) == "Array" || is_slice(&t)) && is_int(&con_name(&self.ty(i))) {
-                while let ExprKind::Method(x, _, _, _) | ExprKind::Field(x, _) | ExprKind::Index(x, _) | ExprKind::Try(x) | ExprKind::Call(x, _) = &at.kind {
-                    at = x;
-                }
-            }
-        }
-        let (line, col) = *self.places.get(&at.id)?;
-        Some((format!("\"{}\", {}, {}", escape(&file_of(line)), line_in_file(line), col), target))
-    }
-
-    // Of std's own methods only the ones that are known to panic, to keep the noise down.
-    fn may_panic_here(&self, sig: usize, name: &str) -> bool {
-        let def = &self.cx.defs[sig];
-        if self.cx.sigs[sig].user || is_lib_line(def.line) {
-            return def.tracked || is_lib_line(def.line);
-        }
-        [
-            "unwrap", "expect", "unwrap_err", "expect_err", "borrow", "borrow_mut", "replace", "swap", "copy_from_slice", "clone_from_slice",
-            "split_at", "split_at_mut", "insert", "remove", "swap_remove", "drain", "split_off", "pow", "abs", "div_euclid", "rem_euclid", "ilog2",
-            "ilog10", "ilog", "div_ceil", "next_power_of_two", "step_by", "chunks", "chunks_mut", "windows", "chunks_exact", "rchunks", "to_digit",
-            "from_digit", "sum", "product", "clamp", "rotate_left", "rotate_right", "copy_within", "select_nth_unstable", "repeat", "with_borrow",
-            "with_borrow_mut", "replace_range", "insert_str", "truncate", "set", "with", "call_once", "resume_unwind", "panic_any", "from_str_radix",
-        ]
-        .contains(&name)
+        self.sited(e, &|g| g.plain_expr(e))
     }
 
     fn plain_expr(&mut self, e: &Expr) -> String {
@@ -3628,7 +3534,7 @@ impl Gen {
             return if is_signed(&n) { format!("~{}", atom(&s)) } else { format!("(~{}).as_{}", atom(&s), n) };
         }
         if op == "-" && is_int(&n) && !is_digits(&s) && !self.unchecked {
-            return format!("(-{}).{}", atom(&s), self.checked(&n, "neg"));
+            return format!("(-{}).{}", atom(&s), n);
         }
         format!("{}{}", op, atom(&s))
     }
@@ -3901,7 +3807,7 @@ impl Gen {
                 self.takes = takes;
                 let body = self.body_of(&a.body);
                 let body = or_nil(self.close_scope(body, false));
-                if body.contains("\n") || head.len() + body.len() > 100 {
+                if body.contains("\n") || plain(&head).len() + plain(&body).len() > 100 {
                     out.push_str(&format!("\n{}\n{}", head, indent(&body)));
                 } else if head == "else" {
                     out.push_str(&format!("\nelse {}", body));
@@ -3950,12 +3856,30 @@ impl Gen {
             names.push(self.param(&p.pat, &mut lines));
         }
         lines.push(self.body_of(body));
+        if self.leaves_owned(body) {
+            lines.push("nil".to_string());
+        }
         self.temps = temps;
         self.loops = loops;
         self.rets.pop();
         lines.retain(|l| !l.is_empty());
         let text = self.close_scope(lines.join("\n"), false);
         (names, text)
+    }
+
+    // `|| { let guard = f(); }` returns (), but Ruby would hand out the guard, to be dropped once more.
+    fn leaves_owned(&mut self, body: &Expr) -> bool {
+        let last = match &body.kind {
+            ExprKind::Block(b) if b.tail.is_none() => b.stmts.last(),
+            _ => None,
+        };
+        match last {
+            Some(Stmt::Let(_, _, Some(x), _)) => {
+                let t = self.own_ty(x);
+                self.any_drop && self.needs_drop(&t)
+            }
+            _ => false,
+        }
     }
 
     fn lambda(&mut self, e: &Expr, params: &Vec<ParamDef>, body: &Expr, is_move: bool) -> String {
@@ -4172,9 +4096,13 @@ impl Gen {
         if let Some(c) = self.cx.calls.get(&e.id).cloned() {
             let c = self.cx.close(&c);
             let sig = self.cx.sigs[c.sig].clone();
-            if sig.owner.is_empty() && sig.user {
+            // Whoever calls a function that is only a value here does so from somewhere in std, unless
+            // it goes through a pointer: then a #[track_caller] function can only name itself.
+            let tracked = self.is_tracked(c.sig);
+            if sig.owner.is_empty() && sig.user && !tracked {
                 return format!("method(:{})", self.name_ref(&c));
             }
+            self.sites.here = self.mark_value(tracked && !self.passed.contains(&e.id));
             let extra = if sig.self_kind == SelfKind::Static { 0 } else { 1 };
             let names: Vec<String> = (0..sig.params.len() + extra).map(|i| format!("a{}", i + 1)).collect();
             let ret = match self.own_ty(e) {
@@ -4196,6 +4124,7 @@ impl Gen {
             } else {
                 self.static_call(&c, &names, &ret, e.line)
             };
+            let body = self.sites.finish(body);
             return format!("->({}) {{ {} }}", names.join(", "), body);
         }
         if p.owner.is_none() {
@@ -4340,6 +4269,7 @@ impl Gen {
         let recv = if bits { radix_view(recv, recv_ty, "x") } else if single { format!("{}.to_f", atom(recv)) } else { recv.to_string() };
         let args: Vec<String> = args.iter().map(|a| if single { format!("{}.to_f", atom(a)) } else { a.clone() }).collect();
         let mut out = String::new();
+        let site = if sig.user { String::new() } else { self.sites.plant() };
         let t: Vec<char> = if args.len() == 1 { with_literal(sig, &args[0]) } else { sig.rb.clone() }.chars().collect();
         let mut i = 0;
         while i < t.len() {
@@ -4436,12 +4366,12 @@ impl Gen {
                 out.push_str(&con_name(payload(ret).first().unwrap_or(ret)));
                 i += 2;
             } else {
+                if call_at(&t, i) || (c == 'r' && sig.rb[..].starts_with("raise(") && i == 0) {
+                    out.push_str(&site);
+                }
                 out.push(c);
                 i += 1;
             }
-        }
-        if self.asks_panic && is_int(recv_ty) && out.ends_with(&format!(".{}", recv_ty)) {
-            out = format!("{}{}", &out[..out.len() - recv_ty.len()], self.checked(recv_ty, &sig.name));
         }
         if self.unchecked && ["pow", "abs"].contains(&sig.name.as_str()) {
             out = out.trim_end_matches(&format!(".{}", recv_ty)).to_string();
@@ -4639,7 +4569,8 @@ impl Gen {
         let (size, _) = self.bytes_of(&item);
         let at = if select { self.val(&args[0]) } else { String::new() };
         let how = if select { "i" } else if name.contains("unstable") { ":unstable" } else { ":stable" };
-        let mut head = format!("{}.sort_exactly({}, {}, {}, {}, {}, {}", if select { "x".to_string() } else { atom(r) }, how, by, loud, size, self.cx.is_copy(&item), !self.has_cells(&item));
+        let site = self.sites.plant();
+        let mut head = format!("{}{}.sort_exactly({}, {}, {}, {}, {}, {}", if select { "x".to_string() } else { atom(r) }, site, how, by, loud, size, self.cx.is_copy(&item), !self.has_cells(&item));
         if tossed {
             head.push_str(&format!(", {}", self.drop_parts(&keyed).unwrap_or("true".to_string())));
         }

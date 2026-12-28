@@ -86,7 +86,7 @@ pub fn escape(s: &str) -> String {
             '\\' => out.push_str("\\\\"),
             '"' => out.push_str("\\\""),
             '#' if i + 1 < chars.len() && ['{', '$', '@'].contains(&chars[i + 1]) => out.push_str("\\#"),
-            _ => if c.is_control() { out.push_str(&format!("\\u{{{:x}}}", *c as u32)) } else { out.push(*c) },
+            _ => if c.is_control() || *c >= crate::places::FIRST_MARK { out.push_str(&format!("\\u{{{:x}}}", *c as u32)) } else { out.push(*c) },
         }
     }
     out

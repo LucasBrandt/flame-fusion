@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 # ---- sorting, comparison for comparison ----
 
 module Rust

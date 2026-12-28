@@ -182,7 +182,6 @@ pub fn parse_crates(crates: Vec<Crate>, std: &Parser, bridge: Bridge) -> Parser 
     for (_, toks) in &p.sources {
         mentions(toks, &mut wanted);
         p.looks_low = p.looks_low || is_low(toks);
-        p.prog.locates = p.prog.locates || asks_where(toks);
     }
     let lib = library_of(wanted, main + 1);
     p.declare_crate(main + 1, Some(lib));
@@ -217,15 +216,6 @@ pub fn parse_crates(crates: Vec<Crate>, std: &Parser, bridge: Bridge) -> Parser 
         }
     }
     p
-}
-
-// Does the program want to know where panics come from? A hook that ignores what it is told does not.
-fn asks_where(toks: &Vec<Tok>) -> bool {
-    (0..toks.len()).any(|i| {
-        let t = &toks[i];
-        let silent = t.text == "set_hook" && (i..toks.len().min(i + 16)).any(|k| toks[k].text == "|" && toks[k + 1].text == "_" && toks[k + 2].text == "|");
-        t.kind == T::Ident && (["Location", "location"].contains(&t.text.as_str()) || (t.text == "set_hook" && i + 1 < toks.len() && toks[i + 1].text == "(" && !silent))
-    })
 }
 
 pub fn parse_std(src: &str, low: bool) -> Parser {
@@ -763,6 +753,7 @@ impl Parser {
             let mut f = self.fn_def(is_async);
             f.rb = rb;
             f.tracked = attrs.has("track_caller");
+            f.at = attrs.text("at").or(attrs.word("at")).unwrap_or_default();
             let plain = f.name.clone();
             f.name = self.define_value(&f.name);
             if attrs.has("test") {
@@ -1094,6 +1085,11 @@ impl Parser {
     fn fn_def(&mut self, is_async: bool) -> FnDef {
         let line = self.line();
         let is_const = self.is_const;
+        let mut start = self.pos;
+        while start > 0 && ["pub", "const", "async", "unsafe", "extern"].contains(&self.toks[start - 1].text.as_str()) {
+            start -= 1;
+        }
+        let col = self.toks[start].col;
         self.expect("fn");
         let name = self.ident();
         let mut generics = self.generics();
@@ -1170,7 +1166,7 @@ impl Parser {
         let body = if self.eat(";") { None } else { Some(self.block()) };
         self.mods.here = here;
         let has_closure = self.closures > before;
-        FnDef { name, generics, self_kind, self_is_mut, params, ret, body, rb: String::new(), has_closure, is_async, is_const, self_ty, line, foreign: self.in_dependency(), tracked: false }
+        FnDef { name, generics, self_kind, self_is_mut, params, ret, body, rb: String::new(), has_closure, is_async, is_const, self_ty, line, foreign: self.in_dependency(), tracked: false, col, at: String::new() }
     }
 
     fn impl_def(&mut self, line: usize) {
@@ -1254,6 +1250,7 @@ impl Parser {
                 let mut f = self.fn_def(is_async);
                 f.rb = rb;
                 f.tracked = attrs.has("track_caller");
+                f.at = attrs.text("at").or(attrs.word("at")).unwrap_or_default();
                 fns.push(f);
             }
         }
@@ -1947,10 +1944,8 @@ impl Parser {
 
     // Notes where an expression starts, or for a method call where the name is.
     fn place(&mut self, e: &Expr, at: usize) {
-        if self.prog.locates {
-            let t = &self.toks[at];
-            self.prog.places.insert(e.id, (t.line, t.col));
-        }
+        let t = &self.toks[at];
+        self.prog.places.insert(e.id, (t.line, t.col));
     }
 
     fn place_like(&mut self, e: &Expr, first: Option<(usize, usize)>) {
@@ -1960,8 +1955,8 @@ impl Parser {
     }
 
     fn start_of(&self, e: &Expr) -> Option<(usize, usize)> {
-        if !self.prog.locates {
-            return None;
+        if let Some(p) = self.prog.starts.get(&e.id) {
+            return Some(*p);
         }
         // A method call is placed at its name, but starts with its receiver.
         match &e.kind {
@@ -1974,7 +1969,7 @@ impl Parser {
     fn prefixed(&mut self) -> Expr {
         let at = self.pos;
         let e = self.prefixed_expr();
-        if self.prog.locates && !self.prog.places.contains_key(&e.id) {
+        if !self.prog.places.contains_key(&e.id) {
             self.place(&e, at);
         }
         e
@@ -2229,10 +2224,12 @@ impl Parser {
             self.expect(":");
         }
         if self.is("(") {
+            let start = (self.toks[self.pos].line, self.toks[self.pos].col);
             self.pos += 1;
             let mut items = self.args(")");
             let comma = self.toks[self.pos - 2].text == ",";
             if items.len() == 1 && !comma {
+                self.prog.starts.insert(items[0].id, start);
                 return items.remove(0);
             }
             return self.mk(line, ExprKind::Tuple(items));
@@ -2478,7 +2475,8 @@ impl Parser {
                 self.pos = group_end(&self.toks, self.pos);
                 return self.mk(line, ExprKind::Tuple(Vec::new()));
             }
-            self.call.col = self.toks[self.pos - 2].col;
+            // Where the path to the macro starts: `std::column!()`
+            self.call.col = self.toks[self.pos - 2 * segs.len()].col;
             return self.macro_expr(line, &name);
         }
         if segs.len() == 3 && segs[0].starts_with(|c: char| c.is_uppercase()) {
@@ -2726,15 +2724,12 @@ impl Parser {
                 return self.mk(line, ExprKind::Try(boxed(e)));
             }
             "assert_matches" | "debug_assert_matches" => {
+                let col = self.call.col;
                 let subject = self.expr();
                 self.expect(",");
                 let from = self.pos;
                 let pat = self.pat();
-                let mut e = self.mk(line, ExprKind::Let(pat, boxed(subject)));
-                if self.eat("if") {
-                    let g = self.expr();
-                    e = self.mk(line, ExprKind::Binary("&&".to_string(), boxed(e), boxed(g)));
-                }
+                let guard = if self.eat("if") { Some(self.expr()) } else { None };
                 let text = tokens_text(&self.toks[from..self.pos].to_vec());
                 self.eat(",");
                 let mut msg = Vec::new();
@@ -2744,14 +2739,23 @@ impl Parser {
                         _ => {}
                     }
                 }
-                let lead = format!("assertion `left matches right` failed{}", if msg.is_empty() { "" } else { ": " });
-                msg.insert(0, Piece { lit: lead, arg: None, spec: String::new(), spec_args: Vec::new() });
-                msg.push(Piece { lit: format!("\n right: {}", text), arg: None, spec: String::new(), spec_args: Vec::new() });
-                args.push(self.mk(line, ExprKind::Macro("matches".to_string(), vec![e])));
-                args.push(self.mk(line, ExprKind::Format(msg)));
                 self.expect(close);
                 self.no_struct = saved;
-                return self.mk(line, ExprKind::Macro("assert".to_string(), args));
+                // match subject { pat if guard => {} left => panic!(..) }
+                self.marks += 1;
+                let local = format!("left#{}", self.marks);
+                let left = self.mk(line, ExprKind::Path(Path { segs: vec![local.clone()], canon: vec![local.clone()], gens: Vec::new(), owner_gens: Vec::new(), owner: None }));
+                let lead = format!("assertion `left matches right` failed{}", if msg.is_empty() { "" } else { ": " });
+                msg.insert(0, Piece { lit: lead, arg: None, spec: String::new(), spec_args: Vec::new() });
+                msg.push(Piece { lit: "\n  left: ".to_string(), arg: Some(left), spec: "?".to_string(), spec_args: Vec::new() });
+                msg.push(Piece { lit: format!("\n right: {}", text), arg: None, spec: String::new(), spec_args: Vec::new() });
+                let msg = self.mk(line, ExprKind::Format(msg));
+                let fails = self.mk(line, ExprKind::Macro("panic".to_string(), vec![msg]));
+                self.prog.places.insert(fails.id, (line, col));
+                let other = self.mkpat(line, PatKind::Bind(local, false, RefKind::Ref, None));
+                let fine = self.mk(line, ExprKind::Tuple(Vec::new()));
+                let arms = vec![Arm { pat, guard, body: fine }, Arm { pat: other, guard: None, body: fails }];
+                return self.mk(line, ExprKind::Match(boxed(subject), arms));
             }
             "include" => {
                 let toks = self.toks[self.pos..end - 1].to_vec();

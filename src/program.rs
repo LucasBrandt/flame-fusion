@@ -16,6 +16,7 @@ use crate::codegen::{Gen, Kind};
 use crate::infer::*;
 use crate::library::is_lib_line;
 use crate::names::*;
+use crate::places::plain;
 
 #[derive(Clone, Debug)]
 pub struct Instance {
@@ -580,8 +581,8 @@ impl Gen {
         self.cx.declare(prelude, false);
         self.cx.declare(user, true);
         self.foreign = user.foreign.clone();
-        self.locates = user.locates;
         self.places = user.places.clone();
+        self.starts = user.starts.clone();
         self.find_clashes(user);
         self.register(prelude, false);
         self.register(user, true);
@@ -882,7 +883,7 @@ impl Gen {
             let mut order = Vec::new();
             let mut texts = Vec::new();
             for (i, x) in self.instances.iter().enumerate() {
-                texts.push(self.resolve(&x.text, i));
+                texts.push(plain(&self.resolve(&x.text, i)));
                 let key = format!("{}|{}|{}", x.home, x.base, x.is_static);
                 if !families.contains_key(&key) {
                     order.push(key.clone());
@@ -982,6 +983,23 @@ impl Gen {
 
     // ---- output ----
 
+    // Versions of a function that differ in nothing but where they can panic are one function, and
+    // the one that can panic in the most places speaks for all.
+    fn unite(&self, done: &mut Vec<String>) {
+        let mut best: HashMap<String, usize> = HashMap::new();
+        let keys: Vec<String> = (0..done.len()).map(|i| format!("{}|{}", self.instances[i].home, plain(&done[i]))).collect();
+        for (i, key) in keys.iter().enumerate() {
+            if best.get(key).map(|k| done[*k].len() < done[i].len()).unwrap_or(true) {
+                best.insert(key.clone(), i);
+            }
+        }
+        for (i, key) in keys.iter().enumerate() {
+            if best[key] != i {
+                done[i] = done[best[key]].clone();
+            }
+        }
+    }
+
     fn assemble(&mut self, user: &Program, heads: &HashMap<String, String>) -> String {
         // Inside `enum Shape { Circle(Circle) }`, `Circle` is the variant to Ruby.
         let tops: HashSet<String> = user.structs.iter().map(|s| type_name(&s.name)).chain(user.enums.iter().map(|e| type_name(&e.name))).collect();
@@ -1002,6 +1020,7 @@ impl Gen {
                 None => text,
             });
         }
+        self.unite(&mut done);
         // A default method that looks the same everywhere lives in the trait's module.
         let mut shared: HashMap<usize, bool> = HashMap::new();
         for (i, x) in self.instances.iter().enumerate() {
@@ -1074,6 +1093,7 @@ impl Gen {
         if !consts.is_empty() {
             out.push(consts.join("\n"));
         }
+        let mut start = None;
         if self.test {
             let mut rows = Vec::new();
             for t in &user.tests {
@@ -1083,7 +1103,7 @@ impl Gen {
                 let id = self.instances.iter().find(|i| i.callee.sig == self.cx.fns[&t.name]).unwrap();
                 rows.push(format!("  [{}, {}, {}, {}, -> {{ {} }}],", quoted(&t.path), ignore, panics, fallible, id.name));
             }
-            out.push(format!("Rust.run_tests([\n{}\n])", rows.join("\n")));
+            start = Some(format!("Rust.run_tests([\n{}\n])", rows.join("\n")));
         } else if user.fns.iter().any(|f| f.name == "main") {
             let mut how = Vec::new();
             if self.recursive {
@@ -1096,9 +1116,11 @@ impl Gen {
             if self.report.is_none() && con_name(&self.cx.sigs[self.cx.fns["main"]].ret) == "Result" {
                 how.push("fallible: true");
             }
-            out.push(if how.is_empty() { format!("Rust.run {{ {} }}", body) } else { format!("Rust.run({}) {{ {} }}", how.join(", "), body) });
+            start = Some(if how.is_empty() { format!("Rust.run {{ {} }}", body) } else { format!("Rust.run({}) {{ {} }}", how.join(", "), body) });
         }
-        out.join("\n\n")
+        let (body, places) = self.strip(&out.join("\n\n"));
+        let end = [places, start.unwrap_or_default()].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join("\n");
+        format!("{}\n\n{}", body, end).trim_end().to_string()
     }
 
     fn includes(&self, user: &Program, is_mine: &dyn Fn(&Ty) -> bool) -> Vec<String> {

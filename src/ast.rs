@@ -183,6 +183,8 @@ pub struct FnDef {
     pub line: usize,
     pub foreign: bool, // from a dependency: compiled only if something uses it
     pub tracked: bool, // #[track_caller]
+    pub col: usize,
+    pub at: String, // for std's: where in the real one it panics, if that is not the caller's place
 }
 
 #[derive(Clone, Debug)]
@@ -281,8 +283,8 @@ pub struct Program {
     pub closure_rets: HashMap<usize, Ty>, // `|x| -> T { .. }`, by the body
     pub externs: Vec<(usize, String)>, // C functions: which of `fns`, and what the linker calls it
     pub tests: Vec<TestDef>,
-    pub locates: bool, // the program asks where a panic came from
-    pub places: HashMap<usize, (usize, usize)>, // by expression, if so: line and column
+    pub places: HashMap<usize, (usize, usize)>, // by expression: line and column
+    pub starts: HashMap<usize, (usize, usize)>, // the same for what stands in parentheses: where they open
     pub foreign: HashSet<String>, // the dependencies' types, traits and constants
 }
 

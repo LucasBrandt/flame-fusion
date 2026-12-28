@@ -124,9 +124,9 @@ impl Ordering {
 }
 
 impl Int {
-    #[rb("$0.abs.$S")] fn abs(self) -> Self;
+    #[at(int)] #[rb("$0.abs.$S")] fn abs(self) -> Self;
     #[rb("$0.abs")] fn unsigned_abs(self) -> <Self as Num>::Unsigned;
-    #[rb("$0.pow_in($1, :$S)")] fn pow(self, n: u32) -> Self;
+    #[at(int)] #[rb("$0.pow_in($1, :$S)")] fn pow(self, n: u32) -> Self;
     #[rb("($0 + %1).as_$S")] fn wrapping_add(self, o: Self) -> Self;
     #[rb("($0 - %1).as_$S")] fn wrapping_sub(self, o: Self) -> Self;
     #[rb("($0 * %1).as_$S")] fn wrapping_mul(self, o: Self) -> Self;
@@ -227,9 +227,9 @@ impl Int {
     #[rb("Rust.funnel_shr($0, $1, $2, :$S)")] fn funnel_shr(self, low: Self, n: u32) -> Self;
     #[rb("Rust.funnel_shl($0, $1, $2, :$S)")] fn unchecked_funnel_shl(self, low: Self, n: u32) -> Self;
     #[rb("Rust.funnel_shr($0, $1, $2, :$S)")] fn unchecked_funnel_shr(self, low: Self, n: u32) -> Self;
-    #[rb("$0.next_power_of_two.$S")] fn next_power_of_two(self) -> Self;
+    #[at(int)] #[rb("$0.next_power_of_two.$S")] fn next_power_of_two(self) -> Self;
     #[rb("$0.div_ceil($1)")] fn div_ceil(self, o: Self) -> Self;
-    #[rb("($0.div_ceil($1) * %1).$S")] fn next_multiple_of(self, o: Self) -> Self;
+    #[at(int)] #[rb("$0.next_multiple_of($1).$S")] fn next_multiple_of(self, o: Self) -> Self;
     #[rb("$0.is_multiple_of($1)")] fn is_multiple_of(self, o: Self) -> bool;
     #[rb("Rust.midpoint($0, $1)")] fn midpoint(self, o: Self) -> Self;
     #[rb("$0.swap_bytes(:$S)")] fn swap_bytes(self) -> Self;
@@ -289,7 +289,7 @@ impl Int {
     #[rb("($0.ascii_down == %1.ascii_down)")] fn eq_ignore_ascii_case(&self, o: &Self) -> bool;
     #[rb("Rust.escape_ascii([$0])")] fn escape_ascii(self) -> Iter<u8>;
     #[rb("$0.utf8_boundary?")] fn is_utf8_char_boundary(self) -> bool;
-    #[rb("Rust.parse_int($1, :$S, $2)")] fn from_str_radix(s: &str, radix: u32) -> Result<Self, ParseIntError>;
+    #[at(radix)] #[rb("Rust.parse_int($1, :$S, $2)")] fn from_str_radix(s: &str, radix: u32) -> Result<Self, ParseIntError>;
     fn max_value() -> Self;
     fn min_value() -> Self;
     #[rb("Rust.to_int($1)")] fn from<U>(x: U) -> Self;
@@ -356,7 +356,7 @@ impl Float {
     fn mul_add(self, a: Self, b: Self) -> Self;
     #[rb("$0.max_f($1)")] fn max(self, o: Self) -> Self;
     #[rb("$0.min_f($1)")] fn min(self, o: Self) -> Self;
-    #[rb("$0.clamp_f($1, $2)")] fn clamp(self, a: Self, b: Self) -> Self;
+    #[at(fclamp)] #[rb("$0.clamp_f($1, $2)")] fn clamp(self, a: Self, b: Self) -> Self;
     #[rb("(($0 + %1) * 0.5)")] fn midpoint(self, o: Self) -> Self;
     #[rb("$0.nan?")] fn is_nan(self) -> bool;
     #[rb("$0.finite?")] fn is_finite(self) -> bool;
@@ -453,8 +453,8 @@ impl char {
     #[rb("$0.escape_iter(:default)")] fn escape_default(self) -> Iter<char>;
     #[rb("$0.escape_iter(:unicode)")] fn escape_unicode(self) -> Iter<char>;
     #[rb("($0.ord > 0xFFFF ? 2 : 1)")] fn len_utf16(self) -> usize;
-    fn encode_utf8(self, b: &mut Vec<u8>) -> &mut str;
-    fn encode_utf16(self, b: &mut Vec<u16>) -> &mut [u16];
+    #[at("core/src/char/methods.rs:2581:9")] fn encode_utf8(self, b: &mut Vec<u8>) -> &mut str;
+    #[at("core/src/char/methods.rs:2675:13")] fn encode_utf16(self, b: &mut Vec<u16>) -> &mut [u16];
     #[rb("($0.name.casecmp($1.name) == 0)")] fn eq_ignore_ascii_case(&self, o: &char) -> bool;
     #[rb("$0.v = $0.v.name.upcase(:ascii).to_sym")] fn make_ascii_uppercase(&mut self);
     #[rb("$0.v = $0.v.name.downcase(:ascii).to_sym")] fn make_ascii_lowercase(&mut self);
@@ -478,15 +478,15 @@ impl char {
     #[rb("$0.ascii_punctuation?")] fn is_ascii_punctuation(&self) -> bool;
     #[rb("($0.ord < 128)")] fn is_ascii(&self) -> bool;
     #[rb("$0.control?")] fn is_control(self) -> bool;
-    fn is_digit(self, radix: u32) -> bool;
-    fn to_digit(self, radix: u32) -> Option<u32>;
+    #[at("core/src/char/methods.rs:410:9")] fn is_digit(self, radix: u32) -> bool;
+    #[at("core/src/char/methods.rs:410:9")] fn to_digit(self, radix: u32) -> Option<u32>;
     #[rb("$0.name.upcase(:ascii).to_sym")] fn to_ascii_uppercase(&self) -> char;
     #[rb("$0.name.downcase(:ascii).to_sym")] fn to_ascii_lowercase(&self) -> char;
     #[rb("Rust.upcase($0.name).chars_iter")] fn to_uppercase(self) -> Iter<char>;
     #[rb("Rust.downcase($0.name).chars_iter")] fn to_lowercase(self) -> Iter<char>;
     #[rb("$0.name.bytesize")] fn len_utf8(self) -> usize;
     #[rb("$0.to_s")] fn to_string(&self) -> String;
-    #[rb("Rust.char_from_digit($1, $2)")] fn from_digit(n: u32, radix: u32) -> Option<char>;
+    #[at("core/src/char/convert.rs:332:9")] #[rb("Rust.char_from_digit($1, $2)")] fn from_digit(n: u32, radix: u32) -> Option<char>;
     #[rb("Rust.char_from_u32($1)")] fn from_u32(n: u32) -> Option<char>;
     #[rb("Rust.char($1)")] fn from<U>(n: U) -> char;
 }
@@ -505,7 +505,7 @@ impl str {
     #[rb("$0.byte_slice($1...$2)")] fn slice_unchecked(&self, a: usize, b: usize) -> &str;
     #[rb("$0.slice_mut($1...$2)")] fn slice_mut_unchecked(&mut self, a: usize, b: usize) -> &mut str;
     #[rb("Rust::Pieces.new($0.text_lines)")] fn lines_any(&self) -> Iter<&str>;
-    fn split_at_mut(&mut self, i: usize) -> (&mut str, &mut str);
+    #[at("core/src/str/mod.rs:908:13")] fn split_at_mut(&mut self, i: usize) -> (&mut str, &mut str);
     #[rb("($0.is_char_boundary($1) ? Some[$0.split_at_mut($1)] : None)")] fn split_at_mut_checked(&mut self, i: usize) -> Option<(&mut str, &mut str)>;
     fn strip_circumfix(&self, p: Pattern, q: Pattern) -> Option<&str>;
     fn trim_prefix(&self, p: Pattern) -> &str;
@@ -557,7 +557,7 @@ impl str {
     #[rb("$0.split_iter($1)")] fn split(&self, p: Pattern) -> Iter<&str>;
     #[rb("$0.split_iter($2, $1)")] fn splitn(&self, n: usize, p: Pattern) -> Iter<&str>;
     #[rb("Rust::Pieces.new($0.words)")] fn split_whitespace(&self) -> Iter<&str>;
-    #[rb("$0.split_at($1)")] fn split_at(&self, i: usize) -> (&str, &str);
+    #[at("core/src/str/mod.rs:863:21")] #[rb("$0.split_at($1)")] fn split_at(&self, i: usize) -> (&str, &str);
     fn split_once(&self, p: Pattern) -> Option<(&str, &str)>;
     #[rb("Rust::Pieces.new($0.text_lines)")] fn lines(&self) -> Iter<&str>;
     #[rb("Rust.upcase($0)")] fn to_uppercase(&self) -> String;
@@ -574,7 +574,7 @@ impl str {
     fn strip_prefix(&self, p: Pattern) -> Option<&str>;
     fn strip_suffix(&self, p: Pattern) -> Option<&str>;
     fn parse<F>(&self) -> Result<F, ParseError>;
-    #[rb("Rust.times($0, $1)")] fn repeat(&self, n: usize) -> String;
+    #[at("alloc/src/slice.rs:526:50")] #[rb("Rust.times($0, $1)")] fn repeat(&self, n: usize) -> String;
     #[rb("$0.dup")] fn to_string(&self) -> String;
     #[rb("$0.dup")] fn to_owned(&self) -> String;
     #[rb("$0.dup")] fn into_string(self) -> String;
@@ -604,7 +604,7 @@ impl String {
     #[rb("$0.bytesize")] fn len(&self) -> usize;
     #[rb("$0.empty?")] fn is_empty(&self) -> bool;
     #[rb("+\"\"")] fn new() -> String;
-    #[rb("$C(+\"\", $1)")] fn with_capacity(n: usize) -> String;
+    #[at("alloc/src/raw_vec/mod.rs:29:5")] #[rb("$C(+\"\", $1)")] fn with_capacity(n: usize) -> String;
     #[rb("Rust.string($1)")] fn from<U>(s: U) -> String;
     #[rb("Rust.from_utf8($1, owned: true)")] fn from_utf8(b: Vec<u8>) -> Result<String, FromUtf8Error>;
     #[rb("Rust.lossy($1)")] fn from_utf8_lossy(b: &[u8]) -> Cow<str>;
@@ -720,9 +720,9 @@ impl<T> Vec<T> {
     #[rb("$0.strip_back($1).unwrap_or($0)")] fn trim_suffix(&self, p: &Vec<T>) -> &[T];
     #[rb("$0.get_disjoint$E($1)")] fn get_disjoint_mut<I, N>(&mut self, at: Array<I, N>) -> Result<Array<&mut T, N>, GetDisjointMutError>;
     #[rb("$0.get_disjoint$E($1).unwrap")] fn get_disjoint_unchecked_mut<I, N>(&mut self, at: Array<I, N>) -> Array<&mut T, N>;
-    #[rb("$0.parts_around$E($1)")] fn select_nth_unstable(&mut self, i: usize) -> (&mut [T], &mut T, &mut [T]);
-    #[rb("$0.parts_around$E($1)")] fn select_nth_unstable_by<F: Fn(&T, &T) -> Ordering>(&mut self, i: usize, f: F) -> (&mut [T], &mut T, &mut [T]);
-    #[rb("$0.parts_around$E($1)")] fn select_nth_unstable_by_key<K, F: Fn(&T) -> K>(&mut self, i: usize, f: F) -> (&mut [T], &mut T, &mut [T]);
+    #[at("core/src/slice/sort/select.rs:29:9")] #[rb("$0.parts_around$E($1)")] fn select_nth_unstable(&mut self, i: usize) -> (&mut [T], &mut T, &mut [T]);
+    #[at("core/src/slice/sort/select.rs:29:9")] #[rb("$0.parts_around$E($1)")] fn select_nth_unstable_by<F: Fn(&T, &T) -> Ordering>(&mut self, i: usize, f: F) -> (&mut [T], &mut T, &mut [T]);
+    #[at("core/src/slice/sort/select.rs:29:9")] #[rb("$0.parts_around$E($1)")] fn select_nth_unstable_by_key<K, F: Fn(&T) -> K>(&mut self, i: usize, f: F) -> (&mut [T], &mut T, &mut [T]);
     #[rb("$0.fill_by")] fn fill_with<F: Fn() -> T>(&mut self, f: F);
     #[rb("$0.copy_within($1, $2)")] fn copy_within(&mut self, r: Range<usize>, to: usize);
     fn swap_with_slice(&mut self, o: &mut Vec<T>);
@@ -741,14 +741,14 @@ impl<T> Vec<T> {
     fn dedup_by<F: Fn(&mut T, &mut T) -> bool>(&mut self, f: F);
     fn pop_if<F: Fn(&mut T) -> bool>(&mut self, f: F) -> Option<T>;
     #[rb("$0.resize_by($1)")] fn resize_with<F: Fn() -> T>(&mut self, n: usize, f: F);
-    #[rb("$0.concat($0.slice_at($1).deep_dup)")] fn extend_from_within(&mut self, r: Range<usize>);
-    #[rb("$0.splice_at($1, $2)")] fn splice(&mut self, r: Range<usize>, it: Iter<T>) -> Iter<T>;
+    #[at("alloc/src/vec/mod.rs:3702:21")] #[rb("$0.concat($0.slice_at($1).deep_dup)")] fn extend_from_within(&mut self, r: Range<usize>);
+    #[at("alloc/src/vec/mod.rs:3093:36")] #[rb("$0.splice_at($1, $2)")] fn splice(&mut self, r: Range<usize>, it: Iter<T>) -> Iter<T>;
     fn extract_if<F: Fn(&mut T) -> bool>(&mut self, r: Range<usize>, f: F) -> Iter<T>;
     #[rb("$0.write_all($1.bytes)")] fn write_str(&mut self, s: &str) -> Result<(), io::Error>;
     #[rb("Ok[nil]")] fn flush(&mut self) -> Result<(), io::Error>;
     #[rb("$0.all? { |x| x < 128 }")] fn is_ascii(&self) -> bool;
     #[rb("[]")] fn new() -> Vec<T>;
-    #[rb("$C([], $1)")] fn with_capacity(n: usize) -> Vec<T>;
+    #[at("alloc/src/raw_vec/mod.rs:29:5")] #[rb("$C([], $1)")] fn with_capacity(n: usize) -> Vec<T>;
     #[rb("Rust.to_vec($1)")] fn from<U: IntoIterator<Item = T>>(x: U) -> Vec<T>;
     #[rb("$0 << %1")] fn push(&mut self, x: T);
     #[rb("$0.push($1).item$M(-1)")] fn push_mut(&mut self, x: T) -> &mut T;
@@ -769,7 +769,7 @@ impl<T> Vec<T> {
     fn last_mut(&mut self) -> Option<&mut T>;
     #[rb("$0.insert_at($1, $2)")] fn insert(&mut self, i: usize, x: T);
     #[rb("$0.remove_at($1)")] fn remove(&mut self, i: usize) -> T;
-    fn swap_remove(&mut self, i: usize) -> T;
+    #[at("alloc/src/vec/mod.rs:2180:13")] fn swap_remove(&mut self, i: usize) -> T;
     fn truncate(&mut self, n: usize);
     #[rb("$0.clear")] fn clear(&mut self);
     #[rb("$0.concat($1.to_a)")] fn extend(&mut self, it: Iter<T>);
@@ -785,7 +785,7 @@ impl<T> Vec<T> {
     #[rb("$0.reverse!")] fn reverse(&mut self);
     fn dedup(&mut self);
     fn retain<F: Fn(&T) -> bool>(&mut self, f: F);
-    fn drain(&mut self, r: Range<usize>) -> Iter<T>;
+    #[at("alloc/src/vec/mod.rs:3093:36")] fn drain(&mut self, r: Range<usize>) -> Iter<T>;
     fn split_off(&mut self, i: usize) -> Vec<T>;
     #[rb("$0.join($1)")] fn connect(&self, sep: &str) -> String;
     #[rb("$0.join($1)")] fn join(&self, sep: &str) -> String;
@@ -800,14 +800,14 @@ impl<T> Vec<T> {
     fn chunks_exact(&self, n: usize) -> Iter<&[T]>;
     fn copy_from_slice(&mut self, o: &Vec<T>);
     #[rb("$0.copy_from_slice($1.deep_dup)")] fn clone_from_slice(&mut self, o: &Vec<T>);
-    #[rb("$0.rotate_by!($1)")] fn rotate_left(&mut self, n: usize);
-    #[rb("$0.rotate_by!(-%1)")] fn rotate_right(&mut self, n: usize);
+    #[at("core/src/slice/mod.rs:3900:9")] #[rb("$0.rotate_by!($1)")] fn rotate_left(&mut self, n: usize);
+    #[at("core/src/slice/mod.rs:3946:9")] #[rb("$0.rotate_by!(-%1)")] fn rotate_right(&mut self, n: usize);
     fn concat(&self) -> T;
     #[rb("$0")] fn as_mut_slice(&mut self) -> &mut [T];
     #[rb("Rust.shrunk($0)")] fn into_boxed_slice(self) -> Box<[T]>;
     #[rb("$0")] fn into_vec(self) -> Vec<T>;
     #[rb("$0")] fn leak(self) -> &mut [T];
-    #[rb("Rust.times($0, $1)")] fn repeat(&self, n: usize) -> Vec<T>;
+    #[at("alloc/src/slice.rs:526:50")] #[rb("Rust.times($0, $1)")] fn repeat(&self, n: usize) -> Vec<T>;
     #[rb("Rust.capacity($0, $B)")] fn capacity(&self) -> usize;
     #[rb("Rust.reserve($0, $1, $B)")] fn reserve(&mut self, n: usize);
     #[rb("Rust.shrink($0)")] fn shrink_to_fit(&mut self);
@@ -864,11 +864,11 @@ impl<T> VecDeque<T> {
     #[rb("$0.push($1).item$M(-1)")] fn push_back_mut(&mut self, x: T) -> &mut T;
     #[rb("$0.insert_deque($1, $2).item$M($1)")] fn insert_mut(&mut self, i: usize, x: T) -> &mut T;
     #[rb("$0.truncate_front($1)")] fn retain_back(&mut self, n: usize);
-    #[rb("$0.slice_at($1).iter")] fn range(&self, r: Range<usize>) -> Iter<&T>;
+    #[at("alloc/src/collections/vec_deque/mod.rs:1847:36")] #[rb("$0.slice_at($1).iter")] fn range(&self, r: Range<usize>) -> Iter<&T>;
     #[rb("$0.swap_remove_front($1)")] fn swap_remove_front(&mut self, i: usize) -> Option<T>;
     #[rb("$0.swap_remove_back($1)")] fn swap_remove_back(&mut self, i: usize) -> Option<T>;
     #[rb("[]")] fn new() -> VecDeque<T>;
-    #[rb("$C([], $1)")] fn with_capacity(n: usize) -> VecDeque<T>;
+    #[at("alloc/src/raw_vec/mod.rs:29:5")] #[rb("$C([], $1)")] fn with_capacity(n: usize) -> VecDeque<T>;
     #[rb("Rust.reserve_deque($0, $1, $B)")] fn reserve(&mut self, n: usize);
     #[rb("Rust.reserve_deque($0, $1, $B, true)")] fn reserve_exact(&mut self, n: usize);
     #[rb("Rust.deque($1)")] fn from<U: IntoIterator<Item = T>>(x: U) -> VecDeque<T>;
@@ -886,14 +886,14 @@ impl<T> VecDeque<T> {
     #[rb("$0.first_mut$M")] fn front_mut(&mut self) -> Option<&mut T>;
     #[rb("$0.last_mut$M")] fn back_mut(&mut self) -> Option<&mut T>;
     fn get_mut<I>(&mut self, i: I) -> Option<&mut T>;
-    #[rb("$0.swap_deque($1, $2)")] fn swap(&mut self, i: usize, j: usize);
+    #[at("alloc/src/collections/vec_deque/mod.rs:1062:9")] #[rb("$0.swap_deque($1, $2)")] fn swap(&mut self, i: usize, j: usize);
     fn truncate(&mut self, n: usize);
     fn retain<F: Fn(&T) -> bool>(&mut self, f: F);
-    fn drain(&mut self, r: Range<usize>) -> Iter<T>;
-    #[rb("$0.insert_deque($1, $2)")] fn insert(&mut self, i: usize, x: T);
+    #[at("alloc/src/collections/vec_deque/mod.rs:2000:36")] fn drain(&mut self, r: Range<usize>) -> Iter<T>;
+    #[at("alloc/src/collections/vec_deque/mod.rs:2614:9")] #[rb("$0.insert_deque($1, $2)")] fn insert(&mut self, i: usize, x: T);
     #[rb("$0.remove_opt($1)")] fn remove(&mut self, i: usize) -> Option<T>;
-    #[rb("$0.split_deque($1)")] fn split_off(&mut self, i: usize) -> VecDeque<T>;
-    #[rb("$0.rotate_deque!($1)")] fn rotate_left(&mut self, n: usize);
+    #[at("alloc/src/collections/vec_deque/mod.rs:2726:9")] #[rb("$0.split_deque($1)")] fn split_off(&mut self, i: usize) -> VecDeque<T>;
+    #[at("alloc/src/collections/vec_deque/mod.rs:3200:9")] #[rb("$0.rotate_deque!($1)")] fn rotate_left(&mut self, n: usize);
     #[rb("$0.rotate_deque!(-%1)")] fn rotate_right(&mut self, n: usize);
     #[rb("$0.make_contiguous($B)")] fn make_contiguous(&mut self) -> &mut [T];
     fn get<I>(&self, i: I) -> Option<&T>;
@@ -946,7 +946,7 @@ impl<T> Iter<T> {
     fn rev(self) -> Iter<T>;
     fn take(self, n: usize) -> Iter<T>;
     fn skip(self, n: usize) -> Iter<T>;
-    fn step_by(self, n: usize) -> Iter<T>;
+    #[at("core/src/iter/adapters/step_by.rs:36:9")] fn step_by(self, n: usize) -> Iter<T>;
     fn chain(self, o: Iter<T>) -> Iter<T>;
     fn cycle(self) -> Iter<T>;
     fn take_while<F: Fn(&T) -> bool>(self, f: F) -> Iter<T>;
@@ -969,8 +969,8 @@ impl<T> Iter<T> {
     fn partition<B, F: Fn(&T) -> bool>(self, f: F) -> (B, B);
     fn is_partitioned<F: Fn(T) -> bool>(self, f: F) -> bool;
     fn unzip<X, Y, A, B>(self) -> (A, B);
-    fn sum<S>(self) -> S;
-    fn product<S>(self) -> S;
+    #[at("core/src/iter/traits/accum.rs:206:1")] fn sum<S>(self) -> S;
+    #[at("core/src/iter/traits/accum.rs:206:1")] fn product<S>(self) -> S;
     fn count(self) -> usize;
     fn last(self) -> Option<T>;
     fn nth(&mut self, n: usize) -> Option<T>;
@@ -1111,7 +1111,7 @@ impl<K, V> HashMap<K, V> {
     #[rb("$H")] fn with_hasher<S>(s: S) -> HashMap<K, V, S>;
     #[rb("$H")] fn with_capacity_and_hasher<S>(n: usize, s: S) -> HashMap<K, V, S>;
     #[rb("$0.hasher")] fn hasher<S>(&self) -> &S;
-    fn get_disjoint_mut<N>(&mut self, ks: Array<&K, N>) -> Array<Option<&mut V>, N>;
+    #[at("/cargo/registry/25cdd57fae9f0462/hashbrown-0.17.1/src/raw.rs:1289:21")] fn get_disjoint_mut<N>(&mut self, ks: Array<&K, N>) -> Array<Option<&mut V>, N>;
     fn get_disjoint_unchecked_mut<N>(&mut self, ks: Array<&K, N>) -> Array<Option<&mut V>, N>;
     #[rb("Rust.try_reserve($0, $1, $B)")] fn try_reserve(&mut self, n: usize) -> Result<(), TryReserveError>;
     #[rb("Rust.shrink($0, $1)")] fn shrink_to(&mut self, n: usize);
@@ -1171,8 +1171,8 @@ impl<K, V> BTreeMap<K, V> {
     fn iter(&self) -> Iter<(&K, &V)>;
     fn iter_mut(&mut self) -> Iter<(&K, &mut V)>;
     #[rb("$0.iter")] fn into_iter(self) -> Iter<(K, V)>;
-    fn range(&self, r: Range<K>) -> Iter<(&K, &V)>;
-    fn range_mut(&mut self, r: Range<K>) -> Iter<(&K, &mut V)>;
+    #[at("alloc/src/collections/btree/search.rs:121:21")] fn range(&self, r: Range<K>) -> Iter<(&K, &V)>;
+    #[at("alloc/src/collections/btree/search.rs:121:21")] fn range_mut(&mut self, r: Range<K>) -> Iter<(&K, &mut V)>;
     fn extract_if<F: Fn(&K, &mut V) -> bool>(&mut self, r: Range<K>, f: F) -> Iter<(K, V)>;
     fn retain<F: Fn(&K, &mut V) -> bool>(&mut self, f: F);
     #[rb("$0.append_all($1)")] fn append(&mut self, o: &mut BTreeMap<K, V>);
@@ -1261,7 +1261,7 @@ impl<T> BTreeSet<T> {
     fn pop_last(&mut self) -> Option<T>;
     fn iter(&self) -> Iter<&T>;
     #[rb("$0.iter")] fn into_iter(self) -> Iter<T>;
-    fn range(&self, r: Range<T>) -> Iter<&T>;
+    #[at("alloc/src/collections/btree/search.rs:119:21")] fn range(&self, r: Range<T>) -> Iter<&T>;
     fn extract_if<F: Fn(&T) -> bool>(&mut self, r: Range<T>, f: F) -> Iter<T>;
     fn retain<F: Fn(&T) -> bool>(&mut self, f: F);
     fn union(&self, o: &BTreeSet<T>) -> Iter<&T>;
@@ -1413,8 +1413,8 @@ impl<T> RefCell<T> {
     fn try_borrow_mut(&self) -> Result<Guard<T>, BorrowMutError>;
     #[rb("$0.v")] fn into_inner(self) -> T;
     #[rb("$0.borrow_mut.swap($1)")] fn replace(&self, x: T) -> T;
-    #[rb("$0.borrow_mut.swap($D)")] fn take(&self) -> T;
-    #[rb("$0.swap_with($1)")] fn swap(&self, o: &RefCell<T>);
+    #[at("core/src/cell.rs:1436:14")] #[rb("$0.borrow_mut.swap($D)")] fn take(&self) -> T;
+    #[at("core/src/cell.rs:1085:30")] #[rb("$0.swap_with($1)")] fn swap(&self, o: &RefCell<T>);
     fn get_mut(&mut self) -> &mut T;
     fn replace_with<F: Fn(&mut T) -> T>(&self, f: F) -> T;
     #[low("Rust::Ptr.of($0, $L0)")] #[rb("$0.get_mut$M")] fn as_ptr(&self) -> *mut T;

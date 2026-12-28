@@ -1,3 +1,5 @@
+# frozen_string_literal: true
+
 # Memory, for programs that look at it: raw pointers, layouts, unions, allocation. Values stay
 # ordinary Ruby objects. What Verneuil adds is, for each type a pointer can point at, a
 # description of its layout (Rust::T), and for each thing pointed at, a Mem: something with an
@@ -1145,7 +1147,7 @@ module Rust
 
     def initialize(size, align) = (@size, @align = size, align)
     def self.of(type) = new(type.told_size, type.align)
-    def self.error = Err[StdError.new("LayoutError", "invalid parameters to Layout::from_size_align")]
+    def self.error = Err[StdError.new("LayoutError", "invalid parameters to Layout::from_size_align", "LayoutError")]
     def self.array(type, n) = (size = type.told_size * n) > 2**63 - type.align ? error : Ok[new(size, type.align)]
     def self.from_size_align(size, align)
       align > 0 && (align & (align - 1)) == 0 && size <= 2**63 - align ? Ok[new(size, align)] : error
