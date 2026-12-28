@@ -1800,7 +1800,7 @@ impl Parser {
             return self.mkpat(line, PatKind::Slice(items));
         }
         let k = self.kind();
-        let is_word = k == T::Ident && !self.is("true") && !self.is("false");
+        let is_word = k == T::Ident && !self.is("true") && !self.is("false") || self.is("::");
         if !is_word {
             let lo = self.pat_literal();
             let incl = self.is("..=") || self.is("...");

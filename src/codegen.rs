@@ -331,6 +331,15 @@ fn float_test(op: &str) -> &'static str {
     }
 }
 
+// Is this a `&mut T`, perhaps behind further references?
+fn holds_mut(t: &Ty) -> bool {
+    match t {
+        Ty::RefMut(_) => true,
+        Ty::Ref(x) => holds_mut(x),
+        _ => false,
+    }
+}
+
 fn has_mut(t: &Ty) -> bool {
     match t {
         Ty::RefMut(_) => true,
@@ -2164,7 +2173,12 @@ impl Gen {
         let mut rounds = 0;
         while rounds < 8 {
             rounds += 1;
-            let done = match (&h, want) {
+            // One reference too many, as in `&mut &mut T` for a `&mut T`.
+            let extra = match (&h, want) {
+                (Ty::Ref(a) | Ty::RefMut(a), Ty::Ref(b) | Ty::RefMut(b)) => holds_mut(a) && matches!(&**b, Ty::Con(_, _)),
+                _ => false,
+            };
+            let done = !extra && match (&h, want) {
                 (Ty::RefMut(_), Ty::RefMut(b)) => con_name(&h) == con_name(b) || !self.derefs_to(&h, &name),
                 (Ty::Ref(a), Ty::Ref(b)) => con_name(a) == con_name(b) || !self.derefs_to(&h, &name),
                 (Ty::RefMut(_), _) => false,

@@ -2758,12 +2758,17 @@ impl Cx {
         let mut last = canon[canon.len() - 1].clone();
         let mut owner = if canon.len() > 1 { canon[canon.len() - 2].clone() } else { String::new() };
         let mut given: Option<Ty> = None;
-        for part in [&mut owner, &mut last] {
-            if part == "Self" || self.aliases.contains_key(part) {
-                let t = self.lower(&con(part));
-                *part = con_name(&t);
-                given = Some(t);
-            }
+        if owner == "Self" || self.aliases.contains_key(&owner) {
+            let t = self.lower(&con(&owner));
+            owner = con_name(&t);
+            given = Some(t);
+        }
+        // A variant may go by the name of an alias.
+        let variant = self.enums.get(&owner).is_some_and(|e| e.variants.iter().any(|v| v.name == last));
+        if !variant && (last == "Self" || self.aliases.contains_key(&last)) {
+            let t = self.lower(&con(&last));
+            last = con_name(&t);
+            given = Some(t);
         }
         if owner.is_empty() {
             owner = match last.as_str() {
