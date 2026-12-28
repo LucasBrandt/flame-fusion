@@ -160,6 +160,78 @@ module Rust
       end
     end
 
+    # When other processes write to the same place, or this one ends early, it matters that Rust
+    # writes whole lines as they come, and keeps up to 1024 bytes of an unfinished one.
+    module ByLine
+      def self.extended(io)
+        io.sync = true
+        io.instance_variable_set(:@rest, "".b)
+      end
+
+      def write(*parts)
+        s = parts.map { |x| x.to_s.b }.join
+        size = s.bytesize
+        cut = (s.rindex("\n") || -1) + 1
+        if cut > 0
+          super(@rest + s[0, cut])
+          @rest = "".b
+          s = s[cut..]
+        end
+        if @rest.bytesize + s.bytesize > 1024
+          super(@rest)
+          @rest = "".b
+        end
+        s.bytesize >= 1024 ? super(s) : @rest << s
+        size
+      end
+
+      def flush
+        rest, @rest = @rest, "".b
+        IO.instance_method(:write).bind_call(self, rest) unless rest.empty?
+        super
+      end
+    end
+
+    # A stream that one thread at a time can keep to itself. `puts` and `print` go through `write`.
+    module Held
+      def self.extended(io) = io.instance_variable_set(:@turn, Turn.new)
+      def write(*) = @turn.take { super }
+      def turn = @turn
+    end
+
+    class Turn
+      def initialize = (@m, @free, @owner, @depth = ::Thread::Mutex.new, ::Thread::ConditionVariable.new, nil, 0)
+
+      def enter
+        me = ::Thread.current
+        @m.synchronize do
+          @free.wait(@m) until @owner.nil? || @owner == me || !@owner.alive?
+          @depth = 0 if @owner != me
+          @owner = me
+          @depth += 1
+        end
+      end
+
+      def leave = @m.synchronize { (@owner = nil; @free.signal) if (@depth -= 1) == 0 }
+
+      def take
+        enter
+        yield
+      ensure
+        leave
+      end
+    end
+
+    HOLD = ::Thread::Mutex.new
+
+    def hold(io)
+      HOLD.synchronize { io.extend(Held) unless io.is_a?(Held) }
+      io.turn.enter
+      nil
+    end
+
+    def let_go(io) = (io.turn.leave; nil)
+
     def write_text(io, s) = try { io.print(s); nil }
     def write_bytes(io, b) = try { io.write(b.to_a.pack("C*")); nil }
     def flush(io) = try { io.flush; nil }
@@ -167,7 +239,6 @@ module Rust
     # ---- processes ----
 
     def abort
-      $stdout.flush
       Signal.trap(:ABRT, "SYSTEM_DEFAULT")
       Process.kill(:ABRT, $$)
       sleep
@@ -185,7 +256,6 @@ module Rust
 
     def spawn(argv, vars, clear, dir, group, kinds, given)
       try do
-        $stdout.flush
         *cmd, opts = command(argv, vars, clear, dir)
         opts[:pgroup] = group.unwrap if group.some?
         mine, theirs = [], []
@@ -213,7 +283,6 @@ module Rust
     end
 
     def exec(argv, vars, clear, dir)
-      $stdout.flush
       Process.exec(*command(argv, vars, clear, dir))
     rescue SystemCallError => e
       e.errno

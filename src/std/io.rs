@@ -896,9 +896,30 @@ impl Write for VecDeque<u8> {
     }
 }
 
+#[rb("$1.v = $1.v[$2..]")]
+fn skip_slices<T>(bufs: &mut &mut [T], n: usize);
+
 pub struct IoSlice<'a>(&'a [u8]);
 
 impl<'a> IoSlice<'a> {
+    pub fn advance_slices(bufs: &mut &mut [IoSlice<'a>], n: usize) {
+        let mut left = n;
+        let mut whole = 0;
+        for b in bufs.iter() {
+            if left < b.len() {
+                break;
+            }
+            left -= b.len();
+            whole += 1;
+        }
+        skip_slices(bufs, whole);
+        if bufs.is_empty() {
+            assert!(left == 0, "advancing io slices beyond their length");
+        } else {
+            bufs[0].advance(left);
+        }
+    }
+
     pub fn new(buf: &'a [u8]) -> IoSlice<'a> {
         IoSlice(buf)
     }
@@ -927,6 +948,24 @@ impl fmt::Debug for IoSlice<'_> {
 pub struct IoSliceMut<'a>(&'a mut [u8]);
 
 impl<'a> IoSliceMut<'a> {
+    pub fn advance_slices(bufs: &mut &mut [IoSliceMut<'a>], n: usize) {
+        let mut left = n;
+        let mut whole = 0;
+        for b in bufs.iter() {
+            if left < b.len() {
+                break;
+            }
+            left -= b.len();
+            whole += 1;
+        }
+        skip_slices(bufs, whole);
+        if bufs.is_empty() {
+            assert!(left == 0, "advancing io slices beyond their length");
+        } else {
+            bufs[0].advance(left);
+        }
+    }
+
     pub fn new(buf: &'a mut [u8]) -> IoSliceMut<'a> {
         IoSliceMut(buf)
     }
@@ -1787,7 +1826,19 @@ pub fn stdout() -> Stdout {
 
 impl Stdout {
     pub fn lock(&self) -> StdoutLock<'static> {
+        hold_stdout();
         StdoutLock
+    }
+}
+
+#[rb("Rust::Sys.hold($stdout)")]
+fn hold_stdout();
+#[rb("Rust::Sys.let_go($stdout)")]
+fn let_go_stdout();
+
+impl Drop for StdoutLock {
+    fn drop(&mut self) {
+        let_go_stdout();
     }
 }
 
@@ -1880,7 +1931,19 @@ pub fn stderr() -> Stderr {
 
 impl Stderr {
     pub fn lock(&self) -> StderrLock<'static> {
+        hold_stderr();
         StderrLock
+    }
+}
+
+#[rb("Rust::Sys.hold($stderr)")]
+fn hold_stderr();
+#[rb("Rust::Sys.let_go($stderr)")]
+fn let_go_stderr();
+
+impl Drop for StderrLock {
+    fn drop(&mut self) {
+        let_go_stderr();
     }
 }
 

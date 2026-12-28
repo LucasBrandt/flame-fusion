@@ -1,0 +1,51 @@
+"hello, world\nab"
+[abc]
+[def]
+[gh]
+[ ]
+[ ]
+[ ]
+[7]
+[|]
+8 Ok("abcdefgh   7|")
+13
+[12345678]
+buffered [57] 21
+[9]
+[a long one that goes through]
+[tail]
+[one\n]
+[two more\n]
+[rest]
+71
+Err(ConnectionReset) [97, 98, 99, 100, 10, 101]
+Ok(["x", "yz", ""])
+Ok(["p", "q"])
+Cursor { inner: [0, 0, 7, 0, 0, 0, 1, 2], pos: 3 } Err("invalid seek to a negative or overflowing position")
+10
+[1, 1, 0, 1]
+   mid/true    mid/true   root/true   text/false 
+Layer { what: "mid", inner: Some(Layer { what: "mid", inner: Some(Layer { what: "root", inner: Some("text") }) }) }
+ok 12
+plain | "plain" | false
+invalid float literal | ParseFloatError { kind: Invalid } | true
+custom | Custom { kind: Other, error: Layer { what: "custom", inner: None } } | false
+invalid utf-8 sequence of 1 bytes from index 0 | Utf8Error { valid_up_to: 0, error_len: Some(1) } | false
+an error occurred when formatting an argument | Error | false
+number too large to fit in target type | TryFromIntError(PosOverflow) | false
+partial Some(3) exit status: 3 "to child"
+Output { status: ExitStatus(unix_wait_status(768, "exit status: 3")), stdout: "to child", stderr: "err\n" }
+a
+b
+c
+Err((NotFound, Some(2), "No such file or directory (os error 2)"))
+cd "/" && X="1" "ls" "-l" "a b"
+Some(2)
+000
+111
+222
+333
+Some("x")
+true
+false
+1.000000005s

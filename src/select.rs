@@ -107,6 +107,12 @@ impl Cx {
             let name = &tag[at + 2..];
             for b in self.promises(&tag[..at]) {
                 if let Ty::Con(tr, args) = &b {
+                    // `I: Iterator<Item = S>`: what is known about S.
+                    if name == "Item" && args.len() == 1 && std_assoc(tr, name) {
+                        if let Some(t) = self.tag_of(&args[0]) {
+                            out.extend(self.promises(&t));
+                        }
+                    }
                     if let Some(def) = self.traits.get(tr) {
                         if let Some(a) = def.assoc.iter().find(|a| a.name == name) {
                             let env = self.trait_env(def, args, None);

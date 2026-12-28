@@ -523,7 +523,7 @@ impl str {
     #[rb("$0.replace_pat($1, $2, $3)")] fn replacen(&self, p: Pattern, to: &str, n: usize) -> String;
     fn is_char_boundary(&self, i: usize) -> bool;
     #[rb("$0.ascii_only?")] fn is_ascii(&self) -> bool;
-    #[rb("$0.bytes")] fn as_bytes(&self) -> Vec<u8>;
+    #[rb("$0.bytes")] fn as_bytes(&self) -> &[u8];
     #[rb("$0.bytes")] fn into_bytes(self) -> Vec<u8>;
     fn char_indices(&self) -> Iter<(usize, char)>;
     fn trim(&self) -> &str;
@@ -617,7 +617,7 @@ impl DecodeUtf16Error {
 impl FromUtf8Error {
     fn into_bytes(self) -> Vec<u8>;
     #[rb("Rust.lossy($0.into_bytes).into_owned")] fn into_utf8_lossy(self) -> String;
-    #[rb("$0.into_bytes")] fn as_bytes(&self) -> &Vec<u8>;
+    #[rb("$0.into_bytes")] fn as_bytes(&self) -> &[u8];
     #[rb("$0.error")] fn utf8_error(&self) -> Utf8Error;
 }
 

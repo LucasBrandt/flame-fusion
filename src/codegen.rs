@@ -253,6 +253,10 @@ impl Gen {
             calls.entry(name.clone()).or_insert_with(HashSet::new).extend(seen);
         }
         let mine: Vec<String> = calls.keys().cloned().collect();
+        // Holding on to stdout only matters if there is another thread to keep out.
+        if words.contains("lock") && ["spawn", "spawn_scoped"].iter().any(|w| words.contains(*w)) && words.iter().any(|w| w.ends_with("stdout") || w.ends_with("stderr")) {
+            words.insert("held stream".to_string());
+        }
         let drops = droppers.iter().any(|d| !is_lib(d) || makers(d).iter().any(|m| words.contains(*m)));
         self.sinks = p.impls.iter().any(|im| !is_lib_line(im.line) && im.trait_ty.as_ref().map(|t| con_name(t) == "std::fmt::Write").unwrap_or(false));
         self.fails = words.contains("FmtError");
@@ -1227,7 +1231,9 @@ impl Gen {
                     Some(e) => self.expr(e),
                     None => String::new(),
                 };
-                format!("({}{}{})", a, if *incl || b.is_empty() { ".." } else { "..." }, b)
+                // Ruby takes literals as they are, constants only pinned.
+                let named = [lo, hi].iter().any(|e| matches!(e, Some(e) if !matches!(&e.kind, ExprKind::Int(_, _) | ExprKind::Char(_) | ExprKind::Unary(_, _))));
+                format!("{}({}{}{})", if named { "^" } else { "" }, a, if *incl || b.is_empty() { ".." } else { "..." }, b)
             }
             PatKind::Tuple(items) if items.is_empty() => "nil".to_string(),
             PatKind::Tuple(items) | PatKind::Slice(items) => {
@@ -4340,7 +4346,8 @@ impl Gen {
             }
         }
         let mut used_up = String::new();
-        if in_parens && block.contains("Rust.owning(") && !["Iter", "JoinHandle", "Lazy"].contains(&con_name(out).as_str()) && sig.name != "scope" {
+        let keeps = ["Iter", "JoinHandle", "Lazy"].iter().any(|k| *k == con_name(out)) || sig.name.starts_with("spawn");
+        if in_parens && block.contains("Rust.owning(") && !keeps && sig.name != "scope" {
             // The call consumes the closure, and with it whatever the closure owned.
             used_up = block[1..].to_string();
             block = "&f".to_string();

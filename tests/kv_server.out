@@ -1,0 +1,16 @@
+404 no "a"
+200 None
+200 Some(42)
+400 invalid digit found in string
+200 -7
+405 brew
+served 14
+{"a": -7, "k0": 0, "k1": 1, "k2": 4, "k3": 9, "k4": 16, "k5": 25, "k6": 36, "k7": 49}
+closing store.log
+49 no "zz"
+closing store.log
+true
+corrupt at 11 <- invalid digit found in string
+Some(true)
+io: Is a directory (os error 21) <- Is a directory (os error 21)
+false

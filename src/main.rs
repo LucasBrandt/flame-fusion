@@ -200,6 +200,9 @@ fn main() {
     }
     if body.contains("Rust::Sys.") || body.contains("Rust::Path") {
         head = if bare { format!("{}\nrequire \"os\"", head) } else { format!("{}\n\n{}", head, OS.trim_end()) };
+        if ["spawn", "exec", "abort"].iter().any(|f| body.contains(&format!("Rust::Sys.{}", f))) {
+            head.push_str("\n\n$stdout.extend(Rust::Sys::ByLine)");
+        }
     }
     let text = format!("# frozen_string_literal: true\n\n{}\n\n{}\n", head, body);
     if output.is_empty() {

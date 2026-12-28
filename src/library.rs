@@ -13,6 +13,7 @@ const FILES: &[(&str, &str)] = &[
     ("fs", include_str!("std/fs.rs")),
     ("hash", include_str!("std/hash.rs")),
     ("future", include_str!("std/future.rs")),
+    ("hint", include_str!("std/hint.rs")),
     ("io", include_str!("std/io.rs")),
     ("mem", include_str!("std/mem.rs")),
     ("net", include_str!("std/net.rs")),
@@ -59,6 +60,7 @@ pub fn makers(name: &str) -> &[&str] {
         "std::DropGuard" => &["std::DropGuard"],
         "std::BufWriter" => &["std::BufWriter", "std::LineWriter"],
         "std::ChildStdin" | "std::ChildStdout" | "std::ChildStderr" => &["std::Command"],
+        "std::StdoutLock" | "std::StderrLock" => &["held stream"],
         _ => &["drop"],
     }
 }

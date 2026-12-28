@@ -3099,7 +3099,11 @@ impl Cx {
         let u = self.infer(b);
         let s = strip(&self.shallow(&t));
         let ids = self.operator(&s, op_method(op));
-        if !ids.is_empty() {
+        // Numbers know what to do with numbers; an impl is for the rest.
+        let other = strip(&self.shallow(&u));
+        let number = |t: &Ty| is_int(&con_name(t)) || is_float(&con_name(t));
+        let plain = number(&s) && (number(&other) || matches!(&other, Ty::Var(_)));
+        if !ids.is_empty() && !plain {
             let id = self.pick(&s, &ids, &vec![u.clone()]);
             let i = self.inst(id, Some(s), &Vec::new());
             self.unify(&i.params[0], &u);

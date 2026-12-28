@@ -1457,6 +1457,10 @@ impl Parser {
         self.primary()
     }
 
+    fn pat_ends(&self) -> bool {
+        ["=>", ")", "]", "}", ",", "if", "|", "=", ":"].iter().any(|s| self.is(s))
+    }
+
     pub fn pat_one(&mut self) -> Pat {
         let line = self.line();
         if self.is("&&") {
@@ -1508,7 +1512,7 @@ impl Parser {
             let incl = self.is("..=") || self.is("...");
             if incl || self.is("..") {
                 self.pos += 1;
-                let open = self.is("=>") || self.is(")") || self.is(",") || self.is("if") || self.is("|");
+                let open = self.pat_ends();
                 let hi = if open { None } else { Some(boxed(self.pat_literal())) };
                 return self.mkpat(line, PatKind::Range(Some(boxed(lo)), hi, incl));
             }
@@ -1580,7 +1584,7 @@ impl Parser {
                 self.pos += 1;
                 let path = self.path_of(segs, name);
                 let lo = self.mk(line, ExprKind::Path(path));
-                let open = self.is("=>") || self.is(")") || self.is(",") || self.is("if") || self.is("|") || self.is("]");
+                let open = self.pat_ends();
                 let hi = if open { None } else { Some(boxed(self.pat_literal())) };
                 return self.mkpat(line, PatKind::Range(Some(boxed(lo)), hi, incl));
             }
