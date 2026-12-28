@@ -99,11 +99,16 @@ pub fn mentions(toks: &Vec<Tok>, wanted: &mut Vec<usize>) {
         if toks[i].text == "use" {
             in_use = true;
         }
-        if !in_use && !(i + 1 < toks.len() && toks[i + 1].text == "::") {
+        let answers_range = toks[i].text == "subslice_range" || toks[i].text == "substr_range";
+        if !in_use && !answers_range && !(i + 1 < toks.len() && toks[i + 1].text == "::") {
             continue;
         }
         // `hash_map::RandomState` lives in `hash` too.
-        let name = if ["RandomState", "DefaultHasher"].contains(&toks[i].text.as_str()) { "hash" } else { &toks[i].text };
+        let name = match toks[i].text.as_str() {
+            "RandomState" | "DefaultHasher" => "hash",
+            "subslice_range" | "substr_range" => "range",
+            other => other,
+        };
         if let Some(k) = FILES.iter().position(|f| f.0 == name) {
             if !wanted.contains(&k) {
                 wanted.push(k);

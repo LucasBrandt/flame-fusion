@@ -1,4 +1,4 @@
-# 3252 of 3270 pass, 12 rejected, 6 wrong
+# 3255 of 3270 pass, 9 rejected, 6 wrong
 alloc/src/boxed/convert.rs:205 wrong: exit 101: thread 'main' panicked: | assertion `left == right` failed | left: [104, 101, 108, 108, 111] | right: "hello"
 alloc/src/collections/vec_deque/mod.rs:4089 wrong: exit 101: thread 'main' panicked: | assertion `left == right` failed | left: 0x600000010000 | right: 0x600000010410
 core/src/alloc/mod.rs:62 reject: error: Ruby allocates everything its own way, so an allocator of your own would never be asked
@@ -7,9 +7,6 @@ core/src/any.rs:672 reject: error: Verneuil does not keep the lifetimes that tel
 core/src/ffi/va_list.rs:187 reject: error: expected identifier, found `...`
 core/src/mem/mod.rs:1683 reject: error: the size of `dyn Debug` depends on internals of rustc that Verneuil does not model
 core/src/primitive_docs.rs:212 reject: error: cannot implement a trait for `!`: it has no values, and Ruby has no class for that
-core/src/slice/mod.rs:5316 reject: error: no method `subslice_range` on `&Array<i32, 6>`, or Verneuil has not learned it yet
-core/src/slice/mod.rs:5331 reject: error: no method `subslice_range` on `&[Array<u8, 4>]`, or Verneuil has not learned it yet
-core/src/str/mod.rs:3247 reject: error: no method `substr_range` on `&str`, or Verneuil has not learned it yet
 std/src/alloc.rs:16 reject: error: a global allocator would have to see every allocation, but Ruby makes them its own way
 std/src/alloc.rs:93 reject: error: a global allocator would have to see every allocation, but Ruby makes them its own way
 std/src/alloc.rs:114 reject: error: a global allocator would have to see every allocation, but Ruby makes them its own way

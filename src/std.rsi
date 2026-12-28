@@ -829,6 +829,7 @@ impl<T> Vec<T> {
     fn resize(&mut self, n: usize, x: T);
 }
 
+#[cfg(not(low))]
 impl slice {
     #[rb("[$1]")] fn from_ref<T>(x: &T) -> &[T];
     #[rb("Rust::Slice.new(Rust::Lone.new($1), 0, 1)")] fn from_mut<T>(x: &mut T) -> &mut [T];
@@ -1999,6 +2000,8 @@ impl String {
 impl slice {
     #[rb("$1.slice_of($2, $LV).v")] fn from_raw_parts<'a, T>(p: *mut T, n: usize) -> &'a [T];
     #[rb("$1.slice_of($2, $LV).v")] fn from_raw_parts_mut<'a, T>(p: *mut T, n: usize) -> &'a mut [T];
+    #[rb("$1.slice_of(1, $LV).v")] fn from_ref<'a, T>(x: *mut T) -> &'a [T];
+    #[rb("$1.slice_of(1, $LV).v")] fn from_mut<'a, T>(x: *mut T) -> &'a mut [T];
 }
 
 #[cfg(low)]

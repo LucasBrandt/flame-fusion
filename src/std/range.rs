@@ -169,3 +169,31 @@ impl<A> DoubleEndedIterator for RangeInclusiveIter<A> {
     fn next_back(&mut self) -> Option<A> { self.0.next_back() }
     fn nth_back(&mut self, n: usize) -> Option<A> { self.0.nth_back(n) }
 }
+
+// Where in this is that? Both have to be parts of the same thing.
+fn part_of(whole: usize, len: usize, part: usize, n: usize, size: usize) -> Option<Range<usize>> {
+    let at = part.wrapping_sub(whole);
+    let start = at / size;
+    let end = start.wrapping_add(n);
+    if at % size == 0 && start <= len && end <= len {
+        Some(Range { start, end })
+    } else {
+        None
+    }
+}
+
+impl<T> [T] {
+    pub fn subslice_range(&self, sub: &[T]) -> Option<Range<usize>> {
+        let size = std::mem::size_of::<T>();
+        if size == 0 {
+            panic!("elements are zero-sized");
+        }
+        part_of(self.as_ptr().addr(), self.len(), sub.as_ptr().addr(), sub.len(), size)
+    }
+}
+
+impl str {
+    pub fn substr_range(&self, sub: &str) -> Option<Range<usize>> {
+        part_of(self.as_ptr().addr(), self.len(), sub.as_ptr().addr(), sub.len(), 1)
+    }
+}
