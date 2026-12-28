@@ -9,6 +9,7 @@
 # This runs build scripts and macros from crates.io, at the versions in each Cargo.lock.
 require "fileutils"
 require "open3"
+require_relative "../../tests/slots"
 
 ROOT = File.expand_path("../..", __dir__)
 HOME = File.join(ROOT, "target/programs")
@@ -19,7 +20,7 @@ env = { "VERNEUIL" => hosted ? nil : File.join(ROOT, "target/release/verneuil"),
 system("cargo", "build", "--release", "-q", chdir: ROOT) || exit(1) unless hosted
 clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
 
-bad = names.reject do |name|
+check = lambda do |name|
   dir = File.join(HOME, name)
   FileUtils.mkdir_p(HOME)
   FileUtils.rm_rf(dir)
@@ -38,4 +39,5 @@ bad = names.reject do |name|
   puts (ok.success? ? "#{err}#{got}" : said).lines.first(20).map { |l| "     #{l}" } unless good
   good
 end
+bad = names.reject { |name| Slots.hold { check.(name) } }
 exit bad.empty?
