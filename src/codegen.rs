@@ -42,6 +42,7 @@ struct LoopCtx {
 pub struct Gen {
     pub cx: Cx,
     pub unchecked: bool,
+    borrowed_key: Option<(usize, String, String)>, // an argument that looks like the map's keys, the map, how they look like it
     ahead: Vec<String>,          // what a format string needs done before it
     settled: Vec<(usize, String)>, // format arguments that are in a variable by now
     pub test: bool,
@@ -1858,8 +1859,32 @@ impl Gen {
 
     // A by-value use. Copies are copied; anything that will be dropped is moved for real.
     pub fn val(&mut self, e: &Expr) -> String {
+        if let Some((id, map, borrow)) = self.borrowed_key.clone() {
+            if id == e.id {
+                self.borrowed_key = None;
+                let s = self.val(e);
+                return format!("Rust.stored({}, {}) {{ |k| k.{} }}", map, s, borrow);
+            }
+        }
         let s = self.val_or_junk(e);
         self.unit_value(e, s)
+    }
+
+    // `map["name"]` where the keys are a type of the program's own with `impl Borrow<str>`: neither
+    // their hash nor their order means anything to a Ruby string. The name of `borrow`, if so.
+    fn key_view(&mut self, map: &Ty, key: &Expr) -> Option<String> {
+        let map = strip(&self.cx.full(map));
+        if !["HashMap", "BTreeMap", "HashSet", "BTreeSet"].contains(&con_name(&map).as_str()) {
+            return None;
+        }
+        let k = payload(&map).first().cloned()?;
+        let q = strip(&self.own_ty(key));
+        if !self.cx.is_user(&con_name(&k)) || !self.cx.has_impl(&k, "Borrow") || q == k {
+            return None;
+        }
+        let id = self.cx.select(&k, "Borrow", &vec![q], "borrow")?;
+        let c = self.cx.callee_at(id, &k);
+        Some(self.name_ref(&c))
     }
 
     // Calls that return () leave something else behind in Ruby.
@@ -3214,12 +3239,19 @@ impl Gen {
                     }
                     return format!("{}.{}({})", atom(&s), self.name_ref(&c), k);
                 }
+                let of = self.chain_end(e.id);
+                if let Some(borrow) = self.key_view(&of, i) {
+                    let map = if is_word(&s) { s.clone() } else { self.temp() };
+                    let s = if is_word(&s) { s } else { format!("({} = {})", map, s) };
+                    self.borrowed_key = Some((i.id, map, borrow));
+                    let k = self.val(i);
+                    return format!("{}.fetch({})", s, k);
+                }
                 let k = if cuts(&self.ty(i)) { self.slice_range(i) } else { self.rv(i) };
-                let whole = self.chain_end(e.id);
-                let n = con_name(&whole);
+                let n = con_name(&of);
                 if n == "HashMap" || n == "BTreeMap" {
                     let have = self.ty(i);
-                    let k = as_key(&k, &have, &payload(&whole)[0]).unwrap_or(k);
+                    let k = as_key(&k, &have, &payload(&of)[0]).unwrap_or(k);
                     return format!("{}.fetch({})", atom(&s), k);
                 }
                 if n == "str" || n == "String" {
@@ -4852,6 +4884,17 @@ impl Gen {
             self.linked_items(r, item)
         } else {
             r
+        };
+        let looks_up = ["get", "get_mut", "contains_key", "contains", "remove", "remove_entry", "get_key_value", "take"].contains(&name);
+        let view = if looks_up && !args.is_empty() { self.key_view(&recv_ty, &args[0]) } else { None };
+        let r = match view {
+            Some(borrow) => {
+                let map = if is_word(&r) { r.clone() } else { self.temp() };
+                let r = if is_word(&r) { r } else { format!("({} = {})", map, r) };
+                self.borrowed_key = Some((args[0].id, map, borrow));
+                r
+            }
+            None => r,
         };
         let own = if sig.owner == "str" && self.placed.contains("str") && has_str(&out) && !["as_str", "to_str"].contains(&name) {
             // Somebody asks where in a string this one starts.

@@ -2137,6 +2137,13 @@ impl Cx {
         self.is_user_trait(name) && !is_lib(name)
     }
 
+    // One particular method, on a type that is fully known.
+    pub fn callee_at(&mut self, id: usize, t: &Ty) -> Callee {
+        let i = self.inst(id, Some(t.clone()), &Vec::new());
+        self.solve_pending();
+        self.close(&i.callee)
+    }
+
     pub fn is_user_trait(&self, name: &str) -> bool {
         self.traits.contains_key(name) && !self.std_traits.contains(name)
     }

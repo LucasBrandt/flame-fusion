@@ -56,7 +56,8 @@ module Rust
   ARCH = { "arm64" => "aarch64", "aarch64" => "aarch64", "x86_64" => "x86_64", "x64" => "x86_64", "i686" => "x86" }.find { |k, _| RUBY_PLATFORM.include?(k) }&.last || "x86_64"
   FAMILY = OS == "windows" ? "windows" : "unix"
 
-  PANICS = [Panic, ZeroDivisionError, IndexError, FrozenError, SystemStackError].freeze
+  NOT_STORED = Object.new
+  PANICS = [Panic, ZeroDivisionError, IndexError, RangeError, FrozenError, SystemStackError].freeze
 
   # ---- user-defined types ----
 
@@ -2538,7 +2539,7 @@ module Rust
     # Where the key is, or where it would go.
     def spot(k)
       n = @ks.size
-      return n if n == 0 || (@ks[-1] <=> k) < 0
+      return n if n == 0 || NOT_STORED.equal?(k) || (@ks[-1] <=> k) < 0
       @ks.bsearch_index { |x| (x <=> k) >= 0 }
     end
 
@@ -4615,6 +4616,8 @@ module Rust
       when ZeroDivisionError then e.backtrace&.first&.match?(/Integer#%|modulo|remainder/) ? "attempt to calculate the remainder with a divisor of zero" : "attempt to divide by zero"
       when SystemStackError then +"stack overflow"
       when KeyError then +"no entry found for key"
+      # `v[i.wrapping_sub(1)]`. Ruby does not say which index it was, nor how long the array is.
+      when RangeError then e.message.start_with?("bignum too big") ? +"index out of bounds: the index is 2^63 or more" : e.message
       else e.message.sub(/\Aindex (\d+) outside of array bounds: -?\d+\.\.\.(\d+)\z/) { "index out of bounds: the len is #{$2} but the index is #{$1}" }
       end
     end
@@ -4809,6 +4812,9 @@ module Rust
       f.instance_variable_set(:@cleanup, cleanup)
       f
     end
+
+    # The key in the collection that looks like `q` once it is borrowed.
+    def stored(coll, q) = (coll.respond_to?(:keys) ? coll.keys : coll.to_a).find { |k| yield(k) == q } || NOT_STORED
 
     # A method that takes its receiver's cell. What is in the cell may be a reference itself.
     def on(cell)
