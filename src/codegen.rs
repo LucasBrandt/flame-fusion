@@ -1292,7 +1292,9 @@ impl Gen {
                     left.push(self.drop_value(name, &t));
                 }
             }
-            let unused = if left.is_empty() { String::new() } else { format!(", -> {{ {} }}", left.join("; ")) };
+            // Each of them, also if one panics.
+            let left = if self.destructors && left.len() > 1 { format!("Rust.in_spite([{}], &:call)", left.iter().map(|x| format!("-> {{ {} }}", x)).collect::<Vec<_>>().join(", ")) } else { left.join("; ") };
+            let unused = if left.is_empty() { String::new() } else { format!(", -> {{ {} }}", left) };
             text = format!("Rust::Future{}.new(-> {{\n{}\n}}{})", site, indent(&text), unused);
         }
         let prefix = if f.self_kind == SelfKind::Static && !sig.owner.is_empty() { "self." } else { "" };
@@ -6583,7 +6585,7 @@ impl Gen {
                 },
             });
             if drops {
-                owned.push(self.drop_name(&n));
+                owned.push(n.clone());
                 self.eats = self.eats || used_up(&n);
             }
             names.push(n);
@@ -6593,7 +6595,7 @@ impl Gen {
         }
         self.holds = true;
         let how = if self.lends { "lending" } else { "owning" };
-        let body = if owned.is_empty() { code } else { format!("Rust.{}({}) {{ {} }}", how, code, owned.join("; ")) };
+        let body = if owned.is_empty() { code } else { format!("Rust.{}({}) {{ {} }}", how, code, self.drop_names(&owned).join("; ")) };
         if self.placed.contains("closures") {
             // Somebody clones closures. This one can say what a clone would start out with.
             let now: Vec<String> = names.iter().map(|n| self.caught.get(n).unwrap_or(n).clone()).collect();
