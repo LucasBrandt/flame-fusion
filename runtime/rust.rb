@@ -5216,9 +5216,12 @@ module Rust
     def moved(x, _) = x
 
     def call_once(f, *args)
-      f.(*args)
-    ensure
-      drop(f)
+      return f.v.(*args) if f.is_a?(Cellular) # `&mut f`, which stays where it is
+      begin
+        f.(*args)
+      ensure
+        drop(f)
+      end
     end
 
     def forget(_) = nil

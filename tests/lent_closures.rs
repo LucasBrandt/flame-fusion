@@ -1,21 +1,9 @@
-fn both<R>(mut p: impl FnMut(&str) -> Option<u8>, mut d: impl FnMut(&str) -> R, mut f: impl FnMut(u8) -> R) -> impl FnMut(&str) -> R { move |i| p(i).map_or_else(|| d(i), &mut f) }
-fn more() {
-    let mut n = 0;
-    let mut g = both(|s| s.len().try_into().ok().filter(|n| *n > 1), |s| s.len() as i32 * 100, |x| { n += 1; x as i32 + n });
-    println!("{} {} {}", g("abc"), g("a"), g("abcd"));
-    let mut k = 5; let mut h = |x: i32| { k += x; k };
-    let v: Vec<i32> = [1, 2].into_iter().map(&mut h).collect(); println!("{v:?} {}", h(1));
-    let p = &k as *const i32 as usize; println!("{}", p % 4);
-}
-fn ap<F: FnMut(i32) -> i32>(mut f: F) -> i32 { f(1) + f(2) }
-fn dy(f: &mut dyn FnMut(i32) -> i32) -> i32 { f(3) + ap(f) }
-struct M<F: FnMut(i32) -> i32> { f: F }
-impl<F: FnMut(i32) -> i32> M<F> { fn go(&mut self) -> i32 { (self.f)(1) + ap(&mut self.f) } }
-fn main() {
-    more();
-    let mut k = 5; let mut h = |x: i32| { k += x; k };
-    println!("{}", ap(&mut h)); println!("{}", dy(&mut h));
-    let mut m = M { f: &mut h }; println!("{}", m.go()); let mut b: Box<dyn FnMut(i32) -> i32> = Box::new(|x| x * 2);
-    println!("{} {}", ap(&mut b), ap(&mut *b)); println!("{}", ap(b)); println!("{}", M { f: |x| x }.go());
-    println!("{}", std::mem::size_of_val(&k)); let p = &k as *const i32; println!("{}", unsafe { *p });
-}
+// A closure lent to somebody who calls it once.
+trait Pn: Iterator { fn pn<F>(&mut self, f: F) -> Option<Self::Item> where Self: Sized, F: FnOnce(&Self::Item) -> bool; }
+struct Pb<I: Iterator> { t: Option<I::Item>, i: I } impl<I: Iterator> Iterator for Pb<I> { type Item = I::Item; fn next(&mut self) -> Option<I::Item> { self.t.take().or_else(|| self.i.next()) } }
+impl<I: Iterator> Pn for Pb<I> { fn pn<F>(&mut self, accept: F) -> Option<I::Item> where F: FnOnce(&I::Item) -> bool { if let Some(r) = self.next() { if !accept(&r) { self.t = Some(r); return None; } Some(r) } else { None } } }
+impl<'a, I: Pn> Pn for &'a mut I { fn pn<F>(&mut self, f: F) -> Option<Self::Item> where F: FnOnce(&Self::Item) -> bool { (*self).pn(f) } }
+struct Tw<'a, I: Iterator, F> { i: &'a mut I, f: F } impl<'a, I: Pn, F: FnMut(&I::Item) -> bool> Iterator for Tw<'a, I, F> { type Item = I::Item; fn next(&mut self) -> Option<I::Item> { self.i.pn(&mut self.f) } }
+impl<'a, I: Pn, F: FnMut(&I::Item) -> bool> Pn for Tw<'a, I, F> { fn pn<G>(&mut self, g: G) -> Option<I::Item> where G: FnOnce(&I::Item) -> bool { let f = &mut self.f; self.i.pn(|r| f(r) && g(r)) } }
+struct D(u8); impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }
+fn main() { let d = D(1); let mut p = Pb { t: None, i: 0..10 }; let mut n = 0; let v: Vec<i32> = Tw { i: &mut p, f: |x: &i32| { n += d.0 as i32; *x < 3 } }.collect(); println!("{:?} {}", v, n); { let mut o = Tw { i: &mut p, f: |x: &i32| *x < 6 }; let w: Vec<i32> = Tw { i: &mut o, f: |x: &i32| *x != 5 }.collect(); println!("{:?}", w); } println!("{:?}", p.next()); let q = &p.i as *const _; println!("{}", std::ptr::eq(q, &p.i)); }
