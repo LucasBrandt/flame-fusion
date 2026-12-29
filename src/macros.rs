@@ -280,6 +280,7 @@ impl Parser {
                 let inner = pat[i + 2..close - 1].to_vec();
                 let (sep, op, next) = repeat_tail(pat, close);
                 let mut rounds: Vec<Vars> = Vec::new();
+                let mut starts = Vec::new();
                 loop {
                     let mut start = at;
                     if !rounds.is_empty() {
@@ -298,6 +299,7 @@ impl Parser {
                     }
                     match self.match_seq(&inner, start) {
                         Some(m) if m.end > start => {
+                            starts.push(at);
                             at = m.end;
                             rounds.push(m.vars);
                         }
@@ -306,6 +308,17 @@ impl Parser {
                 }
                 if op == "+" && rounds.is_empty() {
                     return None;
+                }
+                // `$(a)? a` leaves the only `a` to what comes after.
+                if next < pat.len() && !is(&pat[next], "$") {
+                    let goes_on = |k: usize| self.toks[k].text == pat[next].text && self.toks[k].kind == pat[next].kind;
+                    let least = (op == "+") as usize;
+                    if !goes_on(at) {
+                        if let Some(k) = (least..starts.len()).rev().find(|k| goes_on(starts[*k])) {
+                            at = starts[k];
+                            rounds.truncate(k);
+                        }
+                    }
                 }
                 let rounds = Rc::new(rounds);
                 for n in names_in(&inner) {
