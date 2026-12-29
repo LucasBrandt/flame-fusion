@@ -108,8 +108,8 @@ How far that aim is met, on 29 December 2026, with rustc 1.101.0, on macOS on AR
 | | same as rustc | refused | wrong |
 |---|---|---|---|
 | Examples in the documentation of `std` | 3263 of 3272 | 9 | 0 |
-| rustc's own `tests/ui`, those that run | 2943 of 3044 | 66 | 35 |
-| Tests of `core`, `alloc` and `std` | 3158 of 3259 | 40 | 61 |
+| rustc's own `tests/ui`, those that run | 2945 of 3044 | 64 | 35 |
+| Tests of `core`, `alloc` and `std` | 3220 of 3259 | 24 | 15 |
 
 "Refused" means that Verneuil said it cannot do this, mostly at compile time, a few times when the program got
 there. "Wrong" is everything else that differed, from another line in a backtrace to a crash to a wrong answer. Each failure is
