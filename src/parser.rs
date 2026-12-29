@@ -649,6 +649,18 @@ impl Parser {
             self.pos = it.end;
             return;
         }
+        // `mac! { .. }` ends where its braces do, and what comes next is a statement of its own.
+        let mut bang = self.pos;
+        while self.toks[bang].kind == T::Ident && self.toks[bang + 1].text == "::" || self.toks[bang].text == "::" {
+            bang += 1;
+        }
+        if self.toks[bang].kind == T::Ident && self.toks[bang + 1].text == "!" && self.toks[bang + 2].text == "{" {
+            let end = group_end(&self.toks, bang + 2);
+            if ![".", "?"].contains(&self.toks[end].text.as_str()) {
+                self.pos = end;
+                return;
+            }
+        }
         let blocky = ["{", "if", "match", "loop", "while", "for", "unsafe"].contains(&self.toks[self.pos].text.as_str()) || self.kind() == T::Life;
         let mut blocks = 0; // how many are still to come: `if match x { .. } && y { .. }` has two
         while !self.is("}") {
