@@ -1,0 +1,112 @@
+#!/usr/bin/env ruby
+# Does the compiler still write the same Ruby as at some commit, byte for byte? For changes that are only to its own code.
+#
+#   dev/same                 against where this branch left main
+#   dev/same COMMIT          against another one
+#   dev/same COMMIT FILES    besides, these programs: any will do, and what does not compile has to say the same
+#
+# Compiles all of tests/, as it is, with --low and with --test, each with the whole runtime as well; the compiler; the programs of
+# dev/programs whose crates are on this machine, and the macros they need. Prints where the first few differ; both versions of
+# those are in target/same. What the other compiler wrote is remembered there as hashes, one file a commit.
+#
+# Whatever changes in runtime/ shows in every program: --bare leaves the runtime out of the comparison.
+require "digest"
+require "fileutils"
+require_relative "../tests/limit"
+require_relative "../tests/slots"
+
+ROOT = File.expand_path("..", __dir__)
+Dir.chdir(ROOT)
+BARE = ARGV.delete("--bare")
+SAME = File.join(ROOT, "target/same")
+MAIN = File.dirname(File.expand_path(`git rev-parse --git-common-dir`.strip))
+COMMIT = `git rev-parse --short=10 #{ARGV.shift || "$(git merge-base HEAD main)"}`.strip
+abort "no such commit" if COMMIT.empty?
+OLD = File.join(SAME, COMMIT)
+FileUtils.mkdir_p(OLD)
+
+def must(*cmd, env: {})
+  out, status = Limit.both(*cmd, env:, seconds: 600)
+  abort "#{cmd.join(" ")}:\n#{out.lines.last(20).join}" unless status.success?
+end
+
+QUICK = { "CARGO_PROFILE_DEV_OPT_LEVEL" => "1", "CARGO_PROFILE_DEV_DEBUG" => "0" }
+unless File.exist?("#{OLD}/verneuil")
+  must("sh", "-c", "git archive #{COMMIT} src runtime Cargo.toml Cargo.lock | tar -x -C #{OLD}")
+  must("cargo", "build", "--manifest-path", "#{OLD}/Cargo.toml", "--target-dir", "#{SAME}/build", env: QUICK)
+  FileUtils.cp("#{SAME}/build/debug/verneuil", "#{OLD}/verneuil")
+end
+must("cargo", "build", "--target-dir", "#{SAME}/new", env: QUICK)
+BEFORE, NOW = "#{OLD}/verneuil", "#{SAME}/new/debug/verneuil"
+
+# What a compiler makes of something: one hash for each file, or what it said instead.
+def made(compiler, args, keep = nil)
+  out = keep || File.join(SAME, "out-#{Thread.current.object_id}")
+  files = [out, "#{out}.full"]
+  FileUtils.rm_f(files)
+  said, status = Limit.both(compiler, *args, *("--bare" if BARE), "-o", out, "--also-full", files[1])
+  File.write(out, said) unless status.success?
+  files.map { |f| File.exist?(f) ? Digest::MD5.file(f).hexdigest : "-" }.join(" ")
+ensure
+  FileUtils.rm_f(files) unless keep
+end
+
+# Plans for the programs with crates: bin/verneuil-cargo makes them, once.
+def plans
+  list = File.join(OLD, "plans")
+  unless File.exist?(list)
+    env = { "VERNEUIL" => BEFORE, "VERNEUIL_HOME" => File.join(MAIN, "target/programs/cache"), "CARGO_BUILD_JOBS" => "2" }
+    Dir["dev/programs/*/Cargo.toml"].map { |toml| File.dirname(toml) }.map do |dir|
+      Thread.new do
+        work = File.join(OLD, "programs", File.basename(dir))
+        FileUtils.mkdir_p(File.dirname(work))
+        FileUtils.cp_r(dir, work) unless File.exist?(work)
+        bins = Dir["#{dir}/src/bin/*.rs"].map { |f| ["--bin", File.basename(f, ".rs")] }
+        (bins.empty? ? [[]] : bins).each do |bin|
+          Slots.hold { Limit.both("ruby", "bin/verneuil-cargo", "build", "--build-code", "--offline", *bin, "-o", File::NULL, work, env:, seconds: 600) }
+        end
+      end
+    end.each(&:join)
+    found = Dir["#{OLD}/programs/*/target/verneuil/**/*.plan"].sort
+    macros = found.flat_map { |f| File.read(f).scan(%r{\S*/macros/\S*\.rb}) }.uniq.map { |f| f.sub(/rb\z/, "plan") }
+    File.write(list, (found + macros.sort).select { |f| File.exist?(f) }.map { |f| "#{f}\n" }.join)
+  end
+  File.readlines(list, chomp: true)
+end
+
+jobs = plans.map { |f| ["--plan", f] } + [["#{OLD}/src/main.rs"]]
+Dir["tests/*.rs"].each { |f| jobs.push([f], ["--low", f], ["--test", f]) }
+jobs.concat(ARGV.map { |f| [f] })
+memory = File.join(OLD, BARE ? "hashes.bare" : "hashes")
+known = File.exist?(memory) ? File.readlines(memory, chomp: true).to_h { |l| l.split("\t") } : {}
+
+todo = Queue.new
+jobs.each { |j| todo << j }
+todo.close
+different = Queue.new
+fresh = Queue.new
+Array.new(Slots::COUNT) do
+  Thread.new do
+    while (args = todo.pop)
+      Slots.hold do
+        # A test may have changed since.
+        key = "#{args.join(" ")} #{Digest::MD5.file(args.last).hexdigest}"
+        before = known[key] || made(BEFORE, args).tap { |x| fresh << "#{key}\t#{x}\n" }
+        different << args if made(NOW, args) != before
+      end
+    end
+  end
+end.each(&:join)
+File.write(memory, Array.new(fresh.size) { fresh.pop }.join, mode: "a")
+
+bad = Array.new(different.size) { different.pop }.sort
+puts "#{jobs.size - bad.size} of #{jobs.size} are the same as at #{COMMIT}"
+bad.first(5).each do |args|
+  a, b = %w[before now].map { |x| File.join(SAME, x) }
+  made(BEFORE, args, a)
+  made(NOW, args, b)
+  changed = [a, "#{a}.full"].zip([b, "#{b}.full"]).find { |x, y| File.exist?(x) && File.exist?(y) && File.binread(x) != File.binread(y) } || [a, b]
+  puts "#{args.join(" ")}:", Limit.both("diff", *changed)[0].b.lines.first(6).map { |l| "  #{l.scrub[0, 200]}" }
+end
+puts bad.drop(5).first(40).map { |args| "also #{args.join(" ")}" }
+exit bad.empty?

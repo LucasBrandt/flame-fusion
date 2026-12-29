@@ -900,7 +900,7 @@ impl Gen {
             }
         }
         // `fn main() -> impl Termination`, and tests like that, are called by nobody else.
-        let starts: Vec<String> = if self.test { tests.into_iter().collect() } else { vec!["main".to_string()] };
+        let starts: Vec<String> = if self.test { user.tests.iter().map(|t| t.name.clone()).collect() } else { vec!["main".to_string()] };
         for id in starts.iter().filter_map(|n| self.cx.fns.get(n).copied()).collect::<Vec<_>>() {
             if !self.cx.sigs[id].generics.is_empty() {
                 let of = vec![self.cx.returned(id)];
@@ -1290,7 +1290,8 @@ impl Gen {
                 families.entry(key).or_insert_with(Vec::new).push(i);
             }
             // Only relatives are compared.
-            for i in families.values().filter(|f| f.len() > 1).flatten() {
+            // (In this order, not the map's: numbers in names go to whoever comes first, see `args_label`.)
+            for i in order.iter().map(|key| &families[key]).filter(|f| f.len() > 1).flatten() {
                 texts[*i] = self.sites.told_apart(&self.resolve(&self.instances[*i].text, *i));
             }
             // Which families of a class have a name already.
@@ -1321,12 +1322,15 @@ impl Gen {
                         continue;
                     }
                 }
-                let mut rooms: HashMap<String, Vec<usize>> = HashMap::new();
+                let mut rooms: Vec<(String, Vec<usize>)> = Vec::new();
                 for i in &family {
                     let room = if user { self.instances[*i].self_args.clone() } else { String::new() };
-                    rooms.entry(room).or_insert_with(Vec::new).push(*i);
+                    match rooms.iter_mut().find(|(r, _)| *r == room) {
+                        Some((_, all)) => all.push(*i),
+                        None => rooms.push((room, vec![*i])),
+                    }
                 }
-                for room in rooms.values() {
+                for (_, room) in &rooms {
                     let mut kinds: Vec<String> = Vec::new();
                     for i in room {
                         if !kinds.contains(&texts[*i]) {
