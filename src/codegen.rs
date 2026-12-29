@@ -7743,7 +7743,7 @@ impl Gen {
                 Some(p) if ["str", "String"].contains(&con_name(&self.ty(p)).as_str()) => {
                     let p = match &p.kind {
                         ExprKind::Ref(_, x) => x,
-                        ExprKind::Method(x, m, _, _) if m == "as_str" => x,
+                        ExprKind::Method(x, m, _, _) if m == "as_str" && ["str", "String"].contains(&con_name(&self.ty(x)).as_str()) => x,
                         _ => p,
                     };
                     if self.repeatable(p) { format!("{}.bytesize", atom(&self.rv(p))) } else { ":unknown".to_string() }

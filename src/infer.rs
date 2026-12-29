@@ -5563,6 +5563,7 @@ impl Cx {
             let id = self.pick(&s, &ids, &vec![u.clone()], e.line);
             let i = self.inst(id, Some(s), &Vec::new());
             self.unify(&i.params[0], &u);
+            self.lent_operand(b, &u, &i.params[0]);
             self.calls.insert(e.id, i.callee);
             return unit();
         }
@@ -5583,6 +5584,14 @@ impl Cx {
             Some(Ty::Con(n, args)) if n == "Vec" || n == "Array" => self.unify(&wanted, &slice_of(args[0].clone())),
             Some(Ty::Con(n, _)) if n == "String" || n == "str" => self.unify(&wanted, &con("str")),
             _ => {}
+        }
+    }
+
+    // `list *= &other` with `impl MulAssign<&[u64]>`: what is lent may only deref to what is asked for.
+    fn lent_operand(&mut self, b: &Expr, have: &Ty, want: &Ty) {
+        let (h, w) = (self.shallow(have), self.shallow(want));
+        if is_borrow(&h) && is_borrow(&w) && self.is_user(&con_name(&h)) && !is_con(&strip(&w), &con_name(&h)) {
+            self.expect.insert(b.id, w);
         }
     }
 
@@ -5806,6 +5815,7 @@ impl Cx {
             }
             let i = self.inst(id, Some(s.clone()), &Vec::new());
             self.unify(&i.params[0], &rb);
+            self.lent_operand(b, &tb, &i.params[0]);
             self.calls.insert(e.id, i.callee);
             return i.ret;
         }

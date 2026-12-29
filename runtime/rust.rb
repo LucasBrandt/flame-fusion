@@ -4127,6 +4127,8 @@ module Rust
   class Utf8Error < Struct
     fields :valid_up_to, :error_len
 
+    def description = "description() is deprecated; use Display"
+
     def to_s
       return "incomplete utf-8 byte sequence from index #{@valid_up_to}" if @error_len.none?
       "invalid utf-8 sequence of #{@error_len.unwrap} bytes from index #{@valid_up_to}"
