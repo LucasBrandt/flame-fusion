@@ -1,0 +1,13 @@
+#![allow(unconditional_panic, arithmetic_overflow, unused_must_use, noop_method_call)]
+use std::panic::{catch_unwind, AssertUnwindSafe};
+macro_rules! p { ($($e:expr),* $(,)?) => { $( let text = stringify!($e).split_whitespace().collect::<String>(); match catch_unwind(AssertUnwindSafe(|| format!("{:?}", &$e))) { Ok(x) => println!("{text} = {x}"), Err(_) => println!("{text} panicked") } )* } }
+use std::rc::Rc; use std::sync::atomic::*; use std::mem::MaybeUninit; use std::collections::*; use std::ptr;
+fn main() {
+ let x = 7; let p = 2usize; let a = 1usize; let v = 3; let list = 4; let i = 5; let f = 6; let k = 1; let s = "abc"; let o = 2i32;
+ let mut arr = [1, 2, 3, 4]; let at = AtomicPtr::new(arr.as_mut_ptr()); at.fetch_ptr_add(p, Ordering::SeqCst); println!("{}", unsafe { *at.load(Ordering::SeqCst) }); at.fetch_ptr_sub(a, Ordering::SeqCst); println!("{}", unsafe { *at.load(Ordering::SeqCst) });
+  let mut b = Box::<i32>::new_uninit(); b.write(x); println!("{}", unsafe { b.assume_init() });
+ let n = AtomicUsize::new(5); p!(n.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |v| Some(v + p)), n.fetch_max(a, Ordering::SeqCst), n.fetch_add(x as usize, Ordering::SeqCst), n.load(Ordering::SeqCst), n.fetch_and(o as usize, Ordering::SeqCst), n.fetch_xor(v as usize, Ordering::SeqCst), n);
+ p!([1, 7, 3].iter().position(|y| *y == x), [1, 2].contains(&x), vec![x; o as usize], [[x; 2]; 2], (0..3).map(|x| x + i).map(|i| i * f).collect::<Vec<_>>(), [3, 1, 2].iter().map(|k| k * x).max_by_key(|a| a % 5), vec![x, v].iter().zip([list, k]).map(|(a, b)| a * b + x).sum::<i32>(), s.chars().map(|s| s as u32 + x as u32).sum::<u32>(), s.split('b').map(|x| x.len() + a).collect::<Vec<_>>(), Some(k).map(|x| x + k).filter(|k| *k == o).or(Some(x)), std::array::from_fn::<i32, 3, _>(|i| i as i32 + x), BTreeMap::from([(k, x)]).entry(k).and_modify(|v| *v += x).or_insert(v), HashMap::from([(k, x)]).into_iter().map(|(x, v)| x + v).collect::<Vec<_>>(), vec![1, 2, 3].iter().fold(x, |v, x| v + x), [x].iter().chain(&[v]).rev().collect::<Vec<_>>(), vec![5, 6, 7].iter().filter(|x| **x != f).count(), { let mut v = vec![1, 2, 3]; v.retain(|x| *x != o); v.resize_with(4, || x); v }, vec![3, 4].binary_search(&list), vec![(1, x), (0, k)].iter().map(|&(a, x)| a + x).collect::<VecDeque<_>>(), Result::<i32, i32>::Err(x).unwrap_or_else(|e| e + x), s.get(a..), s.char_indices().filter(|(i, _)| *i != a).map(|(_, c)| c).collect::<String>(), x.checked_ilog(o), x.pow(o as u32));
+ let mut it = [1, 2, 3, 4].into_iter().peekable(); while let Some(x) = it.next_if(|v| *v < v_(o)) { print!("{x} "); } println!("{:?}", it.collect::<Vec<_>>()); unsafe { let mut z = [1, 2, 3]; ptr::swap(&mut z[0], &mut z[2]); println!("{z:?} {}", ptr::read(&z[a])); }
+}
+fn v_(o: i32) -> i32 { o + 1 }

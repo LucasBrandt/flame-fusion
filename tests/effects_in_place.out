@@ -1,0 +1,64 @@
+<r><n><n><n><n><f><f><r><v><i><a><i><v><v><v><p><w><v>
+<n><sw><n><rp><o>3 Some(1)
+<s><a><s><b><s><i><c><s><r><d><s><e>Qab
+<m><k><q><m><k><q><m><k><v><m><k><m>[4] 2
+<v><x><y><v><v><v><v><v><n><z><v><l><v><lo><hi><fl><v><cp><v><ew><v><d><e><v><d><e><sp>[7, 7, 3, 1, 2, 3] [7, 1]
+<a><a>[2, 3, 0]
+<so><o><o><in><o><gi><o><o><o>Some(100)
+<o><rp>None
+<o><o>true
+<a><b>t("a",7).max(t("b",9)) = 9
+<a><lo><hi>t("a",7).clamp(t("lo",1),t("hi",5)) = 5
+<a><lo><hi>t("a",7.5f64).clamp(t("lo",1.0),t("hi",5.0)) = 5.0
+<a><b>t("a",7i32).pow(t("b",2)) = 49
+<a><b>t("a",200u8).wrapping_add(t("b",100)) = 44
+<a><b>t("a",1u32).rotate_left(t("b",5)) = 32
+<a><b><c>t("a",7.0f64).mul_add(t("b",2.0),t("c",1.0)) = 15.0
+<a><b>t("a",7i32).rem_euclid(t("b",-3)) = 1
+<a><b>t("a",7.0f64).rem_euclid(t("b",-3.0)) = 1.0
+<a><b>t("a",9u32).midpoint(t("b",2)) = 5
+<a><b>t("a",9u32).abs_diff(t("b",12)) = 3
+<a><b>t("a","x,y").split_once(t("b",',')) = Some(("x", "y"))
+<a><b><c>t("a","xyx").replace(t("b",'x'),t("c","zz")) = "zzyzz"
+<a><b><c><d>t("a","xyx").replacen(t("b",'x'),t("c","zz"),t("d",1)) = "zzyx"
+<a><b>t("a","abc").get(t("b",1)..) = Some("bc")
+<a><b>t("a",'a').max(t("b",'b')) = 'b'
+<a><b>t("a",'q').to_digit(t("b",36)) = Some(26)
+<a><b>t("a","a").cmp(t("b","b")) = Less
+<a><b>t("a",vec![1])==t("b",vec![1]) = true
+<a><b>t("a",5)asf64/t("b",2)asf64 = 2.5
+<a><b>t("a",1)..t("b",3) = 1..3
+<a><b>t("a",[1,2,3])[t("b",1)] = 2
+<a><b>(t("a",1),t("b",2)) = (1, 2)
+<a>[t("a",1);2] = [1, 1]
+<a><b><c>t("a",true)&&t("b",false)||t("c",true) = true
+<a><b>t("a",Some(2)).zip(t("b",Some(3))) = Some((2, 3))
+<a><b>t("a",5u8).checked_ilog(t("b",2)) = Some(2)
+<a><b>i32::from_str_radix(t("a","z"),t("b",36)) = Ok(35)
+<a><b>f64::hypot(t("a",3.0),t("b",4.0)) = 5.0
+<a><b>t("a",3.0f64).copysign(t("b",-1.0)) = -3.0
+<a><b>t("a",10u8).saturating_sub(t("b",20)) = 0
+<a><b>t("a",10i8).overflowing_mul(t("b",20)) = (-56, true)
+<a><b>u8::max(t("a",1),t("b",2)) = 2
+<a><b>t("a",1u64).checked_shl(t("b",70)) = None
+<a><b>t("a",9u32).div_ceil(t("b",2)) = 5
+<a><b>t("a",9u32).next_multiple_of(t("b",4)) = 12
+<a>t("a",9u8).is_ascii_whitespace() = true
+<a>t("a",9u8).is_power_of_two() = false
+<a>t("a",b'a').is_ascii_alphanumeric() = true
+<a><b>t("a",b'a').eq_ignore_ascii_case(&t("b",b'A')) = true
+<a><b>t("a",'a').eq_ignore_ascii_case(&t("b",'A')) = true
+<a>t("a",5.5f64).fract() = 0.5
+<a>t("a",0.5f64).to_degrees() = 28.64788975654116
+<a><b>t("a",2.0f64).log(t("b",4.0)) = 0.5
+<a>t("a",-5i32).unsigned_abs() = 5
+<a>t("a",6u8).leading_ones() = 0
+<a><b>t("a",1..5).contains(&t("b",3)) = true
+<a>t("a",vec![3,1]).iter().min() = Some(1)
+<a><b>std::cmp::min(t("a",3),t("b",1)) = 1
+<a><b>t("a","ab").chars().nth(t("b",1)) = Some('b')
+<a>String::from_utf8_lossy(&t("a",vec![97])) = "a"
+<a><b>format!("{:>1$}",t("a",1),t("b",5)) = "    1"
+<a><b>std::iter::repeat(t("a",1)).take(t("b",2)).count() = 2
+<a><b>t("a",Ok::<i32,i32>(3)).map_or(t("b",1),|x|x) = 3
+<a><b><c><d><e><f>t("a",vec![1,2,3]).iter().skip(t("b",1)).step_by(t("c",1)).take(t("d",5)).copied().chain(t("e",vec![4])).zip(t("f",0..)).collect::<Vec<_>>() = [(2, 0), (3, 1), (4, 2)]

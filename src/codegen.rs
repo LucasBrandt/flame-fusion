@@ -5702,14 +5702,14 @@ impl Gen {
         }
         let mut texts = vec![recv.to_string()];
         texts.extend(args.iter().cloned());
-        let loose: Vec<usize> = (0..texts.len()).filter(|i| !self.is_steady(&texts[*i]) || how == Order::Inside && *i > 0 && !is_digits(&texts[*i]) && !texts[*i].starts_with("tmp_")).collect();
+        let used = |i: usize| sig.rb.contains(&format!("${}", i)) || sig.rb.contains(&format!("%{}", i));
+        let loose: Vec<usize> = (0..texts.len()).filter(|i| !self.is_steady(&texts[*i]) || how == Order::Inside && *i > 0 && used(*i) && !is_digits(&texts[*i]) && !texts[*i].starts_with("tmp_")).collect();
         if loose.is_empty() || how == Order::Swapped && loose.len() == 1 {
             return None;
         }
         let mut before = String::new();
         for i in loose {
-            let used = sig.rb.contains(&format!("${}", i)) || sig.rb.contains(&format!("%{}", i));
-            if !used {
+            if !used(i) {
                 before.push_str(&format!("{}; ", texts[i]));
                 texts[i] = "nil".to_string();
                 continue;
@@ -8094,11 +8094,11 @@ fn template_order(sig: &Sig) -> Order {
     let first = if sig.self_kind == SelfKind::Static { 1 } else { 0 };
     let last = sig.params.iter().filter(|t| !is_fn(t)).count();
     let once = (first..last + 1).all(|k| seen.iter().filter(|x| **x == k).count() == 1);
-    if !once || rb.contains("? %") {
-        return Order::Loose;
-    }
     if rb.contains("{ |") && last > 0 {
         return Order::Inside;
+    }
+    if !once || rb.contains("? %") {
+        return Order::Loose;
     }
     if (1..seen.len()).any(|i| seen[i] < seen[i - 1]) { Order::Swapped } else { Order::Plain }
 }
