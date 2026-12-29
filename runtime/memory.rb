@@ -550,6 +550,8 @@ module Rust
       return type.build(NOTHING, 0) if type.sized? && type.size == 0 && !covering(at, 0)
       cell, t, off, exact = find(at, type)
       return cell.v.memory.load(off, type, live) if t.is_a?(RawType) && !exact
+      # `&mut *(words as *mut [u32; 4] as *mut [u8; 16])` stays a window on those words.
+      return Slice.new(Ptr.new(self, at, type.item), 0, type.count) if live && !exact && cell && type.is_a?(ArrayType) && type.item.plain? && !type.item.in_place? && !@slots[0]&.first.is_a?(Buffer)
       return t.same?(type) ? cell.v : type.from(t.pointer(cell.v)) if exact
       return alias_of(cell, t, off, type) if cell && type.is_a?(RawType)
       return View.new(cell.v, t).then { |view| type.build(view, off) } if cell && !type.in_place?
