@@ -224,8 +224,8 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
   with the whole runtime as well.
 - Scripts that start test programs share a limit on how many run at once, across all checkouts:
   `Slots.hold { }` from `tests/slots.rb`, once per job and never nested. A landing goes first: it takes all slots
-  but a few as they come free, and keeps them until it is over. Whoever waits does so in line, because looking is not free:
-  every `open` is seen by whatever watches this machine.
+  but a few as they come free, and keeps them until it is over. Whoever waits does so in line, with
+  the files kept open: forty processes that opened them a hundred times a second to look kept three cores busy.
 - Nothing they start runs forever: `Limit.run` and `Limit.both` in `tests/limit.rb` instead of `Open3`. What takes
   too long fails by name, with a backtrace of each of its threads. Mostly it is not a deadlock but a wrong value
   met while dropping: every `ensure` on the way out starts the next round, and nothing short of SIGKILL ends that.
