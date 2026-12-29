@@ -467,6 +467,7 @@ end
 class Array
   # A clone that panics takes those made before it along.
   def deep_dup
+    return self[0, size] if plain?
     made = []
     map { |x| x.deep_dup.tap { |y| made << y } } # with room for just these
   rescue StandardError

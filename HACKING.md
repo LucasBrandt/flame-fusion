@@ -217,8 +217,10 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
   shows all of the way there.
 - `dev/crates [names]` runs the test suites of the crates in `dev/crates.list` and compares with
   `cargo test`, test by test; `NAME-VERSION.ruby` in `target/crates` has the output, and a name on the command line
-  lists what fails. A test gets 15 seconds (`VERNEUIL_TEST_LIMIT`), a crate two minutes. It is where most real
-  bugs were found: reduce what fails to a program of ten lines, and that goes into `tests/`.
+  lists what fails. A test gets 15 seconds of processor time, a program full of tests 240; what that cuts short is
+  counted apart from what fails. `dev/crates.scores` keeps the last score of each crate, and which tests fail: it is
+  not part of `dev/land`, so commit it with what changed it. This is where most real bugs were found: reduce what
+  fails to a program of ten lines, and that goes into `tests/`.
 - `tests/run` loads the compiler once and forks for each program (`tests/hosted.rb`), which is much quicker than
   starting it each time and does the same; a few programs start it the ordinary way. `--full-too` runs each program
   with the whole runtime as well.

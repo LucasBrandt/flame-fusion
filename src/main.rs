@@ -1,9 +1,11 @@
 // Verneuil: feed it rust, get a ruby.
 mod ast;
+mod bounds;
 mod bridge;
 mod codegen;
 mod consteval;
 mod discards;
+mod copies;
 mod crates;
 mod expand;
 mod facts;
@@ -16,6 +18,7 @@ mod macros;
 mod memory;
 mod modules;
 mod names;
+mod options;
 mod parser;
 mod prelude;
 mod places;

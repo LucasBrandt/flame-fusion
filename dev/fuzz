@@ -4,6 +4,7 @@
   dev/fuzz order 0 300     copies and changes of structs, enums and lists, and in which order they happen
   dev/fuzz drops 0 300     what is dropped when: moves, loops, early returns, panics
   dev/fuzz numbers 0 300   arithmetic and casts of all number types
+  dev/fuzz bounds 0 300    loops and conditions on numbers near the limits of their types, and indexes near the end
 
 Needs rustc and python3, and runs a copy of target/debug/verneuil: `cargo build` first. What differs stays in
 target/fuzz/KIND/SEED.rs. Some seeds are no valid Rust; those only count.
@@ -315,6 +316,73 @@ class Numbers:
     for i in range(40): t=s.r.choice(INT*2+FL+FL+['bool','char']); ls.append(f'    show({i}, std::panic::catch_unwind(|| {{ {s.e(t,3)} }}));')
     return '#![allow(warnings)]\n#[inline(never)] fn b<T>(t: T) -> T { t }\nfn show<T: std::fmt::Debug>(i: i32, r: std::thread::Result<T>) { match r { Ok(v) => println!("{i} {v:?}"), Err(e) => println!("{i} P {}", e.downcast_ref::<&str>().map(|s| s.to_string()).or(e.downcast_ref::<String>().cloned()).unwrap()) } }\nfn main() { std::panic::set_hook(Box::new(|_| {}));'+vs+'\n'+'\n'.join(ls)+'\n}\n'
 
+# --- bounds
+class Bounds:
+  TYPES=['u8','i8','usize','u8','u32','i32','u16','i64','usize']
+  def __init__(s,seed): s.r=random.Random(seed); s.n=0; s.sc=[]; s.d=0
+  def c(s,*a): return s.r.choice(a)
+  def lit(s,t):
+    lo,hi=rng(t); v=s.c(0,1,1,2,3,5,7,8,9,hi,hi-1,hi-2,lo,lo+1,hi//2,hi//2+1,s.r.randint(0,20)); return f'{v}{t}' if v>=0 else f'({v}{t})' if v!=lo else f'{t}::MIN'
+  def small(s,t): return f'{s.c(1,1,1,2,3,8)}'
+  def vars(s,t,mut=False): return [n for f in s.sc for (n,(u,m)) in f.items() if u==t and (m or not mut)]
+  def new(s,t,m): s.n+=1; n=s.c('v','w','i')+str(s.r.randint(0,3) if s.r.random()<.4 else s.n+3); s.sc[-1][n]=(t,m); return n
+  def var(s,t):
+    v=s.vars(t); return s.r.choice(v) if v else s.lit(t)
+  def e(s,t,d=2):
+    k=s.r.randrange(17)
+    if d<=0 or k<5: return s.var(t) if s.r.random()<.8 else s.lit(t)
+    if k<9: return f'({s.e(t,d-1)} {s.c("+","-","+","-","*")} {s.small(t) if s.r.random()<.7 else s.e(t,d-1)})'
+    if k==9: return f'({s.e(t,d-1)} {s.c("/","%","&","%","&")} {s.small(t)})'
+    if k==10: return f'({s.e(t,d-1)} {s.c("/","%","&","|","^")} {s.e(t,d-1)})'
+    if k==11: return f'({s.e(t,d-1)} {s.c("<<",">>")} {s.c(1,2,4,7)})'
+    if k==12: u=s.r.choice(s.TYPES); return f'({s.e(u,d-1)} as {t})'
+    if k==13: return f'{s.e(t,d-1)}.{s.c("min","max","wrapping_add","wrapping_sub","wrapping_mul")}({s.e(t,d-1)})'
+    if k==14: return f'({s.place(d-1)} as {t})'
+    if k==15 and t=='usize': return s.c('list.len()','n','vec.len()')
+    if k==16: m=s.vars(t,True); return f'{{ {s.r.choice(m)} {s.c("=","+=","-=")} {s.e(t,0)}; {s.e(t,0)} }}' if m else s.lit(t)
+    return s.var(t)
+  def place(s,d): return s.c(f'list[{s.e("usize",d)}]',f'vec[{s.e("usize",d)}]',f'arr[{s.e("usize",d)}]',f'arr[({s.e(s.c("u8","u32","usize"),d)} {s.c("% 8","& 7","& 15","% 9")}) as usize]')
+  def cmp(s):
+    t=s.r.choice(s.TYPES); a=s.var(t); r=s.r.random()
+    if r<.25: a=f'{a} + {s.small(t)}'
+    elif r<.3: a=s.e(t,1)
+    b=s.e(t,1) if s.r.random()<.6 else s.lit(t)
+    if t=='usize' and s.r.random()<.4: b=s.c('list.len()','n','vec.len()')
+    return f'{a} {s.c("<","<","<=",">",">=","!=","==")} {b}' if s.r.random()<.8 else f'{b} {s.c("<","<=",">",">=","!=")} {a}'
+  def cond(s): return ' && '.join(s.cmp() for _ in range(s.c(1,1,1,2,3))) if s.r.random()<.9 else f'{s.cmp()} || {s.cmp()}'
+  def block(s,d): s.sc.append({}); b=' '.join(s.st(d) for _ in range(s.r.randint(1,4))); s.sc.pop(); return '{ '+b+' }'
+  def st(s,d):
+    k=s.r.randrange(24); t=s.r.choice(s.TYPES)
+    if k<3: x=s.e(t); m=s.r.random()<.6; return f'let {"mut " if m else ""}{s.new(t,m)} = {x};'
+    if k<8: m=s.vars(t,True); return f'{s.r.choice(m)} {s.c("+=","-=","=","+=","-=","*=")} {s.small(t) if s.r.random()<.7 else s.e(t)};' if m else f'o({s.e(t)});'
+    if k<11 or d<=0: return f'o({s.e(t)});'
+    if k==11: return f'o({s.place(1)});'
+    if k==12: return f'{s.place(1)} = {s.e("u8",1)};'.replace('list[','arr2[').replace('vec[','arr2[')
+    if k==13: m=s.vars('u8',True); return f'bump(&mut {s.r.choice(m)});' if m else ''
+    if k==14: m=s.vars(t,True); v=s.r.choice(m) if m else None; return f'{{ let mut f = || {{ {v} {s.c("+=","-=")} 1; }}; f(); {s.c("f();","")} }}' if m else ''
+    if k==15: a,b=s.vars(t,True),s.vars(t,True); a=a and s.r.choice(a); b=b and s.r.choice(b); return f'({a}, {b}) = ({s.e(t)}, {s.e(t)});' if a and a!=b else ''
+    if k<19: return f'if {s.cond()} {s.block(d-1)}'+(f' else {s.block(d-1)}' if s.r.random()<.4 else '')
+    if k==19: return f'if {s.cond()} {{ {s.c("return;","return;","o(1);")} }}'
+    if k==20: c=s.cond(); s.d+=1; s.sc.append({}); b=' '.join(s.st(d-1) for _ in range(s.r.randint(1,4))); s.sc.pop(); s.d-=1; m=s.vars(t,True); step=f'{s.r.choice(m)} += 1;' if m else ''; return f'while {c} {{ if tick() {{ break; }} {b} {step} }}'
+    if k<23:
+      hi=s.c('list.len()','n','vec.len()',s.lit('usize')+' % 12','(arr[1] % 12) as usize'); lo=s.c('0','1',s.e('usize',0)+' % 5'); s.sc.append({}); v=s.new('usize',False); s.sc[-1][v]=('usize',False)
+      b=' '.join(s.st(d-1) for _ in range(s.r.randint(1,3))); s.sc.pop(); r=f'{lo}..{s.c("","","=")}{hi}'; return f'for {v} in {s.c(r,f"({r}).rev()")} {{ if tick() {{ break; }} o({s.c("list","vec","arr2")}[{v}]); {b} }}'
+    return f'loop {{ if tick() || {s.cond()} {{ break; }} {s.block(d-1)} }}'
+  def fn(s,i):
+    s.sc=[{'a':(s.c('u8','usize'),True),'b':('u8',False)}]; ta=s.sc[0]['a'][0]; b=' '.join(s.st(3) for _ in range(9))
+    return f'fn f{i}(mut a: {ta}, b: u8, list: &[u8], vec: &Vec<u8>, arr2: &mut [u8]) {{ let n = list.len(); let mut arr = [1u8, 200, 3, 255, 0, 9, 8, 7]; {b} }}', ta
+  def prog(s):
+    fs=[s.fn(i) for i in range(12)]; calls=[]
+    for i,(_,t) in enumerate(fs):
+      for a,b in (('0','255'),('1','0'),(f'{t}::MAX','1'),(f'{t}::MAX - 1','7'),('4','3')): calls.append(f'  print!("\\n{i}: "); FUEL.store(40, Relaxed); if catch_unwind(|| f{i}({a}, {b}, &[5, 0, 255, 1, 7], &vec![9, 8, 254], &mut [0, 255, 1, 2, 3])).is_err() {{ print!("BOOM"); }}')
+    return """#![allow(warnings)]
+use std::{panic::*, sync::atomic::{AtomicU32, Ordering::Relaxed}};
+static FUEL: AtomicU32 = AtomicU32::new(0);
+fn tick() -> bool { FUEL.fetch_update(Relaxed, Relaxed, |n| n.checked_sub(1)).is_err() }
+fn o<T: std::fmt::Debug>(x: T) { print!("{x:?} "); }
+fn bump(x: &mut u8) { *x = x.wrapping_add(200); }
+"""+'\n'.join(f for f,_ in fs)+'\nfn main() {\n  set_hook(Box::new(|i| print!("{}:{} ", i.location().unwrap().line(), i.location().unwrap().column())));\n'+'\n'.join(calls)+'\n  println!(); }\n'
+
 # One of the slots that all scripts that run tests share: tests/slots.rb.
 @contextmanager
 def slot():
@@ -344,7 +412,7 @@ def run(command, seconds):
         return -99, b"", "timeout"
 
 
-KINDS = {"order": Order, "drops": Drops, "numbers": Numbers}
+KINDS = {"order": Order, "drops": Drops, "numbers": Numbers, "bounds": Bounds}
 ALLOW = [x for lint in ("arithmetic_overflow", "unconditional_panic", "overflowing_literals") for x in ("-A", lint)]
 
 

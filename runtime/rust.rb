@@ -155,9 +155,14 @@ module Rust
     small = lo.zero? ? "self >= 0 && self <= #{(1 << 62) - 1}" : "self <= #{(1 << 62) - 1} && self >= #{-(1 << 62)}"
     small = hi >= 1 << 62 ? "(#{small}) || " : ""
     wrap = lo.zero? ? "self & #{hi}" : "((self + #{-lo}) & #{hi - lo}) - #{-lo}"
+    bits = (hi - lo).bit_length
+    around = "((self << n) & #{hi - lo}) | (self >> (#{bits} - n))"
+    around = "(self & #{hi - lo}).rotl_u#{bits}(n).as_#{name}" unless lo.zero?
     ::Integer.class_eval <<~RUBY, __FILE__, __LINE__ + 1
       def #{name} = (#{small}(self <= #{hi} && self >= #{lo})) ? self : raise(Rust::Unsaid, "arithmetic overflow".freeze)
+      def #{name}? = (#{small}(self <= #{hi} && self >= #{lo})) ? self : nil
       def as_#{name} = (#{small}(self <= #{hi} && self >= #{lo})) ? self : #{wrap}
+      def rotl_#{name}(n) = (n &= #{bits - 1}; #{around})
     RUBY
   end
 
@@ -196,10 +201,10 @@ module Rust
       h.finish
     end
 
+    # Whoever is asked first writes down for all of its kind how this is done.
     def <=>(other)
-      return cmp(other).discr if respond_to?(:cmp)
-      return Rust.option_to_i(partial_cmp(other)) if respond_to?(:partial_cmp)
-      order_key <=> other.order_key
+      Fields.order(self.class, respond_to?(:cmp) ? "cmp(other).discr" : (respond_to?(:partial_cmp) ? "Rust.option_to_i(partial_cmp(other))" : nil))
+      self <=> other
     end
 
     # Comparisons with NaN inside are false, not errors.
@@ -245,6 +250,19 @@ module Rust
 
   module Fields
     singleton_class.attr_accessor :kinds
+
+    # Field by field, if the type does not say how. A variant comes before those with a greater number.
+    def self.order(type, how)
+      how ||= "order_key <=> other.order_key" unless [Struct, Enum].include?(type.instance_method(:order_key).owner)
+      return type.class_eval("def <=>(other) = #{how}", __FILE__, __LINE__) if how
+      args = (0...type.field_names.size).map { |i| "a#{i}" }
+      how = args.empty? ? "0" : "other.__against(#{type.field_names.map { |n| "@#{n}" }.join(", ")})"
+      how = "(c = discr <=> other.discr) == 0 ? #{how} : c" if type < Enum
+      against = args.zip(type.field_names).map { |a, n| "#{a} <=> @#{n}" }
+      last = against.pop || "0"
+      type.class_eval("def <=>(other) = #{how}\ndef __against(#{args.join(", ")}) = #{against.map { |c| "(c = #{c}) != 0 ? c : " }.join}#{last}", __FILE__, __LINE__)
+    end
+
     attr_reader :field_names, :positional, :rust_name, :root
 
     # For a type whose Ruby name had to differ from its Rust one.
@@ -385,6 +403,8 @@ module Rust
     Less = unit(:Less, -1)
     Equal = unit(:Equal, 0)
     Greater = unit(:Greater, 1)
+    # Every comparison in a sort asks for this.
+    { Less => "-1", Equal => "0", Greater => "1" }.each { |o, n| o.class.class_eval("def discr = #{n}", __FILE__, __LINE__) }
     %i[Relaxed Release Acquire AcqRel SeqCst].each.with_index(10) { |n, i| const_set(n, unit(n, i)) }
     def self.fence(o, line = 4822) = o.equal?(Relaxed) ? Rust.panic_in("core/src/sync/atomic.rs:#{line}:24", "there is no such thing as a relaxed fence") : nil
     def self.of(n) = n < 0 ? Less : (n > 0 ? Greater : Equal)
@@ -1275,6 +1295,7 @@ module Rust
     end
 
     def next = DONE.equal?(x = pull) ? None : Some[x]
+    def next_or_nil = DONE.equal?(x = pull) ? nil : x # where nobody needs an Option: see src/options.rs
     def next_back = DONE.equal?(x = pull_back) ? None : Some[x]
     def nth(n) = DONE.equal?(x = nth_item(n)) ? None : Some[x]
     def nth_back(n) = DONE.equal?(x = nth_back_item(n)) ? None : Some[x]
@@ -2761,6 +2782,7 @@ module Rust
     def initialize(it, mine) = (@it, @mine, @peeked = it, mine, nil)
     def look = (@peeked ||= [@it.pull])[0]
     def peek = DONE.equal?(x = look) ? None : Some[x]
+    def peek_or_nil = DONE.equal?(x = look) ? nil : x
     alias peek_mut peek
     def peek_mut_ref = peek.map { IndexRef.new(@peeked, 0) }
     def held = @peeked && !DONE.equal?(@peeked[0]) ? 1 : 0
@@ -5224,6 +5246,7 @@ module Rust
       [$stdout, $stderr].each { |io| io.reopen(File::NULL, "w") if deaf?(io) }
       $stdout.sync = true # a line is out as soon as it is printed, whoever is waiting for it
       %w[HUP INT QUIT ALRM TERM USR1 USR2].each { |s| end_by(s) }
+      quicken
       TracePoint.new(:raise) { |t| panic_starts(t.raised_exception, t) }.enable(target_thread: nil)
       return ::Thread.new { run_main(&main) }.join if deep
       run_main(&main)
@@ -5245,6 +5268,14 @@ module Rust
     def end_by(signal)
       before = Signal.trap(signal, "SYSTEM_DEFAULT")
       Signal.trap(signal, before) unless before == "DEFAULT" || before.nil?
+    end
+
+    # Many a Ruby can turn itself into machine code, which halves the time of whatever takes long. Not for what is only
+    # called now and then: that would take a short program longer than it saves.
+    def quicken
+      jit = defined?(::RubyVM::YJIT) ? ::RubyVM::YJIT : return
+      return if jit.enabled?
+      jit.method(:enable).parameters.include?([:key, :call_threshold]) ? jit.enable(call_threshold: 300) : jit.enable
     end
 
     def run_main
@@ -6688,15 +6719,6 @@ class Integer
   def count_ones(type) = (self & Rust::INT_MASKS[type]).to_s(2).count("1")
   def leading_zeros(type) = Rust::INT_BITS[type] - (self & Rust::INT_MASKS[type]).bit_length
   def trailing_zeros(type) = self == 0 ? Rust::INT_BITS[type] : (self & -self).bit_length - 1
-
-  # Random numbers and hashes are made of little else.
-  def rotate_left(n, type)
-    bits, mask = Rust::INT_BITS[type], Rust::INT_MASKS[type]
-    x = self & mask
-    n %= bits
-    x = ((x << n) & mask) | (x >> (bits - n))
-    x > Rust::INT_RANGES[type].end ? x - mask - 1 : x
-  end
 end
 
 class Float
@@ -6873,8 +6895,10 @@ end
 
 class Array
   include Comparable
-  def deep_dup = map(&:deep_dup)
-  def bit_dup = map(&:bit_dup)
+  def deep_dup = plain? ? self[0, size] : map(&:deep_dup)
+  def bit_dup = plain? ? self[0, size] : map(&:bit_dup)
+  # Nothing but numbers or characters: what is in a list is all of one kind.
+  def plain? = (x = self[0]).is_a?(::Integer) || x.is_a?(::Float) || x.is_a?(::Symbol)
   # For methods that only rearrange things; runtime/growth.rb tells the two apart.
   def refill(items) = replace(items)
   def iter = Rust::Iter.of(self)
@@ -6884,6 +6908,7 @@ class Array
   def at_unchecked(i) = self[i]
   def at_unchecked_ref(i) = ref_at(i)
   def get(i) = i < size ? Some[self[i]] : None
+  def at_or_nil(i) = i < size ? self[i] : nil
   alias get_mut get
   def get_mut_ref(i) = i < size ? Some[ref_at(i)] : None
   def first_opt = empty? ? None : Some[self[0]]
@@ -7266,6 +7291,16 @@ module Rust
     def swap_with_slice(o) = (mine = to_a.dup; replace(o.to_a.dup); o.replace(mine))
     def get_slice(range, writable) = to_a.get_slice(range, false).map { |x| writable ? slice_mut(range) : x }
     def swap(i, j) = (oob!(i) if i >= @size; oob!(j) if j >= @size; @base.swap(@at + i, @at + j))
+    def copy_from_slice(other)
+      return replace(to_a.tap { |a| a.copy_from_slice(other) }) && nil unless other.size == @size && @base.instance_of?(::Array)
+      @base[@at, @size] = other.to_a
+      nil
+    end
+    def empty? = @size == 0
+    def get(i) = i < @size ? Some[@base[@at + i]] : None
+    def at_or_nil(i) = i < @size ? @base[@at + i] : nil
+    def first_opt = get(0)
+    def last_opt = @size == 0 ? None : get(@size - 1)
     def dup = to_a.dup
     def deep_dup = to_a.deep_dup
     def ==(other) = to_a == other.to_a
@@ -7276,7 +7311,7 @@ module Rust
     def each(&) = to_a.each(&)
 
     # In-place algorithms run on a copy, which is then written back.
-    %i[stable_sort! stable_sort_by! stable_sort_by_key! reverse! fill_with fill_by rotate_by! copy_from_slice copy_within].each do |m|
+    %i[stable_sort! stable_sort_by! stable_sort_by_key! reverse! fill_with fill_by rotate_by! copy_within].each do |m|
       define_method(m) { |*args, &f| replace(to_a.tap { |a| a.public_send(m, *args, &f) }) && nil }
     end
 

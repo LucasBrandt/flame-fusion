@@ -506,8 +506,8 @@ module Rust
 
     # `how` is :stable, :unstable or the index for select_nth. The block orders two items (`by` is
     # :cmp), gives an item's key (:key), or is not needed (nil). With `loud` it does more than that,
-    # and every call counts; without, the shortcut is good if there are no ties, or for a stable sort if
-    # the comparison does not contradict itself.
+    # and every call counts; without, the shortcut is good if there are no ties, but between one number and the
+    # same, or for a stable sort if the comparison does not contradict itself.
     # `place` makes a reference with an address of an item, for whoever asks for one.
     def sort_exactly(how, by, loud, size, copy, frozen, keys = nil, place: nil, &f)
       plainly, f = f, ->(*items) { plainly.(*items.map(&place)) } if place
@@ -523,8 +523,8 @@ module Rust
              end
       items = to_a.dup
       if how == :unstable && !loud
-        by == :cmp ? items.stable_sort_by!(&f) : (by == :key ? items.stable_sort_by_key!(&f) : items.stable_sort!)
-        return refill(items) && nil if items.each_cons(2).all? { |a, b| less.(a, b) && !less.(b, a) }
+        by == :cmp ? items.sort! { |a, b| f.(a, b).discr } : (by == :key ? items.stable_sort_by_key!(&f) : items.stable_sort!)
+        return refill(items) && nil if items.each_cons(2).all? { |a, b| a.equal?(b) ? a.is_a?(::Integer) && !less.(a, a) : less.(a, b) && !less.(b, a) }
         items = to_a.dup
       elsif how == :stable && !loud
         by == :cmp ? items.stable_sort_by!(&f) : (by == :key ? items.stable_sort_by_key!(&f) : items.stable_sort!)

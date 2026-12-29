@@ -269,8 +269,8 @@ impl Int {
     #[rb("($0 < 0)")] fn is_negative(self) -> bool;
     #[rb("($0 - %1).abs")] fn abs_diff(self, o: Self) -> <Self as Num>::Unsigned;
     #[rb("$0.isqrt")] fn isqrt(self) -> Self;
-    #[rb("$0.rotate_left($1, :$S)")] fn rotate_left(self, n: u32) -> Self;
-    #[rb("$0.rotate_left(-%1, :$S)")] fn rotate_right(self, n: u32) -> Self;
+    #[rb("$0.rotl_$S($1)")] fn rotate_left(self, n: u32) -> Self;
+    #[rb("$0.rotl_$S(-%1)")] fn rotate_right(self, n: u32) -> Self;
     #[rb("($0.count_ones(:$S) == 1)")] fn is_power_of_two(self) -> bool;
     #[rb("$0.ascii_sym.ascii_alphabetic?")] fn is_ascii_alphabetic(&self) -> bool;
     #[rb("$0.ascii_sym.ascii_alphanumeric?")] fn is_ascii_alphanumeric(&self) -> bool;

@@ -102,6 +102,15 @@ impl Cx {
         }
     }
 
+    // The same for whoever does not need it.
+    pub fn constant_if_plain(&self, e: &Expr) -> Option<i128> {
+        let mut room = Room { env: &self.env, vars: Vec::new(), fuel: FUEL, known: Vec::new() };
+        match self.value(e, &mut room) {
+            Ok(Val::Int(n, _)) => Some(n),
+            _ => None,
+        }
+    }
+
     // While signatures are read, a constant that cannot be worked out is kept for whoever needs it.
     fn clever(&self, line: usize) -> Option<i128> {
         if !self.reading {

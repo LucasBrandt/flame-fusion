@@ -64,11 +64,20 @@ module Rust
   end
 
   class ScalarType < Type
+    attr_reader :size
+
     def initialize(name, size, code) = (super(name, size, size); @code = code)
     # (nil is what nobody has written yet: `write_bytes` into the middle of an array of u8.)
     def bytes(v) = v.nil? ? Array.new(size, 0) : [v].pack(@code).bytes
     def build(mem, at) = mem.bytes(at, size).pack("C*").unpack1(@code)
-    def from_bytes(some) = (some.is_a?(::String) ? some : some.pack("C*")).unpack1(@code)
+    # From a list of bytes or a text, unless it ends too early or something there has not been written yet.
+    def read_from(list, at)
+      return at + @size <= list.bytesize ? list.unpack1(@code, offset: at) : nil if list.is_a?(::String)
+      return if at + @size > list.size
+      list[at, @size].pack("C*").unpack1(@code)
+    rescue ::TypeError
+      nil
+    end
   end
 
   class BigType < Type
@@ -406,8 +415,17 @@ module Rust
     def []=(at, slot)
       n = slot[0].most
       @widest = n if n > (@widest ||= 0)
+      @item = nil
       super
     end
+
+    def delete(at) = (@item = nil; super)
+    def clear = (@item = nil; super)
+
+    # What `Mem#numbers` found, until something changes here.
+    attr_reader :item, :list, :grows
+    def plain(item, list, grows) = (@item, @list, @grows = item, list, grows)
+    def mixed = @item = nil
 
     # Everything that could reach into this range, from the left if there is much. Meanwhile nothing may be
     # added; `changing` if something is.
@@ -468,6 +486,8 @@ module Rust
 
     # Buffers of Vec, String and arrays: as many items as there happen to be.
     def self.buffer(list, item)
+      mem = list.instance_variable_get(:@buffer)
+      return mem if mem && mem.owner.equal?(list) && mem.slots[0]
       of(list, :@buffer) { new(nil, item.align, list) }.tap { |m| m.slots[0] ||= [Buffer.new(item), Cell.new(list)] }
     end
 
@@ -497,6 +517,10 @@ module Rust
         [sub(cell.v, i), @item, rest] if rest + size <= @item.size
       end
     end
+
+    # What pointers have written into a Vec beyond its length.
+    def self.spare(list) = list.instance_variable_get(:@spare)
+    def self.spare!(list) = list.instance_variable_get(:@spare) || list.instance_variable_set(:@spare, {})
 
     # One element, which may lie beyond what the Vec admits to having.
     class Element < IndexRef
@@ -539,11 +563,15 @@ module Rust
     # The list or the text that is all there is to this memory, if its items are just such numbers. This is what
     # loops over bytes by pointer do all day, so it saves looking for what covers what.
     def numbers(type)
-      return if @slots.size != 1 || @over&.any?
+      return @slots.grows && @slots.list.ring? ? nil : @slots.list if type.equal?(@slots.item)
+      return if @slots.size != 1 || !type.instance_of?(ScalarType) || @over&.any?
       t, cell = @slots[0]
       return unless t.is_a?(Buffer) && t.item.equal?(type)
       list = cell.v
-      list if t.is_a?(StringBuffer) || list.instance_of?(::Array) && !(list.respond_to?(:ring?) && list.ring?)
+      return unless t.is_a?(StringBuffer) || list.instance_of?(::Array)
+      grows = list.respond_to?(:ring?)
+      @slots.plain(type, list, grows)
+      list unless grows && list.ring?
     end
 
     # The slot that covers this range entirely.
@@ -646,6 +674,7 @@ module Rust
       drop_over(at, type.size)
       each = root.item.size
       (at / each..(at + type.size - 1) / each).each { |i| root.sub(cell.v, i).v = STALE }
+      @slots.mixed
       (@over ||= {})[at] = [type, Cell.new(x)]
       x
     end
@@ -1006,6 +1035,10 @@ module Rust
     end
 
     def self.items(x, type)
+      if x.is_a?(Slice)
+        base, at, = x.window
+        return new(Mem.buffer(base, type), at * type.size, type) if base.instance_of?(::Array) && !(base.respond_to?(:ring?) && base.ring?)
+      end
       x.is_a?(::String) ? new(Mem.string(x), 0, type) : x.is_a?(Slice) ? of(x, T.slice("", type)).cast(type) : new(Mem.buffer(x, type), 0, type)
     end
 
@@ -1033,15 +1066,16 @@ module Rust
     def unsized? = wide? || @type.tail && @extra.is_a?(Integer)
 
     def v
-      if @type.instance_of?(ScalarType) && @mem
-        n = @type.size
+      if @mem
+        at = @at
         if (list = @mem.numbers(@type))
-          i, off = n == 1 ? @at : @at.divmod(n)
-          x = list.is_a?(::String) ? list.getbyte(i) : list[i] if i >= 0 && (off || 0) == 0
+          n = @type.size
+          at = at % n == 0 ? at / n : -1 if n > 1
+          x = list.is_a?(::Array) ? (at < list.size ? list[at] : Mem.spare(list)&.[](at)) : list.getbyte(at) if at >= 0
           return x if x
-        elsif n > 1 && @at >= 0 && (list = @mem.numbers(T::U8)) # eight bytes at a time, as a usize
-          some = list.is_a?(::String) ? list.byteslice(@at, n) : list[@at, n]
-          return @type.from_bytes(some) if some && (some.is_a?(::String) ? some.bytesize : some.size) == n && !(some.is_a?(::Array) && some.include?(nil))
+        elsif @type.instance_of?(ScalarType) && @type.size > 1 && at >= 0 && (list = @mem.numbers(T::U8)) # eight bytes at a time, as a usize
+          x = @type.read_from(list, at)
+          return x if x
         end
       end
       return slice if wide?
@@ -1053,9 +1087,10 @@ module Rust
     end
 
     def v=(x)
-      if @type.instance_of?(ScalarType) && @mem && (list = @mem.numbers(@type)) && list.is_a?(::Array)
-        i, off = @type.size == 1 ? @at : @at.divmod(@type.size)
-        return list[i] = x if i >= 0 && (off || 0) == 0 && i < list.size
+      if @mem && (list = @mem.numbers(@type)) && list.is_a?(::Array)
+        at, n = @at, @type.size
+        at = at % n == 0 ? at / n : -1 if n > 1
+        return at < list.size ? list[at] = x : Mem.spare!(list)[at] = x if at >= 0
       end
       return slice.replace(x) if wide?
       return if @mem.nil? && @type.size == 0
@@ -1092,6 +1127,7 @@ module Rust
 
     # What Slice needs from whatever it is a window on.
     def [](i) = add(i).v
+
     def []=(i, x)
       add(i).v = x
     end
@@ -1150,7 +1186,8 @@ module Rust
     # Lets the objects on the way learn what they are part of.
     def settle
       lost? && place
-      return if @mem.nil? || !@mem.slots.any? || !@type.sized? || wide?
+      return if @mem.nil? || @mem.numbers(@type) # there is nothing on the way to one of many numbers
+      return if !@mem.slots.any? || !@type.sized? || wide?
       _, _, _, exact = @mem.find(@at, @type)
       @mem.link(@mem.load(@at, @type), [@mem, @at], @type) if exact && @type.in_place?
     end
@@ -1206,7 +1243,7 @@ module Rust
     def to_s = "0x#{addr.to_s(16)}"
 
     # A bitwise copy of what is there.
-    def read = wide? ? v : @type.copy(v)
+    def read = @type.instance_of?(ScalarType) || wide? ? v : @type.copy(v)
     def write(x) = (self.v = x; nil)
     def swap(x, j = (one = true)) = one ? read.tap { self.v = x } : swap_elements(x, j)
     def swap_elements(i, j) = (a, b = self[i], self[j]; self[i], self[j] = b, a; nil)
@@ -1218,7 +1255,7 @@ module Rust
       o.put_pieces(a, @type.size)
     end
 
-    def typed? = @mem && @mem.find(@at, @type)&.last
+    def typed? = @mem && (@mem.numbers(@type) && @at % @type.size == 0 || @mem.find(@at, @type)&.last)
     def ptr_mut = is_null ? None : Some[v]
     def ptr_mut_ref = is_null ? None : Some[cell]
     def slice_of(n, type) = Ptr.new(@mem, @at, type, n)
@@ -1245,8 +1282,10 @@ module Rust
       return false unless @type.instance_of?(ScalarType) && src.type.equal?(@type) && @mem.instance_of?(Mem) && (some = src.stretch(n))
       if (list = @mem.numbers(@type))
         i, off = @at.divmod(@type.size)
-        return false unless list.is_a?(::Array) && off == 0 && i >= 0 && i + n <= list.size
-        list[i, n] = some
+        return false unless list.is_a?(::Array) && off == 0 && i >= 0
+        inside = (list.size - i).clamp(0, n)
+        list[i, inside] = inside < n ? some.first(inside) : some if inside > 0
+        (inside...n).each { |k| Mem.spare!(list)[i + k] = some[k] } if inside < n
       elsif @mem.owner.nil? && !@mem.laid_over
         @mem.clear(@at, n * @type.size)
         @mem.slots[@at] = [ArrayType.new("[#{@type.name}; #{n}]", @type, n), Cell.new(some)]
@@ -1260,7 +1299,10 @@ module Rust
       return unless @mem.instance_of?(Mem) && (list = @mem.numbers(@type))
       i, off = @at.divmod(@type.size)
       return if off != 0 || i < 0
-      some = list.is_a?(::String) ? list.byteslice(i, n)&.bytes : list[i, n]
+      some = if list.is_a?(::String) then list.byteslice(i, n)&.bytes
+             elsif i + n > list.size && (spare = Mem.spare(list)) then Array.new(n) { |k| i + k < list.size ? list[i + k] : spare[i + k] }
+             else list[i, n]
+             end
       some if some && some.size == n && !some.include?(nil)
     end
 

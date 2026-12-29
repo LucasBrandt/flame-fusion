@@ -1,0 +1,48 @@
+#!/usr/bin/env ruby
+# How fast are the programs that Verneuil makes? Runs the ones in this directory, which do what programs do that take
+# long, and counts instructions as dev/budget does, in units of the same yardstick, without what an empty program takes.
+# What they print must be what rustc's program printed (NAME.out).
+#
+#   dev/speed/run                 all of them, compared with the last time (dev/speed/last)
+#   dev/speed/run bytes maps      just these
+#   dev/speed/run --keep          ... and writes down what it is now
+#
+# Not a part of dev/land: commit `last` with what made it faster.
+require_relative "../../tests/limit"
+require_relative "../../tests/slots"
+Dir.chdir(File.expand_path("../..", __dir__))
+LAST = "dev/speed/last"
+YARDSTICK = "h = {}; 700_000.times { |i| s = \"k\#{i % 1000}\"; h[s] = [i, h[s]&.first].dup; s.sub(/k/, '') if i % 7 == 0 }"
+keep = ARGV.delete("--keep")
+compiler = ENV["VERNEUIL"] || "target/debug/verneuil"
+names = ARGV.empty? ? Dir["dev/speed/*.rs"].map { |f| File.basename(f, ".rs") }.sort : ARGV
+last = File.exist?(LAST) ? File.readlines(LAST).to_h { |l| l.split.then { |n, x| [n, x.to_f] } } : {}
+
+# Instructions, or CPU time where nobody counts them; and what it said.
+def cost(*cmd)
+  before = Process.times
+  out, err, status = Limit.run(*(["/usr/bin/time", "-l"] if RUBY_PLATFORM.include?("darwin")), RbConfig.ruby, *cmd, seconds: 600)
+  after = Process.times
+  abort "#{cmd.join(" ")}\n#{out[0, 500]}#{err[0, 2000]}" unless status.success?
+  cpu = after.cutime + after.cstime - before.cutime - before.cstime
+  [err[/(\d+) +instructions retired/, 1]&.to_f || cpu, cpu, out]
+end
+
+def compiled(compiler, file)
+  File.join("target", "speed-#{File.basename(file, ".rs")}.rb").tap { |to| system(compiler, file, "-o", to, exception: true) }
+end
+
+now = Slots.hold do
+  unit = cost("--disable-gems", "-e", YARDSTICK)[0]
+  File.write("target/speed-nothing.rs", "fn main() {}\n")
+  nothing = cost(compiled(compiler, "target/speed-nothing.rs"))[0]
+  names.to_h do |name|
+    all, cpu, out = cost(compiled(compiler, "dev/speed/#{name}.rs"))
+    abort "#{name} printed something else than rustc's program:\n#{out[0, 1000]}" unless out == File.read("dev/speed/#{name}.out")
+    units = (all - nothing) / unit
+    puts format("%-12s %6.2f s %7.2f units%s", name, cpu, units, (format("  %+4.0f %%", (units / last[name] - 1) * 100) if last[name]))
+    [name, units]
+  end
+end
+puts format("%-12s %8s %7.2f units%s", "all", "", now.values.sum, (format("  %+4.0f %%", (now.sum { |n, x| x / last[n] } / now.size - 1) * 100) if now.keys.all? { |n| last[n] }))
+File.write(LAST, last.merge(now).sort.map { |n, x| format("%-12s %.2f\n", n, x) }.join) if keep

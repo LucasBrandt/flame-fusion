@@ -14,17 +14,18 @@ module Rust
     def self.kind(bytes) = bytes <= 1 ? 0 : (bytes <= 1024 ? 1 : 2)
 
     def held = size
-    def caps = @caps || [n = held, n, n].freeze.then { |c| frozen? ? c : @caps = c }
+    def caps = @caps || [n = held, n, n].freeze.then { |c| frozen? ? c : hold(c) }
+    def hold(caps) = (@least = caps.min; @caps = caps)
     def heads = @heads ||= ZERO
 
     # Only a VecDeque goes round. Nobody says which of the two an Array is, but some things only happen to one.
     def ring? = @ring
 
-    def allot(caps, heads = ZERO) = (@caps, @heads = caps, heads; self)
+    def allot(caps, heads = ZERO) = (hold(caps); @heads = heads; self)
 
     # An exact copy, down to its spare room. A `dup` has none.
     def keep = dup.allot(caps, heads)
-    def initialize_copy(other) = (super; @caps = @heads = nil)
+    def initialize_copy(other) = (super; @least = @caps = @heads = nil)
 
     # Makes room for `n` items in all.
     def room(n, exact = false)
@@ -40,7 +41,7 @@ module Rust
 
     def regrow(&)
       old = caps
-      @caps = old.each_with_index.map(&)
+      hold(old.each_with_index.map(&))
       return if heads == ZERO || @caps == old
       @heads = heads.each_with_index.map do |h, k|
         front = old[k] - h
@@ -61,7 +62,7 @@ module Rust
         next h if cut || h + held <= old[k]
         n - (old[k] - h)
       end
-      @caps = old.map { |c| [c, n].min }
+      hold(old.map { |c| [c, n].min })
     end
 
     def turn(by) = @heads = heads.each_with_index.map { |h, k| caps[k] == 0 ? 0 : (h + by) % caps[k] }
@@ -69,7 +70,7 @@ module Rust
 
   module VecGrowth
     include Growth
-    def <<(x) = (room(size + 1); super)
+    def <<(x) = (room(size + 1) unless @least && size < @least; super)
     def push(*xs) = (room(size + xs.size); super)
     def concat(*lists) = (room(size + lists.sum(&:size)); super)
     def unshift(*xs) = (@ring = true; room(size + xs.size); turn(-xs.size); super)
@@ -92,7 +93,7 @@ module Rust
       gone = self[lo...hi]
       self[lo...hi] = items
       final = size
-      @caps = c
+      hold(c)
       room(final) if items.size > hi - lo
       Iter.of(gone)
     end
@@ -130,7 +131,7 @@ module Rust
   module TextGrowth
     include Growth
     def held = bytesize
-    def <<(s) = (room(bytesize + s.bytesize); super)
+    def <<(s) = (room(bytesize + s.bytesize) unless @least && bytesize + s.bytesize <= @least; super)
     def clear = (caps; super)
     def slice!(...) = (caps; super)
     def deep_dup = dup
@@ -160,7 +161,7 @@ module Rust
       c = caps
       super
       final = bytesize
-      @caps = c
+      hold(c)
       room(final) if final > before
       self
     end

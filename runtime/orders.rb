@@ -5,7 +5,7 @@ module Rust
   # Then it matters which of its operators std uses where. In such a type `<` goes by PartialOrd, and
   # `<=>` by Ord, as it does in everything that contains one.
   module SplitOrder
-    def <=>(other) = respond_to?(:cmp) ? cmp(other).discr : order_key <=> other.order_key
+    def <=>(other) = (Fields.order(self.class, respond_to?(:cmp) ? "cmp(other).discr" : nil); self <=> other)
     def partial_order(other) = respond_to?(:partial_cmp) ? Rust.option_to_i(partial_cmp(other)) : Rust.order(order_key, other.order_key)
     %i[< <= > >=].each do |op|
       define_method(op) { |other| (c = partial_order(other)) ? c.public_send(op, 0) : false }

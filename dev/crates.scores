@@ -1,0 +1,30 @@
+# 1116 of 1278 pass, 141 cut short, 21 fail
+base64               0.22.1       46 / 192  130 cut, 16 fail
+    src/lib.rs encode::tests::encode_engine_string_into_nonempty_buffer_doesnt_clobber_prefix
+    src/lib.rs encode::tests::encode_to_slice_random_valid_utf8
+    src/lib.rs decode::tests::decode_into_nonempty_vec_doesnt_clobber_existing_prefix
+    src/lib.rs engine::tests::decode_detect_invalid_last_symbol_every_possible_two_symbols::case_1_general_purpose
+    src/lib.rs engine::tests::decode_doesnt_write_extra_bytes::case_1_general_purpose
+    src/lib.rs encode::tests::encode_with_padding_random_valid_utf8
+    src/lib.rs engine::tests::decode_detect_invalid_last_symbol_every_possible_two_symbols::case_2_naive
+    src/lib.rs engine::tests::decode_detect_invalid_last_symbol_every_possible_two_symbols::case_3_decoder_reader
+    src/lib.rs decode::tests::decode_slice_unchecked_doesnt_clobber_existing_prefix_or_suffix
+    src/lib.rs decode::tests::decode_slice_doesnt_clobber_existing_prefix_or_suffix
+    src/lib.rs encode::tests::encode_engine_slice_into_nonempty_buffer_doesnt_clobber_suffix
+    src/lib.rs display::tests::display_encode_matches_normal_encode
+    src/lib.rs chunked_encoder::tests::chunked_encode_matches_normal_encode_random_string_sink
+    src/lib.rs engine::tests::decode_detect_invalid_last_symbol_every_possible_three_symbols::case_1_general_purpose
+    src/lib.rs engine::tests::decode_detect_invalid_last_symbol_every_possible_three_symbols::case_2_naive
+    src/lib.rs engine::tests::decode_detect_invalid_last_symbol_every_possible_three_symbols::case_3_decoder_reader
+byteorder            1.5.0       680 / 680
+either               1.13.0        7 / 7
+hex                  0.4.3        15 / 16   1 fail
+    tests/version-number.rs test_readme_deps
+memchr               2.7.4       109 / 112  3 cut
+pathfinding          4.11.0      195 / 202  7 cut
+slab                 0.4.9        41 / 45   4 fail
+    tests/slab.rs compact_handles_closure_panic
+    tests/slab.rs key_of_layout_optimizable
+    tests/slab.rs key_of_tagged
+    tests/slab.rs key_of_zst
+smol_str             0.3.2        23 / 24   1 cut

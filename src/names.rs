@@ -359,6 +359,16 @@ pub fn int_const(ty: &str, name: &str) -> String {
     if min { format!("-{}", half) } else { (half - 1).to_string() }
 }
 
+// `s as to`, for a whole operand s. Small types need no question whether it fits already: that would take longer.
+pub fn cut_to(s: &str, to: &str) -> String {
+    match to {
+        "u8" => format!("{} & 0xff", s),
+        "u16" => format!("{} & 0xffff", s),
+        "u32" => format!("{} & 0xffff_ffff", s),
+        _ => format!("{}.as_{}", s, to),
+    }
+}
+
 pub fn int_fits(from: &str, to: &str) -> bool {
     let (a, b) = (int_bits(from), int_bits(to));
     if is_signed(from) == is_signed(to) {

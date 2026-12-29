@@ -1058,8 +1058,17 @@ def test(plan, targets, o)
     next 1 unless status&.success?
     puts "     Running #{target.path.delete_prefix("#{plan.root.dir}/")}"
     $stdout.flush
-    system(plan.run_env, RbConfig.ruby, out, *o[:rest], chdir: plan.root.dir) ? 0 : 101
+    run_tests(plan.run_env, out, o[:rest], plan.root.dir)
   end.max
+end
+
+# (dev/crates gives each program only so many seconds of a processor, however busy the machine is.)
+def run_tests(env, program, args, dir)
+  seconds = ENV["VERNEUIL_TESTS_CPU"]&.to_i
+  return 0 if system(env, RbConfig.ruby, program, *args, chdir: dir, **(seconds ? { rlimit_cpu: [seconds, seconds + 5] } : {}))
+  puts "stopped after #{seconds} s of CPU" if seconds && $?.termsig == Signal.list["XCPU"]
+  $stdout.flush
+  101
 end
 
 def main(args)

@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::ast::*;
+use crate::bounds::{covers, type_span, Known, Span};
 use crate::infer::*;
 use crate::memory::{unbox, Seen};
 use crate::library::{is_lib, is_lib_line, is_plain, makers};
@@ -47,6 +48,10 @@ struct LoopCtx {
 pub struct Gen {
     pub cx: Cx,
     pub unchecked: bool,
+    pub known: Known, // see src/bounds.rs
+    pub lent: HashSet<usize>, // arguments that need no copy, see src/copies.rs
+    pub keepers: HashMap<usize, bool>,
+    pub changed: Vec<usize>, // variables that were assigned to so far
     pub aborts: bool, // compiled with -C panic=abort
     written: HashSet<usize>, // expressions that something is changed through: if one goes through a Deref or Index of the program's, that is deref_mut or index_mut
     writing: bool,           // the step being generated is one of them
@@ -1118,6 +1123,9 @@ impl Gen {
 
     pub fn reset(&mut self) {
         self.scopes = vec![Scope::default()];
+        self.known = Known::default();
+        self.changed.clear();
+        self.lent.clear();
         self.taken = HashSet::new();
         self.prologue = Vec::new();
         self.takes = Vec::new();
@@ -1262,7 +1270,7 @@ impl Gen {
     // ---- types ----
 
     // The exact type, references included.
-    fn own_ty(&self, e: &Expr) -> Ty {
+    pub fn own_ty(&self, e: &Expr) -> Ty {
         self.cx.full(&self.cx.types[e.id])
     }
 
@@ -1391,7 +1399,7 @@ impl Gen {
     }
 
     // Copy types that are mutable objects in Ruby, so an implicit copy has to be a real one.
-    fn is_copy_object(&self, t: &Ty) -> bool {
+    pub fn is_copy_object(&self, t: &Ty) -> bool {
         match &peel(t) {
             Ty::Con(n, args) => match n.as_str() {
                 "Array" => self.cx.is_copy(&args[0]),
@@ -1640,6 +1648,7 @@ impl Gen {
     }
 
     fn declare(&mut self, name: &str, is_mut: bool, at: usize) -> String {
+        self.is_new(at);
         let mut base = ident(name);
         if base.len() == 2 && base.starts_with('_') && is_digits(&base[1..]) {
             base = format!("_{}", base); // `_1` belongs to Ruby
@@ -1778,14 +1787,23 @@ impl Gen {
         }
     }
 
+    // Which pattern made this variable, and is it a `mut` one?
+    pub fn declared(&self, name: &str) -> Option<(usize, bool)> {
+        self.named(name).map(|n| (n.at, n.is_mut))
+    }
+
     pub fn name_of(&self, name: &str) -> Option<String> {
+        self.named(name).map(|n| n.ruby.clone())
+    }
+
+    fn named(&self, name: &str) -> Option<&Name> {
         for s in self.scopes.iter().rev() {
             if s.names.is_empty() {
                 continue; // most of them
             }
             for n in s.names.iter().rev() {
                 if n.rust == name {
-                    return Some(n.ruby.clone());
+                    return Some(n);
                 }
             }
         }
@@ -1795,7 +1813,7 @@ impl Gen {
         for (name, limit) in self.cx.meanings(name) {
             for s in self.scopes.iter().rev() {
                 if let Some(n) = s.names.iter().rev().find(|n| n.rust == name && n.at < limit) {
-                    return Some(n.ruby.clone());
+                    return Some(n);
                 }
             }
         }
@@ -1899,6 +1917,7 @@ impl Gen {
 
     fn block_body(&mut self, b: &Block) -> String {
         let open = std::mem::take(&mut self.open_tail);
+        let known = self.mark();
         self.scopes.push(Scope::default());
         let outer_quiet = self.quiet;
         let mut lines: Vec<String> = std::mem::take(&mut self.prologue);
@@ -1913,9 +1932,14 @@ impl Gen {
                     if let (None, Some(e)) = (ty, init) {
                         self.note_items(e);
                     }
-                    lines.push(self.let_stmt(pat, init, els))
+                    let told = self.told_of(pat, init);
+                    lines.push(self.let_stmt(pat, init, els));
+                    self.learn_let(pat, told)
                 }
-                Stmt::Expr(e) => lines.push(self.stmt(e)),
+                Stmt::Expr(e) => {
+                    lines.push(self.stmt(e));
+                    self.learn_from(e, b);
+                }
             }
             lines.extend(std::mem::take(&mut self.prologue));
             lines.extend(std::mem::take(&mut self.takes));
@@ -1963,6 +1987,7 @@ impl Gen {
             }
         }
         self.quiet = outer_quiet;
+        self.back_to(known);
         lines.retain(|l| !l.is_empty());
         self.close_scope(lines.join("\n"), false)
     }
@@ -2071,7 +2096,7 @@ impl Gen {
             held.append(&mut self.takes);
             let mut other = self.drop_names(&made);
             other.push(self.block_body(b));
-            return format!("unless {}\n{}\nend", self.test_pat(&v, pat), indent(&other.join("\n")));
+            return format!("unless {}\n{}\nend", self.test_item(e, &v, pat), indent(&other.join("\n")));
         }
         self.eats = false;
         self.holds = false;
@@ -2457,6 +2482,19 @@ impl Gen {
             format!("Rust::{}", name)
         };
         if variant.is_empty() { class } else { format!("{}::{}", class, type_name(variant)) }
+    }
+
+    // The same for the value of `e`: `(x = list.pop)`, if it may be nil instead of None.
+    fn test_item(&mut self, e: &Expr, v: &str, p: &Pat) -> String {
+        let test = self.test_pat(v, p);
+        let Some(item) = self.or_nil(e, v) else {
+            return test;
+        };
+        match test.strip_prefix(&format!("({} in Some[", atom(v))).and_then(|s| s.strip_suffix("])")) {
+            Some(name) if is_word(name) && name != "_" && name != "nil" && name.starts_with(|c: char| c.is_ascii_lowercase() || c == '_') => format!("({} = {})", name, item),
+            Some(parts) if parts.starts_with(['[', '"', ':']) || parts.starts_with(|c: char| c.is_ascii_uppercase() || c.is_ascii_digit()) => format!("({} in {})", item, parts),
+            _ => test,
+        }
     }
 
     // `value in pattern`, as a condition. Ruby has no `A(x) | B(x)`, so each way of matching is
@@ -3246,6 +3284,9 @@ impl Gen {
             let t = self.own_ty(e);
             if self.is_copy_object(&t) && !is_mark(&self.exact_ty(e), "Box") {
                 let s = self.coerced(e);
+                if self.lent.remove(&e.id) {
+                    return s;
+                }
                 return self.copied(&s, &t);
             }
             if let ExprKind::Path(p) = &e.kind {
@@ -3635,6 +3676,9 @@ impl Gen {
                 if drops {
                     return format!("Rust.trade_in({}, {}, {}{})", s, k, v, if set == "set" { "" } else { ", :pick, :put_at" });
                 }
+                if set == "set" && self.is_there(base, i) {
+                    return format!("{}[{}] = {}", atom(&s), strip_parens(&k), v);
+                }
                 format!("{}.{}({}, {})", atom(&s), set, k, v)
             }
             ExprKind::Tuple(items) | ExprKind::Array(items, _) => {
@@ -3712,7 +3756,15 @@ impl Gen {
     // ---- arithmetic ----
 
     fn arith(&mut self, op: &str, a: &str, b: &str, t: &Ty) -> String {
+        self.arith_of(op, a, b, t, false)
+    }
+
+    // `safe`: this always fits.
+    fn arith_of(&mut self, op: &str, a: &str, b: &str, t: &Ty, safe: bool) -> String {
         let n = con_name(t);
+        if safe {
+            return format!("{} {} {}", atom(a), op, atom(b));
+        }
         let site = self.sites.plant();
         let plain = format!("{} {} {}", atom(a), op, atom(b));
         let small = is_digits(b) && b.len() < 3;
@@ -3721,7 +3773,7 @@ impl Gen {
                 "+" | "-" | "*" => format!("({}){}.{}", plain, site, self.fitted(&n)),
                 "/" if is_signed(&n) => if small { format!("{}{}.tdiv({})", atom(a), site, b) } else { format!("{}{}.tdiv({}){}.{}", atom(a), site, b, site, n) },
                 "%" if is_signed(&n) => if small && b != "0" { format!("{}{}.remainder({})", atom(a), site, b) } else { format!("{}{}.trem({}, :{})", atom(a), site, b, n) },
-                "<<" if small && b.parse::<u32>().unwrap() < int_bits(&n) => format!("({}).as_{}", plain, n),
+                "<<" if small && b.parse::<u32>().unwrap() < int_bits(&n) => cut_to(&format!("({})", plain), &n),
                 ">>" if small && b.parse::<u32>().unwrap() < int_bits(&n) => plain,
                 "<<" | ">>" if self.unchecked => format!("{}.wrapping_sh{}({}, :{})", atom(a), if op == "<<" { "l" } else { "r" }, b, n),
                 "<<" => format!("{}{}.shl({}, :{})", atom(a), site, b, n),
@@ -3750,7 +3802,11 @@ impl Gen {
         if op == "&&" || op == "||" {
             let mut parts = Vec::new();
             let chained = self.chained;
+            let mark = self.mark();
             for x in [a, b] {
+                if x.id == b.id && op == "&&" {
+                    self.learn(a, e);
+                }
                 self.chained = has_let(e);
                 let s = self.cond(x);
                 self.chained = chained;
@@ -3761,6 +3817,7 @@ impl Gen {
                 let bare = is_comparison(x) || same || (s.starts_with('!') && atom(&s[1..]) == s[1..]);
                 parts.push(if bare { s } else { atom(&s) });
             }
+            self.back_to(mark);
             return parts.join(&format!(" {} ", op));
         }
         let equal = op == "==" || op == "!=";
@@ -3771,6 +3828,9 @@ impl Gen {
         if let Some(c) = self.cx.calls.get(&e.id).cloned() {
             let c = self.cx.close(&c);
             let mark = self.drop_mark();
+            if !is_comparison(e) {
+                self.lend_copies(&c, &[a, b], None);
+            }
             let x = if is_comparison(e) { self.rv(a) } else { self.operand(a) };
             let y = if is_comparison(e) { self.rv(b) } else { self.operand(b) };
             let have = self.own_ty(a);
@@ -3859,7 +3919,8 @@ impl Gen {
         if self.asks_capacity && op == "+" && con_name(&t) == "String" {
             return format!("Rust.plus({}, {})", x, y);
         }
-        self.arith(op, &x, &y, &t)
+        let safe = self.is_safe(op, a, b);
+        self.arith_of(op, &x, &y, &t, safe)
     }
 
     // An Rc of something Eq is equal to itself, and nobody asks what is in it. That shows if the program compares
@@ -3901,9 +3962,92 @@ impl Gen {
         if done.is_empty() { s } else { format!("Rust.after({}) {{ {} }}", s, done.join("; ")) }
     }
 
+    fn assignment(&mut self, e: &Expr, op: &str, a: &Expr, b: &Expr) -> String {
+        if op != "=" {
+            return self.compound(e, op, a, b);
+        }
+        if matches!(&a.kind, ExprKind::Path(p) if p.segs[0] == "_") && self.is_place(b) {
+            return self.expr(b); // like `let _ = x`, this moves nothing
+        }
+        if let Some(s) = self.swapped(a, b) {
+            return s;
+        }
+        let v = self.val(b);
+        let variable = matches!(&a.kind, ExprKind::Path(p) if self.name_of(&p.segs[0]).is_some());
+        // If both go wrong, the value does so first.
+        let both = matches!(&a.kind, ExprKind::Index(_, i) if self.overflows(i)) && self.overflows(b);
+        if variable || !both && self.simple_place(a) && !self.disturbs(b) && !(self.is_global(a) && self.reaches_out(b)) || !both && self.repeatable(b) && !self.disturbs(a) {
+            return self.assign(a, &v);
+        }
+        // Rust works out the new value before it looks at where to put it.
+        let tmp = self.temp();
+        format!("{} = {}\n{}", tmp, v, self.assign(a, &tmp))
+    }
+
+    // `mem::replace(&mut self.x, y)` and the like, for variables and fields: no need of a cell, nor to copy what is
+    // in a list. (Pointers into a list would have to move along with it.)
+    fn trade_places(&mut self, name: &str, args: &Vec<Expr>) -> Option<String> {
+        let mut places = Vec::new();
+        for a in &args[..if name == "swap" { 2 } else { 1 }] {
+            let ExprKind::Ref(true, x) = &a.kind else {
+                return None;
+            };
+            let named = |x: &Expr| matches!(&x.kind, ExprKind::Path(p) if p.segs.len() == 1 && (p.segs[0] == "self" || self.name_of(&p.segs[0]).is_some()));
+            let mut at = &**x;
+            while let ExprKind::Field(b, _) = &at.kind {
+                at = b;
+            }
+            let t = self.own_ty(x);
+            if !named(at) || !self.simple_place(x) || matches!(t, Ty::Ref(_) | Ty::RefMut(_)) || self.cx.low && self.kind(&t) != Kind::Value {
+                return None;
+            }
+            places.push(&**x);
+        }
+        let t = self.own_ty(places[0]);
+        let tracks = std::mem::replace(&mut self.tracks, false); // nothing is dropped here
+        let to: Vec<String> = places.iter().map(|x| self.assign(x, "?")).collect();
+        self.tracks = tracks;
+        let to: Vec<&str> = to.iter().filter_map(|s| s.strip_suffix(" = ?")).filter(|s| s.chars().all(|c| c.is_ascii_alphanumeric() || "@_.".contains(c))).collect();
+        if to.len() != places.len() {
+            return None;
+        }
+        let old: Vec<String> = places.iter().map(|x| self.expr(x)).collect();
+        if name == "swap" {
+            return Some(format!("({}, {} = {}, {})", to[0], to[1], old[1], old[0]));
+        }
+        let new = if name == "take" { self.default_of(&t) } else { self.val(&args[1]) };
+        let tmp = self.temp();
+        Some(format!("({} = {}; {} = {}; {})", tmp, old[0], to[0], new, tmp))
+    }
+
+    // `(a, b) = (b, a + b)`, for variables and the fields of self.
+    fn swapped(&mut self, a: &Expr, b: &Expr) -> Option<String> {
+        let (ExprKind::Tuple(to), ExprKind::Tuple(from)) = (&a.kind, &b.kind) else {
+            return None;
+        };
+        if to.len() != from.len() || to.len() < 2 || self.any_drop && to.iter().any(|x| self.needs_drop(&self.own_ty(x))) || to.iter().any(|x| matches!(&x.kind, ExprKind::Path(p) if p.segs[0] == "_")) {
+            return None;
+        }
+        if !to.iter().all(|x| matches!(&x.kind, ExprKind::Path(_)) || matches!(&x.kind, ExprKind::Field(s, _) if matches!(&s.kind, ExprKind::Path(p) if p.segs[0] == "self"))) {
+            return None;
+        }
+        let mut names = Vec::new();
+        for x in to {
+            let s = self.assign(x, "?");
+            let name = s.strip_suffix(" = ?").filter(|n| is_word(n.trim_start_matches('@')))?;
+            names.push(name.to_string());
+        }
+        let vals = self.vals(from);
+        if vals.iter().any(|v| v.contains('\n')) {
+            return None;
+        }
+        Some(format!("{} = {}", names.join(", "), vals.join(", ")))
+    }
+
     fn compound(&mut self, e: &Expr, op: &str, a: &Expr, b: &Expr) -> String {
         if let Some(c) = self.cx.calls.get(&e.id).cloned() {
             let c = self.cx.close(&c);
+            self.lend_copies(&c, &[b], Some(a));
             let rhs = self.val(b);
             let name = self.name_ref(&c);
             if self.uses_me(&c) {
@@ -3934,11 +4078,12 @@ impl Gen {
             first = format!("{} = {}\n", tmp, rhs);
             rhs = tmp;
         }
-        let s = self.compound_op(a, op, &rhs);
+        let safe = self.is_safe(&op[..op.len() - 1], a, b);
+        let s = self.compound_op(a, op, &rhs, safe);
         format!("{}{}", first, s)
     }
 
-    fn compound_op(&mut self, a: &Expr, op: &str, rhs: &str) -> String {
+    fn compound_op(&mut self, a: &Expr, op: &str, rhs: &str, safe: bool) -> String {
         let rhs = rhs.to_string();
         let t = self.ty(a);
         let bin = &op[..op.len() - 1];
@@ -3963,10 +4108,10 @@ impl Gen {
         if !simple || self.runs_deref(a) {
             let r = self.mutref(a);
             let cur = free_name("cur", &rhs);
-            return format!("{}.update {{ |{}| {} }}", atom(&r), cur, self.arith(bin, &cur, &rhs, &t));
+            return format!("{}.update {{ |{}| {} }}", atom(&r), cur, self.arith_of(bin, &cur, &rhs, &t, safe));
         }
         let cur = self.rv(a);
-        let v = self.arith(bin, &cur, &rhs, &t);
+        let v = self.arith_of(bin, &cur, &rhs, &t, safe);
         if let (ExprKind::Path(_), Ty::RefMut(_)) = (&a.kind, self.own_ty(a)) {
             let n = self.expr(a);
             return format!("{}.v = {}", n, v);
@@ -3989,7 +4134,7 @@ impl Gen {
     }
 
     // Might evaluating this change a variable?
-    fn disturbs(&self, e: &Expr) -> bool {
+    pub fn disturbs(&self, e: &Expr) -> bool {
         let mut any = false;
         walk(e, &mut |x| {
             any = any || match &x.kind {
@@ -4006,7 +4151,7 @@ impl Gen {
 
     // Whoever gets this can change something with it: a `&mut` or raw pointer, whatever holds one, and
     // closures, other than those written out right there.
-    fn may_change(&self, e: &Expr) -> bool {
+    pub fn may_change(&self, e: &Expr) -> bool {
         let t = self.own_ty(e);
         if let Ty::Fn(_, _) = strip(&t) {
             return match &e.kind {
@@ -4038,7 +4183,7 @@ impl Gen {
     }
 
     // Is this in a `static`, or behind a raw pointer, where any function might get at it?
-    fn is_global(&self, e: &Expr) -> bool {
+    pub fn is_global(&self, e: &Expr) -> bool {
         match &e.kind {
             ExprKind::Path(p) => self.name_of(&p.segs[0]).is_none() && self.is_static(p),
             ExprKind::Unary(_, b) if is_con(&self.own_ty(b), "*ptr") => true,
@@ -4097,7 +4242,7 @@ impl Gen {
     }
 
     // A method of the program's, whatever its name.
-    fn is_own_method(&self, e: &Expr) -> bool {
+    pub fn is_own_method(&self, e: &Expr) -> bool {
         self.cx.res.get(&e.id).map(|r| self.cx.sigs[r.callee.sig].user).unwrap_or(true)
     }
 
@@ -4187,14 +4332,14 @@ impl Gen {
         }
         if is_int(&from) {
             let literal = is_digits(&s) && s.len() < 3;
-            return if literal || int_fits(&from, &to) { s } else { format!("{}.as_{}", atom(&s), to) };
+            return if literal || int_fits(&from, &to) || self.span(inner).zip(type_span(&to)).is_some_and(|(s, t)| covers(t, s)) { s } else { cut_to(&atom(&s), &to) };
         }
         let cut = if int_bits(&to) < 64 { format!(".as_{}", to) } else { String::new() };
         match from.as_str() {
             "f64" => format!("Rust.float_to_int({}, :{})", s, to),
             "f32" => format!("Rust.float_to_int({}.to_f, :{})", atom(&s), to),
             "bool" => format!("({} ? 1 : 0)", atom(&s)),
-            "char" => if int_bits(&to) < 32 { format!("{}.ord.as_{}", atom(&s), to) } else { format!("{}.ord", atom(&s)) },
+            "char" => if int_bits(&to) < 32 { cut_to(&format!("{}.ord", atom(&s)), &to) } else { format!("{}.ord", atom(&s)) },
             "*ptr" => format!("{}.addr{}", atom(&s), cut),
             "fn" if self.cx.low => format!("Rust::Ptr.code({}, Rust::T::Unit).addr{}", s, cut),
             "fn" => format!("{}.object_id{}", atom(&s), cut),
@@ -4352,6 +4497,9 @@ impl Gen {
         self.saw_return = true;
         let t = self.ty(inner);
         if con_name(&t) == "Option" {
+            if let Some(item) = self.or_nil(inner, &s) {
+                return format!("{} || (return None)", item);
+            }
             return format!("{}.try {{ return None }}", atom(&s));
         }
         if con_name(&t) == "ControlFlow" {
@@ -4985,20 +5133,9 @@ impl Gen {
             },
             ExprKind::Binary(op, a, b) => self.binary(e, op, a, b),
             ExprKind::Assign(op, a, b) => {
-                if op != "=" {
-                    return self.compound(e, op, a, b);
-                }
-                if matches!(&a.kind, ExprKind::Path(p) if p.segs[0] == "_") && self.is_place(b) {
-                    return self.expr(b); // like `let _ = x`, this moves nothing
-                }
-                let v = self.val(b);
-                let variable = matches!(&a.kind, ExprKind::Path(p) if self.name_of(&p.segs[0]).is_some());
-                if variable || self.simple_place(a) && !self.disturbs(b) && !(self.is_global(a) && self.reaches_out(b)) || self.repeatable(b) && !self.disturbs(a) {
-                    return self.assign(a, &v);
-                }
-                // Rust works out the new value before it looks at where to put it.
-                let tmp = self.temp();
-                format!("{} = {}\n{}", tmp, v, self.assign(a, &tmp))
+                let s = self.assignment(e, op, a, b);
+                self.assigned_to(a);
+                s
             }
             ExprKind::Call(f, args) => self.call(e, f, args),
             ExprKind::Method(recv, name, _, args) => self.method(e, recv, name, args, elide),
@@ -5069,6 +5206,9 @@ impl Gen {
                 if let Some(text) = self.text_of_bytes(base, &s) {
                     return format!("{}.byte_fetch({})", text, strip_parens(&k));
                 }
+                if n != "VecDeque" && self.is_there(base, i) {
+                    return format!("{}[{}]", atom(&s), strip_parens(&k));
+                }
                 format!("{}.{}({})", atom(&s), if n == "VecDeque" { "pick" } else { "fetch" }, k)
             }
             ExprKind::Range(a, b, incl) => {
@@ -5096,7 +5236,7 @@ impl Gen {
                     self.test_cell(&s, p, &cell)
                 } else {
                     let s = self.subject(inner, p);
-                    self.test_pat(&s, p)
+                    self.test_item(inner, &s, p)
                 };
                 let mut acts = std::mem::replace(&mut self.prologue, before);
                 if acts.is_empty() {
@@ -5109,7 +5249,10 @@ impl Gen {
                 self.prologue.append(&mut acts);
                 test
             }
-            ExprKind::Match(subject, arms) => self.match_expr(subject, arms),
+            ExprKind::Match(subject, arms) => match self.as_if_let(e, subject, arms) {
+                Some(e) => self.expr(&e),
+                None => self.match_expr(subject, arms),
+            },
             ExprKind::Block(b) => {
                 let s = self.open_block(b);
                 if s.starts_with("begin\n") && s.matches("\nbegin").count() == 0 && s.ends_with("\nend") && s.contains("\nensure\n") {
@@ -5171,8 +5314,11 @@ impl Gen {
             ExprKind::While(label, c, b) => {
                 self.scopes.push(Scope::default());
                 let mark = self.temps.len();
+                self.enter_loop(e);
+                let known = self.mark();
                 self.listen(e);
                 let cond = self.cond(c);
+                self.learn(c, e);
                 let mut lead = std::mem::take(&mut self.prologue);
                 lead.extend(std::mem::take(&mut self.takes));
                 // What `while let` looked at lives until the end of each pass.
@@ -5184,6 +5330,7 @@ impl Gen {
                 let depth = self.scopes.len() - 1;
                 let per_pass = std::mem::take(&mut self.scopes[depth].drops);
                 let mut s = self.loop_text(label, &format!("while {}", cond), b, &lead, &per_pass);
+                self.back_to(known);
                 self.scopes.pop();
                 for d in done {
                     self.scopes[depth - 1].drops.push(d[..d.find(' ').unwrap()].to_string());
@@ -5191,8 +5338,18 @@ impl Gen {
                 }
                 s
             }
-            ExprKind::Loop(label, b) => self.loop_text(label, "while true", b, &Vec::new(), &Vec::new()),
-            ExprKind::For(label, p, it, b) => self.for_expr(label, p, it, b),
+            ExprKind::Loop(label, b) => {
+                self.enter_loop(e);
+                self.loop_text(label, "while true", b, &Vec::new(), &Vec::new())
+            }
+            ExprKind::For(label, p, it, b) => {
+                let told = self.range_told(it);
+                self.enter_loop(e);
+                let known = self.mark();
+                let s = self.for_expr(label, p, it, b, told);
+                self.back_to(known);
+                s
+            }
             ExprKind::Break(label, v) => {
                 let v = match v {
                     Some(x) => jump_value(self.val(x)),
@@ -5386,7 +5543,7 @@ impl Gen {
     }
 
     fn negated(&self, s: &str, n: &str) -> String {
-        if !is_int(n) { format!("!{}", atom(s)) } else if is_signed(n) { format!("~{}", atom(s)) } else { format!("(~{}).as_{}", atom(s), n) }
+        if !is_int(n) { format!("!{}", atom(s)) } else if is_signed(n) { format!("~{}", atom(s)) } else { cut_to(&format!("(~{})", atom(s)), n) }
     }
 
     fn jump(&mut self, label: &str, word: &str, v: &str) -> String {
@@ -5438,7 +5595,7 @@ impl Gen {
         text
     }
 
-    fn for_expr(&mut self, label: &str, p: &Pat, it: &Expr, b: &Block) -> String {
+    fn for_expr(&mut self, label: &str, p: &Pat, it: &Expr, b: &Block, told: (Option<Span>, Option<usize>)) -> String {
         let t = self.own_ty(it);
         let owned = match &t {
             Ty::Con(_, _) => self.needs_drop(&t),
@@ -5459,6 +5616,7 @@ impl Gen {
         if param.starts_with('(') {
             param = param[1..param.len() - 1].to_string();
         }
+        self.learn_range(p, told.0, told.1);
         let depth = self.scopes.len() - 1;
         let drops = std::mem::take(&mut self.scopes[depth].drops);
         let text = self.loop_text(label, &format!("{}.each do |{}|", atom(&s), param), b, &lines, &drops);
@@ -5546,7 +5704,12 @@ impl Gen {
             }
             let mark = self.temps.len();
             let cond = self.cond(c);
+            let known = self.mark();
+            self.learn(c, e);
             let body = self.block_body(then);
+            self.back_to(known);
+            let known = self.mark();
+            self.learn_not(c, e);
             // The pattern's variables belong to the branch, but what it looked at does not. Since 2024
             // that goes before an `else`.
             let depth = self.scopes.len() - 1;
@@ -5578,6 +5741,7 @@ impl Gen {
                     out.push_str(&format!("\nelse\n{}", indent(&or_nil(other))));
                 }
             }
+            self.back_to(known);
             return out;
         }
         String::new()
@@ -5661,6 +5825,19 @@ impl Gen {
             return (self.move_out(e), keep);
         }
         (self.rv(e), keep)
+    }
+
+    // `match list.pop() { Some(x) => .., None => .. }`
+    fn as_if_let(&mut self, e: &Expr, subject: &Expr, arms: &Vec<Arm>) -> Option<Expr> {
+        if arms.len() != 2 || arms.iter().any(|a| a.guard.is_some()) || !self.may_be_nil(subject) || self.needs_drop(&self.own_ty(subject)) {
+            return None;
+        }
+        let some = |p: &Pat| matches!(&p.kind, PatKind::TupleStruct(segs, items) if segs[segs.len() - 1] == "Some" && matches!(items.as_slice(), [Pat { kind: PatKind::Bind(_, _, RefKind::Move, None), .. }]));
+        let none = |p: &Pat| matches!(&p.kind, PatKind::Wild) || matches!(&p.kind, PatKind::Path(p) if p.segs[p.segs.len() - 1] == "None");
+        let (a, b) = if some(&arms[0].pat) && none(&arms[1].pat) { (&arms[0], &arms[1]) } else if none(&arms[0].pat) && !matches!(arms[0].pat.kind, PatKind::Wild) && some(&arms[1].pat) { (&arms[1], &arms[0]) } else { return None };
+        let test = Expr { id: subject.id, line: subject.line, kind: ExprKind::Let(a.pat.clone(), Box::new(subject.clone())) };
+        let then = Block { stmts: Vec::new(), tail: Some(Box::new(a.body.clone())) };
+        Some(Expr { id: e.id, line: e.line, kind: ExprKind::If(Box::new(test), then, Some(Box::new(b.body.clone()))) })
     }
 
     fn match_expr(&mut self, subject: &Expr, arms: &Vec<Arm>) -> String {
@@ -6787,6 +6964,9 @@ impl Gen {
         if self.unchecked && ["pow", "abs", "next_power_of_two", "next_multiple_of"].contains(&sig.name.as_str()) && out.ends_with(&format!(".{}", recv_ty)) {
             out = format!("{}.as_{}", out.trim_end_matches(&format!(".{}", recv_ty)), recv_ty);
         }
+        if let Some(whole) = out.strip_suffix(&format!(".as_{}", recv_ty)).filter(|_| sig.rb.ends_with(".as_$S")) {
+            out = cut_to(whole, &recv_ty);
+        }
         if single && con_name(ret) == "f32" { format!("{}.f32", atom(&out)) } else { out }
     }
 
@@ -7379,6 +7559,9 @@ impl Gen {
                             if let Some(s) = self.trade_boxes(&sig.name, args) {
                                 return s;
                             }
+                            if let Some(s) = self.trade_places(&sig.name, args) {
+                                return s;
+                            }
                         }
                         self.check_known(&sig, args, None, e.line);
                         self.watch_tree(&sig, &out, e.line);
@@ -7389,6 +7572,7 @@ impl Gen {
                         let made = if !sig.user && sig.params.iter().any(|p| is_fn(p)) {
                             self.with_block(&c, "", args, &out)
                         } else {
+                            self.lend_copies(&c, &args.iter().collect::<Vec<_>>(), None);
                             let mut vals = self.vals(args);
                             if sig.name == "from" && !sig.user && args.len() == 1 {
                                 if let Some(copy) = self.owned_list(&vals[0], &self.own_ty(&args[0]), &out) {
@@ -7762,6 +7946,17 @@ impl Gen {
     }
 
     fn method(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, elide: bool) -> String {
+        if name == "take" && args.is_empty() && !self.is_own_method(e) && matches!(self.own_ty(recv), Ty::Con(n, _) if n == "Option") {
+            let place = Expr { id: recv.id, line: recv.line, kind: ExprKind::Ref(true, Box::new(recv.clone())) };
+            if let Some(s) = self.trade_places(name, &vec![place]) {
+                return s;
+            }
+        }
+        let s = self.method_call(e, recv, name, args, elide);
+        self.without_option(recv, name, args, s)
+    }
+
+    fn method_call(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, elide: bool) -> String {
         if let Some(place) = self.cx.derefs.get(&e.id).cloned() {
             return self.expr(&Expr { id: e.id, line: e.line, kind: ExprKind::Ref(name == "deref_mut", Box::new(place)) });
         }
@@ -7788,6 +7983,9 @@ impl Gen {
             }
         }
         if sig.user {
+            if sig.self_kind == SelfKind::Value && sig.recv.is_none() {
+                self.lend_copies(&res.callee, &std::iter::once(recv).chain(args).collect::<Vec<_>>(), None);
+            }
             if sig.recv.is_some() {
                 // self: Rc<Self>
                 let mut me = if matches!(sig.recv, Some(Ty::Ref(_))) { self.hold(recv) } else { self.val(recv) };
