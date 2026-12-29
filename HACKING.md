@@ -374,3 +374,6 @@ Each with a program that shows it. Take one out when it is fixed.
 - Refused: `UnixDatagram`; `io::Error::from(NulError)`; `fn main() -> impl Termination`; `let g = |x| -> Result<i32, String> { Ok(x? + 1) }; g(Ok(1))`.
 - A program started with stdout or stderr closed (`prog 2>&-`): Rust puts `/dev/null` there, Ruby may have put a pipe of its own
   there by the time we look, and writing ends the program.
+- Procedural macros: a doc comment in a `TokenStream` prints as `#[doc = r" x"]`, in rustc as `/// x`; and two streams put
+  together (`a.extend(b)`) print with a space where they meet, in rustc without.
+- `println!("{:?}", std::thread::Builder::new())` shows only the name; std also `stack_size` and `no_hooks`.
