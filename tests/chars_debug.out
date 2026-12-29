@@ -1,0 +1,8 @@
+CharIndices {
+    front_offset: 0,
+    iter: Chars([
+        'a',
+        'b',
+    ]),
+} Chars([])
+Rev { iter: Chars(['x']) }

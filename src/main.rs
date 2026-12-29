@@ -181,6 +181,7 @@ fn main() {
     let mut grows = false;
     let mut trees = false;
     let mut shows = false;
+    let mut untraced = false;
     let mut sorts = false;
     let mut orders = false;
     let mut tidies = false;
@@ -264,6 +265,7 @@ fn main() {
             }
         }
         shows = placed.contains("iterators");
+        untraced = placed.contains("untraced iterators");
         trees = gen.trees && gen.loud_order;
         grows = gen.asks_capacity;
         sorts = trees || gen.sorts || gen.orders_differ();
@@ -285,6 +287,9 @@ fn main() {
     }
     if shows {
         head = if bare { format!("{}\nrequire \"iters\"", head) } else { format!("{}\n\n{}", head, ITERS.trim_end()) };
+        if untraced {
+            head.push_str("\n\nRust::Iter.untraced = true");
+        }
     }
     if tidies {
         head = if bare { format!("{}\nrequire \"drops\"", head) } else { format!("{}\n\n{}", head, unframed(DROPS)) };

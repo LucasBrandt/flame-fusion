@@ -6,6 +6,12 @@ module Rust
   class Iter
     def called(name) = (@called = name; self)
 
+    # Some of the iterators printed here were not seen being made, so these refuse what others may do.
+    class << self
+      attr_accessor :untraced
+    end
+    def self.unknown! = raise(Unsupported, "an iterator std would print in a way Verneuil does not know")
+
     def fmt_debug(f)
       list = rest_array
       case @called
@@ -16,8 +22,12 @@ module Rust
         f.debug_struct("Once").field("inner", ListIter.new(list).called("option IntoIter")).finish
       when "Bytes" then f.debug_tuple("Bytes").field(Parts.new("Copied", it: ArrayIter.new(list).called("Iter"))).finish
       when "CharIndices" then f.debug_struct("CharIndices").field("front_offset", offset).field("iter", ArrayIter.new(list).called("Chars")).finish
+      when "Chars" # which std writes by hand, so that `{:#?}` does not indent the list
+        f.write_str("Chars(")
+        f.debug_list.entries(list).finish
+        f.write_str(")")
       when "Empty" then f.write_str("Empty")
-      else f.debug_tuple(@called || raise(Unsupported, "an iterator std would print in a way Verneuil does not know")).field(list).finish
+      else f.debug_tuple(@called || Iter.unknown!).field(list).finish
       end
     end
 
@@ -47,6 +57,16 @@ module Rust
   show_iter(SkipWhile, "SkipWhile", iter: it, flag: -> { @started ? true : false })
   show_iter(Repeat, "Repeat", element: -> { @x })
   show_iter(Successors, "Successors", next: -> { @cur })
+
+  # Over an unsigned range, std's own keeps other numbers than these.
+  class StepBy
+    alias show_steps fmt_debug
+    def fmt_debug(f) = Iter.untraced && @it.is_a?(RangeIter) ? Iter.unknown! : show_steps(f)
+  end
+
+  class CharRangeIter
+    def fmt_debug(f) = Iter.untraced && @closed ? Iter.unknown! : super
+  end
 
   class MapWhile
     def fmt_debug(f)

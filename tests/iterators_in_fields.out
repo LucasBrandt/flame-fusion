@@ -1,0 +1,20 @@
+Lex { cur: Some(Cur { it: CharIndices { front_offset: 0, iter: Chars(['a', 'é', '日']) }, n: 1 }), c: Peekable { iter: Chars(['x', 'y', 'z']), peeked: None }, b: Enumerate { iter: Bytes(Copied { it: Iter([97, 98]) }), count: 0 }, v: Iter([1, 2]), w: IntoIter([7, 8]) }
+Lex { cur: Some(Cur { it: CharIndices { front_offset: 1, iter: Chars(['é', '日']) }, n: 1 }), c: Peekable { iter: Chars(['y', 'z']), peeked: Some(Some('x')) }, b: Enumerate { iter: Bytes(Copied { it: Iter([98]) }), count: 1 }, v: Iter([2]), w: IntoIter([7]) }
+Some(
+    Cur {
+        it: CharIndices {
+            front_offset: 1,
+            iter: Chars([
+                'é',
+                '日',
+            ]),
+        },
+        n: 1,
+    },
+)
+Peekable { iter: Chars(['y', 'z']), peeked: Some(Some('x')) } Iter([2])
+Chars(['p', 'q'])
+Skip { iter: Iter([1, 2]), n: 1 }
+IntoIter([3, 4])
+5..9
+1

@@ -3368,6 +3368,11 @@ impl Gen {
         if !p.spec.is_empty() {
             if p.spec.ends_with('?') && is_con(&t, "Iter") && self.is_printable(a) {
                 self.wants_placed.insert("iterators".to_string());
+            } else if p.spec.ends_with('?') && self.shows_iter(&whole, &mut Vec::new()) && (!is_con(&strip(&whole), "Iter") || has_no_source(a)) {
+                // Out of a field or a parameter it may be any iterator. It knows what std calls it, or else
+                // refuses to be printed when it comes to that.
+                self.wants_placed.insert("iterators".to_string());
+                self.wants_placed.insert("untraced iterators".to_string());
             } else if p.spec.ends_with('?') && self.shows_iter(&whole, &mut Vec::new()) {
                 die(a.line, "`{:?}` on an iterator would print the private parts of std's; collect it first");
             }
@@ -6747,6 +6752,15 @@ impl Gen {
 }
 
 // Iterators over hash tables are plain arrays here, but std does not vouch for their length.
+// A field, a parameter: nothing here says which iterator that is.
+fn has_no_source(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Ref(_, x) | ExprKind::Unary(_, x) => has_no_source(x),
+        ExprKind::Path(_) | ExprKind::Field(_, _) => true,
+        _ => false,
+    }
+}
+
 // What std calls the iterators that its collections make.
 fn iter_name(owner: &str, name: &str, item: &Ty) -> Option<&'static str> {
     Some(match (owner, name) {

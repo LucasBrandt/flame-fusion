@@ -1,0 +1,6 @@
+CharIndices { front_offset: 0, iter: Chars(['a', 'é', '日']) }
+CharIndices { front_offset: 1, iter: Chars(['é', '日']) } 1
+Chars(['a', 'é', '日'])
+Bytes(Copied { it: Iter([97, 195, 169, 230, 151, 165]) }) ["a", "b"]
+Chars(['a', 'é']) aé
+Cur { it: CharIndices { front_offset: 0, iter: Chars(['x', 'y']) }, n: 1 }
