@@ -9,7 +9,7 @@ use crate::crates::{cfg_true, Attrs, Crate};
 use crate::library::{file_names, library_of, mentions};
 use crate::macros::{hidden, is_hidden, MacroDef, Proc};
 use crate::prelude::{words, Late};
-use crate::tokens::{expr_text, tokens_text};
+use crate::tokens::tokens_text;
 use crate::modules::{group_end, item_at, visibility, Modules};
 
 pub struct Parser {
@@ -2946,7 +2946,7 @@ impl Parser {
             return self.mk(line, ExprKind::Tuple(items));
         }
         if self.eat("[") {
-            return self.array(line, false);
+            return self.array(line, false, "]");
         }
         // Mostly it is just a name, and none of what follows here.
         if kind == T::Ident && !self.is_at(1, "{") {
@@ -3072,12 +3072,12 @@ impl Parser {
         self.path_expr(line)
     }
 
-    fn array(&mut self, line: usize, is_vec: bool) -> Expr {
-        if self.eat("]") {
+    fn array(&mut self, line: usize, is_vec: bool, close: &str) -> Expr {
+        if self.eat(close) {
             return self.mk(line, ExprKind::Array(Vec::new(), is_vec));
         }
         if self.is("#") {
-            let items = self.args("]");
+            let items = self.args(close);
             return self.mk(line, ExprKind::Array(items, is_vec));
         }
         let saved = self.no_struct;
@@ -3085,13 +3085,13 @@ impl Parser {
         let first = self.expr();
         if self.eat(";") {
             let n = self.expr();
-            self.expect("]");
+            self.expect(close);
             self.no_struct = saved;
             return self.mk(line, ExprKind::Repeat(boxed(first), boxed(n), is_vec));
         }
         self.eat(",");
         let mut items = vec![first];
-        let rest = self.args("]");
+        let rest = self.args(close);
         items.extend(rest);
         self.no_struct = saved;
         self.mk(line, ExprKind::Array(items, is_vec))
@@ -3403,7 +3403,7 @@ impl Parser {
         let mut args = Vec::new();
         match name {
             "vec" => {
-                let e = self.array(line, true);
+                let e = self.array(line, true, close);
                 self.no_struct = saved;
                 return e;
             }
@@ -3663,7 +3663,7 @@ impl Parser {
             "assert" => {
                 let from = self.pos;
                 args.push(self.expr());
-                let text = expr_text(&self.toks[from..self.pos]);
+                let text = crate::pretty::condition(&self.toks[from..self.pos].to_vec());
                 self.eat(",");
                 if self.is(close) {
                     // Told apart from a message by the unit after it.

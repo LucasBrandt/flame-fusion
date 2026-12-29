@@ -1189,7 +1189,7 @@ impl Gen {
             let mut order = Vec::new();
             let mut texts = Vec::new();
             for (i, x) in self.instances.iter().enumerate() {
-                texts.push(plain(&self.resolve(&x.text, i)));
+                texts.push(self.sites.told_apart(&self.resolve(&x.text, i)));
                 let key = format!("{}|{}|{}", x.home, x.base, x.is_static);
                 if !families.contains_key(&key) {
                     order.push(key.clone());
@@ -1335,7 +1335,7 @@ impl Gen {
     // the one that can panic in the most places speaks for all.
     fn unite(&self, done: &mut Vec<String>) {
         let mut best: HashMap<String, usize> = HashMap::new();
-        let keys: Vec<String> = (0..done.len()).map(|i| format!("{}|{}", self.instances[i].home, plain(&done[i]))).collect();
+        let keys: Vec<String> = (0..done.len()).map(|i| format!("{}|{}", self.instances[i].home, self.sites.told_apart(&done[i]))).collect();
         for (i, key) in keys.iter().enumerate() {
             if best.get(key).map(|k| done[*k].len() < done[i].len()).unwrap_or(true) {
                 best.insert(key.clone(), i);

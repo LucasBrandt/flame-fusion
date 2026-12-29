@@ -1,0 +1,107 @@
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:34:
+assertion failed: (x + 1) * 2 == y
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:34:
+assertion failed: -(x + 1) > y
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:48:
+assertion failed: x * 2 == y - 1
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:48:
+assertion failed: -x > y - 1
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:62:
+assertion failed: -x * 2 == y
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:62:
+assertion failed: --x > y
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:62:
+assertion failed: -x == y && !(-x > y)
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:73:
+assertion failed: x == y
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:73:
+assertion failed: !!(x == y)
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:73:
+assertion failed: x == y && true
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:85:
+assertion failed: x == y || x > y
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:85:
+assertion failed: !!(x == y || x > y)
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:85:
+assertion failed: (x == y || x > y) && true
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:106:
+assertion failed: false
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:106:
+assertion failed: !!false
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:106:
+assertion failed: false && true
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:117:
+assertion failed: P { x: 1 }.m()
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:133:
+assertion failed: (&P { x: 1 }).m()
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:150:
+assertion failed: (*&P { x: 1 }).m()
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:168:
+assertion failed: g::<Vec<u8>>(3) == x + 4
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:194:
+assertion failed: (x as u8) as i32 == 77 && x as u8 == 1
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:194:
+assertion failed: [x, 3][0] == 77
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:194:
+assertion failed: (|| x)() == 77
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:194:
+assertion failed: &x == &77
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:201:
+assertion failed: ((x + y) as u8) as i32 == 77 && (x + y) as u8 == 1
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:201:
+assertion failed: [x + y, 3][0] == 77
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:201:
+assertion failed: (|| x + y)() == 77
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:201:
+assertion failed: &(x + y) == &77
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:212:
+assertion failed: (if x == 1 { 3 } else { 4 } as u8) as i32 == 77 &&
+    if x == 1 { 3 } else { 4 } as u8 == 1
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:212:
+assertion failed: [if x == 1 { 3 } else { 4 }, 3][0] == 77
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:212:
+assertion failed: (|| if x == 1 { 3 } else { 4 })() == 77
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:212:
+assertion failed: &if x == 1 { 3 } else { 4 } == &77
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:244:
+assertion failed: x == y | 1
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:244:
+assertion failed: !!(x == y | 1)
+
+thread 'main' panicked at tests/assert_in_macros.rs:4:244:
+assertion failed: x == y | 1 && true

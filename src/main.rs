@@ -22,6 +22,7 @@ mod options;
 mod parser;
 mod prelude;
 mod places;
+mod pretty;
 mod program;
 mod select;
 mod tokens;

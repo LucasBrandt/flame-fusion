@@ -39,7 +39,7 @@ const QUIET: &[&str] = &[
 
 // A place in the Rust, and what to know about it:
 //   ,  nothing          ^  the start of a #[track_caller] function, or one of std's own
-//   @  the call goes through a pointer, so a #[track_caller] function there names itself
+//   @  the call goes through a pointer or a trait object, so a #[track_caller] function there names itself
 //   >  the function in a variable that this is; whoever calls that is meant
 //   ~  a future, which says so if it is asked again after it was done
 //   =  an assert without a message; what it asserts comes after the place
@@ -165,6 +165,26 @@ pub fn plain(s: &str) -> String {
         out.push_str(if k == 0 { piece } else { piece.trim_start_matches(|c| c >= FIRST_MARK) });
     }
     out
+}
+
+impl Sites {
+    // The same, for telling versions of a function apart: whether a call goes through a trait object that hides
+    // a #[track_caller] is a difference.
+    pub fn told_apart(&self, s: &str) -> String {
+        if !self.list.iter().any(|x| x.0 > 0 && x.2 == '@') {
+            return plain(s);
+        }
+        let mut out = String::new();
+        for (k, piece) in s.split(MARK).enumerate() {
+            let rest = if k == 0 { piece } else { piece.trim_start_matches(|c| c >= FIRST_MARK) };
+            let n = piece[..piece.len() - rest.len()].chars().fold(0, |n, c| if c as usize >= 0x100000 { (c as usize - 0x100000) * BASE } else { n + c as usize - 0xF0000 });
+            if k > 0 && self.list[n].0 > 0 && self.list[n].2 == '@' {
+                out.push('@');
+            }
+            out.push_str(rest);
+        }
+        out
+    }
 }
 
 // Puts the marker before every call that has none yet.
@@ -330,6 +350,7 @@ impl Gen {
         let mut kind = ',';
         let mut said = 0;
         let mut std = None;
+        let mut hidden = false;
         match &e.kind {
             ExprKind::Method(_, _, _, _) | ExprKind::Call(_, _) | ExprKind::Index(_, _) if self.cx.in_lib => return String::new(),
             ExprKind::Method(_, name, _, _) => {
@@ -337,8 +358,9 @@ impl Gen {
                     Some(r) => (r.callee.sig, r.callee.self_ty.clone()),
                     None => return String::new(),
                 };
+                hidden = self.hides_tracked(sig, &of);
                 std = Some((sig, of));
-                if !self.may_panic(sig, name) {
+                if !hidden && !self.may_panic(sig, name) {
                     return String::new();
                 }
             }
@@ -349,9 +371,10 @@ impl Gen {
                     Some(c) => (c.sig, c.self_ty.clone()),
                     None => return String::new(),
                 };
+                hidden = self.hides_tracked(sig, &of);
                 std = Some((sig, of));
                 let name = self.cx.sigs[sig].name.clone();
-                if !self.may_panic(sig, &name) {
+                if !hidden && !self.may_panic(sig, &name) {
                     return String::new();
                 }
             }
@@ -394,7 +417,7 @@ impl Gen {
             if !def.at.is_empty() && !self.cx.sigs[sig].user {
                 return self.mark_at(&def.at, &def.name, &of);
             }
-            kind = if is_int(&of) { overflow_in(&def.name).unwrap_or(',') } else { ',' };
+            kind = if hidden { '@' } else if is_int(&of) { overflow_in(&def.name).unwrap_or(',') } else { ',' };
         }
         if self.tracked {
             return self.sites.marker((self.def_at.0, 0, kind, said));
@@ -419,6 +442,13 @@ impl Gen {
             Some((line, col)) => self.sites.marker((line, if line == 0 { 0 } else { col }, kind, said)),
             None => String::new(),
         }
+    }
+
+    // `#[track_caller]` on an impl's method, but not on the trait's: called by way of a `dyn`, it names itself.
+    fn hides_tracked(&self, sig: usize, of: &Ty) -> bool {
+        let s = &self.cx.sigs[sig];
+        s.user && !s.trait_name.is_empty() && is_dyn(&strip(&self.cx.full(of))) && !self.is_tracked(sig)
+            && self.cx.sigs.iter().zip(&self.cx.defs).any(|(o, d)| d.tracked && o.name == s.name && o.trait_name == s.trait_name)
     }
 
     // A function of the program's own panics in its own code, which has markers of its own.

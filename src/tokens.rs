@@ -25,7 +25,7 @@ pub fn tokens_text(toks: &Vec<Tok>) -> String {
     out
 }
 
-fn text_of(t: &Tok) -> String {
+pub fn text_of(t: &Tok) -> String {
     match t.kind {
         T::Ident if t.text.starts_with("$crate#") => "$crate".to_string(),
         T::Ident if !t.raw.is_empty() => t.raw.clone(),
@@ -61,7 +61,7 @@ fn nodes(toks: &Vec<Tok>) -> Vec<Node> {
     out
 }
 
-fn spaced(a: &Tok, b: &Tok) -> bool {
+pub fn spaced(a: &Tok, b: &Tok) -> bool {
     if !a.gap || is(a, ".") {
         return false;
     }

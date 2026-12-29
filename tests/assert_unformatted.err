@@ -1,0 +1,130 @@
+
+thread 'main' panicked at tests/assert_unformatted.rs:3:6:
+assertion failed: a + a == b * 3
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/assert_unformatted.rs:3:31:
+assertion failed: a == b && !(a > b)
+
+thread 'main' panicked at tests/assert_unformatted.rs:3:60:
+assertion failed: f(a, b)
+
+thread 'main' panicked at tests/assert_unformatted.rs:3:83:
+assertion failed: p.m(a, b)
+
+thread 'main' panicked at tests/assert_unformatted.rs:3:110:
+assertion failed: v.iter().all(|x| *x > 1)
+
+thread 'main' panicked at tests/assert_unformatted.rs:3:148:
+assertion failed: v[0] == 2
+
+thread 'main' panicked at tests/assert_unformatted.rs:3:172:
+assertion failed: matches!(o,Some(1)|None if false)
+
+thread 'main' panicked at tests/assert_unformatted.rs:4:6:
+assertion failed: p == P { x: 2 }
+
+thread 'main' panicked at tests/assert_unformatted.rs:4:32:
+assertion failed: p == (P { x: 2 })
+
+thread 'main' panicked at tests/assert_unformatted.rs:4:60:
+assertion failed: -a > 0
+
+thread 'main' panicked at tests/assert_unformatted.rs:4:81:
+assertion failed: *r > 1
+
+thread 'main' panicked at tests/assert_unformatted.rs:4:102:
+assertion failed: (a as u8) < 1u8
+
+thread 'main' panicked at tests/assert_unformatted.rs:4:132:
+assertion failed: p.v::<i32>()
+
+thread 'main' panicked at tests/assert_unformatted.rs:4:161:
+assertion failed: g::<Vec<u8>>(vec![1,2])
+
+thread 'main' panicked at tests/assert_unformatted.rs:4:201:
+assertion failed: (a..=b) == (2..=3)
+
+thread 'main' panicked at tests/assert_unformatted.rs:4:234:
+assertion failed: (1..3).contains(&4)
+
+thread 'main' panicked at tests/assert_unformatted.rs:5:6:
+assertion failed: ["a", "b"].contains(&"c")
+
+thread 'main' panicked at tests/assert_unformatted.rs:5:47:
+assertion failed: { let q = 1; q == 2 }
+
+thread 'main' panicked at tests/assert_unformatted.rs:5:78:
+assertion failed: if a == 1 { false } else { true }
+
+thread 'main' panicked at tests/assert_unformatted.rs:5:119:
+assertion failed: !true
+
+thread 'main' panicked at tests/assert_unformatted.rs:5:141:
+assertion failed: !t.1
+
+thread 'main' panicked at tests/assert_unformatted.rs:5:168:
+assertion failed: o.is_some()
+
+thread 'main' panicked at tests/assert_unformatted.rs:5:197:
+assertion failed: v.iter().map(|&(ref x)| x).any(|x| x == &9)
+
+thread 'main' panicked at tests/assert_unformatted.rs:6:6:
+assertion failed: a == b
+
+thread 'main' panicked at tests/assert_unformatted.rs:7:17:
+assertion failed: a == b
+
+thread 'main' panicked at tests/assert_unformatted.rs:7:48:
+assertion failed: ((a == b))
+
+thread 'main' panicked at tests/assert_unformatted.rs:7:73:
+assertion failed: "a\n" == "b"
+
+thread 'main' panicked at tests/assert_unformatted.rs:7:100:
+assertion failed: 1_000 == 1e3 as i32 + 0xFF
+
+thread 'main' panicked at tests/assert_unformatted.rs:7:139:
+assertion failed: v.len() == 0 || v.is_empty()
+
+thread 'main' panicked at tests/assert_unformatted.rs:7:180:
+assertion failed: !v.contains(&1) && (|| false)()
+
+thread 'main' panicked at tests/assert_unformatted.rs:7:225:
+assertion failed: <i32 as Default>::default() == 1
+
+thread 'main' panicked at tests/assert_unformatted.rs:7:272:
+assertion failed: a & 1 == 0
+
+thread 'main' panicked at tests/assert_unformatted.rs:7:295:
+assertion failed: v == [1; 2]
+
+thread 'main' panicked at tests/assert_unformatted.rs:7:320:
+assertion failed: match a { 1 => false, _ => true, }
+
+thread 'main' panicked at tests/assert_unformatted.rs:7:362:
+assertion failed: unsafe { false }
+
+thread 'main' panicked at tests/assert_unformatted.rs:7:392:
+assertion failed: v.first().map_or(false, |x: &i32| -> bool { *x == 2 })
+
+thread 'main' panicked at tests/assert_unformatted.rs:7:454:
+assertion failed: (a, b) == (2, 1)
+
+thread 'main' panicked at tests/assert_unformatted.rs:7:484:
+assertion failed: (a,) == (2,)
+
+thread 'main' panicked at tests/assert_unformatted.rs:7:511:
+assertion failed: [3] == v[..1]
+
+thread 'main' panicked at tests/assert_unformatted.rs:7:539:
+assertion failed: v == vec!(1)
+
+thread 'main' panicked at tests/assert_unformatted.rs:7:566:
+assertion failed: format!("{a}") == "2"
+
+thread 'main' panicked at tests/assert_unformatted.rs:7:602:
+assertion failed: std::mem::size_of::<i32>() == 1
+
+thread 'main' panicked at tests/assert_unformatted.rs:7:648:
+assertion failed: 'a' == '\u{62}' && b"x" == b"y"
