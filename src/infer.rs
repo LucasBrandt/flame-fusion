@@ -1452,6 +1452,15 @@ impl Cx {
         self.impls[trait_name].iter().any(|i| i.user && i.could_be(name) && self.matches(&i.self_ty, &t, &mut HashMap::new()))
     }
 
+    // `Visitable<NodeId = N>`, where NodeId belongs to a supertrait: which one?
+    fn declares(&self, tr: &str, name: &str) -> Option<String> {
+        let def = self.traits.get(tr)?;
+        if def.assoc.iter().any(|a| a.name == name) {
+            return Some(tr.to_string());
+        }
+        def.supers.iter().find_map(|s| self.declares(&con_name(s), name))
+    }
+
     // <t as _>::name
     pub fn project(&self, t: &Ty, name: &str, of: Option<&Ty>) -> Option<Ty> {
         let own = self.raw(t);
@@ -1477,7 +1486,8 @@ impl Cx {
             _ => (String::new(), Vec::new()),
         };
         // `DoubleEndedIterator`'s Item is Iterator's.
-        let owner = if tr.ends_with("Iterator") && tr != "IntoIterator" { "Iterator" } else { tr.as_str() };
+        let owner = if tr.ends_with("Iterator") && tr != "IntoIterator" { "Iterator".to_string() } else { self.declares(&tr, name).unwrap_or(tr.clone()) };
+        let owner = owner.as_str();
         for i in self.with_assoc.get(name).unwrap_or(&Vec::new()) {
             if !owner.is_empty() && i.trait_name != owner || !i.could_be(name_in(&t)) {
                 continue;
