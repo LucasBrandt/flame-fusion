@@ -12,6 +12,7 @@ use crate::memory::{unbox, Seen};
 use crate::library::{is_lib, is_lib_line, is_plain, makers};
 use crate::loud::Loud;
 use crate::names::*;
+use crate::options::last_call;
 use crate::parser::int_value;
 use crate::places::{call_at, own_place, plain, Sites};
 use crate::typename::{full_name, unclear, unknown};
@@ -54,6 +55,7 @@ pub struct Gen {
     pub known: Known, // see src/bounds.rs
     pub lent: HashSet<usize>, // arguments that need no copy, see src/copies.rs
     pub keepers: HashMap<usize, bool>,
+    pub takers: HashMap<String, bool>, // is every method of the program by this name one that takes its `self`?
     pub readers: HashMap<usize, bool>,
     pub changed: Vec<usize>, // variables that were assigned to so far
     pub aborts: bool, // compiled with -C panic=abort
@@ -1164,7 +1166,12 @@ impl Gen {
 
     fn copied(&self, s: &str, t: &Ty) -> String {
         let how = if self.clones_itself(t) { "bit_dup" } else { "deep_dup" };
-        self.dup_with(s, t, how)
+        let copy = self.dup_with(s, t, how);
+        // Another field of a union than the one that was written is a new thing anyway.
+        match last_call(s) {
+            Some((dot, "load", Some(of))) if of.starts_with("Rust::T::") && copy.strip_suffix(".deep_dup") == Some(s) => format!("{}.read({})", &s[..dot], of),
+            _ => copy,
+        }
     }
 
     // `n` times a default. An array half made is dropped again, the last one first as in `[a(), b()]`.
@@ -8372,6 +8379,15 @@ impl Gen {
             let key = payload(&recv_ty)[0].clone();
             if ["Rc", "Cow"].contains(&con_name(&key).as_str()) {
                 self.cx.expect.insert(args[0].id, ref_to(key));
+            }
+        }
+        if name == "into" && !sig.user && self.is_copied(recv) {
+            // `x.into()` is `Of::from(x)`, see `convert`.
+            let (from, to) = (peel(&self.own_ty(recv)), peel(&self.own_ty(e)));
+            if self.cx.in_rust(&con_name(&to)) && show(&from) != show(&to) {
+                if let Some(c) = self.cx.callee(&to, "from", &vec![from]) {
+                    self.lend_copies(&c, &[recv], None);
+                }
             }
         }
         if sig.user {

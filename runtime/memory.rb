@@ -64,9 +64,9 @@ module Rust
   end
 
   class ScalarType < Type
-    attr_reader :size, :codes
+    attr_reader :size, :codes, :whole
 
-    def initialize(name, size, code) = (super(name, size, size); @code, @codes = code, "#{code}*")
+    def initialize(name, size, code) = (super(name, size, size); @code, @codes, @whole = code, "#{code}*", code&.match?(/\A[CcSsLlQq]/))
     # (nil is what nobody has written yet: `write_bytes` into the middle of an array of u8.)
     def bytes(v) = v.nil? ? Array.new(size, 0) : [v].pack(@code).bytes
     def build(mem, at) = mem.bytes(at, size).pack("C*").unpack1(@code)
@@ -993,15 +993,53 @@ module Rust
 
   # What unions and MaybeUninit are made of.
   module Raw
-    attr_reader :memory, :layout
+    attr_reader :layout
 
     def adopt(memory, layout) = (@memory, @layout = memory, layout; self)
-    def load(type) = @memory.load(0, type, @memory.laid_over)
-    def store(type, x) = (@memory.store(0, type, x); nil)
-    def at(type) = Ptr.new(@memory, 0, type)
-    def deep_dup = self.class.allocate.adopt(@memory.slice(0, @memory.size, @memory.align), @layout)
+
+    # Mostly somebody puts something in and takes the same out again. So there is no memory until it takes one, only
+    # what was put in, and as what.
+    def fresh(layout, type = nil, x = nil) = (@layout, @type, @x = layout, type, x; self)
+
+    def memory
+      @memory ||= Mem.new(@layout.size, @layout.align).tap { |m| m.slots[0] = [@type, Cell.new(@x)] if @type }
+    end
+
+    def freeze = (memory; super)
+    def folded = @memory ? nil : [@type, @x]
+
+    def load(type)
+      return @x if @memory.nil? && type.equal?(@type)
+      memory.load(0, type, memory.laid_over)
+    end
+
+    # For somebody who wants a copy.
+    def read(type) = @memory.nil? && !type.equal?(@type) && turned(type) || load(type).deep_dup
+
+    # What was put in as one array of numbers and comes out as another.
+    def turned(type)
+      return unless @memory.nil? && type.instance_of?(ArrayType) && @type.instance_of?(ArrayType) && @type.size == type.size
+      have, want = @type.item, type.item
+      return unless have.instance_of?(ScalarType) && want.instance_of?(ScalarType) && have.whole && want.whole && @x.instance_of?(::Array) && !@x.include?(nil)
+      @x.pack(have.codes).unpack(want.codes)
+    end
+
+    def store(type, x)
+      return memory.store(0, type, x) && nil unless @memory.nil? && (@type.nil? || type.equal?(@type)) && type.size != 0
+      @type, @x = type, x
+      nil
+    end
+
+    def at(type) = Ptr.new(memory, 0, type)
+
+    def deep_dup
+      return self.class.allocate.fresh(@layout, @type, @type&.copy(@x)) unless @memory
+      self.class.allocate.adopt(@memory.slice(0, @memory.size, @memory.align), @layout)
+    end
+
     def replace(o)
-      return lay_into(@memory, 0, o) if @memory.laid_over
+      return fresh(@layout, *o.folded) if @memory.nil? && o.folded
+      return lay_into(memory, 0, o) if memory.laid_over
       @memory.clear(0, @memory.size)
       o.memory.slots.each { |k, s| @memory.slots[k] = s }
       self
@@ -1009,6 +1047,7 @@ module Rust
 
     # mem::swap keeps the old one while the new one moves in.
     def dup
+      return self.class.allocate.fresh(@layout, @type, @type&.in_place? ? @x.dup : @x) unless @memory
       mem = Mem.new(@memory.size, @memory.align)
       @memory.slots.each { |k, (type, cell)| mem.slots[k] = [type, Cell.new(type.in_place? ? cell.v.dup : cell.v)] }
       self.class.allocate.adopt(mem, @layout)
@@ -1023,7 +1062,7 @@ module Rust
     include Raw
     def self.define_fields(names, positional) = (@field_names, @positional = names, positional)
     def self.make(layout, type = nil, x = nil)
-      u = allocate.adopt(Mem.new(layout.size, layout.align), layout)
+      u = allocate.fresh(layout)
       u.store(type, x) if type
       u
     end
@@ -1032,7 +1071,7 @@ module Rust
 
   class MaybeUninit
     include Raw
-    def self.uninit(layout) = allocate.adopt(Mem.new(layout.size, layout.align), layout)
+    def self.uninit(layout) = allocate.fresh(layout)
     def self.of(layout, type, x) = uninit(layout).tap { |u| u.store(type, x) }
     def self.zeroed(layout) = uninit(layout).tap { |u| layout.size.times { |i| u.memory.slots[i] = [T::U8, Cell.new(0)] } }
     def write(type, x) = at(type).tap { |p| p.v = x }

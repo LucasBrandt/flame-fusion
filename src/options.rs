@@ -5,9 +5,18 @@ use crate::ast::*;
 use crate::codegen::{payload, Gen};
 use crate::infer::*;
 use crate::names::*;
+use crate::places::plain;
+
+// `or_default` comes with marks for where it is called. If nothing in it can fail, nobody will ask.
+fn placeless(s: &str) -> String {
+    let bare = plain(s);
+    let key = last_call(&bare).and_then(|(dot, _, _)| last_call(&bare[..dot])).and_then(|(_, _, key)| key);
+    let calm = key.is_some_and(|k| k.chars().all(|c| c.is_ascii_alphanumeric() || "@_., []".contains(c)) && !k.contains("unwrap"));
+    if calm { bare } else { s.to_string() }
+}
 
 // The last call in a chain of them, `a.b(c).d(e)`: where its dot is, its name, and what is in the parentheses.
-fn last_call(s: &str) -> Option<(usize, &str, Option<&str>)> {
+pub fn last_call(s: &str) -> Option<(usize, &str, Option<&str>)> {
     let (mut depth, mut quoted, mut escaped, mut dot) = (0, false, false, None);
     for (i, c) in s.char_indices() {
         if escaped {
@@ -137,7 +146,8 @@ impl Gen {
 
     // `map.entry(k).or_insert(Vec::new())`, for something that is not nil: `(map[k] ||= [])`.
     pub fn without_entry(&self, e: &Expr, s: String) -> String {
-        let Some((map, key, value)) = self.entry_in(e, &s, "or_insert") else {
+        let bare = placeless(&s);
+        let Some((map, key, value)) = self.entry_in(e, &bare, "or_insert") else {
             return s;
         };
         if ["[]", "{}", "+\"\""].contains(&value) { format!("({}[{}] ||= {})", map, key, value) } else { s }
@@ -176,7 +186,8 @@ impl Gen {
         if star != "*" || !(is_int(&con_name(&t)) || is_con(&t, "f64")) || self.disturbs(added) {
             return None;
         }
-        let (map, key, value) = self.entry_in(inner, cell, "or_insert_ref")?;
+        let cell = placeless(cell);
+        let (map, key, value) = self.entry_in(inner, &cell, "or_insert_ref")?;
         if !map.chars().all(|c| c.is_ascii_alphanumeric() || "@_.".contains(c)) {
             return None; // it is looked at twice
         }

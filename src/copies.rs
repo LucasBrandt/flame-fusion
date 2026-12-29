@@ -53,7 +53,7 @@ impl Gen {
             return;
         }
         // Where things have addresses, nobody may ask for one.
-        if !self.keeps_nothing(c.sig) || self.cx.low && !self.only_reads(c.sig) || args.iter().any(|a| !self.cx.is_copy(&self.own_ty(a)) || self.disturbs(a) || self.may_change(a)) {
+        if !self.keeps_nothing(c.sig) || self.cx.low && !self.only_reads(c.sig) || args.iter().any(|a| !matches!(&a.kind, ExprKind::Closure(_, _, _)) && !self.cx.is_copy(&self.own_ty(a)) || self.disturbs(a) || self.may_change(a)) {
             return;
         }
         for a in args {
@@ -69,6 +69,11 @@ impl Gen {
             return *known;
         }
         let f = std::rc::Rc::clone(&self.cx.defs[sig]);
+        if self.takers.is_empty() {
+            for s in self.cx.sigs.iter().filter(|s| s.self_kind != SelfKind::Static) {
+                *self.takers.entry(s.name.clone()).or_insert(true) &= s.self_kind == SelfKind::Value;
+            }
+        }
         let mut names: Vec<&str> = f.params.iter().filter_map(|p| if let PatKind::Bind(n, _, _, _) = &p.pat.kind { Some(n.as_str()) } else { None }).collect();
         if f.self_kind == SelfKind::Value {
             names.push("self");
@@ -81,7 +86,9 @@ impl Gen {
                 read += match &x.kind {
                     ExprKind::Field(a, _) | ExprKind::Index(a, _) | ExprKind::Cast(a, _) => is(a) as usize,
                     ExprKind::Binary(_, a, b) => is(a) as usize + is(b) as usize,
-                    ExprKind::Call(_, args) | ExprKind::Method(_, _, _, args) => args.iter().filter(|a| is(a)).count(),
+                    ExprKind::Call(f, args) => args.iter().filter(|a| is(a)).count() + is(f) as usize,
+                    // (`p.into()` copies p, or gives it away.)
+                    ExprKind::Method(a, name, _, args) => args.iter().filter(|a| is(a)).count() + (is(a) && *self.takers.get(name).unwrap_or(&false)) as usize,
                     _ => 0,
                 };
             });
@@ -90,7 +97,7 @@ impl Gen {
         all == read
     }
 
-    // A function that has no closure to put its arguments in, nor a future.
+    // A function that puts its arguments in no closure, nor in a future.
     fn keeps_nothing(&mut self, sig: usize) -> bool {
         if let Some(known) = self.keepers.get(&sig) {
             return *known;
@@ -98,7 +105,14 @@ impl Gen {
         let f = std::rc::Rc::clone(&self.cx.defs[sig]);
         let mut fine = !f.is_async && f.params.iter().all(|p| matches!(p.pat.kind, PatKind::Bind(_, _, RefKind::Move, None) | PatKind::Wild));
         match &f.body {
-            Some(b) => walk_block(b, &mut |x| fine = fine && !matches!(&x.kind, ExprKind::Closure(_, _, _) | ExprKind::Async(_, _))),
+            Some(b) => {
+                let named = |p: &Path| p.segs[0] == "self" || f.params.iter().any(|q| matches!(&q.pat.kind, PatKind::Bind(n, _, _, _) if n.split('#').next() == p.segs[0].split('#').next()));
+                walk_block(b, &mut |x| match &x.kind {
+                    ExprKind::Closure(_, body, _) => walk(body, &mut |x| fine = fine && !matches!(&x.kind, ExprKind::Path(p) if named(p)) && !matches!(&x.kind, ExprKind::Macro(_, _) | ExprKind::Format(_))),
+                    ExprKind::Async(_, _) => fine = false,
+                    _ => {}
+                });
+            }
             None => fine = false,
         }
         self.keepers.insert(sig, fine);
