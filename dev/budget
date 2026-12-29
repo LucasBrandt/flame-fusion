@@ -5,7 +5,7 @@
 #   dev/budget [compiler.rb]
 #
 # What instructions do not see: misses in the caches, sleeping, waiting, and what is done in processes the compiler
-# starts. So the seconds that pass count as well, but only if they are far out of proportion to the instructions.
+# starts. So CPU time and the time that passes count as well, but only if they are far out of proportion to the instructions.
 # Where nobody counts instructions (that is, not on macOS), it goes by CPU time, with limits to match.
 require_relative "../tests/limit"
 require_relative "../tests/slots"
@@ -15,9 +15,9 @@ compiler = ARGV[0] || "bin/verneuil"
 # What it may cost, in units of the yardstick. These only go down.
 BUDGET = { "tests/hello.rs" => 3.9, "tests/json.rs" => 3.3, "src/main.rs" => 52.3 }
 CPU_BUDGET = { "tests/hello.rs" => 7, "tests/json.rs" => 6, "src/main.rs" => 90 }
-# Seconds per instruction, compared with the yardstick's. 1.7 on a quiet machine, up to 2.1 (best of three) on one with
-# three times as much to do as it has fast cores.
-SLOWER = 2.5
+# Seconds per instruction, compared with the yardstick's. On a quiet machine both are 1.7. The best of three on one with
+# three times as much to do as it has fast cores: up to 2.1 for CPU time (fast and slow cores differ), 2.5 for what passes.
+SLOWER = { cpu: 2.6, seconds: 4 }
 YARDSTICK = "h = {}; 700_000.times { |i| s = \"k\#{i % 1000}\"; h[s] = [i, h[s]&.first].dup; s.sub(/k/, '') if i % 7 == 0 }"
 
 Cost = Struct.new(:instructions, :cpu, :seconds)
@@ -43,9 +43,9 @@ over = Slots.hold do
       after = yardstick
       unit = ->(what) { (before[what] + after[what]) / 2 }
       units = it[counted ? :instructions : :cpu] / unit.(counted ? :instructions : :cpu)
-      slower = counted ? it.seconds / unit.(:seconds) / units : 0
-      puts format("%-16s %6.2f s, %5.2f of %g units%s", file, it.cpu, units, most, counted ? format(", %.1f of %g times the yardstick's seconds per instruction", slower, SLOWER) : "")
-      units <= most && slower <= SLOWER
+      slower = counted ? SLOWER.map { |what, limit| [it[what] / unit.(what) / units, limit] } : []
+      puts format("%-16s %6.2f s, %5.2f of %g units%s", file, it.cpu, units, most, slower.map { |x, limit| format(", %.1f of %g", x, limit) }.join)
+      units <= most && slower.all? { |x, limit| x <= limit }
     end
   end
 end
