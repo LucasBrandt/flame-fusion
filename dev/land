@@ -32,10 +32,10 @@ stop "not on a branch of its own" if branch.empty? || branch == "main"
 system("git", "checkout", "-q", "--", *GENERATED)
 stop "commit your work first:\n#{`git status --short`}" unless `git status --porcelain`.empty?
 
-committed = `git rev-parse HEAD`.strip
 lock = File.open(File.join(MAIN, ".git/land.lock"), File::RDWR | File::CREAT)
 puts "waiting for another landing to finish" unless lock.flock(File::LOCK_EX | File::LOCK_NB)
 lock.flock(File::LOCK_EX)
+committed = `git rev-parse HEAD`.strip # with what was committed during the wait
 
 CLEAN = File.join(ROOT, "target/clean")
 unless sh("git", "-C", CLEAN, "rev-parse", "--show-toplevel") == ["#{File.realpath(ROOT)}/target/clean\n", true]
