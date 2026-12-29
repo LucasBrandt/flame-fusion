@@ -1,0 +1,25 @@
+deref
+1 alloc::string::String
+2 deref_types::W
+deref_mut
+3 alloc::string::String
+4 deref_types::W
+5 deref_types::W
+6 &mut deref_types::W
+7 deref_types::W
+8 i32
+9 alloc::boxed::Box<i32>
+10 i32
+11 alloc::rcs::rc::Rc<i32>
+12 [u8]
+13 alloc::vec::Vec<u8>
+14 [u8]
+15 &alloc::vec::Vec<u8>
+16 i32
+17 i32
+18 i32
+[u8] str
+called
+i32
+called
+4

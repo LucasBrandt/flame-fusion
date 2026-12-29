@@ -100,6 +100,15 @@ struct Local {
     ty: Ty,
 }
 
+// What a Vec or a String dereferences to.
+fn contents(t: &Ty) -> Option<Ty> {
+    match t {
+        Ty::Con(n, args) if n == "Vec" && !is_slice(t) => Some(slice_of(args[0].clone())),
+        Ty::Con(n, _) if n == "String" => Some(con("str")),
+        _ => None,
+    }
+}
+
 #[derive(Clone, Debug)]
 enum Pending {
     Collect(Ty, Ty),
@@ -139,7 +148,7 @@ pub struct Cx {
     pub const_vals: HashMap<String, Expr>,
     pub indexed: HashSet<usize>, // method calls that stand for `&x[i]`
     passed: Option<usize>, // how many arguments the path being resolved is called with
-    pub unchanged: HashSet<usize>, // method calls that give back what they are called on
+    pub derefs: HashMap<usize, Expr>, // `x.deref()` that is `&*x`: the place
     pub once: HashSet<usize>, // calls that use up the closure
     pub editions: HashMap<usize, usize>,
     pub closure_rets: HashMap<usize, Ty>,
@@ -3104,7 +3113,7 @@ impl Cx {
         self.chains = HashMap::new();
         self.once = HashSet::new();
         self.indexed = HashSet::new();
-        self.unchanged = HashSet::new();
+        self.derefs = HashMap::new();
         self.const_res = HashMap::new();
         self.mut_inner = HashMap::new();
         self.ref_binds = HashMap::new();
@@ -4245,6 +4254,9 @@ impl Cx {
                     return args[0].clone();
                 }
             }
+            if let Some(x) = contents(&t) {
+                return x;
+            }
             return match self.deref_step(&t) {
                 Some(x) => x,
                 None => self.shallow(&t), // a Box
@@ -5174,6 +5186,47 @@ impl Cx {
         })
     }
 
+    // `r.deref()` where the Deref is std's own: what `*r` or `**r` is, a type for every star. As rustc looks for
+    // methods, `deref(&self)` fits a `&X` if X has a Deref, and only then a reference to that `&X`; a `&mut X`
+    // is always borrowed itself, whatever X is.
+    fn stars(&self, rt: &Ty, is_mut: bool) -> Option<Vec<Ty>> {
+        let known = |x: &Ty| self.known(x) && {
+            let theirs = |i: usize| !self.sigs[i].trait_name.starts_with("Deref");
+            !self.lookup(x, if is_mut { "deref_mut" } else { "deref" }).into_iter().any(theirs)
+        };
+        let (x, by_mut) = match self.own(rt) {
+            Ty::Ref(x) => (*x, false),
+            Ty::RefMut(x) => (*x, true),
+            _ => return self.std_target(rt).filter(known).map(|t| vec![t]),
+        };
+        if !known(&x) || !by_mut && is_mut {
+            return None;
+        }
+        // Behind a type parameter it does not show that this is a reference.
+        if by_mut && !is_mut || self.known_as(rt).is_some_and(|t| !t.starts_with('&')) {
+            return Some(vec![x]);
+        }
+        let to = match self.own(&x) {
+            Ty::RefMut(y) => Some(*y),
+            Ty::Ref(y) if !is_mut => Some(*y),
+            Ty::Ref(_) => return None,
+            _ => self.std_target(&x),
+        };
+        match to {
+            Some(y) => Some(vec![x, y]),
+            None if self.deref_step(&x).is_some() => None,
+            None => Some(vec![x]),
+        }
+    }
+
+    // The Target of a type of std's that is no reference and has no `deref` in std.rsi or src/std.
+    fn std_target(&self, t: &Ty) -> Option<Ty> {
+        match self.own(t) {
+            Ty::Con(n, args) if ["Box", "Rc", "Arc", "Guard", "Lazy", "Cow"].contains(&n.as_str()) => Some(args[0].clone()),
+            t => contents(&t),
+        }
+    }
+
     fn method(&mut self, e: &Expr, recv: &Expr, name: &str, gens: &Vec<Ty>, args: &Vec<Expr>) -> Ty {
         let rt = self.infer(recv);
         // What is known already comes first. `name.as_deref().unwrap_or(&x)`: what as_deref leads to is
@@ -5188,11 +5241,16 @@ impl Cx {
             self.indexed.insert(e.id);
             return if name == "index" { ref_to(t) } else { mut_to(t) };
         }
-        if let (Ty::Ref(x) | Ty::RefMut(x), true) = (self.own(&rt), args.is_empty() && (name == "deref" || name == "deref_mut")) {
-            // `impl Deref for &T`: what it leads to is what it points at.
-            if self.known(&x) && self.known_as(&rt).is_none_or(|t| !t.starts_with('&')) && self.lookup(&x, name).is_empty() && self.deref_step(&x).is_none() {
-                self.unchanged.insert(e.id);
-                return if name == "deref" { ref_to(*x) } else { mut_to(*x) };
+        if args.is_empty() && (name == "deref" || name == "deref_mut") {
+            if let Some(stars) = self.stars(&rt, name == "deref_mut") {
+                let mut place = recv.clone();
+                for t in stars {
+                    self.types.push(t);
+                    place = Expr { id: self.types.len() - 1, line: e.line, kind: ExprKind::Unary("*".to_string(), Box::new(place)) };
+                }
+                let t = self.types[place.id].clone();
+                self.derefs.insert(e.id, place);
+                return if name == "deref" { ref_to(t) } else { mut_to(t) };
             }
         }
         let mut res = if name == "fmt" && args.len() == 1 {

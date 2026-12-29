@@ -3127,6 +3127,16 @@ impl Gen {
         }
     }
 
+    // Nobody can tell whether this was worked out.
+    fn is_idle(&self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Ref(_, x) => self.is_idle(x),
+            ExprKind::Str(_) | ExprKind::Closure(_, _, _) => true,
+            ExprKind::Array(items, _) | ExprKind::Tuple(items) => items.iter().all(|x| self.is_idle(x)),
+            _ => self.repeatable(e),
+        }
+    }
+
     // Safe to write out twice: no calls, no temporaries.
     fn repeatable(&self, e: &Expr) -> bool {
         match &e.kind {
@@ -5637,7 +5647,12 @@ impl Gen {
                             self.modest = !args.is_empty() && self.is_modest(&args[0]);
                             let made = self.static_call(&c, &vals, &out, e.line);
                             self.modest = false;
-                            made
+                            // What asks only about the type still has its argument worked out.
+                            if !sig.user && sig.name.ends_with("_of_val") && !made.contains(&vals[0]) && !self.is_idle(&args[0]) {
+                                format!("({}; {})", vals[0], made)
+                            } else {
+                                made
+                            }
                         };
                         let made = match iter_name(&sig.owner, &sig.name, &out) {
                             Some(called) if self.placed.contains("iterators") => format!("{}.called(\"{}\")", atom(&made), called),
@@ -5937,8 +5952,8 @@ impl Gen {
     }
 
     fn method(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, elide: bool) -> String {
-        if self.cx.unchanged.contains(&e.id) {
-            return self.hold(recv);
+        if let Some(place) = self.cx.derefs.get(&e.id).cloned() {
+            return self.expr(&Expr { id: e.id, line: e.line, kind: ExprKind::Ref(name == "deref_mut", Box::new(place)) });
         }
         if self.cx.indexed.contains(&e.id) {
             let place = Expr { id: e.id, line: e.line, kind: ExprKind::Index(Box::new(recv.clone()), Box::new(args[0].clone())) };
