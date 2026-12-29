@@ -101,6 +101,8 @@ module Rust
   # What `--keep-going` leaves behind. Not a panic: nothing written in Rust may catch it.
   class NotCompiled < StandardError; end
 
+  class Unsupported < NotImplementedError; end
+
   class Panic < StandardError
     attr_accessor :payload, :silent, :place
   end
@@ -1517,7 +1519,6 @@ module Rust
       raise
     end
 
-    def to_list = LinkedList.new(to_a)
     def to_string
       Rust.panic_in("alloc/src/raw_vec/mod.rs:29:5", "capacity overflow") if trusted? && hint[0] >= 1 << 60
       +to_a.join
@@ -5902,7 +5903,7 @@ module Rust
     def repeat(x, n) = n > (1 << 40) ? TooMany.new(n) : Array.new(n) { |i| i + 1 < n ? (block_given? ? yield(x) : x.deep_dup) : x }
     def units(n) = n < 1 << 24 ? Array.new(n, nil) : Units.new(n)
     def array_from(n) = Array.new(n) { |i| yield(i) }
-    def to_vec(x) = x.is_a?(Cow) ? to_vec(x.v) : (x.is_a?(::String) ? x.bytes : x.iter.to_a)
+    def to_vec(x) = x.is_a?(Cow) ? x.into_owned : (x.is_a?(::String) ? x.bytes : x.iter.to_a)
 
     # std::range::Range and its siblings, as a Ruby range.
     def span_of(r)

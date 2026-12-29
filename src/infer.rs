@@ -131,12 +131,12 @@ enum Pending {
     Parse(Ty, Ty),
     Item(Ty, Ty),
     Assoc(Ty, String, Option<Box<Ty>>, Ty),
-    Same(Ty, Ty),
     AsRef(Ty, Ty),
     Into(Ty, Ty),
     TryInto(Ty, Ty, Ty),
     Join(Ty, Ty),
     CowFrom(Ty, Ty), // `Cow::from(x)`: the types of x and of what the Cow borrows
+    Total(Ty, Ty, &'static str), // what a sum or product comes to, of these items
     Bound(Ty, Ty), // what was passed for a type parameter, and a trait it needs
     Reveal(Callee, String, Ty), // `-> impl Trait`: which type parameter stands for it, and what the caller has for it
 }
@@ -184,6 +184,7 @@ pub struct Cx {
     pub homes: crate::typename::Homes,
     fmt_bounds: Vec<(Ty, String)>, // `T: Display` in the function at hand
     pub low: bool, // see `peel`
+    pub tells: bool, // VERNEUIL_UNSETTLED=1
     named: HashMap<String, usize>, // how many methods of the program have this name
     pub mixed_fns: Vec<String>, // functions that share a variable with others, by the names in their types
     lenient: Cell<bool>, // an impl for Box<T> will do for a T
@@ -2282,7 +2283,23 @@ impl Cx {
                     return;
                 }
             }
-            Pending::Same(a, b) | Pending::AsRef(a, b) => {
+            Pending::Total(sum, item, tr) => {
+                if self.known(sum) {
+                    // A `Poly<_>`: the impl knows what of. As an `Option<Poly<_>>`, of what is in the items.
+                    let (mut sum, mut item) = (self.shallow(sum), item.clone());
+                    if let (Ty::Con(n, a), "Option" | "Result") = (&sum, con_name(&sum).as_str()) {
+                        match strip(&self.shallow(&item)) {
+                            Ty::Con(m, b) if m == *n => (sum, item) = (self.shallow(&a[0]), b[0].clone()),
+                            _ => return,
+                        }
+                    }
+                    if self.is_user(&con_name(&sum)) {
+                        self.pending.push(Pending::Bound(sum, con1(tr, item)));
+                    }
+                    return;
+                }
+            }
+            Pending::AsRef(a, b) => {
                 if self.known(a) {
                     return;
                 }
@@ -2369,11 +2386,19 @@ impl Cx {
                 if let (Some(x), Some(y)) = (copied, self.item_of(&t)) {
                     self.unify(&y, &x);
                 }
+            } else if m == "Vec" && ["str", "String", "std::CString"].contains(&n.as_str()) {
+                self.unify(&b[0], &con("u8"));
+            } else if let (true, true, Ty::Con(_, x)) = (m == "Vec", n == "Cow", &f) {
+                if let Some(x) = self.item_of(&x[x.len() - 1]) {
+                    self.unify(&b[0], &x);
+                }
+            } else if m == n && !is_borrow(&f) && !(m == "Option" && has_var(&f)) {
+                self.unify(&f, &t);
             } else if n.ends_with("NonZero") && is_int(m) {
                 if let Some(x) = crate::program::con_args(&f).first().cloned() {
                     self.unify(&x, &t);
                 }
-            } else if ["Option", "Rc", "RefCell", "Cell", "Mutex"].contains(&m.as_str()) && (n != m || !is_con(&f, m)) {
+            } else if ["Option", "Rc", "RefCell", "Cell", "Mutex", "RwLock", "OnceCell", "OnceLock", "UnsafeCell", "Poll"].contains(&m.as_str()) && (n != m || !is_con(&f, m)) {
                 // &Option<T> becomes Option<&T>, &mut likewise.
                 let inner = match &f {
                     Ty::Ref(x) | Ty::RefMut(x) if m == "Option" && is_con(&self.shallow(x), "Option") => {
@@ -4100,6 +4125,9 @@ impl Cx {
         self.solve_pending();
         self.strict.set(false);
         self.settle();
+        if self.tells {
+            self.tell_unsettled(&s.name);
+        }
         for (t, line) in std::mem::take(&mut self.looped) {
             if self.item_of(&t).is_none() {
                 die(line, &format!("cannot iterate over `{}`", show(&self.full(&t))));
@@ -4112,6 +4140,28 @@ impl Cx {
             }
         }
         self.untag_env();
+    }
+
+    fn is_unsettled(&self, t: &Ty) -> bool {
+        match t {
+            Ty::Var(v) => self.kinds[*v] == 'a',
+            Ty::Proj(_, _, _) | Ty::Param(_) => true,
+            Ty::Con(_, args) => args.iter().any(|a| self.is_unsettled(a)),
+            Ty::Ref(x) | Ty::RefMut(x) | Ty::Tag(_, x) => self.is_unsettled(x),
+            Ty::Fn(args, r) => args.iter().any(|a| self.is_unsettled(a)) || self.is_unsettled(r),
+        }
+    }
+
+    // rustc knows every type by now, or refuses. What is still open here becomes a `()`, and may be a wrong answer.
+    fn tell_unsettled(&self, name: &str) {
+        for c in self.calls.values() {
+            let sig = &self.sigs[c.sig];
+            for (g, a) in sig.generics.iter().zip(&c.args) {
+                if sig.user && !g.starts_with("impl#ret") && self.is_unsettled(&self.resolved(a)) {
+                    eprintln!("unsettled in {}: {} of {}: {}", name, g, sig.name, show(&self.resolved(a)));
+                }
+            }
+        }
     }
 
     pub fn infer_const(&mut self, e: &Expr, ty: &Ty) {
@@ -4247,6 +4297,13 @@ impl Cx {
         if let ("Into", Some(to)) = (name.as_str(), args.first()) {
             // `impl From<usize> for Options` is what makes a usize `Into<Options>`.
             if !self.is_user(&con_name(to)) {
+                // `impl Into<Vec<T>>`, given a list, has its items.
+                if matches!(strip(&of), Ty::Var(v) if self.kinds[v] == 'a') {
+                    return false;
+                }
+                if has_var(to) && !self.makes(&of, to) {
+                    self.solve_into(&of, to);
+                }
                 return true;
             }
             if con_name(to) == con_name(&of) && (has_var(to) || has_var(&of)) {
@@ -4323,6 +4380,13 @@ impl Cx {
         true
     }
 
+    // `impl<R: Rng + ?Sized> Rng for &mut R`: then a `&mut dyn Rng` has the trait's default methods for itself,
+    // and they are not those of what is in it.
+    pub fn borrow_has_its_own(&self, of: &Ty, name: &str) -> bool {
+        matches!(of, Ty::Ref(_) | Ty::RefMut(_))
+            && self.impls.get(name).is_some_and(|l| l.iter().any(|i| matches!(i.self_ty, Ty::Ref(_) | Ty::RefMut(_)) && self.matches(&i.self_ty, of, &mut HashMap::new())))
+    }
+
     fn impls_for(&self, of: &Ty, name: &str, args: &Vec<Ty>) -> Vec<ImplInfo> {
         let mut found = Vec::new();
         for i in self.impls.get(name).unwrap_or(&Vec::new()) {
@@ -4391,7 +4455,7 @@ impl Cx {
     fn settle(&mut self) {
         for p in std::mem::take(&mut self.pending) {
             match p {
-                Pending::Same(a, b) | Pending::AsRef(a, b) => self.unify(&a, &strip(&b)),
+                Pending::Total(a, b, _) | Pending::AsRef(a, b) => self.unify(&a, &strip(&b)),
                 Pending::Into(from, to) if matches!(self.shallow(&to), Ty::Var(_)) => {
                     if let Some(t) = self.promised_into(&from) {
                         self.unify(&to, &t);
@@ -4939,6 +5003,10 @@ impl Cx {
                 }
                 let t = self.infer(e);
                 self.want = None;
+                if vague && matches!(self.shallow(&t), Ty::Var(_)) {
+                    // `list.extend(more.into())`: a bound may know what comes out.
+                    self.solve_pending();
+                }
                 let t = self.led_to(want, &t).unwrap_or(t);
                 self.unify(want, &t);
             }
@@ -7056,15 +7124,7 @@ impl Cx {
                 };
                 return self.try_result(if slice { ref_to(rt.clone()) } else { rt.clone() }, &r);
             }
-            "sum" | "product" => {
-                if !self.known(&r) {
-                    self.pending.push(Pending::Same(r.clone(), item));
-                } else if self.is_user(&con_name(&r)) {
-                    // `sum::<Poly<_>>()`: the impl knows what of.
-                    let tr = if name == "sum" { "Sum" } else { "Product" };
-                    self.pending.push(Pending::Bound(r.clone(), con1(tr, item)));
-                }
-            }
+            "sum" | "product" => self.pending.push(Pending::Total(r.clone(), item, if name == "sum" { "Sum" } else { "Product" })),
             "parse" => {
                 if let Ty::Con(_, a) = &r {
                     let err = self.fresh();

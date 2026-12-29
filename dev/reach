@@ -1,7 +1,8 @@
 #!/usr/bin/env ruby
 # Is it safe to leave out what src/trim.rs leaves out of the runtime? It reads Ruby in a simple way;
 # this compares with what Ruby's own parser says.
-#   dev/reach                   every piece of runtime/*.rb: where it starts and ends, and all it mentions
+#   dev/reach                   every piece of runtime/*.rb: where it starts and ends, and all it mentions; and
+#                               that the constants it mentions exist
 #   dev/reach tests/json.rs ..  these programs: nothing they still contain asks for something that is gone
 # VERNEUIL is the compiler; target/debug/verneuil unless it says otherwise.
 require "prism"
@@ -222,6 +223,47 @@ def in_rust?(tree, node)
   spans.bsearch { |r| r.end >= node.location.start_line }&.cover?(node.location.start_line)
 end
 
+# Is there everything that the runtime calls by a constant's name? Ruby itself only says so when it gets there.
+def check_constants
+  %w[etc fiddle socket stringio].each { |lib| require lib }
+  files = ["runtime/rust.rb", *(Dir["runtime/*.rb"].sort - ["runtime/rust.rb", "runtime/test.rb"])]
+  files.each { |f| load f }
+  files.each do |f|
+    source = File.read(f)
+    lines = source.lines
+    constants(Prism.parse(source).value, [Object]) do |path, nest, node|
+      line = lines[node.location.start_line - 1]
+      next if line.include?("defined?(#{path})") || path.start_with?("Std::") # those come from src/std/
+      bad("#{f}:#{node.location.start_line}", "there is no `#{path}`") unless constant?(path, nest)
+    end
+  end
+end
+
+# Yields each constant that is mentioned, and the modules around it, from the inside.
+def constants(node, nest, &found)
+  case node
+  when Prism::ClassNode, Prism::ModuleNode
+    constants(node.superclass, nest, &found) if node.is_a?(Prism::ClassNode) && node.superclass
+    name = node.constant_path.slice
+    own = nest.find { |m| m.const_defined?(name, m == Object) } or abort "dev/reach: where is #{name}?"
+    return constants(node.body, [own.const_get(name), *nest], &found)
+  when Prism::SingletonClassNode then return constants(node.body, [nest[0].singleton_class, *nest], &found)
+  when Prism::ConstantReadNode then return found.(node.name.to_s, nest, node)
+  when Prism::ConstantPathNode then return found.(node.slice, nest, node) if node.slice.match?(/\A(::)?[A-Z]\w*(::[A-Z]\w*)*\z/)
+  end
+  node&.compact_child_nodes&.each { |n| constants(n, nest, &found) }
+end
+
+def constant?(path, nest)
+  first, *rest = path.delete_prefix("::").split("::")
+  nest = [Object] if path.start_with?("::")
+  from = nest.find { |m| m.const_defined?(first, m == Object) } || nest.find { |m| m.const_defined?(first) } or return false
+  rest.reduce(from.const_get(first)) { |m, name| m.const_get(name) }
+  true
+rescue NameError
+  false
+end
+
 def complaints = BAD.empty? ? [] : [*BAD.uniq.first(60), "#{BAD.uniq.size} problems"]
 
 # A process for each program, and no more of them than there are slots.
@@ -242,6 +284,11 @@ if ARGV.size > 1
   puts said
   exit said.empty?
 end
-ARGV.empty? ? check_runtime : check_program(ARGV[0])
+if ARGV.empty?
+  check_runtime
+  check_constants
+else
+  check_program(ARGV[0])
+end
 puts complaints
 exit BAD.empty?

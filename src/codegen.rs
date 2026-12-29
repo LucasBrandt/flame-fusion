@@ -4137,13 +4137,18 @@ impl Gen {
             "f32" => format!("{}.f32", atom(&s)),
             "char" if have == "u8" => format!("Rust.char({})", s),
             "Option" if have != "Option" => format!("Some[{}]", s),
+            "Poll" if have != "Poll" => format!("Rust::Poll::Ready[{}]", s),
             "Cow" if have != "Cow" => format!("Rust::Cow::{}[{}]", if show(from).starts_with('&') { "Borrowed" } else { "Owned" }, s),
-            "Cell" | "RefCell" | "UnsafeCell" if have != name => format!("Rust::{}.new({})", name, s),
+            "Cell" | "RefCell" | "UnsafeCell" | "Mutex" | "RwLock" if have != name => format!("Rust::{}.new({})", name, s),
+            "OnceCell" | "OnceLock" if have != name => format!("Rust::{}.new(Some[{}])", name, s),
             "Rc" if have != "Rc" => format!("Rust::Rc.new({})", s),
             "Vec" if have == "str" || have == "String" => format!("{}.bytes", atom(&s)),
             "Array" if have == "tuple" => format!("{}.to_a", atom(&s)),
             "tuple" if have == "Array" => format!("Tuple.new({})", s),
+            "Vec" if have == "Cow" => format!("{}.into_owned", atom(&s)),
             "Vec" if have != "Vec" && have != "Array" => format!("{}.to_a", atom(&s)),
+            "AtomicPtr" => format!("Rust::Atomic.new({}, :ptr)", s),
+            _ if name.starts_with("Atomic") && have != name => format!("Rust::Atomic.new({}, :{})", s, name[6..].to_lowercase()),
             "HashMap" => format!("{}.to_h", atom(&s)),
             "HashSet" => format!("{}.to_set", atom(&s)),
             "BTreeMap" => format!("Rust::BTreeMap.from({})", s),
@@ -6695,6 +6700,8 @@ impl Gen {
                 let class = self.class_ref(out);
                 return format!("{}.{}({})", class, self.name_ref(&c), r);
             }
+            let line = self.line;
+            die(line, &format!("no `{}` of `{}` for `{}`", name, show(from), show(out)));
         }
         if is_int(&n) && self.unchecked {
             return format!("{}.{}.as_{}", atom(r), name, n);

@@ -85,6 +85,7 @@ fn expand(text: &str) -> String {
 fn compile(std: &mut parser::Parser, user: &parser::Parser, unchecked: bool, keep_going: bool, placed: &HashSet<String>) -> Gen {
     let mut gen = Gen::default();
     gen.cx.low = user.low;
+    gen.cx.tells = std::env::var("VERNEUIL_UNSETTLED").is_ok();
     gen.test = user.testing();
     gen.cx.in_scope = user.names.imported();
     gen.cx.names = Rc::clone(&user.names);

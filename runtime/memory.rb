@@ -6,8 +6,6 @@
 # address, holding typed values at byte offsets. Reading through the type that was written gives
 # the very same object; reading through another one goes by way of the bytes.
 module Rust
-  class Unsupported < NotImplementedError; end
-
   module Cellular
     # A reference to a number is as good as the number: `1 + r`, or r in a set.
     def coerce(other) = [other, v]

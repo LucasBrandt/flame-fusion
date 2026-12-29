@@ -9,9 +9,10 @@ use crate::infer::*;
 use crate::parser::is_binding;
 
 // The traits whose missing type argument is Self.
-const SELFISH: [&str; 22] = [
+const SELFISH: [&str; 24] = [
     "Add", "Sub", "Mul", "Div", "Rem", "BitAnd", "BitOr", "BitXor", "Shl", "Shr", "AddAssign", "SubAssign", "MulAssign", "DivAssign",
     "RemAssign", "BitAndAssign", "BitOrAssign", "BitXorAssign", "ShlAssign", "ShrAssign", "PartialEq", "PartialOrd",
+    "Sum", "Product",
 ];
 
 // Which of std's traits has an associated type of this name.
