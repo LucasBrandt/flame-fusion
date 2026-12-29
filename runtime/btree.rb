@@ -284,6 +284,7 @@ module Rust
 
   class BTreeMap
     def forget = @known = nil
+    def recall(k) = @known = [k, @known[1]]
 
     # Looks for a key by what it can be borrowed as.
     def stored(q)

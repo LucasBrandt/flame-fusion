@@ -151,6 +151,7 @@ module Rust
 
   class TidyHeap < Tidy
     def list = TidyList.new(@x.a, @parts)
+    def pop = @x.pop(->(v) { toss(v) })
     def clear = list.clear
     def clone_from(other) = list.clone_from(other.a)
     def retain(&) = @x.retain(->(v) { toss(v) }, &)
@@ -160,9 +161,19 @@ module Rust
     def toss_pair(k, v) = Rust.in_spite([0, 1]) { |i| toss(i == 0 ? k : v, i) }
 
     def insert(k, v)
-      old = @x.insert(k, v)
+      return enter(k, v) if @x.is_a?(BTreeMap) && @parts[0] != false
+      old = Rust.or_drop(-> { toss(v, 1); toss(k) }) { @x.insert(k, v) }
       toss(k) if old.some?
       old
+    end
+
+    # BTreeMap's insert starts with an entry(), which drops a key it does not need before the value changes.
+    def enter(k, v)
+      e = Rust.or_drop(-> { toss_pair(k, v) }) { @x.entry(k) }
+      return (e.or_insert(v); None) unless e.occupied?
+      e.rekey
+      Rust.or_drop(-> { toss(v, 1) }) { toss(k) }
+      Some[e.put(v)]
     end
 
     def remove(k)
@@ -173,11 +184,12 @@ module Rust
     end
 
     def entry(k)
-      return @x.entry(k).own(@parts.fetch(0, true)) unless @x.key?(k)
+      e = Rust.or_drop(-> { toss(k) }) { @x.entry(k) }
+      return e.own(@parts.fetch(0, true)) unless e.occupied?
       # A released Rc has no value left to look it up by.
-      own = @x.get_key_value(k).unwrap[0]
+      e.rekey
       toss(k)
-      @x.entry(own)
+      e
     end
 
     def retain(&) = @x.is_a?(::Hash) ? weed(&) : @x.retain(->(k, v) { toss_pair(k, v) }, &)
@@ -256,7 +268,7 @@ module Rust
   end
 
   class TidySet < Tidy
-    def insert(v) = @x.insert(v) || (toss(v); false)
+    def insert(v) = Rust.or_drop(-> { toss(v) }) { @x.insert(v) } || (toss(v); false)
     def remove(v) = @x.take_item(v).map { |old| toss(old) }.some?
     def select!(&) = @x.is_a?(::Set) ? @x.to_a.each { |v| yield(v) || (@x.delete(v); toss(v)) } && nil : @x.select!(->(v, _ = nil) { toss(v) }, &)
     def retain(&) = select!(&)
@@ -437,7 +449,7 @@ module Rust
   class << self
     # One of two, as the block says. The other one gets dropped.
     def pick(a, b, parts)
-      yield(a, b).tap { |it| drop_parts(it.equal?(a) ? b : a, parts) }
+      or_drop(-> { [b, a].each { |x| drop_parts(x, parts) } }) { yield(a, b) }.tap { |it| drop_parts(it.equal?(a) ? b : a, parts) }
     end
 
     # Unlike max() and so on, this one sees to it that what it picked is dropped if the other one's drop panics.
@@ -460,7 +472,10 @@ module Rust
     end
 
     def clamp_tidily(x, lo, hi, parts)
-      it = Rust.le?(lo, hi) ? (Rust.lt?(x, lo) ? lo : (Rust.lt?(hi, x) ? hi : x)) : Rust.panic_in("core/src/cmp.rs:1166:9", "assertion failed: min <= max")
+      it = or_drop(-> { [hi, lo, x].each { |v| drop_parts(v, parts) } }) do
+        Rust.panic_in("core/src/cmp.rs:1166:9", "assertion failed: min <= max") unless Rust.le?(lo, hi)
+        Rust.lt?(x, lo) ? lo : (Rust.lt?(hi, x) ? hi : x)
+      end
       [hi, lo, x].each { |v| drop_parts(v, parts) unless v.equal?(it) }
       it
     end

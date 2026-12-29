@@ -8334,6 +8334,7 @@ impl Gen {
         let consumes = match sig.owner.as_str() {
             "Iter" => ["fold", "rfold", "chain", "zip", "take", "skip", "step_by", "scan"].contains(&name),
             "Option" | "Result" => ["expect", "expect_err"].contains(&name),
+            "Any" => ["max", "min", "clamp"].contains(&name),
             _ => false,
         };
         let r = if (given || consumes && self.destructors && !sig.user && !args.is_empty()) && self.any_drop && !is_closure(&args[0]) && res.chain.len() == 1 && may_quit(&args[0], &self.risky) && self.needs_drop(&owned) {
@@ -8542,6 +8543,7 @@ impl Gen {
         let owner = if copies { con_name(recv_ty) } else { sig.owner.clone() };
         let fits = match owner.as_str() {
             "Vec" | "VecDeque" | "BinaryHeap" | "HashMap" | "BTreeMap" | "HashSet" | "BTreeSet" if copies => true,
+            "BinaryHeap" if name == "pop" => self.destructors && (self.risky.contains("cmp") || self.risky.contains("partial_cmp")),
             "Vec" | "VecDeque" | "LinkedList" | "BinaryHeap" => list.contains(&name) || keyed,
             "HashMap" | "BTreeMap" => ["insert", "remove", "entry", "retain", "clear", "append", "extend", "into_keys", "into_values"].contains(&name),
             "HashSet" | "BTreeSet" => ["insert", "remove", "retain", "clear", "append", "extend"].contains(&name),
@@ -8676,14 +8678,7 @@ impl Gen {
             if !self.offered.is_empty() {
                 let outer = std::mem::take(&mut self.held);
                 let call = self.take_call(e, recv, name, args, res, sig, &r, out, wants_ref, rname);
-                let mut held = std::mem::replace(&mut self.held, outer);
-                if sig.owner == "BTreeMap" && held.len() == 2 {
-                    // Its insert starts with an entry(), which has the key.
-                    let last = self.scopes.len() - 1;
-                    self.scopes[last].drops.retain(|d| *d != held[0]);
-                    self.scopes[last].drops.push(held[0].clone());
-                    held.reverse();
-                }
+                let held = std::mem::replace(&mut self.held, outer);
                 self.offered.clear();
                 return if held.is_empty() { call } else { format!("Rust.moved({}, {} = nil)", call, held.join(" = ")) };
             }
@@ -8701,7 +8696,7 @@ impl Gen {
         match (sig.owner.as_str(), sig.name.as_str()) {
             ("Vec" | "VecDeque", "insert") => !first,
             ("Vec", "splice") | ("RefCell", "replace") => true,
-            ("HashMap" | "HashSet" | "BTreeMap" | "BTreeSet", "insert" | "entry" | "replace") => compares && !payload(recv_ty).is_empty(),
+            ("HashSet" | "BTreeSet", "replace") => compares && !payload(recv_ty).is_empty(),
             _ => false,
         }
     }

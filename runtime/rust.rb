@@ -3338,7 +3338,7 @@ module Rust
   class HashTable
     include Comparable
     WIDTH = RbConfig::CONFIG["host_cpu"].match?(/arm64|aarch64/) ? 8 : 16
-    attr_reader :hasher, :size
+    attr_reader :hasher, :size, :vs
     def hash_fn = @hash
 
     def self.buckets_for(n) = Rust.buckets_for(n)
@@ -3447,6 +3447,39 @@ module Rust
       @ks[i] = k
       @vs[i] = v
       @size += 1
+      i
+    end
+
+    # What an Entry has instead of the table: the place it has found, so that nobody hashes or compares again.
+    class Slot
+      def initialize(table, hash, at) = (@table, @hash, @at = table, hash, at)
+      def key?(_) = !@at.nil?
+      def fetch(_) = @table.vs[@at]
+      def []=(k, v)
+        @at ? @table.vs[@at] = v : @at = @table.place(k, v, @hash)
+      end
+      def get_key_value(_) = Some[@table.pair(@at)]
+      def remove(k) = remove_entry(k).map { |_, v| v }
+
+      def remove_entry(_)
+        at, @at = @at, nil
+        Some[@table.erase(at)]
+      end
+    end
+
+    def entry(k)
+      hash = hash_of(k)
+      at = find(k, hash)
+      reserve(1) unless at
+      Entry.new(Slot.new(self, hash, at), k)
+    end
+
+    def swap_key(k)
+      hash = hash_of(k)
+      reserve(1)
+      return (place(k, nil, hash); None) unless (i = find(k, hash))
+      old, @ks[i] = @ks[i], k
+      Some[old]
     end
 
     def erase(i)
@@ -3501,7 +3534,6 @@ module Rust
     def get_key_value(k) = (i = find(k)) ? Some[pair(i)] : None
     def remove_entry(k) = (i = find(k)) ? Some[erase(i)] : None
     def remove(k) = (i = find(k)) ? Some[erase(i)[1]] : None
-    def entry(k) = (reserve(1) unless key?(k); Entry.new(self, k))
     def drain_all = iter.tap { clear }
     def retain(toss = nil) = full.each { |i| yield(@ks[i], @vs[i]) || erase(i).then { |k, v| toss&.call(k, v) } }
     def retain_ref(toss = nil) = full.each { |i| yield(@ks[i], @vs.ref_at(i)) || erase(i).then { |k, v| toss&.call(k, v) } }
@@ -3575,9 +3607,7 @@ module Rust
     def take_item(x) = @m.remove_entry(x).map { |k, _| k }
 
     def replace_item(x)
-      old = take_item(x)
-      @m.insert(x, nil)
-      old
+      @m.swap_key(x)
     end
 
     def to_a = @m.keys
@@ -3687,13 +3717,16 @@ module Rust
       nil
     end
 
-    def pop
+    def pop(toss = nil)
       return None if @a.empty?
       x = @a.pop
       return Some[x] if @a.empty?
       x, @a[0] = @a[0], x
       sift_to_bottom
       Some[x]
+    rescue StandardError
+      toss&.call(x)
+      raise
     end
 
     def extend(items)
@@ -3814,6 +3847,14 @@ module Rust
     def or_insert_with_ref(&f) = (or_insert_with(&f); IndexRef.new(@map, @key))
 
     def key = occupied? ? @map.get_key_value(@key).unwrap[0] : @key
+
+    # From now on the key it goes by is the one in the map, as the other one is about to be dropped.
+    def rekey
+      own = key
+      @map.recall(own) if @map.respond_to?(:recall)
+      @key = own
+      self
+    end
 
     def or_insert_with_key
       @map[@key] = yield(@key) unless @map.key?(@key)
