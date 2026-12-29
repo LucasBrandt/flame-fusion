@@ -1,14 +1,14 @@
 // Unix only, like the rest of this directory.
 pub mod unix {
     pub mod prelude {
-        pub use super::super::fd::{AsFd, AsRawFd, FromRawFd, IntoRawFd, OwnedFd, RawFd};
+        pub use super::super::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, IntoRawFd, OwnedFd, RawFd};
         pub use super::ffi::{OsStrExt, OsStringExt};
         pub use super::fs::{DirBuilderExt, DirEntryExt, FileExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
         pub use super::process::{CommandExt, ExitStatusExt};
     }
 
     pub mod io {
-        pub use super::super::fd::{AsFd, AsRawFd, FromRawFd, IntoRawFd, OwnedFd, RawFd};
+        pub use super::super::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, IntoRawFd, OwnedFd, RawFd};
     }
 
     pub mod ffi {
@@ -597,8 +597,10 @@ pub mod unix {
 }
 
 pub mod fd {
+    use std::fmt;
     use std::fs::File;
     use std::io::{self, Handle, Stderr, Stdin, Stdout};
+    use std::marker::PhantomData;
 
     pub type RawFd = i32;
 
@@ -623,8 +625,104 @@ pub mod fd {
         fn as_raw_fd(&self) -> i32;
     }
 
+    // One that somebody else closes.
+    #[derive(Clone, Copy)]
+    #[repr(transparent)]
+    pub struct BorrowedFd<'fd> {
+        fd: i32,
+        of: PhantomData<&'fd OwnedFd>,
+    }
+
+    impl<'fd> BorrowedFd<'fd> {
+        pub const unsafe fn borrow_raw(fd: i32) -> BorrowedFd<'fd> {
+            assert!(fd != -1);
+            BorrowedFd { fd, of: PhantomData }
+        }
+
+        pub fn try_clone_to_owned(&self) -> io::Result<OwnedFd> {
+            let handle = adopt(self.fd);
+            let copy = io::check(io::duplicate(&handle));
+            release(&handle);
+            Ok(OwnedFd { handle: copy? })
+        }
+    }
+
+    impl fmt::Debug for BorrowedFd<'_> {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.debug_struct("BorrowedFd").field("fd", &self.fd).finish()
+        }
+    }
+
+    impl fmt::Debug for OwnedFd {
+        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+            f.debug_struct("OwnedFd").field("fd", &number(&self.handle)).finish()
+        }
+    }
+
+    impl OwnedFd {
+        pub fn try_clone(&self) -> io::Result<OwnedFd> {
+            self.as_fd().try_clone_to_owned()
+        }
+    }
+
     pub trait AsFd {
-        fn as_fd(&self) -> i32;
+        fn as_fd(&self) -> BorrowedFd<'_>;
+    }
+
+    impl<T: AsFd + ?Sized> AsFd for &T {
+        fn as_fd(&self) -> BorrowedFd<'_> {
+            T::as_fd(self)
+        }
+    }
+
+    impl<T: AsFd + ?Sized> AsFd for &mut T {
+        fn as_fd(&self) -> BorrowedFd<'_> {
+            T::as_fd(self)
+        }
+    }
+
+    macro_rules! lends {
+        ($($t:ty)*) => { $(
+            impl AsFd for $t {
+                fn as_fd(&self) -> BorrowedFd<'_> {
+                    BorrowedFd { fd: self.as_raw_fd(), of: PhantomData }
+                }
+            }
+        )* };
+    }
+    lends! { BorrowedFd<'_> OwnedFd File Stdin Stdout Stderr }
+
+    impl AsRawFd for BorrowedFd<'_> {
+        fn as_raw_fd(&self) -> i32 {
+            self.fd
+        }
+    }
+
+    impl FromRawFd for OwnedFd {
+        fn from_raw_fd(fd: i32) -> OwnedFd {
+            assert!(fd != -1);
+            OwnedFd { handle: adopt(fd) }
+        }
+    }
+
+    impl IntoRawFd for OwnedFd {
+        fn into_raw_fd(self) -> i32 {
+            let fd = release(&self.handle);
+            std::mem::forget(self);
+            fd
+        }
+    }
+
+    impl From<OwnedFd> for File {
+        fn from(fd: OwnedFd) -> File {
+            File::from_raw_fd(fd.into_raw_fd())
+        }
+    }
+
+    impl From<File> for OwnedFd {
+        fn from(file: File) -> OwnedFd {
+            OwnedFd::from_raw_fd(file.into_raw_fd())
+        }
     }
 
     pub trait IntoRawFd {

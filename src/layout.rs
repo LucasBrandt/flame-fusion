@@ -602,7 +602,7 @@ impl Cx {
             "ThreadId" => vec![con1("NonZero", con("u64"))],
             "Layout" => vec![size.clone(), con("Align~")],
             // A file descriptor, which is never -1.
-            "OwnedFd" | "File" | "TcpStream" | "TcpListener" | "UdpSocket" | "UnixStream" | "UnixListener" | "UnixDatagram" | "ChildStdin" | "ChildStdout" | "ChildStderr" => {
+            "OwnedFd" | "BorrowedFd" | "File" | "TcpStream" | "TcpListener" | "UdpSocket" | "UnixStream" | "UnixListener" | "UnixDatagram" | "ChildStdin" | "ChildStdout" | "ChildStderr" => {
                 return Ok(with_niche(4, 0, 0xffff_fffe));
             }
             "Align~" => return Ok(with_niche(8, 1, 1u128 << 63)),
