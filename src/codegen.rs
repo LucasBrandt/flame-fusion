@@ -1596,7 +1596,9 @@ impl Gen {
             Ty::Ref(x) | Ty::RefMut(x) => inside && self.needs_drop(x) || self.lends(x, true),
             // An Option with nothing to drop in it may be somebody else's by now, too: dropping empties it.
             Ty::Con(n, args) => {
-                !self.cx.is_user(n) && args.iter().any(|a| self.lends(a, true) || ["Option", "Result", "Poll"].contains(&con_name(a).as_str()) && !self.needs_drop(a))
+                // And a long list with nothing in it to drop is not worth walking through each time.
+                const PASSED_BY: [&str; 9] = ["Option", "Result", "Poll", "Vec", "VecDeque", "HashMap", "BTreeMap", "HashSet", "BTreeSet"];
+                !self.cx.is_user(n) && args.iter().any(|a| self.lends(a, true) || PASSED_BY.contains(&con_name(&strip(a)).as_str()) && !self.needs_drop(a))
             }
             _ => false,
         }
