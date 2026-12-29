@@ -1,0 +1,5 @@
+exit 0
+--- stdout
+"ä" true
+"fi s\u{323}\u{307} 각"
+--- stderr

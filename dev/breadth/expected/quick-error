@@ -1,0 +1,6 @@
+exit 0
+--- stdout
+Ok(5) bad number: invalid digit found in string
+utf8 true
+Err(At("f.txt", Error))
+--- stderr

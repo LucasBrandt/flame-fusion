@@ -1,0 +1,107 @@
+#!/usr/bin/env ruby
+# How many crates that nobody here has looked at compile, and do what they should? src/NAME.rs is a small program around
+# the main entry point of the crate NAME: the 150 most downloaded libraries of crates.io on 29 December 2026 that neither
+# dev/crates nor dev/programs covers. `left-out` says which others of that rank are missing, and why.
+#
+#   dev/breadth/check                 all of them
+#   dev/breadth/check http tower      just these, with more of what went wrong
+#   dev/breadth/check --expect NAMES  ask cargo what they print, and write expected/. Look at the diff
+#
+# `scores` has the last result of each: right, wrong or rejected, with the first reason. dev/land does not run this, so
+# commit that file along with what made it better. Never change a program because of what Verneuil makes of it.
+#
+# The lines `//# name = version` on top of a program are its dependencies; Cargo.lock has the exact versions of all.
+# This runs build scripts and macros from crates.io, as dev/programs does.
+require "etc"
+require "fileutils"
+require_relative "../../tests/limit"
+require_relative "../../tests/slots"
+require_relative "../../tests/settle"
+
+$stdout.sync = true
+ROOT = File.expand_path("../..", __dir__)
+HOME = File.join(ROOT, "target/breadth")
+WORK = File.join(HOME, "work")
+SCORES = File.join(__dir__, "scores")
+MAIN = File.dirname(File.expand_path(`git -C #{ROOT} rev-parse --git-common-dir`.strip, ROOT))
+ENV.delete("RUST_BACKTRACE")
+ENV["VERNEUIL_HOME"] ||= File.join(MAIN, "target/programs/cache")
+CARGO = ["ruby", File.join(ROOT, "bin/verneuil-cargo")]
+
+expect = ARGV.delete("--expect")
+every = Dir[File.join(__dir__, "src/*.rs")].map { |f| File.basename(f, ".rs") }.sort
+names = ARGV.empty? ? every : ARGV
+abort "no such program: #{(names - every).join(", ")}" if (names - every).any?
+
+def write(path, text)
+  FileUtils.mkdir_p(File.dirname(path))
+  File.write(path, text) unless File.exist?(path) && File.read(path) == text
+end
+
+# One workspace, so that one Cargo.lock does.
+write(File.join(WORK, "Cargo.toml"), "[workspace]\nresolver = \"2\"\nmembers = [#{every.map { |n| "\"#{n}\"" }.join(", ")}]\n")
+every.each do |n|
+  source = File.read(File.join(__dir__, "src/#{n}.rs"))
+  needs = source.scan(%r{^//# (.*)}).join("\n")
+  write(File.join(WORK, n, "Cargo.toml"), "[package]\nname = \"try-#{n}\"\nversion = \"1.0.0\"\nedition = \"2021\"\n\n[dependencies]\n#{needs}\n")
+  write(File.join(WORK, n, "src/main.rs"), source)
+end
+lock = File.join(__dir__, "Cargo.lock")
+FileUtils.cp(lock, WORK) if File.exist?(lock)
+
+def outcome(out, err, status)
+  "exit #{status.exitstatus || 128 + status.termsig}\n--- stdout\n#{out}--- stderr\n#{settle(err)}"
+end
+
+if expect
+  env = { "CARGO_TARGET_DIR" => File.join(HOME, "native"), "RUSTFLAGS" => "-A warnings", "CARGO_BUILD_JOBS" => "4" }
+  names.each do |n|
+    log, ok = Slots.hold { Limit.both("cargo", "build", "-q", "-p", "try-#{n}", env:, chdir: WORK, seconds: 900) }
+    next puts("#{n}: cargo says no:\n#{log.lines.grep(/^error|^ *-->/).first(8).join}") unless ok.success?
+    write(File.join(__dir__, "expected", n), outcome(*Limit.run(File.join(HOME, "native/debug/try-#{n}"), seconds: 30)))
+  end
+  FileUtils.cp(File.join(WORK, "Cargo.lock"), lock)
+  exit
+end
+
+unless ENV["VERNEUIL"]
+  system("cargo", "build", "--release", "-q", chdir: ROOT, err: File::NULL) || exit(1)
+end
+ENV["VERNEUIL"] = File.expand_path(ENV["VERNEUIL"] || File.join(ROOT, "target/release/verneuil"))
+FileUtils.mkdir_p(File.join(HOME, "out"))
+
+# [how, reason, more to read]
+def try(name)
+  rb = File.join(HOME, "out", "#{name}.rb")
+  out, err, status = Limit.run(*CARGO, "build", "--build-code", "-p", "try-#{name}", "-o", rb, WORK, env: { "CARGO_HOME" => File.join(HOME, "no-registry") }, seconds: 180)
+  said = (out + err).scrub.lines.grep_v(/^ +(compiling|downloading)/).grep_v(/^#<Thread/).map { |l| l.gsub(%r{/\S*/(?:src|work)/([^/\s]+/\S*)}, '\1') }
+  unless status.success?
+    first = said.find { |l| l =~ /error|cannot compile/ } || said.first || "ended without a word (#{status.termsig || status.exitstatus})"
+    return ["rejected", first.strip.sub(/, or Verneuil has not learned it yet/, "")[0, 200], said.first(6).join]
+  end
+  got, want = outcome(*Limit.run("ruby", rb, seconds: 60)), File.read(File.join(__dir__, "expected", name))
+  return ["right", "", said.first(6).join] if got == want
+  a, b = got.lines, want.lines
+  at = (0..a.size).find { |k| a[k] != b[k] }
+  trouble = got[/--- stderr\n(.*)/m, 1].lines.grep_v(/^#<Thread/).first(4).map { |l| "    #{l.gsub(%r{/\S*/}, "")[0, 240]}\n" }.join
+  crash = trouble[/\((?:NoMethod|Type|Name|Argument|Frozen|NotImplemented|ZeroDivision|Index|Key|Load|NoMatchingPattern\w*|Syntax|SystemStack)Error\)|syntax error|was not compiled/i]
+  why = crash ? "stops: #{trouble.lines.first.strip}" : "line #{at}: #{a[at].to_s.strip} instead of #{b[at].to_s.strip}"
+  ["wrong", why[0, 200], "    - #{b[at].to_s.chomp[0, 300]}\n    + #{a[at].to_s.chomp[0, 300]}\n#{trouble}"]
+end
+
+results = names.map { |n| Thread.new { [n, *Slots.hold { try(n) }] } }.map(&:value)
+before = File.exist?(SCORES) ? File.readlines(SCORES, chomp: true).drop(1).to_h { |l| [l.split[0], l.split[1]] } : {}
+results.each do |n, how, why, more|
+  puts format("%-9s %-24s %s%s", how, n, why, before[n] && before[n] != how ? "  (was #{before[n]})" : "") if ARGV.any? || before[n] != how
+  puts more if ARGV.any? && how != "right"
+end
+known = Dir[File.join(ROOT, "dev/programs/*/Cargo.lock")].flat_map { |f| File.read(f).scan(/^name = "(.*)"/).flatten }.uniq
+total = lambda do |all|
+  count = ->(of) { "#{of.size}: #{%w[right wrong rejected].map { |h| "#{of.count { |_, how| how == h }} #{h}" }.join(", ")}" }
+  "#{count.(all)}; those that no program in dev/programs has beneath it, #{count.(all.reject { |n, _| known.include?(n) })}"
+end
+puts total.(results)
+kept = File.exist?(SCORES) ? File.readlines(SCORES, chomp: true).drop(1).to_h { |l| [l.split[0], l] } : {}
+results.each { |n, how, why, _| kept[n] = format("%-24s %-9s %s", n, how, why).rstrip }
+kept = kept.slice(*every).sort.to_h
+File.write(SCORES, ["# #{total.(kept.values.map(&:split))}", *kept.values].join("\n") + "\n")

@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+18 [cb, 48, cd, c9, c9, 57, c8, c0, 20, cb, f3, 8b, 72, 52, 74, 90, 85, 00]
+true
+[78, da] true
+Truncated input stream
+--- stderr

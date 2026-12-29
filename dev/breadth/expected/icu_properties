@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+true false
+OtherLetter
+true
+EastAsianWidth(4) true
+--- stderr

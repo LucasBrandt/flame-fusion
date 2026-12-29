@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+SGVsbG8gd29ybGQ= MZXW6YTBOIYQ====
+Ok([72, 101, 108, 108]) Err(DecodeError { position: 2, kind: Length })
+invalid symbol at 1
+302610
+--- stderr

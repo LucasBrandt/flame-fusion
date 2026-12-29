@@ -1,0 +1,8 @@
+exit 0
+--- stdout
+test foo::bar
+foo::h05af221e174051e9 foo
+123foo::bar true
+<std[284a76a8b41a7fd3]::path::PathBuf>::new
+<Test + 'static as foo::Bar<Test>>::bar
+--- stderr

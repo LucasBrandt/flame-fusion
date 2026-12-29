@@ -1,0 +1,16 @@
+exit 0
+--- stdout
+new shaving_yaks yaks=2
+enter 1
+new shave yak=1
+enter 2
+DEBUG message=hello! I'm gonna shave a yak. excitement="yay!"
+exit 2
+new shave yak=2
+enter 3
+DEBUG message=hello! I'm gonna shave a yak. excitement="yay!"
+WARN message=could not locate yak! yak=2
+exit 3
+INFO message=done 6 n=6 n=6
+exit 1
+--- stderr

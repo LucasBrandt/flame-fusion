@@ -1,0 +1,11 @@
+exit 0
+--- stdout
+Some(Match { pattern: PatternID(0), span: 3..13 })
+false
+[Match { pattern: PatternID(0), span: 0..10 }, Match { pattern: PatternID(0), span: 15..25 }]
+PatternID(0) 0..3
+PatternID(1) 4..7
+PatternID(0) 8..9
+PatternID(1) 9..10
+None
+--- stderr

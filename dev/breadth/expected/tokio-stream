@@ -1,0 +1,8 @@
+exit 0
+--- stdout
+GOT = 10
+GOT = 30
+[0, 1, 2]
+Some(("a", 1)) None
+8
+--- stderr

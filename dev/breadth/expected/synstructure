@@ -1,0 +1,6 @@
+exit 0
+--- stdout
+A :: B (ref __binding_0 , ref __binding_1 ,) => { { walk (__binding_0) } { walk (__binding_1) } } A :: C { x : ref __binding_0 , } => { { walk (__binding_0) } } A :: D => { }
+A :: B (__binding_0 , __binding_1 ,) => { 0 + __binding_0 + __binding_1 } A :: C { x : __binding_0 , } => { 0 + __binding_0 } A :: D => { 0 }
+const _ : () = { impl < T > Walk for A < T > where T : Walk { fn walk (& self) { match * self { A :: B (ref __binding_0 , ref __binding_1 ,) => { { walk (__binding_0) } { walk (__binding_1) } } A :: C { x : ref __binding_0 , } => { { walk (__binding_0) } } A :: D => { } } } } } ;
+--- stderr

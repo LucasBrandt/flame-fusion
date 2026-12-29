@@ -1,0 +1,8 @@
+exit 0
+--- stdout
+"one"
+"two"
+Some("thr")
+b"\0\0\0\x03hey"
+stopped true
+--- stderr

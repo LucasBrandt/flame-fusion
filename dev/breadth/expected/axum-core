@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+me
+400 Bad Request
+"text"
+418 I'm a teapot {"content-type": "text/plain; charset=utf-8", "x-a": "b"}
+--- stderr

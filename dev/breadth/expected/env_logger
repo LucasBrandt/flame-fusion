@@ -1,0 +1,6 @@
+exit 0
+--- stdout
+[ERROR try_env_logger] this is an error 1
+[DEBUG app] seen
+Debug false
+--- stderr

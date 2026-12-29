@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+Pending false
+Ready(Ok(()))
+true
+Ready(Err(Closed)) true
+--- stderr

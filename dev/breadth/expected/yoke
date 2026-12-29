@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+Bar { s: "hello", n: 5 } 2
+hello
+hello! 6
+1
+--- stderr

@@ -1,0 +1,10 @@
+exit 0
+--- stdout
+5 5 None
+None 12
+5 -5
+Ok(7)
+None 5
+None
+030
+--- stderr

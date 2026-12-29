@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+b"abc"
+true
+b"xyz"
+length limit exceeded
+--- stderr

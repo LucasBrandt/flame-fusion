@@ -1,0 +1,5 @@
+exit 0
+--- stdout
+Hello { message: "hi de-AT" }
+ICU4X data error: Missing data for identifier
+--- stderr

@@ -1,0 +1,6 @@
+exit 0
+--- stdout
+Hello, Alice! LengthHint(13, Some(13)) Hello, Alice!
+Less
+-120 LengthHint(1, Some(1))
+--- stderr

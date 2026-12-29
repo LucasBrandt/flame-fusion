@@ -1,0 +1,5 @@
+exit 0
+--- stdout
+Array([97, d2, a5, 69, 05, 9b, bc, d8, ea, d4, 44, 4f, f9, 90, 71, f4, c0, 1d, 00, 5b, ce, fe, 0d, 35, 67, e1, be, 62, 8e, 5f, dc, d9])
+Ok(()) MAC tag mismatch
+--- stderr

@@ -1,0 +1,8 @@
+exit 0
+--- stdout
+[0, 10, 20]
+42
+1 2 3
+true
+7
+--- stderr

@@ -1,0 +1,8 @@
+exit 0
+--- stdout
+bread=baguette&cheese=comt%C3%A9+%26+co
+Ok([("bread", "baguette"), ("cheese", "comté & co")])
+page=2&on=true
+Ok(Q { page: 3, q: Some("a b"), on: false })
+invalid digit found in string
+--- stderr

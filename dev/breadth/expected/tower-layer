@@ -1,0 +1,5 @@
+exit 0
+--- stdout
+Log { inner: Log { inner: 5, target: "in" }, target: "out" }
+Log { inner: 2, target: "a" } x
+--- stderr

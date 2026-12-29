@@ -1,0 +1,11 @@
+exit 0
+--- stdout
+'a' true true
+'1' false true
+'_' false true
+'é' true true
+'木' true true
+'-' false false
+'\u{301}' false true
+true
+--- stderr

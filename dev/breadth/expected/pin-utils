@@ -1,0 +1,4 @@
+exit 0
+--- stdout
+Ready(("a", 1))
+--- stderr

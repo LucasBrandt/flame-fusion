@@ -1,0 +1,90 @@
+exit 0
+--- stdout
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "MyStruct",
+  "description": "A thing.",
+  "type": "object",
+  "properties": {
+    "my_int": {
+      "type": "integer",
+      "format": "int32"
+    },
+    "my_nullable_enum": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MyEnum"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "n": {
+      "type": "integer",
+      "format": "uint8",
+      "maximum": 5,
+      "minimum": 1
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "my_int",
+    "n",
+    "tags"
+  ],
+  "$defs": {
+    "MyEnum": {
+      "oneOf": [
+        {
+          "type": "string",
+          "enum": [
+            "Unit"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "StringNewType": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "StringNewType"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "StructVariant": {
+              "type": "object",
+              "properties": {
+                "floats": {
+                  "type": "array",
+                  "items": {
+                    "type": "number",
+                    "format": "float"
+                  }
+                }
+              },
+              "required": [
+                "floats"
+              ]
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "StructVariant"
+          ]
+        }
+      ]
+    }
+  }
+}
+--- stderr

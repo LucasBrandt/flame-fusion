@@ -1,0 +1,6 @@
+exit 0
+--- stdout
+Success(..) Some(4) 2
+Success(..) false
+true
+--- stderr

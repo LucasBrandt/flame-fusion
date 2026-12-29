@@ -1,0 +1,5 @@
+exit 0
+--- stdout
+4..11 "value" 42
+Spanned { span: 1..2, value: "x" }
+--- stderr

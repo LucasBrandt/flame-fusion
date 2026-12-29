@@ -1,0 +1,9 @@
+exit 0
+--- stdout
+Ok("xn--bcher-kva.example")
+Ok("xn--fa-hia.de")
+("bücher.example", Ok(()))
+Ok("xn--wgv71a119e.jp")
+true
+Some("tda") Some("ü")
+--- stderr

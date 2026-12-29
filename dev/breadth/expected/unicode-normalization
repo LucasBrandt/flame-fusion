@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+Some('Å') false
+"ÅΩ ﬁ 각"
+"A\u{30a}Ω ﬁ 각"
+"ÅΩ fi 각" 10
+--- stderr

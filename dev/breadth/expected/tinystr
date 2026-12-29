@@ -1,0 +1,6 @@
+exit 0
+--- stdout
+tEsT "tEsT" test Test
+true true
+Err(TooLong { max: 2, len: 3 }) 3
+--- stderr

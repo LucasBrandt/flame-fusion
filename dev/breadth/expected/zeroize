@@ -1,0 +1,6 @@
+exit 0
+--- stdout
+[]
+Key { bytes: [0, 0, 0, 0], name: "", id: 7 }
+[4, 3, 3]
+--- stderr

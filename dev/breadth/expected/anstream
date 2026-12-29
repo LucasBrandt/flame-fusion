@@ -1,0 +1,6 @@
+exit 0
+--- stdout
+bold plain 5
+[114, 101, 100]
+green
+--- stderr

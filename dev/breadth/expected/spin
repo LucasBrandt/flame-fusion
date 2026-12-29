@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+200 Mutex { <locked> }
+5 5 Some(5)
+1 true
+2 LAZY true
+--- stderr

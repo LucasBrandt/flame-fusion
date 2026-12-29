@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+Some(44) 2
+e50d97281d692b58
+66a30a673a9d4659
+2
+--- stderr

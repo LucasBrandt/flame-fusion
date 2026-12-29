@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+7
+10 50 1024
+-8
+UInt { msb: UInt { msb: UInt { msb: UTerm, lsb: B1 }, lsb: B0 }, lsb: B1 } PInt { n: UInt { msb: UInt { msb: UInt { msb: UTerm, lsb: B1 }, lsb: B1 }, lsb: B1 } }
+--- stderr

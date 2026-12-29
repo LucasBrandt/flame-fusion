@@ -1,0 +1,6 @@
+exit 0
+--- stdout
+(0, Some(3)) false
+Ready(6) true
+Ready(5)
+--- stderr

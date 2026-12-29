@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+Some(3) false
+Ok(b"one")
+Err("broken")
+true SizeHint { lower: 3, upper: Some(3) }
+--- stderr

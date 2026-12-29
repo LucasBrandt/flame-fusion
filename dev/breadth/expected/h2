@@ -1,0 +1,6 @@
+exit 0
+--- stdout
+server got GET /p
+200
+b"hi there"
+--- stderr

@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+[30, 0d, 06, 03, 2a, 86, 48, 04, 02, 01, 02, 02, 02, 01, 2c]
+true
+ASN.1 DER message is incomplete: expected 6, actual 5 at DER byte 5
+Ok(5) true
+--- stderr

@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+[[48, 3, 2, 1, 5]]
+[0, 1, 2]
+Ok(DnsName("example.com")) Ok(IpAddress(V4(Ipv4Addr([10, 0, 0, 1]))))
+invalid dns name 5
+--- stderr

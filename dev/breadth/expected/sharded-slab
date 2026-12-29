@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+Some("hello world") true
+true true
+Some(5)
+"pooled" true
+--- stderr

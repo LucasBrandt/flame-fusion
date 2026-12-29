@@ -1,0 +1,6 @@
+exit 0
+--- stdout
+true [1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2]
+"abc 12אגבא" true
+R Level(0)
+--- stderr

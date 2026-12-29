@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+1979-05-27T07:32:00.5-08:00 Some(Custom { minutes: -480 })
+Ok(Datetime { date: Some(Date { year: 1979, month: 5, day: 27 }), time: None, offset: None })
+invalid date, expected month between 01 and 12
+2000-01-02 Z
+--- stderr

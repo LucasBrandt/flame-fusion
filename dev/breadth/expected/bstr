@@ -1,0 +1,8 @@
+exit 0
+--- stdout
+"foo \xf0\x9f\x92 bar\xffbaz" foo � bar�baz
+Some(8) ["foo", "bar", "baz"]
+["a", "b", "", "c"]
+3 [120]
+"ABSS" Some((3, 5, 'ß'))
+--- stderr

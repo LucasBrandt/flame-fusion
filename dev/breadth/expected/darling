@@ -1,0 +1,8 @@
+exit 0
+--- stdout
+A Volume { level: 5, label: Some("x") } 3
+a true
+b false
+Multiple errors: (Unknown field: `volumee`. Did you mean `volume`?, Unknown value: `a` at n, Missing field `volume`)
+Multiple errors: (Unsupported shape `enum`. Expected struct with named fields., Missing field `volume`)
+--- stderr

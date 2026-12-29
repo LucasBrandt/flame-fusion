@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+1
+c 2
+true
+drop "v"
+--- stderr

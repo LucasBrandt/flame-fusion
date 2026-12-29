@@ -1,0 +1,6 @@
+exit 0
+--- stdout
+Some("two") 2
+b8484854d28f2bc2 f5ad5d9ffb4c9065
+c1befd8bf43f0891
+--- stderr

@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+Some(20) None 14
+[("abc", 1), ("abd", 20), ("x", 300)]
+Some(1)
+true
+--- stderr

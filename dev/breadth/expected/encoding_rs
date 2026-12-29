@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+ハロー Shift_JIS false
+[233, 128, 38, 35, 50, 54, 52, 48, 56, 59] true
+Some("windows-1252") None
+("a�", Encoding { name: "UTF-8", .. }, true)
+--- stderr

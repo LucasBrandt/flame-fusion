@@ -1,0 +1,8 @@
+exit 0
+--- stdout
+200 OK b"Hello, World!"
+200 OK b"st 7 [(\"a\", \"b\")]"
+400 Bad Request b"Invalid URL: Cannot parse `x` to a `u32`"
+201 Created b"{\"id\":1337,\"username\":\"ann\"}"
+404 Not Found b""
+--- stderr

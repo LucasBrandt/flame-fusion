@@ -1,0 +1,6 @@
+exit 0
+--- stdout
+Some((Some("a.c"), Some(10)))
+Some((Some("a.c"), Some(12)))
+None
+--- stderr

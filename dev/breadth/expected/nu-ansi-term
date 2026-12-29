@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+"\u{1b}[31mred\u{1b}[0m"
+"\u{1b}[1;48;2;1;2;3mx\u{1b}[0m"
+"\u{1b}[31ma\u{1b}[1mb\u{1b}[0mc"
+Style { fg(Fixed(9)), underline }
+--- stderr

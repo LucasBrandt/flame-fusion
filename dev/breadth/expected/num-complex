@@ -1,0 +1,8 @@
+exit 0
+--- stdout
+3-4i Complex { re: 3.0, im: -4.0 } 5 25+0i
+2.000-1.000i -2.00e0-1.50e0i
+Ok(Complex { re: 1, im: 2 }) 6+2i
+5.0 3.3229+4.7347i
+Complex { re: 1, im: 2 }
+--- stderr

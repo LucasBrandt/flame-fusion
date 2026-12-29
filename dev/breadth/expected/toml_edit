@@ -1,0 +1,15 @@
+exit 0
+--- stdout
+"hello" = 'toml!' # comment
+['a'.b]
+x = 1
+c = 3
+d = [1, 2]
+Some("toml!") true
+TOML parse error at line 1, column 8
+  |
+1 | a = [1,
+  |        ^
+unclosed array, expected `]`
+
+--- stderr

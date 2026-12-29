@@ -1,0 +1,6 @@
+exit 0
+--- stdout
+foo=bar+%26+baz&saison=%C3%89t%C3%A9%2Bhiver
+[("foo", "bar & baz"), ("saison", "Été+hiver")]
+a+b%FF
+--- stderr

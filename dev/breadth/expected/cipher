@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+[33, 57, 12, 1e, bb, 5a, 29, 46, 8b, d8, 61, 46, 75, 96, ce, 3d]
+Ok("hello world! this is my plaintext.")
+Array([17, d6, 14, f3, 79, a9, 35, 90, 77, e9, 55, 77, fd, 31, c2, 0a])
+Array([02, 02, 02, 02, 02, 02, 02, 02, 02, 02, 02, 02, 02, 02, 02, 02])
+--- stderr

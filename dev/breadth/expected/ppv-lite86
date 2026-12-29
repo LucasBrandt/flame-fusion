@@ -1,0 +1,4 @@
+exit 0
+--- stdout
+[e000000, 14000000, 12000000, ffffffff]
+--- stderr

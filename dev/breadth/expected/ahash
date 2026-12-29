@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+{12: 34} Some(34)
+2
+true
+false
+--- stderr

@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+Ready(3) [104, 101, 108]
+Ready([108, 111])
+Ready(3)
+Ok("ABC")
+--- stderr

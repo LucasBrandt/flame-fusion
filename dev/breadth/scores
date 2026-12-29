@@ -1,0 +1,151 @@
+# 150: 89 right, 14 wrong, 47 rejected; those that no program in dev/programs has beneath it, 77: 37 right, 8 wrong, 32 rejected
+addr2line                rejected  error: `?` needs a Result or an Option
+ahash                    right
+aho-corasick             right
+allocator-api2           rejected  error: cannot hash `MaybeUninit<&str>`
+anstream                 right
+anstyle                  right
+anstyle-parse            right
+atomic-waker             right
+axum                     rejected  error: the procedural macro's process ended before it answered
+axum-core                rejected  error: `downcast_mut` through a path is not supported; write it as a method call, inside a closure if need be
+base64ct                 right
+block-buffer             rejected  error: expected identifier, found `=`
+bstr                     right
+bytemuck                 right
+chacha20                 rejected  error: expected identifier, found `=`
+cipher                   rejected  error: the build script of cpufeatures 0.3.2 failed:
+clap_builder             right
+clap_lex                 right
+colorchoice              right
+const-oid                right
+convert_case             right
+cpufeatures              rejected  error: the build script of cpufeatures 0.3.2 failed:
+crossbeam-channel        right
+crossbeam-deque          rejected  error: the size of `a closure` depends on internals of rustc that Verneuil does not model
+crossbeam-epoch          rejected  error: the size of `a closure` depends on internals of rustc that Verneuil does not model
+crossbeam-utils          wrong     stops: crossbeam-utils.rb:3215:in 'block in Rust::Atomic#step': can't modify frozen Rust::Atomic: #<Rust::Atomic> (FrozenError)
+crypto-common            rejected  error: expected identifier, found `=`
+darling                  rejected  error: the procedural macro's process ended before it answered
+data-encoding            right
+der                      rejected  fatal runtime error: stack overflow, aborting
+deranged                 right
+digest                   rejected  error: the build script of cpufeatures 0.3.2 failed:
+dyn-clone                right
+encoding_rs              wrong     line 0: exit 124 instead of exit 0
+env_logger               rejected  error: macro `rtry!` is not supported
+event-listener           rejected  error: macro `thread_local!` is not supported
+foldhash                 right
+form_urlencoded          right
+futures-channel          right
+futures-core             right
+futures-executor         right
+futures-io               right
+futures-sink             right
+futures-task             wrong     line 0: exit 1 instead of exit 0
+futures-util             right
+generic-array            rejected  error: cannot infer the receiver type of `.append()`; add an annotation
+getrandom                right
+gimli                    wrong     line 0: exit 101 instead of exit 0
+h2                       rejected  error: the procedural macro's process ended before it answered
+half                     rejected  error: the macro crate zerocopy-derive 0.8.66 does not compile:
+hashlink                 right
+hmac                     rejected  error: the build script of cpufeatures 0.3.2 failed:
+http                     wrong     line 0: exit 1 instead of exit 0
+http-body                right
+http-body-util           rejected  error: unsupported item starting with `::`
+httpdate                 right
+hyper                    rejected  error: the procedural macro's process ended before it answered
+hyper-util               rejected  error: the procedural macro's process ended before it answered
+icu_collections          right
+icu_locale_core          rejected  error: cannot find the impl of `litemap::Store::lm_len` for `()`
+icu_normalizer           right
+icu_properties           wrong     stops: icu_properties.rb:7509:in 'Icu_PropertiesCodePointMapDataBorrowed#get': undefined method 'get' for an instance of Icu_PropertiesPropertyValueNameToEnumMap (NoMethodError)
+icu_provider             rejected  error: no conversion from `&()` to `NonNull<()>`
+idna                     wrong     stops: idna.rb:11110:in 'Icu_PropertiesCodePointMapDataBorrowed#get': undefined method 'get' for an instance of Icu_PropertiesPropertyValueNameToEnumMap (NoMethodError)
+ipnet                    right
+is_terminal_polyfill     wrong     line 0: exit 134 instead of exit 0
+libm                     rejected  fatal runtime error: stack overflow, aborting
+litemap                  right
+lock_api                 right
+matchers                 wrong     stops: matchers.rb:3881:in 'Rust.run_main': this would have to change something through a pointer of another type, which Verneuil cannot do here: can't modify frozen Regex_AutomataStateID (NotImplemen
+matchit                  right
+md-5                     rejected  error: expected identifier, found `=`
+memoffset                right
+mime                     right
+miniz_oxide              right
+nu-ansi-term             right
+num-complex              right
+num-conv                 right
+num-iter                 right
+object                   rejected  error: cannot find macro `wrap!` in this scope
+parking_lot_core         right
+phf_shared               right
+pin-project              wrong     line 0: exit 134 instead of exit 0
+pin-project-lite         right
+pin-utils                right
+pkcs8                    rejected  fatal runtime error: stack overflow, aborting
+portable-atomic          rejected  error: cannot find macro `cfg_has_atomic_ptr!` in this scope
+potential_utf            right
+powerfmt                 right
+ppv-lite86               right
+prettyplease             rejected  error: the build script of prettyplease 0.3.2 failed:
+prost                    right
+prost-types              rejected  error: the procedural macro's process ended before it answered
+quick-error              right
+rayon                    rejected  error: the size of `a closure` depends on internals of rustc that Verneuil does not model
+regex-automata           wrong     stops: regex-automata.rb:4120:in 'Rust.run_main': this would have to change something through a pointer of another type, which Verneuil cannot do here: can't modify frozen Regex_AutomataStateID (NotIm
+regex-syntax             right
+rustc-demangle           right
+rustc-hash               right
+rustls-pki-types         right
+rustversion              right
+same-file                right
+schemars                 rejected  error: the macro crate schemars_derive 1.2.3 does not compile:
+serde_core               right
+serde_spanned            right
+serde_urlencoded         right
+sha1                     rejected  error: the build script of cpufeatures 0.3.2 failed:
+sharded-slab             rejected  error: cannot find `super::atomic::spin_loop_hint`
+signature                right
+simd-adler32             right
+spin                     rejected  error: cannot find `core::sync::atomic::spin_loop_hint`
+spki                     rejected  fatal runtime error: stack overflow, aborting
+stable_deref_trait       right
+subtle                   right
+sync_wrapper             right
+synstructure             right
+termcolor                right
+thread_local             rejected  error: cannot collect into `thread_local::Entry<i32>`
+tinystr                  right
+tokio                    rejected  error: the procedural macro's process ended before it answered
+tokio-stream             rejected  error: the procedural macro's process ended before it answered
+tokio-util               rejected  error: the procedural macro's process ended before it answered
+toml_datetime            right
+toml_edit                right
+toml_parser              right
+tower                    rejected  error: unsupported item starting with `::`
+tower-http               wrong     line 0: exit 1 instead of exit 0
+tower-layer              right
+tower-service            right
+tracing                  wrong     stops: tracing.rb:9059:in '<main>': uninitialized constant META (NameError)
+tracing-core             wrong     stops: tracing-core.rb:8820:in '<main>': uninitialized constant META (NameError)
+tracing-log              rejected  error: no method `get` on `ThreadLocal<RefCell<tracing_subscriber::SpanStack>>`
+tracing-subscriber       rejected  error: no method `without_time` on `tracing_subscriber::fmt::fmt_layer::Layer<(), DefaultFields, Format<Full>, fnptr<fn() -> std::Stdout>>`
+try-lock                 right
+typenum                  right
+unicode-bidi             right
+unicode-normalization    right
+unicode-xid              right
+untrusted                right
+utf8_iter                right
+utf8parse                right
+want                     right
+writeable                right
+yoke                     right
+zerocopy                 rejected  error: the macro crate zerocopy-derive 0.8.66 does not compile:
+zerofrom                 right
+zeroize                  right
+zerotrie                 right
+zerovec                  rejected  error: no method `iter` on `&zerovec::VarZeroSlice<(), ()>`
+zmij                     right

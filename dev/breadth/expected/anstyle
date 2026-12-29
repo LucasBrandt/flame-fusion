@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+"\u{1b}[1m\u{1b}[31merror\u{1b}[0m"
+"\u{1b}[4m\u{1b}[32m\u{1b}[40m" Effects(UNDERLINE)
+"\u{1b}[38;2;1;2;3m"
+Ansi256(Ansi256Color(3)) true
+--- stderr

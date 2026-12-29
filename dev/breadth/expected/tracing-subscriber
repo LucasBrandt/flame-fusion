@@ -1,0 +1,6 @@
+exit 0
+--- stdout
+ INFO try_tracing_subscriber: preparing to shave yaks number_of_yaks=3
+DEBUG outer{id=7}: other: shown
+ERROR outer{id=7}: try_tracing_subscriber: failed err=Some(1)
+--- stderr

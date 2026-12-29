@@ -1,0 +1,5 @@
+exit 0
+--- stdout
+"me" "http://a.org" "hi!"
+Some("GET") ""
+--- stderr

@@ -1,0 +1,6 @@
+exit 0
+--- stdout
+Ok("\u{1b}[0m\u{1b}[1m\u{1b}[32mgreen\u{1b}[0m")
+[120, 10] Err("unrecognized color name 'ansi256'. Choose from: black, blue, green, red, cyan, magenta, yellow, white")
+true Ok(Ansi256(7))
+--- stderr

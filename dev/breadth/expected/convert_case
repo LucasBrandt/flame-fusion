@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+my_variable_name RONNIE_JAMES_DIO
+xml-http-request-2 Snake Case
+aBc 20200416_my_cat
+A B-C
+--- stderr

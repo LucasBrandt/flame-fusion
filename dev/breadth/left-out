@@ -1,0 +1,27 @@
+Of the 325 most downloaded crates of crates.io (its API, 29 December 2026), src/ has 150. The rest:
+
+Another operating system:
+  windows-* windows_* winapi* wasi r-efi hermit-abi redox_syscall wasm-bindgen* js-sys web-sys
+Wrappers of C libraries or of the operating system (extern "C" is all they do):
+  libc nix errno rustix linux-raw-sys socket2 mio signal-hook-registry num_cpus home iana-time-zone core-foundation*
+  libloading openssl-sys foreign-types* zstd zstd-safe backtrace
+C or assembly inside, or a cryptographic library that is: ring rustls rustls-webpki tokio-rustls hyper-rustls
+  rustls-native-certs openssl-probe webpki-roots rustls-pemfile (of the last two, nothing is left without rustls)
+Need the network: reqwest
+Only for build scripts: autocfg cc version_check pkg-config find-msvc-tools vcpkg jobserver cfg_aliases rustc_version
+  proc-macro-crate phf_generator
+A part of another crate, which is where they are documented and tried:
+  thiserror-impl serde_derive tokio-macros futures-macro tracing-attributes darling_core darling_macro clap_derive
+  time-macros time-core yoke-derive zerovec-derive zerofrom-derive zerocopy-derive strum_macros prost-derive
+  pin-project-internal tinyvec_macros icu_*_data idna_adapter anstyle-query rayon-core
+
+Not unseen, because dev/crates or dev/programs has them:
+  hashbrown syn bitflags rand_core rand base64 quote proc-macro2 thiserror indexmap itertools cfg-if memchr unicode-ident
+  serde itoa rand_chacha serde_json log heck once_cell smallvec regex sha2 ryu bytes clap parking_lot num-traits strsim
+  either winnow semver anyhow shlex lazy_static toml slab scopeguard fastrand equivalent percent-encoding url time
+  tempfile uuid chrono fnv unicode-width byteorder tinyvec httparse futures nom crc32fast flate2 num-integer displaydoc
+  async-trait hex walkdir num-bigint strum phf bumpalo adler2 siphasher glob arrayvec unicode-segmentation
+  minimal-lexical bit-vec static_assertions petgraph fixedbitset derive_more paste ident_case quick-xml bit-set
+  ordered-float unicase num-rational
+Of the 150, those that a Cargo.lock in dev/programs names were compiled before, in part, for somebody else: `check` counts
+the others, which nobody here had ever compiled, by themselves.

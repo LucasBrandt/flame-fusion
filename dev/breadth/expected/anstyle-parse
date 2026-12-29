@@ -1,0 +1,8 @@
+exit 0
+--- stdout
+print 'a'
+csi [[1], [38, 2, 3]] [] false m
+print 'é'
+execute 0a
+osc [[48], [116]] true
+--- stderr

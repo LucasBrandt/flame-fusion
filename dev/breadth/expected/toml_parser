@@ -1,0 +1,29 @@
+exit 0
+--- stdout
+24
+SimpleKey None 0..1
+Whitespace None 1..2
+KeyValSep None 2..3
+Whitespace None 3..4
+Scalar None 4..5
+Whitespace None 5..6
+Comment None 6..9
+Newline None 9..10
+StdTableOpen None 10..11
+SimpleKey None 11..12
+StdTableClose None 12..13
+Newline None 13..14
+SimpleKey None 14..15
+Whitespace None 15..16
+KeyValSep None 16..17
+Whitespace None 17..18
+ArrayOpen None 18..19
+Scalar Some(BasicString) 19..22
+ValueSep None 22..23
+Whitespace None 23..24
+Scalar None 24..25
+ArrayClose None 25..26
+Newline None 26..27
+None
+Some("own")
+--- stderr

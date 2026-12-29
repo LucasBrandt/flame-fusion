@@ -1,0 +1,6 @@
+exit 0
+--- stdout
+Ready(Ok(()))
+Ready(Ok(())) ["5"]
+['a', 'b']
+--- stderr

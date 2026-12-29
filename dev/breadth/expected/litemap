@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+Some("a") Some("A")
+LiteMap { values: [(1, "A"), (3, "c")], _key_type: PhantomData<i32>, _value_type: PhantomData<&str> } Some((1, "A"))
+Some("c")
+["a2", "x1"]
+--- stderr

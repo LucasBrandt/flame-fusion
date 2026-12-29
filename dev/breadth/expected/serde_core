@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+{"x":1,"y":-2}
+Ok(P { x: 3, y: 4 })
+invalid length 1, expected two numbers at line 1 column 3
+invalid type: boolean `true`, expected two numbers at line 1 column 4
+--- stderr

@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+text/plain; charset=utf-8 text Some("utf-8")
+"ABCDEFG" "multipart/form-data"
+image svg Some("xml")
+mime parse error: a slash (/) was missing between the type and subtype
+--- stderr

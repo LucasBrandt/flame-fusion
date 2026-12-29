@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+en-Latn-US Some(Script("Latn")) true
+true de-AT
+en-US-t-de-u-ca-buddhist-hc-h12 Some("US") ca-buddhist-hc-h12
+Err(InvalidLanguage)
+--- stderr

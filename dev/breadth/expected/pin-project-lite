@@ -1,0 +1,6 @@
+exit 0
+--- stdout
+Struct { pinned: "a", unpinned: 2 }
+3
+true
+--- stderr

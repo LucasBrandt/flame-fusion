@@ -1,0 +1,11 @@
+exit 0
+--- stdout
+Request { method: POST, uri: https://www.rust-lang.org/a/b?x=1, version: HTTP/1.1, headers: {"user-agent": "awesome/1.0"}, body: "hello" }
+/a/b Some("x=1") Some("awesome/1.0")
+404 Not Found "Bar"
+Some("example.com") Some(8080) http://user@example.com:8080/
+3 ["b", "c"]
+Some("a")
+Ok(PATCH) true
+Err("invalid uri character")
+--- stderr

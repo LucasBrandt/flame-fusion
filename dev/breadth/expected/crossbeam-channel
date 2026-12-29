@@ -1,0 +1,9 @@
+exit 0
+--- stdout
+[0, 1, 2]
+Err(RecvError)
+Ok(()) Err("Full(..)") 1
+Ok(1) true
+timed out
+true
+--- stderr

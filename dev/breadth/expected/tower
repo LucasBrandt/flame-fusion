@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+Ok("<10>")
+Ok(3)
+neg
+Ok("<4>")
+--- stderr

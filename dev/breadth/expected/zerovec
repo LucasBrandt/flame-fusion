@@ -1,0 +1,6 @@
+exit 0
+--- stdout
+ZeroVec([211, 281, 421, 461]) Some(421) Ok(1)
+3 Some("bcd") [3, 0, 1, 0, 4, 0, 97, 98, 99, 100]
+ZeroMap { keys: ZeroVec([1, 2]), values: ["one", "two"] } Some("one")
+--- stderr

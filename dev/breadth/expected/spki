@@ -1,0 +1,6 @@
+exit 0
+--- stdout
+1.3.101.112 [1, 2, 3, 4]
+unknown/unsupported algorithm OID: 1.3.101.112
+Ok(true) ASN.1 DER message is incomplete: expected 2, actual 1 at DER byte 1
+--- stderr

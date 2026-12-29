@@ -1,0 +1,6 @@
+exit 0
+--- stdout
+Some("978") A User
+[("path", "a/b.txt")]
+true Insertion failed due to conflict with previously registered route: /users/{id}
+--- stderr

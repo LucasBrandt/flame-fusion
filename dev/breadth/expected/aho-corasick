@@ -1,0 +1,6 @@
+exit 0
+--- stdout
+[(PatternID(1), 13, 18), (PatternID(0), 28, 33), (PatternID(2), 43, 50)] true
+Some(Match { pattern: PatternID(0), span: 0..6 })
+x the z to the xage
+--- stderr

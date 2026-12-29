@@ -1,0 +1,6 @@
+exit 0
+--- stdout
+2024-02-29T01:02:03Z Ok(Timestamp { seconds: 5, nanos: 0 })
+1.500s Ok(2.000000003s)
+[26, 1, 120] true
+--- stderr

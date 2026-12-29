@@ -1,0 +1,8 @@
+exit 0
+--- stdout
+DW_TAG_compile_unit
+  DW_AT_name main.c
+DW_TAG_base_type
+  DW_AT_byte_size -
+Ok(128)
+--- stderr

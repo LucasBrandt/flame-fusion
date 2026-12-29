@@ -1,0 +1,11 @@
+exit 0
+--- stdout
+480 [127, 69, 76, 70]
+Elf X86_64 true
+Ok(".text") Text 2
+Ok(".symtab") Metadata 48
+Ok(".strtab") Metadata 6
+Ok(".shstrtab") Metadata 33
+Ok("main") Text true
+Unknown file magic
+--- stderr
