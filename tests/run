@@ -55,7 +55,9 @@ def first_error(text)
   "#{[message, help].compact.join(": ")} at #{place}\n"
 end
 
-def job(&work) = Thread.new { Slots.hold(&work) }
+# A few threads for all of the work, not one for each program.
+JOBS = Queue.new
+def job(&work) = Queue.new.tap { |answer| JOBS << [work, answer] }
 
 Dir.mktmpdir do |tmp|
   sources = Dir[File.join(root, "tests/*.rs")].sort
@@ -123,7 +125,16 @@ Dir.mktmpdir do |tmp|
       [[name, status.success? && !out.empty? && out == File.read(want), "exit #{status.exitstatus}\n#{err}#{out}"]]
     end
   end
-  results = jobs.flat_map(&:value).map { |name, ok, detail| report(name, ok, detail.to_s.gsub("#{tmp}/", "")) }
+  JOBS.close
+  workers = Array.new(Slots::COUNT) do
+    Thread.new do
+      while (work, answer = JOBS.pop)
+        answer << Slots.hold(&work)
+      end
+    end
+  end
+  workers.each(&:join)
+  results = jobs.flat_map(&:pop).map { |name, ok, detail| report(name, ok, detail.to_s.gsub("#{tmp}/", "")) }
   hosted&.close
   exit(results.all?)
 end

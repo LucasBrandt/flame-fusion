@@ -110,6 +110,7 @@ class Comparison
     feed.write(list.each_index.map { |i| [i].pack("N") }.join) # 4 bytes each, so nobody gets half a one; a pipe holds 16384
     feed.close
     me = Process.pid
+    Slots.line
     results = Array.new([(ENV["JOBS"] || size).to_i, list.size].min) do
       from, to = IO.pipe(binmode: true)
       worker = fork do

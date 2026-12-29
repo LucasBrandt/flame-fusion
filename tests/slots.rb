@@ -26,9 +26,18 @@ module Slots
     give(slot) if slot
   end
 
+  # The same for processes that this one is about to fork: one of them looks, the others wait in line for their turn.
+  def self.line = @line ||= File.join(Dir.mktmpdir.tap { |d| at_exit { FileUtils.rm_rf(d) } }, "line")
+
   def self.take
     COUNTS.synchronize { @waiting += 1 }
-    TURN.synchronize { free }
+    TURN.synchronize do
+      next free unless @line
+      File.open(@line, File::RDWR | File::CREAT) do |turn|
+        turn.flock(File::LOCK_EX)
+        free
+      end
+    end
   ensure
     COUNTS.synchronize { KEPT.pop.file.close until KEPT.empty? if (@waiting -= 1) == 0 }
   end
