@@ -162,6 +162,7 @@ pub struct Gen {
     counts: bool,   // reference counts are observable
     pub tracks: bool,   // there is anything at all to drop: guards count too
     drop_memo: HashMap<String, bool>,
+    found_inside: RefCell<HashMap<String, bool>>, // answers of `inside`
     code_memo: HashMap<String, bool>, // see holds_code
     listed: Option<(String, String)>, // the last `list.iter.map { .. }`, and `list.map { .. }`
     loud: HashSet<String>, // functions that may borrow a RefCell
@@ -952,7 +953,7 @@ impl Gen {
         if self.cx.derives(&name, "Clone") {
             self.instance(&Callee { sig: self.cloner, args: Vec::new(), self_ty: t.clone() });
         }
-        if self.clones_itself(t, 0) {
+        if self.clones_itself(t) {
             self.instance(&Callee { sig: self.copier, args: Vec::new(), self_ty: t.clone() });
         }
     }
@@ -960,7 +961,7 @@ impl Gen {
     // `#[derive(Copy, Clone)]`: with nothing generic about it, that is a plain copy, whatever the fields do.
     fn is_simple(&self, t: &Ty) -> bool {
         let name = con_name(t);
-        payload(t).is_empty() && self.cx.derives(&name, "Copy") && self.cx.derives(&name, "Clone") && self.clones_itself(t, 0)
+        payload(t).is_empty() && self.cx.derives(&name, "Copy") && self.cx.derives(&name, "Clone") && self.clones_itself(t)
     }
 
     fn clone_text(&mut self, t: &Ty, id: usize, how: &str) -> String {
@@ -1003,7 +1004,7 @@ impl Gen {
     fn dup_with(&self, s: &str, t: &Ty, how: &str) -> String {
         // Std copies a list of things that are Copy without asking any of them.
         let how = match peel(t) {
-            Ty::Con(n, args) if (n == "Vec" || n == "Array") && self.clones_itself(&args[0], 0) => "bit_dup",
+            Ty::Con(n, args) if (n == "Vec" || n == "Array") && self.clones_itself(&args[0]) => "bit_dup",
             _ => how,
         };
         match self.cx.dup_parts(t).as_deref() {
@@ -1016,7 +1017,7 @@ impl Gen {
     }
 
     fn copied(&self, s: &str, t: &Ty) -> String {
-        let how = if self.clones_itself(t, 0) { "bit_dup" } else { "deep_dup" };
+        let how = if self.clones_itself(t) { "bit_dup" } else { "deep_dup" };
         self.dup_with(s, t, how)
     }
 
@@ -1375,16 +1376,34 @@ impl Gen {
     }
 
     // `deep_dup` is `clone`. If the program wrote that itself, a plain copy must not run it.
-    fn clones_itself(&self, t: &Ty, depth: usize) -> bool {
-        let args = match peel(t) {
-            Ty::Con(_, args) => args,
-            _ => return false,
-        };
-        if depth > 8 || !self.cx.is_copy(t) {
-            return false;
+    fn clones_itself(&self, t: &Ty) -> bool {
+        self.inside("clone", t, &|x| self.cx.is_copy(x), &|x| self.cx.is_user(&con_name(x)) && self.cx.has_impl(x, "Clone"))
+    }
+
+    // Is there something in this type, itself included, that is `wanted`? Looks no further where `on` says no.
+    // Lists as nested types mention the same parts over and over, so each is looked at once.
+    fn inside(&self, question: &str, t: &Ty, on: &dyn Fn(&Ty) -> bool, wanted: &dyn Fn(&Ty) -> bool) -> bool {
+        let key = format!("{} {}", question, show(t));
+        if let Some(known) = self.found_inside.borrow().get(&key) {
+            return *known;
         }
-        let own = self.cx.is_user(&con_name(t)) && self.cx.has_impl(t, "Clone");
-        own || args.iter().chain(self.cx.field_types(t).iter()).any(|x| self.clones_itself(x, depth + 1))
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut todo = vec![t.clone()];
+        let mut found = false;
+        while let Some(x) = todo.pop() {
+            let Ty::Con(_, args) = peel(&x) else { continue };
+            if seen.len() > 5000 || !on(&x) || !seen.insert(show(&x)) {
+                continue;
+            }
+            if wanted(&x) {
+                found = true;
+                break;
+            }
+            todo.extend(self.cx.field_types(&x));
+            todo.extend(args);
+        }
+        self.found_inside.borrow_mut().insert(key, found);
+        found
     }
 
     // Would anybody notice this default value being made for nothing?
@@ -1670,6 +1689,9 @@ impl Gen {
 
     pub fn name_of(&self, name: &str) -> Option<String> {
         for s in self.scopes.iter().rev() {
+            if s.names.is_empty() {
+                continue; // most of them
+            }
             for n in s.names.iter().rev() {
                 if n.rust == name {
                     return Some(n.ruby.clone());
@@ -2495,31 +2517,22 @@ impl Gen {
 
     // Every mention of a `const` makes a value of its own, and one with a Drop shows it.
     fn is_new_each_time(&self, p: &Path, e: &Expr) -> bool {
-        self.any_drop && !self.is_static(p) && self.has_glue(&self.cx.full(&self.cx.types[e.id]), 0)
+        self.any_drop && !self.is_static(p) && self.has_glue(&self.cx.full(&self.cx.types[e.id]))
     }
 
     // Is there something with a Drop in a value of this type?
-    fn has_glue(&self, t: &Ty, depth: usize) -> bool {
-        let Ty::Con(n, args) = peel(t) else { return false };
-        if depth > 8 {
-            return true;
-        }
-        self.cx.has_impl(t, "Drop") || args.iter().any(|a| self.has_glue(a, depth + 1)) || self.cx.is_user(&n) && self.cx.field_types(t).iter().any(|f| self.has_glue(f, depth + 1))
+    fn has_glue(&self, t: &Ty) -> bool {
+        self.inside("drop", t, &|_| true, &|x| self.cx.has_impl(x, "Drop"))
     }
 
     // What a mention of the constant `s` is worth: a second one of it, made without asking its `clone`.
     fn const_value(&self, s: &str, t: &Ty) -> String {
-        self.dup_with(s, t, if self.has_own_clone(t, 0) { "bit_dup" } else { "deep_dup" })
+        self.dup_with(s, t, if self.has_own_clone(t) { "bit_dup" } else { "deep_dup" })
     }
 
     // Did the program write the `clone` of this, or of something in it?
-    fn has_own_clone(&self, t: &Ty, depth: usize) -> bool {
-        let Ty::Con(n, args) = peel(t) else { return false };
-        if depth > 8 {
-            return false;
-        }
-        let user = self.cx.is_user(&n);
-        user && self.cx.has_impl(t, "Clone") || args.iter().any(|a| self.has_own_clone(a, depth + 1)) || user && self.cx.field_types(t).iter().any(|f| self.has_own_clone(f, depth + 1))
+    fn has_own_clone(&self, t: &Ty) -> bool {
+        self.inside("own clone", t, &|_| true, &|x| self.cx.is_user(&con_name(x)) && self.cx.has_impl(x, "Clone"))
     }
 
     pub fn is_static(&self, p: &Path) -> bool {

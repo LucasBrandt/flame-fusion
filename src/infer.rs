@@ -188,6 +188,7 @@ pub struct Cx {
     pub low: bool, // see `peel`
     pub tells: bool, // VERNEUIL_UNSETTLED=1
     named: HashMap<String, usize>, // how many methods of the program have this name
+    for_any: HashSet<String>, // the methods that some `impl<T> Tr for T` has
     pub mixed_fns: Vec<String>, // functions that share a variable with others, by the names in their types
     lenient: Cell<bool>, // an impl for Box<T> will do for a T
     pub const_tys: HashMap<String, Ty>, // of the const parameters in `env`
@@ -762,6 +763,9 @@ impl Cx {
             self.fns.insert(f.name.clone(), id);
         } else {
             self.methods.entry(format!("{}::{}", owner, f.name)).or_insert_with(Vec::new).push(id);
+            if owner.ends_with('*') {
+                self.for_any.insert(f.name.clone());
+            }
             if user {
                 *self.named.entry(f.name.clone()).or_insert(0) += 1;
             }
@@ -2593,6 +2597,9 @@ impl Cx {
     // Every method called `name` that exists on exactly this type, best candidates first.
     // Only those that can be called as a method: `a.max(b)` is not some trait's `fn max() -> Self`.
     fn with_self(&self, ids: Vec<usize>) -> Vec<usize> {
+        if ids.is_empty() {
+            return ids;
+        }
         ids.into_iter().filter(|i| !self.sigs[*i].user || self.sigs[*i].self_kind != SelfKind::Static).collect()
     }
 
@@ -2681,8 +2688,9 @@ impl Cx {
             }
         }
         // `impl Hashed for [u8]` and `impl Hashed for Vec<u8>`: a slice has the one, a Vec the other.
-        for ids in [&mut own, &mut from_traits] {
-            if ids.iter().any(|i| !other_list(&self.sigs[*i].self_ty, &t)) {
+        let lists = if key == "Vec" { vec![&mut own, &mut from_traits] } else { Vec::new() };
+        for ids in lists {
+            if ids.len() > 1 && ids.iter().any(|i| !other_list(&self.sigs[*i].self_ty, &t)) {
                 ids.retain(|i| !other_list(&self.sigs[*i].self_ty, &t));
             }
         }
@@ -2740,7 +2748,8 @@ impl Cx {
                 return ids;
             }
         }
-        for id in blanket_keys(&t).iter().flat_map(|k| self.under(k, name)) {
+        let for_any = if self.for_any.contains(name) || self.unread.contains(name) { blanket_keys(&t) } else { Vec::new() };
+        for id in for_any.iter().flat_map(|k| self.under(k, name)) {
             let s = &self.sigs[id];
             if !self.can_call(&s.trait_name) {
                 continue;
@@ -3164,7 +3173,8 @@ impl Cx {
             out.extend(self.lookup_all(&peel_one(&own), name));
             return out;
         }
-        for key in keys_of(t) {
+        let any = self.for_any.contains(name) || self.unread.contains(name);
+        for key in if any { keys_of(t) } else { vec![key_of(t)] } {
             for id in self.under(&key, name) {
                 let s = &self.sigs[id];
                 let mut map = HashMap::new();
