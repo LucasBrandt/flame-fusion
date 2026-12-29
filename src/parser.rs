@@ -2932,7 +2932,7 @@ impl Parser {
             }
             if let (Ty::Con(n, args), "<>") = (&owner, of.as_str()) {
                 // `<Shape>::Round` is `Shape::Round`.
-                if n.starts_with(|c: char| c.is_uppercase()) && !["Vec", "Array", "Iter"].contains(&n.as_str()) && name.starts_with(|c: char| c.is_uppercase()) {
+                if n.starts_with(|c: char| c.is_uppercase()) && !["Vec", "Array", "Iter"].contains(&n.as_str()) && (name.starts_with(|c: char| c.is_uppercase()) || ["Box", "Rc", "Arc", "Cow"].contains(&n.as_str())) {
                     let segs = vec![n.clone(), name];
                     return self.mk(line, ExprKind::Path(Path { segs: segs.clone(), canon: segs, gens, owner_gens: args.clone(), owner: None }));
                 }

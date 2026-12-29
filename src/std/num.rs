@@ -269,6 +269,27 @@ impl<'a, T> Product<&'a Wrapping<T>> for Wrapping<T> {
     }
 }
 
+impl<T> Sum for Saturating<T> {
+    fn sum<I: Iterator<Item = Saturating<T>>>(it: I) -> Self {
+        it.fold(Saturating(0), |a, b| a + b)
+    }
+}
+impl<'a, T> Sum<&'a Saturating<T>> for Saturating<T> {
+    fn sum<I: Iterator<Item = &'a Saturating<T>>>(it: I) -> Self {
+        it.fold(Saturating(0), |a, b| a + b)
+    }
+}
+impl<T> Product for Saturating<T> {
+    fn product<I: Iterator<Item = Saturating<T>>>(it: I) -> Self {
+        it.fold(Saturating(1), |a, b| a * b)
+    }
+}
+impl<'a, T> Product<&'a Saturating<T>> for Saturating<T> {
+    fn product<I: Iterator<Item = &'a Saturating<T>>>(it: I) -> Self {
+        it.fold(Saturating(1), |a, b| a * b)
+    }
+}
+
 // ---- NonZero ----
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

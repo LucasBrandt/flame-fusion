@@ -1993,6 +1993,10 @@ impl Cx {
                 if let (Some(x), Some(y)) = (self.item_of(&f), self.item_of(&t)) {
                     self.unify(&y, &x);
                 }
+            } else if n.ends_with("NonZero") && is_int(m) {
+                if let Some(x) = crate::program::con_args(&f).first().cloned() {
+                    self.unify(&x, &t);
+                }
             } else if ["Option", "Rc", "RefCell", "Cell", "Mutex"].contains(&m.as_str()) && (n != m || !is_con(&f, m)) {
                 // &Option<T> becomes Option<&T>, &mut likewise.
                 let inner = match &f {
@@ -2321,10 +2325,16 @@ impl Cx {
     fn std_way(&self, on: &Ty, ids: &Vec<usize>) -> Option<usize> {
         let key = key_of(&strip(&self.shallow(on)));
         let theirs = ids.iter().all(|i| self.sigs[*i].user && !self.sigs[*i].trait_args.is_empty() && !self.own_trait(&self.sigs[*i].trait_name));
-        if self.is_user(&key) || !theirs {
+        let name = self.sigs[ids[0]].name.clone();
+        // Or what the compiler derived, next to an `impl PartialEq<Other>`.
+        let derived = match name.as_str() {
+            "eq" | "ne" => self.derives(&key, "PartialEq"),
+            "partial_cmp" | "lt" | "le" | "gt" | "ge" => self.derives(&key, "PartialOrd"),
+            _ => false,
+        };
+        if self.is_user(&key) && !derived || !theirs {
             return None;
         }
-        let name = self.sigs[ids[0]].name.clone();
         let kind = if is_int(&key) { "Int" } else if is_float(&key) { "Float" } else { key.as_str() };
         self.prelude(kind, &name).first().copied().or(self.prelude("Any", &name).first().copied())
     }
@@ -4169,7 +4179,18 @@ impl Cx {
                         }
                     }
                     _ => {
-                        self.infer(inner);
+                        let from = self.infer(inner);
+                        // `3_000_000_000 as i64` is an i64 from the start.
+                        let mut x = &**inner;
+                        while let ExprKind::Unary(op, y) = &x.kind {
+                            if op == "*" {
+                                break;
+                            }
+                            x = y;
+                        }
+                        if let (ExprKind::Int(_, _), Ty::Var(_), true) = (&x.kind, self.raw(&from), is_int(&con_name(&t))) {
+                            self.unify(&from, &t);
+                        }
                     }
                 }
                 t
@@ -5423,7 +5444,9 @@ impl Cx {
             let owner = con_name(&t);
             let std_trait = !self.known(&t) || self.arity(&owner) == 0 && !self.is_user(&owner);
             let named = p.canon[p.canon.len() - 2].as_str();
-            if self.traits.contains_key(named) || FMT_TRAITS.contains(&named) || self.lookup(&t, last).len() > 1 || last == "from" && self.is_user(&owner) || (std_trait && !is_int(&owner)) {
+            let ids = self.lookup(&t, last);
+            let several = ids.len() > 1 || ids.len() == 1 && self.std_way(&t, &ids).is_some();
+            if self.traits.contains_key(named) || FMT_TRAITS.contains(&named) || several || last == "from" && self.is_user(&owner) || (std_trait && !is_int(&owner)) {
                 let closure = match &args[0].kind {
                     ExprKind::Closure(_, _, _) => true,
                     _ => false,
@@ -5431,7 +5454,7 @@ impl Cx {
                 if !closure {
                     first.push(self.infer(&args[0]));
                 }
-                if let ([_, x], true, false) = (args.as_slice(), first.len() == 1 && self.known_as(&t).is_some(), matches!(&args[args.len() - 1].kind, ExprKind::Closure(_, _, _))) {
+                if let ([_, x], true, false) = (args.as_slice(), first.len() == 1 && (several || self.known_as(&t).is_some()), matches!(&args[args.len() - 1].kind, ExprKind::Closure(_, _, _))) {
                     first.push(self.infer(x));
                 }
             }
@@ -5855,6 +5878,15 @@ impl Cx {
                 if let (Ty::Tag(n, _), true) = (&of, self.full(&of) == self.full(&r)) {
                     return Ty::Tag(n.clone(), Box::new(r));
                 }
+            }
+            "as_ref" if owner == "Any" && is_con(&strip(&self.shallow(&rt)), "Iter") => {
+                // What is left of a list, as with `as_slice`.
+                let item = match self.item_of(&strip(&self.shallow(&rt))).map(|t| self.shallow(&t)) {
+                    Some(Ty::Ref(x) | Ty::RefMut(x)) => *x,
+                    Some(x) => x,
+                    None => self.fresh(),
+                };
+                return ref_to(slice_of(item));
             }
             "as_ref" if owner == "Any" => {
                 if let Some((_, inner)) = self.pointed_at(&rt) {

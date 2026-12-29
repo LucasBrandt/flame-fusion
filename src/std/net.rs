@@ -1,3 +1,4 @@
+use std::cmp::Ordering;
 use std::error::Error;
 use std::fmt;
 use std::hash::{Hash, Hasher};
@@ -363,6 +364,42 @@ impl From<[u8; 16]> for IpAddr {
 impl From<[u16; 8]> for IpAddr {
     fn from(x: [u16; 8]) -> IpAddr {
         IpAddr::V6(Ipv6Addr::from_segments(x))
+    }
+}
+
+impl PartialOrd<Ipv4Addr> for IpAddr {
+    fn partial_cmp(&self, other: &Ipv4Addr) -> Option<Ordering> {
+        match self {
+            IpAddr::V4(ip) => ip.partial_cmp(other),
+            IpAddr::V6(_) => Some(Ordering::Greater),
+        }
+    }
+}
+
+impl PartialOrd<IpAddr> for Ipv4Addr {
+    fn partial_cmp(&self, other: &IpAddr) -> Option<Ordering> {
+        match other {
+            IpAddr::V4(ip) => self.partial_cmp(ip),
+            IpAddr::V6(_) => Some(Ordering::Less),
+        }
+    }
+}
+
+impl PartialOrd<Ipv6Addr> for IpAddr {
+    fn partial_cmp(&self, other: &Ipv6Addr) -> Option<Ordering> {
+        match self {
+            IpAddr::V4(_) => Some(Ordering::Less),
+            IpAddr::V6(ip) => ip.partial_cmp(other),
+        }
+    }
+}
+
+impl PartialOrd<IpAddr> for Ipv6Addr {
+    fn partial_cmp(&self, other: &IpAddr) -> Option<Ordering> {
+        match other {
+            IpAddr::V4(_) => Some(Ordering::Greater),
+            IpAddr::V6(ip) => self.partial_cmp(ip),
+        }
     }
 }
 

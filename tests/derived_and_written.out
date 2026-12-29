@@ -1,0 +1,5 @@
+[eqB][eqB]false true true
+[cmpB]Some(Less) Some(Less)
+[cmpB][cmpB]true true false
+false true
+[cmpB]Some(Equal)

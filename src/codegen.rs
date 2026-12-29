@@ -2076,7 +2076,9 @@ impl Gen {
                 Some(c) => self.ctor_pat(&c),
                 None => {
                     let e = Expr { id: p.id, line: p.line, kind: ExprKind::Path(path.clone()) };
-                    format!("^({})", self.path_const(&e, path))
+                    let s = self.path_const(&e, path);
+                    // To Ruby, a range as a pattern is anything inside it.
+                    if is_range(&self.ty(&e)) { format!("^({}.method(:==))", s) } else { format!("^({})", s) }
                 }
             },
             PatKind::TupleStruct(segs, items) => {
@@ -7404,6 +7406,7 @@ impl Gen {
                 let (a, b) = (self.how(&two[0], &items[0], e.line), self.how(&two[1], &items[1], e.line));
                 return format!("{}.unzip({}, {})", atom(r), a, b);
             }
+            "as_ref" if sig.owner == "Any" && is_con(&strip(&recv_ty), "Iter") => return format!("{}.{}", atom(r), if self.cx.low { "rest_slice" } else { "rest_array" }),
             "as_ref" if sig.owner == "Any" => {
                 let to = con_name(out);
                 // `Cow<str>` and `Rc<str>` lend what is in them.

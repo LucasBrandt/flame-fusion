@@ -521,7 +521,7 @@ impl str {
     #[rb("$0.gsub(/\\A[ \\t\\n\\f\\r]+|[ \\t\\n\\f\\r]+\\z/, \"\")")] fn trim_ascii(&self) -> &str;
     #[rb("$0.sub(/\\A[ \\t\\n\\f\\r]+/, \"\")")] fn trim_ascii_start(&self) -> &str;
     #[rb("$0.sub(/[ \\t\\n\\f\\r]+\\z/, \"\")")] fn trim_ascii_end(&self) -> &str;
-    #[rb("$0.utf16.iter")] fn encode_utf16(&self) -> Iter<u16>;
+    #[rb("Rust::Utf16Iter.new($0.utf16)")] fn encode_utf16(&self) -> Iter<u16>;
     fn rmatches(&self, p: Pattern) -> Iter<&str>;
     fn rmatch_indices(&self, p: Pattern) -> Iter<(usize, &str)>;
     fn rsplit_terminator(&self, p: Pattern) -> Iter<&str>;

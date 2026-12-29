@@ -1,0 +1,1 @@
+fn main() { println!("{}", 0xfedc_ba98_7654_3217 as u64); println!("{}", (0xfedc_ba98_7654_3217 as u64).wrapping_mul(16)); println!("{}", !0 as u64); println!("{}", (0xff_u8 as i8) as i32); println!("{:?}", (300 as u16 as u8, 3000000000 as i64 + 1, -3000000000 as i64, (1 << 20) as u64)); }

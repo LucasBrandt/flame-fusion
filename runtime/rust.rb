@@ -1731,7 +1731,7 @@ module Rust
     def item(i) = i
 
     # What is left, as a range again.
-    def now = Rust.range(item(@i), @j && item(@closed ? @j - 1 : @j), !@closed)
+    def now = Rust.range(item(@i), @j && item(@closed ? @j - 1 : @j), !@closed && !@j.nil?)
 
     def nth_back_item(n)
       @j = [@j - n, [@i, @j].min].max
@@ -1846,6 +1846,19 @@ module Rust
       @cell.v = SpentRange.new(r.begin, r.end)
       yield r.begin
     end
+  end
+
+  # encode_utf16(): the same, but the second half of a pair is known to be there.
+  class Utf16Iter < ArrayIter
+    def hint
+      half = @i < @j && (@a[@i] & 0xFC00) == 0xDC00 ? 1 : 0
+      bytes = (@i + half...@j).sum { |i| (u = @a[i]) < 0x80 ? 1 : u < 0x800 ? 2 : (u & 0xFC00) == 0xD800 ? 4 : (u & 0xFC00) == 0xDC00 ? 0 : 3 }
+      [(bytes + 2) / 3 + half, bytes + half]
+    end
+
+    def count = left.tap { @i = @j }
+    def trusted? = false
+    def indexed? = false
   end
 
   # chars() and friends: UTF-8 only knows roughly how many are left.
@@ -6330,14 +6343,14 @@ module Rust
 
     def void? = true
     def iter(*) = Iter.empty
-    def contain?(x) = Rust.within?(@start...self.end, x)
+    def contain?(x) = false
     def ==(o) = o.is_a?(SpentRange) && start == o.start && self.end == o.end
     alias eql? ==
     def hash = [start, self.end].hash
     def with_start(x) = SpentRange.new(x, self.end)
     def with_end(x) = SpentRange.new(start, x)
     def start_bound = Bound::Included[start]
-    def end_bound = Bound::Excluded[self.end]
+    def end_bound = Bound::Excluded[start]
   end
 end
 
