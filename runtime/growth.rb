@@ -183,6 +183,13 @@ module Rust
     def shrink_room(least) = @buckets = [buckets, HashTable.buckets_for([size, least].max)].min
     def insert(*x) = (reserve(1); super)
     def entry(k) = (reserve(1) unless key?(k); super)
+
+    def renew(k, v)
+      reserve(1) unless (x = self[k])
+      self[k] = yield(x || v)
+      nil
+    end
+
     %i[clear delete delete? select! subtract].each { |m| define_method(m) { |*args, &f| (buckets; super(*args, &f)) } }
     def replace(other) = (n = other.buckets; super; allot(n))
   end

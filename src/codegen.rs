@@ -4343,6 +4343,12 @@ impl Gen {
             if matches!(&inner.kind, ExprKind::Method(_, name, _, _) if name.starts_with("or_")) {
                 let cell = self.mutref(a);
                 if let Some((map, key, value)) = self.counted_in(a, &op[..op.len() - 1], b, &cell) {
+                    if self.asks_capacity {
+                        // The map has to know when it grows.
+                        let t = self.ty(a);
+                        let sum = self.arith(&op[..op.len() - 1], "cur", &rhs, &t);
+                        return format!("{}{}.renew({}, {}) {}", first, map, key, value, braces("cur", &sum));
+                    }
                     let mut k = key.clone();
                     if !is_word(&key) && !is_digits(&key) {
                         k = self.temp();

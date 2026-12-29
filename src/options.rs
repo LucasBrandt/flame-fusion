@@ -146,6 +146,9 @@ impl Gen {
 
     // `map.entry(k).or_insert(Vec::new())`, for something that is not nil: `(map[k] ||= [])`.
     pub fn without_entry(&self, e: &Expr, s: String) -> String {
+        if self.asks_capacity {
+            return s; // it grows by way of `entry`
+        }
         let bare = placeless(&s);
         let Some((map, key, value)) = self.entry_in(e, &bare, "or_insert") else {
             return s;
@@ -161,8 +164,7 @@ impl Gen {
         let ExprKind::Method(map, first, _, _) = &entry.kind else {
             return None;
         };
-        // (Where somebody asks for the capacity of a map, it grows by way of `entry`.)
-        if first != "entry" || !["or_insert", "or_default", "or_insert_with"].contains(&name.as_str()) || self.asks_capacity || self.is_own_method(e) || self.is_own_method(entry) {
+        if first != "entry" || !["or_insert", "or_default", "or_insert_with"].contains(&name.as_str()) || self.is_own_method(e) || self.is_own_method(entry) {
             return None;
         }
         // How often keys are looked at, and which, may show if their type is one of the program's.
@@ -186,9 +188,13 @@ impl Gen {
         if star != "*" || !(is_int(&con_name(&t)) || is_con(&t, "f64")) || self.disturbs(added) {
             return None;
         }
-        let cell = placeless(cell);
+        // (A number that has an address is still only counted here.)
+        let mut cell = placeless(cell);
+        if let Some((of, _)) = cell.strip_prefix("Rust::Ptr.of(").and_then(|s| s.strip_suffix(").cell")).and_then(|s| s.rsplit_once(", Rust::T::")) {
+            cell = placeless(of);
+        }
         let (map, key, value) = self.entry_in(inner, &cell, "or_insert_ref")?;
-        if !map.chars().all(|c| c.is_ascii_alphanumeric() || "@_.".contains(c)) {
+        if !self.asks_capacity && !map.chars().all(|c| c.is_ascii_alphanumeric() || "@_.".contains(c)) {
             return None; // it is looked at twice
         }
         // Nothing to say about a sum that is too large before there is anything in the map.

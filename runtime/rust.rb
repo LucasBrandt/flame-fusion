@@ -3169,6 +3169,7 @@ module Rust
     def remove_entry(k) = (i = find(k)) ? Some[remove_at(i)] : None
     def remove(k) = (i = find(k)) ? Some[remove_at(i)[1]] : None
     def entry(k) = Entry.new(self, k)
+    def renew(k, v, &) = entry(k).or_insert_ref(v).update(&)
     def first_entry = empty? ? None : Some[Entry.new(self, @ks[0]).bare]
     def last_entry = empty? ? None : Some[Entry.new(self, @ks[-1]).bare]
     def first_pair = empty? ? None : Some[pair(0)]
@@ -3473,6 +3474,8 @@ module Rust
         Some[@table.erase(at)]
       end
     end
+
+    def renew(k, v, &) = entry(k).or_insert_ref(v).update(&)
 
     def entry(k)
       hash = hash_of(k)
@@ -7556,6 +7559,8 @@ class Hash
   alias get_disjoint_unchecked_mut_ref get_disjoint_mut_ref
   def remove(k) = key?(k) ? Some[delete(k)] : None
   def entry(k) = Rust::Entry.new(self, k)
+  # `*map.entry(k).or_insert(v) += 1`, for numbers.
+  def renew(k, v) = (self[k] = yield(self[k] || v); nil)
   def retain(&) = select!(&)
   def retain_ref = keys.each { |k| delete(k) unless yield(k, Rust::IndexRef.new(self, k)) }
 

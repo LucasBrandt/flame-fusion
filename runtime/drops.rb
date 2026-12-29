@@ -195,6 +195,8 @@ module Rust
       end
     end
 
+    def renew(k, v, &) = entry(k).or_insert_ref(v).update(&)
+
     def entry(k)
       e = Rust.or_drop(-> { toss(k) }) do
         @x.key?(k) if @x.is_a?(::Hash) # which hashes it now, and not when something goes in
