@@ -24,6 +24,10 @@ fn number(name: &str) -> bool {
 impl Cx {
     // `None` if there is nothing to say.
     pub fn fact(&self, t: &Ty, trait_name: &str, args: &Vec<Ty>) -> Option<bool> {
+        // `K: Borrow<_>`: with something, surely.
+        if args.iter().any(|a| has_blank(a) || has_var(&self.resolved(a))) {
+            return None;
+        }
         if let Ty::Ref(x) | Ty::RefMut(x) = t {
             return self.fact_of_ref(t, &self.shallow(x), trait_name, args);
         }

@@ -1277,7 +1277,7 @@ impl Cx {
     }
 
     // `t` with everything known so far filled in, tags left out.
-    fn resolved(&self, t: &Ty) -> Ty {
+    pub fn resolved(&self, t: &Ty) -> Ty {
         match self.root(t) {
             Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(|a| self.resolved(a)).collect()),
             Ty::Ref(x) => ref_to(self.resolved(x)),
@@ -4293,7 +4293,7 @@ impl Cx {
             let t = self.shallow(&chain[chain.len() - 1]);
             let is_range = cuts(&strip(&self.shallow(&it)));
             // `impl Index<Span> for [u8]`
-            let of_ours = self.is_user(&con_name(&self.shallow(&it)));
+            let of_ours = !is_range && self.is_user(&con_name(&self.shallow(&it)));
             let found = match &t {
                 Ty::Con(n, args) => match n.as_str() {
                     "Vec" | "Array" | "VecDeque" | "LinkedList" if !of_ours => {
@@ -4333,7 +4333,12 @@ impl Cx {
                 self.chains.insert(e.id, chain);
                 return out;
             }
-            match self.deref_step(&t) {
+            let next = match &t {
+                Ty::Con(n, args) if (n == "Vec" || n == "Array") && !is_slice(&t) => Some(slice_of(args[0].clone())),
+                Ty::Con(n, _) if n == "String" => Some(con("str")),
+                _ => self.deref_step(&t),
+            };
+            match next {
                 Some(next) => chain.push(next),
                 None => die(e.line, &format!("cannot index into `{}`", show(&self.full(&t)))),
             }
@@ -5413,7 +5418,6 @@ impl Cx {
     }
 }
 
-// `&T` as a receiver has T's bounds one deref away.
 // Every parameter as `_`.
 fn blank_params(t: &Ty) -> Ty {
     match t {
@@ -5440,7 +5444,15 @@ fn has_open(t: &Ty) -> bool {
     }
 }
 
-fn has_var(t: &Ty) -> bool {
+pub fn has_blank(t: &Ty) -> bool {
+    match t {
+        Ty::Con(n, args) => n == "_" || args.iter().any(|a| has_blank(a)),
+        Ty::Ref(x) | Ty::RefMut(x) | Ty::Tag(_, x) => has_blank(x),
+        _ => false,
+    }
+}
+
+pub fn has_var(t: &Ty) -> bool {
     match t {
         Ty::Var(_) | Ty::Proj(_, _, _) | Ty::Param(_) => true,
         Ty::Con(_, args) => args.iter().any(|a| has_var(a)),
