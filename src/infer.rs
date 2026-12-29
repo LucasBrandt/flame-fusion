@@ -177,6 +177,7 @@ pub struct Cx {
     pub reading: bool, // signatures, that is
     pub gave_up: std::cell::Cell<bool>,
     pub lazy: std::cell::Cell<(bool, bool)>, // some type is a LazyCell, a LazyLock: here they are the same
+    too_soon: RefCell<HashSet<String>>, // the constants named by types that could not be worked out while reading
     pub const_fns: HashMap<String, Rc<FnDef>>, // for the lengths of arrays
     pub lengths: Vec<Expr>,
     pub fmt_scopes: HashMap<usize, Vec<String>>,
@@ -802,6 +803,36 @@ impl Cx {
         self.impls.entry(trait_name.to_string()).or_insert_with(Vec::new).push(info);
     }
 
+    // `const PLAIN: u8 = Config::PLAIN.encode(); impl Format<PLAIN> { .. }`: what PLAIN is takes functions that
+    // are known only once everything has been read.
+    pub fn name_constants(&mut self) {
+        let names = std::mem::take(&mut *self.too_soon.borrow_mut());
+        let known: HashMap<String, Ty> = names.into_iter().map(|n| { let t = self.lower(&con(&n)); (n, t) }).filter(|(n, t)| !is_con(t, n)).collect();
+        if known.is_empty() {
+            return;
+        }
+        let all = |list: &mut Vec<Ty>| list.iter_mut().for_each(|t| *t = subst_con(t, &known));
+        for s in self.sigs.iter_mut().filter(|s| s.user) {
+            let s = Rc::make_mut(s);
+            s.self_ty = subst_con(&s.self_ty, &known);
+            s.ret = subst_con(&s.ret, &known);
+            s.recv = s.recv.as_ref().map(|t| subst_con(t, &known));
+            all(&mut s.trait_args);
+            all(&mut s.params);
+        }
+        for i in self.impls.values_mut().chain(self.with_assoc.values_mut()).flatten().filter(|i| i.user) {
+            i.self_ty = subst_con(&i.self_ty, &known);
+            all(&mut i.args);
+        }
+        for c in self.const_list.values_mut().flatten() {
+            c.self_ty = subst_con(&c.self_ty, &known);
+            all(&mut c.trait_args);
+        }
+        for t in self.consts.values_mut() {
+            *t = subst_con(t, &known);
+        }
+    }
+
     // ---- lowering ----
 
     pub fn lower(&self, t: &Ty) -> Ty {
@@ -816,7 +847,13 @@ impl Cx {
                 }
                 if args.is_empty() && self.const_vals.contains_key(name) && !self.structs.contains_key(name) && !self.enums.contains_key(name) {
                     // `[u8; TAIL_BYTES]`
-                    return self.constant_in(&self.const_vals[name], &HashMap::new()).map(|n| con(&format!("#{}", n))).unwrap_or(t.clone());
+                    let n = self.constant_in(&self.const_vals[name], &HashMap::new());
+                    let failed = self.gave_up.replace(false);
+                    let n = n.filter(|_| !failed);
+                    if self.reading && n.is_none() {
+                        self.too_soon.borrow_mut().insert(name.clone());
+                    }
+                    return n.map(|n| con(&format!("#{}", n))).unwrap_or(t.clone());
                 }
                 if name.starts_with("#?") {
                     let k: usize = name[2..].parse().unwrap();
@@ -6328,6 +6365,9 @@ impl Cx {
         };
         let plain = self.own(owner);
         let at = self.const_at(&plain, name, of.as_ref())?;
+        if !at.in_trait && has_var(&self.resolved(&plain)) && !has_param(&at.self_ty) {
+            self.unify(&plain, &at.self_ty); // `Format::PLAIN`, of the one `impl Format<3>` that has it
+        }
         let t = self.consts[&at.key].clone();
         // Its type may mention its owner's parameters.
         let t = self.renormalize(&subst(&t, &self.const_env(&at, &plain)));
@@ -6854,7 +6894,9 @@ impl Cx {
             let named = p.canon[p.canon.len() - 2].as_str();
             let ids = self.lookup(&t, last);
             let several = ids.len() > 1 || ids.len() == 1 && self.std_way(&t, &ids).is_some();
-            if self.traits.contains_key(named) || FMT_TRAITS.contains(&named) || several || last == "from" && self.is_user(&owner) || (std_trait && !is_int(&owner)) || owner == "RangeBounds" {
+            // `<Json as Format>::write(x)`: nothing is left to choose, and what the parameter is says what x is.
+            let settled = p.owner.is_some() && (!p.owner_gens.is_empty() || ids.iter().filter(|i| self.sigs[**i].trait_name == named).count() < 2) && self.known(&t) && self.traits.get(named).is_some_and(|t| t.generics.len() == p.owner_gens.len()) && !p.owner_gens.iter().any(|g| matches!(g, Ty::Con(n, _) if n == "_"));
+            if !settled && (self.traits.contains_key(named) || FMT_TRAITS.contains(&named) || several || last == "from" && self.is_user(&owner) || (std_trait && !is_int(&owner)) || owner == "RangeBounds") {
                 let closure = match &args[0].kind {
                     ExprKind::Closure(_, _, _) => true,
                     _ => false,
@@ -6958,6 +7000,12 @@ impl Cx {
             t = self.shallow(x);
         }
         let own: Vec<usize> = self.lookup_all(&t, "fmt").into_iter().filter(|i| !FMT_TRAITS.contains(&self.sigs[*i].trait_name.as_str())).collect();
+        // `(0.).fmt(f)` next to a trait that only integers have.
+        let number = matches!(&t, Ty::Var(_));
+        let own: Vec<usize> = own.into_iter().filter(|i| {
+            let has = |l: &Vec<ImplInfo>| l.iter().any(|im| self.matches(&im.self_ty, &t, &mut HashMap::new()));
+            !number || self.impls.get(&self.sigs[*i].trait_name).is_some_and(has)
+        }).collect();
         if !own.is_empty() {
             let found = self.find_method(rt, "fmt", e.line);
             if !FMT_TRAITS.contains(&self.sigs[found.callee.sig].trait_name.as_str()) {

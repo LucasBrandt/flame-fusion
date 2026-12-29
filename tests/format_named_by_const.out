@@ -1,0 +1,2 @@
+Iso { config: Cfg { y: true, n: 2 } } 2 Iso { config: Cfg { y: true, n: 5 } } 5
+Iso { config: Cfg { y: true, n: 2 } }

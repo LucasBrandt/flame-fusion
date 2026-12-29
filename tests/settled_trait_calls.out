@@ -1,0 +1,3 @@
+Ok((1, 5)) Ok("2 6") Err(Big("NEG")) Ok("1 1")
+Ok(4) Err(Big("NEG")) Ok(4) Err(Big("NEG"))
+Err(Big("NEG"))

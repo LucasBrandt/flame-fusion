@@ -184,6 +184,7 @@ impl Gen {
         self.register_all(p, user);
         self.tell_apart();
         self.cx.reading = false;
+        self.cx.name_constants();
     }
 
     fn register_all(&mut self, p: &Program, user: bool) {
