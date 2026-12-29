@@ -59,6 +59,7 @@ Dir.mktmpdir do |tmp|
       # Panics say which file they are in the way it was named here.
       out, status = Limit.both(*compiler, "tests/#{name}.rs", "-o", rb, chdir: root)
       next [name, false, out] unless status.success?
+      next [name, false, "no expected output: ask dev/expect"] unless File.exist?(src.sub(/rs\z/, "out"))
       input = src.sub(/rs\z/, "in")
       out, err, status = Limit.run(ruby, rb, input: File.exist?(input) ? File.read(input) : "")
       want = File.read(src.sub(/rs\z/, "out"))

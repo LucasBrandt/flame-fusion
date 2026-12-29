@@ -3,5 +3,5 @@
 cd "$(dirname "$0")/.."
 cargo build --message-format short 2>&1 | grep -E "^error|: error" && exit 1
 echo "fn main() {}" > target/empty.rs && target/debug/verneuil --low --audit target/empty.rs -o target/empty.rb || exit 1
-VERNEUIL=target/debug/verneuil tests/run "$@" | grep -v "^ok"
+{ VERNEUIL=target/debug/verneuil tests/run "$@" || echo "not all pass"; } | grep -v "^ok"
 [ $? = 1 ] && echo "all pass"

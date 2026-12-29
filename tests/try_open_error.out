@@ -1,0 +1,3 @@
+Ok(true) Err(Error("because of size")) Err(Error(()))
+Err(More)
+Ok(true) Err(Other) Err(Inner(Error("because of size")))

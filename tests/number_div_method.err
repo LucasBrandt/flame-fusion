@@ -1,0 +1,10 @@
+
+thread 'main' panicked at tests/number_div_method.rs:17:47:
+attempt to shift left with overflow
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/number_div_method.rs:18:50:
+attempt to add with overflow
+
+thread 'main' panicked at tests/number_div_method.rs:19:86:
+attempt to divide by zero

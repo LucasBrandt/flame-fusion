@@ -3463,6 +3463,9 @@ impl Cx {
         for (from, to) in std::mem::take(&mut self.tries) {
             if matches!(self.shallow(&from), Ty::Var(_)) {
                 self.unify(&from, &to);
+            } else if has_var(&self.resolved(&from)) {
+                // An `Err<_>` in a function that fails with an `Err<E>`.
+                self.settled_by(&from, &con1("Into", to));
             }
         }
         self.assume_iters();
