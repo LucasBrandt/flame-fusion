@@ -384,9 +384,10 @@ impl ImplInfo {
     }
 }
 
-// Does this mention `Self::Something`?
+// Does this mention `Self`, or `Self::Something`?
 fn names_self(t: &Ty) -> bool {
     match t {
+        Ty::Param(n) => n == "Self",
         Ty::Proj(b, _, _) => matches!(&**b, Ty::Param(n) if n == "Self") || names_self(b),
         Ty::Con(_, args) => args.iter().any(names_self),
         Ty::Ref(x) | Ty::RefMut(x) | Ty::Tag(_, x) => names_self(x),
@@ -7126,7 +7127,22 @@ impl Cx {
         }
         self.passed = Some(args.len());
         self.wanted = want.clone();
-        let i = self.resolve_fn(p, f.line, &first);
+        let mut i = self.resolve_fn(p, f.line, &first);
+        if p.canon.len() > 1 {
+            // `Q::new()` with a `Q: Shape` is a Q, of which that is still promised.
+            let owner = self.owner_ty(p);
+            let tr = self.sigs[i.callee.sig].trait_name.clone();
+            let decl = self.tag_of(&owner).filter(|tag| !tag.starts_with('&') && self.promises(tag).iter().any(|b| con_name(b) == tr));
+            let decl = decl.and_then(|_| self.in_trait(&tr, last).into_iter().find(|d| self.sigs[*d].in_trait && names_self(&self.sigs[*d].ret)));
+            if let Some(d) = decl {
+                let told = self.inst(d, Some(owner), &p.gens);
+                for (a, b) in told.params.iter().zip(&i.params) {
+                    self.unify(a, b);
+                }
+                self.unify(&told.ret, &i.ret);
+                i.ret = told.ret;
+            }
+        }
         self.wanted = None;
         self.passed = None;
         let sig = self.sigs[i.callee.sig].clone();

@@ -182,6 +182,8 @@ module Rust
     end
 
     def build(mem, at)
+      # Room for an Rc, a Box or a function, that somebody makes a reference to before there is one.
+      return if %i[rc weak box fn].include?(@kind) && mem.is_a?(Mem) && !mem.bytes_written?(at, size)
       word = mem.bytes(at, size).pack("C*").unpack("Q<*")
       p = Ptr.at(word[0], to)
       p = Ptr.new(p.mem, p.at, p.type, to.is_a?(DynType) ? Mem.at(word[1])&.first&.vtable : word[1]) if size == 16
@@ -345,6 +347,8 @@ module Rust
   class WrapType < Type
     def initialize(name, inner, klass) = (super(name, inner.sized? ? inner.size : nil, inner.align); @inner, @klass = inner, klass)
     def in_place? = true
+    # Is this the thing itself, and not an UnsafeCell with it inside?
+    def wraps?(x) = x.is_a?(@klass) || !x.v.is_a?(@klass)
     def loose? = @inner.loose?
     def plain? = false
     def parts(_) = [[0, @inner, @klass == ManuallyDrop ? :@_0 : :@v]]
@@ -1027,7 +1031,7 @@ module Rust
         raise Unsupported, "a reference to a `#{type.name}` that has not been written yet" if x.nil? && type.is_a?(OpaqueType) && type.in_place? && type.size != 0
         return type.pointer_to(x) if type.tail
         return list(x, type, 0, x.is_a?(::String) ? x.bytesize : x.size) if type.is_a?(SliceType) && (x.is_a?(Array) || x.is_a?(::String))
-        return new(Mem.of(x, :@mem) { Mem.new(nil, type.align, x).tap { |m| m.slots[0] = [type, x] } }, 0, type) if x.is_a?(Cell) && !type.is_a?(WrapType)
+        return new(Mem.of(x, :@mem) { Mem.new(nil, type.align, x).tap { |m| m.slots[0] = [type, x] } }, 0, type) if x.is_a?(Cell) && !(type.is_a?(WrapType) && type.wraps?(x))
         return new(Mem.buffer(x, type.item), 0, type) if type.is_a?(ArrayType) && x.is_a?(Array)
         return new(Mem.root(x, type, Cell.new(x)), 0, type) if type.in_place? && IMMEDIATE.none? { |c| c === x }
         # Only the value is left of this reference.

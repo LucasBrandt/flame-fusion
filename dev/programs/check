@@ -7,7 +7,8 @@
 #   dev/programs/check serde strum/iter     just these
 #   dev/programs/check -r serde             with the compiler running as Ruby, as users have it: slow
 #   dev/programs/check --cached             leaves out what needs a crate that is not on this machine
-#   dev/programs/check --known              fine if only what dev/programs/failing lists goes wrong; dev/land does this
+#   dev/programs/check --known              fine if only what dev/programs/failing lists goes wrong; dev/land does this.
+#                                           A new program that is not right yet goes into that list, no other does
 #   dev/programs/check --in DIR             packages from somewhere else
 #   dev/programs/check --expect [names]     ask cargo, and write expected/, then check. Look at the diff
 #
@@ -116,4 +117,9 @@ failing = File.readlines(File.join(__dir__, "failing"), chomp: true)
 bad = names.zip(all).reject { |_, how| %i[ok missing].include?(how) }.map(&:first)
 puts "now right, take them out of dev/programs/failing: #{(failing & names - bad - missing).join(", ")}" if (failing & names - bad - missing).any?
 puts "used to be right: #{(bad - failing).join(", ")}" if (bad - failing).any?
-exit (bad - failing).empty?
+# Only a program that main does not have yet may be new in that list: it is recorded there, and has never been right.
+main = `git -C #{ROOT} show main:dev/programs/failing`.lines(chomp: true)
+there = `git -C #{ROOT} ls-tree -r --name-only main dev/programs`.lines(chomp: true)
+grown = (failing - main).select { |n| there.include?("dev/programs/#{n.sub("/", "/src/bin/")}.rs") || there.include?("dev/programs/#{n}/src/main.rs") }
+puts "in dev/programs/failing, but main has them and they are right there: #{grown.join(", ")}" if grown.any?
+exit (bad - failing).empty? && grown.empty?

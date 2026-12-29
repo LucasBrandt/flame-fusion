@@ -98,6 +98,7 @@ impl Cx {
             },
             Ty::Ref(x) => self.tag_of(x).map(|n| format!("&{}", n)),
             Ty::RefMut(x) => self.tag_of(x).map(|n| format!("&mut {}", n)),
+            Ty::Con(n, x) if n == "Box" => self.tag_of(&x[0]),
             _ => None,
         }
     }

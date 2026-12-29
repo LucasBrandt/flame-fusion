@@ -185,8 +185,29 @@ A pointer to a function (`fn(i32) -> i32`) is `Con("fnptr", [Fn])`, so that one 
 closure, or a type parameter that stands for one, is a bare `Fn`. The mark is not part of what a type is: ask `identity` before
 comparing or naming types at run time. An `impl Trait` that a function returns is a `dyn Trait` here; its default methods that
 are generic or take `self`, which no trait object has, are compiled for it into the trait's module (`is_generic_default`).
-Known to differ: with `trait T { fn push(&self, _: i32) }` for `Vec<i32>`, `v.push(1)` is T's in rustc (`&self` comes before
-`&mut self`), here Vec's.
+
+What else types carry:
+
+- In low mode every closure has a type of its own, `Con("closure", [Fn, "@c12x3"])`: the expression 12 in body 3, where a
+  body is a function with its type arguments (`Cx::number_body`). `src/captures.rs` works out what each holds, by rustc's
+  rules (upvar.rs), so that it has a size; where those leave a doubt it says so, and nobody gets a size. The `F` of an
+  `F: Fn()` starts as a closure with an open second part. Two closures that share a variable have become pointers.
+- All of std's iterators are one type, `Iter<Item>`. Only if the program has one trait for several of them does a third
+  argument say which one it is (`Cx::iter_kinds`, `with_kind`). Where that was lost, `Gen::instance` refuses.
+- A `Tag` on a type says which type parameter it was, and with that what is promised of it: a method of `T: Shape` is
+  Shape's even if the type has one of that name itself. What gives back a `Self` has to keep the tag (`names_self`); losing it
+  takes the wrong method without a word.
+- `struct Buffer<N: Length<T>> { data: N::Array }`: `Cx::with_traits` notes at the declaration whose `Array` that is. Once N is
+  a type, a projection without its trait is a guess.
+- An impl is found by the trait's name and not only by the method's: `std_trait_with(name)` says which of std's traits has it.
+- `x.into()` where several impls fit waits in `turned` until it shows what is wanted. If it never does, that is an error.
+- `Gen::inside(question, t, ..)` looks for something anywhere in a type, and remembers the answer by the question's name: two
+  questions must not share one.
+
+In memory: `is_placed(t)` means that a reference to a `t` is a cell and not the value, because somebody wants its address. What
+std lends of such a type has to be a cell too: the `_mut` twin of a method makes one (`twin` in `Gen::method`). Something not written
+yet is `blank`, or nil for an Rc, a Box or a function; writing through a reference to it has to find its way back, or stop.
+`Rust::Pthread` stands in for C's `pthread_*` functions, since a lock taken by C would stop all of Ruby's threads.
 
 ## Checking
 
@@ -216,6 +237,7 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
   machine already, and refuses if one goes wrong that `dev/programs/failing` does not list. To add
   one: write the package with its Cargo.lock, then `dev/programs/check --expect NAME`, which also brings its crates to the
   cache that all checkouts share. A landing downloads nothing, and says NOT RUN of what lacks crates.
+  One that is not right yet is added all the same, and named in `dev/programs/failing`; nothing that main has may be added there.
 - A compiler that never ends is mostly making instances without end, not slow: print what `Gen::instance` is asked for.
   What Ruby calls by name (`RUNTIME_TRAITS`) is compiled as soon as a type appears, so a method there that makes a larger
   type of its own kind goes on forever. That is why `{:x}` and its like wait until somebody formats so (`formats_as`).
@@ -245,8 +267,7 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
   both batches found most is types that inference left open. Repeat it with new programs; those are used up.
 - The same for programs with crates: 31 new ones, each around one to three popular crates that `dev/programs` did not have
   yet, written before any of them was tried, on 29 December 2026: 9 right at the first try, 3 wrong, 19 not compiled. Now
-  30 are right and in `dev/programs`. `rayon` is not there, because what fails may only become less: crossbeam-epoch asks
-  for `size_of` a closure, and a closure's type here is only its signature. Few of the causes had to do with one crate:
+  all are right and in `dev/programs`. Few of the causes had to do with one crate:
   impls chosen by the name of a method and not by its trait, projections left standing in a type, two mechanisms for
   dropping that did not know of each other.
 - `VERNEUIL_UNSETTLED=1 verneuil x.rs` names type parameters of the program's functions that inference left open. rustc

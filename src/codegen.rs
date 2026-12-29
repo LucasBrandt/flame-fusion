@@ -8282,7 +8282,7 @@ impl Gen {
         let map = strip(&recv_ty);
         let wanted = match &map {
             Ty::Con(n, args) if n == "HashMap" || n == "BTreeMap" => self.is_placed(&args[1]),
-            _ => self.wants_cell(&out),
+            _ => !is_con(&out, "*ptr") && self.wants_cell(&out),
         };
         if self.cx.low && sig.self_kind == SelfKind::Shared && (parts || wanted) {
             // References that know their place come from the methods that hand out `&mut`.
