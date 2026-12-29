@@ -168,7 +168,7 @@ impl Cx {
         out
     }
 
-    fn trait_env(&self, def: &TraitDef, args: &Vec<Ty>, of: Option<&Ty>) -> HashMap<String, Ty> {
+    pub fn trait_env(&self, def: &TraitDef, args: &Vec<Ty>, of: Option<&Ty>) -> HashMap<String, Ty> {
         let mut env = HashMap::new();
         env.insert("Self".to_string(), of.cloned().unwrap_or(Ty::Param("Self".to_string())));
         let mut given = args.iter().filter(|a| !is_binding(a));

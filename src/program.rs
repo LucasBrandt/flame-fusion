@@ -12,11 +12,11 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use crate::parser::is_binding;
 use crate::ast::*;
 use crate::codegen::{Gen, Kind};
 use crate::infer::*;
 use crate::library::is_lib_line;
+use crate::parser::is_binding;
 use crate::names::*;
 use crate::places::plain;
 use crate::prelude::Missing;
@@ -588,27 +588,24 @@ impl Gen {
         }
     }
 
-    pub fn vtable(&mut self, t: &Ty, trait_name: &str) -> usize {
-        self.vtable_as(t, &con(&format!("dyn {}", trait_name)))
-    }
-
     // How `t` answers as `object`, a `dyn Trait<X>`. It may be another `Trait<Y>` as well.
-    pub fn vtable_as(&mut self, t: &Ty, object: &Ty) -> usize {
-        let given = con_args(object);
-        let object_name = con_name(object);
-        let trait_name = &object_name[4..];
-        let key = format!("{} as {}", show(t), show(object));
+    pub fn vtable(&mut self, t: &Ty, object: &Ty) -> usize {
+        let object = peel(object);
+        let named = con_name(&object);
+        let trait_name = &named[4..];
+        let args: Vec<Ty> = con_args(&object).into_iter().filter(|a| !is_binding(a)).collect();
+        let key = format!("{} as {}", show(t), show(&object));
         if let Some(k) = self.vtable_keys.get(&key) {
             return *k;
         }
-        let mut slots = Vec::new();
-        let mut todo = vec![(trait_name.to_string(), given)];
+        let mut slots: Vec<Slot> = Vec::new();
+        let mut todo = vec![(trait_name.to_string(), args)];
         while let Some((tr, args)) = todo.pop() {
             if let Some(def) = self.cx.traits.get(&tr).cloned() {
-                let args: Vec<Ty> = args.iter().filter(|a| !is_binding(a)).cloned().collect();
-                let map: HashMap<String, Ty> = def.generics.iter().map(|g| g.name.clone()).zip(args.iter().cloned()).collect();
+                let env = self.cx.trait_env(&def, &args, None);
                 for s in &def.supers {
-                    todo.push((con_name(s), con_args(s).iter().map(|a| subst_con(a, &map)).collect()));
+                    let s = self.cx.lower_in(s, &env);
+                    todo.push((con_name(&s), con_args(&s).into_iter().filter(|a| !is_binding(a)).collect()));
                 }
                 for f in &def.fns {
                     if f.self_kind == SelfKind::Static || f.needs_sized || !f.generics.is_empty() || !self.cx.is_user_trait(&tr) {
@@ -619,9 +616,16 @@ impl Gen {
                             continue;
                         }
                         let base = self.slot_name(&tr, &f.name);
+                        let instance = self.instance(&c);
+                        if let Some(s) = slots.iter().find(|s| s.base == base) {
+                            if s.instance == instance {
+                                continue;
+                            }
+                            die(0, &format!("a trait object with two methods `{}::{}` is not supported", tr, f.name));
+                        }
                         let by_cell = self.uses_me(&c);
                         let by_value = self.takes_cell(&c);
-                        slots.push(Slot { base, instance: self.instance(&c), native: "", by_cell, on_object: false, by_value });
+                        slots.push(Slot { base, instance, by_cell, on_object: false, by_value });
                     }
                 }
             }
