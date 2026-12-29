@@ -12,11 +12,51 @@
 require "digest"
 require "etc"
 require "fileutils"
+require "io/console"
 require "json"
 require "open3"
 require "rbconfig"
 require "strscan"
 require "zlib"
+
+# What is going on. On a terminal the last line says what is being waited for, and for how long, so that nobody thinks
+# that it hangs.
+module Say
+  @lock = Mutex.new
+  @now = {}
+
+  def self.clock = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+
+  def self.line(text) = @lock.synchronize { wipe; warn text }
+
+  # `start` is said right away where nobody can see the clock, `done` at the end where they can.
+  def self.during(what, start: nil, done: nil)
+    line("  #{start}") if start && !$stderr.tty?
+    since = clock
+    @lock.synchronize { @now[what] = since }
+    @ticker ||= Thread.new { loop { sleep 0.5; tick } } if $stderr.tty?
+    yield
+  ensure
+    @lock.synchronize { @now.delete(what); wipe }
+    line(format("  %s in %.1f s", done, clock - since)) if done && $stderr.tty? && !$!
+  end
+
+  def self.tick
+    @lock.synchronize do
+      what, since = @now.min_by(&:last)
+      next wipe unless what && clock - since > 0.8
+      more = @now.size > 1 ? " and #{@now.size - 1} more" : ""
+      text = "  #{what}#{more}: #{(clock - since).round} s"
+      $stderr.print "\r\e[K", text[0, [($stderr.winsize[1] rescue 80) - 1, 20].max]
+      @shown = true
+    end
+  end
+
+  def self.wipe
+    $stderr.print "\r\e[K" if @shown
+    @shown = false
+  end
+end
 
 USAGE = <<~TEXT
   usage: verneuil-cargo COMMAND [options] [path to a package or its Cargo.toml] [-- arguments]
@@ -396,7 +436,7 @@ module Registry
     stop "Cargo.lock and the crates.io index disagree about the checksum of #{name} #{version}" if checksum && checksum != want
     file = File.join(cache, "crates", "#{dir}.crate")
     unless File.exist?(file) && Digest::SHA256.file(file).hexdigest == want
-      warn "  downloading #{name} #{version}"
+      Say.line("  downloading #{name} #{version}")
       res = get("static.crates.io", "/crates/#{name}/#{dir}.crate")
       stop "crates.io answered #{res.code} for #{name} #{version}" unless res.code == "200"
       stop "#{name} #{version} does not match its checksum; not using it" unless Digest::SHA256.hexdigest(res.body) == want
@@ -710,8 +750,8 @@ class Plan
     File.exist?(File.join(dir, "Cargo.toml")) or stop("there is no Cargo.toml in #{dir}. For a single file there is `verneuil`; for help, verneuil-cargo --help")
     @root = choose_member(dir)
     @graphs = {}
-    @built = {}
-    @programs = {}
+    @tasks = {}
+    @one_at_a_time = Mutex.new
   end
 
   def home = root.workspace ? root.workspace["dir"] : root.dir
@@ -758,6 +798,7 @@ class Plan
   def lines(target, test: false)
     @picks, @features = graph(test || target.kind == :example)
     says = profile(test)
+    prepare(test || target.kind == :example ? [:normal, :dev] : [:normal])
     fresh(says["debug-assertions"], aborts: !test && says["panic"] == "abort", says:) do
       deps = links(root, test || target.kind == :example ? [:normal, :dev] : [:normal])
       # A binary or an integration test also sees its own package's library.
@@ -790,16 +831,34 @@ class Plan
     end
   end
 
-  # Runs the block with an empty plan and returns the lines it wrote.
-  def fresh(debug, aborts: false, says: {})
-    saved = [@out, @index, @says]
-    @says = { "debug-assertions" => debug }.merge(says)
-    @out, @index = Cfg.host.map { |c| "cfg #{aborts && c == "panic=\"unwind\"" ? "panic=\"abort\"" : c}" }, {}
-    @out << "root #{home}"
+  # Runs the block with an empty plan and returns the lines it wrote. Several threads may be at it, each at its own.
+  # Nothing that is kept for other packages may depend on where this one is: no `root` then.
+  def fresh(debug, aborts: false, says: {}, root: home)
+    saved = [out, index, assumed]
+    Thread.current[:says] = { "debug-assertions" => debug }.merge(says)
+    Thread.current[:out], Thread.current[:index] = Cfg.host.map { |c| "cfg #{aborts && c == "panic=\"unwind\"" ? "panic=\"abort\"" : c}" }, {}
+    out << "root #{root}" if root
     yield
-    @out
+    out
   ensure
-    @out, @index, @says = saved
+    Thread.current[:out], Thread.current[:index], Thread.current[:says] = saved
+  end
+
+  def out = Thread.current[:out]
+  def index = Thread.current[:index]
+  def assumed = Thread.current[:says]
+
+  # What takes a while is done once, and in a thread of its own.
+  def task(kind, p, &work)
+    @one_at_a_time.synchronize { @tasks[[kind, p.id]] ||= Thread.new(&work).tap { |t| t.report_on_exception = false } }
+  end
+
+  # Starts on the build scripts and the macros that the plan is going to ask for, all of them side by side.
+  def prepare(kinds)
+    first = root.deps.select { |d| kinds.include?(d.kind) && @features.active?(root, d) }.filter_map { |d| Resolver.find(@picks, d) }
+    all = first.flat_map { |p| [p, *closure(p)] }.uniq
+    all.each { |p| script(p) }
+    all.each { |p| macros(p) if p.lib&.proc_macro }
   end
 
   def links(p, kinds)
@@ -810,19 +869,23 @@ class Plan
     end
   end
 
-  def add_lib(p) = @index[p.id] ||= p.lib.proc_macro ? add_macros(p) : add(p, p.lib, links(p, [:normal]))
+  def add_lib(p) = index[p.id] ||= p.lib.proc_macro ? add_macros(p) : add(p, p.lib, links(p, [:normal]))
 
   # A macro crate goes into the plan as the program it was compiled to.
   def add_macros(p)
-    @programs[p.id] ||= begin
+    made = macros(p).value
+    n = out.count { |l| l.start_with?("crate ") }
+    out << "crate #{p.lib.name.tr("-", "_")} #{p.lib.edition} #{made[:path]}" << "proc-macro"
+    out << "blocked #{made[:blocked].gsub("\n", "\\n")}" if made[:blocked]
+    n
+  end
+
+  def macros(p)
+    task(:macros, p) do
       { path: macro_program(p) }
     rescue Stop => e
       { path: p.lib.path, blocked: e.message }
     end
-    n = @out.count { |l| l.start_with?("crate ") }
-    @out << "crate #{p.lib.name.tr("-", "_")} #{p.lib.edition} #{@programs[p.id][:path]}" << "proc-macro"
-    @out << "blocked #{@programs[p.id][:blocked].gsub("\n", "\\n")}" if @programs[p.id][:blocked]
-    n
   end
 
   # Compiles a macro crate, unless the same sources have been through the same compiler before.
@@ -832,23 +895,30 @@ class Plan
       what = p.from_registry ? "comes from crates.io" : "uses code from crates.io (#{from.map(&:id).join(", ")})"
       stop "#{p.id} has procedural macros, which are programs that run on this computer while yours is compiled, and it #{what}:\n  #{p.dir}\nLook at it, then allow it with --build-code."
     end
-    text = fresh(true) { add(p, p.lib, links(p, [:normal])) }.join("\n") + "\n"
+    text = fresh(true, root: p.from_registry ? nil : home) { add(p, p.lib, links(p, [:normal])) }.join("\n") + "\n"
     sum = Digest::SHA256.new
-    sum << Digest::SHA256.file(compiler.last).digest << text
+    sum << Compiler.digest << text
     dirs = [p, *closure(p)].uniq.flat_map { |x| [x.from_registry ? nil : x.dir, script_output(x)[:env]["OUT_DIR"]] }.compact
     dirs.each { |d| sources(d).each { |f| sum << f << "\0" << File.binread(f) << "\0" } }
-    base = File.join(Registry.cache, "macros", "#{p.name}-#{p.version}-#{sum.hexdigest[0, 32]}")
+    name = File.join(Registry.cache, "macros", "#{p.name}-#{p.version}")
+    base = "#{name}-#{sum.hexdigest[0, 32]}"
     return "#{base}.rb" if File.exist?("#{base}.rb")
     FileUtils.mkdir_p(File.dirname(base))
-    warn "  compiling macros of #{p.id}"
     File.write("#{base}.plan", text)
     fresh = "#{base}.#{Process.pid}"
-    problems, status = compile_script("#{base}.plan", fresh)
-    stop "the macro crate #{p.id} does not compile:\n#{problems}" unless status.success?
+    # What an older compiler learnt about these macros is a good guess for this one.
+    notes = "#{name}-#{Digest::SHA256.hexdigest(text)[0, 8]}.notes"
+    notes_now = "#{fresh}.notes"
+    FileUtils.cp(notes, notes_now) if File.exist?(notes)
+    Say.during("compiling macros of #{p.id}", start: "compiling macros of #{p.id} (only the first time)", done: "compiled macros of #{p.id}") do
+      problems, status = Compiler.run("#{base}.plan", fresh, notes: notes_now)
+      stop "the macro crate #{p.id} does not compile:\n#{problems}" unless status.success?
+    end
+    File.rename(notes_now, notes) if File.exist?(notes_now)
     File.rename(fresh, "#{base}.rb")
     "#{base}.rb"
   ensure
-    FileUtils.rm_f(fresh) if fresh.is_a?(String)
+    FileUtils.rm_f([fresh, notes_now]) if fresh.is_a?(String)
   end
 
   # Everything a package is compiled with, itself not included.
@@ -873,25 +943,25 @@ class Plan
   # Writes down one crate, and returns its number.
   def add(p, target, deps, test: false)
     built = script_output(p)
-    n = @out.count { |l| l.start_with?("crate ") }
+    n = out.count { |l| l.start_with?("crate ") }
     name = target.name.tr("-", "_")
-    @out << "crate #{name} #{target.edition} #{target.path}"
-    @out << "proc-macro" if target.proc_macro
-    @out << "test" if test
+    out << "crate #{name} #{target.edition} #{target.path}"
+    out << "proc-macro" if target.proc_macro
+    out << "test" if test
     # `[profile.dev.package.foo]`, or "*" for all that are not of the workspace.
-    own = @says["package"] || {}
-    says = @says.merge(own[p.name] || (own["*"] unless member?(p)) || {})
-    @out << "cfg debug_assertions" if says["debug-assertions"]
-    @out << "overflow-checks #{says["overflow-checks"] ? "on" : "off"}" if says["overflow-checks"] != @says["overflow-checks"]
+    own = assumed["package"] || {}
+    says = assumed.merge(own[p.name] || (own["*"] unless member?(p)) || {})
+    out << "cfg debug_assertions" if says["debug-assertions"]
+    out << "overflow-checks #{says["overflow-checks"] ? "on" : "off"}" if says["overflow-checks"] != assumed["overflow-checks"]
     # Libraries leave out their assembly and vector code for miri, which like Ruby can run neither.
-    @out << "cfg miri" if p.from_registry
-    @out << "blocked #{built[:blocked].gsub("\n", "\\n")}" if built[:blocked]
-    @features.on[p.id].each_key { |f| @out << "cfg feature=\"#{f}\"" }
-    built[:cfg].each { |c| @out << "cfg #{c}" }
-    deps.each { |extern, i| @out << "dep #{extern} #{i}" }
+    out << "cfg miri" if p.from_registry
+    out << "blocked #{built[:blocked].gsub("\n", "\\n")}" if built[:blocked]
+    @features.on[p.id].each_key { |f| out << "cfg feature=\"#{f}\"" }
+    built[:cfg].each { |c| out << "cfg #{c}" }
+    deps.each { |extern, i| out << "dep #{extern} #{i}" }
     env = package_env(p).merge("CARGO_CRATE_NAME" => name).merge(built[:env])
     env["CARGO_BIN_NAME"] = target.name if target.kind == :bin
-    env.each { |k, v| @out << "env #{k}=#{v.to_s.gsub("\n", "\\n")}" }
+    env.each { |k, v| out << "env #{k}=#{v.to_s.gsub("\n", "\\n")}" }
     n
   end
 
@@ -913,49 +983,83 @@ class Plan
 
 
   # What a package's build script had to say.
-  def script_output(p)
-    @built[p.id] ||= begin
-      script = p.build_script
-      if !script then { cfg: [], env: {} }
+  def script_output(p) = script(p).value
+
+  def script(p)
+    task(:script, p) do
+      file = p.build_script
+      if !file then { cfg: [], env: {} }
       elsif @opts[:build_scripts]
         begin
-          run_script(p, script)
+          run_script(p, file)
         rescue Stop => e
           # Only a problem if the program turns out to need this crate.
           { cfg: [], env: {}, blocked: e.message }
         end
-      else { cfg: [], env: {}, blocked: "#{p.id} has a build script, a program that wants to run on this computer before the crate is compiled:\n  #{script}\nLook at it, then allow it with --build-scripts, or --build-code if it is about procedural macros too." }
+      else { cfg: [], env: {}, blocked: "#{p.id} has a build script, a program that wants to run on this computer before the crate is compiled:\n  #{file}\nLook at it, then allow it with --build-scripts, or --build-code if it is about procedural macros too." }
       end
     end
   end
 
+  # A crate from crates.io never changes, so what its script made is kept for every package that uses it.
   def run_script(p, script)
-    dir = File.join(out_dir, "build", "#{p.name}-#{p.version}")
-    FileUtils.mkdir_p(File.join(dir, "out"))
-    text = fresh(true) do
+    text = fresh(true, root: p.from_registry ? nil : home) do
       deps = links(p, [:build])
-      @out << "crate build_script_build #{p.edition} #{script}"
-      @features.on[p.id].each_key { |f| @out << "cfg feature=\"#{f}\"" }
-      deps.each { |extern, i| @out << "dep #{extern} #{i}" }
-      package_env(p).each { |k, v| @out << "env #{k}=#{v.to_s.gsub("\n", "\\n")}" }
+      out << "crate build_script_build #{p.edition} #{script}"
+      @features.on[p.id].each_key { |f| out << "cfg feature=\"#{f}\"" }
+      deps.each { |extern, i| out << "dep #{extern} #{i}" }
+      package_env(p).each { |k, v| out << "env #{k}=#{v.to_s.gsub("\n", "\\n")}" }
+    end.join("\n") + "\n"
+    key = Digest::SHA256.hexdigest([Compiler.digest, text, script_env(p, "")].inspect)
+    dir = p.from_registry ? File.join(Registry.cache, "build", "#{p.name}-#{p.version}-#{key[0, 32]}") : File.join(out_dir, "build", "#{p.name}-#{p.version}")
+    FileUtils.mkdir_p(File.join(dir, "out"))
+    said = File.open(File.join(dir, ".lock"), File::RDWR | File::CREAT) do |lock|
+      lock.flock(File::LOCK_EX)
+      File.write(File.join(dir, "plan"), text)
+      said_before(p, dir, key) || say_again(p, dir, key)
     end
-    File.write(File.join(dir, "plan"), text.join("\n") + "\n")
-    program = File.join(dir, "build.rb")
-    problems, status = compile_script(File.join(dir, "plan"), program)
-    stop "the build script of #{p.id} does not compile:\n#{problems}" unless status.success?
-    said, err, status = Open3.capture3(script_env(p, dir), RbConfig.ruby, program, chdir: p.dir)
-    stop "the build script of #{p.id} failed:\n#{said}#{err}" unless status.success?
     found = { cfg: [], env: { "OUT_DIR" => File.join(dir, "out") } }
     said.each_line(chomp: true) do |l|
       next unless l =~ /\Acargo::?([a-z-]+)=(.*?)\s*\z/
       case $1
       when "rustc-cfg" then found[:cfg] << $2.sub(/\A(\w+)\s*=\s*/, '\1=')
       when "rustc-env" then found[:env].store(*$2.split("=", 2))
-      when "warning" then warn "warning: #{p.id}: #{$2}"
+      when "warning" then Say.line("warning: #{p.id}: #{$2}")
       when "error" then stop "#{p.id}: #{$2}"
       end
     end
     found
+  end
+
+  # What it printed the last time, if it would do the same again.
+  def said_before(p, dir, key)
+    said, was = %w[said stamp].map { |f| File.binread(File.join(dir, f)) rescue nil }
+    said&.force_encoding("UTF-8") if was && was == script_stamp(p, dir, key, said.dup.force_encoding("UTF-8"))
+  end
+
+  def say_again(p, dir, key)
+    program, notes = File.join(dir, "build.rb"), File.join(dir, "notes")
+    FileUtils.rm_f(File.join(dir, "stamp"))
+    said = Say.during("running the build script of #{p.id}") do
+      problems, status = Compiler.run(File.join(dir, "plan"), program, notes:)
+      stop "the build script of #{p.id} does not compile:\n#{problems}" unless status.success?
+      said, err, status = Compiler.turn { Open3.capture3(script_env(p, dir), RbConfig.ruby, program, chdir: p.dir) }
+      stop "the build script of #{p.id} failed:\n#{said}#{err}" unless status.success?
+      said
+    end
+    File.binwrite(File.join(dir, "said"), said)
+    File.binwrite(File.join(dir, "stamp"), script_stamp(p, dir, key, said))
+    said
+  end
+
+  # Cargo's rule: a script runs again if a file or a variable that it named has changed, or, if it named no file, any
+  # file of its package.
+  def script_stamp(p, dir, key, said)
+    files = said.scan(/^cargo::?rerun-if-changed=(.*?)\s*$/).map { |f,| File.expand_path(f, p.dir) }
+    files = [p.dir] if files.empty? && !p.from_registry
+    files = files.flat_map { |f| File.directory?(f) ? sources(f) : [f] }
+    names = said.scan(/^cargo::?rerun-if-env-changed=(.*?)\s*$/).flatten
+    [key, Compiler.used(File.join(dir, "notes")), *files.map { |f| "#{f} #{Compiler.sum(f)}" }, *names.map { |n| "#{n} #{ENV[n].inspect}" }].join("\n")
   end
 
   def script_env(p, dir)
@@ -973,9 +1077,54 @@ class Plan
   end
 end
 
-def compiler = ENV["VERNEUIL"] ? [File.expand_path(ENV["VERNEUIL"])] : [RbConfig.ruby, File.join(__dir__, "verneuil")]
-def compile(plan, out, flags) = system(*compiler, "--plan", plan, "-o", out, *flags)
-def compile_script(plan, out) = Open3.capture2e(*compiler, "--plan", plan, "-o", out)
+module Compiler
+  HOSTED = !ENV["VERNEUIL"]
+  COMMAND = HOSTED ? [RbConfig.ruby, File.join(__dir__, "verneuil")] : [File.expand_path(ENV["VERNEUIL"])]
+  # It would start itself again to get this much stack.
+  SETUP = HOSTED ? { "RUBY_THREAD_VM_STACK_SIZE" => "268435456", "RUBY_THREAD_MACHINE_STACK_SIZE" => "268435456" } : {}
+  TURNS = SizedQueue.new((ENV["CARGO_BUILD_JOBS"] || Etc.nprocessors).to_i.clamp(1, 64))
+
+  def self.digest = @digest ||= Digest::SHA256.file(COMMAND.last).hexdigest
+  def self.sum(file) = File.file?(file) ? Digest::SHA256.file(file).hexdigest : "missing"
+
+  # So many processes at a time and no more.
+  def self.turn
+    TURNS << true
+    yield
+  ensure
+    TURNS.pop
+  end
+
+  # What it says, and its status. It leaves in `notes` what it read, and what it learnt that saves time the next time.
+  def self.run(plan, out, flags = [], notes:)
+    turn { Open3.capture2e(SETUP, *COMMAND, "--plan", plan, "-o", out, "--notes", notes, *flags) }
+  end
+
+  # The files and variables that went into something, as they are now.
+  def self.used(notes)
+    File.readlines(notes, chomp: true, encoding: "UTF-8").filter_map do |l|
+      kind, what = l.split(" ", 2)
+      case kind
+      when "read" then "#{what} #{sum(what)}"
+      when "env" then "#{what[/\A[^=]*/]} #{ENV[what[/\A[^=]*/]].inspect}"
+      end
+    end.join("\n")
+  rescue SystemCallError
+    "nothing is known"
+  end
+
+  # Compiles BASE.plan, unless the outcome is there already.
+  def self.make(name, base, out, flags)
+    notes, stamp = "#{base}.notes", "#{base}.stamp"
+    now = -> { [digest, sum("#{base}.plan"), flags.inspect, ENV.select { |k, _| k.start_with?("VERNEUIL_") }.inspect, used(notes), sum(out)].join("\n") }
+    keeps = !flags.include?("--keep-going") # what that has to say is said every time
+    return ["", true] if keeps && File.exist?(stamp) && File.exist?(out) && File.binread(stamp) == now.().b
+    FileUtils.rm_f(stamp)
+    said, status = Say.during("compiling #{name}") { run("#{base}.plan", out, flags, notes:) }
+    File.binwrite(stamp, now.()) if keeps && status.success? && said.empty?
+    [said, status.success?]
+  end
+end
 
 def options(args)
   o = { features: [], flags: [], rest: [], pick: [] }
@@ -1030,7 +1179,9 @@ def build(plan, target, o)
   end
   base = write_plan(plan, target, o)
   out = o[:out] && o[:out] != "-" ? o[:out] : "#{base}.rb"
-  return 1 unless compile("#{base}.plan", out, plan.flags(false))
+  said, ok = Compiler.make(target.name, base, out, plan.flags(false))
+  $stderr.print said
+  return 1 unless ok
   if o[:command] == "run"
     $stdout.flush
     exec(plan.run_env, RbConfig.ruby, out, *o[:rest])
@@ -1057,7 +1208,7 @@ def test(plan, targets, o)
   outs = targets.each_with_index.map do |target, i|
     base = write_plan(plan, target, o)
     out = o[:out] && targets.size == 1 ? o[:out] : "#{base}.rb"
-    todo << [i, "#{base}.plan", out]
+    todo << [i, target.name, base, out]
     out
   rescue Stop => e
     said[i] << ["error: #{e.message}\n", nil]
@@ -1065,15 +1216,15 @@ def test(plan, targets, o)
   todo.close
   Array.new((ENV["CARGO_BUILD_JOBS"] || Etc.nprocessors).to_i.clamp(1, targets.size)) do
     Thread.new do
-      while (i, from, out = todo.pop)
-        said[i] << Open3.capture2e(*compiler, "--plan", from, "-o", out, *flags)
+      while (i, name, base, out = todo.pop)
+        said[i] << Compiler.make(name, base, out, flags)
       end
     end
   end
   targets.zip(outs, said).map do |target, out, answer|
-    complaints, status = answer.pop
+    complaints, ok = answer.pop
     $stderr.print complaints
-    next 1 unless status&.success?
+    next 1 unless ok
     puts "     Running #{target.path.delete_prefix("#{plan.root.dir}/")}"
     $stdout.flush
     run_tests(plan.run_env, out, o[:rest], plan.root.dir)
