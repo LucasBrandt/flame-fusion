@@ -1218,7 +1218,7 @@ module Rust
       o.put_pieces(a, @type.size)
     end
 
-    def typed? = @mem && @mem.find(@at, @type).last
+    def typed? = @mem && @mem.find(@at, @type)&.last
     def ptr_mut = is_null ? None : Some[v]
     def ptr_mut_ref = is_null ? None : Some[cell]
     def slice_of(n, type) = Ptr.new(@mem, @at, type, n)

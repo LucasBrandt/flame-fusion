@@ -9,4 +9,7 @@ fn main() {
     unsafe { ptr::swap_nonoverlapping(a.as_mut_ptr().cast::<H>(), b.as_mut_ptr().cast::<H>(), 1); } println!("{:?} {:?}", a, b);
     let mut c = [1u32, 2, 3, 4]; unsafe { ptr::swap(c.as_mut_ptr().cast::<[u32; 2]>(), c.as_mut_ptr().add(2).cast()); } println!("{:?}", c);
     let mut c = [1u32, 2, 3]; unsafe { let p = c.as_mut_ptr(); ptr::swap(p.cast::<[u32; 2]>(), p.add(1).cast()); } println!("{:?}", c);
+    // Moving things along with room that nobody has written to yet.
+    use std::mem::MaybeUninit; let mut m: [MaybeUninit<String>; 4] = [const { MaybeUninit::uninit() }; 4]; m[0].write("a".to_string()); m[1].write("b".to_string());
+    unsafe { let p = m.as_mut_ptr(); ptr::copy(p, p.add(1), 3); p.write(MaybeUninit::new("c".to_string())); ptr::copy(p.add(2), p.add(3), 1); ptr::swap(p, p.add(2)); println!("{} {} {}", m[0].assume_init_ref(), m[1].assume_init_ref(), m[2].assume_init_ref()); }
 }
