@@ -2787,13 +2787,16 @@ impl Cx {
             }
             if let (Ty::Ref(x) | Ty::RefMut(x), Some(id)) = (&cur, ids.first()) {
                 // `(&x).f()` where both X and &X have an `f(&self)`: X's needs no further borrow.
-                if self.sigs[*id].user && self.sigs[*id].self_kind != SelfKind::Value && !nearer_than {
+                // And X's own `f(&self)` comes before a trait's `f(self)` for &X.
+                let by_value = self.sigs[*id].self_kind == SelfKind::Value;
+                if self.sigs[*id].user && (!by_value || !self.sigs[*id].trait_name.is_empty()) && !nearer_than {
                     let nearer = match self.by_bound(x, name) {
                         Some((id, _, _)) => Some(id),
                         None => self.with_self(self.lookup(x, name)).first().copied(),
                     };
                     // What Vec has, a slice need not have.
                     let nearer = nearer.filter(|i| !is_slice(&self.shallow(x)) || is_slice(&self.sigs[*i].self_ty) || !is_con(&self.sigs[*i].self_ty, "Vec"));
+                    let nearer = nearer.filter(|i| !by_value || self.sigs[*i].trait_name.is_empty());
                     let kind = nearer.map(|i| self.sigs[i].self_kind);
                     if kind == Some(SelfKind::Shared) || (kind == Some(SelfKind::Mut) && matches!(cur, Ty::RefMut(_))) {
                         chain.push(*x.clone());
