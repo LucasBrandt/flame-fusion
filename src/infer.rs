@@ -90,6 +90,14 @@ struct Local {
     ty: Ty,
 }
 
+// The trait of a `dyn Tr<u8, Item = T>`: `Tr<u8>`.
+pub fn object_trait(t: &Ty) -> Ty {
+    match strip(t) {
+        Ty::Con(n, args) => Ty::Con(n.trim_start_matches("dyn ").to_string(), args.into_iter().filter(|a| !is_binding(a)).collect()),
+        other => other,
+    }
+}
+
 // What a Vec or a String dereferences to.
 fn contents(t: &Ty) -> Option<Ty> {
     match t {
@@ -2441,16 +2449,16 @@ impl Cx {
     }
 
     // What `t` uses for one particular trait's method, whatever else shares the name.
-    pub fn callee_in(&mut self, t: &Ty, trait_name: &str, name: &str) -> Option<Callee> {
-        let mut found = None;
-        for id in self.lookup_all(t, name) {
-            if self.sigs[id].trait_name == trait_name {
-                found = Some(id);
-                break;
-            }
-        }
-        let id = found?;
+    pub fn callee_in(&mut self, t: &Ty, of: &Ty, name: &str) -> Option<Callee> {
+        let (tr, args) = (con_name(of), crate::program::con_args(of));
+        let ids = self.lookup_all(t, name).into_iter().filter(|i| self.sigs[*i].trait_name == tr).collect::<Vec<_>>();
+        // `impl Conv<u8> for S` and `impl Conv<u16> for S`
+        let fits = |i: &&usize| self.sigs[**i].in_trait || self.args_fit(&tr, &self.sigs[**i].trait_args, &args, t, &mut HashMap::new());
+        let id = *ids.iter().find(fits).or(ids.first())?;
         let i = self.inst(id, Some(t.clone()), &Vec::new());
+        if !args.is_empty() {
+            self.settle_bound(&i.callee, of);
+        }
         self.solve_pending(); // `impl<T, P: Parser<Value = T>>`: only that says what T is
         Some(self.close(&i.callee))
     }

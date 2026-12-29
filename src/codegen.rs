@@ -2453,7 +2453,7 @@ impl Gen {
         let named = self.cx.exact(&self.cx.types[e.id]);
         let pinned = if con_name(&strip(&want)) == "dyn Any" { if want == strip(&want) { Some(named) } else { behind(&named) } } else { None };
         if let Some(t) = pinned.filter(|t| is_mark(t, "Pin")) {
-            let k = self.vtable(&t, "Any");
+            let k = self.vtable(&t, &con("Any"));
             return format!("\u{5}{}\u{6}{}\u{7}", k, s);
         }
         // What goes into a Box::new is wanted as what the Box is to hold.
@@ -2463,7 +2463,7 @@ impl Gen {
             let name = con_name(&b);
             let object = name.starts_with("dyn ") && !is_own(&b);
             if is_own(&a) && object && (name == "dyn Any" || self.cx.own_trait(&name[4..]) && self.cx.implements(&a, &name[4..])) {
-                let k = self.vtable(&a, &name[4..]);
+                let k = self.vtable(&a, &object_trait(&b));
                 return format!("\u{5}{}\u{6}{}\u{7}", k, s);
             }
         }
@@ -2498,7 +2498,7 @@ impl Gen {
         if name == "Rc" && name == con_name(&h) {
             if let (Ty::Con(_, a), Ty::Con(_, b)) = (&strip(&h), &target) {
                 if con_name(&b[0]).starts_with("dyn ") && !con_name(&a[0]).starts_with("dyn ") {
-                    let k = self.vtable(&a[0], &con_name(&b[0])[4..]);
+                    let k = self.vtable(&a[0], &object_trait(&b[0]));
                     return format!("{}.unsize {{ |x| \u{5}{}\u{6}x\u{7} }}", atom(&s), k);
                 }
             }
@@ -2519,7 +2519,7 @@ impl Gen {
                 _ => true,
             };
             if direct && matches!(object, Ty::Ref(_) | Ty::RefMut(_)) && self.cx.is_user_trait(&name[4..]) && self.cx.has_impl(&object, &name[4..]) {
-                let k = self.vtable(&object, &name[4..]);
+                let k = self.vtable(&object, &object_trait(&target));
                 if let (Ty::RefMut(x), true) = (&object, object == *have || matches!(have, Ty::Ref(_))) {
                     // `Box::new(&mut n)`, or `&&mut n`: the cell is itself the object, and not how to get at it.
                     if self.kind(x) == Kind::Value {
@@ -2545,13 +2545,13 @@ impl Gen {
             let trait_name = &name[4..];
             if let (Ty::Ref(_), Ty::Con(_, _), "Any") = (have, want, trait_name) {
                 // `Box::new("x")` holds a &str, not a str.
-                let k = self.vtable(have, trait_name);
+                let k = self.vtable(have, &object_trait(&target));
                 return format!("\u{5}{}\u{6}{}\u{7}", k, s);
             }
             if self.cx.is_user_trait(trait_name) || trait_name == "Any" || self.placed.contains("dyn") || (trait_name == "Error" && self.asks_error) {
                 // `Box::new(&bytes[..])` as `Box<dyn Read>`: it is the reference that can be read from.
                 if have != &from && !self.cx.implements(&from, trait_name) && self.cx.implements(have, trait_name) {
-                    let k = self.vtable(have, trait_name);
+                    let k = self.vtable(have, &object_trait(&target));
                     return format!("\u{5}{}\u{6}{}\u{7}", k, s);
                 }
                 // Auto-deref through smart pointers first: &Rc<Circle> as &dyn Shape.
@@ -2568,7 +2568,7 @@ impl Gen {
                 if con_name(&strip(&cur)).starts_with("dyn ") {
                     return s; // it was one all along, inside something
                 }
-                let k = self.vtable(&strip(&cur), trait_name);
+                let k = self.vtable(&strip(&cur), &object_trait(&target));
                 return format!("\u{5}{}\u{6}{}\u{7}", k, s);
             }
             return s;

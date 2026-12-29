@@ -551,23 +551,27 @@ impl Gen {
         }
     }
 
-    pub fn vtable(&mut self, t: &Ty, trait_name: &str) -> usize {
-        let key = format!("{} as {}", show(t), trait_name);
+    pub fn vtable(&mut self, t: &Ty, of: &Ty) -> usize {
+        let trait_name = &con_name(of);
+        let key = format!("{} as {}", show(t), show(of));
         if let Some(k) = self.vtable_keys.get(&key) {
             return *k;
         }
         let mut slots = Vec::new();
-        let mut todo = vec![trait_name.to_string()];
-        while let Some(tr) = todo.pop() {
+        let mut todo = vec![of.clone()];
+        while let Some(of) = todo.pop() {
+            let tr = con_name(&of);
             if let Some(def) = self.cx.traits.get(&tr).cloned() {
+                let mut map: HashMap<String, Ty> = def.generics.iter().map(|g| g.name.clone()).zip(con_args(&of)).collect();
+                map.insert("Self".to_string(), t.clone());
                 for s in &def.supers {
-                    todo.push(con_name(s));
+                    todo.push(object_trait(&subst_con(s, &map)));
                 }
                 for f in &def.fns {
                     if f.self_kind == SelfKind::Static || f.needs_sized || !f.generics.is_empty() || !self.cx.is_user_trait(&tr) {
                         continue;
                     }
-                    if let Some(c) = self.cx.callee_in(t, &tr, &f.name) {
+                    if let Some(c) = self.cx.callee_in(t, &of, &f.name) {
                         let base = self.slot_name(&tr, &f.name);
                         let by_cell = self.uses_me(&c);
                         let by_value = self.takes_cell(&c);
@@ -681,7 +685,7 @@ impl Gen {
                 _ => true,
             };
             if !plain && !self.test {
-                self.report = self.cx.callee_in(&ret, "std::Termination", "report").map(|c| self.name_ref(&c));
+                self.report = self.cx.callee_in(&ret, &con("std::Termination"), "report").map(|c| self.name_ref(&c));
                 self.drain();
             }
         }
