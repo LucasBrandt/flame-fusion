@@ -910,35 +910,40 @@ impl Cx {
 
     // Does `t` fit the pattern `p`, whose type parameters may stand for anything?
     pub fn matches(&self, p: &Ty, t: &Ty, map: &mut HashMap<String, Ty>) -> bool {
-        let exact = self.raw(t);
-        let t = self.shallow(t);
+        let exact = self.root(t);
+        let renamed;
+        let mut t = self.bare(t);
+        if is_own(t) {
+            renamed = self.shallow(t);
+            t = &renamed;
+        }
         if is_own(p) {
             // Only a Box is a Box; but where inference has lost sight of one, it says so.
-            return match (p, &exact) {
-                (Ty::Con(n, x), Ty::Con(m, y)) if n == m && is_own(&exact) => self.matches(&x[0], &y[0], map),
+            return match (p, exact) {
+                (Ty::Con(n, x), Ty::Con(m, y)) if n == m && is_own(exact) => self.matches(&x[0], &y[0], map),
                 (_, Ty::Var(v)) => self.kinds[*v] == 'a',
-                _ => self.lenient.get() && self.matches(&peel_one(p), &t, map),
+                _ => self.lenient.get() && self.matches(&peel_one(p), t, map),
             };
         }
-        if is_own(&exact) && !self.lenient.get() && matches!(p, Ty::Con(_, _) | Ty::Ref(_) | Ty::RefMut(_)) {
+        if is_own(exact) && !self.lenient.get() && matches!(p, Ty::Con(_, _) | Ty::Ref(_) | Ty::RefMut(_)) {
             return false;
         }
         if let Some(p) = unmark(p) {
-            return self.matches(&p, &t, map);
+            return self.matches(&p, t, map);
         }
-        match (p, &t) {
+        match (p, t) {
             (Ty::Param(n), _) => {
                 if let Some(old) = map.get(n) {
                     let old = old.clone();
                     if let (Ty::Var(v), false) = (self.shallow(&old), matches!(t, Ty::Var(_))) {
                         if self.kinds[v] == 'a' {
-                            map.insert(n.clone(), exact);
+                            map.insert(n.clone(), exact.clone());
                             return true;
                         }
                     }
-                    return old == exact || (old != *p && self.matches(&old, &exact, map));
+                    return old == *exact || (old != *p && self.matches(&old, exact, map));
                 }
-                map.insert(n.clone(), exact);
+                map.insert(n.clone(), exact.clone());
                 true
             }
             (Ty::Con(n, _), Ty::Var(v)) => match self.kinds[*v] {
@@ -946,7 +951,7 @@ impl Cx {
                 'f' => is_float(n),
                 _ => true,
             },
-            (Ty::Tag(_, p), _) => self.matches(p, &t, map),
+            (Ty::Tag(_, p), _) => self.matches(p, t, map),
             (Ty::Ref(_) | Ty::RefMut(_) | Ty::Fn(_, _), Ty::Var(v)) if self.kinds[*v] != 'a' => false,
             (_, Ty::Var(_)) | (Ty::Var(_), _) | (Ty::Proj(_, _, _), _) => true,
             (Ty::Con(m, _), _) | (_, Ty::Con(m, _)) if m == "_" => true,
@@ -1427,6 +1432,19 @@ impl Cx {
         }
     }
 
+    // `shallow` for a look, without a copy; an Arc is still called that.
+    fn bare<'a>(&'a self, t: &'a Ty) -> &'a Ty {
+        let t = self.root(t);
+        match t {
+            Ty::Con(n, args) => match n.as_str() {
+                "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "also" => self.bare(&args[0]),
+                "Pin" if !args.is_empty() => self.bare(&args[0]),
+                _ => t,
+            },
+            _ => t,
+        }
+    }
+
     // The same, but a Box or an Arc stays one.
     pub fn own(&self, t: &Ty) -> Ty {
         let t = self.root(t);
@@ -1574,11 +1592,11 @@ impl Cx {
     }
 
     fn occurs(&self, v: usize, t: &Ty) -> bool {
-        match self.shallow(t) {
-            Ty::Var(w) => v == w,
+        match self.bare(t) {
+            Ty::Var(w) => v == *w,
             Ty::Con(_, args) => args.iter().any(|a| self.occurs(v, a)),
-            Ty::Ref(inner) | Ty::RefMut(inner) | Ty::Proj(inner, _, _) | Ty::Tag(_, inner) => self.occurs(v, &inner),
-            Ty::Fn(args, ret) => args.iter().any(|a| self.occurs(v, a)) || self.occurs(v, &ret),
+            Ty::Ref(inner) | Ty::RefMut(inner) | Ty::Proj(inner, _, _) | Ty::Tag(_, inner) => self.occurs(v, inner),
+            Ty::Fn(args, ret) => args.iter().any(|a| self.occurs(v, a)) || self.occurs(v, ret),
             Ty::Param(_) => false,
         }
     }
@@ -1800,8 +1818,8 @@ impl Cx {
     }
 
     fn known(&self, t: &Ty) -> bool {
-        match self.shallow(t) {
-            Ty::Var(v) => self.kinds[v] != 'a',
+        match self.bare(t) {
+            Ty::Var(v) => self.kinds[*v] != 'a',
             _ => true,
         }
     }
@@ -3184,10 +3202,7 @@ impl Cx {
     }
 
     pub fn is_mut(&self, t: &Ty) -> bool {
-        match self.shallow(t) {
-            Ty::RefMut(_) => true,
-            _ => false,
-        }
+        matches!(self.bare(t), Ty::RefMut(_))
     }
 
     fn found(&self, sig: usize, recv: Ty, chain: Vec<Ty>, to_iter: bool) -> Res {
@@ -4201,7 +4216,7 @@ impl Cx {
                     _ => false,
                 };
                 // `Iter` stands for "anything iterable", so it says nothing about the value itself.
-                let vague = is_con(&self.shallow(want), "Iter") || is_con(&self.shallow(want), "Future");
+                let vague = is_con(self.bare(want), "Iter") || is_con(self.bare(want), "Future");
                 if direct && !vague {
                     self.want = Some(want.clone());
                 }
@@ -4215,10 +4230,13 @@ impl Cx {
 
     // `&Arc<Mutex<X>>` where a `&Mutex<T>` is wanted: what it derefs to says what T is.
     fn led_to(&self, want: &Ty, have: &Ty) -> Option<Ty> {
-        let (Ty::Ref(w) | Ty::RefMut(w), Ty::Ref(h) | Ty::RefMut(h)) = (self.shallow(want), self.shallow(have)) else { return None };
-        let (w, mut h) = (self.shallow(&w), self.shallow(&h));
-        let (Ty::Con(name, args), Ty::Con(_, _)) = (&w, &h) else { return None };
-        if args.is_empty() || is_con(&h, name) {
+        let (Ty::Ref(w) | Ty::RefMut(w), Ty::Ref(h) | Ty::RefMut(h)) = (self.bare(want), self.bare(have)) else { return None };
+        if !matches!(self.bare(w), Ty::Con(_, args) if !args.is_empty()) {
+            return None;
+        }
+        let (w, mut h) = (self.shallow(w), self.shallow(h));
+        let (Ty::Con(name, _), Ty::Con(_, _)) = (&w, &h) else { return None };
+        if is_con(&h, name) {
             return None;
         }
         while let Some(next) = self.deref_step(&h) {

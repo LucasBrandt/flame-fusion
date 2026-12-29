@@ -2595,6 +2595,9 @@ impl Gen {
             let k = self.vtable(&t, &con("dyn Any"));
             return format!("\u{5}{}\u{6}{}\u{7}", k, s);
         }
+        if have == want {
+            return s;
+        }
         // What goes into a Box::new is wanted as what the Box is to hold.
         let inside = matches!(&want, Ty::Con(n, _) if n.starts_with("dyn "));
         if let (Some(a), Some(b)) = if inside { (Some(have.clone()), Some(want.clone())) } else { (behind(&have), behind(&want)) } {
@@ -2635,7 +2638,8 @@ impl Gen {
             return key;
         }
         // `Rc<RefCell<L>>` as `Rc<RefCell<dyn Listener<E>>>`: the cell is still the same one.
-        if let Some((a, b)) = cell_of_object(&strip(&h), &target) {
+        let cell = if ["Rc", "RefCell", "Mutex", "RwLock"].contains(&name.as_str()) { cell_of_object(&strip(&h), &target) } else { None };
+        if let Some((a, b)) = cell {
             if self.cx.is_user_trait(&con_name(&b)[4..]) {
                 let k = self.vtable(&a, &b);
                 let inside = if name == "Rc" { payload(&target)[0].clone() } else { target.clone() };
@@ -4495,15 +4499,17 @@ impl Gen {
             "print" => format!("print \"{}\"", self.format_of(&args[0])),
             "eprint" => format!("$stderr.print \"{}\"", self.format_of(&args[0])),
             "format" => {
+                // Written out, `format!` is a block with a statement in it: its temporaries end there.
+                let mark = self.temps.len();
                 if let (true, ExprKind::Format(pieces)) = (self.asks_capacity, &args[0].kind) {
                     let pieces = folded(pieces);
                     if pieces.iter().any(|p| p.arg.is_some()) {
                         let f = Expr { kind: ExprKind::Format(pieces.clone()), ..args[0].clone() };
-                        return self.measured(&pieces, &f);
+                        let s = self.measured(&pieces, &f);
+                        let done = self.drop_temps(mark);
+                        return if done.is_empty() { s } else { format!("Rust.after({}) {{ {} }}", s, done.join("; ")) };
                     }
                 }
-                // Written out, `format!` is a block with a statement in it: its temporaries end there.
-                let mark = self.temps.len();
                 let s = self.format_of(&args[0]);
                 let s = if s.contains("#{") { format!("\"{}\"", s) } else { format!("+\"{}\"", s) };
                 let done = self.drop_temps(mark);
