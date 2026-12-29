@@ -1,0 +1,17 @@
+1
+drop 1
+never
+3
+drop 3
+5 4
+drop 4
+drop 5
+run 6
+1
+ran
+not run
+8
+end
+drop 8
+drop 7
+drop 6

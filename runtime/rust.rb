@@ -182,11 +182,12 @@ module Rust
 
     # What copies and compares the fields is written out for each type: these run all the time.
     # A type is known by a number here, which its specialised versions inherit.
-    def define_fields(names, positional)
+    # A variant has no readers for fields with names: `self.len` is the enum's method of that name, if anything.
+    def define_fields(names, positional, readable = true)
       @field_names, @positional = names, positional
       kind = Fields.kinds = (Fields.kinds || 0) + 1
       ivars = names.map { |n| "@#{n}" }
-      own = names - ::Object.instance_methods - Value.instance_methods
+      own = readable ? names - ::Object.instance_methods - Value.instance_methods : []
       args = positional ? names.map { |n| "arg#{n}" } : names # `_1` is reserved as a parameter name
       params = positional ? args.join(", ") : names.map { |n| "#{n}:" }.join(", ")
       class_eval <<~RUBY, __FILE__, __LINE__ + 1
@@ -289,7 +290,7 @@ module Rust
       def variant(name, fields, positional, discr = nil)
         root = self
         c = Class.new(self)
-        c.define_fields(fields, positional)
+        c.define_fields(fields, positional, positional)
         discr ||= root.instance_variable_get(:@next_discr) || 0
         root.instance_variable_set(:@next_discr, discr + 1)
         c.instance_variable_set(:@rust_name, name.to_s)
@@ -5464,6 +5465,7 @@ module Rust
       when Rc, Weak, Guard, Iter, Entry, Sender, Receiver, Future, Waker, RawWaker then x.release
       when Cell then drop(x.v)
       when LazyLock then drop(x.get)
+      when Lazy then drop(x.peek)
       when Dyn then drop(x.v)
       when PoisonError then drop(x.into_inner)
       when Proc
