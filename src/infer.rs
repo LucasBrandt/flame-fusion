@@ -6794,7 +6794,14 @@ impl Cx {
             self.strict.set(true);
             return found;
         }
-        die(line, &format!("cannot find `{}`, or Verneuil has not learned it yet", p.segs.join("::")))
+        let first = p.segs[0].as_str();
+        let crate_like = p.segs.len() > 1 && first.starts_with(|c: char| c.is_ascii_lowercase()) && !["std", "core", "alloc", "crate", "self", "super"].contains(&first);
+        let hint = if !crate_like || crate::modules::STD_MODULES.contains(&first) {
+            String::new()
+        } else {
+            format!("\n  (if `{}` is a crate, it has to be in the Cargo.toml of a package: a file on its own has nothing but std)", first)
+        };
+        die(line, &format!("cannot find `{}`, or Verneuil has not learned it yet{}", p.segs.join("::"), hint))
     }
 
     fn arity(&self, name: &str) -> usize {

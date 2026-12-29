@@ -35,7 +35,9 @@ USAGE = <<~TEXT
     --build-code            allow that, and procedural macros from crates.io, which are
                             programs that run while yours is compiled, too
     --offline               never touch the network
-    --unchecked, --keep-going   passed on to verneuil
+    -r, --release           integers that overflow wrap around, and whatever else the release
+                            profile says about that. It does not get any faster.
+    --keep-going            leave code that cannot be compiled to fail when it runs
 TEXT
 
 class Stop < StandardError; end
@@ -699,7 +701,7 @@ class Plan
     @opts = opts
     dir = File.expand_path(opts[:path])
     dir = File.dirname(dir) if File.basename(dir) == "Cargo.toml"
-    File.exist?(File.join(dir, "Cargo.toml")) or stop("there is no Cargo.toml in #{dir}")
+    File.exist?(File.join(dir, "Cargo.toml")) or stop("there is no Cargo.toml in #{dir}. For a single file there is `verneuil`; for help, verneuil-cargo --help")
     @root = choose_member(dir)
     @graphs = {}
     @built = {}
@@ -940,7 +942,7 @@ class Plan
 
   def script_env(p, dir)
     env = package_env(p).transform_values(&:to_s)
-    env.merge!("OUT_DIR" => File.join(dir, "out"), "TARGET" => Cfg.triple, "HOST" => Cfg.triple, "PROFILE" => "debug", "OPT_LEVEL" => "0", "DEBUG" => "true", "NUM_JOBS" => "1", "RUSTC" => File.join(__dir__, "verneuil-rustc"),
+    env.merge!("OUT_DIR" => File.join(dir, "out"), "TARGET" => Cfg.triple, "HOST" => Cfg.triple, "PROFILE" => @opts[:unchecked] ? "release" : "debug", "OPT_LEVEL" => @opts[:unchecked] ? "3" : "0", "DEBUG" => (!@opts[:unchecked]).to_s, "NUM_JOBS" => "1", "RUSTC" => File.join(__dir__, "verneuil-rustc"),
       "CARGO_CFG_FEATURE" => @features.on[p.id].keys.sort.join(","), "CARGO_ENCODED_RUSTFLAGS" => "")
     env["CARGO_CFG_DEBUG_ASSERTIONS"] = "" if profile(false)["debug-assertions"]
     @features.on[p.id].each_key { |f| env["CARGO_FEATURE_#{f.upcase.tr("-", "_")}"] = "1" }
@@ -973,15 +975,14 @@ def options(args)
     when "--build-scripts" then o[:build_scripts] = true
     when "--build-code" then o[:build_scripts] = o[:build_code] = true
     when "--offline" then Registry.offline = true
-    when "--unchecked", "--keep-going"
-      o[:unchecked] = true if a == "--unchecked"
-      o[:flags] << a
+    when "-r", "--release", "--unchecked"
+      o[:unchecked] = true
+      o[:flags] |= ["--unchecked"]
+    when "--keep-going" then o[:flags] << a
     when "-h", "--help"
       puts USAGE
       exit
-    when /\A-/
-      warn USAGE
-      exit 2
+    when /\A-/ then stop "there is no option #{a}; verneuil-cargo --help says what there is"
     else o[:path] ? o[:rest] << a : o[:path] = a
     end
   end

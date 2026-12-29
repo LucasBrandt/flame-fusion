@@ -71,7 +71,7 @@ fn plain(name: &str) -> &str {
     name.trim_start_matches("r#")
 }
 
-const STD_MODULES: [&str; 48] = [
+pub const STD_MODULES: [&str; 48] = [
     "alloc", "any", "arch", "array", "ascii", "backtrace", "borrow", "boxed", "cell", "char", "clone", "cmp", "collections", "convert", "default", "env",
     "error", "f32", "f64", "ffi", "fmt", "fs", "future", "hash", "hint", "io", "iter", "marker", "mem", "net", "num", "ops", "option", "os", "panic", "path",
     "pin", "prelude", "process", "ptr", "rc", "result", "slice", "str", "string", "sync", "task", "vec",

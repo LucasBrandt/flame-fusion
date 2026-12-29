@@ -45,7 +45,7 @@ const STD: &str = include_str!("std.rsi");
 
 const FROZEN: &str = "# frozen_string_literal: true\n";
 
-const USAGE: &str = "usage: verneuil [options] file.rs
+const USAGE: &str = "usage: verneuil [options] file.rs      prints it as Ruby, to run with `ruby`
        verneuil [options] Cargo.toml   a package, or its directory: see verneuil-cargo --help
 
   -o FILE       write the Ruby there instead of stdout
@@ -57,6 +57,11 @@ const USAGE: &str = "usage: verneuil [options] file.rs
   --bare        leave out the runtime; the output does `require \"rust\"` instead
   --panic abort  end the program at the first panic, as with `panic = \"abort\"` in a profile
   --unchecked   integers that overflow wrap around, as after `cargo build --release`";
+
+fn refuse(why: &str) -> ! {
+    eprintln!("error: {}; verneuil --help says what there is", why);
+    std::process::exit(2)
+}
 
 // A file of the runtime, as a part of something that says once and for all that its strings are frozen.
 fn unframed(text: &str) -> &str {
@@ -236,7 +241,15 @@ fn work() {
                 return;
             }
             "--unchecked" => unchecked = true,
-            "--panic" => aborts = args.next().unwrap_or_default() == "abort",
+            "--panic" => match args.next().unwrap_or_default().as_str() {
+                "abort" => aborts = true,
+                "unwind" => aborts = false,
+                _ => refuse("--panic is `abort` or `unwind`"),
+            },
+            "-h" | "--help" => {
+                println!("{}", USAGE);
+                return;
+            }
             "--test" => test = true,
             "--plan" => plan = true,
             "--keep-going" => keep_going = true,
@@ -245,12 +258,17 @@ fn work() {
             "--audit" => audit = true, // for dev/check
             "--low" => low = true, // for testing: treat any program as one that looks at memory
             "-o" => output = args.next().unwrap_or_default(),
+            _ if a.starts_with('-') => refuse(&format!("there is no option {}", a)),
+            _ if !input.is_empty() => refuse(&format!("one file at a time: {} or {}? Its `mod`s are found without being named here", input, a)),
             _ => input = a,
         }
     }
-    if input.is_empty() || input.starts_with('-') || ![2015, 2018, 2021, 2024].contains(&edition) {
+    if input.is_empty() {
         eprintln!("{}", USAGE);
         std::process::exit(2);
+    }
+    if ![2015, 2018, 2021, 2024].contains(&edition) {
+        refuse("--edition is 2015, 2018, 2021 or 2024");
     }
 
     let crates = if plan { crates::read_plan(&read(&input)) } else {
