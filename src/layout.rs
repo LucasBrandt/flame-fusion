@@ -481,15 +481,31 @@ impl Cx {
     }
 
     // `t` with its marks on. The error says which type is not modelled.
+    // How large a future is, and now and then a closure, depends on what rustc makes of its body. Any size does for crates that put such
+    // a thing into memory of their own, as long as it is always the same one; `made_up` says that it is not rustc's.
     pub fn layout_of(&self, t: &Ty) -> Result<Layout, String> {
         let t = &identity(&unnamed(t));
         let key = show(t);
         if let Some(l) = self.layouts.borrow().get(&key) {
             return Ok(l.clone());
         }
-        let l = self.layout_in(t, &mut Vec::new())?;
+        let around = self.guessing.replace(false);
+        let l = self.layout_in(t, &mut Vec::new());
+        let guess = self.guessing.get();
+        self.guessing.set(around || guess);
+        let l = l?;
+        if guess {
+            self.guessed.borrow_mut().insert(key);
+            return Ok(l); // not kept: what a closure holds may come out yet
+        }
+        self.guessed.borrow_mut().remove(&key);
         self.layouts.borrow_mut().insert(key, l.clone());
         Ok(l)
+    }
+
+    pub fn made_up(&self, t: &Ty) -> Option<&'static str> {
+        let key = show(&identity(&unnamed(t)));
+        if !self.guessed.borrow().contains(&key) { None } else if key.contains("Future<") { Some("a future") } else { Some("a closure") }
     }
 
     fn layout_in(&self, t: &Ty, busy: &mut Vec<String>) -> Result<Layout, String> {
@@ -521,11 +537,13 @@ impl Cx {
         let handle = con("NonNull~");
         match n.as_str() {
             "fnitem" => return Ok(Layout { align: 1, ..Layout::default() }),
-            "closure" => return match args.get(1).and_then(|id| self.closure_parts.get(&con_name(id))) {
-                Some(Ok(list)) => Ok(struct_layout(&self.many(list, busy)?, &[], Shaped::Sized)),
-                Some(Err(why)) => Err(why.clone()),
-                None => Err("a closure".to_string()),
-            },
+            "closure" | "Future" => {
+                if let Some(Ok(list)) = args.get(1).and_then(|id| self.closure_parts.get(&con_name(id))) {
+                    return Ok(struct_layout(&self.many(list, busy)?, &[], Shaped::Sized));
+                }
+                self.guessing.set(true);
+                return Ok(Layout { size: if n == "closure" { 16 } else { 64 }, align: 8, ..Layout::default() });
+            }
             "f64" => return Ok(scalar(8)),
             "f32" => return Ok(scalar(4)),
             "f16" => return Ok(scalar(2)),
@@ -603,6 +621,7 @@ impl Cx {
             "struct~" => args.clone(),
             "Thread" => vec![con1("Rc", unit())],
             "JoinHandle" => vec![con1("Rc", unit()), con1("Rc", unit()), con1("*ptr", unit())],
+            "Waker" | "RawWaker" => vec![con1("*ptr", unit()), handle],
             "ThreadId" => vec![con1("NonZero", con("u64"))],
             "Layout" => vec![size.clone(), con("Align~")],
             // A file descriptor, which is never -1.

@@ -7,6 +7,26 @@
 VERSION = "1.101.0"
 DATE = "2026-12-22"
 
+# The first list of `rustc --print target-features`: what rustc has a name for, on whatever system.
+FEATURES = {
+  "aarch64" => <<~END.split,
+    aes bf16 bti crc crt-static cssc dit dotprod dpb dpb2 ecv f32mm f64mm faminmax fcma fhm flagm flagm2 fp16 fp8
+    fp8dot2 fp8dot4 fp8fma frintts hbc i8mm jsconv lor lse lse128 lse2 lut mops mte neon outline-atomics paca pacg
+    pan pauth-lr pmuv3 rand ras rcpc rcpc2 rcpc3 rdm sb sha2 sha3 sm4 sme sme-b16b16 sme-f16f16 sme-f64f64 sme-f8f16
+    sme-f8f32 sme-fa64 sme-i16i64 sme-lutv2 sme2 sme2p1 spe ssbs ssve-fp8dot2 ssve-fp8dot4 ssve-fp8fma sve
+    sve-b16b16 sve2 sve2-aes sve2-bitperm sve2-sha3 sve2-sm4 sve2p1 v8.1a v8.2a v8.3a v8.4a v8.5a v8.6a v8.7a v8.8a
+    v8.9a v9.1a v9.2a v9.3a v9.4a v9.5a v9a vh wfxt
+  END
+  "x86" => <<~END.split,
+    adx aes amx-avx512 amx-bf16 amx-complex amx-fp16 amx-fp8 amx-int8 amx-movrs amx-tile apxf avx avx10.1 avx10.2
+    avx2 avx512bf16 avx512bitalg avx512bw avx512cd avx512dq avx512f avx512fp16 avx512ifma avx512vbmi avx512vbmi2
+    avx512vl avx512vnni avx512vp2intersect avx512vpopcntdq avxifma avxneconvert avxvnni avxvnniint16 avxvnniint8
+    bmi1 bmi2 clflushopt cmpxchg16b crt-static ermsb f16c fma fma4 fxsr gfni kl lahfsahf lzcnt movbe movdir64b
+    movdiri movrs pclmulqdq popcnt prfchw rdrand rdseed rtm sha sha512 sm3 sm4 sse sse2 sse3 sse4.1 sse4.2 sse4a
+    ssse3 tbm vaes vpclmulqdq widekl x87 xop xsave xsavec xsaveopt xsaves
+  END
+}.freeze
+
 load File.join(__dir__, "verneuil-cargo")
 
 if ARGV.include?("-vV") || (ARGV & %w[-V --version]).any? && (ARGV & %w[-v --verbose]).any?
@@ -15,6 +35,10 @@ elsif (ARGV & %w[-V --version]).any?
   puts "rustc #{VERSION} (#{DATE})"
 elsif ARGV.each_cons(2).include?(%w[--print cfg]) || ARGV.include?("--print=cfg")
   puts Cfg.host, "debug_assertions"
+elsif ARGV.each_cons(2).include?(%w[--print target-features]) || ARGV.include?("--print=target-features")
+  target = ARGV[ARGV.index("--target") + 1] if ARGV.include?("--target")
+  names = FEATURES.fetch((target || Cfg.triple).start_with?("aarch64") ? "aarch64" : "x86")
+  puts "Features supported by rustc for this target:", names.map { |n| "    #{n}" }, ""
 else
   warn "error: this is Verneuil's stand-in for rustc, which only knows its own version"
   exit 1

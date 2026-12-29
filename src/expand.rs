@@ -24,6 +24,18 @@ fn is(toks: &Vec<Tok>, i: usize, s: &str) -> bool {
     i < toks.len() && toks[i].text == s && (toks[i].kind == T::Punct || toks[i].kind == T::Ident)
 }
 
+// Does the module that starts here say `#![macro_use]`?
+fn lifts_macros(toks: &Vec<Tok>, from: usize) -> bool {
+    let mut i = from;
+    while is(toks, i, "#") && is(toks, i + 1, "!") {
+        if is(toks, i + 3, "macro_use") {
+            return true;
+        }
+        i = group_end(toks, i + 2);
+    }
+    false
+}
+
 fn word(s: &str, line: usize) -> Tok {
     let mut t = punct(s, line);
     t.kind = T::Ident;
@@ -572,14 +584,17 @@ impl Parser {
                     let mark = self.macro_log.len();
                     out.push(Part::Made(vec![toks[at].clone(), toks[it.name].clone(), punct("{", line)]));
                     let plain = name.trim_start_matches("r#");
+                    let mut lifts = attrs.has("macro_use");
                     let on = if is(toks, it.name + 1, ";") {
                         let (body, inside) = self.module_file(plain, attrs.text("path"), place, line);
+                        lifts = lifts || lifts_macros(&body, 0);
                         self.walk(body, &inside, out)
                     } else {
                         let dir = match attrs.text("path") {
                             Some(p) => format!("{}/{}", place.beside, p),
                             None => format!("{}/{}", place.children, plain),
                         };
+                        lifts = lifts || lifts_macros(toks, it.name + 2);
                         self.walk_in(toks, it.name + 2, it.end - 1, &Place { children: dir.clone(), beside: dir }, out)
                     };
                     out.push(Part::Made(vec![punct("}", line)]));
@@ -587,8 +602,12 @@ impl Parser {
                         out.truncate(begin);
                         self.mods.list[saved].children.remove(&name);
                     }
-                    if !attrs.has("macro_use") {
+                    if !lifts {
                         self.forget_macros(mark);
+                    } else if on && !attrs.has("macro_use") {
+                        // What stands in front of the module is all the parser gets to see of it.
+                        let said = ["#", "[", "macro_use", "]"].map(|s| if s == "macro_use" { word(s, line) } else { punct(s, line) });
+                        out.insert(begin, Part::Made(said.to_vec()));
                     }
                     self.cur = saved;
                     continue;
@@ -626,14 +645,20 @@ impl Parser {
                 }
                 "use" => {
                     self.mods.scan_use(toks, it.name, self.cur, &Vec::new(), vis);
-                    // `pub(crate) use name;` lifts a macro out of textual scope.
-                    if toks[it.name].kind == T::Ident {
-                        if let Some(id) = self.macros.get(&toks[it.name].text) {
-                            let new = if is(toks, it.name + 1, "as") { it.name + 2 } else { it.name };
-                            if is(toks, new + 1, ";") {
+                    // `pub(crate) use name;` and `use {name, other as third};` lift macros out of textual scope.
+                    let mut k = if is(toks, it.name, "{") { it.name + 1 } else { it.name };
+                    while k + 1 < it.end {
+                        let new = if is(toks, k + 1, "as") { k + 2 } else { k };
+                        if [";", ",", "}"].contains(&toks[new + 1].text.as_str()) {
+                            if let Some(id) = self.macros.get(&toks[k].text) {
                                 self.mods.list[self.cur].macros.insert(toks[new].text.clone(), *id);
                             }
                         }
+                        // On to the next one in the list.
+                        while k < it.end && !is(toks, k, ",") {
+                            k = if is(toks, k, "{") { group_end(toks, k) } else { k + 1 };
+                        }
+                        k += 1;
                     }
                 }
                 _ => {}

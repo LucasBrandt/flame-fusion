@@ -32,6 +32,7 @@ module Rust
     def handle? = false
     def unknown(why) = raise(Unsupported, "#{why}: it depends on internals Verneuil does not model")
     def parts(_value) = []
+    def met(_value) = nil # in a place without a size
     def tail = nil
     # Room for whatever is written there, and no object that somebody knows.
     def loose? = false
@@ -125,6 +126,14 @@ module Rust
     end
 
     def bytes(_) = unknown("cannot look at the bytes of `#{@name}`")
+
+    # A closure that holds nothing leaves nothing in memory, but one of them is like the other.
+    def met(x)
+      raise Unsupported, "several closures of one type that own something without a size" if @only && x.instance_variable_get(:@cleanup)
+      @only ||= -> { x }
+      nil
+    end
+
     def build(mem, at)
       return @only.call if @only
       raise Unsupported, "these bytes were not written as a `#{@name}`, and cannot be read as one" unless mem.is_a?(Mem) && !mem.bytes_written?(at, least)
@@ -354,6 +363,16 @@ module Rust
     def parts(_) = [[0, @inner, @klass == ManuallyDrop ? :@_0 : :@v]]
     def copy(v) = wrap(@inner.copy(v.instance_variable_get(parts(v)[0][2])))
     def build(mem, at) = wrap(mem.load(at, @inner))
+    def fits?(x) = x.is_a?(@klass) && (!@inner.is_a?(WrapType) || @inner.fits?(x.v))
+    # Is this what is in the cell, and not the cell itself? `UnsafeCell<ManuallyDrop<T>>::get` points at that.
+    def within?(cell) = !fits?(cell) && fits?(cell.v)
+    # Something that changes behind a shared reference, over a number that lies there as part of something else.
+    def shared? = @inner.plain? && !@inner.in_place? && [Atomic, Cell, UnsafeCell].include?(@klass)
+    def view(mem, at)
+      cell = Ptr.new(mem, at, @inner)
+      @klass == Atomic ? AtomicView.new(cell, @inner.name.start_with?("*") ? :ptr : @inner.name.to_sym) : CellView.new(cell)
+    end
+
     def wrap(x)
       return ManuallyDrop[x] if @klass == ManuallyDrop
       return Atomic.new(x, @inner.name.start_with?("*") ? :ptr : @inner.name.to_sym) if @klass == Atomic
@@ -481,6 +500,9 @@ module Rust
       mem = obj.frozen? ? (FROZEN[obj] ||= {})[slot] : obj.instance_variable_get(slot)
       return mem if mem && mem.owner.equal?(obj)
       mem = yield
+      if :@mem.equal?(slot) && (part = obj.instance_variable_get(:@part)) && part[2].equal?(obj)
+        mem.home ||= part.first(2) unless part[0].within?(mem)
+      end
       obj.frozen? ? FROZEN[obj][slot] = mem : obj.instance_variable_set(slot, mem)
       mem
     end
@@ -682,6 +704,8 @@ module Rust
     def link(obj, place, type)
       return if obj.nil? || obj.frozen?
       mem = obj.instance_variable_get(type.is_a?(ArrayType) ? :@buffer : :@mem)
+      # Nobody has pointed at it yet, but whoever does may want to go back from there to the whole.
+      return obj.instance_variable_set(:@part, [*place, obj]) if mem.nil? && type.is_a?(StructType)
       mem.home = place if mem && !mem.equal?(self) && mem.owner.equal?(obj) && mem.home != place && !place[0].within?(mem)
     end
 
@@ -707,6 +731,7 @@ module Rust
       return x unless type.in_place?
       return settle(at, type, x) unless (@owner || @laid_over) && cell
       return x if @taking
+      return type.view(self, at) if type.is_a?(WrapType) && type.shared?
       live ? overlay(at, type, x) : x.freeze
     end
 
@@ -792,7 +817,7 @@ module Rust
     end
 
     def store(at, type, x)
-      return if type.sized? && type.size == 0
+      return type.met(x) if type.sized? && type.size == 0
       return (@slots[at] = [type, Cell.new(x)]; nil) if @slots.empty? && !@over
       cell, t, off, exact = find(at, type)
       if cell && type.handle? && @owner.nil? && !(exact && t.same?(type)) && covering(at, type.size)&.at(1)&.loose?
@@ -1277,6 +1302,9 @@ module Rust
 
     def cast(type)
       return self if type.equal?(@type)
+      # From the first field of a struct back to all of it: that is in the memory which this one is a part of.
+      home = @mem&.home
+      return Ptr.new(home[0], home[1] + @at, @type, @extra).cast(type) if home.is_a?(Array) && type.sized? && (@at < 0 || @at + type.size > @mem.extent)
       Ptr.new(@mem, @at, type, type.is_a?(SliceType) || type.is_a?(DynType) || type.tail ? @extra : nil)
     end
 
@@ -1415,6 +1443,7 @@ module Rust
     def replace(x) = (self.v = x; self)
 
     def copy_from(src, n)
+      @type.met(src.v) if n > 0 && @type.is_a?(OpaqueType) && @type.sized? && @type.size == 0 # there are no bytes to copy
       return if n >= 16 && copy_numbers(src, n)
       return copy_pieces(src, n) if @type.size == 1 && n > 1 && src.mem && @mem && !src.mem.bytes_only?
       items = (0...n).map { |i| src.add(i).then { |p| @type.size == 0 || p.mem.nil? || p.typed? ? p.peek : p.mem.pieces(p.at, @type.size) } }
@@ -1786,6 +1815,7 @@ module Rust
 
     # What an Rc points to. The Rc's count lives with it, so that Rc::from_raw can find it again.
     def rc_ptr(rc, type)
+      rc = Rust.deref(rc)
       mem = Mem.of_rc(rc)
       return Ptr.of(rc.v, type).tap { |p| p.mem.rc ||= rc.box } if type.is_a?(SliceType)
       mem.slots[0] ||= [type, FieldRef.new(rc.box, :@v)]

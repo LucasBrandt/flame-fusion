@@ -123,7 +123,8 @@ Dir.mktmpdir do |tmp|
         end
         next [[name, got.join == File.read(want), got.join]]
       end
-      out, err, status = Limit.run(*cargo, command, "--offline", copy, env:)
+      allowed = Dir[File.join(copy, "**/build.rs")].any? ? ["--build-scripts"] : [] # ours, not from crates.io
+      out, err, status = Limit.run(*cargo, command, "--offline", *allowed, copy, env:)
       # The order of the lines, and how long it took, are not the point.
       out = out.lines.grep(/^test .* \.\.\. /).sort.join if command == "test"
       said = want.sub(/out\z/, "err")

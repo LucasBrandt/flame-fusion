@@ -52,6 +52,7 @@ pub struct Gen {
     pub cx: Cx,
     pub release: bool, // compiled with --unchecked
     pub unchecked: bool, // what that comes to in the crate at hand
+    in_crate: bool, // is that one of the program's dependencies?
     pub known: Known, // see src/bounds.rs
     pub lent: HashSet<usize>, // arguments that need no copy, see src/copies.rs
     pub keepers: HashMap<usize, bool>,
@@ -1248,6 +1249,7 @@ impl Gen {
         self.def_at = (f.line, f.col);
         let home = &self.cx.names.list[f.scope.home];
         self.unchecked = if sig.user { self.cx.names.crates[home.krate].wraps.unwrap_or(self.release) } else { self.release };
+        self.in_crate = sig.user && home.krate != self.cx.names.main;
         self.def_std = own_place(&f.at).to_string();
         self.sites.here.clear();
         let ret = self.cx.concrete(&sig.ret);
@@ -4735,6 +4737,9 @@ impl Gen {
     fn try_convert(&mut self, s: &str, from: &Ty, out: &Ty, line: usize) -> String {
         let to = payload(out)[0].clone();
         let name = con_name(&to);
+        if show(&self.cx.full(from)) == show(&self.cx.full(&to)) {
+            return format!("Ok[{}]", s); // everything becomes itself, and nobody can write an impl for that
+        }
         if self.cx.is_user(&name) || self.cx.in_rust(&con_name(from)) {
             if let Some(c) = self.cx.callee(&to, "try_from", &vec![from.clone()]) {
                 let class = self.class_ref(&to);
@@ -7525,8 +7530,11 @@ impl Gen {
                 // `u8::hash_slice` says what it is a slice of, `Hash::hash_slice` does not.
                 let own = strip(&self.cx.full(&c.self_ty));
                 let item = if con_name(&own) == "Hash" { c.args[c.args.len() - 2].clone() } else { own };
-                let all = self.hash_into(&args[0], &con1("Vec", item), &args[1], &ht);
-                return all[all.find("; ").unwrap() + 2..].to_string();
+                // (All but the length, which comes first.)
+                let list = if self.is_steady(&args[0]) { args[0].clone() } else { self.temp() };
+                let all = self.hash_into(&list, &con1("Vec", item), &args[1], &ht);
+                let items = &all[all.find("; ").unwrap() + 2..];
+                return if list == args[0] { items.to_string() } else { format!("({} = {}; {})", list, args[0], items) };
             }
             if sig.rb.is_empty() {
                 let cell = find_mut(ret).map(|t| self.kind(&t) != Kind::InPlace).unwrap_or(false);
@@ -7848,7 +7856,11 @@ impl Gen {
     }
 
     fn layout(&mut self, t: &Ty, line: usize) -> (usize, usize) {
-        match self.cx.layout_of(t) {
+        let layout = self.cx.layout_of(t);
+        if let (Some(what), false) = (self.cx.made_up(t), self.in_crate) {
+            die(line, &format!("the size of {} depends on internals of rustc that Verneuil does not model", what));
+        }
+        match layout {
             Ok(l) => (l.size, l.align),
             Err(what) => die(line, &format!("the size of `{}` depends on internals of rustc that Verneuil does not model", what)),
         }
@@ -8030,7 +8042,10 @@ impl Gen {
                     }
                     let holder = con_name(&strip_ref(&have));
                     // `Shape::area(&held)` with a ManuallyDrop<Rc<Square>>.
-                    let held = ["Rc", "Guard", "Lazy", "Cow", "ManuallyDrop"].contains(&holder.as_str()) && holder != con_name(&c.self_ty);
+                    // `Slice::len(&list)` with a list of the program's own that derefs to a Slice.
+                    let own = con_name(&c.self_ty);
+                    let leads = self.cx.is_user(&holder) && self.cx.is_user(&own) && !is_dyn(&c.self_ty) && self.cx.deref_step(&strip_ref(&have)).is_some();
+                    let held = (leads || ["Rc", "Guard", "Lazy", "Cow", "ManuallyDrop"].contains(&holder.as_str())) && holder != own;
                     let recv = if sig.user && !held { recv } else { self.coerce(recv, &strip_ref(&have), &c.self_ty) };
                     return self.call_path(&c, &recv, &have, &vals, &out, e.line);
                 }
@@ -8743,7 +8758,7 @@ impl Gen {
             return;
         }
         self.trees = self.trees || self.loud_order && payload(&strip(t)).first().map(|k| self.has_loud_order(k)).unwrap_or(true);
-        let whole = ["append", "split_off", "union", "intersection", "difference", "symmetric_difference", "is_subset", "is_superset", "is_disjoint"];
+        let whole = ["append", "split_off"];
         if self.loud_order && whole.contains(&sig.name.as_str()) {
             let key = payload(&strip(t)).first().cloned().unwrap_or(unit());
             if self.has_loud_order(&key) {
@@ -9164,6 +9179,11 @@ impl Gen {
                     from = ref_to(from);
                 }
                 let to = self.cx.full_own(&self.cx.types[e.id]);
+                if let (Ty::Con(n, x), Ty::Ref(_) | Ty::RefMut(_)) = (&to, &from) {
+                    if n == "NonNull" {
+                        return self.pointer_to(recv, &x[0]);
+                    }
+                }
                 return self.convert(r, &from, &to, e.line);
             }
             "parse" => {
@@ -9224,6 +9244,16 @@ impl Gen {
                 return format!("{}.unzip({}, {})", atom(r), a, b);
             }
             "as_ref" if sig.owner == "Any" && is_con(&strip(&recv_ty), "Iter") => return format!("{}.{}", atom(r), if self.cx.low { "rest_slice" } else { "rest_array" }),
+            "borrow" | "borrow_mut" if sig.owner == "Any" => {
+                // `Arc<T>: Borrow<T>`, but also `T: Borrow<T>` for whatever T is.
+                let (to, mut from, mut r) = (strip(out), strip(&recv_ty), r.to_string());
+                while (is_con(&from, "Cow") || is_con(&from, "Rc")) && con_name(&from) != con_name(&to) {
+                    let Some(next) = self.cx.deref_step(&from) else { break };
+                    r = self.step(r, &from);
+                    from = strip(&self.cx.full(&next));
+                }
+                return r;
+            }
             "as_ref" if sig.owner == "Any" => {
                 let to = con_name(out);
                 // `Cow<str>` and `Rc<str>` lend what is in them.

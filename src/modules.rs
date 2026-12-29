@@ -250,6 +250,9 @@ impl Modules {
             if !is_type || path == "std::fmt" || self.std.contains(name) || self.taken.contains(&canon) {
                 canon = format!("{}::{}", path, name);
             }
+        } else if self.crates[self.krate].proc_macro && self.krate == self.main && m == self.crates[self.krate].root && ["main", "serve_macros"].contains(&name) {
+            // What starts a macro crate is `bridge::main_of`; one like tokio's has a macro called `main`.
+            canon = if name == "main" { "crate::main" } else { "main" }.to_string();
         } else if self.taken.contains(&canon) || (name == "main" && m != self.crates[self.krate].root) {
             // `main` is the program's own, whatever comes before it.
             if !path.is_empty() {
@@ -311,10 +314,8 @@ impl Modules {
                     continue;
                 }
             }
-            if start && is(toks, i, "std") && is(toks, i + 1, "::") && is(toks, i + 2, "thread_local") {
-                i += 2;
-            }
-            if start && is(toks, i, "thread_local") && is(toks, i + 1, "!") {
+            if let Some(at) = if start { self.thread_local_at(toks, i, m) } else { None } {
+                i = at;
                 let end = group_end(toks, i + 2);
                 found += self.scan(toks, i + 3, end - 1, m);
                 i = end;
@@ -935,11 +936,25 @@ impl Modules {
         }
     }
 
-    fn macro_in(&self, m: usize, name: &String, seen: &mut Vec<usize>) -> Option<usize> {
-        if seen.contains(&m) {
+    // Where the name is in `std::thread_local! {`, `crate::sync::thread_local! {` and the like, unless it is a macro of
+    // the program's.
+    pub fn thread_local_at(&self, toks: &Vec<Tok>, from: usize, m: usize) -> Option<usize> {
+        let mut at = if is(toks, from, "::") { from + 1 } else { from };
+        while is(toks, at + 1, "::") && toks[at].kind == T::Ident {
+            at += 2;
+        }
+        if !is(toks, at, "thread_local") || !is(toks, at + 1, "!") {
             return None;
         }
-        seen.push(m);
+        let segs: Vec<String> = toks[from..=at].iter().filter(|t| t.kind == T::Ident).map(|t| t.text.clone()).collect();
+        if segs.len() > 1 && !is(toks, from, "::") && self.find_macro(m, &segs).is_some() { None } else { Some(at) }
+    }
+
+    fn macro_in(&self, m: usize, name: &String, seen: &mut Vec<(usize, String)>) -> Option<usize> {
+        if seen.iter().any(|(k, n)| *k == m && n == name) {
+            return None;
+        }
+        seen.push((m, name.clone()));
         let module = &self.list[m];
         if let Some(k) = module.macros.get(name) {
             return Some(*k);

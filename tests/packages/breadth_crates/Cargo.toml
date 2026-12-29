@@ -1,0 +1,8 @@
+[package]
+name = "breadth_crates"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+marks = { path = "marks" }
+store = { path = "store" }

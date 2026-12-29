@@ -280,6 +280,90 @@ module Rust
       old, @m.ks[i] = @m.ks[i], x
       Some[old]
     end
+
+    FEW = 16 # so many times smaller, and it is quicker to look each key up
+
+    def union(o) = InStep.new(:union, @m.ks, o.m.ks)
+    def symmetric_difference(o) = InStep.new(:symmetric, @m.ks, o.m.ks)
+    def is_disjoint(o) = Iter::DONE.equal?(intersection(o).pull)
+
+    def intersection(o)
+      a, b = @m.ks, o.m.ks
+      return InStep.new(:all, [], []) if a.empty? || b.empty?
+      low, high = a[0] <=> b[-1], a[-1] <=> b[0]
+      return InStep.new(:all, [], []) if low > 0 || high < 0
+      return InStep.new(:all, [low == 0 ? a[0] : a[-1]], []) if low == 0 || high == 0
+      return InStep.new(:in, a, o) if a.size <= b.size / FEW
+      b.size <= a.size / FEW ? InStep.new(:in, b, self) : InStep.new(:both, a, b)
+    end
+
+    def difference(o)
+      a, b = @m.ks, o.m.ks
+      return InStep.new(:all, a, []) if a.empty? || b.empty?
+      low, high = a[0] <=> b[-1], a[-1] <=> b[0]
+      return InStep.new(:all, a, []) if low > 0 || high < 0
+      return InStep.new(:all, low == 0 ? a.drop(1) : a[...-1], []) if low == 0 || high == 0
+      a.size <= b.size / FEW ? InStep.new(:out, a, o) : InStep.new(:difference, a, b)
+    end
+
+    def is_subset(o)
+      a, b = @m.ks, o.m.ks
+      return a.empty? if a.empty? || b.empty? || a.size > b.size
+      return false if (low = a[0] <=> b[0]) < 0
+      return false if (high = a[-1] <=> b[-1]) > 0
+      rest = a[(low == 0 ? 1 : 0)...(high == 0 ? [a.size - 1, 1].max : a.size)] || []
+      return rest.all? { |x| o.include?(x) } if rest.size <= b.size / FEW
+      j = 1
+      rest.all? do |x|
+        c = -1
+        (c = b[j] <=> x; j += 1) while c < 0 && j < b.size - 1
+        c == 0
+      end
+    end
+  end
+
+  # What two sets have, or do not have, in common, found as std does it: when somebody asks for the next one.
+  # `@b` is a list to walk along with the other, or a set to look things up in.
+  class InStep < Iter
+    def initialize(how, a, b)
+      super()
+      @how, @a, @b, @i, @j = how, a, b, 0, 0
+    end
+
+    def pull
+      loop do
+        more, other = @i < @a.size, @b.is_a?(::Array) && @j < @b.size
+        case @how
+        when :all then return more ? @a[(@i += 1) - 1] : DONE
+        when :in, :out
+          return DONE unless more
+          x = @a[(@i += 1) - 1]
+          return x if @b.include?(x) == (@how == :in)
+          next
+        when :both then return DONE unless more && other
+        when :difference then return DONE unless more
+        else return DONE unless more || other
+        end
+        c = more && other ? @a[@i] <=> @b[@j] : (more ? -1 : 1)
+        x = c > 0 ? @b[@j] : @a[@i]
+        @i += 1 if c <= 0
+        @j += 1 if c >= 0
+        return x if @how == :union || c != 0 && @how == :symmetric || c == 0 && @how == :both || c < 0 && @how == :difference
+      end
+    end
+
+    def hint
+      a = @a.size - @i
+      b = @b.size - @j
+      case @how
+      when :all then [a, a]
+      when :in then [0, a]
+      when :both then [0, [a, b].min]
+      when :union then [[a, b].max, a + b]
+      when :symmetric then [0, a + b]
+      else [[a - b, 0].max, a]
+      end
+    end
   end
 
   class BTreeMap

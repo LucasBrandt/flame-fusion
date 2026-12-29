@@ -1,0 +1,4 @@
+fn keep<F: FnOnce() -> i32>(f: F) -> i32 { let mut room = std::mem::MaybeUninit::<[usize; 2]>::uninit(); unsafe { std::ptr::write(room.as_mut_ptr().cast::<F>(), f); let g = std::ptr::read(room.as_ptr().cast::<F>()); g() } }
+fn raw<F: Fn() -> i32>(f: F) -> i32 { let p = Box::into_raw(Box::new(f)); let q = p as *mut u8; unsafe { let r = (*(q as *mut F))(); drop(Box::from_raw(q as *mut F)); r } }
+fn copy<F: Fn() -> i32>(f: F) -> i32 { let mut o = std::mem::MaybeUninit::<F>::uninit(); unsafe { std::ptr::copy_nonoverlapping(&f, o.as_mut_ptr(), 1); let g = o.assume_init(); std::mem::forget(f); g() } }
+fn main() { let n = 5; println!("{} {}", keep(|| 1), keep(move || n)); println!("{} {}", raw(|| 2), raw(move || n)); println!("{} {}", copy(|| 3), copy(move || n)); println!("{}", size_of_val(&|| 1)); }

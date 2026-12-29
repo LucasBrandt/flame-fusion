@@ -162,7 +162,7 @@ pub fn is_low(toks: &[Tok]) -> bool {
 // Functions of std's traits that are no more than these methods, one after the other. Which type
 // `From::from` makes only shows in what becomes of it, just as with `into`.
 fn by_method(p: &Path) -> &'static [&'static str] {
-    let at = usize::from(p.canon.len() == 3 && ["ops", "iter", "convert"].contains(&p.canon[0].as_str()));
+    let at = usize::from(p.canon.len() == 3 && ["ops", "iter", "convert", "future"].contains(&p.canon[0].as_str()));
     if p.owner.is_some() || p.canon.len() != 2 + at || !p.gens.is_empty() || !p.owner_gens.is_empty() {
         return &[];
     }
@@ -173,6 +173,7 @@ fn by_method(p: &Path) -> &'static [&'static str] {
         ("Deref", "deref") => &["deref"],
         ("DerefMut", "deref_mut") => &["deref_mut"],
         ("FromIterator", "from_iter") => &["into_iter", "collect"],
+        ("IntoFuture", "into_future") => &["into_future"],
         _ => &[],
     }
 }
@@ -776,7 +777,11 @@ impl Parser {
     }
 
     fn canon_value(&self, segs: &Vec<String>) -> Vec<String> {
-        if segs[0] == "Self" || self.dry || self.params.contains(&segs[0]) {
+        if segs[0] == "Self" || self.dry {
+            return segs.clone();
+        }
+        // `Packed(x)` is a variant that `use` brought in, even where a type parameter is called Packed as well.
+        if self.params.contains(&segs[0]) && (segs.len() > 1 || self.params.contains(&format!("const {}", segs[0]))) {
             return segs.clone();
         }
         self.mods.resolve_value(self.cur, segs)
@@ -918,7 +923,7 @@ impl Parser {
 
     fn at_item(&self) -> bool {
         if self.kind() != T::Ident {
-            return self.is("#");
+            return self.is("#") || (self.is("::") && self.mods.thread_local_at(&self.toks, self.pos, self.cur).is_some());
         }
         let t = self.toks[self.pos].text.as_str();
         match t {
@@ -926,12 +931,11 @@ impl Parser {
             "const" => !self.is_at(1, "{"),
             "union" => self.toks[self.pos + 1].kind == T::Ident && !self.is_at(1, "as"), // `union as u8`
             "macro_rules" | "thread_local" => self.is_at(1, "!"),
-            "std" => self.is_at(1, "::") && self.is_at(2, "thread_local"),
             "unsafe" | "async" | "extern" => {
                 let next = self.toks[self.pos + 1].text.as_str();
                 ["fn", "impl", "trait", "unsafe", "extern", "crate"].contains(&next) || (self.is("extern") && next == "{") || self.toks[self.pos + 1].kind == T::Str
             }
-            _ => false,
+            _ => self.is_at(1, "::") && self.mods.thread_local_at(&self.toks, self.pos, self.cur).is_some(),
         }
     }
 
@@ -944,8 +948,8 @@ impl Parser {
                 return;
             }
         }
-        if self.is("std") && self.is_at(1, "::") && self.is_at(2, "thread_local") {
-            self.pos += 2;
+        if self.is("::") || self.is_at(1, "::") {
+            self.pos = self.mods.thread_local_at(&self.toks, self.pos, self.cur).unwrap_or(self.pos);
         }
         let outer = self.params.len();
         self.item_here();
@@ -1298,6 +1302,7 @@ impl Parser {
                 } else if self.eat("const") {
                     let name = self.ident();
                     self.params.push(name.clone());
+                    self.params.push(format!("const {}", name));
                     self.expect(":");
                     let const_ty = Some(self.ty());
                     let default = if self.eat("=") { Some(self.const_arg()) } else { None };
@@ -1781,7 +1786,13 @@ impl Parser {
                     self.about.push((about(&t, &of), b));
                 }
             } else {
-                out.push(self.ty());
+                let t = self.ty();
+                if self.eat("=") {
+                    // `Size<ArrayType<T> = Self>` says what a generic associated type is; the impl says it, too.
+                    self.ty();
+                } else {
+                    out.push(t);
+                }
             }
             self.eat(",");
         }
@@ -1933,7 +1944,7 @@ impl Parser {
             // `-> impl Shape`: one more type parameter, only that the function itself says what it is. See `Cx::reveal`.
             let first = bounds.iter().find(|b| !matches!(b, Ty::Con(n, _) if AUTO.contains(&n.as_str()) || n == "Clone" || n == "Copy"));
             // Of std's, those that a type has more than one of: which `into` it is depends on what was promised.
-            let several = |n: &str| ["Into", "TryInto", "AsRef", "AsMut", "Borrow", "BorrowMut", "PartialEq", "PartialOrd"].contains(&n);
+            let several = |n: &str| ["Into", "TryInto", "AsRef", "AsMut", "Borrow", "BorrowMut", "PartialEq", "PartialOrd", "IntoIterator"].contains(&n);
             let ours = matches!(first, Some(Ty::Con(n, _)) if several(n) || self.mods.traits.contains(n));
             if let (false, true, Some(list)) = (is_dyn, ours, self.impl_rets.as_mut()) {
                 let name = format!("impl#ret{}", list.len());
@@ -3181,21 +3192,27 @@ impl Parser {
             self.expect("::");
             let mut name = self.ident();
             let mut owner = owner;
-            while self.is("::") && self.kind_at(1) == T::Ident {
-                // `<T as Trait>::Item::new`
+            let mut gens = Vec::new();
+            while self.is("::") {
+                let of_type = self.at_lt(1);
+                if of_type {
+                    self.pos += 1;
+                    gens = self.generic_args();
+                    if !self.is("::") {
+                        break; // `<T as Trait>::method::<u8>`
+                    }
+                }
+                // `<T as Trait>::Item::new`, `<T as Trait>::Items::<u8>::new`
                 let tr = if of == "<>" { None } else { Some(Box::new(Ty::Con(of, owner_gens))) };
                 owner = Ty::Proj(Box::new(owner), name, tr);
+                if of_type {
+                    owner = with_args(owner, std::mem::take(&mut gens));
+                }
                 self.pos += 1;
                 name = self.ident();
                 of = "<>".to_string();
                 owner_gens = Vec::new();
             }
-            let gens = if self.is("::") && self.at_lt(1) {
-                self.pos += 1;
-                self.generic_args()
-            } else {
-                Vec::new()
-            };
             if let Some(op) = operator_of(&of, &name) {
                 return self.operator(line, op);
             }
@@ -3214,6 +3231,13 @@ impl Parser {
                     let segs = vec![n.clone(), name];
                     return self.mk(line, ExprKind::Path(Path { segs: segs.clone(), canon: segs, gens, owner_gens: args.clone(), owner: None }));
                 }
+            }
+            if ["downcast_mut", "is"].contains(&name.as_str()) && matches!(&owner, Ty::Con(n, _) if n == "dyn Any") && self.eat("(") {
+                // `<dyn Any>::downcast_mut::<T>(&mut x)`: x becomes the object right here.
+                let x = self.args(")").remove(0);
+                let to = if name == "is" { Ty::Ref(Box::new(owner)) } else { Ty::RefMut(Box::new(owner)) };
+                let object = self.mk(line, ExprKind::Cast(boxed(x), to));
+                return self.mk(line, ExprKind::Method(boxed(object), name, gens, Vec::new()));
             }
             let segs = vec![of, name];
             return self.mk(line, ExprKind::Path(Path { segs: segs.clone(), canon: segs, gens, owner_gens, owner: Some(owner) }));

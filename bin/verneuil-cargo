@@ -966,7 +966,7 @@ class Plan
       "CARGO_PKG_VERSION_PATCH" => v.nums[2], "CARGO_PKG_VERSION_PRE" => v.pre.join("."), "CARGO_PKG_AUTHORS" => (p["authors"] || []).join(":"),
       "CARGO_PKG_DESCRIPTION" => p["description"], "CARGO_PKG_HOMEPAGE" => p["homepage"], "CARGO_PKG_REPOSITORY" => p["repository"],
       "CARGO_PKG_LICENSE" => p["license"], "CARGO_PKG_RUST_VERSION" => p["rust-version"], "CARGO_PKG_LICENSE_FILE" => p["license-file"], "CARGO_PKG_README" => readme(p),
-      "CARGO_MANIFEST_DIR" => p.dir, "CARGO_MANIFEST_PATH" => File.join(p.dir, "Cargo.toml") }
+      "CARGO_MANIFEST_DIR" => p.dir, "CARGO_MANIFEST_PATH" => File.join(p.dir, "Cargo.toml"), **(p["links"] ? { "CARGO_MANIFEST_LINKS" => p["links"] } : {}) }
   end
 
   def readme(p)

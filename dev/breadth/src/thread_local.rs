@@ -5,10 +5,10 @@ use thread_local::ThreadLocal;
 fn main() {
     let tls = Arc::new(ThreadLocal::new());
     let mut threads = vec![];
-    for i in 0..5 {
+    for _ in 0..5 {
         let tls2 = tls.clone();
         threads.push(std::thread::spawn(move || {
-            let cell = tls2.get_or(|| Cell::new(i));
+            let cell = tls2.get_or(|| Cell::new(0));
             cell.set(cell.get() + 1);
         }));
     }

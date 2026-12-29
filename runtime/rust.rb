@@ -5350,7 +5350,7 @@ module Rust
   end
 
   # The Waker made from one.
-  class TableWaker
+  class TableWaker < Waker
     SILENT = [->(_) { RawWaker.new(nil, SILENT) }, ->(_) {}, ->(_) {}, ->(_) {}].freeze
     def self.noop = new(nil, SILENT)
 

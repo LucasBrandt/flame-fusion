@@ -546,6 +546,9 @@ impl Cx {
                 return Err(Stop::Unknown);
             }
             let l = self.layout_of(&t).map_err(|_| Stop::Unknown)?;
+            if self.made_up(&t).is_some() {
+                return Err(Stop::Unknown);
+            }
             return Ok(Val::Int(if name == "size_of" { l.size } else { l.align } as i128, "usize".to_string()));
         }
         if name == "assert_unchecked" {

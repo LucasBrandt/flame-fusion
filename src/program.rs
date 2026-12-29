@@ -208,7 +208,7 @@ impl Gen {
             let user = user && !(is_lib_line(f.line) && (f.body.is_none() || !f.rb.is_empty()));
             let id = self.cx.add_sig(f, "", "", &Vec::new(), &none, user, false);
             // Inside a class, `total()` would find a method or field called `total` first.
-            let name = free_ident(&f.name);
+            let name = if f.name == "crate::main" { "macro_main".to_string() } else { free_ident(&f.name) };
             self.cx.rnames[id] = if name != "main" && self.members.contains(&name) { format!("fn_{}", name) } else { name };
         }
         for t in &p.traits {
@@ -448,9 +448,11 @@ impl Gen {
         let foreign = trait_name == "PartialEq" || trait_name == "PartialOrd";
         // `impl<S: AsRef<str>, T: AsRef<str>> PartialEq<T> for Name<S>`: another Name is a T, too.
         let any = im.trait_ty.as_ref().is_some_and(|t| con_args(t).iter().any(|a| im.generics.iter().any(|g| g.name == con_name(a) && !within(&im.self_ty, &g.name))));
-        if foreign && !any && im.trait_ty.as_ref().map(|t| con_args(t).iter().any(|a| con_name(a) != "Self" && con_name(a) != con_name(&self.cx.sigs[id].self_ty))).unwrap_or(false) {
-            // `impl PartialEq<Other>`: `==` itself belongs to Self against Self.
-            let arg = label(&show(&self.cx.sigs[id].params[0]));
+        if foreign && !any && im.trait_ty.as_ref().map(|t| con_args(t).iter().any(|a| con_name(a) != "Self" && (con_name(a) != con_name(&self.cx.sigs[id].self_ty) || matches!(a, Ty::Ref(_) | Ty::RefMut(_)) != by_ref))).unwrap_or(false) {
+            // `impl PartialEq<Other>`, or `PartialEq<&Name> for Name`: `==` itself belongs to Self against Self.
+            let shown = show(&self.cx.sigs[id].params[0]);
+            let refs = if by_ref { "from_ref_" } else if shown.starts_with("&&") { "ref_" } else { "" };
+            let arg = format!("{}{}", refs, label(&shown));
             self.cx.rnames[id] = format!("{}_{}", f.name, arg);
             return;
         }

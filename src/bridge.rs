@@ -79,7 +79,7 @@ pub fn read_header(path: &str) -> Vec<Export> {
 // The main function of a macro crate.
 pub fn main_of(exports: &Vec<Export>) -> String {
     let list: Vec<String> = exports.iter().map(|e| format!("::proc_macro::Export::{:?}({})", e.kind, e.function)).collect();
-    format!("fn main() {{ ::proc_macro::serve(vec![{}]) }}", list.join(", "))
+    format!("fn serve_macros() {{ ::proc_macro::serve(vec![{}]) }}", list.join(", "))
 }
 
 struct Server {

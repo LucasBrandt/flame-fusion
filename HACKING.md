@@ -280,6 +280,11 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
   all are right and in `dev/programs`. Few of the causes had to do with one crate:
   impls chosen by the name of a method and not by its trait, projections left standing in a type, two mechanisms for
   dropping that did not know of each other.
+- `dev/breadth/check [names]` is the measure for crates nobody here had looked at: a program of ten to forty lines around the main
+  entry point of each of the 150 most downloaded libraries that neither `dev/crates` nor `dev/programs` covers. First score, on
+  29 December 2026: 89 right, 14 wrong, 47 rejected. `dev/breadth/scores` has the last one, with the first reason of each;
+  `dev/land` does not run it, so commit that file with what changed it. `--expect` asks cargo. Never change a program because of
+  what comes out here.
 - `dev/wild [names]` does it with programs by other people, from GitHub: `dev/wild.list` says which, at which commit, and by
   what rule they were chosen; none of their source is in this repository. First score, 29 December 2026: std only 14 of 14
   right; with crates 3 of 5, and 2 wrong (Ruby itself crashed, and `rand` was a thousand times too slow). It runs strangers'
@@ -416,6 +421,9 @@ Each with a program that shows it. Take one out when it is fixed.
 - Comparing an `Rc<T>` with its clone calls `eq` even if `T: Eq`; std sees that they are the same.
 - `Location::caller()` in a constant is `<unknown>`. A `#[track_caller]` function as a `dyn Fn` sees its own line there and not
   one of `core/src/ops/function.rs`.
+- The size of a future, and of a closure whose parts are not known, is made up (`Cx::layout_of`, `made_up`). Crates ask for it to
+  decide between keeping one in place and in a Box (tokio), and any answer does as long as it is always the same; so a dependency gets one,
+  while the program itself is refused. A crate that prints such a size, or hands it on to be printed, prints another than rustc's.
 - `TypeId` and `Any` see no difference between function and object types that differ only in lifetimes.
 - A closure that never returns, `|| panic!()`, returns `()` to `type_name` and not `!`. An alias that is called like a primitive
   type is ignored.

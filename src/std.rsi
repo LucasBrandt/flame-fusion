@@ -92,6 +92,7 @@ impl Any {
     #[rb("Rust.min($0, $1)")] fn min(self, o: Self) -> Self;
     #[rb("$0")] fn as_ref(&self) -> &Self;
     #[rb("$0")] fn as_mut(&mut self) -> &mut Self;
+    #[rb("$0")] fn into_future(self) -> Self;
     #[rb("$0")] fn get_mut(self) -> Self;
     #[rb("($0 > %1)")] fn gt(&self, o: &Self) -> bool;
     #[rb("($0 < %1)")] fn lt(&self, o: &Self) -> bool;
@@ -2074,6 +2075,7 @@ impl Layout {
 impl atomic {
     #[rb("Rust::Ordering.fence($1)")] fn fence(o: Ordering);
     #[rb("Rust::Ordering.fence($1, 4907)")] fn compiler_fence(o: Ordering);
+    #[rb("nil")] fn spin_loop_hint();
 }
 
 impl hint {

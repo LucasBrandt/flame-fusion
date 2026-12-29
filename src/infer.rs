@@ -231,6 +231,7 @@ pub struct Cx {
     looped: Vec<(Ty, usize)>, // what a `for` goes over before its type is known, and the line
     froms: Vec<(usize, Vec<usize>, Ty)>, // see `number_froms`: the path, the impls, the number
     turned: Vec<(usize, Vec<usize>, Ty)>, // calls of `into` that several impls of the program could be: the call, the impls, what it gives
+    casts: Vec<(Ty, Ty)>, // what `p as *const _` leads from and to
     tries: Vec<(Ty, Ty)>, // for every `?`, the error it meets and the one it returns
     pending: Vec<Pending>,
     pub given: HashMap<String, Vec<Ty>>, // the current function's bounds: see select.rs
@@ -246,6 +247,8 @@ pub struct Cx {
     pub const_res: HashMap<usize, (ConstAt, Ty)>,
     pub const_list: HashMap<String, Vec<ConstAt>>,
     pub layouts: RefCell<HashMap<String, Layout>>,
+    pub guessed: RefCell<HashSet<String>>, // those of them that have a closure or a future inside: see `layout_of`
+    pub guessing: Cell<bool>,
     proving: RefCell<Vec<String>>, // the questions `fits` is in the middle of
     proved: RefCell<HashMap<String, bool>>,
     scope: Vec<Generic>, // bounds in force while signatures are read
@@ -1680,6 +1683,7 @@ impl Cx {
                 },
                 _ => None,
             },
+            "IntoFuture" => Some(t.clone()),
             "Item" | "IntoIter" => {
                 let item = self.item_of(&t)?;
                 Some(if name == "Item" { item } else { con1("Iter", item) })
@@ -1753,6 +1757,14 @@ impl Cx {
                         let mut map = HashMap::new();
                         if i.user && self.matches(&i.self_ty, &t, &mut map) {
                             let target = i.assoc.iter().find(|a| a.name == "Target")?;
+                            if let Ty::Con(_, params) = &i.self_ty {
+                                // What is a type parameter out here is one behind the pointer as well.
+                                for (p, a) in params.iter().zip(args) {
+                                    if let (Ty::Param(name), Ty::Tag(_, _)) = (p, self.stem(a)) {
+                                        map.insert(name.clone(), self.tagged(a));
+                                    }
+                                }
+                            }
                             return Some(subst(&target.ty, &map));
                         }
                     }
@@ -2371,6 +2383,12 @@ impl Cx {
     fn solve(&mut self, p: Pending) {
         match &p {
             Pending::Collect(target, item) => {
+                if let Ty::Con(n, x) = self.raw(target) {
+                    // Of all the things in a Box, only a `Box<[T]>` is made of items that are no text.
+                    if n == "Box" && !self.known(&x[0]) && self.known(item) && !["char", "str", "String", "Cow"].contains(&con_name(&strip(&self.shallow(item))).as_str()) {
+                        self.unify(&x[0], &slice_of(item.clone()));
+                    }
+                }
                 // An impl of the program's own is found by the items.
                 // If there is only one, it says what the items are: they may be collected, too.
                 if self.known(target) {
@@ -2500,7 +2518,7 @@ impl Cx {
                 if self.known(from) && self.known(to) {
                     let whole = self.resolved(to);
                     let from = &self.resolved(from);
-                    if self.is_user(&con_name(&whole)) && (has_var(&whole) || matches!(from, Ty::Var(_))) && !is_borrow(&whole) {
+                    if self.is_user(&con_name(&whole)) && (has_var(&whole) || matches!(from, Ty::Var(_)) || has_var(from)) && !is_borrow(&whole) {
                         // `0u32.into()` as a `Node<_>`, or a `0` that is any kind of number: what there is
                         // a `From` for says which.
                         if self.settled_by(from, &con1("Into", whole)) {
@@ -4338,6 +4356,7 @@ impl Cx {
         std::mem::swap(&mut self.kinds, &mut other.kinds);
         std::mem::swap(&mut self.pending, &mut other.pending);
         std::mem::swap(&mut self.tries, &mut other.tries);
+        std::mem::swap(&mut self.casts, &mut other.casts);
         std::mem::swap(&mut self.froms, &mut other.froms);
         std::mem::swap(&mut self.turned, &mut other.turned);
         std::mem::swap(&mut self.want, &mut other.want);
@@ -4375,6 +4394,7 @@ impl Cx {
         self.kinds = Vec::new();
         self.pending = Vec::new();
         self.tries = Vec::new();
+        self.casts = Vec::new();
         self.looped = Vec::new();
         self.froms = Vec::new();
         self.turned = Vec::new();
@@ -4938,6 +4958,14 @@ impl Cx {
             }
         }
         self.solve_pending();
+        if !self.casts.is_empty() {
+            for (from, to) in std::mem::take(&mut self.casts) {
+                if let Ty::Var(_) = self.raw(&to) {
+                    self.unify(&from, &to);
+                }
+            }
+            self.solve_pending();
+        }
         // Numbers that nobody asked anything of are an i32 or f64, and that can settle more.
         let numbers: Vec<Ty> = self.pending.iter().filter_map(|p| match p {
             Pending::Assoc(of, _, _, _) if matches!(self.shallow(of), Ty::Var(v) if self.kinds[v] != 'a') => Some(of.clone()),
@@ -5493,7 +5521,7 @@ impl Cx {
     // `&Arc<Mutex<X>>` where a `&Mutex<T>` is wanted: what it derefs to says what T is.
     fn led_to(&self, want: &Ty, have: &Ty) -> Option<Ty> {
         let (Ty::Ref(w) | Ty::RefMut(w), Ty::Ref(h) | Ty::RefMut(h)) = (self.bare(want), self.bare(have)) else { return None };
-        if !matches!(self.bare(w), Ty::Con(_, args) if !args.is_empty()) {
+        if !matches!(self.bare(w), Ty::Con(name, args) if !args.is_empty() || self.is_user(name)) {
             return None;
         }
         let (w, mut h) = (self.shallow(w), self.shallow(h));
@@ -5735,8 +5763,12 @@ impl Cx {
                     Ty::Con(n, _) if n.starts_with("dyn ") || n == "Rc" || n == "fnptr" || is_own(&t) => self.check(inner, &t),
                     Ty::Con(n, to) if n == "*ptr" => {
                         let from = self.infer(inner);
+                        let mut same = false;
                         let from = match self.raw(&from) {
-                            Ty::Ref(x) | Ty::RefMut(x) => self.raw(&x),
+                            Ty::Ref(x) | Ty::RefMut(x) => {
+                                same = true; // nothing but itself, without a second `as`
+                                self.raw(&x)
+                            }
                             Ty::Con(n, x) if n == "*ptr" => self.raw(&x[0]),
                             other => {
                                 self.unify(&other, &con("usize"));
@@ -5744,6 +5776,8 @@ impl Cx {
                             }
                         };
                         match (&from, self.raw(&to[0])) {
+                            // `a = &*(p as *const _ as *const _)`: other uses say what `_` is, or it is the same as before.
+                            (_, Ty::Var(_)) if !same => self.casts.push((from, to[0].clone())),
                             (_, Ty::Var(_)) | (Ty::Var(_), _) => self.unify(&from, &to[0]),
                             _ => {}
                         }
@@ -6000,7 +6034,7 @@ impl Cx {
         let lent = is_borrow(&y);
         loop {
             // A type with itself is what `==` is for.
-            let other_type = is_borrow(&x) || self.is_user(&con_name(&x)) && con_name(&x) != con_name(&y);
+            let other_type = is_borrow(&x) || self.is_user(&con_name(&x)) && (con_name(&x) != con_name(&y) || is_borrow(&y));
             if other_type && self.known(&x) && self.known(&y) {
                 let ids = self.operator(&x, name);
                 let exact = ids.into_iter().find(|i| is_borrow(&self.sigs[*i].self_ty) == is_borrow(&x) && self.matches(&self.sigs[*i].params[0], &ref_to(y.clone()), &mut HashMap::new()));
@@ -6044,7 +6078,10 @@ impl Cx {
             Ty::Tag(_, x) if is_borrow(&x) => self.unborrowed_tagged(&x),
             Ty::Ref(x) | Ty::RefMut(x) => self.unborrowed_tagged(&x),
             t if is_own(&t) => t,
-            other => strip(&other),
+            other => match strip(&other) {
+                Ty::Var(v) if self.bind[v].is_some() => self.unborrowed_tagged(&Ty::Var(v)), // `Pin<_>`, and `_` is a `&mut T`
+                inner => inner,
+            },
         }
     }
 
@@ -6952,6 +6989,7 @@ impl Cx {
                     if let (Some(a), true) = (args.first(), s.self_kind != SelfKind::Static) {
                         let mut t = self.unborrowed(a);
                         let mut better = self.lookup(&t, &last);
+                        better.retain(|i| !self.sigs[*i].user || self.sigs[*i].trait_name == named);
                         if (better.is_empty() || self.sigs[better[0]].in_trait) && s.self_kind == SelfKind::Value {
                             // `Deserializer::deserialize_any(d, v)`, implemented for `&mut D`.
                             let whole = self.own(a);
@@ -7275,9 +7313,23 @@ impl Cx {
                 other => other,
             };
         }
+        if p.owner.is_some() && matches!(self.shallow(&recv), Ty::Var(_)) {
+            // `<A as AsMut<[u8]>>::as_mut(&mut x)`: x is an A, wherever A has this method from.
+            let owner = self.owner_ty(p);
+            if self.known(&owner) {
+                self.unify(&recv, &owner);
+            }
+        }
         // `TryInto::try_into(x)` says whose method it is, and `Vec::concat(&x)` of what.
         let named = con_name(&i.callee.self_ty);
         let is_type = is_int(&named) || is_float(&named) || self.structs.contains_key(&named) || self.enums.contains_key(&named);
+        if is_type && sig.self_kind != SelfKind::Value && self.is_user(&named) && !is_con(&self.shallow(&recv), &named) {
+            // `Slice::len(&list)`, where a list only derefs to a Slice.
+            // (The steps from there to here are up to the code generator, which has both types.)
+            if let Some(Ty::Ref(led)) = self.led_to(&ref_to(i.callee.self_ty.clone()), &ref_to(recv.clone())) {
+                self.unify(&i.callee.self_ty, &led);
+            }
+        }
         let by_trait = p.canon.len() > 1 && named == p.canon[p.canon.len() - 2] && !sig.user && !is_type && !is_con(&strip(&self.shallow(&recv)), &named);
         if !by_trait {
             self.unify(&i.callee.self_ty, &recv);
