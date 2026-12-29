@@ -1,0 +1,36 @@
+0.0001 9.99e-5 0.0001  -0.0001
+panicked: base of integer logarithm must be at least 2
+panicked: base of integer logarithm must be at least 2
+panicked: argument of integer logarithm must be positive
+inf inf 0.0 0.0 inf inf inf inf -inf -inf -0.0 -0.0 0.0 0.0 inf inf 
+Err(ParseIntError { kind: PosOverflow }) Err(ParseIntError { kind: PosOverflow }) Err(ParseIntError { kind: PosOverflow })
+Err(ParseIntError { kind: InvalidDigit }) Err(ParseIntError { kind: PosOverflow }) Err(ParseIntError { kind: PosOverflow })
+Err(ParseIntError { kind: NegOverflow }) Err(ParseIntError { kind: InvalidDigit }) Err(ParseIntError { kind: NegOverflow })
+Err(ParseIntError { kind: InvalidDigit }) Err(ParseIntError { kind: InvalidDigit }) Err(ParseIntError { kind: InvalidDigit })
+Err(ParseIntError { kind: InvalidDigit }) Err(ParseIntError { kind: InvalidDigit }) Err(ParseIntError { kind: InvalidDigit })
+Err(ParseIntError { kind: InvalidDigit }) Err(ParseIntError { kind: PosOverflow }) Err(ParseIntError { kind: PosOverflow })
+Ok(-1) Err(ParseIntError { kind: InvalidDigit }) Ok(-1)
+Err(ParseIntError { kind: InvalidDigit }) Err(ParseIntError { kind: InvalidDigit }) Err(ParseIntError { kind: InvalidDigit })
+Err(ParseIntError { kind: InvalidDigit }) Err(ParseIntError { kind: InvalidDigit }) Err(ParseIntError { kind: InvalidDigit })
+panicked: from_ascii_bytes_radix: radix must lie in the range `[2, 36]` - found 99
+panicked: slice index starts at 4 but ends at 2
+panicked: slice index starts at 4 but ends at 3
+panicked: range end index 5 out of range for slice of length 5
+panicked: slice index starts at 4 but ends at 2
+panicked: slice index starts at 4 but ends at 2
+panicked: end byte index 3 is out of bounds for string of length 3
+panicked: end byte index 7 is out of bounds for string of length 3
+panicked: end byte index 7 is out of bounds for string of length 3
+NaN!
+Some(OccupiedEntry { key: 1, value: 'a' }) Some(OccupiedEntry { key: 1, value: 2 })
+Entry(OccupiedEntry { key: 1, value: 'a' })
+Entry(VacantEntry(3))
+OccupiedEntry { key: 3, value: 'c' }
+Entry(OccupiedEntry { key: 1, value: 'a', .. })
+OccupiedEntry { key: 1, value: 'a', .. }
+VacantEntry(2)
+Mutex { data: "<locked>", poisoned: false, .. } Err("WouldBlock")
+Mutex { data: 5, poisoned: false, .. } Ok(5)
+["e", "b", "new", "a"]
+2 (2, Some(2))
+(0, Some(2))

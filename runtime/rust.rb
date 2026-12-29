@@ -5880,7 +5880,7 @@ module Rust
     def display(x)
       case x
       when ::String, ::Integer, true, false then +x.to_s
-      when Float then float(x, false)
+      when Float then +float(x, false)
       else
         f = Formatter.new
         f.display(x)

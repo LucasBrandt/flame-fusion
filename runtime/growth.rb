@@ -100,10 +100,8 @@ module Rust
     def drain(range)
       lo, hi = bounds(range)
       caps
-      if hi > lo
-        back = size - hi
-        lo == 0 && back == 0 ? @heads = ZERO : (turn(hi - lo) if back > 0 && lo <= back)
-      end
+      back = size - hi
+      lo == 0 && back == 0 ? @heads = ZERO : (turn(hi - lo) if lo < back)
       super
     end
 

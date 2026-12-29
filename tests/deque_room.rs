@@ -1,0 +1,12 @@
+// How much room a Vec and a VecDeque have, and where the VecDeque's ring is cut, after all sorts of things.
+use std::collections::*;
+fn rng(s: &mut u64) -> usize { *s = s.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407); (*s >> 33) as usize }
+fn run<T: Copy + std::fmt::Debug + PartialEq + PartialOrd>(name: &str, mk: fn(usize) -> T, seed: u64) {
+    let mut s = seed; let mut v: Vec<T> = Vec::new(); let mut d: VecDeque<T> = VecDeque::new();
+    for step in 0..400 { let n = rng(&mut s) % 9; let x = mk(rng(&mut s)); let op = rng(&mut s) % 22; let at = rng(&mut s) % (v.len() + 1); let bt = rng(&mut s) % (d.len() + 1);
+        match op { 0..=2 => v.push(x), 3 => v.insert(at, x), 4 => { if at < v.len() { v.remove(at); } } 5 => v.extend(std::iter::repeat_n(x, n)), 6 => v.extend((0..n).filter(|q| q % 2 == 0).map(mk)), 7 => { v.reserve(n); } 8 => v.reserve_exact(n), 9 => if n == 1 { v.shrink_to_fit() } else if n == 2 { v.shrink_to(5) }, 10 => { v.truncate(at); } 11 => { v.drain(at..); } 12 => { let t = v.split_off(at); print!("so{} ", t.capacity()); if n > 4 { v = t; } } 13 => v = v.clone(), 14 => v.resize(at + n, x), 15 => { v.splice(at..(at + 1).min(v.len()), std::iter::repeat_n(x, n)); } 16 => { let mut o = vec![x; n]; v.append(&mut o); print!("a{} ", o.capacity()); } 17 => v.extend_from_slice(&vec![x; n]), 18 => { v.dedup(); v.retain(|q| *q != x); } 19 => { v = v.iter().copied().collect(); } 20 => { v = v.into_iter().filter(|q| *q != x).collect(); } _ => { v = v.into_iter().map(|q| q).chain([x]).collect(); } }
+        match (op * 7 + n) % 24 { 0..=3 => d.push_back(x), 4..=6 => d.push_front(x), 7 => { d.pop_front(); } 8 => { d.pop_back(); } 9 => d.insert(bt, x), 10 => { d.remove(bt); } 11 => d.extend(std::iter::repeat_n(x, n)), 12 => d.rotate_left(bt), 13 => d.rotate_right(bt), 14 => { d.drain(..bt); } 15 => { d.drain(bt..); } 16 => { d.drain(bt / 2..bt); } 17 => { let t = d.split_off(bt); print!("ds{} ", t.capacity()); if n > 4 { d = t; } } 18 => { d.make_contiguous(); } 19 => d.reserve(n * 3), 20 => if n < 4 { d.shrink_to_fit() } else { d.shrink_to(6) }, 21 => d.truncate(bt), 22 => d = d.clone(), _ => { let mut o: VecDeque<T> = vec![x; n].into(); d.append(&mut o); } }
+        println!("{name} {step} {op} v{}/{} d{}/{} {}", v.len(), v.capacity(), d.len(), d.capacity(), d.as_slices().0.len()); if v.len() > 60 { v.clear(); } if d.len() > 60 { d.clear(); }
+    }
+}
+fn main() { for seed in 1..5 { run("i32", |x| x as i32 % 5, seed); } }
