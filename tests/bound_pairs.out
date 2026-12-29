@@ -1,0 +1,134 @@
+(Unbounded, Unbounded)
+  index [0, 1, 2, 3, 4, 5]
+  index_mut [5, 4, 3, 2, 1, 0]
+  get Some([0, 1, 2, 3, 4, 5])
+  get_mut [9, 9, 9, 9, 9, 9]
+  drain [0, 1, 2, 3, 4, 5] []
+  splice [7, 8]
+  str "abcdef"
+  str get Some("abcdef")
+  replace_range XYZ
+  string drain abcdef 
+(Included(2), Excluded(4))
+  index [2, 3]
+  index_mut [0, 1, 3, 2, 4, 5]
+  get Some([2, 3])
+  get_mut [0, 1, 9, 9, 4, 5]
+  drain [2, 3] [0, 1, 4, 5]
+  splice [0, 1, 7, 8, 4, 5]
+  str "cd"
+  str get Some("cd")
+  replace_range abXYZef
+  string drain cd abef
+(Excluded(1), Included(4))
+  index [2, 3, 4]
+  index_mut [0, 1, 4, 3, 2, 5]
+  get Some([2, 3, 4])
+  get_mut [0, 1, 9, 9, 9, 5]
+  drain [2, 3, 4] [0, 1, 5]
+  splice [0, 1, 7, 8, 5]
+  str "cde"
+  str get Some("cde")
+  replace_range abXYZf
+  string drain cde abf
+(Included(6), Unbounded)
+  index []
+  index_mut [0, 1, 2, 3, 4, 5]
+  get Some([])
+  get_mut [0, 1, 2, 3, 4, 5]
+  drain [] [0, 1, 2, 3, 4, 5]
+  splice [0, 1, 2, 3, 4, 5, 7, 8]
+  str ""
+  str get Some("")
+  replace_range abcdefXYZ
+  string drain  abcdef
+(Excluded(5), Excluded(6))
+  index []
+  index_mut [0, 1, 2, 3, 4, 5]
+  get Some([])
+  get_mut [0, 1, 2, 3, 4, 5]
+  drain [] [0, 1, 2, 3, 4, 5]
+  splice [0, 1, 2, 3, 4, 5, 7, 8]
+  str ""
+  str get Some("")
+  replace_range abcdefXYZ
+  string drain  abcdef
+(Included(6), Included(5))
+  index []
+  index_mut [0, 1, 2, 3, 4, 5]
+  get Some([])
+  get_mut [0, 1, 2, 3, 4, 5]
+  drain [] [0, 1, 2, 3, 4, 5]
+  splice [0, 1, 2, 3, 4, 5, 7, 8]
+  str ""
+  str get Some("")
+  replace_range abcdefXYZ
+  string drain  abcdef
+(Excluded(6), Unbounded)
+  index panic: range end index 6 out of range for slice of length 6
+  index_mut panic: range end index 6 out of range for slice of length 6
+  get None
+  get_mut [0, 1, 2, 3, 4, 5]
+  drain panic: range end index 6 out of range for slice of length 6
+  splice panic: range end index 6 out of range for slice of length 6
+  str panic: range end index 6 out of range for slice of length 6
+  str get None
+  replace_range panic: range end index 6 out of range for slice of length 6
+  string drain panic: range end index 6 out of range for slice of length 6
+(Unbounded, Included(6))
+  index panic: range end index 6 out of range for slice of length 6
+  index_mut panic: range end index 6 out of range for slice of length 6
+  get None
+  get_mut [0, 1, 2, 3, 4, 5]
+  drain panic: range end index 6 out of range for slice of length 6
+  splice panic: range end index 6 out of range for slice of length 6
+  str panic: range end index 6 out of range for slice of length 6
+  str get None
+  replace_range panic: range end index 6 out of range for slice of length 6
+  string drain panic: range end index 6 out of range for slice of length 6
+(Included(4), Excluded(2))
+  index panic: slice index starts at 4 but ends at 2
+  index_mut panic: slice index starts at 4 but ends at 2
+  get None
+  get_mut [0, 1, 2, 3, 4, 5]
+  drain panic: slice index starts at 4 but ends at 2
+  splice panic: slice index starts at 4 but ends at 2
+  str panic: slice index starts at 4 but ends at 2
+  str get None
+  replace_range panic: slice index starts at 4 but ends at 2
+  string drain panic: slice index starts at 4 but ends at 2
+(Excluded(3), Excluded(3))
+  index panic: range end index 3 out of range for slice of length 6
+  index_mut panic: range end index 3 out of range for slice of length 6
+  get None
+  get_mut [0, 1, 2, 3, 4, 5]
+  drain panic: range end index 3 out of range for slice of length 6
+  splice panic: range end index 3 out of range for slice of length 6
+  str panic: range end index 3 out of range for slice of length 6
+  str get None
+  replace_range panic: range end index 3 out of range for slice of length 6
+  string drain panic: range end index 3 out of range for slice of length 6
+(Excluded(18446744073709551615), Unbounded)
+  index panic: range start index 18446744073709551615 out of range for slice of length 6
+  index_mut panic: range start index 18446744073709551615 out of range for slice of length 6
+  get None
+  get_mut [0, 1, 2, 3, 4, 5]
+  drain panic: range start index 18446744073709551615 out of range for slice of length 6
+  splice panic: range start index 18446744073709551615 out of range for slice of length 6
+  str panic: range start index 18446744073709551615 out of range for slice of length 6
+  str get None
+  replace_range panic: range start index 18446744073709551615 out of range for slice of length 6
+  string drain panic: range start index 18446744073709551615 out of range for slice of length 6
+(Unbounded, Included(18446744073709551615))
+  index panic: range end index 18446744073709551615 out of range for slice of length 6
+  index_mut panic: range end index 18446744073709551615 out of range for slice of length 6
+  get None
+  get_mut [0, 1, 2, 3, 4, 5]
+  drain panic: range end index 18446744073709551615 out of range for slice of length 6
+  splice panic: range end index 18446744073709551615 out of range for slice of length 6
+  str panic: range end index 18446744073709551615 out of range for slice of length 6
+  str get None
+  replace_range panic: range end index 18446744073709551615 out of range for slice of length 6
+  string drain panic: range end index 18446744073709551615 out of range for slice of length 6
+panic: start of range should be a character boundary
+panic: start byte index 2 is not a char boundary; it is inside '世' (bytes 1..4 of string)

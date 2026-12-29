@@ -59,6 +59,7 @@ pub struct Gen {
     sinks: bool,   // the program has its own fmt::Write
     pub instances: Vec<Instance>,
     pub by_key: HashMap<String, usize>,
+    pub on_cells: Vec<(usize, String, String)>, // methods for `&i32` as a place: which, the class of a bare number, its type
     pub queue: Vec<usize>,
     pub type_uses: Vec<TypeUse>,
     pub vtables: Vec<VTable>,
@@ -792,7 +793,7 @@ impl Gen {
             is_async: false,
             is_const: false,
             needs_sized: false,
-            self_ty: None,
+            self_ty: None, self_pinned: false,
             line: 0,
             foreign: false,
             scope: Within::default(),
@@ -847,7 +848,7 @@ impl Gen {
                 "Receiver" => true,
                 "Formatter" | "Scope" => false,
                 "JoinHandle" => self.any_drop, // what the thread returns, or panics with
-                "Waker" | "RawWaker" => self.any_drop,
+                "Waker" => self.any_drop,
                 "Future" => self.any_drop,
                 // Unless the checker saw that it only borrows: see Cx::borrows_only.
                 "Iter" => self.any_drop && !(args.len() > 1 && is_con(&args[1], "borrowed")),
@@ -2390,6 +2391,12 @@ impl Gen {
                 self.scopes[scope].drops.truncate(before);
                 name
             }
+            // `|&x|` only wants the number, and the library may well hand over just that instead of its cell.
+            PatKind::Ref(inner) if matches!((&inner.kind, self.cx.full(&self.cx.types[p.id])), (PatKind::Bind(_, _, _, None), Ty::Ref(_))) && !self.needs_ref(inner) => {
+                let name = self.param(inner, lines);
+                lines.push(format!("{} = Rust.deref({})", name, name));
+                name
+            }
             PatKind::Tuple(items) if self.param_simple(p) => {
                 let mut parts = Vec::new();
                 let scope = self.scopes.len() - 1;
@@ -3655,6 +3662,9 @@ impl Gen {
         if ordered {
             return format!("Rust.ordered?({}, :{}, {})", x, op, y);
         }
+        if (op == "==" || op == "!=") && self.asks_for_same(&t) && con_name(&strip(&self.ty(b))) == "Rc" {
+            return format!("{}{}.same_or_equal?({})", if op == "!=" { "!" } else { "" }, atom(&x), y);
+        }
         if op == "==" || op == "!=" {
             if let Some(eq) = self.items_eq(&t, &self.ty(b)) {
                 return format!("{}Rust.same_items?({}, {}, {})", if op == "!=" { "!" } else { "" }, x, y, eq);
@@ -3694,6 +3704,21 @@ impl Gen {
             return format!("Rust.plus({}, {})", x, y);
         }
         self.arith(op, &x, &y, &t)
+    }
+
+    // An Rc of something Eq is equal to itself, and nobody asks what is in it. That shows if the program compares
+    // that itself, or if there is a way around to it again.
+    fn asks_for_same(&self, t: &Ty) -> bool {
+        fn own(cx: &Cx, t: &Ty) -> bool {
+            matches!(t, Ty::Con(n, args) if cx.is_user(n) || args.iter().any(|a| own(cx, &cx.full(a))))
+        }
+        match strip(t) {
+            Ty::Con(n, args) if n == "Rc" && args.len() == 1 => {
+                let inside = self.cx.full(&args[0]);
+                own(&self.cx, &inside) && self.cx.implements(&inside, "Eq")
+            }
+            _ => false,
+        }
     }
 
     // `text + &cow`: whatever comes after the plus in string addition turns into a &str.
@@ -4030,6 +4055,10 @@ impl Gen {
     fn owned_list(&self, s: &str, from: &Ty, to: &Ty) -> Option<String> {
         let list = strip(&peel(from));
         let borrows = matches!(peel(to), Ty::Ref(_) | Ty::RefMut(_)) || con_name(to) == "Cow";
+        if con_name(&list) == "str" && matches!(peel(from), Ty::Ref(_) | Ty::RefMut(_)) && !borrows && ["Rc", "str", "dyn Error"].contains(&con_name(to).as_str()) {
+            // The String it is a piece of may change, and so may the copy, which a literal of Ruby's does not.
+            return Some(if s.starts_with('"') { format!("+{}", s) } else { format!("{}.dup", atom(s)) });
+        }
         if !matches!(peel(from), Ty::Ref(_) | Ty::RefMut(_)) || borrows || !["Vec", "Array"].contains(&con_name(&list).as_str()) {
             return None;
         }
@@ -5028,7 +5057,7 @@ impl Gen {
                 if !modest {
                     n = format!("Rust.fits({}, {})", n, self.bytes_of(&t).0);
                 }
-                if t == unit() && !is_digits(&n) {
+                if t == unit() && (!is_digits(&n) || n.len() > 7) {
                     return in_turn(&first, format!("Rust.units({})", n));
                 }
                 let object = match &t {
@@ -6099,7 +6128,11 @@ impl Gen {
         }
         let n = p.segs.len();
         if n > 1 && p.segs[n - 2] == "Box" && ["new", "pin", "from"].contains(&p.segs[n - 1].as_str()) {
-            return "->(x) { x }".to_string();
+            let copy = match self.own_ty(e) {
+                Ty::Fn(ps, r) if ps.len() == 1 && p.segs[n - 1] == "from" => self.owned_list("x", &ps[0], &strip(&r)),
+                _ => None,
+            };
+            return format!("->(x) {{ {} }}", copy.unwrap_or("x".to_string()));
         }
         if p.segs.len() == 1 {
             if p.segs[0] == "self" {
@@ -6150,9 +6183,19 @@ impl Gen {
                 if !(sig.user && self.uses_me(&c)) && matches!(&from, Ty::Ref(x) if self.is_placed(x)) {
                     recv = format!("Rust.deref({})", recv); // a reference that knows its place
                 }
-                self.call_path(&c, &recv, &from, &args, &ret, e.line)
+                if sig.name == "into" && !sig.user {
+                    // Nobody has a str or a slice by itself.
+                    let from = if con_name(&from) == "str" || is_slice(&from) { ref_to(from) } else { from };
+                    self.convert(&recv, &from, &ret, e.line)
+                } else {
+                    self.call_path(&c, &recv, &from, &args, &ret, e.line)
+                }
             } else {
-                self.static_call(&c, &names, &ret, e.line)
+                let mut args = names.clone();
+                if let (true, Ty::Fn(ps, _)) = (sig.name == "from" && !sig.user && names.len() == 1, self.own_ty(e)) {
+                    args[0] = self.owned_list(&names[0], &ps[0], &ret).unwrap_or(args[0].clone());
+                }
+                self.static_call(&c, &args, &ret, e.line)
             };
             let body = self.sites.finish(body);
             return self.fn_item(&c, format!("->({}) {{ {} }}", names.join(", "), body));
@@ -6836,6 +6879,11 @@ impl Gen {
         if tossed {
             head.push_str(&format!(", {}", self.drop_parts(&keyed).unwrap_or("true".to_string())));
         }
+        if by != "nil" && self.is_placed(&item) {
+            // While it sorts, items are wherever std puts them, but no two are in the same place.
+            let ty = self.type_ref(&item);
+            head.push_str(&format!(", place: ->(x) {{ Rust::Ptr.temp({}, x).cell }}", ty));
+        }
         if by != "nil" {
             let (inside, text) = self.block_arg(&args[args.len() - 1], false);
             if inside && text.contains("Rust.owning(") {
@@ -7097,7 +7145,7 @@ impl Gen {
                         return format!("{}.bytes", atom(&self.rv(&args[0])));
                     }
                     let v = self.val(&args[0]);
-                    let copy = if p.segs[n - 1] == "from" { self.owned_list(&v, &self.own_ty(&args[0]), &out) } else { None };
+                    let copy = if p.segs[n - 1] == "from" { self.owned_list(&v, &self.own_ty(&args[0]), &strip(&out)) } else { None };
                     return copy.unwrap_or(v);
                 }
                 if self.cx.res.contains_key(&e.id) {
@@ -7258,7 +7306,7 @@ impl Gen {
             }
             _ => {
                 let s = self.rv(e);
-                if is_range(&self.ty(e)) { s } else { format!("Rust.span_of({})", s) }
+                if is_range(&self.ty(e)) || is_bounds(&self.ty(e)) { s } else { format!("Rust.span_of({})", s) }
             }
         }
     }

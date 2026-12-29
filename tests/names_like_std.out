@@ -1,0 +1,9 @@
+Some(5) None
+true false
+Ok(7) Err("provided string was not `true` or `false`")
+Some('a') mine
+"" -1
+Some('7') -2
+1 2
+true -3
+"" 0 -4

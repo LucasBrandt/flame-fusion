@@ -1,0 +1,34 @@
+
+thread 'main' panicked at tests/columns.rs:27:36:
+explicit panic
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/columns.rs:28:34:
+explicit panic
+
+thread 'main' panicked at tests/columns.rs:29:36:
+explicit panic
+
+thread 'main' panicked at tests/columns.rs:30:34:
+explicit panic
+
+thread 'main' panicked at tests/columns.rs:31:40:
+explicit panic
+
+thread 'main' panicked at tests/columns.rs:32:34:
+explicit panic
+
+thread 'main' panicked at tests/columns.rs:33:32:
+explicit panic
+
+thread 'main' panicked at tests/columns.rs:36:25:
+called `Option::unwrap()` on a `None` value
+
+thread 'main' panicked at tests/columns.rs:14:5:
+argument of integer square root cannot be negative
+
+thread 'main' panicked at tests/columns.rs:41:39:
+iterator is infinite
+
+thread 'main' panicked at std:alloc/src/vec/extract_if.rs:43:36:
+range start index 5 out of range for slice of length 1

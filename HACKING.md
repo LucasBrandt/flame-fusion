@@ -193,9 +193,13 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
   every corner of the language, and none of it written with us in mind. `dev/ui.failing` lists what fails.
   These lists only shrink: what counts is the one on main where the branch left it, and `-u` names a test that
   works there instead of adding it. If rustc's tests are not on this machine, `dev/land` says that it ran without.
-- `dev/std [name parts]` does it with the tests that std's own authors wrote for core, alloc and std: each test
-  becomes a small program, with whatever of its file it needs, if rustc's stable compiler takes that. Little
-  finds wrong answers in the library as fast. `dev/std.failing` is its list.
+- `dev/libtests [name parts]` does it with the library's own tests, coretests, alloctests and `std/tests`, one
+  `#[test]` at a time, macros that make tests included: whether it passes and what it prints has to be what rustc's
+  build does. Little finds wrong answers in the library as fast. `dev/libtests.failing` is its list. Of 4961 tests
+  stable Rust builds 3260: `dev/prune.rb` takes the rest out, item by item, and `dev/libtests -k core` says
+  what and why. (`STAND_INS` there replaces unstable helpers that are only the way to a test.) Dozens of tests make one
+  program, `target/libtests/core/part0.rb`, which takes `cargo test`'s arguments: `--exact name --nocapture`.
+- A build plan may name tests, `only path::of::test`, a line for each; all others are not even parsed.
 - `dev/called [programs]` runs programs with the whole runtime and checks that every method that was
   called, by Ruby itself included, is still there in the runtime they normally get.
 - `dev/programs/check [-r] [names]` runs programs that use serde, clap, regex and others from crates.io, and

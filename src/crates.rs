@@ -29,6 +29,7 @@ pub struct Crate {
     pub proc_macro: bool,
     pub hosts: bool, // it can reach procedural macros, directly or through another crate
     pub test: bool,
+    pub only: HashSet<String>, // of the tests, if that is not all of them
     pub blocked: String,
     pub root: usize, // its module
     pub loaded: bool,
@@ -82,6 +83,9 @@ pub fn read_plan(text: &str) -> Vec<Crate> {
             }
             "proc-macro" => c.proc_macro = true,
             "blocked" => c.blocked = rest.replace("\\n", "\n"),
+            "only" => {
+                c.only.insert(rest.to_string());
+            }
             "test" => {
                 c.test = true;
                 c.cfgs.insert("test".to_string());

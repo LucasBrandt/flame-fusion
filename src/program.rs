@@ -17,7 +17,7 @@ use crate::codegen::{Gen, Kind};
 use crate::infer::*;
 use crate::library::is_lib_line;
 use crate::names::*;
-use crate::places::plain;
+use crate::places::{plain, FIRST_MARK};
 use crate::prelude::Missing;
 
 // See Gen::all_includes. The numbers say which impl it was.
@@ -513,6 +513,10 @@ impl Gen {
         } else {
             (self.core_home(&name), show(&own))
         };
+        if home == "Rust::Cellular" {
+            let ty = self.type_ref(&own);
+            self.on_cells.push((self.instances.len(), self.core_home(&con_name(&own)), ty));
+        }
         let id = self.instances.len();
         let owner = if sig.owner.is_empty() { String::new() } else { format!("{}::", show(&c.self_ty)) };
         asked_for(if args.is_empty() { format!("{}{}", owner, sig.name) } else { format!("{}{} for {}", owner, sig.name, args.join(", ")) });
@@ -908,6 +912,9 @@ impl Gen {
                 g.cx.enter_const(&job.env, job.at.as_ref());
                 g.cx.infer_const(&job.value, &job.ty);
                 g.reset();
+                // Whatever the function before was.
+                g.tracked = false;
+                g.cx.in_lib = is_lib_line(job.value.line);
                 let value = g.val(&job.value);
                 match &strip(&job.ty) {
                     Ty::Con(n, args) if n == "LocalKey" => {
@@ -947,7 +954,11 @@ impl Gen {
         done.insert(key.to_string());
         if let Some((text, deps)) = self.const_text.get(key) {
             // Tables that point at each other: the name comes first, what is in it later.
-            let split = match text.split_once(" = [") {
+            let (made, frozen) = match text.strip_suffix(".freeze") {
+                Some(made) => (made.trim_end_matches(|c| c >= FIRST_MARK), ".freeze"),
+                None => (text.as_str(), ""),
+            };
+            let split = match made.split_once(" = [") {
                 Some((name, rest)) if is_word(name.trim_start_matches('$')) && rest.ends_with(']') && self.reaches(key, key, &mut HashSet::new()) => Some((name, rest)),
                 _ => None,
             };
@@ -956,7 +967,7 @@ impl Gen {
                 for d in deps {
                     self.emit_const(d, done, out);
                 }
-                out.push(self.resolve(&format!("{}.replace([{})", name, rest), usize::MAX));
+                out.push(self.resolve(&format!("{}.replace([{}){}", name, rest, frozen), usize::MAX));
                 return;
             }
             // The same for `static EMPTY: Chunk = Chunk { prev: &EMPTY }`.
@@ -1402,6 +1413,11 @@ impl Gen {
             start = Some(if how.is_empty() { format!("Rust.run {{ {} }}", body) } else { format!("Rust.run({}) {{ {} }}", how.join(", "), body) });
         }
         let (body, places) = self.strip(&out.join("\n\n"));
+        // A constant that says where it is made needs the table before the rest of the program.
+        let ahead = body.contains("Location.caller") && body.lines().any(|l| l.starts_with(|c: char| c.is_ascii_uppercase()) && l.contains(" = "));
+        if ahead && !places.is_empty() {
+            return format!("{}\n\n{}\n\n{}", places.replacen("Rust.places ", "Rust.places -", 1), body, start.unwrap_or_default()).trim_end().to_string();
+        }
         let end = [places, start.unwrap_or_default()].iter().filter(|s| !s.is_empty()).cloned().collect::<Vec<_>>().join("\n");
         format!("{}\n\n{}", body, end).trim_end().to_string()
     }
@@ -1524,6 +1540,14 @@ impl Gen {
         // An impl for something std has and the runtime does not, like `uint8x16_t`: nobody can have one.
         homes.retain(|h| h.rsplit("::").next().unwrap().starts_with(|c: char| c.is_uppercase()));
         let mut out = Vec::new();
+        for (id, class, ty) in &self.on_cells {
+            // The library may hand out the bare number: `range.start()`.
+            if !done[*id].is_empty() {
+                let word = if class == "Rust::Bool" { "module" } else { "class" };
+                let name = &self.instances[*id].name;
+                out.push(format!("{} {}\n  def {}(...) = Rust::Ptr.temp({}, self).cell.{}(...)\nend", word, class, name, ty, name));
+            }
+        }
         for h in &homes {
             let mut parts = Vec::new();
             let names: Vec<&String> = from.by_name.keys().filter(|n| self.core_home(n) == *h).collect();

@@ -14,7 +14,7 @@ require_relative "../tests/slots"
 ROOT = File.expand_path("..", __dir__)
 Dir.chdir(ROOT)
 MAIN = File.dirname(File.expand_path(`git rev-parse --git-common-dir`.strip))
-GENERATED = %w[bin/verneuil dev/docs.failing dev/ui.failing dev/std.failing]
+GENERATED = %w[bin/verneuil dev/docs.failing dev/ui.failing dev/libtests.failing]
 
 def stop(msg)
   warn msg
@@ -82,7 +82,7 @@ CHECKS = {
   # Real programs with crates from crates.io, as far as the crates are on this machine.
   "dev/programs" => -> { sh(*TIME, "dev/programs/check", "--cached", "--known", env: { "VERNEUIL" => "target/debug/verneuil" }, chdir: CLEAN) },
   "dev/ui" => -> { rustcs_own("dev/ui", "-u", "-l") },
-  "dev/std" => -> { rustcs_own("dev/std", "-u") },
+  "dev/libtests" => -> { rustcs_own("dev/libtests", "-u") },
   "dev/budget" => -> { sh(*TIME, "dev/budget", chdir: CLEAN) }
 }.freeze
 
@@ -123,7 +123,7 @@ must("commit", "git", "add", *GENERATED, chdir: CLEAN)
 must("commit", "git", "commit", "-q", "--amend", "--no-edit", "--allow-empty", chdir: CLEAN)
 landed = must("commit", "git", "rev-parse", "HEAD", chdir: CLEAN).strip
 must("updating main", "git", "-C", MAIN, "merge", "--ff-only", "-q", landed)
-puts "landed #{`git log --oneline -1 #{landed}`}#{%w[dev/docs dev/ui dev/std].map { |name| "#{name}: #{results[name][1]}" }.join}"
+puts "landed #{`git log --oneline -1 #{landed}`}#{%w[dev/docs dev/ui dev/libtests].map { |name| "#{name}: #{results[name][1]}" }.join}"
 # The branch follows, and keeps what was edited meanwhile; what was committed meanwhile is for you to rebase.
 moved = `git rev-parse HEAD`.strip != committed || !sh("git", "reset", "-q", "--keep", landed)[1]
 puts "This branch has changed since: `git rebase main` before you go on." if moved

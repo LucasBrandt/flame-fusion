@@ -191,6 +191,7 @@ pub struct FnDef {
     pub is_const: bool,
     pub needs_sized: bool, // `where Self: Sized`: trait objects do without it
     pub self_ty: Option<Ty>, // self: Rc<Self>
+    pub self_pinned: bool,   // self: Pin<&mut Self>
     pub line: usize,
     pub foreign: bool, // from a dependency: compiled only if something uses it
     pub tracked: bool, // #[track_caller]
@@ -368,7 +369,24 @@ pub fn add_file(path: &str) -> usize {
     (files.len() - 1) * LINES
 }
 
+// The text of files with a tab or anything beyond ASCII in them, by what `add_file` said.
+static UNEVEN: Mutex<Vec<(usize, String)>> = Mutex::new(Vec::new());
+
+pub fn note_text(base: usize, text: &str) {
+    if !text.is_ascii() || text.contains('\t') {
+        UNEVEN.lock().unwrap().push((base, text.to_string()));
+    }
+}
+
+// The lines of such a file; of any other, None.
+pub fn uneven_lines(base: usize) -> Option<Vec<String>> {
+    let texts = UNEVEN.lock().unwrap();
+    let (_, text) = texts.iter().find(|(b, _)| *b == base)?;
+    Some(text.lines().map(|l| l.to_string()).collect())
+}
+
 pub fn forget_files() {
+    UNEVEN.lock().unwrap().clear();
     TRAIL.lock().unwrap().clear();
     now_compiling(0);
     FILES.lock().unwrap().clear();

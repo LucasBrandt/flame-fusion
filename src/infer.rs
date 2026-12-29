@@ -527,7 +527,12 @@ pub fn is_range(t: &Ty) -> bool {
 
 // Can `v[t]` be a slice? With std::range's new types, too.
 pub fn cuts(t: &Ty) -> bool {
-    is_range(t) || con_name(t).starts_with("std::range::Range")
+    is_range(t) || con_name(t).starts_with("std::range::Range") || is_bounds(t)
+}
+
+// `(Bound<usize>, Bound<usize>)`, which is a range as well.
+pub fn is_bounds(t: &Ty) -> bool {
+    matches!(t, Ty::Con(n, args) if n == "tuple" && args.len() == 2 && args.iter().all(|a| con_name(a) == "Bound"))
 }
 
 pub fn range_type(from: bool, to: bool, inclusive: bool) -> &'static str {
@@ -1896,7 +1901,7 @@ impl Cx {
             (Ty::Con(n, xs), Ty::Con(m, ys)) => {
                 let list = |x: &str| x == "Vec" || x == "Array" || x == "VecDeque" || x == "LinkedList";
                 let seq = list(n) && list(m);
-                if n == m || seq || cuts(&a) && cuts(&b) {
+                if n == m || seq || cuts(&a) && cuts(&b) && !is_bounds(&a) && !is_bounds(&b) {
                     for (x, y) in xs.iter().zip(ys) {
                         self.unify(x, y);
                     }
@@ -3292,6 +3297,17 @@ impl Cx {
 
     fn search_method(&mut self, ty: &Ty, name: &str, line: usize) -> Option<Res> {
         let start = self.shallow(ty);
+        if ["get_ref", "get_mut", "get_unchecked_mut", "into_ref"].contains(&name) && self.is_pinned(ty) {
+            // Pin's own, whatever it is a Pin of and whatever methods that has: the reference inside.
+            let mut chain = vec![start];
+            let mut t = self.raw(ty);
+            while let Ty::Ref(x) | Ty::RefMut(x) = &t {
+                t = self.raw(x);
+                chain.push(self.shallow(&t));
+            }
+            let id = self.under("Any", "get_mut")[0];
+            return Some(self.found(id, self.shallow(&t), chain, false));
+        }
         if name == "clone" || name == "to_owned" {
             // `x.clone()` copies one level of reference, no more; the reference itself if what it leads to has
             // no Clone, or if all that is known about x is that it is a T.
@@ -3461,6 +3477,11 @@ impl Cx {
                 self.lenient.set(true);
                 ids = self.with_self(self.lookup(&cur, name));
                 self.lenient.set(false);
+            }
+            let is_method = |id: &usize| self.sigs[*id].self_kind != SelfKind::Static;
+            if !ids.is_empty() && !ids.iter().any(is_method) && !self.trait_methods.contains_key(name) && self.deref_step(&cur).is_some() {
+                // `Rc::as_ptr(&x)` is no method: `x.as_ptr()` is one of what is in the Rc.
+                ids.clear();
             }
             if let (Ty::Ref(x) | Ty::RefMut(x), Some(id)) = (&cur, ids.first()) {
                 // `(&x).f()` where both X and &X have an `f(&self)`: X's needs no further borrow.
@@ -4016,6 +4037,7 @@ impl Cx {
         self.strict.set(f.scope.to > 0);
         if f.self_kind != SelfKind::Static {
             let t = self.self_param(c);
+            let t = if f.self_pinned { con1("Pin", t) } else { t };
             self.locals.push(Local { name: "self".to_string(), at: 0, ty: t });
         }
         for (p, t) in f.params.iter().zip(&s.params) {
@@ -6683,7 +6705,18 @@ impl Cx {
         let outer = self.block_at.replace(self.trait_blocks.get(&e.id).copied());
         let t = self.method_in(e, recv, name, gens, args);
         self.block_at.set(outer);
+        let made = self.raw(&t);
+        if ["as_ref", "as_mut", "into_ref"].contains(&name) && matches!(made, Ty::Ref(_) | Ty::RefMut(_)) && self.is_pinned(&self.types[recv.id]) {
+            return con1("Pin", made); // and what that has as methods
+        }
         t
+    }
+
+    fn is_pinned(&self, t: &Ty) -> bool {
+        match self.raw(t) {
+            Ty::Ref(x) | Ty::RefMut(x) => self.is_pinned(&x),
+            t => is_mark(&t, "Pin"),
+        }
     }
 
     fn method_in(&mut self, e: &Expr, recv: &Expr, name: &str, gens: &Vec<Ty>, args: &Vec<Expr>) -> Ty {

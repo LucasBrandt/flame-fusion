@@ -398,8 +398,8 @@ impl f64 {
     fn classify(self) -> FpCategory;
     #[rb("$0.classify.equal?(Rust::FpCategory::Normal)")] fn is_normal(self) -> bool;
     #[rb("$0.classify.equal?(Rust::FpCategory::Subnormal)")] fn is_subnormal(self) -> bool;
-    #[rb("$0.next_float")] fn next_up(self) -> f64;
-    #[rb("$0.prev_float")] fn next_down(self) -> f64;
+    #[rb("$0.next_up")] fn next_up(self) -> f64;
+    #[rb("$0.next_down")] fn next_down(self) -> f64;
     #[rb("Rust.cmp($0.total_key, %1.total_key)")] fn total_cmp(&self, o: &f64) -> Ordering;
     #[rb("$0.midpoint($1)")] fn midpoint(self, o: f64) -> f64;
 }
@@ -447,8 +447,8 @@ impl f32 {
     fn classify(self) -> FpCategory;
     #[rb("$0.classify.equal?(Rust::FpCategory::Normal)")] fn is_normal(self) -> bool;
     #[rb("$0.classify.equal?(Rust::FpCategory::Subnormal)")] fn is_subnormal(self) -> bool;
-    #[rb("$0.next_float")] fn next_up(self) -> f32;
-    #[rb("$0.prev_float")] fn next_down(self) -> f32;
+    #[rb("$0.next_up")] fn next_up(self) -> f32;
+    #[rb("$0.next_down")] fn next_down(self) -> f32;
     #[rb("Rust.cmp($0.total_key, %1.total_key)")] fn total_cmp(&self, o: &f32) -> Ordering;
 }
 
@@ -747,7 +747,7 @@ impl<T> Vec<T> {
     #[rb("$0.resize_by($1)")] fn resize_with<F: Fn() -> T>(&mut self, n: usize, f: F);
     #[at("alloc/src/vec/mod.rs:3702:21")] #[rb("$0.concat($0.slice_at($1).deep_dup)")] fn extend_from_within(&mut self, r: Range<usize>);
     #[at("alloc/src/vec/mod.rs:3093:36")] #[rb("$0.splice_at($1, $2)")] fn splice(&mut self, r: Range<usize>, it: Iter<T>) -> Iter<T>;
-    fn extract_if<F: Fn(&mut T) -> bool>(&mut self, r: Range<usize>, f: F) -> Iter<T>;
+    #[at("alloc/src/vec/extract_if.rs:43:36")] fn extract_if<F: Fn(&mut T) -> bool>(&mut self, r: Range<usize>, f: F) -> Iter<T>;
     #[rb("$0.write_all($1.bytes)")] fn write_str(&mut self, s: &str) -> Result<(), io::Error>;
     #[rb("Ok[nil]")] fn flush(&mut self) -> Result<(), io::Error>;
     #[rb("$0.all? { |x| x < 128 }")] fn is_ascii(&self) -> bool;
@@ -1739,9 +1739,9 @@ impl Context {
 }
 
 impl Waker {
-    #[rb("Rust::RawWaker.noop")] fn noop() -> &Waker;
-    #[rb("$1")] fn from_raw(r: RawWaker) -> Waker;
-    #[rb("Rust::RawWaker.new($1, $2)")] fn new<T>(p: *const T, v: &RawWakerVTable) -> Waker;
+    #[rb("Rust::TableWaker.noop")] fn noop() -> &Waker;
+    #[rb("$1.waker")] fn from_raw(r: RawWaker) -> Waker;
+    #[rb("Rust::TableWaker.new($1, $2)")] fn new<T>(p: *const T, v: &RawWakerVTable) -> Waker;
     fn wake(self);
     fn wake_by_ref(&self);
     fn will_wake(&self, o: &Waker) -> bool;
@@ -1771,6 +1771,7 @@ impl Pin {
     #[rb("$1")] fn into_inner<P>(p: Pin<P>) -> P;
     #[rb("$1")] fn into_inner_unchecked<P>(p: Pin<P>) -> P;
     #[rb("$1")] fn get_ref<P>(p: Pin<P>) -> P;
+    #[rb("$1")] fn into_ref<T>(p: &mut T) -> &T;
     #[rb("$1")] fn get_mut<P>(p: Pin<P>) -> P;
     #[rb("$1")] fn get_unchecked_mut<P>(p: Pin<P>) -> P;
     #[rb("$1")] fn static_ref<P>(p: P) -> Pin<P>;

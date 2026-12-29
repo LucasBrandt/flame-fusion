@@ -1723,7 +1723,10 @@ module Rust
 
 
     # [[T; N]] as [T]
-    def flat(list, type) = Slice.new(Ptr.items(list, type).cast(type.item), 0, list.size * type.count)
+    def flat(list, type)
+      raise Panic, +"slice len overflow" if list.size * type.count >= 1 << 64
+      Slice.new(Ptr.items(list, type).cast(type.item), 0, list.size * type.count)
+    end
 
     # Vec::from(VecDeque) keeps the buffer.
     def undeque(list) = list.respond_to?(:heads) ? list.allot(list.caps) : list

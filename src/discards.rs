@@ -125,7 +125,7 @@ const KNOWN: [(&str, &str); 67] = [
     ("Future", "poll"),
     ("Poll", "map"),
     ("panic", "catch_unwind AssertUnwindSafe"),
-    ("Pin", "new_unchecked into_inner into_inner_unchecked get_ref get_mut get_unchecked_mut static_ref static_mut map_unchecked \
+    ("Pin", "new_unchecked into_inner into_inner_unchecked get_ref into_ref get_mut get_unchecked_mut static_ref static_mut map_unchecked \
         map_unchecked_mut"),
     ("PtrTo", "set map_unchecked_mut write"),
     ("PoisonError", "new into_inner get_mut"),

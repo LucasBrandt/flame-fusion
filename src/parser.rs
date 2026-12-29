@@ -916,9 +916,27 @@ impl Parser {
         self.params.truncate(outer);
     }
 
+    // The function that starts here is a test: does anybody want to run it?
+    fn wanted_test(&self) -> bool {
+        let krate = &self.mods.crates[self.mods.krate];
+        if !krate.test || krate.only.is_empty() {
+            return krate.test;
+        }
+        let mut at = self.pos;
+        while at + 1 < self.toks.len() && self.toks[at].text != "fn" {
+            at += 1;
+        }
+        krate.only.contains(&self.test_path(&self.toks[at + 1].text))
+    }
+
+    fn test_path(&self, name: &str) -> String {
+        let module = &self.mods.list[self.cur].path;
+        if module.is_empty() { name.to_string() } else { format!("{}::{}", module, name) }
+    }
+
     fn item_here(&mut self) {
         let attrs = self.attrs();
-        if attrs.off || (attrs.has("test") && !self.mods.crates[self.mods.krate].test) {
+        if attrs.off || (attrs.has("test") && !self.wanted_test()) {
             self.skip_stmt();
             return;
         }
@@ -1005,9 +1023,8 @@ impl Parser {
                 self.prog.exports.insert(link, Path { segs: segs.clone(), canon: segs, gens: Vec::new(), owner_gens: Vec::new(), owner: None });
             }
             if attrs.has("test") {
-                let path = &self.mods.list[self.cur].path;
                 self.prog.tests.push(TestDef {
-                    path: if path.is_empty() { plain } else { format!("{}::{}", path, plain) },
+                    path: self.test_path(&plain),
                     name: f.name.clone(),
                     ignore: if attrs.has("ignore") { Some(attrs.text("ignore").unwrap_or_default()) } else { None },
                     panics: if attrs.has("should_panic") { Some(attrs.text("should_panic").unwrap_or_default()) } else { None },
@@ -1408,6 +1425,7 @@ impl Parser {
         self.expect("(");
         let mut self_kind = SelfKind::Static;
         let mut self_is_mut = false;
+        let mut self_pinned = false;
         let mut params = Vec::new();
         let mut self_ty: Option<Ty> = None;
         let outer = std::mem::replace(&mut self.impl_args, Some(Vec::new()));
@@ -1439,7 +1457,10 @@ impl Parser {
                 if self.eat(":") {
                     // self: Box<Self>, Rc<Self>, Pin<&mut Self>...
                     let t = match self.ty() {
-                        Ty::Con(n, args) if n == "Pin" && !args.is_empty() => args[0].clone(),
+                        Ty::Con(n, args) if n == "Pin" && !args.is_empty() => {
+                            self_pinned = true;
+                            args[0].clone()
+                        }
                         t => t,
                     };
                     match &t {
@@ -1498,7 +1519,7 @@ impl Parser {
         self.mods.here = here;
         self.binds = binds;
         let has_closure = self.closures > before;
-        FnDef { name, generics, self_kind, self_is_mut, params, ret, body, rb: String::new(), has_closure, is_async, is_const, needs_sized, self_ty, line, foreign: self.in_dependency(), tracked: false, seen_in: None, col, at: String::new(), scope }
+        FnDef { name, generics, self_kind, self_is_mut, params, ret, body, rb: String::new(), has_closure, is_async, is_const, needs_sized, self_ty, self_pinned, line, foreign: self.in_dependency(), tracked: false, seen_in: None, col, at: String::new(), scope }
     }
 
     fn impl_def(&mut self, line: usize) {
@@ -1611,6 +1632,11 @@ impl Parser {
             } else if self.is("const") && self.is_at(2, ":") {
                 consts.push(self.const_def());
             } else {
+                if self.is("cfg_select") && self.is_at(1, "!") {
+                    let end = group_end(&self.toks, self.pos + 2);
+                    self.cfg_selected(end);
+                    continue;
+                }
                 if let Some((id, at)) = self.macro_at(self.pos) {
                     self.pos = at + 1;
                     self.expand(id, false);
@@ -2229,11 +2255,7 @@ impl Parser {
                 let end = group_end(&self.toks, self.pos + 2);
                 let next = self.toks[end].text.clone();
                 if next != "." && next != "?" {
-                    let from = self.pos;
-                    self.pos += 2;
-                    let body = self.cfg_select(self.line());
-                    self.pos = from;
-                    self.splice(end, body, false);
+                    self.cfg_selected(end);
                     continue;
                 }
             }
@@ -3247,6 +3269,15 @@ impl Parser {
             self.toks.push(hidden(")", line));
         }
         self.toks.extend(tail);
+    }
+
+    // Here is a whole `cfg_select! { .. }`, up to `end`: what it chooses takes its place.
+    fn cfg_selected(&mut self, end: usize) {
+        let from = self.pos;
+        self.pos += 2;
+        let body = self.cfg_select(self.line());
+        self.pos = from;
+        self.splice(end, body, false);
     }
 
     // The parser sits on the opening bracket of `cfg_select! { predicate => body, .. }`.

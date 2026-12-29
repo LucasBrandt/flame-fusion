@@ -94,6 +94,8 @@ Dir.mktmpdir do |tmp|
     end
   end
   packages = Dir[File.join(root, "tests/packages/*/{run,test,fail}.out")].sort
+  unknown = ARGV - (sources + packages.map { |f| File.dirname(f) }).map { |f| File.basename(f, ".rs") }
+  abort "FAIL no test is called #{unknown.join(" or ")}" if unknown.any?
   packages.select! { |f| ARGV.include?(File.basename(File.dirname(f))) } unless ARGV.empty?
   packages.product([false, *(true if full_too)]).each do |want, full|
     jobs << job do

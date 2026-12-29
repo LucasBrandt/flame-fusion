@@ -235,7 +235,7 @@ pub fn core_method_ident(name: &str) -> String {
         "keys", "last", "last_chunk_mut", "last_mut", "last_mut_ref", "last_opt", "lazy", "lcm",
         "leading_zeros", "leading_zeros_one", "length", "lines", "ljust", "ln", "log10", "log2", "lstrip",
         "magnitude", "map", "match", "match_indices", "matches", "max", "max_by", "max_f", "merge",
-        "method_missing", "min", "min_by", "min_f", "minmax", "minmax_by", "modulo", "mul_add", "next_float",
+        "method_missing", "min", "min_by", "min_f", "minmax", "minmax_by", "modulo", "mul_add", "next_down", "next_float", "next_up",
         "next_power_of_two", "numerator", "oct", "ord", "pack", "parameters", "parse", "partition",
         "partition_point", "parts_around", "parts_around_ref", "pattern", "permutation", "phase", "polar",
         "pop", "pop_char", "pop_opt", "pow", "powf", "pred", "prepend", "prev_float", "private_methods",

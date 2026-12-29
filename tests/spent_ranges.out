@@ -1,48 +1,5 @@
-15 5..=5 (exhausted)
-15 5..=5 (exhausted)
-5 5..=5 (exhausted)
-[1, 2, 3, 4, 5] 5..=5 (exhausted)
-Some(5) 5..=5 (exhausted)
-Some(5) 5..=5 (exhausted)
-5..=5 (exhausted)
-6..=5 true
-6..=5 5
-Some(5) 6..=5
-None 11..=5
-Some(1) 1..=0
-None 1..=-5
-129 1..=1 (exhausted)
-None 4..=5
-Some(15) 5..=5 (exhausted)
-Some(15) 1..=1 (exhausted)
-true 5..=5 (exhausted)
-false 5..=5 (exhausted)
-false 5..=5
-Some(4) 5..=5
-Some(4) 5..=5 (exhausted)
-Some(1) 1..=1 (exhausted)
-2..=1 None false
-1..=0 (0, Some(0))
-5..=1 true
-0 5..=1
-abc 'c'..='c' (exhausted)
-1515 255..=255 (exhausted)
-6 255..=255 (exhausted)
-6 255..=255 (exhausted)
-[0, 3, 6, 9] 10..=9
-[3, 5, 7, 9] 10..=9
-[0, 2, 4, 6, 8] 9..=9 (exhausted)
-[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 1] 9..=9 (exhausted)
-[(0, 0), (1, 1)] 2..=9
-[(0, 0), (1, 1)] 2..=1
-[(0, 0), (1, 1)] 2..=1
-[(0, 0), (1, 1)] 2..=1
-10 5..5
-None 5..5
-None 0..0
-None 5..0
-[0, 2, 4] 5..5
-0 5..5
-1 3 1..=3 true
-false []
-[]
+Some("range end index 6 out of range for slice of length 6")
+0
+Some("")
+[] ""
+Some("end byte index 6 is out of bounds for string of length 6")

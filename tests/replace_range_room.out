@@ -1,0 +1,8 @@
+a世b 8
+axyb 8
+0123456789xyb 16
+Some("start of range should be a character boundary")
+Some("end of range should be a character boundary")
+Some("range end index 9 out of range for slice of length 5")
+Some("range end index 9 out of range for slice of length 5")
+Some("slice index starts at 4 but ends at 1")

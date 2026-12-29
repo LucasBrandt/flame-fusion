@@ -24,6 +24,7 @@ mod select;
 mod tokens;
 mod trim;
 mod typename;
+mod widths;
 
 use std::rc::Rc;
 use std::collections::HashSet;

@@ -100,6 +100,12 @@ fn may_start(kind: &str, t: &Tok) -> bool {
     }
 }
 
+// Where `name !` is called. In `$name!(..)`, whoever named the macro does not call it.
+pub fn caller(name: &Tok, bang: &Tok) -> Tok {
+    let from = if bang.mark == name.mark { name } else { bang };
+    Tok { line: from.line, col: from.col, ..name.clone() }
+}
+
 impl Parser {
     // On `macro_rules! name { ... }`. Returns the name.
     pub fn macro_def(&mut self) -> String {
@@ -187,7 +193,7 @@ impl Parser {
             return false;
         }
         let line = self.line();
-        self.call = self.toks[self.pos - 2].clone();
+        self.call = caller(&self.toks[self.pos - 2], &self.toks[self.pos - 1]);
         let end = group_end(&self.toks, self.pos);
         let input = self.toks[self.pos + 1..end - 1].to_vec();
         let mut out = self.expansion(id, input, line);

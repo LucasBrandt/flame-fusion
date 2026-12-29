@@ -52,10 +52,36 @@ module Rust
   # `vec![(); usize::MAX]` takes no memory at all: more units than Ruby would like to write down.
   class Units < Array
     attr_reader :size
-    def initialize(n) = (super(); @size = n)
+    def initialize(n) = (super(); @size = n; Units.guard)
     def empty? = @size == 0
+
+    # Ruby's own methods would look inside, and find nothing there. Those of this runtime ask for `size` and `[]`.
+    def self.guard
+      return if @guarded
+      @guarded = true
+      ::Rust.singleton_class.prepend(Equal)
+      ::Array.prepend(Flat)
+      (::Array.instance_methods(false) - instance_methods(false)).each do |name|
+        next unless ::Array.instance_method(name).source_location.then { |file, _| file.nil? || file.start_with?("<internal:") }
+        define_method(name) { |*| ::Kernel.raise(::NotImplementedError, "Verneuil cannot do this (#{name}) with a list of #{@size} units") }
+      end
+    end
+
     def deep_dup = Units.new(@size)
-    def [](i, *) = i.is_a?(::Integer) ? nil : Units.new([(i.end ? i.end + (i.exclude_end? ? 0 : 1) : @size) - (i.begin || 0), 0].max)
+    # What others do item by item.
+    module Equal
+      def eq(a, b) = a.is_a?(Units) && b.is_a?(::Array) ? a == b : super
+    end
+
+    module Flat
+      def flatten(*) = any?(Units) ? ::Kernel.raise(::NotImplementedError, "Verneuil cannot flatten lists of that many units") : super
+    end
+
+    def [](i, n = nil)
+      return n && Rust.units([n, @size - i].min) if i.is_a?(::Integer)
+      Rust.units([(i.end ? i.end + (i.exclude_end? ? 0 : 1) : @size) - (i.begin || 0), 0].max)
+    end
+
     def slice_at(r) = self[r]
     def fetch(i) = i < @size ? nil : ::Kernel.raise(IndexError)
     def <<(_) = (@size += 1; self)
@@ -66,6 +92,8 @@ module Rust
     alias push <<
     alias last_opt first_opt
     def ==(other) = other.is_a?(::Array) && other.size == @size
+    alias eql? ==
+    def hash = @size.hash
     def iter = ListIter.new(self)
     def clear = (@size = 0; nil)
   end
@@ -882,6 +910,7 @@ module Rust
     def to_s = Rust.display(@v)
     def fmt_debug(f) = f.fmt(@v, "?")
     def ==(other) = other.is_a?(Rc) && @v == other.v
+    def same_or_equal?(other) = box.equal?(other.box) || Rust.eq(self, other)
     def hash = @v.hash
     alias eql? ==
     def <=>(other) = @v <=> other.v
@@ -1617,6 +1646,7 @@ module Rust
     def indexed? = true
     def rest_array = (@i...@j).map(&@f)
     def fork = nil
+    def count = @owned ? super : (@j - @i).tap { @i = @j }
     def remainder = @rest.call
 
     def each
@@ -4218,7 +4248,7 @@ module Rust
     def -(o) = F32.new(@to_f - o.to_f)
     def *(o) = F32.new(@to_f * o.to_f)
     def /(o) = F32.new(@to_f / o.to_f)
-    def -@ = F32.new(-@to_f)
+    def -@ = nan? ? F32.from_bits(to_bits ^ 1 << 31) : F32.new(-@to_f)
     def frem(o) = F32.new(@to_f.frem(o.to_f))
     def ==(o) = @to_f == o.to_f
     def <=>(o) = @to_f <=> o.to_f
@@ -4233,8 +4263,8 @@ module Rust
     def abs = F32.new(@to_f.abs)
     def trunc_f = F32.new(@to_f.trunc_f)
     def log1p = libm(:log1pf)
-    def next_float = nan? || @to_f == ::Float::INFINITY ? self : (@to_f == 0 ? F32.from_bits(1) : F32.from_bits(to_bits + (@to_f > 0 ? 1 : -1)))
-    def prev_float = -(-self).next_float
+    def next_up = nan? || @to_f == ::Float::INFINITY ? self : (@to_f == 0 ? F32.from_bits(1) : F32.from_bits(to_bits + (@to_f > 0 ? 1 : -1)))
+    def next_down = -(-self).next_up
 
     # Rust asks the platform's maths library, so we do as well: its last digit is its own. If Ruby
     # was built without a way to call it, the double-precision answer, rounded, is as good as any.
@@ -4914,17 +4944,27 @@ module Rust
     def fmt_debug(f) = f.write_str("Waker { .. }")
   end
 
-  # A RawWaker, and the Waker made from it.
+  # What a Waker is made from: no more than the two.
   class RawWaker
-    SILENT = [->(_) { RawWaker.noop }, ->(_) {}, ->(_) {}, ->(_) {}].freeze
+    attr_reader :data, :vtable
+    def initialize(data, vtable) = (@data, @vtable = data, vtable)
+    def deep_dup = self
+    def waker = TableWaker.new(@data, @vtable)
+    def ==(other) = other.is_a?(RawWaker) && data == other.data && vtable.equal?(other.vtable)
+    def fmt_debug(f) = f.debug_struct("RawWaker").field("data", @data).field("vtable", @vtable).close
+  end
+
+  # The Waker made from one.
+  class TableWaker
+    SILENT = [->(_) { RawWaker.new(nil, SILENT) }, ->(_) {}, ->(_) {}, ->(_) {}].freeze
     def self.noop = new(nil, SILENT)
 
     attr_reader :data, :vtable
     def initialize(data, vtable) = (@data, @vtable = data, vtable)
-    def deep_dup = @vtable[0].(@data)
+    def deep_dup = @vtable[0].(@data).waker
     def wake = (@gone = true; @vtable[1].(@data); nil)
     def wake_by_ref = (@vtable[2].(@data); nil)
-    def will_wake(other) = other.is_a?(RawWaker) && data == other.data && vtable.equal?(other.vtable)
+    def will_wake(other) = other.is_a?(TableWaker) && data == other.data && vtable.equal?(other.vtable)
     def release = @gone || (@gone = true; @vtable[3].(@data); nil)
     def fmt_debug(f) = f.write_str("Waker { .. }")
   end
@@ -5150,9 +5190,11 @@ module Rust
     # call that may panic comes from. `;` ends a line of Ruby; an entry is four numbers (the column, the
     # file, the line, the column there; all but the last relative to the entry before; for an assert, also
     # which of the texts it asserts) and what kind of place that is. src/places.rs writes this.
+    # The program is that many lines above, or below if negative.
     def places(rows, files, table, texts = [])
       here = caller_locations(1, 1)[0]
-      @program, @last_row, @first_row = here.path, here.lineno, here.lineno - rows - 2
+      @program, @first_row = here.path, rows < 0 ? here.lineno + 2 : here.lineno - rows - 2
+      @last_row = @first_row + rows.abs + 2
       @files, @table, @texts = files.map { |f| f.sub(/\A</, STD_SOURCE) }, table, texts
     end
 
@@ -5556,7 +5598,7 @@ module Rust
       when Array then drop_each(x.broken? ? x.pieces : x)
       when Hash, BTreeMap, HashTable then drop_each(x.to_a.flatten(1))
       when Set, BTreeSet, HashTableSet, BinaryHeap then drop_each(x.to_a)
-      when Rc, Weak, Guard, Iter, Entry, Sender, Receiver, Future, Waker, RawWaker, JoinHandle then x.release
+      when Rc, Weak, Guard, Iter, Entry, Sender, Receiver, Future, Waker, TableWaker, JoinHandle then x.release
       when Cell then drop(x.v)
       when LazyLock then drop(x.get)
       when Lazy then drop(x.peek)
@@ -5783,10 +5825,15 @@ module Rust
       r.respond_to?(:end_) ? (lo...r.end_) : (lo..)
     end
 
-    # (Bound<usize>, Bound<usize>) as a range of positions.
-    def plain_range(pair)
+    # `(Bound, Bound)` as a range of positions in something that long; what the block does if it is not inside.
+    def limits(pair, size)
       lo, hi = pair
-      ::Range.new(lo.equal?(Bound::Unbounded) ? 0 : lo.v + (lo.is_a?(Bound::Excluded) ? 1 : 0), hi.equal?(Bound::Unbounded) ? nil : hi.v, hi.is_a?(Bound::Excluded))
+      last = hi.equal?(Bound::Unbounded) ? size : hi.v
+      return yield(0, last) if last > size || last == size && hi.is_a?(Bound::Included)
+      last += 1 if hi.is_a?(Bound::Included)
+      first = lo.equal?(Bound::Unbounded) ? 0 : lo.v
+      return yield(first, last) if first > last || first == last && lo.is_a?(Bound::Excluded)
+      (lo.is_a?(Bound::Excluded) ? first + 1 : first)...last
     end
 
     def within?(range, x)
@@ -6371,6 +6418,9 @@ class Integer
 end
 
 class Float
+  # Ruby makes any NaN a quiet one here.
+  def next_up = nan? ? self : next_float
+  def next_down = nan? ? self : prev_float
   include Rust::Real
   MIN_NORMAL = MIN
   def f32 = Rust::F32.new(self)
@@ -6611,6 +6661,7 @@ class Array
   def sorted_by_key?(&f) = iter.is_sorted_by_key(&f)
 
   def get_slice(range, writable)
+    range = Rust.limits(range, size) { return None } if range.is_a?(Tuple)
     lo = range.begin || 0
     hi = range.end.nil? ? size : (range.exclude_end? ? range.end : range.end + 1)
     return None if lo > hi || hi > size
@@ -6743,9 +6794,9 @@ class Array
 
   # `indexing` looks at the start first.
   def bounds(range, indexing = false)
-    range = Rust.plain_range(range) if range.is_a?(Tuple)
+    range = Rust.limits(range, size) { |lo, hi| range_oob!(lo, hi) } if range.is_a?(Tuple)
     lo, hi = range.begin || 0, range.end.nil? ? size : (range.exclude_end? ? range.end : range.end + 1)
-    range_oob!(indexing || hi <= size ? lo : 0, range.end || size, hi) if lo > hi || hi > size
+    range_oob!(indexing || hi <= size ? range.start || 0 : 0, range.end || size, hi) if lo > hi || hi > size
     [lo, hi]
   end
 
@@ -6756,6 +6807,7 @@ class Array
   end
 
   def slice_at(range)
+    range = Range.new(*bounds(range), true) if range.is_a?(Tuple)
     lo, hi = range.begin, range.end
     return self[lo, hi - lo] if hi && range.exclude_end? && lo && lo <= hi && hi <= size
     lo, hi = bounds(range, true)
@@ -7025,6 +7077,7 @@ class String
   def iter_escaped(how) = Rust::Iter.of(escaped(how).chars.map!(&:to_sym))
 
   def replace_bytes(range, to)
+    range = byte_limits(range) if range.is_a?(Tuple)
     cut = byte_part(range) { |side| "#{side} of range should be a character boundary" }
     lo = range.begin || 0
     refill(byteslice(0, lo) + to + byteslice((lo + cut.bytesize)..))
@@ -7072,17 +7125,26 @@ class String
   end
 
   def byte_slice(range)
+    range = byte_limits(range) if range.is_a?(Tuple)
     lo, hi = range.begin || 0, range.end.nil? ? bytesize : (range.exclude_end? ? range.end : range.end + 1)
     return byteslice(lo...hi) if lo <= hi && (ascii_only? ? hi <= bytesize : is_char_boundary(lo) && is_char_boundary(hi))
-    [["start", lo, lo], ["end", hi, range.end]].each { |name, i, said| raise Rust::Panic, "#{name} byte index #{said} is out of bounds for string of length #{bytesize}" if i > bytesize }
+    first = range.start || 0 # which is not where a range begins that has been used up
+    [["start", first, first], ["end", hi, range.end]].each { |name, i, said| raise Rust::Panic, "#{name} byte index #{said} is out of bounds for string of length #{bytesize}" if i > bytesize }
     raise Rust::Panic, "byte range starts at #{lo} but ends at #{hi}" if lo > hi
     name, i = is_char_boundary(lo) ? ["end", hi] : ["start", lo]
     a, b = floor_char_boundary(i), ceil_char_boundary(i)
     raise Rust::Panic, "#{name} byte index #{i} is not a char boundary; it is inside #{Rust.debug(byteslice(a...b).to_sym)} (bytes #{a}..#{b} of string)"
   end
 
-  def slice_mut(range) = Rust::StrMut.over(self, range.begin || 0, byte_slice(range).bytesize)
+  def byte_limits(pair) = Rust.limits(pair, bytesize) { |lo, hi| bytes.range_oob!(lo, hi) }
+
+  def slice_mut(range)
+    range = byte_limits(range) if range.is_a?(Tuple)
+    Rust::StrMut.over(self, range.begin || 0, byte_slice(range).bytesize)
+  end
+
   def part_mut(range)
+    range = Rust.limits(range, bytesize) { return None } if range.is_a?(Tuple)
     s = get_range(range)
     s.some? ? Some[Rust::StrMut.over(self, range.begin || 0, s.unwrap.bytesize)] : None
   end
@@ -7093,6 +7155,7 @@ class String
   end
 
   def get_range(range)
+    range = Rust.limits(range, bytesize) { return None } if range.is_a?(Tuple)
     lo, hi = range.begin || 0, range.end.nil? ? bytesize : (range.exclude_end? ? range.end : range.end + 1)
     lo <= hi && is_char_boundary(lo) && is_char_boundary(hi) ? Some[byteslice(lo...hi)] : None
   end
@@ -7167,6 +7230,7 @@ class String
   end
 
   def drain_bytes(range)
+    range = byte_limits(range) if range.is_a?(Tuple)
     out = byte_part(range) { |side| "assertion failed: self.is_char_boundary(#{side})" }
     lo = range.begin || 0
     refill(byteslice(0, lo) + byteslice((lo + out.bytesize)..))

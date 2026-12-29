@@ -67,16 +67,21 @@ class Comparison
   # failure; with `update`, write the list of failures, without those that work on main: such a test is
   # named each time until it works again. => whether nothing got worse.
   def report(list, whole:, update:)
-    main = failing_on_main
-    known = main || {}
+    known = failing_on_main || {}
     results = pool(list, Slots::COUNT) { |x| (want = reference(x)) && [x, *verdict(x, want)] }.compact
     # A busy machine can make an example time out: ask again, with less going on, before calling it broken.
     # This time the limit is on what it computes itself, however long the others make it wait for that.
     @patient = true
     again, results = results.partition { |x, kind, _| %w[wrong refuse].include?(kind) && (known[x.id].nil? || fickle?(x.src)) }
     results += pool(again.map(&:first), 3) { |x| [x, *verdict(x, look_again(x, reference(x)))] }
-    results = results.map { |x, *rest| [x.id, *rest] }.sort_by { |id, *| order(id) }
+    tell(results.map { |x, *rest| [x.id, *rest] }, whole:, update:)
+  end
 
+  # The same for results that are there already: [[id, kind, why], ..].
+  def tell(results, whole:, update:)
+    main = failing_on_main
+    known = main || {}
+    results = results.sort_by { |id, *| order(id) }
     count = results.group_by { |r| r[1] }.transform_values(&:size)
     # Refused: compiled, but stopped with an error that says what Ruby cannot do.
     summary = "#{count["ok"].to_i} of #{results.size} pass, #{count["reject"].to_i} rejected, #{"#{count["refuse"]} refused while running, " if count["refuse"]}#{count["wrong"].to_i} wrong"
@@ -98,12 +103,8 @@ class Comparison
     worse.empty?
   end
 
-  private
-
-  def order(id) = id.split(":").then { |f, n| [f, n.to_i, id] }
-
-  # What the block makes of each, in any order. In processes of their own: looking after so many short programs
-  # is more than one Ruby can do.
+  # What the block makes of each, in any order: [the item, what else it says ..], or nil. In processes of their own:
+  # looking after so many short programs is more than one Ruby can do.
   def pool(list, size)
     todo, feed = IO.pipe
     feed.write(list.each_index.map { |i| [i].pack("N") }.join) # 4 bytes each, so nobody gets half a one; a pipe holds 16384
@@ -141,6 +142,10 @@ class Comparison
     abort "#{list.size - results.size} of #{list.size} got lost" if results.size != list.size
     results.map { |i, r| r && [list[i], *r] }
   end
+
+  private
+
+  def order(id) = id.split(":").then { |f, n| [f, n.to_i, id] }
 
   # These may do something else every time they run, though most of the time they do not.
   def fickle?(src) = src.match?(/Hash(Map|Set|er)|RandomState|thread|spawn|Instant|SystemTime/)

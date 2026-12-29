@@ -15,6 +15,7 @@ use crate::codegen::Gen;
 use crate::names::*;
 use crate::infer::*;
 use crate::library::is_lib_line;
+use crate::widths::column_after;
 
 const MARK: char = '\u{10FFFD}';
 // No text of the program's own may contain one of these: see names::escape.
@@ -31,7 +32,7 @@ const INTS: &[(&str, usize)] = &[
 const QUIET: &[&str] = &[
     "all", "any", "as_bytes", "as_deref", "as_mut", "as_ref", "as_slice", "as_str", "borrowed", "bytes", "chain", "char_indices", "chars", "clear", "cloned", "contains", "contains_key",
     "copied", "ends_with", "entry", "enumerate", "extend", "filter", "filter_map", "find", "first", "flat_map", "flatten", "fold", "for_each", "get", "get_mut", "into_iter", "is_empty",
-    "is_err", "is_none", "is_ok", "is_some", "iter", "iter_mut", "keys", "last", "len", "lines", "map", "map_err", "max", "min", "next", "ok", "or_insert", "or_insert_with", "parse", "peek",
+    "is_err", "is_none", "is_ok", "is_some", "iter", "iter_mut", "keys", "len", "lines", "map", "map_err", "max", "min", "next", "ok", "or_insert", "or_insert_with", "parse", "peek",
     "peekable", "pop", "position", "push", "push_str", "rev", "skip", "skip_while", "split_whitespace", "starts_with", "take", "take_while", "trim", "unwrap_or", "unwrap_or_default",
     "unwrap_or_else", "values", "zip",
 ];
@@ -197,6 +198,17 @@ fn mark_calls(s: &str, site: &str) -> String {
     }
     out.push_str(&s[from..]);
     out
+}
+
+// `col` counts characters. rustc says how far to the right that is.
+fn as_shown(lines: &Option<Vec<String>>, line: usize, col: usize) -> usize {
+    match lines {
+        Some(lines) if col > 1 && line > 0 && line <= lines.len() => {
+            let before: String = lines[line - 1].chars().take(col - 1).collect();
+            if before.is_ascii() && !before.contains('\t') { col } else { column_after(&before) }
+        }
+        _ => col,
+    }
 }
 
 impl Gen {
@@ -424,6 +436,7 @@ impl Gen {
         let mut table = String::new();
         let mut files: Vec<String> = Vec::new();
         let mut names: HashMap<usize, usize> = HashMap::new();
+        let mut uneven: HashMap<usize, Option<Vec<String>>> = HashMap::new();
         let mut line_start = 0;
         let mut last = usize::MAX; // the site before, if on the same line
         let (mut col, mut file, mut from) = (0, 0, 0);
@@ -445,7 +458,9 @@ impl Gen {
                     last = n;
                     let (line, at, kind, said) = self.sites.list[n];
                     let (path, line, at) = if line > 0 || at == 0 {
-                        (line - line_in_file(line), line_in_file(line), at)
+                        let base = line - line_in_file(line);
+                        let lines = uneven.entry(base).or_insert_with(|| uneven_lines(base));
+                        (base, line_in_file(line), as_shown(lines, line_in_file(line), at))
                     } else {
                         let parts: Vec<&str> = self.sites.outside[at - 1].split(':').collect();
                         (usize::MAX - at, parts[1].parse().unwrap(), parts[2].parse().unwrap())

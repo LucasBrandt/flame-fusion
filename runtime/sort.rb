@@ -508,7 +508,9 @@ module Rust
     # :cmp), gives an item's key (:key), or is not needed (nil). With `loud` it does more than that,
     # and every call counts; without, the shortcut is good if there are no ties, or for a stable sort if
     # the comparison does not contradict itself.
-    def sort_exactly(how, by, loud, size, copy, frozen, keys = nil, &f)
+    # `place` makes a reference with an address of an item, for whoever asks for one.
+    def sort_exactly(how, by, loud, size, copy, frozen, keys = nil, place: nil, &f)
+      plainly, f = f, ->(*items) { plainly.(*items.map(&place)) } if place
       less = case by
              when :cmp then ->(a, b) { f.(a, b).discr < 0 }
              when :key

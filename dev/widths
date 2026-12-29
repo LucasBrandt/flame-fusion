@@ -1,0 +1,64 @@
+#!/usr/bin/env ruby
+# Asks the installed rustc how wide it takes every character to be, and writes src/widths.rs. The column
+# of a panic counts that, while `column!()` counts characters. Run it when rustc changes.
+require "tmpdir"
+require_relative "../tests/slots"
+
+# Inside of these, all characters are like those at both ends.
+ALIKE = [0x4e10..0x9fef, 0xac40..0xd78f, 0x20010..0x2ffef, 0x30010..0x3ffef, 0x40000..0xe0000 - 1, 0xe0200..0xeffff, 0xf0010..0x10fff0].freeze
+CHARS = ((0xa0..0xd7ff).to_a + (0xe000..0x10ffff).to_a).reject { |c| ALIKE.any? { |r| r.cover?(c) } }
+
+pieces = CHARS.each_slice(4000).map do |some|
+  Thread.new do
+    Slots.hold do
+      Dir.mktmpdir do |dir|
+        rows = some.map { |c| "/*#{[c].pack("U")}*/c()," }
+        File.write("#{dir}/w.rs", <<~RUST)
+          #[track_caller] const fn c() -> u32 { std::panic::Location::caller().column() }
+          static A: [u32; #{some.size}] = [\n#{rows.join("\n")}\n];
+          fn main() { for a in A { println!("{}", a - 5); } }
+        RUST
+        system("rustc", "--cap-lints", "allow", "-o", "#{dir}/w", "#{dir}/w.rs") or abort "rustc does not take this"
+        some.zip(`#{dir}/w`.split.map(&:to_i))
+      end
+    end
+  end
+end
+found = pieces.flat_map(&:value).to_h
+abort "a character without an answer" unless found.size == CHARS.size && found.values.all?
+ALIKE.each { |r| found[r.begin] = found[r.begin - 1] }
+runs = found.sort.slice_when { |a, b| a[1] != b[1] }.map(&:first)
+last = 0
+text = runs.map { |c, w| "#{(c - last).to_s(36)}#{%w[- = + *][w]}".tap { last = c } }.join
+File.write(File.join(__dir__, "../src/widths.rs"), <<~RUST)
+  // How wide rustc takes a character to be where it says where a panic happened. Written by dev/widths.
+
+  // Where the width changes: how much further on than the last time, in base 36, and to what: 0, 1, 2 or 3 columns.
+  const CHANGES: &str = "\\\n  #{text.scan(/.{1,150}/).join("\\\n  ")}";
+
+  // [(first character, width), ..]
+  fn changes() -> Vec<(u32, usize)> {
+      let (mut list, mut at, mut step) = (Vec::new(), 0, 0);
+      for c in CHANGES.chars() {
+          if let Some(d) = c.to_digit(36) {
+              step = step * 36 + d;
+              continue;
+          }
+          at += step;
+          step = 0;
+          list.push((at, "-=+*".find(c).unwrap_or(1)));
+      }
+      list
+  }
+
+  // The column rustc gives something that comes after `before` on its line.
+  pub fn column_after(before: &str) -> usize {
+      let list = changes();
+      let width = |c: char| match c {
+          '\\t' => 4,
+          _ if (c as u32) < 0xa0 => 1,
+          _ => list[list.partition_point(|(from, _)| *from <= c as u32) - 1].1,
+      };
+      1 + before.chars().map(width).sum::<usize>()
+  }
+RUST

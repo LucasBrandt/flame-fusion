@@ -4,11 +4,11 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use crate::ast::{add_file, die, file_path};
+use crate::ast::{add_file, die, file_path, note_text};
 use crate::crates::{Attr, Attrs};
 use crate::bridge::{Call, Export, ProcKind};
 use crate::lexer::{lex_for, Tok, T};
-use crate::macros::{punct, settle, EXACT};
+use crate::macros::{caller, punct, settle, EXACT};
 use crate::modules::{group_end, item_at, visibility};
 use crate::prelude::words;
 use crate::parser::{parent_dir, Parser, DERIVES};
@@ -412,6 +412,7 @@ impl Parser {
         // rustc does not see these either.
         let text = text.trim_start_matches('\u{FEFF}').replace("\r\n", "\n");
         let base = add_file(path);
+        note_text(base, &text);
         let mut toks = lex_for(&text, self.mods.krate, base + 1, self.mods.crates[self.mods.krate].hosts);
         toks.pop();
         let deps = self.mods.crates[self.mods.krate].deps.clone();
@@ -665,8 +666,8 @@ impl Parser {
         let input = toks[i + 2..close - 1].to_vec();
         let name = segs[segs.len() - 1].clone();
         if let Some(id) = self.find_macro(&segs) {
-            self.call = toks[i - 1].clone();
-            let made = self.expansion(id, input, line);
+            self.call = caller(&toks[i - 1], &toks[i]);
+            let made = self.expansion(id, input, self.call.line);
             self.walk(made, place, out);
             return end;
         }

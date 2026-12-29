@@ -156,12 +156,12 @@ module Rust
     end
 
     def replace_bytes(range, to)
-      n = byte_slice(range).bytesize
+      before = bytesize
       c = caps
       super
       final = bytesize
       @caps = c
-      room(final) if to.bytesize > n
+      room(final) if final > before
       self
     end
   end

@@ -419,6 +419,11 @@ pub trait Read {
         self
     }
 
+    // How many bytes are left, as far as that can be known: std's private trait SizeHint.
+    fn bytes_left(&self) -> (usize, Option<usize>) {
+        (0, None)
+    }
+
     fn bytes(self) -> Bytes<Self> {
         Bytes { inner: self }
     }
@@ -457,6 +462,10 @@ impl<R: Read> Iterator for Bytes<R> {
             };
         }
     }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.inner.bytes_left()
+    }
 }
 
 #[derive(Debug)]
@@ -481,6 +490,15 @@ impl<T, U> Chain<T, U> {
 }
 
 impl<T: Read, U: Read> Read for Chain<T, U> {
+    fn bytes_left(&self) -> (usize, Option<usize>) {
+        let (a, b) = (self.first.bytes_left(), self.second.bytes_left());
+        let most = match (a.1, b.1) {
+            (Some(x), Some(y)) => x.checked_add(y),
+            _ => None,
+        };
+        (a.0 + b.0, most)
+    }
+
     fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
         if !self.done_first {
             match self.first.read(buf)? {
@@ -565,6 +583,12 @@ impl<T> Take<T> {
 }
 
 impl<T: Read> Read for Take<T> {
+    fn bytes_left(&self) -> (usize, Option<usize>) {
+        let (least, most) = self.inner.bytes_left();
+        let most = most.map_or(self.limit, |n| (n as u64).min(self.limit));
+        ((least as u64).min(self.limit) as usize, Some(most as usize))
+    }
+
     #[at("alloc/src/io/util.rs:244:9")]
     fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
         if self.limit == 0 {
@@ -822,6 +846,10 @@ pub trait Seek {
 // ---- slices, vectors and friends ----
 
 impl Read for &[u8] {
+    fn bytes_left(&self) -> (usize, Option<usize>) {
+        (self.len(), Some(self.len()))
+    }
+
     fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
         let n = buf.len().min(self.len());
         buf[..n].copy_from_slice(&self[..n]);
@@ -1363,6 +1391,12 @@ impl<R: Seek> BufReader<R> {
 }
 
 impl<R: Read> Read for BufReader<R> {
+    fn bytes_left(&self) -> (usize, Option<usize>) {
+        let held = self.buf.len() - self.pos;
+        let (least, most) = self.inner.bytes_left();
+        (least + held, most.and_then(|n| n.checked_add(held)))
+    }
+
     fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
         if self.pos == self.buf.len() && buf.len() >= self.cap {
             self.discard_buffer();
@@ -1885,6 +1919,10 @@ pub const fn empty() -> Empty {
 }
 
 impl Read for Empty {
+    fn bytes_left(&self) -> (usize, Option<usize>) {
+        (0, Some(0))
+    }
+
     fn read(&mut self, _buf: &mut [u8]) -> Result<usize> {
         Ok(0)
     }
@@ -1932,6 +1970,10 @@ pub const fn repeat(byte: u8) -> Repeat {
 }
 
 impl Read for Repeat {
+    fn bytes_left(&self) -> (usize, Option<usize>) {
+        (usize::MAX, None)
+    }
+
     fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
         buf.fill(self.byte);
         Ok(buf.len())
