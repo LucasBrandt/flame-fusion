@@ -1247,7 +1247,7 @@ module Rust
     end
 
     def find
-      try_each { |x| return Some[x] if yield(x); toss(x) }
+      try_each { |x| return Some[x] if @owned ? Rust.or_toss(self, x) { yield x } : yield(x); toss(x) }
       None
     end
 
@@ -1359,8 +1359,11 @@ module Rust
 
     def partition(into = nil)
       yes, no = [], []
-      use_up { |x| (yield(x) ? yes : no) << x }
+      use_up { |x| ((@owned ? Rust.or_toss(self, x) { yield x } : yield(x)) ? yes : no) << x }
       into ? Tuple[Iter.of(yes).gather(into), Iter.of(no).gather(into)] : Tuple[yes, no]
+    rescue StandardError
+      [*no, *yes].each { |x| toss(x) }
+      raise
     end
 
     def unzip(*into)
@@ -2099,6 +2102,10 @@ module Rust
     def initialize(it, f = nil) = (@it, @f = it, f)
     def hint = @it.hint
     def release = (@it.release; Rust.drop(@f))
+
+    # The closure that looks at each item. If it panics, the item it looked at is dropped.
+    def tester = @owned ? method(:test) : @f
+    def test(x) = @owned ? Rust.or_toss(self, x) { @f.call(x) } : @f.call(x)
   end
 
   class ByRef < Adapter
@@ -2177,17 +2184,17 @@ module Rust
     def pull_back = back_each { |x| return x }.then { DONE }
 
     def fold_each
-      f = @f
+      f = tester
       @it.fold_each { |x| f.call(x) ? yield(x) : toss(x) }
     end
 
     def try_each
-      f = @f
+      f = tester
       @it.try_each { |x| f.call(x) ? yield(x) : toss(x) }
     end
 
     def back_each
-      f = @f
+      f = tester
       @it.back_each { |x| f.call(x) ? yield(x) : toss(x) }
     end
   end
@@ -2222,12 +2229,12 @@ module Rust
         if @front
           x = @front.pull
           return x unless DONE.equal?(x)
-          @front = nil
+          end_of_front
         end
         next if !@over && (@front = outer(@it.pull))
         return DONE unless @rear
         x = @rear.pull
-        @rear = nil if DONE.equal?(x)
+        end_of_rear if DONE.equal?(x)
         return x
       end
     end
@@ -2237,12 +2244,12 @@ module Rust
         if @rear
           x = @rear.pull_back
           return x unless DONE.equal?(x)
-          @rear = nil
+          end_of_rear
         end
         next if !@over && (@rear = outer(@it.pull_back))
         return DONE unless @front
         x = @front.pull_back
-        @front = nil if DONE.equal?(x)
+        end_of_front if DONE.equal?(x)
         return x
       end
     end
@@ -2258,16 +2265,18 @@ module Rust
 
     def trusted? = @each.is_a?(::Integer) && @it.trusted?
     def release = (@front&.release; @rear&.release; @it.release)
+    def end_of_front = (it, @front = @front, nil; it&.release)
+    def end_of_rear = (it, @rear = @rear, nil; it&.release)
     def fold_each(&) = through(:fold_each, &)
     def try_each(&) = through(:try_each, &)
 
     def through(how, &)
       @front&.public_send(how, &)
-      @it.public_send(how) { |x| (@front = outer(x)).public_send(how, &) } unless @over
-      @front = nil
+      end_of_front
+      @it.public_send(how) { |x| (@front = outer(x)).public_send(how, &); end_of_front } unless @over
       @over = true
       @rear&.public_send(how, &)
-      @rear = nil
+      end_of_rear
     end
   end
 
@@ -2450,7 +2459,7 @@ module Rust
       if @a
         x = @a.pull
         return x unless DONE.equal?(x)
-        @a = nil
+        end_of_a
       end
       @b ? @b.pull : DONE
     end
@@ -2459,7 +2468,7 @@ module Rust
       if @b
         x = @b.pull_back
         return x unless DONE.equal?(x)
-        @b = nil
+        end_of_b
       end
       @a ? @a.pull_back : DONE
     end
@@ -2470,24 +2479,27 @@ module Rust
       [[a + b, ENDLESS[0]].min, m && n && m + n]
     end
 
+    # One that is through is dropped, with whatever it did not give out: `rev().take(2)` leaves the rest.
+    def end_of_a = (a, @a = @a, nil; a&.release)
+    def end_of_b = (b, @b = @b, nil; b&.release)
     def trusted? = (@a.nil? || @a.trusted?) && (@b.nil? || @b.trusted?)
     def release = (@a&.release; @b&.release)
 
     def fold_each(&)
       @a&.fold_each(&)
-      @a = nil
+      end_of_a
       @b&.fold_each(&)
     end
 
     def try_each(&)
       @a&.try_each(&)
-      @a = nil
+      end_of_a
       @b&.try_each(&)
     end
 
     def back_each(&)
       @b&.back_each(&)
-      @b = nil
+      end_of_b
       @a&.back_each(&)
     end
   end
@@ -2598,22 +2610,23 @@ module Rust
   class Fuse < Adapter
     def pull
       return DONE unless @it
-      @it = nil if DONE.equal?(x = @it.pull)
+      finish if DONE.equal?(x = @it.pull)
       x
     end
 
     def pull_back
       return DONE unless @it
-      @it = nil if DONE.equal?(x = @it.pull_back)
+      finish if DONE.equal?(x = @it.pull_back)
       x
     end
 
+    def finish = (it, @it = @it, nil; it&.release)
     def hint = @it ? @it.hint : [0, 0]
     def trusted? = @it.nil? || @it.trusted?
     def release = @it&.release
-    def fold_each(&) = (@it&.fold_each(&); @it = nil)
-    def try_each(&) = (@it&.try_each(&); @it = nil)
-    def back_each(&) = (@it&.back_each(&); @it = nil)
+    def fold_each(&) = (@it&.fold_each(&); finish)
+    def try_each(&) = (@it&.try_each(&); finish)
+    def back_each(&) = (@it&.back_each(&); finish)
   end
 
   class TakeWhile < Adapter
@@ -2621,7 +2634,7 @@ module Rust
 
     def pull
       return DONE if @over || DONE.equal?(x = @it.pull)
-      return x if @f.call(x)
+      return x if test(x)
       @over = true
       toss(x)
       DONE
@@ -2631,7 +2644,7 @@ module Rust
 
     def try_each
       @over || @it.try_each do |x|
-        next yield(x) if @f.call(x)
+        next yield(x) if test(x)
         @over = true
         toss(x)
         break
@@ -2649,7 +2662,7 @@ module Rust
 
     def from_start
       @it.try_each do |x|
-        next toss(x) if !@started && @f.call(x)
+        next toss(x) if !@started && test(x)
         @started = true
         yield x
       end
@@ -5152,6 +5165,13 @@ module Rust
     def after(x)
       yield
       x
+    end
+
+    def or_toss(it, x)
+      yield
+    rescue StandardError
+      it.toss(x)
+      raise
     end
 
     # A function without a result, where its result goes somewhere.

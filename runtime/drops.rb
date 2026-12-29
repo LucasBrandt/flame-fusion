@@ -391,3 +391,15 @@ module Rust
     type.define_method(:tidy) { |*parts| tidy.new(self, parts) }
   end
 end
+
+class Array
+  # A clone that panics takes those made before it along.
+  def deep_dup
+    out = []
+    each { |x| out << x.deep_dup }
+    out
+  rescue StandardError
+    Rust.drop_each(out)
+    raise
+  end
+end
