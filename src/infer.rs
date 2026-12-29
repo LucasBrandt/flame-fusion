@@ -1006,7 +1006,7 @@ impl Cx {
                 map.insert(n.clone(), exact.clone());
                 true
             }
-            (Ty::Con(n, _), Ty::Var(v)) => match self.kinds[*v] {
+            (Ty::Con(n, _), Ty::Var(v)) if n != "_" => match self.kinds[*v] {
                 'i' => is_int(n) || n == "Int",
                 'f' => is_float(n),
                 _ => true,
@@ -6241,7 +6241,13 @@ impl Cx {
             }
             // `<_>::infinite()`: whose it is comes out later, but only one trait has such a function.
             if matches!(self.shallow(&ty), Ty::Var(_)) && p.owner.is_some() {
-                let ids: Vec<usize> = (0..self.sigs.len()).filter(|i| self.sigs[*i].in_trait && self.sigs[*i].user && self.sigs[*i].name == last).collect();
+                let mut ids: Vec<usize> = (0..self.sigs.len()).filter(|i| self.sigs[*i].in_trait && self.sigs[*i].user && self.sigs[*i].name == last).collect();
+                if ids.len() > 1 {
+                    // Of those that are in scope.
+                    let strict = self.strict.replace(true);
+                    ids.retain(|i| self.can_call(&self.sigs[*i].trait_name));
+                    self.strict.set(strict);
+                }
                 if ids.len() == 1 {
                     return self.inst(ids[0], Some(ty), &p.gens);
                 }
