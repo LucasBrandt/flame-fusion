@@ -139,6 +139,7 @@ pub struct Cx {
     pub const_vals: HashMap<String, Expr>,
     pub indexed: HashSet<usize>, // method calls that stand for `&x[i]`
     passed: Option<usize>, // how many arguments the path being resolved is called with
+    pub unchanged: HashSet<usize>, // method calls that give back what they are called on
     pub once: HashSet<usize>, // calls that use up the closure
     pub editions: HashMap<usize, usize>,
     pub closure_rets: HashMap<usize, Ty>,
@@ -2527,6 +2528,27 @@ impl Cx {
         if ids.len() < 2 {
             return None;
         }
+        if res.bound.is_none() {
+            // `(x - y).as_()` with `T: As<f64>`: nothing says any more that this is a T, but if some
+            // parameter is of this type, rustc goes by what is known about that.
+            let mut told: Vec<Ty> = Vec::new();
+            for (tag, _) in &self.given {
+                if self.env.get(tag).is_some_and(|t| self.resolved(t) == self.resolved(&res.recv)) {
+                    for b in self.promises(tag) {
+                        if con_name(&b) == s.trait_name && !told.contains(&b) {
+                            told.push(b);
+                        }
+                    }
+                }
+            }
+            if let [Ty::Con(_, want)] = told.as_slice() {
+                let want: Vec<Ty> = want.iter().filter(|a| !is_binding(a)).cloned().collect();
+                let fits = ids.iter().find(|i| self.args_fit(&s.trait_name, &self.sigs[**i].trait_args, &want, &res.recv, &mut HashMap::new()));
+                if let Some(id) = fits {
+                    return Some(*id);
+                }
+            }
+        }
         self.in_trait(&s.trait_name, &s.name).into_iter().find(|i| self.sigs[*i].in_trait)
     }
 
@@ -3082,6 +3104,7 @@ impl Cx {
         self.chains = HashMap::new();
         self.once = HashSet::new();
         self.indexed = HashSet::new();
+        self.unchanged = HashSet::new();
         self.const_res = HashMap::new();
         self.mut_inner = HashMap::new();
         self.ref_binds = HashMap::new();
@@ -5164,6 +5187,13 @@ impl Cx {
             let t = self.index(e, recv, &args[0]);
             self.indexed.insert(e.id);
             return if name == "index" { ref_to(t) } else { mut_to(t) };
+        }
+        if let (Ty::Ref(x) | Ty::RefMut(x), true) = (self.own(&rt), args.is_empty() && (name == "deref" || name == "deref_mut")) {
+            // `impl Deref for &T`: what it leads to is what it points at.
+            if self.known(&x) && self.known_as(&rt).is_none_or(|t| !t.starts_with('&')) && self.lookup(&x, name).is_empty() && self.deref_step(&x).is_none() {
+                self.unchanged.insert(e.id);
+                return if name == "deref" { ref_to(*x) } else { mut_to(*x) };
+            }
         }
         let mut res = if name == "fmt" && args.len() == 1 {
             self.find_fmt(e, &rt)

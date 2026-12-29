@@ -5937,6 +5937,9 @@ impl Gen {
     }
 
     fn method(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, elide: bool) -> String {
+        if self.cx.unchanged.contains(&e.id) {
+            return self.hold(recv);
+        }
         if self.cx.indexed.contains(&e.id) {
             let place = Expr { id: e.id, line: e.line, kind: ExprKind::Index(Box::new(recv.clone()), Box::new(args[0].clone())) };
             return if name == "index" { self.hold(&place) } else { self.mutref(&place) };
