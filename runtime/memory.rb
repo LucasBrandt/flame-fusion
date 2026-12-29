@@ -1026,6 +1026,8 @@ module Rust
 
     # A field of what this points at.
     def field(off, type) = Ptr.new(@mem, @at + off, type)
+    # Where something is that takes no room does not say which of several it is.
+    def empty_field(off, key, type) = Ptr.of(v.ref_at(key), type).tap { |p| p.mem.home ||= [@mem, @at + off] if @mem }
 
     def is_null = @mem.nil? && @at == 0
     def lost? = @mem && @mem.home == :lost
