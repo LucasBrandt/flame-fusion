@@ -993,6 +993,7 @@ impl Parser {
             return;
         }
         if self.is("fn") {
+            let named = (self.toks[self.pos + 1].line, self.toks[self.pos + 1].col);
             let mut f = self.fn_def(is_async);
             f.rb = rb;
             f.tracked = attrs.has("track_caller");
@@ -1010,6 +1011,7 @@ impl Parser {
                     name: f.name.clone(),
                     ignore: if attrs.has("ignore") { Some(attrs.text("ignore").unwrap_or_default()) } else { None },
                     panics: if attrs.has("should_panic") { Some(attrs.text("should_panic").unwrap_or_default()) } else { None },
+                    at: named,
                 });
             }
             self.prog.fns.push(Rc::new(f));

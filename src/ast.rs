@@ -323,6 +323,7 @@ pub struct TestDef {
     pub name: String,
     pub ignore: Option<String>,
     pub panics: Option<String>, // what a should_panic message must contain
+    pub at: (usize, usize), // the line and column of its name
 }
 
 pub fn con(name: &str) -> Ty {

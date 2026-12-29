@@ -15,8 +15,9 @@ NATIVE = ENV["VERNEUIL"] || File.join(ROOT, "target/debug/verneuil")
 ENV.delete("RUST_BACKTRACE")
 
 # One program. `key` names rustc's answer in the cache, `codes` are the exit codes that count as well
-# behaved. `build` compiles: build.call(:rustc or :verneuil, path to write to) => what went wrong, or nil.
-Example = Struct.new(:id, :src, :key, :codes, :env, :args, :build, keyword_init: true)
+# behaved. `varies` is what no two compilers agree on, by the test's own word: [["stdout" or "stderr", regex, what to
+# read instead], ..]. `build` compiles: build.call(:rustc or :verneuil, path to write to) => what went wrong, or nil.
+Example = Struct.new(:id, :src, :key, :codes, :env, :args, :varies, :build, keyword_init: true)
 
 class Comparison
   # Some print it, and everybody has a different one.
@@ -142,7 +143,8 @@ class Comparison
   end
 
   # These may do something else every time they run, though most of the time they do not.
-  def fickle?(src) = src.match?(/Hash(Map|Set|er)|RandomState|thread|spawn|Instant|SystemTime/)
+  # rustc's test runner runs tests side by side, and they finish in any order.
+  def fickle?(src) = src.match?(/Hash(Map|Set|er)|RandomState|thread|spawn|Instant|SystemTime|#\[test\]/)
 
   # rustc's test runner runs tests at the same time, and says how each went when it is done: any order will do.
   def in_order(out) = out.sub(/^running \d+ tests\n\K(?:test .*\n)+/) { |block| block.lines.sort.join }
@@ -209,6 +211,11 @@ class Comparison
     # Panics say where they happen, and the two programs are not in the same place.
     err = settle(err)
     out = in_order(out) if out.valid_encoding?
+    plain = lambda do |s, name|
+      x.varies.to_a.select { |which, *| which == name }.reduce(s) { |text, (_, from, to)| text&.gsub(from) { to } }
+    end
+    out, err = plain[out, "stdout"], plain[err, "stderr"]
+    want = [plain[want[0], "stdout"], want[1], plain[want[2], "stderr"]]
     same = [[out, want[0]], [err, want[2]]].map do |ours, theirs|
       theirs.nil? || [ours, theirs].map { |s| s.gsub(ELSEWHERE, "main.rs").gsub(/; finished in [\d.]+s$/, "") }.uniq.size == 1
     end
