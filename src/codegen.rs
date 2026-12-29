@@ -3270,12 +3270,17 @@ impl Gen {
                         }
                         let s = self.hold(inner);
                         match self.kind(t) {
+                            Kind::Value if drops && !self.is_steady(&s) => format!("{}.update {{ |cur| Rust.swap_in({}, cur) }}", atom(&s), v),
                             Kind::Value => format!("{}.v = {}", atom(&s), over(&format!("{}.v", atom(&s)))),
                             Kind::InPlace => if drops { format!("Rust.overwrite({}, {})", s, v) } else { format!("{}.replace({})", atom(&s), v) },
                         }
                     }
                     Ty::Con(n, _) if n == "*ptr" => {
                         let s = self.hold(inner);
+                        if drops && !self.repeatable(inner) {
+                            let tmp = self.temp();
+                            return format!("({} = {}).v = {}", tmp, s, over(&format!("{}.v", tmp)));
+                        }
                         format!("{}.v = {}", atom(&s), over(&format!("{}.v", atom(&s))))
                     }
                     Ty::Con(n, _) if n == "Guard" => {

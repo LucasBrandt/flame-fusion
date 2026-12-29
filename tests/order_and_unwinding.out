@@ -1,0 +1,56 @@
+drop a
+true
+drop b
+true
+drop c
+true
+mk s
+drop s
+true
+mk fru
+drop fru
+true
+mk e1
+drop e1
+mk e1
+e1 true
+drop e1
+mk e2
+e2
+drop e2
+mk e1
+e1 true
+drop e1
+mk e2
+drop e2
+None Some(1) None
+mk v1
+mk v2
+drop v2
+drop v1
+true
+mk old
+drop old
+true
+mk l
+it 0
+drop l
+mk l
+drop l
+mk l
+it 2
+drop l
+mk m
+drop m
+5
+mk base
+base false
+mk n2
+n2 true
+mk z1
+mk z2
+drop z2
+z z1
+drop z1
+drop n2
+drop base

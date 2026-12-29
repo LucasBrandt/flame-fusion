@@ -1,0 +1,25 @@
+mk:a mk:v1 mk:t0 mk:t1 mk:b mk:l0 mk:l1 
+mk:o1 o() 
+mk:o2 o() d:o1 
+mk:a2 d() d:a 
+me d:o2 
+mk:a3 me d:a2 
+mk:v2 v() 1 d:v1 
+mk:t0b me d:t0 
+mk:t1b me d:t1 
+mk:b2 me d:b 
+mk:b3 d:b2 
+mk:l0b me 0 d:l0 
+mk:c1 mk:c2 d:c1 
+v() d:v2 
+mk:f 
+mk:x mk:y d:x mk:z d:y 
+mk:p mk:q d:a3 
+mk:1 mk:2 mk:3 d:1 d:2 d:3 d:p end
+mk:it d:l0b mk:it d:l1 
+mk:m0 mk:m1 mk:m2 d:m1 
+mk:n0 mk:n1 mk:n2 1 d:n1 
+d:n0 d:n2 
+mk:ok mk:er d:ok 
+fin
+d:er d:m0 d:m2 d:z d:c2 d:q d:f d:t0b d:t1b d:b3 d:it d:it 

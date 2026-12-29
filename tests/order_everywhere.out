@@ -1,0 +1,41 @@
+v=5 i=1 at1 
+v=5 at1 
+c=9 a=0 b=1 
+c=9 a=0 b=1 
+[[1, 0], [10, 4]]
+r=1 me a=1 
+r=1 me 
+n=1 getf1 arg=2 dbl 
+z=1 dbl 
+me a=1 b=2 14
+y=1 x=2 lo=1 hi=3 e=7 
+rhs=1 oob=5 [index out of bounds: the len is 1 but the index is 5] 
+rhs=1 oob=5 [index out of bounds: the len is 1 but the index is 5] 
+l=9 [index out of bounds: the len is 2 but the index is 9] 
+z=0 num=1 [attempt to divide by zero] 
+a=3 b=3 [attempt to add with overflow] 
+[called `Option::unwrap()` on a `None` value] 
+zero=0 i=1 [attempt to divide by zero] 
+a=false c=true d=false 
+t1=1 t2=2 t3=3 t4=3 true
+x=5 g1=false g2=true 2
+f1=1 f2=2 w=5 na=3 nb=4 1 4 3     2
+l=1 r=1 t=true 
+l=1 r=2 yes=1 [assertion `left == right` failed: msg 1
+  left: 1
+ right: 2] 
+dbg=1 
+len=3 s1=0 s2=3 at=1 what=8 
+[3, 8, 1, 2, 3]
+m=4 f=4 m=9 f=9 m=2 f=2 [4, 2]
+pop=Some(1) pop=Some(2) pop=Some(3) pop=None 
+s="a" t="b" u="c" abc
+n=1 a=2 3
+[0, 0, 1] 2
+q=1 w=2 in=1 4
+c1=1 c2=2 -1
+neg=3 not=0 
+cast=300 ,
+k=1 v=2 x=3 e=1 d=0 ix=1 {1: 5} 5
+b0=0 b1=1 1
+ret=() 

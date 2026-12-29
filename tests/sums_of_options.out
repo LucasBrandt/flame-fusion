@@ -1,0 +1,7 @@
+Some(Mo(3)) None
+Mo(300)
+p1
+px
+Err("invalid digit found in string")
+Some(0.75) Ok(0.3)
+Some(1)

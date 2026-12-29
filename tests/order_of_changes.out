@@ -1,0 +1,59 @@
+102
+203
+(3002, 2)
+402
+[1, 2, 3, 4, 5, 1, 7, 8, 9] 5
+[1, 2, 3, 4, 5, 1, 8, 8, 9] 6
+[1, 7, 2, 4]
+803
+904
+4
+[0, 1, 0, 0, 0]
+val1
+ix0
+ix1
+val2
+[2, 4, 3]
+left
+right
+[7, 4, 3]
+3
+16
+17
+6
+ix1
+index_mut 1
+val3
+aa 2 3
+val9
+ix0
+index_mut 0
+[M(9), M(5)]
+ix1
+val4
+aa 1 4
+[M(1), M(5)]
+2
+RefCell { value: 15 }
+RefCell { value: [1, 8] }
+rhs
+ix1
+val5
+ab ["", "x"]
+false
+10
+4
+7
+val6
+Some(7)
+val2
+val1
+{1: 2}
+val3
+val4
+2
+[7, 4, 3, 3, 4]
+[50, 4, 3, 3, 57]
+val8
+val0
+[50, 8]

@@ -1,0 +1,22 @@
+
+thread 'main' panicked at tests/order_and_unwinding.rs:12:13:
+eq
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/order_and_unwinding.rs:29:9:
+deref
+
+thread 'main' panicked at tests/order_and_unwinding.rs:64:24:
+RefCell already mutably borrowed
+
+thread 'main' panicked at tests/order_and_unwinding.rs:71:40:
+index out of bounds: the len is 1 but the index is 3
+
+thread 'main' panicked at tests/order_and_unwinding.rs:76:67:
+index out of bounds: the len is 1 but the index is 4
+
+thread 'main' panicked at tests/order_and_unwinding.rs:83:17:
+mid
+
+thread 'main' panicked at tests/order_and_unwinding.rs:93:17:
+asg
