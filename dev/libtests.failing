@@ -1,6 +1,6 @@
 # 3156 of 3259 pass, 28 rejected, 12 refused while running, 63 wrong of rust-1.101.0
 alloc::arc::eq_unsized_slice wrong: panicked at tests/arc.rs:113:5: | assertion failed: a != b
-alloc::arc::new_uninit_slice_capacity_overflow wrong: error: array size too big (ArgumentError) at part0.rb:7025:in 'Array#initialize'
+alloc::arc::new_uninit_slice_capacity_overflow wrong: error: array size too big (ArgumentError) at part0.rb:7030:in 'Array#initialize'
 alloc::boxed::panic_no_leak reject: Ruby allocates everything its own way, so an allocator of your own would never be asked (tests/boxed.rs:121)
 alloc::boxed::uninitialized_zero_size_box wrong: panicked at tests/boxed.rs:37:5: | assertion `left == right` failed | left: 0x600000010000 | right: 0x1
 alloc::collections::binary_heap::test_in_place_iterator_specialization refuse: error: Verneuil lost track of where this reference points
@@ -12,18 +12,18 @@ alloc::io::buffered::test_buffered_reader_stream_position_panic wrong: prints "t
 alloc::io::copy::copy_specializes_from_slice wrong: panicked at tests/io/copy.rs:117:5: | assertion `left == right` failed | left: 61440 | right: 8192
 alloc::io::copy::copy_specializes_from_vecdeque wrong: panicked at tests/io/copy.rs:109:5: | assertion `left == right` failed | left: 512 | right: 1024
 alloc::rc::eq_unsized_slice wrong: panicked at tests/rc.rs:114:5: | assertion failed: a != b
-alloc::rc::new_uninit_slice_capacity_overflow wrong: error: array size too big (ArgumentError) at part5.rb:7725:in 'Array#initialize'
+alloc::rc::new_uninit_slice_capacity_overflow wrong: error: array size too big (ArgumentError) at part5.rb:7729:in 'Array#initialize'
 alloc::slice::test_in_place_iterator_specialization reject: cannot infer the receiver type of `.as_ptr()`; add an annotation (tests/slice.rs:1404)
 alloc::slice::test_split_iterators_size_hint reject: macro `f!` is not supported (tests/slice.rs:923)
 alloc::str::test_join_inconsistent_borrow_grow wrong: note: test did not panic as expected at tests/str.rs:199:4
-alloc::str::test_join_inconsistent_borrow_shrink wrong: panicked at tests/str.rs:194:5: | assertion `left == right` failed | left: "123456-0-0" | right: "#<WeirdBorrow:0x0000000120c3e260>-#<WeirdB
+alloc::str::test_join_inconsistent_borrow_shrink wrong: panicked at tests/str.rs:194:5: | assertion `left == right` failed | left: "123456-0-0" | right: "#<WeirdBorrow:0x00000001246ae508>-#<WeirdB
 alloc::vec::extract_if_debug refuse: error: an iterator std would print in a way Verneuil does not know
 alloc::vec::from_into_inner wrong: panicked at tests/vec.rs:1494:5: | assertion `left == right` failed | left: 0x600000010000 | right: 0x600000010410
 alloc::vec::test_box_zero_allocator reject: Ruby allocates everything its own way, so an allocator of your own would never be asked (tests/vec.rs:2833)
 alloc::vec::test_drain_index_overflow refuse: error: took more than 15 seconds
 alloc::vec::test_drain_leak wrong: panicked at tests/vec.rs:938:77: | panic in `drop` | panicked at tests/vec.rs:955:5: | assertion `left == right` failed | left: 3 | right: 4
 alloc::vec::test_drain_max_vec_size refuse: error: took more than 15 seconds
-alloc::vec::test_extend_from_within_panicking_clone wrong: panicked at tests/vec.rs:2754:17: | panic! at the clone | error: undefined method 'fetch_add' for nil (NoMethodError) at part28.rb:6777:in '
+alloc::vec::test_extend_from_within_panicking_clone wrong: panicked at tests/vec.rs:2754:17: | panic! at the clone | error: undefined method 'fetch_add' for nil (NoMethodError) at part28.rb:6781:in '
 alloc::vec::test_from_iter_partially_drained_in_place_specialization wrong: panicked at tests/vec.rs:1288:5: | assertion `left == right` failed | left: 0x600000010000 | right: 0x600000010810
 alloc::vec::test_from_iter_specialization wrong: panicked at tests/vec.rs:1276:5: | assertion `left == right` failed | left: 0x600000011020 | right: 0x600000011830
 alloc::vec::test_from_iter_specialization_head_tail_drop wrong: panicked at tests/vec.rs:1354:5: | assertion `left == right` failed: specialization was applied | left: 0x600000012040 | right: 0x6000000128
@@ -31,7 +31,7 @@ alloc::vec::test_from_iter_specialization_panic_during_drop_doesnt_leak wrong: p
 alloc::vec::test_into_flattened_size_overflow refuse: error: Verneuil cannot flatten lists of that many units
 alloc::vec::test_into_iter_drop_allocator reject: Ruby allocates everything its own way, so an allocator of your own would never be asked (tests/vec.rs:1225)
 alloc::vec::test_into_iter_leak wrong: panicked at tests/vec.rs:1177:72: | panic in `drop` | panicked at tests/vec.rs:1183:5: | assertion `left == right` failed | left: 2 | right:
-alloc::vec::test_retain_drop_panic wrong: panicked at tests/vec.rs:357:17: | explicit panic | error: undefined method 'v' for nil (NoMethodError) at part29.rb:6796:in 'Wrap#drop!'
+alloc::vec::test_retain_drop_panic wrong: panicked at tests/vec.rs:357:17: | explicit panic | error: undefined method 'v' for nil (NoMethodError) at part29.rb:6800:in 'Wrap#drop!'
 alloc::vec::test_splice_forget wrong: panicked at tests/vec.rs:1049:5: | assertion `left == right` failed | left: [1, 2, 3, 4, 5] | right: [1, 2]
 alloc::vec::test_vec_dedup_panicking wrong: panicked at tests/vec.rs:2618:17: | assertion failed: self.index != 4 | panicked at tests/vec.rs:2650:9: | expected: [Panic { drop_counter: 
 alloc::vec::vec_macro_repeating_null_raw_fat_pointer wrong: error: no implicit conversion of nil into Integer (TypeError) at part30.rb:4078:in 'Rust::HandleType#bytes'
@@ -45,7 +45,7 @@ core::any::dyn_type_name reject: Verneuil does not know what rustc calls a `dyn 
 core::array::array_default_impl_avoids_leaks_on_panic wrong: panicked at tests/array.rs:298:17: | bomb limit exceeded | panicked at tests/array.rs:319:5: | assertion `left == right` failed | left: 3 | 
 core::array::array_from_ref wrong: panicked at tests/array.rs:14:5: | assertion `left == right` failed | left: ["Hello World!"] | right: ["Hello World!"]
 core::cell::cell_does_not_clone wrong: panicked at tests/cell.rs:377:13: | explicit panic
-core::cell::unsafe_cell_unsized wrong: error: undefined method '>=' for nil (NoMethodError) at part5.rb:5001:in 'Rust::Ptr#slice'
+core::cell::unsafe_cell_unsized wrong: error: undefined method '>=' for nil (NoMethodError) at part5.rb:5002:in 'Rust::Ptr#slice'
 core::char::test_encode_utf8 wrong: panicked at tests/char.rs:358:9: | assertion `left == right` failed | left: 0x600000010000 | right: 0x600000010110
 core::clone::cstr_metadata_is_length_with_nul wrong: panicked at tests/clone.rs:122:5: | assertion `left == right` failed | left: 7 | right: ()
 core::fmt::test_fmt_debug_of_raw_pointers wrong: panicked at tests/fmt/mod.rs:64:5: | assertion `left == right` failed | left: "0x100" | right: "Pointer { addr: 0x100, metadata: 3 }"
@@ -56,9 +56,9 @@ core::hash::sip::test_hash_no_concat_alias reject: cannot find `SipHasher::new`,
 core::hash::sip::test_hash_usize reject: cannot find `SipHasher::new`, or Verneuil has not learned it yet (tests/hash/sip.rs:22)
 core::hash::sip::test_siphash_2_4 reject: cannot find `SipHasher::new_with_keys`, or Verneuil has not learned it yet (tests/hash/sip.rs:209)
 core::hash::sip::test_write_short_works reject: cannot find `SipHasher::new`, or Verneuil has not learned it yet (tests/hash/sip.rs:309)
-core::hash::test_build_hasher_dyn_compatible wrong: ends the process, exit 1: part0.rb: part0.rb:4911: syntax errors found (SyntaxError) | 4909 | | 4910 | def | > 4911 | Rust::DefaultHasher.ne
+core::hash::test_build_hasher_dyn_compatible wrong: ends the process, exit 1: part0.rb: part0.rb:4912: syntax errors found (SyntaxError) | 4910 | | 4911 | def | > 4912 | Rust::DefaultHasher.ne
 core::hint::select_unpredictable_drop_on_panic wrong: ends the process, exit 134: 
-core::intrinsics::test_write_bytes_in_const_contexts wrong: error: uninitialized constant INTRINSICS_TEST (NameError) at part8.rb:5921:in 'Object#test_write_bytes_in_const_contexts'
+core::intrinsics::test_write_bytes_in_const_contexts wrong: error: uninitialized constant INTRINSICS_TEST (NameError) at part8.rb:5923:in 'Object#test_write_bytes_in_const_contexts'
 core::iter::adapters::flatten::test_flatten_one_shot_arrays wrong: panicked at tests/iter/adapters/flatten.rs:275:5: | assertion `left == right` failed | left: (0, None) | right: (10, Some(10))
 core::iter::adapters::step_by::test_iterator_step_by_nth_overflow reject: no method `step_by` on `&mut iter::adapters::step_by::Test`, or Verneuil has not learned it yet (tests/iter/adapters/step_by.rs:77)
 core::iter::adapters::step_by::test_iterator_step_by_nth_overflow_on_none reject: no method `step_by` on `&mut iter::adapters::step_by::Test_2`, or Verneuil has not learned it yet (tests/iter/adapters/step_by.rs:121)
@@ -98,7 +98,7 @@ std_sync::lazy_lock::sync_lazy_default reject: no default value for `Lazy<Mutex<
 std_sync::mutex::test_panics refuse: panicked at tests/sync/mutex.rs:280:13: | test panic with mutex once | panicked at tests/sync/mutex.rs:285:27: | called `Result::unwrap()` o
 std_sync::rwlock::test_rwlock_max_readers refuse: error: took more than 15 seconds
 std_sync_view::sync_view_access reject: cannot find `std::sync::SyncView::new`, or Verneuil has not learned it yet (tests/sync_view.rs:52)
-std_sync_view::sync_view_const wrong: error: uninitialized constant EMPTY (NameError) at part0.rb:4075:in 'Object#sync_view_const'
+std_sync_view::sync_view_const wrong: error: uninitialized constant EMPTY (NameError) at part0.rb:4076:in 'Object#sync_view_const'
 std_sync_view::sync_view_forwarding reject: cannot find `SyncView::new`, or Verneuil has not learned it yet (tests/sync_view.rs:78)
 std_sync_view::sync_view_pinned_projection reject: no method `get_ref` on `&Pinned`, or Verneuil has not learned it yet (tests/sync_view.rs:66)
 std_type_name_unsized::type_name_unsized wrong: panicked at tests/type-name-unsized.rs:26:5: | assertion `left == right` failed | left: "core::marker::Send" | right: "dyn core::marker::Sen

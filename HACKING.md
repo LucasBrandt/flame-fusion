@@ -304,6 +304,9 @@ A cell over a variable (`Rust::Ref.new(-> { x }, ..)`) is about the Ruby variabl
 
 Each with a program that shows it. Take one out when it is fixed.
 
+- An item of a list that was reached by `get` and not by a pointer or `&list[i]` does not know what it is part of, so its
+  address, or that of something in it, is not one within the list: `&w.get(1).unwrap().x as *const u8 as usize` minus
+  `w.as_ptr() as usize` (slab's `key_of`). `Rust.linked` is how it could, but goes through the whole list.
 - `AssertUnwindSafe<T>` is T, so a trait's `impl .. for AssertUnwindSafe<T>` is not found: T's own is used instead.
 - `stringify!($i($i))` with an `$i:ident` lacks the space in `a (a)`; an empty `$v:vis` in front of something prints one
   space less.

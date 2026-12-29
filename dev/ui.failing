@@ -11,7 +11,7 @@ async-await/async-fn-size-moved-locals.rs reject: error: the size of `Future<()>
 async-await/async-fn-size-uninit-locals.rs reject: error: the size of `Future<()>` depends on internals of rustc that Verneuil does not model
 async-await/async-fn-size.rs reject: error: the size of `Future<u8>` depends on internals of rustc that Verneuil does not model
 async-await/future-sizes/future-as-arg.rs reject: error: the size of `Future<()>` depends on internals of rustc that Verneuil does not model
-attributes/main-removed-2/main.rs reject: #<Thread:0x00000001201d5530 /private/tmp/claude-501/s/127675160474/scratchpad/w/speed/target/clean/target/ui/attributes_main-removed-2_main.
+attributes/main-removed-2/main.rs reject: #<Thread:0x0000000100b84970 /private/tmp/claude-501/s/127675160474/scratchpad/w/crates/target/clean/target/ui/attributes_main-removed-2_main
 attributes/used_with_archive.rs wrong: stdout differs: "main" for "constructor"
 autoref-autoderef/autoderef-method-twice-but-not-thrice.rs reject: error: cannot find the impl of `double::double` for `Box<Box<Box<Box<Box<i32>>>>>`
 autoref-autoderef/autoderef-method-twice.rs reject: error: cannot find the impl of `double::double` for `Box<Box<i32>>`
@@ -35,7 +35,7 @@ const-generics/generic_arg_infer/array-repeat-expr.rs reject: error: cannot find
 const-generics/min_const_generics/macro.rs reject: error: this constant is too clever to use in a type
 const-generics/type-dependent/issue-70507.rs reject: error: cannot iterate over `ConstChunksExact<i32, ?1>`
 consts/const-eval/enum_discr.rs reject: 
-consts/consts-in-patterns.rs reject: COMPILER PANIC thread 'main' (51471913) panicked at src/codegen.rs:7119:44:
+consts/consts-in-patterns.rs reject: COMPILER PANIC thread 'main' (51633006) panicked at src/codegen.rs:7119:44:
  index out of bounds: the len is 0 but the index is 0
 consts/issue-33537.rs reject: error: cannot make a pointer out of `Array<u8, 3>`
 consts/issue-58435-ice-with-assoc-const.rs reject: error: cannot find `Self::ID`, or Verneuil has not learned it yet
@@ -58,7 +58,7 @@ generic-associated-types/streaming_iterator.rs reject: error: expected identifie
 impl-trait/issues/issue-51185.rs reject: error: this is not callable
 impl-trait/nesting.rs reject: error: no conversion from `dyn Into<Array<i32, 1>>` to `()`
 imports/extern-crate-indirect-fn-ptr.rs reject: error: no field `foo` on `Foo`
-imports/import-glob-crate.rs reject: COMPILER PANIC thread 'main' (51492302) panicked at src/modules.rs:713:28:
+imports/import-glob-crate.rs reject: COMPILER PANIC thread 'main' (51696537) panicked at src/modules.rs:713:28:
  index out of bounds: the len is 0 but the index is 0
 imports/typeid-cross-crate.rs refuse: exit 1: /target/ui/imports_typeid-cross-crate.rs.rb:427:in 'Rust::TypeId#sure': Verneuil does not know a TypeId for a raw pointer (*const an
 iterators/iter-filter-count-debug-check.rs wrong: exit 101: thread 'main' panicked at iterators/iter-filter-count-debug-check.rs:33:5: | assertion failed: r.is_err() | note: run with `RUST_B
@@ -87,22 +87,22 @@ panics/short-ice-remove-middle-frames.rs wrong: stderr differs: nil for "      [
 parser/macro/statement-boundaries.rs reject: error: expected `=>`, found `false`
 privacy/pub-use-xcrate.rs reject: error: unknown struct `Foo`
 proc-macro/derive-test.rs reject: error: unsupported item starting with `def`
-proc-macro/empty-crate.rs reject: error: /private/tmp/claude-501/s/127675160474/scratchpad/w/speed/target/clean/target/ui/proc-macro_empty-crate.rs/proc-macro_empty-crate.rs.
+proc-macro/empty-crate.rs reject: error: /private/tmp/claude-501/s/127675160474/scratchpad/w/crates/target/clean/target/ui/proc-macro_empty-crate.rs/proc-macro_empty-crate.rs
 proc-macro/load-two.rs reject: error: proc-macro derive panicked: assertion `left == right` failed
 proc-macro/not-joint.rs reject: error: custom attribute panicked: assertion `left == right` failed
 regions/rcvr-borrowed-to-region.rs reject: error: cannot infer the receiver type of `.get()`; add an annotation
-regions/regions-mock-codegen.rs refuse: exit 1: #<Thread:0x0000000102ca5be0 /target/ui/regions_regions-mock-codegen.rs.rb:1822 run> terminated with exception (report_on_exception i
+regions/regions-mock-codegen.rs refuse: exit 1: #<Thread:0x0000000121bd4120 /target/ui/regions_regions-mock-codegen.rs.rb:1822 run> terminated with exception (report_on_exception i
 repeat-expr/zero_diverging_consts_runnable.rs wrong: stderr differs: "thread 'main' panicked at main.rs:11:34:" for "thread 'main' panicked at main.rs:13:5:"
 rfcs/rfc-1937-termination-trait/termination-trait-for-impl-termination.rs reject: error: cannot find the impl of `std::Termination::report` for `dyn std::Termination`
 rfcs/rfc-2091-track-caller/file-is-nul-terminated.rs reject: error: no method `file_as_c_str` on `&std::Location`, or Verneuil has not learned it yet
 rfcs/rfc-2091-track-caller/std-panic-locations.rs#default wrong: exit 101: 
 rfcs/rfc-2091-track-caller/tracked-trait-obj.rs wrong: exit 101: thread 'main' panicked at rfcs/rfc-2091-track-caller/tracked-trait-obj.rs:55:13: | assertion `left == right` failed | left: 55 | r
 runtime/backtrace-debuginfo.rs wrong: exit 101: thread 'main' panicked at runtime/backtrace-debuginfo.rs:179:9: | found some errors | note: run with `RUST_BACKTRACE=1` environmen
-runtime/running-with-no-runtime.rs wrong: exit 1: /target/ui/runtime_running-with-no-runtime.rs.rb:5120:in 'block in Object#main': undefined method 'add' for nil (NoMethodError) | fr
+runtime/running-with-no-runtime.rs wrong: exit 1: /target/ui/runtime_running-with-no-runtime.rs.rb:5123:in 'block in Object#main': undefined method 'add' for nil (NoMethodError) | fr
 stdlib-unit-tests/raw-fat-ptr.rs wrong: exit 1: /target/ui/stdlib-unit-tests_raw-fat-ptr.rs.rb:2802:in 'Rust::HandleType#bytes': no implicit conversion of Rust::Ptr::Unsize into In
-structs-enums/enum-non-c-like-repr-c-and-int.rs refuse: exit 1: /target/ui/structs-enums_enum-non-c-like-repr-c-and-int.rs.rb:1893:in 'Rust.run_main': this would have to change something through a
-structs-enums/enum-non-c-like-repr-c.rs refuse: exit 1: /target/ui/structs-enums_enum-non-c-like-repr-c.rs.rb:1891:in 'Rust.run_main': this would have to change something through a pointer
-structs-enums/enum-non-c-like-repr-int.rs refuse: exit 1: /target/ui/structs-enums_enum-non-c-like-repr-int.rs.rb:1891:in 'Rust.run_main': this would have to change something through a point
+structs-enums/enum-non-c-like-repr-c-and-int.rs refuse: exit 1: /target/ui/structs-enums_enum-non-c-like-repr-c-and-int.rs.rb:1894:in 'Rust.run_main': this would have to change something through a
+structs-enums/enum-non-c-like-repr-c.rs refuse: exit 1: /target/ui/structs-enums_enum-non-c-like-repr-c.rs.rb:1892:in 'Rust.run_main': this would have to change something through a pointer
+structs-enums/enum-non-c-like-repr-int.rs refuse: exit 1: /target/ui/structs-enums_enum-non-c-like-repr-int.rs.rb:1892:in 'Rust.run_main': this would have to change something through a point
 structs-enums/tag-align-dyn-variants.rs wrong: exit 101: thread 'main' panicked at structs-enums/tag-align-dyn-variants.rs:40:5: | assertion failed: variant_data_is_aligned(u64_align, &x.
 structs/struct-path-associated-type-2.rs reject: error: unknown struct `T::A`
 svh/svh-no-api-change-no-recompile.rs reject: error: cannot find `a::foo`, or Verneuil has not learned it yet
