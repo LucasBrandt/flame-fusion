@@ -11,5 +11,4 @@ fn main() { more();
 }
 struct Name(&'static str);
 impl Index<Name> for [(&'static str, i32)] { type Output = i32; fn index(&self, n: Name) -> &i32 { &self.iter().find(|p| p.0 == n.0).unwrap().1 } }
-#[test] fn t() {}
-pub fn more() { let v = vec![("a", 1), ("b", 2)]; println!("{} {}", v[Name("b")], [("z", 26)][Name("z")]); let s = String::from("abc"); println!("{}", &s[Span(0, 2)]); }
+pub fn more() { let v = vec![("a", 1), ("b", 2)]; println!("{} {}", v[..][Name("b")], b"xyz"[Span(1, 2)].len()); }

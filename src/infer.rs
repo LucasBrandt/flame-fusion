@@ -4334,8 +4334,7 @@ impl Cx {
                 return out;
             }
             let next = match &t {
-                Ty::Con(n, args) if (n == "Vec" || n == "Array") && !is_slice(&t) => Some(slice_of(args[0].clone())),
-                Ty::Con(n, _) if n == "String" => Some(con("str")),
+                Ty::Con(n, args) if n == "Array" => Some(slice_of(args[0].clone())),
                 _ => self.deref_step(&t),
             };
             match next {

@@ -3,9 +3,7 @@ bitflags/parse_and_iterate
 chrono/shift_planner
 clap/builder_server
 clap/greet
-clap/image_convert
 clap/remote_tool
-clap/todo_cli
 itertools/combinatorics
 itertools/merge_logs
 itertools/one_or_fail

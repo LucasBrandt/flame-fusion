@@ -98,6 +98,8 @@ pub struct Gen {
     pub crate_name: String,
     eats: bool, // the closure just written uses up something it captured, so it can only be called once
     single_use: HashSet<String>, // variables with such a closure in them
+    holds: bool, // the closure just written has variables of its own
+    stateless: HashSet<String>, // variables with a closure that does not: a copy of it is as good as the closure
     caught_types: HashMap<String, Ty>,
     caught: HashMap<String, String>, // how to clone what the closure at hand captures
     pub boxes: HashMap<String, Vec<(Seen, usize)>>, // see box_seen
@@ -806,6 +808,7 @@ impl Gen {
         self.temp_count = 0;
         self.settled.clear();
         self.single_use.clear();
+        self.stateless.clear();
         self.given.clear();
         self.quiet = true;
         self.elide = false;
@@ -1241,6 +1244,7 @@ impl Gen {
             n += 1;
         }
         self.taken.insert(cand.clone());
+        self.stateless.remove(&cand);
         let last = self.scopes.len() - 1;
         self.scopes[last].names.push(Name { rust: name.to_string(), ruby: cand.clone(), is_mut, pinned: false });
         cand
@@ -1534,6 +1538,7 @@ impl Gen {
             return format!("unless {}\n{}\nend", self.test_pat(&v, pat), indent(&other));
         }
         self.eats = false;
+        self.holds = false;
         if let PatKind::Bind(name, m, RefKind::Move, None) = &pat.kind {
             let mark = self.temps.len();
             let v = self.kept_val(e);
@@ -1543,6 +1548,7 @@ impl Gen {
             }
             let ruby = self.declare_pat(pat, name, *m);
             if self.eats && matches!(&e.kind, ExprKind::Closure(_, _, _)) { self.single_use.insert(ruby.clone()) } else { self.single_use.remove(&ruby) };
+            if !self.holds && !*m && matches!(&e.kind, ExprKind::Closure(_, _, _)) { self.stateless.insert(ruby.clone()); }
             return format!("{} = {}", ruby, v);
         }
         if let PatKind::Bind(name, _, by, None) = &pat.kind {
@@ -2460,6 +2466,9 @@ impl Gen {
             if let (Ty::Fn(_, _), ExprKind::Path(_), false) = (&t, &e.kind, self.needs_drop(&t)) {
                 // If this is not the last time it is used, it is a copy.
                 let s = self.coerced(e);
+                if self.stateless.contains(&s) {
+                    return s;
+                }
                 self.clones_code = self.clones_code || !self.loops.is_empty();
                 self.given.entry(s.clone()).or_insert(e.id);
                 return if self.placed.contains("closures") { format!("{}.copy", atom(&s)) } else { s };
@@ -2470,6 +2479,9 @@ impl Gen {
                 if let (Ty::Fn(_, _), ExprKind::Path(p)) = (&t, &e.kind) {
                     // This may be a copy, too. Then the variable is used again.
                     let n = self.expr(e);
+                    if self.stateless.contains(&n) {
+                        return n;
+                    }
                     self.reused = self.reused || !self.loops.is_empty();
                     self.given.entry(n.clone()).or_insert(e.id);
                     if self.placed.contains("copied closures") && p.segs[0] != "self" {
@@ -4765,6 +4777,7 @@ impl Gen {
         if names.is_empty() {
             return code;
         }
+        self.holds = true;
         let body = if owned.is_empty() { code } else { format!("Rust.owning({}) {{ {} }}", code, owned.join("; ")) };
         if self.placed.contains("closures") {
             // Somebody clones closures. This one can say what a clone would start out with.

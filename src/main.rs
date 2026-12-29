@@ -257,6 +257,9 @@ fn main() {
         let mut placed = HashSet::new();
         let mut gen = compile(&mut std, &user, unchecked, keep_going, &placed);
         while !gen.wants_placed.is_subset(&placed) {
+            if std::env::var("VERNEUIL_MISSED").is_ok() {
+                eprintln!("compiled again for {:?}", gen.wants_placed.difference(&placed).collect::<Vec<_>>());
+            }
             placed.extend(gen.wants_placed);
             gen = compile(&mut std, &user, unchecked, keep_going, &placed);
         }
