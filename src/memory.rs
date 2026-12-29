@@ -710,7 +710,7 @@ pub fn literal_bytes(e: &Expr) -> Option<String> {
     bytes.filter(|b| !b.is_empty()).map(|b| format!("Rust.literal([{}])", b.join(", ")))
 }
 
-fn is_box(t: &Ty) -> bool {
+pub fn is_box(t: &Ty) -> bool {
     is_mark(t, "Box")
 }
 

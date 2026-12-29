@@ -177,6 +177,9 @@ pub struct Cx {
     pub closure_rets: HashMap<usize, Ty>,
     pub reading: bool, // signatures, that is
     pub gave_up: std::cell::Cell<bool>,
+    bodies: HashMap<String, usize>, // the functions checked so far, with their type arguments, numbered; only in low mode
+    here: usize, // and the one at hand
+    pub closure_parts: HashMap<String, Result<Vec<Ty>, String>>, // what each closure holds, by the name in its type
     // Every std iterator is one type, `Iter<Item>`. Only if the program has the same trait for several of them, as in
     // `impl Tr for Peekable<I>` and `impl Tr for Chars<'_>`, does it matter which one it is, and then a third argument says so.
     pub iter_kinds: bool,
@@ -267,7 +270,7 @@ pub fn is_float(name: &str) -> bool {
 // Programs that look at memory keep a little more in their types than anything else needs to know:
 // `Box<T>`, which otherwise is just T, and closure traits,
 // functions and closures themselves, which otherwise are function pointers. These marks say so; peeling one off gives the ordinary type.
-fn unmark(t: &Ty) -> Option<Ty> {
+pub fn unmark(t: &Ty) -> Option<Ty> {
     match t {
         Ty::Con(n, args) if (n == "Pin" || n == "also") && !args.is_empty() => Some(args[0].clone()),
         Ty::Con(n, args) if n == "Box" || n == "dynfn" || n == "fnptr" || n == "fnitem" || n == "closure" || n == "once" || n == "given" || n == "AssertUnwindSafe" => Some(args[0].clone()),
@@ -1979,6 +1982,13 @@ impl Cx {
         if self.occurs(v, t) {
             return;
         }
+        if let (true, Ty::Con(n, args)) = (self.low, t) {
+            if n == "closure" && args.len() == 1 {
+                // From an `F: Fn()`: some closure, and which one is for whoever passes it to say.
+                let t = Ty::Con(n.clone(), vec![args[0].clone(), self.fresh()]);
+                return self.bind_var(v, &t);
+            }
+        }
         if self.kinds[v] != 'a' {
             match &self.shallow(t) {
                 Ty::Ref(inner) | Ty::RefMut(inner) => {
@@ -2060,6 +2070,18 @@ impl Cx {
                         }
                         if n == "given" {
                             self.unify(&xs[1], &ys[1]);
+                        }
+                        if n == "closure" && xs.len() == 2 && ys.len() == 2 {
+                            let (x, y) = (self.shallow(&xs[1]), self.shallow(&ys[1]));
+                            if let (Ty::Con(x, _), Ty::Con(y, _)) = (&x, &y) {
+                                if x != y {
+                                    // They have become pointers.
+                                    self.closure_parts.insert(x.clone(), Err("a closure".to_string()));
+                                    self.closure_parts.insert(y.clone(), Err("a closure".to_string()));
+                                }
+                            } else {
+                                self.unify(&x, &y);
+                            }
                         }
                         self.unify(&xs[0], &ys[0])
                     }
@@ -4219,6 +4241,9 @@ impl Cx {
         let mut aside = Cx::default();
         self.trade(&mut aside);
         self.infer_fn(&c);
+        if let Some(b) = &Rc::clone(&self.defs[c.sig]).body {
+            self.note_closures(b);
+        }
         let found: Vec<Ty> = sig.generics.iter().filter(|g| is_open(g)).map(|g| untag(&self.full_own(&self.env[g]))).collect();
         self.trade(&mut aside);
         self.revealing.pop();
@@ -4234,6 +4259,7 @@ impl Cx {
         } else {
             std::mem::swap(&mut self.types, &mut other.types);
         }
+        std::mem::swap(&mut self.here, &mut other.here);
         std::mem::swap(&mut self.locals, &mut other.locals);
         std::mem::swap(&mut self.bind, &mut other.bind);
         std::mem::swap(&mut self.kinds, &mut other.kinds);
@@ -4302,7 +4328,40 @@ impl Cx {
     }
 
     // Sets up the types one instance stands for.
+    // Every closure has a type of its own: `closure<fn() -> i32, @c12x3>` is the expression 12 in body 3, see `captures.rs`.
+    fn closure_type(&self, id: usize, f: Ty) -> Ty {
+        if self.low { Ty::Con("closure".to_string(), vec![f, con(&format!("@c{}x{}", id, self.here))]) } else { f }
+    }
+
+    // Once the types in `body` are known, so is what its closures hold.
+    pub fn note_closures(&mut self, body: &Block) {
+        if !self.low {
+            return;
+        }
+        let mut found = Vec::new();
+        walk_block(body, &mut |e| {
+            if let ExprKind::Closure(params, body, moves) = &e.kind {
+                found.push((format!("@c{}x{}", e.id, self.here), self.held_by(e.id, params, body, *moves)));
+            }
+        });
+        for (name, parts) in found {
+            if !matches!(self.closure_parts.get(&name), Some(Err(why)) if why == "a closure") {
+                self.closure_parts.insert(name, parts);
+            }
+        }
+    }
+
+    fn number_body(&mut self, key: String) {
+        let next = self.bodies.len() + 1;
+        self.here = *self.bodies.entry(key).or_insert(next);
+    }
+
     pub fn enter(&mut self, c: &Callee) {
+        if self.low {
+            // What an `impl Trait` in the return type is, this may be about to find out.
+            let given = self.sigs[c.sig].generics.iter().zip(&c.args).filter(|(g, _)| !g.starts_with("impl#ret")).map(|(_, a)| show(a)).collect::<Vec<_>>();
+            self.number_body(format!("{}|{}|{}", c.sig, given.join(","), show(&c.self_ty)));
+        }
         self.in_lib = is_lib_line(self.defs[c.sig].line);
         self.env = HashMap::new();
         for (g, t) in self.sigs[c.sig].generics.iter().zip(&c.args) {
@@ -4485,6 +4544,11 @@ impl Cx {
     // What an associated constant's `T::ID` may mean is up to the bounds of its impl, as in a function.
     pub fn enter_const(&mut self, env: &HashMap<String, Ty>, at: Option<&ConstAt>) {
         self.env = env.clone();
+        if self.low {
+            let mut given: Vec<String> = env.iter().map(|(k, t)| format!("{} {}", k, show(t))).collect();
+            given.sort();
+            self.number_body(format!("const {}", given.join(",")));
+        }
         self.const_tys = at.map(|at| const_types(&at.bounds)).unwrap_or_default();
         let Some(at) = at else { return };
         for g in at.bounds.iter().filter(|g| g.const_ty.is_none()) {
@@ -5213,7 +5277,7 @@ impl Cx {
                 let w = if is_con(&w, "Rc") { self.deref_step(&w).unwrap() } else { w };
                 let w = self.function_for(&w).or_else(|| self.called_as(&self.shallow(&w))).unwrap_or(w);
                 let t = self.closure(params, body, &w);
-                let t = if self.low { con1("closure", t) } else { t };
+                let t = self.closure_type(e.id, t);
                 self.types[e.id] = t.clone();
                 self.unify(want, &t);
             }
@@ -5726,7 +5790,7 @@ impl Cx {
             ExprKind::Closure(params, body, _) => {
                 let w = unit();
                 let t = self.closure(params, body, &w);
-                if self.low { con1("closure", t) } else { t }
+                self.closure_type(e.id, t)
             }
             ExprKind::Tuple(items) => {
                 if items.is_empty() {

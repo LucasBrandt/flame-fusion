@@ -2,6 +2,7 @@
 mod ast;
 mod bounds;
 mod bridge;
+mod captures;
 mod codegen;
 mod consteval;
 mod discards;

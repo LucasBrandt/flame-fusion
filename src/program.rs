@@ -981,6 +981,7 @@ impl Gen {
             let value = self.attempt(|g| {
                 g.cx.enter_const(&job.env, job.at.as_ref());
                 g.cx.infer_const(&job.value, &job.ty);
+                g.cx.note_closures(&Block { stmts: Vec::new(), tail: Some(Box::new(job.value.clone())) });
                 g.reset();
                 // Whatever the function before was.
                 g.tracked = false;

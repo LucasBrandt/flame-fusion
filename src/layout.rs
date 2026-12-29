@@ -521,7 +521,11 @@ impl Cx {
         let handle = con("NonNull~");
         match n.as_str() {
             "fnitem" => return Ok(Layout { align: 1, ..Layout::default() }),
-            "closure" => return Err("a closure".to_string()),
+            "closure" => return match args.get(1).and_then(|id| self.closure_parts.get(&con_name(id))) {
+                Some(Ok(list)) => Ok(struct_layout(&self.many(list, busy)?, &[], Shaped::Sized)),
+                Some(Err(why)) => Err(why.clone()),
+                None => Err("a closure".to_string()),
+            },
             "f64" => return Ok(scalar(8)),
             "f32" => return Ok(scalar(4)),
             "f16" => return Ok(scalar(2)),
