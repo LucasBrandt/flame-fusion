@@ -536,6 +536,10 @@ fn float_test(op: &str) -> &'static str {
 }
 
 // Is this a `&mut T`, perhaps behind further references?
+fn is_nonzero(t: &Ty) -> bool {
+    is_con(t, "std::NonZero")
+}
+
 fn holds_mut(t: &Ty) -> bool {
     match t {
         Ty::RefMut(_) => true,
@@ -1466,6 +1470,11 @@ impl Gen {
                     self.range_lit(Some(lo), Some(hi), false, t)
                 }
                 "RangeFull" => "(nil..)".to_string(),
+                "*ptr" if self.cx.low => format!("Rust::Ptr.null({})", self.type_ref(&args[0])),
+                "Lazy" if self.cx.lazy.get() != (true, true) => {
+                    let class = if self.cx.lazy.get().1 { "LazyLock" } else { "Lazy" };
+                    format!("Rust::{}.new {}", class, braces("", &self.default_of(&args[0])))
+                }
                 "Weak" => "Rust::Weak.new(nil)".to_string(),
                 "OnceLock" | "Condvar" => format!("Rust::{}.new", n),
                 "Rc" => format!("Rust::Rc.new({})", self.default_of(&args[0])),
@@ -3075,7 +3084,9 @@ impl Gen {
     // `(250u8..).iter` has to panic after 254. Nobody counts from a small number to the end of a wider
     // type, but `nth` and its like may jump there.
     fn limit(&self, s: &str, t: &Ty) -> String {
-        let n = if con_name(t) == "RangeFrom" { con_name(&payload(t)[0]) } else { String::new() };
+        let n = if con_name(t) == "RangeFrom" { payload(t)[0].clone() } else { unit() };
+        let n = if is_nonzero(&n) { payload(&n)[0].clone() } else { n };
+        let n = con_name(&n);
         if !is_int(&n) {
             return String::new();
         }
@@ -5434,6 +5445,9 @@ impl Gen {
                 return format!("{}.iter", atom(&s));
             }
         }
+        if is_range(&own) && payload(&own).first().is_some_and(|x| is_nonzero(x)) {
+            return format!("{}.iter{}", atom(&s), self.limit(&atom(&s), &own));
+        }
         if n == "RangeFrom" {
             let limit = self.limit(&atom(&s), &own);
             if !limit.is_empty() {
@@ -6818,6 +6832,9 @@ impl Gen {
             if sig.name.ends_with("_in") && ["Box", "Vec"].contains(&sig.owner.as_str()) && !["System", "Global"].contains(&con_name(&c.args[c.args.len() - 1]).as_str()) {
                 die(line, "Ruby allocates everything its own way, so an allocator of your own would never be asked");
             }
+            if sig.owner == "Vec" && sig.name == "with_capacity" && payload(&self.cx.full(ret)).first() == Some(&unit()) && (!is_digits(&args[0]) || args[0].len() > 7) {
+                return format!("Rust.room_for_units({})", args[0]);
+            }
             if sig.owner == "String" && sig.name == "from" && args[0].starts_with('"') {
                 return format!("+{}", args[0]);
             }
@@ -7403,8 +7420,9 @@ impl Gen {
 
     fn iter_cell(&self, cell: &str, t: &Ty) -> String {
         let t = self.cx.full(t);
-        if (con_name(&t) == "RangeInclusive" || con_name(&t) == "RangeFrom") && is_int(&con_name(&payload(&t)[0])) {
-            return format!("Rust.range_iter({}, :{}{})", cell, con_name(&payload(&t)[0]), if self.unchecked { ", true" } else { "" });
+        let item = payload(&t).first().map(|x| if is_nonzero(x) { payload(x)[0].clone() } else { x.clone() });
+        if (con_name(&t) == "RangeInclusive" || con_name(&t) == "RangeFrom") && item.as_ref().is_some_and(|x| is_int(&con_name(x))) {
+            return format!("Rust.range_iter({}, :{}{})", cell, con_name(&item.unwrap()), if self.unchecked { ", true" } else { "" });
         }
         format!("Rust.{}({})", if is_range(&t) { "range_iter" } else { "iter_cell" }, cell)
     }
@@ -8318,7 +8336,11 @@ impl Gen {
                 let (size, align) = self.bytes_of(&payload(&recv_ty)[0]);
                 return format!("Rust::VecIter.new({}, {}, {})", r, size, align);
             }
-            "clone_from" if self.asks_capacity && tidied.is_none() && self.kind(&recv_ty) == Kind::InPlace && !self.needs_drop(&recv_ty) => {
+            "clone_into" if self.asks_capacity && !sig.user && self.kind(&strip(&self.own_ty(&args[0]))) == Kind::InPlace && !self.needs_drop(&recv_ty) => {
+                let to = self.rv(&args[0]);
+                return format!("Rust.clone_from({}, {})", to, r);
+            }
+            "clone_from" if self.asks_capacity && tidied.is_none() && (self.kind(&recv_ty) == Kind::InPlace || is_con(&recv_ty, "Cow")) && !self.needs_drop(&recv_ty) => {
                 let from = self.rv(&args[0]);
                 return format!("Rust.clone_from({}, {})", r, from);
             }
@@ -8339,6 +8361,13 @@ impl Gen {
                 let call = self.with_block(&res.callee, r, args, out);
                 let call = if self.splices { call.replacen(".splice_at(", ".splice_later(", 1) } else { call };
                 return format!("{}, {})", &call[..call.len() - 1], self.item_size("Vec", &recv_ty));
+            }
+            // What is in the way goes when the panic passes: `lock().unwrap()` lets go of a poisoned lock.
+            "unwrap" | "expect" | "unwrap_err" | "expect_err" if sig.owner == "Result" && self.needs_drop(&payload(&recv_ty)[if name.ends_with("_err") { 0 } else { 1 }]) => {
+                let other = payload(&recv_ty)[if name.ends_with("_err") { 0 } else { 1 }].clone();
+                let parts = self.drop_parts(&other).map(|p| format!(", {}", p)).unwrap_or_default();
+                let msg = args.first().map(|a| format!(", {}", self.val(a))).unwrap_or_default();
+                return format!("{}.or_let_go(:{}{}{})", atom(r), name, if msg.is_empty() { ", nil" } else { &msg }, parts);
             }
             // Of an `Option<&mut i32>`, that is a reference to the number.
             "as_deref_mut" if wants_ref && matches!(self.cx.own(&payload(&recv_ty)[0]), Ty::RefMut(_)) || name == "as_deref_mut" && wants_ref && is_con(&payload(&recv_ty)[0], "Guard") => {

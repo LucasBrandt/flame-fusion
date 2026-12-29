@@ -176,6 +176,7 @@ pub struct Cx {
     pub closure_rets: HashMap<usize, Ty>,
     pub reading: bool, // signatures, that is
     pub gave_up: std::cell::Cell<bool>,
+    pub lazy: std::cell::Cell<(bool, bool)>, // some type is a LazyCell, a LazyLock: here they are the same
     pub const_fns: HashMap<String, Rc<FnDef>>, // for the lengths of arrays
     pub lengths: Vec<Expr>,
     pub fmt_scopes: HashMap<usize, Vec<String>>,
@@ -841,6 +842,8 @@ impl Cx {
                 // (No guards: then Ruby finds the arm by one look into a table.)
                 match name.as_str() {
                     "LazyCell" | "LazyLock" => if !args.is_empty() {
+                        let (cell, lock) = self.lazy.get();
+                        self.lazy.set((cell || name == "LazyCell", lock || name == "LazyLock"));
                         return con1("Lazy", self.lower_in(&args[0], env));
                     }
                     "ControlFlow" => if args.len() == 1 {

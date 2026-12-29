@@ -286,7 +286,20 @@ module Rust
       def keep(x) = x.respond_to?(:keep) ? x.keep : super
       def deque(x) = x.to_a.then { |a| a.allot(a.caps) }
       def plus(a, b) = a << b
-      def clone_from(x, y) = (y = y.deep_dup; return x.replace(y) unless x.is_a?(Growth); x.clear; x.is_a?(::String) ? x << y : x.concat(y))
+      def clone_from(x, y)
+        return clone_cow(x, y) if x.is_a?(Cellular)
+        return clone_from(x.s, y.s) if x.class.name == "Rust::Path"
+        y = y.deep_dup
+        return x.replace(y) unless x.is_a?(Growth)
+        x.clear
+        x.is_a?(::String) ? x << y : x.concat(y)
+      end
+
+      # What is owned on both sides moves into the room there is.
+      def clone_cow(cell, y)
+        [cell.v, y].all?(Cow::Owned) ? clone_from(cell.v.v, y.v) : cell.v = y.deep_dup
+        nil
+      end
 
       def digits(n, most) = (+"").allot([n < 0 ? most + 1 : most] * 3) << n.to_s
 

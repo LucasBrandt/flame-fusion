@@ -661,6 +661,9 @@ impl Gen {
         if let Some(field) = self.wraps(to, from) {
             return format!("{}.unwrapped(:@{}, {})", s, field, ty);
         }
+        if is_slice(to) && con_name(from).ends_with("::CStr") && self.cx.in_rust(&con_name(from)) {
+            return format!("{}.unwrapped(:@all, {})", s, ty);
+        }
         if is_slice(to) && is_con(from, "Array") {
             if let Ty::Con(_, args) = from {
                 return format!("{}.slice_of({}, {})", s, &con_name(&args[1])[1..], ty);

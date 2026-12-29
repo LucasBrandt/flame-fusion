@@ -1,0 +1,10 @@
+true
+true
+true
+Some("called `Result::unwrap()` on an `Err` value: PoisonError { .. }")
+true
+42
+true
+true
+true
+true

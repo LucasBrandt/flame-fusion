@@ -1,0 +1,38 @@
+drop 1
+true
+drop 2
+true
+drop 3
+true
+drop 4
+true
+drop 5
+true
+drop 6
+false
+drop 7
+true
+drop 8
+true
+drop 9
+true
+drop 10
+true
+drop 12
+drop 11
+false
+drop 12
+true
+drop 14
+drop 13
+false
+drop 15
+drop 16
+false
+drop 17
+drop 18
+false
+drop 19
+drop 20
+drop 21
+false

@@ -44,7 +44,7 @@ impl Homes {
 // Where rustc's library declares what goes by these names here; some are told apart by the public
 // module. A quote after a name is for a lifetime. What is missing has no name: see `unknown`.
 #[rustfmt::skip]
-const HOMES: [(&str, &str); 123] = [
+const HOMES: [(&str, &str); 124] = [
     ("alloc::alloc", "Global"),
     ("alloc::borrow", "Cow' ToOwned"),
     ("alloc::boxed", "Box"),
@@ -91,6 +91,7 @@ const HOMES: [(&str, &str); 123] = [
     ("core::future::poll_fn", "PollFn"),
     ("core::future::ready", "Ready"),
     ("core::hash", "BuildHasher BuildHasherDefault Hash Hasher"),
+    ("core::hash::sip", "SipHasher"),
     ("core::io::cursor", "io::Cursor"),
     ("core::io::error", "ErrorKind io::Error"),
     ("core::io::io_slice", "IoSlice' IoSliceMut'"),

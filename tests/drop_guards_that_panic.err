@@ -1,0 +1,4 @@
+
+thread 'main' panicked at tests/drop_guards_that_panic.rs:4:112:
+explicit panic
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

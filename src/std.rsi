@@ -457,7 +457,7 @@ impl char {
     #[rb("$0.escape_iter(:default)")] fn escape_default(self) -> Iter<char>;
     #[rb("$0.escape_iter(:unicode)")] fn escape_unicode(self) -> Iter<char>;
     #[rb("($0.ord > 0xFFFF ? 2 : 1)")] fn len_utf16(self) -> usize;
-    #[at("core/src/char/methods.rs:2581:9")] fn encode_utf8(self, b: &mut Vec<u8>) -> &mut str;
+    #[at("core/src/char/methods.rs:2581:9")] #[low("Rust.text_in($0.fill($1, $0.name.bytes, \"UTF-8\")).unwrap")] fn encode_utf8(self, b: &mut Vec<u8>) -> &mut str;
     #[at("core/src/char/methods.rs:2675:13")] fn encode_utf16(self, b: &mut Vec<u16>) -> &mut [u16];
     #[rb("($0.name.casecmp($1.name) == 0)")] fn eq_ignore_ascii_case(&self, o: &char) -> bool;
     #[rb("$0.v = $0.v.name.upcase(:ascii).to_sym")] fn make_ascii_uppercase(&mut self);
@@ -859,6 +859,7 @@ impl<T> &mut [T] {
 }
 
 impl<T> VecDeque<T> {
+    #[rb("$0.append_deque($1)")] fn append(&mut self, o: &mut VecDeque<T>);
     #[rb("$1.$U")] fn from_iter(it: Iter<T>) -> VecDeque<T>;
     #[low("$0.halves($B, true)")] #[rb("$0.halves($B)")] fn as_slices(&self) -> (&[T], &[T]);
     #[rb("$0.halves($B, true)")] fn as_mut_slices(&mut self) -> (&mut [T], &mut [T]);
@@ -1339,6 +1340,10 @@ impl<T> RangeInclusive<T> {
     #[rb("Tuple[$0.start, $0.end]")] fn into_inner(self) -> (T, T);
     #[rb("$0.start")] fn start(&self) -> &T;
     #[rb("$0.end")] fn end(&self) -> &T;
+}
+
+impl () {
+    #[rb("$1.each { nil } && nil")] fn extend(&mut self, it: Iter<()>);
 }
 
 impl<A, B> tuple<A, B> {
@@ -2106,10 +2111,14 @@ impl iter {
     #[rb("$1.chain($2)")] fn chain<T>(a: Iter<T>, b: Iter<T>) -> Iter<T>;
 }
 
+#[cfg(not(low))]
 impl array {
-    #[rb("Rust.repeat($1, $N)")] fn repeat<T, N>(x: T) -> Array<T, N>;
     #[rb("[$1]")] fn from_ref<T>(x: &T) -> &[T; 1];
     #[rb("Rust::Slice.new(Rust::Lone.new($1), 0, 1)")] fn from_mut<T>(x: &mut T) -> &mut [T; 1];
+}
+
+impl array {
+    #[rb("Rust.repeat($1, $N)")] fn repeat<T, N>(x: T) -> Array<T, N>;
     #[rb("Array.new($N)")] fn from_fn<T, N, F: Fn(usize) -> T>(f: F) -> Array<T, N>;
 }
 

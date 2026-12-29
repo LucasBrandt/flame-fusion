@@ -39,6 +39,71 @@ impl Hasher for DefaultHasher {
     #[rb("$0.write_int($1, :isize)")] fn write_isize(&mut self, i: isize);
 }
 
+// SipHash-2-4. What std's own maps take is 1-3, which is DefaultHasher.
+#[derive(Clone)]
+pub struct SipHasher {
+    k0: u64,
+    k1: u64,
+    seen: Vec<u8>,
+}
+
+impl SipHasher {
+    pub fn new() -> SipHasher {
+        SipHasher::new_with_keys(0, 0)
+    }
+
+    pub fn new_with_keys(key0: u64, key1: u64) -> SipHasher {
+        SipHasher { k0: key0, k1: key1, seen: Vec::new() }
+    }
+}
+
+impl Default for SipHasher {
+    fn default() -> SipHasher {
+        SipHasher::new()
+    }
+}
+
+impl Hasher for SipHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        self.seen.extend_from_slice(bytes);
+    }
+
+    fn finish(&self) -> u64 {
+        let mut v = [self.k0 ^ 0x736f6d6570736575, self.k1 ^ 0x646f72616e646f6d, self.k0 ^ 0x6c7967656e657261, self.k1 ^ 0x7465646279746573];
+        let mut words = self.seen.chunks_exact(8);
+        for w in words.by_ref() {
+            sip_word(&mut v, w.iter().rev().fold(0, |m, b| m << 8 | *b as u64));
+        }
+        let rest = words.remainder().iter().rev().fold(0, |m, b| m << 8 | *b as u64);
+        sip_word(&mut v, (self.seen.len() as u64) << 56 | rest);
+        v[2] ^= 0xff;
+        for _ in 0..4 {
+            sip_round(&mut v);
+        }
+        v[0] ^ v[1] ^ v[2] ^ v[3]
+    }
+}
+
+fn sip_word(v: &mut [u64; 4], m: u64) {
+    v[3] ^= m;
+    sip_round(v);
+    sip_round(v);
+    v[0] ^= m;
+}
+
+fn sip_round(v: &mut [u64; 4]) {
+    v[0] = v[0].wrapping_add(v[1]);
+    v[2] = v[2].wrapping_add(v[3]);
+    v[1] = v[1].rotate_left(13) ^ v[0];
+    v[3] = v[3].rotate_left(16) ^ v[2];
+    v[0] = v[0].rotate_left(32);
+    v[2] = v[2].wrapping_add(v[1]);
+    v[0] = v[0].wrapping_add(v[3]);
+    v[1] = v[1].rotate_left(17) ^ v[2];
+    v[3] = v[3].rotate_left(21) ^ v[0];
+    v[2] = v[2].rotate_left(32);
+}
+
 pub trait BuildHasher {
     type Hasher: Hasher;
     fn build_hasher(&self) -> Self::Hasher;

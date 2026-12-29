@@ -1818,6 +1818,8 @@ module Rust
         list.replace(((0...n).map { |i| i < list.bytesize ? list.getbyte(i) : spare[i] }).pack("C*").force_encoding("UTF-8"))
         return
       end
+      return list.resize(n) if list.is_a?(Units)
+      raise NotImplementedError, "a list of #{n} elements does not fit in Ruby" if n >= 1 << 32
       spare = list.instance_variable_get(:@spare) || {}
       if n < list.size
         gone = list.slice!(n..)

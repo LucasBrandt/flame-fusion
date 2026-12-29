@@ -62,7 +62,7 @@ const KNOWN: [(&str, &str); 67] = [
         rotate_left rotate_right as_mut_slice into_boxed_slice into_vec leak reserve shrink_to_fit dedup_by_key binary_search_by \
         binary_search_by_key partition_point as_mut_ptr write_all from_iter fill resize"),
     ("Array", "map each_mut"),
-    ("VecDeque", "from_iter as_mut_slices range_mut pop_front_if pop_back_if push_front_mut push_back_mut insert_mut retain_back swap_remove_front \
+    ("VecDeque", "append from_iter as_mut_slices range_mut pop_front_if pop_back_if push_front_mut push_back_mut insert_mut retain_back swap_remove_front \
         swap_remove_back reserve reserve_exact from push_back push_front pop_back pop_front clear extend front_mut back_mut get_mut \
         swap truncate retain drain insert remove split_off rotate_left rotate_right make_contiguous get iter_mut into_iter"),
     ("LinkedList", "from_iter from push_back push_front push_back_mut push_front_mut pop_back pop_front front_mut back_mut clear append extend split_off \

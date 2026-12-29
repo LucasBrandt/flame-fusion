@@ -1,0 +1,19 @@
+
+thread 'main' panicked at tests/poisoned_again_and_again.rs:5:92:
+test 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/poisoned_again_and_again.rs:5:82:
+called `Result::unwrap()` on an `Err` value: PoisonError { .. }
+
+thread 'main' panicked at tests/poisoned_again_and_again.rs:5:82:
+called `Result::unwrap()` on an `Err` value: PoisonError { .. }
+
+thread 'main' panicked at tests/poisoned_again_and_again.rs:6:66:
+called `Result::unwrap()` on an `Err` value: PoisonError { .. }
+
+thread 'main' panicked at tests/poisoned_again_and_again.rs:8:101:
+explicit panic
+
+thread 'main' panicked at tests/poisoned_again_and_again.rs:8:215:
+called `Result::unwrap()` on an `Err` value: PoisonError { .. }

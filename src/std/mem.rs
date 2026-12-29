@@ -12,8 +12,10 @@ impl<T, F: FnOnce(T)> DropGuard<T, F> {
 
     pub fn dismiss(guard: DropGuard<T, F>) -> T {
         let mut guard = guard;
-        guard.f = None;
-        guard.inner.take().unwrap()
+        let inner = guard.inner.take().unwrap();
+        let f = guard.f.take();
+        drop(f);
+        inner
     }
 }
 

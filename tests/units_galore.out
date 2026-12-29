@@ -1,0 +1,28 @@
+18446744073709551615
+true
+2 Some(())
+[(), (), (), (), ()]
+6 false
+Some("range end index 18446744073709551615 out of range for slice of length 18446744073709551615")
+true
+18446744073709551615
+Some("capacity overflow")
+true
+Some("the product of vec len and N shouldn't overflow")
+true
+18446744073709551614
+Some("capacity overflow")
+true
+Some(()) None Some(())
+10
+3
+18446744073709551615
+true
+18446744073709551615
+Some(18446744073709551615)
+0 true
+true
+3 18446744073709551612
+[(), (), (), (), ()]
+9
+[]

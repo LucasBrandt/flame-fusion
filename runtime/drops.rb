@@ -318,7 +318,15 @@ module Rust
     def ok_or(e) = (arg(e) if some?; @x.ok_or(e))
     def or(o) = (arg(o) if some?; @x.or(o))
     def and(o) = (some? ? rest : arg(o); @x.and(o))
-    def filter = @x.filter { |v| yield(v) || (toss(v); false) }
+    def filter
+      return @x if @x.none?
+      judged = false
+      stays = yield(@x.unwrap)
+      judged = true
+      stays ? @x : (toss(@x.unwrap); None)
+    ensure
+      toss(@x.unwrap) if judged == false
+    end
 
     def xor(o)
       (rest; arg(o)) if some? && o.some?

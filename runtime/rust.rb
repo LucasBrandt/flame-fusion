@@ -70,11 +70,15 @@ module Rust
     def deep_dup = Units.new(@size)
     # What others do item by item.
     module Equal
-      def eq(a, b) = a.is_a?(Units) && b.is_a?(::Array) ? a == b : super
+      def eq(a, b) = a.is_a?(Units) || b.is_a?(Units) ? a.size == b.size : super
     end
 
     module Flat
-      def flatten(*) = any?(Units) ? ::Kernel.raise(::NotImplementedError, "Verneuil cannot flatten lists of that many units") : super
+      def flatten(*)
+        return super unless any?(Units)
+        n = sum(&:size)
+        n < 1 << 64 ? Rust.units(n) : Rust.panic_in("alloc/src/vec/mod.rs:3755:36", "the product of vec len and N shouldn't overflow")
+      end
     end
 
     def [](i, n = nil)
@@ -84,14 +88,26 @@ module Rust
 
     def slice_at(r) = self[r]
     def fetch(i) = i < @size ? nil : ::Kernel.raise(IndexError)
-    def <<(_) = (@size += 1; self)
+    def size=(n)
+      Rust.panic_in("alloc/src/raw_vec/mod.rs:29:5", "capacity overflow") if n >= 1 << 64
+      @size = n
+    end
+    def <<(_) = (self.size += 1; self)
+    def concat(other) = (self.size += other.size; self)
+    def slice!(r) = self[r].tap { |gone| @size -= gone.size }
+    def resize(n, _ = nil) = (self.size = n; nil)
+    def drain_deque(r) = drain(r)
+    def refs = self
+    def to_a = self
+    def reverse = self
+    def dup = deep_dup
     def pop_opt = @size == 0 ? None : (@size -= 1; Some[nil])
     def each = @size.times { yield nil }
     def first_opt = @size == 0 ? None : Some[nil]
     alias length size
     alias push <<
     alias last_opt first_opt
-    def ==(other) = other.is_a?(::Array) && other.size == @size
+    def ==(other) = other.respond_to?(:size) && other.size == @size
     alias eql? ==
     def hash = @size.hash
     def iter = ListIter.new(self)
@@ -580,6 +596,16 @@ module Rust
     Err = variant(:Err, [:_0], true)
 
     def expect_err(msg) = err? ? unwrap_err : raise(Panic, "#{msg}: #{Rust.debug(unwrap)}")
+
+    # unwrap(), expect() and so on, of something that has to be dropped if it is not what was asked for.
+    def or_let_go(how, msg, parts = true)
+      return @_0 if ok? == (how == :unwrap || how == :expect)
+      begin
+        msg ? public_send(how, msg) : public_send(how)
+      ensure
+        Rust.drop_parts(@_0, parts)
+      end
+    end
     def or_default = ok? ? unwrap : yield
     def map_or(d) = ok? ? yield(unwrap) : d
     def map_or_else(f) = ok? ? yield(unwrap) : f.(unwrap_err)
@@ -1914,6 +1940,30 @@ module Rust
     def each = super { |i| yield item(i) }
   end
 
+  # The only structs that can be counted.
+  class NonZeroRangeIter < RangeIter
+    def initialize(lo, hi, type, closed)
+      @kind = lo.class
+      @open = !hi
+      to = hi ? hi.deconstruct[0] : INT_RANGES[type].end
+      super(lo.deconstruct[0], closed ? to + 1 : to, closed && !@open)
+    end
+
+    def hint = @open ? ENDLESS : super
+    def now = @open ? Rust.range(item(@i), nil) : super
+
+    def item(i) = @kind[i]
+
+    # Without an end, what comes after the last one is asked for along with it.
+    def pull
+      Rust.panic_in("core/src/iter/range.rs:696:1", "attempt to add with overflow") if @open && @i >= @j - 1
+      DONE.equal?(x = super) ? x : item(x)
+    end
+
+    def pull_back = DONE.equal?(x = super) ? x : item(x)
+    def each = (yield pull while @open || @i < @j)
+  end
+
   # `&mut` to a range: every step is written back to where the range lives.
   class RangeCell < Iter
     def initialize(cell, type = nil, wraps = false) = (@cell, @type, @wraps = cell, type, wraps)
@@ -1960,6 +2010,10 @@ module Rust
         all = INT_RANGES[@type]
         x += n
         return all.cover?(x) ? [x, false] : [(x - all.begin) % (all.end - all.begin + 1) + all.begin, true]
+      end
+      if x.is_a?(Struct)
+        i, over = along(x.deconstruct[0], n)
+        return [x.class[over || i == 0 ? n.positive? ? INT_RANGES[@type].end : 1 : i], over || i == 0]
       end
       i = x.ord
       i = (i < 0xD800 ? i : i - 0x800) + n
@@ -6010,6 +6064,7 @@ module Rust
     end
     def repeat(x, n) = n > (1 << 40) ? TooMany.new(n) : Array.new(n) { |i| i + 1 < n ? (block_given? ? yield(x) : x.deep_dup) : x }
     def units(n) = n < 1 << 24 ? Array.new(n, nil) : Units.new(n)
+    def room_for_units(n) = n < 1 << 24 ? [] : Units.new(0)
     # std asks each item twice: how long it is, and then for what it has. It may change its mind.
     def join_lent(list, sep, borrow)
       return sep.is_a?(::String) ? +"" : [] if list.empty?
@@ -6730,6 +6785,7 @@ module Rust
     def iter(type = nil, wraps = false)
       lo, hi = self.begin, self.end
       return CharRangeIter.new(lo, hi, !exclude_end?) if lo.is_a?(Symbol)
+      return NonZeroRangeIter.new(lo, hi, type, !exclude_end?) if lo.is_a?(Struct)
       return CountIter.new(lo, INT_RANGES[type], wraps) if type
       RangeIter.new(lo, hi && (exclude_end? ? hi : hi + 1), !exclude_end?)
     end
@@ -6998,6 +7054,12 @@ class Array
   def append_all(other)
     concat(other)
     other.clear
+  end
+
+  # Only units can be that many.
+  def append_deque(other)
+    Rust.panic_in("alloc/src/collections/vec_deque/mod.rs:2790:56", "capacity overflow") if size + other.size >= 1 << 64
+    append_all(other)
   end
 
   def drain(range)
