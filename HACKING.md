@@ -307,7 +307,7 @@ Each with a program that shows it. Take one out when it is fixed.
   not says the wrong place through a `dyn`.
 - `TypeId` and `Any` see no difference between function and object types that differ only in lifetimes.
 - `!` is `()` to `type_name`, and an alias that is called like a primitive type is ignored.
-- If a clone panics halfway through a tuple, an array or a Vec, the clones that were made are not dropped.
+- If a derived clone panics halfway through the fields, the clones that were made are not dropped.
 - `flat_map` over arrays does not know its exact `size_hint`; `[(); usize::MAX]` has no `windows` or `chunks`.
 - A pointer to a list of another type of the same size, such as `*mut bool` into a `[u8]`, copies values and not bytes.
 - What `dev/ui.failing` has besides: backtraces, `-C panic=abort`, the options of the test runner.

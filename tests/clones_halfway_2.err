@@ -1,0 +1,7 @@
+
+thread 'main' panicked at tests/clones_halfway_2.rs:2:97:
+no
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/clones_halfway_2.rs:2:97:
+no

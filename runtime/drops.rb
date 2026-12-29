@@ -382,7 +382,15 @@ module Rust
     end
 
     def then_some(cond, x, parts = false) = cond ? Some[x] : (drop_parts(x, parts); None)
-    def repeat(x, n, parts = false) = (drop_parts(x, parts) if n == 0; n > (1 << 40) ? TooMany.new(n) : Array.new(n) { |i| i + 1 < n ? (block_given? ? yield(x) : x.deep_dup) : x })
+    def repeat(x, n, parts = false)
+      return TooMany.new(n) if n > (1 << 40)
+      made = []
+      drop_parts(x, parts) if n == 0
+      Array.new(n) { |i| i + 1 < n ? (block_given? ? yield(x) : x.deep_dup).tap { |y| made << y } : x }
+    rescue StandardError
+      [x, *made].each { |y| drop_parts(y, parts) }
+      raise
+    end
     def ok_or(cond, e, parts = false) = cond ? (drop_parts(e, parts); Ok[nil]) : Err[e]
   end
 
@@ -399,6 +407,16 @@ class Array
     map { |x| x.deep_dup.tap { |y| made << y } } # with room for just these
   rescue StandardError
     Rust.drop_each(made)
+    raise
+  end
+end
+
+class Tuple
+  def deep_dup
+    made = []
+    Tuple.new(map { |x| x.deep_dup.tap { |y| made << y } })
+  rescue StandardError
+    Rust.drop_each(made.reverse)
     raise
   end
 end

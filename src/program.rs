@@ -491,6 +491,8 @@ impl Gen {
         let sig = self.cx.sigs[c.sig].clone();
         let own = strip(&c.self_ty);
         let name = con_name(&own);
+        // A clone may panic, and then those made for the same list are to go.
+        self.tidies = self.tidies || self.any_drop && sig.name == "clone" && sig.trait_name == "Clone" && sig.user && !crate::library::is_lib(&name);
         // `speak` of a trait object is whatever is in it; a Box of one may have a `speak` of its own.
         let own_impl = is_own(&c.self_ty) || !is_dyn(&c.self_ty) && !sig.in_trait;
         let of_box = is_own(&strip(&c.self_ty));
