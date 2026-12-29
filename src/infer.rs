@@ -4248,9 +4248,11 @@ impl Cx {
         loop {
             let t = self.shallow(&chain[chain.len() - 1]);
             let is_range = cuts(&strip(&self.shallow(&it)));
+            // `impl Index<Span> for [u8]`
+            let of_ours = self.is_user(&con_name(&self.shallow(&it)));
             let found = match &t {
                 Ty::Con(n, args) => match n.as_str() {
-                    "Vec" | "Array" | "VecDeque" | "LinkedList" => {
+                    "Vec" | "Array" | "VecDeque" | "LinkedList" if !of_ours => {
                         if is_range { 
                             self.unify(&it, &con1("Range", con("usize")));
                             Some(slice_of(args[0].clone()))
@@ -4259,7 +4261,7 @@ impl Cx {
                             Some(args[0].clone())
                         }
                     }
-                    "String" | "str" => {
+                    "String" | "str" if !of_ours => {
                         self.unify(&it, &con1("Range", con("usize")));
                         Some(con("str"))
                     }

@@ -45,6 +45,8 @@ struct LoopCtx {
 pub struct Gen {
     pub cx: Cx,
     pub unchecked: bool,
+    written: HashSet<usize>, // expressions that something is changed through: if one goes through a Deref or Index of the program's, that is deref_mut or index_mut
+    writing: bool,           // the step being generated is one of them
     borrowed_key: Option<(usize, String, String)>, // an argument that looks like the map's keys, the map, how they look like it
     ahead: Vec<String>,          // what a format string needs done before it
     settled: Vec<(usize, String)>, // format arguments that are in a variable by now
@@ -1438,7 +1440,12 @@ impl Gen {
         for s in &b.stmts {
             let mark = self.temps.len();
             match s {
-                Stmt::Let(pat, _, init, els) => lines.push(self.let_stmt(pat, init, els)),
+                Stmt::Let(pat, _, init, els) => {
+                    if let (Some(x), true) = (init, self.binds_mut(pat)) {
+                        self.mark_written(x);
+                    }
+                    lines.push(self.let_stmt(pat, init, els))
+                }
                 Stmt::Expr(e) => lines.push(self.stmt(e)),
             }
             lines.extend(std::mem::take(&mut self.prologue));
@@ -1985,6 +1992,34 @@ impl Gen {
         self.cx.consts.contains_key(&p.canon[p.canon.len() - 1])
     }
 
+    // `e` is about to be changed or borrowed mutably, and so is every place it is a part of.
+    fn mark_written(&mut self, e: &Expr) {
+        let mut e = e;
+        while let ExprKind::Field(x, _) | ExprKind::Index(x, _) | ExprKind::Unary(_, x) = &e.kind {
+            self.written.insert(e.id);
+            e = x;
+        }
+    }
+
+    // `f`, for a place whose own derefs are the mutable kind if something is changed through it.
+    fn as_written(&mut self, id: usize, f: &dyn Fn(&mut Gen) -> String) -> String {
+        let by = self.written.contains(&id);
+        let outer = std::mem::replace(&mut self.writing, by);
+        let s = f(self);
+        self.writing = outer;
+        s
+    }
+
+    // What a `deref_mut` or `index_mut` of the program's gives, looked at like the result of a `deref`.
+    fn twin(&mut self, s: &str, c: &Callee, args: &str) -> String {
+        let t = match self.cx.inst_ret(c) {
+            Ty::RefMut(t) => self.cx.full(&t),
+            _ => unit(),
+        };
+        let cell = if self.kind(&t) == Kind::Value { ".v" } else { "" };
+        format!("{}.{}{}{}", atom(s), self.name_ref(c), args, cell)
+    }
+
     // One step of dereferencing, in Ruby.
     pub fn step(&mut self, s: String, from: &Ty) -> String {
         match from {
@@ -1996,6 +2031,11 @@ impl Gen {
             },
             Ty::Con(n, _) if n == "Rc" || n == "Guard" || n == "Lazy" || n == "Cow" || n == "*ptr" || n == "ManuallyDrop" => format!("{}.v", atom(&s)),
             _ => {
+                if self.writing {
+                    if let Some(c) = self.cx.callee(from, "deref_mut", &Vec::new()) {
+                        return self.twin(&s, &c, "");
+                    }
+                }
                 if let Some(c) = self.cx.callee(from, "deref", &Vec::new()) {
                     return format!("{}.{}", atom(&s), self.name_ref(&c));
                 }
@@ -2550,7 +2590,7 @@ impl Gen {
     pub fn base(&mut self, e: &Expr, at: usize) -> String {
         let s = self.hold(e);
         match self.cx.chains.get(&at).cloned() {
-            Some(chain) => self.follow(s, &chain),
+            Some(chain) => self.as_written(at, &|g| g.follow(s.clone(), &chain)),
             None => s,
         }
     }
@@ -2561,6 +2601,7 @@ impl Gen {
     }
 
     fn mutref_to(&mut self, e: &Expr) -> String {
+        self.mark_written(e);
         let t = self.own_ty(e);
         if self.boxes_value(e) && !self.borrowing {
             self.box_moves(e);
@@ -2660,6 +2701,7 @@ impl Gen {
     }
 
     fn assign_to(&mut self, target: &Expr, v: &str) -> String {
+        self.mark_written(target);
         let t = self.own_ty(target);
         let drops = self.needs_drop(&t);
         // Assigning over a value drops the old one, after the new one has been computed.
@@ -3050,9 +3092,23 @@ impl Gen {
         }
     }
 
+    // Does getting there call a `deref` of the program's?
+    fn runs_deref(&self, e: &Expr) -> bool {
+        let own = |t: &Ty| {
+            let t = self.cx.full(t);
+            self.cx.is_user(&con_name(&t)) && !matches!(t, Ty::Ref(_) | Ty::RefMut(_)) && self.cx.has_impl(&t, "Deref")
+        };
+        match &e.kind {
+            ExprKind::Unary(op, x) => op == "*" && own(&self.cx.types[x.id]),
+            ExprKind::Method(_, _, _, _) => self.cx.res.get(&e.id).is_some_and(|r| r.chain[..r.chain.len() - 1].iter().any(own)),
+            _ => self.cx.chains.get(&e.id).is_some_and(|c| c[..c.len() - 1].iter().any(own)),
+        }
+    }
+
     // Safe to write out twice: no calls, no temporaries.
     fn repeatable(&self, e: &Expr) -> bool {
         match &e.kind {
+            ExprKind::Field(_, _) | ExprKind::Unary(_, _) | ExprKind::Index(_, _) | ExprKind::Method(_, _, _, _) if self.runs_deref(e) => false,
             ExprKind::Path(_) | ExprKind::Int(_, _) => true,
             ExprKind::Field(b, _) | ExprKind::Unary(_, b) | ExprKind::Cast(b, _) => self.repeatable(b),
             ExprKind::Index(a, b) => self.cx.calls.get(&e.id).is_none() && self.repeatable(a) && self.repeatable(b),
@@ -3829,14 +3885,17 @@ impl Gen {
                 let s = self.base(base, e.id);
                 if let Some(c) = self.cx.calls.get(&e.id).cloned() {
                     let c = self.cx.close(&c);
+                    if self.written.contains(&e.id) && self.cx.sigs[c.sig].user {
+                        let it = self.own_ty(i);
+                        if let Some(m) = self.cx.callee(&c.self_ty, "index_mut", &vec![it]) {
+                            let k = self.val(i);
+                            return self.twin(&s, &m, &format!("({})", k));
+                        }
+                    }
                     let k = self.val(i);
-                    let ret = match self.cx.inst_ret(&c) {
-                        Ty::Ref(_) => String::new(),
-                        _ => String::new(),
-                    };
                     if self.cx.sigs[c.sig].rname == "[]" && c.args.is_empty() {
                         self.instance(&c);
-                        return format!("{}[{}]{}", atom(&s), k, ret);
+                        return format!("{}[{}]", atom(&s), k);
                     }
                     return format!("{}.{}({})", atom(&s), self.name_ref(&c), k);
                 }
@@ -3863,7 +3922,7 @@ impl Gen {
                 }
                 if cuts(&self.ty(i)) {
                     // The same slice, wherever it is asked for, starts at the same address.
-                    return format!("{}.slice_{}({})", atom(&s), if self.cx.low { "mut" } else { "at" }, strip_parens(&k));
+                    return format!("{}.slice_{}({})", atom(&s), if self.cx.low || self.written.contains(&e.id) { "mut" } else { "at" }, strip_parens(&k));
                 }
                 format!("{}.{}({})", atom(&s), if n == "VecDeque" { "pick" } else { "fetch" }, k)
             }
@@ -3883,6 +3942,9 @@ impl Gen {
                 format!("{}\nend", s)
             }
             ExprKind::Let(p, inner) => {
+                if self.binds_mut(p) {
+                    self.mark_written(inner);
+                }
                 if spread(p).iter().any(|p| self.binds_cell(p)) {
                     let (s, cell) = self.subject_cell(inner);
                     return self.test_cell(&s, p, &cell);
@@ -4103,7 +4165,7 @@ impl Gen {
                 return format!("{}.live", atom(&s));
             }
             let t = self.own_ty(inner);
-            return self.step(s, &t);
+            return self.as_written(e.id, &|g| g.step(s.clone(), &t));
         }
         if let Some(c) = self.cx.calls.get(&e.id).cloned() {
             let c = self.cx.close(&c);
@@ -4337,6 +4399,9 @@ impl Gen {
     // What a match or `if let` looks at. `&mut place` needs no cell just to be taken apart.
     fn subject(&mut self, e: &Expr, pat: &Pat) -> String {
         if let ExprKind::Ref(is_mut, inner) = &e.kind {
+            if *is_mut {
+                self.mark_written(inner);
+            }
             let part = matches!(&inner.kind, ExprKind::Index(_, i) if cuts(&self.ty(i)));
             return if *is_mut && part { self.mutref(inner) } else { self.rv(inner) };
         }
@@ -4362,6 +4427,9 @@ impl Gen {
     }
 
     fn match_expr(&mut self, subject: &Expr, arms: &Vec<Arm>) -> String {
+        if arms.iter().any(|a| self.binds_mut(&a.pat)) {
+            self.mark_written(subject);
+        }
         let blank = Pat { id: 0, line: subject.line, kind: PatKind::Wild };
         let (first, cell) = if arms.iter().any(|a| spread(&a.pat).iter().any(|p| self.binds_cell(p))) {
             self.subject_cell(subject)
@@ -5655,6 +5723,9 @@ impl Gen {
     fn receiver_of(&mut self, recv: &Expr, res: &Res, kind: SelfKind) -> String {
         let chain = res.chain.clone();
         let own = self.own_ty(recv);
+        if kind == SelfKind::Mut {
+            self.mark_written(recv);
+        }
         let by_mut = kind == SelfKind::Mut && self.is_place(recv) || chain.len() > 1 && self.cx.is_mut(&chain[chain.len() - 2]);
         if res.to_iter && by_mut && self.steps_in_place(&chain[chain.len() - 1]) {
             // `r.next()` moves the range itself along.
@@ -5674,7 +5745,9 @@ impl Gen {
         } else {
             self.hold(recv)
         };
+        let outer = std::mem::replace(&mut self.writing, kind == SelfKind::Mut);
         s = self.follow(s, &chain);
+        self.writing = outer;
         let lent = chain.iter().any(|t| self.cx.is_mut(t));
         if lent && kind == SelfKind::Value && self.any_drop && is_con(&self.cx.full(&chain[chain.len() - 1]), "Iter") {
             // Whoever gets this may drop it, but it is only on loan.
@@ -5700,7 +5773,10 @@ impl Gen {
         let s = self.hold(recv);
         let mut upto = chain.clone();
         upto.pop();
-        self.follow(s, &upto)
+        let outer = std::mem::replace(&mut self.writing, true);
+        let s = self.follow(s, &upto);
+        self.writing = outer;
+        s
     }
 
     // Renders the arguments of a library call; a trailing closure becomes a block.

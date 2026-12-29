@@ -1991,6 +1991,12 @@ impl Parser {
             } else {
                 match &e.kind {
                     ExprKind::Macro(_, _) => stmts.push(Stmt::Expr(e)),
+                    // The last value of one macro's expansion, and more macros after it, which may
+                    // well come to nothing: `cfg_if!` does this.
+                    _ if self.macro_at(self.pos).is_some() => {
+                        stmts.push(Stmt::Expr(e));
+                        loose = true;
+                    }
                     _ => {
                         let msg = format!("expected `;`, found `{}`", self.toks[self.pos].text);
                         die(self.line(), &msg)
@@ -3203,6 +3209,11 @@ impl Parser {
         let mut out = Vec::new();
         for c in raw.chars() {
             if c == '$' {
+                // `{:0width$}` has a flag and a name.
+                if word.len() > 1 && word.starts_with('0') && !spec.ends_with('.') {
+                    spec.push('0');
+                    word.remove(0);
+                }
                 out.push(self.format_name(line, &word, names, args, mark));
                 spec.push('$');
                 word = String::new();

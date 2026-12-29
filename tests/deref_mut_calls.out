@@ -1,0 +1,54 @@
+hELlo
+[3, 1, 9, 9]
+[[6, 4, 14], [4, 5, 3]]
+[1, 5, 3]
+deref_mut
+a
+deref_mut
+b
+deref_mut
+c
+deref_mut
+d
+deref_mut
+e
+index_mut 0
+f
+index_mut 1
+g
+index_mut 2
+h
+index_mut 3
+i
+deref_mut
+j
+index 4
+k
+deref
+l
+deref_mut
+m
+index_mut 5
+n
+index_mut 6
+o
+index_mut 7
+p
+index_mut 8
+q
+deref_mut
+r
+deref_mut
+s
+index 9
+1 3 3
+index_mut 10
+t
+index_mut 11
+u
+index_mut 12
+deref_mut
+v
+index_mut 13
+deref_mut
+deref_mut

@@ -45,6 +45,7 @@ pub struct Modules {
     pub traits: HashSet<String>,
     pub values: HashSet<String>, // functions, constants and statics
     pub types: HashSet<String>, // full names of structs, enums and unions
+    pub no_value: HashSet<String>, // types and traits whose bare name means nothing in an expression
     pub std: HashSet<String>,
     pub crates: Vec<Crate>,
     pub krate: usize, // the one being read
@@ -119,8 +120,8 @@ fn item_end(toks: &Vec<Tok>, from: usize, braces: bool) -> usize {
         } else if is(toks, i, ">>") {
             angles -= 2;
         }
-        // `Foo<{ N + 1 }>` is not a body.
-        let argument = i > 0 && (is(toks, i - 1, "<") || (angles > 0 && is(toks, i - 1, ",")));
+        // `Foo<{ N + 1 }>` is not a body, nor is the default in `struct Foo<const N: usize = { 1 }>;`
+        let argument = i > 0 && (is(toks, i - 1, "<") || (angles > 0 && (is(toks, i - 1, ",") || is(toks, i - 1, "="))));
         if is(toks, i, "{") && braces && !argument {
             return group_end(toks, i);
         }
@@ -352,6 +353,9 @@ impl Modules {
                         self.homes.lifetimes.insert(canon.clone(), free);
                     }
                 }
+                if ["trait", "enum", "union", "type"].contains(&it.kind.as_str()) || it.kind == "struct" && is(toks, it.end - 1, "}") {
+                    self.no_value.insert(canon.clone());
+                }
                 if it.kind == "enum" {
                     self.scan_variants(toks, at, it.end, &canon);
                 }
@@ -576,6 +580,14 @@ impl Modules {
         if found.is_some() { found } else { Some(Found::Item(segs[1..].to_vec())) }
     }
 
+    // `Err(Err::Failure(e))`, where `Err` was imported and is an enum: the first one is still Result's.
+    fn is_weak(&self, found: &Option<Found>) -> bool {
+        match found {
+            Some(Found::Item(r)) => self.want_value.get() && r.len() == 1 && self.no_value.contains(&r[0]),
+            _ => false,
+        }
+    }
+
     fn lookup(&self, m: usize, segs: &[String], as_mod: bool, seen: &mut Vec<(usize, String, bool)>) -> Option<Found> {
         if segs.is_empty() || self.list.is_empty() {
             return None;
@@ -611,12 +623,18 @@ impl Modules {
         if i > 0 {
             return self.find(k, &segs[i..], as_mod, seen);
         }
+        let mut second = None;
         loop {
             let found = self.find(k, segs, as_mod, seen);
-            if found.is_some() {
+            if self.is_weak(&found) {
+                second = second.or(found);
+            } else if found.is_some() {
                 return found;
             }
             if !self.list[k].is_block {
+                if second.is_some() {
+                    return if segs.len() == 1 && ["Some", "None", "Ok", "Err"].contains(&segs[0].as_str()) { None } else { second };
+                }
                 return self.external(k, segs, as_mod, seen);
             }
             k = self.list[k].parent;
@@ -655,7 +673,7 @@ impl Modules {
             out.extend(segs[1..].to_vec());
             second = Some(Found::Item(out));
             // `fn Ident` does not hide the type that `use other::Ident` brings in.
-            if self.want_value.get() || !self.values.contains(c) {
+            if (self.want_value.get() || !self.values.contains(c)) && !self.is_weak(&second) {
                 return second;
             }
         }
@@ -664,7 +682,9 @@ impl Modules {
             full.extend(segs[1..].to_vec());
             if full != *segs {
                 let found = self.lookup(m, &full, as_mod, seen);
-                if found.is_some() {
+                if self.is_weak(&found) {
+                    second = second.or(found);
+                } else if found.is_some() {
                     return found;
                 }
             } else {
@@ -677,7 +697,9 @@ impl Modules {
                 Some(Found::Module(target)) => {
                     if target != m && self.sees(m, target, name) {
                         let found = self.find(target, segs, as_mod, seen);
-                        if found.is_some() {
+                        if self.is_weak(&found) {
+                            second = second.or(found);
+                        } else if found.is_some() {
                             return found;
                         }
                     }
