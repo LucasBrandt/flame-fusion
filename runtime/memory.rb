@@ -1081,6 +1081,11 @@ module Rust
         end
       end
       return (0...@extra).map { |i| (self.cast(T::U8) + i).v }.pack("C*").force_encoding("UTF-8") if @type.str?
+      if @extra >= 16 && @mem.instance_of?(Mem) && item.instance_of?(ScalarType) && !@mem.laid_over
+        # What `copy_numbers` left somewhere in a piece of memory.
+        base, type, cell = @mem.covering(@at, @extra * item.size)
+        return Slice.new(cell.v, (@at - base) / item.size, @extra) if type.instance_of?(ArrayType) && type.item.equal?(item) && (@at - base) % item.size == 0 && cell.v.instance_of?(::Array)
+      end
       Slice.new(cast(item), 0, @extra)
     end
 
@@ -1202,10 +1207,35 @@ module Rust
     def replace(x) = (self.v = x; self)
 
     def copy_from(src, n)
+      return if n >= 16 && copy_numbers(src, n)
       return copy_pieces(src, n) if @type.size == 1 && n > 1 && src.mem && @mem && !src.mem.bytes_only?
       items = (0...n).map { |i| src.add(i).peek }
       items.each_with_index { |(type, x), i| add(i).poke(type, x) }
       nil
+    end
+
+    # A stretch of plain numbers goes over in one piece. False if this is not one.
+    def copy_numbers(src, n)
+      return false unless @type.instance_of?(ScalarType) && src.type.equal?(@type) && @mem.instance_of?(Mem) && (some = src.stretch(n))
+      if (list = @mem.numbers(@type))
+        i, off = @at.divmod(@type.size)
+        return false unless list.is_a?(::Array) && off == 0 && i >= 0 && i + n <= list.size
+        list[i, n] = some
+      elsif @mem.owner.nil? && !@mem.laid_over
+        @mem.clear(@at, n * @type.size)
+        @mem.slots[@at] = [ArrayType.new("[#{@type.name}; #{n}]", @type, n), Cell.new(some)]
+      else
+        return false
+      end
+      true
+    end
+
+    def stretch(n)
+      return unless @mem.instance_of?(Mem) && (list = @mem.numbers(@type))
+      i, off = @at.divmod(@type.size)
+      return if off != 0 || i < 0
+      some = list.is_a?(::String) ? list.byteslice(i, n)&.bytes : list[i, n]
+      some if some && some.size == n && !some.include?(nil)
     end
 
     # So many bytes, whatever they are: `realloc` as a program writes it.
