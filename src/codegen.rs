@@ -8015,6 +8015,11 @@ impl Gen {
 
     // Feeds a value to a Hasher the way #[derive(Hash)] would, call for call. `ht` is the hasher's type.
     fn hash_into(&mut self, s: &str, t: &Ty, h: &str, ht: &Ty) -> String {
+        if let Ty::Ref(x) | Ty::RefMut(x) = t {
+            // Where somebody takes addresses, a reference to a number is a place.
+            let inner = if self.wants_cell(t) { format!("{}.v", atom(s)) } else { s.to_string() };
+            return self.hash_into(&inner, x, h, ht);
+        }
         let own = strip(t);
         let n = con_name(&own);
         if self.cx.has_impl(&own, "Hash") {

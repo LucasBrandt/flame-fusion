@@ -1318,6 +1318,8 @@ impl Cx {
         let owner = owner.as_str();
         let none = Vec::new();
         let list = self.with_assoc.get(name).unwrap_or(&none);
+        let open = args.iter().any(|a| has_var(&self.resolved(a)));
+        let mut later = false;
         // Of `impl Tr for [X]` and `impl Tr for Vec<X>`, first the one that is meant.
         for i in list.iter().filter(|i| !other_list(&i.self_ty, &t)).chain(list.iter().filter(|i| other_list(&i.self_ty, &t))) {
             if !owner.is_empty() && i.trait_name != owner || !i.could_be(name_in(&t)) {
@@ -1330,7 +1332,11 @@ impl Cx {
                     map.insert("Self".to_string(), t.clone());
                     return Some(self.renormalize(&subst(&a.ty, &map)));
                 }
+                later = later || open && !owner.is_empty() && self.matches(&i.self_ty, &t, &mut HashMap::new());
             }
+        }
+        if later {
+            return None; // `<G as Index<_>>::Output`: it depends
         }
         match name {
             "=Idx" => match &t {
