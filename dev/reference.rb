@@ -143,8 +143,7 @@ class Comparison
   end
 
   # These may do something else every time they run, though most of the time they do not.
-  # rustc's test runner runs tests side by side, and they finish in any order.
-  def fickle?(src) = src.match?(/Hash(Map|Set|er)|RandomState|thread|spawn|Instant|SystemTime|#\[test\]/)
+  def fickle?(src) = src.match?(/Hash(Map|Set|er)|RandomState|thread|spawn|Instant|SystemTime/)
 
   # rustc's test runner runs tests at the same time, and says how each went when it is done: any order will do.
   def in_order(out) = out.sub(/^running \d+ tests\n\K(?:test .*\n)+/) { |block| block.lines.sort.join }
