@@ -2132,6 +2132,20 @@ impl Gen {
             if is_int(&fname) && is_signed(&fname) && ["dyn LowerHex", "dyn UpperHex", "dyn Binary", "dyn Octal"].contains(&name.as_str()) {
                 return radix_view(&s, &fname, "x");
             }
+            // What is behind the outer pointer becomes the object, and that may be a reference with an impl of
+            // its own: `Box::new(&circle)`, or a `&&dyn Shape` as `&dyn Shape`.
+            let object = match (have, want) {
+                (Ty::Ref(x) | Ty::RefMut(x), Ty::Ref(_) | Ty::RefMut(_)) => *x.clone(),
+                _ => have.clone(),
+            };
+            let direct = match want {
+                Ty::Ref(x) | Ty::RefMut(x) => is_dyn(&peel(x)),
+                _ => true,
+            };
+            if direct && matches!(object, Ty::Ref(_) | Ty::RefMut(_)) && self.cx.is_user_trait(&name[4..]) && self.cx.has_impl(&object, &name[4..]) {
+                let k = self.vtable(&object, &name[4..]);
+                return format!("\u{5}{}\u{6}{}\u{7}", k, s);
+            }
             let from = strip(&h);
             let fname = con_name(&from);
             if fname.starts_with("dyn ") || fname == "Iter" && !self.cx.is_user_trait(&name[4..]) {
@@ -2558,6 +2572,10 @@ impl Gen {
         }
         if let ExprKind::Unary(op, inner) = &e.kind {
             if op == "*" {
+                let boxed = self.exact_ty(inner);
+                if is_mark(&boxed, "Box") && matches!(peel(&boxed), Ty::Ref(_) | Ty::RefMut(_)) {
+                    return self.mutref(inner); // what is in the Box is a reference, and the place of that is wanted
+                }
                 match self.own_ty(inner) {
                     Ty::RefMut(_) | Ty::Ref(_) => return self.hold(inner),
                     Ty::Con(n, _) if n == "*ptr" => return format!("{}.live", atom(&self.hold(inner))),
@@ -5099,7 +5117,7 @@ impl Gen {
         }
         let name = if !sig.user {
             sig.name.clone()
-        } else if !is_own(&c.self_ty) && con_name(&c.self_ty).starts_with("dyn ") && sig.in_trait {
+        } else if is_dyn(&c.self_ty) && sig.in_trait {
             sig.rname.clone()
         } else {
             self.name_ref(c)

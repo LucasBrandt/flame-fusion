@@ -350,6 +350,15 @@ pub fn is_own(t: &Ty) -> bool {
     matches!(t, Ty::Con(n, _) if n == "Box" || n == "Arc" || n == "ArcWeak")
 }
 
+// A trait object itself, not a Box of one or a reference to one: those can have impls of their own.
+pub fn is_dyn(t: &Ty) -> bool {
+    match t {
+        Ty::Con(n, _) => n.starts_with("dyn "),
+        Ty::Tag(_, x) => is_dyn(x),
+        _ => false,
+    }
+}
+
 fn is_arc(t: &Ty) -> bool {
     is_own(t) && !is_mark(t, "Box")
 }
@@ -2540,7 +2549,7 @@ impl Cx {
         if sig.in_trait && !self.own_trait(&sig.trait_name) {
             out.self_ty = peel(&out.self_ty);
         }
-        if !sig.in_trait || !is_own(&out.self_ty) && con_name(&out.self_ty).starts_with("dyn ") {
+        if !sig.in_trait || is_dyn(&out.self_ty) {
             return out;
         }
         // Resolved to the trait's declaration while the type was still open. Now it is not.

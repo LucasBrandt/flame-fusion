@@ -67,6 +67,8 @@ pub struct Slot {
     pub base: String,
     pub instance: usize,
     pub by_cell: bool,
+    pub on_object: bool, // a method of the trait object, which calls the others through it
+    pub by_value: bool, // the object is a `&mut i32`, a cell itself
 }
 
 const RUNTIME_TRAITS: [&str; 20] = [
@@ -313,6 +315,10 @@ impl Gen {
     }
 
     fn name_method(&mut self, id: usize, f: &FnDef, owner: &str, trait_name: &str, im: &ImplDef) {
+        let with_itself = im.trait_ty.as_ref().is_some_and(|t| con_args(t).iter().all(|a| con_name(a) == "Self" || show(a) == show(&im.self_ty)));
+        if self.cx.sigs[id].user && with_itself && ["PartialEq", "PartialOrd", "Ord"].contains(&trait_name) && matches!(im.self_ty, Ty::Ref(_) | Ty::RefMut(_)) {
+            die(im.line, &format!("`{}` for a reference, and not for what is behind it, is not supported", trait_name));
+        }
         if owner.trim_start_matches("&mut ").trim_start_matches('&').starts_with("dyn ") {
             // The class is Object, so the name has to say whose method it is.
             Rc::make_mut(&mut self.cx.sigs[id]).rname = format!("{}_on_{}", method_ident(&f.name), label(owner));
@@ -424,7 +430,13 @@ impl Gen {
         let own = strip(&c.self_ty);
         let name = con_name(&own);
         // `speak` of a trait object is whatever is in it; a Box of one may have a `speak` of its own.
-        let base = if is_own(&c.self_ty) && sig.user && sig.rname.ends_with(|c: char| c.is_alphanumeric() || c == '_') && name.starts_with("dyn ") { format!("{}_on_box", sig.rname) } else { sig.rname.clone() };
+        let own_impl = is_own(&c.self_ty) || !is_dyn(&c.self_ty) && !sig.in_trait;
+        let of_box = is_own(&strip(&c.self_ty));
+        let base = if own_impl && sig.user && sig.rname.ends_with(|c: char| c.is_alphanumeric() || c == '_') && name.starts_with("dyn ") {
+            format!("{}_on_{}", sig.rname, if is_own(&c.self_ty) { "box" } else if of_box { "box_ref" } else { "ref" })
+        } else {
+            sig.rname.clone()
+        };
         let (home, self_args) = if sig.owner.is_empty() {
             (String::new(), String::new())
         } else if self.cx.is_user(&name) {
@@ -551,7 +563,8 @@ impl Gen {
                     if let Some(c) = self.cx.callee_in(t, &tr, &f.name) {
                         let base = self.slot_name(&tr, &f.name);
                         let by_cell = self.uses_me(&c);
-                        slots.push(Slot { base, instance: self.instance(&c), by_cell });
+                        let by_value = self.takes_cell(&c);
+                        slots.push(Slot { base, instance: self.instance(&c), by_cell, on_object: false, by_value });
                     }
                 }
             }
@@ -564,7 +577,7 @@ impl Gen {
             if let Some(id) = found {
                 let free = self.cx.sigs[id].generics.iter().map(|_| con("DefaultHasher")).collect();
                 let instance = self.instance(&Callee { sig: id, args: free, self_ty: object.clone() });
-                slots.push(Slot { base: base.to_string(), instance, by_cell: false });
+                slots.push(Slot { base: base.to_string(), instance, by_cell: false, on_object: true, by_value: false });
                 own = true;
             }
         }
@@ -918,7 +931,7 @@ impl Gen {
         }
         let mut parts = Vec::new();
         for s in &v.slots {
-            parts.push(format!("{}: [:{}, {}]", if is_word(&s.base) { s.base.clone() } else { quoted(&s.base) }, self.instances[s.instance].name, s.by_cell));
+            parts.push(format!("{}: [:{}, {}]", if is_word(&s.base) { s.base.clone() } else { quoted(&s.base) }, self.instances[s.instance].name, if s.on_object { ":self" } else if s.by_value { ":value" } else if s.by_cell { "true" } else { "false" }));
         }
         let class = if v.is_error { "Rust::DynError" } else { "Rust::Dyn" };
         format!("{}.new({}, {{ {} }}, \"{}\")", class, x, parts.join(", "), v.tag).replace("{  }", "{}")

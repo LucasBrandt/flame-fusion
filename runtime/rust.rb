@@ -678,8 +678,8 @@ module Rust
     def ==(other) = other.is_a?(Cell) && @v == other.v
     def <=>(other) = @v <=> other.v
     # A plain Cell also stands in for the target of `&mut 3`; those say so.
-    def fmt_debug(f) = @temp ? f.fmt(@v, "?") : f.debug_struct(self.class.name.delete_prefix("Rust::")).field("value", @v).finish
-    def self.temp(x) = new(x).tap { |c| c.instance_variable_set(:@temp, true) }
+    def fmt_debug(f) = is_a?(Temp) ? f.fmt(@v, "?") : f.debug_struct(self.class.name.delete_prefix("Rust::")).field("value", @v).finish
+    def self.temp(x) = Temp.new(x)
     def swap_with(o) = (@v, o.v = o.v, @v; nil)
 
     def replace(other)
@@ -702,6 +702,9 @@ module Rust
       Ok[nil]
     end
   end
+
+  # What `&mut 5` points at. The program has no such Cell.
+  class Temp < Cell; end
 
   # Counts its borrows: `@state` is how many readers there are, or -1 for a writer.
   class RefCell < Cell
@@ -955,9 +958,13 @@ module Rust
     def initialize(x, table, tag)
       @cell = x.is_a?(Cellular) && !x.is_a?(Cell) ? x : Cell.new(x)
       @table, @tag = table, tag
+      # `by_cell` is :self for what the trait object itself implements: `impl Display for dyn Shape`;
+      # :value for an object that is a `&mut i32`, and so a cell already.
       table.each do |slot, (name, by_cell)|
         define_singleton_method(slot) do |*args, &f|
-          by_cell ? @cell.v.public_send(name, @cell, *args, &f) : @cell.v.public_send(name, *args, &f)
+          next public_send(name, *args, &f) if by_cell == :self
+          next @cell.v.public_send(name, *args, &f) unless by_cell
+          Rust.on(by_cell == :value ? @cell.v : @cell) { |x, me| x.public_send(name, me, *args, &f) }
         end
       end
     end
@@ -5223,7 +5230,7 @@ module Rust
     # A method that takes its receiver's cell. What is in the cell may be a reference itself.
     def on(cell)
       x = cell.v
-      x = x.v while x.is_a?(Cellular) && !x.is_a?(Cell)
+      x = x.v while x.is_a?(Cellular) && (!x.is_a?(Cell) || x.is_a?(Temp))
       yield(x, cell)
     end
 
