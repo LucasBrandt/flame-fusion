@@ -253,6 +253,11 @@ pub fn unnamed(t: &Ty) -> Ty {
 }
 
 // Of a Vec and a slice, one and one. Most of the checker takes them for the same.
+// `std.rsi` files what slices can do under Vec. Is this one of those, as far as `&self` goes?
+fn for_slices(sig: &Sig) -> bool {
+    !sig.user && sig.owner == "Vec" && sig.self_kind == SelfKind::Shared && sig.name != "capacity" && sig.name != "as_slice"
+}
+
 fn other_list(a: &Ty, b: &Ty) -> bool {
     match (a, b) {
         (Ty::Tag(_, x), _) => other_list(x, b),
@@ -2747,6 +2752,9 @@ impl Cx {
                 let again = s.in_trait && out.iter().any(|i: &usize| self.sigs[*i].trait_name == s.trait_name);
                 // What Vec has, a slice need not have, and what a slice has is a step further for a Vec.
                 let sized = other_list(&cur, &s.self_ty);
+                if sized && for_slices(s) {
+                    return None;
+                }
                 if sized {
                     elsewhere.push(s.trait_name.clone());
                 }
@@ -3029,7 +3037,7 @@ impl Cx {
                         None => self.with_self(self.lookup(x, name)).first().copied(),
                     };
                     // What Vec has, a slice need not have.
-                    let nearer = nearer.filter(|i| !is_slice(&self.shallow(x)) || is_slice(&self.sigs[*i].self_ty) || !is_con(&self.sigs[*i].self_ty, "Vec"));
+                    let nearer = nearer.filter(|i| !is_slice(&self.shallow(x)) || is_slice(&self.sigs[*i].self_ty) || !is_con(&self.sigs[*i].self_ty, "Vec") || for_slices(&self.sigs[*i]));
                     let nearer = nearer.filter(|i| !by_value || self.sigs[*i].trait_name.is_empty());
                     let kind = nearer.map(|i| self.sigs[i].self_kind);
                     if kind == Some(SelfKind::Shared) || (kind == Some(SelfKind::Mut) && matches!(cur, Ty::RefMut(_))) {
