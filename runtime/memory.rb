@@ -1011,7 +1011,11 @@ module Rust
         list = cell.v
         return list if @at == 0 && @extra == (list.is_a?(::String) ? list.bytesize : list.size) && @type.str? == list.is_a?(::String)
         return list.byteslice(@at, @extra).force_encoding("UTF-8") if @type.str? && list.is_a?(::String)
-        return Slice.new(list, item.size == 0 ? 0 : Mem::Buffer.place(list, @at / item.size, item.size, true), @extra) if list.is_a?(Array) && !@type.str? && (item.size == 0 || @at % item.size == 0) && item.size > 0
+        if list.is_a?(Array) && !@type.str? && item.size > 0 && @at % item.size == 0
+          at = Mem::Buffer.place(list, @at / item.size, item.size, true)
+          # What is written beyond the end of a Vec only the pointer knows how to find.
+          return Slice.new(list, at, @extra) if at + @extra <= list.size
+        end
       end
       return (0...@extra).map { |i| (self.cast(T::U8) + i).v }.pack("C*").force_encoding("UTF-8") if @type.str?
       Slice.new(cast(item), 0, @extra)
