@@ -4899,7 +4899,7 @@ impl Gen {
                     parts.push(if c.shape == Shape::Named || base.is_some() { format!("{}: {}", ident(&f.name), v) } else { v });
                 }
                 // The base comes last, if anybody can tell.
-                let busy = base.as_ref().is_some_and(|b| !self.is_place(b)) && values.iter().any(|v| self.is_loud_body(v) || self.disturbs(v));
+                let busy = base.as_ref().is_some_and(|b| !self.is_place(b) && self.disturbs(b) && !values.iter().all(|v| self.is_constant(v))) || base.as_ref().is_some_and(|b| !self.is_place(b)) && values.iter().any(|v| self.is_loud_body(v) || self.disturbs(v));
                 if let Some(b) = base {
                     if c.shape == Shape::Named && !self.needs_drop(&t) && self.is_derived_default(b, &t) {
                         // `..T::default()`: the other fields can go right in.
@@ -5464,6 +5464,10 @@ impl Gen {
                 ExprKind::Let(p, x) if !self.takes_some(p) => {
                     looked_at.insert(x.id);
                 }
+                // These only look, though nobody wrote a `&`.
+                ExprKind::Binary(_, x, y) if is_comparison(e) => looked_at.extend([x.id, y.id]),
+                ExprKind::Format(pieces) => looked_at.extend(pieces.iter().flat_map(|p| p.arg.iter().chain(&p.spec_args)).map(|x| x.id)),
+                ExprKind::Macro(name, args) if name != "vec" && name != "dbg" => looked_at.extend(args.iter().map(|x| x.id)),
                 ExprKind::Path(_) | ExprKind::Field(_, _) => {}
                 _ => return,
             }

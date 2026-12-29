@@ -71,6 +71,7 @@ impl IndexMut<usize> for Ix {
     }
 }
 fn main() {
+    updates();
     let mut s = S { n: 1, i: 0, v: vec![1, 2, 3, 4, 5, 6, 7, 8, 9], t: (1, 2), a: [1, 2, 3, 4] };
     s.n += step(&mut s);
     println!("{}", s.n);
@@ -225,4 +226,21 @@ fn main() {
     println!("{v:?}");
     let w = v.iter().map(|x| x + val(0)).take(1).chain([val(8)]).collect::<Vec<_>>();
     println!("{w:?}");
+}
+
+// The base of a struct update comes last, and may change what the fields before it have read.
+#[derive(Debug, Clone, Copy)]
+struct Update {
+    a: i32,
+    b: i32,
+}
+
+fn count(n: &mut i32) -> Update {
+    *n += 5;
+    Update { a: *n, b: *n }
+}
+
+fn updates() {
+    let mut n = 1;
+    println!("{:?} {n}", Update { a: n, ..count(&mut n) });
 }
