@@ -1,0 +1,57 @@
+hook Some("in lock") true
+Err("poisoned lock: another task failed inside") true Mutex { data: [1, 2], poisoned: true, .. }
+[1, 2]
+Ok(2) Mutex { data: [1, 2], poisoned: false, .. }
+Mutex { data: "<locked>", poisoned: false, .. } Some("try_lock failed because the operation would block")
+Ok([1, 2])
+10 Some("\"WouldBlock\" try_lock failed because the operation would block")
+hook Some("read") true
+false
+hook Some("write 1") true
+true Err("poisoned lock: another task failed inside PoisonError { .. } 9")
+Err(9)
+hook Some("once") true
+&once false
+hook Some("Once instance has previously been poisoned") true
+&Once instance has previously been poisoned
+poisoned true
+true Once { .. }
+hook Some("lazy") true
+&lazy
+hook Some("LazyLock instance has previously been poisoned") true
+&LazyLock instance has previously been poisoned
+OnceLock(1) Ok(()) Err(2) OnceLock(1) 1
+Some(1)
+Err(Empty) Err(Timeout)
+[1] Err("receiving on an empty channel")
+Err("receiving on a closed channel") Err("receiving on a closed channel") Err("channel is empty and sending half is closed")
+Receiver { .. }
+Ok(()) Err(TrySendError::Full(..))
+sending on a full channel
+Err(SendError { .. }) Err(TrySendError::Disconnected(..)) sending on a closed channel
+Err(TrySendError::Full(..))
+5
+true
+true true
+true WaitTimeoutResult(true)
+1
+Ok(2)
+[9, 2, 3, 7]
+hook Some("scoped") true
+hook Some("a scoped thread panicked") true
+&a scoped thread panicked
+hook Some("asked") true
+&asked
+Some("main")
+Some("zed")
+Some("zed")
+true
+127 -128
+Err(-128) Err(-128)
+-128 3 -3
+18446744073709551615
+true false true
+1 1 Some(5) Err(5)
+None (Weak)
+[1, 2] [1]
+Some([1, 2])

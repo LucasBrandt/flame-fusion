@@ -1,0 +1,4 @@
+// Methods that take the trait object itself.
+use std::io::*;
+trait Tk { fn eat(self) -> i32 where Self: Sized { self.n() } fn n(&self) -> i32 { 4 } } impl<T: Tk + ?Sized> Tk for &mut T { fn n(&self) -> i32 { (**self).n() + 1 } } impl Tk for u8 {}
+fn main() { let r: &mut dyn Read = &mut &b"zz"[..]; println!("{:?}", r.bytes().count()); let r: &mut dyn BufRead = &mut &b"a\nb\n"[..]; println!("{:?}", r.lines().count()); let mut b: Box<dyn Read> = Box::new(&b"abcdef"[..]); println!("{:?}", b.by_ref().take(2).bytes().count()); let r = &mut b; println!("{:?}", r.take(1).read_to_end(&mut vec![])); println!("{:?}", b.chain(&b"x"[..]).bytes().count()); let t: &mut dyn Tk = &mut 5u8; println!("{}", t.eat()); let f = |r: &mut dyn BufRead| { let mut s = String::new(); r.read_line(&mut s).unwrap(); let n = r.split(b'c').count(); (s, n) }; println!("{:?}", f(&mut Cursor::new("ab\ncdc"))); }

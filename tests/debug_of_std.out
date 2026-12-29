@@ -1,0 +1,49 @@
+Stdin { .. } Stdout { .. } Stderr { .. } StdinLock { .. } StdoutLock { .. } StderrLock { .. }
+Lines { buf: StdinLock { .. } } Take { inner: Cursor { inner: [1], pos: 0 }, len: 3, limit: 3 } Chain { first: Cursor { inner: "a", pos: 0 }, second: [98], done_first: false }
+Lines { buf: Cursor { inner: "a\nb", pos: 0 } } Split { buf: Cursor { inner: "a\nb", pos: 0 }, delim: 98 }
+BufReader { reader: Empty, buffer: 0/8192 } BufWriter { writer: [], buffer: 0/8192 }
+LineWriter { writer: [], buffer: 0/1024, .. }
+End(-3) Bytes { inner: Empty }
+[97, 98]
+Take { inner: Repeat { .. }, len: 3, limit: 3 }
+Child { stdin: Some(ChildStdin { .. }), stdout: Some(ChildStdout { .. }), stderr: None, .. } Some(ChildStdin { .. }) Some(ChildStdout { .. })
+Ok(ExitStatus(unix_wait_status(0, "exit status: 0")))
+ExitStatus(unix_wait_status(0, "exit status: 0"))
+Ok(Output { status: ExitStatus(unix_wait_status(0, "exit status: 0")), stdout: "", stderr: "" })
+Err(Custom { kind: Other, error: "x" }) Some("x")
+boxed NotFound
+Some("boxed")
+None
+"address in use"
+true
+Err(Custom { kind: InvalidData, error: ParseIntError { kind: InvalidDigit } }) InvalidData
+Ok("abc")
+Err(Error { kind: InvalidData, message: "stream did not contain valid UTF-8" })
+Ok(3) "ab\n"
+Ok(4) [97, 98, 99, 100]
+Ok(4)
+hey
+false
+Ok(0)
+Ok(3)
+[120, 121, 122, 0]
+nÃ©Ok(3)
+Ok("via arc!")
+Ok(3)
+"l1\n" ["l2"]
+2
+[103, 10, 103, 10]
+(Err(WriteZero), [97, 98])
+(4, [0, 0, 120, 121])
+[51, 52] Ok(5)
+789
+0123 4
+Ok(1)
+Ok(3)
+Metadata { file_type: FileType { is_file: false, is_dir: true, is_symlink: false, .. }, permissions:
+FileType { is_file: true, is_dir: false, is_symlink: false, .. }
+    1|
+1x
+a1
+rawþ
+aï¿½b

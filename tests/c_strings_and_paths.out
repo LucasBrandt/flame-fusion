@@ -1,0 +1,144 @@
+Ok("ab") Err(NulError(1, [97, 0, 98])) nul byte found in provided data at position: 1
+1 [1, 0, 2, 0]
+"hé\"\n\x01" [104, 195, 169, 34, 10, 1] [104, 195, 169, 34, 10, 1, 0] 6
+Ok("hé\"\n\u{1}") Ok("hé\"\n\u{1}")
+"a\xff" Err(Utf8Error { valid_up_to: 1, error_len: Some(1) }) "a�" C string contained non-utf8 bytes
+Ok("ab") | Ok("ab") | 
+Err(NotNulTerminated) | Err(FromBytesUntilNulError(())) | data provided is not nul terminated
+Err(InteriorNul { position: 1 }) | Ok("a") | data provided contains an interior nul byte at byte position 1
+Err(NotNulTerminated) | Err(FromBytesUntilNulError(())) | data provided is not nul terminated
+Ok("") | Ok("") | 
+data provided does not contain a nul
+true
+false "" true
+Err(FromVecWithNulError { error_kind: InteriorNul(1), bytes: [97, 0, 98, 0] })
+[108, 105, 116, 255]
+"a\xFFbé\"\n" None a�bé"
+ 7 a�bé"
+
+"xa\xFFbé\"\n" true [120, 97, 255, 98, 195, 169, 34, 10]
+"abÉ" true true
+"�"
+true "" true
+Greater
+"" [] None None None None [] false
+  "" "n" "/r" "r" [""]
+  false ""
+  false ""
+  "" Err(StripPrefixError(())) Err("prefix not found")
+  false false false ""
+"/" [RootDir] None None None None ["/"] true
+  "/" "/n" "/r" "/r" ["/"]
+  false "/"
+  false "/"
+  "/" Err(StripPrefixError(())) Err("prefix not found")
+  false false true "/"
+"//a//b/" [RootDir, Normal("a"), Normal("b")] Some("//a") Some("b") Some("b") None ["b", "a", "/"] true
+  "//a//b.z" "//a/n" "/r" "//a//b/r" ["//a//b/", "//a", "/"]
+  true "//a//b"
+  true "//a"
+  "//a/" Err(StripPrefixError(())) Ok("b")
+  false true true "//a//b"
+"a/./b/../c" [Normal("a"), Normal("b"), ParentDir, Normal("c")] Some("a/./b/..") Some("c") Some("c") None ["c", "..", "b", "a"] false
+  "a/./b/../c.z" "a/./b/../n" "/r" "a/./b/../c/r" ["a/./b/../c", "a/./b/..", "a/./b", "a", ""]
+  true "a/./b/../c"
+  true "a/./b/.."
+  "a/./b/../" Ok("b/../c") Err("prefix not found")
+  true false false "a/./b/../c"
+"./a" [CurDir, Normal("a")] Some(".") Some("a") Some("a") None ["a", "."] false
+  "./a.z" "./n" "/r" "./a/r" ["./a", ".", ""]
+  true "./a"
+  true "."
+  "./" Err(StripPrefixError(())) Err("prefix not found")
+  false false false "./a"
+"." [CurDir] Some("") None None None ["."] false
+  "." "./n" "/r" "./r" [".", ""]
+  false "."
+  true ""
+  "" Err(StripPrefixError(())) Err("prefix not found")
+  false false false "."
+".." [ParentDir] Some("") None None None [".."] false
+  ".." "../n" "/r" "../r" ["..", ""]
+  false ".."
+  true ""
+  "" Err(StripPrefixError(())) Err("prefix not found")
+  false false false ".."
+"/.." [RootDir, ParentDir] Some("/") None None None ["..", "/"] true
+  "/.." "/../n" "/r" "/../r" ["/..", "/"]
+  false "/.."
+  true "/"
+  "/" Err(StripPrefixError(())) Err("prefix not found")
+  false false true "/.."
+"a/b.tar.gz" [Normal("a"), Normal("b.tar.gz")] Some("a") Some("b.tar.gz") Some("b.tar") Some("gz") ["b.tar.gz", "a"] false
+  "a/b.tar.z" "a/n" "/r" "a/b.tar.gz/r" ["a/b.tar.gz", "a", ""]
+  true "a/b.tar"
+  true "a"
+  "a/" Ok("b.tar.gz") Err("prefix not found")
+  true false false "a/b.tar.gz"
+".hid" [Normal(".hid")] Some("") Some(".hid") Some(".hid") None [".hid"] false
+  ".hid.z" "n" "/r" ".hid/r" [".hid", ""]
+  true ".hid"
+  true ""
+  "" Err(StripPrefixError(())) Err("prefix not found")
+  false false false ".hid"
+".hid.x" [Normal(".hid.x")] Some("") Some(".hid.x") Some(".hid") Some("x") [".hid.x"] false
+  ".hid.z" "n" "/r" ".hid.x/r" [".hid.x", ""]
+  true ".hid"
+  true ""
+  "" Err(StripPrefixError(())) Err("prefix not found")
+  false false false ".hid.x"
+"a." [Normal("a.")] Some("") Some("a.") Some("a") Some("") ["a."] false
+  "a.z" "n" "/r" "a./r" ["a.", ""]
+  true "a"
+  true ""
+  "" Err(StripPrefixError(())) Err("prefix not found")
+  false false false "a."
+"a/.." [Normal("a"), ParentDir] Some("a") None None None ["..", "a"] false
+  "a/.." "a/../n" "/r" "a/../r" ["a/..", "a", ""]
+  false "a/.."
+  true "a"
+  "a/" Ok("..") Err("prefix not found")
+  true false false "a/.."
+"/a/b/" [RootDir, Normal("a"), Normal("b")] Some("/a") Some("b") Some("b") None ["b", "a", "/"] true
+  "/a/b.z" "/a/n" "/r" "/a/b/r" ["/a/b/", "/a", "/"]
+  true "/a/b"
+  true "/a"
+  "/a/" Err(StripPrefixError(())) Ok("b")
+  false true true "/a/b"
+"é/ü.ö" [Normal("é"), Normal("ü.ö")] Some("é") Some("ü.ö") Some("ü") Some("ö") ["ü.ö", "é"] false
+  "é/ü.z" "é/n" "/r" "é/ü.ö/r" ["é/ü.ö", "é", ""]
+  true "é/ü"
+  true "é"
+  "é/" Err(StripPrefixError(())) Err("prefix not found")
+  false false false "é/ü.ö"
+"a//" [Normal("a")] Some("") Some("a") Some("a") None ["a"] false
+  "a.z" "n" "/r" "a//r" ["a//", ""]
+  true "a"
+  true ""
+  "" Ok("") Err("prefix not found")
+  true false false "a"
+"./" [CurDir] Some("") None None None ["."] false
+  "./" "./n" "/r" "./r" ["./", ""]
+  false "./"
+  true ""
+  "" Err(StripPrefixError(())) Err("prefix not found")
+  false false false "."
+"/." [RootDir] None None None None ["/"] true
+  "/." "/./n" "/r" "/./r" ["/."]
+  false "/."
+  false "/."
+  "/./" Err(StripPrefixError(())) Err("prefix not found")
+  false false true "/"
+true true
+q�/r
+"q\xFF/r"
+"a/b" "/b"
+"x"
+      ab|ab    |"ab"
+1
+"a/b" Components([Normal("a"), Normal("b")])
+Iter(["/", "a", "b"])
+Ok("/a/b/../c")
+"a"
+Some("/x/y/..")
+"/"
