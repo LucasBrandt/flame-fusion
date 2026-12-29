@@ -298,6 +298,7 @@ A cell over a variable (`Rust::Ref.new(-> { x }, ..)`) is about the Ruby variabl
 
 Each with a program that shows it. Take one out when it is fixed.
 
+- `AssertUnwindSafe<T>` is T, so a trait's `impl .. for AssertUnwindSafe<T>` is not found: T's own is used instead.
 - `stringify!($i($i))` with an `$i:ident` lacks the space in `a (a)`; an empty `$v:vis` in front of something prints one
   space less.
 - A repetition in a macro stops where one more token shows that it has to; rustc looks at all ways at once.

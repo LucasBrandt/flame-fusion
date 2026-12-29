@@ -1,0 +1,5 @@
+""
+Map("", PhantomData<alloc::boxed::Box<str>>)
+Map("", PhantomData<u8>)
+Map("", PhantomData<alloc::rcs::rc::Rc<str>>)
+Map("", PhantomData<u16>)

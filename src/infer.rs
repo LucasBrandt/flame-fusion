@@ -983,6 +983,11 @@ impl Cx {
         if is_own(exact) && !self.lenient.get() && matches!(p, Ty::Con(_, _) | Ty::Ref(_) | Ty::RefMut(_)) {
             return false;
         }
+        if let (Ty::Con(n, x), false) = (p, is_mark(exact, "AssertUnwindSafe")) {
+            if n == "AssertUnwindSafe" && matches!(&x[0], Ty::Param(_)) {
+                return false; // `impl<A: Tr> Tr for AssertUnwindSafe<A>` is not about every A
+            }
+        }
         if let Some(p) = unmark(p) {
             return self.matches(&p, t, map);
         }
