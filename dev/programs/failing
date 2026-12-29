@@ -19,7 +19,6 @@ serde/conversions_and_remote
 serde/json_value_editing
 serde/numbers_and_map_keys
 thiserror/format_args
-thiserror/generic_repository
 thiserror/transparent_public_api
 time/format_parse
 time/release_schedule
