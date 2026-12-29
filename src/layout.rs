@@ -576,6 +576,8 @@ impl Cx {
             "BuildHasherDefault" => return Ok(Layout { align: 1, ..Layout::default() }),
             "ParseIntError" | "TryFromIntError" => return Ok(with_niche(1, 0, 5)),
             "ParseFloatError" | "ParseCharError" => return Ok(with_niche(1, 0, 1)),
+            "Ipv4Addr" => return Ok(Layout { size: 4, align: 1, ..Layout::default() }),
+            "Ipv6Addr" => return Ok(Layout { size: 16, align: 1, ..Layout::default() }),
             "AddrParseError" => return Ok(with_niche(1, 0, 5)),
             "ErrorKind" | "io::ErrorKind" => return Ok(with_niche(1, 0, 41)),
             "ParseBoolError" | "CharTryFromError" | "RecvError" | "FmtError" | "TryFromSliceError" | "BorrowError" | "BorrowMutError" => return Ok(Layout { align: 1, ..Layout::default() }),
@@ -593,6 +595,9 @@ impl Cx {
             let fields = self.many(&std, busy)?;
             let open = ["RefCell", "Mutex", "RwLock"].contains(&n.as_str());
             return Ok(struct_layout(&fields, &[], if open { Shaped::MaybeUnsized } else { Shaped::Sized }));
+        }
+        if ["IpAddr", "SocketAddr", "SocketAddrV4", "SocketAddrV6"].contains(&n.as_str()) {
+            return self.own_layout(t, &con_name(t), &args, busy); // written in src/std as they are in std
         }
         if show(t).starts_with("std::") {
             return Err(show(t));

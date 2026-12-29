@@ -1,0 +1,3 @@
+Ok(()) Err(Error)
+Ok("123")
+Error true

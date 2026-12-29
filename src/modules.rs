@@ -746,6 +746,9 @@ impl Modules {
                     }
                     // `use std::*;`, where most of std is no module of ours.
                     if self.main + 1 < self.crates.len() && target == self.crates[self.main + 1].root && STD_MODULES.contains(&name.as_str()) {
+                        if segs == ["fmt", "Error"] {
+                            return Some(Found::Item(vec!["FmtError".to_string()]));
+                        }
                         return Some(Found::Item(segs.to_vec()));
                     }
                 }

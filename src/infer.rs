@@ -985,11 +985,53 @@ impl Cx {
                     _ => return self.clever(e.line),
                 }
             }
+            ExprKind::Field(_, _) | ExprKind::Index(_, _) => match self.part_of(e, env) {
+                Some((x, env)) => self.constant_in(&x, &env)?,
+                None => return self.clever(e.line),
+            },
             _ => return self.clever(e.line),
         })
     }
 
-    // How many elements a constant array or list of bytes has.
+    // `WSCHAR.0` or `SIZES[1]`, where the constant is written out: that part of it, and what its parameters are.
+    fn part_of(&self, e: &Expr, env: &HashMap<String, Ty>) -> Option<(Expr, HashMap<String, Ty>)> {
+        match &e.kind {
+            ExprKind::Path(p) => {
+                let name = &p.canon[p.canon.len() - 1];
+                if p.canon.len() > 1 {
+                    let owner = match &p.owner {
+                        Some(t) => self.lower_in(t, env),
+                        None => self.lower_in(&Ty::Con(p.canon[p.canon.len() - 2].clone(), p.owner_gens.clone()), env),
+                    };
+                    if let Some(at) = self.const_at(&owner, name, None) {
+                        let env = self.const_env(&at, &owner);
+                        return self.part_of(self.const_vals.get(&at.key)?, &env);
+                    }
+                }
+                self.part_of(self.const_vals.get(name)?, &HashMap::new())
+            }
+            ExprKind::Field(b, name) => {
+                let (b, env) = self.part_of(b, env)?;
+                let part = match &b.kind {
+                    ExprKind::Tuple(items) => items.get(name.trim_start_matches('_').parse::<usize>().ok()?)?,
+                    ExprKind::Struct(_, fields, _) => &fields.iter().find(|f| f.name == *name)?.value,
+                    _ => return None,
+                };
+                self.part_of(part, &env)
+            }
+            ExprKind::Index(b, i) => {
+                let at = self.constant_in(i, env)?;
+                let (b, env) = self.part_of(b, env)?;
+                match &b.kind {
+                    ExprKind::Array(items, _) => self.part_of(items.get(at as usize)?, &env),
+                    _ => None,
+                }
+            }
+            ExprKind::Ref(_, b) => self.part_of(b, env),
+            _ => Some((e.clone(), env.clone())),
+        }
+    }
+
     // While signatures are read, a constant that cannot be worked out is kept for whoever needs it.
     fn clever(&self, line: usize) -> Option<i128> {
         if !self.reading {
@@ -2728,6 +2770,24 @@ impl Cx {
         die(line, &format!("no method `{}` on `{}`, or Verneuil has not learned it yet", name, show(&self.full(ty))))
     }
 
+    // What a Box, Rc or Cow, or a reference to one, gives as `as_ref()`, before what is in it is asked;
+    // and the types on the way there.
+    fn pointed_at(&self, ty: &Ty) -> Option<(Vec<Ty>, Ty)> {
+        let mut t = self.own(ty);
+        let mut chain = vec![self.shallow(ty)];
+        while let Ty::Ref(x) | Ty::RefMut(x) = &t {
+            t = self.own(x);
+            chain.push(self.shallow(&t));
+        }
+        match &t {
+            Ty::Con(n, a) if ["Box", "Rc", "Arc", "Cow"].contains(&n.as_str()) && !self.is_user(n) => {
+                let user = self.impls.get("AsRef").is_some_and(|l| l.iter().any(|i| self.matches(&i.self_ty, &t, &mut HashMap::new())));
+                if user { None } else { Some((chain, self.own(&a[0]))) }
+            }
+            _ => None,
+        }
+    }
+
     fn search_method(&mut self, ty: &Ty, name: &str, line: usize) -> Option<Res> {
         let start = self.shallow(ty);
         if name == "clone" || name == "to_owned" {
@@ -2749,6 +2809,14 @@ impl Cx {
             let ids = self.lookup(&t, name);
             let sig = if ids.is_empty() { self.under("Any", name)[0] } else { ids[0] };
             return Some(self.found(sig, t, chain, false));
+        }
+        if name == "as_ref" {
+            if let Some((mut chain, inner)) = self.pointed_at(ty) {
+                let inner = self.shallow(&inner);
+                chain.push(inner.clone());
+                let id = self.under("Any", name)[0];
+                return Some(self.found(id, inner, chain, false));
+            }
         }
         let mut chain = vec![self.tagged(ty)];
         let mut nearer_than = false;
@@ -5532,6 +5600,9 @@ impl Cx {
                 }
             }
             "as_ref" if owner == "Any" => {
+                if let Some((_, inner)) = self.pointed_at(&rt) {
+                    return ref_to(inner);
+                }
                 if let Some(to) = target {
                     return ref_to(to);
                 }

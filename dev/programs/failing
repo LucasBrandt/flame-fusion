@@ -1,9 +1,6 @@
 async-trait/local_actors
 bitflags/parse_and_iterate
 chrono/shift_planner
-clap/builder_server
-clap/greet
-clap/remote_tool
 itertools/combinatorics
 itertools/merge_logs
 itertools/one_or_fail
@@ -28,7 +25,6 @@ serde/numbers_and_map_keys
 smallvec/drop_order
 smallvec/polygon_mesh
 smallvec/token_buffer
-strum/parse_and_display
 thiserror/format_args
 thiserror/generic_repository
 thiserror/transparent_public_api
