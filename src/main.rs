@@ -113,7 +113,6 @@ fn compile(std: &mut parser::Parser, user: &parser::Parser, unchecked: bool, kee
     match done {
         Ok(text) => {
             gen.output = text;
-            gen.starts_over();
         }
         Err(why) => {
             if let Some(Missing(name)) = why.downcast_ref::<Missing>() {
@@ -250,7 +249,7 @@ fn work() {
             }
             "--test" => test = true,
             "--plan" => plan = true,
-            "--notes" => notes = args.next().unwrap_or_default(), // for verneuil-cargo: what to remember for the next time
+            "--notes" => notes = args.next().unwrap_or_default(), // for verneuil-cargo: where to write which files and variables this depends on
             "--keep-going" => keep_going = true,
             "--edition" => edition = args.next().unwrap_or_default().parse().unwrap_or(0),
             "--cfg" => cfgs.push(args.next().unwrap_or_default()),
@@ -291,8 +290,6 @@ fn work() {
     let mut testing = false;
     let mut bridge = bridge::Bridge::default();
     let mut exports = Vec::new();
-    let before: Vec<String> = std::fs::read_to_string(&notes).unwrap_or_default().lines().map(|l| l.to_string()).collect();
-    let mut found: Vec<String> = Vec::new();
     let body = loop {
         ast::forget_files();
         let mut std = prelude::parse_std(expand(STD), low);
@@ -307,23 +304,16 @@ fn work() {
         low = user.low;
         std.next_id = user.next_id;
         std.read_late(&if audit { HashSet::new() } else { std::mem::take(&mut user.words) });
-        // The last time may have left word. It only holds if this comes to the very same.
-        let mut placed: HashSet<String> = before.iter().filter_map(|l| l.strip_prefix("placed ").map(|k| k.to_string())).collect();
-        if before.iter().any(|l| l == "low") != low {
-            placed.clear();
-        }
+        let mut placed = HashSet::new();
         let mut gen = compile(&mut std, &user, unchecked, keep_going, &placed);
-        if !placed.is_empty() && gen.wants_placed != placed {
-            placed.clear();
-            gen = compile(&mut std, &user, unchecked, keep_going, &placed);
-        }
-        while !gen.wants_placed.is_subset(&placed) {
+        while !gen.complete {
             if std::env::var("VERNEUIL_MISSED").is_ok() {
                 eprintln!("compiled again for {:?}", gen.wants_placed.difference(&placed).collect::<Vec<_>>());
             }
             placed.extend(gen.wants_placed);
             gen = compile(&mut std, &user, unchecked, keep_going, &placed);
         }
+        placed = std::mem::take(&mut gen.placed);
         if audit {
             let unknown: Vec<String> = gen.cx.sigs.iter().filter(|s| !discards::is_known(s)).map(|s| format!("{}::{}", s.owner, s.name)).collect();
             if !unknown.is_empty() {
@@ -331,8 +321,6 @@ fn work() {
                 std::process::exit(1);
             }
         }
-        found = placed.iter().map(|k| format!("placed {}\n", k)).collect();
-        found.sort();
         shows = placed.contains("iterators");
         untraced = placed.contains("untraced iterators");
         trees = gen.trees && gen.loud_order;
@@ -399,6 +387,6 @@ fn work() {
     }
     if !notes.is_empty() {
         let used = ast::USED.lock().unwrap().iter().map(|l| format!("{}\n", l.replace("\n", "\\n"))).collect::<String>();
-        let _ = std::fs::write(&notes, format!("{}{}{}", if low { "low\n" } else { "" }, found.concat(), used));
+        let _ = std::fs::write(&notes, used);
     }
 }

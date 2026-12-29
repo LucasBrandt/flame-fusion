@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::ast::*;
-use crate::codegen::{Gen, Kind};
+use crate::codegen::{Gen, Kind, ELSEWHERE};
 use crate::infer::*;
 use crate::facts::FORMATS;
 use crate::library::is_lib_line;
@@ -536,6 +536,7 @@ impl Gen {
         }
         let own = strip(&c.self_ty);
         let name = con_name(&own);
+        let outside = std::mem::replace(&mut self.at, ELSEWHERE);
         // A clone may panic, and then those made for the same list are to go.
         self.tidies = self.tidies || self.any_drop && sig.name == "clone" && sig.trait_name == "Clone" && sig.user && !crate::library::is_lib(&name);
         // `speak` of a trait object is whatever is in it; a Box of one may have a `speak` of its own.
@@ -563,6 +564,7 @@ impl Gen {
             let ty = self.type_ref(&own);
             self.on_cells.push((self.instances.len(), self.core_home(&con_name(&own)), ty));
         }
+        self.at = outside;
         let id = self.instances.len();
         let owner = if sig.owner.is_empty() { String::new() } else { format!("{}::", show(&c.self_ty)) };
         asked_for(if args.is_empty() { format!("{}{}", owner, sig.name) } else { format!("{}{} for {}", owner, sig.name, args.join(", ")) });
@@ -630,7 +632,7 @@ impl Gen {
         if !self.formatted.insert(format!("{} {}", tr, show(&t))) {
             return;
         }
-        self.runtime_methods(tr, &t);
+        self.for_all(|g| g.runtime_methods(tr, &t));
         for a in con_args(&t) {
             self.formats_as(tr, &a); // of a Wrapping, a Ref
         }
@@ -672,6 +674,10 @@ impl Gen {
     }
 
     fn touch(&mut self, t: &Ty) {
+        self.for_all(|g| g.touch_all(t))
+    }
+
+    fn touch_all(&mut self, t: &Ty) {
         for tr in RUNTIME_TRAITS {
             self.runtime_methods(tr, t);
         }
@@ -715,6 +721,10 @@ impl Gen {
 
     // How `t` answers as a `dyn Trait<X>`, of which `of` is the `Trait<X>`. It may be another `Trait<Y>` as well.
     pub fn vtable(&mut self, t: &Ty, of: &Ty) -> usize {
+        self.for_all(|g| g.vtable_of(t, of))
+    }
+
+    fn vtable_of(&mut self, t: &Ty, of: &Ty) -> usize {
         let trait_name = &con_name(of);
         let key = format!("{} as {}", show(t), show(of));
         if let Some(k) = self.vtable_keys.get(&key) {
@@ -776,7 +786,7 @@ impl Gen {
             shown => shown.to_string(),
         };
         // Somebody asks how big the thing behind a trait object is.
-        let sized = self.placed.contains("dyn");
+        let sized = self.has_placed("dyn");
         if sized {
             let ty = self.type_ref(t);
             let line = format!("BEHIND[\"{}\"] = {}", tag, &ty[9..]);
@@ -809,6 +819,7 @@ impl Gen {
     // ---- compiling ----
 
     pub fn compile(&mut self, prelude: &Program, user: &Program) -> String {
+        self.at = ELSEWHERE;
         self.cx.declare(prelude, false);
         self.cx.declare(user, true);
         self.foreign = user.foreign.clone();
@@ -901,7 +912,8 @@ impl Gen {
                 break;
             }
         }
-        if self.starts_over() {
+        self.complete = self.mend();
+        if !self.complete {
             return String::new(); // nobody will see it
         }
         self.settle_names();
@@ -925,20 +937,26 @@ impl Gen {
 
     fn drain(&mut self) {
         while let Some(id) = self.queue.pop() {
-            let c = self.instances[id].callee.clone();
-            let outer = std::mem::take(&mut self.const_deps);
-            now_compiling(id);
-            let text = self.attempt(|g| g.fn_def(&c, id));
-            self.instances[id].consts = std::mem::replace(&mut self.const_deps, outer);
-            self.instances[id].text = match text {
-                Ok(text) => text,
-                Err(why) => {
-                    let sig = &self.cx.sigs[c.sig];
-                    eprintln!("cannot compile {}{}{}: {}", sig.owner, if sig.owner.is_empty() { "" } else { "::" }, sig.name, why);
-                    self.refusing(&c, id, "Rust::NotCompiled", &why)
-                }
-            };
+            self.write_instance(id);
         }
+    }
+
+    pub fn write_instance(&mut self, id: usize) {
+        let c = self.instances[id].callee.clone();
+        let outer = std::mem::take(&mut self.const_deps);
+        let outside = std::mem::replace(&mut self.at, id);
+        now_compiling(id);
+        let text = self.attempt(|g| g.fn_def(&c, id));
+        self.at = outside;
+        self.instances[id].consts = std::mem::replace(&mut self.const_deps, outer);
+        self.instances[id].text = match text {
+            Ok(text) => text,
+            Err(why) => {
+                let sig = &self.cx.sigs[c.sig];
+                eprintln!("cannot compile {}{}{}: {}", sig.owner, if sig.owner.is_empty() { "" } else { "::" }, sig.name, why);
+                self.refusing(&c, id, "Rust::NotCompiled", &why)
+            }
+        };
     }
 
     // Makes sure a constant gets compiled, and returns how to refer to it. An associated constant

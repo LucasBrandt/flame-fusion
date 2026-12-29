@@ -29,12 +29,12 @@ impl Gen {
 
     // Do references to this type have to be cells, because somebody compares or prints addresses?
     pub fn is_placed(&self, t: &Ty) -> bool {
-        self.cx.low && self.kind(t) == Kind::Value && self.placed.contains(&show(&peel(t)))
+        self.cx.low && self.kind(t) == Kind::Value && self.is_known(&show(&peel(t)))
     }
 
     // Says so. The compiler starts over with this known.
     pub fn place_type(&mut self, t: &Ty) {
-        self.wants_placed.insert(show(&peel(t)));
+        self.want(show(&peel(t)));
     }
 
     // A reference of type `from` becomes a pointer. `&mut` to a number is a cell in any case.
@@ -46,7 +46,7 @@ impl Gen {
 
     // A struct is its own reference, but `&s.field` has to know what it is a field of.
     pub fn is_linked(&self, t: &Ty) -> bool {
-        self.cx.low && self.kind(t) == Kind::InPlace && self.placed.contains(&show(&peel(t)))
+        self.cx.low && self.kind(t) == Kind::InPlace && self.is_known(&show(&peel(t)))
     }
 
     // Does somebody ask where something is that is in such a thing?
@@ -83,6 +83,10 @@ impl Gen {
 
     // `later`: something being defined points at this, so it cannot come first.
     fn type_const(&mut self, t: &Ty, later: bool) -> String {
+        self.for_all(|g| g.type_const_of(t, later))
+    }
+
+    fn type_const_of(&mut self, t: &Ty, later: bool) -> String {
         let t = &unwrapped(&identity(&unnamed(t)));
         let shown = show(t);
         if let Some(name) = self.type_names.get(&shown).cloned() {
@@ -147,7 +151,7 @@ impl Gen {
         let wide = if size == "16" { ", 16" } else { "" };
         if let (", 16", Some(x)) = (wide, match t { Ty::Ref(x) | Ty::RefMut(x) => Some(&**x), Ty::Con(_, args) => args.first(), _ => None }) {
             if is_dyn(&peel(x)) {
-                self.wants_placed.insert("dyn".to_string()); // the other half says which type is behind it
+                self.want("dyn".to_string()); // the other half says which type is behind it
             }
         }
         match t {
@@ -545,7 +549,7 @@ impl Gen {
         }
         if let Some(x) = pointee(&from) {
             if is_slice(&x) && show(&x) == "[u8]" {
-                self.wants_placed.insert("str".to_string()); // these may be the bytes of some text
+                self.want("str".to_string()); // these may be the bytes of some text
             }
             self.point_at(&from, &x);
             if self.kind(&x) == Kind::Value && !self.casts_refs {

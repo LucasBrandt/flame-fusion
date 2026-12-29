@@ -160,6 +160,9 @@ pub struct Gen {
     pub type_queue: Vec<Ty>,
     pub placed: HashSet<String>, // types whose references have an identity
     pub wants_placed: HashSet<String>,
+    pub asked: RefCell<HashMap<String, HashSet<usize>>>, // who was told that these are not known: see has_placed
+    pub at: usize, // the function being written, or ELSEWHERE
+    pub complete: bool, // and need not be compiled again
     fn_items: bool, // see `fn_item`
     same_fns: HashMap<String, usize>,
     compared_types: HashMap<String, Ty>,
@@ -225,6 +228,15 @@ fn has_binds(p: &Pat) -> bool {
         PatKind::Ref(p) => has_binds(p),
         _ => false,
     }
+}
+
+// Neither one function nor another: see Gen::has_placed.
+pub const ELSEWHERE: usize = usize::MAX;
+
+// Do these two mention the same functions and types, in the same order?
+fn same_names(a: &str, b: &str) -> bool {
+    let names = |s: &str| s.split(['\u{1}', '\u{3}']).skip(1).map(|x| x.split('\u{2}').next().unwrap_or_default().to_string()).collect::<Vec<String>>();
+    names(a) == names(b)
 }
 
 // Does this `eq` say yes, for sure, when it gets the same value twice? Ruby does not ask then.
@@ -839,7 +851,7 @@ impl Gen {
         self.asks_size = words.contains("size_hint") || words.contains("capacity");
         // Whether a collect() reuses the memory of the Vec it came from is a matter of capacities, too.
         let hints = hints || (words.contains("as_ptr") || words.contains("as_mut_ptr")) && words.contains("into_iter") && words.contains("collect");
-        self.asks_capacity = hints || self.placed.contains("rings") || GROWN.iter().any(|w| words.contains(*w)) || self.cx.sigs.iter().any(|s| GROWS.iter().any(|w| s.rb.contains(*w)) && words.contains(&s.name));
+        self.asks_capacity = hints || self.has_placed("rings") || GROWN.iter().any(|w| words.contains(*w)) || self.cx.sigs.iter().any(|s| GROWS.iter().any(|w| s.rb.contains(*w)) && words.contains(&s.name));
         self.huge = huge || words.iter().any(|w| ["MAX", "MIN", "pow", "parse", "finish", "from_str", "from_str_radix", "to_bits", "reverse_bits", "swap_bytes"].contains(&w.as_str()) || w.starts_with("wrapping_") || w.starts_with("overflowing_") || w.starts_with("rotate_") || w.starts_with("from_ne_") || w.starts_with("from_le_") || w.starts_with("from_be_"));
         self.clones = words.contains("clone") || words.contains("cycle");
         self.polls = words.contains("poll");
@@ -1484,7 +1496,7 @@ impl Gen {
     // holds. If the program does both to a type, it is compiled again, and then copies are copies.
     fn is_poked(&self, t: &Ty) -> bool {
         let key = format!("poked {}", show(&strip(t)));
-        let known = self.placed.contains(&key);
+        let known = self.is_known(&key);
         self.shared_enums.borrow_mut().insert(key);
         known
     }
@@ -1514,20 +1526,88 @@ impl Gen {
         }
     }
 
-    // Does the program have to be compiled again, now that all of it has been seen?
-    pub fn starts_over(&mut self) -> bool {
+    // Is this known, that references to a type have an identity, or one of the other things that only show while
+    // compiling? Whoever gets a no is written down, because it may turn out to be wrong. This is for questions of the
+    // function being written, about its own text.
+    pub fn is_known(&self, key: &str) -> bool {
+        self.ask(key, self.at)
+    }
+
+    // The same if the answer goes into something that is kept, or that others see.
+    pub fn has_placed(&self, key: &str) -> bool {
+        self.ask(key, ELSEWHERE)
+    }
+
+    fn ask(&self, key: &str, by: usize) -> bool {
+        let known = self.placed.contains(key);
+        if !known {
+            self.asked.borrow_mut().entry(key.to_string()).or_insert_with(HashSet::new).insert(by);
+        }
+        known
+    }
+
+    // Does something that is kept: what it asks is not only asked for the function being written.
+    pub fn for_all<T, F: FnOnce(&mut Gen) -> T>(&mut self, f: F) -> T {
+        let at = std::mem::replace(&mut self.at, ELSEWHERE);
+        let out = f(self);
+        self.at = at;
+        out
+    }
+
+    // Finds one out. If nobody has asked yet, it is as if it had been known from the start.
+    pub fn want(&mut self, key: String) {
+        if !self.asked.borrow().contains_key(&key) {
+            self.placed.insert(key.clone());
+        }
+        self.wants_placed.insert(key);
+    }
+
+    // What only shows once all of the program has been seen. Is everything known that is wanted?
+    fn is_settled(&mut self) -> bool {
         if self.stateful && self.clones_code {
-            self.wants_placed.insert("closures".to_string());
+            self.want("closures".to_string());
         }
         if self.any_drop && self.reused {
-            self.wants_placed.insert("copied closures".to_string());
+            self.want("copied closures".to_string());
         }
         if self.compares_fns() {
-            self.wants_placed.insert("functions".to_string());
+            self.want("functions".to_string());
         }
         let shared = self.shared_enums.borrow();
         self.wants_placed.extend(self.poked.iter().filter(|k| shared.contains(*k)).cloned());
-        self.wants_low && !self.cx.low || !self.wants_placed.is_subset(&self.placed)
+        self.wants_placed.is_subset(&self.placed)
+    }
+
+    // Writes the functions again that went by a wrong answer. False if that is not enough, and the whole program has to
+    // be compiled again: something else asked, too, or one of them now needs other functions, types or constants than
+    // before. So what comes out is what compiling it all again would have made.
+    pub fn mend(&mut self) -> bool {
+        while !self.is_settled() {
+            let late: Vec<String> = self.wants_placed.difference(&self.placed).cloned().collect();
+            let mut again: Vec<usize> = late.iter().filter_map(|k| self.asked.borrow().get(k).cloned()).flatten().collect();
+            again.sort();
+            again.dedup();
+            if self.wants_low && !self.cx.low || again.last() == Some(&ELSEWHERE) || again.len() * 2 > self.instances.len() {
+                return false;
+            }
+            self.placed.extend(late);
+            for id in again {
+                let had = self.extent();
+                let (text, consts) = (self.instances[id].text.clone(), self.instances[id].consts.clone());
+                self.write_instance(id);
+                let now = &self.instances[id];
+                if had != self.extent() || now.consts != consts || !same_names(&now.text, &text) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    // How much there is of all that functions can ask for. (More descriptions of types do not matter: they are in the
+    // order in which they were asked for, and nothing else depends on it.)
+    fn extent(&self) -> [usize; 5] {
+        [self.instances.len(), self.type_uses.len(), self.vtables.len(), self.const_done.len(), self.used_types.len()]
     }
 
     // `deep_dup` is `clone`. If the program wrote that itself, a plain copy must not run it.
@@ -3080,7 +3160,7 @@ impl Gen {
                 let k = self.vtable(have, &object_trait(&target));
                 return format!("\u{5}{}\u{6}{}\u{7}", k, s);
             }
-            if self.cx.is_user_trait(trait_name) || trait_name == "Any" || self.placed.contains("dyn") || (trait_name == "Error" && self.asks_error) {
+            if self.cx.is_user_trait(trait_name) || trait_name == "Any" || self.has_placed("dyn") || (trait_name == "Error" && self.asks_error) {
                 // `Box::new(&bytes[..])` as `Box<dyn Read>`: it is the reference that can be read from.
                 if have != &from && !self.cx.implements(&from, trait_name) && self.cx.implements(have, trait_name) {
                     let k = self.vtable(have, &object_trait(&target));
@@ -3231,7 +3311,7 @@ impl Gen {
 
     fn to_iter(&mut self, s: &str, t: &Ty) -> String {
         let text = self.into_items(s, t);
-        if self.placed.contains("iterators") && ["Vec", "Array"].contains(&con_name(t).as_str()) {
+        if self.has_placed("iterators") && ["Vec", "Array"].contains(&con_name(t).as_str()) {
             return format!("{}.called(\"{}\")", atom(&text), iter_name("Vec", "iter", t).unwrap_or("Iter"));
         }
         text
@@ -3427,7 +3507,7 @@ impl Gen {
                 }
                 self.clones_code = self.clones_code || !self.loops.is_empty();
                 self.given.entry(s.clone()).or_insert(e.id);
-                return if self.placed.contains("closures") { format!("{}.copy", atom(&s)) } else { s };
+                return if self.is_known("closures") { format!("{}.copy", atom(&s)) } else { s };
             }
             // `F: Fn() + Copy` stays where it is, whatever it stands for this time.
             let promised = self.cx.tag_of(&self.cx.types[e.id]).is_some_and(|tag| self.cx.promises(&tag).iter().any(|b| is_con(b, "Copy")));
@@ -3440,7 +3520,7 @@ impl Gen {
                     }
                     self.reused = self.reused || !self.loops.is_empty();
                     self.given.entry(n.clone()).or_insert(e.id);
-                    if self.placed.contains("copied closures") && p.segs[0] != "self" {
+                    if self.has_placed("copied closures") && p.segs[0] != "self" {
                         self.clones_code = true;
                         return format!("Rust.handed({}) {{ {} = nil }}", n, n);
                     }
@@ -4789,12 +4869,12 @@ impl Gen {
         let mut out = vec![radix_view(&shown, &con_name(&t), &p.spec)];
         if !p.spec.is_empty() {
             if p.spec.ends_with('?') && is_con(&t, "Iter") && self.is_printable(a) {
-                self.wants_placed.insert("iterators".to_string());
+                self.want("iterators".to_string());
             } else if p.spec.ends_with('?') && self.shows_iter(&whole, &mut Vec::new()) && (!is_con(&strip(&whole), "Iter") || has_no_source(a)) {
                 // Out of a field or a parameter it may be any iterator. It knows what std calls it, or else
                 // refuses to be printed when it comes to that.
-                self.wants_placed.insert("iterators".to_string());
-                self.wants_placed.insert("untraced iterators".to_string());
+                self.want("iterators".to_string());
+                self.want("untraced iterators".to_string());
             } else if p.spec.ends_with('?') && self.shows_iter(&whole, &mut Vec::new()) {
                 die(a.line, "`{:?}` on an iterator would print the private parts of std's; collect it first");
             }
@@ -5383,7 +5463,7 @@ impl Gen {
                     return format!("{}.fetch({})", atom(&s), k);
                 }
                 if n == "str" || n == "String" {
-                    if self.placed.contains("str") {
+                    if self.is_known("str") {
                         return format!("Rust.piece({}, {})", s, strip_parens(&k));
                     }
                     return format!("{}.byte_slice({})", atom(&s), strip_parens(&k));
@@ -6639,7 +6719,7 @@ impl Gen {
         self.holds = true;
         let how = if self.lends { "lending" } else { "owning" };
         let body = if owned.is_empty() { code } else { format!("Rust.{}({}) {{ {} }}", how, code, self.drop_names(&owned).join("; ")) };
-        if self.placed.contains("closures") {
+        if self.is_known("closures") {
             // Somebody clones closures. This one can say what a clone would start out with.
             let now: Vec<String> = names.iter().map(|n| self.caught.get(n).unwrap_or(n).clone()).collect();
             let all_copy = names.iter().all(|n| self.caught_types.get(n).map(|t| self.cx.is_copy(t)).unwrap_or(false) || self.captured.get(n).map(|f| f.is_empty() || f.starts_with("copy:")).unwrap_or(false));
@@ -6867,7 +6947,7 @@ impl Gen {
     // somebody could tell: a program that compares functions, or looks at their addresses.
     fn fn_item(&mut self, c: &Callee, code: String) -> String {
         self.fn_items = true;
-        if !self.placed.contains("functions") {
+        if !self.has_placed("functions") {
             return code;
         }
         let key = format!("{} {} {:?} {}", c.sig, show(&identity(&c.self_ty)), c.args.iter().map(|a| show(&identity(a))).collect::<Vec<_>>(), plain(&code));
@@ -7078,17 +7158,17 @@ impl Gen {
             }
         }
         let recv_ty = &con_name(&callee.self_ty);
-        if sig.owner == "str" && ["from_utf8", "from_utf8_unchecked"].contains(&sig.name.as_str()) && !sig.user && self.placed.contains("str") {
+        if sig.owner == "str" && ["from_utf8", "from_utf8_unchecked"].contains(&sig.name.as_str()) && !sig.user && self.is_known("str") {
             return sig.rb.replace("from_utf8($1)", &format!("text_in({})", strip_parens(&args[0])));
         }
-        if (sig.owner == "str" && sig.name == "as_bytes" || sig.owner == "String" && sig.name == "from_utf8_lossy") && !sig.user && self.placed.contains("str") {
+        if (sig.owner == "str" && sig.name == "as_bytes" || sig.owner == "String" && sig.name == "from_utf8_lossy") && !sig.user && self.is_known("str") {
             return if sig.name == "as_bytes" { format!("Rust.bytes_of({})", strip_parens(recv)) } else { format!("Rust.lossy_in({})", strip_parens(&args[0])) };
         }
         if self.cx.low && !sig.user && ["as_ptr", "as_ptr_range", "substr_range", "subslice_range", "element_offset"].contains(&sig.name.as_str()) {
             if sig.owner == "str" {
-                self.wants_placed.insert("str".to_string());
+                self.want("str".to_string());
             } else if sig.owner == "Vec" {
-                self.wants_placed.insert("[]".to_string());
+                self.want("[]".to_string());
             }
         }
         self.note_types(ret);
@@ -7478,7 +7558,7 @@ impl Gen {
             let (each, align) = self.layout(&payload(t)[0], line);
             return (format!("{}.size * {}", atom(x), each), align.to_string());
         }
-        self.wants_placed.insert("dyn".to_string());
+        self.want("dyn".to_string());
         let ptr = format!("Rust::Ptr.of({}, {})", x, self.type_ref(t));
         (format!("{}.size_behind", ptr), format!("{}.align_behind", ptr))
     }
@@ -7853,7 +7933,7 @@ impl Gen {
                             }
                         };
                         let made = match iter_name(&sig.owner, &sig.name, &out) {
-                            Some(called) if self.placed.contains("iterators") => format!("{}.called(\"{}\")", atom(&made), called),
+                            Some(called) if self.has_placed("iterators") => format!("{}.called(\"{}\")", atom(&made), called),
                             _ => made,
                         };
                         return if sig.user { made } else { self.owning(made, &out) };
@@ -8330,7 +8410,6 @@ impl Gen {
             "get_or_init" => "get_mut_or_init".to_string(),
             _ => format!("{}_mut", name),
         };
-        let parts = self.placed.contains("[]") && has_slice(&out);
         let mut only_reads = false; // no reason to call a `deref_mut` on the way
         // The keys of a map have no place, so it is up to the values.
         let map = strip(&recv_ty);
@@ -8338,10 +8417,10 @@ impl Gen {
             Ty::Con(n, args) if n == "HashMap" || n == "BTreeMap" => self.is_placed(&args[1]),
             _ => !is_con(&out, "*ptr") && self.wants_cell(&out),
         };
-        if self.cx.low && sig.self_kind == SelfKind::Shared && (parts || wanted) {
+        if self.cx.low && sig.self_kind == SelfKind::Shared && (wanted || has_slice(&out)) {
             // References that know their place come from the methods that hand out `&mut`.
             let id = self.cx.lookup(&recv_ty, &twin).into_iter().find(|i| !self.cx.sigs[*i].user && self.cx.sigs[*i].owner != "Any");
-            if let Some(id) = id {
+            if let Some(id) = id.filter(|_| wanted || self.is_known("[]")) {
                 res.callee.sig = id;
                 sig = self.cx.sigs[id].clone();
                 name = &twin;
@@ -8468,15 +8547,17 @@ impl Gen {
             }
             None => r,
         };
-        let whereabouts = sig.owner == "str" && self.placed.contains("str"); // somebody asks where in a string another one starts
+        // Does somebody ask where in a string another one starts?
+        let shows = ["get", "get_unchecked", "chars", "char_indices"].contains(&name) || has_str(&out) && !["as_str", "to_str"].contains(&name);
+        let whereabouts = sig.owner == "str" && shows && self.is_known("str");
         let own = if whereabouts && ["get", "get_unchecked"].contains(&name) {
             let k = self.slice_range(&args[0]);
             format!("Rust.part({}, :{}, {}) {{ |whole, range| whole.{}(range) }}", r, name, k, if name == "get" { "get_range" } else { "byte_slice" })
         } else if whereabouts && (name == "chars" || name == "char_indices") {
             format!("Rust.part({}, :{}, nil) {{ |whole| whole.{} }}", r, name, if name == "chars" { "chars_iter" } else { name })
-        } else if sig.owner == "Iter" && name == "as_str" && self.placed.contains("str") {
+        } else if sig.owner == "Iter" && name == "as_str" && self.is_known("str") {
             format!("Rust.rest_of({})", r)
-        } else if whereabouts && has_str(&out) && !["as_str", "to_str"].contains(&name) {
+        } else if whereabouts {
             let apart = match args.last() {
                 Some(Expr { kind: ExprKind::Str(p), .. }) => p.len().to_string(),
                 Some(p) if ["str", "String"].contains(&con_name(&self.ty(p)).as_str()) => {
@@ -8513,7 +8594,7 @@ impl Gen {
             _ => own,
         };
         let own = match &out {
-            Ty::Con(n, item) if n == "Iter" && !sig.user && self.placed.contains("iterators") => match iter_name(&sig.owner, name, &item[0]) {
+            Ty::Con(n, item) if n == "Iter" && !sig.user && self.has_placed("iterators") => match iter_name(&sig.owner, name, &item[0]) {
                 Some(called) => format!("{}.called(\"{}\")", atom(&own), called),
                 None => own,
             },
@@ -8826,7 +8907,7 @@ impl Gen {
         let r = tidier.as_str();
         let done = tidied.is_some() && name != "or_default";
         if name == "as_slices" && !self.asks_capacity {
-            self.wants_placed.insert("rings".to_string()); // std reads a VecDeque<u8> by halves
+            self.want("rings".to_string()); // std reads a VecDeque<u8> by halves
         }
         match if done { "" } else { name } {
             "collect" if con_name(out) == "String" && self.asks_capacity => {

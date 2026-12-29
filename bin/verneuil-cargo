@@ -900,25 +900,19 @@ class Plan
     sum << Compiler.digest << text
     dirs = [p, *closure(p)].uniq.flat_map { |x| [x.from_registry ? nil : x.dir, script_output(x)[:env]["OUT_DIR"]] }.compact
     dirs.each { |d| sources(d).each { |f| sum << f << "\0" << File.binread(f) << "\0" } }
-    name = File.join(Registry.cache, "macros", "#{p.name}-#{p.version}")
-    base = "#{name}-#{sum.hexdigest[0, 32]}"
+    base = File.join(Registry.cache, "macros", "#{p.name}-#{p.version}-#{sum.hexdigest[0, 32]}")
     return "#{base}.rb" if File.exist?("#{base}.rb")
     FileUtils.mkdir_p(File.dirname(base))
     File.write("#{base}.plan", text)
     fresh = "#{base}.#{Process.pid}"
-    # What an older compiler learnt about these macros is a good guess for this one.
-    notes = "#{name}-#{Digest::SHA256.hexdigest(text)[0, 8]}.notes"
-    notes_now = "#{fresh}.notes"
-    FileUtils.cp(notes, notes_now) if File.exist?(notes)
     Say.during("compiling macros of #{p.id}", start: "compiling macros of #{p.id} (only the first time)", done: "compiled macros of #{p.id}") do
-      problems, status = Compiler.run("#{base}.plan", fresh, notes: notes_now)
+      problems, status = Compiler.run("#{base}.plan", fresh)
       stop "the macro crate #{p.id} does not compile:\n#{problems}" unless status.success?
     end
-    File.rename(notes_now, notes) if File.exist?(notes_now)
     File.rename(fresh, "#{base}.rb")
     "#{base}.rb"
   ensure
-    FileUtils.rm_f([fresh, notes_now]) if fresh.is_a?(String)
+    FileUtils.rm_f(fresh) if fresh.is_a?(String)
   end
 
   # Everything a package is compiled with, itself not included.
@@ -1095,9 +1089,9 @@ module Compiler
     TURNS.pop
   end
 
-  # What it says, and its status. It leaves in `notes` what it read, and what it learnt that saves time the next time.
-  def self.run(plan, out, flags = [], notes:)
-    turn { Open3.capture2e(SETUP, *COMMAND, "--plan", plan, "-o", out, "--notes", notes, *flags) }
+  # What it says, and its status. It leaves in `notes` which files and variables it looked at.
+  def self.run(plan, out, flags = [], notes: nil)
+    turn { Open3.capture2e(SETUP, *COMMAND, "--plan", plan, "-o", out, *(["--notes", notes] if notes), *flags) }
   end
 
   # The files and variables that went into something, as they are now.
