@@ -732,10 +732,22 @@ class Plan
     end
   end
 
+  # What the profile says about how a program behaves. Tests, macros and build scripts unwind whatever it says.
+  def profile(test)
+    file = [home, root.dir].map { |d| File.join(d, "Cargo.toml") }.find { |f| File.exist?(f) }
+    all = file && Toml.read(file)["profile"] || {}
+    says = (@opts[:unchecked] ? ["release"] : ["dev", *("test" if test)]).map { |n| all[n] || {} }.reduce(:merge)
+    { "debug-assertions" => !@opts[:unchecked], "overflow-checks" => !@opts[:unchecked] }.merge(says)
+  end
+
+  # The options for the compiler, with what the profile says about overflow.
+  def flags(test) = @opts[:flags] - ["--unchecked"] + (profile(test)["overflow-checks"] ? [] : ["--unchecked"])
+
   # The lines that describe one target and everything it needs.
   def lines(target, test: false)
     @picks, @features = graph(test || target.kind == :example)
-    fresh(!@opts[:unchecked], aborts: !test && aborts?) do
+    says = profile(test)
+    fresh(says["debug-assertions"], aborts: !test && says["panic"] == "abort") do
       deps = links(root, test || target.kind == :example ? [:normal, :dev] : [:normal])
       # A binary or an integration test also sees its own package's library.
       deps[root.lib.name] = add_lib(root) if target.kind != :lib && root.lib
@@ -765,12 +777,6 @@ class Plan
       list = file ? Toml.read(file)["package"] || [] : []
       list.select { |e| e["source"].to_s.include?("crates.io") }.group_by { |e| e["name"] }
     end
-  end
-
-  # `panic = "abort"` in the workspace's profile. Tests, macros and build scripts always unwind.
-  def aborts?
-    file = [home, root.dir].map { |d| File.join(d, "Cargo.toml") }.find { |f| File.exist?(f) }
-    file && Toml.read(file).dig("profile", @opts[:unchecked] ? "release" : "dev", "panic") == "abort"
   end
 
   # Runs the block with an empty plan and returns the lines it wrote.
@@ -991,7 +997,7 @@ def build(plan, target, o)
   end
   base = write_plan(plan, target, o)
   out = o[:out] && o[:out] != "-" ? o[:out] : "#{base}.rb"
-  return 1 unless compile("#{base}.plan", out, o[:flags])
+  return 1 unless compile("#{base}.plan", out, plan.flags(false))
   if o[:command] == "run"
     $stdout.flush
     exec(RbConfig.ruby, out, *o[:rest])
@@ -1012,6 +1018,7 @@ end
 
 # Several test programs are compiled at a time, and run one after another as they get ready, in order.
 def test(plan, targets, o)
+  flags = plan.flags(true)
   todo = Queue.new
   said = targets.map { Queue.new }
   outs = targets.each_with_index.map do |target, i|
@@ -1026,7 +1033,7 @@ def test(plan, targets, o)
   Array.new((ENV["CARGO_BUILD_JOBS"] || Etc.nprocessors).to_i.clamp(1, targets.size)) do
     Thread.new do
       while (i, from, out = todo.pop)
-        said[i] << Open3.capture2e(*compiler, "--plan", from, "-o", out, *o[:flags])
+        said[i] << Open3.capture2e(*compiler, "--plan", from, "-o", out, *flags)
       end
     end
   end

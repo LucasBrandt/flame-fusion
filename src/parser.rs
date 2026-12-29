@@ -3324,6 +3324,16 @@ impl Parser {
     }
 
     fn macro_expr(&mut self, line: usize, name: &str) -> Expr {
+        if let Some(plain) = name.strip_prefix("debug_").filter(|n| n.starts_with("assert")) {
+            // `if cfg!(debug_assertions) { assert!(..) }`, whoever writes it.
+            let on = self.mods.crates[self.mods.krate].cfgs.contains("debug_assertions");
+            let made = self.macro_expr(line, plain);
+            if on {
+                return made;
+            }
+            let never = self.mk(line, ExprKind::Bool(false));
+            return self.mk(line, ExprKind::If(boxed(never), Block { stmts: vec![Stmt::Expr(made)], tail: None }, None));
+        }
         let end = group_end(&self.toks, self.pos);
         let close = if self.is("(") {
             ")"
@@ -3461,7 +3471,7 @@ impl Parser {
                 self.no_struct = saved;
                 return self.mk(line, ExprKind::Try(boxed(e)));
             }
-            "assert_matches" | "debug_assert_matches" => {
+            "assert_matches" => {
                 let col = self.call.col;
                 let subject = self.expr();
                 self.expect(",");
@@ -3596,7 +3606,7 @@ impl Parser {
                 }
                 args.push(self.mk(line, ExprKind::Macro("format_args".to_string(), vec![f])));
             }
-            "assert" | "debug_assert" => {
+            "assert" => {
                 let from = self.pos;
                 args.push(self.expr());
                 let text = tokens_text(&self.toks[from..self.pos].to_vec());
@@ -3607,9 +3617,18 @@ impl Parser {
                     args.push(self.mk(line, ExprKind::Tuple(Vec::new())));
                 } else {
                     args.push(self.panic_args(line, close, edition));
+                    if let (ExprKind::Call(_, _), "assert") = (&args[1].kind, name) {
+                        // Before 2021, `assert!(ok, value)` panics with that value.
+                        self.expect(close);
+                        self.no_struct = saved;
+                        self.prog.places.insert(args[1].id, (line, self.call.col));
+                        let fails = Block { stmts: Vec::new(), tail: Some(boxed(args.remove(1))) };
+                        let not = self.mk(line, ExprKind::Unary("!".to_string(), boxed(args.remove(0))));
+                        return self.mk(line, ExprKind::If(boxed(not), fails, None));
+                    }
                 }
             }
-            "assert_eq" | "assert_ne" | "debug_assert_eq" | "debug_assert_ne" => {
+            "assert_eq" | "assert_ne" => {
                 args.push(self.expr());
                 self.expect(",");
                 args.push(self.expr());

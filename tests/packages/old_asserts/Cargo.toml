@@ -1,0 +1,8 @@
+[package]
+name = "old_asserts"
+version = "0.1.0"
+edition = "2018"
+
+[profile.dev]
+debug-assertions = false
+overflow-checks = false
