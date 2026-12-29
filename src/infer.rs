@@ -187,6 +187,7 @@ pub struct Cx {
     pub in_lib: bool,              // the function being checked is std's own
     pub names: Rc<Modules>,
     scope_of: Within,               // of the function being checked
+    trait_of: String,               // the trait whose impl it is in, or whose default: that is in scope there
     strict: Cell<bool>,             // only the traits that are in scope there have methods
     scopes: RefCell<HashMap<Within, Rc<HashSet<String>>>>,
     bind: Vec<Option<Ty>>,
@@ -2055,7 +2056,12 @@ impl Cx {
                         return;
                     }
                 }
-                if self.known(of) {
+                // `<{integer} as Conv>::Out`: which integer may still come out.
+                let some_number = matches!(self.shallow(of), Ty::Var(_)) && tr.as_ref().is_some_and(|tr| {
+                    let all = self.impls.get(&con_name(tr));
+                    all.is_some_and(|l| l.iter().filter(|i| self.matches(&i.self_ty, of, &mut HashMap::new())).count() > 1)
+                });
+                if self.known(of) && !some_number {
                     if let Some(t) = self.project(of, name, tr.as_deref()) {
                         let t = self.holes(&t);
                         self.unify(out, &t);
@@ -2275,6 +2281,9 @@ impl Cx {
     // `bytes.split(..)` only means BufRead::split where BufRead is imported.
     fn can_call(&self, trait_name: &str) -> bool {
         if self.strict.get() && self.traits.contains_key(trait_name) {
+            if self.trait_of == trait_name {
+                return true;
+            }
             let known = self.scopes.borrow().get(&self.scope_of).cloned();
             let traits = known.unwrap_or_else(|| {
                 let found = Rc::new(self.names.traits_at(&self.scope_of));
@@ -2770,6 +2779,34 @@ impl Cx {
         die(line, &format!("no method `{}` on `{}`, or Verneuil has not learned it yet", name, show(&self.full(ty))))
     }
 
+    // `T: AsRef<OsStr>` where T is a str, and the program has an `AsRef` of its own for that: the one
+    // that was promised is std's.
+    fn promised_as_ref(&mut self, ty: &Ty) -> Option<Res> {
+        let mut chain = vec![self.tagged(ty)];
+        while let Ty::Ref(x) | Ty::RefMut(x) = self.shallow(&chain[chain.len() - 1]) {
+            let next = self.tagged(&x);
+            chain.push(next);
+        }
+        let want = chain.iter().filter_map(|t| self.tag_of(t)).find_map(|tag| {
+            self.promises(&strip_tag(&tag)).into_iter().find_map(|b| match b {
+                Ty::Con(n, a) if n == "AsRef" && a.len() == 1 => Some(a),
+                _ => None,
+            })
+        })?;
+        let last = chain[chain.len() - 1].clone();
+        let t = self.shallow(&last);
+        let ours = self.impls.get("AsRef")?.iter().any(|i| {
+            let mut map = HashMap::new();
+            self.matches(&i.self_ty, &t, &mut map) && self.args_fit("AsRef", &i.args, &want, &t, &mut map)
+        });
+        if ours {
+            return None;
+        }
+        let chain: Vec<Ty> = chain.iter().map(|t| self.shallow(t)).collect();
+        let id = self.under("Any", "as_ref")[0];
+        Some(self.found(id, t, chain, false))
+    }
+
     // What a Box, Rc or Cow, or a reference to one, gives as `as_ref()`, before what is in it is asked;
     // and the types on the way there.
     fn pointed_at(&self, ty: &Ty) -> Option<(Vec<Ty>, Ty)> {
@@ -2811,6 +2848,9 @@ impl Cx {
             return Some(self.found(sig, t, chain, false));
         }
         if name == "as_ref" {
+            if let Some(res) = self.promised_as_ref(ty) {
+                return Some(res);
+            }
             if let Some((mut chain, inner)) = self.pointed_at(ty) {
                 let inner = self.shallow(&inner);
                 chain.push(inner.clone());
@@ -3258,6 +3298,7 @@ impl Cx {
         let f = Rc::clone(&self.defs[c.sig]);
         let s = self.sigs[c.sig].clone();
         self.scope_of = f.scope;
+        self.trait_of = s.trait_name.clone();
         self.strict.set(f.scope.to > 0);
         if f.self_kind != SelfKind::Static {
             let t = self.self_param(c);
@@ -3404,6 +3445,18 @@ impl Cx {
             }
         }
         self.solve_pending();
+        // Numbers that nobody asked anything of are an i32 or f64, and that can settle more.
+        let numbers: Vec<Ty> = self.pending.iter().filter_map(|p| match p {
+            Pending::Assoc(of, _, _, _) if matches!(self.shallow(of), Ty::Var(v) if self.kinds[v] != 'a') => Some(of.clone()),
+            _ => None,
+        }).collect();
+        for of in &numbers {
+            let t = self.full(of);
+            self.unify(of, &t);
+        }
+        if !numbers.is_empty() {
+            self.solve_pending();
+        }
         // `missing_field("x")?`, generic in its error: whatever this function fails with.
         for (from, to) in std::mem::take(&mut self.tries) {
             if matches!(self.shallow(&from), Ty::Var(_)) {
@@ -4966,7 +5019,12 @@ impl Cx {
                         _ => Some(self.pick(&t, &ids, &args[from..].to_vec(), 0)),
                     };
                     if let Some(id) = id {
-                        return self.inst(id, Some(t), &p.gens);
+                        let i = self.inst(id, Some(t), &p.gens);
+                        if !want.is_empty() {
+                            // `IntoDeserializer::<Error>::into_deserializer("x")`
+                            self.settle_bound(&i.callee, &Ty::Con(named, want));
+                        }
+                        return i;
                     }
                 }
             }
