@@ -259,7 +259,8 @@ impl Gen {
     // An attribute on a trait's method holds for every impl of it.
     pub fn is_tracked(&self, sig: usize) -> bool {
         let s = &self.cx.sigs[sig];
-        self.cx.defs[sig].tracked || self.cx.traits.get(&s.trait_name).map(|t| t.fns.iter().any(|f| f.tracked && f.name == s.name)).unwrap_or(false)
+        // So the attribute is on the method in the trait: std's own Index has it.
+        self.cx.defs[sig].tracked || s.user && ["Index", "IndexMut"].contains(&s.trait_name.as_str()) || self.cx.traits.get(&s.trait_name).map(|t| t.fns.iter().any(|f| f.tracked && f.name == s.name)).unwrap_or(false)
     }
 
     // The marker for one of std's own functions, which says so itself if it is not #[track_caller].

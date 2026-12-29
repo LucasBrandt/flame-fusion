@@ -7,6 +7,7 @@
 #   dev/programs/check serde strum/iter     just these
 #   dev/programs/check -r serde             with the compiler running as Ruby, as users have it: slow
 #   dev/programs/check --cached             leaves out what needs a crate that is not on this machine
+#   dev/programs/check --known              fine if only what dev/programs/failing lists goes wrong; dev/land does this
 #   dev/programs/check --in DIR             packages from somewhere else
 #   dev/programs/check --expect [names]     ask cargo, and write expected/. Look at the diff
 #
@@ -22,7 +23,7 @@ $stdout.sync = true
 ROOT = File.expand_path("../..", __dir__)
 HOME = File.join(ROOT, "target/programs")
 ENV.delete("RUST_BACKTRACE")
-hosted, cached, expect = %w[-r --cached --expect].map { |f| ARGV.delete(f) }
+hosted, cached, known, expect = %w[-r --cached --known --expect].map { |f| ARGV.delete(f) }
 from = (i = ARGV.index("--in")) ? File.expand_path(ARGV.slice!(i, 2)[1]) : __dir__
 unless hosted || expect || ENV["VERNEUIL"]
   system("cargo", "build", "--release", "-q", chdir: ROOT, err: File::NULL) || exit(1)
@@ -113,11 +114,20 @@ check = lambda do |p|
   end
 end
 
+# Every version of the compiler leaves its own macros behind.
+Dir[File.join(ENV["VERNEUIL_HOME"], "macros/*")].each { |f| FileUtils.rm_f(f) if File.mtime(f) < Time.now - 86_400 }
 FileUtils.mkdir_p([File.join(HOME, "out"), File.join(HOME, "work")])
 # One program of each package first: it compiles the macros the others use too.
 groups = programs.group_by(&:dir).map do |_, all|
-  Thread.new { [Slots.hold { check.(all[0]) }] + all.drop(1).map { |p| Thread.new { Slots.hold { check.(p) } } }.map(&:value) }
+  t = Thread.new { [Slots.hold { check.(all[0]) }] + all.drop(1).map { |p| Thread.new { Slots.hold { check.(p) } } }.map(&:value) }
+  t[:names] = all.map(&:name)
+  t
 end
 all = groups.flat_map(&:value)
 puts "#{all.count(:ok)} of #{all.size} are right, #{all.count(:diff)} do something else, #{all.count(:fail)} do not compile"
-exit all.all?(:ok)
+exit all.all?(:ok) unless known
+failing = File.readlines(File.join(__dir__, "failing"), chomp: true)
+bad = groups.flat_map { |t| t[:names] }.zip(all).reject { |_, how| how == :ok }.map(&:first)
+puts "now right, take them out of dev/programs/failing: #{(failing & programs.map(&:name) - bad).join(", ")}" if (failing & programs.map(&:name) - bad).any?
+puts "used to be right: #{(bad - failing).join(", ")}" if (bad - failing).any?
+exit (bad - failing).empty?

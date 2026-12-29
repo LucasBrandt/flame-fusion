@@ -163,9 +163,12 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
 - `dev/docs [path parts]` runs the standard library's own documentation examples and compares with
   rustc. `dev/docs vec/mod.rs` prints each failure; `dev/docs -s vec/mod.rs:123` shows the example.
   `dev/docs.failing` is the list of what does not pass yet.
-- `dev/programs/check [-r] [names]` runs programs that use syn, serde, strum and others from crates.io, and
-  compares with cargo. `-r` hosts the compiler in Ruby, as users have it: minutes instead of seconds.
-  It needs the registry, so `dev/land` leaves it out. Run it after changes to inference or macros.
+- `dev/programs/check [-r] [names]` runs programs that use serde, clap, regex and others from crates.io, and
+  compares stdout, stderr and exit code with what cargo's did (`--expect` writes that down). `-r` hosts the
+  compiler in Ruby, as users have it: minutes instead of seconds. `dev/land` runs those whose crates are on this
+  machine already, and refuses if one goes wrong that `dev/programs/failing` does not list.
+- An error in a generic function says for which types it was compiled, and who asked: `VERNEUIL_TRAIL=1`
+  shows all of the way there.
 - `dev/crates [names]` runs the test suites of the crates in `dev/crates.list` and compares with
   `cargo test`, test by test; `NAME-VERSION.ruby` in `target/crates` has the output, and a name on the command line
   lists what fails. A test gets 15 seconds (`VERNEUIL_TEST_LIMIT`), a crate two minutes. It is where most real

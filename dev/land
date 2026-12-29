@@ -60,6 +60,9 @@ checks = {
   "dev/reach" => Thread.new { [sh("dev/reach", chdir: CLEAN), sh("dev/reach", *Dir.glob("tests/*.rs", base: CLEAN), chdir: CLEAN)].then { |a, b| [a[0] + b[0], a[1] && b[1]] } },
   "dev/docs" => Thread.new { sh("dev/docs", "-u", chdir: CLEAN) }
 }.map { |name, t| [name, *t.value] }
+# Real programs with crates from crates.io, as far as the crates are on this machine.
+home = { "VERNEUIL_HOME" => ENV["VERNEUIL_HOME"] || File.join(ROOT, "target/programs/cache") }
+checks << ["dev/programs", *sh("dev/programs/check", "--cached", "--known", env: home, chdir: CLEAN)]
 # On its own, once the others are done.
 checks << ["dev/budget", *sh("dev/budget", chdir: CLEAN)]
 bad = checks.reject { |_, _, good| good }

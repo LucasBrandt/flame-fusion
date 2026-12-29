@@ -1,0 +1,10 @@
+Slice { entries: [4, 3, 20] } 3
+[1, 4, 3, 20]
+2 (Slice { entries: [("a", 1)] }, Slice { entries: [("b", 2)] }) Slice { entries: [("b", 2)] }
+a1
+b2
+Slice { entries: [1, 2] } 2
+[1, 2]
+6 abc
+true
+Slice { entries: [] } 0

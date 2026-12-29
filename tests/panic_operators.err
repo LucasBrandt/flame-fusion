@@ -1,0 +1,31 @@
+
+thread 'main' panicked at tests/panic_operators.rs:21:53:
+index 7
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/panic_operators.rs:22:79:
+index 7
+
+thread 'main' panicked at tests/panic_operators.rs:23:73:
+index 8
+
+thread 'main' panicked at tests/panic_operators.rs:24:43:
+add
+
+thread 'main' panicked at tests/panic_operators.rs:26:45:
+go
+
+thread 'main' panicked at tests/panic_operators.rs:11:4:
+no
+
+thread 'main' panicked at tests/panic_operators.rs:26:143:
+dflt
+
+thread 'main' panicked at tests/panic_operators.rs:27:66:
+go
+
+thread 'main' panicked at tests/panic_operators.rs:27:114:
+U index 3
+
+thread 'main' panicked at tests/panic_operators.rs:28:21:
+index 1

@@ -34,6 +34,7 @@ module Rust
     def handle? = false
     def unknown(why) = raise(Unsupported, "#{why}: it depends on internals Verneuil does not model")
     def parts(_value) = []
+    def tail = nil
     # Is it nothing but bytes, so that a copy is as good as the original?
     def plain? = true
     def same?(other) = equal?(other) || (@name == other.name && self.class == other.class)
@@ -223,6 +224,20 @@ module Rust
       @klass, @fields = klass, fields.map { |at, type, key| [at, type, :"@#{key}"] }
     end
 
+    # The unsized type it ends in: a pointer to this knows the length of that.
+    def tail = (last = @fields.last) && (last[1].is_a?(SliceType) ? last[1] : last[1].tail)
+    def told_with(count)
+      at, type, = @fields.last
+      size = at + (type.is_a?(SliceType) ? count * type.item.told_size : type.told_with(count))
+      (size + align - 1) / align * align
+    end
+
+    def behind(ptr) = fill { |off, type, _| (p = Ptr.new(ptr.mem, ptr.at + off, type, ptr.extra)).unsized? ? p.v : ptr.mem.load(ptr.at + off, type) }
+    def pointer_to(v)
+      at, type, key = @fields.last
+      p = Ptr.of(v.instance_variable_get(key), type)
+      Ptr.new(p.mem, p.at - at, self, p.extra)
+    end
     def in_place? = true
     def plain? = @fields.all? { |_, type, _| type.plain? }
     def parts(_) = @fields
@@ -428,7 +443,7 @@ module Rust
       def same?(_) = false
       # Where in the buffer an item is. A VecDeque may start anywhere, and goes on at the front.
       def self.place(list, i, bytes, back = false)
-        return i unless list.respond_to?(:heads)
+        return i unless list.respond_to?(:heads) && list.ring?
         k = bytes <= 1 ? 0 : (bytes <= 1024 ? 1 : 2)
         head, cap = list.heads[k], list.caps[k]
         head == 0 ? i : (back ? i - head : i + head) % cap
@@ -827,6 +842,7 @@ module Rust
         p = inner ? of(inner.in_place? ? x.v : x.cell, inner) : of(x.cell, type)
         new(p.mem, p.at, type, Unsize.new(inner, ->(_) { x }))
       else
+        return type.pointer_to(x) if type.tail
         return list(x, type, 0, x.is_a?(::String) ? x.bytesize : x.size) if type.is_a?(SliceType) && (x.is_a?(Array) || x.is_a?(::String))
         return new(Mem.of(x, :@mem) { Mem.new(nil, type.align, x).tap { |m| m.slots[0] = [type, x] } }, 0, type) if x.is_a?(Cell) && !type.is_a?(WrapType)
         return new(Mem.buffer(x, type.item), 0, type) if type.is_a?(ArrayType) && x.is_a?(Array)
@@ -862,8 +878,11 @@ module Rust
     def wide? = @type.is_a?(SliceType)
     def nowhere! = raise(Unsupported, @at == 0 ? "null pointer dereference" : "dangling pointer dereference")
 
+    def unsized? = wide? || @type.tail && @extra.is_a?(Integer)
+
     def v
       return slice if wide?
+      return @type.behind(self) if unsized?
       return @type.build(NOTHING, 0) if @mem.nil? && @type.sized? && @type.size == 0
       nowhere! if @mem.nil?
       return @extra.call(@mem.load(@at, @extra.type)) if @extra.is_a?(Unsize)
@@ -878,9 +897,9 @@ module Rust
     end
 
     # The same, to be changed through what this returns.
-    def live = wide? || @mem.nil? || @extra ? v : @mem.load(@at, @type, true)
+    def live = unsized? || @mem.nil? || @extra ? v : @mem.load(@at, @type, true)
 
-    def taken = wide? || @mem.nil? || @extra ? v : @mem.take(@at, @type)
+    def taken = unsized? || @mem.nil? || @extra ? v : @mem.take(@at, @type)
 
     # The slice this points at: the very object if it is all of one.
     def slice
@@ -906,7 +925,7 @@ module Rust
 
     def cast(type)
       return self if type.equal?(@type)
-      Ptr.new(@mem, @at, type, type.is_a?(SliceType) || type.is_a?(DynType) ? @extra : nil)
+      Ptr.new(@mem, @at, type, type.is_a?(SliceType) || type.is_a?(DynType) || type.tail ? @extra : nil)
     end
 
     def aligned(type) = addr % type.align == 0 ? Some[cast(type)] : None
@@ -1036,7 +1055,7 @@ module Rust
       nil
     end
 
-    def size_behind = wide? ? @extra * @type.item.told_size : behind.told_size
+    def size_behind = wide? ? @extra * @type.item.told_size : unsized? ? @type.told_with(@extra) : behind.told_size
     def align_behind = wide? ? @type.item.align : behind.align
     def behind = @extra.is_a?(Unsize) ? @extra.type : @extra.is_a?(::String) ? T::BEHIND.fetch(@extra) : @type.is_a?(DynType) ? @mem.slots[0][0] : @type
 

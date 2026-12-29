@@ -17,6 +17,9 @@ module Rust
     def caps = @caps || [n = held, n, n].freeze.then { |c| frozen? ? c : @caps = c }
     def heads = @heads ||= ZERO
 
+    # Only a VecDeque goes round. Nobody says which of the two an Array is, but some things only happen to one.
+    def ring? = @ring
+
     def allot(caps, heads = ZERO) = (@caps, @heads = caps, heads; self)
 
     # An exact copy, down to its spare room. A `dup` has none.
@@ -69,8 +72,8 @@ module Rust
     def <<(x) = (room(size + 1); super)
     def push(*xs) = (room(size + xs.size); super)
     def concat(*lists) = (room(size + lists.sum(&:size)); super)
-    def unshift(*xs) = (room(size + xs.size); turn(-xs.size); super)
-    def shift(...) = (caps; turn(1); super)
+    def unshift(*xs) = (@ring = true; room(size + xs.size); turn(-xs.size); super)
+    def shift(...) = (@ring = true; caps; turn(1); super)
     def insert(i, *xs) = (room(size + xs.size); turn(-xs.size) if size - i >= i; super)
     def delete_at(i) = (caps; turn(1) if size - i - 1 >= i; super)
     def clear = (caps; @heads = ZERO; super)
@@ -105,13 +108,14 @@ module Rust
     end
 
     def rotate_deque!(n)
+      @ring = true
       return super if n.abs > size
       c = caps
       n < 0 ? (-n <= size + n ? turn(n) : turn(size + n)) : (n <= size - n ? turn(n) : turn(n - size))
       super.allot(c, @heads)
     end
 
-    def seam(k) = heads[k] + size <= caps[k] ? size : caps[k] - heads[k]
+    def seam(k) = (@ring = true; heads[k] + size <= caps[k] ? size : caps[k] - heads[k])
     def halves(bytes, mut = false) = seam(Growth.kind(bytes)).then { |at| Tuple[view(0, at, mut), view(at, size, mut)] }
 
     def make_contiguous(bytes)
