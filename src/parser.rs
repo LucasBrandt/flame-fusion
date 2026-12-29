@@ -151,6 +151,17 @@ pub fn is_low(toks: &[Tok]) -> bool {
     (pointers && raw) || named.iter().any(|w| !own.contains(w))
 }
 
+// Is there more to assigning to this than Ruby's `a, b = x` does?
+fn takes_apart(e: &Expr, top: bool) -> bool {
+    match &e.kind {
+        ExprKind::Tuple(items) => !top || items.iter().any(|x| takes_apart(x, false)),
+        ExprKind::Array(_, _) | ExprKind::Struct(_, _, _) | ExprKind::Range(None, None, false) => true,
+        ExprKind::Path(p) => !top && p.segs[0] == "_", // it has to go before the others arrive
+        ExprKind::Call(f, _) => matches!(&f.kind, ExprKind::Path(_)),
+        _ => false,
+    }
+}
+
 // What the linker calls this function, if it gets to see it.
 fn exported(attrs: &Attrs, name: &str) -> Option<String> {
     attrs.text("export_name").or(if attrs.has("no_mangle") { Some(name.to_string()) } else { None })
@@ -2231,6 +2242,9 @@ impl Parser {
             if op == "=" || compound {
                 self.pos += 1;
                 let rhs = self.expr();
+                if op == "=" && takes_apart(&lhs, true) {
+                    return self.taken_apart(line, lhs, rhs);
+                }
                 let start = self.start_of(&lhs);
                 let e = self.mk(line, ExprKind::Assign(op, boxed(lhs), boxed(rhs)));
                 self.place_like(&e, start);
@@ -2238,6 +2252,47 @@ impl Parser {
             }
         }
         lhs
+    }
+
+    // `Point { x, .. } = p` is `{ let Point { x: new, .. } = p; x = new; }`.
+    fn taken_apart(&mut self, line: usize, lhs: Expr, rhs: Expr) -> Expr {
+        let mut to = Vec::new();
+        let mut pat = self.assignee(lhs, &mut to);
+        if let PatKind::Rest = &pat.kind {
+            pat = self.mkpat(line, PatKind::Tuple(vec![pat])); // `(..) = pair`
+        }
+        let mut stmts = vec![Stmt::Let(pat, None, Some(rhs), None)];
+        for (name, place) in to {
+            let new = Path { segs: vec![name.clone()], canon: vec![name], gens: Vec::new(), owner_gens: Vec::new(), owner: None };
+            let new = self.mk(line, ExprKind::Path(new));
+            stmts.push(Stmt::Expr(self.mk(line, ExprKind::Assign("=".to_string(), boxed(place), boxed(new)))));
+        }
+        self.mk(line, ExprKind::Block(Block { stmts, tail: None }))
+    }
+
+    fn assignee(&mut self, e: Expr, to: &mut Vec<(String, Expr)>) -> Pat {
+        let line = e.line;
+        let kind = match e.kind {
+            ExprKind::Path(p) if p.segs[0] == "_" => PatKind::Wild,
+            ExprKind::Range(None, None, false) => PatKind::Rest,
+            ExprKind::Tuple(items) => PatKind::Tuple(items.into_iter().map(|x| self.assignee(x, to)).collect()),
+            ExprKind::Array(items, _) => PatKind::Slice(items.into_iter().map(|x| self.assignee(x, to)).collect()),
+            ExprKind::Call(f, items) if matches!(&f.kind, ExprKind::Path(_)) => {
+                let ExprKind::Path(p) = f.kind else { unreachable!() };
+                PatKind::TupleStruct(p.canon, items.into_iter().map(|x| self.assignee(x, to)).collect())
+            }
+            ExprKind::Struct(p, fields, _) => {
+                let fields = fields.into_iter().map(|f| FieldPat { name: f.name, pat: self.assignee(f.value, to) }).collect();
+                PatKind::Struct(p.canon, fields)
+            }
+            _ => {
+                self.next_id += 1;
+                let name = format!("new#a{}", self.next_id);
+                to.push((name.clone(), e));
+                PatKind::Bind(name, false, RefKind::Move, None)
+            }
+        };
+        self.mkpat(line, kind)
     }
 
     fn range_end(&mut self) -> Option<Box<Expr>> {
@@ -2926,7 +2981,8 @@ impl Parser {
                     continue;
                 }
                 if self.eat("..") {
-                    base = Some(boxed(self.expr()));
+                    // With nothing after it, this is `S { a, .. } = s`.
+                    base = Some(boxed(if self.is("}") { self.mk(line, ExprKind::Range(None, None, false)) } else { self.expr() }));
                     continue;
                 }
                 let fline = self.line();
