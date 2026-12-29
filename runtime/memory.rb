@@ -117,6 +117,7 @@ module Rust
   # the thing itself or a cell, a Box is its contents, an Rc is an Rc. All go by way of Ptr.
   class HandleType < Type
     attr_reader :kind
+    attr_writer :c # for a function pointer: what a C function it may point to takes and returns
 
     def initialize(name, size, kind, by_cell, &to) = (super(name, size, 8); @kind, @by_cell, @to = kind, by_cell, to)
     def handle? = true
@@ -138,7 +139,7 @@ module Rust
       when :ptr then p.cast(to)
       when :rc then p.owner
       when :weak then p.mem ? Weak.new(p.owner) : Weak.new(nil)
-      when :fn then p.code
+      when :fn then @c && !p.mem&.code ? Rust.ffi_at(p.addr, *@c) : p.code
       when :box then p.cast(to).v
       else @by_cell ? p.cast(to).cell : p.cast(to).v
       end
@@ -371,7 +372,7 @@ module Rust
       def box(name, size = 8, cell: false, &) = HandleType.new(name, size, :box, cell, &)
       def rc(name, size = 8, &) = HandleType.new(name, size, :rc, false, &)
       def weak(name, size = 8, &) = HandleType.new(name, size, :weak, false, &)
-      def code(name) = HandleType.new(name, 8, :fn, false) { Unit }
+      def code(name, *c) = HandleType.new(name, 8, :fn, false) { Unit }.tap { |t| t.c = c unless c.empty? }
     end
   end
 
@@ -1178,6 +1179,13 @@ module Rust
   end
 
   class << self
+    # A C function that somebody has the address of.
+    def ffi_at(addr, args, ret)
+      raise Unsupported, "this is not a pointer to a function" if addr < 4096
+      require "fiddle"
+      (@ffi ||= {})[addr] ||= Foreigner.new(Fiddle::Function.new(addr, args.map { |a| ffi_type(a) }, ffi_type(ret)), args, ret)
+    end
+
     def ffi(name, args, ret)
       require "fiddle"
       (@ffi ||= {})[name] ||= Foreigner.new(Fiddle::Function.new(Fiddle.dlopen(nil)[name], args.map { |a| ffi_type(a) }, ffi_type(ret)), args, ret)

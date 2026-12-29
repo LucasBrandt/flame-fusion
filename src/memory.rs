@@ -138,6 +138,18 @@ impl Gen {
                 let to = self.type_const(x, true);
                 return format!("ref(\"{}\"{}{}) {{ {} }}", shown, wide, if by_cell { ", cell: true" } else { "" }, to);
             }
+            // What `dlsym` found can only be called by somebody who knows what C function it is.
+            Ty::Fn(args, ret) if !self.foreign.is_empty() => {
+                let kinds: Vec<Option<String>> = args.iter().map(|a| c_kind(a)).collect();
+                let back = if **ret == unit() { Some("void".to_string()) } else { c_kind(ret) };
+                return match back {
+                    Some(r) if kinds.iter().all(|k| k.is_some()) => {
+                        let kinds: Vec<String> = kinds.into_iter().flatten().map(|k| format!(":{}", k)).collect();
+                        format!("code(\"{}\", [{}], :{})", shown, kinds.join(", "), r)
+                    }
+                    _ => format!("code(\"{}\")", shown),
+                };
+            }
             Ty::Fn(_, _) => return format!("code(\"{}\")", shown),
             _ => {}
         }
@@ -563,6 +575,16 @@ impl Gen {
 }
 
 const BOX_ADDRESS: &str = "the address of a number, enum or the like in a Box changes when the Box moves, unlike in Rust; box a struct around it";
+
+// How C passes a value of this type, if it knows it at all.
+fn c_kind(t: &Ty) -> Option<String> {
+    match unbox(t) {
+        Ty::Ref(_) | Ty::RefMut(_) | Ty::Fn(_, _) => Some("ptr".to_string()),
+        Ty::Con(n, _) if n == "*ptr" || n == "NonNull" => Some("ptr".to_string()),
+        Ty::Con(n, _) if is_int(&n) || is_float(&n) => Some(n),
+        _ => None,
+    }
+}
 
 fn is_box(t: &Ty) -> bool {
     is_mark(t, "Box")
