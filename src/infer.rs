@@ -2480,7 +2480,7 @@ impl Cx {
         let (tr, args) = (con_name(of), crate::program::con_args(of));
         let ids = self.lookup_all(t, name).into_iter().filter(|i| self.sigs[*i].trait_name == tr).collect::<Vec<_>>();
         // `impl Conv<u8> for S` and `impl Conv<u16> for S`
-        let fits = |i: &&usize| self.sigs[**i].in_trait || self.args_fit(&tr, &self.sigs[**i].trait_args, &args, t, &mut HashMap::new());
+        let fits = |i: &&usize| !self.sigs[**i].in_trait && self.args_fit(&tr, &self.sigs[**i].trait_args, &args, t, &mut HashMap::new());
         let id = *ids.iter().find(fits).or(ids.first())?;
         let i = self.inst(id, Some(t.clone()), &Vec::new());
         if !args.is_empty() {
