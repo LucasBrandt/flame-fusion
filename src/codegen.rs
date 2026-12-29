@@ -2059,6 +2059,16 @@ impl Gen {
         if self.reads_cell(p) {
             if let PatKind::Ref(inner) = &p.kind {
                 let s = self.pat(inner);
+                // The keys of a map come without a place even where somebody asks for those of others.
+                let shared = matches!(self.cx.full(&self.cx.types[p.id]), Ty::Ref(_));
+                match &inner.kind {
+                    PatKind::Bind(_, _, _, None) if shared => {
+                        self.prologue.push(format!("{} = Rust.deref({})", s, s));
+                        return s;
+                    }
+                    PatKind::Lit(_) | PatKind::Range(_, _, _) if shared => return format!("(Rust::Cellular[{}] | {})", s, s),
+                    _ => {}
+                }
                 return format!("Rust::Cellular[{}]", s);
             }
         }
@@ -7271,14 +7281,20 @@ impl Gen {
         let mut name = name;
         let twin = if name == "as_ref" { "as_mut".to_string() } else { format!("{}_mut", name) };
         let parts = self.placed.contains("[]") && has_slice(&out);
-        if self.cx.low && sig.self_kind == SelfKind::Shared && (parts || self.wants_cell(&out)) {
+        // The keys of a map have no place, so it is up to the values.
+        let map = strip(&recv_ty);
+        let wanted = match &map {
+            Ty::Con(n, args) if n == "HashMap" || n == "BTreeMap" => self.is_placed(&args[1]),
+            _ => self.wants_cell(&out),
+        };
+        if self.cx.low && sig.self_kind == SelfKind::Shared && (parts || wanted) {
             // References that know their place come from the methods that hand out `&mut`.
             let id = self.cx.lookup(&recv_ty, &twin).into_iter().find(|i| !self.cx.sigs[*i].user && self.cx.sigs[*i].owner != "Any");
             if let Some(id) = id {
                 res.callee.sig = id;
                 sig = self.cx.sigs[id].clone();
                 name = &twin;
-                wants_ref = self.wants_cell(&out);
+                wants_ref = wanted;
             }
         }
         if wants_ref && name == "into_iter" {
