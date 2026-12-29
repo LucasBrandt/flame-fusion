@@ -532,7 +532,7 @@ class Array
     return self[0, size] if plain?
     made = []
     each { |x| made << x.deep_dup }
-    made
+    made[0, made.size] # with room for just these
   rescue StandardError
     Rust.drop_each(made)
     raise
