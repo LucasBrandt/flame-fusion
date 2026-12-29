@@ -2768,7 +2768,7 @@ impl Gen {
     }
 
     // `e` is about to be changed or borrowed mutably, and so is every place it is a part of.
-    fn mark_written(&mut self, e: &Expr) {
+    pub fn mark_written(&mut self, e: &Expr) {
         let mut e = e;
         while let ExprKind::Field(x, _) | ExprKind::Index(x, _) | ExprKind::Unary(_, x) = &e.kind {
             self.written.insert(e.id);
@@ -8342,6 +8342,7 @@ impl Gen {
         }
         let r = if (name == "as_mut" || name == "as_deref_mut") && !wants_ref && sig.owner != "*ptr" && sig.owner != "NonNull" {
             // A `deref_mut` of the program's on the way there is called, and may do something.
+            self.mark_written(recv);
             let own = res.chain[..res.chain.len() - 1].iter().any(|t| self.cx.is_user(&con_name(&strip(&self.cx.full(t)))));
             return self.receiver(recv, &res, if own { SelfKind::Mut } else { SelfKind::Shared });
         } else if by_mut && self.kind(&recv_ty) == Kind::Value && !res.to_iter {

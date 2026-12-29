@@ -306,6 +306,9 @@ impl Gen {
 
     // A Ptr to a place: `&raw mut e`.
     pub fn place(&mut self, e: &Expr, is_mut: bool) -> String {
+        if is_mut {
+            self.mark_written(e);
+        }
         let e = self.inner_place(e);
         let t = self.exact_ty(e);
         let ty = self.type_ref(&t);
