@@ -815,6 +815,13 @@ impl Gen {
         self.unique = false;
     }
 
+    // A function that only says why it cannot be called.
+    pub fn refusing(&self, c: &Callee, id: usize, error: &str, why: &str) -> String {
+        let sig = &self.cx.sigs[c.sig];
+        let prefix = if sig.self_kind == SelfKind::Static && !sig.owner.is_empty() { "self." } else { "" };
+        format!("def {}\u{1}{}\u{2}(*, &)\n  raise {}, {}\nend", prefix, id, error, quoted(why))
+    }
+
     pub fn fn_def(&mut self, c: &Callee, id: usize) -> String {
         if c.sig == self.glue {
             return self.glue_text(&c.self_ty, id);
@@ -822,8 +829,12 @@ impl Gen {
         if c.sig == self.cloner || c.sig == self.copier {
             return self.clone_text(&c.self_ty, id, if c.sig == self.cloner { "deep_dup" } else { "bit_dup" });
         }
-        self.cx.infer_fn(c);
         let f = Rc::clone(&self.cx.defs[c.sig]);
+        if let Some(name) = f.body.as_ref().filter(|_| self.cx.names.has_arch.get()).and_then(instruction_in) {
+            // Whoever wrote this asks first whether the processor has it, and here it does not.
+            return self.refusing(c, id, "NotImplementedError", &format!("{} is an instruction of the processor, and Ruby cannot reach those", name));
+        }
+        self.cx.infer_fn(c);
         let sig = self.cx.sigs[c.sig].clone();
         self.reset();
         self.unique = f.has_closure || f.is_async;
@@ -1610,7 +1621,13 @@ impl Gen {
         if spread(pat).len() > 1 {
             return self.test_pat(&v, pat);
         }
+        let mut from = None;
+        if let (PatKind::Bind(_, _, RefKind::Move, Some(_)), true, false) = (&pat.kind, self.is_place(e), self.keep_whole) {
+            // `let whole @ (_, n) = x;`
+            from = Some(if let ExprKind::Path(_) = &e.kind { format!("{} = nil", self.expr(e)) } else { self.move_out(e) });
+        }
         let p = self.pat(pat);
+        self.takes.extend(from);
         format!("{} => {}", atom(&v), p)
     }
 
@@ -1712,10 +1729,11 @@ impl Gen {
         if self.cx.behind_mut.contains(&p.id) {
             return self.nested(p);
         }
-        if let PatKind::Bind(name, _, _, None) = &p.kind {
+        // `state @ State::Open { .. }` takes all of it, too.
+        if let (PatKind::Bind(_, _, _, sub), false) = (&p.kind, self.keep_whole) {
             let t = self.cx.full(&self.cx.types[p.id]);
-            if !self.keep_whole && self.needs_drop(&t) {
-                let _ = name;
+            let rest = sub.as_ref().is_some_and(|s| matches!(&s.kind, PatKind::Rest));
+            if !rest && self.needs_drop(&t) {
                 self.holder(holder);
                 self.takes.push(format!("{}.move_out({})", holder, key));
             }
@@ -4535,11 +4553,13 @@ impl Gen {
                 let mut head = match &whole.kind {
                     PatKind::Wild if a.guard.is_none() => "else".to_string(),
                     _ => {
-                        let s = self.pat(&p);
-                        if let (PatKind::Bind(_, _, RefKind::Move, None), ExprKind::Path(_), false) = (&whole.kind, &subject.kind, keep) {
-                            let from = self.expr(subject);
-                            self.takes.push(format!("{} = nil", from));
+                        let mut from = None;
+                        if let (PatKind::Bind(_, _, RefKind::Move, _), false) = (&whole.kind, keep || !self.is_place(subject)) {
+                            // Before the pattern brings in a variable of the same name.
+                            from = Some(if let ExprKind::Path(_) = &subject.kind { format!("{} = nil", self.expr(subject)) } else { self.move_out(subject) });
                         }
+                        let s = self.pat(&p);
+                        self.takes.extend(from);
                         format!("in {}", if s.starts_with("[") && s.ends_with("]") && s != "[]" { s } else { strip_parens(&s) })
                     }
                 };
@@ -7230,6 +7250,18 @@ fn has_slice(t: &Ty) -> bool {
         Ty::Con(_, args) => args.iter().any(has_slice),
         _ => false,
     }
+}
+
+fn instruction_in(body: &Block) -> Option<String> {
+    let mut found = None;
+    walk_block(body, &mut |e| {
+        if let ExprKind::Path(p) = &e.kind {
+            if p.canon.len() > 2 && p.canon[0] == "arch" {
+                found = Some(p.canon[p.canon.len() - 1].clone());
+            }
+        }
+    });
+    found
 }
 
 fn has_str(t: &Ty) -> bool {

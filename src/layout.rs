@@ -544,6 +544,9 @@ impl Cx {
             }
             _ => {}
         }
+        if let Some(bytes) = register(&n) {
+            return Ok(Layout { size: bytes, align: bytes.min(if n.starts_with('_') { 64 } else { 16 }), ..Layout::default() });
+        }
         let buffer = record(vec![record(vec![handle.clone(), con("Capacity~"), unit()]), unit()]);
         let cell = |t: &Ty| con1("UnsafeCell", t.clone());
         let std = match n.as_str() {
@@ -644,6 +647,20 @@ impl Cx {
         busy.pop();
         found
     }
+}
+
+// How many bytes a vector register holds, or several: `uint8x16x4_t`, `__m256i`, `v128`.
+fn register(name: &str) -> Option<usize> {
+    if name == "v128" {
+        return Some(16);
+    }
+    if let Some(bits) = name.strip_prefix("__m") {
+        return bits.trim_end_matches(|c: char| c.is_alphabetic()).parse::<usize>().ok().map(|n| n / 8);
+    }
+    let core = name.strip_suffix("_t")?;
+    let core = core.trim_start_matches(|c: char| c.is_ascii_lowercase());
+    let sizes: Vec<usize> = core.split('x').map(|n| n.parse().unwrap_or(0)).collect();
+    if sizes.len() < 2 || sizes.contains(&0) { None } else { Some(sizes.iter().product::<usize>() / 8) }
 }
 
 impl Cx {

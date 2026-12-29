@@ -1,0 +1,23 @@
+made
+leaf Cat([])
+leaf Empty
+leaf Rep(Empty)
+leaf Empty
+leaf Cat([])
+leaf Lit('b')
+leaf Lit('a')
+dropped 6
+leaf Cat([])
+assigned
+leaf Rep(Empty)
+leaf Empty
+Lit('z')
+leaf Cat([])
+leaf Lit('q')
+dropped 2
+leaf Empty
+G l
+G "s"
+end
+G 5
+leaf Lit('z')

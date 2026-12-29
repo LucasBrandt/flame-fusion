@@ -5256,8 +5256,10 @@ module Rust
       when Reverse then drop(x.move_out(0))
       when Value
         begin
-          x.drop!  if x.respond_to?(:drop!)
+          x.drop! if x.respond_to?(:drop!)
+          x.drop_in!(me = Cell.temp(x)) if x.respond_to?(:drop_in!)
         ensure
+          x = me.v if me
           x.drop_fields if x.respond_to?(:drop_fields)
         end
       # What is left of an array that something was moved out of goes back to front.

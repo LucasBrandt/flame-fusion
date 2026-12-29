@@ -338,6 +338,8 @@ impl Gen {
             ("UpperExp", _) => "fmt_E".to_string(),
             ("Pointer", _) => "fmt_p".to_string(),
             ("Clone", "clone") => "deep_dup".to_string(),
+            // An enum's `&mut self` is the cell it lives in, and it may put something else there.
+            ("Drop", _) if self.cx.enums.contains_key(owner) => "drop_in!".to_string(),
             ("Drop", _) => "drop!".to_string(),
             ("Hash", _) => "hash_into".to_string(),
             ("Iterator", "next") => "next".to_string(),
@@ -377,7 +379,7 @@ impl Gen {
             return;
         }
         let plain_eq = base == "==" && im.trait_ty.as_ref().map(|t| con_args(t).is_empty()).unwrap_or(false);
-        if ids.len() > 1 && !plain_eq && base != "drop!" {
+        if ids.len() > 1 && !plain_eq && !base.starts_with("drop") {
             let mut used: HashSet<String> = HashSet::new();
             for i in ids.clone() {
                 let s = &self.cx.sigs[i];
@@ -731,8 +733,7 @@ impl Gen {
                 Err(why) => {
                     let sig = &self.cx.sigs[c.sig];
                     eprintln!("cannot compile {}{}{}: {}", sig.owner, if sig.owner.is_empty() { "" } else { "::" }, sig.name, why);
-                    let prefix = if sig.self_kind == SelfKind::Static && !sig.owner.is_empty() { "self." } else { "" };
-                    format!("def {}\u{1}{}\u{2}(*, &)\n  raise Rust::NotCompiled, {}\nend", prefix, id, quoted(&why))
+                    self.refusing(&c, id, "Rust::NotCompiled", &why)
                 }
             };
         }

@@ -13,9 +13,6 @@ rand/card_dealer
 rand/custom_rng
 rand/loot_table
 rand/monte_carlo
-regex/bytes_scan
-regex/route_table
-regex/syntax_check
 ron/ron_errors_and_values
 serde/borrowed_data
 serde/conversions_and_remote

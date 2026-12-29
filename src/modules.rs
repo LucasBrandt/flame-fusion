@@ -51,6 +51,7 @@ pub struct Modules {
     pub crates: Vec<Crate>,
     pub krate: usize, // the one being read
     pub main: usize,  // the program itself
+    pub has_arch: Cell<bool>, // some path leads to `core::arch`
     want_value: Cell<bool>, // the path being resolved is in an expression or a pattern
 }
 
@@ -617,6 +618,7 @@ impl Modules {
             moved.extend(segs[3..].to_vec());
             return self.external(m, &moved, as_mod, seen);
         }
+        self.has_arch.set(self.has_arch.get() || segs[1] == "arch");
         let found = self.find(own, &segs[1..], as_mod, seen);
         if found.is_some() { found } else { Some(Found::Item(segs[1..].to_vec())) }
     }
@@ -686,8 +688,10 @@ impl Modules {
     fn find(&self, m: usize, segs: &[String], as_mod: bool, seen: &mut Vec<(usize, String, bool)>) -> Option<Found> {
         let name = &plain(&segs[0]).to_string();
         let through = segs.len() > 1 || as_mod;
-        let key = (m, name.clone(), through);
-        if seen.contains(&key) {
+        // The same name with something else behind it is no circle: `packed::Searcher` can be a
+        // `use crate::packed::api::Searcher`. One that keeps growing is.
+        let key = (m, segs.join("::"), through);
+        if seen.len() > 50 || seen.contains(&key) {
             return None;
         }
         seen.push(key);
@@ -753,6 +757,11 @@ impl Modules {
                     }
                 }
                 Some(Found::Item(e)) => {
+                    if e[0] == "arch" && self.want_value.get() && segs.len() == 1 && is_instruction(&e, name) {
+                        self.has_arch.set(true);
+                        second = second.or(Some(Found::Item([e, segs.to_vec()].concat())));
+                        continue;
+                    }
                     if e.len() > 1 && e[e.len() - 1] == "consts" && !float_const(false, name).is_empty() {
                         return Some(Found::Item(vec![e[e.len() - 2].clone(), "consts".to_string(), name.clone()]));
                     }
@@ -870,5 +879,16 @@ impl Modules {
             }
             k = self.list[k].parent;
         }
+    }
+}
+
+// Does this look like something `use core::arch::aarch64::*` brings in? There are thousands, and none
+// that Ruby could run.
+fn is_instruction(from: &Vec<String>, name: &str) -> bool {
+    match from[from.len() - 1].as_str() {
+        "x86" | "x86_64" => name.starts_with('_'),
+        "arm" | "aarch64" => name.starts_with("__") || name.starts_with('v') && name.contains('_'),
+        "wasm32" | "wasm64" => name.contains("x2_") || name.contains("x4_") || name.contains("x8_") || name.contains("x16_") || name.starts_with("v128_"),
+        _ => false,
     }
 }
