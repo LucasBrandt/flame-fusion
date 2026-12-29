@@ -1,0 +1,47 @@
+struct
+made
+drop a
+assigned
+1
+b
+drop b
+tuple
+made
+drop a
+assigned
+1
+2
+drop b
+one
+made
+drop a
+assigned
+1
+2
+drop b
+two
+made
+assigned
+1
+drop a
+end
+drop b
+wild
+made
+drop a
+x
+iflet
+made
+drop a
+1
+part
+made 1
+a
+drop a
+end
+onepart
+made
+drop z
+1
+end
+drop a

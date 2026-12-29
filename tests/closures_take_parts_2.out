@@ -1,0 +1,84 @@
+rest
+made 3
+2 c
+drop c
+end
+drop a
+drop b
+nest
+drop q
+4 1
+a
+drop a
+ref
+made q
+a
+a
+drop a
+end
+drop q
+lit
+made
+one
+2
+drop a
+lit2
+drop a
+one
+b
+drop b
+behind
+1 a
+a
+drop a
+own
+made
+D 1
+1
+2
+D 2
+own2
+made
+5
+D 5
+end
+once
+made
+a
+drop a
+1 q
+drop q
+clone
+drop a
+cloned
+a 3
+z
+drop a
+drop z
+copyclone
+1 1
+a
+drop a
+if
+made b
+a
+drop a
+end
+drop b
+two
+a
+1 q
+drop q
+drop a
+none
+made
+drop a
+drop q
+x
+nested
+made
+1
+in
+a
+drop a
+drop q

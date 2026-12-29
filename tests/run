@@ -86,9 +86,10 @@ Dir.mktmpdir do |tmp|
       code = File.read(src)[%r{\A// exit: (\d+)}, 1].to_i
       programs.map do |n, rb|
         out, err, status = Limit.run(ruby, rb, input:)
+        left = status.exitstatus || 128 + status.termsig # an abort is a signal
         err = settle(err)
-        why = status.exitstatus != code ? "exit #{status.exitstatus}\n#{err}" : err == said ? out : difference(err, said)
-        [n, out == want && err == said && status.exitstatus == code, why]
+        why = left != code ? "exit #{left}\n#{err}" : err == said ? out : difference(err, said)
+        [n, out == want && err == said && left == code, why]
       end
     end
   end

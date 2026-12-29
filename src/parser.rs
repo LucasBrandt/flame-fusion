@@ -1053,7 +1053,7 @@ impl Parser {
                 self.eat(",");
             }
             self.note_consts(&name, &generics);
-            self.prog.enums.push(EnumDef { name, generics, variants, derives, repr });
+            self.prog.enums.push(EnumDef { name, generics, variants, derives, repr, open: attrs.has("non_exhaustive") });
         } else if self.eat("impl") {
             self.impl_def(line);
         } else if self.eat("trait") {

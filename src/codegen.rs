@@ -1950,7 +1950,7 @@ impl Gen {
             }
             let kept = items.iter().any(|i| {
                 let t = self.cx.full(&self.cx.types[i.id]);
-                matches!(i.kind, PatKind::Wild) && self.needs_drop(&t)
+                self.any_drop && binds_by_ref(i) || matches!(i.kind, PatKind::Wild) && self.needs_drop(&t)
             });
             if self.all_simple(items) && (kept || self.any_drop && binds_by_ref(pat)) && self.is_place(e) {
                 // Only the parts with a name move; the rest stays where it is, and so does what is a `ref`.
@@ -5640,6 +5640,7 @@ impl Gen {
     // along even without `move`.
     fn moved_in(&self, body: &Expr) -> Vec<String> {
         let mut looked_at: HashSet<usize> = HashSet::new();
+        looked_at.extend(crate::ast::patterns_of(body).iter().filter(|(_, pats)| !pats.iter().any(|p| self.takes_some(p))).map(|(id, _)| *id));
         let mut out = Vec::new();
         walk(body, &mut |e| {
             match &e.kind {
@@ -5647,12 +5648,6 @@ impl Gen {
                     looked_at.insert(x.id);
                 }
                 ExprKind::Method(x, _, _, _) if self.cx.res.get(&e.id).is_none_or(|r| r.chain.len() > 1 || self.cx.sigs[r.callee.sig].self_kind != SelfKind::Value) => {
-                    looked_at.insert(x.id);
-                }
-                ExprKind::Match(x, arms) if !arms.iter().any(|a| self.takes_some(&a.pat)) => {
-                    looked_at.insert(x.id);
-                }
-                ExprKind::Let(p, x) if !self.takes_some(p) => {
                     looked_at.insert(x.id);
                 }
                 // These only look, though nobody wrote a `&`.
@@ -5693,11 +5688,86 @@ impl Gen {
         }
     }
 
+    // What a pattern has a closure take of a place of type `t`: the paths, and if a copy will do. `_` takes
+    // nothing. What needs to know the variant of an enum takes all of it, unless there is only one.
+    fn pattern_parts(&self, p: &Pat, t: &Ty, path: &Vec<String>, out: &mut Vec<(Vec<String>, bool)>) {
+        let first = out.len();
+        let all = (path.clone(), self.cx.is_copy(t));
+        let Ty::Con(name, args) = t else {
+            if !matches!(p.kind, PatKind::Wild) {
+                out.push(all);
+            }
+            return;
+        };
+        let fields = |ids: &[String]| -> Option<(Vec<String>, Vec<Ty>)> {
+            let (generics, fields) = match (self.cx.structs.get(name), self.cx.enums.get(name)) {
+                (Some(s), _) if !s.is_union => (&s.generics, &s.fields),
+                (_, Some(e)) if e.variants.len() == 1 && !e.open && ids.len() > 1 => (&e.generics, &e.variants[0].fields),
+                _ => return None,
+            };
+            Some((fields.iter().map(|f| f.name.clone()).collect(), self.cx.fields_of(generics, args, fields)))
+        };
+        let into = |field: &str| {
+            let field = field.trim_start_matches('_');
+            let mut path = path.clone();
+            path.push(if is_digits(field) { field.to_string() } else { format!(":{}", ident(field)) });
+            path
+        };
+        let in_order = |items: &Vec<Pat>, types: &Vec<Ty>, out: &mut Vec<(Vec<String>, bool)>| {
+            let rest = items.iter().position(|i| matches!(i.kind, PatKind::Rest)).unwrap_or(items.len());
+            for (i, item) in items.iter().enumerate().filter(|(i, _)| *i != rest) {
+                let at = if i < rest { i } else { types.len() - (items.len() - i) };
+                self.pattern_parts(item, &types[at], &into(&at.to_string()), out);
+            }
+        };
+        match &p.kind {
+            PatKind::Wild | PatKind::Rest => return,
+            PatKind::Or(items) => items.iter().for_each(|i| self.pattern_parts(i, t, path, out)),
+            PatKind::Tuple(items) if name == "tuple" => in_order(items, args, out),
+            PatKind::TupleStruct(ids, items) => match fields(ids) {
+                Some((_, types)) => in_order(items, &types, out),
+                None => out.push(all.clone()),
+            },
+            PatKind::Struct(ids, items) => match fields(ids) {
+                Some((names, types)) => {
+                    for item in items {
+                        match names.iter().position(|n| n.trim_start_matches('_') == item.name.trim_start_matches('_')) {
+                            Some(at) => self.pattern_parts(&item.pat, &types[at], &into(&item.name), out),
+                            None => out.push(all.clone()),
+                        }
+                    }
+                }
+                None => out.push(all.clone()),
+            },
+            _ => out.push(all.clone()),
+        }
+        if self.cx.has_impl(t, "Drop") && out[first..].iter().any(|(_, copy)| !copy) {
+            out.truncate(first);
+            out.push(all);
+        }
+    }
+
+    // The same for `x` in `match x { .. }`, if that is a variable or a field of one.
+    fn parts_matched(&self, x: &Expr, pats: &Vec<Pat>) -> Vec<(Vec<String>, bool)> {
+        let t = self.cx.exact(&self.cx.types[x.id]);
+        let mut out = Vec::new();
+        pats.iter().for_each(|p| self.pattern_parts(p, &t, &Vec::new(), &mut out));
+        out
+    }
+
     // The outer variables a closure uses as a whole, not just for a field it can copy out.
     fn taken_whole(&self, body: &Expr) -> Vec<String> {
         let mut parts: HashSet<usize> = HashSet::new();
         let mut out = Vec::new();
+        let pats = crate::ast::patterns_of(body);
         walk(body, &mut |e| match &e.kind {
+            ExprKind::Path(_) | ExprKind::Field(_, _) if pats.get(&e.id).is_some_and(|p| self.parts_matched(e, p).iter().all(|(path, copy)| *copy && !(path.is_empty() && matches!(e.kind, ExprKind::Path(_))))) => {
+                let mut x = e;
+                while let ExprKind::Field(inner, _) = &x.kind {
+                    x = inner;
+                }
+                parts.insert(x.id);
+            }
             ExprKind::Field(_, _) if self.cx.is_copy(&self.own_ty(e)) => {
                 let mut x = e;
                 while let ExprKind::Field(inner, _) = &x.kind {
@@ -5718,7 +5788,19 @@ impl Gen {
         let mut inside: HashSet<usize> = HashSet::new();
         let mut out: HashMap<String, Vec<(String, bool)>> = HashMap::new();
         let mut whole: HashSet<String> = HashSet::new();
+        let pats = crate::ast::patterns_of(body);
         walk(body, &mut |e| match &e.kind {
+            ExprKind::Path(p) if !inside.contains(&e.id) && pats.contains_key(&e.id) => {
+                if let Some(n) = named(&p.segs[0]) {
+                    let parts = self.parts_matched(e, &pats[&e.id]);
+                    if parts.iter().any(|(path, _)| path.is_empty()) {
+                        whole.insert(n);
+                    } else {
+                        let to = out.entry(n).or_insert_with(Vec::new);
+                        to.extend(parts.into_iter().map(|(path, copy)| (path_text(path), copy)));
+                    }
+                }
+            }
             ExprKind::Field(_, _) if !inside.contains(&e.id) => {
                 let copy = self.cx.is_copy(&self.own_ty(e));
                 let mut path = Vec::new();
@@ -5737,12 +5819,12 @@ impl Gen {
                 if let ExprKind::Path(p) = &x.kind {
                     if let Some(n) = named(&p.segs[0]) {
                         path.reverse();
-                        match path.len() {
-                            0 => {
-                                whole.insert(n);
-                            }
-                            1 => out.entry(n).or_insert_with(Vec::new).push((path.remove(0), copy)),
-                            _ => out.entry(n).or_insert_with(Vec::new).push((format!("[{}]", path.join(", ")), copy)),
+                        if path.is_empty() {
+                            whole.insert(n);
+                        } else {
+                            let parts = pats.get(&e.id).map(|p| self.parts_matched(e, p)).unwrap_or(vec![(Vec::new(), copy)]);
+                            let to = out.entry(n).or_insert_with(Vec::new);
+                            to.extend(parts.into_iter().map(|(more, copy)| (path_text([path.clone(), more].concat()), copy)));
                         }
                     }
                 }
@@ -5871,7 +5953,7 @@ impl Gen {
         if self.placed.contains("closures") {
             // Somebody clones closures. This one can say what a clone would start out with.
             let now: Vec<String> = names.iter().map(|n| self.caught.get(n).unwrap_or(n).clone()).collect();
-            let all_copy = names.iter().all(|n| self.caught_types.get(n).map(|t| self.cx.is_copy(t)).unwrap_or(false) || self.captured.get(n).map(|f| f.starts_with("copy:")).unwrap_or(false));
+            let all_copy = names.iter().all(|n| self.caught_types.get(n).map(|t| self.cx.is_copy(t)).unwrap_or(false) || self.captured.get(n).map(|f| f.is_empty() || f.starts_with("copy:")).unwrap_or(false));
             let maker = if all_copy { "copy_closure" } else { "closure" };
             return format!("Rust.{}({}) {{ |{}| [{}, -> {{ [{}] }}] }}", maker, args.join(", "), names.join(", "), body, now.join(", "));
         }
@@ -8827,4 +8909,9 @@ fn layers(t: &Ty) -> usize {
         Ty::Ref(x) | Ty::RefMut(x) => 1 + layers(x),
         _ => 0,
     }
+}
+
+// A path to a field, as `part` wants it.
+fn path_text(mut path: Vec<String>) -> String {
+    if path.len() == 1 { path.remove(0) } else { format!("[{}]", path.join(", ")) }
 }

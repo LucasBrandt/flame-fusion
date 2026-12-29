@@ -249,6 +249,7 @@ pub struct EnumDef {
     pub variants: Vec<Variant>,
     pub derives: Vec<String>,
     pub repr: Vec<String>,
+    pub open: bool, // #[non_exhaustive]: there may be more variants than anyone sees
 }
 
 #[derive(Clone, Debug)]
@@ -519,6 +520,40 @@ pub fn walk(e: &Expr, f: &mut dyn FnMut(&Expr)) {
         }
         _ => {}
     }
+}
+
+// The patterns that places are taken apart with: by the id of `x.y` in `match x.y { .. }` or `let .. = x.y`.
+pub fn patterns_of(body: &Expr) -> HashMap<usize, Vec<Pat>> {
+    fn note(x: &Expr, pats: Vec<&Pat>, out: &mut HashMap<usize, Vec<Pat>>) {
+        let mut at = x;
+        while let ExprKind::Field(inner, _) = &at.kind {
+            at = inner;
+        }
+        if matches!(at.kind, ExprKind::Path(_)) {
+            out.insert(x.id, pats.into_iter().cloned().collect());
+        }
+    }
+    fn lets(b: &Block, out: &mut HashMap<usize, Vec<Pat>>) {
+        for s in &b.stmts {
+            if let Stmt::Let(p, _, init, els) = s {
+                if let Some(x) = init {
+                    note(x, vec![p], out);
+                }
+                if let Some(b) = els {
+                    lets(b, out);
+                }
+            }
+        }
+    }
+    let mut out = HashMap::new();
+    walk(body, &mut |e| match &e.kind {
+        ExprKind::Match(x, arms) => note(x, arms.iter().map(|a| &a.pat).collect(), &mut out),
+        ExprKind::Let(p, x) => note(x, vec![p], &mut out),
+        ExprKind::If(_, b, _) | ExprKind::Block(b) | ExprKind::Async(b, _) | ExprKind::Labeled(_, b) | ExprKind::Loop(_, b) => lets(b, &mut out),
+        ExprKind::While(_, _, b) | ExprKind::For(_, _, _, b) => lets(b, &mut out),
+        _ => {}
+    });
+    out
 }
 
 pub fn walk_block(b: &Block, f: &mut dyn FnMut(&Expr)) {
