@@ -6153,6 +6153,9 @@ impl Gen {
             }
         }
         let recv_ty = &con_name(&callee.self_ty);
+        if sig.owner == "str" && ["from_utf8", "from_utf8_unchecked"].contains(&sig.name.as_str()) && !sig.user && self.placed.contains("str") {
+            return sig.rb.replace("from_utf8($1)", &format!("text_in({})", strip_parens(&args[0])));
+        }
         if self.cx.low && !sig.user && ["as_ptr", "as_ptr_range", "substr_range", "subslice_range", "element_offset"].contains(&sig.name.as_str()) {
             if sig.owner == "str" {
                 self.wants_placed.insert("str".to_string());

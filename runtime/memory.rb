@@ -1520,6 +1520,15 @@ module Rust
     # `&s[a..b]`, which knows where in s it starts.
     def piece(s, range) = place_text(s, s.byte_slice(range), range.begin || 0)
 
+    # `str::from_utf8(&bytes[a..b])`, which lies where these bytes do.
+    def text_in(bytes)
+      from_utf8(bytes).map do |s|
+        from = Ptr.items(bytes, T::U8)
+        Mem.string(s).home = [from.mem, from.at] if from.mem
+        s
+      end
+    end
+
     def place_text(whole, text, at)
       return text if text.equal?(whole)
       text = text.dup if text.frozen?
