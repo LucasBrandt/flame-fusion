@@ -309,6 +309,11 @@ impl CStr {
         CString { inner: self.all.to_vec() }
     }
 
+    pub fn clone_into(&self, to: &mut CString) {
+        to.inner.clear();
+        to.inner.extend_from_slice(self.all);
+    }
+
     pub fn into_c_string(self) -> CString {
         CString { inner: self.all.to_vec() }
     }
@@ -451,6 +456,18 @@ impl Default for CString {
 impl From<&CStr> for CString {
     fn from(s: &CStr) -> CString {
         s.to_owned()
+    }
+}
+
+#[cfg(low)]
+impl std::ops::Index<std::ops::RangeFrom<usize>> for CStr {
+    type Output = CStr;
+    #[track_caller]
+    fn index(&self, r: std::ops::RangeFrom<usize>) -> &CStr {
+        if r.start >= self.all.len() {
+            panic!("index out of bounds: the len is {} but the index is {}", self.all.len(), r.start);
+        }
+        &CStr { all: &self.all[r.start..] }
     }
 }
 

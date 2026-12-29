@@ -315,13 +315,16 @@ fn zero_text<T>() -> Result<T, ParseIntError>;
 #[rb("Err[Rust::TryFromIntError[Rust::IntErrorKind::Zero]]")]
 fn zero_int<T>() -> Result<T, TryFromIntError>;
 
+#[rb("($1 == 0 || $1 == :\"\\0\")")]
+fn is_nought<T>(n: &T) -> bool;
+
 impl<T> NonZero<T> {
     pub const MIN: Self = if T::MIN == 0 { NonZero(1) } else { NonZero(T::MIN) };
     pub const MAX: Self = NonZero(T::MAX);
     pub const BITS: u32 = T::BITS;
 
     pub const fn new(n: T) -> Option<Self> {
-        if n == 0 { None } else { Some(NonZero(n)) }
+        if is_nought(&n) { None } else { Some(NonZero(n)) }
     }
     pub const unsafe fn new_unchecked(n: T) -> Self {
         NonZero(n)
