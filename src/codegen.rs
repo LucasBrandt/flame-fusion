@@ -1302,7 +1302,7 @@ impl Gen {
                 "Weak" => "Rust::Weak.new(nil)".to_string(),
                 "OnceLock" | "Condvar" => format!("Rust::{}.new", n),
                 "Rc" => format!("Rust::Rc.new({})", self.default_of(&args[0])),
-                "RefCell" | "Cell" | "Mutex" | "RwLock" => format!("Rust::{}.new({})", n, self.default_of(&args[0])),
+                "RefCell" | "Cell" | "UnsafeCell" | "Mutex" | "RwLock" => format!("Rust::{}.new({})", n, self.default_of(&args[0])),
                 "Array" => {
                     let count = &con_name(&args[1])[1..];
                     format!("Array.new({}) {}", count, braces("", &self.default_of(&args[0])))
@@ -1317,6 +1317,9 @@ impl Gen {
                 _ => {
                     if is_int(n) {
                         return "0".to_string();
+                    }
+                    if n == "AtomicPtr" && self.cx.low {
+                        return format!("Rust::Atomic.new(Rust::Ptr.null({}), :ptr)", self.type_ref(&args[0]));
                     }
                     if n == "AtomicPtr" {
                         return "Rust::Atomic.new(nil, :ptr)".to_string();
@@ -3785,7 +3788,7 @@ impl Gen {
             "char" if have == "u8" => format!("Rust.char({})", s),
             "Option" if have != "Option" => format!("Some[{}]", s),
             "Cow" if have != "Cow" => format!("Rust::Cow::{}[{}]", if show(from).starts_with('&') { "Borrowed" } else { "Owned" }, s),
-            "Cell" | "RefCell" | "UnsafeCell" if have != name => format!("Rust::{}.new({})", if name == "RefCell" { "RefCell" } else { "Cell" }, s),
+            "Cell" | "RefCell" | "UnsafeCell" if have != name => format!("Rust::{}.new({})", name, s),
             "Rc" if have != "Rc" => format!("Rust::Rc.new({})", s),
             "Vec" if have == "str" || have == "String" => format!("{}.bytes", atom(&s)),
             "Array" if have == "tuple" => format!("{}.to_a", atom(&s)),

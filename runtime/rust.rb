@@ -765,8 +765,8 @@ module Rust
       Guard.new(self) { @state = 0 }
     end
 
-    def try_borrow = @state < 0 ? Err[StdError.new("BorrowError", "already mutably borrowed", "BorrowError")] : Ok[borrow!]
-    def try_borrow_mut = @state != 0 ? Err[StdError.new("BorrowMutError", "already borrowed", "BorrowMutError")] : Ok[borrow_mut!]
+    def try_borrow = @state < 0 ? Err[StdError.new("BorrowError", "RefCell already mutably borrowed", "BorrowError")] : Ok[borrow!]
+    def try_borrow_mut = @state != 0 ? Err[StdError.new("BorrowMutError", "RefCell already borrowed", "BorrowMutError")] : Ok[borrow_mut!]
     def fmt_debug(f) = @state < 0 ? f.debug_struct("RefCell").field("value", Rust::Arguments["<borrowed>"]).finish : super
   end
 
@@ -813,6 +813,10 @@ module Rust
   end
 
   # `Cell::from_mut(&mut x)`: a Cell whose contents live elsewhere.
+  class UnsafeCell < Cell
+    def fmt_debug(f) = f.debug_struct("UnsafeCell").finish_non_exhaustive
+  end
+
   class CellView < Cell
     def initialize(place) = @place = place
     def v = Rust.deref(@place)
@@ -1509,7 +1513,7 @@ module Rust
     end
 
     def simple? = instance_of?(ArrayIter) || instance_of?(CharsIter)
-    def rest_array = @a[@i, @j - @i]
+    def rest_array = @a.is_a?(::Array) ? @a[@i, @j - @i] : @a.to_a[@i, @j - @i]
     def into_slice = (@list || @a).slice_mut(@i...@j)
     # `array` is a copy of this list, which into_slice has to go back to.
     def over(list) = (@list = list; self)
@@ -2354,7 +2358,8 @@ module Rust
       extra = @a.left - @b.left
       extra.times { @a.toss(@a.pull_back) }
       (-extra).times { @b.toss(@b.pull_back) }
-      DONE.equal?(x = @a.pull_back) ? x : Tuple[x, @b.pull_back]
+      x, y = @a.pull_back, @b.pull_back
+      DONE.equal?(x) ? x : Tuple[x, y]
     end
 
     def hint
@@ -3253,7 +3258,7 @@ module Rust
     def disjoint?(o) = to_a.none? { |x| o.include?(x) }
     def like(items) = HashTableSet.new(hasher, @m.hash_fn).merge(items)
     def |(o) = like(union(o))
-    def &(o) = like(intersection(o))
+    def &(o) = like(intersection_iter(o).to_a)
     def -(o) = like(difference(o))
     def ^(o) = like(symmetric_difference(o))
     def ==(o) = size == o.size && subset?(o)
@@ -3822,7 +3827,9 @@ module Rust
 
     # An item on its own line, or after the separator.
     def item(first, later)
-      return @f.put(@any ? later : first).then { yield @f } unless pretty?
+      before = @any ? later : first
+      @f.put(before) unless before.empty? || pretty?
+      return yield(@f) unless pretty?
       @f.put(first.rstrip + "\n") unless @any
       inner = @f.indented
       yield inner
@@ -6823,6 +6830,8 @@ end
 
 class Set
   include Rust::SetIters
+  # Of two equal items, the one in the smaller set; Ruby takes the other if they have the same size.
+  def &(o) = intersection_iter(o).to_a.to_set
   def deep_dup = map(&:deep_dup).to_set
   def iter = Rust::Iter.of(to_a)
   def into_iter = Rust::Iter.of(map(&:thaw)) # as in Hash

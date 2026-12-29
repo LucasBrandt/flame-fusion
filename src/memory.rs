@@ -189,8 +189,7 @@ impl Gen {
             "Vec" if is_slice(t) => return format!("slice(\"{}\", {})", shown, self.type_ref(&args[0])),
             "Array" => return format!("array(\"{}\", {}, {})", shown, self.type_ref(&args[0]), &con_name(&args[1])[1..]),
             "Cell" | "UnsafeCell" | "ManuallyDrop" => {
-                let class = if n == "ManuallyDrop" { "ManuallyDrop" } else { "Cell" };
-                return format!("wrap(\"{}\", {}, Rust::{})", shown, self.type_ref(&args[0]), class);
+                return format!("wrap(\"{}\", {}, Rust::{})", shown, self.type_ref(&args[0]), n);
             }
             "MaybeUninit" => return format!("raw(\"{}\", {}, {}, Rust::MaybeUninit)", shown, size, align),
             "PhantomData" => return format!("struct(\"{}\", 0, 1, Rust::PhantomData)", shown),

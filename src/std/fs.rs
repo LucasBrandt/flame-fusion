@@ -253,7 +253,7 @@ impl fmt::Debug for TryLockError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             TryLockError::Error(e) => write!(f, "{:?}", e),
-            TryLockError::WouldBlock => f.write_str("WouldBlock"),
+            TryLockError::WouldBlock => fmt::Debug::fmt("WouldBlock", f), // quotes and all
         }
     }
 }

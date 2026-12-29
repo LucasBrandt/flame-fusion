@@ -240,8 +240,14 @@ pub struct JoinPathsError {
     inner: JoinPathsErrorInner,
 }
 
-#[derive(Debug)]
 struct JoinPathsErrorInner;
+
+// In the real one it is a type of the same name.
+impl fmt::Debug for JoinPathsErrorInner {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("JoinPathsError")
+    }
+}
 
 impl fmt::Display for JoinPathsError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

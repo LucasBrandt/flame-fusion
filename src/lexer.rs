@@ -210,7 +210,7 @@ impl Lexer<'_> {
                 t.col = col;
                 if t.kind != T::Ident && t.kind != T::Punct {
                     let number = t.kind == T::Int || t.kind == T::Float;
-                    let odd = number && (self.pos - from != t.text.len() + t.suffix.len() || self.src[from..self.pos].contains('E'));
+                    let odd = number && (self.pos - from != t.text.len() + t.suffix.len() || self.bytes[from] == b'b' || self.src[from..self.pos].contains('E'));
                     if odd || t.kind == T::Str || t.kind == T::Char {
                         t.raw = self.src[from..self.pos].to_string();
                     }

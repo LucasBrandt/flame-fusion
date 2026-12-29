@@ -1472,13 +1472,13 @@ impl<T, const N: usize> Cell<Array<T, N>> {
 }
 
 impl<T> UnsafeCell<T> {
-    #[rb("Rust::Cell.new($1)")] fn from(x: T) -> UnsafeCell<T>;
+    #[rb("Rust::UnsafeCell.new($1)")] fn from(x: T) -> UnsafeCell<T>;
     #[rb("Rust::CellView.new($1)")] fn from_mut<'a>(x: &'a mut T) -> &'a mut UnsafeCell<T>;
     #[rb("$0.swap($1)")] fn replace(&self, x: T) -> T;
     #[low("Rust::Ptr.of($1.v, $L0)")] #[rb("$1.get_mut$M")] fn raw_get(p: *mut UnsafeCell<T>) -> *mut T;
     #[rb("$0.v")] fn as_ref_unchecked(&self) -> &T;
     #[rb("$0.get_mut$M")] fn as_mut_unchecked(&self) -> &mut T;
-    #[rb("Rust::Cell.new($1)")] fn new(x: T) -> UnsafeCell<T>;
+    #[rb("Rust::UnsafeCell.new($1)")] fn new(x: T) -> UnsafeCell<T>;
     #[low("Rust::Ptr.of($0, $L0)")] #[rb("$0.get_mut$M")] fn get(&self) -> *mut T;
     fn get_mut(&mut self) -> &mut T;
     #[rb("$0.v")] fn into_inner(self) -> T;

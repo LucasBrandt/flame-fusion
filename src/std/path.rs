@@ -364,7 +364,15 @@ impl Path {
     }
 
     pub fn with_extension<S: AsRef<OsStr>>(&self, extension: S) -> PathBuf {
-        let mut buf = self.to_path_buf();
+        // `..a` without its extension is `..`, which has no name to put a new one on.
+        let extension = extension.as_ref();
+        let mut buf = match self.extension() {
+            None => self.to_path_buf(),
+            Some(old) => {
+                let bytes = self.as_os_str().as_encoded_bytes();
+                PathBuf::from(unsafe { OsStr::from_encoded_bytes_unchecked(&bytes[..bytes.len() - old.len()]) }.to_os_string())
+            }
+        };
         buf.set_extension(extension);
         buf
     }
