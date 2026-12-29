@@ -5640,9 +5640,11 @@ module Rust
         drop(x)
         raise
       end
-      list.public_send(set, i, x)
-      drop(old)
-      nil
+      begin
+        drop(old)
+      ensure
+        list.public_send(set, i, x) # which may change `old` itself
+      end
     end
 
     def reset(cell, x, parts = true)

@@ -365,6 +365,17 @@ module Rust
     def is_ok_and(&) = (drop_err; @x.is_ok_and(&))
     def is_err_and(&) = (drop_ok; @x.is_err_and(&))
     def iter = (drop_err; @x.iter)
+    def unwrap = ok? ? @x.unwrap : lost { @x.unwrap }
+    def expect(text) = ok? ? @x.unwrap : lost { @x.expect(text) }
+    def unwrap_err = ok? ? lost { @x.unwrap_err } : @x.unwrap_err
+    def expect_err(text) = ok? ? lost { @x.expect_err(text) } : @x.unwrap_err
+
+    def lost
+      yield
+    rescue *PANICS
+      ok? ? drop_ok : drop_err
+      raise
+    end
   end
 
   module Cellular

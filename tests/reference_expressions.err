@@ -1,0 +1,55 @@
+
+thread 'main' panicked at tests/reference_expressions.rs:4:168:
+boom
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/reference_expressions.rs:4:168:
+boom
+
+thread 'main' panicked at tests/reference_expressions.rs:4:168:
+boom
+
+thread 'main' panicked at tests/reference_expressions.rs:4:168:
+boom
+
+thread 'main' panicked at tests/reference_expressions.rs:4:168:
+boom
+
+thread 'main' panicked at tests/reference_expressions.rs:4:168:
+boom
+
+thread 'main' panicked at tests/reference_expressions.rs:4:168:
+boom
+
+thread 'main' panicked at tests/reference_expressions.rs:4:168:
+boom
+
+thread 'main' panicked at tests/reference_expressions.rs:12:154:
+index out of bounds: the len is 2 but the index is 7
+
+thread 'main' panicked at tests/reference_expressions.rs:4:168:
+boom
+
+thread 'main' panicked at tests/reference_expressions.rs:4:168:
+boom
+
+thread 'main' panicked at tests/reference_expressions.rs:13:433:
+attempt to add with overflow
+
+thread 'main' panicked at tests/reference_expressions.rs:13:497:
+attempt to divide by zero
+
+thread 'main' panicked at tests/reference_expressions.rs:4:168:
+boom
+
+thread 'main' panicked at tests/reference_expressions.rs:14:240:
+index out of bounds: the len is 2 but the index is 9
+
+thread 'main' panicked at tests/reference_expressions.rs:14:427:
+index out of bounds: the len is 2 but the index is 9
+
+thread 'main' panicked at tests/reference_expressions.rs:4:168:
+boom
+
+thread 'main' panicked at tests/reference_expressions.rs:4:168:
+boom

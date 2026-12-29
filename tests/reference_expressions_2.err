@@ -1,0 +1,24 @@
+
+thread 'main' panicked at tests/reference_expressions_2.rs:4:168:
+boom
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/reference_expressions_2.rs:4:168:
+boom
+
+thread 'main' panicked at tests/reference_expressions_2.rs:4:168:
+boom
+
+thread 'main' panicked at tests/reference_expressions_2.rs:4:168:
+boom
+
+thread 'main' panicked at tests/reference_expressions_2.rs:11:575:
+called `Result::unwrap()` on an `Err` value: L(0)
+
+thread 'main' panicked at tests/reference_expressions_2.rs:4:168:
+boom
+
+thread 'main' panicked at tests/reference_expressions_2.rs:11:1452:
+assertion `left == right` failed: 3
+  left: L(1)
+ right: L(2)

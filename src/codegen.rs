@@ -119,6 +119,7 @@ pub struct Gen {
     pub leaps: bool, // the program skips items without looking at them
     filling: Option<Callee>, // whose template `fill` is working on
     pub crate_name: String,
+    operands: HashSet<String>, // variables for arguments that wait until the others are there, too
     lends: bool, // the closure at hand is an async one, whose future uses what it captured
     eats: bool, // the closure just written uses up something it captured, so it can only be called once
     single_use: HashSet<String>, // variables with such a closure in them
@@ -1134,6 +1135,7 @@ impl Gen {
         self.takes = Vec::new();
         self.fn_count += 1;
         self.temps = Vec::new();
+        self.operands.clear();
         self.loops = Vec::new();
         self.self_name = "self".to_string();
         self.temp_count = 0;
@@ -1977,16 +1979,22 @@ impl Gen {
                 ExprKind::Block(b) => self.block_body(b),
                 _ => self.val(e),
             });
+            // Temporaries in a tail expression used to outlive the block's own variables. (Not operands that wait for
+            // the others: these are gone first if one of those panics.)
+            let (waiting, late): (Vec<String>, Vec<String>) = if old {
+                self.scopes[depth].drops.split_off(owned).into_iter().partition(|d| self.operands.contains(d))
+            } else {
+                Default::default()
+            };
             if open && old {
-                let late = self.scopes[depth].drops.split_off(owned);
                 self.scopes[depth - 1].drops.extend(late);
+                self.scopes[depth].drops.extend(waiting);
             } else if old {
                 self.temps.truncate(mark);
-                // Temporaries in a tail expression used to outlive the block's own variables.
-                let late = self.scopes[depth].drops.split_off(owned);
                 for (i, t) in late.into_iter().enumerate() {
                     self.scopes[depth].drops.insert(i, t);
                 }
+                self.scopes[depth].drops.extend(waiting);
             } else {
                 self.temps.truncate(mark);
             }
@@ -3416,6 +3424,7 @@ impl Gen {
                 let tmp = self.temp();
                 self.on_exit(&tmp, &t);
                 texts[i] = format!("({} = {})", tmp, texts[i]);
+                self.operands.insert(tmp.clone());
                 held.push(tmp);
             }
         }
@@ -4961,6 +4970,14 @@ impl Gen {
         if ahead.is_empty() { format!("{{ \"{}\" }}", s) } else { format!("{{ {}; \"{}\" }}", ahead.join("; "), s) }
     }
 
+    // A call with a message as its block. What is made for that lives on outside of it.
+    fn with_message(&mut self, e: &Expr, call: &dyn Fn(String) -> String) -> String {
+        let mark = self.temps.len();
+        let text = call(self.message(e));
+        let made = &self.temps[mark..];
+        if made.is_empty() { text } else { format!("({} = nil; {})", made.join(" = "), text) }
+    }
+
     fn macro_text(&mut self, e: &Expr, name: &str, args: &Vec<Expr>) -> String {
         match name {
             "matches" => {
@@ -5069,7 +5086,7 @@ impl Gen {
             "assert" | "debug_assert" => {
                 let c = self.rv(&args[0]);
                 if args.len() == 2 {
-                    return format!("Rust.assert({}) {}", c, self.message(&args[1]));
+                    return self.with_message(&args[1], &|m| format!("Rust.assert({}) {}", c, m));
                 }
                 format!("Rust.assert({})", c)
             }
@@ -5093,7 +5110,7 @@ impl Gen {
                     },
                 };
                 if args.len() > 2 {
-                    return format!("Rust.{}({}, {}) {}", f, a, b, self.message(&args[2]));
+                    return self.with_message(&args[2], &|m| format!("Rust.{}({}, {}) {}", f, a, b, m));
                 }
                 format!("Rust.{}({}, {})", f, a, b)
             }
@@ -5489,11 +5506,21 @@ impl Gen {
                 let values: Vec<&Expr> = fields.iter().map(|f| &f.value).collect();
                 let mark = self.drop_mark();
                 let texts: Vec<String> = values.iter().map(|x| self.kept_val(x)).collect();
-                for (f, v) in fields.iter().zip(self.guarded(&values, texts, mark)) {
-                    parts.push(if c.shape == Shape::Named || base.is_some() { format!("{}: {}", ident(&f.name), v) } else { v });
-                }
                 // The base comes last, if anybody can tell.
                 let busy = base.as_ref().is_some_and(|b| !self.is_place(b) && self.disturbs(b)) && values.iter().any(|v| self.reads(v)) || base.as_ref().is_some_and(|b| !self.is_place(b)) && values.iter().any(|v| self.is_loud_body(v) || self.disturbs(v));
+                let (mut values, mut texts) = (values, texts);
+                let last = base.as_ref().filter(|_| busy && self.needs_drop(&t));
+                if let Some(b) = last {
+                    values.push(b);
+                    texts.push(self.hold(b));
+                }
+                let texts = self.guarded(&values, texts, mark);
+                for (f, v) in fields.iter().zip(&texts) {
+                    parts.push(if c.shape == Shape::Named || base.is_some() { format!("{}: {}", ident(&f.name), v) } else { v.clone() });
+                }
+                if last.is_some() {
+                    return format!("Rust.with_moved_last({{ {} }}, {})", parts.join(", "), texts[texts.len() - 1]);
+                }
                 if let Some(b) = base {
                     if c.shape == Shape::Named && !self.needs_drop(&t) && self.is_derived_default(b, &t) {
                         // `..T::default()`: the other fields can go right in.
@@ -8408,6 +8435,9 @@ impl Gen {
             "OccupiedEntry" => name == "remove",
             "ControlFlow" => ["break_value", "continue_value"].contains(&name),
             "Option" => given || ["filter", "insert", "get_or_insert"].contains(&name),
+            // What is not wanted goes with the panic.
+            "Result" if ["unwrap", "expect"].contains(&name) => payload(recv_ty).get(1).is_some_and(|e| self.needs_drop(e)),
+            "Result" if ["unwrap_err", "expect_err"].contains(&name) => payload(recv_ty).first().is_some_and(|x| self.needs_drop(x)),
             "Result" => given || ["ok", "err", "is_ok_and", "is_err_and", "unwrap_or_default", "into_iter"].contains(&name),
             _ => false,
         };
