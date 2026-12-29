@@ -752,7 +752,7 @@ class Plan
   def lines(target, test: false)
     @picks, @features = graph(test || target.kind == :example)
     says = profile(test)
-    fresh(says["debug-assertions"], aborts: !test && says["panic"] == "abort") do
+    fresh(says["debug-assertions"], aborts: !test && says["panic"] == "abort", says:) do
       deps = links(root, test || target.kind == :example ? [:normal, :dev] : [:normal])
       # A binary or an integration test also sees its own package's library.
       deps[root.lib.name] = add_lib(root) if target.kind != :lib && root.lib
@@ -785,15 +785,15 @@ class Plan
   end
 
   # Runs the block with an empty plan and returns the lines it wrote.
-  def fresh(debug, aborts: false)
-    saved = [@out, @index]
+  def fresh(debug, aborts: false, says: {})
+    saved = [@out, @index, @says]
+    @says = { "debug-assertions" => debug }.merge(says)
     @out, @index = Cfg.host.map { |c| "cfg #{aborts && c == "panic=\"unwind\"" ? "panic=\"abort\"" : c}" }, {}
-    @out << "cfg debug_assertions" if debug
     @out << "root #{home}"
     yield
     @out
   ensure
-    @out, @index = saved
+    @out, @index, @says = saved
   end
 
   def links(p, kinds)
@@ -857,6 +857,13 @@ class Plan
     Dir.glob("**/*", base: dir).sort.reject { |f| f.start_with?("target/") }.map { |f| File.join(dir, f) }.select { |f| File.file?(f) }
   end
 
+  # Is it part of the workspace? All packages below it are that `root` depends on, short of the excluded.
+  def member?(p)
+    return true if p == root
+    return false if p.from_registry || !root.workspace || !p.dir.start_with?("#{home}/")
+    (root.workspace.dig("workspace", "exclude") || []).none? { |e| "#{p.dir}/".start_with?("#{File.expand_path(e, home)}/") }
+  end
+
   # Writes down one crate, and returns its number.
   def add(p, target, deps, test: false)
     built = script_output(p)
@@ -865,6 +872,11 @@ class Plan
     @out << "crate #{name} #{target.edition} #{target.path}"
     @out << "proc-macro" if target.proc_macro
     @out << "test" if test
+    # `[profile.dev.package.foo]`, or "*" for all that are not of the workspace.
+    own = @says["package"] || {}
+    says = @says.merge(own[p.name] || (own["*"] unless member?(p)) || {})
+    @out << "cfg debug_assertions" if says["debug-assertions"]
+    @out << "overflow-checks #{says["overflow-checks"] ? "on" : "off"}" if says["overflow-checks"] != @says["overflow-checks"]
     # Libraries leave out their assembly and vector code for miri, which like Ruby can run neither.
     @out << "cfg miri" if p.from_registry
     @out << "blocked #{built[:blocked].gsub("\n", "\\n")}" if built[:blocked]

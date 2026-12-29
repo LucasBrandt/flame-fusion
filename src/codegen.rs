@@ -48,7 +48,8 @@ struct LoopCtx {
 #[derive(Default)]
 pub struct Gen {
     pub cx: Cx,
-    pub unchecked: bool,
+    pub release: bool, // compiled with --unchecked
+    pub unchecked: bool, // what that comes to in the crate at hand
     pub known: Known, // see src/bounds.rs
     pub lent: HashSet<usize>, // arguments that need no copy, see src/copies.rs
     pub keepers: HashMap<usize, bool>,
@@ -1171,6 +1172,8 @@ impl Gen {
         self.unique = f.has_closure || f.is_async;
         self.tracked = self.is_tracked(c.sig);
         self.def_at = (f.line, f.col);
+        let home = &self.cx.names.list[f.scope.home];
+        self.unchecked = if sig.user { self.cx.names.crates[home.krate].wraps.unwrap_or(self.release) } else { self.release };
         self.def_std = own_place(&f.at).to_string();
         self.sites.here.clear();
         let ret = self.cx.concrete(&sig.ret);

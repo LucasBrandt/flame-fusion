@@ -24,6 +24,7 @@ pub struct Crate {
     pub edition: usize,
     pub path: String,
     pub cfgs: HashSet<String>,
+    pub wraps: Option<bool>, // whether its integers wrap around on overflow, if that is not as in the rest
     pub deps: HashMap<String, usize>,
     pub env: HashMap<String, String>,
     pub proc_macro: bool,
@@ -81,6 +82,7 @@ pub fn read_plan(text: &str) -> Vec<Crate> {
                 let at = rest.find('=').unwrap();
                 c.env.insert(rest[..at].to_string(), rest[at + 1..].replace("\\n", "\n"));
             }
+            "overflow-checks" => c.wraps = Some(rest == "off"),
             "proc-macro" => c.proc_macro = true,
             "blocked" => c.blocked = rest.replace("\\n", "\n"),
             "only" => {

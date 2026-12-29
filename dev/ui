@@ -122,6 +122,7 @@ class Unit
         deps = []
       end
       lines.push("crate #{@name} #{@edition} #{path}", *cfgs.map { |c| "cfg #{c}" }, *deps.map { |n, i| "dep #{n} #{i}" })
+      lines << "overflow-checks #{overflow_checks? ? "on" : "off"}"
       lines << "proc-macro" if @macro
       lines.count { |l| l.start_with?("crate ") } - 1
     end

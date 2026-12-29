@@ -99,6 +99,7 @@ fn compile(std: &mut parser::Parser, user: &parser::Parser, unchecked: bool, kee
     gen.cx.in_scope = user.names.imported();
     gen.cx.names = Rc::clone(&user.names);
     gen.unchecked = unchecked;
+    gen.release = unchecked;
     gen.aborts = user.names.crates[user.names.main].cfgs.contains("panic=\"abort\"");
     gen.crate_name = user.names.crates[user.names.main].name.replace("-", "_");
     gen.placed = placed.clone();
