@@ -1,0 +1,112 @@
+exit 0
+--- stdout
+Scene {
+    name: "Level \"1\"",
+    gravity: -9.81,
+    ambient: Some(
+        Color(
+            32,
+            32,
+            32,
+        ),
+    ),
+    materials: {
+        "floor": Textured(
+            "C:\\tex\\\"floor\".png",
+            (
+                512,
+                256,
+            ),
+        ),
+        "sword": Metal {
+            reflectivity: 0.9,
+        },
+        "window": Glass,
+    },
+    entities: [
+        Entity {
+            id: 1,
+            symbol: '@',
+            position: [
+                0.0,
+                1.0,
+                -2.5,
+            ],
+            parent: None,
+            components: [
+                Health(
+                    100,
+                ),
+                Tag(
+                    Marker,
+                ),
+            ],
+        },
+        Entity {
+            id: 2,
+            symbol: '\'',
+            position: [
+                1000.0,
+                0.5,
+                0.0,
+            ],
+            parent: Some(
+                1,
+            ),
+            components: [
+                Script {
+                    path: "ai.lua",
+                    args: [
+                        "fast",
+                        "x\ty",
+                    ],
+                },
+            ],
+        },
+    ],
+}
+(name:"Level \"1\"",gravity:-9.81,ambient:Some((32,32,32)),materials:{"floor":Textured("C:\\tex\\\"floor\".png",(512,256)),"sword":Metal(reflectivity:0.9),"window":Glass},entities:[(id:1,symbol:'@',position:(0.0,1.0,-2.5),parent:None,components:[Health(100),Tag(())]),(id:2,symbol:'\'',position:(1000.0,0.5,0.0),parent:Some(1),components:[Script(path:"ai.lua",args:["fast","x\ty"])])])
+(
+    name: "Level \"1\"",
+    gravity: -9.81,
+    ambient: Some((32, 32, 32)),
+    materials: {
+        "sword": Metal(
+            reflectivity: 0.9,
+        ),
+        "window": Glass,
+    },
+    entities: [
+        (
+            id: 1,
+            symbol: '@',
+            position: (0.0, 1.0, -2.5),
+            parent: None,
+            components: [
+                Health(100),
+                Tag(()),
+            ],
+        ),
+    ],
+)
+Scene(
+  name: "Level \"1\"",
+  gravity: -9.81,
+  ambient: Some(Color(
+    32,
+    32,
+    32,
+  )),
+  materials: {
+    "sword": Metal(reflectivity: 0.9),
+    "window": Glass,
+  },
+  entities: [
+    /*[0]*/ Entity(id: 1, symbol: '@', position: (0.0, 1.0, -2.5), parent: None, components: [Health(100), Tag(Marker)]),
+  ],
+)
+round trip: true
+total health 100
+Ok([Some(Color(1, 2, 3)), None])
+Ok((Marker, (), true, -5))
+--- stderr

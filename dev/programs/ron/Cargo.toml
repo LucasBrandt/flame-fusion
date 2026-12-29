@@ -1,0 +1,10 @@
+[package]
+name = "uses-ron"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[dependencies]
+ron = "0.12.3"
+serde = { version = "1.0.230", features = ["derive"] }

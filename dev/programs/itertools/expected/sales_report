@@ -1,0 +1,38 @@
+exit 0
+--- stdout
+== runs of consecutive regions ==
+north  units=[10, 3] products=widget+gadget
+south  units=[7, 1, 12] products=widget+doohickey+gadget
+east   units=[4] products=widget
+north  units=[2] products=widget
+east   units=[40] products=gizmo
+== totals per region ==
+east   $  183.60 over 2 rows
+     40 x gizmo      @    199
+      4 x widget     @   2600
+north  $  597.00 over 3 rows
+     10 x widget     @   2500
+      3 x gadget     @   9900
+      2 x widget     @   2500
+south  $ 2511.50 over 3 rows
+     12 x gadget     @   9500
+      7 x widget     @   2450
+      1 x doohickey  @ 120000
+== into_group_map ==
+{"doohickey": [1], "gadget": [3, 12], "gizmo": [40], "widget": [10, 7, 4, 2]}
+big=false: north/gadget, south/widget, south/doohickey, east/widget, north/widget
+big=true: north/widget, south/gadget, east/gizmo
+== grouping map aggregates ==
+sum  [("east", 44), ("north", 15), ("south", 20)]
+max  east: Sale { region: "east", product: "widget", units: 4, cents: 2600 }
+max  north: Sale { region: "north", product: "gadget", units: 3, cents: 9900 }
+max  south: Sale { region: "south", product: "doohickey", units: 1, cents: 120000 }
+fold [("doohickey", "s"), ("gadget", "ns"), ("gizmo", "e"), ("widget", "nsen")]
+== counts ==
+widget     ####
+gadget     ##
+doohickey  #
+gizmo      #
+smallest Sale { region: "north", product: "widget", units: 2, cents: 2500 }
+largest  Sale { region: "south", product: "doohickey", units: 1, cents: 120000 }
+--- stderr

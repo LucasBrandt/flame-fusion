@@ -1,0 +1,26 @@
+exit 41
+--- stdout
+      idle --DIAL------> connecting
+connecting --TIMED_OUT-> connecting
+connecting --ACCEPTED--> connected
+ connected --DATA------> connected
+ connected --DATA------> connected
+Connected(Session { id: 77, bytes: 6 })
+idle=false connected=true gave_up=false
+Some(6) None
+Some(Session { id: 78, bytes: 6 })
+      idle --DIAL------> connecting
+connecting --TIMED_OUT-> connecting
+connecting --TIMED_OUT-> connecting
+connecting --TIMED_OUT-> FAILED
+example.org unreachable after 3
+Idle idle idle visits=0
+Connecting connecting connecting visits=5
+Connected connected connected visits=3
+GaveUp FAILED FAILED visits=1
+Ok(Connected) Ok(GaveUp)
+Err("Matching variant not found")
+true
+      idle --DIAL------> connecting
+illegal event DATA in state connecting
+--- stderr

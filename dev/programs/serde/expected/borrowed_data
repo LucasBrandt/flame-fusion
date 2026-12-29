@@ -1,0 +1,22 @@
+exit 101
+--- stdout
+[ info] started (borrowed, in input: true)
+        path = C:\tmp (owned)
+        port = 8080 (owned)
+        -> {"level":"info","message":"started","fields":{"path":"C:\\tmp","port":"8080"}}
+[ warn] tab	here é🦀 (owned, in input: false)
+        -> {"level":"warn","message":"tab\there é🦀","fields":{}}
+[error] plain é text (borrowed, in input: true)
+        -> {"level":"error","message":"plain é text","fields":{}}
+web #7: debug/nested
+Envelope { source: "t", seq: 1, payload: [(1, 'a'), (2, 'ß')] }
+warn: 11 chars, 15 bytes
+error: invalid type: string "in\nfo", expected a borrowed string at line 1 column 17
+reader: missing field `message` at line 1 column 13
+[114, 97, 119, 32, 98, 121, 116, 101, 115]
+utf8: invalid unicode code point at line 1 column 2
+--- stderr
+
+thread 'main' panicked at src/bin/borrowed_data.rs:86:21:
+called `Result::unwrap()` on an `Err` value: Error("invalid type: integer `3`, expected a borrowed string", line: 1, column: 10)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

@@ -1,0 +1,10 @@
+exit 1
+--- stdout
+save Ada: Ok(())
+save Grace: Ok(())
+save Alan: Err(Duplicate { id: 1, name: "Ada" })
+Ok(User { id: 2, name: "Hopper" })
+Err("user 9 not found")
+Hello, Ada!
+--- stderr
+Error: NotFound(3)

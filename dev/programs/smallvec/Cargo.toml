@@ -1,0 +1,10 @@
+[package]
+name = "uses-smallvec"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+smallvec = { version = "2", features = ["std"] }

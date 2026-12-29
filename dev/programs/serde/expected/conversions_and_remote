@@ -1,0 +1,28 @@
+exit 1
+--- stdout
+Email { local: "Joe", domain: "example.com" } -> "Joe@example.com"
+`nobody` is not an email address
+`x@y` is not an email address
+invalid type: integer `12`, expected a string
+Page { items: [Email { local: "a", domain: "b.c" }, Email { local: "d", domain: "e.f" }], next: None, marker: PhantomData<()> }
+{"items":["a@b.c","d@e.f"],"next":null}
+Page { items: [], next: None, marker: PhantomData<alloc::string::String> }
+Drawing {
+    main: Circle {
+        center: Point {
+            x: 1.0,
+            y: 0.0,
+        },
+        radius: 2.0,
+    },
+    anchor: Point {
+        x: 3.0,
+        y: 4.0,
+    },
+}
+{"anchor":{"x":3.0,"y":4.0},"main":{"center":{"x":1.0,"y":0.0},"radius":2.0,"shape":"circle"}}
+true
+Drawing { main: Empty, anchor: Point { x: 0.0, y: 0.0 } }
+unknown variant `square`, expected `circle` or `empty`
+--- stderr
+Error: Error("`broken` is not an email address", line: 2, column: 10)

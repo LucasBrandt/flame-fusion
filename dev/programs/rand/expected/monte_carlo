@@ -1,0 +1,28 @@
+exit 0
+--- stdout
+pi with each generator, seed 7:
+  chacha8  3.13528
+  chacha12 3.14872
+  chacha20 3.14136
+streams:
+  stream 0 -> 3.1048 (word_pos 40000)
+  stream 1 -> 3.1568 (word_pos 40000)
+  stream 2 -> 3.1644 (word_pos 40000)
+  stream 3 -> 3.1548 (word_pos 40000)
+  mean 3.1452
+heights: n=4000 mean=170.083 sd=7.959
+  146 =                                        40
+  152 =======                                  223
+  158 =====================                    634
+  164 ==================================       1045
+  170 ======================================   1159
+  176 ====================                     626
+  182 =======                                  231
+  188 =                                        39
+  194                                          3
+replay matches: true
+gambler wins 153/500, longest game 626 steps
+exponential mean 1.0027
+integral of sin on 0..pi 2.0044
+HHHTTHHHTTHT
+--- stderr

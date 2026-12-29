@@ -1,0 +1,14 @@
+exit 1
+--- stdout
+printer: job1 0
+summer: +10 = 10
+printer: job2 0
+summer: +20 = 30
+printer: job2 1
+summer: +30 = 60
+summer stopped
+printer: job3 0
+printer: job3 1
+printer: job3 2
+total=60 log=["> job1#0", "> job2#0", "> job2#1", "> job3#0", "> job3#1", "> job3#2"] polls=[5, 25, 4] stuck=1
+--- stderr

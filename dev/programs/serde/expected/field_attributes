@@ -1,0 +1,52 @@
+exit 0
+--- stdout
+UserProfile {
+    user_id: 42,
+    user_name: "ferris",
+    email_address: Some(
+        "ferris@example.org",
+    ),
+    is_admin: false,
+    page_size: 25,
+    failed_logins: 0,
+    tags: [],
+    cached_display: "",
+    session_length: 3600s,
+    avatar_color: 16746496,
+    extra: {
+        "beta": Object {
+            "search": Bool(true),
+        },
+        "theme": String("dark"),
+    },
+}
+{"userId":42,"login":"ferris","emailAddress":"ferris@example.org","isAdmin":false,"pageSize":25,"sessionLength":"3600s","avatarColor":"#ff8800","beta":{"search":true},"theme":"dark"}
+{
+  "userId": 42,
+  "login": "ferris",
+  "emailAddress": null,
+  "isAdmin": false,
+  "pageSize": 25,
+  "failedLogins": 3,
+  "tags": [
+    "staff",
+    "crab"
+  ],
+  "sessionLength": "3600s",
+  "avatarColor": "#ff8800",
+  "beta": {
+    "search": true
+  },
+  "theme": "dark"
+}
+equal after round trip: false
+cached: ""
+fail unknown field `timeout`, expected `max-retries` or `base-url` at line 1 column 52
+fail invalid value: integer `300`, expected u8 at line 1 column 19
+fail missing field `base-url` at line 1 column 18
+fail duplicate field `max-retries` at line 1 column 32
+ok   StrictSettings { max_retries: 3, base_url: "u" }
+missing unit in "10m" at line 1 column 45
+invalid digit found in string at line 1 column 44
+invalid digit found in string at line 1 column 66
+--- stderr

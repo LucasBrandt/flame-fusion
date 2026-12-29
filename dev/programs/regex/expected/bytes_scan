@@ -1,0 +1,31 @@
+exit 101
+--- stdout
+   8 /lib/ld.so
+  22 main
+  30 printf
+  38 libc.so.6
+7f 45 4c 46 02 01 00 00        [0, 3]
+89 50 4e 47 0d 0a 1a 0a        [1]
+25 50 44 46 2d 31 2e 37        [2]
+70 6c 61 69 6e                 []
+status 404
+  content-type = "text/plain"
+  x-empty = ""
+  server = "demo/0.1"
+  body 6e 6f 74 ff 68 65 72 65 0d 0a 0d 0a
+malformed: None
+packed 61 00 03 62 00 01 63 00 02
+crlf ends [1, 5, 6]
+templated "badc"
+a=1            a -> "1"
+b=             b -> ""
+long_name=xyz  long_name -> "xyz"
+["a=1", "b=", "long_name=xyz", "=bad"] Some("b=&long_name=xyz&=bad")
+static captures: Some(3) None
+Captures({0: 0..3/"k=v", 1/"key": 0..1/"k", 2/"value": 2..3/"v"})
+[Ok(80), Err(ParseIntError { kind: PosOverflow })]
+--- stderr
+
+thread 'main' panicked at REGISTRY/regex-1.13.2/src/regex/string.rs:2099:32:
+no group named 'port'
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

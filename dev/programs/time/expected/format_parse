@@ -1,0 +1,50 @@
+exit 1
+--- stdout
+2023-11-05T07:08:09.012345678-03:30
+Sun, 05 Nov 2023 07:08:09 -0330
+2023-11-05T07:08:09.012345678-03:30
+[weekday], [day padding:none] [month repr:long] [year]
+    Ok("Sunday, 5 November 2023")
+[weekday repr:short] [month repr:short] [day padding:space] [hour repr:12]:[minute] [period]
+    Ok("Sun Nov  5 07:08 AM")
+[hour repr:12 padding:none][period case:lower] [[literal]
+    Ok("7am [literal]")
+[year repr:last_two][ordinal] W[week_number] [weekday repr:monday]
+    Ok("23309 W44 7")
+[offset_hour sign:mandatory]:[offset_minute] [subsecond digits:6]
+    Ok("-03:30 012345")
+[year]/[month]/[day][optional [ at [hour]]]
+    invalid: optional item is not supported in runtime-parsed format descriptions at byte index 20
+[unix_timestamp] [unix_timestamp precision:millisecond]
+    Ok("1699180689 1699180689012")
+-- bad descriptions
+[year            unclosed opening bracket at byte index 0
+[yeer]           invalid component name `yeer` at byte index 1
+[hour repr:13]   invalid modifier `13` at byte index 11
+[day padding]    invalid modifier `padding` at byte index 5
+[]               missing component name at byte index 0
+-- formatting without the needed parts
+The type being formatted does not contain sufficient information to format a component.
+Ok("07:08")
+-- log lines
+2024-01-02 3:04:05.678 +None started
+2024-01-02 3:04:06.001 +Some(323) ready
+skipped: "2024-01-32 00:00:00.000": the 'day' component could not be parsed
+skipped: "2024-01-02 3:04:05.678 ": the 'hour' component could not be parsed
+skipped: short line "oops"
+skipped: "2024-02-30 10:00:00.000": day was not in range
+-- other parses
+Ok(2024-02-29)
+Err("unexpected trailing characters; the end of input was expected")
+shape ok, value bad: day was not in range
+Ok(23:59:00.0)
+Ok(-09:45:00)
+1985-04-12T23:20:50.52Z    Ok("1985-04-12 23:20:50.52 +00:00:00")
+1990-12-31T23:59:60Z       Ok("1990-12-31 23:59:59.999999999 +00:00:00")
+1985-04-12 23:20           Err("a character literal was not valid")
+1985-04-12T23:20:50        Err("the 'offset hour' component could not be parsed")
+1993-06-12 13:25:19.0 +00:00:00
+Ok(Tuesday) Err("value was not a valid variant")
+iso without seconds: 2024-05-06 7:08:00.0
+--- stderr
+Error: ParseFromDescription(UnexpectedTrailingCharacters)

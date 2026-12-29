@@ -1,0 +1,41 @@
+exit 0
+--- stdout
+unit message with {braces}
+    Unit
+positional -3 and "a\"b"
+    Tuple(-3, "a\"b")
+named 0x00ff /      255 / 255     |
+    Named { code: 255 }
+12.35% of 1.5e3
+    Floats { ratio: 12.3456, total: 1500.0 }
+too long: 20 > 16
+    ExtraArg { len: 20 }
+11 not in 1..=10
+    NestedTuple(11, Limits { lo: 1, hi: 10 })
+first letter of élan is 'é'
+    Method { word: "élan" }
+1 item
+    Count([1])
+0 items
+    Count([])
+cannot open etc/app.conf
+    Path { path: "etc/app.conf" }
+timed out after 1.5s
+    Timeout(1.5s)
+Some(1) Some(
+    1,
+)
+    DebugTwice(Some(1))
+multi
+line "struct"
+    RawIdent { type: "struct" }
+rows: a=+1 b=-2
+    Custom { rows: [("a", 1), ("b", -2)], title: "rows" }
+[   42    ] [42*******] [------+42]
+    Padding(42)
+network failure (retry later) <- Refused
+network failure (retry later) <- Reset(3)
+dns lookup for example.org failed <- Dns("example.org")
+[       manual<7>] [manual]
+manual<c> source=false
+--- stderr

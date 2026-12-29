@@ -1,0 +1,37 @@
+exit 12
+--- stdout
+ 1: deposit ann 100                  balance 100
+ 2: deposit bob 20                   balance 20
+ 3: transfer ann bob 30              ann=70 bob=50
+ 4: transfer bob ann 51              ERROR insufficient funds: bob has 50, needs 51 (1 short)
+ 5: deposit ann -5                   ERROR Condition failed: `amount > 0` (-5 vs 0)
+ 6: deposit bob 9223372036854775807  ERROR overflow
+ 7: deposit zoë 1                    ERROR bad account name "zoë"
+ 8: transfer ann carl 1              ERROR unknown account "carl"
+ 9: transfer ann ann 1               ERROR cannot transfer to self
+10: deposit ann ten                  ERROR invalid digit found in string
+11:                                  ERROR empty command
+12: freeze ann                       frozen: ann
+13: transfer ann bob 1               ERROR account ann is frozen
+14: freeze                           ERROR `freeze` does not take 0 argument(s)
+15: transfer a b c d                 ERROR `transfer` does not take 4 argument(s)
+16: withdraw 5                       ERROR unknown command withdraw
+Bank { accounts: {"ann": 70, "bob": 50}, frozen: ["ann"] }
+[1, -1] fine
+[1, 2] Condition failed: `values.len() <= limit` (2 vs 1)
+[1, 2] Condition failed: `sum == 0` (3 vs 0)
+[200, -200] Condition failed: `values.iter().all(|v| *v >= -100)`
+8 digit wanted, got None
+--- stderr
+line 4: insufficient funds: bob has 50, needs 51 (1 short)
+line 5: Condition failed: `amount > 0` (-5 vs 0)
+line 6: overflow
+line 7: bad account name "zoë"
+line 8: unknown account "carl"
+line 9: cannot transfer to self
+line 10: invalid digit found in string
+line 11: empty command
+line 13: account ann is frozen
+line 14: `freeze` does not take 0 argument(s)
+line 15: `transfer` does not take 4 argument(s)
+line 16: unknown command withdraw

@@ -1,0 +1,51 @@
+exit 101
+--- stdout
+0.0 bits_equal=true
+-0.0 bits_equal=true
+1.0 bits_equal=true
+0.1 bits_equal=true
+0.3333333333333333 bits_equal=true
+1000000000000000.0 bits_equal=true
+1e+16 bits_equal=true
+1e+21 bits_equal=true
+1.5e+300 bits_equal=true
+5e-324 bits_equal=true
+0.00001 bits_equal=true
+123456789.125 bits_equal=true
+1.7976931348623157e+308 bits_equal=true
+[0.1,16777216.0,1e-7,3.4028235e+38]
+[null,null]
+None Some(Number(2.0))
+  u8 255                      255
+  u8 256                      ! invalid value: integer `256`, expected u8 at line 1 column 3
+  u8 -1                       ! invalid value: integer `-1`, expected u8 at line 1 column 2
+  i8 -128                     -128
+ u64 18446744073709551615     18446744073709551615
+ u64 18446744073709551616     ! invalid type: floating point `1.8446744073709552e+19`, expected u64 at line 1 column 20
+ i64 9223372036854775808      ! invalid value: integer `9223372036854775808`, expected i64 at line 1 column 19
+ i64 1.0                      ! invalid type: floating point `1.0`, expected i64 at line 1 column 3
+ f64 7                        7.0
+ f64 1e400                    ! number out of range at line 1 column 5
+ f32 0.1                      0.1
+u128 340282366920938463463374607431768211455 340282366920938463463374607431768211455
+char "é"                      'é'
+char "ab"                     ! invalid value: string "ab", expected a character at line 1 column 4
+12: 12 i64=true u64=true f64=false Some(12.0)
+-12: -12 i64=true u64=false f64=false Some(-12.0)
+12.0: 12.0 i64=false u64=false f64=true Some(12.0)
+1E2: 100.0 i64=false u64=false f64=true Some(100.0)
+18446744073709551616: 1.8446744073709552e+19 i64=false u64=false f64=true Some(1.8446744073709552e19)
+-0: -0.0 i64=false u64=false f64=true Some(-0.0)
+{"balances":{"7":{"EUR":1180591620717411303424,"USD":-5},"10":{}},"flags":{"false":"\n","true":"y"},"offsets":{"-3":null,"3":0.25},"seen":[1,2,3]}
+same=true
+[(Eur, 1.0), (Usd, 1.08)]
+invalid value: expected key to be a number in quotes at line 1 column 8
+invalid value: integer `300`, expected u8 at line 1 column 11
+unknown variant `GBP`, expected `EUR` or `USD`
+{"4609434218613702656":1}
+key must be a string
+--- stderr
+
+thread 'main' panicked at src/bin/numbers_and_map_keys.rs:88:34:
+tuple keys are not strings: Error("key must be a string", line: 0, column: 0)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

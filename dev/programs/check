@@ -92,7 +92,9 @@ if cached
 end
 
 check = lambda do |p|
-  work = File.join(HOME, "work", p.package)
+  work = File.join(HOME, "work", p.name.tr("/", "-"))
+  FileUtils.rm_rf(work)
+  FileUtils.cp_r(p.dir, work)
   rb = File.join(HOME, "out", "#{p.name.tr("/", "-")}.rb")
   start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
   out, err, status = run(*CARGO, "build", "--build-code", *(["--offline"] if cached), *(["--bin", p.bin] if p.bin), "-o", rb, work, seconds: hosted ? 1200 : 120)
@@ -103,21 +105,17 @@ check = lambda do |p|
     a, b = got.lines, want.lines
     at = (0..a.size).find { |k| a[k] != b[k] }
     puts "DIFF #{p.name}, line #{at}:\n     - #{b[at].to_s.chomp[0, 300]}\n     + #{a[at].to_s.chomp[0, 300]}"
-    puts got[/--- stderr\n(.*)/m, 1].lines.first(6).map { |l| "       #{l[0, 200]}" } if want[/--- stderr\n(.*)/m, 1] != got[/--- stderr\n(.*)/m, 1]
+    puts got[/--- stderr\n(.*)/m, 1].lines.grep_v(/^#<Thread/).first(3).map { |l| "       #{l.gsub(%r{/\S*/}, "")[0, 200]}" } if want[/--- stderr\n(.*)/m, 1] != got[/--- stderr\n(.*)/m, 1]
     :diff
   else
-    puts "FAIL #{p.name} (#{took}s)", (out + err).lines.grep_v(/^ +(compiling|downloading)/).first(8).map { |l| "     #{l[0, 240]}" }
+    puts "FAIL #{p.name} (#{took}s)", (out + err).lines.grep_v(/^ +(compiling|downloading)/).grep_v(/^#<Thread/).first(4).map { |l| "     #{l.gsub(%r{/\S*/registry/src/[^/]*/}, "")[0, 240]}" }
     :fail
   end
 end
 
-FileUtils.mkdir_p(File.join(HOME, "out"))
+FileUtils.mkdir_p([File.join(HOME, "out"), File.join(HOME, "work")])
 # One program of each package first: it compiles the macros the others use too.
-groups = programs.group_by(&:dir).map do |dir, all|
-  work = File.join(HOME, "work", File.basename(dir))
-  FileUtils.rm_rf(work)
-  FileUtils.mkdir_p(File.dirname(work))
-  FileUtils.cp_r(dir, work)
+groups = programs.group_by(&:dir).map do |_, all|
   Thread.new { [Slots.hold { check.(all[0]) }] + all.drop(1).map { |p| Thread.new { Slots.hold { check.(p) } } }.map(&:value) }
 end
 all = groups.flat_map(&:value)

@@ -1,0 +1,46 @@
+exit 101
+--- stdout
+1.60 2022-04-07 Thursday  beta 2022-02-24 week 14 ordinal 97
+1.61 2022-05-19 Thursday  beta 2022-04-07 week 20 ordinal 139
+1.62 2022-06-30 Thursday  beta 2022-05-19 week 26 ordinal 181
+1.63 2022-08-11 Thursday  beta 2022-06-30 week 32 ordinal 223
+1.64 2022-09-22 Thursday  beta 2022-08-11 week 38 ordinal 265
+1.65 2022-11-03 Thursday  beta 2022-09-22 week 44 ordinal 307
+-- calendar
+next Monday 2022-04-11 / previous Friday 2022-04-01
+3rd Sunday after 2022-04-24
+(2022, 14, Thursday) (2022, 97)
+julian 2459677 and back Ok(2000-01-01)
+leap false weeks 53
+2024-03-31 -14 months = 2023-01-31
+2024-03-31 +1 months = 2024-04-30
+2024-03-31 +10 months = 2025-01-31
+2024-03-31 +11 months = 2025-02-28
+2024-02-28 2024-02-29 2024-03-01 2024-03-02 
+months: November, December, January, February
+-- date-times and offsets
+2022-04-07 22:30:00.0 | 2022-04-07 22:30:00.0 +02:00:00 | 2022-04-07 20:30:00.0 +00:00:00
+2022-04-08 5:30:00.0 +09:00:00 equal=true unix=1649363400
+Ok(2009-02-13 23:31:30.0 +00:00:00)
+10957d
+replace: Ok(3:30:00.0)
+SignedDuration { seconds: 6300, nanoseconds: 0 }
+-- durations
+2h59m40s | 3.0h | SignedDuration { seconds: 10780, nanoseconds: 0 } | 10780
+6d 20h 30m | -1d 12h 00m | 1s5ms
+None true
+Err("Source value is out of range for the target type")
+-- range errors
+day           day was not in range
+ordinal       ordinal was not in range
+week          week was not in range
+hour          hour was not in range
+offset hour   offset hour was not in range
+month         month was not in range
+timestamp     timestamp was not in range
+None None
+--- stderr
+
+thread 'main' panicked at src/bin/release_schedule.rs:81:15:
+resulting value is out of range
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

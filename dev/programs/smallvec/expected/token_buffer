@@ -1,0 +1,45 @@
+exit 0
+--- stdout
+ls   0 args, on heap: false, Command { name: "ls", args: [] }
+cp   2 args, on heap: false, Command { name: "cp", args: ["a", "b"] }
+tar  4 args, on heap: true, Command { name: "tar", args: ["c", "f", "out.tar", "src"] }
+(blank)
+-- growth
+inline_size=4 cap=4
+push  0: len=1 spilled=false roomy=true
+push  1: len=2 spilled=false roomy=true
+push  4: len=3 spilled=false roomy=true
+push  9: len=4 spilled=false roomy=true
+push 16: len=5 spilled=true roomy=true
+push 25: len=6 spilled=true roomy=true
+truncated        len=3 spilled=true [0, 1, 4]
+shrunk           len=3 spilled=false [0, 1, 4]
+-- editing
+insert           len=5 spilled=true [7, 0, 100, 1, 4]
+remove(2)=100 swap_remove(0)=7 pop=Some(1)
+after            len=2 spilled=true [4, 0]
+extended         len=10 spilled=true [4, 0, 5, 5, 6, 6, 6, 7, 8, 9]
+dedup            len=7 spilled=true [4, 0, 5, 6, 7, 8, 9]
+retain odd       len=3 spilled=true [5, 7, 9]
+resize           len=6 spilled=true [5, 7, 9, 42, 42, 42]
+drained [7, 9, 42], left [5, 42, 42]
+splice out [5], now [1, 2, 3, 42, 42]
+extracted [2, 42, 42], now [1, 3]
+pop_if None Some(3)
+-- constructors
+macro list       len=3 spilled=false [1, 2, 3]
+macro repeat     len=5 spilled=true [-1, -1, -1, -1, -1]
+slice            len=5 spilled=false [98, 121, 116, 101, 115]
+from vec ["x", "y"]
+collect          len=5 spilled=true ['o', 'l', 'l', 'é', 'h']
+const            len=2 spilled=false [9, 8]
+-- as slices
+Some(1) [3, 2, 1] [2, 3]
+true Err(5) true
+['h', 'l', 'l', 'o', 'é'] hlloé
+true true true
+"x+y" -6
+into_vec [1, 2, 3] into_inner Ok([1, 2])
+into_inner, wrong length: Err([1, 2])
+boxed ['o', 'l', 'l', 'é', 'h']
+--- stderr

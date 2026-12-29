@@ -1,0 +1,24 @@
+exit 1
+--- stdout
+Gateway with 16 workers, max body 1048576
+motd: "Welcome to the \"gateway\"!\nSecond line."
+logs: C:\logs\gateway
+listen on 127.0.0.1:8080
+timeouts: {"read": 2.5, "write": 10.0}
+db postgres://localhost/app pool 2..=8
+/      *            Static
+/api   GET|POST     Proxy { upstream: 10.0.0.5:9000 }
+{
+    "rate limit": Boolean(
+        true,
+    ),
+    "tracing": Table(
+        {
+            "level": String(
+                "debug",
+            ),
+        },
+    ),
+}
+--- stderr
+Error: Error { message: "invalid value: integer `80800`, expected u16", input: Some("\n# Main configuration\ntitle = \"Gateway\"\nworkers = 0x10\nmax_body = 1_048_576\nmotd = \"\"\"\nWelcome to \\\n    the \"gateway\"!\nSecond line.\"\"\"\nlog_dir = 'C:\\logs\\gateway'\n\n[server]\nhost = \"127.0.0.1\"\nport = 80800\ntimeouts = { read = 2.5, write = 1e1 }\n\n[database]\nurl = \"postgres://localhost/app\"\npool = { min = 2, max = 8 }\n\n[[route]]\npath = \"/\"\ntarget = \"static\"\n\n[[route]]\npath = \"/api\"\ntarget = { proxy = { upstream = \"10.0.0.5:9000\" } }\nmethods = [\"GET\", \"POST\"]\n\n[features]\n\"rate limit\" = true\ntracing.level = \"debug\"\n"), keys: ["server", "port"], span: Some(199..204) }

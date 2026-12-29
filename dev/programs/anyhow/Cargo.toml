@@ -1,0 +1,10 @@
+[package]
+name = "uses-anyhow"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[dependencies]
+anyhow = "1.0.105"
+thiserror = "2.0.27"

@@ -1,0 +1,44 @@
+exit 101
+--- stdout
+list-all           list-all         ListAll
+rm                 delete           Delete
+remove             delete           Delete
+delete             delete           Delete
+Delete             Delete           Unknown("Delete")
+SHOW-http-STATUS   show-http-status ShowHTTPStatus
+internal           internal         Unknown("internal")
+resize             resize           Resize { width: 0, height: 0 }
+goto               goto             Goto(0, None)
+                                    Unknown("")
+[resize] [      delete] [--list-all--]
+goto
+snake_case             dark_blue red2_green x         parses back: true
+camelCase              darkBlue red2Green x           parses back: true
+PascalCase             DarkBlue Red2Green X           parses back: true
+kebab-case             dark-blue red2-green x         parses back: true
+SCREAMING_SNAKE_CASE   DARK_BLUE RED2_GREEN X         parses back: true
+SCREAMING-KEBAB-CASE   DARK-BLUE RED2-GREEN X         parses back: true
+lowercase              darkblue red2green x           parses back: true
+UPPERCASE              DARKBLUE RED2GREEN X           parses back: true
+title_case             Dark Blue Red2 Green X         parses back: true
+mixed_case             darkBlue red2Green x           parses back: true
+Train-Case             Dark-Blue Red2-Green X         parses back: true
+unit:metre! Metre
+unit:Second! Second
+unit:kg! Kilogram
+"M" is Metre
+"metre" is Metre
+"SECOND" is Second
+"KG" is Kilogram
+"unit:kg!": Matching variant not found (VariantNotFound)
+"Metre ": Matching variant not found (VariantNotFound)
+"mile": Matching variant not found (VariantNotFound)
+Ok(Second)
+low (3) / between -1 and   20 / High
+Ok(High) Err(BadPriority("tnegru"))
+Ok([Metre, Second, Kilogram])
+--- stderr
+
+thread 'main' panicked at src/bin/parse_and_display.rs:99:75:
+called `Result::unwrap()` on an `Err` value: VariantNotFound
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

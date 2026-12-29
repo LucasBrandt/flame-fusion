@@ -1,0 +1,36 @@
+exit 1
+--- stdout
+{"id":1,"kind":"start","data":[]}
+{"id":2,"kind":"sample \"q\"\u0001","data":[0.5,1.0,10000000000.0]}
+[
+--->{
+--->--->"id": 1,
+--->--->"kind": "start",
+--->--->"data": []
+--->},
+--->{
+--->--->"id": 2,
+--->--->"kind": "sample \"q\"\u0001",
+--->--->"data": [
+--->--->--->0.5,
+--->--->--->1.0,
+--->--->--->10000000000.0
+--->--->]
+--->}
+]
+[{"id": 2, "kind": "sample \"q\"\u0001", "data": [0.5, 1.0, 10000000000.0]}, TRUE, FALSE, null]
+[1,4,9,16,25]{"total":55}
+read Event { id: 1, kind: "start", data: [] }
+read Event { id: 2, kind: "sample \"q\"\u{1}", data: [0.5, 1.0, 10000000000.0] }
+value {"a":1} ends at byte 7
+value [2,3] ends at byte 13
+value "four" ends at byte 21
+value 5 ends at byte 23
+value null ends at byte 28
+stopped: EOF while parsing a value at line 1 column 32 (eof: true)
+(1, 2)
+end: trailing characters at line 1 column 8
+small limit next
+is_io=true kind=Some(StorageFull)
+--- stderr
+Error: Error("disk full", line: 0, column: 0)

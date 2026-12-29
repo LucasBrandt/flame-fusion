@@ -1,0 +1,24 @@
+exit 3
+--- stdout
+Uncommon   lvl 11 power  30.63
+Common     lvl 25 power  32.70
+Common     lvl 30 power  35.87
+Common     lvl 42 power  30.39
+Common     lvl 57 power  44.69
+Uncommon   lvl 45 power  39.29
+Uncommon   lvl 28 power  29.40
+Common     lvl  6 power  13.52
+5000 drops: {Common: 3459, Uncommon: 1143, Rare: 343, Legendary: 55}
+legendary after 6 pulls, final weights [99, 32] / 131
+choose_weighted: Ok(Uncommon)
+two distinct tiers: [Common, Uncommon]
+-- errors
+InvalidInput: Weights sequence is empty/too long/unordered
+InsufficientNonZero: Not enough weights > zero
+InvalidWeight: A weight is negative, too large or not a valid number
+Err(InvalidInput)
+low > high (or equal if exclusive) in uniform distribution
+Non-finite range in uniform distribution
+p is outside [0, 1] in Bernoulli distribution
+--- stderr
+bad item table: low > high (or equal if exclusive) in uniform distribution

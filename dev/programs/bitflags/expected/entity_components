@@ -1,0 +1,49 @@
+exit 101
+--- stdout
+moving:    player,ghost
+invisible: ghost,void
+targets:   dragon
+{
+    Components(
+        0x0,
+    ): [
+        "void",
+    ],
+    Components(
+        POSITION | VELOCITY,
+    ): [
+        "ghost",
+    ],
+    Components(
+        POSITION | SPRITE,
+    ): [
+        "rock",
+    ],
+    Components(
+        POSITION | VELOCITY | SPRITE | HEALTH,
+    ): [
+        "player",
+    ],
+    Components(
+        POSITION | SPRITE | HEALTH | BOSS,
+    ): [
+        "dragon",
+    ],
+}
+distinct: 5
+tick 0 Keys(RIGHT): [1, 5, 9, -2, 0]
+tick 1 Keys(RIGHT | JUMP): [4, 5, 9, 1, 0]
+tick 2 Keys(LEFT | RIGHT | JUMP): [4, 5, 9, 1, 0]
+tick 3 Keys(0x0): [4, 5, 9, 1, 0]
+Layer(1) ground ["GROUND"] valid=true
+Layer(2) air ["AIR"] valid=true
+Layer(5) swamp ["GROUND", "WATER"] valid=true
+Layer(7) something else ["GROUND", "AIR", "WATER"] valid=true
+Layer(8) something else [] valid=false
+Ok(()) Err(Keys(LEFT | RIGHT))
+player is complete
+--- stderr
+
+thread 'main' panicked at src/bin/entity_components.rs:105:68:
+rock lacks Components(HEALTH)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

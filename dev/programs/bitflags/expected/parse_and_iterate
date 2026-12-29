@@ -1,0 +1,50 @@
+exit 101
+--- stdout
+"BOLD" => BOLD bits=0b1 same=true
+"BOLD | ITALIC" => BOLD | ITALIC bits=0b11 same=true
+"FANCY|BLINK" => BOLD | ITALIC | UNDERLINE | BLINK bits=0b1000111 same=true
+"  STRIKE  |  0x40 " => STRIKE | BLINK bits=0b1001000 same=true
+"0x100" => 0x100 bits=0b100000000 same=true
+"" =>  bits=0b0 same=true
+"PLAIN" =>  bits=0b0 same=true
+"BOLD | BOLD" => BOLD bits=0b1 same=true
+"bold" => unrecognized named flag / ParseError(InvalidNamedFlag { got: () })
+"BOLD |" => encountered empty flag / ParseError(EmptyFlag)
+"BOLD ITALIC" => unrecognized named flag / ParseError(InvalidNamedFlag { got: () })
+"0xzz" => invalid hex flag / ParseError(InvalidHexFlag { got: () })
+"0x1ffffffff" => invalid hex flag / ParseError(InvalidHexFlag { got: () })
+"12" => unrecognized named flag / ParseError(InvalidNamedFlag { got: () })
++BOLD=0x1 +ITALIC=0x2 +UNDERLINE=0x4 -STRIKE=0x8 +BLINK=0x40 +FANCY=0x7 +PLAIN=0x0
+iter:       [1, 2, 4, 64]
+iter_names: [("BOLD", Style(BOLD)), ("ITALIC", Style(ITALIC)), ("UNDERLINE", Style(UNDERLINE)), ("BLINK", Style(BLINK))]
+into_iter Style(BOLD)
+into_iter Style(STRIKE)
+Some(("BOLD", Style(BOLD))), remaining Style(ITALIC | UNDERLINE | BLINK)
+-- unknown bits
+from_bits          None
+from_bits ok       Some(Style(BOLD | STRIKE))
+from_bits_truncate Style(BOLD | STRIKE)
+from_bits_retain   Style(BOLD | STRIKE | 0x800) / BOLD | STRIKE | 0x800
+contains_unknown   true
+pieces             [Style(BOLD), Style(STRIKE), Style(0x800)]
+complement         Style(ITALIC | UNDERLINE | BLINK)
+is_all             true true
+truncated / strict
+  BOLD | STRIKE
+  BOLD | ITALIC | UNDERLINE | STRIKE
+  Ok(1)
+  invalid hex flag
+-- names
+"ITALIC": Some(Style(ITALIC))
+"FANCY": Some(Style(BOLD | ITALIC | UNDERLINE))
+"PLAIN": Some(Style(0x0))
+"italic": None
+"": None
+Style(BOLD | BLINK) default=Style(0x0)
+Style(BOLD | ITALIC | STRIKE)
+6 errors
+--- stderr
+
+thread 'main' panicked at src/bin/parse_and_iterate.rs:103:27:
+known style names: ParseError(InvalidNamedFlag { got: () })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

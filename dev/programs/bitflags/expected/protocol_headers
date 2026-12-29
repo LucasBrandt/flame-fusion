@@ -1,0 +1,19 @@
+exit 1
+--- stdout
+all tcp: TcpFlags(FIN | SYN | RST | PSH | ACK | URG | 0xc0) 0xff, all caps: Caps(COMPRESS | ENCRYPT | LEGACY) -32751
+Segment { ports: (80, 8080), flags: TcpFlags(SYN), caps: Caps(COMPRESS | ENCRYPT), payload: [] }
+  reply Some(TcpFlags(SYN | ACK)) encodes back: true
+Segment { ports: (80, 8080), flags: TcpFlags(PSH | ACK), caps: Caps(COMPRESS | LEGACY), payload: [104, 105] }
+  reply Some(TcpFlags(ACK)) encodes back: true
+Segment { ports: (257, 514), flags: TcpFlags(FIN | 0xc0), caps: Caps(0x0), payload: [] }
+  reply Some(TcpFlags(FIN | ACK)) encodes back: true
+segment of 3 bytes is too short
+  Short(3)
+flags TcpFlags(SYN | RST) exclude each other
+  Contradiction(TcpFlags(SYN | RST))
+unknown capability bits 0x0100 besides Caps(ENCRYPT)
+  UnknownCaps { bits: 272, known: Caps(ENCRYPT) }
+TcpFlags(0xc0) unknown=false 1
+Caps(COMPRESS | ENCRYPT) Caps(COMPRESS | ENCRYPT | LEGACY)
+--- stderr
+Error: UnknownCaps { bits: 32767, known: Caps(COMPRESS | ENCRYPT) }

@@ -1,0 +1,41 @@
+exit 11
+--- stdout
+UTC 2024-01-31 21:15:07 UTC / 2024-01-31T21:15:07Z
+Honolulu    Wed 31 Jan 11:15 -1000 -10:00 open   same instant: true
+St. John's  Wed 31 Jan 17:45 -0330 -03:30 closed same instant: true
+London      Wed 31 Jan 21:15 +0000 +00:00 closed same instant: true
+Mumbai      Thu 01 Feb 02:45 +0530 +05:30 closed same instant: true
+Auckland    Thu 01 Feb 10:15 +1300 +13:00 open   same instant: true
+-- meeting hours (UTC) by number of open offices
+{0: [4], 1: [2, 3, 5, 6, 7, 8, 17], 2: [0, 1, 9, 10, 11, 12, 14, 15, 16, 18, 19, 21, 22, 23], 3: [13, 20]}
+-- strftime
+%Y %C %y                     "2001 20 01"
+%m %b %B %h                  "07 Jul July Jul"
+%d %e %-d %_m                "08  8 8  7"
+%a %A %w %u                  "Sun Sunday 0 7"
+%U %W %G %V                  "27 27 2001 27"
+%j %D %x %F                  "189 07/08/01 07/08/01 2001-07-08"
+%H %k %I %l %P %p            "00  0 12 12 am AM"
+%M %S %f %.f %.3f %.6f %3f   "35 00 026490708 .026490708 .026 .026490 026"
+%R %T %X %r                  "00:35 00:35:00 00:35:00 12:35:00 AM"
+%z %:z %::z                  "+0200 +02:00 +02:00:00"
+%c                           "Sun Jul  8 00:35:00 2001"
+%+                           "2001-07-08T00:35:00.026490708+02:00"
+%s                           "994545300"
+%t|%n|%%                     "\t|\n|%"
+%q                           "3"
+2001-07-08T00:35:00.026490708+02:00 | Sun, 8 Jul 2001 00:35:00 +0200
+2001-07-08T00:35:00.026+02:00 | 2001-07-07T22:35:00Z
+-- timestamps
+                   0 Some(1970-01-01T00:00:00Z)
+          1000000000 Some(2001-09-09T01:46:40Z)
+                  -1 Some(1969-12-31T23:59:59Z)
+        253402300800 Some(+10000-01-01T00:00:00Z)
+ 9223372036854775807 None
+2023-11-14 22:13:20.123 UTC us=1700000000123000 ns=Some(1700000000123000000) sub=123
+-- local results
+bad offset: None
+no such local time
+2024-03-01 01:00:00 +02:00 is 2024-02-29 23:00:00 UTC in UTC; date changes: true
+[2001, 2024, 2024]
+--- stderr

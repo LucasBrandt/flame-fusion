@@ -1,0 +1,35 @@
+exit 101
+--- stdout
+early Tue 06:00 -> Tue 14:00 2024 (8:00:00)
+late  Tue 13:45 -> Tue 22:00 2024 (8:15:00)
+night Tue 21:30 -> Wed 06:30 2025 (9:00:00)
+early/late: Some("0:15:00")
+early/night: None
+late/night: Some("0:30:00")
+total 25:15:00 = PT90900S = TimeDelta { secs: 90900, nanos: 0 }
+-- TimeDelta
+PT86398.5S days=0 secs=86398 ms=86398500 subsec=500000000
+-PT86398.5S PT172797S PT12342.642857142S
+None None
+std: Ok(86398.5s) / Source duration value is out of range for the target type
+from std: Ok(TimeDelta { secs: 2, nanos: 500000000 })
+-- times wrap around
+23:30:15.250 +1h = 00:30:15.250, (00:30:15.250, 172800)
+11:30:15.250 PM (true, 11) None
+from midnight: 84615s
+invalid: None None
+-- rounding
+    10s round=2024-12-31 14:37:30 UTC trunc=2024-12-31 14:37:20 UTC
+   900s round=2024-12-31 14:30:00 UTC trunc=2024-12-31 14:30:00 UTC
+ 21600s round=2024-12-31 12:00:00 UTC trunc=2024-12-31 12:00:00 UTC
+ 86400s round=2025-01-01 00:00:00 UTC trunc=2024-12-31 00:00:00 UTC
+subsecs 2024-12-31 14:37:29.990 UTC / 2024-12-31 14:37:29.987600 UTC
+round errors: duration exceeds num_nanoseconds limit | duration exceeds num_nanoseconds limit
+-- limits
++262142-12-31 23:59:59.999999999 + 1s = None
+time since epoch: 482112:00:00
+--- stderr
+
+thread 'main' panicked at src/bin/shift_planner.rs:74:18:
+`NaiveDateTime + TimeDelta` overflowed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

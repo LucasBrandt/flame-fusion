@@ -1,0 +1,141 @@
+exit 2
+--- stdout
+$ vcs clone url --depth=3 -C /tmp
+Vcs { dir: Some("/tmp"), command: Clone { url: "url", depth: Some(3), mirror: false } }
+$ vcs diff
+Vcs { dir: None, command: Diff { base: None, head: None, color: "auto" } }
+$ vcs diff a b --color
+Vcs { dir: None, command: Diff { base: Some("a"), head: Some("b"), color: "always" } }
+$ vcs -C x diff --color=never
+Vcs { dir: Some("x"), command: Diff { base: None, head: None, color: "never" } }
+$ vcs remote rm one two -y
+Vcs { dir: None, command: Remote(Remove { names: ["one", "two"], force: true, yes: true }) }
+$ vcs bisect --start -n 3
+run external ["bisect", "--start", "-n", "3"] in None
+$ vcs clone url --depth 3 --mirror
+[an argument cannot be used with one or more of the other specified arguments] error: the argument '--depth <DEPTH>' cannot be used with '--mirror'
+
+Usage: vcs clone --depth <DEPTH> <URL>
+
+For more information, try '--help'.
+
+$ vcs clone url --depth 1001
+[invalid value for one of the arguments] error: invalid value '1001' for '--depth <DEPTH>': 1001 is not in 1..=1000
+
+For more information, try '--help'.
+
+$ vcs clone
+[] Copy a repository
+
+Usage: vcs clone [OPTIONS] <URL>
+
+Arguments:
+  <URL>  
+
+Options:
+  -C <PATH>            Run as if started in PATH
+      --depth <DEPTH>  
+      --mirror         
+  -h, --help           Print help
+
+$ vcs diff --color=sometimes
+[one of the values isn't valid for an argument] error: invalid value 'sometimes' for '--color[=<WHEN>]'
+  [possible values: always, auto, never]
+
+For more information, try '--help'.
+
+$ vcs remote
+[] Manage remotes
+
+Usage: vcs remote [OPTIONS] <COMMAND>
+
+Commands:
+  add   Register a remote
+  rm    Forget a remote [aliases: remove, delete]
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+  -C <PATH>   Run as if started in PATH
+  -h, --help  Print help
+
+$ vcs remote ad
+[unrecognized subcommand] error: unrecognized subcommand 'ad'
+
+  tip: a similar subcommand exists: 'add'
+
+Usage: vcs remote [OPTIONS] <COMMAND>
+
+For more information, try '--help'.
+
+$ vcs remote rm a b c
+[unexpected value for an argument found] error: unexpected value 'c' for '<NAMES>...' found; no more were expected
+
+Usage: vcs remote rm [OPTIONS] <NAMES>...
+
+For more information, try '--help'.
+
+$ vcs remote add origin
+[one or more required arguments were not provided] error: the following required arguments were not provided:
+  <URL>
+
+Usage: vcs remote add <NAME> <URL>
+
+For more information, try '--help'.
+
+$ vcs remote --help
+[] Manage remotes
+
+Usage: vcs remote [OPTIONS] <COMMAND>
+
+Commands:
+  add   Register a remote
+  rm    Forget a remote [aliases: remove, delete]
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+  -C <PATH>   Run as if started in PATH
+  -h, --help  Print help
+
+$ vcs help remote rm
+[] Forget a remote
+
+Usage: vcs remote rm [OPTIONS] <NAMES>...
+
+Arguments:
+  <NAMES>...  
+
+Options:
+  -C <PATH>    Run as if started in PATH
+  -f, --force  
+  -y, --yes    
+  -h, --help   Print help
+
+$ vcs --version
+[] vcs 2.0.0-rc.1
+
+$ vcs 
+[] A tiny version control front end
+
+Usage: vcs [OPTIONS] <COMMAND>
+
+Commands:
+  clone   Copy a repository
+  diff    Show differences
+  remote  Manage remotes
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+  -C <PATH>      Run as if started in PATH
+  -h, --help     Print help
+  -V, --version  Print version
+
+ansi: "\u{1b}[1m\u{1b}[31merror:\u{1b}[0m the following required arguments were not provided:\n  \u{1b}[32m<NAMES>...\u{1b}[0m\n\n\u{1b}[1m\u{1b}[4mUsage:\u{1b}[0m \u{1b}[32mvcs remote rm\u{1b}[0m <NAMES>...\n\nFor more information, try '\u{1b}[32m--help\u{1b}[0m'.\n"
+handing over to clap
+--- stderr
+error: unexpected argument '--dept' found
+
+  tip: a similar argument exists: '--depth'
+
+Usage: vcs clone --depth <DEPTH> <URL>
+
+For more information, try '--help'.

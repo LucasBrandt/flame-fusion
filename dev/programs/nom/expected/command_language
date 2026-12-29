@@ -1,0 +1,36 @@
+exit 1
+--- stdout
+"fd 10 rt 90 FORWARD 5"
+  [Move(10), Turn(90), Move(5)]
+"repeat 3 [ fd 10 rt 90 repeat 2 [lt 180] ] bk 4"
+  [Repeat(3, [Move(10), Turn(90), Repeat(2, [Turn(-180)])]), Move(-4)]
+"pen #ff8000 penup"
+  [Pen(Some((255, 128, 0))), Pen(None)]
+""
+  []
+"fd"
+  syntax error near `fd` (End of file)
+"fd 10 jump 3"
+  syntax error near `jump 3` (End of file)
+"pen #ff80zz"
+  bad colour: invalid digit found in string
+"pen #ff"
+  syntax error near `` (End of file)
+"repeat 5000 [fd 1]"
+  refusing to repeat 5000 times
+"repeat 2 [fd 1"
+  syntax error near `` (Char)
+"fd 99999999999"
+  syntax error near `fd 99999` (End of file)
+-- combinator tour
+Ok(("!", ("a", "b", "c")))
+Ok((";", ("k9=42", ("k9", "42"))))
+Ok((" world", "Hello"))
+Ok(("ef", ["de", "ad", "be"]))
+Ok(("x", None)) Ok(("four", 4))
+Err(Error(Error { input: "two", code: Fail }))
+Ok(("", ["a", "ab", "ab"]))
+Ok(("x", ("é", "ß")))
+[3, 3, 5] then Ok(("; four", ()))
+--- stderr
+Error: Error { input: ",,3", code: Eof }

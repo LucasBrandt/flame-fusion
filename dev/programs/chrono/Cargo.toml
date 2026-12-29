@@ -1,0 +1,10 @@
+[package]
+name = "uses-chrono"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["std", "alloc"] }

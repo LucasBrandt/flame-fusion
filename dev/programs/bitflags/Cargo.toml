@@ -1,0 +1,9 @@
+[package]
+name = "uses-bitflags"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[dependencies]
+bitflags = "2.13.2"

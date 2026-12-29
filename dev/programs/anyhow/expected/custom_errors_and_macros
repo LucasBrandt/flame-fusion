@@ -1,0 +1,44 @@
+exit 101
+--- stdout
+  compile attempt 1: object 1 missing
+  compile attempt 2: object 2 missing
+300
+  upload attempt 1: chunk 1
+nightly job
+nightly job: task upload failed after 2 attempts: chunk 2: encoding: an error occurred when formatting an argument
+nightly job
+
+Caused by:
+    0: task upload failed after 2 attempts
+    1: chunk 2
+    2: encoding
+    3: an error occurred when formatting an argument
+0: nightly job
+1: task upload failed after 2 attempts
+2: chunk 2
+3: encoding
+4: an error occurred when formatting an argument
+attempts: Some([20, 0])
+1
+Err(from legacy
+
+Caused by:
+    legacy string error)
+(42, '7')
+literal / literal / source=false
+captured inline / captured inline / source=false
+1-1-'x' / 1-1-'x' / source=false
+format_err     3 / format_err     3 / source=false
+an error occurred when formatting an argument / an error occurred when formatting an argument / source=false
+a {string} / a {string} / source=false
+an error occurred when formatting an argument true
+reallocated: a {string}
+--- stderr
+
+thread 'main' panicked at src/bin/custom_errors_and_macros.rs:100:80:
+called `Result::unwrap()` on an `Err` value: halving 7
+
+Caused by:
+    0: odd input
+    1: an error occurred when formatting an argument
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

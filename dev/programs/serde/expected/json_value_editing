@@ -1,0 +1,75 @@
+exit 101
+--- stdout
+{"a/b":{"m~n":[true,false,null]},"dyn-3":[1,"two",3.0],"empty":[],"features":["derive","std"],"name":"widget","nested":[{"id":1},{"id":2}],"size":{"h":2.5,"unit":null,"w":10},"version":3}
+{
+  "a/b": {
+    "m~n": [
+      true,
+      false,
+      null
+    ]
+  },
+  "dyn-3": [
+    1,
+    "two",
+    3.0
+  ],
+  "empty": [],
+  "features": [
+    "derive",
+    "std"
+  ],
+  "name": "widget",
+  "nested": [
+    {
+      "id": 1
+    },
+    {
+      "id": 2
+    }
+  ],
+  "size": {
+    "h": 2.5,
+    "unit": null,
+    "w": 10
+  },
+  "version": 3
+}
+name=Some("widget") missing=Null
+h=Some(2.5) as_i64=None
+ptr=Some(Bool(false))
+ptr=Some(Number(2)) None
+taken=["derive","std"] left=null
+/a~1b/m~0n/0 = true
+/a~1b/m~0n/1 = false
+/a~1b/m~0n/2 = null
+/dyn-3/0 = 1
+/dyn-3/1 = "two"
+/dyn-3/2 = 3.0
+/empty/now = "object"
+/features = null
+/nested/0/id = "replaced"
+/nested/1/id = 2
+/nested/2/0 = 1
+/nested/2/1 = 2
+/size/depth = 7
+/size/h = 2.5
+/size/unit = "cm"
+/version = 3
+version 3 -> 4
+keys: ["a/b", "counter", "empty", "features", "nested", "size", "version"]
+     a/b: object
+ counter: integer
+   empty: object
+features: null
+  nested: array
+    size: object
+ version: integer
+Object {"depth": Number(7), "h": Number(2.5), "unit": String("cm")}
+true
+{"x":1,"y":2} ["p","q"]
+--- stderr
+
+thread 'main' panicked at REGISTRY/serde_json-1.0.157/src/value/index.rs:102:18:
+cannot access key "key" in JSON number
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

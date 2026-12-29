@@ -1,0 +1,163 @@
+exit 2
+--- stdout
+$ served 
+  serving "." on 127.0.0.1:8080
+  port came from DefaultValue, set by user: false
+  max body None, log None, index true
+  tls false http2 false indices None
+$ served public -p9000 --host ::1 --max-body=16k --log
+  serving "public" on [::1]:9000
+  port came from CommandLine, set by user: true
+  max body Some(16384), log Some("SHORT"), index true
+  tls false http2 false indices None
+$ served -H X-A 1 --header X-B 2 --log=all --no-index --cert c.pem --key k.pem --http2
+  serving "." on 127.0.0.1:8080
+  port came from DefaultValue, set by user: false
+  max body None, log Some("ALL"), index false
+  header X-A: 1
+  header X-B: 2
+  tls true http2 true indices Some([2, 3, 5, 6])
+$ served --port 80
+ValueValidation: error: invalid value '80' for '--port <PORT>': 80 is not in 1024..=65535
+
+For more information, try '--help'.
+  context Invalid Argument = --port <PORT>
+  context Invalid Value = 80
+$ served --port http
+ValueValidation: error: invalid value 'http' for '--port <PORT>': invalid digit found in string
+
+For more information, try '--help'.
+  context Invalid Argument = --port <PORT>
+  context Invalid Value = http
+$ served --host localhost
+ValueValidation: error: invalid value 'localhost' for '--host <ADDR>': invalid IP address syntax
+
+For more information, try '--help'.
+  context Invalid Argument = --host <ADDR>
+  context Invalid Value = localhost
+$ served --max-body 12q
+ValueValidation: error: invalid value '12q' for '--max-body <SIZE>': unknown unit `q`
+
+For more information, try '--help'.
+  context Invalid Argument = --max-body <SIZE>
+  context Invalid Value = 12q
+$ served --max-body 99999999999999999999
+ValueValidation: error: invalid value '99999999999999999999' for '--max-body <SIZE>': number too large to fit in target type
+
+For more information, try '--help'.
+  context Invalid Argument = --max-body <SIZE>
+  context Invalid Value = 99999999999999999999
+$ served -H X-A
+WrongNumberOfValues: error: 2 values required for '--header <NAME> <VALUE>' but 1 was provided
+
+Usage: served [OPTIONS] [DIR]
+
+For more information, try '--help'.
+  context Invalid Argument = --header <NAME> <VALUE>
+$ served -H  v
+InvalidValue: error: a value is required for '--header <NAME> <VALUE>' but none was supplied
+
+For more information, try '--help'.
+  context Invalid Argument = --header <NAME> <VALUE>
+  context Invalid Value = 
+$ served --log=loud
+InvalidValue: error: invalid value 'loud' for '--log[=<log>]'
+  [possible values: off, short, full]
+
+For more information, try '--help'.
+  context Invalid Argument = --log[=<log>]
+  context Invalid Value = loud
+$ served --cert c.pem
+MissingRequiredArgument: error: the following required arguments were not provided:
+  --key <FILE>
+
+Usage: served --cert <FILE> --key <FILE> [DIR]
+
+For more information, try '--help'.
+  context Invalid Argument = --key <FILE>
+$ served --http1 --http2
+ArgumentConflict: error: the argument '--http1' cannot be used with '--http2'
+
+Usage: served --http1 [DIR]
+
+For more information, try '--help'.
+  context Invalid Argument = --http1
+$ served --prot 9000
+UnknownArgument: error: unexpected argument '--prot' found
+
+  tip: a similar argument exists: '--port'
+
+Usage: served --port <PORT> [DIR]
+
+For more information, try '--help'.
+  context Invalid Argument = --prot
+Serves a directory over HTTP
+
+Usage: served [OPTIONS] [DIR]
+
+Arguments:
+  [DIR]
+          Directory to serve
+          
+          [default: .]
+
+Options:
+  -p, --port <PORT>
+          Port to listen on
+          
+          [default: 8080]
+
+      --host <ADDR>
+          Address to bind
+          
+          [default: 127.0.0.1]
+
+      --max-body <SIZE>
+          Largest accepted request
+
+  -H, --header <NAME> <VALUE>
+          Extra response header
+
+      --log[=<log>]
+          Possible values:
+          - off
+          - short: one line
+          - full
+
+      --cert <FILE>
+          
+
+      --key <FILE>
+          
+
+      --http2
+          Force HTTP/2
+
+      --http1
+          Force HTTP/1.1
+
+      --no-index
+          Hide directory listings
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+Report bugs to the tracker.
+
+Usage: served [OPTIONS] [DIR]
+served 0.3.1
+error: 11 bad invocations
+
+Usage: served [OPTIONS] [DIR]
+
+For more information, try '--help'.
+
+--- stderr
+error: 11 bad invocations
+
+Usage: served [OPTIONS] [DIR]
+
+For more information, try '--help'.

@@ -1,0 +1,151 @@
+exit 0
+--- stdout
+$ todo add milk -t shop,food
+  added #1
+$ todo a -vv taxes --priority urgent
+  [v2] list=inbox Add(AddArgs { title: "taxes", priority: Some(High), tags: [] })
+  added #2
+$ todo --list work add report --tag=q3 --tag q4 -p low
+  added #3
+$ todo show
+   2 taxes         High 
+   1 milk          Normal shop/food
+   3 report        Low q3/q4
+$ todo done 1 3
+  finished "milk"
+  finished "report"
+$ todo show --all --order title -v
+  [v1] list=inbox Show { order: Title, all: true }
+  x1 milk          Normal shop/food
+  x3 report        Low q3/q4
+   2 taxes         High 
+$ todo done 9
+  failed: no task #9
+$ todo done 0
+(ValueValidation, exit 2, stderr true)
+error: invalid value '0' for '<IDS>...': 0 is not in 1..=4294967295
+
+For more information, try '--help'.
+
+$ todo done
+(MissingRequiredArgument, exit 2, stderr true)
+error: the following required arguments were not provided:
+  <IDS>...
+
+Usage: todo done <IDS>...
+
+For more information, try '--help'.
+
+$ todo add
+(MissingRequiredArgument, exit 2, stderr true)
+error: the following required arguments were not provided:
+  <TITLE>
+
+Usage: todo add <TITLE>
+
+For more information, try '--help'.
+
+$ todo add x -p medium
+(InvalidValue, exit 2, stderr true)
+error: invalid value 'medium' for '--priority <PRIORITY>'
+  [possible values: low, normal, high]
+
+For more information, try '--help'.
+
+$ todo shwo
+(InvalidSubcommand, exit 2, stderr true)
+error: unrecognized subcommand 'shwo'
+
+  tip: a similar subcommand exists: 'show'
+
+Usage: todo [OPTIONS] <COMMAND>
+
+For more information, try '--help'.
+
+$ todo show --order
+(InvalidValue, exit 2, stderr true)
+error: a value is required for '--order <ORDER>' but none was supplied
+  [possible values: priority, title, added-first]
+
+For more information, try '--help'.
+
+$ todo add a b
+(UnknownArgument, exit 2, stderr true)
+error: unexpected argument 'b' found
+
+Usage: todo add [OPTIONS] <TITLE>
+
+For more information, try '--help'.
+
+$ todo --help
+(DisplayHelp, exit 0, stderr false)
+Keep track of things to do
+
+Usage: todo [OPTIONS] <COMMAND>
+
+Commands:
+  add   Add a task [alias: a]
+  done  Mark tasks as finished
+  show  Show tasks
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+  -v, --verbose...   Increase logging verbosity (repeatable)
+  -l, --list <NAME>  Name of the list to operate on [default: inbox]
+  -h, --help         Print help
+  -V, --version      Print version
+
+$ todo help add
+(DisplayHelp, exit 0, stderr false)
+Add a task
+
+Usage: todo add [OPTIONS] <TITLE>
+
+Arguments:
+  <TITLE>
+          What needs doing
+
+Options:
+  -p, --priority <PRIORITY>
+          Priority level
+
+          Possible values:
+          - low
+          - normal: The usual
+          - high
+
+  -v, --verbose...
+          Increase logging verbosity (repeatable)
+
+  -t, --tag <TAGS>
+          Labels, separated by commas
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+$ todo done --version
+(DisplayVersion, exit 0, stderr false)
+todo-done 1.4.0
+
+$ todo 
+(DisplayHelpOnMissingArgumentOrSubcommand, exit 2, stderr true)
+Keep track of things to do
+
+Usage: todo [OPTIONS] <COMMAND>
+
+Commands:
+  add   Add a task [alias: a]
+  done  Mark tasks as finished
+  show  Show tasks
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+  -v, --verbose...   Increase logging verbosity (repeatable)
+  -l, --list <NAME>  Name of the list to operate on [default: inbox]
+  -h, --help         Print help
+  -V, --version      Print version
+
+--- stderr

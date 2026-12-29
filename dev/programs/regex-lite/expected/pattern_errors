@@ -1,0 +1,54 @@
+exit 101
+--- stdout
+(                  found open group without closing ')'
+)                  found closing ')' without matching '('
+a)                 found closing ')' without matching '('
+(?<n               expected end of capture group name, but got end of pattern
+(?<1>x)            invalid group name
+(?<a>.)(?<a>.)     duplicate capture group name
+[a-z               found unclosed character class
+[z-a]              invalid range in character class
+[]                 character class begins with literal ']' but has no closing bracket
+*                  uncounted repetition operator must be applied to a sub-expression
+a**                ok, matches empty: true
+a{2                found incomplete and unclosed counted repetition operator
+a{3,1}             found counted repetition with a min bigger than its max
+a{,5}              expected decimal number, but found no digits
+\                  saw start of escape sequence, but saw end of pattern before it finished
+\q                 unrecognized escape sequence
+\p{Greek}          Unicode character classes are not supported
+\xZZ               expected fixed length hexadecimal number, but got non-hex digit
+\x{110000}         got invalid hexadecimal number in braces
+(?z)               unrecognized inline flag
+(?i                expected ':' or ')' to end inline flags, but got end of pattern
+(a)\1              backreferences are not supported
+(?=x)              look-around is not supported
+x{1001}{1001}      compiled regex exceeded size limit
+[[:foo:]]          nested character classes are not supported
+[a&&b]             character class intersection is not supported
+25 of 26 rejected
+size limit: compiled regex exceeded size limit
+nest limit: pattern has too much nesting
+192.168.0.1  ["ipv4"]
+256.1.1.1    []
+#FfAa09      ["hex color"]
+#12345       []
+_tmp1        ["identifier"]
+-1.5e-3      ["float"]
+.5           ["float"]
+"a \" b"     ["quoted"]
+10           ["float"]
+<.+>       Some("<b>bold</b>")
+<.+?>      Some("<b>")
+<[^>]*>    Some("<b>")
+(?U)<.+>   Some("<b>")
+(?s)<.+>   Some("<b>bold</b>\n<i>")
+find_at: Some(Match { start: 8, end: 11, string: "baz" })
+shortest: Some(2)
+display=\b\w+\b debug=Regex("\\b\\w+\\b")
+rule trailing is broken: found open group without closing ')' / Error { msg: "found open group without closing ')'" }
+--- stderr
+
+thread 'main' panicked at src/bin/pattern_errors.rs:66:46:
+called `Result::unwrap()` on an `Err` value: Error { msg: "found open group without closing ')'" }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

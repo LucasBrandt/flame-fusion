@@ -1,0 +1,126 @@
+exit 101
+--- stdout
+dependencies: table
+  log: string
+    = "0.4"
+  serde: table
+    features: array
+      [0] string
+        = "derive"
+    version: string
+      = "1"
+package: table
+  authors: array
+    [0] string
+      = "A <a@x.org>"
+    [1] string
+      = "B"
+  name: string
+    = "demo"
+  published: datetime
+    = 2024-02-29T12:30:00Z
+  version: string
+    = "1.4.2"
+profile: table
+  release: table
+    lto: boolean
+      = true
+    opt-level: integer
+      = 3
+    ratio: float
+      = 0.75
+new version: 1.5.0
+removed: Some(String("0.4"))
+removed: None
+---- compact
+[[bin]]
+name = "one"
+
+[[bin]]
+name = "two"
+
+[dependencies]
+toml = "1.0"
+
+[dependencies.core]
+optional = true
+path = "../core"
+
+[dependencies.serde]
+features = ["derive", "rc", "extra1", "extra2"]
+version = "1"
+
+[package]
+authors = ["A <a@x.org>", "B"]
+name = "demo"
+published = 2024-02-29T12:30:00Z
+version = "1.5.0"
+
+[package.metadata]
+dates = [1979-05-27, 07:32:00]
+
+[package.metadata.nested]
+"quoted key" = -17
+
+[profile.release]
+lto = true
+opt-level = 3
+ratio = 0.75
+
+---- pretty
+[[bin]]
+name = "one"
+
+[[bin]]
+name = "two"
+
+[dependencies]
+toml = "1.0"
+
+[dependencies.core]
+optional = true
+path = "../core"
+
+[dependencies.serde]
+features = [
+    "derive",
+    "rc",
+    "extra1",
+    "extra2",
+]
+version = "1"
+
+[package]
+authors = [
+    "A <a@x.org>",
+    "B",
+]
+name = "demo"
+published = 2024-02-29T12:30:00Z
+version = "1.5.0"
+
+[package.metadata]
+dates = [
+    1979-05-27,
+    07:32:00,
+]
+
+[package.metadata.nested]
+"quoted key" = -17
+
+[profile.release]
+lto = true
+opt-level = 3
+ratio = 0.75
+
+identical: true
+Some(true) Some(3) Some(0.75)
+int as float: None
+published: Some("2024-02-29T12:30:00Z")
+same type: true
+missing: None
+--- stderr
+
+thread 'main' panicked at src/bin/edit_manifest.rs:100:27:
+index not found
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

@@ -1,0 +1,43 @@
+exit 1
+--- stdout
+2024-02-29T23:59:60Z             -> 2024-02-29 23:59:60
+1996-12-19T16:39:57-08:00        -> 1996-12-20 00:39:57
+Tue, 1 Jul 2003 10:52:37 +0200   -> 2003-07-01 08:52:37
+2015-09-05 23:56:04.123456       -> 2015-09-05 23:56:04.123456
+2024-06-01T08:30                 -> 2024-06-01 08:30:00
+24.12.2023 18:00                 -> 2023-12-24 18:00:00
+Jan  5, 2021 12:05 AM            -> 2021-01-05 00:05:00
+14/07/1789                       -> 1789-07-14 00:00:00
+20240131                         -> 2024-01-31 00:00:00
+2024-060                         -> 2024-02-29 00:00:00
+2020-W53-5                       -> 2021-01-01 00:00:00
+3 March 1999                     -> 1999-03-03 00:00:00
+unrecognised date: "yesterday"
+-- errors
+2024-02-30                         input is out of range [OutOfRange]
+2024-13-01                         input is out of range [OutOfRange]
+2024-1                             premature end of input [TooShort]
+2024-01-01x                        trailing input [TooLong]
+(empty)                            premature end of input [TooShort]
+25:00                              input is out of range [OutOfRange]
+12:34:56.789                       12:34:56.789
+only a year                        input is not enough for unique date and time [NotEnough]
+wrong weekday                      no possible date and time matching input [Impossible]
+bad format                         bad or unsupported format string [BadFormat]
+rfc3339 without zone               premature end of input [TooShort]
+rfc2822 wrong day                  no possible date and time matching input [Impossible]
+offset                             +05:30
+bad offset                         input contains invalid characters [Invalid]
+Ok(Thu) Err("ParseWeekdayError { .. }")
+Err(ParseMonthError { .. }) Err("out of range")
+-- parsed with offsets
+2023-03-26 01:30:00.500 +01:00 | 2023-03-26T01:30:00.500+01:00 | 2023-03-26 00:30:00.500 UTC
+2023-03-26 00:30:00 UTC, ts=1679790600
+2024-05-06 rest=" and then some"
+-- format strings
+"%Y/%m" valid=true [Numeric(Year, Zero), Literal("/"), Numeric(Month, Zero)]
+"%Q" valid=false [Error]
+"at %T" valid=true [Literal("at"), Space(" "), Numeric(Hour, Zero), Literal(":"), Numeric(Minute, Zero), Literal(":"), Numeric(Second, Zero)]
+--- stderr
+deadline 2024-11-31 is not a real day
+Error: ParseError(OutOfRange)

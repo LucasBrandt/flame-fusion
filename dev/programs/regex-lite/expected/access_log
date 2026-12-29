@@ -1,0 +1,17 @@
+exit 65
+--- stdout
+groups: ["ip", "user", "date", "h", "m", "s", "method", "path", "query", "status", "bytes"]
+captures_len: 12
+query "id=7" at 63..67
+Hit { ip: "127.0.0.1", user: None, time: (13, 55, 36), method: "GET", path: "/index.html", status: 200, bytes: Some(2326) }
+Hit { ip: "10.0.0.7", user: Some("alice"), time: (13, 55, 40), method: "POST", path: "/api/items", status: 201, bytes: Some(57) }
+Hit { ip: "10.0.0.7", user: Some("alice"), time: (13, 56, 2), method: "GET", path: "/api/items", status: 500, bytes: None }
+Hit { ip: "192.168.1.9", user: None, time: (14, 1, 11), method: "GET", path: "/favicon.ico", status: 404, bytes: Some(209) }
+Hit { ip: "127.0.0.1", user: Some("bob"), time: (14, 7, 0), method: "DELETE", path: "/api/items/3", status: 204, bytes: Some(0) }
+2xx: /index.html /api/items /api/items/3
+4xx: /favicon.ico
+5xx: /api/items
+total bytes 2592, users ["alice", "alice", "bob"], last at Some((14, 7, 0))
+1 DELETE from 127.0.0.1
+--- stderr
+warning: line 4: cannot parse "this line is garbage"

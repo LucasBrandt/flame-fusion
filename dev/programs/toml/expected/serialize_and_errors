@@ -1,0 +1,145 @@
+exit 2
+--- stdout
+name = """
+nightly "x"\tüber
+line 2"""
+ratio = 3.0
+limits = [-9223372036854775808, 9223372036854775807]
+created = 1987-07-05T17:45:56.123+02:00
+
+[owner]
+id = 7
+at = 06:05:04
+
+[[jobs]]
+kind = "Build"
+target = "wasm32"
+
+[[jobs]]
+kind = "Test"
+filter = ["a", "it's"]
+due = 2030-01-09
+
+[env]
+PATH = "/bin"
+"with space" = ""
+"é" = '\'
+
+name = """
+nightly "x"\tüber
+line 2"""
+ratio = 3.0
+limits = [
+    -9223372036854775808,
+    9223372036854775807,
+]
+created = 1987-07-05T17:45:56.123+02:00
+
+[owner]
+id = 7
+at = 06:05:04
+
+[[jobs]]
+kind = "Build"
+target = "wasm32"
+
+[[jobs]]
+kind = "Test"
+filter = [
+    "a",
+    "it's",
+]
+due = 2030-01-09
+
+[env]
+PATH = "/bin"
+"with space" = ""
+"é" = '\'
+
+round trip: true
+== serialize errors
+Err("unsupported i32 type")
+Ok("big = 18446744073709551615\n")
+Err("unsupported unit type")
+Ok("inf = inf\n")
+== parse errors
+ok: low=1 at 6..7, high=2 at 15..16
+span=Some(0..0) message=missing field `high`
+TOML parse error at line 1, column 1
+  |
+1 | low = 1
+  | ^
+missing field `high`
+
+span=Some(15..18) message=invalid type: string "2", expected i64
+TOML parse error at line 2, column 8
+  |
+2 | high = "2"
+  |        ^^^
+invalid type: string "2", expected i64
+
+span=Some(8..11) message=duplicate key
+TOML parse error at line 2, column 1
+  |
+2 | low = 2
+  | ^^^
+duplicate key
+
+span=Some(6..6) message=string values must be quoted, expected literal string
+TOML parse error at line 1, column 7
+  |
+1 | low = 
+  |       ^
+string values must be quoted, expected literal string
+
+span=Some(15..35) message=invalid type: integer `99999999999999999999` as i128, expected i64
+TOML parse error at line 2, column 8
+  |
+2 | high = 99999999999999999999
+  |        ^^^^^^^^^^^^^^^^^^^^
+invalid type: integer `99999999999999999999` as i128, expected i64
+
+span=Some(8..8) message=unclosed table, expected `]`
+TOML parse error at line 1, column 9
+  |
+1 | [section
+  |         ^
+unclosed table, expected `]`
+
+span=Some(19..19) message=invalid literal string, expected `'`
+TOML parse error at line 1, column 20
+  |
+1 | low = 'unterminated
+  |                    ^
+invalid literal string, expected `'`
+
+span=Some(6..16) message=invalid date, expected month between 01 and 12
+TOML parse error at line 1, column 7
+  |
+1 | low = 1979-13-01
+  |       ^^^^^^^^^^
+invalid date, expected month between 01 and 12
+
+span=Some(8..8) message=missing escaped value, expected `b`, `e`, `f`, `n`, `r`, `\`, `"`, `x`, `u`, `U`
+TOML parse error at line 1, column 9
+  |
+1 | low = "\q"
+  |         ^
+missing escaped value, expected `b`, `e`, `f`, `n`, `r`, `\`, `"`, `x`, `u`, `U`
+
+span=Some(7..8) message=unexpected leading zero, expected nothing
+TOML parse error at line 1, column 8
+  |
+1 | high = 01
+  |        ^
+unexpected leading zero, expected nothing
+
+span=Some(4..4) message=key with no value, expected `=`
+TOML parse error at line 1, column 5
+  |
+1 | low 5
+  |     ^
+key with no value, expected `=`
+
+--- stderr
+low at bytes 6..8 exceeds high; 11 earlier errors

@@ -1,0 +1,39 @@
+exit 4
+--- stdout
+-- timeline
+00:00 cron tick
+00:01 web  GET /
+00:02 db   SELECT
+00:05 db   SELECT
+00:05 web  GET /login
+01:00 cron tick
+01:02 web  POST /login
+01:03 db   INSERT
+01:04 db   COMMIT
+02:00 cron tick
+kmerge: 0,1,2,4,5,7,8,9
+merge:  [1, 2, 3, 3, 4, 5]
+merge_by desc: [9, 8, 6, 5, 1, 0]
+-- gaps
+quiet from 00:05 to 01:00 (55s)
+quiet from 01:04 to 02:00 (56s)
+-- inventory
+  ok      bolt x40
+  extra   cog x1
+  missing gear x6
+  count   nut: expected 40, found 38 (-2)
+  ok      pipe x3
+  extra   wire x9
+-- zips
+  1| a |
+  2|  b  |
+  3|   c   |
+  multizip [("a", 3, 'x'), ("b", 5, 'y'), ("c", 7, 'z')]
+  Both("a", 10) left=Some("a") has_right=true
+  Both("b", 20) left=Some("b") has_right=true
+  Both("c", 30) left=Some("c") has_right=true
+  Right(40) left=None has_right=true
+  interleave 1 2 3 4 6 8
+  shortest   1 2 3 4
+--- stderr
+4 inventory problems

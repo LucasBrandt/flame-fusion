@@ -1,0 +1,31 @@
+exit 0
+--- stdout
+inline [0, 1, 2] spilled=false
+inline scope           dropped [0, 1, 2], live 0
+heap [0, 1, 2, 3, 4, 5] spilled=true
+heap scope             dropped [0, 1, 2, 3, 4, 5], live 0
+truncate(5)            dropped [5, 6], live 5
+remove(1) kept         dropped [], live 5
+drop(taken)            dropped [1], live 4
+retain                 dropped [3], live 3
+left [0, 2, 4]
+assign v[0]            dropped [0], live 3
+first drained: Some(50)
+partial drain          dropped [50], live 2
+drain finished         dropped [2], live 1
+left [4]
+clone [104] of [4]
+drop clone             dropped [104], live 1
+clear                  dropped [4], live 0
+ends 10 and 15, 4 between: [11, 12, 13, 14]
+drop IntoIter          dropped [11, 12, 13, 14], live 2
+drop picked            dropped [10, 15], live 0
+nested [[20, 21], [30]]
+flatten                dropped [], live 3
+into_vec               dropped [], live 3
+split [20] [21, 30]
+drop tuple             dropped [21, 30, 20], live 0
+repeat [101, 101, 1]
+drop repeat            dropped [101, 101, 1], live 0
+references to the log: 1
+--- stderr

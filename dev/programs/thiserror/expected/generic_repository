@@ -1,0 +1,17 @@
+exit 101
+--- stdout
+Ok(Person { name: "Ada", age: 36 })
+Err(Conflict { key: "ada", existing: "Person { name: \"Ada\", age: 36 }" })
+no entry for key bob
+true
+2
+batch stopped after 1 of 2 <- validation failed <- age 400 exceeds 150
+  innermost age error: Some(TooOld { age: 400 })
+batch stopped after 0 of 1 <- key 1 already holds Person { name: "A", age: 1 }
+  innermost age error: None
+stored: [1, 2, 3]
+--- stderr
+
+thread 'main' panicked at src/bin/generic_repository.rs:108:20:
+called `Result::unwrap()` on an `Err` value: NotFound(99)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

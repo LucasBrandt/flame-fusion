@@ -1,0 +1,24 @@
+exit 1
+--- stdout
+1 + 2 * 3            7
+2 ^ 3 ^ 2            512
+-(4 - 6) * 0.5       1
+8 / 4 / 2            1
+                     error: lexing failed: nothing to evaluate
+1 + $                error: lexing failed: unexpected character '$' at offset 4
+1.2.3 + 1            error: lexing failed: bad number "1.2.3" at offset 0: invalid float literal
+2 * (3 + (4 / 0))    error: evaluating `2 * (3 + (4 / 0))`: in group opened at 4: in group opened at 9: division by zero at offset 12
+(1 + 2               error: evaluating `(1 + 2`: group opened at 0 is never closed
+1 2                  error: 1 trailing token(s) in `1 2`
+3 + * 4              error: evaluating `3 + * 4`: unexpected Op('*') at offset 4
+-                    error: evaluating `-`: in negation: unexpected end of input
+)                    error: evaluating `)`: unexpected Close at offset 0
+sum 14
+--- stderr
+Error: final expression
+
+Caused by:
+    0: evaluating `(1 + (2 / (3 - 3)))`
+    1: in group opened at 0
+    2: in group opened at 5
+    3: division by zero at offset 8

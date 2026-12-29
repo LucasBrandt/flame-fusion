@@ -1,0 +1,27 @@
+exit 1
+--- stdout
+Ok(User { id: 3, name: "li", admin: true })
+Err("lookup \"nobody\": got zero elements when exactly one was expected; candidates []")
+Err("lookup \"maria\": got at least 2 elements when exactly one was expected; candidates [2, 4]")
+at_most_one: Ok(None)
+debug: ExactlyOneError { first: 1, second: 2, .. }
+sum Ok(42) / Err(ParseIntError { kind: InvalidDigit })
+try_collect: number too large to fit in target type
+good=[4, 6]
+bad=[
+    "\"five\": invalid digit found in string",
+    "\"\": cannot parse integer from empty string",
+]
+fold_ok: Ok(42)
+largest factorial in u32: Done(479001600) -> 479001600
+max at Some(4), min at Some(1)
+max set: [2, 4]
+minmax: MinMax(1, 9) OneElement(5) NoElements
+alphabetical first/last: li root
+smallest: [2, 4] largest: [9, 7]
+tail: [8, 9, 10]
+tuple: Some(("a", "b")) None
+tree: Some("(((1 2) (3 4)) ((5 6) 7))")
+all_equal_value: Err(AllEqualValueError(Some([1, 2])))
+--- stderr
+Error: ExactlyOneError { first: "root", second: "li", .. }

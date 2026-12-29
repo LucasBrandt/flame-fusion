@@ -1,0 +1,44 @@
+exit 0
+--- stdout
+pairs of guests:
+  0: ann & bob
+  1: ann & cid
+  2: ann & dee
+  3: bob & cid
+  4: bob & dee
+  5: cid & dee
+triples as arrays: [["ann", "bob", "cid"], ["ann", "bob", "dee"], ["ann", "cid", "dee"], ["bob", "cid", "dee"]]
+orderings of abc:
+  abc acb bac bca cab cba
+  2-permutations of 1..=4: 12
+coin multisets of size 2: [[1, 1], [1, 5], [1, 10], [5, 5], [5, 10], [10, 10]]
+dice sums:
+   2 *      0.0278
+   3 **     0.0556
+   4 ***    0.0833
+   5 ****   0.1111
+   6 *****  0.1389
+   7 ****** 0.1667
+   8 *****  0.1389
+   9 ****   0.1111
+  10 ***    0.0833
+  11 **     0.0556
+  12 *      0.0278
+cells:
+ 0x+ 0x- 0y+ 0y- 1x+ 1x- 1y+ 1y-
+  menu: soup -> fish -> cake
+  menu: soup -> pasta -> cake
+  menu: soup -> steak -> cake
+  menu: salad -> fish -> cake
+  menu: salad -> pasta -> cake
+  menu: salad -> steak -> cake
+powerset sizes: [1, 2, 4, 8, 16]
+knapsack( 0) = Some((0, 0, []))
+knapsack( 3) = Some((5, 3, ["rope", "lamp"]))
+knapsack( 6) = Some((10, 6, ["stove", "rope", "lamp"]))
+knapsack(10) = Some((14, 10, ["tent", "rope", "lamp"]))
+knapsack(15) = Some((20, 15, ["tent", "stove", "rope", "lamp", "book"]))
+send+more=money: Some((9567, 1085, 10652))
+edge cases: 1 0 1
+size_hint: (120, Some(120))
+--- stderr

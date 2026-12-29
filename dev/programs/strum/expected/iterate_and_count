@@ -1,0 +1,38 @@
+exit 9
+--- stdout
+4 suits: Clubs, Diamonds, Hearts, Spades
+[Clubs, Diamonds, Hearts, Spades]
+32 cards, first (Clubs, Two), last (Spades, Ace)
+[Clubs, Clubs, Diamonds, Diamonds, Hearts, Spades, Spades] -> Clubs:2 Diamonds:2 Hearts:1 Spades:2
+Clubs        0    3    8   30   44   60   78   98
+Diamonds    16   27   40  110  132  156  182  210
+Hearts      32   51   72  190  220  252  286  322
+Spades      48   75  104  270  308  348  390  434
+Some(Two) Some(Ace) Some(Four) len=4
+(4, Some(4)) rest=[Ten, Jack, Queen, King]
+None None
+[Jack, Ten, Four, Three, Two]
+RankIter { len: 8 }
+cycle [Spades, Clubs, Diamonds]
+[Empty, Circle(0.0), Rectangle { width: 0, height: 0 }, Polygon([], false)]
+["empty", "circle", "hidden", "rectangle", "polygon-shape"] (4, 4) (8, 8)
+rank 1: None
+rank 2: Some(Two)
+rank 4: Some(Four)
+rank 5: None
+rank 10: Some(Ten)
+rank 14: Some(Ace)
+rank 15: None
+code -2: None
+code -1: Some(Unknown)
+code 0: Some(Success)
+code 100: Some(Payload(0, '\0'))
+code 101: Some(Named { detail: "" })
+code 102: None
+Some(Jack)
+adding 2
+adding 4
+adding 11
+adding 14
+--- stderr
+no rank has value 9

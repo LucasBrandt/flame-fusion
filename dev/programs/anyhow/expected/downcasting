@@ -1,0 +1,18 @@
+exit 247
+--- stdout
+0: ok body
+1: server error 503 | request #1: status 503 | ctx=Some(RequestId(1)) http=true
+2: http: too many redirects (last: /loop) | request #2: too many redirects (last: /loop) | ctx=Some(RequestId(2)) http=true
+3: wait 30 | request #3: throttled: rate limited, retry in 30s | ctx=Some(RequestId(3)) http=true
+4: io TimedOut | request #4: connecting: socket timeout | ctx=Some(RequestId(4)) http=false
+5: number problem: invalid digit found in string | request #5: invalid digit found in string | ctx=Some(RequestId(5)) http=false
+6: unclassified | request #6: plain message | ctx=Some(RequestId(6)) http=false
+request #3: throttled: rate limited, retry in 60s
+owned: RateLimited { retry_after: 60 } true
+not http: request #4
+as id: RequestId(4)
+Some("static")
+"owned"
+boxed: request #2, source: too many redirects (last: /loop)
+again: request #2: too many redirects (last: /loop) (3 links)
+--- stderr

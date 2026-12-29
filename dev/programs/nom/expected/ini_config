@@ -1,0 +1,73 @@
+exit 11
+--- stdout
+[server] {
+    "debug": Bool(
+        true,
+    ),
+    "host": Str(
+        "local\thost",
+    ),
+    "port": Int(
+        8080,
+    ),
+    "timeout": Int(
+        15,
+    ),
+}
+[paths.data] {
+    "empty": Str(
+        "",
+    ),
+    "offset": Int(
+        -12,
+    ),
+    "roots": List(
+        [
+            Str(
+                "/a",
+            ),
+            Str(
+                "/b \"q\"",
+            ),
+            Int(
+                3,
+            ),
+        ],
+    ),
+}
+[last] {}
+"[server\nport=1"
+  1:8: expected ']'
+"[a]\nport 80"
+  2:6: expected '='
+"[a]\nk = \"open\nz=1"
+  2:10: expected '"'
+  2:5: in string
+  2:5: in value
+"[a]\nk = [1, 2\n"
+  2:10: expected ']'
+  2:5: in value
+"[a]\nk = 1 2\n"
+  2:7: end of file
+  2:6: in end of line
+"[a]\nk = @\n"
+  2:5: expected '"'
+  2:5: in string
+  2:5: in value
+"stray = 1"
+  1:1: end of file
+  1:1: in top level
+"[]\n"
+  1:2: takewhile1
+  1:2: in section name
+"[a]\n/* never closed"
+  2:3: take until
+"[a]\nk = \"bad \\q escape\""
+  2:6: expected '"'
+  2:5: in string
+  2:5: in value
+"[a]\nk = 99999999999999999999"
+  2:5: expected '"'
+  2:5: in string
+  2:5: in value
+--- stderr

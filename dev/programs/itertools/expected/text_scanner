@@ -1,0 +1,37 @@
+exit 0
+--- stdout
+"let x_1 = 42;"
+    Ident("let")
+    Ident("x_1")
+    Symbol('=')
+    Number(42)
+    Symbol(';')
+"a+b * (c - 10)"
+    Ident("a")
+    Symbol('+')
+    Ident("b")
+    Symbol('*')
+    Symbol('(')
+    Ident("c")
+    Symbol('-')
+    Number(10)
+    Symbol(')')
+"  "
+"9lives"
+    Number(9)
+    Ident("lives")
+rle: 3ab2c4d | abc | ""
+ranges: 1-3,7,9-10,20
+unique:     the quick lazy dog end
+unique_by:  the quick lazy
+duplicates: the quick
+all_unique: false all_equal: true
+contains:   true
+the·quick·the·lazy
+[the, quick, and the]
+de:ad:be:ef:01 | 0xDE 0xAD 0xBE 0xEF 0x01 | 222/173/190/239/1
+<DEAD><BEEF><01>
+[1, 3, 5, 7, 9] [2, 4, 6, 8]
+1 2 3 then Some(10)
+Some('a') Some('b') Some('c') next=Some('a')
+--- stderr

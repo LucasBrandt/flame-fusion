@@ -1,0 +1,81 @@
+exit 1
+--- stdout
+Settings {
+    port: 80,
+    ratio: 0.5,
+    include: Some(
+        Settings {
+            port: 81,
+            ratio: 1.0,
+            include: None,
+        },
+    ),
+}
+=== noport
+display:   missing `port`
+alternate: missing `port`
+debug:     missing `port`
+root:      missing `port`
+length:    1
+=== badport
+display:   invalid port in badport
+alternate: invalid port in badport: invalid digit found in string
+debug:     invalid port in badport
+
+Caused by:
+    invalid digit found in string
+root:      invalid digit found in string
+length:    2
+=== badratio
+display:   ratio "x1": invalid float literal
+alternate: ratio "x1": invalid float literal
+debug:     ratio "x1": invalid float literal
+root:      ratio "x1": invalid float literal
+length:    1
+=== deep
+display:   in file included from deep
+alternate: in file included from deep: in file included from deeper: invalid port in badport: invalid digit found in string
+debug:     in file included from deep
+
+Caused by:
+    0: in file included from deeper
+    1: invalid port in badport
+    2: invalid digit found in string
+root:      invalid digit found in string
+length:    4
+=== dangling
+display:   in file included from dangling
+alternate: in file included from dangling: reading settings: no such file: nowhere
+debug:     in file included from dangling
+
+Caused by:
+    0: reading settings
+    1: no such file: nowhere
+root:      no such file: nowhere
+length:    3
+=== nowhere
+display:   reading settings
+alternate: reading settings: no such file: nowhere
+debug:     reading settings
+
+Caused by:
+    no such file: nowhere
+root:      no such file: nowhere
+length:    2
+pretty debug: Error {
+    context: "invalid port in badport",
+    source: ParseIntError {
+        kind: InvalidDigit,
+    },
+}
+["404", "outermost", "invalid port in badport", "invalid digit found in string"]
+reversed: ["invalid digit found in string", "invalid port in badport", "outermost", "404"]
+total 6
+--- stderr
+Error: starting service
+
+Caused by:
+    0: in file included from deep
+    1: in file included from deeper
+    2: invalid port in badport
+    3: invalid digit found in string

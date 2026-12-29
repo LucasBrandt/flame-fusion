@@ -1,0 +1,19 @@
+exit 101
+--- stdout
+logger > X-Trace > auth > Accept
+--> /
+<-- 200 (30 bytes)
+Response { status: 200, body: "x-trace=17&accept=Some(\"text\")" }
+--> /~ann/x
+<-- 404 (30 bytes)
+Response { status: 404, body: "x-trace=17&accept=Some(\"text\")" }
+--> /~eve/x
+    [auth] short circuit 403
+<-- 403 (17 bytes)
+Response { status: 403, body: "no access for eve" }
+--> /crash
+--- stderr
+
+thread 'main' panicked at src/bin/middleware_pipeline.rs:98:5:
+endpoint crashed with 2 headers
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

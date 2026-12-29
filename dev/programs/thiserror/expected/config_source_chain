@@ -1,0 +1,27 @@
+exit 1
+--- stdout
+Config { threads: 4, scale: 1.5, verbose: true, label: "café" }
+error: could not load configuration "bad0"
+  caused by: line 1: bad value for `threads`
+    caused by: not an integer
+      caused by: number too large to fit in target type
+error: could not load configuration "bad1"
+  caused by: line 2: bad value for `scale`
+    caused by: not a number
+      caused by: invalid float literal
+error: could not load configuration "bad2"
+  caused by: line 2: bad value for `verbose`
+    caused by: not a boolean: "maybe"
+error: could not load configuration "bad3"
+  caused by: key `threads` is missing
+error: could not load configuration "bad4"
+  caused by: line 2: expected `key = value`, found "oops"
+error: could not load configuration "bad5"
+  caused by: line 2: bad value for `label`
+    caused by: invalid utf-8 sequence of 1 bytes from index 0
+error: could not load configuration "bad6"
+  caused by: line 1: bad value for `threads`
+    caused by: not an integer
+      caused by: cannot parse integer from empty string
+--- stderr
+Error: LoadError { name: "final", cause: Value { line: 2, key: "scale", source: Float(ParseFloatError { kind: Invalid }) } }

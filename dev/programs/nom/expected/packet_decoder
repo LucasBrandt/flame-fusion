@@ -1,0 +1,27 @@
+exit 101
+--- stdout
+version 2, trailer Ok("!!")
+  Header { width: 65538, height: 16, flags: Flags { version: 2, compressed: true, level: 511 } }
+  Text { key: "title", value: "Café" }
+  Points([(1, -2), (32767, -32768)])
+  Samples { rate: 44100.0, data: [1, 256, 65535] }
+  Unknown { kind: [122, 122, 90, 90], len: 5 }
+-- damaged files
+bad magic: error Tag with 6 bytes left
+truncated: need 2 more
+trailing bytes: FAILURE Eof at [aa, bb]
+-- numbers and lengths
+be_u32/le_u32: (16909060, 134678021) rest=[]
+many0: [66051, 263430] rest=[07, 08]
+flat_map: error Eof with 5 bytes left
+-- streaming
+  frame: need 2 more
+  frame: need 3 more
+  frame: [112, 111, 110, 103] rest=[]
+  frame: [111, 107] rest=[6d, 6f, 72, 65]
+  tag: need 2 more
+--- stderr
+
+thread 'main' panicked at src/bin/packet_decoder.rs:112:40:
+intact file: Failure(Error { input: [170, 187], code: Eof })
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

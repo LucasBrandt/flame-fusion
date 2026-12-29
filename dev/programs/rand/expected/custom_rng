@@ -1,0 +1,23 @@
+exit 101
+--- stdout
+XorShift64Star(5625038117374122218)
+[258274761, 1821387984, 247261081, 2021753910]
+242 -10821 109463303878982426586729285299630464738
+0.071479 0.998675013889 true
+'\u{84174}' (226, 34, [2283, 24514, 7541])
+(3, 'h', 1.7487298)
+ratio: 26
+[93, 34, 42, e9, 2e, 9f, 82, 36, 3e, db, ee]
+#07f2f0 then Color { r: 151, g: 6, b: 247 }
+FhMWg8NOQ5GFqZP3 YV32fkX7scHnVO9T
+gfzYfzcrPq tYjTnuolyp
+[86, 146, 116, 82, 46, 232]
+Ok(33323130) Ok(6261393837363534)
+Err(PoolEmpty { wanted: 8, left: 5 })
+cannot seed: entropy pool has 5 bytes, 32 requested
+about to sample the range 10..2
+--- stderr
+
+thread 'main' panicked at src/bin/custom_rng.rs:109:24:
+cannot sample empty range
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

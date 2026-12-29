@@ -1,0 +1,34 @@
+exit 101
+--- stdout
+lib    <- {"core", "alloc"}
+log    <- {"core"}
+app    <- {"lib", "log"}
+core   <- {}
+alloc  <- {}
+mock   <- {}
+tests  <- {"app", "mock"}
+order: Ok({"core", "alloc", "mock", "lib", "log", "app", "tests"})
+-- set algebra keeps the left order
+union ["d", "b", "a", "c", "x"]
+intersection ["b", "c"] {"c", "b"}
+difference ["d", "a"] {"x"}
+symmetric ["d", "a", "x"], or 5
+disjoint true superset true
+-- editing
+{5, 3, 9, 1, 7, 4} insert 3: false insert 4: (5, true)
+swap Some((0, 5)) -> {4, 3, 9, 1, 7}
+shift true -> {4, 9, 1, 7}
+{9, 7, 4, 1} take Some(7) pop Some(1)
+{7, 4, 1} first Some(7) last Some(1) range [4, 1]
+replace_index Ok(7) Err((2, 1))
+extract [70, 4] left {1}
+{"alice", "Bob", "Eve"} Some("Eve")
+-- interner
+[0, 1, 2, 3, 0, 1] to be or not to be
+-- a cycle
+stuck on ["b", "a", "c"]
+--- stderr
+
+thread 'main' panicked at src/bin/task_order.rs:49:16:
+index out of bounds: the index 6 should be < len 4
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

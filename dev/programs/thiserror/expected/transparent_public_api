@@ -1,0 +1,22 @@
+exit 31
+--- stdout
+  entry a.txt
+  entry b/c.txt
+good: 2 entries
+short: truncated header: need 4 bytes, have 2
+  kind=Some(Corrupt) source=None
+magic: bad magic [50, 4b, 03, 04], expected [41, 52, 43, 01]
+  kind=Some(Corrupt) source=None
+reset: i/o failure while reading header
+  kind=Some(Io) source=Some("peer went away")
+utf8: invalid utf-8 sequence of 1 bytes from index 0
+  kind=Some(Other) source=None
+empty: archive is empty
+  kind=None source=None
+write failed: failed to write whole buffer
+--- stderr
+Archive(ArchiveError(Truncated { need: 4, have: 2 }))
+Archive(ArchiveError(Magic { found: [80, 75, 3, 4] }))
+Archive(ArchiveError(Io { section: "header", err: Custom { kind: ConnectionReset, error: "peer went away" } }))
+Archive(ArchiveError(Other(FromUtf8Error { bytes: [255, 254], error: Utf8Error { valid_up_to: 0, error_len: Some(1) } })))
+Empty

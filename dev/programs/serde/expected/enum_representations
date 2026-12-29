@@ -1,0 +1,33 @@
+exit 0
+--- stdout
+== external
+"Ping"                                                       same=true
+{"Echo":"hi"}                                                same=true
+{"Move":[-1,7]}                                              same=true
+{"Resize":{"width":80,"height":24}}                          same=true
+== internal
+{"type":"heartbeat"}                                         same=true
+{"type":"user_joined","id":9,"name":"bob"}                   same=true
+{"type":"msg","from":"ann","text":"hello"}                   same=true
+== adjacent
+{"op":"NO_OP"}                                               same=true
+{"op":"ADD_PAIR","args":[1.5,2.0]}                           same=true
+{"op":"SET_NAME","args":"n"}                                 same=true
+{"op":"COPY_RANGE","args":{"fromIndex":1,"toIndex":5}}       same=true
+== untagged
+null                                                         same=true
+true                                                         same=true
+[1,1.5,"x"]                                                  same=true
+{"x":1,"y":2}                                                same=true
+== errors
+"Pong" => error: unknown variant `Pong`, expected one of `Ping`, `Echo`, `Move`, `Resize` at line 1 column 6
+{"Move":[1]} => error: invalid length 1, expected tuple variant External::Move with 2 elements at line 1 column 11
+{"Resize":{"width":1}} => error: missing field `height` at line 1 column 21
+{"id":1} => error: missing field `type` at line 1 column 8
+{"type":"nope"} => error: unknown variant `nope`, expected one of `heartbeat`, `user_joined`, `message`, `msg` at line 1 column 14
+{"text":"late tag","from":"z","type":"message"} => ChatMessage(ChatBody { from: "z", text: "late tag" })
+{"op":"ADD_PAIR"} => error: missing field `args` at line 1 column 17
+{"args":"zed","op":"SET_NAME"} => SetName("zed")
+{"x":1} => error: data did not match any variant of untagged enum Untagged
+["debug","warn","fatal","info"] => [Debug, Warn, Unknown, Info]
+--- stderr

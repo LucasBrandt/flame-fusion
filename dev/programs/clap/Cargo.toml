@@ -1,7 +1,10 @@
 [package]
-name = "greet"
+name = "uses-clap"
 version = "0.1.0"
 edition = "2021"
-[dependencies]
-clap = { version = "4", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
+publish = false
+
 [workspace]
+
+[dependencies]
+clap = { version = "4", features = ["derive"] }

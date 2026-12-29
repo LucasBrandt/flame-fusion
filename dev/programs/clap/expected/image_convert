@@ -1,0 +1,202 @@
+exit 0
+--- stdout
+$ convert a.png -o b.jpg
+Cli {
+    inputs: [
+        "a.png",
+    ],
+    output: Some(
+        "b.jpg",
+    ),
+    in_place: false,
+    edits: Edits {
+        resize: None,
+        rotate: 0,
+        quality: 0.85,
+        debug_overlay: false,
+    },
+    defines: [],
+    viewer: [],
+}
+$ convert a.png b.png -i --resize 640x480 --rotate -90 --quality 50 -Dlevel=9 -D fast=-1 -- viewer --fullscreen
+Cli {
+    inputs: [
+        "a.png",
+        "b.png",
+    ],
+    output: None,
+    in_place: true,
+    edits: Edits {
+        resize: Some(
+            Size {
+                w: 640,
+                h: 480,
+            },
+        ),
+        rotate: -90,
+        quality: 0.5,
+        debug_overlay: false,
+    },
+    defines: [
+        (
+            "level",
+            9,
+        ),
+        (
+            "fast",
+            -1,
+        ),
+    ],
+    viewer: [
+        "viewer",
+        "--fullscreen",
+    ],
+}
+$ convert a.png
+error: the following required arguments were not provided:
+  <--output <FILE>|--in-place>
+
+Usage: convert <--output <FILE>|--in-place> <INPUTS>... [-- <VIEWER>...]
+
+For more information, try '--help'.
+
+$ convert a.png -i -o x
+error: the argument '--in-place' cannot be used with '--output <FILE>'
+
+Usage: convert <--output <FILE>|--in-place> <INPUTS>... [-- <VIEWER>...]
+
+For more information, try '--help'.
+
+$ convert a.png -i -s 640
+error: invalid value '640' for '--resize <RESIZE>': expected WIDTHxHEIGHT
+
+For more information, try '--help'.
+
+$ convert a.png -i -s 640xx
+error: invalid value '640xx' for '--resize <RESIZE>': bad dimension: invalid digit found in string
+
+For more information, try '--help'.
+
+$ convert a.png -i -s 0x5
+error: invalid value '0x5' for '--resize <RESIZE>': dimensions must be non-zero
+
+For more information, try '--help'.
+
+$ convert a.png -i --quality 120%
+error: invalid value '120%' for '--quality <QUALITY>': 120 is not between 0 and 100
+
+For more information, try '--help'.
+
+$ convert a.png -i --quality=high
+error: invalid value 'high' for '--quality <QUALITY>': `high` is not a number
+
+For more information, try '--help'.
+
+$ convert a.png -i -Dlevel
+error: invalid value 'level' for '-D <KEY=INT>': no `=` found in `level`
+
+For more information, try '--help'.
+
+$ convert a.png -i -Dlevel=hi
+error: invalid value 'level=hi' for '-D <KEY=INT>': invalid digit found in string
+
+For more information, try '--help'.
+
+$ convert a.png -i --rotate 1.5
+error: invalid value '1.5' for '--rotate <ROTATE>': invalid digit found in string
+
+For more information, try '--help'.
+
+$ convert -i
+error: the following required arguments were not provided:
+  <INPUTS>...
+
+Usage: convert <--output <FILE>|--in-place> <INPUTS>... [-- <VIEWER>...]
+
+For more information, try '--help'.
+
+$ convert a.png -i --resize 1x1 --resize 2x2
+error: the argument '--resize <RESIZE>' cannot be used multiple times
+
+Usage: convert [OPTIONS] <--output <FILE>|--in-place> <INPUTS>... [-- <VIEWER>...]
+
+For more information, try '--help'.
+
+$ convert a.png -iz
+error: unexpected argument '-z' found
+
+  tip: to pass '-z' as a value, use '-- -z'
+
+Usage: convert [OPTIONS] <--output <FILE>|--in-place> <INPUTS>... [-- <VIEWER>...]
+
+For more information, try '--help'.
+
+$ convert -h
+Convert images between formats
+
+Usage: convert [OPTIONS] <--output <FILE>|--in-place> <INPUTS>... [-- <VIEWER>...]
+
+Arguments:
+  <INPUTS>...  Files to read
+
+Options:
+  -o, --output <FILE>  Where to write the result
+  -i, --in-place       Overwrite the inputs
+  -h, --help           Print help (see more with '--help')
+  -V, --version        Print version
+
+Edits:
+  -s, --resize <RESIZE>    Resize to WIDTHxHEIGHT
+      --rotate <ROTATE>    Rotate by this many degrees; may be negative [default: 0]
+      --quality <QUALITY>  Encoder quality [default: 85%]
+  -D <KEY=INT>             Encoder option such as `level=9`
+  [VIEWER]...              Arguments handed to the viewer
+
+Convert images between formats
+
+Reads one or more input files, applies the requested edits in a fixed order (resize, rotate, sharpen) and writes the result.
+
+Usage: convert [OPTIONS] <--output <FILE>|--in-place> <INPUTS>... [-- <VIEWER>...]
+
+Arguments:
+  <INPUTS>...
+          Files to read
+
+Options:
+  -o, --output <FILE>
+          Where to write the result
+
+  -i, --in-place
+          Overwrite the inputs
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+Edits:
+  -s, --resize <RESIZE>
+          Resize to WIDTHxHEIGHT
+
+      --rotate <ROTATE>
+          Rotate by this many degrees; may be negative
+          
+          [default: 0]
+
+      --quality <QUALITY>
+          Encoder quality.
+          
+          Higher keeps more detail; ignored by lossless formats.
+          
+          [default: 85%]
+
+  -D <KEY=INT>
+          Encoder option such as `level=9`
+
+  [VIEWER]...
+          Arguments handed to the viewer
+
+inputs:None output:Some('o') in_place:Some('i') resize:Some('s') rotate:None quality:None debug_overlay:None defines:Some('D') viewer:None
+45 ["z.gif"] in_place=true
+--- stderr

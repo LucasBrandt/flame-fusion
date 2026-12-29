@@ -1,0 +1,137 @@
+exit 1
+--- stdout
+/cat/ 1 matches
+The «cat».
+the Cat sat; CATALOG
+naïve café 12½
+/cat/ 3 matches
+The «cat».
+the «Cat» sat; «CAT»ALOG
+naïve café 12½
+/^the/ 2 matches
+«The» cat.
+«the» Cat sat; CATALOG
+naïve café 12½
+/\w+$/ 1 matches
+The cat.
+the Cat sat; «CATALOG»
+naïve café 12½
+/cat.+Cat/ 1 matches
+The «cat.
+the Cat» sat; CATALOG
+naïve café 12½
+/a.*t/ 3 matches
+The c«at».
+the C«at» s«at»; CATALOG
+naïve café 12½
+/ c a t  # with spaces / 1 matches
+The «cat».
+the Cat sat; CATALOG
+naïve café 12½
+/[\w&&[^aeiou\d]]{2,}/ 5 matches
+«Th»e cat.
+«th»e Cat sat; «CATALOG»
+na«ïv»e ca«fé» 12½
+/\p{Lu}\p{Ll}+/ 2 matches
+«The» cat.
+the «Cat» sat; CATALOG
+naïve café 12½
+/[^\x00-\x7F]/ 3 matches
+The cat.
+the Cat sat; CATALOG
+na«ï»ve caf«é» 12«½»
+/\b/ 18 matches
+«»The«» «»cat«».
+«»the«» «»Cat«» «»sat«»; «»CATALOG«»
+«»naïve«» «»café«» «»12«»½
+---- errors
+regex parse error:
+    foo(bar
+       ^
+error: unclosed group
+
+regex parse error:
+    foo)
+       ^
+error: unopened group
+
+regex parse error:
+    [a-
+    ^
+error: unclosed character class
+
+regex parse error:
+    [b-a]
+     ^^^
+error: invalid character class range, the start must be <= the end
+
+regex parse error:
+    x{5,2}
+     ^^^^^
+error: invalid repetition count range, the start must be <= the end
+
+regex parse error:
+    *a
+    ^
+error: repetition operator missing expression
+
+regex parse error:
+    \8
+    ^^
+error: backreferences are not supported
+
+regex parse error:
+    (?P<x>a)(?P<x>b)
+        ^       ^
+error: duplicate capture group name
+
+regex parse error:
+    \p{Klingon}
+    ^^^^^^^^^^^
+error: Unicode property not found
+
+regex parse error:
+    (?<=a)b
+    ^^^^
+error: look-around, including look-ahead and look-behind, is not supported
+
+regex parse error:
+    (?q)
+      ^
+error: unrecognized flag
+
+regex parse error:
+    \x{D800}
+       ^^^^
+error: hexadecimal literal is not a Unicode scalar value
+
+regex parse error:
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+1: a
+2:   (b
+     ^
+3: c
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+error: unclosed group
+
+fine: [[:wat:]]
+regex parse error:
+    (?i
+       ^
+error: expected flag but got end of regex
+
+ascii negation: regex parse error:
+    \W
+    ^^
+error: pattern can match invalid UTF-8
+Compiled regex exceeds size limit of 1048576 bytes. / CompiledTooBig(1048576)
+Some(Match { start: 3, end: 6, string: "123" }) Some((3, 6)) None len=3
+--- stderr
+Error: Syntax(
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+regex parse error:
+    (unclosed|group
+    ^
+error: unclosed group
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+)

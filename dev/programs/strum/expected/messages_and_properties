@@ -1,0 +1,26 @@
+exit 3
+--- stdout
+E001 [error] not-found: file not found
+    [Some("file not found"), Some("the path does not name an existing file"), Some("The file could not be found.\n\nCheck the spelling of the path,\nand the current directory.\n")]
+    names=["not-found"] as_ref=not-found
+    exit=Some(3) weight=None fatal=Some(true) code as int=None
+W010 [warning] deprecated: deprecated option
+    [Some("deprecated option"), Some("deprecated option"), Some("Something is deprecated.")]
+    names=["deprecated"] as_ref=deprecated
+    exit=None weight=None fatal=Some(false) code as int=None
+X999 [note] strange-thing: (no message)
+    [None, Some("only a detail"), None]
+    names=["odd", "strange-thing"] as_ref=strange-thing
+    exit=None weight=Some(-5) fatal=None code as int=None
+---- [note] bare: (no message)
+    [None, None, None]
+    names=["bare"] as_ref=bare
+    exit=None weight=None fatal=None code as int=None
+[None, None, None] None
+color/red 9 Red
+color/Custom 12 Custom { name: "teal" }
+color/Mixed 11 Mixed(1, 2)
+color/Mixed
+POST GET+PROPFIND
+--- stderr
+fatal: E001 [error] not-found: file not found

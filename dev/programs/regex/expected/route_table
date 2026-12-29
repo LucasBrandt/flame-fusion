@@ -1,0 +1,24 @@
+exit 0
+--- stdout
+200 /                    home
+200 /users/42            user #42
+422 /users/999
+200 /users/jo-ann        user named jo-ann
+200 /files/a/b.tar.gz    tar.gz archive of a/b
+200 /2024/02             archive 2024-02
+200 /2024/02/29          archive 2024-02-29
+404 /nope
+4 patterns: ["\\bfoo\\b", "bar$", "^\\s*#", "\\d{3,}"]
+FOO bar          any=true [0, 1] has#=false
+# comment 1234   any=true [2, 3] has#=true
+food             any=false [] has#=false
+x99 Bar          any=true [1] has#=false
+empty set: false
+regex parse error:
+    a{5,2}
+     ^^^^^
+error: invalid repetition count range, the start must be <= the end
+[("ident", "let"), ("ident", "größe"), ("op", "="), ("num", "3.25"), ("op", "*"), ("op", "("), ("ident", "x1"), ("op", "+"), ("num", "2"), ("op", ")"), ("op", ";")]
+[("ident", "print"), ("op", "("), ("str", "\"hi there\""), ("op", ")"), ("op", "!="), ("num", "0")]
+lex error: unexpected '?' at byte 6
+--- stderr

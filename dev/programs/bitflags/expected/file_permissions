@@ -1,0 +1,25 @@
+exit 77
+--- stdout
+rw-r--r-- 644 Mode(OTHER_R | GROUP_R | OWNER_W | OWNER_R)
+0o644 110100100 1a4 1A4
+a|b rwxrwx---
+a&b --xr-----
+a^b rw--wx---
+a-b rw-------
+!a  ----wxrwx
+named rwxrwx--- --xr----- rw--wx--- rw------- ----wxrwx
+contains=false intersects=true empty=true all=true
+ordering Greater true
+---rw-r-- Mode(OTHER_R | GROUP_W | GROUP_R)
+[   -----x--x] Mode(OTHER_X | GROUP_X) Mode(0x0)
+a+x    rw-r--r-- -> rwxr-xr-x (changed Mode(OTHER_X | GROUP_X | OWNER_X))
+go-rx  rwxr-xr-x -> rwx------ (changed Mode(OTHER_X | OTHER_R | GROUP_X | GROUP_R))
+u=rw   rwx------ -> rw------- (changed Mode(OWNER_X))
+g=     rw------- -> rw------- (changed Mode(0x0))
+o+rwx  rw------- -> rw----rwx (changed Mode(OTHER_X | OTHER_W | OTHER_R))
+ug=x   rw----rwx -> --x--xrwx (changed Mode(GROUP_X | OWNER_X | OWNER_W | OWNER_R))
+z+r    unknown class 'z'
+a+q    unknown permission 'q'
+rwx    no operator in "rwx"
+--- stderr
+refusing world-writable file: --x--xrwx
