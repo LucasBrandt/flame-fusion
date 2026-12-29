@@ -3,7 +3,10 @@
 # stderr, if there is any, in name.err. For a package in tests/packages, what `cargo run` prints: run.out
 # and run.err. Look at the diff before you commit it.
 #
-#   dev/expect drops json    just these; without names, everything
+#   dev/expect drops json           just these
+#   dev/expect --again drops json   the same for tests that main has already; without names, all of them
+#
+# What main has is left alone without --again: a new test may have been given the name of an old one.
 require "fileutils"
 require_relative "../tests/limit"
 require "tmpdir"
@@ -11,6 +14,10 @@ require_relative "../tests/settle"
 
 Dir.chdir(File.expand_path("..", __dir__))
 ENV.delete("RUST_BACKTRACE")
+again = !!ARGV.delete("--again")
+abort "which ones? Or all of them, with --again" if ARGV.empty? && !again
+taken = again ? [] : ARGV.select { |n| ["tests/#{n}.out", "tests/packages/#{n}/run.out"].any? { |f| system("git", "cat-file", "-e", "main:#{f}", err: File::NULL) } }
+abort "main has a test called #{taken.join(", and one called ")}: give yours another name, or say --again if that is the one you mean" if taken.any?
 names = ARGV.empty? ? (Dir["tests/*.rs"].map { |f| File.basename(f, ".rs") } + Dir["tests/packages/*/run.out"].map { |f| File.basename(File.dirname(f)) }).sort : ARGV
 
 def write(name, out, err)

@@ -247,10 +247,10 @@ module Rust
       define_method(m) { |k| (@known = nil unless @known && @known[0].equal?(k); plain.bind_call(self, k)) }
     end
 
-    def retain_at
+    def retain_at(toss = nil)
       i = 0
       n = 0
-      size.times { yield(n) ? n += 1 : remove_at(n) }
+      size.times { yield(n) ? n += 1 : remove_at(n).then { |k, v| toss&.call(k, v) } }
       nil
     end
 

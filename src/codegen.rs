@@ -98,6 +98,7 @@ pub struct Gen {
     risky: HashSet<String>, // the program's functions that may panic, and "calm f" for all
     iters: HashMap<String, Expr>, // variables that hold iterators, and what made those
     splices: bool, // the program notices when a Splice asks for its items
+    leaks: bool,   // what is lent may never come back: `mem::forget(v.drain(..))`
     pub whole_place: bool, // the place itself is wanted of the `Index` that comes next
     pub loud_order: bool, // some comparison does more than compare
     loud_orders: HashSet<String>,
@@ -752,7 +753,8 @@ impl Gen {
         self.leaps = ["nth", "skip", "step_by", "advance_by"].iter().any(|w| words.contains(*w));
         self.destructors = drops;
         self.any_drop = drops || self.counts || channel || splices;
-        self.splices = splices;
+        self.leaks = words.contains("forget") || words.contains("ManuallyDrop");
+        self.splices = splices || drops || self.leaks;
         if self.any_drop {
             self.risky = find_risky(&bodies);
         }
@@ -5167,7 +5169,13 @@ impl Gen {
                         return format!("{}[{}]", class, parts.join(", "));
                     }
                 }
-                if let (Some(b), false) = (base, self.needs_drop(&t)) {
+                // Taking no more than what is Copy leaves the base as it was, with all it has to drop.
+                let lent = base.is_some() && {
+                    let whole = self.cx.field_types(&t);
+                    c.fields.iter().zip(&whole).all(|(d, t)| fields.iter().any(|f| f.name == d.name) || self.cx.is_copy(t))
+                };
+                let moved = !lent && self.needs_drop(&t);
+                if let (Some(b), false) = (base, moved) {
                     // What `..b` leaves usable in b is Copy, and copied.
                     let mut from = self.hold(b);
                     if self.is_place(b) {
@@ -5188,8 +5196,8 @@ impl Gen {
                     return if busy { format!("Rust.with_last({{ {} }}, {})", parts.join(", "), from) } else { format!("Rust.with({}, {{ {} }})", from, parts.join(", ")).replace("{  }", "{}") };
                 }
                 if let Some(b) = base {
-                    let how = if self.needs_drop(&t) { "with_moved" } else { "with" };
-                    let from = if self.needs_drop(&t) { self.hold(b) } else { self.expr(b) };
+                    let how = if moved { "with_moved" } else { "with" };
+                    let from = if moved { self.hold(b) } else { self.expr(b) };
                     if busy {
                         return format!("Rust.{}_last({{ {} }}, {})", how, parts.join(", "), from);
                     }
@@ -6825,6 +6833,9 @@ impl Gen {
                     return all;
                 }
             }
+            if sig.owner == "ManuallyDrop" && sig.name == "new" && con_name(&c.args[0]) == "Iter" {
+                return format!("Rust::ManuallyDrop[Rust.leak({})]", args[0]);
+            }
             if sig.owner == "Option" && sig.name == "from" {
                 let given = c.args[c.args.len() - 1].clone();
                 if con_name(&given) == "Option" {
@@ -7950,6 +7961,11 @@ impl Gen {
         }
     }
 
+    // Items that notice when they are dropped, and that a plain `deep_dup` copies.
+    fn dup_all(&mut self, item: &Ty) -> bool {
+        self.needs_drop(item) && self.cx.dup_parts(item).is_none()
+    }
+
     // Library calls that may throw away something droppable, held or given by value, go through
     // runtime/drops.rb: `.tidy`, with what to drop if not everything inside is owned.
     fn tidy(&mut self, sig: &Sig, args: &Vec<Expr>, recv_ty: &Ty) -> Option<String> {
@@ -7957,7 +7973,7 @@ impl Gen {
             return None;
         }
         let name = sig.name.as_str();
-        let list = ["clear", "truncate", "retain", "retain_mut", "dedup", "dedup_by", "dedup_by_key", "resize", "resize_with", "fill", "fill_with"];
+        let list = ["clear", "truncate", "retain_back", "retain", "retain_mut", "dedup", "dedup_by", "dedup_by_key", "resize", "resize_with", "fill", "fill_with"];
         let copies = name == "clone_from" || name == "clone_from_slice";
         let given = ["unwrap_or", "map_or", "or", "and", "xor", "zip", "ok_or"].contains(&name);
         let keyed = ["is_sorted_by_key", "binary_search_by_key", "dedup_by_key", "sort_by_cached_key"].contains(&name);
@@ -8254,6 +8270,14 @@ impl Gen {
                 let call = self.with_block(&res.callee, r, args, out);
                 let call = if self.splices { call.replacen(".splice_at(", ".splice_later(", 1) } else { call };
                 return format!("{}, {})", &call[..call.len() - 1], self.item_size("Vec", &recv_ty));
+            }
+            "extend_from_slice" | "extend_from_within" if sig.owner == "Vec" && self.any_drop && self.dup_all(&payload(&recv_ty)[0]) => {
+                self.tidies = true;
+                let from = if name == "extend_from_within" { self.slice_range(&args[0]) } else { self.rv(&args[0]) };
+                return format!("{}.tidy.{}({})", atom(r), name, strip_parens(&from));
+            }
+            "drain" if self.leaks && ["Vec", "VecDeque"].contains(&sig.owner.as_str()) => {
+                return self.with_block(&res.callee, r, args, out).replacen(".drain(", ".drain_open(", 1);
             }
             "set" if sig.owner == "Cell" && self.needs_drop(&recv_ty) => {
                 let held = payload(&recv_ty)[0].clone();

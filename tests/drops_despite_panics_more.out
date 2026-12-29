@@ -1,0 +1,35 @@
+btree clear true 5
+btree drop true 5
+btree keys true 5
+btree into_iter true 5
+btree retain true 5
+btreeset true 5
+heap clear true 5
+heap drop true 5
+heap retain true 5
+list drop true 5
+deque drop true 5
+hash all false 5
+extend true 4
+extend slice true 6
+clone true 6
+collect true 2
+array from_fn true 2
+array map true 3
+zip true 8
+chain true 8
+map true 5
+peekable true 4
+fields true 5
+nested true 6
+len 1
+manually false 1
+len 1
+deque forget false 1
+retain_back true 7
+extract_if true 6
+1
+1
+[2, 4, 5]
+[1, 2]
+[]

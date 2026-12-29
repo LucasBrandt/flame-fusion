@@ -9,6 +9,7 @@ module Rust
   class Tidy
     def initialize(x, parts) = (@x, @parts = x, parts)
     def toss(v, i = 0) = Rust.drop_parts(v, @parts.fetch(i, true))
+    def toss_all(list) = Rust.in_spite(list) { |v| toss(v) }
 
     # Hash tables make room for what an iterator says is coming.
     def expect(items)
@@ -20,7 +21,8 @@ module Rust
 
   class TidyList < Tidy
     def clear = truncate(0)
-    def truncate(n) = n < @x.size ? @x.slice!(n..).each { |v| toss(v) } && nil : nil
+    def truncate(n) = n < @x.size ? toss_all(@x.slice!(n..)) : nil
+    def truncate_front(n) = n < @x.size ? toss_all(@x.drain(0...@x.size - n).to_a) : nil
     def retain = keep { |i| yield(@x[i]) }
     def retain_ref = keep { |i| yield(@x.ref_at(i)) }
     alias retain_mut retain
@@ -30,8 +32,9 @@ module Rust
       kept = []
       i = 0
       while i < @x.size
-        yield(i) ? kept << @x[i] : toss(@x[i])
+        stays = yield(i)
         i += 1
+        stays ? kept << @x[i - 1] : toss(@x[i - 1])
       end
     ensure
       @x.refill(kept + @x[i..])
@@ -52,6 +55,10 @@ module Rust
       end
       truncate(n)
     end
+
+    # One by one, so that the list has those that were cloned before one panicked.
+    def extend_from_within(range) = @x.slice_at(range).to_a.dup.each { |v| @x << v.deep_dup } && nil
+    def extend_from_slice(items) = items.to_a.dup.each { |v| @x << v.deep_dup } && nil
 
     def dedup = dedup_by { |a, b| Rust.eq(a, b) }
     def dedup_by_key(&f) = dedup_by { |a, b| same_key?(a, b, &f) }
@@ -86,8 +93,9 @@ module Rust
       kept = []
       at = 0
       while at < items.size
-        at == 0 || !yield(items[at], items[kept[-1]]) ? kept << at : toss(@x[at])
+        stays = at == 0 || !yield(items[at], items[kept[-1]])
         at += 1
+        stays ? kept << at - 1 : toss(@x[at - 1])
       end
       nil
     ensure
@@ -141,7 +149,7 @@ module Rust
     def list = TidyList.new(@x.a, @parts)
     def clear = list.clear
     def clone_from(other) = list.clone_from(other.a)
-    def retain = @x.retain { |v| yield(v) || (toss(v); false) }
+    def retain(&) = @x.retain(->(v) { toss(v) }, &)
   end
 
   class TidyMap < Tidy
@@ -168,13 +176,14 @@ module Rust
       @x.entry(own)
     end
 
-    def retain = @x.retain { |k, v| yield(k, v) || toss_pair(k, v) }
-    def retain_ref = @x.retain_ref { |k, v| yield(k, v) || toss_pair(k, v.v) }
+    def retain(&) = @x.retain(->(k, v) { toss_pair(k, v) }, &)
+    def retain_ref(&) = @x.retain_ref(->(k, v) { toss_pair(k, v) }, &)
 
     def clear
       pairs = @x.to_a
+      sorted = @x.is_a?(BTreeMap)
       @x.clear
-      pairs.each { |k, v| toss_pair(k, v) }
+      sorted ? Rust.in_spite(pairs) { |k, v| toss_pair(k, v) } : pairs.each { |k, v| toss_pair(k, v) }
       nil
     end
 
@@ -233,13 +242,14 @@ module Rust
   class TidySet < Tidy
     def insert(v) = @x.insert(v) || (toss(v); false)
     def remove(v) = @x.take_item(v).map { |old| toss(old) }.some?
-    def select! = @x.select! { |v| yield(v) || (toss(v); false) }
+    def select!(&) = @x.select!(->(v, _ = nil) { toss(v) }, &)
     def retain(&) = select!(&)
 
     def clear
       items = @x.to_a
+      sorted = @x.is_a?(BTreeSet)
       @x.clear
-      items.each { |v| toss(v) }
+      sorted ? toss_all(items) : items.each { |v| toss(v) }
       nil
     end
 

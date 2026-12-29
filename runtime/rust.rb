@@ -894,6 +894,7 @@ module Rust
       Tuple.new(halves)
     end
     def forget = (@release = nil)
+    def abandon = @cell.respond_to?(:abandon) && @cell.abandon
 
     def self.map(guard)
       x = yield(guard.v)
@@ -1574,8 +1575,13 @@ module Rust
     def replace(other) = (@it = other.dup; extend(ByRef::Proxy); self)
 
     # Drops what is left of it.
+    # Here and below: if dropping one panics, the others are dropped all the same.
     def release
-      each { |x| toss(x) } if @owned && !@pull
+      done = !@owned || @pull
+      each { |x| toss(x) } unless done
+      done = true
+    ensure
+      release unless done
     end
   end
 
@@ -1633,12 +1639,16 @@ module Rust
       @a, @i, @j = rest_array.deep_dup, 0, @j - @i if @mine || @owned
     end
 
-    def release
+    def release = toss_rest
+
+    def toss_rest
       return unless @owned
       while @i < @j
         @i += 1
         toss(@a[@i - 1])
       end
+    ensure
+      toss_rest if @owned && @i < @j
     end
   end
 
@@ -1679,8 +1689,10 @@ module Rust
       yield @f.call((@i += 1) - 1) while @i < @j
     end
 
-    def release
+    def toss_rest
       toss(pull) while @owned && @i < @j
+    ensure
+      toss_rest if @owned && @i < @j
     end
   end
 
@@ -1693,10 +1705,27 @@ module Rust
 
     def release
       return unless @list
-      super
       list, @list = @list, nil
+      super
+      done = true
       list.splice_at(@range, @items, *@how)
+    ensure
+      unless done || list.nil?
+        list.splice_at(@range, [], *@how)
+        Rust.drop(@items)
+      end
     end
+
+    # What std leaves of the list if it does not get to put it together again.
+    def abandon = @list&.slice!(@list.bounds(@range)[0]..)
+  end
+
+  # Vec::drain, where it may be forgotten: std then never gets to put the list together again.
+  class DrainIter < ArrayIter
+    def initialize(items, list, lo) = (super(items); @list, @lo = list, lo)
+    def abandon = @rest = @list.slice!(@lo..)
+    # A ManuallyDrop can still be dropped.
+    def release = (super; @list.concat(@rest) if @rest)
   end
 
   # Vec::extract_if. What it has not looked at stays.
@@ -2234,7 +2263,11 @@ module Rust
   class Adapter < Iter
     def initialize(it, f = nil) = (@it, @f = it, f)
     def hint = @it.hint
-    def release = (@it.release; Rust.drop(@f))
+    def release
+      @it.release
+    ensure
+      Rust.drop(@f)
+    end
 
     # The closure that looks at each item. If it panics, the item it looked at is dropped.
     def tester = @owned ? method(:test) : @f
@@ -2448,7 +2481,11 @@ module Rust
 
     def trusted? = @a.trusted? && @b.trusted?
     def indexed? = @indexed
-    def release = (@a.release; @b.release)
+    def release
+      @a.release
+    ensure
+      @b.release
+    end
 
     def pull
       return DONE if @indexed == true && @b.left == 0
@@ -2617,7 +2654,11 @@ module Rust
     def end_of_a = (a, @a = @a, nil; a&.release)
     def end_of_b = (b, @b = @b, nil; b&.release)
     def trusted? = (@a.nil? || @a.trusted?) && (@b.nil? || @b.trusted?)
-    def release = (@a&.release; @b&.release)
+    def release
+      @a&.release
+    ensure
+      @b&.release
+    end
 
     def fold_each(&)
       @a&.fold_each(&)
@@ -2972,13 +3013,22 @@ module Rust
       BTreeMap.new.set(@ks.slice!(i..), @vs.slice!(i..))
     end
 
-    def retain(&f) = retain_at { |i| f.(@ks[i], @vs[i]) }
-    def retain_ref(&f) = retain_at { |i| f.(@ks[i], @vs.ref_at(i)) }
+    # `toss` gets what goes, once it is out. If something panics, what nobody has looked at stays.
+    def retain(toss = nil, &f) = retain_at(toss) { |i| f.(@ks[i], @vs[i]) }
+    def retain_ref(toss = nil, &f) = retain_at(toss) { |i| f.(@ks[i], @vs.ref_at(i)) }
 
-    def retain_at(&)
-      kept = @ks.each_index.select(&)
-      replace(BTreeMap.new.set(@ks.values_at(*kept), @vs.values_at(*kept)))
+    def retain_at(toss)
+      kept = []
+      i = 0
+      while i < @ks.size
+        stays = yield(i)
+        i += 1
+        stays ? kept << i - 1 : toss&.call(@ks[i - 1], @vs[i - 1])
+      end
       nil
+    ensure
+      kept.concat((i...@ks.size).to_a)
+      replace(BTreeMap.new.set(@ks.values_at(*kept), @vs.values_at(*kept)))
     end
 
     def self.refuse_span(k, what)
@@ -3074,7 +3124,7 @@ module Rust
     def last = @m.last_pair.map { |k, _| k }
     def pop_first = @m.pop_first.map { |k, _| k }
     def pop_last = @m.pop_last.map { |k, _| k }
-    def retain = @m.retain { |k, _| yield(k) }
+    def retain(toss = nil) = @m.retain(toss) { |k, _| yield(k) }
     alias select! retain
     def split_off(x) = BTreeSet.new.tap { |s| s.adopt(@m.split_off(x)) }
     def adopt(m) = (@m = m; self)
@@ -3276,8 +3326,8 @@ module Rust
     def remove(k) = (i = find(k)) ? Some[erase(i)[1]] : None
     def entry(k) = (reserve(1) unless key?(k); Entry.new(self, k))
     def drain_all = iter.tap { clear }
-    def retain = full.each { |i| erase(i) unless yield(@ks[i], @vs[i]) }
-    def retain_ref = full.each { |i| erase(i) unless yield(@ks[i], @vs.ref_at(i)) }
+    def retain(toss = nil) = full.each { |i| yield(@ks[i], @vs[i]) || erase(i).then { |k, v| toss&.call(k, v) } }
+    def retain_ref(toss = nil) = full.each { |i| yield(@ks[i], @vs.ref_at(i)) || erase(i).then { |k, v| toss&.call(k, v) } }
     def extract_if(&f) = Iter.picking(full, ->(i) { f.(@ks[i], @vs[i]) }) { |i| erase(i) }
     def extract_if_ref(&f) = Iter.picking(full, ->(i) { f.(@ks[i], @vs.ref_at(i)) }) { |i| erase(i) }
     def ==(other) = @size == other.size && to_a.all? { |k, v| (o = other.get(k)).some? && Rust.eq(v, o.unwrap) }
@@ -3358,7 +3408,7 @@ module Rust
     def iter = VagueIter.exact(to_a)
     alias into_iter iter
     def drain_all = iter.tap { clear }
-    def retain = @m.retain { |k, _| yield(k) }
+    def retain(toss = nil) = @m.retain(toss) { |k, _| yield(k) }
     alias select! retain
     def extract_if(&f) = @m.extract_if { |k, _| f.(k) }.map(&:first)
     def merge(items) = (@m.merge!(Rust.iter(items).map { |x| [x, nil] }); self)
@@ -3482,12 +3532,21 @@ module Rust
       rebuild_tail(start)
     end
 
-    def retain
+    def retain(toss = nil)
       first = nil
-      i = -1
-      @a = @a.select { |x| i += 1; yield(x) || (first ||= i; false) }
-      rebuild_tail(first) if first && first < @a.size
+      kept = []
+      i = 0
+      while i < @a.size
+        x = @a[i]
+        stays = yield(x)
+        first ||= i unless stays
+        i += 1
+        stays ? kept << x : toss&.call(x)
+      end
       nil
+    ensure
+      @a = kept.concat(@a[i..])
+      rebuild_tail(first) if first && first < @a.size
     end
 
     def into_sorted_vec
@@ -3507,9 +3566,12 @@ module Rust
       def initialize(heap) = @heap = heap
       def v = @heap.a[0]
       def v=(x)
+        @changed = true
         @heap.a[0] = x
       end
       def pop = @heap.pop.unwrap
+      # Until the top is where it belongs, std has a heap of one.
+      def abandon = @changed && @heap.a.slice!(1..)
     end
   end
 
@@ -5431,7 +5493,8 @@ module Rust
 
     def unknowable(what) = raise(Unsupported, what)
 
-    def forget(_) = nil
+    def forget(x) = (x.abandon if x.respond_to?(:abandon); nil)
+    def leak(x) = (forget(x); x)
     def map_pin(x) = yield(x)
     def set_pinned(place, x) = (drop(deref(place)); assign(place, x); nil)
 
@@ -5668,6 +5731,17 @@ module Rust
       drop_each(list, i) if i < list.size
     end
 
+    # `list.each`, and if one of them panics, the rest before that goes any further.
+    def in_spite(list, i = 0, &f)
+      while i < list.size
+        i += 1
+        f.(list[i - 1])
+      end
+      nil
+    ensure
+      in_spite(list, i, &f) if i < list.size
+    end
+
     def drop(x)
       return if x.nil?
       case x
@@ -5688,7 +5762,9 @@ module Rust
         end
       # What is left of an array that something was moved out of goes back to front.
       when Array then drop_each(x.broken? ? x.pieces : x)
-      when Hash, BTreeMap, HashTable then drop_each(x.to_a.flatten(1))
+      when BTreeMap then drop_each(x.to_a.flatten(1))
+      # Of these std leaks the rest if dropping one panics.
+      when Hash, HashTable then x.to_a.each { |k, v| drop_all(k, v) }
       when Set, BTreeSet, HashTableSet, BinaryHeap then drop_each(x.to_a)
       when Rc, Weak, Guard, Iter, Entry, Sender, Receiver, Future, Waker, TableWaker, JoinHandle then x.release
       when Cell then drop(x.v)
@@ -5727,9 +5803,9 @@ module Rust
     def drop_parts(x, parts)
       return parts ? drop(x) : nil unless parts.is_a?(Array)
       case x
-      when Tuple then x.each_with_index { |v, i| drop_parts(v, parts[i]) }
-      when Hash, BTreeMap, HashTable then x.to_a.each { |k, v| (drop_parts(k, parts[0]); drop_parts(v, parts[1])) }
-      when Array, Set, BTreeSet, HashTableSet, BinaryHeap then x.to_a.each { |v| drop_parts(v, parts[0]) }
+      when Tuple then in_spite(x.each_index.to_a) { |i| drop_parts(x[i], parts[i]) }
+      when Hash, BTreeMap, HashTable then in_spite(x.to_a) { |k, v| (drop_parts(k, parts[0]); drop_parts(v, parts[1])) }
+      when Array, Set, BTreeSet, HashTableSet, BinaryHeap then in_spite(x.to_a) { |v| drop_parts(v, parts[0]) }
       when Option::Some, Result::Ok, Poll::Ready then drop_parts(x.move_out(0), parts[0])
       when Result::Err then drop_parts(x.move_out(0), parts[1])
       when Rc then x.release(parts)
@@ -6715,7 +6791,7 @@ class Array
   def item_ref(i) = ref_at(i < 0 ? i + size : i)
   def pop_front_if = !empty? && yield(self[0]) ? shift_opt : None
   def pop_front_if_ref = !empty? && yield(ref_at(0)) ? shift_opt : None
-  def truncate_front(n) = n < size ? shift(size - n) : nil
+  def truncate_front(n) = n < size ? drain(0...size - n) && nil : nil
   def halves(_, _ = false) = Tuple[self, []]
   def make_contiguous(_) = self
   def pop_opt = empty? ? None : Some[pop]
@@ -6891,6 +6967,11 @@ class Array
   def drain(range)
     lo, hi = bounds(range)
     Rust::Iter.of(slice!(lo...hi))
+  end
+
+  def drain_open(range)
+    lo = bounds(range)[0]
+    Rust::DrainIter.new(drain(range).to_a, self, lo)
   end
 
   # `indexing` looks at the start first.
