@@ -1231,6 +1231,8 @@ module Rust
 
     # Marks an iterator whose items are dropped if nobody takes them.
     def owning(parts = true) = (@owned = parts; self)
+    # The items come from an array or a deque, say, and not from a Vec.
+    def fixed = (@fixed = true; self)
     def toss(x) = @owned && !DONE.equal?(x) ? Rust.drop_parts(x, @owned) : nil
 
     # Marks one whose items are nobody else's, so that a clone of it needs clones of them.
@@ -1275,25 +1277,35 @@ module Rust
     end
 
     # Whoever is consumed by value drops what was not wanted.
-    def use_up(&)
+    def use_up(held = nil, &)
       fold_each(&)
       release
     rescue StandardError
+      held&.call unless forgets?
       release
       raise
     end
 
     def to_a
       out = []
+      place = in_place?
       Rust.panic_in(hint[1] ? "alloc/src/raw_vec/mod.rs:29:5" : "alloc/src/vec/spec_from_iter_nested.rs:57:18", "capacity overflow") if trusted? && hint[0] >= 1 << 60
       trusted? ? fold_each { |x| out << x } : each { |x| out << x }
       release
       out
     rescue StandardError
-      out.each { |x| toss(x) }
+      release unless place
+      Rust.in_spite(out) { |x| toss(x) } unless place && forgets?
       release
       raise
     end
+
+    # Does std collect this into the Vec that it comes from? Then that goes last if there is a panic.
+    def in_place? = false
+
+    # When the destructor of an item that was filtered out panics, a function was about to return what is
+    # collected so far. rustc drops no such results.
+    def forgets? = false
 
     def next = DONE.equal?(x = pull) ? None : Some[x]
     def next_or_nil = DONE.equal?(x = pull) ? nil : x # where nobody needs an Option: see src/options.rs
@@ -1401,7 +1413,7 @@ module Rust
 
     def last
       out = DONE
-      use_up { |x| toss(out); out = x }
+      use_up(-> { toss(out) }) { |x| old, out = out, DONE; toss(old); out = x }
       DONE.equal?(out) ? None : Some[out]
     end
 
@@ -1498,10 +1510,13 @@ module Rust
     def best(worse)
       out = pull
       return (release; None) if DONE.equal?(out)
-      use_up do |x|
-        c = yield(out, x)
+      use_up(-> { toss(out) }) do |x|
+        c = Rust.or_toss(self, x) { yield(out, x) }
         x, out = out, x if c == worse || (c == 0 && worse < 0)
+        # If this panics, the better one is what a function was about to return, and those rustc forgets.
+        kept, out = out, DONE
         toss(x)
+        out = kept
       end
       Some[out]
     end
@@ -1516,12 +1531,14 @@ module Rust
     def best_by_key(worse)
       out = pull
       return (release; None) if DONE.equal?(out)
-      key = yield(out)
-      use_up do |x|
-        k = yield(x)
+      key = Rust.or_toss(self, out) { yield(out) }
+      use_up(-> { toss_key(key); toss(out) }) do |x|
+        k = Rust.or_toss(self, x) { yield(x) }
         k, key, x, out = key, k, out, x unless Rust.lt?(k, key) == (worse < 0)
+        kept, out, kept_key, key = out, DONE, key, nil
         toss_key(k)
         toss(x)
+        out, key = kept, kept_key
       end
       toss_key(key)
       Some[out]
@@ -1540,6 +1557,9 @@ module Rust
       lists = into.map { |how| parts(how) }
       use_up { |x| lists.each_with_index { |list, i| list << x[i] } }
       Tuple.new(lists.zip(into).map { |list, how| gathered(list, how) })
+    rescue StandardError
+      Rust.in_spite(lists.each_with_index.to_a) { |list, i| list.is_a?(Filled) ? Rust.drop(list.list) : Rust.drop_parts(list, @owned.is_a?(::Array) ? [@owned[i]] : true) } if @owned
+      raise
     end
 
     def parts(how) = how.is_a?(Filled) ? how : []
@@ -1597,7 +1617,13 @@ module Rust
 
     def try_collect(ok, into)
       shunt = Shunt.new(self, ok)
-      out = shunt.gather(into)
+      shunt.owned = @owned.is_a?(::Array) ? @owned[0] : @owned
+      out = begin
+        shunt.gather(into)
+      rescue StandardError
+        Rust.drop_parts(shunt.failed, @owned) if @owned && shunt.failed
+        raise
+      end
       return ok[out] unless shunt.failed
       Rust.drop(out) if @owned
       shunt.failed
@@ -1704,6 +1730,8 @@ module Rust
     ensure
       toss_rest if @owned && @i < @j
     end
+
+    def in_place? = @owned && !@fixed
   end
 
   # An array's worth of items whose Rust original does not know its length so well.
@@ -2351,6 +2379,8 @@ module Rust
       Rust.drop(@f)
     end
 
+    def forgets? = @it.forgets?
+
     # The closure that looks at each item. If it panics, the item it looked at is dropped.
     def tester = @owned ? method(:test) : @f
     def test(x) = @owned ? Rust.or_toss(self, x) { @f.call(x) } : @f.call(x)
@@ -2381,6 +2411,7 @@ module Rust
   end
 
   class Map < Adapter
+    def in_place? = @it.in_place?
     def pull = DONE.equal?(x = @it.pull) ? x : @f.call(x)
     def pull_back = DONE.equal?(x = @it.pull_back) ? x : @f.call(x)
     def trusted? = @it.trusted?
@@ -2418,6 +2449,7 @@ module Rust
   end
 
   class Inspect < Adapter
+    def in_place? = @it.in_place?
     def pull = @it.pull.tap { |x| @f.call(x) unless DONE.equal?(x) }
     def pull_back = @it.pull_back.tap { |x| @f.call(x) unless DONE.equal?(x) }
     def fold_each = @it.fold_each { |x| @f.call(x); yield x }
@@ -2426,7 +2458,15 @@ module Rust
   end
 
   class Filter < Adapter
+    def in_place? = @it.in_place?
     def hint = [0, @it.hint[1]]
+    def forgets? = @forgets || super
+
+    def toss(x)
+      @forgets = true
+      super
+      @forgets = false
+    end
 
     def pull = try_each { |x| return x }.then { DONE }
     def pull_back = back_each { |x| return x }.then { DONE }
@@ -2448,6 +2488,7 @@ module Rust
   end
 
   class FilterMap < Adapter
+    def in_place? = @it.in_place?
     def hint = [0, @it.hint[1]]
 
     def pull = try_each { |x| return x }.then { DONE }
@@ -2529,6 +2570,7 @@ module Rust
   end
 
   class Enumerate < Adapter
+    def in_place? = @it.in_place?
     def initialize(it) = (@it, @n = it, 0)
     def pull = DONE.equal?(x = @it.pull) ? x : Tuple[(@n += 1) - 1, x]
     def pull_back = DONE.equal?(x = @it.pull_back) ? x : Tuple[@n + @it.left, x]
@@ -2613,6 +2655,7 @@ module Rust
   end
 
   class Take < Adapter
+    def in_place? = @it.in_place?
     def initialize(it, n) = (@it, @n = it, n)
     def pull = @n > 0 ? (@n -= 1; @it.pull) : DONE
     def trusted? = @it.trusted?
@@ -2649,6 +2692,7 @@ module Rust
   end
 
   class Skip < Adapter
+    def in_place? = @it.in_place?
     def initialize(it, n) = (@it, @n = it, n)
     def pull = @n > 0 ? nth_item(0) : @it.pull
     def nth_item(n) = (k, @n = @n, 0; @it.nth_item(k + n))
@@ -2779,6 +2823,7 @@ module Rust
   end
 
   class Peekable < Adapter
+    def in_place? = @it.in_place?
     # `mine`: the item peeked at belongs to this iterator, so a clone needs its own.
     def initialize(it, mine) = (@it, @mine, @peeked = it, mine, nil)
     def look = (@peeked ||= [@it.pull])[0]
@@ -2828,7 +2873,7 @@ module Rust
 
     def next_if
       x = pull
-      return Some[x] if !DONE.equal?(x) && yield(x)
+      return Some[x] if !DONE.equal?(x) && Rust.or_toss(self, x) { yield(x) }
       @peeked = [x]
       None
     end
@@ -2867,6 +2912,7 @@ module Rust
   end
 
   class Fuse < Adapter
+    def in_place? = @it.in_place?
     def pull
       return DONE unless @it
       finish if DONE.equal?(x = @it.pull)
@@ -2889,6 +2935,7 @@ module Rust
   end
 
   class TakeWhile < Adapter
+    def in_place? = @it.in_place?
     def hint = @over ? [0, 0] : [0, @it.hint[1]]
 
     def pull
@@ -2912,6 +2959,7 @@ module Rust
   end
 
   class SkipWhile < Adapter
+    def in_place? = @it.in_place?
     def hint = [0, @it.hint[1]]
 
     def pull
@@ -2947,6 +2995,7 @@ module Rust
 
   # map_while and scan. A scan has some state, which its closure may get as a cell.
   class MapWhile < Adapter
+    def in_place? = @it.in_place?
     def initialize(it, f, state = nil, by_cell = false) = (@it, @f, @state, @by_cell = it, f, state, by_cell)
     def hint = [0, @it.hint[1]]
     def pull = DONE.equal?(x = @it.pull) ? x : ask(x).unwrap_or(DONE)
@@ -2971,6 +3020,7 @@ module Rust
     def pull = try_each { |x| return x }.then { DONE }
     def each(&) = try_each(&)
     def fold_each(&) = try_each(&)
+    def in_place? = @it.in_place?
 
     def try_each
       @it.try_each do |x|
@@ -5666,6 +5716,13 @@ module Rust
       x
     end
 
+    def or_drop(cleanup)
+      yield
+    rescue StandardError
+      cleanup.call
+      raise
+    end
+
     def or_toss(it, x)
       yield
     rescue StandardError
@@ -5937,7 +5994,7 @@ module Rust
       return parts ? drop(x) : nil unless parts.is_a?(Array)
       case x
       when Tuple then in_spite(x.each_index.to_a) { |i| drop_parts(x[i], parts[i]) }
-      when Hash, BTreeMap, HashTable then in_spite(x.to_a) { |k, v| (drop_parts(k, parts[0]); drop_parts(v, parts[1])) }
+      when Hash, BTreeMap, HashTable then in_spite(x.to_a) { |pair| in_spite([0, 1]) { |i| drop_parts(pair[i], parts[i]) } }
       when Array, Set, BTreeSet, HashTableSet, BinaryHeap then in_spite(x.to_a) { |v| drop_parts(v, parts[0]) }
       when Option::Some, Result::Ok, Poll::Ready then drop_parts(x.move_out(0), parts[0])
       when Result::Err then drop_parts(x.move_out(0), parts[1])

@@ -1005,15 +1005,19 @@ impl Gen {
         } else if let Some(e) = self.cx.enums.get(&name).cloned() {
             let mut arms = Vec::new();
             for v in &e.variants {
-                let mut acts = Vec::new();
+                let mut names = Vec::new();
+                self.shapes.clear();
                 for f in &v.fields {
                     let ft = self.cx.field_ty(&e.generics, &args, &f.ty);
                     let ft = self.cx.exact(&ft);
                     if self.needs_drop(&ft) {
-                        let name = format!("@{}", ident(&f.name));
-                        acts.push(format!("{} = {}", name, self.drop_value(&name, &ft)));
+                        names.push(format!("@{}", ident(&f.name)));
+                        if let Some(parts) = self.drop_parts(&ft) {
+                            self.shapes.insert(names[names.len() - 1].clone(), parts);
+                        }
                     }
                 }
+                let acts = self.drop_names(&names);
                 if !acts.is_empty() {
                     arms.push(format!("in {}::{} then {}", type_name(&name), type_name(&v.name), acts.join("; ")));
                 }
@@ -1032,7 +1036,7 @@ impl Gen {
     pub fn clone_glue(&mut self, t: &Ty) {
         let name = con_name(t);
         let generic = !payload(t).is_empty();
-        if !generic && !self.cx.field_types(t).iter().any(|f| self.cx.dup_parts(f).is_some()) && !self.is_simple(t) {
+        if !generic && !self.cx.field_types(t).iter().any(|f| self.cx.dup_parts(f).is_some()) && !self.is_simple(t) && !(self.clones_panic() && self.needs_drop(t)) {
             return;
         }
         if self.cx.derives(&name, "Clone") {
@@ -1049,6 +1053,11 @@ impl Gen {
         payload(t).is_empty() && self.cx.derives(&name, "Copy") && self.cx.derives(&name, "Clone") && self.clones_itself(t)
     }
 
+    // Then the clones that were made before that have to go.
+    fn clones_panic(&self) -> bool {
+        self.destructors && self.risky.contains("clone")
+    }
+
     fn clone_text(&mut self, t: &Ty, id: usize, how: &str) -> String {
         if how == "deep_dup" && self.is_simple(t) {
             return format!("def \u{1}{}\u{2} = bit_dup", id);
@@ -1062,13 +1071,20 @@ impl Gen {
         };
         let mut needed = false;
         let mut arms = Vec::new();
+        let mut made: Vec<(String, Ty)> = Vec::new();
         for (variant, shape, fields) in &variants {
             let mut parts = Vec::new();
-            for f in fields {
+            for (i, f) in fields.iter().enumerate() {
                 let ft = self.cx.field_ty(&generics, &args, &f.ty);
                 let ft = self.cx.full(&ft);
                 needed = needed || self.cx.dup_parts(&ft).is_some();
-                let v = self.dup_with(&format!("@{}", ident(&f.name)), &ft, how);
+                let mut v = self.dup_with(&format!("@{}", ident(&f.name)), &ft, how);
+                if how == "deep_dup" && i + 1 < fields.len() && self.clones_panic() && self.needs_drop(&ft) {
+                    let name = format!("made_{}", made.len());
+                    v = format!("({} = {})", name, v);
+                    made.push((name, ft));
+                    needed = true;
+                }
                 parts.push(if *shape == Shape::Named { format!("{}: {}", ident(&f.name), v) } else { v });
             }
             let whole = format!("self.class[{}]", parts.join(", "));
@@ -1082,7 +1098,18 @@ impl Gen {
             return String::new();
         }
         let body = if self.cx.enums.contains_key(&name) { format!("case self\n{}\nelse self\nend", arms.join("\n")) } else { arms.join("\n") };
-        format!("def \u{1}{}\u{2}\n{}\nend", id, indent(&body))
+        let mut undo = String::new();
+        if !made.is_empty() {
+            self.shapes.clear();
+            for (name, ft) in &made {
+                if let Some(parts) = self.drop_parts(ft) {
+                    self.shapes.insert(name.clone(), parts);
+                }
+            }
+            let lines = self.drop_names(&made.iter().rev().map(|m| m.0.clone()).collect());
+            undo = format!("rescue StandardError\n{}\n  raise\n", indent(&lines.join("\n")));
+        }
+        format!("def \u{1}{}\u{2}\n{}\n{}end", id, indent(&body), undo)
     }
 
     // A second one of `s`, which is a `t`.
@@ -1745,6 +1772,32 @@ impl Gen {
         }
     }
 
+    // The same where something may look at the variable again if the destructor panics: it is empty by then.
+    fn drop_now(&self, ruby: &str) -> String {
+        if !self.destructors {
+            return self.drop_name(ruby);
+        }
+        let taken = format!("Rust.moved({}, {} = nil)", ruby, ruby);
+        match self.shapes.get(ruby) {
+            Some(parts) => format!("Rust.drop_parts({}, {})", taken, parts),
+            None => format!("Rust.drop({})", taken),
+        }
+    }
+
+    // For the end of a scope with this body. Where `next`, `break` or `return` leave several `ensure`s at once, Ruby
+    // runs them all a second time if one of them raises.
+    fn drops_after(&self, body: &str, names: &Vec<String>) -> Vec<String> {
+        let jumps = || body.lines().any(|l| l.trim_start() == "ensure") && body.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| ["next", "break", "return"].contains(&w));
+        if !self.destructors || !jumps() {
+            return self.drop_names(names);
+        }
+        let mut out = Vec::new();
+        for run in names.chunk_by(|a, b| !self.shapes.contains_key(a) && !self.shapes.contains_key(b)) {
+            out.push(if run.len() == 1 { self.drop_now(&run[0]) } else { format!("Rust.drop_each(Rust.moved([{}], {} = nil))", run.join(", "), run.join(" = ")) });
+        }
+        out
+    }
+
     // The same for several. A destructor that panics does not keep the others from running, so where
     // there are destructors they go in one call: `b = a = Rust.drop_all(b, a)`.
     fn drop_names(&self, names: &Vec<String>) -> Vec<String> {
@@ -1843,7 +1896,7 @@ impl Gen {
         if scope.drops.is_empty() {
             return body;
         }
-        let drops = self.drop_names(&scope.drops.iter().rev().cloned().collect());
+        let drops = self.drops_after(&body, &scope.drops.iter().rev().cloned().collect());
         if in_method {
             return format!("ensure!{}\nensure\n{}", indent(&body), indent(&drops.join("\n")));
         }
@@ -1910,7 +1963,7 @@ impl Gen {
         let mut out = Vec::new();
         while self.temps.len() > mark {
             let t = self.temps.pop().unwrap();
-            out.push(self.drop_name(&t));
+            out.push(self.drop_now(&t));
         }
         out
     }
@@ -3143,7 +3196,9 @@ impl Gen {
         }
         if self.cx.is_user(&n) {
             if self.cx.has_impl(&own, "Iterator") {
-                return format!("Rust.iter({})", s);
+                let items = self.cx.item_of(t).map(|x| self.cx.full(&x));
+                let text = format!("Rust.iter({})", s);
+                return match items { Some(x) if matches!(t, Ty::Con(_, _)) => self.owning(text, &con1("Iter", x)), _ => text };
             }
             for x in [t.clone(), own] {
                 if let Some(c) = self.cx.callee(&x, "into_iter", &Vec::new()) {
@@ -3184,7 +3239,8 @@ impl Gen {
         }
         if owned {
             let item = self.cx.item_of(t).map(|i| self.cx.full(&i)).unwrap_or(unit());
-            return self.owning(format!("{}.{}", atom(s), self.leaving(t)), &con1("Iter", item));
+            let fixed = if self.destructors && n != "Vec" { ".fixed" } else { "" };
+            return self.owning(format!("{}.{}{}", atom(s), self.leaving(t), fixed), &con1("Iter", item));
         }
         format!("{}.{}{}", atom(s), self.leaving(t), self.limit(&atom(s), &strip(t)))
     }
@@ -3453,6 +3509,7 @@ impl Gen {
             let (t, tmp) = (self.own_ty(e), self.temp());
             self.on_exit(&tmp, &t);
             self.held.push(tmp.clone());
+            self.operands.insert(tmp.clone());
             return format!("({} = {})", tmp, s);
         }
         self.pure_unit(e, s)
@@ -3600,8 +3657,13 @@ impl Gen {
         let drops = self.needs_drop(&t);
         // Assigning over a value drops the old one, after the new one has been computed. If that panics, the new
         // one is in place all the same.
+        let waiting = v.strip_prefix("Rust.moved(").and_then(|v| v.split_once(", ")).map(|(tmp, _)| tmp.to_string()).filter(|tmp| self.operands.contains(tmp));
         let over = |old: &str, place: &str| if drops {
             let new = free_name("new", place);
+            // Working out the old one may panic, and the new one is still ours then.
+            if let Some(tmp) = &waiting {
+                return format!("Rust.moved(Rust.swap_in({}, {}) {{ |{}| {} = {}; {} = nil }}, {} = nil)", tmp, old, new, place, new, tmp, tmp);
+            }
             format!("Rust.swap_in({}, {}) {{ |{}| {} = {} }}", v, old, new, place, new)
         } else {
             v.to_string()
@@ -4014,6 +4076,13 @@ impl Gen {
         }
         // Rust works out the new value before it looks at where to put it.
         let tmp = self.temp();
+        let t = self.own_ty(b);
+        if self.destructors && may_quit(a, &self.risky) && matches!(t, Ty::Con(_, _)) && self.needs_drop(&t) {
+            self.on_exit(&tmp, &t);
+            self.operands.insert(tmp.clone());
+            let v = format!("{} = {}", tmp, v);
+            return format!("{}\n{}", v, self.assign(a, &format!("Rust.moved({}, {} = nil)", tmp, tmp)));
+        }
         format!("{} = {}\n{}", tmp, v, self.assign(a, &tmp))
     }
 
@@ -5388,7 +5457,9 @@ impl Gen {
                 let mut lead = std::mem::take(&mut self.prologue);
                 lead.extend(std::mem::take(&mut self.takes));
                 // What `while let` looked at lives until the end of each pass.
+                let looked_at: Vec<String> = self.temps[mark..].iter().rev().cloned().collect();
                 let done = self.drop_temps(mark);
+                self.raise_operands();
                 self.loops.push(LoopCtx { label: label.clone(), throwing: false, shares: true });
                 self.loops.pop();
                 let own = std::mem::take(&mut self.scopes[0].drops);
@@ -5398,8 +5469,8 @@ impl Gen {
                 let mut s = self.loop_text(label, &format!("while {}", cond), b, &lead, &per_pass);
                 self.back_to(known);
                 self.scopes.pop();
-                for d in done {
-                    self.scopes[depth - 1].drops.push(d[..d.find(' ').unwrap()].to_string());
+                for (name, d) in looked_at.into_iter().zip(done) {
+                    self.scopes[depth - 1].drops.push(name);
                     s.push_str(&format!("\n{}", d));
                 }
                 s
@@ -5507,7 +5578,7 @@ impl Gen {
                 let mark = self.drop_mark();
                 let texts: Vec<String> = values.iter().map(|x| self.kept_val(x)).collect();
                 // The base comes last, if anybody can tell.
-                let busy = base.as_ref().is_some_and(|b| !self.is_place(b) && self.disturbs(b)) && values.iter().any(|v| self.reads(v)) || base.as_ref().is_some_and(|b| !self.is_place(b)) && values.iter().any(|v| self.is_loud_body(v) || self.disturbs(v));
+                let busy = base.as_ref().is_some_and(|b| !self.is_place(b) && self.disturbs(b)) && values.iter().any(|v| self.reads(v)) || base.as_ref().is_some_and(|b| !self.is_place(b)) && values.iter().any(|v| self.is_loud_body(v) || self.disturbs(v) || self.destructors && self.needs_drop(&self.own_ty(v)) && base.as_ref().is_some_and(|b| may_quit(b, &self.risky)));
                 let (mut values, mut texts) = (values, texts);
                 let last = base.as_ref().filter(|_| busy && self.needs_drop(&t));
                 if let Some(b) = last {
@@ -5683,7 +5754,8 @@ impl Gen {
             // Whatever the loop does not get to still has to be dropped.
             let tmp = self.temp();
             self.on_exit(&tmp, &t);
-            after = format!("\n{}", self.drop_name(&tmp));
+            self.operands.insert(tmp.clone());
+            after = format!("\n{}", self.drop_now(&tmp));
             s = format!("({} = {})", tmp, s);
         }
         self.scopes.push(Scope::default());
@@ -5771,6 +5843,14 @@ impl Gen {
         s
     }
 
+    // Operands of a condition wait before there is a branch whose end could drop them.
+    fn raise_operands(&mut self) {
+        let depth = self.scopes.len() - 1;
+        let (operands, rest): (Vec<String>, Vec<String>) = std::mem::take(&mut self.scopes[depth].drops).into_iter().partition(|d| self.operands.contains(d));
+        self.scopes[depth].drops = rest;
+        self.scopes[depth - 1].drops.extend(operands);
+    }
+
     fn if_expr(&mut self, e: &Expr, word: &str) -> String {
         if let ExprKind::If(c, then, els) = &e.kind {
             self.scopes.push(Scope::default());
@@ -5789,6 +5869,7 @@ impl Gen {
             // The pattern's variables belong to the branch, but what it looked at does not. Since 2024
             // that goes before an `else`.
             let depth = self.scopes.len() - 1;
+            self.raise_operands();
             let rescoped = self.cx.edition(e.id) >= 2024;
             let mut before = Vec::new();
             if rescoped {
@@ -8227,10 +8308,16 @@ impl Gen {
         let r = fixed.unwrap_or(r);
         let given = ["unwrap_or", "map_or", "or", "and", "xor", "zip", "ok_or"].contains(&name) && ["Option", "Result"].contains(&sig.owner.as_str());
         let owned = self.own_ty(recv);
-        let r = if given && self.any_drop && !is_closure(&args[0]) && res.chain.len() == 1 && may_quit(&args[0], &self.risky) && self.needs_drop(&owned) {
+        let consumes = match sig.owner.as_str() {
+            "Iter" => ["fold", "rfold", "chain", "zip", "take", "skip", "step_by", "scan"].contains(&name),
+            "Option" | "Result" => ["expect", "expect_err"].contains(&name),
+            _ => false,
+        };
+        let r = if (given || consumes && self.destructors && !sig.user && !args.is_empty()) && self.any_drop && !is_closure(&args[0]) && res.chain.len() == 1 && may_quit(&args[0], &self.risky) && self.needs_drop(&owned) {
             // It waits like any operand while the argument may still panic or return.
             let tmp = self.temp();
             self.on_exit(&tmp, &owned);
+            self.operands.insert(tmp.clone());
             self.waiting = Some((args[0].id, tmp.clone()));
             format!("({} = {})", tmp, r)
         } else {
@@ -8323,7 +8410,11 @@ impl Gen {
         } else {
             own
         };
-        let own = self.owning(own, &out);
+        let whose = own.len();
+        let mut own = self.owning(own, &out);
+        if self.destructors && name == "into_iter" && !sig.user && own.len() > whose && !["Vec", "Iter"].contains(&con_name(&self.own_ty(recv)).as_str()) {
+            own.push_str(".fixed");
+        }
         if !sig.user && self.asks_size {
             if let Some(how) = hint_of(&sig.owner, name) {
                 return format!("{}.guessing{}", atom(&own), how);
@@ -8434,10 +8525,8 @@ impl Gen {
             "Entry" => ["or_insert", "or_insert_with", "or_insert_with_key", "or_default", "insert_entry"].contains(&name),
             "OccupiedEntry" => name == "remove",
             "ControlFlow" => ["break_value", "continue_value"].contains(&name),
+            "Iter" => self.destructors && ["fold", "rfold"].contains(&name),
             "Option" => given || ["filter", "insert", "get_or_insert"].contains(&name),
-            // What is not wanted goes with the panic.
-            "Result" if ["unwrap", "expect"].contains(&name) => payload(recv_ty).get(1).is_some_and(|e| self.needs_drop(e)),
-            "Result" if ["unwrap_err", "expect_err"].contains(&name) => payload(recv_ty).first().is_some_and(|x| self.needs_drop(x)),
             "Result" => given || ["ok", "err", "is_ok_and", "is_err_and", "unwrap_or_default", "into_iter"].contains(&name),
             _ => false,
         };
@@ -8448,7 +8537,10 @@ impl Gen {
         if sig.owner.contains("Set") {
             held.truncate(1);
         }
-        if given {
+        if owner == "Iter" {
+            held.clear();
+        }
+        if given || owner == "Iter" {
             held.push(self.own_ty(&args[0]));
         }
         if keyed {
@@ -8587,7 +8679,7 @@ impl Gen {
         match (sig.owner.as_str(), sig.name.as_str()) {
             ("Vec" | "VecDeque", "insert") => !first,
             ("Vec", "splice") | ("RefCell", "replace") => true,
-            ("Vec" | "VecDeque", "fill" | "resize") => clones,
+            ("Vec" | "VecDeque", "fill") => clones,
             ("HashMap" | "HashSet" | "BTreeMap" | "BTreeSet", "insert" | "entry" | "replace") => compares && !payload(recv_ty).is_empty(),
             _ => false,
         }

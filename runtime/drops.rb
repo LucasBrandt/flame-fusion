@@ -9,7 +9,7 @@ module Rust
   class Tidy
     def initialize(x, parts) = (@x, @parts = x, parts)
     def toss(v, i = 0) = Rust.drop_parts(v, @parts.fetch(i, true))
-    def toss_all(list) = Rust.in_spite(list) { |v| toss(v) }
+    def toss_all(list, i = 0) = Rust.in_spite(list) { |v| toss(v, i) }
 
     # Hash tables make room for what an iterator says is coming.
     def expect(items)
@@ -103,9 +103,12 @@ module Rust
     end
 
     def resize(n, v, &)
-      return @x.resize(n, v, &) if n > @x.size
-      truncate(n)
-      toss(v)
+      return Rust.or_drop(-> { toss(v) }) { @x.resize(n, v, &) } if n > @x.size
+      begin
+        truncate(n)
+      ensure
+        toss(v)
+      end
     end
 
     def resize_by(n, &) = n < @x.size ? truncate(n) : @x.resize_by(n, &)
@@ -153,7 +156,7 @@ module Rust
   end
 
   class TidyMap < Tidy
-    def toss_pair(k, v) = (toss(k); toss(v, 1); nil)
+    def toss_pair(k, v) = Rust.in_spite([0, 1]) { |i| toss(i == 0 ? k : v, i) }
 
     def insert(k, v)
       old = @x.insert(k, v)
@@ -192,7 +195,7 @@ module Rust
       clear unless @x.is_a?(BTreeMap)
       old = @x.to_a
       @x.replace(other.deep_dup)
-      old.each { |k, v| toss_pair(k, v) }
+      Rust.in_spite(old) { |k, v| toss_pair(k, v) }
       nil
     end
 
@@ -213,7 +216,7 @@ module Rust
         # The first pair is not dealt with in the loop, so its key stays until the end.
         twice.empty? && k.equal?(other.ks[0]) ? twice << k : toss(k)
       end
-      twice.each { |k| toss(k) }
+      toss_all(twice)
       other.clear
     end
 
@@ -231,7 +234,7 @@ module Rust
     def toss(x, i = @half) = DONE.equal?(x) ? nil : Rust.drop_parts(x, @parts.fetch(i, true))
     def pull = part(@pairs.pull)
     def pull_back = part(@pairs.pull_back)
-    def release = @pairs.each { |k, v| (toss(k, 0); toss(v, 1)) }
+    def release = Rust.in_spite(@pairs.to_a) { |pair| Rust.in_spite([0, 1]) { |i| toss(pair[i], i) } }
 
     def part(pair)
       return DONE if DONE.equal?(pair)
@@ -258,7 +261,7 @@ module Rust
       clear unless @x.is_a?(BTreeSet)
       old = @x.to_a
       @x.replace(other.deep_dup)
-      old.each { |v| toss(v) }
+      toss_all(old)
       nil
     end
 
@@ -272,7 +275,7 @@ module Rust
     def append_all(other)
       return @x.append_all(other) if @x.empty?
       first, *rest = other.to_a.reject { |v| @x.insert(v) }.partition { |v| v.equal?(other.first.unwrap) }.reverse
-      (first + rest.flatten(1)).each { |v| toss(v) }
+      toss_all(first + rest.flatten(1))
       other.clear
     end
   end
@@ -309,6 +312,16 @@ module Rust
     end
   end
 
+  # What was gathered so far goes if the iterator panics. While the closure runs it is the closure's.
+  class TidyIter < Tidy
+    def fold(acc)
+      @x.use_up(-> { toss(acc) }) { |x| held, acc = acc, nil; acc = yield(held, x) }
+      acc
+    end
+
+    def rfold(acc, &f) = TidyIter.new(@x.rev, @parts).fold(acc, &f)
+  end
+
   class TidyOption < Tidy
     def some? = @x.some?
     def arg(v) = toss(v, 1)
@@ -329,8 +342,14 @@ module Rust
     end
 
     def xor(o)
-      (rest; arg(o)) if some? && o.some?
+      both(o) if some? && o.some?
       @x.xor(o)
+    end
+
+    def both(o)
+      rest
+    ensure
+      arg(o)
     end
 
     def zip(o)
@@ -343,9 +362,14 @@ module Rust
 
   # An Option in a variable: `@x` is the cell.
   class TidyCell < Tidy
-    def drop_old = @x.v.some? ? toss(@x.v.unwrap) : nil
-    def insert(v) = (drop_old; @x.insert(v))
-    def insert_ref(v) = (drop_old; @x.insert_ref(v))
+    # The new one is there even if dropping the old one panics.
+    def drop_old
+      old = @x.v
+      yield.tap { toss(old.unwrap) if old.some? }
+    end
+
+    def insert(v) = drop_old { @x.insert(v) }
+    def insert_ref(v) = drop_old { @x.insert_ref(v) }
     def get_or_insert(v) = (toss(v) if @x.v.some?; @x.get_or_insert(v))
     def get_or_insert_ref(v) = (toss(v) if @x.v.some?; @x.get_or_insert_ref(v))
   end
@@ -365,17 +389,6 @@ module Rust
     def is_ok_and(&) = (drop_err; @x.is_ok_and(&))
     def is_err_and(&) = (drop_ok; @x.is_err_and(&))
     def iter = (drop_err; @x.iter)
-    def unwrap = ok? ? @x.unwrap : lost { @x.unwrap }
-    def expect(text) = ok? ? @x.unwrap : lost { @x.expect(text) }
-    def unwrap_err = ok? ? lost { @x.unwrap_err } : @x.unwrap_err
-    def expect_err(text) = ok? ? lost { @x.expect_err(text) } : @x.unwrap_err
-
-    def lost
-      yield
-    rescue *PANICS
-      ok? ? drop_ok : drop_err
-      raise
-    end
   end
 
   module Cellular
@@ -388,6 +401,10 @@ module Rust
 
   class Slice
     def tidy(*parts) = TidyList.new(self, parts)
+  end
+
+  class Iter
+    def tidy(*parts) = TidyIter.new(self, parts)
   end
 
   class << self
@@ -443,30 +460,6 @@ module Rust
       end
     end
     def ok_or(cond, e, parts = false) = cond ? (drop_parts(e, parts); Ok[nil]) : Err[e]
-  end
-
-  # A derived clone() that panics takes along the fields it has cloned by then, as an array does.
-  module Fields
-    def method_added(name)
-      super
-      return unless name == :drop_fields
-      [self, *constants(false).map { |c| const_get(c, false) }.select { |c| c.is_a?(::Class) && c < self }].each(&:clone_carefully)
-    end
-
-    def clone_carefully
-      return if @field_names.nil? || @field_names.size < 2
-      size = @field_names.size
-      class_eval <<~RUBY, __FILE__, __LINE__ + 1
-        def __clone
-          made = []
-          #{@field_names.map { |n| "made << @#{n}.deep_dup" }.join("; ")}
-          self.class.allocate.__init(*made)
-        rescue StandardError
-          Rust.in_spite((0...made.size).to_a.reverse) { |i| self.class.allocate.__init(*Array.new(#{size}) { |j| i == j ? made[i] : nil }).drop_fields }
-          raise
-        end
-      RUBY
-    end
   end
 
   { BTreeMap => TidyMap, HashTable => TidyMap, BTreeSet => TidySet, HashTableSet => TidySet, BinaryHeap => TidyHeap,

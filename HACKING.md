@@ -252,8 +252,8 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
 - `VERNEUIL_UNSETTLED=1 verneuil x.rs` names type parameters of the program's functions that inference left open. rustc
   knows them all, and here they become `()`: that can be a wrong answer. Calls that never return (`|| panic!()`) are
   named too, and a few more; else it is a bug, whether or not the output is right.
-- `dev/fuzz order|drops|numbers FROM TO` makes random programs, one per seed, and compares with rustc: who sees which
-  change in which order, what is dropped when, arithmetic and casts. Run a few hundred of each with new seeds after
+- `dev/fuzz order|drops|panics|numbers FROM TO` makes random programs, one per seed, and compares with rustc: who sees which
+  change in which order, what is dropped when, the same with a panic at every point in turn, arithmetic and casts. Run a few hundred of each with new seeds after
   changes to codegen, and after bringing branches together. Needs python3.
 - `dev/layouts [count [seed]]` compares the layouts of random types with rustc's. Run it after a new
   rustc: layouts are not promised to stay the same.
@@ -337,6 +337,17 @@ In a template `$0` or `$1` may come up twice: `fill` puts what is not a mere nam
 
 A cell over a variable (`Rust::Ref.new(-> { x }, ..)`) is about the Ruby variable, so a later `let x` gets another name (`keep_name`).
 
+### Chapters of the Rust reference
+
+Probed with small programs that do something visible in every operand (`tests/reference_*`), and with a panic at each point
+in turn (`tests/panics_everywhere_*`; their `all` runs a closure once for everything that happens in it):
+
+- [x] expressions: operands, calls, structs, arrays, assignments, `match`, `if let` chains, loops, labels, `?`
+- [x] patterns; statements; closures; destructors: scopes, temporaries, what extends them, partial moves, panics in `drop`
+- [x] const evaluation; type coercions; traits: objects, associated items, operators
+- [ ] items: generics, macros by example, modules and visibility, unions; inline assembly cannot be had
+- [ ] types: layout, function pointers, `impl Trait` in all places
+
 ### Known differences from rustc
 
 Each with a program that shows it. Take one out when it is fixed.
@@ -356,7 +367,6 @@ Each with a program that shows it. Take one out when it is fixed.
   else could notice is not recorded.
 - In a program that looks at memory, `let p = o` with an `Option` of a Copy closure moves it if anything in the program has a
   destructor (`dev/shake modes low`: closures_in_options; reference_cells is another one).
-- A panic inside `a.chain(b).collect()` drops what was collected before what is left of `b`; std the other way round.
 - `--low` programs: `[vec![1], vec![2]].join(&[7, 8][..])` puts the separator in as one item. Silent.
 - `write!(w, "{:05.1}", 2.25)` with a `fmt::Write` of the program's own: std first writes an empty sign, we do not.
 - `Vec::splice` asks the new items for their `size_hint` after the first, std after filling the gap.
@@ -369,7 +379,6 @@ Each with a program that shows it. Take one out when it is fixed.
 - `TypeId` and `Any` see no difference between function and object types that differ only in lifetimes.
 - A closure that never returns, `|| panic!()`, returns `()` to `type_name` and not `!`. An alias that is called like a primitive
   type is ignored.
-- If a derived clone panics halfway through the fields, the clones that were made are not dropped.
 - `flat_map` over arrays does not know its exact `size_hint`; `[(); usize::MAX]` has no `windows` or `chunks`.
 - A pointer to a list of another type of the same size, such as `*mut bool` into a `[u8]`, copies values and not bytes.
 - Procedural macros: a doc comment in a `TokenStream` prints as `#[doc = r" x"]`, in rustc as `/// x`; and two streams put

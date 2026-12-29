@@ -3,6 +3,7 @@
 
   dev/fuzz order 0 300     copies and changes of structs, enums and lists, and in which order they happen
   dev/fuzz drops 0 300     what is dropped when: moves, loops, early returns, panics
+  dev/fuzz panics 0 300    the same programs, run once for each thing they do, with that one panicking
   dev/fuzz numbers 0 300   arithmetic and casts of all number types
   dev/fuzz bounds 0 300    loops and conditions on numbers near the limits of their types, and indexes near the end
 
@@ -263,6 +264,26 @@ class Drops:
       s.sc=[{}]; s.floor=0; s.fn='opt'; b='\n    '.join(s.st(3) for _ in range(s.r.randrange(3,7))); out.append(f'fn g{i}(t: i32) -> Option<D> {{\n    {b}\n    print!("tail "); {s.v("O",2)}\n}}')
     return DROP_TYPES+'\n'.join(out)+'\nfn main() { std::panic::set_hook(Box::new(|_| print!("BOOM "))); for t in 0..6 { '+' '.join(f'match std::panic::catch_unwind(|| g{i}(t)) {{ Ok(o) => print!("=> {{}} ", o.is_some()), Err(_) => print!("caught ") }} println!();' for i in range(N))+' } }\n'
 
+# --- panics
+# Whatever makes, moves or drops something counts, and the one that is `N` operations away panics.
+PANIC_TYPES = DROP_TYPES.replace('print!("~{} ", self.0) }', 'print!("~{} ", self.0); if !std::thread::panicking() { tick() } }')
+for name, body in [('d(n: i32) -> D {', ' tick();'), ('pass(x: D) -> D {', ' tick();'), ('eat(x: D, y: D) {', ' tick();'), ('eat1(_: D, z: D) {', ' tick();'), ('sel(p: P, c: bool) -> D {', ' tick();'), ('boom(c: bool) {', ' tick();'), ('mk(o: bool, n: i32) -> Option<D> {', ' tick();'), ('next(&mut self) -> Option<D> {', ' tick();')]:
+  assert name in PANIC_TYPES
+  PANIC_TYPES = PANIC_TYPES.replace(name, name + body)
+PANIC_TYPES += '''thread_local!(static N: std::cell::Cell<i32> = std::cell::Cell::new(0));
+fn tick() { N.with(|n| { n.set(n.get() - 1); if n.get() == 0 { print!("!! "); panic!("tick") } }) }
+'''
+class Panics(Drops):
+  def v(s,t,d): # std forgets what it has if the destructor of something that was filtered out panics
+    return super().v(t,d).replace('.into_iter().filter(','.into_iter().rev().filter(')
+  def prog(s):
+    out=[]; F=2
+    for i in range(F):
+      s.sc=[{}]; s.floor=0; s.fn='opt'; b='\n    '.join(s.st(3) for _ in range(s.r.randrange(2,5))); out.append(f'fn g{i}(t: i32) -> Option<D> {{\n    {b}\n    print!("tail "); {s.v("O",2)}\n}}')
+    return PANIC_TYPES+'\n'.join(out)+'''
+fn all(name: &str, f: fn(i32) -> Option<D>) { for t in 0..4 { for n in 1..90 { print!("{name} {t} {n}: "); N.with(|x| x.set(n)); match std::panic::catch_unwind(|| f(t)) { Ok(o) => print!("=> {} ", o.is_some()), Err(_) => print!("caught ") } let done = N.with(|x| x.replace(0)) > 0; println!(); if done { break; } } } }
+fn main() { std::panic::set_hook(Box::new(|_| {})); '''+' '.join(f'all("g{i}", g{i});' for i in range(F))+' }\n'
+
 def par(x): return x if re.match(r'[\w:<>]+(\(|$|!)',x) and not x.startswith('if') and not x.startswith('match') else f'({x})'
 
 # --- numbers
@@ -412,7 +433,7 @@ def run(command, seconds):
         return -99, b"", "timeout"
 
 
-KINDS = {"order": Order, "drops": Drops, "numbers": Numbers, "bounds": Bounds}
+KINDS = {"order": Order, "drops": Drops, "panics": Panics, "numbers": Numbers, "bounds": Bounds}
 ALLOW = [x for lint in ("arithmetic_overflow", "unconditional_panic", "overflowing_literals") for x in ("-A", lint)]
 
 

@@ -1,0 +1,303 @@
+param 1: !! caught
+param 2: +1 !! ~1 caught
+param 3: +1 +2 !! ~2 ~1 caught
+param 4: +1 +2 n1 !! ~2 ~1 caught
+param 5: +1 +2 n1 +5 ~2 !! ~1 caught
+param 6: +1 +2 n1 +5 ~2 ~1 !! caught
+param 7: +1 +2 n1 +5 ~2 ~1 = ~5 !! caught
+param 8: +1 +2 n1 +5 ~2 ~1 = ~5 ok
+local 1: !! caught
+local 2: +1 !! ~1 caught
+local 3: +1 +2 !! ~2 ~1 caught
+local 4: +1 +2 +9 ~2 !! ~1 caught
+local 5: +1 +2 +9 ~2 ~1 !! caught
+local 6: +1 +2 +9 ~2 ~1 = ~9 !! caught
+local 7: +1 +2 +9 ~2 ~1 = ~9 ok
+ret 1: !! caught
+ret 2: +1 !! ~1 caught
+ret 3: +1 +7 !! ~7 ~1 caught
+ret 4: +1 +7 +8 ~7 !! ~1 caught
+ret 5: +1 +7 +8 ~7 ~1 !! caught
+ret 6: +1 +7 +8 ~7 ~1 = ~8 !! caught
+ret 7: +1 +7 +8 ~7 ~1 = ~8 ok
+ret 2 1: !! caught
+ret 2 2: +2 !! ~2 caught
+ret 2 3: +2 +7 ~2 !! caught
+ret 2 4: +2 +7 ~2 = ~7 !! caught
+ret 2 5: +2 +7 ~2 = ~7 ok
+unit 1: !! caught
+unit 2: +1 !! ~1 caught
+unit 3: +1 +2 ~2 !! ~1 caught
+unit 4: +1 +2 ~2 ~1 !! caught
+unit 5: +1 +2 ~2 ~1 = ok
+refp 1: !! caught
+refp 2: +1 !! ~1 caught
+refp 3: +1 +2 !! ~2 ~1 caught
+refp 4: +1 +2 +11 ~2 !! ~1 caught
+refp 5: +1 +2 +11 ~2 ~1 !! caught
+refp 6: +1 +2 +11 ~2 ~1 = ~11 !! caught
+refp 7: +1 +2 +11 ~2 ~1 = ~11 ok
+tup 1: !! caught
+tup 2: +1 !! ~1 caught
+tup 3: +1 +5 !! ~5 ~1 caught
+tup 4: +1 +5 +6 ~1 !! caught
+tup 5: +1 +5 +6 ~1 = ~5 !! ~6 caught
+tup 6: +1 +5 +6 ~1 = ~5 ~6 !! caught
+tup 7: +1 +5 +6 ~1 = ~5 ~6 ok
+block val 1: !! caught
+block val 2: +1 !! ~1 caught
+block val 3: +1 +2 ~1 !! caught
+block val 4: +1 +2 ~1 !! ~2 caught
+block val 5: +1 +2 ~1 n3 = ~2 !! caught
+block val 6: +1 +2 ~1 n3 = ~2 ok
+block arg 1: !! caught
+block arg 2: +1 !! ~1 caught
+block arg 3: +1 +2 ~1 !! caught
+block arg 4: +1 +2 ~1 !! ~2 caught
+block arg 5: +1 +2 ~1 +3 !! ~3 ~2 caught
+block arg 6: +1 +2 ~1 +3 +4 ~3 !! ~2 caught
+block arg 7: +1 +2 ~1 +3 +4 ~3 !! ~4 ~2 caught
+block arg 8: +1 +2 ~1 +3 +4 ~3 eat2,4 ~4 !! ~2 caught
+block arg 9: +1 +2 ~1 +3 +4 ~3 eat2,4 ~4 ~2 !! caught
+block arg 10: +1 +2 ~1 +3 +4 ~3 eat2,4 ~4 ~2 = ok
+if val 1: !! caught
+if val 2: n1 !! caught
+if val 3: n1 +1 !! ~1 caught
+if val 4: n1 +1 +2 ~1 !! caught
+if val 5: n1 +1 +2 ~1 ~2 !! caught
+if val 6: n1 +1 +2 ~1 ~2 = ok
+match val 1: !! caught
+match val 2: +1 !! ~1 caught
+match val 3: +1 +2 ~1 !! caught
+match val 4: +1 +2 ~1 ~2 !! caught
+match val 5: +1 +2 ~1 ~2 = ok
+loop val 1: !! caught
+loop val 2: +1 !! ~1 caught
+loop val 3: +1 +2 ~1 !! caught
+loop val 4: +1 +2 ~1 ~2 !! caught
+loop val 5: +1 +2 ~1 ~2 = ok
+closure val 1: !! caught
+closure val 2: +1 !! ~1 caught
+closure val 3: +1 +3 !! ~3 ~1 caught
+closure val 4: +1 +3 +4 ~3 !! ~1 caught
+closure val 5: +1 +3 +4 ~3 ~1 !! caught
+closure val 6: +1 +3 +4 ~3 ~1 !! ~4 caught
+closure val 7: +1 +3 +4 ~3 ~1 n5 ~4 !! caught
+closure val 8: +1 +3 +4 ~3 ~1 n5 ~4 = ok
+field 1: !! caught
+field 2: +1 !! ~1 caught
+field 3: +1 +2 !! ~2 ~1 caught
+field 4: +1 +2 +3 !! ~2 ~3 ~1 caught
+field 5: +1 +2 +3 +4 ~2 !! ~3 ~4 caught
+field 6: +1 +2 +3 +4 ~2 ~3 !! ~4 caught
+field 7: +1 +2 +3 +4 ~2 ~3 ~4 !! caught
+field 8: +1 +2 +3 +4 ~2 ~3 ~4 = ~1 !! caught
+field 9: +1 +2 +3 +4 ~2 ~3 ~4 = ~1 ok
+enum 1: !! caught
+enum 2: +1 !! ~1 caught
+enum 3: +1 +2 !! ~1 ~2 caught
+enum 4: +1 +2 n1 ~1 !! ~2 caught
+enum 5: +1 +2 n1 ~1 ~2 !! caught
+enum 6: +1 +2 n1 ~1 ~2 = ok
+enum ref 1: !! caught
+enum ref 2: +1 !! ~1 caught
+enum ref 3: +1 +2 !! ~1 ~2 caught
+enum ref 4: +1 +2 n1 ~1 !! ~2 caught
+enum ref 5: +1 +2 n1 ~1 ~2 !! caught
+enum ref 6: +1 +2 n1 ~1 ~2 = ok
+enum mv 1: !! caught
+enum mv 2: +1 !! ~1 caught
+enum mv 3: +1 +2 !! ~1 ~2 caught
+enum mv 4: +1 +2 n1 ~1 !! ~2 caught
+enum mv 5: +1 +2 n1 ~1 !! ~2 caught
+enum mv 6: +1 +2 n1 ~1 n8 ~2 !! caught
+enum mv 7: +1 +2 n1 ~1 n8 ~2 = ok
+filter collect 1: !! caught
+filter collect 2: +1 !! ~1 caught
+filter collect 3: +1 +2 !! ~2 ~1 caught
+filter collect 4: +1 +2 +3 ~2 !! ~3 caught
+filter collect 5: +1 +2 +3 ~2 = ~1 !! ~3 caught
+filter collect 6: +1 +2 +3 ~2 = ~1 ~3 !! caught
+filter collect 7: +1 +2 +3 ~2 = ~1 ~3 ok
+map collect 1: !! caught
+map collect 2: +1 !! ~1 caught
+map collect 3: +1 +2 !! ~2 ~1 caught
+map collect 4: +1 +2 +3 !! ~1 ~2 ~3 caught
+map collect 5: +1 +2 +3 !! ~2 ~1 ~3 caught
+map collect 6: +1 +2 +3 !! ~3 ~1 ~2 caught
+map collect 7: +1 +2 +3 = ~1 !! ~2 ~3 caught
+map collect 8: +1 +2 +3 = ~1 ~2 !! ~3 caught
+map collect 9: +1 +2 +3 = ~1 ~2 ~3 !! caught
+map collect 10: +1 +2 +3 = ~1 ~2 ~3 ok
+map collect 2 1: !! caught
+map collect 2 2: +1 !! ~1 caught
+map collect 2 3: +1 +2 ~1 !! ~2 caught
+map collect 2 4: +1 +2 ~1 ~2 !! caught
+map collect 2 5: +1 +2 ~1 ~2 = ok
+filter It 1: !! caught
+filter It 2: ~103 !! caught
+filter It 3: ~103 !! caught
+filter It 4: ~103 !! ~102 caught
+filter It 5: ~103 ~101 !! ~102 caught
+filter It 6: ~103 ~101 !! ~102 caught
+filter It 7: ~103 ~101 !! ~102 ~100 caught
+filter It 8: ~103 ~101 = ~102 !! ~100 caught
+filter It 9: ~103 ~101 = ~102 ~100 !! caught
+filter It 10: ~103 ~101 = ~102 ~100 ok
+fold 1: !! caught
+fold 2: +0 !! ~0 caught
+fold 3: +0 ~0 !! caught
+fold 4: +0 ~0 !! ~102 caught
+fold 5: +0 ~0 ~101 !! caught
+fold 6: +0 ~0 ~101 !! ~102 caught
+fold 7: +0 ~0 ~101 ~100 !! caught
+fold 8: +0 ~0 ~101 ~100 !! ~102 caught
+fold 9: +0 ~0 ~101 ~100 = ~102 !! caught
+fold 10: +0 ~0 ~101 ~100 = ~102 ok
+take 1: !! caught
+take 2: ~104 !! caught
+take 3: ~104 !! caught
+take 4: ~104 ~103 !! caught
+take 5: ~104 ~103 = ok
+skip 1: !! caught
+skip 2: ~102 !! caught
+skip 3: ~102 !! caught
+skip 4: ~102 ~101 !! caught
+skip 5: ~102 ~101 !! caught
+skip 6: ~102 ~101 ~100 !! caught
+skip 7: ~102 ~101 ~100 !! caught
+skip 8: ~102 ~101 ~100 = ok
+chain 1: !! caught
+chain 2: !! ~100 caught
+chain 3: !! ~100 caught
+chain 4: !! ~100 ~100 caught
+chain 5: = ~100 !! ~100 caught
+chain 6: = ~100 ~100 !! caught
+chain 7: = ~100 ~100 ok
+max 1: !! caught
+max 2: !! ~102 caught
+max 3: ~101 !! caught
+max 4: ~101 !! ~102 caught
+max 5: ~101 ~100 !! caught
+max 6: ~101 ~100 !! ~102 caught
+max 7: ~101 ~100 = ~102 !! caught
+max 8: ~101 ~100 = ~102 ok
+last 1: !! caught
+last 2: !! ~102 caught
+last 3: ~102 !! caught
+last 4: ~102 !! ~101 caught
+last 5: ~102 ~101 !! caught
+last 6: ~102 ~101 !! ~100 caught
+last 7: ~102 ~101 = ~100 !! caught
+last 8: ~102 ~101 = ~100 ok
+nth 1: !! caught
+nth 2: ~102 !! caught
+nth 3: ~102 !! caught
+nth 4: ~102 = ~101 !! caught
+nth 5: ~102 = ~101 ok
+zip 1: !! caught
+zip 2: +1 !! ~1 caught
+zip 3: +1 +2 !! ~1 ~2 caught
+zip 4: +1 +2 ~1 !! ~101 ~2 caught
+zip 5: +1 +2 ~1 ~101 !! ~2 caught
+zip 6: +1 +2 ~1 ~101 !! ~2 caught
+zip 7: +1 +2 ~1 ~101 ~2 !! ~100 caught
+zip 8: +1 +2 ~1 ~101 ~2 ~100 !! caught
+zip 9: +1 +2 ~1 ~101 ~2 ~100 !! caught
+zip 10: +1 +2 ~1 ~101 ~2 ~100 = ok
+find 1: !! caught
+find 2: ~102 !! caught
+find 3: ~102 !! caught
+find 4: ~102 = ~101 !! caught
+find 5: ~102 = ~101 ok
+partition 1: !! caught
+partition 2: !! ~102 caught
+partition 3: !! ~102 ~101 caught
+partition 4: !! ~102 ~100 ~101 caught
+partition 5: = ~101 !! ~102 ~100 caught
+partition 6: = ~101 ~102 !! ~100 caught
+partition 7: = ~101 ~102 ~100 !! caught
+partition 8: = ~101 ~102 ~100 ok
+into arr 1: !! caught
+into arr 2: +1 !! ~1 caught
+into arr 3: +1 +2 !! ~2 ~1 caught
+into arr 4: +1 +2 n3 ~2 !! caught
+into arr 5: +1 +2 n3 ~2 = ~1 !! caught
+into arr 6: +1 +2 n3 ~2 = ~1 ok
+dedup 1: !! caught
+dedup 2: +1 !! ~1 caught
+dedup 3: +1 +1 !! ~1 ~1 caught
+dedup 4: +1 +1 +2 ~1 !! ~1 ~2 caught
+dedup 5: +1 +1 +2 ~1 ~1 !! ~2 caught
+dedup 6: +1 +1 +2 ~1 ~1 ~2 !! caught
+dedup 7: +1 +1 +2 ~1 ~1 ~2 = ok
+insert rm 1: !! caught
+insert rm 2: +1 !! ~1 caught
+insert rm 3: +1 +2 !! ~1 ~2 caught
+insert rm 4: +1 +2 +3 ~1 !! ~3 ~2 caught
+insert rm 5: +1 +2 +3 ~1 ~2 !! ~3 caught
+insert rm 6: +1 +2 +3 ~1 ~2 ~3 !! caught
+insert rm 7: +1 +2 +3 ~1 ~2 ~3 = ok
+extend 1: !! caught
+extend 2: +1 !! ~1 caught
+extend 3: +1 !! ~1 ~101 caught
+extend 4: +1 !! ~1 ~101 ~100 caught
+extend 5: +1 ~1 !! ~101 ~100 caught
+extend 6: +1 ~1 ~101 !! ~100 caught
+extend 7: +1 ~1 ~101 ~100 !! caught
+extend 8: +1 ~1 ~101 ~100 = ok
+resize 1: !! caught
+resize 2: +1 !! ~1 caught
+resize 3: +1 +7 !! ~7 ~1 caught
+resize 4: +1 +7 c7 !! ~1 ~1007 ~7 caught
+resize 5: +1 +7 c7 +8 ~1007 !! ~7 ~8 ~1 caught
+resize 6: +1 +7 c7 +8 ~1007 ~7 !! ~8 ~1 caught
+resize 7: +1 +7 c7 +8 ~1007 ~7 ~8 !! ~1 caught
+resize 8: +1 +7 c7 +8 ~1007 ~7 ~8 ~1 !! caught
+resize 9: +1 +7 c7 +8 ~1007 ~7 ~8 ~1 = ok
+split_off 1: !! caught
+split_off 2: +1 !! ~1 caught
+split_off 3: +1 +2 !! ~2 ~1 caught
+split_off 4: +1 +2 +3 !! ~2 ~3 ~1 caught
+split_off 5: +1 +2 +3 n2 ~2 !! ~3 ~1 caught
+split_off 6: +1 +2 +3 n2 ~2 ~3 !! ~1 caught
+split_off 7: +1 +2 +3 n2 ~2 ~3 ~1 !! caught
+split_off 8: +1 +2 +3 n2 ~2 ~3 ~1 = ok
+vec!n 1: !! caught
+vec!n 2: +1 !! ~1 caught
+vec!n 3: +1 c1 !! ~1 ~1001 caught
+vec!n 4: +1 c1 c1 ~1001 !! ~1001 ~1 caught
+vec!n 5: +1 c1 c1 ~1001 ~1001 !! ~1 caught
+vec!n 6: +1 c1 c1 ~1001 ~1001 ~1 !! caught
+vec!n 7: +1 c1 c1 ~1001 ~1001 ~1 = ok
+P clone 1: !! caught
+P clone 2: +1 !! ~1 caught
+P clone 3: +1 +2 !! ~1 ~2 caught
+P clone 4: +1 +2 c1 !! ~1001 ~1 ~2 caught
+P clone 5: +1 +2 c1 c2 ~1001 !! ~1002 ~1 ~2 caught
+P clone 6: +1 +2 c1 c2 ~1001 ~1002 !! ~1 ~2 caught
+P clone 7: +1 +2 c1 c2 ~1001 ~1002 ~1 !! ~2 caught
+P clone 8: +1 +2 c1 c2 ~1001 ~1002 ~1 ~2 !! caught
+P clone 9: +1 +2 c1 c2 ~1001 ~1002 ~1 ~2 = ok
+vv clone 1: !! caught
+vv clone 2: +1 !! ~1 caught
+vv clone 3: +1 +2 !! ~2 ~1 caught
+vv clone 4: +1 +2 +3 !! ~1 ~2 ~3 caught
+vv clone 5: +1 +2 +3 c1 !! ~1001 ~1 ~2 ~3 caught
+vv clone 6: +1 +2 +3 c1 c2 !! ~1002 ~1001 ~1 ~2 ~3 caught
+vv clone 7: +1 +2 +3 c1 c2 c3 ~1 !! ~2 ~3 ~1001 ~1002 ~1003 caught
+vv clone 8: +1 +2 +3 c1 c2 c3 ~1 ~2 !! ~3 ~1001 ~1002 ~1003 caught
+vv clone 9: +1 +2 +3 c1 c2 c3 ~1 ~2 ~3 !! ~1001 ~1002 ~1003 caught
+vv clone 10: +1 +2 +3 c1 c2 c3 ~1 ~2 ~3 ~1001 !! ~1002 ~1003 caught
+vv clone 11: +1 +2 +3 c1 c2 c3 ~1 ~2 ~3 ~1001 ~1002 !! ~1003 caught
+vv clone 12: +1 +2 +3 c1 c2 c3 ~1 ~2 ~3 ~1001 ~1002 ~1003 !! caught
+vv clone 13: +1 +2 +3 c1 c2 c3 ~1 ~2 ~3 ~1001 ~1002 ~1003 = ok
+opt clone 1: !! caught
+opt clone 2: +1 !! ~1 caught
+opt clone 3: +1 +2 !! ~1 ~2 caught
+opt clone 4: +1 +2 c1 !! ~1001 ~1 ~2 caught
+opt clone 5: +1 +2 c1 c2 ~1 !! ~2 ~1001 ~1002 caught
+opt clone 6: +1 +2 c1 c2 ~1 ~2 !! ~1001 ~1002 caught
+opt clone 7: +1 +2 c1 c2 ~1 ~2 ~1001 !! ~1002 caught
+opt clone 8: +1 +2 c1 c2 ~1 ~2 ~1001 ~1002 !! caught
+opt clone 9: +1 +2 c1 c2 ~1 ~2 ~1001 ~1002 = ok
