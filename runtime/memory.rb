@@ -636,6 +636,8 @@ module Rust
       return [cell, type, 0, true] if type.is_a?(DynType) && off == 0
       loop do
         return [cell, t, 0, true] if off == 0 && t.same?(type)
+        # A MaybeUninit<Block> is laid over the whole Block, not over the number that is all there is to it.
+        return [cell, t, 0, false] if off == 0 && type.is_a?(RawType) && t.in_place? && !t.is_a?(RawType) && t.size == type.size
         if t.is_a?(RawType) || cell.v.is_a?(Raw)
           return cell.v.memory.find(off, type) || [cell, t, off, false]
         end
@@ -691,7 +693,8 @@ module Rust
     # A union or MaybeUninit laid over something else shares its memory.
     def alias_of(cell, t, off, type)
       mem = Mem.new(type.size, type.align)
-      mem.slots[-off] = [t, cell]
+      # (The object, for a list may have the MaybeUninit in its place soon.)
+      mem.slots[-off] = [t, t.in_place? && cell.is_a?(IndexRef) ? Cell.new(cell.v) : cell]
       mem.laid_over = true
       type.wrap(mem)
     end
@@ -1479,6 +1482,12 @@ module Rust
 
   class Slice
     def iter = ArrayIter.new(self)
+    # Objects that a pointer leads to have to be the very ones that are there.
+    def iter_mut
+      return ArrayIter.new(to_a).over(self) unless @base.is_a?(Ptr) && @base.type.in_place?
+      ArrayIter.new(Array.new(@size) { |i| @base.add(@at + i).live }).over(self)
+    end
+
     def window = @base.is_a?(Slice) ? @base.window.then { |b, at, _| [b, at + @at, @size] } : [@base, @at, @size]
   end
 
