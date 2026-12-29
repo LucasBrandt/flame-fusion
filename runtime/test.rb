@@ -93,6 +93,7 @@ module Rust
       return "not compiled: #{failure.message}\n" if failure.is_a?(NotCompiled)
       # Not a panic of the program: `should_panic` must not be satisfied by it.
       return "#{seen.string}error: #{failure.message}\n" if failure.is_a?(::NotImplementedError)
+      return "#{seen.string}error: the stack overflowed at #{failure.backtrace&.first}" if failure.is_a?(::SystemStackError)
       # Ruby's own complaints are about what Verneuil made, not about the program.
       odd = failure.is_a?(::Exception) && PANICS.none? { |c| c === failure }
       return "#{seen.string}error: #{failure.message.lines.first&.chomp} (#{failure.class}) at #{failure.backtrace&.first}\n" if odd

@@ -1,0 +1,4 @@
+
+thread 'main' panicked at tests/downcast_compared.rs:2:211:
+test
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

@@ -8340,7 +8340,7 @@ impl Gen {
                     Ty::Con(n, of) if name == "downcast" && (n == "Rc" || n == "Arc") && is_con(&strip(&recv_ty), "Rc") => of[0].clone(),
                     _ => t,
                 };
-                let how = if name == "is" { "is_type" } else if name == "downcast_mut" && wants_ref { "downcast_mut_ref" } else { name };
+                let how = if name == "is" { "is_type" } else if name == "downcast_mut" && wants_ref || name == "downcast_ref" && self.wants_cell(out) { "downcast_mut_ref" } else { name };
                 return format!("{}.{}(\"{}\")", atom(r), how, show(&identity(&t)));
             }
             _ => {}
