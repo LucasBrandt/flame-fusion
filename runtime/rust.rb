@@ -3584,10 +3584,10 @@ module Rust
       up.gsub(@upper_set, @upper)
     end
 
-    # The one rule that depends on the neighbours is that a word ends in ς, not σ.
+    # The one rule that depends on the neighbours is that a word ends in another small sigma than the others.
     def downcase(s)
       return s.downcase if s.ascii_only?
-      s = s.gsub("Σ") { $`.match?(/\p{Cased}\p{Case_Ignorable}*\z/) && !$'.match?(/\A\p{Case_Ignorable}*\p{Cased}/) ? "ς" : "σ" }
+      s = s.gsub("\u03A3") { $`.match?(/\p{Cased}\p{Case_Ignorable}*\z/) && !$'.match?(/\A\p{Case_Ignorable}*\p{Cased}/) ? "\u03C2" : "\u03C3" }
       @lower ||= case_map(NEW_LOWER)
       @lower_set ||= Regexp.union(@lower.keys)
       s.downcase.gsub(@lower_set, @lower)
@@ -7073,7 +7073,7 @@ class String
 
   def byte_slice(range)
     lo, hi = range.begin || 0, range.end.nil? ? bytesize : (range.exclude_end? ? range.end : range.end + 1)
-    return byteslice(lo...hi) if lo <= hi && is_char_boundary(lo) && is_char_boundary(hi)
+    return byteslice(lo...hi) if lo <= hi && (ascii_only? ? hi <= bytesize : is_char_boundary(lo) && is_char_boundary(hi))
     [["start", lo, lo], ["end", hi, range.end]].each { |name, i, said| raise Rust::Panic, "#{name} byte index #{said} is out of bounds for string of length #{bytesize}" if i > bytesize }
     raise Rust::Panic, "byte range starts at #{lo} but ends at #{hi}" if lo > hi
     name, i = is_char_boundary(lo) ? ["end", hi] : ["start", lo]
@@ -7137,7 +7137,7 @@ class String
   def rsplit_terminator(p) = Rust::Split.new(self, search(p), trailing: false, reversed: true)
   def split_inclusive(p) = Rust::Split.new(self, search(p), trailing: false, inclusive: true)
   def split_at(i) = Tuple[byte_slice(0...i), byte_slice(i..)]
-  def is_char_boundary(i) = i == bytesize || (i < bytesize && (getbyte(i) & 0xC0) != 0x80)
+  def is_char_boundary(i) = i == bytesize || (i < bytesize && (ascii_only? || (getbyte(i) & 0xC0) != 0x80))
   def retain_chars = refill(each_char.select { |c| yield(c.to_sym) }.join)
 
   def split_around(hit) = hit ? Some[Tuple[byteslice(0, hit[0]), byteslice(hit[1]..)]] : None

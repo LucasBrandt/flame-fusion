@@ -64,24 +64,26 @@ must("native build", "cargo", "build", env: NATIVE, chdir: CLEAN)
 must("self-compile", "target/debug/verneuil", "src/main.rs", "-o", "target/stage1.rb", chdir: CLEAN)
 File.write(File.join(CLEAN, "bin/verneuil"), "#!/usr/bin/env ruby\n" + File.read(File.join(CLEAN, "target/stage1.rb")))
 
+TIME = %w[/usr/bin/time -p].freeze
+
 # These exit with 3 if the tests are not on this machine.
 def rustcs_own(name, *how)
-  out, status = Limit.both(name, *how, chdir: CLEAN, seconds: 3600)
+  out, status = Limit.both(*TIME, name, *how, chdir: CLEAN, seconds: 3600)
   skipped = status.exitstatus == 3
   [skipped ? "!!! #{name} did NOT run, so nobody knows what this does to rustc's own tests: #{out}" : out, status.success? || skipped]
 end
 
 CHECKS = {
-  "tests/run --full-too" => -> { sh("tests/run", "--full-too", chdir: CLEAN) },
-  "tests/run on Ruby 3.4" => -> { sh("asdf", "exec", "ruby", "tests/run", env: { "ASDF_RUBY_VERSION" => "3.4.6" }, chdir: CLEAN) },
-  "dev/reach" => -> { sh("dev/reach", chdir: CLEAN) },
-  "dev/reach on programs" => -> { sh("dev/reach", *Dir.glob("tests/*.rs", base: CLEAN), chdir: CLEAN) },
-  "dev/docs" => -> { sh("dev/docs", "-u", chdir: CLEAN) },
+  "tests/run --full-too" => -> { sh(*TIME, "tests/run", "--full-too", chdir: CLEAN) },
+  "tests/run on Ruby 3.4" => -> { sh(*TIME, "asdf", "exec", "ruby", "tests/run", env: { "ASDF_RUBY_VERSION" => "3.4.6" }, chdir: CLEAN) },
+  "dev/reach" => -> { sh(*TIME, "dev/reach", chdir: CLEAN) },
+  "dev/reach on programs" => -> { sh(*TIME, "dev/reach", *Dir.glob("tests/*.rs", base: CLEAN), chdir: CLEAN) },
+  "dev/docs" => -> { sh(*TIME, "dev/docs", "-u", chdir: CLEAN) },
   # Real programs with crates from crates.io, as far as the crates are on this machine.
-  "dev/programs" => -> { sh("dev/programs/check", "--cached", "--known", env: { "VERNEUIL" => "target/debug/verneuil" }, chdir: CLEAN) },
+  "dev/programs" => -> { sh(*TIME, "dev/programs/check", "--cached", "--known", env: { "VERNEUIL" => "target/debug/verneuil" }, chdir: CLEAN) },
   "dev/ui" => -> { rustcs_own("dev/ui", "-u", "-l") },
   "dev/std" => -> { rustcs_own("dev/std", "-u") },
-  "dev/budget" => -> { sh("dev/budget", chdir: CLEAN) }
+  "dev/budget" => -> { sh(*TIME, "dev/budget", chdir: CLEAN) }
 }.freeze
 
 results = {}
@@ -91,15 +93,17 @@ Slots.landing do |over|
     Thread.new do
       start = Slots.clock
       out, good = check.call
+      # What /usr/bin/time says.
+      cpu = out.slice!(/^real +[\d.]+\nuser +([\d.]+)\nsys +([\d.]+)\n\z/) ? $1.to_f + $2.to_f : 0
       File.write(File.join(CLEAN, "target/#{name.tr("/ ", "--")}.log"), out)
-      finished << [name, out, good, Slots.clock - start]
+      finished << [name, out, good, Slots.clock - start, cpu]
     end
   end
   CHECKS.each { |name, check| run.(name, check) }
   CHECKS.size.times do
-    name, out, good, seconds = finished.pop
+    name, out, good, seconds, cpu = finished.pop
     results[name] = [good, out.lines.last]
-    puts format("%-32s %4d s%s", name, seconds, good ? "" : "  FAILED")
+    puts format("%-24s %4d s, %4d s of CPU%s", name, seconds, cpu, good ? "" : "  FAILED")
     puts out.lines.grep(/^!!!/) if good
     unless good
       puts out.lines.grep_v(/^ok/).first(40).join

@@ -269,7 +269,7 @@ impl fmt::Debug for Duration {
         } else if nanos >= 1_000_000 {
             fmt_decimal(f, nanos / 1_000_000, nanos % 1_000_000, 100_000, "ms")
         } else if nanos >= 1000 {
-            fmt_decimal(f, nanos / 1000, nanos % 1000, 100, "µs")
+            fmt_decimal(f, nanos / 1000, nanos % 1000, 100, "\u{b5}s")
         } else {
             fmt_decimal(f, nanos, 0, 1, "ns")
         }

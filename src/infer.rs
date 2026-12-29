@@ -1565,7 +1565,7 @@ impl Cx {
         match t {
             Ty::Con(n, args) => match n.as_str() {
                 "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => self.bare(&args[0]),
-                "Pin" if !args.is_empty() => self.bare(&args[0]),
+                "Pin" => if args.is_empty() { t } else { self.bare(&args[0]) }
                 _ => t,
             },
             _ => t,
@@ -1589,6 +1589,8 @@ impl Cx {
         let mut cur = t;
         loop {
             match cur {
+                // Nearly always it is one of these, and only low programs have a "given" (see `some_fn`).
+                Ty::Con(_, _) if !self.low => return cur,
                 Ty::Var(v) => match &self.bind[*v] {
                     Some(next) => cur = next,
                     None => return cur,
@@ -1643,7 +1645,7 @@ impl Cx {
         match t {
             Ty::Con(n, args) => match n.as_str() {
                 "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => self.full(&args[0]),
-                "Pin" if !args.is_empty() => self.full(&args[0]),
+                "Pin" => if args.is_empty() { self.exact(t) } else { self.full(&args[0]) }
                 "Arc" => con1("Rc", self.exact(&args[0])),
                 "ArcWeak" => con1("Weak", self.exact(&args[0])),
                 _ => self.exact(t),
@@ -1662,26 +1664,41 @@ impl Cx {
 
     // The same with its marks still on.
     pub fn exact(&self, t: &Ty) -> Ty {
+        self.exactly(t, false)
+    }
+
+    // `inside` a struct, `Iter<&T, borrowed>` is an Iter<&T>: a struct is one type, whether or not its iterator is
+    // known to own nothing.
+    fn exactly(&self, t: &Ty, inside: bool) -> Ty {
         match self.root(t) {
+            Ty::Con(n, args) => {
+                if args.is_empty() {
+                    return Ty::Con(n.clone(), Vec::new());
+                }
+                if n == "given" {
+                    return self.exactly(&args[0], inside);
+                }
+                if inside && n == "Iter" {
+                    return con1("Iter", self.exactly(&args[0], true));
+                }
+                let inside = inside || self.is_user(n);
+                Ty::Con(n.clone(), args.iter().map(|a| self.exactly(a, inside)).collect())
+            }
             Ty::Var(v) => match self.kinds[*v] {
                 'i' => con("i32"),
                 'f' => con("f64"),
                 _ => unit(),
             },
-            Ty::Con(n, args) if n == "given" => self.exact(&args[0]),
-            // A struct is one type, whether or not its iterator is known to own nothing.
-            Ty::Con(n, args) if self.is_user(n) => Ty::Con(n.clone(), args.iter().map(|a| forget_borrowed(&self.exact(a))).collect()),
-            Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(|a| self.exact(a)).collect()),
-            Ty::Ref(inner) => ref_to(self.exact(inner)),
-            Ty::RefMut(inner) => mut_to(self.exact(inner)),
+            Ty::Ref(inner) => ref_to(self.exactly(inner, inside)),
+            Ty::RefMut(inner) => mut_to(self.exactly(inner, inside)),
             Ty::Fn(args, ret) => {
-                Ty::Fn(args.iter().map(|a| self.exact(a)).collect(), Box::new(self.exact(ret)))
+                Ty::Fn(args.iter().map(|a| self.exactly(a, inside)).collect(), Box::new(self.exactly(ret, inside)))
             }
             Ty::Proj(b, n, of) => {
                 let b = self.exact(b);
                 let of = of.as_ref().map(|t| self.exact(t));
                 match self.project(&b, n, of.as_ref()) {
-                    Some(t) => self.exact(&t),
+                    Some(t) => self.exactly(&t, inside),
                     None => unit(),
                 }
             }
@@ -7076,19 +7093,6 @@ fn mentions_gat(t: &Ty) -> bool {
         Ty::Proj(x, _, _) | Ty::Ref(x) | Ty::RefMut(x) | Ty::Tag(_, x) => mentions_gat(x),
         Ty::Fn(args, r) => args.iter().any(|a| mentions_gat(a)) || mentions_gat(r),
         _ => false,
-    }
-}
-
-// `Iter<&T, borrowed>` is an Iter<&T>.
-fn forget_borrowed(t: &Ty) -> Ty {
-    match t {
-        Ty::Con(n, args) if n == "Iter" => con1("Iter", forget_borrowed(&args[0])),
-        Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(forget_borrowed).collect()),
-        Ty::Ref(x) => ref_to(forget_borrowed(x)),
-        Ty::RefMut(x) => mut_to(forget_borrowed(x)),
-        Ty::Fn(ps, r) => Ty::Fn(ps.iter().map(forget_borrowed).collect(), Box::new(forget_borrowed(r))),
-        Ty::Tag(n, x) => Ty::Tag(n.clone(), Box::new(forget_borrowed(x))),
-        other => other.clone(),
     }
 }
 

@@ -2,8 +2,8 @@
 // that maps positions in the Ruby to positions in the Rust, and the runtime looks a panic up there
 // only when there is one (`Rust.places` and what follows it in runtime/rust.rb).
 //
-// While code is still text, a marker sits in front of every call that may panic: `x·.unwrap`,
-// `(a + b)·.i32`. That is MARK and one or two characters for the number of the site. `Gen::strip`
+// While code is still text, a marker sits in front of every call that may panic: `x^.unwrap`,
+// `(a + b)^.i32`. That is MARK and one or two characters for the number of the site. `Gen::strip`
 // takes them all out again, once the text is final. A marker is never the first or the last thing
 // in an expression (except before `raise`), so looking at how some text starts or ends still works;
 // comparing whole texts does not.

@@ -127,6 +127,8 @@ def check_runtime
   read_audit
   $files.each do |file, pieces|
     source = File.read("runtime/#{file}.rb")
+    # Cutting up text is much slower for Ruby if not all of it is, and src/trim.rs relies on it.
+    source.lines.each_with_index { |l, i| bad("runtime/#{file}.rb:#{i + 1}", "write `\\u{..}`: the runtime has to be all ASCII") unless l.ascii_only? }
     source_lines = source.lines
     starts = pieces.to_h { |p| [p.from, p] }
     modules = { "" => true }

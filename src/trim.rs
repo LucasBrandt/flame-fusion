@@ -386,11 +386,53 @@ impl<'a> Scan<'a> {
                 self.at += 1;
                 return;
             }
+            // Words first, being the most of it; then what is always the same, which is one look into a table.
+            if is_word_byte(c) {
+                if !self.params {
+                    outside = depth;
+                }
+                operand = self.word(&mut asks, &mut list, self.params && depth > outside, out);
+                continue;
+            }
             match c {
                 b' ' => {
                     self.at += 1;
                     continue;
                 }
+                b'.' => {
+                    list.clear();
+                    asks = false;
+                    operand = true;
+                    self.at += 1;
+                    continue;
+                }
+                b',' => {
+                    operand = true;
+                    self.at += 1;
+                    continue;
+                }
+                b'(' | b'[' | b'{' => {
+                    depth += 1;
+                    list.clear();
+                    asks = asks && c == b'(';
+                    operand = true;
+                    self.at += 1;
+                    continue;
+                }
+                b')' | b']' | b'}' => {
+                    depth -= 1;
+                    self.params = self.params && depth > outside;
+                    if c != b')' {
+                        list.clear();
+                    }
+                    asks = false;
+                    operand = false;
+                    self.at += 1;
+                    continue;
+                }
+                _ => {}
+            }
+            match c {
                 b'\n' => {
                     self.at += 1;
                     self.end_line(out);
@@ -487,33 +529,20 @@ impl<'a> Scan<'a> {
                     self.at = end + 1;
                     operand = true;
                 }
-                _ if is_word_byte(c) => {
-                    if !self.params {
-                        outside = depth;
-                    }
-                    operand = self.word(&mut asks, &mut list, self.params && depth > outside, out);
-                    continue;
-                }
                 _ => {
                     let next = self.peek(1);
-                    let compares = c == b'=' && (next == b'=' || next == b'~' || next == b'>') || self.at > 0 && b"=<>!".contains(&self.bytes[self.at - 1]) && c == b'=' && !self.s[..self.at].ends_with("<<") && !self.s[..self.at].ends_with(">>");
+                    let compares = c == b'=' && (next == b'=' || next == b'~' || next == b'>') || c == b'=' && self.at > 0 && b"=<>!".contains(&self.bytes[self.at - 1]) && !self.follows(self.at, "<<") && !self.follows(self.at, ">>");
                     if c == b'=' && !compares {
                         // `a, b = ..`, `a ||= ..`
                         for w in list.drain(..) {
                             self.vars.insert(w);
                         }
                     }
-                    if b"([{".contains(&c) {
-                        depth += 1;
-                    } else if b")]}".contains(&c) {
-                        depth -= 1;
-                        self.params = self.params && depth > outside;
-                    }
-                    if !b",*+-|&/<>=%()".contains(&c) || b"(".contains(&c) && !list.is_empty() {
+                    if !b"*+-|&/<>=%".contains(&c) {
                         list.clear();
                     }
-                    asks = asks && (c == b',' || c == b'(' || c == b'|');
-                    operand = !b")]}".contains(&c);
+                    asks = asks && c == b'|';
+                    operand = true;
                     self.at += 1;
                     if c == b'=' && next == b'=' || c == b'=' && next == b'>' || c == b'=' && next == b'~' {
                         self.at += 1;
@@ -536,9 +565,8 @@ impl<'a> Scan<'a> {
             return false;
         }
         if called {
-            let whose = &s[..from - 1];
-            let rust = whose.ends_with("Rust");
-            if rust || self.of_rust && whose.ends_with("self") {
+            let rust = self.follows(from - 1, "Rust");
+            if rust || self.of_rust && self.follows(from - 1, "self") {
                 out.insert(format!("Rust.{}", w));
             }
             if !rust {
@@ -549,25 +577,26 @@ impl<'a> Scan<'a> {
             return self.argument();
         }
         if w.as_bytes()[0].is_ascii_uppercase() {
-            if from > 1 && !s[..from].ends_with("::") {
+            let inside = self.follows(from, "::");
+            if from > 1 && !inside {
                 list.clear();
             }
             // `::Struct` is not Rust::Struct.
-            let w = if s[..from].ends_with("::") && !s[..from - 2].ends_with(|c: char| is_word_char(c) || c == ')') { &s[from - 2..from + w.len()] } else { w };
+            let w = if inside && !s[..from - 2].ends_with(|c: char| is_word_char(c) || c == ')') { &s[from - 2..from + w.len()] } else { w };
             // `Name::Other`, `Name === x`
             let passing = after == b':' && self.peek(1) == b':' && self.peek(2) != b' ';
-            let only = passing || *asks || s[self.at..].starts_with(" === ");
+            let only = passing || *asks || after == b' ' && s[self.at..].starts_with(" === ");
             if after == b':' && !passing && self.peek(1) != b':' {
                 return true; // a label
             }
-            if s[..from].ends_with("defined?(") {
+            if self.follows(from, "defined?(") {
                 self.asked.push(w);
             } else {
                 self.classes.push((w, only));
             }
             return false;
         }
-        if after == b':' && self.peek(1) != b':' && !(from > 1 && s[..from].ends_with("? ")) {
+        if after == b':' && self.peek(1) != b':' && !self.follows(from, "? ") {
             // `name: value`, or `name:` for `name: name`
             self.at += 1;
             if param {
@@ -640,8 +669,12 @@ impl<'a> Scan<'a> {
     }
 
     fn before(&self, what: &str) -> bool {
-        let so_far = &self.s[..self.at];
-        so_far.ends_with(what) || so_far.ends_with(' ') && so_far[..so_far.len() - 1].ends_with(what)
+        self.follows(self.at, what) || self.at > 0 && self.bytes[self.at - 1] == b' ' && self.follows(self.at - 1, what)
+    }
+
+    // Is this what stands right before `at`? (The runtime is all ASCII, which dev/reach checks: any place in it can be cut.)
+    fn follows(&self, at: usize, what: &str) -> bool {
+        at >= what.len() && &self.s[at - what.len()..at] == what
     }
 
     // A name that may be meant either way.

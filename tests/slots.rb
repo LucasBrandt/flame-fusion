@@ -38,16 +38,19 @@ module Slots
     COUNTS.synchronize { @waiting > 0 && !slot.old? ? KEPT << slot : slot.file.close }
   end
 
+  # (With their files open, looking costs little. A fork needs its own: it would share the locks of its parent.)
   def self.free
+    @open, @owner = {}, Process.pid if @owner != Process.pid
+    pause = 0.005
     loop do
       paths.each do |path|
-        f = File.open(path, File::RDWR | File::CREAT)
-        return Slot.new(f, clock) if f.flock(File::LOCK_EX | File::LOCK_NB)
-        f.close
+        f = @open[path] ||= File.open(path, File::RDWR | File::CREAT)
+        return Slot.new(@open.delete(path), clock) if f.flock(File::LOCK_EX | File::LOCK_NB)
       rescue Errno::ENOENT
         nil # the landing is over
       end
-      kept = KEPT.pop(timeout: 0.01) and return kept
+      kept = KEPT.pop(timeout: pause) and return kept
+      pause = [pause * 1.3, 0.05].min
     end
   end
 
@@ -82,7 +85,14 @@ module Slots
         nil
       end
     end
-    finish = -> { over.close; FileUtils.rm_rf(dir) }
+    # (By another name, nobody can put anything into it any more.)
+    finish = lambda do
+      over.close
+      File.rename(dir, "#{dir}.over")
+      FileUtils.rm_rf("#{dir}.over")
+    rescue Errno::ENOENT
+      nil
+    end
     yield finish
   ensure
     finish&.call
