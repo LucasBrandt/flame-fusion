@@ -4825,7 +4825,7 @@ impl Gen {
     // then starts printing. Where Ruby's interpolation would show the difference, they go into
     // variables first. Captured names come last, which their ids say too.
     fn settle_args(&mut self, pieces: &Vec<Piece>) {
-        for p in pieces {
+        for p in pieces.iter().filter(|p| !p.spec.is_empty()) {
             let tr = match p.spec.chars().last() {
                 Some('x') => "LowerHex",
                 Some('X') => "UpperHex",

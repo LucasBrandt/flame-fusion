@@ -200,7 +200,7 @@ What else types carry:
 - `struct Buffer<N: Length<T>> { data: N::Array }`: `Cx::with_traits` notes at the declaration whose `Array` that is. Once N is
   a type, a projection without its trait is a guess.
 - An impl is found by the trait's name and not only by the method's: `std_trait_with(name)` says which of std's traits has it.
-- `x.into()` where several impls fit waits in `turned` until it shows what is wanted. If it never does, that is an error.
+- `x.into()` where several impls fit waits in `turned` until the function has been checked; then the first one that gives what is wanted is taken.
 - `Gen::inside(question, t, ..)` looks for something anywhere in a type, and remembers the answer by the question's name: two
   questions must not share one.
 

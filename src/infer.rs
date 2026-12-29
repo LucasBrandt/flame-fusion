@@ -657,6 +657,14 @@ pub fn find_mut(t: &Ty) -> Option<Ty> {
     }
 }
 
+// What is in a Box, however deep.
+fn unboxed(t: &Ty) -> Option<Ty> {
+    match t {
+        Ty::Con(n, args) if n == "Box" => Some(unboxed(&args[0]).unwrap_or(args[0].clone())),
+        _ => None,
+    }
+}
+
 // `char_indices` gives a CharIndices.
 fn camel(name: &str) -> String {
     name.split('_').map(|w| w[..1].to_uppercase() + &w[1..]).collect()
@@ -962,7 +970,7 @@ impl Cx {
                     let failed = self.gave_up.replace(false);
                     return n.filter(|_| !failed).map(|n| con(&format!("#{}", n))).unwrap_or(t.clone());
                 }
-                if name == "Iter" && args.len() == 3 && !self.iter_kinds {
+                if args.len() == 3 && !self.iter_kinds && name == "Iter" {
                     let plain = is_con(&args[1], "_");
                     return Ty::Con(name.clone(), args[..if plain { 1 } else { 2 }].iter().map(|a| self.lower_in(a, env)).collect());
                 }
@@ -1192,7 +1200,7 @@ impl Cx {
                 if n != m || n == "tuple" && xs.len() != ys.len() {
                     return false;
                 }
-                if n == "Iter" && self.iter_kinds {
+                if self.iter_kinds && n == "Iter" {
                     return self.matches(&xs[0], &ys[0], map) && (xs.len() < 3 || ys.len() < 3 || xs[2] == ys[2]);
                 }
                 for (x, y) in xs.iter().zip(ys) {
@@ -1983,11 +1991,13 @@ impl Cx {
         if self.occurs(v, t) {
             return;
         }
-        if let (true, Ty::Con(n, args)) = (self.low, t) {
-            if n == "closure" && args.len() == 1 {
-                // From an `F: Fn()`: some closure, and which one is for whoever passes it to say.
-                let t = Ty::Con(n.clone(), vec![args[0].clone(), self.fresh()]);
-                return self.bind_var(v, &t);
+        if self.low {
+            if let Ty::Con(n, args) = t {
+                if n == "closure" && args.len() == 1 {
+                    // From an `F: Fn()`: some closure, and which one is for whoever passes it to say.
+                    let t = Ty::Con(n.clone(), vec![args[0].clone(), self.fresh()]);
+                    return self.bind_var(v, &t);
+                }
             }
         }
         if self.kinds[v] != 'a' {
@@ -3466,7 +3476,11 @@ impl Cx {
     // The method `name` of a value written as a type parameter: as rustc does, by value first, then
     // by reference. Gives the method, its receiver and the bound it came from.
     fn by_bound(&self, t: &Ty, name: &str) -> Option<(usize, Ty, Ty)> {
-        let tag = self.known_as(t)?;
+        let tag = match self.known_as(t) {
+            Some(tag) => tag,
+            None if !self.given.is_empty() => self.known_as(&unboxed(&self.raw(t))?)?, // a `Box<T>` leads to a T
+            None => return None,
+        };
         let own = self.raw(t);
         let cur = if is_own(&own) { own } else { self.shallow(t) };
         if let Some((id, b)) = self.promised(&tag, &cur, name) {
@@ -6365,10 +6379,12 @@ impl Cx {
             }
             // `<u8 as Limits>::MIN`, or `T::MIN` with a `T: Limits`, is not `u8::MIN`.
             let written = &p.canon[p.canon.len() - 2];
-            let by_trait = p.owner.is_some() && self.has_const(written, &last)
-                || self.known_as(&owner).is_some_and(|tag| self.promises(&tag).iter().any(|b| self.has_const(&con_name(b), &last)));
-            if let Some(t) = self.assoc_const(&owner, written, &last).filter(|_| !by_trait) {
-                return t;
+            if let Some(t) = self.assoc_const(&owner, written, &last) {
+                let by_trait = p.owner.is_some() && self.has_const(written, &last)
+                    || self.known_as(&owner).is_some_and(|tag| self.promises(&tag).iter().any(|b| self.has_const(&con_name(b), &last)));
+                if !by_trait {
+                    return t;
+                }
             }
             if let Some(t) = self.assoc_value(e, p, &owner, &last) {
                 return t;
@@ -7128,7 +7144,7 @@ impl Cx {
         self.passed = Some(args.len());
         self.wanted = want.clone();
         let mut i = self.resolve_fn(p, f.line, &first);
-        if p.canon.len() > 1 {
+        if p.canon.len() > 1 && !self.sigs[i.callee.sig].trait_name.is_empty() && self.sigs[i.callee.sig].user && self.env.contains_key(&p.canon[p.canon.len() - 2]) {
             // `Q::new()` with a `Q: Shape` is a Q, of which that is still promised.
             let owner = self.owner_ty(p);
             let tr = self.sigs[i.callee.sig].trait_name.clone();

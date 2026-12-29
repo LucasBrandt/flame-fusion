@@ -511,6 +511,19 @@ impl Gen {
 
     // ---- instances ----
 
+    // An impl for one of std's iterators, for which it is not known that this is the one.
+    fn refuse_rivals(&self, c: &Callee) {
+        let sig = &self.cx.sigs[c.sig];
+        let Ty::Con(n, a) = unborrowed(&c.self_ty) else { return };
+        if n != "Iter" || a.len() > 2 || !sig.user || sig.in_trait {
+            return;
+        }
+        let rival = |id: &usize| *id != c.sig && self.cx.sigs[*id].trait_name == sig.trait_name && self.cx.matches(&self.cx.sigs[*id].self_ty, &c.self_ty, &mut HashMap::new());
+        if self.cx.under("Iter", &sig.name).iter().any(rival) {
+            die(self.line, &format!("cannot tell which of std's iterators this is, and `{}` is not the same for all of them", sig.name));
+        }
+    }
+
     pub fn instance(&mut self, c: &Callee) -> usize {
         let args: Vec<String> = c.args.iter().map(|a| show(a)).collect();
         let key = format!("{}|{}|{}", c.sig, args.join(","), show(&c.self_ty));
@@ -518,11 +531,8 @@ impl Gen {
             return *i;
         }
         let sig = self.cx.sigs[c.sig].clone();
-        if let (true, true, Ty::Con(n, a)) = (self.cx.iter_kinds, sig.user && !sig.in_trait, unborrowed(&c.self_ty)) {
-            let rival = |id: &usize| *id != c.sig && self.cx.sigs[*id].trait_name == sig.trait_name && self.cx.matches(&self.cx.sigs[*id].self_ty, &c.self_ty, &mut HashMap::new());
-            if n == "Iter" && a.len() < 3 && self.cx.under("Iter", &sig.name).iter().any(rival) {
-                die(self.line, &format!("cannot tell which of std's iterators this is, and `{}` is not the same for all of them", sig.name));
-            }
+        if self.cx.iter_kinds {
+            self.refuse_rivals(c);
         }
         let own = strip(&c.self_ty);
         let name = con_name(&own);
