@@ -1,0 +1,11 @@
+Err(6)
+Err("ab")
+Ok(6)
+true
+Err("an error!")
+true
+Err(5)
+true
+Err(5)
+true
+Ok([2])

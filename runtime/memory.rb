@@ -1191,7 +1191,15 @@ module Rust
     def write(x) = (self.v = x; nil)
     def swap(x, j = (one = true)) = one ? read.tap { self.v = x } : swap_elements(x, j)
     def swap_elements(i, j) = (a, b = self[i], self[j]; self[i], self[j] = b, a; nil)
-    def swap_with(o) = (a, b = read, o.read; self.v = b; o.v = a; nil)
+    # As for copies, it does not matter if what is there is of another type.
+    def swap_with(o)
+      return (a, b = read, o.read; self.v = b; o.v = a; nil) if @type.size == 0 || wide? || typed? && o.typed?
+      a, b = [self, o].map { |p| p.mem.pieces(p.at, @type.size) }
+      put_pieces(b, @type.size)
+      o.put_pieces(a, @type.size)
+    end
+
+    def typed? = @mem && @mem.find(@at, @type).last
     def ptr_mut = is_null ? None : Some[v]
     def ptr_mut_ref = is_null ? None : Some[cell]
     def slice_of(n, type) = Ptr.new(@mem, @at, type, n)
@@ -1208,8 +1216,8 @@ module Rust
     def copy_from(src, n)
       return if n >= 16 && copy_numbers(src, n)
       return copy_pieces(src, n) if @type.size == 1 && n > 1 && src.mem && @mem && !src.mem.bytes_only?
-      items = (0...n).map { |i| src.add(i).peek }
-      items.each_with_index { |(type, x), i| add(i).poke(type, x) }
+      items = (0...n).map { |i| src.add(i).then { |p| @type.size == 0 || p.mem.nil? || p.typed? ? p.peek : p.mem.pieces(p.at, @type.size) } }
+      items.each_with_index { |x, i| x[0].is_a?(Array) ? add(i).put_pieces(x, @type.size) : add(i).poke(*(x.empty? ? [nil, nil] : x)) }
       nil
     end
 
@@ -1239,7 +1247,10 @@ module Rust
 
     # So many bytes, whatever they are: `realloc` as a program writes it.
     def copy_pieces(src, n)
-      all = src.mem.pieces(src.at, n)
+      put_pieces(src.mem.pieces(src.at, n), n)
+    end
+
+    def put_pieces(all, n)
       @mem.clear(@at, n) if @mem.owner.nil?
       all.each { |at, type, x| @mem.store(@at + at, type, x) }
       nil

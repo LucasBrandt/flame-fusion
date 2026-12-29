@@ -665,6 +665,10 @@ module Rust
     def as_mut_ref = v.is_a?(Result) ? v.as_mut_ref : (v.some? ? Some[v.ref_at(0)] : v)
     alias as_deref_mut as_mut
     alias as_deref_mut_ref as_mut_ref
+    def as_held_mut = v
+    # Of a Result, where only that side needs a cell.
+    def as_mut_ok = v.err? ? v : Ok[v.ref_at(0)]
+    def as_mut_err = v.err? ? Err[v.ref_at(0)] : v
     def deconstruct = [v]
     def ==(other) = v == (other.is_a?(Cellular) ? other.v : other)
     def <=>(other) = v <=> (other.is_a?(Cellular) ? other.v : other)

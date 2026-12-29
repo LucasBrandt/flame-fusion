@@ -4254,7 +4254,9 @@ impl Cx {
             Ty::Con(n, args) if n == "LocalKey" => &args[0],
             _ => ty,
         };
-        self.check(e, ty);
+        // `const MASK: Self::Int = 0xffff_ffff_ffff;`
+        let ty = self.concrete(ty);
+        self.check(e, &ty);
         self.solve_pending();
         self.settle();
         self.untag_env();
@@ -7011,6 +7013,17 @@ impl Cx {
         let made = self.raw(&t);
         if ["as_ref", "as_mut", "into_ref"].contains(&name) && matches!(made, Ty::Ref(_) | Ty::RefMut(_)) && self.is_pinned(&self.types[recv.id]) {
             return con1("Pin", made); // and what that has as methods
+        }
+        if let ("as_deref_mut", Ty::Con(n, args)) = (name, &made) {
+            // The target of a `&mut i32` is the number.
+            if let Some(Ty::RefMut(inner)) = args.first().map(|a| self.raw(a)) {
+                let inner = self.raw(&inner);
+                if ["Option", "Result"].contains(&n.as_str()) && matches!(inner, Ty::RefMut(_)) {
+                    let mut args = args.clone();
+                    args[0] = inner;
+                    return Ty::Con(n.clone(), args);
+                }
+            }
         }
         t
     }

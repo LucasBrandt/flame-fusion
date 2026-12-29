@@ -7763,6 +7763,21 @@ impl Gen {
                 return format!("{}.map(&:{})", atom(&r), self.name_ref(&c));
             }
         }
+        if (name == "as_mut" || name == "as_deref_mut") && sig.owner == "Result" && !sig.user {
+            // Each side has its own kind: a String is its own reference, a number needs a cell.
+            let sides = payload(&self.cx.full(&res.recv));
+            let held = name == "as_deref_mut" && (matches!(self.cx.own(&sides[0]), Ty::RefMut(_)) || is_con(&sides[0], "Guard"));
+            let (ok, err) = (!held && self.kind(&sides[0]) != Kind::InPlace, self.kind(&sides[1]) != Kind::InPlace);
+            if ok != err {
+                let outer = std::mem::replace(&mut self.borrowing, true);
+                let cell = self.cell(recv, &res.chain);
+                self.borrowing = outer;
+                return format!("{}.as_mut_{}", atom(&cell), if ok { "ok" } else { "err" });
+            }
+            if !ok {
+                return self.receiver(recv, &res, SelfKind::Shared);
+            }
+        }
         let r = if (name == "as_mut" || name == "as_deref_mut") && !wants_ref && sig.owner != "*ptr" && sig.owner != "NonNull" {
             // A `deref_mut` of the program's on the way there is called, and may do something.
             let own = res.chain[..res.chain.len() - 1].iter().any(|t| self.cx.is_user(&con_name(&strip(&self.cx.full(t)))));
@@ -8270,6 +8285,10 @@ impl Gen {
                 let call = self.with_block(&res.callee, r, args, out);
                 let call = if self.splices { call.replacen(".splice_at(", ".splice_later(", 1) } else { call };
                 return format!("{}, {})", &call[..call.len() - 1], self.item_size("Vec", &recv_ty));
+            }
+            // Of an `Option<&mut i32>`, that is a reference to the number.
+            "as_deref_mut" if wants_ref && matches!(self.cx.own(&payload(&recv_ty)[0]), Ty::RefMut(_)) || name == "as_deref_mut" && wants_ref && is_con(&payload(&recv_ty)[0], "Guard") => {
+                return format!("{}.as_held_mut", atom(r));
             }
             "extend_from_slice" | "extend_from_within" if sig.owner == "Vec" && self.any_drop && self.dup_all(&payload(&recv_ty)[0]) => {
                 self.tidies = true;
