@@ -3610,7 +3610,7 @@ impl Gen {
         // `T` around here, or added by reference, is any other.
         let number = |t: &Ty| matches!(self.cx.full(t), Ty::Con(n, _) if is_int(&n) || is_float(&n) || n == "bool") && self.cx.tag_of(t).is_none();
         let numbers = number(&self.cx.types[a.id]) && number(&self.cx.types[b.id]);
-        let early = !self.simple_place(a) || self.disturbs(b) || self.is_global(a) && self.acts(b);
+        let early = !self.simple_place(a) || self.disturbs(b) || self.is_global(a) && self.reaches_out(b);
         if early && !self.repeatable(b) && (numbers || jumps(b)) && con_name(&self.ty(a)) != "String" {
             let tmp = self.temp();
             first = format!("{} = {}\n", tmp, rhs);
@@ -3661,6 +3661,13 @@ impl Gen {
         let mut any = self.cx.is_user(&con_name(&self.ty(items)));
         walk(items, &mut |x| any = any || matches!(&x.kind, ExprKind::Closure(_, _, _)));
         any || matches!(&items.kind, ExprKind::Path(_) | ExprKind::Field(_, _)) && is_con(&self.ty(items), "Iter")
+    }
+
+    // Does this look at a variable?
+    fn reads(&self, e: &Expr) -> bool {
+        let mut any = false;
+        walk(e, &mut |x| any = any || matches!(&x.kind, ExprKind::Path(p) if p.segs[0] == "self" || self.name_of(&p.segs[0]).is_some() || self.is_static(p)));
+        any
     }
 
     // Might evaluating this change a variable?
@@ -3723,7 +3730,7 @@ impl Gen {
     }
 
     // Might evaluating this do something that can be seen from elsewhere?
-    fn acts(&mut self, e: &Expr) -> bool {
+    fn reaches_out(&mut self, e: &Expr) -> bool {
         let mut any = self.disturbs(e) || jumps(e);
         walk(e, &mut |x| {
             any = any || match &x.kind {
@@ -4628,7 +4635,7 @@ impl Gen {
                     return self.expr(b); // like `let _ = x`, this moves nothing
                 }
                 let v = self.val(b);
-                if self.simple_place(a) && !self.disturbs(b) && !(self.is_global(a) && self.acts(b)) || self.repeatable(b) && !self.disturbs(a) {
+                if self.simple_place(a) && !self.disturbs(b) && !(self.is_global(a) && self.reaches_out(b)) || self.repeatable(b) && !self.disturbs(a) {
                     return self.assign(a, &v);
                 }
                 // Rust works out the new value before it looks at where to put it.
@@ -4899,7 +4906,7 @@ impl Gen {
                     parts.push(if c.shape == Shape::Named || base.is_some() { format!("{}: {}", ident(&f.name), v) } else { v });
                 }
                 // The base comes last, if anybody can tell.
-                let busy = base.as_ref().is_some_and(|b| !self.is_place(b) && self.disturbs(b) && !values.iter().all(|v| self.is_constant(v))) || base.as_ref().is_some_and(|b| !self.is_place(b)) && values.iter().any(|v| self.is_loud_body(v) || self.disturbs(v));
+                let busy = base.as_ref().is_some_and(|b| !self.is_place(b) && self.disturbs(b)) && values.iter().any(|v| self.reads(v)) || base.as_ref().is_some_and(|b| !self.is_place(b)) && values.iter().any(|v| self.is_loud_body(v) || self.disturbs(v));
                 if let Some(b) = base {
                     if c.shape == Shape::Named && !self.needs_drop(&t) && self.is_derived_default(b, &t) {
                         // `..T::default()`: the other fields can go right in.
