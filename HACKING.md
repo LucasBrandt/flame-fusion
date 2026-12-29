@@ -183,8 +183,11 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
   `dev/docs.failing` is the list of what does not pass yet.
 - `dev/ui [path parts]` does the same with rustc's own test suite, the programs of `tests/ui` that run:
   every corner of the language, and none of it written with us in mind. `dev/ui.failing` lists what fails.
-  Both lists only shrink: what counts is the one on main where the branch left it, and `-u` names a test that
+  These lists only shrink: what counts is the one on main where the branch left it, and `-u` names a test that
   works there instead of adding it. If rustc's tests are not on this machine, `dev/land` says that it ran without.
+- `dev/std [name parts]` does it with the tests that std's own authors wrote for core, alloc and std: each test
+  becomes a small program, with whatever of its file it needs, if rustc's stable compiler takes that. Little
+  finds wrong answers in the library as fast. `dev/std.failing` is its list.
 - `dev/called [programs]` runs programs with the whole runtime and checks that every method that was
   called, by Ruby itself included, is still there in the runtime they normally get.
 - `dev/programs/check [-r] [names]` runs programs that use serde, clap, regex and others from crates.io, and
@@ -292,3 +295,11 @@ Each with a program that shows it. Take one out when it is fixed.
 - `sort_by(|a, _| ..)`, which looks at one side only: another order than std's.
 - `&"日本語"[1..=9]` panics with another message.
 - Comparing an `Rc<T>` with its clone calls `eq` even if `T: Eq`; std sees that they are the same.
+- `Location::caller()` in a constant is `<unknown>`, and an `impl` method that is `#[track_caller]` where its trait's is
+  not says the wrong place through a `dyn`.
+- `TypeId` and `Any` see no difference between function and object types that differ only in lifetimes.
+- `!` is `()` to `type_name`, and an alias that is called like a primitive type is ignored.
+- If a clone panics halfway through a tuple, an array or a Vec, the clones that were made are not dropped.
+- `flat_map` over arrays does not know its exact `size_hint`; `[(); usize::MAX]` has no `windows` or `chunks`.
+- A pointer to a list of another type of the same size, such as `*mut bool` into a `[u8]`, copies values and not bytes.
+- What `dev/ui.failing` has besides: backtraces, `-C panic=abort`, the options of the test runner.

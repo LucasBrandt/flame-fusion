@@ -184,6 +184,6 @@ class Comparison
     end
     return ["ok", ""] if status == want[1] && same.all?
     return ["wrong", "stderr differs: #{first_difference(err, want[2])}"] if status == want[1] && same[0]
-    [err.match?(/\((Rust::Unsupported|NotImplementedError)\)$/) ? "refuse" : "wrong", status == want[1] ? "stdout differs: #{first_difference(out, want[0])}" : "exit #{status}: #{err.strip.gsub(/\s*\n\s*/, " | ").gsub(ROOT, "").gsub("#{MAIN}/target/rust-ui/tests/ui/", "")[0, 220]}"]
+    [err.match?(/\((Rust::Unsupported|NotImplementedError)\)$/) ? "refuse" : "wrong", status == want[1] ? "stdout differs: #{first_difference(out, want[0])}" : "exit #{status}: #{err.strip.gsub(/\s*\n\s*/, " | ").gsub(ROOT, "").gsub(%r{#{MAIN}/target/rust-(ui/tests/ui|std)/}, "")[0, 220]}"]
   end
 end

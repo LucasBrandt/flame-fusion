@@ -2,14 +2,14 @@
 # Puts the current branch on top of main: rebases, rebuilds bin/verneuil, runs every check, and only
 # then fast-forwards main. One landing at a time; others wait. Run it from a worktree, all committed.
 # All of it happens to a copy of the last commit, target/clean, so the worktree can be edited meanwhile.
-# bin/verneuil, dev/docs.failing and dev/ui.failing are generated: never commit them by hand, this does it.
+# bin/verneuil and the lists of what fails, dev/*.failing, are generated: never commit them by hand, this does it.
 require "fileutils"
 require_relative "../tests/limit"
 
 ROOT = File.expand_path("..", __dir__)
 Dir.chdir(ROOT)
 MAIN = File.dirname(File.expand_path(`git rev-parse --git-common-dir`.strip))
-GENERATED = %w[bin/verneuil dev/docs.failing dev/ui.failing]
+GENERATED = %w[bin/verneuil dev/docs.failing dev/ui.failing dev/std.failing]
 
 def stop(msg)
   warn msg
@@ -68,9 +68,12 @@ checks = {
 home = { "VERNEUIL_HOME" => ENV["VERNEUIL_HOME"] || File.join(ROOT, "target/programs/cache") }
 checks << ["dev/programs", *sh("dev/programs/check", "--cached", "--known", env: home, chdir: CLEAN)]
 # They would only be in each other's way, and their own time limits then hit the innocent.
-out, status = Open3.capture2e("dev/ui", "-u", "-l", chdir: CLEAN)
-unasked = "\n!!! dev/ui did NOT run, so nobody knows what this does to rustc's own tests: #{out}" if status.exitstatus == 3
-checks << ["dev/ui", out, status.success? || !!unasked]
+said = [%w[dev/ui -u -l], %w[dev/std -u]].map do |name, *how|
+  out, status = Open3.capture2e(name, *how, chdir: CLEAN)
+  skipped = status.exitstatus == 3
+  checks << [name, out, status.success? || skipped]
+  skipped ? "!!! #{name} did NOT run, so nobody knows what this does to rustc's own tests: #{out}" : "#{name}: #{out.lines.last}"
+end
 # On its own, once the others are done.
 checks << ["dev/budget", *sh("dev/budget", chdir: CLEAN)]
 bad = checks.reject { |_, _, good| good }
@@ -80,7 +83,7 @@ must("commit", "git", "add", *GENERATED, chdir: CLEAN)
 must("commit", "git", "commit", "-q", "--amend", "--no-edit", "--allow-empty", chdir: CLEAN)
 landed = must("commit", "git", "rev-parse", "HEAD", chdir: CLEAN).strip
 must("updating main", "git", "-C", MAIN, "merge", "--ff-only", "-q", landed)
-puts "landed #{`git log --oneline -1 #{landed}`}#{checks.find { |name, _| name == "dev/docs" }[1].lines.last}#{"dev/ui: #{out.lines.last}" unless unasked}#{unasked}"
+puts "landed #{`git log --oneline -1 #{landed}`}#{checks.find { |name, _| name == "dev/docs" }[1].lines.last}#{said.join}"
 # The branch follows, and keeps what was edited meanwhile; what was committed meanwhile is for you to rebase.
 moved = `git rev-parse HEAD`.strip != committed || !sh("git", "reset", "-q", "--keep", landed)[1]
 puts "This branch has changed since: `git rebase main` before you go on." if moved

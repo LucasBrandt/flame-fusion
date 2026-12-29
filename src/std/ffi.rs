@@ -317,8 +317,17 @@ impl CStr {
 #[cfg(low)]
 fn show_c(bytes: &[u8], f: &mut fmt::Formatter<'_>) -> fmt::Result {
     f.write_str("\"")?;
-    for b in bytes {
-        write!(f, "{}", std::ascii::escape_default(*b))?;
+    for chunk in bytes.utf8_chunks() {
+        for c in chunk.valid().chars() {
+            match c {
+                '\0' => f.write_str("\\0")?,
+                '\x01'..='\x7f' => write!(f, "{}", std::ascii::escape_default(c as u8))?,
+                _ => write!(f, "{}", c.escape_debug())?,
+            }
+        }
+        for b in chunk.invalid() {
+            write!(f, "{}", std::ascii::escape_default(*b))?;
+        }
     }
     f.write_str("\"")
 }

@@ -1961,8 +1961,8 @@ impl<T> [MaybeUninit<T>] {
     #[rb("Rust.init_slice($0, $L0, $LU)")] fn assume_init_ref(&self) -> &[T];
     #[rb("Rust.init_slice($0, $L0, $LU)")] fn assume_init_mut(&mut self) -> &mut [T];
     #[rb("Rust.init_slice($0, $L0, $LU).each { |x| Rust.drop(x) }")] fn assume_init_drop(&mut self);
-    #[at("core/src/mem/maybe_uninit.rs:1205:14")] #[rb("Rust.init_slice($0, $L0, $LU, $1)")] fn write_copy_of_slice(&mut self, o: &[T]) -> &mut [T];
-    #[at("core/src/mem/maybe_uninit.rs:1265:9")] #[rb("Rust.init_slice($0, $L0, $LU, $1)")] fn write_clone_of_slice(&mut self, o: &[T]) -> &mut [T];
+    #[at("core/src/mem/maybe_uninit.rs:1205:14")] #[rb("Rust.init_slice($0, $L0, $LU, $1, :copy)")] fn write_copy_of_slice(&mut self, o: &[T]) -> &mut [T];
+    #[at("core/src/mem/maybe_uninit.rs:1265:9")] #[rb("Rust.init_slice($0, $L0, $LU, $1, :clone)")] fn write_clone_of_slice(&mut self, o: &[T]) -> &mut [T];
 }
 
 #[cfg(low)]

@@ -1469,8 +1469,11 @@ module Rust
     end
 
     # A slice of MaybeUninits as what they hold, after filling them in.
-    def init_slice(list, type, uninit, from = nil)
-      size_check(list, from) if from
+    def init_slice(list, type, uninit, from = nil, how = nil)
+      if from && list.size != from.size
+        raise Panic, "assertion `left == right` failed: destination and source slices have different lengths\n  left: #{list.size}\n right: #{from.size}" if how == :clone
+        raise Panic, "copy_from_slice: source slice length (#{from.size}) does not match destination slice length (#{list.size})"
+      end
       out = Slice.new(Ptr.items(list, uninit).cast(type), 0, list.size)
       from&.each_with_index { |x, i| out[i] = x.deep_dup }
       out

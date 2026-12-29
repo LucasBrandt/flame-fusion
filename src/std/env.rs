@@ -152,6 +152,26 @@ pub fn remove_var<K: AsRef<OsStr>>(key: K) {
     }
 }
 
+struct Listed<'a>(&'a [(OsString, OsString)]);
+
+impl fmt::Debug for Listed<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_list().entries(self.0).finish()
+    }
+}
+
+impl fmt::Debug for Vars {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Vars").field("inner", &Listed(self.inner.inner.as_slice())).finish()
+    }
+}
+
+impl fmt::Debug for VarsOs {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("VarsOs").field("inner", &Listed(self.inner.as_slice())).finish()
+    }
+}
+
 pub struct Vars {
     inner: VarsOs,
 }
