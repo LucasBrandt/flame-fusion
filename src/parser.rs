@@ -271,6 +271,7 @@ pub fn parse_crates(crates: Vec<Crate>, std: &Parser, bridge: Bridge) -> Parser 
         if let Some(f) = p.prog.fns.iter().find(|f| to.len() == 1 && f.name == to[0]) {
             let mut f = (**f).clone();
             f.name = "main".to_string();
+            f.foreign = false;
             p.prog.fns.push(Rc::new(f));
         }
     }

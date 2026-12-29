@@ -243,16 +243,6 @@ An enum value is shared between "copies", because nothing usually changes one in
 
 A `move` closure takes what it mentions as arguments of an outer lambda (`own_captures`). Structs, arrays and tuples that are Copy are copied there; a Copy field of something else goes along as `x.part(copy: [..])`. `async` blocks do the same, and the body of an async closure takes only the arguments (`Takes`).
 
-### Known differences in std
-
-- `--low` programs: `[vec![1], vec![2]].join(&[7, 8][..])` puts the separator in as one item. Silent.
-- `write!(w, "{:05.1}", 2.25)` with a `fmt::Write` of the program's own: std first writes an empty sign, we do not.
-- `Vec::splice` asks the new items for their `size_hint` after the first, std after filling the gap.
-- A BTreeMap that became empty does not refuse `range(5..1)`; std's still has a root, and does.
-- A trait of the program's with a method `fmt`, called on a `Duration`: Debug's is taken, and fails.
-- Refused: `Iterator::max(it)`, `<(i32, i32)>::from([1, 2])`, `use std::str::*` for `from_utf8`, hashing a RangeInclusive.
-
-
 ### Strings as keys, and comparisons that do not add up
 
 Ruby keeps a frozen copy of a String that becomes a key of a Hash or a member of a Set. Whatever leaves one for good
@@ -261,17 +251,6 @@ goes through `thaw`: `into_iter`, `into_keys`, `drain_all`, `remove_entry`, `tak
 `sort_by(|a, b| a.partial_cmp(b).unwrap_or(Equal))` with a NaN, or an Ord written like that, is no order, and what std
 makes of it depends on which items it compares. `Gen::is_doubtful` finds comparisons that might be like that. Ruby's
 sort does those, too, as long as `consistent?` finds the result beyond doubt; else runtime/sort.rb goes std's way.
-
-### Known differences
-
-- Of an iterator over a consumed Vec, `v.into_iter().map(f).zip(shorter)` calls `f` once more in std when it finds
-  the other side at its end; here only if the items are not Copy or the program clones iterators.
-- `println!("{:?} {}", cell, cell.borrow_mut())` shows `<borrowed>` in std, the value here: a borrow that nobody
-  else could notice is not recorded.
-- A `pop(self)` of the program's own trait for String comes before String's `pop(&mut self)`; here std's is taken.
-- In a program that looks at memory, `let p = o` with an `Option` of a Copy closure moves it if anything in the program has a
-  destructor (`dev/shake modes low`: closures_in_options; reference_cells is another one).
-- A panic inside `a.chain(b).collect()` drops what was collected before what is left of `b`; std the other way round.
 
 A closure without `move` gets its own of what it moves (`moved_in`), if it may outlive the call it is given to: a `while` or `loop` body has the same Ruby variables on every pass.
 
@@ -283,11 +262,6 @@ In a template `$0` or `$1` may come up twice: `fill` puts what is not a mere nam
 
 A cell over a variable (`Rust::Ref.new(-> { x }, ..)`) is about the Ruby variable, so a later `let x` gets another name (`keep_name`).
 
-### Known to be wrong
-
-- When an operand returns early (`f(vec![a, b].pop().unwrap(), g()?)`), temporaries of the operands before it are dropped before those operands, not after.
-
-
 ### Known differences from rustc
 
 Each with a program that shows it. Take one out when it is fixed.
@@ -295,8 +269,26 @@ Each with a program that shows it. Take one out when it is fixed.
 - Of a method that a number or a slice has itself and one that a trait of the program's gives by default, the wrong one:
   `trait E { fn abs(&self) -> i32 { -3 } fn first(&self) -> i32 { -4 } } impl E for i32 {} impl<T> E for Vec<T> {}`
   makes `5i32.abs()` -3 instead of 5, and `vec![7].first()` `Some(7)` instead of -4.
-- An `Rc<RefCell<App>>` as `Rc<RefCell<dyn Handler<Key>>>`, where App has a second impl of Handler or is an enum:
-  calling a method is a NoMethodError. Behind `&mut`, `Box` or `Rc` alone it works.
 - `stringify!($i($i))` with an `$i:ident` lacks the space in `a (a)`; an empty `$v:vis` in front of something prints one
   space less.
 - A repetition in a macro stops where one more token shows that it has to; rustc looks at all ways at once.
+- `stringify!` through nested `macro_rules!` spaces some things as rustc does not (`- 1` and `< i8 > :: MIN` there), and
+  never breaks lines, which rustc does in long expressions.
+- Of an iterator over a consumed Vec, `v.into_iter().map(f).zip(shorter)` calls `f` once more in std when it finds
+  the other side at its end; here only if the items are not Copy or the program clones iterators.
+- `println!("{:?} {}", cell, cell.borrow_mut())` shows `<borrowed>` in std, the value here: a borrow that nobody
+  else could notice is not recorded.
+- A `pop(self)` of the program's own trait for String comes before String's `pop(&mut self)`; here std's is taken.
+- In a program that looks at memory, `let p = o` with an `Option` of a Copy closure moves it if anything in the program has a
+  destructor (`dev/shake modes low`: closures_in_options; reference_cells is another one).
+- A panic inside `a.chain(b).collect()` drops what was collected before what is left of `b`; std the other way round.
+- When an operand returns early (`f(vec![a, b].pop().unwrap(), g()?)`), temporaries of the operands before it are dropped before those operands, not after.
+- `--low` programs: `[vec![1], vec![2]].join(&[7, 8][..])` puts the separator in as one item. Silent.
+- `write!(w, "{:05.1}", 2.25)` with a `fmt::Write` of the program's own: std first writes an empty sign, we do not.
+- `Vec::splice` asks the new items for their `size_hint` after the first, std after filling the gap.
+- A BTreeMap that became empty does not refuse `range(5..1)`; std's still has a root, and does.
+- A trait of the program's with a method `fmt`, called on a `Duration`: Debug's is taken, and fails.
+- Refused: `Iterator::max(it)`, `<(i32, i32)>::from([1, 2])`, `use std::str::*` for `from_utf8`, hashing a RangeInclusive.
+- `sort_by(|a, _| ..)`, which looks at one side only: another order than std's.
+- `&"日本語"[1..=9]` panics with another message.
+- Comparing an `Rc<T>` with its clone calls `eq` even if `T: Eq`; std sees that they are the same.
