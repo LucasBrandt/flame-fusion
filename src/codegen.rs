@@ -2556,12 +2556,12 @@ impl Gen {
             Ty::Con(n, _) if n == "Rc" || n == "Guard" || n == "Lazy" || n == "Cow" || n == "*ptr" || n == "ManuallyDrop" => format!("{}.v", atom(&s)),
             _ => {
                 if self.writing {
-                    if let Some(c) = self.cx.callee(from, "deref_mut", &Vec::new()) {
+                    if let Some(c) = self.cx.deref_callee(from, "deref_mut") {
                         let t = self.cx.deref_step(from).map(|t| self.cx.full(&t)).unwrap_or(unit());
                         return self.twin(&s, &c, &t);
                     }
                 }
-                if let Some(c) = self.cx.callee(from, "deref", &Vec::new()) {
+                if let Some(c) = self.cx.deref_callee(from, "deref") {
                     return format!("{}.{}", atom(&s), self.name_ref(&c));
                 }
                 s
@@ -3306,7 +3306,7 @@ impl Gen {
                         return if self.kind(&t) == Kind::InPlace { format!("{}.v", atom(&s)) } else { s };
                     }
                     other => {
-                        if let Some(c) = self.cx.callee(&other, "deref_mut", &Vec::new()) {
+                        if let Some(c) = self.cx.deref_callee(&other, "deref_mut") {
                             let s = self.hold(inner);
                             return format!("{}.{}", atom(&s), self.name_ref(&c));
                         }
@@ -3437,7 +3437,7 @@ impl Gen {
                         format!("{}.v = {}", atom(&s), over(&format!("{}.v", atom(&s))))
                     }
                     other => {
-                        if let Some(c) = self.cx.callee(other, "deref_mut", &Vec::new()) {
+                        if let Some(c) = self.cx.deref_callee(other, "deref_mut") {
                             let s = self.hold(inner);
                             let place = format!("{}.{}", atom(&s), self.name_ref(&c));
                             return if self.kind(&t) == Kind::InPlace { format!("{}.replace({})", place, v) } else { format!("{}.v = {}", place, v) };

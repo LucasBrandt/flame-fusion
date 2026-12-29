@@ -2821,6 +2821,13 @@ impl Cx {
         self.prelude(kind, &name).first().copied().or(self.prelude("Any", &name).first().copied())
     }
 
+    // What `*x` runs. A trait of the program's can have a function called `deref` as well.
+    pub fn deref_callee(&mut self, t: &Ty, name: &str) -> Option<Callee> {
+        let tr = if name == "deref" { "Deref" } else { "DerefMut" };
+        let theirs = self.lookup_all(t, name).into_iter().any(|i| self.sigs[i].user && self.sigs[i].trait_name == tr);
+        if theirs { self.callee_in(t, &con(tr), name) } else { None }
+    }
+
     // For the code generator: the method `name` on `t`, once all types are known.
     pub fn callee(&mut self, t: &Ty, name: &str, args: &Vec<Ty>) -> Option<Callee> {
         let ids: Vec<usize> = self.lookup(t, name).into_iter().filter(|i| self.sigs[*i].user).collect();

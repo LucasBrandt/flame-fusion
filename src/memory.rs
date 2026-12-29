@@ -485,7 +485,7 @@ impl Gen {
             let at = if self.kind(t) == Kind::InPlace { "v" } else { "ref_at(0)" };
             return format!("Rust::Ptr.of({}.{}, {})", atom(&s), at, ty);
         }
-        let s = match self.cx.callee(&peel(&from), "deref_mut", &Vec::new()) {
+        let s = match self.cx.deref_callee(&peel(&from), "deref_mut") {
             Some(c) if is_mut && self.kind(t) == Kind::Value => format!("{}.{}", atom(&s), self.name_ref(&c)),
             _ => self.step(s, &peel(&from)),
         };
@@ -584,7 +584,7 @@ impl Gen {
             let x = if is_box(&have) || pointee(&have).is_some() {
                 x
             } else {
-                match self.cx.callee(&peel(&have), "deref_mut", &Vec::new()) {
+                match self.cx.deref_callee(&peel(&have), "deref_mut") {
                     Some(c) if is_mut => format!("{}.{}", atom(&x), self.name_ref(&c)),
                     _ => self.step(x, &peel(&have)),
                 }
