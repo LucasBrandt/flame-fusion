@@ -1500,7 +1500,9 @@ module Rust
 
     def simple? = instance_of?(ArrayIter) || instance_of?(CharsIter)
     def rest_array = @a[@i, @j - @i]
-    def into_slice = @a.slice_mut(@i...@j)
+    def into_slice = (@list || @a).slice_mut(@i...@j)
+    # `array` is a copy of this list, which into_slice has to go back to.
+    def over(list) = (@list = list; self)
 
     def to_a
       return super if @owned || !simple?
@@ -2794,8 +2796,8 @@ module Rust
     def remove_entry(k) = (i = find(k)) ? Some[remove_at(i)] : None
     def remove(k) = (i = find(k)) ? Some[remove_at(i)[1]] : None
     def entry(k) = Entry.new(self, k)
-    def first_entry = empty? ? None : Some[Entry.new(self, @ks[0])]
-    def last_entry = empty? ? None : Some[Entry.new(self, @ks[-1])]
+    def first_entry = empty? ? None : Some[Entry.new(self, @ks[0]).bare]
+    def last_entry = empty? ? None : Some[Entry.new(self, @ks[-1]).bare]
     def first_pair = empty? ? None : Some[pair(0)]
     def last_pair = empty? ? None : Some[pair(size - 1)]
     def pop_first = empty? ? None : Some[remove_at(0)]
@@ -3102,6 +3104,8 @@ module Rust
     def to_a = full.map { |i| pair(i) }
     def each = full.each { |i| yield [@ks[i], @vs[i]] }
     def iter = VagueIter.exact(to_a)
+    alias into_iter iter
+    def into_keys = keys.iter
     alias iter_mut iter
     def iter_mut_ref = VagueIter.exact(full.map { |i| pair_ref(i) })
     def values_mut = VagueIter.exact(values)
@@ -3198,6 +3202,7 @@ module Rust
     def to_a = @m.keys
     def each(&) = to_a.each(&)
     def iter = VagueIter.exact(to_a)
+    alias into_iter iter
     def drain_all = iter.tap { clear }
     def retain = @m.retain { |k, _| yield(k) }
     alias select! retain
@@ -3364,17 +3369,26 @@ module Rust
   end
 
   class Entry
+    # BTreeMap's shows all it has, HashMap's says there is more.
     def fmt_debug(f)
-      f.write_str("Entry(")
-      occupied? ? f.debug_struct("OccupiedEntry").field("key", @key).field("value", fetch).finish_non_exhaustive : f.debug_tuple("VacantEntry").field(@key).finish
-      f.write_str(")")
+      f.write_str("Entry(") unless @bare
+      if occupied?
+        s = f.debug_struct("OccupiedEntry").field("key", key).field("value", fetch)
+        @map.is_a?(BTreeMap) ? s.finish : s.finish_non_exhaustive
+      else
+        f.debug_tuple("VacantEntry").field(@key).finish
+      end
+      @bare ? FINE : f.write_str(")")
     end
+
+    # An OccupiedEntry or a VacantEntry, no longer an Entry.
+    def bare = (@bare = true; self)
 
     # `match map.entry(k) { Entry::Occupied(e) => ..., Entry::Vacant(e) => ... }`
     Occupied = Object.new.tap { |o| def o.===(e) = e.occupied? }
     Vacant = Object.new.tap { |o| def o.===(e) = !e.occupied? }
     def occupied? = @map.key?(@key)
-    def deconstruct = [dup]
+    def deconstruct = [dup.bare]
     def fetch = @map.fetch(@key)
 
     # A vacant entry still has its key to drop, if that was given away.
@@ -3386,7 +3400,7 @@ module Rust
     def get_mut = fetch
     def get_mut_ref = IndexRef.new(@map, @key)
     def put(v) = fetch.tap { @map[@key] = v }
-    def set_to(v) = (@map[@key] = v; self)
+    def set_to(v) = (@map[@key] = v; bare)
     def take_out = @map.remove(@key).unwrap
     def take_pair = @map.remove_entry(@key).unwrap
 
@@ -4325,7 +4339,7 @@ module Rust
         b.field("data", @v)
         @m.unlock
       else
-        b.field("data", "<locked>")
+        b.field("data", "<locked>") # with quotes, unlike RwLock's
       end
       b.field("poisoned", @poisoned).finish_non_exhaustive
     end
@@ -5724,19 +5738,31 @@ module Rust
     def int_error(kind) = Err[ParseIntError[kind: kind]]
 
     def parse_int(s, type, radix = 10)
+      raise Panic, "from_ascii_bytes_radix: radix must lie in the range `[2, 36]` - found #{radix}" unless radix.between?(2, 36)
       return int_error(IntErrorKind::Empty) if s.empty?
       if radix == 10 && s.match?(/\A[0-9]+\z/)
         n = s.to_i
         return n > INT_RANGES[type].end ? int_error(IntErrorKind::PosOverflow) : Ok[n]
       end
-      raise Panic, "from_ascii_bytes_radix: radix must lie in the range `[2, 36]` - found #{radix}" unless radix.between?(2, 36)
       digits = [*"0".."9", *"a".."z"].first(radix).join
       sign = type.start_with?("i") ? "[+-]?" : "\\+?"
-      return int_error(IntErrorKind::InvalidDigit) unless s.match?(/\A#{sign}[#{digits}]+\z/i)
+      return misread(s, type, radix, /\A#{sign}(?=.)/m, digits) unless s.match?(/\A#{sign}[#{digits}]+\z/i)
       n = s.to_i(radix)
       return int_error(IntErrorKind::PosOverflow) if n > INT_RANGES[type].end
       return int_error(IntErrorKind::NegOverflow) if n < INT_RANGES[type].begin
       Ok[n]
+    end
+
+    # std goes digit by digit, so a number may be too large before anything is wrong with it.
+    def misread(s, type, radix, sign, digits)
+      range, minus = INT_RANGES[type], type.start_with?("i") && s.start_with?("-")
+      n = 0
+      s.sub(sign, "").each_char do |c|
+        d = digits.index(c.downcase)
+        return int_error(IntErrorKind::InvalidDigit) unless d
+        n = minus ? n * radix - d : n * radix + d
+        return int_error(minus ? IntErrorKind::NegOverflow : IntErrorKind::PosOverflow) unless range.cover?(n)
+      end
     end
 
     def parse_float(s, single = false)
@@ -5887,6 +5913,8 @@ module Rust
       digits.to_i << (places + 1) < scaled.to_i * 10**places ? digits.succ : digits
     end
 
+    F32_SMALL = 9.999999747378752e-05 # what 1e-4 is for an f32
+
     def short_f32(x)
       1.upto(9) do |p|
         s = format("%.#{p - 1}e", x)
@@ -5903,7 +5931,7 @@ module Rust
       return "NaN" if x.nan?
       return x.to_f > 0 ? "inf" : "-inf" if x.infinite?
       size = x.to_f.abs
-      return float_exp(x, nil, "e") if debug && size != 0 && (size < 1e-4 || size >= 1e16)
+      return float_exp(x, nil, "e") if debug && size != 0 && (size < (x.is_a?(F32) ? F32_SMALL : 1e-4) || size >= 1e16)
       digits, point = digits_of(x)
       sign = x.negative_sign? ? "-" : ""
       return "#{sign}0.#{"0" * -point}#{digits}" if point <= 0
@@ -6060,6 +6088,7 @@ Rust::FINE = Ok[nil]
 
 class Object
   def deep_dup = self
+  def thaw = self
   def bit_dup = deep_dup
 end
 
@@ -6098,8 +6127,8 @@ class Integer
 
   # How often `base` goes into self: the logarithm, rounded down.
   def ilog(base)
-    raise Rust::Panic, "argument of integer logarithm must be positive" if self <= 0
     raise Rust::Panic, "base of integer logarithm must be at least 2" if base < 2
+    raise Rust::Panic, "argument of integer logarithm must be positive" if self <= 0
     digits(base).size - 1
   end
 
@@ -6153,7 +6182,8 @@ class Float
   def asin = abs > 1 ? NAN : Math.asin(self)
   def acos = abs > 1 ? NAN : Math.acos(self)
   def acosh = self < 1 ? NAN : Math.acosh(self)
-  def powf(n) = (r = self**n).is_a?(Complex) ? NAN : r
+  # Ruby goes to the complex numbers for a negative base, which infinity has no business with.
+  def powf(n) = infinite? && self < 0 && n.finite? && n % 2 != 1 ? abs**n : (r = self**n).is_a?(Complex) ? NAN : r
   def cbrt = Rust.libm(:cbrt, self) { Math.cbrt(self) }
   def exp2 = Rust.libm(:exp2, self) { 2.0**self }
   def expm1 = Rust.libm(:expm1, self) { abs < 1e-5 ? self + self * self / 2.0 : Math.exp(self) - 1.0 }
@@ -6499,13 +6529,13 @@ class Array
   def bounds(range, indexing = false)
     range = Rust.plain_range(range) if range.is_a?(Tuple)
     lo, hi = range.begin || 0, range.end.nil? ? size : (range.exclude_end? ? range.end : range.end + 1)
-    range_oob!(indexing || hi <= size ? lo : 0, range.end || size) if lo > hi || hi > size
+    range_oob!(indexing || hi <= size ? lo : 0, range.end || size, hi) if lo > hi || hi > size
     [lo, hi]
   end
 
-  def range_oob!(lo, hi)
+  def range_oob!(lo, hi, stop = hi)
     raise Rust::Panic, "range start index #{lo} out of range for slice of length #{size}" if lo > size
-    raise Rust::Panic, "slice index starts at #{lo} but ends at #{hi}" if lo > hi && hi <= size
+    raise Rust::Panic, "slice index starts at #{lo} but ends at #{stop}" if lo > stop && stop <= size
     raise Rust::Panic, "range end index #{hi} out of range for slice of length #{size}"
   end
 
@@ -6661,6 +6691,7 @@ module Rust
     def at_unchecked_ref(i) = ref_at(i)
     def slice_mut(range) = to_a.bounds(range, true).then { |lo, hi| Slice.new(@base, @at + lo, hi - lo) }
     def replace(items) = (items.to_a.each_with_index { |x, i| self[i] = x }; self)
+    def iter_mut = ArrayIter.new(to_a).over(self)
     def iter_mut_ref = RefIter.new(self)
     def get_mut_ref(i) = i < @size ? Some[ref_at(i)] : None
     def first_mut_ref = get_mut_ref(0)
@@ -6693,13 +6724,16 @@ module Rust
 end
 
 class Hash
+  # Ruby freezes its own copy of a String that becomes a key. Whoever takes the key out may change it.
+  def into_iter = Rust::Iter.of(map { |k, v| Tuple[k.thaw, v] })
+  def into_keys = Rust::Iter.of(keys.map!(&:thaw))
   def deep_dup = to_h { |k, v| [k.deep_dup, v.deep_dup] }
   def iter = Rust::Iter.of(map { |k, v| Tuple[k, v] })
   def iter_mut = iter
-  def remove_entry(k) = get_key_value(k).map { |e| delete(k); e }
+  def remove_entry(k) = get_key_value(k).map { |e| delete(k); Tuple[e[0].thaw, e[1]] }
   def get_key_value(k) = (e = assoc(k)) ? Some[Tuple[*e]] : None
   def ref_at(k) = Rust::IndexRef.new(self, k)
-  def drain_all = iter.tap { clear }
+  def drain_all = into_iter.tap { clear }
   def extract_if(&f) = Rust::Iter.picking(keys, ->(k) { f.(k, self[k]) }) { |k| remove_entry(k).unwrap }
   def extract_if_ref(&f) = Rust::Iter.picking(keys, ->(k) { f.(k, ref_at(k)) }) { |k| remove_entry(k).unwrap }
   def iter_mut_ref = Rust::Iter.of(keys.map { |k| Tuple[k, Rust::IndexRef.new(self, k)] })
@@ -6728,12 +6762,13 @@ class Set
   include Rust::SetIters
   def deep_dup = map(&:deep_dup).to_set
   def iter = Rust::Iter.of(to_a)
+  def into_iter = Rust::Iter.of(map(&:thaw)) # as in Hash
   def insert(x) = !add?(x).nil?
   def remove(x) = !delete?(x).nil?
   def get(x) = include?(x) ? Some[find { |y| y == x }] : None
-  def extract_if(&f) = Rust::Iter.picking(to_a, f) { |x| delete(x); x }
-  def take_item(x) = get(x).map { |y| delete(y); y }
-  def drain_all = iter.tap { clear }
+  def extract_if(&f) = Rust::Iter.picking(to_a, f) { |x| delete(x); x.thaw }
+  def take_item(x) = get(x).map { |y| delete(y); y.thaw }
+  def drain_all = into_iter.tap { clear }
 
   def replace_item(x)
     old = take_item(x)
@@ -6749,6 +6784,7 @@ class String
   def description = self
 
   def deep_dup = dup
+  def thaw = +self
   def refill(s) = replace(s)
   def chars_iter = Rust::CharsIter.new(chars.map!(&:to_sym))
   def first_char = empty? ? None : Some[self[0].to_sym]

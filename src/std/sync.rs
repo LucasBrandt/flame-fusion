@@ -12,10 +12,12 @@ pub enum TryLockError<T> {
 
 impl<T> fmt::Debug for TryLockError<T> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
+        // As a &str, quotes and all.
+        let text = match self {
             TryLockError::Poisoned(_) => "Poisoned(..)",
             TryLockError::WouldBlock => "WouldBlock",
-        })
+        };
+        fmt::Debug::fmt(text, f)
     }
 }
 

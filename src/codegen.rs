@@ -2686,9 +2686,18 @@ impl Gen {
         }
         if owned {
             let item = self.cx.item_of(t).map(|i| self.cx.full(&i)).unwrap_or(unit());
-            return self.owning(format!("{}.iter", atom(s)), &con1("Iter", item));
+            return self.owning(format!("{}.{}", atom(s), self.leaving(t)), &con1("Iter", item));
         }
-        format!("{}.iter{}", atom(s), self.limit(&atom(s), &strip(t)))
+        format!("{}.{}{}", atom(s), self.leaving(t), self.limit(&atom(s), &strip(t)))
+    }
+
+    // Ruby keeps frozen copies of the Strings in a Hash or a Set; those that leave it for good must not be.
+    fn leaving(&self, t: &Ty) -> &str {
+        let key = match t {
+            Ty::Con(n, args) if n == "HashMap" || n == "HashSet" => con_name(&args[0]),
+            _ => String::new(),
+        };
+        if key == "String" || key == "str" { "into_iter" } else { "iter" }
     }
 
     // `(250u8..).iter` has to panic after 254. Nobody counts from a small number to the end of a wider
@@ -4733,6 +4742,9 @@ impl Gen {
         if self.cx.is_user(&n) || ["Option", "Rc", "Guard", "Receiver", "BinaryHeap"].contains(&n.as_str()) || self.needs_drop(t) {
             return self.to_iter(&s, t);
         }
+        if self.leaving(t) == "into_iter" {
+            return format!("{}.into_iter", atom(&s));
+        }
         let pairs = match &p.kind {
             PatKind::Tuple(_) => true,
             _ => false,
@@ -6678,7 +6690,15 @@ impl Gen {
             },
             _ => own,
         };
-        let own = if name == "into_iter" && !sig.user { self.keeping(own, &out) } else { own };
+        let own = if name == "into_iter" && !sig.user {
+            let own = match own.strip_suffix(".iter") {
+                Some(list) => format!("{}.{}", list, self.leaving(&self.own_ty(recv))),
+                None => own,
+            };
+            self.keeping(own, &out)
+        } else {
+            own
+        };
         let own = self.owning(own, &out);
         if !sig.user && self.asks_size {
             if let Some(how) = hint_of(&sig.owner, name) {

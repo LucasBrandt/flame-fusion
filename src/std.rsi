@@ -1133,7 +1133,7 @@ impl<K, V> HashMap<K, V> {
     fn entry(&mut self, k: K) -> Entry<K, V>;
     #[rb("$0.keys.iter")] fn keys(&self) -> Iter<&K>;
     #[rb("$0.values.iter")] fn values(&self) -> Iter<&V>;
-    #[rb("$0.keys.iter")] fn into_keys(self) -> Iter<K>;
+    fn into_keys(self) -> Iter<K>;
     #[rb("$0.values.iter")] fn into_values(self) -> Iter<V>;
     fn values_mut(&mut self) -> Iter<&mut V>;
     fn iter(&self) -> Iter<(&K, &V)>;

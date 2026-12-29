@@ -208,6 +208,7 @@ module Rust
     end
 
     def keys = TidyPairs.new(@x.iter, 0, @parts)
+    alias into_keys keys
     def values = TidyPairs.new(@x.iter, 1, @parts)
   end
 
@@ -225,7 +226,7 @@ module Rust
     def part(pair)
       return DONE if DONE.equal?(pair)
       toss(pair[1 - @half], 1 - @half)
-      pair[@half]
+      @half == 0 ? pair[0].thaw : pair[1]
     end
   end
 
