@@ -1,0 +1,4 @@
+// Elements of an array in a Box, by address.
+use std::rc::Rc; struct F { m: Box<[u16; 4]>, n: usize, r: Rc<[u8; 2]>, a: [u32; 2] }
+impl F { fn new(b: &[u8]) -> F { let mut f = F { m: Box::from([!0; 4]), n: b.len(), r: Rc::new([1, 2]), a: [1, 2] }; for (i, &x) in b.iter().enumerate() { f.m[usize::from(x)] &= !(1 << i); f.a[i % 2] |= 4; } f } }
+fn main() { let mut f = F::new(&[1, 2, 1]); println!("{:?} {} {:?}", f.m, f.n, f.a); let p = &mut f.m[1] as *mut u16; unsafe { *p = 7; *p.add(1) = 8; } println!("{:?}", f.m); let q = &f.r[1] as *const u8; println!("{} {}", unsafe { *q }, unsafe { *q.sub(1) }); let z = &mut f.a[0]; *z += 1; let y = z as *mut u32; unsafe { *y.add(1) = 50; } println!("{:?}", f.a); let mut b = Box::new([1u8, 2]); let g = &mut b[0] as *mut u8; unsafe { *g.add(1) = 9; } println!("{:?} {}", b, std::ptr::eq(g, &b[0])); }

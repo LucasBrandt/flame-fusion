@@ -336,7 +336,7 @@ impl Gen {
             ExprKind::Index(base, i) if self.cx.calls.get(&e.id).is_none() => {
                 let owner = con_name(&self.chain_end(e.id));
                 if ["Vec", "Array"].contains(&owner.as_str()) {
-                    if owner == "Array" && !is_range(&self.ty(i)) && self.cx.chains[&e.id].len() == 1 && self.is_place(base) {
+                    if owner == "Array" && !is_range(&self.ty(i)) && self.cx.chains[&e.id].len() == 1 && self.is_place(base) && !is_own(&self.exact_ty(base)) {
                         let whole = self.place(base, is_mut);
                         return format!("{}.item({}, {})", whole, self.rv(i), ty);
                     }
