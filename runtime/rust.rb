@@ -4723,10 +4723,9 @@ module Rust
   class Channel
     Parcel = ::Struct.new(:item, :taken)
     attr_accessor :senders, :open
-    attr_reader :queue
 
     def self.pair(bound = nil)
-      c = new(bound)
+      c = bound ? new(bound) : Endless.new
       Tuple[Sender.new(c), Receiver.new(c)]
     end
 
@@ -4735,6 +4734,7 @@ module Rust
       @m, @cv = ::Thread::Mutex.new, ::Thread::ConditionVariable.new
     end
 
+    def rest = @queue.map(&:item)
     def room? = @bound.nil? || @queue.size < [@bound, 1].max
 
     def send(x)
@@ -4794,6 +4794,16 @@ module Rust
     end
   end
 
+  # Without a bound, Ruby's own queue will do. It never loses its turn halfway, and with it a lock that everybody
+  # else then waits for.
+  class Endless < Channel
+    def initialize = (@queue, @senders, @open, @m = ::Thread::Queue.new, 1, true, ::Thread::Mutex.new)
+    def send(x) = @open ? (@queue << [x]; Ok[nil]) : Err[SendError[x]]
+    def recv(limit = nil) = (limit ? @queue.pop(timeout: limit) : @queue.pop) || (@queue.closed? && @queue.empty? ? :closed : :late)
+    def leave = (@m.synchronize { yield; @queue.close if @senders == 0 }; nil)
+    def rest = Array.new(@queue.size) { @queue.pop[0] }
+  end
+
   class Sender
     def initialize(c) = @c = c
     def send(x) = @c.send(x)
@@ -4828,7 +4838,7 @@ module Rust
       c, @c = @c, nil
       return unless c
       c.leave { c.open = false }
-      Rust.drop(c.queue.map(&:item))
+      Rust.drop(c.rest)
     end
   end
 
