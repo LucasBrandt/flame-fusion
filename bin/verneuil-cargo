@@ -735,7 +735,7 @@ class Plan
   # The lines that describe one target and everything it needs.
   def lines(target, test: false)
     @picks, @features = graph(test || target.kind == :example)
-    fresh(!@opts[:unchecked]) do
+    fresh(!@opts[:unchecked], aborts: !test && aborts?) do
       deps = links(root, test || target.kind == :example ? [:normal, :dev] : [:normal])
       # A binary or an integration test also sees its own package's library.
       deps[root.lib.name] = add_lib(root) if target.kind != :lib && root.lib
@@ -767,10 +767,16 @@ class Plan
     end
   end
 
+  # `panic = "abort"` in the workspace's profile. Tests, macros and build scripts always unwind.
+  def aborts?
+    file = [home, root.dir].map { |d| File.join(d, "Cargo.toml") }.find { |f| File.exist?(f) }
+    file && Toml.read(file).dig("profile", @opts[:unchecked] ? "release" : "dev", "panic") == "abort"
+  end
+
   # Runs the block with an empty plan and returns the lines it wrote.
-  def fresh(debug)
+  def fresh(debug, aborts: false)
     saved = [@out, @index]
-    @out, @index = Cfg.host.map { |c| "cfg #{c}" }, {}
+    @out, @index = Cfg.host.map { |c| "cfg #{aborts && c == "panic=\"unwind\"" ? "panic=\"abort\"" : c}" }, {}
     @out << "cfg debug_assertions" if debug
     @out << "root #{home}"
     yield

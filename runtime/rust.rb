@@ -4922,7 +4922,8 @@ module Rust
     # Rust gives main 8 MB of stack, Ruby about one. A recursive program starts over with more.
     STACK = { "RUBY_THREAD_VM_STACK_SIZE" => "268435456", "RUBY_THREAD_MACHINE_STACK_SIZE" => "268435456" }.freeze
 
-    def run(deep: false, &main)
+    def run(deep: false, aborts: false, &main)
+      @aborts = aborts # -C panic=abort
       if deep && !ENV["RUBY_THREAD_VM_STACK_SIZE"] && File.file?($PROGRAM_NAME)
         $stdout.flush
         exec(STACK, RbConfig.ruby, $PROGRAM_NAME, *ARGV)
@@ -5001,7 +5002,8 @@ module Rust
     # Rust says what happened where a panic starts, before anything is dropped: TracePoint calls this
     # when the exception is raised. An event handler must not raise anything itself, a fiber may.
     def panic_starts(e, event = nil)
-      return if PANICS.none? { |c| c === e } || e.is_a?(SystemStackError) || (e.is_a?(Panic) && e.silent) || e.instance_variable_defined?(:@told)
+      return if PANICS.none? { |c| c === e } || e.is_a?(SystemStackError) || e.instance_variable_defined?(:@told)
+      return (abort_with if @aborts) if e.is_a?(Panic) && e.silent
       e.instance_variable_set(:@told, true)
       huge = event if e.is_a?(RangeError) && e.message.start_with?("bignum too big")
       ::Fiber.new do
@@ -5023,14 +5025,18 @@ module Rust
       else
         default_panic_hook(panic_message(e), at, e, again)
       end
+      abort_with if @aborts
       return unless twice
       abort_with("", "thread '#{thread_name}' (#{thread.native_thread_id}) panicked at #{STD_SOURCE}core/src/panicking.rs:233:5:", "panic in a destructor during cleanup", "thread caused non-unwinding panic. aborting.")
     end
 
     def abort_with(*lines)
       $stdout.flush
-      $stderr.puts(*lines)
-      exit!(134)
+      $stderr.puts(*lines) unless lines.empty?
+      $stderr.flush
+      Signal.trap(:ABRT, "SYSTEM_DEFAULT")
+      Process.kill(:ABRT, $$)
+      sleep
     end
 
     def place_of(e)

@@ -1388,6 +1388,9 @@ impl Gen {
             if self.recursive {
                 how.push("deep: true");
             }
+            if self.aborts {
+                how.push("aborts: true");
+            }
             let body = match &self.report {
                 Some(name) => format!("Rust.exit(main.{}.code)", self.resolve(name, usize::MAX)),
                 None if con_name(&self.cx.sigs[self.cx.fns["main"]].ret) == "Result" => "Rust.finish(main)".to_string(),

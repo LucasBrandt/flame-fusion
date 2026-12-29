@@ -134,6 +134,7 @@ class Unit
     dir = out.delete_suffix(".rb")
     FileUtils.mkdir_p(dir)
     lines = CFGS.reject { |c| c == "debug_assertions" }.map { |c| "cfg #{c}" }
+    lines.map! { |l| l.sub('panic="unwind"', 'panic="abort"') } if flags.include?("-Cpanic=abort")
     lines << "cfg debug_assertions" if debug_assertions?
     catch(:failed) do
       plan(lines, {}, dir)

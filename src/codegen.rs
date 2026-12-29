@@ -47,6 +47,7 @@ struct LoopCtx {
 pub struct Gen {
     pub cx: Cx,
     pub unchecked: bool,
+    pub aborts: bool, // compiled with -C panic=abort
     written: HashSet<usize>, // expressions that something is changed through: if one goes through a Deref or Index of the program's, that is deref_mut or index_mut
     writing: bool,           // the step being generated is one of them
     borrowed_key: Option<(usize, String, String)>, // an argument that looks like the map's keys, the map, how they look like it

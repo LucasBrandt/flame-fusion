@@ -54,6 +54,7 @@ const USAGE: &str = "usage: verneuil [options] file.rs
   --keep-going  leave code that cannot be compiled to fail when it runs
   --full-runtime  include all of the runtime, not just what the program can reach
   --bare        leave out the runtime; the output does `require \"rust\"` instead
+  --panic abort  end the program at the first panic, as with `panic = \"abort\"` in a profile
   --unchecked   integers that overflow wrap around, as after `cargo build --release`";
 
 // A file of the runtime, as a part of something that says once and for all that its strings are frozen.
@@ -87,6 +88,7 @@ fn compile(std: &mut parser::Parser, user: &parser::Parser, unchecked: bool, kee
     gen.cx.in_scope = user.names.imported();
     gen.cx.names = Rc::clone(&user.names);
     gen.unchecked = unchecked;
+    gen.aborts = user.names.crates[user.names.main].cfgs.contains("panic=\"abort\"");
     gen.crate_name = user.names.crates[user.names.main].name.replace("-", "_");
     gen.placed = placed.clone();
     gen.cx.unread = std.unread();
@@ -181,6 +183,7 @@ fn main() {
     let mut full = std::env::var("VERNEUIL_FULL_RUNTIME").is_ok();
     let mut also = String::new();
     let mut unchecked = false;
+    let mut aborts = false;
     let mut test = false;
     let mut plan = false;
     let mut keep_going = false;
@@ -214,6 +217,7 @@ fn main() {
                 return;
             }
             "--unchecked" => unchecked = true,
+            "--panic" => aborts = args.next().unwrap_or_default() == "abort",
             "--test" => test = true,
             "--plan" => plan = true,
             "--keep-going" => keep_going = true,
@@ -232,6 +236,10 @@ fn main() {
 
     let crates = if plan { crates::read_plan(&read(&input)) } else {
         cfgs.extend(host_cfgs());
+        if aborts {
+            cfgs.retain(|c| c != "panic=\"unwind\"");
+            cfgs.push("panic=\"abort\"".to_string());
+        }
         if !unchecked {
             cfgs.push("debug_assertions".to_string());
         }
