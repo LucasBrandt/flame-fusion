@@ -257,7 +257,8 @@ pub fn full_name(t: &Ty, homes: &Homes) -> String {
             let own = homes.public(own);
             let home = std_home(own);
             let mut path = match homes.paths.get(own) {
-                Some(p) if home.is_empty() => p.clone(),
+                // A type of the program's may have the name of one of std's.
+                Some(p) if home.is_empty() || !own.starts_with("std::") && !p.starts_with("std::") => p.clone(),
                 _ if home.is_empty() => own.to_string(),
                 _ => format!("{}::{}", home, if own == "FmtError" { "Error" } else { if own == "ArcWeak" { "Weak" } else { &own[own.rfind("::").map(|i| i + 2).unwrap_or(0)..] } }),
             };

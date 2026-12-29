@@ -5501,7 +5501,10 @@ impl Cx {
                 _ => false,
             };
             if number && self.is_user(&con_name(&strip(&self.sigs[res.callee.sig].params[0]))) {
-                die(e.line, &format!("`{}` as a method on a number, next to the program's own `{}`, is not supported: write the operator", name, op_trait(name)));
+                match self.prelude("Any", name).first() {
+                    Some(id) => res.callee.sig = *id,
+                    None => die(e.line, &format!("`{}` as a method on a number, next to the program's own `{}`, is not supported: write the operator", name, op_trait(name))),
+                }
             }
         }
         if let Some(decl) = self.undecided(&res, args) {

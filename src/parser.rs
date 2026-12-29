@@ -1463,6 +1463,7 @@ impl Parser {
         // Before 2021, `Box<Trait>` was how to write `Box<dyn Trait>`.
         if self.edition(start) < 2021 && !self.toks[start].text.starts_with('&') {
             let bare = match &t {
+                Ty::Con(n, _) if self.params.contains(n) => false, // `fn tag<Error: ParseError>`
                 Ty::Con(n, _) => self.mods.traits.contains(n) || ["Any", "Error", "Display", "Debug", "Write", "Read", "BufRead", "Iterator", "Hasher"].contains(&n.as_str()) && !self.mods.is_type(n),
                 Ty::Fn(_, _) => ["Fn", "FnMut", "FnOnce", "AsyncFn", "AsyncFnMut", "AsyncFnOnce"].contains(&self.toks[start].text.as_str()),
                 _ => false,
