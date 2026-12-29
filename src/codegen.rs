@@ -1728,7 +1728,8 @@ impl Gen {
         let e = self.inner_place(e);
         match &e.kind {
             ExprKind::Path(_) => String::new(),
-            ExprKind::Field(x, _) if !self.runs_deref(e) => self.go_to(x),
+            // What a field was taken of goes at the end of the statement if nobody else has it.
+            ExprKind::Field(x, _) if !self.runs_deref(e) && (self.is_place(x) || !self.any_drop) => self.go_to(x),
             ExprKind::Unary(op, x) if op == "*" && (matches!(self.own_ty(x), Ty::Ref(_) | Ty::RefMut(_)) || is_con(&self.own_ty(x), "*ptr")) => if self.is_place(x) { self.go_to(x) } else { self.expr(x) },
             _ => self.expr(e),
         }
