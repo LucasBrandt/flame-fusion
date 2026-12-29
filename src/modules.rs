@@ -756,6 +756,15 @@ impl Modules {
                 return if found.is_some() { found } else { second };
             }
         }
+        // `use rstest_reuse;`, after which `crate::rstest_reuse::merge_attrs!` is a macro.
+        if let (Some(p), true) = (module.macro_uses.get(name), inside) {
+            let mut full = p.path.clone();
+            full.extend(segs[1..].to_vec());
+            let found = if full == *segs { self.external(m, segs, as_mod, seen) } else { self.lookup(m, &full, as_mod, seen) };
+            if found.is_some() {
+                return found;
+            }
+        }
         if !module.globs.iter().any(|g| g.path[0] == *name) {
             return self.through_globs(m, name, segs, as_mod, seen, second);
         }

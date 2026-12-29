@@ -16,7 +16,6 @@ use crate::ast::*;
 use crate::codegen::{Gen, Kind};
 use crate::infer::*;
 use crate::library::is_lib_line;
-use crate::parser::is_binding;
 use crate::names::*;
 use crate::places::plain;
 use crate::prelude::Missing;
@@ -588,30 +587,28 @@ impl Gen {
         }
     }
 
-    // How `t` answers as `object`, a `dyn Trait<X>`. It may be another `Trait<Y>` as well.
-    pub fn vtable(&mut self, t: &Ty, object: &Ty) -> usize {
-        let object = peel(object);
-        let named = con_name(&object);
-        let trait_name = &named[4..];
-        let args: Vec<Ty> = con_args(&object).into_iter().filter(|a| !is_binding(a)).collect();
-        let key = format!("{} as {}", show(t), show(&object));
+    // How `t` answers as a `dyn Trait<X>`, of which `of` is the `Trait<X>`. It may be another `Trait<Y>` as well.
+    pub fn vtable(&mut self, t: &Ty, of: &Ty) -> usize {
+        let trait_name = &con_name(of);
+        let key = format!("{} as {}", show(t), show(of));
         if let Some(k) = self.vtable_keys.get(&key) {
             return *k;
         }
         let mut slots: Vec<Slot> = Vec::new();
-        let mut todo = vec![(trait_name.to_string(), args)];
-        while let Some((tr, args)) = todo.pop() {
+        let mut todo = vec![of.clone()];
+        while let Some(of) = todo.pop() {
+            let tr = con_name(&of);
             if let Some(def) = self.cx.traits.get(&tr).cloned() {
-                let env = self.cx.trait_env(&def, &args, None);
+                let mut map: HashMap<String, Ty> = def.generics.iter().map(|g| g.name.clone()).zip(con_args(&of)).collect();
+                map.insert("Self".to_string(), t.clone());
                 for s in &def.supers {
-                    let s = self.cx.lower_in(s, &env);
-                    todo.push((con_name(&s), con_args(&s).into_iter().filter(|a| !is_binding(a)).collect()));
+                    todo.push(object_trait(&subst_con(s, &map)));
                 }
                 for f in &def.fns {
                     if f.self_kind == SelfKind::Static || f.needs_sized || !f.generics.is_empty() || !self.cx.is_user_trait(&tr) {
                         continue;
                     }
-                    if let Some(c) = self.cx.callee_as(t, &tr, &args, &f.name) {
+                    if let Some(c) = self.cx.callee_in(t, &of, &f.name) {
                         if self.is_generic_default(c.sig) {
                             continue;
                         }

@@ -2676,39 +2676,14 @@ impl Cx {
         let ids = self.lookup_all(t, name).into_iter().filter(|i| self.sigs[*i].trait_name == tr).collect::<Vec<_>>();
         // `impl Conv<u8> for S` and `impl Conv<u16> for S`
         let fits = |i: &&usize| !self.sigs[**i].in_trait && self.args_fit(&tr, &self.sigs[**i].trait_args, &args, t, &mut HashMap::new());
-        let id = *ids.iter().find(fits).or(ids.iter().find(|i| self.sigs[**i].in_trait)).or(ids.first())?;
+        // An impl that does not mention the method has the trait's own.
+        let default = ids.iter().find(|i| self.sigs[**i].in_trait);
+        let id = *ids.iter().find(fits).or(default).or(ids.first())?;
         let i = self.inst(id, Some(t.clone()), &Vec::new());
         if !args.is_empty() {
             self.settle_bound(&i.callee, of);
         }
         self.solve_pending(); // `impl<T, P: Parser<Value = T>>`: only that says what T is
-        Some(self.close(&i.callee))
-    }
-
-    // The same, of the version of the trait with these arguments, if there are any.
-    pub fn callee_as(&mut self, t: &Ty, trait_name: &str, args: &Vec<Ty>, name: &str) -> Option<Callee> {
-        if args.is_empty() {
-            return self.callee_in(t, trait_name, name);
-        }
-        let fits = |cx: &Cx, id: &usize| {
-            let s = &cx.sigs[*id];
-            s.trait_name == trait_name && (s.in_trait || cx.args_fit(trait_name, &s.trait_args, args, t, &mut HashMap::new()))
-        };
-        let id = self.lookup_all(t, name).into_iter().find(|id| fits(self, id))?;
-        let i = self.inst(id, Some(t.clone()), &Vec::new());
-        let sig = self.sigs[id].clone();
-        let map: HashMap<String, Ty> = sig.generics.iter().cloned().zip(i.callee.args.iter().cloned()).collect();
-        let have = match self.traits.get(trait_name) {
-            Some(def) if sig.in_trait => def.generics.iter().filter_map(|g| map.get(&g.name).cloned()).collect(),
-            _ => sig.trait_args.iter().map(|a| subst(a, &map)).collect::<Vec<_>>(),
-        };
-        for (h, w) in have.iter().zip(args) {
-            if !is_con(h, "_") && !is_con(w, "_") {
-                let h = self.holes(h);
-                self.unify(&h, w);
-            }
-        }
-        self.solve_pending();
         Some(self.close(&i.callee))
     }
 
