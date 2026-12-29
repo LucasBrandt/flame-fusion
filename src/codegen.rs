@@ -8167,14 +8167,15 @@ impl Gen {
             let taken = if sig.name == "map" { payload(&self.cx.full(&c.self_ty))[0].clone() } else { unit() };
             if self.needs_drop(&made) || self.needs_drop(&taken) {
                 let from = if sig.name == "map" { self.owning("$0.iter".to_string(), &con1("Iter", taken)) } else { "(0...$N).iter".to_string() };
-                Rc::make_mut(&mut sig).rb = format!("{}.map", from);
+                sig = Rc::new(Sig { rb: format!("{}.map", from), ..(*sig).clone() });
                 let whole = self.with_text(&sig, c, &recv, &vals, out, &block);
                 return format!("{}.to_a", self.owning(whole, &con1("Iter", made)));
             }
         }
         if sig.rb.is_empty() && shown == "f32" {
             let list: Vec<String> = (1..=vals.len()).map(|i| format!("${}", i)).collect();
-            Rc::make_mut(&mut sig).rb = if list.is_empty() { format!("$0.{}", sig.name) } else { format!("$0.{}({})", sig.name, list.join(", ")) };
+            let rb = if list.is_empty() { format!("$0.{}", sig.name) } else { format!("$0.{}({})", sig.name, list.join(", ")) };
+            sig = Rc::new(Sig { rb, ..(*sig).clone() });
         }
         if sig.rb.is_empty() {
             let list = if vals.is_empty() { String::new() } else { format!("({})", vals.join(", ")) };
