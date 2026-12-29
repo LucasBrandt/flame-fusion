@@ -125,6 +125,9 @@ impl Ordering {
 }
 
 impl Int {
+    // `Sum::sum` and `Product::product`, called on the type.
+    #[rb("$1.sum(:$S)")] fn sum<T>(it: Iter<T>) -> Self;
+    #[rb("$1.product(:$S)")] fn product<T>(it: Iter<T>) -> Self;
     #[at(int)] #[rb("$0.abs.$S")] fn abs(self) -> Self;
     #[rb("$0.abs")] fn unsigned_abs(self) -> <Self as Num>::Unsigned;
     #[at(int)] #[rb("$0.pow_in($1, :$S)")] fn pow(self, n: u32) -> Self;
@@ -314,6 +317,9 @@ impl UInt {
 // f32 goes through these too, as a double rounded back at the end. Where that is not the same
 // as working in f32 all along, `impl f32` has its own.
 impl Float {
+    // `Sum::sum` and `Product::product`, called on the type.
+    #[rb("$1.sum(:$S)")] fn sum<T>(it: Iter<T>) -> Self;
+    #[rb("$1.product(:$S)")] fn product<T>(it: Iter<T>) -> Self;
     fn sqrt(self) -> Self;
     fn powi(self, n: i32) -> Self;
     fn powf(self, n: Self) -> Self;

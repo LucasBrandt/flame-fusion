@@ -2685,12 +2685,12 @@ impl Parser {
         let written = segs.clone();
         let mut path = self.path_of(segs, local);
         if path.canon.len() > 1 {
-            // Std's own traits by name: `Add::add(a, b)` is `a + b`, `From::from(x)` is `x.into()`.
+            // Std's own traits by name: `Add::add(a, b)` is `a + b`, `From::from(x)` is `x.into()`, `Sum::sum(it)` is `it.sum()`.
             let n = path.canon.len();
             if let Some(op) = operator_of(&path.canon[n - 2], &path.canon[n - 1]) {
                 return self.operator(line, op);
             }
-            for (from, to, short, long) in [("From", "Into", "from", "into"), ("TryFrom", "TryInto", "try_from", "try_into")] {
+            for (from, to, short, long) in [("From", "Into", "from", "into"), ("TryFrom", "TryInto", "try_from", "try_into"), ("Sum", "Iterator", "sum", "sum"), ("Product", "Iterator", "product", "product")] {
                 if path.canon[n - 2] == from && path.canon[n - 1] == short && gens.is_empty() {
                     path.canon = vec![to.to_string(), long.to_string()];
                     path.segs = path.canon.clone();

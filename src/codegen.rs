@@ -5133,6 +5133,26 @@ impl Gen {
         format!("{}.{}({})", atom(recv), name, args.join(", "))
     }
 
+    // `it.sum()`, where `out` says what to make of the items.
+    fn summed(&mut self, r: &str, name: &str, from: &Ty, out: &Ty) -> String {
+        let n = con_name(out);
+        if n == "Option" || n == "Result" {
+            // Stops at the first None or Err.
+            let inner = con_name(&payload(out)[0]);
+            let ok = if n == "Option" { "Some" } else { "Ok" };
+            return format!("{}.try_collect({}, :to_a).map {{ |x| x.iter.{}(:{}) }}", atom(r), ok, name, inner);
+        }
+        if self.cx.is_user(&n) {
+            let item = payload(&strip(from));
+            if let Some(c) = self.cx.callee(out, name, &vec![con1("Iter", item[0].clone())]) {
+                let class = self.class_ref(out);
+                return format!("{}.{}({})", class, self.name_ref(&c), r);
+            }
+        }
+        let how = if is_int(&n) && !self.unchecked { format!("(:{})", n) } else if is_float(&n) { if n == "f64" { "(:f64)".to_string() } else { "(:f32)".to_string() } } else { String::new() };
+        format!("{}.{}{}", atom(r), name, how)
+    }
+
     // `Trait::method(recv, args)`, where finish_method would have seen `recv.method(args)`.
     fn call_path(&mut self, c: &Callee, recv: &str, from: &Ty, args: &Vec<String>, ret: &Ty, line: usize) -> String {
         let (user, name) = (self.cx.sigs[c.sig].user, self.cx.sigs[c.sig].name.clone());
@@ -5140,7 +5160,7 @@ impl Gen {
             match name.as_str() {
                 "into" => return self.convert(recv, from, ret, line),
                 "collect" => return format!("{}.{}", atom(recv), self.collector(ret, &payload(from)[0], line)),
-                "sum" | "product" => return format!("{}.{}(:{})", atom(recv), name, con_name(ret)),
+                "sum" | "product" => return self.summed(recv, &name, from, ret),
                 "parse" => return format!("{}.parse(:{})", atom(recv), con_name(&payload(ret)[0])),
                 "hash" => {
                     let ht = strip(&self.cx.full(&c.args[c.args.len() - 1]));
@@ -6244,12 +6264,6 @@ impl Gen {
                 }
                 return format!("{}.{}", atom(r), how);
             }
-            "sum" | "product" if ["Option", "Result"].contains(&con_name(out).as_str()) => {
-                // Stops at the first None or Err.
-                let inner = con_name(&payload(out)[0]);
-                let ok = if con_name(out) == "Option" { "Some" } else { "Ok" };
-                return format!("{}.try_collect({}, :to_a).map {{ |x| x.iter.{}(:{}) }}", atom(r), ok, name, inner);
-            }
             "flatten" | "flat_map" if sig.owner == "Iter" => {
                 let inner = match args.first().map(|a| self.own_ty(a)) {
                     Some(Ty::Fn(_, r)) => *r,
@@ -6367,18 +6381,7 @@ impl Gen {
                 let from = self.cx.types[recv.id].clone();
                 return self.try_convert(r, &from, out, e.line);
             }
-            "sum" | "product" => {
-                let n = con_name(out);
-                if self.cx.is_user(&n) {
-                    let item = payload(&recv_ty);
-                    if let Some(c) = self.cx.callee(out, name, &vec![con1("Iter", item[0].clone())]) {
-                        let class = self.class_ref(out);
-                        return format!("{}.{}({})", class, self.name_ref(&c), r);
-                    }
-                }
-                let how = if is_int(&n) && !self.unchecked { format!("(:{})", n) } else if is_float(&n) { if n == "f64" { "(:f64)".to_string() } else { "(:f32)".to_string() } } else { String::new() };
-                return format!("{}.{}{}", atom(r), name, how);
-            }
+            "sum" | "product" => return self.summed(r, name, &recv_ty, out),
             "into" => {
                 let from = self.cx.full_own(&self.cx.types[recv.id]);
                 let to = self.cx.full_own(&self.cx.types[e.id]);
