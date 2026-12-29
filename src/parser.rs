@@ -8,7 +8,7 @@ use crate::lexer::{lex, raw_name, Tok, T};
 use crate::crates::{cfg_true, Attrs, Crate};
 use crate::library::{file_names, library_of, mentions};
 use crate::macros::{hidden, is_hidden, MacroDef, Proc};
-use crate::prelude::{words, Late};
+use crate::prelude::{parse_std, words, Late};
 use crate::tokens::tokens_text;
 use crate::modules::{group_end, item_at, visibility, Modules};
 
@@ -56,6 +56,7 @@ pub struct Parser {
     vague: String, // the last thing in a type that rustc's names tell apart and `Ty` does not
     of_impl: String, // how the full path of the next method starts
     pub late: Vec<Late>, // of std.rsi: see prelude.rs
+    pub source: String, // all of std.rsi
     pub std_fns: HashSet<String>, // its functions: "thread::spawn"
     pub words: HashSet<String>, // every name in the source
     pub prog: Program,
@@ -190,38 +191,12 @@ fn exported(attrs: &Attrs, name: &str) -> Option<String> {
     attrs.text("export_name").or(if attrs.has("no_mangle") { Some(name.to_string()) } else { None })
 }
 
-pub fn parse_crates(crates: Vec<Crate>, std: &Parser, bridge: Bridge) -> Parser {
+pub fn parse_crates(crates: Vec<Crate>, std: &mut Parser, bridge: Bridge) -> Parser {
     let mut p = Parser::over(Vec::new(), std.next_id);
     p.bridge = bridge;
     p.bridge.rewind();
     p.low = std.low;
-    for s in &std.prog.structs {
-        p.mods.taken.insert(s.name.clone());
-    }
-    for e in &std.prog.enums {
-        p.mods.taken.insert(e.name.clone());
-        p.mods.variants.insert(e.name.clone(), e.variants.iter().map(|v| v.name.clone()).collect());
-    }
-    for t in &std.prog.traits {
-        p.mods.taken.insert(t.name.clone());
-    }
-    for i in &std.prog.impls {
-        if let Ty::Con(n, _) = &i.self_ty {
-            p.mods.taken.insert(n.clone());
-        }
-    }
-    for n in ["Iterator", "Array", "tuple", "Box", "Arc", "ArcWeak", "Guard", "Lazy", "Cow", "ManuallyDrop", "Pin", "Future", "Layout", "ThreadId", "Copy", "Clone", "Debug", "Display", "Ord", "Error", "Add", "Mul", "Ref", "RefMut", "PeekMut", "MutexGuard", "RwLockReadGuard", "RwLockWriteGuard", "Weak", "Result", "IntoIterator", "DoubleEndedIterator", "ExactSizeIterator", "FusedIterator", "Fn", "FnMut", "FnOnce", "AsyncFn", "AsyncFnMut", "AsyncFnOnce", "Send", "Sync", "Unpin", "UnwindSafe", "RefUnwindSafe", "Any", "AsRef", "Deref", "Into", "ScopedJoinHandle", "Some", "None"] {
-        p.mods.taken.insert(n.to_string());
-    }
-    for n in ["i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "f32", "f64", "bool", "char", "str"] {
-        p.mods.taken.insert(n.to_string()); // `struct u64;` is another type, wherever it can be seen
-    }
-    // For `use std::ops::Bound::*;`
-    for e in &std.prog.enums {
-        p.mods.variants.insert(e.name.clone(), e.variants.iter().map(|v| v.name.clone()).collect());
-    }
-    p.mods.std = p.mods.taken.clone();
-    p.mods.std_fns = std.std_fns.clone();
+    p.meet(std);
     p.mods.crates = crates;
     let main = p.mods.crates.len() - 1;
     p.mods.main = main;
@@ -243,6 +218,9 @@ pub fn parse_crates(crates: Vec<Crate>, std: &Parser, bridge: Bridge) -> Parser 
         mentions(toks, &mut wanted);
         words(toks, &mut p.words);
         p.looks_low = p.looks_low || is_low(toks);
+    }
+    if p.looks_low && !p.low && !p.lower(std) {
+        return p;
     }
     let lib = library_of(wanted, main + 1);
     words(&lib, &mut p.words);
@@ -565,6 +543,7 @@ impl Parser {
             vague: String::new(),
             of_impl: String::new(),
             late: Vec::new(),
+            source: String::new(),
             std_fns: HashSet::new(),
             words: HashSet::new(),
             prog: Program::default(),
@@ -573,6 +552,54 @@ impl Parser {
 
     // Reads a crate and declares its items. Happens in the middle of reading another crate, as soon
     // as that one mentions it, so that its macros are ready.
+    // Learns which names std has.
+    fn meet(&mut self, std: &Parser) {
+        let mut names = HashSet::new();
+        for s in &std.prog.structs {
+            names.insert(s.name.clone());
+        }
+        for e in &std.prog.enums {
+            names.insert(e.name.clone());
+            self.mods.variants.insert(e.name.clone(), e.variants.iter().map(|v| v.name.clone()).collect());
+        }
+        for t in &std.prog.traits {
+            names.insert(t.name.clone());
+        }
+        for i in &std.prog.impls {
+            if let Ty::Con(n, _) = &i.self_ty {
+                names.insert(n.clone());
+            }
+        }
+        for n in ["Iterator", "Array", "tuple", "Box", "Arc", "ArcWeak", "Guard", "Lazy", "Cow", "ManuallyDrop", "Pin", "Future", "Layout", "ThreadId", "Copy", "Clone", "Debug", "Display", "Ord", "Error", "Add", "Mul", "Ref", "RefMut", "PeekMut", "MutexGuard", "RwLockReadGuard", "RwLockWriteGuard", "Weak", "Result", "IntoIterator", "DoubleEndedIterator", "ExactSizeIterator", "FusedIterator", "Fn", "FnMut", "FnOnce", "AsyncFn", "AsyncFnMut", "AsyncFnOnce", "Send", "Sync", "Unpin", "UnwindSafe", "RefUnwindSafe", "Any", "AsRef", "Deref", "Into", "ScopedJoinHandle", "Some", "None"] {
+            names.insert(n.to_string());
+        }
+        for n in ["i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "f32", "f64", "bool", "char", "str"] {
+            names.insert(n.to_string()); // `struct u64;` is another type, wherever it can be seen
+        }
+        // For `use std::ops::Bound::*;`
+        for e in &std.prog.enums {
+            self.mods.variants.insert(e.name.clone(), e.variants.iter().map(|v| v.name.clone()).collect());
+        }
+        self.mods.taken.extend(names.iter().cloned());
+        self.mods.std = names;
+        self.mods.std_fns = std.std_fns.clone();
+    }
+
+    // Goes on as a program that looks at memory. So far nothing was parsed, only declared, and that comes out the
+    // same unless the program has a name that std has just for such programs: then false, and it has to start over.
+    fn lower(&mut self, std: &mut Parser) -> bool {
+        let known = std::mem::take(&mut self.mods.std);
+        let own = self.mods.taken.clone();
+        let source = std::mem::take(&mut std.source);
+        *std = parse_std(source, true);
+        self.meet(std);
+        self.next_id = std.next_id;
+        self.low = true;
+        let end = self.mods.crates.len() - 1;
+        self.mods.crates[end].cfgs.insert("low".to_string());
+        !self.mods.std.iter().any(|n| own.contains(n) && !known.contains(n))
+    }
+
     pub fn declare_crate(&mut self, k: usize, given: Option<Vec<Tok>>) {
         self.mods.crates[k].loaded = true;
         if !self.mods.crates[k].blocked.is_empty() {

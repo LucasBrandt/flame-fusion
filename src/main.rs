@@ -300,15 +300,16 @@ fn work() {
     let mut exports = Vec::new();
     let body = loop {
         ast::forget_files();
-        let mut std = prelude::parse_std(&expand(STD), low);
-        let mut user = parser::parse_crates(crates.clone(), &std, bridge);
+        let mut std = prelude::parse_std(expand(STD), low);
+        let mut user = parser::parse_crates(crates.clone(), &mut std, bridge);
         bridge = std::mem::take(&mut user.bridge);
         exports = std::mem::take(&mut user.exports);
         testing = user.testing();
-        if user.looks_low && !low {
+        if user.looks_low && !low && !user.low {
             low = true;
             continue;
         }
+        low = user.low;
         std.next_id = user.next_id;
         std.read_late(&if audit { HashSet::new() } else { std::mem::take(&mut user.words) });
         let mut placed = HashSet::new();

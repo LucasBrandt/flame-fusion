@@ -363,6 +363,11 @@ pub const LINES: usize = 1 << 20;
 
 static FILES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+// Numbers the file that is always first, unless it has its number already.
+pub fn first_file(path: &str) -> usize {
+    if FILES.lock().unwrap().is_empty() { add_file(path) } else { 0 }
+}
+
 // Numbers a source file. Returns what to add to its line numbers.
 pub fn add_file(path: &str) -> usize {
     let mut files = FILES.lock().unwrap();

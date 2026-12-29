@@ -5,7 +5,7 @@
 // program's source, and with the names that the compiler looks for on its own account.
 use std::collections::{HashMap, HashSet};
 
-use crate::ast::{add_file, LINES};
+use crate::ast::first_file;
 use crate::crates::Crate;
 use crate::lexer::{lex, Tok, T};
 use crate::macros::punct;
@@ -47,8 +47,8 @@ fn only_method(line: &str) -> Option<&str> {
     Some(&name[..end])
 }
 
-pub fn parse_std(src: &str, low: bool) -> Parser {
-    let first = add_file("std.rsi") + 1;
+pub fn parse_std(src: String, low: bool) -> Parser {
+    let first = first_file("std.rsi") + 1;
     let mut rest = String::new();
     let mut late = Vec::new();
     let mut of = 0;
@@ -77,6 +77,7 @@ pub fn parse_std(src: &str, low: bool) -> Parser {
     p.low = low;
     p.late = late;
     p.std_fns = std_fns;
+    p.source = src;
     // `#[cfg(low)]` marks what only exists for programs that look at memory.
     let cfgs = if low { vec!["low".to_string()] } else { Vec::new() };
     p.mods.crates.push(Crate { name: "std".to_string(), edition: 2021, cfgs: cfgs.into_iter().collect(), ..Crate::default() });
@@ -95,12 +96,12 @@ pub fn words(toks: &[Tok], out: &mut HashSet<String>) {
 }
 
 impl Parser {
-    // Reads the methods of these names, or all of them if there are none.
+    // Reads the methods of these names, or all of them if there are none. `split_at` may turn out to mean `split_at_mut`.
     pub fn read_late(&mut self, wanted: &HashSet<String>) {
         let mut lines: HashMap<usize, Vec<Tok>> = HashMap::new();
         let mut later = Vec::new();
         for l in std::mem::take(&mut self.late) {
-            if wanted.is_empty() || wanted.contains(&l.name) || ASKED.contains(&l.name.as_str()) {
+            if wanted.is_empty() || wanted.contains(l.name.trim_end_matches("_mut")) || wanted.contains(&l.name) || ASKED.contains(&l.name.as_str()) {
                 let mut toks = lex(&l.text, 0, l.line);
                 toks.pop();
                 lines.entry(l.of).or_insert_with(Vec::new).extend(toks);
