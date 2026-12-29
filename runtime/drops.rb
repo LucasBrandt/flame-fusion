@@ -196,7 +196,10 @@ module Rust
     end
 
     def entry(k)
-      e = Rust.or_drop(-> { toss(k) }) { @x.entry(k) }
+      e = Rust.or_drop(-> { toss(k) }) do
+        @x.key?(k) if @x.is_a?(::Hash) # which hashes it now, and not when something goes in
+        @x.entry(k)
+      end
       return e.own(@parts.fetch(0, true)) unless e.occupied?
       # A released Rc has no value left to look it up by.
       e.rekey
