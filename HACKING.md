@@ -357,7 +357,6 @@ Each with a program that shows it. Take one out when it is fixed.
 - In a program that looks at memory, `let p = o` with an `Option` of a Copy closure moves it if anything in the program has a
   destructor (`dev/shake modes low`: closures_in_options; reference_cells is another one).
 - A panic inside `a.chain(b).collect()` drops what was collected before what is left of `b`; std the other way round.
-- When an operand returns early (`f(vec![a, b].pop().unwrap(), g()?)`), temporaries of the operands before it are dropped before those operands, not after.
 - `--low` programs: `[vec![1], vec![2]].join(&[7, 8][..])` puts the separator in as one item. Silent.
 - `write!(w, "{:05.1}", 2.25)` with a `fmt::Write` of the program's own: std first writes an empty sign, we do not.
 - `Vec::splice` asks the new items for their `size_hint` after the first, std after filling the gap.
@@ -365,16 +364,20 @@ Each with a program that shows it. Take one out when it is fixed.
 - `sort_by(|a, _| ..)`, which looks at one side only: another order than std's.
 - `&"日本語"[1..=9]` panics with another message.
 - Comparing an `Rc<T>` with its clone calls `eq` even if `T: Eq`; std sees that they are the same.
-- `Location::caller()` in a constant is `<unknown>`, and an `impl` method that is `#[track_caller]` where its trait's is
-  not says the wrong place through a `dyn`.
+- `Location::caller()` in a constant is `<unknown>`. A `#[track_caller]` function as a `dyn Fn` sees its own line there and not
+  one of `core/src/ops/function.rs`.
 - `TypeId` and `Any` see no difference between function and object types that differ only in lifetimes.
-- `!` is `()` to `type_name`, and an alias that is called like a primitive type is ignored.
+- A closure that never returns, `|| panic!()`, returns `()` to `type_name` and not `!`. An alias that is called like a primitive
+  type is ignored.
 - If a derived clone panics halfway through the fields, the clones that were made are not dropped.
 - `flat_map` over arrays does not know its exact `size_hint`; `[(); usize::MAX]` has no `windows` or `chunks`.
 - A pointer to a list of another type of the same size, such as `*mut bool` into a `[u8]`, copies values and not bytes.
-- What `dev/ui.failing` has besides: backtraces, `-C panic=abort`, the options of the test runner.
-- `assert!(..)` with a condition of more than 78 characters: rustc breaks it over several lines, here it stays one.
 - Procedural macros: a doc comment in a `TokenStream` prints as `#[doc = r" x"]`, in rustc as `/// x`; and two streams put
   together (`a.extend(b)`) print with a space where they meet, in rustc without.
 - On macOS the system refuses `set_read_timeout` on a socket whose other end is gone (EINVAL); here a timeout is kept in Ruby, so
   it is Ok. And a program started with `>&-` on Linux still finds a broken pipe there, where Rust has put `/dev/null` (`Rust.deaf?`).
+- Backtraces list Ruby's frames. Which ones rustc has depends on what was inlined, and std promises nothing about them.
+- A crate's own `overflow-checks` holds for its own arithmetic, but not for what it calls of std (`iter.sum()`). In an optimized
+  build rustc inlines small functions into other crates, where the setting of those counts.
+- Two `&0u8` in a program are two places; rustc has one.
+- `&1 as &dyn Q` where `impl Q for <dyn Q as Mirror>::Assoc` is i32's, for `dev/ui`'s ambiguity-vtable-segfault dyn's.

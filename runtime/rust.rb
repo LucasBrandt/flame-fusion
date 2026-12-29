@@ -5427,6 +5427,7 @@ module Rust
       $stderr.print "\nthread '#{thread_name}' (#{::Thread.current.native_thread_id}) panicked at #{at}:\n#{text}\n"
       if full || ENV.fetch("RUST_BACKTRACE", "0") != "0"
         $stderr.puts "stack backtrace:", (e&.backtrace || caller).first(40).map.with_index { |l, i| format("%4d: %s", i, l) }
+        $stderr.puts "note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace." unless full || ENV["RUST_BACKTRACE"] == "full"
       elsif !@noted
         $stderr.puts "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
       end
