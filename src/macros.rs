@@ -71,8 +71,8 @@ fn repeat_tail(toks: &Vec<Tok>, i: usize) -> (Option<Tok>, String, usize) {
 }
 
 // Words that cannot start an expression, a type or a pattern.
-const RESERVED: [&str; 17] = [
-    "as", "else", "enum", "in", "let", "mod", "pub", "struct", "trait", "type", "use", "where", "static", "macro_rules", "fn", "impl", "extern",
+const RESERVED: [&str; 16] = [
+    "as", "else", "enum", "in", "let", "mod", "pub", "struct", "trait", "type", "use", "where", "static", "fn", "impl", "extern",
 ];
 
 fn may_start(kind: &str, t: &Tok) -> bool {

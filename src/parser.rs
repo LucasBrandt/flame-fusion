@@ -682,7 +682,7 @@ impl Parser {
         if name == "_" {
             // `const _: () = ...;`, as many as you like.
             self.next_id += 1;
-            return format!("_{}", self.next_id);
+            return format!("_n{}", self.next_id); // Ruby has `_1` to `_9` for itself
         }
         let canon = self.mods.define(self.cur, name, value);
         if self.in_dependency() {
@@ -794,8 +794,7 @@ impl Parser {
             "fn" | "struct" | "enum" | "impl" | "trait" | "use" | "mod" | "pub" | "static" | "type" => true,
             "const" => !self.is_at(1, "{"),
             "union" => self.toks[self.pos + 1].kind == T::Ident,
-            "macro_rules" => true,
-            "thread_local" => self.is_at(1, "!"),
+            "macro_rules" | "thread_local" => self.is_at(1, "!"),
             "unsafe" | "async" | "extern" => {
                 let next = self.toks[self.pos + 1].text.as_str();
                 ["fn", "impl", "trait", "unsafe", "extern", "crate"].contains(&next) || (self.is("extern") && next == "{") || self.toks[self.pos + 1].kind == T::Str
@@ -2890,10 +2889,8 @@ impl Parser {
             self.closures += 1;
             return self.mk(line, ExprKind::Closure(vec![ParamDef { pat, ty: None }], boxed(body), false));
         }
-        let upper = path.segs[path.segs.len() - 1].chars().next().unwrap().is_uppercase();
-        // `string { len: 3 }`: a lowercase name can be a struct too.
-        let fields = self.is("{") && ((self.kind_at(1) == T::Ident && (self.is_at(2, ":") || self.is_at(2, ","))) || self.is_at(1, "#") && self.is_at(2, "[") || (self.is_at(1, "}") && path.canon.len() == 1 && self.mods.is_type(&path.canon[0])) || !upper && self.mods.is_type(&self.canon(&written)[0]));
-        if self.is("{") && !self.no_struct && (upper || fields) {
+        // `string { len: 3 }`: a lowercase name can be a struct too, and nothing else has a `{` behind it.
+        if self.is("{") && !self.no_struct {
             path.canon = self.canon(&written); // a type here, whatever constant shares its name
             self.pos += 1;
             let mut fields = Vec::new();
