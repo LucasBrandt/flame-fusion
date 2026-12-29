@@ -580,6 +580,8 @@ impl Cx {
             "RangeFull" => return Ok(Layout { align: 1, ..Layout::default() }),
             "Duration" | "Instant" | "SystemTime" => vec![con("u64"), con("Nanos~")],
             "struct~" => args.clone(),
+            "Thread" => vec![con1("Rc", unit())],
+            "JoinHandle" => vec![con1("Rc", unit()), con1("Rc", unit()), con1("*ptr", unit())],
             "ThreadId" => vec![con1("NonZero", con("u64"))],
             "Layout" => vec![size.clone(), con("Align~")],
             // A file descriptor, which is never -1.
