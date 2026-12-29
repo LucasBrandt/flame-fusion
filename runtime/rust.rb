@@ -1152,6 +1152,7 @@ module Rust
     end
 
     def v = @cell.v
+    def again(x) = self.class.new(x, @table, @tag)
     def call(...) = v.call(...) # `trait Handler: Fn(i32)`
     def to_s = Rust.display(respond_to?(:fmt) ? self : v)
     def any? = false

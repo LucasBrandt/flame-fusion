@@ -29,6 +29,7 @@ Machinery (cells, drop glue, borrow counting, capacity) is emitted only when the
 | `src/program.rs` | Which generic instances exist, what they are called, how classes are assembled. |
 | `src/codegen.rs` | Expressions, statements, patterns, drops, closures (`Gen`). |
 | `src/tokens.rs` | `stringify!`: tokens back to text. |
+| `src/pretty.rs` | What `assert!` says has failed: rustc prints its syntax tree, not the tokens, and breaks long lines. |
 | `src/layout.rs` | Sizes, alignments, offsets and niches of types, by rustc's own rules. |
 | `src/memory.rs`, `runtime/memory.rb` | Pointers, places and bytes, for programs that look at memory. |
 | `src/typename.rs` | What `type_name` calls things. |

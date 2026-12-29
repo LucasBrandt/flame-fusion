@@ -177,14 +177,14 @@ module Rust
     def bytes(v)
       p = pointer(v)
       out = [p.addr].pack("Q<").bytes
-      out += [p.extra].pack("Q<").bytes if size == 16
+      out += [p.second].pack("Q<").bytes if size == 16
       out
     end
 
     def build(mem, at)
       word = mem.bytes(at, size).pack("C*").unpack("Q<*")
       p = Ptr.at(word[0], to)
-      p = Ptr.new(p.mem, p.at, p.type, word[1]) if size == 16
+      p = Ptr.new(p.mem, p.at, p.type, to.is_a?(DynType) ? Mem.at(word[1])&.first&.vtable : word[1]) if size == 16
       from(p)
     end
   end
@@ -449,7 +449,7 @@ module Rust
 
   class Mem
     attr_reader :size, :align, :slots, :owner
-    attr_accessor :home, :code, :rc, :kept
+    attr_accessor :home, :code, :rc, :kept, :vtable
     attr_accessor :laid_over # what is in here is somebody else's, see `alias_of`
 
     def initialize(size, align, owner = nil)
@@ -494,6 +494,12 @@ module Rust
 
     CODE = {}
     def self.of_code(f) = CODE[f] ||= new(1, 1, f).tap { |m| m.code = f }
+
+    # The table of methods that the second half of a `*const dyn Shape` points to: one for each type of objects.
+    VTABLES = {}
+    def self.of_vtable(shape, unsize)
+      VTABLES[[shape.object_id, unsize.type.object_id]] ||= new(32, 8, unsize).tap { |m| m.vtable = unsize.reusable }
+    end
 
     # Buffers of Vec, String and arrays: as many items as there happen to be.
     def self.buffer(list, item)
@@ -1015,7 +1021,7 @@ module Rust
       when Dyn
         inner = T::BEHIND[x.tag]
         p = inner ? of(inner.in_place? ? x.v : x.cell, inner) : of(x.cell, type)
-        new(p.mem, p.at, type, Unsize.new(inner || type, ->(_) { x }))
+        new(p.mem, p.at, type, Unsize.new(inner || type, ->(_) { x }, ->(y) { x.again(y) }))
       else
         # Better than writing to where nobody will look, see `blank`.
         raise Unsupported, "a reference to a `#{type.name}` that has not been written yet" if x.nil? && type.is_a?(OpaqueType) && type.in_place? && type.size != 0
@@ -1156,9 +1162,14 @@ module Rust
     def aligned(type) = addr % type.align == 0 ? Some[cast(type)] : None
 
     def unsize(type, from, &wrap) = Ptr.new(@mem, @at, type, Unsize.new(from, wrap))
-    Unsize = ::Struct.new(:type, :wrap) do
+    # `again`: how to make another object like that one, if `wrap` always gives the same.
+    Unsize = ::Struct.new(:type, :wrap, :again) do
       def call(x) = wrap.call(x)
+      def reusable = again ? Unsize.new(type, again) : self
     end
+
+    # The other half of a pointer to a slice or an object, as a number.
+    def second = @extra.is_a?(Unsize) ? Ptr.new(Mem.of_vtable(@type, @extra), 0, T::Unit).addr : @extra || 0
 
     def unit = wide? ? @type.item.size : @type.size
     def move(n) = Ptr.new(@mem, @at + n, @type, @extra)
@@ -1227,8 +1238,8 @@ module Rust
     def equal?(o) = self == o
     def hash = addr.hash
     def <=>(o)
-      return @at <=> o.at if @mem && @mem.equal?(o.mem) && !wide? && !o.wide?
-      [addr, wide? ? @extra : 0] <=> [o.addr, o.wide? ? o.extra : 0]
+      return @at <=> o.at if @mem && @mem.equal?(o.mem) && !@extra && !o.extra
+      [addr, second] <=> [o.addr, o.second]
     end
     %w[< <= > >=].each do |op|
       class_eval("def #{op}(o) = @mem && !@extra && @mem.equal?(o.mem) ? @at #{op} o.at : (self <=> o) #{op} 0", __FILE__, __LINE__)

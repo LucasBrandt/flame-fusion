@@ -138,6 +138,11 @@ impl Gen {
         };
         let cell = if self.kind(t) == Kind::Value { ", cell: true" } else { "" };
         let wide = if size == "16" { ", 16" } else { "" };
+        if let (", 16", Some(x)) = (wide, match t { Ty::Ref(x) | Ty::RefMut(x) => Some(&**x), Ty::Con(_, args) => args.first(), _ => None }) {
+            if is_dyn(&peel(x)) {
+                self.wants_placed.insert("dyn".to_string()); // the other half says which type is behind it
+            }
+        }
         match t {
             Ty::Ref(x) | Ty::RefMut(x) => {
                 let by_cell = self.kind(&peel(x)) == Kind::Value;
