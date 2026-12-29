@@ -201,7 +201,8 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
   lists what fails. A test gets 15 seconds (`VERNEUIL_TEST_LIMIT`), a crate two minutes. It is where most real
   bugs were found: reduce what fails to a program of ten lines, and that goes into `tests/`.
 - Scripts that start test programs share a limit on how many run at once, across all checkouts:
-  `Slots.hold { }` from `tests/slots.rb`, once per job and never nested.
+  `Slots.hold { }` from `tests/slots.rb`, once per job and never nested. A landing goes first: it takes all slots
+  but three as they come free, and keeps them until it is over.
 - Nothing they start runs forever: `Limit.run` and `Limit.both` in `tests/limit.rb` instead of `Open3`. What takes
   too long fails by name, with a backtrace of each of its threads. Mostly it is not a deadlock but a wrong value
   met while dropping: every `ensure` on the way out starts the next round, and nothing short of SIGKILL ends that.
@@ -227,7 +228,8 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
 - `dev/land` rebases your branch on main, then works in a copy of it (`target/clean`), so you can go on
   editing. It regenerates `bin/verneuil`, runs everything on both Rubies, checks the compiler still
   reproduces itself, and fast-forwards main. It refuses if any documentation example that used to
-  pass no longer does.
+  pass no longer does. All checks run side by side, and it says how long each took. What fails is shown at once, and
+  the next landing starts then; the rest of the checks still run, so that you see everything there is to fix.
 
 New behaviour gets a program in `tests/`. Write it, and let `dev/expect name` ask the real rustc what
 it prints (`tests/name.out`, and `tests/name.err` for stderr); never write those by hand. `// exit: N`

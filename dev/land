@@ -3,8 +3,13 @@
 # then fast-forwards main. One landing at a time; others wait. Run it from a worktree, all committed.
 # All of it happens to a copy of the last commit, target/clean, so the worktree can be edited meanwhile.
 # bin/verneuil and the lists of what fails, dev/*.failing, are generated: never commit them by hand, this does it.
+#
+# What it runs goes before what others run on this machine (tests/slots.rb). A check that fails is reported at once;
+# the next landing then need not wait, and the rest of the checks still run, to say all that is wrong. All they said
+# is in target/clean/target/*.log.
 require "fileutils"
 require_relative "../tests/limit"
+require_relative "../tests/slots"
 
 ROOT = File.expand_path("..", __dir__)
 Dir.chdir(ROOT)
@@ -33,6 +38,7 @@ system("git", "checkout", "-q", "--", *GENERATED)
 stop "commit your work first:\n#{`git status --short`}" unless `git status --porcelain`.empty?
 
 lock = File.open(File.join(MAIN, ".git/land.lock"), File::RDWR | File::CREAT)
+$stdout.sync = true
 puts "waiting for another landing to finish" unless lock.flock(File::LOCK_EX | File::LOCK_NB)
 lock.flock(File::LOCK_EX)
 committed = `git rev-parse HEAD`.strip # with what was committed during the wait
@@ -52,38 +58,73 @@ unless ok
 end
 stop "nothing to land" if must("rebase", "git", "rev-parse", "HEAD", chdir: CLEAN) == `git rev-parse main`
 
-must("native build", "cargo", "build", chdir: CLEAN)
+# Optimized, because it compiles thousands of programs; overflows and assertions are still checked.
+NATIVE = { "CARGO_PROFILE_DEV_OPT_LEVEL" => "1", "CARGO_PROFILE_DEV_DEBUG" => "0" }
+must("native build", "cargo", "build", env: NATIVE, chdir: CLEAN)
 must("self-compile", "target/debug/verneuil", "src/main.rs", "-o", "target/stage1.rb", chdir: CLEAN)
 File.write(File.join(CLEAN, "bin/verneuil"), "#!/usr/bin/env ruby\n" + File.read(File.join(CLEAN, "target/stage1.rb")))
 
-checks = {
-  "tests/run" => Thread.new { sh("tests/run", chdir: CLEAN) },
-  "tests/run on Ruby 3.4" => Thread.new { sh("asdf", "exec", "ruby", "tests/run", env: { "ASDF_RUBY_VERSION" => "3.4.6" }, chdir: CLEAN) },
-  # Leaving out most of the runtime must not make a difference.
-  "tests/run with the full runtime" => Thread.new { sh("tests/run", env: { "VERNEUIL_FULL_RUNTIME" => "1" }, chdir: CLEAN) },
-  "dev/reach" => Thread.new { [sh("dev/reach", chdir: CLEAN), sh("dev/reach", *Dir.glob("tests/*.rs", base: CLEAN), chdir: CLEAN)].then { |a, b| [a[0] + b[0], a[1] && b[1]] } },
-  "dev/docs" => Thread.new { sh("dev/docs", "-u", chdir: CLEAN) }
-}.map { |name, t| [name, *t.value] }
-# Real programs with crates from crates.io, as far as the crates are on this machine.
-home = { "VERNEUIL_HOME" => ENV["VERNEUIL_HOME"] || File.join(ROOT, "target/programs/cache") }
-checks << ["dev/programs", *sh("dev/programs/check", "--cached", "--known", env: home, chdir: CLEAN)]
-# They would only be in each other's way, and their own time limits then hit the innocent.
-said = [%w[dev/ui -u -l], %w[dev/std -u]].map do |name, *how|
-  out, status = Open3.capture2e(name, *how, chdir: CLEAN)
+programs = {
+  # Real programs with crates from crates.io, as far as the crates are on this machine.
+  "VERNEUIL_HOME" => ENV["VERNEUIL_HOME"] || File.join(ROOT, "target/programs/cache"), "VERNEUIL" => File.join(CLEAN, "target/debug/verneuil")
+}
+# These exit with 3 if the tests are not on this machine.
+def rustcs_own(name, *how)
+  out, status = Limit.both(name, *how, chdir: CLEAN, seconds: 3600)
   skipped = status.exitstatus == 3
-  checks << [name, out, status.success? || skipped]
-  skipped ? "!!! #{name} did NOT run, so nobody knows what this does to rustc's own tests: #{out}" : "#{name}: #{out.lines.last}"
+  [skipped ? "!!! #{name} did NOT run, so nobody knows what this does to rustc's own tests: #{out}" : out, status.success? || skipped]
 end
-# On its own, once the others are done.
-checks << ["dev/budget", *sh("dev/budget", chdir: CLEAN)]
-bad = checks.reject { |_, _, good| good }
-stop bad.map { |name, o, _| "#{name} failed:\n#{o.lines.grep_v(/^ok/).first(40).join}" }.join("\n") unless bad.empty?
+
+CHECKS = {
+  "tests/run" => -> { sh("tests/run", chdir: CLEAN) },
+  "tests/run on Ruby 3.4" => -> { sh("asdf", "exec", "ruby", "tests/run", env: { "ASDF_RUBY_VERSION" => "3.4.6" }, chdir: CLEAN) },
+  # Leaving out most of the runtime must not make a difference.
+  "tests/run with the full runtime" => -> { sh("tests/run", env: { "VERNEUIL_FULL_RUNTIME" => "1" }, chdir: CLEAN) },
+  "dev/reach" => -> { sh("dev/reach", chdir: CLEAN) },
+  "dev/reach on programs" => -> { sh("dev/reach", *Dir.glob("tests/*.rs", base: CLEAN), chdir: CLEAN) },
+  "dev/docs" => -> { sh("dev/docs", "-u", chdir: CLEAN) },
+  "dev/programs" => -> { sh("dev/programs/check", "--cached", "--known", env: programs, chdir: CLEAN) },
+  "dev/ui" => -> { rustcs_own("dev/ui", "-u", "-l") },
+  "dev/std" => -> { rustcs_own("dev/std", "-u") }
+}.freeze
+
+results = {}
+Slots.landing do |over|
+  finished = Queue.new
+  run = lambda do |name, check|
+    Thread.new do
+      start = Slots.clock
+      out, good = check.call
+      File.write(File.join(CLEAN, "target/#{name.tr("/ ", "--")}.log"), out)
+      finished << [name, out, good, Slots.clock - start]
+    end
+  end
+  CHECKS.each { |name, check| run.(name, check) }
+  (CHECKS.size + 1).times do
+    name, out, good, seconds = finished.pop
+    results[name] = [good, out.lines.last]
+    puts format("%-32s %4d s%s", name, seconds, good ? "" : "  FAILED")
+    unless good
+      puts out.lines.grep_v(/^ok/).first(40).join
+      if lock
+        # Nobody needs to wait for this one any more.
+        over.call
+        lock.close
+        lock = nil
+      end
+    end
+    # On its own, once the others are done.
+    run.("dev/budget", -> { sh("dev/budget", chdir: CLEAN) }) if results.size == CHECKS.size
+  end
+end
+bad = results.reject { |_, (good, _)| good }.keys
+stop "NOT landed: #{bad.join(", ")} failed, see above" unless bad.empty?
 
 must("commit", "git", "add", *GENERATED, chdir: CLEAN)
 must("commit", "git", "commit", "-q", "--amend", "--no-edit", "--allow-empty", chdir: CLEAN)
 landed = must("commit", "git", "rev-parse", "HEAD", chdir: CLEAN).strip
 must("updating main", "git", "-C", MAIN, "merge", "--ff-only", "-q", landed)
-puts "landed #{`git log --oneline -1 #{landed}`}#{checks.find { |name, _| name == "dev/docs" }[1].lines.last}#{said.join}"
+puts "landed #{`git log --oneline -1 #{landed}`}#{%w[dev/docs dev/ui dev/std].map { |name| "#{name}: #{results[name][1]}" }.join}"
 # The branch follows, and keeps what was edited meanwhile; what was committed meanwhile is for you to rebase.
 moved = `git rev-parse HEAD`.strip != committed || !sh("git", "reset", "-q", "--keep", landed)[1]
 puts "This branch has changed since: `git rebase main` before you go on." if moved
