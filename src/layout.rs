@@ -675,6 +675,28 @@ fn register(name: &str) -> Option<usize> {
 }
 
 impl Cx {
+    // The discriminants of an enum of the program's.
+    pub fn discriminants(&self, name: &str) -> Vec<i128> {
+        let mut next: i128 = 0;
+        let mut out = Vec::new();
+        for v in self.enums.get(name).map(|e| e.variants.as_slice()).unwrap_or(&[]) {
+            if let Some(d) = &v.discr {
+                next = self.eval(d);
+            }
+            out.push(next);
+            next += 1;
+        }
+        out
+    }
+
+    // None if some are worked out by more than `constant_in` can do.
+    pub fn known_discriminants(&mut self, name: &str) -> Option<Vec<i128>> {
+        let (reading, gave_up) = (std::mem::replace(&mut self.reading, true), self.gave_up.replace(false));
+        let all = self.discriminants(name);
+        self.reading = reading;
+        if self.gave_up.replace(gave_up) { None } else { Some(all) }
+    }
+
     // `mem::needs_drop`: what rustc would say, not whether Ruby has anything to do.
     pub fn has_drop_glue(&self, t: &Ty, depth: usize) -> bool {
         let (n, args) = match t {

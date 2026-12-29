@@ -346,6 +346,13 @@ fn is_comparison(e: &Expr) -> bool {
     }
 }
 
+// Does this leave the expression around it, other than by a panic?
+fn jumps(e: &Expr) -> bool {
+    let mut any = false;
+    walk(e, &mut |x| any = any || matches!(&x.kind, ExprKind::Return(_) | ExprKind::Break(_, _) | ExprKind::Continue(_) | ExprKind::Try(_) | ExprKind::Await(_)));
+    any
+}
+
 fn has_let(e: &Expr) -> bool {
     match &e.kind {
         ExprKind::Let(_, _) => true,
@@ -359,6 +366,42 @@ pub fn payload(t: &Ty) -> Vec<Ty> {
         Ty::Con(_, args) => args,
         _ => Vec::new(),
     }
+}
+
+// Is there a type with more of its own kind inside, as in a tree?
+fn holds_itself(p: &Program) -> bool {
+    fn words(t: &Ty, out: &mut HashSet<String>) {
+        match t {
+            Ty::Con(n, args) => {
+                out.insert(n.clone());
+                args.iter().for_each(|a| words(a, out));
+            }
+            Ty::Tag(_, x) => words(x, out),
+            _ => {} // nothing derived goes through a reference more often than the program made one
+        }
+    }
+    let mut holds: HashMap<String, HashSet<String>> = HashMap::new();
+    for s in &p.structs {
+        s.fields.iter().for_each(|f| words(&f.ty, holds.entry(s.name.clone()).or_default()));
+    }
+    for e in &p.enums {
+        e.variants.iter().for_each(|v| v.fields.iter().for_each(|f| words(&f.ty, holds.entry(e.name.clone()).or_default())));
+    }
+    holds.keys().any(|start| {
+        let mut todo = vec![start];
+        let mut seen: HashSet<&String> = HashSet::new();
+        while let Some(n) = todo.pop() {
+            for m in holds.get(n).into_iter().flatten() {
+                if m == start {
+                    return true;
+                }
+                if holds.contains_key(m) && seen.insert(m) {
+                    todo.push(m);
+                }
+            }
+        }
+        false
+    })
 }
 
 const BORROWS: [&str; 6] = ["borrow", "borrow_mut", "try_borrow", "try_borrow_mut", "with_borrow", "with_borrow_mut"];
@@ -396,10 +439,21 @@ fn may_quit(e: &Expr, risky: &HashSet<String>) -> bool {
 fn quits_here(x: &Expr, risky: &HashSet<String>) -> bool {
     match &x.kind {
         ExprKind::Int(_, _) | ExprKind::Float(_) | ExprKind::Str(_) | ExprKind::Char(_) | ExprKind::Bool(_) | ExprKind::Path(_) => false,
-        ExprKind::Ref(_, _) | ExprKind::Field(_, _) | ExprKind::Cast(_, _) | ExprKind::Tuple(_) | ExprKind::Array(_, _) | ExprKind::Struct(_, _, _) => false,
+        ExprKind::Field(_, _) => risky.contains("deref") || risky.contains("deref_mut"),
+        ExprKind::Ref(_, _) | ExprKind::Cast(_, _) | ExprKind::Tuple(_) | ExprKind::Array(_, _) | ExprKind::Struct(_, _, _) => false,
         ExprKind::Closure(_, _, _) | ExprKind::Block(_) | ExprKind::If(_, _, _) | ExprKind::Match(_, _) | ExprKind::Let(_, _) | ExprKind::Range(_, _, _) => false,
-        ExprKind::Unary(op, a) => op == "-" && !matches!(&a.kind, ExprKind::Int(_, _) | ExprKind::Float(_)),
-        ExprKind::Binary(op, _, _) => ["+", "-", "*", "/", "%", "<<", ">>"].contains(&op.as_str()),
+        ExprKind::Unary(op, a) => match op.as_str() {
+            "-" => !matches!(&a.kind, ExprKind::Int(_, _) | ExprKind::Float(_)),
+            "*" => risky.contains("deref") || risky.contains("deref_mut"),
+            _ => risky.contains("not"),
+        },
+        ExprKind::Binary(op, _, _) => match op.as_str() {
+            "+" | "-" | "*" | "/" | "%" | "<<" | ">>" => true,
+            "==" | "!=" => risky.contains("eq") || risky.contains("ne"),
+            "<" | "<=" | ">" | ">=" => ["partial_cmp", "cmp", "lt", "le", "gt", "ge"].iter().any(|m| risky.contains(*m)),
+            "&" | "|" | "^" => ["bitand", "bitor", "bitxor"].iter().any(|m| risky.contains(*m)),
+            _ => false,
+        },
         ExprKind::Assign(op, _, _) => op != "=",
         ExprKind::Call(f, _) => match &f.kind {
             ExprKind::Path(p) => {
@@ -651,7 +705,7 @@ impl Gen {
         self.fails = words.contains("FmtError");
         self.streams = self.sinks || self.fails;
         let channel = words.contains("channel") || words.contains("sync_channel");
-        self.counts = ["unwrap_or_clone", "increment_strong_count", "decrement_strong_count", "from_raw", "downgrade", "strong_count", "try_unwrap", "make_mut", "get_mut", "into_inner"].iter().any(|w| words.contains(*w));
+        self.counts = ["unwrap_or_clone", "increment_strong_count", "decrement_strong_count", "from_raw", "downgrade", "new_cyclic", "strong_count", "try_unwrap", "make_mut", "get_mut", "into_inner"].iter().any(|w| words.contains(*w));
         self.asks_error = ["downcast_ref", "downcast_mut", "downcast", "is"].iter().any(|w| words.contains(*w));
         self.asks_size = words.contains("size_hint") || words.contains("capacity");
         self.asks_capacity = hints || GROWN.iter().any(|w| words.contains(*w)) || self.cx.sigs.iter().any(|s| GROWS.iter().any(|w| s.rb.contains(*w)) && words.contains(&s.name));
@@ -705,6 +759,8 @@ impl Gen {
                 break;
             }
         }
+        // So may what is derived for a type that holds more of itself, and dropping it.
+        self.recursive = self.recursive || holds_itself(p);
         // A pretend function that stands for each type's generated `drop_fields`.
         let f = FnDef {
             name: "drop_fields".to_string(),
@@ -1193,7 +1249,7 @@ impl Gen {
         match t {
             Ty::Con(n, args) => match n.as_str() {
                 "Option" => self.cx.is_copy(&args[0]),
-                "Result" => args.iter().all(|a| self.cx.is_copy(a)),
+                "Result" | "Poll" | "Bound" | "ControlFlow" => args.iter().all(|a| self.cx.is_copy(a)),
                 _ => self.cx.enums.get(n).map(|e| e.variants.iter().any(|v| !v.fields.is_empty())).unwrap_or(false) && self.cx.is_copy(t),
             },
             _ => false,
@@ -3516,6 +3572,7 @@ impl Gen {
                 let (x, me) = (free_name("x", &rhs), free_name("me", &rhs));
                 return format!("Rust.on({}) {{ |{}, {}| {}.{}({}, {}) }}", cell, x, me, x, name, me, rhs);
             }
+            self.mark_written(a);
             let s = self.rv(a);
             return format!("{}.{}({})", atom(&s), name, rhs);
         }
@@ -3528,8 +3585,12 @@ impl Gen {
         }
         let mut rhs = if op == "+=" { self.added(a, b) } else { self.rv(b) };
         let mut first = String::new();
-        // An operator of numbers works out its right side first, any other its left.
-        if (!self.simple_place(a) || self.disturbs(b)) && !self.repeatable(b) && con_name(&self.ty(a)) != "String" {
+        // An operator of numbers works out its right side first, any other its left. A number that is a
+        // `T` around here, or added by reference, is any other.
+        let number = |t: &Ty| matches!(self.cx.full(t), Ty::Con(n, _) if is_int(&n) || is_float(&n) || n == "bool") && self.cx.tag_of(t).is_none();
+        let numbers = number(&self.cx.types[a.id]) && number(&self.cx.types[b.id]);
+        let early = !self.simple_place(a) || self.disturbs(b) || self.is_global(a) && self.acts(b);
+        if early && !self.repeatable(b) && (numbers || jumps(b)) && con_name(&self.ty(a)) != "String" {
             let tmp = self.temp();
             first = format!("{} = {}\n", tmp, rhs);
             rhs = tmp;
@@ -3586,8 +3647,71 @@ impl Gen {
         let mut any = false;
         walk(e, &mut |x| {
             any = any || match &x.kind {
-                ExprKind::Assign(_, _, _) | ExprKind::Ref(true, _) => true,
-                ExprKind::Method(_, _, _, _) => self.cx.res.get(&x.id).map(|r| self.cx.sigs[r.callee.sig].self_kind == SelfKind::Mut).unwrap_or(false),
+                ExprKind::Assign(_, _, _) | ExprKind::Ref(true, _) | ExprKind::Await(_) => true,
+                ExprKind::Method(recv, _, _, args) => {
+                    self.cx.res.get(&x.id).map(|r| self.cx.sigs[r.callee.sig].self_kind == SelfKind::Mut).unwrap_or(false) || self.may_change(recv) || args.iter().any(|a| self.may_change(a))
+                }
+                ExprKind::Call(f, args) => self.may_change(f) || args.iter().any(|a| self.may_change(a)),
+                _ => false,
+            };
+        });
+        any
+    }
+
+    // Whoever gets this can change something with it: a `&mut` or raw pointer, whatever holds one, and
+    // closures, other than those written out right there.
+    fn may_change(&self, e: &Expr) -> bool {
+        let t = self.own_ty(e);
+        if let Ty::Fn(_, _) = strip(&t) {
+            return match &e.kind {
+                ExprKind::Closure(_, _, _) => false,
+                ExprKind::Path(p) => p.segs.len() == 1 && self.scopes.iter().any(|s| s.names.iter().any(|n| n.rust == p.segs[0])),
+                _ => true,
+            };
+        }
+        self.leads_to_change(&t, &mut Vec::new())
+    }
+
+    fn leads_to_change(&self, t: &Ty, seen: &mut Vec<String>) -> bool {
+        match t {
+            Ty::RefMut(_) => true,
+            Ty::Ref(x) => self.leads_to_change(x, seen),
+            Ty::Con(n, _) if n == "*ptr" || n == "NonNull" => true,
+            Ty::Con(n, args) => {
+                if args.iter().any(|a| self.leads_to_change(a, seen)) {
+                    return true;
+                }
+                if !self.cx.is_user(n) || seen.contains(n) {
+                    return false;
+                }
+                seen.push(n.clone());
+                self.cx.field_types(t).iter().any(|f| self.leads_to_change(f, seen))
+            }
+            _ => false,
+        }
+    }
+
+    // Is this in a `static`, or behind a raw pointer, where any function might get at it?
+    fn is_global(&self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Path(p) => self.name_of(&p.segs[0]).is_none() && self.is_static(p),
+            ExprKind::Unary(_, b) if is_con(&self.own_ty(b), "*ptr") => true,
+            ExprKind::Field(b, _) | ExprKind::Unary(_, b) | ExprKind::Index(b, _) => self.is_global(b),
+            _ => false,
+        }
+    }
+
+    // Might evaluating this do something that can be seen from elsewhere?
+    fn acts(&mut self, e: &Expr) -> bool {
+        let mut any = self.disturbs(e) || jumps(e);
+        walk(e, &mut |x| {
+            any = any || match &x.kind {
+                ExprKind::Method(_, _, _, _) => self.cx.res.get(&x.id).is_none_or(|r| self.cx.sigs[r.callee.sig].user),
+                ExprKind::Call(f, _) => match self.cx.calls.get(&f.id) {
+                    Some(c) => self.cx.sigs[c.sig].user,
+                    None => !matches!(&f.kind, ExprKind::Path(p) if self.cx.ctor(&p.canon).is_some()),
+                },
+                ExprKind::Macro(name, _) => name != "vec" && name != "format",
                 _ => false,
             };
         });
@@ -3719,12 +3843,14 @@ impl Gen {
             "f32" => format!("Rust.float_to_int({}.to_f, :{})", atom(&s), to),
             "bool" => format!("({} ? 1 : 0)", atom(&s)),
             "char" => if int_bits(&to) < 32 { format!("{}.ord.as_{}", atom(&s), to) } else { format!("{}.ord", atom(&s)) },
-            "*ptr" => format!("{}.addr{}", atom(&s), cut),
-            "fn" if self.cx.low => format!("Rust::Ptr.code({}, Rust::T::Unit).addr{}", s, cut),
-            "fn" => format!("{}.object_id{}", atom(&s), cut),
-            _ => {
-                let fits = self.cx.discriminants(&from).iter().all(|d| crate::consteval::wrap(*d, &to) == *d);
-                format!("{}.discr{}", atom(&s), if fits { "" } else { &cut })
+            "*ptr" => format!("{}.addr", atom(&s)),
+            "fn" if self.cx.low => format!("Rust::Ptr.code({}, Rust::T::Unit).addr", s),
+            "fn" => format!("{}.object_id", atom(&s)),
+            name => {
+                let all = self.cx.known_discriminants(name).unwrap_or(vec![i128::MAX]);
+                let bits = int_bits(&to);
+                let fits = all.iter().all(|d| if is_signed(&to) { bits > 127 || (-(1i128 << (bits - 1))..1i128 << (bits - 1)).contains(d) } else { *d >= 0 && (bits > 126 || *d < 1i128 << bits) });
+                if fits { format!("{}.discr", atom(&s)) } else { format!("{}.discr.as_{}", atom(&s), to) }
             }
         }
     }
@@ -4481,7 +4607,7 @@ impl Gen {
                     return self.expr(b); // like `let _ = x`, this moves nothing
                 }
                 let v = self.val(b);
-                if self.simple_place(a) && !self.disturbs(b) || self.repeatable(b) && !self.disturbs(a) {
+                if self.simple_place(a) && !self.disturbs(b) && !(self.is_global(a) && self.acts(b)) || self.repeatable(b) && !self.disturbs(a) {
                     return self.assign(a, &v);
                 }
                 // Rust works out the new value before it looks at where to put it.
@@ -4967,6 +5093,20 @@ impl Gen {
                 if name == "iter" && (["Vec", "Array", "VecDeque", "LinkedList", "HashSet"].contains(&from.as_str()) || (pairs && from == "HashMap")) {
                     return s[..s.len() - 5].to_string();
                 }
+            }
+        }
+        if is_range(&own) && payload(&own).first().is_some_and(|x| is_con(x, "char")) {
+            // Ruby goes from one Symbol to the next as Rust does only among the ASCII ones.
+            let ascii = |x: &Option<Box<Expr>>| matches!(x, Some(x) if matches!(&x.kind, ExprKind::Char(c) if c.is_ascii()));
+            let mut inner = it;
+            while let ExprKind::Block(b) = &inner.kind {
+                match (&b.tail, b.stmts.is_empty()) {
+                    (Some(x), true) => inner = x,
+                    _ => break,
+                }
+            }
+            if !matches!(&inner.kind, ExprKind::Range(a, b, _) if ascii(a) && ascii(b)) {
+                return format!("{}.iter", atom(&s));
             }
         }
         if n == "RangeFrom" {
@@ -6906,6 +7046,9 @@ impl Gen {
             }
             let vals = self.vals(args);
             return self.call_sig(&res.callee, &r, &vals, &out);
+        }
+        if has_mut(&out) {
+            self.poke(&recv_ty);
         }
         let mut wants_ref = false;
         if let Some(t) = self.cx.mut_inner.get(&e.id) {
