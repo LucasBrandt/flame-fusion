@@ -1280,6 +1280,9 @@ impl Gen {
                         let k = kinds.iter().position(|t| *t == texts[*i]).unwrap();
                         if self.instances[*i].name != names[k] {
                             self.instances[*i].name = names[k].clone();
+                            // Or `decode<Vec<u8>>` and `decode_vec<u8>` would make way for each other for ever.
+                            let own = &self.instances[*i];
+                            owners.entry(format!("{}|{}|{}", own.home, own.name, own.is_static)).or_insert_with(Vec::new).push(key.clone());
                             changed = true;
                         }
                     }

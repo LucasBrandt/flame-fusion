@@ -218,6 +218,7 @@ pub struct Cx {
     pub behind_mut: HashSet<usize>, // patterns that look through a `&mut`
     pub env: HashMap<String, Ty>,
     pub in_scope: HashSet<String>, // std's traits that the program imports
+    pub vouched: RefCell<HashSet<String>>, // those that `R: io::Read` promises for the receiver at hand, imported or not
     pub in_lib: bool,              // the function being checked is std's own
     pub names: Rc<Modules>,
     scope_of: Within,               // of the function being checked
@@ -2790,6 +2791,9 @@ impl Cx {
 
     // `bytes.split(..)` only means BufRead::split where BufRead is imported.
     fn can_call(&self, trait_name: &str) -> bool {
+        if self.vouched.borrow().contains(trait_name) {
+            return true;
+        }
         if self.strict.get() && self.traits.contains_key(trait_name) {
             if self.trait_of == trait_name {
                 return true;
@@ -3607,6 +3611,20 @@ impl Cx {
     // As rustc does it, a trait that is not in scope has no methods. Should that lead nowhere (what
     // macros write has scopes of its own), then any will do.
     fn find_method(&mut self, ty: &Ty, name: &str, line: usize) -> Res {
+        let mut promised = HashSet::new();
+        for b in self.tag_of(ty).map(|tag| self.promises(&strip_tag(&tag))).unwrap_or_default() {
+            if let Ty::Con(n, args) = &b {
+                promised.extend(self.supers_of(n, args).into_iter().map(|(n, _)| n));
+                promised.insert(n.clone());
+            }
+        }
+        self.vouched.replace(promised);
+        let found = self.search_everywhere(ty, name, line);
+        self.vouched.borrow_mut().clear();
+        found
+    }
+
+    fn search_everywhere(&mut self, ty: &Ty, name: &str, line: usize) -> Res {
         if let Some(found) = self.search_method(ty, name, line) {
             return found;
         }
