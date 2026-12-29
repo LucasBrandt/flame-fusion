@@ -1,0 +1,717 @@
+// Constants that types are made of: lengths, const arguments, discriminants. They are needed before
+// there are types to check anything with, so this runs the tree as it is, `const fn`s included.
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use crate::ast::*;
+use crate::codegen::float_limit;
+use crate::infer::*;
+use crate::names::{int_bits, is_signed};
+
+const CLEVER: &str = "this constant is too clever to use in a type";
+const FUEL: usize = 4_000_000;
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum Val {
+    Int(i128, String), // and its type, or "" while nobody has said; bools and chars, too
+    Str(String),
+    List(Vec<Val>), // arrays and tuples
+    Data(String, String, Vec<(String, Val)>), // the type, the variant if it is an enum, the fields
+}
+
+// Why there is no value.
+pub enum Stop {
+    Unknown, // it depends on a parameter
+    Clever(usize),
+    Missing(usize, String),
+    Return(Val),
+    Break(String, Val),
+    Continue(String),
+}
+
+type Out = Result<Val, Stop>;
+
+// What the names around an expression stand for.
+struct Room<'a> {
+    env: &'a HashMap<String, Ty>, // type and const parameters
+    vars: Vec<(String, Val)>,
+    fuel: usize,
+}
+
+pub fn unit_val() -> Val {
+    Val::List(Vec::new())
+}
+
+fn int(n: i128) -> Val {
+    Val::Int(n, String::new())
+}
+
+fn flag(b: bool) -> Val {
+    Val::Int(b as i128, "bool".to_string())
+}
+
+fn wrap(n: i128, ty: &str) -> i128 {
+    if !is_int(ty) || int_bits(ty) == 128 {
+        return n;
+    }
+    let bits = int_bits(ty);
+    let low = n & ((1i128 << bits) - 1);
+    if is_signed(ty) && low >> (bits - 1) == 1 { low - (1i128 << bits) } else { low }
+}
+
+fn fits(n: Option<i128>, ty: &str, line: usize) -> Out {
+    match n {
+        Some(n) if wrap(n, ty) == n => Ok(Val::Int(n, ty.to_string())),
+        _ => Err(Stop::Clever(line)),
+    }
+}
+
+// Literals take the type of what they are put into.
+fn typed(v: Val, t: &Ty) -> Val {
+    match (v, t) {
+        (Val::Int(n, had), Ty::Con(name, _)) if had.is_empty() && (is_int(name) || name == "bool" || name == "char") => Val::Int(n, name.clone()),
+        (Val::List(items), Ty::Con(name, args)) if name == "tuple" && args.len() == items.len() => Val::List(items.into_iter().zip(args).map(|(v, t)| typed(v, t)).collect()),
+        (Val::List(items), Ty::Con(name, args)) if name == "Array" || name == "Vec" => Val::List(items.into_iter().map(|v| typed(v, &args[0])).collect()),
+        (v, Ty::Ref(t) | Ty::RefMut(t)) => typed(v, t),
+        (v, _) => v,
+    }
+}
+
+impl Cx {
+    pub fn eval(&self, e: &Expr) -> i128 {
+        self.constant_in(e, &self.env).unwrap_or_else(|| self.clever(e.line).unwrap_or(0))
+    }
+
+    // None if it depends on something not known yet.
+    pub fn constant_in(&self, e: &Expr, env: &HashMap<String, Ty>) -> Option<i128> {
+        let mut room = Room { env, vars: Vec::new(), fuel: FUEL };
+        match self.value(e, &mut room) {
+            Ok(Val::Int(n, _)) => Some(n),
+            Ok(_) => self.clever(e.line),
+            Err(Stop::Unknown) => None,
+            Err(Stop::Missing(line, name)) if !self.reading => die(line, &format!("`{}` is not a constant", name)),
+            Err(Stop::Clever(line)) => self.clever(line),
+            Err(_) => self.clever(e.line),
+        }
+    }
+
+    // While signatures are read, a constant that cannot be worked out is kept for whoever needs it.
+    fn clever(&self, line: usize) -> Option<i128> {
+        if !self.reading {
+            die(line, CLEVER);
+        }
+        self.gave_up.set(true);
+        None
+    }
+
+    fn number(&self, e: &Expr, room: &mut Room) -> Result<(i128, String), Stop> {
+        match self.value(e, room)? {
+            Val::Int(n, t) => Ok((n, t)),
+            Val::Data(t, variant, _) => self.discr_of(&t, &variant, e.line).map(|n| (n, String::new())),
+            _ => Err(Stop::Clever(e.line)),
+        }
+    }
+
+    fn discr_of(&self, ty: &str, variant: &str, line: usize) -> Result<i128, Stop> {
+        let def = self.enums.get(ty).ok_or(Stop::Clever(line))?;
+        let none = HashMap::new();
+        let mut next = 0;
+        for v in &def.variants {
+            if let Some(d) = &v.discr {
+                next = self.number(d, &mut Room { env: &none, vars: Vec::new(), fuel: FUEL })?.0;
+            }
+            if v.name == variant {
+                return Ok(next);
+            }
+            next += 1;
+        }
+        Err(Stop::Clever(line))
+    }
+
+    fn values(&self, list: &[Expr], room: &mut Room) -> Result<Vec<Val>, Stop> {
+        let mut out = Vec::new();
+        for e in list {
+            out.push(self.value(e, room)?);
+        }
+        Ok(out)
+    }
+
+    fn value(&self, e: &Expr, room: &mut Room) -> Out {
+        if room.fuel == 0 {
+            die(e.line, "this constant takes too long to work out");
+        }
+        room.fuel -= 1;
+        let clever = || Err(Stop::Clever(e.line));
+        match &e.kind {
+            ExprKind::Int(s, suffix) => {
+                let digits = s.replace("_", "");
+                for (lead, radix) in [("0x", 16), ("0b", 2), ("0o", 8)] {
+                    if digits.starts_with(lead) {
+                        return i128::from_str_radix(&digits[2..], radix).map(|n| Val::Int(n, suffix.clone())).map_err(|_| Stop::Unknown);
+                    }
+                }
+                digits.parse().map(|n| Val::Int(n, suffix.clone())).map_err(|_| Stop::Unknown)
+            }
+            ExprKind::Bool(b) => Ok(flag(*b)),
+            ExprKind::Char(c) => Ok(Val::Int(*c as i128, "char".to_string())),
+            ExprKind::Str(s) => Ok(Val::Str(s.clone())),
+            ExprKind::Binary(op, a, b) if op == "&&" || op == "||" => {
+                let x = self.number(a, room)?.0;
+                if (x != 0) == (op == "||") { Ok(flag(op == "||")) } else { Ok(flag(self.number(b, room)?.0 != 0)) }
+            }
+            ExprKind::Binary(op, a, b) if op == "==" || op == "!=" => {
+                let (x, y) = (self.value(a, room)?, self.value(b, room)?);
+                let same = match (&x, &y) {
+                    (Val::Int(a, _), Val::Int(b, _)) => a == b,
+                    (Val::Str(a), Val::Str(b)) => a == b,
+                    _ => return clever(),
+                };
+                Ok(flag(same == (op == "==")))
+            }
+            ExprKind::Binary(op, a, b) => {
+                let (x, t) = self.number(a, room)?;
+                let (y, u) = self.number(b, room)?;
+                self.arith(op, x, y, if t.is_empty() && op != "<<" && op != ">>" { &u } else { &t }, e.line)
+            }
+            ExprKind::Unary(op, a) if op == "-" => {
+                let (x, t) = self.number(a, room)?;
+                Ok(Val::Int(-x, t))
+            }
+            ExprKind::Unary(op, a) if op == "!" => {
+                let (x, t) = self.number(a, room)?;
+                if t == "bool" { Ok(flag(x == 0)) } else if t.is_empty() { clever() } else { Ok(Val::Int(wrap(!x, &t), t)) }
+            }
+            ExprKind::Unary(_, a) | ExprKind::Ref(_, a) => self.value(a, room),
+            ExprKind::Cast(a, t) => {
+                let name = con_name(&self.lower_in(t, room.env));
+                if !is_int(&name) && name != "char" {
+                    return self.value(a, room);
+                }
+                let (x, _) = self.number(a, room)?;
+                Ok(Val::Int(wrap(x, &name), name))
+            }
+            ExprKind::Tuple(items) => Ok(Val::List(self.values(items, room)?)),
+            ExprKind::Array(items, false) => Ok(Val::List(self.values(items, room)?)),
+            ExprKind::Repeat(x, n, false) => {
+                let (n, _) = self.number(n, room)?;
+                if n > 1 << 20 {
+                    return clever();
+                }
+                Ok(Val::List(vec![self.value(x, room)?; n as usize]))
+            }
+            ExprKind::Struct(p, fields, base) => {
+                let (ty, variant) = self.made_by(p, room.env);
+                let mut out = match base {
+                    Some(b) => match self.value(b, room)? {
+                        Val::Data(_, _, have) => have,
+                        _ => return clever(),
+                    },
+                    None => Vec::new(),
+                };
+                for f in fields {
+                    let v = self.value(&f.value, room)?;
+                    out.retain(|(n, _)| *n != f.name);
+                    out.push((f.name.clone(), self.as_field(&ty, &f.name, v)));
+                }
+                Ok(Val::Data(ty, variant, out))
+            }
+            ExprKind::Field(x, name) => match self.value(x, room)? {
+                Val::List(items) => items.get(name.trim_start_matches('_').parse::<usize>().unwrap_or(usize::MAX)).cloned().ok_or(Stop::Clever(e.line)),
+                Val::Data(_, _, fields) => fields.into_iter().find(|(n, _)| n == name).map(|(_, v)| v).ok_or(Stop::Clever(e.line)),
+                _ => clever(),
+            },
+            ExprKind::Index(x, i) => {
+                let list = self.value(x, room)?;
+                let (i, _) = self.number(i, room)?;
+                match list {
+                    Val::List(items) => items.get(i as usize).cloned().ok_or(Stop::Clever(e.line)),
+                    _ => clever(),
+                }
+            }
+            ExprKind::Block(b) => self.run_block(b, room),
+            ExprKind::Labeled(label, b) => match self.run_block(b, room) {
+                Err(Stop::Break(l, v)) if l == *label => Ok(v),
+                other => other,
+            },
+            ExprKind::If(c, then, els) => {
+                let mark = room.vars.len();
+                let yes = self.holds(c, room)?;
+                let out = if yes { self.run_block(then, room) } else { Ok(unit_val()) };
+                room.vars.truncate(mark);
+                match els {
+                    Some(x) if !yes => self.value(x, room),
+                    _ => out,
+                }
+            }
+            ExprKind::Match(x, arms) => {
+                let v = self.value(x, room)?;
+                for arm in arms {
+                    let mark = room.vars.len();
+                    if self.fits_pat(&arm.pat, &v, room)? && match &arm.guard { Some(g) => self.holds(g, room)?, None => true } {
+                        let out = self.value(&arm.body, room);
+                        room.vars.truncate(mark);
+                        return out;
+                    }
+                    room.vars.truncate(mark);
+                }
+                clever()
+            }
+            ExprKind::While(label, c, b) => loop {
+                let mark = room.vars.len();
+                if !self.holds(c, room)? {
+                    return Ok(unit_val());
+                }
+                let out = self.run_block(b, room);
+                room.vars.truncate(mark);
+                if let Some(v) = around(out, label)? {
+                    return Ok(v);
+                }
+            },
+            ExprKind::Loop(label, b) => loop {
+                let out = self.run_block(b, room);
+                if let Some(v) = around(out, label)? {
+                    return Ok(v);
+                }
+            },
+            ExprKind::Return(x) => {
+                let v = match x {
+                    Some(x) => self.value(x, room)?,
+                    None => unit_val(),
+                };
+                Err(Stop::Return(v))
+            }
+            ExprKind::Break(label, x) => {
+                let v = match x {
+                    Some(x) => self.value(x, room)?,
+                    None => unit_val(),
+                };
+                Err(Stop::Break(label.clone(), v))
+            }
+            ExprKind::Continue(label) => Err(Stop::Continue(label.clone())),
+            ExprKind::Assign(op, place, x) => {
+                let v = self.value(x, room)?;
+                let v = if op == "=" { v } else {
+                    let (Val::Int(y, u), (old, t)) = (v, self.number(place, room)?) else { return clever() };
+                    self.arith(&op[..op.len() - 1], old, y, if t.is_empty() { &u } else { &t }, e.line)?
+                };
+                // The indices have to be worked out while nothing is borrowed.
+                let mut steps = Vec::new();
+                let name = self.steps_to(place, &mut steps, room)?;
+                let Some(at) = room.vars.iter().rposition(|(n, _)| *n == name) else { return clever() };
+                let mut spot = &mut room.vars[at].1;
+                for s in steps.iter().rev() {
+                    spot = match spot {
+                        Val::List(items) => items.get_mut(s.trim_start_matches('_').parse::<usize>().unwrap_or(usize::MAX)),
+                        Val::Data(_, _, fields) => fields.iter_mut().find(|(n, _)| n == s).map(|(_, v)| v),
+                        _ => None,
+                    }.ok_or(Stop::Clever(e.line))?;
+                }
+                *spot = match (v, &*spot) {
+                    (Val::Int(n, t), Val::Int(_, had)) if t.is_empty() => Val::Int(n, had.clone()),
+                    (v, _) => v,
+                };
+                Ok(unit_val())
+            }
+            // What fails in here would not have compiled.
+            ExprKind::Macro(name, _) if name.trim_start_matches("debug_").starts_with("assert") => Ok(unit_val()),
+            ExprKind::Path(p) => self.named(e, p, room),
+            ExprKind::Call(f, args) => match &f.kind {
+                ExprKind::Path(p) => self.called(e, p, args, room),
+                _ => clever(),
+            },
+            ExprKind::Method(recv, name, _, args) => self.method_value(e, recv, name, args, room),
+            _ => clever(),
+        }
+    }
+
+    fn holds(&self, e: &Expr, room: &mut Room) -> Result<bool, Stop> {
+        match &e.kind {
+            ExprKind::Let(p, x) => {
+                let v = self.value(x, room)?;
+                self.fits_pat(p, &v, room)
+            }
+            ExprKind::Binary(op, a, b) if op == "&&" => Ok(self.holds(a, room)? && self.holds(b, room)?),
+            _ => Ok(self.number(e, room)?.0 != 0),
+        }
+    }
+
+    // The variable a place is in, and the way there, last step first.
+    fn steps_to(&self, place: &Expr, steps: &mut Vec<String>, room: &mut Room) -> Result<String, Stop> {
+        match &place.kind {
+            ExprKind::Path(p) if p.segs.len() == 1 => Ok(p.segs[0].clone()),
+            ExprKind::Unary(op, x) if op == "*" => self.steps_to(x, steps, room),
+            ExprKind::Field(x, name) => {
+                steps.push(name.clone());
+                self.steps_to(x, steps, room)
+            }
+            ExprKind::Index(x, i) => {
+                steps.push(self.number(i, room)?.0.to_string());
+                self.steps_to(x, steps, room)
+            }
+            _ => Err(Stop::Clever(place.line)),
+        }
+    }
+
+    fn run_block(&self, b: &Block, room: &mut Room) -> Out {
+        let mark = room.vars.len();
+        for s in &b.stmts {
+            match s {
+                Stmt::Let(pat, ty, Some(init), els) => {
+                    let mut v = self.value(init, room)?;
+                    if let Some(t) = ty {
+                        v = typed(v, &self.lower_in(t, room.env));
+                    }
+                    if !self.fits_pat(pat, &v, room)? {
+                        match els {
+                            Some(b) => return self.run_block(b, room),
+                            None => return Err(Stop::Clever(pat.line)),
+                        }
+                    }
+                }
+                Stmt::Let(pat, ty, None, _) => {
+                    if let PatKind::Bind(n, _, _, _) = &pat.kind {
+                        let empty = ty.as_ref().map(|t| typed(int(0), &self.lower_in(t, room.env))).unwrap_or(int(0));
+                        room.vars.push((n.clone(), empty));
+                    }
+                }
+                Stmt::Expr(e) => {
+                    self.value(e, room)?;
+                }
+            }
+        }
+        let out = match &b.tail {
+            Some(e) => self.value(e, room)?,
+            None => unit_val(),
+        };
+        room.vars.truncate(mark);
+        Ok(out)
+    }
+
+    fn arith(&self, op: &str, x: i128, y: i128, t: &str, line: usize) -> Out {
+        let small = || u32::try_from(y).ok().filter(|n| *n < 128);
+        match op {
+            "+" => fits(x.checked_add(y), t, line),
+            "-" => fits(x.checked_sub(y), t, line),
+            "*" => fits(x.checked_mul(y), t, line),
+            "/" => fits(x.checked_div(y), t, line),
+            "%" => fits(x.checked_rem(y), t, line),
+            "<<" => match small() {
+                Some(n) => Ok(Val::Int(wrap(if n > 126 && x > 0 { return Err(Stop::Unknown) } else { x << n }, t), t.to_string())),
+                None => Err(Stop::Clever(line)),
+            },
+            ">>" => match small() {
+                Some(n) => Ok(Val::Int(x >> n, t.to_string())),
+                None => Err(Stop::Clever(line)),
+            },
+            "&" => Ok(Val::Int(x & y, t.to_string())),
+            "|" => Ok(Val::Int(x | y, t.to_string())),
+            "^" => Ok(Val::Int(x ^ y, t.to_string())),
+            "<" => Ok(flag(x < y)),
+            ">" => Ok(flag(x > y)),
+            "<=" => Ok(flag(x <= y)),
+            ">=" => Ok(flag(x >= y)),
+            _ => Err(Stop::Clever(line)),
+        }
+    }
+
+    // The type and the variant that a path to a constructor names.
+    fn made_by(&self, p: &Path, env: &HashMap<String, Ty>) -> (String, String) {
+        let last = p.canon[p.canon.len() - 1].clone();
+        let owner = match &p.owner {
+            Some(t) => con_name(&self.lower_in(t, env)),
+            None if p.canon.len() > 1 => con_name(&self.lower_in(&con(&p.canon[p.canon.len() - 2]), env)),
+            None => return (con_name(&self.lower_in(&con(&last), env)), String::new()),
+        };
+        if self.enums.contains_key(&owner) { (owner, last) } else { (last, String::new()) }
+    }
+
+    fn as_field(&self, ty: &str, name: &str, v: Val) -> Val {
+        match self.structs.get(ty).and_then(|s| s.fields.iter().find(|f| f.name == name)) {
+            Some(f) => typed(v, &self.lower_in(&f.ty, &HashMap::new())),
+            None => v,
+        }
+    }
+
+    // A constant, a variable, a parameter or a variant without fields.
+    fn named(&self, e: &Expr, p: &Path, room: &mut Room) -> Out {
+        let name = &p.canon[p.canon.len() - 1];
+        if p.segs.len() == 1 {
+            if let Some((_, v)) = room.vars.iter().rev().find(|(n, _)| *n == p.segs[0]) {
+                return Ok(v.clone());
+            }
+        }
+        match room.env.get(name) {
+            Some(Ty::Con(n, _)) if n.starts_with('#') => {
+                return match &n[1..] {
+                    "true" => Ok(flag(true)),
+                    "false" => Ok(flag(false)),
+                    digits => digits.parse().map(int).map_err(|_| Stop::Unknown),
+                };
+            }
+            Some(_) if p.canon.len() == 1 => return Err(Stop::Unknown),
+            _ => {}
+        }
+        if p.canon.len() > 1 {
+            let owner = match &p.owner {
+                Some(t) => self.lower_in(t, room.env),
+                None => self.lower_in(&Ty::Con(p.canon[p.canon.len() - 2].clone(), p.owner_gens.clone()), room.env),
+            };
+            match &self.shallow(&owner) {
+                Ty::Param(_) | Ty::Proj(_, _, _) => return Err(Stop::Unknown),
+                Ty::Con(n, _) if is_int(n) && ["BITS", "MAX", "MIN"].contains(&name.as_str()) => {
+                    let bits = int_bits(n);
+                    return match name.as_str() {
+                        "BITS" => Ok(Val::Int(bits as i128, "u32".to_string())),
+                        "MAX" if n == "u128" => Err(Stop::Unknown),
+                        "MAX" => Ok(Val::Int(if bits == 128 { i128::MAX } else { (1i128 << (bits - is_signed(n) as u32)) - 1 }, n.clone())),
+                        _ => Ok(Val::Int(if !is_signed(n) { 0 } else if bits == 128 { i128::MIN } else { -(1i128 << (bits - 1)) }, n.clone())),
+                    };
+                }
+                Ty::Con(n, _) if is_float(n) && float_limit(n == "f32", name).parse::<i128>().is_ok() => return Ok(int(float_limit(n == "f32", name).parse().unwrap())),
+                Ty::Con(n, _) if self.enums.get(n).is_some_and(|d| d.variants.iter().any(|v| v.name == *name)) => return Ok(Val::Data(n.clone(), name.clone(), Vec::new())),
+                _ => {}
+            }
+            if let Some(at) = self.const_at(&owner, name, None) {
+                let env = self.const_env(&at, &owner);
+                let v = self.const_vals.get(&at.key).ok_or(Stop::Clever(e.line))?;
+                let v = self.value(v, &mut Room { env: &env, vars: Vec::new(), fuel: room.fuel })?;
+                return Ok(self.consts.get(&at.key).map(|t| typed(v.clone(), t)).unwrap_or(v));
+            }
+        }
+        if let Some(v) = self.const_vals.get(name) {
+            let none = HashMap::new();
+            let v = self.value(v, &mut Room { env: &none, vars: Vec::new(), fuel: room.fuel })?;
+            return Ok(self.consts.get(name).map(|t| typed(v.clone(), t)).unwrap_or(v));
+        }
+        if self.structs.contains_key(name) {
+            return Ok(Val::Data(name.clone(), String::new(), Vec::new()));
+        }
+        Err(Stop::Missing(e.line, name.clone()))
+    }
+
+    fn called(&self, e: &Expr, p: &Path, args: &[Expr], room: &mut Room) -> Out {
+        let name = p.canon[p.canon.len() - 1].as_str();
+        if args.is_empty() && !p.gens.is_empty() && ["size_of", "align_of", "min_align_of"].contains(&name) {
+            let t = self.lower_in(&p.gens[0], room.env);
+            if has_open(&t) {
+                return Err(Stop::Unknown);
+            }
+            let l = self.layout_of(&t).map_err(|_| Stop::Unknown)?;
+            return Ok(Val::Int(if name == "size_of" { l.size } else { l.align } as i128, "usize".to_string()));
+        }
+        let vals = self.values(args, room)?;
+        let owner = match &p.owner {
+            Some(t) => con_name(&self.lower_in(t, room.env)),
+            None if p.canon.len() > 1 => con_name(&self.lower_in(&con(&p.canon[p.canon.len() - 2]), room.env)),
+            None => String::new(),
+        };
+        // `Some(3)`, `Meters(5)`
+        let variant = self.enums.get(&owner).is_some_and(|d| d.variants.iter().any(|v| v.name == name));
+        if variant || p.canon.len() == 1 && self.structs.contains_key(name) || ["Some", "Ok", "Err"].contains(&name) {
+            let (ty, variant) = self.made_by(p, room.env);
+            let fields = vals.into_iter().enumerate().map(|(i, v)| (format!("_{}", i), self.as_field(&ty, &format!("_{}", i), v))).collect();
+            return Ok(Val::Data(ty, variant, fields));
+        }
+        let f = if owner.is_empty() || self.const_fns.contains_key(name) && !self.is_user(&owner) {
+            self.const_fns.get(name).cloned()
+        } else {
+            self.under(&owner, name).first().map(|id| Rc::clone(&self.defs[*id]))
+        };
+        let f = f.filter(|f| f.is_const).ok_or(Stop::Clever(e.line))?;
+        let mut env = HashMap::new();
+        for (g, t) in f.generics.iter().zip(&p.gens) {
+            env.insert(g.name.clone(), self.lower_in(t, room.env));
+        }
+        if let Some(t) = room.env.get("Self").filter(|_| p.segs[0] == "Self") {
+            env.insert("Self".to_string(), t.clone());
+        } else if !owner.is_empty() {
+            env.insert("Self".to_string(), con(&owner));
+        }
+        self.run_fn(&f, vals, &env, room, e.line)
+    }
+
+    fn run_fn(&self, f: &FnDef, args: Vec<Val>, env: &HashMap<String, Ty>, room: &mut Room, line: usize) -> Out {
+        let mut inner = Room { env, vars: Vec::new(), fuel: room.fuel };
+        let mut args = args.into_iter();
+        if f.self_kind != SelfKind::Static {
+            inner.vars.push(("self".to_string(), args.next().ok_or(Stop::Clever(line))?));
+        }
+        for (param, v) in f.params.iter().zip(args) {
+            let v = match &param.ty {
+                Some(t) => typed(v, &self.lower_in(t, env)),
+                None => v,
+            };
+            self.fits_pat(&param.pat, &v, &mut inner)?;
+        }
+        let body = f.body.as_ref().ok_or(Stop::Clever(line))?;
+        let out = match self.run_block(body, &mut inner) {
+            Err(Stop::Return(v)) => Ok(v),
+            other => other,
+        };
+        room.fuel = inner.fuel;
+        out.map(|v| typed(v, &self.lower_in(&f.ret, env)))
+    }
+
+    fn method_value(&self, e: &Expr, recv: &Expr, name: &str, args: &[Expr], room: &mut Room) -> Out {
+        if let (ExprKind::Path(p), "ilog10") = (&recv.kind, name) {
+            // `u128::MAX`, which an i128 cannot hold.
+            if p.owner.is_none() && p.canon.len() == 2 && p.canon[1] == "MAX" && con_name(&self.shallow(&self.lower_in(&con(&p.canon[0]), room.env))) == "u128" {
+                return Ok(Val::Int(38, "u32".to_string()));
+            }
+        }
+        let x = self.value(recv, room)?;
+        let vals = self.values(args, room)?;
+        let usize = |n: usize| Ok(Val::Int(n as i128, "usize".to_string()));
+        let (x, t) = match (x, name) {
+            (Val::Str(s), "len") => return usize(s.len()),
+            (Val::Str(s), "is_empty") => return Ok(flag(s.is_empty())),
+            (Val::Str(s), "as_bytes") => return Ok(Val::List(s.bytes().map(|b| Val::Int(b as i128, "u8".to_string())).collect())),
+            (Val::List(l), "len") => return usize(l.len()),
+            (Val::List(l), "is_empty") => return Ok(flag(l.is_empty())),
+            (Val::Data(_, v, mut f), "unwrap" | "expect") if v == "Some" || v == "Ok" => return Ok(f.remove(0).1),
+            (Val::Data(_, v, _), "is_some" | "is_ok") => return Ok(flag(v == "Some" || v == "Ok")),
+            (Val::Data(_, v, _), "is_none" | "is_err") => return Ok(flag(v == "None" || v == "Err")),
+            (Val::Int(n, t), _) => (n, t),
+            (x @ Val::Data(_, _, _), _) => {
+                let Val::Data(ty, _, _) = &x else { return Err(Stop::Clever(e.line)) };
+                let f = self.under(ty, name).first().map(|id| Rc::clone(&self.defs[*id])).filter(|f| f.is_const).ok_or(Stop::Clever(e.line))?;
+                let env: HashMap<String, Ty> = [("Self".to_string(), con(ty))].into_iter().collect();
+                let all = std::iter::once(x.clone()).chain(vals).collect();
+                return self.run_fn(&f, all, &env, room, e.line);
+            }
+            _ => return Err(Stop::Clever(e.line)),
+        };
+        let y = match vals.first() {
+            Some(Val::Int(n, _)) => *n,
+            None => 0,
+            _ => return Err(Stop::Clever(e.line)),
+        };
+        let counted = |n: u32| Ok(Val::Int(n as i128, "u32".to_string()));
+        let same = |n: Option<i128>| fits(n, &t, e.line);
+        let bits = if is_int(&t) { int_bits(&t) } else { 0 };
+        match name {
+            "ilog10" if x > 0 => counted(x.to_string().len() as u32 - 1),
+            "ilog2" if x > 0 => counted(127 - x.leading_zeros()),
+            "pow" => same(u32::try_from(y).ok().and_then(|n| x.checked_pow(n))),
+            "count_ones" if x >= 0 => counted(x.count_ones()),
+            "trailing_zeros" if x > 0 => counted(x.trailing_zeros()),
+            "leading_zeros" if x >= 0 && bits > 0 => counted(x.leading_zeros() + bits - 128),
+            "is_power_of_two" if x >= 0 => Ok(flag(x.count_ones() == 1)),
+            "next_power_of_two" if x >= 0 => same(Some((x as u128).next_power_of_two() as i128)),
+            "div_ceil" if y > 0 && x >= 0 => same(Some((x + y - 1) / y)),
+            "next_multiple_of" if y > 0 && x >= 0 => same(Some((x + y - 1) / y * y)),
+            "abs" => same(x.checked_abs()),
+            "abs_diff" => Ok(Val::Int((x - y).abs(), t.replace('i', "u").replace("uuze", "usize"))),
+            "rem_euclid" if y != 0 => same(Some(x.rem_euclid(y))),
+            "div_euclid" if y != 0 => same(Some(x.div_euclid(y))),
+            "wrapping_add" if bits > 0 && bits < 128 => Ok(Val::Int(wrap(x + y, &t), t)),
+            "wrapping_sub" if bits > 0 && bits < 128 => Ok(Val::Int(wrap(x - y, &t), t)),
+            "wrapping_mul" if bits > 0 && bits < 64 => Ok(Val::Int(wrap(x * y, &t), t)),
+            "saturating_sub" if !is_signed(&t) => Ok(Val::Int((x - y).max(0), t)),
+            "eq" => Ok(flag(x == y)),
+            "is_ascii_digit" => Ok(flag((48..58).contains(&x))),
+            _ => Err(Stop::Clever(e.line)),
+        }
+    }
+
+    // Does `v` match? Binds what the pattern names.
+    fn fits_pat(&self, p: &Pat, v: &Val, room: &mut Room) -> Result<bool, Stop> {
+        match &p.kind {
+            PatKind::Wild | PatKind::Rest => Ok(true),
+            PatKind::Bind(n, _, _, sub) => {
+                room.vars.push((n.clone(), v.clone()));
+                match sub {
+                    Some(s) => self.fits_pat(s, v, room),
+                    None => Ok(true),
+                }
+            }
+            PatKind::Ref(x) => self.fits_pat(x, v, room),
+            PatKind::Or(all) => {
+                for x in all {
+                    let mark = room.vars.len();
+                    if self.fits_pat(x, v, room)? {
+                        return Ok(true);
+                    }
+                    room.vars.truncate(mark);
+                }
+                Ok(false)
+            }
+            PatKind::Lit(e) => match (self.value(e, room)?, v) {
+                (Val::Int(a, _), Val::Int(b, _)) => Ok(a == *b),
+                (Val::Str(a), Val::Str(b)) => Ok(a == *b),
+                _ => Err(Stop::Clever(p.line)),
+            },
+            PatKind::Range(lo, hi, closed) => {
+                let Val::Int(n, _) = v else { return Err(Stop::Clever(p.line)) };
+                let low = match lo { Some(e) => self.number(e, room)?.0 <= *n, None => true };
+                let high = match hi { Some(e) => self.number(e, room)?.0 + *closed as i128 > *n, None => true };
+                Ok(low && high)
+            }
+            PatKind::Path(path) => {
+                let e = Expr { id: p.id, line: p.line, kind: ExprKind::Path(path.clone()) };
+                match (self.named(&e, path, room)?, v) {
+                    (Val::Int(a, _), Val::Int(b, _)) => Ok(a == *b),
+                    (Val::Data(_, a, _), Val::Data(_, b, _)) => Ok(a == *b),
+                    _ => Err(Stop::Clever(p.line)),
+                }
+            }
+            PatKind::Tuple(ps) | PatKind::Slice(ps) => match v {
+                Val::List(items) => self.fit_all(ps, items, room),
+                _ => Err(Stop::Clever(p.line)),
+            },
+            PatKind::TupleStruct(canon, ps) => match v {
+                Val::Data(_, variant, fields) => {
+                    if !variant.is_empty() && *variant != canon[canon.len() - 1] {
+                        return Ok(false);
+                    }
+                    let items: Vec<Val> = fields.iter().map(|(_, v)| v.clone()).collect();
+                    self.fit_all(ps, &items, room)
+                }
+                _ => Err(Stop::Clever(p.line)),
+            },
+            PatKind::Struct(canon, fs) => match v {
+                Val::Data(_, variant, fields) => {
+                    if !variant.is_empty() && *variant != canon[canon.len() - 1] {
+                        return Ok(false);
+                    }
+                    for f in fs {
+                        let v = fields.iter().find(|(n, _)| *n == f.name).map(|(_, v)| v.clone()).ok_or(Stop::Clever(p.line))?;
+                        if !self.fits_pat(&f.pat, &v, room)? {
+                            return Ok(false);
+                        }
+                    }
+                    Ok(true)
+                }
+                _ => Err(Stop::Clever(p.line)),
+            },
+        }
+    }
+
+    fn fit_all(&self, ps: &[Pat], items: &[Val], room: &mut Room) -> Result<bool, Stop> {
+        let rest = ps.iter().position(|p| matches!(p.kind, PatKind::Rest));
+        if rest.is_none() && ps.len() != items.len() {
+            return Ok(false);
+        }
+        for (i, p) in ps.iter().enumerate() {
+            let at = match rest {
+                Some(r) if i == r => continue,
+                Some(r) if i > r => items.len() + i - ps.len(),
+                _ => i,
+            };
+            if at >= items.len() || !self.fits_pat(p, &items[at], room)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+}
+
+// After one pass of a loop: the value if this ended it, or None to go on.
+fn around(out: Out, label: &str) -> Result<Option<Val>, Stop> {
+    match out {
+        Ok(_) => Ok(None),
+        Err(Stop::Break(l, v)) if l.is_empty() || l == label => Ok(Some(v)),
+        Err(Stop::Continue(l)) if l.is_empty() || l == label => Ok(None),
+        Err(other) => Err(other),
+    }
+}

@@ -1,0 +1,16 @@
+
+thread 'main' panicked at tests/polled_again.rs:13:11:
+`async fn` resumed after completion
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/polled_again.rs:2:31:
+`async fn` resumed after completion
+
+thread 'main' panicked at tests/polled_again.rs:5:19:
+inside
+
+thread 'main' panicked at tests/polled_again.rs:5:17:
+`async fn` resumed after panicking
+
+thread 'main' panicked at tests/polled_again.rs:16:28:
+`async fn` resumed after completion

@@ -45,6 +45,7 @@ pub struct Modules {
     pub here: String, // the full path of the function being parsed
     pub traits: HashSet<String>,
     pub values: HashSet<String>, // functions, constants and statics
+    pub constants: HashSet<String>, // what a pattern compares with: constants and unit structs
     pub types: HashSet<String>, // full names of structs, enums and unions
     pub no_value: HashSet<String>, // types and traits whose bare name means nothing in an expression
     pub std: HashSet<String>,
@@ -344,6 +345,9 @@ impl Modules {
                 self.list[m].vis.insert(name, vis);
                 if value {
                     self.values.insert(canon.clone());
+                }
+                if it.kind == "const" || it.kind == "static" || it.kind == "struct" && is(toks, it.name + 1, ";") {
+                    self.constants.insert(canon.clone());
                 }
                 if it.kind == "trait" {
                     self.traits.insert(canon.clone());

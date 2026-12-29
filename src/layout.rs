@@ -397,16 +397,9 @@ impl Cx {
                     }
                     match self.structs.get(n) {
                         Some(s) if self.is_user(n) && !s.fields.is_empty() => {
-                            let mut map = HashMap::new();
-                            for (g, a) in s.generics.iter().zip(args) {
-                                map.insert(g.name.clone(), a.clone());
-                            }
-                            match &s.fields[s.fields.len() - 1].ty {
-                                Ty::Con(p, _) if map.contains_key(p) => self.is_unsized(&map[p]),
-                                t if is_slice(t) => true,
-                                Ty::Con(p, _) => p != n && (p == "str" || p == "dynfn" || p.starts_with("dyn ")),
-                                _ => false,
-                            }
+                            let types = self.fields_of(&s.generics, args, &s.fields);
+                            let last = &types[types.len() - 1];
+                            last != t && self.is_unsized(last)
                         }
                         _ => false,
                     }
@@ -434,6 +427,26 @@ impl Cx {
             out.push(self.layout_in(t, busy)?);
         }
         Ok(out)
+    }
+
+    // An unsized type as it would be with nothing in its tail; None if that is a trait object, whose
+    // alignment only the value knows.
+    pub fn flexible(&self, t: &Ty) -> Option<Layout> {
+        if is_slice(t) || is_con(t, "str") {
+            let align = if let (true, Ty::Con(_, args)) = (is_slice(t), t) { self.layout_of(&args[0]).ok()?.align } else { 1 };
+            return Some(Layout { align, ..Layout::default() });
+        }
+        let Ty::Con(n, args) = t else { return None };
+        let s = self.structs.get(n)?;
+        if !self.is_user(n) || !self.is_unsized(t) {
+            return None;
+        }
+        let types = self.fields_of(&s.generics, args, &s.fields);
+        let mut fields = Vec::new();
+        for (i, f) in types.iter().enumerate() {
+            fields.push(if i + 1 == types.len() { self.flexible(f)? } else { self.layout_of(f).ok()? });
+        }
+        Some(struct_layout(&fields, &s.repr, Shaped::MaybeUnsized))
     }
 
     pub fn fields_of(&self, generics: &Vec<Generic>, args: &Vec<Ty>, fields: &Vec<FieldDef>) -> Vec<Ty> {

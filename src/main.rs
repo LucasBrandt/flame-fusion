@@ -2,6 +2,7 @@
 mod ast;
 mod bridge;
 mod codegen;
+mod consteval;
 mod discards;
 mod crates;
 mod expand;
@@ -53,7 +54,7 @@ const USAGE: &str = "usage: verneuil [options] file.rs
   --keep-going  leave code that cannot be compiled to fail when it runs
   --full-runtime  include all of the runtime, not just what the program can reach
   --bare        leave out the runtime; the output does `require \"rust\"` instead
-  --unchecked   drop integer overflow checks (like `cargo build --release`, but slow)";
+  --unchecked   integers that overflow wrap around, as after `cargo build --release`";
 
 // A file of the runtime, as a part of something that says once and for all that its strings are frozen.
 fn unframed(text: &str) -> &str {
@@ -101,6 +102,9 @@ fn compile(std: &mut parser::Parser, user: &parser::Parser, unchecked: bool, kee
                 gen.wants_placed.insert("closures".to_string());
             }
             gen.note_pokes();
+            if gen.compares_fns() {
+                gen.wants_placed.insert("functions".to_string());
+            }
             if gen.any_drop && gen.reused {
                 gen.wants_placed.insert("copied closures".to_string());
             }

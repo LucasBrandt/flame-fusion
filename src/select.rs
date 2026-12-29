@@ -142,11 +142,14 @@ impl Cx {
                 }
             }
         }
+        // `trait Sum: Add<Self::Item>`: finding out what Item is asks for the promises, too.
+        let busy = self.promising.replace(true);
+        let of = if busy || tag.contains("::") { None } else { self.env.get(tag) };
         let mut i = 0;
         while i < out.len() {
             if let Ty::Con(tr, args) = out[i].clone() {
                 if let Some(def) = self.traits.get(&tr) {
-                    let env = self.trait_env(def, &args, None);
+                    let env = self.trait_env(def, &args, of);
                     for s in &def.supers {
                         let s = self.lower_in(s, &env);
                         if !out.contains(&s) {
@@ -157,6 +160,7 @@ impl Cx {
             }
             i += 1;
         }
+        self.promising.set(busy);
         out
     }
 

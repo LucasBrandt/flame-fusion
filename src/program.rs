@@ -46,6 +46,7 @@ pub struct ConstJob {
     pub value: Expr,
     pub ty: Ty,
     pub env: HashMap<String, Ty>,
+    pub const_tys: HashMap<String, Ty>,
 }
 
 #[derive(Clone, Debug)]
@@ -629,6 +630,7 @@ impl Gen {
         self.foreign = user.foreign.clone();
         self.places = user.places.clone();
         self.starts = user.starts.clone();
+        self.async_bodies = user.async_bodies.clone();
         self.find_clashes(user);
         self.register(prelude, false);
         self.register(user, true);
@@ -758,13 +760,16 @@ impl Gen {
         }
         if self.globals.contains(key) {
             name = format!("${}", name.to_lowercase());
+        } else if owner.is_none() && !name.starts_with(|c: char| c.is_ascii_uppercase()) {
+            name = format!("N{}", name); // `_LIMIT` is no constant to Ruby
         }
         self.const_deps.push(id.clone());
         if let Some(name) = self.const_done.get(&id) {
             return name.clone();
         }
-        // `a::B_C` and `a_b::C` cannot both be A_B_C.
-        while is_taken(&name) || self.const_names.contains(&name) {
+        // `a::B_C` and `a_b::C` cannot both be A_B_C, nor `s` and `struct S` both S.
+        let is_type = |n: &str| self.cx.structs.keys().chain(self.cx.enums.keys()).any(|t| self.cx.is_user(t) && type_name(t) == n);
+        while is_taken(&name) || self.const_names.contains(&name) || owner.is_none() && is_type(&name) {
             name.push('_');
         }
         self.const_names.insert(name.clone());
@@ -774,7 +779,7 @@ impl Gen {
                 Some((at, t)) => self.cx.const_env(at, t),
                 None => HashMap::new(),
             };
-            self.const_queue.push(ConstJob { id, name: name.clone(), value: v, ty: subst(&ty, &env), env });
+            self.const_queue.push(ConstJob { id, name: name.clone(), value: v, ty: subst(&ty, &env), env, const_tys: owner.map(|(at, _)| const_types(&at.bounds)).unwrap_or_default() });
         }
         name
     }
@@ -785,6 +790,7 @@ impl Gen {
             self.const_deps = Vec::new();
             let value = self.attempt(|g| {
                 g.cx.env = job.env.clone();
+                g.cx.const_tys = job.const_tys.clone();
                 g.cx.infer_const(&job.value, &job.ty);
                 g.reset();
                 let value = g.val(&job.value);
@@ -1185,6 +1191,9 @@ impl Gen {
                 None if con_name(&self.cx.sigs[self.cx.fns["main"]].ret) == "Result" => "Rust.finish(main)".to_string(),
                 None => "main".to_string(),
             };
+let c_main = self.cx.fns.get("main").is_some_and(|id| self.cx.sigs[*id].params.len() == 2);
+            // `#![no_main]`, and the C kind of main instead.
+            let body = if c_main { "exit(main(ARGV.size + 1, nil) & 255)".to_string() } else { body };
             start = Some(if how.is_empty() { format!("Rust.run {{ {} }}", body) } else { format!("Rust.run({}) {{ {} }}", how.join(", "), body) });
         }
         let (body, places) = self.strip(&out.join("\n\n"));
@@ -1449,7 +1458,7 @@ fn args_of(t: &Ty) -> String {
 // How the checker found out that something is a function does not make it another type.
 fn unlabelled(t: &Ty) -> Ty {
     match t {
-        Ty::Con(n, args) if ["closure", "once", "fnitem", "dynfn"].contains(&n.as_str()) => unlabelled(&args[0]),
+        Ty::Con(n, args) if ["closure", "once", "given", "fnitem", "dynfn"].contains(&n.as_str()) => unlabelled(&args[0]),
         Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(|a| unlabelled(a)).collect()),
         Ty::Ref(x) => ref_to(unlabelled(x)),
         Ty::RefMut(x) => mut_to(unlabelled(x)),

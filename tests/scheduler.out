@@ -1,0 +1,43 @@
+Ok(26)
+  0 boss waits
+fib 0
+fib 1
+fib 1
+fib 2
+fib 3
+fib 5
+fib 8
+  9 fib -> Ok(13) after 8 runs
+  9 worker 1
+ 14 worker 2
+ 23 worker 3
+ 24 worker -> Ok(300) after 3 runs
+ 25 boss -> Ok(42) after 2 runs
+ 26 child -> Err("only 300") after 1 runs
+Err(["stuck"]) {(0, 3, 1), (1, 2, 10), (2, 8, 5), (3, 1, 5), (4, 1, 1)}
+at the edge: Click { x: 0, y: 5 }
+unsubscribed click #2 (1 left)
+unsubscribed key #1 (0 left)
+["click 7", "click 6", "Key('k')", "click 5", "Key('k')"] rc=2
+window/panel/ok 3
+window { hits: 1, children: [panel { hits: 1, children: [ok { hits: 1, children: [] }, cancel { hits: 0, children: [] }] }, status { hits: 0, children: [] }] }
+panel {
+    hits: 1,
+    children: [
+        ok {
+            hits: 1,
+            children: [],
+        },
+        cancel {
+            hits: 0,
+            children: [],
+        },
+    ],
+}
+drop window
+drop panel
+drop cancel
+drop status
+ok 1 2
+drop ok
+unsubscribed click #0 (0 left)

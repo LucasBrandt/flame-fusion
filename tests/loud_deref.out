@@ -1,0 +1,43 @@
+assign 
+  (0, 1)
+compound 
+  (0, 1)
+method 
+  (0, 1)
+2 
+  (1, 0)
+7 
+  (2, 0)
+coerced 
+  (0, 1)
+borrowed 
+  (0, 1)
+b!
+shared 
+  (1, 0)
+indexed 
+  (0, 1)
+iter_mut 
+  (0, 1)
+pattern 
+  (0, 1)
+Some(4) 
+  (1, 2)
+replaced 
+  (0, 1)
+Doc { title: "", lines: [], at: (0, 0), tag: None } 
+  (0, 1)
+true 
+  (2, 0)
+10 
+  (2, 2)
+[9, 2, 3] 
+  (1, 2)
+5 
+  (1, 1)
+(0, 1)
+(0, 1)
+7 
+  (1, 0)
+6 
+  (1, 1)

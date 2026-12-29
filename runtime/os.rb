@@ -272,8 +272,13 @@ module Rust
       env = vars.to_h { |k, v| [k, v.some? ? v.unwrap : nil] }
       opts = { unsetenv_others: clear, close_others: true }
       opts[:chdir] = dir.unwrap.s if dir.some?
+      return [env, [RbConfig.ruby, RbConfig.ruby], *("--disable-gems" unless defined?(Gem)), argv[0], *argv[2..], opts] if itself?(argv[0])
       [env, [argv[0], argv[1]], *argv[2..], opts]
     end
+
+    # A program that starts itself again, by the name it got as its first argument. That is not a file the
+    # system knows how to run, unless somebody made it one.
+    def itself?(program) = File.file?(program) && !File.executable?(program) && File.identical?(program, $PROGRAM_NAME)
 
     def spawn(argv, vars, clear, dir, group, kinds, given)
       try do

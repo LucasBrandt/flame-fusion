@@ -47,6 +47,27 @@ module Rust
     def respond_to_missing?(*) = false
   end
 
+  # `vec![(); usize::MAX]` takes no memory at all: more units than Ruby would like to write down.
+  class Units < Array
+    attr_reader :size
+    def initialize(n) = (super(); @size = n)
+    def empty? = @size == 0
+    def deep_dup = Units.new(@size)
+    def [](i, *) = i.is_a?(::Integer) ? nil : Units.new([(i.end ? i.end + (i.exclude_end? ? 0 : 1) : @size) - (i.begin || 0), 0].max)
+    def slice_at(r) = self[r]
+    def fetch(i) = i < @size ? nil : ::Kernel.raise(IndexError)
+    def <<(_) = (@size += 1; self)
+    def pop_opt = @size == 0 ? None : (@size -= 1; Some[nil])
+    def each = @size.times { yield nil }
+    def first_opt = @size == 0 ? None : Some[nil]
+    alias length size
+    alias push <<
+    alias last_opt first_opt
+    def ==(other) = other.is_a?(::Array) && other.size == @size
+    def iter = ListIter.new(self)
+    def clear = (@size = 0; nil)
+  end
+
   # What `--keep-going` leaves behind. Not a panic: nothing written in Rust may catch it.
   class NotCompiled < StandardError; end
 
@@ -568,6 +589,8 @@ module Rust
   # ---- references: `&mut` to anything Ruby cannot mutate in place ----
 
   module Cellular
+    # Whether it is compared by where it points, as raw pointers are, not by what is there.
+    def address? = false
     def as_mut_slice = v.none? ? [] : Slice.new(Lone.new(v.unwrap), 0, 1)
     def as_mut_slice_ref = v.none? ? [] : Slice.new(Lone.new(v.ref_at(0)), 0, 1)
     def update = self.v = yield(v)
@@ -1094,7 +1117,7 @@ module Rust
 
     def to_a
       out = []
-      Rust.panic_in("alloc/src/raw_vec/mod.rs:29:5", "capacity overflow") if trusted? && hint[0] >= 1 << 60
+      Rust.panic_in(hint[1] ? "alloc/src/raw_vec/mod.rs:29:5" : "alloc/src/vec/spec_from_iter_nested.rs:57:18", "capacity overflow") if trusted? && hint[0] >= 1 << 60
       trusted? ? fold_each { |x| out << x } : each { |x| out << x }
       release
       out
@@ -1389,7 +1412,11 @@ module Rust
     end
 
     def to_list = LinkedList.new(to_a)
-    def to_string = +to_a.join
+    def to_string
+      Rust.panic_in("alloc/src/raw_vec/mod.rs:29:5", "capacity overflow") if trusted? && hint[0] >= 1 << 60
+      +to_a.join
+    end
+
     def to_rc = Rc.new(to_a)
     def to_unit = for_each { |x| toss(x) }
 
@@ -1702,8 +1729,17 @@ module Rust
 
   # From some number of a type on, for as long as that has more.
   class CountIter < RangeIter
-    def initialize(lo, max) = (super(lo, nil); @max = max)
-    def pull = @i >= @max ? raise(Panic, "attempt to add with overflow") : super
+    # `wraps`: where nobody checks for overflow, it starts again at the least number of the type.
+    def initialize(lo, all, wraps) = (super(lo, nil); @all, @max, @wraps = all, all.end, wraps)
+
+    def pull
+      return super if @i < @max
+      return Rust.panic_in("core/src/iter/range.rs:548:1", "attempt to add with overflow") unless @wraps
+      x = (@i - @all.begin) % (@max - @all.begin + 1) + @all.begin
+      @i = x == @max ? @all.begin : x + 1
+      x
+    end
+
     def each = (yield pull while true)
   end
 
@@ -1722,7 +1758,7 @@ module Rust
 
   # `&mut` to a range: every step is written back to where the range lives.
   class RangeCell < Iter
-    def initialize(cell, type = nil) = (@cell, @type = cell, type)
+    def initialize(cell, type = nil, wraps = false) = (@cell, @type, @wraps = cell, type, wraps)
     def hint = @cell.v.iter.hint
     def trusted? = true
     def pull = closed? ? nth_item(0) : step(&:pull)
@@ -1734,7 +1770,7 @@ module Rust
     def step
       r = @cell.v
       return DONE if r.void?
-      x = yield(it = r.iter(*(@type unless r.end)))
+      x = yield(it = r.end ? r.iter : r.iter(@type, @wraps))
       @cell.v = it.now
       x
     end
@@ -4671,15 +4707,15 @@ module Rust
 
   # A Rust future does nothing until polled. So does a Fiber until resumed.
   class Future
-    def initialize(body) = (@body, @fiber, @done = body, nil, false)
+    def initialize(body) = (@body, @code, @fiber, @done = body, body, nil, false)
 
     def poll(cx)
-      raise Panic, "`async fn` resumed after completion" if @done
+      Rust.panic_in(Rust.future_place(@code), "`async fn` resumed after completion") if @done
       @fiber ||= Fiber.new do |first|
         Fiber[:rust_cx] = first
         [@body.call].tap { finish }
       end
-      raise Panic, "`async fn` resumed after panicking" unless @fiber.alive?
+      Rust.panic_in(Rust.future_place(@code), "`async fn` resumed after panicking") unless @fiber.alive?
       r = @fiber.resume(cx)
       return Poll::Pending unless r.is_a?(Array)
       @done = true
@@ -4884,7 +4920,9 @@ module Rust
 
     def place_of(e)
       e.instance_variable_get(:@at) || begin
-        at = e.is_a?(Panic) && e.place ? Place.new(*File.expand_path(e.place, STD_SOURCE).split(":").then { |f, l, c| [f, l.to_i, c.to_i] }) : panic_place(e.backtrace_locations || [])
+        at = e.place if e.is_a?(Panic)
+        at = Place.new(*File.expand_path(at, STD_SOURCE).split(":").then { |f, l, c| [f, l.to_i, c.to_i] }) if at.is_a?(::String)
+        at ||= panic_place(e.backtrace_locations || [])
         e.instance_variable_set(:@at, at)
       end
     end
@@ -4970,6 +5008,13 @@ module Rust
       list.empty? ? NOWHERE : list.last[1]
     end
 
+    def future_place(code)
+      _, line, col = code.source_location
+      list = (rows[line - @first_row] || []).select { |_, place| place.kind == "~" }
+      list = list.take_while { |at, _| at <= col } if col && list.size > 1
+      list.empty? ? nil : list.last[1]
+    end
+
     def column_of(frame)
       node = node_of(frame) or return
       at = node.respond_to?(:message_loc) && node.message_loc || node.location
@@ -5024,6 +5069,11 @@ module Rust
         return own if place.kind == "@" && own
         first ||= place
         return place.equal?(first) ? place : Place.new(*place.first(3), first.kind, first.said) unless place.up?
+        if place.kind == ">"
+          # A function in a variable: whoever calls that.
+          i = (i + 1...frames.size).find { |k| in_program?(frames[k]) }
+          next
+        end
         own = start_of(frames[i])
         # Out of its blocks, then out of the function.
         name = frames[i].label.sub(/\A.* in /, "")
@@ -5102,6 +5152,7 @@ module Rust
     # One by one, so that what was there before a panic stays.
     def extend(x, items, *)
       items = Rust.iter(items)
+      fits_table(items.hint[0], 8) if table?(x)
       put = case x
             when ::String then ->(s) { x << (s.is_a?(Symbol) ? s.name : s) }
             when ::Hash then ->(pair) { x[pair[0]] = pair[1] }
@@ -5203,7 +5254,11 @@ module Rust
     end
 
     # Steps a Range held in a variable, writing back where it has got to.
-    def range_iter(cell, type = nil) = RangeCell.new(cell, type)
+    def range_iter(cell, type = nil, wraps = false) = RangeCell.new(cell, type, wraps)
+
+    # Functions that are written out where they are mentioned, in a program that can tell: always the same object.
+    KNOWN_FNS = {}
+    def known_fn(n) = KNOWN_FNS[n] ||= yield
 
     # A closure with variables of its own, in a program that clones closures. The block makes it, and
     # something that tells what a clone made right now would start with.
@@ -5217,7 +5272,19 @@ module Rust
     def copy_closure(*own, &) = closure(*own, &).tap { |f| f.singleton_class.alias_method(:copy, :deep_dup) }
 
     # A closure that is given away: whoever had it still does if it is Copy. If it owns something it is not.
-    def handed(f) = f.instance_variable_get(:@cleanup) ? (yield; f) : (f.respond_to?(:copy) ? f.copy : f)
+    def handed(f) = (copy = copied_code(f)) ? copy : (yield; f)
+
+    # The same for an Option or an array of closures, and what else is in there; nil if it cannot be copied.
+    def copied_code(x)
+      case x
+      when Proc, Method then x.instance_variable_get(:@cleanup) ? nil : (x.respond_to?(:copy) ? x.copy : x)
+      when Option::Some, Result then (v = copied_code(x._0)) ? x.class[v] : nil
+      when Tuple then x.all? { |v| v.nil? || copied_code(v) } ? Tuple.new(x.map { |v| copied_code(v) }) : nil
+      when ::Array then (all = x.map { |v| copied_code(v) }).all? ? all : nil
+      when ::Integer, ::Float, F32, ::Symbol, ::String, true, None then x
+      when Value then x.respond_to?(:bit_dup) && !x.respond_to?(:drop!) ? x.bit_dup : nil
+      end
+    end
 
     # Ties cleanup to a closure: it runs when the closure itself is dropped.
     def owning(f, &cleanup)
@@ -5254,6 +5321,14 @@ module Rust
       when nil, ::Integer, Float, Symbol, ::String, true, false then nil
       when Option::Some, Result, Poll then x.is_a?(Poll) && x.is_pending ? nil : drop(x.move_out(0))
       when Reverse then drop(x.move_out(0))
+      when Enum
+        # A destructor may put another variant in its own place; then that is what has fields to drop.
+        cell = Cell.new(x)
+        begin
+          x.drop!(cell) if x.respond_to?(:drop!)
+        ensure
+          cell.v.drop_fields if cell.v.respond_to?(:drop_fields)
+        end
       when Value
         begin
           x.drop! if x.respond_to?(:drop!)
@@ -5263,7 +5338,7 @@ module Rust
           x.drop_fields if x.respond_to?(:drop_fields)
         end
       # What is left of an array that something was moved out of goes back to front.
-      when Array then drop_each(x.broken? ? x.reverse : x)
+      when Array then drop_each(x.broken? ? x.pieces : x)
       when Hash, BTreeMap, HashTable then drop_each(x.to_a.flatten(1))
       when Set, BTreeSet, HashTableSet, BinaryHeap then drop_each(x.to_a)
       when Rc, Weak, Guard, Iter, Entry, Sender, Receiver, Future, Waker, RawWaker then x.release
@@ -5421,11 +5496,12 @@ module Rust
       b = b.to_a if b.is_a?(Slice)
       return a.size == b.size && a.each_with_index.all? { |x, i| eq(x, b[i]) } if a.is_a?(Array)
       return a.size == b.size && a.all? { |k, v| b.key?(k) && eq(v, b[k]) } if a.is_a?(Hash)
-      return b.is_a?(a.class) && eq(a.v, b.v) if a.is_a?(Rc) || a.is_a?(Cell)
+      return b.is_a?(Rc) && eq(a.v, b.v) if a.is_a?(Rc)
+      return b.is_a?(Cellular) && eq(a.v, b.v) if a.is_a?(Cellular) && !a.address?
       return a == b && !nan_in?(a.start) && !nan_in?(a.end) if a.is_a?(Span)
-      return b.is_a?(BTreeMap) && eq(a.ks, b.ks) && eq(a.vs, b.vs) if a.is_a?(BTreeMap)
+      return b.is_a?(BTreeMap) && a.size == b.size && a.ks.each_index.all? { |i| eq(a.ks[i], b.ks[i]) && eq(a.vs[i], b.vs[i]) } if a.is_a?(BTreeMap)
       return a == b unless a.is_a?(Value) && a.method(:==).owner == Value
-      a.discr_key == b.discr_key && eq(a.deconstruct, b.deconstruct)
+      a.discr_key == b.discr_key && a.deconstruct.zip(b.deconstruct).all? { |x, y| eq(x, y) }
     end
 
     def cmp(a, b) = Ordering.of(a <=> b)
@@ -5482,6 +5558,7 @@ module Rust
       copy ? Array.new(held * n) { |i| copy.(x[i % held]) } : (x * n).deep_dup
     end
     def repeat(x, n) = n > (1 << 40) ? TooMany.new(n) : Array.new(n) { |i| i + 1 < n ? (block_given? ? yield(x) : x.deep_dup) : x }
+    def units(n) = n < 1 << 24 ? Array.new(n, nil) : Units.new(n)
     def array_from(n) = Array.new(n) { |i| yield(i) }
     def to_vec(x) = x.is_a?(Cow) ? to_vec(x.v) : (x.is_a?(::String) ? x.bytes : x.iter.to_a)
 
@@ -5534,6 +5611,8 @@ module Rust
       out
     end
 
+    def with_last(changes, base) = with(base, changes)
+    def with_moved_last(changes, base) = with_moved(base, changes)
     def with(base, changes) = base.dup.tap { |b| changes.each { |k, v| b.instance_variable_set(IVARS[k], v) } }
     def div(a, b) = a.is_a?(::Integer) ? a.tdiv(b) : a / b
 
@@ -6149,10 +6228,10 @@ end
 module Rust
   # What std::ops ranges add to Ruby's.
   module Bounds
-    def iter(type = nil)
+    def iter(type = nil, wraps = false)
       lo, hi = self.begin, self.end
       return CharRangeIter.new(lo, hi, !exclude_end?) if lo.is_a?(Symbol)
-      return CountIter.new(lo, INT_RANGES[type].end) if type
+      return CountIter.new(lo, INT_RANGES[type], wraps) if type
       RangeIter.new(lo, hi && (exclude_end? ? hi : hi + 1), !exclude_end?)
     end
 
@@ -6279,8 +6358,12 @@ class Array
   def split_first = empty? ? None : Some[Tuple[self[0], self[1..]]]
   def split_last = empty? ? None : Some[Tuple[self[-1], self[0...-1]]]
   def windows(n) = Rust::ViewIter.new(n == 0 ? raise(Rust::Panic, "window size must be non-zero") : [size - n + 1, 0].max) { |i| self[i, n] }
-  def move_out(i) = self[i].tap { self[i] = nil; @broken = true }
+  def move_out(i) = self[i].tap { self[i] = nil; broken_at(i) }
+  def broken_at(i) = (@broken ||= []) << i % size
+  def move_rest(from, less) = (from...size - less).each { |i| move_out(i) }
   def broken? = @broken && !is_a?(Tuple)
+  # What is left of an array that something was moved out of, in the order in which rustc drops it: the last stretch first.
+  def pieces = [-1, *@broken.sort, size].each_cons(2).to_a.reverse.flat_map { |a, b| self[a + 1...b].push(*(self[a] if a >= 0)) }
   def remove_opt(i) = i < size ? Some[delete_at(i)] : None
   # To the left, or to the right if negative.
   def rotate_by!(n) = n.abs <= size ? refill(rotate(n)) : raise(Rust::Panic, "assertion failed: #{n < 0 ? "k" : "mid"} <= self.len()")

@@ -16,11 +16,15 @@ module Rust
   module Orders
     def orders_differ? = true
 
+    # A raw pointer.
+    ADDRESS = ->(x) { x.is_a?(Cellular) && x.address? }
+
     def order(a, b)
       case a
       when SplitOrder then a.partial_order(b)
       when ::Integer, ::String, ::Symbol, ::Float then a <=> b
       when Reverse then order(b._0, a._0)
+      when ADDRESS then a <=> b
       when Cellular, Rc, Cow then order(a.v, b.v)
       when BTreeMap then order(a.to_a, b.to_a)
       when BTreeSet then order(a.to_a, b.to_a)
@@ -38,6 +42,7 @@ module Rust
       case a
       when SplitOrder then a.public_send(op, b)
       when Reverse then ordered?(b._0, op, a._0)
+      when ADDRESS then a.public_send(op, b)
       when Cellular, Rc then ordered?(a.v, op, b.v)
       when Tuple
         (a.size - 1).times { |i| (c = order(a[i], b[i])) == 0 || (return c ? c.public_send(op, 0) : false) }
@@ -64,9 +69,18 @@ module Rust
       hi.equal?(Bound::Unbounded) || ordered?(x, hi.is_a?(Bound::Excluded) ? :< : :<=, hi.v)
     end
 
+    # Slices are equal if no two of their items are `!=`.
+    def eq(a, b)
+      a = a.v if a.is_a?(Cow)
+      b = b.v if b.is_a?(Cow)
+      return super if a.is_a?(Tuple) || !a.is_a?(::Array) && !a.is_a?(Slice)
+      a.size == b.size && a.size.times.none? { |i| ne(a[i], b[i]) }
+    end
+
     def ne(a, b)
       case a
-      when RefCell then !eq(a, b)
+      when RefCell, Cow then !eq(a, b)
+      when ADDRESS then a != b
       when Cellular, Rc then ne(a.v, b.v)
       when Tuple then a.each_with_index.any? { |x, i| ne(x, b[i]) }
       when ::Array, Slice then a.size != b.size || a.size.times.any? { |i| ne(a[i], b[i]) }

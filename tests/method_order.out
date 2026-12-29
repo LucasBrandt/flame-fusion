@@ -1,0 +1,12 @@
+A: ref, own mut, ref, ref
+B: own mut, own mut, own mut, own mut
+C: ref, mut, ref, ref
+D: val of &, own mut, val of &, val of &
+E: own mut, own mut, own mut, own mut
+G: val of &, val of &mut, val of &, val of &
+H: val of &, own mut, val of &, val of &
+I: ref, own mut, ref, ref
+J: val of &, mut, val of &, val of &
+own val ref mut ref
+vec of 2, slice of 2, array of 1, slice of 1
+slice of 2

@@ -1234,7 +1234,7 @@ impl<T> HashSet<T> {
     #[rb("$0.size")] fn len(&self) -> usize;
     #[rb("$0.empty?")] fn is_empty(&self) -> bool;
     #[rb("$0.clear")] fn clear(&mut self);
-    #[rb("$0.merge($1.to_a)")] fn extend(&mut self, it: Iter<T>);
+    #[rb("$0.merge($1.to_set)")] fn extend(&mut self, it: Iter<T>);
     #[rb("($0 | %1).iter")] fn union(&self, o: &HashSet<T>) -> Iter<&T>;
     #[rb("($0 & %1).iter")] fn intersection(&self, o: &HashSet<T>) -> Iter<&T>;
     #[rb("($0 - %1).iter")] fn difference(&self, o: &HashSet<T>) -> Iter<&T>;

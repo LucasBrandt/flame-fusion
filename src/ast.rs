@@ -194,6 +194,7 @@ pub struct FnDef {
     pub line: usize,
     pub foreign: bool, // from a dependency: compiled only if something uses it
     pub tracked: bool, // #[track_caller]
+    pub seen_in: Option<usize>, // as for fields, if this is a method that belongs to no trait
     pub col: usize,
     pub at: String, // for std's: where in the real one it panics, if that is not the caller's place
     pub scope: Within,
@@ -211,6 +212,7 @@ pub struct Within {
 pub struct FieldDef {
     pub name: String,
     pub ty: Ty,
+    pub seen_in: Option<usize>, // the only module that sees it, with those inside
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -303,8 +305,10 @@ pub struct Program {
     pub editions: HashMap<usize, usize>, // by expression, where it is not 2021 and could matter
     pub closure_rets: HashMap<usize, Ty>, // `|x| -> T { .. }`, by the body
     pub externs: Vec<(usize, String)>, // C functions: which of `fns`, and what the linker calls it
+    pub exports: HashMap<String, Path>, // functions the linker sees, by what it calls them
     pub tests: Vec<TestDef>,
     pub places: HashMap<usize, (usize, usize)>, // by expression: line and column
+    pub async_bodies: HashMap<(usize, usize), (usize, usize)>, // of an async fn, by its own place
     pub starts: HashMap<usize, (usize, usize)>, // the same for what stands in parentheses: where they open
     pub foreign: HashSet<String>, // the dependencies' types, traits and constants
 }

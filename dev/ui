@@ -1,0 +1,190 @@
+#!/usr/bin/env ruby
+# Runs rustc's own test suite, the programs of tests/ui that are meant to run, through Verneuil.
+#
+#   dev/ui                   everything; prints a summary and what changed against dev/ui.failing
+#   dev/ui drop/ closures    only tests whose path contains one of these; prints each failure
+#   dev/ui -u                everything, and rewrites dev/ui.failing; a test that passes on main is not added, but named
+#   dev/ui -l                like the first, but does not fetch the tests: exits with 3 if they are not here
+#   dev/ui -s drop/foo.rs    where that test is, and how it is compiled
+#
+# Fetches the tests of the installed rustc the first time. What counts is a test that rustc's stable
+# compiler accepts and that exits as it should; then stdout, stderr and the exit code are compared
+# with rustc's, as in dev/docs. Those that rustc itself calls a bug of its own (`known-bug`) are left out. A test with several revisions counts once for each that differs.
+require_relative "reference"
+
+FORMAT = "1" # of what is cached
+VERSION = `rustc --version`.split[1]
+SOURCE = File.join(MAIN, "target/rust-ui")
+TESTS = File.join(SOURCE, "tests/ui")
+
+here = ARGV.delete("-l")
+unless File.exist?(File.join(SOURCE, "version")) && File.read(File.join(SOURCE, "version")) == VERSION
+  if here
+    puts "the tests of rustc #{VERSION} are not in #{SOURCE}; dev/ui without -l fetches them"
+    exit 3
+  end
+  FileUtils.rm_rf(SOURCE)
+  system("git", "-c", "advice.detachedHead=false", "clone", "-q", "--depth", "1", "--filter=blob:none", "--sparse", "--branch", VERSION, "https://github.com/rust-lang/rust.git", SOURCE) &&
+    system("git", "-C", SOURCE, "sparse-checkout", "set", "--no-cone", "/tests/ui/") or abort "cannot fetch rustc's tests"
+  File.write(File.join(SOURCE, "version"), VERSION)
+end
+
+# What this machine is, in the words of only-x and ignore-x.
+HOST = `rustc -vV`[/host: (.*)/, 1]
+TRAITS = HOST.split("-") + [HOST, "64bit", "stable", "test"] + (HOST.include?("darwin") ? %w[macos apple unix] : []) + (HOST.include?("linux") ? %w[unix linux] : [])
+CFGS = `rustc --print cfg`.lines(chomp: true)
+
+# [["compile-flags", "-O"], ..]: the directives that hold for this revision.
+def directives(src, revision = nil)
+  src.scan(%r{^\s*//@\s*(?:\[([^\]]*)\])?\s*([\w-]+)(?::?[ \t]*(.*?))?[ \t]*$}).filter_map do |revs, name, value|
+    [name, value] if revs.nil? || revs.split(",").map(&:strip).include?(revision)
+  end
+end
+
+# One file and how to compile it, for either compiler.
+class Unit
+  attr_reader :path, :src, :edition, :name
+
+  def initialize(path, revision = nil, macro: false)
+    @path, @revision = path, revision
+    @src = File.read(path, encoding: "UTF-8").scrub
+    @all = directives(@src, revision)
+    @macro = macro || @src.match?(/^#!\[crate_type *= *"proc-macro"\]/)
+    @edition = self["edition"].last&.then { |e| e[/\d{4}/] } || self["compile-flags"].join(" ")[/--edition[ =](\d{4})/, 1] || "2015"
+    @name = @src[/^#!\[crate_name *= *"(\w+)"\]/, 1] || File.basename(path, ".rs").tr("-", "_")
+  end
+
+  def [](directive) = @all.filter_map { |n, v| v if n == directive }
+
+  def flags
+    @flags ||= self["compile-flags"].join(" ").split.then { |f| f.join("\0").gsub(/--edition[=\0]\d{4}/, "").gsub(/-C\0/, "-C").split("\0").reject(&:empty?) } +
+      (@revision ? ["--cfg", @revision, "-Aunexpected_cfgs"] : [])
+  end
+
+  def test? = flags.include?("--test")
+
+  # => [[name to use, or nil if only `extern crate` finds it, unit], ..]
+  def aux
+    @aux ||= [["aux-build", false], ["proc-macro", true], ["aux-crate", false]].flat_map do |directive, macro|
+      self[directive].map do |v|
+        file = v.split("=").last.strip.sub(/^\w+:(?=\w)/, "")
+        unit = Unit.new(File.join(@path[%r{.*/auxiliary(?=/)}] || File.join(File.dirname(@path), "auxiliary"), file), macro:)
+        [v.include?("=") ? v.split("=").first.sub(/.*:/, "").strip : (unit.name if macro), unit]
+      end
+    end
+  end
+
+  def macro? = @macro
+  def everything = [@src, @edition, flags, aux.map { |n, u| [n, u.everything] }]
+
+  # What `-C name` or `-C name=yes` says, or nil.
+  def codegen(name) = flags.join(" ").tr("_", "-")[/#{name}(=\w+)?/]&.then { |given| !given.match?(/=(no|n|off|false)$/) }
+
+  def debug_assertions?
+    given = codegen("debug-assertions")
+    given.nil? ? !flags.join(" ").match?(/(^| )-O\b|opt-level=[^0]/) : given
+  end
+
+  def overflow_checks? = codegen("overflow-checks").then { |given| given.nil? ? debug_assertions? : given }
+
+  # => what rustc has to say, or nil if all is well.
+  def rustc(dir, out, main: true)
+    externs = aux.flat_map do |name, u|
+      kind = u.macro? ? "proc-macro" : "rlib"
+      file = File.join(dir, u.macro? ? "lib#{u.name}.#{RbConfig::CONFIG["host_os"].include?("darwin") ? "dylib" : "so"}" : "lib#{u.name}.rlib")
+      err = u.rustc(dir, file, main: false) unless File.exist?(file)
+      return err if err
+      name ? ["--extern", "#{name}=#{file}"] : []
+    end
+    type = main ? [] : ["--crate-type", @macro ? "proc-macro" : "rlib", "--crate-name", @name]
+    type += ["--extern", "proc_macro"] if @macro
+    _, err, status = Comparison.run("rustc", "--edition", @edition, "-A", "warnings", *flags, *type, *externs, "-L", dir, @path, "-o", out)
+    err if status != 0
+  end
+
+  def cfgs = flags.each_cons(2).filter_map { |a, b| b if a == "--cfg" } + (test? ? ["test"] : [])
+
+  # Adds this and what it needs to the plan; => its number.
+  def plan(lines, seen, dir)
+    seen[@path] ||= begin
+      deps = aux.map { |name, u| [name || u.name, u.plan(lines, seen, dir)] }
+      path = @path
+      if @macro
+        path = File.join(dir, "#{File.basename(dir)}.#{@name}.macro.rb")
+        own = CFGS.map { |c| "cfg #{c}" }
+        host = {}
+        ours = aux.map { |name, u| [name || u.name, u.plan(own, host, dir)] }
+        own.push("crate #{@name} #{@edition} #{@path}", *cfgs.map { |c| "cfg #{c}" }, *ours.map { |n, i| "dep #{n} #{i}" }, "proc-macro")
+        err = Unit.verneuil(own, path, []) and throw :failed, err
+        deps = []
+      end
+      lines.push("crate #{@name} #{@edition} #{path}", *cfgs.map { |c| "cfg #{c}" }, *deps.map { |n, i| "dep #{n} #{i}" })
+      lines << "proc-macro" if @macro
+      lines.count { |l| l.start_with?("crate ") } - 1
+    end
+  end
+
+  def self.verneuil(lines, out, options)
+    File.write("#{out}.plan", lines.join("\n") + "\n")
+    _, err, status = Comparison.run(NATIVE, "--plan", *options, "#{out}.plan", "-o", out, limit: 20)
+    err if status != 0
+  end
+
+  def verneuil(out)
+    dir = out.delete_suffix(".rb")
+    FileUtils.mkdir_p(dir)
+    lines = CFGS.reject { |c| c == "debug_assertions" }.map { |c| "cfg #{c}" }
+    lines << "cfg debug_assertions" if debug_assertions?
+    catch(:failed) do
+      plan(lines, {}, dir)
+      lines << "test" if test?
+      Unit.verneuil(lines, out, overflow_checks? ? [] : ["--unchecked"])
+    end
+  end
+end
+
+def tests
+  Dir[File.join(TESTS, "**/*.rs")].sort.reject { |f| f.include?("/auxiliary/") }.flat_map do |file|
+    src = File.read(file, encoding: "UTF-8").scrub
+    next [] unless src.match?(%r{^\s*//@.*\brun-(pass|fail)}) && !src.match?(/^\s*#!\[(cfg_attr\([^)]*, *)?feature/)
+    revisions = directives(src).to_h["revisions"]&.split || [nil]
+    seen = []
+    revisions.filter_map do |rev|
+      d = directives(src, rev)
+      names = d.map(&:first)
+      next if (names & %w[run-pass run-fail]).empty? || names.intersect?(%w[rustc-env unset-rustc-env known-bug])
+      only = names.filter_map { |n| n[/^only-(.*)/, 1] }
+      next if (only.any? && (only & TRAITS).empty?) || names.any? { |n| n.start_with?("ignore-") && TRAITS.include?(n.delete_prefix("ignore-")) }
+      unit = Unit.new(file, rev)
+      # Most revisions are about how rustc goes about it. Only what the program can see makes another test.
+      told = src.gsub(%r{^\s*//@.*}, "").match?(/\b#{Regexp.escape(rev)}\b/) if rev
+      same = [unit.edition, unit.flags - ["--cfg", rev], unit.aux.map { |_, u| u.everything }, told && rev]
+      next if seen.include?(same)
+      seen << same
+      ["#{file.delete_prefix("#{TESTS}/")}#{"##{rev}" if rev}", unit, names.include?("run-fail") ? (1..255).to_a : [0]]
+    rescue Errno::ENOENT
+      nil # an auxiliary file that is not where the others are
+    end
+  end
+end
+
+ui = Comparison.new("ui")
+update = !!ARGV.delete("-u")
+show = !!ARGV.delete("-s")
+filters = ARGV
+list = tests
+list.select! { |id, *| filters.any? { |f| id.include?(f) } } unless filters.empty?
+if show
+  list.each { |_, u, _| puts "#{u.path} --edition #{u.edition} #{u.flags.join(" ")} #{u.aux.map { |_, a| a.path }.join(" ")}".strip }
+  exit
+end
+
+list.map! do |id, unit, codes|
+  build = lambda do |who, out|
+    who == :rustc ? unit.rustc(File.dirname(out), out) : unit.verneuil(out)
+  end
+  env = unit["exec-env"].to_h { |v| v.split("=", 2) }
+  key = Digest::SHA256.hexdigest([FORMAT, VERSION, unit.everything, unit["run-flags"], env].inspect)[0, 24]
+  Example.new(id:, src: unit.src, key:, codes:, env:, args: unit["run-flags"].join(" ").split, build:)
+end
+exit(ui.report(list, whole: filters.empty?, update:))

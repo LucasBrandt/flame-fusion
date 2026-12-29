@@ -766,8 +766,13 @@ pub trait Write {
         Ok(())
     }
 
-    #[at("core/src/io/write.rs:411:17")]
     fn write_fmt(&mut self, args: fmt::Arguments<'_>) -> Result<()> {
+        self.write_fmt_pieces(args)
+    }
+
+    // Not std's: what write_fmt does there, for the writers here that take a shorter way.
+    #[at("core/src/io/write.rs:411:17")]
+    fn write_fmt_pieces(&mut self, args: fmt::Arguments<'_>) -> Result<()> {
         let mut result = Ok(());
         let done = deliver(args, |s: &str, _: bool| match self.write_all(s.as_bytes()) {
             Ok(()) => Ok(()),

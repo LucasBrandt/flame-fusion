@@ -1,0 +1,23 @@
+drop first
+9 -2 -1 5 0 8
+[0, 2] red green true false
+true
+2 3 [(1, 3), (1, 4), (2, 3)]
+drop x
+after x
+drop tail
+after tail
+drop one
+moved out
+drop two
+moved b
+[] [D("constant")] constant
+drop constant
+drop marker
+green 2
+door true
+shut hinge
+door false
+drop q
+drop p
+drop constant

@@ -98,7 +98,8 @@ module Rust
 
   # Things Ruby has no way to take apart: they can be moved around whole, and that is all.
   class OpaqueType < Type
-    def initialize(name, size, align, cell: false) = (super(name, size, align); @cell = cell)
+    # The block makes the only value there is of this type, if there is just one.
+    def initialize(name, size, align, cell: false, &only) = (super(name, size, align); @cell, @only = cell, only)
     def plain? = false
     def in_place? = !@cell
 
@@ -112,7 +113,10 @@ module Rust
     end
 
     def bytes(_) = unknown("cannot look at the bytes of `#{@name}`")
-    def build(mem, at) = mem.is_a?(Mem) && !mem.bytes_written?(at, least) ? nil : raise(Unsupported, "these bytes were not written as a `#{@name}`, and cannot be read as one")
+    def build(mem, at)
+      return @only.call if @only
+      mem.is_a?(Mem) && !mem.bytes_written?(at, least) ? nil : raise(Unsupported, "these bytes were not written as a `#{@name}`, and cannot be read as one")
+    end
   end
 
   # Pointers of every kind. What stands for them differs: a raw pointer is a Ptr, a reference is
@@ -910,11 +914,23 @@ module Rust
         return list(x, type, 0, x.is_a?(::String) ? x.bytesize : x.size) if type.is_a?(SliceType) && (x.is_a?(Array) || x.is_a?(::String))
         return new(Mem.of(x, :@mem) { Mem.new(nil, type.align, x).tap { |m| m.slots[0] = [type, x] } }, 0, type) if x.is_a?(Cell) && !type.is_a?(WrapType)
         return new(Mem.buffer(x, type.item), 0, type) if type.is_a?(ArrayType) && x.is_a?(Array)
-        return new(Mem.root(x, type, Cell.new(x)), 0, type) if type.in_place? && !x.nil?
+        return new(Mem.root(x, type, Cell.new(x)), 0, type) if type.in_place? && IMMEDIATE.none? { |c| c === x }
         # Only the value is left of this reference.
         new(Mem.alloc(type.size, type.align, type => x).tap { |m| m.home = :lost }, 0, type)
       end
     end
+
+    # A field of something that is sized only for those who made it. Maybe they left word.
+    def self.part(x, key, type)
+      name = IVARS[key]
+      known = x.instance_variable_get(:@mem)&.slots&.[](0)&.first
+      at, = known.parts(x).find { |_, _, k| k == name } if known.is_a?(StructType)
+      return of(x, known).field(at, type) if at
+      v = x.instance_variable_get(name)
+      of(IMMEDIATE.any? { |c| c === v } || !type.in_place? ? x.ref_at(key) : v, type)
+    end
+
+    IMMEDIATE = [::Integer, ::Float, ::Symbol, true, false, nil].freeze
 
     def self.list(x, type, at, size)
       item = type.item
@@ -931,11 +947,16 @@ module Rust
     def self.code(f, type) = new(Mem.of_code(f), 0, type)
     def self.null(type) = new(nil, 0, type)
     def self.dangling(type) = new(nil, type.align, type)
-    def self.at(addr, type) = (mem, at = Mem.at(addr); mem ? new(mem, at, type) : new(nil, addr, type))
+    def self.at(addr, type)
+      addr %= 1 << 64 # `-1 as *const u8`
+      mem, at = Mem.at(addr)
+      mem ? new(mem, at, type) : new(nil, addr, type)
+    end
 
     GLOBALS = {}
     def self.global(name, type, get, set) = GLOBALS[name] ||= local(type, get, set)
 
+    def address? = true
     def narrow = @type.is_a?(SliceType) ? self : Ptr.new(@mem, @at, @type)
     def deep_dup = self
     def cell = Place.new(@mem, @at, @type, @extra)
@@ -1151,6 +1172,7 @@ module Rust
 
   # A reference that knows its place: a cell like any other, unlike the pointer it is made from.
   class Place < Ptr
+    def address? = false
     def cell = self
     def raw = Ptr.new(@mem, @at, @type, @extra)
     def ==(other) = v == (other.is_a?(Cellular) ? other.v : other)
@@ -1257,12 +1279,12 @@ module Rust
     # A C function that somebody has the address of.
     def ffi_at(addr, args, ret)
       raise Unsupported, "this is not a pointer to a function" if addr < 4096
-      require "fiddle"
+      load_fiddle
       (@ffi ||= {})[addr] ||= Foreigner.new(Fiddle::Function.new(addr, args.map { |a| ffi_type(a) }, ffi_type(ret)), args, ret)
     end
 
     def ffi(name, args, ret)
-      require "fiddle"
+      load_fiddle
       (@ffi ||= {})[name] ||= Foreigner.new(Fiddle::Function.new(Fiddle.dlopen(nil)[name], args.map { |a| ffi_type(a) }, ffi_type(ret)), args, ret)
     end
   end

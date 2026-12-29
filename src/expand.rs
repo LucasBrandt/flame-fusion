@@ -409,6 +409,8 @@ impl Parser {
                 std::process::exit(1)
             }
         };
+        // rustc does not see these either.
+        let text = text.trim_start_matches('\u{FEFF}').replace("\r\n", "\n");
         let base = add_file(path);
         let mut toks = lex_for(&text, self.mods.krate, base + 1, self.mods.crates[self.mods.krate].hosts);
         toks.pop();

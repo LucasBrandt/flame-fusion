@@ -293,7 +293,7 @@ impl Lexer<'_> {
             self.quote();
         } else if c >= 128 || c.is_ascii_whitespace() || c == 11 {
             let c = self.char_here();
-            if !c.is_whitespace() {
+            if !c.is_whitespace() && c != '\u{200E}' && c != '\u{200F}' {
                 die(self.line, &format!("unknown start of token: {}", c));
             }
             self.pos += c.len_utf8();

@@ -94,6 +94,9 @@ pub fn read_plan(text: &str) -> Vec<Crate> {
 
 // `all(unix, not(feature = "std"))`. Leaves `i` after the predicate.
 fn cfg_at(toks: &Vec<Tok>, i: &mut usize, cfgs: &HashSet<String>) -> bool {
+    while is_hidden(&toks[*i]) {
+        *i += 1;
+    }
     let key = toks[*i].text.clone();
     let line = toks[*i].line;
     if toks[*i].kind != T::Ident {

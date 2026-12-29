@@ -1,0 +1,84 @@
+#!/usr/bin/env ruby
+# Does src/trim.rs leave out anything that a program does call? dev/reach reads the code; this runs it:
+# each program with all of the runtime, noting which methods get called, by whomever, Ruby's own classes
+# included. Every one of them has to be in the program as it normally comes out, but for LOADING.
+#
+#   dev/called                  every program in tests/, and as many again of rustc's (see dev/ui)
+#   dev/called tests/json.rs    just these
+require "open3"
+require "tmpdir"
+require_relative "../tests/slots"
+
+ROOT = File.expand_path("..", __dir__)
+MAIN = File.dirname(File.expand_path(`git -C #{ROOT} rev-parse --git-common-dir`.strip, ROOT))
+VERNEUIL = ENV["VERNEUIL"] || File.join(ROOT, "target/debug/verneuil")
+
+# Runs before the program, and writes down at its end which lines have a method that was called.
+SPY = <<~RUBY
+  require "coverage"
+  Coverage.setup(methods: true)
+  Coverage.resume
+  module Spy
+    def self.tell
+      return if @told
+      @told = true
+      list = Coverage.peek_result.fetch($PROGRAM_NAME, nil) || Coverage.peek_result.values.first
+      File.write(ENV["CALLED"], (list || {}).fetch(:methods, {}).filter_map { |(_, name, from, _, to, _), n| [name, from, to].join(" ") if n > 0 }.join("\\n"))
+    end
+    def exit!(*) = (Spy.tell; super)
+    def abort(*) = (Spy.tell; super)
+  end
+  Kernel.prepend(Spy); Kernel.singleton_class.prepend(Spy); Process.singleton_class.prepend(Spy); Object.prepend(Spy)
+  at_exit { Spy.tell }
+RUBY
+
+# What the runtime calls while it is being read, on behalf of classes that are gone.
+LOADING = ["def self.finish", "def self.table", "def initialize = super(nil, 1, self)", "def self.tuple_fields(*names) = define_fields(names, true)"].freeze
+
+def lost(file, dir)
+  base = File.join(dir, file.gsub(/\W/, "_"))
+  edition = File.foreach(file).first(12).join[/edition: *(\d+)/, 1] || (file.include?("tests/ui") ? "2015" : "2021")
+  [[{ "VERNEUIL_FULL_RUNTIME" => "1" }, "full"], [{}, "own"]].each do |env, kind|
+    _, ok = Open3.capture2e(env, VERNEUIL, "--edition", edition, file, "-o", "#{base}.#{kind}.rb")
+    return nil unless ok.success?
+  end
+  File.write("#{base}.spy.rb", SPY)
+  input = file.sub(/\.rs$/, ".in")
+  pid = spawn({ "CALLED" => "#{base}.called", "RUBY_THREAD_VM_STACK_SIZE" => "268435456" }, RbConfig.ruby, "--disable-gems", "-r", "#{base}.spy.rb", "#{base}.full.rb",
+    in: File.exist?(input) ? input : File::NULL, out: File::NULL, err: File::NULL, chdir: dir)
+  waiter = Thread.new { Process.wait(pid) }
+  waiter.join(60) || (Process.kill(:KILL, pid); waiter.join)
+  return nil unless File.exist?("#{base}.called")
+  full, own = %w[full own].map { |k| File.read("#{base}.#{k}.rb") }
+  lines = full.lines
+  File.readlines("#{base}.called", chomp: true).filter_map do |l|
+    name, from, to = l.split(" ")
+    text = lines[from.to_i - 1..to.to_i - 1].join
+    text.lstrip.start_with?("def ") && !own.include?(text) && !LOADING.include?(text.lines.first.strip) ? "#{name}  (#{text.lines.first.strip[0, 90]})" : nil
+  end
+end
+
+files = ARGV.map { |f| File.expand_path(f) }
+if files.empty?
+  files = Dir[File.join(ROOT, "tests/*.rs")]
+  others = Dir[File.join(MAIN, "target/rust-ui/tests/ui/**/*.rs")].grep_v(/auxiliary/).select { |f| File.read(f, encoding: "BINARY").match?(%r{^//@ *run-pass}) }
+  files += others.shuffle(random: Random.new(1)).first(files.size)
+end
+queue = Queue.new
+files.each { |f| queue << f }
+queue.close
+found, seen = Hash.new { |h, k| h[k] = [] }, 0
+lock = Mutex.new
+Dir.mktmpdir do |dir|
+  Array.new((ENV["JOBS"] || 8).to_i) do
+    Thread.new do
+      while (f = queue.pop)
+        names = Slots.hold { lost(f, dir) } or next
+        lock.synchronize { seen += 1; names.each { |n| found[n] << File.basename(f) } }
+      end
+    end
+  end.each(&:join)
+end
+found.sort.each { |n, by| puts "gone, but called: #{n} by #{by.uniq.first(3).join(", ")}#{" and #{by.uniq.size - 3} more" if by.uniq.size > 3}" }
+puts "#{seen} programs, #{found.size} methods missing"
+exit found.empty?

@@ -96,7 +96,7 @@ These run, but can give a different answer, because Ruby has nothing to answer w
 ## Options
 
 - `--bare` leaves the runtime out of the output; run it with `ruby -I runtime`.
-- `--unchecked` drops integer overflow checks.
+- `--unchecked`: integers that overflow wrap around instead of panicking, as after `cargo build --release`.
 
 ## Tests
 

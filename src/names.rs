@@ -205,7 +205,7 @@ RUNTIME.split("def ").skip(1).map(|rest| &rest[..rest.find([' ', '(', '\n', '?',
 // Methods on Ruby's own classes must not shadow the ones that are already there.
 pub fn core_method_ident(name: &str) -> String {
     let taken = [
-        "__id__", "__send__", "abs", "abs2", "add", "angle", "append", "append_all", "append_as_bytes", "arg",
+        "__id__", "__send__", "allocate", "make", "name", "new", "abs", "abs2", "add", "angle", "append", "append_all", "append_as_bytes", "arg",
         "arity", "as_chunks_mut", "as_i128", "as_i16", "as_i32", "as_i64", "as_i8", "as_isize", "as_mut_ptr",
         "as_ptr", "as_rchunks_mut", "as_u128", "as_u16", "as_u32", "as_u64", "as_u8", "as_usize", "assoc",
         "at", "at_unchecked", "at_unchecked_ref", "b", "binary_search", "binary_search_by",

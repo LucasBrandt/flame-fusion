@@ -25,6 +25,7 @@ Machinery (cells, drop glue, borrow counting, capacity) is emitted only when the
 | `src/parser.rs`, `src/ast.rs` | The tree. |
 | `src/prelude.rs` | Reads `std.rsi` with the same parser, a method only once its name comes up. |
 | `src/infer.rs` | Type inference and trait resolution (`Cx`). Questions it cannot answer yet wait in `Pending`. |
+| `src/consteval.rs` | Constants that types are made of, `const fn`s included, worked out before there are types. |
 | `src/program.rs` | Which generic instances exist, what they are called, how classes are assembled. |
 | `src/codegen.rs` | Expressions, statements, patterns, drops, closures (`Gen`). |
 | `src/tokens.rs` | `stringify!`: tokens back to text. |
@@ -163,6 +164,12 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
 - `dev/docs [path parts]` runs the standard library's own documentation examples and compares with
   rustc. `dev/docs vec/mod.rs` prints each failure; `dev/docs -s vec/mod.rs:123` shows the example.
   `dev/docs.failing` is the list of what does not pass yet.
+- `dev/ui [path parts]` does the same with rustc's own test suite, the programs of `tests/ui` that run:
+  every corner of the language, and none of it written with us in mind. `dev/ui.failing` lists what fails.
+  Both lists only shrink: what counts is the one on main where the branch left it, and `-u` names a test that
+  works there instead of adding it. If rustc's tests are not on this machine, `dev/land` says that it ran without.
+- `dev/called [programs]` runs programs with the whole runtime and checks that every method that was
+  called, by Ruby itself included, is still there in the runtime they normally get.
 - `dev/programs/check [-r] [names]` runs programs that use serde, clap, regex and others from crates.io, and
   compares stdout, stderr and exit code with what cargo's did (`--expect` writes that down). `-r` hosts the
   compiler in Ruby, as users have it: minutes instead of seconds. `dev/land` runs those whose crates are on this
@@ -200,7 +207,7 @@ not compile in `fail.out`; no network. The documentation examples are easy ones,
 the way an awkward user would: through generics, trait objects, closures, `&mut`, and with values that
 have a `Drop`.
 
-`bin/verneuil` and `dev/docs.failing` are generated. Do not commit them; `dev/land` does, by amending your last commit.
+`bin/verneuil`, `dev/docs.failing` and `dev/ui.failing` are generated. Do not commit them; `dev/land` does, by amending your last commit.
 
 ### Copies of enums, and of what closures capture
 

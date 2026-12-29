@@ -166,6 +166,9 @@ impl Gen {
             Ty::Con(n, args) => (n.clone(), args.clone()),
             _ => return format!("opaque(\"{}\", {}, {}{})", shown, size, align, cell),
         };
+        if n == "fnitem" {
+            return format!("opaque(\"{}\", 0, 1{}){}", shown, cell, self.only_fn(&args));
+        }
         let own = self.cx.is_user(&n);
         if n.starts_with("Atomic") && !own {
             let inner = if n == "AtomicPtr" { con1("*ptr", args[0].clone()) } else { con(&n[6..].to_lowercase()) };
@@ -200,7 +203,7 @@ impl Gen {
             Some(l) => l,
             None => {
                 return match self.only_field(t, &n, &args) {
-                    Some(fields) => format!("struct(\"{}\", nil, 8, {}{})", shown, self.class_ref(t), fields),
+                    Some(fields) => format!("struct(\"{}\", nil, {}, {}{})", shown, self.cx.flexible(t).map(|l| l.align).unwrap_or(8), self.class_ref(t), fields),
                     None => format!("opaque(\"{}\", nil, 8{})", shown, cell),
                 };
             }
@@ -247,6 +250,19 @@ impl Gen {
         format!("opaque(\"{}\", {}, {}{})", shown, size, align, cell)
     }
 
+    // The function that has this type, all of which is known without looking at any bytes.
+    fn only_fn(&mut self, args: &Vec<Ty>) -> String {
+        if let Some(Ty::Con(id, of)) = args.get(1) {
+            let c = Callee { sig: id[1..].parse().unwrap(), args: of[1..].to_vec(), self_ty: of[0].clone() };
+            let sig = &self.cx.sigs[c.sig];
+            if sig.owner.is_empty() && sig.user && !self.is_tracked(c.sig) && !self.cx.mixed_fns.contains(id) {
+                let c = self.cx.close(&c);
+                return format!(" {{ TOPLEVEL_BINDING.receiver.method(:{}) }}", self.name_ref(&c));
+            }
+        }
+        String::new()
+    }
+
     // A struct whose size nobody knows, but that is nothing but a wrapper: where its fields are.
     fn only_field(&mut self, t: &Ty, n: &str, args: &Vec<Ty>) -> Option<String> {
         let s = self.cx.structs.get(n).cloned()?;
@@ -254,6 +270,9 @@ impl Gen {
             return None;
         }
         let types = self.cx.fields_of(&s.generics, args, &s.fields);
+        if let Some(l) = self.cx.flexible(t) {
+            return Some(self.pieces(&l, &types, &s.fields));
+        }
         let big = types.iter().filter(|t| !matches!(self.cx.layout_of(t), Ok(l) if l.size == 0)).count();
         if big != 1 {
             return None;
@@ -309,7 +328,7 @@ impl Gen {
                     None => {
                         // The layout is unknown, but the object is there to point into.
                         let s = self.base(base, e.id);
-                        if by_cell { format!("Rust::Ptr.of({}.ref_at({}), {})", atom(&s), key, ty) } else { format!("Rust::Ptr.of({}, {})", self.expr(e), ty) }
+                        if by_cell || is_dyn(&self.exact_ty(e)) { format!("Rust::Ptr.part({}, {}, {})", s, key, ty) } else { format!("Rust::Ptr.of({}, {})", self.expr(e), ty) }
                     }
                 }
             }

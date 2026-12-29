@@ -2,7 +2,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::ast::*;
-use crate::infer::{subst_con, FMT_TRAITS};
+use crate::infer::{is_con, subst_con, FMT_TRAITS};
 use crate::bridge::{main_of, read_header, Bridge, Export};
 use crate::lexer::{lex, Tok, T};
 use crate::crates::{cfg_true, Attrs, Crate};
@@ -25,6 +25,7 @@ pub struct Parser {
     pub waiting: usize, // attributes nobody knows yet: a macro, or read by one
     pub exports: Vec<Export>, // if this is a macro crate
     pub helpers: HashSet<String>, // attributes that derive macros read
+    exporting: Vec<(String, String)>, // the functions of the impl at hand that the linker sees
     pub dry: bool, // only measuring: declare nothing
     pub sources: Vec<(usize, Vec<Tok>)>, // crates read and declared, dependencies first
     pub unresolved: Vec<(String, usize)>, // item macros the last walk could not find
@@ -45,6 +46,8 @@ pub struct Parser {
     is_const: bool,     // the qualifiers just read included `const`
     variadic: bool,     // the signature just read ended in `...`
     impl_trait: String, // the trait of the impl being read
+    labels: Vec<String>, // of the loops and blocks around what is being read
+    impl_assoc: Option<(Ty, Vec<String>)>, // the same with its arguments, and the types it names
     vague: String, // the last thing in a type that rustc's names tell apart and `Ty` does not
     of_impl: String, // how the full path of the next method starts
     pub late: Vec<Late>, // of std.rsi: see prelude.rs
@@ -146,6 +149,11 @@ pub fn is_low(toks: &[Tok]) -> bool {
     (pointers && raw) || named.iter().any(|w| !own.contains(w))
 }
 
+// What the linker calls this function, if it gets to see it.
+fn exported(attrs: &Attrs, name: &str) -> Option<String> {
+    attrs.text("export_name").or(if attrs.has("no_mangle") { Some(name.to_string()) } else { None })
+}
+
 pub fn parse_crates(crates: Vec<Crate>, std: &Parser, bridge: Bridge) -> Parser {
     let mut p = Parser::over(Vec::new(), std.next_id);
     p.bridge = bridge;
@@ -212,6 +220,23 @@ pub fn parse_crates(crates: Vec<Crate>, std: &Parser, bridge: Bridge) -> Parser 
         let f = Rc::make_mut(&mut p.prog.fns[k]);
         let kinds: Vec<String> = f.params.iter().map(|x| format!(":{}", ffi_name(x.ty.as_ref().unwrap(), &aliases))).collect();
         let slots: Vec<String> = (1..=kinds.len()).map(|i| format!("${}", i)).collect();
+        if let Some(path) = p.prog.exports.get(&link) {
+            // The program links to itself.
+            let line = f.line;
+            let mut args = Vec::new();
+            for (i, x) in f.params.iter_mut().enumerate() {
+                let name = format!("a{}", i + 1);
+                x.pat = Pat { id: p.next_id, line, kind: PatKind::Bind(name.clone(), false, RefKind::Move, None) };
+                let own = Path { segs: vec![name.clone()], canon: vec![name], gens: Vec::new(), owner_gens: Vec::new(), owner: None };
+                args.push(Expr { id: p.next_id + 1, line, kind: ExprKind::Path(own) });
+                p.next_id += 2;
+            }
+            let to = Expr { id: p.next_id, line, kind: ExprKind::Path(path.clone()) };
+            let call = Expr { id: p.next_id + 1, line, kind: ExprKind::Call(Box::new(to), args) };
+            p.next_id += 2;
+            f.body = Some(Block { stmts: Vec::new(), tail: Some(Box::new(call)) });
+            continue;
+        }
         let ret = if f.ret == unit() { "void".to_string() } else { ffi_name(&f.ret, &aliases) };
         f.rb = format!("Rust.ffi(\"{}\", [{}], :{}).call({})", link, kinds.join(", "), ret, slots.join(", "));
         if p.low && ret == "ptr" {
@@ -435,6 +460,7 @@ impl Parser {
             macros: HashMap::new(),
             macro_log: Vec::new(),
             marks: 0,
+            exporting: Vec::new(),
             dry: false,
             sources: Vec::new(),
             unresolved: Vec::new(),
@@ -460,6 +486,8 @@ impl Parser {
             is_const: false,
             variadic: false,
             impl_trait: String::new(),
+            labels: Vec::new(),
+            impl_assoc: None,
             vague: String::new(),
             of_impl: String::new(),
             late: Vec::new(),
@@ -581,6 +609,21 @@ impl Parser {
             }
             self.pos += 1;
         }
+    }
+
+    // The same for what is only seen in some module: gives which, unless it is seen from further away. Std's
+    // files are not that careful.
+    fn secret(&mut self) -> Option<usize> {
+        let (vis, at) = visibility(&self.toks, self.pos);
+        self.pos = at;
+        if vis > 0 || self.mods.krate > self.mods.main {
+            return None;
+        }
+        let mut home = self.cur;
+        while self.mods.list[home].is_block {
+            home = self.mods.list[home].parent;
+        }
+        Some(home)
     }
 
     fn visibility(&mut self) -> bool {
@@ -834,6 +877,7 @@ impl Parser {
                     self.prog.fns.push(Rc::new(f));
                     continue;
                 }
+                f.tracked = attrs.has("track_caller");
                 let link = c_name.unwrap_or(f.name.clone());
                 self.prog.externs.push((self.prog.fns.len(), link));
                 f.name = self.define_value(&f.name);
@@ -848,6 +892,10 @@ impl Parser {
             f.at = attrs.text("at").or(attrs.word("at")).unwrap_or_default();
             let plain = f.name.clone();
             f.name = self.define_value(&f.name);
+            if let Some(link) = exported(&attrs, &plain) {
+                let segs = vec![f.name.clone()];
+                self.prog.exports.insert(link, Path { segs: segs.clone(), canon: segs, gens: Vec::new(), owner_gens: Vec::new(), owner: None });
+            }
             if attrs.has("test") {
                 let path = &self.mods.list[self.cur].path;
                 self.prog.tests.push(TestDef {
@@ -904,7 +952,8 @@ impl Parser {
             let supers = if self.eat(":") { self.bounds() } else { Vec::new() };
             self.where_clause(&mut generics);
             let of = self.mods.homes.paths.get(&name).cloned().unwrap_or_default();
-            let body = self.impl_body(&of);
+            let mut body = self.impl_body(&of);
+            body.fns.iter_mut().for_each(|f| Rc::make_mut(f).seen_in = None);
             self.prog.traits.push(TraitDef { name, generics, supers, assoc: body.decls, fns: body.fns, consts: body.consts });
         } else if self.is("const") || self.is("static") {
             let mut c = self.const_def();
@@ -1035,9 +1084,9 @@ impl Parser {
                     self.skip_part(true);
                     continue;
                 }
-                self.visibility();
+                let seen_in = self.secret();
                 let ty = self.ty();
-                fields.push(FieldDef { name: format!("_{}", fields.len()), ty });
+                fields.push(FieldDef { name: format!("_{}", fields.len()), ty, seen_in });
                 self.eat(",");
             }
             return (Shape::Tuple, fields);
@@ -1048,11 +1097,11 @@ impl Parser {
                     self.skip_part(true);
                     continue;
                 }
-                self.visibility();
+                let seen_in = self.secret();
                 let name = self.ident();
                 self.expect(":");
                 let ty = self.ty();
-                fields.push(FieldDef { name, ty });
+                fields.push(FieldDef { name, ty, seen_in });
                 self.eat(",");
             }
             return (Shape::Named, fields);
@@ -1225,7 +1274,7 @@ impl Parser {
         let line = self.line();
         let is_const = self.is_const;
         let mut start = self.pos;
-        while start > 0 && ["pub", "const", "async", "unsafe", "extern"].contains(&self.toks[start - 1].text.as_str()) {
+        while start > 0 && ["pub", "const", "async", "unsafe", "safe", "extern"].contains(&self.toks[start - 1].text.as_str()) {
             start -= 1;
         }
         let col = self.toks[start].col;
@@ -1312,11 +1361,15 @@ impl Parser {
         let owner = if self.of_impl.is_empty() { self.mods.path_of(self.cur) } else { std::mem::take(&mut self.of_impl) };
         let here = std::mem::replace(&mut self.mods.here, format!("{}::{}", owner, name));
         let inside = self.mods.list.len();
+        if is_async {
+            let at = self.toks[self.pos].clone();
+            self.prog.async_bodies.insert((line, col), (at.line, at.col));
+        }
         let body = if self.eat(";") { None } else { Some(self.block()) };
         let scope = Within { home: self.cur, from: inside, to: self.mods.list.len() };
         self.mods.here = here;
         let has_closure = self.closures > before;
-        FnDef { name, generics, self_kind, self_is_mut, params, ret, body, rb: String::new(), has_closure, is_async, is_const, needs_sized, self_ty, line, foreign: self.in_dependency(), tracked: false, col, at: String::new(), scope }
+        FnDef { name, generics, self_kind, self_is_mut, params, ret, body, rb: String::new(), has_closure, is_async, is_const, needs_sized, self_ty, line, foreign: self.in_dependency(), tracked: false, seen_in: None, col, at: String::new(), scope }
     }
 
     fn impl_def(&mut self, line: usize) {
@@ -1340,15 +1393,56 @@ impl Parser {
             _ => String::new(),
         };
         let outer = std::mem::replace(&mut self.impl_trait, name);
+        let types = self.types_ahead();
+        let outer_assoc = std::mem::replace(&mut self.impl_assoc, trait_ty.clone().map(|t| (t, types)));
         let names: Vec<String> = generics.iter().map(|g| g.name.clone()).collect();
         let of = self.mods.homes.of_impl(&self.mods.path_of(self.cur), trait_ty.as_ref(), &self_ty, &names);
         let mut body = self.impl_body(&of);
         self.impl_trait = outer;
+        self.impl_assoc = outer_assoc;
+        for (link, name) in std::mem::take(&mut self.exporting) {
+            let (of, owner_gens) = match &trait_ty {
+                Some(Ty::Con(n, args)) => (n.clone(), args.clone()),
+                _ => ("<>".to_string(), Vec::new()),
+            };
+            let segs = vec![of, name];
+            self.prog.exports.insert(link, Path { segs: segs.clone(), canon: segs, gens: Vec::new(), owner_gens, owner: Some(self_ty.clone()) });
+        }
+        if trait_ty.is_some() {
+            // Whoever sees the trait sees all of it.
+            body.fns.iter_mut().for_each(|f| Rc::make_mut(f).seen_in = None);
+        }
         body.generics = generics;
         body.trait_ty = trait_ty;
         body.self_ty = self_ty;
         body.line = line;
         self.prog.impls.push(body);
+    }
+
+    // The names of the associated types in the braces that start here.
+    fn types_ahead(&self) -> Vec<String> {
+        let mut found = Vec::new();
+        let mut at = self.pos + 1;
+        while at < self.toks.len() && self.toks[at].text != "}" {
+            if self.toks[at].kind == T::Punct && ["(", "[", "{"].contains(&self.toks[at].text.as_str()) {
+                at = group_end(&self.toks, at);
+                continue;
+            }
+            if self.toks[at].text == "type" && self.toks[at].kind == T::Ident && at + 1 < self.toks.len() {
+                found.push(self.toks[at + 1].text.clone());
+            }
+            at += 1;
+        }
+        found
+    }
+
+    // `Self::Output` in an impl of `Mul<f64>` is that impl's, whatever else the type has an Output for.
+    fn projected(&self, base: Ty, name: String) -> Ty {
+        let own = match &self.impl_assoc {
+            Some((of, types)) if is_con(&base, "Self") && types.contains(&name) => Some(Box::new(of.clone())),
+            _ => None,
+        };
+        Ty::Proj(Box::new(base), name, own)
     }
 
     pub fn impl_body(&mut self, of: &str) -> ImplDef {
@@ -1370,7 +1464,7 @@ impl Parser {
             }
             let low = if self.low { attrs.text("low") } else { None };
             let rb = low.or(attrs.text("rb")).unwrap_or_default();
-            self.visibility();
+            let seen_in = self.secret();
             if self.eat("type") {
                 let name = self.ident();
                 self.generics();
@@ -1379,7 +1473,7 @@ impl Parser {
                 let default = if self.eat("=") { Some(self.ty()) } else { None };
                 self.where_clause(&mut Vec::new());
                 if let Some(ty) = &default {
-                    assoc.push(FieldDef { name: name.clone(), ty: ty.clone() });
+                    assoc.push(FieldDef { name: name.clone(), ty: ty.clone(), seen_in: None });
                 }
                 decls.push(Generic { name, bounds, const_ty: None, default, maybe_unsized: false, called: String::new() });
                 self.expect(";");
@@ -1399,7 +1493,11 @@ impl Parser {
                 self.of_impl = of.to_string();
                 let mut f = self.fn_def(is_async);
                 f.rb = rb;
+                f.seen_in = seen_in;
                 f.tracked = attrs.has("track_caller");
+                if let Some(link) = exported(&attrs, &f.name) {
+                    self.exporting.push((link, f.name.clone()));
+                }
                 f.at = attrs.text("at").or(attrs.word("at")).unwrap_or_default();
                 fns.push(Rc::new(f));
             }
@@ -1436,6 +1534,14 @@ impl Parser {
         let mut out = Vec::new();
         self.eat_lt();
         while !self.closes_angle() {
+            // `Item<'a> = &'a str`: Item will do.
+            let mut lives = 2;
+            while self.kind_at(lives) == T::Life || self.is_at(lives, ",") {
+                lives += 1;
+            }
+            if self.kind() == T::Ident && self.is_at(1, "<") && lives > 2 && self.is_at(lives, ">") && (self.is_at(lives + 1, "=") || self.is_at(lives + 1, ":")) {
+                self.toks.drain(self.pos + 1..self.pos + lives + 1);
+            }
             if self.kind() == T::Life {
                 self.pos += 1;
             } else if self.kind() == T::Int || self.kind() == T::Char || self.is("{") || self.is("-") || self.is("true") || self.is("false") {
@@ -1654,7 +1760,7 @@ impl Parser {
         }
         if segs.len() == 2 && (own || segs[0].starts_with(|c: char| c.is_uppercase())) {
             let owner = if own { con(&segs[0]) } else { con(&self.canon(&vec![segs[0].clone()])[0]) };
-            return Ty::Proj(Box::new(owner), segs.remove(1), None);
+            return self.projected(owner, segs.remove(1));
         }
         let written = segs.remove(0);
         let mut segs = if segs.is_empty() { self.canon(&vec![written.clone()]) } else { segs.insert(0, written.clone()); self.canon(&segs) };
@@ -1804,7 +1910,7 @@ impl Parser {
             let start = self.pos;
             self.pos += 1;
             let mut items = self.pat_list(")");
-            let single = items.len() == 1 && !self.toks[self.pos - 2].text.eq(",") && start + 1 < self.pos;
+            let single = items.len() == 1 && !matches!(items[0].kind, PatKind::Rest) && !self.toks[self.pos - 2].text.eq(",") && start + 1 < self.pos;
             if single {
                 return items.remove(0);
             }
@@ -1884,9 +1990,10 @@ impl Parser {
             }
             return self.mkpat(line, PatKind::Struct(canon, fields));
         }
-        // One word is a variable unless it names a constant or a unit struct.
+        // One word is a variable unless it names a constant, a variant or a unit struct.
         let upper = name.chars().next().unwrap().is_uppercase();
-        let named = segs.len() > 1 || (upper && !by_ref && !is_mut && !self.is("@") && (name == "None" || self.dry || self.mods.known(self.cur, &segs).is_some()));
+        let names = |known: Option<Vec<String>>| known.is_some_and(|k| upper || k.len() == 2 && self.mods.variants.get(&k[0]).is_some_and(|v| v.contains(&k[1])) || self.mods.constants.contains(&k[0]));
+        let named = segs.len() > 1 || (!by_ref && !is_mut && !self.is("@") && (name == "None" || self.dry && upper || names(self.mods.known(self.cur, &segs))));
         if named {
             let incl = self.is("..=") || self.is("...");
             if incl || self.is("..") {
@@ -2345,7 +2452,7 @@ impl Parser {
     }
 
     fn jump_value(&mut self) -> Option<Box<Expr>> {
-        if self.is(";") || self.is("}") || self.is(",") || self.is(")") || self.is("]") {
+        if self.is(";") || self.is("}") || self.is(",") || self.is(")") || self.is("]") || self.kind() == T::Eof {
             return None;
         }
         Some(boxed(self.expr()))
@@ -2434,11 +2541,32 @@ impl Parser {
             let c = self.advance().chars().next().unwrap();
             return self.mk(line, ExprKind::Char(c));
         }
-        let mut label = String::new();
-        if kind == T::Life {
-            label = self.advance();
-            self.expect(":");
+        if kind != T::Life {
+            return self.primary_in(String::new());
         }
+        // The `'a` of a macro and that of whoever calls it are two labels.
+        let t = &self.toks[self.pos];
+        let label = if t.mark > 0 { format!("{}_m{}", t.text, t.mark) } else { t.text.clone() };
+        self.pos += 1;
+        self.expect(":");
+        self.labels.push(label.clone());
+        let e = self.primary_in(label);
+        self.labels.pop();
+        e
+    }
+
+    fn target(&mut self) -> String {
+        if self.kind() != T::Life {
+            return String::new();
+        }
+        let own = format!("{}_m{}", self.toks[self.pos].text, self.toks[self.pos].mark);
+        let text = self.advance();
+        if self.labels.contains(&own) { own } else { text }
+    }
+
+    fn primary_in(&mut self, label: String) -> Expr {
+        let line = self.line();
+        let kind = self.kind();
         if self.is("(") {
             let start = (self.toks[self.pos].line, self.toks[self.pos].col);
             self.pos += 1;
@@ -2463,7 +2591,9 @@ impl Parser {
                 let mut c = self.closure(line, is_move);
                 if let ExprKind::Closure(ps, body, m) = &c.kind {
                     let inner = Block { stmts: Vec::new(), tail: Some(body.clone()) };
+                    let from = self.start_of(body);
                     let fut = self.mk(line, ExprKind::Async(inner, Takes::Params));
+                    self.place_like(&fut, from);
                     c.kind = ExprKind::Closure(ps.clone(), boxed(fut), *m);
                 }
                 return c;
@@ -2543,12 +2673,12 @@ impl Parser {
             return self.mk(line, ExprKind::For(label, p, boxed(it), b));
         }
         if self.eat("break") {
-            let target = if self.kind() == T::Life { self.advance() } else { String::new() };
+            let target = self.target();
             let v = self.jump_value();
             return self.mk(line, ExprKind::Break(target, v));
         }
         if self.eat("continue") {
-            let target = if self.kind() == T::Life { self.advance() } else { String::new() };
+            let target = self.target();
             return self.mk(line, ExprKind::Continue(target));
         }
         if self.eat("return") {
@@ -2567,6 +2697,10 @@ impl Parser {
     fn array(&mut self, line: usize, is_vec: bool) -> Expr {
         if self.eat("]") {
             return self.mk(line, ExprKind::Array(Vec::new(), is_vec));
+        }
+        if self.is("#") {
+            let items = self.args("]");
+            return self.mk(line, ExprKind::Array(items, is_vec));
         }
         let saved = self.no_struct;
         self.no_struct = false;
@@ -2700,8 +2834,9 @@ impl Parser {
             let name = segs.pop().unwrap();
             let of = segs.pop().unwrap();
             let base = con(&self.canon(&segs)[0]);
+            let owner = self.projected(base, of);
             let segs = vec!["<>".to_string(), name];
-            return self.mk(line, ExprKind::Path(Path { segs: segs.clone(), canon: segs, gens, owner_gens: Vec::new(), owner: Some(Ty::Proj(Box::new(base), of, None)) }));
+            return self.mk(line, ExprKind::Path(Path { segs: segs.clone(), canon: segs, gens, owner_gens: Vec::new(), owner: Some(owner) }));
         }
         let written = segs.clone();
         let mut path = self.path_of(segs, local);
@@ -2733,7 +2868,7 @@ impl Parser {
         }
         let upper = path.segs[path.segs.len() - 1].chars().next().unwrap().is_uppercase();
         // `string { len: 3 }`: a lowercase name can be a struct too.
-        let fields = self.is("{") && ((self.kind_at(1) == T::Ident && (self.is_at(2, ":") || self.is_at(2, ","))) || self.is_at(1, "#") && self.is_at(2, "[") || (self.is_at(1, "}") && path.canon.len() == 1 && self.mods.is_type(&path.canon[0])));
+        let fields = self.is("{") && ((self.kind_at(1) == T::Ident && (self.is_at(2, ":") || self.is_at(2, ","))) || self.is_at(1, "#") && self.is_at(2, "[") || (self.is_at(1, "}") && path.canon.len() == 1 && self.mods.is_type(&path.canon[0])) || !upper && self.mods.is_type(&self.canon(&written)[0]));
         if self.is("{") && !self.no_struct && (upper || fields) {
             path.canon = self.canon(&written); // a type here, whatever constant shares its name
             self.pos += 1;
@@ -2899,13 +3034,17 @@ impl Parser {
             "concat" => {
                 let mut out = String::new();
                 while !self.eat(close) {
+                    // `2f32` is written `2`.
+                    let t = &self.toks[self.pos + self.is("-") as usize];
+                    let float = if t.raw.is_empty() { &t.text } else { &t.raw }.replace('_', "").trim_end_matches("f32").trim_end_matches("f64").to_string();
                     let e = self.expr();
                     match &e.kind {
-                        ExprKind::Str(s) | ExprKind::Float(s) => out.push_str(s),
+                        ExprKind::Str(s) => out.push_str(s),
+                        ExprKind::Float(_) => out.push_str(&float),
                         ExprKind::Int(s, _) => out.push_str(&int_value(s).to_string()),
                         ExprKind::Unary(op, x) if op == "-" => match &x.kind {
                             ExprKind::Int(s, _) => out.push_str(&format!("-{}", int_value(s))),
-                            ExprKind::Float(s) => out.push_str(&format!("-{}", s)),
+                            ExprKind::Float(_) => out.push_str(&format!("-{}", float)),
                             _ => die(line, "concat! takes literals"),
                         },
                         ExprKind::Char(c) => out.push(*c),
@@ -3277,7 +3416,7 @@ fn beside(line: usize, path: &str) -> String {
     if path.starts_with('/') { path.to_string() } else { format!("{}/{}", parent_dir(&file_path(line)), path) }
 }
 
-fn int_value(text: &str) -> u128 {
+pub fn int_value(text: &str) -> u128 {
     let digits = text.replace('_', "");
     for (lead, radix) in [("0x", 16), ("0b", 2), ("0o", 8)] {
         if digits.starts_with(lead) {

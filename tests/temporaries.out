@@ -1,0 +1,21 @@
+d1 n4 d3 p9 d4 20
+n2 d1 n4 d3 p9 d4 d2 15
+n2 d1 d2 2
+n3 d2 d1 d3 3
+n5 n3 d2 d3 p1 8
+d5 0 d1 p1 n2 d2 
+1 n9 d9 p9 
+2 n8 d8 p8 d2 p3 
+3 p1 7d7 
+4 n2 n3 d1 p2 p3 d3 d2 
+5 n2 d1 d2 n2 d1 d2 p2 
+6 n1 d1 n2 d2 n3 d3 p5 
+7 n1 n2 d2 d1 p1 d5 n4 d4 p4 d3 
+8 n0 d10 d0 p1 n1 d10 d1 p2 n2 d10 d2 n6 d6 d5 
+9 n2 d1 p2 d2 n6 p6 d6 
+10 n1 n2 d2 p2 d1 d3 p3 d4 
+11 n6 p6 d6 p1 p5 d2 p3 
+12 n1 d1 p1 p4 d4 
+13 n1 d1 p2 p1 n5 n6 d6 d5 p11 
+n6 d6 6
+n6 d1 d6 6

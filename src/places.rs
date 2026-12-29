@@ -39,6 +39,8 @@ const QUIET: &[&str] = &[
 // A place in the Rust, and what to know about it:
 //   ,  nothing          ^  the start of a #[track_caller] function, or one of std's own
 //   @  the call goes through a pointer, so a #[track_caller] function there names itself
+//   >  the function in a variable that this is; whoever calls that is meant
+//   ~  a future, which says so if it is asked again after it was done
 //   =  an assert without a message; what it asserts comes after the place
 //   others: the arithmetic done there, which Ruby's own error does not mention (`!` negates, `&` is pow)
 type Site = (usize, usize, char, usize); // the last: 1 + index into `texts`, or 0
@@ -177,6 +179,7 @@ fn mark_calls(s: &str, site: &str) -> String {
         let mut last = before.next_back().unwrap_or(' ');
         let mut at = k;
         let starts = match hit {
+            "." if s.ends_with(')') && s[..k].chars().all(|c| c.is_alphanumeric() || "_@.".contains(c)) && s[k + 1..].starts_with('(') => true, // `f.(x)`
             "." => last != '.' && last != ' ' && s[k + 1..].starts_with(|c: char| c.is_ascii_lowercase() || c == '$' || c == '\u{1}'),
             "[" => last.is_alphanumeric() || [')', ']', '}', '_'].contains(&last),
             _ if last == ' ' && k > 0 && s[k + 1..].starts_with(' ') => {
@@ -245,6 +248,33 @@ impl Gen {
         }
     }
 
+    // Where a future comes from, for programs that may poll one too often.
+    pub fn future_site(&mut self, from: Option<(usize, usize)>) -> String {
+        match from {
+            Some((line, col)) if self.polls && !self.cx.in_lib => self.sites.mark(line, col, '~'),
+            _ => String::new(),
+        }
+    }
+
+    // `let f = show;` without a type makes f that very function, and no pointer to one.
+    pub fn note_items(&mut self, e: &Expr) {
+        match &e.kind {
+            ExprKind::Path(_) => {
+                if self.cx.calls.get(&e.id).is_some_and(|c| self.is_tracked(c.sig)) {
+                    self.items.insert(e.id);
+                }
+            }
+            ExprKind::Tuple(list) => list.iter().for_each(|x| self.note_items(x)),
+            ExprKind::Array(list, _) => {
+                let first = list.first().and_then(|x| self.cx.calls.get(&x.id)).map(|c| c.sig);
+                if list.iter().all(|x| matches!(x.kind, ExprKind::Path(_)) && self.cx.calls.get(&x.id).map(|c| c.sig) == first) {
+                    list.iter().for_each(|x| self.note_items(x));
+                }
+            }
+            _ => {}
+        }
+    }
+
     // Calls to a function that is only a value here. Whoever is given it calls it from somewhere in std,
     // unless it goes through a pointer: then a #[track_caller] function can only name itself.
     pub fn mark_value(&mut self, e: &Expr, tracked: bool) -> String {
@@ -252,6 +282,9 @@ impl Gen {
             return String::new();
         }
         let line = self.passed.get(&e.id).copied();
+        if tracked && self.items.contains(&e.id) {
+            return self.sites.marker((self.def_at.0, 0, '>', 0));
+        }
         let kind = if tracked && line.is_none() { '@' } else { ',' };
         self.sites.mark_std(&format!("core/src/ops/function.rs:{}:5", line.unwrap_or(250)), kind, 0)
     }
@@ -293,6 +326,8 @@ impl Gen {
                     return String::new();
                 }
             }
+            // `f()`, where f may be a function that asks who calls it.
+            ExprKind::Call(f, _) if !self.items.is_empty() && self.cx.calls.get(&f.id).is_none() && self.is_place(f) => {}
             ExprKind::Call(f, _) => {
                 let (sig, of) = match self.cx.calls.get(&f.id) {
                     Some(c) => (c.sig, c.self_ty.clone()),

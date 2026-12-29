@@ -1,0 +1,6 @@
+
+thread 'main' panicked at tests/uneven_ne.rs:26:5:
+assertion `left != right` failed
+  left: Name("x")
+ right: "x"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
