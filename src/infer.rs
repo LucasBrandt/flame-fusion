@@ -4052,6 +4052,24 @@ impl Cx {
 
     // Only a comparison with another type goes through its own method; `Self == Self` is `==`.
     fn foreign_cmp(&mut self, a: &Ty, b: &Ty, name: &str) -> Option<Callee> {
+        // `impl PartialEq<B> for &A` is found as it stands; std's own impl takes a `&` off both sides.
+        let (mut x, mut y) = (self.shallow(a), self.shallow(b));
+        loop {
+            // A type with itself is what `==` is for.
+            let other_type = is_borrow(&x) || self.is_user(&con_name(&x)) && con_name(&x) != con_name(&y);
+            if other_type && self.known(&x) && self.known(&y) {
+                let ids = self.operator(&x, name);
+                let exact = ids.into_iter().find(|i| is_borrow(&self.sigs[*i].self_ty) == is_borrow(&x) && self.matches(&self.sigs[*i].params[0], &ref_to(y.clone()), &mut HashMap::new()));
+                if let Some(id) = exact {
+                    let i = self.inst(id, Some(x), &Vec::new());
+                    self.unify(&i.params[0], &ref_to(y));
+                    return Some(i.callee);
+                }
+            }
+            let (Ty::Ref(inner), Ty::Ref(other)) = (x.clone(), y.clone()) else { break };
+            x = self.shallow(&inner);
+            y = self.shallow(&other);
+        }
         let a = self.shallow(&strip(&self.shallow(a)));
         let b = self.shallow(&strip(&self.shallow(b)));
         let (fa, fb) = (self.resolved(&a), self.resolved(&b));
