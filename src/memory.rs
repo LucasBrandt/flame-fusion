@@ -481,7 +481,7 @@ impl Gen {
         if let ExprKind::Ref(is_mut, x) = &e.kind {
             let have = self.exact_ty(x);
             let s = self.place(x, *is_mut);
-            return self.retype(s, &have, to);
+            return self.led(s, None, *is_mut, &have, to);
         }
         let s = self.expr(e);
         if is_con(&from, "*ptr") {
@@ -494,7 +494,9 @@ impl Gen {
                 self.check_boxes();
             }
             let ty = self.type_ref(&x);
-            return self.retype(format!("Rust::Ptr.of({}, {})", s, ty), &x, to);
+            let shared = matches!(peel(&from), Ty::Ref(_)) && !self.is_placed(&x);
+            let object = if shared || self.kind(&x) == Kind::InPlace { Some(s.clone()) } else { None };
+            return self.led(format!("Rust::Ptr.of({}, {})", s, ty), object, matches!(peel(&from), Ty::RefMut(_)), &x, to);
         }
         let ty = self.type_ref(to);
         if is_mark(&from, "NonNull") {
@@ -507,6 +509,58 @@ impl Gen {
             return format!("Rust::Ptr.code({}, {})", s, ty);
         }
         die(e.line, &format!("cannot make a pointer out of `{}`", show(&from)))
+    }
+
+    // A reference to a `from` where one to a `to` is wanted: `from_ref(&boxed)` for a `&[T]` is about what is in
+    // the box. `s` is a pointer to the `from`, `object` the thing itself if it is at hand.
+    fn led(&mut self, s: String, object: Option<String>, is_mut: bool, from: &Ty, to: &Ty) -> String {
+        let mut steps = Vec::new();
+        let mut t = from.clone();
+        while show(&t) != show(to) {
+            let next = match &t {
+                Ty::Ref(x) | Ty::RefMut(x) => Some(*x.clone()),
+                Ty::Con(n, args) if n == "Box" || n == "Arc" => Some(args[0].clone()),
+                Ty::Con(n, _) if n == "*ptr" => None,
+                _ => self.cx.deref_step(&t),
+            };
+            match next {
+                Some(x) => {
+                    steps.push(t);
+                    t = self.cx.exact(&x);
+                }
+                None => return self.retype(s, from, to),
+            }
+        }
+        let mut s = s;
+        let mut object = object;
+        for i in 0..steps.len() {
+            let have = steps[i].clone();
+            let next = if i + 1 < steps.len() { steps[i + 1].clone() } else { to.clone() };
+            let ty = self.type_ref(&next);
+            let in_place = self.kind(&next) == Kind::InPlace;
+            if is_box(&have) && !in_place {
+                s = format!("Rust.box_ptr({}, {})", s, ty);
+                object = None;
+                continue;
+            }
+            let x = object.unwrap_or(format!("{}.v", atom(&s)));
+            if is_mark(&have, "Rc") || is_mark(&have, "Arc") {
+                s = format!("Rust.rc_ptr({}, {})", x, ty);
+                object = None;
+                continue;
+            }
+            let x = if is_box(&have) || pointee(&have).is_some() {
+                x
+            } else {
+                match self.cx.callee(&peel(&have), "deref_mut", &Vec::new()) {
+                    Some(c) if is_mut => format!("{}.{}", atom(&x), self.name_ref(&c)),
+                    _ => self.step(x, &peel(&have)),
+                }
+            };
+            s = format!("Rust::Ptr.of({}, {})", x, ty);
+            object = if in_place { Some(x) } else { None };
+        }
+        s
     }
 
     // What `{:p}` prints for this.
