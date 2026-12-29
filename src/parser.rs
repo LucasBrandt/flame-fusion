@@ -2367,24 +2367,6 @@ impl Parser {
         out
     }
 
-    // The collection of std's that `f` makes from an iterator, if it is one's `from_iter`.
-    fn made_from_iter(&self, f: &Expr) -> Option<Ty> {
-        let ExprKind::Path(p) = &f.kind else { return None };
-        let std = p.canon.len() == 2 || p.canon.iter().rev().nth(2).is_some_and(|m| m == "collections" || m.ends_with("_map") || m.ends_with("_set"));
-        let [.., name, last] = p.canon.as_slice() else { return None };
-        let room = match name.as_str() {
-            "HashMap" | "BTreeMap" => 2,
-            "HashSet" | "BTreeSet" | "VecDeque" | "LinkedList" | "BinaryHeap" => 1,
-            _ => return None,
-        };
-        if last != "from_iter" || !std || p.owner.is_some() {
-            return None;
-        }
-        let mut args: Vec<Ty> = p.owner_gens.iter().take(room).cloned().collect();
-        args.resize(room, con("_"));
-        Some(Ty::Con(name.clone(), args))
-    }
-
     fn postfix(&mut self, first: Expr) -> Expr {
         let mut e = first;
         loop {
@@ -2399,14 +2381,7 @@ impl Parser {
                     _ => false,
                 };
                 // Which type `From::from` makes only shows in what becomes of it, just as with `into`.
-                let into = if args.len() == 1 { self.made_from_iter(&e) } else { None };
-                e = if let Some(t) = into {
-                    // `HashMap::<_, u8>::from_iter(list)` is `list.into_iter().collect::<HashMap<_, u8>>()`.
-                    let path = self.path_of(vec!["IntoIterator".to_string(), "into_iter".to_string()], "into_iter".to_string());
-                    let f = self.mk(line, ExprKind::Path(path));
-                    let items = self.mk(line, ExprKind::Call(boxed(f), args));
-                    self.mk(line, ExprKind::Method(boxed(items), "collect".to_string(), vec![t], Vec::new()))
-                } else if from {
+                e = if from {
                     self.mk(line, ExprKind::Method(boxed(args.remove(0)), "into".to_string(), Vec::new(), Vec::new()))
                 } else {
                     self.mk(line, ExprKind::Call(boxed(e), args))
