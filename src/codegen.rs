@@ -6104,7 +6104,7 @@ impl Gen {
             }
             if sig.name == "hash_slice" {
                 let ht = strip(&c.args[c.args.len() - 1]);
-                let all = self.hash_into(&args[0], &con1("Vec", c.args[c.args.len() - 2].clone()), &args[1], &ht);
+                let all = self.hash_into(&args[0], &con1("Vec", strip(&self.cx.full(&c.self_ty))), &args[1], &ht);
                 return all[all.find("; ").unwrap() + 2..].to_string();
             }
             if sig.rb.is_empty() {
@@ -7679,13 +7679,16 @@ impl Gen {
             for f in &d.fields {
                 let ft = self.cx.field_ty(&d.generics, &args, &f.ty);
                 let ft = self.cx.full(&ft);
-                parts.push(self.hash_into(&format!("{}.instance_variable_get(:@{})", atom(s), ident(&f.name)), &ft, h, ht));
+                // Ruby's own ranges: `begin` and `end`.
+                let part = if is_range(own) { format!("{}.{}", atom(s), if f.name == "start" { "begin" } else { "end" }) } else { format!("{}.instance_variable_get(:@{})", atom(s), ident(&f.name)) };
+                parts.push(self.hash_into(&part, &ft, h, ht));
             }
             return format!("({})", parts.join("; "));
         }
         if let Some(d) = self.cx.enums.get(&n).cloned() {
             let class = if self.cx.is_user(&n) { type_name(&n) } else { self.ctor_name(own, "", false) };
-            let lead = self.hash_write(h, ht, &crate::consteval::discr_type(&d.repr), &format!("{}.discr", atom(s)));
+            let of = d.repr.iter().find(|r| is_int(r)).cloned().unwrap_or("isize".to_string());
+            let lead = self.hash_write(h, ht, &of, &format!("{}.discr", atom(s)));
             let mut arms = Vec::new();
             for v in &d.variants {
                 let mut acts = if d.variants.len() > 1 { vec![lead.clone()] } else { Vec::new() };
@@ -7694,7 +7697,8 @@ impl Gen {
                     let ft = self.cx.full(&ft);
                     acts.push(self.hash_into(&format!("{}.instance_variable_get(:@{})", atom(s), ident(&f.name)), &ft, h, ht));
                 }
-                arms.push(format!("in {}{} then {}", if class.is_empty() { String::new() } else { format!("{}::", class) }, type_name(&v.name), or_nil(acts.join("; "))));
+                let variant = if class.is_empty() { v.name.clone() } else { format!("{}::{}", class, type_name(&v.name)) };
+                arms.push(format!("in {} then {}", variant, or_nil(acts.join("; "))));
             }
             return format!("(case {}\n{}\nend)", s, arms.join("\n"));
         }

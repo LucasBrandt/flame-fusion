@@ -321,7 +321,7 @@ impl Parser {
                 }
                 let end = self.fragment(&kind, at)?;
                 let whole = match kind.as_str() {
-                    "expr" | "expr_2021" | "literal" if end - at > 1 => Whole::Expr,
+                    "expr" | "expr_2021" | "literal" if end - at > 1 || is(&self.toks[at], "..") => Whole::Expr,
                     "pat" | "pat_param" if self.has_choice(at, end) => Whole::Pat,
                     "ty" => Whole::Type,
                     "ident" | "tt" => Whole::Single,

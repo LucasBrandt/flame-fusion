@@ -5,9 +5,16 @@ use std::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Sub, SubAssign};
 const NANOS: u128 = 1_000_000_000;
 const LIMIT: u128 = 18_446_744_073_709_551_616_000_000_000; // 2^64 seconds
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub struct Duration {
     ns: u128,
+}
+
+impl std::hash::Hash for Duration {
+    fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+        h.write_u64(self.as_secs());
+        h.write_u32(self.subsec_nanos());
+    }
 }
 
 #[rb("(Rational($1) * 1_000_000_000).round(half: :even)")]

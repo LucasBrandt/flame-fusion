@@ -98,7 +98,7 @@ impl Any {
     #[rb("($0 <= %1)")] fn le(&self, o: &Self) -> bool;
     #[rb("($0 >= %1)")] fn ge(&self, o: &Self) -> bool;
     fn hash<H>(&self, h: &mut H);
-    fn hash_slice<T, H>(xs: &Vec<T>, h: &mut H);
+    fn hash_slice<H>(xs: &Vec<Self>, h: &mut H);
     #[rb("$0.clamp($1, $2)")] fn clamp(self, a: Self, b: Self) -> Self;
     fn downcast_ref<X>(&self) -> Option<&X>;
     fn downcast_mut<X>(&mut self) -> Option<&mut X>;

@@ -5013,6 +5013,12 @@ module Rust
     end
 
     # For what a method of std's says about itself, rather than about its caller.
+    def hash_keys
+      keys = ::Thread.current[:rust_hash_keys] ||= [::Random.rand(1 << 64), ::Random.rand(1 << 64)]
+      keys[0] = (keys[0] + 1) % (1 << 64)
+      Tuple[*keys]
+    end
+
     # Not every ordering makes sense everywhere: to a load, `Release` means nothing.
     def refuse_order(order, what, line)
       name, col = { 10 => ["a relaxed", 24], 11 => ["a release", 24], 12 => ["an acquire", 24], 13 => ["an acquire-release", 23] }[order.discr]

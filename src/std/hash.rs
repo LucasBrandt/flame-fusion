@@ -49,7 +49,8 @@ pub trait BuildHasher {
     }
 }
 
-// The keys are as good as random: nobody can tell what they are.
+// Different in every run, and one more for every new one, as in std: some programs take these
+// for their random numbers.
 #[derive(Clone)]
 pub struct RandomState {
     k0: u64,
@@ -58,9 +59,13 @@ pub struct RandomState {
 
 impl RandomState {
     pub fn new() -> RandomState {
-        RandomState { k0: 0x9e3779b97f4a7c15, k1: 0xf39cc0605cedc835 }
+        let (k0, k1) = next_keys();
+        RandomState { k0, k1 }
     }
 }
+
+#[rb("Rust.hash_keys")]
+fn next_keys() -> (u64, u64);
 
 impl Default for RandomState {
     fn default() -> RandomState {

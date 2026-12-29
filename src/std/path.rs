@@ -22,6 +22,38 @@ pub fn absolute<P: AsRef<Path>>(path: P) -> io::Result<PathBuf> {
 pub struct Path;
 pub struct PathBuf;
 
+// Only the parts count, not what separates them.
+impl std::hash::Hash for Path {
+    fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+        let bytes = self.as_os_str().as_encoded_bytes();
+        let mut start = 0;
+        let mut lengths: usize = 0;
+        for i in 0..bytes.len() {
+            if bytes[i] == b'/' {
+                if i > start {
+                    lengths = lengths.wrapping_add(i - start).rotate_right(2);
+                    h.write(&bytes[start..i]);
+                }
+                start = i + 1;
+                if bytes.len() > start && bytes[start] == b'.' && (bytes.len() == start + 1 || bytes[start + 1] == b'/') {
+                    start += 1;
+                }
+            }
+        }
+        if start < bytes.len() {
+            lengths = lengths.wrapping_add(bytes.len() - start).rotate_right(2);
+            h.write(&bytes[start..]);
+        }
+        h.write_usize(lengths);
+    }
+}
+
+impl std::hash::Hash for PathBuf {
+    fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+        self.as_path().hash(h)
+    }
+}
+
 // ---- components ----
 
 #[derive(Copy, Clone, Debug, Hash, PartialOrd, Ord, PartialEq, Eq)]
