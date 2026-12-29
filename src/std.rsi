@@ -1014,9 +1014,9 @@ impl<T> Iter<T> {
     #[rb("$0.rest_string")] fn as_str(&self) -> &str;
     fn offset(&self) -> usize;
     #[rb("$0.rest_string")] fn into_string(self) -> String;
-    #[rb("$0.rest_array")] fn as_slice(&self) -> &[T];
-    #[rb("$0.into_slice")] fn as_mut_slice(&mut self) -> &mut [T];
-    #[rb("$0.into_slice")] fn into_slice(self) -> &mut [T];
+    #[low("$0.rest_slice")] #[rb("$0.rest_array")] fn as_slice(&self) -> &[T];
+    #[low("$0.rest_slice")] #[rb("$0.into_slice")] fn as_mut_slice(&mut self) -> &mut [T];
+    #[low("$0.rest_slice")] #[rb("$0.into_slice")] fn into_slice(self) -> &mut [T];
     fn remainder(&self) -> T;
     #[rb("$0.remainder")] fn into_remainder(self) -> T;
 }

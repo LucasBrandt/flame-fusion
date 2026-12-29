@@ -855,6 +855,15 @@ module Rust
     def fmt_debug(f) = f.write_str("MaybeUninit<#{@layout.name[/<(.*)>/, 1]}>")
   end
 
+  class Iter
+    # What is left, as part of what it came from.
+    def rest_slice = into_slice
+  end
+
+  class ArrayIter
+    def rest_slice = @a.is_a?(Slice) || @a.instance_of?(Array) ? @a.slice_mut(@i...@j) : super
+  end
+
   class CharsIter
     attr_accessor :text # what these are the characters of, where somebody might ask for the rest
     def start = @a[0...@i].sum { |c| c.name.bytesize }
@@ -1165,6 +1174,7 @@ module Rust
   end
 
   class Slice
+    def iter = ArrayIter.new(self)
     def window = @base.is_a?(Slice) ? @base.window.then { |b, at, _| [b, at + @at, @size] } : [@base, @at, @size]
   end
 

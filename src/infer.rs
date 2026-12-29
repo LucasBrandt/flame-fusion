@@ -5649,6 +5649,12 @@ impl Cx {
                     return Ty::Con("Result".to_string(), vec![a[0].clone(), err]);
                 }
             }
+            // `slice::Iter<T>` is an Iter of `&T`, and what is left of it is a `&[T]`.
+            "as_slice" | "into_slice" if owner == "Iter" => match self.shallow(&item) {
+                Ty::Ref(x) => return ref_to(slice_of(*x)),
+                Ty::RefMut(x) => return if name == "as_slice" { ref_to(slice_of(*x)) } else { mut_to(slice_of(*x)) },
+                _ => {}
+            },
             // A copy of a T is a T.
             "clone" if args.is_empty() => {
                 let mut of = self.tagged(&rt);

@@ -21,7 +21,6 @@ serde/borrowed_data
 serde/conversions_and_remote
 serde/json_value_editing
 serde/numbers_and_map_keys
-smallvec/drop_order
 thiserror/format_args
 thiserror/generic_repository
 thiserror/transparent_public_api
