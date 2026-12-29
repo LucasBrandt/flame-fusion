@@ -6553,21 +6553,19 @@ class Array
   def trim_ascii = trim_ascii_start.trim_ascii_end
   def ascii_case(how) = pack("C*").public_send(how, :ascii).bytes
 
-  # Rust's sorts are stable; Ruby's is not.
+  # Rust's sorts are stable; Ruby's is not. They only ever ask whether something is less than what came
+  # before it, so a comparison that never says Equal does no harm.
   def stable_sort!
     return sort! if all?(Integer) || all?(String)
-    i = -1
-    refill(map { |x| [x, i += 1] }.sort { |a, b| (c = a[0] <=> b[0]) == 0 ? a[1] <=> b[1] : c }.map!(&:first))
+    in_order { |a, b| a <=> b }
   end
 
-  def stable_sort_by!
-    i = -1
-    refill(map { |x| [x, i += 1] }.sort { |a, b| (c = yield(a[0], b[0]).discr) == 0 ? a[1] <=> b[1] : c }.map!(&:first))
-  end
+  def stable_sort_by! = in_order { |a, b| yield(a, b).discr }
+  def stable_sort_by_key!(&f) = refill(map { |x| [f.(x), x] }.in_order { |a, b| a[0] <=> b[0] }.map!(&:last))
 
-  def stable_sort_by_key!(&f)
+  def in_order
     i = -1
-    refill(map { |x| [f.(x), i += 1, x] }.sort { |a, b| (c = a[0] <=> b[0]) == 0 ? a[1] <=> b[1] : c }.map!(&:last))
+    refill(map { |x| [x, i += 1] }.sort { |a, b| a[1] > b[1] ? (yield(a[0], b[0]) < 0 ? -1 : 1) : (yield(b[0], a[0]) < 0 ? 1 : -1) }.map!(&:first))
   end
 
   def binary_search(x) = binary_search_by { |y| Rust.cmp(y, x) }

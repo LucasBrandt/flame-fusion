@@ -488,9 +488,26 @@ module Rust
   end
 
   module Views
+    # Of a list in order: does all that is equal to its neighbour, as NaN may seem to be, have the same
+    # place among the others?
+    def consistent?
+      from, before = 0, nil
+      each_with_index do |x, i|
+        next if i == 0
+        if yield(self[i - 1], x)
+          return false if yield(x, self[i - 1]) || !(from...i - 1).all? { |k| yield(self[k], x) }
+          before, from = i - 1, i
+        elsif yield(x, self[from]) || yield(self[from], x) || before && !yield(self[before], x)
+          return false
+        end
+      end
+      true
+    end
+
     # `how` is :stable, :unstable or the index for select_nth. The block orders two items (`by` is
     # :cmp), gives an item's key (:key), or is not needed (nil). With `loud` it does more than that,
-    # and every call counts; without, the shortcut is good if there are no ties.
+    # and every call counts; without, the shortcut is good if there are no ties, or for a stable sort if
+    # the comparison does not contradict itself.
     def sort_exactly(how, by, loud, size, copy, frozen, keys = nil, &f)
       less = case by
              when :cmp then ->(a, b) { f.(a, b).discr < 0 }
@@ -505,7 +522,11 @@ module Rust
       items = to_a.dup
       if how == :unstable && !loud
         by == :cmp ? items.stable_sort_by!(&f) : (by == :key ? items.stable_sort_by_key!(&f) : items.stable_sort!)
-        return refill(items) && nil if items.each_cons(2).all? { |a, b| less.(a, b) }
+        return refill(items) && nil if items.each_cons(2).all? { |a, b| less.(a, b) && !less.(b, a) }
+        items = to_a.dup
+      elsif how == :stable && !loud
+        by == :cmp ? items.stable_sort_by!(&f) : (by == :key ? items.stable_sort_by_key!(&f) : items.stable_sort!)
+        return refill(items) && nil if items.consistent?(&less)
         items = to_a.dup
       end
       begin

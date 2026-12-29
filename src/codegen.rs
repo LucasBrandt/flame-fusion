@@ -515,6 +515,8 @@ impl Gen {
                 });
             }
         }
+        // A derived partial_cmp goes by the fields, whatever a cmp makes of its answer.
+        one = one && !(of == "Ord" && self.cx.derives(t, "PartialOrd"));
         if one { self.one_order.insert(t.to_string()) } else { self.own_order.insert(t.to_string()) };
     }
 
@@ -5960,7 +5962,11 @@ impl Gen {
         let tossed = by == ":key" && self.needs_drop(&keyed);
         let loud = loud || tossed || by != ":cmp" && self.has_order(&keyed);
         let select = name.starts_with("select");
-        if !loud && (name.starts_with("sort_by") || name == "sort" || by == "nil" && !select && self.ties_are_equal(&item)) {
+        let doubtful = match args.last() {
+            Some(f) if by == ":cmp" => self.is_doubtful(f, 0),
+            _ => self.orders_doubtfully(&keyed, &mut Vec::new()),
+        };
+        if !loud && !doubtful && (name.starts_with("sort_by") || name == "sort" || by == "nil" && !select && self.ties_are_equal(&item)) {
             return None;
         }
         self.sorts = true;
@@ -5991,6 +5997,54 @@ impl Gen {
         self.filling = Some(callee.clone());
         let rest = self.fill(&sig, "x", callee, &vec!["i".to_string()], out);
         Some(format!("{}.then {{ |x| (i = {}; {}; {}) }}", atom(r), at, head, rest))
+    }
+
+    // Might this comparison contradict itself, as `a.partial_cmp(b).unwrap_or(Equal)` does for NaN? What
+    // comes out then depends on which items get compared.
+    fn is_doubtful(&self, e: &Expr, depth: usize) -> bool {
+        match &e.kind {
+            ExprKind::Closure(_, body, _) => self.is_doubtful_body(&Block { stmts: Vec::new(), tail: Some(body.clone()) }, depth),
+            ExprKind::Path(_) => self.cx.calls.get(&e.id).and_then(|c| self.cx.defs[c.sig].body.as_ref()).is_some_and(|b| self.is_doubtful_body(b, depth)),
+            _ => true,
+        }
+    }
+
+    // The same for the order of a type.
+    fn orders_doubtfully(&mut self, t: &Ty, seen: &mut Vec<String>) -> bool {
+        let own = strip(t);
+        let shown = show(&own);
+        if seen.contains(&shown) {
+            return false;
+        }
+        seen.push(shown);
+        if !self.cx.is_user(&con_name(&own)) {
+            return payload(&own).iter().any(|p| self.orders_doubtfully(p, seen));
+        }
+        match self.cx.callee(&own, "cmp", &Vec::new()) {
+            Some(c) if self.cx.sigs[c.sig].user => self.cx.defs[c.sig].body.as_ref().is_some_and(|b| self.is_doubtful_body(b, 0)),
+            _ => self.cx.field_types(&own).iter().any(|p| self.orders_doubtfully(p, seen)),
+        }
+    }
+
+    fn is_doubtful_body(&self, body: &Block, depth: usize) -> bool {
+        let mut partial = 0;
+        let mut certain = 0;
+        let mut other = depth > 3;
+        walk_block(body, &mut |x| match &x.kind {
+            ExprKind::Method(recv, m, _, _) => {
+                partial += if m == "partial_cmp" { 1 } else { 0 };
+                certain += if matches!((&recv.kind, m.as_str()), (ExprKind::Method(_, p, _, _), "unwrap" | "expect") if p == "partial_cmp") { 1 } else { 0 };
+            }
+            ExprKind::Binary(op, _, _) => other = other || ["<", ">", "<=", ">="].contains(&op.as_str()),
+            ExprKind::Call(f, _) if !other => {
+                if let Some(c) = self.cx.calls.get(&f.id) {
+                    let sig = &self.cx.sigs[c.sig];
+                    other = sig.name == "partial_cmp" || sig.user && self.cx.defs[c.sig].body.as_ref().is_some_and(|b| self.is_doubtful_body(b, depth + 1));
+                }
+            }
+            _ => {}
+        });
+        other || partial > certain
     }
 
     // Does evaluating this do anything but compute? What a closure or function calls counts too.
