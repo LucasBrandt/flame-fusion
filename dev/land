@@ -4,7 +4,7 @@
 # The checks run in a copy of the last commit, target/clean, so the worktree can be edited meanwhile.
 # bin/verneuil and dev/docs.failing are generated: never commit them by hand, this does it.
 require "fileutils"
-require "open3"
+require_relative "../tests/limit"
 
 ROOT = File.expand_path("..", __dir__)
 Dir.chdir(ROOT)
@@ -17,7 +17,8 @@ def stop(msg)
 end
 
 def sh(*cmd, env: {}, chdir: ROOT)
-  out, status = Open3.capture2e(env, *cmd, chdir: chdir)
+  # Every test in there has a limit of its own; this one is for the scripts.
+  out, status = Limit.both(*cmd, env:, chdir:, seconds: 3600)
   [out, status.success?]
 end
 

@@ -8,11 +8,10 @@
 #
 # These tests run code from crates.io, build scripts included, both natively and as Ruby. Read a
 # crate before adding it to the list.
+require_relative "../tests/limit"
 require_relative "../tests/slots"
 require "etc"
 require "fileutils"
-require "open3"
-require "timeout"
 
 ROOT = File.expand_path("..", __dir__)
 HOME = File.join(ROOT, "target/crates")
@@ -32,24 +31,9 @@ def results(text)
   end
 end
 
-RUNNING = {}
-at_exit { RUNNING.each_key { |pid| Process.kill("KILL", -pid) rescue nil } }
 trap("TERM") { exit 1 }
 
-def run(env, *cmd, dir:, limit:)
-  Open3.popen2e(env, *cmd, chdir: dir, pgroup: true) do |i, o, t|
-    RUNNING[t.pid] = true
-    i.close
-    reader = Thread.new { o.read }
-    unless t.join(limit)
-      Process.kill("KILL", -t.pid)
-      return "#{reader.value}\nerror: took more than #{limit} seconds\n"
-    end
-    reader.value
-  ensure
-    RUNNING.delete(t.pid)
-  end
-end
+def run(env, *cmd, dir:, limit:) = Limit.both(*cmd, env:, chdir: dir, seconds: limit)[0]
 
 def check(name, version, flags)
   dir = File.join(HOME, "#{name}-#{version}")
@@ -91,7 +75,7 @@ Array.new(done.size) { done.pop }.sort_by(&:first).each do |name, version, want,
   good = want.select { |_, v| v == "ok" }.keys
   pass = good.select { |k| got[k] == "ok" }
   sum = [sum[0] + pass.size, sum[1] + good.size]
-  error = said.lines.grep(/^error/).first&.strip if pass.empty?
+  error = said.lines.grep(/^error|^stopped after/).first&.strip if pass.empty?
   puts format("%-20s %-10s %4d / %-4d %4s  %s", name, version, pass.size, good.size, said[/took (\d+ s)/, 1], error)
   next if ARGV.empty?
   (good - pass).first(40).each { |k| puts "    #{got[k] || "missing"}  #{k}" }

@@ -3,7 +3,7 @@
 #
 #   dev/layouts [count [seed]]
 require "fileutils"
-require "open3"
+require_relative "../tests/limit"
 
 ROOT = File.expand_path("..", __dir__)
 WORK = File.join(ROOT, "target/layouts")
@@ -71,12 +71,12 @@ source = <<~RUST
 RUST
 path = File.join(WORK, "types_#{SEED}")
 File.write("#{path}.rs", source)
-out, ok = Open3.capture2e("rustc", "--edition", "2021", "-A", "warnings", "-o", path, "#{path}.rs")
+out, ok = Limit.both("rustc", "--edition", "2021", "-A", "warnings", "-o", path, "#{path}.rs")
 abort out.lines.grep(/^error/).first(5).join unless ok.success?
 want = `#{path}`.lines
-out, ok = Open3.capture2e(File.join(ROOT, "target/debug/verneuil"), "#{path}.rs", "-o", "#{path}.rb")
+out, ok = Limit.both(File.join(ROOT, "target/debug/verneuil"), "#{path}.rs", "-o", "#{path}.rb")
 abort out.lines.first(5).join unless ok.success?
-got = `ruby #{path}.rb`.lines
+got = Limit.both("ruby", "#{path}.rb")[0].lines
 bad = want.zip(got).reject { |a, b| a == b }
 bad.first(12).each do |a, b|
   puts "rustc #{a.chomp}   verneuil #{b.to_s[/\S+ \S+$/]}"

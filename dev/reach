@@ -5,7 +5,7 @@
 #   dev/reach tests/json.rs ..  these programs: nothing they still contain asks for something that is gone
 # VERNEUIL is the compiler; target/debug/verneuil unless it says otherwise.
 require "prism"
-require "open3"
+require_relative "../tests/limit"
 require_relative "../tests/slots"
 
 Dir.chdir(File.expand_path("..", __dir__))
@@ -108,7 +108,7 @@ def bad(where, what) = BAD << "#{where}: #{what}"
 
 # Asks the compiler, which takes a while: only for checking the runtime itself.
 def read_audit
-  out, status = Open3.capture2(*VERNEUIL, "--audit-runtime")
+  out, status = Limit.run(*VERNEUIL, "--audit-runtime").values_at(0, 2)
   abort "no answer from #{VERNEUIL.join(" ")}" unless status.success?
   *lines, hooks, core = out.lines(chomp: true)
   $hooks = hooks.split
@@ -185,7 +185,7 @@ end
 
 def check_program(file)
   flags = File.read(file, 200)[/edition: (\d+)/, 1]&.then { |e| ["--edition", e] } || []
-  trimmed, full = [[], ["--full-runtime"]].map { |more| Open3.capture2(*VERNEUIL, *flags, *more, file)[0] }
+  trimmed, full = [[], ["--full-runtime"]].map { |more| Limit.run(*VERNEUIL, *flags, *more, file) }.map { |out, err, _| err.start_with?("stopped after") ? (return bad(file, err.lines.first.chomp)) : out }
   return if full.empty?
   tree = Prism.parse(trimmed)
   return bad(file, "does not parse: #{tree.errors[0].message}") unless tree.success?
@@ -227,7 +227,7 @@ if ARGV.size > 1
   Array.new(Slots::COUNT) do
     Thread.new do
       while (f = queue.pop)
-        said << Slots.hold { IO.popen([RbConfig.ruby, __FILE__, f], &:read) }
+        said << Slots.hold { Limit.both(RbConfig.ruby, __FILE__, f, seconds: 300)[0] }
       end
     end
   end.each(&:join)

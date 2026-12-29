@@ -3,6 +3,7 @@
 # a fixed piece of work on the same machine at the same moment, so that neither a slow machine nor
 # a busy one makes a difference. If this fails, `dev/profile` says where the time went.
 #   dev/budget [compiler.rb]
+require_relative "../tests/limit"
 require_relative "../tests/slots"
 Dir.chdir(File.expand_path("..", __dir__))
 compiler = ARGV[0] || "bin/verneuil"
@@ -12,7 +13,8 @@ BUDGET = { "tests/hello.rs" => 7, "tests/json.rs" => 6, "src/main.rs" => 90 }
 
 def cpu(*cmd)
   before = Process.times
-  system(*cmd, exception: true)
+  _, err, status = Limit.run(*cmd, seconds: 600)
+  abort err unless status.success?
   after = Process.times
   after.cutime + after.cstime - before.cutime - before.cstime
 end

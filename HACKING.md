@@ -175,6 +175,10 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
   bugs were found: reduce what fails to a program of ten lines, and that goes into `tests/`.
 - Scripts that start test programs share a limit on how many run at once, across all checkouts:
   `Slots.hold { }` from `tests/slots.rb`, once per job and never nested.
+- Nothing they start runs forever: `Limit.run` and `Limit.both` in `tests/limit.rb` instead of `Open3`. What takes
+  too long fails by name, with a backtrace of each of its threads. Mostly it is not a deadlock but a wrong value
+  met while dropping: every `ensure` on the way out starts the next round, and nothing short of SIGKILL ends that.
+  By hand: `RUBYOPT=-r$PWD/tests/where.rb ruby x.rb`, then `kill -USR2`.
 - `dev/layouts [count [seed]]` compares the layouts of random types with rustc's. Run it after a new
   rustc: layouts are not promised to stay the same.
 - `dev/expect [names]` writes down what the real rustc's binaries print, for `tests/run` to compare with.

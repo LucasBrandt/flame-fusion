@@ -9,9 +9,11 @@
 # what `cargo test` says about each test, and `fail.out` the first error of every binary, which must not
 # compile. All of them are local; nothing here uses the network.
 #
+# Nothing here runs for longer than tests/limit.rb allows; what does has failed.
+#
 # VERNEUIL=target/debug/verneuil tests/run uses a native build, which is quicker while developing.
-require "open3"
 require "tmpdir"
+require_relative "limit"
 require_relative "slots"
 require "fileutils"
 require_relative "settle"
@@ -24,7 +26,10 @@ compiler = native ? [File.expand_path(native)] : [ruby, File.join(root, "bin/ver
 
 def report(name, ok, detail = nil)
   puts "#{ok ? "ok  " : "FAIL"} #{name}"
-  puts detail.lines.first(12).map { |l| "     #{l}" }.join if !ok && detail
+  lines = detail.to_s.scrub.lines
+  # Where its threads were comes last.
+  lines = lines.first(2).any?(/^stopped after/) ? lines.first(4) + lines.drop(4).last(36) : lines.first(12)
+  puts lines.map { |l| "     #{l}" }.join if !ok
   ok
 end
 
@@ -52,10 +57,10 @@ Dir.mktmpdir do |tmp|
       name = File.basename(src, ".rs")
       rb = File.join(tmp, "#{name}.rb")
       # Panics say which file they are in the way it was named here.
-      out, status = Open3.capture2e(*compiler, "tests/#{name}.rs", "-o", rb, chdir: root)
+      out, status = Limit.both(*compiler, "tests/#{name}.rs", "-o", rb, chdir: root)
       next [name, false, out] unless status.success?
       input = src.sub(/rs\z/, "in")
-      out, err, status = Open3.capture3(ruby, rb, stdin_data: File.exist?(input) ? File.read(input) : "")
+      out, err, status = Limit.run(ruby, rb, input: File.exist?(input) ? File.read(input) : "")
       want = File.read(src.sub(/rs\z/, "out"))
       said = src.sub(/rs\z/, "err")
       err, said = settle(err), File.exist?(said) ? File.read(said) : ""
@@ -77,12 +82,12 @@ Dir.mktmpdir do |tmp|
       if command == "fail"
         got = Dir[File.join(copy, "src/bin/*.rs")].sort.map do |f|
           bin = File.basename(f, ".rs")
-          out, status = Open3.capture2e(env, *cargo, "build", "--offline", "--bin", bin, copy)
+          out, status = Limit.both(*cargo, "build", "--offline", "--bin", bin, copy, env:)
           "#{bin}: #{status.success? ? "compiled\n" : first_error(out)}"
         end
         next [name, got.join == File.read(want), got.join]
       end
-      out, err, status = Open3.capture3(env, *cargo, command, "--offline", copy)
+      out, err, status = Limit.run(*cargo, command, "--offline", copy, env:)
       # The order of the lines, and how long it took, are not the point.
       out = out.lines.grep(/^test .* \.\.\. /).sort.join if command == "test"
       said = want.sub(/out\z/, "err")
@@ -94,9 +99,9 @@ Dir.mktmpdir do |tmp|
   # (With VERNEUIL_FULL_RUNTIME, it gives back more than that.)
   if ARGV.empty? && !native && !ENV["VERNEUIL_FULL_RUNTIME"]
     jobs << job do
-      out, = Open3.capture2e(*compiler, "src/main.rs", chdir: root)
+      out, = Limit.both(*compiler, "src/main.rs", chdir: root, seconds: 600)
       ["self-host: compiling the compiler gives back bin/verneuil", out == File.read(compiler.last).sub(/\A#!.*\n/, "")]
     end
   end
-  exit(jobs.map { |j| report(*j.value) }.all?)
+  exit(jobs.map { |j| j.value.then { |name, ok, detail| report(name, ok, detail.to_s.gsub("#{tmp}/", "")) } }.all?)
 end
