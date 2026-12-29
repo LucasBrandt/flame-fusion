@@ -5052,7 +5052,8 @@ impl Cx {
 
     fn method(&mut self, e: &Expr, recv: &Expr, name: &str, gens: &Vec<Ty>, args: &Vec<Expr>) -> Ty {
         let rt = self.infer(recv);
-        if name == "unwrap_or_default" || name == "map_err" {
+        // `name.as_deref().unwrap_or(&x)`: what as_deref leads to is not for x to say.
+        if name == "unwrap_or_default" || name == "map_err" || !args.is_empty() && has_var(&self.resolved(&rt)) {
             self.solve_pending();
         }
         let own = strip(&self.shallow(&rt));
@@ -5204,8 +5205,14 @@ impl Cx {
             // Through the program's own Deref.
             "as_deref" | "as_deref_mut" if owner == "Option" || owner == "Result" => {
                 let from = strip(&self.shallow(&item));
-                if self.is_user(&con_name(&from)) {
-                    if let (Some(to), Ty::Con(n, mut args)) = (self.deref_step(&from), self.shallow(&r)) {
+                let to = match &from {
+                    Ty::Con(n, _) if n == "String" => Some(con("str")),
+                    Ty::Con(n, args) if n == "Vec" && !is_slice(&from) => Some(slice_of(args[0].clone())),
+                    Ty::Con(n, _) if self.is_user(n) => self.deref_step(&from),
+                    _ => None,
+                };
+                if to.is_some() {
+                    if let (Some(to), Ty::Con(n, mut args)) = (to, self.shallow(&r)) {
                         args[0] = if name == "as_deref" { ref_to(to) } else { mut_to(to) };
                         return Ty::Con(n, args);
                     }
