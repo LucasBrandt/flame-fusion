@@ -283,7 +283,7 @@ module Rust
       def keep(x) = x.respond_to?(:keep) ? x.keep : super
       def deque(x) = x.to_a.then { |a| a.allot(a.caps) }
       def plus(a, b) = a << b
-      def clone_from(x, y) = (y = y.deep_dup; return x.replace(y) unless x.is_a?(Growth); x.clear; x.concat(y))
+      def clone_from(x, y) = (y = y.deep_dup; return x.replace(y) unless x.is_a?(Growth); x.clear; x.is_a?(::String) ? x << y : x.concat(y))
 
       def digits(n, most) = (+"").allot([n < 0 ? most + 1 : most] * 3) << n.to_s
 

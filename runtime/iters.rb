@@ -88,7 +88,7 @@ module Rust
     def spend
       while @i < @j
         @spent = @i == @j - 1
-        yield((@i += 1) - 1)
+        yield item((@i += 1) - 1)
       end
     end
 

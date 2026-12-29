@@ -5744,6 +5744,12 @@ impl Gen {
         if let Some(why) = sig.rb.strip_prefix('?') {
             die(self.line, &format!("cannot call `{}`: {} is not supported", sig.name, why));
         }
+        if sig.rb == "$0.merge!($1.to_a.to_h)" && recv.contains(".tidy") {
+            // One pair at a time: what a list has twice is dropped once.
+            let mut sig = sig.clone();
+            sig.rb = "$0.merge!($1)".to_string();
+            return self.fill(&sig, recv, callee, args, ret);
+        }
         if let Some((before, recv, args)) = self.settled(sig, recv, args) {
             return first_then(&before, self.fill(sig, &recv, callee, &args, ret));
         }
@@ -7042,8 +7048,10 @@ impl Gen {
             _ => own,
         };
         let own = if name == "into_iter" && !sig.user {
-            let own = match own.strip_suffix(".iter") {
-                Some(list) => format!("{}.{}", list, self.leaving(&self.own_ty(recv))),
+            // Before the note of what std calls it, if somebody prints iterators.
+            let at = own.rfind(".iter.called(").or(own.strip_suffix(".iter").map(|s| s.len()));
+            let own = match at {
+                Some(at) => format!("{}.{}{}", &own[..at], self.leaving(&self.own_ty(recv)), &own[at + 5..]),
                 None => own,
             };
             self.keeping(own, &out)

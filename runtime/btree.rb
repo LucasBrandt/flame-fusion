@@ -195,7 +195,7 @@ module Rust
       pairs = pairs.map { |k, v| [k, v] }
       set ? pairs.sort_exactly(:stable, :key, true, *how, &:first) : pairs.sort_exactly(:stable, :cmp, true, *how) { |a, b| Rust.cmp(a[0], b[0]) }
       kept = []
-      pairs.each_with_index { |(k, v), i| i + 1 < pairs.size && !Rust.ne(k, pairs[i + 1][0]) ? (yield [k, v] if block_given?) : kept << [k, v] }
+      pairs.each_with_index { |(k, v), i| i + 1 < pairs.size && !Rust.ne(k, pairs[i + 1][0]) ? (yield Tuple[k, v] if block_given?) : kept << [k, v] }
       set(kept.map(&:first), kept.map(&:last))
     end
 
@@ -209,8 +209,12 @@ module Rust
     def find(k) = (i = seek(k)) < 0 ? nil : i
     def entry(k) = (@known = nil; @known = [k, seek(k)]; Entry.new(self, k))
 
-    def first_entry = empty? ? None : (@known = [@ks[0], 0]; Some[Entry.new(self, @ks[0])])
-    def last_entry = empty? ? None : (@known = [@ks[-1], size - 1]; Some[Entry.new(self, @ks[-1])])
+    def first_entry = empty? ? None : (@known = [@ks[0], 0]; Some[Entry.new(self, @ks[0]).bare])
+    def last_entry = empty? ? None : (@known = [@ks[-1], size - 1]; Some[Entry.new(self, @ks[-1]).bare])
+
+    # Only for keys that keep quiet: how often std would ask here is not known.
+    alias cut_off split_off
+    def split_off(k) = cut_off(k).tap { @shape = @known = nil }
 
     def put_new(i, k, v)
       @ks.insert(i, k)
