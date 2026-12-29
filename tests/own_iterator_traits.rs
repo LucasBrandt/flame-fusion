@@ -1,0 +1,6 @@
+pub trait Pi: Sized + Send { type Item: Send; fn drive<C>(self, c: C) -> usize where C: Con<Self::Item>; fn map<F, R>(self, map_op: F) -> Mp<Self, F> where F: Fn(Self::Item) -> R + Sync + Send, R: Send { Mp { b: self, f: map_op } } fn count(self) -> usize { self.map(|_| 1usize).drive(Cc) } }
+pub trait Con<T>: Sized { fn eat(&self, t: T) -> usize; } struct Cc; impl<T> Con<T> for Cc { fn eat(&self, _: T) -> usize { 1 } } struct Mc<'f, C, F> { b: C, f: &'f F } impl<'f, T, R, C: Con<R>, F: Fn(T) -> R> Con<T> for Mc<'f, C, F> { fn eat(&self, t: T) -> usize { self.b.eat((self.f)(t)) } }
+pub struct Mp<I, F> { b: I, f: F } impl<I, F, R> Pi for Mp<I, F> where I: Pi, F: Fn(I::Item) -> R + Sync + Send, R: Send { type Item = R; fn drive<C>(self, c: C) -> usize where C: Con<R> { self.b.drive(Mc { b: c, f: &self.f }) } }
+pub struct SplitWs<'c>(&'c str); impl<'c> Pi for SplitWs<'c> { type Item = &'c str; fn drive<C>(self, c: C) -> usize where C: Con<Self::Item> { self.0.split(' ').map(|x| c.eat(x)).sum() } }
+pub trait Ps { fn as_ps(&self) -> &str; fn psw(&self) -> SplitWs<'_> { SplitWs(self.as_ps()) } } impl Ps for str { fn as_ps(&self) -> &str { self } }
+fn main() { let r = "a bb a".psw().map(|w| w.len()).count(); println!("{r}"); let t = "a b"; println!("{}", t.psw().map(|w| w.len()).map(|x| x + 1).count()); }

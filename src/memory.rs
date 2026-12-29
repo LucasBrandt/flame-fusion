@@ -517,6 +517,9 @@ impl Gen {
             return self.retype(s, &pointee(&from).unwrap(), to);
         }
         if let Some(x) = pointee(&from) {
+            if is_slice(&x) && show(&x) == "[u8]" {
+                self.wants_placed.insert("str".to_string()); // these may be the bytes of some text
+            }
             self.point_at(&from, &x);
             if self.kind(&x) == Kind::Value && !self.casts_refs {
                 self.casts_refs = true;

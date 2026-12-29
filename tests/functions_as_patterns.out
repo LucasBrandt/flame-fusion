@@ -1,0 +1,11 @@
+Some(2) Some(4) true
+["ab", "C", "d"]
+Some(3) Some(2)
+ab-C-d x
+Some("a") Some(("ab1", "2d"))
+"12"
+Some((2, '1')) true
+["d", "ab1C"]
+"x2"
+Some(2) 3
+true a

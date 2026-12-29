@@ -706,6 +706,11 @@ impl Cx {
     }
 
     // What a struct or enum holds, all its variants together.
+    // The same, and which of the functions are only pointers to one.
+    pub fn exact_fields(&self, t: &Ty) -> Vec<Ty> {
+        self.parts_of(t).iter().map(|t| self.exact(t)).collect()
+    }
+
     pub fn field_types(&self, t: &Ty) -> Vec<Ty> {
         self.parts_of(t).iter().map(|t| self.full(t)).collect()
     }

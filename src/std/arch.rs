@@ -223,6 +223,67 @@ pub mod aarch64 {
         uint8x16_t(out)
     }
 
+    // Checksums: the polynomial of zip and Ethernet, and Castagnoli's.
+    const fn sums(polynomial: u32) -> [u32; 256] {
+        let mut out = [0; 256];
+        let mut i = 0;
+        while i < 256 {
+            let mut c = i as u32;
+            let mut bit = 0;
+            while bit < 8 {
+                c = if c & 1 == 1 { c >> 1 ^ polynomial } else { c >> 1 };
+                bit += 1;
+            }
+            out[i] = c;
+            i += 1;
+        }
+        out
+    }
+    const ZIP: [u32; 256] = sums(0xEDB88320);
+    const CASTAGNOLI: [u32; 256] = sums(0x82F63B78);
+    macro_rules! sum {
+        ($($name:ident $table:ident $t:ident;)*) => { $(
+            pub fn $name(crc: u32, data: $t) -> u32 {
+                let mut c = crc;
+                for b in data.to_le_bytes() {
+                    c = c >> 8 ^ $table[(c as u8 ^ b) as usize];
+                }
+                c
+            }
+        )* };
+    }
+    sum! {
+        __crc32b ZIP u8; __crc32h ZIP u16; __crc32w ZIP u32; __crc32d ZIP u64;
+        __crc32cb CASTAGNOLI u8; __crc32ch CASTAGNOLI u16; __crc32cw CASTAGNOLI u32; __crc32cd CASTAGNOLI u64;
+    }
+
+    // Products without carries.
+    #[allow(non_camel_case_types)]
+    pub type p64 = u64;
+    #[allow(non_camel_case_types)]
+    pub type p128 = u128;
+    #[allow(non_camel_case_types)]
+    #[derive(Clone, Copy, Debug)]
+    #[repr(C, align(16))]
+    pub struct poly64x2_t([u64; 2]);
+    pub fn vmull_p64(a: p64, b: p64) -> p128 {
+        let mut out = 0;
+        let mut i = 0;
+        while i < 64 {
+            if b >> i & 1 == 1 {
+                out ^= (a as u128) << i;
+            }
+            i += 1;
+        }
+        out
+    }
+    pub fn vmull_high_p64(a: poly64x2_t, b: poly64x2_t) -> p128 { vmull_p64(a.0[1], b.0[1]) }
+    pub fn vgetq_lane_p64(x: poly64x2_t, lane: i32) -> p64 { x.0[lane as usize] }
+    pub fn vreinterpretq_p64_u64(x: uint64x2_t) -> poly64x2_t { poly64x2_t(x.0) }
+    pub fn vreinterpretq_u64_p64(x: poly64x2_t) -> uint64x2_t { uint64x2_t(x.0) }
+    pub fn vreinterpretq_u64_p128(x: p128) -> uint64x2_t { uint64x2_t([x as u64, (x >> 64) as u64]) }
+    pub fn vreinterpretq_p128_u64(x: uint64x2_t) -> p128 { x.0[0] as u128 | (x.0[1] as u128) << 64 }
+
     // The same bits as other lanes. The first is the lowest, as the memory of these machines has it.
     macro_rules! views {
         ($($name:ident $from:ident -> $to:ident [$t:ident; $n:literal];)*) => { $(

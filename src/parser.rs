@@ -1362,7 +1362,8 @@ impl Parser {
         // The `>>` in `A<B<false>>` shifts nothing.
         let alone = self.pos + 1 < self.toks.len() && self.toks[self.pos + 1].text.starts_with('>') && self.kind() != T::Punct;
         let minus = self.is("-") && self.pos + 2 < self.toks.len() && self.toks[self.pos + 2].text.starts_with('>');
-        let e = if self.is("{") || alone { self.primary() } else if minus { self.unary() } else { self.binary(5) };
+        let whole = self.is("(") && is_hidden(&self.toks[self.pos]) && self.toks[group_end(&self.toks, self.pos)].text.starts_with('>');
+        let e = if self.is("{") || whole || alone { self.primary() } else if minus { self.unary() } else { self.binary(5) };
         if let (ExprKind::Int(n, _), true) = (&e.kind, self.mods.krate == 0 && self.mods.crates.len() == 1) {
             return con(&format!("#{}", n)); // std.rsi: nobody asks it what its constants are
         }
@@ -1674,7 +1675,7 @@ impl Parser {
             }
             if self.kind() == T::Life {
                 self.pos += 1;
-            } else if self.kind() == T::Int || self.kind() == T::Char || self.is("{") || self.is("-") || self.is("true") || self.is("false") {
+            } else if self.kind() == T::Int || self.kind() == T::Char || self.is("{") || self.is("-") || self.is("true") || self.is("false") || self.is("(") && is_hidden(&self.toks[self.pos]) {
                 out.push(self.const_arg());
             } else if self.is_at(1, "=") {
                 let name = self.ident();
@@ -3142,6 +3143,7 @@ impl Parser {
         if self.is("!") && !self.is_at(1, "=") {
             self.pos += 1;
             let name = segs[segs.len() - 1].clone();
+            let name = self.mods.std_macro(self.cur, &segs).unwrap_or(name);
             if self.dry {
                 self.pos = group_end(&self.toks, self.pos);
                 return self.mk(line, ExprKind::Tuple(Vec::new()));
@@ -3467,6 +3469,16 @@ impl Parser {
                 self.splice(end, body, true);
                 self.no_struct = saved;
                 return self.primary();
+            }
+            // What every processor of this kind has is known, and nothing is said of any other.
+            _ if name.starts_with("is_") && name.ends_with("_feature_detected") => {
+                let ExprKind::Str(what) = self.expr().kind else { die(line, "this takes the name of a feature") };
+                self.eat(",");
+                self.expect(close);
+                self.no_struct = saved;
+                let words = crate::lexer::lex(&format!("target_feature = {:?}", what), 0, line);
+                let on = cfg_true(&words, &self.mods.crates[self.mods.krate].cfgs);
+                return self.mk(line, ExprKind::Bool(on));
             }
             "include_bytes" => {
                 let path = match self.expr().kind {

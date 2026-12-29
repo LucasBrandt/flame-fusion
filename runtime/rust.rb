@@ -1016,11 +1016,16 @@ module Rust
   # A trait object whose type Ruby cannot tell from the value alone: an i32 and a u8 are both
   # Integer. Maps each trait method to the version that belongs to the original type.
   # std::any::TypeId goes by the type's name here. Its order is as good as any.
-  TypeId = ::Struct.new(:name) do
+  # `doubt` says what in it could be one of several types; then only a different name is an answer.
+  TypeId = ::Struct.new(:name, :doubt) do
     include Comparable
-    def <=>(other) = name <=> other.name
+    def sure = doubt ? raise(Unsupported, "Verneuil does not know a TypeId for #{doubt}") : self
+    def ==(other) = name == other.name && other.sure && !sure.nil?
+    alias_method :eql?, :==
+    def hash = sure.name.hash
+    def <=>(other) = sure.name <=> other.sure.name
     def deep_dup = self
-    def debug(_) = "TypeId(0x#{name.sum(128).to_s(16).rjust(32, "0")})"
+    def debug(_) = "TypeId(0x#{sure.name.sum(128).to_s(16).rjust(32, "0")})"
   end
 
   class Dyn
@@ -3693,7 +3698,7 @@ module Rust
         debug(x.end) unless x.end.nil?
         put(" (exhausted)") if x.is_a?(SpentRange)
       when Arguments then x.write_to(self)
-      when Proc then radix(x.object_id, 16, "0x")
+      when Proc, Method then radix(x.object_id, 16, "0x")
       else
         return must(x.fmt_debug(self)) if x.respond_to?(:fmt_debug)
         put(x.respond_to?(:debug) ? x.debug(@opts) : x.to_s)
@@ -5287,6 +5292,8 @@ module Rust
       made.instance_variables.each { |iv| object.instance_variable_set(iv, made.instance_variable_get(iv)) }
       object
     end
+
+    def unknowable(what) = raise(Unsupported, what)
 
     def forget(_) = nil
     def map_pin(x) = yield(x)
@@ -7090,6 +7097,8 @@ class String
 
   # Patterns: a string, a char, a list of chars, or a closure on chars. All but the last are something
   # Ruby can search for by itself.
+  def test?(p) = p.is_a?(Proc) || p.is_a?(Method) # a function of the program's is a Method
+
   def needle(p)
     case p
     when String then p
@@ -7106,7 +7115,7 @@ class String
   FROZEN_NEEDLES = {}.compare_by_identity
 
   def search(p) = p.is_a?(String) ? Rust::TextSearch.new(self, p) : Rust::CharSearch.new(self, p)
-  def char_test(p) = p.is_a?(Proc) ? p : (p.is_a?(Symbol) ? ->(c) { c == p } : ->(c) { p.include?(c) })
+  def char_test(p) = test?(p) ? p : (p.is_a?(Symbol) ? ->(c) { c == p } : ->(c) { p.include?(c) })
 
   # The pieces between matches, all at once if working them out early makes no difference.
   def split_iter(p, limit = nil)
@@ -7164,9 +7173,9 @@ class String
 
   def starts_with(p) = p.is_a?(String) ? start_with?(p) : p.is_a?(Symbol) ? start_with?(p.name) : !empty? && char_test(p).(self[0].to_sym)
   def ends_with(p) = p.is_a?(String) ? end_with?(p) : p.is_a?(Symbol) ? end_with?(p.name) : !empty? && char_test(p).(self[-1].to_sym)
-  def contains(p) = p.is_a?(Proc) ? !search(p).front.nil? : (n = needle(p)).is_a?(String) ? include?(n) : match?(n)
-  def find_pat(p) = (i = p.is_a?(Proc) ? search(p).front&.first : byteindex(needle(p))) ? Some[i] : None
-  def rfind_pat(p) = (i = p.is_a?(Proc) ? search(p).back&.first : byterindex(needle(p))) ? Some[i] : None
+  def contains(p) = test?(p) ? !search(p).front.nil? : (n = needle(p)).is_a?(String) ? include?(n) : match?(n)
+  def find_pat(p) = (i = test?(p) ? search(p).front&.first : byteindex(needle(p))) ? Some[i] : None
+  def rfind_pat(p) = (i = test?(p) ? search(p).back&.first : byterindex(needle(p))) ? Some[i] : None
 
   def replace_pat(p, to, limit = nil)
     n = needle(p)

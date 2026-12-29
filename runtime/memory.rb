@@ -974,7 +974,7 @@ module Rust
       when Dyn
         inner = T::BEHIND[x.tag]
         p = inner ? of(inner.in_place? ? x.v : x.cell, inner) : of(x.cell, type)
-        new(p.mem, p.at, type, Unsize.new(inner, ->(_) { x }))
+        new(p.mem, p.at, type, Unsize.new(inner || type, ->(_) { x }))
       else
         return type.pointer_to(x) if type.tail
         return list(x, type, 0, x.is_a?(::String) ? x.bytesize : x.size) if type.is_a?(SliceType) && (x.is_a?(Array) || x.is_a?(::String))
@@ -1650,6 +1650,16 @@ module Rust
         s
       end
     end
+
+    def lossy_in(bytes)
+      lossy(bytes).tap do |s|
+        from = Ptr.items(bytes, T::U8) if s.is_a?(Cow::Borrowed)
+        Mem.string(s.v).home = [from.mem, from.at] if from&.mem
+      end
+    end
+
+    # `s.as_bytes()`, which lie where s does.
+    def bytes_of(s) = s.bytes.tap { |list| Mem.buffer(list, T::U8).home = [Mem.string(s), 0] }
 
     def place_text(whole, text, at)
       return text if text.equal?(whole)

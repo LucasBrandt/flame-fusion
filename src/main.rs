@@ -140,6 +140,15 @@ fn host_cfgs() -> Vec<String> {
             out.push(format!("target_has_atomic=\"{}\"", w));
         }
     }
+    // What `rustc --print cfg` says of a machine like this one.
+    let features = match (os, arch) {
+        ("macos", "aarch64") => "aes crc dit dotprod dpb dpb2 fcma fhm flagm fp16 frintts jsconv lor lse neon paca pacg pan pmuv3 ras rcpc rcpc2 rdm sb sha2 sha3 ssbs vh",
+        (_, "aarch64") => "neon",
+        ("macos", "x86_64") => "cmpxchg16b fxsr sse sse2 sse3 sse4.1 ssse3 x87",
+        (_, "x86_64") => "fxsr sse sse2 x87",
+        _ => "",
+    };
+    out.extend(features.split_whitespace().map(|f| format!("target_feature=\"{}\"", f)));
     out
 }
 

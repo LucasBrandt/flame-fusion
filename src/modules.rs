@@ -945,6 +945,32 @@ impl Modules {
         None
     }
 
+    // `pub use std::eprintln as warn;`: what std calls the macro that this path leads to.
+    pub fn std_macro(&self, m: usize, segs: &Vec<String>) -> Option<String> {
+        let name = &segs[segs.len() - 1];
+        let mut at = if segs.len() > 1 { self.module(m, &segs[..segs.len() - 1].to_vec())? } else { m };
+        for _ in 0..20 {
+            let module = &self.list[at];
+            let others = module.other_uses.get(name).into_iter().flatten();
+            for u in [module.macro_uses.get(name), module.uses.get(name)].into_iter().flatten().chain(others) {
+                let last = &u.path[u.path.len() - 1];
+                if u.path.len() == 2 && ["std", "core", "alloc"].contains(&u.path[0].as_str()) {
+                    return Some(last.clone());
+                }
+                if u.path.len() > 1 && (u.path.len() != segs.len() || at != m || last != name) {
+                    if let Some(found) = self.std_macro(at, &u.path) {
+                        return Some(found);
+                    }
+                }
+            }
+            if segs.len() > 1 || !module.is_block {
+                return None;
+            }
+            at = module.parent;
+        }
+        None
+    }
+
     // Which of the formatting traits `use` has brought in here, and so could lend `x.fmt(f)` its `fmt`.
     pub fn fmt_traits(&self, m: usize) -> Vec<String> {
         let mut out = Vec::new();

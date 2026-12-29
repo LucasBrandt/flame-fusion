@@ -1,0 +1,6 @@
+use std::mem::ManuallyDrop; use std::sync::Arc; struct Noisy(i32); impl Drop for Noisy { fn drop(&mut self) { println!("drop {}", self.0); } } trait Ob { fn repr(&self) -> i32; } impl Ob for Noisy { fn repr(&self) -> i32 { self.0 } }
+struct Dy { ptr: *const (), vtable: *const () } struct Vt { repr: fn(*const ()) -> i32, name: fn() -> &'static str, inc: fn(*const ()), dec: fn(*const ()) }
+fn vt(e: &Dy) -> &Vt { unsafe { &*(e.vtable as *const Vt) } }
+impl Dy { fn new<T: Ob + 'static>(v: Arc<T>) -> Self { let ptr = Arc::into_raw(v) as *const T as *const (); let vtable = &Vt { repr: |ptr| unsafe { let arc = ManuallyDrop::new(Arc::<T>::from_raw(ptr as *const T)); <T as Ob>::repr(&arc) }, name: || "n", inc: |ptr| unsafe { Arc::<T>::increment_strong_count(ptr as *const T); }, dec: |ptr| unsafe { drop(Arc::from_raw(ptr as *const T)); } }; Self { ptr, vtable: vtable as *const Vt as *const () } } fn repr(&self) -> i32 { (vt(self).repr)(self.ptr) } }
+impl Clone for Dy { fn clone(&self) -> Self { (vt(self).inc)(self.ptr); Dy { ptr: self.ptr, vtable: self.vtable } } } impl Drop for Dy { fn drop(&mut self) { (vt(self).dec)(self.ptr) } }
+fn main() { let a = Dy::new(Arc::new(Noisy(3))); println!("{} {}", a.repr(), (vt(&a).name)()); let b = a.clone(); drop(a); println!("{}", b.repr()); drop(b); println!("end"); }

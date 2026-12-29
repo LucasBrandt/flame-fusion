@@ -1,4 +1,3 @@
 rand/monte_carlo
-serde/borrowed_data
 time/format_parse
 time/release_schedule

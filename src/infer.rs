@@ -1407,7 +1407,7 @@ impl Cx {
             _ => (String::new(), Vec::new()),
         };
         // `DoubleEndedIterator`'s Item is Iterator's.
-        let owner = if tr.ends_with("Iterator") && tr != "IntoIterator" { "Iterator".to_string() } else { self.declares(&tr, name).unwrap_or(tr.clone()) };
+        let owner = if ["DoubleEndedIterator", "ExactSizeIterator", "FusedIterator"].contains(&tr.as_str()) && !self.is_user_trait(&tr) { "Iterator".to_string() } else { self.declares(&tr, name).unwrap_or(tr.clone()) };
         let owner = owner.as_str();
         let none = Vec::new();
         let list = self.with_assoc.get(name).unwrap_or(&none);
@@ -2186,6 +2186,11 @@ impl Cx {
                         // `0u32.into()` as a `Node<_>`, or a `0` that is any kind of number: what there is
                         // a `From` for says which.
                         if self.settled_by(from, &con1("Into", whole)) {
+                            return;
+                        }
+                    } else if has_var(&whole) && !matches!(from, Ty::Var(_)) && self.makes(from, &whole) {
+                        // `impl From<PercentDecode<'a>> for Cow<'a, [u8]>`, wanted as a `Cow<_>`.
+                        if self.settled_by(&whole, &con1("From", from.clone())) {
                             return;
                         }
                     } else {
@@ -4083,6 +4088,12 @@ impl Cx {
         out
     }
 
+    // Does the program say itself how one of std's types is made from this?
+    fn makes(&self, from: &Ty, whole: &Ty) -> bool {
+        let Some(list) = self.impls.get("From") else { return false };
+        list.iter().any(|i| i.user && con_name(&i.self_ty) == con_name(whole) && i.args.first().is_some_and(|a| self.matches(a, from, &mut HashMap::new())))
+    }
+
     // `T: Trait<X>` with one of them not fully known: if only one impl can be meant, that says
     // what they are. `connect(("localhost", 80))`: the 80 is a u16, because only that has an impl.
     // False if it is worth asking again later.
@@ -5154,6 +5165,8 @@ impl Cx {
                     }
                     None => die(e.line, &format!("cannot iterate over `{}`", show(&self.full(&t)))),
                 };
+                // `&mut <[(usize, char); 9] as Array>::Item`
+                let item = if has_proj(&item) { self.holes(&item) } else { item };
                 let mark = self.locals.len();
                 self.bind_pat(p, &item, RefKind::Move);
                 self.loops.push((label.clone(), unit()));

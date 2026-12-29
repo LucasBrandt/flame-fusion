@@ -53,6 +53,8 @@ enum Whole {
 struct Match {
     end: usize,
     vars: Vars,
+    // `$(,)?` at the end took something: where this would have ended without, and with which variables.
+    without: Option<(usize, Vars)>,
 }
 
 fn is(t: &Tok, s: &str) -> bool {
@@ -279,6 +281,7 @@ impl Parser {
         let mut vars: Vars = HashMap::new();
         let mut at = from;
         let mut i = 0;
+        let mut without = None;
         while i < pat.len() {
             let here = self.toks[at].kind == T::Eof;
             if is(&pat[i], "$") && i + 1 < pat.len() && is(&pat[i + 1], "(") {
@@ -287,7 +290,18 @@ impl Parser {
                 let (sep, op, next) = repeat_tail(pat, close);
                 let mut rounds: Vec<Vars> = Vec::new();
                 let mut starts = Vec::new();
+                let mut spare: Option<(usize, Vars)> = None; // the last round, if it had left a comma to the next
                 loop {
+                    if let (Some((end, _)), None) = (&spare, &sep) {
+                        // `$(, $p:ident $(,)?)*` with `, a, b`: the second comma begins a round.
+                        let again = self.toks[at].kind != T::Eof && !self.closes_here(at) && self.match_seq(&inner, at).is_some_and(|m| m.end > at);
+                        if !again && self.match_seq(&inner, *end).is_some_and(|m| m.end > at) {
+                            let (end, vars) = spare.take().unwrap();
+                            at = end;
+                            rounds.pop();
+                            rounds.push(vars);
+                        }
+                    }
                     let mut start = at;
                     if !rounds.is_empty() {
                         if op == "?" {
@@ -308,6 +322,7 @@ impl Parser {
                             starts.push(at);
                             at = m.end;
                             rounds.push(m.vars);
+                            spare = m.without;
                         }
                         _ => break,
                     }
@@ -325,6 +340,13 @@ impl Parser {
                             rounds.truncate(k);
                         }
                     }
+                }
+                if op == "?" && next == pat.len() && rounds.len() == 1 {
+                    let mut fewer = vars.clone();
+                    for n in names_in(&inner) {
+                        fewer.insert(n, Bound::Many(Rc::new(Vec::new())));
+                    }
+                    without = Some((starts[0], fewer));
                 }
                 let rounds = Rc::new(rounds);
                 for n in names_in(&inner) {
@@ -376,7 +398,7 @@ impl Parser {
             at += 1;
             i += 1;
         }
-        Some(Match { end: at, vars })
+        Some(Match { end: at, vars, without })
     }
 
     // Is there an `a | b` in this pattern that is in no brackets?

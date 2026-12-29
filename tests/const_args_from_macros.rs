@@ -1,0 +1,3 @@
+struct Sl<T, const N: usize>(Vec<T>); struct Same<const A: usize, const B: usize>; impl<const A: usize, const B: usize> Same<A, B> { const LT: bool = A < B; } const fn lt<const A: usize, const B: usize>() -> bool { Same::<A, B>::LT }
+macro_rules! im { ($ty:ident, $new:ident, $max:expr) => { impl<T, const N: usize> Sl<T, N> { fn $new() -> (Self, bool) { (Sl(Vec::new()), lt::<N, $max>()) } } }; } im!(u8, new_u8, { u8::MAX as usize - 1 }); im!(u16, new_u16, { u16::MAX as usize - 1 }); 
+fn main() { println!("{} {}", Sl::<i32, 300>::new_u8().1, Sl::<i32, 300>::new_u16().1); println!("{} {}", Sl::<i32, 253>::new_u8().1, lt::<1, { 1 + 1 }>()); println!("{}", Sl::<i32, 1>::new_u8().0.0.len()); }

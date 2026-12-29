@@ -1,0 +1,12 @@
+body [N(0), N(1)]
+Ok([N(0), N(1)])
+drop 0
+drop 1
+body [N(0), N(2), N(3)]
+Ok([N(0), N(2), N(3)])
+drop 0
+drop 2
+drop 3
+Err(N(-1))
+drop -1
+true
