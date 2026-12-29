@@ -1137,6 +1137,11 @@ impl Gen {
                 "BTreeMap" | "BTreeSet" | "BinaryHeap" | "DefaultHasher" => format!("Rust::{}.new", n),
                 "Option" => "None".to_string(),
                 "()" => "nil".to_string(),
+                "Range" => {
+                    let (lo, hi) = (self.default_of(&args[0]), self.default_of(&args[0]));
+                    self.range_lit(Some(lo), Some(hi), false, t)
+                }
+                "RangeFull" => "(nil..)".to_string(),
                 "Weak" => "Rust::Weak.new(nil)".to_string(),
                 "OnceLock" | "Condvar" => format!("Rust::{}.new", n),
                 "Rc" => format!("Rust::Rc.new({})", self.default_of(&args[0])),
@@ -6154,10 +6159,25 @@ impl Gen {
             }
             None => r,
         };
-        let own = if sig.owner == "str" && self.placed.contains("str") && has_str(&out) && !["as_str", "to_str"].contains(&name) {
-            // Somebody asks where in a string this one starts.
-            let apart = match args.first().map(|a| &a.kind) {
-                Some(ExprKind::Str(p)) => p.len().to_string(),
+        let whereabouts = sig.owner == "str" && self.placed.contains("str"); // somebody asks where in a string another one starts
+        let own = if whereabouts && ["get", "get_unchecked"].contains(&name) {
+            let k = self.slice_range(&args[0]);
+            format!("Rust.part({}, :{}, {}) {{ |whole, range| whole.{}(range) }}", r, name, k, if name == "get" { "get_range" } else { "byte_slice" })
+        } else if whereabouts && (name == "chars" || name == "char_indices") {
+            format!("Rust.part({}, :{}, nil) {{ |whole| whole.{} }}", r, name, if name == "chars" { "chars_iter" } else { name })
+        } else if sig.owner == "Iter" && name == "as_str" && self.placed.contains("str") {
+            format!("Rust.rest_of({})", r)
+        } else if whereabouts && has_str(&out) && !["as_str", "to_str"].contains(&name) {
+            let apart = match args.last() {
+                Some(Expr { kind: ExprKind::Str(p), .. }) => p.len().to_string(),
+                Some(p) if ["str", "String"].contains(&con_name(&self.ty(p)).as_str()) => {
+                    let p = match &p.kind {
+                        ExprKind::Ref(_, x) => x,
+                        ExprKind::Method(x, m, _, _) if m == "as_str" => x,
+                        _ => p,
+                    };
+                    if self.repeatable(p) { format!("{}.bytesize", atom(&self.rv(p))) } else { ":unknown".to_string() }
+                }
                 _ => "nil".to_string(),
             };
             let call = self.finish_method(e, recv, name, args, &res, &sig, "whole", &out, wants_ref, &rname);

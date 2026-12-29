@@ -30,6 +30,3 @@ thiserror/generic_repository
 thiserror/transparent_public_api
 time/format_parse
 time/release_schedule
-toml/edit_manifest
-toml/serialize_and_errors
-toml/server_config

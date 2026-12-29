@@ -808,6 +808,11 @@ module Rust
     def fmt_debug(f) = f.write_str("MaybeUninit<#{@layout.name[/<(.*)>/, 1]}>")
   end
 
+  class CharsIter
+    attr_accessor :text # what these are the characters of, where somebody might ask for the rest
+    def start = @a[0...@i].sum { |c| c.name.bytesize }
+  end
+
   # ---- pointers ----
 
   # A raw pointer, and any reference whose identity somebody might ask about. `mem` is nil for null
@@ -837,7 +842,7 @@ module Rust
       when Slice
         base, at, size = x.window
         return new(base.mem, base.at + at * base.type.size, type, size).narrow if base.is_a?(Ptr)
-        list(base, type, at, size)
+        list(base.is_a?(StrBytes) ? base.text : base, type, at, size)
       when Dyn
         inner = T::BEHIND[x.tag]
         p = inner ? of(inner.in_place? ? x.v : x.cell, inner) : of(x.cell, type)
@@ -1337,26 +1342,43 @@ module Rust
       text
     end
 
+    # What is left of the `chars()` of a string.
+    def rest_of(chars) = chars.text ? place_text(chars.text, chars.rest_string, chars.start) : place_text(nil, chars.rest_string, nil)
+
     # The same for methods that return part of a string. Where the answer alone does not say which
     # part, asking for its address is an error.
+    # `apart` is how many bytes a separator takes, if that is not one character; or the range asked for.
     def part(s, how, apart)
-      out = yield(s)
+      out = yield(s, apart)
       find = ->(x, at) { place_text(s, x, at) }
+      after = ->(at) { apart || s.byteslice(at..)[0].bytesize }
+      return part(s, :unknown, nil) { out } if apart == :unknown && !%i[strip_prefix strip_suffix split_once rsplit_once].include?(how)
       case how
+      when :get then out.map { |x| find.(x, apart.begin || 0) }
+      when :get_unchecked then find.(out, apart.begin || 0)
+      when :chars, :char_indices then out.tap { |i| i.text = s }
       when :trim, :trim_matches, :trim_left_matches then find.(out, out.empty? ? nil : s.byteindex(out))
       when :trim_start, :trim_left, :trim_start_matches then find.(out, s.bytesize - out.bytesize)
       when :trim_end, :trim_right, :trim_end_matches then find.(out, 0)
       when :strip_prefix then out.map { |x| find.(x, s.bytesize - x.bytesize) }
       when :strip_suffix then out.map { |x| find.(x, 0) }
       when :split_at then Tuple[find.(out[0], 0), find.(out[1], out[0].bytesize)]
+      when :split_at_checked then out.map { |t| Tuple[find.(t[0], 0), find.(t[1], t[0].bytesize)] }
       when :split_once, :rsplit_once then out.map { |t| Tuple[find.(t[0], 0), find.(t[1], s.bytesize - t[1].bytesize)] }
-      when :lines, :split_whitespace, :split_ascii_whitespace
+      when :match_indices then out.map { |t| Tuple[t[0], find.(t[1], t[0])] }
+      when :split_whitespace, :split_ascii_whitespace
         at = 0
         out.map { |x| find.(x, i = s.byteindex(x, at)).tap { at = i + x.bytesize } }
+      when :lines
+        at = 0
+        out.map { |x| find.(x, at).tap { at = (s.byteindex("\n", at) || s.bytesize) + 1 } }
+      when :split_inclusive
+        at = 0
+        out.map { |x| find.(x, at).tap { at += x.bytesize } }
       when :split, :split_terminator, :splitn
         at = nil
         out.map do |x|
-          at = at ? at + (apart || s.byteslice(at..)[0].bytesize) : 0
+          at = at ? at + after.(at) : 0
           find.(x, at).tap { at += x.bytesize }
         end
       else

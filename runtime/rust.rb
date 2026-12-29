@@ -3972,6 +3972,7 @@ module Rust
   # The bytes of a string, for writing to.
   class StrBytes
     def initialize(s) = @s = s
+    def text = @s
     def [](i) = @s.getbyte(i)
     def []=(i, b)
       @s.setbyte(i, b)

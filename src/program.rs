@@ -1322,10 +1322,16 @@ impl Gen {
                 }
             }
             if !parts.is_empty() {
-                if h == "Array" && self.changes_slices(user) {
-                    // `v[1..3].fill_with(0)` has to reach v: part of a list is a class of its own.
-                    let both = "class Array\n  include Rust::OnSlices\nend\n\nclass Rust::Slice\n  include Rust::OnSlices\nend";
-                    out.push(format!("# For lists and for parts of them.\nmodule Rust::OnSlices\n{}\nend\n\n{}", indent(&parts.join("\n\n")), both));
+                if h == "Array" && (self.cx.low || self.changes_slices(user)) {
+                    // `v[1..3].fill_with(0)` has to reach v, and `v[1..3].at()` to say where that is: part of a list is a class of its own.
+                    let (own, parts): (Vec<String>, Vec<String>) = parts.into_iter().partition(|p| plain(p).starts_with("def self."));
+                    if !own.is_empty() {
+                        out.push(format!("class Array\n{}\nend", indent(&own.join("\n\n"))));
+                    }
+                    if !parts.is_empty() {
+                        let both = "class Array\n  include Rust::OnSlices\nend\n\nclass Rust::Slice\n  include Rust::OnSlices\nend";
+                        out.push(format!("# For lists and for parts of them.\nmodule Rust::OnSlices\n{}\nend\n\n{}", indent(&parts.join("\n\n")), both));
+                    }
                     continue;
                 }
                 let word = if h == "Rust::Bool" || h == "Rust::Bounds" { "module" } else { "class" };
