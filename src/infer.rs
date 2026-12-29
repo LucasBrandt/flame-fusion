@@ -1638,6 +1638,15 @@ impl Cx {
                     if let Some(out) = self.project(&b, "Output", None) {
                         self.unify(&xs[0], &out);
                     }
+                } else {
+                    // `Box::new(vec![])` as a `Box<dyn Sink>`: the impl says what is in the list.
+                    for (object, of, args) in [(n, &b, xs), (m, &a, ys)] {
+                        let Some(tr) = object.strip_prefix("dyn ") else { continue };
+                        if self.own_trait(tr) && has_var(&self.resolved(of)) && !is_dyn(&self.raw(of)) && !is_own(&self.raw(of)) {
+                            let args = args.iter().filter(|a| !is_binding(a)).cloned().collect();
+                            self.pending.push(Pending::Bound(of.clone(), Ty::Con(tr.to_string(), args)));
+                        }
+                    }
                 }
             }
             _ => {}
@@ -2406,6 +2415,32 @@ impl Cx {
         self.pending.push(Pending::Bound(c.self_ty.clone(), Ty::Con(sig.trait_name.clone(), c.args[..sig.n_impl].to_vec())));
     }
 
+    // `T: As<u8> + As<f32>`: the method of the bound that takes `first`, its first argument. If that does not
+    // decide it, the call goes to the trait's declaration, and `close` finds the impl.
+    fn told_twice(&self, tag: &str, recv: &Ty, bound: &Ty, name: &str, first: Option<&Ty>) -> Option<(usize, Option<Ty>)> {
+        let tr = con_name(bound);
+        let mut told: Vec<(usize, Ty)> = Vec::new();
+        for b in self.promises(tag) {
+            if con_name(&b) == tr && !told.iter().any(|t| t.1 == b) {
+                told.push((self.select(recv, &tr, &crate::program::con_args(&b), name)?, b));
+            }
+        }
+        if told.len() < 2 {
+            return None;
+        }
+        if let Some(t) = first {
+            told.retain(|(id, b)| {
+                let s = &self.sigs[*id];
+                let given = if s.in_trait { s.generics.iter().cloned().zip(crate::program::con_args(b)).collect() } else { HashMap::new() };
+                s.params.first().is_none_or(|p| self.matches(&subst(p, &given), t, &mut HashMap::new()))
+            });
+        }
+        if let [(id, b)] = told.as_slice() {
+            return Some((*id, Some(b.clone())));
+        }
+        self.in_trait(&tr, name).into_iter().find(|i| self.sigs[*i].in_trait).filter(|_| self.own_trait(&tr)).map(|id| (id, None))
+    }
+
     // `let n: u8 = x.as_()`, with `impl As<u8>` and `impl As<f32>`: only the result will tell which. Then
     // the call goes to the trait's declaration, and `close` finds the impl.
     fn undecided(&mut self, res: &Res, args: &Vec<Expr>) -> Option<usize> {
@@ -2414,12 +2449,8 @@ impl Cx {
             return None;
         }
         let mut ids: Vec<usize> = self.lookup_all(&res.recv, &s.name).into_iter().filter(|i| self.sigs[*i].trait_name == s.trait_name && !self.sigs[*i].in_trait).collect();
-        if let (Some(_), Some(tag)) = (&res.bound, res.chain.last().and_then(|t| self.tag_of(t))) {
-            // `T: As<u8> + As<f32>`
-            let told = self.promises(&strip_tag(&tag)).iter().filter(|b| con_name(b) == s.trait_name).count();
-            if told < 2 {
-                return None;
-            }
+        if res.bound.is_some() {
+            return None;
         }
         if ids.len() > 1 && !args.is_empty() {
             let t = self.infer(&args[0]);
@@ -2495,13 +2526,20 @@ impl Cx {
         let ids = self.lookup_all(t, name).into_iter().filter(|i| self.sigs[*i].trait_name == tr).collect::<Vec<_>>();
         // `impl Conv<u8> for S` and `impl Conv<u16> for S`
         let fits = |i: &&usize| !self.sigs[**i].in_trait && self.args_fit(&tr, &self.sigs[**i].trait_args, &args, t, &mut HashMap::new());
-        let id = *ids.iter().find(fits).or(ids.first())?;
+        let id = *ids.iter().find(fits).or(ids.iter().find(|i| self.sigs[**i].in_trait)).or(ids.first())?;
         let i = self.inst(id, Some(t.clone()), &Vec::new());
         if !args.is_empty() {
             self.settle_bound(&i.callee, of);
         }
         self.solve_pending(); // `impl<T, P: Parser<Value = T>>`: only that says what T is
         Some(self.close(&i.callee))
+    }
+
+    // The supertraits of `name<args>`, with what they are for.
+    pub fn supers_of(&self, name: &str, args: &[Ty]) -> Vec<(String, Vec<Ty>)> {
+        let Some(def) = self.traits.get(name) else { return Vec::new() };
+        let map: HashMap<String, Ty> = def.generics.iter().map(|g| g.name.clone()).zip(args.iter().cloned()).collect();
+        def.supers.iter().map(|s| (con_name(s), crate::program::con_args(&self.lower(s)).iter().map(|a| subst(a, &map)).collect())).collect()
     }
 
     // Like lookup, but keeps every candidate: impls first, then trait defaults.
@@ -5060,8 +5098,13 @@ impl Cx {
             if let (true, Some(tag)) = (named == "<>" || p.owner.is_none(), self.known_as(&ty)) {
                 let plain = self.own(&ty);
                 if let Some((id, bound)) = self.promised(&tag, &plain, &last) {
+                    // `T::from(1u8)`, `T::put(&x, 1u8)`
+                    let at = usize::from(self.sigs[id].self_kind != SelfKind::Static);
+                    let (id, bound) = self.told_twice(&tag, &plain, &bound, &last, args.get(at)).unwrap_or((id, Some(bound)));
                     let i = self.inst(id, Some(plain), &p.gens);
-                    self.settle_bound(&i.callee, &bound);
+                    if let Some(bound) = &bound {
+                        self.settle_bound(&i.callee, bound);
+                    }
                     return i;
                 }
             }
@@ -5388,6 +5431,9 @@ impl Cx {
                 if !closure {
                     first.push(self.infer(&args[0]));
                 }
+                if let ([_, x], true, false) = (args.as_slice(), first.len() == 1 && self.known_as(&t).is_some(), matches!(&args[args.len() - 1].kind, ExprKind::Closure(_, _, _))) {
+                    first.push(self.infer(x));
+                }
             }
         }
         self.passed = Some(args.len());
@@ -5626,6 +5672,16 @@ impl Cx {
                 match self.prelude("Any", name).first() {
                     Some(id) => res.callee.sig = *id,
                     None => die(e.line, &format!("`{}` as a method on a number, next to the program's own `{}`, is not supported: write the operator", name, op_trait(name))),
+                }
+            }
+        }
+        if let (Some(bound), Some(tag)) = (&res.bound, res.chain.last().and_then(|t| self.tag_of(t))) {
+            let (bound, tag) = (bound.clone(), strip_tag(&tag));
+            if self.promises(&tag).iter().filter(|b| con_name(b) == con_name(&bound)).count() > 1 {
+                let first = args.first().map(|x| self.infer(x));
+                if let Some((id, bound)) = self.told_twice(&tag, &res.recv, &bound, name, first.as_ref()) {
+                    res.callee.sig = id;
+                    res.bound = bound;
                 }
             }
         }

@@ -64,6 +64,7 @@ pub struct Gen {
     pub trait_sigs: HashMap<String, Vec<usize>>,
     pub rnames: HashMap<String, Vec<usize>>,
     pub clashes: HashSet<String>,
+    pub doubled: HashSet<String>, // traits that another one has twice as a supertrait, for different types
     pub core_traits: HashSet<String>,
     pub members: HashSet<String>, // every method and field name in the program
     pub split: HashSet<String>,
@@ -3370,6 +3371,11 @@ impl Gen {
             }
             return parts.join(&format!(" {} ", op));
         }
+        let equal = op == "==" || op == "!=";
+        if let (true, Some(slot)) = (is_comparison(e), self.std_slot(&self.ty(a), if equal { "PartialEq" } else { "PartialOrd" }, &self.ty(b))) {
+            let s = format!("{}.{}({})", atom(&self.rv(a)), slot, self.rv(b));
+            return if !equal { format!("Rust.holds?({}, :{})", s, op) } else if op == "!=" { format!("!{}", s) } else { s };
+        }
         if let Some(c) = self.cx.calls.get(&e.id).cloned() {
             let c = self.cx.close(&c);
             let mark = self.drop_mark();
@@ -5895,7 +5901,7 @@ impl Gen {
         let name = if !sig.user {
             sig.name.clone()
         } else if is_dyn(&c.self_ty) && sig.in_trait {
-            sig.rname.clone()
+            self.slot_of(&sig.trait_name, &c.args, &sig.rname)
         } else {
             self.name_ref(c)
         };
@@ -7072,6 +7078,16 @@ impl Gen {
 
     fn finish_method(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, res: &Res, sig: &Sig, r: &str, out: &Ty, wants_ref: bool, rname: &str) -> String {
         let recv_ty = self.cx.full(&res.recv);
+        if !sig.user && is_dyn(&strip(&recv_ty)) {
+            let op = match name { "lt" => "<", "le" => "<=", "gt" => ">", "ge" => ">=", _ => "" };
+            let tr = match name { "eq" | "ne" => "PartialEq", "as_ref" => "AsRef", "as_mut" => "AsMut", "partial_cmp" => "PartialOrd", _ if !op.is_empty() => "PartialOrd", _ => "" };
+            let of = args.first().map_or(strip(out), |x| strip(&self.own_ty(x)));
+            if let Some(slot) = self.std_slot(&recv_ty, tr, &of) {
+                let given: Vec<String> = args.iter().map(|x| self.rv(x)).collect();
+                let s = if given.is_empty() { format!("{}.{}", atom(r), slot) } else { format!("{}.{}({})", atom(r), slot, given.join(", ")) };
+                return if name == "ne" { format!("!{}", s) } else if op.is_empty() { s } else { format!("Rust.holds?({}, :{})", s, op) };
+            }
+        }
         if !sig.user && ["lt", "le", "gt", "ge", "ne"].contains(&name) && sig.owner == "Any" {
             let op = match name {
                 "lt" => "<",

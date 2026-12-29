@@ -68,10 +68,15 @@ pub struct VTable {
 pub struct Slot {
     pub base: String,
     pub instance: usize,
+    pub native: &'static str, // or a method that Ruby or the runtime has anyway
     pub by_cell: bool,
     pub on_object: bool, // a method of the trait object, which calls the others through it
     pub by_value: bool, // the object is a `&mut i32`, a cell itself
 }
+
+// Traits of std that say what for, and that a trait object can have: with their method, and what the runtime
+// calls it for types of std's.
+const STD_SLOTS: [(&str, &str, &str); 4] = [("PartialEq", "eq", "=="), ("PartialOrd", "partial_cmp", "partial_cmp"), ("AsRef", "as_ref", "itself"), ("AsMut", "as_mut", "itself")];
 
 const RUNTIME_TRAITS: [&str; 20] = [
     "Display", "Debug", "PartialEq", "PartialOrd", "Ord", "Hash", "Clone", "Iterator", "Drop", "Error", "Future", "LowerHex",
@@ -272,6 +277,19 @@ impl Gen {
     }
 
     fn find_clashes(&mut self, p: &Program) {
+        for t in &p.traits {
+            let args = t.generics.iter().map(|g| Ty::Param(g.name.clone())).collect::<Vec<_>>();
+            let mut seen: HashMap<String, String> = HashMap::new();
+            let mut todo = vec![(t.name.clone(), args)];
+            for _ in 0..100 {
+                let Some((tr, args)) = todo.pop() else { break };
+                let shown = args.iter().map(show).collect::<Vec<_>>().join(", ");
+                if seen.insert(tr.clone(), shown.clone()).is_some_and(|other| other != shown) {
+                    self.doubled.insert(tr.clone());
+                }
+                todo.extend(self.cx.supers_of(&tr, &args));
+            }
+        }
         for s in &p.structs {
             self.members.extend(s.fields.iter().map(|f| ident(&f.name)));
         }
@@ -551,6 +569,37 @@ impl Gen {
         }
     }
 
+    // The name under which a trait object has a method that its trait calls `base`.
+    pub fn slot_of(&self, trait_name: &str, args: &[Ty], base: &str) -> String {
+        if !self.doubled.contains(trait_name) {
+            return base.to_string();
+        }
+        let count = self.cx.traits[trait_name].generics.len().min(args.len());
+        let of: Vec<String> = args[..count].iter().map(show).collect();
+        format!("{}_for_{}", base, label(&of.join(" ")))
+    }
+
+    // `trait Shape: PartialEq<Foo>`: the method with which a `dyn Shape` compares with a Foo.
+    pub fn std_slot(&self, t: &Ty, tr: &str, arg: &Ty) -> Option<String> {
+        let t = peel(t);
+        if !is_dyn(&t) || !self.cx.own_trait(&con_name(&t)[4..]) {
+            return None;
+        }
+        let method = STD_SLOTS.iter().find(|s| s.0 == tr)?.1;
+        let mut found = Vec::new();
+        let mut todo = vec![(con_name(&t)[4..].to_string(), con_args(&t))];
+        while let Some((name, args)) = todo.pop() {
+            if name == tr && !args.is_empty() && !found.contains(&args[0]) {
+                found.push(args[0].clone());
+            } else if self.cx.own_trait(&name) {
+                todo.extend(self.cx.supers_of(&name, &args));
+            }
+        }
+        let of = if found.len() == 1 { &found[0] } else { found.iter().find(|x| show(x) == show(arg))? };
+        Some(format!("{}_for_{}", method, label(&show(of))))
+    }
+
+    // The methods that `t` has as a trait object, for the trait `of`.
     pub fn vtable(&mut self, t: &Ty, of: &Ty) -> usize {
         let trait_name = &con_name(of);
         let key = format!("{} as {}", show(t), show(of));
@@ -558,37 +607,44 @@ impl Gen {
             return *k;
         }
         let mut slots = Vec::new();
-        let mut todo = vec![of.clone()];
-        while let Some(of) = todo.pop() {
-            let tr = con_name(&of);
+        let mut todo = vec![(trait_name.to_string(), con_args(of))];
+        let mut done = HashSet::new();
+        while let Some((tr, args)) = todo.pop() {
+            if !done.insert(format!("{}<{}>", tr, args.iter().map(show).collect::<Vec<_>>().join(", "))) {
+                continue;
+            }
+            if let (Some((method, native)), false) = (STD_SLOTS.iter().find(|s| s.0 == tr).map(|s| (s.1, s.2)), args.is_empty()) {
+                let base = format!("{}_for_{}", method, label(&show(&args[0])));
+                let slot = match self.cx.callee_in(t, &Ty::Con(tr.clone(), args.clone()), method).filter(|c| self.cx.sigs[c.sig].user) {
+                    Some(c) => Slot { base, instance: self.instance(&c), native: "", by_cell: self.uses_me(&c), on_object: false, by_value: self.takes_cell(&c) },
+                    None => Slot { base, instance: 0, native, by_cell: false, on_object: false, by_value: false },
+                };
+                slots.push(slot);
+            }
             if let Some(def) = self.cx.traits.get(&tr).cloned() {
-                let mut map: HashMap<String, Ty> = def.generics.iter().map(|g| g.name.clone()).zip(con_args(&of)).collect();
-                map.insert("Self".to_string(), t.clone());
-                for s in &def.supers {
-                    todo.push(object_trait(&subst_con(s, &map)));
-                }
+                todo.extend(self.cx.supers_of(&tr, &args));
                 for f in &def.fns {
                     if f.self_kind == SelfKind::Static || f.needs_sized || !f.generics.is_empty() || !self.cx.is_user_trait(&tr) {
                         continue;
                     }
-                    if let Some(c) = self.cx.callee_in(t, &of, &f.name) {
-                        let base = self.slot_name(&tr, &f.name);
+                    if let Some(c) = self.cx.callee_in(t, &Ty::Con(tr.clone(), args.clone()), &f.name) {
+                        let base = self.slot_of(&tr, &args, &self.slot_name(&tr, &f.name));
                         let by_cell = self.uses_me(&c);
                         let by_value = self.takes_cell(&c);
-                        slots.push(Slot { base, instance: self.instance(&c), by_cell, on_object: false, by_value });
+                        slots.push(Slot { base, instance: self.instance(&c), native: "", by_cell, on_object: false, by_value });
                     }
                 }
             }
         }
         // `impl Display for dyn Shape` is not what the value itself would print.
-        let object = con(&format!("dyn {}", trait_name));
+        let object = &Ty::Con(format!("dyn {}", trait_name), con_args(of));
         let mut own = false;
         for (tr, method, base) in [("Display", "fmt", "fmt"), ("Debug", "fmt", "fmt_debug"), ("PartialEq", "eq", "=="), ("PartialOrd", "partial_cmp", "partial_cmp"), ("Ord", "cmp", "cmp"), ("Hash", "hash", "hash_into")] {
-            let found = if self.cx.has_impl(&object, tr) { self.cx.select(&object, tr, &Vec::new(), method) } else { None };
+            let found = if self.cx.has_impl(object, tr) { self.cx.select(object, tr, &Vec::new(), method) } else { None };
             if let Some(id) = found {
                 let free = self.cx.sigs[id].generics.iter().map(|_| con("DefaultHasher")).collect();
                 let instance = self.instance(&Callee { sig: id, args: free, self_ty: object.clone() });
-                slots.push(Slot { base: base.to_string(), instance, by_cell: false, on_object: true, by_value: false });
+                slots.push(Slot { base: base.to_string(), instance, native: "", by_cell: false, on_object: true, by_value: false });
                 own = true;
             }
         }
@@ -954,13 +1010,13 @@ impl Gen {
 
     fn boxed(&self, k: usize, x: &str) -> String {
         let v = &self.vtables[k];
-        let direct = !v.force && v.slots.iter().all(|s| !s.by_cell && self.instances[s.instance].name == s.base);
+        let direct = !v.force && v.slots.iter().all(|s| !s.by_cell && s.native.is_empty() && self.instances[s.instance].name == s.base);
         if direct {
             return x.to_string();
         }
         let mut parts = Vec::new();
         for s in &v.slots {
-            parts.push(format!("{}: [:{}, {}]", if is_word(&s.base) { s.base.clone() } else { quoted(&s.base) }, self.instances[s.instance].name, if s.on_object { ":self" } else if s.by_value { ":value" } else if s.by_cell { "true" } else { "false" }));
+            parts.push(format!("{}: [:{}, {}]", if is_word(&s.base) { s.base.clone() } else { quoted(&s.base) }, if s.native.is_empty() { &self.instances[s.instance].name } else { s.native }, if s.on_object { ":self" } else if s.by_value { ":value" } else if s.by_cell { "true" } else { "false" }));
         }
         let class = if v.is_error { "Rust::DynError" } else if v.is_any { "Rust::DynAny" } else { "Rust::Dyn" };
         format!("{}.new({}, {{ {} }}, \"{}\")", class, x, parts.join(", "), v.tag).replace("{  }", "{}")
