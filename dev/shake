@@ -1,0 +1,85 @@
+#!/usr/bin/env ruby
+# Changes every program in tests/ in ways that must not show in what it prints, and looks whether they do.
+#
+#   dev/shake names [seed]    local variables get names that the generated Ruby likes to use for itself
+#   dev/shake modes [mode..]  something is added that makes the compiler do things another way: drops,
+#                             capacities, size_hint, loud orders, memory, printed iterators, ...
+#
+# Uses the native build as it is. Whatever differs is tried with rustc, too; what that refuses, or prints
+# differently itself, does not count.
+require "fileutils"
+require_relative "../tests/limit"
+require_relative "../tests/slots"
+
+Dir.chdir(File.expand_path("..", __dir__))
+
+POPULAR = %w[
+  x me cur k a b e r p whole range v i h s new this it all acc f d n q o y z c g m t u w out list key item to from at x_ me_ tmp_1 tmp_2
+  tmp_3 a1 a2 args one two rest last keys value block text size name other index hash end_ begin_ base cell held site here place lo hi step
+].freeze
+
+MODES = {
+  "drop" => "struct Z(i32); impl Drop for Z { fn drop(&mut self) { self.0 = 1; } } pub fn go() { let _a = Some(Z(1)); let mut v = vec![Z(2)]; v.clear(); let _ = std::panic::catch_unwind(|| 1); }",
+  "cap" => "pub fn go() { let mut v: Vec<u8> = Vec::with_capacity(3); v.push(1); assert!(v.capacity() > 0); let d: std::collections::VecDeque<u8> = v.into(); assert!(d.as_slices().0.len() == 1); let s = String::from(\"a\"); assert!(s.capacity() > 0); }",
+  "size" => "pub fn go() { let v = vec![1, 2]; assert!(v.iter().map(|x| x + 1).size_hint().0 == 2); assert!([Some(1)].iter().flatten().size_hint().0 == 0); }",
+  "loud" => "#[derive(Clone)] struct Z(i32); use std::cmp::Ordering; use std::cell::Cell; thread_local!(static C: Cell<i32> = Cell::new(0)); impl PartialEq for Z { fn eq(&self, o: &Z) -> bool { C.with(|c| c.set(1)); self.0 == o.0 } fn ne(&self, o: &Z) -> bool { self.0 != o.0 } } impl Eq for Z {} impl PartialOrd for Z { fn partial_cmp(&self, o: &Z) -> Option<Ordering> { C.with(|c| c.set(2)); self.0.partial_cmp(&o.0) } fn lt(&self, o: &Z) -> bool { self.0 < o.0 } } impl Ord for Z { fn cmp(&self, o: &Z) -> Ordering { C.with(|c| c.set(3)); self.0.cmp(&o.0) } } pub fn go() { let mut v = vec![Z(2), Z(1)]; v.sort(); let m: std::collections::BTreeMap<Z, i32> = v.into_iter().map(|z| (z, 1)).collect(); assert!(m.contains_key(&Z(1)) && Z(1) < Z(2) && Z(1) != Z(2)); }",
+  "low" => "pub fn go() { let x = 5u32; let p = &x as *const u32; let b: [u8; 4] = unsafe { std::mem::transmute(x) }; assert!(unsafe { *p } == 5 && b[0] + b[3] == 5 && std::mem::size_of::<u32>() == 4); }",
+  "iters" => "pub fn go() { let v = vec![1, 2]; let s = format!(\"{:?}\", v.iter().map(|x| x + 1).size_hint()) + &format!(\"{:?}\", v.iter()); assert!(s.len() > 3); }",
+  "clone" => "pub fn go() { let n = 1; let f = move |x: i32| x + n; let g = f.clone(); let it = vec![String::from(\"a\")].into_iter(); let j = it.clone(); assert!(g(1) == 2 && j.count() == it.count()); use std::any::Any; let b: Box<dyn Any> = Box::new(1i32); assert!(b.is::<i32>()); }",
+  "write" => "struct W(String); impl std::fmt::Write for W { fn write_str(&mut self, s: &str) -> std::fmt::Result { self.0.push_str(s); if s == \"no\" { Err(std::fmt::Error) } else { Ok(()) } } } pub fn go() { use std::fmt::Write; let mut w = W(String::new()); assert!(write!(w, \"{}{:?}\", 1, \"a\").is_ok() && w.0 == \"1\\\"a\\\"\"); }",
+}
+
+def tests(skip)
+  Dir["tests/*.rs"].sort.select { |f| File.exist?(f.sub(/rs$/, "out")) && %w[in err].none? { |x| File.exist?(f.sub(/rs$/, x)) } && !File.read(f).match?(skip) }
+end
+
+# Only what a few expressions can tell is a local variable and nothing else.
+def renamed(src, random)
+  found = [/\blet (?:mut )?([a-z_]\w*)\b(?=\s*[=:;])/, /\|(?:&|mut |&mut )*([a-z_]\w*)\|/, /\bfn \w+(?:<[^>]*>)?\((?:&self, |&mut self, )?([a-z]\w*):/, /\bfor ([a-z]\w*) in\b/, /\bSome\((?:mut )?([a-z]\w*)\)/]
+  names = found.flat_map { |r| src.scan(r).flatten }.uniq - %w[self mut ref]
+  names.reject! { |v| src =~ /(\.\s*|fn |mod |::|')#{v}\b|\b#{v}\s*(::|!|\()|[{,]\s*(mut |ref )?#{v}\s*:(?!:)|\{#{v}[:}?]|(\{|,)\s*#{v}\s*(,|\})|\$#{v}|"[^"\n]*\b#{v}\b[^"\n]*"/ }
+  map = names.shuffle(random:).zip((POPULAR - src.scan(/[A-Za-z_]\w*/)).shuffle(random:)).select(&:last).to_h
+  map.empty? ? nil : src.gsub(/(?<![\w'])[A-Za-z_]\w*/) { |w| map[w] || w }
+end
+
+def shake(what, programs)
+  dir = "target/shake/#{what}"
+  FileUtils.mkdir_p(dir)
+  odd = programs.map do |f, text|
+    Thread.new do
+      base = "#{dir}/#{File.basename(f, ".rs")}"
+      File.write("#{base}.rs", text)
+      Slots.hold do
+        log, status = Limit.both("target/debug/verneuil", "#{base}.rs", "-o", "#{base}.rb")
+        next [f, base, "does not compile: #{log.lines.first}"] unless status.success?
+        out, err, = Limit.run(RbConfig.ruby, "#{base}.rb")
+        [f, base, "differs. #{err.lines.first}"] if out != File.read(f.sub(/rs$/, "out"))
+      end
+    end
+  end.filter_map(&:value)
+  odd.select! do |f, base, _|
+    Slots.hold do
+      _, status = Limit.both("rustc", "--edition", "2021", "-A", "warnings", "#{base}.rs", "-o", "#{base}.bin")
+      status.success? && Limit.run("#{base}.bin")[0] == File.read(f.sub(/rs$/, "out"))
+    end
+  end
+  puts "#{what}: #{programs.size} programs, #{odd.size} wrong"
+  odd.each { |_, base, why| puts "  #{base}.rs #{why.strip}" }
+  odd.empty?
+end
+
+what, *rest = ARGV
+good = case what
+       when "names"
+         seed = (rest[0] || rand(1000)).to_i
+         random = Random.new(seed)
+         shake("names-#{seed}", tests(/stringify|dbg!|include|column!|proc_macro|exit: |line!/).filter_map { |f| (text = renamed(File.read(f), random)) && [f, text] })
+       when "modes"
+         main = /^((?:pub )?fn main\(\)[^{]*\{)/
+         programs = tests(/exit: |no_std|no_main|\bmod zz\b/).map { |f| [f, File.read(f)] }.select { |_, src| src.match?(main) }
+         (rest.empty? ? MODES.keys : rest).map do |mode|
+           shake("modes-#{mode}", programs.map { |f, src| [f, src.sub(main) { "#{$1} zz::go();" } + "\nmod zz { #{MODES.fetch(mode)} }\n"] })
+         end.all?
+       else abort "dev/shake names [seed], or dev/shake modes [#{MODES.keys.join(" ")}]"
+       end
+exit good

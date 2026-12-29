@@ -196,6 +196,11 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
   rustc: layouts are not promised to stay the same.
 - `dev/expect [names]` writes down what the real rustc's binaries print, for `tests/run` to compare with.
 - `dev/reach` checks that leaving out most of the runtime is safe; see above.
+- `dev/shake names [seed]` gives the variables of all tests names that the generated Ruby likes for itself, and
+  `dev/shake modes` adds something to each that switches the compiler to another way of doing things (drops,
+  capacities, size_hint, loud orders, memory, printed iterators). What they print must stay the same. Half a
+  minute each; run them after touching templates or the parts of the runtime that only some programs get. A
+  template that assigns or takes a block parameter needs `free_name`, `self.temp()` or `|x; local|`.
 - `dev/budget` checks that the compiler is still quick when it runs as Ruby, which is how it is used.
   `dev/profile tests/hello.rs` shows where the time goes, `-r -l` by line of the compiler, `-a` which
   lines make the most objects. What makes Ruby slow is mostly copying: look at a type before cloning it.
@@ -229,3 +234,24 @@ A `move` closure takes what it mentions as arguments of an outer lambda (`own_ca
 - A BTreeMap that became empty does not refuse `range(5..1)`; std's still has a root, and does.
 - A trait of the program's with a method `fmt`, called on a `Duration`: Debug's is taken, and fails.
 - Refused: `Iterator::max(it)`, `<(i32, i32)>::from([1, 2])`, `use std::str::*` for `from_utf8`, hashing a RangeInclusive.
+
+
+### Strings as keys, and comparisons that do not add up
+
+Ruby keeps a frozen copy of a String that becomes a key of a Hash or a member of a Set. Whatever leaves one for good
+goes through `thaw`: `into_iter`, `into_keys`, `drain_all`, `remove_entry`, `take_item`, not `iter` and `keys`.
+
+`sort_by(|a, b| a.partial_cmp(b).unwrap_or(Equal))` with a NaN, or an Ord written like that, is no order, and what std
+makes of it depends on which items it compares. `Gen::is_doubtful` finds comparisons that might be like that. Ruby's
+sort does those, too, as long as `consistent?` finds the result beyond doubt; else runtime/sort.rb goes std's way.
+
+### Known differences
+
+- Of an iterator over a consumed Vec, `v.into_iter().map(f).zip(shorter)` calls `f` once more in std when it finds
+  the other side at its end; here only if the items are not Copy or the program clones iterators.
+- `println!("{:?} {}", cell, cell.borrow_mut())` shows `<borrowed>` in std, the value here: a borrow that nobody
+  else could notice is not recorded.
+- A `pop(self)` of the program's own trait for String comes before String's `pop(&mut self)`; here std's is taken.
+- In a program that looks at memory, `let p = o` with an `Option` of a Copy closure moves it if anything in the program has a
+  destructor (`dev/shake modes low`: closures_in_options; reference_cells is another one).
+- A panic inside `a.chain(b).collect()` drops what was collected before what is left of `b`; std the other way round.
