@@ -1,0 +1,1286 @@
+// Calls of methods.
+use super::*;
+
+// A field, a parameter: nothing here says which iterator that is.
+pub(super) fn has_no_source(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Ref(_, x) | ExprKind::Unary(_, x) => has_no_source(x),
+        ExprKind::Path(_) | ExprKind::Field(_, _) => true,
+        _ => false,
+    }
+}
+
+// From what a method takes as `self` to the object that has the method: `Rc<Self>` is one step away.
+pub(super) fn inside_of(recv: &Option<Ty>) -> String {
+    let mut steps = 0;
+    let mut t = match recv {
+        Some(t) => peel(t),
+        None => return ".v".to_string(),
+    };
+    loop {
+        t = match &t {
+            Ty::Ref(x) | Ty::RefMut(x) => peel(x),
+            Ty::Con(n, args) if n == "Rc" => {
+                steps += 1;
+                peel(&args[0])
+            }
+            _ => return ".v".repeat(steps.max(1)),
+        };
+    }
+}
+
+pub(super) fn hint_of(owner: &str, name: &str) -> Option<&'static str> {
+    let counted = ["iter", "iter_mut", "into_iter", "keys", "values", "values_mut", "into_keys", "into_values", "drain"];
+    match owner {
+        "HashMap" | "HashSet" if counted.contains(&name) => Some("(true)"),
+        _ => None,
+    }
+}
+
+// The Result inside a Poll or an Option.
+pub(super) fn result_in(t: &Ty) -> Option<Vec<Ty>> {
+    match t {
+        Ty::Con(n, args) if n == "Result" => Some(args.clone()),
+        Ty::Con(n, args) if n == "Poll" || n == "Option" => result_in(&args[0]),
+        _ => None,
+    }
+}
+
+// Might a closure given to this library function be called after that has returned?
+pub(super) fn outlives(sig: &Sig, out: &Ty) -> bool {
+    ["Iter", "JoinHandle", "Lazy"].contains(&con_name(out).as_str()) || sig.name.starts_with("spawn")
+}
+
+// A closure in last place becomes a block, unless the template says where it goes.
+pub(super) fn takes_block(sig: &Sig, i: usize) -> bool {
+    is_fn(&sig.params[i]) && !sig.rb.contains(&format!("${}", i + 1))
+}
+
+// Does this library function do anything with what the closure returns?
+pub(super) fn wants_result(sig: &Sig, i: usize) -> bool {
+    let gives = |t: &Ty| matches!(t, Ty::Fn(_, r) if **r != unit());
+    let bounds = sig.bounds.iter().find(|b| con(&b.name) == sig.params[i] || Ty::Param(b.name.clone()) == sig.params[i]);
+    gives(&sig.params[i]) || bounds.map(|b| b.bounds.iter().any(gives)).unwrap_or(false)
+}
+
+// `format!("a{}", 5)` is `format!("a5")` before rustc ever counts characters.
+pub(super) fn folded(pieces: &[Piece]) -> Vec<Piece> {
+    let mut out: Vec<Piece> = Vec::new();
+    let mut lit = String::new();
+    for p in pieces {
+        lit.push_str(&p.lit);
+        match &p.arg {
+            Some(Expr { kind: ExprKind::Str(s), .. }) if p.spec.is_empty() => lit.push_str(s),
+            Some(Expr { kind: ExprKind::Int(n, _), .. }) if p.spec.is_empty() && fits_anywhere(n) => lit.push_str(n),
+            Some(_) => out.push(Piece { lit: std::mem::take(&mut lit), ..p.clone() }),
+            None => {}
+        }
+    }
+    if !lit.is_empty() {
+        out.push(Piece { lit, arg: None, spec: String::new(), spec_args: Vec::new() });
+    }
+    out
+}
+
+// What a map with keys of type `key` finds something borrowed from one by.
+pub(super) fn as_key(s: &str, have: &Ty, key: &Ty) -> Option<String> {
+    let have = con_name(have);
+    match con_name(key).as_str() {
+        "Rc" if have != "Rc" => Some(format!("Rust::Rc.new({})", s)),
+        "Cow" if have != "Cow" => Some(format!("Rust::Cow::Borrowed[{}]", s)),
+        _ => None,
+    }
+}
+
+// A list of `Cow<[T]>` or `Rc<[T]>` as one of lists.
+pub(super) fn unwrapped(list: &str, t: &Ty) -> String {
+    let inside = payload(t).first().map(|x| con_name(&strip(x))).unwrap_or_default();
+    if inside == "Cow" || inside == "Rc" { format!("{}.map(&:v)", atom(list)) } else { list.to_string() }
+}
+
+pub(super) fn first_then(before: &str, call: String) -> String {
+    if before.is_empty() { call } else { format!("({}{})", before, call) }
+}
+
+impl Gen {
+    pub(super) fn receiver(&mut self, recv: &Expr, res: &Res, kind: SelfKind) -> String {
+        let library = !self.cx.sigs[res.callee.sig].user;
+        let outer = std::mem::replace(&mut self.borrowing, library);
+        let s = self.receiver_of(recv, res, kind);
+        self.borrowing = outer;
+        s
+    }
+
+    pub(super) fn receiver_of(&mut self, recv: &Expr, res: &Res, kind: SelfKind) -> String {
+        let chain = &res.chain;
+        let own = self.own_ty(recv);
+        if kind == SelfKind::Mut {
+            self.mark_written(recv);
+        }
+        let by_mut = kind == SelfKind::Mut && self.is_place(recv) || chain.len() > 1 && self.cx.is_mut(&chain[chain.len() - 2]);
+        if res.to_iter && by_mut && self.steps_in_place(&chain[chain.len() - 1]) {
+            // `r.next()` moves the range itself along.
+            let cell = self.cell(recv, &chain);
+            return self.iter_cell(&cell, &chain[chain.len() - 1]);
+        }
+        let mut s = if res.to_iter && !self.is_place(recv) && kind != SelfKind::Value {
+            self.hold(recv)
+        } else if chain.len() == 1 && kind == SelfKind::Value && matches!(res.recv, Ty::Ref(_)) && !matches!(self.cx.shallow(&chain[0]), Ty::Ref(_) | Ty::RefMut(_)) {
+            self.hold(recv) // a method of `&T`, called on a T
+        } else if chain.len() == 1 && kind == SelfKind::Value && matches!(res.recv, Ty::RefMut(_)) && !matches!(self.cx.shallow(&chain[0]), Ty::RefMut(_)) {
+            self.mutref(recv)
+        } else if chain.len() == 1 && kind == SelfKind::Value {
+            self.val(recv)
+        } else if kind == SelfKind::Mut && chain.len() == 1 {
+            self.mutref(recv)
+        } else {
+            self.hold(recv)
+        };
+        let outer = std::mem::replace(&mut self.writing, kind == SelfKind::Mut);
+        s = self.follow(s, &chain);
+        self.writing = outer;
+        let lent = chain.iter().any(|t| self.cx.is_mut(t));
+        if lent && kind == SelfKind::Value && self.any_drop && is_con(&self.cx.full(&chain[chain.len() - 1]), "Iter") {
+            // Whoever gets this may drop it, but it is only on loan.
+            return format!("{}.lend", atom(&s));
+        }
+        if res.to_iter {
+            let t = self.cx.full(&chain[chain.len() - 1]);
+            let t = if chain.len() == 1 { own } else { t };
+            s = self.to_iter(&s, &t);
+            if lent && kind == SelfKind::Value && self.needs_drop(&t) && self.cx.has_impl(&strip(&t), "Iterator") {
+                // `self.for_each(drop)` in a `&mut self` method: the same, for an iterator of the program's own.
+                return format!("{}.lend", s);
+            }
+        }
+        s
+    }
+
+    // The cell a value-typed receiver lives in, for `&mut self` methods.
+    pub(super) fn cell(&mut self, recv: &Expr, chain: &Vec<Ty>) -> String {
+        if chain.len() == 1 {
+            return self.mutref(recv);
+        }
+        let s = self.hold(recv);
+        let mut upto = chain.clone();
+        upto.pop();
+        let outer = std::mem::replace(&mut self.writing, true);
+        let s = self.follow(s, &upto);
+        self.writing = outer;
+        // `slot.take()`, where slot is a guard of the program's own: its deref_mut has the cell.
+        let holder = self.cx.full(&upto[upto.len() - 1]);
+        if self.cx.is_user(&con_name(&holder)) && matches!(&holder, Ty::Con(_, _)) {
+            if let Some(c) = self.cx.callee(&holder, "deref_mut", &Vec::new()) {
+                let t = self.cx.full(&chain[chain.len() - 1]);
+                let twin = self.twin(&s, &c, &t);
+                return twin.strip_suffix(".v").unwrap_or(&twin).to_string();
+            }
+        }
+        s
+    }
+
+    // Renders the arguments of a library call; a trailing closure becomes a block.
+    pub(super) fn with_text(&mut self, sig: &Sig, c: &Callee, recv: &str, vals: &Vec<String>, out: &Ty, block: &str) -> String {
+        self.filling = Some(c.clone());
+        let mut call = self.fill(sig, recv, c, vals, out);
+        match vals.last() {
+            Some(f) if block.is_empty() => call.push_str(&format!("({})", f)),
+            _ => call.push_str(block),
+        }
+        call
+    }
+
+    pub(super) fn with_block(&mut self, c: &Callee, recv: &str, args: &Vec<Expr>, out: &Ty) -> String {
+        let sig = self.cx.sigs[c.sig].clone();
+        let item = payload(out).first().cloned();
+        if let (true, Some(t)) = (sig.owner == "Iter" && (sig.name == "cloned" || sig.name == "copied"), &item) {
+            match self.cx.dup_parts(t).as_deref() {
+                Some("false") => return recv.to_string(),
+                Some(_) => return format!("{}.map{}", atom(recv), self.dup_block(t)),
+                None => {}
+            }
+        }
+        let mark = self.drop_mark();
+        let mut vals = Vec::new();
+        let mut block = String::new();
+        let mut in_parens = false;
+        for (i, a) in args.iter().enumerate() {
+            if takes_block(&sig, i) && i == args.len() - 1 {
+                // Where the result goes anywhere, a closure without one has to say so.
+                let hollow = wants_result(&sig, i) && self.is_procedure(a);
+                self.outlived = outlives(&sig, out);
+                let (inside, text) = self.block_arg(a, hollow);
+                in_parens = inside;
+                block = text;
+            } else if is_con(&sig.params[i], "Range") && !sig.owner.starts_with("BTree") {
+                if !cuts(&self.ty(a)) {
+                    let k = self.val(a);
+                    vals.push(k);
+                    continue;
+                }
+                let k = self.slice_range(a);
+                let (have, want) = (self.own_ty(a), sig.params[i].clone());
+                let k = self.coerce(k, &have, &want);
+                vals.push(strip_parens(&k).to_string());
+            } else {
+                vals.push(self.kept_val(a));
+            }
+        }
+        if vals.len() > 1 {
+            vals = self.guarded(&args.iter().take(vals.len()).collect(), vals, mark);
+        }
+        if !sig.user && sig.owner == "tuple" && sig.name == "extend" {
+            // A part of the program's own gets its items one at a time.
+            let item = self.cx.item_of(&self.cx.types[args[0].id]).map(|t| self.cx.full(&t));
+            let to = strip(&self.cx.full(&c.self_ty));
+            if let Some(how) = item.and_then(|item| self.extenders(&to, &strip(&item))) {
+                return format!("Rust.extend_all({}, {}, {})", recv, vals[0], how);
+            }
+        }
+        if !sig.user && args.len() == 1 && sig.name == "extend" {
+            vals[0] = self.own_items(vals[0].clone(), &args[0], &c.self_ty);
+        }
+        if !sig.user && args.len() == 1 && sig.name == "copy_from_slice" {
+            let whole = strip(&self.cx.full(&c.self_ty));
+            let have = self.cx.item_of(&self.cx.types[args[0].id]).map(|t| self.cx.full(&t));
+            if let (Some(have), Some(own)) = (have, self.cx.item_of(&whole)) {
+                let own = self.cx.full(&own);
+                if sig.name == "copy_from_slice" && !scalar(&own) {
+                    vals[0] = self.dup_with(&vals[0], &whole, "deep_dup");
+                }
+            }
+        }
+        // These clone what they are given.
+        let many = match sig.name.as_str() {
+            "resize" | "fill" => payload(&strip(&self.cx.full(&c.self_ty))).first().cloned(),
+            _ => None,
+        };
+        if let Some(t) = many {
+            block = self.dup_block(&t);
+        }
+        let mut used_up = String::new();
+        let mut before = String::new();
+        let mut recv = recv.to_string();
+        let keeps = ["Iter", "JoinHandle", "Lazy"].iter().any(|k| *k == con_name(out)) || sig.name.starts_with("spawn");
+        if in_parens && block.contains("Rust.owning(") && !keeps && sig.name != "scope" {
+            // The call consumes the closure, and with it whatever the closure owned.
+            used_up = block[1..].to_string();
+            block = "&f".to_string();
+            // `this.get().unwrap_or_else(|e| drop(this))`: the closure takes `this` only after its use.
+            let taken: Vec<&str> = used_up.split(".moved(").skip(1).filter_map(|t| t.split(',').next()).collect();
+            if taken.iter().any(|n| mentions(&recv, n) || vals.iter().any(|v| mentions(v, n))) {
+                for text in std::iter::once(&mut recv).chain(vals.iter_mut()) {
+                    if !is_word(text) {
+                        let t = self.temp();
+                        before.push_str(&format!("{} = {}; ", t, text));
+                        *text = t;
+                    }
+                }
+            }
+        }
+        if in_parens {
+            vals.push(block);
+            block = String::new();
+        }
+        let shown = con_name(&c.self_ty);
+        let mut sig = sig;
+        // An array half made is dropped again.
+        if (sig.owner == "Array" && sig.name == "map" || sig.owner == "array" && sig.name == "from_fn") && self.any_drop {
+            let made = payload(out)[0].clone();
+            let taken = if sig.name == "map" { payload(&self.cx.full(&c.self_ty))[0].clone() } else { unit() };
+            if self.needs_drop(&made) || self.needs_drop(&taken) {
+                let from = if sig.name == "map" { self.owning("$0.iter".to_string(), &con1("Iter", taken)) } else { "(0...$N).iter".to_string() };
+                sig = Rc::new(Sig { rb: format!("{}.map", from), ..(*sig).clone() });
+                let whole = self.with_text(&sig, c, &recv, &vals, out, &block);
+                return format!("{}.to_a", self.owning(whole, &con1("Iter", made)));
+            }
+        }
+        if sig.rb.is_empty() && shown == "f32" {
+            let list: Vec<String> = (1..=vals.len()).map(|i| format!("${}", i)).collect();
+            let rb = if list.is_empty() { format!("$0.{}", sig.name) } else { format!("$0.{}({})", sig.name, list.join(", ")) };
+            sig = Rc::new(Sig { rb, ..(*sig).clone() });
+        }
+        if sig.rb.is_empty() {
+            let list = if vals.is_empty() { String::new() } else { format!("({})", vals.join(", ")) };
+            let call = format!("{}.{}{}{}", atom(&recv), sig.name, list, block);
+            return if used_up.is_empty() { call } else { first_then(&before, using(&used_up, &call)) };
+        }
+        self.filling = Some(c.clone());
+        let mut head = self.fill(&sig, &recv, c, &vals, out);
+        if in_parens {
+            let last = &vals[vals.len() - 1];
+            head = if head.ends_with(')') && !head.contains(last.as_str()) && sig.rb.ends_with(')') && !sig.rb.starts_with('(') {
+                format!("{}, {})", &head[..head.len() - 1], last)
+            } else {
+                format!("{}({})", head, last)
+            };
+        }
+        let call = format!("{}{}", head, block);
+        if used_up.is_empty() { call } else { first_then(&before, using(&used_up, &call)) }
+    }
+
+    pub(super) fn method(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, elide: bool) -> String {
+        if name == "take" && args.is_empty() && !self.is_own_method(e) && matches!(self.own_ty(recv), Ty::Con(n, _) if n == "Option") {
+            let place = Expr { id: recv.id, line: recv.line, kind: ExprKind::Ref(true, Box::new(recv.clone())) };
+            if let Some(s) = self.trade_places(name, &vec![place]) {
+                return s;
+            }
+        }
+        let s = self.method_call(e, recv, name, args, elide);
+        if let (Some(text), "as_ref") = (s.strip_suffix(".bytes"), name) {
+            return format!("{}.lent_bytes", text);
+        }
+        if name.starts_with("or_") {
+            return self.without_entry(e, s);
+        }
+        if self.cx.low && name == "get" && args.len() == 1 && !self.is_own_method(e) {
+            return self.get_linked(recv, args, s);
+        }
+        self.without_option(recv, name, args, s)
+    }
+
+    pub(super) fn method_call(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, elide: bool) -> String {
+        if let Some(place) = self.cx.derefs.get(&e.id).cloned() {
+            return self.expr(&Expr { id: e.id, line: e.line, kind: ExprKind::Ref(name == "deref_mut", Box::new(place)) });
+        }
+        if self.cx.indexed.contains(&e.id) {
+            let place = Expr { id: e.id, line: e.line, kind: ExprKind::Index(Box::new(recv.clone()), Box::new(args[0].clone())) };
+            return if name == "index" { self.hold(&place) } else { self.mutref(&place) };
+        }
+        let mut res = self.cx.res[&e.id].clone();
+        res.callee = self.cx.close(&res.callee);
+        let mut sig = self.cx.sigs[res.callee.sig].clone();
+        let recv_ty = self.cx.full(&res.recv);
+        if !sig.user && !args.is_empty() {
+            self.tell_closure(name, recv, args);
+        }
+        if ["eq", "ne", "cmp", "partial_cmp", "hash", "contains", "contains_key", "insert", "get", "dedup", "starts_with", "ends_with"].contains(&name) {
+            self.compared(&recv_ty);
+        }
+        let rname = con_name(&recv_ty);
+        let out = self.own_ty(e);
+        let by_mut = sig.self_kind == SelfKind::Mut;
+        let keyed = ["HashMap", "BTreeMap", "HashSet", "BTreeSet"].contains(&rname.as_str());
+        if !sig.user && keyed && args.len() == 1 && ["get", "get_mut", "contains", "contains_key", "remove", "take", "get_key_value", "remove_entry"].contains(&name) {
+            // `Rc<str>: Borrow<str>`: a map with such keys can be asked about a str.
+            let key = payload(&recv_ty)[0].clone();
+            if ["Rc", "Cow"].contains(&con_name(&key).as_str()) {
+                self.cx.expect.insert(args[0].id, ref_to(key));
+            }
+        }
+        if name == "into" && !sig.user && self.is_copied(recv) {
+            // `x.into()` is `Of::from(x)`, see `convert`.
+            let (from, to) = (peel(&self.own_ty(recv)), peel(&self.own_ty(e)));
+            if self.cx.in_rust(&con_name(&to)) && show(&from) != show(&to) {
+                if let Some(c) = self.cx.callee(&to, "from", &vec![from]) {
+                    self.lend_copies(&c, &[recv], None);
+                }
+            }
+        }
+        if sig.user {
+            match sig.self_kind {
+                _ if sig.recv.is_some() => {}
+                SelfKind::Value => self.lend_copies(&res.callee, &std::iter::once(recv).chain(args).collect::<Vec<_>>(), None),
+                SelfKind::Mut => self.lend_copies(&res.callee, &args.iter().collect::<Vec<_>>(), Some(recv)),
+                _ if args.iter().any(|a| self.is_copied(a)) && !self.may_change(recv) => self.lend_copies(&res.callee, &args.iter().collect::<Vec<_>>(), None),
+                _ => {}
+            }
+            if sig.recv.is_some() {
+                // self: Rc<Self>
+                let mut me = if matches!(sig.recv, Some(Ty::Ref(_))) { self.hold(recv) } else { self.val(recv) };
+                // `held.enumerate()` with a ManuallyDrop<Arc<Self>>.
+                let mut at = strip(&self.cx.full(&res.chain[0]));
+                while is_con(&at, "ManuallyDrop") {
+                    me = format!("{}.v", atom(&me));
+                    at = strip(&payload(&at)[0]);
+                }
+                let tmp = self.temp();
+                let mut vals = vec![tmp.clone()];
+                vals.extend(self.vals(args));
+                return self.call_sig(&res.callee, &format!("({} = {}){}", tmp, me, inside_of(&sig.recv)), &vals, &out);
+            }
+            if self.takes_cell(&res.callee) {
+                let own = matches!(self.own_ty(recv), Ty::RefMut(_));
+                let me = if sig.self_kind == SelfKind::Shared {
+                    self.receiver(recv, &res, SelfKind::Shared)
+                } else if own {
+                    self.val(recv)
+                } else {
+                    self.mutref(recv)
+                };
+                let mut vals = self.vals(args);
+                let given = vals.join(" ");
+                let (x, me2) = (free_name("x", &given), free_name("me", &given));
+                vals.insert(0, me2.clone());
+                return format!("Rust.on({}) {{ |{}, {}| {} }}", me, x, me2, self.call_sig(&res.callee, &x, &vals, &out));
+            }
+            if self.uses_me(&res.callee) {
+                let cell = self.cell(recv, &res.chain);
+                let mut vals = Vec::new();
+                if is_word(&cell) && !self.nested_cells(&res.callee) {
+                    vals.push(cell.clone());
+                    vals.extend(self.vals(args));
+                    return self.call_sig(&res.callee, &format!("{}.v", cell), &vals, &out);
+                }
+                let given = self.vals(args);
+                let (x, me) = (free_name("x", &given.join(" ")), free_name("me", &given.join(" ")));
+                vals.push(me.clone());
+                vals.extend(given);
+                return format!("Rust.on({}) {{ |{}, {}| {} }}", cell, x, me, self.call_sig(&res.callee, &x, &vals, &out));
+            }
+            let mark = self.drop_mark();
+            let r = self.receiver(recv, &res, sig.self_kind);
+            if sig.self_kind == SelfKind::Value && res.chain.len() == 1 && !args.is_empty() {
+                let mut texts = vec![r];
+                for a in args {
+                    let v = self.kept_val(a);
+                    texts.push(v);
+                }
+                let mut texts = self.guarded(&std::iter::once(recv).chain(args).collect(), texts, mark);
+                let r = texts.remove(0);
+                return self.call_sig(&res.callee, &r, &texts, &out);
+            }
+            let vals = self.vals(args);
+            return self.call_sig(&res.callee, &r, &vals, &out);
+        }
+        if has_mut(&out) {
+            self.poke(&recv_ty);
+        }
+        let mut wants_ref = false;
+        if let Some(t) = self.cx.mut_inner.get(&e.id) {
+            wants_ref = self.kind(&self.cx.full(t)) != Kind::InPlace;
+        }
+        let mut name = name;
+        let twin = match name {
+            "as_ref" => "as_mut".to_string(),
+            "get_or_init" => "get_mut_or_init".to_string(),
+            _ => format!("{}_mut", name),
+        };
+        let mut only_reads = false; // no reason to call a `deref_mut` on the way
+        // The keys of a map have no place, so it is up to the values.
+        let map = strip(&recv_ty);
+        let wanted = match &map {
+            Ty::Con(n, args) if n == "HashMap" || n == "BTreeMap" => self.is_placed(&args[1]),
+            _ => !is_con(&out, "*ptr") && self.wants_cell(&out),
+        };
+        if self.cx.low && sig.self_kind == SelfKind::Shared && (wanted || has_slice(&out)) {
+            // References that know their place come from the methods that hand out `&mut`.
+            let id = self.cx.lookup(&recv_ty, &twin).into_iter().find(|i| !self.cx.sigs[*i].user && self.cx.sigs[*i].owner != "Any");
+            if let Some(id) = id.filter(|_| wanted || self.is_known("[]")) {
+                res.callee.sig = id;
+                sig = self.cx.sigs[id].clone();
+                name = &twin;
+                wants_ref = wanted;
+                only_reads = true;
+                let holder = strip(&recv_ty);
+                if wants_ref && self.kind(&holder) == Kind::Value && res.chain.len() > 1 && !self.is_placed(&holder) {
+                    // `x.as_ref()` for an `x: &Option<u64>`: where the u64 is, only an x that knows its place can say.
+                    self.place_type(&holder);
+                }
+            }
+        }
+        if wants_ref && name == "into_iter" {
+            name = "iter_mut";
+        }
+        let by_mut = by_mut || sig.self_kind == SelfKind::Mut;
+        if (name == "clone" || name == "cycle") && self.holds_code(&recv_ty) {
+            self.clones_code = true;
+        }
+        if name == "clone" || name == "to_owned" {
+            if let Ty::Ref(_) = &recv_ty {
+                return self.hold(recv);
+            }
+            if let Ty::Ref(_) = self.cx.full(&res.recv) {
+                return self.hold(recv);
+            }
+        }
+        if sig.owner == "Iter" && ["eq", "ne", "partial_cmp", "lt", "le", "gt", "ge"].contains(&name) && args.len() == 1 {
+            let (mine, theirs) = (self.cx.item_of(&recv_ty), self.cx.item_of(&self.own_ty(&args[0])));
+            if let (Some(a), Some(b)) = (mine, theirs) {
+                let (a, b) = (strip(&self.cx.full(&a)), strip(&self.cx.full(&b)));
+                if show(&a) != show(&b) && self.cx.is_user(&con_name(&a)) {
+                    die(e.line, &format!("comparing iterators over `{}` and `{}` is not supported", show(&a), show(&b)));
+                }
+            }
+        }
+        if sig.owner == "RefCell" && (name == "borrow" || name == "borrow_mut") {
+            let r = self.receiver(recv, &res, SelfKind::Shared);
+            return format!("{}.{}{}", atom(&r), name, if elide { "" } else { "!" });
+        }
+        if name.starts_with("as_deref") && !sig.user && (sig.owner == "Option" || sig.owner == "Result") {
+            let from = strip(&payload(&self.cx.full(&res.recv))[0]);
+            let by = if name == "as_deref" { "deref" } else { "deref_mut" };
+            if self.cx.is_user(&con_name(&from)) && self.cx.has_impl(&from, "Deref") {
+                let Some(c) = self.cx.callee(&from, by, &Vec::new()) else { die(self.line, &format!("no `{}` on `{}`", by, show(&from))) };
+                if self.uses_me(&c) {
+                    die(self.line, &format!("`{}` of `{}` is not supported", name, show(&from)));
+                }
+                let r = self.receiver(recv, &res, SelfKind::Shared);
+                return format!("{}.map(&:{})", atom(&r), self.name_ref(&c));
+            }
+        }
+        if (name == "as_mut" || name == "as_deref_mut") && sig.owner == "Result" && !sig.user {
+            // Each side has its own kind: a String is its own reference, a number needs a cell.
+            let sides = payload(&self.cx.full(&res.recv));
+            let held = name == "as_deref_mut" && (matches!(self.cx.own(&sides[0]), Ty::RefMut(_)) || is_con(&sides[0], "Guard"));
+            let (ok, err) = (!held && self.kind(&sides[0]) != Kind::InPlace, self.kind(&sides[1]) != Kind::InPlace);
+            if ok != err {
+                let outer = std::mem::replace(&mut self.borrowing, true);
+                let cell = self.cell(recv, &res.chain);
+                self.borrowing = outer;
+                return format!("{}.as_mut_{}", atom(&cell), if ok { "ok" } else { "err" });
+            }
+            if !ok {
+                return self.receiver(recv, &res, SelfKind::Shared);
+            }
+        }
+        let r = if (name == "as_mut" || name == "as_deref_mut") && !wants_ref && sig.owner != "*ptr" && sig.owner != "NonNull" {
+            // A `deref_mut` of the program's on the way there is called, and may do something.
+            self.mark_written(recv);
+            let own = res.chain[..res.chain.len() - 1].iter().any(|t| self.cx.is_user(&con_name(&strip(&self.cx.full(t)))));
+            return self.receiver(recv, &res, if own { SelfKind::Mut } else { SelfKind::Shared });
+        } else if by_mut && self.kind(&recv_ty) == Kind::Value && !res.to_iter {
+            let outer = std::mem::replace(&mut self.borrowing, !sig.user);
+            let cell = self.cell(recv, &res.chain);
+            self.borrowing = outer;
+            cell
+        } else {
+            self.receiver(recv, &res, if only_reads { SelfKind::Shared } else { sig.self_kind })
+        };
+        let fixed = if self.cx.low && (name == "as_ptr" || name == "as_ptr_range") { crate::memory::literal_bytes(recv) } else { None };
+        let r = fixed.unwrap_or(r);
+        let given = self.any_drop && ["unwrap_or", "map_or", "or", "and", "xor", "zip", "ok_or"].contains(&name) && ["Option", "Result"].contains(&sig.owner.as_str());
+        let consumes = self.destructors && match sig.owner.as_str() {
+            "Iter" => ["fold", "rfold", "chain", "zip", "take", "skip", "step_by", "scan"].contains(&name),
+            "Option" | "Result" => ["expect", "expect_err"].contains(&name),
+            "Any" => ["max", "min", "clamp"].contains(&name),
+            _ => false,
+        };
+        let owned = if given || consumes { self.own_ty(recv) } else { unit() };
+        let r = if (given || consumes && !sig.user && !args.is_empty()) && !is_closure(&args[0]) && res.chain.len() == 1 && args.iter().any(|a| !is_closure(a) && may_quit(a, &self.risky)) && self.needs_drop(&owned) {
+            // It waits like any operand while the argument may still panic or return.
+            let tmp = self.temp();
+            self.on_exit(&tmp, &owned);
+            self.operands.insert(tmp.clone());
+            let last = args.iter().rposition(|a| !is_closure(a) && may_quit(a, &self.risky)).unwrap_or(0);
+            self.waiting = Some((args[last].id, tmp.clone()));
+            format!("({} = {})", tmp, r)
+        } else {
+            r
+        };
+        if let ExprKind::Str(_) = &recv.kind {
+            if sig.owner == "str" && (name == "to_string" || name == "to_owned") {
+                return format!("+{}", r);
+            }
+        }
+        let r = if self.cx.low && ["Vec", "Array", "VecDeque"].contains(&rname.as_str()) {
+            let item = if con_name(&out) == "Iter" || con_name(&out) == "Option" { payload(&out).first().cloned() } else { None };
+            self.linked_items(r, item)
+        } else {
+            r
+        };
+        if self.repeatable(recv) {
+            self.steady.insert(plain(&r));
+        }
+        let looks_up = ["get", "get_mut", "contains_key", "contains", "remove", "remove_entry", "get_key_value", "take"].contains(&name);
+        let view = if looks_up && !args.is_empty() { self.key_view(&recv_ty, &args[0]) } else { None };
+        let r = match view {
+            Some(borrow) => {
+                let map = if is_word(&r) { r.clone() } else { self.temp() };
+                let r = if is_word(&r) { r } else { format!("({} = {})", map, r) };
+                self.borrowed_key = Some((args[0].id, map, borrow));
+                r
+            }
+            None => r,
+        };
+        // Does somebody ask where in a string another one starts?
+        let shows = ["get", "get_unchecked", "chars", "char_indices"].contains(&name) || has_str(&out) && !["as_str", "to_str"].contains(&name);
+        let whereabouts = sig.owner == "str" && shows && self.is_known("str");
+        let own = if whereabouts && ["get", "get_unchecked"].contains(&name) {
+            let k = self.slice_range(&args[0]);
+            format!("Rust.part({}, :{}, {}) {{ |whole, range| whole.{}(range) }}", r, name, k, if name == "get" { "get_range" } else { "byte_slice" })
+        } else if whereabouts && (name == "chars" || name == "char_indices") {
+            format!("Rust.part({}, :{}, nil) {{ |whole| whole.{} }}", r, name, if name == "chars" { "chars_iter" } else { name })
+        } else if sig.owner == "Iter" && name == "as_str" && self.is_known("str") {
+            format!("Rust.rest_of({})", r)
+        } else if whereabouts {
+            let apart = match args.last() {
+                Some(Expr { kind: ExprKind::Str(p), .. }) => p.len().to_string(),
+                Some(p) if ["str", "String"].contains(&con_name(&self.ty(p)).as_str()) => {
+                    let p = match &p.kind {
+                        ExprKind::Ref(_, x) => x,
+                        ExprKind::Method(x, m, _, _) if m == "as_str" && ["str", "String"].contains(&con_name(&self.ty(x)).as_str()) => x,
+                        _ => p,
+                    };
+                    if self.repeatable(p) { format!("{}.bytesize", atom(&self.rv(p))) } else { ":unknown".to_string() }
+                }
+                _ => "nil".to_string(),
+            };
+            let call = self.finish_method(e, recv, name, args, &res, &sig, "whole", &out, wants_ref, &rname);
+            format!("Rust.part({}, :{}, {}) {{ |whole| {} }}", r, name, apart, call)
+        } else {
+            // What an array can do itself needs no iterator.
+            let direct = r.ends_with(".iter") && !self.cx.low && sig.owner == "Iter" && self.iterates_list(recv);
+            let list = if direct { r[..r.len() - 5].to_string() } else { String::new() };
+            if direct && (name == "any" || name == "all") {
+                self.finish_method(e, recv, name, args, &res, &sig, &list, &out, wants_ref, &rname)
+            } else {
+                let call = self.finish_method(e, recv, name, args, &res, &sig, &r, &out, wants_ref, &rname);
+                if direct && (name == "map" || name == "filter") && call.starts_with(&r) {
+                    self.listed = Some((call.clone(), format!("{}{}", list, &call[r.len()..])));
+                }
+                call
+            }
+        };
+        // Adapters over owned items have to drop the ones nobody looks at.
+        let own = match args.first().map(|a| self.own_ty(a)) {
+            Some(state) if name == "scan" && sig.owner == "Iter" && self.needs_drop(&state) => {
+                format!("{}.holding({})", own, self.drop_parts(&state).unwrap_or("true".to_string()))
+            }
+            _ => own,
+        };
+        let own = match &out {
+            Ty::Con(n, item) if n == "Iter" && !sig.user && self.has_placed("iterators") => match iter_name(&sig.owner, name, &item[0]) {
+                Some(called) => format!("{}.called(\"{}\")", atom(&own), called),
+                None => own,
+            },
+            _ => own,
+        };
+        let own = if name == "into_iter" && !sig.user {
+            // Before the note of what std calls it, if somebody prints iterators.
+            let at = own.rfind(".iter.called(").or(own.strip_suffix(".iter").map(|s| s.len()));
+            let own = match at {
+                Some(at) => format!("{}.{}{}", &own[..at], self.leaving(&self.own_ty(recv)), &own[at + 5..]),
+                None => own,
+            };
+            self.keeping(own, &out)
+        } else {
+            own
+        };
+        let whose = own.len();
+        let mut own = self.owning(own, &out);
+        if self.destructors && name == "into_iter" && !sig.user && own.len() > whose && !["Vec", "Iter"].contains(&con_name(&self.own_ty(recv)).as_str()) {
+            own.push_str(".fixed");
+        }
+        if !sig.user && self.asks_size {
+            if let Some(how) = hint_of(&sig.owner, name) {
+                return format!("{}.guessing{}", atom(&own), how);
+            }
+        }
+        own
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    // `list.iter()`, for a Vec, an array or a slice.
+    pub(super) fn iterates_list(&self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Method(list, name, _, _) => name == "iter" && con_name(&strip(&self.cx.full(&self.cx.types[list.id]))) == "Vec",
+            _ => false,
+        }
+    }
+
+    // The `s` of `s.as_bytes()`, where only a byte or the length of that is asked for: a list of all of them, each
+    // time around a loop, would take forever.
+    pub(super) fn text_of_bytes(&self, recv: &Expr, s: &str) -> Option<String> {
+        let ExprKind::Method(_, name, _, _) = &recv.kind else { return None };
+        let std = self.cx.res.get(&recv.id).is_some_and(|r| !self.cx.sigs[r.callee.sig].user);
+        if name == "as_bytes" && std { s.strip_suffix(".bytes").map(|s| s.to_string()) } else { None }
+    }
+
+    pub(super) fn finish_method(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, res: &Res, sig: &Sig, r: &str, out: &Ty, wants_ref: bool, rname: &str) -> String {
+        let recv_ty = self.cx.full(&res.recv);
+        if let (Some(text), false) = (self.text_of_bytes(recv, r), sig.user || wants_ref) {
+            match name {
+                "len" => return format!("{}.bytesize", text),
+                "is_empty" => return format!("{}.empty?", text),
+                "first" => return format!("{}.byte_get(0)", text),
+                "last" => return format!("{}.byte_get(-1)", text),
+                "get" if !cuts(&self.ty(&args[0])) => return format!("{}.byte_get({})", text, strip_parens(&self.rv(&args[0]))),
+                _ => {}
+            }
+        }
+        if !sig.user && is_dyn(&strip(&recv_ty)) {
+            let op = match name { "lt" => "<", "le" => "<=", "gt" => ">", "ge" => ">=", _ => "" };
+            let tr = match name { "eq" | "ne" => "PartialEq", "as_ref" => "AsRef", "as_mut" => "AsMut", "partial_cmp" => "PartialOrd", _ if !op.is_empty() => "PartialOrd", _ => "" };
+            let of = args.first().map_or(strip(out), |x| strip(&self.own_ty(x)));
+            if let Some(slot) = self.std_slot(&recv_ty, tr, &of) {
+                let given: Vec<String> = args.iter().map(|x| self.rv(x)).collect();
+                let s = if given.is_empty() { format!("{}.{}", atom(r), slot) } else { format!("{}.{}({})", atom(r), slot, given.join(", ")) };
+                return if name == "ne" { format!("!{}", s) } else if op.is_empty() { s } else { format!("Rust.holds?({}, :{})", s, op) };
+            }
+        }
+        if !sig.user && ["lt", "le", "gt", "ge", "ne"].contains(&name) && sig.owner == "Any" {
+            let op = match name {
+                "lt" => "<",
+                "le" => "<=",
+                "gt" => ">",
+                "ge" => ">=",
+                _ => name,
+            };
+            let with = strip(&self.own_ty(&args[0]));
+            if con_name(&with) != con_name(&strip(&recv_ty)) {
+                // The type can be compared with others, but left this operator to its trait.
+                if let Some(c) = self.cx.callee(&strip(&recv_ty), if name == "ne" { "eq" } else { "partial_cmp" }, &vec![with]) {
+                    let x = self.rv(&args[0]);
+                    let call = format!("{}.{}({})", atom(r), self.name_ref(&c), x);
+                    return if name == "ne" { format!("!{}", call) } else { format!("Rust.holds?({}, :{})", call, op) };
+                }
+            }
+            if name == "ne" && self.holds_ne(&recv_ty) {
+                let x = self.rv(&args[0]);
+                return format!("Rust.ne({}, {})", r, x);
+            }
+            if op != name && self.holds_order(&recv_ty) {
+                let x = self.rv(&args[0]);
+                return format!("Rust.ordered?({}, :{}, {})", r, op, x);
+            }
+        }
+        if name.starts_with("clone_from") && !sig.user && !self.own_clone_from.is_empty() && self.compares_oddly(&recv_ty, &mut Vec::new(), &|g, n| g.own_clone_from.contains(n)) {
+            let from = self.rv(&args[0]);
+            if name == "clone_from_slice" {
+                return format!("Rust.refresh_slice({}, {})", r, from);
+            }
+            return self.fill(sig, r, &res.callee, &vec![from], out);
+        }
+        if name == "max" || name == "min" {
+            // Of owned items, these ask the items themselves.
+            let item = payload(&recv_ty).first().cloned();
+            if let (Some(t @ Ty::Con(_, _)), "Iter") = (&item, sig.owner.as_str()) {
+                if self.own_max.contains(&con_name(t)) {
+                    if let Some(c) = self.cx.callee(t, name, &Vec::new()) {
+                        return format!("{}.reduce {{ |a, b| a.{}(b) }}", atom(r), self.name_ref(&c));
+                    }
+                }
+            }
+        }
+        if self.may_refuse(sig, args, &recv_ty) {
+            // Then it drops what it was given.
+            let r = r.to_string();
+            self.offered = args.iter().filter(|a| matches!(self.own_ty(a), Ty::Con(_, _)) && self.needs_drop(&self.own_ty(a))).map(|a| a.id).collect();
+            if !self.offered.is_empty() {
+                let outer = std::mem::take(&mut self.held);
+                let call = self.take_call(e, recv, name, args, res, sig, &r, out, wants_ref, rname);
+                let held = std::mem::replace(&mut self.held, outer);
+                self.offered.clear();
+                return if held.is_empty() { call } else { format!("Rust.moved({}, {} = nil)", call, held.join(" = ")) };
+            }
+        }
+        self.take_call(e, recv, name, args, res, sig, r, out, wants_ref, rname)
+    }
+
+    // Can this library function panic before it has put away what it was given?
+    pub(super) fn may_refuse(&mut self, sig: &Sig, args: &Vec<Expr>, recv_ty: &Ty) -> bool {
+        if !self.any_drop || sig.user || args.is_empty() || !self.offered.is_empty() {
+            return false;
+        }
+        let first = matches!(&args[0].kind, ExprKind::Int(n, _) if n == "0");
+        let compares = ["hash", "eq", "cmp", "partial_cmp"].iter().any(|f| self.risky.contains(*f));
+        match (sig.owner.as_str(), sig.name.as_str()) {
+            ("Vec" | "VecDeque", "insert") => !first,
+            ("Vec", "splice") | ("RefCell", "replace") => true,
+            ("HashSet" | "BTreeSet", "replace") => compares && !payload(recv_ty).is_empty(),
+            _ => false,
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn take_call(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, res: &Res, sig: &Sig, r: &str, out: &Ty, wants_ref: bool, rname: &str) -> String {
+        let recv_ty = self.cx.full(&res.recv);
+        self.check_known(sig, args, Some(&recv_ty), e.line);
+        self.watch_tree(sig, &recv_ty, e.line);
+        if !sig.user && has_mut(&out) {
+            self.poke(&recv_ty);
+            for a in args {
+                let t = self.own_ty(a);
+                self.poke(&t);
+            }
+        }
+        let tidied = self.tidy(sig, args, &recv_ty);
+        let mut tidier = tidied.as_ref().map(|t| format!("{}{}", atom(r), t)).unwrap_or(r.to_string());
+        if sig.owner == "Iter" && ["max_by_key", "min_by_key", "is_sorted_by_key"].contains(&name) {
+            if let Ty::Fn(_, key) = self.own_ty(&args[0]) {
+                if self.needs_drop(&key) {
+                    tidier = format!("{}.keyed({})", atom(r), self.drop_parts(&key).unwrap_or("true".to_string()));
+                }
+            }
+        }
+        let r = tidier.as_str();
+        let done = tidied.is_some() && name != "or_default";
+        if name == "as_slices" && !self.asks_capacity {
+            self.want("rings".to_string()); // std reads a VecDeque<u8> by halves
+        }
+        match if done { "" } else { name } {
+            "collect" if con_name(out) == "String" && self.asks_capacity => {
+                let item = con_name(&payload(&recv_ty)[0]);
+                let kind = match item.as_str() {
+                    "char" => ":chars",
+                    "String" | "Cow" if !self.cx.full(&payload(&recv_ty)[0]).eq(&ref_to(con(&item))) => ":owned",
+                    _ => ":texts",
+                };
+                return format!("{}.to_text({})", atom(r), kind);
+            }
+            "collect" => {
+                if let Some(c) = self.from_iter(out, &recv_ty) {
+                    let class = self.class_ref(out);
+                    return format!("{}.{}({})", class, self.name_ref(&c), r);
+                }
+                let how = self.collector(out, &payload(&recv_ty)[0], e.line);
+                if let Some((long, short)) = &self.listed {
+                    if how == "to_a" && long == r {
+                        return short.clone();
+                    }
+                }
+                return format!("{}.{}", atom(r), how);
+            }
+            "flatten" | "flat_map" if sig.owner == "Iter" => {
+                let inner = match args.first().map(|a| self.own_ty(a)) {
+                    Some(Ty::Fn(_, r)) => *r,
+                    _ => payload(&recv_ty)[0].clone(),
+                };
+                let inside = strip(&inner);
+                let each = self.to_iter("x", &inner);
+                let special = match &inner {
+                    Ty::RefMut(_) => each != "x.iter_mut" && !is_con(&inside, "Iter"),
+                    _ => self.cx.is_user(&con_name(&inside)) && !each.starts_with("Rust.iter(x)"),
+                };
+                if special {
+                    // Runtime's flatten can only guess how to go through things.
+                    let r = if name == "flatten" { r.to_string() } else { self.with_block(&res.callee, r, args, out).replacen(".flat_map", ".map", 1) };
+                    return format!("{}.map {{ |x| {} }}.flatten", atom(&r), each);
+                }
+                let mut call = self.with_block(&res.callee, r, args, out);
+                // What a closure makes counts, not that it is taken for an iterator.
+                let inner = match args.first().map(|a| &a.kind) {
+                    Some(ExprKind::Closure(_, body, _)) => self.own_ty(body),
+                    _ => inner,
+                };
+                let held = strip(&inner);
+                if con_name(&held) == "Array" && call[atom(r).len()..].starts_with('.') {
+                    let at = atom(r).len() + 1 + name.len();
+                    call.insert_str(at, &format!("({})", &con_name(&payload(&held)[1])[1..]));
+                } else if self.asks_size && ["Option", "Result"].contains(&con_name(&inner).as_str()) {
+                    call.insert_str(atom(r).len() + 1 + name.len(), "(:maybe)");
+                }
+                return call;
+            }
+            "next" if sig.owner == "Iter" && r.ends_with(".chars_iter") && !self.cx.low => return format!("{}.first_char", &r[..r.len() - 11]),
+            "count" if sig.owner == "Iter" && r.ends_with(".chars_iter") && !self.cx.low => return format!("{}.length", &r[..r.len() - 11]),
+            "then_some" if args.iter().all(|a| self.repeatable(a)) => {
+                let x = self.val(&args[0]);
+                return format!("({} ? Some[{}] : None)", atom(r), x);
+            }
+            "to_string" if self.asks_capacity && !is_int(&rname) && !["str", "String", "Cow", "char", "bool"].contains(&rname) => return format!("Rust.formatted(0, Rust::Arguments[[{}]])", r),
+            "to_string" if self.asks_capacity && is_int(&rname) && is_signed(&rname) => {
+                let digits = (int_bits(&rname) as f64 * 0.30103) as usize + 1;
+                return format!("Rust.digits({}, {})", r, if rname == "i64" || rname == "isize" { 19 } else { digits });
+            }
+            "extend" if !self.asks_capacity && (self.catches || self.any_drop) && tidied.is_none() && self.works(&args[0]) && ["Vec", "VecDeque", "LinkedList", "String", "HashMap", "HashSet"].contains(&sig.owner.as_str()) => {
+                // What came before a panic is there to stay.
+                let items = self.val(&args[0]);
+                let items = self.own_items(items, &args[0], &recv_ty);
+                return format!("Rust.extend({}, {})", r, items);
+            }
+            "extend" if self.asks_capacity && ["Vec", "VecDeque", "String", "HashMap", "HashSet"].contains(&sig.owner.as_str()) => {
+                let item = self.cx.item_of(&self.ty(&args[0])).map(|t| con_name(&self.cx.full(&t))).unwrap_or_default();
+                let items = self.val(&args[0]);
+                let items = self.own_items(items, &args[0], &recv_ty);
+                let kind = match sig.owner.as_str() {
+                    "String" if item == "char" => ", :chars".to_string(),
+                    "String" if is_con(&self.own_ty(&args[0]), "Array") && matches!(self.cx.item_of(&self.own_ty(&args[0])), Some(Ty::Ref(_))) => ", :whole".to_string(),
+                    "Vec" | "VecDeque" => {
+                        let size = self.bytes_of(&payload(&recv_ty)[0]).0;
+                        format!(", {}, {}", if sig.owner == "Vec" { ":vec" } else { ":deque" }, size)
+                    }
+                    _ => String::new(),
+                };
+                return format!("Rust.extend({}, {}{})", r, items, kind);
+            }
+            "into_iter" if self.asks_capacity && sig.owner == "Vec" && con_name(&recv_ty) == "Vec" && sig.self_kind == SelfKind::Value => {
+                let (size, align) = self.bytes_of(&payload(&recv_ty)[0]);
+                return format!("Rust::VecIter.new({}, {}, {})", r, size, align);
+            }
+            "clone_into" if self.asks_capacity && !sig.user && self.kind(&strip(&self.own_ty(&args[0]))) == Kind::InPlace && !self.needs_drop(&recv_ty) => {
+                let to = self.rv(&args[0]);
+                return format!("Rust.clone_from({}, {})", to, r);
+            }
+            "clone_from" if self.asks_capacity && tidied.is_none() && (self.kind(&recv_ty) == Kind::InPlace || is_con(&recv_ty, "Cow")) && !self.needs_drop(&recv_ty) => {
+                let from = self.rv(&args[0]);
+                return format!("Rust.clone_from({}, {})", r, from);
+            }
+            // The same operators as methods, and what goes by `==` in a list. See Rust.nan_in?.
+            "eq" | "ne" | "lt" | "le" | "gt" | "ge" if !sig.user && sig.owner != "Iter" && self.nested_float(&recv_ty) && !self.holds_order(&recv_ty) && (name == "eq" || !self.holds_ne(&recv_ty)) => {
+                let y = self.rv(&args[0]);
+                let op = match name { "eq" => "==", "ne" => "!=", "lt" => "<", "le" => "<=", "gt" => ">", _ => ">=" };
+                return format!("Rust.{}({}, {})", float_test(op), r, y);
+            }
+            "contains" | "starts_with" | "ends_with" | "dedup" if ["Vec", "Array", "VecDeque", "LinkedList", "Slice"].contains(&sig.owner.as_str()) && self.nested_float(&recv_ty) => {
+                if name == "dedup" {
+                    return format!("{}.dedup_by {{ |a, b| Rust.eq(a, b) }}", atom(r));
+                }
+                let y = self.rv(&args[0]);
+                return format!("Rust.{}({}, {})", if name == "contains" { "holds" } else { name }, r, y);
+            }
+            "splice" if sig.owner == "Vec" && (self.splices || self.asks_capacity) => {
+                let call = self.with_block(&res.callee, r, args, out);
+                let call = if self.splices { call.replacen(".splice_at(", ".splice_later(", 1) } else { call };
+                return format!("{}, {})", &call[..call.len() - 1], self.item_size("Vec", &recv_ty));
+            }
+            // What is in the way goes when the panic passes: `lock().unwrap()` lets go of a poisoned lock.
+            "unwrap" | "expect" | "unwrap_err" | "expect_err" if sig.owner == "Result" && self.needs_drop(&payload(&recv_ty)[if name.ends_with("_err") { 0 } else { 1 }]) => {
+                let other = payload(&recv_ty)[if name.ends_with("_err") { 0 } else { 1 }].clone();
+                let parts = self.drop_parts(&other).map(|p| format!(", {}", p)).unwrap_or_default();
+                let msg = args.first().map(|a| format!(", {}", self.val(a))).unwrap_or_default();
+                return format!("{}.or_let_go(:{}{}{})", atom(r), name, if msg.is_empty() { ", nil" } else { &msg }, parts);
+            }
+            // Of an `Option<&mut i32>`, that is a reference to the number.
+            "as_deref_mut" if wants_ref && matches!(self.cx.own(&payload(&recv_ty)[0]), Ty::RefMut(_)) || name == "as_deref_mut" && wants_ref && is_con(&payload(&recv_ty)[0], "Guard") => {
+                return format!("{}.as_held_mut", atom(r));
+            }
+            "extend_from_slice" | "extend_from_within" if sig.owner == "Vec" && self.any_drop && self.dup_all(&payload(&recv_ty)[0]) => {
+                self.tidies = true;
+                let from = if name == "extend_from_within" { self.slice_range(&args[0]) } else { self.rv(&args[0]) };
+                return format!("{}.tidy.{}({})", atom(r), name, strip_parens(&from));
+            }
+            "drain" if self.leaks && ["Vec", "VecDeque"].contains(&sig.owner.as_str()) => {
+                return self.with_block(&res.callee, r, args, out).replacen(".drain(", ".drain_open(", 1);
+            }
+            // What is Copy is copied, whatever its `clone` would do.
+            "get" | "clone" if is_con(&recv_ty, "Cell") && (name == "clone" || sig.owner == "Cell") && !sig.user && self.clones_itself(&payload(&recv_ty)[0]) => {
+                let v = format!("{}.v.bit_dup", atom(r));
+                return if name == "get" { v } else { format!("Rust::Cell.new({})", v) };
+            }
+            "set" if sig.owner == "Cell" && self.needs_drop(&recv_ty) => {
+                let held = payload(&recv_ty)[0].clone();
+                let x = self.val(&args[0]);
+                return format!("Rust.reset({}, {}{})", r, x, self.drop_parts(&held).map(|p| format!(", {}", p)).unwrap_or_default());
+            }
+            "by_ref" if self.any_drop => return format!("{}.lend", atom(r)),
+            "peekable" if !self.cx.is_copy(&payload(&recv_ty)[0]) => return format!("{}.peekable(true)", atom(r)),
+            "partition" if con_name(&payload(out)[0]) != "Vec" => {
+                let into = self.how(&payload(out)[0], &payload(&recv_ty)[0], e.line);
+                let call = self.with_block(&res.callee, r, args, out);
+                // Each half needs a table of its own.
+                let both = if into.contains(".new(") { format!("{}, {}", into, into) } else { into };
+                return call.replacen(".partition", &format!(".partition({})", both), 1);
+            }
+            "cloned" | "copied" | "sum" | "product" if self.cx.low && matches!(payload(&recv_ty).first(), Some(Ty::Ref(t)) if self.is_placed(t)) => {
+                let plain = format!("{}.map {{ |x| Rust.deref(x) }}", atom(r));
+                if name == "cloned" || name == "copied" {
+                    return plain;
+                }
+                return format!("{}.{}(:{})", plain, name, con_name(out));
+            }
+            "cloned" | "copied" if matches!(payload(&recv_ty).first(), Some(Ty::RefMut(t)) if self.kind(t) == Kind::Value) => {
+                return format!("{}.map {{ |x| x.v }}", atom(r));
+            }
+            "get" | "get_mut" | "get_unchecked" | "get_unchecked_mut" if !args.is_empty() && cuts(&self.ty(&args[0])) && sig.owner != "str" && sig.owner.starts_with("Vec") => {
+                let k = self.slice_range(&args[0]);
+                let got = format!("{}.get_slice({}, {})", atom(r), strip_parens(&k), name.ends_with("_mut"));
+                return if name.contains("unchecked") { format!("{}.unwrap", got) } else { got };
+            }
+            "clone_from" if self.kind(&recv_ty) == Kind::InPlace && self.needs_drop(&recv_ty) => {
+                let from = self.val(&args[0]);
+                return format!("Rust.overwrite({}, {}.deep_dup)", r, atom(&from));
+            }
+            "clone_from" if self.kind(&recv_ty) == Kind::InPlace => {
+                return format!("{}.replace({}.deep_dup)", atom(r), atom(&self.val(&args[0])));
+            }
+            "try_into" => {
+                let from = self.cx.types[recv.id].clone();
+                return self.try_convert(r, &from, out, e.line);
+            }
+            "sum" | "product" => return self.summed(r, name, &recv_ty, out),
+            "into" => {
+                let mut from = self.cx.full_own(&self.cx.types[recv.id]);
+                // `s[1..].into()`: there are no values of type str or [T], so it is a reference that is converted.
+                let part = matches!(&recv.kind, ExprKind::Index(_, i) if cuts(&self.ty(i)));
+                if matches!(&from, Ty::Con(n, _) if n == "str") || part && !matches!(from, Ty::Ref(_) | Ty::RefMut(_)) {
+                    from = ref_to(from);
+                }
+                let to = self.cx.full_own(&self.cx.types[e.id]);
+                if let (Ty::Con(n, x), Ty::Ref(_) | Ty::RefMut(_)) = (&to, &from) {
+                    if n == "NonNull" {
+                        return self.pointer_to(recv, &x[0]);
+                    }
+                }
+                return self.convert(r, &from, &to, e.line);
+            }
+            "parse" => {
+                let target = payload(out)[0].clone();
+                let n = con_name(&target);
+                if self.cx.in_rust(&n) {
+                    if let Some(c) = self.cx.callee(&target, "from_str", &Vec::new()) {
+                        let class = self.class_ref(&target);
+                        return format!("{}.{}({})", class, self.name_ref(&c), r);
+                    }
+                }
+                return format!("{}.parse(:{})", atom(r), n);
+            }
+            "concat" | "join" | "connect" if sig.owner == "Vec" && self.lender(&recv_ty).is_some() => {
+                let borrow = self.lender(&recv_ty).unwrap();
+                let text = con_name(out) == "String";
+                let sep = if name == "concat" { if text { "\"\"".to_string() } else { "[]".to_string() } } else { self.rv(&args[0]) };
+                let all = format!("Rust.join_lent({}, {}, :{})", r, sep, borrow);
+                return if text || scalar(&payload(out)[0]) { all } else { self.dup_with(&all, out, "deep_dup") };
+            }
+            "concat" if sig.owner == "Vec" => {
+                if con_name(out) == "String" {
+                    return format!("{}.join", atom(r));
+                }
+                let all = format!("{}.flatten(1)", atom(&unwrapped(r, &recv_ty)));
+                return if scalar(&payload(out)[0]) { all } else { self.dup_with(&all, out, "deep_dup") };
+            }
+            "join" | "connect" if con_name(out) == "Vec" => {
+                let sep = self.val(&args[0]);
+                let all = format!("{}.join_slices({})", atom(&unwrapped(r, &recv_ty)), sep);
+                return if scalar(&payload(out)[0]) { all } else { self.dup_with(&all, out, "deep_dup") };
+            }
+            "or_default" => {
+                let v = payload(&recv_ty)[1].clone();
+                let d = self.default_of(&v);
+                let cell = if wants_ref { "_ref" } else { "" };
+                if self.is_noticed(&d, &v) {
+                    return format!("{}.or_insert_with{} {{ {} }}", atom(r), cell, d);
+                }
+                return format!("{}.or_insert{}({})", atom(r), cell, d);
+            }
+            "unwrap_or_default" | "map_or_default" if !sig.user => {
+                let d = self.default_of(out);
+                if self.is_noticed(&d, out) {
+                    if name == "unwrap_or_default" {
+                        return format!("{}.or_default {{ {} }}", atom(r), d);
+                    }
+                    let f = self.val(&args[0]);
+                    let x = free_name("x", &f);
+                    return format!("({}).then {{ |{}| {}.{}? ? {}.map(&{}).unwrap : {} }}", r, x, x, if sig.owner == "Option" { "some" } else { "ok" }, x, atom(&f), d);
+                }
+                return self.with_block(&res.callee, r, args, out);
+            }
+            "unzip" if sig.owner == "Iter" => {
+                let two = payload(out);
+                let items = payload(&payload(&recv_ty)[0]);
+                let (a, b) = (self.how(&two[0], &items[0], e.line), self.how(&two[1], &items[1], e.line));
+                return format!("{}.unzip({}, {})", atom(r), a, b);
+            }
+            "as_ref" if sig.owner == "Any" && is_con(&strip(&recv_ty), "Iter") => return format!("{}.{}", atom(r), if self.cx.low { "rest_slice" } else { "rest_array" }),
+            "borrow" | "borrow_mut" if sig.owner == "Any" => {
+                // `Arc<T>: Borrow<T>`, but also `T: Borrow<T>` for whatever T is.
+                let (to, mut from, mut r) = (strip(out), strip(&recv_ty), r.to_string());
+                while (is_con(&from, "Cow") || is_con(&from, "Rc")) && con_name(&from) != con_name(&to) {
+                    let Some(next) = self.cx.deref_step(&from) else { break };
+                    r = self.step(r, &from);
+                    from = strip(&self.cx.full(&next));
+                }
+                return r;
+            }
+            "as_ref" if sig.owner == "Any" => {
+                let to = con_name(out);
+                // `Cow<str>` and `Rc<str>` lend what is in them.
+                let (mut r, mut from) = (r.to_string(), strip(&recv_ty));
+                while (is_con(&from, "Cow") || is_con(&from, "Rc")) && con_name(&from) != to {
+                    let Some(next) = self.cx.deref_step(&from) else { break };
+                    r = self.step(r, &from);
+                    from = strip(&self.cx.full(&next));
+                }
+                return match (core_class(&con_name(&from)).as_str(), core_class(&to).as_str()) {
+                    ("String", "Array") => format!("{}.bytes", atom(&r)),
+                    ("String", "Rust::Path") => format!("Rust::Path[{}]", r),
+                    ("Rust::Path", "String") => format!("{}.s", atom(&r)),
+                    _ => r,
+                };
+            }
+            "union" | "intersection" | "difference" | "symmetric_difference" if sig.owner == "HashSet" && (self.asks_size || payload(&recv_ty).len() > 1) => {
+                let other = self.rv(&args[0]);
+                return format!("{}.{}{}({})", atom(r), name, if self.asks_size { "_iter" } else { "" }, other);
+            }
+            "hasher" => {
+                if self.table(&recv_ty, None, None).is_none() {
+                    return self.default_of(&strip(out));
+                }
+                return format!("{}.hasher", atom(r));
+            }
+            "hash" => {
+                let h = self.val(&args[0]);
+                let ht = self.ty(&args[0]);
+                return self.hash_into(r, &recv_ty, &h, &ht);
+            }
+            _ if sig.owner == "Vec" && (name.starts_with("sort") || name.starts_with("select_nth")) && name != "sort_by_cached_key" => {
+                if let Some(s) = self.sort(r, &recv_ty, name, args, &res.callee, out) {
+                    return s;
+                }
+            }
+            "type_id" => {
+                // A bare `dyn Any` is a boxed one: the box has a type of its own.
+                let opened = match &recv.kind {
+                    ExprKind::Unary(op, b) => op == "*" && !matches!(self.own_ty(b), Ty::Ref(_) | Ty::RefMut(_)),
+                    _ => false,
+                };
+                let inside = (opened || matches!(self.own_ty(recv), Ty::Ref(_) | Ty::RefMut(_))) && rname.starts_with("dyn ");
+                let own = match self.cx.exact(&self.cx.types[recv.id]) {
+                    Ty::Ref(x) | Ty::RefMut(x) => *x,
+                    t => t,
+                };
+                return if inside { format!("{}.type_id", atom(r)) } else { type_id(&own) };
+            }
+            "downcast_ref" | "is" | "downcast_mut" | "downcast" => {
+                let t = if name == "is" { self.turbofish(e) } else { payload(out)[0].clone() };
+                let t = match &t {
+                    Ty::Ref(x) | Ty::RefMut(x) if name != "is" && name != "downcast" => *x.clone(),
+                    Ty::Con(n, of) if name == "downcast" && (n == "Rc" || n == "Arc") && is_con(&strip(&recv_ty), "Rc") => of[0].clone(),
+                    _ => t,
+                };
+                let how = if name == "is" { "is_type" } else if name == "downcast_mut" && wants_ref || name == "downcast_ref" && self.wants_cell(out) { "downcast_mut_ref" } else { name };
+                return format!("{}.{}(\"{}\")", atom(r), how, show(&identity(&t)));
+            }
+            _ => {}
+        }
+        if sig.rb.is_empty() && wants_ref {
+            let mut c = sig.clone();
+            c.rb = format!("$0.{}_ref{}", name, "");
+            let mut vals = Vec::new();
+            for (i, a) in args.iter().enumerate() {
+                if takes_block(&sig, i) && i == args.len() - 1 {
+                    let hollow = wants_result(&sig, i) && self.is_procedure(a);
+                    self.outlived = outlives(&sig, &out);
+                    let (inside, text) = self.block_arg(a, hollow);
+                    let list = if vals.is_empty() { String::new() } else { format!("({})", vals.join(", ")) };
+                    if inside {
+                        vals.push(text);
+                        return format!("{}.{}_ref({})", atom(r), name, vals.join(", "));
+                    }
+                    return format!("{}.{}_ref{}{}", atom(r), name, list, text);
+                }
+                vals.push(self.kept_val(a));
+            }
+            let list = if vals.is_empty() { String::new() } else { format!("({})", vals.join(", ")) };
+            return format!("{}.{}_ref{}", atom(r), name, list);
+        }
+        if done && name == "clone_from" {
+            let from = self.rv(&args[0]);
+            let deque = if con_name(&recv_ty) == "VecDeque" { "_deque" } else { "" };
+            return format!("{}.clone_from{}({})", r, deque, from);
+        }
+        let call = self.with_block(&res.callee, r, args, out);
+        if done && con_name(&recv_ty) == "VecDeque" && name.starts_with("retain") {
+            return call.replacen(&format!(".tidy.{}", name), &format!(".tidy.{}_deque", name), 1);
+        }
+        if self.any_drop && sig.owner == "bool" && ["then_some", "ok_or"].contains(&name) {
+            let t = self.own_ty(&args[0]);
+            if self.needs_drop(&t) {
+                self.tidies = true;
+                let parts = self.drop_parts(&t).unwrap_or("true".to_string());
+                return format!("{}, {})", &call[..call.len() - 1], parts);
+            }
+        }
+        call
+    }
+
+    pub(super) fn turbofish(&mut self, e: &Expr) -> Ty {
+        match &e.kind {
+            ExprKind::Method(_, _, gens, _) if !gens.is_empty() => self.cx.lower(&gens[0]),
+            _ => unit(),
+        }
+    }
+
+    pub(super) fn from_iter(&mut self, t: &Ty, from: &Ty) -> Option<Callee> {
+        if !self.cx.in_rust(&con_name(t)) {
+            return None;
+        }
+        self.cx.from_iter(t, from)
+    }
+
+    // How a HashMap or HashSet comes to be. With std's RandomState it is a plain Hash or Set; with
+    // anybody else's hasher it has to be laid out as std would, because then the order shows.
+    pub(super) fn table(&mut self, t: &Ty, builder: Option<String>, capacity: Option<String>) -> Option<String> {
+        let args = payload(t);
+        let is_map = con_name(t) == "HashMap";
+        let s = args.get(if is_map { 2 } else { 1 })?.clone();
+        if con_name(&s) == "std::RandomState" || !self.cx.is_user(&con_name(&s)) {
+            return None;
+        }
+        let builder = builder.unwrap_or_else(|| self.default_of(&s));
+        let make = self.cx.callee(&s, "build_hasher", &Vec::new())?;
+        let ht = self.cx.project(&s, "Hasher", None).map(|t| self.cx.full(&t))?;
+        let body = self.hash_into("k", &args[0], "h", &ht);
+        let done = match self.cx.callee(&ht, "finish", &Vec::new()) {
+            Some(c) => self.name_ref(&c),
+            None => "finish".to_string(),
+        };
+        let made = if self.cx.sigs[make.sig].rb.is_empty() { format!("s.{}", self.name_ref(&make)) } else { "Rust::DefaultHasher.new(s.k0, s.k1)".to_string() };
+        let hash = format!("->(s, k; h) {{ h = {}; {}; h.{} }}", made, body, done);
+        let cap = capacity.map(|c| format!(", {}", c)).unwrap_or_default();
+        Some(format!("Rust::Hash{}.new({}, {}{})", if is_map { "Table" } else { "TableSet" }, builder, hash, cap))
+    }
+
+    // The collector as an argument for public_send: `:to_a`, or `[:unzip, :to_a, :to_set]`.
+    // The same as something to pass along. `item` is what will be collected.
+    pub(super) fn how(&mut self, t: &Ty, item: &Ty, line: usize) -> String {
+        if self.cx.is_user(&con_name(t)) && self.kind(t) == Kind::InPlace {
+            // The program's own, which has an `extend` for one item after another.
+            if let Some(c) = self.cx.callee(t, "extend", &vec![con1("Option", item.clone())]) {
+                return format!("Rust::Filled.new({}) {{ |list, x| list.{}(Some[x]) }}", self.default_of(t), self.name_ref(&c));
+            }
+        }
+        let s = self.collector(t, item, line);
+        match s.find('(') {
+            Some(at) => format!("[:{}, {}]", &s[..at], &s[at + 1..s.len() - 1]),
+            None => format!(":{}", s),
+        }
+    }
+
+    // Only the likes of `Result<Tokens, E>` use from_iter for what is inside; unzip extends.
+    pub(super) fn how_within(&mut self, t: &Ty, item: &Ty, line: usize) -> String {
+        if let Some(c) = self.from_iter(t, &con1("Iter", item.clone())) {
+            let class = self.class_ref(t);
+            return format!("->(all) {{ {}.{}(all) }}", class, self.name_ref(&c));
+        }
+        self.how(t, item, line)
+    }
+
+    pub(super) fn collector(&mut self, t: &Ty, item: &Ty, line: usize) -> String {
+        if let Ty::Con(n, args) = t {
+            let s = match n.as_str() {
+                "Vec" | "VecDeque" | "BinaryHeap" | "Rc" | "BTreeSet" | "BTreeMap" if self.asks_capacity => {
+                    let item = if n == "BTreeMap" { tuple(args.clone()) } else if n == "Rc" { payload(&args[0])[0].clone() } else { args[0].clone() };
+                    let (size, align) = self.bytes_of(&item);
+                    let how = match n.as_str() {
+                        "BinaryHeap" => "to_heap_of",
+                        "Rc" => "to_rc_of",
+                        "BTreeSet" => "to_btree_set_of",
+                        "BTreeMap" => "to_btree_map_of",
+                        _ => "to_vec",
+                    };
+                    return format!("{}({}, {})", how, size, align);
+                }
+                "Vec" | "VecDeque" | "LinkedList" => "to_a",
+                "HashMap" | "HashSet" => match self.table(t, None, None) {
+                    Some(new) => return format!("fill({})", new),
+                    None if self.asks_capacity => if n == "HashMap" { "to_hash_map" } else { "to_hash_set" },
+                    None => if n == "HashMap" { "to_h" } else { "to_set" },
+                },
+                "BTreeMap" | "BTreeSet" if self.loud_order && self.has_loud_order(&args[0]) => {
+                    self.trees = true;
+                    let item = if n == "BTreeMap" { tuple(args.clone()) } else { args[0].clone() };
+                    let (size, _) = self.bytes_of(&item);
+                    let name = if n == "BTreeMap" { "to_btree_map_by" } else { "to_btree_set_by" };
+                    return format!("{}({}, {}, {})", name, size, self.cx.is_copy(&item), !self.has_cells(&item));
+                }
+                "BTreeMap" => "to_btree_map",
+                "BTreeSet" => "to_btree_set",
+                "BinaryHeap" => "to_heap",
+                "String" => "to_string",
+                "Rc" => "to_rc",
+                "()" => "to_unit",
+                "tuple" => {
+                    let parts: Vec<String> = args.iter().zip(payload(item)).map(|(a, x)| self.how(a, &x, line)).collect();
+                    return format!("unzip({})", parts.join(", "));
+                }
+                "Result" => return format!("try_collect(Ok, {})", self.how_within(&args[0], &payload(item)[0], line)),
+                "Option" => return format!("try_collect(Some, {})", self.how_within(&args[0], &payload(item)[0], line)),
+                _ => die(line, &format!("cannot collect into `{}`", show(t))),
+            };
+            return s.to_string();
+        }
+        die(line, "cannot tell what to collect into; add an annotation")
+    }
+}

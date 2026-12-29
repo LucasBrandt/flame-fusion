@@ -1,0 +1,557 @@
+// Variables and their scopes, statements and blocks, and what is dropped at their ends.
+use super::*;
+
+// What is in these variables, which are nil from then on. That they stand on the left first is for Ruby, which knows no
+// variable before it has seen it assigned to: it may never have been, or only within a block.
+pub(super) fn emptied(names: &[String]) -> String {
+    let all = if names.len() == 1 { names[0].clone() } else { format!("[{}]", names.join(", ")) };
+    format!("({}, * = {}, {}).last", names.join(", "), vec!["nil"; names.len()].join(", "), all)
+}
+
+impl Gen {
+    pub(super) fn live(&self, ruby: &str, rust: &str) -> bool {
+        let outer = self.scopes.iter().take(self.scopes.len() - 1).any(|s| s.names.iter().any(|x| x.ruby == ruby));
+        let last = &self.scopes[self.scopes.len() - 1];
+        let other = last.names.iter().any(|x| x.ruby == ruby && (x.rust != rust || x.pinned || self.cx.held.borrow().contains(rust)));
+        outer || other || self.scopes.iter().any(|s| s.drops.iter().any(|d| d == ruby))
+    }
+
+    pub(super) fn declare(&mut self, name: &str, is_mut: bool, at: usize) -> String {
+        self.is_bound(at);
+        let mut base = ident(name);
+        if base.len() == 2 && base.starts_with('_') && is_digits(&base[1..]) {
+            base = format!("_{}", base); // `_1` belongs to Ruby
+        }
+        // `me` is self where that has to be a cell, and these are Gen::temp's.
+        if base == "me" || base.strip_prefix("tmp_").is_some_and(is_digits) {
+            base.push('_');
+        }
+        if self.same_names {
+            let last = self.scopes.len() - 1;
+            if let Some(n) = self.scopes[last].names.iter().rev().find(|n| n.rust == name) {
+                return n.ruby.clone();
+            }
+        }
+        let mut cand = base.clone();
+        let mut n = 2;
+        loop {
+            // `me` is the cell a method's own `self` lives in, and nothing else.
+            let clash = cand == "me" || cand == self.self_name || if self.unique { self.taken.contains(&cand) } else { self.live(&cand, name) };
+            if !clash {
+                break;
+            }
+            cand = format!("{}_{}", base, n);
+            n += 1;
+        }
+        self.taken.insert(cand.clone());
+        self.stateless.remove(&cand);
+        let last = self.scopes.len() - 1;
+        self.scopes[last].names.push(Name { rust: name.to_string(), ruby: cand.clone(), is_mut, at, pinned: false });
+        cand
+    }
+
+    // Declares a pattern's variable, noting whether this scope now owns something droppable.
+    pub(super) fn declare_pat(&mut self, p: &Pat, name: &str, is_mut: bool) -> String {
+        let ruby = self.declare(name, is_mut, p.id);
+        let t = self.cx.full(&self.cx.types[p.id]);
+        if self.needs_drop(&t) {
+            self.on_exit(&ruby, &t);
+        }
+        ruby
+    }
+
+    // For the end of a scope with this body. Where `next`, `break` or `return` leave several `ensure`s at once, Ruby
+    // runs them all a second time if one of them raises.
+    pub(super) fn drops_after(&self, body: &str, names: &Vec<String>) -> Vec<String> {
+        let jumps = || body.lines().any(|l| l.trim_start() == "ensure") && body.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| ["next", "break", "return"].contains(&w));
+        // And all variables called `_x` are one.
+        let shared = || self.risky.contains("drop") && names.iter().any(|n| n.starts_with('_'));
+        if !self.destructors || !shared() && !jumps() {
+            return self.drop_names(names);
+        }
+        let mut out = Vec::new();
+        for run in names.chunk_by(|a, b| !self.shapes.contains_key(a) && !self.shapes.contains_key(b)) {
+            out.push(if run.len() == 1 { self.drop_now(&run[0]) } else { format!("Rust.drop_each({})", emptied(run)) });
+        }
+        out
+    }
+
+    pub(super) fn on_exit(&mut self, ruby: &str, t: &Ty) {
+        match self.drop_parts(t) {
+            Some(parts) => self.shapes.insert(ruby.to_string(), parts),
+            None => self.shapes.remove(ruby),
+        };
+        let last = self.scopes.len() - 1;
+        if self.scopes[last].drops.iter().any(|d| d == ruby) {
+            return;
+        }
+        self.scopes[last].drops.push(ruby.to_string());
+    }
+
+    // `at` will hold a pointer to the variable `ruby`, for as long as that is in scope.
+    pub fn pin(&mut self, ruby: &str, at: &str) {
+        for s in self.scopes.iter_mut().rev() {
+            if let Some(n) = s.names.iter_mut().rev().find(|n| n.ruby == ruby) {
+                n.pinned = true;
+                if !s.places.iter().any(|p| p == at) {
+                    s.places.push(at.to_string());
+                }
+                return;
+            }
+        }
+    }
+
+    // Something looks at the variable `ruby` through a closure, and still should when the program has
+    // another of the same name.
+    pub(super) fn keep_name(&mut self, ruby: &str) {
+        for s in self.scopes.iter_mut().rev() {
+            if let Some(n) = s.names.iter_mut().rev().find(|n| n.ruby == ruby) {
+                n.pinned = true;
+                return;
+            }
+        }
+    }
+
+    // Which pattern made this variable, and is it a `mut` one?
+    pub fn declared(&self, name: &str) -> Option<(usize, bool)> {
+        self.named(name).map(|n| (n.at, n.is_mut))
+    }
+
+    pub fn name_of(&self, name: &str) -> Option<String> {
+        self.named(name).map(|n| n.ruby.clone())
+    }
+
+    pub(super) fn named(&self, name: &str) -> Option<&Name> {
+        for s in self.scopes.iter().rev() {
+            if s.names.is_empty() {
+                continue; // most of them
+            }
+            for n in s.names.iter().rev() {
+                if n.rust == name {
+                    return Some(n);
+                }
+            }
+        }
+        if !name.contains('#') {
+            return None;
+        }
+        for (name, limit) in self.cx.meanings(name) {
+            for s in self.scopes.iter().rev() {
+                if let Some(n) = s.names.iter().rev().find(|n| n.rust == name && n.at < limit) {
+                    return Some(n);
+                }
+            }
+        }
+        None
+    }
+
+    pub fn temp(&mut self) -> String {
+        self.temp_count += 1;
+        format!("tmp_{}", self.temp_count)
+    }
+
+    // Leaves the innermost scope, dropping what it owns even on early exits and panics.
+    pub(super) fn close_scope(&mut self, body: String, in_method: bool) -> String {
+        let mut scope = self.scopes.pop().unwrap();
+        let mut body = body;
+        if !scope.places.is_empty() {
+            scope.places.dedup();
+            body = format!("{} = nil\n{}", scope.places.join(" = "), body);
+        }
+        if scope.drops.is_empty() {
+            return body;
+        }
+        let drops = self.drops_after(&body, &scope.drops.iter().rev().cloned().collect());
+        if in_method {
+            return format!("ensure!{}\nensure\n{}", indent(&body), indent(&drops.join("\n")));
+        }
+        format!("begin\n{}\nensure\n{}\nend", indent(&body), indent(&drops.join("\n")))
+    }
+
+    pub(super) fn listen(&mut self, e: &Expr) {
+        self.quiet = self.is_quiet(e);
+    }
+
+    // True if no two RefCell borrows can overlap while this expression runs.
+    pub(super) fn is_quiet(&self, e: &Expr) -> bool {
+        // Only what borrows here will ever ask.
+        let mut borrows = false;
+        walk(e, &mut |x| {
+            if let ExprKind::Method(_, m, _, _) = &x.kind {
+                borrows = borrows || m == "borrow" || m == "borrow_mut";
+            }
+        });
+        if !borrows {
+            return true;
+        }
+        let mut shared = 0;
+        let mut unique = 0;
+        let mut loud = false;
+        walk(e, &mut |x| match &x.kind {
+            // `Ref::clone(&x.borrow())` is about the guard itself.
+            ExprKind::Path(p) if p.segs.len() > 1 && ["Ref", "RefMut"].contains(&p.segs[p.segs.len() - 2].as_str()) => loud = true,
+            ExprKind::Method(_, m, _, _) => {
+                let user = match self.cx.res.get(&x.id) {
+                    Some(r) => self.cx.sigs[r.callee.sig].user,
+                    None => true,
+                };
+                if user {
+                    loud = loud || self.loud.contains(m);
+                } else if m == "borrow_mut" || m == "try_borrow_mut" {
+                    unique += 1;
+                } else if m == "borrow" || m == "try_borrow" {
+                    shared += 1;
+                }
+            }
+            ExprKind::Call(f, _) => match self.cx.calls.get(&f.id) {
+                Some(c) => {
+                    let s = &self.cx.sigs[c.sig];
+                    loud = loud || (s.user && self.loud.contains(&s.name));
+                }
+                None => {
+                    let ctor = match &f.kind {
+                        ExprKind::Path(p) => p.canon[p.canon.len() - 1].chars().next().unwrap().is_uppercase() || p.canon.len() > 1,
+                        _ => false,
+                    };
+                    loud = loud || !ctor;
+                }
+            },
+            ExprKind::Await(_) => loud = true,
+            _ => {}
+        });
+        !loud && (unique == 0 || unique + shared == 1)
+    }
+
+    pub(super) fn drop_temps(&mut self, mark: usize) -> Vec<String> {
+        let mut out = Vec::new();
+        while self.temps.len() > mark {
+            let t = self.temps.pop().unwrap();
+            out.push(self.drop_now(&t));
+        }
+        out
+    }
+
+    // A block in the middle of an expression. Before 2024 the temporaries of its last line were those of
+    // the whole statement around it.
+    pub(super) fn open_block(&mut self, b: &Block) -> String {
+        self.open_tail = true;
+        self.block_body(b)
+    }
+
+    pub(super) fn block_body(&mut self, b: &Block) -> String {
+        let open = std::mem::take(&mut self.open_tail);
+        let known = self.mark();
+        self.scopes.push(Scope::default());
+        let outer_quiet = self.quiet;
+        let mut lines: Vec<String> = std::mem::take(&mut self.prologue);
+        lines.extend(std::mem::take(&mut self.takes));
+        for s in &b.stmts {
+            let mark = self.temps.len();
+            match s {
+                Stmt::Let(pat, ty, init, els) => {
+                    if let (Some(x), true) = (init, self.binds_mut(pat)) {
+                        self.mark_written(x);
+                    }
+                    if let (None, Some(e)) = (ty, init) {
+                        self.note_items(e);
+                    }
+                    let told = self.told_of(pat, init);
+                    lines.push(self.let_stmt(pat, init, els));
+                    self.learn_let(pat, told)
+                }
+                Stmt::Expr(e) => {
+                    lines.push(self.stmt(e));
+                    self.learn_from(e, b);
+                }
+            }
+            lines.extend(std::mem::take(&mut self.prologue));
+            lines.extend(std::mem::take(&mut self.takes));
+            let done = self.drop_temps(mark);
+            let leaves = match s {
+                Stmt::Expr(e) => self.cx.expr_diverges(e),
+                _ => false,
+            };
+            if !leaves {
+                lines.extend(done);
+            }
+        }
+        // Written out, `println!` is a block with a statement in it: its temporaries end there.
+        let prints = |e: &Expr| matches!(&e.kind, ExprKind::Macro(name, _) if ["println", "print", "eprintln", "eprint"].contains(&name.as_str()));
+        if let Some(e) = b.tail.as_ref().filter(|e| prints(e)) {
+            let mark = self.temps.len();
+            lines.push(self.stmt(e));
+            lines.extend(std::mem::take(&mut self.prologue));
+            lines.extend(std::mem::take(&mut self.takes));
+            lines.extend(self.drop_temps(mark));
+        } else if let Some(e) = &b.tail {
+            let mark = self.temps.len();
+            let depth = self.scopes.len() - 1;
+            let owned = self.scopes[depth].drops.len();
+            self.listen(e);
+            self.standing = e.id;
+            let old = self.cx.edition(e.id) < 2024;
+            lines.push(match &e.kind {
+                ExprKind::Block(b) if old => self.open_block(b),
+                ExprKind::Block(b) => self.block_body(b),
+                _ => self.val(e),
+            });
+            // Temporaries in a tail expression used to outlive the block's own variables. (Not operands that wait for
+            // the others: these are gone first if one of those panics.)
+            let (waiting, late): (Vec<String>, Vec<String>) = if old {
+                self.scopes[depth].drops.split_off(owned).into_iter().partition(|d| self.operands.contains(d))
+            } else {
+                Default::default()
+            };
+            if open && old {
+                self.scopes[depth - 1].drops.extend(late);
+                self.scopes[depth].drops.extend(waiting);
+            } else if old {
+                self.temps.truncate(mark);
+                for (i, t) in late.into_iter().enumerate() {
+                    self.scopes[depth].drops.insert(i, t);
+                }
+                self.scopes[depth].drops.extend(waiting);
+            } else {
+                self.temps.truncate(mark);
+            }
+        }
+        self.quiet = outer_quiet;
+        self.back_to(known);
+        lines.retain(|l| !l.is_empty());
+        self.close_scope(lines.join("\n"), false)
+    }
+
+    // An expression standing where a block could: an arm, a closure body, an else branch.
+    pub(super) fn body_of(&mut self, e: &Expr) -> String {
+        if let ExprKind::Block(b) = &e.kind {
+            return self.block_body(b);
+        }
+        let tail = match &e.kind {
+            ExprKind::Tuple(items) if items.is_empty() => None,
+            _ => Some(Box::new(e.clone())),
+        };
+        let stmts = Vec::new();
+        self.block_body(&Block { stmts, tail })
+    }
+
+    pub(super) fn let_stmt(&mut self, pat: &Pat, init: &Option<Expr>, els: &Option<Block>) -> String {
+        let text = self.let_text(pat, init, els);
+        if let (PatKind::Bind(name, _, _, None), Some(e)) = (&pat.kind, init) {
+            if let (true, Some(n)) = (is_con(&self.ty(e), "Iter"), self.name_of(name)) {
+                self.iters.insert(n, e.clone());
+            }
+        }
+        text
+    }
+
+    // The temporaries in `let x = &make();` or `let x = Holder { it: &make() };` that live as long as x would.
+    pub(super) fn extend_temps(&mut self, e: &Expr) {
+        match &e.kind {
+            ExprKind::Ref(_, x) => {
+                self.extend_place(x);
+                self.extend_temps(x);
+            }
+            ExprKind::Cast(x, _) => self.extend_temps(x),
+            ExprKind::Tuple(items) | ExprKind::Array(items, _) => items.iter().for_each(|x| self.extend_temps(x)),
+            ExprKind::Struct(_, fields, _) => fields.iter().for_each(|f| self.extend_temps(&f.value)),
+            ExprKind::Call(f, args) if matches!(&f.kind, ExprKind::Path(p) if self.cx.calls.get(&f.id).is_none() && self.cx.ctor(&p.canon).is_some()) => args.iter().for_each(|x| self.extend_temps(x)),
+            ExprKind::Block(Block { tail: Some(x), .. }) => self.extend_temps(x),
+            ExprKind::If(_, a, Some(b)) => {
+                if let Some(x) = &a.tail {
+                    self.extend_temps(x);
+                }
+                self.extend_temps(b);
+            }
+            _ => {}
+        }
+    }
+
+    // `&make().field[0]` keeps all that make() gave.
+    pub(super) fn extend_place(&mut self, e: &Expr) {
+        match &e.kind {
+            ExprKind::Field(x, _) | ExprKind::Index(x, _) => self.extend_place(x),
+            ExprKind::Unary(op, x) if op == "*" => self.extend_place(x),
+            _ => {
+                self.extended.insert(e.id, self.scopes.len() - 1);
+            }
+        }
+    }
+
+    // Gets to a place, but does not look at what is there.
+    pub(super) fn go_to(&mut self, e: &Expr) -> String {
+        let e = self.inner_place(e);
+        match &e.kind {
+            ExprKind::Path(_) => String::new(),
+            // What a field was taken of goes at the end of the statement if nobody else has it.
+            ExprKind::Field(x, _) if !self.runs_deref(e) && (self.is_place(x) || !self.any_drop) => self.go_to(x),
+            ExprKind::Unary(op, x) if op == "*" && (matches!(self.own_ty(x), Ty::Ref(_) | Ty::RefMut(_)) || is_con(&self.own_ty(x), "*ptr")) => if self.is_place(x) { self.go_to(x) } else { self.expr(x) },
+            _ => self.expr(e),
+        }
+    }
+
+    pub(super) fn let_text(&mut self, pat: &Pat, init: &Option<Expr>, els: &Option<Block>) -> String {
+        let e = match init {
+            Some(e) => e,
+            None => {
+                // `let (a, b);`: they get their values later, one by one.
+                let mut names = Vec::new();
+                walk_binds(pat, &mut |p, name| names.push(self.declare_pat(p, name, true)));
+                return if names.is_empty() { String::new() } else { format!("{} = nil", names.join(" = ")) };
+            }
+        };
+        self.listen(e);
+        if self.any_drop {
+            if binds_by_ref(pat) {
+                self.extend_place(e);
+            }
+            self.extend_temps(e);
+        }
+        if let PatKind::Wild = &pat.kind {
+            // `let _ = x` does not move; `let _ = f()` drops at once.
+            if self.is_place(e) {
+                return self.go_to(e);
+            }
+            let t = self.own_ty(e);
+            let v = self.kept_val(e);
+            return if self.needs_drop(&t) { self.drop_value(&v, &t) } else { v };
+        }
+        if let Some(b) = els {
+            let depth = self.scopes.len() - 1;
+            let owned = self.scopes[depth].drops.len();
+            let v = self.subject(e, pat);
+            // Everything made for this is gone before the `else`.
+            let made: Vec<String> = self.scopes[depth].drops[owned..].iter().rev().cloned().collect();
+            let mut held = Vec::new();
+            held.append(&mut self.takes);
+            let mut other = self.drop_names(&made);
+            other.push(self.block_body(b));
+            return format!("unless {}\n{}\nend", self.test_item(e, &v, pat), indent(&other.join("\n")));
+        }
+        self.eats = false;
+        self.holds = false;
+        if let PatKind::Bind(name, m, RefKind::Move, None) = &pat.kind {
+            let v = self.kept_val(e);
+            let ruby = self.declare_pat(pat, name, *m);
+            if self.eats && matches!(&e.kind, ExprKind::Closure(_, _, _)) { self.single_use.insert(ruby.clone()) } else { self.single_use.remove(&ruby) };
+            if !self.holds && !*m && matches!(&e.kind, ExprKind::Closure(_, _, _)) { self.stateless.insert(ruby.clone()); }
+            return format!("{} = {}", ruby, v);
+        }
+        if let PatKind::Bind(name, _, by, None) = &pat.kind {
+            let waiting = |g: &Gen| g.scopes.iter().map(|s| s.drops.len()).sum::<usize>();
+            let before = waiting(self);
+            let v = if *by == RefKind::Mut { self.mutref(e) } else if self.is_place(e) { self.expr(e) } else { self.val(e) };
+            let kept = waiting(self) > before; // `let ref mut x = make();` has a variable for what was made
+            let ruby = self.declare(name, false, pat.id);
+            let t = self.own_ty(e);
+            if !kept && !self.is_place(e) && self.needs_drop(&t) {
+                self.on_exit(&ruby, &t); // `let ref x = make();`
+            }
+            return format!("{} = {}", ruby, v);
+        }
+        if let PatKind::Tuple(items) = &pat.kind {
+            if items.is_empty() {
+                return self.val(e);
+            }
+            let kept = items.iter().any(|i| {
+                let t = self.cx.full(&self.cx.types[i.id]);
+                self.any_drop && binds_by_ref(i) || matches!(i.kind, PatKind::Wild) && self.needs_drop(&t)
+            });
+            if self.all_simple(items) && (kept || self.any_drop && binds_by_ref(pat)) && self.is_place(e) {
+                // Only the parts with a name move; the rest stays where it is, and so does what is a `ref`.
+                let from = self.expr(e);
+                let mut moves = Vec::new();
+                for (at, i) in items.iter().enumerate() {
+                    if !matches!(i.kind, PatKind::Wild) {
+                        let t = self.cx.full(&self.cx.types[i.id]);
+                        let part = if self.needs_drop(&t) && !binds_by_ref(i) { format!("{}.move_out({})", atom(&from), at) } else { format!("{}[{}]", atom(&from), at) };
+                        moves.push(format!("{} = {}", self.pat(i), part));
+                    }
+                }
+                return moves.join("\n");
+            }
+            // With a `ref` in there, the whole tuple stays.
+            let whole = self.any_drop && binds_by_ref(pat) && !self.is_place(e) && { let t = self.own_ty(e); self.needs_drop(&t) };
+            if self.all_simple(items) && !whole {
+                let v = self.kept_val(e);
+                let mut names = Vec::new();
+                let mut rest = String::new();
+                for i in items {
+                    let t = self.cx.full(&self.cx.types[i.id]);
+                    if matches!(i.kind, PatKind::Wild) && !self.is_place(e) && self.needs_drop(&t) {
+                        // Nobody wants this part of a value that is gone after this line.
+                        names.push(self.temp());
+                        rest.push_str(&format!("\n{}", self.drop_value(&names[names.len() - 1], &t)));
+                        continue;
+                    }
+                    names.push(self.pat(i));
+                }
+                if let ExprKind::Tuple(parts) = &e.kind {
+                    if parts.len() > 1 {
+                        return format!("{} = {}{}", names.join(", "), &v[6..v.len() - 1], rest);
+                    }
+                }
+                if names.len() == 1 {
+                    return format!("{} = {}[0]{}", names[0], atom(&v), rest);
+                }
+                return format!("{} = {}{}", names.join(", "), v, rest);
+            }
+        }
+        let v = if matches!(pat.kind, PatKind::Bind(_, _, RefKind::Move, Some(_))) && !self.is_place(e) {
+            self.keep_whole = true; // `let whole @ (_, n) = make();`
+            self.val(e)
+        } else {
+            self.subject(e, pat)
+        };
+        if spread(pat).len() > 1 {
+            return self.test_pat(&v, pat);
+        }
+        let mut from = None;
+        if let (PatKind::Bind(_, _, RefKind::Move, Some(_)), true, false) = (&pat.kind, self.is_place(e), self.keep_whole) {
+            // `let whole @ (_, n) = x;`
+            from = Some(if let ExprKind::Path(_) = &e.kind { format!("{} = nil", self.expr(e)) } else { self.move_out(e) });
+        }
+        let p = self.pat(pat);
+        self.takes.extend(from);
+        format!("{} => {}", atom(&v), p)
+    }
+
+    pub(super) fn all_simple(&self, items: &Vec<Pat>) -> bool {
+        items.iter().all(|p| match &p.kind {
+            PatKind::Bind(_, _, _, None) => !self.needs_ref(p),
+            PatKind::Wild => true,
+            _ => false,
+        })
+    }
+
+    pub(super) fn stmt(&mut self, e: &Expr) -> String {
+        match &e.kind {
+            // `{ x };` moves x, and there it ends.
+            ExprKind::Block(b) if self.is_hollow(e) || !self.needs_drop(&self.own_ty(e)) => return self.block_body(b),
+            ExprKind::Method(recv, name, _, args) if name == "insert" && args.len() == 2 => {
+                let res = self.cx.res[&e.id].clone();
+                let owner = con_name(&res.recv);
+                let t = self.cx.full(&res.recv);
+                if (owner == "HashMap" && !self.asks_capacity || owner == "BTreeMap") && !self.needs_drop(&t) {
+                    self.listen(e);
+                    let r = self.receiver(recv, &res, SelfKind::Mut);
+                    let k = self.val(&args[0]);
+                    return format!("{}[{}] = {}", atom(&r), k, self.val(&args[1]));
+                }
+            }
+            _ => {}
+        }
+        self.listen(e);
+        let t = self.own_ty(e);
+        let place = self.is_place(e) && !self.needs_drop(&t); // `x;` moves x, too
+        self.standing = e.id;
+        let s = if place { self.expr(e) } else { self.val_or_junk(e) };
+        let flows = match &e.kind {
+            ExprKind::If(_, _, None) | ExprKind::While(_, _, _) | ExprKind::For(_, _, _, _) => true,
+            _ => self.cx.expr_diverges(e),
+        };
+        if !place && !flows && self.needs_drop(&t) {
+            return self.drop_value(&s, &t);
+        }
+        s
+    }
+}

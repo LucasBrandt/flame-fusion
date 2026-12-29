@@ -1,0 +1,1389 @@
+// Paths, constructors, and calls of functions.
+use super::*;
+
+impl Cx {
+    // The same for a path that stands for a value. `struct Tok { .. }` leaves that name to a function.
+    pub fn value_ctor(&mut self, canon: &Vec<String>) -> Option<Ctor> {
+        let c = self.ctor(canon)?;
+        if c.variant.is_empty() && c.shape == Shape::Named { None } else { Some(c) }
+    }
+
+    // What is in front of `{ x: 1 }`, which may also be a type that belongs to another: `Self::Config { .. }`,
+    // which is `known`.
+    pub fn braces_ctor(&mut self, canon: &Vec<String>, known: Option<&Ty>) -> Option<Ctor> {
+        if let Some(c) = self.ctor(canon) {
+            return Some(c);
+        }
+        let t = self.lower(known.filter(|_| canon.len() == 2)?);
+        let t = self.holes(&t);
+        let c = self.ctor(&vec![con_name(&strip(&self.shallow(&t)))])?;
+        self.unify(&c.ty, &strip(&t));
+        Some(c)
+    }
+
+    pub fn ctor(&mut self, canon: &Vec<String>) -> Option<Ctor> {
+        let mut last = canon[canon.len() - 1].clone();
+        let mut owner = if canon.len() > 1 { canon[canon.len() - 2].clone() } else { String::new() };
+        let mut given: Option<Ty> = None;
+        if owner == "Self" || self.aliases.contains_key(&owner) {
+            let t = self.lower(&con(&owner));
+            owner = con_name(&t);
+            given = Some(t);
+        }
+        // A variant may go by the name of an alias.
+        let variant = self.enums.get(&owner).is_some_and(|e| e.variants.iter().any(|v| v.name == last));
+        if !variant && (last == "Self" || self.aliases.contains_key(&last)) {
+            let t = self.lower(&con(&last));
+            last = con_name(&t);
+            given = Some(t);
+        }
+        if owner.is_empty() {
+            owner = match last.as_str() {
+                "Some" | "None" => "Option".to_string(),
+                "Ok" | "Err" => "Result".to_string(),
+                _ => owner,
+            };
+        }
+        let mut found: Option<(String, Vec<Generic>, Vec<FieldDef>, Shape, String)> = None;
+        if let Some(e) = self.enums.get(&owner) {
+            if let Some(v) = e.variants.iter().find(|v| v.name == last) {
+                found = Some((owner.clone(), e.generics.clone(), v.fields.clone(), v.shape, last.clone()));
+            }
+        }
+        // `B::Z`, `Self::Z` and `T::Z` are constants, whatever struct Z there may be.
+        let first = &canon[canon.len().max(2) - 2];
+        let of_type = canon.len() > 1 && (first == "Self" || self.env.contains_key(first)) || self.enums.contains_key(&owner) || self.structs.contains_key(&owner) || self.traits.contains_key(&owner) || self.env.contains_key(&owner) || is_int(&owner) || is_float(&owner);
+        if found.is_none() && !of_type {
+            if let Some(s) = self.structs.get(&last) {
+                found = Some((last.clone(), s.generics.clone(), s.fields.clone(), s.shape, String::new()));
+            }
+        }
+        let (name, generics, fields, shape, variant) = found?;
+        let mut args = Vec::new();
+        for _ in &generics {
+            args.push(self.fresh());
+        }
+        let ty = Ty::Con(name, args.clone());
+        if let Some(g) = &given {
+            let g = self.holes(g);
+            self.unify(&ty, &g);
+        }
+        let mut typed = Vec::new();
+        for f in &fields {
+            typed.push(FieldDef { name: f.name.clone(), ty: self.field_ty(&generics, &args, &f.ty), seen_in: None });
+        }
+        // `struct Guard<T, F: FnMut(&mut T)>`: what a closure given for F is passed.
+        for (g, a) in generics.iter().zip(&args) {
+            for b in &g.bounds {
+                if let Ty::Fn(_, _) = b {
+                    let f = self.field_ty(&generics, &args, b);
+                    let f = self.some_fn(f);
+                    self.unify(a, &f);
+                }
+            }
+        }
+        Some(Ctor { ty, fields: typed, shape, variant })
+    }
+
+    pub fn field_ty(&mut self, generics: &Vec<Generic>, args: &Vec<Ty>, t: &Ty) -> Ty {
+        let mut env = HashMap::new();
+        for (g, a) in generics.iter().zip(args) {
+            env.insert(g.name.clone(), a.clone());
+        }
+        let saved = std::mem::replace(&mut self.env, env);
+        let scope = std::mem::replace(&mut self.scope, generics.clone());
+        let lowered = self.lower(t);
+        self.env = saved;
+        self.scope = scope;
+        self.holes(&lowered)
+    }
+
+    pub(super) fn inst(&mut self, id: usize, self_ty: Option<Ty>, gens: &Vec<Ty>) -> Inst {
+        let mut sig = self.sigs[id].clone();
+        if !sig.user && self_ty.as_ref().map(|t| is_arc(&self.raw(t))).unwrap_or(false) {
+            let mut own = (*sig).clone();
+            own.ret = arced(&own.ret);
+            own.params = own.params.iter().map(|p| arced(p)).collect();
+            sig = Rc::new(own);
+        }
+        if self.low && sig.user && !matches!(&sig.ret, Ty::Param(_) | Ty::Var(_)) {
+            let ret = unnamed_closures(&sig.ret);
+            if ret != sig.ret {
+                sig = Rc::new(Sig { ret, ..(*sig).clone() });
+            }
+        }
+        let mut map = HashMap::new();
+        for g in &sig.generics {
+            let v = self.fresh();
+            map.insert(g.clone(), v);
+        }
+        if !gens.is_empty() {
+            let own: Vec<String> = sig.generics.iter().skip(sig.n_impl).filter(|g| !g.starts_with("impl#")).cloned().collect();
+            for (g, t) in own.iter().zip(gens) {
+                let lowered = self.lower(t);
+                let t = self.holes(&lowered);
+                map.insert(g.clone(), t);
+            }
+        }
+        let st = match &self_ty {
+            Some(s) => {
+                if sig.self_ty == Ty::Param("Self".to_string()) {
+                    s.clone()
+                } else {
+                    let pattern = subst(&sig.self_ty, &map);
+                    let pattern = self.holes(&pattern);
+                    let mut s = self.raw(s);
+                    while is_own(&s) && !is_own(&pattern) && !matches!(pattern, Ty::Var(_)) {
+                        s = self.raw(&peel_one(&s));
+                    }
+                    self.unify(&pattern, &s);
+                    pattern
+                }
+            }
+            None => {
+                let t = subst(&sig.self_ty, &map);
+                if t == Ty::Param("Self".to_string()) { self.fresh() } else { self.holes(&t) }
+            }
+        };
+        map.insert("Self".to_string(), st.clone());
+        // `Fast::default()`, where `type Fast<K, V> = HashMap<K, V, Fx>`: std's impl is for any hasher, and
+        // the type says which.
+        if let ("HashMap" | "HashSet", "default" | "from_iter", false, Some(t)) = (sig.owner.as_str(), sig.name.as_str(), sig.user, &self_ty) {
+            if let (Ty::Con(_, all), Some(s)) = (self.raw(t), map.get("S").cloned()) {
+                if all.len() > (if sig.owner == "HashMap" { 2 } else { 1 }) {
+                    self.unify(&s, &all[all.len() - 1]);
+                }
+            }
+        }
+        if sig.in_trait {
+            let object = self.shallow(&strip(&st));
+            let own: Vec<Ty> = self.traits.get(&sig.trait_name).map(|def| def.generics.iter().filter_map(|g| map.get(&g.name).cloned()).collect()).unwrap_or_default();
+            let plain = own.is_empty();
+            if !plain && matches!(object, Ty::Fn(_, _) | Ty::Con(_, _)) {
+                // `number.map(..)`, for a function: which `Parser<T>` it is, its signature says. For anything else its
+                // impl does, and a `dyn Parser<i64>` says so itself.
+                self.pending.push(Pending::Bound(object, Ty::Con(sig.trait_name.clone(), own)));
+                self.solve_pending();
+            }
+            if plain && self.is_user_trait(&sig.trait_name) {
+                // A default method: which impl it comes along with can say more about both.
+                self.pending.push(Pending::Bound(st.clone(), Ty::Con(sig.trait_name.clone(), Vec::new())));
+            }
+        }
+        if let ("Cow", "from", Ty::Con(_, of), false) = (sig.owner.as_str(), sig.name.as_str(), &st, sig.user) {
+            self.pending.push(Pending::CowFrom(map["U"].clone(), of[0].clone()));
+        }
+        for (target, b) in &bounds_in(&sig.bounds) {
+            let of = match target {
+                Ty::Param(n) => map[n].clone(),
+                // `where T::Item: Into<X>`
+                other => {
+                    let t = subst(other, &map);
+                    self.holes(&t)
+                }
+            };
+            match b {
+                Ty::Fn(_, _) => {
+                    let f = subst(b, &map);
+                    let f = self.holes(&f);
+                    // What std does with a function is written in Ruby, and that only wants to call it.
+                    let f = if sig.user { self.some_fn(f) } else { f };
+                    self.unify(&of, &f);
+                }
+                Ty::Con(n, args) if n == "Iterator" || n == "IntoIterator" => {
+                    if !args.is_empty() {
+                        let item = subst(&args[0], &map);
+                        let item = self.holes(&item);
+                        self.pending.push(Pending::Item(of, item));
+                    }
+                }
+                Ty::Con(n, _) if n == "SliceIndex" => {
+                    self.pending.push(Pending::Assoc(of, "=Idx".to_string(), None, con("usize")));
+                }
+                Ty::Con(n, args) if n == "RangeBounds" && args.len() == 1 => {
+                    let item = subst(&args[0], &map);
+                    let item = self.holes(&item);
+                    self.pending.push(Pending::Assoc(of, "=Idx".to_string(), None, item));
+                }
+                Ty::Con(tr, args) => {
+                    if self.traits.contains_key(tr) || tr == "Into" || tr == "FromIterator" || tr == "Extend" || tr == "Borrow" || (tr == "AsRef" || tr == "AsMut") && args.iter().any(is_slice) || tr == "PartialEq" && !args.is_empty() || tr == "From" && self.is_user(&con_name(&self.shallow(&of))) || OPEN_TO_ALL.contains(&tr.as_str()) && self.impls.contains_key(tr) {
+                        let wanted: Vec<Ty> = args.iter().filter(|a| !is_binding(a)).map(|a| subst(a, &map)).collect();
+                        let mut open = Vec::new();
+                        for a in &wanted {
+                            open.push(self.holes(a));
+                        }
+                        self.pending.push(Pending::Bound(of.clone(), Ty::Con(tr.clone(), open)));
+                    }
+                    for a in args {
+                        if is_binding(a) {
+                            if let Ty::Con(n, inner) = a {
+                                let t = subst(&inner[0], &map);
+                                let t = self.holes(&t);
+                                let of_trait = subst(&Ty::Con(tr.clone(), args.iter().filter(|a| !is_binding(a)).cloned().collect()), &map);
+                                self.pending.push(Pending::Assoc(of.clone(), n[1..].to_string(), Some(Box::new(of_trait)), t));
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        let mut params = Vec::new();
+        for p in &sig.params {
+            let t = subst(p, &map);
+            params.push(self.holes(&t));
+        }
+        let args: Vec<Ty> = sig.generics.iter().map(|g| map[g].clone()).collect();
+        let callee = Callee { sig: id, args, self_ty: st };
+        for g in sig.generics.iter().filter(|g| g.starts_with("impl#ret")) {
+            // What the function returns is its own business. The caller has the bounds.
+            let v = map[g].clone();
+            let tag = format!("impl~{}{}", self.bind.len(), &g[8..]);
+            let bounds: Vec<Ty> = bounds_in(&sig.bounds).iter().filter(|(of, _)| *of == Ty::Param(g.clone())).map(|(_, b)| subst(b, &map)).collect();
+            for b in bounds {
+                let b = self.holes(&b);
+                self.given.entry(tag.clone()).or_insert_with(Vec::new).push(b);
+            }
+            self.env.insert(tag.clone(), v.clone());
+            if let Ty::Var(n) = &v {
+                self.opaque.insert(*n, tag.clone());
+            }
+            map.insert(g.clone(), Ty::Tag(tag, Box::new(v.clone())));
+            self.pending.push(Pending::Reveal(callee.clone(), g.clone(), v));
+        }
+        let r = subst(&sig.ret, &map);
+        let ret = self.holes(&r);
+        Inst { params, ret, callee }
+    }
+
+    // What main or a test returns, also if all it says is `impl Termination`.
+    pub fn returned(&mut self, id: usize) -> Ty {
+        let sig = Rc::clone(&self.sigs[id]);
+        match sig.generics.first() {
+            Some(g) => {
+                let c = Callee { sig: id, args: vec![con("_")], self_ty: unit() };
+                self.reveal(&c, g).unwrap_or(sig.ret.clone())
+            }
+            None => sig.ret.clone(),
+        }
+    }
+
+    // The type behind the `impl Trait` that `c` returns, once it is clear what `c` is: whatever comes
+    // out of checking its body.
+    pub(super) fn reveal(&mut self, c: &Callee, name: &str) -> Option<Ty> {
+        let sig = Rc::clone(&self.sigs[c.sig]);
+        let mut c = Callee { sig: c.sig, args: c.args.iter().map(|a| self.resolved(a)).collect(), self_ty: self.resolved(&c.self_ty) };
+        let is_open = |g: &String| g.starts_with("impl#ret");
+        if has_var(&c.self_ty) || sig.generics.iter().zip(&c.args).any(|(g, a)| !is_open(g) && has_var(a)) {
+            return None;
+        }
+        for (g, a) in sig.generics.iter().zip(c.args.iter_mut()) {
+            if is_open(g) {
+                *a = con("_");
+            }
+        }
+        let c = self.close(&c);
+        let sig = Rc::clone(&self.sigs[c.sig]);
+        let which = sig.generics.iter().filter(|g| is_open(g)).position(|g| g == name)?;
+        let key = format!("{} {} {:?}", c.sig, show(&c.self_ty), c.args.iter().map(|a| show(a)).collect::<Vec<_>>());
+        if let Some(found) = self.revealed.get(&key) {
+            return found.get(which).cloned();
+        }
+        if sig.in_trait && !self.defs[c.sig].body.is_some() || self.revealing.contains(&c.sig) {
+            return None;
+        }
+        self.revealing.push(c.sig);
+        let mut aside = Cx::default();
+        self.trade(&mut aside);
+        self.infer_fn(&c);
+        if let Some(b) = &Rc::clone(&self.defs[c.sig]).body {
+            self.note_closures(b);
+        }
+        let found: Vec<Ty> = sig.generics.iter().filter(|g| is_open(g)).map(|g| untag(&self.full_own(&self.env[g]))).collect();
+        self.trade(&mut aside);
+        self.revealing.pop();
+        let one = found.get(which).cloned();
+        self.revealed.insert(key, found);
+        one
+    }
+
+    // Puts away everything that is known about the function being checked, or gets it back.
+    pub(super) fn trade(&mut self, other: &mut Cx) {
+        if self.revealing.len() > 1 && self.revealing[..self.revealing.len() - 1].contains(&self.revealing[self.revealing.len() - 1]) || other.types.is_empty() {
+            other.types = self.types.clone();
+        } else {
+            std::mem::swap(&mut self.types, &mut other.types);
+        }
+        std::mem::swap(&mut self.here, &mut other.here);
+        std::mem::swap(&mut self.locals, &mut other.locals);
+        std::mem::swap(&mut self.bind, &mut other.bind);
+        std::mem::swap(&mut self.kinds, &mut other.kinds);
+        std::mem::swap(&mut self.pending, &mut other.pending);
+        std::mem::swap(&mut self.tries, &mut other.tries);
+        std::mem::swap(&mut self.casts, &mut other.casts);
+        std::mem::swap(&mut self.froms, &mut other.froms);
+        std::mem::swap(&mut self.turned, &mut other.turned);
+        std::mem::swap(&mut self.want, &mut other.want);
+        std::mem::swap(&mut self.expect, &mut other.expect);
+        std::mem::swap(&mut self.res, &mut other.res);
+        std::mem::swap(&mut self.calls, &mut other.calls);
+        std::mem::swap(&mut self.chains, &mut other.chains);
+        std::mem::swap(&mut self.once, &mut other.once);
+        std::mem::swap(&mut self.indexed, &mut other.indexed);
+        std::mem::swap(&mut self.derefs, &mut other.derefs);
+        std::mem::swap(&mut self.const_res, &mut other.const_res);
+        std::mem::swap(&mut self.mut_inner, &mut other.mut_inner);
+        std::mem::swap(&mut self.ref_binds, &mut other.ref_binds);
+        std::mem::swap(&mut self.env, &mut other.env);
+        std::mem::swap(&mut self.gats, &mut other.gats);
+        std::mem::swap(&mut self.opaque, &mut other.opaque);
+        std::mem::swap(&mut self.adopted, &mut other.adopted);
+        self.forget_open();
+        std::mem::swap(&mut self.given, &mut other.given);
+        std::mem::swap(&mut self.fmt_bounds, &mut other.fmt_bounds);
+        std::mem::swap(&mut self.rets, &mut other.rets);
+        std::mem::swap(&mut self.loops, &mut other.loops);
+        std::mem::swap(&mut self.passed, &mut other.passed);
+        std::mem::swap(&mut self.in_lib, &mut other.in_lib);
+        std::mem::swap(&mut self.scope_of, &mut other.scope_of);
+        std::mem::swap(&mut self.trait_of, &mut other.trait_of);
+        std::mem::swap(&mut self.strict, &mut other.strict);
+    }
+
+    pub(super) fn path(&mut self, e: &Expr, p: &Path) -> Ty {
+        let want = self.want.take();
+        let last = p.canon[p.canon.len() - 1].clone();
+        if p.segs.len() == 1 {
+            if let Some((t, at)) = self.local_at(&p.segs[0]) {
+                self.meant.insert(e.id, at);
+                return t;
+            }
+            if let Some(Ty::Con(n, _)) = self.env.get(&last) {
+                if n.starts_with('#') {
+                    return self.const_tys.get(&last).cloned().unwrap_or(con("usize"));
+                }
+            }
+        }
+        if p.owner.is_none() {
+            if let Some(c) = self.value_ctor(&p.canon) {
+                if p.canon.len() > 1 && !p.owner_gens.is_empty() {
+                    let low = self.lower(&Ty::Con(p.canon[p.canon.len() - 2].clone(), p.owner_gens.clone()));
+                    let t = self.holes(&low);
+                    self.unify(&c.ty, &t);
+                }
+                self.apply_gens(&c.ty, &p.gens);
+                if let (Shape::Unit, Some(w)) = (c.shape, &want) {
+                    self.unify(w, &c.ty);
+                }
+                return match c.shape {
+                    Shape::Tuple => Ty::Fn(c.fields.iter().map(|f| f.ty.clone()).collect(), Box::new(c.ty)),
+                    _ => c.ty,
+                };
+            }
+        }
+        if p.canon.len() > 1 {
+            let owner = self.owner_ty(p);
+            if p.canon.len() > 2 && p.canon[0] == "f32" && p.canon[1] == "consts" {
+                return con("f32");
+            }
+            // `<u8 as Limits>::MIN`, or `T::MIN` with a `T: Limits`, is not `u8::MIN`.
+            let written = &p.canon[p.canon.len() - 2];
+            if let Some(t) = self.assoc_const(&owner, written, &last) {
+                let by_trait = p.owner.is_some() && self.has_const(written, &last)
+                    || self.known_as(&owner).is_some_and(|tag| self.promises(&tag).iter().any(|b| self.has_const(&con_name(b), &last)));
+                if !by_trait {
+                    return t;
+                }
+            }
+            if let Some(t) = self.assoc_value(e, p, &owner, &last) {
+                return t;
+            }
+        }
+        // A constant of the program's own goes by one name: `Duration::LIMIT` is no `const LIMIT`.
+        let another = p.canon.len() > 1 && self.names.values.contains(&last) && !is_lib(&last);
+        if let Some(t) = self.consts.get(&last).filter(|_| !another) {
+            return t.clone();
+        }
+        let expected = match &want {
+            Some(w) => self.shallow(w),
+            None => unit(),
+        };
+        let first = match &expected {
+            Ty::Fn(ps, _) => ps.clone(),
+            _ => Vec::new(),
+        };
+        let i = self.resolve_fn(p, e.line, &first);
+        self.calls.insert(e.id, i.callee.clone());
+        let as_call = !self.sigs[i.callee.sig].user && (AS_METHODS.contains(&last.as_str()) || last == "try_from" || last == "from_iter" && !first.is_empty() || self.lends_places(i.callee.sig));
+        let mut ps = i.params;
+        let kind = self.sigs[i.callee.sig].self_kind;
+        match kind {
+            SelfKind::Static => {}
+            SelfKind::Value => ps.insert(0, i.callee.self_ty.clone()),
+            SelfKind::Shared => ps.insert(0, ref_to(i.callee.self_ty.clone())),
+            SelfKind::Mut => ps.insert(0, mut_to(i.callee.self_ty.clone())),
+        }
+        if let (true, Ty::Fn(given, _)) = (as_call, &expected) {
+            if kind != SelfKind::Static && is_con(&ps[0], &p.canon[p.canon.len() - 2]) && !given.is_empty() {
+                ps[0] = given[0].clone(); // `TryInto::try_into`: of whatever type it is given
+            }
+            if last == "from_iter" {
+                ps[0] = given[0].clone(); // of anything that has the items
+            }
+            for (a, b) in given.iter().zip(&ps) {
+                self.unify(a, b);
+            }
+        }
+        if as_call && (kind == SelfKind::Static || self.known(&strip(&self.shallow(&ps[0])))) {
+            // `.map(str::parse)` is `.map(|s| str::parse(s))`.
+            let x = self.spelled_out(e, ps.len(), kind != SelfKind::Static);
+            let ExprKind::Closure(params, body, _) = &x.kind else { return unit() };
+            let ret = self.fresh();
+            let t = self.closure(params, body, &Ty::Fn(ps, Box::new(ret)));
+            self.types[x.id] = t.clone();
+            return if self.low { con1("fnitem", t) } else { t };
+        }
+        if ps.len() == 1 && self.sigs[i.callee.sig].name == "into" && !self.sigs[i.callee.sig].user {
+            if let Some(to) = p.owner_gens.first() {
+                let to = self.lower(to); // `Into::<String>::into`
+                let to = self.holes(&to);
+                self.unify(&i.ret, &to);
+            }
+            self.pending.push(Pending::Into(ps[0].clone(), i.ret.clone()));
+        }
+        if ps.len() == 1 && kind == SelfKind::Static && !self.sigs[i.callee.sig].user {
+            if self.sigs[i.callee.sig].name == "from" {
+                self.pending.push(Pending::Into(ps[0].clone(), i.ret.clone())); // `.map(VecDeque::from)`
+            }
+        }
+        let f = Ty::Fn(ps, Box::new(i.ret));
+        if !self.low {
+            return f;
+        }
+        // Which function it is belongs to the type.
+        let mut of = vec![i.callee.self_ty];
+        of.extend(i.callee.args);
+        Ty::Con("fnitem".to_string(), vec![f, Ty::Con(format!("@{}", i.callee.sig), of)])
+    }
+
+    // The function `e` as a closure that calls it.
+    pub(super) fn spelled_out(&mut self, e: &Expr, count: usize, method: bool) -> Rc<Expr> {
+        if let Some(x) = self.spelled.get(&e.id) {
+            return Rc::clone(x);
+        }
+        let edition = self.edition(e.id);
+        let mut mk = |kind: ExprKind| {
+            self.types.push(unit());
+            let id = self.types.len() - 1;
+            self.editions.insert(id, edition);
+            Expr { id, line: e.line, kind }
+        };
+        let mut params = Vec::new();
+        let mut args = Vec::new();
+        for i in 1..=count {
+            let name = format!("a{}", i);
+            let one = vec![name.clone()];
+            args.push(mk(ExprKind::Path(Path { segs: one.clone(), canon: one, gens: Vec::new(), owner_gens: Vec::new(), owner: None })));
+            let id = args[i - 1].id;
+            params.push(ParamDef { pat: Pat { id, line: e.line, kind: PatKind::Bind(name, false, RefKind::Move, None) }, ty: None });
+        }
+        let body = match &e.kind {
+            ExprKind::Path(p) if method => mk(ExprKind::Method(Box::new(args.remove(0)), p.canon[p.canon.len() - 1].clone(), p.gens.clone(), args)),
+            _ => {
+                let f = mk(e.kind.clone());
+                mk(ExprKind::Call(Box::new(f), args))
+            }
+        };
+        let x = Rc::new(mk(ExprKind::Closure(params, Box::new(body), false)));
+        self.spelled.insert(e.id, Rc::clone(&x));
+        x
+    }
+
+    // `Box::new(x)`, `Box::<dyn Error>::from(x)`
+    pub(super) fn boxed_ty(&mut self, f: &Expr, inside: Ty) -> Ty {
+        if let ExprKind::Path(p) = &f.kind {
+            if let Some(t) = p.owner_gens.first() {
+                let low = self.lower(t);
+                return con1("Box", self.holes(&low));
+            }
+        }
+        con1("Box", inside)
+    }
+
+    // `None::<String>`, `Ok::<_, E>(x)`.
+    pub(super) fn apply_gens(&mut self, t: &Ty, gens: &Vec<Ty>) {
+        if let Ty::Con(_, args) = t {
+            for (a, g) in args.iter().zip(gens) {
+                let low = self.lower(g);
+                let g = self.holes(&low);
+                self.unify(a, &g);
+            }
+        }
+    }
+
+    pub(super) fn owner_ty(&mut self, p: &Path) -> Ty {
+        if let Some(t) = &p.owner {
+            let low = self.lower(t);
+            return self.holes(&low);
+        }
+        let name = p.canon[p.canon.len() - 2].clone();
+        let name = match name.as_str() {
+            "ScopedJoinHandle" => "JoinHandle".to_string(),
+            "Weak" if p.canon.contains(&"sync".to_string()) => "ArcWeak".to_string(),
+            _ => name,
+        };
+        let mut gens = p.owner_gens.clone();
+        if gens.is_empty() {
+            // `CapacityError::new(x)`: in an expression, a parameter's default means nothing.
+            let n = self.aliases.get(&name).map(|a| a.generics.len()).or(self.structs.get(&name).map(|s| s.generics.len()));
+            let n = n.or(self.enums.get(&name).map(|e| e.generics.len())).unwrap_or(0);
+            gens = vec![con("_"); n];
+        }
+        let low = self.lower(&Ty::Con(name.clone(), gens));
+        let t = self.holes(&low);
+        if let Ty::Con(n, args) = &t {
+            if args.is_empty() {
+                let k = self.arity(n);
+                let mut vars = Vec::new();
+                for _ in 0..k {
+                    vars.push(self.fresh());
+                }
+                return Ty::Con(n.clone(), vars);
+            }
+        }
+        t
+    }
+
+    // Is there a trait of the program's called this that has such a constant?
+    pub fn has_const(&self, trait_name: &str, name: &str) -> bool {
+        self.traits.get(trait_name).is_some_and(|d| d.consts.iter().any(|c| c.name == name))
+    }
+
+    pub fn assoc_const(&self, owner: &Ty, written: &str, name: &str) -> Option<Ty> {
+        let real = con_name(&self.shallow(owner));
+        if is_int(&real) && ["MAX", "MIN", "BITS"].contains(&name) {
+            return Some(if name == "BITS" { con("u32") } else { owner.clone() });
+        }
+        if written == "consts" && ["OS", "ARCH", "FAMILY"].contains(&name) {
+            return Some(ref_to(con("str")));
+        }
+        if is_float(&real) || written == "consts" {
+            if !float_limit(false, name).is_empty() {
+                return Some(con(if name.ends_with("_EXP") { "i32" } else { "u32" }));
+            }
+            if !float_const(false, name).is_empty() {
+                return Some(if real == "f32" { con("f32") } else { con("f64") });
+            }
+        }
+        if real == "char" && name == "UNICODE_VERSION" {
+            return Some(tuple(vec![con("u8"), con("u8"), con("u8")]));
+        }
+        if real == "char" && name.starts_with("MAX_LEN") {
+            return Some(con("usize"));
+        }
+        if real == "char" && ["MAX", "MIN", "REPLACEMENT_CHARACTER"].contains(&name) {
+            return Some(con("char"));
+        }
+        None
+    }
+
+    // The type of an associated constant, and where the code generator will find it.
+    pub(super) fn assoc_value(&mut self, e: &Expr, p: &Path, owner: &Ty, name: &str) -> Option<Ty> {
+        let of = match (&p.owner, self.tag_of(owner)) {
+            (Some(_), _) if p.canon[0] != "<>" => Some(Ty::Con(p.canon[0].clone(), p.owner_gens.iter().map(|t| self.lower(t)).collect())),
+            (_, Some(tag)) => self.promises(&tag).into_iter().find(|b| match b {
+                Ty::Con(tr, _) => self.consts.contains_key(&format!("{}::{}", tr, name)),
+                _ => false,
+            }),
+            _ => None,
+        };
+        let plain = self.own(owner);
+        let at = self.const_at(&plain, name, of.as_ref())?;
+        if !at.in_trait && has_var(&self.resolved(&plain)) && !has_param(&at.self_ty) {
+            self.unify(&plain, &at.self_ty); // `Format::PLAIN`, of the one `impl Format<3>` that has it
+        }
+        let t = self.consts[&at.key].clone();
+        // Its type may mention its owner's parameters.
+        let t = self.renormalize(&subst(&t, &self.const_env(&at, &plain)));
+        self.const_res.insert(e.id, (at, plain));
+        Some(t)
+    }
+
+    pub fn const_env(&self, at: &ConstAt, owner: &Ty) -> HashMap<String, Ty> {
+        let mut map = HashMap::new();
+        if !at.in_trait {
+            self.matches(&at.self_ty, owner, &mut map);
+        } else {
+            map.extend(at.bounds.iter().map(|g| g.name.clone()).zip(at.trait_args.iter().cloned()));
+        }
+        map.insert("Self".to_string(), owner.clone());
+        map
+    }
+
+    // Where an associated constant lives. `of`: the trait it was asked for by.
+    pub fn const_at(&self, owner: &Ty, name: &str, of: Option<&Ty>) -> Option<ConstAt> {
+        let list = self.const_list.get(name)?;
+        let (tr, args) = match of {
+            Some(Ty::Con(n, a)) => (n.clone(), a.clone()),
+            _ => (String::new(), Vec::new()),
+        };
+        let mut best: Option<&ConstAt> = None;
+        for c in list {
+            if !tr.is_empty() && c.trait_name != tr {
+                continue;
+            }
+            if c.in_trait {
+                if best.is_none() && self.fits(owner, &c.trait_name, &args) {
+                    best = Some(c);
+                }
+                continue;
+            }
+            let mut map = HashMap::new();
+            if self.matches(&c.self_ty, owner, &mut map) && self.args_fit(&c.trait_name, &c.trait_args, &args, owner, &mut map) && self.bounds_hold(&c.bounds, &map) {
+                if c.trait_name.is_empty() {
+                    return Some(c.clone());
+                }
+                if best.map(|b| b.in_trait || other_list(&b.self_ty, &self.shallow(owner))).unwrap_or(true) {
+                    best = Some(c);
+                }
+            }
+        }
+        let mut best = best.cloned()?;
+        if best.in_trait && !best.bounds.is_empty() {
+            // What the trait's own parameters are, the impl says.
+            for i in self.impls.get(&best.trait_name).unwrap_or(&Vec::new()) {
+                let mut map = HashMap::new();
+                if self.matches(&i.self_ty, owner, &mut map) && self.args_fit(&best.trait_name, &i.args, &args, owner, &mut map) && self.bounds_hold(&i.bounds, &map) {
+                    let have = i.args.iter().map(|a| subst(a, &map)).collect();
+                    best.trait_args = self.trait_args(&best.trait_name, &have, owner);
+                    break;
+                }
+            }
+        }
+        Some(best)
+    }
+
+    // `Wake::wake(x)`, declared as `fn wake(self: Arc<Self>)`: what x is an Arc of.
+    pub(super) fn held_in(&self, trait_name: &str, method: &str, arg: &Ty) -> Option<Ty> {
+        let ids = self.in_trait(trait_name, method);
+        let recv = ids.iter().filter(|i| self.sigs[**i].in_trait).find_map(|i| self.sigs[*i].recv.clone())?;
+        let mut map = HashMap::new();
+        let found = !matches!(unmark(&recv).unwrap_or(recv.clone()), Ty::Param(_)) && self.matches(&recv, &self.own(arg), &mut map);
+        map.remove("Self").filter(|t| found && self.known(t))
+    }
+
+    // What a trait itself says about `cancel(&mut self, c: C)` does not tell what C has to do with the type it is
+    // called on. `impl<C> Karp<C> for Sparse<C>` does.
+    pub(super) fn relate(&mut self, c: &Callee) {
+        let sig = &self.sigs[c.sig];
+        if sig.in_trait && sig.user && sig.n_impl > 0 && c.args.len() >= sig.n_impl {
+            let bound = Ty::Con(sig.trait_name.clone(), c.args[..sig.n_impl].to_vec());
+            if has_var(&self.resolved(&bound)) || has_var(&self.resolved(&c.self_ty)) {
+                self.pending.push(Pending::Bound(c.self_ty.clone(), bound));
+            }
+        }
+    }
+
+    // `Into::into(x)` with `T: Into<[Span; 1]>`: the bounds of the parameter say what the path leaves open.
+    pub(super) fn as_bounded(&mut self, t: &Ty, trait_name: &str, want: &Vec<Ty>, name: &str, gens: &Vec<Ty>) -> Option<Inst> {
+        let tag = self.known_as(t).filter(|_| want.iter().all(|a| is_con(a, "_")))?;
+        let bounds: Vec<Ty> = self.promises(&tag).into_iter().filter(|b| con_name(b) == trait_name).collect();
+        let [Ty::Con(_, args)] = bounds.as_slice() else { return None };
+        let id = self.select(t, trait_name, args, name)?;
+        let own = self.own(t);
+        let i = self.inst(id, Some(own.clone()), gens);
+        let i = self.as_declared(i, &own, trait_name, name, gens);
+        self.settle_bound(&i.callee, &bounds[0]);
+        Some(i)
+    }
+
+    // An impl may write `()` where its trait says `Self::Output<T>`. Whoever only knows the bound has the T.
+    pub(super) fn as_declared(&mut self, i: Inst, t: &Ty, tr: &str, name: &str, gens: &Vec<Ty>) -> Inst {
+        let declared = match self.under(tr, name).first() {
+            Some(id) if *id != i.callee.sig && self.sigs[*id].in_trait && (mentions_gat(&self.sigs[*id].ret) || self.sigs[*id].params.iter().any(|p| mentions_gat(p))) => *id,
+            _ => return i,
+        };
+        let d = self.inst(declared, Some(t.clone()), gens);
+        for (a, b) in i.params.iter().zip(&d.params) {
+            self.unify(a, b);
+        }
+        self.unify(&i.ret, &d.ret);
+        Inst { params: d.params, ret: d.ret, callee: i.callee }
+    }
+
+    pub(super) fn resolve_fn(&mut self, p: &Path, line: usize, args: &Vec<Ty>) -> Inst {
+        let last = p.canon[p.canon.len() - 1].clone();
+        if p.canon.len() > 1 {
+            let ty = self.owner_ty(p);
+            if last == "from" && args.len() == 1 && self.is_itself(&ty, &args[0]) {
+                let id = self.under("Any", "itself")[0];
+                return self.inst(id, Some(ty), &p.gens);
+            }
+            let real = con_name(&ty);
+            let named = p.canon[p.canon.len() - 2].clone();
+            if let (true, Some(id)) = (real == "Lazy" && named.starts_with("Lazy"), self.under(&named, &last).first().copied().filter(|_| last == "new")) {
+                // `LazyCell::<String>::new(..)`
+                let i = self.inst(id, None, &p.gens);
+                self.unify(&i.ret, &ty);
+                return i;
+            }
+            if let (true, Some(tag)) = (named == "<>" || p.owner.is_none(), self.known_as(&ty)) {
+                let plain = self.own(&ty);
+                if let Some((id, bound)) = self.promised(&tag, &plain, &last) {
+                    // `T::from(1u8)`, `T::put(&x, 1u8)`
+                    let at = usize::from(self.sigs[id].self_kind != SelfKind::Static);
+                    let (id, bound) = self.told_twice(&tag, &plain, &bound, &last, args.get(at)).unwrap_or((id, Some(bound)));
+                    let i = self.inst(id, Some(plain.clone()), &p.gens);
+                    let i = match &bound {
+                        Some(b) => self.as_declared(i, &plain, &con_name(b), &last, &p.gens),
+                        None => i,
+                    };
+                    if let Some(bound) = &bound {
+                        self.settle_bound(&i.callee, bound);
+                    }
+                    return i;
+                }
+            }
+            if let (Some(_), false) = (&p.owner, named == "<>") {
+                let targs: Vec<Ty> = p.owner_gens.iter().map(|t| self.lower(t)).collect();
+                if self.known(&ty) {
+                    if let Some(i) = self.as_bounded(&ty, &named, &targs, &last, &p.gens) {
+                        return i;
+                    }
+                    // `<i128 as From<_>>::from(x)` with an i64: x decides, and std has more of them than are written down.
+                    let open = !targs.is_empty() && targs.iter().all(|a| is_con(a, "_") || matches!(self.shallow(a), Ty::Var(_)));
+                    if open && !args.is_empty() {
+                        let mut ids = self.lookup_all(&ty, &last);
+                        ids.extend(self.prelude(if is_int(&real) { "Int" } else if is_float(&real) { "Float" } else { &real }, &last));
+                        ids.retain(|i| !self.sigs[*i].user || self.sigs[*i].trait_name == named && !self.sigs[*i].in_trait);
+                        let from = ids.first().map_or(0, |i| usize::from(self.sigs[*i].self_kind != SelfKind::Static)).min(args.len());
+                        if ids.iter().any(|i| !self.sigs[*i].user) || ids.len() > 1 && args.len() > from {
+                            let id = self.pick(&ty, &ids, &args[from..].to_vec(), line);
+                            return self.inst(id, Some(ty), &p.gens);
+                        }
+                    }
+                    if let Some(id) = self.select(&ty, &named, &targs, &last) {
+                        let own = self.own(&ty);
+                        let i = self.inst(id, Some(own.clone()), &p.gens);
+                        let i = self.as_declared(i, &own, &named, &last, &p.gens);
+                        self.settle_bound(&i.callee, &Ty::Con(named, targs));
+                        return i;
+                    }
+                }
+            }
+            if let (None, Some(a), false) = (&p.owner, args.first(), self.traits.contains_key(&named)) {
+                // `BorrowMut::<[u32]>::borrow_mut(&mut x)`: one of std's traits, on a type of ours.
+                let t = strip(&self.tagged(a));
+                let targs: Vec<Ty> = p.owner_gens.iter().map(|t| self.lower(t)).collect();
+                if self.impls.contains_key(&named) && self.known(&t) {
+                    if let Some(id) = self.select(&t, &named, &targs, &last) {
+                        let i = self.inst(id, Some(self.shallow(&t)), &p.gens);
+                        self.settle_bound(&i.callee, &Ty::Con(named, targs));
+                        return i;
+                    }
+                }
+            }
+            if self.traits.contains_key(&named) {
+                // Trait::method(x) or <T as Trait>::method: that trait's version and no other.
+                let t = match (&p.owner, args.first()) {
+                    (Some(_), _) => Some(ty.clone()),
+                    // `Num::from_int(1)`, `Error::invalid_length(3, &self)`: the argument says nothing about whose from_int that is.
+                    (None, Some(_)) if !self.in_trait(&named, &last).iter().any(|i| self.sigs[*i].self_kind != SelfKind::Static || self.sigs[*i].params.first().is_some_and(|t| names_self(t) || *t == Ty::Param("Self".to_string()))) => None,
+                    (None, Some(a)) if self.held_in(&named, &last, a).is_some() => self.held_in(&named, &last, a),
+                    (None, Some(a)) => {
+                        // `Buf::chain(x, y)` takes a `&[u8]` as it is, if that has the trait.
+                        let by_value = self.in_trait(&named, &last).iter().any(|i| self.sigs[*i].self_kind == SelfKind::Value);
+                        let whole = match self.own(a) {
+                            Ty::Ref(x) | Ty::RefMut(x) if !by_value => self.own(&x),
+                            t => t,
+                        };
+                        let plain = is_borrow(&whole) && self.known(&whole) && self.lookup_all(&whole, &last).iter().any(|i| self.sigs[*i].trait_name == named);
+                        Some(if plain { whole } else { self.unborrowed_tagged(a) })
+                    }
+                    _ => None,
+                };
+                if let Some(t) = t {
+                    let ids: Vec<usize> = self.lookup_all(&t, &last).into_iter().filter(|i| self.sigs[*i].trait_name == named).collect();
+                    // `<[u8] as PartialOrd<[u8]>>::partial_cmp` says which; otherwise the arguments do.
+                    let want: Vec<Ty> = p.owner_gens.iter().map(|t| self.lower(t)).collect();
+                    if let Some(i) = self.as_bounded(&t, &named, &want, &last, &p.gens) {
+                        return i;
+                    }
+                    let told = ids.iter().find(|i| self.args_fit(&named, &self.sigs[**i].trait_args, &want, &t, &mut HashMap::new())).copied();
+                    let from = ids.first().map(|i| (self.sigs[*i].self_kind != SelfKind::Static) as usize).unwrap_or(0).min(args.len());
+                    let id = match told {
+                        _ if ids.is_empty() => None,
+                        Some(id) if !want.is_empty() => Some(id),
+                        None => Some(self.std_way(&t, &ids).unwrap_or(ids[0])),
+                        _ => Some(self.pick(&t, &ids, &args[from..].to_vec(), 0)),
+                    };
+                    if let Some(id) = id {
+                        let decl = self.of_number(&t, id);
+                        let i = self.inst(decl.unwrap_or(id), Some(t), &p.gens);
+                        if decl.is_some() {
+                            self.ask_number(&i.callee);
+                        }
+                        if !want.is_empty() {
+                            // `IntoDeserializer::<Error>::into_deserializer("x")`
+                            self.settle_bound(&i.callee, &Ty::Con(named, want));
+                        }
+                        return i;
+                    }
+                }
+            }
+            if last == "fmt" && FMT_TRAITS.contains(&named.as_str()) && !self.is_user(&named) {
+                let t = match (&p.owner, args.first()) {
+                    (None, Some(a)) => strip(&self.shallow(a)),
+                    (None, None) => self.fresh(),
+                    _ => strip(&ty),
+                };
+                let through = match args.first().map(|a| self.shallow(a)) {
+                    Some(Ty::Ref(x)) => is_borrow(&self.shallow(&x)),
+                    _ => false,
+                };
+                let id = self.under("Any", &if named == "Pointer" && through { "fmt_Address".to_string() } else { format!("fmt_{}", named) })[0];
+                return self.inst(id, Some(t), &p.gens);
+            }
+            let mut ids = if named == "Box" && self.low { self.under("Box", &last) } else { Vec::new() };
+            if ids.is_empty() {
+                ids = self.lookup(&ty, &last);
+            }
+            if ids.is_empty() {
+                ids = self.under(&real, &last);
+            }
+            if ids.is_empty() && !self.is_user(&named) {
+                ids = self.under(&named, &last); // `LazyLock::<u8>::new`, which makes a `Lazy`
+            }
+            let mut ty = ty;
+            if let (true, None, Some(a)) = (ids.is_empty() && named == "RangeBounds", &p.owner, args.first()) {
+                // `RangeBounds::contains(&r, &x)`: ranges have it without that being written down as a trait's.
+                let t = strip(&self.full(a));
+                ids = self.lookup(&t, &last).into_iter().filter(|i| !self.sigs[*i].user).collect();
+                ty = if ids.is_empty() { ty } else { t };
+            }
+            // `usize::max(a, b)` is not a `fn max() -> Self` that some trait has for usize.
+            let takes = |i: &usize| self.sigs[*i].params.len() + if self.sigs[*i].self_kind == SelfKind::Static { 0 } else { 1 };
+            if let (Some(given), true) = (self.passed, !ids.is_empty() && !self.is_user(&real) && ids.iter().all(|i| self.sigs[*i].user) && !self.traits.contains_key(&real)) {
+                ids.retain(|i| takes(i) == given);
+                if ids.is_empty() {
+                    ids = self.prelude("Any", &last);
+                }
+            }
+            if !ids.is_empty() {
+                // `Type::method(x, arg)`: only what follows the receiver tells impls apart.
+                let from = if self.sigs[ids[0]].self_kind == SelfKind::Static { 0 } else { 1.min(args.len()) };
+                let want: Vec<Ty> = p.owner_gens.iter().map(|t| self.lower(t)).collect();
+                let told = p.owner.is_some() && want.iter().any(|a| !is_con(a, "_") && !matches!(self.shallow(a), Ty::Var(_))) && self.std_way(&ty, &ids).is_some();
+                let id = if told {
+                    let fits = ids.iter().find(|i| self.args_fit(&named, &self.sigs[**i].trait_args, &want, &ty, &mut HashMap::new())).copied();
+                    fits.or(self.std_way(&ty, &ids)).unwrap()
+                } else {
+                    self.pick(&ty, &ids, &args[from..].to_vec(), line)
+                };
+                let s = &self.sigs[id];
+                if s.in_trait && self.traits.contains_key(&real) {
+                    // Trait::method(x): the type comes from the argument.
+                    if let (Some(a), true) = (args.first(), s.self_kind != SelfKind::Static) {
+                        let mut t = self.unborrowed(a);
+                        let mut better = self.lookup(&t, &last);
+                        better.retain(|i| !self.sigs[*i].user || self.sigs[*i].trait_name == named);
+                        if (better.is_empty() || self.sigs[better[0]].in_trait) && s.self_kind == SelfKind::Value {
+                            // `Deserializer::deserialize_any(d, v)`, implemented for `&mut D`.
+                            let whole = self.own(a);
+                            let on_ref = self.lookup(&whole, &last);
+                            if !on_ref.is_empty() && !self.sigs[on_ref[0]].in_trait {
+                                t = whole;
+                                better = on_ref;
+                            }
+                        }
+                        let id = if better.is_empty() {
+                            id
+                        } else if better.len() > 1 && args.len() > 1 {
+                            self.pick(&t, &better, &args[1..].to_vec(), 0) // `F<u32>` or `F<u64>` for the same type
+                        } else {
+                            better[0]
+                        };
+                        return self.inst(id, Some(t), &p.gens);
+                    }
+                    return self.inst(id, None, &p.gens);
+                }
+                return self.inst(id, Some(ty), &p.gens);
+            }
+            // `<_>::infinite()`: whose it is comes out later, but only one trait has such a function.
+            if matches!(self.shallow(&ty), Ty::Var(_)) && p.owner.is_some() {
+                let mut ids: Vec<usize> = (0..self.sigs.len()).filter(|i| self.sigs[*i].in_trait && self.sigs[*i].user && self.sigs[*i].name == last).collect();
+                if ids.len() > 1 {
+                    // Of those that are in scope.
+                    let strict = self.strict.replace(true);
+                    ids.retain(|i| self.can_call(&self.sigs[*i].trait_name));
+                    self.strict.set(strict);
+                }
+                if ids.len() == 1 {
+                    return self.inst(ids[0], Some(ty), &p.gens);
+                }
+                // Several have, and what is wanted here says which: `d[0] = <_>::zero()`.
+                if let (Some(w), true) = (self.wanted.take().filter(|w| self.known(w)), ids.iter().all(|i| self.sigs[*i].ret == Ty::Param("Self".to_string()))) {
+                    if let Some(id) = self.lookup(&w, &last).first().copied() {
+                        self.unify(&ty, &w);
+                        return self.inst(id, Some(w), &p.gens);
+                    }
+                }
+            }
+            if p.owner.is_none() && !self.is_user(&real) {
+                // The program's own go by one name, and are not in `std::array`, whatever they are called.
+                if let Some(id) = self.fns.get(&last).copied().filter(|i| !self.sigs[*i].user || is_lib(&last)) {
+                    return self.inst(id, None, &p.gens);
+                }
+            }
+            // `size_of::<T>()` is in the prelude now; anything else falls through.
+            let any = self.under("Any", &last);
+            // `Iterator::cmp(a, b)` is not the `cmp` that all values have.
+            let of_iter = real == "Iterator" && !self.under("Iter", &last).is_empty();
+            if !any.is_empty() && !of_iter {
+                let std_trait = ["Default", "Clone", "Into", "Ord", "PartialOrd", "PartialEq", "ToString", "ToOwned"].contains(&real.as_str());
+                let recv = if real == "FromStr" && p.owner.is_none() {
+                    None
+                } else if !std_trait {
+                    Some(ty)
+                } else if args.is_empty() {
+                    None
+                } else {
+                    Some(self.unborrowed_tagged(&args[0]))
+                };
+                return self.inst(any[0], recv, &p.gens);
+            }
+            if let ("AsciiExt", Some(a)) = (real.as_str(), args.first()) {
+                // The old trait whose methods the types have for themselves now.
+                let t = strip(&self.shallow(a));
+                let ids = self.lookup(&t, &last);
+                if !ids.is_empty() {
+                    return self.inst(ids[0], Some(t), &p.gens);
+                }
+            }
+            if real == "Iterator" || real == "IntoIterator" {
+                let ids = self.under("Iter", &last);
+                if !ids.is_empty() {
+                    let item = match args.first() {
+                        Some(a) => self.item_of(a),
+                        None => None,
+                    };
+                    let item = item.unwrap_or(unit());
+                    return self.inst(ids[0], Some(con1("Iter", item)), &p.gens);
+                }
+            }
+        } else if let Some(id) = self.fns.get(&last) {
+            let id = *id;
+            return self.inst(id, None, &p.gens);
+        }
+        // `use std::mem::*;`
+        for module in ["mem", "ptr", "alloc", "cmp", "iter", "hint"] {
+            if let (Some(id), 1) = (self.under(module, &last).first(), p.canon.len()) {
+                let id = *id;
+                return self.inst(id, None, &p.gens);
+            }
+        }
+        if self.strict.replace(false) {
+            let found = self.resolve_fn(p, line, args);
+            self.strict.set(true);
+            return found;
+        }
+        let first = p.segs[0].as_str();
+        let crate_like = p.segs.len() > 1 && first.starts_with(|c: char| c.is_ascii_lowercase()) && !["std", "core", "alloc", "crate", "self", "super"].contains(&first);
+        let hint = if !crate_like || crate::modules::STD_MODULES.contains(&first) {
+            String::new()
+        } else {
+            format!("\n  (if `{}` is a crate, it has to be in the Cargo.toml of a package: a file on its own has nothing but std)", first)
+        };
+        die(line, &format!("cannot find `{}`, or Verneuil has not learned it yet{}", p.segs.join("::"), hint))
+    }
+
+    pub(super) fn arity(&self, name: &str) -> usize {
+        if let Some(s) = self.structs.get(name) {
+            return s.generics.len();
+        }
+        if let Some(e) = self.enums.get(name) {
+            return e.generics.len();
+        }
+        match name {
+            "Vec" | "VecDeque" | "LinkedList" | "HashSet" | "BTreeSet" | "BinaryHeap" | "Rc" | "Arc" | "ArcWeak" | "RefCell" | "Cell" | "Weak" | "Mutex" => 1,
+            "MaybeUninit" | "ManuallyDrop" | "UnsafeCell" | "NonNull" | "*ptr" | "Box" => 1,
+            "RwLock" | "OnceLock" | "OnceCell" | "Lazy" | "Sender" | "Receiver" | "LocalKey" | "Poll" | "Iter" => 1,
+            "HashMap" | "BTreeMap" => 2,
+            "RangeInclusive" => 1,
+            _ => 0,
+        }
+    }
+
+    // Closures go last so the other arguments can pin down their parameter types.
+    pub(super) fn check_args(&mut self, args: &Vec<Expr>, tys: &Vec<Ty>) {
+        let hoped = self.hoped.take();
+        for pass in 0..2 {
+            if pass == 1 {
+                self.solve_pending();
+                // `.fold(Default::default(), |mut all, x| { all.extend(x); all })`, where a set is wanted.
+                if let Some((gives, want)) = &hoped {
+                    if matches!(self.shallow(gives), Ty::Var(v) if self.kinds[v] == 'a') {
+                        self.unify(gives, want);
+                    }
+                }
+            }
+            for (a, t) in args.iter().zip(tys) {
+                let is_closure = match &a.kind {
+                    ExprKind::Closure(_, _, _) => true,
+                    _ => false,
+                };
+                if is_closure != (pass == 1) {
+                    continue;
+                }
+                if is_con(t, "Pattern") {
+                    if is_closure {
+                        self.check(a, &Ty::Fn(vec![con("char")], Box::new(con("bool"))));
+                    } else {
+                        self.infer(a);
+                    }
+                } else {
+                    self.check(a, t);
+                }
+            }
+        }
+    }
+
+    pub(super) fn call(&mut self, e: &Expr, f: &Expr, args: &Vec<Expr>) -> Ty {
+        let want = self.want.take();
+        if let ExprKind::Path(p) = &f.kind {
+            // `const NEXT: fn(i32) -> i32 = ..`, and then `NEXT(1)`.
+            let is_const = p.owner.is_none() && self.consts.get(&p.canon[p.canon.len() - 1]).or(self.consts.get(&p.canon.join("::"))).is_some_and(|t| matches!(self.shallow(&strip(t)), Ty::Fn(_, _)));
+            let is_local = is_const || p.segs.len() == 1 && self.local(&p.segs[0]).is_some();
+            if self.is_box_new(f) {
+                let t = self.infer(&args[0]);
+                let t = self.boxed_ty(f, t);
+                if let Ty::Con(_, to) = &t {
+                    self.expect.insert(args[0].id, to[0].clone());
+                }
+                return if p.segs[p.segs.len() - 1] == "pin" { con1("Pin", t) } else { t };
+            }
+            if let Some(how) = self.box_step(p) {
+                // Nobody looks at memory: the box, the pointer and what is in them are one and the same.
+                let t = self.infer(&args[0]);
+                let inside = match self.raw(&t) {
+                    Ty::Con(n, x) if n == "Box" => x[0].clone(),
+                    Ty::RefMut(x) => *x,
+                    other => other,
+                };
+                return match how.as_str() {
+                    "Pin::new" => con1("Pin", t),
+                    "Box::leak" | "Box::into_raw" => mut_to(inside),
+                    "Box::into_inner" => inside,
+                    _ => con1("Box", inside),
+                };
+            }
+            if !is_local {
+                let c = if p.owner.is_none() { self.value_ctor(&p.canon) } else { None };
+                if let Some(c) = c {
+                    if p.canon.len() > 1 && !p.owner_gens.is_empty() {
+                        let low = self.lower(&Ty::Con(p.canon[p.canon.len() - 2].clone(), p.owner_gens.clone()));
+                        let t = self.holes(&low);
+                        self.unify(&c.ty, &t);
+                    }
+                    self.apply_gens(&c.ty, &p.gens);
+                    if let Some(w) = &want {
+                        self.unify(&c.ty, w);
+                    }
+                    let tys: Vec<Ty> = c.fields.iter().map(|f| f.ty.clone()).collect();
+                    self.check_args(args, &tys);
+                    return c.ty;
+                }
+                // `const NEXT: fn(i32) -> i32;` in a trait or an impl, and then `Self::NEXT(1)`.
+                let named_so = p.canon.len() > 1 && !last_of(p).contains(|c: char| c.is_lowercase());
+                let holds_fn = named_so && {
+                    let owner = self.owner_ty(p);
+                    self.assoc_value(f, p, &owner, last_of(p)).is_some_and(|t| matches!(self.shallow(&strip(&t)), Ty::Fn(_, _)))
+                };
+                if !holds_fn {
+                    return self.call_fn(e, f, p, args, want);
+                }
+            }
+        }
+        let t = self.infer(f);
+        if matches!(self.shallow(&t), Ty::Var(_)) {
+            self.solve_pending(); // `digits.map(f)(text)`, where `map` returns an `impl Parser`
+        }
+        let mut chain = vec![self.shallow(&t)];
+        loop {
+            let cur = self.shallow(&chain[chain.len() - 1]);
+            if let Ty::Fn(ps, r) = &cur {
+                self.chains.insert(e.id, chain);
+                if let Some(w) = &want {
+                    self.unify(r, w); // `let r: Result<&[u8]> = parser(b"012")`
+                }
+                self.check_args(args, ps);
+                return *r.clone();
+            }
+            match self.deref_step(&cur).or_else(|| self.called_as(&cur)) {
+                Some(next) => chain.push(next),
+                None => die(f.line, "this is not callable"),
+            }
+        }
+    }
+
+    pub(super) fn call_fn(&mut self, e: &Expr, f: &Expr, p: &Path, args: &Vec<Expr>, want: Option<Ty>) -> Ty {
+        let last = &p.canon[p.canon.len() - 1];
+        let mut first = Vec::new();
+        if p.canon.len() > 1 && !args.is_empty() {
+            let t = self.owner_ty(p);
+            let owner = con_name(&t);
+            let std_trait = !self.known(&t) || self.arity(&owner) == 0 && !self.is_user(&owner);
+            let named = p.canon[p.canon.len() - 2].as_str();
+            let ids = self.lookup(&t, last);
+            let several = ids.len() > 1 || ids.len() == 1 && self.std_way(&t, &ids).is_some();
+            // `<Json as Format>::write(x)`: nothing is left to choose, and what the parameter is says what x is.
+            let settled = p.owner.is_some() && (!p.owner_gens.is_empty() || ids.iter().filter(|i| self.sigs[**i].trait_name == named).count() < 2) && self.known(&t) && self.traits.get(named).is_some_and(|t| t.generics.len() == p.owner_gens.len()) && !p.owner_gens.iter().any(|g| matches!(g, Ty::Con(n, _) if n == "_"));
+            if !settled && (self.traits.contains_key(named) || FMT_TRAITS.contains(&named) || several || last == "from" && self.is_user(&owner) || (std_trait && !is_int(&owner)) || owner == "RangeBounds") {
+                let closure = match &args[0].kind {
+                    ExprKind::Closure(_, _, _) => true,
+                    _ => false,
+                };
+                if !closure {
+                    first.push(self.infer(&args[0]));
+                }
+                if let ([_, x], true, false) = (args.as_slice(), first.len() == 1 && (several || self.known_as(&t).is_some() || self.traits.get(named).is_some_and(|t| !t.generics.is_empty())), matches!(&args[args.len() - 1].kind, ExprKind::Closure(_, _, _))) {
+                    first.push(self.infer(x));
+                }
+            }
+        }
+        self.passed = Some(args.len());
+        self.wanted = want.clone();
+        let mut i = self.resolve_fn(p, f.line, &first);
+        if p.canon.len() > 1 && !self.sigs[i.callee.sig].trait_name.is_empty() && self.sigs[i.callee.sig].user && self.env.contains_key(&p.canon[p.canon.len() - 2]) {
+            // `Q::new()` with a `Q: Shape` is a Q, of which that is still promised.
+            let owner = self.owner_ty(p);
+            let tr = self.sigs[i.callee.sig].trait_name.clone();
+            let decl = self.tag_of(&owner).filter(|tag| !tag.starts_with('&') && self.promises(tag).iter().any(|b| con_name(b) == tr));
+            let decl = decl.and_then(|_| self.in_trait(&tr, last).into_iter().find(|d| self.sigs[*d].in_trait && (names_self(&self.sigs[*d].ret) || gives_self(&self.sigs[*d].ret))));
+            if let Some(d) = decl {
+                let told = self.inst(d, Some(owner), &p.gens);
+                for (a, b) in told.params.iter().zip(&i.params) {
+                    self.unify(a, b);
+                }
+                self.unify(&told.ret, &i.ret);
+                i.ret = told.ret;
+            }
+        }
+        self.wanted = None;
+        self.passed = None;
+        let sig = self.sigs[i.callee.sig].clone();
+        self.calls.insert(f.id, i.callee.clone());
+        self.relate(&i.callee);
+        if let Some(w) = &want {
+            self.unify(&i.ret, w);
+        }
+        if let (true, Some(arg)) = (last == "from", first.first()) {
+            let ids = self.number_froms(i.callee.sig, arg);
+            if !ids.is_empty() {
+                self.froms.push((f.id, ids, arg.clone()));
+                return i.ret;
+            }
+        }
+        if sig.self_kind == SelfKind::Static {
+            self.check_args(args, &i.params);
+            if sig.name == "try_from" && !sig.user && args.len() == 1 {
+                let from = self.types[args[0].id].clone();
+                return self.try_result(from, &i.ret);
+            }
+            if sig.name == "from" && !sig.user && args.len() == 1 {
+                let from = self.types[args[0].id].clone();
+                if let (Ty::Con(n, x), "Rc") = (self.shallow(&from), sig.owner.as_str()) {
+                    if n == "Rc" && is_con(&self.shallow(&x[0]), "str") {
+                        return con1("Rc", slice_of(con("u8")));
+                    }
+                }
+                self.pending.push(Pending::Into(from, i.ret.clone()));
+            }
+            return i.ret;
+        }
+        // Type::method(receiver, args...)
+        let rt = self.infer(&args[0]);
+        let mut recv = self.own(&rt);
+        if sig.self_kind != SelfKind::Value {
+            recv = match recv {
+                Ty::Ref(x) | Ty::RefMut(x) => *x,
+                other => other,
+            };
+        }
+        if p.owner.is_some() && matches!(self.shallow(&recv), Ty::Var(_)) {
+            // `<A as AsMut<[u8]>>::as_mut(&mut x)`: x is an A, wherever A has this method from.
+            let owner = self.owner_ty(p);
+            if self.known(&owner) {
+                self.unify(&recv, &owner);
+            }
+        }
+        // `TryInto::try_into(x)` says whose method it is, and `Vec::concat(&x)` of what.
+        let named = con_name(&i.callee.self_ty);
+        let is_type = is_int(&named) || is_float(&named) || self.structs.contains_key(&named) || self.enums.contains_key(&named);
+        if is_type && sig.self_kind != SelfKind::Value && self.is_user(&named) && !is_con(&self.shallow(&recv), &named) {
+            // `Slice::len(&list)`, where a list only derefs to a Slice.
+            // (The steps from there to here are up to the code generator, which has both types.)
+            if let Some(Ty::Ref(led)) = self.led_to(&ref_to(i.callee.self_ty.clone()), &ref_to(recv.clone())) {
+                self.unify(&i.callee.self_ty, &led);
+            }
+        }
+        let by_trait = p.canon.len() > 1 && named == p.canon[p.canon.len() - 2] && !sig.user && !is_type && !is_con(&strip(&self.shallow(&recv)), &named);
+        if !by_trait {
+            self.unify(&i.callee.self_ty, &recv);
+        }
+        if is_dyn(&i.callee.self_ty) {
+            recv = i.callee.self_ty.clone(); // `<dyn Shape>::area(&circle)`: the circle becomes one first
+        }
+        self.res.remove(&e.id);
+        if !sig.user && (AS_METHODS.contains(&sig.name.as_str()) || self.lends_places(i.callee.sig)) {
+            // `method` knows more about these than their signatures say.
+            self.solve_pending();
+            let of = strip(&self.full(&rt));
+            if self.known(&of) && (by_trait || self.lookup(&of, &sig.name).contains(&i.callee.sig)) {
+                let t = self.method(e, &args[0], &sig.name, &p.gens, &args[1..].to_vec());
+                self.unify(&i.ret, &t);
+                return t;
+            }
+        }
+        let slot = match sig.self_kind {
+            SelfKind::Mut => mut_to(recv),
+            SelfKind::Shared => ref_to(recv),
+            _ => recv,
+        };
+        self.expect.insert(args[0].id, slot);
+        self.check_args(&args[1..].to_vec(), &i.params);
+        self.solve_pending();
+        i.ret
+    }
+
+    // `Option::insert(&mut o, 5)` gives a `&mut`: whether that has to be a cell is for a method call to say.
+    pub(super) fn lends_places(&self, sig: usize) -> bool {
+        let s = &self.sigs[sig];
+        let asks = |p: &Ty| matches!(p, Ty::Fn(given, _) if given.iter().any(|x| find_mut(x).is_some())); // `Option::take_if(&mut o, |x| ..)`
+        s.self_kind != SelfKind::Static && (find_mut(&s.ret).is_some() || s.params.iter().any(asks) || bounds_in(&s.bounds).iter().any(|(_, b)| asks(b)))
+    }
+
+    // `x.fmt(f)`: any of nine traits could be meant, and which one is up to what is in scope.
+    pub(super) fn find_fmt(&mut self, e: &Expr, rt: &Ty) -> Res {
+        self.solve_pending();
+        let mut t = self.shallow(rt);
+        while let Ty::Ref(x) | Ty::RefMut(x) = &t {
+            t = self.shallow(x);
+        }
+        let own: Vec<usize> = self.lookup_all(&t, "fmt").into_iter().filter(|i| !FMT_TRAITS.contains(&self.sigs[*i].trait_name.as_str())).collect();
+        // `(0.).fmt(f)` next to a trait that only integers have.
+        let number = matches!(&t, Ty::Var(_));
+        let own: Vec<usize> = own.into_iter().filter(|i| {
+            let has = |l: &Vec<ImplInfo>| l.iter().any(|im| self.matches(&im.self_ty, &t, &mut HashMap::new()));
+            !number || self.impls.get(&self.sigs[*i].trait_name).is_some_and(has)
+        }).collect();
+        if !own.is_empty() {
+            let found = self.find_method(rt, "fmt", e.line);
+            if !FMT_TRAITS.contains(&self.sigs[found.callee.sig].trait_name.as_str()) {
+                return found;
+            }
+            let mut chain = vec![self.shallow(rt)];
+            while let Ty::Ref(x) | Ty::RefMut(x) = &chain[chain.len() - 1].clone() {
+                chain.push(self.shallow(x));
+            }
+            return self.found(own[0], t, chain, false);
+        }
+        let bounded: Vec<String> = self.fmt_bounds.iter().filter(|(b, _)| self.full(b) == self.full(&t)).map(|(_, tr)| tr.clone()).collect();
+        let mut traits = if bounded.is_empty() { self.fmt_scopes.get(&e.id).cloned().unwrap_or_default() } else { bounded };
+        let user = self.is_user(&con_name(&t));
+        traits.retain(|tr| !user || self.has_impl(&t, tr) || tr == "Debug" && self.implements(&t, tr));
+        traits.sort();
+        traits.dedup();
+        if traits.len() != 1 {
+            die(e.line, "cannot tell which trait this `fmt` belongs to; write `fmt::Display::fmt(&x, f)`");
+        }
+        let id = self.under("Any", &format!("fmt_{}", traits[0]))[0];
+        let mut chain = vec![self.shallow(rt)];
+        while let Ty::Ref(x) | Ty::RefMut(x) = &chain[chain.len() - 1].clone() {
+            chain.push(self.shallow(x));
+        }
+        self.found(id, t, chain, false)
+    }
+
+    // Result<to, _>, with the error filled in once both ends are known.
+    pub(super) fn try_result(&mut self, from: Ty, ret: &Ty) -> Ty {
+        let to = match self.shallow(ret) {
+            Ty::Con(_, a) => a[0].clone(),
+            other => other,
+        };
+        // `T: TryInto<u8>` says which.
+        let promised = self.tag_of(&from).and_then(|tag| {
+            self.promises(&tag).into_iter().find_map(|b| match b {
+                Ty::Con(n, a) if n == "TryInto" => a.into_iter().find(|x| !is_binding(x)),
+                _ => None,
+            })
+        });
+        if let (Some(t), false) = (promised, self.known(&to)) {
+            self.unify(&to, &t);
+        }
+        let err = self.fresh();
+        self.pending.push(Pending::TryInto(from, to.clone(), err.clone()));
+        Ty::Con("Result".to_string(), vec![to, err])
+    }
+
+    // What the bounds say `.as_ref()` and its like give, for a method that is still std's own.
+    pub(super) fn as_ref_target(&self, t: &Ty, name: &str, res: &Res) -> Option<Ty> {
+        let tr = match name {
+            "as_ref" => "AsRef",
+            "as_mut" => "AsMut",
+            "borrow" => "Borrow",
+            "borrow_mut" => "BorrowMut",
+            _ => return None,
+        };
+        let tag = strip_tag(&self.tag_of(t)?);
+        if self.sigs[res.callee.sig].user {
+            return None;
+        }
+        self.promises(&tag).into_iter().find_map(|b| match b {
+            // `trait BorrowMut<B>: Borrow<B>`
+            Ty::Con(n, a) if (n == tr || tr == "Borrow" && n == "BorrowMut") && !a.is_empty() => Some(self.shallow(&a[0])),
+            _ => None,
+        })
+    }
+
+    // `r.deref()` where the Deref is std's own: what `*r` or `**r` is, a type for every star. As rustc looks for
+    // methods, `deref(&self)` fits a `&X` if X has a Deref, and only then a reference to that `&X`; a `&mut X`
+    // is always borrowed itself, whatever X is.
+    pub(super) fn stars(&self, rt: &Ty, is_mut: bool) -> Option<Vec<Ty>> {
+        let known = |x: &Ty| self.known(x) && {
+            let theirs = |i: usize| !self.sigs[i].trait_name.starts_with("Deref") || self.own_trait(&self.sigs[i].trait_name);
+            !self.lookup(x, if is_mut { "deref_mut" } else { "deref" }).into_iter().any(theirs)
+        };
+        let (x, by_mut) = match self.own(rt) {
+            Ty::Ref(x) => (*x, false),
+            Ty::RefMut(x) => (*x, true),
+            _ => return self.std_target(rt).filter(known).map(|t| vec![t]),
+        };
+        if !known(&x) || !by_mut && is_mut {
+            return None;
+        }
+        // Behind a type parameter it does not show that this is a reference.
+        if by_mut && !is_mut || self.known_as(rt).is_some_and(|t| !t.starts_with('&')) {
+            return Some(vec![x]);
+        }
+        let to = match self.own(&x) {
+            Ty::RefMut(y) => Some(*y),
+            Ty::Ref(y) if !is_mut => Some(*y),
+            Ty::Ref(_) => return None,
+            _ => self.std_target(&x),
+        };
+        match to {
+            Some(y) => Some(vec![x, y]),
+            None if self.deref_step(&x).is_some() => None,
+            None => Some(vec![x]),
+        }
+    }
+
+    // The Target of a type of std's that is no reference and has no `deref` in std.rsi or src/std.
+    pub(super) fn std_target(&self, t: &Ty) -> Option<Ty> {
+        match self.own(t) {
+            Ty::Con(n, args) if ["Box", "Rc", "Arc", "Guard", "Lazy", "Cow"].contains(&n.as_str()) => Some(args[0].clone()),
+            t => contents(&t),
+        }
+    }
+}

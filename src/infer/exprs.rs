@@ -1,0 +1,817 @@
+// The types of expressions.
+use super::*;
+
+impl Cx {
+    pub fn infer(&mut self, e: &Expr) -> Ty {
+        let t = self.infer_kind(e);
+        self.types[e.id] = t.clone();
+        t
+    }
+
+    // For a name as macros write it, what it can mean: itself, what whoever defined that macro calls so,
+    // and so on, each with the id from which on the macro does not see variables any more.
+    // `let x = 1; macro_rules! m { () => { x } } let x = 2; m!()` is 1.
+    pub fn meanings<'a>(&self, name: &'a str) -> Vec<(&'a str, usize)> {
+        let mut out = vec![(name, usize::MAX)];
+        let mut name = name;
+        let mut limit = usize::MAX;
+        while let Some(at) = name.rfind('#') {
+            if at == 1 && is_raw(name) {
+                break;
+            }
+            if let Some(since) = name[at + 1..].parse().ok().and_then(|m: usize| self.macro_since.get(&m)) {
+                limit = limit.min(*since);
+            }
+            name = &name[..at];
+            out.push((name, limit));
+        }
+        out
+    }
+
+    pub(super) fn local(&self, name: &str) -> Option<Ty> {
+        self.local_at(name).map(|l| l.0)
+    }
+
+    // And the id of its pattern.
+    pub(super) fn local_at(&self, name: &str) -> Option<(Ty, usize)> {
+        if let Some(l) = self.locals.iter().rev().find(|l| l.name == name) {
+            return Some((l.ty.clone(), l.at));
+        }
+        if !name.contains('#') {
+            return None;
+        }
+        for (name, limit) in self.meanings(name) {
+            if let Some(l) = self.locals.iter().rev().find(|l| l.name == name && l.at < limit) {
+                if self.locals.iter().rev().find(|l| l.name == name).is_some_and(|newest| newest.at != l.at) {
+                    self.held.borrow_mut().insert(name.to_string());
+                }
+                return Some((l.ty.clone(), l.at));
+            }
+        }
+        None
+    }
+
+    pub(super) fn future_output(&mut self, t: &Ty, line: usize) -> Ty {
+        self.solve_pending();
+        let t = self.shallow(&strip(&self.shallow(t)));
+        match self.project(&t, "Output", None) {
+            Some(t) => t,
+            None => die(line, "`.await` needs a future"),
+        }
+    }
+
+    pub(super) fn infer_kind(&mut self, e: &Expr) -> Ty {
+        let want = if self.want.is_some() { self.want.take() } else { None };
+        match &e.kind {
+            ExprKind::Int(_, suffix) => if suffix.is_empty() { self.fresh_kind('i') } else { con(suffix) },
+            ExprKind::Float(s) => if s.ends_with("f32") { con("f32") } else { self.fresh_kind('f') },
+            ExprKind::Str(_) => ref_to(con("str")),
+            ExprKind::Char(_) => con("char"),
+            ExprKind::Bool(_) => con("bool"),
+            ExprKind::Path(_) if self.is_box_new(e) => {
+                // `.map(Box::new)`
+                let t = self.fresh();
+                let boxed = self.boxed_ty(e, t.clone());
+                let f = Ty::Fn(vec![t], Box::new(boxed));
+                if self.low { con1("fnitem", f) } else { f }
+            }
+            ExprKind::Path(p) => {
+                self.want = want;
+                let t = self.path(e, p);
+                self.want = None;
+                t
+            }
+            ExprKind::Unary(op, inner) => self.unary(e, op, inner),
+            ExprKind::Ref(is_mut, inner) => {
+                let t = self.infer(inner);
+                if *is_mut { mut_to(t) } else { ref_to(t) }
+            }
+            ExprKind::Binary(op, a, b) => self.binary(e, op, a, b),
+            ExprKind::Assign(op, a, b) => self.assign(e, op, a, b),
+            ExprKind::Call(f, args) => {
+                self.want = want;
+                let t = self.call(e, f, args);
+                if self.is_once(&self.types[f.id].clone()) {
+                    self.once.insert(e.id);
+                }
+                self.want = None;
+                t
+            }
+            ExprKind::Method(recv, name, gens, args) => {
+                self.want = want;
+                let t = self.method(e, recv, name, gens, args);
+                self.want = None;
+                t
+            }
+            ExprKind::Field(base, name) => {
+                let t = self.infer(base);
+                self.field(e, &t, name)
+            }
+            ExprKind::Index(base, idx) => self.index(e, base, idx),
+            ExprKind::Range(a, b, incl) => {
+                let v = self.fresh();
+                for x in [a, b] {
+                    if let Some(x) = x {
+                        let t = self.infer(x);
+                        self.unify(&v, &strip(&self.shallow(&t)));
+                    }
+                }
+                let name = range_type(a.is_some(), b.is_some(), *incl);
+                if name == "RangeFull" { con(name) } else { con1(name, v) }
+            }
+            ExprKind::Cast(inner, t) => {
+                let low = self.lower(t);
+                let t = self.holes(&low);
+                match &t {
+                    Ty::Fn(_, _) | Ty::RefMut(_) | Ty::Ref(_) => self.check(inner, &t),
+                    Ty::Con(n, _) if n.starts_with("dyn ") || n == "Rc" || n == "fnptr" || is_own(&t) => self.check(inner, &t),
+                    Ty::Con(n, to) if n == "*ptr" => {
+                        let from = self.infer(inner);
+                        let mut same = false;
+                        let from = match self.raw(&from) {
+                            Ty::Ref(x) | Ty::RefMut(x) => {
+                                same = true; // nothing but itself, without a second `as`
+                                self.raw(&x)
+                            }
+                            Ty::Con(n, x) if n == "*ptr" => self.raw(&x[0]),
+                            other => {
+                                self.unify(&other, &con("usize"));
+                                return t;
+                            }
+                        };
+                        match (&from, self.raw(&to[0])) {
+                            // `a = &*(p as *const _ as *const _)`: other uses say what `_` is, or it is the same as before.
+                            (_, Ty::Var(_)) if !same => self.casts.push((from, to[0].clone())),
+                            (_, Ty::Var(_)) | (Ty::Var(_), _) => self.unify(&from, &to[0]),
+                            _ => {}
+                        }
+                    }
+                    _ => {
+                        let from = self.infer(inner);
+                        // `3_000_000_000 as i64` is an i64 from the start.
+                        let mut x = &**inner;
+                        while let ExprKind::Unary(op, y) = &x.kind {
+                            if op == "*" {
+                                break;
+                            }
+                            x = y;
+                        }
+                        if let (ExprKind::Int(_, _), Ty::Var(_), true) = (&x.kind, self.raw(&from), is_int(&con_name(&t))) {
+                            self.unify(&from, &t);
+                        }
+                        if let (Ty::Var(_), Ty::Fn(_, _)) = (&t, self.shallow(&from)) {
+                            self.unify(&t, &from); // `.map(project as _)`
+                        }
+                    }
+                }
+                t
+            }
+            ExprKind::Try(inner) => {
+                let t = self.infer(inner);
+                self.solve_pending();
+                let ret = self.rets.last().cloned().unwrap_or(unit());
+                if !self.known(&t) {
+                    // `|x| Ok(x? + 1)`: whoever calls it says what it is.
+                    let out = self.fresh();
+                    self.pending.push(Pending::Try(t, out.clone(), ret, e.line));
+                    return out;
+                }
+                self.tried(&t, &ret, e.line)
+            }
+            ExprKind::If(_, _, _) | ExprKind::Match(_, _) => self.branches(e, None),
+            ExprKind::Let(p, inner) => {
+                let t = self.infer(inner);
+                self.solve_pending();
+                self.bind_pat(p, &t, RefKind::Move);
+                con("bool")
+            }
+            ExprKind::Block(b) => self.block(b, None),
+            ExprKind::Labeled(label, b) => {
+                let v = self.fresh();
+                self.loops.push((label.clone(), v.clone()));
+                let t = self.block(b, None);
+                self.loops.pop();
+                if !self.diverges(b) {
+                    self.unify(&v, &t);
+                }
+                v
+            }
+            ExprKind::Async(b, _) => {
+                let v = self.fresh();
+                self.rets.push(v.clone());
+                let loops = std::mem::take(&mut self.loops);
+                let t = self.block(b, Some(v.clone()));
+                self.loops = loops;
+                self.rets.pop();
+                self.unify(&v, &t);
+                con1("Future", v)
+            }
+            ExprKind::Await(inner) => {
+                let t = self.infer(inner);
+                self.future_output(&t, e.line)
+            }
+            ExprKind::While(label, c, b) => {
+                let mark = self.locals.len();
+                self.infer(c);
+                self.loops.push((label.clone(), unit()));
+                self.block(b, None);
+                self.loops.pop();
+                self.locals.truncate(mark);
+                unit()
+            }
+            ExprKind::Loop(label, b) => {
+                let v = self.fresh();
+                self.loops.push((label.clone(), v.clone()));
+                self.block(b, None);
+                self.loops.pop();
+                v
+            }
+            ExprKind::For(label, p, it, b) => {
+                let t = self.infer(it);
+                self.solve_pending();
+                let item = match self.item_of(&t) {
+                    Some(i) => i,
+                    // `for x in &made`, and only further down is said what collect() has made.
+                    None if !self.known(&strip(&t)) => {
+                        let item = self.fresh();
+                        self.looped.push((t.clone(), e.line));
+                        self.pending.push(Pending::Item(t, item.clone()));
+                        item
+                    }
+                    None => die(e.line, &format!("cannot iterate over `{}`", show(&self.full(&t)))),
+                };
+                // `&mut <[(usize, char); 9] as Array>::Item`
+                let item = if has_proj(&item) { self.holes(&item) } else { item };
+                let mark = self.locals.len();
+                self.bind_pat(p, &item, RefKind::Move);
+                self.loops.push((label.clone(), unit()));
+                self.block(b, None);
+                self.loops.pop();
+                self.locals.truncate(mark);
+                unit()
+            }
+            ExprKind::Break(label, v) => {
+                if let Some(v) = v {
+                    let found = self.loops.iter().rev().find(|l| label.is_empty() || l.0 == *label).cloned();
+                    if let Some(l) = found {
+                        self.check(v, &l.1);
+                    }
+                }
+                self.fresh()
+            }
+            ExprKind::Continue(_) => self.fresh(),
+            ExprKind::Return(v) => {
+                if let Some(v) = v {
+                    let want = self.rets[self.rets.len() - 1].clone();
+                    self.check(v, &want);
+                }
+                self.fresh()
+            }
+            ExprKind::Closure(params, body, _) => {
+                let w = unit();
+                let t = self.closure(params, body, &w);
+                self.closure_type(e.id, t)
+            }
+            ExprKind::Tuple(items) => {
+                if items.is_empty() {
+                    return unit();
+                }
+                let mut tys = Vec::new();
+                for i in items {
+                    tys.push(self.infer(i));
+                }
+                tuple(tys)
+            }
+            ExprKind::Array(items, is_vec) => {
+                let v = self.fresh();
+                for i in items {
+                    self.check(i, &v);
+                }
+                array_ty(v, items.len(), *is_vec)
+            }
+            ExprKind::Repeat(x, n, is_vec) => {
+                let t = self.infer(x);
+                self.check(n, &con("usize"));
+                if *is_vec {
+                    return con1("Vec", t);
+                }
+                let len = con(&format!("#{}", self.eval(n)));
+                Ty::Con("Array".to_string(), vec![t, len])
+            }
+            ExprKind::Struct(p, fields, base) => match self.braces_ctor(&p.canon, p.owner.as_ref()) {
+                Some(c) => {
+                    if let Some(w) = &want {
+                        self.unify(w, &c.ty);
+                    }
+                    let gens = if c.variant.is_empty() || !p.gens.is_empty() { &p.gens } else { &p.owner_gens };
+                    if !gens.is_empty() {
+                        // `Pair::<u8> { a, b }`
+                        if let Ty::Con(n, _) = &c.ty {
+                            let low = self.lower(&Ty::Con(n.clone(), gens.clone()));
+                            let t = self.holes(&low);
+                            self.unify(&c.ty, &t);
+                        }
+                    }
+                    for f in fields {
+                        match c.fields.iter().find(|d| d.name == f.name) {
+                            Some(d) => self.check(&f.value, &d.ty),
+                            None => die(e.line, &format!("no field `{}`", f.name)),
+                        }
+                    }
+                    if let Some(b) = base {
+                        self.check(b, &c.ty);
+                    }
+                    c.ty
+                }
+                None => die(e.line, &format!("unknown struct `{}`", p.segs.join("::"))),
+            },
+            ExprKind::Format(pieces) => {
+                for p in pieces {
+                    for a in &p.spec_args {
+                        self.check(a, &con("usize"));
+                    }
+                    if let Some(a) = &p.arg {
+                        self.infer(a);
+                    }
+                }
+                con("String")
+            }
+            ExprKind::Macro(name, _) if ["?asm", "?naked_asm", "asm"].contains(&name.as_str()) => die(e.line, "there is no assembler in Ruby"),
+            ExprKind::Macro(name, _) if name.starts_with('?') => die(e.line, &format!("macro `{}!` is not supported", &name[1..])),
+            ExprKind::Macro(name, args) => {
+                let mut tys = Vec::new();
+                for a in args {
+                    if tys.len() == 1 && self.is_pointer(&tys[0]) && (name.ends_with("assert_eq") || name.ends_with("assert_ne")) {
+                        let want: Ty = tys[0].clone();
+                        self.check(a, &want);
+                        tys.push(want);
+                        continue;
+                    }
+                    tys.push(self.infer(a));
+                }
+                match name.as_str() {
+                    "format" => con("String"),
+                    "format_args" => con("Arguments"),
+                    "matches" => con("bool"),
+                    "dbg" => tys.remove(1),
+                    "write" | "writeln" => {
+                        // On a type with its own fmt::Write, it is a call to that. So it is on an io::Write.
+                        let mut at = Some(tys[0].clone());
+                        while let Some(t) = at {
+                            let name = con_name(&self.shallow(&t));
+                            let own = self.is_user(&name) || name.starts_with("dyn ");
+                            let text = own && !is_borrow(&self.shallow(&t)) && self.traits.contains_key("std::fmt::Write") && self.implements(&t, "std::fmt::Write");
+                            if text || (self.traits.contains_key("std::Write") && self.known(&t) && self.implements(&t, "std::Write")) {
+                                let mut res = self.find_method(&tys[0], "write_fmt", e.line);
+                                let i = self.inst(res.callee.sig, Some(res.recv.clone()), &Vec::new());
+                                res.callee = i.callee;
+                                self.res.insert(e.id, res);
+                                return i.ret;
+                            }
+                            at = self.deref_step(&t);
+                        }
+                        let io = ["Stdout", "Stderr", "Vec", "File"].contains(&con_name(&self.full(&tys[0])).as_str());
+                        Ty::Con("Result".to_string(), vec![unit(), con(if io { "io::Error" } else { "FmtError" })])
+                    }
+                    "assert_eq" | "assert_ne" | "debug_assert_eq" | "debug_assert_ne" => {
+                        if let Some(c) = self.foreign_cmp(&tys[0], &tys[1], "eq") {
+                            self.calls.insert(e.id, c);
+                        } else {
+                            self.unify(&tys[0], &tys[1]);
+                        }
+                        unit()
+                    }
+                    "panic" | "unreachable" | "todo" | "unimplemented" => self.fresh(),
+                    _ => unit(),
+                }
+            }
+        }
+    }
+
+    // Only a comparison with another type goes through its own method; `Self == Self` is `==`.
+    pub(super) fn foreign_cmp(&mut self, a: &Ty, b: &Ty, name: &str) -> Option<Callee> {
+        if has_var(&self.resolved(b)) {
+            self.solve_pending(); // `a == Vec::from(&bytes[..])`
+        }
+        // `impl PartialEq<B> for &A` is found as it stands; std's own impl takes a `&` off both sides.
+        let (mut x, mut y) = (self.shallow(a), self.shallow(b));
+        let lent = is_borrow(&y);
+        loop {
+            // A type with itself is what `==` is for.
+            let other_type = is_borrow(&x) || self.is_user(&con_name(&x)) && (con_name(&x) != con_name(&y) || is_borrow(&y));
+            if other_type && self.known(&x) && self.known(&y) {
+                let ids = self.operator(&x, name);
+                let exact = ids.into_iter().find(|i| is_borrow(&self.sigs[*i].self_ty) == is_borrow(&x) && self.matches(&self.sigs[*i].params[0], &ref_to(y.clone()), &mut HashMap::new()));
+                if let Some(id) = exact {
+                    let i = self.inst(id, Some(x), &Vec::new());
+                    self.unify(&i.params[0], &ref_to(y));
+                    return Some(i.callee);
+                }
+            }
+            let (Ty::Ref(inner), Ty::Ref(other)) = (x.clone(), y.clone()) else { break };
+            x = self.shallow(&inner);
+            y = self.shallow(&other);
+        }
+        let a = self.shallow(&strip(&self.shallow(a)));
+        let b = self.shallow(&strip(&self.shallow(b)));
+        let (fa, fb) = (self.resolved(&a), self.resolved(&b));
+        let alike = con_name(&a) == con_name(&b) && (fa == fb || has_var(&fa) || has_var(&fb) || !self.is_user(&con_name(&a)));
+        if alike || !self.known(&a) || !self.known(&b) {
+            return None;
+        }
+        let ids = self.operator(&a, name);
+        // `impl<T> PartialEq<&T> for A` is about references.
+        let about_refs = |i: &usize| matches!(&self.sigs[*i].params[0], Ty::Ref(x) if matches!(&**x, Ty::Ref(t) if matches!(&**t, Ty::Param(_))));
+        let id = ids.into_iter().find(|i| (lent || !about_refs(i)) && self.matches(&strip(&self.sigs[*i].params[0]), &b, &mut HashMap::new()))?;
+        let i = self.inst(id, Some(a), &Vec::new());
+        self.unify(&strip(&i.params[0]), &b);
+        Some(i.callee)
+    }
+
+    // What is behind any references, a Box or an Arc being something by itself.
+    pub(super) fn unborrowed(&self, t: &Ty) -> Ty {
+        match self.own(t) {
+            Ty::Ref(x) | Ty::RefMut(x) => self.unborrowed(&x),
+            other => other,
+        }
+    }
+
+    // The same, with its tag.
+    pub(super) fn unborrowed_tagged(&self, t: &Ty) -> Ty {
+        match self.tagged(t) {
+            Ty::Tag(_, x) if is_borrow(&x) => self.unborrowed_tagged(&x),
+            Ty::Ref(x) | Ty::RefMut(x) => self.unborrowed_tagged(&x),
+            t if is_own(&t) => t,
+            other => match strip(&other) {
+                Ty::Var(v) if self.bind[v].is_some() => self.unborrowed_tagged(&Ty::Var(v)), // `Pin<_>`, and `_` is a `&mut T`
+                inner => inner,
+            },
+        }
+    }
+
+    pub fn is_pointer(&self, t: &Ty) -> bool {
+        let t = self.root(t);
+        is_mark(&t, "*ptr") || is_mark(&t, "NonNull")
+    }
+
+    pub(super) fn unary(&mut self, e: &Expr, op: &str, inner: &Expr) -> Ty {
+        let t = self.infer(inner);
+        let t = self.shallow(&t);
+        if op == "*" {
+            if !self.known(&t) {
+                self.solve_pending();
+            }
+            if let Ty::Con(n, args) = self.raw(&self.types[inner.id]) {
+                if n == "Box" {
+                    return args[0].clone();
+                }
+            }
+            if let Some(x) = contents(&t) {
+                return x;
+            }
+            return match self.deref_step(&t) {
+                Some(x) => x,
+                None => self.shallow(&t), // a Box
+            };
+        }
+        let name = if op == "-" { "neg" } else { "not" };
+        let own = self.own(&self.types[inner.id]);
+        for s in [own, t.clone(), strip(&t)] {
+            let ids = self.operator(&s, name);
+            if !ids.is_empty() {
+                let i = self.inst(ids[0], Some(s), &Vec::new());
+                self.calls.insert(e.id, i.callee);
+                return i.ret;
+            }
+        }
+        strip(&t)
+    }
+
+    pub(super) fn assign(&mut self, e: &Expr, op: &str, a: &Expr, b: &Expr) -> Ty {
+        if op == "=" {
+            if let ExprKind::Path(p) = &a.kind {
+                if p.segs[0] == "_" {
+                    self.types[a.id] = self.infer(b);
+                    return unit();
+                }
+            }
+            if let ExprKind::Tuple(items) | ExprKind::Array(items, _) = &a.kind {
+                let got = self.infer(b);
+                if let Ty::Con(n, args) = self.shallow(&got) {
+                    let args = if n == "tuple" { args } else { vec![args[0].clone(); items.len()] };
+                    for (i, t) in items.iter().zip(&args) {
+                        let blank = match &i.kind {
+                            ExprKind::Path(p) => p.segs[0] == "_",
+                            _ => false,
+                        };
+                        if !blank {
+                            let x = self.infer(i);
+                            self.unify(&x, t);
+                        } else {
+                            self.types[i.id] = t.clone();
+                        }
+                    }
+                }
+                return unit();
+            }
+            let t = self.infer(a);
+            self.check(b, &t);
+            return unit();
+        }
+        let t = self.infer(a);
+        let u = self.infer(b);
+        let mut s = self.unborrowed(&t);
+        if self.operator(&s, op_method(op)).is_empty() {
+            s = strip(&s);
+        }
+        let mut ids = self.operator(&s, op_method(op));
+        if !is_user_side(self, &s) {
+            // `u32 /= Wrapper` may exist; `u32 /= 10` is still the usual thing.
+            ids.retain(|i| self.matches(&strip(&self.sigs[*i].params[0]), &strip(&self.shallow(&u)), &mut HashMap::new()));
+        }
+        if !ids.is_empty() {
+            let id = self.pick(&s, &ids, &vec![u.clone()], e.line);
+            let i = self.inst(id, Some(s), &Vec::new());
+            self.unify(&i.params[0], &u);
+            self.lent_operand(b, &u, &i.params[0]);
+            self.calls.insert(e.id, i.callee);
+            return unit();
+        }
+        if op != "<<=" && op != ">>=" && con_name(&s) != "Cow" {
+            self.unify(&t, &u);
+        }
+        unit()
+    }
+
+    // `bytes.as_ref()[..n]`: of what an array, a Vec or a String can be seen as, this is the one that can be cut.
+    pub(super) fn settle_as_ref(&mut self, t: &Ty) {
+        let wanted = strip(&self.shallow(t));
+        let from = self.pending.iter().find_map(|p| match p {
+            Pending::AsRef(to, from) if self.shallow(to) == self.shallow(&wanted) => Some(strip(&self.shallow(from))),
+            _ => None,
+        });
+        match from {
+            Some(Ty::Con(n, args)) if n == "Vec" || n == "Array" => self.unify(&wanted, &slice_of(args[0].clone())),
+            Some(Ty::Con(n, _)) if n == "String" || n == "str" => self.unify(&wanted, &con("str")),
+            _ => {}
+        }
+    }
+
+    // `list *= &other` with `impl MulAssign<&[u64]>`: what is lent may only deref to what is asked for.
+    pub(super) fn lent_operand(&mut self, b: &Expr, have: &Ty, want: &Ty) {
+        let (h, w) = (self.shallow(have), self.shallow(want));
+        if is_borrow(&h) && is_borrow(&w) && self.is_user(&con_name(&h)) && !is_con(&strip(&w), &con_name(&h)) {
+            self.expect.insert(b.id, w);
+        }
+    }
+
+    pub(super) fn index(&mut self, e: &Expr, base: &Expr, idx: &Expr) -> Ty {
+        let bt = self.infer(base);
+        let it = self.infer(idx);
+        if !self.known(&bt) {
+            self.solve_pending();
+        }
+        if !self.known(&strip(&self.shallow(&bt))) {
+            self.settle_as_ref(&bt);
+        }
+        let mut chain = vec![self.shallow(&bt)];
+        // `impl Index<..> for Box<Mine>` comes before what the box holds.
+        let mut whole = self.own(&bt);
+        while let Ty::Ref(x) | Ty::RefMut(x) = &whole {
+            whole = self.own(x);
+        }
+        let ids: Vec<usize> = if is_own(&whole) { self.lookup_own(&whole, "index") } else { Vec::new() };
+        let ids: Vec<usize> = ids.into_iter().filter(|i| self.sigs[*i].user && self.sigs[*i].trait_name == "Index").collect();
+        if !ids.is_empty() {
+            let id = self.pick(&whole, &ids, &vec![it.clone()], e.line);
+            let i = self.inst(id, Some(whole.clone()), &Vec::new());
+            self.unify(&i.params[0], &it);
+            self.calls.insert(e.id, i.callee);
+            while let Ty::Ref(x) | Ty::RefMut(x) = self.own(&chain[chain.len() - 1]) {
+                chain.push(self.shallow(&x));
+            }
+            self.chains.insert(e.id, chain);
+            return match self.shallow(&i.ret) {
+                Ty::Ref(x) => *x,
+                other => other,
+            };
+        }
+        loop {
+            let t = self.shallow(&chain[chain.len() - 1]);
+            let is_range = cuts(&strip(&self.shallow(&it)));
+            // `impl Index<Span> for [u8]`
+            let of_ours = !is_range && self.is_user(&con_name(&self.shallow(&it)));
+            let found = match &t {
+                Ty::Con(n, args) => match n.as_str() {
+                    "Vec" | "Array" | "VecDeque" | "LinkedList" if !of_ours => {
+                        if is_range { 
+                            self.unify(&it, &con1("Range", con("usize")));
+                            Some(slice_of(args[0].clone()))
+                        } else {
+                            self.unify(&it, &con("usize"));
+                            Some(args[0].clone())
+                        }
+                    }
+                    "String" | "str" if !of_ours => {
+                        self.unify(&it, &con1("Range", con("usize")));
+                        Some(con("str"))
+                    }
+                    "HashMap" | "BTreeMap" => {
+                        self.unify(&it, &args[0]);
+                        Some(args[1].clone())
+                    }
+                    _ => {
+                        let ids: Vec<usize> = self.lookup(&t, "index").into_iter().filter(|i| self.sigs[*i].trait_name == "Index" || !self.sigs[*i].user).collect();
+                        if ids.is_empty() { None } else {
+                            let id = self.pick(&t, &ids, &vec![it.clone()], e.line);
+                            let i = self.inst(id, Some(t.clone()), &Vec::new());
+                            self.unify(&i.params[0], &it);
+                            self.calls.insert(e.id, i.callee);
+                            Some(match self.shallow(&i.ret) {
+                                Ty::Ref(x) => *x,
+                                other => other,
+                            })
+                        }
+                    }
+                },
+                _ => None,
+            };
+            if let Some(out) = found {
+                self.chains.insert(e.id, chain);
+                return out;
+            }
+            let next = match &t {
+                Ty::Con(n, args) if n == "Array" => Some(slice_of(args[0].clone())),
+                _ => self.deref_step(&t),
+            };
+            match next {
+                Some(next) => chain.push(next),
+                None => die(e.line, &format!("cannot index into `{}`", show(&self.full(&t)))),
+            }
+        }
+    }
+
+    pub(super) fn field(&mut self, e: &Expr, t: &Ty, name: &str) -> Ty {
+        if !self.known(t) {
+            self.solve_pending();
+        }
+        if name == "_0" {
+            // `AssertUnwindSafe(x).0`: in Ruby that is x all along.
+            let mut own = self.raw(t);
+            while let Ty::Ref(x) | Ty::RefMut(x) = &own {
+                own = self.raw(x);
+            }
+            if let (Ty::Con(_, args), true) = (&own, is_mark(&own, "AssertUnwindSafe")) {
+                self.through.insert(e.id);
+                return args[0].clone();
+            }
+        }
+        let mut chain = vec![self.shallow(t)];
+        loop {
+            let cur = self.shallow(&chain[chain.len() - 1]);
+            if let Ty::Con(n, args) = &cur {
+                if n == "tuple" {
+                    let i: usize = name[1..].parse().unwrap();
+                    self.chains.insert(e.id, chain);
+                    return args[i].clone();
+                }
+                let field = self.structs.get(n).and_then(|s| s.fields.iter().find(|f| f.name == name && n != "ManuallyDrop" && (!self.is_user(n) || self.sees(f.seen_in))).map(|f| (s.generics.clone(), f.ty.clone())));
+                if let Some((generics, ty)) = field {
+                    self.chains.insert(e.id, chain);
+                    return self.field_ty(&generics, args, &ty);
+                }
+            }
+            if let Ty::Var(_) = &cur {
+                die(e.line, &format!("cannot infer the type of `.{}`'s owner; add an annotation", name));
+            }
+            match self.deref_step(&cur) {
+                Some(next) => chain.push(next),
+                // What macros write sees more than this knows.
+                None if self.strict.replace(false) => {
+                    let t = self.field(e, t, name);
+                    self.strict.set(true);
+                    return t;
+                }
+                None => die(e.line, &format!("no field `{}` on `{}`", name, show(&self.full(t)))),
+            }
+        }
+    }
+
+    pub(super) fn binary(&mut self, e: &Expr, op: &str, a: &Expr, b: &Expr) -> Ty {
+        let ta = self.infer(a);
+        // `p == &x`: whatever a pointer is compared with becomes one.
+        if self.is_pointer(&ta) && op != "&&" && op != "||" {
+            self.check(b, &ta);
+            return con("bool");
+        }
+        let tb = self.infer(b);
+        if op == "&&" || op == "||" {
+            return con("bool");
+        }
+        if !self.known(&ta) || !self.known(&tb) {
+            self.solve_pending();
+        }
+        let ra = self.shallow(&ta);
+        let rb = self.shallow(&tb);
+        // `x != key` with a key that is a `&i32`, and nothing known of x: then x is one, too.
+        for (x, y) in [(&ra, &rb), (&rb, &ra)] {
+            let number = |t: &Ty| matches!(self.shallow(&strip(t)), Ty::Var(v) if self.kinds[v] != 'a') || scalar(&self.shallow(&strip(t)));
+            if matches!(x, Ty::Var(v) if self.kinds[*v] == 'a') && matches!(y, Ty::Ref(_)) && number(y) {
+                self.unify(x, y);
+            }
+        }
+        let (ra, rb) = (self.shallow(&ra), self.shallow(&rb));
+        let sa = self.shallow(&strip(&ra));
+        let sb = self.shallow(&strip(&rb));
+        if ["==", "!=", "<", ">", "<=", ">="].contains(&op) {
+            let cmp = if op == "==" || op == "!=" { "eq" } else { "partial_cmp" };
+            let own = match op {
+                "!=" => "ne",
+                "<" => "lt",
+                "<=" => "le",
+                ">" => "gt",
+                ">=" => "ge",
+                _ => cmp,
+            };
+            let own = if own == cmp { None } else { self.foreign_cmp(&ta, &tb, own) };
+            if let Some(c) = own.or_else(|| self.foreign_cmp(&ta, &tb, cmp)) {
+                self.calls.insert(e.id, c);
+                return con("bool");
+            }
+            if con_name(&sa) == con_name(&sb) || !self.known(&sa) || !self.known(&sb) || con_name(&sa) == "_" || con_name(&sb) == "_" {
+                self.unify(&sa, &sb);
+            } else {
+                self.unify(&ra, &rb);
+            }
+            return con("bool");
+        }
+        // `3 * duration`: which integer (or float) the literal is depends on who can multiply one.
+        if let (Ty::Var(v), Ty::Con(n, _)) = (&sa, &sb) {
+            let owners: &[&str] = match self.kinds[*v] {
+                'i' if self.is_user(n) => &["i32", "i64", "u32", "u64", "usize", "u8", "u16", "i8", "i16", "i128", "u128", "isize"],
+                'f' if self.is_user(n) => &["f64", "f32"],
+                _ => &[],
+            };
+            for owner in owners {
+                let ids = self.under(owner, op_method(op));
+                if let Some(id) = ids.into_iter().find(|i| self.matches(&strip(&self.sigs[*i].params[0]), &sb, &mut HashMap::new())) {
+                    self.unify(&sa, &con(owner));
+                    let i = self.inst(id, Some(con(owner)), &Vec::new());
+                    self.unify(&i.params[0], &rb);
+                    self.calls.insert(e.id, i.callee);
+                    return i.ret;
+                }
+            }
+        }
+        // `&a + b` is what `impl Add<B> for &A` says and nothing else: operators take no reference off.
+        let (left, right) = (self.own(&ta), self.own(&tb));
+        if self.known(&left) && self.known(&right) {
+            let exact = self.operator(&left, op_method(op)).into_iter().find(|i| {
+                let s = &self.sigs[*i];
+                let mut map = HashMap::new();
+                let same = is_borrow(&s.self_ty) == is_borrow(&left) || matches!(s.self_ty, Ty::Param(_));
+                same && self.matches(&s.self_ty, &left, &mut map) && self.matches(&s.params[0], &right, &mut map) && self.bounds_hold(&s.bounds, &map)
+            });
+            if let Some(id) = exact {
+                let i = self.inst(id, Some(left), &Vec::new());
+                self.unify(&i.params[0], &right);
+                self.calls.insert(e.id, i.callee);
+                return i.ret;
+            }
+        }
+        let bare = self.unborrowed(&ta);
+        for s in [&bare, &ra, &sa] {
+            let ids = self.operator(s, op_method(op));
+            if ids.is_empty() {
+                continue;
+            }
+            // `u64 | Mask` may be the program's, and then `u64 | u64` still is not: no complaint if none fits.
+            let line = if is_user_side(self, &sa) { e.line } else { 0 };
+            let id = self.pick(s, &ids, &vec![rb.clone()], line);
+            if !is_user_side(self, &sa) && !self.matches(&strip(&self.sigs[id].params[0]), &sb, &mut HashMap::new()) {
+                continue;
+            }
+            let i = self.inst(id, Some(s.clone()), &Vec::new());
+            self.unify(&i.params[0], &rb);
+            self.lent_operand(b, &tb, &i.params[0]);
+            self.calls.insert(e.id, i.callee);
+            return i.ret;
+        }
+        let na = con_name(&sa);
+        if na == "str" || na == "String" {
+            if let Ty::Con(n, args) = &sb {
+                if n == "Cow" {
+                    self.unify(&args[0], &con("str"));
+                }
+            }
+            return con("String");
+        }
+        if na == "HashSet" || na == "BTreeSet" || na == "Cow" {
+            return sa;
+        }
+        if op != "<<" && op != ">>" {
+            self.unify(&sa, &sb);
+        }
+        sa
+    }
+}

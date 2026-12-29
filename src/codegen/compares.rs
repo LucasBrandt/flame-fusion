@@ -1,0 +1,439 @@
+// Comparing, ordering, sorting and hashing: who asks whom, and whether anybody could tell.
+use super::*;
+
+impl Gen {
+    // Whether something in a value of this type compares in ways of its own: such that `test` knows.
+    pub(super) fn compares_oddly(&mut self, t: &Ty, seen: &mut Vec<String>, test: &dyn Fn(&Gen, &str) -> bool) -> bool {
+        let own = strip(t);
+        let n = con_name(&own);
+        if test(self, &n) {
+            return true;
+        }
+        let shown = show(&own);
+        if seen.contains(&shown) {
+            return false;
+        }
+        seen.push(shown);
+        let parts = if self.cx.is_user(&n) { self.cx.field_types(&own) } else { payload(&own) };
+        parts.iter().any(|p| self.compares_oddly(p, seen, test))
+    }
+
+    // Something in it has an order of its own, but not the thing itself: `<` there finds its method.
+    pub(super) fn holds_order(&mut self, t: &Ty) -> bool {
+        self.orders_differ() && !self.splits_order(&con_name(&strip(t))) && self.has_order(t)
+    }
+
+    pub(super) fn has_order(&mut self, t: &Ty) -> bool {
+        self.orders_differ() && self.compares_oddly(t, &mut Vec::new(), &|g, n| g.splits_order(n))
+    }
+
+    pub(super) fn holds_ne(&mut self, t: &Ty) -> bool {
+        !self.own_ne.is_empty() && !self.own_ne.contains(&con_name(&strip(t))) && self.compares_oddly(t, &mut Vec::new(), &|g, n| g.own_ne.contains(n))
+    }
+
+    pub fn orders_differ(&self) -> bool {
+        !self.own_operators.is_empty() || !self.own_ne.is_empty() || !self.own_clone_from.is_empty() || self.own_order.iter().any(|t| !self.one_order.contains(t))
+    }
+
+    pub fn splits_order(&self, t: &str) -> bool {
+        let has = |tr: &str| self.cx.derives(t, tr) || self.cx.impls.get(tr).map(|l| l.iter().any(|i| con_name(&i.self_ty) == t)).unwrap_or(false);
+        self.own_operators.contains(t) || self.own_order.contains(t) && !self.one_order.contains(t) && has("Ord") && has("PartialOrd")
+    }
+
+    // A float somewhere inside a compound type.
+    pub(super) fn nested_float(&self, t: &Ty) -> bool {
+        let mut seen = Vec::new();
+        let own = !matches!(peel(t), Ty::Ref(_) | Ty::RefMut(_)) && (self.odd_eq.contains(&con_name(t)) || self.own_ne.contains(&con_name(t)));
+        !is_float(&con_name(t)) && !own && self.has_float(t, &mut seen)
+    }
+
+    pub(super) fn has_float(&self, t: &Ty, seen: &mut Vec<String>) -> bool {
+        match t {
+            Ty::Ref(x) | Ty::RefMut(x) => self.has_float(x, seen),
+            Ty::Con(n, args) => {
+                if is_float(n) || self.odd_eq.contains(n) || self.own_ne.contains(n) || args.iter().any(|a| self.has_float(a, seen)) {
+                    return true;
+                }
+                if !self.cx.is_user(n) || seen.contains(n) {
+                    return false;
+                }
+                seen.push(n.clone());
+                if let Some(s) = self.cx.structs.get(n) {
+                    return s.fields.iter().any(|f| self.has_float(&f.ty, seen));
+                }
+                match self.cx.enums.get(n) {
+                    Some(e) => e.variants.iter().any(|v| v.fields.iter().any(|f| self.has_float(&f.ty, seen))),
+                    None => false,
+                }
+            }
+            _ => false,
+        }
+    }
+
+    // Something looks at whether two values of this type are the same.
+    pub(super) fn compared(&mut self, t: &Ty) {
+        let t = strip(t);
+        let n = con_name(&t);
+        if !is_int(&n) && !is_float(&n) && !["bool", "char", "str", "String"].contains(&n.as_str()) {
+            self.compared_types.insert(show(&t), t);
+        }
+    }
+
+    pub fn compares_fns(&mut self) -> bool {
+        self.fn_items && std::mem::take(&mut self.compared_types).values().any(|t| self.compares_oddly(t, &mut Vec::new(), &|_, n| n == "fn"))
+    }
+
+    // A sort whose every step may show, or None if Ruby's own will do.
+    pub(super) fn sort(&mut self, r: &str, t: &Ty, name: &str, args: &Vec<Expr>, callee: &Callee, out: &Ty) -> Option<String> {
+        let item = payload(t)[0].clone();
+        let by = if name.contains("_by_key") { ":key" } else if name.contains("_by") { ":cmp" } else { "nil" };
+        let loud = match args.last() {
+            Some(f) if by != "nil" => self.is_loud(f),
+            _ => self.cx.callee(&strip(&item), "cmp", &Vec::new()).map(|c| self.is_loud_fn(c.sig)).unwrap_or(false),
+        };
+        let keyed = match args.last().map(|f| self.own_ty(f)) {
+            Some(Ty::Fn(_, key)) if by == ":key" => *key,
+            _ => item.clone(),
+        };
+        let tossed = by == ":key" && self.needs_drop(&keyed);
+        let loud = loud || tossed || by != ":cmp" && (self.has_order(&keyed) || self.has_loud_order(&keyed));
+        let select = name.starts_with("select");
+        let doubtful = match args.last() {
+            Some(f) if by == ":cmp" => self.is_doubtful(f, 0),
+            _ => self.orders_doubtfully(&keyed, &mut Vec::new()),
+        };
+        if !loud && !doubtful && (name.starts_with("sort_by") || name == "sort" || by == "nil" && !select && self.ties_are_equal(&item)) {
+            return None;
+        }
+        self.sorts = true;
+        let (size, _) = self.bytes_of(&item);
+        let at = if select { self.val(&args[0]) } else { String::new() };
+        // Names of their own: whatever the program calls its variables is in the closure and in the index.
+        let (list, place) = if select { (self.temp(), self.temp()) } else { (String::new(), String::new()) };
+        let how = if select { place.as_str() } else if name.contains("unstable") { ":unstable" } else { ":stable" };
+        let site = self.sites.plant();
+        let mut head = format!("{}{}.sort_exactly({}, {}, {}, {}, {}, {}", if select { list.clone() } else { atom(r) }, site, how, by, loud, size, self.cx.is_copy(&item), !self.has_cells(&item));
+        if tossed {
+            head.push_str(&format!(", {}", self.drop_parts(&keyed).unwrap_or("true".to_string())));
+        }
+        if by != "nil" && self.is_placed(&item) {
+            // While it sorts, items are wherever std puts them, but no two are in the same place.
+            let ty = self.type_ref(&item);
+            head.push_str(&format!(", place: ->(x) {{ Rust::Ptr.temp({}, x).cell }}", ty));
+        }
+        if by != "nil" {
+            let (inside, text) = self.block_arg(&args[args.len() - 1], false);
+            if inside && text.contains("Rust.owning(") {
+                // The call consumes the closure, and with it whatever the closure owned.
+                let f = free_name("f", &head);
+                head = format!("Rust.using({}) {{ |{}| {}, &{}) }}", &text[1..], f, head, f);
+            } else {
+                head = if inside { format!("{}, {})", head, text) } else { format!("{}){}", head, text) };
+            }
+        } else {
+            head.push(')');
+        }
+        if !select {
+            return Some(head);
+        }
+        let sig = self.cx.sigs[callee.sig].clone();
+        self.filling = Some(callee.clone());
+        let rest = self.fill(&sig, &list, callee, &vec![place.clone()], out);
+        Some(format!("{}.then {{ |{}| ({} = {}; {}; {}) }}", atom(r), list, place, at, head, rest))
+    }
+
+    // Might this comparison contradict itself, as `a.partial_cmp(b).unwrap_or(Equal)` does for NaN? What
+    // comes out then depends on which items get compared.
+    pub(super) fn is_doubtful(&self, e: &Expr, depth: usize) -> bool {
+        match &e.kind {
+            ExprKind::Closure(_, body, _) => self.is_doubtful_body(&Block { stmts: Vec::new(), tail: Some(body.clone()) }, depth),
+            ExprKind::Path(_) => self.cx.calls.get(&e.id).and_then(|c| self.cx.defs[c.sig].body.as_ref()).is_some_and(|b| self.is_doubtful_body(b, depth)),
+            _ => true,
+        }
+    }
+
+    // The same for the order of a type.
+    pub(super) fn orders_doubtfully(&mut self, t: &Ty, seen: &mut Vec<String>) -> bool {
+        let own = strip(t);
+        let shown = show(&own);
+        if seen.contains(&shown) {
+            return false;
+        }
+        seen.push(shown);
+        if !self.cx.is_user(&con_name(&own)) {
+            return payload(&own).iter().any(|p| self.orders_doubtfully(p, seen));
+        }
+        match self.cx.callee(&own, "cmp", &Vec::new()) {
+            Some(c) if self.cx.sigs[c.sig].user => self.cx.defs[c.sig].body.as_ref().is_some_and(|b| self.is_doubtful_body(b, 0)),
+            _ => self.cx.field_types(&own).iter().any(|p| self.orders_doubtfully(p, seen)),
+        }
+    }
+
+    pub(super) fn is_doubtful_body(&self, body: &Block, depth: usize) -> bool {
+        let mut partial = 0;
+        let mut certain = 0;
+        let mut other = depth > 3;
+        walk_block(body, &mut |x| match &x.kind {
+            ExprKind::Method(recv, m, _, _) => {
+                partial += if m == "partial_cmp" { 1 } else { 0 };
+                certain += if matches!((&recv.kind, m.as_str()), (ExprKind::Method(_, p, _, _), "unwrap" | "expect") if p == "partial_cmp") { 1 } else { 0 };
+            }
+            ExprKind::Binary(op, _, _) => other = other || ["<", ">", "<=", ">="].contains(&op.as_str()),
+            ExprKind::Call(f, _) if !other => {
+                if let Some(c) = self.cx.calls.get(&f.id) {
+                    let sig = &self.cx.sigs[c.sig];
+                    other = sig.name == "partial_cmp" || sig.user && self.cx.defs[c.sig].body.as_ref().is_some_and(|b| self.is_doubtful_body(b, depth + 1));
+                }
+            }
+            _ => {}
+        });
+        other || partial > certain
+    }
+
+    // Does evaluating this do anything but compute? What a closure or function calls counts too.
+    pub(super) fn is_loud(&self, e: &Expr) -> bool {
+        let body = match &e.kind {
+            ExprKind::Closure(_, body, _) => &**body,
+            ExprKind::Path(_) => return self.cx.calls.get(&e.id).map(|c| self.is_loud_fn(c.sig)).unwrap_or(true),
+            _ => return true,
+        };
+        self.is_loud_body(body)
+    }
+
+    pub(super) fn is_loud_body(&self, body: &Expr) -> bool {
+        let mut loud = false;
+        walk(body, &mut |x| {
+            let made = matches!(&x.kind, ExprKind::Call(_, _) | ExprKind::Method(_, _, _, _) | ExprKind::Struct(_, _, _));
+            loud = loud || made && self.destructors && self.cx.has_drop_glue(&self.own_ty(x), 0) || match &x.kind {
+                ExprKind::Assign(_, _, _) => true,
+                ExprKind::Macro(name, _) => name != "format" && name != "vec" && name != "matches",
+                ExprKind::Method(_, m, _, _) => match self.cx.res.get(&x.id) {
+                    Some(r) if self.cx.sigs[r.callee.sig].user => self.is_loud_fn(r.callee.sig),
+                    Some(r) => {
+                        let s = &self.cx.sigs[r.callee.sig];
+                        s.self_kind == SelfKind::Mut || ["Cell", "RefCell", "Mutex"].contains(&s.owner.as_str()) || s.owner.starts_with("Atomic")
+                    }
+                    None => m != "cmp" && m != "partial_cmp",
+                },
+                ExprKind::Call(f, _) => match self.cx.calls.get(&f.id) {
+                    Some(c) if self.cx.sigs[c.sig].user => self.is_loud_fn(c.sig),
+                    Some(_) => false,
+                    None => !matches!(&f.kind, ExprKind::Path(p) if p.canon[p.canon.len() - 1].starts_with(|c: char| c.is_uppercase())),
+                },
+                _ => false,
+            };
+        });
+        loud
+    }
+
+    // A function's body is not checked here, so this one goes by the look of it.
+    pub(super) fn is_loud_fn(&self, sig: usize) -> bool {
+        self.cx.defs[sig].body.as_ref().map(|b| self.audible.hears(b)).unwrap_or(false)
+    }
+
+    // Are two items of this type that compare as equal the same to anyone who looks?
+    pub(super) fn ties_are_equal(&self, t: &Ty) -> bool {
+        let n = con_name(t);
+        match t {
+            Ty::Ref(x) => self.ties_are_equal(x),
+            _ if is_int(&n) || ["bool", "char", "str", "String", "()"].contains(&n.as_str()) => true,
+            Ty::Con(_, args) if ["tuple", "Vec", "Option", "Result", "Reverse"].contains(&n.as_str()) => args.iter().all(|a| con_name(a).starts_with('[') || self.ties_are_equal(a)),
+            Ty::Con(_, args) if n == "Array" => self.ties_are_equal(&args[0]),
+            _ => self.cx.is_user(&n) && self.cx.derives(&n, "Ord") && self.cx.derives(&n, "PartialOrd"),
+        }
+    }
+
+    // Is there a cell right inside a value of this type?
+    pub(super) fn has_cells(&mut self, t: &Ty) -> bool {
+        self.holds_cells(t, &mut Vec::new())
+    }
+
+    // `within`: the types it is inside of, for those that contain themselves.
+    pub(super) fn holds_cells(&mut self, t: &Ty, within: &mut Vec<String>) -> bool {
+        let n = con_name(t);
+        match t {
+            Ty::Con(_, args) if ["Cell", "RefCell", "Mutex", "RwLock", "OnceCell", "UnsafeCell"].contains(&n.as_str()) || n.starts_with("Atomic") => !args.is_empty() || n.starts_with("Atomic"),
+            Ty::Con(_, args) if ["tuple", "Option", "Result", "Reverse", "Array"].contains(&n.as_str()) => args.iter().any(|a| self.holds_cells(a, within)),
+            Ty::Con(_, _) if self.cx.is_user(&n) && !self.cx.is_copy(t) => {
+                let key = show(t);
+                if within.contains(&key) {
+                    return false;
+                }
+                within.push(key);
+                let found = self.cx.field_types(t).iter().any(|f| self.holds_cells(f, within));
+                within.pop();
+                found
+            }
+            _ => false,
+        }
+    }
+
+    // How often a tree compares its keys only matters if somebody can tell: runtime/btree.rb.
+    pub(super) fn watch_tree(&mut self, sig: &Sig, t: &Ty, line: usize) {
+        if sig.user || !["BTreeMap", "BTreeSet"].contains(&sig.owner.as_str()) {
+            return;
+        }
+        self.trees = self.trees || self.loud_order && payload(&strip(t)).first().map(|k| self.has_loud_order(k)).unwrap_or(true);
+        let whole = ["append", "split_off"];
+        if self.loud_order && whole.contains(&sig.name.as_str()) {
+            let key = payload(&strip(t)).first().cloned().unwrap_or(unit());
+            if self.has_loud_order(&key) {
+                die(line, &format!("the order of these keys does more than compare, and Verneuil does not know how often `{}` asks for it", sig.name));
+            }
+        }
+    }
+
+    pub(super) fn has_loud_order(&mut self, t: &Ty) -> bool {
+        self.compares_oddly(t, &mut Vec::new(), &|g, n| g.loud_orders.contains(n))
+    }
+
+    // Feeds a value to a Hasher the way #[derive(Hash)] would, call for call. `ht` is the hasher's type.
+    pub(super) fn hash_into(&mut self, s: &str, t: &Ty, h: &str, ht: &Ty) -> String {
+        if let Ty::Ref(x) | Ty::RefMut(x) = t {
+            // Where somebody takes addresses, a reference to a number is a place.
+            let inner = if self.wants_cell(t) { format!("Rust.deref({})", strip_parens(s)) } else { s.to_string() };
+            return self.hash_into(&inner, x, h, ht);
+        }
+        let own = strip(t);
+        let n = con_name(&own);
+        if self.cx.has_impl(&own, "Hash") {
+            if let Some(c) = self.cx.callee(&own, "hash", &vec![Ty::RefMut(Box::new(ht.clone()))]) {
+                return format!("{}.{}({})", atom(s), self.name_ref(&c), h);
+            }
+        }
+        let args = payload(&own);
+        if is_int(&n) {
+            return self.hash_write(h, ht, &n, s);
+        }
+        match n.as_str() {
+            "bool" => return self.hash_write(h, ht, "u8", &format!("({} ? 1 : 0)", atom(s))),
+            "char" => return self.hash_write(h, ht, "u32", &format!("{}.ord", atom(s))),
+            "str" | "String" => return self.hash_write(h, ht, "str", s),
+            "std::OsStr" | "std::OsString" => {
+                let lead = self.hash_write(h, ht, "length_prefix", &format!("{}.bytesize", atom(s)));
+                return format!("{}; {}", lead, self.hash_write(h, ht, "", &format!("{}.bytes", atom(s))));
+            }
+            "std::Path" | "std::PathBuf" => {
+                let name = self.hash_write(h, ht, "", "name.bytes");
+                let bits = self.hash_write(h, ht, "usize", "bits");
+                return format!("{}.hash_chunks.then {{ |names, bits| names.each {{ |name| {} }}; {} }}", atom(s), name, bits);
+            }
+            "()" | "PhantomData" => return "nil".to_string(),
+            "Rc" | "Cow" | "Guard" => return self.hash_into(&format!("{}.v", atom(s)), &args[0], h, ht),
+            "Ordering" => return self.hash_write(h, ht, "i8", &format!("{}.discr", atom(s))),
+            "Range" | "RangeInclusive" | "RangeFrom" | "RangeTo" | "RangeToInclusive" => {
+                let mut parts = Vec::new();
+                if !n.starts_with("RangeTo") {
+                    parts.push(self.hash_into(&format!("{}.start", atom(s)), &args[0], h, ht));
+                }
+                if n != "RangeFrom" {
+                    parts.push(self.hash_into(&format!("{}.end", atom(s)), &args[0], h, ht));
+                }
+                if n == "RangeInclusive" {
+                    parts.push(self.hash_write(h, ht, "u8", &format!("({}.is_a?(Rust::SpentRange) ? 1 : 0)", atom(s))));
+                }
+                return format!("({})", parts.join("; "));
+            }
+            "Discriminant" => return self.hash_write(h, ht, "isize", &format!("{}[1]", atom(s))),
+            _ => {}
+        }
+        if n == "tuple" {
+            let mut parts = Vec::new();
+            for (i, a) in args.iter().enumerate() {
+                parts.push(self.hash_into(&format!("{}[{}]", atom(s), i), a, h, ht));
+            }
+            return parts.join("; ");
+        }
+        let maps = n == "BTreeMap";
+        if maps || ["Vec", "Array", "VecDeque", "LinkedList", "BTreeSet"].contains(&n.as_str()) {
+            let lead = self.hash_write(h, ht, "length_prefix", &format!("{}.size", atom(s)));
+            let item = con_name(&args[0]);
+            if is_int(&item) && (n == "Vec" || n == "Array") {
+                // A slice of numbers is written in one go.
+                let bytes = format!("{}.flat_map {{ |x| x.to_bytes(:{}) }}", atom(s), item);
+                return format!("{}; {}", lead, self.hash_write(h, ht, "", if item == "u8" { s } else { &bytes }));
+            }
+            let inner = self.hash_into("x", &if maps { tuple(args.clone()) } else { args[0].clone() }, h, ht);
+            return format!("{}; {}.each {{ |x| {} }}", lead, atom(s), inner);
+        }
+        if n == "Option" {
+            let inner = self.hash_into("x", &args[0], h, ht);
+            let lead = self.hash_write(h, ht, "isize", &format!("{}.discr", atom(s)));
+            return format!("{}; {}.map {{ |x| {} }}", lead, atom(s), inner);
+        }
+        // A type that contains itself takes a function that calls itself.
+        let key = show(&own);
+        if let Some(i) = self.hashing.iter().position(|(k, _)| *k == key) {
+            self.hashing[i].1 = true;
+            return format!("hash_{}.({})", i, s);
+        }
+        let depth = self.hashing.len();
+        self.hashing.push((key.clone(), false));
+        let mut text = self.hash_fields(s, &own, h, ht);
+        if self.hashing[depth].1 {
+            let x = format!("x_{}", depth);
+            text = format!("(hash_{} = ->({}) {{ {} }}).({})", depth, x, self.hash_fields(&x, &own, h, ht), s);
+        }
+        self.hashing.truncate(depth);
+        text
+    }
+
+    pub(super) fn hash_fields(&mut self, s: &str, own: &Ty, h: &str, ht: &Ty) -> String {
+        let n = con_name(own);
+        let args = payload(own);
+        let mut parts = Vec::new();
+        if let Some(d) = self.cx.structs.get(&n).cloned() {
+            for f in &d.fields {
+                let ft = self.cx.field_ty(&d.generics, &args, &f.ty);
+                let ft = self.cx.full(&ft);
+                // Ruby's own ranges: `begin` and `end`.
+                let part = if is_range(own) { format!("{}.{}", atom(s), if f.name == "start" { "begin" } else { "end" }) } else { format!("{}.instance_variable_get(:@{})", atom(s), ident(&f.name)) };
+                parts.push(self.hash_into(&part, &ft, h, ht));
+            }
+            return format!("({})", parts.join("; "));
+        }
+        if let Some(d) = self.cx.enums.get(&n).cloned() {
+            let class = if self.cx.is_user(&n) { type_name(&n) } else { self.ctor_name(own, "", false) };
+            if d.variants.is_empty() {
+                return "nil".to_string(); // nobody can have one
+            }
+            let lead = self.hash_write(h, ht, &crate::consteval::discr_type(&d.repr), &format!("{}.discr", atom(s)));
+            let mut arms = Vec::new();
+            for v in &d.variants {
+                let mut acts = if d.variants.len() > 1 { vec![lead.clone()] } else { Vec::new() };
+                for f in &v.fields {
+                    let ft = self.cx.field_ty(&d.generics, &args, &f.ty);
+                    let ft = self.cx.full(&ft);
+                    acts.push(self.hash_into(&format!("{}.instance_variable_get(:@{})", atom(s), ident(&f.name)), &ft, h, ht));
+                }
+                let variant = if class.is_empty() { v.name.clone() } else { format!("{}::{}", class, type_name(&v.name)) };
+                arms.push(format!("in {} then {}", variant, or_nil(acts.join("; "))));
+            }
+            return format!("(case {}\n{}\nend)", s, arms.join("\n"));
+        }
+        if n == "*ptr" || n == "NonNull" {
+            return format!("{}.write_int({}.addr, :usize)", atom(h), atom(s));
+        }
+        if n == "ThreadId" {
+            return format!("{}.write_int({}.n, :u64)", atom(h), atom(s));
+        }
+        die(self.line, &format!("cannot hash `{}`", show(own)))
+    }
+
+    // One `hasher.write_xyz(x)`.
+    pub(super) fn hash_write(&mut self, h: &str, ht: &Ty, what: &str, x: &str) -> String {
+        if con_name(ht) == "DefaultHasher" {
+            return match what {
+                "" => format!("{}.write({})", atom(h), x),
+                "str" => format!("{}.write_str({})", atom(h), x),
+                "length_prefix" => format!("{}.write_int({}, :usize)", atom(h), x),
+                _ => format!("{}.write_int({}, :{})", atom(h), x, what),
+            };
+        }
+        let name = if what.is_empty() { "write".to_string() } else { format!("write_{}", what) };
+        match self.cx.callee(ht, &name, &Vec::new()) {
+            Some(c) => format!("{}.{}({})", atom(h), self.name_ref(&c), x),
+            None => die(self.line, &format!("cannot hash into `{}`", show(ht))),
+        }
+    }
+}

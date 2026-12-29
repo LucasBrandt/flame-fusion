@@ -1,0 +1,457 @@
+// Dropping, cloning and copying: which types need it, and the code that does it.
+use super::*;
+
+impl Gen {
+    // Does dropping a value of this type do anything?
+    pub fn needs_drop(&mut self, t: &Ty) -> bool {
+        if !self.tracks {
+            return false;
+        }
+        match t {
+            Ty::Ref(_) | Ty::RefMut(_) => return false,
+            _ if is_mark(t, "fnptr") => return false,
+            _ => {}
+        }
+        let t = &peel(t);
+        let key = show(t);
+        if let Some(known) = self.drop_memo.get(&key) {
+            return *known;
+        }
+        let mut seen = Vec::new();
+        let answer = self.drops_in(t, &mut seen);
+        if !answer {
+            seen.into_iter().for_each(|k| { self.drop_memo.insert(k, false); });
+        }
+        self.drop_memo.insert(key, answer);
+        answer
+    }
+
+    pub(super) fn drops_in(&mut self, t: &Ty, seen: &mut Vec<String>) -> bool {
+        if is_mark(t, "fnptr") {
+            return false;
+        }
+        let t = &peel(t); // an Option<Box<D>> drops a D
+        match t {
+            Ty::Con(n, _) if ["*ptr", "NonNull", "MaybeUninit", "ManuallyDrop", "PhantomData"].contains(&n.as_str()) => false,
+            Ty::Con(n, args) => match n.as_str() {
+                "Guard" => true,
+                "Rc" => self.counts || (self.any_drop && self.drops_in(&args[0], seen)),
+                "Weak" => self.counts,
+                "Sender" | "SyncSender" => true,
+                "Receiver" => true,
+                "Formatter" | "Scope" => false,
+                "JoinHandle" => self.any_drop, // what the thread returns, or panics with
+                "Waker" => self.any_drop,
+                "Future" => self.any_drop,
+                // Unless the checker saw that it only borrows: see Cx::borrows_only.
+                "Iter" => self.any_drop && !(args.len() > 1 && is_con(&args[1], "borrowed")),
+                _ => {
+                    if n.starts_with("dyn ") || ["Send", "Sync", "Unpin", "UnwindSafe", "RefUnwindSafe"].contains(&n.as_str()) {
+                        return self.any_drop;
+                    }
+                    if !self.cx.is_user(n) {
+                        return args.iter().any(|a| self.drops_in(a, seen));
+                    }
+                    let key = show(t);
+                    if seen.contains(&key) {
+                        return false;
+                    }
+                    if let Some(known) = self.drop_memo.get(&key) {
+                        return *known;
+                    }
+                    seen.push(key);
+                    if self.any_drop && self.cx.has_impl(t, "Drop") {
+                        return true;
+                    }
+                    if self.cx.is_copy(t) {
+                        return false;
+                    }
+                    self.cx.exact_fields(t).iter().any(|f| self.drops_in(f, seen))
+                }
+            },
+            Ty::Fn(_, _) => self.any_drop,
+            _ => false,
+        }
+    }
+
+    pub fn drop_glue(&mut self, t: &Ty) {
+        let c = Callee { sig: self.glue, args: Vec::new(), self_ty: t.clone() };
+        self.instance(&c);
+    }
+
+    pub(super) fn glue_text(&mut self, t: &Ty, id: usize) -> String {
+        let args = payload(t);
+        let name = con_name(t);
+        let mut lines = Vec::new();
+        if let Some(s) = self.cx.structs.get(&name).cloned() {
+            let mut names = Vec::new();
+            self.shapes.clear();
+            for f in &s.fields {
+                let ft = self.cx.field_ty(&s.generics, &args, &f.ty);
+                let ft = self.cx.exact(&ft);
+                if self.needs_drop(&ft) {
+                    names.push(format!("@{}", ident(&f.name)));
+                    if let Some(parts) = self.drop_parts(&ft) {
+                        self.shapes.insert(names[names.len() - 1].clone(), parts);
+                    }
+                }
+            }
+            lines = self.drop_names(&names);
+        } else if let Some(e) = self.cx.enums.get(&name).cloned() {
+            let mut arms = Vec::new();
+            for v in &e.variants {
+                let mut names = Vec::new();
+                self.shapes.clear();
+                for f in &v.fields {
+                    let ft = self.cx.field_ty(&e.generics, &args, &f.ty);
+                    let ft = self.cx.exact(&ft);
+                    if self.needs_drop(&ft) {
+                        names.push(format!("@{}", ident(&f.name)));
+                        if let Some(parts) = self.drop_parts(&ft) {
+                            self.shapes.insert(names[names.len() - 1].clone(), parts);
+                        }
+                    }
+                }
+                let acts = self.drop_names(&names);
+                if !acts.is_empty() {
+                    arms.push(format!("in {}::{} then {}", type_name(&name), type_name(&v.name), acts.join("; ")));
+                }
+            }
+            if !arms.is_empty() {
+                lines.push(format!("case self\n{}\nelse nil\nend", arms.join("\n")));
+            }
+        }
+        // A derived clone() that panics halfway: see runtime/drops.rb.
+        self.tidies = self.tidies || !lines.is_empty() && self.cx.derives(&name, "Clone");
+        format!("def \u{1}{}\u{2}\n{}\nend", id, indent(&or_nil(lines.join("\n"))))
+    }
+
+    // Ruby cannot see that a field is `&T` and not a T, and `deep_dup` would copy what is behind it.
+    // So types with such fields are told how to clone themselves. Empty if there is no need.
+    pub fn clone_glue(&mut self, t: &Ty) {
+        let name = con_name(t);
+        let generic = !payload(t).is_empty();
+        if !generic && !self.cx.field_types(t).iter().any(|f| self.cx.dup_parts(f).is_some()) && !self.is_simple(t) && !(self.clones_panic() && self.needs_drop(t)) {
+            return;
+        }
+        if self.cx.derives(&name, "Clone") {
+            self.instance(&Callee { sig: self.cloner, args: Vec::new(), self_ty: t.clone() });
+        }
+        if self.clones_itself(t) {
+            self.instance(&Callee { sig: self.copier, args: Vec::new(), self_ty: t.clone() });
+        }
+    }
+
+    // `#[derive(Copy, Clone)]`: with nothing generic about it, that is a plain copy, whatever the fields do.
+    pub(super) fn is_simple(&self, t: &Ty) -> bool {
+        let name = con_name(t);
+        payload(t).is_empty() && self.cx.derives(&name, "Copy") && self.cx.derives(&name, "Clone") && self.clones_itself(t)
+    }
+
+    // Then the clones that were made before that have to go.
+    pub(super) fn clones_panic(&self) -> bool {
+        self.destructors && self.risky.contains("clone")
+    }
+
+    pub(super) fn clone_text(&mut self, t: &Ty, id: usize, how: &str) -> String {
+        if how == "deep_dup" && self.is_simple(t) {
+            return format!("def \u{1}{}\u{2} = bit_dup", id);
+        }
+        let args = payload(t);
+        let name = con_name(t);
+        let (generics, variants) = match (self.cx.structs.get(&name), self.cx.enums.get(&name)) {
+            (Some(s), _) => (s.generics.clone(), vec![(String::new(), s.shape, s.fields.clone())]),
+            (_, Some(e)) => (e.generics.clone(), e.variants.iter().map(|v| (v.name.clone(), v.shape, v.fields.clone())).collect()),
+            _ => return String::new(),
+        };
+        let mut needed = false;
+        let mut arms = Vec::new();
+        let mut made: Vec<(String, Ty)> = Vec::new();
+        for (variant, shape, fields) in &variants {
+            let mut parts = Vec::new();
+            for (i, f) in fields.iter().enumerate() {
+                let ft = self.cx.field_ty(&generics, &args, &f.ty);
+                let ft = self.cx.full(&ft);
+                needed = needed || self.cx.dup_parts(&ft).is_some();
+                let mut v = self.dup_with(&format!("@{}", ident(&f.name)), &ft, how);
+                if how == "deep_dup" && i + 1 < fields.len() && self.clones_panic() && self.needs_drop(&ft) {
+                    let name = format!("made_{}", made.len());
+                    v = format!("({} = {})", name, v);
+                    made.push((name, ft));
+                    needed = true;
+                }
+                parts.push(if *shape == Shape::Named { format!("{}: {}", ident(&f.name), v) } else { v });
+            }
+            let whole = format!("self.class[{}]", parts.join(", "));
+            if variant.is_empty() {
+                arms.push(whole);
+            } else if !fields.is_empty() {
+                arms.push(format!("in {}::{} then {}", type_name(&name), type_name(variant), whole));
+            }
+        }
+        if !needed {
+            return String::new();
+        }
+        let body = if self.cx.enums.contains_key(&name) { format!("case self\n{}\nelse self\nend", arms.join("\n")) } else { arms.join("\n") };
+        let mut undo = String::new();
+        if !made.is_empty() {
+            self.shapes.clear();
+            for (name, ft) in &made {
+                if let Some(parts) = self.drop_parts(ft) {
+                    self.shapes.insert(name.clone(), parts);
+                }
+            }
+            let lines = self.drop_names(&made.iter().rev().map(|m| m.0.clone()).collect());
+            undo = format!("rescue StandardError\n{}\n  raise\n", indent(&lines.join("\n")));
+        }
+        format!("def \u{1}{}\u{2}\n{}\n{}end", id, indent(&body), undo)
+    }
+
+    // A second one of `s`, which is a `t`.
+    pub(super) fn dup_with(&self, s: &str, t: &Ty, how: &str) -> String {
+        // Std copies a list of things that are Copy without asking any of them.
+        let how = match peel(t) {
+            Ty::Con(n, args) if (n == "Vec" || n == "Array") && self.clones_itself(&args[0]) => "bit_dup",
+            _ => how,
+        };
+        match self.cx.dup_parts(t).as_deref() {
+            Some("false") => s.to_string(),
+            Some(parts) if how == "deep_dup" => format!("Rust.dup_parts({}, {})", s, parts),
+            Some(parts) => format!("Rust.dup_parts({}, {}, :{})", s, parts, how),
+            None if scalar(t) => s.to_string(),
+            None if matches!(peel(t), Ty::Con(n, args) if n == "tuple" && args.iter().all(|a| scalar(&self.cx.full(a)))) => format!("{}.dup", atom(s)),
+            None => format!("{}.{}", atom(s), how),
+        }
+    }
+
+    pub(super) fn copied(&self, s: &str, t: &Ty) -> String {
+        let how = if self.clones_itself(t) { "bit_dup" } else { "deep_dup" };
+        let copy = self.dup_with(s, t, how);
+        // Another field of a union than the one that was written is a new thing anyway.
+        match last_call(s) {
+            Some((dot, "load", Some(of))) if of.starts_with("Rust::T::") && copy.strip_suffix(".deep_dup") == Some(s) => format!("{}.read({})", &s[..dot], of),
+            _ => copy,
+        }
+    }
+
+    // `n` times a default. An array half made is dropped again, the last one first as in `[a(), b()]`.
+    pub(super) fn filled(&mut self, t: &Ty, n: &str, each: &str) -> String {
+        if !self.any_drop || !self.needs_drop(t) {
+            return format!("Array.new({}) {}", n, braces("", each));
+        }
+        self.tidies = true;
+        format!("Rust.fill_up({}, {}) {}", n, self.drop_parts(t).unwrap_or("true".to_string()), braces("", each))
+    }
+
+    // `{ |x| .. }` for the library calls that clone something many times, if it is not all copied.
+    pub(super) fn dup_block(&self, t: &Ty) -> String {
+        match self.cx.dup_parts(t) {
+            Some(_) => format!(" {{ |x| {} }}", self.dup_with("x", t, "deep_dup")),
+            None => String::new(),
+        }
+    }
+
+    // `deep_dup` is `clone`. If the program wrote that itself, a plain copy must not run it.
+    pub(super) fn clones_itself(&self, t: &Ty) -> bool {
+        self.inside("clone", t, &|x| self.cx.is_copy(x), &|x| self.cx.is_user(&con_name(x)) && self.cx.has_impl(x, "Clone"))
+    }
+
+    // Rust.drop looks at values, and a value does not say whether it was only borrowed. For the
+    // likes of `(&T, T)` or `Result<Option<u8>, T>` this spells out which parts to drop: [false, true].
+    pub(super) fn drop_parts(&mut self, t: &Ty) -> Option<String> {
+        if !self.lends(t, false) {
+            return None;
+        }
+        if !self.needs_drop(t) {
+            return Some("false".to_string());
+        }
+        let mut parts = Vec::new();
+        for a in payload(t) {
+            let part = self.drop_parts(&a);
+            let plain = if self.needs_drop(&a) { "true" } else { "false" };
+            parts.push(part.unwrap_or(plain.to_string()));
+        }
+        Some(format!("[{}]", parts.join(", ")))
+    }
+
+    // Is there a reference to something droppable, or something not to touch, among the library types that make up `t`?
+    pub(super) fn lends(&mut self, t: &Ty, inside: bool) -> bool {
+        match t {
+            Ty::Ref(x) | Ty::RefMut(x) => inside && self.needs_drop(x) || self.lends(x, true),
+            // An Option with nothing to drop in it may be somebody else's by now, too: dropping empties it.
+            Ty::Con(n, args) => {
+                // And a long list with nothing in it to drop is not worth walking through each time.
+                const PASSED_BY: [&str; 12] = ["Option", "Result", "Poll", "Cow", "Bound", "ControlFlow", "Vec", "VecDeque", "HashMap", "BTreeMap", "HashSet", "BTreeSet"];
+                !self.cx.is_user(n) && args.iter().any(|a| self.lends(a, true) || PASSED_BY.contains(&con_name(&strip(a)).as_str()) && !self.needs_drop(a))
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn drop_value(&mut self, s: &str, t: &Ty) -> String {
+        match self.drop_parts(t) {
+            Some(parts) => format!("Rust.drop_parts({}, {})", s, parts),
+            None => format!("Rust.drop({})", s),
+        }
+    }
+
+    // `x = Rust.drop(x)`, for a variable that on_exit was told about.
+    pub(super) fn drop_name(&self, ruby: &str) -> String {
+        match self.shapes.get(ruby) {
+            Some(parts) => format!("{} = Rust.drop_parts({}, {})", ruby, ruby, parts),
+            None => format!("{} = Rust.drop({})", ruby, ruby),
+        }
+    }
+
+    // The same where something may look at the variable again if the destructor panics: it is empty by then.
+    pub(super) fn drop_now(&self, ruby: &str) -> String {
+        if !self.destructors {
+            return self.drop_name(ruby);
+        }
+        let taken = emptied(&[ruby.to_string()]);
+        match self.shapes.get(ruby) {
+            Some(parts) => format!("Rust.drop_parts({}, {})", taken, parts),
+            None => format!("Rust.drop({})", taken),
+        }
+    }
+
+    // The same for several. A destructor that panics does not keep the others from running, so where
+    // there are destructors they go in one call: `b = a = Rust.drop_all(b, a)`.
+    pub(super) fn drop_names(&self, names: &Vec<String>) -> Vec<String> {
+        if !self.destructors {
+            return names.iter().map(|n| self.drop_name(n)).collect();
+        }
+        let mut out = Vec::new();
+        for run in names.chunk_by(|a, b| !self.shapes.contains_key(a) && !self.shapes.contains_key(b)) {
+            out.push(if run.len() == 1 { self.drop_name(&run[0]) } else { format!("{} = Rust.drop_all({})", run.join(" = "), run.join(", ")) });
+        }
+        out
+    }
+
+    // A map or set from a list whose duplicates have to be dropped.
+    pub(super) fn gather(&mut self, list: &str, to: &Ty) -> Option<String> {
+        let n = con_name(to);
+        if !["HashMap", "HashSet", "BTreeMap", "BTreeSet"].contains(&n.as_str()) || !self.needs_drop(to) || self.cx.is_user(&n) {
+            return None;
+        }
+        let items: Vec<Ty> = payload(to).into_iter().take(if n.ends_with("Map") { 2 } else { 1 }).collect();
+        let item = if items.len() == 2 { tuple(items) } else { items[0].clone() };
+        let how = self.collector(to, &unit(), 0);
+        let all = self.owning(format!("{}.iter", atom(list)), &con1("Iter", item));
+        Some(format!("{}.{}", all, how))
+    }
+
+    // What extend() is given: from references to Copy things, those that change in place are copied.
+    pub(super) fn own_items(&mut self, items: String, arg: &Expr, list: &Ty) -> String {
+        let whole = strip(&self.cx.full(list));
+        let have = self.cx.item_of(&self.cx.types[arg.id]).map(|t| self.cx.full(&t));
+        if let (Some(have), Some(own)) = (have, self.cx.item_of(&whole)) {
+            let own = self.cx.full(&own);
+            if show(&peel(&have)) != show(&peel(&own)) && self.is_placed(&own) {
+                return format!("{}.map {{ |x| Rust.deref(x) }}", atom(&items)); // the references know their place
+            }
+            if show(&peel(&have)) != show(&peel(&own)) && !scalar(&own) && con_name(&own) != "char" {
+                return format!("{}.copied", atom(&items));
+            }
+        }
+        items
+    }
+
+    // Whoever clones an iterator that has its items to itself clones the items.
+    pub(super) fn keeping(&mut self, s: String, t: &Ty) -> String {
+        match t {
+            Ty::Con(n, args) if n == "Iter" && self.clones && !self.cx.is_copy(&args[0]) && !s.contains(".owning") => format!("{}.mine", atom(&s)),
+            _ => s,
+        }
+    }
+
+    pub(super) fn owning(&mut self, s: String, t: &Ty) -> String {
+        match t {
+            Ty::Con(n, args) if n == "Iter" && self.any_drop && self.needs_drop(&args[0]) => {
+                let parts = self.drop_parts(&args[0]).map(|p| format!("({})", p)).unwrap_or_default();
+                format!("{}.owning{}", atom(&s), parts)
+            }
+            _ => s,
+        }
+    }
+
+    pub(super) fn check_known(&mut self, sig: &Sig, args: &Vec<Expr>, recv: Option<&Ty>, line: usize) {
+        if !self.any_drop || sig.user || crate::discards::is_known(sig) {
+            return;
+        }
+        let parts = recv.map(|t| payload(t)).unwrap_or_default();
+        let given: Vec<Ty> = args.iter().map(|a| self.own_ty(a)).filter(|t| matches!(t, Ty::Con(_, _))).collect();
+        if parts.iter().chain(given.iter()).any(|t| self.needs_drop(t)) {
+            die(line, &format!("Verneuil has not been taught what `{}` drops, and these values would notice", sig.name));
+        }
+    }
+
+    // Items that notice when they are dropped, and that a plain `deep_dup` copies.
+    pub(super) fn dup_all(&mut self, item: &Ty) -> bool {
+        self.needs_drop(item) && self.cx.dup_parts(item).is_none()
+    }
+
+    // Library calls that may throw away something droppable, held or given by value, go through
+    // runtime/drops.rb: `.tidy`, with what to drop if not everything inside is owned.
+    pub(super) fn tidy(&mut self, sig: &Sig, args: &Vec<Expr>, recv_ty: &Ty) -> Option<String> {
+        if !self.any_drop {
+            return None;
+        }
+        let name = sig.name.as_str();
+        let list = ["clear", "truncate", "retain_back", "retain", "retain_mut", "dedup", "dedup_by", "dedup_by_key", "resize", "resize_with", "fill", "fill_with"];
+        let copies = name == "clone_from" || name == "clone_from_slice";
+        let given = ["unwrap_or", "map_or", "or", "and", "xor", "zip", "ok_or"].contains(&name);
+        let keyed = ["is_sorted_by_key", "binary_search_by_key", "dedup_by_key", "sort_by_cached_key"].contains(&name);
+        let owner = if copies { con_name(recv_ty) } else { sig.owner.clone() };
+        let fits = match owner.as_str() {
+            "Vec" | "VecDeque" | "BinaryHeap" | "HashMap" | "BTreeMap" | "HashSet" | "BTreeSet" if copies => true,
+            "BTreeMap" | "BTreeSet" if ["range", "range_mut"].contains(&name) => !matches!(&args[0].kind, ExprKind::Range(a, b, _) if a.iter().chain(b.iter()).any(|x| matches!(self.own_ty(x), Ty::Ref(_)))),
+            "BinaryHeap" if name == "pop" => self.destructors && (self.risky.contains("cmp") || self.risky.contains("partial_cmp")),
+            "Vec" | "VecDeque" | "LinkedList" | "BinaryHeap" => list.contains(&name) || keyed,
+            "HashMap" | "BTreeMap" => ["insert", "remove", "entry", "retain", "clear", "append", "extend", "into_keys", "into_values"].contains(&name),
+            "HashSet" | "BTreeSet" => ["insert", "remove", "retain", "clear", "append", "extend"].contains(&name),
+            "Entry" => ["or_insert", "or_insert_with", "or_insert_with_key", "or_default", "insert_entry"].contains(&name),
+            "OccupiedEntry" => name == "remove",
+            "ControlFlow" => ["break_value", "continue_value"].contains(&name),
+            "Iter" => self.destructors && ["fold", "rfold", "try_fold", "try_rfold"].contains(&name),
+            "Option" => given || ["filter", "insert", "get_or_insert"].contains(&name),
+            "Result" => given || ["ok", "err", "is_ok_and", "is_err_and", "unwrap_or_default", "into_iter"].contains(&name),
+            _ => false,
+        };
+        if !fits {
+            return None;
+        }
+        let mut held: Vec<Ty> = payload(recv_ty).into_iter().filter(|t| !con_name(t).starts_with('[')).collect();
+        if sig.owner.contains("Set") {
+            held.truncate(1);
+        }
+        if owner == "Iter" {
+            held.clear();
+        }
+        let ranged = name == "range" || name == "range_mut";
+        if ranged {
+            held.clear();
+        }
+        if given || owner == "Iter" || ranged {
+            held.push(self.own_ty(&args[0]));
+        }
+        if keyed {
+            if let Some(Ty::Fn(_, key)) = args.last().map(|f| self.own_ty(f)) {
+                held.push(*key);
+            }
+        }
+        if !held.iter().any(|t| self.needs_drop(t)) {
+            return None;
+        }
+        self.tidies = true;
+        let parts: Vec<String> = held
+            .iter()
+            .map(|t| {
+                let whole = if self.needs_drop(t) { "true" } else { "false" };
+                self.drop_parts(t).unwrap_or(whole.to_string())
+            })
+            .collect();
+        let plain = parts.iter().all(|p| p == "true");
+        Some(if plain { ".tidy".to_string() } else { format!(".tidy({})", parts.join(", ")) })
+    }
+}

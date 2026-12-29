@@ -1,0 +1,798 @@
+// Patterns, and what goes by them: `match`, `if let`, parameters.
+use super::*;
+
+pub(super) fn has_binds(p: &Pat) -> bool {
+    match &p.kind {
+        PatKind::Bind(_, _, _, _) => true,
+        PatKind::Tuple(ps) | PatKind::Slice(ps) | PatKind::Or(ps) => ps.iter().any(|p| has_binds(p)),
+        PatKind::TupleStruct(_, ps) => ps.iter().any(|p| has_binds(p)),
+        PatKind::Struct(_, fs) => fs.iter().any(|f| has_binds(&f.pat)),
+        PatKind::Ref(p) => has_binds(p),
+        _ => false,
+    }
+}
+
+// Does it say `ref`?
+pub(super) fn binds_by_ref(p: &Pat) -> bool {
+    match &p.kind {
+        PatKind::Bind(_, _, by, sub) => *by != RefKind::Move || sub.as_ref().is_some_and(|s| binds_by_ref(s)),
+        PatKind::Tuple(ps) | PatKind::Slice(ps) | PatKind::TupleStruct(_, ps) | PatKind::Or(ps) => ps.iter().any(binds_by_ref),
+        PatKind::Struct(_, fs) => fs.iter().any(|f| binds_by_ref(&f.pat)),
+        _ => false,
+    }
+}
+
+pub(super) fn walk_binds(p: &Pat, f: &mut dyn FnMut(&Pat, &str)) {
+    match &p.kind {
+        PatKind::Bind(name, _, _, sub) => {
+            f(p, name);
+            if let Some(s) = sub {
+                walk_binds(s, f);
+            }
+        }
+        PatKind::Tuple(ps) | PatKind::Slice(ps) | PatKind::TupleStruct(_, ps) => ps.iter().for_each(|p| walk_binds(p, f)),
+        PatKind::Struct(_, fs) => fs.iter().for_each(|x| walk_binds(&x.pat, f)),
+        PatKind::Or(ps) => walk_binds(&ps[0], f),
+        PatKind::Ref(p) => walk_binds(p, f),
+        _ => {}
+    }
+}
+
+// Does it say `_` somewhere below the top?
+pub(super) fn has_wild(p: &Pat) -> bool {
+    match &p.kind {
+        PatKind::Tuple(ps) | PatKind::Slice(ps) | PatKind::Or(ps) | PatKind::TupleStruct(_, ps) => ps.iter().any(|p| matches!(p.kind, PatKind::Wild) || has_wild(p)),
+        PatKind::Struct(_, fs) => fs.iter().any(|f| has_wild(&f.pat)),
+        PatKind::Ref(p) => has_wild(p),
+        _ => false,
+    }
+}
+
+// `A(x) | B(x)` nested anywhere: every way to pick one alternative each time. If the pattern has any
+// variables, Ruby does not allow `_` in alternatives either.
+// `a | b | c`, one by one.
+pub(super) fn either(p: &Pat) -> Vec<&Pat> {
+    match &p.kind {
+        PatKind::Or(ps) => ps.iter().flat_map(either).collect(),
+        _ => vec![p],
+    }
+}
+
+pub(super) fn spread(p: &Pat) -> Vec<Pat> {
+    spread_in(p, has_binds(p))
+}
+
+pub(super) fn spread_in(p: &Pat, binds: bool) -> Vec<Pat> {
+    let spread = |p: &Pat| spread_in(p, binds);
+    let with = |kind: PatKind| Pat { id: p.id, line: p.line, kind };
+    let product = |ps: &Vec<Pat>| {
+        let mut rows: Vec<Vec<Pat>> = vec![Vec::new()];
+        for x in ps {
+            let mut next = Vec::new();
+            let alts = spread(x);
+            for r in &rows {
+                for alt in &alts {
+                    let mut row = r.clone();
+                    row.push(alt.clone());
+                    next.push(row);
+                }
+            }
+            rows = next;
+        }
+        rows
+    };
+    match &p.kind {
+        PatKind::Bind(n, m, k, Some(x)) => spread(x).into_iter().map(|a| with(PatKind::Bind(n.clone(), *m, *k, Some(Box::new(a))))).collect(),
+        PatKind::Or(alts) if has_binds(p) || binds && has_wild(p) => alts.iter().flat_map(|a| spread(a)).collect(),
+        PatKind::Tuple(ps) => product(ps).into_iter().map(|r| with(PatKind::Tuple(r))).collect(),
+        PatKind::Slice(ps) => product(ps).into_iter().map(|r| with(PatKind::Slice(r))).collect(),
+        PatKind::TupleStruct(s, ps) => product(ps).into_iter().map(|r| with(PatKind::TupleStruct(s.clone(), r))).collect(),
+        PatKind::Struct(s, fs) => {
+            let pats: Vec<Pat> = fs.iter().map(|f| f.pat.clone()).collect();
+            let mut out = Vec::new();
+            for row in product(&pats) {
+                let fields = fs.iter().zip(row).map(|(f, pat)| FieldPat { name: f.name.clone(), pat }).collect();
+                out.push(with(PatKind::Struct(s.clone(), fields)));
+            }
+            out
+        }
+        PatKind::Ref(x) => spread(x).into_iter().map(|a| with(PatKind::Ref(Box::new(a)))).collect(),
+        _ => vec![p.clone()],
+    }
+}
+
+// Whether one value might fit two of these.
+pub(super) fn may_overlap(ps: &Vec<Pat>) -> bool {
+    ps.iter().enumerate().any(|(i, a)| ps[..i].iter().any(|b| !apart(a, b)))
+}
+
+pub(super) fn apart(a: &Pat, b: &Pat) -> bool {
+    match (&a.kind, &b.kind) {
+        (PatKind::Lit(x), PatKind::Lit(y)) => format!("{:?}", x.kind) != format!("{:?}", y.kind),
+        (PatKind::Ref(x), PatKind::Ref(y)) => apart(x, y),
+        (PatKind::Tuple(xs), PatKind::Tuple(ys)) | (PatKind::Slice(xs), PatKind::Slice(ys)) => xs.len() == ys.len() && xs.iter().zip(ys).any(|(x, y)| apart(x, y)),
+        (PatKind::TupleStruct(m, xs), PatKind::TupleStruct(n, ys)) => m.last() != n.last() || xs.len() == ys.len() && xs.iter().zip(ys).any(|(x, y)| apart(x, y)),
+        (PatKind::Path(x), PatKind::Path(y)) => x.segs.last() != y.segs.last(),
+        (PatKind::Path(x), PatKind::TupleStruct(n, _) | PatKind::Struct(n, _)) | (PatKind::TupleStruct(n, _) | PatKind::Struct(n, _), PatKind::Path(x)) => x.segs.last() != n.last(),
+        (PatKind::Struct(m, _), PatKind::Struct(n, _) | PatKind::TupleStruct(n, _)) | (PatKind::TupleStruct(m, _), PatKind::Struct(n, _)) => m.last() != n.last(),
+        _ => false,
+    }
+}
+
+impl Gen {
+    pub(super) fn needs_ref(&self, p: &Pat) -> bool {
+        let by = self.cx.ref_binds.get(&p.id);
+        let t = self.cx.full(&self.cx.types[p.id]);
+        if let (Some(RefKind::Ref), Ty::Ref(x)) = (by, &t) {
+            return self.is_placed(x); // somebody asks where such a thing is
+        }
+        if by != Some(&RefKind::Mut) {
+            return false;
+        }
+        match t {
+            Ty::RefMut(t) => self.kind(&t) != Kind::InPlace,
+            _ => false,
+        }
+    }
+
+    // `Some(&mut x)`: the binding is the value behind the cell.
+    pub(super) fn reads_cell(&self, p: &Pat) -> bool {
+        match (&p.kind, self.cx.full(&self.cx.types[p.id])) {
+            (PatKind::Ref(_), Ty::RefMut(t)) => self.kind(&t) != Kind::InPlace,
+            (PatKind::Ref(_), Ty::Ref(t)) => self.is_placed(&t),
+            _ => false,
+        }
+    }
+
+    pub(super) fn holder(&mut self, holder: &mut String) {
+        if holder.is_empty() {
+            *holder = self.temp();
+        }
+    }
+
+    // A pattern below the top: what it looks at may still be in its cell.
+    pub(super) fn nested(&mut self, p: &Pat) -> String {
+        let s = self.pat(p);
+        let t = self.cx.full(&self.cx.types[p.id]);
+        let cell = self.cx.behind_mut.contains(&p.id) && self.kind(&t) != Kind::InPlace || self.cx.behind_ref.contains(&p.id) && self.is_placed(&t);
+        if cell { format!("Rust::Cellular[{}]", s) } else { s }
+    }
+
+    pub(super) fn sub_pat(&mut self, p: &Pat, holder: &mut String, key: &str) -> String {
+        if self.needs_ref(p) {
+            if let PatKind::Bind(name, _, _, sub) = &p.kind {
+                self.holder(holder);
+                let ruby = self.declare(name, false, p.id);
+                self.prologue.push(format!("{} = {}.ref_at({})", ruby, holder, key));
+                if let Some(s) = sub {
+                    return self.nested(s);
+                }
+            }
+            return "_".to_string();
+        }
+        if self.reads_cell(p) {
+            if let PatKind::Ref(inner) = &p.kind {
+                let s = self.pat(inner);
+                // The keys of a map come without a place even where somebody asks for those of others.
+                let shared = matches!(self.cx.full(&self.cx.types[p.id]), Ty::Ref(_));
+                match &inner.kind {
+                    PatKind::Bind(_, _, _, None) if shared => {
+                        self.prologue.push(format!("{} = Rust.deref({})", s, s));
+                        return s;
+                    }
+                    PatKind::Lit(_) | PatKind::Range(_, _, _) if shared => return format!("(Rust::Cellular[{}] | {})", s, s),
+                    _ => {}
+                }
+                return format!("Rust::Cellular[{}]", s);
+            }
+        }
+        if self.cx.behind_mut.contains(&p.id) || self.cx.behind_ref.contains(&p.id) {
+            return self.nested(p);
+        }
+        // `state @ State::Open { .. }` takes all of it, too.
+        if let (PatKind::Bind(_, _, _, sub), false) = (&p.kind, self.keep_whole) {
+            let t = self.cx.full(&self.cx.types[p.id]);
+            let rest = sub.as_ref().is_some_and(|s| matches!(&s.kind, PatKind::Rest));
+            if !rest && self.needs_drop(&t) {
+                self.holder(holder);
+                self.takes.push(format!("{}.move_out({})", holder, key));
+            }
+        }
+        let s = self.pat(p);
+        match &p.kind {
+            PatKind::Or(_) => format!("({})", s),
+            _ => s,
+        }
+    }
+
+    pub(super) fn pat_seq(&mut self, items: &Vec<Pat>, holder: &mut String, array: bool) -> String {
+        let mut parts = Vec::new();
+        let rest = items.iter().position(|p| match &p.kind {
+            PatKind::Rest => true,
+            PatKind::Bind(_, _, _, Some(s)) => match &s.kind {
+                PatKind::Rest => true,
+                _ => false,
+            },
+            _ => false,
+        });
+        for (i, p) in items.iter().enumerate() {
+            let key = match rest {
+                Some(r) if i > r => format!("-{}", items.len() - i),
+                _ => i.to_string(),
+            };
+            let window = match self.cx.full(&self.cx.types[p.id]) {
+                Ty::RefMut(_) => true,
+                Ty::Ref(_) => self.cx.low,
+                _ => false,
+            };
+            if let (PatKind::Bind(name, _, _, Some(_)), true, true) = (&p.kind, rest == Some(i), window) {
+                // `rest @ ..` of a `&mut [T]` is a window, not a copy. So it is of a `&[T]`, where somebody may ask for its address.
+                self.holder(holder);
+                let ruby = self.declare(name, false, p.id);
+                self.prologue.push(format!("{} = {}.slice_mut({}...{}.size - {})", ruby, holder, i, holder, items.len() - i - 1));
+                parts.push("*".to_string());
+                continue;
+            }
+            let t = self.cx.full(&self.cx.types[p.id]);
+            if let (PatKind::Bind(name, m, _, Some(_)), true, true) = (&p.kind, rest == Some(i), !self.keep_whole && self.needs_drop(&t)) {
+                self.holder(holder);
+                self.takes.push(format!("{}.move_rest({}, {})", holder, i, items.len() - i - 1));
+                parts.push(format!("*{}", self.declare_pat(p, name, *m)));
+                continue;
+            }
+            let taken = self.takes.len();
+            parts.push(self.sub_pat(p, holder, &key));
+            if array && self.takes.len() > taken && !matches!(p.kind, PatKind::Bind(_, _, _, None)) {
+                self.holder(holder);
+                self.takes.push(format!("{}.broken_at({})", holder, key));
+            }
+        }
+        parts.join(", ")
+    }
+
+    pub(super) fn pat(&mut self, p: &Pat) -> String {
+        if matches!(&p.kind, PatKind::TupleStruct(_, _) | PatKind::Struct(_, _)) && self.binds_mut(p) {
+            let t = self.cx.full(&self.cx.types[p.id]);
+            self.poke(&t);
+        }
+        let mut holder = String::new();
+        let s = match &p.kind {
+            PatKind::Wild => "_".to_string(),
+            PatKind::Rest => "*".to_string(),
+            PatKind::Ref(inner) => {
+                let outer = std::mem::replace(&mut self.under_ref, true);
+                let s = self.pat(inner);
+                self.under_ref = outer;
+                return s;
+            }
+            PatKind::Bind(name, m, _, sub) => match sub {
+                Some(s) => {
+                    if let PatKind::Rest = &s.kind {
+                        return format!("*{}", self.declare(name, *m, p.id));
+                    }
+                    let inner = self.nested(s);
+                    format!("{} => {}", atom(&inner), self.declare_pat(p, name, *m))
+                }
+                None => {
+                    let ruby = self.declare_pat(p, name, *m);
+                    let t = self.cx.full(&self.cx.types[p.id]);
+                    if self.is_copy_object(&t) && (*m || !self.under_ref) {
+                        self.takes.push(format!("{} = {}", ruby, self.copied(&ruby, &t)));
+                    }
+                    ruby
+                }
+            },
+            PatKind::Lit(e) => {
+                let s = self.expr(e);
+                if con_name(&self.ty(e)) == "f32" { format!("^({})", s) } else { s }
+            }
+            PatKind::Range(lo, hi, incl) => {
+                let a = match lo {
+                    Some(e) => self.expr(e),
+                    None => String::new(),
+                };
+                let b = match hi {
+                    Some(e) => self.expr(e),
+                    None => String::new(),
+                };
+                // Ruby takes literals as they are, constants only pinned.
+                let named = [lo, hi].iter().any(|e| matches!(e, Some(e) if !matches!(&e.kind, ExprKind::Int(_, _) | ExprKind::Char(_) | ExprKind::Unary(_, _))));
+                format!("{}({}{}{})", if named { "^" } else { "" }, a, if *incl || b.is_empty() { ".." } else { "..." }, b)
+            }
+            PatKind::Tuple(items) if items.is_empty() => "nil".to_string(),
+            PatKind::Tuple(items) if items.len() == 1 && matches!(items[0].kind, PatKind::Rest) => "_".to_string(), // even of ()
+            PatKind::Tuple(items) | PatKind::Slice(items) => {
+                let inner = self.pat_seq(items, &mut holder, matches!(p.kind, PatKind::Slice(_)));
+                format!("[{}]", inner)
+            }
+            PatKind::Path(path) => match self.cx.ctor(&path.canon) {
+                Some(c) => self.ctor_pat(&c),
+                None => {
+                    let e = Expr { id: p.id, line: p.line, kind: ExprKind::Path(path.clone()) };
+                    let s = self.path_const(&e, path);
+                    // To Ruby, a range as a pattern is anything inside it.
+                    if is_range(&self.ty(&e)) { format!("^({}.method(:==))", s) } else { format!("^({})", s) }
+                }
+            },
+            PatKind::TupleStruct(segs, items) => {
+                let c = self.cx.ctor(segs).unwrap();
+                let name = self.ctor_pat(&c);
+                let blank = items.iter().all(|i| match &i.kind {
+                    PatKind::Wild | PatKind::Rest => true,
+                    _ => false,
+                });
+                if blank { name } else {
+                    let inner = self.pat_seq(items, &mut holder, false);
+                    format!("{}[{}]", name, inner)
+                }
+            }
+            PatKind::Struct(segs, fields) => {
+                let t = self.cx.full(&self.cx.types[p.id]);
+                let c = self.cx.braces_ctor(segs, Some(&t)).unwrap();
+                let class = self.ctor_pat(&c);
+                let mut parts = Vec::new();
+                for f in fields {
+                    let name = ident(&f.name);
+                    let s = self.sub_pat(&f.pat, &mut holder, &format!(":{}", name));
+                    if s == "_" {
+                        continue;
+                    }
+                    let name = if is_range(&c.ty) { f.name.clone() } else { name };
+                    parts.push(if s == name { format!("{}:", name) } else { format!("{}: {}", name, s) });
+                }
+                if is_range(&c.ty) {
+                    return if parts.is_empty() { "_".to_string() } else { format!("{{{}}}", parts.join(", ")) };
+                }
+                if parts.is_empty() { class } else { format!("{}[{}]", class, parts.join(", ")) }
+            }
+            PatKind::Or(alts) => {
+                let mut parts = Vec::new();
+                for a in alts {
+                    parts.push(self.pat(a));
+                }
+                parts.join(" | ")
+            }
+        };
+        if holder.is_empty() { s } else { format!("{} => {}", s, holder) }
+    }
+
+    // Patterns always name the general class; specialised versions inherit from it.
+    pub(super) fn ctor_pat(&mut self, c: &Ctor) -> String {
+        self.ctor_name(&c.ty, &c.variant, false)
+    }
+
+    pub fn ctor_name(&mut self, t: &Ty, variant: &str, exact: bool) -> String {
+        let name = con_name(t);
+        match name.as_str() {
+            "Option" | "Result" => return variant.to_string(),
+            _ => {}
+        }
+        let class = if self.cx.is_user(&name) {
+            self.use_type(t);
+            if exact { self.class_ref(&self.cx.full(t)) } else { type_name(&name) }
+        } else {
+            format!("Rust::{}", name)
+        };
+        if variant.is_empty() { class } else { format!("{}::{}", class, type_name(variant)) }
+    }
+
+    // The same for the value of `e`: `(x = list.pop)`, if it may be nil instead of None.
+    pub(super) fn test_item(&mut self, e: &Expr, v: &str, p: &Pat) -> String {
+        let test = self.test_pat(v, p);
+        let Some(item) = self.or_nil(e, v) else {
+            return test;
+        };
+        match test.strip_prefix(&format!("({} in Some[", atom(v))).and_then(|s| s.strip_suffix("])")).filter(|s| !s.contains("| Some[")) {
+            Some(name) if is_word(name) && name != "_" && name != "nil" && name.starts_with(|c: char| c.is_ascii_lowercase() || c == '_') => format!("({} = {})", name, item),
+            Some(parts) if parts.starts_with(['[', '"', ':']) || parts.starts_with(|c: char| c.is_ascii_uppercase() || c.is_ascii_digit()) => format!("({} in {})", item, parts),
+            _ => test,
+        }
+    }
+
+    // `value in pattern`, as a condition. Ruby has no `A(x) | B(x)`, so each way of matching is
+    // tried in turn.
+    pub(super) fn test_pat(&mut self, v: &str, p: &Pat) -> String {
+        self.test_cell(v, p, "")
+    }
+
+    pub(super) fn test_cell(&mut self, v: &str, p: &Pat, cell: &str) -> String {
+        let alts = spread(p);
+        if alts.len() == 1 {
+            let p = self.peel_cell(&alts[0], cell);
+            let s = self.pat(&p);
+            return format!("({} in {})", atom(v), s);
+        }
+        let name = if is_word(v) { v.to_string() } else { self.temp() };
+        let mut tests = Vec::new();
+        let outer = self.same_names;
+        for (i, a) in alts.iter().enumerate() {
+            let before = std::mem::take(&mut self.prologue);
+            let taken = std::mem::take(&mut self.takes);
+            let a = self.peel_cell(a, cell);
+            let s = self.pat(&a);
+            self.same_names = true;
+            let subject = if i == 0 && name != v { format!("({} = {})", name, v) } else { name.clone() };
+            let mut acts = std::mem::replace(&mut self.prologue, before);
+            acts.extend(std::mem::replace(&mut self.takes, taken));
+            let test = format!("({} in {})", subject, s);
+            tests.push(if acts.is_empty() { test } else { format!("({} && ({}; true))", test, acts.join("; ")) });
+        }
+        self.same_names = outer;
+        format!("({})", tests.join(" || "))
+    }
+
+    // A block, lambda or method parameter. Anything fancy is taken apart on the first line.
+    pub(super) fn param(&mut self, p: &Pat, lines: &mut Vec<String>) -> String {
+        match &p.kind {
+            // `ref x: T` is still a T that ends here.
+            PatKind::Bind(name, _, RefKind::Ref | RefKind::Mut, None) if !self.needs_ref(p) => {
+                let ruby = self.declare(name, false, p.id);
+                let t = match self.cx.full(&self.cx.types[p.id]) {
+                    Ty::Ref(t) | Ty::RefMut(t) => *t,
+                    t => t,
+                };
+                if self.needs_drop(&t) {
+                    self.on_exit(&ruby, &t);
+                }
+                ruby
+            }
+            PatKind::Bind(name, m, _, None) if !self.needs_ref(p) => self.declare_pat(p, name, *m),
+            PatKind::Wild => {
+                let t = self.cx.full(&self.cx.types[p.id]);
+                if self.needs_drop(&t) {
+                    let name = self.temp();
+                    self.on_exit(&name, &t);
+                    return name;
+                }
+                "_".to_string()
+            }
+            PatKind::Ref(inner) if !self.reads_cell(p) => {
+                // What is behind a `&` is not for us to drop.
+                let scope = self.scopes.len() - 1;
+                let before = self.scopes[scope].drops.len();
+                let name = self.param(inner, lines);
+                self.scopes[scope].drops.truncate(before);
+                name
+            }
+            // `|&x|` only wants the number, and the library may well hand over just that instead of its cell.
+            PatKind::Ref(inner) if matches!((&inner.kind, self.cx.full(&self.cx.types[p.id])), (PatKind::Bind(_, _, _, None), Ty::Ref(_))) && !self.needs_ref(inner) => {
+                let name = self.param(inner, lines);
+                lines.push(format!("{} = Rust.deref({})", name, name));
+                name
+            }
+            PatKind::Tuple(items) if self.param_simple(p) => {
+                let mut parts = Vec::new();
+                let scope = self.scopes.len() - 1;
+                let start = self.scopes[scope].drops.len();
+                for i in items {
+                    parts.push(self.param(i, lines));
+                    if matches!(i.kind, PatKind::Wild | PatKind::Bind(_, _, RefKind::Ref | RefKind::Mut, None)) && self.scopes[scope].drops.len() > start {
+                        // What nothing was moved out of goes after the variables, in order.
+                        let d = self.scopes[scope].drops.pop().unwrap();
+                        if parts[parts.len() - 1] == d { self.scopes[scope].drops.insert(start, d) } else { self.scopes[scope].drops.push(d) }
+                    }
+                }
+                format!("({})", parts.join(", "))
+            }
+            _ => {
+                let t = self.temp();
+                let mut holder = String::new();
+                let own = self.cx.full(&self.cx.types[p.id]);
+                self.keep_whole = self.cx.lent.contains(&p.id);
+                if self.needs_drop(&own) && !self.keep_whole {
+                    self.on_exit(&t, &own);
+                }
+                if spread(p).len() > 1 {
+                    let test = self.test_pat(&t, p);
+                    lines.push(test);
+                    return t;
+                }
+                let s = if self.reads_cell(p) { self.sub_pat(p, &mut holder, "0") } else { self.pat(p) };
+                lines.push(format!("{} => {}", t, s));
+                lines.extend(std::mem::take(&mut self.prologue));
+                lines.extend(std::mem::take(&mut self.takes));
+                t
+            }
+        }
+    }
+
+    pub(super) fn param_simple(&self, p: &Pat) -> bool {
+        match &p.kind {
+            PatKind::Bind(_, _, _, None) => !self.needs_ref(p),
+            PatKind::Wild => true,
+            PatKind::Ref(inner) => !self.reads_cell(p) && self.param_simple(inner),
+            PatKind::Tuple(items) => items.len() > 1 && items.iter().all(|i| self.param_simple(i)),
+            _ => false,
+        }
+    }
+
+    pub(super) fn if_expr(&mut self, e: &Expr, word: &str) -> String {
+        if let ExprKind::If(c, then, els) = &e.kind {
+            self.scopes.push(Scope::default());
+            let outer = self.quiet;
+            if has_let(c) {
+                self.listen(e);
+            }
+            let mark = self.temps.len();
+            let cond = self.cond(c);
+            let known = self.mark();
+            self.learn(c, e);
+            let body = self.block_body(then);
+            self.back_to(known);
+            let known = self.mark();
+            self.learn_not(c, e);
+            // The pattern's variables belong to the branch, but what it looked at does not. Since 2024
+            // that goes before an `else`.
+            let depth = self.scopes.len() - 1;
+            self.raise_operands();
+            let rescoped = self.cx.edition(e.id) >= 2024;
+            let mut before = Vec::new();
+            if rescoped {
+                before = self.drop_temps(mark);
+            } else {
+                let mut mine = Vec::new();
+                for d in std::mem::take(&mut self.scopes[depth].drops) {
+                    if self.temps.contains(&d) { self.scopes[depth - 1].drops.push(d) } else { mine.push(d) }
+                }
+                self.scopes[depth].drops = mine;
+            }
+            let body = self.close_scope(body, false);
+            self.quiet = outer;
+            let mut out = format!("{} {}\n{}", word, cond, indent(&body));
+            if els.is_none() && !before.is_empty() {
+                out.push_str(&format!("\nelse\n{}", indent(&or_nil(before.join("\n")))));
+            }
+            if let Some(b) = els {
+                if !before.is_empty() {
+                    let other = self.body_of(b);
+                    out.push_str(&format!("\nelse\n{}\n{}", indent(&before.join("\n")), indent(&or_nil(other))));
+                } else if let ExprKind::If(_, _, _) = &b.kind {
+                    out.push_str(&format!("\n{}", self.if_expr(b, "elsif")));
+                } else {
+                    let other = self.body_of(b);
+                    out.push_str(&format!("\nelse\n{}", indent(&or_nil(other))));
+                }
+            }
+            self.back_to(known);
+            return out;
+        }
+        String::new()
+    }
+
+    // `match r { Some(_) => .., other => *other = None }`: with `r` a `&mut` to something Ruby cannot
+    // change in place, `other` is the cell while the patterns look at what is in it.
+    pub(super) fn binds_cell(&self, p: &Pat) -> bool {
+        match (&p.kind, self.cx.full(&self.cx.types[p.id])) {
+            (PatKind::Bind(_, _, RefKind::Move | RefKind::Mut, _), Ty::RefMut(t)) => self.kind(&t) == Kind::Value,
+            _ => false,
+        }
+    }
+
+    // What to look at, and the cell it is in.
+    pub(super) fn subject_cell(&mut self, e: &Expr) -> (String, String) {
+        let cell = match &e.kind {
+            ExprKind::Ref(true, inner) => self.mutref(inner),
+            _ if self.is_place(e) && !matches!(self.own_ty(e), Ty::RefMut(_)) => self.mutref(e), // `ref mut x`
+            _ => self.expr(e),
+        };
+        self.keep_whole = true;
+        if is_word(&cell) {
+            return (format!("{}.v", cell), cell);
+        }
+        let tmp = self.temp();
+        (format!("({} = {}).v", tmp, cell), tmp)
+    }
+
+    pub(super) fn peel_cell(&mut self, p: &Pat, cell: &str) -> Pat {
+        match &p.kind {
+            PatKind::Bind(name, _, _, sub) if !cell.is_empty() && self.binds_cell(p) => {
+                let ruby = self.declare(name, false, p.id);
+                self.prologue.push(format!("{} = {}", ruby, cell));
+                sub.as_ref().map(|s| (**s).clone()).unwrap_or(Pat { id: 0, line: p.line, kind: PatKind::Wild })
+            }
+            _ => p.clone(),
+        }
+    }
+
+    // What a match or `if let` looks at. `&mut place` needs no cell just to be taken apart.
+    pub(super) fn subject(&mut self, e: &Expr, pat: &Pat) -> String {
+        let (s, keep) = self.looked_at(e, pat);
+        self.keep_whole = keep; // a closure in it may have had matches of its own
+        s
+    }
+
+    pub(super) fn looked_at(&mut self, e: &Expr, pat: &Pat) -> (String, bool) {
+        if let ExprKind::Ref(is_mut, inner) = &e.kind {
+            if *is_mut {
+                self.mark_written(inner);
+            }
+            let part = matches!(&inner.kind, ExprKind::Index(_, i) if cuts(&self.ty(i)));
+            let keep = self.keep_whole;
+            return (if *is_mut && part { self.mutref(inner) } else { self.rv(inner) }, keep);
+        }
+        let t = self.own_ty(e);
+        let keep = !self.needs_drop(&t);
+        self.keep_whole = keep;
+        if let (PatKind::Bind(_, _, RefKind::Move, None), true, false) = (&pat.kind, self.chained, keep) {
+            // It only stays with the variable if all that follows holds as well.
+            let s = if self.is_place(e) { self.move_out(e) } else { self.expr(e) };
+            let tmp = self.temp();
+            self.temps.push(tmp.clone());
+            self.on_exit(&tmp, &t);
+            self.takes.push(format!("{} = nil", tmp));
+            return (format!("({} = {})", tmp, s), keep);
+        }
+        if !keep && !self.is_place(e) && !self.chained {
+            // `while let Some(x) = stack.pop()`: the pattern takes everything there is to take.
+            if let (PatKind::TupleStruct(segs, items), "Option") = (&pat.kind, con_name(&t).as_str()) {
+                if let (Some(PatKind::Bind(_, _, RefKind::Move, None)), "Some") = (items.first().map(|i| i.kind.clone()), segs[segs.len() - 1].as_str()) {
+                    return (self.expr(e), true);
+                }
+            }
+            if let PatKind::Bind(_, _, RefKind::Move, None) = &pat.kind {
+                return (self.expr(e), true);
+            }
+        }
+        if let (PatKind::Bind(_, _, RefKind::Move, None), true, false) = (&pat.kind, self.is_place(e), keep) {
+            return (self.move_out(e), keep);
+        }
+        (self.rv(e), keep)
+    }
+
+    // `match list.pop() { Some(x) => .., None => .. }`
+    pub(super) fn as_if_let(&mut self, e: &Expr, subject: &Expr, arms: &Vec<Arm>) -> Option<Expr> {
+        if arms.len() != 2 || arms.iter().any(|a| a.guard.is_some()) || !self.may_be_nil(subject) || self.needs_drop(&self.own_ty(subject)) {
+            return None;
+        }
+        let some = |p: &Pat| matches!(&p.kind, PatKind::TupleStruct(segs, items) if segs[segs.len() - 1] == "Some" && matches!(items.as_slice(), [Pat { kind: PatKind::Bind(_, _, RefKind::Move, None), .. }]));
+        let none = |p: &Pat| matches!(&p.kind, PatKind::Wild) || matches!(&p.kind, PatKind::Path(p) if p.segs[p.segs.len() - 1] == "None");
+        let (a, b) = if some(&arms[0].pat) && none(&arms[1].pat) { (&arms[0], &arms[1]) } else if none(&arms[0].pat) && !matches!(arms[0].pat.kind, PatKind::Wild) && some(&arms[1].pat) { (&arms[1], &arms[0]) } else { return None };
+        let test = Expr { id: subject.id, line: subject.line, kind: ExprKind::Let(a.pat.clone(), Box::new(subject.clone())) };
+        let then = Block { stmts: Vec::new(), tail: Some(Box::new(a.body.clone())) };
+        Some(Expr { id: e.id, line: e.line, kind: ExprKind::If(Box::new(test), then, Some(Box::new(b.body.clone()))) })
+    }
+
+    pub(super) fn match_expr(&mut self, subject: &Expr, arms: &Vec<Arm>) -> String {
+        if arms.iter().any(|a| self.binds_mut(&a.pat)) {
+            self.mark_written(subject);
+        }
+        let blank = Pat { id: 0, line: subject.line, kind: PatKind::Wild };
+        let (first, cell) = if arms.iter().any(|a| spread(&a.pat).iter().any(|p| self.binds_cell(p))) {
+            self.subject_cell(subject)
+        } else {
+            (self.subject(subject, &blank), String::new())
+        };
+        let keep = self.keep_whole;
+        // `match (a, b)`: if no pattern keeps the tuple, it need not be one.
+        let apart = matches!(&subject.kind, ExprKind::Tuple(_)) && first.starts_with("Tuple[") && !self.cx.low;
+        let first = if apart && arms.iter().flat_map(|a| spread(&a.pat)).all(|p| matches!(p.kind, PatKind::Tuple(_) | PatKind::Wild)) {
+            first["Tuple".len()..].to_string()
+        } else {
+            first
+        };
+        let mut out = format!("case {}", first);
+        if arms.is_empty() {
+            return "nil".to_string();
+        }
+        let dispatched = self.dispatched(arms);
+        let outer = self.quiet;
+        for a in arms {
+            let alts = match &a.pat.kind {
+                // Each alternative that fits asks the guard again.
+                PatKind::Or(ps) if a.guard.as_ref().is_some_and(|g| !self.repeatable(g)) && may_overlap(ps) => ps.iter().flat_map(spread).collect(),
+                _ => spread(&a.pat),
+            };
+            for p in &alts {
+                self.scopes.push(Scope::default());
+                let same = self.same_names;
+                if alts.len() > 1 && self.any_drop {
+                    // Whichever alternative it is, variables are dropped in the order the first one names them in.
+                    walk_binds(&alts[0], &mut |b, name| { self.declare_pat(b, name, false); });
+                    self.same_names = true;
+                }
+                self.keep_whole = keep;
+                let p = self.peel_cell(p, &cell);
+                let mut whole = &p;
+                while let PatKind::Ref(inner) = &whole.kind {
+                    whole = inner;
+                }
+                let mut head = match &whole.kind {
+                    PatKind::Wild if a.guard.is_none() => "else".to_string(),
+                    _ => {
+                        let mut from = None;
+                        if let (PatKind::Bind(_, _, RefKind::Move, _), false) = (&whole.kind, keep || !self.is_place(subject)) {
+                            // Before the pattern brings in a variable of the same name.
+                            from = Some(if let ExprKind::Path(_) = &subject.kind { format!("{} = nil", self.expr(subject)) } else { self.move_out(subject) });
+                        }
+                        // Nor does the temporary it was in still have it.
+                        let tmp = first.strip_prefix('(').and_then(|f| f.split_once(" = ")).map(|f| f.0.to_string()).filter(|n| self.temps.contains(n));
+                        if let (PatKind::Bind(_, _, RefKind::Move, _), false, Some(tmp)) = (&whole.kind, keep || self.is_place(subject), tmp) {
+                            from = Some(format!("{} = nil", tmp));
+                        }
+                        let s = if dispatched { either(&p).iter().map(|x| self.pat(x)).collect::<Vec<_>>().join(", ") } else { self.pat(&p) };
+                        self.takes.extend(from);
+                        format!("{} {}", if dispatched { "when" } else { "in" }, if s.starts_with("[") && s.ends_with("]") && s != "[]" { s } else { strip_parens(&s) })
+                    }
+                };
+                self.same_names = same;
+                let mut takes = std::mem::take(&mut self.takes);
+                if let Some(g) = &a.guard {
+                    let mark = self.temps.len();
+                    let mut lead = self.prologue.join("; ");
+                    let depth = self.scopes.len() - 1;
+                    let owned = self.scopes[depth].drops.len();
+                    let mut cond = self.cond(g);
+                    let own = self.scopes[depth].drops[owned..].to_vec();
+                    if has_let(g) {
+                        // What `if let` made stays for the arm, unless there is none.
+                        let drops = self.drop_temps(mark);
+                        if !drops.is_empty() {
+                            cond = format!("({} || ({}; false))", atom(&cond), drops.join("; "));
+                        }
+                    } else if !own.is_empty() {
+                        let drops = self.drop_names(&own.into_iter().rev().collect()).join("; ");
+                        cond = format!("begin {} ensure {} end", cond, drops);
+                    }
+                    takes.append(&mut self.takes);
+                    if !lead.is_empty() {
+                        lead.push_str("; ");
+                        head = format!("{} if ({}{})", head, lead, cond);
+                    } else {
+                        head = format!("{} if {}", head, cond);
+                    }
+                }
+                self.takes = takes;
+                let body = self.body_of(&a.body);
+                let body = or_nil(self.close_scope(body, false));
+                if body.contains("\n") || plain(&head).len() + plain(&body).len() > 100 {
+                    out.push_str(&format!("\n{}\n{}", head, indent(&body)));
+                } else if head == "else" {
+                    out.push_str(&format!("\nelse {}", body));
+                } else {
+                    out.push_str(&format!("\n{} then {}", head, body));
+                }
+                if head == "else" {
+                    self.quiet = outer;
+                    if !dispatched && !out.contains("\nin ") {
+                        // Ruby has no `case` without an `in`.
+                        let subject = first;
+                        return if is_word(&subject) { body } else { format!("begin\n{}\nend", indent(&format!("{}\n{}", subject, body))) };
+                    }
+                    out.push_str("\nend");
+                    return out;
+                }
+            }
+        }
+        self.quiet = outer;
+        out.push_str("\nend");
+        out
+    }
+
+    // Is this a choice between plain values? Ruby finds the right `when "a", "b"` by a single look into a table,
+    // but tries one `in "a" | "b"` after the other.
+    pub(super) fn dispatched(&self, arms: &Vec<Arm>) -> bool {
+        let mut values = 0;
+        for (i, a) in arms.iter().enumerate() {
+            if a.guard.is_some() {
+                return false;
+            }
+            if let PatKind::Wild = &a.pat.kind {
+                return i == arms.len() - 1 && values > 2;
+            }
+            for p in either(&a.pat) {
+                let PatKind::Lit(e) = &p.kind else { return false };
+                let plain = match &e.kind {
+                    ExprKind::Int(_, _) => is_int(&con_name(&self.ty(e))),
+                    ExprKind::Str(_) => con_name(&self.ty(e)) == "str",
+                    ExprKind::Char(_) => true,
+                    _ => false,
+                };
+                if !plain {
+                    return false;
+                }
+                values += 1;
+            }
+        }
+        false
+    }
+}

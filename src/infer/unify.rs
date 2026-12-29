@@ -1,0 +1,413 @@
+// Type variables: unification, and types with everything filled in that is known by now.
+use super::*;
+
+impl Cx {
+    pub(super) fn fresh_kind(&mut self, kind: char) -> Ty {
+        self.bind.push(None);
+        self.kinds.push(kind);
+        Ty::Var(self.bind.len() - 1)
+    }
+
+    pub(super) fn fresh(&mut self) -> Ty {
+        self.fresh_kind('a')
+    }
+
+    // The same behind all references.
+    pub(super) fn unreferenced(&self, t: &Ty) -> Ty {
+        let mut t = self.shallow(t);
+        while let Ty::Ref(x) | Ty::RefMut(x) = &t {
+            t = self.shallow(x);
+        }
+        t
+    }
+
+    // What a type is at the top, with variables and tags looked through.
+    pub fn shallow(&self, t: &Ty) -> Ty {
+        plainly(self.bare(t))
+    }
+
+    // `shallow` for a look, without a copy; an Arc is still called that.
+    pub(super) fn bare<'a>(&'a self, t: &'a Ty) -> &'a Ty {
+        let t = self.root(t);
+        match t {
+            Ty::Con(_, args) if args.is_empty() => t,
+            Ty::Con(n, args) => match mark_of(n, args) {
+                Mark::None | Mark::Shared => t,
+                _ => self.bare(&args[0]),
+            },
+            _ => t,
+        }
+    }
+
+    // The same, but a Box or an Arc stays one.
+    pub fn own(&self, t: &Ty) -> Ty {
+        let t = self.root(t);
+        match t {
+            Ty::Con(n, args) if matches!(mark_of(n, args), Mark::Code | Mark::Quiet) => self.own(&args[0]),
+            _ => t.clone(),
+        }
+    }
+
+    pub(super) fn raw(&self, t: &Ty) -> Ty {
+        self.root(t).clone()
+    }
+
+    pub(super) fn root<'a>(&'a self, t: &'a Ty) -> &'a Ty {
+        let mut cur = t;
+        loop {
+            match cur {
+                // Nearly always it is one of these, and only low programs have a "given" (see `some_fn`).
+                Ty::Con(_, _) if !self.low => return cur,
+                Ty::Var(v) => match &self.bind[*v] {
+                    Some(next) => cur = next,
+                    None => return cur,
+                },
+                Ty::Tag(_, inner) => cur = inner,
+                Ty::Con(n, args) if n == "given" => {
+                    let real = self.root(&args[1]);
+                    if let Ty::Var(_) = real {
+                        return cur;
+                    }
+                    cur = real;
+                }
+                _ => return cur,
+            }
+        }
+    }
+
+    // What a bound says about `F: Fn(A) -> R`, where programs can tell a function from a pointer to one: it is
+    // some type that can be called like that, and the argument for it will say which. See `root`.
+    pub(super) fn some_fn(&mut self, f: Ty) -> Ty {
+        if !self.low {
+            return f;
+        }
+        let real = self.fresh();
+        Ty::Con("given".to_string(), vec![f, real])
+    }
+
+    // The same, but stopping at a tag.
+    pub(super) fn tagged(&self, t: &Ty) -> Ty {
+        self.stem(t).clone()
+    }
+
+    pub(super) fn stem<'a>(&'a self, t: &'a Ty) -> &'a Ty {
+        let mut cur = t;
+        while let Ty::Var(v) = cur {
+            match &self.bind[*v] {
+                Some(next) => cur = next,
+                None => break,
+            }
+        }
+        cur
+    }
+
+    pub fn bound_to(&self, v: usize) -> Option<Ty> {
+        self.bind[v].clone()
+    }
+
+    // The type with everything inference found out filled in, ready to be matched on.
+    pub fn full(&self, t: &Ty) -> Ty {
+        // peel(&self.exact(t)), in one go: this is asked for more often than anything else.
+        let t = self.root(t);
+        match t {
+            Ty::Con(n, args) => match mark_of(n, args) {
+                Mark::None => self.exact(t),
+                Mark::Shared => con1(unshared(n), self.exact(&args[0])),
+                _ => self.full(&args[0]),
+            },
+            Ty::Ref(x) => ref_to(self.full(x)),
+            Ty::RefMut(x) => mut_to(self.full(x)),
+            _ => peel(&self.exact(t)), // what a projection comes to can be a Box
+        }
+    }
+
+    // The same, but a Box or an Arc stays one, also behind references: `impl Name for &T` is about
+    // another T for a `&Box<L>` than for a `&L`.
+    pub fn full_own(&self, t: &Ty) -> Ty {
+        keep_own(&self.exact(t))
+    }
+
+    // The same with its marks still on.
+    pub fn exact(&self, t: &Ty) -> Ty {
+        self.exactly(t, false)
+    }
+
+    // `inside` a struct, `Iter<&T, borrowed>` is an Iter<&T>: a struct is one type, whether or not its iterator is
+    // known to own nothing.
+    pub(super) fn exactly(&self, t: &Ty, inside: bool) -> Ty {
+        match self.root(t) {
+            Ty::Con(n, args) => {
+                if args.is_empty() {
+                    return Ty::Con(n.clone(), Vec::new());
+                }
+                if n == "given" {
+                    return self.exactly(&args[0], inside);
+                }
+                if inside && n == "Iter" {
+                    return con1("Iter", self.exactly(&args[0], true));
+                }
+                let inside = inside || self.is_user(n);
+                Ty::Con(n.clone(), args.iter().map(|a| self.exactly(a, inside)).collect())
+            }
+            Ty::Var(v) => match self.kinds[*v] {
+                'i' => con("i32"),
+                'f' => con("f64"),
+                _ => unit(),
+            },
+            Ty::Ref(inner) => ref_to(self.exactly(inner, inside)),
+            Ty::RefMut(inner) => mut_to(self.exactly(inner, inside)),
+            Ty::Fn(args, ret) => {
+                Ty::Fn(args.iter().map(|a| self.exactly(a, inside)).collect(), Box::new(self.exactly(ret, inside)))
+            }
+            Ty::Proj(b, n, of) => {
+                let b = self.exact(b);
+                let of = of.as_ref().map(|t| self.exact(t));
+                match self.project(&b, n, of.as_ref()) {
+                    Some(t) => self.exactly(&t, inside),
+                    None => unit(),
+                }
+            }
+            other => other.clone(),
+        }
+    }
+
+    // Replaces `_`, `!` and not-yet-solvable projections with fresh variables.
+    pub(super) fn holes(&mut self, t: &Ty) -> Ty {
+        match t {
+            Ty::Con(n, args) => {
+                if n == "_" {
+                    return self.fresh();
+                }
+                let mut out = Vec::new();
+                for a in args {
+                    out.push(self.holes(a));
+                }
+                Ty::Con(n.clone(), out)
+            }
+            Ty::Ref(inner) => ref_to(self.holes(inner)),
+            Ty::RefMut(inner) => mut_to(self.holes(inner)),
+            Ty::Fn(args, ret) => {
+                let mut out = Vec::new();
+                for a in args {
+                    out.push(self.holes(a));
+                }
+                let r = self.holes(ret);
+                Ty::Fn(out, Box::new(r))
+            }
+            Ty::Param(n) if n == "!" => self.fresh(),
+            Ty::Tag(n, x) => Ty::Tag(n.clone(), Box::new(self.holes(x))),
+            Ty::Proj(b, name, of) => {
+                let b = self.holes(b);
+                let of = match of {
+                    Some(t) => Some(Box::new(self.holes(t))),
+                    None => None,
+                };
+                match self.projection(b, name, of) {
+                    Ty::Proj(b, name, of) => {
+                        let v = self.fresh();
+                        self.pending.push(Pending::Assoc(*b, name, of, v.clone()));
+                        v
+                    }
+                    t => self.holes(&t),
+                }
+            }
+            other => other.clone(),
+        }
+    }
+
+    pub(super) fn occurs(&self, v: usize, t: &Ty) -> bool {
+        match self.bare(t) {
+            Ty::Var(w) => v == *w,
+            Ty::Con(_, args) => args.iter().any(|a| self.occurs(v, a)),
+            Ty::Ref(inner) | Ty::RefMut(inner) | Ty::Proj(inner, _, _) | Ty::Tag(_, inner) => self.occurs(v, inner),
+            Ty::Fn(args, ret) => args.iter().any(|a| self.occurs(v, a)) || self.occurs(v, ret),
+            Ty::Param(_) => false,
+        }
+    }
+
+    pub(super) fn same_gat(&mut self, a: &Ty, b: &Ty) {
+        let (Ty::Tag(n, _), Ty::Tag(m, _)) = (a, b) else { return };
+        if n == m || !n.starts_with("gat~") || !m.starts_with("gat~") {
+            return;
+        }
+        let find = |tag: &String| self.gats.borrow().get(&tag[4..].parse::<usize>().unwrap()).cloned();
+        let (Some(x), Some(y)) = (find(n), find(m)) else { return };
+        if x.0 == y.0 {
+            for (a, b) in x.1.iter().zip(&y.1) {
+                self.unify(a, b);
+            }
+        }
+    }
+
+    pub(super) fn bind_var(&mut self, v: usize, t: &Ty) {
+        if self.occurs(v, t) {
+            return;
+        }
+        if self.low {
+            if let Ty::Con(n, args) = t {
+                if n == "closure" && args.len() == 1 {
+                    // From an `F: Fn()`: some closure, and which one is for whoever passes it to say.
+                    let t = Ty::Con(n.clone(), vec![args[0].clone(), self.fresh()]);
+                    return self.bind_var(v, &t);
+                }
+            }
+        }
+        if self.kinds[v] != 'a' {
+            match &self.shallow(t) {
+                Ty::Ref(inner) | Ty::RefMut(inner) => {
+                    self.unify(&Ty::Var(v), inner);
+                    return;
+                }
+                Ty::Con(n, args) => {
+                    if let Some(tr) = n.strip_prefix("dyn ") {
+                        if self.own_trait(tr) {
+                            // `&22` as a `&dyn Shape`: which number that is depends on who is a Shape.
+                            let args = args.iter().filter(|a| !is_binding(a)).cloned().collect();
+                            self.pending.push(Pending::Bound(Ty::Var(v), Ty::Con(tr.to_string(), args)));
+                        }
+                    }
+                    if !is_int(n) && !is_float(n) {
+                        return;
+                    }
+                }
+                _ => return,
+            }
+        }
+        // `<[_; 8] as Array>::Item`, from the Target of some Deref: what that is may show later.
+        let settled = if has_proj(t) { self.holes(t) } else { t.clone() };
+        if self.bind[v].is_none() && settled != Ty::Var(v) {
+            self.bind[v] = Some(settled);
+        }
+        self.forget_open();
+    }
+
+    pub(super) fn forget_open(&self) {
+        if !self.projected_so_far.borrow().is_empty() {
+            self.projected_so_far.borrow_mut().clear();
+        }
+    }
+
+    // rustc has already accepted the program, so a mismatch here is a coercion, never a user
+    // error. Learn what we can and move on.
+    pub fn unify(&mut self, a: &Ty, b: &Ty) {
+        // Mostly it is an i32 and an i32, and nothing needs a copy to see that.
+        if let (Ty::Con(n, xs), Ty::Con(m, ys)) = (self.root(a), self.root(b)) {
+            if n == m && xs.is_empty() && ys.is_empty() && self.gats.borrow().is_empty() {
+                return;
+            }
+        }
+        // Nor two references, for which only what is behind them counts.
+        if self.gats.borrow().is_empty() {
+            let behind = match (self.root(a), self.root(b)) {
+                (Ty::Ref(p), Ty::Ref(q)) | (Ty::RefMut(p), Ty::RefMut(q)) => Some((p.clone(), q.clone())),
+                _ => None,
+            };
+            if let Some((p, q)) = behind {
+                return self.unify(&p, &q);
+            }
+        }
+        let (ta, tb) = (self.tagged(a), self.tagged(b));
+        self.same_gat(&ta, &tb);
+        let a = self.raw(&ta);
+        let b = self.raw(&tb);
+        match (&a, &b) {
+            (Ty::Var(x), Ty::Var(y)) => {
+                if x != y {
+                    let (from, to, t) = if self.kinds[*x] == 'a' { (*x, *y, b.clone()) } else { (*y, *x, a.clone()) };
+                    self.bind[from] = Some(t);
+                    self.forget_open();
+                    if let (Some(tag), false) = (self.opaque.get(&from).cloned(), self.opaque.contains_key(&to)) {
+                        self.opaque.insert(to, tag);
+                    }
+                }
+            }
+            (Ty::Var(x), _) => self.bind_var(*x, &tb),
+            (_, Ty::Var(y)) => self.bind_var(*y, &ta),
+            _ if unmark(&a).is_some() || unmark(&b).is_some() => {
+                match (&a, &b) {
+                    (Ty::Con(n, xs), Ty::Con(m, ys)) if n == m => {
+                        // One of several functions: that is a pointer, whatever its type says from here on.
+                        if n == "fnitem" && xs.len() == 2 && ys.len() == 2 && show(&xs[1]) != show(&ys[1]) {
+                            self.mixed_fns.push(con_name(&xs[1]));
+                            self.mixed_fns.push(con_name(&ys[1]));
+                        }
+                        if n == "given" {
+                            self.unify(&xs[1], &ys[1]);
+                        }
+                        if n == "closure" && xs.len() == 2 && ys.len() == 2 {
+                            let (x, y) = (self.shallow(&xs[1]), self.shallow(&ys[1]));
+                            if let (Ty::Con(x, _), Ty::Con(y, _)) = (&x, &y) {
+                                if x != y && x != "?" && y != "?" {
+                                    // They have become pointers.
+                                    self.closure_parts.insert(x.clone(), Err("a closure".to_string()));
+                                    self.closure_parts.insert(y.clone(), Err("a closure".to_string()));
+                                }
+                            } else {
+                                self.unify(&x, &y);
+                            }
+                        }
+                        self.unify(&xs[0], &ys[0])
+                    }
+                    (Ty::Con(n, xs), other) | (other, Ty::Con(n, xs)) if n == "given" => {
+                        self.unify(&xs[1], other);
+                        self.unify(&xs[0], other);
+                    }
+                    // `Box::new(AssertUnwindSafe(3))` as a `Box<dyn Any>`: that is made from all of it.
+                    (m, o) | (o, m) if is_mark(m, "AssertUnwindSafe") && is_dyn(o) => {}
+                    _ => self.unify(&unmark(&a).unwrap_or(a.clone()), &unmark(&b).unwrap_or(b.clone())),
+                }
+            }
+            // Iterating over a borrowed collection yields borrows.
+            (Ty::Con(n, xs), Ty::Ref(_) | Ty::RefMut(_)) if n == "Iter" && self.item_of(&b).is_some() => {
+                if let Some(item) = self.item_of(&b) {
+                    self.unify(&xs[0], &item);
+                }
+            }
+            (Ty::Ref(p), Ty::Ref(q)) | (Ty::RefMut(p), Ty::RefMut(q)) => self.unify(p, q),
+            (Ty::Ref(p), Ty::RefMut(q)) | (Ty::RefMut(p), Ty::Ref(q)) => self.unify(p, q),
+            // `&mut x` where a raw pointer is wanted.
+            (Ty::Ref(p) | Ty::RefMut(p), Ty::Con(n, q)) | (Ty::Con(n, q), Ty::Ref(p) | Ty::RefMut(p)) if n == "*ptr" && !is_mark(&self.raw(p), "*ptr") => self.unify(p, &q[0]),
+            // `&mut list` where anything iterable will do: that goes over `&mut` items.
+            (Ty::Con(n, xs), Ty::Ref(q) | Ty::RefMut(q)) if n == "Iter" && !is_con(&self.raw(q), "Iter") && self.item_of(&b).is_some() => {
+                let item = self.item_of(&b).unwrap();
+                self.unify(&xs[0], &item);
+            }
+            (Ty::Ref(p), _) | (Ty::RefMut(p), _) => self.unify(p, &b),
+            (_, Ty::Ref(q)) | (_, Ty::RefMut(q)) => self.unify(&a, q),
+            (Ty::Fn(ps, r), Ty::Fn(qs, s)) => {
+                for (p, q) in ps.iter().zip(qs) {
+                    self.unify(p, q);
+                }
+                self.unify(r, s);
+            }
+            (Ty::Con(n, xs), Ty::Con(m, ys)) => {
+                let list = |x: &str| x == "Vec" || x == "Array" || x == "VecDeque" || x == "LinkedList";
+                let seq = list(n) && list(m);
+                if n == m || seq || cuts(&a) && cuts(&b) && !is_bounds(&a) && !is_bounds(&b) {
+                    for (x, y) in xs.iter().zip(ys) {
+                        self.unify(x, y);
+                    }
+                } else if n == "Iter" {
+                    if let Some(item) = self.item_of(&b) {
+                        self.unify(&xs[0], &item);
+                    }
+                } else if n == "Future" {
+                    if let Some(out) = self.project(&b, "Output", None) {
+                        self.unify(&xs[0], &out);
+                    }
+                } else {
+                    // `Box::new(vec![])` as a `Box<dyn Sink>`: the impl says what is in the list.
+                    for (object, of, args) in [(n, &b, xs), (m, &a, ys)] {
+                        let Some(tr) = object.strip_prefix("dyn ") else { continue };
+                        let args: Vec<Ty> = args.iter().filter(|a| !is_binding(a)).cloned().collect();
+                        let open = has_var(&self.resolved(of)) || args.iter().any(|a| has_var(&self.resolved(a)));
+                        if (self.own_trait(tr) || moves_bytes(tr)) && open && !is_dyn(&self.raw(of)) && !is_own(&self.raw(of)) {
+                            self.pending.push(Pending::Bound(of.clone(), Ty::Con(tr.to_string(), args)));
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}

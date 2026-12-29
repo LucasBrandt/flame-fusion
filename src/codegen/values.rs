@@ -1,0 +1,1053 @@
+// Expressions as values: what has to be copied, held in a variable, or turned into the type that is wanted.
+use super::*;
+
+pub(super) fn is_still(items: &Expr) -> bool {
+    match &items.kind {
+        ExprKind::Array(_, _) | ExprKind::Macro(_, _) | ExprKind::Range(_, _, _) | ExprKind::Repeat(_, _, _) => true,
+        ExprKind::Method(x, m, _, args) => ["iter", "into_iter", "cloned", "copied", "clone", "to_vec", "bytes", "chars", "rev", "drain"].contains(&m.as_str()) && args.iter().all(is_still) && (is_still(x) || matches!(&x.kind, ExprKind::Path(_) | ExprKind::Field(_, _)) && m != "cloned" && m != "copied" && m != "rev"),
+        ExprKind::Str(_) => true,
+        ExprKind::Path(_) | ExprKind::Field(_, _) => false, // who knows
+        ExprKind::Ref(_, x) => is_still(x) || matches!(&x.kind, ExprKind::Path(_) | ExprKind::Field(_, _)),
+        _ => false,
+    }
+}
+
+// What std calls the iterators that its collections make.
+// A function, or some of them in an Option, an array or the like: these are Copy if all in them is.
+pub(super) fn carries_code(t: &Ty) -> bool {
+    match t {
+        Ty::Fn(_, _) => true,
+        Ty::Con(n, args) => ["Option", "Result", "tuple", "Array"].contains(&n.as_str()) && args.iter().any(carries_code),
+        _ => false,
+    }
+}
+
+// `Rc<RefCell<L>>` and `Rc<RefCell<dyn Listener>>`: the L and the `dyn Listener`.
+pub(super) fn cell_of_object(have: &Ty, want: &Ty) -> Option<(Ty, Ty)> {
+    let (Ty::Con(n, a), Ty::Con(m, b)) = (peel(have), peel(want)) else { return None };
+    if n != m || a.is_empty() || b.is_empty() {
+        return None;
+    }
+    if n == "Rc" {
+        return cell_of_object(&a[0], &b[0]);
+    }
+    let (x, y) = (peel(&a[0]), peel(&b[0]));
+    let turns = ["RefCell", "Mutex", "RwLock"].contains(&n.as_str()) && con_name(&y).starts_with("dyn ") && !con_name(&x).starts_with("dyn ") && !matches!(y, Ty::Ref(_) | Ty::RefMut(_));
+    if turns { Some((x, y)) } else { None }
+}
+
+// What a reference or a Box leads to.
+pub(super) fn behind(t: &Ty) -> Option<Ty> {
+    match t {
+        Ty::Ref(x) | Ty::RefMut(x) => Some(*x.clone()),
+        Ty::Con(n, args) if n == "Box" => Some(args[0].clone()),
+        _ => None,
+    }
+}
+
+impl Gen {
+    // Would anybody notice this default value being made for nothing?
+    pub(super) fn is_noticed(&mut self, made: &str, t: &Ty) -> bool {
+        made.contains('\u{1}') || self.needs_drop(t)
+    }
+
+    // `T::default()`, for a T that derives it.
+    pub(super) fn is_derived_default(&mut self, e: &Expr, t: &Ty) -> bool {
+        let ExprKind::Call(f, _) = &e.kind else { return false };
+        let called = self.cx.calls.get(&f.id).map(|c| &self.cx.sigs[c.sig]);
+        called.is_some_and(|s| !s.user && s.name == "default") && self.cx.is_user(&con_name(t)) && self.cx.callee(t, "default", &Vec::new()).is_none()
+    }
+
+    pub(super) fn default_of(&mut self, t: &Ty) -> String {
+        let t = &peel(t);
+        match t {
+            Ty::Con(n, args) => match n.as_str() {
+                "f64" => "0.0".to_string(),
+                "f32" => "0.0.f32".to_string(),
+                "bool" => "false".to_string(),
+                "char" => ":\"\\0\"".to_string(),
+                "String" | "str" | "std::OsStr" => "+\"\"".to_string(),
+                "std::CStr" => return self.default_of(&ref_to(t.clone())), // nobody has one but by reference
+                "Vec" | "VecDeque" | "LinkedList" => "[]".to_string(),
+                "HashMap" => self.table(t, None, None).unwrap_or("{}".to_string()),
+                "HashSet" => self.table(t, None, None).unwrap_or("Set[]".to_string()),
+                "Iter" => match args.get(1) {
+                    Some(Ty::Con(adapter, of)) if !of.is_empty() => {
+                        let mut parts = Vec::new();
+                        for t in of {
+                            let d = self.default_of(t);
+                            parts.push(self.to_iter(&d, t));
+                        }
+                        let rest = if parts.len() > 1 { format!("({})", parts[1]) } else { String::new() };
+                        format!("{}.{}{}", atom(&parts[0]), adapter, rest)
+                    }
+                    _ => "Rust::Iter.empty".to_string(),
+                },
+                "BTreeMap" | "BTreeSet" | "BinaryHeap" | "DefaultHasher" => format!("Rust::{}.new", n),
+                "Option" => "None".to_string(),
+                "()" => "nil".to_string(),
+                "Range" => {
+                    let (lo, hi) = (self.default_of(&args[0]), self.default_of(&args[0]));
+                    self.range_lit(Some(lo), Some(hi), false, t)
+                }
+                "RangeFull" => "(nil..)".to_string(),
+                "*ptr" if self.cx.low => format!("Rust::Ptr.null({})", self.type_ref(&args[0])),
+                "Lazy" if self.cx.lazy.get() != (true, true) => {
+                    let class = if self.cx.lazy.get().1 { "LazyLock" } else { "Lazy" };
+                    format!("Rust::{}.new {}", class, braces("", &self.default_of(&args[0])))
+                }
+                "Weak" => "Rust::Weak.new(nil)".to_string(),
+                "OnceLock" | "Condvar" => format!("Rust::{}.new", n),
+                "Rc" => format!("Rust::Rc.new({})", self.default_of(&args[0])),
+                "RefCell" | "Cell" | "UnsafeCell" | "Mutex" | "RwLock" => format!("Rust::{}.new({})", n, self.default_of(&args[0])),
+                "Array" => {
+                    let count = &con_name(&args[1])[1..];
+                    let each = self.default_of(&args[0]);
+                    self.filled(&args[0], count, &each)
+                }
+                "tuple" => {
+                    let mut parts = Vec::new();
+                    for a in args {
+                        parts.push(self.default_of(a));
+                    }
+                    format!("Tuple[{}]", parts.join(", "))
+                }
+                _ => {
+                    if is_int(n) {
+                        return "0".to_string();
+                    }
+                    if n == "Cow" {
+                        // The owned kind, of nothing.
+                        let owned = match &args[0] {
+                            x if is_con(x, "str") => con("String"),
+                            x if is_slice(x) => con1("Vec", payload(x)[0].clone()),
+                            x => x.clone(),
+                        };
+                        return format!("Rust::Cow::Owned[{}]", self.default_of(&owned));
+                    }
+                    if n == "AtomicPtr" && self.cx.low {
+                        return format!("Rust::Atomic.new(Rust::Ptr.null({}), :ptr)", self.type_ref(&args[0]));
+                    }
+                    if n == "AtomicPtr" {
+                        return "Rust::Atomic.new(nil, :ptr)".to_string();
+                    }
+                    if n.starts_with("Atomic") {
+                        return format!("Rust::Atomic.new({}, :{})", if n == "AtomicBool" { "false" } else { "0" }, n[6..].to_lowercase());
+                    }
+                    if let Some(c) = self.cx.callee(t, "default", &Vec::new()) {
+                        let class = self.class_ref(t);
+                        return format!("{}.{}", class, self.name_ref(&c));
+                    }
+                    self.derived_default(t)
+                }
+            },
+            Ty::Ref(x) | Ty::RefMut(x) if ["str", "std::OsStr", "String", "Vec"].contains(&con_name(x).as_str()) => self.default_of(x),
+            // `impl Default for &Styles`
+            Ty::Ref(x) if self.cx.is_user(&con_name(x)) || self.cx.in_rust(&con_name(x)) => match self.cx.callee(t, "default", &Vec::new()) {
+                Some(c) if self.cx.sigs[c.sig].owner.starts_with('&') => format!("{}.{}", self.class_ref(x), self.name_ref(&c)),
+                _ => die(self.line, &format!("no default value for `{}`", show(t))),
+            },
+            other => die(self.line, &format!("no default value for `{}`", show(other))),
+        }
+    }
+
+    // It prints the type it stands for, so it has to know.
+    pub(super) fn phantom(&mut self, t: &Ty) -> String {
+        let of = self.cx.exact(&payload(t)[0]);
+        if unclear(&of, true).is_some() || unknown(&of, &self.cx.homes).is_some() {
+            return "Rust::PhantomData[nil]".to_string();
+        }
+        format!("Rust::PhantomData[\"{}\"]", full_name(&of, &self.cx.homes))
+    }
+
+    pub(super) fn derived_default(&mut self, t: &Ty) -> String {
+        if is_con(t, "PhantomData") {
+            return self.phantom(t);
+        }
+        let name = con_name(t);
+        let args = payload(t);
+        let class = self.class_ref(t);
+        if let Some(s) = self.cx.structs.get(&name).cloned() {
+            let mut made = Vec::new();
+            for f in &s.fields {
+                let ft = self.cx.field_ty(&s.generics, &args, &f.ty);
+                let ft = self.cx.full(&ft);
+                made.push((self.default_of(&ft), ft));
+            }
+            // A default of the program's own (whose name is not settled yet) that panics takes along those before it.
+            let last = made.iter().rposition(|(d, _)| d.contains('\u{1}')).filter(|_| self.destructors && self.risky.contains("default"));
+            let mut held = Vec::new();
+            let mut parts = Vec::new();
+            for (i, ((d, ft), f)) in made.into_iter().zip(&s.fields).enumerate() {
+                let mut d = d;
+                if last.is_some_and(|n| i < n) && self.needs_drop(&ft) {
+                    let tmp = self.temp();
+                    self.on_exit(&tmp, &ft);
+                    self.operands.insert(tmp.clone());
+                    d = format!("({} = {})", tmp, d);
+                    held.push(tmp);
+                } else if last == Some(i) && !held.is_empty() {
+                    d = format!("Rust.moved({}, {} = nil)", d, held.join(" = "));
+                }
+                parts.push(if s.shape == Shape::Named { format!("{}: {}", ident(&f.name), d) } else { d });
+            }
+            return format!("{}[{}]", class, parts.join(", "));
+        }
+        if let Some(e) = self.cx.enums.get(&name) {
+            if let Some(v) = e.variants.iter().find(|v| v.is_default) {
+                return format!("{}::{}", class, type_name(&v.name));
+            }
+        }
+        die(self.line, &format!("no default value for `{}`", show(t)))
+    }
+
+    // `x.0` that is x: see `through`.
+    pub fn inner_place<'a>(&self, e: &'a Expr) -> &'a Expr {
+        match &e.kind {
+            ExprKind::Field(x, _) if self.cx.through.contains(&e.id) => match self.exact_ty(x) {
+                // Of a `r: &mut AssertUnwindSafe<T>`, `r.0` is `*r`.
+                Ty::Ref(_) | Ty::RefMut(_) => Box::leak(Box::new(Expr { id: e.id, line: e.line, kind: ExprKind::Unary("*".to_string(), x.clone()) })),
+                _ => self.inner_place(x),
+            },
+            _ => e,
+        }
+    }
+
+    pub fn is_place(&self, e: &Expr) -> bool {
+        let e = self.inner_place(e);
+        match &e.kind {
+            ExprKind::Path(p) => {
+                if p.segs[0] == "self" || self.name_of(&p.segs[0]).is_some() {
+                    return true;
+                }
+                if !self.is_const(p) || self.cx.calls.get(&e.id).is_some() {
+                    return false;
+                }
+                // `a::b::LIMIT` in one piece, for something in a module.
+                let last = p.canon[p.canon.len() - 1].rsplit("::").next().and_then(|n| n.chars().next()).unwrap_or('_');
+                !last.is_lowercase() && !self.is_new_each_time(p, e)
+            }
+            ExprKind::Field(_, _) | ExprKind::Index(_, _) => true,
+            ExprKind::Unary(op, _) => op == "*",
+            _ => false,
+        }
+    }
+
+    // Every mention of a `const` makes a value of its own, and one with a Drop shows it.
+    pub(super) fn is_new_each_time(&self, p: &Path, e: &Expr) -> bool {
+        self.any_drop && !self.is_static(p) && self.has_glue(&self.cx.full(&self.cx.types[e.id]))
+    }
+
+    // Is there something with a Drop in a value of this type?
+    pub(super) fn has_glue(&self, t: &Ty) -> bool {
+        self.inside("drop", t, &|_| true, &|x| self.cx.has_impl(x, "Drop"))
+    }
+
+    // What a mention of the constant `s` is worth: a second one of it, made without asking its `clone`.
+    pub(super) fn const_value(&self, s: &str, t: &Ty) -> String {
+        self.dup_with(s, t, if self.has_own_clone(t) { "bit_dup" } else { "deep_dup" })
+    }
+
+    // Did the program write the `clone` of this, or of something in it?
+    pub(super) fn has_own_clone(&self, t: &Ty) -> bool {
+        self.inside("own clone", t, &|_| true, &|x| self.cx.is_user(&con_name(x)) && self.cx.has_impl(x, "Clone"))
+    }
+
+    pub fn is_static(&self, p: &Path) -> bool {
+        self.statics.contains(&p.canon[p.canon.len() - 1])
+    }
+
+    pub(super) fn is_const(&self, p: &Path) -> bool {
+        self.cx.consts.contains_key(&p.canon[p.canon.len() - 1])
+    }
+
+    // `e` is about to be changed or borrowed mutably, and so is every place it is a part of.
+    pub fn mark_written(&mut self, e: &Expr) {
+        let mut e = e;
+        while let ExprKind::Field(x, _) | ExprKind::Index(x, _) | ExprKind::Unary(_, x) = &e.kind {
+            self.written.insert(e.id);
+            e = x;
+        }
+    }
+
+    // `f`, for a place whose own derefs are the mutable kind if something is changed through it.
+    pub(super) fn as_written(&mut self, id: usize, f: &dyn Fn(&mut Gen) -> String) -> String {
+        let by = self.written.contains(&id);
+        let outer = std::mem::replace(&mut self.writing, by);
+        let s = f(self);
+        self.writing = outer;
+        s
+    }
+
+    // What a `deref_mut` of the program's gives, a `&mut t`, as the `t` itself.
+    pub(super) fn twin(&mut self, s: &str, c: &Callee, t: &Ty) -> String {
+        let v = if self.kind(t) == Kind::Value { ".v" } else { "" };
+        let name = self.name_ref(c);
+        if !self.uses_me(c) {
+            return format!("{}.{}{}", atom(s), name, v);
+        }
+        let cell = match s.strip_suffix(".v") {
+            Some(cell) => cell.to_string(),
+            None if is_word(&s.replace(".", "_").replace("@", "")) => format!("Rust::Ref.new({})", get_and_set(s)),
+            None => format!("Rust::Cell.temp({})", s),
+        };
+        format!("Rust.on({}) {{ |x, me| x.{}(me) }}{}", cell, name, v)
+    }
+
+    // One step of dereferencing, in Ruby.
+    pub fn step(&mut self, s: String, from: &Ty) -> String {
+        match from {
+            Ty::Ref(t) if self.is_placed(t) => format!("Rust.deref({})", s),
+            Ty::Ref(_) => s,
+            Ty::RefMut(t) => match self.kind(t) {
+                Kind::InPlace => s,
+                Kind::Value => format!("{}.v", atom(&s)),
+            },
+            Ty::Con(n, _) if n == "Rc" || n == "Guard" || n == "Lazy" || n == "Cow" || n == "*ptr" || n == "ManuallyDrop" => format!("{}.v", atom(&s)),
+            _ => {
+                if self.writing {
+                    if let Some(c) = self.cx.deref_callee(from, "deref_mut") {
+                        let t = self.cx.deref_step(from).map(|t| self.cx.full(&t)).unwrap_or(unit());
+                        return self.twin(&s, &c, &t);
+                    }
+                }
+                if let Some(c) = self.cx.deref_callee(from, "deref") {
+                    return format!("{}.{}", atom(&s), self.name_ref(&c));
+                }
+                s
+            }
+        }
+    }
+
+    pub(super) fn follow(&mut self, s: String, chain: &Vec<Ty>) -> String {
+        let mut s = s;
+        for i in 0..chain.len() - 1 {
+            let from = self.cx.full(&chain[i]);
+            s = self.step(s, &from);
+        }
+        s
+    }
+
+    // Reads through every reference: what the operand of `==`, `+` or `{}` looks like.
+    pub fn rv(&mut self, e: &Expr) -> String {
+        let mut s = self.hold(e);
+        let mut t = self.own_ty(e);
+        loop {
+            let next = match &t {
+                Ty::Ref(x) | Ty::RefMut(x) => *x.clone(),
+                Ty::Con(n, args) if n == "Guard" => args[0].clone(),
+                _ => return s,
+            };
+            s = self.step(s, &t);
+            t = next;
+        }
+    }
+
+    // Made of literals and the names of functions and constants?
+    pub(super) fn is_constant(&self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Int(_, _) | ExprKind::Float(_) | ExprKind::Str(_) | ExprKind::Char(_) | ExprKind::Bool(_) | ExprKind::Path(_) => true,
+            ExprKind::Ref(false, x) | ExprKind::Cast(x, _) => self.is_constant(x),
+            ExprKind::Tuple(items) | ExprKind::Array(items, _) => items.iter().all(|x| self.is_constant(x)),
+            ExprKind::Struct(_, fields, None) => fields.iter().all(|f| self.is_constant(&f.value)),
+            _ => false,
+        }
+    }
+
+    // `*b` is what is in the Box, and in Ruby that is b, even if it could be dereferenced itself.
+    pub(super) fn is_boxed(&self, e: &Expr) -> bool {
+        is_mark(&self.exact_ty(e), "Box")
+    }
+
+    // An expression that is only borrowed. If it is a fresh value somebody has to drop it later.
+    pub fn hold(&mut self, e: &Expr) -> String {
+        let e = self.inner_place(e);
+        // A constant is a new value wherever it is mentioned, and if that has a destructor it shows.
+        let made = match &e.kind {
+            ExprKind::Path(p) => self.destructors && self.name_of(&p.segs[0]).is_none() && p.segs[0] != "self" && self.is_place(e) && !self.is_static(p),
+            _ => false,
+        };
+        let made = made && { let t = self.own_ty(e); self.needs_drop(&t) };
+        if self.is_place(e) && !made {
+            return self.expr(e);
+        }
+        let t = self.own_ty(e);
+        // `&Table { run: run::<T> }` lives in a static: nobody ever drops it.
+        let constant = self.is_constant(e) && !self.cx.has_drop_glue(&t, 0);
+        if constant || !self.needs_drop(&t) {
+            let s = self.expr(e);
+            return self.unit_value(e, s);
+        }
+        if self.quiet && self.is_borrow(e) {
+            self.elide = true;
+            let s = self.expr(e);
+            self.elide = false;
+            return s;
+        }
+        let s = self.expr(e);
+        let s = if made { self.copied(&s, &t) } else { s };
+        let tmp = self.temp();
+        if let Some(depth) = self.extended.get(&e.id).copied() {
+            let inner = self.scopes.split_off(depth + 1);
+            self.lasting.insert(tmp.clone());
+            self.on_exit(&tmp, &t);
+            self.scopes.extend(inner);
+            return format!("({} = {})", tmp, s);
+        }
+        self.temps.push(tmp.clone());
+        self.on_exit(&tmp, &t);
+        format!("({} = {})", tmp, s)
+    }
+
+    pub(super) fn is_borrow(&self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Method(_, name, _, _) if name == "borrow" || name == "borrow_mut" => {
+                self.cx.sigs[self.cx.res[&e.id].callee.sig].owner == "RefCell"
+            }
+            _ => false,
+        }
+    }
+
+    // The expression, coerced to what its context expects.
+    pub(super) fn coerced(&mut self, e: &Expr) -> String {
+        if self.cx.low {
+            if let Some(Ty::Con(n, to)) = self.cx.expect.get(&e.id).map(|t| self.cx.exact(t)) {
+                let have = self.exact_ty(e);
+                if n == "*ptr" && show(&have) != show(&con1("*ptr", to[0].clone())) {
+                    return self.pointer_to(e, &to[0]);
+                }
+                if let (true, Ty::Con(m, from)) = (n == "NonNull", &have) {
+                    // A `NonNull<[T; 3]>` as a `NonNull<[T]>`, or one of a trait object.
+                    if n == *m && self.cx.is_unsized(&to[0]) && show(&from[0]) != show(&to[0]) {
+                        let s = self.expr(e);
+                        return self.retype(s, &from[0], &to[0]);
+                    }
+                }
+            }
+        }
+        let s = self.expr(e);
+        self.as_expected(s, e)
+    }
+
+    pub(super) fn as_expected(&mut self, s: String, e: &Expr) -> String {
+        let want = match self.cx.expect.get(&e.id) {
+            Some(t) => unnamed(&self.cx.exact(t)),
+            None => return s,
+        };
+        let have = self.exact_ty(e);
+        // Only `dyn Any` can tell that something is pinned.
+        let named = self.cx.exact(&self.cx.types[e.id]);
+        let pinned = if con_name(&strip(&want)) == "dyn Any" { if want == strip(&want) { Some(named) } else { behind(&named) } } else { None };
+        if let Some(t) = pinned.filter(|t| is_mark(t, "Pin")) {
+            let k = self.vtable(&t, &con("Any"));
+            return format!("\u{5}{}\u{6}{}\u{7}", k, s);
+        }
+        if have == want {
+            return s;
+        }
+        // What goes into a Box::new is wanted as what the Box is to hold.
+        let inside = matches!(&want, Ty::Con(n, _) if n.starts_with("dyn "));
+        if let (Some(a), Some(b)) = if inside { (Some(have.clone()), Some(want.clone())) } else { (behind(&have), behind(&want)) } {
+            // A Box or an Arc as a trait object: its own impl, not that of what is in it.
+            let name = con_name(&b);
+            let object = name.starts_with("dyn ") && !is_own(&b);
+            if is_own(&a) && object && (name == "dyn Any" || self.cx.own_trait(&name[4..]) && self.cx.implements(&a, &name[4..])) {
+                let k = self.vtable(&a, &object_trait(&b));
+                return format!("\u{5}{}\u{6}{}\u{7}", k, s);
+            }
+        }
+        self.coerce(s, &peel(&have), &peel(&want))
+    }
+
+    // How the last field of a struct changes when that is what holds something turned into a trait object.
+    pub(super) fn unsized_inside(&mut self, have: &Ty, want: &Ty) -> Option<String> {
+        let (Ty::Con(n, a), Ty::Con(m, b)) = (have, want) else { return None };
+        if n != m || a.is_empty() || !self.cx.is_user(n) && n != "ManuallyDrop" {
+            return None;
+        }
+        let (from, to) = (strip(&a[a.len() - 1]), strip(&b[b.len() - 1]));
+        if con_name(&to).starts_with("dyn ") && !con_name(&from).starts_with("dyn ") && con_name(&from) != "_" {
+            return Some(self.coerce("x".to_string(), &from, &to));
+        }
+        None
+    }
+
+    pub(super) fn coerce(&mut self, s: String, have: &Ty, want: &Ty) -> String {
+        let mut s = s;
+        let mut h = have.clone();
+        if let (Ty::Ref(x), Ty::RefMut(_)) = (have, want) {
+            // Only a raw pointer can be made from a shared reference.
+            self.wants_low = self.wants_low || self.kind(x) == Kind::Value;
+        }
+        let target = strip(want);
+        let name = con_name(&target);
+        if let Some(key) = as_key(&s, &strip(&h), &target).filter(|_| !self.derefs_to(&strip(&h), &name)) {
+            return key;
+        }
+        // `Rc<RefCell<L>>` as `Rc<RefCell<dyn Listener<E>>>`: the cell is still the same one.
+        let cell = if ["Rc", "RefCell", "Mutex", "RwLock"].contains(&name.as_str()) { cell_of_object(&strip(&h), &target) } else { None };
+        if let Some((a, b)) = cell {
+            if self.cx.is_user_trait(&con_name(&b)[4..]) {
+                let k = self.vtable(&a, &object_trait(&b));
+                let inside = if name == "Rc" { payload(&target)[0].clone() } else { target.clone() };
+                let how = if !is_con(&inside, "RefCell") { "lock " } else if name == "Rc" { "rc " } else { "" };
+                return format!("\u{5}{}\u{6}\u{8}{}{}\u{7}", k, how, s);
+            }
+        }
+        if name == "Rc" && name == con_name(&h) {
+            if let (Ty::Con(_, a), Ty::Con(_, b)) = (&strip(&h), &target) {
+                if con_name(&b[0]).starts_with("dyn ") && !con_name(&a[0]).starts_with("dyn ") {
+                    let k = self.vtable(&a[0], &object_trait(&b[0]));
+                    return format!("{}.unsize {{ |x| \u{5}{}\u{6}x\u{7} }}", atom(&s), k);
+                }
+            }
+        }
+        if name.starts_with("dyn ") {
+            let fname = con_name(have);
+            if is_int(&fname) && is_signed(&fname) && ["dyn LowerHex", "dyn UpperHex", "dyn Binary", "dyn Octal"].contains(&name.as_str()) {
+                return radix_view(&s, &fname, "x");
+            }
+            // What is behind the outer pointer becomes the object, and that may be a reference with an impl of
+            // its own: `Box::new(&circle)`, or a `&&dyn Shape` as `&dyn Shape`.
+            let object = match (have, want) {
+                (Ty::Ref(x) | Ty::RefMut(x), Ty::Ref(_) | Ty::RefMut(_)) => *x.clone(),
+                _ => have.clone(),
+            };
+            let direct = match want {
+                Ty::Ref(x) | Ty::RefMut(x) => is_dyn(&peel(x)),
+                _ => true,
+            };
+            if direct && matches!(object, Ty::Ref(_) | Ty::RefMut(_)) && self.cx.is_user_trait(&name[4..]) && self.cx.has_impl(&object, &name[4..]) {
+                let k = self.vtable(&object, &object_trait(&target));
+                if let (Ty::RefMut(x), true) = (&object, object == *have || matches!(have, Ty::Ref(_))) {
+                    // `Box::new(&mut n)`, or `&&mut n`: the cell is itself the object, and not how to get at it.
+                    if self.kind(x) == Kind::Value {
+                        s = format!("Rust::Cell.temp({})", s);
+                    }
+                }
+                return format!("\u{5}{}\u{6}{}\u{7}", k, s);
+            }
+            // std's `impl<W: Write> Write for &mut W` is W itself here, so the outer reference is one too many.
+            while let (Ty::RefMut(x), true) = (&h, direct && matches!(want, Ty::RefMut(_))) {
+                let inner = self.cx.full(x);
+                if !matches!(inner, Ty::RefMut(_)) || !self.cx.forwards(&inner, &name[4..]) {
+                    break;
+                }
+                s = self.step(s, &h);
+                h = inner;
+            }
+            let from = strip(&h);
+            let fname = con_name(&from);
+            if fname.starts_with("dyn ") || fname == "Iter" && !self.cx.is_user_trait(&name[4..]) {
+                return s;
+            }
+            let trait_name = &name[4..];
+            if let (Ty::Ref(x), Ty::Ref(_), "Any") = (have, want, trait_name) {
+                if let Ty::Ref(_) | Ty::RefMut(_) = &**x {
+                    let k = self.vtable(x, &object_trait(&target)); // `&"x" as &dyn Any` is a &str, not a str
+                    return format!("\u{5}{}\u{6}{}\u{7}", k, s);
+                }
+            }
+            if let (Ty::Ref(_), Ty::Con(_, _), "Any") = (have, want, trait_name) {
+                // `Box::new("x")` holds a &str, not a str.
+                let k = self.vtable(have, &object_trait(&target));
+                return format!("\u{5}{}\u{6}{}\u{7}", k, s);
+            }
+            if self.cx.is_user_trait(trait_name) || trait_name == "Any" || self.has_placed("dyn") || (trait_name == "Error" && self.asks_error) {
+                // `Box::new(&bytes[..])` as `Box<dyn Read>`: it is the reference that can be read from.
+                if have != &from && !self.cx.implements(&from, trait_name) && self.cx.implements(have, trait_name) {
+                    let k = self.vtable(have, &object_trait(&target));
+                    return format!("\u{5}{}\u{6}{}\u{7}", k, s);
+                }
+                // Auto-deref through smart pointers first: &Rc<Circle> as &dyn Shape.
+                let mut cur = from.clone();
+                while !self.cx.implements(&cur, trait_name) && trait_name != "Any" {
+                    match self.cx.deref_step(&cur) {
+                        Some(next) => {
+                            s = self.step(s, &cur);
+                            cur = self.cx.full(&next);
+                        }
+                        None => break,
+                    }
+                }
+                if con_name(&strip(&cur)).starts_with("dyn ") {
+                    return s; // it was one all along, inside something
+                }
+                let k = self.vtable(&strip(&cur), &object_trait(&target));
+                return format!("\u{5}{}\u{6}{}\u{7}", k, s);
+            }
+            return s;
+        }
+        if let Some(inside) = self.unsized_inside(&strip(&h), &target) {
+            // `Box<Holder<Circle>>` as `Box<Holder<dyn Shape>>`.
+            return format!("Rust.unsize({}) {{ |x| {} }}", s, inside);
+        }
+        if name == "Iter" && con_name(&h) != "Iter" {
+            return self.to_iter(&s, &h);
+        }
+        if let (true, Ty::RefMut(_), Ty::Con(_, _)) = (name == "Iter" && self.any_drop, &h, want) {
+            return format!("{}.lend", atom(&s));
+        }
+        if name == "Range" && self.cx.is_user(&con_name(&h)) {
+            // Somebody's own RangeBounds.
+            let b: Vec<Callee> = ["start_bound", "end_bound"].iter().filter_map(|m| self.cx.callee(&strip(&h), m, &Vec::new())).collect();
+            if b.len() == 2 {
+                return format!("{}.then {{ |r| Tuple[r.{}, r.{}] }}", atom(&s), self.name_ref(&b[0]), self.name_ref(&b[1]));
+            }
+        }
+        if name == "Future" && con_name(&h) != "Future" {
+            return s;
+        }
+        // &mut T where T or &T is wanted, and deref coercion (&Rc<T> to &T, &String to &str).
+        let mut rounds = 0;
+        while rounds < 8 {
+            rounds += 1;
+            // One reference too many, as in `&mut &mut T` for a `&mut T`.
+            let extra = match (&h, want) {
+                (Ty::Ref(a) | Ty::RefMut(a), Ty::Ref(b) | Ty::RefMut(b)) => holds_mut(a) && matches!(&**b, Ty::Con(_, _)),
+                _ => false,
+            };
+            let done = !extra && match (&h, want) {
+                (Ty::RefMut(_), Ty::RefMut(b)) => self.arrived(&h, b) || !self.derefs_to(&h, &name),
+                (Ty::Ref(a), Ty::Ref(b)) => self.arrived(a, b) || !self.derefs_to(&h, &name),
+                (Ty::RefMut(_), _) => false,
+                (Ty::Con(_, _), _) => self.arrived(&h, &target) || !self.derefs_to(&h, &name),
+                _ => true,
+            };
+            if done {
+                return s;
+            }
+            let next = match self.cx.deref_step(&h) {
+                Some(n) => self.cx.full(&n),
+                None => return s,
+            };
+            let outer = std::mem::replace(&mut self.writing, matches!(want, Ty::RefMut(_)));
+            let own = matches!(&h, Ty::Con(n, _) if self.cx.is_user(n));
+            s = self.step(s, &h);
+            if own && self.writing && self.kind(&strip(&next)) == Kind::Value {
+                // The cell itself is what is wanted.
+                s = s.strip_suffix(".v").map(|c| c.to_string()).unwrap_or(s);
+            }
+            self.writing = outer;
+            h = match (&h, next) {
+                (_, Ty::Ref(x)) => ref_to(*x),
+                (_, Ty::RefMut(x)) => Ty::RefMut(x),
+                (Ty::Ref(_), n) => ref_to(n),
+                (_, n) => n,
+            };
+            if let Ty::Ref(x) = &h {
+                if let Ty::Con(_, _) = &**x {
+                    if self.arrived(x, &target) {
+                        return s;
+                    }
+                    h = *x.clone();
+                }
+            }
+        }
+        s
+    }
+
+    // `vec![Metres(1)] == [Feet(3)]`: how one of these compares with one of those. None if the two lists hold
+    // the same type, which Ruby's own `==` is for.
+    pub(super) fn items_eq(&mut self, a: &Ty, b: &Ty) -> Option<String> {
+        let item = |t: &Ty| match strip(t) {
+            Ty::Con(n, args) if ["Vec", "Array", "VecDeque"].contains(&n.as_str()) => Some(strip(&args[0])),
+            _ => None,
+        };
+        let (x, y) = (item(a)?, item(b)?);
+        if show(&x) == show(&y) {
+            return None;
+        }
+        if let Some(inner) = self.items_eq(&x, &y) {
+            return Some(format!("->(a, b) {{ Rust.same_items?(a, b, {}) }}", inner));
+        }
+        let c = self.cx.callee(&x, "eq", &vec![y.clone()])?;
+        let fits = self.cx.matches(&strip(&self.cx.sigs[c.sig].params[0]), &y, &mut HashMap::new());
+        if !fits { None } else { Some(format!("->(a, b) {{ {} }}", self.call_sig(&c, "a", &vec!["b".to_string()], &con("bool")))) }
+    }
+
+    // Is a `have` what is wanted? A `W<W<u8>>` is not a `W<u8>`, if it only leads to one.
+    pub(super) fn arrived(&self, have: &Ty, want: &Ty) -> bool {
+        let (mut cur, want) = (strip(have), strip(want));
+        if con_name(&cur) != con_name(&want) {
+            return false;
+        }
+        if show(&cur) == show(&want) {
+            return true;
+        }
+        for _ in 0..8 {
+            match self.cx.deref_step(&cur) {
+                Some(n) => cur = strip(&self.cx.full(&n)),
+                None => return true,
+            }
+            if show(&cur) == show(&want) {
+                return false;
+            }
+        }
+        true
+    }
+
+    pub(super) fn derefs_to(&self, t: &Ty, name: &str) -> bool {
+        let mut cur = t.clone();
+        for _ in 0..8 {
+            let have = con_name(&cur);
+            if have == name || have == "String" && name == "str" || have == "Array" && name == "Vec" {
+                return true;
+            }
+            match self.cx.deref_step(&strip(&cur)) {
+                Some(n) => cur = self.cx.full(&n),
+                None => return false,
+            }
+        }
+        false
+    }
+
+    pub(super) fn to_iter(&mut self, s: &str, t: &Ty) -> String {
+        let text = self.into_items(s, t);
+        if self.has_placed("iterators") && ["Vec", "Array"].contains(&con_name(t).as_str()) {
+            return format!("{}.called(\"{}\")", atom(&text), iter_name("Vec", "iter", t).unwrap_or("Iter"));
+        }
+        text
+    }
+
+    pub(super) fn into_items(&mut self, s: &str, t: &Ty) -> String {
+        let own = strip(t);
+        let n = con_name(&own);
+        if let (true, "Vec", Ty::Con(_, a)) = (self.asks_capacity, n.as_str(), t) {
+            let (size, align) = self.bytes_of(&a[0]);
+            return self.owning(format!("Rust::VecIter.new({}, {}, {})", s, size, align), &con1("Iter", a[0].clone()));
+        }
+        if self.cx.is_user(&n) {
+            if self.cx.has_impl(&own, "Iterator") {
+                let items = self.cx.item_of(t).map(|x| self.cx.full(&x));
+                let text = format!("Rust.iter({})", s);
+                return match items { Some(x) if matches!(t, Ty::Con(_, _)) => self.owning(text, &con1("Iter", x)), _ => text };
+            }
+            for x in [t.clone(), own] {
+                if let Some(c) = self.cx.callee(&x, "into_iter", &Vec::new()) {
+                    let sig = &self.cx.sigs[c.sig];
+                    let ret = self.cx.full(&crate::infer::subst(&sig.ret, &HashMap::new()));
+                    let name = self.name_ref(&c);
+                    let out = if self.takes_cell(&c) { format!("Rust.on({}) {{ |x, me| x.{}(me) }}", s, name) } else { format!("{}.{}", atom(s), name) };
+                    return if con_name(&ret) == "Iter" || con_name(&ret) == "_" { out } else { format!("Rust.iter({})", out) };
+                }
+            }
+        }
+        if n == "Iter" {
+            return s.to_string();
+        }
+        if n.starts_with("dyn ") {
+            return format!("Rust.iter({})", s);
+        }
+        if n == "Rc" {
+            return format!("{}.v.iter", atom(s));
+        }
+        if let Ty::RefMut(inner) = t {
+            if self.steps_in_place(inner) {
+                return self.iter_cell(s, inner);
+            }
+            let item = payload(inner);
+            if !item.is_empty() {
+                let yields = if n == "HashMap" || n == "BTreeMap" { &item[1] } else { &item[0] };
+                let suffix = if self.kind(yields) == Kind::InPlace { "" } else { "_ref" };
+                return format!("{}.iter_mut{}", atom(s), suffix);
+            }
+        }
+        let owned = match t {
+            Ty::Con(_, _) => self.needs_drop(t),
+            _ => false,
+        };
+        if owned && n == "Receiver" {
+            return format!("{}.into_iter", atom(s));
+        }
+        if owned {
+            let item = self.cx.item_of(t).map(|i| self.cx.full(&i)).unwrap_or(unit());
+            let fixed = if self.destructors && n != "Vec" { ".fixed" } else { "" };
+            return self.owning(format!("{}.{}{}", atom(s), self.leaving(t), fixed), &con1("Iter", item));
+        }
+        format!("{}.{}{}", atom(s), self.leaving(t), self.limit(&atom(s), &strip(t)))
+    }
+
+    // Ruby keeps frozen copies of the Strings in a Hash or a Set; those that leave it for good must not be.
+    pub(super) fn leaving(&self, t: &Ty) -> &str {
+        let key = match t {
+            Ty::Con(n, args) if n == "HashMap" || n == "HashSet" => con_name(&args[0]),
+            _ => String::new(),
+        };
+        if key == "String" || key == "str" { "into_iter" } else { "iter" }
+    }
+
+    // `(250u8..).iter` has to panic after 254. Nobody counts from a small number to the end of a wider
+    // type, but `nth` and its like may jump there.
+    pub(super) fn limit(&self, s: &str, t: &Ty) -> String {
+        let n = if con_name(t) == "RangeFrom" { payload(t)[0].clone() } else { unit() };
+        let n = if is_nonzero(&n) { payload(&n)[0].clone() } else { n };
+        let n = con_name(&n);
+        if !is_int(&n) {
+            return String::new();
+        }
+        let digits = s.strip_prefix('(').and_then(|s| s.strip_suffix("..)")).unwrap_or("");
+        let small = !digits.is_empty() && digits.len() < 9 && digits.chars().all(|c| c.is_ascii_digit());
+        if small && int_bits(&n) > 16 && !self.leaps { String::new() } else { format!("(:{}{})", n, if self.unchecked { ", true" } else { "" }) }
+    }
+
+    // Brings a number back into its type: `x.i32` panics if it does not fit, `x.as_i32` wraps around.
+    pub(super) fn fitted(&self, n: &str) -> String {
+        if self.unchecked { format!("as_{}", n) } else { n.to_string() }
+    }
+
+    // A by-value use. Copies are copied; anything that will be dropped is moved for real.
+    pub fn val(&mut self, e: &Expr) -> String {
+        if let Some((id, map, borrow)) = self.borrowed_key.clone() {
+            if id == e.id {
+                self.borrowed_key = None;
+                let s = self.val(e);
+                return format!("Rust.stored({}, {}) {{ |k| k.{} }}", map, s, borrow);
+            }
+        }
+        let s = self.val_or_junk(e);
+        self.unit_value(e, s)
+    }
+
+    // `map["name"]` where the keys are a type of the program's own with `impl Borrow<str>`: neither
+    // their hash nor their order means anything to a Ruby string. The name of `borrow`, if so.
+    pub(super) fn key_view(&mut self, map: &Ty, key: &Expr) -> Option<String> {
+        let map = strip(&self.cx.full(map));
+        if !["HashMap", "BTreeMap", "HashSet", "BTreeSet"].contains(&con_name(&map).as_str()) {
+            return None;
+        }
+        let k = payload(&map).first().cloned()?;
+        let q = strip(&self.own_ty(key));
+        if !self.cx.is_user(&con_name(&k)) || !self.cx.has_impl(&k, "Borrow") || q == k {
+            return None;
+        }
+        let id = self.cx.select(&k, "Borrow", &vec![q], "borrow")?;
+        let c = self.cx.callee_at(id, &k);
+        Some(self.name_ref(&c))
+    }
+
+    // The `borrow` of what is in this list, if the program wrote it and it makes text or slices.
+    pub(super) fn lender(&mut self, list: &Ty) -> Option<String> {
+        let item = strip(&self.cx.full(payload(list).first()?));
+        let lent = self.cx.lends_text(&item)?;
+        let id = self.cx.select(&item, "Borrow", &vec![lent], "borrow")?;
+        let c = self.cx.callee_at(id, &item);
+        Some(self.name_ref(&c))
+    }
+
+    // Which `extend` each part of a tuple has, if the program wrote any of them.
+    pub(super) fn extenders(&mut self, to: &Ty, item: &Ty) -> Option<String> {
+        if con_name(to) == "tuple" {
+            let (parts, items) = (payload(to), payload(item));
+            let hows: Vec<Option<String>> = parts.iter().zip(&items).map(|(p, i)| self.extenders(&strip(p), i)).collect();
+            if hows.iter().all(|h| h.is_none()) {
+                return None;
+            }
+            let hows: Vec<String> = hows.into_iter().map(|h| h.unwrap_or("nil".to_string())).collect();
+            return Some(format!("[{}]", hows.join(", ")));
+        }
+        if !self.cx.is_user(&con_name(to)) {
+            return None;
+        }
+        let c = self.cx.callee(to, "extend", &vec![con1("Iter", item.clone())])?;
+        Some(format!(":{}", self.name_ref(&c)))
+    }
+
+    // Calls that return () leave something else behind in Ruby.
+    pub(super) fn unit_value(&mut self, e: &Expr, s: String) -> String {
+        let junk = match &e.kind {
+            ExprKind::Method(_, _, _, _) if self.own_ty(e) == unit() => {
+                let sig = &self.cx.sigs[self.cx.res[&e.id].callee.sig];
+                sig.user || sig.ret == unit()
+            }
+            ExprKind::Call(_, _) => self.own_ty(e) == unit(),
+            ExprKind::Assign(_, _, _) => self.standing != e.id,
+            _ => false,
+        };
+
+        if junk { format!("({}; nil)", s) } else { s }
+    }
+
+    pub(super) fn val_or_junk(&mut self, e: &Expr) -> String {
+        if self.boxes_value(e) {
+            self.box_moves(e);
+        }
+        if self.is_place(e) {
+            let t = self.own_ty(e);
+            if self.is_copy_object(&t) && !is_mark(&self.exact_ty(e), "Box") {
+                let s = self.coerced(e);
+                if self.lent.remove(&e.id) {
+                    return s;
+                }
+                return self.copied(&s, &t);
+            }
+            if let ExprKind::Path(p) = &e.kind {
+                let local = p.segs[0] == "self" || self.name_of(&p.segs[0]).is_some();
+                if !local {
+                    let s = self.coerced(e);
+                    let fresh = match &t {
+                        Ty::Con(_, _) => self.kind(&t) == Kind::InPlace,
+                        _ => false,
+                    };
+                    return if fresh { self.const_value(&s, &t) } else { s };
+                }
+            }
+            if let (Ty::Fn(_, _), ExprKind::Path(_), false) = (&t, &e.kind, self.needs_drop(&t)) {
+                // If this is not the last time it is used, it is a copy.
+                let s = self.coerced(e);
+                if self.stateless.contains(&s) {
+                    return s;
+                }
+                self.clones_code = self.clones_code || !self.loops.is_empty();
+                self.given.entry(s.clone()).or_insert(e.id);
+                return if self.is_known("closures") { format!("{}.copy", atom(&s)) } else { s };
+            }
+            // `F: Fn() + Copy` stays where it is, whatever it stands for this time.
+            let promised = self.cx.tag_of(&self.cx.types[e.id]).is_some_and(|tag| self.cx.promises(&tag).iter().any(|b| is_con(b, "Copy")));
+            if self.needs_drop(&t) && !promised && !is_mark(&self.exact_ty(e), "fnptr") {
+                if let (true, ExprKind::Path(p)) = (carries_code(&t), &e.kind) {
+                    // This may be a copy, too. Then the variable is used again.
+                    let n = self.expr(e);
+                    if self.stateless.contains(&n) {
+                        return n;
+                    }
+                    self.reused = self.reused || !self.loops.is_empty();
+                    self.given.entry(n.clone()).or_insert(e.id);
+                    if self.is_known("copied closures") && p.segs[0] != "self" {
+                        self.clones_code = true;
+                        return format!("Rust.handed({}) {{ {} = nil }}", n, n);
+                    }
+                }
+                let s = self.move_out(e);
+                return self.as_expected(s, e);
+            }
+        } else if let ExprKind::Path(p) = &e.kind {
+            // `Block::NONE`: a new one each time, too.
+            let shouts = p.segs.len() > 1 && p.segs[p.segs.len() - 1].starts_with(|c: char| c.is_uppercase());
+            if shouts && self.cx.calls.get(&e.id).is_none() && self.cx.ctor(&p.canon).is_none() {
+                let t = self.own_ty(e);
+                let s = self.coerced(e);
+                let whole = matches!(&t, Ty::Con(_, _)) && self.kind(&t) == Kind::InPlace && con_name(&t) != "str";
+                return if whole { self.copied(&s, &t) } else { s };
+            }
+        }
+        self.coerced(e)
+    }
+
+    pub(super) fn move_out(&mut self, e: &Expr) -> String {
+        if is_mark(&self.exact_ty(e), "fnptr") {
+            return self.expr(e); // a copy
+        }
+        let e = self.inner_place(e);
+        match &e.kind {
+            ExprKind::Path(_) => {
+                let n = self.expr(e);
+                if n == "self" { n } else { format!("Rust.moved({}, {} = nil)", n, n) }
+            }
+            ExprKind::Unary(_, inner) => match self.own_ty(inner) {
+                Ty::Ref(_) | Ty::RefMut(_) => self.expr(e),
+                _ => self.move_out(inner),
+            },
+            ExprKind::Field(base, name) => {
+                let s = self.base(base, e.id);
+                if name.starts_with('_') && is_digits(&name[1..]) {
+                    return format!("{}.move_out({})", atom(&s), &name[1..]);
+                }
+                format!("{}.move_out(:{})", atom(&s), ident(name))
+            }
+            _ => self.expr(e),
+        }
+    }
+
+    // This Box goes somewhere else, or something else comes in its place.
+    pub fn box_moves(&mut self, e: &Expr) {
+        match &e.kind {
+            ExprKind::Path(p) if p.segs.len() == 1 && self.name_of(&p.segs[0]).is_some() => {
+                let n = self.expr(e);
+                self.box_seen(&n, Seen::Moved, e.line);
+            }
+            ExprKind::Field(_, name) => self.box_seen(&format!(".{}", name), Seen::Moved, e.line),
+            _ => {}
+        }
+    }
+
+    pub(super) fn drop_mark(&self) -> usize {
+        self.scopes.last().map(|s| s.drops.len()).unwrap_or(0)
+    }
+
+    pub(super) fn vals(&mut self, es: &Vec<Expr>) -> Vec<String> {
+        let mark = self.drop_mark();
+        let mut out = Vec::new();
+        for e in es {
+            out.push(self.kept_val(e));
+        }
+        self.guarded(&es.iter().collect(), out, mark)
+    }
+
+    // Operands that are evaluated one by one. If a later one panics or returns, those that are
+    // already there have to be dropped, so until the last has been evaluated they stay in variables.
+    // `mark` is how many things there were to drop before the first of them was looked at.
+    pub(super) fn guarded(&mut self, es: &Vec<&Expr>, texts: Vec<String>, mark: usize) -> Vec<String> {
+        let mut texts = texts;
+        if !self.any_drop {
+            return texts;
+        }
+        let last = match es.iter().rposition(|e| may_quit(e, &self.risky)) {
+            Some(i) => i,
+            None => return texts,
+        };
+        let mut held = Vec::new();
+        for i in 0..last {
+            let t = self.own_ty(es[i]);
+            if matches!(t, Ty::Con(_, _)) && self.needs_drop(&t) {
+                let tmp = self.temp();
+                self.on_exit(&tmp, &t);
+                texts[i] = format!("({} = {})", tmp, texts[i]);
+                self.operands.insert(tmp.clone());
+                held.push(tmp);
+            }
+        }
+        if !held.is_empty() {
+            // What waits inside of the operands goes first, then these, and then what only lives as long as the statement.
+            let at = self.scopes.len() - 1;
+            let drops = &mut self.scopes[at].drops;
+            let n = drops.len() - held.len();
+            let mine = drops.split_off(n);
+            let (borrowed, inner): (Vec<String>, Vec<String>) = drops.split_off(mark.min(n)).into_iter().partition(|d| self.temps.contains(d) || self.lasting.contains(d));
+            drops.extend(borrowed);
+            drops.extend(mine);
+            drops.extend(inner);
+            texts[last] = format!("Rust.moved({}, {} = nil)", texts[last], held.join(" = "));
+        }
+        texts
+    }
+
+    // A value that somebody will look at again, even if it is only `()`.
+    pub(super) fn kept_val(&mut self, e: &Expr) -> String {
+        if let Some((_, tmp)) = self.waiting.take_if(|w| w.0 == e.id) {
+            return format!("Rust.moved({}, {} = nil)", self.kept_val(e), tmp);
+        }
+        let s = self.val(e);
+        if self.offered.contains(&e.id) {
+            let (t, tmp) = (self.own_ty(e), self.temp());
+            self.on_exit(&tmp, &t);
+            self.held.push(tmp.clone());
+            self.operands.insert(tmp.clone());
+            return format!("({} = {})", tmp, s);
+        }
+        self.pure_unit(e, s)
+    }
+
+    pub(super) fn pure_unit(&self, e: &Expr, s: String) -> String {
+        if !self.is_hollow(e) || s == "nil" { s } else if s.contains('\n') { format!("begin\n{}\n  nil\nend", indent(&s)) } else { format!("({}; nil)", s) }
+    }
+
+    // The owner of a field, an index or a call, dereferenced as far as the checker had to go.
+    pub fn base(&mut self, e: &Expr, at: usize) -> String {
+        let s = self.hold(e);
+        match self.cx.chains.get(&at).cloned() {
+            Some(chain) => self.as_written(at, &|g| g.follow(s.clone(), &chain)),
+            None => s,
+        }
+    }
+}

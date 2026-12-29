@@ -1,0 +1,485 @@
+// Questions that wait until more is known.
+use super::*;
+
+impl Cx {
+    pub(super) fn known(&self, t: &Ty) -> bool {
+        match self.bare(t) {
+            Ty::Con(n, args) if n == "gat~" => self.known(&args[0]),
+            Ty::Var(v) => self.kinds[*v] != 'a',
+            _ => true,
+        }
+    }
+
+    pub(super) fn solve_pending(&mut self) {
+        let mut rounds = 0;
+        while !self.pending.is_empty() && rounds < 6 {
+            let todo = std::mem::take(&mut self.pending);
+            let before = todo.len();
+            for p in todo {
+                self.solve(p);
+            }
+            if self.pending.len() == before {
+                break;
+            }
+            rounds += 1;
+        }
+    }
+
+    // `f::<I>(it: Peekable<I>)`: all that is left of `I` is what it iterates over.
+    // An `impl Trait<X>` whose type nobody knows yet, where a `Trait<Y>` is needed: X is Y.
+    pub(super) fn vouched(&mut self, of: &Ty, tr: &Ty) -> bool {
+        let (Some(tag), Ty::Con(name, want)) = (self.tag_of(of), tr) else { return false };
+        let all = self.promises(&tag);
+        if all.iter().filter(|b| is_con(b, name)).count() > 1 {
+            return false; // `T: From<A> + From<B>`
+        }
+        for b in all {
+            if let Ty::Con(n, have) = &b {
+                if n == name {
+                    let (have, want) = (self.trait_args(n, have, of), self.trait_args(n, want, of));
+                    for (h, w) in have.iter().zip(&want) {
+                        if !is_con(h, "_") && !is_con(w, "_") {
+                            self.unify(h, w);
+                        }
+                    }
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    // The same for `<impl Trait<Out = X> as Trait>::Out`.
+    pub(super) fn vouched_type(&mut self, of: &Ty, name: &str, tr: Option<&Ty>, out: &Ty) -> bool {
+        let Some(tag) = self.tag_of(of) else { return false };
+        let key = format!("={}", name);
+        for b in self.promises(&tag) {
+            if let Ty::Con(n, have) = &b {
+                if tr.is_none_or(|t| con_name(t) == *n) {
+                    if let Some(Ty::Con(_, x)) = have.iter().find(|a| is_con(a, &key)) {
+                        if let Some(t) = tr {
+                            self.vouched(of, t);
+                        }
+                        self.unify(&x[0], out);
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
+    pub(super) fn assume_iters(&mut self) {
+        let mut found = Vec::new();
+        for p in &self.pending {
+            if let Pending::Assoc(of, name, tr, out) = p {
+                let iterates = tr.as_ref().map(|t| ["Iterator", "IntoIterator"].contains(&con_name(t).as_str())).unwrap_or(true);
+                if name == "Item" && iterates && matches!(self.shallow(of), Ty::Var(_)) && self.known(out) {
+                    found.push((of.clone(), out.clone()));
+                }
+            }
+        }
+        for (of, out) in found {
+            if !self.known(&of) {
+                self.unify(&of, &con1("Iter", out));
+            }
+        }
+        self.solve_pending();
+    }
+
+    pub(super) fn solve(&mut self, p: Pending) {
+        match &p {
+            Pending::Collect(target, item) => {
+                if let Ty::Con(n, x) = self.raw(target) {
+                    // Of all the things in a Box, only a `Box<[T]>` is made of items that are no text.
+                    if n == "Box" && !self.known(&x[0]) && self.known(item) && !["char", "str", "String", "Cow"].contains(&con_name(&strip(&self.shallow(item))).as_str()) {
+                        self.unify(&x[0], &slice_of(item.clone()));
+                    }
+                }
+                // An impl of the program's own is found by the items.
+                // If there is only one, it says what the items are: they may be collected, too.
+                if self.known(target) {
+                    let t = self.shallow(target);
+                    if !self.known(item) && self.is_user(&con_name(&t)) && self.collectors(&t, item).len() != 1 {
+                        return self.pending.push(p);
+                    }
+                    self.solve_collect(&t, item);
+                    return;
+                }
+            }
+            Pending::Extend(target, item) => {
+                if self.known(target) {
+                    let t = self.shallow(target);
+                    if self.is_user(&con_name(&t)) {
+                        self.pending.push(Pending::Bound(t, con1("Extend", item.clone())));
+                    } else {
+                        self.solve_collect(&t, item);
+                    }
+                    return;
+                }
+            }
+            Pending::Parse(target, err) => {
+                if self.known(target) {
+                    let t = self.shallow(target);
+                    let e = match self.project(&t, "Err", None) {
+                        Some(e) => e,
+                        None => con("ParseIntError"),
+                    };
+                    self.unify(err, &e);
+                    return;
+                }
+            }
+            Pending::Item(of, item) => {
+                if self.known(of) {
+                    if let Some(i) = self.item_of(of) {
+                        self.unify(item, &i);
+                    }
+                    self.wrapped_items(of);
+                    return;
+                }
+            }
+            Pending::Assoc(of, name, tr, out) if !self.known(of) && self.vouched_type(of, name, tr.as_deref(), out) => return,
+            Pending::Assoc(of, name, tr, out) => {
+                if let (Ty::Var(v), "=Idx") = (self.shallow(of), name.as_str()) {
+                    if self.kinds[v] == 'i' {
+                        self.unify(of, out); // `v[0]`: the 0 is what the list is indexed by
+                        return;
+                    }
+                }
+                if let (Ty::Con(n, both), "=Idx") = (strip(&self.shallow(of)), name.as_str()) {
+                    // `(Bound::Excluded(3), Bound::Unbounded)`: both are of the same.
+                    if n == "tuple" && both.len() == 2 {
+                        for b in &both {
+                            self.unify(b, &con1("Bound", out.clone()));
+                        }
+                        return;
+                    }
+                }
+                // `<{integer} as Conv>::Out`: which integer may still come out.
+                let some_number = matches!(self.shallow(of), Ty::Var(_)) && tr.as_ref().is_some_and(|tr| {
+                    let all = self.impls.get(&con_name(tr));
+                    all.is_some_and(|l| l.iter().filter(|i| self.matches(&i.self_ty, of, &mut HashMap::new())).count() > 1)
+                });
+                if self.known(of) && !some_number {
+                    let found = match self.raw(of) {
+                        whole if is_con(&whole, "gat~") => Some(self.projection(whole, name, tr.clone())).filter(|t| !matches!(t, Ty::Proj(_, _, _))),
+                        _ => self.project(of, name, tr.as_deref()),
+                    };
+                    let solved = found.is_some();
+                    if let Some(t) = found {
+                        let t = self.holes(&t);
+                        self.unify(out, &t);
+                    }
+                    // Perhaps once more is known: `<fn(&str) -> _ as Parser<_>>::Error`.
+                    let open = tr.as_ref().is_some_and(|tr| self.is_user_trait(&con_name(tr)) && has_var(&self.resolved(tr))) || has_var(&self.resolved(of));
+                    if solved || !open {
+                        return;
+                    }
+                    if let Some(Ty::Con(n, args)) = tr.as_deref().filter(|tr| self.is_user_trait(&con_name(tr))) {
+                        // Only one impl can be meant. What it calls `name` may still be open, but then it is
+                        // that parameter of the impl's: `type Error = E`.
+                        let (t, args) = (self.resolved(of), args.iter().filter(|a| !is_binding(a)).map(|a| self.resolved(a)).collect());
+                        let found = self.impls_for(&t, n, &args);
+                        if let (1, Some(a)) = (found.len(), found.first().and_then(|i| i.assoc.iter().find(|a| a.name == *name))) {
+                            let map = self.adopt(&found[0], of, &t, n, &args);
+                            let t = self.holes(&subst(&a.ty, &map));
+                            self.unify(out, &t);
+                            return;
+                        }
+                    }
+                }
+            }
+            Pending::Join(item, out) => {
+                if self.known(item) {
+                    // ["a", "b"].join(..) is a String; [[1], [2]].join(..) is a Vec.
+                    let mut t = strip(&self.shallow(item));
+                    // What counts is what it borrows as: a `Cow<str>` and an `Rc<str>` are text too.
+                    while let Ty::Con(n, args) = &t {
+                        if n != "Cow" && n != "Rc" {
+                            break;
+                        }
+                        t = strip(&self.shallow(&args[0]));
+                    }
+                    if let Some(lent) = self.lends_text(&t) {
+                        t = strip(&lent);
+                    }
+                    let joined = if is_con(&t, "str") || is_con(&t, "String") { Some(con("String")) } else { self.item_of(&t).map(|i| con1("Vec", i)) };
+                    if let Some(joined) = joined {
+                        self.unify(out, &joined);
+                        return;
+                    }
+                }
+            }
+            Pending::Into(from, to) => {
+                if self.known(from) && !self.known(to) {
+                    if let Some(tag) = self.tag_of(from) {
+                        let target = self.promises(&tag).into_iter().find_map(|b| match b {
+                            Ty::Con(n, a) if n == "Into" && !a.is_empty() => Some(a[0].clone()),
+                            _ => None,
+                        });
+                        if let Some(t) = target {
+                            self.unify(to, &t);
+                        }
+                    }
+                }
+                if self.known(from) && self.known(to) {
+                    let whole = self.resolved(to);
+                    let from = &self.resolved(from);
+                    if self.is_user(&con_name(&whole)) && (has_var(&whole) || matches!(from, Ty::Var(_)) || has_var(from)) && !is_borrow(&whole) {
+                        // `0u32.into()` as a `Node<_>`, or a `0` that is any kind of number: what there is
+                        // a `From` for says which.
+                        if self.settled_by(from, &con1("Into", whole)) {
+                            return;
+                        }
+                    } else if has_var(&whole) && !matches!(from, Ty::Var(_)) && self.makes(from, &whole) {
+                        // `impl From<PercentDecode<'a>> for Cow<'a, [u8]>`, wanted as a `Cow<_>`.
+                        if self.settled_by(&whole, &con1("From", from.clone())) {
+                            return;
+                        }
+                    } else {
+                        self.solve_into(from, to);
+                        return;
+                    }
+                }
+            }
+            Pending::TryInto(from, to, err) => {
+                if self.known(from) && self.known(to) {
+                    // `<[_; 2]>::try_from(items)`
+                    if let (Ty::Con(n, a), Ty::Con(m, b)) = (strip(&self.shallow(from)), strip(&self.shallow(to))) {
+                        if (n == "Vec" || n == "Array") && m == "Array" {
+                            self.unify(&a[0], &b[0]);
+                        }
+                    }
+                    let e = self.try_error(from, to);
+                    self.unify(err, &e);
+                    return;
+                }
+            }
+            Pending::CowFrom(from, whole) => {
+                if self.known(from) {
+                    let from = strip(&self.shallow(from));
+                    let to = match con_name(&from).as_str() {
+                        "String" => con("str"),
+                        "Vec" | "Array" => slice_of(self.item_of(&from).unwrap()),
+                        "PathBuf" => con("Path"),
+                        "CString" => con("CStr"),
+                        "Cow" => return,
+                        _ => from,
+                    };
+                    self.unify(whole, &to);
+                    return;
+                }
+            }
+            Pending::Reveal(c, name, v) => {
+                if let Some(t) = self.reveal(c, name) {
+                    self.unify(v, &t);
+                    return;
+                }
+            }
+            Pending::Bound(of, tr) if self.vouched(of, tr) => return,
+            Pending::Bound(of, tr) => {
+                if self.settled_by(of, tr) {
+                    return;
+                }
+            }
+            Pending::Try(t, out, ret, line) => {
+                if self.known(t) {
+                    let got = self.tried(t, ret, *line);
+                    self.unify(out, &got);
+                    return;
+                }
+            }
+            Pending::Total(sum, item, tr) => {
+                if self.known(sum) {
+                    // A `Poly<_>`: the impl knows what of. As an `Option<Poly<_>>`, of what is in the items.
+                    let (mut sum, mut item) = (self.shallow(sum), item.clone());
+                    if let (Ty::Con(n, a), "Option" | "Result") = (&sum, con_name(&sum).as_str()) {
+                        match strip(&self.shallow(&item)) {
+                            Ty::Con(m, b) if m == *n => (sum, item) = (self.shallow(&a[0]), b[0].clone()),
+                            _ => return,
+                        }
+                    }
+                    if self.is_user(&con_name(&sum)) {
+                        self.pending.push(Pending::Bound(sum, con1(tr, item)));
+                    }
+                    return;
+                }
+            }
+            Pending::AsRef(a, b) => {
+                if self.known(a) {
+                    return;
+                }
+                let _ = b;
+            }
+        }
+        self.pending.push(p);
+    }
+
+    // What is left of `t` after a `?`, in something that returns `ret`.
+    pub(super) fn tried(&mut self, t: &Ty, ret: &Ty, line: usize) -> Ty {
+        let t = self.shallow(t);
+        if let Some(a) = result_args(&t) {
+            self.tries.push((a[1].clone(), ret.clone())); // what a closure returns may only show later
+        }
+        match t {
+            Ty::Con(n, args) if n == "Option" || n == "Result" => args[0].clone(),
+            Ty::Con(n, args) if n == "Poll" => match self.shallow(&args[0]) {
+                Ty::Con(m, inner) if m == "Result" => con1("Poll", inner[0].clone()),
+                Ty::Con(m, inner) if m == "Option" => match self.shallow(&inner[0]) {
+                    Ty::Con(k, x) if k == "Result" => con1("Poll", con1("Option", x[0].clone())),
+                    _ => die(line, "`?` needs a Result in this Poll"),
+                },
+                _ => die(line, "`?` needs a Result in this Poll"),
+            },
+            Ty::Con(n, args) if n == "ControlFlow" => args[1].clone(),
+            _ => die(line, "`?` needs a Result or an Option"),
+        }
+    }
+
+    // <to as TryFrom<from>>::Error
+    pub(super) fn try_error(&self, from: &Ty, to: &Ty) -> Ty {
+        let (f, t) = (con_name(&self.shallow(from)), con_name(&self.shallow(to)));
+        if self.is_user(&t) || self.is_user(&f) {
+            if let Some(list) = self.impls.get("TryFrom") {
+                for i in list {
+                    let mut map = HashMap::new();
+                    if self.matches(&i.self_ty, to, &mut map) && i.args.iter().all(|a| self.matches(a, from, &mut map)) {
+                        if let Some(a) = i.assoc.iter().find(|a| a.name == "Error") {
+                            return subst(&a.ty, &map);
+                        }
+                    }
+                }
+            }
+            return con("Infallible");
+        }
+        let sized = |n: &str| n.ends_with("size");
+        let name = match (f.as_str(), t.as_str()) {
+            ("Vec", "Array") if !is_borrow(&self.shallow(from)) => return self.shallow(from),
+            ("Rc", "Rc") if f == t && show(&self.resolved(from)) != show(&self.resolved(to)) => return self.shallow(from),
+            (_, "Array") => "TryFromSliceError",
+            (_, "NonZero") => "TryFromIntError",
+            ("Vec", "String") => "FromUtf8Error",
+            ("char", "u8" | "u16") => "TryFromCharError",
+            ("u8", "char") => "Infallible",
+            (_, "char") => "CharTryFromError",
+            _ if f == t => "Infallible",
+            _ if !is_int(&f) || !is_int(&t) => "Infallible",
+            _ if sized(&f) || (sized(&t) && (int_bits(&f) > 16 || f == "i16" && t == "usize")) => "TryFromIntError",
+            _ if int_fits(&f, &t) && !(sized(&t) && f == "u16" && t == "isize") => "Infallible",
+            _ => "TryFromIntError",
+        };
+        con(name)
+    }
+
+    // Conversions between std's containers keep the item type.
+    // `impl<I: Iterator<Item = u8>> Iterator for Limited<I>`: what a `Limited` goes over is made of u8, too, and
+    // so is the `repeat(0)` in it.
+    pub(super) fn wrapped_items(&mut self, of: &Ty) {
+        let whole = strip(&self.resolved(of));
+        if !self.is_user(&con_name(&whole)) || !has_var(&whole) {
+            return;
+        }
+        let mut found = Vec::new();
+        for i in self.impls.get("Iterator").unwrap_or(&Vec::new()) {
+            let mut map = HashMap::new();
+            if self.matches(&i.self_ty, &whole, &mut map) {
+                for (t, b) in bounds_in(&i.bounds) {
+                    if let Ty::Con(n, args) = &b {
+                        if (n == "Iterator" || n == "IntoIterator") && !args.is_empty() {
+                            found.push((subst(&t, &map), subst(&args[0], &map)));
+                        }
+                    }
+                }
+            }
+        }
+        for (t, item) in found {
+            let (t, item) = (self.holes(&t), self.holes(&item));
+            self.pending.push(Pending::Item(t, item));
+        }
+    }
+
+    pub(super) fn solve_into(&mut self, from: &Ty, to: &Ty) {
+        let (f, t) = (self.shallow(from), self.shallow(to));
+        if let Ty::Con(m, b) = &t {
+            let n = &con_name(&f);
+            let a = b;
+            let lists = ["Vec", "Array", "VecDeque", "LinkedList", "HashSet", "BTreeSet", "BinaryHeap", "HashMap", "BTreeMap"];
+            if lists.contains(&n.as_str()) && lists.contains(&m.as_str()) {
+                // (a `&[T]` is copied, item by item)
+                let copied = match strip(&f) {
+                    Ty::Con(_, x) if is_borrow(&f) && x.len() < 3 => x.first().cloned(),
+                    _ => self.item_of(&f),
+                };
+                if let (Some(x), Some(y)) = (copied, self.item_of(&t)) {
+                    self.unify(&y, &x);
+                }
+            } else if m == "Vec" && ["str", "String", "std::CString"].contains(&n.as_str()) {
+                self.unify(&b[0], &con("u8"));
+            } else if let (true, true, Ty::Con(_, x)) = (m == "Vec", n == "Cow", &f) {
+                if let Some(x) = self.item_of(&x[x.len() - 1]) {
+                    self.unify(&b[0], &x);
+                }
+            } else if m == n && !is_borrow(&f) && !(m == "Option" && has_var(&f)) {
+                self.unify(&f, &t);
+            } else if n.ends_with("NonZero") && is_int(m) {
+                if let Some(x) = crate::program::con_args(&f).first().cloned() {
+                    self.unify(&x, &t);
+                }
+            } else if ["Option", "Rc", "RefCell", "Cell", "Mutex", "RwLock", "OnceCell", "OnceLock", "UnsafeCell", "Poll"].contains(&m.as_str()) && (n != m || !is_con(&f, m)) {
+                // &Option<T> becomes Option<&T>, &mut likewise.
+                let inner = match &f {
+                    Ty::Ref(x) | Ty::RefMut(x) if m == "Option" && is_con(&self.shallow(x), "Option") => {
+                        let item = match self.shallow(x) {
+                            Ty::Con(_, a) => a[0].clone(),
+                            other => other,
+                        };
+                        if self.is_mut(&f) { mut_to(item) } else { ref_to(item) }
+                    }
+                    other => other.clone(),
+                };
+                self.unify(&b[0], &inner);
+            }
+            let _ = (a, b);
+        }
+    }
+
+    pub(super) fn solve_collect(&mut self, target: &Ty, item: &Ty) {
+        if let Ty::Con(n, args) = target {
+            match n.as_str() {
+                "HashMap" | "BTreeMap" => self.unify(&tuple(args.clone()), item),
+                "Result" => {
+                    let ok = self.fresh();
+                    self.unify(&Ty::Con("Result".to_string(), vec![ok.clone(), args[1].clone()]), item);
+                    self.pending.push(Pending::Collect(args[0].clone(), ok));
+                }
+                "Option" => {
+                    let some = self.fresh();
+                    self.unify(&con1("Option", some.clone()), item);
+                    self.pending.push(Pending::Collect(args[0].clone(), some));
+                }
+                "String" | "()" => {}
+                "tuple" => {
+                    let parts: Vec<Ty> = args.iter().map(|_| self.fresh()).collect();
+                    self.unify(&tuple(parts.clone()), item);
+                    for (a, p) in args.iter().zip(parts) {
+                        self.pending.push(Pending::Extend(a.clone(), p));
+                    }
+                }
+                _ if self.is_user(n) => {
+                    let found = self.collectors(target, item);
+                    if found.len() == 1 {
+                        let s = self.sigs[found[0]].clone();
+                        let map: HashMap<String, Ty> = s.generics.iter().map(|g| (g.clone(), self.fresh())).collect();
+                        self.unify(&subst(&s.trait_args[0], &map), item);
+                        self.unify(&subst(&s.self_ty, &map), target);
+                    }
+                }
+                _ => {
+                    if !args.is_empty() {
+                        self.unify(&args[0], item);
+                    }
+                }
+            }
+        }
+    }
+}

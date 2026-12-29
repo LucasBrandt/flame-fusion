@@ -1,0 +1,713 @@
+// Which types implement what, and what the associated types of theirs are.
+use super::*;
+
+impl Cx {
+    // Does `t` fit the pattern `p`, whose type parameters may stand for anything?
+    pub fn matches(&self, p: &Ty, t: &Ty, map: &mut HashMap<String, Ty>) -> bool {
+        let exact = self.root(t);
+        let renamed;
+        let mut t = self.bare(t);
+        if is_own(t) {
+            renamed = self.shallow(t);
+            t = &renamed;
+        }
+        if is_own(p) {
+            // Only a Box is a Box; but where inference has lost sight of one, it says so.
+            return match (p, exact) {
+                (Ty::Con(n, x), Ty::Con(m, y)) if n == m && is_own(exact) => self.matches(&x[0], &y[0], map),
+                (_, Ty::Var(v)) => self.kinds[*v] == 'a',
+                _ => self.lenient.get() && self.matches(&peel_one(p), t, map),
+            };
+        }
+        if is_own(exact) && !self.lenient.get() && matches!(p, Ty::Con(_, _) | Ty::Ref(_) | Ty::RefMut(_)) {
+            return false;
+        }
+        if let Some(p) = unmark(p) {
+            return self.matches(&p, t, map);
+        }
+        match (p, t) {
+            (Ty::Param(n), _) => {
+                if let Some(old) = map.get(n) {
+                    let old = old.clone();
+                    if let (Ty::Var(v), false) = (self.shallow(&old), matches!(t, Ty::Var(_))) {
+                        if self.kinds[v] == 'a' {
+                            map.insert(n.clone(), exact.clone());
+                            return true;
+                        }
+                    }
+                    return old == *exact || (old != *p && self.matches(&old, exact, map));
+                }
+                map.insert(n.clone(), exact.clone());
+                true
+            }
+            (Ty::Con(n, _), Ty::Var(v)) if n != "_" => match self.kinds[*v] {
+                'i' => is_int(n) || n == "Int",
+                'f' => is_float(n),
+                _ => true,
+            },
+            (Ty::Tag(_, p), _) => self.matches(p, t, map),
+            (Ty::Ref(_) | Ty::RefMut(_) | Ty::Fn(_, _), Ty::Var(v)) if self.kinds[*v] != 'a' => false,
+            // A `T` that is some float already, though not yet which, is no `V2<f64>`.
+            (Ty::Var(_), Ty::Con(_, _) | Ty::Ref(_) | Ty::RefMut(_) | Ty::Fn(_, _)) if !is_con(t, "_") => match self.root(p) {
+                Ty::Var(v) => self.kinds[*v] == 'a' || matches!(t, Ty::Con(m, _) if if self.kinds[*v] == 'f' { is_float(m) } else { is_int(m) || m == "Int" }),
+                known => self.matches(known, t, map),
+            },
+            (_, Ty::Var(_)) | (Ty::Var(_), _) | (Ty::Proj(_, _, _), _) => true,
+            (Ty::Con(m, _), _) | (_, Ty::Con(m, _)) if m == "_" => true,
+            (Ty::Con(n, xs), Ty::Con(m, ys)) => {
+                if n != m || n == "tuple" && xs.len() != ys.len() {
+                    return false;
+                }
+                if self.iter_kinds && n == "Iter" {
+                    return self.matches(&xs[0], &ys[0], map) && (xs.len() < 3 || ys.len() < 3 || xs[2] == ys[2]);
+                }
+                for (x, y) in xs.iter().zip(ys) {
+                    if !self.matches(x, y, map) {
+                        return false;
+                    }
+                }
+                true
+            }
+            // Writing to a `&mut Vec<u8>` makes it longer, writing to a `&mut [u8]` does not.
+            (Ty::RefMut(a), Ty::RefMut(b)) if is_con(a, "Vec") && is_con(&self.shallow(b), "Vec") && is_slice(a) != is_slice(&self.shallow(b)) => false,
+            (Ty::Ref(a), Ty::Ref(b)) | (Ty::RefMut(a), Ty::RefMut(b)) => self.matches(a, b, map),
+            (Ty::Fn(xs, _), Ty::Fn(ys, _)) => xs.len() == ys.len(),
+            _ => false,
+        }
+    }
+
+    pub fn bounds_hold(&self, bounds: &Vec<Generic>, map: &HashMap<String, Ty>) -> bool {
+        for (of, b) in bounds_in(bounds) {
+            let t = match &of {
+                Ty::Param(n) => match map.get(n) {
+                    Some(t) => t.clone(),
+                    None => continue,
+                },
+                other => self.renormalize(&subst(other, map)),
+            };
+            let ok = match (&t, &b) {
+                (Ty::Proj(_, _, _), _) => true,
+                (_, Ty::Con(n, args)) => {
+                    // What is still to be found out, like a method's own parameters, can be anything.
+                    let args: Vec<Ty> = args.iter().map(|a| {
+                        let a = subst(a, map);
+                        blank_params(&if has_proj(&a) { self.renormalize(&a) } else { a }) // `R: Convert<I::Item>`
+                    }).collect();
+                    // `I: Iterator<Item = X>` comes as `Iterator<X>`.
+                    let items = ["Iterator", "IntoIterator", "DoubleEndedIterator", "ExactSizeIterator"].contains(&n.as_str());
+                    // Of `Sub<Days>` and `Sub<Date>`, each with an Output.
+                    let plain = Ty::Con(n.clone(), args.iter().filter(|a| !is_binding(a)).cloned().collect());
+                    let bound = args.iter().all(|a| {
+                        let (have, want) = match a {
+                            Ty::Con(name, want) if name.starts_with('=') => (self.project(&t, &name[1..], Some(&plain)), &want[0]),
+                            other if items => (self.item_of(&t), other),
+                            _ => return true,
+                        };
+                        match have {
+                            Some(Ty::Proj(_, _, _)) | None => true,
+                            Some(h) => is_con(want, "_") || self.matches(want, &h, &mut HashMap::new()),
+                        }
+                    });
+                    bound && (self.fits(&t, n, &args) || self.forwards(&t, n))
+                }
+                // A `&mut F` can be called like the F.
+                (_, Ty::Fn(ps, _)) => match self.unreferenced(&t) {
+                    Ty::Fn(have, _) => have.len() == ps.len(),
+                    Ty::Param(_) | Ty::Var(_) => true, // rustc has seen to it
+                    _ => false,
+                },
+                _ => true,
+            };
+            if !ok {
+                return false;
+            }
+        }
+        true
+    }
+
+    // `impl<F: Fn(A) -> R, R> Tr for F`: only the bound says what R is.
+    pub fn settle_map(&self, bounds: &Vec<Generic>, map: &mut HashMap<String, Ty>) {
+        for (of, b) in bounds_in(bounds) {
+            let Ty::Param(n) = &of else { continue };
+            let Some(t) = map.get(n).cloned() else { continue };
+            let t = if let Ty::Fn(_, _) = &b { self.unreferenced(&t) } else { self.shallow(&t) };
+            match (&b, t) {
+                (Ty::Fn(ps, r), Ty::Fn(have, out)) => {
+                    for (p, h) in ps.iter().zip(&have) {
+                        self.matches(p, h, map);
+                    }
+                    self.matches(r, &out, map);
+                }
+                (Ty::Con(tr, args), t) => {
+                    let plain = Ty::Con(tr.clone(), args.iter().filter(|a| !is_binding(a)).map(|a| blank_params(&subst(a, map))).collect());
+                    for a in args {
+                        if let Ty::Con(name, want) = a {
+                            if name.starts_with('=') {
+                                if let Some(have) = self.project(&t, &name[1..], Some(&plain)) {
+                                    self.matches(&want[0], &have, map);
+                                }
+                            }
+                        }
+                        if let (true, Some(item)) = (tr == "Iterator" || tr == "IntoIterator", self.item_of(&t)) {
+                            self.matches(a, &item, map);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    pub fn implements(&self, t: &Ty, trait_name: &str) -> bool {
+        self.fits(t, trait_name, &Vec::new())
+    }
+
+    // Does `t` implement `trait_name<args>`? No arguments: with any.
+    pub fn fits(&self, t: &Ty, trait_name: &str, args: &Vec<Ty>) -> bool {
+        // Cheap answers first: this is asked all the time. A parameter only shows up here while
+        // signatures are read, and rustc has made sure that its bounds are enough.
+        if let Ty::Var(_) | Ty::Param(_) = self.shallow(t) {
+            return true;
+        }
+        if !self.impls.contains_key(trait_name) {
+            return self.fits_inner(t, trait_name, args);
+        }
+        let t = self.resolved(t);
+        let open = has_var(&t) || args.iter().any(|a| has_var(a));
+        let key = format!("{}: {}<{}>", show(&t), trait_name, args.iter().map(|a| show(a)).collect::<Vec<_>>().join(", "));
+        if !open {
+            if let Some(known) = self.proved.borrow().get(&key) {
+                return *known;
+            }
+        }
+        // Something that would follow from itself does not, and nothing real goes this deep.
+        if self.proving.borrow().contains(&key) || self.proving.borrow().len() > 40 {
+            return false;
+        }
+        self.proving.borrow_mut().push(key.clone());
+        let found = self.fits_inner(&t, trait_name, args);
+        self.proving.borrow_mut().pop();
+        if !open && self.proving.borrow().is_empty() {
+            self.proved.borrow_mut().insert(key, found);
+        }
+        found
+    }
+
+    // `t` with everything known so far filled in, tags left out.
+    pub fn resolved(&self, t: &Ty) -> Ty {
+        match self.root(t) {
+            Ty::Con(n, args) if n == "given" => self.resolved(&args[0]),
+            Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(|a| self.resolved(a)).collect()),
+            Ty::Ref(x) => ref_to(self.resolved(x)),
+            Ty::RefMut(x) => mut_to(self.resolved(x)),
+            Ty::Fn(args, r) => Ty::Fn(args.iter().map(|a| self.resolved(a)).collect(), Box::new(self.resolved(r))),
+            other => other.clone(),
+        }
+    }
+
+    pub(super) fn fits_inner(&self, t: &Ty, trait_name: &str, args: &Vec<Ty>) -> bool {
+        let own = self.root(t);
+        if is_own(&own) {
+            for i in self.impls.get(trait_name).unwrap_or(&Vec::new()) {
+                let mut map = HashMap::new();
+                let about = is_own(&i.self_ty) || matches!(i.self_ty, Ty::Param(_));
+                if about && self.matches(&i.self_ty, &own, &mut map) && (args.is_empty() || self.args_fit(trait_name, &i.args, args, &own, &mut map)) && self.bounds_hold(&i.bounds, &map) {
+                    return true;
+                }
+            }
+            // Of the program's own traits a Box has only what it was given.
+            return !self.own_trait(trait_name) && self.fits(&peel_one(&own), trait_name, args);
+        }
+        let t = self.shallow(t);
+        if let Ty::Var(_) = t {
+            return true;
+        }
+        if let Some(list) = self.impls.get(trait_name) {
+            let name = name_in(&t);
+            let slice = is_slice(&t) && self.traits.contains_key(trait_name);
+            for i in list.iter().filter(|i| i.could_be(name)) {
+                // `impl Put for Vec<u8>` is not for slices.
+                if slice && i.user && other_list(&i.self_ty, &t) {
+                    continue;
+                }
+                let mut map = HashMap::new();
+                if self.matches(&i.self_ty, &t, &mut map) && (args.is_empty() || self.args_fit(trait_name, &i.args, args, &t, &mut map)) && self.bounds_hold(&i.bounds, &map) {
+                    return true;
+                }
+            }
+        }
+        let name = con_name(&t);
+        if is_float(&name) && ["Eq", "Ord", "Hash"].contains(&trait_name) {
+            return false;
+        }
+        let by_ref = match &t {
+            Ty::Ref(_) | Ty::RefMut(_) => true,
+            _ => false,
+        };
+        if name.starts_with("dyn ") && !by_ref {
+            return self.trait_reaches(&name[4..], trait_name);
+        }
+        if self.traits.contains_key(trait_name) && trait_name != "Error" {
+            return false;
+        }
+        if let Some(known) = self.fact(&t, trait_name, args) {
+            return known;
+        }
+        // Std's own types: what they are made of decides.
+        if let (Ty::Ref(_), "Clone" | "Copy") = (&t, trait_name) {
+            return true;
+        }
+        let structural = ["Debug", "PartialEq", "Eq", "Hash", "PartialOrd", "Ord", "Clone"].contains(&trait_name);
+        if let (Ty::Con(_, args), true) = (&t, structural && !self.is_user(&name)) {
+            let shared = trait_name == "Clone" && ["Rc", "Weak", "Sender", "PhantomData"].contains(&name.as_str());
+            return shared || args.iter().all(|a| con_name(a).starts_with('#') || self.fits(a, trait_name, &Vec::new()));
+        }
+        match trait_name {
+            "DoubleEndedIterator" | "ExactSizeIterator" | "FusedIterator" => self.fits(&t, "Iterator", &Vec::new()),
+            "Iterator" | "Future" if by_ref => match &t {
+                Ty::RefMut(x) => self.fits(x, trait_name, &Vec::new()),
+                _ => false,
+            },
+            "Future" => name == "Future",
+            "Iterator" => ["Iter", "Range", "RangeInclusive", "RangeFrom"].contains(&name.as_str()),
+            // A function is Copy, and a closure can be: nobody wrote down which this is.
+            "Copy" => self.is_copy(&settled(&self.resolved(&t))) || matches!(t, Ty::Fn(_, _)),
+            "Display" => !self.is_user(&name) && !["Vec", "Array", "HashMap", "Option", "Result", "tuple", "()"].contains(&name.as_str()),
+            "Debug" | "PartialEq" | "Eq" | "Hash" | "PartialOrd" | "Ord" | "Default" | "Clone" if self.is_user(&name) => self.derives(&name, trait_name),
+            "Error" => name.contains("Error") && !self.is_user(&name),
+            "Deref" | "DerefMut" if !by_ref && (["()", "tuple", "bool", "char", "str", "Option", "Result", "Array"].contains(&name.as_str()) || is_slice(&t) || is_int(&name) || is_float(&name)) => false,
+            // An iterator, a range or a collection other than a Vec leads nowhere.
+            "Deref" | "DerefMut" if !by_ref && ["Iter", "Range", "RangeInclusive", "RangeFrom", "HashMap", "HashSet", "BTreeMap", "BTreeSet", "VecDeque", "LinkedList", "BinaryHeap", "Cell", "RefCell", "Mutex", "RwLock", "Future", "Duration", "Instant"].contains(&name.as_str()) => false,
+            // A type of the program's own is made from itself and from what it has a `From` for.
+            "Into" if args.first().is_some_and(|to| self.is_user(&con_name(&self.shallow(to)))) => {
+                let to = self.shallow(&args[0]);
+                !by_ref && con_name(&to) == name || self.impls.get("From").unwrap_or(&Vec::new()).iter().any(|i| {
+                    let mut map = HashMap::new();
+                    self.matches(&i.self_ty, &to, &mut map) && self.args_fit("From", &i.args, &vec![own.clone()], &to, &mut map) && self.bounds_hold(&i.bounds, &map)
+                })
+            }
+            _ => true,
+        }
+    }
+
+    // `impl<R: Read> Read for &mut R`, which would only call itself here: `&mut R` is `R` in Ruby.
+    pub fn forwards(&self, t: &Ty, trait_name: &str) -> bool {
+        match self.shallow(t) {
+            Ty::RefMut(x) if ["std::Read", "std::Write", "std::BufRead", "std::Seek", "std::fmt::Write", "Future"].contains(&trait_name) => {
+                self.implements(&x, trait_name) || self.forwards(&x, trait_name)
+            }
+            _ => false,
+        }
+    }
+
+    // A method of a trait itself, found for a slice only because a Vec has the trait.
+    pub(super) fn only_for_vecs(&self, id: usize, t: &Ty) -> bool {
+        let s = &self.sigs[id];
+        let has = |i: &ImplInfo| !is_borrow(&i.self_ty) && !is_own(&i.self_ty) && !other_list(&i.self_ty, t) && self.matches(&i.self_ty, t, &mut HashMap::new());
+        s.user && s.in_trait && is_slice(t) && self.impls.get(&s.trait_name).is_some_and(|l| !l.iter().any(has))
+    }
+
+    // `trait Ext: Shape` with `impl<T: Shape + ?Sized> Ext for T`: a `dyn Shape` has what is in Ext, but not in its table.
+    pub fn beside_table(&self, c: &Callee) -> bool {
+        let sig = &self.sigs[c.sig];
+        match strip(&c.self_ty) {
+            Ty::Con(n, _) if sig.in_trait && sig.user && self.traits.contains_key(&sig.trait_name) => {
+                n.strip_prefix("dyn ").is_some_and(|tr| self.traits.contains_key(tr) && !self.trait_reaches(tr, &sig.trait_name))
+            }
+            _ => false,
+        }
+    }
+
+    pub(super) fn trait_reaches(&self, from: &str, to: &str) -> bool {
+        if from == to || (to == "Iterator" && ["DoubleEndedIterator", "ExactSizeIterator"].contains(&from)) {
+            return true;
+        }
+        match self.traits.get(from) {
+            Some(t) => t.supers.iter().any(|s| self.trait_reaches(&con_name(s), to)),
+            None => false,
+        }
+    }
+
+    pub fn derives(&self, name: &str, what: &str) -> bool {
+        let what = what.to_string();
+        if let Some(s) = self.structs.get(name) {
+            return s.derives.contains(&what);
+        }
+        if let Some(e) = self.enums.get(name) {
+            return e.derives.contains(&what);
+        }
+        false
+    }
+
+    pub fn is_copy(&self, t: &Ty) -> bool {
+        match t {
+            Ty::Ref(_) => true,
+            Ty::Con(n, args) => {
+                if is_int(n) || is_float(n) || ["bool", "char", "()", "ThreadId", "TypeId"].contains(&n.as_str()) {
+                    return true;
+                }
+                match n.as_str() {
+                    "tuple" | "Option" | "Reverse" => args.iter().all(|a| self.is_copy(a)),
+                    "Array" | "MaybeUninit" | "ManuallyDrop" => self.is_copy(&args[0]),
+                    "*ptr" | "NonNull" | "PhantomData" | "Layout" | "fnptr" => true,
+                    "Ordering" => true,
+                    // Derived, it asks the same of every type parameter: a `Full<Vec<i32>>` still has a list to drop.
+                    _ if args.is_empty() => self.derives(n, "Copy") || self.is_user(n) && self.impls.contains_key("Copy") && self.has_bounded_impl(t, "Copy"),
+                    _ => {
+                        // Lists as nested types ask the same over and over.
+                        let key = if has_var(t) { String::new() } else { format!("{}: copied", show(t)) };
+                        if let Some(known) = self.proved.borrow().get(&key) {
+                            return *known;
+                        }
+                        let answer = if self.derives(n, "Copy") {
+                            args.iter().all(|a| self.is_copy_arg(a))
+                        } else {
+                            self.is_user(n) && self.impls.contains_key("Copy") && self.has_bounded_impl(t, "Copy")
+                        };
+                        if !key.is_empty() {
+                            self.proved.borrow_mut().insert(key, answer);
+                        }
+                        answer
+                    }
+                }
+            }
+            Ty::Var(v) => self.kinds[*v] != 'a',
+            _ => false,
+        }
+    }
+
+    pub(super) fn is_copy_arg(&self, t: &Ty) -> bool {
+        match self.shallow(t) {
+            Ty::Fn(_, _) => true, // a function; that a closure owns something is not in its type
+            Ty::Tag(_, x) => self.is_copy_arg(&x),
+            // The 3 of `Grid<T, 3>`
+            Ty::Con(n, a) if a.is_empty() && !n.starts_with(|c: char| c.is_alphabetic() || c == '(') => true,
+            Ty::Con(n, _) if n == "true" || n == "false" => true,
+            t => self.is_copy(&t),
+        }
+    }
+
+    // The same, and what the impl asks of its type parameters is true too.
+    pub(super) fn has_bounded_impl(&self, t: &Ty, trait_name: &str) -> bool {
+        self.has_impl(t, trait_name) && {
+            let t = self.shallow(t);
+            let name = name_in(&t);
+            self.impls[trait_name].iter().any(|i| {
+                let mut map = HashMap::new();
+                i.user && i.could_be(name) && self.matches(&i.self_ty, &t, &mut map) && self.bounds_hold(&i.bounds, &map)
+            })
+        }
+    }
+
+    pub fn has_impl(&self, t: &Ty, trait_name: &str) -> bool {
+        // Asked all the time, and mostly the answer is no.
+        let Some(heads) = self.heads.get(trait_name) else { return false };
+        let t = self.shallow(t);
+        let name = name_in(&t);
+        if name != "_" && !heads.contains(name) && !heads.contains("*") {
+            return false;
+        }
+        self.impls[trait_name].iter().any(|i| i.user && i.could_be(name) && self.matches(&i.self_ty, &t, &mut HashMap::new()))
+    }
+
+    // `Visitable<NodeId = N>`, where NodeId belongs to a supertrait: which one?
+    pub(super) fn declares(&self, tr: &str, name: &str) -> Option<String> {
+        let def = self.traits.get(tr)?;
+        if def.assoc.iter().any(|a| a.name == name) {
+            return Some(tr.to_string());
+        }
+        def.supers.iter().find_map(|s| self.declares(&con_name(s), name))
+    }
+
+    // <t as _>::name
+    pub fn project(&self, t: &Ty, name: &str, of: Option<&Ty>) -> Option<Ty> {
+        let Some(tr) = of.filter(|tr| !self.reading && self.is_user_trait(&con_name(tr))) else { return self.project_now(t, name, of) };
+        // A parser made of parsers made of parsers: every level asks its parts several times over.
+        let (t, tr) = (self.resolved(t), self.resolved(tr));
+        let open = has_var(&t) || has_var(&tr);
+        let key = if open { format!("{:?} {} {:?}", t, name, tr) } else { format!("{} {} {}", show(&t), name, show(&tr)) };
+        let known = if open { &self.projected_so_far } else { &self.projected };
+        if let Some(found) = known.borrow().get(&key) {
+            return found.clone();
+        }
+        let found = self.project_now(&t, name, Some(&tr)).map(|t| if open { t } else { untag(&t) });
+        known.borrow_mut().insert(key, found.clone());
+        found
+    }
+
+    pub(super) fn project_now(&self, t: &Ty, name: &str, of: Option<&Ty>) -> Option<Ty> {
+        let own = self.root(t);
+        if is_own(&own) {
+            for i in self.with_assoc.get(name).unwrap_or(&Vec::new()) {
+                let mut map = HashMap::new();
+                let about = i.user && (is_own(&i.self_ty) || matches!(i.self_ty, Ty::Param(_)));
+                if about && self.matches(&i.self_ty, &own, &mut map) && self.bounds_hold(&i.bounds, &map) {
+                    let a = i.assoc.iter().find(|a| a.name == name)?;
+                    map.insert("Self".to_string(), own.clone());
+                    return Some(self.renormalize(&subst(&a.ty, &map)));
+                }
+            }
+            if let (Ty::Con(n, x), "Target") = (&own, name) {
+                if n == "Box" || n == "Arc" {
+                    return Some(x[0].clone());
+                }
+            }
+            return self.project(&peel_one(&own), name, of);
+        }
+        let t = self.shallow(t);
+        match &t {
+            Ty::Var(_) | Ty::Param(_) | Ty::Proj(_, _, _) => return None,
+            _ => {}
+        }
+        if let Ty::Con(n, args) = &t {
+            // `dyn Tree<Value = T>` says it itself.
+            let named = format!("={}", name);
+            if let Some(Ty::Con(_, to)) = args.iter().find(|a| n.starts_with("dyn ") && is_con(a, &named)) {
+                return Some(to[0].clone());
+            }
+            // `trait Small: Tree<Value = u8>`
+            if let Some(tr) = n.strip_prefix("dyn ") {
+                let mut todo = vec![tr.to_string()];
+                while let Some(def) = todo.pop().and_then(|tr| self.traits.get(&tr)) {
+                    for s in &def.supers {
+                        if let Some(Ty::Con(_, to)) = crate::program::con_args(s).iter().find(|a| is_con(a, &named)) {
+                            let map = def.generics.iter().map(|g| g.name.clone()).zip(args.iter().cloned()).collect();
+                            return Some(self.renormalize(&subst(&to[0], &map)));
+                        }
+                        todo.push(con_name(s));
+                    }
+                }
+            }
+        }
+        let (tr, args) = match of {
+            Some(Ty::Con(n, args)) => (n.clone(), args.clone()),
+            _ => (String::new(), Vec::new()),
+        };
+        // `DoubleEndedIterator`'s Item is Iterator's.
+        let owner = if ["DoubleEndedIterator", "ExactSizeIterator", "FusedIterator"].contains(&tr.as_str()) && !self.is_user_trait(&tr) { "Iterator".to_string() } else { self.declares(&tr, name).unwrap_or(tr.clone()) };
+        let owner = owner.as_str();
+        let none = Vec::new();
+        let list = self.with_assoc.get(name).unwrap_or(&none);
+        let open = args.iter().any(|a| has_var(&self.resolved(a)));
+        let mut later = false;
+        // Of `impl Tr for [X]` and `impl Tr for Vec<X>`, first the one that is meant.
+        for i in list.iter().filter(|i| !other_list(&i.self_ty, &t)).chain(list.iter().filter(|i| other_list(&i.self_ty, &t))) {
+            if !owner.is_empty() && i.trait_name != owner || !i.could_be(name_in(&t)) {
+                continue;
+            }
+            if let Some(a) = i.assoc.iter().find(|a| a.name == name) {
+                let mut map = HashMap::new();
+                if self.matches(&i.self_ty, &t, &mut map) && self.args_fit(&i.trait_name, &i.args, &args, &t, &mut map) && self.bounds_hold(&i.bounds, &map) {
+                    self.settle_map(&i.bounds, &mut map);
+                    map.insert("Self".to_string(), t.clone());
+                    let found = self.renormalize(&subst(&a.ty, &map));
+                    // `impl<O, A: Parser<Out = O>> Parser for Choice<A>`, and nobody knows A's yet.
+                    return if !self.reading && has_param(&found) { None } else { Some(found) };
+                }
+                later = later || open && !owner.is_empty() && self.matches(&i.self_ty, &t, &mut HashMap::new());
+            }
+        }
+        if later {
+            return None; // `<G as Index<_>>::Output`: it depends
+        }
+        if !owner.is_empty() && self.is_user_trait(owner) {
+            return None; // `<P as Parser<_>>::Error` is none of std's
+        }
+        match name {
+            "=Idx" => match &t {
+                Ty::Con(n, _) if is_int(n) => Some(t.clone()),
+                // What a range, or a pair of Bounds, is measured in.
+                Ty::Con(n, args) if (is_range(&t) || n == "tuple") && !args.is_empty() => match self.shallow(&args[0]) {
+                    Ty::Con(b, a) if b == "Bound" => a.first().map(|x| strip(x)),
+                    other => Some(other),
+                },
+                _ => None,
+            },
+            "IntoFuture" => Some(t.clone()),
+            "Item" | "IntoIter" => {
+                let item = self.item_of(&t)?;
+                Some(if name == "Item" { item } else { con1("Iter", item) })
+            }
+            "Error" if self.is_user(&con_name(&t)) => None,
+            "Unsigned" => Some(con(&format!("u{}", &con_name(&t)[1..]))),
+            "Signed" => Some(con(&format!("i{}", &con_name(&t)[1..]))),
+            "Bytes" => Some(array_ty(con("u8"), int_bits(&con_name(&t)) as usize / 8, false)),
+            "Output" if tr == "SliceIndex" && !args.is_empty() => match (&t, self.shallow(&args[0])) {
+                (_, list) if is_range(&t) || is_con(&t, "tuple") => Some(list),
+                (_, Ty::Con(_, item)) => item.first().cloned(),
+                _ => None,
+            },
+            "Output" if tr == "Index" || tr == "IndexMut" || tr.is_empty() && ["Vec", "Array", "VecDeque"].contains(&con_name(&t).as_str()) => match &t {
+                Ty::Con(n, _) if n != "HashMap" && n != "BTreeMap" && args.first().is_some_and(|i| is_con(i, "_") || matches!(self.shallow(i), Ty::Var(_) | Ty::Param(_) | Ty::Proj(_, _, _))) => None,
+                Ty::Con(n, of) if n == "Vec" || n == "Array" || n == "VecDeque" => {
+                    let part = args.first().is_some_and(|i| is_range(&self.shallow(i)));
+                    of.first().map(|x| if part { slice_of(x.clone()) } else { x.clone() })
+                }
+                Ty::Con(n, of) if n == "HashMap" || n == "BTreeMap" => of.get(1).cloned(),
+                Ty::Con(n, _) if n == "String" || n == "str" => Some(con("str")),
+                _ => None,
+            },
+            "Output" => match &t {
+                Ty::Con(n, args) if n == "Future" => Some(args[0].clone()),
+                Ty::Fn(_, r) => Some(*r.clone()),
+                _ if self.is_user(&con_name(&t)) => None,
+                _ => Some(strip(&t)),
+            },
+            "Target" => match &t {
+                Ty::Con(n, args) if n == "Vec" && !is_slice(&t) => Some(slice_of(args[0].clone())),
+                Ty::Con(n, _) if n == "String" => Some(con("str")),
+                Ty::Con(n, _) if n == "std::PathBuf" => Some(con("std::Path")),
+                Ty::Con(n, _) if n == "std::OsString" => Some(con("std::OsStr")),
+                Ty::Con(n, _) if n == "std::CString" => Some(con("std::CStr")),
+                _ => self.deref_step(&t),
+            },
+            "Err" => Some(con(parse_error(&con_name(&t)))),
+            "Error" => Some(con("TryFromIntError")),
+            "Owned" => Some(if is_con(&t, "str") { con("String") } else { t.clone() }),
+            _ => None,
+        }
+    }
+
+    // Projections inside a type may have become solvable once parameters are filled in.
+    pub fn renormalize(&self, t: &Ty) -> Ty {
+        match t {
+            Ty::Proj(b, name, of) => {
+                let b = self.renormalize(b);
+                let of = of.as_ref().map(|t| Box::new(self.renormalize(t)));
+                self.projection(b, name, of)
+            }
+            Ty::Tag(n, x) => Ty::Tag(n.clone(), Box::new(self.renormalize(x))),
+            Ty::Con(n, _) if n.starts_with("#?") => self.lower(t),
+            Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(|a| self.renormalize(a)).collect()),
+            Ty::Ref(x) => ref_to(self.renormalize(x)),
+            Ty::RefMut(x) => mut_to(self.renormalize(x)),
+            Ty::Fn(args, r) => Ty::Fn(args.iter().map(|a| self.renormalize(a)).collect(), Box::new(self.renormalize(r))),
+            other => other.clone(),
+        }
+    }
+
+    pub fn deref_step(&self, t: &Ty) -> Option<Ty> {
+        let t = self.shallow(t);
+        match &t {
+            Ty::Ref(x) | Ty::RefMut(x) => Some(*x.clone()),
+            Ty::Con(n, args) => match n.as_str() {
+                "Rc" | "Guard" | "Lazy" | "Cow" | "ManuallyDrop" | "*ptr" => Some(args[0].clone()),
+                _ => {
+                    for i in self.impls.get("Deref")? {
+                        let mut map = HashMap::new();
+                        if i.user && self.matches(&i.self_ty, &t, &mut map) {
+                            let target = i.assoc.iter().find(|a| a.name == "Target")?;
+                            if let Ty::Con(_, params) = &i.self_ty {
+                                // What is a type parameter out here is one behind the pointer as well.
+                                for (p, a) in params.iter().zip(args) {
+                                    if let (Ty::Param(name), Ty::Tag(_, _)) = (p, self.stem(a)) {
+                                        map.insert(name.clone(), self.tagged(a));
+                                    }
+                                }
+                            }
+                            return Some(subst(&target.ty, &map));
+                        }
+                    }
+                    None
+                }
+            },
+            _ => None,
+        }
+    }
+
+    // What iterating over a value of this type yields.
+    pub fn item_of(&self, t: &Ty) -> Option<Ty> {
+        let item = self.item_in(t)?;
+        Some(match self.tag_of(t) {
+            Some(tag) => self.with_tag(&tag, "Item", item),
+            None => item,
+        })
+    }
+
+    // What `dyn Tr<args>` yields, if Tr is an iterator and more.
+    // `Pair::<u8, _> { a, .. }`
+    pub(super) fn pat_args(&mut self, p: &Pat, t: &Ty) {
+        let (Some(gens), Ty::Con(_, args)) = (self.pat_gens.get(&p.id).cloned(), t) else { return };
+        for (g, a) in gens.iter().zip(args) {
+            let low = self.lower(g);
+            let g = self.holes(&low);
+            self.unify(a, &g);
+        }
+    }
+
+    pub(super) fn dyn_item(&self, trait_name: &str, args: &Vec<Ty>) -> Option<Ty> {
+        let def = self.traits.get(trait_name)?;
+        let map: HashMap<String, Ty> = def.generics.iter().map(|g| g.name.clone()).zip(args.iter().cloned()).collect();
+        def.supers.iter().find_map(|s| {
+            let Ty::Con(n, inner) = self.lower(s) else { return None };
+            let inner: Vec<Ty> = inner.iter().map(|a| subst(a, &map)).collect();
+            match n.as_str() {
+                "Iterator" | "DoubleEndedIterator" | "ExactSizeIterator" => inner.first().cloned(),
+                _ => self.dyn_item(&n, &inner),
+            }
+        })
+    }
+
+    // `t` is `<tag>::name`: worth remembering if something is promised about it.
+    pub(super) fn with_tag(&self, tag: &str, name: &str, t: Ty) -> Ty {
+        let key = format!("{}::{}", tag, name);
+        if tag.starts_with('&') || self.promises(&key).is_empty() { t } else { Ty::Tag(key, Box::new(t)) }
+    }
+
+    pub(super) fn item_in(&self, t: &Ty) -> Option<Ty> {
+        let t = self.shallow(t);
+        match &t {
+            Ty::Ref(inner) | Ty::RefMut(inner) => {
+                let is_mut = match &t {
+                    Ty::RefMut(_) => true,
+                    _ => false,
+                };
+                let i = self.shallow(inner);
+                let wrap = |x: &Ty| if is_mut { mut_to(x.clone()) } else { ref_to(x.clone()) };
+                match &i {
+                    Ty::Con(n, args) => match n.as_str() {
+                        "Vec" | "Array" | "VecDeque" | "LinkedList" | "HashSet" | "BTreeSet" | "Option" | "Result" | "BinaryHeap" | "Slice" => Some(wrap(&args[0])),
+                        "HashMap" | "BTreeMap" => Some(tuple(vec![ref_to(args[0].clone()), wrap(&args[1])])),
+                        _ => {
+                            for imp in self.impls.get("IntoIterator").unwrap_or(&Vec::new()) {
+                                let mut map = HashMap::new();
+                                if self.matches(&imp.self_ty, &t, &mut map) {
+                                    if let Some(a) = imp.assoc.iter().find(|a| a.name == "Item") {
+                                        self.settle_map(&imp.bounds, &mut map);
+                                        return Some(subst(&a.ty, &map));
+                                    }
+                                }
+                            }
+                            self.item_of(&i)
+                        }
+                    },
+                    Ty::Ref(_) | Ty::RefMut(_) => self.item_of(&i),
+                    _ => None,
+                }
+            }
+            Ty::Con(n, args) => match n.as_str() {
+                "Vec" | "Array" | "VecDeque" | "LinkedList" | "Iter" | "Range" | "RangeInclusive" | "RangeFrom" | "HashSet" | "BTreeSet" | "Option" | "Result" | "BinaryHeap" | "Receiver" => {
+                    Some(args[0].clone())
+                }
+                "HashMap" | "BTreeMap" => Some(tuple(args.clone())),
+                "Rc" | "Guard" => self.item_of(&ref_to(args[0].clone())),
+                _ if n.starts_with("dyn ") => self.dyn_item(&n[4..], args),
+                _ => {
+                    for trait_name in ["Iterator", "IntoIterator"] {
+                        for imp in self.impls.get(trait_name).unwrap_or(&Vec::new()) {
+                            let mut map = HashMap::new();
+                            if self.matches(&imp.self_ty, &t, &mut map) {
+                                if let Some(a) = imp.assoc.iter().find(|a| a.name == "Item") {
+                                    self.settle_map(&imp.bounds, &mut map);
+                                    return Some(self.renormalize(&subst(&a.ty, &map)));
+                                }
+                            }
+                        }
+                    }
+                    None
+                }
+            },
+            _ => None,
+        }
+    }
+}
