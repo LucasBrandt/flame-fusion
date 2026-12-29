@@ -79,7 +79,7 @@ Dir.mktmpdir do |tmp|
       copy = File.join(tmp, "#{File.basename(dir)}-#{command}")
       FileUtils.cp_r(dir, copy)
       cargo = [ruby, File.join(root, "bin/verneuil-cargo")]
-      env = { "VERNEUIL" => native && compiler[0], "VERNEUIL_HOME" => File.join(tmp, "home") }
+      env = { "CARGO_BUILD_JOBS" => "1", "VERNEUIL" => native && compiler[0], "VERNEUIL_HOME" => File.join(tmp, "home") }
       if command == "fail"
         got = Dir[File.join(copy, "src/bin/*.rs")].sort.map do |f|
           bin = File.basename(f, ".rs")

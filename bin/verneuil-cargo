@@ -10,6 +10,7 @@
 # are build scripts, and only if you say --build-scripts, and macro crates that come from crates.io or
 # use something that does, and only if you say --build-code, which allows both.
 require "digest"
+require "etc"
 require "fileutils"
 require "json"
 require "open3"
@@ -978,29 +979,59 @@ def choose_targets(plan, o)
 end
 
 def build(plan, target, o)
-  test = o[:command] == "test"
-  text = plan.lines(target, test:).join("\n") + "\n"
   if o[:command] == "plan"
-    puts text
+    puts plan_text(plan, target, o)
     return 0
   end
-  FileUtils.mkdir_p(plan.out_dir)
-  suffix = { lib: "-lib", test: "-test", example: "-example" }[target.kind].to_s + (test && target.kind != :test ? "-unit" : "")
-  base = File.join(plan.out_dir, target.name.tr("-", "_") + suffix)
-  File.write("#{base}.plan", text)
+  base = write_plan(plan, target, o)
   out = o[:out] && o[:out] != "-" ? o[:out] : "#{base}.rb"
   return 1 unless compile("#{base}.plan", out, o[:flags])
-  case o[:command]
-  when "build" then o[:out] == "-" ? print(File.read(out)) : warn("  wrote #{out}")
-  when "run"
+  if o[:command] == "run"
     $stdout.flush
     exec(RbConfig.ruby, out, *o[:rest])
-  when "test"
+  end
+  o[:out] == "-" ? print(File.read(out)) : warn("  wrote #{out}")
+  0
+end
+
+def plan_text(plan, target, o) = plan.lines(target, test: o[:command] == "test").join("\n") + "\n"
+
+# Says what is to be compiled in a file, and gives its name without the extension.
+def write_plan(plan, target, o)
+  text = plan_text(plan, target, o)
+  FileUtils.mkdir_p(plan.out_dir)
+  suffix = { lib: "-lib", test: "-test", example: "-example" }[target.kind].to_s + (o[:command] == "test" && target.kind != :test ? "-unit" : "")
+  File.join(plan.out_dir, target.name.tr("-", "_") + suffix).tap { |base| File.write("#{base}.plan", text) }
+end
+
+# Several test programs are compiled at a time, and run one after another as they get ready, in order.
+def test(plan, targets, o)
+  todo = Queue.new
+  said = targets.map { Queue.new }
+  outs = targets.each_with_index.map do |target, i|
+    base = write_plan(plan, target, o)
+    out = o[:out] && targets.size == 1 ? o[:out] : "#{base}.rb"
+    todo << [i, "#{base}.plan", out]
+    out
+  rescue Stop => e
+    said[i] << ["error: #{e.message}\n", nil]
+  end
+  todo.close
+  Array.new((ENV["CARGO_BUILD_JOBS"] || Etc.nprocessors).to_i.clamp(1, targets.size)) do
+    Thread.new do
+      while (i, from, out = todo.pop)
+        said[i] << Open3.capture2e(*compiler, "--plan", from, "-o", out, *o[:flags])
+      end
+    end
+  end
+  targets.zip(outs, said).map do |target, out, answer|
+    complaints, status = answer.pop
+    $stderr.print complaints
+    next 1 unless status&.success?
     puts "     Running #{target.path.delete_prefix("#{plan.root.dir}/")}"
     $stdout.flush
-    return 101 unless system(RbConfig.ruby, out, *o[:rest], chdir: plan.root.dir)
-  end
-  0
+    system(RbConfig.ruby, out, *o[:rest], chdir: plan.root.dir) ? 0 : 101
+  end.max
 end
 
 def main(args)
@@ -1018,7 +1049,9 @@ def main(args)
     warn "  waiting for another build of this package"
     lock.flock(File::LOCK_EX)
   end
-  choose_targets(plan, o).map { |t| build(plan, t, o) }.max || 0
+  targets = choose_targets(plan, o)
+  return test(plan, targets, o) if o[:command] == "test" && targets.any?
+  targets.map { |t| build(plan, t, o) }.max || 0
 rescue Stop => e
   warn "error: #{e.message}"
   1

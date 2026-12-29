@@ -46,7 +46,7 @@ def check(name, version, flags)
     File.write(truth, run({ "CARGO_BUILD_JOBS" => "2", "RUST_TEST_THREADS" => "2", "CARGO_TARGET_DIR" => File.join(HOME, "native"), "RUSTFLAGS" => "--cap-lints=warn" }, "cargo", "test", "--no-fail-fast", *(flags.intersect?(%w[--lib --test]) ? [] : %w[--lib --tests --bins]), *flags, dir:, limit: 600))
   end
   want = results(File.read(truth))
-  env = { "VERNEUIL_TEST_LIMIT" => "15", "VERNEUIL" => ENV["VERNEUIL"] || File.join(ROOT, "target/debug/verneuil") }
+  env = { "CARGO_BUILD_JOBS" => "2", "VERNEUIL_TEST_LIMIT" => "15", "VERNEUIL" => ENV["VERNEUIL"] || File.join(ROOT, "target/debug/verneuil") }
   started = Time.now
   said = run(env, RbConfig.ruby, File.join(ROOT, "bin/verneuil-cargo"), "test", "--keep-going", "--build-code", *flags, dir:, limit: 120)
   File.write("#{dir}.ruby", said)

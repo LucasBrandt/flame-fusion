@@ -4052,7 +4052,7 @@ module Rust
       @s.setbyte(i, b)
     end
     def size = @s.bytesize
-    def slice_at(range) = @s.bytes[range]
+    def slice_at(range) = @s.byteslice(range)&.bytes
     def ref_at(i) = IndexRef.new(self, i)
   end
 
