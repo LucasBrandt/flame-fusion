@@ -292,6 +292,7 @@ impl Gen {
 
     // A Ptr to a place: `&raw mut e`.
     pub fn place(&mut self, e: &Expr, is_mut: bool) -> String {
+        let e = self.inner_place(e);
         let t = self.exact_ty(e);
         let ty = self.type_ref(&t);
         // A Box is a pointer of its own, even where the thing in it stands for both.

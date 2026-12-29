@@ -180,6 +180,7 @@ pub struct Cx {
     pub res: HashMap<usize, Res>,
     pub calls: HashMap<usize, Callee>,
     pub chains: HashMap<usize, Vec<Ty>>,
+    pub through: HashSet<usize>, // fields that are all there is to what they belong to
     pub mut_inner: HashMap<usize, Ty>,
     pub ref_binds: HashMap<usize, RefKind>,
     pub lent: HashSet<usize>, // patterns for what is only behind a reference
@@ -231,7 +232,7 @@ pub fn is_float(name: &str) -> bool {
 fn unmark(t: &Ty) -> Option<Ty> {
     match t {
         Ty::Con(n, args) if (n == "Pin" || n == "also") && !args.is_empty() => Some(args[0].clone()),
-        Ty::Con(n, args) if n == "Box" || n == "dynfn" || n == "fnitem" || n == "closure" || n == "once" || n == "given" => Some(args[0].clone()),
+        Ty::Con(n, args) if n == "Box" || n == "dynfn" || n == "fnitem" || n == "closure" || n == "once" || n == "given" || n == "AssertUnwindSafe" => Some(args[0].clone()),
         Ty::Con(n, args) if n == "Arc" => Some(con1("Rc", args[0].clone())),
         Ty::Con(n, args) if n == "ArcWeak" => Some(con1("Weak", args[0].clone())),
         _ => None,
@@ -260,14 +261,14 @@ fn other_list(a: &Ty, b: &Ty) -> bool {
 }
 
 fn is_marked(t: &Ty) -> bool {
-    matches!(t, Ty::Con(n, args) if ["Box", "dynfn", "fnitem", "closure", "once", "given", "Arc", "ArcWeak"].contains(&n.as_str()) || (n == "Pin" || n == "also") && !args.is_empty())
+    matches!(t, Ty::Con(n, args) if ["Box", "dynfn", "fnitem", "closure", "once", "given", "AssertUnwindSafe", "Arc", "ArcWeak"].contains(&n.as_str()) || (n == "Pin" || n == "also") && !args.is_empty())
 }
 
 // Asked for all the time: these look first, and copy only what they return.
 pub fn peel(t: &Ty) -> Ty {
     match t {
         Ty::Con(n, args) => match n.as_str() {
-            "Box" | "dynfn" | "fnitem" | "closure" | "once" | "given" | "also" => peel(&args[0]),
+            "Box" | "dynfn" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => peel(&args[0]),
             "Pin" if !args.is_empty() => peel(&args[0]),
             "Arc" => con1("Rc", args[0].clone()),
             "ArcWeak" => con1("Weak", args[0].clone()),
@@ -282,7 +283,7 @@ pub fn peel(t: &Ty) -> Ty {
 
 fn keep_own(t: &Ty) -> Ty {
     match t {
-        Ty::Con(n, args) if ["dynfn", "fnitem", "closure", "once", "given", "also"].contains(&n.as_str()) || n == "Pin" && !args.is_empty() => keep_own(&args[0]),
+        Ty::Con(n, args) if ["dynfn", "fnitem", "closure", "once", "given", "AssertUnwindSafe", "also"].contains(&n.as_str()) || n == "Pin" && !args.is_empty() => keep_own(&args[0]),
         Ty::Ref(x) => ref_to(keep_own(x)),
         Ty::RefMut(x) => mut_to(keep_own(x)),
         Ty::Tag(_, x) => keep_own(x),
@@ -293,7 +294,7 @@ fn keep_own(t: &Ty) -> Ty {
 fn name_in(t: &Ty) -> &str {
     match t {
         Ty::Con(n, args) => match n.as_str() {
-            "Box" | "dynfn" | "fnitem" | "closure" | "once" | "given" | "also" => name_in(&args[0]),
+            "Box" | "dynfn" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => name_in(&args[0]),
             "Pin" if !args.is_empty() => name_in(&args[0]),
             "Arc" => "Rc",
             "ArcWeak" => "Weak",
@@ -311,7 +312,7 @@ fn head_of(t: &Ty) -> String {
     match t {
         Ty::Param(n) if n != "Self" => "*".to_string(),
         Ty::Ref(t) | Ty::RefMut(t) | Ty::Tag(_, t) => head_of(t),
-        Ty::Con(n, args) if ["Box", "dynfn", "fnitem", "closure", "once", "given", "also", "Pin"].contains(&n.as_str()) && !args.is_empty() => head_of(&args[0]),
+        Ty::Con(n, args) if ["Box", "dynfn", "fnitem", "closure", "once", "given", "AssertUnwindSafe", "also", "Pin"].contains(&n.as_str()) && !args.is_empty() => head_of(&args[0]),
         Ty::Var(_) | Ty::Proj(_, _, _) => "*".to_string(),
         _ => name_in(t).to_string(),
     }
@@ -445,7 +446,7 @@ pub fn is_con(t: &Ty, name: &str) -> bool {
 fn name_in_con(t: &Ty, name: &str) -> bool {
     match t {
         Ty::Con(n, args) => match n.as_str() {
-            "Box" | "dynfn" | "fnitem" | "closure" | "once" | "given" | "also" => is_con(&args[0], name),
+            "Box" | "dynfn" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => is_con(&args[0], name),
             "Pin" if !args.is_empty() => is_con(&args[0], name),
             "Arc" => name == "Rc",
             "ArcWeak" => name == "Weak",
@@ -553,7 +554,7 @@ pub fn op_trait(method: &str) -> &str {
 pub fn strip(t: &Ty) -> Ty {
     match t {
         Ty::Con(n, args) => match n.as_str() {
-            "Box" | "dynfn" | "fnitem" | "closure" | "once" | "given" | "also" => strip(&args[0]),
+            "Box" | "dynfn" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => strip(&args[0]),
             "Pin" if !args.is_empty() => strip(&args[0]),
             "Arc" => con1("Rc", args[0].clone()),
             "ArcWeak" => con1("Weak", args[0].clone()),
@@ -1371,7 +1372,7 @@ impl Cx {
         let t = self.root(t);
         match t {
             Ty::Con(n, args) => match n.as_str() {
-                "Box" | "dynfn" | "fnitem" | "closure" | "once" | "given" | "also" => self.shallow(&args[0]),
+                "Box" | "dynfn" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => self.shallow(&args[0]),
                 "Pin" if !args.is_empty() => self.shallow(&args[0]),
                 "Arc" => con1("Rc", args[0].clone()),
                 "ArcWeak" => con1("Weak", args[0].clone()),
@@ -1385,7 +1386,7 @@ impl Cx {
     pub fn own(&self, t: &Ty) -> Ty {
         let t = self.root(t);
         match t {
-            Ty::Con(n, args) if ["dynfn", "fnitem", "closure", "once", "given", "also"].contains(&n.as_str()) || n == "Pin" && !args.is_empty() => self.own(&args[0]),
+            Ty::Con(n, args) if ["dynfn", "fnitem", "closure", "once", "given", "AssertUnwindSafe", "also"].contains(&n.as_str()) || n == "Pin" && !args.is_empty() => self.own(&args[0]),
             _ => t.clone(),
         }
     }
@@ -3181,6 +3182,7 @@ impl Cx {
         self.res = HashMap::new();
         self.calls = HashMap::new();
         self.chains = HashMap::new();
+        self.through = HashSet::new();
         self.once = HashSet::new();
         self.indexed = HashSet::new();
         self.derefs = HashMap::new();
@@ -4570,6 +4572,17 @@ impl Cx {
     fn field(&mut self, e: &Expr, t: &Ty, name: &str) -> Ty {
         if !self.known(t) {
             self.solve_pending();
+        }
+        if name == "_0" {
+            // `AssertUnwindSafe(x).0`: in Ruby that is x all along.
+            let mut own = self.raw(t);
+            while let Ty::Ref(x) | Ty::RefMut(x) = &own {
+                own = self.raw(x);
+            }
+            if let (Ty::Con(_, args), true) = (&own, is_mark(&own, "AssertUnwindSafe")) {
+                self.through.insert(e.id);
+                return args[0].clone();
+            }
         }
         let mut chain = vec![self.shallow(t)];
         loop {

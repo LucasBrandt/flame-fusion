@@ -1762,7 +1762,7 @@ impl panic {
     #[rb("Rust.catch_unwind")] fn catch_unwind<T, F: Fn() -> T>(f: F) -> Result<T, Box<dyn Any>>;
     #[rb("Rust.throw_panic($1, true)")] fn resume_unwind(x: Box<dyn Any>) -> !;
     #[rb("Rust.throw_panic($1, false)")] fn panic_any(x: dyn Any) -> !;
-    #[rb("$1")] fn AssertUnwindSafe<T>(x: T) -> T;
+    #[rb("$1")] fn AssertUnwindSafe<T>(x: T) -> AssertUnwindSafe<T>;
 }
 
 // Pin is a mark like Box, and these are what it adds. `Pin::new` is dealt with where Box is.

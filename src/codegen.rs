@@ -163,6 +163,7 @@ pub struct Gen {
     prologue: Vec<String>, // bindings a pattern cannot express, run before the arm
     takes: Vec<String>,    // fields a pattern moved out of, cleared before the arm
     keep_whole: bool,
+    lasting: HashSet<String>, // temporaries that live as long as a variable
     open_tail: bool, // see open_block
     chained: bool, // in `if let .. && ..`, where what a pattern took may be given up again
     extended: HashMap<usize, usize>, // see extend_temps; and which scope they belong to
@@ -1709,6 +1710,7 @@ impl Gen {
 
     // Gets to a place, but does not look at what is there.
     fn go_to(&mut self, e: &Expr) -> String {
+        let e = self.inner_place(e);
         match &e.kind {
             ExprKind::Path(_) => String::new(),
             ExprKind::Field(x, _) if !self.runs_deref(e) => self.go_to(x),
@@ -2234,7 +2236,16 @@ impl Gen {
 
     // ---- values, places and references ----
 
+    // `x.0` that is x: see `through`.
+    pub fn inner_place<'a>(&self, e: &'a Expr) -> &'a Expr {
+        match &e.kind {
+            ExprKind::Field(x, _) if self.cx.through.contains(&e.id) => self.inner_place(x),
+            _ => e,
+        }
+    }
+
     pub fn is_place(&self, e: &Expr) -> bool {
+        let e = self.inner_place(e);
         match &e.kind {
             ExprKind::Path(p) => {
                 // `a::b::LIMIT` in one piece, for something in a module.
@@ -2384,6 +2395,7 @@ impl Gen {
 
     // An expression that is only borrowed. If it is a fresh value somebody has to drop it later.
     pub fn hold(&mut self, e: &Expr) -> String {
+        let e = self.inner_place(e);
         // A constant is a new value wherever it is mentioned, and if that has a destructor it shows.
         let made = match &e.kind {
             ExprKind::Path(p) => self.destructors && self.name_of(&p.segs[0]).is_none() && p.segs[0] != "self" && self.is_place(e) && !self.is_static(p),
@@ -2411,6 +2423,7 @@ impl Gen {
         let tmp = self.temp();
         if let Some(depth) = self.extended.get(&e.id).copied() {
             let inner = self.scopes.split_off(depth + 1);
+            self.lasting.insert(tmp.clone());
             self.on_exit(&tmp, &t);
             self.scopes.extend(inner);
             return format!("({} = {})", tmp, s);
@@ -2895,6 +2908,7 @@ impl Gen {
     }
 
     fn move_out(&mut self, e: &Expr) -> String {
+        let e = self.inner_place(e);
         match &e.kind {
             ExprKind::Path(_) => {
                 let n = self.expr(e);
@@ -2963,12 +2977,13 @@ impl Gen {
             }
         }
         if !held.is_empty() {
-            // Temporaries of the operands themselves go first.
+            // What waits inside of the operands goes first, then these, and then what only lives as long as the statement.
             let at = self.scopes.len() - 1;
             let drops = &mut self.scopes[at].drops;
             let n = drops.len() - held.len();
             let mine = drops.split_off(n);
-            let inner = drops.split_off(mark.min(n));
+            let (borrowed, inner): (Vec<String>, Vec<String>) = drops.split_off(mark.min(n)).into_iter().partition(|d| self.temps.contains(d) || self.lasting.contains(d));
+            drops.extend(borrowed);
             drops.extend(mine);
             drops.extend(inner);
             texts[last] = format!("Rust.moved({}, {} = nil)", texts[last], held.join(" = "));
@@ -3003,6 +3018,7 @@ impl Gen {
 
     // `&mut place`, or the cell behind a place that Ruby cannot mutate.
     fn mutref(&mut self, e: &Expr) -> String {
+        let e = self.inner_place(e);
         if matches!(&e.kind, ExprKind::Index(_, _)) { self.sited(e, &|g| g.mutref_to(e)) } else { self.mutref_to(e) }
     }
 
@@ -3121,6 +3137,7 @@ impl Gen {
     }
 
     fn assign_to(&mut self, target: &Expr, v: &str) -> String {
+        let target = self.inner_place(target);
         self.mark_written(target);
         let t = self.own_ty(target);
         let drops = self.needs_drop(&t);
@@ -3531,6 +3548,7 @@ impl Gen {
     }
 
     pub fn simple_place(&self, e: &Expr) -> bool {
+        let e = self.inner_place(e);
         match &e.kind {
             ExprKind::Path(_) => true,
             ExprKind::Field(b, _) | ExprKind::Unary(_, b) => !self.runs_deref(e) && self.simple_place(b),
@@ -3828,6 +3846,9 @@ impl Gen {
                         self.ends_clean = true;
                         continue;
                     }
+                }
+                if p.spec.contains('?') && show(&self.cx.exact(&self.cx.types[a.id])).contains("AssertUnwindSafe<") {
+                    die(a.line, "an AssertUnwindSafe is nothing but what is in it here, so `{:?}` cannot show it");
                 }
                 let parts = self.format_arg(a, p);
                 let s = parts[0].clone();
@@ -4315,6 +4336,7 @@ impl Gen {
     // ---- expressions ----
 
     pub fn expr(&mut self, e: &Expr) -> String {
+        let e = self.inner_place(e);
         let standing = self.standing == e.id;
         let s = self.sited(e, &|g| g.plain_expr(e));
         let leaves = match &e.kind {

@@ -1496,7 +1496,7 @@ fn args_of(t: &Ty) -> String {
 // How the checker found out that something is a function does not make it another type.
 fn unlabelled(t: &Ty) -> Ty {
     match t {
-        Ty::Con(n, args) if ["closure", "once", "given", "fnitem", "dynfn"].contains(&n.as_str()) => unlabelled(&args[0]),
+        Ty::Con(n, args) if ["closure", "once", "given", "AssertUnwindSafe", "fnitem", "dynfn"].contains(&n.as_str()) => unlabelled(&args[0]),
         Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(|a| unlabelled(a)).collect()),
         Ty::Ref(x) => ref_to(unlabelled(x)),
         Ty::RefMut(x) => mut_to(unlabelled(x)),
