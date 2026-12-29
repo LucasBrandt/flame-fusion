@@ -23,6 +23,7 @@ mod tokens;
 mod trim;
 mod typename;
 
+use std::rc::Rc;
 use std::collections::HashSet;
 
 use codegen::Gen;
@@ -81,9 +82,10 @@ fn compile(std: &mut parser::Parser, user: &parser::Parser, unchecked: bool, kee
     let mut gen = Gen::default();
     gen.cx.low = user.low;
     gen.test = user.testing();
-    gen.cx.in_scope = user.mods.imported();
+    gen.cx.in_scope = user.names.imported();
+    gen.cx.names = Rc::clone(&user.names);
     gen.unchecked = unchecked;
-    gen.crate_name = user.mods.crates[user.mods.main].name.replace("-", "_");
+    gen.crate_name = user.names.crates[user.names.main].name.replace("-", "_");
     gen.placed = placed.clone();
     gen.cx.unread = std.unread();
     gen.cx.types = vec![ast::unit(); std.next_id];

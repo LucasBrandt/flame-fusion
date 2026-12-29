@@ -195,6 +195,15 @@ pub struct FnDef {
     pub tracked: bool, // #[track_caller]
     pub col: usize,
     pub at: String, // for std's: where in the real one it panics, if that is not the caller's place
+    pub scope: Within,
+}
+
+// Where a function is written: its module (or block), and the blocks in it, from one to before the other.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Within {
+    pub home: usize,
+    pub from: usize,
+    pub to: usize, // 0 if nobody knows
 }
 
 #[derive(Clone, Debug)]

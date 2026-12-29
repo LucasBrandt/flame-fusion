@@ -9,6 +9,7 @@ use crate::codegen::{float_const, float_limit};
 use crate::names::{int_bits, int_fits, is_raw, is_signed};
 use crate::library::{is_lib, is_lib_line, native};
 use crate::layout::Layout;
+use crate::modules::Modules;
 use crate::parser::is_binding;
 use crate::prelude::Missing;
 use crate::select::{bounds_in, std_assoc, untag};
@@ -163,6 +164,10 @@ pub struct Cx {
     pub env: HashMap<String, Ty>,
     pub in_scope: HashSet<String>, // std's traits that the program imports
     pub in_lib: bool,              // the function being checked is std's own
+    pub names: Rc<Modules>,
+    scope_of: Within,               // of the function being checked
+    strict: Cell<bool>,             // only the traits that are in scope there have methods
+    scopes: RefCell<HashMap<Within, Rc<HashSet<String>>>>,
     bind: Vec<Option<Ty>>,
     kinds: Vec<char>,
     locals: Vec<Local>,
@@ -1143,6 +1148,7 @@ impl Cx {
             (Ty::Tag(_, p), _) => self.matches(p, &t, map),
             (Ty::Ref(_) | Ty::RefMut(_) | Ty::Fn(_, _), Ty::Var(v)) if self.kinds[*v] != 'a' => false,
             (_, Ty::Var(_)) | (Ty::Var(_), _) | (Ty::Proj(_, _, _), _) => true,
+            (Ty::Con(m, _), _) | (_, Ty::Con(m, _)) if m == "_" => true,
             (Ty::Con(n, xs), Ty::Con(m, ys)) => {
                 if n != m || n == "tuple" && xs.len() != ys.len() {
                     return false;
@@ -1174,12 +1180,15 @@ impl Cx {
             let ok = match (&t, &b) {
                 (Ty::Proj(_, _, _), _) => true,
                 (_, Ty::Con(n, args)) => {
-                    let args: Vec<Ty> = args.iter().map(|a| subst(a, map)).collect();
+                    // What is still to be found out, like a method's own parameters, can be anything.
+                    let args: Vec<Ty> = args.iter().map(|a| blank_params(&subst(a, map))).collect();
                     // `I: Iterator<Item = X>` comes as `Iterator<X>`.
                     let items = ["Iterator", "IntoIterator", "DoubleEndedIterator", "ExactSizeIterator"].contains(&n.as_str());
+                    // Of `Sub<Days>` and `Sub<Date>`, each with an Output.
+                    let plain = Ty::Con(n.clone(), args.iter().filter(|a| !is_binding(a)).cloned().collect());
                     let bound = args.iter().all(|a| {
                         let (have, want) = match a {
-                            Ty::Con(name, want) if name.starts_with('=') => (self.project(&t, &name[1..], Some(&con(n))), &want[0]),
+                            Ty::Con(name, want) if name.starts_with('=') => (self.project(&t, &name[1..], Some(&plain)), &want[0]),
                             other if items => (self.item_of(&t), other),
                             _ => return true,
                         };
@@ -1213,10 +1222,11 @@ impl Cx {
                     self.matches(r, &out, map);
                 }
                 (Ty::Con(tr, args), t) => {
+                    let plain = Ty::Con(tr.clone(), args.iter().filter(|a| !is_binding(a)).map(|a| blank_params(&subst(a, map))).collect());
                     for a in args {
                         if let Ty::Con(name, want) = a {
                             if name.starts_with('=') {
-                                if let Some(have) = self.project(&t, &name[1..], Some(&con(tr))) {
+                                if let Some(have) = self.project(&t, &name[1..], Some(&plain)) {
                                     self.matches(&want[0], &have, map);
                                 }
                             }
@@ -2180,6 +2190,15 @@ impl Cx {
 
     // `bytes.split(..)` only means BufRead::split where BufRead is imported.
     fn can_call(&self, trait_name: &str) -> bool {
+        if self.strict.get() && self.traits.contains_key(trait_name) {
+            let known = self.scopes.borrow().get(&self.scope_of).cloned();
+            let traits = known.unwrap_or_else(|| {
+                let found = Rc::new(self.names.traits_at(&self.scope_of));
+                self.scopes.borrow_mut().insert(self.scope_of, Rc::clone(&found));
+                found
+            });
+            return traits.contains(trait_name);
+        }
         self.in_lib || !is_lib(trait_name) || self.in_scope.contains(trait_name)
     }
 
@@ -2272,6 +2291,9 @@ impl Cx {
         }
         for id in blanket_keys(&t).iter().flat_map(|k| self.under(k, name)) {
             let s = &self.sigs[id];
+            if !self.can_call(&s.trait_name) {
+                continue;
+            }
             let mut map = HashMap::new();
             if self.matches(&s.self_ty, &t, &mut map) && self.bounds_hold(&s.bounds, &map) {
                 return vec![id];
@@ -2622,7 +2644,23 @@ impl Cx {
         if ids.is_empty() { None } else { Some((ids[0], self.shallow(t), None)) }
     }
 
+    // As rustc does it, a trait that is not in scope has no methods. Should that lead nowhere (what
+    // macros write has scopes of its own), then any will do.
     fn find_method(&mut self, ty: &Ty, name: &str, line: usize) -> Res {
+        if let Some(found) = self.search_method(ty, name, line) {
+            return found;
+        }
+        if self.strict.replace(false) {
+            let found = self.search_method(ty, name, line);
+            self.strict.set(true);
+            if let Some(found) = found {
+                return found;
+            }
+        }
+        die(line, &format!("no method `{}` on `{}`, or Verneuil has not learned it yet", name, show(&self.full(ty))))
+    }
+
+    fn search_method(&mut self, ty: &Ty, name: &str, line: usize) -> Option<Res> {
         let start = self.shallow(ty);
         if name == "clone" || name == "to_owned" {
             // `x.clone()` copies one level of reference, no more.
@@ -2642,7 +2680,7 @@ impl Cx {
             }
             let ids = self.lookup(&t, name);
             let sig = if ids.is_empty() { self.under("Any", name)[0] } else { ids[0] };
-            return self.found(sig, t, chain, false);
+            return Some(self.found(sig, t, chain, false));
         }
         let mut chain = vec![self.tagged(ty)];
         let mut nearer_than = false;
@@ -2678,7 +2716,7 @@ impl Cx {
                         let is_mut = self.is_mut(&cur);
                         let ids = self.lookup(&inner, if is_mut { "iter_mut" } else { "iter" });
                         chain.push(inner.clone());
-                        return self.found(ids[0], inner, chain, false);
+                        return Some(self.found(ids[0], inner, chain, false));
                     }
                 }
             }
@@ -2703,14 +2741,14 @@ impl Cx {
                         chain.push(inner);
                         let mut res = self.found(id, recv, chain, false);
                         res.bound = bound;
-                        return res;
+                        return Some(res);
                     }
                 }
             }
             if let Some((id, recv, bound)) = self.by_bound(&place, name) {
                 let mut res = self.found(id, recv, chain, false);
                 res.bound = Some(bound);
-                return res;
+                return Some(res);
             }
             let mut own = self.raw(&place);
             let mut arc = None;
@@ -2720,7 +2758,7 @@ impl Cx {
                 }
                 let ids = self.lookup_own(&own, name);
                 if !ids.is_empty() {
-                    return self.found(ids[0], own, chain, false);
+                    return Some(self.found(ids[0], own, chain, false));
                 }
                 own = self.raw(&peel_one(&own));
             }
@@ -2748,7 +2786,7 @@ impl Cx {
                 }
             }
             if !ids.is_empty() {
-                return self.found(ids[0], arc.unwrap_or(cur), chain, false);
+                return Some(self.found(ids[0], arc.unwrap_or(cur), chain, false));
             }
             match &cur {
                 Ty::Ref(_) | Ty::RefMut(_) => {}
@@ -2762,14 +2800,14 @@ impl Cx {
                     for by in ways {
                         let ids = self.lookup(&by, name);
                         if !ids.is_empty() && self.sigs[ids[0]].user && self.sigs[ids[0]].self_kind == SelfKind::Value {
-                            return self.found(ids[0], by, chain, false);
+                            return Some(self.found(ids[0], by, chain, false));
                         }
                     }
                     let iterable = (is_range(&cur) && self.item_of(&cur).is_some()) || self.has_impl(&cur, "Iterator") || con_name(&cur).starts_with("dyn ") && self.item_of(&cur).is_some() || is_con(&cur, "Receiver") && name == "into_iter";
                     if iterable && !self.prelude("Iter", name).is_empty() {
                         let item = self.item_of(&cur).unwrap();
                         let sig = self.prelude("Iter", name)[0];
-                        return self.found(sig, con1("Iter", item), chain, true);
+                        return Some(self.found(sig, con1("Iter", item), chain, true));
                     }
                 }
             }
@@ -2783,7 +2821,7 @@ impl Cx {
         }
         let raw = self.under("PtrTo", name);
         if self.is_mut(&start) && !raw.is_empty() {
-            return self.found(raw[0], start.clone(), vec![start], false);
+            return Some(self.found(raw[0], start.clone(), vec![start], false));
         }
         let any = self.under("Any", name);
         if !any.is_empty() {
@@ -2796,10 +2834,9 @@ impl Cx {
                 }
                 other => other.clone(),
             };
-            return self.found(any[0], t, chain, false);
+            return Some(self.found(any[0], t, chain, false));
         }
-        let msg = format!("no method `{}` on `{}`, or Verneuil has not learned it yet", name, show(&self.full(ty)));
-        die(line, &msg)
+        None
     }
 
     pub fn is_mut(&self, t: &Ty) -> bool {
@@ -3080,6 +3117,8 @@ impl Cx {
         self.tag_env(c);
         let f = Rc::clone(&self.defs[c.sig]);
         let s = self.sigs[c.sig].clone();
+        self.scope_of = f.scope;
+        self.strict.set(f.scope.to > 0);
         if f.self_kind != SelfKind::Static {
             let t = self.self_param(c);
             self.locals.push(Local { name: "self".to_string(), ty: t });
@@ -3111,6 +3150,7 @@ impl Cx {
         }
         self.rets.pop();
         self.solve_pending();
+        self.strict.set(false);
         self.settle();
         self.untag_env();
     }
@@ -4826,6 +4866,11 @@ impl Cx {
                 return self.inst(id, None, &p.gens);
             }
         }
+        if self.strict.replace(false) {
+            let found = self.resolve_fn(p, line, args);
+            self.strict.set(true);
+            return found;
+        }
         die(line, &format!("cannot find `{}`, or Verneuil has not learned it yet", p.segs.join("::")))
     }
 
@@ -5365,6 +5410,17 @@ impl Cx {
 }
 
 // `&T` as a receiver has T's bounds one deref away.
+// Every parameter as `_`.
+fn blank_params(t: &Ty) -> Ty {
+    match t {
+        Ty::Param(_) => con("_"),
+        Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(|a| blank_params(a)).collect()),
+        Ty::Ref(x) => ref_to(blank_params(x)),
+        Ty::RefMut(x) => mut_to(blank_params(x)),
+        other => other.clone(),
+    }
+}
+
 fn strip_tag(tag: &str) -> String {
     tag.trim_start_matches("&mut ").trim_start_matches('&').to_string()
 }

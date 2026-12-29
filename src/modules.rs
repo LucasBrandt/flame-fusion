@@ -4,6 +4,7 @@
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
 
+use crate::ast::Within;
 use crate::codegen::float_const;
 use crate::crates::{Attrs, Crate};
 use crate::infer::FMT_TRAITS;
@@ -498,6 +499,46 @@ impl Modules {
             }
         }
         out
+    }
+
+    // The traits whose methods can be called in a function: what its module and the blocks around and
+    // in it declare or import.
+    pub fn traits_at(&self, s: &Within) -> HashSet<String> {
+        let mut out = HashSet::new();
+        let mut seen = HashSet::new();
+        let mut m = s.home;
+        loop {
+            self.gather_traits(m, m, &mut seen, &mut out);
+            if !self.list[m].is_block {
+                break;
+            }
+            m = self.list[m].parent;
+        }
+        for k in s.from..s.to {
+            self.gather_traits(k, k, &mut seen, &mut out);
+        }
+        out
+    }
+
+    // What `m` has to offer to a glob import in `by`, or to itself.
+    fn gather_traits(&self, by: usize, m: usize, seen: &mut HashSet<usize>, out: &mut HashSet<String>) {
+        if !seen.insert(m) {
+            return;
+        }
+        let module = &self.list[m];
+        out.extend(module.items.iter().filter(|(name, c)| self.traits.contains(*c) && (by == m || self.sees(by, m, name))).map(|(_, c)| c.clone()));
+        for u in module.uses.values().filter(|u| by == m || self.reaches(by, m, u.vis)) {
+            if let Some(Found::Item(r)) = self.lookup(m, &u.path, false, &mut Vec::new()) {
+                if r.len() == 1 && self.traits.contains(&r[0]) {
+                    out.insert(r[0].clone());
+                }
+            }
+        }
+        for g in module.globs.iter().filter(|g| by == m || self.reaches(by, m, g.vis)) {
+            if let Some(target) = self.module(m, &g.path) {
+                self.gather_traits(by, target, seen, out);
+            }
+        }
     }
 
     // The full name of an item, or the path as it was if it is not one of the program's.

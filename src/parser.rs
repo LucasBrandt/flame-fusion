@@ -29,6 +29,7 @@ pub struct Parser {
     pub sources: Vec<(usize, Vec<Tok>)>, // crates read and declared, dependencies first
     pub unresolved: Vec<(String, usize)>, // item macros the last walk could not find
     pub mods: Modules,
+    pub names: Rc<Modules>, // the same, once everything is parsed
     pub cur: usize,
     open_mods: Vec<(usize, usize)>, // the modules around this item: where to return to, and which macros to keep
     no_struct: bool,
@@ -227,6 +228,7 @@ pub fn parse_crates(crates: Vec<Crate>, std: &Parser, bridge: Bridge) -> Parser 
             im.self_ty = subst_con(&a.ty, &map);
         }
     }
+    p.names = Rc::new(std::mem::take(&mut p.mods));
     p
 }
 
@@ -441,6 +443,7 @@ impl Parser {
             exports: Vec::new(),
             helpers: HashSet::new(),
             mods: Modules::default(),
+            names: Rc::new(Modules::default()),
             cur: 0,
             open_mods: Vec::new(),
             no_struct: false,
@@ -589,7 +592,8 @@ impl Parser {
     }
 
     pub fn testing(&self) -> bool {
-        self.mods.crates[self.mods.krate].test
+        let mods = if self.mods.crates.is_empty() { &*self.names } else { &self.mods }; // while parsing, and after
+        mods.crates[mods.krate].test
     }
 
     pub fn run(&mut self) {
@@ -1302,10 +1306,12 @@ impl Parser {
         // What it declares inside is called after it.
         let owner = if self.of_impl.is_empty() { self.mods.path_of(self.cur) } else { std::mem::take(&mut self.of_impl) };
         let here = std::mem::replace(&mut self.mods.here, format!("{}::{}", owner, name));
+        let inside = self.mods.list.len();
         let body = if self.eat(";") { None } else { Some(self.block()) };
+        let scope = Within { home: self.cur, from: inside, to: self.mods.list.len() };
         self.mods.here = here;
         let has_closure = self.closures > before;
-        FnDef { name, generics, self_kind, self_is_mut, params, ret, body, rb: String::new(), has_closure, is_async, is_const, self_ty, line, foreign: self.in_dependency(), tracked: false, col, at: String::new() }
+        FnDef { name, generics, self_kind, self_is_mut, params, ret, body, rb: String::new(), has_closure, is_async, is_const, self_ty, line, foreign: self.in_dependency(), tracked: false, col, at: String::new(), scope }
     }
 
     fn impl_def(&mut self, line: usize) {

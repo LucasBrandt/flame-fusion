@@ -597,6 +597,7 @@ impl Gen {
             self_ty: None,
             line: 0,
             foreign: false,
+            scope: Within::default(),
             tracked: false,
             col: 0,
             at: String::new(),
@@ -2010,13 +2011,9 @@ impl Gen {
         s
     }
 
-    // What a `deref_mut` or `index_mut` of the program's gives, looked at like the result of a `deref`.
-    fn twin(&mut self, s: &str, c: &Callee, args: &str) -> String {
-        let t = match self.cx.inst_ret(c) {
-            Ty::RefMut(t) => self.cx.full(&t),
-            _ => unit(),
-        };
-        let cell = if self.kind(&t) == Kind::Value { ".v" } else { "" };
+    // What a `deref_mut` or `index_mut` of the program's gives, a `&mut t`, as the `t` itself.
+    fn twin(&mut self, s: &str, c: &Callee, args: &str, t: &Ty) -> String {
+        let cell = if self.kind(t) == Kind::Value { ".v" } else { "" };
         format!("{}.{}{}{}", atom(s), self.name_ref(c), args, cell)
     }
 
@@ -2033,7 +2030,8 @@ impl Gen {
             _ => {
                 if self.writing {
                     if let Some(c) = self.cx.callee(from, "deref_mut", &Vec::new()) {
-                        return self.twin(&s, &c, "");
+                        let t = self.cx.deref_step(from).map(|t| self.cx.full(&t)).unwrap_or(unit());
+                        return self.twin(&s, &c, "", &t);
                     }
                 }
                 if let Some(c) = self.cx.callee(from, "deref", &Vec::new()) {
@@ -3889,7 +3887,8 @@ impl Gen {
                         let it = self.own_ty(i);
                         if let Some(m) = self.cx.callee(&c.self_ty, "index_mut", &vec![it]) {
                             let k = self.val(i);
-                            return self.twin(&s, &m, &format!("({})", k));
+                            let t = self.own_ty(e);
+                            return self.twin(&s, &m, &format!("({})", k), &t);
                         }
                     }
                     let k = self.val(i);
