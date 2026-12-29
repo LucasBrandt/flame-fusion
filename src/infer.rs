@@ -271,23 +271,78 @@ pub fn is_float(name: &str) -> bool {
     name == "f64" || name == "f32"
 }
 
-// Programs that look at memory keep a little more in their types than anything else needs to know:
-// `Box<T>`, which otherwise is just T, and closure traits,
-// functions and closures themselves, which otherwise are function pointers. These marks say so; peeling one off gives the ordinary type.
+// What the name of a type is besides a name. A mark around a type says something about it that only some programs have to
+// know: `Con("Box", [T])` is a T for all others. Whoever looks through marks goes by this, and a new one is entered here.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Mark {
+    None,
+    Code,   // how one came by something that can be called, which otherwise is a pointer to a function
+    Quiet,  // changes nothing at all, not even how it lies in memory
+    Own,    // a type of its own, which can have impls that the one inside does not
+    Shared, // such a type as well; inside is what an Rc, or a Weak, has
+}
+
+pub fn mark_of(name: &str, args: &Vec<Ty>) -> Mark {
+    if args.is_empty() {
+        return Mark::None; // nearly all are, and a mark is around something
+    }
+    match name {
+        "Box" | "AssertUnwindSafe" => Mark::Own,
+        "Arc" | "ArcWeak" => Mark::Shared,
+        "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" => Mark::Code,
+        "Pin" | "also" => Mark::Quiet,
+        _ => Mark::None,
+    }
+}
+
+// What an Arc and its Weak are called where nobody can tell them from an Rc's.
+fn unshared(name: &str) -> &str {
+    match name {
+        "Arc" => "Rc",
+        "ArcWeak" => "Weak",
+        _ => name,
+    }
+}
+
+// Without its outermost mark, if it has one.
 pub fn unmark(t: &Ty) -> Option<Ty> {
+    let Ty::Con(n, args) = t else { return None };
+    match mark_of(n, args) {
+        Mark::None => None,
+        Mark::Shared => Some(con1(unshared(n), args[0].clone())),
+        _ => Some(args[0].clone()),
+    }
+}
+
+// What all marks and tags are around, for a look. An Arc is still called that.
+fn core(t: &Ty) -> &Ty {
     match t {
-        Ty::Con(n, args) if (n == "Pin" || n == "also") && !args.is_empty() => Some(args[0].clone()),
-        Ty::Con(n, args) if n == "Box" || n == "dynfn" || n == "fnptr" || n == "fnitem" || n == "closure" || n == "once" || n == "given" || n == "AssertUnwindSafe" => Some(args[0].clone()),
-        Ty::Con(n, args) if n == "Arc" => Some(con1("Rc", args[0].clone())),
-        Ty::Con(n, args) if n == "ArcWeak" => Some(con1("Weak", args[0].clone())),
-        _ => None,
+        Ty::Con(_, args) if args.is_empty() => t,
+        Ty::Con(n, args) => match mark_of(n, args) {
+            Mark::None | Mark::Shared => t,
+            _ => core(&args[0]),
+        },
+        Ty::Tag(_, x) => core(x),
+        _ => t,
+    }
+}
+
+// A copy of what `core` and `bare` lead to: here the Arc becomes an Rc.
+fn plainly(t: &Ty) -> Ty {
+    match t {
+        Ty::Con(_, args) if args.is_empty() => t.clone(),
+        Ty::Con(n, args) => match mark_of(n, args) {
+            Mark::Shared => con1(unshared(n), args[0].clone()),
+            _ => t.clone(),
+        },
+        _ => t.clone(),
     }
 }
 
 // Without the marks that change nothing about how a type lies in memory.
 pub fn unnamed(t: &Ty) -> Ty {
     match t {
-        Ty::Con(n, args) if (n == "Pin" || n == "also") && !args.is_empty() => unnamed(&args[0]),
+        Ty::Con(n, args) if mark_of(n, args) == Mark::Quiet => unnamed(&args[0]),
         Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(unnamed).collect()),
         Ty::Ref(x) => ref_to(unnamed(x)),
         Ty::RefMut(x) => mut_to(unnamed(x)),
@@ -321,31 +376,21 @@ pub fn identity(t: &Ty) -> Ty {
     }
 }
 
-fn is_marked(t: &Ty) -> bool {
-    matches!(t, Ty::Con(n, args) if ["Box", "dynfn", "fnptr", "fnitem", "closure", "once", "given", "AssertUnwindSafe", "Arc", "ArcWeak"].contains(&n.as_str()) || (n == "Pin" || n == "also") && !args.is_empty())
-}
-
 // Asked for all the time: these look first, and copy only what they return.
 pub fn peel(t: &Ty) -> Ty {
     match t {
         Ty::Con(_, args) if args.is_empty() => t.clone(),
-        Ty::Con(n, args) => match n.as_str() {
-            "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => peel(&args[0]),
-            "Pin" => if args.is_empty() { t.clone() } else { peel(&args[0]) }
-            "Arc" => con1("Rc", args[0].clone()),
-            "ArcWeak" => con1("Weak", args[0].clone()),
-            _ => t.clone(),
+        _ => match core(t) {
+            Ty::Ref(x) => ref_to(peel(x)),
+            Ty::RefMut(x) => mut_to(peel(x)),
+            other => plainly(other),
         },
-        Ty::Ref(x) => ref_to(peel(x)),
-        Ty::RefMut(x) => mut_to(peel(x)),
-        Ty::Tag(_, x) => peel(x),
-        _ => t.clone(),
     }
 }
 
 fn keep_own(t: &Ty) -> Ty {
     match t {
-        Ty::Con(n, args) if ["dynfn", "fnptr", "fnitem", "closure", "once", "given", "also"].contains(&n.as_str()) || n == "Pin" && !args.is_empty() => keep_own(&args[0]),
+        Ty::Con(n, args) if matches!(mark_of(n, args), Mark::Code | Mark::Quiet) => keep_own(&args[0]),
         Ty::Ref(x) => ref_to(keep_own(x)),
         Ty::RefMut(x) => mut_to(keep_own(x)),
         Ty::Tag(_, x) => keep_own(x),
@@ -356,12 +401,10 @@ fn keep_own(t: &Ty) -> Ty {
 fn name_in(t: &Ty) -> &str {
     match t {
         Ty::Con(n, args) if args.is_empty() => n,
-        Ty::Con(n, args) => match n.as_str() {
-            "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => name_in(&args[0]),
-            "Pin" => if args.is_empty() { n } else { name_in(&args[0]) }
-            "Arc" => "Rc",
-            "ArcWeak" => "Weak",
-            _ => n,
+        Ty::Con(n, args) => match mark_of(n, args) {
+            Mark::None => n,
+            Mark::Shared => unshared(n),
+            _ => name_in(&args[0]),
         },
         Ty::Param(n) => n,
         Ty::Ref(t) | Ty::RefMut(t) | Ty::Tag(_, t) => name_in(t),
@@ -372,12 +415,11 @@ fn name_in(t: &Ty) -> &str {
 
 // See ImplInfo::head.
 fn head_of(t: &Ty) -> String {
-    match t {
+    match core(t) {
         Ty::Param(n) if n != "Self" => "*".to_string(),
-        Ty::Ref(t) | Ty::RefMut(t) | Ty::Tag(_, t) => head_of(t),
-        Ty::Con(n, args) if ["Box", "dynfn", "fnptr", "fnitem", "closure", "once", "given", "AssertUnwindSafe", "also", "Pin"].contains(&n.as_str()) && !args.is_empty() => head_of(&args[0]),
+        Ty::Ref(t) | Ty::RefMut(t) => head_of(t),
         Ty::Var(_) | Ty::Proj(_, _, _) => "*".to_string(),
-        _ => name_in(t).to_string(),
+        other => name_in(other).to_string(),
     }
 }
 
@@ -486,7 +528,7 @@ pub fn key_of(t: &Ty) -> String {
 // Box and Arc: marks that make a type of its own, which can have impls that what is in it, or an
 // Rc, does not. Everything else about them is what is underneath.
 pub fn is_own(t: &Ty) -> bool {
-    matches!(t, Ty::Con(n, _) if n == "Box" || n == "Arc" || n == "ArcWeak" || n == "AssertUnwindSafe")
+    matches!(t, Ty::Con(n, args) if matches!(mark_of(n, args), Mark::Own | Mark::Shared))
 }
 
 // A trait object itself, not a Box of one or a reference to one: those can have impls of their own.
@@ -534,22 +576,8 @@ pub fn is_mark(t: &Ty, name: &str) -> bool {
 }
 
 pub fn is_con(t: &Ty, name: &str) -> bool {
-    match t {
-        Ty::Tag(_, t) => is_con(t, name),
-        Ty::Con(_, _) => name_in_con(t, name),
-        _ => false,
-    }
-}
-
-fn name_in_con(t: &Ty, name: &str) -> bool {
-    match t {
-        Ty::Con(n, args) => match n.as_str() {
-            "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => is_con(&args[0], name),
-            "Pin" => if args.is_empty() { n == name } else { is_con(&args[0], name) }
-            "Arc" => name == "Rc",
-            "ArcWeak" => name == "Weak",
-            _ => n == name,
-        },
+    match core(t) {
+        Ty::Con(n, args) => if args.is_empty() { n == name } else { unshared(n) == name },
         _ => false,
     }
 }
@@ -656,17 +684,10 @@ pub fn op_trait(method: &str) -> &str {
 
 pub fn strip(t: &Ty) -> Ty {
     match t {
-        Ty::Con(_, args) if args.is_empty() => t.clone(),
-        Ty::Con(n, args) => match n.as_str() {
-            "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => strip(&args[0]),
-            "Pin" => if args.is_empty() { t.clone() } else { strip(&args[0]) }
-            "Arc" => con1("Rc", args[0].clone()),
-            "ArcWeak" => con1("Weak", args[0].clone()),
-            _ => t.clone(),
-        },
+        Ty::Con(n, args) if !matches!(mark_of(n, args), Mark::None | Mark::Shared) => strip(&args[0]),
         Ty::Tag(_, inner) if is_borrow(inner) => strip(inner),
         Ty::Ref(inner) | Ty::RefMut(inner) => strip(inner),
-        _ => t.clone(),
+        _ => plainly(t),
     }
 }
 
@@ -1798,28 +1819,17 @@ impl Cx {
 
     // What a type is at the top, with variables and tags looked through.
     pub fn shallow(&self, t: &Ty) -> Ty {
-        let t = self.root(t);
-        match t {
-            Ty::Con(_, args) if args.is_empty() => t.clone(),
-            Ty::Con(n, args) => match n.as_str() {
-                "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => self.shallow(&args[0]),
-                "Pin" => if args.is_empty() { t.clone() } else { self.shallow(&args[0]) }
-                "Arc" => con1("Rc", args[0].clone()),
-                "ArcWeak" => con1("Weak", args[0].clone()),
-                _ => t.clone(),
-            },
-            _ => t.clone(),
-        }
+        plainly(self.bare(t))
     }
 
     // `shallow` for a look, without a copy; an Arc is still called that.
     fn bare<'a>(&'a self, t: &'a Ty) -> &'a Ty {
         let t = self.root(t);
         match t {
-            Ty::Con(n, args) => match n.as_str() {
-                "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => self.bare(&args[0]),
-                "Pin" => if args.is_empty() { t } else { self.bare(&args[0]) }
-                _ => t,
+            Ty::Con(_, args) if args.is_empty() => t,
+            Ty::Con(n, args) => match mark_of(n, args) {
+                Mark::None | Mark::Shared => t,
+                _ => self.bare(&args[0]),
             },
             _ => t,
         }
@@ -1829,7 +1839,7 @@ impl Cx {
     pub fn own(&self, t: &Ty) -> Ty {
         let t = self.root(t);
         match t {
-            Ty::Con(n, args) if ["dynfn", "fnptr", "fnitem", "closure", "once", "given", "also"].contains(&n.as_str()) || n == "Pin" && !args.is_empty() => self.own(&args[0]),
+            Ty::Con(n, args) if matches!(mark_of(n, args), Mark::Code | Mark::Quiet) => self.own(&args[0]),
             _ => t.clone(),
         }
     }
@@ -1896,12 +1906,10 @@ impl Cx {
         // peel(&self.exact(t)), in one go: this is asked for more often than anything else.
         let t = self.root(t);
         match t {
-            Ty::Con(n, args) => match n.as_str() {
-                "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => self.full(&args[0]),
-                "Pin" => if args.is_empty() { self.exact(t) } else { self.full(&args[0]) }
-                "Arc" => con1("Rc", self.exact(&args[0])),
-                "ArcWeak" => con1("Weak", self.exact(&args[0])),
-                _ => self.exact(t),
+            Ty::Con(n, args) => match mark_of(n, args) {
+                Mark::None => self.exact(t),
+                Mark::Shared => con1(unshared(n), self.exact(&args[0])),
+                _ => self.full(&args[0]),
             },
             Ty::Ref(x) => ref_to(self.full(x)),
             Ty::RefMut(x) => mut_to(self.full(x)),

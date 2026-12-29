@@ -32,7 +32,8 @@ end
 
 QUICK = { "CARGO_PROFILE_DEV_OPT_LEVEL" => "1", "CARGO_PROFILE_DEV_DEBUG" => "0" }
 unless File.exist?("#{OLD}/verneuil")
-  must("sh", "-c", "git archive #{COMMIT} src runtime Cargo.toml Cargo.lock | tar -x -C #{OLD}")
+  # (-m: cargo goes by the dates of files, and those of a commit may be older than the last build.)
+  must("sh", "-c", "git archive #{COMMIT} src runtime Cargo.toml Cargo.lock | tar -xm -C #{OLD}")
   must("cargo", "build", "--manifest-path", "#{OLD}/Cargo.toml", "--target-dir", "#{SAME}/build", env: QUICK)
   FileUtils.cp("#{SAME}/build/debug/verneuil", "#{OLD}/verneuil")
 end
@@ -51,27 +52,30 @@ ensure
   FileUtils.rm_f(files) unless keep
 end
 
-# Plans for the programs with crates: bin/verneuil-cargo makes them, once.
+# Plans for the programs with crates and for the macros they use. bin/verneuil-cargo makes them, once: it does not matter with
+# which compiler. The macros themselves are Ruby programs in the cache, which forgets them after a while.
 def plans
-  list = File.join(OLD, "plans")
-  unless File.exist?(list)
-    env = { "VERNEUIL" => BEFORE, "VERNEUIL_HOME" => File.join(MAIN, "target/programs/cache"), "CARGO_BUILD_JOBS" => "2" }
-    Dir["dev/programs/*/Cargo.toml"].map { |toml| File.dirname(toml) }.map do |dir|
-      Thread.new do
-        work = File.join(OLD, "programs", File.basename(dir))
-        FileUtils.mkdir_p(File.dirname(work))
-        FileUtils.cp_r(dir, work) unless File.exist?(work)
-        bins = Dir["#{dir}/src/bin/*.rs"].map { |f| ["--bin", File.basename(f, ".rs")] }
-        (bins.empty? ? [[]] : bins).each do |bin|
-          Slots.hold { Limit.both("ruby", "bin/verneuil-cargo", "build", "--build-code", "--offline", *bin, "-o", File::NULL, work, env:, seconds: 600) }
-        end
+  list = File.join(SAME, "plans")
+  packages = Dir["dev/programs/*/Cargo.toml"].map { |toml| File.dirname(toml) }.sort
+  known, *found = File.readlines(list, chomp: true) if File.exist?(list)
+  macros = ->(plan) { File.read(plan).scan(%r{\S*/macros/\S*\.rb}) }
+  return found if known == packages.join(" ") && found.all? { |f| File.exist?(f) && macros.(f).all? { |m| File.exist?(m) } }
+  env = { "VERNEUIL" => BEFORE, "VERNEUIL_HOME" => File.join(MAIN, "target/programs/cache"), "CARGO_BUILD_JOBS" => "2" }
+  packages.map do |dir|
+    Thread.new do
+      work = File.join(SAME, "programs", File.basename(dir))
+      FileUtils.mkdir_p(File.dirname(work))
+      FileUtils.cp_r(dir, work) unless File.exist?(work)
+      bins = Dir["#{dir}/src/bin/*.rs"].map { |f| ["--bin", File.basename(f, ".rs")] }
+      (bins.empty? ? [[]] : bins).each do |bin|
+        Slots.hold { Limit.both("ruby", "bin/verneuil-cargo", "build", "--build-code", "--offline", *bin, "-o", File::NULL, work, env:, seconds: 600) }
       end
-    end.each(&:join)
-    found = Dir["#{OLD}/programs/*/target/verneuil/**/*.plan"].sort
-    macros = found.flat_map { |f| File.read(f).scan(%r{\S*/macros/\S*\.rb}) }.uniq.map { |f| f.sub(/rb\z/, "plan") }
-    File.write(list, (found + macros.sort).select { |f| File.exist?(f) }.map { |f| "#{f}\n" }.join)
-  end
-  File.readlines(list, chomp: true)
+    end
+  end.each(&:join)
+  found = Dir["#{SAME}/programs/*/target/verneuil/**/*.plan"].sort
+  found += found.flat_map(&macros).uniq.sort.map { |f| f.sub(/rb\z/, "plan") }.select { |f| File.exist?(f) }
+  File.write(list, [packages.join(" "), *found].map { |f| "#{f}\n" }.join)
+  found
 end
 
 jobs = plans.map { |f| ["--plan", f] } + [["#{OLD}/src/main.rs"]]
@@ -100,7 +104,7 @@ end.each(&:join)
 File.write(memory, Array.new(fresh.size) { fresh.pop }.join, mode: "a")
 
 bad = Array.new(different.size) { different.pop }.sort
-puts "#{jobs.size - bad.size} of #{jobs.size} are the same as at #{COMMIT}"
+puts "#{jobs.size - bad.size} of #{jobs.size} are the same as at #{COMMIT}, #{File.readlines(memory).grep(/ -$/).size} of which do not compile"
 bad.first(5).each do |args|
   a, b = %w[before now].map { |x| File.join(SAME, x) }
   made(BEFORE, args, a)

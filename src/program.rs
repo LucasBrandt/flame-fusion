@@ -1868,7 +1868,7 @@ fn unlabelled(t: &Ty, closures: bool) -> Ty {
     match t {
         // But two closures are two types, where they have a size and an address.
         Ty::Con(n, args) if closures && n == "closure" && args.len() == 2 && !is_con(&args[1], "?") => Ty::Con(n.clone(), vec![unlabelled(&args[0], closures), args[1].clone()]),
-        Ty::Con(n, args) if ["closure", "once", "given", "fnptr", "fnitem", "dynfn"].contains(&n.as_str()) => unlabelled(&args[0], closures),
+        Ty::Con(n, args) if mark_of(n, args) == Mark::Code => unlabelled(&args[0], closures),
         Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(|a| unlabelled(a, closures)).collect()),
         Ty::Ref(x) => ref_to(unlabelled(x, closures)),
         Ty::RefMut(x) => mut_to(unlabelled(x, closures)),
