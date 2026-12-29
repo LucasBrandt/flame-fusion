@@ -1791,21 +1791,23 @@ module Rust
       return unless @list
       list, @list = @list, nil
       got = []
+      lo, hi = list.bounds(@range)
+      amid = hi < list.size
       begin
         super
-        @items = Rust.iter(@items)
-        lo, hi = list.bounds(@range)
-        fetch(got, hi < list.size ? hi - lo : nil)
+        fetch(got, hi - lo) if amid
       ensure
         # What had found its place by the time something panicked stays there.
         list.splice_at(@range, got, *@how)
-        Rust.drop(@items)
       end
+      Rust.extend(list, @items, :vec, *@how) unless amid
+    ensure
+      Rust.drop(@items) if list
     end
 
     # First the gap is filled, then as much room made as there are items for certain. Only the rest is collected.
     def fetch(got, gap)
-      return @items.each { |x| got << x } unless gap
+      @items = Rust.iter(@items)
       least = nil
       until got.size == gap && (least || (gap += least = @items.hint[0]) == got.size)
         return if DONE.equal?(x = @items.pull)
@@ -2479,11 +2481,11 @@ module Rust
 
   class Inspect < Adapter
     def in_place? = @it.in_place?
-    def pull = @it.pull.tap { |x| @f.call(x) unless DONE.equal?(x) }
-    def pull_back = @it.pull_back.tap { |x| @f.call(x) unless DONE.equal?(x) }
-    def fold_each = @it.fold_each { |x| @f.call(x); yield x }
-    def try_each = @it.try_each { |x| @f.call(x); yield x }
-    def back_each = @it.back_each { |x| @f.call(x); yield x }
+    def pull = @it.pull.tap { |x| tester.call(x) unless DONE.equal?(x) }
+    def pull_back = @it.pull_back.tap { |x| tester.call(x) unless DONE.equal?(x) }
+    def fold_each = (f = tester; @it.fold_each { |x| f.call(x); yield x })
+    def try_each = (f = tester; @it.try_each { |x| f.call(x); yield x })
+    def back_each = (f = tester; @it.back_each { |x| f.call(x); yield x })
   end
 
   class Filter < Adapter
@@ -2651,7 +2653,7 @@ module Rust
       return DONE if @indexed == true && @b.left == 0
       x = @a.pull
       return x if DONE.equal?(x)
-      y = @b.pull
+      y = Rust.or_toss(@a, x) { @b.pull }
       return Tuple[x, y] unless DONE.equal?(y)
       @a.toss(x)
       y
@@ -2674,7 +2676,7 @@ module Rust
     # Where std trusts the lengths it counts first, so the longer one is not asked for an item too many.
     def fold_each(&f)
       return each(&f) unless (@indexed || trusted?) && (n = hint[1])
-      n.times { yield Tuple[@a.pull, @b.pull] }
+      n.times { yield Tuple[x = @a.pull, Rust.or_toss(@a, x) { @b.pull }] }
     end
   end
 
@@ -5191,7 +5193,7 @@ module Rust
       c, @c = @c, nil
       return unless c
       c.leave { c.open = false }
-      Rust.drop(c.rest)
+      c.rest.each { |x| Rust.drop(x) } # those after one that panics are forgotten, in std too
     end
   end
 

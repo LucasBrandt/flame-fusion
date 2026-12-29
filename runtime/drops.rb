@@ -332,6 +332,21 @@ module Rust
     end
 
     def rfold(acc, &f) = TidyIter.new(@x.rev, @parts).fold(acc, &f)
+
+    def try_fold(good, acc)
+      @x.try_each do |x|
+        held, acc = acc, nil
+        r = yield(held, x)
+        return r unless r.is_a?(good)
+        acc = r.unwrap
+      end
+      good[acc]
+    rescue StandardError
+      toss(acc) unless @x.forgets?
+      raise
+    end
+
+    def try_rfold(good, acc, &f) = TidyIter.new(@x.rev, @parts).try_fold(good, acc, &f)
   end
 
   class TidyOption < Tidy

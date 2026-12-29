@@ -1655,11 +1655,27 @@ impl Gen {
         let args = payload(t);
         let class = self.class_ref(t);
         if let Some(s) = self.cx.structs.get(&name).cloned() {
-            let mut parts = Vec::new();
+            let mut made = Vec::new();
             for f in &s.fields {
                 let ft = self.cx.field_ty(&s.generics, &args, &f.ty);
                 let ft = self.cx.full(&ft);
-                let d = self.default_of(&ft);
+                made.push((self.default_of(&ft), ft));
+            }
+            // A default of the program's own (whose name is not settled yet) that panics takes along those before it.
+            let last = made.iter().rposition(|(d, _)| d.contains('\u{1}')).filter(|_| self.destructors && self.risky.contains("default"));
+            let mut held = Vec::new();
+            let mut parts = Vec::new();
+            for (i, ((d, ft), f)) in made.into_iter().zip(&s.fields).enumerate() {
+                let mut d = d;
+                if last.is_some_and(|n| i < n) && self.needs_drop(&ft) {
+                    let tmp = self.temp();
+                    self.on_exit(&tmp, &ft);
+                    self.operands.insert(tmp.clone());
+                    d = format!("({} = {})", tmp, d);
+                    held.push(tmp);
+                } else if last == Some(i) && !held.is_empty() {
+                    d = format!("Rust.moved({}, {} = nil)", d, held.join(" = "));
+                }
                 parts.push(if s.shape == Shape::Named { format!("{}: {}", ident(&f.name), d) } else { d });
             }
             return format!("{}[{}]", class, parts.join(", "));
@@ -8525,7 +8541,7 @@ impl Gen {
             "Entry" => ["or_insert", "or_insert_with", "or_insert_with_key", "or_default", "insert_entry"].contains(&name),
             "OccupiedEntry" => name == "remove",
             "ControlFlow" => ["break_value", "continue_value"].contains(&name),
-            "Iter" => self.destructors && ["fold", "rfold"].contains(&name),
+            "Iter" => self.destructors && ["fold", "rfold", "try_fold", "try_rfold"].contains(&name),
             "Option" => given || ["filter", "insert", "get_or_insert"].contains(&name),
             "Result" => given || ["ok", "err", "is_ok_and", "is_err_and", "unwrap_or_default", "into_iter"].contains(&name),
             _ => false,
