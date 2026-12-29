@@ -5094,7 +5094,7 @@ module Rust
     # What a main that returns a Result comes to.
     def finish(result)
       return unless result.is_a?(Err)
-      warn "Error: #{debug(result.unwrap_err)}"
+      $stderr.print "Error: #{debug(result.unwrap_err)}\n"
       exit(1)
     end
 
