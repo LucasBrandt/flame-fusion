@@ -2101,8 +2101,10 @@ impl Cx {
                 }
                 if self.known(from) && self.known(to) {
                     let whole = self.resolved(to);
-                    if self.is_user(&con_name(&whole)) && has_var(&whole) && !is_borrow(&whole) {
-                        // `0u32.into()` as a `Node<_>`: what there is a `From` for says which.
+                    let from = &self.resolved(from);
+                    if self.is_user(&con_name(&whole)) && (has_var(&whole) || matches!(from, Ty::Var(_))) && !is_borrow(&whole) {
+                        // `0u32.into()` as a `Node<_>`, or a `0` that is any kind of number: what there is
+                        // a `From` for says which.
                         if self.settled_by(from, &con1("Into", whole)) {
                             return;
                         }
