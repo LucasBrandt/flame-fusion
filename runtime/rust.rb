@@ -5234,7 +5234,7 @@ module Rust
     def deaf?(io)
       return true if io.fcntl(3) & 3 == 0 # F_GETFL: it is only for reading, and Rust does not mind
       return false unless OS == "macos" && (made = io.stat).pipe? && io.wait(IO::READABLE, 0)
-      require "fiddle"
+      load_fiddle
       about, size, int, at = "\0" * 648, [648].pack("Q"), Fiddle::TYPE_INT, Fiddle::TYPE_VOIDP
       sysctl = Fiddle::Function.new(Fiddle.dlopen(nil)["sysctl"], [at, int, at, at, at, Fiddle::TYPE_LONG], int)
       sysctl.call([1, 14, 1, $$].pack("i4"), 4, about, size, nil, 0) # KERN_PROC_PID; a kinfo_proc starts with when

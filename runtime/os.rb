@@ -644,7 +644,7 @@ module Rust
     def link(from, to)
       try do
         next File.link(from.s, to.s) && nil unless OS == "macos" && File.symlink?(from.s)
-        require "fiddle"
+        Rust.load_fiddle
         here, int, text = -2, Fiddle::TYPE_INT, Fiddle::TYPE_VOIDP
         linkat = Fiddle::Function.new(Fiddle.dlopen(nil)["linkat"], [int, text, int, text, int], int)
         raise SystemCallError.new(nil, Fiddle.last_error) unless linkat.call(here, from.s, here, to.s, 0) == 0
