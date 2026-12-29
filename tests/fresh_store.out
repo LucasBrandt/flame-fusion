@@ -1,0 +1,26 @@
+Some([1, 2]) Some(Ok("two")) None stale 1
+Ok(42)
+reading b <- number: invalid digit found in string
+no key "q"
+[("b", 3), ("n", 4)] Some(("a", 2))
+corrupt at 34: key too long
+27 "\\x01\\x02\\x00\\x00\\x00a\\x01\\x02\\x01\\x03\\x00\\x00\\x00btwo\\x01\\x04\\x00\\x00\\x00n 42 "
+(2, 2)
+key <- io: failed to fill whole buffer
+header at 27 <- io: failed to fill whole buffer
+key at 5 <- text: invalid utf-8 sequence of 1 bytes from index 0
+header at 8 <- io: failed to fill whole buffer
+c1 <- corrupt at 0: nothing
+  compute a
+  compute b
+  compute c
+Some(22.0) Some(22.0) None
+  compute a
+  compute b
+  compute c
+Some(33.0)
+[3, 1] -> [1, 2, 3]
+5 -> 6
+0ms 999ms 1m1s 1d1h1m1s5ms 
+{("x", 1), ("z", 3)} ["4: y: invalid digit found in string", "5: bad?"] true
+[('a', [0, 3])]

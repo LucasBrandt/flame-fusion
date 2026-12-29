@@ -132,6 +132,16 @@ impl Cx {
             let name = &tag[at + 2..];
             for b in self.promises(&tag[..at]) {
                 if let Ty::Con(tr, args) = &b {
+                    // `type Items: Iterator<Item: Show>`
+                    if tr == "about" {
+                        let path = con_name(&args[0]);
+                        if path == name {
+                            out.push(args[1].clone());
+                        } else if let Some(rest) = path.strip_prefix(name).and_then(|p| p.strip_prefix("::")) {
+                            out.push(Ty::Con("about".to_string(), vec![con(rest), args[1].clone()]));
+                        }
+                        continue;
+                    }
                     // `I: Iterator<Item = S>`: what is known about S.
                     if name == "Item" && args.len() == 1 && std_assoc(tr, name) {
                         if let Some(t) = self.tag_of(&args[0]) {

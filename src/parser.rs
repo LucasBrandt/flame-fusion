@@ -43,6 +43,7 @@ pub struct Parser {
     saw_unsized: bool,
     self_sized: bool, // `where Self: Sized` came by
     saw_fn: String, // the last of Fn, FnMut and FnOnce among some bounds
+    about: Vec<(Ty, Ty)>, // what `Tr<Item: Show>` says besides, about `?it`, which is whatever has the bound
     pub looks_low: bool,
     impl_args: Option<Vec<Generic>>, // `impl Trait` arguments met while reading a signature
     impl_rets: Option<Vec<Generic>>, // and those in what it returns, if the trait is the program's
@@ -551,6 +552,7 @@ impl Parser {
             saw_unsized: false,
             self_sized: false,
             saw_fn: String::new(),
+        about: Vec::new(),
             looks_low: false,
             impl_args: None,
             impl_rets: None,
@@ -1272,7 +1274,7 @@ impl Parser {
                     self.params.push(name.clone());
                     self.saw_unsized = false;
                     self.saw_fn.clear();
-                    let bounds = if self.eat(":") { self.bounds() } else { Vec::new() };
+                    let bounds = if self.eat(":") { self.bounds_of(&con(&name)) } else { Vec::new() };
                     let maybe_unsized = self.saw_unsized;
                     let default = if self.eat("=") { Some(self.ty()) } else { None };
                     out.push(Generic { name, bounds, const_ty: None, default, maybe_unsized, called: self.saw_fn.clone() });
@@ -1301,7 +1303,9 @@ impl Parser {
             self.expect(":");
             self.saw_unsized = false;
             self.saw_fn.clear();
+            let before = std::mem::take(&mut self.about);
             let bounds = self.bounds();
+            let more = std::mem::replace(&mut self.about, before);
             self.self_sized = self.self_sized || t == con("Self") && bounds.contains(&con("Sized"));
             // `T::Item: Into<i64>` is filed under T, as the made-up bound `where<T::Item, Into<i64>>`;
             // one about no parameter at all, `Standard: Distribution<T>`, under the last of them.
@@ -1326,6 +1330,7 @@ impl Parser {
                 } else {
                     g.bounds.extend(bounds.iter().map(|b| Ty::Con("where".to_string(), vec![t.clone(), b.clone()])));
                 }
+                g.bounds.extend(more.into_iter().map(|(of, b)| Ty::Con("where".to_string(), vec![about(&of, &t), b])));
             }
             self.eat(",");
         }
@@ -1357,6 +1362,15 @@ impl Parser {
                 break;
             }
         }
+        out
+    }
+
+    // The bounds of the parameter `t`, with those on its associated types as if they stood in a `where`.
+    fn bounds_of(&mut self, t: &Ty) -> Vec<Ty> {
+        let before = std::mem::take(&mut self.about);
+        let mut out = self.bounds();
+        let more = std::mem::replace(&mut self.about, before);
+        out.extend(more.into_iter().map(|(of, b)| Ty::Con("where".to_string(), vec![about(&of, t), b])));
         out
     }
 
@@ -1621,7 +1635,12 @@ impl Parser {
             if self.eat("type") {
                 let name = self.ident();
                 let own = self.generics();
-                let bounds = if self.eat(":") { self.bounds() } else { Vec::new() };
+                let before = std::mem::take(&mut self.about);
+                let mut bounds = if self.eat(":") { self.bounds() } else { Vec::new() };
+                // `type Items: Iterator<Item: Show>`: `Cx::promises` finds it as `about<Item, Show>`.
+                for (of, b) in std::mem::replace(&mut self.about, before) {
+                    bounds.push(Ty::Con("about".to_string(), vec![con(&path_about(&of)), b]));
+                }
                 self.where_clause(&mut Vec::new());
                 let default = if self.eat("=") { Some(self.ty()) } else { None };
                 let places: HashMap<String, Ty> = own.iter().enumerate().map(|(i, g)| (g.name.clone(), con(&format!("gat#{}", i)))).collect();
@@ -1715,8 +1734,16 @@ impl Parser {
                 let t = self.ty();
                 out.push(con1(&format!("={}", name), t));
             } else if self.is_at(1, ":") {
-                self.pos += 2;
-                self.bounds();
+                // `Tr<Item: Show>` says something about `T::Item`, whatever the T in front of it is.
+                let of = Ty::Proj(Box::new(con("?it")), self.ident(), None);
+                self.pos += 1;
+                let before = std::mem::take(&mut self.about);
+                let bounds = self.bounds();
+                let deeper = std::mem::replace(&mut self.about, before);
+                self.about.extend(bounds.into_iter().map(|b| (of.clone(), b)));
+                for (t, b) in deeper {
+                    self.about.push((about(&t, &of), b));
+                }
             } else {
                 out.push(self.ty());
             }
@@ -1855,11 +1882,14 @@ impl Parser {
             let is_dyn = self.is("dyn");
             self.pos += 1;
             self.saw_fn.clear();
-            let bounds = self.bounds();
+            let before = std::mem::take(&mut self.about);
+            let mut bounds = self.bounds();
+            let more = std::mem::replace(&mut self.about, before);
             let called = self.saw_fn.clone();
             if generic {
                 if let Some(list) = self.impl_args.as_mut() {
                     let name = format!("impl#{}", list.len());
+                    bounds.extend(more.into_iter().map(|(of, b)| Ty::Con("where".to_string(), vec![about(&of, &con(&name)), b])));
                     list.push(Generic { name: name.clone(), bounds, const_ty: None, default: None, maybe_unsized: false, called: called.clone() });
                     return con(&name);
                 }
@@ -3856,5 +3886,24 @@ fn with_args(t: Ty, args: Vec<Ty>) -> Ty {
     match t {
         Ty::Proj(owner, name, of) if !args.is_empty() => Ty::Proj(Box::new(Ty::Con("gat~".to_string(), std::iter::once(*owner).chain(args).collect())), name, of),
         t => t,
+    }
+}
+
+// What was said about `?it`, said about `t`.
+fn about(of: &Ty, t: &Ty) -> Ty {
+    match of {
+        Ty::Proj(x, name, tr) => Ty::Proj(Box::new(about(x, t)), name.clone(), tr.clone()),
+        _ => t.clone(),
+    }
+}
+
+// `<<?it as _>::Items as _>::Item` as `Items::Item`.
+fn path_about(of: &Ty) -> String {
+    match of {
+        Ty::Proj(x, name, _) => match path_about(x) {
+            inner if inner.is_empty() => name.clone(),
+            inner => format!("{}::{}", inner, name),
+        },
+        _ => String::new(),
     }
 }

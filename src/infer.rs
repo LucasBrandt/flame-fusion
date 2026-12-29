@@ -6769,6 +6769,9 @@ impl Cx {
             }
         }
         let t = self.infer(f);
+        if matches!(self.shallow(&t), Ty::Var(_)) {
+            self.solve_pending(); // `digits.map(f)(text)`, where `map` returns an `impl Parser`
+        }
         let mut chain = vec![self.shallow(&t)];
         loop {
             let cur = self.shallow(&chain[chain.len() - 1]);

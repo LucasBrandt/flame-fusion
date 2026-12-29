@@ -1,0 +1,16 @@
+Ok((M({"a": L([N(1), N(2), L([S("x")])]), "b": M({"c": N(7)})}), "!"))
+Err(("[1,", "expected \"{\"")) Err(("99999999999999999999", "expected \"{\""))
+Err(("256", "number too large to fit in target type"))
+Ok(((([10, 0, 0, 1], "/"), 8), " x"))
+Ok((4, "c"))
+#0 A Some(0.0) A
+#1 B Some(1.5) A>B
+#2 C Some(3.5) A>B>C
+#3 D None -
+(3, Some(#0))
+{3, 4} {1, 2} {7} 60
+{62, 63} {0, 1, 2} 40
+Some({1, 2, 5}) None
+Some(21)
+{1, 2, 3, 4, 6, 12}
+6
