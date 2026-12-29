@@ -1,0 +1,6 @@
+[package]
+name = "aho-corasick-programs"
+version = "0.1.0"
+edition = "2021"
+[dependencies]
+aho-corasick = "1.1"

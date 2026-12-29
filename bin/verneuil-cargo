@@ -232,11 +232,17 @@ end
 
 # ---- cfg ----
 
-# What rustc would answer here, short of the vector units, which Ruby cannot reach. The same list
-# as host_cfgs in src/main.rs.
+# What rustc would answer here. The same list as host_cfgs in src/main.rs.
 module Cfg
   OSES = { "darwin" => "macos", "linux" => "linux", "mswin" => "windows", "mingw" => "windows", "freebsd" => "freebsd" }.freeze
   ARCHES = { "arm64" => "aarch64", "aarch64" => "aarch64", "x86_64" => "x86_64", "x64" => "x86_64" }.freeze
+
+  FEATURES = {
+    %w[macos aarch64] => "aes crc dit dotprod dpb dpb2 fcma fhm flagm fp16 frintts jsconv lor lse neon paca pacg pan pmuv3 ras rcpc rcpc2 rdm sb sha2 sha3 ssbs vh",
+    "aarch64" => "neon",
+    %w[macos x86_64] => "cmpxchg16b fxsr sse sse2 sse3 sse4.1 ssse3 x87",
+    "x86_64" => "fxsr sse sse2 x87",
+  }.freeze
 
   def self.host
     @host ||= begin
@@ -247,7 +253,7 @@ module Cfg
       vendor = { "macos" => "apple", "windows" => "pc" }[os] || "unknown"
       facts = { "os" => os, "arch" => arch, "family" => family, "env" => env, "abi" => "", "vendor" => vendor, "pointer_width" => "64", "endian" => "little" }
       atomics = ["8", "16", "32", "64", *("128" if arch == "aarch64"), "ptr"]
-      [family, "panic=\"unwind\"", *facts.map { |k, v| "target_#{k}=\"#{v}\"" }, *atomics.map { |n| "target_has_atomic=\"#{n}\"" }]
+      [family, "panic=\"unwind\"", *facts.map { |k, v| "target_#{k}=\"#{v}\"" }, *atomics.map { |n| "target_has_atomic=\"#{n}\"" }, *(FEATURES[[os, arch]] || FEATURES[arch]).split.map { |n| "target_feature=\"#{n}\"" }]
     end
   end
 

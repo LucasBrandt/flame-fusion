@@ -1,0 +1,10 @@
+exit 0
+--- stdout
+true
+Some(Match { pattern: PatternID(0), span: 3..9 }) 18
+[(PatternID(0), 3), (PatternID(1), 14), (PatternID(2), 46), (PatternID(0), 62)]
+Some(Some(6))
+true
+false
+DFA Some(true) true
+--- stderr
