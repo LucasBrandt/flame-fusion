@@ -3586,17 +3586,23 @@ impl Gen {
         self.mark_written(target);
         let t = self.own_ty(target);
         let drops = self.needs_drop(&t);
-        // Assigning over a value drops the old one, after the new one has been computed.
-        let over = |old: &str| if drops { format!("Rust.swap_in({}, {})", v, old) } else { v.to_string() };
+        // Assigning over a value drops the old one, after the new one has been computed. If that panics, the new
+        // one is in place all the same.
+        let over = |old: &str, place: &str| if drops {
+            let new = free_name("new", place);
+            format!("Rust.swap_in({}, {}) {{ |{}| {} = {} }}", v, old, new, place, new)
+        } else {
+            v.to_string()
+        };
         match &target.kind {
             ExprKind::Path(p) if p.segs[0] == "_" => if drops { self.drop_value(v, &t) } else { v.to_string() },
             ExprKind::Path(_) => {
                 let s = self.expr(target);
                 self.iters.remove(&s);
                 if s == "me" {
-                    return format!("me.v = {}", over("me.v"));
+                    return format!("me.v = {}", over("me.v", "me.v"));
                 }
-                format!("{} = {}", s, over(&s))
+                format!("{} = {}", s, over(&s, &s))
             }
             ExprKind::Unary(op, inner) if op == "*" && self.is_boxed(inner) => self.assign(inner, v),
             ExprKind::Unary(op, inner) if op == "*" => {
@@ -3610,8 +3616,8 @@ impl Gen {
                         }
                         let s = self.hold(inner);
                         match self.kind(t) {
-                            Kind::Value if drops && !self.is_steady(&s) => format!("{}.update {{ |cur| Rust.swap_in({}, cur) }}", atom(&s), v),
-                            Kind::Value => format!("{}.v = {}", atom(&s), over(&format!("{}.v", atom(&s)))),
+                            Kind::Value if drops => format!("Rust.reset({}, {})", s, v),
+                            Kind::Value => format!("{}.v = {}", atom(&s), v),
                             Kind::InPlace => if drops { format!("Rust.overwrite({}, {})", s, v) } else { format!("{}.replace({})", atom(&s), v) },
                         }
                     }
@@ -3619,23 +3625,27 @@ impl Gen {
                         let s = self.hold(inner);
                         if drops && !self.repeatable(inner) {
                             let tmp = self.temp();
-                            return format!("({} = {}).v = {}", tmp, s, over(&format!("{}.v", tmp)));
+                            return format!("({} = {}).v = {}", tmp, s, over(&format!("{}.v", tmp), &format!("{}.v", tmp)));
                         }
-                        format!("{}.v = {}", atom(&s), over(&format!("{}.v", atom(&s))))
+                        format!("{}.v = {}", atom(&s), over(&format!("{}.v", atom(&s)), &format!("{}.v", atom(&s))))
                     }
                     Ty::Con(n, _) if n == "Guard" || n == "Lazy" || n == "ManuallyDrop" => {
                         let s = self.hold(inner);
                         if drops && !is_word(&s) {
-                            let cur = free_name("cur", &v);
-                            return format!("{}.update {{ |{}| Rust.swap_in({}, {}) }}", atom(&s), cur, v, cur);
+                            return format!("Rust.reset({}, {})", s, v);
                         }
-                        format!("{}.v = {}", atom(&s), over(&format!("{}.v", atom(&s))))
+                        format!("{}.v = {}", atom(&s), over(&format!("{}.v", atom(&s)), &format!("{}.v", atom(&s))))
                     }
                     other => {
                         if let Some(c) = self.cx.deref_callee(other, "deref_mut") {
                             let s = self.hold(inner);
                             let place = format!("{}.{}", atom(&s), self.name_ref(&c));
-                            return if self.kind(&t) == Kind::InPlace { format!("{}.replace({})", place, v) } else { format!("{}.v = {}", place, v) };
+                            return match self.kind(&t) {
+                                Kind::InPlace if drops => format!("Rust.overwrite({}, {})", place, v),
+                                Kind::InPlace => format!("{}.replace({})", place, v),
+                                Kind::Value if drops => format!("Rust.reset({}, {})", place, v),
+                                Kind::Value => format!("{}.v = {}", place, v),
+                            };
                         }
                         self.assign(inner, v)
                     }
@@ -3651,7 +3661,7 @@ impl Gen {
                     s = format!("({} = {})", again, s);
                 }
                 if con_name(&self.chain_end(target.id)) == "tuple" {
-                    return format!("{}[{}] = {}", atom(&s), &name[1..], over(&format!("{}[{}]", atom(&again), &name[1..])));
+                    return format!("{}[{}] = {}", atom(&s), &name[1..], over(&format!("{}[{}]", atom(&again), &name[1..]), &format!("{}[{}]", atom(&again), &name[1..])));
                 }
                 if self.is_union(&self.chain_end(target.id)) {
                     let t = self.exact_ty(target);
@@ -3659,16 +3669,17 @@ impl Gen {
                 }
                 let f = ident(name);
                 if s == "self" {
-                    return format!("@{} = {}", f, over(&format!("@{}", f)));
+                    return format!("@{} = {}", f, over(&format!("@{}", f), &format!("@{}", f)));
                 }
                 let old = self.read_field(&again, name, &self.chain_end(target.id));
-                format!("{}.{} = {}", atom(&s), f, over(&old))
+                format!("{}.{} = {}", atom(&s), f, over(&old, &format!("{}.{}", atom(&again), f)))
             }
             ExprKind::Index(base, i) => {
                 if self.cx.calls.get(&target.id).is_some() {
                     let r = self.index_mut(target, base, i);
                     return match self.kind(&t) {
                         Kind::InPlace => if drops { format!("Rust.overwrite({}, {})", r, v) } else { format!("{}.replace({})", r, v) },
+                        Kind::Value if drops => format!("Rust.reset({}, {})", r, v),
                         Kind::Value => format!("{}.v = {}", r, v),
                     };
                 }
@@ -3687,17 +3698,25 @@ impl Gen {
                 let tmp = self.temp();
                 let mut parts = vec![format!("{} = {}", tmp, v)];
                 let mut rest = Vec::new();
+                let t = Ty::Con("tuple".to_string(), items.iter().map(|x| self.own_ty(x)).collect());
+                if self.needs_drop(&t) {
+                    // Should dropping an old value panic, those that have not been assigned yet are dropped, too.
+                    self.temps.push(tmp.clone());
+                    self.on_exit(&tmp, &t);
+                }
+                let take = |i: usize, moves: bool| if moves { format!("{}.move_out({})", tmp, i) } else { format!("{}[{}]", tmp, i) };
                 for (i, x) in items.iter().enumerate() {
                     let blank = match &x.kind {
                         ExprKind::Path(p) => p.segs[0] == "_",
                         _ => false,
                     };
                     if !blank {
-                        parts.push(self.assign(x, &format!("{}[{}]", tmp, i)));
+                        let moves = self.needs_drop(&self.own_ty(x));
+                        parts.push(self.assign(x, &take(i, moves)));
                     } else {
                         let t = self.own_ty(x);
                         if self.needs_drop(&t) {
-                            rest.push(self.drop_value(&format!("{}[{}]", tmp, i), &t));
+                            rest.push(self.drop_value(&take(i, true), &t));
                         }
                     }
                 }

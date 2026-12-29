@@ -1,0 +1,132 @@
+-- deref
+drop a
+ok b
+drop b
+false
+-- deref opt
+drop a
+ok
+drop b
+none
+false
+-- index
+drop a
+ok b
+drop b
+drop z
+false
+-- index opt
+drop a
+ok
+some
+drop c
+false
+-- self
+drop a
+drop o
+drop v
+drop bx
+drop nv
+set
+drop n
+drop nv0
+drop nb
+false
+-- refcell
+drop a
+ok b
+drop a
+ok
+drop b
+false
+-- get_mut
+drop a
+ok
+drop b
+ok
+drop c
+false
+-- nested
+drop a
+ok
+drop b
+ok
+drop n
+drop n2
+false
+-- self ref
+a tmp
+drop tmp
+drop a
+ok n
+drop n
+false
+-- taken
+f a
+drop a
+ok r
+map x
+drop x
+ok true
+drop y
+drop r
+false
+-- ptr
+drop a
+ok b
+drop b
+false
+-- deref
+drop a
+drop b
+true
+-- deref opt
+drop a
+drop b
+true
+-- index
+drop a
+drop b
+drop z
+true
+-- index opt
+drop a
+true
+-- self
+drop a
+drop n
+drop o
+drop v
+drop bx
+true
+-- refcell
+drop a
+drop b
+true
+-- get_mut
+drop a
+drop b
+true
+-- nested
+drop a
+drop n
+drop b
+true
+-- self ref
+a tmp
+drop tmp
+drop a
+drop n
+true
+-- taken
+f a
+drop a
+ok r
+map x
+drop x
+drop r
+true
+-- ptr
+drop a
+drop b
+true

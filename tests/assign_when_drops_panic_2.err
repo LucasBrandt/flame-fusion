@@ -1,0 +1,34 @@
+
+thread 'main' panicked at tests/assign_when_drops_panic_2.rs:1:206:
+in drop
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/assign_when_drops_panic_2.rs:1:206:
+in drop
+
+thread 'main' panicked at tests/assign_when_drops_panic_2.rs:1:206:
+in drop
+
+thread 'main' panicked at tests/assign_when_drops_panic_2.rs:1:206:
+in drop
+
+thread 'main' panicked at tests/assign_when_drops_panic_2.rs:1:206:
+in drop
+
+thread 'main' panicked at tests/assign_when_drops_panic_2.rs:1:206:
+in drop
+
+thread 'main' panicked at tests/assign_when_drops_panic_2.rs:1:206:
+in drop
+
+thread 'main' panicked at tests/assign_when_drops_panic_2.rs:1:206:
+in drop
+
+thread 'main' panicked at tests/assign_when_drops_panic_2.rs:1:206:
+in drop
+
+thread 'main' panicked at tests/assign_when_drops_panic_2.rs:1:206:
+in drop
+
+thread 'main' panicked at tests/assign_when_drops_panic_2.rs:1:206:
+in drop

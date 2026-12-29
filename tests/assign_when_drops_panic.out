@@ -1,0 +1,62 @@
+-- var
+drop v
+drop w
+true
+-- call
+drop v
+drop n
+true
+-- field
+drop a
+drop n
+drop b
+true
+-- field2
+drop a
+drop w
+drop b
+true
+-- tuple
+drop a
+drop n
+drop b
+true
+-- index
+drop a
+drop n
+drop b
+true
+-- deref
+drop a
+drop n
+true
+-- box
+drop a
+drop n
+true
+-- opt
+drop a
+true
+-- arr
+drop a
+drop b
+drop c
+drop d
+true
+-- moved
+drop a
+drop b
+drop w
+true
+-- destr
+drop a
+drop d
+drop b
+drop c
+true
+-- loop
+drop v0
+drop vi
+drop v2
+drop vi
+true

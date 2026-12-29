@@ -1,0 +1,47 @@
+-- kill
+false
+drop m
+drop l
+drop x
+true
+-- scope
+false
+drop m
+drop l
+drop x
+true
+-- ready
+false
+drop m
+drop l
+drop x
+true
+-- arg
+false
+drop l
+drop x
+true
+-- unpolled
+drop x
+true
+-- two
+false
+false
+drop m
+drop l
+drop x
+drop l
+drop y
+true
+-- nested
+false
+drop m
+drop l
+drop x
+drop k
+true
+-- fn
+false
+drop y
+drop x
+true

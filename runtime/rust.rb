@@ -5136,9 +5136,15 @@ module Rust
       Poll::Ready[r[0]]
     end
 
-    # Dropping a half-finished future unwinds it, running its drops.
+    # Dropping a half-finished future unwinds it, running its drops. (Not with Fiber#kill, which forgets
+    # about a panic in one of them as soon as another fiber has run meanwhile.)
+    class Dropped < ::Exception; end
     def release
-      @fiber.kill if @fiber&.alive? && !@done
+      begin
+        @fiber.raise(Dropped.new) if @fiber&.alive? && !@done
+      rescue Dropped
+        nil
+      end
       unused, @unused = @unused, nil
       unused.call if unused && !@fiber
       finish
@@ -5614,12 +5620,15 @@ module Rust
     def forget(x) = (x.abandon if x.respond_to?(:abandon); nil)
     def leak(x) = (forget(x); x)
     def map_pin(x) = yield(x)
-    def set_pinned(place, x) = (drop(deref(place)); assign(place, x); nil)
+    def set_pinned(place, x) = (begin; drop(deref(place)); ensure; assign(place, x); end; nil)
 
-    # The new value for a place, after dropping the one it had.
+    # The new value for a place, after dropping the one it had. The block is for when that panics.
     def swap_in(new, old)
       drop(old)
       new
+    rescue *PANICS
+      yield(new)
+      raise
     end
 
     # `list[i] = x`, for an x that is dropped if there is no such place.
@@ -5630,7 +5639,9 @@ module Rust
         drop(x)
         raise
       end
-      list.public_send(set, i, swap_in(x, old))
+      list.public_send(set, i, x)
+      drop(old)
+      nil
     end
 
     def reset(cell, x, parts = true)
