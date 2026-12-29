@@ -529,12 +529,16 @@ end
 class Array
   # A clone that panics takes those made before it along.
   def deep_dup
-    return self[0, size] if plain?
-    made = []
-    each { |x| made << x.deep_dup }
-    made[0, made.size] # with room for just these
+    made = self[0, size] # with room for just these
+    return made if plain?
+    i = 0
+    while i < size
+      made[i] = made[i].deep_dup
+      i += 1
+    end
+    made
   rescue StandardError
-    Rust.drop_each(made)
+    Rust.drop_each(made[0, i])
     raise
   end
 end
