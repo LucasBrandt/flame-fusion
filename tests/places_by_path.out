@@ -1,0 +1,30 @@
+Some(6)
+Some(7)
+Some(14)
+Some(8)
+[2, 20, 4]
+[1, 19, 3]
+[20, 2, 4]
+[4, 7, 7]
+[0, 1, 7]
+[-1, 1, -1]
+[("a", 4), ("b", 12)]
+4
+2
+{1: 'Z', 2: '!'}
+{1: 'Z', 2: '?'}
+[14, 16]
+[4]
+[1, 0]
+Cell { value: 2 }
+RefCell { value: 3 }
+Mutex { data: 3, poisoned: false, .. }
+3
+[1, 2]
+RwLock { data: 4, poisoned: false, .. }
+OnceCell(5)
+ABC
+Some(3)
+Ok(3)
+Some(9)
+[4, 6]

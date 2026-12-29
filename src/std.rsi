@@ -317,7 +317,7 @@ impl Float {
     // `Sum::sum` and `Product::product`, called on the type.
     #[rb("$1.sum(:$S)")] fn sum<T>(it: Iter<T>) -> Self;
     #[rb("$1.product(:$S)")] fn product<T>(it: Iter<T>) -> Self;
-    fn sqrt(self) -> Self;
+    #[rb("$0.sqrt")] fn sqrt(self) -> Self;
     fn powi(self, n: i32) -> Self;
     fn powf(self, n: Self) -> Self;
     #[rb("$0.abs")] fn abs(self) -> Self;
@@ -353,10 +353,10 @@ impl Float {
     #[rb("Math.hypot($0, $1)")] fn hypot(self, o: Self) -> Self;
     #[rb("(1.0 / $0)")] fn recip(self) -> Self;
     #[rb("$0.copysign($1)")] fn copysign(self, o: Self) -> Self;
-    fn signum(self) -> Self;
+    #[rb("$0.signum")] fn signum(self) -> Self;
     #[rb("$0.rem_euclid_f($1)")] fn rem_euclid(self, o: Self) -> Self;
     #[rb("$0.div_euclid_f($1)")] fn div_euclid(self, o: Self) -> Self;
-    fn abs_sub(self, o: Self) -> Self;
+    #[rb("$0.abs_sub($1)")] fn abs_sub(self, o: Self) -> Self;
     fn mul_add(self, a: Self, b: Self) -> Self;
     #[rb("$0.max_f($1)")] fn max(self, o: Self) -> Self;
     #[rb("$0.min_f($1)")] fn min(self, o: Self) -> Self;

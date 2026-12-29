@@ -1,0 +1,168 @@
+["ab", "Cd", ""]
+[4, 2, 0]
+[false, false, true]
+[" ab ", "Cd", ""]
+[" AB ", "CD", ""]
+[" ba ", "dC", ""]
+[[32, 97, 98, 32], [67, 100], []]
+[" ab ", "Cd", ""]
+[" ab ", "Cd", ""]
+[" ab ", "Cd", ""]
+[Err(ParseIntError { kind: InvalidDigit }), Err(ParseIntError { kind: InvalidDigit }), Err(ParseIntError { kind: Empty })]
+[" ab ", "Cd", ""]
+[" ab ", "Cd", ""]
+[" ab ", "Cd", ""]
+[" ab ", "Cd", ""]
+[4, 2, 0]
+Some(("a", "b"))
+Some("bc")
+true
+"abab"
+Less
+true
+[4, 2, 0]
+[" ab ", "Cd", ""]
+[[32, 97, 98, 32], [67, 100], []]
+[" ab ", "Cd", ""]
+[false, false, true]
+[" ab ", "Cd", ""]
+[" ab ", "Cd", ""]
+[" ab ", "Cd", ""]
+["ab ", "Cd", ""]
+Some(' ') " ab"
+() ""
+() "Cdx"
+() "qCd"
+'C' "d"
+[Ok("hi"), Err(FromUtf8Error { bytes: [255], error: Utf8Error { valid_up_to: 0, error_len: Some(1) } })]
+["hi"]
+[3, 0]
+[true, false]
+[Some(3), None]
+[1, 0]
+[Ok(3), Err("e")]
+[Some(true), None]
+[Some(1), None]
+[Some("a")]
+[Some(1)]
+[Some(1)]
+Some(2) None
+Some(2) Some(5)
+5 Some(5)
+6 Some(6)
+Some(1)
+Some((1, 'x'))
+1
+None
+[Ok(Some(1)), Err("x"), Ok(None)]
+[Some(1), None]
+[None, Some("e")]
+[true, false]
+[Ok(1), Err("e")]
+[1, 0]
+1
+Ok(4)
+Ok('c')
+[Some(Ok(1)), None]
+[Some(1), Some(2)]
+[Ok(1), Ok(2)]
+[1, 2]
+[1, 2]
+[Reverse(1), Reverse(2)]
+[Cell { value: 1 }, Cell { value: 2 }]
+[RefCell { value: 1 }, RefCell { value: 2 }]
+[Mutex { data: 1, poisoned: false, .. }, Mutex { data: 2, poisoned: false, .. }]
+[2, 0]
+[false, true]
+[[2, 1], []]
+[Some(2), None]
+[2, 0]
+[[2, 1], []]
+[Some((2, [1])), None]
+[2, 0]
+[[2, 1], []]
+[[2, 1], []]
+[{1, 2}, {}]
+[2, 0]
+[3, 0]
+[Some(2), None]
+Some(1) [2]
+() []
+() [2, 1, 9]
+() [1, 2]
+() [1, 2]
+() [2, 1, 7, 8]
+() [2, 5, 1]
+2 [1]
+() [2]
+() [2]
+() [1, 2]
+() [2, 1]
+() [1, 2]
+[2, 1] []
+() [0.5, 1.5]
+() [1, 2]
+[1, 2]
+true
+([1], [2])
+[[1, 2], [3]]
+Ok(1)
+1
+false
+[1]
+[1]
+Some('a')
+false
+Some('a') {1: 'z'}
+Some('a') {}
+2
+Some((1, 'a'))
+[2]
+Some((1, 'a')) {2: 'b'}
+{2: 'b'} {1: 'a'}
+Some(1) Some(1)
+Some(3) {1}
+false {1, 3}
+true
+Some(1) [2]
+Some(2) [1]
+Some(2) [1]
+Some(2)
+1
+[P { a: 1, s: "x" }, P { a: 1, s: "x" }]
+1
+[Some(P { a: 1, s: "x" })]
+Some(P { a: 1, s: "x" })
+true
+Ok(P { a: 1, s: "x" })
+[Some(5)]
+() 6
+4
+4
+[3]
+3
+[P { a: 0, s: "" }]
+Less
+Less
+Some(Less)
+true
+2
+1
+3
+2
+true
+[-1, -2]
+[false]
+[Greater]
+Less
+[true]
+['\u{1}', '\u{2}']
+[97]
+[1]
+[Err(TryFromIntError(PosOverflow)), Ok(3)]
+[Some(7), None]
+Some('7')
+Ok(255)
+[Ok(1.5), Err(ParseFloatError { kind: Invalid })]
+[1, 8]
+[1, 2]

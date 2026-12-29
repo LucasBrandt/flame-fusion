@@ -6102,7 +6102,7 @@ impl Cx {
         };
         let i = self.resolve_fn(p, e.line, &first);
         self.calls.insert(e.id, i.callee.clone());
-        let as_call = !self.sigs[i.callee.sig].user && (AS_METHODS.contains(&last.as_str()) || last == "try_from");
+        let as_call = !self.sigs[i.callee.sig].user && (AS_METHODS.contains(&last.as_str()) || last == "try_from" || self.lends_places(i.callee.sig));
         let mut ps = i.params;
         let kind = self.sigs[i.callee.sig].self_kind;
         match kind {
@@ -6129,6 +6129,11 @@ impl Cx {
             return if self.low { con1("fnitem", t) } else { t };
         }
         if ps.len() == 1 && self.sigs[i.callee.sig].name == "into" && !self.sigs[i.callee.sig].user {
+            if let Some(to) = p.owner_gens.first() {
+                let to = self.lower(to); // `Into::<String>::into`
+                let to = self.holes(&to);
+                self.unify(&i.ret, &to);
+            }
             self.pending.push(Pending::Into(ps[0].clone(), i.ret.clone()));
         }
         let f = Ty::Fn(ps, Box::new(i.ret));
@@ -6860,7 +6865,7 @@ impl Cx {
             recv = i.callee.self_ty.clone(); // `<dyn Shape>::area(&circle)`: the circle becomes one first
         }
         self.res.remove(&e.id);
-        if !sig.user && AS_METHODS.contains(&sig.name.as_str()) {
+        if !sig.user && (AS_METHODS.contains(&sig.name.as_str()) || self.lends_places(i.callee.sig)) {
             // `method` knows more about these than their signatures say.
             self.solve_pending();
             let of = strip(&self.full(&rt));
@@ -6879,6 +6884,13 @@ impl Cx {
         self.check_args(&args[1..].to_vec(), &i.params);
         self.solve_pending();
         i.ret
+    }
+
+    // `Option::insert(&mut o, 5)` gives a `&mut`: whether that has to be a cell is for a method call to say.
+    fn lends_places(&self, sig: usize) -> bool {
+        let s = &self.sigs[sig];
+        let asks = |p: &Ty| matches!(p, Ty::Fn(given, _) if given.iter().any(|x| find_mut(x).is_some())); // `Option::take_if(&mut o, |x| ..)`
+        s.self_kind != SelfKind::Static && (find_mut(&s.ret).is_some() || s.params.iter().any(asks) || bounds_in(&s.bounds).iter().any(|(_, b)| asks(b)))
     }
 
     // `x.fmt(f)`: any of nine traits could be meant, and which one is up to what is in scope.
