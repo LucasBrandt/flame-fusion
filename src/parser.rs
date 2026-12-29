@@ -2384,7 +2384,10 @@ impl Parser {
     // Notes where an expression starts, or for a method call where the name is.
     fn place(&mut self, e: &Expr, at: usize) {
         let t = &self.toks[at];
-        self.prog.places.insert(e.id, (t.line, t.col));
+        // Parentheses that nobody wrote are nowhere.
+        if t.col > 0 || !self.prog.places.contains_key(&e.id) {
+            self.prog.places.insert(e.id, (t.line, t.col));
+        }
     }
 
     fn place_like(&mut self, e: &Expr, first: Option<(usize, usize)>) {
@@ -2723,7 +2726,10 @@ impl Parser {
             // What a `#[cfg]` took out still made it a tuple.
             let comma = self.toks[self.pos - 2].text == "," || self.skipped > 0;
             if items.len() == 1 && !comma {
-                self.prog.starts.insert(items[0].id, start);
+                // Parentheses that nobody wrote are nowhere.
+                if start.1 > 0 {
+                    self.prog.starts.insert(items[0].id, start);
+                }
                 return items.remove(0);
             }
             return self.mk(line, ExprKind::Tuple(items));

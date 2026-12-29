@@ -86,6 +86,7 @@ pub struct Gen {
     pub recursive: bool,
     pub asks_capacity: bool,
     pub huge: bool,  // the program has ways to come by numbers no collection has room for
+    pub templates: HashMap<String, Order>, // see template_order
     pub modest: bool, // what the next `with_capacity` asks for is nothing special
     offered: Vec<usize>, // arguments to keep a hold of until the call has succeeded
     held: Vec<String>, // the variables they are in
@@ -3616,6 +3617,11 @@ impl Gen {
         }
     }
 
+    // A method of the program's, whatever its name.
+    fn is_own_method(&self, e: &Expr) -> bool {
+        self.cx.res.get(&e.id).map(|r| self.cx.sigs[r.callee.sig].user).unwrap_or(true)
+    }
+
     // Safe to write out twice: no calls, no temporaries.
     fn repeatable(&self, e: &Expr) -> bool {
         match &e.kind {
@@ -3624,7 +3630,7 @@ impl Gen {
             ExprKind::Field(b, _) | ExprKind::Unary(_, b) | ExprKind::Cast(b, _) => self.repeatable(b),
             ExprKind::Index(a, b) => self.cx.calls.get(&e.id).is_none() && self.repeatable(a) && self.repeatable(b),
             ExprKind::Binary(_, a, b) => self.repeatable(a) && self.repeatable(b),
-            ExprKind::Method(b, name, _, args) => name == "len" && args.is_empty() && self.repeatable(b),
+            ExprKind::Method(b, name, _, args) => name == "len" && args.is_empty() && self.repeatable(b) && !self.is_own_method(e),
             _ => false,
         }
     }
@@ -5677,9 +5683,60 @@ impl Gen {
         }
     }
 
+    // Every argument is evaluated once, and in order. Where the template does not see to that, those
+    // it matters for go into variables first: what to write before the call, and the texts to use in it.
+    fn settled(&mut self, sig: &Sig, recv: &str, args: &Vec<String>) -> Option<(String, String, Vec<String>)> {
+        let how = match self.templates.get(&sig.rb) {
+            Some(how) => *how,
+            None => {
+                let how = template_order(sig);
+                self.templates.insert(sig.rb.clone(), how);
+                how
+            }
+        };
+        if how == Order::Plain {
+            return None;
+        }
+        let mut texts = vec![recv.to_string()];
+        texts.extend(args.iter().cloned());
+        let loose: Vec<usize> = (0..texts.len()).filter(|i| !self.is_steady(&texts[*i]) || how == Order::Inside && *i > 0 && !is_digits(&texts[*i]) && !texts[*i].starts_with("tmp_")).collect();
+        if loose.is_empty() || how == Order::Swapped && loose.len() == 1 {
+            return None;
+        }
+        let mut before = String::new();
+        for i in loose {
+            let used = sig.rb.contains(&format!("${}", i)) || sig.rb.contains(&format!("%{}", i));
+            if !used {
+                before.push_str(&format!("{}; ", texts[i]));
+                texts[i] = "nil".to_string();
+                continue;
+            }
+            let tmp = self.temp();
+            before.push_str(&format!("{} = {}; ", tmp, texts[i]));
+            texts[i] = tmp;
+        }
+        let recv = texts.remove(0);
+        Some((before, recv, texts))
+    }
+
+    // Can this be written twice, or not at all? A variable, a field, a literal.
+    fn is_steady(&self, s: &str) -> bool {
+        if s.contains(['\u{1}', '(', '{', '=', '#', '!', '\n', '\\']) {
+            return false;
+        }
+        let quoted = s.starts_with('"') && s.ends_with('"') && !s[1..s.len() - 1].contains('"');
+        quoted || s.split('.').skip(1).all(|part| {
+            let name = part.split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap_or("");
+            name == "v" || is_digits(name) || self.cx.structs.values().any(|d| d.fields.iter().any(|f| ident(&f.name) == name))
+        })
+    }
+
     fn fill(&mut self, sig: &Sig, recv: &str, callee: &Callee, args: &Vec<String>, ret: &Ty) -> String {
         if let Some(why) = sig.rb.strip_prefix('?') {
             die(self.line, &format!("cannot call `{}`: {} is not supported", sig.name, why));
+        }
+        if let Some((before, recv, args)) = self.settled(sig, recv, args) {
+            return first_then(&before, self.fill(sig, &recv, callee, &args, ret));
         }
         // What a copy of `&T`, or of something with one inside, must leave alone.
         let made = ret.clone();
@@ -5832,6 +5889,8 @@ impl Gen {
                     Some(n) if self.asks_capacity || !self.modest => format!("Rust.with_capacity({}, {}, {})", plain, n, self.item_size(&sig.owner, ret)),
                     _ => plain.to_string(),
                 };
+                let idle = self.is_steady(&builder) || builder.contains("RandomState");
+                let plain = if idle { plain } else { format!("({}; {})", builder, plain) };
                 out.push_str(&self.table(ret, Some(builder), cap).unwrap_or(plain));
                 i += 2;
             } else if c == '$' && next == 'B' {
@@ -6319,7 +6378,7 @@ impl Gen {
             ExprKind::Int(n, _) => n.len() < 10,
             ExprKind::Path(_) => !self.huge,
             ExprKind::Field(b, _) => !self.huge && self.repeatable(b),
-            ExprKind::Method(b, name, _, args) => name == "len" && args.is_empty() && self.repeatable(b),
+            ExprKind::Method(b, name, _, args) => name == "len" && args.is_empty() && self.repeatable(b) && !self.is_own_method(e),
             ExprKind::Binary(op, a, b) => match op.as_str() {
                 "+" | "*" => self.is_modest(a) && self.is_modest(b),
                 "/" | "%" => self.is_modest(a) && matches!(&b.kind, ExprKind::Int(n, _) if n != "0"),
@@ -8000,6 +8059,38 @@ fn strip_ref(t: &Ty) -> Ty {
 // "$C([], $1)" -> "[]"
 fn in_turn(first: &str, then: String) -> String {
     if first.is_empty() { then } else { format!("({}{})", first, then) }
+}
+
+// How a template treats the order its arguments are written in.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Order {
+    Plain,
+    Swapped, // the other way round, but each of them once
+    Inside,  // in a block, whose own variables may have the same names
+    Loose,   // more than once, not at all, or only sometimes
+}
+
+fn template_order(sig: &Sig) -> Order {
+    let rb = &sig.rb;
+    if rb.is_empty() || rb.starts_with(['=', '?']) || rb.starts_with("$C") || rb.starts_with("$H") {
+        return Order::Plain;
+    }
+    let mut seen: Vec<usize> = Vec::new();
+    for part in rb.split(['$', '%']).skip(1) {
+        if let Some(k) = part.chars().next().and_then(|c| c.to_digit(10)) {
+            seen.push(k as usize);
+        }
+    }
+    let first = if sig.self_kind == SelfKind::Static { 1 } else { 0 };
+    let last = sig.params.iter().filter(|t| !is_fn(t)).count();
+    let once = (first..last + 1).all(|k| seen.iter().filter(|x| **x == k).count() == 1);
+    if !once || rb.contains("? %") {
+        return Order::Loose;
+    }
+    if rb.contains("{ |") && last > 0 {
+        return Order::Inside;
+    }
+    if (1..seen.len()).any(|i| seen[i] < seen[i - 1]) { Order::Swapped } else { Order::Plain }
 }
 
 fn split_capacity(rb: &str) -> (String, String) {

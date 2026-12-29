@@ -224,8 +224,8 @@ impl Int {
     #[rb("$0.shr($1, :$S)")] fn unchecked_shr(self, n: u32) -> Self;
     #[rb("$0.unbounded_shl($1, :$S)")] fn unbounded_shl(self, n: u32) -> Self;
     #[rb("($0 >> %1)")] fn unbounded_shr(self, n: u32) -> Self;
-    #[rb("Rust.funnel_shl($0, $1, $2, :$S)")] fn funnel_shl(self, low: Self, n: u32) -> Self;
-    #[rb("Rust.funnel_shr($0, $1, $2, :$S)")] fn funnel_shr(self, low: Self, n: u32) -> Self;
+    #[at(int)] #[rb("Rust.funnel_shl($0, $1, $2, :$S)")] fn funnel_shl(self, low: Self, n: u32) -> Self;
+    #[at(int)] #[rb("Rust.funnel_shr($0, $1, $2, :$S)")] fn funnel_shr(self, low: Self, n: u32) -> Self;
     #[rb("Rust.funnel_shl($0, $1, $2, :$S)")] fn unchecked_funnel_shl(self, low: Self, n: u32) -> Self;
     #[rb("Rust.funnel_shr($0, $1, $2, :$S)")] fn unchecked_funnel_shr(self, low: Self, n: u32) -> Self;
     #[at(int)] #[rb("$0.next_power_of_two.$S")] fn next_power_of_two(self) -> Self;
@@ -1664,8 +1664,8 @@ impl<T> AtomicPtr<T> {
 }
 
 impl atomic {
-    #[rb("Rust::Ordering.fence($1)")] fn fence(o: Ordering);
-    #[rb("Rust::Ordering.fence($1, 4907)")] fn compiler_fence(o: Ordering);
+    #[rb("Rust.fence($1, 4822)")] fn fence(o: Ordering);
+    #[rb("Rust.fence($1, 4907)")] fn compiler_fence(o: Ordering);
 }
 
 impl Builder {
@@ -2063,8 +2063,8 @@ impl Layout {
 }
 
 impl atomic {
-    #[rb("Rust::Ordering.fence($1)")] fn fence(o: Ordering);
-    #[rb("Rust::Ordering.fence($1, 4907)")] fn compiler_fence(o: Ordering);
+    #[rb("Rust.fence($1, 4822)")] fn fence(o: Ordering);
+    #[rb("Rust.fence($1, 4907)")] fn compiler_fence(o: Ordering);
 }
 
 impl hint {

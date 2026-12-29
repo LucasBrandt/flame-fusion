@@ -1,0 +1,200 @@
+eval a
+v.starts_with(&t("a", vec![1, 2])) = true
+eval b
+v.ends_with(&t("b", vec![2, 3])) = true
+Some(D(1)).unwrap_or_default() = D(1)
+default!
+None::<D>.unwrap_or_default() = D(7)
+Ok::<D, i32>(D(1)).unwrap_or_default() = D(1)
+default!
+Err::<D, i32>(1).unwrap_or_default() = D(7)
+Some(D(3))
+eval c
+eval x
+eval y
+std::hint::select_unpredictable(t("c", true), t("x", 1), t("y", 2)) = 1
+drop q
+have p
+drop p
+()
+eval r
+eval a
+t("r", &b).is_superset(t("a", &a)) = true
+eval r
+eval a
+t("r", &b).is_superset(t("a", &a)) = true
+eval r
+eval a
+t("r", &a).is_subset(t("a", &b)) = true
+eval n
+3
+eval pre
+v.trim_prefix(t("pre", &[1][..])) = [2, 3]
+eval vv
+eval suf
+t("vv", &v).trim_suffix(t("suf", &[2, 3][..])) = [1]
+eval o
+at.load(t("o",Release)) panicked
+eval o
+at.load(t("o",AcqRel)) panicked
+eval o
+at.store(1, t("o",Acquire)) panicked
+eval o
+at.store(1, t("o",AcqRel)) panicked
+at.compare_exchange(1, 2, SeqCst, Release) panicked
+at.compare_exchange(1, 2, SeqCst, AcqRel) panicked
+at.fetch_update(SeqCst, Release, |x| Some(x)) panicked
+fence(Relaxed) panicked
+fence(Acquire) = ()
+eval one
+eval ord
+at.fetch_add(t("one", 1), t("ord", SeqCst)) = 3
+at.fetch_add(i32::MAX, SeqCst) = 4
+at.load(SeqCst) = -2147483645
+at.fetch_nand(12, SeqCst) = -2147483645
+at.fetch_xor(5, SeqCst) = -1
+at.fetch_max(100, SeqCst) = -6
+at.fetch_min(-4, SeqCst) = 100
+at.swap(1, SeqCst) = -4
+at.compare_exchange(1, 9, SeqCst, SeqCst) = Ok(1)
+at.compare_exchange(1, 9, SeqCst, SeqCst) = Err(9)
+ab.fetch_nand(true, SeqCst) = true
+ab.fetch_not(SeqCst) = false
+ab.fetch_xor(true, SeqCst) = true
+ab = false
+at = 9
+AtomicUsize::default() = 0
+eval base
+eval exp
+i32::pow(t("base", 2), t("exp", 3)) = 8
+eval l
+eval m
+t("l", 5i32).rem_euclid(t("m", 3)) = 2
+eval l
+eval m
+t("l", 5i32).checked_div(t("m", 3)) = Some(1)
+true.then(|| 1) = Some(1)
+eval ts
+false.then_some(t("ts", 1)) = None
+eval k
+eval j
+t("k", 1.5f64).total_cmp(t("j", &2.5)) = Less
+"helloel"
+eval i
+eval s
+"hXXello"
+eval d
+Some(1).map_or(t("d", 1), |x| x + 1) = 2
+eval o
+Some(1).xor(t("o", None)) = Some(1)
+eval or
+Some(3).or(t("or", Some(4))) = Some(3)
+eval and
+None::<i32>.and(t("and", Some(4))) = None
+eval e
+Some(1).ok_or(t("e", 1)) = Ok(1)
+eval z
+Some(1).zip(t("z", Some(1))) = Some((1, 1))
+eval z
+None::<i32>.zip(t("z", Some(1))) = None
+eval uo
+Ok::<i32, i32>(1).unwrap_or(t("uo", 2)) = 1
+eval a
+Ok::<i32, i32>(1).and(t("a", Err::<u8, i32>(2))) = Err(2)
+eval goi
+1
+eval oi
+*m.entry(1).or_insert(t("oi", 3)) = 2
+*m.entry(5).or_default() = 0
+eval init
+v.iter().copied().fold(t("init", 0), |a, b| a * 10 + b) = 123
+eval ix
+eval jx
+v.get(t("ix", 1)..t("jx", 2)) = Some([2])
+eval asrt
+eval rep
+std::array::repeat::<D, 2>(t("rep", D(1))) = [D(1), D(1)]
+eval rn
+eval n
+std::iter::repeat_n(t("rn", 1), t("n", 3)).collect::<Vec<_>>() = [1, 1, 1]
+eval s
+eval r
+i32::from_str_radix(t("s", "12"), t("r", 3)) = Ok(5)
+eval s
+eval r
+char::from_digit(t("s", 3), t("r", 10)) = Some('3')
+eval a
+eval b
+cmp 1 2
+std::cmp::max_by(t("a", 1), t("b", 2), |a, b|
+{ println!("cmp {a} {b}"); a.cmp(b) }) = 2
+key 2
+key 1
+std::cmp::min_by_key(1, 2, |a| { println!("key {a}"); *a }) = 1
+it.next().unwrap().is_ascii_control() = true
+it.next().unwrap().is_ascii_control() = true
+it.next() = Some(97)
+b()
+x.b().is_ascii_control() = false
+b()
+x.b().is_ascii() = true
+s()
+n()
+HéLLO 97
+s()
+cs.next().unwrap().is_ascii_control() = false
+cs.next().unwrap().is_ascii_control() = true
+cs.next().unwrap().is_ascii_control() = true
+[[1], [2, 3]]
+vs.pop().unwrap().as_array::<2>().is_some() = true
+[[1]]
+fs.pop().unwrap().fract() = 0.5
+[1.5]
+f
+f().then(|| 1) = None
+c.pop().unwrap().is_break() = false
+c.len() = 1
+q = [[1, 1]]
+None
+(2, 1)
+"x y".split_at_checked(1) = Some(("x", " y"))
+{
+    let mut ss = vec![String::from("ab")];
+    ss.last_mut().unwrap().split_at_mut_checked(1).is_some()
+} = true
+(true, 1)
+(true, 1)
+e.pop().unwrap().repeat({ e.pop(); 2 }) = "bb"
+e.len() = 0
+eval n
+eval p
+["a", "b-c"]
+eval n
+eval p
+["c", "a-b"]
+eval v
+2
+eval v
+2
+eval i
+eval x
+[1, 6, 2]
+eval a
+eval b
+2
+eval n
+[]
+eval n
+""
+eval n
+{}
+eval n
+[]
+[]
+true
+true
+eval x
+true
+eval x
+true
+true

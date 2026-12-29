@@ -477,7 +477,7 @@ impl std::error::Error for NulError {}
 impl fmt::Display for FromBytesWithNulError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            FromBytesWithNulError::InteriorNul { position } => write!(f, "data provided contains an interior nul byte at position {}", position),
+            FromBytesWithNulError::InteriorNul { position } => write!(f, "data provided contains an interior nul byte at byte position {}", position),
             FromBytesWithNulError::NotNulTerminated => f.write_str("data provided is not nul terminated"),
         }
     }
