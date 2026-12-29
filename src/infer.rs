@@ -6483,6 +6483,9 @@ impl Cx {
         if !by_trait {
             self.unify(&i.callee.self_ty, &recv);
         }
+        if is_dyn(&i.callee.self_ty) {
+            recv = i.callee.self_ty.clone(); // `<dyn Shape>::area(&circle)`: the circle becomes one first
+        }
         self.res.remove(&e.id);
         if !sig.user && AS_METHODS.contains(&sig.name.as_str()) {
             // `method` knows more about these than their signatures say.
@@ -6512,9 +6515,17 @@ impl Cx {
         while let Ty::Ref(x) | Ty::RefMut(x) = &t {
             t = self.shallow(x);
         }
-        let own: Vec<usize> = self.lookup(&t, "fmt").into_iter().filter(|i| !FMT_TRAITS.contains(&self.sigs[*i].trait_name.as_str())).collect();
+        let own: Vec<usize> = self.lookup_all(&t, "fmt").into_iter().filter(|i| !FMT_TRAITS.contains(&self.sigs[*i].trait_name.as_str())).collect();
         if !own.is_empty() {
-            return self.find_method(rt, "fmt", e.line);
+            let found = self.find_method(rt, "fmt", e.line);
+            if !FMT_TRAITS.contains(&self.sigs[found.callee.sig].trait_name.as_str()) {
+                return found;
+            }
+            let mut chain = vec![self.shallow(rt)];
+            while let Ty::Ref(x) | Ty::RefMut(x) = &chain[chain.len() - 1].clone() {
+                chain.push(self.shallow(x));
+            }
+            return self.found(own[0], t, chain, false);
         }
         let bounded: Vec<String> = self.fmt_bounds.iter().filter(|(b, _)| self.full(b) == self.full(&t)).map(|(_, tr)| tr.clone()).collect();
         let mut traits = if bounded.is_empty() { self.fmt_scopes.get(&e.id).cloned().unwrap_or_default() } else { bounded };
@@ -6638,7 +6649,8 @@ impl Cx {
                 return if name == "deref" { ref_to(t) } else { mut_to(t) };
             }
         }
-        let mut res = if name == "fmt" && args.len() == 1 {
+        let own_fmt = |cx: &Cx| cx.lookup_all(&strip(&cx.shallow(&rt)), "fmt").iter().any(|i| !FMT_TRAITS.contains(&cx.sigs[*i].trait_name.as_str()));
+        let mut res = if name == "fmt" && (args.len() == 1 || own_fmt(self)) {
             self.find_fmt(e, &rt)
         } else {
             // An array used to iterate over references when asked by method call, and a boxed slice did until 2024.

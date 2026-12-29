@@ -283,9 +283,6 @@ A cell over a variable (`Rust::Ref.new(-> { x }, ..)`) is about the Ruby variabl
 
 Each with a program that shows it. Take one out when it is fixed.
 
-- Of a method that a number or a slice has itself and one that a trait of the program's gives by default, the wrong one:
-  `trait E { fn abs(&self) -> i32 { -3 } fn first(&self) -> i32 { -4 } } impl E for i32 {} impl<T> E for Vec<T> {}`
-  makes `5i32.abs()` -3 instead of 5, and `vec![7].first()` `Some(7)` instead of -4.
 - `stringify!($i($i))` with an `$i:ident` lacks the space in `a (a)`; an empty `$v:vis` in front of something prints one
   space less.
 - A repetition in a macro stops where one more token shows that it has to; rustc looks at all ways at once.
@@ -295,7 +292,6 @@ Each with a program that shows it. Take one out when it is fixed.
   the other side at its end; here only if the items are not Copy or the program clones iterators.
 - `println!("{:?} {}", cell, cell.borrow_mut())` shows `<borrowed>` in std, the value here: a borrow that nobody
   else could notice is not recorded.
-- A `pop(self)` of the program's own trait for String comes before String's `pop(&mut self)`; here std's is taken.
 - In a program that looks at memory, `let p = o` with an `Option` of a Copy closure moves it if anything in the program has a
   destructor (`dev/shake modes low`: closures_in_options; reference_cells is another one).
 - A panic inside `a.chain(b).collect()` drops what was collected before what is left of `b`; std the other way round.
@@ -304,8 +300,6 @@ Each with a program that shows it. Take one out when it is fixed.
 - `write!(w, "{:05.1}", 2.25)` with a `fmt::Write` of the program's own: std first writes an empty sign, we do not.
 - `Vec::splice` asks the new items for their `size_hint` after the first, std after filling the gap.
 - A BTreeMap that became empty does not refuse `range(5..1)`; std's still has a root, and does.
-- A trait of the program's with a method `fmt`, called on a `Duration`: Debug's is taken, and fails.
-- Refused: `Iterator::max(it)`, `<(i32, i32)>::from([1, 2])`, `use std::str::*` for `from_utf8`, hashing a RangeInclusive.
 - `sort_by(|a, _| ..)`, which looks at one side only: another order than std's.
 - `&"日本語"[1..=9]` panics with another message.
 - Comparing an `Rc<T>` with its clone calls `eq` even if `T: Eq`; std sees that they are the same.

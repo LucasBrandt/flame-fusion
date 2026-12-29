@@ -164,6 +164,8 @@ fn by_method(p: &Path) -> &'static [&'static str] {
     }
     match (p.canon[at].as_str(), p.canon[at + 1].as_str()) {
         ("From", "from") => &["into"],
+        ("Iterator", "max") => &["max"],
+        ("Iterator", "min") => &["min"],
         ("Deref", "deref") => &["deref"],
         ("DerefMut", "deref_mut") => &["deref_mut"],
         ("FromIterator", "from_iter") => &["into_iter", "collect"],
@@ -3085,6 +3087,15 @@ impl Parser {
             };
             if let Some(op) = operator_of(&of, &name) {
                 return self.operator(line, op);
+            }
+            if name == "from" && matches!(&owner, Ty::Con(n, _) if n == "tuple") && self.eat("(") {
+                // `<(i32, i32)>::from([1, 2])` is `{ let to: (i32, i32) = [1, 2].into(); to }`.
+                let x = self.args(")").remove(0);
+                let made = self.methods_on(line, x, &["into"]);
+                let pat = self.mkpat(line, PatKind::Bind("to".to_string(), false, RefKind::Move, None));
+                let to = self.path_of(vec!["to".to_string()], "to".to_string());
+                let to = self.mk(line, ExprKind::Path(to));
+                return self.mk(line, ExprKind::Block(Block { stmts: vec![Stmt::Let(pat, Some(owner), Some(made), None)], tail: Some(boxed(to)) }));
             }
             if let (Ty::Con(n, args), "<>") = (&owner, of.as_str()) {
                 // `<Shape>::Round` is `Shape::Round`.
