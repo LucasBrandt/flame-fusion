@@ -139,7 +139,8 @@ module Rust
       define_method(op) { |other| (c = self <=> other) ? c.public_send(op, 0) : false }
     end
 
-    def deep_dup = dup.__dup_fields
+    def deep_dup = __clone
+    def __clone = dup.__dup_fields
 
     # What moving a Copy value does, even if its `clone` does something else.
     def bit_dup = dup.__bit_dup_fields
@@ -205,6 +206,7 @@ module Rust
         def __kind = #{kind}
         def __eq(other) = Value === other && other.__kind == #{kind}#{" && other.__same(#{ivars.join(", ")})" unless names.empty?}
         def __same(#{args.join(", ")}) = #{names.empty? ? true : ivars.zip(args).map { |iv, a| "#{a} == #{iv}" }.join(" && ")}
+        def __clone = self.class.allocate.__init(#{ivars.map { |iv| "#{iv}.deep_dup" }.join(", ")})
         def __dup_fields = (#{ivars.map { |iv| "#{iv} = #{iv}.deep_dup; " }.join}self)
         def __bit_dup_fields = (#{ivars.map { |iv| "#{iv} = #{iv}.bit_dup; " }.join}self)
         def deconstruct_keys(_) = { #{names.map { |n| "#{n}: @#{n}" }.join(", ")} }

@@ -1608,6 +1608,9 @@ impl Gen {
                 }
             }
         }
+        if !name.contains('#') {
+            return None;
+        }
         for (name, limit) in self.cx.meanings(name) {
             for s in self.scopes.iter().rev() {
                 if let Some(n) = s.names.iter().rev().find(|n| n.rust == name && n.at < limit) {
@@ -4652,7 +4655,8 @@ impl Gen {
     }
 
     fn plain_expr(&mut self, e: &Expr) -> String {
-        let elide = std::mem::replace(&mut self.elide, false);
+        let elide = self.elide;
+        self.elide = false;
         if e.line > 0 {
             self.line = e.line;
         }

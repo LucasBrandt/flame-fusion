@@ -113,6 +113,14 @@ const AS_METHODS: [&str; 16] = [
     "parse", "try_into", "sum", "product", "collect", "cloned", "copied", "flatten", "transpose", "concat", "join", "connect", "unzip", "or_default", "is", "downcast_mut",
 ];
 
+// What Vec has itself; the rest of what std.rsi says about it is of slices.
+const OWN_TO_VEC: [&str; 44] = [
+    "len", "is_empty", "push", "pop", "insert", "remove", "swap_remove", "truncate", "clear", "append", "drain", "retain", "dedup", "split_off",
+    "resize", "capacity", "reserve", "as_slice", "extend_from_slice", "new", "with_capacity", "leak", "retain_mut", "dedup_by", "dedup_by_key",
+    "pop_if", "resize_with", "extend_from_within", "splice", "extract_if", "push_mut", "insert_mut", "try_remove", "reserve_exact", "try_reserve",
+    "try_reserve_exact", "shrink_to_fit", "shrink_to", "into_boxed_slice", "as_mut_slice", "set_len", "as_ptr", "as_mut_ptr", "into_flattened",
+];
+
 // Std's traits of which a type can have several, one for each argument.
 const OPEN_TO_ALL: [&str; 13] =
     ["PartialEq", "PartialOrd", "AsRef", "AsMut", "Extend", "FromIterator", "Sum", "Product", "Add", "Sub", "Mul", "Div", "Rem"];
@@ -2323,14 +2331,7 @@ impl Cx {
         }
         // std.rsi files slice methods under Vec, but rustc only finds those one deref later,
         // after any trait implemented for Vec itself.
-        let own_to_vec = [
-            "len", "is_empty", "push", "pop", "insert", "remove", "swap_remove", "truncate", "clear", "append", "drain",
-            "retain", "dedup", "split_off", "resize", "capacity", "reserve", "as_slice", "extend_from_slice", "new",
-            "with_capacity", "leak", "retain_mut", "dedup_by", "dedup_by_key", "pop_if", "resize_with", "extend_from_within", "splice",
-            "extract_if", "push_mut", "insert_mut", "try_remove", "reserve_exact", "try_reserve", "try_reserve_exact", "shrink_to_fit",
-            "shrink_to", "into_boxed_slice", "as_mut_slice", "set_len", "as_ptr", "as_mut_ptr", "into_flattened",
-        ];
-        let sliced = (key == "Vec" || key == "Array") && !own.is_empty() && !self.sigs[own[0]].user && !own_to_vec.contains(&name) && !is_slice(&t);
+        let sliced = (key == "Vec" || key == "Array") && !own.is_empty() && !self.sigs[own[0]].user && !OWN_TO_VEC.contains(&name) && !is_slice(&t);
         let sliced = sliced && self.sigs[own[0]].owner != "Array";
         let foreign = |i: &&usize| {
             let s = &self.sigs[**i];
@@ -4448,6 +4449,9 @@ impl Cx {
         if let Some(l) = self.locals.iter().rev().find(|l| l.name == name) {
             return Some((l.ty.clone(), l.at));
         }
+        if !name.contains('#') {
+            return None;
+        }
         for (name, limit) in self.meanings(name) {
             if let Some(l) = self.locals.iter().rev().find(|l| l.name == name && l.at < limit) {
                 if self.locals.iter().rev().find(|l| l.name == name).is_some_and(|newest| newest.at != l.at) {
@@ -4469,7 +4473,7 @@ impl Cx {
     }
 
     fn infer_kind(&mut self, e: &Expr) -> Ty {
-        let want = self.want.take();
+        let want = if self.want.is_some() { self.want.take() } else { None };
         match &e.kind {
             ExprKind::Int(_, suffix) => if suffix.is_empty() { self.fresh_kind('i') } else { con(suffix) },
             ExprKind::Float(s) => if s.ends_with("f32") { con("f32") } else { self.fresh_kind('f') },

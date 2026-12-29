@@ -203,11 +203,15 @@ impl Gen {
     // Generates code for `e`, and marks what may panic in it.
     pub fn sited(&mut self, e: &Expr, f: &dyn Fn(&mut Gen) -> String) -> String {
         let site = self.site_of(e);
-        let outer = (std::mem::replace(&mut self.sites.here, site), std::mem::replace(&mut self.sites.planted, false));
+        // Plain assignments: this happens for every expression there is.
+        let (outer, was_planted) = (self.sites.here.clone(), self.sites.planted);
+        self.sites.here = site.clone();
+        self.sites.planted = false;
         self.note_passed(e);
         let s = f(self);
-        let planted = std::mem::replace(&mut self.sites.planted, outer.1);
-        let site = std::mem::replace(&mut self.sites.here, outer.0);
+        let planted = self.sites.planted;
+        self.sites.planted = was_planted;
+        self.sites.here = outer;
         if site.is_empty() || planted { s } else { mark_calls(&s, &site) }
     }
 
