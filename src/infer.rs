@@ -2830,11 +2830,18 @@ impl Cx {
     fn search_method(&mut self, ty: &Ty, name: &str, line: usize) -> Option<Res> {
         let start = self.shallow(ty);
         if name == "clone" || name == "to_owned" {
-            // `x.clone()` copies one level of reference, no more.
+            // `x.clone()` copies one level of reference, no more; the reference itself if what it leads to has
+            // no Clone, or if all that is known about x is that it is a T.
             let mut chain = vec![start.clone()];
-            let unsized_text = |x: &Ty| ["str", "std::OsStr", "std::Path"].contains(&con_name(&self.shallow(x)).as_str());
+            let itself = |x: &Ty| {
+                let x = self.shallow(x);
+                let n = con_name(&x);
+                ["str", "std::OsStr", "std::Path"].contains(&n.as_str()) || is_slice(&x) || n.starts_with("dyn ")
+                    || self.is_user(&n) && !self.implements(&x, "Clone")
+                    || self.known_as(ty).is_some_and(|t| !t.starts_with('&') && !t.starts_with('='))
+            };
             let mut t = match &start {
-                Ty::Ref(x) if name == "clone" && unsized_text(x) => start.clone(),
+                Ty::Ref(x) if name == "clone" && itself(x) => start.clone(),
                 Ty::Ref(x) | Ty::RefMut(x) => {
                     chain.push(self.shallow(x));
                     self.shallow(x)

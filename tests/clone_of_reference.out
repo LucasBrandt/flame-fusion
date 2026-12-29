@@ -1,0 +1,9 @@
+&clone_of_reference::No clone_of_reference::Yes
+&[u8] alloc::vec::Vec<u8>
+&[u8] &alloc::vec::Vec<u8> &clone_of_reference::Yes
+&[u8] alloc::vec::Vec<u8> &alloc::vec::Vec<u8>
+1
+true true false
+true true
+1
+&[u8]
