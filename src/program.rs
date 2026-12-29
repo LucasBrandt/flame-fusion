@@ -1216,7 +1216,7 @@ impl Gen {
                 let ignore = t.ignore.as_ref().map(|s| quoted(s)).unwrap_or("nil".to_string());
                 let panics = t.panics.as_ref().map(|s| quoted(s)).unwrap_or("nil".to_string());
                 let id = self.instances.iter().find(|i| i.callee.sig == self.cx.fns[&t.name]).unwrap();
-                rows.push(format!("  [{}, {}, {}, {}, -> {{ {} }}],", quoted(&t.path), ignore, panics, fallible, id.name));
+                rows.push(format!("  [{}, {}, {}, {}, -> {{ {}{} }}],", quoted(&t.path), ignore, panics, fallible, id.name, if id.name.starts_with(|c: char| c.is_uppercase()) { "()" } else { "" }));
             }
             start = Some(format!("Rust.run_tests([\n{}\n])", rows.join("\n")));
         } else if user.fns.iter().any(|f| f.name == "main") {

@@ -315,7 +315,12 @@ pub fn core_class(name: &str) -> String {
         "fn" => "Proc",
         "()" => "NilClass",
         "bool" => "Rust::Bool",
-        "*ptr" => "Rust::Ptr",
+        "*ptr" | "NonNull" => "Rust::Ptr",
+        "UnsafeCell" => "Rust::Cell",
+        "Lazy" => "Rust::LazyLock",
+        "Thread" => "Rust::ThreadHandle",
+        "SyncSender" => "Rust::Sender",
+        _ if name.starts_with("Atomic") => "Rust::Atomic",
         _ if name.starts_with("dyn ") => "Object", // whatever is in the box
         _ if name.starts_with("Range") => "Rust::Bounds",
         _ if !crate::library::native(name).is_empty() => crate::library::native(name),

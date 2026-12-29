@@ -5093,6 +5093,9 @@ impl Cx {
             if ids.is_empty() {
                 ids = self.under(&real, &last);
             }
+            if ids.is_empty() && !self.is_user(&named) {
+                ids = self.under(&named, &last); // `LazyLock::<u8>::new`, which makes a `Lazy`
+            }
             // `usize::max(a, b)` is not a `fn max() -> Self` that some trait has for usize.
             let takes = |i: &usize| self.sigs[*i].params.len() + if self.sigs[*i].self_kind == SelfKind::Static { 0 } else { 1 };
             if let (Some(given), true) = (self.passed, !ids.is_empty() && !self.is_user(&real) && ids.iter().all(|i| self.sigs[*i].user) && !self.traits.contains_key(&real)) {
