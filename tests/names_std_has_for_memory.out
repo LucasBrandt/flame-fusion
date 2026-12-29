@@ -1,0 +1,5 @@
+8
+global 8 system [Global { id: 8 }, Global { id: 2 }]
+4 24
+global 8
+system [Global { id: 8 }, Global { id: 2 }]

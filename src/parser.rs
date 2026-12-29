@@ -601,10 +601,10 @@ impl Parser {
         *std = parse_std(source, true);
         self.meet(std);
         self.next_id = std.next_id;
-        self.low = true;
         let end = self.mods.crates.len() - 1;
         self.mods.crates[end].cfgs.insert("low".to_string());
-        !self.mods.std.iter().any(|n| own.contains(n) && !known.contains(n))
+        self.low = !self.mods.std.iter().any(|n| own.contains(n) && !known.contains(n));
+        self.low
     }
 
     pub fn declare_crate(&mut self, k: usize, given: Option<Vec<Tok>>) {

@@ -29,7 +29,7 @@ const ASKED: &[&str] = &[
     "default", "hash", "source", "write_str", "write_fmt", "call", "call_mut", "call_once", "poll",
     "add_assign", "sub_assign", "mul_assign", "div_assign", "rem_assign", "bitand", "bitor", "bitxor", "shl", "shr", "bitand_assign", "bitor_assign",
     "bitxor_assign", "shl_assign", "shr_assign", "fmt_Debug", "fmt_Display", "fmt_LowerHex", "fmt_UpperHex", "fmt_Octal", "fmt_Binary",
-    "fmt_LowerExp", "fmt_UpperExp", "fmt_Pointer", "as_str", "as_bytes",
+    "fmt_LowerExp", "fmt_UpperExp", "fmt_Pointer", "as_str", "as_bytes", "get_mut_or_init",
 ];
 
 // The method on this line of an impl, if that is all there is on it.

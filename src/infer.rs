@@ -4127,7 +4127,7 @@ impl Cx {
         if self.low && sig.user && !matches!(&sig.ret, Ty::Param(_) | Ty::Var(_)) {
             let ret = unnamed_closures(&sig.ret);
             if ret != sig.ret {
-                Rc::make_mut(&mut sig).ret = ret;
+                sig = Rc::new(Sig { ret, ..(*sig).clone() });
             }
         }
         let mut map = HashMap::new();

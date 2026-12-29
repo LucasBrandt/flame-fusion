@@ -53,7 +53,7 @@ impl Gen {
     pub fn holds_placed(&self, t: &Ty, depth: usize) -> bool {
         let n = con_name(t);
         // (Of what is Copy, one object may be in several places.)
-        depth < 4 && self.cx.low && self.cx.is_user(&n) && self.cx.enums.contains_key(&n) && !self.cx.is_copy(t) && self.cx.field_types(t).iter().any(|x| self.placed.contains(&show(&peel(x))) || self.holds_placed(x, depth + 1))
+        depth < 4 && self.cx.low && self.cx.is_user(&n) && self.cx.enums.contains_key(&n) && !self.cx.is_copy(t) && self.cx.field_types(t).iter().any(|x| self.is_known(&show(&peel(x))) || self.holds_placed(x, depth + 1))
     }
 
     // `&e`, where e is part of something and its address matters.
