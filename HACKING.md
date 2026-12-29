@@ -230,6 +230,8 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
   changes to codegen, and after bringing branches together. Needs python3.
 - `dev/layouts [count [seed]]` compares the layouts of random types with rustc's. Run it after a new
   rustc: layouts are not promised to stay the same.
+- `dev/widths` asks rustc how wide each character is and writes `src/widths.rs`: the column of a panic counts
+  that, `column!()` counts characters. Run it when rustc changes.
 - `dev/expect [names]` writes down what the real rustc's binaries print, for `tests/run` to compare with.
 - `dev/reach` checks that leaving out most of the runtime is safe; see above.
 - `dev/shake names [seed]` gives the variables of all tests names that the generated Ruby likes for itself, and
