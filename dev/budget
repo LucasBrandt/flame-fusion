@@ -13,7 +13,7 @@ Dir.chdir(File.expand_path("..", __dir__))
 compiler = ARGV[0] || "bin/verneuil"
 
 # What it may cost, in units of the yardstick. These only go down.
-BUDGET = { "tests/hello.rs" => 3.9, "tests/json.rs" => 3.3, "src/main.rs" => 52.3 }
+BUDGET = { "tests/hello.rs" => 2.5, "tests/json.rs" => 2, "src/main.rs" => 43.5 }
 CPU_BUDGET = { "tests/hello.rs" => 7, "tests/json.rs" => 6, "src/main.rs" => 90 }
 # Seconds per instruction, compared with the yardstick's. On a quiet machine both are 1.7. The best of three on one with
 # three times as much to do as it has fast cores: up to 2.1 for CPU time (fast and slow cores differ), 2.5 for what passes.
