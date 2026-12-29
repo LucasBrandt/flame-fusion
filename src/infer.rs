@@ -2255,6 +2255,15 @@ impl Cx {
                         return;
                     }
                 }
+                if let (Ty::Con(n, both), "=Idx") = (strip(&self.shallow(of)), name.as_str()) {
+                    // `(Bound::Excluded(3), Bound::Unbounded)`: both are of the same.
+                    if n == "tuple" && both.len() == 2 {
+                        for b in &both {
+                            self.unify(b, &con1("Bound", out.clone()));
+                        }
+                        return;
+                    }
+                }
                 // `<{integer} as Conv>::Out`: which integer may still come out.
                 let some_number = matches!(self.shallow(of), Ty::Var(_)) && tr.as_ref().is_some_and(|tr| {
                     let all = self.impls.get(&con_name(tr));

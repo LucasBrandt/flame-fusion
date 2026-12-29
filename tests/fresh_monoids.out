@@ -1,0 +1,17 @@
+List([Num(1), Nil, List([Num(2), Num(3)])]) 6
+3.0
+"1+_+2+3"
+made
+[1, 2]
+(4, ("ABCD", Some(["a", "bcd"])))
+(0, None)
+bcd abcde de
+abX 16
+(12, [true]) (11, [false, true])
+12 [10, 20]
+12586269025 55
+[1, 3] 24 xyz
+true [1, 1, 1] Some([0, 1, 2])
+Some(None) Some(4) "none"
+["c", "b", "a"] "cba"
+["p", "qq"]
