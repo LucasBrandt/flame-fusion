@@ -848,7 +848,7 @@ impl Gen {
     pub fn clone_glue(&mut self, t: &Ty) {
         let name = con_name(t);
         let generic = !payload(t).is_empty();
-        if !generic && !self.cx.field_types(t).iter().any(|f| self.cx.dup_parts(f).is_some()) {
+        if !generic && !self.cx.field_types(t).iter().any(|f| self.cx.dup_parts(f).is_some()) && !self.is_simple(t) {
             return;
         }
         if self.cx.derives(&name, "Clone") {
@@ -859,7 +859,16 @@ impl Gen {
         }
     }
 
+    // `#[derive(Copy, Clone)]`: with nothing generic about it, that is a plain copy, whatever the fields do.
+    fn is_simple(&self, t: &Ty) -> bool {
+        let name = con_name(t);
+        payload(t).is_empty() && self.cx.derives(&name, "Copy") && self.cx.derives(&name, "Clone") && self.clones_itself(t, 0)
+    }
+
     fn clone_text(&mut self, t: &Ty, id: usize, how: &str) -> String {
+        if how == "deep_dup" && self.is_simple(t) {
+            return format!("def \u{1}{}\u{2} = bit_dup", id);
+        }
         let args = payload(t);
         let name = con_name(t);
         let (generics, variants) = match (self.cx.structs.get(&name), self.cx.enums.get(&name)) {
@@ -894,6 +903,11 @@ impl Gen {
 
     // A second one of `s`, which is a `t`.
     fn dup_with(&self, s: &str, t: &Ty, how: &str) -> String {
+        // Std copies a list of things that are Copy without asking any of them.
+        let how = match peel(t) {
+            Ty::Con(n, args) if (n == "Vec" || n == "Array") && self.clones_itself(&args[0], 0) => "bit_dup",
+            _ => how,
+        };
         match self.cx.dup_parts(t).as_deref() {
             Some("false") => s.to_string(),
             Some(parts) if how == "deep_dup" => format!("Rust.dup_parts({}, {})", s, parts),

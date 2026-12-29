@@ -1,0 +1,30 @@
+Liar(1)
+itself 1
+Plain(Liar(0))
+plain 0
+Gen(Liar(1), 1)
+generic 1
+Only(Liar(1))
+only 1
+A(Liar(0))
+enum 0
+[Liar(1), Liar(1)]
+vec 2
+[Liar(1), Liar(1)]
+array 2
+[Liar(1), Liar(1)]
+slice 2
+Some(Liar(1))
+option 1
+(Liar(1), 1)
+tuple 1
+Some(Plain(Liar(0)))
+option of plain 0
+[Only(Liar(1))]
+vec of only 1
+[Liar(1), Liar(1), Liar(0)]
+repeat 2
+[Liar(1)]
+cloned 1
+Liar(1)
+box 1
