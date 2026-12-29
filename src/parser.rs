@@ -3758,13 +3758,12 @@ impl Parser {
             let n: usize = name.parse().unwrap();
             return args[n].clone();
         }
-        let name = &crate::lexer::raw_name(name); // `{type}` is about `r#type`
         for (i, n) in names.iter().enumerate() {
-            if n.trim_start_matches("r#") == name {
+            if n.trim_start_matches("r#") == name.trim_start_matches("r#") {
                 return args[i].clone();
             }
         }
-        let name = if name == "self" { name.to_string() } else { raw_name(name) }; // `{type}` is about `r#type`
+        let name = raw_name(name); // `{type}` is about `r#type`
         let local = if mark > 0 { self.marked(&name, mark) } else { name.clone() };
         let p = self.path_of(vec![name], local);
         self.mk(line, ExprKind::Path(p))
