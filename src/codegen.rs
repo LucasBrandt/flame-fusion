@@ -745,6 +745,8 @@ impl Gen {
         self.counts = ["unwrap_or_clone", "increment_strong_count", "decrement_strong_count", "from_raw", "downgrade", "new_cyclic", "strong_count", "try_unwrap", "make_mut", "get_mut", "into_inner"].iter().any(|w| words.contains(*w));
         self.asks_error = ["downcast_ref", "downcast_mut", "downcast", "is"].iter().any(|w| words.contains(*w));
         self.asks_size = words.contains("size_hint") || words.contains("capacity");
+        // Whether a collect() reuses the memory of the Vec it came from is a matter of capacities, too.
+        let hints = hints || (words.contains("as_ptr") || words.contains("as_mut_ptr")) && words.contains("into_iter") && words.contains("collect");
         self.asks_capacity = hints || GROWN.iter().any(|w| words.contains(*w)) || self.cx.sigs.iter().any(|s| GROWS.iter().any(|w| s.rb.contains(*w)) && words.contains(&s.name));
         self.huge = huge || words.iter().any(|w| ["MAX", "MIN", "pow", "parse", "finish", "from_str", "from_str_radix", "to_bits", "reverse_bits", "swap_bytes"].contains(&w.as_str()) || w.starts_with("wrapping_") || w.starts_with("overflowing_") || w.starts_with("rotate_") || w.starts_with("from_ne_") || w.starts_with("from_le_") || w.starts_with("from_be_"));
         self.clones = words.contains("clone") || words.contains("cycle");

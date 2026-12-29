@@ -195,8 +195,11 @@ module Rust
 
     def pass_on
       return [].concat(rest_array) if @i > 0 && @j - @i < @caps.min / 2
-      rest_array.allot(@caps)
+      reuse(rest_array).allot(@caps)
     end
+
+    # The new Vec is where the old one was, so it is the old one.
+    def reuse(items) = @a.equal?(items) ? items : @a.replace(items)
   end
 
   class Iter
@@ -209,7 +212,7 @@ module Rust
       return src.pass_on if equal?(src)
       if src && src.align == align && size > 0 && src.item_size >= size
         caps = src.caps
-        return to_a.allot(caps.map { |c| c * src.item_size / size })
+        return src.reuse(to_a).allot(caps.map { |c| c * src.item_size / size })
       end
       return hint[1].then { |n| Rust.fits(n || ENDLESS[0], size); to_a.allot([n, n, n]) } if trusted?
       first = pull
