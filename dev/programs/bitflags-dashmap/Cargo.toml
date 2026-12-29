@@ -1,0 +1,13 @@
+[package]
+name = "uses-bitflags-dashmap"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+dashmap = "6"
+bumpalo = { version = "3", features = ["collections"] }
+scopeguard = "1"
+fastrand = "2"

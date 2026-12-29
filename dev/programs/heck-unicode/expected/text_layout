@@ -1,0 +1,29 @@
+exit 0
+--- stdout
+xml_http_request xml-http-request XmlHttpRequest xmlHttpRequest XML_HTTP_REQUEST | Xml Http Request
+some_field_name some-field-name SomeFieldName someFieldName SOME_FIELD_NAME | Some Field Name
+hello_world_2x hello-world-2x HelloWorld2x helloWorld2x HELLO_WORLD_2X | Hello World 2x
+été_indien été-indien ÉtéIndien étéIndien ÉTÉ_INDIEN | Été Indien
+9 chars, ["e\u{301}", "a", "🇳🇴", "👩\u{200d}👧", "x"]
+x👩‍👧🇳🇴aé
+["Don't", "panic", "32.5", "times"]
+["One. ", "Two? ", "Three"]
+[(0, "a"), (1, " "), (2, "b"), (3, ","), (4, "c")]
+4 3 Some(1)
+┌────────┐
+│ 日本語 │
+│ text   │
+│ ünï    │
+└────────┘
+Memory safety without
+garbage collection, and
+concurrency without data
+races.
+"* Memory safety without"
+"  garbage collection,"
+"  and concurrency"
+"  without data races."
+> a
+>   b
+> c
+--- stderr

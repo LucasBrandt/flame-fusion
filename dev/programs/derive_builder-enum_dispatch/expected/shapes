@@ -1,0 +1,10 @@
+exit 0
+--- stdout
+Canvas { title: "map", width: 80, shapes: ["a"], author: Some("ann") }
+`title` must be initialized
+5000 is too wide
+true
+shape 12.566 Circle(Circle(2.0))
+4x6 24.000 Rect(Rect { w: 4.0, h: 6.0 })
+Ok(Rect { w: 4.0, h: 6.0 }) Tried to convert variant Rect to Circle
+--- stderr

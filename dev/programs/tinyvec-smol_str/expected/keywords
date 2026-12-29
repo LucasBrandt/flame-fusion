@@ -1,0 +1,15 @@
+exit 0
+--- stdout
+["if", "x", "else", "y", "while", "z"] true
+[Some(If), None, Some(Else), None, Some(While), None]
+3 Some(("if", If))
+3
+["else", "if", "while"]
+true false [1, 4, 5] [2, 3]
+None None Some(5)
+[6, 8, 7] 4
+false true true
+hello-7 mixed
+"xyz"
+Some("text/html") true
+--- stderr

@@ -1,0 +1,11 @@
+[package]
+name = "uses-url"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+url = "2"
+percent-encoding = "2"

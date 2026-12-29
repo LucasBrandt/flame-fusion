@@ -1,0 +1,11 @@
+[package]
+name = "uses-rust_decimal"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+rust_decimal = { version = "1", features = ["maths"] }
+rust_decimal_macros = "1"

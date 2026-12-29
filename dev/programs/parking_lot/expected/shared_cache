@@ -1,0 +1,12 @@
+exit 0
+--- stdout
+[20, 21, 112, 22]
+183 true
+ready true
+["root", "ann"] None
+None ("localhost", 80)
+Err(("x", 1)) 80
+once
+3 10
+Mutex { data: <locked> } "deux"
+--- stderr

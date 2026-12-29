@@ -1,0 +1,17 @@
+exit 0
+--- stdout
+json ["^1", ">=1.0, <1.2"] -> 1.0.0
+json ["~1.2.1"] -> 1.2.3
+json [">=1.0.0-rc.1, <1.0.0"] -> 1.0.0-rc.1
+http ["0.1"] -> 0.1.7
+http ["0.2.*", "!=1"]: unexpected character '!' while parsing major version number
+http ["^0.3"] -> nothing
+1.4.9-beta.2+g1234 Version { major: 1, minor: 4, patch: 9, pre: Prerelease("beta.2"), build: BuildMetadata("g1234") } true
+1.5.9-beta.2+g1234
+"1.2": unexpected end of input while parsing minor version number
+"1.02.3": invalid leading zero in minor version number
+"a.b.c": unexpected character 'a' while parsing major version number
+"1.2.3-": empty identifier segment in pre-release identifier
+"99999999999999999999.0.0": value of major version number exceeds u64::MAX
+0.9.0 < 1.0.0-alpha.2 < 1.0.0-alpha.10 < 1.0.0-alpha.beta < 1.0.0
+--- stderr

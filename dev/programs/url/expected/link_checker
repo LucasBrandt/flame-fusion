@@ -1,0 +1,30 @@
+exit 0
+--- stdout
+intro.html                   https://example.com/docs/guide/intro.html
+    https | domain example.com | Some(443) | /docs/guide/intro.html
+../api/                      https://example.com/docs/api/
+    https | domain example.com | Some(443) | /docs/api/
+/about                       https://example.com/about
+    https | domain example.com | Some(443) | /about
+//cdn.example.com/a.js       https://cdn.example.com/a.js
+    https | domain cdn.example.com | Some(443) | /a.js
+?page=2                      https://example.com/docs/guide/index.html?page=2
+    https | domain example.com | Some(443) | /docs/guide/index.html
+#end                         https://example.com/docs/guide/index.html?x=1#end
+    https | domain example.com | Some(443) | /docs/guide/index.html
+mailto:me@example.com        mailto:me@example.com
+    mailto | no host | None | me@example.com
+http://127.0.0.1:8080/x y    http://127.0.0.1:8080/x%20y
+    http | ip 127.0.0.1 | Some(8080) | /x%20y
+http://user:secret@example.com/search?q=rust+lang&utm_source=x&page=3&q=caf%C3%A9 user Some("secret") None
+[("q", "rust lang"), ("page", "3"), ("q", "café")]
+http://user@example.com/search?q=rust+lang&page=3&q=caf%C3%A9&lang=nb+%26+nn#results
+Some(["search"])
+"example.com": relative URL without a base
+"http://": empty host
+"http://a b/": invalid international domain name
+"http://[::1": invalid IPv6 address
+"https://example.com:99999/": invalid port number
+50%25%20off%2F%C3%B8 50% off/ø
+["http://a.com/", "http://b.com/"]
+--- stderr

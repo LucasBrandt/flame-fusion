@@ -235,6 +235,13 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
   with, 35 right, 4 wrong (each a crash of the Ruby, none a silent wrong answer) and 1 rejected. What found something is
   `tests/fresh_*.rs`; the second batch and its score as recorded are in the history ("Second batch of 40 fresh programs"). What
   both batches found most is types that inference left open. Repeat it with new programs; those are used up.
+- The same for programs with crates: 31 new ones, each around one to three popular crates that `dev/programs` did not have
+  yet, written before any of them was tried, on 29 December 2026: 9 right at the first try, 3 wrong, 19 not compiled. Now
+  29 are right and in `dev/programs`. The other two are not there because what fails may only become less: `base64-hex-sha2`
+  (sha2 through generic-array: compiling takes minutes, most of it `renormalize` and `project` on lists as nested types)
+  and `rayon` (crossbeam-epoch asks for `size_of` a closure, and a closure's type here is only its signature). Few of the
+  causes had to do with one crate: impls chosen by the name of a method and not by its trait, projections left standing
+  in a type, two mechanisms for dropping that did not know of each other.
 - `VERNEUIL_UNSETTLED=1 verneuil x.rs` names type parameters of the program's functions that inference left open. rustc
   knows them all, and here they become `()`: that can be a wrong answer. Calls that never return (`|| panic!()`) are
   named too, and a few more; else it is a bug, whether or not the output is right.

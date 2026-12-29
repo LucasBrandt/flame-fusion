@@ -1,0 +1,27 @@
+exit 0
+--- stdout
+╭────────────┬────────┬──────────────╮
+│ job        ┆ result ┆ took         │
+╞════════════╪════════╪══════════════╡
+│ build      ┆ ok     ┆ 1m 35s 250ms │
+├╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌┤
+│ test       ┆ exit 1 ┆     1h 2m 3s │
+├╌╌╌╌╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌┼╌╌╌╌╌╌╌╌╌╌╌╌╌╌┤
+│ deploy to  ┆ ok     ┆        640ms │
+│ production ┆        ┆              │
+╰────────────┴────────┴──────────────╯
+| n | square |
+|---|--------|
+| 1 | 1      |
+| 2 | 4      |
+| 3 | 9      |
+3 rows, 2
+"2h 37min" = 9420s
+"1year 2months" = 36817632s
+"15 ms 3us" = 15.003ms
+"5": time unit needed, for example 5sec or 5ms
+"3 lightyears": unknown time unit "lightyears", supported units: ns, us/µs, ms, sec, min, hours, days, weeks, months, years (and few variations)
+"": value was empty
+2023-11-14T22:13:20Z
+Ok(true) numeric component is out of range
+--- stderr

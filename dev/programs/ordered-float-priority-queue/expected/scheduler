@@ -1,0 +1,14 @@
+exit 0
+--- stdout
+Some((Task("backup"), Reverse(1))) 4
+Some(Reverse(9))
+Some(Reverse(5))
+deploy:0 backup:1 mail:2 lint:14 
+Some(("b", 1)) Some(("c", 8)) Some(("a", 5))
+[(1.0, 1.0), (0.0, -2.0)]
+[-1.0, 0.0, 2.5, NaN] 0
+3
+3 Err(FloatIsNan) 1.5
+{1.0: 'a', 3.0: 'c'} 2
+true
+--- stderr

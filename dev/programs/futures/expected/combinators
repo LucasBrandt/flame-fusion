@@ -1,0 +1,17 @@
+exit 0
+--- stdout
+(2, "two", 3.0)
+Err("-5 is negative")
+[2, 4, 6]
+Ok([2, 3])
+36
+Err("-1 is negative")
+abc
+def
+g
+right 42
+Some(18)
+[0, 2, 4, 6, 8, 10]
+Ok("finished")
+4 sent 0
+--- stderr

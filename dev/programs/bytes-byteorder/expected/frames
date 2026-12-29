@@ -1,0 +1,14 @@
+exit 0
+--- stdout
+36 [0, 0, 0, 9, 1, 0, 0, 0, 0, 0, 0, 0, 7]
+after 5 bytes left: Ping(7)
+after 3 bytes left: Text("héllo")
+after 0 bytes left: Data { stream: 258, body: b"\0\x01raw" }
+true
+Err("unknown frame 9")
+b"world" b" world" true
+[ca, fe, fe, ff, ff, ff, 3f, c0, 00, 00]
+cafe -2 1.5
+end: failed to fill whole buffer
+13303550 65226
+--- stderr

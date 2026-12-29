@@ -1,0 +1,13 @@
+[package]
+name = "uses-heck-unicode"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+heck = "0.5"
+unicode-segmentation = "1"
+unicode-width = "0.2"
+textwrap = "0.16"

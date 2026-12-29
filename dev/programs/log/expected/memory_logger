@@ -1,0 +1,11 @@
+exit 0
+--- stdout
+debug enabled here: false
+second logger: attempted to set a logger after the logging system was already initialized
+00 [INFO ] memory_logger: starting
+01 [TRACE] memory_logger::db: parsing "select * from users"
+02 [DEBUG] memory_logger::db: 4 rows
+03 [WARN ] limits: 4 rows is a lot
+04 [ERROR] memory_logger: exit code 3
+Off Ok(Warn) true
+--- stderr

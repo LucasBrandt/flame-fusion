@@ -1,0 +1,17 @@
+exit 1
+--- stdout
+line 5: not a log line: "what is this"
+line 6: bad address 999.1.1.1: invalid IP address syntax
+line 7: bad time: input is out of range
+line 8: status 799 does not exist
+line 9: this is not a teapot
+/index.html  2 4652
+/img/a.png   1 0
+/login       1 12
+[(11, 2), (12, 1), (14, 1)]
+10.0.0.1 2023-10-10T14:05:00+02:00 200 false
+--- stderr
+Error: reading the end
+
+Caused by:
+    not a log line: ""

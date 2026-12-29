@@ -1,0 +1,23 @@
+exit 0
+--- stdout
+[(0, "Bergen"), (100, "Voss"), (463, "Oslo"), (589, "Hamar")]
+parts 2 path false
+tree of 591 with 3 edges
+["core", "lib", "app", "tests"]
+digraph {
+    0 [ label = "\"app\"" ]
+    1 [ label = "\"lib\"" ]
+    2 [ label = "\"core\"" ]
+    3 [ label = "\"tests\"" ]
+    2 -> 1 [ ]
+    1 -> 0 [ ]
+    0 -> 3 [ ]
+    2 -> 3 [ ]
+}
+
+lib app tests 
+core tests lib app 
+cyclic true true
+core -> tests
+core -> lib
+--- stderr

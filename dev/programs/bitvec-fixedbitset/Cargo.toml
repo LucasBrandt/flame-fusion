@@ -1,0 +1,12 @@
+[package]
+name = "uses-bitvec-fixedbitset"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+fixedbitset = "0.5"
+bit-vec = "0.8"
+either = "1"

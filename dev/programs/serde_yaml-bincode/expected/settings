@@ -1,0 +1,46 @@
+exit 0
+--- stdout
+Settings {
+    name: "nightly",
+    max_jobs: Some(
+        4,
+    ),
+    env: {
+        "CI": "true",
+        "LANG": "C",
+    },
+    steps: [
+        Checkout,
+        Run(
+            "make\nmake test\n",
+        ),
+        Upload {
+            path: "out/",
+            compress: false,
+        },
+    ],
+    ratio: 0.5,
+}
+name: nightly
+max-jobs: 4
+env:
+  CI: 'true'
+  LANG: C
+steps:
+- checkout
+- !run |
+  make
+  make test
+- !upload
+  path: out/
+  compress: false
+ratio: 0.5
+true
+Sequence [Number(1), Number(2.5), Null, String("yes"), Number(31)] String("v") true
+ratio: invalid type: string "high", expected f32 at line 2 column 8
+mapping values are not allowed in this context at line 1 column 5
+56 [7, 110, 105, 103, 104, 116, 108, 121, 1, 4, 2, 2]
+true
+Err(DeserializeUnexpectedEnd)
+[172, 2, 1, 1, 1, 120, 1, 0]
+--- stderr

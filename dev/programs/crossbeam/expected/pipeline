@@ -1,0 +1,11 @@
+exit 0
+--- stdout
+[(1, 1), (2, 2), (3, 6), (4, 24), (5, 120), (6, 720), (7, 5040), (8, 40320)]
+[8, 8, 15] true
+Ok(()) Ok(()) Err('c')
+Some('a') full=true len=2
+true
+true
+number Ok(7)
+Err(RecvError) receiving on an empty and disconnected channel
+--- stderr

@@ -1,0 +1,13 @@
+exit 0
+--- stdout
+820 bytes, crc 7e0d3ee4
+7e0d3ee4
+level 0: smaller false same true
+level 1: smaller true same true
+level 9: smaller true same true
+"hello 42" Some("a.txt")
+corrupt gzip stream does not have a matching checksum
+Err(InvalidInput)
+Some(32) 20
+[0, 13, 41]
+--- stderr

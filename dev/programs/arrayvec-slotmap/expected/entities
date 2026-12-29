@@ -1,0 +1,14 @@
+exit 0
+--- stdout
+insufficient capacity: Sword
+Entity { name: "ann", bag: [Sword, Apple(2), Apple(1)] }
+[Sword, Apple(1)] full=false room=1
+Some("bob")
+true true
+2 true
+Some(20) Some(7) None
+3
+no room for 'o' in "héll"
+no room for '!' in "héll"
+[1, 2, 3, 4] HÉLL
+--- stderr

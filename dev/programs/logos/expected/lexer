@@ -1,0 +1,19 @@
+exit 0
+--- stdout
+0:0..3 "let" Ok(Let)
+0:4..5 "x" Ok(Ident("x"))
+0:6..7 "=" Ok(Equals)
+0:8..10 "41" Ok(Number(41))
+0:11..12 "+" Ok(Operator)
+0:13..16 "one" Ok(Ident("one"))
+1:25..27 "fn" Ok(Fn)
+1:28..29 "y" Ok(Ident("y"))
+1:30..32 "==" Ok(Equals)
+1:33..41 "\"a \\\" b\"" Ok(Text("a \\\" b"))
+2:43..49 "letter" Ok(Ident("letter"))
+2:50..61 "99999999999" Err(Number(ParseIntError { kind: PosOverflow }))
+2:62..63 "$" Err(Unknown)
+2:64..67 "let" Ok(Let)
+{"Equals": 2, "Fn": 1, "Ident": 4, "Let": 2, "Number": 1, "Operator": 1, "Text": 1, "error": 2}
+[(true, 0..1), (true, 1..2), (true, 2..3)]
+--- stderr

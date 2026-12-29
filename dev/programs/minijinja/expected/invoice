@@ -1,0 +1,14 @@
+exit 0
+--- stdout
+Invoice for ANN & CO
+1. pen x3: 3.60 EUR
+2. desk: 240.00 EUR
+Prices add up to 241.20 EUR (no note)Invoice for BOB
+nothing bought
+Prices add up to 0.00 EUR!1-2-3 True 3 2.5
+abab1 False
+SyntaxError: syntax error: unexpected end of variable block (in <string>:1)
+InvalidOperation: invalid operation: too often (in <string>:1)
+UnknownFunction: unknown function: nope is unknown (in <string>:1)
+SyntaxError: syntax error: unexpected end of input, expected end of block (in <string>:1)
+--- stderr

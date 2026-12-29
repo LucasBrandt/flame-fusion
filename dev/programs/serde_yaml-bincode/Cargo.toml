@@ -1,0 +1,12 @@
+[package]
+name = "uses-serde_yaml-bincode"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+serde_yaml_ng = "0.10"
+postcard = { version = "1", features = ["alloc"] }
+serde = { version = "1", features = ["derive"] }

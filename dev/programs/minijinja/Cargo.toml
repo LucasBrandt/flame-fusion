@@ -1,0 +1,11 @@
+[package]
+name = "uses-minijinja"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+minijinja = "2"
+serde = { version = "1", features = ["derive"] }

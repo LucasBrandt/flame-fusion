@@ -1,0 +1,11 @@
+[package]
+name = "uses-ordered-float-priority-queue"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+ordered-float = "5"
+priority-queue = "2"

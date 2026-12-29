@@ -1,0 +1,15 @@
+exit 0
+--- stdout
+headers: StringRecord(["date", "category", "amount", "note"])
+2024-01-03 food        12.50 lunch
+2024-01-04 travel     230.00 train, second class
+2024-01-04 food         8.20 -
+2024-01-09 office      49.99 a "good" keyboard
+2024-01-11 travel      17.35 taxi
+category,count,total,largest
+food,2,20.7,12.5
+office,1,49.99,49.99
+travel,2,247.35,230.0
+row ["1", "2"] at line 2
+error: CSV error: record 2 (line: 3, byte: 8): found record with 1 fields, but the previous record has 2 fields
+--- stderr

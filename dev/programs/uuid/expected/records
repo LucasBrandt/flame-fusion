@@ -1,0 +1,21 @@
+exit 0
+--- stdout
+6639460f-3425-5329-8097-a58f06127860 3f10dbe8-4cbd-5e31-9b1f-af0cb9dda9cf
+6639460f342553298097a58f06127860 {6639460f-3425-5329-8097-a58f06127860} urn:uuid:6639460f-3425-5329-8097-a58f06127860
+3F10DBE8-4CBD-5E31-9B1F-AF0CB9DDA9CF 3f10dbe8-4cbd-5e31-9b1f-af0cb9dda9cf
+5 Some(Sha1) true
+{"id":"6639460f-3425-5329-8097-a58f06127860","name":"first"}
+true
+true
+true
+true
+"": invalid length: found 0
+"6ba7b810": invalid length: found 8
+"6ba7b810-9dad-11d1-80b4-00c04fd430cg": invalid character: found `g` at 35
+"6ba7b810-9dad-11d1-80b400c04fd430c8": invalid group count: expected 5, found 4
+4 false true
+07070707-0707-4707-8707-070707070707 9341084582143711041633657074628364039
+(117901063, 1799, 18183, [135, 7, 7, 7, 7, 7, 7, 7])
+Some("a") None
+ffffffff-ffff-ffff-ffff-ffffffffffff
+--- stderr

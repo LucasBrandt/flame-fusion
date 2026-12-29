@@ -1,0 +1,17 @@
+exit 0
+--- stdout
+ dir
+  README.md 5
+  src dir
+    src/deep dir
+      src/deep/lib.rs 7
+    src/main.rs 13
+2 rust files
+["src/deep/lib.rs", "src/main.rs"]
+true false Pattern syntax error near position 0: invalid range pattern
+"e\ntwo"
+true true true
+false
+true
+false IO error for operation on /no/such/dir: No such file or directory (os error 2)
+--- stderr

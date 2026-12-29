@@ -1,0 +1,14 @@
+exit 0
+--- stdout
+comment " two items "
+empty "empty" in feed/item
+Item { id: 1, title: "Rust & Ruby", tags: ["hot=yes"] }
+Item { id: 2, title: "a < b", tags: [] }
+<?xml version="1.0" encoding="UTF-8"?>
+<list>
+  <entry n="1">Rust &amp; Ruby</entry>
+  <entry n="2">a &lt; b</entry>
+  <total kind="count"/>
+</list>
+ill-formed document: expected `</b>`, but `</a>` was found
+--- stderr

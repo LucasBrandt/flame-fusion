@@ -1,0 +1,15 @@
+exit 0
+--- stdout
+[20, 30, 35, 50, 60, 70, 90] in the arena
+1-x
+cleaning up
+Ok(10)
+throwing away [1, 2, 3, 4]
+cleaning up
+Err("failed")
+[("a", 3), ("b", 2), ("c", 1)] false
+Some(("c", 1)) Some(3)
+{"a": 30}
+true true
+true
+--- stderr

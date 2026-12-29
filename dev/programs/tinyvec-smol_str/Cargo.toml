@@ -1,0 +1,13 @@
+[package]
+name = "uses-tinyvec-smol_str"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+tinyvec = { version = "1", features = ["alloc"] }
+smol_str = "0.3"
+phf = { version = "0.11", features = ["macros"] }
+unicase = "2"

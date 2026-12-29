@@ -1,0 +1,13 @@
+exit 0
+--- stdout
+1 + 2 * x = Ok(7.0)
+(1+2)*3 - 4/8 = Ok(8.5)
+max(1, x*2, sqrt(16)) * pi = Ok(18.84)
+y + 1 = Err("no y")
+sqrt(1, 2) = Err("cannot call sqrt with 2 arguments")
+"2 * (3 + 4" fails at 10: "2 * (3 + 4\n          ^\ninvalid operand\nexpected `)`"
+"1 + " fails at 2: "1 + \n  ^\n"
+"" fails at 0: "\n^\ninvalid operand"
+Ok(Bin(Var("a"), '-', Num(1.0)))
+Ok((" rest", 42)) true
+--- stderr

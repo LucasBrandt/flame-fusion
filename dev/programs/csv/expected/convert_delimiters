@@ -1,0 +1,5 @@
+exit 0
+--- stdout
+"\"row\"\t\"who\"\t\"where\"\r\n1\t\"ANN\"\t\"Oslo\"\r\n2\t\"BOB\"\t\"San; Jose\"\r\n3\t\"CID\"\t\"unknown\"\r\n"
+3 rows, headers 3
+--- stderr
