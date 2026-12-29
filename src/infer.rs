@@ -5257,7 +5257,7 @@ impl Cx {
         loop {
             let cur = self.shallow(&chain[chain.len() - 1]);
             if let Ty::Fn(ps, r) = &cur {
-                self.chains.insert(f.id, chain);
+                self.chains.insert(id, chain);
                 self.check_args(args, ps);
                 return *r.clone();
             }

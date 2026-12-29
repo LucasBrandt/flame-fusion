@@ -5779,7 +5779,7 @@ impl Gen {
             return format!("Rust.call_once({})", vals.join(", "));
         }
         let s = self.hold(f);
-        let s = match self.cx.chains.get(&f.id).cloned() {
+        let s = match self.cx.chains.get(&e.id).cloned() {
             Some(chain) => self.follow(s, &chain),
             None => s,
         };
