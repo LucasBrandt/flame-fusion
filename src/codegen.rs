@@ -6104,7 +6104,10 @@ impl Gen {
             }
             if sig.name == "hash_slice" {
                 let ht = strip(&c.args[c.args.len() - 1]);
-                let all = self.hash_into(&args[0], &con1("Vec", strip(&self.cx.full(&c.self_ty))), &args[1], &ht);
+                // `u8::hash_slice` says what it is a slice of, `Hash::hash_slice` does not.
+                let own = strip(&self.cx.full(&c.self_ty));
+                let item = if con_name(&own) == "Hash" { c.args[c.args.len() - 2].clone() } else { own };
+                let all = self.hash_into(&args[0], &con1("Vec", item), &args[1], &ht);
                 return all[all.find("; ").unwrap() + 2..].to_string();
             }
             if sig.rb.is_empty() {
