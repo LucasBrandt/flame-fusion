@@ -366,14 +366,8 @@ Each with a program that shows it. Take one out when it is fixed.
 - `flat_map` over arrays does not know its exact `size_hint`; `[(); usize::MAX]` has no `windows` or `chunks`.
 - A pointer to a list of another type of the same size, such as `*mut bool` into a `[u8]`, copies values and not bytes.
 - What `dev/ui.failing` has besides: backtraces, `-C panic=abort`, the options of the test runner.
-- `VecDeque<u8>` as a reader gives all it has in one `read`; std only up to where its ring wraps around.
 - `assert!(..)` with a condition of more than 78 characters: rustc breaks it over several lines, here it stays one.
-- A Display that panics by accident, in an `unwrap` or an index: `println!("a {}", x)` has printed `a ` by then in std, here
-  nothing. With a `panic!` or `unreachable!` in the Display, or one that prints, it is as in std (`Gen::interrupts`).
-- `fs::hard_link` of a symbolic link makes another symbolic link on macOS, not a second name for the same one.
-- Refused: `UnixDatagram`; `io::Error::from(NulError)`; `fn main() -> impl Termination`; `let g = |x| -> Result<i32, String> { Ok(x? + 1) }; g(Ok(1))`.
-- A program started with stdout or stderr closed (`prog 2>&-`): Rust puts `/dev/null` there, Ruby may have put a pipe of its own
-  there by the time we look, and writing ends the program.
 - Procedural macros: a doc comment in a `TokenStream` prints as `#[doc = r" x"]`, in rustc as `/// x`; and two streams put
   together (`a.extend(b)`) print with a space where they meet, in rustc without.
-- `println!("{:?}", std::thread::Builder::new())` shows only the name; std also `stack_size` and `no_hooks`.
+- On macOS the system refuses `set_read_timeout` on a socket whose other end is gone (EINVAL); here a timeout is kept in Ruby, so
+  it is Ok. And a program started with `>&-` on Linux still finds a broken pipe there, where Rust has put `/dev/null` (`Rust.deaf?`).

@@ -796,6 +796,14 @@ impl Gen {
                 roots.push(Callee { sig: id, args: Vec::new(), self_ty: s.self_ty.clone() });
             }
         }
+        // `fn main() -> impl Termination`, and tests like that, are called by nobody else.
+        let starts: Vec<String> = if self.test { tests.into_iter().collect() } else { vec!["main".to_string()] };
+        for id in starts.iter().filter_map(|n| self.cx.fns.get(n).copied()).collect::<Vec<_>>() {
+            if !self.cx.sigs[id].generics.is_empty() {
+                let of = vec![self.cx.returned(id)];
+                roots.push(Callee { sig: id, args: of, self_ty: unit() });
+            }
+        }
         for c in &roots {
             self.instance(c);
         }
@@ -816,15 +824,19 @@ impl Gen {
             }
         }
         self.drain();
-        // `fn main() -> ExitCode`, or anything else that can say how the program went.
-        if let Some(id) = self.cx.fns.get("main").copied() {
-            let ret = self.cx.sigs[id].ret.clone();
+        // `fn main() -> ExitCode`, or anything else that can say how the program went. Tests do that, too.
+        for name in &starts {
+            let Some(id) = self.cx.fns.get(name).copied() else { continue };
+            let ret = self.cx.returned(id);
             let plain = match &ret {
                 Ty::Con(n, args) => n == "()" || (n == "Result" && args[0] == unit()),
                 _ => true,
             };
-            if !plain && !self.test {
-                self.report = self.cx.callee_in(&ret, &con("std::Termination"), "report").map(|c| self.name_ref(&c));
+            if !plain {
+                if let Some(c) = self.cx.callee_in(&ret, &con("std::Termination"), "report") {
+                    let report = self.name_ref(&c);
+                    self.reports.insert(name.clone(), report);
+                }
                 self.drain();
             }
         }
@@ -1420,7 +1432,7 @@ impl Gen {
         if self.test {
             let mut rows = Vec::new();
             for t in &user.tests {
-                let fallible = con_name(&self.cx.sigs[self.cx.fns[&t.name]].ret) == "Result";
+                let fallible = self.reports.contains_key(&t.name) || con_name(&self.cx.returned(self.cx.fns[&t.name])) == "Result";
                 let ignore = t.ignore.as_ref().map(|s| quoted(s)).unwrap_or("nil".to_string());
                 let panics = t.panics.as_ref().map(|s| quoted(s)).unwrap_or("nil".to_string());
                 let id = self.instances.iter().find(|i| i.callee.sig == self.cx.fns[&t.name]).unwrap();
@@ -1428,7 +1440,11 @@ impl Gen {
                     Some(_) => quoted(&format!("{}:{}:{}", crate::ast::file_of(t.at.0), crate::ast::line_in_file(t.at.0), t.at.1)),
                     None => "nil".to_string(),
                 };
-                rows.push(format!("  [{}, {}, {}, {}, {}, -> {{ {}{} }}],", quoted(&t.path), ignore, panics, at, fallible, id.name, if id.name.starts_with(|c: char| c.is_uppercase()) { "()" } else { "" }));
+                let mut call = format!("{}{}", id.name, if id.name.starts_with(|c: char| c.is_uppercase()) { "()" } else { "" });
+                if let Some(name) = self.reports.get(&t.name) {
+                    call = format!("{}.{}.code", call, self.resolve(name, usize::MAX));
+                }
+                rows.push(format!("  [{}, {}, {}, {}, {}, -> {{ {} }}],", quoted(&t.path), ignore, panics, at, fallible, call));
             }
             start = Some(format!("Rust.run_tests([\n{}\n])", rows.join("\n")));
         } else if user.fns.iter().any(|f| f.name == "main") {
@@ -1439,9 +1455,9 @@ impl Gen {
             if self.aborts {
                 how.push("aborts: true");
             }
-            let body = match &self.report {
+            let body = match self.reports.get("main") {
                 Some(name) => format!("Rust.exit(main.{}.code)", self.resolve(name, usize::MAX)),
-                None if con_name(&self.cx.sigs[self.cx.fns["main"]].ret) == "Result" => "Rust.finish(main)".to_string(),
+                None if con_name(&self.cx.returned(self.cx.fns["main"])) == "Result" => "Rust.finish(main)".to_string(),
                 None => "main".to_string(),
             };
             let c_main = self.cx.fns.get("main").is_some_and(|id| self.cx.sigs[*id].params.len() == 2);

@@ -1,0 +1,67 @@
+a [1 |true
+a [1 2] b
+|false
+p un |true
+Holds { a: 1, u: un |true
+Holds {
+    a: 1,
+    u: un |true
+V([un 1, un |true
+x |true
+gen |true
+gen |true
+dyn |true
+cell |true
+cell rc 1
+|false
+|true
+lock |true
+fine sub 1
+|true
+Ok("str ")
+|true
+Ok("vec [7 ")
+true
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+111
+inner 222
+5 333
+last 

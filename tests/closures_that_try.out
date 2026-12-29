@@ -1,0 +1,8 @@
+Ok(2) Err("e")
+Some(8) None
+Ok(5) Err(Mine("invalid digit found in string"))
+"12.5"
+invalid digit found in string
+invalid float literal
+Some(2) None
+None

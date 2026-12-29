@@ -1678,7 +1678,7 @@ impl atomic {
 impl Builder {
     #[rb("Rust::Builder.new")] fn new() -> Builder;
     fn name(self, s: String) -> Builder;
-    #[rb("$0")] fn stack_size(self, n: usize) -> Builder;
+    fn stack_size(self, n: usize) -> Builder;
 }
 
 impl thread {

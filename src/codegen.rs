@@ -54,6 +54,8 @@ pub struct Gen {
     ahead: Vec<String>,          // what a format string needs done before it
     settled: Vec<(usize, String)>, // format arguments that are in a variable by now
     pub test: bool,
+    brittle: HashSet<String>, // types whose own Display or Debug may panic by accident, with a line half printed
+    spawns: bool, // there are other threads
     interrupts: bool, // some Display or Debug prints, or panics on purpose: what is printed goes piece by piece, too
     streams: bool, // some formatting may fail or be watched, so `write!` has to go piece by piece
     fails: bool,   // the program makes a fmt::Error somewhere
@@ -84,7 +86,7 @@ pub struct Gen {
     pub passed: HashMap<usize, usize>, // functions given to something generic over them, by expression: see note_passed
     pub items: HashSet<usize>, // functions in variables of their very own type: see note_items
     pub def_std: String, // or where in the real std, if it is std's and says so
-    pub report: Option<String>, // Termination::report, if main returns something unusual
+    pub reports: HashMap<String, String>, // Termination::report, if main or a test returns something unusual
     pub used_types: HashSet<String>,
     pub foreign: HashSet<String>, // see Program: written out only if used
     pub globals: HashSet<String>,
@@ -512,6 +514,68 @@ fn find_risky(bodies: &[(&String, &Block, usize)]) -> HashSet<String> {
 }
 
 // Items that are there already, or come out of a collection: nobody notices when they are asked for.
+// Can it panic where nobody says `panic!`? By overflow, an index, an unwrap, a RefCell that is taken.
+fn stumbles(b: &Block) -> bool {
+    const METHODS: [&str; 26] = [
+        "unwrap", "expect", "unwrap_err", "expect_err", "borrow", "borrow_mut", "lock", "pow", "abs", "sum", "product", "split_at", "split_at_mut", "remove", "swap", "swap_remove", "insert",
+        "drain", "chunks", "chunks_exact", "windows", "step_by", "clamp", "copy_from_slice", "rem_euclid", "div_euclid",
+    ];
+    fn is_float(e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Float(_) => true,
+            ExprKind::Cast(_, t) => ["f32", "f64"].contains(&con_name(t).as_str()),
+            ExprKind::Unary(_, x) => is_float(x),
+            ExprKind::Binary(_, a, b) => is_float(a) || is_float(b),
+            _ => false,
+        }
+    }
+    let mut found = false;
+    walk_block(b, &mut |e| {
+        found = found || match &e.kind {
+            ExprKind::Index(_, _) => true,
+            ExprKind::Binary(op, _, _) => ["+", "-", "*", "/", "%", "<<", ">>"].contains(&op.as_str()) && !is_float(e),
+            ExprKind::Assign(op, _, x) => op != "=" && !is_float(x),
+            ExprKind::Unary(op, x) => op == "-" && !matches!(&x.kind, ExprKind::Int(_, _)) && !is_float(x),
+            ExprKind::Method(_, m, _, _) => METHODS.contains(&m.as_str()),
+            ExprKind::Macro(m, _) => m.starts_with("assert"),
+            _ => false,
+        };
+    });
+    found
+}
+
+// The types that have a `fmt` of their own which stumbles, itself or in a function that it calls.
+fn find_brittle(p: &Program, calls: &HashMap<String, HashSet<String>>, bodies: &Vec<(&String, &Block, usize)>) -> HashSet<String> {
+    let mut chancy: HashSet<String> = bodies.iter().filter(|(n, b, line)| *n != "fmt" && !is_lib_line(*line) && stumbles(b)).map(|(n, _, _)| n.to_string()).collect();
+    loop {
+        let more: Vec<String> = calls.iter().filter(|(n, seen)| *n != "fmt" && !chancy.contains(*n) && seen.iter().any(|s| chancy.contains(s))).map(|(n, _)| n.clone()).collect();
+        if more.is_empty() {
+            break;
+        }
+        chancy.extend(more);
+    }
+    let mut out = HashSet::new();
+    for im in p.impls.iter().filter(|im| !is_lib_line(im.line)) {
+        for b in im.fns.iter().filter(|f| f.name == "fmt").filter_map(|f| f.body.as_ref()) {
+            let mut risky = stumbles(b);
+            walk_block(b, &mut |e| {
+                risky = risky || match &e.kind {
+                    ExprKind::Method(_, m, _, _) => chancy.contains(m),
+                    ExprKind::Path(path) => chancy.contains(&path.canon[path.canon.len() - 1]),
+                    _ => false,
+                }
+            });
+            if risky {
+                out.insert(con_name(&strip(&im.self_ty)));
+            }
+        }
+    }
+    if calls.iter().any(|(n, seen)| seen.contains("from_fn") && (chancy.contains(n) || n == "fmt")) {
+        out.insert("FromFn".to_string());
+    }
+    out
+}
+
 fn is_still(items: &Expr) -> bool {
     match &items.kind {
         ExprKind::Array(_, _) | ExprKind::Macro(_, _) | ExprKind::Range(_, _, _) | ExprKind::Repeat(_, _, _) => true,
@@ -745,13 +809,15 @@ impl Gen {
             noisy.extend(more);
         }
         self.interrupts = noisy.contains("fmt");
+        self.spawns = words.contains("spawn") || words.contains("spawn_scoped");
+        self.brittle = find_brittle(p, &calls, &bodies);
         let channel = words.contains("channel") || words.contains("sync_channel");
         self.counts = ["unwrap_or_clone", "increment_strong_count", "decrement_strong_count", "from_raw", "downgrade", "new_cyclic", "strong_count", "try_unwrap", "make_mut", "get_mut", "into_inner"].iter().any(|w| words.contains(*w));
         self.asks_error = ["downcast_ref", "downcast_mut", "downcast", "is"].iter().any(|w| words.contains(*w));
         self.asks_size = words.contains("size_hint") || words.contains("capacity");
         // Whether a collect() reuses the memory of the Vec it came from is a matter of capacities, too.
         let hints = hints || (words.contains("as_ptr") || words.contains("as_mut_ptr")) && words.contains("into_iter") && words.contains("collect");
-        self.asks_capacity = hints || GROWN.iter().any(|w| words.contains(*w)) || self.cx.sigs.iter().any(|s| GROWS.iter().any(|w| s.rb.contains(*w)) && words.contains(&s.name));
+        self.asks_capacity = hints || self.placed.contains("rings") || GROWN.iter().any(|w| words.contains(*w)) || self.cx.sigs.iter().any(|s| GROWS.iter().any(|w| s.rb.contains(*w)) && words.contains(&s.name));
         self.huge = huge || words.iter().any(|w| ["MAX", "MIN", "pow", "parse", "finish", "from_str", "from_str_radix", "to_bits", "reverse_bits", "swap_bytes"].contains(&w.as_str()) || w.starts_with("wrapping_") || w.starts_with("overflowing_") || w.starts_with("rotate_") || w.starts_with("from_ne_") || w.starts_with("from_le_") || w.starts_with("from_be_"));
         self.clones = words.contains("clone") || words.contains("cycle");
         self.polls = words.contains("poll");
@@ -4432,6 +4498,20 @@ impl Gen {
         self.sinks || self.may_fail(e)
     }
 
+    // May printing this stop in the middle? What came before is out by then.
+    fn breaks_off(&mut self, e: &Expr) -> bool {
+        if (self.fails || self.interrupts) && self.may_fail(e) {
+            return true;
+        }
+        let ExprKind::Format(pieces) = &e.kind else { return false };
+        !self.brittle.is_empty() && pieces.iter().any(|p| {
+            p.arg.as_ref().is_some_and(|a| {
+                let t = self.ty(a);
+                self.compares_oddly(&t, &mut Vec::new(), &|g, n| g.brittle.contains(n) || n.starts_with("dyn"))
+            })
+        })
+    }
+
     fn may_fail(&mut self, e: &Expr) -> bool {
         match &e.kind {
             ExprKind::Format(pieces) => pieces.iter().any(|p| match &p.arg {
@@ -4703,9 +4783,9 @@ impl Gen {
                 self.in_matches = outer;
                 s
             }
-            "println" | "print" | "eprintln" | "eprint" if (self.fails || self.interrupts) && self.may_fail(&args[0]) => {
+            "println" | "print" | "eprintln" | "eprint" if self.breaks_off(&args[0]) => {
                 let to = if name.starts_with('e') { "$stderr" } else { "$stdout" };
-                format!("Rust.print_pieces({}, {}{})", to, self.arguments(&args[0]), if name.ends_with("ln") { ", \"\\n\"" } else { "" })
+                format!("{}.print_pieces({}, {}{})", if self.spawns { "Rust::Sys" } else { "Rust" }, to, self.arguments(&args[0]), if name.ends_with("ln") { ", \"\\n\"" } else { "" })
             }
             "println" | "eprintln" => {
                 let s = self.format_of(&args[0]);
@@ -4759,7 +4839,7 @@ impl Gen {
                         ExprKind::Macro(_, f) => &f[0],
                         _ => &args[1],
                     };
-                    if self.flat && (self.fails || self.interrupts) && self.may_fail(pieces) {
+                    if self.flat && self.breaks_off(pieces) {
                         // Only the trait's own way notices a Display that gives up halfway.
                         self.flat = false;
                         if let Some(id) = self.cx.under("std::Write", "write_fmt_pieces").first().copied() {
@@ -4773,7 +4853,7 @@ impl Gen {
                     ExprKind::Macro(_, f) => f[0].clone(),
                     _ => args[1].clone(),
                 };
-                if self.asks_capacity || self.streams && self.may_stop(&f) {
+                if self.asks_capacity || self.streams && self.may_stop(&f) || self.breaks_off(&f) {
                     return format!("{}.write_fmt({})", atom(&t), self.arguments(&f));
                 }
                 format!("{}.write_fmt(\"{}\")", atom(&t), self.format_of(&f))
@@ -8256,6 +8336,9 @@ impl Gen {
         }
         let r = tidier.as_str();
         let done = tidied.is_some() && name != "or_default";
+        if name == "as_slices" && !self.asks_capacity {
+            self.wants_placed.insert("rings".to_string()); // std reads a VecDeque<u8> by halves
+        }
         match if done { "" } else { name } {
             "collect" if con_name(out) == "String" && self.asks_capacity => {
                 let item = con_name(&payload(&recv_ty)[0]);

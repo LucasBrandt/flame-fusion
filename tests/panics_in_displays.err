@@ -1,0 +1,49 @@
+
+thread 'main' panicked at tests/panics_in_displays.rs:4:153:
+index out of bounds: the len is 1 but the index is 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/panics_in_displays.rs:5:143:
+called `Option::unwrap()` on a `None` value
+
+thread 'main' panicked at tests/panics_in_displays.rs:5:143:
+called `Option::unwrap()` on a `None` value
+
+thread 'main' panicked at tests/panics_in_displays.rs:5:143:
+called `Option::unwrap()` on a `None` value
+
+thread 'main' panicked at tests/panics_in_displays.rs:5:143:
+called `Option::unwrap()` on a `None` value
+
+thread 'main' panicked at tests/panics_in_displays.rs:6:197:
+attempt to subtract with overflow
+
+thread 'main' panicked at tests/panics_in_displays.rs:6:197:
+attempt to subtract with overflow
+
+thread 'main' panicked at tests/panics_in_displays.rs:4:123:
+index out of bounds: the len is 0 but the index is 0
+
+thread 'main' panicked at tests/panics_in_displays.rs:6:197:
+attempt to subtract with overflow
+
+thread 'main' panicked at tests/panics_in_displays.rs:7:131:
+RefCell already mutably borrowed
+err [1 
+thread 'main' panicked at tests/panics_in_displays.rs:4:153:
+index out of bounds: the len is 1 but the index is 1
+
+thread 'main' panicked at tests/panics_in_displays.rs:6:197:
+attempt to subtract with overflow
+
+thread 'main' panicked at tests/panics_in_displays.rs:6:197:
+attempt to subtract with overflow
+
+thread 'main' panicked at tests/panics_in_displays.rs:4:153:
+index out of bounds: the len is 1 but the index is 1
+
+thread 'main' panicked at tests/panics_in_displays.rs:6:197:
+attempt to subtract with overflow
+
+thread 'main' panicked at tests/panics_in_displays.rs:4:123:
+index out of bounds: the len is 0 but the index is 0

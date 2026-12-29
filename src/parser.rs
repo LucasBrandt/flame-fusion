@@ -1900,7 +1900,7 @@ impl Parser {
             }
             // `-> impl Shape`: one more type parameter, only that the function itself says what it is. See `Cx::reveal`.
             let first = bounds.iter().find(|b| !matches!(b, Ty::Con(n, _) if AUTO.contains(&n.as_str()) || n == "Clone" || n == "Copy"));
-            let ours = matches!(first, Some(Ty::Con(n, _)) if self.mods.traits.contains(n) && !crate::library::is_lib(n));
+            let ours = matches!(first, Some(Ty::Con(n, _)) if self.mods.traits.contains(n));
             if let (false, true, Some(list)) = (is_dyn, ours, self.impl_rets.as_mut()) {
                 let name = format!("impl#ret{}", list.len());
                 list.push(Generic { name: name.clone(), bounds, const_ty: None, default: None, maybe_unsized: false, called });

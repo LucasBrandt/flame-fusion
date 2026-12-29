@@ -83,7 +83,9 @@ module Rust
         ThreadHandle.new(t.path).adopt
         result = limited { t.body.call }
         # libtest prints an Err like this and counts it as a failure.
-        next unless t.fallible && result.is_a?(Err)
+        next unless t.fallible
+        next result != 0 if result.is_a?(::Integer) # what an ExitCode came to
+        next unless result.is_a?(Err)
         $stderr.puts "Error: #{Rust.debug(result.unwrap_err)}"
         true
       rescue *PANICS, ::StandardError, ::NotImplementedError => e

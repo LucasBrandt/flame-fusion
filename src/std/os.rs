@@ -275,6 +275,18 @@ pub mod unix {
         fn accept(h: &Handle) -> std::result::Result<(Handle, Option<PathBuf>), i32>;
         #[rb("Rust::Sys.unix_pair")]
         fn pair() -> std::result::Result<(Handle, Handle), i32>;
+        #[rb("Rust::Sys.unix_datagram($1)")]
+        fn datagram(path: &Path) -> std::result::Result<Handle, i32>;
+        #[rb("Rust::Sys.unix_loose")]
+        fn loose() -> std::result::Result<Handle, i32>;
+        #[rb("Rust::Sys.unix_pair(:DGRAM)")]
+        fn datagrams() -> std::result::Result<(Handle, Handle), i32>;
+        #[rb("Rust::Sys.unix_meet($1, $2)")]
+        fn meet(h: &Handle, path: &Path) -> std::result::Result<(), i32>;
+        #[rb("Rust::Sys.unix_receive($1, $2)")]
+        fn receive(h: &Handle, n: usize) -> std::result::Result<(Vec<u8>, Option<PathBuf>), i32>;
+        #[rb("Rust::Sys.unix_send($1, $2, $3)")]
+        fn send_to(h: &Handle, bytes: &[u8], path: &Path) -> std::result::Result<usize, i32>;
         #[rb("Rust::Sys.unix_name($1, $2)")]
         fn name(h: &Handle, peer: bool) -> std::result::Result<Option<PathBuf>, i32>;
 
@@ -449,6 +461,113 @@ pub mod unix {
 
             fn flush(&mut self) -> io::Result<()> {
                 Ok(())
+            }
+        }
+
+        pub struct UnixDatagram {
+            handle: Handle,
+        }
+
+        impl UnixDatagram {
+            pub fn bind<P: AsRef<Path>>(path: P) -> io::Result<UnixDatagram> {
+                Ok(UnixDatagram { handle: check(datagram(short(path.as_ref())?))? })
+            }
+
+            pub fn unbound() -> io::Result<UnixDatagram> {
+                Ok(UnixDatagram { handle: check(loose())? })
+            }
+
+            pub fn pair() -> io::Result<(UnixDatagram, UnixDatagram)> {
+                let (a, b) = check(datagrams())?;
+                Ok((UnixDatagram { handle: a }, UnixDatagram { handle: b }))
+            }
+
+            pub fn connect<P: AsRef<Path>>(&self, path: P) -> io::Result<()> {
+                check(meet(&self.handle, short(path.as_ref())?))
+            }
+
+            pub fn try_clone(&self) -> io::Result<UnixDatagram> {
+                Ok(UnixDatagram { handle: check(io::duplicate(&self.handle))? })
+            }
+
+            pub fn recv_from(&self, buf: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
+                let (bytes, path) = check(receive(&self.handle, buf.len()))?;
+                buf[..bytes.len()].copy_from_slice(&bytes);
+                Ok((bytes.len(), SocketAddr { path }))
+            }
+
+            pub fn recv(&self, buf: &mut [u8]) -> io::Result<usize> {
+                self.recv_from(buf).map(|r| r.0)
+            }
+
+            pub fn send_to<P: AsRef<Path>>(&self, buf: &[u8], path: P) -> io::Result<usize> {
+                check(send_to(&self.handle, buf, short(path.as_ref())?))
+            }
+
+            pub fn send(&self, buf: &[u8]) -> io::Result<usize> {
+                io::write_from(&self.handle, buf)
+            }
+
+            pub fn local_addr(&self) -> io::Result<SocketAddr> {
+                Ok(SocketAddr { path: check(name(&self.handle, false))? })
+            }
+
+            pub fn peer_addr(&self) -> io::Result<SocketAddr> {
+                Ok(SocketAddr { path: check(name(&self.handle, true))? })
+            }
+
+            pub fn set_read_timeout(&self, dur: Option<Duration>) -> io::Result<()> {
+                net::limit(&self.handle, "read", dur)
+            }
+
+            pub fn set_write_timeout(&self, dur: Option<Duration>) -> io::Result<()> {
+                net::limit(&self.handle, "write", dur)
+            }
+
+            pub fn read_timeout(&self) -> io::Result<Option<Duration>> {
+                Ok(net::limit_of(&self.handle, "read"))
+            }
+
+            pub fn write_timeout(&self) -> io::Result<Option<Duration>> {
+                Ok(net::limit_of(&self.handle, "write"))
+            }
+
+            pub fn set_nonblocking(&self, on: bool) -> io::Result<()> {
+                check(net::nonblocking(&self.handle, on))
+            }
+
+            pub fn take_error(&self) -> io::Result<Option<io::Error>> {
+                net::error_of(&self.handle)
+            }
+
+            pub fn shutdown(&self, how: Shutdown) -> io::Result<()> {
+                net::shut(&self.handle, how)
+            }
+        }
+
+        impl Drop for UnixDatagram {
+            fn drop(&mut self) {
+                close(&self.handle);
+            }
+        }
+
+        impl fmt::Debug for UnixDatagram {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                let mut d = f.debug_struct("UnixDatagram");
+                d.field("fd", &number(&self.handle));
+                if let Ok(a) = self.local_addr() {
+                    d.field("local", &a);
+                }
+                if let Ok(a) = self.peer_addr() {
+                    d.field("peer", &a);
+                }
+                d.finish()
+            }
+        }
+
+        impl AsRawFd for UnixDatagram {
+            fn as_raw_fd(&self) -> i32 {
+                number(&self.handle)
             }
         }
 

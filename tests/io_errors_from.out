@@ -1,0 +1,6 @@
+Err(Kind(OutOfMemory)) Err(Error { kind: InvalidInput, message: "data provided contains a nul byte" }) data provided contains a nul byte
+Ok(3)
+Ok(2)
+"a\n" 24
+oh
+15078539357604418979

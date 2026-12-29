@@ -243,6 +243,14 @@ module Rust
 
     def let_go(io) = (io.turn.leave; nil)
 
+    # print_pieces, where there are other threads: they have to wait until the line is done.
+    def print_pieces(io, args, tail = "")
+      hold(io)
+      Rust.print_pieces(io, args, tail)
+    ensure
+      let_go(io)
+    end
+
     # A macro's own output must not get between its answers, so that goes elsewhere.
     def macro_open
       @from, @to = $stdin.dup, $stdout.dup
@@ -426,10 +434,22 @@ module Rust
     def unix_connect(path) = unix(path) { |sock, addr| sock.connect(addr) }
     def unix_listen(path) = unix(path) { |sock, addr| sock.bind(addr); sock.listen(128) }
 
-    def unix(path)
+    def unix_datagram(path) = unix(path, :DGRAM) { |sock, addr| sock.bind(addr) }
+    def unix_loose = (require "socket"; try { ::Socket.new(:UNIX, :DGRAM).tap(&:binmode) })
+    def unix_meet(sock, path) = try { sock.connect(::Socket.sockaddr_un(path.s)); nil }
+    def unix_send(sock, bytes, path) = try { patiently(sock, :write) { sock.send(bytes.to_a.pack("C*"), 0, ::Socket.sockaddr_un(path.s)) } }
+
+    def unix_receive(sock, n)
+      try do
+        data, from = patiently(sock, :read) { manner(sock)[:nonblocking] ? sock.recvfrom_nonblock(n) : sock.recvfrom(n) }
+        Tuple[data.to_s.bytes, from&.unix? ? unix_path(from) : None]
+      end
+    end
+
+    def unix(path, kind = :STREAM)
       require "socket"
       try do
-        sock = ::Socket.new(:UNIX, :STREAM)
+        sock = ::Socket.new(:UNIX, kind)
         sock.binmode
         yield sock, ::Socket.sockaddr_un(path.s)
         sock
@@ -447,9 +467,9 @@ module Rust
       end
     end
 
-    def unix_pair
+    def unix_pair(kind = :STREAM)
       require "socket"
-      try { Tuple[*::Socket.pair(:UNIX, :STREAM).each(&:binmode)] }
+      try { Tuple[*::Socket.pair(:UNIX, kind).each(&:binmode)] }
     end
 
     def unix_name(sock, peer) = try { unix_path(peer ? sock.remote_address : sock.local_address) }
@@ -620,11 +640,14 @@ module Rust
 
     def rename(from, to) = try { File.rename(from.s, to.s); nil }
 
-    # macOS would link to what a symbolic link leads to; Rust asks for the link itself, and another one like it is as good.
+    # link() on macOS goes to what a symbolic link leads to, linkat() to the link itself.
     def link(from, to)
       try do
-        OS == "macos" && File.symlink?(from.s) ? File.symlink(File.readlink(from.s), to.s) : File.link(from.s, to.s)
-        nil
+        next File.link(from.s, to.s) && nil unless OS == "macos" && File.symlink?(from.s)
+        require "fiddle"
+        here, int, text = -2, Fiddle::TYPE_INT, Fiddle::TYPE_VOIDP
+        linkat = Fiddle::Function.new(Fiddle.dlopen(nil)["linkat"], [int, text, int, text, int], int)
+        raise SystemCallError.new(nil, Fiddle.last_error) unless linkat.call(here, from.s, here, to.s, 0) == 0
       end
     end
 

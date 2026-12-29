@@ -4541,6 +4541,7 @@ module Rust
 
   class Builder
     def name(s) = (@name = s; self)
+    def stack_size(n) = (@size = n; self)
     def spawn(&f) = Ok[JoinHandle.new(checked, &f)]
     def spawn_scoped(scope, &f) = Ok[scope.spawn(checked, &f)]
 
@@ -4549,7 +4550,7 @@ module Rust
       Rust.panic_in("std/src/thread/thread.rs:25:40", "thread name may not contain interior null bytes: NulError(#{at}, #{Rust.debug(@name.bytes)})")
     end
 
-    def fmt_debug(f) = f.debug_struct("Builder").field("name", @name ? Some[@name] : None).finish_non_exhaustive
+    def fmt_debug(f) = f.debug_struct("Builder").field("name", @name ? Some[@name] : None).field("stack_size", @size ? Some[@size] : None).field("no_hooks", false).finish
   end
 
   class ThreadId
@@ -5220,11 +5221,24 @@ module Rust
       @aborts = aborts # -C panic=abort
       exec(STACK, RbConfig.ruby, $PROGRAM_NAME, *ARGV) if deep && !ENV["RUBY_THREAD_VM_STACK_SIZE"] && File.file?($PROGRAM_NAME)
       Encoding.default_external = Encoding::UTF_8 # whatever the locale says
+      [$stdout, $stderr].each { |io| io.reopen(File::NULL, "w") if deaf?(io) }
       $stdout.sync = true # a line is out as soon as it is printed, whoever is waiting for it
       %w[HUP INT QUIT ALRM TERM USR1 USR2].each { |s| end_by(s) }
       TracePoint.new(:raise) { |t| panic_starts(t.raised_exception, t) }.enable(target_thread: nil)
       return ::Thread.new { run_main(&main) }.join if deep
       run_main(&main)
+    end
+
+    # Was this stream closed when the program started? Rust then puts /dev/null in its place, Ruby a pipe that nobody
+    # reads. One that somebody has just stopped reading looks the same, but is older than the program.
+    def deaf?(io)
+      return true if io.fcntl(3) & 3 == 0 # F_GETFL: it is only for reading, and Rust does not mind
+      return false unless OS == "macos" && (made = io.stat).pipe? && io.wait(IO::READABLE, 0)
+      require "fiddle"
+      about, size, int, at = "\0" * 648, [648].pack("Q"), Fiddle::TYPE_INT, Fiddle::TYPE_VOIDP
+      sysctl = Fiddle::Function.new(Fiddle.dlopen(nil)["sysctl"], [at, int, at, at, at, Fiddle::TYPE_LONG], int)
+      sysctl.call([1, 14, 1, $$].pack("i4"), 4, about, size, nil, 0) # KERN_PROC_PID; a kinfo_proc starts with when
+      made.ctime > Time.at(*about.unpack("ql"))
     end
 
     # A signal ends a program there and then. Ruby would unwind, and run destructors.

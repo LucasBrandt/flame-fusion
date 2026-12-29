@@ -1,3 +1,4 @@
+use std::io;
 use std::fmt;
 
 // An OsStr is a Ruby string, which may or may not be valid UTF-8, just like the real one.
@@ -498,6 +499,13 @@ impl fmt::Display for NulError {
 
 #[cfg(low)]
 impl std::error::Error for NulError {}
+
+#[cfg(low)]
+impl From<NulError> for io::Error {
+    fn from(_: NulError) -> io::Error {
+        io::plain_error(io::ErrorKind::InvalidInput, "data provided contains a nul byte")
+    }
+}
 
 #[cfg(low)]
 impl fmt::Display for FromBytesWithNulError {

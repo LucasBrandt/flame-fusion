@@ -283,6 +283,12 @@ impl From<ErrorKind> for Error {
     }
 }
 
+impl From<TryReserveError> for Error {
+    fn from(_: TryReserveError) -> Error {
+        ErrorKind::OutOfMemory.into()
+    }
+}
+
 // ---- Read ----
 
 // A `usize` that stands for the capacity a real Vec would have here.

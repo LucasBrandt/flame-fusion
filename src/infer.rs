@@ -139,6 +139,7 @@ enum Pending {
     CowFrom(Ty, Ty), // `Cow::from(x)`: the types of x and of what the Cow borrows
     Total(Ty, Ty, &'static str), // what a sum or product comes to, of these items
     Bound(Ty, Ty), // what was passed for a type parameter, and a trait it needs
+    Try(Ty, Ty, Ty, usize), // `x?`: the type of x, what is left of it, what is returned, and the line
     Reveal(Callee, String, Ty), // `-> impl Trait`: which type parameter stands for it, and what the caller has for it
 }
 
@@ -2391,6 +2392,13 @@ impl Cx {
                     return;
                 }
             }
+            Pending::Try(t, out, ret, line) => {
+                if self.known(t) {
+                    let got = self.tried(t, ret, *line);
+                    self.unify(out, &got);
+                    return;
+                }
+            }
             Pending::Total(sum, item, tr) => {
                 if self.known(sum) {
                     // A `Poly<_>`: the impl knows what of. As an `Option<Poly<_>>`, of what is in the items.
@@ -2415,6 +2423,27 @@ impl Cx {
             }
         }
         self.pending.push(p);
+    }
+
+    // What is left of `t` after a `?`, in something that returns `ret`.
+    fn tried(&mut self, t: &Ty, ret: &Ty, line: usize) -> Ty {
+        let t = self.shallow(t);
+        if let Some(a) = result_args(&t) {
+            self.tries.push((a[1].clone(), ret.clone())); // what a closure returns may only show later
+        }
+        match t {
+            Ty::Con(n, args) if n == "Option" || n == "Result" => args[0].clone(),
+            Ty::Con(n, args) if n == "Poll" => match self.shallow(&args[0]) {
+                Ty::Con(m, inner) if m == "Result" => con1("Poll", inner[0].clone()),
+                Ty::Con(m, inner) if m == "Option" => match self.shallow(&inner[0]) {
+                    Ty::Con(k, x) if k == "Result" => con1("Poll", con1("Option", x[0].clone())),
+                    _ => die(line, "`?` needs a Result in this Poll"),
+                },
+                _ => die(line, "`?` needs a Result in this Poll"),
+            },
+            Ty::Con(n, args) if n == "ControlFlow" => args[1].clone(),
+            _ => die(line, "`?` needs a Result or an Option"),
+        }
     }
 
     // <to as TryFrom<from>>::Error
@@ -4048,6 +4077,18 @@ impl Cx {
         Inst { params, ret, callee }
     }
 
+    // What main or a test returns, also if all it says is `impl Termination`.
+    pub fn returned(&mut self, id: usize) -> Ty {
+        let sig = Rc::clone(&self.sigs[id]);
+        match sig.generics.first() {
+            Some(g) => {
+                let c = Callee { sig: id, args: vec![con("_")], self_ty: unit() };
+                self.reveal(&c, g).unwrap_or(sig.ret.clone())
+            }
+            None => sig.ret.clone(),
+        }
+    }
+
     // The type behind the `impl Trait` that `c` returns, once it is clear what `c` is: whatever comes
     // out of checking its body.
     fn reveal(&mut self, c: &Callee, name: &str) -> Option<Ty> {
@@ -5482,22 +5523,14 @@ impl Cx {
             ExprKind::Try(inner) => {
                 let t = self.infer(inner);
                 self.solve_pending();
-                if let (Some(a), Some(r)) = (result_args(&self.shallow(&t)), self.rets.last()) {
-                    self.tries.push((a[1].clone(), r.clone())); // what a closure returns may only show later
+                let ret = self.rets.last().cloned().unwrap_or(unit());
+                if !self.known(&t) {
+                    // `|x| Ok(x? + 1)`: whoever calls it says what it is.
+                    let out = self.fresh();
+                    self.pending.push(Pending::Try(t, out.clone(), ret, e.line));
+                    return out;
                 }
-                match self.shallow(&t) {
-                    Ty::Con(n, args) if n == "Option" || n == "Result" => args[0].clone(),
-                    Ty::Con(n, args) if n == "Poll" => match self.shallow(&args[0]) {
-                        Ty::Con(m, inner) if m == "Result" => con1("Poll", inner[0].clone()),
-                        Ty::Con(m, inner) if m == "Option" => match self.shallow(&inner[0]) {
-                            Ty::Con(k, x) if k == "Result" => con1("Poll", con1("Option", x[0].clone())),
-                            _ => die(e.line, "`?` needs a Result in this Poll"),
-                        },
-                        _ => die(e.line, "`?` needs a Result in this Poll"),
-                    },
-                    Ty::Con(n, args) if n == "ControlFlow" => args[1].clone(),
-                    _ => die(e.line, "`?` needs a Result or an Option"),
-                }
+                self.tried(&t, &ret, e.line)
             }
             ExprKind::If(_, _, _) | ExprKind::Match(_, _) => self.branches(e, None),
             ExprKind::Let(p, inner) => {

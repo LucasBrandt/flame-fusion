@@ -60,6 +60,7 @@ pub fn makers(name: &str) -> &[&str] {
         "std::TcpStream" => &["std::TcpStream", "std::TcpListener"],
         "std::UnixStream" => &["std::UnixStream", "std::UnixListener"],
         "std::UnixListener" => &["std::UnixListener"],
+        "std::UnixDatagram" => &["std::UnixDatagram"],
         "std::TcpListener" => &["std::TcpListener"],
         "std::UdpSocket" => &["std::UdpSocket"],
         "std::OwnedFd" => &["std::OwnedFd"],
