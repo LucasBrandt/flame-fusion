@@ -8037,7 +8037,7 @@ impl Gen {
     fn hash_into(&mut self, s: &str, t: &Ty, h: &str, ht: &Ty) -> String {
         if let Ty::Ref(x) | Ty::RefMut(x) = t {
             // Where somebody takes addresses, a reference to a number is a place.
-            let inner = if self.wants_cell(t) { format!("{}.v", atom(s)) } else { s.to_string() };
+            let inner = if self.wants_cell(t) { format!("Rust.deref({})", strip_parens(s)) } else { s.to_string() };
             return self.hash_into(&inner, x, h, ht);
         }
         let own = strip(t);
