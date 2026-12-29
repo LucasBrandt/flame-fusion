@@ -1,4 +1,4 @@
-# 3263 of 3272 pass, 9 rejected, 0 wrong
+# 3263 of 3272 pass, 9 rejected, 0 wrong of rust-1.101.0
 core/src/alloc/mod.rs:62 reject: error: Ruby allocates everything its own way, so an allocator of your own would never be asked
 core/src/alloc/mod.rs:515 reject: error: a global allocator would have to see every allocation, but Ruby makes them its own way
 core/src/any.rs:672 reject: error: Verneuil does not keep the lifetimes that tell such function types apart

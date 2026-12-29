@@ -70,16 +70,17 @@ class Comparison
     known = main || {}
     results = pool(list, Etc.nprocessors / 2) { |x| (want = reference(x)) && [x, *verdict(x, want)] }.compact
     # A busy machine can make an example time out: ask again, with less going on, before calling it broken.
-    again, results = results.partition { |x, kind, _| kind == "wrong" && (known[x.id].nil? || fickle?(x.src)) }
+    again, results = results.partition { |x, kind, _| %w[wrong refuse].include?(kind) && (known[x.id].nil? || fickle?(x.src)) }
     results += pool(again, 3) { |x, *| [x, *verdict(x, look_again(x, reference(x)))] }
     results = results.map { |x, *rest| [x.id, *rest] }.sort_by { |id, *| order(id) }
 
     count = results.group_by { |r| r[1] }.transform_values(&:size)
-    summary = "#{count["ok"].to_i} of #{results.size} pass, #{count["reject"].to_i} rejected, #{count["wrong"].to_i} wrong"
+    # Refused: compiled, but stopped with an error that says what Ruby cannot do.
+    summary = "#{count["ok"].to_i} of #{results.size} pass, #{count["reject"].to_i} rejected, #{"#{count["refuse"]} refused while running, " if count["refuse"]}#{count["wrong"].to_i} wrong"
     bad = results.reject { |r| r[1] == "ok" }
     worse = []
     if whole
-      worse = main ? bad.select { |id, kind, _| known[id].nil? || (kind == "wrong" && known[id].start_with?("reject")) } : []
+      worse = main ? bad.select { |id, kind, _| known[id].nil? || (kind == "wrong" && !known[id].start_with?("wrong")) } : []
       puts "newly passing: #{(known.keys - bad.map(&:first)).size}"
       worse.each { |id, kind, why| puts "REGRESSION #{id} #{"is not on main's list, and will not be added: it is " if known[id].nil?}#{kind}: #{why}" }
     else
@@ -180,6 +181,6 @@ class Comparison
     end
     return ["ok", ""] if status == want[1] && same.all?
     return ["wrong", "stderr differs: #{first_difference(err, want[2])}"] if status == want[1] && same[0]
-    ["wrong", status == want[1] ? "stdout differs: #{first_difference(out, want[0])}" : "exit #{status}: #{err.strip.gsub(/\s*\n\s*/, " | ").gsub(ROOT, "").gsub("#{MAIN}/target/rust-ui/tests/ui/", "")[0, 220]}"]
+    [err.match?(/\((Rust::Unsupported|NotImplementedError)\)$/) ? "refuse" : "wrong", status == want[1] ? "stdout differs: #{first_difference(out, want[0])}" : "exit #{status}: #{err.strip.gsub(/\s*\n\s*/, " | ").gsub(ROOT, "").gsub("#{MAIN}/target/rust-ui/tests/ui/", "")[0, 220]}"]
   end
 end
