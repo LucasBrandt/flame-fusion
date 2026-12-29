@@ -1,0 +1,3 @@
+use std::os::fd::{OwnedFd, FromRawFd, AsRawFd}; use std::fs::File; use std::io::Write; unsafe extern "C" { fn dup(old: i32) -> i32; fn dup2(old: i32, new: i32) -> i32; }
+fn to(file: OwnedFd) -> OwnedFd { unsafe { let o = dup(1); assert_ne!(o, -1); let r = OwnedFd::from_raw_fd(o); assert_eq!(dup2(file.as_raw_fd(), 1), 1); r } }
+fn main() { let p = std::env::temp_dir().join(format!("sw{}", std::process::id())); let f = File::create(&p).unwrap(); let mut s = std::io::stdout(); s.write(b"foo\n").unwrap(); s.flush().unwrap(); let o = to(f.into()); s.write(b"bar\n").unwrap(); s.flush().unwrap(); to(o); println!("{:?}", std::fs::read_to_string(&p).unwrap()); std::fs::remove_file(&p).unwrap(); }

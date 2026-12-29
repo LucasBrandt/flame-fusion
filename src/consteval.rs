@@ -7,6 +7,7 @@ use crate::ast::*;
 use crate::codegen::float_limit;
 use crate::infer::*;
 use crate::names::{int_bits, is_signed};
+use crate::program::con_args;
 
 const CLEVER: &str = "this constant is too clever to use in a type";
 const FUEL: usize = 4_000_000;
@@ -36,6 +37,7 @@ struct Room<'a> {
     env: &'a HashMap<String, Ty>, // type and const parameters
     vars: Vec<(String, Val)>,
     fuel: usize,
+    known: Vec<(Ty, Ty)>, // the bounds of this function: a type, and the trait it has
 }
 
 pub fn unit_val() -> Val {
@@ -89,7 +91,7 @@ impl Cx {
 
     // None if it depends on something not known yet.
     pub fn constant_in(&self, e: &Expr, env: &HashMap<String, Ty>) -> Option<i128> {
-        let mut room = Room { env, vars: Vec::new(), fuel: FUEL };
+        let mut room = Room { env, vars: Vec::new(), fuel: FUEL, known: Vec::new() };
         match self.value(e, &mut room) {
             Ok(Val::Int(n, _)) => Some(n),
             Ok(_) => self.clever(e.line),
@@ -140,7 +142,7 @@ impl Cx {
         let mut next = 0;
         for v in &def.variants {
             if let Some(d) = &v.discr {
-                next = self.number(d, &mut Room { env: &none, vars: Vec::new(), fuel: FUEL })?.0;
+                next = self.number(d, &mut Room { env: &none, vars: Vec::new(), fuel: FUEL, known: Vec::new() })?.0;
             }
             if v.name == variant {
                 return Ok(wrap(next, &discr_type(&def.repr)));
@@ -443,6 +445,9 @@ impl Cx {
     // The type and the variant that a path to a constructor names.
     fn made_by(&self, p: &Path, env: &HashMap<String, Ty>) -> (String, String) {
         let last = p.canon[p.canon.len() - 1].clone();
+        if let (1, "Some" | "None" | "Ok" | "Err") = (p.canon.len(), last.as_str()) {
+            return (if last == "Some" || last == "None" { "Option" } else { "Result" }.to_string(), last);
+        }
         let owner = match &p.owner {
             Some(t) => con_name(&self.lower_in(t, env)),
             None if p.canon.len() > 1 => con_name(&self.lower_in(&con(&p.canon[p.canon.len() - 2]), env)),
@@ -482,7 +487,12 @@ impl Cx {
                 Some(t) => self.lower_in(t, room.env),
                 None => self.lower_in(&Ty::Con(p.canon[p.canon.len() - 2].clone(), p.owner_gens.clone()), room.env),
             };
+            // `T::VALUE` with a `T: MultipleOf<Second, u32>`
+            let by = room.known.iter().find(|(t, b)| *t == owner && self.has_const(&con_name(b), name)).map(|k| k.1.clone());
+            let written = &p.canon[p.canon.len() - 2];
+            let by = by.or(if p.owner.is_some() && self.has_const(written, name) { Some(Ty::Con(written.clone(), p.owner_gens.clone())) } else { None });
             match &self.shallow(&owner) {
+                _ if by.is_some() => {}
                 Ty::Param(_) | Ty::Proj(_, _, _) => return Err(Stop::Unknown),
                 Ty::Con(n, _) if n == "char" && name.starts_with("MAX_LEN_UTF") => return Ok(Val::Int(if name.ends_with("16") { 2 } else { 4 }, "usize".to_string())),
                 Ty::Con(n, _) if is_int(n) && ["BITS", "MAX", "MIN"].contains(&name.as_str()) => {
@@ -498,17 +508,20 @@ impl Cx {
                 Ty::Con(n, _) if self.enums.get(n).is_some_and(|d| d.variants.iter().any(|v| v.name == *name)) => return Ok(Val::Data(n.clone(), name.clone(), Vec::new())),
                 _ => {}
             }
-            if let Some(at) = self.const_at(&owner, name, None) {
+            if let Some(at) = self.const_at(&owner, name, by.as_ref()) {
                 let env = self.const_env(&at, &owner);
-                let v = self.const_vals.get(&at.key).ok_or(Stop::Clever(e.line))?;
-                let v = self.value(v, &mut Room { env: &env, vars: Vec::new(), fuel: room.fuel })?;
+                let v = self.const_vals.get(&at.key).ok_or(if at.in_trait { Stop::Unknown } else { Stop::Clever(e.line) })?;
+                let v = self.value(v, &mut Room { env: &env, vars: Vec::new(), fuel: room.fuel, known: Vec::new() })?;
                 return Ok(self.consts.get(&at.key).map(|t| typed(v.clone(), t)).unwrap_or(v));
             }
         }
         if let Some(v) = self.const_vals.get(name) {
             let none = HashMap::new();
-            let v = self.value(v, &mut Room { env: &none, vars: Vec::new(), fuel: room.fuel })?;
+            let v = self.value(v, &mut Room { env: &none, vars: Vec::new(), fuel: room.fuel, known: Vec::new() })?;
             return Ok(self.consts.get(name).map(|t| typed(v.clone(), t)).unwrap_or(v));
+        }
+        if name == "None" {
+            return Ok(Val::Data("Option".to_string(), name.clone(), Vec::new()));
         }
         if self.structs.contains_key(name) {
             return Ok(Val::Data(name.clone(), String::new(), Vec::new()));
@@ -526,12 +539,34 @@ impl Cx {
             let l = self.layout_of(&t).map_err(|_| Stop::Unknown)?;
             return Ok(Val::Int(if name == "size_of" { l.size } else { l.align } as i128, "usize".to_string()));
         }
+        if name == "assert_unchecked" {
+            return Ok(unit_val());
+        }
         let vals = self.values(args, room)?;
-        let owner = match &p.owner {
-            Some(t) => con_name(&self.lower_in(t, room.env)),
-            None if p.canon.len() > 1 => con_name(&self.lower_in(&con(&p.canon[p.canon.len() - 2]), room.env)),
-            None => String::new(),
+        if let (Some(big), [Val::List(bytes)]) = (match name { "from_be_bytes" => Some(true), "from_le_bytes" => Some(false), _ => None }, vals.as_slice()) {
+            // `u32::from_be_bytes([0, 1, 2, 3])`
+            let mut n = 0i128;
+            for i in 0..bytes.len() {
+                let Val::Int(b, _) = &bytes[if big { i } else { bytes.len() - 1 - i }] else { return Err(Stop::Clever(e.line)) };
+                n = n.checked_mul(256).and_then(|n| n.checked_add(*b)).ok_or(Stop::Clever(e.line))?;
+            }
+            let of = p.canon[p.canon.len().saturating_sub(2)].as_str();
+            let of = con_name(&self.shallow(&self.lower_in(&con(of), room.env)));
+            return if is_int(&of) { Ok(Val::Int(wrap(n, &of), of)) } else { Err(Stop::Clever(e.line)) };
+        }
+        if let (true, Some(Val::Int(n, _))) = (name.ends_with("is_nought"), vals.first()) {
+            return Ok(flag(*n == 0)); // what NonZero::new asks, in src/std/num.rs
+        }
+        let whole = match &p.owner {
+            Some(t) => self.lower_in(t, room.env),
+            None if p.canon.len() > 1 => self.lower_in(&Ty::Con(p.canon[p.canon.len() - 2].clone(), p.owner_gens.clone()), room.env),
+            None => con(""),
         };
+        let owner = con_name(&whole);
+        if let (true, Some(Ty::Con(own, _))) = (p.canon == ["Self"], room.env.get("Self")) {
+            let fields = vals.into_iter().enumerate().map(|(i, v)| (format!("_{}", i), self.as_field(own, &format!("_{}", i), v))).collect();
+            return Ok(Val::Data(own.clone(), String::new(), fields));
+        }
         // `Some(3)`, `Meters(5)`
         let variant = self.enums.get(&owner).is_some_and(|d| d.variants.iter().any(|v| v.name == name));
         if variant || p.canon.len() == 1 && self.structs.contains_key(name) || ["Some", "Ok", "Err"].contains(&name) {
@@ -539,26 +574,60 @@ impl Cx {
             let fields = vals.into_iter().enumerate().map(|(i, v)| (format!("_{}", i), self.as_field(&ty, &format!("_{}", i), v))).collect();
             return Ok(Val::Data(ty, variant, fields));
         }
-        let f = if owner.is_empty() || self.const_fns.contains_key(name) && !self.is_user(&owner) {
+        let mut env = HashMap::new();
+        let f = if owner.is_empty() || self.const_fns.contains_key(name) && self.under(&owner, name).is_empty() {
             self.const_fns.get(name).cloned()
         } else {
-            self.under(&owner, name).first().map(|id| Rc::clone(&self.defs[*id]))
+            let ids = self.under(&owner, name);
+            ids.iter().find(|i| self.defs[**i].is_const).or(ids.first()).map(|id| {
+                self.matches(&self.sigs[*id].self_ty, &whole, &mut env); // `impl<const MIN: u8> Ranged<MIN>`
+                Rc::clone(&self.defs[*id])
+            })
         };
         let f = f.filter(|f| f.is_const).ok_or(Stop::Clever(e.line))?;
-        let mut env = HashMap::new();
         for (g, t) in f.generics.iter().zip(&p.gens) {
             env.insert(g.name.clone(), self.lower_in(t, room.env));
+        }
+        // What the arguments say: `per(Second)` for a `fn per<T>(larger: T)`.
+        for (param, v) in f.params.iter().zip(&vals) {
+            let name = param.ty.as_ref().map(con_name).unwrap_or_default();
+            let of = match v {
+                Val::Data(t, _, _) if !t.is_empty() => con(t),
+                Val::Int(_, t) if !t.is_empty() => con(t),
+                _ => continue,
+            };
+            if !env.contains_key(&name) && f.generics.iter().any(|g| g.name == name) {
+                env.insert(name, of);
+            }
         }
         if let Some(t) = room.env.get("Self").filter(|_| p.segs[0] == "Self") {
             env.insert("Self".to_string(), t.clone());
         } else if !owner.is_empty() {
-            env.insert("Self".to_string(), con(&owner));
+            env.insert("Self".to_string(), whole);
+        }
+        // And what the caller has been promised about them: `T: MultipleOf<U, Output>` says what U is.
+        for g in &f.generics {
+            let Some(t) = env.get(&g.name).cloned() else { continue };
+            for b in &g.bounds {
+                let Some((_, have)) = room.known.iter().find(|(k, h)| *k == t && con_name(h) == con_name(b)) else { continue };
+                for (want, have) in con_args(b).iter().zip(con_args(have)) {
+                    let name = con_name(want);
+                    if !env.contains_key(&name) && f.generics.iter().any(|g| g.name == name) {
+                        env.insert(name, have);
+                    }
+                }
+            }
         }
         self.run_fn(&f, vals, &env, room, e.line)
     }
 
     fn run_fn(&self, f: &FnDef, args: Vec<Val>, env: &HashMap<String, Ty>, room: &mut Room, line: usize) -> Out {
-        let mut inner = Room { env, vars: Vec::new(), fuel: room.fuel };
+        let mut inner = Room { env, vars: Vec::new(), fuel: room.fuel, known: Vec::new() };
+        for g in &f.generics {
+            if let Some(t) = env.get(&g.name) {
+                inner.known.extend(g.bounds.iter().map(|b| (t.clone(), self.lower_in(b, env))));
+            }
+        }
         let mut args = args.into_iter();
         if f.self_kind != SelfKind::Static {
             inner.vars.push(("self".to_string(), args.next().ok_or(Stop::Clever(line))?));
@@ -596,12 +665,13 @@ impl Cx {
             (Val::List(l), "len") => return usize(l.len()),
             (Val::List(l), "is_empty") => return Ok(flag(l.is_empty())),
             (Val::Data(_, v, mut f), "unwrap" | "expect") if v == "Some" || v == "Ok" => return Ok(f.remove(0).1),
+            (Val::Data(ty, _, mut f), "get") if ty.ends_with("NonZero") && f.len() == 1 => return Ok(f.remove(0).1),
             (Val::Data(_, v, _), "is_some" | "is_ok") => return Ok(flag(v == "Some" || v == "Ok")),
             (Val::Data(_, v, _), "is_none" | "is_err") => return Ok(flag(v == "None" || v == "Err")),
             (Val::Int(n, t), _) => (n, t),
             (x @ Val::Data(_, _, _), _) => {
                 let Val::Data(ty, _, _) = &x else { return Err(Stop::Clever(e.line)) };
-                let f = self.under(ty, name).first().map(|id| Rc::clone(&self.defs[*id])).filter(|f| f.is_const).ok_or(Stop::Clever(e.line))?;
+                let f = self.under(ty, name).iter().map(|id| Rc::clone(&self.defs[*id])).find(|f| f.is_const).ok_or(Stop::Clever(e.line))?;
                 let env: HashMap<String, Ty> = [("Self".to_string(), con(ty))].into_iter().collect();
                 let all = std::iter::once(x.clone()).chain(vals).collect();
                 return self.run_fn(&f, all, &env, room, e.line);
@@ -628,6 +698,19 @@ impl Cx {
             "div_ceil" if y > 0 && x >= 0 => same(Some((x + y - 1) / y)),
             "next_multiple_of" if y > 0 && x >= 0 => same(Some((x + y - 1) / y * y)),
             "abs" => same(x.checked_abs()),
+            "unsigned_abs" if is_signed(&t) && bits < 128 => Ok(Val::Int(x.abs(), t.replacen('i', "u", 1))),
+            "to_be_bytes" | "to_le_bytes" if bits > 0 && x >= 0 => {
+                let mut bytes: Vec<Val> = (0..bits / 8).map(|i| Val::Int(x >> (i * 8) & 255, "u8".to_string())).collect();
+                if name == "to_be_bytes" {
+                    bytes.reverse();
+                }
+                Ok(Val::List(bytes))
+            }
+            "cast_unsigned" if is_signed(&t) && bits < 128 => Ok(Val::Int(if x < 0 { x + (1i128 << bits) } else { x }, t.replacen('i', "u", 1))),
+            "cast_signed" if is_int(&t) && !is_signed(&t) && bits < 128 => {
+                let signed = t.replacen('u', "i", 1);
+                Ok(Val::Int(wrap(x, &signed), signed))
+            }
             "abs_diff" => Ok(Val::Int((x - y).abs(), t.replace('i', "u").replace("uuze", "usize"))),
             "rem_euclid" if y != 0 => same(Some(x.rem_euclid(y))),
             "div_euclid" if y != 0 => same(Some(x.div_euclid(y))),

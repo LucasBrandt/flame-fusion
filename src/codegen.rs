@@ -6184,6 +6184,36 @@ impl Gen {
 
     // ---- paths and calls ----
 
+    // `u8::MAX`, `f64::EPSILON`, `f32::consts::PI`
+    fn std_const(&mut self, e: &Expr, real: &str, written: &str, last: &str) -> Option<String> {
+        if is_int(real) && ["MAX", "MIN", "BITS"].contains(&last) {
+            return Some(int_const(real, last));
+        }
+        if written == "consts" && ["OS", "ARCH", "FAMILY"].contains(&last) {
+            return Some(format!("Rust::{}", last));
+        }
+        if is_float(real) || written == "consts" {
+            let single = real == "f32" || con_name(&self.ty(e)) == "f32";
+            let whole = float_limit(single, last);
+            if !whole.is_empty() {
+                return Some(whole.to_string());
+            }
+            let s = float_const(single, last);
+            if !s.is_empty() {
+                return Some(if single { format!("{}.f32", atom(s)) } else { s.to_string() });
+            }
+        }
+        match (real, last) {
+            ("char", "UNICODE_VERSION") => Some("Tuple[18, 0, 0]".to_string()),
+            ("char", "MAX_LEN_UTF8") => Some("4".to_string()),
+            ("char", "MAX_LEN_UTF16") => Some("2".to_string()),
+            ("char", "REPLACEMENT_CHARACTER") => Some(":\"\u{FFFD}\"".to_string()),
+            ("char", "MIN") => Some(":\"\\0\"".to_string()),
+            ("char", "MAX") => Some(":\"\\u{10FFFF}\"".to_string()),
+            _ => None,
+        }
+    }
+
     fn path_const(&mut self, e: &Expr, p: &Path) -> String {
         let last = p.canon[p.canon.len() - 1].clone();
         if p.canon.len() < 2 {
@@ -6199,31 +6229,11 @@ impl Gen {
             None => self.cx.lower(&Ty::Con(written.clone(), p.owner_gens.clone())),
         };
         let real = con_name(&owner);
-        if is_int(&real) && ["MAX", "MIN", "BITS"].contains(&last.as_str()) {
-            return int_const(&real, &last);
-        }
-        if written == "consts" && ["OS", "ARCH", "FAMILY"].contains(&last.as_str()) {
-            return format!("Rust::{}", last);
-        }
-        if is_float(&real) || written == "consts" {
-            let single = real == "f32" || con_name(&self.ty(e)) == "f32";
-            let whole = float_limit(single, &last);
-            if !whole.is_empty() {
-                return whole.to_string();
+        // Not if a trait of the program's was asked, see `Cx::path`.
+        if !self.cx.const_res.contains_key(&e.id) {
+            if let Some(s) = self.std_const(e, &real, &written, &last) {
+                return s;
             }
-            let s = float_const(single, &last);
-            if !s.is_empty() {
-                return if single { format!("{}.f32", atom(s)) } else { s.to_string() };
-            }
-        }
-        match (real.as_str(), last.as_str()) {
-            ("char", "UNICODE_VERSION") => return "Tuple[18, 0, 0]".to_string(),
-            ("char", "MAX_LEN_UTF8") => return "4".to_string(),
-            ("char", "MAX_LEN_UTF16") => return "2".to_string(),
-            ("char", "REPLACEMENT_CHARACTER") => return ":\"\u{FFFD}\"".to_string(),
-            ("char", "MIN") => return ":\"\\0\"".to_string(),
-            ("char", "MAX") => return ":\"\\u{10FFFF}\"".to_string(),
-            _ => {}
         }
         let at = match self.cx.const_res.get(&e.id) {
             Some((at, t)) => Some((at.clone(), self.cx.full_own(t))),

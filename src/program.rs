@@ -928,7 +928,7 @@ impl Gen {
                 Some((at, t)) => self.cx.const_env(at, t),
                 None => HashMap::new(),
             };
-            self.const_queue.push(ConstJob { id, name: name.clone(), value: v, ty: subst(&ty, &env), env, at: owner.map(|x| x.0) });
+            self.const_queue.push(ConstJob { id, name: name.clone(), value: v, ty: self.cx.renormalize(&subst(&ty, &env)), env, at: owner.map(|x| x.0) });
         }
         name
     }

@@ -1545,7 +1545,7 @@ impl Cx {
     }
 
     // Projections inside a type may have become solvable once parameters are filled in.
-    fn renormalize(&self, t: &Ty) -> Ty {
+    pub fn renormalize(&self, t: &Ty) -> Ty {
         match t {
             Ty::Proj(b, name, of) => {
                 let b = self.renormalize(b);
@@ -6117,7 +6117,11 @@ impl Cx {
             if p.canon.len() > 2 && p.canon[0] == "f32" && p.canon[1] == "consts" {
                 return con("f32");
             }
-            if let Some(t) = self.assoc_const(&owner, &p.canon[p.canon.len() - 2], &last) {
+            // `<u8 as Limits>::MIN`, or `T::MIN` with a `T: Limits`, is not `u8::MIN`.
+            let written = &p.canon[p.canon.len() - 2];
+            let by_trait = p.owner.is_some() && self.has_const(written, &last)
+                || self.known_as(&owner).is_some_and(|tag| self.promises(&tag).iter().any(|b| self.has_const(&con_name(b), &last)));
+            if let Some(t) = self.assoc_const(&owner, written, &last).filter(|_| !by_trait) {
                 return t;
             }
             if let Some(t) = self.assoc_value(e, p, &owner, &last) {
@@ -6277,6 +6281,11 @@ impl Cx {
             }
         }
         t
+    }
+
+    // Is there a trait of the program's called this that has such a constant?
+    pub fn has_const(&self, trait_name: &str, name: &str) -> bool {
+        self.traits.get(trait_name).is_some_and(|d| d.consts.iter().any(|c| c.name == name))
     }
 
     pub fn assoc_const(&self, owner: &Ty, written: &str, name: &str) -> Option<Ty> {

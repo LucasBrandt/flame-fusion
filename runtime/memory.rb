@@ -1507,7 +1507,7 @@ module Rust
     end
 
     def ffi(name, args, ret)
-      return (@ffi ||= {})[name] ||= Pthread.new(name) if Pthread.method_defined?(name)
+      return (@ffi ||= {})[name] ||= Pthread.new(name) if name.start_with?("pthread_") && Pthread.method_defined?(name)
       load_fiddle
       (@ffi ||= {})[name] ||= Foreigner.new(Fiddle::Function.new(Fiddle.dlopen(nil)[name], args.map { |a| ffi_type(a) }, ffi_type(ret)), args, ret)
     end
