@@ -231,8 +231,18 @@ module Rust
     def to_rc_of(size, align) = Rc.new(to_vec(size, align))
     def to_btree_map_of(size, align) = BTreeMap.from(to_vec(size, align)) { |pair| toss(pair) }
     def to_btree_set_of(size, align) = BTreeSet.new(to_vec(size, align)) { |x| toss(x) }
-    def to_hash_map = Rust.extend({}, self)
-    def to_hash_set = Rust.extend(Set.new, self)
+    def to_hash_set = into_table(Set.new) { |t, x| t.insert(x) || toss(x) }
+    def to_hash_map
+      into_table({}) do |t, (k, v)|
+        old = t.insert(k, v)
+        toss(Tuple[k, old.unwrap]) if old.some?
+      end
+    end
+
+    def into_table(table)
+      table.reserve(hint[0])
+      safely(table) { |x| yield(table, x) }
+    end
   end
 
   # Both halves make room for what is promised, and then take item by item.
@@ -311,7 +321,11 @@ module Rust
           items = Rust.iter(items)
           least = items.hint[0]
           x.reserve(x.empty? ? least : (least + 1) / 2)
-          items.for_each { |v| x.is_a?(::Set) || x.is_a?(HashTableSet) ? x.insert(v) : x.insert(*v) }
+          items.for_each do |v|
+            next x.insert(v) || items.toss(v) if x.is_a?(::Set) || x.is_a?(HashTableSet)
+            old = x.insert(*v)
+            items.toss(Tuple[v[0], old.unwrap]) if old.some?
+          end
           x
         else super
         end

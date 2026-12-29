@@ -1,0 +1,21 @@
+1
+d1 d2 made 1
+d1 d3 
+d1 ext
+d2 rem
+d2 d1 d3 cf
+d13 tr
+d5 set 1
+d7 d8 s2
+d1 bt
+d2 d20 dup
+btx
+rs
+d14 d4 d5 rs2
+d1 fill
+d6 ret
+d1 d2 efs
+d12 dd
+d1 d2 ocf
+bc true
+d12 d11 d21 d9 d6 d4 d3 

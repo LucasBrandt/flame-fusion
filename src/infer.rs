@@ -3184,7 +3184,9 @@ impl Cx {
                 found = Some((owner.clone(), e.generics.clone(), v.fields.clone(), v.shape, last.clone()));
             }
         }
-        if found.is_none() && !self.enums.contains_key(&owner) {
+        // `B::Z` is a constant of B's, whatever struct Z there may be.
+        let of_type = self.enums.contains_key(&owner) || self.structs.contains_key(&owner) || self.traits.contains_key(&owner) || self.env.contains_key(&owner) || is_int(&owner) || is_float(&owner);
+        if found.is_none() && !of_type {
             if let Some(s) = self.structs.get(&last) {
                 found = Some((last.clone(), s.generics.clone(), s.fields.clone(), s.shape, String::new()));
             }

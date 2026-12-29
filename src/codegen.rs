@@ -6145,7 +6145,9 @@ impl Gen {
                 // What collect() does.
                 let items = payload(ret);
                 let item = if sig.owner.ends_with("Map") { tuple(items.into_iter().take(2).collect()) } else { items[0].clone() };
-                return format!("{}.{}", atom(&args[0]), self.collector(&strip(ret), &item, line));
+                // `map(HashSet::from_iter)` passes what may not be an iterator yet.
+                let from = if is_word(&args[0]) { format!("Rust.iter({})", args[0]) } else { atom(&args[0]) };
+                return format!("{}.{}", from, self.collector(&strip(ret), &item, line));
             }
             if sig.owner == "mem" && sig.name == "drop" && self.any_drop {
                 return self.drop_value(&args[0], &c.args[0]);
@@ -6741,15 +6743,15 @@ impl Gen {
         if vals.len() > 1 {
             vals = self.guarded(&args.iter().take(vals.len()).collect(), vals, mark);
         }
-        if !sig.user && args.len() == 1 && (sig.name == "extend" || sig.name == "copy_from_slice") {
-            // From references to Copy things, if the items change in place.
+        if !sig.user && args.len() == 1 && sig.name == "extend" {
+            vals[0] = self.own_items(vals[0].clone(), &args[0], &c.self_ty);
+        }
+        if !sig.user && args.len() == 1 && sig.name == "copy_from_slice" {
             let whole = strip(&self.cx.full(&c.self_ty));
             let have = self.cx.item_of(&self.cx.types[args[0].id]).map(|t| self.cx.full(&t));
             if let (Some(have), Some(own)) = (have, self.cx.item_of(&whole)) {
                 let own = self.cx.full(&own);
-                if sig.name == "extend" && show(&peel(&have)) != show(&peel(&own)) && !scalar(&own) && con_name(&own) != "char" {
-                    vals[0] = format!("{}.copied", atom(&vals[0]));
-                } else if sig.name == "copy_from_slice" && !scalar(&own) {
+                if sig.name == "copy_from_slice" && !scalar(&own) {
                     vals[0] = self.dup_with(&vals[0], &whole, "deep_dup");
                 }
             }
@@ -7070,6 +7072,19 @@ impl Gen {
         Some(format!("{}.{}", all, how))
     }
 
+    // What extend() is given: from references to Copy things, those that change in place are copied.
+    fn own_items(&mut self, items: String, arg: &Expr, list: &Ty) -> String {
+        let whole = strip(&self.cx.full(list));
+        let have = self.cx.item_of(&self.cx.types[arg.id]).map(|t| self.cx.full(&t));
+        if let (Some(have), Some(own)) = (have, self.cx.item_of(&whole)) {
+            let own = self.cx.full(&own);
+            if show(&peel(&have)) != show(&peel(&own)) && !scalar(&own) && con_name(&own) != "char" {
+                return format!("{}.copied", atom(&items));
+            }
+        }
+        items
+    }
+
     // Whoever clones an iterator that has its items to itself clones the items.
     fn keeping(&mut self, s: String, t: &Ty) -> String {
         match t {
@@ -7361,11 +7376,13 @@ impl Gen {
             "extend" if !self.asks_capacity && (self.catches || self.any_drop) && tidied.is_none() && self.works(&args[0]) && ["Vec", "VecDeque", "LinkedList", "String", "HashMap", "HashSet"].contains(&sig.owner.as_str()) => {
                 // What came before a panic is there to stay.
                 let items = self.val(&args[0]);
+                let items = self.own_items(items, &args[0], &recv_ty);
                 return format!("Rust.extend({}, {})", r, items);
             }
             "extend" if self.asks_capacity && ["Vec", "VecDeque", "String", "HashMap", "HashSet"].contains(&sig.owner.as_str()) => {
                 let item = self.cx.item_of(&self.ty(&args[0])).map(|t| con_name(&self.cx.full(&t))).unwrap_or_default();
                 let items = self.val(&args[0]);
+                let items = self.own_items(items, &args[0], &recv_ty);
                 let kind = match sig.owner.as_str() {
                     "String" if item == "char" => ", :chars".to_string(),
                     "String" if is_con(&self.own_ty(&args[0]), "Array") && matches!(self.cx.item_of(&self.own_ty(&args[0])), Some(Ty::Ref(_))) => ", :whole".to_string(),
@@ -7381,7 +7398,7 @@ impl Gen {
                 let (size, align) = self.bytes_of(&payload(&recv_ty)[0]);
                 return format!("Rust::VecIter.new({}, {}, {})", r, size, align);
             }
-            "clone_from" if self.asks_capacity && self.kind(&recv_ty) == Kind::InPlace => {
+            "clone_from" if self.asks_capacity && tidied.is_none() && self.kind(&recv_ty) == Kind::InPlace && !self.needs_drop(&recv_ty) => {
                 let from = self.rv(&args[0]);
                 return format!("Rust.clone_from({}, {})", r, from);
             }
