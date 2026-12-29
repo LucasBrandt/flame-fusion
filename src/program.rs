@@ -640,9 +640,16 @@ impl Gen {
 
     // Ruby calls these by name, so they have to be there.
     fn runtime_methods(&mut self, tr: &str, t: &Ty) {
+        let of = match t {
+            Ty::Con(n, _) if self.cx.is_user(n) => n.clone(),
+            _ => String::new(),
+        };
         let mut wanted = Vec::new();
         if let Some(list) = self.trait_sigs.get(tr) {
             for id in list {
+                if !of.is_empty() && !self.heads[*id].is_empty() && self.heads[*id] != of {
+                    continue;
+                }
                 let s = &self.cx.sigs[*id];
                 let mut map = HashMap::new();
                 // `fn hash<H: Hasher>` is generic, but only ever meets one Hasher.
@@ -831,6 +838,11 @@ impl Gen {
         self.register(user, true);
         self.survey(user);
 
+        // Which of the program's types each is about, if there is just one.
+        self.heads = self.cx.sigs.iter().map(|s| match &s.self_ty {
+            Ty::Con(n, _) if self.cx.is_user(n) => n.clone(),
+            _ => String::new(),
+        }).collect();
         for (id, s) in self.cx.sigs.iter().enumerate() {
             if !s.trait_name.is_empty() && !s.in_trait {
                 self.trait_sigs.entry(s.trait_name.clone()).or_insert_with(Vec::new).push(id);
@@ -1228,12 +1240,16 @@ impl Gen {
             let mut order = Vec::new();
             let mut texts = Vec::new();
             for (i, x) in self.instances.iter().enumerate() {
-                texts.push(self.sites.told_apart(&self.resolve(&x.text, i)));
+                texts.push(String::new());
                 let key = format!("{}|{}|{}", x.home, x.base, x.is_static);
                 if !families.contains_key(&key) {
                     order.push(key.clone());
                 }
                 families.entry(key).or_insert_with(Vec::new).push(i);
+            }
+            // Only relatives are compared.
+            for i in families.values().filter(|f| f.len() > 1).flatten() {
+                texts[*i] = self.sites.told_apart(&self.resolve(&self.instances[*i].text, *i));
             }
             // Which families of a class have a name already.
             let mut owners: HashMap<String, Vec<String>> = HashMap::new();

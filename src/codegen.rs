@@ -76,6 +76,7 @@ pub struct Gen {
     pub vtables: Vec<VTable>,
     pub vtable_keys: HashMap<String, usize>,
     pub trait_sigs: HashMap<String, Vec<usize>>,
+    pub heads: Vec<String>, // by signature: see runtime_methods
     pub rnames: HashMap<String, Vec<usize>>,
     pub unnamed: HashMap<String, (usize, String, bool, bool)>, // see `tell_apart`: how many of these get names of their own, and what they share
     pub clashes: HashSet<String>,
@@ -955,6 +956,9 @@ impl Gen {
         }
         let mut seen = Vec::new();
         let answer = self.drops_in(t, &mut seen);
+        if !answer {
+            seen.into_iter().for_each(|k| { self.drop_memo.insert(k, false); });
+        }
         self.drop_memo.insert(key, answer);
         answer
     }
@@ -988,6 +992,9 @@ impl Gen {
                     let key = show(t);
                     if seen.contains(&key) {
                         return false;
+                    }
+                    if let Some(known) = self.drop_memo.get(&key) {
+                        return *known;
                     }
                     seen.push(key);
                     if self.any_drop && self.cx.has_impl(t, "Drop") {

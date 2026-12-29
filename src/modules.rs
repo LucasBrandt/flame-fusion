@@ -1,7 +1,7 @@
 // Which item does a path mean? Learns from the token stream, before parsing, what every module
 // declares and imports. Items keep their own name unless two of them clash; a dependency's items
 // always carry its crate's name.
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::Within;
@@ -51,6 +51,9 @@ pub struct Modules {
     pub types: HashSet<String>, // full names of structs, enums and unions
     pub no_value: HashSet<String>, // types and traits whose bare name means nothing in an expression
     pub std: HashSet<String>,
+    pub all_declared: bool, // nothing will be added to a module any more, only to blocks
+    crate_macros: RefCell<HashMap<String, Option<usize>>>, // what `$crate::..` stands for, by module and path
+    crate_values: RefCell<HashMap<String, Vec<String>>>,
     pub std_fns: HashSet<String>, // "thread::spawn"
     pub crates: Vec<Crate>,
     pub krate: usize, // the one being read
@@ -561,7 +564,22 @@ impl Modules {
         }
     }
 
+    // For paths that begin with `$crate`, once everything is declared: a macro writes the same ones over and over.
+    fn crate_key(&self, m: usize, segs: &Vec<String>) -> Option<String> {
+        if self.all_declared && segs.len() > 1 && segs[0].starts_with("$crate#") { Some(format!("{} {}", self.home(m), segs.join("::"))) } else { None }
+    }
+
     pub fn resolve_value(&self, m: usize, segs: &Vec<String>) -> Vec<String> {
+        let Some(key) = self.crate_key(m, segs) else { return self.find_value(m, segs) };
+        if let Some(known) = self.crate_values.borrow().get(&key) {
+            return known.clone();
+        }
+        let out = self.find_value(m, segs);
+        self.crate_values.borrow_mut().insert(key, out.clone());
+        out
+    }
+
+    fn find_value(&self, m: usize, segs: &Vec<String>) -> Vec<String> {
         self.want_value.set(true);
         let out = self.resolve(m, segs);
         self.want_value.set(false);
@@ -892,6 +910,16 @@ impl Modules {
 
     // The macro a path names, if it is one of the program's.
     pub fn find_macro(&self, m: usize, segs: &Vec<String>) -> Option<usize> {
+        let Some(key) = self.crate_key(m, segs) else { return self.search_macro(m, segs) };
+        if let Some(known) = self.crate_macros.borrow().get(&key) {
+            return *known;
+        }
+        let out = self.search_macro(m, segs);
+        self.crate_macros.borrow_mut().insert(key, out);
+        out
+    }
+
+    fn search_macro(&self, m: usize, segs: &Vec<String>) -> Option<usize> {
         let name = &segs[segs.len() - 1];
         if segs.len() > 1 {
             let at = self.module(m, &segs[..segs.len() - 1].to_vec())?;

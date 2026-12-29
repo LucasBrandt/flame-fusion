@@ -1548,9 +1548,10 @@ impl Cx {
     fn has_bounded_impl(&self, t: &Ty, trait_name: &str) -> bool {
         self.has_impl(t, trait_name) && {
             let t = self.shallow(t);
+            let name = name_in(&t);
             self.impls[trait_name].iter().any(|i| {
                 let mut map = HashMap::new();
-                i.user && self.matches(&i.self_ty, &t, &mut map) && self.bounds_hold(&i.bounds, &map)
+                i.user && i.could_be(name) && self.matches(&i.self_ty, &t, &mut map) && self.bounds_hold(&i.bounds, &map)
             })
         }
     }
