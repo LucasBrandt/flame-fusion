@@ -350,8 +350,11 @@ class Bounds:
   def var(s,t):
     v=s.vars(t); return s.r.choice(v) if v else s.lit(t)
   def e(s,t,d=2):
-    k=s.r.randrange(17)
+    k=s.r.randrange(19)
     if d<=0 or k<5: return s.var(t) if s.r.random()<.8 else s.lit(t)
+    if k>16:
+      u=s.r.choice(s.TYPES); by=s.r.choice(['u8','usize','u32']); at=f'({s.e(by,d-1)} {s.c("% 8","& 7","% 16","% 32","% 65")})'
+      return f'(({s.e(u,d-1)} >> {at} & 1) as {t})' if k==17 else f'(({s.e(u,d-1)} & (1 << {at}) {s.c("!=","==")} 0) as u8 as {t})'
     if k<9: return f'({s.e(t,d-1)} {s.c("+","-","+","-","*")} {s.small(t) if s.r.random()<.7 else s.e(t,d-1)})'
     if k==9: return f'({s.e(t,d-1)} {s.c("/","%","&","%","&")} {s.small(t)})'
     if k==10: return f'({s.e(t,d-1)} {s.c("/","%","&","|","^")} {s.e(t,d-1)})'
@@ -373,7 +376,15 @@ class Bounds:
   def cond(s): return ' && '.join(s.cmp() for _ in range(s.c(1,1,1,2,3))) if s.r.random()<.9 else f'{s.cmp()} || {s.cmp()}'
   def block(s,d): s.sc.append({}); b=' '.join(s.st(d) for _ in range(s.r.randint(1,4))); s.sc.pop(); return '{ '+b+' }'
   def st(s,d):
-    k=s.r.randrange(24); t=s.r.choice(s.TYPES)
+    k=s.r.randrange(28); t=s.r.choice(s.TYPES)
+    if k>23:
+      if d<=0: return f'o({s.e(t)});'
+      hi=s.lit(t) if s.r.random()<.5 else s.var(t); lo=f'{hi}.saturating_sub({s.r.randint(0,4)})' if s.r.random()<.6 else s.var(t); s.sc.append({}); v=s.new(t,False)
+      few=f'({lo}..{s.c("","=")}{hi}){s.c("",".rev()",".skip(1)")}.take(5)'; pick=s.cmp() if s.r.random()<.5 else f'{v} & 1 == 0'; b=' '.join(s.st(0) for _ in range(s.r.randint(1,2))); x=s.e(t); s.sc.pop()
+      if k==24: return f'for {v} in {few}.filter(|&{v}| {pick}) {{ if tick() {{ break; }} {b} }}'
+      if k==25: return f'for ({v}, x) in vec.iter().enumerate() {{ let {v} = {v}; o({v} + 1 - x.count_ones() as usize); }}'
+      if k==26: return f'o({few}.map(|{v}| {x}).collect::<Vec<_>>());'
+      return f'o({few}.filter(|&{v}| {pick}).map(|{v}| {x}).{s.c("last()","next()","max()","count()")});'
     if k<3: x=s.e(t); m=s.r.random()<.6; return f'let {"mut " if m else ""}{s.new(t,m)} = {x};'
     if k<8: m=s.vars(t,True); return f'{s.r.choice(m)} {s.c("+=","-=","=","+=","-=","*=")} {s.small(t) if s.r.random()<.7 else s.e(t)};' if m else f'o({s.e(t)});'
     if k<11 or d<=0: return f'o({s.e(t)});'

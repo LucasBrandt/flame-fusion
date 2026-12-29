@@ -556,7 +556,7 @@ impl Gen {
             // `impl Trait for &T`, where a reference to a number is a place: whatever that is.
             ("Rust::Cellular".to_string(), show(&own))
         } else if self.cx.is_user(&name) {
-            (name, args_of(&own))
+            (name, self.args_in(&own))
         } else {
             (self.core_home(&name), show(&own))
         };
@@ -600,7 +600,7 @@ impl Gen {
         if args.is_empty() {
             return type_name(&name);
         }
-        let shown = args_of(t);
+        let shown = self.args_in(t);
         let mut found = None;
         for (i, u) in self.type_uses.iter().enumerate() {
             if u.canon == name && u.args == shown {
@@ -613,6 +613,45 @@ impl Gen {
             self.touch(t);
         }
         format!("\u{3}{}\u{2}", found.unwrap())
+    }
+
+    fn args_in(&mut self, t: &Ty) -> String {
+        let plain = args_of(t);
+        let parts: Vec<String> = con_args(t).iter().map(|a| show(&unlabelled(a, true))).collect();
+        let shown = parts.join(", ");
+        if shown != plain {
+            self.by_closure.insert(shown.clone(), plain);
+        }
+        shown
+    }
+
+    // Not everybody who knows a type knows which closures it is made of. Where somebody did not, all types that
+    // differ only in their closures are one class.
+    fn merge_closures(&mut self) {
+        if self.by_closure.is_empty() {
+            return;
+        }
+        let known = std::mem::take(&mut self.by_closure);
+        let count = |args: &str| args.matches("closure<").count();
+        let all: Vec<(String, String)> = self.type_uses.iter().map(|u| (u.canon.clone(), u.args.clone())).chain(self.instances.iter().map(|i| (i.home.clone(), i.self_args.clone()))).collect();
+        let mut most: HashMap<(String, String), (usize, usize)> = HashMap::new();
+        for (name, args) in all {
+            let n = count(&args);
+            let plain = known.get(&args).cloned().unwrap_or(args);
+            let seen = most.entry((name, plain)).or_insert((n, n));
+            *seen = (seen.0.min(n), seen.1.max(n));
+        }
+        let merged = |name: &str, args: &str| known.get(args).filter(|p| most.get(&(name.to_string(), p.to_string())).is_some_and(|(a, b)| a != b)).cloned();
+        for u in &mut self.type_uses {
+            if let Some(p) = merged(&u.canon, &u.args) {
+                u.args = p;
+            }
+        }
+        for i in &mut self.instances {
+            if let Some(p) = merged(&i.home, &i.self_args) {
+                i.self_args = p;
+            }
+        }
     }
 
     // The first mention of a type brings in what its class needs.
@@ -928,6 +967,7 @@ impl Gen {
         if !self.complete {
             return String::new(); // nobody will see it
         }
+        self.merge_closures();
         self.settle_names();
         self.part_names();
         self.assemble(user, &heads)
@@ -1813,19 +1853,19 @@ pub fn con_args(t: &Ty) -> Vec<Ty> {
 }
 
 fn args_of(t: &Ty) -> String {
-    let parts: Vec<String> = con_args(t).iter().map(|a| show(&unlabelled(a))).collect();
+    let parts: Vec<String> = con_args(t).iter().map(|a| show(&unlabelled(a, false))).collect();
     parts.join(", ")
 }
 
 // How the checker found out that something is a function does not make it another type.
-fn unlabelled(t: &Ty) -> Ty {
+fn unlabelled(t: &Ty, closures: bool) -> Ty {
     match t {
         // But two closures are two types, where they have a size and an address.
-        Ty::Con(n, args) if n == "closure" && args.len() == 2 && !is_con(&args[1], "?") => Ty::Con(n.clone(), vec![unlabelled(&args[0]), args[1].clone()]),
-        Ty::Con(n, args) if ["closure", "once", "given", "fnptr", "fnitem", "dynfn"].contains(&n.as_str()) => unlabelled(&args[0]),
-        Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(|a| unlabelled(a)).collect()),
-        Ty::Ref(x) => ref_to(unlabelled(x)),
-        Ty::RefMut(x) => mut_to(unlabelled(x)),
+        Ty::Con(n, args) if closures && n == "closure" && args.len() == 2 && !is_con(&args[1], "?") => Ty::Con(n.clone(), vec![unlabelled(&args[0], closures), args[1].clone()]),
+        Ty::Con(n, args) if ["closure", "once", "given", "fnptr", "fnitem", "dynfn"].contains(&n.as_str()) => unlabelled(&args[0], closures),
+        Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(|a| unlabelled(a, closures)).collect()),
+        Ty::Ref(x) => ref_to(unlabelled(x, closures)),
+        Ty::RefMut(x) => mut_to(unlabelled(x, closures)),
         other => other.clone(),
     }
 }
