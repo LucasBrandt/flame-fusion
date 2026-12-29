@@ -2017,10 +2017,19 @@ impl Gen {
         s
     }
 
-    // What a `deref_mut` or `index_mut` of the program's gives, a `&mut t`, as the `t` itself.
-    fn twin(&mut self, s: &str, c: &Callee, args: &str, t: &Ty) -> String {
-        let cell = if self.kind(t) == Kind::Value { ".v" } else { "" };
-        format!("{}.{}{}{}", atom(s), self.name_ref(c), args, cell)
+    // What a `deref_mut` of the program's gives, a `&mut t`, as the `t` itself.
+    fn twin(&mut self, s: &str, c: &Callee, t: &Ty) -> String {
+        let v = if self.kind(t) == Kind::Value { ".v" } else { "" };
+        let name = self.name_ref(c);
+        if !self.uses_me(c) {
+            return format!("{}.{}{}", atom(s), name, v);
+        }
+        let cell = match s.strip_suffix(".v") {
+            Some(cell) => cell.to_string(),
+            None if is_word(&s.replace(".", "_").replace("@", "")) => format!("Rust::Ref.new(-> {{ {} }}, ->(new) {{ {} = new }})", s, s),
+            None => format!("Rust::Cell.temp({})", s),
+        };
+        format!("Rust.on({}) {{ |x, me| x.{}(me) }}{}", cell, name, v)
     }
 
     // One step of dereferencing, in Ruby.
@@ -2037,7 +2046,7 @@ impl Gen {
                 if self.writing {
                     if let Some(c) = self.cx.callee(from, "deref_mut", &Vec::new()) {
                         let t = self.cx.deref_step(from).map(|t| self.cx.full(&t)).unwrap_or(unit());
-                        return self.twin(&s, &c, "", &t);
+                        return self.twin(&s, &c, &t);
                     }
                 }
                 if let Some(c) = self.cx.callee(from, "deref", &Vec::new()) {
@@ -2208,7 +2217,22 @@ impl Gen {
             };
             if direct && matches!(object, Ty::Ref(_) | Ty::RefMut(_)) && self.cx.is_user_trait(&name[4..]) && self.cx.has_impl(&object, &name[4..]) {
                 let k = self.vtable(&object, &name[4..]);
+                if let (Ty::RefMut(x), true) = (&object, object == *have || matches!(have, Ty::Ref(_))) {
+                    // `Box::new(&mut n)`, or `&&mut n`: the cell is itself the object, and not how to get at it.
+                    if self.kind(x) == Kind::Value {
+                        s = format!("Rust::Cell.temp({})", s);
+                    }
+                }
                 return format!("\u{5}{}\u{6}{}\u{7}", k, s);
+            }
+            // std's `impl<W: Write> Write for &mut W` is W itself here, so the outer reference is one too many.
+            while let (Ty::RefMut(x), true) = (&h, direct && matches!(want, Ty::RefMut(_))) {
+                let inner = self.cx.full(x);
+                if !matches!(inner, Ty::RefMut(_)) || !self.cx.forwards(&inner, &name[4..]) {
+                    break;
+                }
+                s = self.step(s, &h);
+                h = inner;
             }
             let from = strip(&h);
             let fname = con_name(&from);
@@ -2683,10 +2707,10 @@ impl Gen {
                 format!("{}.ref_at(:{})", atom(&s), ident(name))
             }
             ExprKind::Index(base, i) => {
-                let s = self.base(base, e.id);
                 if self.cx.calls.get(&e.id).is_some() {
-                    return self.index_mut(e, &s, i);
+                    return self.index_mut(e, base, i);
                 }
+                let s = self.base(base, e.id);
                 let k = self.rv(i);
                 format!("{}.ref_at({})", atom(&s), k)
             }
@@ -2704,16 +2728,27 @@ impl Gen {
         }
     }
 
-    pub fn index_mut(&mut self, e: &Expr, base: &str, i: &Expr) -> String {
+    pub fn index_mut(&mut self, e: &Expr, base: &Expr, i: &Expr) -> String {
         let owner = self.cx.calls[&e.id].self_ty.clone();
         let mut owner = self.cx.full_own(&owner);
         while let Ty::Ref(x) | Ty::RefMut(x) = owner {
             owner = *x;
         }
         let it = self.own_ty(i);
-        let k = self.val(i);
         match self.cx.callee(&owner, "index_mut", &vec![it]) {
-            Some(c) => format!("{}.{}({})", atom(base), self.name_ref(&c), k),
+            Some(c) if self.uses_me(&c) => {
+                // An enum's `&mut self` is the cell that it lives in.
+                let chain = self.cx.chains.get(&e.id).cloned().unwrap_or(Vec::new());
+                let cell = self.as_written(e.id, &|g| g.cell(base, &chain));
+                let k = self.val(i);
+                let (x, me) = (free_name("x", &k), free_name("me", &k));
+                format!("Rust.on({}) {{ |{}, {}| {}.{}({}, {}) }}", cell, x, me, x, self.name_ref(&c), me, k)
+            }
+            Some(c) => {
+                let s = self.base(base, e.id);
+                let k = self.val(i);
+                format!("{}.{}({})", atom(&s), self.name_ref(&c), k)
+            }
             None => die(e.line, "this type implements Index but not IndexMut"),
         }
     }
@@ -2798,14 +2833,14 @@ impl Gen {
                 format!("{}.{} = {}", atom(&s), f, over(&old))
             }
             ExprKind::Index(base, i) => {
-                let s = self.base(base, target.id);
                 if self.cx.calls.get(&target.id).is_some() {
-                    let r = self.index_mut(target, &s, i);
+                    let r = self.index_mut(target, base, i);
                     return match self.kind(&t) {
                         Kind::InPlace => if drops { format!("Rust.overwrite({}, {})", r, v) } else { format!("{}.replace({})", r, v) },
                         Kind::Value => format!("{}.v = {}", r, v),
                     };
                 }
+                let s = self.base(base, target.id);
                 let k = self.rv(i);
                 let set = if con_name(&self.chain_end(target.id)) == "VecDeque" { "put_at" } else { "set" };
                 if drops {
@@ -3914,17 +3949,18 @@ impl Gen {
                 self.read_field(&s, name, &t)
             }
             ExprKind::Index(base, i) => {
+                if let (Some(c), true) = (self.cx.calls.get(&e.id).cloned(), self.written.contains(&e.id)) {
+                    let c = self.cx.close(&c);
+                    let it = self.own_ty(i);
+                    if self.cx.sigs[c.sig].user && self.cx.callee(&c.self_ty, "index_mut", &vec![it]).is_some() {
+                        let r = self.index_mut(e, base, i);
+                        let t = self.own_ty(e);
+                        return if self.kind(&t) == Kind::Value { format!("{}.v", r) } else { r };
+                    }
+                }
                 let s = self.base(base, e.id);
                 if let Some(c) = self.cx.calls.get(&e.id).cloned() {
                     let c = self.cx.close(&c);
-                    if self.written.contains(&e.id) && self.cx.sigs[c.sig].user {
-                        let it = self.own_ty(i);
-                        if let Some(m) = self.cx.callee(&c.self_ty, "index_mut", &vec![it]) {
-                            let k = self.val(i);
-                            let t = self.own_ty(e);
-                            return self.twin(&s, &m, &format!("({})", k), &t);
-                        }
-                    }
                     let k = self.val(i);
                     if self.cx.sigs[c.sig].rname == "[]" && c.args.is_empty() {
                         self.instance(&c);
@@ -4882,6 +4918,9 @@ impl Gen {
     }
 
     fn path(&mut self, e: &Expr, p: &Path) -> String {
+        if let Some(x) = self.cx.spelled.get(&e.id).cloned() {
+            return self.expr(&x);
+        }
         let n = p.segs.len();
         if n > 1 && p.segs[n - 2] == "Box" && ["new", "pin", "from"].contains(&p.segs[n - 1].as_str()) {
             return "->(x) { x }".to_string();
@@ -5300,6 +5339,12 @@ impl Gen {
         self.filling = Some(c.clone());
         let sig = self.cx.sigs[c.sig].clone();
         if !sig.user {
+            if sig.name == "from_str" && self.cx.in_rust(&con_name(&c.self_ty)) {
+                // `.map(FromStr::from_str)`: whose it is only came out later.
+                if let Some(own) = self.cx.callee(&c.self_ty, "from_str", &Vec::new()).filter(|own| self.cx.sigs[own.sig].user) {
+                    return self.static_call(&own, args, ret, line);
+                }
+            }
             if sig.name.ends_with("_in") && ["Box", "Vec"].contains(&sig.owner.as_str()) && !["System", "Global"].contains(&con_name(&c.args[c.args.len() - 1]).as_str()) {
                 die(line, "Ruby allocates everything its own way, so an allocator of your own would never be asked");
             }
@@ -5616,6 +5661,10 @@ impl Gen {
                     let v = self.val(&args[0]);
                     let copy = if p.segs[n - 1] == "from" { self.owned_list(&v, &self.own_ty(&args[0]), &out) } else { None };
                     return copy.unwrap_or(v);
+                }
+                if self.cx.res.contains_key(&e.id) {
+                    let name = p.canon[p.canon.len() - 1].clone();
+                    return self.method(e, &args[0], &name, &args[1..].to_vec(), false);
                 }
                 if let Some(c) = self.cx.calls.get(&f.id).cloned() {
                     let c = self.cx.close(&c);

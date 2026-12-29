@@ -339,8 +339,7 @@ impl Gen {
                 format!("Rust::Ptr.of({}, {})", self.expr(e), ty)
             }
             ExprKind::Index(base, i) if is_mut && by_cell => {
-                let s = self.base(base, e.id);
-                format!("Rust::Ptr.of({}, {})", self.index_mut(e, &s, i), ty)
+                format!("Rust::Ptr.of({}, {})", self.index_mut(e, base, i), ty)
             }
             ExprKind::Index(_, _) => format!("Rust::Ptr.of({}, {})", self.expr(e), ty),
             ExprKind::Unary(op, inner) if op == "*" => self.target(inner, &t, &ty, is_mut),

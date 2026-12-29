@@ -1,0 +1,21 @@
+Ok([Even(2), Even(4)])
+[Ok(Even(2)), Err("5 is odd")]
+[Ok(2), Err(TryFromIntError(PosOverflow))]
+Even(8) Err(TryFromIntError(PosOverflow))
+[Some(1), None, None]
+["ab", ""]
+[[1, 2], []]
+x-y 3
+[3, 3]
+[Some(3), None]
+[Ok(Some(3)), Ok(None), Err("e")]
+["p", "q"] {1}
+[Ok(5), Err("invalid digit found in string")]
+Ok(7) true
+Ok([A, B])
+[A, B]
+[1.0, 2.0]
+Ok([1, 2])
+Some(B) true Ok([4, 5])
+[A]
+[Ok(A)]

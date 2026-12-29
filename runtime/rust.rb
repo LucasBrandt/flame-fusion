@@ -956,7 +956,7 @@ module Rust
     attr_reader :cell, :tag
 
     def initialize(x, table, tag)
-      @cell = x.is_a?(Cellular) && !x.is_a?(Cell) ? x : Cell.new(x)
+      @cell = x.is_a?(Temp) || x.is_a?(Cellular) && !x.is_a?(Cell) ? x : Cell.new(x)
       @table, @tag = table, tag
       # `by_cell` is :self for what the trait object itself implements: `impl Display for dyn Shape`;
       # :value for an object that is a `&mut i32`, and so a cell already.

@@ -109,6 +109,15 @@ fn contents(t: &Ty) -> Option<Ty> {
     }
 }
 
+// Methods of the library whose types, or whose Ruby, take more than their signature to find out.
+const AS_METHODS: [&str; 16] = [
+    "parse", "try_into", "sum", "product", "collect", "cloned", "copied", "flatten", "transpose", "concat", "join", "connect", "unzip", "or_default", "is", "downcast_mut",
+];
+
+// Std's traits of which a type can have several, one for each argument.
+const OPEN_TO_ALL: [&str; 13] =
+    ["PartialEq", "PartialOrd", "AsRef", "AsMut", "Extend", "FromIterator", "Sum", "Product", "Add", "Sub", "Mul", "Div", "Rem"];
+
 #[derive(Clone, Debug)]
 enum Pending {
     Collect(Ty, Ty),
@@ -151,6 +160,7 @@ pub struct Cx {
     pub derefs: HashMap<usize, Expr>, // `x.deref()` that is `&*x`: the place
     pub once: HashSet<usize>, // calls that use up the closure
     pub editions: HashMap<usize, usize>,
+    pub spelled: HashMap<usize, Rc<Expr>>, // functions as values, as the closures they are taken for
     pub closure_rets: HashMap<usize, Ty>,
     pub reading: bool, // signatures, that is
     gave_up: std::cell::Cell<bool>,
@@ -3065,7 +3075,7 @@ impl Cx {
                     self.pending.push(Pending::Assoc(of, "=Idx".to_string(), None, item));
                 }
                 Ty::Con(tr, args) => {
-                    if self.traits.contains_key(tr) || tr == "Into" {
+                    if self.traits.contains_key(tr) || tr == "Into" || OPEN_TO_ALL.contains(&tr.as_str()) && self.impls.contains_key(tr) {
                         let wanted: Vec<Ty> = args.iter().filter(|a| !is_binding(a)).map(|a| subst(a, &map)).collect();
                         let mut open = Vec::new();
                         for a in &wanted {
@@ -3258,6 +3268,13 @@ impl Cx {
         }
         if !has_var(&of) && !args.iter().any(|a| has_var(a)) {
             return true;
+        }
+        if OPEN_TO_ALL.contains(&name.as_str()) {
+            // Of std's types nobody wrote down what they have; and a derive is one more way.
+            let own = self.derives(&con_name(&of), &name) && args.first().is_none_or(|a| self.matches(&of, a, &mut HashMap::new()));
+            if !self.is_user(&con_name(&of)) || own {
+                return !self.is_user(&con_name(&of));
+            }
         }
         let mut found: Vec<ImplInfo> = Vec::new();
         for i in self.impls.get(&name).unwrap_or(&Vec::new()) {
@@ -3911,7 +3928,7 @@ impl Cx {
             ExprKind::Assign(op, a, b) => self.assign(e, op, a, b),
             ExprKind::Call(f, args) => {
                 self.want = want;
-                let t = self.call(f, args);
+                let t = self.call(e, f, args);
                 if self.is_once(&self.types[f.id].clone()) {
                     self.once.insert(e.id);
                 }
@@ -4611,6 +4628,7 @@ impl Cx {
         };
         let i = self.resolve_fn(p, e.line, &first);
         self.calls.insert(e.id, i.callee.clone());
+        let as_call = !self.sigs[i.callee.sig].user && (AS_METHODS.contains(&last.as_str()) || last == "try_from");
         let mut ps = i.params;
         let kind = self.sigs[i.callee.sig].self_kind;
         match kind {
@@ -4619,11 +4637,56 @@ impl Cx {
             SelfKind::Shared => ps.insert(0, ref_to(i.callee.self_ty.clone())),
             SelfKind::Mut => ps.insert(0, mut_to(i.callee.self_ty.clone())),
         }
+        if let (true, Ty::Fn(given, _)) = (as_call, &expected) {
+            if kind != SelfKind::Static && is_con(&ps[0], &p.canon[p.canon.len() - 2]) && !given.is_empty() {
+                ps[0] = given[0].clone(); // `TryInto::try_into`: of whatever type it is given
+            }
+            for (a, b) in given.iter().zip(&ps) {
+                self.unify(a, b);
+            }
+        }
+        if as_call && (kind == SelfKind::Static || self.known(&strip(&self.shallow(&ps[0])))) {
+            // `.map(str::parse)` is `.map(|s| str::parse(s))`.
+            let x = self.spelled_out(e, ps.len());
+            let ExprKind::Closure(params, body, _) = &x.kind else { return unit() };
+            let ret = self.fresh();
+            let t = self.closure(params, body, &Ty::Fn(ps, Box::new(ret)));
+            self.types[x.id] = t.clone();
+            return if self.low { con1("fnitem", t) } else { t };
+        }
         if ps.len() == 1 && self.sigs[i.callee.sig].name == "into" && !self.sigs[i.callee.sig].user {
             self.pending.push(Pending::Into(ps[0].clone(), i.ret.clone()));
         }
         let f = Ty::Fn(ps, Box::new(i.ret));
         if self.low { con1("fnitem", f) } else { f }
+    }
+
+    // The function `e` as a closure that calls it.
+    fn spelled_out(&mut self, e: &Expr, count: usize) -> Rc<Expr> {
+        if let Some(x) = self.spelled.get(&e.id) {
+            return Rc::clone(x);
+        }
+        let edition = self.edition(e.id);
+        let mut mk = |kind: ExprKind| {
+            self.types.push(unit());
+            let id = self.types.len() - 1;
+            self.editions.insert(id, edition);
+            Expr { id, line: e.line, kind }
+        };
+        let mut params = Vec::new();
+        let mut args = Vec::new();
+        for i in 1..=count {
+            let name = format!("a{}", i);
+            let one = vec![name.clone()];
+            args.push(mk(ExprKind::Path(Path { segs: one.clone(), canon: one, gens: Vec::new(), owner_gens: Vec::new(), owner: None })));
+            let id = args[i - 1].id;
+            params.push(ParamDef { pat: Pat { id, line: e.line, kind: PatKind::Bind(name, false, RefKind::Move, None) }, ty: None });
+        }
+        let f = mk(e.kind.clone());
+        let body = mk(ExprKind::Call(Box::new(f), args));
+        let x = Rc::new(mk(ExprKind::Closure(params, Box::new(body), false)));
+        self.spelled.insert(e.id, Rc::clone(&x));
+        x
     }
 
     // `Box::new(x)`, `Box::<dyn Error>::from(x)`
@@ -5003,7 +5066,7 @@ impl Cx {
         }
     }
 
-    fn call(&mut self, f: &Expr, args: &Vec<Expr>) -> Ty {
+    fn call(&mut self, e: &Expr, f: &Expr, args: &Vec<Expr>) -> Ty {
         let want = self.want.take();
         if let ExprKind::Path(p) = &f.kind {
             let is_local = p.segs.len() == 1 && self.local(&p.segs[0]).is_some();
@@ -5046,7 +5109,7 @@ impl Cx {
                     self.check_args(args, &tys);
                     return c.ty;
                 }
-                return self.call_fn(f, p, args, want);
+                return self.call_fn(e, f, p, args, want);
             }
         }
         let t = self.infer(f);
@@ -5065,7 +5128,7 @@ impl Cx {
         }
     }
 
-    fn call_fn(&mut self, f: &Expr, p: &Path, args: &Vec<Expr>, want: Option<Ty>) -> Ty {
+    fn call_fn(&mut self, e: &Expr, f: &Expr, p: &Path, args: &Vec<Expr>, want: Option<Ty>) -> Ty {
         let last = &p.canon[p.canon.len() - 1];
         let mut first = Vec::new();
         if p.canon.len() > 1 && !args.is_empty() {
@@ -5117,7 +5180,22 @@ impl Cx {
                 other => other,
             };
         }
-        self.unify(&i.callee.self_ty, &recv);
+        // `TryInto::try_into(x)` says whose method it is, and `Vec::concat(&x)` of what.
+        let by_trait = p.canon.len() > 1 && is_con(&i.callee.self_ty, &p.canon[p.canon.len() - 2]) && !sig.user && !is_con(&strip(&self.shallow(&recv)), con_name(&i.callee.self_ty).as_str());
+        if !by_trait {
+            self.unify(&i.callee.self_ty, &recv);
+        }
+        self.res.remove(&e.id);
+        if !sig.user && AS_METHODS.contains(&sig.name.as_str()) {
+            // `method` knows more about these than their signatures say.
+            self.solve_pending();
+            let of = strip(&self.full(&rt));
+            if self.known(&of) && (by_trait || self.lookup(&of, &sig.name).contains(&i.callee.sig)) {
+                let t = self.method(e, &args[0], &sig.name, &p.gens, &args[1..].to_vec());
+                self.unify(&i.ret, &t);
+                return t;
+            }
+        }
         let slot = match sig.self_kind {
             SelfKind::Mut => mut_to(recv),
             SelfKind::Shared => ref_to(recv),
