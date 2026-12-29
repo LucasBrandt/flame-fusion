@@ -2210,6 +2210,10 @@ pub trait IsTerminal {
 
 #[rb("Rust::Sys.stdin_fill")]
 fn stdin_fill() -> std::result::Result<Vec<u8>, i32>;
+#[rb("Rust::Sys.stdin_read($1)")]
+fn stdin_read(n: usize) -> std::result::Result<Vec<u8>, i32>;
+#[rb("Rust::Sys.stdin_rest")]
+fn stdin_rest() -> std::result::Result<Vec<u8>, i32>;
 #[rb("Rust::Sys.stdin_skip($1)")]
 fn stdin_skip(n: usize);
 #[rb("Rust::Sys.stdin_line($1)")]
@@ -2229,11 +2233,15 @@ pub struct Stdin;
 
 impl Read for Stdin {
     fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
-        let held = check(stdin_fill())?;
-        let n = buf.len().min(held.len());
-        buf[..n].copy_from_slice(&held[..n]);
-        stdin_skip(n);
-        Ok(n)
+        let bytes = check(stdin_read(buf.len()))?;
+        buf[..bytes.len()].copy_from_slice(&bytes);
+        Ok(bytes.len())
+    }
+
+    fn read_to_end(&mut self, buf: &mut Vec<u8>) -> Result<usize> {
+        let bytes = check(stdin_rest())?;
+        buf.extend_from_slice(&bytes);
+        Ok(bytes.len())
     }
 
     fn read_vectored(&mut self, bufs: &mut [IoSliceMut<'_>]) -> Result<usize> {
@@ -2256,11 +2264,15 @@ pub struct StdinLock;
 
 impl Read for StdinLock {
     fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
-        let held = check(stdin_fill())?;
-        let n = buf.len().min(held.len());
-        buf[..n].copy_from_slice(&held[..n]);
-        stdin_skip(n);
-        Ok(n)
+        let bytes = check(stdin_read(buf.len()))?;
+        buf[..bytes.len()].copy_from_slice(&bytes);
+        Ok(bytes.len())
+    }
+
+    fn read_to_end(&mut self, buf: &mut Vec<u8>) -> Result<usize> {
+        let bytes = check(stdin_rest())?;
+        buf.extend_from_slice(&bytes);
+        Ok(bytes.len())
     }
 
     fn read_vectored(&mut self, bufs: &mut [IoSliceMut<'_>]) -> Result<usize> {

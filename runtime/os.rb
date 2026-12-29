@@ -152,22 +152,53 @@ module Rust
       text.bytesize < room ? Some[text] : None
     end
 
+    # What came from stdin and nobody has read yet: bytes, and how many of them are gone. They come 8192 at a
+    # time, as to Rust's BufReader; whole lines are left to Ruby, whose own buffer is behind this one.
+    @held = [].freeze
+    @gone = 0
+
     def stdin_fill
       try do
-        chunk = $stdin.readpartial(8192)
-        $stdin.ungetbyte(chunk)
-        chunk.bytes
+        if @gone >= @held.size
+          @held, @gone = [].freeze, 0
+          @held = $stdin.readpartial(8192).bytes
+        end
+        @gone == 0 ? @held : @held[@gone..]
       rescue EOFError
         []
       end
     end
 
-    def stdin_skip(n) = ($stdin.read(n) if n > 0; nil)
+    def stdin_skip(n) = (@gone += n; nil)
+
+    # Whoever has more room than that gets it straight from the system.
+    def stdin_read(n)
+      return stdin_fill.map { |all| all[0, n].tap { |some| stdin_skip(some.size) } } if n < 8192 || @gone < @held.size
+      try do
+        $stdin.readpartial(n).bytes
+      rescue EOFError
+        []
+      end
+    end
+
+    def stdin_rest
+      try do
+        first, @held, @gone = @held[@gone..], [].freeze, 0
+        first.concat($stdin.read.bytes)
+      end
+    end
 
     # Ok(None) is a line that was not UTF-8.
     def stdin_line(buf)
       try do
-        line = $stdin.gets || ""
+        line = $stdin.gets || +"" if @gone >= @held.size
+        line ||= begin
+          rest = @held[@gone..]
+          n = rest.index(10)&.succ
+          stdin_skip(n || rest.size)
+          first = rest[0, n || rest.size].pack("C*")
+          (n ? first : first << ($stdin.gets || "").b).force_encoding("UTF-8")
+        end
         line.valid_encoding? ? (buf << line; Some[line.bytesize]) : None
       end
     end

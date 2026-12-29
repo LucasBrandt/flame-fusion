@@ -6894,7 +6894,7 @@ class Array
   end
 
   def stable_sort_by! = in_order { |a, b| yield(a, b).discr }
-  def stable_sort_by_key!(&f) = refill(map { |x| [f.(x), x] }.in_order { |a, b| a[0] <=> b[0] }.map!(&:last))
+  def stable_sort_by_key!(&f) = size < 2 ? self : refill(map { |x| [f.(x), x] }.in_order { |a, b| a[0] <=> b[0] }.map!(&:last))
 
   def in_order
     i = -1

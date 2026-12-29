@@ -1,0 +1,16 @@
+
+thread 'main' panicked at tests/sorts_step_by_step.rs:13:238:
+stop
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/sorts_step_by_step.rs:13:238:
+stop
+
+thread 'main' panicked at tests/sorts_step_by_step.rs:13:238:
+stop
+
+thread 'main' panicked at tests/sorts_step_by_step.rs:13:238:
+stop
+
+thread 'main' panicked at std:core/src/slice/sort/shared/smallsort.rs:854:5:
+user-provided comparison function does not correctly implement a total order
