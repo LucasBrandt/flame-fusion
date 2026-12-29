@@ -2,17 +2,17 @@
 alloc/arc:eq wrong: exit 101: thread 'main' panicked at alloc_arc_eq.rs:17:5: | assertion `left == right` failed | left: 4 | right: 0 | note: run with `RUST_BAC
 alloc/arc:eq_unsized wrong: exit 101: thread 'main' panicked at alloc_arc_eq_unsized.rs:17:5: | assertion `left == right` failed | left: 4 | right: 0 | note: run with `
 alloc/arc:eq_unsized_slice wrong: exit 101: thread 'main' panicked at alloc_arc_eq_unsized_slice.rs:9:5: | assertion failed: a != b | note: run with `RUST_BACKTRACE=1` enviro
-alloc/arc:new_uninit_slice_capacity_overflow wrong: exit 1: /target/std/alloc_arc_new_uninit_slice_capacity_overflow.rb:3804:in 'Array#initialize': array size too big (ArgumentError) | from /t
+alloc/arc:new_uninit_slice_capacity_overflow wrong: exit 1: /target/std/alloc_arc_new_uninit_slice_capacity_overflow.rb:3810:in 'Array#initialize': array size too big (ArgumentError) | from /t
 alloc/boxed:panic_no_leak reject: error: Ruby allocates everything its own way, so an allocator of your own would never be asked
 alloc/boxed:uninitialized_zero_size_box wrong: exit 101: thread 'main' panicked at alloc_boxed_uninitialized_zero_size_box.rs:6:5: | assertion `left == right` failed | left: 0x60000001000
-alloc/collections/binary_heap:test_in_place_iterator_specialization refuse: exit 1: /target/std/alloc_collections_binary_heap_test_in_place_iterator_specialization.rb:3755:in 'Rust::Ptr#place': Verneuil lost track of
+alloc/collections/binary_heap:test_in_place_iterator_specialization refuse: exit 1: /target/std/alloc_collections_binary_heap_test_in_place_iterator_specialization.rb:3760:in 'Rust::Ptr#place': Verneuil lost track of
 alloc/collections/binary_heap:test_peek_mut_leek wrong: exit 101: thread 'main' panicked at alloc_collections_binary_heap_test_peek_mut_leek.rs:21:5: | [2, 4, -1] | note: run with `RUST_BACKTRACE=
 alloc/collections/binary_heap:test_retain_catch_unwind wrong: exit 101: thread 'main' panicked at alloc_collections_binary_heap_test_retain_catch_unwind.rs:16:17: | explicit panic | note: run with `RUST
 alloc/cow_str:check_cow_clone_from wrong: exit 101: thread 'main' panicked at alloc_cow_str_check_cow_clone_from.rs:9:5: | assertion failed: c1.into_owned().capacity() >= 25 | note: 
 alloc/rc:eq wrong: exit 101: thread 'main' panicked at alloc_rc_eq.rs:17:5: | assertion `left == right` failed | left: 4 | right: 0 | note: run with `RUST_BACK
 alloc/rc:eq_unsized wrong: exit 101: thread 'main' panicked at alloc_rc_eq_unsized.rs:17:5: | assertion `left == right` failed | left: 4 | right: 0 | note: run with `R
 alloc/rc:eq_unsized_slice wrong: exit 101: thread 'main' panicked at alloc_rc_eq_unsized_slice.rs:9:5: | assertion failed: a != b | note: run with `RUST_BACKTRACE=1` environ
-alloc/rc:new_uninit_slice_capacity_overflow wrong: exit 1: /target/std/alloc_rc_new_uninit_slice_capacity_overflow.rb:3804:in 'Array#initialize': array size too big (ArgumentError) | from /ta
+alloc/rc:new_uninit_slice_capacity_overflow wrong: exit 1: /target/std/alloc_rc_new_uninit_slice_capacity_overflow.rb:3810:in 'Array#initialize': array size too big (ArgumentError) | from /ta
 alloc/slice:test_in_place_iterator_specialization reject: error: cannot infer the receiver type of `.as_ptr()`; add an annotation
 alloc/slice:test_split_iterators_size_hint reject: error: macro `f!` is not supported
 alloc/str:test_join_inconsistent_borrow_grow wrong: exit 0: 
@@ -20,18 +20,18 @@ alloc/str:test_join_inconsistent_borrow_shrink wrong: exit 101:
 core/array:array_default_impl_avoids_leaks_on_panic wrong: exit 101: 
 core/array:array_from_ref wrong: exit 101: thread 'main' panicked at core_array_array_from_ref.rs:11:5: | assertion `left == right` failed | left: ["Hello World!"] | right: 
 core/cell:cell_does_not_clone wrong: exit 101: thread 'main' panicked at core_cell_cell_does_not_clone.rs:16:13: | explicit panic | note: run with `RUST_BACKTRACE=1` environment
-core/cell:unsafe_cell_unsized wrong: exit 1: /target/std/core_cell_unsafe_cell_unsized.rb:3545:in 'Rust::Ptr#slice': undefined method '>=' for nil (NoMethodError) | from /target
+core/cell:unsafe_cell_unsized wrong: exit 1: /target/std/core_cell_unsafe_cell_unsized.rb:3550:in 'Rust::Ptr#slice': undefined method '>=' for nil (NoMethodError) | from /target
 core/char:test_encode_utf8 wrong: exit 101: thread 'main' panicked at core_char_test_encode_utf8.rs:9:9: | assertion `left == right` failed | left: 0x600000010000 | right: 0x
 core/clone:cstr_metadata_is_length_with_nul wrong: exit 101: thread 'main' panicked at core_clone_cstr_metadata_is_length_with_nul.rs:8:5: | assertion `left == right` failed | left: 7 | right
 core/fmt:test_fmt_debug_of_raw_pointers wrong: exit 101: thread 'main' panicked at core_fmt_test_fmt_debug_of_raw_pointers.rs:17:5: | assertion `left == right` failed | left: "0x100" | ri
-core/hash:test_build_hasher_dyn_compatible wrong: exit 1: /target/std/core_hash_test_build_hasher_dyn_compatible.rb: /target/std/core_hash_test_build_hasher_dyn_compatible.rb:2507: syntax er
+core/hash:test_build_hasher_dyn_compatible wrong: exit 1: /target/std/core_hash_test_build_hasher_dyn_compatible.rb: /target/std/core_hash_test_build_hasher_dyn_compatible.rb:2512: syntax er
 core/hint:select_unpredictable_drop_on_panic wrong: exit 134: thread 'main' panicked at core_hint_select_unpredictable_drop_on_panic.rs:16:13: | assertion `left == right` failed: message canar
 core/iter:extend_for_unit reject: error: no method `extend` on `()`, or Verneuil has not learned it yet
 core/iter/adapters/flatten:test_flatten_one_shot_arrays wrong: exit 101: thread 'main' panicked at core_iter_adapters_flatten_test_flatten_one_shot_arrays.rs:6:5: | assertion `left == right` failed | lef
 core/iter/adapters/step_by:test_iterator_step_by_nth_overflow reject: error: no method `step_by` on `&mut Test`, or Verneuil has not learned it yet
 core/iter/adapters/step_by:test_iterator_step_by_nth_overflow_on_none reject: error: no method `step_by` on `&mut Test`, or Verneuil has not learned it yet
 core/iter/adapters/zip:test_nested_zip_panic_safety wrong: exit 101: thread 'main' panicked at core_iter_adapters_zip_test_nested_zip_panic_safety.rs:45:5: | assertion `left == right` failed | left: 
-core/iter/range:test_nonzero_range wrong: exit 1: /target/std/core_iter_range_test_nonzero_range.rb:2476:in 'Rust::Bounds#iter': undefined method '+' for an instance of Std::NonZero 
+core/iter/range:test_nonzero_range wrong: exit 1: /target/std/core_iter_range_test_nonzero_range.rb:2477:in 'Rust::Bounds#iter': undefined method '+' for an instance of Std::NonZero 
 core/iter/sources:test_repeat_last wrong: stderr differs: "thread 'main' panicked at main.rs:4:5:" for "thread 'main' panicked at main.rs:4:27:"
 core/iter/sources:test_repeat_n_default reject: error: no method `count` on `RepeatN<PanicOnDrop>`, or Verneuil has not learned it yet
 core/iter/traits/iterator:test_extend_for_tuple_side_effects_order wrong: exit 101: thread 'main' panicked at core_iter_traits_iterator_test_extend_for_tuple_side_effects_order.rs:14:19: | Verneuil cannot extend th
@@ -55,9 +55,9 @@ core/slice:test_flatten_mut_size_overflow wrong: stderr differs: "thread 'main' 
 core/slice:test_flatten_size_overflow wrong: stderr differs: "thread 'main' panicked at main.rs:4:35:" for "thread 'main' panicked at std:core/src/slice/mod.rs:5490:39:"
 core/slice:test_iter_ref_consistency wrong: exit 101: thread 'main' panicked at core_slice_test_iter_ref_consistency.rs:16:13: | assertion `left == right` failed | left: 0x600000010000
 core/slice:test_windows_count wrong: exit 101: thread 'main' panicked at core_slice_test_windows_count.rs:14:19: | index out of bounds: the len is 0 but the index is 18446744073
-core/task:waker_const wrong: exit 1: /target/std/core_task_waker_const.rb:3768:in '<main>': uninitialized constant VOID_TABLE (NameError)
+core/task:waker_const wrong: exit 1: /target/std/core_task_waker_const.rb:3773:in '<main>': uninitialized constant VOID_TABLE (NameError)
 std/path:test_clone_into wrong: exit 101: thread 'main' panicked at std_path_test_clone_into.rs:8:5: | assertion failed: path_buf.into_os_string().capacity() >= 15 | note: 
-std/path:test_pathbuf_leak refuse: exit 1: /target/std/std_path_test_pathbuf_leak.rb:3302:in 'Rust::Type#unknown': cannot look at the bytes of `std::OsStr`: it depends on inte
+std/path:test_pathbuf_leak refuse: exit 1: /target/std/std_path_test_pathbuf_leak.rb:3307:in 'Rust::Type#unknown': cannot look at the bytes of `std::OsStr`: it depends on inte
 std/sync/lazy_lock:lazy_default reject: error: no default value for `Lazy<Mutex<Foo>>`
 std/sync/lazy_lock:sync_lazy_default reject: error: no default value for `Lazy<Mutex<Foo>>`
 std/sync_view:sync_view_access reject: error: cannot find `std::sync::SyncView::new`, or Verneuil has not learned it yet

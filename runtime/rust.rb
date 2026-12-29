@@ -888,10 +888,11 @@ module Rust
     def equal?(other) = other.is_a?(Rc) && box.__id__ == other.box.__id__
     def box = self
 
-    def release
+    # `parts` says what in it is only borrowed, see `drop_parts`.
+    def release(parts = nil)
       return if (@strong -= 1) != 0
       x, @v = @v, nil
-      Rust.drop(x)
+      parts ? Rust.drop_parts(x, parts[0]) : Rust.drop(x)
     end
 
     def try_unwrap
@@ -968,7 +969,7 @@ module Rust
     def strong = @box.strong
     def weak = @box.weak
     def deep_dup = (@box.deep_dup; self)
-    def release = @box.release
+    def release(parts = nil) = @box.release(parts)
     def downgrade = (@box.weak += 1; Weak.new(self))
   end
 
@@ -5597,7 +5598,8 @@ module Rust
       when Array, Set, BTreeSet, HashTableSet, BinaryHeap then x.to_a.each { |v| drop_parts(v, parts[0]) }
       when Option::Some, Result::Ok, Poll::Ready then drop_parts(x.move_out(0), parts[0])
       when Result::Err then drop_parts(x.move_out(0), parts[1])
-      when Iter, Rc, Weak, Guard, Entry then x.release
+      when Rc then x.release(parts)
+      when Iter, Weak, Guard, Entry then x.release
       when Cell then drop_parts(x.v, parts[0])
       end
       nil
