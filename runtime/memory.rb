@@ -415,6 +415,7 @@ module Rust
   class Mem
     attr_reader :size, :align, :slots, :owner
     attr_accessor :home, :code, :rc
+    attr_accessor :laid_over # what is in here is somebody else's, see `alias_of`
 
     def initialize(size, align, owner = nil)
       @size, @align, @owner, @slots = size, align, owner, Slots.new
@@ -591,7 +592,7 @@ module Rust
       return View.new(cell.v, t).then { |view| type.build(view, off) } if cell && !type.in_place?
       x = type.build(self, at)
       return x unless type.in_place?
-      return settle(at, type, x) unless @owner && cell
+      return settle(at, type, x) unless (@owner || @laid_over) && cell
       return x if @taking
       live ? overlay(at, type, x) : x.freeze
     end
@@ -608,6 +609,7 @@ module Rust
     def alias_of(cell, t, off, type)
       mem = Mem.new(type.size, type.align)
       mem.slots[-off] = [t, cell]
+      mem.laid_over = true
       type.wrap(mem)
     end
 
@@ -669,6 +671,7 @@ module Rust
         return (@slots[at] = [type, Cell.new(x)]; nil)
       end
       return cell.v.memory.store(off, type, x) if t.is_a?(RawType) && !exact
+      return x.lay_into(self, at, x) && nil if cell && !exact && type.is_a?(RawType) && x.is_a?(Raw)
       if cell && !exact && t.loose? && (t.is_a?(ArrayType) || t.is_a?(WrapType)) && !(parts = type.parts(x)).empty?
         return parts.each { |k, part, key| store(at + k, part, type.sub(x, key).v) } && nil
       end
@@ -681,7 +684,7 @@ module Rust
         return
       end
       begin
-        return write_bytes(cell, t, off, type, x) if cell && !(@owner.nil? && t.size == type.size)
+        return write_bytes(cell, t, off, type, x) if cell && (@laid_over || !(@owner.nil? && t.size == type.size))
       rescue Unsupported
         # Whatever was here has no bytes, but nobody will ask for the rest of it either.
         raise if @owner
@@ -862,11 +865,26 @@ module Rust
     attr_reader :memory, :layout
 
     def adopt(memory, layout) = (@memory, @layout = memory, layout; self)
-    def load(type) = @memory.load(0, type)
+    def load(type) = @memory.load(0, type, @memory.laid_over)
     def store(type, x) = (@memory.store(0, type, x); nil)
     def at(type) = Ptr.new(@memory, 0, type)
     def deep_dup = self.class.allocate.adopt(@memory.slice(0, @memory.size, @memory.align), @layout)
-    def replace(o) = (@memory.clear(0, @memory.size); o.memory.slots.each { |k, s| @memory.slots[k] = s }; self)
+    def replace(o)
+      return lay_into(@memory, 0, o) if @memory.laid_over
+      @memory.clear(0, @memory.size)
+      o.memory.slots.each { |k, s| @memory.slots[k] = s }
+      self
+    end
+
+    # mem::swap keeps the old one while the new one moves in.
+    def dup
+      mem = Mem.new(@memory.size, @memory.align)
+      @memory.slots.each { |k, (type, cell)| mem.slots[k] = [type, Cell.new(type.in_place? ? cell.v.dup : cell.v)] }
+      self.class.allocate.adopt(mem, @layout)
+    end
+
+    # `memory` belongs to something that has its own type: what was written into `o` goes there.
+    def lay_into(memory, at, o) = (o.memory.slots.to_a.each { |k, (type, cell)| memory.store(at + k, type, cell.v) }; self)
     def respond_to_missing?(*) = false
   end
 

@@ -500,10 +500,11 @@ impl Cx {
             _ if is_slice(t) => return Err(show(t)),
             Ty::Param(n) if n == "!" => return Ok(Layout { align: 1, never: true, ..Layout::default() }),
             // std's own fields are not the ones Verneuil's version has.
+            Ty::Con(n, args) if n.starts_with("std::arch::") => (n.clone(), args.clone()),
             Ty::Con(n, args) => (n.trim_start_matches("std::").to_string(), args.clone()),
             _ => return Err(show(t)),
         };
-        if self.is_user(&n) && !show(t).starts_with("std::") {
+        if self.is_user(&n) && (!show(t).starts_with("std::") || n.starts_with("std::arch::")) {
             return self.own_layout(t, &n, &args, busy);
         }
         if is_int(&n) {
@@ -620,7 +621,7 @@ impl Cx {
         if ["IpAddr", "SocketAddr", "SocketAddrV4", "SocketAddrV6"].contains(&n.as_str()) {
             return self.own_layout(t, &con_name(t), &args, busy); // written in src/std as they are in std
         }
-        if show(t).starts_with("std::") {
+        if show(t).starts_with("std::") && !n.starts_with("std::arch::") {
             return Err(show(t));
         }
         self.own_layout(t, &n, &args, busy)

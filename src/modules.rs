@@ -793,6 +793,13 @@ impl Modules {
                 Some(Found::Module(target)) => {
                     if target != m && self.sees(m, target, name) {
                         let found = self.find(target, segs, as_mod, seen);
+                        let from = &self.list[target];
+                        if found.is_none() && self.want_value.get() && segs.len() == 1 && from.krate == self.main + 1 && from.path.contains("::arch::") && is_instruction(&g.path, name) {
+                            // One that src/std/arch.rs does not have.
+                            self.has_arch.set(true);
+                            second = second.or(Some(Found::Item([vec!["arch".to_string(), from.path.clone()], segs.to_vec()].concat())));
+                            continue;
+                        }
                         if self.is_weak(&found) {
                             second = second.or(found);
                         } else if found.is_some() {

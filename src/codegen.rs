@@ -1245,6 +1245,7 @@ impl Gen {
                 "Array" => self.cx.is_copy(&args[0]),
                 "tuple" => args.iter().all(|a| self.cx.is_copy(a)),
                 "Option" if self.is_copy_object(&args[0]) => true,
+                "MaybeUninit" | "ManuallyDrop" => self.cx.is_copy(&args[0]),
                 _ => match self.cx.structs.get(n) {
                     Some(s) => !s.fields.is_empty() && !is_plain(n) && self.cx.is_copy(t),
                     None => self.has_payload(t) && self.is_poked(t),

@@ -2556,6 +2556,22 @@ impl Parser {
                 e = self.mk(line, ExprKind::Try(boxed(e)));
             } else if self.toks[self.pos].suffix != "~" && self.eat("(") {
                 let mut args = self.args(")");
+                if let ExprKind::Path(p) = &mut e.kind {
+                    // `vshrq_n_u8::<4>(x)`, which src/std/arch.rs has as `vshrq_n_u8(x, 4)`.
+                    if !p.gens.is_empty() && p.canon[p.canon.len() - 1].starts_with("std::arch::") {
+                        for t in std::mem::take(&mut p.gens) {
+                            args.push(match &t {
+                                Ty::Con(n, _) if n.starts_with("#?") => self.prog.lengths[n[2..].parse::<usize>().unwrap()].clone(),
+                                Ty::Con(n, _) if n.starts_with('#') => self.mk(line, ExprKind::Int(n[1..].to_string(), String::new())),
+                                Ty::Con(n, _) | Ty::Param(n) => {
+                                    let path = self.path_of(vec![n.clone()], n.clone());
+                                    self.mk(line, ExprKind::Path(path))
+                                }
+                                _ => die(line, "not a number for an instruction"),
+                            });
+                        }
+                    }
+                }
                 let same = match &e.kind {
                     ExprKind::Path(p) if p.canon == ["IntoIterator", "into_iter"] && p.owner.is_none() && args.len() == 1 && self.edition(self.pos - 1) > 2018 => &["into_iter"],
                     ExprKind::Path(p) if args.len() == 1 && !self.own_trait_in(p) => by_method(p),

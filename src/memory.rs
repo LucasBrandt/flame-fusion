@@ -163,7 +163,7 @@ impl Gen {
             Ty::Con(n, _) if ["FmtError", "ParseBoolError", "CharTryFromError", "RecvError", "TryFromSliceError", "BorrowError", "BorrowMutError"].contains(&n.as_str()) => {
                 return format!("struct(\"{}\", 0, 1, Rust::{})", shown, n);
             }
-            Ty::Con(n, _) if n.starts_with("std::") => return format!("opaque(\"{}\", {}, {}{})", shown, size, align, cell),
+            Ty::Con(n, _) if n.starts_with("std::") && !n.starts_with("std::arch::") => return format!("opaque(\"{}\", {}, {}{})", shown, size, align, cell),
             Ty::Con(n, args) => (n.clone(), args.clone()),
             _ => return format!("opaque(\"{}\", {}, {}{})", shown, size, align, cell),
         };

@@ -1,0 +1,9 @@
+[H { name: "a", n: 1 }, H { name: "b", n: 2 }, H { name: "c", n: 3 }]
+[H { name: "a", n: 1 }, H { name: "b", n: 2 }, H { name: "c", n: 3 }]
+G { s: "new" }
+9
+yy x
+H { name: "q", n: 2 } H { name: "p", n: 1 } H { name: "r", n: 3 }
+2 [1, 0, 0, 0]
+257
+2 1

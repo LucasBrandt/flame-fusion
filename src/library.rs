@@ -8,6 +8,7 @@ use crate::macros::punct;
 
 const FILES: &[(&str, &str)] = &[
     ("alloc", include_str!("std/alloc.rs")),
+    ("arch", include_str!("std/arch.rs")),
     ("backtrace", include_str!("std/backtrace.rs")),
     ("env", include_str!("std/env.rs")),
     ("ffi", include_str!("std/ffi.rs")),
