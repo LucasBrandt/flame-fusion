@@ -2352,7 +2352,11 @@ impl Parser {
         }
         let at = self.pos;
         let e = self.primary();
-        self.place(&e, at);
+        // `(x.f())` is still blamed on the f, and a macro on itself.
+        let own = matches!(&e.kind, ExprKind::Method(_, _, _, _) | ExprKind::Macro(_, _) | ExprKind::Index(_, _)) && self.toks[at].text == "(" && self.toks[at].suffix != "~" && self.prog.places.contains_key(&e.id);
+        if !own {
+            self.place(&e, at);
+        }
         self.postfix(e)
     }
 

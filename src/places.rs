@@ -383,20 +383,22 @@ impl Gen {
         if self.tracked {
             return self.sites.marker((self.def_at.0, 0, kind, said));
         }
+        let mut own = false; // whether parentheses around it count
         let mut at = e;
         if let ExprKind::Index(base, i) = &e.kind {
             // Arrays and slices are indexed by the compiler, everything else by a method at the `[`.
             let t = self.ty(base);
             if (con_name(&t) == "Array" || is_slice(&t)) && is_int(&con_name(&self.ty(i))) {
+                own = true;
                 while let ExprKind::Method(x, _, _, _) | ExprKind::Field(x, _) | ExprKind::Index(x, _) | ExprKind::Try(x) | ExprKind::Call(x, _) = &at.kind {
-                    if at.id != e.id && self.starts.contains_key(&at.id) {
+                    if self.starts.contains_key(&at.id) {
                         break;
                     }
                     at = x;
                 }
             }
         }
-        let place = if at.id == e.id { None } else { self.starts.get(&at.id).copied() };
+        let place = if at.id == e.id && !own { None } else { self.starts.get(&at.id).copied() };
         match place.or(self.places.get(&at.id).copied()) {
             Some((line, col)) => self.sites.marker((line, if line == 0 { 0 } else { col }, kind, said)),
             None => String::new(),

@@ -324,6 +324,7 @@ module Rust
   class PhantomData < Struct
     tuple_fields :_0
     def deep_dup = self
+    def ==(other) = other.is_a?(PhantomData)
     def fmt_debug(f) = f.write_str("PhantomData<#{@_0 || raise("Verneuil does not know what rustc calls the type in this PhantomData")}>")
   end
 

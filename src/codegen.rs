@@ -2208,8 +2208,8 @@ impl Gen {
                 let start = self.scopes[scope].drops.len();
                 for i in items {
                     parts.push(self.param(i, lines));
-                    if matches!(i.kind, PatKind::Wild) && self.scopes[scope].drops.len() > start {
-                        // What has no name goes after what has one.
+                    if matches!(i.kind, PatKind::Wild | PatKind::Bind(_, _, RefKind::Ref | RefKind::Mut, None)) && self.scopes[scope].drops.len() > start {
+                        // What nothing was moved out of goes after the variables, in order.
                         let d = self.scopes[scope].drops.pop().unwrap();
                         if parts[parts.len() - 1] == d { self.scopes[scope].drops.insert(start, d) } else { self.scopes[scope].drops.push(d) }
                     }

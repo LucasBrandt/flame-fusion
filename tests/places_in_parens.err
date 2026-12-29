@@ -1,0 +1,31 @@
+
+thread 'main' panicked at tests/places_in_parens.rs:7:34:
+a
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/places_in_parens.rs:8:27:
+b
+
+thread 'main' panicked at tests/places_in_parens.rs:9:26:
+c
+
+thread 'main' panicked at tests/places_in_parens.rs:10:23:
+internal error: entered unreachable code
+
+thread 'main' panicked at tests/places_in_parens.rs:11:28:
+attempt to subtract with overflow
+
+thread 'main' panicked at tests/places_in_parens.rs:12:28:
+attempt to subtract with overflow
+
+thread 'main' panicked at tests/places_in_parens.rs:13:30:
+index out of bounds: the len is 0 but the index is 1
+
+thread 'main' panicked at tests/places_in_parens.rs:14:42:
+called `Option::unwrap()` on a `None` value
+
+thread 'main' panicked at tests/places_in_parens.rs:15:28:
+attempt to divide by zero
+
+thread 'main' panicked at tests/places_in_parens.rs:16:29:
+assertion failed: z == 1

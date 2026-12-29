@@ -1,0 +1,40 @@
+
+thread 'main' panicked at tests/places_in_parens_2.rs:9:28:
+1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/places_in_parens_2.rs:10:28:
+explicit panic
+
+thread 'main' panicked at tests/places_in_parens_2.rs:11:31:
+explicit panic
+
+thread 'main' panicked at tests/places_in_parens_2.rs:12:28:
+index out of bounds: the len is 1 but the index is 1
+
+thread 'main' panicked at tests/places_in_parens_2.rs:13:30:
+index out of bounds: the len is 0 but the index is 1
+
+thread 'main' panicked at tests/places_in_parens_2.rs:14:31:
+range start index 1 out of range for slice of length 0
+
+thread 'main' panicked at tests/places_in_parens_2.rs:15:31:
+start byte index 1 is not a char boundary; it is inside 'é' (bytes 0..2 of string)
+
+thread 'main' panicked at tests/places_in_parens_2.rs:16:28:
+attempt to negate with overflow
+
+thread 'main' panicked at tests/places_in_parens_2.rs:17:28:
+neg
+
+thread 'main' panicked at tests/places_in_parens_2.rs:18:28:
+add
+
+thread 'main' panicked at tests/places_in_parens_2.rs:19:28:
+attempt to divide by zero
+
+thread 'main' panicked at tests/places_in_parens_2.rs:20:42:
+in
+
+thread 'main' panicked at tests/places_in_parens_2.rs:21:41:
+attempt to subtract with overflow
