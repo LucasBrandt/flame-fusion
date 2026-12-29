@@ -5703,7 +5703,11 @@ module Rust
       when Result::Err then drop_parts(x.move_out(0), parts[1])
       when Rc then x.release(parts)
       when Iter, Weak, Guard, Entry then x.release
+      when OnceCell, OnceLock then x.v.is_a?(Option) ? drop_parts(x.v, parts) : drop_parts(x.v, parts[0])
       when Cell then drop_parts(x.v, parts[0])
+      when Reverse then drop_parts(x.move_out(0), parts[0])
+      when PoisonError then drop_parts(x.into_inner, parts[0])
+      else drop(x) # one end of a channel, say, has nothing to look into but has to be let go
       end
       nil
     end
