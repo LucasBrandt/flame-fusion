@@ -357,7 +357,7 @@ impl Parser {
                 if !["tt", "ident", "lifetime"].contains(&kind.as_str()) && !toks.is_empty() {
                     toks[0].whole = toks.len();
                 }
-                vars.insert(pat[i + 1].text.clone(), Bound::One(Rc::new(toks), whole, tight));
+                vars.insert(var_name(&pat[i + 1]), Bound::One(Rc::new(toks), whole, tight));
                 at = end;
                 i += 4;
                 continue;
@@ -564,10 +564,15 @@ fn names_in(pat: &Vec<Tok>) -> Vec<String> {
     let mut out = Vec::new();
     for i in 0..pat.len() {
         if is(&pat[i], "$") && i + 1 < pat.len() && pat[i + 1].kind == T::Ident {
-            out.push(pat[i + 1].text.clone());
+            out.push(var_name(&pat[i + 1]));
         }
     }
     out
+}
+
+// A macro that writes macros can write two `$arg` that are not the same.
+fn var_name(t: &Tok) -> String {
+    if t.mark == 0 { t.text.clone() } else { format!("{}#{}", t.text, t.mark) }
 }
 
 struct Origin {
@@ -628,7 +633,7 @@ fn transcribe(body: &Vec<Tok>, vars: &Vars, from: &Origin, out: &mut Vec<Tok>) {
                 i = next;
                 continue;
             }
-            if let Some(Bound::One(toks, fragment, tight)) = vars.get(&n.text) {
+            if let Some(Bound::One(toks, fragment, tight)) = vars.get(&var_name(n)) {
                 let whole = match fragment {
                     // `$t::new()` is `<Vec<u8>>::new()`, and in `x as $t << 1` nothing can join the type.
                     Whole::Type if i + 2 < body.len() && (toks.len() > 1 && is(&body[i + 2], "::") || is(&body[i + 2], "<") || is(&body[i + 2], "<<")) => Some(("<", ">")),

@@ -155,6 +155,7 @@ pub struct Cx {
     pub consts: HashMap<String, Ty>,
     pub const_vals: HashMap<String, Expr>,
     pub indexed: HashSet<usize>, // method calls that stand for `&x[i]`
+    wanted: Option<Ty>, // what the call of the path being resolved is to give
     passed: Option<usize>, // how many arguments the path being resolved is called with
     pub derefs: HashMap<usize, Expr>, // `x.deref()` that is `&*x`: the place
     pub once: HashSet<usize>, // calls that use up the closure
@@ -3376,7 +3377,7 @@ impl Cx {
                     self.pending.push(Pending::Assoc(of, "=Idx".to_string(), None, item));
                 }
                 Ty::Con(tr, args) => {
-                    if self.traits.contains_key(tr) || tr == "Into" || OPEN_TO_ALL.contains(&tr.as_str()) && self.impls.contains_key(tr) {
+                    if self.traits.contains_key(tr) || tr == "Into" || tr == "FromIterator" || OPEN_TO_ALL.contains(&tr.as_str()) && self.impls.contains_key(tr) {
                         let wanted: Vec<Ty> = args.iter().filter(|a| !is_binding(a)).map(|a| subst(a, &map)).collect();
                         let mut open = Vec::new();
                         for a in &wanted {
@@ -3633,6 +3634,12 @@ impl Cx {
             return self.settled_by(&to.clone(), &con1("From", of));
         }
         if !has_var(&of) && !args.iter().any(|a| has_var(a)) {
+            return true;
+        }
+        if name == "FromIterator" && args.len() == 1 && !self.is_user(&con_name(&of)) {
+            if ["Vec", "VecDeque", "LinkedList", "HashSet", "BTreeSet", "BinaryHeap", "HashMap", "BTreeMap", "Option", "Result"].contains(&con_name(&of).as_str()) && !is_slice(&of) {
+                self.solve_collect(&of, &args[0]);
+            }
             return true;
         }
         if OPEN_TO_ALL.contains(&name.as_str()) {
@@ -4515,6 +4522,9 @@ impl Cx {
                         }
                         if let (ExprKind::Int(_, _), Ty::Var(_), true) = (&x.kind, self.raw(&from), is_int(&con_name(&t))) {
                             self.unify(&from, &t);
+                        }
+                        if let (Ty::Var(_), Ty::Fn(_, _)) = (&t, self.shallow(&from)) {
+                            self.unify(&t, &from); // `.map(project as _)`
                         }
                     }
                 }
@@ -5619,6 +5629,20 @@ impl Cx {
                 }
                 return self.inst(id, Some(ty), &p.gens);
             }
+            // `<_>::infinite()`: whose it is comes out later, but only one trait has such a function.
+            if matches!(self.shallow(&ty), Ty::Var(_)) && p.owner.is_some() {
+                let ids: Vec<usize> = (0..self.sigs.len()).filter(|i| self.sigs[*i].in_trait && self.sigs[*i].user && self.sigs[*i].name == last).collect();
+                if ids.len() == 1 {
+                    return self.inst(ids[0], Some(ty), &p.gens);
+                }
+                // Several have, and what is wanted here says which: `d[0] = <_>::zero()`.
+                if let (Some(w), true) = (self.wanted.take().filter(|w| self.known(w)), ids.iter().all(|i| self.sigs[*i].ret == Ty::Param("Self".to_string()))) {
+                    if let Some(id) = self.lookup(&w, &last).first().copied() {
+                        self.unify(&ty, &w);
+                        return self.inst(id, Some(w), &p.gens);
+                    }
+                }
+            }
             if p.owner.is_none() && !self.is_user(&real) {
                 // The program's own go by one name, and are not in `std::array`, whatever they are called.
                 if let Some(id) = self.fns.get(&last).copied().filter(|i| !self.sigs[*i].user || is_lib(&last)) {
@@ -5813,7 +5837,9 @@ impl Cx {
             }
         }
         self.passed = Some(args.len());
+        self.wanted = want.clone();
         let i = self.resolve_fn(p, f.line, &first);
+        self.wanted = None;
         self.passed = None;
         let sig = self.sigs[i.callee.sig].clone();
         self.calls.insert(f.id, i.callee.clone());

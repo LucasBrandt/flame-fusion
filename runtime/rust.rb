@@ -101,7 +101,7 @@ module Rust
   FAMILY = OS == "windows" ? "windows" : "unix"
 
   NOT_STORED = Object.new
-  PANICS = [Panic, ZeroDivisionError, IndexError, RangeError, FrozenError, SystemStackError].freeze
+  PANICS = [Panic, ZeroDivisionError, IndexError, RangeError, SystemStackError].freeze
 
   # ---- user-defined types ----
 
@@ -4933,6 +4933,9 @@ module Rust
       overflowed if e.is_a?(SystemStackError)
       panic_starts(e)
       exit(101)
+    rescue FrozenError => e
+      # What was made from the bytes of something else, and has no way to change them.
+      raise NotImplementedError, "this would have to change something through a pointer of another type, which Verneuil cannot do here: #{e.message[/\A[^:]*/]}"
     end
 
     # What a main that returns a Result comes to.
