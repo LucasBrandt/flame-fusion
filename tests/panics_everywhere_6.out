@@ -1,0 +1,246 @@
+dyn 1: !! caught
+dyn 2: +1 !! ~1 caught
+dyn 3: +1 +2 !! ~2 ~1 caught
+dyn 4: +1 +2 +3 !! ~1 ~2 ~3 caught
+dyn 5: +1 +2 +3 n1 !! ~1 ~2 ~3 caught
+dyn 6: +1 +2 +3 n1 n3 !! ~1 ~2 ~3 caught
+dyn 7: +1 +2 +3 n1 n3 !! ~2 ~3 ~1 caught
+dyn 8: +1 +2 +3 n1 n3 ~3 !! ~1 caught
+dyn 9: +1 +2 +3 n1 n3 ~3 ~1 !! ~2 caught
+dyn 10: +1 +2 +3 n1 n3 ~3 ~1 ~2 !! caught
+dyn 11: +1 +2 +3 n1 n3 ~3 ~1 ~2 = ok
+builder 1: !! caught
+builder 2: +1 !! ~1 caught
+builder 3: +1 !! ~1 caught
+builder 4: +1 +2 !! ~2 ~1 caught
+builder 5: +1 +2 ~1 !! ~2 caught
+builder 6: +1 +2 ~1 ~2 !! caught
+builder 7: +1 +2 ~1 ~2 = ok
+builder 2 1: !! caught
+builder 2 2: +0 !! ~0 caught
+builder 2 3: +0 +1 !! ~1 ~0 caught
+builder 2 4: +0 +1 !! ~0 ~1 caught
+builder 2 5: +0 +1 +2 !! ~0 ~1 ~2 caught
+builder 2 6: +0 +1 +2 +3 ~2 !! ~0 ~1 ~3 caught
+builder 2 7: +0 +1 +2 +3 ~2 ~0 !! ~1 caught
+builder 2 8: +0 +1 +2 +3 ~2 ~0 ~1 !! caught
+builder 2 9: +0 +1 +2 +3 ~2 ~0 ~1 ~3 !! caught
+builder 2 10: +0 +1 +2 +3 ~2 ~0 ~1 ~3 = ok
+tree 1: !! caught
+tree 2: +2 !! ~2 caught
+tree 3: +2 +1 !! ~1 ~2 caught
+tree 4: +2 +1 +3 !! ~2 ~1 ~3 caught
+tree 5: +2 +1 +3 n5 ~2 !! ~1 ~3 caught
+tree 6: +2 +1 +3 n5 ~2 ~1 !! ~3 caught
+tree 7: +2 +1 +3 n5 ~2 ~1 ~3 !! caught
+tree 8: +2 +1 +3 n5 ~2 ~1 ~3 = ok
+q 1: !! caught
+q 2: +2 !! ~2 caught
+q 3: +2 +1 !! ~1 ~2 caught
+q 4: +2 +1 n3 ~2 !! caught
+q 5: +2 +1 n3 ~2 = ~1 !! caught
+q 6: +2 +1 n3 ~2 = ~1 ok
+q2 1: !! caught
+q2 2: +1 !! ~1 caught
+q2 3: +1 +0 ~1 !! caught
+q2 4: +1 +0 ~1 = ~0 !! caught
+q2 5: +1 +0 ~1 = ~0 ok
+early 1: !! caught
+early 2: +1 !! ~1 caught
+early 3: +1 +7 !! ~7 ~1 caught
+early 4: +1 +7 +10 ~10 !! ~7 ~1 caught
+early 5: +1 +7 +10 ~10 !! ~7 ~1 caught
+early 6: +1 +7 +10 ~10 +11 ~7 !! ~1 caught
+early 7: +1 +7 +10 ~10 +11 ~7 ~1 !! caught
+early 8: +1 +7 +10 ~10 +11 ~7 ~1 = ~11 !! caught
+early 9: +1 +7 +10 ~10 +11 ~7 ~1 = ~11 ok
+early 2 1: !! caught
+early 2 2: +1 !! ~1 caught
+early 2 3: +1 +7 !! ~7 ~1 caught
+early 2 4: +1 +7 +10 ~10 !! ~7 ~1 caught
+early 2 5: +1 +7 +10 ~10 !! ~7 ~1 caught
+early 2 6: +1 +7 +10 ~10 +11 ~11 !! ~7 ~1 caught
+early 2 7: +1 +7 +10 ~10 +11 ~11 !! ~7 ~1 caught
+early 2 8: +1 +7 +10 ~10 +11 ~11 +12 ~12 !! ~7 ~1 caught
+early 2 9: +1 +7 +10 ~10 +11 ~11 +12 ~12 ~7 !! ~1 caught
+early 2 10: +1 +7 +10 ~10 +11 ~11 +12 ~12 ~7 ~1 !! caught
+early 2 11: +1 +7 +10 ~10 +11 ~11 +12 ~12 ~7 ~1 = ok
+early 3 1: !! caught
+early 3 2: +1 !! ~1 caught
+early 3 3: +1 +7 !! ~7 ~1 caught
+early 3 4: +1 +7 +10 ~10 !! ~7 ~1 caught
+early 3 5: +1 +7 +10 ~10 !! ~7 ~1 caught
+early 3 6: +1 +7 +10 ~10 +11 ~11 !! ~7 ~1 caught
+early 3 7: +1 +7 +10 ~10 +11 ~11 !! ~7 ~1 caught
+early 3 8: +1 +7 +10 ~10 +11 ~11 +12 ~12 !! ~7 ~1 caught
+early 3 9: +1 +7 +10 ~10 +11 ~11 +12 ~12 ~1 !! caught
+early 3 10: +1 +7 +10 ~10 +11 ~11 +12 ~12 ~1 = ~7 !! caught
+early 3 11: +1 +7 +10 ~10 +11 ~11 +12 ~12 ~1 = ~7 ok
+guard 1: !! caught
+guard 2: +1 !! ~1 caught
+guard 3: +1 +2 !! ~2 ~1 caught
+guard 4: +1 +2 n3 !! ~2 ~1 caught
+guard 5: +1 +2 n3 ~2 !! ~1 caught
+guard 6: +1 +2 n3 ~2 !! ~1 caught
+guard 7: +1 +2 n3 ~2 ~1 !! caught
+guard 8: +1 +2 n3 ~2 ~1 = ok
+rc cyc 1: !! caught
+rc cyc 2: +1 !! ~1 caught
+rc cyc 3: +1 +2 !! ~1 ~2 caught
+rc cyc 4: +1 +2 +3 !! ~1 ~2 ~3 caught
+rc cyc 5: +1 +2 +3 +4 ~1 !! ~4 ~2 ~3 caught
+rc cyc 6: +1 +2 +3 +4 ~1 ~4 !! ~2 ~3 caught
+rc cyc 7: +1 +2 +3 +4 ~1 ~4 ~2 !! ~3 caught
+rc cyc 8: +1 +2 +3 +4 ~1 ~4 ~2 ~3 !! caught
+rc cyc 9: +1 +2 +3 +4 ~1 ~4 ~2 ~3 = ok
+closure cap 1: !! caught
+closure cap 2: +1 !! ~1 caught
+closure cap 3: +1 +2 !! ~2 ~1 caught
+closure cap 4: +1 +2 n1 ~2 !! ~1 caught
+closure cap 5: +1 +2 n1 ~2 ~1 !! caught
+closure cap 6: +1 +2 n1 ~2 ~1 = ok
+fnonce 1: !! caught
+fnonce 2: +1 !! ~1 caught
+fnonce 3: +1 n2 !! ~1 caught
+fnonce 4: +1 n2 = ~1 !! caught
+fnonce 5: +1 n2 = ~1 ok
+closure ret 1: !! caught
+closure ret 2: +1 !! ~1 caught
+closure ret 3: +1 +2 !! ~2 ~1 caught
+closure ret 4: +1 +2 !! ~2 ~1 caught
+closure ret 5: +1 +2 eat1,2 ~2 !! ~1 caught
+closure ret 6: +1 +2 eat1,2 ~2 ~1 !! caught
+closure ret 7: +1 +2 eat1,2 ~2 ~1 = ok
+match move 1: !! caught
+match move 2: +1 !! ~1 caught
+match move 3: +1 +2 !! ~1 ~2 caught
+match move 4: +1 +2 n1 ~1 !! caught
+match move 5: +1 +2 n1 ~1 = ~2 !! caught
+match move 6: +1 +2 n1 ~1 = ~2 ok
+nested opt 1: !! caught
+nested opt 2: +1 !! ~1 caught
+nested opt 3: +1 +2 !! ~1 ~2 caught
+nested opt 4: +1 +2 n1 ~1 !! ~2 caught
+nested opt 5: +1 +2 n1 ~1 ~2 !! caught
+nested opt 6: +1 +2 n1 ~1 ~2 = ok
+shadow 1: !! caught
+shadow 2: +1 !! ~1 caught
+shadow 3: +1 +2 ~2 !! ~1 caught
+shadow 4: +1 +2 ~2 ~1 !! caught
+shadow 5: +1 +2 ~2 ~1 = ok
+while pop 1: !! caught
+while pop 2: +1 !! ~1 caught
+while pop 3: +1 +2 !! ~2 ~1 caught
+while pop 4: +1 +2 +3 !! ~3 ~1 ~2 caught
+while pop 5: +1 +2 +3 n3 ~3 !! ~1 ~2 caught
+while pop 6: +1 +2 +3 n3 ~3 !! ~2 ~1 caught
+while pop 7: +1 +2 +3 n3 ~3 n2 ~2 !! ~1 caught
+while pop 8: +1 +2 +3 n3 ~3 n2 ~2 !! ~1 caught
+while pop 9: +1 +2 +3 n3 ~3 n2 ~2 n1 ~1 !! caught
+while pop 10: +1 +2 +3 n3 ~3 n2 ~2 n1 ~1 = ok
+mem 1: !! caught
+mem 2: +1 !! ~1 caught
+mem 3: +1 +2 !! ~2 ~1 caught
+mem 4: +1 +2 +3 !! ~2 ~3 ~1 caught
+mem 5: +1 +2 +3 n2 !! ~2 ~3 ~1 caught
+mem 6: +1 +2 +3 n2 +4 ~1 !! ~2 ~3 ~4 caught
+mem 7: +1 +2 +3 n2 +4 ~1 ~2 !! ~3 ~4 caught
+mem 8: +1 +2 +3 n2 +4 ~1 ~2 ~3 !! ~4 caught
+mem 9: +1 +2 +3 n2 +4 ~1 ~2 ~3 ~4 !! caught
+mem 10: +1 +2 +3 n2 +4 ~1 ~2 ~3 ~4 = ok
+vecdeque 1: !! caught
+vecdeque 2: +1 !! ~1 caught
+vecdeque 3: +1 +2 !! ~2 ~1 caught
+vecdeque 4: +1 +2 +3 ~1 !! ~2 ~3 caught
+vecdeque 5: +1 +2 +3 ~1 ~2 !! ~3 caught
+vecdeque 6: +1 +2 +3 ~1 ~2 ~3 !! caught
+vecdeque 7: +1 +2 +3 ~1 ~2 ~3 = ok
+map entry 1: !! caught
+map entry 2: n1 !! caught
+map entry 3: n1 +1 !! ~1 caught
+map entry 4: n1 +1 n1 !! ~1 caught
+map entry 5: n1 +1 n1 +3 ~1 !! ~3 caught
+map entry 6: n1 +1 n1 +3 ~1 ~3 !! caught
+map entry 7: n1 +1 n1 +3 ~1 ~3 = ok
+group 1: !! caught
+group 2: !! ~102 caught
+group 3: !! ~102 ~101 caught
+group 4: !! ~102 ~100 ~101 caught
+group 5: !! ~102 ~100 ~101 caught
+group 6: n102 ~102 !! ~100 ~101 caught
+group 7: n102 ~102 !! ~100 ~101 caught
+group 8: n102 ~102 n100 ~100 !! ~101 caught
+group 9: n102 ~102 n100 ~100 !! ~101 caught
+group 10: n102 ~102 n100 ~100 n101 ~101 !! caught
+group 11: n102 ~102 n100 ~100 n101 ~101 = ok
+struct up 1: !! caught
+struct up 2: +1 !! ~1 caught
+struct up 3: +1 +2 !! ~1 ~2 caught
+struct up 4: +1 +2 +3 !! ~3 ~2 ~1 caught
+struct up 5: +1 +2 +3 n2 ~3 !! ~2 ~1 caught
+struct up 6: +1 +2 +3 n2 ~3 ~2 !! ~1 caught
+struct up 7: +1 +2 +3 n2 ~3 ~2 ~1 !! caught
+struct up 8: +1 +2 +3 n2 ~3 ~2 ~1 = ok
+tuple 1: !! caught
+tuple 2: +1 !! ~1 caught
+tuple 3: +1 +2 !! ~2 ~1 caught
+tuple 4: +1 +2 +3 !! ~2 ~3 ~1 caught
+tuple 5: +1 +2 +3 +4 ~3 !! ~4 ~2 ~1 caught
+tuple 6: +1 +2 +3 +4 ~3 ~4 !! ~2 ~1 caught
+tuple 7: +1 +2 +3 +4 ~3 ~4 !! ~2 ~1 caught
+tuple 8: +1 +2 +3 +4 ~3 ~4 n2 ~2 !! caught
+tuple 9: +1 +2 +3 +4 ~3 ~4 n2 ~2 = ~1 !! caught
+tuple 10: +1 +2 +3 +4 ~3 ~4 n2 ~2 = ~1 ok
+let else 1: !! caught
+let else 2: +1 !! ~1 caught
+let else 3: +1 n1 ~1 !! caught
+let else 4: +1 n1 ~1 !! caught
+let else 5: +1 n1 ~1 +5 ~5 !! caught
+let else 6: +1 n1 ~1 +5 ~5 = ok
+dbl loop 1: !! caught
+dbl loop 2: +0 !! ~0 caught
+dbl loop 3: +0 +10 ~10 !! ~0 caught
+dbl loop 4: +0 +10 ~10 ~0 !! caught
+dbl loop 5: +0 +10 ~10 ~0 !! caught
+dbl loop 6: +0 +10 ~10 ~0 +1 !! ~1 caught
+dbl loop 7: +0 +10 ~10 ~0 +1 +10 !! ~10 ~1 caught
+dbl loop 8: +0 +10 ~10 ~0 +1 +10 n10 ~10 !! ~1 caught
+dbl loop 9: +0 +10 ~10 ~0 +1 +10 n10 ~10 !! ~1 caught
+dbl loop 10: +0 +10 ~10 ~0 +1 +10 n10 ~10 +11 ~11 !! ~1 caught
+dbl loop 11: +0 +10 ~10 ~0 +1 +10 n10 ~10 +11 ~11 ~1 !! caught
+dbl loop 12: +0 +10 ~10 ~0 +1 +10 n10 ~10 +11 ~11 ~1 = ok
+string 1: !! caught
+string 2: +1 !! ~1 caught
+string 3: +1 +2 ~2 !! ~1 caught
+string 4: +1 +2 ~2 ~1 !! caught
+string 5: +1 +2 ~2 ~1 !! caught
+string 6: +1 +2 ~2 ~1 +3 ~3 !! caught
+string 7: +1 +2 ~2 ~1 +3 ~3 = ok
+cmp 1: !! caught
+cmp 2: +1 !! ~1 caught
+cmp 3: +1 +2 ~2 !! ~1 caught
+cmp 4: +1 +2 ~2 ~1 !! caught
+cmp 5: +1 +2 ~2 ~1 !! caught
+cmp 6: +1 +2 ~2 ~1 +3 !! ~3 caught
+cmp 7: +1 +2 ~2 ~1 +3 +4 ~4 !! ~3 caught
+cmp 8: +1 +2 ~2 ~1 +3 +4 ~4 ~3 !! caught
+cmp 9: +1 +2 ~2 ~1 +3 +4 ~4 ~3 = ok
+idx 1: !! caught
+idx 2: +1 !! ~1 caught
+idx 3: +1 +2 !! ~1 ~2 caught
+idx 4: +1 +2 n1 ~1 !! ~2 caught
+idx 5: +1 +2 n1 ~1 ~2 !! caught
+idx 6: +1 +2 n1 ~1 ~2 = ok
+weak 1: !! caught
+weak 2: +1 !! ~1 caught
+weak 3: +1 n1 ~1 !! caught
+weak 4: +1 n1 ~1 = ok
+make_mut 1: !! caught
+make_mut 2: +1 !! ~1 caught
+make_mut 3: +1 n1 !! ~1 caught
+make_mut 4: +1 n1 c1 ~1 !! ~1002 caught
+make_mut 5: +1 n1 c1 ~1 ~1002 !! caught
+make_mut 6: +1 n1 c1 ~1 ~1002 = ok
+thr 1: !! caught
+thr 2: +1 ~1 !! caught
+thr 3: +1 ~1 = ok

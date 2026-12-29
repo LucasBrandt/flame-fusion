@@ -345,8 +345,7 @@ in turn (`tests/panics_everywhere_*`; their `all` runs a closure once for everyt
 - [x] expressions: operands, calls, structs, arrays, assignments, `match`, `if let` chains, loops, labels, `?`
 - [x] patterns; statements; closures; destructors: scopes, temporaries, what extends them, partial moves, panics in `drop`
 - [x] const evaluation; type coercions; traits: objects, associated items, operators
-- [ ] items: generics, macros by example, modules and visibility, unions; inline assembly cannot be had
-- [ ] types: layout, function pointers, `impl Trait` in all places
+- [x] items: generics, macros by example, modules, unions; types: layout, function pointers, `impl Trait`
 
 ### Known differences from rustc
 
@@ -389,4 +388,6 @@ Each with a program that shows it. Take one out when it is fixed.
 - A crate's own `overflow-checks` holds for its own arithmetic, but not for what it calls of std (`iter.sum()`). In an optimized
   build rustc inlines small functions into other crates, where the setting of those counts.
 - Two `&0u8` in a program are two places; rustc has one.
+- An array that a pattern takes apart (`let [x, _] = a;`) is dropped back to front by rustc wherever that has not happened yet,
+  say because something panicked before; here front to back.
 - `&1 as &dyn Q` where `impl Q for <dyn Q as Mirror>::Assoc` is i32's, for `dev/ui`'s ambiguity-vtable-segfault dyn's.
