@@ -1170,7 +1170,7 @@ module Rust
     def is_type(tag) = @tag == tag
     def downcast_ref(tag) = @tag == tag ? Some[v] : None
     def downcast_mut(tag) = @tag == tag ? Some[v] : None
-    def downcast_mut_ref(tag) = @tag == tag ? Some[@cell] : None
+    def downcast_mut_ref(tag) = @tag == tag ? Some[@cell.instance_of?(Cell) ? FieldRef.new(@cell, :@v) : @cell] : None
     def downcast(tag) = @tag == tag ? Ok[v] : Err[self]
     def as_any = self
   end

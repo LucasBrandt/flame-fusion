@@ -49,6 +49,13 @@ impl Gen {
         self.cx.low && self.kind(t) == Kind::InPlace && self.placed.contains(&show(&peel(t)))
     }
 
+    // Does somebody ask where something is that is in such a thing?
+    pub fn holds_placed(&self, t: &Ty, depth: usize) -> bool {
+        let n = con_name(t);
+        // (Of what is Copy, one object may be in several places.)
+        depth < 4 && self.cx.low && self.cx.is_user(&n) && self.cx.enums.contains_key(&n) && !self.cx.is_copy(t) && self.cx.field_types(t).iter().any(|x| self.placed.contains(&show(&peel(x))) || self.holds_placed(x, depth + 1))
+    }
+
     // `&e`, where e is part of something and its address matters.
     pub fn linked(&mut self, e: &Expr) -> Option<String> {
         let part = matches!(&e.kind, ExprKind::Field(_, _)) || matches!(&e.kind, ExprKind::Index(_, i) if !cuts(&self.ty(i)));

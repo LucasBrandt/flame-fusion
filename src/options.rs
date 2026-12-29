@@ -134,4 +134,77 @@ impl Gen {
             _ => s,
         }
     }
+
+    // `map.entry(k).or_insert(Vec::new())`, for something that is not nil: `(map[k] ||= [])`.
+    pub fn without_entry(&self, e: &Expr, s: String) -> String {
+        let Some((map, key, value)) = self.entry_in(e, &s, "or_insert") else {
+            return s;
+        };
+        if ["[]", "{}", "+\"\""].contains(&value) { format!("({}[{}] ||= {})", map, key, value) } else { s }
+    }
+
+    // The map, the key and the value in the text of `map.entry(k).or_insert(v)`.
+    fn entry_in<'a>(&self, e: &Expr, s: &'a str, called: &str) -> Option<(&'a str, &'a str, &'a str)> {
+        let ExprKind::Method(entry, name, _, _) = &e.kind else {
+            return None;
+        };
+        let ExprKind::Method(map, first, _, _) = &entry.kind else {
+            return None;
+        };
+        // (Where somebody asks for the capacity of a map, it grows by way of `entry`.)
+        if first != "entry" || !["or_insert", "or_default", "or_insert_with"].contains(&name.as_str()) || self.asks_capacity || self.is_own_method(e) || self.is_own_method(entry) {
+            return None;
+        }
+        // How often keys are looked at, and which, may show if their type is one of the program's.
+        let of = self.ty(map);
+        let quiet = |t: &Ty| scalar(t) || ["str", "String"].contains(&con_name(t).as_str());
+        let plain = payload(&of).first().map(|k| strip(&self.cx.full(k))).is_some_and(|k| quiet(&k) || con_name(&k) == "tuple" && payload(&k).iter().all(|t| quiet(&strip(&self.cx.full(t)))));
+        if !["HashMap", "BTreeMap"].contains(&con_name(&of).as_str()) || !plain {
+            return None;
+        }
+        let (dot, last, value) = last_call(s)?;
+        let (from, before, key) = last_call(&s[..dot])?;
+        if last == called && before == "entry" { Some((&s[..from], key?, value?)) } else { None }
+    }
+
+    // `*map.entry(k).or_insert(0) += n`: the map, the key and what is there for sure when that is added.
+    pub fn counted_in(&mut self, place: &Expr, op: &str, added: &Expr, cell: &str) -> Option<(String, String, String)> {
+        let ExprKind::Unary(star, inner) = &place.kind else {
+            return None;
+        };
+        let t = self.own_ty(place);
+        if star != "*" || !(is_int(&con_name(&t)) || is_con(&t, "f64")) || self.disturbs(added) {
+            return None;
+        }
+        let (map, key, value) = self.entry_in(inner, cell, "or_insert_ref")?;
+        if !map.chars().all(|c| c.is_ascii_alphanumeric() || "@_.".contains(c)) {
+            return None; // it is looked at twice
+        }
+        // Nothing to say about a sum that is too large before there is anything in the map.
+        let fine = value == "0" && ["+", "|", "^"].contains(&op) || value == "1" && op == "*" || value == "0.0";
+        let ExprKind::Method(entry, _, _, _) = &inner.kind else {
+            return None;
+        };
+        let calm = matches!(&entry.kind, ExprKind::Method(_, _, _, args) if !self.disturbs(&args[0]));
+        if fine && calm { Some((map.to_string(), key.to_string(), value.to_string())) } else { None }
+    }
+
+    // `list.get(i)`, for items that hold something with an address of its own: they have to know where they are.
+    pub fn get_linked(&mut self, recv: &Expr, args: &Vec<Expr>, s: String) -> String {
+        let of = self.ty(recv);
+        if !(is_slice(&of) || ["Vec", "Array"].contains(&con_name(&of).as_str())) || con_name(&self.ty(&args[0])) != "usize" {
+            return s;
+        }
+        let item = self.cx.full(&payload(&of)[0]);
+        if !self.holds_placed(&item, 0) {
+            return s;
+        }
+        match last_call(&s) {
+            Some((dot, "get", Some(i))) => {
+                let (list, i) = (s[..dot].to_string(), i.to_string());
+                format!("Rust.linked_get({}, {}, {})", list, i, self.type_ref(&item))
+            }
+            _ => s,
+        }
+    }
 }

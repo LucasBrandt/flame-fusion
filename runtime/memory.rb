@@ -1031,7 +1031,13 @@ module Rust
       when FieldRef
         obj, ivar = x.instance_variable_get(:@obj), x.instance_variable_get(:@ivar)
         return new(Mem.of_rc(obj).tap { |m| m.slots[0] ||= [type, x] }, 0, type) if obj.is_a?(Rc)
-        new(Mem.of(obj, :"@mem_#{ivar[1..]}") { Mem.new(nil, type.align, obj).tap { |m| m.slots[0] = [type, x] } }, 0, type)
+        mem = Mem.of(obj, :"@mem_#{ivar[1..]}") { Mem.new(nil, type.align, obj).tap { |m| m.slots[0] = [type, x] } }
+        # What a variant holds is part of it, and it may know where that is.
+        if mem.home.nil? && obj.is_a?(Enum) && (whole = obj.instance_variable_get(:@mem)) && whole.owner.equal?(obj) && whole.slots[0]&.first.is_a?(EnumType)
+          at, = whole.slots[0][0].parts(obj).find { |_, _, k| k == ivar }
+          mem.home = [whole, at] if at
+        end
+        new(mem, 0, type)
       when Guard then of(x.cell, type)
       # `&UnsafeCell<[i32]>`: a pointer to what is inside needs the length, and the list keeps its place.
       when ->(c) { type.is_a?(SliceType) && c.is_a?(Cellular) && c.v.is_a?(Array) } then of(x.v, type)
@@ -1674,6 +1680,15 @@ module Rust
       p = Ptr.items(list, type)
       list.size.times { |i| p.add(i).linked }
       list
+    end
+
+    # The same for one item.
+    def linked_get(list, i, type)
+      return None if i >= list.size
+      p, x = Ptr.items(list, type).add(i), list[i]
+      return Some[p.linked] unless x.is_a?(Enum)
+      Mem.of(x, :@mem) { Mem.new(nil, type.align, x).tap { |m| m.slots[0] = [type, Cell.new(x)] } }.home = [p.mem, p.at] unless x.unit?
+      Some[x]
     end
 
     # What an Rc points to. The Rc's count lives with it, so that Rc::from_raw can find it again.

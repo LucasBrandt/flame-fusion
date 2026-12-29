@@ -4219,6 +4219,21 @@ impl Gen {
             rhs = tmp;
         }
         let safe = self.is_safe(&op[..op.len() - 1], a, b);
+        if let ExprKind::Unary(_, inner) = &a.kind {
+            if matches!(&inner.kind, ExprKind::Method(_, name, _, _) if name.starts_with("or_")) {
+                let cell = self.mutref(a);
+                if let Some((map, key, value)) = self.counted_in(a, &op[..op.len() - 1], b, &cell) {
+                    let mut k = key.clone();
+                    if !is_word(&key) && !is_digits(&key) {
+                        k = self.temp();
+                        first.push_str(&format!("{} = {}\n", k, key));
+                    }
+                    let t = self.ty(a);
+                    let sum = self.arith(&op[..op.len() - 1], &format!("({}[{}] || {})", map, k, value), &rhs, &t);
+                    return format!("{}{}[{}] = {}", first, map, k, sum);
+                }
+            }
+        }
         let s = self.compound_op(a, op, &rhs, safe);
         format!("{}{}", first, s)
     }
@@ -8176,6 +8191,12 @@ impl Gen {
         let s = self.method_call(e, recv, name, args, elide);
         if let (Some(text), "as_ref") = (s.strip_suffix(".bytes"), name) {
             return format!("{}.lent_bytes", text);
+        }
+        if name.starts_with("or_") {
+            return self.without_entry(e, s);
+        }
+        if self.cx.low && name == "get" && args.len() == 1 && !self.is_own_method(e) {
+            return self.get_linked(recv, args, s);
         }
         self.without_option(recv, name, args, s)
     }
