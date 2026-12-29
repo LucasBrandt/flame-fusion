@@ -2719,7 +2719,11 @@ impl Gen {
     // `x.0` that is x: see `through`.
     pub fn inner_place<'a>(&self, e: &'a Expr) -> &'a Expr {
         match &e.kind {
-            ExprKind::Field(x, _) if self.cx.through.contains(&e.id) => self.inner_place(x),
+            ExprKind::Field(x, _) if self.cx.through.contains(&e.id) => match self.exact_ty(x) {
+                // Of a `r: &mut AssertUnwindSafe<T>`, `r.0` is `*r`.
+                Ty::Ref(_) | Ty::RefMut(_) => Box::leak(Box::new(Expr { id: e.id, line: e.line, kind: ExprKind::Unary("*".to_string(), x.clone()) })),
+                _ => self.inner_place(x),
+            },
             _ => e,
         }
     }

@@ -28,6 +28,9 @@ Machinery (cells, drop glue, borrow counting, capacity) is emitted only when the
 | `src/consteval.rs` | Constants that types are made of, `const fn`s included, worked out before there are types. |
 | `src/program.rs` | Which generic instances exist, what they are called, how classes are assembled. |
 | `src/codegen.rs` | Expressions, statements, patterns, drops, closures (`Gen`). |
+| `src/bounds.rs` | What numbers can be at a place in a function, from conditions, ranges and types: which sums need no check for overflow, which indices none for being there. |
+| `src/options.rs` | Options that nobody ever sees whole (`if let Some(x) = m.get(k)`, `*m.entry(k).or_insert(0) += 1`), done without making one. |
+| `src/copies.rs` | Copy structs that are only read by whoever they are lent to, so that no copy is made. |
 | `src/tokens.rs` | `stringify!`: tokens back to text. |
 | `src/pretty.rs` | What `assert!` says has failed: rustc prints its syntax tree, not the tokens, and breaks long lines. |
 | `src/layout.rs` | Sizes, alignments, offsets and niches of types, by rustc's own rules. |
@@ -296,6 +299,10 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
   capacities, size_hint, loud orders, memory, printed iterators). What they print must stay the same. Half a
   minute each; run them after touching templates or the parts of the runtime that only some programs get. A
   template that assigns or takes a block parameter needs `free_name`, `self.temp()` or `|x; local|`.
+- `dev/speed/run [names]` measures the programs we make: a dozen that loop, index, hash and follow pointers, in
+  instructions. `--keep` writes `dev/speed/last`; commit it with what made them faster. A check may only go where
+  `src/bounds.rs` can prove it needless; `dev/fuzz bounds` makes programs at the edges of what numbers can hold.
+  Programs switch YJIT on by themselves where Ruby has it (`Rust.quicken`).
 - `dev/budget` checks that the compiler is still quick when it runs as Ruby, which is how it is used. It counts
   instructions, which come out the same on a busy machine, and its large program is our own source as it was at one
   commit: only a slower compiler makes the number grow. The limits in it only go down.
@@ -383,7 +390,6 @@ Each with a program that shows it. Take one out when it is fixed.
 - An item of a list that was reached by `get` and not by a pointer or `&list[i]` does not know what it is part of, so its
   address, or that of something in it, is not one within the list: `&w.get(1).unwrap().x as *const u8 as usize` minus
   `w.as_ptr() as usize` (slab's `key_of`). `Rust.linked` is how it could, but goes through the whole list.
-- `AssertUnwindSafe<T>` is T, so a trait's `impl .. for AssertUnwindSafe<T>` is not found: T's own is used instead.
 - `stringify!($i($i))` with an `$i:ident` lacks the space in `a (a)`; an empty `$v:vis` in front of something prints one
   space less.
 - A repetition in a macro stops where one more token shows that it has to; rustc looks at all ways at once.

@@ -1,0 +1,6 @@
+safe i32 safe i32 i32
+w safe i32 safe w i32
+safe i32 i32
+go safe vec 2 safe i32
+safe safe i32
+safe i32 safe i32

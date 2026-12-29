@@ -342,7 +342,7 @@ pub fn peel(t: &Ty) -> Ty {
 
 fn keep_own(t: &Ty) -> Ty {
     match t {
-        Ty::Con(n, args) if ["dynfn", "fnptr", "fnitem", "closure", "once", "given", "AssertUnwindSafe", "also"].contains(&n.as_str()) || n == "Pin" && !args.is_empty() => keep_own(&args[0]),
+        Ty::Con(n, args) if ["dynfn", "fnptr", "fnitem", "closure", "once", "given", "also"].contains(&n.as_str()) || n == "Pin" && !args.is_empty() => keep_own(&args[0]),
         Ty::Ref(x) => ref_to(keep_own(x)),
         Ty::RefMut(x) => mut_to(keep_own(x)),
         Ty::Tag(_, x) => keep_own(x),
@@ -483,7 +483,7 @@ pub fn key_of(t: &Ty) -> String {
 // Box and Arc: marks that make a type of its own, which can have impls that what is in it, or an
 // Rc, does not. Everything else about them is what is underneath.
 pub fn is_own(t: &Ty) -> bool {
-    matches!(t, Ty::Con(n, _) if n == "Box" || n == "Arc" || n == "ArcWeak")
+    matches!(t, Ty::Con(n, _) if n == "Box" || n == "Arc" || n == "ArcWeak" || n == "AssertUnwindSafe")
 }
 
 // A trait object itself, not a Box of one or a reference to one: those can have impls of their own.
@@ -496,7 +496,7 @@ pub fn is_dyn(t: &Ty) -> bool {
 }
 
 fn is_arc(t: &Ty) -> bool {
-    is_own(t) && !is_mark(t, "Box")
+    is_mark(t, "Arc") || is_mark(t, "ArcWeak")
 }
 
 // What is in a Box; the Rc that an Arc amounts to.
@@ -1178,11 +1178,6 @@ impl Cx {
         if is_own(exact) && !self.lenient.get() && matches!(p, Ty::Con(_, _) | Ty::Ref(_) | Ty::RefMut(_)) {
             return false;
         }
-        if let (Ty::Con(n, x), false) = (p, is_mark(exact, "AssertUnwindSafe")) {
-            if n == "AssertUnwindSafe" && matches!(&x[0], Ty::Param(_)) {
-                return false; // `impl<A: Tr> Tr for AssertUnwindSafe<A>` is not about every A
-            }
-        }
         if let Some(p) = unmark(p) {
             return self.matches(&p, t, map);
         }
@@ -1820,7 +1815,7 @@ impl Cx {
     pub fn own(&self, t: &Ty) -> Ty {
         let t = self.root(t);
         match t {
-            Ty::Con(n, args) if ["dynfn", "fnptr", "fnitem", "closure", "once", "given", "AssertUnwindSafe", "also"].contains(&n.as_str()) || n == "Pin" && !args.is_empty() => self.own(&args[0]),
+            Ty::Con(n, args) if ["dynfn", "fnptr", "fnitem", "closure", "once", "given", "also"].contains(&n.as_str()) || n == "Pin" && !args.is_empty() => self.own(&args[0]),
             _ => t.clone(),
         }
     }
@@ -2131,6 +2126,8 @@ impl Cx {
                         self.unify(&xs[1], other);
                         self.unify(&xs[0], other);
                     }
+                    // `Box::new(AssertUnwindSafe(3))` as a `Box<dyn Any>`: that is made from all of it.
+                    (m, o) | (o, m) if is_mark(m, "AssertUnwindSafe") && is_dyn(o) => {}
                     _ => self.unify(&unmark(&a).unwrap_or(a.clone()), &unmark(&b).unwrap_or(b.clone())),
                 }
             }

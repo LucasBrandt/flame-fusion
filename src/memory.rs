@@ -83,7 +83,7 @@ impl Gen {
 
     // `later`: something being defined points at this, so it cannot come first.
     fn type_const(&mut self, t: &Ty, later: bool) -> String {
-        let t = &identity(&unnamed(t));
+        let t = &unwrapped(&identity(&unnamed(t)));
         let shown = show(t);
         if let Some(name) = self.type_names.get(&shown).cloned() {
             let waiting = if later { None } else { self.type_queue.iter().position(|x| show(x) == shown) };
@@ -740,4 +740,15 @@ fn capital(s: &str) -> String {
         }
     }
     out
+}
+
+// In memory an AssertUnwindSafe is what is in it.
+fn unwrapped(t: &Ty) -> Ty {
+    match t {
+        Ty::Con(n, args) if n == "AssertUnwindSafe" => unwrapped(&args[0]),
+        Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(unwrapped).collect()),
+        Ty::Ref(x) => ref_to(unwrapped(x)),
+        Ty::RefMut(x) => mut_to(unwrapped(x)),
+        other => other.clone(),
+    }
 }
