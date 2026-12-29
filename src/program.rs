@@ -273,6 +273,9 @@ impl Gen {
                 let key = if user { key_of(&self_ty) } else { owner.clone() };
                 let id = self.cx.add_sig(f, &key, &trait_name, &targs, &im.generics, user, false);
                 if user {
+                    if owner == "Iter" {
+                        self.cx.iter_kinds.insert(id, im.written.clone());
+                    }
                     self.name_method(id, f, &owner, &trait_name, im);
                 }
             }

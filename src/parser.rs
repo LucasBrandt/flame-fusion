@@ -1555,6 +1555,7 @@ impl Parser {
         let mut trait_ty = None;
         self.eat("!");
         let start = self.pos;
+        let mut written = String::new();
         let mut self_ty = self.ty_or_trait();
         if !self.is("for") && self.is("+") {
             self.pos = start; // impl Trait + Send { .. }
@@ -1563,7 +1564,10 @@ impl Parser {
         if self.is("for") {
             self.pos += 1;
             trait_ty = Some(self_ty);
+            let from = self.pos;
             self_ty = self.ty();
+            let path = self.toks[from..self.pos].iter().take_while(|t| t.kind == T::Ident || t.text == "::" || t.text.is_empty());
+            written = path.filter(|t| t.kind == T::Ident).last().map(|t| t.text.clone()).unwrap_or_default();
         }
         self.where_clause(&mut generics);
         let name = match &trait_ty {
@@ -1590,6 +1594,7 @@ impl Parser {
             // Whoever sees the trait sees all of it.
             body.fns.iter_mut().for_each(|f| Rc::make_mut(f).seen_in = None);
         }
+        body.written = written;
         body.generics = generics;
         body.trait_ty = trait_ty;
         body.self_ty = self_ty;
@@ -1688,7 +1693,7 @@ impl Parser {
                 fns.push(Rc::new(f));
             }
         }
-        ImplDef { generics: Vec::new(), trait_ty: None, self_ty: unit(), fns, assoc, decls, consts, line: 0 }
+        ImplDef { written: String::new(), generics: Vec::new(), trait_ty: None, self_ty: unit(), fns, assoc, decls, consts, line: 0 }
     }
 
     // ---- types ----

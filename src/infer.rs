@@ -218,6 +218,7 @@ pub struct Cx {
     pub behind_mut: HashSet<usize>, // patterns that look through a `&mut`
     pub env: HashMap<String, Ty>,
     pub in_scope: HashSet<String>, // std's traits that the program imports
+    pub iter_kinds: HashMap<usize, String>, // methods in impls for one of std's iterators, and for which
     pub vouched: RefCell<HashSet<String>>, // those that `R: io::Read` promises for the receiver at hand, imported or not
     pub in_lib: bool,              // the function being checked is std's own
     pub names: Rc<Modules>,
@@ -3189,6 +3190,36 @@ impl Cx {
         Some(self.close(&inst.callee))
     }
 
+    // The same method in impls for several of std's iterators, which are one type here. Which it is, only the
+    // iterator itself knows.
+    pub fn rivals(&mut self, c: &Callee) -> Vec<(String, Callee)> {
+        if !self.iter_kinds.contains_key(&c.sig) || con_name(&strip(&c.self_ty)) != "Iter" {
+            return Vec::new();
+        }
+        let s = Rc::clone(&self.sigs[c.sig]);
+        // (What else is known about an iterator, that it is `borrowed` or a `rev<..>`, does not tell.)
+        let plain = |t: &Ty| match t {
+            Ty::Con(n, args) if n == "Iter" => con1("Iter", args[0].clone()),
+            t => t.clone(),
+        };
+        let t = plain(&strip(&self.full(&c.self_ty)));
+        let ids: Vec<usize> = self.under("Iter", &s.name).into_iter().filter(|i| self.iter_kinds.contains_key(i) && self.sigs[*i].trait_name == s.trait_name).collect();
+        let mut out = Vec::new();
+        for id in ids {
+            let r = Rc::clone(&self.sigs[id]);
+            let mut map = HashMap::new();
+            if id != c.sig && !(self.matches(&plain(&r.self_ty), &t, &mut map) && self.bounds_hold(&r.bounds, &map)) {
+                continue;
+            }
+            // Those of the method itself are the same for all.
+            let own = &c.args[s.n_impl.min(c.args.len())..];
+            let given = r.generics.iter().take(r.n_impl).map(|g| map.get(g).cloned().unwrap_or(unit()));
+            let args = if id == c.sig { c.args.clone() } else { given.chain(own.iter().cloned()).collect() };
+            out.push((self.iter_kinds[&id].clone(), Callee { sig: id, args, self_ty: c.self_ty.clone() }));
+        }
+        out
+    }
+
     // `impl Borrow<str> for Name`, or `Borrow<[T]>`: such a thing can be joined.
     pub fn lends_text(&self, t: &Ty) -> Option<Ty> {
         if !self.is_user(&con_name(t)) {
@@ -4878,6 +4909,15 @@ impl Cx {
                 let f = self.some_fn(f);
                 self.unify(&t, &f);
             }
+            if let Some(item) = b_item(&b) {
+                // `impl<I: Iterator<Item = A>, A> Tr<I> for (A, A)`
+                let t = self.holes(&subst(&t, &map));
+                let want = self.holes(&subst(&item, &map));
+                match self.item_of(&t) {
+                    Some(have) => self.unify(&want, &have),
+                    None => self.pending.push(Pending::Item(t, want)),
+                }
+            }
             if let Ty::Con(n, a) = &b {
                 if n == "Into" || n == "Borrow" || self.impls.contains_key(n) && self.traits.contains_key(n) {
                     let t = subst(&t, &map);
@@ -6288,6 +6328,14 @@ impl Cx {
         }
         let ra = self.shallow(&ta);
         let rb = self.shallow(&tb);
+        // `x != key` with a key that is a `&i32`, and nothing known of x: then x is one, too.
+        for (x, y) in [(&ra, &rb), (&rb, &ra)] {
+            let number = |t: &Ty| scalar(&self.shallow(&strip(t)));
+            if matches!(x, Ty::Var(v) if self.kinds[*v] == 'a') && matches!(y, Ty::Ref(_)) && number(y) {
+                self.unify(x, y);
+            }
+        }
+        let (ra, rb) = (self.shallow(&ra), self.shallow(&rb));
         let sa = self.shallow(&strip(&ra));
         let sb = self.shallow(&strip(&rb));
         if ["==", "!=", "<", ">", "<=", ">="].contains(&op) {
@@ -8025,6 +8073,14 @@ pub fn show(t: &Ty) -> String {
 
 fn last_of(p: &Path) -> &String {
     &p.canon[p.canon.len() - 1]
+}
+
+// The A of `Iterator<Item = A>`.
+fn b_item(b: &Ty) -> Option<Ty> {
+    match b {
+        Ty::Con(n, a) if ["Iterator", "DoubleEndedIterator", "ExactSizeIterator"].contains(&n.as_str()) && a.len() == 1 => Some(a[0].clone()),
+        _ => None,
+    }
 }
 
 // The traits of std::io. What has them holds bytes: `Vec<_>` does, if it is written to.

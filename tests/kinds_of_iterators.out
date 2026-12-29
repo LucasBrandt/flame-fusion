@@ -1,0 +1,6 @@
+[1, 2] [3, 1]
+Some(5) None Some(6)
+Some(8) None Some(7)
+Some('x') None "y"
+slice peekable rev chars
+slice peekable rev chars peekable 

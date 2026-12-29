@@ -704,6 +704,7 @@ module Rust
     def address? = false
     def as_mut_slice = v.none? ? [] : Slice.new(Lone.new(v.unwrap), 0, 1)
     def as_mut_slice_ref = v.none? ? [] : Slice.new(Lone.new(v.ref_at(0)), 0, 1)
+    def call(...) = v.call(...) # a `&mut` to a closure
     def update = self.v = yield(v)
     def swap(x) = v.tap { self.v = x }
     def take = swap(None)
@@ -1311,6 +1312,19 @@ module Rust
     # When the destructor of an item that was filtered out panics, a function was about to return what is
     # collected so far. rustc drops no such results.
     def forgets? = false
+
+    # Methods of the program's own for this and others of std's iterators: calls the one that is meant for this one.
+    # Every adapter has a class of its own, but a list's `Iter` and `IntoIter` are all one.
+    OWN = %w[Map Filter FilterMap FlatMap Flatten Peekable Rev Take Skip TakeWhile SkipWhile MapWhile Scan StepBy Chain Cycle Zip
+             Enumerate Inspect Fuse Cloned Copied Chars CharIndices Repeat RepeatN RepeatWith Successors FromFn].freeze
+    def by_kind(ways, *args, &f)
+      kind = self.class.name.delete_prefix("Rust::").delete_suffix("Iter")
+      fit = ways.select { |k, _| k == kind }
+      fit = ways.reject { |k, _| OWN.include?(k) } if fit.empty? && !OWN.include?(kind) && is_a?(ArrayIter)
+      fit = fit.map(&:last).uniq
+      raise Unsupported, "Verneuil cannot tell which of std's iterators this is" if fit.size != 1
+      public_send(fit[0], *args, &f)
+    end
 
     def next = DONE.equal?(x = pull) ? None : Some[x]
     def next_or_nil = DONE.equal?(x = pull) ? nil : x # where nobody needs an Option: see src/options.rs

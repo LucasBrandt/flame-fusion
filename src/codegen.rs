@@ -5610,6 +5610,9 @@ impl Gen {
             }
             ExprKind::Struct(p, fields, base) => {
                 let t = self.own_ty(e);
+                if is_con(&t, "PhantomData") {
+                    return self.phantom(&t); // `PhantomData {}`
+                }
                 let c = self.cx.braces_ctor(&p.canon, Some(&t)).unwrap();
                 if is_range(&t) {
                     let (mut lo, mut hi) = (None, None);
@@ -7244,6 +7247,12 @@ impl Gen {
         } else if is_dyn(&c.self_ty) && sig.in_trait && !self.is_generic_default(c.sig) && !self.cx.beside_table(c) {
             self.slot_of(&sig.trait_name, &c.args, &sig.rname)
         } else {
+            let rivals = self.cx.rivals(c);
+            if rivals.len() > 1 {
+                let ways: Vec<String> = rivals.iter().map(|(kind, c)| format!("[\"{}\", :{}]", kind, self.name_ref(c))).collect();
+                let more = if args.is_empty() { String::new() } else { format!(", {}", args.join(", ")) };
+                return format!("{}.by_kind([{}]{})", atom(recv), ways.join(", "), more);
+            }
             self.name_ref(c)
         };
         if args.is_empty() {

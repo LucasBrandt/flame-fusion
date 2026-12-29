@@ -1389,7 +1389,8 @@ module Rust
     def write_bytes(byte, n)
       size = n * unit
       return if size == 0
-      if size >= 16 && @type.equal?(T::U8) && @mem.instance_of?(Mem) && @mem.owner.nil? && !@mem.laid_over
+      # (Zeros are often what structs are made on top of, piece by piece.)
+      if size >= 16 && byte != 0 && @type.equal?(T::U8) && @mem.instance_of?(Mem) && @mem.owner.nil? && !@mem.laid_over
         @mem.clear(@at, size)
         @mem.slots[@at] = [ArrayType.new("[u8; #{size}]", @type, size), Cell.new(Array.new(size, byte))]
         return
