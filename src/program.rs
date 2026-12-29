@@ -59,6 +59,7 @@ pub struct TypeUse {
 pub struct VTable {
     pub slots: Vec<Slot>,
     pub tag: String,
+    pub traits: Vec<String>, // the trait of the object, and those above it
     pub force: bool,
     pub is_error: bool,
     pub is_any: bool,
@@ -672,6 +673,7 @@ impl Gen {
         let mut slots: Vec<Slot> = Vec::new();
         let mut todo = vec![(trait_name.to_string(), con_args(of))];
         let mut done = HashSet::new();
+        let mut above = Vec::new();
         while let Some((tr, args)) = todo.pop() {
             if !done.insert(format!("{}<{}>", tr, args.iter().map(show).collect::<Vec<_>>().join(", "))) {
                 continue;
@@ -685,6 +687,7 @@ impl Gen {
                 slots.push(slot);
             }
             if let Some(def) = self.cx.traits.get(&tr).cloned() {
+                above.push(tr.clone());
                 todo.extend(self.cx.supers_of(&tr, &args));
                 for f in &def.fns {
                     if f.self_kind == SelfKind::Static || f.needs_sized || !f.generics.is_empty() || !self.cx.is_user_trait(&tr) {
@@ -728,7 +731,7 @@ impl Gen {
                 self.type_defs.push(line);
             }
         }
-        self.vtables.push(VTable { slots, tag, force: trait_name == "Any" || sized || own || trait_name == "Error", is_error: trait_name == "Error", is_any: trait_name == "Any" });
+        self.vtables.push(VTable { slots, tag, traits: above, force: trait_name == "Any" || sized || own || trait_name == "Error", is_error: trait_name == "Error", is_any: trait_name == "Any" });
         self.vtable_keys.insert(key, self.vtables.len() - 1);
         self.vtables.len() - 1
     }
@@ -1124,7 +1127,10 @@ impl Gen {
             parts.push(format!("{}: [:{}, {}]", if is_word(&s.base) { s.base.clone() } else { quoted(&s.base) }, if s.native.is_empty() { &self.instances[s.instance].name } else { s.native }, if s.on_object { ":self" } else if s.by_value { ":value" } else if s.by_cell { "true" } else { "false" }));
         }
         let class = if v.is_error { "Rust::DynError" } else if v.is_any { "Rust::DynAny" } else { "Rust::Dyn" };
-        format!("{}.new({}, {{ {} }}, \"{}\")", class, x, parts.join(", "), v.tag).replace("{  }", "{}")
+        // What is compiled for the object itself, like `bytes(self)` of a `&mut dyn Read`, lives with the trait.
+        let own = |t: &&String| self.instances.iter().any(|x| self.cx.sigs[x.callee.sig].owner == **t && is_dyn(&strip(&x.callee.self_ty)) && self.is_generic_default(x.callee.sig));
+        let modules: String = v.traits.iter().filter(own).map(|t| format!(", {}", type_name(t))).collect();
+        format!("{}.new({}, {{ {} }}, \"{}\"{})", class, x, parts.join(", "), v.tag, modules).replace("{  }", "{}")
     }
 
     fn settle_names(&mut self) {

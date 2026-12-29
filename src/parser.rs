@@ -3764,7 +3764,7 @@ impl Parser {
                 return args[i].clone();
             }
         }
-        let name = raw_name(name); // `{type}` is about `r#type`
+        let name = if name == "self" { name.to_string() } else { raw_name(name) }; // `{type}` is about `r#type`
         let local = if mark > 0 { self.marked(&name, mark) } else { name.clone() };
         let p = self.path_of(vec![name], local);
         self.mk(line, ExprKind::Path(p))

@@ -1929,7 +1929,7 @@ impl Cx {
                         let Some(tr) = object.strip_prefix("dyn ") else { continue };
                         let args: Vec<Ty> = args.iter().filter(|a| !is_binding(a)).cloned().collect();
                         let open = has_var(&self.resolved(of)) || args.iter().any(|a| has_var(&self.resolved(a)));
-                        if self.own_trait(tr) && open && !is_dyn(&self.raw(of)) && !is_own(&self.raw(of)) {
+                        if (self.own_trait(tr) || moves_bytes(tr)) && open && !is_dyn(&self.raw(of)) && !is_own(&self.raw(of)) {
                             self.pending.push(Pending::Bound(of.clone(), Ty::Con(tr.to_string(), args)));
                         }
                     }
@@ -4312,6 +4312,10 @@ impl Cx {
             }
         }
         let found = self.impls_for(&of, &name, &args);
+        if let (true, true, Ty::RefMut(to)) = (moves_bytes(&name), found.is_empty(), &of) {
+            // `&mut W` writes where W does. In a Vec, that takes bytes.
+            return self.settled_by(&to.clone(), tr);
+        }
         if found.len() != 1 {
             return found.is_empty();
         }
@@ -6916,7 +6920,7 @@ impl Cx {
         }
         let mut i = self.inst(res.callee.sig, Some(res.recv.clone()), gens);
         let s = &self.sigs[i.callee.sig];
-        if s.user && s.in_trait && self.own_trait(&s.trait_name) && std::iter::once(&res.recv).chain(&i.callee.args[..s.n_impl]).any(|t| has_var(&self.resolved(t))) {
+        if s.user && s.in_trait && (self.own_trait(&s.trait_name) || moves_bytes(&s.trait_name)) && std::iter::once(&res.recv).chain(&i.callee.args[..s.n_impl]).any(|t| has_var(&self.resolved(t))) {
             // `Some(3).say()`: there may be only one type that has the trait.
             let tr = Ty::Con(s.trait_name.clone(), i.callee.args[..s.n_impl].to_vec());
             self.pending.push(Pending::Bound(res.recv.clone(), tr));
@@ -7369,4 +7373,9 @@ pub fn show(t: &Ty) -> String {
 
 fn last_of(p: &Path) -> &String {
     &p.canon[p.canon.len() - 1]
+}
+
+// The traits of std::io. What has them holds bytes: `Vec<_>` does, if it is written to.
+fn moves_bytes(tr: &str) -> bool {
+    ["std::Write", "std::Read", "std::BufRead", "std::Seek"].contains(&tr)
 }

@@ -1065,9 +1065,11 @@ module Rust
   class Dyn
     attr_reader :cell, :tag
 
-    def initialize(x, table, tag)
+    # `traits` are modules with methods for the object itself.
+    def initialize(x, table, tag, *traits)
+      traits.each { |t| extend(t) }
       @cell = x.is_a?(Temp) || x.is_a?(Cellular) && !x.is_a?(Cell) ? x : Cell.new(x)
-      @table, @tag = table, tag
+      @table, @tag, @traits = table, tag, traits
       # `by_cell` is :self for what the trait object itself implements: `impl Display for dyn Shape`;
       # :value for an object that is a `&mut i32`, and so a cell already.
       table.each do |slot, (name, by_cell)|
@@ -1085,7 +1087,7 @@ module Rust
     def any? = false
     def slot?(name) = @table.key?(name)
     def fmt_debug(f) = f.fmt(v, "?")
-    def deep_dup = self.class.new(v.deep_dup, @table, @tag)
+    def deep_dup = self.class.new(v.deep_dup, @table, @tag, *@traits)
     def copy = deep_dup # of a function behind a trait object
     def ==(other) = v == (other.is_a?(Dyn) ? other.v : other)
     def type_id = TypeId.new(@tag)

@@ -419,7 +419,7 @@ pub trait Read {
         if at < buf.len() { Err(plain_error(ErrorKind::UnexpectedEof, "failed to fill whole buffer")) } else { Ok(()) }
     }
 
-    fn by_ref(&mut self) -> &mut Self {
+    fn by_ref(&mut self) -> &mut Self where Self: Sized {
         self
     }
 
@@ -815,7 +815,7 @@ pub trait Write {
         result
     }
 
-    fn by_ref(&mut self) -> &mut Self {
+    fn by_ref(&mut self) -> &mut Self where Self: Sized {
         self
     }
 }

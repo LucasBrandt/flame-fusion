@@ -6635,11 +6635,11 @@ impl Gen {
 
     // `fn then<P: Parser>(self, next: P)` with a body: no trait object has that, but what `fn f() -> impl Parser`
     // returns has. It is compiled for that type, and lives in the trait's module. So is `fn wrap(self) -> impl Step`,
-    // which for each type would bring another.
+    // which for each type would bring another, and `fn by_ref(&mut self) -> &mut Self where Self: Sized`.
     pub fn is_generic_default(&self, sig: usize) -> bool {
         let s = &self.cx.sigs[sig];
         let generic = s.generics.len() > s.n_impl;
-        if !s.in_trait || !s.has_body || !s.user || !generic && s.self_kind != SelfKind::Value {
+        if !s.in_trait || !s.has_body || !s.user || !generic && s.self_kind != SelfKind::Value && !self.cx.defs[sig].needs_sized {
             return false;
         }
         let replaced = self.trait_sigs.get(&s.trait_name).is_some_and(|l| l.iter().any(|i| self.cx.sigs[*i].name == s.name));
