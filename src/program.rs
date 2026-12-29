@@ -445,6 +445,8 @@ impl Gen {
             (self.core_home(&name), show(&own))
         };
         let id = self.instances.len();
+        let owner = if sig.owner.is_empty() { String::new() } else { format!("{}::", show(&c.self_ty)) };
+        asked_for(if args.is_empty() { format!("{}{}", owner, sig.name) } else { format!("{}{} for {}", owner, sig.name, args.join(", ")) });
         self.by_key.insert(key, id);
         self.instances.push(Instance {
             callee: c.clone(),
@@ -721,6 +723,7 @@ impl Gen {
         while let Some(id) = self.queue.pop() {
             let c = self.instances[id].callee.clone();
             let outer = std::mem::take(&mut self.const_deps);
+            now_compiling(id);
             let text = self.attempt(|g| g.fn_def(&c, id));
             self.instances[id].consts = std::mem::replace(&mut self.const_deps, outer);
             self.instances[id].text = match text {
@@ -756,10 +759,15 @@ impl Gen {
             name = format!("${}", name.to_lowercase());
         }
         self.const_deps.push(id.clone());
-        if self.const_done.contains(&id) {
-            return name;
+        if let Some(name) = self.const_done.get(&id) {
+            return name.clone();
         }
-        self.const_done.insert(id.clone());
+        // `a::B_C` and `a_b::C` cannot both be A_B_C.
+        while is_taken(&name) || self.const_names.contains(&name) {
+            name.push('_');
+        }
+        self.const_names.insert(name.clone());
+        self.const_done.insert(id.clone(), name.clone());
         if let (Some(v), Some(ty)) = (self.cx.const_vals.get(key).cloned(), self.cx.consts.get(key).cloned()) {
             let env = match &owner {
                 Some((at, t)) => self.cx.const_env(at, t),

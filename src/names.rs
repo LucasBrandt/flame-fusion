@@ -410,6 +410,27 @@ pub fn type_name(canon: &str) -> String {
     name
 }
 
+// What Ruby's own constants are called, in the versions we support, with the libraries that the runtime
+// may load; and those of the runtime. `struct Gem` would otherwise be a surprise for RubyGems.
+pub const TAKEN: &[&str] = &[
+    "ARGF", "ARGV", "Addrinfo", "ArgumentError", "Array", "BasicObject", "BasicSocket", "Binding", "Class",
+    "ClosedQueueError", "Comparable", "Complex", "ConditionVariable", "Data", "DidYouMean", "Dir", "ENV",
+    "EOFError", "Encoding", "EncodingError", "Enumerable", "Enumerator", "Err", "Errno", "ErrorHighlight",
+    "Etc", "Exception", "FalseClass", "Fiber", "FiberError", "Fiddle", "File", "FileTest", "Float",
+    "FloatDomainError", "FrozenError", "GC", "Gem", "Hash", "IO", "IOError", "IPSocket", "IndexError",
+    "Integer", "Interrupt", "Kernel", "KeyError", "LoadError", "LocalJumpError", "Marshal", "MatchData", "Math",
+    "Method", "Module", "Monitor", "MonitorMixin", "Mutex", "NameError", "NilClass", "NoMatchingPatternError",
+    "NoMatchingPatternKeyError", "NoMemoryError", "NoMethodError", "None", "NotImplementedError", "Numeric",
+    "Object", "ObjectSpace", "Ok", "Pathname", "Prism", "Proc", "Process", "Queue", "Ractor", "Random", "Range",
+    "RangeError", "Rational", "RbConfig", "Refinement", "Regexp", "RegexpError", "Ruby", "RubyVM",
+    "RuntimeError", "Rust", "ScriptError", "SecurityError", "Set", "Signal", "SignalException", "SizedQueue",
+    "Socket", "SocketError", "Some", "SortedSet", "StandardError", "Std", "StopIteration", "String", "StringIO",
+    "Struct", "Symbol", "SyntaxError", "SyntaxSuggest", "SystemCallError", "SystemExit", "SystemStackError",
+    "TCPServer", "TCPSocket", "Test", "Thread", "ThreadError", "ThreadGroup", "Time", "TracePoint",
+    "TrueClass", "Tuple", "TypeError", "UDPSocket", "UNIXServer", "UNIXSocket", "UnboundMethod",
+    "UncaughtThrowError", "UnicodeNormalize", "Warning", "ZeroDivisionError",
+];
+
 fn new_type_name(canon: &str) -> String {
     if canon.starts_with("std::") {
         return format!("Std::{}", type_name(&canon[5..]).trim_end_matches('_'));
@@ -424,14 +445,13 @@ fn new_type_name(canon: &str) -> String {
     if !name.starts_with(|c: char| c.is_uppercase()) {
         name = format!("N{}", name); // `__Private`, and letters that have no capitals
     }
-    let taken = [
-        "Array", "BasicObject", "Binding", "Class", "Comparable", "Complex", "Data", "Dir", "ENV", "Encoding",
-        "Enumerable", "Enumerator", "Err", "Exception", "Fiber", "File", "Float", "GC", "Hash", "IO", "Integer",
-        "Kernel", "Marshal", "MatchData", "Math", "Method", "Module", "Monitor", "Mutex", "None", "Numeric", "Object",
-        "Ok", "Proc", "Process", "Queue", "Random", "Range", "Rational", "Regexp", "Ruby", "Rust", "Set", "Signal",
-        "Some", "String", "Struct", "Symbol", "Thread", "Time", "Tuple", "Ractor", "Warning", "Errno", "Std",
-    ];
-    if taken.contains(&name.as_str()) { format!("{}_", name) } else { name }
+    if TAKEN.contains(&name.as_str()) { format!("{}_", name) } else { name }
+}
+
+// Whether Ruby itself has a constant or global variable called this.
+pub fn is_taken(name: &str) -> bool {
+    TAKEN.contains(&name) || ["ARGV", "ARGF", "STDIN", "STDOUT", "STDERR", "TOPLEVEL_BINDING", "CROSS_COMPILING"].contains(&name) || name.starts_with("RUBY") && !name.ends_with('_')
+        || ["$stdin", "$stdout", "$stderr", "$debug", "$verbose"].contains(&name)
 }
 
 // `Vec<Option<i32>>` as part of a method name: vec_option_i32.

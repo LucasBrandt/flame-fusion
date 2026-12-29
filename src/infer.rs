@@ -4687,9 +4687,11 @@ impl Cx {
             }
             if self.traits.contains_key(&named) {
                 // Trait::method(x) or <T as Trait>::method: that trait's version and no other.
+                // The arguments of `Error::invalid_length(3, &self)` say nothing about whose it is.
+                let has_self = self.in_trait(&named, &last).iter().any(|i| self.sigs[*i].self_kind != SelfKind::Static);
                 let t = match (&p.owner, args.first()) {
                     (Some(_), _) => Some(ty.clone()),
-                    (None, Some(a)) => {
+                    (None, Some(a)) if has_self => {
                         // `Buf::chain(x, y)` takes a `&[u8]` as it is, if that has the trait.
                         let by_value = self.in_trait(&named, &last).iter().any(|i| self.sigs[*i].self_kind == SelfKind::Value);
                         let whole = match self.own(a) {

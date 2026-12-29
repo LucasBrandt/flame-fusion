@@ -1011,6 +1011,13 @@ def main(args)
     [false, true].each { |dev| plan.graph(dev) }
     return 0
   end
+  # Two builds of one package would write the same files. (`exec` lets go of this again.)
+  FileUtils.mkdir_p(plan.out_dir)
+  lock = File.open(File.join(plan.out_dir, ".lock"), File::RDWR | File::CREAT)
+  unless lock.flock(File::LOCK_EX | File::LOCK_NB)
+    warn "  waiting for another build of this package"
+    lock.flock(File::LOCK_EX)
+  end
   choose_targets(plan, o).map { |t| build(plan, t, o) }.max || 0
 rescue Stop => e
   warn "error: #{e.message}"

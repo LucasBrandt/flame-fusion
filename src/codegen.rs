@@ -121,7 +121,8 @@ pub struct Gen {
     pub sorts: bool, // some sort needs runtime/sort.rb
     asks_size: bool, // size_hint, or anything else that shows it
     pub const_deps: Vec<String>,
-    pub const_done: HashSet<String>,
+    pub const_done: HashMap<String, String>, // what each constant is called
+    pub const_names: HashSet<String>,
     pub const_queue: Vec<ConstJob>,
     pub const_text: HashMap<String, (String, Vec<String>)>,
     pub type_names: HashMap<String, String>, // constants in Rust::T
@@ -5292,7 +5293,7 @@ impl Gen {
             return self.fill(&sig, "", c, args, ret);
         }
         if sig.in_trait && !sig.has_body {
-            die(line, &format!("cannot tell which `{}` this means", sig.name));
+            die(line, &format!("cannot tell which `{}` this means, for `{}`", sig.name, show(&c.self_ty)));
         }
         if sig.owner.is_empty() {
             return format!("{}({})", self.name_ref(c), args.join(", "));

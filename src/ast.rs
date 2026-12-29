@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 // Box is erased while parsing types: Ruby is boxes all the way down. Shared references cost
@@ -350,6 +350,8 @@ pub fn add_file(path: &str) -> usize {
 }
 
 pub fn forget_files() {
+    TRAIL.lock().unwrap().clear();
+    now_compiling(0);
     FILES.lock().unwrap().clear();
 }
 
@@ -380,6 +382,33 @@ pub fn line_in_file(line: usize) -> usize {
 // With --keep-going, code that cannot be compiled fails when it is reached instead.
 pub static KEEP_GOING: AtomicBool = AtomicBool::new(false);
 
+// Every function that was asked for, with the one that asked, and the one being compiled: an error in
+// a generic function makes little sense without the types it is compiled for.
+static TRAIL: Mutex<Vec<(usize, String)>> = Mutex::new(Vec::new());
+static COMPILING: AtomicUsize = AtomicUsize::new(0);
+
+pub fn asked_for(name: String) {
+    TRAIL.lock().unwrap().push((COMPILING.load(Ordering::Relaxed), name));
+}
+
+pub fn now_compiling(id: usize) {
+    COMPILING.store(id, Ordering::Relaxed);
+}
+
+fn print_trail() {
+    let trail = TRAIL.lock().unwrap();
+    let mut id = COMPILING.load(Ordering::Relaxed);
+    let steps = if std::env::var("VERNEUIL_TRAIL").is_ok() { 40 } else { 3 };
+    for _ in 0..steps {
+        let Some((from, name)) = trail.get(id) else { return };
+        eprintln!("  while compiling {}", name);
+        if *from == id {
+            return;
+        }
+        id = *from;
+    }
+}
+
 pub fn die(line: usize, msg: &str) -> ! {
     if KEEP_GOING.load(Ordering::Relaxed) {
         std::panic::resume_unwind(Box::new(format!("{} ({}:{})", msg, file_of(line), line_in_file(line))));
@@ -388,6 +417,7 @@ pub fn die(line: usize, msg: &str) -> ! {
     if line > 0 {
         eprintln!("  --> {}:{}", file_of(line), line_in_file(line));
     }
+    print_trail();
     std::process::exit(1)
 }
 
