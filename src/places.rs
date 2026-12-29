@@ -54,6 +54,7 @@ pub struct Sites {
     outside: Vec<String>, // places in the real std, as file:line:column
     pub here: String, // the marker for the expression being generated, or ""
     planted: bool,
+    hides: bool, // one of the list has the kind '@'
 }
 
 impl Sites {
@@ -61,6 +62,7 @@ impl Sites {
         if let Some(n) = self.numbers.get(&site) {
             return *n;
         }
+        self.hides = self.hides || site.0 > 0 && site.2 == '@';
         self.list.push(site);
         self.numbers.insert(site, self.list.len() - 1);
         self.list.len() - 1
@@ -171,7 +173,7 @@ impl Sites {
     // The same, for telling versions of a function apart: whether a call goes through a trait object that hides
     // a #[track_caller] is a difference.
     pub fn told_apart(&self, s: &str) -> String {
-        if !self.list.iter().any(|x| x.0 > 0 && x.2 == '@') {
+        if !self.hides {
             return plain(s);
         }
         let mut out = String::new();
