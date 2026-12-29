@@ -266,6 +266,13 @@ An enum value is shared between "copies", because nothing usually changes one in
 
 A `move` closure takes what it mentions as arguments of an outer lambda (`own_captures`). Structs, arrays and tuples that are Copy are copied there; a Copy field of something else goes along as `x.part(copy: [..])`. `async` blocks do the same, and the body of an async closure takes only the arguments (`Takes`).
 
+What a closure takes along since 2021 is worked out by `taken_parts` (the paths) and `taken_whole` (what it owns and drops):
+fields, and what patterns name (`pattern_parts`). `_` takes nothing; a binding or a literal takes its place; a pattern is
+followed into structs, tuples and enums of one variant, while a second variant or `#[non_exhaustive]` takes all of it. A path
+stops at an `Rc`, a `Box` or a reference: that is taken, not what is behind it, even if only a number in there is read.
+An async closure lends what it has to its future (`Rust.lending`); used up, it goes with that. A future nobody polled drops
+the arguments of its `async fn`, first one first.
+
 ### Strings as keys, and comparisons that do not add up
 
 Ruby keeps a frozen copy of a String that becomes a key of a Hash or a member of a Set. Whatever leaves one for good
