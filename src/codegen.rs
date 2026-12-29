@@ -1121,7 +1121,23 @@ impl Gen {
             if let Some(b) = &f.body {
                 text = self.polled_unit(b, text);
             }
-            text = format!("Rust::Future{}.new(-> {{\n{}\n}})", site, indent(&text));
+            // If nobody ever polls it, the arguments are still there to be dropped, first one first.
+            let mut left = Vec::new();
+            if f.self_kind == SelfKind::Value && !self.uses_me(c) && self.needs_drop(&c.self_ty) {
+                left.push(self.drop_value("self", &c.self_ty));
+            }
+            let named = params.len() - f.params.len();
+            for (p, name) in f.params.iter().zip(&params[named..]) {
+                let t = self.cx.exact(&self.cx.types[p.pat.id]);
+                if self.needs_drop(&t) && name.starts_with('(') {
+                    // Taken apart in the list of parameters: `def f((a, b))`.
+                    left.push(format!("Rust.drop_all({})", name.replace(['(', ')'], "")));
+                } else if self.needs_drop(&t) {
+                    left.push(self.drop_value(name, &t));
+                }
+            }
+            let unused = if left.is_empty() { String::new() } else { format!(", -> {{ {} }}", left.join("; ")) };
+            text = format!("Rust::Future{}.new(-> {{\n{}\n}}{})", site, indent(&text), unused);
         }
         let prefix = if f.self_kind == SelfKind::Static && !sig.owner.is_empty() { "self." } else { "" };
         let mut list = if params.is_empty() { String::new() } else { format!("({})", params.join(", ")) };

@@ -1,0 +1,158 @@
+== a 0
+dropping future
+drop x
+drop _
+drop _y
+dropped
+== a 1
+pending 0
+dropping future
+drop local
+drop _y
+drop _
+drop x
+dropped
+== a 2
+pending 0
+mid x
+pending 1
+dropping future
+drop inner
+drop local
+drop _y
+drop _
+drop x
+dropped
+== a 3
+pending 0
+mid x
+pending 1
+drop inner
+pending 2
+dropping future
+drop local
+drop _y
+drop _
+drop x
+dropped
+== a 4
+pending 0
+mid x
+pending 1
+drop inner
+pending 2
+end local
+drop local
+drop _y
+drop _
+drop x
+ready at 3
+dropping future
+dropped
+== b 0
+dropping future
+drop bx
+dropped
+== b 1
+at v0
+pending 0
+dropping future
+drop v0
+drop v1
+drop bx
+dropped
+== b 2
+at v0
+pending 0
+drop v0
+at v1
+pending 1
+dropping future
+drop v1
+drop bx
+dropped
+== b 3
+at v0
+pending 0
+drop v0
+at v1
+pending 1
+drop v1
+drop bx
+pending 2
+dropping future
+dropped
+== b 4
+at v0
+pending 0
+drop v0
+at v1
+pending 1
+drop v1
+drop bx
+pending 2
+ready at 3
+dropping future
+dropped
+== c 0
+dropping future
+dropped
+== c 1
+pending 0
+dropping future
+drop maybe
+dropped
+== c 2
+pending 0
+pending 1
+dropping future
+dropped
+== c 3
+pending 0
+maybe
+pending 1
+drop maybe
+ready at 2
+dropping future
+dropped
+== d 0
+dropping future
+dropped
+== d 1
+pending 0
+dropping future
+drop t0
+dropped
+== d 2
+pending 0
+pending 1
+dropping future
+drop t1
+drop t0
+dropped
+== d 3
+pending 0
+pending 1
+t2
+drop t0
+drop t1
+drop t2
+ready at 2
+dropping future
+dropped
+pending 0
+dropping future
+dropped
+pending 0
+dropping future
+drop m
+dropped
+pending 0
+drop z
+true
+drop p
+drop q
+drop r
+end main
+drop t0
+drop outer

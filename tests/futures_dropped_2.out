@@ -1,0 +1,60 @@
+1
+drop s
+drop p
+2
+own
+drop p
+drop s
+ready
+3
+drop a
+drop b
+drop v
+4
+drop v
+by a
+drop a
+drop b
+ready
+5
+drop bx
+drop tmp
+6
+bx tmp
+drop bx
+ready
+drop tmp
+7
+drop t
+3 t2
+drop t2
+ready
+8
+drop g
+drop h
+ready
+drop g
+9
+2
+1
+2
+drop dyn
+drop x
+1
+10
+drop cl
+cl2
+drop cl2
+ready
+drop arg
+cap arg2
+drop arg2
+ready
+11
+drop n
+drop n2
+ready
+end
+drop cap
+drop rc
+drop k

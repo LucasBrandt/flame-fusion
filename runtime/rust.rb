@@ -4843,7 +4843,8 @@ module Rust
 
   # A Rust future does nothing until polled. So does a Fiber until resumed.
   class Future
-    def initialize(body) = (@body, @code, @fiber, @done = body, body, nil, false)
+    # `unused` drops the arguments of an `async fn` whose body never got to run.
+    def initialize(body, unused = nil) = (@body, @code, @unused, @fiber, @done = body, body, unused, nil, false)
 
     def poll(cx)
       Rust.panic_in(Rust.future_place(@code), "`async fn` resumed after completion") if @done
@@ -4861,6 +4862,8 @@ module Rust
     # Dropping a half-finished future unwinds it, running its drops.
     def release
       @fiber.kill if @fiber&.alive? && !@done
+      unused, @unused = @unused, nil
+      unused.call if unused && !@fiber
       finish
     end
 
