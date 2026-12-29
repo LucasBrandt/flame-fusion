@@ -183,6 +183,7 @@ pub struct Gen {
     ends_clean: bool,
     used: Vec<String>,
     whole: Vec<String>, // see taken_whole
+    waiting: Option<(usize, String)>, // an argument, and the variable its receiver is in until then
     steady: HashSet<String>, // the texts of places that can be looked at twice
     moved: Vec<String>, // see moved_in
     lasting: bool, // the next block given to a call may be called after that has returned
@@ -3097,6 +3098,9 @@ impl Gen {
 
     // A value that somebody will look at again, even if it is only `()`.
     fn kept_val(&mut self, e: &Expr) -> String {
+        if let Some((_, tmp)) = self.waiting.take_if(|w| w.0 == e.id) {
+            return format!("Rust.moved({}, {} = nil)", self.kept_val(e), tmp);
+        }
         let s = self.val(e);
         if self.offered.contains(&e.id) {
             let (t, tmp) = (self.own_ty(e), self.temp());
@@ -6833,6 +6837,23 @@ impl Gen {
             vals.extend(self.vals(args));
             return format!("Rust.call_once({})", vals.join(", "));
         }
+        if self.any_drop && is_closure(f) {
+            // `(move || eat(x))()` uses itself up as well.
+            let outer = std::mem::replace(&mut self.eats, false);
+            let mut made = self.val(f);
+            let t = self.own_ty(f);
+            if std::mem::replace(&mut self.eats, outer) {
+                let args = self.vals(args);
+                return format!("Rust.call_once({})", std::iter::once(made).chain(args).collect::<Vec<_>>().join(", "));
+            }
+            if self.needs_drop(&t) {
+                let tmp = self.temp();
+                self.temps.push(tmp.clone());
+                self.on_exit(&tmp, &t);
+                made = format!("{} = {}", tmp, made);
+            }
+            return format!("({}).({})", made, self.vals(args).join(", "));
+        }
         let s = self.hold(f);
         let s = match self.cx.chains.get(&e.id).cloned() {
             Some(chain) => self.follow(s, &chain),
@@ -7228,6 +7249,17 @@ impl Gen {
             cell
         } else {
             self.receiver(recv, &res, sig.self_kind)
+        };
+        let given = ["unwrap_or", "map_or", "or", "and", "xor", "zip", "ok_or"].contains(&name) && ["Option", "Result"].contains(&sig.owner.as_str());
+        let owned = self.own_ty(recv);
+        let r = if given && self.any_drop && !is_closure(&args[0]) && res.chain.len() == 1 && may_quit(&args[0], &self.risky) && self.needs_drop(&owned) {
+            // It waits like any operand while the argument may still panic or return.
+            let tmp = self.temp();
+            self.on_exit(&tmp, &owned);
+            self.waiting = Some((args[0].id, tmp.clone()));
+            format!("({} = {})", tmp, r)
+        } else {
+            r
         };
         if let ExprKind::Str(_) = &recv.kind {
             if sig.owner == "str" && (name == "to_string" || name == "to_owned") {
