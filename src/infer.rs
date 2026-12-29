@@ -4074,6 +4074,23 @@ impl Cx {
 
     // ---- expressions ----
 
+    // `trait Handler: Fn(Request) -> Reply`: how to call a `dyn Handler`.
+    fn called_as(&self, t: &Ty) -> Option<Ty> {
+        let Ty::Con(n, args) = t else { return None };
+        let mut todo = vec![(n.strip_prefix("dyn ")?.to_string(), args.clone())];
+        while let Some((name, args)) = todo.pop() {
+            let def = self.traits.get(&name)?;
+            let map: HashMap<String, Ty> = def.generics.iter().map(|g| g.name.clone()).zip(args.iter().cloned()).collect();
+            if let Some(f) = def.supers.iter().map(|s| self.lower_in(s, &map)).map(|s| unmark(&s).unwrap_or(s)).find(|s| matches!(s, Ty::Fn(_, _))) {
+                return Some(f);
+            }
+            for s in def.supers.iter().filter(|s| self.own_trait(&con_name(s))) {
+                todo.push((con_name(s), crate::program::con_args(&self.lower_in(s, &map))));
+            }
+        }
+        None
+    }
+
     // A closure where a `dyn Parser<T>` is wanted, or an `impl Parser<T>`: with `impl<T, F: Fn(&str) -> Option<T>> Parser<T> for F`
     // it can only be one like that.
     fn function_for(&mut self, object: &Ty) -> Option<Ty> {
@@ -4103,7 +4120,7 @@ impl Cx {
             ExprKind::Closure(params, body, _) => {
                 let w = self.shallow(&strip(&self.shallow(want)));
                 let w = if is_con(&w, "Rc") { self.deref_step(&w).unwrap() } else { w };
-                let w = self.function_for(&w).unwrap_or(w);
+                let w = self.function_for(&w).or_else(|| self.called_as(&self.shallow(&w))).unwrap_or(w);
                 let t = self.closure(params, body, &w);
                 let t = if self.low { con1("closure", t) } else { t };
                 self.types[e.id] = t.clone();
@@ -5760,7 +5777,7 @@ impl Cx {
                 self.check_args(args, ps);
                 return *r.clone();
             }
-            match self.deref_step(&cur) {
+            match self.deref_step(&cur).or_else(|| self.called_as(&cur)) {
                 Some(next) => chain.push(next),
                 None => die(f.line, "this is not callable"),
             }
