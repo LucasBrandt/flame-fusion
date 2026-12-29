@@ -994,10 +994,10 @@ module Rust
 
     def v = @cell.v
     def to_s = Rust.display(respond_to?(:fmt) ? self : v)
-    def any? = @tag && @table.empty?
+    def any? = false
     def slot?(name) = @table.key?(name)
-    def fmt_debug(f) = any? ? f.write_str("Any { .. }") : f.fmt(v, "?")
-    def deep_dup = Dyn.new(v.deep_dup, @table, @tag)
+    def fmt_debug(f) = f.fmt(v, "?")
+    def deep_dup = self.class.new(v.deep_dup, @table, @tag)
     def ==(other) = other.is_a?(Dyn) && v == other.v
     def type_id = TypeId.new(@tag)
     def is_type(tag) = @tag == tag
@@ -1006,6 +1006,12 @@ module Rust
     def downcast_mut_ref(tag) = @tag == tag ? Some[@cell] : None
     def downcast(tag) = @tag == tag ? Ok[v] : Err[self]
     def as_any = self
+  end
+
+  # A `dyn Any`, which keeps to itself what it is.
+  class DynAny < Dyn
+    def any? = true
+    def fmt_debug(f) = f.write_str("Any { .. }")
   end
 
   # A `dyn Error` in a program that asks what is inside.
@@ -4907,7 +4913,7 @@ module Rust
     end
 
     # panic!("literal") carries a &str, panic!("{x}") a String; only the first is frozen.
-    def payload(e) = e.is_a?(Panic) && e.payload || Dyn.new(panic_message(e), {}, e.message.frozen? && e.is_a?(Panic) || e.is_a?(ZeroDivisionError) ? "&str" : "String")
+    def payload(e) = e.is_a?(Panic) && e.payload || DynAny.new(panic_message(e), {}, e.message.frozen? && e.is_a?(Panic) || e.is_a?(ZeroDivisionError) ? "&str" : "String")
 
     # ---- panics ----
 
@@ -6699,7 +6705,7 @@ module Rust
     def to_ary = to_a
     def deconstruct = to_a
     def oob!(i) = raise(Panic, "index out of bounds: the len is #{@size} but the index is #{i}")
-    def [](i) = i.is_a?(::Integer) ? @base[@at + i] : to_a[i]
+    def [](i, n = nil) = i.is_a?(::Integer) && !n ? @base[@at + i] : to_a[i, *n]
     def []=(i, x)
       @base[@at + i] = x
     end

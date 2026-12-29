@@ -61,6 +61,7 @@ pub struct VTable {
     pub tag: String,
     pub force: bool,
     pub is_error: bool,
+    pub is_any: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -600,7 +601,7 @@ impl Gen {
                 self.type_defs.push(line);
             }
         }
-        self.vtables.push(VTable { slots, tag, force: trait_name == "Any" || sized || own || trait_name == "Error", is_error: trait_name == "Error" });
+        self.vtables.push(VTable { slots, tag, force: trait_name == "Any" || sized || own || trait_name == "Error", is_error: trait_name == "Error", is_any: trait_name == "Any" });
         self.vtable_keys.insert(key, self.vtables.len() - 1);
         self.vtables.len() - 1
     }
@@ -947,7 +948,7 @@ impl Gen {
         for s in &v.slots {
             parts.push(format!("{}: [:{}, {}]", if is_word(&s.base) { s.base.clone() } else { quoted(&s.base) }, self.instances[s.instance].name, if s.on_object { ":self" } else if s.by_value { ":value" } else if s.by_cell { "true" } else { "false" }));
         }
-        let class = if v.is_error { "Rust::DynError" } else { "Rust::Dyn" };
+        let class = if v.is_error { "Rust::DynError" } else if v.is_any { "Rust::DynAny" } else { "Rust::Dyn" };
         format!("{}.new({}, {{ {} }}, \"{}\")", class, x, parts.join(", "), v.tag).replace("{  }", "{}")
     }
 

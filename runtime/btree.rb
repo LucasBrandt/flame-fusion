@@ -71,8 +71,8 @@ module Rust
     # One end of a range in one node: which edge to follow, where that starts, and how to go on.
     # `key` is what to look for, or :first or :last if that is settled.
     def bound(node, at, key, after, from, &)
-      return [0, at, key] if key == :first
-      return [node.n, at + node.total - (node.kids ? node.kids[-1].total : 0), key] if key == :last
+      return [0, at, key] if :first.equal?(key)
+      return [node.n, at + node.total - (node.kids ? node.kids[-1].total : 0), key] if :last.equal?(key)
       i, start, found = scan(node, at, from) { |kv| yield(key, kv) }
       return [i, start, key] unless found
       after ? [i + 1, start + (node.kids ? node.kids[i].total : 0) + 1, :first] : [i, start, :last]

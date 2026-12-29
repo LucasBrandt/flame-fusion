@@ -867,7 +867,7 @@ module Rust
   end
 
   class ArrayIter
-    def rest_slice = @a.is_a?(Slice) || @a.instance_of?(Array) ? @a.slice_mut(@i...@j) : super
+    def rest_slice = @list || @a.is_a?(Slice) || @a.instance_of?(Array) ? (@list || @a).slice_mut(@i...@j) : super
   end
 
   class CharsIter

@@ -5972,9 +5972,11 @@ impl Gen {
         self.sorts = true;
         let (size, _) = self.bytes_of(&item);
         let at = if select { self.val(&args[0]) } else { String::new() };
-        let how = if select { "i" } else if name.contains("unstable") { ":unstable" } else { ":stable" };
+        // Names of their own: whatever the program calls its variables is in the closure and in the index.
+        let (list, place) = if select { (self.temp(), self.temp()) } else { (String::new(), String::new()) };
+        let how = if select { place.as_str() } else if name.contains("unstable") { ":unstable" } else { ":stable" };
         let site = self.sites.plant();
-        let mut head = format!("{}{}.sort_exactly({}, {}, {}, {}, {}, {}", if select { "x".to_string() } else { atom(r) }, site, how, by, loud, size, self.cx.is_copy(&item), !self.has_cells(&item));
+        let mut head = format!("{}{}.sort_exactly({}, {}, {}, {}, {}, {}", if select { list.clone() } else { atom(r) }, site, how, by, loud, size, self.cx.is_copy(&item), !self.has_cells(&item));
         if tossed {
             head.push_str(&format!(", {}", self.drop_parts(&keyed).unwrap_or("true".to_string())));
         }
@@ -5995,8 +5997,8 @@ impl Gen {
         }
         let sig = self.cx.sigs[callee.sig].clone();
         self.filling = Some(callee.clone());
-        let rest = self.fill(&sig, "x", callee, &vec!["i".to_string()], out);
-        Some(format!("{}.then {{ |x| (i = {}; {}; {}) }}", atom(r), at, head, rest))
+        let rest = self.fill(&sig, &list, callee, &vec![place.clone()], out);
+        Some(format!("{}.then {{ |{}| ({} = {}; {}; {}) }}", atom(r), list, place, at, head, rest))
     }
 
     // Might this comparison contradict itself, as `a.partial_cmp(b).unwrap_or(Equal)` does for NaN? What
@@ -7477,7 +7479,7 @@ impl Gen {
             None => "finish".to_string(),
         };
         let made = if self.cx.sigs[make.sig].rb.is_empty() { format!("s.{}", self.name_ref(&make)) } else { "Rust::DefaultHasher.new(s.k0, s.k1)".to_string() };
-        let hash = format!("->(s, k) {{ h = {}; {}; h.{} }}", made, body, done);
+        let hash = format!("->(s, k; h) {{ h = {}; {}; h.{} }}", made, body, done);
         let cap = capacity.map(|c| format!(", {}", c)).unwrap_or_default();
         Some(format!("Rust::Hash{}.new({}, {}{})", if is_map { "Table" } else { "TableSet" }, builder, hash, cap))
     }
