@@ -40,7 +40,7 @@ pub struct Lexer<'a> {
 }
 
 // Which bytes can go on an identifier. What is not ASCII takes a closer look.
-const WORD: [bool; 256] = words();
+pub const WORD: [bool; 256] = words();
 
 const fn words() -> [bool; 256] {
     let mut out = [false; 256];
@@ -155,7 +155,8 @@ fn without_docs(toks: Vec<Tok>, hosts: bool) -> Vec<Tok> {
 impl Lexer<'_> {
     // The byte `n` further on; 0 past the end.
     fn peek(&self, n: usize) -> u8 {
-        if self.pos + n < self.bytes.len() { self.bytes[self.pos + n] } else { 0 }
+        let at = self.pos + n;
+        if at < self.bytes.len() { self.bytes[at] } else { 0 }
     }
 
     fn char_here(&self) -> char {
@@ -545,17 +546,27 @@ impl Lexer<'_> {
         self.push(T::Char, c.to_string());
     }
 
-    // See JOINED.
-    fn punct(&mut self) {
-        let (a, b, c) = (self.peek(0), self.peek(1), self.peek(2));
-        let n = match b {
-            b'.' if a == b'.' => if c == b'=' || c == b'.' { 3 } else { 2 },
-            b'<' | b'>' if a == b => if c == b'=' { 3 } else { 2 },
+    // How many characters make one token, for two that can; 0 if these do not.
+    fn joined(&self, a: u8, b: u8) -> usize {
+        let more = self.peek(2);
+        match b {
+            b'.' if a == b'.' => if more == b'=' || more == b'.' { 3 } else { 2 },
+            b'<' | b'>' if a == b => if more == b'=' { 3 } else { 2 },
             b'>' if a == b'-' || a == b'=' => 2,
             b':' | b'&' | b'|' if a == b => 2,
             b'=' if b"=!<>+-*/%^|&".contains(&a) => 2,
-            _ => self.src[self.pos..].chars().next().map(|c| c.len_utf8()).unwrap_or(1),
+            _ => 0,
+        }
+    }
+
+    // See JOINED.
+    fn punct(&mut self) {
+        let (a, b) = (self.peek(0), self.peek(1));
+        let n = match b {
+            b'.' | b'<' | b'>' | b':' | b'&' | b'|' | b'=' => self.joined(a, b),
+            _ => 0,
         };
+        let n = if n > 0 { n } else if a < 128 { 1 } else { self.src[self.pos..].chars().next().map(|c| c.len_utf8()).unwrap_or(1) };
         let s = self.src[self.pos..self.pos + n].to_string();
         self.pos += n;
         self.push(T::Punct, s);

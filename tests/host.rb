@@ -5,6 +5,10 @@ file = ARGV[0]
 start == "Rust.run(deep: true) { main }\n" or abort "#{file} does not end by running main"
 RubyVM::InstructionSequence.compile(program.join, file, file, 1).eval
 start = RubyVM::InstructionSequence.compile(start, file, file, program.size + 1)
+# What is loaded stays anyway: no fork needs to go through it again to find that out. (Collecting garbage changes nothing
+# but the time it takes; the programs that start the ordinary way do it the ordinary way.)
+4.times { GC.start }
+GC.config(rgengc_allow_full_mark: false)
 answers = $stdout.dup
 answers.sync = true
 children = {}

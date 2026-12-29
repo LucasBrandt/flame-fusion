@@ -1180,7 +1180,7 @@ impl Cx {
     }
 
     fn fits_inner(&self, t: &Ty, trait_name: &str, args: &Vec<Ty>) -> bool {
-        let own = self.raw(t);
+        let own = self.root(t);
         if is_own(&own) {
             for i in self.impls.get(trait_name).unwrap_or(&Vec::new()) {
                 let mut map = HashMap::new();
@@ -1380,7 +1380,7 @@ impl Cx {
     }
 
     fn project_now(&self, t: &Ty, name: &str, of: Option<&Ty>) -> Option<Ty> {
-        let own = self.raw(t);
+        let own = self.root(t);
         if is_own(&own) {
             for i in self.with_assoc.get(name).unwrap_or(&Vec::new()) {
                 let mut map = HashMap::new();
@@ -1836,6 +1836,16 @@ impl Cx {
         if let (Ty::Con(n, xs), Ty::Con(m, ys)) = (self.root(a), self.root(b)) {
             if n == m && xs.is_empty() && ys.is_empty() && self.gats.borrow().is_empty() {
                 return;
+            }
+        }
+        // Nor two references, for which only what is behind them counts.
+        if self.gats.borrow().is_empty() {
+            let behind = match (self.root(a), self.root(b)) {
+                (Ty::Ref(p), Ty::Ref(q)) | (Ty::RefMut(p), Ty::RefMut(q)) => Some((p.clone(), q.clone())),
+                _ => None,
+            };
+            if let Some((p, q)) = behind {
+                return self.unify(&p, &q);
             }
         }
         let (ta, tb) = (self.tagged(a), self.tagged(b));
@@ -2558,7 +2568,7 @@ impl Cx {
     }
 
     pub fn lookup(&self, t: &Ty, name: &str) -> Vec<usize> {
-        let own = self.raw(t);
+        let own = self.root(t);
         if is_own(&own) {
             let ids = self.lookup_own(&own, name);
             if !ids.is_empty() {
@@ -3061,7 +3071,7 @@ impl Cx {
     fn lookup_all(&self, t: &Ty, name: &str) -> Vec<usize> {
         let mut out = Vec::new();
         let mut others = Vec::new(); // for a slice, where this is a Vec, or the other way round
-        let own = self.raw(t);
+        let own = self.root(t);
         if is_own(&own) {
             out = self.lookup_own(&own, name);
             out.extend(self.lookup_all(&peel_one(&own), name));
@@ -3152,7 +3162,7 @@ impl Cx {
 
     // The program's methods called `name` for exactly this type, inherent ones first; None if std has one, too.
     fn ours(&self, t: &Ty, name: &str) -> Option<Vec<usize>> {
-        let own = self.raw(t);
+        let own = self.root(t);
         let mut out = Vec::new();
         if is_own(&own) {
             out = self.lookup_own(&own, name);
@@ -5494,7 +5504,7 @@ impl Cx {
     }
 
     pub fn is_pointer(&self, t: &Ty) -> bool {
-        let t = self.raw(t);
+        let t = self.root(t);
         is_mark(&t, "*ptr") || is_mark(&t, "NonNull")
     }
 

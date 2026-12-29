@@ -7132,8 +7132,9 @@ class String
 
   def byte_slice(range)
     range = byte_limits(range) if range.is_a?(Tuple)
-    lo, hi = range.begin || 0, range.end.nil? ? bytesize : (range.exclude_end? ? range.end : range.end + 1)
-    return byteslice(lo...hi) if lo <= hi && (ascii_only? ? hi <= bytesize : is_char_boundary(lo) && is_char_boundary(hi))
+    lo, hi = range.begin || 0, range.end
+    hi = hi.nil? ? bytesize : range.exclude_end? ? hi : hi + 1
+    return byteslice(lo, hi - lo) if lo <= hi && (ascii_only? ? hi <= bytesize : is_char_boundary(lo) && is_char_boundary(hi))
     first = range.start || 0 # which is not where a range begins that has been used up
     [["start", first, first], ["end", hi, range.end]].each { |name, i, said| raise Rust::Panic, "#{name} byte index #{said} is out of bounds for string of length #{bytesize}" if i > bytesize }
     raise Rust::Panic, "byte range starts at #{lo} but ends at #{hi}" if lo > hi

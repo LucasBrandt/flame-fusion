@@ -102,6 +102,8 @@ fn made_here(line: &str) -> bool {
 
 pub struct Trimmer<'a> {
     text: &'a str,
+    lines: Vec<&'a str>,
+    starts: Vec<usize>, // where they are
     pub pieces: Vec<Piece>,
     known: HashSet<String>,
     waiting: HashMap<String, Vec<(usize, Stay)>>,
@@ -114,7 +116,15 @@ impl<'a> Trimmer<'a> {
             kind: Kind::Module, name: String::new(), path: String::new(), lead: 0, from: 0, inside: 0, until: text.len(), to: text.len(), parent: 0, kids: Vec::new(), opened: false,
             stay: Stay::Whole,
         };
-        Trimmer { text, pieces: vec![whole], known: HashSet::new(), waiting: HashMap::new(), todo: Vec::new() }
+        let lines: Vec<&str> = text.split('\n').collect();
+        let mut starts = Vec::with_capacity(lines.len() + 1);
+        let mut at = 0;
+        for l in &lines {
+            starts.push(at);
+            at += l.len() + 1;
+        }
+        starts.push(at);
+        Trimmer { text, lines, starts, pieces: vec![whole], known: HashSet::new(), waiting: HashMap::new(), todo: Vec::new() }
     }
 
     // Finds the pieces inside a class or module.
@@ -131,8 +141,11 @@ impl<'a> Trimmer<'a> {
         let whose = self.pieces[id].kind;
         let mut kids = Vec::new();
         let mut lead = at;
+        // Line by line, and past what is inside a class.
+        let mut n = self.starts.partition_point(|s| *s < at);
         while at < end {
-            let line = line_at(text, at);
+            let line = self.lines[n];
+            n += 1;
             let next = at + line.len() + 1;
             let head = line.trim_start();
             if head.is_empty() || head.starts_with('#') {
@@ -147,17 +160,19 @@ impl<'a> Trimmer<'a> {
             if boxed {
                 until = at + text[at..].find(&format!("\n{}end\n", pad)).map(|k| k + 1).unwrap_or(text.len() - at - pad.len() - 3);
                 to = (until + pad.len() + 4).min(text.len());
+                n = self.starts.partition_point(|s| *s < to);
             } else {
                 // It goes on as long as lines are further in, or close something.
                 let mut k = next;
                 while k < end {
-                    let l = line_at(text, k);
+                    let l = self.lines[n];
                     let more = l.starts_with(&deeper) || (l.starts_with(&pad) && goes_on(&l[pad.len()..]));
                     if more {
                         to = k + l.len() + 1;
                     } else if !l.is_empty() {
                         break;
                     }
+                    n += 1;
                     k += l.len() + 1;
                 }
                 to = to.min(text.len());
@@ -191,8 +206,8 @@ impl<'a> Trimmer<'a> {
                 kind, name, path: path.clone(), lead, from: at, inside: if boxed { next } else { to }, until: if boxed { until } else { to }, to, parent: id, kids: Vec::new(), opened: !boxed,
                 stay: Stay::No,
             });
-            at = to;
             lead = to;
+            at = self.starts[n].max(to);
         }
         self.pieces[id].opened = true;
         self.pieces[id].kids = kids.clone();
@@ -343,6 +358,7 @@ struct Scan<'a> {
     at: usize,
     of_rust: bool, // might `self` be the module Rust?
     params: bool, // in the `(..)` after a method's own name
+    asks: bool, // among classes that something is only compared with
     names: Vec<(&'a str, char)>, // bare names, to go through once the variables are known, and what follows
     vars: HashSet<&'a str>,
     asked: Vec<&'a str>, // `defined?(Name)`, in this line
@@ -351,11 +367,12 @@ struct Scan<'a> {
 
 impl<'a> Scan<'a> {
     fn over(s: &'a str, of_rust: bool) -> Scan<'a> {
-        Scan { s, bytes: s.as_bytes(), at: 0, of_rust, params: false, names: Vec::new(), vars: HashSet::new(), asked: Vec::new(), classes: Vec::new() }
+        Scan { s, bytes: s.as_bytes(), at: 0, of_rust, params: false, asks: false, names: Vec::new(), vars: HashSet::new(), asked: Vec::new(), classes: Vec::new() }
     }
 
     fn peek(&self, n: usize) -> u8 {
-        if self.at + n < self.bytes.len() { self.bytes[self.at + n] } else { b'\n' }
+        let at = self.at + n;
+        if at < self.bytes.len() { self.bytes[at] } else { b'\n' }
     }
 
     fn run(mut self, out: &mut HashSet<String>) {
@@ -375,7 +392,7 @@ impl<'a> Scan<'a> {
     // Code, up to the bracket that closes what is around it.
     fn code(&mut self, close: u8, out: &mut HashSet<String>) {
         let mut heredoc: Option<&'a str> = None;
-        let mut asks = false; // among classes that something is only compared with
+        let around = std::mem::replace(&mut self.asks, false);
         let mut operand = true; // could a value start here?
         let mut list: Vec<&'a str> = Vec::new(); // `a, b` so far, which `=` makes variables
         let mut depth = 0;
@@ -384,6 +401,7 @@ impl<'a> Scan<'a> {
             let c = self.bytes[self.at];
             if c == close && depth == 0 {
                 self.at += 1;
+                self.asks = around;
                 return;
             }
             // Words first, being the most of it; then what is always the same, which is one look into a table.
@@ -391,7 +409,7 @@ impl<'a> Scan<'a> {
                 if !self.params {
                     outside = depth;
                 }
-                operand = self.word(&mut asks, &mut list, self.params && depth > outside, out);
+                operand = self.word(&mut list, self.params && depth > outside, out);
                 continue;
             }
             match c {
@@ -401,7 +419,7 @@ impl<'a> Scan<'a> {
                 }
                 b'.' => {
                     list.clear();
-                    asks = false;
+                    self.asks = false;
                     operand = true;
                     self.at += 1;
                     continue;
@@ -414,7 +432,7 @@ impl<'a> Scan<'a> {
                 b'(' | b'[' | b'{' => {
                     depth += 1;
                     list.clear();
-                    asks = asks && c == b'(';
+                    self.asks = self.asks && c == b'(';
                     operand = true;
                     self.at += 1;
                     continue;
@@ -425,7 +443,7 @@ impl<'a> Scan<'a> {
                     if c != b')' {
                         list.clear();
                     }
-                    asks = false;
+                    self.asks = false;
                     operand = false;
                     self.at += 1;
                     continue;
@@ -436,7 +454,8 @@ impl<'a> Scan<'a> {
                 b'\n' => {
                     self.at += 1;
                     self.end_line(out);
-                    if let Some(tag) = heredoc.take() {
+                    if let Some(tag) = heredoc {
+                        heredoc = None;
                         // Code to be evaluated: any word may matter.
                         let end = self.s[self.at..].find(&format!("{}\n", tag)).map(|k| self.at + k).unwrap_or(self.s.len());
                         for w in self.s[self.at..end].split(&APART) {
@@ -445,7 +464,7 @@ impl<'a> Scan<'a> {
                         self.at = (end + tag.len()).min(self.s.len());
                     }
                     list.clear();
-                    asks = false;
+                    self.asks = false;
                     operand = true;
                 }
                 b'#' => {
@@ -541,7 +560,7 @@ impl<'a> Scan<'a> {
                     if !b"*+-|&/<>=%".contains(&c) {
                         list.clear();
                     }
-                    asks = asks && c == b'|';
+                    self.asks = self.asks && c == b'|';
                     operand = true;
                     self.at += 1;
                     if c == b'=' && next == b'=' || c == b'=' && next == b'>' || c == b'=' && next == b'~' {
@@ -553,7 +572,7 @@ impl<'a> Scan<'a> {
     }
 
     // A name, a keyword or a number. Says whether an operand may follow.
-    fn word(&mut self, asks: &mut bool, list: &mut Vec<&'a str>, param: bool, out: &mut HashSet<String>) -> bool {
+    fn word(&mut self, list: &mut Vec<&'a str>, param: bool, out: &mut HashSet<String>) -> bool {
         let s = self.s;
         let from = self.at;
         let w = word_at(&s[from..]);
@@ -572,7 +591,7 @@ impl<'a> Scan<'a> {
             if !rust {
                 out.insert(w.to_string());
             }
-            *asks = after == b'(' && ["is_a", "kind_of", "instance_of"].contains(&w);
+            self.asks = after == b'(' && ["is_a", "kind_of", "instance_of"].contains(&w);
             list.clear();
             return self.argument();
         }
@@ -585,7 +604,7 @@ impl<'a> Scan<'a> {
             let w = if inside && !s[..from - 2].ends_with(|c: char| is_word_char(c) || c == ')') { &s[from - 2..from + w.len()] } else { w };
             // `Name::Other`, `Name === x`
             let passing = after == b':' && self.peek(1) == b':' && self.peek(2) != b' ';
-            let only = passing || *asks || after == b' ' && s[self.at..].starts_with(" === ");
+            let only = passing || self.asks || after == b' ' && s[self.at..].starts_with(" === ");
             if after == b':' && !passing && self.peek(1) != b':' {
                 return true; // a label
             }
@@ -608,7 +627,7 @@ impl<'a> Scan<'a> {
         }
         match w {
             "when" | "rescue" | "in" => {
-                *asks = true;
+                self.asks = true;
                 return true;
             }
             "def" => {
@@ -629,7 +648,7 @@ impl<'a> Scan<'a> {
                 if ["yield", "puts", "raise"].contains(&w) {
                     self.names.push((w, '('));
                 }
-                *asks = false;
+                self.asks = false;
                 list.clear();
                 return true;
             }
@@ -661,7 +680,8 @@ impl<'a> Scan<'a> {
 
     // Past the `?` or `!` that a method's name may end in.
     fn suffix(&mut self) -> bool {
-        let found = (self.peek(0) == b'?' || self.peek(0) == b'!') && self.peek(1) != b'=' && !(self.peek(0) == b'?' && self.peek(1) == b'"');
+        let c = self.peek(0);
+        let found = (c == b'?' || c == b'!') && self.peek(1) != b'=' && !(c == b'?' && self.peek(1) == b'"');
         if found {
             self.at += 1;
         }
@@ -716,7 +736,7 @@ impl<'a> Scan<'a> {
 }
 
 fn is_word_byte(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || b == b'_' || b >= 128
+    b >= 128 || crate::lexer::WORD[b as usize]
 }
 
 // Every word in the program counts, wherever it is.
