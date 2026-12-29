@@ -5066,7 +5066,16 @@ module Rust
   class Atomic < Cell
     def initialize(v, type) = (@v, @type, @m = v, type, ::Thread::Mutex.new)
     def deep_dup = self.class.new(v, @type)
-    def load(o) = o.equal?(Ordering::Release) || o.equal?(Ordering::AcqRel) ? illegal(o, :load) : v
+    def load(o) = o.equal?(Ordering::Release) || o.equal?(Ordering::AcqRel) ? illegal(o, :load) : look(v)
+
+    # Whoever sees the same thing over and over may be waiting for another thread, which gets nowhere while this one runs.
+    def look(x)
+      return @seen = x unless x.equal?(@seen)
+      @looks = (@looks || 0) + 1
+      ::Thread.pass if @looks & 63 == 0
+      x
+    end
+
     def store(x, o) = o.equal?(Ordering::Acquire) || o.equal?(Ordering::AcqRel) ? illegal(o, :store) : (@m.synchronize { self.v = x }; nil)
     def swap(x, _) = step { x }
     def fetch_add(x, _) = step { |v| v + x }
@@ -5098,12 +5107,12 @@ module Rust
 
     def compare_exchange(want, new, _, o, at = [4443, 4444])
       return illegal(o, "failure ordering", at) if o.equal?(Ordering::Release) || o.equal?(Ordering::AcqRel)
-      @m.synchronize do
+      old = @m.synchronize do
         old = v
-        next Err[old] unless old == want
-        self.v = new
-        Ok[old]
+        return Ok[old].tap { self.v = new } if old == want
+        old
       end
+      Err[look(old)]
     end
 
     # The closure runs outside the lock, and again if somebody was faster.
