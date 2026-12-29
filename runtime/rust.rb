@@ -164,8 +164,8 @@ module Rust
       def #{name}? = (#{small}(self <= #{hi} && self >= #{lo})) ? self : nil
       def as_#{name} = (#{small}(self <= #{hi} && self >= #{lo})) ? self : #{wrap}
       def rotl_#{name}(n) = (n &= #{bits - 1}; #{around})
-      def shl_#{name}(n) = n < #{bits} && n >= 0 ? #{lo.zero? ? "(self << n) & #{hi}" : "(self << n).as_#{name}"} : raise(Rust::Panic, "attempt to shift left with overflow")
-      def shr_#{name}(n) = n < #{bits} && n >= 0 ? self >> n : raise(Rust::Panic, "attempt to shift right with overflow")
+      def shl_#{name}(n) = n < #{bits} && n >= 0 ? #{lo.zero? ? "(self << n) & #{hi}" : "(self << n).as_#{name}"} : raise(Rust::Panic, "attempt to shift left with overflow".freeze)
+      def shr_#{name}(n) = n < #{bits} && n >= 0 ? self >> n : raise(Rust::Panic, "attempt to shift right with overflow".freeze)
     RUBY
   end
 
