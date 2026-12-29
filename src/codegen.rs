@@ -5582,11 +5582,25 @@ impl Gen {
 
     // Is there a cell right inside a value of this type?
     fn has_cells(&mut self, t: &Ty) -> bool {
+        self.holds_cells(t, &mut Vec::new())
+    }
+
+    // `within`: the types it is inside of, for those that contain themselves.
+    fn holds_cells(&mut self, t: &Ty, within: &mut Vec<String>) -> bool {
         let n = con_name(t);
         match t {
             Ty::Con(_, args) if ["Cell", "RefCell", "Mutex", "RwLock", "OnceCell", "UnsafeCell"].contains(&n.as_str()) || n.starts_with("Atomic") => !args.is_empty() || n.starts_with("Atomic"),
-            Ty::Con(_, args) if ["tuple", "Option", "Result", "Reverse", "Array"].contains(&n.as_str()) => args.iter().any(|a| self.has_cells(a)),
-            Ty::Con(_, _) if self.cx.is_user(&n) && !self.cx.is_copy(t) => self.cx.field_types(t).iter().any(|f| self.has_cells(f)),
+            Ty::Con(_, args) if ["tuple", "Option", "Result", "Reverse", "Array"].contains(&n.as_str()) => args.iter().any(|a| self.holds_cells(a, within)),
+            Ty::Con(_, _) if self.cx.is_user(&n) && !self.cx.is_copy(t) => {
+                let key = show(t);
+                if within.contains(&key) {
+                    return false;
+                }
+                within.push(key);
+                let found = self.cx.field_types(t).iter().any(|f| self.holds_cells(f, within));
+                within.pop();
+                found
+            }
             _ => false,
         }
     }
