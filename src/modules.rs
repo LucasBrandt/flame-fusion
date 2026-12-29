@@ -742,22 +742,24 @@ impl Modules {
                 return if found.is_some() { found } else { second };
             }
         }
-        // `use rstest_reuse;`, after which `crate::rstest_reuse::merge_attrs!` is a macro.
-        if let (Some(p), true) = (module.macro_uses.get(name), inside) {
-            let mut full = p.path.clone();
-            full.extend(segs[1..].to_vec());
-            let found = if full == *segs { self.external(m, segs, as_mod, seen) } else { self.lookup(m, &full, as_mod, seen) };
-            if found.is_some() {
-                return found;
-            }
+        if module.globs.is_empty() {
+            return second;
         }
-        for g in &module.globs {
-            // `use std::thread::*;`
-            let of = &g.path[g.path.len() - 1];
-            if segs.len() == 1 && ["std", "core", "alloc"].contains(&g.path[0].as_str()) && self.std_fns.contains(&format!("{}::{}", of, name)) {
-                second = second.or(Some(Found::Item(vec![of.clone(), name.clone()])));
-                continue;
-            }
+        // What `use std::a::*` brings in may depend on what `std` is, and that on `use std::b::*`; but
+        // looking for `std` in there again while doing so gets nowhere, and takes n! steps for n of them.
+        let key = (m, format!("{}*", name), false);
+        if seen.contains(&key) {
+            return second;
+        }
+        seen.push(key);
+        let found = self.through_globs(m, name, segs, as_mod, seen, second);
+        seen.pop();
+        found
+    }
+
+    fn through_globs(&self, m: usize, name: &String, segs: &[String], as_mod: bool, seen: &mut Vec<(usize, String, bool)>, second: Option<Found>) -> Option<Found> {
+        let mut second = second;
+        for g in &self.list[m].globs {
             match self.lookup(m, &g.path, true, seen) {
                 Some(Found::Module(target)) => {
                     if target != m && self.sees(m, target, name) {

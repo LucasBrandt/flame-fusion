@@ -1,0 +1,19 @@
+
+thread '<unnamed>' panicked at tests/std_tasks_memory.rs:11:237:
+in scope
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/std_tasks_memory.rs:11:206:
+a scoped thread panicked
+
+thread '<unnamed>' panicked at tests/std_tasks_memory.rs:11:318:
+Box<dyn Any>
+
+thread 'main' panicked at std:core/src/num/wrapping.rs:566:1:
+attempt to divide by zero
+
+thread 'main' panicked at tests/std_tasks_memory.rs:20:265:
+once
+
+thread 'main' panicked at tests/std_tasks_memory.rs:20:307:
+Once instance has previously been poisoned

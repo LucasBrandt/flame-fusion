@@ -1,0 +1,121 @@
+f.as_mut().poll(&mutcx) = Ready(2)
+wk.will_wake(&wk.clone()) = true
+Poll::Ready(1).map(|x|x+1) = Ready(2)
+Poll::<i32>::Pending.is_pending() = true
+std::pin::pin!(std::future::pending::<i32>()).poll(&mutcx) = Pending
+std::pin::pin!(poll_fn(|_|Poll::Ready(5))).poll(&mutcx) = Ready(5)
+std::future::ready(3).into_inner() = 3
+2 1
+7
+pr.1.wait_timeout(pr.0.lock().unwrap(),Duration::from_millis(1)).unwrap().1.timed_out() = true
+pr.1.wait_timeout_while(pr.0.lock().unwrap(),Duration::from_millis(1),|x|*x==7).unwrap().1 = WaitTimeoutResult(true)
+6
+true
+Some(5)
+T.get() = 5
+T.replace(6) = 5
+T.take() = 6
+thread::spawn(||T.get()).join().unwrap() = 1
+R.with_borrow_mut(|v|{v.push(2);v.len()}) = 2
+R.take() = [1, 2]
+R.with_borrow(|v|v.len()) = 0
+R.replace(vec![9]) = []
+T.with(|x|x.get()) = 0
+thread::park_timeout(Duration::from_millis(1)) = ()
+thread::sleep(Duration::ZERO) = ()
+thread::current().id()==thread::current().id() = true
+thread::available_parallelism().is_ok() = true
+thread::spawn(||thread::current().name().is_none()).join().unwrap() = true
+l = Layout { size: 12, align: 4 (1 << 2) }
+l.size() = 12
+Layout::array::<u16>(5) = Ok(Layout { size: 10, align: 2 (1 << 1) })
+Layout::from_size_align(3,3) = Err(LayoutError)
+Layout::from_size_align(8,8).unwrap().align() = 8
+Layout::from_size_align(5,4).unwrap().pad_to_align() = Layout { size: 8, align: 4 (1 << 2) }
+Layout::new::<u8>().extend(Layout::new::<u32>()) = Ok((Layout { size: 8, align: 4 (1 << 2) }, 4))
+size_of::<Option<Box<i32>>>() = 8
+size_of::<Option<u32>>() = 8
+align_of::<u64>() = 8
+size_of_val(&[1u16;3]) = 6
+size_of_val("abc") = 3
+needs_drop::<String>() = true
+offset_of!(Rc_,c) = 8
+discriminant(&Some(1))==discriminant(&None) = false
+size_of::<&str>() = 16
+size_of::<char>() = 4
+invalid parameters to Layout::from_size_align
+*p.add(1) = 2
+std::slice::from_raw_parts(p,3) = [0, 2, 4]
+p.add(2).read() = 4
+p.add(2).offset_from(p) = 2
+ptr::eq(p,p) = true
+p.is_null() = false
+std::slice::from_raw_parts(p,3) = [4, 4, 2]
+ptr::replace(p,50) = 4
+*p = 50
+transmute::<u32,[u8;4]>(x) = [4, 3, 2, 1]
+transmute::<f32,u32>(1.0) = 1065353216
+*(&xas*constu32as*constu8) = 4
+std::slice::from_raw_parts(&xas*constu32as*constu8,2) = [4, 3]
+unsafe{mu.assume_init()} = [1, 2]
+mu = MaybeUninit<[i32; 2]>
+(a,b) = (2, 1)
+replace(&muta,9) = 2
+take(&muta) = 9
+a = 0
+unsafe{*nn.as_ref()} = 0
+nn==nn = true
+c = "ab"
+c.as_bytes() = [97, 98]
+c.as_bytes_with_nul() = [97, 98, 0]
+c.to_str() = Ok("ab")
+c.to_string_lossy() = "ab"
+CStr::from_bytes_with_nul(b"a\0").unwrap() = "a"
+CStr::from_bytes_until_nul(b"a\0b\0").unwrap().to_bytes() = [97]
+c"x\n\xff" = "x\n\xff"
+CString::new(vec![0]).unwrap_err().nul_position() = 0
+c.clone().into_string() = Ok("ab")
+OsString::from("a\u{e9}") = "aé"
+OsStr::new("ab").to_str() = Some("ab")
+OsStr::new("a").len() = 1
+OsString::from("a")==*"a" = true
+c"ab"<c"b" = true
+CString::default() = ""
+c.count_bytes() = 2
+nul byte found in provided data at position: 1
+NonZeroU8::new(5).unwrap().get() = 5
+NonZeroU8::MAX.checked_add(1) = None
+NonZeroU8::new(5).unwrap().saturating_mul(NonZeroU8::MAX) = 255
+"0".parse::<NonZeroI8>() = Err(ParseIntError { kind: Zero })
+NonZeroU32::new(8).unwrap().ilog2() = 3
+NonZeroI8::new(-5).unwrap().abs() = 5
+NonZeroU8::new(6).unwrap()|1 = 7
+10/NonZeroU32::new(3).unwrap() = 3
+10%NonZeroU32::new(3).unwrap() = 1
+NonZeroU8::try_from(0) = Err(TryFromIntError(Zero))
+Wrapping(250u8)+Wrapping(10) = 4
+Wrapping(1i8)<<9 = 2
+-Wrapping(i8::MIN) = -128
+Saturating(250u8)+Saturating(10) = 255
+Wrapping(i32::MAX)*Wrapping(2) = -2
+[Wrapping(200u8),Wrapping(100)].iter().sum::<Wrapping<u8>>() = 44
+format!("{:03}|{:x}",Wrapping(5),Wrapping(255)) = "005|ff"
+!Wrapping(0u8) = 255
+Wrapping(5u8)/Wrapping(0) panicked
+ControlFlow::<i32,i32>::Break(1).break_value() = Some(1)
+ControlFlow::<i32,i32>::Continue(1).map_continue(|x|x+1) = Continue(2)
+(1..5).try_for_each(|x|ifx==3{ControlFlow::Break(x)}else{ControlFlow::Continue(())}) = Break(3)
+PhantomData::<i32>==PhantomData = true
+std::any::type_name::<Option<Vec<&str>>>() = "core::option::Option<alloc::vec::Vec<&str>>"
+std::any::type_name_of_val(&1u8) = "u8"
+std::hint::black_box(3) = 3
+std::convert::identity(4) = 4
+i32::MAX.wrapping_add(1) = -2147483648
+std::panic::Location::caller().line() = 19
+10 true
+r = RwLock { data: 6, poisoned: false, .. }
+r.into_inner_() = 3
+o.is_completed() = false
+o.call_once(||()) panicked
+{letmutn=0;o.call_once_force(|s|{n=1+s.is_poisoned()asi32;});n} = 2
+o.is_completed() = true

@@ -359,6 +359,22 @@ pub fn con_name(t: &Ty) -> String {
 
 // The key methods are filed under. `impl Add for &V` and `impl Add for V` are different places.
 // Where impls for `T`, `&T` and so on may be found for this type, besides its own key.
+// Methods std.rsi has for every integer, but Rust only for some; or for none, yet.
+fn lacks(int: &str, name: &str) -> bool {
+    let bytes = name.contains("ascii") || name == "is_utf8_char_boundary";
+    let nowhere = name == "widening_mul" || name == "checked_div_exact";
+    let unsigned = [
+        "checked_signed_diff", "next_power_of_two", "checked_next_power_of_two", "is_power_of_two", "funnel_shl", "funnel_shr", "is_multiple_of",
+        "bit_width", "div_ceil", "next_multiple_of", "checked_next_multiple_of", "carrying_add", "borrowing_sub", "carrying_mul", "carrying_mul_add",
+    ];
+    let signed = ["checked_isqrt", "saturating_neg", "unchecked_neg", "signum", "is_positive", "is_negative"];
+    nowhere || bytes && int != "u8" || if is_int(int) && !is_signed(int) {
+        name.ends_with("abs") || name.ends_with("_unsigned") || signed.contains(&name)
+    } else {
+        name.ends_with("_signed") || unsigned.contains(&name)
+    }
+}
+
 pub fn blanket_keys(t: &Ty) -> Vec<String> {
     let mut out = match t {
         Ty::Tag(_, t) => return blanket_keys(t),
@@ -2150,6 +2166,53 @@ impl Cx {
         ids.into_iter().filter(|i| !self.sigs[*i].user || self.sigs[*i].self_kind != SelfKind::Static).collect()
     }
 
+    // std.rsi knows methods that rustc would not find on this very type: they are unstable, those of some
+    // other T, or of one kind of iterator. A trait of the program's that has one by that name comes first.
+    fn gives_way(&self, id: usize, t: &Ty) -> bool {
+        let s = &self.sigs[id];
+        let item = match t {
+            Ty::Con(_, args) if !args.is_empty() => con_name(&self.shallow(&args[0])),
+            _ => String::new(),
+        };
+        let name = s.name.as_str();
+        match s.owner.as_str() {
+            "Iter" => {
+                let of_some = ["into_string", "remainder", "into_remainder", "offset", "as_str", "as_slice", "as_mut_slice", "into_slice", "peek", "peek_mut"];
+                name == "intersperse" || name.starts_with("next_if") || of_some.contains(&name)
+            }
+            "Vec" => {
+                let bytes = name.contains("ascii") || name == "utf8_chunks";
+                bytes && item != "u8" || ["write_all", "write_str", "flush"].contains(&name)
+            }
+            "Option" | "Result" => match name {
+                "unzip" => item != "tuple",
+                "flatten" => item != s.owner,
+                "transpose" => item != "Option" && item != "Result",
+                _ => false,
+            },
+            "Int" | "UInt" => lacks(&key_of(t), name),
+            "LinkedList" => ["retain", "retain_mut", "extract_if"].contains(&name),
+            _ => false,
+        }
+    }
+
+    // What the program's own traits have by this name for a `t`.
+    fn from_own_traits(&self, t: &Ty, name: &str, direct: &[usize]) -> Vec<usize> {
+        let direct: Vec<usize> = direct.iter().copied().filter(|i| self.own_trait(&self.sigs[*i].trait_name)).collect();
+        if !direct.is_empty() {
+            return direct;
+        }
+        for tr in self.trait_methods.get(name).into_iter().flatten() {
+            if self.own_trait(tr) && self.can_call(tr) && self.implements(t, tr) {
+                let ids: Vec<usize> = self.under(tr, name).into_iter().filter(|i| self.sigs[*i].self_kind != SelfKind::Static).collect();
+                if !ids.is_empty() {
+                    return ids;
+                }
+            }
+        }
+        Vec::new()
+    }
+
     pub fn lookup(&self, t: &Ty, name: &str) -> Vec<usize> {
         let own = self.raw(t);
         if is_own(&own) {
@@ -2184,8 +2247,15 @@ impl Cx {
             }
         }
         // What a number can do by itself comes before a trait that calls something the same.
-        if own.is_empty() && !from_traits.is_empty() && name != "from" && name != "try_from" && (is_int(&key) || is_float(&key)) {
-            own = self.prelude(if is_int(&key) { "Int" } else { "Float" }, name);
+        let mine = !self.in_lib && self.trait_methods.get(name).is_some_and(|l| l.iter().any(|tr| self.own_trait(tr)));
+        let contested = mine || !from_traits.is_empty();
+        if own.is_empty() && contested && name != "from" && name != "try_from" && (is_int(&key) || is_float(&key)) {
+            if is_int(&key) && !is_signed(&key) {
+                own = self.prelude("UInt", name);
+            }
+            if own.is_empty() {
+                own = self.prelude(if is_int(&key) { "Int" } else { "Float" }, name);
+            }
         }
         // `impl From<Mine> for u32` comes on top of the conversions u32 already has.
         if (name == "from" || name == "try_from") && !self.is_user(&key) && !from_traits.is_empty() {
@@ -2203,9 +2273,24 @@ impl Cx {
         let own_to_vec = [
             "len", "is_empty", "push", "pop", "insert", "remove", "swap_remove", "truncate", "clear", "append", "drain",
             "retain", "dedup", "split_off", "resize", "capacity", "reserve", "as_slice", "extend_from_slice", "new",
-            "with_capacity", "leak",
+            "with_capacity", "leak", "retain_mut", "dedup_by", "dedup_by_key", "pop_if", "resize_with", "extend_from_within", "splice",
+            "extract_if", "push_mut", "insert_mut", "try_remove", "reserve_exact", "try_reserve", "try_reserve_exact", "shrink_to_fit",
+            "shrink_to", "into_boxed_slice", "as_mut_slice", "set_len", "as_ptr", "as_mut_ptr", "into_flattened",
         ];
         let sliced = (key == "Vec" || key == "Array") && !own.is_empty() && !self.sigs[own[0]].user && !own_to_vec.contains(&name) && !is_slice(&t);
+        let sliced = sliced && self.sigs[own[0]].owner != "Array";
+        let foreign = |i: &&usize| {
+            let s = &self.sigs[**i];
+            !s.user || !s.trait_name.is_empty() && !self.own_trait(&s.trait_name)
+        };
+        if let Some(first) = own.first().or(from_traits.first()).filter(foreign) {
+            if mine && (own.is_empty() || sliced || self.gives_way(*first, &t)) {
+                let mine = self.from_own_traits(&t, name, &from_traits);
+                if !mine.is_empty() {
+                    return mine;
+                }
+            }
+        }
         if !own.is_empty() && !(sliced && !from_traits.is_empty()) {
             return own;
         }
@@ -2951,6 +3036,23 @@ impl Cx {
                         chain.push(*x.clone());
                         nearer_than = true;
                         continue;
+                    }
+                }
+            }
+            if let (Some(id), false) = (ids.first(), self.in_lib || !self.trait_methods.contains_key(name)) {
+                // Called on the thing itself, a `&self` of any trait is tried before a `&mut self`, and `self` before both.
+                let lent = matches!(&cur, Ty::Ref(_) | Ty::RefMut(_)) || chain.len() > 1 && matches!(self.shallow(&chain[chain.len() - 2]), Ty::Ref(_) | Ty::RefMut(_));
+                // `Rc::strong_count(&x)` is no method at all.
+                let rank = |i: usize| match self.sigs[i].self_kind {
+                    SelfKind::Static => 3,
+                    SelfKind::Mut => 2,
+                    SelfKind::Shared => 1,
+                    _ => 0,
+                };
+                if !self.sigs[*id].user && (!lent || rank(*id) == 3) && rank(*id) > 0 {
+                    let mine = self.from_own_traits(&cur, name, &[]);
+                    if !mine.is_empty() && rank(mine[0]) < rank(*id) {
+                        ids = mine;
                     }
                 }
             }

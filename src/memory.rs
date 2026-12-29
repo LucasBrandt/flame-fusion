@@ -191,7 +191,7 @@ impl Gen {
             "Cell" | "UnsafeCell" | "ManuallyDrop" => {
                 return format!("wrap(\"{}\", {}, Rust::{})", shown, self.type_ref(&args[0]), n);
             }
-            "MaybeUninit" => return format!("raw(\"{}\", {}, {}, Rust::MaybeUninit)", shown, size, align),
+            "MaybeUninit" => return format!("raw(\"MaybeUninit<{}>\", {}, {}, Rust::MaybeUninit)", crate::typename::full_name(&args[0], &self.cx.homes), size, align),
             "PhantomData" => return format!("struct(\"{}\", 0, 1, Rust::PhantomData)", shown),
             "Ordering" => {
                 return format!("enum(\"{}\", 1, 1, [0, 1], [255, Rust::Ordering::Less], [0, Rust::Ordering::Equal], [1, Rust::Ordering::Greater])", shown);

@@ -1,0 +1,28 @@
+
+thread 'main' panicked at tests/std_conversions.rs:7:80:
+out of bounds access
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at std:alloc/src/collections/vec_deque/mod.rs:1847:36:
+range end index 99 out of range for slice of length 7
+
+thread 'main' panicked at std:alloc/src/collections/vec_deque/mod.rs:2614:9:
+index out of bounds
+
+thread 'main' panicked at std:alloc/src/collections/vec_deque/mod.rs:1063:9:
+assertion failed: j < self.len()
+
+thread 'main' panicked at std:alloc/src/collections/vec_deque/mod.rs:2726:9:
+`at` out of bounds
+
+thread 'main' panicked at std:alloc/src/collections/vec_deque/mod.rs:3200:9:
+assertion failed: n <= self.len()
+
+thread 'main' panicked at std:alloc/src/collections/linked_list.rs:1047:9:
+Cannot split off at a nonexistent index
+
+thread 'main' panicked at tests/std_conversions.rs:10:303:
+no entry found for key
+
+thread 'main' panicked at tests/std_conversions.rs:11:126:
+no entry found for key

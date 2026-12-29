@@ -6439,7 +6439,8 @@ class Array
   def set(i, x) = i < size ? self[i] = x : oob!(i)
   # The same for a VecDeque or a LinkedList, whose panics say something else.
   def swap_deque(i, j)
-    raise Rust::Panic, "assertion failed: #{i < size ? "j" : "i"} < self.len()" if i >= size || j >= size
+    raise Rust::Panic, "assertion failed: i < self.len()" if i >= size
+    Rust.panic_in("alloc/src/collections/vec_deque/mod.rs:1063:9", "assertion failed: j < self.len()") if j >= size
     swap(i, j)
   end
 
