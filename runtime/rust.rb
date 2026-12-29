@@ -75,6 +75,11 @@ module Rust
     attr_accessor :payload, :silent, :place
   end
 
+  # One that carries a value, which goes with it if nobody catches it.
+  class Thrown < Panic
+    def let_go = Rust.let_go(payload, "drop of the panic payload panicked")
+  end
+
   # A check failed that does not know what it checked: `Rust.places` does.
   class Unsaid < Panic; end
 
@@ -4288,26 +4293,43 @@ module Rust
   end
 
   class JoinHandle
-    attr_reader :thread, :joined
+    attr_reader :thread
 
     def initialize(name = nil, &body)
-      @thread = ThreadHandle.new(name)
+      @thread, @m = ThreadHandle.new(name), ::Thread::Mutex.new
       @task = ::Thread.new do
         ::Thread.current.report_on_exception = false
         @thread.adopt
-        begin
-          Ok[body.call]
-        rescue *PANICS => e
-          Rust.overflowed if e.is_a?(SystemStackError)
-          Rust.panic_starts(e)
-          Err[Rust.payload(e)]
-        ensure
-          Rust.drop(body)
-          LocalKey.finish
-        end
+        finish(run(body))
+      ensure
+        LocalKey.finish
       end
     end
 
+    def run(body)
+      Ok[body.call]
+    rescue *PANICS => e
+      Rust.overflowed if e.is_a?(SystemStackError)
+      Rust.panic_starts(e)
+      Err[Rust.payload(e)]
+    ensure
+      Rust.drop(body)
+    end
+
+    # What a thread leaves behind belongs to its handle. If that is gone, nobody will ask for it.
+    def finish(result)
+      @failed = result.is_a?(Err)
+      Rust.let_go(result, "thread result panicked on drop") if @m.synchronize { (@result = result; @left) }
+      result
+    end
+
+    def release
+      return if @joined
+      result = @m.synchronize { (@left = true; @result) }
+      Rust.let_go(result, "thread result panicked on drop") if result
+    end
+
+    def failed? = !@joined && @failed
     def join = (@joined = true; @task.value)
     def wait = @task.value
     def is_finished = !@task.alive?
@@ -4346,7 +4368,7 @@ module Rust
     def initialize = @handles = []
     def spawn(name = nil, &f) = JoinHandle.new(name, &f).tap { |h| @handles << h }
     def finish = @handles.each(&:wait) # a thread may still add to them
-    def failed? = @handles.any? { |h| !h.joined && h.wait.is_a?(Err) }
+    def failed? = @handles.any?(&:failed?)
   end
 
   # A thread_local!. Values that need dropping go when their thread ends, last one first.
@@ -4934,11 +4956,14 @@ module Rust
     end
 
     def run_main
-      yield
-      exit(0)
-    rescue *PANICS => e
-      overflowed if e.is_a?(SystemStackError)
-      panic_starts(e)
+      begin
+        yield
+        exit(0)
+      rescue *PANICS => e
+        overflowed if e.is_a?(SystemStackError)
+        panic_starts(e)
+      end
+      e.let_go if e.respond_to?(:let_go) # the panic is over by now: this is no destructor during cleanup
       exit(101)
     rescue FrozenError => e
       # What was made from the bytes of something else, and has no way to change them.
@@ -4986,10 +5011,15 @@ module Rust
       thread.thread_variable_set(:rust_catching, outer)
     end
 
+    # Drops what nobody asked for. By then there is nothing left that could catch a panic.
+    def let_go(x, trouble)
+      abort_with("fatal runtime error: #{trouble}, aborting") if catch_unwind { drop(x) }.is_a?(Err)
+    end
+
     # A panic that carries a value: resume_unwind says nothing on the way.
     def throw_panic(value, silent)
       text = value.is_a?(Dyn) && ["&str", "String"].include?(value.tag)
-      e = Panic.new(text ? value.v : "Box<dyn Any>")
+      e = Thrown.new(text ? value.v : "Box<dyn Any>")
       e.payload, e.silent = value, silent
       raise e
     end
@@ -5491,7 +5521,7 @@ module Rust
       when Array then drop_each(x.broken? ? x.pieces : x)
       when Hash, BTreeMap, HashTable then drop_each(x.to_a.flatten(1))
       when Set, BTreeSet, HashTableSet, BinaryHeap then drop_each(x.to_a)
-      when Rc, Weak, Guard, Iter, Entry, Sender, Receiver, Future, Waker, RawWaker then x.release
+      when Rc, Weak, Guard, Iter, Entry, Sender, Receiver, Future, Waker, RawWaker, JoinHandle then x.release
       when Cell then drop(x.v)
       when LazyLock then drop(x.get)
       when Lazy then drop(x.peek)

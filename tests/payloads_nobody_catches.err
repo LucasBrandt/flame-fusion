@@ -1,0 +1,13 @@
+
+thread '<unnamed>' panicked at tests/payloads_nobody_catches.rs:3:43:
+Box<dyn Any>
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread '<unnamed>' panicked at tests/payloads_nobody_catches.rs:3:150:
+Box<dyn Any>
+
+thread 'main' panicked at tests/payloads_nobody_catches.rs:3:304:
+Box<dyn Any>
+
+thread 'main' panicked at tests/payloads_nobody_catches.rs:3:386:
+Box<dyn Any>

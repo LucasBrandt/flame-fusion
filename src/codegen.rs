@@ -844,7 +844,8 @@ impl Gen {
                 "Weak" => self.counts,
                 "Sender" | "SyncSender" => true,
                 "Receiver" => true,
-                "Formatter" | "JoinHandle" | "Scope" => false,
+                "Formatter" | "Scope" => false,
+                "JoinHandle" => self.any_drop, // what the thread returns, or panics with
                 "Waker" | "RawWaker" => self.any_drop,
                 "Future" => self.any_drop,
                 // Unless the checker saw that it only borrows: see Cx::borrows_only.

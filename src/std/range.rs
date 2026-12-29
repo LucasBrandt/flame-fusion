@@ -158,7 +158,61 @@ macro_rules! new_range_iter {
 
 new_range_iter!(Range, RangeIter);
 new_range_iter!(RangeInclusive, RangeInclusiveIter);
-new_range_iter!(RangeFrom, RangeFromIter);
+
+trait Last {
+    const LAST: Self;
+}
+
+macro_rules! last {
+    ($($t:ident)*) => { $(impl Last for $t { const LAST: $t = $t::MAX; })* };
+}
+
+last!(u8 u16 u32 u64 u128 usize i8 i16 i32 i64 i128 isize char);
+
+// Unlike `start..`, this one gives the last value of its type, too, and only panics when asked for more.
+#[derive(Clone, Debug)]
+pub struct RangeFromIter<A> {
+    start: A,
+    exhausted: bool,
+}
+
+#[at("core/src/iter/range.rs:91:9")]
+fn forward<A: Clone + Last>(from: &A, n: usize) -> A {
+    match (from.clone()..=A::LAST).nth(n) {
+        Some(x) => x,
+        None => (from.clone()..).nth(n).expect("overflow in `Step::forward`"),
+    }
+}
+
+impl<Idx: Clone> RangeFrom<Idx> {
+    pub fn iter(&self) -> RangeFromIter<Idx> {
+        self.clone().into_iter()
+    }
+}
+
+impl<Idx> IntoIterator for RangeFrom<Idx> {
+    type Item = Idx;
+    type IntoIter = RangeFromIter<Idx>;
+    fn into_iter(self) -> RangeFromIter<Idx> {
+        RangeFromIter { start: self.start, exhausted: false }
+    }
+}
+
+impl<A: Clone + Last + PartialEq> Iterator for RangeFromIter<A> {
+    type Item = A;
+    fn next(&mut self) -> Option<A> { self.nth(0) }
+    fn nth(&mut self, n: usize) -> Option<A> {
+        if self.exhausted {
+            self.start = forward(&self.start, 1);
+            self.exhausted = false;
+        }
+        let x = forward(&self.start, n);
+        self.exhausted = x == A::LAST;
+        self.start = if self.exhausted { x.clone() } else { forward(&x, 1) };
+        Some(x)
+    }
+    fn size_hint(&self) -> (usize, Option<usize>) { (usize::MAX, None) }
+}
 
 impl<A> DoubleEndedIterator for RangeIter<A> {
     fn next_back(&mut self) -> Option<A> { self.0.next_back() }

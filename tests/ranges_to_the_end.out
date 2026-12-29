@@ -1,0 +1,6 @@
+Some(254) Some(255) RangeFromIter { start: 255, exhausted: true }
+Some(255)
+Some(5) Some(9) (18446744073709551615, None)
+Some('\u{10fffe}') Some('\u{10ffff}')
+Some('\u{d7fe}') Some('\u{d7ff}') Some('\u{e000}')
+0:250 1:251 2:252 3:253 4:254 5:255 
