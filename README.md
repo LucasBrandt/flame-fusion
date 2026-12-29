@@ -19,7 +19,8 @@ bin/verneuil-cargo run path/to/package
 bin/verneuil-cargo test path/to/package
 ```
 
-This reads `Cargo.toml` and `Cargo.lock`, and downloads what is missing into `~/.cache/verneuil`,
+(`bin/verneuil path/to/Cargo.toml` prints the Ruby instead of running it.) This reads `Cargo.toml` and
+`Cargo.lock`, and downloads what is missing into `~/.cache/verneuil`,
 checked against the index. Nothing downloaded is executed while compiling, except build scripts if
 you pass `--build-scripts`, and those and procedural macros if you pass `--build-code`. Procedural
 macros that come with your program, and use nothing from crates.io, need no permission. Macro crates
@@ -73,7 +74,8 @@ A missing method is usually one line there. Using one that is not listed is a co
 ## What it does not do
 
 There is no borrow checker. Verneuil assumes your program already compiles; if it does not,
-you get Ruby. It assumes edition 2021.
+you get Ruby. A single file is read as edition 2021 unless you say `--edition 2024` (or 2018, or 2015);
+in a package every crate has the edition its `Cargo.toml` names, including what that changes at run time.
 
 These are compile errors:
 

@@ -100,6 +100,13 @@ Things worth knowing before you start:
   is nothing to see. Where a program can tell (an impl for `Box<T>`, `type_name`, `Any`), ask `own`,
   `full_own` or `exact`, and `is_own`. A type that went through `shallow` has forgotten its Box, so
   pass the original on.
+- `con_name` is for asking what something is once it is known to be bare. To compare types, or to look
+  for an impl, use the whole type: `&A`, `A`, `Box<A>` and `Rc<A>` can each have an impl of their own, and
+  taking the wrong one is silent. `is_dyn` is a trait object itself, not something that leads to one.
+- Two instances of a generic type that generate the same text share a class. Those that do not get names
+  of their own from `args_label`, which numbers what would otherwise read the same.
+- What a program adds to `[T]` goes on `Rust::Slice` as well (`Rust::OnSlices`): part of a list is an
+  object of its own, and calling a method on a copy of it would lose the changes.
 - Low mode (`cx.low`) is for programs that look at memory: raw pointers used as such, unions,
   transmute, size_of, addresses, C strings, type names. `is_low` in the parser decides from the
   tokens, and code generation can still ask for it with `wants_low`, which starts over. Then a raw
@@ -112,6 +119,10 @@ Things worth knowing before you start:
   tells you if you slip. Error reporting is `die(line, message)`: one error, then exit.
 - All crates of a program share one namespace of full names. The program's own items keep short
   names; a dependency's start with its crate's name, and are compiled only if something uses them.
+- `Cx::edition(expr id)` is the edition of the crate an expression comes from. It decides about temporaries
+  in the tail of a block and in `if let`, what closures capture, and arrays and boxed slices as iterators.
+- Whether a copy may share its insides is up to `Cx::dup_parts`: `None` copies everything, `"false"` nothing,
+  and a list says which parts. What is behind a reference is always shared.
 - A `line` says which file it is in too: print it with `file_of` and `line_in_file`.
 - Everything `{}` and `{:?}` print goes through `Rust::Formatter` in the runtime, a port of core::fmt.
   `write!` is a plain interpolated string unless the program could tell (`Gen::streams`: it has its
@@ -155,6 +166,12 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
 - `dev/programs/check [-r] [names]` runs programs that use syn, serde, strum and others from crates.io, and
   compares with cargo. `-r` hosts the compiler in Ruby, as users have it: minutes instead of seconds.
   It needs the registry, so `dev/land` leaves it out. Run it after changes to inference or macros.
+- `dev/crates [names]` runs the test suites of the crates in `dev/crates.list` and compares with
+  `cargo test`, test by test; `NAME-VERSION.ruby` in `target/crates` has the output, and a name on the command line
+  lists what fails. A test gets 15 seconds (`VERNEUIL_TEST_LIMIT`), a crate two minutes. It is where most real
+  bugs were found: reduce what fails to a program of ten lines, and that goes into `tests/`.
+- Scripts that start test programs share a limit on how many run at once, across all checkouts:
+  `Slots.hold { }` from `tests/slots.rb`, once per job and never nested.
 - `dev/layouts [count [seed]]` compares the layouts of random types with rustc's. Run it after a new
   rustc: layouts are not promised to stay the same.
 - `dev/expect [names]` writes down what the real rustc's binaries print, for `tests/run` to compare with.
