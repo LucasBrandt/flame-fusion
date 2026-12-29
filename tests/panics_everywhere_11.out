@@ -1,0 +1,59 @@
+a 1: !! caught
+a 2: +6 !! ~6 caught
+a 3: +6 +7 !! ~6 ~7 caught
+a 4: +6 +7 +8 ~6 !! ~7 caught
+a 5: +6 +7 +8 ~6 ~7 !! caught
+a 6: +6 +7 +8 ~6 ~7 !! ~8 caught
+a 7: +6 +7 +8 ~6 ~7 +9 !! ~9 ~8 caught
+a 8: +6 +7 +8 ~6 ~7 +9 eat8,9 ~9 !! ~8 caught
+a 9: +6 +7 +8 ~6 ~7 +9 eat8,9 ~9 ~8 !! caught
+a 10: +6 +7 +8 ~6 ~7 +9 eat8,9 ~9 ~8 = ok
+b 1: !! caught
+b 2: +6 !! ~6 caught
+b 3: +6 +8 ~6 !! caught
+b 4: +6 +8 ~6 !! ~8 caught
+b 5: +6 +8 ~6 +9 !! ~9 ~8 caught
+b 6: +6 +8 ~6 +9 eat8,9 ~9 !! ~8 caught
+b 7: +6 +8 ~6 +9 eat8,9 ~9 ~8 !! caught
+b 8: +6 +8 ~6 +9 eat8,9 ~9 ~8 !! caught
+b 9: +6 +8 ~6 +9 eat8,9 ~9 ~8 n1 = ok
+c 1: !! caught
+c 2: +6 !! ~6 caught
+c 3: +6 +8 ~6 !! caught
+c 4: +6 +8 ~6 !! ~8 caught
+c 5: +6 +8 ~6 +9 !! ~9 ~8 caught
+c 6: +6 +8 ~6 +9 eat8,9 ~9 !! ~8 caught
+c 7: +6 +8 ~6 +9 eat8,9 ~9 ~8 !! caught
+c 8: +6 +8 ~6 +9 eat8,9 ~9 ~8 = ok
+d 1: !! caught
+d 2: +6 !! ~6 caught
+d 3: +6 +8 ~6 !! caught
+d 4: +6 +8 ~6 ~8 !! caught
+d 5: +6 +8 ~6 ~8 = ok
+e 1: !! caught
+e 2: +5 !! ~5 caught
+e 3: +5 +8 ~5 !! caught
+e 4: +5 +8 ~5 !! ~8 caught
+e 5: +5 +8 ~5 +1 !! ~1 ~8 caught
+e 6: +5 +8 ~5 +1 +2 ~1 !! ~8 caught
+e 7: +5 +8 ~5 +1 +2 ~1 !! ~2 ~8 caught
+e 8: +5 +8 ~5 +1 +2 ~1 eat8,2 ~2 !! ~8 caught
+e 9: +5 +8 ~5 +1 +2 ~1 eat8,2 ~2 ~8 !! caught
+e 10: +5 +8 ~5 +1 +2 ~1 eat8,2 ~2 ~8 = ok
+f 1: !! caught
+f 2: +1 !! ~1 caught
+f 3: +1 +2 !! ~1 ~2 caught
+f 4: +1 +2 +3 !! ~3 ~1 ~2 caught
+f 5: +1 +2 +3 +4 ~1 !! ~4 ~3 caught
+f 6: +1 +2 +3 +4 ~1 !! ~2 ~4 ~3 caught
+f 7: +1 +2 +3 +4 ~1 eat4,2 ~2 !! ~4 ~3 caught
+f 8: +1 +2 +3 +4 ~1 eat4,2 ~2 ~4 !! ~3 caught
+f 9: +1 +2 +3 +4 ~1 eat4,2 ~2 ~4 ~3 !! caught
+f 10: +1 +2 +3 +4 ~1 eat4,2 ~2 ~4 ~3 = ok
+g 1: !! caught
+g 2: +1 !! ~1 caught
+g 3: +1 +4 ~1 !! ~4 caught
+g 4: +1 +4 ~1 !! ~5 ~4 caught
+g 5: +1 +4 ~1 eat4,5 ~5 !! ~4 caught
+g 6: +1 +4 ~1 eat4,5 ~5 ~4 !! caught
+g 7: +1 +4 ~1 eat4,5 ~5 ~4 = ok

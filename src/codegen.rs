@@ -474,7 +474,9 @@ fn quits_here(x: &Expr, risky: &HashSet<String>) -> bool {
         ExprKind::Int(_, _) | ExprKind::Float(_) | ExprKind::Str(_) | ExprKind::Char(_) | ExprKind::Bool(_) | ExprKind::Path(_) => false,
         ExprKind::Field(_, _) => risky.contains("deref") || risky.contains("deref_mut"),
         ExprKind::Ref(_, _) | ExprKind::Cast(_, _) | ExprKind::Tuple(_) | ExprKind::Array(_, _) | ExprKind::Struct(_, _, _) => false,
-        ExprKind::Closure(_, _, _) | ExprKind::Block(_) | ExprKind::If(_, _, _) | ExprKind::Match(_, _) | ExprKind::Let(_, _) | ExprKind::Range(_, _, _) => false,
+        ExprKind::Closure(_, _, _) | ExprKind::Let(_, _) | ExprKind::Range(_, _, _) => false,
+        // Things get dropped where these end.
+        ExprKind::Block(_) | ExprKind::If(_, _, _) | ExprKind::Match(_, _) => risky.contains("drop"),
         ExprKind::Unary(op, a) => match op.as_str() {
             "-" => !matches!(&a.kind, ExprKind::Int(_, _) | ExprKind::Float(_)),
             "*" => risky.contains("deref") || risky.contains("deref_mut"),
@@ -491,11 +493,11 @@ fn quits_here(x: &Expr, risky: &HashSet<String>) -> bool {
         ExprKind::Call(f, _) => match &f.kind {
             ExprKind::Path(p) => {
                 let name = &p.canon[p.canon.len() - 1];
-                risky.contains(name) || !risky.contains(&format!("calm {}", name)) && !CALM.contains(&name.as_str()) && !name.starts_with(|c: char| c.is_uppercase())
+                if risky.contains(&format!("calm {}", name)) { risky.contains("drop") || risky.contains(name) } else { !CALM.contains(&name.as_str()) && !name.starts_with(|c: char| c.is_uppercase()) }
             }
             _ => true,
         },
-        ExprKind::Method(_, name, _, _) => risky.contains(name) || !risky.contains(&format!("calm {}", name)) && !CALM.contains(&name.as_str()),
+        ExprKind::Method(_, name, _, _) => if risky.contains(&format!("calm {}", name)) { risky.contains("drop") || risky.contains(name) } else { !CALM.contains(&name.as_str()) },
         ExprKind::Format(pieces) => risky.contains("fmt") && pieces.iter().any(|p| p.arg.is_some()),
         ExprKind::Macro(name, _) => !["vec", "println", "print", "eprintln", "eprint", "format", "matches"].contains(&name.as_str()),
         _ => true,
@@ -1811,7 +1813,9 @@ impl Gen {
     // runs them all a second time if one of them raises.
     fn drops_after(&self, body: &str, names: &Vec<String>) -> Vec<String> {
         let jumps = || body.lines().any(|l| l.trim_start() == "ensure") && body.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| ["next", "break", "return"].contains(&w));
-        if !self.destructors || !jumps() {
+        // And all variables called `_x` are one.
+        let shared = || self.risky.contains("drop") && names.iter().any(|n| n.starts_with('_'));
+        if !self.destructors || !shared() && !jumps() {
             return self.drop_names(names);
         }
         let mut out = Vec::new();

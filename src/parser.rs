@@ -1508,6 +1508,9 @@ impl Parser {
                 if named {
                     self.expect(":");
                 }
+                if self.is("...") {
+                    die(self.line(), "a function of your own that takes any number of arguments, as in C, is not supported (and not stable Rust yet)");
+                }
                 let ty = Some(self.ty());
                 params.push(ParamDef { pat, ty });
             }
