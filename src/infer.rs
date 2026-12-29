@@ -3668,6 +3668,13 @@ impl Cx {
                 let w = match self.shallow(want) {
                     Ty::Ref(x) | Ty::RefMut(x) => self.shallow(&x),
                     Ty::Con(n, x) if n == "*ptr" => self.shallow(&x[0]),
+                    Ty::Var(_) => {
+                        // `first(&[1, 2])`: the parameter is the reference, not the array.
+                        let to = self.fresh();
+                        let r = if *is_mut { mut_to(to.clone()) } else { ref_to(to.clone()) };
+                        self.unify(want, &r);
+                        to
+                    }
                     other => other,
                 };
                 match &inner.kind {
@@ -5133,8 +5140,9 @@ impl Cx {
 
     fn method(&mut self, e: &Expr, recv: &Expr, name: &str, gens: &Vec<Ty>, args: &Vec<Expr>) -> Ty {
         let rt = self.infer(recv);
-        // `name.as_deref().unwrap_or(&x)`: what as_deref leads to is not for x to say.
-        if name == "unwrap_or_default" || name == "map_err" || !args.is_empty() && has_var(&self.resolved(&rt)) {
+        // What is known already comes first. `name.as_deref().unwrap_or(&x)`: what as_deref leads to is
+        // not for x to say. `edge.into_ends()`: which impl that is depends on what edge is.
+        if name == "unwrap_or_default" || name == "map_err" || !self.pending.is_empty() && has_var(&self.resolved(&rt)) {
             self.solve_pending();
         }
         let own = strip(&self.shallow(&rt));
@@ -5150,7 +5158,8 @@ impl Cx {
             // An array used to iterate over references when asked by method call, and a boxed slice did until 2024.
             let (edition, own) = if name == "into_iter" { (self.edition(e.id), self.own(&rt)) } else { (2024, unit()) };
             let boxed = is_mark(&own, "Box") && is_slice(&self.shallow(&rt));
-            let refs = edition < 2021 && is_mark(&own, "Array") || edition < 2024 && boxed;
+            // Not where the type is a parameter: `I: IntoIterator` is what it is in every edition.
+            let refs = self.tag_of(&rt).is_none() && (edition < 2021 && is_mark(&own, "Array") || edition < 2024 && boxed);
             if refs { self.find_method(&ref_to(rt.clone()), name, e.line) } else { self.find_method(&rt, name, e.line) }
         };
         let target = self.as_ref_target(&rt, name, &res);
@@ -5193,7 +5202,7 @@ impl Cx {
         let mut i = self.inst(res.callee.sig, Some(res.recv.clone()), gens);
         if let (Some(b), Some(tag)) = (&res.bound, res.chain.last().and_then(|t| self.tag_of(t))) {
             // What a bound's method gives back can be `Self::SerializeMap`, of which more is promised.
-            let decl = self.in_trait(&con_name(b), name).into_iter().find(|d| self.sigs[*d].in_trait && *d != res.callee.sig && names_self(&self.sigs[*d].ret));
+            let decl = self.in_trait(&con_name(b), name).into_iter().find(|d| self.sigs[*d].in_trait && names_self(&self.sigs[*d].ret));
             if let (Some(d), false) = (decl, tag.starts_with('&')) {
                 let told = self.inst(d, Some(Ty::Tag(tag, Box::new(res.recv.clone()))), gens);
                 for (a, b) in told.params.iter().zip(&i.params) {
