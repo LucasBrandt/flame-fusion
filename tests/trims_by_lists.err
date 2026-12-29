@@ -1,0 +1,4 @@
+
+thread '<unnamed>' panicked at tests/trims_by_lists.rs:1:78:
+index out of bounds: the len is 0 but the index is 0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

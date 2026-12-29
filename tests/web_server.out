@@ -1,0 +1,22 @@
+"HTTP/1.1 404 Not Found\r\nContent-Length: 4\r\n\r\nnone"
+  Ok(Ok(1))
+"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\nHTTP/1.1 200 OK\r\nContent-Length: 5\r\n\r\nhello"
+  Ok(Ok(2))
+"HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\nfile a\nHTTP/1.1 404 Not Found\r\nContent-Length: 38\r\n\r\nNo such file or directory (os error 2)"
+  Ok(Ok(2))
+"HTTP/1.1 405 Error\r\nContent-Length: 7\r\n\r\nno BREW"
+  Ok(Ok(1))
+"HTTP/1.1 400 Error\r\nContent-Length: 11\r\n\r\nbad version"
+  Ok(Err("bad version"))
+"HTTP/1.1 400 Error\r\nContent-Length: 7\r\n\r\nover 64"
+  Ok(Err("over 64"))
+""
+  Ok(Err("io: failed to fill whole buffer"))
+"HTTP/1.1 200 OK\r\nContent-Length: 1\r\n\r\n7"
+  Ok(Ok(1))
+[true, true, true, true, true, true]
+"HTTP/1.1 200 OK\r\nContent-Length: 3\r\n\r\nbye"
+pool gone
+20 7
+[("/k0", "v0"), ("/k1", "v1"), ("/k2", "v2"), ("/k3", "v3"), ("/k4", "v4"), ("/k5", "v5"), ("/x", "hello")]
+1

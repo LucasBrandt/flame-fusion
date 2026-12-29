@@ -1,0 +1,37 @@
+600
+true
+100640 1
+Ok([0, 0, 97, 98, 99, 100, 101, 102])
+[99, 100, 101] Ok(0)
+Ok(0)
+true
+FileType { is_file: false, is_dir: false, is_symlink: false, .. }
+1000000000 1000000000 1 true
+8
+true
+700
+["\"a\"truetrue", "\"d\"falsetrue"]
+2
+Err(Os { code: 13, kind: PermissionDenied, message: "Permission denied" }) Err(Os { code: 13, kind: PermissionDenied, message: "Permission denied" })
+false
+Err(Os { code: 13, kind: PermissionDenied, message: "Permission denied" })
+Err(Os { code: 13, kind: PermissionDenied, message: "Permission denied" })
+Err(PermissionDenied)
+false
+true Err(Os { code: 13, kind: PermissionDenied, message: "Permission denied" })
+Err(PermissionDenied)
+Err(Os { code: 13, kind: PermissionDenied, message: "Permission denied" })
+Ok("x")
+Err("No such file or directory (os error 2)") Ok("x")
+Ok(())
+Ok("via 1\n")
+300000 7
+5
+300000
+true
+"via 1\n" exit status: 0
+Ok("X Y\n")
+Ok("p q\"'$\n")
+false
+false
+Err(Os { code: 2, kind: NotFound, message: "No such file or directory" })

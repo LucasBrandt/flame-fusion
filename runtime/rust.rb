@@ -141,7 +141,13 @@ module Rust
   FAMILY = OS == "windows" ? "windows" : "unix"
 
   NOT_STORED = Object.new
-  PANICS = [Panic, ZeroDivisionError, IndexError, RangeError, SystemStackError, SystemCallError].freeze
+
+  # What Ruby raises when a println! has nobody to print to any more. Other system errors are none of the program's.
+  module Unprinted
+    def self.===(e) = e.is_a?(SystemCallError) && Rust.unprinted?(e)
+  end
+
+  PANICS = [Panic, ZeroDivisionError, IndexError, RangeError, SystemStackError, Unprinted].freeze
 
   # ---- user-defined types ----
 
@@ -4358,6 +4364,9 @@ module Rust
       Rust.overflowed if e.is_a?(SystemStackError)
       Rust.panic_starts(e)
       Err[Rust.payload(e)]
+    rescue ::StandardError, ::ScriptError => e
+      raise if Rust.const_defined?(:Tests)
+      Rust.broken(e)
     ensure
       Rust.drop(body)
     end
@@ -5091,6 +5100,14 @@ module Rust
       raise NotImplementedError, "this would have to change something through a pointer of another type, which Verneuil cannot do here: #{e.message[/\A[^:]*/]}"
     end
 
+    # A thread came upon a bug of Verneuil's, or something it cannot do. That must not look like a panic of the
+    # program's, nor go unnoticed because nobody joins the thread.
+    def broken(e)
+      $stdout.flush
+      $stderr.print e.full_message(highlight: false)
+      exit!(1)
+    end
+
     # What a main that returns a Result comes to.
     def finish(result)
       return unless result.is_a?(Err)
@@ -5154,7 +5171,7 @@ module Rust
     # Rust says what happened where a panic starts, before anything is dropped: TracePoint calls this
     # when the exception is raised. An event handler must not raise anything itself, a fiber may.
     def panic_starts(e, event = nil)
-      return if PANICS.none? { |c| c === e } || e.is_a?(SystemStackError) || (e.is_a?(SystemCallError) && !unprinted?(e)) || e.instance_variable_defined?(:@told)
+      return if PANICS.none? { |c| c === e } || e.is_a?(SystemStackError) || e.instance_variable_defined?(:@told)
       return (abort_with if @aborts) if e.is_a?(Panic) && e.silent
       e.instance_variable_set(:@told, true)
       huge = event if e.is_a?(RangeError) && e.message.start_with?("bignum too big")
@@ -7335,14 +7352,14 @@ class String
   def trim_suffix(p) = strip_suffix(p).unwrap_or(dup)
 
   def trim_start_matches(p)
-    return dup if p == ""
+    return dup if "" == p
     s = self
     s = s.strip_prefix(p).unwrap while s.starts_with(p)
     s.dup
   end
 
   def trim_end_matches(p)
-    return dup if p == ""
+    return dup if "" == p
     s = self
     s = s.strip_suffix(p).unwrap while s.ends_with(p)
     s.dup

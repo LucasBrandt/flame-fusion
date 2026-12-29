@@ -1,0 +1,2 @@
+fn main() { std::thread::spawn(|| { let v: Vec<u8> = vec![]; println!("{}", v[std::hint::black_box(0)]); }).join().unwrap_err(); println!("on");
+ for s in ["x\r\n", "", "\n\n"] { println!("{:?} {:?} {:?} {:?}", s.trim_end_matches(&['\r', '\n'][..]), s.trim_start_matches(&['\n', 'x'][..]), s.trim_matches(&['\n', 'x'][..]), s.trim_end_matches("")); let mut cs = vec!['x', '\n', '\r']; let m = &mut cs[1..]; m[0] = '\n'; println!("{:?} {:?} {:?}", s.trim_end_matches(&*m), s.split(&*m).collect::<Vec<_>>(), s.find(&*m)); } }
