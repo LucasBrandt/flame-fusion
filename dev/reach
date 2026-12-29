@@ -127,6 +127,7 @@ def check_runtime
   read_audit
   $files.each do |file, pieces|
     source = File.read("runtime/#{file}.rb")
+    source_lines = source.lines
     starts = pieces.to_h { |p| [p.from, p] }
     modules = { "" => true }
     statements(Prism.parse(source).value) do |s, path|
@@ -146,14 +147,14 @@ def check_runtime
         needs(s.superclass, false) { |kind, name, _| bad(where, "misses #{name}") if name && kind != :top && $consts.include?(name) && !p.says.include?(name) } if s.is_a?(Prism::ClassNode) && s.superclass
         next
       end
-      text = source.lines[(p.from - 1)..(p.to - 1)].join
+      text = source_lines[(p.from - 1)..(p.to - 1)].join
       needs(s, path == "Rust/self/" || modules[path]) do |kind, name, node|
         at = "runtime/#{file}.rb:#{node.location.start_line}"
         missing = case kind
         when :call then $defs.include?(name) && !p.says.include?(name)
         when :rust then $defs.include?("Rust.#{name}") && !p.says.include?("Rust.#{name}")
         when :either then [name, "Rust.#{name}"].any? { |n| $defs.include?(n) && !p.says.include?(n) }
-        when :class then $consts.include?(name) && !p.says.include?(name) && !source.lines[node.location.start_line - 1].include?("defined?(#{name})")
+        when :class then $consts.include?(name) && !p.says.include?(name) && !source_lines[node.location.start_line - 1].include?("defined?(#{name})")
         when :top then $tops.include?(name) && !p.says.include?(name) && !p.says.include?("::#{name}") && !p.says.include?("? ::#{name}")
         when :test then $consts.include?(name) && !p.says.include?(name) && !p.says.include?("? #{name}")
         when :module then bad(at, "the module Rust as a value: src/trim.rs only follows `Rust.name`")
@@ -196,6 +197,7 @@ def check_program(file)
   calls = gone.select { |path, name| name !~ /\A[A-Z]/ && classes[path] }.group_by { |path, name| [path == "Rust/self/", plain(name)] }
   consts = gone.select { |_, name| name =~ /\A[A-Z]/ }.group_by(&:last)
   # Classes that only stayed for comparing with: nobody has an instance.
+  source = trimmed.lines
   bodies = there.keys.select { |_, name| name !~ /\A[A-Z]/ }.map(&:first).to_h { |path| [path, true] }
   needs(tree.value, false) do |kind, name, node|
     hit = case kind
@@ -203,7 +205,7 @@ def check_program(file)
     when :rust then calls[[true, name]]
     when :top then consts[name]&.select { |path, _| path.empty? }
     when :class, :test
-      next if tree.source.lines[node.location.start_line - 1].include?("defined?(#{name})")
+      next if source[node.location.start_line - 1].include?("defined?(#{name})")
       # `Name::Other` says whose it is; for a bare name, any will do.
       whose = node.is_a?(Prism::ConstantPathNode) && node.parent.respond_to?(:name) && node.parent.name.to_s
       whose && whose != "Rust" ? consts[name]&.select { |path, _| path.end_with?("#{whose}/") } : (consts[name] unless left[name])
@@ -218,6 +220,8 @@ def in_rust?(tree, node)
   spans.bsearch { |r| r.end >= node.location.start_line }&.cover?(node.location.start_line)
 end
 
+def complaints = BAD.empty? ? [] : [*BAD.uniq.first(60), "#{BAD.uniq.size} problems"]
+
 # A process for each program, and no more of them than there are slots.
 if ARGV.size > 1
   queue = Queue.new
@@ -227,7 +231,8 @@ if ARGV.size > 1
   Array.new(Slots::COUNT) do
     Thread.new do
       while (f = queue.pop)
-        said << Slots.hold { Limit.both(RbConfig.ruby, __FILE__, f, seconds: 300)[0] }
+        out, status = Slots.hold { Limit.forked(f, seconds: 300) { check_program(f); puts complaints } }
+        said << (status.success? ? out : "#{f}: #{out}\n")
       end
     end
   end.each(&:join)
@@ -236,6 +241,5 @@ if ARGV.size > 1
   exit said.empty?
 end
 ARGV.empty? ? check_runtime : check_program(ARGV[0])
-puts BAD.uniq.first(60)
-puts "#{BAD.uniq.size} problems" unless BAD.empty?
+puts complaints
 exit BAD.empty?

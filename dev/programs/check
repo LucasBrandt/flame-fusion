@@ -12,7 +12,7 @@
 #   dev/programs/check --expect [names]     ask cargo, and write expected/. Look at the diff
 #
 # This runs build scripts and macros from crates.io, at the versions in each Cargo.lock. What the
-# compiler needs lands in target/programs, or in $VERNEUIL_HOME.
+# compiler needs lands in target/programs/cache of the main repository, for every checkout, or in $VERNEUIL_HOME.
 require "etc"
 require "fileutils"
 require_relative "../../tests/limit"
@@ -29,7 +29,8 @@ unless hosted || expect || ENV["VERNEUIL"]
   system("cargo", "build", "--release", "-q", chdir: ROOT, err: File::NULL) || exit(1)
 end
 ENV["VERNEUIL"] = hosted ? nil : File.expand_path(ENV["VERNEUIL"] || File.join(ROOT, "target/release/verneuil"))
-ENV["VERNEUIL_HOME"] ||= File.join(HOME, "cache#{"-r" if hosted}")
+MAIN = File.dirname(File.expand_path(`git -C #{ROOT} rev-parse --git-common-dir`.strip, ROOT))
+ENV["VERNEUIL_HOME"] ||= File.join(MAIN, "target/programs/cache#{"-r" if hosted}")
 CARGO = ["ruby", File.join(ROOT, "bin/verneuil-cargo")]
 
 Program = Struct.new(:dir, :bin) do
@@ -75,10 +76,11 @@ if expect
   exit
 end
 
+missing = []
 if cached
   programs.group_by(&:dir).each_key do |dir|
     next if on_this_machine?(dir)
-    puts "skip #{File.basename(dir)}: its crates are not on this machine"
+    missing << File.basename(dir)
     programs.reject! { |p| p.dir == dir }
   end
 end
@@ -116,6 +118,7 @@ groups = programs.group_by(&:dir).map do |_, all|
 end
 all = groups.flat_map(&:value)
 puts "#{all.count(:ok)} of #{all.size} are right, #{all.count(:diff)} do something else, #{all.count(:fail)} do not compile"
+puts "!!! NOT RUN, because crates they need are not on this machine (run this without --cached): #{missing.join(", ")}" if missing.any?
 exit all.all?(:ok) unless known
 failing = File.readlines(File.join(__dir__, "failing"), chomp: true)
 bad = groups.flat_map { |t| t[:names] }.zip(all).reject { |_, how| how == :ok }.map(&:first)

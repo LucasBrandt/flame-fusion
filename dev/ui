@@ -184,7 +184,7 @@ list.map! do |id, unit, codes|
     who == :rustc ? unit.rustc(File.dirname(out), out) : unit.verneuil(out)
   end
   env = unit["exec-env"].to_h { |v| v.split("=", 2) }
-  key = Digest::SHA256.hexdigest([FORMAT, VERSION, unit.everything, unit["run-flags"], env].inspect)[0, 24]
+  key = Digest::SHA256.hexdigest([unit.test? ? "3" : FORMAT, VERSION, unit.everything, unit["run-flags"], env].inspect)[0, 24]
   Example.new(id:, src: unit.src, key:, codes:, env:, args: unit["run-flags"].join(" ").split, build:)
 end
 exit(ui.report(list, whole: filters.empty?, update:))

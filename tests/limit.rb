@@ -28,6 +28,28 @@ module Limit
     end
   end
 
+  # The same for a block, in a fork of this process.
+  def self.forked(name, seconds: SECONDS)
+    from, to = IO.pipe
+    pid = fork do
+      from.close
+      Process.setpgid(0, 0)
+      RUNNING.clear
+      [$stdout, $stderr].each { |io| io.reopen(to) }
+      yield
+      $stdout.flush
+      exit!(0)
+    rescue Exception => e # whatever it was
+      $stdout.flush
+      warn e.full_message(highlight: false)
+      exit!(1)
+    end
+    to.close
+    File.open(File::NULL, "w") { |nowhere| watch([name], Process.detach(pid), nowhere, [from], seconds:) }
+  ensure
+    from.close
+  end
+
   def self.environment = { "RUBYOPT" => [ENV["RUBYOPT"], "-r#{File.join(__dir__, "where.rb")}"].compact.uniq.join(" ") }
 
   # The process has a group of its own, so that whatever it started goes with it.

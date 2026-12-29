@@ -64,10 +64,6 @@ must("native build", "cargo", "build", env: NATIVE, chdir: CLEAN)
 must("self-compile", "target/debug/verneuil", "src/main.rs", "-o", "target/stage1.rb", chdir: CLEAN)
 File.write(File.join(CLEAN, "bin/verneuil"), "#!/usr/bin/env ruby\n" + File.read(File.join(CLEAN, "target/stage1.rb")))
 
-programs = {
-  # Real programs with crates from crates.io, as far as the crates are on this machine.
-  "VERNEUIL_HOME" => ENV["VERNEUIL_HOME"] || File.join(ROOT, "target/programs/cache"), "VERNEUIL" => File.join(CLEAN, "target/debug/verneuil")
-}
 # These exit with 3 if the tests are not on this machine.
 def rustcs_own(name, *how)
   out, status = Limit.both(name, *how, chdir: CLEAN, seconds: 3600)
@@ -76,16 +72,16 @@ def rustcs_own(name, *how)
 end
 
 CHECKS = {
-  "tests/run" => -> { sh("tests/run", chdir: CLEAN) },
+  "tests/run --full-too" => -> { sh("tests/run", "--full-too", chdir: CLEAN) },
   "tests/run on Ruby 3.4" => -> { sh("asdf", "exec", "ruby", "tests/run", env: { "ASDF_RUBY_VERSION" => "3.4.6" }, chdir: CLEAN) },
-  # Leaving out most of the runtime must not make a difference.
-  "tests/run with the full runtime" => -> { sh("tests/run", env: { "VERNEUIL_FULL_RUNTIME" => "1" }, chdir: CLEAN) },
   "dev/reach" => -> { sh("dev/reach", chdir: CLEAN) },
   "dev/reach on programs" => -> { sh("dev/reach", *Dir.glob("tests/*.rs", base: CLEAN), chdir: CLEAN) },
   "dev/docs" => -> { sh("dev/docs", "-u", chdir: CLEAN) },
-  "dev/programs" => -> { sh("dev/programs/check", "--cached", "--known", env: programs, chdir: CLEAN) },
+  # Real programs with crates from crates.io, as far as the crates are on this machine.
+  "dev/programs" => -> { sh("dev/programs/check", "--cached", "--known", env: { "VERNEUIL" => "target/debug/verneuil" }, chdir: CLEAN) },
   "dev/ui" => -> { rustcs_own("dev/ui", "-u", "-l") },
-  "dev/std" => -> { rustcs_own("dev/std", "-u") }
+  "dev/std" => -> { rustcs_own("dev/std", "-u") },
+  "dev/budget" => -> { sh("dev/budget", chdir: CLEAN) }
 }.freeze
 
 results = {}
@@ -100,10 +96,11 @@ Slots.landing do |over|
     end
   end
   CHECKS.each { |name, check| run.(name, check) }
-  (CHECKS.size + 1).times do
+  CHECKS.size.times do
     name, out, good, seconds = finished.pop
     results[name] = [good, out.lines.last]
     puts format("%-32s %4d s%s", name, seconds, good ? "" : "  FAILED")
+    puts out.lines.grep(/^!!!/) if good
     unless good
       puts out.lines.grep_v(/^ok/).first(40).join
       if lock
@@ -113,8 +110,6 @@ Slots.landing do |over|
         lock = nil
       end
     end
-    # On its own, once the others are done.
-    run.("dev/budget", -> { sh("dev/budget", chdir: CLEAN) }) if results.size == CHECKS.size
   end
 end
 bad = results.reject { |_, (good, _)| good }.keys

@@ -1,37 +1,54 @@
 #!/usr/bin/env ruby
-# Does the compiler still run fast enough as Ruby, the way users run it? CPU time, measured against
-# a fixed piece of work on the same machine at the same moment, so that neither a slow machine nor
-# a busy one makes a difference. If this fails, `dev/profile` says where the time went.
+# Does the compiler still run fast enough as Ruby, the way users run it? Counts the instructions that it takes, in
+# units of a fixed piece of work. Unlike CPU time, that comes out the same to within 0.2 % on a fast or a slow core and
+# however busy the machine is. If this fails, `dev/profile` says where the time went.
 #   dev/budget [compiler.rb]
+#
+# What instructions do not see: misses in the caches, sleeping, waiting, and what is done in processes the compiler
+# starts. So the seconds that pass count as well, but only if they are far out of proportion to the instructions.
+# Where nobody counts instructions (that is, not on macOS), it goes by CPU time, with limits to match.
 require_relative "../tests/limit"
 require_relative "../tests/slots"
 Dir.chdir(File.expand_path("..", __dir__))
 compiler = ARGV[0] || "bin/verneuil"
 
-# What it may cost, in units of `yardstick`; about half as much again as it did when this was written.
-BUDGET = { "tests/hello.rs" => 7, "tests/json.rs" => 6, "src/main.rs" => 90 }
+# What it may cost, in units of the yardstick. These only go down.
+BUDGET = { "tests/hello.rs" => 3.9, "tests/json.rs" => 3.3, "src/main.rs" => 52.3 }
+CPU_BUDGET = { "tests/hello.rs" => 7, "tests/json.rs" => 6, "src/main.rs" => 90 }
+# Seconds per instruction, compared with the yardstick's. 1.7 on a quiet machine, up to 2.1 (best of three) on one with
+# three times as much to do as it has fast cores.
+SLOWER = 2.5
+YARDSTICK = "h = {}; 700_000.times { |i| s = \"k\#{i % 1000}\"; h[s] = [i, h[s]&.first].dup; s.sub(/k/, '') if i % 7 == 0 }"
 
-def cpu(*cmd)
-  before = Process.times
-  _, err, status = Limit.run(*cmd, seconds: 600)
+Cost = Struct.new(:instructions, :cpu, :seconds)
+
+def cost(*cmd)
+  before, start = Process.times, Slots.clock
+  _, err, status = Limit.run(*(["/usr/bin/time", "-l"] if RUBY_PLATFORM.include?("darwin")), RbConfig.ruby, *cmd, seconds: 600)
   abort err unless status.success?
   after = Process.times
-  after.cutime + after.cstime - before.cutime - before.cstime
+  Cost.new(err[/(\d+) +instructions retired/, 1]&.to_f, after.cutime + after.cstime - before.cutime - before.cstime, Slots.clock - start)
 end
 
-YARDSTICK = "h = {}; 700_000.times { |i| s = \"k\#{i % 1000}\"; h[s] = [i, h[s]&.first].dup; s.sub(/k/, '') if i % 7 == 0 }"
-def yardstick = cpu("ruby", "--disable-gems", "-e", YARDSTICK)
+def yardstick = cost("--disable-gems", "-e", YARDSTICK)
 
-over = Slots.hold { BUDGET.reject do |file, most|
-  # A second opinion before complaining.
-  best = 3.times.lazy.map do
-    unit = yardstick
-    time = cpu("ruby", compiler, file, "-o", File::NULL)
-    unit = (unit + yardstick) / 2
-    puts format("%-16s %6.2f s, %5.1f of %g units", file, time, time / unit, most)
-    time / unit
-  end.find { |units| units <= most }
-end }
+over = Slots.hold do
+  counted = yardstick.instructions
+  puts "nobody counts instructions here: this goes by CPU time, which needs a quiet machine" unless counted
+  (counted ? BUDGET : CPU_BUDGET).reject do |file, most|
+    # A second opinion before complaining.
+    3.times.any? do
+      before = yardstick
+      it = cost(compiler, file, "-o", File::NULL)
+      after = yardstick
+      unit = ->(what) { (before[what] + after[what]) / 2 }
+      units = it[counted ? :instructions : :cpu] / unit.(counted ? :instructions : :cpu)
+      slower = counted ? it.seconds / unit.(:seconds) / units : 0
+      puts format("%-16s %6.2f s, %5.2f of %g units%s", file, it.cpu, units, most, counted ? format(", %.1f of %g times the yardstick's seconds per instruction", slower, SLOWER) : "")
+      units <= most && slower <= SLOWER
+    end
+  end
+end
 exit if over.empty?
 warn "too slow: #{over.keys.join(", ")}. See dev/profile."
 exit 1

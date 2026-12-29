@@ -208,6 +208,9 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
   `cargo test`, test by test; `NAME-VERSION.ruby` in `target/crates` has the output, and a name on the command line
   lists what fails. A test gets 15 seconds (`VERNEUIL_TEST_LIMIT`), a crate two minutes. It is where most real
   bugs were found: reduce what fails to a program of ten lines, and that goes into `tests/`.
+- `tests/run` loads the compiler once and forks for each program (`tests/hosted.rb`), which is much quicker than
+  starting it each time and does the same; a few programs start it the ordinary way. `--full-too` runs each program
+  with the whole runtime as well.
 - Scripts that start test programs share a limit on how many run at once, across all checkouts:
   `Slots.hold { }` from `tests/slots.rb`, once per job and never nested. A landing goes first: it takes all slots
   but three as they come free, and keeps them until it is over.
@@ -230,7 +233,8 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
   capacities, size_hint, loud orders, memory, printed iterators). What they print must stay the same. Half a
   minute each; run them after touching templates or the parts of the runtime that only some programs get. A
   template that assigns or takes a block parameter needs `free_name`, `self.temp()` or `|x; local|`.
-- `dev/budget` checks that the compiler is still quick when it runs as Ruby, which is how it is used.
+- `dev/budget` checks that the compiler is still quick when it runs as Ruby, which is how it is used. It counts
+  instructions, which come out the same on a busy machine. The limits in it only go down.
   `dev/profile tests/hello.rs` shows where the time goes, `-r -l` by line of the compiler, `-a` which
   lines make the most objects. What makes Ruby slow is mostly copying: look at a type before cloning it.
 - `dev/land` rebases your branch on main, then works in a copy of it (`target/clean`), so you can go on

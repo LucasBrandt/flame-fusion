@@ -179,6 +179,7 @@ fn main() {
     let mut output = String::new();
     let mut bare = false;
     let mut full = std::env::var("VERNEUIL_FULL_RUNTIME").is_ok();
+    let mut also = String::new();
     let mut unchecked = false;
     let mut test = false;
     let mut plan = false;
@@ -203,6 +204,7 @@ fn main() {
         match a.as_str() {
             "--bare" => bare = true,
             "--full-runtime" => full = true,
+            "--also-full" => also = args.next().unwrap_or_default(), // for tests/run: the same with the full runtime, to this file
             "--audit-runtime" => { // for dev/reach
                 for (name, text) in [("rust", names::RUNTIME), ("memory", MEMORY), ("test", TESTER), ("iters", ITERS), ("drops", DROPS), ("sort", SORT), ("orders", ORDERS), ("btree", TREES), ("growth", GROWTH), ("os", OS)] {
                     println!("= {}", name);
@@ -322,10 +324,14 @@ fn main() {
             head.push_str("\n\n$stdout.extend(Rust::Sys::ByLine)");
         }
     }
+    let about = if exports.is_empty() { String::new() } else { format!("{}\n", bridge::header(&exports)) };
+    if !also.is_empty() && std::fs::write(&also, format!("{}{}\n{}\n\n{}\n", FROZEN, about, head, body)).is_err() {
+        eprintln!("error: cannot write {}", also);
+        std::process::exit(1);
+    }
     if !bare && !full {
         head = trim::trim(&head, &body);
     }
-    let about = if exports.is_empty() { String::new() } else { format!("{}\n", bridge::header(&exports)) };
     let text = format!("{}{}\n{}\n\n{}\n", FROZEN, about, head, body);
     if output.is_empty() {
         print!("{}", text);

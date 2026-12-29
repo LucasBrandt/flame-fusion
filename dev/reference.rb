@@ -68,12 +68,12 @@ class Comparison
   def report(list, whole:, update:)
     main = failing_on_main
     known = main || {}
-    results = pool(list, Etc.nprocessors / 2) { |x| (want = reference(x)) && [x, *verdict(x, want)] }.compact
+    results = pool(list, Slots::COUNT) { |x| (want = reference(x)) && [x, *verdict(x, want)] }.compact
     # A busy machine can make an example time out: ask again, with less going on, before calling it broken.
     # This time the limit is on what it computes itself, however long the others make it wait for that.
     @patient = true
     again, results = results.partition { |x, kind, _| %w[wrong refuse].include?(kind) && (known[x.id].nil? || fickle?(x.src)) }
-    results += pool(again, 3) { |x, *| [x, *verdict(x, look_again(x, reference(x)))] }
+    results += pool(again.map(&:first), 3) { |x| [x, *verdict(x, look_again(x, reference(x)))] }
     results = results.map { |x, *rest| [x.id, *rest] }.sort_by { |id, *| order(id) }
 
     count = results.group_by { |r| r[1] }.transform_values(&:size)
@@ -101,27 +101,56 @@ class Comparison
 
   def order(id) = id.split(":").then { |f, n| [f, n.to_i, id] }
 
+  # What the block makes of each, in any order. In processes of their own: looking after so many short programs
+  # is more than one Ruby can do.
   def pool(list, size)
-    queue, results = Queue.new, Queue.new
-    list.each { |x| queue << x }
-    queue.close
-    Array.new((ENV["JOBS"] || size).to_i) do
-      Thread.new do
-        while (x = queue.pop)
-          results << Slots.hold { yield x }
+    todo, feed = IO.pipe
+    feed.write(list.each_index.map { |i| [i].pack("N") }.join) # 4 bytes each, so nobody gets half a one; a pipe holds 16384
+    feed.close
+    me = Process.pid
+    results = Array.new([(ENV["JOBS"] || size).to_i, list.size].min) do
+      from, to = IO.pipe(binmode: true)
+      worker = fork do
+        from.close
+        done = []
+        rest = true
+        while rest
+          Slots.hold do
+            till = Slots.clock + 1
+            # Nobody waits for the results if the script was stopped.
+            while Slots.clock < till && (rest = Process.ppid == me && todo.read_nonblock(4, exception: false))
+              i = rest.unpack1("N")
+              done << [i, yield(list[i])]
+            end
+          end
         end
+        to.write(Marshal.dump(done.map { |n, r| [n, r && r.drop(1)] }))
+        to.close
+        exit!(0)
+      rescue SignalException
+        exit!(1)
+      rescue Exception => e # whatever it was, the script has to hear of it
+        warn e.full_message
+        exit!(1)
       end
-    end.each(&:join)
-    Array.new(results.size) { results.pop }
+      to.close
+      Thread.new { from.read.tap { Process.wait(worker) } }
+    end.flat_map { |t| t.value.then { |s| s.empty? ? [] : Marshal.load(s) } }
+    todo.close
+    abort "#{list.size - results.size} of #{list.size} got lost" if results.size != list.size
+    results.map { |i, r| r && [list[i], *r] }
   end
 
   # These may do something else every time they run, though most of the time they do not.
   def fickle?(src) = src.match?(/Hash(Map|Set|er)|RandomState|thread|spawn|Instant|SystemTime/)
 
+  # rustc's test runner runs tests at the same time, and says how each went when it is done: any order will do.
+  def in_order(out) = out.sub(/^running \d+ tests\n\K(?:test .*\n)+/) { |block| block.lines.sort.join }
+
   # Runs it that often: [stdout, stderr, exit code], with nil for what varies.
   def outcome(x, bin, times)
     seen = Array.new(times) { self.class.run(PLAIN_ENV.merge(x.env || {}), bin, *x.args, limit: @limit) }
-    3.times.map { |i| seen.map { |s| i == 1 ? settle(s[1]) : s[i] }.uniq.then { |all| all.size == 1 ? all[0] : nil } }
+    3.times.map { |i| seen.map { |s| i == 1 ? settle(s[1]) : i == 0 && s[0].valid_encoding? ? in_order(s[0]) : s[i] }.uniq.then { |all| all.size == 1 ? all[0] : nil } }
   end
 
   def cached(x) = File.join(@cache, x.key)
@@ -179,6 +208,7 @@ class Comparison
     out, err, status = self.class.run(PLAIN_ENV.merge(x.env || {}), RbConfig.ruby, "--disable-gems", rb, *x.args, **patience)
     # Panics say where they happen, and the two programs are not in the same place.
     err = settle(err)
+    out = in_order(out) if out.valid_encoding?
     same = [[out, want[0]], [err, want[2]]].map do |ours, theirs|
       theirs.nil? || [ours, theirs].map { |s| s.gsub(ELSEWHERE, "main.rs").gsub(/; finished in [\d.]+s$/, "") }.uniq.size == 1
     end

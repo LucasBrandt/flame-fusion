@@ -1633,10 +1633,19 @@ impl Cx {
 
     // The type with everything inference found out filled in, ready to be matched on.
     pub fn full(&self, t: &Ty) -> Ty {
-        // An i32 or a String, as most are, needs only one copy.
-        match self.root(t) {
-            Ty::Con(_, args) if args.is_empty() => self.root(t).clone(),
-            _ => peel(&self.exact(t)),
+        // peel(&self.exact(t)), in one go: this is asked for more often than anything else.
+        let t = self.root(t);
+        match t {
+            Ty::Con(n, args) => match n.as_str() {
+                "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => self.full(&args[0]),
+                "Pin" if !args.is_empty() => self.full(&args[0]),
+                "Arc" => con1("Rc", self.exact(&args[0])),
+                "ArcWeak" => con1("Weak", self.exact(&args[0])),
+                _ => self.exact(t),
+            },
+            Ty::Ref(x) => ref_to(self.full(x)),
+            Ty::RefMut(x) => mut_to(self.full(x)),
+            _ => peel(&self.exact(t)), // what a projection comes to can be a Box
         }
     }
 
