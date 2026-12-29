@@ -1,0 +1,322 @@
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to divide by zero
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to calculate the remainder with a divisor of zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to divide by zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to calculate the remainder with a divisor of zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to divide by zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to calculate the remainder with a divisor of zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to divide by zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to calculate the remainder with a divisor of zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to divide by zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to divide by zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to calculate the remainder with a divisor of zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+base of integer logarithm must be at least 2
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to divide by zero
+
+thread 'main' panicked at std:core/src/num/mod.rs:594:5:
+attempt to calculate the remainder with a divisor of zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to divide by zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to calculate the remainder with a divisor of zero
+
+thread 'main' panicked at std:core/src/num/mod.rs:594:5:
+attempt to funnel shift left with overflow
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to add with overflow
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+base of integer logarithm must be at least 2
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to subtract with overflow
+
+thread 'main' panicked at std:core/src/num/mod.rs:594:5:
+attempt to funnel shift left with overflow
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to add with overflow
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+argument of integer logarithm must be positive
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to subtract with overflow
+
+thread 'main' panicked at std:core/src/num/mod.rs:594:5:
+attempt to funnel shift left with overflow
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to add with overflow
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+argument of integer logarithm must be positive
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to subtract with overflow
+
+thread 'main' panicked at std:core/src/num/mod.rs:594:5:
+attempt to funnel shift left with overflow
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to add with overflow
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+argument of integer logarithm must be positive
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to subtract with overflow
+
+thread 'main' panicked at std:core/src/num/mod.rs:594:5:
+attempt to funnel shift left with overflow
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to add with overflow
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+argument of integer logarithm must be positive
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+argument of integer logarithm must be positive
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to shift left with overflow
+
+thread 'main' panicked at std:core/src/num/mod.rs:594:5:
+attempt to add with overflow
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to divide by zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to calculate the remainder with a divisor of zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to divide by zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to calculate the remainder with a divisor of zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to divide by zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to calculate the remainder with a divisor of zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to divide by zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to calculate the remainder with a divisor of zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to divide by zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to divide by zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to calculate the remainder with a divisor of zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+base of integer logarithm must be at least 2
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to divide by zero
+
+thread 'main' panicked at std:core/src/num/mod.rs:594:5:
+attempt to calculate the remainder with a divisor of zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to divide by zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to calculate the remainder with a divisor of zero
+
+thread 'main' panicked at std:core/src/num/mod.rs:594:5:
+attempt to funnel shift left with overflow
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+base of integer logarithm must be at least 2
+
+thread 'main' panicked at std:core/src/num/mod.rs:594:5:
+attempt to funnel shift left with overflow
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to multiply with overflow
+
+thread 'main' panicked at std:core/src/num/mod.rs:594:5:
+attempt to funnel shift left with overflow
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to multiply with overflow
+
+thread 'main' panicked at std:core/src/num/mod.rs:594:5:
+attempt to funnel shift left with overflow
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to add with overflow
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to multiply with overflow
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to subtract with overflow
+
+thread 'main' panicked at std:core/src/num/mod.rs:594:5:
+attempt to funnel shift left with overflow
+
+thread 'main' panicked at std:core/src/num/mod.rs:594:5:
+attempt to exponentiate with overflow
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to shift left with overflow
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to negate with overflow
+
+thread 'main' panicked at std:core/src/num/mod.rs:1363:5:
+attempt to add with overflow
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to divide by zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to calculate the remainder with a divisor of zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to divide by zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to calculate the remainder with a divisor of zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to divide by zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to calculate the remainder with a divisor of zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to divide by zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to calculate the remainder with a divisor of zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to divide by zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to divide by zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to calculate the remainder with a divisor of zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+base of integer logarithm must be at least 2
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to divide by zero
+
+thread 'main' panicked at std:core/src/num/mod.rs:1363:5:
+attempt to calculate the remainder with a divisor of zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to divide by zero
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to calculate the remainder with a divisor of zero
+
+thread 'main' panicked at std:core/src/num/mod.rs:1363:5:
+attempt to funnel shift left with overflow
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+base of integer logarithm must be at least 2
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to add with overflow
+
+thread 'main' panicked at std:core/src/num/mod.rs:1363:5:
+attempt to funnel shift left with overflow
+
+thread 'main' panicked at std:core/src/num/mod.rs:1363:5:
+attempt to add with overflow
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to add with overflow
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to multiply with overflow
+
+thread 'main' panicked at std:core/src/num/mod.rs:1363:5:
+attempt to funnel shift left with overflow
+
+thread 'main' panicked at std:core/src/num/mod.rs:1363:5:
+attempt to add with overflow
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to add with overflow
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to multiply with overflow
+
+thread 'main' panicked at std:core/src/num/mod.rs:1363:5:
+attempt to funnel shift left with overflow
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to add with overflow
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to multiply with overflow
+
+thread 'main' panicked at std:core/src/num/mod.rs:1363:5:
+attempt to funnel shift left with overflow
+
+thread 'main' panicked at std:core/src/num/mod.rs:1363:5:
+attempt to exponentiate with overflow
+
+thread 'main' panicked at tests/std_unsigned.rs:19:2:
+attempt to negate with overflow
+
+thread 'main' panicked at std:core/src/num/mod.rs:1888:1:
+from_ascii_bytes_radix: radix must lie in the range `[2, 36]` - found 37
+
+thread 'main' panicked at std:core/src/num/mod.rs:1888:1:
+from_ascii_bytes_radix: radix must lie in the range `[2, 36]` - found 1
+
+thread 'main' panicked at std:core/src/char/convert.rs:332:9:
+from_digit: radix is too high (maximum 36)
+
+thread 'main' panicked at std:core/src/char/methods.rs:410:9:
+to_digit: invalid radix -- radix must be in the range 2 to 36 inclusive
+
+thread 'main' panicked at std:core/src/char/methods.rs:410:9:
+to_digit: invalid radix -- radix must be in the range 2 to 36 inclusive

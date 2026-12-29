@@ -1,0 +1,153 @@
+&r = RefCell { value: 5 }
+r.try_borrow_mut().is_err() = true
+r.try_borrow_mut().err() = Some(BorrowMutError)
+r.borrow_mut() panicked
+r.replace(3) panicked
+r.take() panicked
+r.try_borrow() = Ok(5)
+&r = RefCell { value: <borrowed> }
+r.borrow() panicked
+r.try_borrow().err() = Some(BorrowError)
+&m = 5
+RefCell already mutably borrowed
+RefCell already borrowed
+&rc = P { x: 0, y: None }
+&w = (Weak)
+Rc::strong_count(&rc) = 1
+w.upgrade() = Some(P { x: 0, y: None })
+Rc::try_unwrap(rc.clone()) = Err(P { x: 0, y: None })
+std::rc::Weak::<i32>::new().upgrade() = None
+std::rc::Weak::<i32>::new() = (Weak)
+std::rc::Weak::<i32>::new().strong_count() = 0
+w.upgrade() = None
+w.strong_count() = 0
+w.weak_count() = 0
+&mx = Mutex { data: 1, poisoned: false, .. }
+mx.lock() = Ok(1)
+mx.try_lock() = Ok(1)
+&mx = Mutex { data: "<locked>", poisoned: false, .. }
+mx.try_lock() = Err("WouldBlock")
+&g = 1
+&mx = Mutex { data: 1, poisoned: true, .. }
+mx.lock() = Err(PoisonError { .. })
+mx.try_lock() = Err("Poisoned(..)")
+mx.is_poisoned() = true
+mx.lock().unwrap_or_else(|e|e.into_inner()) = 1
+mx.lock().unwrap() panicked
+mx.into_inner() = Err(PoisonError { .. })
+&rw = RwLock { data: 1, poisoned: false, .. }
+rw.read() = Ok(1)
+{let_a=rw.read();rw.try_write()} = Err("WouldBlock")
+rw.try_read() = Ok(1)
+&o = OnceCell(<uninit>)
+o.set(1) = Ok(())
+o.set(2) = Err(2)
+o.get() = Some(1)
+&o = OnceCell(1)
+&l = OnceLock(<uninit>)
+l.set(1) = Ok(())
+l.set(2) = Err(2)
+l.get_or_init(||5) = 1
+&l = OnceLock(1)
+&lz = LazyLock(<uninit>)
+*lz = 5
+&lz = LazyLock(5)
+&lc = LazyCell(<uninit>)
+*lc = 5
+&lc = LazyCell(5)
+*bad panicked
+*bad panicked
+rec.get_or_init(||{let_=rec.set(1);2}) panicked
+P {
+    x: 1,
+    y: Some(
+        P {
+            x: 0,
+            y: None,
+        },
+    ),
+} T3(
+    1,
+    "a\"",
+    U,
+) [
+    A,
+    B(
+        1,
+    ),
+    C {
+        q: 1.0,
+    },
+]
+Some(1) Some(00001) [ff, 10] Some(
+    0xFF,
+) [1.00, 2.55] (+1, -1)
+() (1,) (1, "a") (
+    1,
+) Some(()) [1, 2]
+[] {
+    1: "a",
+} {
+    (
+        1,
+        2,
+    ),
+} None
+1..2 1..=2 ..2 1.. .. ..=3 Included(1)
+3..=2 true false
+2..=1 2 false
+Reverse(1) Less
+Break(1) Ready(1) PhantomData<alloc::vec::Vec<i32>>
+255 0 Some(5) None -2147483648
+Cell { value: 5 } ManuallyDrop { value: 1 } 5 UnsafeCell { .. }
+3 0 3 4 0 0 2 2 2 3 4 4 4 2 4 2 1 1 0
+any.is::<i32>() = true
+any.downcast_ref::<u32>() = None
+any.downcast_ref::<i32>() = Some(5)
+&any = Any { .. }
+any.downcast::<String>().is_err() = true
+x "x" true false
+"q\"" q"
+an error occurred when formatting an argument Error
+None::<i32>.unwrap() panicked
+None::<i32>.expect("msg") panicked
+Err::<i32,_>("e").unwrap() panicked
+Err::<i32,_>(5).expect("msg") panicked
+Ok::<i32,i32>(5).unwrap_err() panicked
+Ok::<_,i32>("o").expect_err("m") panicked
+unreachable!() panicked
+unreachable!("a{}",1) panicked
+todo!() panicked
+todo!("t") panicked
+unimplemented!() panicked
+unimplemented!("u") panicked
+assert!(1==2) panicked
+assert_eq!(1,2) panicked
+assert_eq!(1,2,"m{}",3) panicked
+assert_ne!("a","a") panicked
+panic!("{:?}",1) panicked
+std::panic::panic_any(5) panicked
+assert!(false,"x") panicked
+rx.try_recv() = Err(Empty)
+tx.send(1) = Ok(())
+rx.recv() = Ok(1)
+rx.recv_timeout(std::time::Duration::from_millis(5)) = Err(Timeout)
+&tx = Sender { .. }
+&rx = Receiver { .. }
+rx.recv() = Err(RecvError)
+rx.try_recv() = Err(Disconnected)
+rx.recv_timeout(std::time::Duration::from_millis(5)) = Err(Disconnected)
+rx.iter().next() = None
+tx.try_send(1) = Ok(())
+tx.try_send(2) = Err(TrySendError::Full(..))
+tx.send(1) = Err(SendError { .. })
+tx.try_send(2) = Err(TrySendError::Disconnected(..))
+sending on a closed channel sending on a closed channel receiving on a closed channel receiving on an empty channel
+Some("w")
+t.join().map_err(|e|e.downcast_ref::<&str>().map(|x|x.to_string())) = Err(Some("in thread"))
+std::thread::current().name().map(String::from) = Some("main")
+true
+BarrierWaitResult { is_leader: true }
+Once { .. } true
+Condvar { .. }
+WaitTimeoutResult(true)

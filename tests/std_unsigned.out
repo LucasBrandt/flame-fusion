@@ -1,0 +1,811 @@
+f64::NEG_INFINITY.powf(0.5) = inf
+f64::NEG_INFINITY.powf(-1.5) = 0.0
+f64::NEG_INFINITY.powf(3.0) = -inf
+(-8.0f64).powf(0.5) = NaN
+--- u8 0
+x.next_power_of_two() = 1
+x.checked_next_power_of_two() = Some(1)
+x.is_power_of_two() = false
+x.isqrt() = 0
+x.checked_neg() = Some(0)
+x.wrapping_neg() = 0
+x.overflowing_neg() = (0, false)
+x.midpoint(3) = 1
+x.abs_diff(<u8>::MAX) = 255
+x.bit_width() = 0
+x.wrapping_shl(9) = 0
+x.wrapping_shr(9) = 0
+x.checked_shl(8) = None
+x.checked_shr(8) = None
+x.overflowing_shl(200) = (0, true)
+x.unbounded_shl(77) = 0
+x.unbounded_shr(200) = 0
+x.rotate_left(300) = 0
+x.rotate_right(5) = 0
+x.swap_bytes() = 0
+x.reverse_bits() = 0
+x.count_ones() = 0
+x.count_zeros() = 8
+x.leading_zeros() = 8
+x.trailing_zeros() = 8
+x.leading_ones() = 0
+x.trailing_ones() = 0
+x.to_be_bytes() = [0]
+x.to_be() = 0
+x.cast_signed() = 0
+x.isolate_highest_one() = 0
+x.isolate_lowest_one() = 0
+x.highest_one() = None
+with 0
+x.wrapping_div(o) panicked
+x.wrapping_rem(o) panicked
+x.wrapping_div_euclid(o) panicked
+x.wrapping_rem_euclid(o) panicked
+x.checked_div(o) = None
+x.checked_rem(o) = None
+x.div_euclid(o) panicked
+x.rem_euclid(o) panicked
+x/o panicked
+x%o panicked
+x.saturating_div(o) panicked
+x.saturating_mul(o) = 0
+x.saturating_sub(o) = 0
+x.overflowing_div(o) panicked
+x.overflowing_rem(o) panicked
+x.checked_ilog(o) = None
+x.ilog(o) panicked
+x.div_ceil(o) panicked
+x.next_multiple_of(o) panicked
+x.checked_next_multiple_of(o) = None
+x.is_multiple_of(o) = true
+x.strict_div(o) panicked
+x.strict_rem(o) panicked
+x.strict_add(o) = 0
+x.strict_mul(o) = 0
+x.strict_sub(o) = 0
+x.carrying_add(o,true) = (1, false)
+x.borrowing_sub(o,true) = (255, true)
+x.carrying_mul(o,3) = (3, 0)
+x.checked_signed_diff(o) = Some(0)
+x.funnel_shl(o,3) = 0
+x.funnel_shr(o,3) = 0
+x.funnel_shl(o,200) panicked
+x.checked_add_signed(-1) = None
+x.saturating_add_signed(-1) = 0
+x.wrapping_add_signed(-1) = 255
+x.overflowing_add_signed(-1) = (255, true)
+x.saturating_sub_signed(-1) = 1
+x.checked_sub_signed(-1) = Some(1)
+x.strict_add_signed(-1) panicked
+with 1
+x.wrapping_div(o) = 0
+x.wrapping_rem(o) = 0
+x.wrapping_div_euclid(o) = 0
+x.wrapping_rem_euclid(o) = 0
+x.checked_div(o) = Some(0)
+x.checked_rem(o) = Some(0)
+x.div_euclid(o) = 0
+x.rem_euclid(o) = 0
+x/o = 0
+x%o = 0
+x.saturating_div(o) = 0
+x.saturating_mul(o) = 0
+x.saturating_sub(o) = 0
+x.overflowing_div(o) = (0, false)
+x.overflowing_rem(o) = (0, false)
+x.checked_ilog(o) = None
+x.ilog(o) panicked
+x.div_ceil(o) = 0
+x.next_multiple_of(o) = 0
+x.checked_next_multiple_of(o) = Some(0)
+x.is_multiple_of(o) = true
+x.strict_div(o) = 0
+x.strict_rem(o) = 0
+x.strict_add(o) = 1
+x.strict_mul(o) = 0
+x.strict_sub(o) panicked
+x.carrying_add(o,true) = (2, false)
+x.borrowing_sub(o,true) = (254, true)
+x.carrying_mul(o,3) = (3, 0)
+x.checked_signed_diff(o) = Some(-1)
+x.funnel_shl(o,3) = 0
+x.funnel_shr(o,3) = 0
+x.funnel_shl(o,200) panicked
+x.checked_add_signed(-1) = None
+x.saturating_add_signed(-1) = 0
+x.wrapping_add_signed(-1) = 255
+x.overflowing_add_signed(-1) = (255, true)
+x.saturating_sub_signed(-1) = 1
+x.checked_sub_signed(-1) = Some(1)
+x.strict_add_signed(-1) panicked
+with 2
+x.wrapping_div(o) = 0
+x.wrapping_rem(o) = 0
+x.wrapping_div_euclid(o) = 0
+x.wrapping_rem_euclid(o) = 0
+x.checked_div(o) = Some(0)
+x.checked_rem(o) = Some(0)
+x.div_euclid(o) = 0
+x.rem_euclid(o) = 0
+x/o = 0
+x%o = 0
+x.saturating_div(o) = 0
+x.saturating_mul(o) = 0
+x.saturating_sub(o) = 0
+x.overflowing_div(o) = (0, false)
+x.overflowing_rem(o) = (0, false)
+x.checked_ilog(o) = None
+x.ilog(o) panicked
+x.div_ceil(o) = 0
+x.next_multiple_of(o) = 0
+x.checked_next_multiple_of(o) = Some(0)
+x.is_multiple_of(o) = true
+x.strict_div(o) = 0
+x.strict_rem(o) = 0
+x.strict_add(o) = 2
+x.strict_mul(o) = 0
+x.strict_sub(o) panicked
+x.carrying_add(o,true) = (3, false)
+x.borrowing_sub(o,true) = (253, true)
+x.carrying_mul(o,3) = (3, 0)
+x.checked_signed_diff(o) = Some(-2)
+x.funnel_shl(o,3) = 0
+x.funnel_shr(o,3) = 0
+x.funnel_shl(o,200) panicked
+x.checked_add_signed(-1) = None
+x.saturating_add_signed(-1) = 0
+x.wrapping_add_signed(-1) = 255
+x.overflowing_add_signed(-1) = (255, true)
+x.saturating_sub_signed(-1) = 1
+x.checked_sub_signed(-1) = Some(1)
+x.strict_add_signed(-1) panicked
+with 10
+x.wrapping_div(o) = 0
+x.wrapping_rem(o) = 0
+x.wrapping_div_euclid(o) = 0
+x.wrapping_rem_euclid(o) = 0
+x.checked_div(o) = Some(0)
+x.checked_rem(o) = Some(0)
+x.div_euclid(o) = 0
+x.rem_euclid(o) = 0
+x/o = 0
+x%o = 0
+x.saturating_div(o) = 0
+x.saturating_mul(o) = 0
+x.saturating_sub(o) = 0
+x.overflowing_div(o) = (0, false)
+x.overflowing_rem(o) = (0, false)
+x.checked_ilog(o) = None
+x.ilog(o) panicked
+x.div_ceil(o) = 0
+x.next_multiple_of(o) = 0
+x.checked_next_multiple_of(o) = Some(0)
+x.is_multiple_of(o) = true
+x.strict_div(o) = 0
+x.strict_rem(o) = 0
+x.strict_add(o) = 10
+x.strict_mul(o) = 0
+x.strict_sub(o) panicked
+x.carrying_add(o,true) = (11, false)
+x.borrowing_sub(o,true) = (245, true)
+x.carrying_mul(o,3) = (3, 0)
+x.checked_signed_diff(o) = Some(-10)
+x.funnel_shl(o,3) = 0
+x.funnel_shr(o,3) = 1
+x.funnel_shl(o,200) panicked
+x.checked_add_signed(-1) = None
+x.saturating_add_signed(-1) = 0
+x.wrapping_add_signed(-1) = 255
+x.overflowing_add_signed(-1) = (255, true)
+x.saturating_sub_signed(-1) = 1
+x.checked_sub_signed(-1) = Some(1)
+x.strict_add_signed(-1) panicked
+with 255
+x.wrapping_div(o) = 0
+x.wrapping_rem(o) = 0
+x.wrapping_div_euclid(o) = 0
+x.wrapping_rem_euclid(o) = 0
+x.checked_div(o) = Some(0)
+x.checked_rem(o) = Some(0)
+x.div_euclid(o) = 0
+x.rem_euclid(o) = 0
+x/o = 0
+x%o = 0
+x.saturating_div(o) = 0
+x.saturating_mul(o) = 0
+x.saturating_sub(o) = 0
+x.overflowing_div(o) = (0, false)
+x.overflowing_rem(o) = (0, false)
+x.checked_ilog(o) = None
+x.ilog(o) panicked
+x.div_ceil(o) = 0
+x.next_multiple_of(o) = 0
+x.checked_next_multiple_of(o) = Some(0)
+x.is_multiple_of(o) = true
+x.strict_div(o) = 0
+x.strict_rem(o) = 0
+x.strict_add(o) = 255
+x.strict_mul(o) = 0
+x.strict_sub(o) panicked
+x.carrying_add(o,true) = (0, true)
+x.borrowing_sub(o,true) = (0, true)
+x.carrying_mul(o,3) = (3, 0)
+x.checked_signed_diff(o) = None
+x.funnel_shl(o,3) = 7
+x.funnel_shr(o,3) = 31
+x.funnel_shl(o,200) panicked
+x.checked_add_signed(-1) = None
+x.saturating_add_signed(-1) = 0
+x.wrapping_add_signed(-1) = 255
+x.overflowing_add_signed(-1) = (255, true)
+x.saturating_sub_signed(-1) = 1
+x.checked_sub_signed(-1) = Some(1)
+x.strict_add_signed(-1) panicked
+x.pow(3) = 0
+x.checked_pow(5) = Some(0)
+x.wrapping_pow(5) = 0
+x.saturating_pow(5) = 0
+x.overflowing_pow(5) = (0, false)
+x.ilog2() panicked
+x.ilog10() panicked
+x.checked_ilog2() = None
+x.strict_shl(100) panicked
+x.strict_neg() = 0
+--- u8 129
+x.next_power_of_two() panicked
+x.checked_next_power_of_two() = None
+x.is_power_of_two() = false
+x.isqrt() = 11
+x.checked_neg() = None
+x.wrapping_neg() = 127
+x.overflowing_neg() = (127, true)
+x.midpoint(3) = 66
+x.abs_diff(<u8>::MAX) = 126
+x.bit_width() = 8
+x.wrapping_shl(9) = 2
+x.wrapping_shr(9) = 64
+x.checked_shl(8) = None
+x.checked_shr(8) = None
+x.overflowing_shl(200) = (129, true)
+x.unbounded_shl(77) = 0
+x.unbounded_shr(200) = 0
+x.rotate_left(300) = 24
+x.rotate_right(5) = 12
+x.swap_bytes() = 129
+x.reverse_bits() = 129
+x.count_ones() = 2
+x.count_zeros() = 6
+x.leading_zeros() = 0
+x.trailing_zeros() = 0
+x.leading_ones() = 1
+x.trailing_ones() = 1
+x.to_be_bytes() = [129]
+x.to_be() = 129
+x.cast_signed() = -127
+x.isolate_highest_one() = 128
+x.isolate_lowest_one() = 1
+x.highest_one() = Some(7)
+with 0
+x.wrapping_div(o) panicked
+x.wrapping_rem(o) panicked
+x.wrapping_div_euclid(o) panicked
+x.wrapping_rem_euclid(o) panicked
+x.checked_div(o) = None
+x.checked_rem(o) = None
+x.div_euclid(o) panicked
+x.rem_euclid(o) panicked
+x/o panicked
+x%o panicked
+x.saturating_div(o) panicked
+x.saturating_mul(o) = 0
+x.saturating_sub(o) = 129
+x.overflowing_div(o) panicked
+x.overflowing_rem(o) panicked
+x.checked_ilog(o) = None
+x.ilog(o) panicked
+x.div_ceil(o) panicked
+x.next_multiple_of(o) panicked
+x.checked_next_multiple_of(o) = None
+x.is_multiple_of(o) = false
+x.strict_div(o) panicked
+x.strict_rem(o) panicked
+x.strict_add(o) = 129
+x.strict_mul(o) = 0
+x.strict_sub(o) = 129
+x.carrying_add(o,true) = (130, false)
+x.borrowing_sub(o,true) = (128, false)
+x.carrying_mul(o,3) = (3, 0)
+x.checked_signed_diff(o) = None
+x.funnel_shl(o,3) = 8
+x.funnel_shr(o,3) = 32
+x.funnel_shl(o,200) panicked
+x.checked_add_signed(-1) = Some(128)
+x.saturating_add_signed(-1) = 128
+x.wrapping_add_signed(-1) = 128
+x.overflowing_add_signed(-1) = (128, false)
+x.saturating_sub_signed(-1) = 130
+x.checked_sub_signed(-1) = Some(130)
+x.strict_add_signed(-1) = 128
+with 1
+x.wrapping_div(o) = 129
+x.wrapping_rem(o) = 0
+x.wrapping_div_euclid(o) = 129
+x.wrapping_rem_euclid(o) = 0
+x.checked_div(o) = Some(129)
+x.checked_rem(o) = Some(0)
+x.div_euclid(o) = 129
+x.rem_euclid(o) = 0
+x/o = 129
+x%o = 0
+x.saturating_div(o) = 129
+x.saturating_mul(o) = 129
+x.saturating_sub(o) = 128
+x.overflowing_div(o) = (129, false)
+x.overflowing_rem(o) = (0, false)
+x.checked_ilog(o) = None
+x.ilog(o) panicked
+x.div_ceil(o) = 129
+x.next_multiple_of(o) = 129
+x.checked_next_multiple_of(o) = Some(129)
+x.is_multiple_of(o) = true
+x.strict_div(o) = 129
+x.strict_rem(o) = 0
+x.strict_add(o) = 130
+x.strict_mul(o) = 129
+x.strict_sub(o) = 128
+x.carrying_add(o,true) = (131, false)
+x.borrowing_sub(o,true) = (127, false)
+x.carrying_mul(o,3) = (132, 0)
+x.checked_signed_diff(o) = None
+x.funnel_shl(o,3) = 8
+x.funnel_shr(o,3) = 32
+x.funnel_shl(o,200) panicked
+x.checked_add_signed(-1) = Some(128)
+x.saturating_add_signed(-1) = 128
+x.wrapping_add_signed(-1) = 128
+x.overflowing_add_signed(-1) = (128, false)
+x.saturating_sub_signed(-1) = 130
+x.checked_sub_signed(-1) = Some(130)
+x.strict_add_signed(-1) = 128
+with 2
+x.wrapping_div(o) = 64
+x.wrapping_rem(o) = 1
+x.wrapping_div_euclid(o) = 64
+x.wrapping_rem_euclid(o) = 1
+x.checked_div(o) = Some(64)
+x.checked_rem(o) = Some(1)
+x.div_euclid(o) = 64
+x.rem_euclid(o) = 1
+x/o = 64
+x%o = 1
+x.saturating_div(o) = 64
+x.saturating_mul(o) = 255
+x.saturating_sub(o) = 127
+x.overflowing_div(o) = (64, false)
+x.overflowing_rem(o) = (1, false)
+x.checked_ilog(o) = Some(7)
+x.ilog(o) = 7
+x.div_ceil(o) = 65
+x.next_multiple_of(o) = 130
+x.checked_next_multiple_of(o) = Some(130)
+x.is_multiple_of(o) = false
+x.strict_div(o) = 64
+x.strict_rem(o) = 1
+x.strict_add(o) = 131
+x.strict_mul(o) panicked
+x.strict_sub(o) = 127
+x.carrying_add(o,true) = (132, false)
+x.borrowing_sub(o,true) = (126, false)
+x.carrying_mul(o,3) = (5, 1)
+x.checked_signed_diff(o) = Some(127)
+x.funnel_shl(o,3) = 8
+x.funnel_shr(o,3) = 32
+x.funnel_shl(o,200) panicked
+x.checked_add_signed(-1) = Some(128)
+x.saturating_add_signed(-1) = 128
+x.wrapping_add_signed(-1) = 128
+x.overflowing_add_signed(-1) = (128, false)
+x.saturating_sub_signed(-1) = 130
+x.checked_sub_signed(-1) = Some(130)
+x.strict_add_signed(-1) = 128
+with 10
+x.wrapping_div(o) = 12
+x.wrapping_rem(o) = 9
+x.wrapping_div_euclid(o) = 12
+x.wrapping_rem_euclid(o) = 9
+x.checked_div(o) = Some(12)
+x.checked_rem(o) = Some(9)
+x.div_euclid(o) = 12
+x.rem_euclid(o) = 9
+x/o = 12
+x%o = 9
+x.saturating_div(o) = 12
+x.saturating_mul(o) = 255
+x.saturating_sub(o) = 119
+x.overflowing_div(o) = (12, false)
+x.overflowing_rem(o) = (9, false)
+x.checked_ilog(o) = Some(2)
+x.ilog(o) = 2
+x.div_ceil(o) = 13
+x.next_multiple_of(o) = 130
+x.checked_next_multiple_of(o) = Some(130)
+x.is_multiple_of(o) = false
+x.strict_div(o) = 12
+x.strict_rem(o) = 9
+x.strict_add(o) = 139
+x.strict_mul(o) panicked
+x.strict_sub(o) = 119
+x.carrying_add(o,true) = (140, false)
+x.borrowing_sub(o,true) = (118, false)
+x.carrying_mul(o,3) = (13, 5)
+x.checked_signed_diff(o) = Some(119)
+x.funnel_shl(o,3) = 8
+x.funnel_shr(o,3) = 33
+x.funnel_shl(o,200) panicked
+x.checked_add_signed(-1) = Some(128)
+x.saturating_add_signed(-1) = 128
+x.wrapping_add_signed(-1) = 128
+x.overflowing_add_signed(-1) = (128, false)
+x.saturating_sub_signed(-1) = 130
+x.checked_sub_signed(-1) = Some(130)
+x.strict_add_signed(-1) = 128
+with 255
+x.wrapping_div(o) = 0
+x.wrapping_rem(o) = 129
+x.wrapping_div_euclid(o) = 0
+x.wrapping_rem_euclid(o) = 129
+x.checked_div(o) = Some(0)
+x.checked_rem(o) = Some(129)
+x.div_euclid(o) = 0
+x.rem_euclid(o) = 129
+x/o = 0
+x%o = 129
+x.saturating_div(o) = 0
+x.saturating_mul(o) = 255
+x.saturating_sub(o) = 0
+x.overflowing_div(o) = (0, false)
+x.overflowing_rem(o) = (129, false)
+x.checked_ilog(o) = Some(0)
+x.ilog(o) = 0
+x.div_ceil(o) = 1
+x.next_multiple_of(o) = 255
+x.checked_next_multiple_of(o) = Some(255)
+x.is_multiple_of(o) = false
+x.strict_div(o) = 0
+x.strict_rem(o) = 129
+x.strict_add(o) panicked
+x.strict_mul(o) panicked
+x.strict_sub(o) panicked
+x.carrying_add(o,true) = (129, true)
+x.borrowing_sub(o,true) = (129, true)
+x.carrying_mul(o,3) = (130, 128)
+x.checked_signed_diff(o) = Some(-126)
+x.funnel_shl(o,3) = 15
+x.funnel_shr(o,3) = 63
+x.funnel_shl(o,200) panicked
+x.checked_add_signed(-1) = Some(128)
+x.saturating_add_signed(-1) = 128
+x.wrapping_add_signed(-1) = 128
+x.overflowing_add_signed(-1) = (128, false)
+x.saturating_sub_signed(-1) = 130
+x.checked_sub_signed(-1) = Some(130)
+x.strict_add_signed(-1) = 128
+x.pow(3) panicked
+x.checked_pow(5) = None
+x.wrapping_pow(5) = 129
+x.saturating_pow(5) = 255
+x.overflowing_pow(5) = (129, true)
+x.ilog2() = 7
+x.ilog10() = 2
+x.checked_ilog2() = Some(7)
+x.strict_shl(100) panicked
+x.strict_neg() panicked
+--- u128 340282366920938463463374607431768211455
+x.next_power_of_two() panicked
+x.checked_next_power_of_two() = None
+x.is_power_of_two() = false
+x.isqrt() = 18446744073709551615
+x.checked_neg() = None
+x.wrapping_neg() = 1
+x.overflowing_neg() = (1, true)
+x.midpoint(3) = 170141183460469231731687303715884105729
+x.abs_diff(<u128>::MAX) = 0
+x.bit_width() = 128
+x.wrapping_shl(9) = 340282366920938463463374607431768210944
+x.wrapping_shr(9) = 664613997892457936451903530140172287
+x.checked_shl(8) = Some(340282366920938463463374607431768211200)
+x.checked_shr(8) = Some(1329227995784915872903807060280344575)
+x.overflowing_shl(200) = (340282366920938458741008124562122997760, true)
+x.unbounded_shl(77) = 340282366920938312347647155603121373184
+x.unbounded_shr(200) = 0
+x.rotate_left(300) = 340282366920938463463374607431768211455
+x.rotate_right(5) = 340282366920938463463374607431768211455
+x.swap_bytes() = 340282366920938463463374607431768211455
+x.reverse_bits() = 340282366920938463463374607431768211455
+x.count_ones() = 128
+x.count_zeros() = 0
+x.leading_zeros() = 0
+x.trailing_zeros() = 0
+x.leading_ones() = 128
+x.trailing_ones() = 128
+x.to_be_bytes() = [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255]
+x.to_be() = 340282366920938463463374607431768211455
+x.cast_signed() = -1
+x.isolate_highest_one() = 170141183460469231731687303715884105728
+x.isolate_lowest_one() = 1
+x.highest_one() = Some(127)
+with 0
+x.wrapping_div(o) panicked
+x.wrapping_rem(o) panicked
+x.wrapping_div_euclid(o) panicked
+x.wrapping_rem_euclid(o) panicked
+x.checked_div(o) = None
+x.checked_rem(o) = None
+x.div_euclid(o) panicked
+x.rem_euclid(o) panicked
+x/o panicked
+x%o panicked
+x.saturating_div(o) panicked
+x.saturating_mul(o) = 0
+x.saturating_sub(o) = 340282366920938463463374607431768211455
+x.overflowing_div(o) panicked
+x.overflowing_rem(o) panicked
+x.checked_ilog(o) = None
+x.ilog(o) panicked
+x.div_ceil(o) panicked
+x.next_multiple_of(o) panicked
+x.checked_next_multiple_of(o) = None
+x.is_multiple_of(o) = false
+x.strict_div(o) panicked
+x.strict_rem(o) panicked
+x.strict_add(o) = 340282366920938463463374607431768211455
+x.strict_mul(o) = 0
+x.strict_sub(o) = 340282366920938463463374607431768211455
+x.carrying_add(o,true) = (0, true)
+x.borrowing_sub(o,true) = (340282366920938463463374607431768211454, false)
+x.carrying_mul(o,3) = (3, 0)
+x.checked_signed_diff(o) = None
+x.funnel_shl(o,3) = 340282366920938463463374607431768211448
+x.funnel_shr(o,3) = 297747071055821155530452781502797185024
+x.funnel_shl(o,200) panicked
+x.checked_add_signed(-1) = Some(340282366920938463463374607431768211454)
+x.saturating_add_signed(-1) = 340282366920938463463374607431768211454
+x.wrapping_add_signed(-1) = 340282366920938463463374607431768211454
+x.overflowing_add_signed(-1) = (340282366920938463463374607431768211454, false)
+x.saturating_sub_signed(-1) = 340282366920938463463374607431768211455
+x.checked_sub_signed(-1) = None
+x.strict_add_signed(-1) = 340282366920938463463374607431768211454
+with 1
+x.wrapping_div(o) = 340282366920938463463374607431768211455
+x.wrapping_rem(o) = 0
+x.wrapping_div_euclid(o) = 340282366920938463463374607431768211455
+x.wrapping_rem_euclid(o) = 0
+x.checked_div(o) = Some(340282366920938463463374607431768211455)
+x.checked_rem(o) = Some(0)
+x.div_euclid(o) = 340282366920938463463374607431768211455
+x.rem_euclid(o) = 0
+x/o = 340282366920938463463374607431768211455
+x%o = 0
+x.saturating_div(o) = 340282366920938463463374607431768211455
+x.saturating_mul(o) = 340282366920938463463374607431768211455
+x.saturating_sub(o) = 340282366920938463463374607431768211454
+x.overflowing_div(o) = (340282366920938463463374607431768211455, false)
+x.overflowing_rem(o) = (0, false)
+x.checked_ilog(o) = None
+x.ilog(o) panicked
+x.div_ceil(o) = 340282366920938463463374607431768211455
+x.next_multiple_of(o) = 340282366920938463463374607431768211455
+x.checked_next_multiple_of(o) = Some(340282366920938463463374607431768211455)
+x.is_multiple_of(o) = true
+x.strict_div(o) = 340282366920938463463374607431768211455
+x.strict_rem(o) = 0
+x.strict_add(o) panicked
+x.strict_mul(o) = 340282366920938463463374607431768211455
+x.strict_sub(o) = 340282366920938463463374607431768211454
+x.carrying_add(o,true) = (1, true)
+x.borrowing_sub(o,true) = (340282366920938463463374607431768211453, false)
+x.carrying_mul(o,3) = (2, 1)
+x.checked_signed_diff(o) = None
+x.funnel_shl(o,3) = 340282366920938463463374607431768211448
+x.funnel_shr(o,3) = 297747071055821155530452781502797185024
+x.funnel_shl(o,200) panicked
+x.checked_add_signed(-1) = Some(340282366920938463463374607431768211454)
+x.saturating_add_signed(-1) = 340282366920938463463374607431768211454
+x.wrapping_add_signed(-1) = 340282366920938463463374607431768211454
+x.overflowing_add_signed(-1) = (340282366920938463463374607431768211454, false)
+x.saturating_sub_signed(-1) = 340282366920938463463374607431768211455
+x.checked_sub_signed(-1) = None
+x.strict_add_signed(-1) = 340282366920938463463374607431768211454
+with 2
+x.wrapping_div(o) = 170141183460469231731687303715884105727
+x.wrapping_rem(o) = 1
+x.wrapping_div_euclid(o) = 170141183460469231731687303715884105727
+x.wrapping_rem_euclid(o) = 1
+x.checked_div(o) = Some(170141183460469231731687303715884105727)
+x.checked_rem(o) = Some(1)
+x.div_euclid(o) = 170141183460469231731687303715884105727
+x.rem_euclid(o) = 1
+x/o = 170141183460469231731687303715884105727
+x%o = 1
+x.saturating_div(o) = 170141183460469231731687303715884105727
+x.saturating_mul(o) = 340282366920938463463374607431768211455
+x.saturating_sub(o) = 340282366920938463463374607431768211453
+x.overflowing_div(o) = (170141183460469231731687303715884105727, false)
+x.overflowing_rem(o) = (1, false)
+x.checked_ilog(o) = Some(127)
+x.ilog(o) = 127
+x.div_ceil(o) = 170141183460469231731687303715884105728
+x.next_multiple_of(o) panicked
+x.checked_next_multiple_of(o) = None
+x.is_multiple_of(o) = false
+x.strict_div(o) = 170141183460469231731687303715884105727
+x.strict_rem(o) = 1
+x.strict_add(o) panicked
+x.strict_mul(o) panicked
+x.strict_sub(o) = 340282366920938463463374607431768211453
+x.carrying_add(o,true) = (2, true)
+x.borrowing_sub(o,true) = (340282366920938463463374607431768211452, false)
+x.carrying_mul(o,3) = (1, 2)
+x.checked_signed_diff(o) = None
+x.funnel_shl(o,3) = 340282366920938463463374607431768211448
+x.funnel_shr(o,3) = 297747071055821155530452781502797185024
+x.funnel_shl(o,200) panicked
+x.checked_add_signed(-1) = Some(340282366920938463463374607431768211454)
+x.saturating_add_signed(-1) = 340282366920938463463374607431768211454
+x.wrapping_add_signed(-1) = 340282366920938463463374607431768211454
+x.overflowing_add_signed(-1) = (340282366920938463463374607431768211454, false)
+x.saturating_sub_signed(-1) = 340282366920938463463374607431768211455
+x.checked_sub_signed(-1) = None
+x.strict_add_signed(-1) = 340282366920938463463374607431768211454
+with 10
+x.wrapping_div(o) = 34028236692093846346337460743176821145
+x.wrapping_rem(o) = 5
+x.wrapping_div_euclid(o) = 34028236692093846346337460743176821145
+x.wrapping_rem_euclid(o) = 5
+x.checked_div(o) = Some(34028236692093846346337460743176821145)
+x.checked_rem(o) = Some(5)
+x.div_euclid(o) = 34028236692093846346337460743176821145
+x.rem_euclid(o) = 5
+x/o = 34028236692093846346337460743176821145
+x%o = 5
+x.saturating_div(o) = 34028236692093846346337460743176821145
+x.saturating_mul(o) = 340282366920938463463374607431768211455
+x.saturating_sub(o) = 340282366920938463463374607431768211445
+x.overflowing_div(o) = (34028236692093846346337460743176821145, false)
+x.overflowing_rem(o) = (5, false)
+x.checked_ilog(o) = Some(38)
+x.ilog(o) = 38
+x.div_ceil(o) = 34028236692093846346337460743176821146
+x.next_multiple_of(o) panicked
+x.checked_next_multiple_of(o) = None
+x.is_multiple_of(o) = false
+x.strict_div(o) = 34028236692093846346337460743176821145
+x.strict_rem(o) = 5
+x.strict_add(o) panicked
+x.strict_mul(o) panicked
+x.strict_sub(o) = 340282366920938463463374607431768211445
+x.carrying_add(o,true) = (10, true)
+x.borrowing_sub(o,true) = (340282366920938463463374607431768211444, false)
+x.carrying_mul(o,3) = (340282366920938463463374607431768211449, 9)
+x.checked_signed_diff(o) = None
+x.funnel_shl(o,3) = 340282366920938463463374607431768211448
+x.funnel_shr(o,3) = 297747071055821155530452781502797185025
+x.funnel_shl(o,200) panicked
+x.checked_add_signed(-1) = Some(340282366920938463463374607431768211454)
+x.saturating_add_signed(-1) = 340282366920938463463374607431768211454
+x.wrapping_add_signed(-1) = 340282366920938463463374607431768211454
+x.overflowing_add_signed(-1) = (340282366920938463463374607431768211454, false)
+x.saturating_sub_signed(-1) = 340282366920938463463374607431768211455
+x.checked_sub_signed(-1) = None
+x.strict_add_signed(-1) = 340282366920938463463374607431768211454
+with 340282366920938463463374607431768211455
+x.wrapping_div(o) = 1
+x.wrapping_rem(o) = 0
+x.wrapping_div_euclid(o) = 1
+x.wrapping_rem_euclid(o) = 0
+x.checked_div(o) = Some(1)
+x.checked_rem(o) = Some(0)
+x.div_euclid(o) = 1
+x.rem_euclid(o) = 0
+x/o = 1
+x%o = 0
+x.saturating_div(o) = 1
+x.saturating_mul(o) = 340282366920938463463374607431768211455
+x.saturating_sub(o) = 0
+x.overflowing_div(o) = (1, false)
+x.overflowing_rem(o) = (0, false)
+x.checked_ilog(o) = Some(1)
+x.ilog(o) = 1
+x.div_ceil(o) = 1
+x.next_multiple_of(o) = 340282366920938463463374607431768211455
+x.checked_next_multiple_of(o) = Some(340282366920938463463374607431768211455)
+x.is_multiple_of(o) = true
+x.strict_div(o) = 1
+x.strict_rem(o) = 0
+x.strict_add(o) panicked
+x.strict_mul(o) panicked
+x.strict_sub(o) = 0
+x.carrying_add(o,true) = (340282366920938463463374607431768211455, true)
+x.borrowing_sub(o,true) = (340282366920938463463374607431768211455, true)
+x.carrying_mul(o,3) = (4, 340282366920938463463374607431768211454)
+x.checked_signed_diff(o) = Some(0)
+x.funnel_shl(o,3) = 340282366920938463463374607431768211455
+x.funnel_shr(o,3) = 340282366920938463463374607431768211455
+x.funnel_shl(o,200) panicked
+x.checked_add_signed(-1) = Some(340282366920938463463374607431768211454)
+x.saturating_add_signed(-1) = 340282366920938463463374607431768211454
+x.wrapping_add_signed(-1) = 340282366920938463463374607431768211454
+x.overflowing_add_signed(-1) = (340282366920938463463374607431768211454, false)
+x.saturating_sub_signed(-1) = 340282366920938463463374607431768211455
+x.checked_sub_signed(-1) = None
+x.strict_add_signed(-1) = 340282366920938463463374607431768211454
+x.pow(3) panicked
+x.checked_pow(5) = None
+x.wrapping_pow(5) = 340282366920938463463374607431768211455
+x.saturating_pow(5) = 340282366920938463463374607431768211455
+x.overflowing_pow(5) = (340282366920938463463374607431768211455, true)
+x.ilog2() = 127
+x.ilog10() = 38
+x.checked_ilog2() = Some(127)
+x.strict_shl(100) = 340282365653287863235145205935065006080
+x.strict_neg() panicked
+"".parse::<i32>() = Err(ParseIntError { kind: Empty })
+"-".parse::<i32>() = Err(ParseIntError { kind: InvalidDigit })
+"+".parse::<u8>() = Err(ParseIntError { kind: InvalidDigit })
+"+5".parse::<u8>() = Ok(5)
+"-0".parse::<u8>() = Err(ParseIntError { kind: InvalidDigit })
+"-1".parse::<u8>() = Err(ParseIntError { kind: InvalidDigit })
+"256".parse::<u8>() = Err(ParseIntError { kind: PosOverflow })
+"-129".parse::<i8>() = Err(ParseIntError { kind: NegOverflow })
+"1_0".parse::<i32>() = Err(ParseIntError { kind: InvalidDigit })
+"1".parse::<i32>() = Err(ParseIntError { kind: InvalidDigit })
+"1\n".parse::<i32>() = Err(ParseIntError { kind: InvalidDigit })
+"１".parse::<i32>() = Err(ParseIntError { kind: InvalidDigit })
+i32::from_str_radix("zz",36) = Ok(1295)
+i32::from_str_radix("1",37) panicked
+i32::from_str_radix("1",1) panicked
+u8::from_str_radix("-ff",16) = Err(ParseIntError { kind: InvalidDigit })
+i8::from_str_radix("-80",16) = Ok(-128)
+u8::try_from(300i32) = Err(TryFromIntError(PosOverflow))
+i8::try_from(200u8) = Err(TryFromIntError(PosOverflow))
+char::try_from(0xd800u32) = Err(CharTryFromError(()))
+u8::try_from('é') = Ok(233)
+u8::try_from('ā') = Err(TryFromCharError(()))
+u16::try_from('😀') = Err(TryFromCharError(()))
+char::from_u32(0x110000) = None
+char::from_digit(9,37) panicked
+'z'.to_digit(37) panicked
+'z'.to_digit(36) = Some(35)
+'Z'.to_digit(36) = Some(35)
+'a'.is_digit(10) = false
+'1'.to_digit(1) panicked
+"true".parse::<bool>() = Ok(true)
+"True".parse::<bool>() = Err(ParseBoolError)
+"".parse::<char>() = Err(ParseCharError { kind: EmptyString })
+"ab".parse::<char>() = Err(ParseCharError { kind: TooManyChars })
+"".parse::<f64>() = Err(ParseFloatError { kind: Empty })
+"x".parse::<f64>() = Err(ParseFloatError { kind: Invalid })
+cannot parse integer from empty string
+invalid digit found in string
+number too large to fit in target type
+number too small to fit in target type
+cannot parse float from empty string
+invalid float literal
+provided string was not `true` or `false`
+cannot parse char from empty string
+too many characters in string
+number too large to fit in target type
+converted integer out of range for `char`
+unicode code point out of range
+number would be zero for non-zero type
+number would be zero for non-zero type
+could not convert slice to array
+invalid utf-8 sequence of 1 bytes from index 1
+incomplete utf-8 byte sequence from index 0
+invalid utf-8 sequence of 1 bytes from index 0
+invalid utf-16: lone surrogate found
+x
+nul byte found in provided data at position: 1
+data provided is not nul terminated
+data provided contains an interior nul byte at byte position 1
+data provided does not contain a nul

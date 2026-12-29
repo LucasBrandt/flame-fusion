@@ -1,0 +1,85 @@
+
+thread 'main' panicked at tests/std_collections.rs:28:7:
+chunk size must be non-zero
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/std_collections.rs:28:126:
+window size must be non-zero
+
+thread 'main' panicked at tests/std_collections.rs:28:268:
+chunk size must be non-zero
+
+thread 'main' panicked at std:core/src/iter/adapters/step_by.rs:36:9:
+assertion failed: step != 0
+
+thread 'main' panicked at std:core/src/iter/traits/accum.rs:206:1:
+attempt to add with overflow
+
+thread 'main' panicked at std:core/src/iter/traits/accum.rs:206:1:
+attempt to multiply with overflow
+
+thread 'main' panicked at tests/std_collections.rs:30:6:
+range end index 9 out of range for slice of length 7
+
+thread 'main' panicked at tests/std_collections.rs:30:21:
+slice index starts at 5 but ends at 2
+
+thread 'main' panicked at tests/std_collections.rs:30:36:
+range start index 9 out of range for slice of length 7
+
+thread 'main' panicked at tests/std_collections.rs:30:74:
+range end index 7 out of range for slice of length 7
+
+thread 'main' panicked at tests/std_collections.rs:30:116:
+mid > len
+
+thread 'main' panicked at tests/std_collections.rs:32:7:
+removal index (is 9) should be < len (is 7)
+
+thread 'main' panicked at tests/std_collections.rs:32:20:
+insertion index (is 9) should be <= len (is 7)
+
+thread 'main' panicked at std:alloc/src/vec/mod.rs:2180:13:
+swap_remove index (is 9) should be < len (is 7)
+
+thread 'main' panicked at tests/std_collections.rs:32:54:
+`at` split index (is 9) should be <= len (is 7)
+
+thread 'main' panicked at std:alloc/src/vec/mod.rs:3093:36:
+range end index 9 out of range for slice of length 7
+
+thread 'main' panicked at std:alloc/src/vec/mod.rs:3093:36:
+slice index starts at 5 but ends at 2
+
+thread 'main' panicked at tests/std_collections.rs:32:116:
+index out of bounds: the len is 7 but the index is 9
+
+thread 'main' panicked at std:core/src/slice/mod.rs:3900:9:
+assertion failed: mid <= self.len()
+
+thread 'main' panicked at std:core/src/slice/mod.rs:3946:9:
+assertion failed: k <= self.len()
+
+thread 'main' panicked at tests/std_collections.rs:32:184:
+copy_from_slice: source slice length (1) does not match destination slice length (7)
+
+thread 'main' panicked at tests/std_collections.rs:32:209:
+copy_from_slice: source slice length (1) does not match destination slice length (7)
+
+thread 'main' panicked at tests/std_collections.rs:32:235:
+dest is out of bounds
+
+thread 'main' panicked at tests/std_collections.rs:32:259:
+range end index 9 out of range for slice of length 7
+
+thread 'main' panicked at std:alloc/src/vec/mod.rs:3093:36:
+range start index 8 out of range for slice of length 7
+
+thread 'main' panicked at std:alloc/src/vec/mod.rs:3702:21:
+range end index 9 out of range for slice of length 7
+
+thread 'main' panicked at std:core/src/slice/sort/select.rs:29:9:
+partition_at_index index 7 greater than length of slice 7
+
+thread 'main' panicked at tests/std_collections.rs:32:375:
+destination and source slices have different lengths

@@ -1,0 +1,1291 @@
+--- "" "" 
+q.components().collect::<Vec<_>>() = []
+q.components().rev().collect::<Vec<_>>() = []
+q.iter().collect::<Vec<_>>() = []
+q.parent() = None
+q.file_name() = None
+q.file_stem() = None
+q.extension() = None
+q.file_prefix() = None
+q.is_absolute() = false
+q.has_root() = false
+q.join("x") = "x"
+q.join("/x") = "/x"
+q.join("") = ""
+q.with_extension("rs") = ""
+q.with_extension("") = ""
+q.with_file_name("zz") = "zz"
+q.with_added_extension("bak") = ""
+q.starts_with("a") = false
+q.starts_with("/") = false
+q.ends_with("b") = false
+q.ends_with("") = true
+q.strip_prefix("a") = Err(StripPrefixError(()))
+q.strip_prefix("/") = Err(StripPrefixError(()))
+q.strip_prefix("") = Ok("")
+q.ancestors().collect::<Vec<_>>() = [""]
+q.to_path_buf() = ""
+q.components().as_path() = ""
+q==Path::new("a/b") = false
+q.cmp(Path::new("a/b")) = Less
+q.components().next() = None
+q.to_str() = Some("")
+q.as_os_str().len() = 0
+b.pop() = false
+""
+"n"
+b.set_extension("e") = true
+"n.e"
+"f.g"
+b.set_extension("") = true
+"f"
+--- "/" "/" /
+q.components().collect::<Vec<_>>() = [RootDir]
+q.components().rev().collect::<Vec<_>>() = [RootDir]
+q.iter().collect::<Vec<_>>() = ["/"]
+q.parent() = None
+q.file_name() = None
+q.file_stem() = None
+q.extension() = None
+q.file_prefix() = None
+q.is_absolute() = true
+q.has_root() = true
+q.join("x") = "/x"
+q.join("/x") = "/x"
+q.join("") = "/"
+q.with_extension("rs") = "/"
+q.with_extension("") = "/"
+q.with_file_name("zz") = "/zz"
+q.with_added_extension("bak") = "/"
+q.starts_with("a") = false
+q.starts_with("/") = true
+q.ends_with("b") = false
+q.ends_with("") = true
+q.strip_prefix("a") = Err(StripPrefixError(()))
+q.strip_prefix("/") = Ok("")
+q.strip_prefix("") = Ok("/")
+q.ancestors().collect::<Vec<_>>() = ["/"]
+q.to_path_buf() = "/"
+q.components().as_path() = "/"
+q==Path::new("a/b") = false
+q.cmp(Path::new("a/b")) = Less
+q.components().next() = Some(RootDir)
+q.to_str() = Some("/")
+q.as_os_str().len() = 1
+b.pop() = false
+"/"
+"/n"
+b.set_extension("e") = true
+"/n.e"
+"/f.g"
+b.set_extension("") = true
+"/f"
+--- "//" "//" //
+q.components().collect::<Vec<_>>() = [RootDir]
+q.components().rev().collect::<Vec<_>>() = [RootDir]
+q.iter().collect::<Vec<_>>() = ["/"]
+q.parent() = None
+q.file_name() = None
+q.file_stem() = None
+q.extension() = None
+q.file_prefix() = None
+q.is_absolute() = true
+q.has_root() = true
+q.join("x") = "//x"
+q.join("/x") = "/x"
+q.join("") = "//"
+q.with_extension("rs") = "//"
+q.with_extension("") = "//"
+q.with_file_name("zz") = "//zz"
+q.with_added_extension("bak") = "//"
+q.starts_with("a") = false
+q.starts_with("/") = true
+q.ends_with("b") = false
+q.ends_with("") = true
+q.strip_prefix("a") = Err(StripPrefixError(()))
+q.strip_prefix("/") = Ok("")
+q.strip_prefix("") = Ok("/")
+q.ancestors().collect::<Vec<_>>() = ["//"]
+q.to_path_buf() = "//"
+q.components().as_path() = "/"
+q==Path::new("a/b") = false
+q.cmp(Path::new("a/b")) = Less
+q.components().next() = Some(RootDir)
+q.to_str() = Some("//")
+q.as_os_str().len() = 2
+b.pop() = false
+"//"
+"//n"
+b.set_extension("e") = true
+"//n.e"
+"/f.g"
+b.set_extension("") = true
+"/f"
+--- "a" "a" a
+q.components().collect::<Vec<_>>() = [Normal("a")]
+q.components().rev().collect::<Vec<_>>() = [Normal("a")]
+q.iter().collect::<Vec<_>>() = ["a"]
+q.parent() = Some("")
+q.file_name() = Some("a")
+q.file_stem() = Some("a")
+q.extension() = None
+q.file_prefix() = Some("a")
+q.is_absolute() = false
+q.has_root() = false
+q.join("x") = "a/x"
+q.join("/x") = "/x"
+q.join("") = "a/"
+q.with_extension("rs") = "a.rs"
+q.with_extension("") = "a"
+q.with_file_name("zz") = "zz"
+q.with_added_extension("bak") = "a.bak"
+q.starts_with("a") = true
+q.starts_with("/") = false
+q.ends_with("b") = false
+q.ends_with("") = true
+q.strip_prefix("a") = Ok("")
+q.strip_prefix("/") = Err(StripPrefixError(()))
+q.strip_prefix("") = Ok("a")
+q.ancestors().collect::<Vec<_>>() = ["a", ""]
+q.to_path_buf() = "a"
+q.components().as_path() = "a"
+q==Path::new("a/b") = false
+q.cmp(Path::new("a/b")) = Less
+q.components().next() = Some(Normal("a"))
+q.to_str() = Some("a")
+q.as_os_str().len() = 1
+b.pop() = true
+""
+"n"
+b.set_extension("e") = true
+"n.e"
+"f.g"
+b.set_extension("") = true
+"f"
+--- "a/" "a/" a/
+q.components().collect::<Vec<_>>() = [Normal("a")]
+q.components().rev().collect::<Vec<_>>() = [Normal("a")]
+q.iter().collect::<Vec<_>>() = ["a"]
+q.parent() = Some("")
+q.file_name() = Some("a")
+q.file_stem() = Some("a")
+q.extension() = None
+q.file_prefix() = Some("a")
+q.is_absolute() = false
+q.has_root() = false
+q.join("x") = "a/x"
+q.join("/x") = "/x"
+q.join("") = "a/"
+q.with_extension("rs") = "a.rs"
+q.with_extension("") = "a"
+q.with_file_name("zz") = "zz"
+q.with_added_extension("bak") = "a.bak"
+q.starts_with("a") = true
+q.starts_with("/") = false
+q.ends_with("b") = false
+q.ends_with("") = true
+q.strip_prefix("a") = Ok("")
+q.strip_prefix("/") = Err(StripPrefixError(()))
+q.strip_prefix("") = Ok("a")
+q.ancestors().collect::<Vec<_>>() = ["a/", ""]
+q.to_path_buf() = "a/"
+q.components().as_path() = "a"
+q==Path::new("a/b") = false
+q.cmp(Path::new("a/b")) = Less
+q.components().next() = Some(Normal("a"))
+q.to_str() = Some("a/")
+q.as_os_str().len() = 2
+b.pop() = true
+""
+"n"
+b.set_extension("e") = true
+"n.e"
+"f.g"
+b.set_extension("") = true
+"f"
+--- "/a" "/a" /a
+q.components().collect::<Vec<_>>() = [RootDir, Normal("a")]
+q.components().rev().collect::<Vec<_>>() = [Normal("a"), RootDir]
+q.iter().collect::<Vec<_>>() = ["/", "a"]
+q.parent() = Some("/")
+q.file_name() = Some("a")
+q.file_stem() = Some("a")
+q.extension() = None
+q.file_prefix() = Some("a")
+q.is_absolute() = true
+q.has_root() = true
+q.join("x") = "/a/x"
+q.join("/x") = "/x"
+q.join("") = "/a/"
+q.with_extension("rs") = "/a.rs"
+q.with_extension("") = "/a"
+q.with_file_name("zz") = "/zz"
+q.with_added_extension("bak") = "/a.bak"
+q.starts_with("a") = false
+q.starts_with("/") = true
+q.ends_with("b") = false
+q.ends_with("") = true
+q.strip_prefix("a") = Err(StripPrefixError(()))
+q.strip_prefix("/") = Ok("a")
+q.strip_prefix("") = Ok("/a")
+q.ancestors().collect::<Vec<_>>() = ["/a", "/"]
+q.to_path_buf() = "/a"
+q.components().as_path() = "/a"
+q==Path::new("a/b") = false
+q.cmp(Path::new("a/b")) = Less
+q.components().next() = Some(RootDir)
+q.to_str() = Some("/a")
+q.as_os_str().len() = 2
+b.pop() = true
+"/"
+"/n"
+b.set_extension("e") = true
+"/n.e"
+"/f.g"
+b.set_extension("") = true
+"/f"
+--- "a/b" "a/b" a/b
+q.components().collect::<Vec<_>>() = [Normal("a"), Normal("b")]
+q.components().rev().collect::<Vec<_>>() = [Normal("b"), Normal("a")]
+q.iter().collect::<Vec<_>>() = ["a", "b"]
+q.parent() = Some("a")
+q.file_name() = Some("b")
+q.file_stem() = Some("b")
+q.extension() = None
+q.file_prefix() = Some("b")
+q.is_absolute() = false
+q.has_root() = false
+q.join("x") = "a/b/x"
+q.join("/x") = "/x"
+q.join("") = "a/b/"
+q.with_extension("rs") = "a/b.rs"
+q.with_extension("") = "a/b"
+q.with_file_name("zz") = "a/zz"
+q.with_added_extension("bak") = "a/b.bak"
+q.starts_with("a") = true
+q.starts_with("/") = false
+q.ends_with("b") = true
+q.ends_with("") = true
+q.strip_prefix("a") = Ok("b")
+q.strip_prefix("/") = Err(StripPrefixError(()))
+q.strip_prefix("") = Ok("a/b")
+q.ancestors().collect::<Vec<_>>() = ["a/b", "a", ""]
+q.to_path_buf() = "a/b"
+q.components().as_path() = "a/b"
+q==Path::new("a/b") = true
+q.cmp(Path::new("a/b")) = Equal
+q.components().next() = Some(Normal("a"))
+q.to_str() = Some("a/b")
+q.as_os_str().len() = 3
+b.pop() = true
+"a"
+"a/n"
+b.set_extension("e") = true
+"a/n.e"
+"a/f.g"
+b.set_extension("") = true
+"a/f"
+--- "/a/b/" "/a/b/" /a/b/
+q.components().collect::<Vec<_>>() = [RootDir, Normal("a"), Normal("b")]
+q.components().rev().collect::<Vec<_>>() = [Normal("b"), Normal("a"), RootDir]
+q.iter().collect::<Vec<_>>() = ["/", "a", "b"]
+q.parent() = Some("/a")
+q.file_name() = Some("b")
+q.file_stem() = Some("b")
+q.extension() = None
+q.file_prefix() = Some("b")
+q.is_absolute() = true
+q.has_root() = true
+q.join("x") = "/a/b/x"
+q.join("/x") = "/x"
+q.join("") = "/a/b/"
+q.with_extension("rs") = "/a/b.rs"
+q.with_extension("") = "/a/b"
+q.with_file_name("zz") = "/a/zz"
+q.with_added_extension("bak") = "/a/b.bak"
+q.starts_with("a") = false
+q.starts_with("/") = true
+q.ends_with("b") = true
+q.ends_with("") = true
+q.strip_prefix("a") = Err(StripPrefixError(()))
+q.strip_prefix("/") = Ok("a/b")
+q.strip_prefix("") = Ok("/a/b")
+q.ancestors().collect::<Vec<_>>() = ["/a/b/", "/a", "/"]
+q.to_path_buf() = "/a/b/"
+q.components().as_path() = "/a/b"
+q==Path::new("a/b") = false
+q.cmp(Path::new("a/b")) = Less
+q.components().next() = Some(RootDir)
+q.to_str() = Some("/a/b/")
+q.as_os_str().len() = 5
+b.pop() = true
+"/a"
+"/a/n"
+b.set_extension("e") = true
+"/a/n.e"
+"/a/f.g"
+b.set_extension("") = true
+"/a/f"
+--- "a//b" "a//b" a//b
+q.components().collect::<Vec<_>>() = [Normal("a"), Normal("b")]
+q.components().rev().collect::<Vec<_>>() = [Normal("b"), Normal("a")]
+q.iter().collect::<Vec<_>>() = ["a", "b"]
+q.parent() = Some("a")
+q.file_name() = Some("b")
+q.file_stem() = Some("b")
+q.extension() = None
+q.file_prefix() = Some("b")
+q.is_absolute() = false
+q.has_root() = false
+q.join("x") = "a//b/x"
+q.join("/x") = "/x"
+q.join("") = "a//b/"
+q.with_extension("rs") = "a//b.rs"
+q.with_extension("") = "a//b"
+q.with_file_name("zz") = "a/zz"
+q.with_added_extension("bak") = "a//b.bak"
+q.starts_with("a") = true
+q.starts_with("/") = false
+q.ends_with("b") = true
+q.ends_with("") = true
+q.strip_prefix("a") = Ok("b")
+q.strip_prefix("/") = Err(StripPrefixError(()))
+q.strip_prefix("") = Ok("a//b")
+q.ancestors().collect::<Vec<_>>() = ["a//b", "a", ""]
+q.to_path_buf() = "a//b"
+q.components().as_path() = "a//b"
+q==Path::new("a/b") = true
+q.cmp(Path::new("a/b")) = Equal
+q.components().next() = Some(Normal("a"))
+q.to_str() = Some("a//b")
+q.as_os_str().len() = 4
+b.pop() = true
+"a"
+"a/n"
+b.set_extension("e") = true
+"a/n.e"
+"a/f.g"
+b.set_extension("") = true
+"a/f"
+--- "a/./b" "a/./b" a/./b
+q.components().collect::<Vec<_>>() = [Normal("a"), Normal("b")]
+q.components().rev().collect::<Vec<_>>() = [Normal("b"), Normal("a")]
+q.iter().collect::<Vec<_>>() = ["a", "b"]
+q.parent() = Some("a")
+q.file_name() = Some("b")
+q.file_stem() = Some("b")
+q.extension() = None
+q.file_prefix() = Some("b")
+q.is_absolute() = false
+q.has_root() = false
+q.join("x") = "a/./b/x"
+q.join("/x") = "/x"
+q.join("") = "a/./b/"
+q.with_extension("rs") = "a/./b.rs"
+q.with_extension("") = "a/./b"
+q.with_file_name("zz") = "a/zz"
+q.with_added_extension("bak") = "a/./b.bak"
+q.starts_with("a") = true
+q.starts_with("/") = false
+q.ends_with("b") = true
+q.ends_with("") = true
+q.strip_prefix("a") = Ok("b")
+q.strip_prefix("/") = Err(StripPrefixError(()))
+q.strip_prefix("") = Ok("a/./b")
+q.ancestors().collect::<Vec<_>>() = ["a/./b", "a", ""]
+q.to_path_buf() = "a/./b"
+q.components().as_path() = "a/./b"
+q==Path::new("a/b") = true
+q.cmp(Path::new("a/b")) = Equal
+q.components().next() = Some(Normal("a"))
+q.to_str() = Some("a/./b")
+q.as_os_str().len() = 5
+b.pop() = true
+"a"
+"a/n"
+b.set_extension("e") = true
+"a/n.e"
+"a/f.g"
+b.set_extension("") = true
+"a/f"
+--- "./a" "./a" ./a
+q.components().collect::<Vec<_>>() = [CurDir, Normal("a")]
+q.components().rev().collect::<Vec<_>>() = [Normal("a"), CurDir]
+q.iter().collect::<Vec<_>>() = [".", "a"]
+q.parent() = Some(".")
+q.file_name() = Some("a")
+q.file_stem() = Some("a")
+q.extension() = None
+q.file_prefix() = Some("a")
+q.is_absolute() = false
+q.has_root() = false
+q.join("x") = "./a/x"
+q.join("/x") = "/x"
+q.join("") = "./a/"
+q.with_extension("rs") = "./a.rs"
+q.with_extension("") = "./a"
+q.with_file_name("zz") = "./zz"
+q.with_added_extension("bak") = "./a.bak"
+q.starts_with("a") = false
+q.starts_with("/") = false
+q.ends_with("b") = false
+q.ends_with("") = true
+q.strip_prefix("a") = Err(StripPrefixError(()))
+q.strip_prefix("/") = Err(StripPrefixError(()))
+q.strip_prefix("") = Ok("./a")
+q.ancestors().collect::<Vec<_>>() = ["./a", ".", ""]
+q.to_path_buf() = "./a"
+q.components().as_path() = "./a"
+q==Path::new("a/b") = false
+q.cmp(Path::new("a/b")) = Less
+q.components().next() = Some(CurDir)
+q.to_str() = Some("./a")
+q.as_os_str().len() = 3
+b.pop() = true
+"."
+"./n"
+b.set_extension("e") = true
+"./n.e"
+"./f.g"
+b.set_extension("") = true
+"./f"
+--- "." "." .
+q.components().collect::<Vec<_>>() = [CurDir]
+q.components().rev().collect::<Vec<_>>() = [CurDir]
+q.iter().collect::<Vec<_>>() = ["."]
+q.parent() = Some("")
+q.file_name() = None
+q.file_stem() = None
+q.extension() = None
+q.file_prefix() = None
+q.is_absolute() = false
+q.has_root() = false
+q.join("x") = "./x"
+q.join("/x") = "/x"
+q.join("") = "./"
+q.with_extension("rs") = "."
+q.with_extension("") = "."
+q.with_file_name("zz") = "./zz"
+q.with_added_extension("bak") = "."
+q.starts_with("a") = false
+q.starts_with("/") = false
+q.ends_with("b") = false
+q.ends_with("") = true
+q.strip_prefix("a") = Err(StripPrefixError(()))
+q.strip_prefix("/") = Err(StripPrefixError(()))
+q.strip_prefix("") = Ok(".")
+q.ancestors().collect::<Vec<_>>() = [".", ""]
+q.to_path_buf() = "."
+q.components().as_path() = "."
+q==Path::new("a/b") = false
+q.cmp(Path::new("a/b")) = Less
+q.components().next() = Some(CurDir)
+q.to_str() = Some(".")
+q.as_os_str().len() = 1
+b.pop() = true
+""
+"n"
+b.set_extension("e") = true
+"n.e"
+"f.g"
+b.set_extension("") = true
+"f"
+--- ".." ".." ..
+q.components().collect::<Vec<_>>() = [ParentDir]
+q.components().rev().collect::<Vec<_>>() = [ParentDir]
+q.iter().collect::<Vec<_>>() = [".."]
+q.parent() = Some("")
+q.file_name() = None
+q.file_stem() = None
+q.extension() = None
+q.file_prefix() = None
+q.is_absolute() = false
+q.has_root() = false
+q.join("x") = "../x"
+q.join("/x") = "/x"
+q.join("") = "../"
+q.with_extension("rs") = ".."
+q.with_extension("") = ".."
+q.with_file_name("zz") = "../zz"
+q.with_added_extension("bak") = ".."
+q.starts_with("a") = false
+q.starts_with("/") = false
+q.ends_with("b") = false
+q.ends_with("") = true
+q.strip_prefix("a") = Err(StripPrefixError(()))
+q.strip_prefix("/") = Err(StripPrefixError(()))
+q.strip_prefix("") = Ok("..")
+q.ancestors().collect::<Vec<_>>() = ["..", ""]
+q.to_path_buf() = ".."
+q.components().as_path() = ".."
+q==Path::new("a/b") = false
+q.cmp(Path::new("a/b")) = Less
+q.components().next() = Some(ParentDir)
+q.to_str() = Some("..")
+q.as_os_str().len() = 2
+b.pop() = true
+""
+"n"
+b.set_extension("e") = true
+"n.e"
+"f.g"
+b.set_extension("") = true
+"f"
+--- "../a" "../a" ../a
+q.components().collect::<Vec<_>>() = [ParentDir, Normal("a")]
+q.components().rev().collect::<Vec<_>>() = [Normal("a"), ParentDir]
+q.iter().collect::<Vec<_>>() = ["..", "a"]
+q.parent() = Some("..")
+q.file_name() = Some("a")
+q.file_stem() = Some("a")
+q.extension() = None
+q.file_prefix() = Some("a")
+q.is_absolute() = false
+q.has_root() = false
+q.join("x") = "../a/x"
+q.join("/x") = "/x"
+q.join("") = "../a/"
+q.with_extension("rs") = "../a.rs"
+q.with_extension("") = "../a"
+q.with_file_name("zz") = "../zz"
+q.with_added_extension("bak") = "../a.bak"
+q.starts_with("a") = false
+q.starts_with("/") = false
+q.ends_with("b") = false
+q.ends_with("") = true
+q.strip_prefix("a") = Err(StripPrefixError(()))
+q.strip_prefix("/") = Err(StripPrefixError(()))
+q.strip_prefix("") = Ok("../a")
+q.ancestors().collect::<Vec<_>>() = ["../a", "..", ""]
+q.to_path_buf() = "../a"
+q.components().as_path() = "../a"
+q==Path::new("a/b") = false
+q.cmp(Path::new("a/b")) = Less
+q.components().next() = Some(ParentDir)
+q.to_str() = Some("../a")
+q.as_os_str().len() = 4
+b.pop() = true
+".."
+"../n"
+b.set_extension("e") = true
+"../n.e"
+"../f.g"
+b.set_extension("") = true
+"../f"
+--- "a/.." "a/.." a/..
+q.components().collect::<Vec<_>>() = [Normal("a"), ParentDir]
+q.components().rev().collect::<Vec<_>>() = [ParentDir, Normal("a")]
+q.iter().collect::<Vec<_>>() = ["a", ".."]
+q.parent() = Some("a")
+q.file_name() = None
+q.file_stem() = None
+q.extension() = None
+q.file_prefix() = None
+q.is_absolute() = false
+q.has_root() = false
+q.join("x") = "a/../x"
+q.join("/x") = "/x"
+q.join("") = "a/../"
+q.with_extension("rs") = "a/.."
+q.with_extension("") = "a/.."
+q.with_file_name("zz") = "a/../zz"
+q.with_added_extension("bak") = "a/.."
+q.starts_with("a") = true
+q.starts_with("/") = false
+q.ends_with("b") = false
+q.ends_with("") = true
+q.strip_prefix("a") = Ok("..")
+q.strip_prefix("/") = Err(StripPrefixError(()))
+q.strip_prefix("") = Ok("a/..")
+q.ancestors().collect::<Vec<_>>() = ["a/..", "a", ""]
+q.to_path_buf() = "a/.."
+q.components().as_path() = "a/.."
+q==Path::new("a/b") = false
+q.cmp(Path::new("a/b")) = Less
+q.components().next() = Some(Normal("a"))
+q.to_str() = Some("a/..")
+q.as_os_str().len() = 4
+b.pop() = true
+"a"
+"a/n"
+b.set_extension("e") = true
+"a/n.e"
+"a/f.g"
+b.set_extension("") = true
+"a/f"
+--- "/.." "/.." /..
+q.components().collect::<Vec<_>>() = [RootDir, ParentDir]
+q.components().rev().collect::<Vec<_>>() = [ParentDir, RootDir]
+q.iter().collect::<Vec<_>>() = ["/", ".."]
+q.parent() = Some("/")
+q.file_name() = None
+q.file_stem() = None
+q.extension() = None
+q.file_prefix() = None
+q.is_absolute() = true
+q.has_root() = true
+q.join("x") = "/../x"
+q.join("/x") = "/x"
+q.join("") = "/../"
+q.with_extension("rs") = "/.."
+q.with_extension("") = "/.."
+q.with_file_name("zz") = "/../zz"
+q.with_added_extension("bak") = "/.."
+q.starts_with("a") = false
+q.starts_with("/") = true
+q.ends_with("b") = false
+q.ends_with("") = true
+q.strip_prefix("a") = Err(StripPrefixError(()))
+q.strip_prefix("/") = Ok("..")
+q.strip_prefix("") = Ok("/..")
+q.ancestors().collect::<Vec<_>>() = ["/..", "/"]
+q.to_path_buf() = "/.."
+q.components().as_path() = "/.."
+q==Path::new("a/b") = false
+q.cmp(Path::new("a/b")) = Less
+q.components().next() = Some(RootDir)
+q.to_str() = Some("/..")
+q.as_os_str().len() = 3
+b.pop() = true
+"/"
+"/n"
+b.set_extension("e") = true
+"/n.e"
+"/f.g"
+b.set_extension("") = true
+"/f"
+--- "a.txt" "a.txt" a.txt
+q.components().collect::<Vec<_>>() = [Normal("a.txt")]
+q.components().rev().collect::<Vec<_>>() = [Normal("a.txt")]
+q.iter().collect::<Vec<_>>() = ["a.txt"]
+q.parent() = Some("")
+q.file_name() = Some("a.txt")
+q.file_stem() = Some("a")
+q.extension() = Some("txt")
+q.file_prefix() = Some("a")
+q.is_absolute() = false
+q.has_root() = false
+q.join("x") = "a.txt/x"
+q.join("/x") = "/x"
+q.join("") = "a.txt/"
+q.with_extension("rs") = "a.rs"
+q.with_extension("") = "a"
+q.with_file_name("zz") = "zz"
+q.with_added_extension("bak") = "a.txt.bak"
+q.starts_with("a") = false
+q.starts_with("/") = false
+q.ends_with("b") = false
+q.ends_with("") = true
+q.strip_prefix("a") = Err(StripPrefixError(()))
+q.strip_prefix("/") = Err(StripPrefixError(()))
+q.strip_prefix("") = Ok("a.txt")
+q.ancestors().collect::<Vec<_>>() = ["a.txt", ""]
+q.to_path_buf() = "a.txt"
+q.components().as_path() = "a.txt"
+q==Path::new("a/b") = false
+q.cmp(Path::new("a/b")) = Greater
+q.components().next() = Some(Normal("a.txt"))
+q.to_str() = Some("a.txt")
+q.as_os_str().len() = 5
+b.pop() = true
+""
+"n"
+b.set_extension("e") = true
+"n.e"
+"f.g"
+b.set_extension("") = true
+"f"
+--- ".hidden" ".hidden" .hidden
+q.components().collect::<Vec<_>>() = [Normal(".hidden")]
+q.components().rev().collect::<Vec<_>>() = [Normal(".hidden")]
+q.iter().collect::<Vec<_>>() = [".hidden"]
+q.parent() = Some("")
+q.file_name() = Some(".hidden")
+q.file_stem() = Some(".hidden")
+q.extension() = None
+q.file_prefix() = Some(".hidden")
+q.is_absolute() = false
+q.has_root() = false
+q.join("x") = ".hidden/x"
+q.join("/x") = "/x"
+q.join("") = ".hidden/"
+q.with_extension("rs") = ".hidden.rs"
+q.with_extension("") = ".hidden"
+q.with_file_name("zz") = "zz"
+q.with_added_extension("bak") = ".hidden.bak"
+q.starts_with("a") = false
+q.starts_with("/") = false
+q.ends_with("b") = false
+q.ends_with("") = true
+q.strip_prefix("a") = Err(StripPrefixError(()))
+q.strip_prefix("/") = Err(StripPrefixError(()))
+q.strip_prefix("") = Ok(".hidden")
+q.ancestors().collect::<Vec<_>>() = [".hidden", ""]
+q.to_path_buf() = ".hidden"
+q.components().as_path() = ".hidden"
+q==Path::new("a/b") = false
+q.cmp(Path::new("a/b")) = Less
+q.components().next() = Some(Normal(".hidden"))
+q.to_str() = Some(".hidden")
+q.as_os_str().len() = 7
+b.pop() = true
+""
+"n"
+b.set_extension("e") = true
+"n.e"
+"f.g"
+b.set_extension("") = true
+"f"
+--- "a.tar.gz" "a.tar.gz" a.tar.gz
+q.components().collect::<Vec<_>>() = [Normal("a.tar.gz")]
+q.components().rev().collect::<Vec<_>>() = [Normal("a.tar.gz")]
+q.iter().collect::<Vec<_>>() = ["a.tar.gz"]
+q.parent() = Some("")
+q.file_name() = Some("a.tar.gz")
+q.file_stem() = Some("a.tar")
+q.extension() = Some("gz")
+q.file_prefix() = Some("a")
+q.is_absolute() = false
+q.has_root() = false
+q.join("x") = "a.tar.gz/x"
+q.join("/x") = "/x"
+q.join("") = "a.tar.gz/"
+q.with_extension("rs") = "a.tar.rs"
+q.with_extension("") = "a.tar"
+q.with_file_name("zz") = "zz"
+q.with_added_extension("bak") = "a.tar.gz.bak"
+q.starts_with("a") = false
+q.starts_with("/") = false
+q.ends_with("b") = false
+q.ends_with("") = true
+q.strip_prefix("a") = Err(StripPrefixError(()))
+q.strip_prefix("/") = Err(StripPrefixError(()))
+q.strip_prefix("") = Ok("a.tar.gz")
+q.ancestors().collect::<Vec<_>>() = ["a.tar.gz", ""]
+q.to_path_buf() = "a.tar.gz"
+q.components().as_path() = "a.tar.gz"
+q==Path::new("a/b") = false
+q.cmp(Path::new("a/b")) = Greater
+q.components().next() = Some(Normal("a.tar.gz"))
+q.to_str() = Some("a.tar.gz")
+q.as_os_str().len() = 8
+b.pop() = true
+""
+"n"
+b.set_extension("e") = true
+"n.e"
+"f.g"
+b.set_extension("") = true
+"f"
+--- "a." "a." a.
+q.components().collect::<Vec<_>>() = [Normal("a.")]
+q.components().rev().collect::<Vec<_>>() = [Normal("a.")]
+q.iter().collect::<Vec<_>>() = ["a."]
+q.parent() = Some("")
+q.file_name() = Some("a.")
+q.file_stem() = Some("a")
+q.extension() = Some("")
+q.file_prefix() = Some("a")
+q.is_absolute() = false
+q.has_root() = false
+q.join("x") = "a./x"
+q.join("/x") = "/x"
+q.join("") = "a./"
+q.with_extension("rs") = "a.rs"
+q.with_extension("") = "a"
+q.with_file_name("zz") = "zz"
+q.with_added_extension("bak") = "a..bak"
+q.starts_with("a") = false
+q.starts_with("/") = false
+q.ends_with("b") = false
+q.ends_with("") = true
+q.strip_prefix("a") = Err(StripPrefixError(()))
+q.strip_prefix("/") = Err(StripPrefixError(()))
+q.strip_prefix("") = Ok("a.")
+q.ancestors().collect::<Vec<_>>() = ["a.", ""]
+q.to_path_buf() = "a."
+q.components().as_path() = "a."
+q==Path::new("a/b") = false
+q.cmp(Path::new("a/b")) = Greater
+q.components().next() = Some(Normal("a."))
+q.to_str() = Some("a.")
+q.as_os_str().len() = 2
+b.pop() = true
+""
+"n"
+b.set_extension("e") = true
+"n.e"
+"f.g"
+b.set_extension("") = true
+"f"
+--- ".a.b" ".a.b" .a.b
+q.components().collect::<Vec<_>>() = [Normal(".a.b")]
+q.components().rev().collect::<Vec<_>>() = [Normal(".a.b")]
+q.iter().collect::<Vec<_>>() = [".a.b"]
+q.parent() = Some("")
+q.file_name() = Some(".a.b")
+q.file_stem() = Some(".a")
+q.extension() = Some("b")
+q.file_prefix() = Some(".a")
+q.is_absolute() = false
+q.has_root() = false
+q.join("x") = ".a.b/x"
+q.join("/x") = "/x"
+q.join("") = ".a.b/"
+q.with_extension("rs") = ".a.rs"
+q.with_extension("") = ".a"
+q.with_file_name("zz") = "zz"
+q.with_added_extension("bak") = ".a.b.bak"
+q.starts_with("a") = false
+q.starts_with("/") = false
+q.ends_with("b") = false
+q.ends_with("") = true
+q.strip_prefix("a") = Err(StripPrefixError(()))
+q.strip_prefix("/") = Err(StripPrefixError(()))
+q.strip_prefix("") = Ok(".a.b")
+q.ancestors().collect::<Vec<_>>() = [".a.b", ""]
+q.to_path_buf() = ".a.b"
+q.components().as_path() = ".a.b"
+q==Path::new("a/b") = false
+q.cmp(Path::new("a/b")) = Less
+q.components().next() = Some(Normal(".a.b"))
+q.to_str() = Some(".a.b")
+q.as_os_str().len() = 4
+b.pop() = true
+""
+"n"
+b.set_extension("e") = true
+"n.e"
+"f.g"
+b.set_extension("") = true
+"f"
+--- ".." ".." ..
+q.components().collect::<Vec<_>>() = [ParentDir]
+q.components().rev().collect::<Vec<_>>() = [ParentDir]
+q.iter().collect::<Vec<_>>() = [".."]
+q.parent() = Some("")
+q.file_name() = None
+q.file_stem() = None
+q.extension() = None
+q.file_prefix() = None
+q.is_absolute() = false
+q.has_root() = false
+q.join("x") = "../x"
+q.join("/x") = "/x"
+q.join("") = "../"
+q.with_extension("rs") = ".."
+q.with_extension("") = ".."
+q.with_file_name("zz") = "../zz"
+q.with_added_extension("bak") = ".."
+q.starts_with("a") = false
+q.starts_with("/") = false
+q.ends_with("b") = false
+q.ends_with("") = true
+q.strip_prefix("a") = Err(StripPrefixError(()))
+q.strip_prefix("/") = Err(StripPrefixError(()))
+q.strip_prefix("") = Ok("..")
+q.ancestors().collect::<Vec<_>>() = ["..", ""]
+q.to_path_buf() = ".."
+q.components().as_path() = ".."
+q==Path::new("a/b") = false
+q.cmp(Path::new("a/b")) = Less
+q.components().next() = Some(ParentDir)
+q.to_str() = Some("..")
+q.as_os_str().len() = 2
+b.pop() = true
+""
+"n"
+b.set_extension("e") = true
+"n.e"
+"f.g"
+b.set_extension("") = true
+"f"
+--- "a/b.c/" "a/b.c/" a/b.c/
+q.components().collect::<Vec<_>>() = [Normal("a"), Normal("b.c")]
+q.components().rev().collect::<Vec<_>>() = [Normal("b.c"), Normal("a")]
+q.iter().collect::<Vec<_>>() = ["a", "b.c"]
+q.parent() = Some("a")
+q.file_name() = Some("b.c")
+q.file_stem() = Some("b")
+q.extension() = Some("c")
+q.file_prefix() = Some("b")
+q.is_absolute() = false
+q.has_root() = false
+q.join("x") = "a/b.c/x"
+q.join("/x") = "/x"
+q.join("") = "a/b.c/"
+q.with_extension("rs") = "a/b.rs"
+q.with_extension("") = "a/b"
+q.with_file_name("zz") = "a/zz"
+q.with_added_extension("bak") = "a/b.c.bak"
+q.starts_with("a") = true
+q.starts_with("/") = false
+q.ends_with("b") = false
+q.ends_with("") = true
+q.strip_prefix("a") = Ok("b.c")
+q.strip_prefix("/") = Err(StripPrefixError(()))
+q.strip_prefix("") = Ok("a/b.c")
+q.ancestors().collect::<Vec<_>>() = ["a/b.c/", "a", ""]
+q.to_path_buf() = "a/b.c/"
+q.components().as_path() = "a/b.c"
+q==Path::new("a/b") = false
+q.cmp(Path::new("a/b")) = Greater
+q.components().next() = Some(Normal("a"))
+q.to_str() = Some("a/b.c/")
+q.as_os_str().len() = 6
+b.pop() = true
+"a"
+"a/n"
+b.set_extension("e") = true
+"a/n.e"
+"a/f.g"
+b.set_extension("") = true
+"a/f"
+--- "///x" "///x" ///x
+q.components().collect::<Vec<_>>() = [RootDir, Normal("x")]
+q.components().rev().collect::<Vec<_>>() = [Normal("x"), RootDir]
+q.iter().collect::<Vec<_>>() = ["/", "x"]
+q.parent() = Some("/")
+q.file_name() = Some("x")
+q.file_stem() = Some("x")
+q.extension() = None
+q.file_prefix() = Some("x")
+q.is_absolute() = true
+q.has_root() = true
+q.join("x") = "///x/x"
+q.join("/x") = "/x"
+q.join("") = "///x/"
+q.with_extension("rs") = "///x.rs"
+q.with_extension("") = "///x"
+q.with_file_name("zz") = "/zz"
+q.with_added_extension("bak") = "///x.bak"
+q.starts_with("a") = false
+q.starts_with("/") = true
+q.ends_with("b") = false
+q.ends_with("") = true
+q.strip_prefix("a") = Err(StripPrefixError(()))
+q.strip_prefix("/") = Ok("x")
+q.strip_prefix("") = Ok("///x")
+q.ancestors().collect::<Vec<_>>() = ["///x", "/"]
+q.to_path_buf() = "///x"
+q.components().as_path() = "///x"
+q==Path::new("a/b") = false
+q.cmp(Path::new("a/b")) = Less
+q.components().next() = Some(RootDir)
+q.to_str() = Some("///x")
+q.as_os_str().len() = 4
+b.pop() = true
+"/"
+"/n"
+b.set_extension("e") = true
+"/n.e"
+"/f.g"
+b.set_extension("") = true
+"/f"
+--- "/./a" "/./a" /./a
+q.components().collect::<Vec<_>>() = [RootDir, Normal("a")]
+q.components().rev().collect::<Vec<_>>() = [Normal("a"), RootDir]
+q.iter().collect::<Vec<_>>() = ["/", "a"]
+q.parent() = Some("/")
+q.file_name() = Some("a")
+q.file_stem() = Some("a")
+q.extension() = None
+q.file_prefix() = Some("a")
+q.is_absolute() = true
+q.has_root() = true
+q.join("x") = "/./a/x"
+q.join("/x") = "/x"
+q.join("") = "/./a/"
+q.with_extension("rs") = "/./a.rs"
+q.with_extension("") = "/./a"
+q.with_file_name("zz") = "/zz"
+q.with_added_extension("bak") = "/./a.bak"
+q.starts_with("a") = false
+q.starts_with("/") = true
+q.ends_with("b") = false
+q.ends_with("") = true
+q.strip_prefix("a") = Err(StripPrefixError(()))
+q.strip_prefix("/") = Ok("a")
+q.strip_prefix("") = Ok("/./a")
+q.ancestors().collect::<Vec<_>>() = ["/./a", "/"]
+q.to_path_buf() = "/./a"
+q.components().as_path() = "/./a"
+q==Path::new("a/b") = false
+q.cmp(Path::new("a/b")) = Less
+q.components().next() = Some(RootDir)
+q.to_str() = Some("/./a")
+q.as_os_str().len() = 4
+b.pop() = true
+"/"
+"/n"
+b.set_extension("e") = true
+"/n.e"
+"/f.g"
+b.set_extension("") = true
+"/f"
+--- "a/." "a/." a/.
+q.components().collect::<Vec<_>>() = [Normal("a")]
+q.components().rev().collect::<Vec<_>>() = [Normal("a")]
+q.iter().collect::<Vec<_>>() = ["a"]
+q.parent() = Some("")
+q.file_name() = Some("a")
+q.file_stem() = Some("a")
+q.extension() = None
+q.file_prefix() = Some("a")
+q.is_absolute() = false
+q.has_root() = false
+q.join("x") = "a/./x"
+q.join("/x") = "/x"
+q.join("") = "a/./"
+q.with_extension("rs") = "a.rs"
+q.with_extension("") = "a"
+q.with_file_name("zz") = "zz"
+q.with_added_extension("bak") = "a.bak"
+q.starts_with("a") = true
+q.starts_with("/") = false
+q.ends_with("b") = false
+q.ends_with("") = true
+q.strip_prefix("a") = Ok("")
+q.strip_prefix("/") = Err(StripPrefixError(()))
+q.strip_prefix("") = Ok("a")
+q.ancestors().collect::<Vec<_>>() = ["a/.", ""]
+q.to_path_buf() = "a/."
+q.components().as_path() = "a"
+q==Path::new("a/b") = false
+q.cmp(Path::new("a/b")) = Less
+q.components().next() = Some(Normal("a"))
+q.to_str() = Some("a/.")
+q.as_os_str().len() = 3
+b.pop() = true
+""
+"n"
+b.set_extension("e") = true
+"n.e"
+"f.g"
+b.set_extension("") = true
+"f"
+--- "é.ü" "é.ü" é.ü
+q.components().collect::<Vec<_>>() = [Normal("é.ü")]
+q.components().rev().collect::<Vec<_>>() = [Normal("é.ü")]
+q.iter().collect::<Vec<_>>() = ["é.ü"]
+q.parent() = Some("")
+q.file_name() = Some("é.ü")
+q.file_stem() = Some("é")
+q.extension() = Some("ü")
+q.file_prefix() = Some("é")
+q.is_absolute() = false
+q.has_root() = false
+q.join("x") = "é.ü/x"
+q.join("/x") = "/x"
+q.join("") = "é.ü/"
+q.with_extension("rs") = "é.rs"
+q.with_extension("") = "é"
+q.with_file_name("zz") = "zz"
+q.with_added_extension("bak") = "é.ü.bak"
+q.starts_with("a") = false
+q.starts_with("/") = false
+q.ends_with("b") = false
+q.ends_with("") = true
+q.strip_prefix("a") = Err(StripPrefixError(()))
+q.strip_prefix("/") = Err(StripPrefixError(()))
+q.strip_prefix("") = Ok("é.ü")
+q.ancestors().collect::<Vec<_>>() = ["é.ü", ""]
+q.to_path_buf() = "é.ü"
+q.components().as_path() = "é.ü"
+q==Path::new("a/b") = false
+q.cmp(Path::new("a/b")) = Greater
+q.components().next() = Some(Normal("é.ü"))
+q.to_str() = Some("é.ü")
+q.as_os_str().len() = 5
+b.pop() = true
+""
+"n"
+b.set_extension("e") = true
+"n.e"
+"f.g"
+b.set_extension("") = true
+"f"
+--- "a b" "a b" a b
+q.components().collect::<Vec<_>>() = [Normal("a b")]
+q.components().rev().collect::<Vec<_>>() = [Normal("a b")]
+q.iter().collect::<Vec<_>>() = ["a b"]
+q.parent() = Some("")
+q.file_name() = Some("a b")
+q.file_stem() = Some("a b")
+q.extension() = None
+q.file_prefix() = Some("a b")
+q.is_absolute() = false
+q.has_root() = false
+q.join("x") = "a b/x"
+q.join("/x") = "/x"
+q.join("") = "a b/"
+q.with_extension("rs") = "a b.rs"
+q.with_extension("") = "a b"
+q.with_file_name("zz") = "zz"
+q.with_added_extension("bak") = "a b.bak"
+q.starts_with("a") = false
+q.starts_with("/") = false
+q.ends_with("b") = false
+q.ends_with("") = true
+q.strip_prefix("a") = Err(StripPrefixError(()))
+q.strip_prefix("/") = Err(StripPrefixError(()))
+q.strip_prefix("") = Ok("a b")
+q.ancestors().collect::<Vec<_>>() = ["a b", ""]
+q.to_path_buf() = "a b"
+q.components().as_path() = "a b"
+q==Path::new("a/b") = false
+q.cmp(Path::new("a/b")) = Greater
+q.components().next() = Some(Normal("a b"))
+q.to_str() = Some("a b")
+q.as_os_str().len() = 3
+b.pop() = true
+""
+"n"
+b.set_extension("e") = true
+"n.e"
+"f.g"
+b.set_extension("") = true
+"f"
+--- "..." "..." ...
+q.components().collect::<Vec<_>>() = [Normal("...")]
+q.components().rev().collect::<Vec<_>>() = [Normal("...")]
+q.iter().collect::<Vec<_>>() = ["..."]
+q.parent() = Some("")
+q.file_name() = Some("...")
+q.file_stem() = Some("..")
+q.extension() = Some("")
+q.file_prefix() = Some(".")
+q.is_absolute() = false
+q.has_root() = false
+q.join("x") = ".../x"
+q.join("/x") = "/x"
+q.join("") = ".../"
+q.with_extension("rs") = "...rs"
+q.with_extension("") = ".."
+q.with_file_name("zz") = "zz"
+q.with_added_extension("bak") = "....bak"
+q.starts_with("a") = false
+q.starts_with("/") = false
+q.ends_with("b") = false
+q.ends_with("") = true
+q.strip_prefix("a") = Err(StripPrefixError(()))
+q.strip_prefix("/") = Err(StripPrefixError(()))
+q.strip_prefix("") = Ok("...")
+q.ancestors().collect::<Vec<_>>() = ["...", ""]
+q.to_path_buf() = "..."
+q.components().as_path() = "..."
+q==Path::new("a/b") = false
+q.cmp(Path::new("a/b")) = Less
+q.components().next() = Some(Normal("..."))
+q.to_str() = Some("...")
+q.as_os_str().len() = 3
+b.pop() = true
+""
+"n"
+b.set_extension("e") = true
+"n.e"
+"f.g"
+b.set_extension("") = true
+"f"
+--- "..a" "..a" ..a
+q.components().collect::<Vec<_>>() = [Normal("..a")]
+q.components().rev().collect::<Vec<_>>() = [Normal("..a")]
+q.iter().collect::<Vec<_>>() = ["..a"]
+q.parent() = Some("")
+q.file_name() = Some("..a")
+q.file_stem() = Some(".")
+q.extension() = Some("a")
+q.file_prefix() = Some(".")
+q.is_absolute() = false
+q.has_root() = false
+q.join("x") = "..a/x"
+q.join("/x") = "/x"
+q.join("") = "..a/"
+q.with_extension("rs") = ".."
+q.with_extension("") = ".."
+q.with_file_name("zz") = "zz"
+q.with_added_extension("bak") = "..a.bak"
+q.starts_with("a") = false
+q.starts_with("/") = false
+q.ends_with("b") = false
+q.ends_with("") = true
+q.strip_prefix("a") = Err(StripPrefixError(()))
+q.strip_prefix("/") = Err(StripPrefixError(()))
+q.strip_prefix("") = Ok("..a")
+q.ancestors().collect::<Vec<_>>() = ["..a", ""]
+q.to_path_buf() = "..a"
+q.components().as_path() = "..a"
+q==Path::new("a/b") = false
+q.cmp(Path::new("a/b")) = Less
+q.components().next() = Some(Normal("..a"))
+q.to_str() = Some("..a")
+q.as_os_str().len() = 3
+b.pop() = true
+""
+"n"
+b.set_extension("e") = true
+"n.e"
+"f.g"
+b.set_extension("") = true
+"f"
+--- "/a/../b" "/a/../b" /a/../b
+q.components().collect::<Vec<_>>() = [RootDir, Normal("a"), ParentDir, Normal("b")]
+q.components().rev().collect::<Vec<_>>() = [Normal("b"), ParentDir, Normal("a"), RootDir]
+q.iter().collect::<Vec<_>>() = ["/", "a", "..", "b"]
+q.parent() = Some("/a/..")
+q.file_name() = Some("b")
+q.file_stem() = Some("b")
+q.extension() = None
+q.file_prefix() = Some("b")
+q.is_absolute() = true
+q.has_root() = true
+q.join("x") = "/a/../b/x"
+q.join("/x") = "/x"
+q.join("") = "/a/../b/"
+q.with_extension("rs") = "/a/../b.rs"
+q.with_extension("") = "/a/../b"
+q.with_file_name("zz") = "/a/../zz"
+q.with_added_extension("bak") = "/a/../b.bak"
+q.starts_with("a") = false
+q.starts_with("/") = true
+q.ends_with("b") = true
+q.ends_with("") = true
+q.strip_prefix("a") = Err(StripPrefixError(()))
+q.strip_prefix("/") = Ok("a/../b")
+q.strip_prefix("") = Ok("/a/../b")
+q.ancestors().collect::<Vec<_>>() = ["/a/../b", "/a/..", "/a", "/"]
+q.to_path_buf() = "/a/../b"
+q.components().as_path() = "/a/../b"
+q==Path::new("a/b") = false
+q.cmp(Path::new("a/b")) = Less
+q.components().next() = Some(RootDir)
+q.to_str() = Some("/a/../b")
+q.as_os_str().len() = 7
+b.pop() = true
+"/a/.."
+"/a/../n"
+b.set_extension("e") = true
+"/a/../n.e"
+"/a/../f.g"
+b.set_extension("") = true
+"/a/../f"
+Path::new("a/b/").strip_prefix("c").unwrap_err() = StripPrefixError(())
+Path::new("a").with_extension("b/c") panicked
+HashSet::from([PathBuf::from("a/b"),PathBuf::from("a//b"),PathBuf::from("a/b/")]).len() = 1
+["a","b","c"].iter().collect::<PathBuf>() = "a/b/c"
+PathBuf::from("a")<PathBuf::from("a/b") = true
+Path::new("a-b")<Path::new("a/b") = false
+OsStr::new("x").to_ascii_uppercase() = "X"
+OsStr::new("a\n\"é") = "a\n\"é"
+Path::new("a\n'\"é") = "a\n'\"é"
+Component::RootDir.as_os_str() = "/"
+Path::new("/a").components().next().unwrap() = RootDir
+Path::new("a").canonicalize().is_err() = true
+Path::new("/tmp/../tmp").exists() = true
+Path::new("").exists() = false
+std::path::absolute("/a/./b//c/../d").unwrap() = "/a/b/c/../d"
+MAIN_SEPARATOR = '/'
+is_separator('/') = true
+Path::new("C:\\a").components().count() = 1
+prefix not found
+      ab|ab    |"a\"b"

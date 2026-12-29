@@ -1,0 +1,195 @@
+(&b"abc"[..]).read_exact(&mutb) = Err(Error { kind: UnexpectedEof, message: "failed to fill whole buffer" })
+b = [0, 0, 0, 0, 0]
+Slow(b"helloworld",0).read_exact(&mutb) = Ok(())
+b = [104, 101, 108, 108, 111]
+Slow(b"helloworld",0).read_to_string(&muts) = Ok(11)
+Slow(b"h\xff",0).read_to_string(&muts) = Err(Error { kind: InvalidData, message: "stream did not contain valid UTF-8" })
+s = "hello world"
+{letmutv=vec![1];(Slow(b"helloworld",0).read_to_end(&mutv),v)} = (Ok(11), [1, 104, 101, 108, 108, 111, 32, 119, 111, 114, 108, 100])
+{letmutl=String::new();(c.read_line(&mutl),l)} = (Ok(6), "line1\n")
+c.position() = 6
+c.seek(SeekFrom::Current(-3)) = Ok(3)
+c.seek(SeekFrom::Current(-30)) = Err(Error { kind: InvalidInput, message: "invalid seek to a negative or overflowing position" })
+c.seek(SeekFrom::End(-4)) = Ok(14)
+c.seek(SeekFrom::End(10)) = Ok(28)
+{letmutl=String::new();(c.read_line(&mutl),l)} = (Ok(0), "")
+c.rewind() = Ok(())
+c.stream_position() = Ok(0)
+Read::by_ref(&mutc).lines().map(|l|l.unwrap()).collect::<Vec<_>>() = ["line1", "line2", "", "last"]
+c.position() = 18
+{c.set_position(0);Read::by_ref(&mutc).split(b'n').map(|l|l.unwrap()).collect::<Vec<_>>()} = [[108, 105], [101, 49, 10, 108, 105], [101, 50, 13, 10, 10, 108, 97, 115, 116]]
+{c.set_position(2);letmutv=vec![];(c.read_until(b'1',&mutv),v)} = (Ok(3), [110, 101, 49])
+c.fill_buf().map(|b|b.len()) = Ok(13)
+{c.consume(3);c.position()} = 8
+c.skip_until(b'\n') = Ok(5)
+c.position() = 13
+{letmutl=String::from("x");(Cursor::new(b"ab\xff\n").read_line(&mutl),l)} = (Err(Error { kind: InvalidData, message: "stream did not contain valid UTF-8" }), "x")
+Cursor::new(b"ab\xff\ncd").lines().collect::<Vec<_>>().len() = 2
+w.write(b"ab") = Ok(2)
+w.set_position(5) = ()
+w.write_all(b"z") = Ok(())
+Cursor { inner: [97, 98, 3, 0, 0, 122], pos: 6 }
+w.write(b"abcdef") = Ok(4)
+w.write(b"x") = Ok(0)
+w.write_all(b"x") = Err(Error { kind: WriteZero, message: "failed to write whole buffer" })
+sl.write(b"zz") = Ok(2)
+sl.len() = 2
+sl.write_all(b"abc") = Err(Error { kind: WriteZero, message: "failed to write whole buffer" })
+[122, 122, 97, 98]
+Few(vec![],100).write_all(b"helloworld") = Ok(())
+Few(vec![],4).write_all(b"helloworld") = Err(Error { kind: WriteZero, message: "failed to write whole buffer" })
+write!(Few(vec![],4),"{}","hello") = Err(Error { kind: WriteZero, message: "failed to write whole buffer" })
+write!(Few(vec![],40),"{}","hello") = Ok(())
+bw.write(b"ab") = Ok(2)
+bw.buffer().to_vec() = [97, 98]
+bw.write(b"cde") = Ok(3)
+bw.buffer().to_vec() = [99, 100, 101]
+bw.get_ref().0.clone() = [97, 98]
+bw.write(b"longer") = Ok(3)
+bw.get_ref().0.clone() = [97, 98, 99, 100, 101, 108, 111, 110]
+flush
+bw.flush() = Ok(())
+bw.capacity() = 4
+bw.into_inner().map(|f|f.0).map_err(|e|e.to_string()) = Ok([97, 98, 99, 100, 101, 108, 111, 110])
+lw.write(b"ab\ncd") = Ok(5)
+lw.get_ref().0.clone() = [97, 98, 10]
+lw.write_all(b"e\n") = Ok(())
+lw.get_ref().0.clone() = [97, 98, 10, 99, 100, 101, 10]
+br.read(&muttwo) = Ok(2)
+br.buffer().to_vec() = [99, 100]
+br.fill_buf().map(|b|b.to_vec()) = Ok([99, 100])
+br.read(&mutb) = Ok(2)
+br.read(&mutb) = Ok(5)
+br.buffer().len() = 0
+br.capacity() = 4
+br.read(&mutb) = Ok(1)
+br.read(&mutb) = Ok(0)
+br.read(&mutb) = Ok(0)
+b"abc".chain(&b"def"[..]).bytes().map(|b|b.unwrap()).collect::<Vec<_>>() = [97, 98, 99, 100, 101, 102]
+{letmutt=b"abcdef".take(4);letmuts=String::new();(t.read_to_string(&muts),s,t.limit())} = (Ok(4), "abcd", 0)
+io::copy(&mutSlow(b"0123456789",0),&mutFew(vec![],6)) = Err(Error { kind: WriteZero, message: "failed to write whole buffer" })
+io::copy(&mut&b"0123"[..],&mutio::sink()) = Ok(4)
+io::repeat(7).take(3).bytes().count() = 3
+io::empty().read(&mutb) = Ok(0)
+io::read_to_string(&b"xyz"[..]) = Ok("xyz")
+io::read_to_string(&b"x\xff"[..]) = Err(Error { kind: InvalidData, message: "stream did not contain valid UTF-8" })
+boom | Custom { kind: Other, error: "boom" } | Other other error None Some("boom") Custom {
+    kind: Other,
+    error: "boom",
+} false
+entity not found | Kind(NotFound) | NotFound entity not found None None Kind(
+    NotFound,
+) false
+No such file or directory (os error 2) | Os { code: 2, kind: NotFound, message: "No such file or directory" } | NotFound entity not found Some(2) None Os {
+    code: 2,
+    kind: NotFound,
+    message: "No such file or directory",
+} false
+Permission denied (os error 13) | Os { code: 13, kind: PermissionDenied, message: "Permission denied" } | PermissionDenied permission denied Some(13) None Os {
+    code: 13,
+    kind: PermissionDenied,
+    message: "Permission denied",
+} false
+x | Custom { kind: Other, error: "x" } | Other other error None Some("x") Custom {
+    kind: Other,
+    error: "x",
+} false
+unexpected end of file | Kind(UnexpectedEof) | UnexpectedEof unexpected end of file None None Kind(
+    UnexpectedEof,
+) false
+Unknown error: 99999 (os error 99999) | Os { code: 99999, kind: Uncategorized, message: "Unknown error: 99999" } | Uncategorized uncategorized error Some(99999) None Os {
+    code: 99999,
+    kind: Uncategorized,
+    message: "Unknown error: 99999",
+} false
+invalid digit found in string | Custom { kind: InvalidData, error: ParseIntError { kind: InvalidDigit } } | InvalidData invalid data None Some("invalid digit found in string") Custom {
+    kind: InvalidData,
+    error: ParseIntError {
+        kind: InvalidDigit,
+    },
+} false
+failed to fill whole buffer | Error { kind: UnexpectedEof, message: "failed to fill whole buffer" } | UnexpectedEof unexpected end of file None None Error {
+    kind: UnexpectedEof,
+    message: "failed to fill whole buffer",
+} false
+entity not found=NotFound;permission denied=PermissionDenied;connection refused=ConnectionRefused;connection reset=ConnectionReset;host unreachable=HostUnreachable;network unreachable=NetworkUnreachable;connection aborted=ConnectionAborted;not connected=NotConnected;address in use=AddrInUse;address not available=AddrNotAvailable;network down=NetworkDown;broken pipe=BrokenPipe;entity already exists=AlreadyExists;operation would block=WouldBlock;not a directory=NotADirectory;is a directory=IsADirectory;directory not empty=DirectoryNotEmpty;read-only filesystem or storage medium=ReadOnlyFilesystem;stale network file handle=StaleNetworkFileHandle;invalid input parameter=InvalidInput;invalid data=InvalidData;timed out=TimedOut;write zero=WriteZero;no storage space=StorageFull;seek on unseekable file=NotSeekable;quota exceeded=QuotaExceeded;file too large=FileTooLarge;resource busy=ResourceBusy;executable file busy=ExecutableFileBusy;deadlock=Deadlock;too many links=TooManyLinks;argument list too long=ArgumentListTooLong;operation interrupted=Interrupted;unsupported=Unsupported;unexpected end of file=UnexpectedEof;out of memory=OutOfMemory;other error=Other;
+Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" }
+Os { code: 2, kind: NotFound, message: "No such file or directory" }
+Os { code: 3, kind: Uncategorized, message: "No such process" }
+Os { code: 4, kind: Interrupted, message: "Interrupted system call" }
+Os { code: 5, kind: InputOutputError, message: "Input/output error" }
+Os { code: 6, kind: Uncategorized, message: "Device not configured" }
+Os { code: 7, kind: ArgumentListTooLong, message: "Argument list too long" }
+Os { code: 8, kind: Uncategorized, message: "Exec format error" }
+Os { code: 9, kind: Uncategorized, message: "Bad file descriptor" }
+Os { code: 10, kind: Uncategorized, message: "No child processes" }
+Os { code: 11, kind: Deadlock, message: "Resource deadlock avoided" }
+Os { code: 12, kind: OutOfMemory, message: "Cannot allocate memory" }
+Os { code: 13, kind: PermissionDenied, message: "Permission denied" }
+Os { code: 14, kind: Uncategorized, message: "Bad address" }
+Os { code: 15, kind: Uncategorized, message: "Block device required" }
+Os { code: 16, kind: ResourceBusy, message: "Resource busy" }
+Os { code: 17, kind: AlreadyExists, message: "File exists" }
+Os { code: 18, kind: CrossesDevices, message: "Cross-device link" }
+Os { code: 19, kind: Uncategorized, message: "Operation not supported by device" }
+Os { code: 20, kind: NotADirectory, message: "Not a directory" }
+Os { code: 21, kind: IsADirectory, message: "Is a directory" }
+Os { code: 22, kind: InvalidInput, message: "Invalid argument" }
+Os { code: 23, kind: TooManyOpenFiles, message: "Too many open files in system" }
+Os { code: 24, kind: TooManyOpenFiles, message: "Too many open files" }
+Os { code: 25, kind: Uncategorized, message: "Inappropriate ioctl for device" }
+Os { code: 26, kind: ExecutableFileBusy, message: "Text file busy" }
+Os { code: 27, kind: FileTooLarge, message: "File too large" }
+Os { code: 28, kind: StorageFull, message: "No space left on device" }
+Os { code: 29, kind: NotSeekable, message: "Illegal seek" }
+Os { code: 30, kind: ReadOnlyFilesystem, message: "Read-only file system" }
+Os { code: 31, kind: TooManyLinks, message: "Too many links" }
+Os { code: 32, kind: BrokenPipe, message: "Broken pipe" }
+Os { code: 33, kind: Uncategorized, message: "Numerical argument out of domain" }
+Os { code: 34, kind: Uncategorized, message: "Result too large" }
+Os { code: 35, kind: WouldBlock, message: "Resource temporarily unavailable" }
+fs::create_dir(&d) = Ok(())
+fs::create_dir(&d) = Err(Os { code: 17, kind: AlreadyExists, message: "File exists" })
+fs::read(&f) = Err(Os { code: 2, kind: NotFound, message: "No such file or directory" })
+fs::write(&f,"hello") = Ok(())
+fs::read_to_string(&f) = Ok("hello")
+fs::read_to_string(&d) = Err(Os { code: 21, kind: IsADirectory, message: "Is a directory" })
+fs::File::create_new(&f).map(|_|()) = Err(Os { code: 17, kind: AlreadyExists, message: "File exists" })
+fs::read_dir(&f).map(|_|()) = Err(Os { code: 20, kind: NotADirectory, message: "Not a directory" })
+fs::remove_dir(&d) = Err(Os { code: 66, kind: DirectoryNotEmpty, message: "Directory not empty" })
+fs::remove_file(&d) = Err(Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" })
+fs::remove_dir(&f) = Err(Os { code: 20, kind: NotADirectory, message: "Not a directory" })
+fs::copy(&f,d.join("g")) = Ok(5)
+fs::rename(d.join("no"),&f) = Err(Os { code: 2, kind: NotFound, message: "No such file or directory" })
+fs::metadata(&f).map(|m|(m.len(),m.is_file(),m.is_dir(),m.permissions().readonly())) = Ok((5, true, false, false))
+fs::create_dir(d.join("a/b")) = Err(Os { code: 2, kind: NotFound, message: "No such file or directory" })
+fs::create_dir_all(d.join("a/b")) = Ok(())
+fs::create_dir_all(d.join("a/b")) = Ok(())
+fs::create_dir_all(f.join("b")) = Err(Os { code: 20, kind: NotADirectory, message: "Not a directory" })
+fs::File::open(&f).unwrap().write(b"x") = Err(Os { code: 9, kind: Uncategorized, message: "Bad file descriptor" })
+fs::OpenOptions::new().open(&f).map(|_|()) = Err(Custom { kind: InvalidInput, error: "must specify at least one of read, write, or append access" })
+fs::OpenOptions::new().append(true).truncate(true).open(&f).map(|_|()) = Err(Custom { kind: InvalidInput, error: "append and truncate cannot both be enabled" })
+fs::OpenOptions::new().read(true).create(true).open(&f).map(|_|()) = Err(Custom { kind: InvalidInput, error: "creating or truncating a file requires write or append access" })
+fs::exists(&f) = Ok(true)
+fs::exists(d.join("q")) = Ok(false)
+f.is_file() = true
+fs::read_link(&f) = Err(Os { code: 22, kind: InvalidInput, message: "Invalid argument" })
+fs::hard_link(&f,d.join("g")) = Err(Os { code: 17, kind: AlreadyExists, message: "File exists" })
+fs::canonicalize(d.join("q")) = Err(Os { code: 2, kind: NotFound, message: "No such file or directory" })
+h.write(b"w") = Ok(2)
+h.seek(SeekFrom::Start(1)) = Ok(1)
+h.read_to_string(&muts) = Ok(6)
+h.write(b"!") = Ok(1)
+h.stream_position() = Ok(8)
+h.set_len(3) = Ok(())
+h.metadata().unwrap().len() = 3
+h.seek(SeekFrom::Start(0)) = Ok(0)
+h.read_to_string(&muts) = Ok(3)
+h.seek(SeekFrom::Current(-9)) = Err(Os { code: 22, kind: InvalidInput, message: "Invalid argument" })
+h.set_len(5) = Ok(())
+"ello whel" Ok([104, 101, 108, 0, 0])
+[("a", true, true), ("f", false, true), ("g", false, true)]
+fs::remove_dir_all(&f) = Err(Os { code: 20, kind: NotADirectory, message: "Not a directory" })
+fs::remove_dir_all(&d) = Ok(())
+fs::remove_dir_all(&d) = Err(Os { code: 2, kind: NotFound, message: "No such file or directory" })
+fs::remove_file(&f) = Err(Os { code: 2, kind: NotFound, message: "No such file or directory" })

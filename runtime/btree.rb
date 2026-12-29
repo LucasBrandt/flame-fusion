@@ -254,8 +254,8 @@ module Rust
       lo, hi = range.is_a?(Tuple) ? range : [range.start_bound, range.end_bound]
       return [0, 0] if empty?
       if !lo.equal?(Bound::Unbounded) && !hi.equal?(Bound::Unbounded)
-        raise Panic, "range start and end are equal and excluded in BTree#{what}" if lo.is_a?(Bound::Excluded) && hi.is_a?(Bound::Excluded) && Rust.eq(lo.v, hi.v)
-        raise Panic, "range start is greater than range end in BTree#{what}" if Rust.gt?(lo.v, hi.v)
+        BTreeMap.refuse_span(1, what) if lo.is_a?(Bound::Excluded) && hi.is_a?(Bound::Excluded) && Rust.eq(lo.v, hi.v)
+        BTreeMap.refuse_span(0, what) if Rust.gt?(lo.v, hi.v)
       end
       a, b = [lo, hi].map { |x| x.equal?(Bound::Unbounded) ? nil : x.v }
       shape.span(a.nil? ? :first : a, lo.is_a?(Bound::Excluded), b.nil? ? :last : b, hi.is_a?(Bound::Included)) { |k, i| k <=> @ks[i] }

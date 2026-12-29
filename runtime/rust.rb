@@ -2874,13 +2874,19 @@ module Rust
       nil
     end
 
+    def self.refuse_span(k, what)
+      line = [119, 110][k] + (what == "Map" ? 2 : 0)
+      said = ["range start is greater than range end", "range start and end are equal and excluded"][k]
+      Rust.panic_in("alloc/src/collections/btree/search.rs:#{line}:21", "#{said} in BTree#{what}")
+    end
+
     def span(range, what = "Map")
       return [0, 0] if empty?
       lo, hi = range.is_a?(Tuple) ? range : [range.start_bound, range.end_bound]
       if !lo.equal?(Bound::Unbounded) && !hi.equal?(Bound::Unbounded)
         c = lo.v <=> hi.v
-        raise Panic, "range start is greater than range end in BTree#{what}" if c > 0
-        raise Panic, "range start and end are equal and excluded in BTree#{what}" if c == 0 && lo.is_a?(Bound::Excluded) && hi.is_a?(Bound::Excluded)
+        BTreeMap.refuse_span(0, what) if c > 0
+        BTreeMap.refuse_span(1, what) if c == 0 && lo.is_a?(Bound::Excluded) && hi.is_a?(Bound::Excluded)
       end
       from = lo.equal?(Bound::Unbounded) ? 0 : spot(lo.v)
       from += 1 if lo.is_a?(Bound::Excluded) && from < size && (@ks[from] <=> lo.v) == 0
@@ -3414,16 +3420,13 @@ module Rust
   end
 
   class Entry
+    def fmt_debug(f) = @bare ? fmt_inside(f) : f.debug_tuple("Entry").field_with { |g| fmt_inside(g) }.finish
+
     # BTreeMap's shows all it has, HashMap's says there is more.
-    def fmt_debug(f)
-      f.write_str("Entry(") unless @bare
-      if occupied?
-        s = f.debug_struct("OccupiedEntry").field("key", key).field("value", fetch)
-        @map.is_a?(BTreeMap) ? s.finish : s.finish_non_exhaustive
-      else
-        f.debug_tuple("VacantEntry").field(@key).finish
-      end
-      @bare ? FINE : f.write_str(")")
+    def fmt_inside(f)
+      return f.debug_tuple("VacantEntry").field(@key).finish unless occupied?
+      shown = f.debug_struct("OccupiedEntry").field("key", key).field("value", fetch)
+      @map.is_a?(BTreeMap) ? shown.finish : shown.finish_non_exhaustive
     end
 
     # An OccupiedEntry or a VacantEntry, no longer an Entry.

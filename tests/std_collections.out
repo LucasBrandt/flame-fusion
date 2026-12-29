@@ -1,0 +1,156 @@
+ks.iter().max() = Some(K(2, 'd'))
+ks.iter().min() = Some(K(0, 'e'))
+ks[..4].iter().min() = Some(K(1, 'a'))
+ks.iter().max_by_key(|k|k.0) = Some(K(2, 'd'))
+ks[..4].iter().min_by_key(|k|k.0) = Some(K(1, 'a'))
+ks.iter().max_by(|a,b|a.cmp(b)) = Some(K(2, 'd'))
+ks[..4].iter().min_by(|a,b|a.cmp(b)) = Some(K(1, 'a'))
+K(1,'a').max(K(1,'b')) = K(1, 'b')
+K(1,'a').min(K(1,'b')) = K(1, 'a')
+std::cmp::max(K(1,'a'),K(1,'b')) = K(1, 'b')
+std::cmp::min(K(1,'a'),K(1,'b')) = K(1, 'a')
+K(1,'x').clamp(K(1,'y'),K(1,'z')) = K(1, 'x')
+BTreeSet::from(ks) = {K(0, 'e'), K(1, 'b'), K(2, 'd')}
+ks.iter().copied().collect::<BTreeSet<_>>() = {K(0, 'e'), K(1, 'b'), K(2, 'd')}
+BTreeMap::from([(ks[0],1),(ks[1],2)]) = {K(1, 'b'): 2}
+[(ks[0],1),(ks[1],2)].into_iter().collect::<BTreeMap<_,_>>() = {K(1, 'b'): 2}
+HashMap::from([(ks[0],1),(ks[1],2)]) = {K(1, 'a'): 2}
+[(ks[0],1),(ks[1],2)].into_iter().collect::<HashMap<_,_>>() = {K(1, 'a'): 2}
+HashSet::from([ks[0],ks[1]]) = {K(1, 'a')}
+[ks[0],ks[1]].into_iter().collect::<HashSet<_>>() = {K(1, 'a')}
+s.insert(ks[1]) = false
+{K(1, 'a')}
+{K(1, 'a'), K(2, 'c')}
+Some(K(1, 'a')) {K(1, 'b'), K(2, 'c')}
+{K(1, 'a'): 5}
+{K(1, 'a'): 7}
+{K(1, 'a'): 8}
+{K(1, 'a'): 2, K(2, 'c'): 3} {}
+[K(1, 'a'), K(2, 'c')] [K(1, 'a')] [K(1, 'b')] [K(1, 'b'), K(2, 'c')]
+{K(1, 'a'), K(2, 'c')} {}
+{K(1, 'a'): 5}
+{K(1, 'a'): 7}
+{K(1, 'a')}
+{K(1, 'b')} Some(K(1, 'a'))
+{K(1, 'b')}
+Some(K(1, 'b'))
+{K(1, 'a')} {K(1, 'a')} [K(1, 'a')] [K(1, 'a')] [K(1, 'b')]
+[K(1, 'a'), K(2, 'c'), K(0, 'e')]
+[K(0, 'e'), K(1, 'a'), K(1, 'b'), K(2, 'c'), K(2, 'd')]
+[K(2, 'c'), K(2, 'd'), K(1, 'a'), K(1, 'b'), K(0, 'e')]
+[K(2, 'c'), K(2, 'd'), K(1, 'a'), K(1, 'b'), K(0, 'e')]
+[K(2, 'c'), K(1, 'a'), K(0, 'e')]
+[K(2, 'c'), K(2, 'd'), K(1, 'a'), K(1, 'b'), K(0, 'e')]
+Some(K(2, 'c')) [K(2, 'c'), K(2, 'd'), K(2, 'z'), K(1, 'b'), K(0, 'e'), K(1, 'a')]
+K(2, 'c') K(2, 'z') K(2, 'd') K(1, 'a') K(1, 'b') K(0, 'e') 
+[9, 5, 8, 3, 1, 2] [1, 2, 3, 5, 8, 9] [9, 5, 8, 3, 1, 2]
+(Err(0), Err(0), Err(0), 0, Err(0), Err(0)) (Err(1), Err(1), Err(0), 1, Err(1), Err(1)) (Err(2), Err(2), Err(0), 2, Err(2), Err(2)) (Err(3), Err(3), Err(0), 3, Err(3), Err(3)) (Ok(3), Err(4), Err(0), 4, Err(4), Err(4)) (Ok(4), Err(5), Err(0), 5, Err(5), Err(5)) (Ok(5), Err(6), Err(0), 6, Err(6), Err(6)) (Ok(5), Err(7), Err(0), 6, Ok(6), Ok(6)) (Ok(5), Err(8), Err(0), 6, Ok(7), Ok(7)) (Ok(5), Err(9), Err(0), 6, Ok(8), Ok(8)) (Ok(5), Err(10), Err(0), 6, Ok(8), Ok(8)) (Ok(5), Err(11), Err(0), 6, Ok(8), Ok(8)) 
+v.chunks(0).count() panicked
+v.chunks(3).collect::<Vec<_>>() = [[1, 2, 3], [4, 5, 6], [7]]
+v.chunks_exact(3).remainder() = [7]
+v.rchunks(3).collect::<Vec<_>>() = [[5, 6, 7], [2, 3, 4], [1]]
+v.windows(0).count() panicked
+v.windows(8).count() = 0
+v.windows(3).nth(1) = Some([2, 3, 4])
+v.windows(3).rev().next() = Some([5, 6, 7])
+v.chunks(3).nth_back(0) = Some([7])
+v.chunks(3).size_hint() = (3, Some(3))
+v.rchunks_exact(0).count() panicked
+v.chunks_exact(3).len() = 2
+v.iter().step_by(0).count() panicked
+v.iter().step_by(3).collect::<Vec<_>>() = [1, 4, 7]
+v.iter().rev().skip(2).step_by(2).collect::<Vec<_>>() = [5, 3, 1]
+v.iter().skip(9).next() = None
+v.iter().take(3).rev().collect::<Vec<_>>() = [3, 2, 1]
+v.iter().zip(1..).last() = Some((7, 7))
+v.iter().rposition(|x|*x==3) = Some(2)
+v.iter().try_fold(0i8,|a,x|a.checked_add(*xasi8*20)) = None
+v.iter().sum::<i32>() = 28
+[200u8,100].iter().sum::<u8>() panicked
+[200u8,100].iter().product::<u8>() panicked
+Vec::<f64>::new().iter().sum::<f64>() = -0.0
+Vec::<f64>::new().iter().product::<f64>() = 1.0
+Vec::<i32>::new().iter().max().copied() = None
+[1.0,f64::NAN].iter().sum::<f64>() = NaN
+v[2..9].len() panicked
+v[5..2].len() panicked
+v[9..].len() panicked
+&v[7..] = []
+v[..=6].len() = 7
+v[..=7].len() panicked
+v.get(2..9) = None
+v.get(5..2) = None
+v.split_at(8) panicked
+v.concat_() = [1, 2, 6, 7]
+v.first_chunk::<2>() = Some([1, 2])
+v.first_chunk::<9>() = None
+v.last_chunk::<2>() = Some([6, 7])
+v.split_first() = Some((1, [2, 3, 4, 5, 6, 7]))
+v.iter().is_sorted() = true
+[1.0,f64::NAN].is_sorted() = false
+v.rsplitn(2,|x|x%3==0).collect::<Vec<_>>() = [[7], [1, 2, 3, 4, 5]]
+v.splitn(0,|x|x%3==0).collect::<Vec<_>>() = []
+v.splitn(2,|x|x%3==0).collect::<Vec<_>>() = [[1, 2], [4, 5, 6, 7]]
+v.split(|x|x%7==0).collect::<Vec<_>>() = [[1, 2, 3, 4, 5, 6], []]
+v.split_inclusive(|x|x%7==0).collect::<Vec<_>>() = [[1, 2, 3, 4, 5, 6, 7]]
+v.chunk_by(|a,b|a%3!=0||b%3!=1).collect::<Vec<_>>() = [[1, 2, 3], [4, 5, 6], [7]]
+v.remove(9) panicked
+v.insert(9,1) panicked
+v.swap_remove(9) panicked
+v.split_off(9) panicked
+v.drain(3..9).count() panicked
+v.drain(5..2).count() panicked
+v.swap(0,9) panicked
+v.truncate(100) = ()
+v.rotate_left(9) panicked
+v.rotate_right(9) panicked
+v.copy_from_slice(&[1]) panicked
+v.clone_from_slice(&[1]) panicked
+v.copy_within(1..3,6) panicked
+v.copy_within(1..9,0) panicked
+v.splice(8..,[1]).count() panicked
+v.extend_from_within(5..9) panicked
+v.select_nth_unstable(7).1.clone() panicked
+v.swap_with_slice(&mut[1]) panicked
+v.fill(2) = ()
+[2, 2, 2, 2, 2, 2, 2]
+iter::repeat(1).take(3).collect::<Vec<_>>() = [1, 1, 1]
+iter::successors(Some(1u8),|x|x.checked_mul(3)).collect::<Vec<_>>() = [1, 3, 9, 27, 81, 243]
+(0..5).size_hint() = (5, Some(5))
+(5..0).len() = 0
+(0..=5).rev().step_by(2).collect::<Vec<_>>() = [5, 3, 1]
+(0u8..=255).count() = 256
+(0..10).filter(|x|x%2==0).size_hint() = (0, Some(10))
+(0..10).flat_map(|x|0..x).size_hint() = (0, None)
+(0..3).chain(5..7).size_hint() = (5, Some(5))
+(0..3).cycle().size_hint() = (18446744073709551615, None)
+(0..0).cycle().size_hint() = (0, Some(0))
+(0..3).chain(5..7).nth(3) = Some(5)
+(0..10).skip(3).step_by(4).size_hint() = (2, Some(2))
+"héllo".chars().size_hint() = (2, Some(6))
+"héllo".chars().rev().collect::<String>() = "olléh"
+"ab".split('').size_hint() = (0, None)
+(0..10).map_while(|x|(x<3).then_some(x)).size_hint() = (0, Some(10))
+(0..10).peekable().size_hint() = (10, Some(10))
+(0..10).take_while(|x|*x<3).size_hint() = (0, Some(10))
+(0..10).scan(1,|a,x|{*a+=x;Some(*a)}).size_hint() = (0, Some(10))
+(0..).size_hint() = (18446744073709551615, None)
+iter::repeat(1).size_hint() = (18446744073709551615, None)
+iter::from_fn(||Some(1)).size_hint() = (0, None)
+iter::once(1).size_hint() = (1, Some(1))
+(0..3).zip(0..9).size_hint() = (3, Some(3))
+('a'..='e').rev().collect::<String>() = "edcba"
+('a'..'e').len_() = 4
+('\u{d7ff}'..='\u{e000}').count() = 2
+(1..=3).fold(0,|a,b|a*10+b) = 123
+(0..3).cmp(0..4) = Less
+(0..3).lt(0..4) = true
+[1.0].iter().partial_cmp(&[f64::NAN]) = None
+(0..3).eq([0,1,2]) = true
+[3,1].iter().copied().reduce(|a,b|a-b) = Some(2)
+(1..4).map(|x|xasf32).sum::<f32>() = 6.0
+(0..6).partition::<Vec<_>,_>(|x|x%2==0) = ([0, 2, 4], [1, 3, 5])
+[(1,'a'),(2,'b')].into_iter().unzip::<_,_,Vec<_>,String>() = ([1, 2], "ab")
+[Some(1),None,Some(3)].into_iter().flatten().collect::<Vec<_>>() = [1, 3]
+[Ok(1),Err("e"),Ok(2),Err("f")].into_iter().collect::<Result<Vec<_>,_>>() = Err("e")
+[Some(1),None].into_iter().sum::<Option<i32>>() = None

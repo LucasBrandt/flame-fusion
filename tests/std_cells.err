@@ -1,0 +1,94 @@
+
+thread 'main' panicked at tests/std_cells.rs:8:111:
+RefCell already borrowed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/std_cells.rs:8:127:
+RefCell already borrowed
+
+thread 'main' panicked at std:core/src/cell.rs:1436:14:
+RefCell already borrowed
+
+thread 'main' panicked at tests/std_cells.rs:8:208:
+RefCell already mutably borrowed
+
+thread 'main' panicked at tests/std_cells.rs:10:198:
+poison
+
+thread 'main' panicked at tests/std_cells.rs:10:328:
+called `Result::unwrap()` on an `Err` value: PoisonError { .. }
+
+thread 'main' panicked at tests/std_cells.rs:13:38:
+init
+
+thread 'main' panicked at std:std/src/sync/lazy_lock.rs:475:5:
+LazyLock instance has previously been poisoned
+
+thread 'main' panicked at std:core/src/cell/once.rs:325:66:
+reentrant init
+
+thread 'main' panicked at tests/std_cells.rs:21:17:
+called `Option::unwrap()` on a `None` value
+
+thread 'main' panicked at tests/std_cells.rs:21:39:
+msg
+
+thread 'main' panicked at tests/std_cells.rs:21:73:
+called `Result::unwrap()` on an `Err` value: "e"
+
+thread 'main' panicked at tests/std_cells.rs:21:100:
+msg: 5
+
+thread 'main' panicked at tests/std_cells.rs:21:133:
+called `Result::unwrap_err()` on an `Ok` value: 5
+
+thread 'main' panicked at tests/std_cells.rs:21:165:
+m: "o"
+
+thread 'main' panicked at tests/std_cells.rs:21:182:
+internal error: entered unreachable code
+
+thread 'main' panicked at tests/std_cells.rs:21:198:
+internal error: entered unreachable code: a 1
+
+thread 'main' panicked at tests/std_cells.rs:21:223:
+not yet implemented
+
+thread 'main' panicked at tests/std_cells.rs:21:232:
+not yet implemented: t
+
+thread 'main' panicked at tests/std_cells.rs:21:244:
+not implemented
+
+thread 'main' panicked at tests/std_cells.rs:21:262:
+not implemented: u
+
+thread 'main' panicked at tests/std_cells.rs:21:283:
+assertion failed: 1 == 2
+
+thread 'main' panicked at tests/std_cells.rs:21:300:
+assertion `left == right` failed
+  left: 1
+ right: 2
+
+thread 'main' panicked at tests/std_cells.rs:21:318:
+assertion `left == right` failed: m 3
+  left: 1
+ right: 2
+
+thread 'main' panicked at tests/std_cells.rs:21:347:
+assertion `left != right` failed
+  left: "a"
+ right: "a"
+
+thread 'main' panicked at tests/std_cells.rs:21:369:
+1
+
+thread 'main' panicked at tests/std_cells.rs:21:388:
+Box<dyn Any>
+
+thread 'main' panicked at tests/std_cells.rs:21:414:
+x
+
+thread 'w' panicked at tests/std_cells.rs:23:137:
+in thread

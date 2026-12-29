@@ -1,0 +1,163 @@
+s(3).zip(t(2)).collect::<Vec<_>>()
+a1 b1 a? b? a2 b2 a3 b.   => [(1, 1), (2, 2)]
+s(2).zip(t(3)).collect::<Vec<_>>()
+a1 b1 a? b? a2 b2 a.   => [(1, 1), (2, 2)]
+s(3).zip(t(2)).rev().collect::<Vec<_>>()
+a? b? a<3 a<2 b<2 a? b? a? b? a<1 b<1 a? b? a<. b<.   => [(2, 2), (1, 1)]
+s(2).chain(t(2)).collect::<Vec<_>>()
+a1 a? b? a2 a. b1 b2 b.   => [1, 2, 1, 2]
+s(2).chain(t(2)).rev().take(3).collect::<Vec<_>>()
+b<2 a? b? b<1 b<. a<2   => [2, 1, 2]
+s(5).step_by(2).collect::<Vec<_>>()
+a1 a? a2 a3 a4 a5 a.   => [1, 3, 5]
+s(5).skip(2).collect::<Vec<_>>()
+a1 a2 a3 a? a4 a5 a.   => [3, 4, 5]
+s(5).skip(2).next()
+a1 a2 a3   => Some(3)
+s(5).take(2).collect::<Vec<_>>()
+a1 a? a2   => [1, 2]
+s(5).take(0).next()
+  => None
+s(5).skip(9).next()
+a1 a2 a3 a4 a5 a.   => None
+s(4).rev().enumerate().next()
+a<4   => Some((0, 4))
+s(4).enumerate().next_back()
+a<4 a?   => Some((3, 4))
+s(4).nth(1)
+a1 a2   => Some(2)
+s(4).nth(9)
+a1 a2 a3 a4 a.   => None
+s(4).last()
+a1 a2 a3 a4 a.   => Some(4)
+s(4).count()
+a1 a2 a3 a4 a.   => 4
+s(4).len()
+a?   => 4
+{letmutx=s(5).peekable();letr=(x.peek().copied(),x.next(),x.next_if(|v|*v==9),x.next_if_eq(&2),x.size_hint(),x.next_back());lety:Vec<_>=x.collect();(r,y)}
+a1 a2 a? a<5 a3 a? a4 a.   => ((Some(1), Some(1), None, Some(2), (3, Some(3)), Some(5)), [3, 4])
+{letmutx=s(5);lety:Vec<_>=x.by_ref().take_while(|v|*v<3).collect();(y,x.next())}
+a1 a? a2 a3 a4   => ([1, 2], Some(4))
+{letmutx=s(5);lety:Vec<_>=x.by_ref().take(2).collect();(y,x.next())}
+a1 a? a2 a3   => ([1, 2], Some(3))
+{letmutx=s(5).skip_while(|v|*v<3);(x.next(),x.size_hint(),x.next())}
+a1 a2 a3 a? a4   => (Some(3), (0, Some(2)), Some(4))
+{letmutx=s(5).map_while(|v|(v!=2).then_some(v));(x.next(),x.next(),x.next())}
+a1 a2 a3   => (Some(1), None, Some(3))
+s(3).map(|x|{print!("m{x}");x}).filter(|x|{print!("f{x}");x%2==1}).inspect(|x|print!("i{x}")).rev().collect::<Vec<_>>()
+a<3 m3 f3 i3 a? a<2 m2 f2 a<1 m1 f1 i1 a<.   => [3, 1]
+s(3).flat_map(|x|t(x)).collect::<Vec<_>>()
+a1 b1 b? a? b. a2 b1 b2 b. a3 b1 b2 b? a? b3 b. a.   => [1, 1, 2, 1, 2, 3]
+{letmutx=s(3).flat_map(|x|t(x));(x.next(),x.next_back(),x.next(),x.size_hint())}
+a1 b1 a<3 b<3 b. a2 b1 b? b? a?   => (Some(1), Some(3), Some(1), (3, Some(3)))
+s(2).cycle().take(5).collect::<Vec<_>>()
+a1 a? a2 a. a1 a2 a. a1   => [1, 2, 1, 2, 1]
+s(3).fold(0,|a,b|a+b)
+a1 a2 a3 a.   => 6
+s(3).rfold(0,|a,b|a-b)
+a<3 a<2 a<1 a<.   => -6
+s(3).max()
+a1 a2 a3 a.   => Some(3)
+s(3).min_by_key(|x|{print!("k{x}");-x})
+a1 k1 a2 k2 a3 k3 a.   => Some(3)
+s(3).eq(t(3))
+a1 b1 a2 b2 a3 b3 a. b.   => true
+s(3).eq(t(2))
+a1 b1 a2 b2 a3 b.   => false
+s(3).cmp(t(4))
+a1 b1 a2 b2 a3 b3 a. b4   => Less
+s(3).lt(t(3))
+a1 b1 a2 b2 a3 b3 a. b.   => false
+s(3).all(|x|x<2)
+a1 a2   => false
+s(3).any(|x|x==2)
+a1 a2   => true
+s(5).position(|x|x==2)
+a1 a2   => Some(1)
+s(5).rposition(|x|x==2)
+a? a<5 a<4 a<3 a<2   => Some(1)
+s(5).find(|x|*x==2)
+a1 a2   => Some(2)
+s(5).find_map(|x|(x==2).then_some('q'))
+a1 a2   => Some('q')
+s(4).partition::<Vec<_>,_>(|x|x%2==0)
+a1 a2 a3 a4 a.   => ([2, 4], [1, 3])
+s(4).map(|x|(x,-x)).unzip::<_,_,Vec<_>,Vec<_>>()
+a? a1 a2 a3 a4 a.   => ([1, 2, 3, 4], [-1, -2, -3, -4])
+s(4).is_sorted()
+a1 a2 a3 a4 a.   => true
+s(4).reduce(|a,b|a*b)
+a1 a2 a3 a4 a.   => Some(24)
+s(4).try_fold(0,|a,x|ifx<3{Ok(a+x)}else{Err(x)})
+a1 a2 a3   => Err(3)
+s(4).try_for_each(|x|ifx<3{Some(())}else{None})
+a1 a2 a3   => None
+s(4).scan(0,|a,x|{*a+=x;(*a<5).then_some(*a)}).collect::<Vec<_>>()
+a1 a? a2 a3   => [1, 3]
+s(3).sum::<i32>()
+a1 a2 a3 a.   => 6
+s(3).product::<i32>()
+a1 a2 a3 a.   => 6
+s(3).map(Some).collect::<Option<Vec<_>>>()
+a1 a? a2 a3 a.   => Some([1, 2, 3])
+s(3).map(|x|ifx<2{Ok(x)}else{Err(x)}).collect::<Result<Vec<_>,_>>()
+a1 a? a2   => Err(2)
+s(3).map(|x|ifx<2{Ok(x)}else{Err(x)}).sum::<Result<i32,_>>()
+a1 a2   => Err(2)
+s(3).collect::<VecDeque<_>>()
+a1 a? a2 a3 a.   => [1, 2, 3]
+s(3).collect::<BTreeSet<_>>()
+a1 a? a2 a3 a.   => {1, 2, 3}
+s(3).map(|x|x.to_string()).collect::<String>()
+a1 a2 a3 a.   => "123"
+s(3).fuse().collect::<Vec<_>>()
+a1 a? a2 a3 a.   => [1, 2, 3]
+{letmutv=vec![0];v.extend(s(3));v}
+a1 a? a2 a3 a.   => [0, 1, 2, 3]
+{letmutv=vec![9];v.splice(1..,s(2));v}
+a1 a? a2 a.   => [9, 1, 2]
+{letmutv=VecDeque::from([1]);v.extend(s(2));v}
+a1 a? a2 a.   => [1, 1, 2]
+{letmutv=String::new();v.extend(s(2).map(|x|char::from(b'a'+xasu8)));v}
+a? a1 a2 a.   => "bc"
+Unfused(0).chain(Unfused(3)).take(5).collect::<Vec<_>>()
+  => [1, 2, 4, 5]
+{letmutu=Unfused(0);(u.next(),u.next(),u.next(),u.next())}
+  => (Some(1), Some(2), None, Some(4))
+{letmutu=Unfused(0).fuse();(u.next(),u.next(),u.next(),u.next())}
+  => (Some(1), Some(2), None, None)
+{letmutu=Unfused(0).map(|x|x);(u.next(),u.next(),u.next(),u.next())}
+  => (Some(1), Some(2), None, Some(4))
+{letmutu=Unfused(0).peekable();(u.next(),u.next(),u.peek().copied(),u.next(),u.next())}
+  => (Some(1), Some(2), None, None, Some(4))
+{letmutu=Unfused(0).filter(|x|*x>1);(u.next(),u.next(),u.next())}
+  => (Some(2), None, Some(4))
+{letmutu=Unfused(0).zip(0..);(u.next(),u.next(),u.next(),u.next())}
+  => (Some((1, 0)), Some((2, 1)), None, Some((4, 2)))
+{letmutu=Unfused(0).skip(1);(u.next(),u.next(),u.next())}
+  => (Some(2), None, Some(4))
+{letmutu=Unfused(0).take(9);(u.next(),u.next(),u.next(),u.next())}
+  => (Some(1), Some(2), None, Some(4))
+{letmutu=Unfused(0).enumerate();(u.next(),u.next(),u.next(),u.next())}
+  => (Some((0, 1)), Some((1, 2)), None, Some((2, 4)))
+{letmutu=Unfused(0).step_by(2);(u.next(),u.next(),u.next())}
+  => (Some(1), None, Some(5))
+{letmutu=iter::once(1).chain(Unfused(0));(u.next(),u.next(),u.next(),u.next(),u.next())}
+  => (Some(1), Some(1), Some(2), None, Some(4))
+{letmutu=Unfused(0).flat_map(|x|[x;1]);(u.next(),u.next(),u.next(),u.next())}
+  => (Some(1), Some(2), None, None)
+~0 | ~1 ~2 | ~3 
+~4 ~5 | ~1 | ~2 | ~9 | ~3 | | ~7 | ~0 
+~1 | ~2 | ~3 | ~0 | ~4 | ~11 ~44 
+b ~0 ~1 
+~0 ~1 ~2 
+~0 ~1 | ~2 
+~0 ~5 ~1 ~6 2
+~0 ~2 ~1 ~3 
+| ~0 
+~1 | ~2 ~3 
+~1 ~4 | ~5 | ~6 true
+~1 ~2 
+~1 ~2 
+~1 2
+~3 ~2 

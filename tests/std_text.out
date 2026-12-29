@@ -1,0 +1,170 @@
+s.trim() = "Héllo, Wörld! ß ǅ İ"
+s.trim_start() = "Héllo, Wörld! ß ǅ İ \t\n"
+s.trim_end() = "  Héllo, Wörld! ß ǅ İ"
+s.len() = 29
+s.to_uppercase() = "  HÉLLO, WÖRLD! SS Ǆ İ \t\n"
+s.to_lowercase() = "  héllo, wörld! ß ǆ i\u{307} \t\n"
+"ΑΣΑΣΑΣ".to_lowercase() = "ας ασα σ"
+"ŉﬁ".to_uppercase() = "ʼN FI"
+s.to_ascii_uppercase() = "  HéLLO, WöRLD! ß ǅ İ \t\n"
+s.find('l') = Some(5)
+s.rfind('l') = Some(14)
+s.find("lo") = Some(6)
+s.find("") = Some(0)
+s.rfind("") = Some(29)
+s.find(|c:char|c.is_uppercase()) = Some(2)
+s.find(&['W','l'][..]) = Some(5)
+s.find(['ö','q']) = Some(11)
+s.rfind(char::is_whitespace) = Some(28)
+"a,b,,c,".split(',').collect::<Vec<_>>() = ["a", "b", "", "c", ""]
+"a,b,,c,".split_terminator(',').collect::<Vec<_>>() = ["a", "b", "", "c"]
+"a,b,,c,".rsplit(',').collect::<Vec<_>>() = ["", "c", "", "b", "a"]
+"a,b,,c,".rsplit_terminator(',').collect::<Vec<_>>() = ["c", "", "b", "a"]
+"a,b,,c,".splitn(0,',').collect::<Vec<_>>() = []
+"a,b,,c,".splitn(1,',').collect::<Vec<_>>() = ["a,b,,c,"]
+"a,b,,c,".splitn(3,',').collect::<Vec<_>>() = ["a", "b", ",c,"]
+"a,b,,c,".rsplitn(3,',').collect::<Vec<_>>() = ["", "c", "a,b,"]
+"a,b,,c,".split_inclusive(',').collect::<Vec<_>>() = ["a,", "b,", ",", "c,"]
+"".split(',').collect::<Vec<_>>() = [""]
+"".split_terminator(',').collect::<Vec<_>>() = []
+"".split_inclusive(',').collect::<Vec<_>>() = []
+"abc".split("").collect::<Vec<_>>() = ["", "a", "b", "c", ""]
+"abc".rsplit("").collect::<Vec<_>>() = ["", "c", "b", "a", ""]
+"abc".split_inclusive("").collect::<Vec<_>>() = ["", "a", "b", "c"]
+"abc".splitn(2,"").collect::<Vec<_>>() = ["", "abc"]
+"".split("").collect::<Vec<_>>() = ["", ""]
+"aXbYc".split(char::is_uppercase).collect::<Vec<_>>() = ["a", "b", "c"]
+"abcabc".split("bc").collect::<Vec<_>>() = ["a", "a", ""]
+"aaa".split("aa").collect::<Vec<_>>() = ["", "a"]
+"aaa".rsplit("aa").collect::<Vec<_>>() = ["", "a"]
+"aaaa".matches("aa").count() = 2
+"aaaaa".rmatch_indices("aa").collect::<Vec<_>>() = [(3, "aa"), (1, "aa")]
+"aaaaa".match_indices("aa").collect::<Vec<_>>() = [(0, "aa"), (2, "aa")]
+"abc".match_indices("").collect::<Vec<_>>() = [(0, ""), (1, ""), (2, ""), (3, "")]
+"a\r\nb\n\nc\r".lines().collect::<Vec<_>>() = ["a", "b", "", "c\r"]
+"\n".lines().count() = 1
+"a\r\r\n".lines().collect::<Vec<_>>() = ["a\r"]
+"ab\u{a0}c\u{200b}d\x0b".split_whitespace().collect::<Vec<_>>() = ["a", "b", "c\u{200b}d"]
+"a\x0bbc\x0c".split_ascii_whitespace().collect::<Vec<_>>() = ["a\u{b}b", "c"]
+"k=v=w".split_once('=') = Some(("k", "v=w"))
+"k=v=w".rsplit_once('=') = Some(("k=v", "w"))
+"kv".split_once('=') = None
+"kv".split_once("") = Some(("", "kv"))
+"xxaxx".trim_matches('x') = "a"
+"xxaxx".trim_start_matches("xx") = "axx"
+"xxxax".trim_start_matches("xx") = "xax"
+"123a1".trim_end_matches(char::is_numeric) = "123a"
+"prefix".strip_prefix("pre") = Some("fix")
+"prefix".strip_suffix("pre") = None
+"aaa".strip_prefix('a') = Some("aa")
+"aaa".replace("a","bb") = "bbbbbb"
+"aaa".replacen('a',"",2) = "a"
+"abc".replace("","-") = "-a-b-c-"
+"aXb".replace(char::is_uppercase,"$1\\0") = "a$1\\0b"
+"abc".replacen("","-",2) = "-a-bc"
+"a.b".replace(".","\\") = "a\\b"
+"é".char_indices().collect::<Vec<_>>() = [(0, 'é')]
+"aé".is_char_boundary(2) = false
+"aé".is_char_boundary(9) = false
+&"aé"[2..] panicked
+&"aé"[1..] = "é"
+&"aé"[..9] panicked
+&"aé"[3..1] panicked
+"aé".get(2..) = None
+"aé".get(1..) = Some("é")
+"aé".split_at(2) panicked
+"aé".split_at(9) panicked
+"aé".bytes().rev().collect::<Vec<_>>() = [169, 195, 97]
+"aé".encode_utf16().collect::<Vec<_>>() = [97, 233]
+"ab".repeat(3) = "ababab"
+"ab".repeat(0) = ""
+"ab".repeat(usize::MAX) panicked
+"a"<"B" = false
+"a".cmp("á") = Less
+"abc".eq_ignore_ascii_case("ABC") = true
+"É".eq_ignore_ascii_case("é") = false
+"x".parse::<char>() = Ok('x')
+e.chars().next() = None
+e.lines().next() = None
+"abcd".floor_char_boundary(2) = 2
+"é".floor_char_boundary(1) = 0
+"é".ceil_char_boundary(1) = 2
+"é".ceil_char_boundary(5) = 2
+t.insert(2,'x') panicked
+t.insert(9,'x') panicked
+t.remove(2) panicked
+t.remove(6) panicked
+t.truncate(2) panicked
+t.truncate(50) = ()
+t.split_off(2) panicked
+t.drain(..2).count() panicked
+t.drain(2..1).count() panicked
+t.replace_range(0..1,"J") = ()
+t.replace_range(0..2,"J") panicked
+t.insert_str(2,"x") panicked
+t.pop() = Some('o')
+"Jéll"
+t.retain(|c|c!='l') = ()
+"Jé"
+t.pop() = None
+t.remove(0) panicked
+    é|c    |true |**ab***|-0003|+5|0xff|0b00000101|1.2345e3
+'a' "a" a a \u{61} "A" (true, false, true, false, false, false, true, 1, 1, Some(10), false, true)
+'\'' "'" \' \' \u{27} "'" (false, false, false, false, false, false, false, 1, 1, None, true, true)
+'"' "\"" \" \" \u{22} "\"" (false, false, false, false, false, false, false, 1, 1, None, true, true)
+'\\' "\\" \\ \\ \u{5c} "\\" (false, false, false, false, false, false, false, 1, 1, None, true, true)
+'\n' "\n" \n \n \u{a} "\n" (false, false, false, true, true, false, false, 1, 1, None, false, false)
+'\t' "\t" \t \t \u{9} "\t" (false, false, false, true, true, false, false, 1, 1, None, false, false)
+'\r' "\r" \r \r \u{d} "\r" (false, false, false, true, true, false, false, 1, 1, None, false, false)
+'\0' "\0" \u{0} \0 \u{0} "\0" (false, false, false, true, false, false, false, 1, 1, None, false, false)
+'\u{7f}' "\u{7f}" \u{7f} \u{7f} \u{7f} "\u{7f}" (false, false, false, true, false, false, false, 1, 1, None, false, false)
+'é' "é" \u{e9} é \u{e9} "É" (true, false, true, false, false, false, true, 2, 1, None, false, false)
+'\u{301}' "\u{301}" \u{301} \u{301} \u{301} "\u{301}" (false, false, false, false, false, false, false, 2, 1, None, false, false)
+'\u{200b}' "\u{200b}" \u{200b} \u{200b} \u{200b} "\u{200b}" (false, false, false, false, false, false, false, 3, 1, None, false, false)
+'\u{feff}' "\u{feff}" \u{feff} \u{feff} \u{feff} "\u{feff}" (false, false, false, false, false, false, false, 3, 1, None, false, false)
+'😀' "😀" \u{1f600} 😀 \u{1f600} "😀" (false, false, false, false, false, false, false, 4, 2, None, false, false)
+'\u{e000}' "\u{e000}" \u{e000} \u{e000} \u{e000} "\u{e000}" (false, false, false, false, false, false, false, 3, 1, None, false, false)
+'\u{10ffff}' "\u{10ffff}" \u{10ffff} \u{10ffff} \u{10ffff} "\u{10ffff}" (false, false, false, false, false, false, false, 4, 2, None, false, false)
+'ß' "ß" \u{df} ß \u{df} "SS" (true, false, true, false, false, false, true, 2, 1, None, false, false)
+'\u{a0}' "\u{a0}" \u{a0} \u{a0} \u{a0} "\u{a0}" (false, false, false, false, true, false, false, 2, 1, None, false, false)
+'\u{2028}' "\u{2028}" \u{2028} \u{2028} \u{2028} "\u{2028}" (false, false, false, false, true, false, false, 3, 1, None, false, false)
+'٣' "٣" \u{663} ٣ \u{663} "٣" (false, true, true, false, false, false, false, 2, 1, None, false, false)
+'½' "½" \u{bd} ½ \u{bd} "½" (false, true, true, false, false, false, false, 2, 1, None, false, false)
+'Ⅷ' "Ⅷ" \u{2167} Ⅷ \u{2167} "Ⅷ" (true, true, true, false, false, true, false, 3, 1, None, false, false)
+"\u{301}a\u{301}'\"" = "\u{301}a\u{301}'\""
+"tab\there" = "tab\there"
+"a'b\"c".escape_debug().to_string() = "a\\'b\\\"c"
+"a'b\"é\u{301}".escape_default().to_string() = "a\\'b\\\"\\u{e9}\\u{301}"
+"\u{301}a".escape_debug().to_string() = "\\u{301}a"
+b"a\"\\\xff\n\0'".escape_ascii().to_string() = "a\\\"\\\\\\xff\\n\\x00\\'"
+String::from_utf8_lossy(b"a\xffb\xe2\x82c") = "a�b�c"
+String::from_utf8_lossy(b"ok") = "ok"
+Cow::Borrowed("x")+"y" = "xy"
+Cow::<str>::Owned("x".into()) = "x"
+std::str::from_utf8(b"a\xe2\x82") = Err(Utf8Error { valid_up_to: 1, error_len: None })
+std::str::from_utf8(b"a\xe2\x28") = Err(Utf8Error { valid_up_to: 1, error_len: Some(1) })
+std::str::from_utf8(b"\xed\xa0\x80") = Err(Utf8Error { valid_up_to: 0, error_len: Some(1) })
+String::from_utf16_lossy(&[0xd800,65]) = "�A"
+String::from_utf8(vec![65,0xff]).map_err(|e|e.into_bytes()) = Err([65, 255])
+1:Some(1.0)/Some(1.0) 1.:Some(1.0)/Some(1.0) .5:Some(0.5)/Some(0.5) -.5e3:Some(-500.0)/Some(-500.0) +1:Some(1.0)/Some(1.0) 1e400:Some(inf)/Some(inf) -1e400:Some(-inf)/Some(-inf) 1e-400:Some(0.0)/Some(0.0) inf:Some(inf)/Some(inf) -Infinity:Some(-inf)/Some(-inf) nan:Some(NaN)/Some(NaN) NaN:Some(NaN)/Some(NaN) infinit:None/None 1_0:None/None  1:None/None 0x10:None/None 1e:None/None 1e+:None/None e5:None/None .:None/None -:None/None +:None/None 1.5.2:None/None ١:None/None 
+"abc".chars().as_str() = "abc"
+{letmutc="abc".chars();c.next();c.as_str().to_string()} = "bc"
+"abc".char_indices().rev().next() = Some((2, 'c'))
+"a-b_c".split(['-','_']).collect::<Vec<_>>() = ["a", "b", "c"]
+"a-b_c".split(&['-','_']).collect::<Vec<_>>() = ["a", "b", "c"]
+"Maryhad".split(|c|c=='a').collect::<Vec<_>>() = ["M", "ry h", "d"]
+"x".cmp("x") = Equal
+["a","b"].concat() = "ab"
+["a","b"].join("--") = "a--b"
+vec!["a".to_string()].join(",") = "a"
+[[1,2],[3,4]].concat() = [1, 2, 3, 4]
+[vec![1],vec![2]].join(&0) = [1, 0, 2]
+[vec![1],vec![2]].join(&[7,8][..]) = [1, 7, 8, 2]
+'a'.to_ascii_uppercase() = 'A'
+'é'.to_ascii_uppercase() = 'é'
+('a'..='c').contains(&'b') = true
+char::from(65u8) = 'A'
+'a'asu32asu8 = 97
+u32::from('é') = 233
+'ß'.to_uppercase().to_string() = "SS"
+'İ'.to_lowercase().len() = 2

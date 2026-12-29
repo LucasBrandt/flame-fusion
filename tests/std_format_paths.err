@@ -1,0 +1,5 @@
+e1
+[tests/std_format_paths.rs:13:17] 1 + 1 = 2
+[tests/std_format_paths.rs:13:42] x = 5
+[tests/std_format_paths.rs:13:42] "s" = "s"
+[tests/std_format_paths.rs:13:56]

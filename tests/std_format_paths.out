@@ -1,0 +1,63 @@
+[true, true]
+[1, 1]
+[false, true]
+[0.5, 0.5]
+["a", "b"] ["x", "y"]
+[false, true]
+[1]
+1
+"ba"
+Some(Reverse(1))
+Ok([1, 2, 3])
+"ABC"
+11
+true false
+[1, 2]
+[3]
+(8, Some(5)) (1.75, Some(1.5))
+[1-][ ][ ][ab][-]["][q][\n][]["][-][2][.][2][-][0x][ff]
+[[][1][, ][2][]][ ][][(
+][    ][1][,
+][    ]["][a]["][,
+][)]
+[ ][ ][ ][ ][ ][c][|][true][|][ ][1][.][5][ ][|][x][é]
+  abc|abc  | abc  |ab|***a***|None None ' ' false false false false|None None ' ' true false false false|Some(8) Some(3) ' ' false true true false|Some(4) None '_' false false false true|-77|-0q77|     -77|-0q00077|-77     | -0q77  |
+   3.14|     6|2.718|      z|3
+{} {a} a "a" 5
+1.234567e6 1.234567E6 1.2e-4 1.6e4 1e2
+-003.142 +2.00 -000000005 0000000007   +2.5   |
+0b101 0o10 0x000000ff ff FF01 11111110
+    1|1    |    a|  a  |a    |true |"a"|  1.0
+1.0 0.30000000000000004 1e16 1000000000000000.0 1.5e-5 1.7976931348623157e308
+1e-7 0.0000001 3.4028235e38 0.000000000000000000000000000000000000011754944
+  NaN|inf  |-0inf|-0.0|+inf
+0x0
+"😀\u{200d}\u{ad}\u{378}" '\u{1b}'
+    1   5
+x1
+raw
+no newline
+Ok(0) ""
+0
+Ok(0)
+"1 2"
+"ab"
+2
+std_format_paths
+13 126 true
+a12.5truec
+None
+true
+[97, 98, 99] Ok("abc") Ok("abc")
+true
+[2, 3, 1] [1, 3, 2]
+{"a": "1", "b": "2"}
+[1]
+Ok(5) Err(ParseFloatError { kind: Invalid })
+Err(ParseIntError { kind: InvalidDigit })
+"x"
+2147483646
+Less
+None
+Some((1, 2))
+['A']
