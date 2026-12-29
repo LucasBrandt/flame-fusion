@@ -21,6 +21,7 @@ pub struct MacroDef {
     pub krate: usize, // what `$crate` means
     pub local: bool,  // local_inner_macros: the macros it calls are its own crate's
     pub proc: Option<Proc>,
+    pub since: usize, // inside a function: whatever has a higher id came later, and the macro does not see it
 }
 
 // A procedural macro: the one `krate`'s program calls number `index`.
@@ -118,7 +119,7 @@ impl Parser {
         }
         self.pos = end;
         self.eat(";");
-        self.macro_list.push(Rc::new(MacroDef { name: name.clone(), rules, krate, local: false, proc: None }));
+        self.macro_list.push(Rc::new(MacroDef { name: name.clone(), rules, krate, local: false, proc: None, since: if self.mods.here.is_empty() { 0 } else { self.next_id } }));
         self.set_macro(&name, self.macro_list.len() - 1);
         name
     }
@@ -214,6 +215,9 @@ impl Parser {
         let mut toks = input;
         for t in toks.iter_mut().filter(|t| t.kind == T::Str && t.suffix == "///") {
             t.suffix.clear(); // no longer a comment
+        }
+        if def.since > 0 {
+            self.prog.macro_since.insert(mark, def.since);
         }
         let hosts = self.mods.crates[def.krate].hosts;
         toks.push(Tok { kind: T::Eof, text: String::new(), line, krate: 0, gap: true, ..Tok::default() });

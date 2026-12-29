@@ -1,0 +1,37 @@
+A1 ref(A1) A1 ref(ref(A1))
+box(Bx) Bx box(Bx) Bx
+box(Bx) vec[A1,A2]
+vec[box(A1),box(unit)] box(A1) box(A1),box(unit)
+rc(A1) rc(A1) A1
+fn2
+arr2[A1,A3] arr1[A4] A4
+ref(str:s) str:s String:t String:t ref(String:u)
+(A1;ref(str:z)) Some(A2) None
+str:deref
+box(A1)
+arr2[ref(A1),ref(unit)]
+A1 unit 
+vec[slice2] arr1[slice1] slice2
+vec[slice2] arr1[slice1] slice2
+vec[slice2] arr1[slice1]
+vec[slice2] arr1[slice1]
+vec[slice2] arr1[slice1] slice1
+vec[slice2] slice2 vec[slice2]
+vec[slice1] vec[slice2]
+vec[slice2]
+slice1
+vec "" slice 0 arr '\0' "" 0 '\0'
+vec slice arr
+str:s
+String:t
+ref(String:u)
+ref(str:s)
+ref(A)
+ref(ref(A))
+(ref(A);i32) ref((A;ref(i32)))
+ref(A)
+mut(A)
+A ref(A)
+i32
+A A
+ref(A)

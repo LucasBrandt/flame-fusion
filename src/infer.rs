@@ -87,6 +87,7 @@ pub struct Res {
 #[derive(Clone, Debug)]
 struct Local {
     name: String,
+    at: usize, // the id of its pattern
     ty: Ty,
 }
 
@@ -166,6 +167,8 @@ pub struct Cx {
     pub const_fns: HashMap<String, Rc<FnDef>>, // for the lengths of arrays
     pub lengths: Vec<Expr>,
     pub fmt_scopes: HashMap<usize, Vec<String>>,
+    pub macro_since: HashMap<usize, usize>,
+    pub held: RefCell<HashSet<String>>, // variables that a macro still means after another took their name
     pub homes: crate::typename::Homes,
     fmt_bounds: Vec<(Ty, String)>, // `T: Display` in the function at hand
     pub low: bool, // see `peel`
@@ -651,6 +654,7 @@ impl Cx {
             self.pat_gens = p.pat_gens.clone();
             self.lengths = p.lengths.clone();
             self.fmt_scopes = p.fmt_scopes.clone();
+            self.macro_since = p.macro_since.clone();
             self.homes = p.homes.clone();
         }
     }
@@ -3423,6 +3427,7 @@ impl Cx {
         self.const_res = HashMap::new();
         self.mut_inner = HashMap::new();
         self.ref_binds = HashMap::new();
+        self.held.borrow_mut().clear();
     }
 
     // Sets up the types one instance stands for.
@@ -3491,7 +3496,7 @@ impl Cx {
         self.strict.set(f.scope.to > 0);
         if f.self_kind != SelfKind::Static {
             let t = self.self_param(c);
-            self.locals.push(Local { name: "self".to_string(), ty: t });
+            self.locals.push(Local { name: "self".to_string(), at: 0, ty: t });
         }
         for (p, t) in f.params.iter().zip(&s.params) {
             let t = self.concrete(t);
@@ -3849,7 +3854,7 @@ impl Cx {
                     }
                 }
                 self.types[p.id] = t.clone();
-                self.locals.push(Local { name: name.clone(), ty: t });
+                self.locals.push(Local { name: name.clone(), at: p.id, ty: t });
                 return;
             }
             PatKind::Ref(inner) => {
@@ -3978,7 +3983,7 @@ impl Cx {
                                 RefKind::Move => part,
                             };
                             self.types[i.id] = whole.clone();
-                            self.locals.push(Local { name: name.clone(), ty: whole });
+                            self.locals.push(Local { name: name.clone(), at: i.id, ty: whole });
                             continue;
                         }
                     }
@@ -4325,6 +4330,11 @@ impl Cx {
         t
     }
 
+    // From which id on the macro behind this mark sees no variables.
+    pub fn since(&self, mark: &str) -> Option<usize> {
+        if self.macro_since.is_empty() { None } else { self.macro_since.get(&mark.parse().ok()?).copied() }
+    }
+
     fn local(&self, name: &str) -> Option<Ty> {
         if let Some(l) = self.locals.iter().rev().find(|l| l.name == name) {
             return Some(l.ty.clone());
@@ -4334,7 +4344,18 @@ impl Cx {
         if at == 1 && is_raw(name) {
             return None;
         }
-        self.local(&name[..at])
+        let plain = &name[..at];
+        if let Some(since) = self.since(&name[at + 1..]) {
+            // `let x = 1; macro_rules! m { () => { x } } let x = 2; m!()` is 1.
+            let newest = self.locals.iter().rev().find(|l| l.name == plain);
+            if newest.is_some_and(|l| l.at >= since) {
+                if let Some(l) = self.locals.iter().rev().find(|l| l.name == plain && l.at < since) {
+                    self.held.borrow_mut().insert(plain.to_string());
+                    return Some(l.ty.clone());
+                }
+            }
+        }
+        self.local(plain)
     }
 
     fn future_output(&mut self, t: &Ty, line: usize) -> Ty {

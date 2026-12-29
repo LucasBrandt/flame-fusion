@@ -556,7 +556,7 @@ impl Parser {
         if self.mods.crates[k].proc_macro && k != self.mods.main {
             for (index, e) in read_header(&self.mods.crates[k].path).into_iter().enumerate() {
                 let proc = Some(Proc { index, kind: e.kind, helpers: e.helpers });
-                self.macro_list.push(Rc::new(MacroDef { name: e.name.clone(), rules: Vec::new(), krate: k, local: false, proc }));
+                self.macro_list.push(Rc::new(MacroDef { name: e.name.clone(), rules: Vec::new(), krate: k, local: false, proc, since: 0 }));
                 self.mods.list[root].macros.insert(e.name.clone(), self.macro_list.len() - 1);
                 self.mods.list[root].exports.insert(e.name);
             }

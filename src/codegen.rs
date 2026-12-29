@@ -25,6 +25,7 @@ struct Name {
     rust: String,
     ruby: String,
     is_mut: bool,
+    at: usize, // the id of its pattern
     pinned: bool, // a pointer to it exists, so no later variable may share its name
 }
 
@@ -1448,11 +1449,11 @@ impl Gen {
     fn live(&self, ruby: &str, rust: &str) -> bool {
         let outer = self.scopes.iter().take(self.scopes.len() - 1).any(|s| s.names.iter().any(|x| x.ruby == ruby));
         let last = &self.scopes[self.scopes.len() - 1];
-        let other = last.names.iter().any(|x| x.ruby == ruby && (x.rust != rust || x.pinned));
+        let other = last.names.iter().any(|x| x.ruby == ruby && (x.rust != rust || x.pinned || self.cx.held.borrow().contains(rust)));
         outer || other || self.scopes.iter().any(|s| s.drops.iter().any(|d| d == ruby))
     }
 
-    fn declare(&mut self, name: &str, is_mut: bool) -> String {
+    fn declare(&mut self, name: &str, is_mut: bool, at: usize) -> String {
         let mut base = ident(name);
         if base.len() == 2 && base.starts_with('_') && is_digits(&base[1..]) {
             base = format!("_{}", base); // `_1` belongs to Ruby
@@ -1481,13 +1482,13 @@ impl Gen {
         self.taken.insert(cand.clone());
         self.stateless.remove(&cand);
         let last = self.scopes.len() - 1;
-        self.scopes[last].names.push(Name { rust: name.to_string(), ruby: cand.clone(), is_mut, pinned: false });
+        self.scopes[last].names.push(Name { rust: name.to_string(), ruby: cand.clone(), is_mut, at, pinned: false });
         cand
     }
 
     // Declares a pattern's variable, noting whether this scope now owns something droppable.
     fn declare_pat(&mut self, p: &Pat, name: &str, is_mut: bool) -> String {
-        let ruby = self.declare(name, is_mut);
+        let ruby = self.declare(name, is_mut, p.id);
         let t = self.cx.full(&self.cx.types[p.id]);
         if self.needs_drop(&t) {
             self.on_exit(&ruby, &t);
@@ -1602,6 +1603,14 @@ impl Gen {
             return None;
         }
         let plain = &name[..at];
+        if let Some(since) = self.cx.since(&name[at + 1..]) {
+            let mut same = self.scopes.iter().rev().flat_map(|s| s.names.iter().rev()).filter(|n| n.rust == plain).peekable();
+            if same.peek().is_some_and(|n| n.at >= since) {
+                if let Some(n) = same.find(|n| n.at < since) {
+                    return Some(n.ruby.clone());
+                }
+            }
+        }
         self.name_of(plain)
     }
 
@@ -1886,11 +1895,8 @@ impl Gen {
             return format!("{} = {}", ruby, v);
         }
         if let PatKind::Bind(name, _, by, None) = &pat.kind {
-            let waiting = |g: &Gen| g.scopes.iter().map(|s| s.drops.len()).sum::<usize>();
-            let before = waiting(self);
-            let v = if *by == RefKind::Mut { self.mutref(e) } else if self.is_place(e) { self.expr(e) } else { self.val(e) };
-            let kept = waiting(self) > before; // `let ref mut x = make();` has a variable for what was made
-            let ruby = self.declare(name, false);
+            let v = if *by == RefKind::Mut { self.mutref(e) } else { self.expr(e) };
+            let ruby = self.declare(name, false, pat.id);
             let t = self.own_ty(e);
             if !kept && !self.is_place(e) && self.needs_drop(&t) {
                 self.on_exit(&ruby, &t); // `let ref x = make();`
@@ -2043,7 +2049,7 @@ impl Gen {
         if self.needs_ref(p) {
             if let PatKind::Bind(name, _, _, sub) = &p.kind {
                 self.holder(holder);
-                let ruby = self.declare(name, false);
+                let ruby = self.declare(name, false, p.id);
                 self.prologue.push(format!("{} = {}.ref_at({})", ruby, holder, key));
                 if let Some(s) = sub {
                     return self.nested(s);
@@ -2099,7 +2105,7 @@ impl Gen {
             if let (PatKind::Bind(name, _, _, Some(_)), true, true) = (&p.kind, rest == Some(i), window) {
                 // `rest @ ..` of a `&mut [T]` is a window, not a copy. So it is of a `&[T]`, where somebody may ask for its address.
                 self.holder(holder);
-                let ruby = self.declare(name, false);
+                let ruby = self.declare(name, false, p.id);
                 self.prologue.push(format!("{} = {}.slice_mut({}...{}.size - {})", ruby, holder, i, holder, items.len() - i - 1));
                 parts.push("*".to_string());
                 continue;
@@ -2139,7 +2145,7 @@ impl Gen {
             PatKind::Bind(name, m, _, sub) => match sub {
                 Some(s) => {
                     if let PatKind::Rest = &s.kind {
-                        return format!("*{}", self.declare(name, *m));
+                        return format!("*{}", self.declare(name, *m, p.id));
                     }
                     let inner = self.nested(s);
                     format!("{} => {}", atom(&inner), self.declare_pat(p, name, *m))
@@ -2283,7 +2289,7 @@ impl Gen {
         match &p.kind {
             // `ref x: T` is still a T that ends here.
             PatKind::Bind(name, _, RefKind::Ref | RefKind::Mut, None) if !self.needs_ref(p) => {
-                let ruby = self.declare(name, false);
+                let ruby = self.declare(name, false, p.id);
                 let t = match self.cx.full(&self.cx.types[p.id]) {
                     Ty::Ref(t) | Ty::RefMut(t) => *t,
                     t => t,
@@ -5267,7 +5273,7 @@ impl Gen {
     fn peel_cell(&mut self, p: &Pat, cell: &str) -> Pat {
         match &p.kind {
             PatKind::Bind(name, _, _, sub) if !cell.is_empty() && self.binds_cell(p) => {
-                let ruby = self.declare(name, false);
+                let ruby = self.declare(name, false, p.id);
                 self.prologue.push(format!("{} = {}", ruby, cell));
                 sub.as_ref().map(|s| (**s).clone()).unwrap_or(Pat { id: 0, line: p.line, kind: PatKind::Wild })
             }

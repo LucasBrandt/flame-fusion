@@ -300,6 +300,7 @@ pub struct Program {
     pub consts: Vec<ConstDef>,
     pub aliases: Vec<AliasDef>,
     pub homes: crate::typename::Homes, // the full paths of what the program declares
+    pub macro_since: HashMap<usize, usize>, // for what macros defined in functions wrote: see MacroDef
     pub fmt_scopes: HashMap<usize, Vec<String>>, // by `x.fmt(f)` expression: the formatting traits in scope
     pub lengths: Vec<Expr>, // array lengths and const arguments, by index
     pub editions: HashMap<usize, usize>, // by expression, where it is not 2021 and could matter
