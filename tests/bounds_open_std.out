@@ -1,0 +1,22 @@
+[97, 98] ['a'] [1, 2]
+3 2
+[1.0, 2.0] ["a", "b"]
+["a"] ["c", "d"] ["x"]
+Some(4) None
+None Some(200) Some(-5)
+Ok([1, 2])
+Err(TryFromIntError(NegOverflow))
+Some(5) None
+Some('v')
+true false
+[1, 2, 3] ["a", "b"]
+3.5 3
+"a" "b" [1]
+[1, 3] Some([2])
+number too large to fit in target type provided string was not `true` or `false` too many characters in string
+None 4
+5
+b: ["x", "y", "w"]
+n1: [1, 2, 7]
+o: [Some(1), None, Some(3)]
+v: [['a'], ['b', 'c']]

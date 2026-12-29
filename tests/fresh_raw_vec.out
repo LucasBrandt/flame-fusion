@@ -1,0 +1,24 @@
+[100, 1, 2, 300, 3, 4, 5, 6, 200] len 9 cap 16
+1 Some(100) None
+[300, 200, 6, 5, 4, 3, 2] Some(300) Some(3)
+[201, 6, 5] [2, 4, 3, 300]
+alive 8
+first drained Some(c), alive 8
+[a, b, g, h] alive 4
+[a, g, h] alive 3
+[a, g, h] alive 6
+Some(a) Some(g)
+alive 3
+  panic: cannot clone a bomb
+clone failed: true alive 5
+  panic: no
+Ok("no") [g, bomb, z] alive 3
+  panic: (formatted)
+true
+[g, bomb, z] alive 3
+[g] alive 1
+alive 0
+1000 units, cap is max true
+1000
+[[], [0], [0, 1], [0, 1, 2]] 6
+4

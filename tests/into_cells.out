@@ -1,0 +1,30 @@
+Mutex { data: 5, poisoned: false, .. }
+Mutex { data: "a", poisoned: false, .. }
+RwLock { data: [1], poisoned: false, .. }
+RwLock { data: 'c', poisoned: false, .. }
+OnceCell(5)
+OnceLock(5) Err(4)
+RefCell { value: 5 }
+Cell { value: 5 }
+Mutex { data: 'x', poisoned: false, .. }
+Mutex { data: None, poisoned: false, .. }
+5
+5
+true
+"a/b"
+"x"
+"q"
+"q"
+[1, 2]
+[1, 2]
+[1]
+[120]
+[1, 2]
+[1]
+[127, 0, 0, 1]
+(1, 2) [1, 2]
+97 a 3 18446744073709551615
+"e" e
+"f" f
+Ready(4)
+ccc

@@ -128,6 +128,7 @@ const OPEN_TO_ALL: [&str; 13] =
 #[derive(Clone, Debug)]
 enum Pending {
     Collect(Ty, Ty),
+    Extend(Ty, Ty), // what `unzip` and `partition` fill, and with what
     Parse(Ty, Ty),
     Item(Ty, Ty),
     Assoc(Ty, String, Option<Box<Ty>>, Ty),
@@ -1030,6 +1031,11 @@ impl Cx {
             },
             (Ty::Tag(_, p), _) => self.matches(p, t, map),
             (Ty::Ref(_) | Ty::RefMut(_) | Ty::Fn(_, _), Ty::Var(v)) if self.kinds[*v] != 'a' => false,
+            // A `T` that is some float already, though not yet which, is no `V2<f64>`.
+            (Ty::Var(_), Ty::Con(_, _) | Ty::Ref(_) | Ty::RefMut(_) | Ty::Fn(_, _)) if !is_con(t, "_") => match self.root(p) {
+                Ty::Var(v) => self.kinds[*v] == 'a' || matches!(t, Ty::Con(m, _) if if self.kinds[*v] == 'f' { is_float(m) } else { is_int(m) || m == "Int" }),
+                known => self.matches(known, t, map),
+            },
             (_, Ty::Var(_)) | (Ty::Var(_), _) | (Ty::Proj(_, _, _), _) => true,
             (Ty::Con(m, _), _) | (_, Ty::Con(m, _)) if m == "_" => true,
             (Ty::Con(n, xs), Ty::Con(m, ys)) => {
@@ -1392,6 +1398,11 @@ impl Cx {
                     return Some(self.renormalize(&subst(&a.ty, &map)));
                 }
             }
+            if let (Ty::Con(n, x), "Target") = (&own, name) {
+                if n == "Box" || n == "Arc" {
+                    return Some(x[0].clone());
+                }
+            }
             return self.project(&peel_one(&own), name, of);
         }
         let t = self.shallow(t);
@@ -1492,7 +1503,14 @@ impl Cx {
                 _ if self.is_user(&con_name(&t)) => None,
                 _ => Some(strip(&t)),
             },
-            "Target" => self.deref_step(&t),
+            "Target" => match &t {
+                Ty::Con(n, args) if n == "Vec" && !is_slice(&t) => Some(slice_of(args[0].clone())),
+                Ty::Con(n, _) if n == "String" => Some(con("str")),
+                Ty::Con(n, _) if n == "std::PathBuf" => Some(con("std::Path")),
+                Ty::Con(n, _) if n == "std::OsString" => Some(con("std::OsStr")),
+                Ty::Con(n, _) if n == "std::CString" => Some(con("std::CStr")),
+                _ => self.deref_step(&t),
+            },
             "Err" => Some(con(parse_error(&con_name(&t)))),
             "Error" => Some(con("TryFromIntError")),
             "Owned" => Some(if is_con(&t, "str") { con("String") } else { t.clone() }),
@@ -2125,9 +2143,24 @@ impl Cx {
         match &p {
             Pending::Collect(target, item) => {
                 // An impl of the program's own is found by the items.
-                if self.known(target) && (self.known(item) || !self.is_user(&con_name(&self.shallow(target)))) {
+                // If there is only one, it says what the items are: they may be collected, too.
+                if self.known(target) {
                     let t = self.shallow(target);
+                    if !self.known(item) && self.is_user(&con_name(&t)) && self.collectors(&t, item).len() != 1 {
+                        return self.pending.push(p);
+                    }
                     self.solve_collect(&t, item);
+                    return;
+                }
+            }
+            Pending::Extend(target, item) => {
+                if self.known(target) {
+                    let t = self.shallow(target);
+                    if self.is_user(&con_name(&t)) {
+                        self.pending.push(Pending::Bound(t, con1("Extend", item.clone())));
+                    } else {
+                        self.solve_collect(&t, item);
+                    }
                     return;
                 }
             }
@@ -2435,7 +2468,7 @@ impl Cx {
                     let parts: Vec<Ty> = args.iter().map(|_| self.fresh()).collect();
                     self.unify(&tuple(parts.clone()), item);
                     for (a, p) in args.iter().zip(parts) {
-                        self.pending.push(Pending::Collect(a.clone(), p));
+                        self.pending.push(Pending::Extend(a.clone(), p));
                     }
                 }
                 _ if self.is_user(n) => {
@@ -3847,7 +3880,7 @@ impl Cx {
                     self.pending.push(Pending::Assoc(of, "=Idx".to_string(), None, item));
                 }
                 Ty::Con(tr, args) => {
-                    if self.traits.contains_key(tr) || tr == "Into" || tr == "FromIterator" || tr == "Borrow" || tr == "PartialEq" && !args.is_empty() || tr == "From" && self.is_user(&con_name(&self.shallow(&of))) || OPEN_TO_ALL.contains(&tr.as_str()) && self.impls.contains_key(tr) {
+                    if self.traits.contains_key(tr) || tr == "Into" || tr == "FromIterator" || tr == "Borrow" || (tr == "AsRef" || tr == "AsMut") && args.iter().any(is_slice) || tr == "PartialEq" && !args.is_empty() || tr == "From" && self.is_user(&con_name(&self.shallow(&of))) || OPEN_TO_ALL.contains(&tr.as_str()) && self.impls.contains_key(tr) {
                         let wanted: Vec<Ty> = args.iter().filter(|a| !is_binding(a)).map(|a| subst(a, &map)).collect();
                         let mut open = Vec::new();
                         for a in &wanted {
@@ -4293,6 +4326,24 @@ impl Cx {
                 self.unify(to, &of);
             }
             return !more || !matches!(to, Ty::Var(_));
+        }
+        if let ("AsRef" | "AsMut", Some(to)) = (name.as_str(), args.first()) {
+            // `impl AsRef<[U]>`: of a list its items, of a text its bytes.
+            let mut inner = strip(&of);
+            while is_con(&inner, "Rc") || is_con(&inner, "Cow") {
+                inner = strip(&crate::program::con_args(&inner)[0]);
+            }
+            if !self.is_user(&con_name(&inner)) {
+                if let (Ty::Con(_, u), true) = (to, is_slice(to) && has_var(to)) {
+                    let item = match con_name(&inner).as_str() {
+                        "Vec" | "Array" => crate::program::con_args(&inner)[0].clone(),
+                        "str" | "String" => con("u8"),
+                        _ => return !matches!(inner, Ty::Var(_)),
+                    };
+                    self.unify(&u[0], &item);
+                }
+                return !matches!(inner, Ty::Var(_));
+            }
         }
         if let ("Into", Some(to)) = (name.as_str(), args.first()) {
             // `impl From<usize> for Options` is what makes a usize `Into<Options>`.
@@ -7106,7 +7157,7 @@ impl Cx {
             // `(Vec<_>, Vec<_>)`: both are the same collection, of what comes along.
             "partition" if owner == "Iter" => {
                 if let Ty::Con(_, both) = &r {
-                    self.pending.push(Pending::Collect(both[0].clone(), item));
+                    self.pending.push(Pending::Extend(both[0].clone(), item));
                 }
             }
             "into" => self.pending.push(Pending::Into(rt.clone(), r.clone())),
@@ -7215,8 +7266,8 @@ impl Cx {
             }
             "unzip" if owner == "Iter" => {
                 if let (Ty::Con(_, a), Ty::Con(_, b)) = (self.shallow(&item), &r) {
-                    self.pending.push(Pending::Collect(b[0].clone(), a[0].clone()));
-                    self.pending.push(Pending::Collect(b[1].clone(), a[1].clone()));
+                    self.pending.push(Pending::Extend(b[0].clone(), a[0].clone()));
+                    self.pending.push(Pending::Extend(b[1].clone(), a[1].clone()));
                 }
             }
             "concat" | "join" | "connect" if owner == "Vec" => {

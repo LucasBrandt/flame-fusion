@@ -1,0 +1,25 @@
+write "a<12>" -> 5
+write "b\n\"" -> 3
+write "long " -> 5
+write "text" -> 4
+write "\"<3>" -> 4
+write "a muc" -> 5
+write "h lon" -> 5
+write "ger t" -> 5
+write "ext t" -> 5
+write "han t" -> 5
+write "he bu" -> 5
+write "ffer" -> 4
+0
+true
+write "x<1>" -> 4
+flush
+"a<12>b\n\"long text\"<3>a much longer text than the bufferx<1>"
+write "one\n" -> 4
+write "two<7>\n" -> 7
+write "three" -> 5
+flush
+Ok(()) Err(WriteZero)
+[97, 98, 99, 100, 101, 102]
+<5> Some("x")
+A

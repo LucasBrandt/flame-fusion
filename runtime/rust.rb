@@ -103,6 +103,13 @@ module Rust
 
   class Unsupported < NotImplementedError; end
 
+  # What `unzip` and `partition` make if it is of the program's own.
+  class Filled
+    attr_reader :list
+    def initialize(list, &extend) = (@list, @extend = list, extend)
+    def <<(x) = @extend.(@list, x)
+  end
+
   class Panic < StandardError
     attr_accessor :payload, :silent, :place
   end
@@ -1463,19 +1470,22 @@ module Rust
     end
 
     def partition(into = nil, other = into)
-      yes, no = [], []
+      yes, no = parts(into), parts(other)
       use_up { |x| ((@owned ? Rust.or_toss(self, x) { yield x } : yield(x)) ? yes : no) << x }
-      into ? Tuple[Iter.of(yes).gather(into), Iter.of(no).gather(other)] : Tuple[yes, no]
+      into ? Tuple[gathered(yes, into), gathered(no, other)] : Tuple[yes, no]
     rescue StandardError
-      [*no, *yes].each { |x| toss(x) }
+      [no, yes].grep(::Array) { |list| list.each { |x| toss(x) } }
       raise
     end
 
     def unzip(*into)
-      lists = into.map { [] }
+      lists = into.map { |how| parts(how) }
       use_up { |x| lists.each_with_index { |list, i| list << x[i] } }
-      Tuple.new(into.each_with_index.map { |how, i| Iter.of(lists[i]).gather(how) })
+      Tuple.new(lists.zip(into).map { |list, how| gathered(list, how) })
     end
+
+    def parts(how) = how.is_a?(Filled) ? how : []
+    def gathered(list, how) = list.equal?(how) ? how.list : Iter.of(list).gather(how)
 
     # ---- collecting ----
 

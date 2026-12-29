@@ -1,0 +1,67 @@
+0000  push  10      ; 0 -> 1
+0005  call  23      ; 0 -> 0
+000a  print         ; 1 -> 0
+000b  push  13      ; 0 -> 1
+0010  call  23      ; 0 -> 0
+0015  print         ; 1 -> 0
+0016  halt          ; 0 -> 0
+0017  dup           ; 1 -> 2
+0018  jz    43      ; 1 -> 0
+001d  dup           ; 1 -> 2
+001e  push  -1      ; 0 -> 1
+0023  add           ; 2 -> 1
+0024  call  23      ; 0 -> 0
+0029  mul           ; 2 -> 1
+002a  ret           ; 0 -> 0
+002b  pop           ; 1 -> 0
+002c  push  1       ; 0 -> 1
+0031  ret           ; 0 -> 0
+-- primes
+2
+3
+5
+7
+11
+13
+17
+19
+23
+29
+31
+37
+ok after 1537 steps, stack []
+-- factorial
+3628800
+at 0029: 13 mul 479001600 overflows
+-- text
+Hi☃�
+ok after 13 steps, stack [7, 7]
+-- underflow
+at 0005: stack underflow in add with stack [1]
+-- divide
+at 000a: DivideByZero
+-- min / -1
+at 000a: -2147483648 div -1 overflows
+-- runaway
+at 0000: StackOverflow with stack [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1
+-- loop
+at 0000: OutOfFuel
+-- bad address
+at 0005: BadAddress(99) with stack [3]
+-- falls off
+at 0005: BadAddress(5) with stack [1]
+-- wild jump
+at fffffffffffffffc: BadAddress(-4)
+-- syntax 1
+line 2: unknown instruction "frobnicate"
+-- syntax 2
+line 1: undefined label nowhere
+-- syntax 3
+line 1: unknown instruction "a:"
+-- syntax 4
+line 2: label x defined twice
+-- syntax 5
+line 3: push needs an operand
+-- syntax 6
+line 1: unexpected "4" after add
+at 0005: BadOpcode(119) with stack [1] / BadOpcode(119)

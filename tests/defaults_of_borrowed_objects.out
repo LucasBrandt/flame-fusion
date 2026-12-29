@@ -1,0 +1,47 @@
+&mut plain
+ref
+ref
+ref
+own below
+2205
+ref
+(1, "&mut plain")
+ref
+ref
+(3, "&mut &mut plain")
+ref
+(0, "&mut plain")
+box
+(0, "plain")
+box
+box
+box
+1701 0
+own below
+3
+&mut plain
+ref
+box
+ref
+box
+ref
+box
+box
+5205
+&mut plain
+ref
+ref
+ref
+own below
+8004
+4.5 9 shape of 9
+5 10 shape of 10
+4 8 shape of 8
+4.5 9 shape of 9
+9 18 shared shape of 18
+9.5 19 shape of 19
+9 18 shared shape of 18
+9 18 shape of 18
+shape of 8 shared shape of 18
+[9.0, 19.0, 3.0]
+["5 10 shape of 10", "10 20 shape of 20", "2 4 shape of 4"]

@@ -8619,6 +8619,12 @@ impl Gen {
     // The collector as an argument for public_send: `:to_a`, or `[:unzip, :to_a, :to_set]`.
     // The same as something to pass along. `item` is what will be collected.
     fn how(&mut self, t: &Ty, item: &Ty, line: usize) -> String {
+        if self.cx.is_user(&con_name(t)) && self.kind(t) == Kind::InPlace {
+            // The program's own, which has an `extend` for one item after another.
+            if let Some(c) = self.cx.callee(t, "extend", &vec![con1("Option", item.clone())]) {
+                return format!("Rust::Filled.new({}) {{ |list, x| list.{}(Some[x]) }}", self.default_of(t), self.name_ref(&c));
+            }
+        }
         let s = self.collector(t, item, line);
         match s.find('(') {
             Some(at) => format!("[:{}, {}]", &s[..at], &s[at + 1..s.len() - 1]),
