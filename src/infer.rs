@@ -294,7 +294,7 @@ pub fn peel(t: &Ty) -> Ty {
     match t {
         Ty::Con(n, args) => match n.as_str() {
             "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => peel(&args[0]),
-            "Pin" if !args.is_empty() => peel(&args[0]),
+            "Pin" => if args.is_empty() { t.clone() } else { peel(&args[0]) }
             "Arc" => con1("Rc", args[0].clone()),
             "ArcWeak" => con1("Weak", args[0].clone()),
             _ => t.clone(),
@@ -320,7 +320,7 @@ fn name_in(t: &Ty) -> &str {
     match t {
         Ty::Con(n, args) => match n.as_str() {
             "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => name_in(&args[0]),
-            "Pin" if !args.is_empty() => name_in(&args[0]),
+            "Pin" => if args.is_empty() { n } else { name_in(&args[0]) }
             "Arc" => "Rc",
             "ArcWeak" => "Weak",
             _ => n,
@@ -488,7 +488,7 @@ fn name_in_con(t: &Ty, name: &str) -> bool {
     match t {
         Ty::Con(n, args) => match n.as_str() {
             "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => is_con(&args[0], name),
-            "Pin" if !args.is_empty() => is_con(&args[0], name),
+            "Pin" => if args.is_empty() { n == name } else { is_con(&args[0], name) }
             "Arc" => name == "Rc",
             "ArcWeak" => name == "Weak",
             _ => n == name,
@@ -596,7 +596,7 @@ pub fn strip(t: &Ty) -> Ty {
     match t {
         Ty::Con(n, args) => match n.as_str() {
             "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => strip(&args[0]),
-            "Pin" if !args.is_empty() => strip(&args[0]),
+            "Pin" => if args.is_empty() { t.clone() } else { strip(&args[0]) }
             "Arc" => con1("Rc", args[0].clone()),
             "ArcWeak" => con1("Weak", args[0].clone()),
             _ => t.clone(),
@@ -1156,7 +1156,6 @@ impl Cx {
             },
             "Future" => name == "Future",
             "Iterator" => ["Iter", "Range", "RangeInclusive", "RangeFrom"].contains(&name.as_str()),
-            "DoubleEndedIterator" | "ExactSizeIterator" | "FusedIterator" => ["Iter", "Range", "RangeInclusive"].contains(&name.as_str()),
             // A function is Copy, and a closure can be: nobody wrote down which this is.
             "Copy" => self.is_copy(&settled(&self.resolved(&t))) || matches!(t, Ty::Fn(_, _)),
             "Display" => !self.is_user(&name) && !["Vec", "Array", "HashMap", "Option", "Result", "tuple", "()"].contains(&name.as_str()),
@@ -1431,7 +1430,7 @@ impl Cx {
         match t {
             Ty::Con(n, args) => match n.as_str() {
                 "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => self.shallow(&args[0]),
-                "Pin" if !args.is_empty() => self.shallow(&args[0]),
+                "Pin" => if args.is_empty() { t.clone() } else { self.shallow(&args[0]) }
                 "Arc" => con1("Rc", args[0].clone()),
                 "ArcWeak" => con1("Weak", args[0].clone()),
                 _ => t.clone(),
@@ -3404,7 +3403,7 @@ impl Cx {
                     self.pending.push(Pending::Assoc(of, "=Idx".to_string(), None, item));
                 }
                 Ty::Con(tr, args) => {
-                    if self.traits.contains_key(tr) || tr == "Into" || tr == "FromIterator" || OPEN_TO_ALL.contains(&tr.as_str()) && self.impls.contains_key(tr) {
+                    if self.traits.contains_key(tr) || tr == "Into" || tr == "FromIterator" || tr == "Borrow" || OPEN_TO_ALL.contains(&tr.as_str()) && self.impls.contains_key(tr) {
                         let wanted: Vec<Ty> = args.iter().filter(|a| !is_binding(a)).map(|a| subst(a, &map)).collect();
                         let mut open = Vec::new();
                         for a in &wanted {
@@ -3663,6 +3662,13 @@ impl Cx {
         if !has_var(&of) && !args.iter().any(|a| has_var(a)) {
             return true;
         }
+        if let ("Borrow", [arg]) = (name.as_str(), &args[..]) {
+            // A u8 can only be borrowed as one: `set.get(&0)` of a set of them.
+            if is_int(&con_name(&of)) || is_float(&con_name(&of)) {
+                self.unify(arg, &of);
+            }
+            return !matches!(of, Ty::Var(_));
+        }
         if name == "FromIterator" && args.len() == 1 && !self.is_user(&con_name(&of)) {
             if ["Vec", "VecDeque", "LinkedList", "HashSet", "BTreeSet", "BinaryHeap", "HashMap", "BTreeMap", "Option", "Result"].contains(&con_name(&of).as_str()) && !is_slice(&of) {
                 self.solve_collect(&of, &args[0]);
@@ -3732,7 +3738,7 @@ impl Cx {
                 self.unify(&t, &f);
             }
             if let Ty::Con(n, a) = &b {
-                if n == "Into" || self.impls.contains_key(n) && self.traits.contains_key(n) {
+                if n == "Into" || n == "Borrow" || self.impls.contains_key(n) && self.traits.contains_key(n) {
                     let t = subst(&t, &map);
                     let t = self.holes(&t);
                     let a = a.iter().filter(|a| !is_binding(a)).map(|a| subst(a, &map)).collect();

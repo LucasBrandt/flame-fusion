@@ -87,12 +87,15 @@ module Rust
   INT_RANGES[:usize] = INT_RANGES[:u64]
 
   # x.i32 is a checked result, x.as_i32 is an `as` cast.
+  # What fits in 64 bits nearly always fits in 62, and Ruby compares those much faster.
   INT_RANGES.each do |name, range|
     lo, hi = range.begin, range.end
+    small = lo.zero? ? "self >= 0 && self <= #{(1 << 62) - 1}" : "self <= #{(1 << 62) - 1} && self >= #{-(1 << 62)}"
+    small = hi >= 1 << 62 ? "(#{small}) || " : ""
     wrap = lo.zero? ? "self & #{hi}" : "((self + #{-lo}) & #{hi - lo}) - #{-lo}"
     ::Integer.class_eval <<~RUBY, __FILE__, __LINE__ + 1
-      def #{name} = (self <= #{hi} && self >= #{lo}) ? self : raise(Rust::Unsaid, "arithmetic overflow".freeze)
-      def as_#{name} = (self <= #{hi} && self >= #{lo}) ? self : #{wrap}
+      def #{name} = (#{small}(self <= #{hi} && self >= #{lo})) ? self : raise(Rust::Unsaid, "arithmetic overflow".freeze)
+      def as_#{name} = (#{small}(self <= #{hi} && self >= #{lo})) ? self : #{wrap}
     RUBY
   end
 
@@ -278,13 +281,15 @@ module Rust
         # There is only one of it: see `specialize`, and `method_added` for types that compare their own way.
         c.alias_method(:==, :equal?)
         c.alias_method(:===, :equal?)
+        c.alias_method(:deep_dup, :itself)
+        c.alias_method(:bit_dup, :itself)
         c[]
       end
 
       def method_added(name)
         super
-        return unless name == :==
-        constants(false).map { |c| const_get(c) }.each { |v| v.class.remove_method(:==) if v.is_a?(self) && v.class.method_defined?(:==, false) }
+        return unless name == :== || name == :deep_dup || name == :bit_dup
+        constants(false).map { |c| const_get(c) }.each { |v| v.class.remove_method(name) if v.is_a?(self) && v.class.method_defined?(name, false) }
       end
 
       def variant(name, fields, positional, discr = nil)
@@ -303,8 +308,6 @@ module Rust
     def discr = self.class.discr
     def discr_key = discr
     def unit? = false
-    def deep_dup = unit? ? self : super
-    def bit_dup = unit? ? self : super
     def order_key = [discr, *deconstruct]
   end
 
@@ -5449,8 +5452,13 @@ module Rust
     end
 
     def drop(x)
+      return if x.nil?
       case x
-      when nil, ::Integer, Float, Symbol, ::String, true, false then nil
+      when Proc
+        f = x.instance_variable_get(:@cleanup)
+        x.instance_variable_set(:@cleanup, nil) if f
+        f&.call
+      when ::Integer, Float, Symbol, ::String, true, false then nil
       when Option::Some, Result, Poll then x.is_a?(Poll) && x.is_pending ? nil : drop(x.move_out(0))
       when Reverse then drop(x.move_out(0))
       when Value
@@ -5471,10 +5479,6 @@ module Rust
       when Lazy then drop(x.peek)
       when Dyn then drop(x.v)
       when PoisonError then drop(x.into_inner)
-      when Proc
-        f = x.instance_variable_get(:@cleanup)
-        x.instance_variable_set(:@cleanup, nil) if f
-        f&.call
       end
       nil
     end

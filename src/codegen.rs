@@ -284,6 +284,14 @@ fn has_wild(p: &Pat) -> bool {
 
 // `A(x) | B(x)` nested anywhere: every way to pick one alternative each time. If the pattern has any
 // variables, Ruby does not allow `_` in alternatives either.
+// `a | b | c`, one by one.
+fn either(p: &Pat) -> Vec<&Pat> {
+    match &p.kind {
+        PatKind::Or(ps) => ps.iter().flat_map(either).collect(),
+        _ => vec![p],
+    }
+}
+
 fn spread(p: &Pat) -> Vec<Pat> {
     spread_in(p, has_binds(p))
 }
@@ -5359,6 +5367,7 @@ impl Gen {
         if arms.is_empty() {
             return "nil".to_string();
         }
+        let dispatched = self.dispatched(arms);
         let outer = self.quiet;
         for a in arms {
             let alts = match &a.pat.kind {
@@ -5388,9 +5397,9 @@ impl Gen {
                             // Before the pattern brings in a variable of the same name.
                             from = Some(if let ExprKind::Path(_) = &subject.kind { format!("{} = nil", self.expr(subject)) } else { self.move_out(subject) });
                         }
-                        let s = self.pat(&p);
+                        let s = if dispatched { either(&p).iter().map(|x| self.pat(x)).collect::<Vec<_>>().join(", ") } else { self.pat(&p) };
                         self.takes.extend(from);
-                        format!("in {}", if s.starts_with("[") && s.ends_with("]") && s != "[]" { s } else { strip_parens(&s) })
+                        format!("{} {}", if dispatched { "when" } else { "in" }, if s.starts_with("[") && s.ends_with("]") && s != "[]" { s } else { strip_parens(&s) })
                     }
                 };
                 self.same_names = same;
@@ -5432,7 +5441,7 @@ impl Gen {
                 }
                 if head == "else" {
                     self.quiet = outer;
-                    if !out.contains("\nin ") {
+                    if !dispatched && !out.contains("\nin ") {
                         // Ruby has no `case` without an `in`.
                         let subject = first;
                         return if is_word(&subject) { body } else { format!("begin\n{}\nend", indent(&format!("{}\n{}", subject, body))) };
@@ -5445,6 +5454,34 @@ impl Gen {
         self.quiet = outer;
         out.push_str("\nend");
         out
+    }
+
+    // Is this a choice between plain values? Ruby finds the right `when "a", "b"` by a single look into a table,
+    // but tries one `in "a" | "b"` after the other.
+    fn dispatched(&self, arms: &Vec<Arm>) -> bool {
+        let mut values = 0;
+        for (i, a) in arms.iter().enumerate() {
+            if a.guard.is_some() {
+                return false;
+            }
+            if let PatKind::Wild = &a.pat.kind {
+                return i == arms.len() - 1 && values > 2;
+            }
+            for p in either(&a.pat) {
+                let PatKind::Lit(e) = &p.kind else { return false };
+                let plain = match &e.kind {
+                    ExprKind::Int(_, _) => is_int(&con_name(&self.ty(e))),
+                    ExprKind::Str(_) => con_name(&self.ty(e)) == "str",
+                    ExprKind::Char(_) => true,
+                    _ => false,
+                };
+                if !plain {
+                    return false;
+                }
+                values += 1;
+            }
+        }
+        false
     }
 
     // ---- closures ----

@@ -441,7 +441,15 @@ pub fn die(line: usize, msg: &str) -> ! {
 // Calls `f` on every expression below `e`, outermost first, closures included.
 pub fn walk(e: &Expr, f: &mut dyn FnMut(&Expr)) {
     f(e);
+    // The common ones come first, since this is asked of everything.
     match &e.kind {
+        ExprKind::Path(_) | ExprKind::Int(_, _) | ExprKind::Str(_) => {}
+        ExprKind::Call(a, args) | ExprKind::Method(a, _, _, args) => {
+            walk(a, f);
+            for x in args {
+                walk(x, f);
+            }
+        }
         ExprKind::Unary(_, a) | ExprKind::Ref(_, a) | ExprKind::Field(a, _) | ExprKind::Cast(a, _) => walk(a, f),
         ExprKind::Try(a) | ExprKind::Await(a) | ExprKind::Let(_, a) | ExprKind::Closure(_, a, _) => walk(a, f),
         ExprKind::Binary(_, a, b) | ExprKind::Assign(_, a, b) => {
@@ -451,12 +459,6 @@ pub fn walk(e: &Expr, f: &mut dyn FnMut(&Expr)) {
         ExprKind::Index(a, b) | ExprKind::Repeat(a, b, _) => {
             walk(a, f);
             walk(b, f);
-        }
-        ExprKind::Call(a, args) | ExprKind::Method(a, _, _, args) => {
-            walk(a, f);
-            for x in args {
-                walk(x, f);
-            }
         }
         ExprKind::Tuple(args) | ExprKind::Array(args, _) | ExprKind::Macro(_, args) => {
             for x in args {
