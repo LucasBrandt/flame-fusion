@@ -105,7 +105,8 @@ module Rust
     # ---- the environment ----
 
     def native(s) = (+s.dup).force_encoding("UTF-8")
-    def args = [$PROGRAM_NAME, *ARGV].map { |s| native(s) }
+    ARG0 = ENV.delete("VERNEUIL_ARG0") # see `command`
+    def args = [ARG0 || $PROGRAM_NAME, *ARGV].map { |s| native(s) }
     def getenv(key) = key.empty? || key.b.match?(/[=\0]/n) ? None : ((v = ENV[key]) ? Some[native(v)] : None)
     def environ = ENV.map { |k, v| Tuple[native(k), native(v)] }
 
@@ -272,13 +273,17 @@ module Rust
       env = vars.to_h { |k, v| [k, v.some? ? v.unwrap : nil] }
       opts = { unsetenv_others: clear, close_others: true }
       opts[:chdir] = dir.unwrap.s if dir.some?
-      return [env, [RbConfig.ruby, RbConfig.ruby], *("--disable-gems" unless defined?(Gem)), argv[0], *argv[2..], opts] if itself?(argv[0])
+      env["VERNEUIL_ARG0"] = argv[1] if (again = itself?(argv[0].include?("/") ? File.expand_path(argv[0], opts[:chdir] || ".") : argv[0])) && argv[1] != argv[0]
+      return [env, [RbConfig.ruby, RbConfig.ruby], *("--disable-gems" unless defined?(Gem)), argv[0], *argv[2..], opts] if again
       [env, [argv[0], argv[1]], *argv[2..], opts]
     end
 
     # A program that starts itself again, by the name it got as its first argument. That is not a file the
-    # system knows how to run, unless somebody made it one.
-    def itself?(program) = File.file?(program) && !File.executable?(program) && File.identical?(program, $PROGRAM_NAME)
+    # system knows how to run, unless somebody made it one. A copy of it is as good.
+    def itself?(program)
+      return false if !File.file?(program) || File.executable?(program) || !File.file?($PROGRAM_NAME)
+      File.identical?(program, $PROGRAM_NAME) || File.size(program) == File.size($PROGRAM_NAME) && File.binread(program) == File.binread($PROGRAM_NAME)
+    end
 
     def spawn(argv, vars, clear, dir, group, kinds, given)
       try do

@@ -1,0 +1,11 @@
+self in "two" as a path
+false
+
+copy in "two" as a path
+false
+
+other in "one" as somebody
+false
+
+Error { kind: InvalidInput, message: "nul byte found in provided data" }
+Err(Error { kind: InvalidInput, message: "nul byte found in provided data" })

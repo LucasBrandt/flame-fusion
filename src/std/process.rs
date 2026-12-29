@@ -500,6 +500,7 @@ impl Command {
     }
 
     fn start(&self, stdin: &str, stdout: &str, stderr: &str) -> io::Result<Child> {
+        self.checked()?;
         let mut kinds = Vec::new();
         let mut given = Vec::new();
         for (cfg, default) in [(&self.stdin, stdin), (&self.stdout, stdout), (&self.stderr, stderr)] {
@@ -540,7 +541,19 @@ impl Command {
         self.start("inherit", "inherit", "inherit")?.wait()
     }
 
+    // What the system could not tell from the end of the text.
+    fn checked(&self) -> io::Result<()> {
+        let texts = self.argv().into_iter().chain(self.changes().into_iter().flat_map(|(k, v)| [Some(k), v]).flatten());
+        if texts.chain(self.dir.iter().map(|d| d.as_os_str().to_os_string())).any(|s| s.as_encoded_bytes().contains(&0)) {
+            return Err(io::plain_error(io::ErrorKind::InvalidInput, "nul byte found in provided data"));
+        }
+        Ok(())
+    }
+
     pub fn replace_process(&mut self) -> io::Error {
+        if let Err(e) = self.checked() {
+            return e;
+        }
         io::Error::from_raw_os_error(exec(self.argv(), self.changes(), self.clear, self.dir.as_deref()))
     }
 
