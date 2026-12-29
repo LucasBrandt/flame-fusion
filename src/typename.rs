@@ -197,6 +197,9 @@ static BY_NAME: OnceLock<HashMap<&'static str, (&'static str, usize)>> = OnceLoc
 pub fn unknown(t: &Ty, homes: &Homes) -> Option<String> {
     match t {
         Ty::Con(n, args) => {
+            if let Some(name) = n.strip_prefix('=') {
+                return args.iter().find_map(|a| unknown(a, homes)).filter(|_| !name.is_empty());
+            }
             let plain = ["tuple", "*ptr", "()", "!", "str", "bool", "char", "[]", "Vec", "Array"];
             let own = homes.public(n.strip_prefix("dyn ").unwrap_or(n));
             let named = plain.contains(&own) || own.starts_with('#') || own == "also" || crate::infer::is_int(own) || crate::infer::is_float(own);
@@ -252,6 +255,9 @@ pub fn full_name(t: &Ty, homes: &Homes) -> String {
             }
             if let Some(count) = n.strip_prefix('#') {
                 return count.to_string();
+            }
+            if let Some(name) = n.strip_prefix('=') {
+                return format!("{} = {}", name, full_name(&args[0], homes));
             }
             let own = n.strip_prefix("dyn ").unwrap_or(n);
             let own = homes.public(own);

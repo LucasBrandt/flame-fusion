@@ -1544,6 +1544,26 @@ impl Cx {
             Ty::Var(_) | Ty::Param(_) | Ty::Proj(_, _, _) => return None,
             _ => {}
         }
+        if let Ty::Con(n, args) = &t {
+            // `dyn Tree<Value = T>` says it itself.
+            let named = format!("={}", name);
+            if let Some(Ty::Con(_, to)) = args.iter().find(|a| n.starts_with("dyn ") && is_con(a, &named)) {
+                return Some(to[0].clone());
+            }
+            // `trait Small: Tree<Value = u8>`
+            if let Some(tr) = n.strip_prefix("dyn ") {
+                let mut todo = vec![tr.to_string()];
+                while let Some(def) = todo.pop().and_then(|tr| self.traits.get(&tr)) {
+                    for s in &def.supers {
+                        if let Some(Ty::Con(_, to)) = crate::program::con_args(s).iter().find(|a| is_con(a, &named)) {
+                            let map = def.generics.iter().map(|g| g.name.clone()).zip(args.iter().cloned()).collect();
+                            return Some(self.renormalize(&subst(&to[0], &map)));
+                        }
+                        todo.push(con_name(s));
+                    }
+                }
+            }
+        }
         let (tr, args) = match of {
             Some(Ty::Con(n, args)) => (n.clone(), args.clone()),
             _ => (String::new(), Vec::new()),

@@ -1519,8 +1519,11 @@ impl Parser {
                     };
                 }
                 Ty::Con(name, args) => {
-                    let plain: Vec<Ty> = args.iter().filter(|a| !is_binding(a)).cloned().collect();
-                    return Ty::Con(format!("dyn {}", name), plain);
+                    // `dyn Tree<Value = T>`: the types it names come last, in alphabetical order.
+                    let (mut named, mut all): (Vec<Ty>, Vec<Ty>) = args.iter().cloned().partition(|a| is_binding(a));
+                    named.sort_by_key(|t| crate::infer::con_name(t));
+                    all.extend(named);
+                    return Ty::Con(format!("dyn {}", name), all);
                 }
                 other if marked => return con1("dynfn", other.clone()),
                 other if self.low => return con1("closure", other.clone()),

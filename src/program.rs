@@ -1434,7 +1434,7 @@ fn method_word(base: &str, name: &str) -> String {
     if is_word(base) { base.to_string() } else { method_ident(name) }
 }
 
-fn con_args(t: &Ty) -> Vec<Ty> {
+pub fn con_args(t: &Ty) -> Vec<Ty> {
     match peel(t) {
         Ty::Con(_, a) => a,
         _ => Vec::new(),

@@ -1,0 +1,3 @@
+dyn_type_names::S<dyn dyn_type_names::Tree<Value = u8>>
+alloc::boxed::Box<dyn dyn_type_names::Q<u8, A = char, B = u8>>
+false
