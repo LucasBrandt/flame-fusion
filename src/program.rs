@@ -480,6 +480,9 @@ impl Gen {
         };
         let (home, self_args) = if sig.owner.is_empty() {
             (String::new(), String::new())
+        } else if let (Ty::Ref(_), true) = (&c.self_ty, sig.self_kind != SelfKind::Static && self.wants_cell(&c.self_ty)) {
+            // `impl Trait for &T`, where a reference to a number is a place: whatever that is.
+            ("Rust::Cellular".to_string(), show(&own))
         } else if self.cx.is_user(&name) {
             (name, args_of(&own))
         } else {
@@ -1500,7 +1503,7 @@ impl Gen {
                     }
                     continue;
                 }
-                let word = if h == "Rust::Bool" || h == "Rust::Bounds" { "module" } else { "class" };
+                let word = if ["Rust::Bool", "Rust::Bounds", "Rust::Cellular"].contains(&h.as_str()) { "module" } else { "class" };
                 out.push(format!("{} {}\n{}\nend", word, h, indent(&parts.join("\n\n"))));
                 // Ruby has two classes for what Rust calls functions.
                 if h == "Proc" && done.iter().any(|t| t.contains("method(:")) {

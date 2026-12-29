@@ -6288,7 +6288,7 @@ impl Gen {
     }
 
     // Is there a reference in here that has to be a cell?
-    fn wants_cell(&self, t: &Ty) -> bool {
+    pub fn wants_cell(&self, t: &Ty) -> bool {
         match t {
             Ty::Ref(x) => self.is_placed(x),
             Ty::RefMut(x) => self.kind(x) != Kind::InPlace,
