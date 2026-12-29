@@ -1392,6 +1392,10 @@ impl Gen {
         if base.len() == 2 && base.starts_with('_') && is_digits(&base[1..]) {
             base = format!("_{}", base); // `_1` belongs to Ruby
         }
+        // `me` is self where that has to be a cell, and these are Gen::temp's.
+        if base == "me" || base.strip_prefix("tmp_").is_some_and(is_digits) {
+            base.push('_');
+        }
         if self.same_names {
             let last = self.scopes.len() - 1;
             if let Some(n) = self.scopes[last].names.iter().rev().find(|n| n.rust == name) {
