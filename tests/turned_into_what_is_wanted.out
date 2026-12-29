@@ -1,0 +1,7 @@
+8
+Ok(Re { w: 1.5 }) Err("Re to Ci") Err("Ci to Re")
+Re { w: 1.5 }
+Err("Re to Ci")
+Ok(Re { w: 1.5 })
+8 m5
+[Re { w: 2.0 }]

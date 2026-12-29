@@ -221,6 +221,7 @@ pub struct Cx {
     locals: Vec<Local>,
     looped: Vec<(Ty, usize)>, // what a `for` goes over before its type is known, and the line
     froms: Vec<(usize, Vec<usize>, Ty)>, // see `number_froms`: the path, the impls, the number
+    turned: Vec<(usize, Vec<usize>, Ty)>, // calls of `into` that several impls of the program could be: the call, the impls, what it gives
     tries: Vec<(Ty, Ty)>, // for every `?`, the error it meets and the one it returns
     pending: Vec<Pending>,
     pub given: HashMap<String, Vec<Ty>>, // the current function's bounds: see select.rs
@@ -4050,6 +4051,7 @@ impl Cx {
         std::mem::swap(&mut self.pending, &mut other.pending);
         std::mem::swap(&mut self.tries, &mut other.tries);
         std::mem::swap(&mut self.froms, &mut other.froms);
+        std::mem::swap(&mut self.turned, &mut other.turned);
         std::mem::swap(&mut self.want, &mut other.want);
         std::mem::swap(&mut self.expect, &mut other.expect);
         std::mem::swap(&mut self.res, &mut other.res);
@@ -4087,6 +4089,7 @@ impl Cx {
         self.tries = Vec::new();
         self.looped = Vec::new();
         self.froms = Vec::new();
+        self.turned = Vec::new();
         self.want = None;
         self.expect = HashMap::new();
         self.res = HashMap::new();
@@ -4235,6 +4238,12 @@ impl Cx {
         for (t, line) in std::mem::take(&mut self.looped) {
             if self.item_of(&t).is_none() {
                 die(line, &format!("cannot iterate over `{}`", show(&self.full(&t))));
+            }
+        }
+        for (at, ids, gives) in std::mem::take(&mut self.turned) {
+            let id = ids.iter().copied().find(|i| self.matches(&self.sigs[*i].ret, &gives, &mut HashMap::new()));
+            if let (Some(id), Some(res)) = (id, self.res.get_mut(&at)) {
+                res.callee.sig = id;
             }
         }
         for (at, ids, arg) in std::mem::take(&mut self.froms) {
@@ -5126,7 +5135,7 @@ impl Cx {
             _ => {
                 let direct = match &e.kind {
                     ExprKind::Call(_, _) | ExprKind::Struct(_, _, _) | ExprKind::Path(_) => true,
-                    ExprKind::Method(_, _, _, args) => args.iter().any(|a| matches!(a.kind, ExprKind::Closure(_, _, _))),
+                    ExprKind::Method(_, name, _, args) => name == "into" || name == "try_into" || args.iter().any(|a| matches!(a.kind, ExprKind::Closure(_, _, _))),
                     _ => false,
                 };
                 // `Iter` stands for "anything iterable", so it says nothing about the value itself.
@@ -7159,6 +7168,31 @@ impl Cx {
                 }
             }
         }
+        if args.is_empty() && (name == "into" || name == "try_into") && self.sigs[res.callee.sig].user {
+            // `impl TryInto<Circle> for Shape` and `impl TryInto<Square> for Shape`: what is wanted decides, now or later.
+            let of = self.sigs[res.callee.sig].trait_name.clone();
+            let mut ids = self.lookup_all(&res.recv, name);
+            ids.retain(|i| self.sigs[*i].user && self.sigs[*i].trait_name == of && !self.sigs[*i].in_trait);
+            if ids.len() > 1 && ids.iter().all(|i| self.sigs[*i].generics.is_empty()) {
+                let gives = match (&want, result_args(&self.sigs[ids[0]].ret)) {
+                    (Some(w), _) => w.clone(),
+                    (None, Some(first)) => {
+                        let same = ids.iter().all(|i| result_args(&self.sigs[*i].ret).is_some_and(|r| r[1] == first[1]));
+                        let error = if same { first[1].clone() } else { self.fresh() };
+                        Ty::Con("Result".to_string(), vec![self.fresh(), error])
+                    }
+                    _ => self.fresh(),
+                };
+                ids.retain(|i| self.matches(&self.sigs[*i].ret, &gives, &mut HashMap::new()));
+                if let [id] = ids.as_slice() {
+                    res.callee.sig = *id;
+                } else {
+                    self.turned.push((e.id, ids, gives.clone()));
+                    self.res.insert(e.id, res);
+                    return gives;
+                }
+            }
+        }
         // `let x = 5; x.name(); takes_u8(x)`: which `name` that is shows later.
         if let Some(decl) = self.of_number(&res.recv, res.callee.sig).or_else(|| self.undecided(&res, args)) {
             res.callee.sig = decl;
@@ -7207,7 +7241,7 @@ impl Cx {
         self.relate(&i.callee);
         let sig = self.sigs[i.callee.sig].clone();
         let prelude = !sig.user;
-        self.hoped = want.map(|w| (i.ret.clone(), w));
+        self.hoped = want.filter(|_| !args.is_empty()).map(|w| (i.ret.clone(), w));
         self.check_args(args, &i.params);
         let r = i.ret;
         if prelude {

@@ -473,9 +473,7 @@ impl Parser {
     // `#[macro_use] extern crate name;`
     pub fn use_macros(&mut self, name: &str) {
         if let Some(root) = self.mods.module(self.cur, &vec!["::".to_string(), name.to_string()]) {
-            let names: Vec<String> = self.mods.list[root].exports.iter().cloned().collect();
-            for n in names {
-                let id = self.mods.list[root].macros[&n];
+            for (n, id) in self.mods.macros_at(root, self.cur, &mut Vec::new()) {
                 self.set_macro(&n, id);
             }
         }

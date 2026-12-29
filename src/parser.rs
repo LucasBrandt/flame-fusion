@@ -159,7 +159,7 @@ pub fn is_low(toks: &[Tok]) -> bool {
 // Functions of std's traits that are no more than these methods, one after the other. Which type
 // `From::from` makes only shows in what becomes of it, just as with `into`.
 fn by_method(p: &Path) -> &'static [&'static str] {
-    let at = usize::from(p.canon[0] == "ops");
+    let at = usize::from(p.canon.len() == 3 && ["ops", "iter", "convert"].contains(&p.canon[0].as_str()));
     if p.owner.is_some() || p.canon.len() != 2 + at || !p.gens.is_empty() || !p.owner_gens.is_empty() {
         return &[];
     }

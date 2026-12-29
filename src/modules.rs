@@ -945,6 +945,29 @@ impl Modules {
         None
     }
 
+    // The macros at the root of a crate: its own, and what it passes on, as in `pub use darling_macro::*`.
+    pub fn macros_at(&self, m: usize, by: usize, seen: &mut Vec<usize>) -> Vec<(String, usize)> {
+        if seen.contains(&m) {
+            return Vec::new();
+        }
+        seen.push(m);
+        let module = &self.list[m];
+        let mut out = Vec::new();
+        for g in module.globs.iter().filter(|g| self.reaches(by, m, g.vis)) {
+            if let Some(at) = self.module(m, &g.path) {
+                out.extend(self.macros_at(at, by, seen));
+            }
+        }
+        for (name, _) in module.macro_uses.iter().chain(&module.uses).filter(|(_, u)| self.reaches(by, m, u.vis)) {
+            if let Some(id) = self.macro_in(m, name, &mut Vec::new()) {
+                out.push((name.clone(), id));
+            }
+        }
+        // Its own last: they come first.
+        out.extend(module.exports.iter().map(|n| (n.clone(), module.macros[n])));
+        out
+    }
+
     // `pub use std::eprintln as warn;`: what std calls the macro that this path leads to.
     pub fn std_macro(&self, m: usize, segs: &Vec<String>) -> Option<String> {
         let name = &segs[segs.len() - 1];
