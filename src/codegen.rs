@@ -7781,6 +7781,14 @@ impl Gen {
                         } else {
                             self.lend_copies(&c, &args.iter().collect::<Vec<_>>(), None);
                             let mut vals = self.vals(args);
+                            if self.cx.low && ["Rc", "Weak"].contains(&sig.owner.as_str()) {
+                                // `Arc::strong_count(&x)`, where a reference to an Arc is a cell with the Arc in it.
+                                for (a, v) in args.iter().zip(vals.iter_mut()) {
+                                    if matches!(self.own_ty(a), Ty::Ref(x) if self.is_placed(&x)) {
+                                        *v = format!("{}.v", atom(v));
+                                    }
+                                }
+                            }
                             if sig.name == "from" && !sig.user && args.len() == 1 {
                                 if let Some(copy) = self.owned_list(&vals[0], &self.own_ty(&args[0]), &out) {
                                     if sig.owner == "Vec" {
@@ -7824,8 +7832,8 @@ impl Gen {
                             self.coerce(recv, &strip_ref(&have), &c.self_ty)
                         }
                         // The method is one of Integer's, and a reference to a number may be a cell here.
-                        ExprKind::Ref(false, inner) if sig.user && matches!(&have, Ty::Ref(x) if self.is_placed(x)) => self.hold(inner),
-                        _ if sig.user && matches!(&have, Ty::Ref(x) if self.is_placed(x)) => format!("{}.v", atom(&self.val(&args[0]))),
+                        ExprKind::Ref(false, inner) if matches!(&have, Ty::Ref(x) if self.is_placed(x)) => self.hold(inner),
+                        _ if matches!(&have, Ty::Ref(x) if self.is_placed(x)) => format!("{}.v", atom(&self.val(&args[0]))),
                         _ => self.val(&args[0]),
                     };
                     let kept = |t: &Ty| is_con(&strip_ref(t), "ManuallyDrop") && !is_con(&c.self_ty, "ManuallyDrop");
@@ -8263,7 +8271,11 @@ impl Gen {
             wants_ref = self.kind(&self.cx.full(t)) != Kind::InPlace;
         }
         let mut name = name;
-        let twin = if name == "as_ref" { "as_mut".to_string() } else { format!("{}_mut", name) };
+        let twin = match name {
+            "as_ref" => "as_mut".to_string(),
+            "get_or_init" => "get_mut_or_init".to_string(),
+            _ => format!("{}_mut", name),
+        };
         let parts = self.placed.contains("[]") && has_slice(&out);
         let mut only_reads = false; // no reason to call a `deref_mut` on the way
         // The keys of a map have no place, so it is up to the values.

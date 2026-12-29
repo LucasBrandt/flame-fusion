@@ -5006,6 +5006,7 @@ module Rust
   class OnceLock < Cell
     def initialize(v = None) = (@v, @once = v, Once.new)
     def get_or_init = (fill { yield } unless @v.some?; @v.unwrap)
+    def get_or_init_ref = (fill { yield } unless @v.some?; @v.ref_at(0))
     def get = @v
     def get_mut = @v
     def get_mut_ref = as_mut_ref

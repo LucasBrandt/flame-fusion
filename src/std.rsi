@@ -1529,6 +1529,7 @@ impl<T> OnceLock<T> {
     #[rb("$0.get_mut$M")] fn get_mut(&mut self) -> Option<&mut T>;
     fn set(&self, x: T) -> Result<(), T>;
     #[rb("$0.get_or_init")] fn get_or_init<F: Fn() -> T>(&self, f: F) -> &T;
+    #[rb("$0.get_or_init$M")] fn get_mut_or_init<F: Fn() -> T>(&mut self, f: F) -> &mut T;
     fn wait(&self) -> &T;
     fn take(&mut self) -> Option<T>;
     #[rb("$0.v")] fn into_inner(self) -> Option<T>;
