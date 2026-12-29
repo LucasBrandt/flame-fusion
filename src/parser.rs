@@ -2539,33 +2539,32 @@ impl Parser {
 
     fn prefixed_expr(&mut self) -> Expr {
         let line = self.line();
-        if self.is("..") || self.is("..=") {
-            return self.expr(); // `&..3`
-        }
-        if self.is("&&") {
-            self.split(self.pos, 1);
-            self.pos += 1;
-            let e = self.prefixed();
-            return self.prefix(line, "&".to_string(), e);
-        }
-        if self.eat("&") {
-            if self.is("raw") && (self.is_at(1, "const") || self.is_at(1, "mut")) {
+        if self.kind() == T::Punct {
+            if self.is("..") || self.is("..=") {
+                return self.expr(); // `&..3`
+            }
+            if self.is("&&") {
+                self.split(self.pos, 1);
                 self.pos += 1;
-                let op = format!("&raw {}", self.advance());
+                let e = self.prefixed();
+                return self.prefix(line, "&".to_string(), e);
+            }
+            if self.eat("&") {
+                if self.is("raw") && (self.is_at(1, "const") || self.is_at(1, "mut")) {
+                    self.pos += 1;
+                    let op = format!("&raw {}", self.advance());
+                    let e = self.prefixed();
+                    return self.prefix(line, op, e);
+                }
+                let m = self.eat("mut");
+                let e = self.prefixed();
+                return self.prefix(line, if m { "&mut" } else { "&" }.to_string(), e);
+            }
+            if self.is("-") || self.is("!") || self.is("*") {
+                let op = self.advance();
                 let e = self.prefixed();
                 return self.prefix(line, op, e);
             }
-            let m = self.eat("mut");
-            let e = self.prefixed();
-            return self.prefix(line, if m { "&mut" } else { "&" }.to_string(), e);
-        }
-        if self.is("-") || self.is("!") || self.is("*") {
-            let op = self.advance();
-            let e = self.prefixed();
-            return self.prefix(line, op, e);
-        }
-        if self.is("..") || self.is("..=") {
-            return self.expr(); // `&..3`
         }
         let at = self.pos;
         let e = self.primary();
@@ -2622,6 +2621,10 @@ impl Parser {
     fn postfix(&mut self, first: Expr) -> Expr {
         let mut e = first;
         loop {
+            match self.toks[self.pos].text.as_str() {
+                "?" | "(" | "[" | "." => {}
+                _ => return e,
+            }
             let line = self.line();
             let start = self.start_of(&e);
             if self.eat("?") {
@@ -2910,6 +2913,13 @@ impl Parser {
         }
         if self.eat("[") {
             return self.array(line, false);
+        }
+        // Mostly it is just a name, and none of what follows here.
+        if kind == T::Ident && !self.is_at(1, "{") {
+            match self.toks[self.pos].text.as_str() {
+                "async" | "move" | "if" | "let" | "match" | "while" | "const" | "loop" | "for" | "break" | "continue" | "return" | "true" | "false" => {}
+                _ => return self.path_expr(line),
+            }
         }
         if self.is_at(1, "{") {
             let _ = self.eat("unsafe") || self.eat("const");

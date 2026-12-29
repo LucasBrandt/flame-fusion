@@ -224,7 +224,8 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
   with the whole runtime as well.
 - Scripts that start test programs share a limit on how many run at once, across all checkouts:
   `Slots.hold { }` from `tests/slots.rb`, once per job and never nested. A landing goes first: it takes all slots
-  but three as they come free, and keeps them until it is over.
+  but a few as they come free, and keeps them until it is over. Whoever waits does so in line, because looking is not free:
+  every `open` is seen by whatever watches this machine.
 - Nothing they start runs forever: `Limit.run` and `Limit.both` in `tests/limit.rb` instead of `Open3`. What takes
   too long fails by name, with a backtrace of each of its threads. Mostly it is not a deadlock but a wrong value
   met while dropping: every `ensure` on the way out starts the next round, and nothing short of SIGKILL ends that.
@@ -248,6 +249,7 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
   template that assigns or takes a block parameter needs `free_name`, `self.temp()` or `|x; local|`.
 - `dev/budget` checks that the compiler is still quick when it runs as Ruby, which is how it is used. It counts
   instructions, which come out the same on a busy machine. The limits in it only go down.
+  Text that is not all ASCII is much slower to cut up, `match` on plain values without guards much faster than any other.
   `dev/profile tests/hello.rs` shows where the time goes, `-r -l` by line of the compiler, `-a` which
   lines make the most objects. What makes Ruby slow is mostly copying: look at a type before cloning it.
 - `dev/land` rebases your branch on main, then works in a copy of it (`target/clean`), so you can go on
