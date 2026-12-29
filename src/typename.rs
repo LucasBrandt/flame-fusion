@@ -10,6 +10,7 @@ use crate::infer::con_name;
 pub struct Homes {
     pub paths: HashMap<String, String>,
     pub lifetimes: HashMap<String, usize>, // how many lifetime parameters a type has
+    pub spelled: HashMap<String, Vec<String>>, // for one with a `const C: char` or `const B: bool`, what each parameter is
 }
 
 impl Homes {
@@ -275,7 +276,12 @@ pub fn full_name(t: &Ty, homes: &Homes) -> String {
             }
             let free = homes.lifetimes.get(own).copied().unwrap_or(find_home(own).map(|(_, n)| n).unwrap_or(0));
             let mut all = vec!["'_".to_string(); free];
-            all.extend(args.iter().map(|a| full_name(a, homes)));
+            let kinds = homes.spelled.get(own);
+            all.extend(args.iter().enumerate().map(|(i, a)| match (kinds.and_then(|k| k.get(i)).map(|k| k.as_str()), a) {
+                (Some("bool"), Ty::Con(n, _)) => (n != "#0").to_string(),
+                (Some("char"), Ty::Con(n, _)) => format!("{:?}", n[1..].parse().ok().and_then(char::from_u32).unwrap_or('?')),
+                _ => full_name(a, homes),
+            }));
             if all.is_empty() { path } else { format!("{}<{}>", path, all.join(", ")) }
         }
         Ty::Ref(t) => format!("&{}", full_name(t, homes)),

@@ -5128,7 +5128,9 @@ impl Cx {
                 return t;
             }
         }
-        if let Some(t) = self.consts.get(&last) {
+        // A constant of the program's own goes by one name: `Duration::LIMIT` is no `const LIMIT`.
+        let another = p.canon.len() > 1 && self.names.values.contains(&last) && !is_lib(&last);
+        if let Some(t) = self.consts.get(&last).filter(|_| !another) {
             return t.clone();
         }
         let expected = match &want {
@@ -5554,8 +5556,8 @@ impl Cx {
                 return self.inst(id, Some(ty), &p.gens);
             }
             if p.owner.is_none() && !self.is_user(&real) {
-                if let Some(id) = self.fns.get(&last) {
-                    let id = *id;
+                // The program's own go by one name, and are not in `std::array`, whatever they are called.
+                if let Some(id) = self.fns.get(&last).copied().filter(|i| !self.sigs[*i].user || is_lib(&last)) {
                     return self.inst(id, None, &p.gens);
                 }
             }

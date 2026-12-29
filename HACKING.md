@@ -295,9 +295,8 @@ Each with a program that shows it. Take one out when it is fixed.
 - Of a method that a number or a slice has itself and one that a trait of the program's gives by default, the wrong one:
   `trait E { fn abs(&self) -> i32 { -3 } fn first(&self) -> i32 { -4 } } impl E for i32 {} impl<T> E for Vec<T> {}`
   makes `5i32.abs()` -3 instead of 5, and `vec![7].first()` `Some(7)` instead of -4.
-- `type_name` of a type with a `const C: char` or `const B: bool` writes `C<97>` and `B<1>` for `C<'a'>` and `B<true>`.
-- An `Rc<RefCell<App>>` as `Rc<RefCell<dyn Handler<Key>>>`, where App has a second impl of Handler: calling a method
-  is a NoMethodError. Behind `&mut`, `Box` or `Rc` alone it works.
+- An `Rc<RefCell<App>>` as `Rc<RefCell<dyn Handler<Key>>>`, where App has a second impl of Handler or is an enum:
+  calling a method is a NoMethodError. Behind `&mut`, `Box` or `Rc` alone it works.
 - `stringify!($i($i))` with an `$i:ident` lacks the space in `a (a)`; an empty `$v:vis` in front of something prints one
   space less.
 - A repetition in a macro stops where one more token shows that it has to; rustc looks at all ways at once.

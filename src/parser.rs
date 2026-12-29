@@ -1004,6 +1004,7 @@ impl Parser {
             self.where_clause(&mut generics);
             self.eat(";");
             let fields = name_self(fields, &name, &generics);
+            self.note_consts(&name, &generics);
             self.prog.structs.push(StructDef { name, generics, shape, fields, derives, repr, is_union });
         } else if self.eat("enum") {
             let name = self.ident();
@@ -1027,6 +1028,7 @@ impl Parser {
                 variants.push(Variant { name: vname, shape, fields, discr, is_default });
                 self.eat(",");
             }
+            self.note_consts(&name, &generics);
             self.prog.enums.push(EnumDef { name, generics, variants, derives, repr });
         } else if self.eat("impl") {
             self.impl_def(line);
@@ -1192,6 +1194,14 @@ impl Parser {
             return (Shape::Named, fields);
         }
         (Shape::Unit, fields)
+    }
+
+    // What `type_name` has to write in a way of its own.
+    fn note_consts(&mut self, name: &str, generics: &[Generic]) {
+        let kinds: Vec<String> = generics.iter().map(|g| g.const_ty.as_ref().map(crate::infer::con_name).unwrap_or_default()).collect();
+        if kinds.iter().any(|k| k == "bool" || k == "char") {
+            self.mods.homes.spelled.insert(name.to_string(), kinds);
+        }
     }
 
     fn generics(&mut self) -> Vec<Generic> {
