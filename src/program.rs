@@ -707,6 +707,7 @@ impl Gen {
             }
         }
         self.settle_names();
+        self.part_names();
         self.assemble(user, &heads)
     }
 
@@ -1036,6 +1037,22 @@ impl Gen {
             }
             if !changed {
                 return;
+            }
+        }
+    }
+
+    // Functions of no class whose name some method ended up with: inside of that class, the method is what
+    // Ruby would find.
+    fn part_names(&mut self) {
+        let methods: HashSet<String> = self.instances.iter().filter(|x| !x.home.is_empty()).map(|x| x.name.clone()).collect();
+        let all: HashSet<String> = self.instances.iter().map(|x| x.name.clone()).collect();
+        for i in 0..self.instances.len() {
+            if self.instances[i].home.is_empty() && methods.contains(&self.instances[i].name) {
+                let mut name = format!("fn_{}", self.instances[i].name);
+                while all.contains(&name) {
+                    name.insert_str(0, "fn_");
+                }
+                self.instances[i].name = name;
             }
         }
     }
