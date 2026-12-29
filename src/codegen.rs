@@ -5464,7 +5464,9 @@ impl Gen {
             self.captured.clear();
         }
         self.caught = self.captures(body);
-        self.moved = self.moved_in(body);
+        // What an async closure takes along goes on to its future, which outlives the call.
+        let hands_on = matches!(&body.kind, ExprKind::Async(_, Takes::Params));
+        self.moved = if hands_on { Vec::new() } else { self.moved_in(body) };
     }
 
     // The outer variables that are gone, or a part of them is, once this has run. A closure takes those

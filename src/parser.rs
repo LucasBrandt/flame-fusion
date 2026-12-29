@@ -39,6 +39,7 @@ pub struct Parser {
     defining: String, // the struct whose fields are being read: what `Self` is in their array lengths
     params: Vec<String>, // the type parameters in scope, which hide items of the same name
     closures: usize,
+    enclosed: Vec<usize>, // every `..` with parentheses around it
     pub low: bool, // the program looks at memory: keep what is normally erased from types
     saw_unsized: bool,
     self_sized: bool, // `where Self: Sized` came by
@@ -523,6 +524,7 @@ impl Parser {
             defining: String::new(),
             params: Vec::new(),
             closures: 0,
+            enclosed: Vec::new(),
             low: false,
             saw_unsized: false,
             self_sized: false,
@@ -2300,6 +2302,7 @@ impl Parser {
         let line = e.line;
         let kind = match e.kind {
             ExprKind::Path(p) if p.segs[0] == "_" => PatKind::Wild,
+            ExprKind::Range(None, None, false) if self.enclosed.contains(&e.id) => PatKind::Tuple(vec![self.mkpat(line, PatKind::Rest)]), // `(..) = pair`
             ExprKind::Range(None, None, false) => PatKind::Rest,
             ExprKind::Tuple(items) => PatKind::Tuple(items.into_iter().map(|x| self.assignee(x, stmts)).collect()),
             ExprKind::Array(items, _) => PatKind::Slice(items.into_iter().map(|x| self.assignee(x, stmts)).collect()),
@@ -2725,6 +2728,9 @@ impl Parser {
                 // Parentheses that nobody wrote are nowhere.
                 if start.1 > 0 {
                     self.prog.starts.insert(items[0].id, start);
+                }
+                if let ExprKind::Range(None, None, _) = &items[0].kind {
+                    self.enclosed.push(items[0].id);
                 }
                 return items.remove(0);
             }

@@ -8,6 +8,7 @@ enum O {
     X(i32),
 }
 fn main() {
+    nothing_taken();
     rest();
     let a;
     let d;
@@ -40,4 +41,14 @@ fn rest() {
     println!("{a}{b}");
     (a, (b, _)) = (4, (5, 6));
     println!("{a}{b}");
+}
+
+fn nothing_taken() {
+    let (mut a, mut b);
+    (..) = (3, 4);
+    ((a, .., b), .., (..)) = ((4, 5), ());
+    println!("{a} {b}");
+    (a, ..) = (1, 2);
+    (.., b) = (1, 2);
+    println!("{a} {b}");
 }
