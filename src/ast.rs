@@ -265,7 +265,6 @@ pub struct ConstDef {
 
 #[derive(Clone, Debug)]
 pub struct ImplDef {
-    pub written: String, // the last name in the type as it was written: `Rev`, where all iterators of std are one type
     pub generics: Vec<Generic>,
     pub trait_ty: Option<Ty>,
     pub self_ty: Ty,

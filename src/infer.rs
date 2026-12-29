@@ -218,7 +218,6 @@ pub struct Cx {
     pub behind_mut: HashSet<usize>, // patterns that look through a `&mut`
     pub env: HashMap<String, Ty>,
     pub in_scope: HashSet<String>, // std's traits that the program imports
-    pub iter_kinds: HashMap<usize, String>, // methods in impls for one of std's iterators, and for which
     pub vouched: RefCell<HashSet<String>>, // those that `R: io::Read` promises for the receiver at hand, imported or not
     pub in_lib: bool,              // the function being checked is std's own
     pub names: Rc<Modules>,
@@ -3188,36 +3187,6 @@ impl Cx {
         }
         self.solve_pending();
         Some(self.close(&inst.callee))
-    }
-
-    // The same method in impls for several of std's iterators, which are one type here. Which it is, only the
-    // iterator itself knows.
-    pub fn rivals(&mut self, c: &Callee) -> Vec<(String, Callee)> {
-        if !self.iter_kinds.contains_key(&c.sig) || con_name(&strip(&c.self_ty)) != "Iter" {
-            return Vec::new();
-        }
-        let s = Rc::clone(&self.sigs[c.sig]);
-        // (What else is known about an iterator, that it is `borrowed` or a `rev<..>`, does not tell.)
-        let plain = |t: &Ty| match t {
-            Ty::Con(n, args) if n == "Iter" => con1("Iter", args[0].clone()),
-            t => t.clone(),
-        };
-        let t = plain(&strip(&self.full(&c.self_ty)));
-        let ids: Vec<usize> = self.under("Iter", &s.name).into_iter().filter(|i| self.iter_kinds.contains_key(i) && self.sigs[*i].trait_name == s.trait_name).collect();
-        let mut out = Vec::new();
-        for id in ids {
-            let r = Rc::clone(&self.sigs[id]);
-            let mut map = HashMap::new();
-            if id != c.sig && !(self.matches(&plain(&r.self_ty), &t, &mut map) && self.bounds_hold(&r.bounds, &map)) {
-                continue;
-            }
-            // Those of the method itself are the same for all.
-            let own = &c.args[s.n_impl.min(c.args.len())..];
-            let given = r.generics.iter().take(r.n_impl).map(|g| map.get(g).cloned().unwrap_or(unit()));
-            let args = if id == c.sig { c.args.clone() } else { given.chain(own.iter().cloned()).collect() };
-            out.push((self.iter_kinds[&id].clone(), Callee { sig: id, args, self_ty: c.self_ty.clone() }));
-        }
-        out
     }
 
     // `impl Borrow<str> for Name`, or `Borrow<[T]>`: such a thing can be joined.

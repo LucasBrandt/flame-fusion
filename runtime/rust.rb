@@ -1313,19 +1313,6 @@ module Rust
     # collected so far. rustc drops no such results.
     def forgets? = false
 
-    # Methods of the program's own for this and others of std's iterators: calls the one that is meant for this one.
-    # Every adapter has a class of its own, but a list's `Iter` and `IntoIter` are all one.
-    OWN = %w[Map Filter FilterMap FlatMap Flatten Peekable Rev Take Skip TakeWhile SkipWhile MapWhile Scan StepBy Chain Cycle Zip
-             Enumerate Inspect Fuse Cloned Copied Chars CharIndices Repeat RepeatN RepeatWith Successors FromFn].freeze
-    def by_kind(ways, *args, &f)
-      kind = self.class.name.delete_prefix("Rust::").delete_suffix("Iter")
-      fit = ways.select { |k, _| k == kind }
-      fit = ways.reject { |k, _| OWN.include?(k) } if fit.empty? && !OWN.include?(kind) && is_a?(ArrayIter)
-      fit = fit.map(&:last).uniq
-      raise Unsupported, "Verneuil cannot tell which of std's iterators this is" if fit.size != 1
-      public_send(fit[0], *args, &f)
-    end
-
     def next = DONE.equal?(x = pull) ? None : Some[x]
     def next_or_nil = DONE.equal?(x = pull) ? nil : x # where nobody needs an Option: see src/options.rs
     def next_back = DONE.equal?(x = pull_back) ? None : Some[x]
