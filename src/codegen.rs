@@ -608,6 +608,13 @@ fn float_test(op: &str) -> &'static str {
     }
 }
 
+// What is in these variables, which are nil from then on. That they stand on the left first is for Ruby, which knows no
+// variable before it has seen it assigned to: it may never have been, or only within a block.
+fn emptied(names: &[String]) -> String {
+    let all = if names.len() == 1 { names[0].clone() } else { format!("[{}]", names.join(", ")) };
+    format!("({}, * = {}, {}).last", names.join(", "), vec!["nil"; names.len()].join(", "), all)
+}
+
 // Is this a `&mut T`, perhaps behind further references?
 fn is_nonzero(t: &Ty) -> bool {
     is_con(t, "std::NonZero")
@@ -1793,7 +1800,7 @@ impl Gen {
         if !self.destructors {
             return self.drop_name(ruby);
         }
-        let taken = format!("Rust.moved({}, {} = nil)", ruby, ruby);
+        let taken = emptied(&[ruby.to_string()]);
         match self.shapes.get(ruby) {
             Some(parts) => format!("Rust.drop_parts({}, {})", taken, parts),
             None => format!("Rust.drop({})", taken),
@@ -1809,7 +1816,7 @@ impl Gen {
         }
         let mut out = Vec::new();
         for run in names.chunk_by(|a, b| !self.shapes.contains_key(a) && !self.shapes.contains_key(b)) {
-            out.push(if run.len() == 1 { self.drop_now(&run[0]) } else { format!("Rust.drop_each(Rust.moved([{}], {} = nil))", run.join(", "), run.join(" = ")) });
+            out.push(if run.len() == 1 { self.drop_now(&run[0]) } else { format!("Rust.drop_each({})", emptied(run)) });
         }
         out
     }
