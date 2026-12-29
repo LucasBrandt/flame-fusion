@@ -33,7 +33,16 @@ fn with_const<const N: usize>() -> usize { struct Q<const N: usize>; impl<const 
 pub fn main() { println!("{:?} {:?} {} {} {} {} {}", a(), b(), S.n(), S.m(), S.k(), N, h()); println!("{} {} {} {}", gen::<i32>(), gen::<String>(), gen::<i32>(), enums()); println!("{} {} {} {} {} {} {} {} {}", enums2(), shadow_types(), inner_use(), block_items(1), block_items(0), mods(), clos(), later(), rec(1)); println!("{} {} {}", with_const::<3>(), S == 4, lib::S(1).n()); let u = U { b: 1.0 }; println!("{:x}", unsafe { u.a }); }
 }
 
+mod a { pub trait Go { fn go(&self) -> i32 { 1 } } impl<T> Go for T {} }
+mod b { pub trait Go { fn go(&self) -> i32 { 2 } } impl<T> Go for T {} }
+fn two_traits() -> i32 {
+    let x = { use a::Go; "s".go() };
+    let y = { use b::Go; let f = || "s".go(); f() };
+    x * 10 + y
+}
+
 fn main() {
+    println!("{}", two_traits());
     p2::main();
     p8::main();
     n2::main();

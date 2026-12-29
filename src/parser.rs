@@ -2582,6 +2582,9 @@ impl Parser {
                     if by_value {
                         self.note_edition(e.id, self.toks[self.pos - 1].krate);
                     }
+                    if self.mods.list[self.cur].is_block {
+                        self.prog.trait_blocks.insert(e.id, self.cur);
+                    }
                     self.place(&e, named);
                     if !traits.is_empty() {
                         self.prog.fmt_scopes.insert(e.id, traits);

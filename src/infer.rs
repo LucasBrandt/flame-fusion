@@ -168,6 +168,8 @@ pub struct Cx {
     pub lengths: Vec<Expr>,
     pub fmt_scopes: HashMap<usize, Vec<String>>,
     pub macro_since: HashMap<usize, usize>,
+    trait_blocks: HashMap<usize, usize>,
+    block_at: Cell<Option<usize>>, // the one around the method call being looked at
     pub held: RefCell<HashSet<String>>, // variables that a macro still means after another took their name
     pub homes: crate::typename::Homes,
     fmt_bounds: Vec<(Ty, String)>, // `T: Display` in the function at hand
@@ -655,6 +657,7 @@ impl Cx {
             self.lengths = p.lengths.clone();
             self.fmt_scopes = p.fmt_scopes.clone();
             self.macro_since = p.macro_since.clone();
+            self.trait_blocks = p.trait_blocks.clone();
             self.homes = p.homes.clone();
         }
     }
@@ -2151,10 +2154,12 @@ impl Cx {
             if self.trait_of == trait_name {
                 return true;
             }
-            let known = self.scopes.borrow().get(&self.scope_of).cloned();
+            // Two blocks can each import a trait with the same method.
+            let scope = self.block_at.get().map(|home| Within { home, from: 0, to: 0 }).unwrap_or(self.scope_of);
+            let known = self.scopes.borrow().get(&scope).cloned();
             let traits = known.unwrap_or_else(|| {
-                let found = Rc::new(self.names.traits_at(&self.scope_of));
-                self.scopes.borrow_mut().insert(self.scope_of, Rc::clone(&found));
+                let found = Rc::new(self.names.traits_at(&scope));
+                self.scopes.borrow_mut().insert(scope, Rc::clone(&found));
                 found
             });
             return traits.contains(trait_name);
@@ -5904,6 +5909,13 @@ impl Cx {
     }
 
     fn method(&mut self, e: &Expr, recv: &Expr, name: &str, gens: &Vec<Ty>, args: &Vec<Expr>) -> Ty {
+        let outer = self.block_at.replace(self.trait_blocks.get(&e.id).copied());
+        let t = self.method_in(e, recv, name, gens, args);
+        self.block_at.set(outer);
+        t
+    }
+
+    fn method_in(&mut self, e: &Expr, recv: &Expr, name: &str, gens: &Vec<Ty>, args: &Vec<Expr>) -> Ty {
         let rt = self.infer(recv);
         // What is known already comes first. `name.as_deref().unwrap_or(&x)`: what as_deref leads to is
         // not for x to say. `edge.into_ends()`: which impl that is depends on what edge is.
