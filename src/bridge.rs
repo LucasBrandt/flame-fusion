@@ -20,7 +20,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
 use crate::ast::{die, file_of, file_path, line_in_file};
-use crate::lexer::{lex, Tok, T, JOINED};
+use crate::lexer::{lex, lex_docs, raw_name, Tok, T, JOINED};
 use crate::macros::{hidden, is_hidden, joins, punct, settle};
 use crate::modules::group_end;
 use crate::tokens::tokens_text;
@@ -173,10 +173,10 @@ fn describe(first: &Tok, last: &Tok) -> String {
     format!("{}\t{}\t{}\t{}\t{}\t{}", from, first.col, to, end, file, text)
 }
 
-// Text a macro made up, as tokens that stand where the macro was called. None if it is not Rust.
-fn lexed(text: &str, at: &Tok) -> Option<Vec<Tok>> {
+// Text a macro made up, as tokens that stand where the macro was called, or what is wrong with it.
+fn lexed(text: &str, at: &Tok) -> Result<Vec<Tok>, String> {
     let mut depth = Vec::new();
-    let mut toks = lex(text, at.krate, at.line);
+    let mut toks = lex_docs(text, at.krate, at.line);
     toks.pop();
     for t in toks.iter_mut() {
         t.line = at.line;
@@ -187,16 +187,36 @@ fn lexed(text: &str, at: &Tok) -> Option<Vec<Tok>> {
                 "(" => depth.push(")"),
                 "[" => depth.push("]"),
                 "{" => depth.push("}"),
-                ")" | "]" | "}" => {
-                    if depth.pop() != Some(t.text.as_str()) {
-                        return None;
-                    }
-                }
+                ")" | "]" | "}" => match depth.pop() {
+                    Some(open) if open == t.text => {}
+                    Some(_) => return Err(format!("mismatched closing delimiter: `{}`", t.text)),
+                    None => return Err(format!("unexpected closing delimiter: `{}`", t.text)),
+                },
                 _ => {}
             }
         }
     }
-    if depth.is_empty() { Some(toks) } else { None }
+    if depth.is_empty() { Ok(toks) } else { Err("this file contains an unclosed delimiter".to_string()) }
+}
+
+// What rustc has against this as a literal; "" if nothing.
+fn no_literal(text: &str, at: &Tok) -> &'static str {
+    let toks = lex(text, at.krate, at.line);
+    let minus = is(&toks[0], "-");
+    let lit = &toks[minus as usize];
+    if !is_literal(lit) {
+        return "not a literal";
+    }
+    if text.starts_with(char::is_whitespace) || text.starts_with("/*") || lit.gap || toks.len() != minus as usize + 2 || text.ends_with(char::is_whitespace) {
+        return "comment or whitespace around literal";
+    }
+    if minus && toks[0].gap {
+        return "comment or whitespace after minus";
+    }
+    if minus && ![T::Int, T::Float].contains(&lit.kind) {
+        return "non-numeric literal may not be negated";
+    }
+    ""
 }
 
 impl Bridge {
@@ -283,19 +303,14 @@ impl Bridge {
                     one_line(&tokens_text(&toks))
                 }
                 "lex" => match lexed(&rest.replace("\r", "\n"), &c.at) {
-                    Some(toks) => {
+                    Ok(toks) => {
                         let mut out = format!("{}\n", self.table.len());
                         self.send(toks, &mut out);
                         out.trim_end().to_string()
                     }
-                    None => "cannot parse string into token stream".to_string(),
+                    Err(why) => why,
                 },
-                "literal" => {
-                    let toks = lex(rest, c.at.krate, c.at.line);
-                    let digit = if is(&toks[0], "-") && [T::Int, T::Float].contains(&toks[1].kind) { 1 } else { 0 };
-                    let whole = !rest.starts_with(char::is_whitespace) && !rest.ends_with(char::is_whitespace);
-                    if whole && is_literal(&toks[digit]) && toks.len() == digit + 2 && !(digit == 1 && toks[0].gap) { String::new() } else { "cannot parse string into token stream".to_string() }
-                }
+                "literal" => no_literal(&rest.replace("\r", "\n"), &c.at).to_string(),
                 "span" => {
                     let (n, whole) = rest.split_once(' ').unwrap();
                     let first: usize = n.parse().unwrap();
@@ -330,7 +345,7 @@ impl Bridge {
                 T::Ident if t.text.starts_with("$crate#") => out.push_str("i$crate"),
                 T::Ident => {
                     out.push('i');
-                    out.push_str(&t.text);
+                    out.push_str(if t.raw.is_empty() { &t.text } else { &t.raw });
                 }
                 T::Life => {
                     out.push('q');
@@ -382,6 +397,10 @@ impl Bridge {
                 'i' => {
                     t.kind = T::Ident;
                     t.text = if text == "$crate" { if scope.text.starts_with("$crate#") { scope.text.clone() } else { format!("$crate#{}", krate) } } else { text.to_string() };
+                    if let Some(word) = text.strip_prefix("r#") {
+                        t.text = raw_name(word);
+                        t.raw = text.to_string();
+                    }
                     if was_joint && out.last().is_some_and(|p| is(p, "'")) {
                         out.pop();
                         t.kind = T::Life;

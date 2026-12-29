@@ -71,6 +71,16 @@ pub fn lex(src: &str, krate: usize, line: usize) -> Vec<Tok> {
     lex_for(src, krate, line, false)
 }
 
+// With doc comments as the attributes they are, for a macro that reads its own text.
+pub fn lex_docs(src: &str, krate: usize, line: usize) -> Vec<Tok> {
+    let mut lx = Lexer { src, bytes: src.as_bytes(), pos: 0, line, krate, toks: Vec::new(), c_bytes: false };
+    lx.run();
+    for t in lx.toks.iter_mut().filter(|t| t.kind == T::Punct) {
+        t.suffix.clear();
+    }
+    lx.toks
+}
+
 // The same for a crate that uses procedural macros, if `hosts`: they can tell more.
 pub fn lex_for(src: &str, krate: usize, line: usize, hosts: bool) -> Vec<Tok> {
     let mut lx = Lexer { src, bytes: src.as_bytes(), pos: 0, line, krate, toks: Vec::new(), c_bytes: false };
