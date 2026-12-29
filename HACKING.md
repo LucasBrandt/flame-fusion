@@ -220,3 +220,12 @@ have a `Drop`.
 An enum value is shared between "copies", because nothing usually changes one in place. A `&mut` to its payload does (`if let Some(x) = &mut o { *x = 1 }`). `poke` notes such types and `is_poked` the ones that were copied without copying; a type that is both sends the program through a second pass in which its copies are real.
 
 A `move` closure takes what it mentions as arguments of an outer lambda (`own_captures`). Structs, arrays and tuples that are Copy are copied there; a Copy field of something else goes along as `x.part(copy: [..])`. `async` blocks do the same, and the body of an async closure takes only the arguments (`Takes`).
+
+### Known differences in std
+
+- `--low` programs: `[vec![1], vec![2]].join(&[7, 8][..])` puts the separator in as one item. Silent.
+- `write!(w, "{:05.1}", 2.25)` with a `fmt::Write` of the program's own: std first writes an empty sign, we do not.
+- `Vec::splice` asks the new items for their `size_hint` after the first, std after filling the gap.
+- A BTreeMap that became empty does not refuse `range(5..1)`; std's still has a root, and does.
+- A trait of the program's with a method `fmt`, called on a `Duration`: Debug's is taken, and fails.
+- Refused: `Iterator::max(it)`, `<(i32, i32)>::from([1, 2])`, `use std::str::*` for `from_utf8`, hashing a RangeInclusive.
