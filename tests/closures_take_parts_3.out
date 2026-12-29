@@ -1,0 +1,148 @@
+1
+3 [1, 2, 3, 9]
+b4 b
+drop 1
+af b
+drop b
+drop o
+2
+7 2
+x
+drop 2
+drop b
+drop o
+3
+3
+x
+drop 3
+drop b
+drop o
+4
+4 5
+drop 4
+drop b
+drop o
+5
+drop 5
+drop b
+drop o
+1
+x
+6
+6
+2
+1
+drop 6
+drop b
+drop o
+7
+m
+3
+D 3
+drop dx
+x
+8
+dx
+x
+D 4
+drop dx
+9
+5
+drop b
+9
+drop 9
+drop o
+10
+10
+10b
+drop 10
+drop b
+drop o
+drop 10b
+drop b
+drop o
+11
+11
+1
+drop 11
+drop b
+drop o
+12
+drop b
+6 nb
+drop 12
+drop nb
+drop o
+13
+1
+13
+drop 13
+drop b
+drop o
+14
+b
+o
+drop o
+x
+drop 14
+drop b
+15
+15 b
+drop 15
+drop b
+drop o
+16
+drop b
+drop o
+drop b
+drop o
+2
+drop 16
+drop 16b
+17
+17
+1
+b
+drop 17
+drop b
+drop o
+18
+3
+3 3
+drop 18
+drop b
+drop o
+19
+19
+x
+drop 19
+drop b
+drop o
+drop 19b
+drop b
+drop o
+20
+drop 20
+drop o
+Some(L("b"))
+drop b
+21
+4
+x
+21b
+drop 21
+drop b
+drop o
+drop 21b
+drop b
+drop o
+22
+2 22
+drop 22
+drop b
+drop o
+23
+m
+drop b
+drop a
+drop c

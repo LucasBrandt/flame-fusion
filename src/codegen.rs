@@ -5822,6 +5822,12 @@ impl Gen {
         out
     }
 
+    // Is this a struct or a tuple itself, and not an Rc, a Box or a reference to one? What leads through one of
+    // those takes that along, not what is behind it.
+    fn has_fields(&self, e: &Expr) -> bool {
+        matches!(&self.cx.own(&self.cx.types[e.id]), Ty::Con(n, _) if n == "tuple" || self.cx.structs.contains_key(n))
+    }
+
     // The outer variables a closure uses as a whole, not just for a field it can copy out.
     fn taken_whole(&self, body: &Expr) -> Vec<String> {
         let mut parts: HashSet<usize> = HashSet::new();
@@ -5830,17 +5836,25 @@ impl Gen {
         walk(body, &mut |e| match &e.kind {
             ExprKind::Path(_) | ExprKind::Field(_, _) if pats.get(&e.id).is_some_and(|p| self.parts_matched(e, p).iter().all(|(path, copy)| *copy && !(path.is_empty() && matches!(e.kind, ExprKind::Path(_))))) => {
                 let mut x = e;
+                let mut open = true;
                 while let ExprKind::Field(inner, _) = &x.kind {
+                    open = open && self.has_fields(inner);
                     x = inner;
                 }
-                parts.insert(x.id);
+                if open {
+                    parts.insert(x.id);
+                }
             }
             ExprKind::Field(_, _) if self.cx.is_copy(&self.own_ty(e)) => {
                 let mut x = e;
+                let mut open = true;
                 while let ExprKind::Field(inner, _) = &x.kind {
+                    open = open && self.has_fields(inner);
                     x = inner;
                 }
-                parts.insert(x.id);
+                if open {
+                    parts.insert(x.id);
+                }
             }
             ExprKind::Path(p) if !parts.contains(&e.id) => out.extend(self.name_of(&p.segs[0])),
             _ => {}
@@ -5869,14 +5883,17 @@ impl Gen {
                 }
             }
             ExprKind::Field(_, _) if !inside.contains(&e.id) => {
-                let copy = self.cx.is_copy(&self.own_ty(e));
+                let mut copy = self.cx.is_copy(&self.own_ty(e));
+                let mut cut = false;
                 let mut path = Vec::new();
                 let mut x = e;
                 while let ExprKind::Field(inner, name) = &x.kind {
                     let t = self.cx.own(&self.cx.types[inner.id]);
-                    let shut = !matches!(&t, Ty::Con(n, _) if n == "tuple" || self.cx.structs.contains_key(n)) || self.cx.has_impl(&t, "Drop") && !copy;
+                    let shut = !self.has_fields(inner) || self.cx.has_impl(&t, "Drop") && !copy;
                     if shut {
                         path.clear();
+                        copy = matches!(t, Ty::Ref(_)) || self.cx.is_copy(&t);
+                        cut = true;
                     } else {
                         path.push(if name.starts_with(|c: char| c.is_ascii_digit()) || is_digits(name.trim_start_matches('_')) { name.trim_start_matches('_').to_string() } else { format!(":{}", ident(name)) });
                     }
@@ -5889,7 +5906,7 @@ impl Gen {
                         if path.is_empty() {
                             whole.insert(n);
                         } else {
-                            let parts = pats.get(&e.id).map(|p| self.parts_matched(e, p)).unwrap_or(vec![(Vec::new(), copy)]);
+                            let parts = pats.get(&e.id).filter(|_| !cut).map(|p| self.parts_matched(e, p)).unwrap_or(vec![(Vec::new(), copy)]);
                             let to = out.entry(n).or_insert_with(Vec::new);
                             to.extend(parts.into_iter().map(|(more, copy)| (path_text([path.clone(), more].concat()), copy)));
                         }
