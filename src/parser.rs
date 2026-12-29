@@ -118,7 +118,7 @@ pub fn is_low(toks: &[Tok]) -> bool {
                 }
                 pointers = pointers || (word == "ptr" && at(i + 1, "::"));
                 raw = raw || RAW.contains(&word) || word.starts_with("wrapping_") || word.starts_with("byte_");
-                let union = word == "union" && i > 0 && !at(i - 1, "fn") && toks[i + 1].kind == T::Ident;
+                let union = word == "union" && !(i > 0 && at(i - 1, "fn")) && toks[i + 1].kind == T::Ident;
                 let path = i > 1 && at(i - 1, "::") && at(i - 2, "ptr") && !["null", "null_mut"].contains(&word);
                 let borrow = word == "raw" && i > 0 && at(i - 1, "&") && (at(i + 1, "const") || at(i + 1, "mut"));
                 // A Box can be a pointer and back without anyone minding; a count has to come along.
@@ -216,6 +216,18 @@ pub fn parse_crates(crates: Vec<Crate>, std: &Parser, bridge: Bridge) -> Parser 
         p.parse_crate(k, toks);
     }
     p.mods.krate = main;
+    // `use app::run as main;`
+    if !p.prog.fns.iter().any(|f| f.name == "main") {
+        if let Some(path) = p.mods.known(p.mods.crates[main].root, &vec!["main".to_string()]) {
+            let name = &path[path.len() - 1];
+            if let Some(f) = p.prog.fns.iter().find(|f| f.name == *name).cloned() {
+                let mut f = (*f).clone();
+                f.name = "main".to_string();
+                f.foreign = false;
+                p.prog.fns.push(Rc::new(f));
+            }
+        }
+    }
     p.prog.homes = p.mods.homes.clone();
     let aliases: HashMap<String, AliasDef> = p.prog.aliases.iter().map(|a| (a.name.clone(), a.clone())).collect();
     for (k, link) in std::mem::take(&mut p.prog.externs) {
@@ -776,6 +788,14 @@ impl Parser {
         if edition != 2021 {
             self.prog.editions.insert(id, edition);
         }
+    }
+
+    fn pat_with(&mut self, line: usize, kind: PatKind, gens: Vec<Ty>) -> Pat {
+        let p = self.mkpat(line, kind);
+        if !gens.is_empty() {
+            self.prog.pat_gens.insert(p.id, gens);
+        }
+        p
     }
 
     fn mkpat(&mut self, line: usize, kind: PatKind) -> Pat {
@@ -1956,6 +1976,7 @@ impl Parser {
         let is_mut = self.eat("mut");
         let local = self.hygienic(self.pos);
         let mut segs = Vec::new();
+        let mut gens = Vec::new();
         if self.eat("::") {
             segs.push("::".to_string());
         }
@@ -1963,7 +1984,7 @@ impl Parser {
         segs.push(name.clone());
         while self.eat("::") {
             if self.at_lt(0) {
-                self.generic_args();
+                gens = self.generic_args();
                 continue;
             }
             let s = self.ident();
@@ -1972,7 +1993,7 @@ impl Parser {
         let canon = if self.is("{") { self.canon(&segs) } else { self.canon_value(&segs) };
         if self.eat("(") {
             let items = self.pat_list(")");
-            return self.mkpat(line, PatKind::TupleStruct(canon, items));
+            return self.pat_with(line, PatKind::TupleStruct(canon, items), gens);
         }
         if self.is("{") {
             self.pos += 1;
@@ -2007,7 +2028,7 @@ impl Parser {
                 }
                 self.eat(",");
             }
-            return self.mkpat(line, PatKind::Struct(canon, fields));
+            return self.pat_with(line, PatKind::Struct(canon, fields), gens);
         }
         // One word is a variable unless it names a constant, a variant or a unit struct.
         let upper = name.chars().next().unwrap().is_uppercase();
@@ -2024,7 +2045,7 @@ impl Parser {
                 return self.mkpat(line, PatKind::Range(Some(boxed(lo)), hi, incl));
             }
             let path = self.path_of(segs, name);
-            return self.mkpat(line, PatKind::Path(path));
+            return self.pat_with(line, PatKind::Path(path), gens);
         }
         let sub = if self.eat("@") { Some(Box::new(self.pat_one())) } else { None };
         self.mkpat(line, PatKind::Bind(local, is_mut && !by_ref, ref_kind(by_ref, is_mut), sub))
@@ -3215,7 +3236,15 @@ impl Parser {
                 if let ExprKind::Call(_, _) = &args[0].kind {
                     self.expect(close);
                     self.no_struct = saved;
-                    return args.remove(0);
+                    let call = args.remove(0);
+                    let ExprKind::Call(_, mut given) = call.kind.clone() else { return call };
+                    if name == "panic" || given.is_empty() {
+                        return call;
+                    }
+                    // `unreachable!(text)` says the usual words, too.
+                    let piece = Piece { lit: String::new(), arg: Some(given.remove(0)), spec: String::new(), spec_args: Vec::new() };
+                    let text = self.mk(line, ExprKind::Format(vec![piece]));
+                    return self.mk(line, ExprKind::Macro(name.to_string(), vec![text]));
                 }
             }
             "write" | "writeln" => {

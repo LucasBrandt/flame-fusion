@@ -50,7 +50,7 @@ fn flag(b: bool) -> Val {
     Val::Int(b as i128, "bool".to_string())
 }
 
-fn wrap(n: i128, ty: &str) -> i128 {
+pub fn wrap(n: i128, ty: &str) -> i128 {
     if !is_int(ty) || int_bits(ty) == 128 {
         return n;
     }
@@ -110,6 +110,22 @@ impl Cx {
             Val::Data(t, variant, _) => self.discr_of(&t, &variant, e.line).map(|n| (n, String::new())),
             _ => Err(Stop::Clever(e.line)),
         }
+    }
+
+    // What the variants of an enum are as numbers.
+    pub fn discriminants(&self, ty: &str) -> Vec<i128> {
+        let mut out = Vec::new();
+        if let Some(e) = self.enums.get(ty) {
+            let mut next = 0;
+            for v in &e.variants {
+                if let Some(d) = &v.discr {
+                    next = self.eval(d);
+                }
+                out.push(next);
+                next += 1;
+            }
+        }
+        out
     }
 
     fn discr_of(&self, ty: &str, variant: &str, line: usize) -> Result<i128, Stop> {

@@ -1229,7 +1229,7 @@ impl Gen {
                 None if con_name(&self.cx.sigs[self.cx.fns["main"]].ret) == "Result" => "Rust.finish(main)".to_string(),
                 None => "main".to_string(),
             };
-let c_main = self.cx.fns.get("main").is_some_and(|id| self.cx.sigs[*id].params.len() == 2);
+            let c_main = self.cx.fns.get("main").is_some_and(|id| self.cx.sigs[*id].params.len() == 2);
             // `#![no_main]`, and the C kind of main instead.
             let body = if c_main { "exit(main(ARGV.size + 1, nil) & 255)".to_string() } else { body };
             start = Some(if how.is_empty() { format!("Rust.run {{ {} }}", body) } else { format!("Rust.run({}) {{ {} }}", how.join(", "), body) });

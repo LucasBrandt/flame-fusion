@@ -159,6 +159,7 @@ pub struct Cx {
     pub once: HashSet<usize>, // calls that use up the closure
     pub editions: HashMap<usize, usize>,
     pub spelled: HashMap<usize, Rc<Expr>>, // functions as values, as the closures they are taken for
+    pat_gens: HashMap<usize, Vec<Ty>>,
     pub closure_rets: HashMap<usize, Ty>,
     pub reading: bool, // signatures, that is
     pub gave_up: std::cell::Cell<bool>,
@@ -614,6 +615,7 @@ impl Cx {
         if user {
             self.editions = p.editions.clone();
             self.closure_rets = p.closure_rets.clone();
+            self.pat_gens = p.pat_gens.clone();
             self.lengths = p.lengths.clone();
             self.fmt_scopes = p.fmt_scopes.clone();
             self.homes = p.homes.clone();
@@ -1651,6 +1653,16 @@ impl Cx {
     }
 
     // What `dyn Tr<args>` yields, if Tr is an iterator and more.
+    // `Pair::<u8, _> { a, .. }`
+    fn pat_args(&mut self, p: &Pat, t: &Ty) {
+        let (Some(gens), Ty::Con(_, args)) = (self.pat_gens.get(&p.id).cloned(), t) else { return };
+        for (g, a) in gens.iter().zip(args) {
+            let low = self.lower(g);
+            let g = self.holes(&low);
+            self.unify(a, &g);
+        }
+    }
+
     fn dyn_item(&self, trait_name: &str, args: &Vec<Ty>) -> Option<Ty> {
         let def = self.traits.get(trait_name)?;
         let map: HashMap<String, Ty> = def.generics.iter().map(|g| g.name.clone()).zip(args.iter().cloned()).collect();
@@ -3723,6 +3735,7 @@ impl Cx {
             }
             PatKind::TupleStruct(segs, items) => match self.ctor(segs) {
                 Some(c) => {
+                    self.pat_args(p, &c.ty);
                     self.unify(&t, &c.ty);
                     let tys: Vec<Ty> = c.fields.iter().map(|f| f.ty.clone()).collect();
                     self.bind_list(items, &tys, mode);
@@ -3731,6 +3744,7 @@ impl Cx {
             },
             PatKind::Struct(segs, fields) => match self.ctor(segs) {
                 Some(c) => {
+                    self.pat_args(p, &c.ty);
                     self.unify(&t, &c.ty);
                     for f in fields {
                         match c.fields.iter().find(|d| d.name == f.name) {
@@ -3743,6 +3757,7 @@ impl Cx {
             },
             PatKind::Path(path) => {
                 if let Some(c) = self.ctor(&path.canon) {
+                    self.pat_args(p, &c.ty);
                     self.unify(&t, &c.ty);
                 }
             }

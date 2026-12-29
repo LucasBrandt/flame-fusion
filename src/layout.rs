@@ -97,15 +97,17 @@ fn free(l: &Layout) -> u128 {
 
 // `packed(2)`, `align(8)`: the number, if the word is there at all.
 fn repr_num(repr: &[String], word: &str) -> usize {
+    // Of several, the largest counts.
+    let mut most = 0;
     for r in repr {
         if r == word {
-            return 1;
+            most = most.max(1);
         }
         if r.starts_with(&format!("{}(", word)) {
-            return r[word.len() + 1..r.len() - 1].replace("_", "").parse().unwrap_or(1);
+            most = most.max(crate::parser::int_value(&r[word.len() + 1..r.len() - 1]) as usize);
         }
     }
-    0
+    most
 }
 
 fn repr_int(repr: &[String]) -> Option<String> {
@@ -703,11 +705,16 @@ impl Cx {
         if !self.is_user(&n) && !self.enums.contains_key(&n) {
             return true;
         }
-        self.field_types(t).iter().any(|f| self.has_drop_glue(f, depth + 1))
+        // A union drops nothing by itself.
+        !self.structs.get(&n).is_some_and(|s| s.is_union) && self.parts_of(t).iter().any(|f| self.has_drop_glue(&self.exact(f), depth + 1))
     }
 
     // What a struct or enum holds, all its variants together.
     pub fn field_types(&self, t: &Ty) -> Vec<Ty> {
+        self.parts_of(t).iter().map(|t| self.full(t)).collect()
+    }
+
+    fn parts_of(&self, t: &Ty) -> Vec<Ty> {
         let args = match peel(t) {
             Ty::Con(_, args) => args,
             _ => Vec::new(),
@@ -717,6 +724,6 @@ impl Cx {
             (_, Some(e)) => (&e.generics, e.variants.iter().flat_map(|v| v.fields.clone()).collect()),
             _ => return Vec::new(),
         };
-        self.fields_of(generics, &args, &fields).iter().map(|t| self.full(t)).collect()
+        self.fields_of(generics, &args, &fields)
     }
 }

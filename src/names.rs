@@ -460,6 +460,9 @@ fn new_type_name(canon: &str) -> String {
 
 // Whether Ruby itself has a constant or global variable called this.
 pub fn is_taken(name: &str) -> bool {
+    if name == "BEGIN" || name == "END" || name.ends_with("::BEGIN") || name.ends_with("::END") {
+        return true; // words of Ruby's own, wherever they stand
+    }
     TAKEN.contains(&name) || ["ARGV", "ARGF", "STDIN", "STDOUT", "STDERR", "TOPLEVEL_BINDING", "CROSS_COMPILING"].contains(&name) || name.starts_with("RUBY") && !name.ends_with('_')
         || ["$stdin", "$stdout", "$stderr", "$debug", "$verbose"].contains(&name)
 }

@@ -3636,11 +3636,14 @@ impl Gen {
                     return self.mutref(x);
                 }
                 if let (Ty::Ref(x) | Ty::RefMut(x), false) = (self.own_ty(inner), self.cx.low) {
-                    // A pointer to a mere number has little use but its address.
-                    self.wants_low = self.wants_low || self.kind(&x) == Kind::Value;
+                    // A pointer to a mere number has little use but its address, and one to a list that becomes
+                    // one to an item is for finding the others.
+                    let list = |t: &Ty| con_name(t) == "Vec" || con_name(t) == "Array";
+                    self.wants_low = self.wants_low || self.kind(&x) == Kind::Value || list(&x) && !list(t);
                 }
                 if let Ty::Con(n, _) = self.ty(inner) {
                     if is_int(&n) {
+                        self.wants_low = self.wants_low || !matches!(&inner.kind, ExprKind::Int(s, _) if s == "0");
                         return "nil".to_string();
                     }
                 }
@@ -3672,15 +3675,19 @@ impl Gen {
             let literal = is_digits(&s) && s.len() < 3;
             return if literal || int_fits(&from, &to) { s } else { format!("{}.as_{}", atom(&s), to) };
         }
+        let cut = if int_bits(&to) < 64 { format!(".as_{}", to) } else { String::new() };
         match from.as_str() {
             "f64" => format!("Rust.float_to_int({}, :{})", s, to),
             "f32" => format!("Rust.float_to_int({}.to_f, :{})", atom(&s), to),
             "bool" => format!("({} ? 1 : 0)", atom(&s)),
             "char" => if int_bits(&to) < 32 { format!("{}.ord.as_{}", atom(&s), to) } else { format!("{}.ord", atom(&s)) },
-            "*ptr" => format!("{}.addr", atom(&s)),
-            "fn" if self.cx.low => format!("Rust::Ptr.code({}, Rust::T::Unit).addr", s),
-            "fn" => format!("{}.object_id", atom(&s)),
-            _ => format!("{}.discr", atom(&s)),
+            "*ptr" => format!("{}.addr{}", atom(&s), cut),
+            "fn" if self.cx.low => format!("Rust::Ptr.code({}, Rust::T::Unit).addr{}", s, cut),
+            "fn" => format!("{}.object_id{}", atom(&s), cut),
+            _ => {
+                let fits = self.cx.discriminants(&from).iter().all(|d| crate::consteval::wrap(*d, &to) == *d);
+                format!("{}.discr{}", atom(&s), if fits { "" } else { &cut })
+            }
         }
     }
 

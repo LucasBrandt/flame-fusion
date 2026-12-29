@@ -5587,7 +5587,7 @@ module Rust
     def min_by_key(a, b) = (yield(a) <=> yield(b)) > 0 ? b : a
     def to_array_view(x, n) = x.size == n ? Ok[x] : Err[TryFromSliceError[nil]]
     def to_array(x, n, slice: true) = x.size == n ? Ok[x.to_a] : Err[slice ? TryFromSliceError[nil] : x]
-    def discriminant(x) = x.class.root ? [x.class.root, x.discr] : x
+    def discriminant(x) = !x.class.respond_to?(:root) ? nil : x.class.root ? [x.class.root, x.discr] : x
     def times(x, n, &copy)
       return x.dup if x.empty?
       held = x.is_a?(::String) ? x.bytesize : x.size
