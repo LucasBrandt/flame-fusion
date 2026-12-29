@@ -66,6 +66,7 @@ pub struct Gen {
     pub vtable_keys: HashMap<String, usize>,
     pub trait_sigs: HashMap<String, Vec<usize>>,
     pub rnames: HashMap<String, Vec<usize>>,
+    pub unnamed: HashMap<String, (usize, String, bool, bool)>, // see `tell_apart`: how many of these get names of their own, and what they share
     pub clashes: HashSet<String>,
     pub doubled: HashSet<String>, // traits that another one has twice as a supertrait, for different types
     pub core_traits: HashSet<String>,

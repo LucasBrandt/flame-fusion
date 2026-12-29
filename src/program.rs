@@ -170,6 +170,7 @@ impl Gen {
     fn register(&mut self, p: &Program, user: bool) {
         self.cx.reading = true;
         self.register_all(p, user);
+        self.tell_apart();
         self.cx.reading = false;
     }
 
@@ -427,9 +428,9 @@ impl Gen {
             bare = "Range".to_string();
         }
         let key = format!("{}::{}::{}", core_or_user(self.cx.is_user(&bare), &bare), base, f.self_kind == SelfKind::Static);
-        let ids = self.rnames.entry(key).or_insert_with(Vec::new);
+        let ids = self.rnames.entry(key.clone()).or_insert_with(Vec::new);
         ids.push(id);
-        let ids = ids.clone();
+        let count = ids.len();
         let foreign = trait_name == "PartialEq" || trait_name == "PartialOrd";
         if foreign && im.trait_ty.as_ref().map(|t| con_args(t).iter().any(|a| con_name(a) != "Self" && con_name(a) != con_name(&self.cx.sigs[id].self_ty))).unwrap_or(false) {
             // `impl PartialEq<Other>`: `==` itself belongs to Self against Self.
@@ -438,21 +439,33 @@ impl Gen {
             return;
         }
         let plain_eq = base == "==" && im.trait_ty.as_ref().map(|t| con_args(t).is_empty()).unwrap_or(false);
-        if ids.len() > 1 && !plain_eq && !base.starts_with("drop") {
+        if count > 1 && !plain_eq && !base.starts_with("drop") {
+            self.unnamed.insert(key, (count, base, on_user, by_ref));
+        }
+    }
+
+    // Names for methods that would otherwise all go by one, once all of them are known: for some there are hundreds.
+    fn tell_apart(&mut self) {
+        for (key, (count, base, on_user, by_ref)) in std::mem::take(&mut self.unnamed) {
+            let ids: Vec<usize> = self.rnames[&key][..count].to_vec();
+            // `impl Iterator for Zip<(A, B)>` and for `Zip<(A, B, C)>` never meet: each version of the
+            // class gets its own `next`.
+            let versions: Vec<Option<(String, Vec<String>, String)>> = ids.iter().map(|i| {
+                let s = &self.cx.sigs[*i];
+                let one = on_user && !by_ref && !is_own(&s.self_ty);
+                one.then(|| (s.trait_name.clone(), s.trait_args.iter().map(|t| show(t)).collect(), show(&s.self_ty)))
+            }).collect();
             let mut used: HashSet<String> = HashSet::new();
-            for i in ids.clone() {
-                let s = &self.cx.sigs[i];
-                // `impl Iterator for Zip<(A, B)>` and for `Zip<(A, B, C)>` never meet: each version of the
-                // class gets its own `next`.
-                let apart = ids.iter().filter(|j| **j != i).all(|j| {
-                    let o = &self.cx.sigs[*j];
-                    let args = |s: &Sig| s.trait_args.iter().map(|t| show(t)).collect::<Vec<_>>();
-                    on_user && !by_ref && !o.owner.starts_with('&') && !is_own(&o.self_ty) && !is_own(&s.self_ty) && o.trait_name == s.trait_name && args(o) == args(s) && show(&o.self_ty) != show(&s.self_ty)
+            for (at, i) in ids.iter().enumerate() {
+                let i = *i;
+                let apart = versions[at].as_ref().is_some_and(|(of, args, me)| {
+                    versions.iter().enumerate().all(|(k, v)| k == at || v.as_ref().is_some_and(|(o, a, it)| !self.cx.sigs[ids[k]].owner.starts_with('&') && o == of && a == args && it != me))
                 });
                 if apart {
                     Rc::make_mut(&mut self.cx.sigs[i]).rname = base.clone();
                     continue;
                 }
+                let s = &self.cx.sigs[i];
                 // Ruby's own operators and collections go by these names.
                 if ["==", "partial_cmp"].contains(&s.rname.as_str()) && s.params.first() == Some(&ref_to(s.self_ty.clone())) {
                     continue;
