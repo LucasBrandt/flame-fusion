@@ -13,7 +13,6 @@ rand/card_dealer
 rand/custom_rng
 rand/loot_table
 rand/monte_carlo
-regex-lite/pattern_errors
 regex/bytes_scan
 regex/route_table
 regex/syntax_check
