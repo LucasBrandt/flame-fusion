@@ -3919,7 +3919,40 @@ impl Gen {
             }
         }
         let t = self.ty(shown);
-        self.repeatable(shown) && self.shifts(&t, &mut Vec::new())
+        // Behind an Rc, or in a list, others can get at it too.
+        self.repeatable(shown) && self.shifts(&t, &mut Vec::new()) || self.acts(later) && (self.has_cell(&t, &mut Vec::new()) || self.shows_globals(&t))
+    }
+
+    // Might this change something that anybody can get at?
+    fn acts(&self, e: &Expr) -> bool {
+        let mut any = self.disturbs(e);
+        walk(e, &mut |x| {
+            let sig = match &x.kind {
+                ExprKind::Call(f, _) => match self.cx.calls.get(&f.id) {
+                    Some(c) => &self.cx.sigs[c.sig],
+                    None => return,
+                },
+                ExprKind::Method(_, _, _, _) => match self.cx.res.get(&x.id) {
+                    Some(r) => &self.cx.sigs[r.callee.sig],
+                    None => return,
+                },
+                _ => return,
+            };
+            let cell = ["Cell", "RefCell", "Mutex", "RwLock", "OnceCell", "OnceLock", "UnsafeCell", "Once", "LocalKey"].contains(&sig.owner.as_str()) || sig.owner.starts_with("Atomic");
+            any = any || sig.user || cell && !["get", "borrow", "load"].contains(&sig.name.as_str());
+        });
+        any
+    }
+
+    // Is this printed by code of the program's own, in a program with statics that change?
+    fn shows_globals(&mut self, t: &Ty) -> bool {
+        let own = |x: &Ty| self.cx.has_impl(x, "Display") || self.cx.has_impl(x, "Debug") && !self.cx.derives(&con_name(x), "Debug");
+        let bare = strip(t);
+        if !self.cx.is_user(&con_name(&bare)) || !own(&bare) {
+            return false;
+        }
+        let statics: Vec<Ty> = self.cx.consts.values().cloned().collect();
+        statics.iter().any(|x| con_name(x) == "LocalKey" || self.has_cell(x, &mut Vec::new()))
     }
 
     // An iterator whose every part is known, down to where the items come from, prints like std's.
@@ -6983,6 +7016,8 @@ impl Gen {
                 if con_name(&inner) == "Array" {
                     let at = atom(r).len() + 1 + name.len();
                     call.insert_str(at, &format!("({})", &con_name(&payload(&strip(&inner))[1])[1..]));
+                } else if self.asks_size && ["Option", "Result"].contains(&con_name(&inner).as_str()) {
+                    call.insert_str(atom(r).len() + 1 + name.len(), "(:maybe)");
                 }
                 return call;
             }

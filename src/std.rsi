@@ -485,8 +485,8 @@ impl char {
     #[at("core/src/char/methods.rs:410:9")] fn to_digit(self, radix: u32) -> Option<u32>;
     #[rb("$0.name.upcase(:ascii).to_sym")] fn to_ascii_uppercase(&self) -> char;
     #[rb("$0.name.downcase(:ascii).to_sym")] fn to_ascii_lowercase(&self) -> char;
-    #[rb("Rust.upcase($0.name).chars_iter")] fn to_uppercase(self) -> Iter<char>;
-    #[rb("Rust.downcase($0.name).chars_iter")] fn to_lowercase(self) -> Iter<char>;
+    #[rb("Rust.upcase($0.name).case_iter")] fn to_uppercase(self) -> Iter<char>;
+    #[rb("Rust.downcase($0.name).case_iter")] fn to_lowercase(self) -> Iter<char>;
     #[rb("$0.name.bytesize")] fn len_utf8(self) -> usize;
     #[rb("$0.to_s")] fn to_string(&self) -> String;
     #[at("core/src/char/convert.rs:332:9")] #[rb("Rust.char_from_digit($1, $2)")] fn from_digit(n: u32, radix: u32) -> Option<char>;

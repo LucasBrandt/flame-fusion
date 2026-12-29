@@ -2203,7 +2203,7 @@ module Rust
   end
 
   class Flatten < Adapter
-    # `each`: how long every inner iterator is, if they are arrays.
+    # `each`: how long every inner iterator is, if they are arrays, or :maybe if they are options.
     def initialize(it, each)
       @it = it
       @each = each
@@ -2250,12 +2250,13 @@ module Rust
     def hint
       a, b = @front&.hint || [0, 0], @rear&.hint || [0, 0]
       lo, hi = @over ? [0, 0] : @it.hint
+      return [0, hi] if @each == :maybe
       ends = a[1] && b[1] && a[1] + b[1]
       return [a[0] + b[0] + lo * @each, hi && ends && ends + hi * @each] if @each
       [a[0] + b[0], hi == 0 ? ends : nil]
     end
 
-    def trusted? = @each && @it.trusted?
+    def trusted? = @each.is_a?(::Integer) && @it.trusted?
     def release = (@front&.release; @rear&.release; @it.release)
     def fold_each(&) = through(:fold_each, &)
     def try_each(&) = through(:try_each, &)
@@ -6787,6 +6788,8 @@ class String
   def thaw = +self
   def refill(s) = replace(s)
   def chars_iter = Rust::CharsIter.new(chars.map!(&:to_sym))
+  # What becomes of a single char in another case; how many that are is no secret.
+  def case_iter = Rust::ListIter.new(chars.map!(&:to_sym))
   def first_char = empty? ? None : Some[self[0].to_sym]
   def trim = +gsub(/\A[[:space:]]+|[[:space:]]+\z/, "")
   def trim_start = +sub(/\A[[:space:]]+/, "")
