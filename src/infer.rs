@@ -2512,6 +2512,7 @@ impl Cx {
         }
         let id = found?;
         let i = self.inst(id, Some(t.clone()), &Vec::new());
+        self.solve_pending(); // `impl<T, P: Parser<Value = T>>`: only that says what T is
         Some(self.close(&i.callee))
     }
 
@@ -2562,7 +2563,14 @@ impl Cx {
                     continue;
                 }
                 let own = out.args[sig.n_impl..].to_vec();
-                let mut args: Vec<Ty> = s.generics.iter().take(s.n_impl).map(|g| map.get(g).cloned().unwrap_or(unit())).collect();
+                self.learn_from_bounds(&s.bounds, &mut map);
+                let mut args: Vec<Ty> = Vec::new();
+                for g in s.generics.iter().take(s.n_impl) {
+                    match map.get(g) {
+                        Some(t) => args.push(t.clone()),
+                        None => die(0, &format!("cannot tell what `{}` of this impl is for `{}`", g, show(&out.self_ty))),
+                    }
+                }
                 args.extend(own);
                 out.args = args;
                 out.sig = id;
@@ -2570,6 +2578,41 @@ impl Cx {
             }
         }
         out
+    }
+
+    // `impl<T, P: Parser<Value = T>> Any for P`: nothing but the bound says what T is.
+    fn learn_from_bounds(&self, bounds: &Vec<Generic>, map: &mut HashMap<String, Ty>) {
+        let all = bounds_in(bounds);
+        for _ in 0..all.len() {
+            let known = map.len();
+            for (of, b) in &all {
+                let Ty::Con(tr, args) = b else { continue };
+                for a in args.iter().filter(|a| is_binding(a)) {
+                    let Ty::Con(n, inner) = a else { continue };
+                    let of = subst(of, map);
+                    if inner.is_empty() || !self.closed(&of) {
+                        continue;
+                    }
+                    let way = subst(&Ty::Con(tr.clone(), args.iter().filter(|a| !is_binding(a)).cloned().collect()), map);
+                    if let Some(t) = self.project(&of, &n[1..], Some(&way)) {
+                        self.matches(&inner[0], &self.full_own(&t), map);
+                    }
+                }
+            }
+            if map.len() == known {
+                return;
+            }
+        }
+    }
+
+    // No type parameter left in it?
+    fn closed(&self, t: &Ty) -> bool {
+        match t {
+            Ty::Param(_) => false,
+            Ty::Con(_, args) => args.iter().all(|a| self.closed(a)),
+            Ty::Ref(x) | Ty::RefMut(x) | Ty::Tag(_, x) => self.closed(x),
+            _ => true,
+        }
     }
 
     // The method `name` of a value written as a type parameter: as rustc does, by value first, then
