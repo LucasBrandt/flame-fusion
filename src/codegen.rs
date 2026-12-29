@@ -1961,7 +1961,8 @@ impl Gen {
     pub fn is_place(&self, e: &Expr) -> bool {
         match &e.kind {
             ExprKind::Path(p) => {
-                let last = p.canon[p.canon.len() - 1].chars().next().unwrap();
+                // `a::b::LIMIT` in one piece, for something in a module.
+                let last = p.canon[p.canon.len() - 1].rsplit("::").next().and_then(|n| n.chars().next()).unwrap_or('_');
                 p.segs[0] == "self" || self.name_of(&p.segs[0]).is_some() || (!last.is_lowercase() && self.cx.calls.get(&e.id).is_none() && self.is_const(p))
             }
             ExprKind::Field(_, _) | ExprKind::Index(_, _) => true,

@@ -1,0 +1,2 @@
+mod a { pub mod b { pub struct D(pub &'static str); impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } } impl D { pub const fn new() -> D { D("s") } } #[derive(Default)] pub struct H { pub d: Option<D> } impl H { pub fn get(&self) -> &D { if let Some(d) = self.d.as_ref() { d } else { static DEFAULT: super::b::D = super::b::D::new(); &DEFAULT } } } pub fn g() -> &'static D { static DEFAULT: D = D("g"); &DEFAULT } } }
+fn main() { let h = a::b::H::default(); println!("{}", h.get().0); println!("{} {}", h.get().0, a::b::g().0); }
