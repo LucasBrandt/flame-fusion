@@ -94,6 +94,7 @@ pub struct Gen {
     risky: HashSet<String>, // the program's functions that may panic, and "calm f" for all
     iters: HashMap<String, Expr>, // variables that hold iterators, and what made those
     splices: bool, // the program notices when a Splice asks for its items
+    pub whole_place: bool, // the place itself is wanted of the `Index` that comes next
     pub loud_order: bool, // some comparison does more than compare
     loud_orders: HashSet<String>,
     odd_eq: HashSet<String>, // types whose own `==` may not hold for one and the same value, or does more than compare
@@ -4714,6 +4715,7 @@ impl Gen {
                 self.read_field(&s, name, &t)
             }
             ExprKind::Index(base, i) => {
+                let place = std::mem::replace(&mut self.whole_place, false);
                 if let (Some(c), true) = (self.cx.calls.get(&e.id).cloned(), self.written.contains(&e.id)) {
                     let c = self.cx.close(&c);
                     let it = self.own_ty(i);
@@ -4727,11 +4729,13 @@ impl Gen {
                 if let Some(c) = self.cx.calls.get(&e.id).cloned() {
                     let c = self.cx.close(&c);
                     let k = self.val(i);
+                    // It gives a reference, which can be a place, and what is asked for is what is there.
+                    let read = if !place && self.cx.sigs[c.sig].user && self.is_placed(&self.own_ty(e)) { ".v" } else { "" };
                     if self.cx.sigs[c.sig].rname == "[]" && c.args.is_empty() {
                         self.instance(&c);
-                        return format!("{}[{}]", atom(&s), k);
+                        return format!("{}[{}]{}", atom(&s), k, read);
                     }
-                    return format!("{}.{}({})", atom(&s), self.name_ref(&c), k);
+                    return format!("{}.{}({}){}", atom(&s), self.name_ref(&c), k, read);
                 }
                 let of = self.chain_end(e.id);
                 if let Some(borrow) = self.key_view(&of, i) {

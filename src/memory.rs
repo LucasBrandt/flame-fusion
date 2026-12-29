@@ -363,7 +363,15 @@ impl Gen {
             ExprKind::Index(base, i) if is_mut && by_cell => {
                 format!("Rust::Ptr.of({}, {})", self.index_mut(e, base, i), ty)
             }
-            ExprKind::Index(_, _) => format!("Rust::Ptr.of({}, {})", self.expr(e), ty),
+            ExprKind::Index(_, _) => {
+                if self.cx.calls.contains_key(&e.id) && self.kind(&t) == Kind::Value {
+                    self.place_type(&t); // for the program's own `index` to give more than the number
+                }
+                self.whole_place = self.is_placed(&t);
+                let s = self.expr(e);
+                self.whole_place = false;
+                format!("Rust::Ptr.of({}, {})", s, ty)
+            }
             ExprKind::Unary(op, inner) if op == "*" => self.target(inner, &t, &ty, is_mut),
             _ => {
                 let s = self.hold(e);
