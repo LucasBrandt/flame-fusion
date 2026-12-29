@@ -4133,6 +4133,12 @@ impl Cx {
                 self.solve_pending();
                 let item = match self.item_of(&t) {
                     Some(i) => i,
+                    // `for x in &made`, and only further down is said what collect() has made.
+                    None if !self.known(&strip(&t)) => {
+                        let item = self.fresh();
+                        self.pending.push(Pending::Item(t, item.clone()));
+                        item
+                    }
                     None => die(e.line, &format!("cannot iterate over `{}`", show(&self.full(&t)))),
                 };
                 let mark = self.locals.len();
@@ -4928,6 +4934,18 @@ impl Cx {
         map.remove("Self").filter(|t| found && self.known(t))
     }
 
+    // What a trait itself says about `cancel(&mut self, c: C)` does not tell what C has to do with the type it is
+    // called on. `impl<C> Karp<C> for Sparse<C>` does.
+    fn relate(&mut self, c: &Callee) {
+        let sig = &self.sigs[c.sig];
+        if sig.in_trait && sig.user && sig.n_impl > 0 && c.args.len() >= sig.n_impl {
+            let bound = Ty::Con(sig.trait_name.clone(), c.args[..sig.n_impl].to_vec());
+            if has_var(&self.resolved(&bound)) || has_var(&self.resolved(&c.self_ty)) {
+                self.pending.push(Pending::Bound(c.self_ty.clone(), bound));
+            }
+        }
+    }
+
     // `Into::into(x)` with `T: Into<[Span; 1]>`: the bounds of the parameter say what the path leaves open.
     fn as_bounded(&mut self, t: &Ty, trait_name: &str, want: &Vec<Ty>, name: &str, gens: &Vec<Ty>) -> Option<Inst> {
         let tag = self.known_as(t).filter(|_| want.iter().all(|a| is_con(a, "_")))?;
@@ -5280,6 +5298,7 @@ impl Cx {
         self.passed = None;
         let sig = self.sigs[i.callee.sig].clone();
         self.calls.insert(f.id, i.callee.clone());
+        self.relate(&i.callee);
         if let Some(w) = &want {
             self.unify(&i.ret, w);
         }
@@ -5558,6 +5577,7 @@ impl Cx {
                 self.unify(&i.ret, &con1("Bound", ref_to(t)));
             }
         }
+        self.relate(&i.callee);
         let sig = self.sigs[i.callee.sig].clone();
         let prelude = !sig.user;
         self.check_args(args, &i.params);
