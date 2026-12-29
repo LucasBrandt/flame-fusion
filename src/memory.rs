@@ -51,7 +51,7 @@ impl Gen {
 
     // `&e`, where e is part of something and its address matters.
     pub fn linked(&mut self, e: &Expr) -> Option<String> {
-        let part = matches!(&e.kind, ExprKind::Field(_, _)) || matches!(&e.kind, ExprKind::Index(_, i) if !is_range(&self.ty(i)));
+        let part = matches!(&e.kind, ExprKind::Field(_, _)) || matches!(&e.kind, ExprKind::Index(_, i) if !cuts(&self.ty(i)));
         if part && self.cx.calls.get(&e.id).is_none() && self.is_linked(&self.exact_ty(e)) {
             return Some(format!("{}.linked", self.place(e, true)));
         }
@@ -336,12 +336,12 @@ impl Gen {
             ExprKind::Index(base, i) if self.cx.calls.get(&e.id).is_none() => {
                 let owner = con_name(&self.chain_end(e.id));
                 if ["Vec", "Array"].contains(&owner.as_str()) {
-                    if owner == "Array" && !is_range(&self.ty(i)) && self.cx.chains[&e.id].len() == 1 && self.is_place(base) && !is_own(&self.exact_ty(base)) {
+                    if owner == "Array" && !cuts(&self.ty(i)) && self.cx.chains[&e.id].len() == 1 && self.is_place(base) && !is_own(&self.exact_ty(base)) {
                         let whole = self.place(base, is_mut);
                         return format!("{}.item({}, {})", whole, self.rv(i), ty);
                     }
                     let s = self.base(base, e.id);
-                    if is_range(&self.ty(i)) {
+                    if cuts(&self.ty(i)) {
                         let k = self.slice_range(i);
                         return format!("Rust::Ptr.of({}.slice_mut({}), {})", atom(&s), strip_parens(&k), ty);
                     }

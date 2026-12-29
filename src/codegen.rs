@@ -8226,7 +8226,7 @@ impl Gen {
             "into" => {
                 let mut from = self.cx.full_own(&self.cx.types[recv.id]);
                 // `s[1..].into()`: there are no values of type str or [T], so it is a reference that is converted.
-                let part = matches!(&recv.kind, ExprKind::Index(_, i) if is_range(&self.ty(i)));
+                let part = matches!(&recv.kind, ExprKind::Index(_, i) if cuts(&self.ty(i)));
                 if matches!(&from, Ty::Con(n, _) if n == "str") || part && !matches!(from, Ty::Ref(_) | Ty::RefMut(_)) {
                     from = ref_to(from);
                 }

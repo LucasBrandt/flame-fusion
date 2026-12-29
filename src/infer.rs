@@ -3791,7 +3791,7 @@ impl Cx {
                     self.pending.push(Pending::Assoc(of, "=Idx".to_string(), None, item));
                 }
                 Ty::Con(tr, args) => {
-                    if self.traits.contains_key(tr) || tr == "Into" || tr == "FromIterator" || tr == "Borrow" || tr == "From" && self.is_user(&con_name(&self.shallow(&of))) || OPEN_TO_ALL.contains(&tr.as_str()) && self.impls.contains_key(tr) {
+                    if self.traits.contains_key(tr) || tr == "Into" || tr == "FromIterator" || tr == "Borrow" || tr == "PartialEq" && !args.is_empty() || tr == "From" && self.is_user(&con_name(&self.shallow(&of))) || OPEN_TO_ALL.contains(&tr.as_str()) && self.impls.contains_key(tr) {
                         let wanted: Vec<Ty> = args.iter().filter(|a| !is_binding(a)).map(|a| subst(a, &map)).collect();
                         let mut open = Vec::new();
                         for a in &wanted {
@@ -4144,6 +4144,52 @@ impl Cx {
         list.iter().any(|i| i.user && con_name(&i.self_ty) == con_name(whole) && i.args.first().is_some_and(|a| self.matches(a, from, &mut HashMap::new())))
     }
 
+    // `T: PartialEq<U>`, where U is only known in part. Most types can be compared with their own kind and nothing
+    // else, and what holds others is compared item by item.
+    fn compared_with(&mut self, of: &Ty, arg: &Ty, name: &str) -> Option<bool> {
+        if !has_var(arg) {
+            return None;
+        }
+        if let (Ty::Ref(a), Ty::Ref(b)) = (of, arg) {
+            self.pending.push(Pending::Bound(*a.clone(), con1(name, *b.clone())));
+            return Some(true);
+        }
+        let Ty::Con(n, xs) = of else { return None };
+        let foreign = self.impls.get(name).is_some_and(|l| l.iter().any(|i| i.user && i.could_be(n) && !i.args.is_empty()));
+        if foreign {
+            return None;
+        }
+        if let ("Vec" | "Array", Ty::Con(m, ys)) = (n.as_str(), &strip(arg)) {
+            if m == "Vec" || m == "Array" {
+                self.pending.push(Pending::Bound(xs[0].clone(), con1(name, ys[0].clone())));
+                return Some(true);
+            }
+        }
+        let same = matches!(arg, Ty::Con(m, _) if m == n);
+        if n == "tuple" || same && ["Option", "VecDeque", "Result"].contains(&n.as_str()) && !self.is_user(n) {
+            let ys = match arg {
+                Ty::Con(_, ys) if same && ys.len() == xs.len() => ys.clone(),
+                Ty::Var(_) => {
+                    let ys: Vec<Ty> = xs.iter().map(|_| self.fresh()).collect();
+                    self.unify(arg, &tuple(ys.clone()));
+                    ys
+                }
+                _ => return None,
+            };
+            for (x, y) in xs.iter().zip(ys).filter(|(x, _)| !con_name(x).starts_with('#')) {
+                self.pending.push(Pending::Bound(x.clone(), con1(name, y)));
+            }
+            return Some(true);
+        }
+        let plain = is_int(n) || is_float(n) || ["bool", "char", "()"].contains(&n.as_str());
+        if plain || self.derives(n, name) {
+            self.unify(arg, of);
+            return Some(true);
+        }
+        // A Vec can be compared with arrays and slices, too: later more may be known.
+        if matches!(arg, Ty::Var(_)) && !self.is_user(n) { Some(false) } else { None }
+    }
+
     // `T: Trait<X>` with one of them not fully known: if only one impl can be meant, that says
     // what they are. `connect(("localhost", 80))`: the 80 is a u16, because only that has an impl.
     // False if it is worth asking again later.
@@ -4199,6 +4245,11 @@ impl Cx {
                 self.solve_collect(&of, &args[0]);
             }
             return true;
+        }
+        if let ("PartialEq" | "PartialOrd", [arg]) = (name.as_str(), &args[..]) {
+            if let Some(done) = self.compared_with(&of, arg, &name) {
+                return done;
+            }
         }
         if OPEN_TO_ALL.contains(&name.as_str()) {
             // Of std's types nobody wrote down what they have; and a derive is one more way.

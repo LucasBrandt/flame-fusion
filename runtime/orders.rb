@@ -19,13 +19,16 @@ module Rust
     # A raw pointer.
     ADDRESS = ->(x) { x.is_a?(Cellular) && x.address? }
 
+    # A reference to a number is a place on one side and the number on the other, now and then.
+    def inner(x) = x.respond_to?(:v) ? x.v : x
+
     def order(a, b)
       case a
       when SplitOrder then a.partial_order(b)
       when ::Integer, ::String, ::Symbol, ::Float then a <=> b
       when Reverse then order(b._0, a._0)
       when ADDRESS then a <=> b
-      when Cellular, Rc, Cow then order(a.v, b.v)
+      when Cellular, Rc, Cow then order(a.v, inner(b))
       when BTreeMap then order(a.to_a, b.to_a)
       when BTreeSet then order(a.to_a, b.to_a)
       when ::Array, Slice
@@ -43,7 +46,7 @@ module Rust
       when SplitOrder then a.public_send(op, b)
       when Reverse then ordered?(b._0, op, a._0)
       when ADDRESS then a.public_send(op, b)
-      when Cellular, Rc then ordered?(a.v, op, b.v)
+      when Cellular, Rc then ordered?(a.v, op, inner(b))
       when Tuple
         (a.size - 1).times { |i| (c = order(a[i], b[i])) == 0 || (return c ? c.public_send(op, 0) : false) }
         a.empty? ? op.size == 2 : ordered?(a[-1], op, b[-1])
@@ -81,7 +84,7 @@ module Rust
       case a
       when RefCell, Cow then !eq(a, b)
       when ADDRESS then a != b
-      when Cellular, Rc then ne(a.v, b.v)
+      when Cellular, Rc then ne(a.v, inner(b))
       when Tuple then a.each_with_index.any? { |x, i| ne(x, b[i]) }
       when ::Array, Slice then a.size != b.size || a.size.times.any? { |i| ne(a[i], b[i]) }
       when Reverse, Option then !eq(a, b)

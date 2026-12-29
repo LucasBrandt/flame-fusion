@@ -1171,7 +1171,7 @@ module Rust
       a[0].equal?(b[0]) ? a[1] == b[1] : addr == o.addr
     end
 
-    def ==(o) = o.is_a?(Ptr) && same_place?(o) && (wide? ? @extra == o.extra : !@extra || !o.extra || @extra.type.equal?(o.extra.type))
+    def ==(o) = o.is_a?(Ptr) && same_place?(o) && (wide? || @extra.is_a?(Integer) ? @extra == o.extra : !@extra || !o.extra || @extra.type.equal?(o.extra.type))
     alias eql? ==
     def equal?(o) = self == o
     def hash = addr.hash
