@@ -2158,6 +2158,7 @@ impl Gen {
                 format!("{}({}{}{})", if named { "^" } else { "" }, a, if *incl || b.is_empty() { ".." } else { "..." }, b)
             }
             PatKind::Tuple(items) if items.is_empty() => "nil".to_string(),
+            PatKind::Tuple(items) if items.len() == 1 && matches!(items[0].kind, PatKind::Rest) => "_".to_string(), // even of ()
             PatKind::Tuple(items) | PatKind::Slice(items) => {
                 let inner = self.pat_seq(items, &mut holder, matches!(p.kind, PatKind::Slice(_)));
                 format!("[{}]", inner)
@@ -2357,9 +2358,12 @@ impl Gen {
         let e = self.inner_place(e);
         match &e.kind {
             ExprKind::Path(p) => {
+                if p.segs[0] == "self" || self.name_of(&p.segs[0]).is_some() {
+                    return true;
+                }
                 // `a::b::LIMIT` in one piece, for something in a module.
                 let last = p.canon[p.canon.len() - 1].rsplit("::").next().and_then(|n| n.chars().next()).unwrap_or('_');
-                p.segs[0] == "self" || self.name_of(&p.segs[0]).is_some() || (!last.is_lowercase() && self.cx.calls.get(&e.id).is_none() && self.is_const(p) && !self.is_new_each_time(p, e))
+                (!last.is_lowercase() && self.cx.calls.get(&e.id).is_none() && self.is_const(p) && !self.is_new_each_time(p, e))
             }
             ExprKind::Field(_, _) | ExprKind::Index(_, _) => true,
             ExprKind::Unary(op, _) => op == "*",
@@ -6927,7 +6931,7 @@ impl Gen {
     }
 
     fn receiver_of(&mut self, recv: &Expr, res: &Res, kind: SelfKind) -> String {
-        let chain = res.chain.clone();
+        let chain = &res.chain;
         let own = self.own_ty(recv);
         if kind == SelfKind::Mut {
             self.mark_written(recv);

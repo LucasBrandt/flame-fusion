@@ -690,7 +690,8 @@ fn is_word_byte(b: u8) -> bool {
 fn words_of(body: &str) -> HashSet<String> {
     // `Rust.name` as one word: \u{1} keeps it together.
     let marked = body.replace("Rust.", "\u{1}");
-    let mut out: HashSet<String> = marked.split(&APART).map(|w| if w.starts_with('\u{1}') { format!("Rust.{}", &w[1..]) } else { w.to_string() }).collect();
+    let once: HashSet<&str> = marked.split(&APART).collect(); // most words come up again and again
+    let mut out: HashSet<String> = once.into_iter().map(|w| if w.starts_with('\u{1}') { format!("Rust.{}", &w[1..]) } else { w.to_string() }).collect();
     for rest in body.split(':').skip(1) {
         let w = word_at(rest);
         if !w.is_empty() {
