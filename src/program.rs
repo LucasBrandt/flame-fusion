@@ -188,7 +188,7 @@ impl Gen {
                 let key = format!("{}::{}", t.name, c.name);
                 self.cx.consts.insert(key.clone(), ty);
                 if let Some(v) = &c.value {
-                    let at = ConstAt { key: key.clone(), trait_name: t.name.clone(), trait_args: Vec::new(), self_ty: unit(), bounds: Vec::new(), in_trait: true };
+                    let at = ConstAt { key: key.clone(), trait_name: t.name.clone(), trait_args: Vec::new(), self_ty: unit(), bounds: self.cx.lower_bounds(&t.generics), in_trait: true };
                     self.cx.const_list.entry(c.name.clone()).or_insert_with(Vec::new).push(at);
                     self.cx.const_vals.insert(key, v.clone());
                 }
@@ -805,9 +805,13 @@ impl Gen {
         let mut id = key.to_string();
         let last = &if key[at..].starts_with(|c: char| c.is_uppercase()) { key[at..].to_string() } else { format!("N{}", &key[at..]) };
         let mut name = key.replace("crate::", "").replace("::", "_").to_uppercase();
-        if let Some((_, t)) = &owner {
+        if let Some((at, t)) = &owner {
             let plain = con_name(t);
             id = format!("{}|{}", key, show(t));
+            if at.in_trait {
+                // `impl Tr<4> for S` and `impl Tr<5> for S` can each leave it to the trait.
+                id.push_str(&at.trait_args.iter().map(|a| format!("|{}", show(a))).collect::<String>());
+            }
             name = format!("{}_{}", label(&show(t)).to_uppercase(), last);
             if self.cx.is_user(&plain) && !is_own(t) {
                 self.class_ref(t);

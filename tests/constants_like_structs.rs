@@ -1,0 +1,3 @@
+// Associated constants that go by the name of a struct.
+struct S; #[derive(Debug)] struct W(i32); struct A; impl A { const S: i32 = 5; const W: i32 = 6; fn f(&self) -> i32 { Self::S + A::W } } trait T { const S: u8; fn g(&self) -> u8 { Self::S } } impl T for S { const S: u8 = 9; } impl T for W { const S: u8 = 8; } fn h<X: T>(_: X) -> u8 { X::S } mod m { pub struct S(pub i32); } enum E { S, W(i32) } impl E { fn n(&self) -> i32 { match self { Self::S => 1, Self::W(x) => *x } } }
+fn main() { println!("{} {} {} {}", A.f(), S.g(), h(W(1)), h(S)); println!("{} {} {}", m::S(4).0, E::S.n(), E::W(3).n()); println!("{:?}", W(2)); }

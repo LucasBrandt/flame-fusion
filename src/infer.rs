@@ -3229,8 +3229,9 @@ impl Cx {
                 found = Some((owner.clone(), e.generics.clone(), v.fields.clone(), v.shape, last.clone()));
             }
         }
-        // `B::Z` is a constant of B's, whatever struct Z there may be.
-        let of_type = self.enums.contains_key(&owner) || self.structs.contains_key(&owner) || self.traits.contains_key(&owner) || self.env.contains_key(&owner) || is_int(&owner) || is_float(&owner);
+        // `B::Z`, `Self::Z` and `T::Z` are constants, whatever struct Z there may be.
+        let first = &canon[canon.len().max(2) - 2];
+        let of_type = canon.len() > 1 && (first == "Self" || self.env.contains_key(first)) || self.enums.contains_key(&owner) || self.structs.contains_key(&owner) || self.traits.contains_key(&owner) || self.env.contains_key(&owner) || is_int(&owner) || is_float(&owner);
         if found.is_none() && !of_type {
             if let Some(s) = self.structs.get(&last) {
                 found = Some((last.clone(), s.generics.clone(), s.fields.clone(), s.shape, String::new()));
@@ -5321,6 +5322,8 @@ impl Cx {
         let mut map = HashMap::new();
         if !at.in_trait {
             self.matches(&at.self_ty, owner, &mut map);
+        } else {
+            map.extend(at.bounds.iter().map(|g| g.name.clone()).zip(at.trait_args.iter().cloned()));
         }
         map.insert("Self".to_string(), owner.clone());
         map
@@ -5354,7 +5357,19 @@ impl Cx {
                 }
             }
         }
-        best.cloned()
+        let mut best = best.cloned()?;
+        if best.in_trait && !best.bounds.is_empty() {
+            // What the trait's own parameters are, the impl says.
+            for i in self.impls.get(&best.trait_name).unwrap_or(&Vec::new()) {
+                let mut map = HashMap::new();
+                if self.matches(&i.self_ty, owner, &mut map) && self.args_fit(&best.trait_name, &i.args, &args, owner, &mut map) && self.bounds_hold(&i.bounds, &map) {
+                    let have = i.args.iter().map(|a| subst(a, &map)).collect();
+                    best.trait_args = self.trait_args(&best.trait_name, &have, owner);
+                    break;
+                }
+            }
+        }
+        Some(best)
     }
 
     // `Wake::wake(x)`, declared as `fn wake(self: Arc<Self>)`: what x is an Arc of.
