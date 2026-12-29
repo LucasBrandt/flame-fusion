@@ -3044,6 +3044,15 @@ impl Cx {
             }
         };
         map.insert("Self".to_string(), st.clone());
+        // `Fast::default()`, where `type Fast<K, V> = HashMap<K, V, Fx>`: std's impl is for any hasher, and
+        // the type says which.
+        if let ("HashMap" | "HashSet", "default" | "from_iter", false, Some(t)) = (sig.owner.as_str(), sig.name.as_str(), sig.user, &self_ty) {
+            if let (Ty::Con(_, all), Some(s)) = (self.raw(t), map.get("S").cloned()) {
+                if all.len() > (if sig.owner == "HashMap" { 2 } else { 1 }) {
+                    self.unify(&s, &all[all.len() - 1]);
+                }
+            }
+        }
         if let ("Cow", "from", Ty::Con(_, of), false) = (sig.owner.as_str(), sig.name.as_str(), &st, sig.user) {
             self.pending.push(Pending::CowFrom(map["U"].clone(), of[0].clone()));
         }

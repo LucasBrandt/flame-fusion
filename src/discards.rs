@@ -62,10 +62,10 @@ const KNOWN: [(&str, &str); 67] = [
         rotate_left rotate_right as_mut_slice into_boxed_slice into_vec leak reserve shrink_to_fit dedup_by_key binary_search_by \
         binary_search_by_key partition_point as_mut_ptr write_all from_iter fill resize"),
     ("Array", "map each_mut"),
-    ("VecDeque", "as_mut_slices range_mut pop_front_if pop_back_if push_front_mut push_back_mut insert_mut retain_back swap_remove_front \
+    ("VecDeque", "from_iter as_mut_slices range_mut pop_front_if pop_back_if push_front_mut push_back_mut insert_mut retain_back swap_remove_front \
         swap_remove_back reserve reserve_exact from push_back push_front pop_back pop_front clear extend front_mut back_mut get_mut \
         swap truncate retain drain insert remove split_off rotate_left rotate_right make_contiguous get iter_mut into_iter"),
-    ("LinkedList", "from push_back push_front push_back_mut push_front_mut pop_back pop_front front_mut back_mut clear append extend split_off \
+    ("LinkedList", "from_iter from push_back push_front push_back_mut push_front_mut pop_back pop_front front_mut back_mut clear append extend split_off \
         retain retain_mut extract_if iter_mut into_iter"),
     ("Iter", "next next_back iter into_iter by_ref map filter filter_map flat_map flatten enumerate zip rev take skip step_by chain cycle \
         take_while skip_while map_while scan inspect intersperse fuse peekable peek peek_mut next_if next_if_eq next_if_map \
@@ -80,18 +80,18 @@ const KNOWN: [(&str, &str); 67] = [
     ("Result", "unwrap_unchecked unwrap_err_unchecked map_or_default as_deref_mut iter_mut copied flatten ok err unwrap unwrap_err expect \
         unwrap_or unwrap_or_else unwrap_or_default map map_err and_then or_else expect_err map_or map_or_else is_ok_and is_err_and or \
         and inspect inspect_err into_iter cloned as_mut transpose"),
-    ("HashMap", "with_hasher with_capacity_and_hasher get_disjoint_mut get_disjoint_unchecked_mut try_reserve shrink_to reserve shrink_to_fit \
+    ("HashMap", "from_iter with_hasher with_capacity_and_hasher get_disjoint_mut get_disjoint_unchecked_mut try_reserve shrink_to reserve shrink_to_fit \
         extract_if from insert get_mut remove entry into_keys into_values values_mut iter_mut into_iter clear extend retain \
         remove_entry drain"),
-    ("BTreeMap", "from insert get_mut remove remove_entry entry first_entry last_entry pop_first pop_last values_mut into_keys into_values \
+    ("BTreeMap", "from_iter from insert get_mut remove remove_entry entry first_entry last_entry pop_first pop_last values_mut into_keys into_values \
         iter_mut into_iter range range_mut extract_if retain append extend split_off clear"),
     ("OccupiedEntry", "get_mut into_mut insert remove remove_entry"),
     ("VacantEntry", "insert insert_entry into_key"),
     ("Entry", "insert_entry or_insert or_insert_with or_default and_modify or_insert_with_key"),
-    ("HashSet", "with_hasher with_capacity_and_hasher try_reserve shrink_to reserve shrink_to_fit extract_if from insert remove into_iter clear \
+    ("HashSet", "from_iter with_hasher with_capacity_and_hasher try_reserve shrink_to reserve shrink_to_fit extract_if from insert remove into_iter clear \
         extend take replace drain retain"),
-    ("BTreeSet", "from insert replace remove take pop_first pop_last into_iter range extract_if retain append extend split_off clear"),
-    ("BinaryHeap", "from push pop peek_mut into_iter into_sorted_vec into_vec drain retain append extend clear reserve reserve_exact try_reserve \
+    ("BTreeSet", "from_iter from insert replace remove take pop_first pop_last into_iter range extract_if retain append extend split_off clear"),
+    ("BinaryHeap", "from_iter from push pop peek_mut into_iter into_sorted_vec into_vec drain retain append extend clear reserve reserve_exact try_reserve \
         try_reserve_exact shrink_to_fit shrink_to"),
     ("PeekMut", "pop"),
     ("RangeInclusive", "new into_inner"),

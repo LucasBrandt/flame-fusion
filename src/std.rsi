@@ -9,7 +9,7 @@
 //   $B      how many bytes one item takes
 //   $E      "_ref" when the receiver's items need cells, otherwise nothing
 //   $N      the method's const parameter N
-//   $R, $C, $Z, $A, $T              one-offs: see Gen::fill and Gen::static_call
+//   $R, $C, $Z, $A, $T, $U          one-offs: see Gen::fill and Gen::static_call
 
 pub enum Option<T> { None, Some(T) }
 pub enum Result<T, E> { Ok(T), Err(E) }
@@ -858,6 +858,7 @@ impl<T> &mut [T] {
 }
 
 impl<T> VecDeque<T> {
+    #[rb("$1.$U")] fn from_iter(it: Iter<T>) -> VecDeque<T>;
     #[low("$0.halves($B, true)")] #[rb("$0.halves($B)")] fn as_slices(&self) -> (&[T], &[T]);
     #[rb("$0.halves($B, true)")] fn as_mut_slices(&mut self) -> (&mut [T], &mut [T]);
     #[rb("$0.slice_mut($1).iter_mut$M")] fn range_mut(&mut self, r: Range<usize>) -> Iter<&mut T>;
@@ -906,6 +907,7 @@ impl<T> VecDeque<T> {
 }
 
 impl<T> LinkedList<T> {
+    #[rb("$1.$U")] fn from_iter(it: Iter<T>) -> LinkedList<T>;
     #[rb("[]")] fn new() -> LinkedList<T>;
     #[rb("$1")] fn from<U: IntoIterator<Item = T>>(x: U) -> LinkedList<T>;
     #[rb("$0 << %1")] fn push_back(&mut self, x: T);
@@ -1111,6 +1113,7 @@ impl<T, E> Result<T, E> {
 }
 
 impl<K, V> HashMap<K, V> {
+    #[rb("$1.$U")] fn from_iter<S>(it: Iter<(K, V)>) -> HashMap<K, V, S>;
     #[rb("$H")] fn with_hasher<S>(s: S) -> HashMap<K, V, S>;
     #[rb("$D")] fn default<S>() -> HashMap<K, V, S>;
     #[rb("$H")] fn with_capacity_and_hasher<S>(n: usize, s: S) -> HashMap<K, V, S>;
@@ -1151,6 +1154,7 @@ impl<K, V> HashMap<K, V> {
 }
 
 impl<K, V> BTreeMap<K, V> {
+    #[rb("$1.$U")] fn from_iter(it: Iter<(K, V)>) -> BTreeMap<K, V>;
     #[rb("Rust::BTreeMap.new")] fn new() -> BTreeMap<K, V>;
     #[rb("Rust::BTreeMap.from($1)")] fn from(x: Vec<(K, V)>) -> BTreeMap<K, V>;
     fn insert(&mut self, k: K, v: V) -> Option<V>;
@@ -1215,6 +1219,7 @@ impl<K, V> Entry<K, V> {
 }
 
 impl<T> HashSet<T> {
+    #[rb("$1.$U")] fn from_iter<S>(it: Iter<T>) -> HashSet<T, S>;
     #[rb("$H")] fn with_hasher<S>(s: S) -> HashSet<T, S>;
     #[rb("$D")] fn default<S>() -> HashSet<T, S>;
     #[rb("$H")] fn with_capacity_and_hasher<S>(n: usize, s: S) -> HashSet<T, S>;
@@ -1252,6 +1257,7 @@ impl<T> HashSet<T> {
 }
 
 impl<T> BTreeSet<T> {
+    #[rb("$1.$U")] fn from_iter(it: Iter<T>) -> BTreeSet<T>;
     #[rb("Rust::BTreeSet.new")] fn new() -> BTreeSet<T>;
     #[rb("Rust::BTreeSet.new($1)")] fn from(x: Vec<T>) -> BTreeSet<T>;
     fn insert(&mut self, x: T) -> bool;
@@ -1285,6 +1291,7 @@ impl<T> BTreeSet<T> {
 }
 
 impl<T> BinaryHeap<T> {
+    #[rb("$1.$U")] fn from_iter(it: Iter<T>) -> BinaryHeap<T>;
     #[rb("Rust::BinaryHeap.new")] fn new() -> BinaryHeap<T>;
     #[rb("$C(Rust::BinaryHeap.new, $1)")] fn with_capacity(n: usize) -> BinaryHeap<T>;
     #[rb("Rust::BinaryHeap.new($1)")] fn from(x: Vec<T>) -> BinaryHeap<T>;

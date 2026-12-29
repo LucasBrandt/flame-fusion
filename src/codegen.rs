@@ -5901,6 +5901,12 @@ impl Gen {
                     return format!("{}{}", atom(&args[0]), suffix);
                 }
             }
+            if sig.rb == "$1.$U" {
+                // What collect() does.
+                let items = payload(ret);
+                let item = if sig.owner.ends_with("Map") { tuple(items.into_iter().take(2).collect()) } else { items[0].clone() };
+                return format!("{}.{}", atom(&args[0]), self.collector(&strip(ret), &item, line));
+            }
             if sig.owner == "mem" && sig.name == "drop" && self.any_drop {
                 return self.drop_value(&args[0], &c.args[0]);
             }
