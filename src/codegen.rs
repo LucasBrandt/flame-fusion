@@ -1631,6 +1631,16 @@ impl Gen {
 
     // True if no two RefCell borrows can overlap while this expression runs.
     fn is_quiet(&self, e: &Expr) -> bool {
+        // Only what borrows here will ever ask.
+        let mut borrows = false;
+        walk(e, &mut |x| {
+            if let ExprKind::Method(_, m, _, _) = &x.kind {
+                borrows = borrows || m == "borrow" || m == "borrow_mut";
+            }
+        });
+        if !borrows {
+            return true;
+        }
         let mut shared = 0;
         let mut unique = 0;
         let mut loud = false;
@@ -3614,8 +3624,8 @@ impl Gen {
         // `T` around here, or added by reference, is any other.
         let number = |t: &Ty| matches!(self.cx.full(t), Ty::Con(n, _) if is_int(&n) || is_float(&n) || n == "bool") && self.cx.tag_of(t).is_none();
         let numbers = number(&self.cx.types[a.id]) && number(&self.cx.types[b.id]);
-        let early = !self.simple_place(a) || self.disturbs(b) || self.is_global(a) && self.reaches_out(b);
-        if early && !self.repeatable(b) && (numbers || jumps(b)) && con_name(&self.ty(a)) != "String" {
+        let early = !self.repeatable(b) && (!self.simple_place(a) || self.disturbs(b) || self.is_global(a) && self.reaches_out(b));
+        if early && (numbers || jumps(b)) && con_name(&self.ty(a)) != "String" {
             let tmp = self.temp();
             first = format!("{} = {}\n", tmp, rhs);
             rhs = tmp;
@@ -4639,7 +4649,8 @@ impl Gen {
                     return self.expr(b); // like `let _ = x`, this moves nothing
                 }
                 let v = self.val(b);
-                if self.simple_place(a) && !self.disturbs(b) && !(self.is_global(a) && self.reaches_out(b)) || self.repeatable(b) && !self.disturbs(a) {
+                let variable = matches!(&a.kind, ExprKind::Path(p) if self.name_of(&p.segs[0]).is_some());
+                if variable || self.simple_place(a) && !self.disturbs(b) && !(self.is_global(a) && self.reaches_out(b)) || self.repeatable(b) && !self.disturbs(a) {
                     return self.assign(a, &v);
                 }
                 // Rust works out the new value before it looks at where to put it.
