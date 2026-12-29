@@ -2308,7 +2308,12 @@ impl Cx {
             let a = b;
             let lists = ["Vec", "Array", "VecDeque", "LinkedList", "HashSet", "BTreeSet", "BinaryHeap", "HashMap", "BTreeMap"];
             if lists.contains(&n.as_str()) && lists.contains(&m.as_str()) {
-                if let (Some(x), Some(y)) = (self.item_of(&f), self.item_of(&t)) {
+                // (a `&[T]` is copied, item by item)
+                let copied = match strip(&f) {
+                    Ty::Con(_, x) if is_borrow(&f) && x.len() < 3 => x.first().cloned(),
+                    _ => self.item_of(&f),
+                };
+                if let (Some(x), Some(y)) = (copied, self.item_of(&t)) {
                     self.unify(&y, &x);
                 }
             } else if n.ends_with("NonZero") && is_int(m) {
@@ -5292,8 +5297,12 @@ impl Cx {
 
     // Only a comparison with another type goes through its own method; `Self == Self` is `==`.
     fn foreign_cmp(&mut self, a: &Ty, b: &Ty, name: &str) -> Option<Callee> {
+        if has_var(&self.resolved(b)) {
+            self.solve_pending(); // `a == Vec::from(&bytes[..])`
+        }
         // `impl PartialEq<B> for &A` is found as it stands; std's own impl takes a `&` off both sides.
         let (mut x, mut y) = (self.shallow(a), self.shallow(b));
+        let lent = is_borrow(&y);
         loop {
             // A type with itself is what `==` is for.
             let other_type = is_borrow(&x) || self.is_user(&con_name(&x)) && con_name(&x) != con_name(&y);
@@ -5318,7 +5327,9 @@ impl Cx {
             return None;
         }
         let ids = self.operator(&a, name);
-        let id = ids.into_iter().find(|i| self.matches(&strip(&self.sigs[*i].params[0]), &b, &mut HashMap::new()))?;
+        // `impl<T> PartialEq<&T> for A` is about references.
+        let about_refs = |i: &usize| matches!(&self.sigs[*i].params[0], Ty::Ref(x) if matches!(&**x, Ty::Ref(t) if matches!(&**t, Ty::Param(_))));
+        let id = ids.into_iter().find(|i| (lent || !about_refs(i)) && self.matches(&strip(&self.sigs[*i].params[0]), &b, &mut HashMap::new()))?;
         let i = self.inst(id, Some(a), &Vec::new());
         self.unify(&strip(&i.params[0]), &b);
         Some(i.callee)

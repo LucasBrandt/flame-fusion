@@ -753,7 +753,7 @@ impl<T> Vec<T> {
     #[rb("$0.all? { |x| x < 128 }")] fn is_ascii(&self) -> bool;
     #[rb("[]")] fn new() -> Vec<T>;
     #[at("alloc/src/raw_vec/mod.rs:29:5")] #[rb("$C([], $1)")] fn with_capacity(n: usize) -> Vec<T>;
-    #[rb("Rust.to_vec($1)")] fn from<U: IntoIterator<Item = T>>(x: U) -> Vec<T>;
+    #[rb("Rust.to_vec($1)")] fn from<U>(x: U) -> Vec<T>;
     #[rb("$0 << %1")] fn push(&mut self, x: T);
     #[rb("$0.push($1).item$M(-1)")] fn push_mut(&mut self, x: T) -> &mut T;
     #[rb("$0.insert_at($1, $2).item$M($1)")] fn insert_mut(&mut self, i: usize, x: T) -> &mut T;
@@ -876,7 +876,7 @@ impl<T> VecDeque<T> {
     #[at("alloc/src/raw_vec/mod.rs:29:5")] #[rb("$C([], $1)")] fn with_capacity(n: usize) -> VecDeque<T>;
     #[rb("Rust.reserve_deque($0, $1, $B)")] fn reserve(&mut self, n: usize);
     #[rb("Rust.reserve_deque($0, $1, $B, true)")] fn reserve_exact(&mut self, n: usize);
-    #[rb("Rust.deque($1)")] fn from<U: IntoIterator<Item = T>>(x: U) -> VecDeque<T>;
+    #[rb("Rust.deque($1)")] fn from<U>(x: U) -> VecDeque<T>;
     #[rb("$0 << %1")] fn push_back(&mut self, x: T);
     #[rb("$0.unshift($1)")] fn push_front(&mut self, x: T);
     #[rb("$0.pop_opt")] fn pop_back(&mut self) -> Option<T>;
@@ -910,7 +910,7 @@ impl<T> VecDeque<T> {
 impl<T> LinkedList<T> {
     #[rb("$1.$U")] fn from_iter(it: Iter<T>) -> LinkedList<T>;
     #[rb("[]")] fn new() -> LinkedList<T>;
-    #[rb("$1")] fn from<U: IntoIterator<Item = T>>(x: U) -> LinkedList<T>;
+    #[rb("$1")] fn from<U>(x: U) -> LinkedList<T>;
     #[rb("$0 << %1")] fn push_back(&mut self, x: T);
     #[rb("$0.unshift($1)")] fn push_front(&mut self, x: T);
     #[rb("$0.push($1).item$M(-1)")] fn push_back_mut(&mut self, x: T) -> &mut T;
