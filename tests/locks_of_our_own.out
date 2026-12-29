@@ -1,0 +1,11 @@
+unlock
+wake 1
+drop 1
+unlock
+true
+unlock
+unlock
+unlock
+wake 2
+drop 2
+end

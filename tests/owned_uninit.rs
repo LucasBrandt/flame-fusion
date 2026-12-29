@@ -1,0 +1,7 @@
+mod u { use std::marker::PhantomData; use std::mem::{self, MaybeUninit}; use std::ptr::{NonNull, addr_of_mut}; use std::ops::Deref;
+pub struct Ow<T, P = T> { ptr: NonNull<T>, m: PhantomData<NonNull<P>> } impl<T> Ow<T> { pub fn new_uninit() -> Ow<MaybeUninit<T>, T> { let b = Box::new(MaybeUninit::<T>::uninit()); Ow { ptr: unsafe { NonNull::new_unchecked(Box::into_raw(b)) }, m: PhantomData } } pub unsafe fn assume_init(d: Ow<MaybeUninit<T>, T>) -> Ow<T> { let ptr = d.ptr; mem::forget(d); Ow { ptr: ptr.cast(), m: PhantomData } } }
+impl<T, P> Drop for Ow<T, P> { fn drop(&mut self) { let _ = unsafe { Box::from_raw(self.ptr.as_ptr()) }; } } #[repr(transparent)] pub struct Ip<T> { pub ptr: *mut T } impl<T, P> Deref for Ow<T, P> { type Target = Ip<P>; fn deref(&self) -> &Ip<P> { unsafe { &*std::ptr::addr_of!(self.ptr).cast::<Ip<P>>() } } }
+}
+use u::Ow; use std::marker::PhantomData; use std::ptr::addr_of_mut;
+struct Sys { err: u32, name: *const u8, buf: [u16; 3] } struct Pin2<'a> { sys: Sys, input: Vec<u8>, m: PhantomData<&'a u8> } unsafe fn init(s: *mut Sys) -> bool { unsafe { std::ptr::write_bytes(s, 0, 1); (*s).err = 3; (*s).buf[1] = 9; } true }
+fn main() { let o = Ow::<Pin2>::new_uninit(); let p = unsafe { let sys = addr_of_mut!((*o.ptr).sys); if !init(sys) { return; } addr_of_mut!((*o.ptr).input).write(vec![1, 2]); Ow::assume_init(o) }; unsafe { println!("{} {:?} {} {:?}", (*p.ptr).sys.err, &(*p.ptr).input, (*p.ptr).sys.name.is_null(), (*p.ptr).sys.buf); let again = addr_of_mut!((*p.ptr).sys); (*again).err += 1; println!("{}", (*p.ptr).sys.err); } }

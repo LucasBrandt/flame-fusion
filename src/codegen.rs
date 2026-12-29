@@ -2750,7 +2750,7 @@ impl Gen {
         }
         let target = strip(want);
         let name = con_name(&target);
-        if let Some(key) = as_key(&s, &strip(&h), &target) {
+        if let Some(key) = as_key(&s, &strip(&h), &target).filter(|_| !self.derefs_to(&strip(&h), &name)) {
             return key;
         }
         // `Rc<RefCell<L>>` as `Rc<RefCell<dyn Listener<E>>>`: the cell is still the same one.
@@ -3653,6 +3653,9 @@ impl Gen {
                     "eq" if op == "!=" => format!("!{}", s),
                     _ => s,
                 };
+            }
+            if op == "!=" && self.cx.sigs[c.sig].name == "eq" {
+                return format!("!{}.{}({})", atom(&x), self.name_ref(&c), y); // it has no `ne` of its own
             }
             // Generic operators may get a word for a name in the end, so always use a dot then.
             if c.args.is_empty() {
@@ -5161,7 +5164,8 @@ impl Gen {
                             let base = if is_word(&from) { from.clone() } else { self.temp() };
                             for (i, d) in rest {
                                 let name = ident(&d.name);
-                                parts.push(format!("{}: {}", name, self.copied(&format!("{}.{}", base, name), &whole[i])));
+                                let old = self.read_field(&base, &d.name, &t); // a method may have the same name
+                                parts.push(format!("{}: {}", name, self.copied(&old, &whole[i])));
                             }
                             if base != from {
                                 from = format!("({} = {})", base, from);
@@ -7434,6 +7438,15 @@ impl Gen {
         let outer = std::mem::replace(&mut self.writing, true);
         let s = self.follow(s, &upto);
         self.writing = outer;
+        // `slot.take()`, where slot is a guard of the program's own: its deref_mut has the cell.
+        let holder = self.cx.full(&upto[upto.len() - 1]);
+        if self.cx.is_user(&con_name(&holder)) && matches!(&holder, Ty::Con(_, _)) {
+            if let Some(c) = self.cx.callee(&holder, "deref_mut", &Vec::new()) {
+                let t = self.cx.full(&chain[chain.len() - 1]);
+                let twin = self.twin(&s, &c, &t);
+                return twin.strip_suffix(".v").unwrap_or(&twin).to_string();
+            }
+        }
         s
     }
 
@@ -7727,7 +7740,9 @@ impl Gen {
             }
         }
         let r = if (name == "as_mut" || name == "as_deref_mut") && !wants_ref && sig.owner != "*ptr" && sig.owner != "NonNull" {
-            return self.receiver(recv, &res, SelfKind::Shared);
+            // A `deref_mut` of the program's on the way there is called, and may do something.
+            let own = res.chain[..res.chain.len() - 1].iter().any(|t| self.cx.is_user(&con_name(&strip(&self.cx.full(t)))));
+            return self.receiver(recv, &res, if own { SelfKind::Mut } else { SelfKind::Shared });
         } else if by_mut && self.kind(&recv_ty) == Kind::Value && !res.to_iter {
             let outer = std::mem::replace(&mut self.borrowing, !sig.user);
             let cell = self.cell(recv, &res.chain);
@@ -7736,6 +7751,8 @@ impl Gen {
         } else {
             self.receiver(recv, &res, if only_reads { SelfKind::Shared } else { sig.self_kind })
         };
+        let fixed = if self.cx.low && (name == "as_ptr" || name == "as_ptr_range") { crate::memory::literal_bytes(recv) } else { None };
+        let r = fixed.unwrap_or(r);
         let given = ["unwrap_or", "map_or", "or", "and", "xor", "zip", "ok_or"].contains(&name) && ["Option", "Result"].contains(&sig.owner.as_str());
         let owned = self.own_ty(recv);
         let r = if given && self.any_drop && !is_closure(&args[0]) && res.chain.len() == 1 && may_quit(&args[0], &self.risky) && self.needs_drop(&owned) {

@@ -1,0 +1,1 @@
+[Err("skipped"), Ok(Num(5)), Err("invalid digit found in string"), Ok(Flag), Err("no"), Ok(Num(7)), Ok(Word("w")), Err("none")]

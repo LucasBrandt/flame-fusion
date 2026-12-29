@@ -1,0 +1,2 @@
+use std::pin::Pin; struct N(i32); impl Drop for N { fn drop(&mut self) { println!("drop {}", self.0); } }
+fn main() { let mut o = Some(N(1)); { let mut p = unsafe { Pin::new_unchecked(&mut o) }; if let Some(x) = p.as_mut().as_pin_mut() { println!("{}", x.0); } println!("{:?}", p.as_ref().as_pin_ref().map(|x| x.0)); p.set(Some(N(2))); println!("set"); if let Some(mut x) = p.as_mut().as_pin_mut() { x.set(N(3)); } p.set(None); println!("none"); } println!("{}", o.is_none()); }

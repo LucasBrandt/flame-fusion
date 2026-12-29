@@ -508,6 +508,7 @@ module Rust
     Some = variant(:Some, [:_0], true)
     None = NoneClass[].freeze
 
+    def as_pin_mut = self
     def as_mut = self
     def and(o) = some? ? o : self
     def as_mut_slice = some? ? Slice.new(Lone.new(unwrap), 0, 1) : []
@@ -659,6 +660,8 @@ module Rust
     def take = swap(None)
     def swap_some(x) = swap(Some[x])
     def as_mut = v
+    def as_pin_mut = as_mut
+    def as_pin_mut_ref = as_mut_ref
     def as_mut_ref = v.is_a?(Result) ? v.as_mut_ref : (v.some? ? Some[v.ref_at(0)] : v)
     alias as_deref_mut as_mut
     alias as_deref_mut_ref as_mut_ref

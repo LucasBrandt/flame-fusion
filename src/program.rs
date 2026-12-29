@@ -75,6 +75,17 @@ pub struct Slot {
     pub by_value: bool, // the object is a `&mut i32`, a cell itself
 }
 
+// Is there a type of this name somewhere in `t`?
+fn within(t: &Ty, name: &str) -> bool {
+    match t {
+        Ty::Con(n, args) => n == name || args.iter().any(|a| within(a, name)),
+        Ty::Param(n) => n == name,
+        Ty::Ref(x) | Ty::RefMut(x) => within(x, name),
+        Ty::Fn(args, r) => args.iter().any(|a| within(a, name)) || within(r, name),
+        _ => false,
+    }
+}
+
 // Traits of std that say what for, and that a trait object can have: with their method, and what the runtime
 // calls it for types of std's.
 const STD_SLOTS: [(&str, &str, &str); 4] = [("PartialEq", "eq", "=="), ("PartialOrd", "partial_cmp", "partial_cmp"), ("AsRef", "as_ref", "itself"), ("AsMut", "as_mut", "itself")];
@@ -433,7 +444,9 @@ impl Gen {
         ids.push(id);
         let count = ids.len();
         let foreign = trait_name == "PartialEq" || trait_name == "PartialOrd";
-        if foreign && im.trait_ty.as_ref().map(|t| con_args(t).iter().any(|a| con_name(a) != "Self" && con_name(a) != con_name(&self.cx.sigs[id].self_ty))).unwrap_or(false) {
+        // `impl<S: AsRef<str>, T: AsRef<str>> PartialEq<T> for Name<S>`: another Name is a T, too.
+        let any = im.trait_ty.as_ref().is_some_and(|t| con_args(t).iter().any(|a| im.generics.iter().any(|g| g.name == con_name(a) && !within(&im.self_ty, &g.name))));
+        if foreign && !any && im.trait_ty.as_ref().map(|t| con_args(t).iter().any(|a| con_name(a) != "Self" && con_name(a) != con_name(&self.cx.sigs[id].self_ty))).unwrap_or(false) {
             // `impl PartialEq<Other>`: `==` itself belongs to Self against Self.
             let arg = label(&show(&self.cx.sigs[id].params[0]));
             Rc::make_mut(&mut self.cx.sigs[id]).rname = format!("{}_{}", f.name, arg);

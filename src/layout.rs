@@ -555,6 +555,19 @@ impl Cx {
                 let niche = if count > 0 { inner.niche.clone() } else { None };
                 return Ok(Layout { size: inner.size * count, align: inner.align, niche, never: inner.never && count > 0, forced: inner.forced, ..Layout::default() });
             }
+            "Cow" if !args.is_empty() => {
+                let of = peel(&args[0]);
+                let owned = match con_name(&of).as_str() {
+                    "str" => con("String"),
+                    "std::Path" => con("std::PathBuf"),
+                    "std::OsStr" => con("std::OsString"),
+                    "std::CStr" => return Err(show(t)),
+                    _ if is_slice(&of) => con1("Vec", crate::codegen::payload(&of)[0].clone()),
+                    _ => args[0].clone(),
+                };
+                let variants = [self.many(&[Ty::Ref(Box::new(args[0].clone()))], busy)?, self.many(&[owned], busy)?];
+                return Ok(enum_layout(&variants, &[0, 1], &[]));
+            }
             "tuple" => {
                 let fields = self.many(&args, busy)?;
                 return Ok(struct_layout(&fields, &[], if fields.is_empty() { Shaped::Sized } else { Shaped::MaybeUnsized }));

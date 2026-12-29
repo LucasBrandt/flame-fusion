@@ -166,6 +166,7 @@ pub struct Cx {
     pub const_vals: HashMap<String, Expr>,
     pub indexed: HashSet<usize>, // method calls that stand for `&x[i]`
     wanted: Option<Ty>, // what the call of the path being resolved is to give
+    hoped: Option<(Ty, Ty)>, // what the method being called gives, and what is wanted of it
     passed: Option<usize>, // how many arguments the path being resolved is called with
     pub derefs: HashMap<usize, Expr>, // `x.deref()` that is `&*x`: the place
     pub once: HashSet<usize>, // calls that use up the closure
@@ -1252,6 +1253,8 @@ impl Cx {
             "Debug" | "PartialEq" | "Eq" | "Hash" | "PartialOrd" | "Ord" | "Default" | "Clone" if self.is_user(&name) => self.derives(&name, trait_name),
             "Error" => name.contains("Error") && !self.is_user(&name),
             "Deref" | "DerefMut" if !by_ref && (["()", "tuple", "bool", "char", "str", "Option", "Result", "Array"].contains(&name.as_str()) || is_slice(&t) || is_int(&name) || is_float(&name)) => false,
+            // An iterator, a range or a collection other than a Vec leads nowhere.
+            "Deref" | "DerefMut" if !by_ref && ["Iter", "Range", "RangeInclusive", "RangeFrom", "HashMap", "HashSet", "BTreeMap", "BTreeSet", "VecDeque", "LinkedList", "BinaryHeap", "Cell", "RefCell", "Mutex", "RwLock", "Future", "Duration", "Instant"].contains(&name.as_str()) => false,
             // A type of the program's own is made from itself and from what it has a `From` for.
             "Into" if args.first().is_some_and(|to| self.is_user(&con_name(&self.shallow(to)))) => {
                 let to = self.shallow(&args[0]);
@@ -1267,7 +1270,7 @@ impl Cx {
     // `impl<R: Read> Read for &mut R`, which would only call itself here: `&mut R` is `R` in Ruby.
     pub fn forwards(&self, t: &Ty, trait_name: &str) -> bool {
         match self.shallow(t) {
-            Ty::RefMut(x) if ["std::Read", "std::Write", "std::BufRead", "std::Seek", "std::fmt::Write"].contains(&trait_name) => {
+            Ty::RefMut(x) if ["std::Read", "std::Write", "std::BufRead", "std::Seek", "std::fmt::Write", "Future"].contains(&trait_name) => {
                 self.implements(&x, trait_name) || self.forwards(&x, trait_name)
             }
             _ => false,
@@ -1319,8 +1322,23 @@ impl Cx {
                     "*ptr" | "NonNull" | "PhantomData" | "Layout" | "fnptr" => true,
                     "Ordering" => true,
                     // Derived, it asks the same of every type parameter: a `Full<Vec<i32>>` still has a list to drop.
-                    _ if self.derives(n, "Copy") => args.iter().all(|a| self.is_copy_arg(a)),
-                    _ => self.is_user(n) && self.impls.contains_key("Copy") && self.has_bounded_impl(t, "Copy"),
+                    _ if args.is_empty() => self.derives(n, "Copy") || self.is_user(n) && self.impls.contains_key("Copy") && self.has_bounded_impl(t, "Copy"),
+                    _ => {
+                        // Lists as nested types ask the same over and over.
+                        let key = if has_var(t) { String::new() } else { format!("{}: copied", show(t)) };
+                        if let Some(known) = self.proved.borrow().get(&key) {
+                            return *known;
+                        }
+                        let answer = if self.derives(n, "Copy") {
+                            args.iter().all(|a| self.is_copy_arg(a))
+                        } else {
+                            self.is_user(n) && self.impls.contains_key("Copy") && self.has_bounded_impl(t, "Copy")
+                        };
+                        if !key.is_empty() {
+                            self.proved.borrow_mut().insert(key, answer);
+                        }
+                        answer
+                    }
                 }
             }
             Ty::Var(v) => self.kinds[*v] != 'a',
@@ -2662,6 +2680,12 @@ impl Cx {
                 }
             }
         }
+        // `impl Hashed for [u8]` and `impl Hashed for Vec<u8>`: a slice has the one, a Vec the other.
+        for ids in [&mut own, &mut from_traits] {
+            if ids.iter().any(|i| !other_list(&self.sigs[*i].self_ty, &t)) {
+                ids.retain(|i| !other_list(&self.sigs[*i].self_ty, &t));
+            }
+        }
         // What a number can do by itself comes before a trait that calls something the same.
         let mine = !self.in_lib && self.trait_methods.get(name).is_some_and(|l| l.iter().any(|tr| self.own_trait(tr)));
         let contested = mine || !from_traits.is_empty();
@@ -2899,7 +2923,12 @@ impl Cx {
 
     // For the code generator: the method `name` on `t`, once all types are known.
     pub fn callee(&mut self, t: &Ty, name: &str, args: &Vec<Ty>) -> Option<Callee> {
-        let ids: Vec<usize> = self.lookup(t, name).into_iter().filter(|i| self.sigs[*i].user).collect();
+        let mut ids: Vec<usize> = self.lookup(t, name).into_iter().filter(|i| self.sigs[*i].user).collect();
+        let tr = std_trait_with(name);
+        if !tr.is_empty() && ids.iter().any(|i| self.sigs[*i].trait_name != tr) {
+            // `"5".parse::<Id>()` is FromStr's, whatever else of Id's is called from_str.
+            ids = self.lookup_all(t, name).into_iter().filter(|i| self.sigs[*i].user && self.sigs[*i].trait_name == tr).collect();
+        }
         if ids.is_empty() {
             return None;
         }
@@ -3423,6 +3452,16 @@ impl Cx {
             let ids = self.lookup(&t, name);
             let sig = if ids.is_empty() { self.under("Any", name)[0] } else { ids[0] };
             return Some(self.found(sig, t, chain, false));
+        }
+        if let ("as_ref" | "as_mut" | "get_ref" | "get_mut" | "get_unchecked_mut", Ty::Con(n, of)) = (name, self.raw(ty)) {
+            // `Pin<&mut Option<F>>::as_mut` borrows the pin again: it is not the Option's.
+            if let (true, Some(Ty::Ref(x) | Ty::RefMut(x))) = (n == "Pin", of.first().map(|p| self.own(p))) {
+                let inner = self.shallow(&x);
+                if !self.is_user(&con_name(&inner)) {
+                    let id = self.under("Any", if name == "as_ref" || name == "get_ref" { "as_ref" } else { "as_mut" })[0];
+                    return Some(self.found(id, inner.clone(), vec![start.clone(), inner], false));
+                }
+            }
         }
         if name == "as_ref" {
             if let Some(res) = self.promised_as_ref(ty) {
@@ -4531,6 +4570,10 @@ impl Cx {
         }
         // `missing_field("x")?`, generic in its error: whatever this function fails with.
         for (from, to) in std::mem::take(&mut self.tries) {
+            let to = match self.shallow(&to) {
+                Ty::Con(n, args) if n == "Result" => args[1].clone(),
+                _ => continue,
+            };
             // `nom::Err<_>` can only become a `nom::Err<Mine>` by being one, unless somebody wrote a From for that.
             let (f, t) = (self.resolved(&from), self.resolved(&to));
             let alike = has_var(&f) && con_name(&f) == con_name(&t) && self.is_user(&con_name(&f)) && !self.impls.get("From").unwrap_or(&Vec::new()).iter().any(|i| {
@@ -4767,7 +4810,7 @@ impl Cx {
                     for _ in items {
                         vars.push(self.fresh());
                     }
-                    let tup = tuple(vars);
+                    let tup = if vars.is_empty() { unit() } else { tuple(vars) };
                     self.unify(&t, &tup);
                     t = tup;
                 }
@@ -5045,6 +5088,7 @@ impl Cx {
             _ => {
                 let direct = match &e.kind {
                     ExprKind::Call(_, _) | ExprKind::Struct(_, _, _) | ExprKind::Path(_) => true,
+                    ExprKind::Method(_, _, _, args) => args.iter().any(|a| matches!(a.kind, ExprKind::Closure(_, _, _))),
                     _ => false,
                 };
                 // `Iter` stands for "anything iterable", so it says nothing about the value itself.
@@ -5279,7 +5323,12 @@ impl Cx {
                 self.want = None;
                 t
             }
-            ExprKind::Method(recv, name, gens, args) => self.method(e, recv, name, gens, args),
+            ExprKind::Method(recv, name, gens, args) => {
+                self.want = want;
+                let t = self.method(e, recv, name, gens, args);
+                self.want = None;
+                t
+            }
             ExprKind::Field(base, name) => {
                 let t = self.infer(base);
                 self.field(e, &t, name)
@@ -5340,10 +5389,8 @@ impl Cx {
             ExprKind::Try(inner) => {
                 let t = self.infer(inner);
                 self.solve_pending();
-                if let (Some(a), Some(Ty::Con(n, b))) = (result_args(&self.shallow(&t)), self.rets.last().map(|r| self.shallow(r))) {
-                    if n == "Result" {
-                        self.tries.push((a[1].clone(), b[1].clone()));
-                    }
+                if let (Some(a), Some(r)) = (result_args(&self.shallow(&t)), self.rets.last()) {
+                    self.tries.push((a[1].clone(), r.clone())); // what a closure returns may only show later
                 }
                 match self.shallow(&t) {
                     Ty::Con(n, args) if n == "Option" || n == "Result" => args[0].clone(),
@@ -6618,9 +6665,16 @@ impl Cx {
 
     // Closures go last so the other arguments can pin down their parameter types.
     fn check_args(&mut self, args: &Vec<Expr>, tys: &Vec<Ty>) {
+        let hoped = self.hoped.take();
         for pass in 0..2 {
             if pass == 1 {
                 self.solve_pending();
+                // `.fold(Default::default(), |mut all, x| { all.extend(x); all })`, where a set is wanted.
+                if let Some((gives, want)) = &hoped {
+                    if matches!(self.shallow(gives), Ty::Var(v) if self.kinds[v] == 'a') {
+                        self.unify(gives, want);
+                    }
+                }
             }
             for (a, t) in args.iter().zip(tys) {
                 let is_closure = match &a.kind {
@@ -6944,6 +6998,7 @@ impl Cx {
     }
 
     fn method_in(&mut self, e: &Expr, recv: &Expr, name: &str, gens: &Vec<Ty>, args: &Vec<Expr>) -> Ty {
+        let want = self.want.take();
         let rt = self.infer(recv);
         // What is known already comes first. `name.as_deref().unwrap_or(&x)`: what as_deref leads to is
         // not for x to say. `edge.into_ends()`: which impl that is depends on what edge is.
@@ -7080,6 +7135,7 @@ impl Cx {
         self.relate(&i.callee);
         let sig = self.sigs[i.callee.sig].clone();
         let prelude = !sig.user;
+        self.hoped = want.map(|w| (i.ret.clone(), w));
         self.check_args(args, &i.params);
         let r = i.ret;
         if prelude {
@@ -7114,7 +7170,7 @@ impl Cx {
         if !prelude {
             return r;
         }
-        if ["get", "get_mut", "get_unchecked", "get_unchecked_mut"].contains(&name) && (owner == "Vec" || owner == "VecDeque") {
+        if ["get", "get_mut", "get_unchecked", "get_unchecked_mut"].contains(&name) && !args.is_empty() && (owner == "Vec" || owner == "VecDeque") {
             let at = self.types[args[0].id].clone();
             if cuts(&self.shallow(&at)) {
                 self.unify(&at, &con1("Range", con("usize")));
@@ -7325,6 +7381,27 @@ fn blank_params(t: &Ty) -> Ty {
         Ty::Ref(x) => ref_to(blank_params(x)),
         Ty::RefMut(x) => mut_to(blank_params(x)),
         other => other.clone(),
+    }
+}
+
+// The trait that is meant where Rust itself calls a method, as `==` calls `eq`.
+fn std_trait_with(name: &str) -> &'static str {
+    match name {
+        "default" => "Default",
+        "clone_from" => "Clone",
+        "cmp" => "Ord",
+        "eq" | "ne" => "PartialEq",
+        "deref" => "Deref",
+        "deref_mut" => "DerefMut",
+        "from" => "From",
+        "from_str" => "FromStr",
+        "hash" => "Hash",
+        "index_mut" => "IndexMut",
+        "into" => "Into",
+        "into_iter" => "IntoIterator",
+        "try_from" => "TryFrom",
+        "into_future" => "IntoFuture",
+        _ => "",
     }
 }
 

@@ -1050,6 +1050,8 @@ impl<T> Option<T> {
     fn ok_or_else<E, F: Fn() -> E>(self, f: F) -> Result<T, E>;
     fn filter<F: Fn(&T) -> bool>(self, f: F) -> Option<T>;
     #[rb("$0")] fn as_ref(&self) -> Option<&T>;
+    #[rb("$0")] fn as_pin_ref(&self) -> Option<&T>;
+    fn as_pin_mut(&mut self) -> Option<&mut T>;
     #[rb("$0")] fn as_deref(&self) -> Option<&T>;
     fn as_mut(&mut self) -> Option<&mut T>;
     fn as_deref_mut(&mut self) -> Option<&mut T>;

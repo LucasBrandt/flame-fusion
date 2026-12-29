@@ -1883,7 +1883,7 @@ impl Parser {
         if self.eat("fn") {
             let t = self.fn_ty();
             // A closure may own something, a pointer to a function is Copy.
-            return if extern_fn { t } else { con1("fnptr", t) };
+            return con1("fnptr", t);
         }
         if self.eat_lt() {
             let owner = self.ty();
@@ -3817,10 +3817,12 @@ fn ffi_name(t: &Ty, aliases: &HashMap<String, AliasDef>) -> String {
             "c_float" => "f32".to_string(),
             "c_char" => "i8".to_string(),
             "*ptr" => "ptr".to_string(),
-            "Option" => match &args[0] {
-                Ty::Fn(_, _) => ffi_name(&args[0], aliases),
-                _ => "ptr".to_string(),
-            },
+            "fnptr" => ffi_name(&args[0], aliases),
+            // Only a function or a pointer can be null in C.
+            "Option" => {
+                let inner = ffi_name(&args[0], aliases);
+                if inner.starts_with("\"fn ") { inner } else { "ptr".to_string() }
+            }
             _ => match aliases.get(n) {
                 Some(a) => ffi_name(&a.ty, aliases),
                 None => n.clone(),

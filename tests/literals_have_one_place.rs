@@ -1,0 +1,2 @@
+const fn foo() -> *const i8 { b"foo" as *const _ as *const i8 } fn bar() -> *const u8 { b"foo" as *const u8 }
+fn main() { let z = &[7u8; 3] as *const u8; println!("{}", unsafe { *z.add(2) }); println!("{}", foo() == b"foo" as *const _ as *const i8); println!("{} {}", foo() == foo(), bar() == bar()); println!("{}", foo() as *const u8 == bar()); println!("{}", b"foo".as_ptr() == bar()); println!("{}", unsafe { *bar().add(2) }); }

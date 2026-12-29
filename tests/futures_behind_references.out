@@ -1,0 +1,5 @@
+Pending Ready(Err(20))
+3
+Ready(Ok(0))
+Ready(-1) Ready(-2)
+-2

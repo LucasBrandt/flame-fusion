@@ -1,0 +1,6 @@
+Ok(1.0)
+Ok(1.0)
+Err(Back(Ce("ce")))
+Err(())
+Err(Back(Ce("ce")))
+Err(())

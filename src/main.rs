@@ -187,7 +187,15 @@ fn read(path: &str) -> String {
     }
 }
 
+// Types within types within types: what crates nest is deeper than the stack a program starts with.
 fn main() {
+    let hand = std::thread::Builder::new().stack_size(1 << 30).spawn(work);
+    if hand.map_or(true, |h| h.join().is_err()) {
+        std::process::exit(101);
+    }
+}
+
+fn work() {
     let mut input = String::new();
     let mut output = String::new();
     let mut bare = false;

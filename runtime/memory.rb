@@ -520,6 +520,7 @@ module Rust
       end
 
       def sub(s, i) = Byte.new(s, i)
+      def window(s, off, count) = off + count > s.bytesize ? nil : Window.new(Slice.new(StrBytes.new(s), off, count))
     end
 
     def self.string(s) = of(s, :@buffer) { new(nil, 1, s).tap { |m| m.slots[0] = [StringBuffer.new(T::U8), Cell.new(s)] } }
@@ -1654,6 +1655,9 @@ module Rust
         Mem.string(s.v).home = [from.mem, from.at] if from&.mem
       end
     end
+
+    LITERALS = {}
+    def literal(bytes) = LITERALS[bytes] ||= bytes.freeze
 
     # `s.as_bytes()`, which lie where s does.
     def bytes_of(s) = s.bytes.tap { |list| Mem.buffer(list, T::U8).home = [Mem.string(s), 0] }

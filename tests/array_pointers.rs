@@ -1,0 +1,2 @@
+fn f(p: *const u8) -> u8 { unsafe { *p.add(1) } } fn g(p: *const i8) -> i8 { unsafe { *p } } struct T { s: [u16; 3] }
+fn main() { println!("{}", f(b"ab\0" as *const u8)); println!("{}", g(b"ab\0" as *const u8 as *const i8)); let a = [1u32, 2, 3]; let p = &a as *const u32; println!("{}", unsafe { *p.offset(2) }); let mut b = [1u8; 4]; let q = &mut b as *mut u8; unsafe { *q.add(2) = 9; } println!("{b:?}"); let t = T { s: [5, 6, 7] }; let r = &t.s as *const u16; println!("{}", unsafe { *r.add(1) }); let w = &a as *const [u32; 3] as *const u32; println!("{}", w == p); }

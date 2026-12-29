@@ -1,0 +1,6 @@
+false none
+Some(Id(0))
+true b4 Cx { at: 0, back: None, bumped: false } m1
+Cx { at: 3, back: Some(Id(4)), bumped: false } Cx { at: 0, back: None, bumped: false } true
+4
+None

@@ -74,7 +74,7 @@ const KNOWN: [(&str, &str); 67] = [
         max_by_key eq ne lt le gt ge cmp partial_cmp is_sorted is_sorted_by is_sorted_by_key into_string as_mut_slice into_slice \
         into_remainder"),
     ("Option", "unwrap_unchecked map_or_default iter_mut as_mut_slice unzip from is_some_and unwrap expect unwrap_or unwrap_or_else \
-        unwrap_or_default map map_or map_or_else and_then or or_else ok_or ok_or_else filter as_mut as_deref_mut cloned copied \
+        unwrap_or_default map map_or map_or_else and_then or or_else ok_or ok_or_else filter as_mut as_pin_mut as_pin_ref as_deref_mut cloned copied \
         into_iter take replace insert get_or_insert_with zip xor and is_none_or inspect take_if get_or_insert_default get_or_insert \
         flatten transpose"),
     ("Result", "unwrap_unchecked unwrap_err_unchecked map_or_default as_deref_mut iter_mut copied flatten ok err unwrap unwrap_err expect \

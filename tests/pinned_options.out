@@ -1,0 +1,7 @@
+Pending
+Ready(Some(42))
+Ready(None)
+3
+Some(5)
+Some(7)
+Ready(3)

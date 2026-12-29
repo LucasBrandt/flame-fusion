@@ -78,7 +78,13 @@ impl Gen {
     fn type_const(&mut self, t: &Ty, later: bool) -> String {
         let t = &identity(&unnamed(t));
         let shown = show(t);
-        if let Some(name) = self.type_names.get(&shown) {
+        if let Some(name) = self.type_names.get(&shown).cloned() {
+            let waiting = if later { None } else { self.type_queue.iter().position(|x| show(x) == shown) };
+            if let Some(i) = waiting {
+                // Something pointed at it before; now something has it inside.
+                self.type_queue[i] = unit();
+                self.define_type(t);
+            }
             return format!("Rust::T::{}", name);
         }
         let simple = match shown.as_str() {
@@ -118,7 +124,9 @@ impl Gen {
         self.type_queue.remove(mark);
         while outermost && !self.type_queue.is_empty() {
             let next = self.type_queue.remove(0);
-            self.define_type(&next);
+            if next != unit() {
+                self.define_type(&next);
+            }
         }
     }
 
@@ -194,6 +202,7 @@ impl Gen {
             }
             "MaybeUninit" => return format!("raw(\"MaybeUninit<{}>\", {}, {}, Rust::MaybeUninit)", crate::typename::full_name(&args[0], &self.cx.homes), size, align),
             "PhantomData" => return format!("struct(\"{}\", 0, 1, Rust::PhantomData)", shown),
+            "Cow" => return format!("opaque(\"{}\", {}, {}{})", shown, size, align, cell),
             "Ordering" => {
                 return format!("enum(\"{}\", 1, 1, [0, 1], [255, Rust::Ordering::Less], [0, Rust::Ordering::Equal], [1, Rust::Ordering::Greater])", shown);
             }
@@ -509,10 +518,13 @@ impl Gen {
         let from = self.exact_ty(e);
         if let ExprKind::Ref(is_mut, x) = &e.kind {
             let have = self.exact_ty(x);
-            let s = self.place(x, *is_mut);
+            let s = match literal_bytes(e) {
+                Some(bytes) => format!("Rust::Ptr.of({}, {})", bytes, self.type_ref(&have)),
+                None => self.place(x, *is_mut),
+            };
             return self.led(s, None, *is_mut, &have, to);
         }
-        let s = self.expr(e);
+        let s = literal_bytes(e).unwrap_or_else(|| self.expr(e));
         if is_con(&from, "*ptr") {
             return self.retype(s, &pointee(&from).unwrap(), to);
         }
@@ -539,6 +551,11 @@ impl Gen {
         }
         if con_name(&from) == "fn" {
             return format!("Rust::Ptr.code({}, {})", s, ty);
+        }
+        if is_con(&from, "Array") {
+            // `b"text" as *const u8`: a literal is a reference that does not look like one.
+            let whole = self.type_ref(&from);
+            return self.led(format!("Rust::Ptr.of({}, {})", s, whole), Some(s), false, &from, to);
         }
         die(e.line, &format!("cannot make a pointer out of `{}`", show(&from)))
     }
@@ -670,6 +687,17 @@ fn c_kind(t: &Ty) -> Option<String> {
         Ty::Con(n, _) if is_int(&n) || is_float(&n) => Some(n),
         _ => None,
     }
+}
+
+// `b"text"`: the same bytes at the same address, wherever the program says so.
+pub fn literal_bytes(e: &Expr) -> Option<String> {
+    let x = if let ExprKind::Ref(false, x) = &e.kind { x } else { e };
+    let ExprKind::Array(items, false) = &x.kind else { return None };
+    let bytes: Option<Vec<String>> = items.iter().map(|i| match &i.kind {
+        ExprKind::Int(n, suffix) if suffix == "u8" => Some(n.clone()),
+        _ => None,
+    }).collect();
+    bytes.filter(|b| !b.is_empty()).map(|b| format!("Rust.literal([{}])", b.join(", ")))
 }
 
 fn is_box(t: &Ty) -> bool {
