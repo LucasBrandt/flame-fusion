@@ -1963,12 +1963,17 @@ impl Gen {
             ExprKind::Path(p) => {
                 // `a::b::LIMIT` in one piece, for something in a module.
                 let last = p.canon[p.canon.len() - 1].rsplit("::").next().and_then(|n| n.chars().next()).unwrap_or('_');
-                p.segs[0] == "self" || self.name_of(&p.segs[0]).is_some() || (!last.is_lowercase() && self.cx.calls.get(&e.id).is_none() && self.is_const(p))
+                p.segs[0] == "self" || self.name_of(&p.segs[0]).is_some() || (!last.is_lowercase() && self.cx.calls.get(&e.id).is_none() && self.is_const(p) && !self.is_new_each_time(p, e))
             }
             ExprKind::Field(_, _) | ExprKind::Index(_, _) => true,
             ExprKind::Unary(op, _) => op == "*",
             _ => false,
         }
+    }
+
+    // Every mention of a `const` makes a value of its own, and one with a Drop shows it.
+    fn is_new_each_time(&self, p: &Path, e: &Expr) -> bool {
+        self.any_drop && !self.is_static(p) && self.cx.has_impl(&self.cx.types[e.id], "Drop")
     }
 
     pub fn is_static(&self, p: &Path) -> bool {
