@@ -1,0 +1,46 @@
+A                    enum
+B                    from os string
+C                    from str
+D                    parse
+S                    from string
+String               from string
+PathBuf              from os string
+OsString             from os string
+i32                  parse
+u8                   parse
+f64                  parse
+bool                 parse
+char                 parse
+IpAddr               parse
+std::net::SocketAddr parse
+std::num::NonZeroU8  parse
+A                    false none
+i32                  true display
+String               true display
+&str                 true display
+Option<A>            true none
+Option<i32>          true debug
+Vec<A>               true none
+Vec<u8>              true debug
+()                   true debug
+(i32, u8)            true debug
+(A, i32)             false none
+[u8; 3]              true debug
+[A; 2]               false none
+&A                   false none
+&i32                 false display
+PathBuf              true debug
+std::cell::Cell<i32> true debug
+Box<str>             true display
+Box<A>               false none
+std::rc::Rc<i32>     true display
+std::time::Duration  true debug
+std::time::Instant   false debug
+char                 true display
+std::collections::HashMap<A, i32> true none
+std::cmp::Ordering   false debug
+std::num::NonZeroU8  false display
+Result<i32, i32>     false debug
+fn(i32) -> i32       false debug
+IpAddr               false display
+std::fmt::Error      true display

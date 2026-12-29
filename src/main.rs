@@ -5,6 +5,7 @@ mod codegen;
 mod discards;
 mod crates;
 mod expand;
+mod facts;
 mod infer;
 mod layout;
 mod lexer;

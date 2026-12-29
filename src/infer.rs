@@ -1327,6 +1327,9 @@ impl Cx {
         if self.traits.contains_key(trait_name) && trait_name != "Error" {
             return false;
         }
+        if let Some(known) = self.fact(&t, trait_name, args) {
+            return known;
+        }
         // Std's own types: what they are made of decides.
         if let (Ty::Ref(_), "Clone" | "Copy") = (&t, trait_name) {
             return true;
