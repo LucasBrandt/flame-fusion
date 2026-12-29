@@ -255,3 +255,17 @@ sort does those, too, as long as `consistent?` finds the result beyond doubt; el
 - In a program that looks at memory, `let p = o` with an `Option` of a Copy closure moves it if anything in the program has a
   destructor (`dev/shake modes low`: closures_in_options; reference_cells is another one).
 - A panic inside `a.chain(b).collect()` drops what was collected before what is left of `b`; std the other way round.
+
+A closure without `move` gets its own of what it moves (`moved_in`), if it may outlive the call it is given to: a `while` or `loop` body has the same Ruby variables on every pass.
+
+### Order of evaluation
+
+Ruby looks at a place before the value that goes into it, Rust after. `disturbs` says whether working out an expression might change a variable: anything with a `&mut` (or something that holds one, or a closure) in its hands might. Then the value goes into a `tmp_` first. For numbers `a += b` works out `b` first; for everything else, a `T` in a generic function included, `a`.
+
+In a template `$0` or `$1` may come up twice: `fill` puts what is not a mere name into a variable. Rust code that writes an operand twice has to do the same (`is_steady`).
+
+A cell over a variable (`Rust::Ref.new(-> { x }, ..)`) is about the Ruby variable, so a later `let x` gets another name (`keep_name`).
+
+### Known to be wrong
+
+- When an operand returns early (`f(vec![a, b].pop().unwrap(), g()?)`), temporaries of the operands before it are dropped before those operands, not after.
