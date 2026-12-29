@@ -91,6 +91,11 @@ Things worth knowing before you start:
   (`src/std/proc_macro.rs`, which is also the `proc_macro` crate), and kept in the cache by a hash of
   everything that went into it. The plan names that program instead of the source. Tokens are numbered
   as they are sent, and come back by number, so lines, files and hygiene stay in the compiler.
+- What `bin/verneuil-cargo` keeps: macros by a hash, and what the build scripts of crates from crates.io said, in the cache, for
+  every package (so nothing in there may depend on where a package is: their plans have no `root`); a program and the scripts of
+  the package itself in `target/verneuil`, with a `.stamp` of what they came from. The compiler tells it with `--notes FILE` which
+  files and variables it looked at, so whatever reads another one while compiling has to say `note_used`. `tests/rebuild.rb` checks
+  that everything that changed is noticed. Build scripts and macro crates are compiled side by side, each in a thread (`Plan#task`).
 - What macros see is exact, because they can print it: `Tok.raw` and `Tok.gap` keep the spelling and
   spacing, brackets with the suffix `~` are groups nobody wrote, and `~0` are the ones only procedural
   macros get to see (`macros::EXACT`).
@@ -135,8 +140,10 @@ Things worth knowing before you start:
   tokens, and code generation can still ask for it with `wants_low`, which starts over. Then a raw
   pointer is a `Rust::Ptr` (a `Mem` and an offset), `Rust::T` has a descriptor for every type
   involved, and more marks like Box's stay on types (`dynfn`, `fnitem`, `closure`). References have
-  no address until something needs one: that type then goes into `placed`, and the program is
-  generated again. In `std.rsi`, `#[low("..")]` is the template for this mode and `#[cfg(low)]` hides an
+  no address until something needs one: that type then goes into `placed`. Everybody who asks for something in `placed`
+  goes through `is_known`, for a question about the text of the function being written, or `has_placed`, for anything
+  that is kept or seen by others (`for_all`). If nobody has asked before it is wanted, nothing is lost. The functions that
+  got a wrong answer are written again (`Gen::mend`), and only if that is not enough the whole program is. In `std.rsi`, `#[low("..")]` is the template for this mode and `#[cfg(low)]` hides an
   item from all others. `verneuil --low x.rs` forces it, and every test should survive that.
 - The compiler compiles itself, so `src/` may only use Rust that Verneuil supports. `dev/land`
   tells you if you slip. Error reporting is `die(line, message)`: one error, then exit.

@@ -47,7 +47,8 @@ module Say
       next wipe unless what && clock - since > 0.8
       more = @now.size > 1 ? " and #{@now.size - 1} more" : ""
       text = "  #{what}#{more}: #{(clock - since).round} s"
-      $stderr.print "\r\e[K", text[0, [($stderr.winsize[1] rescue 80) - 1, 20].max]
+      width = $stderr.winsize[1] rescue 0
+      $stderr.print "\r\e[K", text[0, (width > 20 ? width : 80) - 1]
       @shown = true
     end
   end
@@ -905,7 +906,7 @@ class Plan
     FileUtils.mkdir_p(File.dirname(base))
     File.write("#{base}.plan", text)
     fresh = "#{base}.#{Process.pid}"
-    Say.during("compiling macros of #{p.id}", start: "compiling macros of #{p.id} (only the first time)", done: "compiled macros of #{p.id}") do
+    Say.during("compiling macros of #{p.id} (only the first time)", start: "compiling macros of #{p.id} (only the first time)", done: "compiled macros of #{p.id}") do
       problems, status = Compiler.run("#{base}.plan", fresh)
       stop "the macro crate #{p.id} does not compile:\n#{problems}" unless status.success?
     end

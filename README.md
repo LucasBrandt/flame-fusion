@@ -68,8 +68,9 @@ a stranger's:
 - `--build-code` lets those run, and procedural macros from crates.io.
 - Procedural macros in your own package, or next to it, need no permission if they use nothing from crates.io.
 
-So for anything with `serde` in it: `bin/verneuil-cargo run --build-code path/to/package`. The first time takes from half
-a minute to several, because the macros are themselves compiled to Ruby. Then they are kept.
+So for anything with `serde` in it: `bin/verneuil-cargo run --build-code path/to/package`. The first time takes
+about half a minute, because the macros are themselves compiled to Ruby. Then they are kept, for all your packages. After that a
+program is compiled again only if something it is made of has changed.
 
 ## What it looks like
 

@@ -95,8 +95,15 @@ Dir.mktmpdir do |tmp|
       end
     end
   end
+  if ARGV.empty? || ARGV.include?("rebuild")
+    jobs << job do
+      env = { "CARGO_BUILD_JOBS" => "1", "VERNEUIL" => native && compiler[0], "VERNEUIL_HOME" => File.join(tmp, "home") }
+      out, status = Limit.both(ruby, File.join(root, "tests/rebuild.rb"), env:, seconds: 600)
+      [["rebuild: what has changed is compiled again, and nothing else", status.success?, out]]
+    end
+  end
   packages = Dir[File.join(root, "tests/packages/*/{run,test,fail}.out")].sort
-  unknown = ARGV - (sources + packages.map { |f| File.dirname(f) }).map { |f| File.basename(f, ".rs") }
+  unknown = ARGV - ["rebuild"] - (sources + packages.map { |f| File.dirname(f) }).map { |f| File.basename(f, ".rs") }
   abort "FAIL no test is called #{unknown.join(" or ")}" if unknown.any?
   packages.select! { |f| ARGV.include?(File.basename(File.dirname(f))) } unless ARGV.empty?
   packages.product([false, *(true if full_too)]).each do |want, full|

@@ -3527,7 +3527,7 @@ impl Gen {
                     }
                     self.reused = self.reused || !self.loops.is_empty();
                     self.given.entry(n.clone()).or_insert(e.id);
-                    if self.has_placed("copied closures") && p.segs[0] != "self" {
+                    if self.is_known("copied closures") && p.segs[0] != "self" {
                         self.clones_code = true;
                         return format!("Rust.handed({}) {{ {} = nil }}", n, n);
                     }
