@@ -1363,10 +1363,10 @@ module Rust
       Some[out]
     end
 
-    def partition(into = nil)
+    def partition(into = nil, other = into)
       yes, no = [], []
       use_up { |x| ((@owned ? Rust.or_toss(self, x) { yield x } : yield(x)) ? yes : no) << x }
-      into ? Tuple[Iter.of(yes).gather(into), Iter.of(no).gather(into)] : Tuple[yes, no]
+      into ? Tuple[Iter.of(yes).gather(into), Iter.of(no).gather(other)] : Tuple[yes, no]
     rescue StandardError
       [*no, *yes].each { |x| toss(x) }
       raise
@@ -3272,6 +3272,7 @@ module Rust
         @a[at] = @a[up]
         at = up
       end
+    ensure # also if a comparison panics
       @a[at] = x
     end
 
@@ -3279,7 +3280,7 @@ module Rust
       x = @a[at]
       while (c = 2 * at + 1) + 1 < ending
         c += 1 if Rust.le?(@a[c], @a[c + 1])
-        return @a[at] = x if Rust.ge?(x, @a[c])
+        return if Rust.ge?(x, @a[c])
         @a[at] = @a[c]
         at = c
       end
@@ -3287,6 +3288,7 @@ module Rust
         @a[at] = @a[c]
         at = c
       end
+    ensure
       @a[at] = x
     end
 
@@ -3303,8 +3305,10 @@ module Rust
         @a[at] = @a[c]
         at = c
       end
+      done = true
+    ensure
       @a[at] = x
-      sift_up(0, at)
+      sift_up(0, at) if done
     end
 
     def rebuild = (@a.size / 2 - 1).downto(0) { |n| sift_down(n) }
@@ -5540,9 +5544,9 @@ module Rust
     def cmp(a, b) = Ordering.of(a <=> b)
     def partial_cmp(a, b) = (c = order(a, b)) && !(c == 0 && nan_in?(a)) ? Some[Ordering.of(c)] : None
 
-    def holds(list, x) = list.any? { |y| eq(x, y) }
-    def starts_with(list, some) = eq(list.first(some.size), some)
-    def ends_with(list, some) = eq(list.last(some.size), some)
+    def holds(list, x) = list.any? { |y| eq(y, x) }
+    def starts_with(list, some) = eq(some, list.first(some.size))
+    def ends_with(list, some) = eq(some, list.last(some.size))
 
     # Ruby takes any object, even NaN, to be equal to itself if it finds it inside another. So if two
     # things came out as equal: did they?
@@ -5556,8 +5560,9 @@ module Rust
       when Value then !x.respond_to?(:cmp) && !x.respond_to?(:partial_cmp) && x.deconstruct.any? { |y| nan_in?(y) }
       end
     end
-    def max(a, b) = order(a, b) > 0 ? a : b
-    def min(a, b) = order(a, b) > 0 ? b : a
+    # The second is compared with the first, as in std, for those who listen.
+    def max(a, b) = order(b, a) < 0 ? a : b
+    def min(a, b) = order(b, a) < 0 ? b : a
 
     # What std finds with partial_cmp, `<`, `<=` and `>=`. Nearly always that is what cmp says; if a
     # program may tell them apart, runtime/orders.rb does.

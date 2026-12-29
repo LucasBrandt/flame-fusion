@@ -1112,6 +1112,7 @@ impl<T, E> Result<T, E> {
 
 impl<K, V> HashMap<K, V> {
     #[rb("$H")] fn with_hasher<S>(s: S) -> HashMap<K, V, S>;
+    #[rb("$D")] fn default<S>() -> HashMap<K, V, S>;
     #[rb("$H")] fn with_capacity_and_hasher<S>(n: usize, s: S) -> HashMap<K, V, S>;
     #[rb("$0.hasher")] fn hasher<S>(&self) -> &S;
     #[at("/cargo/registry/25cdd57fae9f0462/hashbrown-0.17.1/src/raw.rs:1289:21")] fn get_disjoint_mut<N>(&mut self, ks: Array<&K, N>) -> Array<Option<&mut V>, N>;
@@ -1215,6 +1216,7 @@ impl<K, V> Entry<K, V> {
 
 impl<T> HashSet<T> {
     #[rb("$H")] fn with_hasher<S>(s: S) -> HashSet<T, S>;
+    #[rb("$D")] fn default<S>() -> HashSet<T, S>;
     #[rb("$H")] fn with_capacity_and_hasher<S>(n: usize, s: S) -> HashSet<T, S>;
     #[rb("$0.hasher")] fn hasher<S>(&self) -> &S;
     #[rb("Rust.try_reserve($0, $1, $B)")] fn try_reserve(&mut self, n: usize) -> Result<(), TryReserveError>;

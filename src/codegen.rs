@@ -5960,7 +5960,7 @@ impl Gen {
             _ => item.clone(),
         };
         let tossed = by == ":key" && self.needs_drop(&keyed);
-        let loud = loud || tossed || by != ":cmp" && self.has_order(&keyed);
+        let loud = loud || tossed || by != ":cmp" && (self.has_order(&keyed) || self.has_loud_order(&keyed));
         let select = name.starts_with("select");
         let doubtful = match args.last() {
             Some(f) if by == ":cmp" => self.is_doubtful(f, 0),
@@ -7143,7 +7143,9 @@ impl Gen {
             "partition" if con_name(&payload(out)[0]) != "Vec" => {
                 let into = self.how(&payload(out)[0], &payload(&recv_ty)[0], e.line);
                 let call = self.with_block(&res.callee, r, args, out);
-                return call.replacen(".partition", &format!(".partition({})", into), 1);
+                // Each half needs a table of its own.
+                let both = if into.contains(".new(") { format!("{}, {}", into, into) } else { into };
+                return call.replacen(".partition", &format!(".partition({})", both), 1);
             }
             "cloned" | "copied" | "sum" | "product" if self.cx.low && matches!(payload(&recv_ty).first(), Some(Ty::Ref(t)) if self.is_placed(t)) => {
                 let plain = format!("{}.map {{ |x| Rust.deref(x) }}", atom(r));

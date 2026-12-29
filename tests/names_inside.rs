@@ -28,7 +28,7 @@ fn main() {
     let (i, x) = (1, 2);
     let mut v = vec![5, 3, 8, 1, 9];
     println!("{:?}", v.select_nth_unstable(x).1);
-    println!("{:?}", v.select_nth_unstable_by_key(i + 1, |a| a.abs_diff(x * i)).1);
+    println!("{:?}", v.select_nth_unstable_by_key(i + 1, |a| i32::abs_diff(*a, (x * i) as i32)).1);
     println!("{:?}", v.select_nth_unstable_by(x + i, |a, b| (b % (x + 1)).cmp(&(a % (x + 1))).then(a.cmp(b))).1);
     println!("{i} {x} {v:?}");
 }
