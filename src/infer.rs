@@ -138,6 +138,7 @@ pub struct Cx {
     pub consts: HashMap<String, Ty>,
     pub const_vals: HashMap<String, Expr>,
     pub indexed: HashSet<usize>, // method calls that stand for `&x[i]`
+    passed: Option<usize>, // how many arguments the path being resolved is called with
     pub once: HashSet<usize>, // calls that use up the closure
     pub editions: HashMap<usize, usize>,
     pub closure_rets: HashMap<usize, Ty>,
@@ -2227,6 +2228,11 @@ impl Cx {
     }
 
     // Every method called `name` that exists on exactly this type, best candidates first.
+    // Only those that can be called as a method: `a.max(b)` is not some trait's `fn max() -> Self`.
+    fn with_self(&self, ids: Vec<usize>) -> Vec<usize> {
+        ids.into_iter().filter(|i| !self.sigs[*i].user || self.sigs[*i].self_kind != SelfKind::Static).collect()
+    }
+
     pub fn lookup(&self, t: &Ty, name: &str) -> Vec<usize> {
         let own = self.raw(t);
         if is_own(&own) {
@@ -2759,16 +2765,16 @@ impl Cx {
                 if is_arc(&own) {
                     arc = Some(own.clone());
                 }
-                let ids = self.lookup_own(&own, name);
+                let ids = self.with_self(self.lookup_own(&own, name));
                 if !ids.is_empty() {
                     return Some(self.found(ids[0], own, chain, false));
                 }
                 own = self.raw(&peel_one(&own));
             }
-            let mut ids = self.lookup(&cur, name);
+            let mut ids = self.with_self(self.lookup(&cur, name));
             if ids.is_empty() && self.deref_step(&cur).is_none() {
                 self.lenient.set(true);
-                ids = self.lookup(&cur, name);
+                ids = self.with_self(self.lookup(&cur, name));
                 self.lenient.set(false);
             }
             if let (Ty::Ref(x) | Ty::RefMut(x), Some(id)) = (&cur, ids.first()) {
@@ -2776,7 +2782,7 @@ impl Cx {
                 if self.sigs[*id].user && self.sigs[*id].self_kind != SelfKind::Value && !nearer_than {
                     let nearer = match self.by_bound(x, name) {
                         Some((id, _, _)) => Some(id),
-                        None => self.lookup(x, name).first().copied(),
+                        None => self.with_self(self.lookup(x, name)).first().copied(),
                     };
                     // What Vec has, a slice need not have.
                     let nearer = nearer.filter(|i| !is_slice(&self.shallow(x)) || is_slice(&self.sigs[*i].self_ty) || !is_con(&self.sigs[*i].self_ty, "Vec"));
@@ -2801,7 +2807,7 @@ impl Cx {
                         }
                     }
                     for by in ways {
-                        let ids = self.lookup(&by, name);
+                        let ids = self.with_self(self.lookup(&by, name));
                         if !ids.is_empty() && self.sigs[ids[0]].user && self.sigs[ids[0]].self_kind == SelfKind::Value {
                             return Some(self.found(ids[0], by, chain, false));
                         }
@@ -4790,6 +4796,14 @@ impl Cx {
             if ids.is_empty() {
                 ids = self.under(&real, &last);
             }
+            // `usize::max(a, b)` is not a `fn max() -> Self` that some trait has for usize.
+            let takes = |i: &usize| self.sigs[*i].params.len() + if self.sigs[*i].self_kind == SelfKind::Static { 0 } else { 1 };
+            if let (Some(given), true) = (self.passed, !ids.is_empty() && !self.is_user(&real) && ids.iter().all(|i| self.sigs[*i].user) && !self.traits.contains_key(&real)) {
+                ids.retain(|i| takes(i) == given);
+                if ids.is_empty() {
+                    ids = self.prelude("Any", &last);
+                }
+            }
             if !ids.is_empty() {
                 // `Type::method(x, arg)`: only what follows the receiver tells impls apart.
                 let from = if self.sigs[ids[0]].self_kind == SelfKind::Static { 0 } else { 1.min(args.len()) };
@@ -5006,7 +5020,9 @@ impl Cx {
                 }
             }
         }
+        self.passed = Some(args.len());
         let i = self.resolve_fn(p, f.line, &first);
+        self.passed = None;
         let sig = self.sigs[i.callee.sig].clone();
         self.calls.insert(f.id, i.callee.clone());
         if let Some(w) = &want {
@@ -5144,7 +5160,7 @@ impl Cx {
             }
         }
         if res.bound.is_none() && self.sigs[res.callee.sig].name == name {
-            let ids = self.lookup(&res.recv, name);
+            let ids = self.with_self(self.lookup(&res.recv, name));
             if (ids.len() > 1 || ids.len() == 1 && self.std_way(&res.recv, &ids).is_some()) && !args.is_empty() {
                 let t = self.infer(&args[0]);
                 res.callee.sig = self.pick(&res.recv, &ids, &vec![t], e.line);
