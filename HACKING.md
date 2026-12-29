@@ -355,6 +355,6 @@ Each with a program that shows it. Take one out when it is fixed.
 - A Display that panics by accident, in an `unwrap` or an index: `println!("a {}", x)` has printed `a ` by then in std, here
   nothing. With a `panic!` or `unreachable!` in the Display, or one that prints, it is as in std (`Gen::interrupts`).
 - `fs::hard_link` of a symbolic link makes another symbolic link on macOS, not a second name for the same one.
-- Refused: `io::Error::from(NulError)`; `fn main() -> impl Termination`; `let g = |x| -> Result<i32, String> { Ok(x? + 1) }; g(Ok(1))`.
+- Refused: `UnixDatagram`; `io::Error::from(NulError)`; `fn main() -> impl Termination`; `let g = |x| -> Result<i32, String> { Ok(x? + 1) }; g(Ok(1))`.
 - A program started with stdout or stderr closed (`prog 2>&-`): Rust puts `/dev/null` there, Ruby may have put a pipe of its own
   there by the time we look, and writing ends the program.
