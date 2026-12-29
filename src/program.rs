@@ -1332,7 +1332,8 @@ impl Gen {
             let same = !x.is_static && self.instances.iter().enumerate().all(|(j, y)| y.callee.sig != x.callee.sig || (done[j] == done[i] && y.name == x.base));
             shared.insert(i, same);
             let home = &self.cx.sigs[x.callee.sig].owner;
-            if same && user.foreign.contains(home) {
+            let of_object = is_dyn(&strip(&x.callee.self_ty)) && self.is_generic_default(x.callee.sig);
+            if (same || of_object) && user.foreign.contains(home) {
                 self.used_types.insert(home.clone());
             }
         }
