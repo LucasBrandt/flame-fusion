@@ -3177,7 +3177,11 @@ impl Cx {
         }
         let r = subst(&sig.ret, &map);
         let ret = self.holes(&r);
-        let args = sig.generics.iter().map(|g| map[g].clone()).collect();
+        let args: Vec<Ty> = sig.generics.iter().map(|g| map[g].clone()).collect();
+        if sig.user && sig.in_trait && sig.n_impl > 0 && self.own_trait(&sig.trait_name) {
+            // `<Page>::show()`, with an `impl Show<u8> for Page`: the impl says what stands for the trait's T.
+            self.pending.push(Pending::Bound(st.clone(), Ty::Con(sig.trait_name.clone(), args[..sig.n_impl].to_vec())));
+        }
         Inst { params, ret, callee: Callee { sig: id, args, self_ty: st } }
     }
 

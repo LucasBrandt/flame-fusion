@@ -1949,6 +1949,10 @@ impl Parser {
             return self.mkpat(line, PatKind::Lit(boxed(lit)));
         }
         if self.eat("..") {
+            if !self.pat_ends() {
+                let hi = self.pat_literal();
+                return self.mkpat(line, PatKind::Range(None, Some(boxed(hi)), false));
+            }
             return self.mkpat(line, PatKind::Rest);
         }
         if self.eat("..=") {
@@ -2211,8 +2215,10 @@ impl Parser {
         if starts || self.is("loop") || self.is("for") || self.is("{") || self.is("unsafe") {
             let e = self.primary();
             if self.is(".") || self.is("?") {
+                let line = e.line;
                 let p = self.postfix(e);
-                return self.binary_rest(p, 1);
+                let lhs = self.binary_rest(p, 1);
+                return self.expr_from(line, lhs);
             }
             return e;
         }
@@ -2230,6 +2236,11 @@ impl Parser {
             return self.mk(line, ExprKind::Range(None, hi, incl));
         }
         let lhs = self.binary(1);
+        self.expr_from(line, lhs)
+    }
+
+    // What binds less than any operator: ranges and assignments.
+    fn expr_from(&mut self, line: usize, lhs: Expr) -> Expr {
         if self.is("..") || self.is("..=") {
             let incl = self.is("..=");
             self.pos += 1;
@@ -2257,10 +2268,7 @@ impl Parser {
     // `Point { x, .. } = p` is `{ let Point { x: new, .. } = p; x = new; }`.
     fn taken_apart(&mut self, line: usize, lhs: Expr, rhs: Expr) -> Expr {
         let mut to = Vec::new();
-        let mut pat = self.assignee(lhs, &mut to);
-        if let PatKind::Rest = &pat.kind {
-            pat = self.mkpat(line, PatKind::Tuple(vec![pat])); // `(..) = pair`
-        }
+        let pat = self.assignee(lhs, &mut to);
         let mut stmts = vec![Stmt::Let(pat, None, Some(rhs), None)];
         for (name, place) in to {
             let new = Path { segs: vec![name.clone()], canon: vec![name], gens: Vec::new(), owner_gens: Vec::new(), owner: None };
@@ -2274,6 +2282,8 @@ impl Parser {
         let line = e.line;
         let kind = match e.kind {
             ExprKind::Path(p) if p.segs[0] == "_" => PatKind::Wild,
+            // `(..)`, a tuple of anything
+            ExprKind::Range(None, None, false) if self.prog.starts.contains_key(&e.id) => PatKind::Tuple(vec![self.mkpat(line, PatKind::Rest)]),
             ExprKind::Range(None, None, false) => PatKind::Rest,
             ExprKind::Tuple(items) => PatKind::Tuple(items.into_iter().map(|x| self.assignee(x, to)).collect()),
             ExprKind::Array(items, _) => PatKind::Slice(items.into_iter().map(|x| self.assignee(x, to)).collect()),
@@ -2383,6 +2393,9 @@ impl Parser {
 
     fn prefixed_expr(&mut self) -> Expr {
         let line = self.line();
+        if self.is("..") || self.is("..=") {
+            return self.expr(); // `&..3`
+        }
         if self.is("&&") {
             self.split(self.pos, 1);
             self.pos += 1;
@@ -2554,7 +2567,8 @@ impl Parser {
     }
 
     fn jump_value(&mut self) -> Option<Box<Expr>> {
-        if self.is(";") || self.is("}") || self.is(",") || self.is(")") || self.is("]") || self.kind() == T::Eof {
+        let ends = self.is(";") || self.is("}") || self.is(",") || self.is(")") || self.is("]") || self.is("=>") || self.is("else");
+        if ends || self.no_struct && self.is("{") || self.kind() == T::Eof {
             return None;
         }
         Some(boxed(self.expr()))
@@ -2567,6 +2581,10 @@ impl Parser {
         if !self.eat("||") {
             self.expect("|");
             while !self.eat("|") {
+                if self.is("||") {
+                    self.split(self.pos, 1); // `|x||y| x + y`
+                    continue;
+                }
                 let pat = self.pat_one();
                 let ty = if self.eat(":") { Some(self.ty()) } else { None };
                 params.push(ParamDef { pat, ty });
@@ -2750,7 +2768,7 @@ impl Parser {
                 let pat = self.pat();
                 let guard = if self.eat("if") { Some(self.expr()) } else { None };
                 self.expect("=>");
-                let body = if self.is("{") { self.primary() } else { self.expr() };
+                let body = self.stmt_expr();
                 self.eat(",");
                 arms.push(Arm { pat, guard, body });
             }
@@ -2889,6 +2907,13 @@ impl Parser {
             };
             if let Some(op) = operator_of(&of, &name) {
                 return self.operator(line, op);
+            }
+            if let (Ty::Con(n, args), "<>") = (&owner, of.as_str()) {
+                // `<Shape>::Round` is `Shape::Round`.
+                if n.starts_with(|c: char| c.is_uppercase()) && !["Vec", "Array", "Iter"].contains(&n.as_str()) && name.starts_with(|c: char| c.is_uppercase()) {
+                    let segs = vec![n.clone(), name];
+                    return self.mk(line, ExprKind::Path(Path { segs: segs.clone(), canon: segs, gens, owner_gens: args.clone(), owner: None }));
+                }
             }
             let segs = vec![of, name];
             return self.mk(line, ExprKind::Path(Path { segs: segs.clone(), canon: segs, gens, owner_gens, owner: Some(owner) }));

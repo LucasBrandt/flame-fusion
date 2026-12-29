@@ -69,7 +69,7 @@ fn fits(n: Option<i128>, ty: &str, line: usize) -> Out {
 // Literals take the type of what they are put into.
 fn typed(v: Val, t: &Ty) -> Val {
     match (v, t) {
-        (Val::Int(n, had), Ty::Con(name, _)) if had.is_empty() && (is_int(name) || name == "bool" || name == "char") => Val::Int(n, name.clone()),
+        (Val::Int(n, had), Ty::Con(name, _)) if had.is_empty() && (is_int(name) || name == "bool" || name == "char") => Val::Int(wrap(n, name), name.clone()),
         (Val::List(items), Ty::Con(name, args)) if name == "tuple" && args.len() == items.len() => Val::List(items.into_iter().zip(args).map(|(v, t)| typed(v, t)).collect()),
         (Val::List(items), Ty::Con(name, args)) if name == "Array" || name == "Vec" => Val::List(items.into_iter().map(|v| typed(v, &args[0])).collect()),
         (v, Ty::Ref(t) | Ty::RefMut(t)) => typed(v, t),
@@ -195,7 +195,7 @@ impl Cx {
             }
             ExprKind::Unary(op, a) if op == "!" => {
                 let (x, t) = self.number(a, room)?;
-                if t == "bool" { Ok(flag(x == 0)) } else if t.is_empty() { clever() } else { Ok(Val::Int(wrap(!x, &t), t)) }
+                if t == "bool" { Ok(flag(x == 0)) } else { Ok(Val::Int(if t.is_empty() { !x } else { wrap(!x, &t) }, t)) }
             }
             ExprKind::Unary(_, a) | ExprKind::Ref(_, a) => self.value(a, room),
             ExprKind::Cast(a, t) => {
@@ -206,6 +206,7 @@ impl Cx {
                 let (x, _) = self.number(a, room)?;
                 Ok(Val::Int(wrap(x, &name), name))
             }
+            ExprKind::Closure(_, _, _) => Ok(unit_val()), // as long as nobody calls it
             ExprKind::Tuple(items) => Ok(Val::List(self.values(items, room)?)),
             ExprKind::Array(items, false) => Ok(Val::List(self.values(items, room)?)),
             ExprKind::Repeat(x, n, false) => {
