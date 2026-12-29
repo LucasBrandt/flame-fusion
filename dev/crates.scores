@@ -1,4 +1,4 @@
-# 1116 of 1278 pass, 141 cut short, 21 fail
+# 1568 of 1908 pass, 281 cut short, 59 fail
 base64               0.22.1       46 / 192  130 cut, 16 fail
     src/lib.rs encode::tests::encode_engine_string_into_nonempty_buffer_doesnt_clobber_prefix
     src/lib.rs encode::tests::encode_to_slice_random_valid_utf8
@@ -17,14 +17,55 @@ base64               0.22.1       46 / 192  130 cut, 16 fail
     src/lib.rs engine::tests::decode_detect_invalid_last_symbol_every_possible_three_symbols::case_2_naive
     src/lib.rs engine::tests::decode_detect_invalid_last_symbol_every_possible_three_symbols::case_3_decoder_reader
 byteorder            1.5.0       680 / 680
+bytes                1.8.0       147 / 162  2 cut, 13 fail
+    tests/test_buf_mut.rs test_slice_buf_mut_small
+    tests/test_bytes_odd_alloc.rs sanity_check_odd_allocator
+    tests/test_bytes_odd_alloc.rs test_bytes_clone_drop
+    tests/test_bytes_odd_alloc.rs test_bytes_from_vec_drop
+    tests/test_bytes_odd_alloc.rs test_bytes_into_vec
+    tests/test_bytes_odd_alloc.rs test_bytesmut_from_bytes_arc_1
+    tests/test_bytes_odd_alloc.rs test_bytesmut_from_bytes_arc_2
+    tests/test_bytes_odd_alloc.rs test_bytesmut_from_bytes_arc_offset
+    tests/test_bytes_odd_alloc.rs test_bytesmut_from_bytes_vec
+    tests/test_bytes_vec_alloc.rs test_bytes_advance
+    tests/test_bytes_vec_alloc.rs test_bytes_truncate
+    tests/test_bytes_vec_alloc.rs test_bytes_into_vec
+    tests/test_bytes_vec_alloc.rs test_bytes_truncate_and_advance
 either               1.13.0        7 / 7
+fixedbitset          0.5.7        61 / 62   1 fail
+    tests/tests.rs symmetric_difference
 hex                  0.4.3        15 / 16   1 fail
     tests/version-number.rs test_readme_deps
+itertools            0.13.0      240 / 406  138 cut, 28 fail
+    src/lib.rs size_hint::mul_size_hints
+    src/lib.rs adaptors::test_checked_binomial
+    tests/laziness.rs tuple_combinations3
+    tests/laziness.rs tuple_combinations2
+    tests/peeking_take_while.rs peeking_take_while_slice_iter
+    tests/peeking_take_while.rs peeking_take_while_slice_iter_rev
+    tests/quick.rs equal_combinations_2
+    tests/specializations.rs cartesian_product
+    tests/specializations.rs iproduct
+    tests/test_std.rs chunk_by_lazy_3
+    tests/test_std.rs combinations
+    tests/test_std.rs chunk_by
+    tests/test_std.rs k_smallest_by_sort_u8
+    tests/test_std.rs k_smallest_by_sort_u32
+    tests/test_std.rs k_smallest_by_sort_i8
+    tests/test_std.rs k_smallest_sort_i32
+    tests/test_std.rs k_smallest_sort_u16
+    tests/test_std.rs k_smallest_by_sort_u16
+    tests/test_std.rs k_smallest_sort_u32
+    tests/test_std.rs k_smallest_by_sort_i16
+    tests/test_std.rs k_smallest_sort_i16
+    tests/test_std.rs k_smallest_by_sort_u64
+    tests/test_std.rs k_smallest_by_sort_i64
+    tests/test_std.rs k_smallest_sort_i8
+    tests/test_std.rs k_smallest_by_sort_i32
+    tests/test_std.rs k_smallest_sort_i64
+    tests/test_std.rs k_smallest_sort_u8
+    tests/test_std.rs k_smallest_sort_u64
 memchr               2.7.4       109 / 112  3 cut
 pathfinding          4.11.0      195 / 202  7 cut
-slab                 0.4.9        41 / 45   4 fail
-    tests/slab.rs compact_handles_closure_panic
-    tests/slab.rs key_of_layout_optimizable
-    tests/slab.rs key_of_tagged
-    tests/slab.rs key_of_zst
+slab                 0.4.9        45 / 45
 smol_str             0.3.2        23 / 24   1 cut
