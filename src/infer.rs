@@ -3621,6 +3621,19 @@ impl Cx {
         if c.variant.is_empty() && c.shape == Shape::Named { None } else { Some(c) }
     }
 
+    // What is in front of `{ x: 1 }`, which may also be a type that belongs to another: `Self::Config { .. }`,
+    // which is `known`.
+    pub fn braces_ctor(&mut self, canon: &Vec<String>, known: Option<&Ty>) -> Option<Ctor> {
+        if let Some(c) = self.ctor(canon) {
+            return Some(c);
+        }
+        let t = self.lower(known.filter(|_| canon.len() == 2)?);
+        let t = self.holes(&t);
+        let c = self.ctor(&vec![con_name(&strip(&self.shallow(&t)))])?;
+        self.unify(&c.ty, &strip(&t));
+        Some(c)
+    }
+
     pub fn ctor(&mut self, canon: &Vec<String>) -> Option<Ctor> {
         let mut last = canon[canon.len() - 1].clone();
         let mut owner = if canon.len() > 1 { canon[canon.len() - 2].clone() } else { String::new() };
@@ -4692,7 +4705,7 @@ impl Cx {
                 }
                 None => die(p.line, &format!("unknown pattern `{}`", segs.join("::"))),
             },
-            PatKind::Struct(segs, fields) => match self.ctor(segs) {
+            PatKind::Struct(segs, fields) => match self.braces_ctor(segs, Some(&t)) {
                 Some(c) => {
                     self.pat_args(p, &c.ty);
                     self.unify(&t, &c.ty);
@@ -5332,7 +5345,7 @@ impl Cx {
                 let len = con(&format!("#{}", self.eval(n)));
                 Ty::Con("Array".to_string(), vec![t, len])
             }
-            ExprKind::Struct(p, fields, base) => match self.ctor(&p.canon) {
+            ExprKind::Struct(p, fields, base) => match self.braces_ctor(&p.canon, p.owner.as_ref()) {
                 Some(c) => {
                     if let Some(w) = &want {
                         self.unify(w, &c.ty);

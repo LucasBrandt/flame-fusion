@@ -2279,7 +2279,8 @@ impl Gen {
                 }
             }
             PatKind::Struct(segs, fields) => {
-                let c = self.cx.ctor(segs).unwrap();
+                let t = self.cx.full(&self.cx.types[p.id]);
+                let c = self.cx.braces_ctor(segs, Some(&t)).unwrap();
                 let class = self.ctor_pat(&c);
                 let mut parts = Vec::new();
                 for f in fields {
@@ -5078,7 +5079,7 @@ impl Gen {
             }
             ExprKind::Struct(p, fields, base) => {
                 let t = self.own_ty(e);
-                let c = self.cx.ctor(&p.canon).unwrap();
+                let c = self.cx.braces_ctor(&p.canon, Some(&t)).unwrap();
                 if is_range(&t) {
                     let (mut lo, mut hi) = (None, None);
                     if let Some(b) = base {

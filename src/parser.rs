@@ -3252,6 +3252,12 @@ impl Parser {
                 fields.push(FieldInit { name, value });
                 self.eat(",");
             }
+            let mut path = path;
+            if let ([of, name], None) = (path.canon.as_slice(), &path.owner) {
+                if of == "Self" || self.params.contains(of) {
+                    path.owner = Some(self.projected(con(of), name.clone()));
+                }
+            }
             return self.mk(line, ExprKind::Struct(path, fields, base));
         }
         self.mk(line, ExprKind::Path(path))
