@@ -384,12 +384,14 @@ module Rust
     def then_some(cond, x, parts = false) = cond ? Some[x] : (drop_parts(x, parts); None)
     def repeat(x, n, parts = false)
       return TooMany.new(n) if n > (1 << 40)
+      return [].tap { drop_parts(x, parts) } if n == 0
       made = []
-      drop_parts(x, parts) if n == 0
-      Array.new(n) { |i| i + 1 < n ? (block_given? ? yield(x) : x.deep_dup).tap { |y| made << y } : x }
-    rescue StandardError
-      [x, *made].each { |y| drop_parts(y, parts) }
-      raise
+      begin
+        Array.new(n) { |i| i + 1 < n ? (block_given? ? yield(x) : x.deep_dup).tap { |y| made << y } : x }
+      rescue StandardError
+        [x, *made].each { |y| drop_parts(y, parts) }
+        raise
+      end
     end
     def ok_or(cond, e, parts = false) = cond ? (drop_parts(e, parts); Ok[nil]) : Err[e]
   end
