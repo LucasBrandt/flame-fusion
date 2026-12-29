@@ -5392,6 +5392,8 @@ module Rust
     def stored(coll, q) = (coll.respond_to?(:keys) ? coll.keys : coll.to_a).find { |k| yield(k) == q } || NOT_STORED
 
     # A method that takes its receiver's cell. What is in the cell may be a reference itself.
+    def choose(which, a, b) = which ? a : b
+
     def on(cell)
       x = cell.v
       x = x.v while x.is_a?(Cellular) && (!x.is_a?(Cell) || x.is_a?(Temp))

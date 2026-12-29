@@ -183,6 +183,7 @@ pub struct Gen {
     ends_clean: bool,
     used: Vec<String>,
     whole: Vec<String>, // see taken_whole
+    steady: HashSet<String>, // the texts of places that can be looked at twice
     moved: Vec<String>, // see moved_in
     lasting: bool, // the next block given to a call may be called after that has returned
     captured: HashMap<String, String>, // variables a closure takes only some fields of, and which
@@ -1003,6 +1004,7 @@ impl Gen {
         self.self_name = "self".to_string();
         self.temp_count = 0;
         self.settled.clear();
+        self.steady.clear();
         self.single_use.clear();
         self.stateless.clear();
         self.given.clear();
@@ -5918,7 +5920,7 @@ impl Gen {
         let mut texts = vec![recv.to_string()];
         texts.extend(args.iter().cloned());
         let used = |i: usize| sig.rb.contains(&format!("${}", i)) || sig.rb.contains(&format!("%{}", i));
-        let loose: Vec<usize> = (0..texts.len()).filter(|i| !self.is_steady(&texts[*i]) || how == Order::Inside && *i > 0 && used(*i) && !is_digits(&texts[*i]) && !texts[*i].starts_with("tmp_")).collect();
+        let loose: Vec<usize> = (0..texts.len()).filter(|i| !self.is_inert(&texts[*i]) || how == Order::Inside && *i > 0 && used(*i) && !is_digits(&texts[*i]) && !texts[*i].starts_with("tmp_")).collect();
         if loose.is_empty() || how == Order::Swapped && loose.len() == 1 {
             return None;
         }
@@ -5938,7 +5940,10 @@ impl Gen {
     }
 
     // Can this be written twice, or not at all? A variable, a field, a literal.
-    fn is_steady(&self, s: &str) -> bool {
+    fn is_inert(&self, s: &str) -> bool {
+        if self.is_steady(s) {
+            return true;
+        }
         if s.contains(['\u{1}', '(', '{', '=', '#', '!', '\n', '\\']) {
             return false;
         }
@@ -5947,6 +5952,12 @@ impl Gen {
             let name = part.split(|c: char| !c.is_alphanumeric() && c != '_').next().unwrap_or("");
             name == "v" || is_digits(name) || self.cx.structs.values().any(|d| d.fields.iter().any(|f| ident(&f.name) == name))
         })
+    }
+
+    // Can this text stand in two places, and mean the same?
+    fn is_steady(&self, text: &str) -> bool {
+        let text = plain(text);
+        is_word(text.trim_start_matches('@')) || is_digits(&text) || self.steady.contains(&text)
     }
 
     fn fill(&mut self, sig: &Sig, recv: &str, callee: &Callee, args: &Vec<String>, ret: &Ty) -> String {
@@ -6004,6 +6015,10 @@ impl Gen {
             }
             if op.ends_with('=') {
                 let place = format!("{}.v", atom(recv));
+                if !self.is_steady(recv) {
+                    let v = self.arith(&op[..op.len() - 1], "cur", &args[0], &strip(&callee.self_ty));
+                    return format!("{}.update {{ |cur| {} }}", atom(recv), v);
+                }
                 return format!("{} = {}", place, self.arith(&op[..op.len() - 1], &place, &args[0], &strip(&callee.self_ty)));
             }
             return format!("({})", self.arith(&op, recv, &args[0], &strip(&callee.self_ty)));
@@ -6114,7 +6129,7 @@ impl Gen {
                     Some(n) if self.asks_capacity || !self.modest => format!("Rust.with_capacity({}, {}, {})", plain, n, self.item_size(&sig.owner, ret)),
                     _ => plain.to_string(),
                 };
-                let idle = self.is_steady(&builder) || builder.contains("RandomState");
+                let idle = self.is_inert(&builder) || builder.contains("RandomState");
                 let plain = if idle { plain } else { format!("({}; {})", builder, plain) };
                 out.push_str(&self.table(ret, Some(builder), cap).unwrap_or(plain));
                 i += 2;
@@ -6233,9 +6248,15 @@ impl Gen {
         let n = con_name(out);
         if n == "Option" || n == "Result" {
             // Stops at the first None or Err.
-            let inner = con_name(&payload(out)[0]);
+            let inner = payload(out)[0].clone();
             let ok = if n == "Option" { "Some" } else { "Ok" };
-            return format!("{}.try_collect({}, :to_a).map {{ |x| x.iter.{}(:{}) }}", atom(r), ok, name, inner);
+            let item = payload(&strip(from)).first().map(|t| payload(t)).and_then(|p| p.first().cloned());
+            let own = if self.cx.is_user(&con_name(&inner)) { item.and_then(|i| self.cx.callee(&inner, name, &vec![con1("Iter", i)])) } else { None };
+            if let Some(c) = own {
+                let class = self.class_ref(&inner);
+                return format!("{}.try_collect({}, ->(all) {{ {}.{}(all) }})", atom(r), ok, class, self.name_ref(&c));
+            }
+            return format!("{}.try_collect({}, [:{}, :{}])", atom(r), ok, name, con_name(&inner));
         }
         if self.cx.is_user(&n) {
             let item = payload(&strip(from));
@@ -6762,6 +6783,11 @@ impl Gen {
                         vals.insert(0, "me".to_string());
                         return format!("Rust.on({}) {{ |x, me| {} }}", recv, self.call_sig(&c, "x", &vals, &out));
                     }
+                    if sig.user && self.uses_me(&c) && !is_word(&recv) {
+                        let (x, me) = (free_name("x", &vals.join(" ")), free_name("me", &vals.join(" ")));
+                        vals.insert(0, me.clone());
+                        return format!("Rust.on({}) {{ |{}, {}| {} }}", recv, x, me, self.call_sig(&c, &x, &vals, &out));
+                    }
                     if sig.user && self.uses_me(&c) {
                         let tmp = if is_word(&recv) { recv.clone() } else { self.temp() };
                         let first = if tmp == recv { recv.clone() } else { format!("({} = {})", tmp, recv) };
@@ -7198,6 +7224,9 @@ impl Gen {
         } else {
             r
         };
+        if self.repeatable(recv) {
+            self.steady.insert(plain(&r));
+        }
         let looks_up = ["get", "get_mut", "contains_key", "contains", "remove", "remove_entry", "get_key_value", "take"].contains(&name);
         let view = if looks_up && !args.is_empty() { self.key_view(&recv_ty, &args[0]) } else { None };
         let r = match view {
