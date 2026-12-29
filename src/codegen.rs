@@ -2249,7 +2249,31 @@ impl Gen {
 
     // Every mention of a `const` makes a value of its own, and one with a Drop shows it.
     fn is_new_each_time(&self, p: &Path, e: &Expr) -> bool {
-        self.any_drop && !self.is_static(p) && self.cx.has_impl(&self.cx.types[e.id], "Drop")
+        self.any_drop && !self.is_static(p) && self.has_glue(&self.cx.full(&self.cx.types[e.id]), 0)
+    }
+
+    // Is there something with a Drop in a value of this type?
+    fn has_glue(&self, t: &Ty, depth: usize) -> bool {
+        let Ty::Con(n, args) = peel(t) else { return false };
+        if depth > 8 {
+            return true;
+        }
+        self.cx.has_impl(t, "Drop") || args.iter().any(|a| self.has_glue(a, depth + 1)) || self.cx.is_user(&n) && self.cx.field_types(t).iter().any(|f| self.has_glue(f, depth + 1))
+    }
+
+    // What a mention of the constant `s` is worth: a second one of it, made without asking its `clone`.
+    fn const_value(&self, s: &str, t: &Ty) -> String {
+        self.dup_with(s, t, if self.has_own_clone(t, 0) { "bit_dup" } else { "deep_dup" })
+    }
+
+    // Did the program write the `clone` of this, or of something in it?
+    fn has_own_clone(&self, t: &Ty, depth: usize) -> bool {
+        let Ty::Con(n, args) = peel(t) else { return false };
+        if depth > 8 {
+            return false;
+        }
+        let user = self.cx.is_user(&n);
+        user && self.cx.has_impl(t, "Clone") || args.iter().any(|a| self.has_own_clone(a, depth + 1)) || user && self.cx.field_types(t).iter().any(|f| self.has_own_clone(f, depth + 1))
     }
 
     pub fn is_static(&self, p: &Path) -> bool {
@@ -2785,7 +2809,7 @@ impl Gen {
                         Ty::Con(_, _) => self.kind(&t) == Kind::InPlace,
                         _ => false,
                     };
-                    return if fresh { self.copied(&s, &t) } else { s };
+                    return if fresh { self.const_value(&s, &t) } else { s };
                 }
             }
             if let (Ty::Fn(_, _), ExprKind::Path(_), false) = (&t, &e.kind, self.needs_drop(&t)) {
@@ -5332,7 +5356,11 @@ impl Gen {
     fn path_const(&mut self, e: &Expr, p: &Path) -> String {
         let last = p.canon[p.canon.len() - 1].clone();
         if p.canon.len() < 2 {
-            return if self.cx.consts.contains_key(&last) { self.const_ref(&last, None) } else { die(e.line, &format!("cannot find `{}`", last)) };
+            if self.cx.consts.contains_key(&last) {
+                let s = self.const_ref(&last, None);
+                return self.mentioned(e, p, s);
+            }
+            die(e.line, &format!("cannot find `{}`", last));
         }
         let written = p.canon[p.canon.len() - 2].clone();
         let owner = match &p.owner {
@@ -5371,12 +5399,18 @@ impl Gen {
             None => self.cx.const_at(&owner, &last, None).map(|at| (at, self.cx.full_own(&owner))),
         };
         if let Some((at, t)) = at {
-            return self.const_ref(&at.key.clone(), Some((at, t)));
+            let s = self.const_ref(&at.key.clone(), Some((at, t)));
+            return self.mentioned(e, p, s);
         }
         if self.cx.consts.contains_key(&last) {
-            return self.const_ref(&last, None);
+            let s = self.const_ref(&last, None);
+            return self.mentioned(e, p, s);
         }
         die(e.line, &format!("cannot find `{}`", p.segs.join("::")))
+    }
+
+    fn mentioned(&self, e: &Expr, p: &Path, s: String) -> String {
+        if self.is_new_each_time(p, e) { self.const_value(&s, &self.own_ty(e)) } else { s }
     }
 
     fn path(&mut self, e: &Expr, p: &Path) -> String {

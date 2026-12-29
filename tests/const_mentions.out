@@ -1,0 +1,28 @@
+clone
+L([1], 1) L([], 1) L([], 9)
+id 2
+0 0 0
+Req { list: [] } Req { list: [] }
+Some(Id(1))
+id 1
+true
+id 1
+Id(1)
+id 1
+0
+2
+true
+0
+id 2
+0 0 0
+Req { list: [] } Req { list: [] }
+Some(Id(1))
+id 1
+true
+id 1
+Id(1)
+id 1
+0
+2
+true
+0
