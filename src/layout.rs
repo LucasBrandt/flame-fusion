@@ -648,14 +648,8 @@ impl Cx {
             }
         } else if let Some(e) = self.enums.get(n).cloned() {
             let mut variants = Vec::new();
-            let mut discrs = Vec::new();
-            let mut next: i128 = 0;
+            let discrs = self.discriminants(n);
             for v in &e.variants {
-                if let Some(d) = &v.discr {
-                    next = self.eval(d);
-                }
-                discrs.push(next);
-                next += 1;
                 let types = self.fields_of(&e.generics, args, &v.fields);
                 variants.push(self.many(&types, busy)?);
             }

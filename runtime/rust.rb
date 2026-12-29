@@ -268,8 +268,8 @@ module Rust
         spec
       end
 
-      def tuple(name, count) = variant(name, (0...count).map { |i| :"_#{i}" }, true)
-      def named(name, *fields) = variant(name, fields, false)
+      def tuple(name, count, discr = nil) = variant(name, (0...count).map { |i| :"_#{i}" }, true, discr)
+      def named(name, *fields, discr: nil) = variant(name, fields, false, discr)
 
       def unit(name, discr = nil)
         c = variant(name, [], true, discr)

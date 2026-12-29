@@ -1474,18 +1474,16 @@ impl Gen {
         if self.splits_order(&e.name) {
             lines.push("  include Rust::SplitOrder".to_string());
         }
-        for v in &e.variants {
+        let discrs = self.cx.discriminants(&e.name);
+        for (v, d) in e.variants.iter().zip(discrs) {
             let name = type_name(&v.name);
-            let discr = match &v.discr {
-                Some(d) => format!(", {}", self.cx.eval(d)),
-                None => String::new(),
-            };
+            let discr = if v.discr.is_some() { format!(", {}", d) } else { String::new() };
             let line = match v.shape {
                 Shape::Unit => format!("  {} = unit(:{}{})", name, v.name, discr),
-                Shape::Tuple => format!("  {} = tuple(:{}, {})", name, v.name, v.fields.len()),
+                Shape::Tuple => format!("  {} = tuple(:{}, {}{})", name, v.name, v.fields.len(), discr),
                 Shape::Named => {
                     let names: Vec<String> = v.fields.iter().map(|f| format!(":{}", ident(&f.name))).collect();
-                    format!("  {} = named(:{}, {})", name, v.name, names.join(", "))
+                    format!("  {} = named(:{}, {}{})", name, v.name, names.join(", "), discr.replace(", ", ", discr: "))
                 }
             };
             lines.push(line);

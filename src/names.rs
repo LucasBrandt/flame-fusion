@@ -40,7 +40,7 @@ pub fn mentions(text: &str, name: &str) -> bool {
 
 // `return if x` is a modifier in Ruby, not a value.
 pub fn jump_value(s: String) -> String {
-    if s.starts_with("if ") { format!("({})", s) } else { s }
+    if ["if ", "while ", "case "].iter().any(|w| s.starts_with(w)) { format!("({})", s) } else { s }
 }
 
 // Parenthesise unless the text is already a single operand.

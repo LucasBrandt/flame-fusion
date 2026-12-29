@@ -2300,7 +2300,7 @@ impl Parser {
         let kind = match e.kind {
             ExprKind::Path(p) if p.segs[0] == "_" => PatKind::Wild,
             // `(..)`, a tuple of anything
-            ExprKind::Range(None, None, false) if self.prog.starts.contains_key(&e.id) => PatKind::Tuple(vec![self.mkpat(line, PatKind::Rest)]),
+            ExprKind::Range(None, None, false) if self.prog.starts.contains_key(&e.id) => PatKind::Wild,
             ExprKind::Range(None, None, false) => PatKind::Rest,
             ExprKind::Tuple(items) => PatKind::Tuple(items.into_iter().map(|x| self.assignee(x, to)).collect()),
             ExprKind::Array(items, _) => PatKind::Slice(items.into_iter().map(|x| self.assignee(x, to)).collect()),

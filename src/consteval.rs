@@ -66,6 +66,11 @@ fn fits(n: Option<i128>, ty: &str, line: usize) -> Out {
     }
 }
 
+// The type of an enum's discriminants.
+pub fn discr_type(repr: &[String]) -> String {
+    repr.iter().find(|r| is_int(r)).cloned().unwrap_or("isize".to_string())
+}
+
 // Literals take the type of what they are put into.
 fn typed(v: Val, t: &Ty) -> Val {
     match (v, t) {
@@ -116,10 +121,11 @@ impl Cx {
     pub fn discriminants(&self, ty: &str) -> Vec<i128> {
         let mut out = Vec::new();
         if let Some(e) = self.enums.get(ty) {
+            let ty = discr_type(&e.repr);
             let mut next = 0;
             for v in &e.variants {
                 if let Some(d) = &v.discr {
-                    next = self.eval(d);
+                    next = wrap(self.eval(d), &ty);
                 }
                 out.push(next);
                 next += 1;
@@ -137,7 +143,7 @@ impl Cx {
                 next = self.number(d, &mut Room { env: &none, vars: Vec::new(), fuel: FUEL })?.0;
             }
             if v.name == variant {
-                return Ok(next);
+                return Ok(wrap(next, &discr_type(&def.repr)));
             }
             next += 1;
         }

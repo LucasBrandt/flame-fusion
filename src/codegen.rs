@@ -3501,6 +3501,13 @@ impl Gen {
             let s = self.rv(a);
             return format!("{}.{}({})", atom(&s), name, rhs);
         }
+        if matches!(&self.cx.types[a.id], Ty::Tag(_, _)) && !self.repeatable(b) && !self.simple_place(a) {
+            // Where the type is a parameter, rustc does not know that it is a number, and goes from left to right.
+            let r = self.mutref(a);
+            let rhs = self.rv(b);
+            let t = self.ty(a);
+            return format!("{}.update {{ |cur| {} }}", atom(&r), self.arith(&op[..op.len() - 1], "cur", &rhs, &t));
+        }
         let mut rhs = if op == "+=" { self.added(a, b) } else { self.rv(b) };
         let mut first = String::new();
         // An operator of numbers works out its right side first, any other its left.
@@ -7589,7 +7596,7 @@ impl Gen {
         }
         if let Some(d) = self.cx.enums.get(&n).cloned() {
             let class = if self.cx.is_user(&n) { type_name(&n) } else { self.ctor_name(own, "", false) };
-            let lead = self.hash_write(h, ht, "isize", &format!("{}.discr", atom(s)));
+            let lead = self.hash_write(h, ht, &crate::consteval::discr_type(&d.repr), &format!("{}.discr", atom(s)));
             let mut arms = Vec::new();
             for v in &d.variants {
                 let mut acts = if d.variants.len() > 1 { vec![lead.clone()] } else { Vec::new() };
