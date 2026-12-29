@@ -44,10 +44,11 @@ impl Gen {
     // Notes which of these arguments the call can have as they are. `changed` is what a `&mut self` stands for.
     pub fn lend_copies(&mut self, c: &Callee, args: &[&Expr], changed: Option<&Expr>) {
         let sig = &self.cx.sigs[c.sig];
-        if self.cx.low || !sig.user || !sig.has_body || (sig.self_kind == SelfKind::Mut) != changed.is_some() || !args.iter().any(|a| self.is_place(a) && self.is_copy_object(&self.own_ty(a))) {
+        if !sig.user || !sig.has_body || (sig.self_kind == SelfKind::Mut) != changed.is_some() || !args.iter().any(|a| self.is_place(a) && self.is_copy_object(&self.own_ty(a))) {
             return;
         }
-        if !self.keeps_nothing(c.sig) || args.iter().any(|a| !self.cx.is_copy(&self.own_ty(a)) || self.disturbs(a) || self.may_change(a)) {
+        // Where things have addresses, nobody may ask for one.
+        if !self.keeps_nothing(c.sig) || self.cx.low && !self.only_reads(c.sig) || args.iter().any(|a| !self.cx.is_copy(&self.own_ty(a)) || self.disturbs(a) || self.may_change(a)) {
             return;
         }
         for a in args {
@@ -55,6 +56,33 @@ impl Gen {
                 self.lent.insert(a.id);
             }
         }
+    }
+
+    // Are its parameters only there for what is in them, `p.x` or `p[0]`?
+    fn only_reads(&mut self, sig: usize) -> bool {
+        if let Some(known) = self.readers.get(&sig) {
+            return *known;
+        }
+        let f = std::rc::Rc::clone(&self.cx.defs[sig]);
+        let mut names: Vec<&str> = f.params.iter().filter_map(|p| if let PatKind::Bind(n, _, _, _) = &p.pat.kind { Some(n.as_str()) } else { None }).collect();
+        if f.self_kind == SelfKind::Value {
+            names.push("self");
+        }
+        let is = |e: &Expr| matches!(&e.kind, ExprKind::Path(p) if p.segs.len() == 1 && names.contains(&p.segs[0].split('#').next().unwrap_or("")));
+        let (mut all, mut read) = (0, 0);
+        if let Some(b) = &f.body {
+            walk_block(b, &mut |x| {
+                all += is(x) as usize;
+                read += match &x.kind {
+                    ExprKind::Field(a, _) | ExprKind::Index(a, _) | ExprKind::Cast(a, _) => is(a) as usize,
+                    ExprKind::Binary(_, a, b) => is(a) as usize + is(b) as usize,
+                    ExprKind::Call(_, args) | ExprKind::Method(_, _, _, args) => args.iter().filter(|a| is(a)).count(),
+                    _ => 0,
+                };
+            });
+        }
+        self.readers.insert(sig, all == read);
+        all == read
     }
 
     // A function that has no closure to put its arguments in, nor a future.

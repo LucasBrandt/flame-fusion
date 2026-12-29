@@ -210,7 +210,7 @@ pub fn parse_crates(crates: Vec<Crate>, std: &Parser, bridge: Bridge) -> Parser 
             p.mods.taken.insert(n.clone());
         }
     }
-    for n in ["Iterator", "Array", "tuple", "Box", "Arc", "ArcWeak", "Guard", "Lazy", "Cow", "ManuallyDrop", "Pin", "Future", "Layout", "ThreadId", "Copy", "Clone", "Debug", "Display", "Ord", "Error", "Add", "Mul", "Ref", "RefMut", "PeekMut", "MutexGuard", "RwLockReadGuard", "RwLockWriteGuard", "Weak", "Result", "IntoIterator", "DoubleEndedIterator", "ExactSizeIterator", "FusedIterator", "Fn", "FnMut", "FnOnce", "AsyncFn", "AsyncFnMut", "AsyncFnOnce", "Send", "Sync", "Unpin", "UnwindSafe", "RefUnwindSafe", "Any"] {
+    for n in ["Iterator", "Array", "tuple", "Box", "Arc", "ArcWeak", "Guard", "Lazy", "Cow", "ManuallyDrop", "Pin", "Future", "Layout", "ThreadId", "Copy", "Clone", "Debug", "Display", "Ord", "Error", "Add", "Mul", "Ref", "RefMut", "PeekMut", "MutexGuard", "RwLockReadGuard", "RwLockWriteGuard", "Weak", "Result", "IntoIterator", "DoubleEndedIterator", "ExactSizeIterator", "FusedIterator", "Fn", "FnMut", "FnOnce", "AsyncFn", "AsyncFnMut", "AsyncFnOnce", "Send", "Sync", "Unpin", "UnwindSafe", "RefUnwindSafe", "Any", "AsRef", "Deref", "Into", "ScopedJoinHandle", "Some", "None"] {
         p.mods.taken.insert(n.to_string());
     }
     for n in ["i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "f32", "f64", "bool", "char", "str"] {

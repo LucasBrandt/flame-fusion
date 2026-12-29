@@ -146,6 +146,7 @@ module Rust
   INT_RANGES[:isize] = INT_RANGES[:i64]
   INT_RANGES[:usize] = INT_RANGES[:u64]
   INT_BITS = INT_RANGES.transform_values { |r| (r.end - r.begin).bit_length }
+  BYTE_CODES = { u16: "S<", u32: "L<", u64: "Q<", usize: "Q<", i16: "s<", i32: "l<", i64: "q<", isize: "q<" }.freeze
   INT_MASKS = INT_BITS.transform_values { |n| (1 << n) - 1 }
 
   # x.i32 is a checked result, x.as_i32 is an `as` cast.
@@ -5375,6 +5376,8 @@ module Rust
     end
   end
 
+  singleton_class.attr_accessor :lent
+
   class << self
     # Rust gives main 8 MB of stack, Ruby about one. A recursive program starts over with more.
     STACK = { "RUBY_THREAD_VM_STACK_SIZE" => "268435456", "RUBY_THREAD_MACHINE_STACK_SIZE" => "268435456" }.freeze
@@ -6397,7 +6400,10 @@ module Rust
 
     def overflowing(n, type) = Tuple[n.public_send(:"as_#{type}"), !INT_RANGES[type].cover?(n)]
     def checked_shl(a, n, type) = n < a.bits_of(type) ? Some[(a << n).public_send(:"as_#{type}")] : None
-    def from_bytes(b, type) = b.each_with_index.sum { |x, i| x << (8 * i) }.public_send(:"as_#{type}")
+    def from_bytes(b, type)
+      code = BYTE_CODES[type] and return b.to_a.pack("C*").unpack1(code)
+      b.each_with_index.sum { |x, i| x << (8 * i) }.public_send(:"as_#{type}")
+    end
 
     def checked(n, type) = INT_RANGES[type].cover?(n) ? Some[n] : None
     def checked_shr(a, n, type) = n < a.bits_of(type) ? Some[a >> n] : None
@@ -6868,7 +6874,7 @@ class Integer
   def next_power_of_two = self <= 1 ? 1 : 1 << (self - 1).bit_length
   def div_ceil(o) = -(-self / o)
   def next_multiple_of(o) = self % o == 0 ? self : self + o - self % o
-  def to_bytes(type) = Array.new(bits_of(type) / 8) { |i| (self >> (8 * i)) & 0xff }
+  def to_bytes(type) = (code = Rust::BYTE_CODES[type]) ? [self].pack(code).bytes : Array.new(bits_of(type) / 8) { |i| (self >> (8 * i)) & 0xff }
   def swap_bytes(type) = Rust.from_bytes(to_bytes(type).reverse, type)
   def reverse_bits(type) = (self & ((1 << bits_of(type)) - 1)).to_s(2).rjust(bits_of(type), "0").reverse.to_i(2).public_send(:"as_#{type}")
   def count_zeros(type) = bits_of(type) - count_ones(type)
@@ -7622,6 +7628,13 @@ class String
   # `s.as_bytes()[i]` and the like, without making a list of them all.
   def byte_fetch(i) = i < bytesize && getbyte(i) || bytes.fetch(i)
   def byte_get(i) = i < bytesize && (b = getbyte(i)) ? Some[b] : None
+
+  # `text.as_ref()`, again and again, by whoever reads a long text piece by piece. Nobody writes to it.
+  def lent_bytes
+    text, was, list = Rust.lent
+    return list if equal?(text) && was == self
+    bytes.tap { |b| Rust.lent = [self, dup, b] if bytesize > 256 }
+  end
 
   def bytes_at(range)
     lo, hi = range.begin || 0, range.end || bytesize

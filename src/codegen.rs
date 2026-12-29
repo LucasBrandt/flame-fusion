@@ -53,6 +53,7 @@ pub struct Gen {
     pub known: Known, // see src/bounds.rs
     pub lent: HashSet<usize>, // arguments that need no copy, see src/copies.rs
     pub keepers: HashMap<usize, bool>,
+    pub readers: HashMap<usize, bool>,
     pub changed: Vec<usize>, // variables that were assigned to so far
     pub aborts: bool, // compiled with -C panic=abort
     written: HashSet<usize>, // expressions that something is changed through: if one goes through a Deref or Index of the program's, that is deref_mut or index_mut
@@ -1133,6 +1134,7 @@ impl Gen {
             Some(parts) if how == "deep_dup" => format!("Rust.dup_parts({}, {})", s, parts),
             Some(parts) => format!("Rust.dup_parts({}, {}, :{})", s, parts, how),
             None if scalar(t) => s.to_string(),
+            None if matches!(peel(t), Ty::Con(n, args) if n == "tuple" && args.iter().all(|a| scalar(&self.cx.full(a)))) => format!("{}.dup", atom(s)),
             None => format!("{}.{}", atom(s), how),
         }
     }
@@ -8172,6 +8174,9 @@ impl Gen {
             }
         }
         let s = self.method_call(e, recv, name, args, elide);
+        if let (Some(text), "as_ref") = (s.strip_suffix(".bytes"), name) {
+            return format!("{}.lent_bytes", text);
+        }
         self.without_option(recv, name, args, s)
     }
 
@@ -8202,8 +8207,12 @@ impl Gen {
             }
         }
         if sig.user {
-            if sig.self_kind == SelfKind::Value && sig.recv.is_none() {
-                self.lend_copies(&res.callee, &std::iter::once(recv).chain(args).collect::<Vec<_>>(), None);
+            match sig.self_kind {
+                _ if sig.recv.is_some() => {}
+                SelfKind::Value => self.lend_copies(&res.callee, &std::iter::once(recv).chain(args).collect::<Vec<_>>(), None),
+                SelfKind::Mut => self.lend_copies(&res.callee, &args.iter().collect::<Vec<_>>(), Some(recv)),
+                _ if !self.may_change(recv) => self.lend_copies(&res.callee, &args.iter().collect::<Vec<_>>(), None),
+                _ => {}
             }
             if sig.recv.is_some() {
                 // self: Rc<Self>

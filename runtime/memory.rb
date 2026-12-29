@@ -431,11 +431,16 @@ module Rust
       n = slot[0].most
       @widest = n if n > (@widest ||= 0)
       @item = nil
+      @run = nil if @run && at < @run[1] && at + n > @run[0]
       super
     end
 
-    def delete(at) = (@item = nil; super)
-    def clear = (@item = nil; super)
+    def delete(at) = (@item = @run = nil; super)
+    def clear = (@item = @run = nil; super)
+
+    # The last stretch of numbers in a piece of memory that somebody asked for: where it starts and ends, of what
+    # it is, and the cell with the list.
+    attr_accessor :run
 
     # What `Mem#numbers` found, until something changes here.
     attr_reader :item, :list, :grows
@@ -595,6 +600,16 @@ module Rust
       list unless grows && list.ring?
     end
 
+    # The same for what was put into a piece of memory as an array, or by `write_bytes`.
+    def stretch_at(at, size)
+      run = @slots.run
+      return run if run && at >= run[0] && at + size <= run[1]
+      return if @owner || @laid_over || @over
+      base, type, cell = covering(at, size)
+      return unless type.instance_of?(ArrayType) && type.item.instance_of?(ScalarType) && cell.v.instance_of?(::Array)
+      @slots.run = [base, base + type.size, type.item, cell]
+    end
+
     # The slot that covers this range entirely.
     def covering(at, size)
       s = @slots[at]
@@ -648,6 +663,8 @@ module Rust
 
     # `live`: the caller may change what it gets, and that has to show here.
     def load(at, type, live = false)
+      slot = @slots[at]
+      return slot[1].v if slot && type.equal?(slot[0]) && @over.nil?
       return type.build(NOTHING, 0) if type.sized? && type.size == 0 && !covering(at, 0)
       cell, t, off, exact = find(at, type)
       return cell.v.memory.load(off, type, live) if t.is_a?(RawType) && !exact
@@ -1099,8 +1116,13 @@ module Rust
         elsif @type.instance_of?(ScalarType) && @type.size > 1 && at >= 0 && (list = @mem.numbers(T::U8)) # eight bytes at a time, as a usize
           x = @type.read_from(list, at)
           return x if x
+        elsif @type.instance_of?(ScalarType) && (run = @mem.stretch_at(at, n = @type.size))
+          at -= run[0]
+          x = run[2].equal?(@type) ? (run[3].v[at / n] if at % n == 0) : (@type.read_from(run[3].v, at) if run[2].size == 1)
+          return x if x
         end
       end
+      return @mem.load(@at, @type) if @mem && !@extra && @type.equal?(@mem.slots[@at]&.first)
       return slice if wide?
       return @type.behind(self) if unsized?
       return @type.build(NOTHING, 0) if @mem.nil? && @type.sized? && @type.size == 0
@@ -1114,6 +1136,9 @@ module Rust
         at, n = @at, @type.size
         at = at % n == 0 ? at / n : -1 if n > 1
         return at < list.size ? list[at] = x : Mem.spare!(list)[at] = x if at >= 0
+      elsif @mem && @type.instance_of?(ScalarType) && (run = @mem.stretch_at(@at, @type.size)) && run[2].equal?(@type)
+        at = @at - run[0]
+        return run[3].v[at / @type.size] = x if at % @type.size == 0
       end
       return slice.replace(x) if wide?
       return if @mem.nil? && @type.size == 0
@@ -1358,6 +1383,11 @@ module Rust
     def write_bytes(byte, n)
       size = n * unit
       return if size == 0
+      if size >= 16 && @type.equal?(T::U8) && @mem.instance_of?(Mem) && @mem.owner.nil? && !@mem.laid_over
+        @mem.clear(@at, size)
+        @mem.slots[@at] = [ArrayType.new("[u8; #{size}]", @type, size), Cell.new(Array.new(size, byte))]
+        return
+      end
       bytes = Bytes.new(Array.new(unit, byte))
       n.times { |i| add(i).v = @type.build(bytes, 0) }
       nil
