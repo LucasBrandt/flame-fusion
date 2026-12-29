@@ -166,7 +166,7 @@ pub fn parse_crates(crates: Vec<Crate>, std: &Parser, bridge: Bridge) -> Parser 
             p.mods.taken.insert(n.clone());
         }
     }
-    for n in ["Iterator", "Array", "tuple", "Box", "Arc", "Guard", "Layout", "ThreadId", "Copy", "Clone", "Debug", "Display", "Ord", "Error", "Add", "Mul"] {
+    for n in ["Iterator", "Array", "tuple", "Box", "Arc", "ArcWeak", "Guard", "Lazy", "Cow", "ManuallyDrop", "Pin", "Future", "Layout", "ThreadId", "Copy", "Clone", "Debug", "Display", "Ord", "Error", "Add", "Mul"] {
         p.mods.taken.insert(n.to_string());
     }
     // For `use std::ops::Bound::*;`

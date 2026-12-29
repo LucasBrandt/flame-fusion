@@ -2848,7 +2848,9 @@ impl Cx {
                 }
                 other => other.clone(),
             };
-            while is_con(&t, "Guard") || self.is_mut(&t) {
+            // What has no Clone itself but leads to something, as `lazy_static!` makes them, is looked through.
+            let through = |cx: &Cx, t: &Ty| cx.is_user(&con_name(t)) && !cx.implements(t, "Clone") && cx.deref_step(t).is_some();
+            while is_con(&t, "Guard") || self.is_mut(&t) || name == "clone" && !matches!(&t, Ty::Ref(_)) && !matches!(&start, Ty::Ref(_)) && through(self, &t) {
                 t = self.shallow(&self.deref_step(&t).unwrap());
                 chain.push(t.clone());
             }
