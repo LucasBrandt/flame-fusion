@@ -106,6 +106,7 @@ pub struct Gen {
     pub leaps: bool, // the program skips items without looking at them
     filling: Option<Callee>, // whose template `fill` is working on
     pub crate_name: String,
+    lends: bool, // the closure at hand is an async one, whose future uses what it captured
     eats: bool, // the closure just written uses up something it captured, so it can only be called once
     single_use: HashSet<String>, // variables with such a closure in them
     holds: bool, // the closure just written has variables of its own
@@ -5654,6 +5655,7 @@ impl Gen {
         self.caught = self.captures(body);
         // What an async closure takes along goes on to its future, which outlives the call.
         let hands_on = matches!(&body.kind, ExprKind::Async(_, Takes::Params));
+        self.lends = hands_on;
         self.moved = if hands_on { Vec::new() } else { self.moved_in(body) };
     }
 
@@ -5970,7 +5972,8 @@ impl Gen {
             return code;
         }
         self.holds = true;
-        let body = if owned.is_empty() { code } else { format!("Rust.owning({}) {{ {} }}", code, owned.join("; ")) };
+        let how = if self.lends { "lending" } else { "owning" };
+        let body = if owned.is_empty() { code } else { format!("Rust.{}({}) {{ {} }}", how, code, owned.join("; ")) };
         if self.placed.contains("closures") {
             // Somebody clones closures. This one can say what a clone would start out with.
             let now: Vec<String> = names.iter().map(|n| self.caught.get(n).unwrap_or(n).clone()).collect();

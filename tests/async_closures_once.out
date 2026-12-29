@@ -1,0 +1,40 @@
+before
+called
+drop d
+gone
+ready
+before
+e arg
+drop arg
+n 7
+ready
+f
+one
+f
+two
+ready
+h
+h
+cm
+ready
+i
+made
+in
+done
+ready
+before
+called
+drop j
+gone
+ready
+before
+k arg
+drop arg
+n 8
+ready
+end
+drop k
+drop i
+drop g
+drop f
+drop e

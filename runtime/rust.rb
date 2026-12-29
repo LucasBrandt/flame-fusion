@@ -4867,12 +4867,16 @@ module Rust
       finish
     end
 
+    def keep(closure) = (@keeps = closure; self)
+
     # What it captured goes when it is through, or when nobody will ask again.
     def finish
       cleanup, @cleanup = @cleanup, nil
       cleanup&.call
       body, @body = @body, nil
       Rust.drop(body) if body
+      keeps, @keeps = @keeps, nil
+      Rust.drop(keeps) if keeps
       nil
     end
   end
@@ -5260,9 +5264,11 @@ module Rust
     def call_once(f, *args)
       return f.v.(*args) if f.is_a?(Cellular) # `&mut f`, which stays where it is
       begin
-        f.(*args)
+        out = f.(*args)
+        lent = f.instance_variable_get(:@lends)
+        lent ? out.keep(f) : out
       ensure
-        drop(f)
+        drop(f) unless lent
       end
     end
 
@@ -5476,6 +5482,12 @@ module Rust
     def owning(f, &cleanup)
       f.instance_variable_set(:@cleanup, cleanup)
       f
+    end
+
+    # An async closure: if it is used up, the future it made has the rest of it.
+    def lending(f, &cleanup)
+      f.instance_variable_set(:@lends, true)
+      owning(f, &cleanup)
     end
 
     # The key in the collection that looks like `q` once it is borrowed.

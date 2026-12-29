@@ -1916,10 +1916,12 @@ impl Parser {
             return if self.saw_fn == "FnOnce" { con1("once", t) } else { t };
         }
         if self.is("(") && ["AsyncFn", "AsyncFnMut", "AsyncFnOnce"].contains(&name.as_str()) {
-            return match self.fn_ty() {
+            let t = match self.fn_ty() {
                 Ty::Fn(args, r) => Ty::Fn(args, Box::new(con1("Future", *r))),
                 other => other,
             };
+            self.saw_fn = name["Async".len()..].to_string();
+            return if self.saw_fn == "FnOnce" { con1("once", t) } else { t };
         }
         match name.as_str() {
             "Box" if !args.is_empty() => return con1("Box", args.remove(0)),
