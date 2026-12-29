@@ -240,6 +240,16 @@ pub fn peel(t: &Ty) -> Ty {
     }
 }
 
+fn keep_own(t: &Ty) -> Ty {
+    match t {
+        Ty::Con(n, args) if ["dynfn", "fnitem", "closure", "once", "also"].contains(&n.as_str()) || n == "Pin" && !args.is_empty() => keep_own(&args[0]),
+        Ty::Ref(x) => ref_to(keep_own(x)),
+        Ty::RefMut(x) => mut_to(keep_own(x)),
+        Ty::Tag(_, x) => keep_own(x),
+        _ => t.clone(),
+    }
+}
+
 fn name_in(t: &Ty) -> &str {
     match t {
         Ty::Con(n, args) => match n.as_str() {
@@ -1604,10 +1614,10 @@ impl Cx {
         peel(&self.exact(t))
     }
 
-    // The same, but a Box or an Arc stays one.
+    // The same, but a Box or an Arc stays one, also behind references: `impl Name for &T` is about
+    // another T for a `&Box<L>` than for a `&L`.
     pub fn full_own(&self, t: &Ty) -> Ty {
-        let t = self.exact(t);
-        if is_own(&t) { t } else { peel(&t) }
+        keep_own(&self.exact(t))
     }
 
     // The same with its marks still on.

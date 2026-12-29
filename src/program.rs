@@ -587,10 +587,11 @@ impl Gen {
         self.vtables.len() - 1
     }
 
-    // `impl IntoIterator for &mut Fields`, where Fields is an enum: its `self` is a cell.
+    // `impl IntoIterator for &mut Fields`, where Fields is an enum: its `self` is a cell, and so is
+    // that of `impl Name for &mut T` in `fn name(&self)`.
     pub fn takes_cell(&self, c: &Callee) -> bool {
         let sig = &self.cx.sigs[c.sig];
-        sig.user && sig.self_kind == SelfKind::Value && matches!(&c.self_ty, Ty::RefMut(x) if self.kind(x) == Kind::Value)
+        sig.user && matches!(sig.self_kind, SelfKind::Value | SelfKind::Shared) && matches!(&c.self_ty, Ty::RefMut(x) if self.kind(x) == Kind::Value)
     }
 
     // `&mut self` on an enum or an integer: Ruby cannot change those in place, so the method

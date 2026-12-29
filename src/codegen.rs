@@ -5079,6 +5079,14 @@ impl Gen {
         }
     }
 
+    // `impl Sink for &mut S`, with a number or another `&mut` for S: what is in the cell of self is a cell too.
+    fn nested_cells(&self, c: &Callee) -> bool {
+        match self.cx.shallow(&c.self_ty) {
+            Ty::RefMut(x) => self.kind(&self.cx.full(&x)) != Kind::InPlace,
+            _ => false,
+        }
+    }
+
     // Applies an already rendered receiver and arguments to a signature.
     fn call_sig(&mut self, c: &Callee, recv: &str, args: &Vec<String>, ret: &Ty) -> String {
         self.filling = Some(c.clone());
@@ -5503,6 +5511,10 @@ impl Gen {
                         _ => self.val(&args[0]),
                     };
                     let mut vals = self.vals(&args[1..].to_vec());
+                    if sig.user && self.uses_me(&c) && self.nested_cells(&c) {
+                        vals.insert(0, "me".to_string());
+                        return format!("Rust.on({}) {{ |x, me| {} }}", recv, self.call_sig(&c, "x", &vals, &out));
+                    }
                     if sig.user && self.uses_me(&c) {
                         vals.insert(0, recv.clone());
                         return self.call_sig(&c, &format!("{}.v", atom(&recv)), &vals, &out);
@@ -5788,7 +5800,13 @@ impl Gen {
             }
             if self.takes_cell(&res.callee) {
                 let own = matches!(self.own_ty(recv), Ty::RefMut(_));
-                let me = if own { self.val(recv) } else { self.mutref(recv) };
+                let me = if sig.self_kind == SelfKind::Shared {
+                    self.receiver(recv, &res, SelfKind::Shared)
+                } else if own {
+                    self.val(recv)
+                } else {
+                    self.mutref(recv)
+                };
                 let mut vals = vec!["me".to_string()];
                 vals.extend(self.vals(args));
                 return format!("Rust.on({}) {{ |x, me| {} }}", me, self.call_sig(&res.callee, "x", &vals, &out));
@@ -5796,7 +5814,7 @@ impl Gen {
             if self.uses_me(&res.callee) {
                 let cell = self.cell(recv, &res.chain);
                 let mut vals = Vec::new();
-                if is_word(&cell) {
+                if is_word(&cell) && !self.nested_cells(&res.callee) {
                     vals.push(cell.clone());
                     vals.extend(self.vals(args));
                     return self.call_sig(&res.callee, &format!("{}.v", cell), &vals, &out);
