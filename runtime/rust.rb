@@ -6845,7 +6845,7 @@ class String
   def byte_slice(range)
     lo, hi = range.begin || 0, range.end.nil? ? bytesize : (range.exclude_end? ? range.end : range.end + 1)
     return byteslice(lo...hi) if lo <= hi && is_char_boundary(lo) && is_char_boundary(hi)
-    [["start", lo], ["end", hi]].each { |name, i| raise Rust::Panic, "#{name} byte index #{i} is out of bounds for string of length #{bytesize}" if i > bytesize }
+    [["start", lo, lo], ["end", hi, range.end]].each { |name, i, said| raise Rust::Panic, "#{name} byte index #{said} is out of bounds for string of length #{bytesize}" if i > bytesize }
     raise Rust::Panic, "byte range starts at #{lo} but ends at #{hi}" if lo > hi
     name, i = is_char_boundary(lo) ? ["end", hi] : ["start", lo]
     a, b = floor_char_boundary(i), ceil_char_boundary(i)
