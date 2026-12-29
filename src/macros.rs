@@ -61,6 +61,12 @@ fn is(t: &Tok, s: &str) -> bool {
     t.text == s && t.kind == T::Punct
 }
 
+// Is it the same word, as it was written? `async` from a crate of 2015 is a name there, but no `r#async`.
+fn alike(a: &Tok, b: &Tok) -> bool {
+    let written = |t: &Tok| if t.kind == T::Ident && !t.raw.is_empty() { t.raw.clone() } else { t.text.clone() };
+    a.kind == b.kind && if a.kind == T::Ident && !(a.raw.is_empty() && b.raw.is_empty()) { written(a) == written(b) } else { a.text == b.text }
+}
+
 // After `$( ... )`: an optional separator, then one of `*`, `+`, `?`. Returns (separator, op, next).
 fn repeat_tail(toks: &Vec<Tok>, i: usize) -> (Option<Tok>, String, usize) {
     let t = &toks[i];
@@ -314,7 +320,7 @@ impl Parser {
                             break;
                         }
                         if let Some(s) = &sep {
-                            if self.toks[at].text != s.text || self.toks[at].kind != s.kind {
+                            if !alike(&self.toks[at], s) {
                                 break;
                             }
                             start += 1;
@@ -338,7 +344,7 @@ impl Parser {
                 }
                 // `$(a)? a` leaves the only `a` to what comes after.
                 if next < pat.len() && !is(&pat[next], "$") {
-                    let goes_on = |k: usize| self.toks[k].text == pat[next].text && self.toks[k].kind == pat[next].kind;
+                    let goes_on = |k: usize| alike(&self.toks[k], &pat[next]);
                     let least = (op == "+") as usize;
                     if !goes_on(at) {
                         if let Some(k) = (least..starts.len()).rev().find(|k| goes_on(starts[*k])) {
@@ -398,7 +404,7 @@ impl Parser {
                 return None;
             }
             // What came as `$e:expr` is an expression from now on, and no longer a `1`.
-            if t.text != p.text || t.whole > 0 {
+            if !alike(t, p) || t.whole > 0 {
                 return None;
             }
             at += 1;
