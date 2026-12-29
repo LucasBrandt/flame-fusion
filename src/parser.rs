@@ -2262,9 +2262,14 @@ impl Parser {
         }
     }
 
+    // At an expression that ends with its last brace, where a statement or a match arm can?
+    fn at_blocky(&self) -> bool {
+        let starts = self.kind() == T::Life || self.is("if") || self.is("match") || self.is("while") || self.is("const") && self.is_at(1, "{");
+        starts || self.is("loop") || self.is("for") || self.is("{") || self.is("unsafe")
+    }
+
     fn stmt_expr(&mut self) -> Expr {
-        let starts = self.kind() == T::Life || self.is("if") || self.is("match") || self.is("while");
-        if starts || self.is("loop") || self.is("for") || self.is("{") || self.is("unsafe") {
+        if self.at_blocky() {
             let e = self.primary();
             if self.is(".") || self.is("?") {
                 let line = e.line;
@@ -2469,6 +2474,9 @@ impl Parser {
             let op = self.advance();
             let e = self.prefixed();
             return self.prefix(line, op, e);
+        }
+        if self.is("..") || self.is("..=") {
+            return self.expr(); // `&..3`
         }
         let at = self.pos;
         let e = self.primary();
@@ -2824,8 +2832,12 @@ impl Parser {
                     while !self.eat("=>") {
                         if self.is("(") || self.is("[") || self.is("{") { self.skip_group() } else { self.pos += 1 }
                     }
-                    if self.is("{") {
-                        self.skip_group();
+                    if self.at_blocky() {
+                        // Nothing needs to separate this from the next arm.
+                        let (was_dry, lengths) = (std::mem::replace(&mut self.dry, true), self.prog.lengths.len());
+                        self.stmt_expr();
+                        self.dry = was_dry;
+                        self.prog.lengths.truncate(lengths);
                         self.eat(",");
                     } else {
                         self.skip_part(false);
@@ -2835,8 +2847,7 @@ impl Parser {
                 let pat = self.pat();
                 let guard = if self.eat("if") { Some(self.expr()) } else { None };
                 self.expect("=>");
-                let body = if self.is("{") { self.primary() } else { self.expr() };
-                let body = if self.is(".") || self.is("?") { self.postfix(body) } else { body };
+                let body = self.stmt_expr();
                 self.eat(",");
                 arms.push(Arm { pat, guard, body });
             }

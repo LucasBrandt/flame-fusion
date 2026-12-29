@@ -1,0 +1,3 @@
+// Match arms that end with a brace and no comma, and ranges behind an operator.
+fn f(x: i32) -> i32 { match x { -1 => if x < 0 { 1 } else { 2 } -2 => match x { _ => 5 } #[cfg(any())] 3 => if true { 7 } else { 8 } #[cfg(any())] 3 => { 7 } #[cfg(any())] 3 => 9, 4 => { 1 } 5 => loop { break 3 } 6 => unsafe { 4 } 7 => { "abc" }.len() as i32, 8 => 2, 9 => if true { 1i32 } else { 2 }.pow(2), 3 => 'a: { break 'a 33 } _ => 0 } }
+fn main() { for i in [-1, -2, 3, 4, 5, 6, 7, 8, 9, 10] { print!("{} ", f(i)); } println!(); let r: &i32 = &1; match r { &1 => if true { println!("1") } &2 => (), _ => () } let a = [1, 2, 3]; let q = &..2; println!("{:?} {:?}", q, &a[*q]); let c = || ..1; println!("{:?}", c()); }
