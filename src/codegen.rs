@@ -3796,7 +3796,8 @@ impl Gen {
                 if is_int(&name) {
                     return format!("Rust.to_int({})", s);
                 }
-                if name == con_name(from) || (name == "Vec" || name == "VecDeque" || name == "LinkedList") {
+                // `x.try_into()?` that cannot fail: there will never be an error to convert.
+                if name == con_name(from) || con_name(from) == "Infallible" || (name == "Vec" || name == "VecDeque" || name == "LinkedList") {
                     return s;
                 }
                 die(line, &format!("no conversion from `{}` to `{}`", show(from), show(to)))

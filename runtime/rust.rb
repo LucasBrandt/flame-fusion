@@ -2056,6 +2056,8 @@ module Rust
     def trusted? = true
     def fork = @x = pull
     def release = toss(@x)
+    def count = raise(Panic, "iterator is infinite")
+    alias last count
   end
 
   class RepeatN < Iter
@@ -2070,7 +2072,7 @@ module Rust
     alias pull_back pull
     def hint = [@n, @n]
     def trusted? = true
-    def fork = @x = @copy.(@x)
+    def fork = @n > 0 && @x = @copy.(@x)
     def owning(parts = true) = super.tap { release if @n == 0 }
 
     def release
@@ -6479,7 +6481,8 @@ class Array
   def is_partitioned(&) = iter.is_partitioned(&)
   def fill_by = map! { yield }
   def copy_within(range, to)
-    part = slice_at(range)
+    lo, hi = bounds(range)
+    part = slice_at(lo...hi)
     raise Rust::Panic, "dest is out of bounds" if to > size - part.size
     part = part.to_a.bit_dup unless part[0].is_a?(::Numeric)
     part.each_with_index { |x, i| set(to + i, x) }

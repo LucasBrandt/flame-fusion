@@ -4892,7 +4892,7 @@ impl Cx {
         }
         if as_call && (kind == SelfKind::Static || self.known(&strip(&self.shallow(&ps[0])))) {
             // `.map(str::parse)` is `.map(|s| str::parse(s))`.
-            let x = self.spelled_out(e, ps.len());
+            let x = self.spelled_out(e, ps.len(), kind != SelfKind::Static);
             let ExprKind::Closure(params, body, _) = &x.kind else { return unit() };
             let ret = self.fresh();
             let t = self.closure(params, body, &Ty::Fn(ps, Box::new(ret)));
@@ -4913,7 +4913,7 @@ impl Cx {
     }
 
     // The function `e` as a closure that calls it.
-    fn spelled_out(&mut self, e: &Expr, count: usize) -> Rc<Expr> {
+    fn spelled_out(&mut self, e: &Expr, count: usize, method: bool) -> Rc<Expr> {
         if let Some(x) = self.spelled.get(&e.id) {
             return Rc::clone(x);
         }
@@ -4933,8 +4933,13 @@ impl Cx {
             let id = args[i - 1].id;
             params.push(ParamDef { pat: Pat { id, line: e.line, kind: PatKind::Bind(name, false, RefKind::Move, None) }, ty: None });
         }
-        let f = mk(e.kind.clone());
-        let body = mk(ExprKind::Call(Box::new(f), args));
+        let body = match &e.kind {
+            ExprKind::Path(p) if method => mk(ExprKind::Method(Box::new(args.remove(0)), p.canon[p.canon.len() - 1].clone(), p.gens.clone(), args)),
+            _ => {
+                let f = mk(e.kind.clone());
+                mk(ExprKind::Call(Box::new(f), args))
+            }
+        };
         let x = Rc::new(mk(ExprKind::Closure(params, Box::new(body), false)));
         self.spelled.insert(e.id, Rc::clone(&x));
         x
@@ -5124,6 +5129,12 @@ impl Cx {
             }
             let real = con_name(&ty);
             let named = p.canon[p.canon.len() - 2].clone();
+            if let (true, Some(id)) = (real == "Lazy", self.under("LazyCell", &last).first().copied().filter(|_| last == "new")) {
+                // `LazyCell::<String>::new(..)`
+                let i = self.inst(id, None, &p.gens);
+                self.unify(&i.ret, &ty);
+                return i;
+            }
             if let (true, Some(tag)) = (named == "<>" || p.owner.is_none(), self.known_as(&ty)) {
                 let plain = self.own(&ty);
                 if let Some((id, bound)) = self.promised(&tag, &plain, &last) {
@@ -5935,6 +5946,10 @@ impl Cx {
             }
             "transpose" => {
                 // Option<Result<T, E>> <-> Result<Option<T>, E>
+                if let Ty::Var(_) = self.shallow(&item) {
+                    let (x, err) = (self.fresh(), self.fresh());
+                    self.unify(&item, &if owner == "Option" { Ty::Con("Result".to_string(), vec![x, err]) } else { con1("Option", x) });
+                }
                 if let Ty::Con(_, a) = self.shallow(&item) {
                     if owner == "Option" {
                         return Ty::Con("Result".to_string(), vec![con1("Option", a[0].clone()), a[1].clone()]);

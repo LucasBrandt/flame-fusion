@@ -1305,6 +1305,9 @@ impl Parser {
         // The `>>` in `A<B<false>>` shifts nothing.
         let alone = self.pos + 1 < self.toks.len() && self.toks[self.pos + 1].text.starts_with('>') && self.kind() != T::Punct;
         let e = if self.is("{") || alone { self.primary() } else { self.binary(5) };
+        if let (ExprKind::Int(n, _), true) = (&e.kind, self.mods.krate == 0 && self.mods.crates.len() == 1) {
+            return con(&format!("#{}", n)); // std.rsi: nobody asks it what its constants are
+        }
         self.prog.lengths.push(e);
         let _ = line;
         con(&format!("#?{}", self.prog.lengths.len() - 1))

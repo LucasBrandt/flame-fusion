@@ -732,8 +732,8 @@ impl<T> Vec<T> {
     fn swap_with_slice(&mut self, o: &mut Vec<T>);
     #[rb("$0.sorted_by?")] fn is_sorted_by<F: Fn(&T, &T) -> bool>(&self, f: F) -> bool;
     #[rb("$0.sorted_by_key?")] fn is_sorted_by_key<K, F: Fn(&T) -> K>(&self, f: F) -> bool;
-    #[low("Rust.flat($0, $L0)")] #[rb("$0.flatten(1)")] fn as_flattened(&self) -> T;
-    #[low("Rust.flat($0, $L0)")] #[rb("$0.flat_mut")] fn as_flattened_mut(&mut self) -> T;
+    #[at("core/src/slice/mod.rs:5490:39")] #[low("Rust.flat($0, $L0)")] #[rb("$0.flatten(1)")] fn as_flattened(&self) -> T;
+    #[at("core/src/slice/mod.rs:5532:39")] #[low("Rust.flat($0, $L0)")] #[rb("$0.flat_mut")] fn as_flattened_mut(&mut self) -> T;
     #[rb("$0.flatten(1)")] fn into_flattened(self) -> T;
     #[rb("$0.stable_sort_by_key!")] fn sort_by_cached_key<K, F: Fn(&T) -> K>(&mut self, f: F);
     #[rb("Rust.reserve_exact($0, $1, $B)")] fn reserve_exact(&mut self, n: usize);
@@ -1961,8 +1961,8 @@ impl<T> [MaybeUninit<T>] {
     #[rb("Rust.init_slice($0, $L0, $LU)")] fn assume_init_ref(&self) -> &[T];
     #[rb("Rust.init_slice($0, $L0, $LU)")] fn assume_init_mut(&mut self) -> &mut [T];
     #[rb("Rust.init_slice($0, $L0, $LU).each { |x| Rust.drop(x) }")] fn assume_init_drop(&mut self);
-    #[rb("Rust.init_slice($0, $L0, $LU, $1)")] fn write_copy_of_slice(&mut self, o: &[T]) -> &mut [T];
-    #[rb("Rust.init_slice($0, $L0, $LU, $1)")] fn write_clone_of_slice(&mut self, o: &[T]) -> &mut [T];
+    #[at("core/src/mem/maybe_uninit.rs:1205:14")] #[rb("Rust.init_slice($0, $L0, $LU, $1)")] fn write_copy_of_slice(&mut self, o: &[T]) -> &mut [T];
+    #[at("core/src/mem/maybe_uninit.rs:1265:9")] #[rb("Rust.init_slice($0, $L0, $LU, $1)")] fn write_clone_of_slice(&mut self, o: &[T]) -> &mut [T];
 }
 
 #[cfg(low)]
@@ -2011,6 +2011,12 @@ impl String {
     #[rb("Rust::TextBytes.new($0)")] fn as_mut_vec(&mut self) -> &mut Vec<u8>;
     #[rb("Rust.raw_parts($0, Rust::T::U8)")] fn into_raw_parts(self) -> (*mut u8, usize, usize);
     #[rb("Rust.string_from($1, $2)")] fn from_raw_parts(p: *mut u8, n: usize, cap: usize) -> String;
+}
+
+#[cfg(low)]
+impl array {
+    #[rb("$1.slice_of(1, $LV).v")] fn from_ref<'a, T>(x: *mut T) -> &'a [T; 1];
+    #[rb("$1.slice_of(1, $LV).v")] fn from_mut<'a, T>(x: *mut T) -> &'a mut [T; 1];
 }
 
 #[cfg(low)]
@@ -2099,6 +2105,8 @@ impl iter {
 
 impl array {
     #[rb("Rust.repeat($1, $N)")] fn repeat<T, N>(x: T) -> Array<T, N>;
+    #[rb("[$1]")] fn from_ref<T>(x: &T) -> &[T; 1];
+    #[rb("Rust::Slice.new(Rust::Lone.new($1), 0, 1)")] fn from_mut<T>(x: &mut T) -> &mut [T; 1];
     #[rb("Array.new($N)")] fn from_fn<T, N, F: Fn(usize) -> T>(f: F) -> Array<T, N>;
 }
 

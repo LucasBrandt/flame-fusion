@@ -1,0 +1,7 @@
+
+thread 'main' panicked at tests/transposed_by_name.rs:9:62:
+iterator is infinite
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/transposed_by_name.rs:11:60:
+range end index 6 out of range for slice of length 3
