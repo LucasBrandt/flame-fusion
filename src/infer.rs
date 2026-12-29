@@ -2022,8 +2022,16 @@ impl Cx {
                     }
                 }
                 if self.known(from) && self.known(to) {
-                    self.solve_into(from, to);
-                    return;
+                    let whole = self.resolved(to);
+                    if self.is_user(&con_name(&whole)) && has_var(&whole) && !is_borrow(&whole) {
+                        // `0u32.into()` as a `Node<_>`: what there is a `From` for says which.
+                        if self.settled_by(from, &con1("Into", whole)) {
+                            return;
+                        }
+                    } else {
+                        self.solve_into(from, to);
+                        return;
+                    }
                 }
             }
             Pending::TryInto(from, to, err) => {
