@@ -2636,6 +2636,13 @@ impl Gen {
                 if n == "*ptr" && show(&have) != show(&con1("*ptr", to[0].clone())) {
                     return self.pointer_to(e, &to[0]);
                 }
+                if let (true, Ty::Con(m, from)) = (n == "NonNull", &have) {
+                    // A `NonNull<[T; 3]>` as a `NonNull<[T]>`, or one of a trait object.
+                    if n == *m && self.cx.is_unsized(&to[0]) && show(&from[0]) != show(&to[0]) {
+                        let s = self.expr(e);
+                        return self.retype(s, &from[0], &to[0]);
+                    }
+                }
             }
         }
         let s = self.expr(e);
@@ -3910,6 +3917,12 @@ impl Gen {
         }
         if let (Ty::Con(_, x), true) = (to, is_mark(to, "*ptr")) {
             return self.pointer_to(inner, &x[0]);
+        }
+        if let (Ty::Con(_, x), true, Ty::Con(n, from)) = (to, self.cx.low && is_mark(to, "NonNull"), self.exact_ty(inner)) {
+            if n == "NonNull" {
+                let s = self.expr(inner);
+                return self.retype(s, &from[0], &x[0]);
+            }
         }
         // `x as &mut dyn Trait` does what writing that type on a variable does.
         if con_name(&strip(to)).starts_with("dyn ") || matches!(to, Ty::Con(n, a) if n == "Rc" && con_name(&a[0]).starts_with("dyn ")) {
@@ -6993,10 +7006,17 @@ impl Gen {
                     }
                     let have = self.own_ty(&args[0]);
                     let twice = matches!(&have, Ty::RefMut(x) if matches!(&**x, Ty::RefMut(_)));
+                    // `T::get(self)` in an `impl<T: Get> Get for &mut T`: more of a reference than the method wants.
+                    let more = sig.user && layers(&self.cx.full(&have)) > layers(&self.cx.full(&c.self_ty)) + (sig.self_kind != SelfKind::Value) as usize;
+                    let twice = twice && sig.user && (more || !self.uses_me(&c));
                     let recv = match &args[0].kind {
                         // `Access::next(&mut map)`, where map is itself a `&mut Map`.
-                        ExprKind::Ref(true, inner) if twice && sig.user && !self.uses_me(&c) => self.val(inner),
-                        _ if twice && sig.user && !self.uses_me(&c) => format!("{}.v", atom(&self.val(&args[0]))),
+                        ExprKind::Ref(true, inner) if twice => self.val(inner),
+                        _ if twice => format!("{}.v", atom(&self.val(&args[0]))),
+                        _ if more && matches!(&have, Ty::Ref(x) if matches!(&**x, Ty::RefMut(_))) && !self.uses_me(&c) => {
+                            let recv = self.val(&args[0]);
+                            self.coerce(recv, &strip_ref(&have), &c.self_ty)
+                        }
                         // The method is one of Integer's, and a reference to a number may be a cell here.
                         ExprKind::Ref(false, inner) if sig.user && matches!(&have, Ty::Ref(x) if self.is_placed(x)) => self.hold(inner),
                         _ if sig.user && matches!(&have, Ty::Ref(x) if self.is_placed(x)) => format!("{}.v", atom(&self.val(&args[0]))),
@@ -8786,4 +8806,12 @@ fn stands_alone(t: &[char], i: usize) -> bool {
 
 fn is_digits(s: &str) -> bool {
     !s.is_empty() && s.chars().all(|c| c.is_ascii_digit())
+}
+
+// How many references are around something.
+fn layers(t: &Ty) -> usize {
+    match t {
+        Ty::Ref(x) | Ty::RefMut(x) => 1 + layers(x),
+        _ => 0,
+    }
 }

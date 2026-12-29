@@ -50,11 +50,10 @@ module Rust
       refuse("the option `Z` is only accepted on the nightly compiler") if @values.key?("Z")
       NIGHTLY.each { |n| refuse("The \"#{n}\" flag is only accepted on the nightly compiler with -Z unstable-options") if flag?(n) || @values.key?(n) }
       refuse("the options --include-ignored and --ignored are mutually exclusive") if flag?("include-ignored") && flag?("ignored")
-      threads = @values["test-threads"].last || ENV["RUST_TEST_THREADS"]
+      threads = @values["test-threads"].last
       refuse("argument for --test-threads must not be 0") if threads == "0"
       refuse("argument for --test-threads must be a number > 0 (error: invalid digit found in string)") if threads && !threads.match?(/\A\+?\d+\z/)
-      # One after the other it always goes here, but this decides when the name is printed.
-      @one = threads.to_i == 1
+      @threads = threads
       color = @values["color"].last
       refuse("argument for --color must be auto, always, or never (was #{color})") if color && !%w[auto always never].include?(color)
       raise NotImplementedError, "the test runner has no colors" if color == "always"
@@ -128,6 +127,12 @@ module Rust
         puts *("" unless list.empty?), "#{list.size} test#{"s" if list.size != 1}, 0 benchmarks" unless @terse
         return 0
       end
+      count = @threads || ENV["RUST_TEST_THREADS"]
+      if count && !(count.match?(/\A\+?\d+\z/) && count.to_i.between?(1, (1 << 64) - 1))
+        raise Panic.new(+"RUST_TEST_THREADS is `#{count}`, should be a positive integer.").tap { |e| e.place = "test/src/helpers/concurrency.rs:11:18" }
+      end
+      # One after the other it always goes here, but this decides when the name is printed.
+      @one = count.to_i == 1
       started = ::Process.clock_gettime(::Process::CLOCK_MONOTONIC)
       puts "", "running #{list.size} test#{"s" if list.size != 1}"
       $stdout.flush
@@ -195,8 +200,10 @@ module Rust
       exec(singleton_class::STACK, RbConfig.ruby, $PROGRAM_NAME, *ARGV)
     end
     TracePoint.new(:raise) { |t| panic_starts(t.raised_exception, t) }.enable(target_thread: nil)
-    code = Tests.new(list, ARGV.dup).run
-    $stdout.flush
-    exit!(code)
+    run_main do
+      code = Tests.new(list, ARGV.dup).run
+      $stdout.flush
+      exit!(code)
+    end
   end
 end

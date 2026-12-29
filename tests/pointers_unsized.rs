@@ -1,0 +1,4 @@
+use std::ptr::NonNull; use std::fmt::Debug;
+fn a(p: NonNull<[u8; 3]>) -> NonNull<[u8]> { p } fn d(p: NonNull<u8>) -> NonNull<dyn Debug> { p } fn raw(p: *const [u8; 3]) -> *const [u8] { p } const fn ds<T>() -> NonNull<[T]> { NonNull::<[T; 3]>::dangling() }
+struct H { p: NonNull<[u16]> }
+fn main() { let mut x = [1u8, 2, 3]; let p = NonNull::from(&mut x); println!("{}", a(p).len()); println!("{:?}", unsafe { a(p).as_ref() }); println!("{:?}", raw(&x).len()); let mut n = 5u8; println!("{:?}", unsafe { d(NonNull::from(&mut n)).as_ref() }); println!("{}", ds::<u32>().len()); let q: NonNull<[u8]> = NonNull::<[u8; 2]>::dangling(); println!("{}", q.len()); let h = H { p: NonNull::<[u16; 4]>::dangling() }; println!("{}", h.p.len()); let w = NonNull::<[u8; 0]>::dangling() as NonNull<[u8]>; println!("{}", w.is_empty()); let r: *const [u8] = std::ptr::null::<[u8; 7]>(); println!("{}", r.len()); }

@@ -1,0 +1,5 @@
+trait Get { fn get(&mut self) -> u32; } impl Get for u8 { fn get(&mut self) -> u32 { *self += 1; *self as u32 } } impl<T: Get> Get for &mut T { fn get(&mut self) -> u32 { T::get(self) + 100 } }
+fn id(m: &mut u8) -> impl Get + '_ { m } fn gen<T: Get>(mut t: T) -> u32 { t.get() } struct W<T>(T); impl<T: Get> W<T> { fn go(&mut self) -> u32 { self.0.get() } }
+impl Get for () { fn get(&mut self) -> u32 { 7 } } impl Get for String { fn get(&mut self) -> u32 { self.push('a'); self.len() as u32 } } fn ids<'a, T: Get>(m: &'a mut T) -> impl Get + 'a { m }
+fn main() { let mut x = 1u8; println!("{}", gen(&mut x)); println!("{}", id(&mut x).get()); { let mut i = id(&mut x); println!("{}", i.get()); } println!("{}", W(&mut x).go()); println!("{}", gen(&mut &mut x)); println!("{x}");
+ println!("{} {} {}", ids(&mut ()).get(), gen(&mut ()), W(&mut ()).go()); let mut s = String::new(); println!("{}", ids(&mut s).get()); println!("{}", gen(&mut s)); println!("{}", W(&mut s).go()); println!("{s}"); println!("{}", ids(&mut 5u8).get()); println!("{}", gen(&mut 5u8)); }
