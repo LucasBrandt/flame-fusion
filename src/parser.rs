@@ -2799,7 +2799,8 @@ impl Parser {
                 let pat = self.pat();
                 let guard = if self.eat("if") { Some(self.expr()) } else { None };
                 self.expect("=>");
-                let body = self.stmt_expr();
+                let body = if self.is("{") { self.primary() } else { self.expr() };
+                let body = if self.is(".") || self.is("?") { self.postfix(body) } else { body };
                 self.eat(",");
                 arms.push(Arm { pat, guard, body });
             }
