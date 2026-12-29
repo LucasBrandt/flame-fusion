@@ -8382,7 +8382,7 @@ impl Gen {
                 return self.with_block(&res.callee, r, args, out).replacen(".drain(", ".drain_open(", 1);
             }
             // What is Copy is copied, whatever its `clone` would do.
-            "get" | "clone" if is_con(&recv_ty, "Cell") && (name == "clone" || sig.owner == "Cell") && !sig.user && self.clones_itself(&payload(&recv_ty)[0], 0) => {
+            "get" | "clone" if is_con(&recv_ty, "Cell") && (name == "clone" || sig.owner == "Cell") && !sig.user && self.clones_itself(&payload(&recv_ty)[0]) => {
                 let v = format!("{}.v.bit_dup", atom(r));
                 return if name == "get" { v } else { format!("Rust::Cell.new({})", v) };
             }
