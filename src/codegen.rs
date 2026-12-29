@@ -2577,7 +2577,7 @@ impl Gen {
             let trait_name = &name[4..];
             if let (Ty::Ref(x), Ty::Ref(_), "Any") = (have, want, trait_name) {
                 if let Ty::Ref(_) | Ty::RefMut(_) = &**x {
-                    let k = self.vtable(x, &bare); // `&"x" as &dyn Any` is a &str, not a str
+                    let k = self.vtable(x, &object_trait(&target)); // `&"x" as &dyn Any` is a &str, not a str
                     return format!("\u{5}{}\u{6}{}\u{7}", k, s);
                 }
             }
@@ -4362,9 +4362,10 @@ impl Gen {
                         let c = self.cx.close(&c);
                         format!("{}, ->(x, y) {{ {} }}", b, self.call_sig(&c, "x", &vec!["y".to_string()], &con("bool")))
                     }
-                    None => match self.items_eq(&self.own_ty(&args[0]), &self.own_ty(&args[1])) {
-                        Some(eq) => format!("{}, ->(x, y) {{ Rust.same_items?(x, y, {}) }}", b, eq),
-                        None => b,
+                    None => match (self.items_eq(&self.own_ty(&args[0]), &self.own_ty(&args[1])), self.std_slot(&self.ty(&args[0]), "PartialEq", &self.ty(&args[1]))) {
+                        (Some(eq), _) => format!("{}, ->(x, y) {{ Rust.same_items?(x, y, {}) }}", b, eq),
+                        (_, Some(slot)) => format!("{}, ->(x, y) {{ x.{}(y) }}", b, slot),
+                        _ => b,
                     },
                 };
                 if args.len() > 2 {

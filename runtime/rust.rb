@@ -1000,7 +1000,7 @@ module Rust
     def slot?(name) = @table.key?(name)
     def fmt_debug(f) = f.fmt(v, "?")
     def deep_dup = self.class.new(v.deep_dup, @table, @tag)
-    def ==(other) = other.is_a?(Dyn) && v == other.v
+    def ==(other) = v == (other.is_a?(Dyn) ? other.v : other)
     def type_id = TypeId.new(@tag)
     def is_type(tag) = @tag == tag
     def downcast_ref(tag) = @tag == tag ? Some[v] : None

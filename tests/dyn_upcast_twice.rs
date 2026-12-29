@@ -1,0 +1,5 @@
+trait Foo<T: Default + ToString>: Bar<i32> + Bar<T> {} trait Bar<T: Default + ToString> { fn bar(&self) -> String { T::default().to_string() } }
+struct S1; impl Bar<i32> for S1 {} impl Foo<i32> for S1 {} struct S2; impl Bar<i32> for S2 {} impl Bar<bool> for S2 {} impl Foo<bool> for S2 {}
+fn test1(x: &dyn Foo<i32>) { let s = x as &dyn Bar<i32>; println!("{}", s.bar()); }
+fn test2(x: &dyn Foo<bool>) { let p = x as &dyn Bar<i32>; println!("{}", p.bar()); let q = x as &dyn Bar<bool>; println!("{}", q.bar()); }
+fn main() { test1(&S1); test2(&S2); }

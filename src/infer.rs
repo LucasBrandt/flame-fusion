@@ -1551,7 +1551,14 @@ impl Cx {
                     self.unify(&Ty::Var(v), inner);
                     return;
                 }
-                Ty::Con(n, _) => {
+                Ty::Con(n, args) => {
+                    if let Some(tr) = n.strip_prefix("dyn ") {
+                        if self.own_trait(tr) {
+                            // `&22` as a `&dyn Shape`: which number that is depends on who is a Shape.
+                            let args = args.iter().filter(|a| !is_binding(a)).cloned().collect();
+                            self.pending.push(Pending::Bound(Ty::Var(v), Ty::Con(tr.to_string(), args)));
+                        }
+                    }
                     if !is_int(n) && !is_float(n) {
                         return;
                     }
@@ -1642,8 +1649,9 @@ impl Cx {
                     // `Box::new(vec![])` as a `Box<dyn Sink>`: the impl says what is in the list.
                     for (object, of, args) in [(n, &b, xs), (m, &a, ys)] {
                         let Some(tr) = object.strip_prefix("dyn ") else { continue };
-                        if self.own_trait(tr) && has_var(&self.resolved(of)) && !is_dyn(&self.raw(of)) && !is_own(&self.raw(of)) {
-                            let args = args.iter().filter(|a| !is_binding(a)).cloned().collect();
+                        let args: Vec<Ty> = args.iter().filter(|a| !is_binding(a)).cloned().collect();
+                        let open = has_var(&self.resolved(of)) || args.iter().any(|a| has_var(&self.resolved(a)));
+                        if self.own_trait(tr) && open && !is_dyn(&self.raw(of)) && !is_own(&self.raw(of)) {
                             self.pending.push(Pending::Bound(of.clone(), Ty::Con(tr.to_string(), args)));
                         }
                     }
@@ -2549,7 +2557,7 @@ impl Cx {
     pub fn supers_of(&self, name: &str, args: &[Ty]) -> Vec<(String, Vec<Ty>)> {
         let Some(def) = self.traits.get(name) else { return Vec::new() };
         let map: HashMap<String, Ty> = def.generics.iter().map(|g| g.name.clone()).zip(args.iter().cloned()).collect();
-        def.supers.iter().map(|s| (con_name(s), crate::program::con_args(&self.lower(s)).iter().map(|a| subst(a, &map)).collect())).collect()
+        def.supers.iter().map(|s| (con_name(s), crate::program::con_args(&self.lower_in(s, &map)))).collect()
     }
 
     // Like lookup, but keeps every candidate: impls first, then trait defaults.
