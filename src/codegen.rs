@@ -5520,6 +5520,10 @@ impl Gen {
                 self.learn(c, e);
                 let mut lead = std::mem::take(&mut self.prologue);
                 lead.extend(std::mem::take(&mut self.takes));
+                // Nothing but waiting for another thread, which gets nowhere while this one runs.
+                if b.stmts.is_empty() && b.tail.is_none() && [".load(", ".compare_exchange", ".swap("].iter().any(|look| cond.contains(look)) {
+                    lead.push("::Thread.pass".to_string());
+                }
                 // What `while let` looked at lives until the end of each pass.
                 let looked_at: Vec<String> = self.temps[mark..].iter().rev().cloned().collect();
                 let done = self.drop_temps(mark);

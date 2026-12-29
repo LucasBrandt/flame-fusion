@@ -4873,7 +4873,7 @@ module Rust
   class RwLock < Cell
     attr_writer :readers
 
-    def initialize(v) = (@v, @m, @cv, @readers, @poisoned = v, ::Thread::Mutex.new, ::Thread::ConditionVariable.new, 0, false)
+    def initialize(v) = (@v, @m, @cv, @readers, @poisoned, @claimed = v, ::Thread::Mutex.new, ::Thread::ConditionVariable.new, 0, false, 0)
     def fmt_debug(f) = f.debug_struct("RwLock").field("data", @v).field("poisoned", @poisoned).finish_non_exhaustive
     def is_poisoned = @poisoned
     def clear_poison = (@poisoned = false; nil)
@@ -4895,8 +4895,9 @@ module Rust
       end
     end
 
-    # Waits until the block takes the lock, or gives up at once.
+    # Waits until the block takes the lock, or gives up at once. (See `Mutex#lock` for the pass.)
     def claim(wait)
+      ::Thread.pass if (@claimed += 1) & 63 == 0 || !wait
       @m.synchronize do
         until yield
           return false unless wait
