@@ -1,0 +1,6 @@
+trait Foo: Fn(i32) -> i32 + Send {} impl<T: ?Sized + Fn(i32) -> i32 + Send> Foo for T {}
+fn w(f: Box<dyn Foo>) -> i32 { f(42) } fn r(f: &dyn Foo) -> i32 { f(1) + f(2) } fn g<T: Foo>(f: T) -> i32 { f(5) }
+trait Say: FnMut(&str) -> usize {} impl<T: FnMut(&str) -> usize> Say for T {} fn m(f: &mut dyn Say) -> usize { f("ab") + f("c") }
+fn main() { more(); println!("{} {} {}", w(Box::new(|x| x)), r(&|x| x * 2), g(|x| x + 1)); let mut n = 0; println!("{}", m(&mut |s: &str| { n += 1; s.len() + n })); }
+trait H: Fn(i32) -> i32 { fn name(&self) -> String { format!("h{}", self(1)) } fn twice(&self, x: i32) -> i32 { self(self(x)) } } impl<T: Fn(i32) -> i32> H for T {} struct Q(Box<dyn H>); trait K<A>: Fn(A) -> A {} impl<A, T: Fn(A) -> A> K<A> for T {}
+#[allow(dead_code)] fn more() { let v: Vec<Box<dyn H>> = vec![Box::new(|x| x + 1), Box::new(|x| x * 3)]; for f in &v { println!("{} {} {}", f(4), f.name(), f.twice(2)); } let q = Q(Box::new(|x| -x)); println!("{} {}", (q.0)(3), q.0.name()); let k: Box<dyn K<String>> = Box::new(|s| s + "!"); println!("{}", k("a".into())); let r: std::rc::Rc<dyn H> = std::rc::Rc::new(|x| x - 1); println!("{} {}", r(3), r.clone().twice(9)); let p = v.iter().map(|f| f(1)).sum::<i32>(); println!("{p}"); }

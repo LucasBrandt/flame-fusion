@@ -729,7 +729,9 @@ module Rust
   end
 
   # What `&mut 5` points at. The program has no such Cell.
-  class Temp < Cell; end
+  class Temp < Cell
+    def call(...) = v.call(...) # a `&mut` to an object of a `trait Handler: FnMut()`
+  end
 
   # Counts its borrows: `@state` is how many readers there are, or -1 for a writer.
   class RefCell < Cell
@@ -1025,6 +1027,7 @@ module Rust
     end
 
     def v = @cell.v
+    def call(...) = v.call(...) # `trait Handler: Fn(i32)`
     def to_s = Rust.display(respond_to?(:fmt) ? self : v)
     def any? = false
     def slot?(name) = @table.key?(name)

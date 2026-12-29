@@ -6180,7 +6180,7 @@ impl Gen {
                 if k == 0 {
                     // A template that is nothing but the receiver passes it through untouched.
                     out.push_str(&if t.len() == 2 { recv.clone() } else { atom(&recv) });
-                } else if c == '%' || (i == 0 && t.len() > 2) {
+                } else if c == '%' || (i == 0 && t.len() > 2) || !stands_alone(&t, i) {
                     out.push_str(&atom(&args[k - 1]));
                 } else {
                     out.push_str(&args[k - 1]);
@@ -8611,6 +8611,18 @@ fn has_str(t: &Ty) -> bool {
         Ty::Con(_, args) => args.iter().any(has_str),
         _ => false,
     }
+}
+
+// Is the `$1` at `i` of a template all there is between two commas or brackets?
+fn stands_alone(t: &[char], i: usize) -> bool {
+    let before: Vec<char> = t[..i].iter().rev().filter(|c| **c != ' ').take(2).copied().collect();
+    let after = t[i + 2..].iter().find(|c| **c != ' ');
+    let opens = match before.as_slice() {
+        [] => true,
+        ['=', other, ..] => !"=<>!".contains(*other),
+        [c, ..] => "([{|,:;".contains(*c),
+    };
+    opens && after.is_none_or(|c| ")]},;\"".contains(*c))
 }
 
 fn is_digits(s: &str) -> bool {
