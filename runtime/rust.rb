@@ -5321,14 +5321,6 @@ module Rust
       when nil, ::Integer, Float, Symbol, ::String, true, false then nil
       when Option::Some, Result, Poll then x.is_a?(Poll) && x.is_pending ? nil : drop(x.move_out(0))
       when Reverse then drop(x.move_out(0))
-      when Enum
-        # A destructor may put another variant in its own place; then that is what has fields to drop.
-        cell = Cell.new(x)
-        begin
-          x.drop!(cell) if x.respond_to?(:drop!)
-        ensure
-          cell.v.drop_fields if cell.v.respond_to?(:drop_fields)
-        end
       when Value
         begin
           x.drop! if x.respond_to?(:drop!)

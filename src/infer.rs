@@ -2109,7 +2109,7 @@ impl Cx {
             }
             let mut map = HashMap::new();
             if self.matches(&s.self_ty, &t, &mut map) && self.bounds_hold(&s.bounds, &map) {
-                if !s.trait_name.is_empty() { from_traits.push(id) } else if self.sees(self.defs[id].seen_in) { own.push(id) }
+                if !s.trait_name.is_empty() { from_traits.push(id) } else if !s.user || self.sees(self.defs[id].seen_in) { own.push(id) }
             }
         }
         // What a number can do by itself comes before a trait that calls something the same.
@@ -2536,7 +2536,7 @@ impl Cx {
                     elsewhere.push(s.trait_name.clone());
                 }
                 let again = again || s.in_trait && elsewhere.contains(&s.trait_name);
-                if self.can_call(&s.trait_name) && !again && !sized && self.sees(self.defs[id].seen_in) {
+                if self.can_call(&s.trait_name) && !again && !sized && (!s.user || self.sees(self.defs[id].seen_in)) {
                     out.push(id);
                 }
             }
@@ -4481,7 +4481,7 @@ impl Cx {
                     self.chains.insert(e.id, chain);
                     return args[i].clone();
                 }
-                let field = self.structs.get(n).and_then(|s| s.fields.iter().find(|f| f.name == name && self.sees(f.seen_in)).map(|f| (s.generics.clone(), f.ty.clone())));
+                let field = self.structs.get(n).and_then(|s| s.fields.iter().find(|f| f.name == name && (!self.is_user(n) || self.sees(f.seen_in))).map(|f| (s.generics.clone(), f.ty.clone())));
                 if let Some((generics, ty)) = field {
                     self.chains.insert(e.id, chain);
                     return self.field_ty(&generics, args, &ty);

@@ -26,6 +26,7 @@ pub struct Parser {
     pub exports: Vec<Export>, // if this is a macro crate
     pub helpers: HashSet<String>, // attributes that derive macros read
     exporting: Vec<(String, String)>, // the functions of the impl at hand that the linker sees
+    skipped: usize, // how many items `#[cfg]` took out of the last list
     pub dry: bool, // only measuring: declare nothing
     pub sources: Vec<(usize, Vec<Tok>)>, // crates read and declared, dependencies first
     pub unresolved: Vec<(String, usize)>, // item macros the last walk could not find
@@ -461,6 +462,7 @@ impl Parser {
             macro_log: Vec::new(),
             marks: 0,
             exporting: Vec::new(),
+            skipped: 0,
             dry: false,
             sources: Vec::new(),
             unresolved: Vec::new(),
@@ -2331,9 +2333,11 @@ impl Parser {
         let saved = self.no_struct;
         self.no_struct = false;
         let mut out = Vec::new();
+        let mut gone = 0;
         while !self.eat(close) {
             if self.attrs().off {
                 self.skip_part(false);
+                gone += 1;
                 continue;
             }
             out.push(self.expr());
@@ -2342,6 +2346,7 @@ impl Parser {
             }
         }
         self.no_struct = saved;
+        self.skipped = gone;
         out
     }
 
@@ -2571,7 +2576,8 @@ impl Parser {
             let start = (self.toks[self.pos].line, self.toks[self.pos].col);
             self.pos += 1;
             let mut items = self.args(")");
-            let comma = self.toks[self.pos - 2].text == ",";
+            // What a `#[cfg]` took out still made it a tuple.
+            let comma = self.toks[self.pos - 2].text == "," || self.skipped > 0;
             if items.len() == 1 && !comma {
                 self.prog.starts.insert(items[0].id, start);
                 return items.remove(0);
