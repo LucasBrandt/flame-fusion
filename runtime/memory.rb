@@ -70,6 +70,7 @@ module Rust
     # (nil is what nobody has written yet: `write_bytes` into the middle of an array of u8.)
     def bytes(v) = v.nil? ? Array.new(size, 0) : [v].pack(@code).bytes
     def build(mem, at) = mem.bytes(at, size).pack("C*").unpack1(@code)
+    def from_bytes(some) = (some.is_a?(::String) ? some : some.pack("C*")).unpack1(@code)
   end
 
   class BigType < Type
@@ -535,6 +536,16 @@ module Rust
 
     def self.buffer_of(list) = (mem = list.instance_variable_get(:@buffer)) && mem.owner.equal?(list) ? mem : nil
     attr_writer :owner
+
+    # The list or the text that is all there is to this memory, if its items are just such numbers. This is what
+    # loops over bytes by pointer do all day, so it saves looking for what covers what.
+    def numbers(type)
+      return if @slots.size != 1 || @over&.any?
+      t, cell = @slots[0]
+      return unless t.is_a?(Buffer) && t.item.equal?(type)
+      list = cell.v
+      list if t.is_a?(StringBuffer) || list.instance_of?(::Array) && !(list.respond_to?(:ring?) && list.ring?)
+    end
 
     # The slot that covers this range entirely.
     def covering(at, size)
@@ -1021,6 +1032,17 @@ module Rust
     def unsized? = wide? || @type.tail && @extra.is_a?(Integer)
 
     def v
+      if @type.instance_of?(ScalarType) && @mem
+        n = @type.size
+        if (list = @mem.numbers(@type))
+          i, off = n == 1 ? @at : @at.divmod(n)
+          x = list.is_a?(::String) ? list.getbyte(i) : list[i] if i >= 0 && (off || 0) == 0
+          return x if x
+        elsif n > 1 && @at >= 0 && (list = @mem.numbers(T::U8)) # eight bytes at a time, as a usize
+          some = list.is_a?(::String) ? list.byteslice(@at, n) : list[@at, n]
+          return @type.from_bytes(some) if some && (some.is_a?(::String) ? some.bytesize : some.size) == n && !(some.is_a?(::Array) && some.include?(nil))
+        end
+      end
       return slice if wide?
       return @type.behind(self) if unsized?
       return @type.build(NOTHING, 0) if @mem.nil? && @type.sized? && @type.size == 0
@@ -1030,6 +1052,10 @@ module Rust
     end
 
     def v=(x)
+      if @type.instance_of?(ScalarType) && @mem && (list = @mem.numbers(@type)) && list.is_a?(::Array)
+        i, off = @type.size == 1 ? @at : @at.divmod(@type.size)
+        return list[i] = x if i >= 0 && (off || 0) == 0 && i < list.size
+      end
       return slice.replace(x) if wide?
       return if @mem.nil? && @type.size == 0
       nowhere! if @mem.nil?
@@ -1081,7 +1107,7 @@ module Rust
 
     def unit = wide? ? @type.item.size : @type.size
     def move(n) = Ptr.new(@mem, @at + n, @type, @extra)
-    def add(n) = move(n * unit)
+    def add(n) = Ptr.new(@mem, @at + n * (@extra ? unit : @type.size), @type, @extra)
     def sub(n) = move(-n * unit)
     alias offset add
     alias byte_add move
@@ -1148,7 +1174,9 @@ module Rust
       return @at <=> o.at if @mem && @mem.equal?(o.mem) && !wide? && !o.wide?
       [addr, wide? ? @extra : 0] <=> [o.addr, o.wide? ? o.extra : 0]
     end
-    %i[< <= > >=].each { |op| define_method(op) { |o| (self <=> o).public_send(op, 0) } }
+    %w[< <= > >=].each do |op|
+      class_eval("def #{op}(o) = @mem && !@extra && @mem.equal?(o.mem) ? @at #{op} o.at : (self <=> o) #{op} 0", __FILE__, __LINE__)
+    end
     def between(o) = @mem && @mem.equal?(o.mem) ? @at - o.at : addr - o.addr
     def offset_from(o) = between(o) / unit
     def fmt_debug(f) = f.opts[:refs] ? f.fmt(v, "?") : f.fmt(addr, "p")
@@ -1262,6 +1290,7 @@ module Rust
     alias eql? ==
     def hash = v.hash
     def <=>(other) = v <=> (other.is_a?(Cellular) ? other.v : other)
+    %w[< <= > >=].each { |op| class_eval("def #{op}(o) = (self <=> o) #{op} 0", __FILE__, __LINE__) }
     def to_s = Rust.display(v)
     def fmt_debug(f) = f.show(v, "?")
   end

@@ -271,6 +271,21 @@ sort does those, too, as long as `consistent?` finds the result beyond doubt; el
 
 A closure without `move` gets its own of what it moves (`moved_in`), if it may outlive the call it is given to: a `while` or `loop` body has the same Ruby variables on every pass.
 
+### Memory that is looked at in two ways
+
+- `Mem#alias_of` lays a union or a `MaybeUninit` over something that has a type of its own; such a memory is `laid_over`, and
+  what is written into it has to reach the cell below: never replace its slots.
+- An object made from the bytes of something else and given out frozen cannot be changed through that pointer. A `FrozenError`
+  is therefore Verneuil's own limit and no panic: `run_main` says so.
+- `Mem#numbers` is the short way for pointers into a list or a text of plain numbers. Whatever makes such a memory more than
+  its list (`@over`, more slots, a ring) has to show there.
+- A reference to a number is a cell where its type is `placed`, but the keys of a map never are. So patterns and templates
+  take either (`Rust.deref`), and an impl for `&T` with such a T lives in `Rust::Cellular`.
+- The program's own `Index` gives such a cell as well; `whole_place` says that the place is wanted, not what is there.
+
+`src/std/arch.rs` has the NEON instructions that crates use without asking (every aarch64 has them), one lane after
+another. Those it lacks are refused by name when they are reached.
+
 ### Order of evaluation
 
 Ruby looks at a place before the value that goes into it, Rust after. `disturbs` says whether working out an expression might change a variable: anything with a `&mut` (or something that holds one, or a closure) in its hands might. Then the value goes into a `tmp_` first. For numbers `a += b` works out `b` first; for everything else, a `T` in a generic function included, `a`.
