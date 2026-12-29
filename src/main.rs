@@ -103,7 +103,7 @@ fn compile(std: &mut parser::Parser, user: &parser::Parser, unchecked: bool, kee
     gen.release = unchecked;
     gen.aborts = user.names.crates[user.names.main].cfgs.contains("panic=\"abort\"");
     gen.crate_name = user.names.crates[user.names.main].name.replace("-", "_");
-    gen.placed = placed.clone();
+    gen.swap_placed(placed.clone());
     gen.cx.unread = std.unread();
     gen.cx.types = vec![ast::unit(); std.next_id];
     // With --keep-going a failure unwinds; one that nothing caught on the way ends here.
@@ -313,7 +313,7 @@ fn work() {
             placed.extend(gen.wants_placed);
             gen = compile(&mut std, &user, unchecked, keep_going, &placed);
         }
-        placed = std::mem::take(&mut gen.placed);
+        placed = gen.swap_placed(HashSet::new());
         if audit {
             let unknown: Vec<String> = gen.cx.sigs.iter().filter(|s| !discards::is_known(s)).map(|s| format!("{}::{}", s.owner, s.name)).collect();
             if !unknown.is_empty() {

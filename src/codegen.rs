@@ -159,7 +159,7 @@ pub struct Gen {
     pub type_names: HashMap<String, String>, // constants in Rust::T
     pub type_defs: Vec<String>,
     pub type_queue: Vec<Ty>,
-    pub placed: HashSet<String>, // types whose references have an identity
+    placed: HashSet<String>, // types whose references have an identity: ask is_known or has_placed
     pub wants_placed: HashSet<String>,
     pub asked: RefCell<HashMap<String, HashSet<usize>>>, // who was told that these are not known: see has_placed
     pub at: usize, // the function being written, or ELSEWHERE
@@ -1559,6 +1559,10 @@ impl Gen {
         let out = f(self);
         self.at = at;
         out
+    }
+
+    pub fn swap_placed(&mut self, with: HashSet<String>) -> HashSet<String> {
+        std::mem::replace(&mut self.placed, with)
     }
 
     // Finds one out. If nobody has asked yet, it is as if it had been known from the start.
