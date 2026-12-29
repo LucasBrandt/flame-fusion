@@ -826,11 +826,20 @@ impl Cx {
                     let body = subst_con(&a.ty, &map);
                     return self.lower_in(&body, &HashMap::new());
                 }
+                // (No guards: then Ruby finds the arm by one look into a table.)
                 match name.as_str() {
-                    "LazyCell" | "LazyLock" if !args.is_empty() => return con1("Lazy", self.lower_in(&args[0], env)),
-                    "ControlFlow" if args.len() == 1 => return Ty::Con(name.clone(), vec![self.lower_in(&args[0], env), unit()]),
-                    "MutexGuard" | "RwLockReadGuard" | "RwLockWriteGuard" if args.len() == 1 => return con1("Guard", self.lower_in(&args[0], env)),
-                    "ScopedJoinHandle" if args.len() == 1 => return con1("JoinHandle", self.lower_in(&args[0], env)),
+                    "LazyCell" | "LazyLock" => if !args.is_empty() {
+                        return con1("Lazy", self.lower_in(&args[0], env));
+                    }
+                    "ControlFlow" => if args.len() == 1 {
+                        return Ty::Con(name.clone(), vec![self.lower_in(&args[0], env), unit()]);
+                    }
+                    "MutexGuard" | "RwLockReadGuard" | "RwLockWriteGuard" => if args.len() == 1 {
+                        return con1("Guard", self.lower_in(&args[0], env));
+                    }
+                    "ScopedJoinHandle" => if args.len() == 1 {
+                        return con1("JoinHandle", self.lower_in(&args[0], env));
+                    }
                     "c_int" => return con("i32"),
                     "c_uint" => return con("u32"),
                     "c_long" | "c_longlong" => return con("i64"),
@@ -838,7 +847,9 @@ impl Cx {
                     "c_float" => return con("f32"),
                     "c_char" => return con("i8"),
                     // Without anyone looking at addresses, a raw pointer is as good as `&mut`; null is nil.
-                    "*ptr" | "NonNull" if !self.low => return mut_to(self.lower_in(&args[0], env)),
+                    "*ptr" | "NonNull" => if !self.low {
+                        return mut_to(self.lower_in(&args[0], env));
+                    }
                     _ => {}
                 }
                 let mut out: Vec<Ty> = args.iter().map(|a| self.lower_in(a, env)).collect();
