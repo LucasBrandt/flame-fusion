@@ -1,0 +1,82 @@
+app 1: !! caught
+app 2: +1 !! ~1 caught
+app 3: +1 +2 !! ~1 ~2 caught
+app 4: +1 +2 +3 !! ~1 ~2 ~3 caught
+app 5: +1 +2 +3 +101 !! ~101 ~1 ~2 ~3 caught
+app 6: +1 +2 +3 +101 +102 !! ~101 ~102 ~1 ~2 ~3 caught
+app 7: +1 +2 +3 +101 +102 +105 ~1 !! ~102 ~105 ~2 ~3 caught
+app 8: +1 +2 +3 +101 +102 +105 ~1 ~2 !! ~105 ~101 ~3 caught
+app 9: +1 +2 +3 +101 +102 +105 ~1 ~2 ~101 !! ~102 ~3 ~105 caught
+app 10: +1 +2 +3 +101 +102 +105 ~1 ~2 ~101 ~102 !! ~3 ~105 caught
+app 11: +1 +2 +3 +101 +102 +105 ~1 ~2 ~101 ~102 ~3 !! ~105 caught
+app 12: +1 +2 +3 +101 +102 +105 ~1 ~2 ~101 ~102 ~3 ~105 !! caught
+app 13: +1 +2 +3 +101 +102 +105 ~1 ~2 ~101 ~102 ~3 ~105 = ok
+app 2 1: !! caught
+app 2 2: +2 !! ~2 caught
+app 2 3: +2 +4 !! ~2 ~4 caught
+app 2 4: +2 +4 +101 !! ~101 ~2 ~4 caught
+app 2 5: +2 +4 +101 +102 !! ~101 ~102 ~2 ~4 caught
+app 2 6: +2 +4 +101 +102 +103 !! ~101 ~102 ~103 ~2 ~4 caught
+app 2 7: +2 +4 +101 +102 +103 +104 ~2 !! ~103 ~104 ~101 ~4 caught
+app 2 8: +2 +4 +101 +102 +103 +104 ~2 ~4 !! ~101 ~102 ~103 caught
+app 2 9: +2 +4 +101 +102 +103 +104 ~2 ~4 ~101 !! ~102 ~103 ~104 caught
+app 2 10: +2 +4 +101 +102 +103 +104 ~2 ~4 ~101 ~102 !! ~103 ~104 caught
+app 2 11: +2 +4 +101 +102 +103 +104 ~2 ~4 ~101 ~102 ~103 !! ~104 caught
+app 2 12: +2 +4 +101 +102 +103 +104 ~2 ~4 ~101 ~102 ~103 ~104 !! caught
+app 2 13: +2 +4 +101 +102 +103 +104 ~2 ~4 ~101 ~102 ~103 ~104 = ok
+sp h 1: !! caught
+sp h 2: +1 !! ~1 caught
+sp h 3: +1 +2 !! ~1 ~2 caught
+sp h 4: +1 +2 +3 !! ~1 ~2 ~3 caught
+sp h 5: +1 +2 +3 +4 !! ~1 ~2 ~3 ~4 caught
+sp h 6: +1 +2 +3 +4 +5 ~2 !! ~3 ~1 ~4 ~5 caught
+sp h 7: +1 +2 +3 +4 +5 ~2 ~3 !! ~1 ~4 ~5 caught
+sp h 8: +1 +2 +3 +4 +5 ~2 ~3 !! ~1 ~4 ~5 caught
+sp h 9: +1 +2 +3 +4 +5 ~2 ~3 nx !! ~1 ~204 ~4 ~5 caught
+sp h 10: +1 +2 +3 +4 +5 ~2 ~3 nx nx sh !! ~1 ~204 ~203 ~4 ~5 caught
+sp h 11: +1 +2 +3 +4 +5 ~2 ~3 nx nx sh nx !! ~1 ~204 ~203 ~202 ~4 ~5 caught
+sp h 12: +1 +2 +3 +4 +5 ~2 ~3 nx nx sh nx nx !! ~1 ~204 ~203 ~202 ~201 ~4 ~5 caught
+sp h 13: +1 +2 +3 +4 +5 ~2 ~3 nx nx sh nx nx nx sh !! ~200 ~1 ~204 ~203 ~202 ~201 ~4 ~5 caught
+sp h 14: +1 +2 +3 +4 +5 ~2 ~3 nx nx sh nx nx nx sh nx ~1 !! ~204 ~203 ~202 ~201 ~200 ~4 ~5 caught
+sp h 15: +1 +2 +3 +4 +5 ~2 ~3 nx nx sh nx nx nx sh nx ~1 ~204 !! ~203 ~202 ~201 ~200 ~4 ~5 caught
+sp h 16: +1 +2 +3 +4 +5 ~2 ~3 nx nx sh nx nx nx sh nx ~1 ~204 ~203 !! ~202 ~201 ~200 ~4 ~5 caught
+sp h 17: +1 +2 +3 +4 +5 ~2 ~3 nx nx sh nx nx nx sh nx ~1 ~204 ~203 ~202 !! ~201 ~200 ~4 ~5 caught
+sp h 18: +1 +2 +3 +4 +5 ~2 ~3 nx nx sh nx nx nx sh nx ~1 ~204 ~203 ~202 ~201 !! ~200 ~4 ~5 caught
+sp h 19: +1 +2 +3 +4 +5 ~2 ~3 nx nx sh nx nx nx sh nx ~1 ~204 ~203 ~202 ~201 ~200 !! ~4 ~5 caught
+sp h 20: +1 +2 +3 +4 +5 ~2 ~3 nx nx sh nx nx nx sh nx ~1 ~204 ~203 ~202 ~201 ~200 ~4 !! ~5 caught
+sp h 21: +1 +2 +3 +4 +5 ~2 ~3 nx nx sh nx nx nx sh nx ~1 ~204 ~203 ~202 ~201 ~200 ~4 ~5 !! caught
+sp h 22: +1 +2 +3 +4 +5 ~2 ~3 nx nx sh nx nx nx sh nx ~1 ~204 ~203 ~202 ~201 ~200 ~4 ~5 = ok
+sp h2 1: !! caught
+sp h2 2: +1 !! ~1 caught
+sp h2 3: +1 +2 !! ~1 ~2 caught
+sp h2 4: +1 +2 +3 ~2 !! ~3 ~1 caught
+sp h2 5: +1 +2 +3 ~2 ~3 !! ~1 caught
+sp h2 6: +1 +2 +3 ~2 ~3 !! ~1 caught
+sp h2 7: +1 +2 +3 ~2 ~3 nx !! ~1 ~200 caught
+sp h2 8: +1 +2 +3 ~2 ~3 nx nx ~1 !! ~200 caught
+sp h2 9: +1 +2 +3 ~2 ~3 nx nx ~1 ~200 !! caught
+sp h2 10: +1 +2 +3 ~2 ~3 nx nx ~1 ~200 = ok
+sp h3 1: !! caught
+sp h3 2: +1 !! ~1 caught
+sp h3 3: +1 +2 !! ~1 ~2 caught
+sp h3 4: +1 +2 +3 ~1 !! ~2 ~3 caught
+sp h3 5: +1 +2 +3 ~1 !! ~2 ~3 caught
+sp h3 6: +1 +2 +3 ~1 nx sh !! ~200 ~2 ~3 caught
+sp h3 7: +1 +2 +3 ~1 nx sh nx ~200 !! ~2 ~3 caught
+sp h3 8: +1 +2 +3 ~1 nx sh nx ~200 ~2 !! ~3 caught
+sp h3 9: +1 +2 +3 ~1 nx sh nx ~200 ~2 ~3 !! caught
+sp h3 10: +1 +2 +3 ~1 nx sh nx ~200 ~2 ~3 = ok
+sp ins 1: !! caught
+sp ins 2: +1 !! ~1 caught
+sp ins 3: +1 +2 !! ~1 ~2 caught
+sp ins 4: +1 +2 +3 sh !! ~1 ~2 ~3 caught
+sp ins 5: +1 +2 +3 sh nx !! ~1 ~202 ~2 ~3 caught
+sp ins 6: +1 +2 +3 sh nx nx sh !! ~201 ~1 ~202 ~2 ~3 caught
+sp ins 7: +1 +2 +3 sh nx nx sh nx !! ~201 ~200 ~1 ~202 ~2 ~3 caught
+sp ins 8: +1 +2 +3 sh nx nx sh nx nx ~1 !! ~202 ~201 ~200 ~2 ~3 caught
+sp ins 9: +1 +2 +3 sh nx nx sh nx nx ~1 ~202 !! ~201 ~200 ~2 ~3 caught
+sp ins 10: +1 +2 +3 sh nx nx sh nx nx ~1 ~202 ~201 !! ~200 ~2 ~3 caught
+sp ins 11: +1 +2 +3 sh nx nx sh nx nx ~1 ~202 ~201 ~200 !! ~2 ~3 caught
+sp ins 12: +1 +2 +3 sh nx nx sh nx nx ~1 ~202 ~201 ~200 ~2 !! ~3 caught
+sp ins 13: +1 +2 +3 sh nx nx sh nx nx ~1 ~202 ~201 ~200 ~2 ~3 !! caught
+sp ins 14: +1 +2 +3 sh nx nx sh nx nx ~1 ~202 ~201 ~200 ~2 ~3 = ok

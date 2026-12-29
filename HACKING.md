@@ -368,7 +368,6 @@ Each with a program that shows it. Take one out when it is fixed.
   destructor (`dev/shake modes low`: closures_in_options; reference_cells is another one).
 - `--low` programs: `[vec![1], vec![2]].join(&[7, 8][..])` puts the separator in as one item. Silent.
 - `write!(w, "{:05.1}", 2.25)` with a `fmt::Write` of the program's own: std first writes an empty sign, we do not.
-- `Vec::splice` asks the new items for their `size_hint` after the first, std after filling the gap.
 - A BTreeMap that became empty does not refuse `range(5..1)`; std's still has a root, and does.
 - `sort_by(|a, _| ..)`, which looks at one side only: another order than std's.
 - `&"日本語"[1..=9]` panics with another message.

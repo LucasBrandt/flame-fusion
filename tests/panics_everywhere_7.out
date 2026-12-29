@@ -1,0 +1,551 @@
+insert 1: !! caught
+insert 2: +1 !! ~1 caught
+insert 3: +1 +2 !! ~1 ~2 caught
+insert 4: +1 +2 n1 !! ~1 ~2 caught
+insert 5: +1 +2 n1 +9 ~1 !! ~9 ~2 caught
+insert 6: +1 +2 n1 +9 ~1 ~9 !! ~2 caught
+insert 7: +1 +2 n1 +9 ~1 ~9 ~2 !! caught
+insert 8: +1 +2 n1 +9 ~1 ~9 ~2 = ok
+insert oob 1: !! caught
+insert oob 2: +1 !! ~1 caught
+insert oob 3: +1 +2 !! ~1 ~2 caught
+insert oob 4: +1 +2 n7 !! ~1 ~2 caught
+insert oob 5: +1 +2 n7 +9 ~9 ~1 ~2 caught
+remove oob 1: !! caught
+remove oob 2: +1 !! ~1 caught
+remove oob 3: +1 +2 !! ~1 ~2 caught
+remove oob 4: +1 +2 n7 ~1 ~2 caught
+swap_remove 1: !! caught
+swap_remove 2: +1 !! ~1 caught
+swap_remove 3: +1 +2 !! ~1 ~2 caught
+swap_remove 4: +1 +2 +3 ~1 !! ~3 ~2 caught
+swap_remove 5: +1 +2 +3 ~1 ~3 !! ~2 caught
+swap_remove 6: +1 +2 +3 ~1 ~3 ~2 !! caught
+swap_remove 7: +1 +2 +3 ~1 ~3 ~2 = ok
+drain part 1: !! caught
+drain part 2: +1 !! ~1 caught
+drain part 3: +1 +2 !! ~1 ~2 caught
+drain part 4: +1 +2 +3 !! ~1 ~2 ~3 caught
+drain part 5: +1 +2 +3 +4 !! ~1 ~2 ~3 ~4 caught
+drain part 6: +1 +2 +3 +4 +5 ~2 !! ~3 ~4 ~1 ~5 caught
+drain part 7: +1 +2 +3 +4 +5 ~2 ~4 !! ~3 ~1 ~5 caught
+drain part 8: +1 +2 +3 +4 +5 ~2 ~4 ~3 !! ~1 ~5 caught
+drain part 9: +1 +2 +3 +4 +5 ~2 ~4 ~3 ~1 !! ~5 caught
+drain part 10: +1 +2 +3 +4 +5 ~2 ~4 ~3 ~1 ~5 !! caught
+drain part 11: +1 +2 +3 +4 +5 ~2 ~4 ~3 ~1 ~5 = ok
+drain all 1: !! caught
+drain all 2: +1 !! ~1 caught
+drain all 3: +1 +2 !! ~1 ~2 caught
+drain all 4: +1 +2 +3 !! ~1 ~2 ~3 caught
+drain all 5: +1 +2 +3 n1 ~1 !! ~2 ~3 caught
+drain all 6: +1 +2 +3 n1 ~1 !! ~2 ~3 caught
+drain all 7: +1 +2 +3 n1 ~1 n2 ~2 !! ~3 caught
+drain all 8: +1 +2 +3 n1 ~1 n2 ~2 !! ~3 caught
+drain all 9: +1 +2 +3 n1 ~1 n2 ~2 n3 ~3 !! caught
+drain all 10: +1 +2 +3 n1 ~1 n2 ~2 n3 ~3 = ok
+splice 1: !! caught
+splice 2: +1 !! ~1 caught
+splice 3: +1 +2 !! ~1 ~2 caught
+splice 4: +1 +2 +3 !! ~1 ~2 ~3 caught
+splice 5: +1 +2 +3 +4 ~2 !! ~3 ~1 ~4 caught
+splice 6: +1 +2 +3 +4 ~2 ~3 !! ~1 ~4 caught
+splice 7: +1 +2 +3 +4 ~2 ~3 !! ~1 ~4 caught
+splice 8: +1 +2 +3 +4 ~2 ~3 !! ~1 ~102 ~4 caught
+splice 9: +1 +2 +3 +4 ~2 ~3 !! ~1 ~102 ~101 ~4 caught
+splice 10: +1 +2 +3 +4 ~2 ~3 !! ~100 ~1 ~102 ~101 ~4 caught
+splice 11: +1 +2 +3 +4 ~2 ~3 ~1 !! ~102 ~101 ~100 ~4 caught
+splice 12: +1 +2 +3 +4 ~2 ~3 ~1 ~102 !! ~101 ~100 ~4 caught
+splice 13: +1 +2 +3 +4 ~2 ~3 ~1 ~102 ~101 !! ~100 ~4 caught
+splice 14: +1 +2 +3 +4 ~2 ~3 ~1 ~102 ~101 ~100 !! ~4 caught
+splice 15: +1 +2 +3 +4 ~2 ~3 ~1 ~102 ~101 ~100 ~4 !! caught
+splice 16: +1 +2 +3 +4 ~2 ~3 ~1 ~102 ~101 ~100 ~4 = ok
+splice more 1: !! caught
+splice more 2: +1 !! ~1 caught
+splice more 3: +1 +2 !! ~1 ~2 caught
+splice more 4: +1 +2 +3 !! ~1 ~2 ~3 caught
+splice more 5: +1 +2 +3 +8 !! ~8 ~1 ~2 ~3 caught
+splice more 6: +1 +2 +3 +8 +9 ~1 !! ~8 ~9 ~2 ~3 caught
+splice more 7: +1 +2 +3 +8 +9 ~1 ~8 !! ~9 ~2 ~3 caught
+splice more 8: +1 +2 +3 +8 +9 ~1 ~8 ~9 !! ~2 ~3 caught
+splice more 9: +1 +2 +3 +8 +9 ~1 ~8 ~9 ~2 !! ~3 caught
+splice more 10: +1 +2 +3 +8 +9 ~1 ~8 ~9 ~2 ~3 !! caught
+splice more 11: +1 +2 +3 +8 +9 ~1 ~8 ~9 ~2 ~3 = ok
+extract_if 1: !! caught
+extract_if 2: +1 !! ~1 caught
+extract_if 3: +1 +2 !! ~1 ~2 caught
+extract_if 4: +1 +2 +3 !! ~1 ~2 ~3 caught
+extract_if 5: +1 +2 +3 +4 !! ~1 ~2 ~3 ~4 caught
+extract_if 6: +1 +2 +3 +4 n1 !! ~1 ~2 ~3 ~4 caught
+extract_if 7: +1 +2 +3 +4 n1 n2 ~2 !! ~1 ~3 ~4 caught
+extract_if 8: +1 +2 +3 +4 n1 n2 ~2 !! ~1 ~3 ~4 caught
+extract_if 9: +1 +2 +3 +4 n1 n2 ~2 n3 !! ~1 ~3 ~4 caught
+extract_if 10: +1 +2 +3 +4 n1 n2 ~2 n3 n4 ~4 !! ~1 ~3 caught
+extract_if 11: +1 +2 +3 +4 n1 n2 ~2 n3 n4 ~4 ~1 !! ~3 caught
+extract_if 12: +1 +2 +3 +4 n1 n2 ~2 n3 n4 ~4 ~1 ~3 !! caught
+extract_if 13: +1 +2 +3 +4 n1 n2 ~2 n3 n4 ~4 ~1 ~3 = ok
+retain_mut 1: !! caught
+retain_mut 2: +1 !! ~1 caught
+retain_mut 3: +1 +2 !! ~1 ~2 caught
+retain_mut 4: +1 +2 +3 !! ~11 ~2 ~3 caught
+retain_mut 5: +1 +2 +3 n11 !! ~11 ~12 ~3 caught
+retain_mut 6: +1 +2 +3 n11 n12 ~12 !! ~11 ~3 caught
+retain_mut 7: +1 +2 +3 n11 n12 ~12 !! ~11 ~13 caught
+retain_mut 8: +1 +2 +3 n11 n12 ~12 n13 ~11 !! ~13 caught
+retain_mut 9: +1 +2 +3 n11 n12 ~12 n13 ~11 ~13 !! caught
+retain_mut 10: +1 +2 +3 n11 n12 ~12 n13 ~11 ~13 = ok
+dedup_by_key 1: !! caught
+dedup_by_key 2: +1 !! ~1 caught
+dedup_by_key 3: +1 +1 !! ~1 ~1 caught
+dedup_by_key 4: +1 +1 +2 !! ~2 ~1 ~1 caught
+dedup_by_key 5: +1 +1 +2 +2 !! ~1 ~1 ~2 ~2 caught
+dedup_by_key 6: +1 +1 +2 +2 n1 !! ~1 ~1 ~2 ~2 caught
+dedup_by_key 7: +1 +1 +2 +2 n1 n1 ~1 !! ~1 ~2 ~2 caught
+dedup_by_key 8: +1 +1 +2 +2 n1 n1 ~1 !! ~1 ~2 ~2 caught
+dedup_by_key 9: +1 +1 +2 +2 n1 n1 ~1 n2 !! ~1 ~2 ~2 caught
+dedup_by_key 10: +1 +1 +2 +2 n1 n1 ~1 n2 n1 !! ~1 ~2 ~2 caught
+dedup_by_key 11: +1 +1 +2 +2 n1 n1 ~1 n2 n1 n2 !! ~1 ~2 ~2 caught
+dedup_by_key 12: +1 +1 +2 +2 n1 n1 ~1 n2 n1 n2 n2 ~2 !! ~1 ~2 caught
+dedup_by_key 13: +1 +1 +2 +2 n1 n1 ~1 n2 n1 n2 n2 ~2 ~1 !! ~2 caught
+dedup_by_key 14: +1 +1 +2 +2 n1 n1 ~1 n2 n1 n2 n2 ~2 ~1 ~2 !! caught
+dedup_by_key 15: +1 +1 +2 +2 n1 n1 ~1 n2 n1 n2 n2 ~2 ~1 ~2 = ok
+resize_with 1: !! caught
+resize_with 2: +1 !! ~1 caught
+resize_with 3: +1 +6 !! ~1 ~6 caught
+resize_with 4: +1 +6 +7 ~6 !! ~7 ~1 caught
+resize_with 5: +1 +6 +7 ~6 ~7 !! ~1 caught
+resize_with 6: +1 +6 +7 ~6 ~7 ~1 !! caught
+resize_with 7: +1 +6 +7 ~6 ~7 ~1 = ok
+fill 1: !! caught
+fill 2: +1 !! ~1 caught
+fill 3: +1 +2 !! ~1 ~2 caught
+fill 4: +1 +2 +3 !! ~1 ~2 ~3 caught
+fill 5: +1 +2 +3 +7 !! ~7 ~1 ~2 ~3 caught
+fill 6: +1 +2 +3 +7 c7 ~1 !! ~7 ~1007 ~2 ~3 caught
+fill 7: +1 +2 +3 +7 c7 ~1 !! ~7 ~1007 ~2 ~3 caught
+fill 8: +1 +2 +3 +7 c7 ~1 c7 ~2 !! ~7 ~1007 ~1007 ~3 caught
+fill 9: +1 +2 +3 +7 c7 ~1 c7 ~2 ~3 !! ~1007 ~1007 ~7 caught
+fill 10: +1 +2 +3 +7 c7 ~1 c7 ~2 ~3 ~1007 !! ~1007 ~7 caught
+fill 11: +1 +2 +3 +7 c7 ~1 c7 ~2 ~3 ~1007 ~1007 !! ~7 caught
+fill 12: +1 +2 +3 +7 c7 ~1 c7 ~2 ~3 ~1007 ~1007 ~7 !! caught
+fill 13: +1 +2 +3 +7 c7 ~1 c7 ~2 ~3 ~1007 ~1007 ~7 = ok
+fill_with 1: !! caught
+fill_with 2: +1 !! ~1 caught
+fill_with 3: +1 +2 !! ~1 ~2 caught
+fill_with 4: +1 +2 +8 ~1 !! ~8 ~2 caught
+fill_with 5: +1 +2 +8 ~1 !! ~8 ~2 caught
+fill_with 6: +1 +2 +8 ~1 +8 ~2 !! ~8 ~8 caught
+fill_with 7: +1 +2 +8 ~1 +8 ~2 ~8 !! ~8 caught
+fill_with 8: +1 +2 +8 ~1 +8 ~2 ~8 ~8 !! caught
+fill_with 9: +1 +2 +8 ~1 +8 ~2 ~8 ~8 = ok
+clone_from 1: !! caught
+clone_from 2: +1 !! ~1 caught
+clone_from 3: +1 +2 !! ~1 ~2 caught
+clone_from 4: +1 +2 +1 !! ~1 ~1 ~2 caught
+clone_from 5: +1 +2 +1 +2 !! ~1 ~2 ~1 ~2 caught
+clone_from 6: +1 +2 +1 +2 +3 !! ~1 ~2 ~3 ~1 ~2 caught
+clone_from 7: +1 +2 +1 +2 +3 c1 ~1 !! ~1 ~2 ~3 ~1001 ~2 caught
+clone_from 8: +1 +2 +1 +2 +3 c1 ~1 !! ~1 ~2 ~3 ~1001 ~2 caught
+clone_from 9: +1 +2 +1 +2 +3 c1 ~1 c2 ~2 !! ~1 ~2 ~3 ~1001 ~1002 caught
+clone_from 10: +1 +2 +1 +2 +3 c1 ~1 c2 ~2 !! ~1 ~2 ~3 ~1001 ~1002 caught
+clone_from 11: +1 +2 +1 +2 +3 c1 ~1 c2 ~2 c3 ~1 !! ~2 ~3 ~1001 ~1002 ~1003 caught
+clone_from 12: +1 +2 +1 +2 +3 c1 ~1 c2 ~2 c3 ~1 ~2 !! ~3 ~1001 ~1002 ~1003 caught
+clone_from 13: +1 +2 +1 +2 +3 c1 ~1 c2 ~2 c3 ~1 ~2 ~3 !! ~1001 ~1002 ~1003 caught
+clone_from 14: +1 +2 +1 +2 +3 c1 ~1 c2 ~2 c3 ~1 ~2 ~3 ~1001 !! ~1002 ~1003 caught
+clone_from 15: +1 +2 +1 +2 +3 c1 ~1 c2 ~2 c3 ~1 ~2 ~3 ~1001 ~1002 !! ~1003 caught
+clone_from 16: +1 +2 +1 +2 +3 c1 ~1 c2 ~2 c3 ~1 ~2 ~3 ~1001 ~1002 ~1003 !! caught
+clone_from 17: +1 +2 +1 +2 +3 c1 ~1 c2 ~2 c3 ~1 ~2 ~3 ~1001 ~1002 ~1003 = ok
+clone_from less 1: !! caught
+clone_from less 2: +1 !! ~1 caught
+clone_from less 3: +1 +2 !! ~1 ~2 caught
+clone_from less 4: +1 +2 +3 !! ~1 ~2 ~3 caught
+clone_from less 5: +1 +2 +3 +1 ~2 !! ~3 ~1 ~1 caught
+clone_from less 6: +1 +2 +3 +1 ~2 ~3 !! ~1 ~1 caught
+clone_from less 7: +1 +2 +3 +1 ~2 ~3 !! ~1 ~1 caught
+clone_from less 8: +1 +2 +3 +1 ~2 ~3 c1 ~1 !! ~1 ~1001 caught
+clone_from less 9: +1 +2 +3 +1 ~2 ~3 c1 ~1 ~1 !! ~1001 caught
+clone_from less 10: +1 +2 +3 +1 ~2 ~3 c1 ~1 ~1 ~1001 !! caught
+clone_from less 11: +1 +2 +3 +1 ~2 ~3 c1 ~1 ~1 ~1001 = ok
+extend_from_slice 1: !! caught
+extend_from_slice 2: +1 !! ~1 caught
+extend_from_slice 3: +1 +1 !! ~1 ~1 caught
+extend_from_slice 4: +1 +1 +2 !! ~1 ~2 ~1 caught
+extend_from_slice 5: +1 +1 +2 c1 !! ~1 ~2 ~1 ~1001 caught
+extend_from_slice 6: +1 +1 +2 c1 c2 !! ~1 ~2 ~1 ~1001 ~1002 caught
+extend_from_slice 7: +1 +1 +2 c1 c2 c1 ~1 !! ~2 ~1 ~1001 ~1002 ~1001 caught
+extend_from_slice 8: +1 +1 +2 c1 c2 c1 ~1 ~2 !! ~1 ~1001 ~1002 ~1001 caught
+extend_from_slice 9: +1 +1 +2 c1 c2 c1 ~1 ~2 ~1 !! ~1001 ~1002 ~1001 caught
+extend_from_slice 10: +1 +1 +2 c1 c2 c1 ~1 ~2 ~1 ~1001 !! ~1002 ~1001 caught
+extend_from_slice 11: +1 +1 +2 c1 c2 c1 ~1 ~2 ~1 ~1001 ~1002 !! ~1001 caught
+extend_from_slice 12: +1 +1 +2 c1 c2 c1 ~1 ~2 ~1 ~1001 ~1002 ~1001 !! caught
+extend_from_slice 13: +1 +1 +2 c1 c2 c1 ~1 ~2 ~1 ~1001 ~1002 ~1001 = ok
+to_vec 1: !! caught
+to_vec 2: +1 !! ~1 caught
+to_vec 3: +1 +2 !! ~1 ~2 caught
+to_vec 4: +1 +2 c1 !! ~1001 ~1 ~2 caught
+to_vec 5: +1 +2 c1 c2 !! ~1 ~2 ~1001 ~1002 caught
+to_vec 6: +1 +2 c1 c2 c1 ~1 !! ~2 ~1001 ~1001 ~1002 caught
+to_vec 7: +1 +2 c1 c2 c1 ~1 ~2 !! ~1001 ~1001 ~1002 caught
+to_vec 8: +1 +2 c1 c2 c1 ~1 ~2 ~1001 !! ~1001 ~1002 caught
+to_vec 9: +1 +2 c1 c2 c1 ~1 ~2 ~1001 ~1001 !! ~1002 caught
+to_vec 10: +1 +2 c1 c2 c1 ~1 ~2 ~1001 ~1001 ~1002 !! caught
+to_vec 11: +1 +2 c1 c2 c1 ~1 ~2 ~1001 ~1001 ~1002 = ok
+concat 1: !! caught
+concat 2: +1 !! ~1 caught
+concat 3: +1 +1 !! ~1 ~1 caught
+concat 4: +1 +1 +2 !! ~1 ~1 ~2 caught
+concat 5: +1 +1 +2 c1 !! ~1001 ~1 ~1 ~2 caught
+concat 6: +1 +1 +2 c1 c1 !! ~1001 ~1001 ~1 ~1 ~2 caught
+concat 7: +1 +1 +2 c1 c1 c2 ~1 !! ~1 ~2 ~1001 ~1001 ~1002 caught
+concat 8: +1 +1 +2 c1 c1 c2 ~1 ~1 !! ~2 ~1001 ~1001 ~1002 caught
+concat 9: +1 +1 +2 c1 c1 c2 ~1 ~1 ~2 !! ~1001 ~1001 ~1002 caught
+concat 10: +1 +1 +2 c1 c1 c2 ~1 ~1 ~2 ~1001 !! ~1001 ~1002 caught
+concat 11: +1 +1 +2 c1 c1 c2 ~1 ~1 ~2 ~1001 ~1001 !! ~1002 caught
+concat 12: +1 +1 +2 c1 c1 c2 ~1 ~1 ~2 ~1001 ~1001 ~1002 !! caught
+concat 13: +1 +1 +2 c1 c1 c2 ~1 ~1 ~2 ~1001 ~1001 ~1002 = ok
+into_boxed 1: !! caught
+into_boxed 2: +1 !! ~1 caught
+into_boxed 3: +1 +2 ~1 !! ~2 caught
+into_boxed 4: +1 +2 ~1 ~2 !! caught
+into_boxed 5: +1 +2 ~1 ~2 = ok
+array try_from 1: !! caught
+array try_from 2: +1 !! ~1 caught
+array try_from 3: +1 +2 ~1 !! ~2 caught
+array try_from 4: +1 +2 ~1 ~2 !! caught
+array try_from 5: +1 +2 ~1 ~2 = ok
+array try_from bad 1: !! caught
+array try_from bad 2: +1 !! ~1 caught
+array try_from bad 3: +1 +2 ~1 !! ~2 caught
+array try_from bad 4: +1 +2 ~1 ~2 !! caught
+array try_from bad 5: +1 +2 ~1 ~2 = ok
+sort 1: !! caught
+sort 2: +3 !! ~3 caught
+sort 3: +3 +1 !! ~1 ~3 caught
+sort 4: +3 +1 +2 !! ~3 ~1 ~2 caught
+sort 5: +3 +1 +2 n3 ~53 !! ~3 ~1 ~2 caught
+sort 6: +3 +1 +2 n3 ~53 !! ~3 ~1 ~2 caught
+sort 7: +3 +1 +2 n3 ~53 n1 ~51 !! ~3 ~1 ~2 caught
+sort 8: +3 +1 +2 n3 ~53 n1 ~51 !! ~3 ~1 ~2 caught
+sort 9: +3 +1 +2 n3 ~53 n1 ~51 n2 ~52 !! ~3 ~1 ~2 caught
+sort 10: +3 +1 +2 n3 ~53 n1 ~51 n2 ~52 ~1 !! ~2 ~3 caught
+sort 11: +3 +1 +2 n3 ~53 n1 ~51 n2 ~52 ~1 ~2 !! ~3 caught
+sort 12: +3 +1 +2 n3 ~53 n1 ~51 n2 ~52 ~1 ~2 ~3 !! caught
+sort 13: +3 +1 +2 n3 ~53 n1 ~51 n2 ~52 ~1 ~2 ~3 = ok
+append 1: !! caught
+append 2: +1 !! ~1 caught
+append 3: +1 +1 !! ~1 ~1 caught
+append 4: +1 +1 +2 ~2 !! ~1 ~1 caught
+append 5: +1 +1 +2 ~2 ~1 !! ~1 caught
+append 6: +1 +1 +2 ~2 ~1 ~1 !! caught
+append 7: +1 +1 +2 ~2 ~1 ~1 = ok
+pop_if 1: !! caught
+pop_if 2: +1 !! ~1 caught
+pop_if 3: +1 +2 !! ~1 ~2 caught
+pop_if 4: +1 +2 n2 ~1 !! ~2 caught
+pop_if 5: +1 +2 n2 ~1 ~2 !! caught
+pop_if 6: +1 +2 n2 ~1 ~2 = ok
+leak 1: !! caught
+leak 2: +1 !! ~1 caught
+leak 3: +1 +2 = ok
+dq push 1: !! caught
+dq push 2: +1 !! ~1 caught
+dq push 3: +1 +2 !! ~1 ~2 caught
+dq push 4: +1 +2 +3 !! ~2 ~3 ~1 caught
+dq push 5: +1 +2 +3 +9 !! ~9 ~2 ~3 ~1 caught
+dq push 6: +1 +2 +3 +9 +8 ~2 !! ~9 ~8 ~3 ~1 caught
+dq push 7: +1 +2 +3 +9 +8 ~2 ~9 !! ~8 ~3 ~1 caught
+dq push 8: +1 +2 +3 +9 +8 ~2 ~9 ~8 !! ~3 ~1 caught
+dq push 9: +1 +2 +3 +9 +8 ~2 ~9 ~8 ~3 !! ~1 caught
+dq push 10: +1 +2 +3 +9 +8 ~2 ~9 ~8 ~3 ~1 !! caught
+dq push 11: +1 +2 +3 +9 +8 ~2 ~9 ~8 ~3 ~1 = ok
+dq retain 1: !! caught
+dq retain 2: +1 !! ~1 caught
+dq retain 3: +1 +2 !! ~1 ~2 caught
+dq retain 4: +1 +2 +3 !! ~1 ~2 ~3 caught
+dq retain 5: +1 +2 +3 +4 !! ~2 ~3 ~4 ~1 caught
+dq retain 6: +1 +2 +3 +4 n2 !! ~2 ~3 ~4 ~1 caught
+dq retain 7: +1 +2 +3 +4 n2 n3 !! ~2 ~3 ~4 ~1 caught
+dq retain 8: +1 +2 +3 +4 n2 n3 n4 !! ~2 ~4 ~3 ~1 caught
+dq retain 9: +1 +2 +3 +4 n2 n3 n4 n1 ~3 !! ~1 ~2 ~4 caught
+dq retain 10: +1 +2 +3 +4 n2 n3 n4 n1 ~3 ~1 !! ~2 ~4 caught
+dq retain 11: +1 +2 +3 +4 n2 n3 n4 n1 ~3 ~1 ~2 !! ~4 caught
+dq retain 12: +1 +2 +3 +4 n2 n3 n4 n1 ~3 ~1 ~2 ~4 !! caught
+dq retain 13: +1 +2 +3 +4 n2 n3 n4 n1 ~3 ~1 ~2 ~4 = ok
+dq truncate 1: !! caught
+dq truncate 2: +1 !! ~1 caught
+dq truncate 3: +1 +2 !! ~1 ~2 caught
+dq truncate 4: +1 +2 +3 !! ~1 ~2 ~3 caught
+dq truncate 5: +1 +2 +3 +4 ~3 !! ~4 ~1 ~2 caught
+dq truncate 6: +1 +2 +3 +4 ~3 ~4 !! ~1 ~2 caught
+dq truncate 7: +1 +2 +3 +4 ~3 ~4 ~1 !! ~2 caught
+dq truncate 8: +1 +2 +3 +4 ~3 ~4 ~1 ~2 !! caught
+dq truncate 9: +1 +2 +3 +4 ~3 ~4 ~1 ~2 = ok
+dq clear 1: !! caught
+dq clear 2: +1 !! ~1 caught
+dq clear 3: +1 +2 !! ~1 ~2 caught
+dq clear 4: +1 +2 +3 !! ~1 ~2 ~3 caught
+dq clear 5: +1 +2 +3 +4 ~2 !! ~3 ~4 ~1 caught
+dq clear 6: +1 +2 +3 +4 ~2 ~3 !! ~4 ~1 caught
+dq clear 7: +1 +2 +3 +4 ~2 ~3 ~4 !! ~1 caught
+dq clear 8: +1 +2 +3 +4 ~2 ~3 ~4 ~1 !! caught
+dq clear 9: +1 +2 +3 +4 ~2 ~3 ~4 ~1 = ok
+dq drain 1: !! caught
+dq drain 2: +1 !! ~1 caught
+dq drain 3: +1 +2 !! ~1 ~2 caught
+dq drain 4: +1 +2 +3 !! ~1 ~2 ~3 caught
+dq drain 5: +1 +2 +3 +4 !! ~1 ~2 ~3 ~4 caught
+dq drain 6: +1 +2 +3 +4 +5 ~3 !! ~4 ~5 ~2 ~1 caught
+dq drain 7: +1 +2 +3 +4 +5 ~3 ~4 !! ~5 ~2 ~1 caught
+dq drain 8: +1 +2 +3 +4 +5 ~3 ~4 ~5 !! ~2 ~1 caught
+dq drain 9: +1 +2 +3 +4 +5 ~3 ~4 ~5 ~2 !! ~1 caught
+dq drain 10: +1 +2 +3 +4 +5 ~3 ~4 ~5 ~2 ~1 !! caught
+dq drain 11: +1 +2 +3 +4 +5 ~3 ~4 ~5 ~2 ~1 = ok
+dq iter 1: !! caught
+dq iter 2: +1 !! ~1 caught
+dq iter 3: +1 +2 !! ~1 ~2 caught
+dq iter 4: +1 +2 +3 !! ~1 ~2 ~3 caught
+dq iter 5: +1 +2 +3 +4 ~2 !! ~3 ~4 ~1 caught
+dq iter 6: +1 +2 +3 +4 ~2 ~1 !! ~3 ~4 caught
+dq iter 7: +1 +2 +3 +4 ~2 ~1 ~3 !! ~4 caught
+dq iter 8: +1 +2 +3 +4 ~2 ~1 ~3 ~4 !! caught
+dq iter 9: +1 +2 +3 +4 ~2 ~1 ~3 ~4 = ok
+dq extend 1: !! caught
+dq extend 2: +1 !! ~1 caught
+dq extend 3: +1 +2 !! ~2 ~1 caught
+dq extend 4: +1 +2 !! ~2 ~1 ~101 caught
+dq extend 5: +1 +2 !! ~2 ~1 ~101 ~100 caught
+dq extend 6: +1 +2 !! ~2 ~1 ~101 ~100 caught
+dq extend 7: +1 +2 +6 ~1 !! ~101 ~100 ~6 ~2 caught
+dq extend 8: +1 +2 +6 ~1 ~101 !! ~100 ~6 ~2 caught
+dq extend 9: +1 +2 +6 ~1 ~101 ~100 !! ~6 ~2 caught
+dq extend 10: +1 +2 +6 ~1 ~101 ~100 ~6 !! ~2 caught
+dq extend 11: +1 +2 +6 ~1 ~101 ~100 ~6 ~2 !! caught
+dq extend 12: +1 +2 +6 ~1 ~101 ~100 ~6 ~2 = ok
+dq clone 1: !! caught
+dq clone 2: +1 !! ~1 caught
+dq clone 3: +1 +2 !! ~1 ~2 caught
+dq clone 4: +1 +2 +3 !! ~2 ~3 ~1 caught
+dq clone 5: +1 +2 +3 c2 !! ~1002 ~2 ~3 ~1 caught
+dq clone 6: +1 +2 +3 c2 c3 !! ~1002 ~1003 ~2 ~3 ~1 caught
+dq clone 7: +1 +2 +3 c2 c3 c1 ~2 !! ~3 ~1 ~1002 ~1003 ~1001 caught
+dq clone 8: +1 +2 +3 c2 c3 c1 ~2 ~3 !! ~1 ~1002 ~1003 ~1001 caught
+dq clone 9: +1 +2 +3 c2 c3 c1 ~2 ~3 ~1 !! ~1002 ~1003 ~1001 caught
+dq clone 10: +1 +2 +3 c2 c3 c1 ~2 ~3 ~1 ~1002 !! ~1003 ~1001 caught
+dq clone 11: +1 +2 +3 c2 c3 c1 ~2 ~3 ~1 ~1002 ~1003 !! ~1001 caught
+dq clone 12: +1 +2 +3 c2 c3 c1 ~2 ~3 ~1 ~1002 ~1003 ~1001 !! caught
+dq clone 13: +1 +2 +3 c2 c3 c1 ~2 ~3 ~1 ~1002 ~1003 ~1001 = ok
+dq split 1: !! caught
+dq split 2: +1 !! ~1 caught
+dq split 3: +1 +2 !! ~1 ~2 caught
+dq split 4: +1 +2 +3 !! ~1 ~2 ~3 caught
+dq split 5: +1 +2 +3 +4 !! ~4 ~1 ~2 ~3 caught
+dq split 6: +1 +2 +3 +4 +1 ~4 !! ~1 ~2 ~3 ~1 caught
+dq split 7: +1 +2 +3 +4 +1 ~4 ~1 !! ~2 ~3 ~1 caught
+dq split 8: +1 +2 +3 +4 +1 ~4 ~1 ~2 !! ~3 ~1 caught
+dq split 9: +1 +2 +3 +4 +1 ~4 ~1 ~2 ~3 !! ~1 caught
+dq split 10: +1 +2 +3 +4 +1 ~4 ~1 ~2 ~3 ~1 !! caught
+dq split 11: +1 +2 +3 +4 +1 ~4 ~1 ~2 ~3 ~1 = ok
+dq swap 1: !! caught
+dq swap 2: +1 !! ~1 caught
+dq swap 3: +1 +2 !! ~1 ~2 caught
+dq swap 4: +1 +2 +3 ~2 !! ~1 ~3 caught
+dq swap 5: +1 +2 +3 ~2 ~3 !! ~1 caught
+dq swap 6: +1 +2 +3 ~2 ~3 ~1 !! caught
+dq swap 7: +1 +2 +3 ~2 ~3 ~1 = ok
+dq drop 1: !! caught
+dq drop 2: +1 !! ~1 caught
+dq drop 3: +1 +2 !! ~1 ~2 caught
+dq drop 4: +1 +2 +3 !! ~1 ~2 ~3 caught
+dq drop 5: +1 +2 +3 +4 ~2 !! ~3 ~4 ~1 caught
+dq drop 6: +1 +2 +3 +4 ~2 ~3 !! ~4 ~1 caught
+dq drop 7: +1 +2 +3 +4 ~2 ~3 ~4 !! ~1 caught
+dq drop 8: +1 +2 +3 +4 ~2 ~3 ~4 ~1 !! caught
+dq drop 9: +1 +2 +3 +4 ~2 ~3 ~4 ~1 = ok
+ll 1: !! caught
+ll 2: !! ~102 caught
+ll 3: !! ~102 ~101 caught
+ll 4: !! ~102 ~101 ~100 caught
+ll 5: !! ~102 ~101 ~100 caught
+ll 6: +1 ~100 !! ~1 ~102 ~101 caught
+ll 7: +1 ~100 !! ~102 ~101 ~1 caught
+ll 8: +1 ~100 +2 ~102 !! ~101 ~1 ~2 caught
+ll 9: +1 ~100 +2 ~102 ~101 !! ~1 ~2 caught
+ll 10: +1 ~100 +2 ~102 ~101 ~1 !! ~2 caught
+ll 11: +1 ~100 +2 ~102 ~101 ~1 ~2 !! caught
+ll 12: +1 ~100 +2 ~102 ~101 ~1 ~2 = ok
+ll clear 1: !! caught
+ll clear 2: !! ~102 caught
+ll clear 3: !! ~102 ~101 caught
+ll clear 4: !! ~102 ~101 ~100 caught
+ll clear 5: ~102 !! ~101 ~100 caught
+ll clear 6: ~102 ~101 !! ~100 caught
+ll clear 7: ~102 ~101 ~100 !! caught
+ll clear 8: ~102 ~101 ~100 = ok
+bm insert 1: !! caught
+bm insert 2: n1 !! caught
+bm insert 3: n1 +1 !! ~1 caught
+bm insert 4: n1 +1 n1 !! ~1 caught
+bm insert 5: n1 +1 n1 +2 ~1 !! ~2 caught
+bm insert 6: n1 +1 n1 +2 ~1 ~2 !! caught
+bm insert 7: n1 +1 n1 +2 ~1 ~2 = ok
+bm retain 1: !! caught
+bm retain 2: +1 !! ~1 caught
+bm retain 3: +1 +2 !! ~1 ~2 caught
+bm retain 4: +1 +2 +3 !! ~1 ~2 ~3 caught
+bm retain 5: +1 +2 +3 +4 !! ~1 ~2 ~3 ~4 caught
+bm retain 6: +1 +2 +3 +4 n1 ~1 !! ~2 ~3 ~4 caught
+bm retain 7: +1 +2 +3 +4 n1 ~1 !! ~2 ~3 ~4 caught
+bm retain 8: +1 +2 +3 +4 n1 ~1 n2 !! ~2 ~3 ~4 caught
+bm retain 9: +1 +2 +3 +4 n1 ~1 n2 n3 ~3 !! ~2 ~4 caught
+bm retain 10: +1 +2 +3 +4 n1 ~1 n2 n3 ~3 !! ~2 ~4 caught
+bm retain 11: +1 +2 +3 +4 n1 ~1 n2 n3 ~3 n4 ~2 !! ~4 caught
+bm retain 12: +1 +2 +3 +4 n1 ~1 n2 n3 ~3 n4 ~2 ~4 !! caught
+bm retain 13: +1 +2 +3 +4 n1 ~1 n2 n3 ~3 n4 ~2 ~4 = ok
+bm pop 1: !! caught
+bm pop 2: +1 !! ~1 caught
+bm pop 3: +1 +2 !! ~1 ~2 caught
+bm pop 4: +1 +2 +3 !! ~1 ~2 ~3 caught
+bm pop 5: +1 +2 +3 +4 ~1 !! ~2 ~3 ~4 caught
+bm pop 6: +1 +2 +3 +4 ~1 ~4 !! ~2 ~3 caught
+bm pop 7: +1 +2 +3 +4 ~1 ~4 ~2 !! ~3 caught
+bm pop 8: +1 +2 +3 +4 ~1 ~4 ~2 ~3 !! caught
+bm pop 9: +1 +2 +3 +4 ~1 ~4 ~2 ~3 = ok
+bm entry 1: !! caught
+bm entry 2: +1 !! ~2 caught
+bm entry 3: +1 +2 ~2 !! ~2 caught
+bm entry 4: +1 +2 ~2 !! ~2 caught
+bm entry 5: +1 +2 ~2 +3 ~2 !! ~3 caught
+bm entry 6: +1 +2 ~2 +3 ~2 ~3 !! caught
+bm entry 7: +1 +2 ~2 +3 ~2 ~3 = ok
+bm into 1: !! caught
+bm into 2: +1 !! ~1 caught
+bm into 3: +1 +2 !! ~1 ~2 caught
+bm into 4: +1 +2 +3 !! ~3 ~1 ~2 caught
+bm into 5: +1 +2 +3 n6 ~3 !! ~1 ~2 caught
+bm into 6: +1 +2 +3 n6 ~3 !! ~2 ~1 caught
+bm into 7: +1 +2 +3 n6 ~3 n4 ~2 !! ~1 caught
+bm into 8: +1 +2 +3 n6 ~3 n4 ~2 !! ~1 caught
+bm into 9: +1 +2 +3 n6 ~3 n4 ~2 n2 ~1 !! caught
+bm into 10: +1 +2 +3 n6 ~3 n4 ~2 n2 ~1 = ok
+bm split 1: !! caught
+bm split 2: +1 !! ~1 caught
+bm split 3: +1 +2 !! ~1 ~2 caught
+bm split 4: +1 +2 +3 !! ~1 ~2 ~3 caught
+bm split 5: +1 +2 +3 +4 !! ~3 ~4 ~1 ~2 caught
+bm split 6: +1 +2 +3 +4 +9 ~1 !! ~3 ~4 ~2 caught
+bm split 7: +1 +2 +3 +4 +9 ~1 ~3 !! ~4 ~9 ~2 caught
+bm split 8: +1 +2 +3 +4 +9 ~1 ~3 ~4 !! ~9 ~2 caught
+bm split 9: +1 +2 +3 +4 +9 ~1 ~3 ~4 ~9 !! ~2 caught
+bm split 10: +1 +2 +3 +4 +9 ~1 ~3 ~4 ~9 ~2 !! caught
+bm split 11: +1 +2 +3 +4 +9 ~1 ~3 ~4 ~9 ~2 = ok
+bm clone 1: !! caught
+bm clone 2: +1 !! ~1 caught
+bm clone 3: +1 +2 !! ~1 ~2 caught
+bm clone 4: +1 +2 +3 !! ~1 ~2 ~3 caught
+bm clone 5: +1 +2 +3 c1 !! ~1001 ~1 ~2 ~3 caught
+bm clone 6: +1 +2 +3 c1 c2 !! ~1001 ~1002 ~1 ~2 ~3 caught
+bm clone 7: +1 +2 +3 c1 c2 c3 ~1 !! ~2 ~3 ~1001 ~1002 ~1003 caught
+bm clone 8: +1 +2 +3 c1 c2 c3 ~1 ~2 !! ~3 ~1001 ~1002 ~1003 caught
+bm clone 9: +1 +2 +3 c1 c2 c3 ~1 ~2 ~3 !! ~1001 ~1002 ~1003 caught
+bm clone 10: +1 +2 +3 c1 c2 c3 ~1 ~2 ~3 ~1001 !! ~1002 ~1003 caught
+bm clone 11: +1 +2 +3 c1 c2 c3 ~1 ~2 ~3 ~1001 ~1002 !! ~1003 caught
+bm clone 12: +1 +2 +3 c1 c2 c3 ~1 ~2 ~3 ~1001 ~1002 ~1003 !! caught
+bm clone 13: +1 +2 +3 c1 c2 c3 ~1 ~2 ~3 ~1001 ~1002 ~1003 = ok
+bm clear 1: !! caught
+bm clear 2: +1 !! ~1 caught
+bm clear 3: +1 +2 !! ~1 ~2 caught
+bm clear 4: +1 +2 +3 ~1 !! ~2 ~3 caught
+bm clear 5: +1 +2 +3 ~1 ~2 !! ~3 caught
+bm clear 6: +1 +2 +3 ~1 ~2 ~3 !! caught
+bm clear 7: +1 +2 +3 ~1 ~2 ~3 = ok
+bm values 1: !! caught
+bm values 2: +1 !! ~1 caught
+bm values 3: +1 +2 !! ~1 ~2 caught
+bm values 4: +1 +2 +3 ~1 !! ~2 ~3 caught
+bm values 5: +1 +2 +3 ~1 !! ~2 ~3 caught
+bm values 6: +1 +2 +3 ~1 n5 ~2 !! ~3 caught
+bm values 7: +1 +2 +3 ~1 n5 ~2 ~3 !! caught
+bm values 8: +1 +2 +3 ~1 n5 ~2 ~3 = ok
+hm one 1: !! caught
+hm one 2: +1 !! ~1 caught
+hm one 3: +1 +2 ~1 !! ~2 caught
+hm one 4: +1 +2 ~1 !! ~2 caught
+hm one 5: +1 +2 ~1 c2 ~2 !! ~1002 caught
+hm one 6: +1 +2 ~1 c2 ~2 ~1002 !! caught
+hm one 7: +1 +2 ~1 c2 ~2 ~1002 = ok
+hm drain 1: !! caught
+hm drain 2: +1 !! ~1 caught
+hm drain 3: +1 n1 ~1 !! caught
+hm drain 4: +1 n1 ~1 = ok
+heap 1: = ok
+cell 1: !! caught
+cell 2: +1 !! ~1 caught
+cell 3: +1 +2 ~2 !! ~1 caught
+cell 4: +1 +2 ~2 ~1 !! caught
+cell 5: +1 +2 ~2 ~1 = ok
+refcell 1: !! caught
+refcell 2: +1 !! ~1 caught
+refcell 3: +1 +2 ~1 !! ~2 caught
+refcell 4: +1 +2 ~1 !! ~2 caught
+refcell 5: +1 +2 ~1 +3 ~2 !! ~3 caught
+refcell 6: +1 +2 ~1 +3 ~2 !! ~3 caught
+refcell 7: +1 +2 ~1 +3 ~2 +5 ~3 !! ~5 caught
+refcell 8: +1 +2 ~1 +3 ~2 +5 ~3 ~5 !! caught
+refcell 9: +1 +2 ~1 +3 ~2 +5 ~3 ~5 = ok
+refcell clone 1: !! caught
+refcell clone 2: +1 !! ~1 caught
+refcell clone 3: +1 c1 ~1 !! ~1001 caught
+refcell clone 4: +1 c1 ~1 ~1001 !! caught
+refcell clone 5: +1 c1 ~1 ~1001 = ok
+oncecell 1: !! caught
+oncecell 2: +1 !! ~1 caught
+oncecell 3: +1 +2 ~2 !! ~1 caught
+oncecell 4: +1 +2 ~2 ~1 !! caught
+oncecell 5: +1 +2 ~2 ~1 = ok
+oncecell init 1: !! caught
+oncecell init 2: n1 !! caught
+oncecell init 3: n1 +2 ~2 !! caught
+oncecell init 4: n1 +2 ~2 = ok
+lazy 1: !! caught
+lazy 2: n3 !! caught
+lazy 3: n3 n1 !! caught
+lazy 4: n3 n1 +2 ~2 !! caught
+lazy 5: n3 n1 +2 ~2 = ok
+rc 1: !! caught
+rc 2: +1 !! ~1 caught
+rc 3: +1 +2 ~1 !! ~2 caught
+rc 4: +1 +2 ~1 !! ~2 caught
+rc 5: +1 +2 ~1 +3 ~3 !! ~2 caught
+rc 6: +1 +2 ~1 +3 ~3 ~2 !! caught
+rc 7: +1 +2 ~1 +3 ~3 ~2 = ok
+rc into_inner 1: !! caught
+rc into_inner 2: +1 ~1 !! caught
+rc into_inner 3: +1 ~1 = ok
+rc cyclic 1: !! caught
+rc cyclic 2: +1 !! ~1 caught
+rc cyclic 3: +1 n1 ~1 !! caught
+rc cyclic 4: +1 n1 ~1 = ok
+rc unwrap_or_clone 1: !! caught
+rc unwrap_or_clone 2: +1 !! ~1 caught
+rc unwrap_or_clone 3: +1 c1 ~1 !! ~1001 caught
+rc unwrap_or_clone 4: +1 c1 ~1 ~1001 !! caught
+rc unwrap_or_clone 5: +1 c1 ~1 ~1001 = ok
+box 1: !! caught
+box 2: +1 !! ~1 caught
+box 3: +1 +2 ~1 !! ~2 caught
+box 4: +1 +2 ~1 !! ~2 caught
+box 5: +1 +2 ~1 +3 !! ~2 ~3 caught
+box 6: +1 +2 ~1 +3 +4 !! ~4 ~2 ~3 caught
+box 7: +1 +2 ~1 +3 +4 +5 ~5 !! ~4 ~2 ~3 caught
+box 8: +1 +2 ~1 +3 +4 +5 ~5 ~4 !! ~2 ~3 caught
+box 9: +1 +2 ~1 +3 +4 +5 ~5 ~4 ~2 !! ~3 caught
+box 10: +1 +2 ~1 +3 +4 +5 ~5 ~4 ~2 ~3 !! caught
+box 11: +1 +2 ~1 +3 +4 +5 ~5 ~4 ~2 ~3 = ok
+box clone 1: !! caught
+box clone 2: +1 !! ~1 caught
+box clone 3: +1 +2 !! ~1 ~2 caught
+box clone 4: +1 +2 c1 !! ~1001 ~1 ~2 caught
+box clone 5: +1 +2 c1 c2 ~1001 !! ~1002 ~1 ~2 caught
+box clone 6: +1 +2 c1 c2 ~1001 ~1002 !! ~1 ~2 caught
+box clone 7: +1 +2 c1 c2 ~1001 ~1002 ~1 !! ~2 caught
+box clone 8: +1 +2 c1 c2 ~1001 ~1002 ~1 ~2 !! caught
+box clone 9: +1 +2 c1 c2 ~1001 ~1002 ~1 ~2 = ok

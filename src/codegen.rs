@@ -8674,12 +8674,10 @@ impl Gen {
             return false;
         }
         let first = matches!(&args[0].kind, ExprKind::Int(n, _) if n == "0");
-        let clones = self.risky.contains("clone");
         let compares = ["hash", "eq", "cmp", "partial_cmp"].iter().any(|f| self.risky.contains(*f));
         match (sig.owner.as_str(), sig.name.as_str()) {
             ("Vec" | "VecDeque", "insert") => !first,
             ("Vec", "splice") | ("RefCell", "replace") => true,
-            ("Vec" | "VecDeque", "fill") => clones,
             ("HashMap" | "HashSet" | "BTreeMap" | "BTreeSet", "insert" | "entry" | "replace") => compares && !payload(recv_ty).is_empty(),
             _ => false,
         }

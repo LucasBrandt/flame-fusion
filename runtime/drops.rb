@@ -116,7 +116,8 @@ module Rust
     def fill_with(v)
       return toss(v) if @x.empty?
       last = @x.size - 1
-      @x.each_index { |i| put(i, i < last ? (block_given? ? yield(v) : v.deep_dup) : v) }
+      Rust.or_drop(-> { toss(v) }) { last.times { |i| put(i, block_given? ? yield(v) : v.deep_dup) } }
+      put(last, v)
       nil
     end
 
@@ -209,15 +210,26 @@ module Rust
     def append_all(other)
       return @x.append_all(other) if @x.empty?
       twice = []
-      other.each do |k, v|
+      pairs = other.to_a
+      other.clear
+      at = 0
+      while at < pairs.size
+        k, v = pairs[at]
+        at += 1
         old = @x.insert(k, v)
         next if old.none?
-        toss(old.unwrap, 1)
+        begin
+          toss(old.unwrap, 1)
+        rescue StandardError
+          # The new one was on its way, and gets lost.
+          @x.remove(k)
+          Rust.in_spite(pairs[at..]) { |a, b| toss_pair(a, b) }
+          raise
+        end
         # The first pair is not dealt with in the loop, so its key stays until the end.
-        twice.empty? && k.equal?(other.ks[0]) ? twice << k : toss(k)
+        at == 1 ? twice << k : toss(k)
       end
       toss_all(twice)
-      other.clear
     end
 
     def keys = TidyPairs.new(@x.iter, 0, @parts)

@@ -1006,9 +1006,11 @@ module Rust
 
     def unwrap_or_clone
       return try_unwrap.unwrap if @strong == 1
-      x = @v.deep_dup
-      release
-      x
+      begin
+        @v.deep_dup
+      ensure
+        release
+      end
     end
 
     # Rc::map, which reuses the allocation if nobody else has it.
@@ -1788,14 +1790,41 @@ module Rust
     def release
       return unless @list
       list, @list = @list, nil
-      super
-      done = true
-      list.splice_at(@range, @items, *@how)
-    ensure
-      unless done || list.nil?
-        list.splice_at(@range, [], *@how)
+      got = []
+      begin
+        super
+        @items = Rust.iter(@items)
+        lo, hi = list.bounds(@range)
+        fetch(got, hi < list.size ? hi - lo : nil)
+      ensure
+        # What had found its place by the time something panicked stays there.
+        list.splice_at(@range, got, *@how)
         Rust.drop(@items)
       end
+    end
+
+    # First the gap is filled, then as much room made as there are items for certain. Only the rest is collected.
+    def fetch(got, gap)
+      return @items.each { |x| got << x } unless gap
+      least = nil
+      until got.size == gap && (least || (gap += least = @items.hint[0]) == got.size)
+        return if DONE.equal?(x = @items.pull)
+        got << x
+      end
+      got.concat(collected)
+    end
+
+    # As Vec's from_iter: how many more there are is asked after the first.
+    def collected
+      rest = []
+      return rest if DONE.equal?(x = @items.pull)
+      rest << x
+      @items.hint
+      @items.each { |y| rest << y }
+      rest
+    rescue StandardError
+      Rust.in_spite(rest) { |y| @items.toss(y) }
+      raise
     end
 
     # What std leaves of the list if it does not get to put it together again.
@@ -2556,7 +2585,14 @@ module Rust
     def release = Rust.in_spite([@it, @front, @rear].compact, &:release)
     def end_of_front = (it, @front = @front, nil; it&.release)
     def end_of_rear = (it, @rear = @rear, nil; it&.release)
-    def fold_each(&) = through(:fold_each, &)
+    # Whoever takes all of it holds the iterator that is being worked on, and lets go of that first.
+    def fold_each(&)
+      through(:fold_each, &)
+    rescue StandardError
+      end_of_front
+      raise
+    end
+
     def try_each(&) = through(:try_each, &)
 
     def through(how, &)
