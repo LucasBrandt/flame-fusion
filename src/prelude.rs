@@ -52,13 +52,19 @@ pub fn parse_std(src: &str, low: bool) -> Parser {
     let mut rest = String::new();
     let mut late = Vec::new();
     let mut of = 0;
+    let mut module = "";
+    let mut std_fns = HashSet::new();
     for (i, line) in src.lines().enumerate() {
         if line.starts_with("impl") {
             of = first + i;
+            module = line[4..].trim_end_matches('{').trim();
         } else if line.starts_with('}') {
             of = 0;
         } else if of > 0 {
             if let Some(name) = only_method(line) {
+                if module.starts_with(|c: char| c.is_lowercase()) {
+                    std_fns.insert(format!("{}::{}", module, name));
+                }
                 late.push(Late { name: name.to_string(), of, line: first + i, text: line.to_string() });
                 rest.push('\n');
                 continue;
@@ -70,6 +76,7 @@ pub fn parse_std(src: &str, low: bool) -> Parser {
     let mut p = Parser::over(lex(&rest, 0, first), 0);
     p.low = low;
     p.late = late;
+    p.std_fns = std_fns;
     // `#[cfg(low)]` marks what only exists for programs that look at memory.
     let cfgs = if low { vec!["low".to_string()] } else { Vec::new() };
     p.mods.crates.push(Crate { name: "std".to_string(), edition: 2021, cfgs: cfgs.into_iter().collect(), ..Crate::default() });

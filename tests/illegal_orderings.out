@@ -1,0 +1,13 @@
+Relaxed load 0
+Relaxed store
+Relaxed cx Ok(1)
+Acquire load 2
+Acquire cx Err(2)
+Acquire fence
+Release store
+Release fence
+AcqRel fence
+SeqCst load 1
+SeqCst store
+SeqCst cx Ok(1)
+SeqCst fence

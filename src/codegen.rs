@@ -2575,6 +2575,12 @@ impl Gen {
                 return s;
             }
             let trait_name = &name[4..];
+            if let (Ty::Ref(x), Ty::Ref(_), "Any") = (have, want, trait_name) {
+                if let Ty::Ref(_) | Ty::RefMut(_) = &**x {
+                    let k = self.vtable(x, &bare); // `&"x" as &dyn Any` is a &str, not a str
+                    return format!("\u{5}{}\u{6}{}\u{7}", k, s);
+                }
+            }
             if let (Ty::Ref(_), Ty::Con(_, _), "Any") = (have, want, trait_name) {
                 // `Box::new("x")` holds a &str, not a str.
                 let k = self.vtable(have, &object_trait(&target));

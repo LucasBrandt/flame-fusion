@@ -1,0 +1,2 @@
+#[derive(Debug)] struct F(i32); impl Clone for F { fn clone(&self) -> F { F(-self.0) } }
+fn main() { let a = [F(1), F(2)].into_iter(); println!("{:?}", a.clone().next()); let b = IntoIterator::into_iter([F(1), F(2)]); println!("{:?}", b.clone().next()); let c = vec![F(3)].into_iter(); println!("{:?}", c.clone().next()); let d = IntoIterator::into_iter(vec![F(3)]); println!("{:?}", d.clone().next()); }

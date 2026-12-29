@@ -481,6 +481,7 @@ impl Cx {
             };
             match &self.shallow(&owner) {
                 Ty::Param(_) | Ty::Proj(_, _, _) => return Err(Stop::Unknown),
+                Ty::Con(n, _) if n == "char" && name.starts_with("MAX_LEN_UTF") => return Ok(Val::Int(if name.ends_with("16") { 2 } else { 4 }, "usize".to_string())),
                 Ty::Con(n, _) if is_int(n) && ["BITS", "MAX", "MIN"].contains(&name.as_str()) => {
                     let bits = int_bits(n);
                     return match name.as_str() {

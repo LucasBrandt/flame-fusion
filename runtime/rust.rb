@@ -312,6 +312,7 @@ module Rust
     Equal = unit(:Equal, 0)
     Greater = unit(:Greater, 1)
     %i[Relaxed Release Acquire AcqRel SeqCst].each { |n| const_set(n, unit(n, 9)) }
+    def self.fence(o, line = 4822) = o.equal?(Relaxed) ? Rust.panic_in("core/src/sync/atomic.rs:#{line}:24", "there is no such thing as a relaxed fence") : nil
     def self.of(n) = n < 0 ? Less : (n > 0 ? Greater : Equal)
 
     def reverse = Ordering.of(-discr)
@@ -4582,8 +4583,8 @@ module Rust
   class Atomic < Cell
     def initialize(v, type) = (@v, @type, @m = v, type, ::Thread::Mutex.new)
     def deep_dup = self.class.new(v, @type)
-    def load(_) = v
-    def store(x, _) = (@m.synchronize { self.v = x }; nil)
+    def load(o) = o.equal?(Ordering::Release) || o.equal?(Ordering::AcqRel) ? illegal(o, :load) : v
+    def store(x, o) = o.equal?(Ordering::Acquire) || o.equal?(Ordering::AcqRel) ? illegal(o, :store) : (@m.synchronize { self.v = x }; nil)
     def swap(x, _) = step { x }
     def fetch_add(x, _) = step { |v| v + x }
     def fetch_sub(x, _) = step { |v| v - x }
@@ -4605,7 +4606,15 @@ module Rust
       end
     end
 
-    def compare_exchange(want, new, _, _)
+    # Somebody made up the ordering while running, or rustc would have said so.
+    def illegal(o, what, at = what == :load ? [4323, 4322] : [4307, 4306])
+      both = o.equal?(Ordering::AcqRel)
+      name = both ? "an acquire-release" : o.equal?(Ordering::Release) ? "a release" : "an acquire"
+      Rust.panic_in("core/src/sync/atomic.rs:#{both ? "#{at[0]}:#{what == "failure ordering" ? 28 : 23}" : "#{at[1]}:#{what == "failure ordering" ? 29 : 24}"}", "there is no such thing as #{name} #{what}")
+    end
+
+    def compare_exchange(want, new, _, o, at = [4443, 4444])
+      return illegal(o, "failure ordering", at) if o.equal?(Ordering::Release) || o.equal?(Ordering::AcqRel)
       @m.synchronize do
         old = v
         next Err[old] unless old == want
@@ -4615,7 +4624,8 @@ module Rust
     end
 
     # The closure runs outside the lock, and again if somebody was faster.
-    def fetch_update(_, _)
+    def fetch_update(_, o)
+      load(o)
       loop do
         old = v
         new = yield(old)

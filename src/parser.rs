@@ -53,6 +53,7 @@ pub struct Parser {
     vague: String, // the last thing in a type that rustc's names tell apart and `Ty` does not
     of_impl: String, // how the full path of the next method starts
     pub late: Vec<Late>, // of std.rsi: see prelude.rs
+    pub std_fns: HashSet<String>, // its functions: "thread::spawn"
     pub words: HashSet<String>, // every name in the source
     pub prog: Program,
 }
@@ -212,6 +213,7 @@ pub fn parse_crates(crates: Vec<Crate>, std: &Parser, bridge: Bridge) -> Parser 
         p.mods.variants.insert(e.name.clone(), e.variants.iter().map(|v| v.name.clone()).collect());
     }
     p.mods.std = p.mods.taken.clone();
+    p.mods.std_fns = std.std_fns.clone();
     p.mods.crates = crates;
     let main = p.mods.crates.len() - 1;
     p.mods.main = main;
@@ -535,6 +537,7 @@ impl Parser {
             vague: String::new(),
             of_impl: String::new(),
             late: Vec::new(),
+            std_fns: HashSet::new(),
             words: HashSet::new(),
             prog: Program::default(),
         }
@@ -2497,6 +2500,7 @@ impl Parser {
             } else if self.toks[self.pos].suffix != "~" && self.eat("(") {
                 let mut args = self.args(")");
                 let same = match &e.kind {
+                    ExprKind::Path(p) if p.canon == ["IntoIterator", "into_iter"] && p.owner.is_none() && args.len() == 1 && self.edition(self.pos - 1) > 2018 => &["into_iter"],
                     ExprKind::Path(p) if args.len() == 1 && !self.own_trait_in(p) => by_method(p),
                     _ => &[],
                 };

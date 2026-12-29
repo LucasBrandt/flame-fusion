@@ -49,6 +49,7 @@ pub struct Modules {
     pub types: HashSet<String>, // full names of structs, enums and unions
     pub no_value: HashSet<String>, // types and traits whose bare name means nothing in an expression
     pub std: HashSet<String>,
+    pub std_fns: HashSet<String>, // "thread::spawn"
     pub crates: Vec<Crate>,
     pub krate: usize, // the one being read
     pub main: usize,  // the program itself
@@ -751,6 +752,12 @@ impl Modules {
             }
         }
         for g in &module.globs {
+            // `use std::thread::*;`
+            let of = &g.path[g.path.len() - 1];
+            if segs.len() == 1 && ["std", "core", "alloc"].contains(&g.path[0].as_str()) && self.std_fns.contains(&format!("{}::{}", of, name)) {
+                second = second.or(Some(Found::Item(vec![of.clone(), name.clone()])));
+                continue;
+            }
             match self.lookup(m, &g.path, true, seen) {
                 Some(Found::Module(target)) => {
                     if target != m && self.sees(m, target, name) {
@@ -787,6 +794,10 @@ impl Modules {
                         out.extend(segs.to_vec());
                         return Some(Found::Item(out));
                     }
+                }
+                // `use Ordering::*`, where the Ordering came with a `use std::sync::atomic::*`.
+                None if g.path.len() == 1 && segs.len() == 1 && self.variants.get(&g.path[0]).is_some_and(|v| v.contains(name)) => {
+                    return Some(Found::Item(vec![g.path[0].clone(), name.clone()]));
                 }
                 None => {}
             }

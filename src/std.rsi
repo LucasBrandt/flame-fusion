@@ -1622,7 +1622,7 @@ impl Atomic_ {
     fn fetch_and(&self, x: _T_, o: Ordering) -> _T_;
     fn fetch_xor(&self, x: _T_, o: Ordering) -> _T_;
     fn compare_exchange(&self, a: _T_, b: _T_, x: Ordering, y: Ordering) -> Result<_T_, _T_>;
-    #[rb("$0.compare_exchange($1, $2, $3, $4)")] fn compare_exchange_weak(&self, a: _T_, b: _T_, x: Ordering, y: Ordering) -> Result<_T_, _T_>;
+    #[rb("$0.compare_exchange($1, $2, $3, $4, [4509, 4510])")] fn compare_exchange_weak(&self, a: _T_, b: _T_, x: Ordering, y: Ordering) -> Result<_T_, _T_>;
     #[rb("$0.v")] fn into_inner(self) -> _T_;
     #[rb("Rust::Atomic.new($1, :_T_)")] fn from(x: _T_) -> Atomic_;
     #[rb("Rust::AtomicView.new($1, :_T_)")] fn from_ptr(x: *mut _T_) -> &Atomic_;
@@ -1646,7 +1646,7 @@ impl<T> AtomicPtr<T> {
     #[rb("$0.store($1, $2)")] fn store(&self, x: *mut T, o: Ordering);
     #[rb("$0.swap($1, $2)")] fn swap(&self, x: *mut T, o: Ordering) -> *mut T;
     #[rb("$0.compare_exchange($1, $2, $3, $4)")] fn compare_exchange(&self, a: *mut T, b: *mut T, x: Ordering, y: Ordering) -> Result<*mut T, *mut T>;
-    #[rb("$0.compare_exchange($1, $2, $3, $4)")] fn compare_exchange_weak(&self, a: *mut T, b: *mut T, x: Ordering, y: Ordering) -> Result<*mut T, *mut T>;
+    #[rb("$0.compare_exchange($1, $2, $3, $4, [4509, 4510])")] fn compare_exchange_weak(&self, a: *mut T, b: *mut T, x: Ordering, y: Ordering) -> Result<*mut T, *mut T>;
     #[rb("$0.compare_exchange($1, $2, $3, $3).either")] fn compare_and_swap(&self, a: *mut T, b: *mut T, x: Ordering) -> *mut T;
     #[rb("$0.fetch_update($1, $2)")] fn fetch_update<F: Fn(*mut T) -> Option<*mut T>>(&self, a: Ordering, b: Ordering, f: F) -> Result<*mut T, *mut T>;
     #[rb("$0.fetch_update($1, $2)")] fn try_update<F: Fn(*mut T) -> Option<*mut T>>(&self, a: Ordering, b: Ordering, f: F) -> Result<*mut T, *mut T>;
@@ -1664,8 +1664,8 @@ impl<T> AtomicPtr<T> {
 }
 
 impl atomic {
-    #[rb("nil")] fn fence(o: Ordering);
-    #[rb("nil")] fn compiler_fence(o: Ordering);
+    #[rb("Rust::Ordering.fence($1)")] fn fence(o: Ordering);
+    #[rb("Rust::Ordering.fence($1, 4907)")] fn compiler_fence(o: Ordering);
 }
 
 impl Builder {
@@ -2057,8 +2057,8 @@ impl Layout {
 }
 
 impl atomic {
-    #[rb("nil")] fn fence(o: Ordering);
-    #[rb("nil")] fn compiler_fence(o: Ordering);
+    #[rb("Rust::Ordering.fence($1)")] fn fence(o: Ordering);
+    #[rb("Rust::Ordering.fence($1, 4907)")] fn compiler_fence(o: Ordering);
 }
 
 impl hint {

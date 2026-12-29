@@ -1,0 +1,55 @@
+
+thread 'main' panicked at std:core/src/sync/atomic.rs:4822:24:
+there is no such thing as a relaxed fence
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at std:core/src/sync/atomic.rs:4907:24:
+there is no such thing as a relaxed fence
+
+thread 'main' panicked at std:core/src/sync/atomic.rs:4306:24:
+there is no such thing as an acquire store
+
+thread 'main' panicked at std:core/src/sync/atomic.rs:4306:24:
+there is no such thing as an acquire store
+
+thread 'main' panicked at std:core/src/sync/atomic.rs:4306:24:
+there is no such thing as an acquire store
+
+thread 'main' panicked at std:core/src/sync/atomic.rs:4322:24:
+there is no such thing as a release load
+
+thread 'main' panicked at std:core/src/sync/atomic.rs:4322:24:
+there is no such thing as a release load
+
+thread 'main' panicked at std:core/src/sync/atomic.rs:4444:29:
+there is no such thing as a release failure ordering
+
+thread 'main' panicked at std:core/src/sync/atomic.rs:4510:29:
+there is no such thing as a release failure ordering
+
+thread 'main' panicked at std:core/src/sync/atomic.rs:4322:24:
+there is no such thing as a release load
+
+thread 'main' panicked at std:core/src/sync/atomic.rs:4323:23:
+there is no such thing as an acquire-release load
+
+thread 'main' panicked at std:core/src/sync/atomic.rs:4323:23:
+there is no such thing as an acquire-release load
+
+thread 'main' panicked at std:core/src/sync/atomic.rs:4307:23:
+there is no such thing as an acquire-release store
+
+thread 'main' panicked at std:core/src/sync/atomic.rs:4307:23:
+there is no such thing as an acquire-release store
+
+thread 'main' panicked at std:core/src/sync/atomic.rs:4307:23:
+there is no such thing as an acquire-release store
+
+thread 'main' panicked at std:core/src/sync/atomic.rs:4443:28:
+there is no such thing as an acquire-release failure ordering
+
+thread 'main' panicked at std:core/src/sync/atomic.rs:4509:28:
+there is no such thing as an acquire-release failure ordering
+
+thread 'main' panicked at std:core/src/sync/atomic.rs:4323:23:
+there is no such thing as an acquire-release load
