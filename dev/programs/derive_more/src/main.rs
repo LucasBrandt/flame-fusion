@@ -1,0 +1,4 @@
+use derive_more::{Add, AddAssign, Constructor, Deref, Display, From, FromStr, Into, IsVariant, Mul, Not, Sum, Unwrap};
+#[derive(Debug, Clone, Copy, PartialEq, Add, AddAssign, Sum, From, Into, Mul, Display, Constructor)] #[display("({x}, {y})")] struct P { x: i32, y: i32 }
+#[derive(Debug, PartialEq, FromStr, Deref, Display, Not, Clone, Copy)] struct N(i32); #[derive(Debug, IsVariant, Unwrap, From)] enum E { A(i32), B(String), #[from(ignore)] C }
+fn main() { let a = P::new(1, 2); let mut b = a + P { x: 3, y: 4 }; b += a; println!("{} {:?}", b, b * 2); let s: P = vec![a, b].into_iter().sum(); println!("{}", s); let t: (i32, i32) = s.into(); println!("{:?} {}", t, P::from((7, 8))); let n: N = "42".parse().unwrap(); println!("{} {} {:?}", n, *n + 1, !n); let e: E = 5.into(); println!("{} {} {:?}", e.is_a(), E::C.is_b(), E::from("x".to_string()).unwrap_b()); println!("{}", e.unwrap_a()); }

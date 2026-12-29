@@ -1,0 +1,14 @@
+A A(1); &A A(1); &mut A A(1); Box A(2); Rc A(3); &&A A(1); Opt Some(A(1)); Opt& Some(A(1)); Vec [A(1)]; slice [A(1)]; Vec& [A(1)]; Cow "c"; str "s"; String "t"; &String "u"; Bstr "v"; tup (A(1), A(1)); arr [A(1)]; Box& A(1); 
+A A(1); &A A(1); &mut A A(1); Box A(2); Rc A(3); &&A A(1); Opt& Some(A(1)); Vec& [A(1)]; Box& A(1); &A A(2); &A A(3); 
+A+A A+&A &A+A &A+&A A+Box
+A+A A+&A &A+A &A+&A &A+&A
+1 2 2
+A(12)
+A &A Box Rc &&A Opt& Opt
+A &A Box Rc &&A Opt&
+R("ref 2") R("own 2") R("box 1")
+R("e|ref|own")
+Ok(A(1)) Ok(A(2))
+Ok(A(2))
+5 -1
+mut ref A(2) own A(2) 

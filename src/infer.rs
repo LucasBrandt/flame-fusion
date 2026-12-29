@@ -1114,7 +1114,7 @@ impl Cx {
                 _ => self.lenient.get() && self.matches(&peel_one(p), &t, map),
             };
         }
-        if is_own(&exact) && !self.lenient.get() && matches!(p, Ty::Con(_, _)) {
+        if is_own(&exact) && !self.lenient.get() && matches!(p, Ty::Con(_, _) | Ty::Ref(_) | Ty::RefMut(_)) {
             return false;
         }
         if let Some(p) = unmark(p) {
@@ -1343,7 +1343,7 @@ impl Cx {
             // A type of the program's own is made from itself and from what it has a `From` for.
             "Into" if args.first().is_some_and(|to| self.is_user(&con_name(&self.shallow(to)))) => {
                 let to = self.shallow(&args[0]);
-                con_name(&to) == name || self.impls.get("From").unwrap_or(&Vec::new()).iter().any(|i| {
+                !by_ref && con_name(&to) == name || self.impls.get("From").unwrap_or(&Vec::new()).iter().any(|i| {
                     let mut map = HashMap::new();
                     self.matches(&i.self_ty, &to, &mut map) && self.args_fit("From", &i.args, &vec![own.clone()], &to, &mut map) && self.bounds_hold(&i.bounds, &map)
                 })
@@ -4378,6 +4378,22 @@ impl Cx {
                     self.calls.insert(e.id, i.callee);
                     return i.ret;
                 }
+            }
+        }
+        // `&a + b` is what `impl Add<B> for &A` says and nothing else: operators take no reference off.
+        let (left, right) = (self.own(&ta), self.own(&tb));
+        if self.known(&left) && self.known(&right) {
+            let exact = self.operator(&left, op_method(op)).into_iter().find(|i| {
+                let s = &self.sigs[*i];
+                let mut map = HashMap::new();
+                let same = is_borrow(&s.self_ty) == is_borrow(&left) || matches!(s.self_ty, Ty::Param(_));
+                same && self.matches(&s.self_ty, &left, &mut map) && self.matches(&s.params[0], &right, &mut map) && self.bounds_hold(&s.bounds, &map)
+            });
+            if let Some(id) = exact {
+                let i = self.inst(id, Some(left), &Vec::new());
+                self.unify(&i.params[0], &right);
+                self.calls.insert(e.id, i.callee);
+                return i.ret;
             }
         }
         let bare = self.unborrowed(&ta);
