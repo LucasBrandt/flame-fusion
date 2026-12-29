@@ -123,7 +123,7 @@ pub fn is_low(toks: &[Tok]) -> bool {
                 }
                 pointers = pointers || (word == "ptr" && at(i + 1, "::"));
                 raw = raw || RAW.contains(&word) || word.starts_with("wrapping_") || word.starts_with("byte_");
-                let union = word == "union" && !(i > 0 && at(i - 1, "fn")) && toks[i + 1].kind == T::Ident;
+                let union = word == "union" && !(i > 0 && at(i - 1, "fn")) && toks[i + 1].kind == T::Ident && !at(i + 1, "as");
                 let path = i > 1 && at(i - 1, "::") && at(i - 2, "ptr") && !["null", "null_mut"].contains(&word);
                 let borrow = word == "raw" && i > 0 && at(i - 1, "&") && (at(i + 1, "const") || at(i + 1, "mut"));
                 // A Box can be a pointer and back without anyone minding; a count has to come along.
@@ -890,7 +890,7 @@ impl Parser {
         match t {
             "fn" | "struct" | "enum" | "impl" | "trait" | "use" | "mod" | "pub" | "static" | "type" => true,
             "const" => !self.is_at(1, "{"),
-            "union" => self.toks[self.pos + 1].kind == T::Ident,
+            "union" => self.toks[self.pos + 1].kind == T::Ident && !self.is_at(1, "as"), // `union as u8`
             "macro_rules" | "thread_local" => self.is_at(1, "!"),
             "std" => self.is_at(1, "::") && self.is_at(2, "thread_local"),
             "unsafe" | "async" | "extern" => {
@@ -1900,7 +1900,9 @@ impl Parser {
             }
             // `-> impl Shape`: one more type parameter, only that the function itself says what it is. See `Cx::reveal`.
             let first = bounds.iter().find(|b| !matches!(b, Ty::Con(n, _) if AUTO.contains(&n.as_str()) || n == "Clone" || n == "Copy"));
-            let ours = matches!(first, Some(Ty::Con(n, _)) if self.mods.traits.contains(n));
+            // Of std's, those that a type has more than one of: which `into` it is depends on what was promised.
+            let several = |n: &str| ["Into", "TryInto", "AsRef", "AsMut", "Borrow", "BorrowMut", "PartialEq", "PartialOrd"].contains(&n);
+            let ours = matches!(first, Some(Ty::Con(n, _)) if several(n) || self.mods.traits.contains(n));
             if let (false, true, Some(list)) = (is_dyn, ours, self.impl_rets.as_mut()) {
                 let name = format!("impl#ret{}", list.len());
                 list.push(Generic { name: name.clone(), bounds, const_ty: None, default: None, maybe_unsized: false, called });
@@ -2219,9 +2221,10 @@ impl Parser {
             }
             return self.pat_with(line, PatKind::Struct(canon, fields), gens);
         }
-        // One word is a variable unless it names a constant, a variant or a unit struct.
+        // One word is a variable unless it names a constant, a variant or a unit struct. That there is a type of
+        // that name does not count.
         let upper = name.chars().next().unwrap().is_uppercase();
-        let names = |known: Option<Vec<String>>| known.is_some_and(|k| upper || k.len() == 2 && self.mods.variants.get(&k[0]).is_some_and(|v| v.contains(&k[1])) || self.mods.constants.contains(&k[0]));
+        let names = |known: Option<Vec<String>>| known.is_some_and(|k| upper && !(k.len() == 1 && self.mods.no_value.contains(&k[0])) || k.len() == 2 && self.mods.variants.get(&k[0]).is_some_and(|v| v.contains(&k[1])) || self.mods.constants.contains(&k[0]));
         let named = segs.len() > 1 || (!by_ref && !is_mut && !self.is("@") && (name == "None" || self.dry && upper || names(self.mods.known(self.cur, &segs))));
         if named {
             let incl = self.is("..=") || self.is("...");

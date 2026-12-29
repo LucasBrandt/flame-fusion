@@ -4090,7 +4090,7 @@ impl Cx {
         for g in sig.generics.iter().filter(|g| g.starts_with("impl#ret")) {
             // What the function returns is its own business. The caller has the bounds.
             let v = map[g].clone();
-            let tag = format!("impl~{}", self.bind.len());
+            let tag = format!("impl~{}{}", self.bind.len(), &g[8..]);
             let bounds: Vec<Ty> = bounds_in(&sig.bounds).iter().filter(|(of, _)| *of == Ty::Param(g.clone())).map(|(_, b)| subst(b, &map)).collect();
             for b in bounds {
                 let b = self.holes(&b);
@@ -7120,6 +7120,16 @@ impl Cx {
             Ty::Con(_, a) => a[0].clone(),
             other => other,
         };
+        // `T: TryInto<u8>` says which.
+        let promised = self.tag_of(&from).and_then(|tag| {
+            self.promises(&tag).into_iter().find_map(|b| match b {
+                Ty::Con(n, a) if n == "TryInto" => a.into_iter().find(|x| !is_binding(x)),
+                _ => None,
+            })
+        });
+        if let (Some(t), false) = (promised, self.known(&to)) {
+            self.unify(&to, &t);
+        }
         let err = self.fresh();
         self.pending.push(Pending::TryInto(from, to.clone(), err.clone()));
         Ty::Con("Result".to_string(), vec![to, err])

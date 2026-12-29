@@ -1,0 +1,1 @@
+struct Up { a: i32 } union V { a: i32 } enum W { A } trait Tr {} fn main() { let Up = Up { a: 1 }; println!("{}", Up.a); let V = V { a: 3 }; println!("{}", unsafe { V.a }); let W = 3; println!("{W}"); let Tr = 4; println!("{Tr}"); let f = |W: i32| W + 1; println!("{}", f(1)); match 5 { W => println!("{W}") } }
