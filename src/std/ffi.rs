@@ -425,6 +425,13 @@ impl fmt::Debug for CString {
 }
 
 #[cfg(low)]
+impl Default for &CStr {
+    fn default() -> Self {
+        c""
+    }
+}
+
+#[cfg(low)]
 impl Default for CString {
     fn default() -> CString {
         CString { inner: vec![0] }

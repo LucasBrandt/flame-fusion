@@ -1110,7 +1110,8 @@ impl Gen {
                 "f32" => "0.0.f32".to_string(),
                 "bool" => "false".to_string(),
                 "char" => ":\"\\0\"".to_string(),
-                "String" | "str" => "+\"\"".to_string(),
+                "String" | "str" | "std::OsStr" => "+\"\"".to_string(),
+                "std::CStr" => return self.default_of(&ref_to(t.clone())), // nobody has one but by reference
                 "Vec" | "VecDeque" | "LinkedList" => "[]".to_string(),
                 "HashMap" => self.table(t, None, None).unwrap_or("{}".to_string()),
                 "HashSet" => self.table(t, None, None).unwrap_or("Set[]".to_string()),
@@ -1161,9 +1162,9 @@ impl Gen {
                     self.derived_default(t)
                 }
             },
-            Ty::Ref(x) | Ty::RefMut(x) if ["str", "String", "Vec"].contains(&con_name(x).as_str()) => self.default_of(x),
+            Ty::Ref(x) | Ty::RefMut(x) if ["str", "std::OsStr", "String", "Vec"].contains(&con_name(x).as_str()) => self.default_of(x),
             // `impl Default for &Styles`
-            Ty::Ref(x) if self.cx.is_user(&con_name(x)) => match self.cx.callee(t, "default", &Vec::new()) {
+            Ty::Ref(x) if self.cx.is_user(&con_name(x)) || self.cx.in_rust(&con_name(x)) => match self.cx.callee(t, "default", &Vec::new()) {
                 Some(c) if self.cx.sigs[c.sig].owner.starts_with('&') => format!("{}.{}", self.class_ref(x), self.name_ref(&c)),
                 _ => die(self.line, &format!("no default value for `{}`", show(t))),
             },
