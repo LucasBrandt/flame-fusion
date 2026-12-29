@@ -1,0 +1,11 @@
+C { a: [1, 2], n: None }
+C { a: [0, 1], n: Some(C { a: [9], n: None }) }
+2
+B(1) B(2) A
+24 C { a: [0, 0], n: None }
+d1
+in
+d2
+d5
+5
+1

@@ -1,0 +1,1 @@
+use std::ffi::{OsStr, OsString, CStr}; use std::path::PathBuf; fn main() { let a: &OsStr = Default::default(); let b: Option<&OsStr> = None; println!("{:?} {:?} {:?} {:?}", a, b.unwrap_or_default(), OsString::default(), PathBuf::default()); let c: &CStr = Default::default(); println!("{:?} {}", c, c.to_bytes().len()); let d: &[i32] = Default::default(); println!("{:?}", d); }

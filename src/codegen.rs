@@ -852,7 +852,7 @@ impl Gen {
                 self.self_name = "this".to_string();
                 self.taken.insert("this".to_string());
                 lines.push(format!("this = {}", self.copied("self", &t)));
-            } else if f.self_is_mut && self.kind(&t) == Kind::Value {
+            } else if f.self_is_mut && (self.kind(&t) == Kind::Value || f.body.as_ref().is_some_and(replaces_self)) {
                 self.self_name = "this".to_string();
                 self.taken.insert("this".to_string());
                 lines.push("this = self".to_string());
@@ -6756,6 +6756,18 @@ impl Gen {
 }
 
 // Iterators over hash tables are plain arrays here, but std does not vouch for their length.
+// `self = self.arg(x)`, which Ruby allows for anything but self.
+fn replaces_self(body: &Block) -> bool {
+    let is_self = |e: &Expr| matches!(&e.kind, ExprKind::Path(p) if p.segs.len() == 1 && p.segs[0] == "self");
+    let mut found = false;
+    walk_block(body, &mut |e| match &e.kind {
+        ExprKind::Assign(_, to, _) if is_self(to) => found = true,
+        ExprKind::Ref(true, of) if is_self(of) => found = true, // `mem::replace(&mut self, ..)`
+        _ => {}
+    });
+    found
+}
+
 // A field, a parameter: nothing here says which iterator that is.
 fn has_no_source(e: &Expr) -> bool {
     match &e.kind {
