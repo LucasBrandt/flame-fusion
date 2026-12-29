@@ -283,6 +283,10 @@ impl Write for ChildStdin {
         io::write_from(&self.handle, buf)
     }
 
+    fn is_write_vectored(&self) -> bool {
+        true
+    }
+
     fn write_vectored(&mut self, bufs: &[io::IoSlice<'_>]) -> io::Result<usize> {
         io::write_each(self, bufs)
     }
@@ -295,6 +299,10 @@ impl Write for ChildStdin {
 impl Write for &ChildStdin {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         io::write_from(&self.handle, buf)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        true
     }
 
     fn write_vectored(&mut self, bufs: &[io::IoSlice<'_>]) -> io::Result<usize> {

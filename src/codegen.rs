@@ -943,6 +943,8 @@ impl Gen {
                 lines.push(format!("case self\n{}\nelse nil\nend", arms.join("\n")));
             }
         }
+        // A derived clone() that panics halfway: see runtime/drops.rb.
+        self.tidies = self.tidies || !lines.is_empty() && self.cx.derives(&name, "Clone");
         format!("def \u{1}{}\u{2}\n{}\nend", id, indent(&or_nil(lines.join("\n"))))
     }
 
@@ -1023,6 +1025,15 @@ impl Gen {
     fn copied(&self, s: &str, t: &Ty) -> String {
         let how = if self.clones_itself(t) { "bit_dup" } else { "deep_dup" };
         self.dup_with(s, t, how)
+    }
+
+    // `n` times a default. An array half made is dropped again, the last one first as in `[a(), b()]`.
+    fn filled(&mut self, t: &Ty, n: &str, each: &str) -> String {
+        if !self.any_drop || !self.needs_drop(t) {
+            return format!("Array.new({}) {}", n, braces("", each));
+        }
+        self.tidies = true;
+        format!("Rust.fill_up({}, {}) {}", n, self.drop_parts(t).unwrap_or("true".to_string()), braces("", each))
     }
 
     // `{ |x| .. }` for the library calls that clone something many times, if it is not all copied.
@@ -1461,7 +1472,8 @@ impl Gen {
                 "RefCell" | "Cell" | "UnsafeCell" | "Mutex" | "RwLock" => format!("Rust::{}.new({})", n, self.default_of(&args[0])),
                 "Array" => {
                     let count = &con_name(&args[1])[1..];
-                    format!("Array.new({}) {}", count, braces("", &self.default_of(&args[0])))
+                    let each = self.default_of(&args[0]);
+                    self.filled(&args[0], count, &each)
                 }
                 "tuple" => {
                     let mut parts = Vec::new();
@@ -3105,6 +3117,33 @@ impl Gen {
         let id = self.cx.select(&k, "Borrow", &vec![q], "borrow")?;
         let c = self.cx.callee_at(id, &k);
         Some(self.name_ref(&c))
+    }
+
+    // The `borrow` of what is in this list, if the program wrote it and it makes text or slices.
+    fn lender(&mut self, list: &Ty) -> Option<String> {
+        let item = strip(&self.cx.full(payload(list).first()?));
+        let lent = self.cx.lends_text(&item)?;
+        let id = self.cx.select(&item, "Borrow", &vec![lent], "borrow")?;
+        let c = self.cx.callee_at(id, &item);
+        Some(self.name_ref(&c))
+    }
+
+    // Which `extend` each part of a tuple has, if the program wrote any of them.
+    fn extenders(&mut self, to: &Ty, item: &Ty) -> Option<String> {
+        if con_name(to) == "tuple" {
+            let (parts, items) = (payload(to), payload(item));
+            let hows: Vec<Option<String>> = parts.iter().zip(&items).map(|(p, i)| self.extenders(&strip(p), i)).collect();
+            if hows.iter().all(|h| h.is_none()) {
+                return None;
+            }
+            let hows: Vec<String> = hows.into_iter().map(|h| h.unwrap_or("nil".to_string())).collect();
+            return Some(format!("[{}]", hows.join(", ")));
+        }
+        if !self.cx.is_user(&con_name(to)) {
+            return None;
+        }
+        let c = self.cx.callee(to, "extend", &vec![con1("Iter", item.clone())])?;
+        Some(format!(":{}", self.name_ref(&c)))
     }
 
     // Calls that return () leave something else behind in Ruby.
@@ -6478,8 +6517,7 @@ impl Gen {
                 self.tidies = true;
                 let parts = self.drop_parts(&t).unwrap_or("true".to_string());
                 if sig.name == "select_unpredictable" {
-                    let (a, b) = (free_name("a", &args[0]), free_name("b", &args[0]));
-                    return format!("Rust.pick({}, {}, {}) {{ |{}, {}| {} ? {} : {} }}", args[1], args[2], parts, a, b, atom(&args[0]), a, b);
+                    return format!("Rust.pick_guarded({}, {}, {}, {})", args[0], args[1], args[2], parts);
                 }
                 let keys = match callee.args.get(1) {
                     Some(k) if sig.name.ends_with("_by_key") && self.needs_drop(k) => format!(", {}", self.drop_parts(k).unwrap_or("true".to_string())),
@@ -7526,6 +7564,14 @@ impl Gen {
         if vals.len() > 1 {
             vals = self.guarded(&args.iter().take(vals.len()).collect(), vals, mark);
         }
+        if !sig.user && sig.owner == "tuple" && sig.name == "extend" {
+            // A part of the program's own gets its items one at a time.
+            let item = self.cx.item_of(&self.cx.types[args[0].id]).map(|t| self.cx.full(&t));
+            let to = strip(&self.cx.full(&c.self_ty));
+            if let Some(how) = item.and_then(|item| self.extenders(&to, &strip(&item))) {
+                return format!("Rust.extend_all({}, {}, {})", recv, vals[0], how);
+            }
+        }
         if !sig.user && args.len() == 1 && sig.name == "extend" {
             vals[0] = self.own_items(vals[0].clone(), &args[0], &c.self_ty);
         }
@@ -8222,9 +8268,15 @@ impl Gen {
                     return format!("{}.map {{ |x| {} }}.flatten", atom(&r), each);
                 }
                 let mut call = self.with_block(&res.callee, r, args, out);
-                if con_name(&inner) == "Array" {
+                // What a closure makes counts, not that it is taken for an iterator.
+                let inner = match args.first().map(|a| &a.kind) {
+                    Some(ExprKind::Closure(_, body, _)) => self.own_ty(body),
+                    _ => inner,
+                };
+                let held = strip(&inner);
+                if con_name(&held) == "Array" && call[atom(r).len()..].starts_with('.') {
                     let at = atom(r).len() + 1 + name.len();
-                    call.insert_str(at, &format!("({})", &con_name(&payload(&strip(&inner))[1])[1..]));
+                    call.insert_str(at, &format!("({})", &con_name(&payload(&held)[1])[1..]));
                 } else if self.asks_size && ["Option", "Result"].contains(&con_name(&inner).as_str()) {
                     call.insert_str(atom(r).len() + 1 + name.len(), "(:maybe)");
                 }
@@ -8300,6 +8352,11 @@ impl Gen {
             "drain" if self.leaks && ["Vec", "VecDeque"].contains(&sig.owner.as_str()) => {
                 return self.with_block(&res.callee, r, args, out).replacen(".drain(", ".drain_open(", 1);
             }
+            // What is Copy is copied, whatever its `clone` would do.
+            "get" | "clone" if is_con(&recv_ty, "Cell") && (name == "clone" || sig.owner == "Cell") && !sig.user && self.clones_itself(&payload(&recv_ty)[0], 0) => {
+                let v = format!("{}.v.bit_dup", atom(r));
+                return if name == "get" { v } else { format!("Rust::Cell.new({})", v) };
+            }
             "set" if sig.owner == "Cell" && self.needs_drop(&recv_ty) => {
                 let held = payload(&recv_ty)[0].clone();
                 let x = self.val(&args[0]);
@@ -8361,6 +8418,13 @@ impl Gen {
                     }
                 }
                 return format!("{}.parse(:{})", atom(r), n);
+            }
+            "concat" | "join" | "connect" if sig.owner == "Vec" && self.lender(&recv_ty).is_some() => {
+                let borrow = self.lender(&recv_ty).unwrap();
+                let text = con_name(out) == "String";
+                let sep = if name == "concat" { if text { "\"\"".to_string() } else { "[]".to_string() } } else { self.rv(&args[0]) };
+                let all = format!("Rust.join_lent({}, {}, :{})", r, sep, borrow);
+                return if text || scalar(&payload(out)[0]) { all } else { self.dup_with(&all, out, "deep_dup") };
             }
             "concat" if sig.owner == "Vec" => {
                 if con_name(out) == "String" {

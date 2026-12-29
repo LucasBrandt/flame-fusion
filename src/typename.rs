@@ -253,8 +253,11 @@ pub fn full_name(t: &Ty, homes: &Homes) -> String {
                 _ => {}
             }
             if n == "also" {
-                let more: Vec<String> = args[1..].iter().map(|a| format!(" + {}", full_name(a, homes))).collect();
-                return format!("{}{}", full_name(&args[0], homes), more.join(""));
+                let more: Vec<String> = args[1..].iter().map(|a| full_name(a, homes).trim_start_matches("dyn ").to_string()).collect();
+                return format!("{} + {}", full_name(&args[0], homes), more.join(" + "));
+            }
+            if args.is_empty() && ["Send", "Sync", "Unpin", "UnwindSafe", "RefUnwindSafe"].contains(&n.as_str()) && !homes.paths.contains_key(n) {
+                return format!("dyn {}::{}", std_home(n), n);
             }
             if let Some(count) = n.strip_prefix('#') {
                 return count.to_string();

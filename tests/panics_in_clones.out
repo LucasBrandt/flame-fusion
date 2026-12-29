@@ -1,0 +1,11 @@
+a-b ab
+[1, 0, 2, 3] [1, 2, 3]
+22 22
+[2][1][0] true
+[0][1][2] true
+[10][11][0][1][2][3] true
+[11][10][0][1][2] true
+[10][0][2][3] true
+unsel sel true
+dyn core::marker::Send dyn core::fmt::Debug + core::marker::Send 1
+[4, 2, 3]

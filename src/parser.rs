@@ -3218,7 +3218,14 @@ impl Parser {
             }
             // Where the path to the macro starts: `std::column!()`
             self.call.col = self.toks[self.pos - 2 * segs.len()].col;
-            return self.macro_expr(line, &name);
+            let at = (self.toks[self.pos - 2 * segs.len()].line, self.call.col);
+            let made = self.macro_expr(line, &name);
+            if !(name.starts_with("assert") || name.starts_with("debug_assert")) || self.is(";") || self.is("}") || self.kind_at(0) == T::Eof {
+                return made;
+            }
+            // What these make on the way is gone before the statement around them is over.
+            self.prog.places.insert(made.id, at);
+            return self.mk(line, ExprKind::Block(Block { stmts: vec![Stmt::Expr(made)], tail: None }));
         }
         if segs.len() == 3 && (segs[0].starts_with(|c: char| c.is_uppercase()) || self.params.contains(&segs[0])) {
             // `Self::Item::new()`

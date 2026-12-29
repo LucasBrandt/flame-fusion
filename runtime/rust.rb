@@ -773,6 +773,7 @@ module Rust
     # A plain Cell also stands in for the target of `&mut 3`; those say so.
     def fmt_debug(f) = is_a?(Temp) ? f.fmt(@v, "?") : f.debug_struct(self.class.name.delete_prefix("Rust::")).field("value", @v).finish
     def self.temp(x) = Temp.new(x)
+    def cells = Array.new(@v.size) { |i| CellView.new(@v.ref_at(i)) }
     def swap_with(o) = (@v, o.v = o.v, @v; nil)
 
     def replace(other)
@@ -1401,16 +1402,17 @@ module Rust
         break over = false unless c == 0
       end
       c = DONE.equal?(y = other.pull) ? 0 : (other.toss(y); -1) if over
-      other.release
-      release
+      done = true
+      Rust.in_spite([other, self], &:release)
       c
+    ensure
+      Rust.in_spite([self, other], &:release) unless done
     end
 
     # Where lengths can be trusted, different ones are all it takes.
     def eq(other)
       return compare(other) { |x, y| Rust.eq(x, y) ? 0 : 1 } == 0 unless trusted? && other.trusted? && hint[1] != other.hint[1]
-      other.release
-      release
+      Rust.in_spite([other, self], &:release)
       false
     end
 
@@ -2434,7 +2436,7 @@ module Rust
     end
 
     def trusted? = @each.is_a?(::Integer) && @it.trusted?
-    def release = (@front&.release; @rear&.release; @it.release)
+    def release = Rust.in_spite([@it, @front, @rear].compact, &:release)
     def end_of_front = (it, @front = @front, nil; it&.release)
     def end_of_rear = (it, @rear = @rear, nil; it&.release)
     def fold_each(&) = through(:fold_each, &)
@@ -2781,8 +2783,9 @@ module Rust
 
     def release
       super
-      toss(@peeked[0]) if held > 0
-      @peeked = nil
+    ensure
+      x, @peeked = held > 0 ? @peeked[0] : DONE, nil
+      toss(x)
     end
   end
 
@@ -2875,7 +2878,12 @@ module Rust
     def try_each = @it.try_each { |x| (x = ask(x)).some? ? yield(x.unwrap) : break }
     def fork = (super; @state &&= @state.deep_dup)
     def holding(parts) = (@holding = parts; self)
-    def release = (super; Rust.drop_parts(@state.v, @holding) if @holding; @holding = nil)
+    def release
+      super
+    ensure
+      how, @holding = @holding, nil
+      Rust.drop_parts(@state.v, how) if how
+    end
   end
 
   # Runs until something says None or Err, and keeps that.
@@ -3771,7 +3779,13 @@ module Rust
       return display(x) if type.nil?
       return debug(x) if type == "?"
       return must(x.public_send(TRAIT_METHODS[type], self)) if type != "P" && x.respond_to?(TRAIT_METHODS[type])
-      x = Rust.bare_pointer(x) if type == "p" || type == "P"
+      if type == "p" || type == "P"
+        if x.respond_to?(:fmt_wide)
+          return if x.fmt_wide(self)
+          x = x.addr
+        end
+        x = Rust.bare_pointer(x)
+      end
       x = x.v while x.is_a?(Cellular) # a `&mut u8`
       case type
       when "p", "P" then number("", "0x", x.to_s(16).rjust(@opts[:alt] ? 16 : 1, "0"))
@@ -5586,8 +5600,9 @@ module Rust
       x
     end
 
-    def fits(n, size)
-      panic_in("alloc/src/raw_vec/mod.rs:29:5", "capacity overflow") if n * size >= 1 << 63
+    # `more`: what an Rc has in front.
+    def fits(n, size, more = 0)
+      panic_in("alloc/src/raw_vec/mod.rs:29:5", "capacity overflow") if n * size + more >= 1 << 63
       no_memory(n * size) if n * size >= 1 << 47
       n
     end
@@ -5995,6 +6010,20 @@ module Rust
     end
     def repeat(x, n) = n > (1 << 40) ? TooMany.new(n) : Array.new(n) { |i| i + 1 < n ? (block_given? ? yield(x) : x.deep_dup) : x }
     def units(n) = n < 1 << 24 ? Array.new(n, nil) : Units.new(n)
+    # std asks each item twice: how long it is, and then for what it has. It may change its mind.
+    def join_lent(list, sep, borrow)
+      return sep.is_a?(::String) ? +"" : [] if list.empty?
+      first = list[0].public_send(borrow)
+      if sep.is_a?(::String)
+        room = list.drop(1).sum { |x| sep.bytesize + x.public_send(borrow).bytesize }
+        return list.drop(1).each_with_object(+first) do |x, out|
+          [sep, x.public_send(borrow)].each { |s| (room -= s.bytesize) < 0 ? raise(Panic, "mid > len") : out << s }
+        end
+      end
+      list.drop(1).each { |x| x.public_send(borrow) }
+      list.map { |x| x.public_send(borrow).to_a }.join_slices(sep)
+    end
+
     def array_from(n) = Array.new(n) { |i| yield(i) }
     def to_vec(x) = x.is_a?(Cow) ? x.into_owned : (x.is_a?(::String) ? x.bytes : x.iter.to_a)
 
@@ -6091,13 +6120,16 @@ module Rust
     def disjoint(ks, &) = ks.uniq.size < ks.size && ks.map(&).any?(&:some?) ? raise(Panic, "duplicate keys found") : ks.map(&)
 
     # extend(), whatever the collection; a tuple of them takes its items apart.
-    def extend_all(to, items)
-      return items.each { |x| to.each_with_index { |part, i| extend_all(part, [x[i]]) } } && nil if to.is_a?(Tuple)
+    # `how`: what the program calls its own ways to do this.
+    def extend_all(to, items, how = nil)
+      return to.public_send(how, Iter.of(items)) && nil if how.is_a?(::Symbol)
+      return items.each { |x| to.each_with_index { |part, i| extend_all(part, [x[i]], how && how[i]) } } && nil if to.is_a?(Tuple)
       case to
       when Array then extend(to, items)
       when Hash, BTreeMap, HashTable then items.each { |k, v| to[k] = v }
       when Set, BTreeSet, HashTableSet, BinaryHeap then items.each { |x| to.is_a?(BinaryHeap) ? to.push(x) : to.insert(x) }
       when ::String then items.each { |x| to << x.to_s }
+      when nil then items.each { nil }
       else raise Panic, "Verneuil cannot extend this"
       end
       nil

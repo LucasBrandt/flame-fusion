@@ -176,8 +176,9 @@ module Rust
       @x.entry(own)
     end
 
-    def retain(&) = @x.retain(->(k, v) { toss_pair(k, v) }, &)
-    def retain_ref(&) = @x.retain_ref(->(k, v) { toss_pair(k, v) }, &)
+    def retain(&) = @x.is_a?(::Hash) ? weed(&) : @x.retain(->(k, v) { toss_pair(k, v) }, &)
+    def retain_ref(&) = @x.is_a?(::Hash) ? weed { |k, v| yield(k, IndexRef.new(@x, k)) } : @x.retain_ref(->(k, v) { toss_pair(k, v) }, &)
+    def weed = @x.to_a.each { |k, v| yield(k, v) || (@x.delete(k); toss_pair(k, v)) } && nil
 
     def clear
       pairs = @x.to_a
@@ -242,7 +243,7 @@ module Rust
   class TidySet < Tidy
     def insert(v) = @x.insert(v) || (toss(v); false)
     def remove(v) = @x.take_item(v).map { |old| toss(old) }.some?
-    def select!(&) = @x.select!(->(v, _ = nil) { toss(v) }, &)
+    def select!(&) = @x.is_a?(::Set) ? @x.to_a.each { |v| yield(v) || (@x.delete(v); toss(v)) } && nil : @x.select!(->(v, _ = nil) { toss(v) }, &)
     def retain(&) = select!(&)
 
     def clear
@@ -376,6 +377,25 @@ module Rust
       yield(a, b).tap { |it| drop_parts(it.equal?(a) ? b : a, parts) }
     end
 
+    # Unlike max() and so on, this one sees to it that what it picked is dropped if the other one's drop panics.
+    def pick_guarded(cond, a, b, parts)
+      it, other = cond ? [a, b] : [b, a]
+      drop_parts(other, parts)
+      it
+    rescue StandardError
+      drop_parts(it, parts)
+      raise
+    end
+
+    def fill_up(n, parts)
+      made = []
+      n.times { made << yield }
+      made
+    rescue StandardError
+      in_spite(made.reverse) { |x| drop_parts(x, parts) }
+      raise
+    end
+
     def clamp_tidily(x, lo, hi, parts)
       it = Rust.le?(lo, hi) ? (Rust.lt?(x, lo) ? lo : (Rust.lt?(hi, x) ? hi : x)) : Rust.panic_in("core/src/cmp.rs:1166:9", "assertion failed: min <= max")
       [hi, lo, x].each { |v| drop_parts(v, parts) unless v.equal?(it) }
@@ -404,6 +424,30 @@ module Rust
       end
     end
     def ok_or(cond, e, parts = false) = cond ? (drop_parts(e, parts); Ok[nil]) : Err[e]
+  end
+
+  # A derived clone() that panics takes along the fields it has cloned by then, as an array does.
+  module Fields
+    def method_added(name)
+      super
+      return unless name == :drop_fields
+      [self, *constants(false).map { |c| const_get(c, false) }.select { |c| c.is_a?(::Class) && c < self }].each(&:clone_carefully)
+    end
+
+    def clone_carefully
+      return if @field_names.nil? || @field_names.size < 2
+      size = @field_names.size
+      class_eval <<~RUBY, __FILE__, __LINE__ + 1
+        def __clone
+          made = []
+          #{@field_names.map { |n| "made << @#{n}.deep_dup" }.join("; ")}
+          self.class.allocate.__init(*made)
+        rescue StandardError
+          Rust.in_spite((0...made.size).to_a.reverse) { |i| self.class.allocate.__init(*Array.new(#{size}) { |j| i == j ? made[i] : nil }).drop_fields }
+          raise
+        end
+      RUBY
+    end
   end
 
   { BTreeMap => TidyMap, HashTable => TidyMap, BTreeSet => TidySet, HashTableSet => TidySet, BinaryHeap => TidyHeap,

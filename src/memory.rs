@@ -615,7 +615,7 @@ impl Gen {
     // What `{:p}` prints for this.
     pub fn address_of(&mut self, e: &Expr) -> String {
         let t = self.exact_ty(e);
-        let p = if let Some(to) = pointee(&t) {
+        if let Some(to) = pointee(&t) {
             self.pointer_to(e, &to)
         } else if is_mark(&t, "NonNull") {
             self.hold(e)
@@ -629,9 +629,8 @@ impl Gen {
         } else if con_name(&t) == "fn" {
             format!("Rust::Ptr.code({}, Rust::T::Unit)", self.hold(e))
         } else {
-            return self.shown(e);
-        };
-        format!("{}.addr", atom(&p))
+            self.shown(e)
+        }
     }
 
     // `struct Text(str)`, `struct Slice<T> { items: [T] }`: a struct around this slice and nothing else.

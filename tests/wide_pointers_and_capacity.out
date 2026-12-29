@@ -1,0 +1,6 @@
+Pointer { addr: 0x100, metadata: 3 } Pointer { addr: 0x100, metadata: 3 } Pointer { addr: 0x100, metadata: 3 }
+true true
+Some("capacity overflow")
+Some("capacity overflow")
+Some("capacity overflow")
+Some("capacity overflow")

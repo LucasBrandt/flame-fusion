@@ -407,6 +407,10 @@ pub mod unix {
                 io::write_from(&self.handle, buf)
             }
 
+            fn is_write_vectored(&self) -> bool {
+                true
+            }
+
             fn write_vectored(&mut self, bufs: &[IoSlice<'_>]) -> io::Result<usize> {
                 io::write_each(self, bufs)
             }
@@ -433,6 +437,10 @@ pub mod unix {
         impl Write for &UnixStream {
             fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
                 io::write_from(&self.handle, buf)
+            }
+
+            fn is_write_vectored(&self) -> bool {
+                true
             }
 
             fn write_vectored(&mut self, bufs: &[IoSlice<'_>]) -> io::Result<usize> {

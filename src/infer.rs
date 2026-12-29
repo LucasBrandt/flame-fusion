@@ -2259,6 +2259,9 @@ impl Cx {
                         }
                         t = strip(&self.shallow(&args[0]));
                     }
+                    if let Some(lent) = self.lends_text(&t) {
+                        t = strip(&lent);
+                    }
                     let joined = if is_con(&t, "str") || is_con(&t, "String") { Some(con("String")) } else { self.item_of(&t).map(|i| con1("Vec", i)) };
                     if let Some(joined) = joined {
                         self.unify(out, &joined);
@@ -2948,6 +2951,22 @@ impl Cx {
         }
         self.solve_pending();
         Some(self.close(&inst.callee))
+    }
+
+    // `impl Borrow<str> for Name`, or `Borrow<[T]>`: such a thing can be joined.
+    pub fn lends_text(&self, t: &Ty) -> Option<Ty> {
+        if !self.is_user(&con_name(t)) {
+            return None;
+        }
+        self.lookup_all(t, "borrow").into_iter().find_map(|i| {
+            let s = &self.sigs[i];
+            let mut map = HashMap::new();
+            if !s.user || s.trait_name != "Borrow" || s.trait_args.len() != 1 || !self.matches(&s.self_ty, t, &mut map) {
+                return None;
+            }
+            let lent = subst(&s.trait_args[0], &map);
+            if ["str", "String", "Slice", "Vec", "Array"].contains(&con_name(&lent).as_str()) { Some(lent) } else { None }
+        })
     }
 
     // Which `impl FromIterator<X> for ..` makes a `t` out of these items. More than one can fit as long
@@ -4255,7 +4274,7 @@ impl Cx {
             _ => ty,
         };
         // `const MASK: Self::Int = 0xffff_ffff_ffff;`
-        let ty = self.concrete(ty);
+        let ty = if has_proj(ty) { self.renormalize(ty) } else { ty.clone() };
         self.check(e, &ty);
         self.solve_pending();
         self.settle();

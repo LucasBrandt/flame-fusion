@@ -205,6 +205,10 @@ impl Write for File {
         io::write_from(&self.handle, buf)
     }
 
+    fn is_write_vectored(&self) -> bool {
+        true
+    }
+
     fn write_vectored(&mut self, bufs: &[io::IoSlice<'_>]) -> io::Result<usize> {
         io::write_each(self, bufs)
     }
@@ -221,6 +225,10 @@ impl Write for &File {
 
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         io::write_from(&self.handle, buf)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        true
     }
 
     fn write_vectored(&mut self, bufs: &[io::IoSlice<'_>]) -> io::Result<usize> {

@@ -1,0 +1,25 @@
+Pointer { addr: #, metadata: 3 } Pointer { addr: #, metadata: DynMetadata(#) } Pointer { addr: #, metadata: DynMetadata(#) } Pointer { addr: #, metadata: 1 } Pointer { addr: #, metadata: 4 } # Pointer { addr: #, metadata: 3 }
+Pointer { addr: #, metadata: 3 } Pointer { addr: #, metadata: DynMetadata(#) } Pointer { addr: #, metadata: 4 } Pointer { addr: #, metadata: 3 } #
+Pointer {
+    addr: #,
+    metadata: 3,
+}
+Pointer {
+    addr: #,
+    metadata: DynMetadata(
+        #,
+    ),
+}
+[Pointer { addr: #, metadata: 3 }] [0x005]
+Pointer { addr: 0x0, metadata: 3 } Pointer { addr:                  0x0, metadata:                    3 }|Pointer {
+    addr: 0x0000000000000000,
+    metadata: 3,
+}
+Some(Pointer { addr: 0x0, metadata: 3 })
+(
+    Pointer {
+        addr: 0x0000000000000000,
+        metadata: 3,
+    },
+    1,
+)

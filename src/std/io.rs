@@ -781,6 +781,10 @@ pub trait Write {
         self.write(&[])
     }
 
+    fn is_write_vectored(&self) -> bool {
+        false
+    }
+
     fn write_all(&mut self, buf: &[u8]) -> Result<()> {
         let mut at = 0;
         while at < buf.len() {
@@ -925,6 +929,10 @@ impl Write for &mut [u8] {
         if self.write(data)? < data.len() { Err(plain_error(ErrorKind::WriteZero, "failed to write whole buffer")) } else { Ok(()) }
     }
 
+    fn is_write_vectored(&self) -> bool {
+        true
+    }
+
     fn write_vectored(&mut self, bufs: &[IoSlice<'_>]) -> Result<usize> {
         let mut n = 0;
         for b in bufs {
@@ -951,6 +959,10 @@ impl Write for Vec<u8> {
     fn write_all(&mut self, buf: &[u8]) -> Result<()> {
         self.extend_from_slice(buf);
         Ok(())
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        true
     }
 
     fn write_vectored(&mut self, bufs: &[IoSlice<'_>]) -> Result<usize> {
@@ -1010,6 +1022,10 @@ impl Write for VecDeque<u8> {
     fn write(&mut self, buf: &[u8]) -> Result<usize> {
         self.extend(buf);
         Ok(buf.len())
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        true
     }
 
     fn write_vectored(&mut self, bufs: &[IoSlice<'_>]) -> Result<usize> {
@@ -1269,6 +1285,10 @@ impl Write for Cursor<&mut [u8]> {
         write_fixed(&mut self.pos, self.inner, buf)
     }
 
+    fn is_write_vectored(&self) -> bool {
+        true
+    }
+
     fn write_vectored(&mut self, bufs: &[IoSlice<'_>]) -> Result<usize> {
         write_each(self, bufs)
     }
@@ -1285,6 +1305,10 @@ impl<const N: usize> Write for Cursor<[u8; N]> {
 
     fn write(&mut self, buf: &[u8]) -> Result<usize> {
         write_fixed(&mut self.pos, &mut self.inner, buf)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        true
     }
 
     fn write_vectored(&mut self, bufs: &[IoSlice<'_>]) -> Result<usize> {
@@ -1305,6 +1329,10 @@ impl Write for Cursor<&mut Vec<u8>> {
         write_growing(&mut self.pos, self.inner, buf)
     }
 
+    fn is_write_vectored(&self) -> bool {
+        true
+    }
+
     fn write_vectored(&mut self, bufs: &[IoSlice<'_>]) -> Result<usize> {
         write_each(self, bufs)
     }
@@ -1323,6 +1351,10 @@ impl Write for Cursor<Box<[u8]>> {
         write_fixed(&mut self.pos, &mut self.inner, buf)
     }
 
+    fn is_write_vectored(&self) -> bool {
+        true
+    }
+
     fn write_vectored(&mut self, bufs: &[IoSlice<'_>]) -> Result<usize> {
         write_each(self, bufs)
     }
@@ -1339,6 +1371,10 @@ impl Write for Cursor<Vec<u8>> {
 
     fn write(&mut self, buf: &[u8]) -> Result<usize> {
         write_growing(&mut self.pos, &mut self.inner, buf)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        true
     }
 
     fn write_vectored(&mut self, bufs: &[IoSlice<'_>]) -> Result<usize> {
@@ -1418,6 +1454,18 @@ impl<R: Seek> BufReader<R> {
 }
 
 impl<R: Read> Read for BufReader<R> {
+    fn read_vectored(&mut self, bufs: &mut [IoSliceMut<'_>]) -> Result<usize> {
+        let total: usize = bufs.iter().map(|b| b.len()).sum();
+        if self.pos == self.buf.len() && total >= self.cap {
+            self.discard_buffer();
+            return self.inner.read_vectored(bufs);
+        }
+        let mut rest = self.fill_buf()?;
+        let n = rest.read_vectored(bufs)?;
+        self.consume(n);
+        Ok(n)
+    }
+
     fn bytes_left(&self) -> (usize, Option<usize>) {
         let held = self.buf.len() - self.pos;
         let (least, most) = self.inner.bytes_left();
@@ -1441,6 +1489,11 @@ impl<R: Read> Read for BufReader<R> {
         self.discard_buffer();
         Ok(held + self.inner.read_to_end(buf)?)
     }
+}
+
+#[at("alloc/src/io/buffered/bufreader.rs:598:40")]
+fn before(pos: u64, held: u64) -> u64 {
+    pos.checked_sub(held).expect("overflow when subtracting remaining buffer size from inner stream position")
 }
 
 // A reader may say it read more than there was room for.
@@ -1495,7 +1548,7 @@ impl<R: Seek> Seek for BufReader<R> {
 
     fn stream_position(&mut self) -> Result<u64> {
         let held = (self.buf.len() - self.pos) as u64;
-        self.inner.stream_position().map(|pos| pos.checked_sub(held).expect("overflow when subtracting remaining buffer size from inner stream position"))
+        self.inner.stream_position().map(|pos| before(pos, held))
     }
 
     fn seek_relative(&mut self, offset: i64) -> Result<()> {
@@ -1585,6 +1638,46 @@ impl<W: Write> BufWriter<W> {
 }
 
 impl<W: Write> Write for BufWriter<W> {
+    fn is_write_vectored(&self) -> bool {
+        true
+    }
+
+    fn write_vectored(&mut self, bufs: &[IoSlice<'_>]) -> Result<usize> {
+        let mut total = 0usize;
+        if self.inner.is_write_vectored() {
+            for buf in bufs {
+                total = total.saturating_add(buf.len());
+                if total > self.cap - self.buf.len() && !self.buf.is_empty() {
+                    self.flush_buf()?;
+                }
+                if total >= self.cap {
+                    self.panicked = true;
+                    let r = self.inner.write_vectored(bufs);
+                    self.panicked = false;
+                    return r;
+                }
+            }
+            for buf in bufs {
+                self.buf.extend_from_slice(buf);
+            }
+            return Ok(total);
+        }
+        for buf in bufs.iter().filter(|b| !b.is_empty()) {
+            if total == 0 {
+                let n = self.write(buf)?;
+                if self.buf.is_empty() {
+                    return Ok(n);
+                }
+            } else if buf.len() <= self.cap - self.buf.len() {
+                self.buf.extend_from_slice(buf);
+            } else {
+                break;
+            }
+            total += buf.len();
+        }
+        Ok(total)
+    }
+
     fn write_fmt(&mut self, args: fmt::Arguments<'_>) -> Result<()> {
         match at_once(&args, self.cap - self.buf.len()) {
             Some(text) => self.write_all(text.as_bytes()),
@@ -1741,6 +1834,38 @@ impl<W: Write> LineWriter<W> {
 }
 
 impl<W: Write> Write for LineWriter<W> {
+    fn is_write_vectored(&self) -> bool {
+        self.inner.inner.is_write_vectored()
+    }
+
+    fn write_vectored(&mut self, bufs: &[IoSlice<'_>]) -> Result<usize> {
+        if !self.is_write_vectored() {
+            return match bufs.iter().find(|b| !b.is_empty()) {
+                Some(buf) => self.write(buf),
+                None => Ok(0),
+            };
+        }
+        let bufs = &bufs[..bufs.len().min(1024)];
+        let Some(last) = bufs.iter().rposition(|b| b.contains(&b'\n')) else {
+            self.flush_if_completed_line()?;
+            return self.inner.write_vectored(bufs);
+        };
+        self.inner.flush_buf()?;
+        let (lines, tail) = bufs.split_at(last + 1);
+        let mut n = self.inner.inner.write_vectored(lines)?;
+        if n == 0 || n < lines.iter().map(|b| b.len()).sum() {
+            return Ok(n);
+        }
+        for buf in tail.iter().filter(|b| !b.is_empty()) {
+            let k = self.inner.write_to_buf(buf);
+            if k == 0 {
+                break;
+            }
+            n += k;
+        }
+        Ok(n)
+    }
+
     fn write(&mut self, buf: &[u8]) -> Result<usize> {
         let newline = match memrchr(buf, b'\n') {
             None => {
@@ -1900,6 +2025,10 @@ impl Write for PipeWriter {
         write_from(&self.handle, buf)
     }
 
+    fn is_write_vectored(&self) -> bool {
+        true
+    }
+
     fn write_vectored(&mut self, bufs: &[IoSlice<'_>]) -> Result<usize> {
         write_each(self, bufs)
     }
@@ -1912,6 +2041,10 @@ impl Write for PipeWriter {
 impl Write for &PipeWriter {
     fn write(&mut self, buf: &[u8]) -> Result<usize> {
         write_from(&self.handle, buf)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        true
     }
 
     fn write_vectored(&mut self, bufs: &[IoSlice<'_>]) -> Result<usize> {
@@ -2110,6 +2243,10 @@ impl Write for Empty {
         Ok(buf.len())
     }
 
+    fn is_write_vectored(&self) -> bool {
+        true
+    }
+
     fn write_vectored(&mut self, bufs: &[IoSlice<'_>]) -> Result<usize> {
         write_each(self, bufs)
     }
@@ -2174,6 +2311,10 @@ impl Write for Sink {
         Ok(buf.len())
     }
 
+    fn is_write_vectored(&self) -> bool {
+        true
+    }
+
     fn write_vectored(&mut self, bufs: &[IoSlice<'_>]) -> Result<usize> {
         write_each(self, bufs)
     }
@@ -2191,6 +2332,10 @@ impl Write for &Sink {
 
     fn write(&mut self, buf: &[u8]) -> Result<usize> {
         Ok(buf.len())
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        true
     }
 
     fn write_vectored(&mut self, bufs: &[IoSlice<'_>]) -> Result<usize> {
@@ -2377,6 +2522,10 @@ impl Write for Stdout {
         Ok(buf.len())
     }
 
+    fn is_write_vectored(&self) -> bool {
+        true
+    }
+
     fn write_vectored(&mut self, bufs: &[IoSlice<'_>]) -> Result<usize> {
         write_each(self, bufs)
     }
@@ -2400,6 +2549,10 @@ impl Write for &Stdout {
         Ok(buf.len())
     }
 
+    fn is_write_vectored(&self) -> bool {
+        true
+    }
+
     fn write_vectored(&mut self, bufs: &[IoSlice<'_>]) -> Result<usize> {
         write_each(self, bufs)
     }
@@ -2421,6 +2574,10 @@ impl Write for StdoutLock {
     fn write(&mut self, buf: &[u8]) -> Result<usize> {
         check(print_bytes(buf))?;
         Ok(buf.len())
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        true
     }
 
     fn write_vectored(&mut self, bufs: &[IoSlice<'_>]) -> Result<usize> {
@@ -2494,6 +2651,10 @@ impl Write for Stderr {
         Ok(buf.len())
     }
 
+    fn is_write_vectored(&self) -> bool {
+        true
+    }
+
     fn write_vectored(&mut self, bufs: &[IoSlice<'_>]) -> Result<usize> {
         write_each(self, bufs)
     }
@@ -2517,6 +2678,10 @@ impl Write for &Stderr {
         Ok(buf.len())
     }
 
+    fn is_write_vectored(&self) -> bool {
+        true
+    }
+
     fn write_vectored(&mut self, bufs: &[IoSlice<'_>]) -> Result<usize> {
         write_each(self, bufs)
     }
@@ -2538,6 +2703,10 @@ impl Write for StderrLock {
     fn write(&mut self, buf: &[u8]) -> Result<usize> {
         check(eprint_bytes(buf))?;
         Ok(buf.len())
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        true
     }
 
     fn write_vectored(&mut self, bufs: &[IoSlice<'_>]) -> Result<usize> {

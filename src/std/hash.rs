@@ -75,9 +75,13 @@ impl Default for RandomState {
 
 impl BuildHasher for RandomState {
     type Hasher = DefaultHasher;
-    #[rb("Rust::DefaultHasher.new($0.k0, $0.k1)")]
-    fn build_hasher(&self) -> DefaultHasher;
+    fn build_hasher(&self) -> DefaultHasher {
+        keyed(self.k0, self.k1)
+    }
 }
+
+#[rb("Rust::DefaultHasher.new($1, $2)")]
+fn keyed(k0: u64, k1: u64) -> DefaultHasher;
 
 impl std::fmt::Debug for RandomState {
     fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {

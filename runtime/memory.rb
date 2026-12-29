@@ -966,6 +966,8 @@ module Rust
         return new(Mem.of_rc(obj).tap { |m| m.slots[0] ||= [type, x] }, 0, type) if obj.is_a?(Rc)
         new(Mem.of(obj, :"@mem_#{ivar[1..]}") { Mem.new(nil, type.align, obj).tap { |m| m.slots[0] = [type, x] } }, 0, type)
       when Guard then of(x.cell, type)
+      # `&UnsafeCell<[i32]>`: a pointer to what is inside needs the length, and the list keeps its place.
+      when ->(c) { type.is_a?(SliceType) && c.is_a?(Cellular) && c.v.is_a?(Array) } then of(x.v, type)
       when Slice
         base, at, size = x.window
         return new(base.mem, base.at + at * base.type.size, type, size).narrow if base.is_a?(Ptr)
@@ -981,7 +983,7 @@ module Rust
         return new(Mem.buffer(x, type.item), 0, type) if type.is_a?(ArrayType) && x.is_a?(Array)
         return new(Mem.root(x, type, Cell.new(x)), 0, type) if type.in_place? && IMMEDIATE.none? { |c| c === x }
         # Only the value is left of this reference.
-        new(Mem.alloc(type.size, type.align, type => x).tap { |m| m.home = :lost }, 0, type)
+        new(Mem.alloc(type.sized? ? type.size : nil, type.align, type => x).tap { |m| m.home = :lost }, 0, type)
       end
     end
 
@@ -1183,7 +1185,24 @@ module Rust
     end
     def between(o) = @mem && @mem.equal?(o.mem) ? @at - o.at : addr - o.addr
     def offset_from(o) = between(o) / unit
-    def fmt_debug(f) = f.opts[:refs] ? f.fmt(v, "?") : f.fmt(addr, "p")
+    def fmt_debug(f) = f.opts[:refs] ? f.fmt(v, "?") : fmt_wide(f) || f.fmt(addr, "p")
+
+    # A pointer that is more than an address says so.
+    def fmt_wide(f)
+      if @type.is_a?(DynType)
+        more = Vtable.new(@extra.is_a?(Unsize) ? @extra.type : @type)
+      elsif wide? || @type.tail && @extra.is_a?(Integer)
+        more = @extra
+      else
+        return
+      end
+      f.debug_struct("Pointer").field("addr", Ptr.at(addr, T::U8)).field("metadata", more).finish
+    end
+
+    # Nobody can look inside. The number is the same for the same type.
+    Vtable = ::Struct.new(:type) do
+      def fmt_debug(f) = f.debug_tuple("DynMetadata").field(Ptr.new(nil, (1 << 32) + 8 * type.name.sum(24), T::U8)).finish
+    end
     def to_s = "0x#{addr.to_s(16)}"
 
     # A bitwise copy of what is there.
