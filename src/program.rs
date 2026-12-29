@@ -209,14 +209,14 @@ impl Gen {
             let id = self.cx.add_sig(f, "", "", &Vec::new(), &none, user, false);
             // Inside a class, `total()` would find a method or field called `total` first.
             let name = free_ident(&f.name);
-            Rc::make_mut(&mut self.cx.sigs[id]).rname = if name != "main" && self.members.contains(&name) { format!("fn_{}", name) } else { name };
+            self.cx.rnames[id] = if name != "main" && self.members.contains(&name) { format!("fn_{}", name) } else { name };
         }
         for t in &p.traits {
             self.cx.open(&t.generics, &Ty::Param("Self".to_string()));
             let targs = t.generics.iter().map(|g| Ty::Param(g.name.clone())).collect();
             for f in &t.fns {
                 let id = self.cx.add_sig(f, &t.name, &t.name, &targs, &t.generics, user, true);
-                Rc::make_mut(&mut self.cx.sigs[id]).rname = self.slot_name(&t.name, &f.name);
+                self.cx.rnames[id] = self.slot_name(&t.name, &f.name);
             }
             for c in &t.consts {
                 let ty = self.cx.lower(&c.ty);
@@ -395,7 +395,7 @@ impl Gen {
         }
         if owner.trim_start_matches("&mut ").trim_start_matches('&').starts_with("dyn ") {
             // The class is Object, so the name has to say whose method it is.
-            Rc::make_mut(&mut self.cx.sigs[id]).rname = format!("{}_on_{}", method_ident(&f.name), label(owner));
+            self.cx.rnames[id] = format!("{}_on_{}", method_ident(&f.name), label(owner));
             return;
         }
         let by_ref = owner.starts_with('&');
@@ -435,7 +435,7 @@ impl Gen {
                 }
             }
         };
-        Rc::make_mut(&mut self.cx.sigs[id]).rname = base.clone();
+        self.cx.rnames[id] = base.clone();
         // From<A> and From<B>, or `V * f64` and `V * V`: one Ruby name each.
         let mut bare = owner.replace("&mut ", "").replace("&", "");
         if bare.starts_with("Range") && !self.cx.is_user(&bare) {
@@ -451,7 +451,7 @@ impl Gen {
         if foreign && !any && im.trait_ty.as_ref().map(|t| con_args(t).iter().any(|a| con_name(a) != "Self" && con_name(a) != con_name(&self.cx.sigs[id].self_ty))).unwrap_or(false) {
             // `impl PartialEq<Other>`: `==` itself belongs to Self against Self.
             let arg = label(&show(&self.cx.sigs[id].params[0]));
-            Rc::make_mut(&mut self.cx.sigs[id]).rname = format!("{}_{}", f.name, arg);
+            self.cx.rnames[id] = format!("{}_{}", f.name, arg);
             return;
         }
         let plain_eq = base == "==" && im.trait_ty.as_ref().map(|t| con_args(t).is_empty()).unwrap_or(false);
@@ -478,12 +478,12 @@ impl Gen {
                     versions.iter().enumerate().all(|(k, v)| k == at || v.as_ref().is_some_and(|(o, a, it)| !self.cx.sigs[ids[k]].owner.starts_with('&') && o == of && a == args && it != me))
                 });
                 if apart {
-                    Rc::make_mut(&mut self.cx.sigs[i]).rname = base.clone();
+                    self.cx.rnames[i] = base.clone();
                     continue;
                 }
                 let s = &self.cx.sigs[i];
                 // Ruby's own operators and collections go by these names.
-                if ["==", "partial_cmp"].contains(&s.rname.as_str()) && s.params.first() == Some(&ref_to(s.self_ty.clone())) {
+                if ["==", "partial_cmp"].contains(&self.cx.rnames[i].as_str()) && s.params.first() == Some(&ref_to(s.self_ty.clone())) {
                     continue;
                 }
                 let arg = match (s.params.first(), on_user || by_ref) {
@@ -504,7 +504,7 @@ impl Gen {
                     name = format!("{}_{}", plain, n);
                     n += 1;
                 }
-                Rc::make_mut(&mut self.cx.sigs[i]).rname = name;
+                self.cx.rnames[i] = name;
             }
         }
     }
@@ -541,12 +541,13 @@ impl Gen {
         // `speak` of a trait object is whatever is in it; a Box of one may have a `speak` of its own.
         let own_impl = is_own(&c.self_ty) || !is_dyn(&c.self_ty) && (!sig.in_trait || self.cx.borrow_has_its_own(&c.self_ty, &sig.trait_name));
         let of_box = is_own(&strip(&c.self_ty));
-        let base = if own_impl && sig.user && sig.rname.ends_with(|c: char| c.is_alphanumeric() || c == '_') && name.starts_with("dyn ") {
-            format!("{}_on_{}", sig.rname, if is_own(&c.self_ty) { "box" } else if of_box { "box_ref" } else { "ref" })
+        let rname = self.cx.rnames[c.sig].clone();
+        let base = if own_impl && sig.user && rname.ends_with(|c: char| c.is_alphanumeric() || c == '_') && name.starts_with("dyn ") {
+            format!("{}_on_{}", rname, if is_own(&c.self_ty) { "box" } else if of_box { "box_ref" } else { "ref" })
         } else if self.cx.beside_table(c) {
-            format!("{}_on_{}", sig.rname, label(&name)) // in Object, next to those of what is in the box
+            format!("{}_on_{}", rname, label(&name)) // in Object, next to those of what is in the box
         } else {
-            sig.rname.clone()
+            rname
         };
         let (home, self_args) = if sig.owner.is_empty() {
             (String::new(), String::new())

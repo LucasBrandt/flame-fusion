@@ -29,7 +29,6 @@ pub struct Sig {
     pub params: Vec<Ty>,
     pub ret: Ty,
     pub rb: String,
-    pub rname: String,
     pub user: bool,
     pub never: bool,
     pub has_body: bool,
@@ -152,6 +151,7 @@ struct Inst {
 #[derive(Default)]
 pub struct Cx {
     pub sigs: Vec<Rc<Sig>>,
+    pub rnames: Vec<String>, // what each is called in Ruby
     pub defs: Vec<Rc<FnDef>>,
     pub methods: HashMap<String, Vec<usize>>,
     pub unread: HashSet<String>, // names std.rsi has methods of that were left out: see prelude.rs
@@ -837,13 +837,13 @@ impl Cx {
             never: f.ret == Ty::Param("!".to_string()),
             ret: if f.is_async { con1("Future", ret) } else { ret },
             rb: f.rb.clone(),
-            rname: String::new(),
             user,
             has_body: f.body.is_some(),
             in_trait,
         };
         self.env = saved;
         self.sigs.push(Rc::new(sig));
+        self.rnames.push(String::new());
         self.defs.push(Rc::clone(f));
         let id = self.sigs.len() - 1;
         if owner.is_empty() {
@@ -896,13 +896,14 @@ impl Cx {
             return;
         }
         let all = |list: &mut Vec<Ty>| list.iter_mut().for_each(|t| *t = subst_con(t, &known));
-        for s in self.sigs.iter_mut().filter(|s| s.user) {
-            let s = Rc::make_mut(s);
+        for old in self.sigs.iter_mut().filter(|s| s.user) {
+            let mut s = (**old).clone();
             s.self_ty = subst_con(&s.self_ty, &known);
             s.ret = subst_con(&s.ret, &known);
             s.recv = s.recv.as_ref().map(|t| subst_con(t, &known));
             all(&mut s.trait_args);
             all(&mut s.params);
+            *old = Rc::new(s);
         }
         for i in self.impls.values_mut().chain(self.with_assoc.values_mut()).flatten().filter(|i| i.user) {
             i.self_ty = subst_con(&i.self_ty, &known);
@@ -4117,9 +4118,10 @@ impl Cx {
     fn inst(&mut self, id: usize, self_ty: Option<Ty>, gens: &Vec<Ty>) -> Inst {
         let mut sig = self.sigs[id].clone();
         if !sig.user && self_ty.as_ref().map(|t| is_arc(&self.raw(t))).unwrap_or(false) {
-            let own = Rc::make_mut(&mut sig);
+            let mut own = (*sig).clone();
             own.ret = arced(&own.ret);
             own.params = own.params.iter().map(|p| arced(p)).collect();
+            sig = Rc::new(own);
         }
         if self.low && sig.user && !matches!(&sig.ret, Ty::Param(_) | Ty::Var(_)) {
             let ret = unnamed_closures(&sig.ret);

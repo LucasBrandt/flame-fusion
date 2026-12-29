@@ -787,6 +787,9 @@ impl Gen {
                 ExprKind::Path(path) => {
                     words.extend(path.canon.iter().filter(|s| is_lib(s)).cloned());
                     let last = &path.canon[path.canon.len() - 1];
+                    if last == "get_mut" || last == "into_inner" {
+                        words.insert(format!("::{}", last));
+                    }
                     if path.canon.len() > 1 || !GROWN.contains(&last.as_str()) {
                         seen.insert(last.clone());
                     }
@@ -831,7 +834,7 @@ impl Gen {
         self.spawns = words.contains("spawn") || words.contains("spawn_scoped");
         self.brittle = find_brittle(p, &calls, &bodies);
         let channel = words.contains("channel") || words.contains("sync_channel");
-        self.counts = ["unwrap_or_clone", "increment_strong_count", "decrement_strong_count", "from_raw", "downgrade", "new_cyclic", "strong_count", "try_unwrap", "make_mut", "get_mut", "into_inner"].iter().any(|w| words.contains(*w));
+        self.counts = ["unwrap_or_clone", "increment_strong_count", "decrement_strong_count", "from_raw", "downgrade", "new_cyclic", "strong_count", "try_unwrap", "make_mut", "::get_mut", "::into_inner"].iter().any(|w| words.contains(*w));
         self.asks_error = ["downcast_ref", "downcast_mut", "downcast", "is"].iter().any(|w| words.contains(*w));
         self.asks_size = words.contains("size_hint") || words.contains("capacity");
         // Whether a collect() reuses the memory of the Vec it came from is a matter of capacities, too.
@@ -916,11 +919,11 @@ impl Gen {
         let f = Rc::new(f);
         self.cx.open(&Vec::new(), &Ty::Param("Self".to_string()));
         self.glue = self.cx.add_sig(&f, "=glue", "", &Vec::new(), &Vec::new(), true, false);
-        Rc::make_mut(&mut self.cx.sigs[self.glue]).rname = "drop_fields".to_string();
+        self.cx.rnames[self.glue] = "drop_fields".to_string();
         self.cloner = self.cx.add_sig(&f, "=glue", "", &Vec::new(), &Vec::new(), true, false);
-        Rc::make_mut(&mut self.cx.sigs[self.cloner]).rname = "deep_dup".to_string();
+        self.cx.rnames[self.cloner] = "deep_dup".to_string();
         self.copier = self.cx.add_sig(&f, "=glue", "", &Vec::new(), &Vec::new(), true, false);
-        Rc::make_mut(&mut self.cx.sigs[self.copier]).rname = "bit_dup".to_string();
+        self.cx.rnames[self.copier] = "bit_dup".to_string();
     }
 
     // Does dropping a value of this type do anything?
@@ -3975,7 +3978,7 @@ impl Gen {
             let mut both = if is_comparison(e) { vec![x, y] } else { self.guarded(&vec![a, b], vec![x, y], mark) };
             let y = both.remove(1);
             let x = both.remove(0);
-            let r = self.cx.sigs[c.sig].rname.clone();
+            let r = self.cx.rnames[c.sig].clone();
             if is_word(&r) {
                 let s = format!("{}.{}({})", atom(&x), self.name_ref(&c), y);
                 return match self.cx.sigs[c.sig].name.as_str() {
@@ -5349,7 +5352,7 @@ impl Gen {
                     let k = self.val(i);
                     // It gives a reference, which can be a place, and what is asked for is what is there.
                     let read = if !place && self.cx.sigs[c.sig].user && self.is_placed(&self.own_ty(e)) { ".v" } else { "" };
-                    if self.cx.sigs[c.sig].rname == "[]" && c.args.is_empty() {
+                    if self.cx.rnames[c.sig] == "[]" && c.args.is_empty() {
                         self.instance(&c);
                         return format!("{}[{}]{}", atom(&s), k, read);
                     }
@@ -7253,7 +7256,7 @@ impl Gen {
         let name = if !sig.user {
             sig.name.clone()
         } else if is_dyn(&c.self_ty) && sig.in_trait && !self.is_generic_default(c.sig) && !self.cx.beside_table(c) {
-            self.slot_of(&sig.trait_name, &c.args, &sig.rname)
+            self.slot_of(&sig.trait_name, &c.args, &self.cx.rnames[c.sig].clone())
         } else {
             self.name_ref(c)
         };

@@ -7,7 +7,7 @@ use crate::bridge::{main_of, read_header, Bridge, Export};
 use crate::lexer::{lex, raw_name, Tok, T};
 use crate::crates::{cfg_true, Attrs, Crate};
 use crate::library::{file_names, library_of, mentions};
-use crate::macros::{hidden, is_hidden, MacroDef, Proc};
+use crate::macros::{hidden, is_hidden, Body, MacroDef, Pattern, Proc};
 use crate::prelude::{parse_std, words, Late};
 use crate::tokens::tokens_text;
 use crate::modules::{group_end, item_at, visibility, Modules};
@@ -56,6 +56,8 @@ pub struct Parser {
     vague: String, // the last thing in a type that rustc's names tell apart and `Ty` does not
     of_impl: String, // how the full path of the next method starts
     pub late: Vec<Late>, // of std.rsi: see prelude.rs
+    pub patterns: HashMap<usize, Rc<Pattern>>, // of the macros used so far, by macro and rule
+    pub bodies: HashMap<usize, Rc<Body>>,
     pub source: String, // all of std.rsi
     pub std_fns: HashSet<String>, // its functions: "thread::spawn"
     pub words: HashSet<String>, // every name in the source
@@ -258,7 +260,7 @@ pub fn parse_crates(crates: Vec<Crate>, std: &mut Parser, bridge: Bridge) -> Par
     }
     let aliases: HashMap<String, AliasDef> = p.prog.aliases.iter().map(|a| (a.name.clone(), a.clone())).collect();
     for (k, link) in std::mem::take(&mut p.prog.externs) {
-        let f = Rc::make_mut(&mut p.prog.fns[k]);
+        let mut f = (*p.prog.fns[k]).clone();
         let kinds: Vec<String> = f.params.iter().map(|x| format!(":{}", ffi_name(x.ty.as_ref().unwrap(), &aliases))).collect();
         let slots: Vec<String> = (1..=kinds.len()).map(|i| format!("${}", i)).collect();
         if let Some(path) = p.prog.exports.get(&link) {
@@ -276,6 +278,7 @@ pub fn parse_crates(crates: Vec<Crate>, std: &mut Parser, bridge: Bridge) -> Par
             let call = Expr { id: p.next_id + 1, line, kind: ExprKind::Call(Box::new(to), args) };
             p.next_id += 2;
             f.body = Some(Block { stmts: Vec::new(), tail: Some(Box::new(call)) });
+            p.prog.fns[k] = Rc::new(f);
             continue;
         }
         let ret = if f.ret == unit() { "void".to_string() } else { ffi_name(&f.ret, &aliases) };
@@ -283,6 +286,7 @@ pub fn parse_crates(crates: Vec<Crate>, std: &mut Parser, bridge: Bridge) -> Par
         if p.low && ret == "ptr" {
             f.rb.push_str(".cast($Lr)");
         }
+        p.prog.fns[k] = Rc::new(f);
     }
     // `impl Alias<T> { .. }` is about the type behind the alias.
     for im in p.prog.impls.iter_mut() {
@@ -543,6 +547,8 @@ impl Parser {
             vague: String::new(),
             of_impl: String::new(),
             late: Vec::new(),
+            patterns: HashMap::new(),
+            bodies: HashMap::new(),
             source: String::new(),
             std_fns: HashSet::new(),
             words: HashSet::new(),
@@ -1109,8 +1115,7 @@ impl Parser {
             let (supers, said) = if self.eat(":") { self.bounds_about() } else { Default::default() };
             self.where_clause(&mut generics);
             let of = self.mods.homes.paths.get(&name).cloned().unwrap_or_default();
-            let mut body = self.impl_body(&of);
-            body.fns.iter_mut().for_each(|f| Rc::make_mut(f).seen_in = None);
+            let body = self.impl_body(&of, true);
             self.prog.traits.push(TraitDef { name, generics, supers, about: said, assoc: body.decls, fns: body.fns, consts: body.consts });
         } else if self.is("const") || self.is("static") {
             let mut c = self.const_def();
@@ -1602,7 +1607,7 @@ impl Parser {
         let outer_assoc = std::mem::replace(&mut self.impl_assoc, trait_ty.clone().map(|t| (t, types)));
         let names: Vec<String> = generics.iter().map(|g| g.name.clone()).collect();
         let of = self.mods.homes.of_impl(&self.mods.path_of(self.cur), trait_ty.as_ref(), &self_ty, &names);
-        let mut body = self.impl_body(&of);
+        let mut body = self.impl_body(&of, trait_ty.is_some());
         self.impl_trait = outer;
         self.impl_assoc = outer_assoc;
         for (link, name) in std::mem::take(&mut self.exporting) {
@@ -1612,10 +1617,6 @@ impl Parser {
             };
             let segs = vec![of, name];
             self.prog.exports.insert(link, Path { segs: segs.clone(), canon: segs, gens: Vec::new(), owner_gens, owner: Some(self_ty.clone()) });
-        }
-        if trait_ty.is_some() {
-            // Whoever sees the trait sees all of it.
-            body.fns.iter_mut().for_each(|f| Rc::make_mut(f).seen_in = None);
         }
         body.generics = generics;
         body.trait_ty = trait_ty;
@@ -1650,7 +1651,7 @@ impl Parser {
         Ty::Proj(Box::new(base), name, own)
     }
 
-    pub fn impl_body(&mut self, of: &str) -> ImplDef {
+    pub fn impl_body(&mut self, of: &str, of_trait: bool) -> ImplDef {
         let mut fns: Vec<Rc<FnDef>> = Vec::new();
         let mut assoc = Vec::new();
         let mut decls = Vec::new();
@@ -1706,7 +1707,7 @@ impl Parser {
                 self.of_impl = of.to_string();
                 let mut f = self.fn_def(is_async);
                 f.rb = rb;
-                f.seen_in = seen_in;
+                f.seen_in = if of_trait { None } else { seen_in }; // whoever sees the trait sees all of it
                 f.tracked = attrs.has("track_caller");
                 if let Some(link) = exported(&attrs, &f.name) {
                     self.exporting.push((link, f.name.clone()));

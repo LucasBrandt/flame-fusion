@@ -118,7 +118,7 @@ impl Parser {
                 self.toks.push(punct("}", line));
                 self.toks.push(Tok { line, ..Tok::default() });
                 self.pos = 0;
-                let read = self.impl_body("");
+                let read = self.impl_body("", false);
                 let im = &mut self.prog.impls[i];
                 im.fns.extend(read.fns);
                 im.fns.sort_by_key(|f| f.line);

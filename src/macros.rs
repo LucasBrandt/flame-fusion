@@ -1,5 +1,4 @@
 // macro_rules!: match an invocation against its rules and write out the tokens it stands for.
-use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::ast::die;
@@ -32,12 +31,62 @@ pub struct Proc {
     pub helpers: Vec<String>,
 }
 
-type Vars = HashMap<String, Bound>;
+// A rule, taken to pieces once: every token of a `quote!` is a call that goes through a dozen of them.
+// Variables are numbers, places in `Vars`.
+#[derive(Debug)]
+pub enum Piece {
+    Word(Tok),
+    Fragment(usize, String),                            // which variable, and `expr`, `ty` ..
+    Repeat(Vec<Piece>, Option<Tok>, String, Vec<usize>), // the separator, one of `*+?`, the variables inside
+}
+
+#[derive(Debug)]
+pub enum Step {
+    Put(Tok, Option<bool>), // if it is a macro being called, whether there was a gap after it
+    Crate(Tok),
+    Var(usize, Tok, Tok, After),
+    Repeat(Vec<Step>, Option<Tok>, Vec<usize>),
+}
+
+// What follows a variable, if that matters.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum After {
+    Colons,
+    Angle,
+    Other,
+}
+
+#[derive(Debug)]
+pub struct Pattern {
+    pieces: Vec<Piece>,
+    names: Vec<String>,
+}
+
+#[derive(Debug)]
+pub struct Body {
+    steps: Vec<Step>,
+    marks: Vec<usize>, // those its tokens have, in order
+    unmarked: bool,    // some have none
+}
+
+type Vars = Vec<Bound>; // what each variable matched
 
 #[derive(Clone, Debug)]
 enum Bound {
-    One(Rc<Vec<Tok>>, Whole, bool), // the last says: another operator came right after it
+    Nothing,
+    One(Part),
     Many(Rc<Vec<Vars>>),
+}
+
+// The tokens a variable matched, by where they are in the macro's input.
+#[derive(Clone, Copy, Debug)]
+struct Part {
+    from: usize,
+    end: usize,
+    whole: Whole,
+    tight: bool, // another operator came right after it
+    apart: bool, // whatever came after it, there is a gap now
+    marked: bool, // see Tok.whole
 }
 
 // A fragment of several tokens that has to stay one operand, or one type, where it lands.
@@ -201,7 +250,10 @@ impl Parser {
         let line = self.line();
         self.call = caller(&self.toks[self.pos - 2], &self.toks[self.pos - 1]);
         let end = group_end(&self.toks, self.pos);
-        let input = self.toks[self.pos + 1..end - 1].to_vec();
+        let tail = self.toks.split_off(end);
+        let mut input = self.toks.split_off(self.pos);
+        input.pop();
+        input.remove(0);
         let mut out = self.expansion(id, input, line);
         if wrap {
             while !out.is_empty() && is(&out[out.len() - 1], ";") {
@@ -210,8 +262,6 @@ impl Parser {
             out.insert(0, hidden("(", line));
             out.push(hidden(")", line));
         }
-        let tail = self.toks.split_off(end);
-        self.toks.truncate(self.pos);
         self.toks.extend(out);
         self.toks.extend(tail);
         true
@@ -238,22 +288,27 @@ impl Parser {
         let (pos, next_id, was_dry, lengths) = (self.pos, self.next_id, self.dry, self.prog.lengths.len());
         self.dry = true;
         let mut out = None;
-        for r in &def.rules {
-            if let Some(m) = self.match_seq(&r.pattern, 0) {
-                if m.end + 1 == self.toks.len() {
-                    let mut made = Vec::new();
-                    let from = Origin { mark, marks: Vec::new(), line, col: self.call.col, krate: def.krate, local: def.local };
-                    let marks = self.deeper(&r.body, mark);
-                    if def.since > 0 {
-                        self.prog.macro_since.insert(mark, def.since);
-                        self.prog.macro_since.extend(marks.iter().map(|m| (m.1, def.since)));
-                    }
-                    let from = Origin { marks, ..from };
-                    let body = if hosts { self.tag_exact(&r.body) } else { r.body.clone() };
-                    transcribe(&body, &m.vars, &from, &mut made);
-                    out = Some(made);
-                    break;
+        for (k, r) in def.rules.iter().enumerate() {
+            let pattern = self.pattern_of(id, k, &r.pattern);
+            if let Some(Piece::Word(p)) = pattern.pieces.first() {
+                if p.kind != self.toks[0].kind {
+                    continue;
                 }
+            }
+            let Some(m) = self.match_seq(&pattern.pieces, 0, pattern.names.len()) else { continue };
+            if m.end + 1 == self.toks.len() {
+                let body = if hosts { Rc::new(body_of(&self.tag_exact(&r.body), &pattern.names)) } else { self.body_for(id, k, &r.body, &pattern.names) };
+                let marks = self.deeper(&body, mark);
+                if def.since > 0 {
+                    self.prog.macro_since.insert(mark, def.since);
+                    self.prog.macro_since.extend(marks.iter().map(|m| (m.1, def.since)));
+                }
+                let from = Origin { mark, marks, line, col: self.call.col, krate: def.krate, local: def.local };
+                let mut made = Vec::new();
+                let mut vars = m.vars;
+                transcribe(&body.steps, &mut vars, &from, &self.toks, &mut made);
+                out = Some(made);
+                break;
             }
         }
         self.toks = outer;
@@ -269,146 +324,177 @@ impl Parser {
 
     // The body of a macro that another macro wrote has marks already. What it writes gets new ones, which
     // remember those: `x` is first what this expansion calls so, and then what the other one does.
-    fn deeper(&mut self, body: &Vec<Tok>, mark: usize) -> Vec<(usize, usize)> {
+    fn deeper(&mut self, body: &Body, mark: usize) -> Vec<(usize, usize)> {
         let mut out: Vec<(usize, usize)> = Vec::new();
-        for t in body.iter().filter(|t| t.mark > 0) {
-            if !out.iter().any(|m| m.0 == t.mark) {
-                let new = if out.is_empty() { mark } else {
-                    self.marks += 1;
-                    self.marks
-                };
-                self.mark_parents.insert(new, t.mark);
-                out.push((t.mark, new));
-            }
+        for old in &body.marks {
+            let new = if out.is_empty() { mark } else {
+                self.marks += 1;
+                self.marks
+            };
+            self.mark_parents.insert(new, *old);
+            out.push((*old, new));
         }
-        if !out.is_empty() && body.iter().any(|t| t.mark == 0) {
+        if !out.is_empty() && body.unmarked {
             self.marks += 1;
             out.push((0, self.marks));
         }
         out
     }
 
-    // Matches `pat` against the tokens from `from` on.
-    fn match_seq(&mut self, pat: &Vec<Tok>, from: usize) -> Option<Match> {
-        let mut vars: Vars = HashMap::new();
-        let mut at = from;
+    fn pattern_of(&mut self, id: usize, k: usize, toks: &Vec<Tok>) -> Rc<Pattern> {
+        if let Some(p) = self.patterns.get(&(id * 4096 + k)) {
+            return Rc::clone(p);
+        }
+        let mut names = Vec::new();
+        let pieces = self.pieces_of(toks, &mut names);
+        let made = Rc::new(Pattern { pieces, names });
+        self.patterns.insert(id * 4096 + k, Rc::clone(&made));
+        made
+    }
+
+    fn body_for(&mut self, id: usize, k: usize, toks: &Vec<Tok>, names: &Vec<String>) -> Rc<Body> {
+        if let Some(b) = self.bodies.get(&(id * 4096 + k)) {
+            return Rc::clone(b);
+        }
+        let made = Rc::new(body_of(toks, names));
+        self.bodies.insert(id * 4096 + k, Rc::clone(&made));
+        made
+    }
+
+    fn pieces_of(&self, pat: &Vec<Tok>, names: &mut Vec<String>) -> Vec<Piece> {
+        let mut out = Vec::new();
         let mut i = 0;
-        let mut without = None;
         while i < pat.len() {
-            let here = self.toks[at].kind == T::Eof;
             if is(&pat[i], "$") && i + 1 < pat.len() && is(&pat[i + 1], "(") {
                 let close = group_end(pat, i + 1);
                 let inner = pat[i + 2..close - 1].to_vec();
                 let (sep, op, next) = repeat_tail(pat, close);
-                let mut rounds: Vec<Vars> = Vec::new();
-                let mut starts = Vec::new();
-                let mut spare: Option<(usize, Vars)> = None; // the last round, if it had left a comma to the next
-                loop {
-                    if let (Some((end, _)), None) = (&spare, &sep) {
-                        // `$(, $p:ident $(,)?)*` with `, a, b`: the second comma begins a round.
-                        let again = self.toks[at].kind != T::Eof && !self.closes_here(at) && self.match_seq(&inner, at).is_some_and(|m| m.end > at);
-                        if !again && self.match_seq(&inner, *end).is_some_and(|m| m.end > at) {
-                            let (end, vars) = spare.take().unwrap();
-                            at = end;
-                            rounds.pop();
-                            rounds.push(vars);
-                        }
+                let pieces = self.pieces_of(&inner, names);
+                out.push(Piece::Repeat(pieces, sep, op, slots_in(&inner, names)));
+                i = next;
+            } else if is(&pat[i], "$") && i + 3 < pat.len() && pat[i + 1].kind == T::Ident && is(&pat[i + 2], ":") {
+                let edition = self.mods.crates[pat[i + 3].krate].edition;
+                let kind = match pat[i + 3].text.as_str() {
+                    "pat" if edition < 2021 => "pat_param", // `$p:pat | $q` was two patterns
+                    "expr" if edition < 2024 => "expr_2021", // no `_`, and no `const { .. }`
+                    kind => kind,
+                };
+                let name = var_name(&pat[i + 1]);
+                let slot = names.iter().position(|n| *n == name).unwrap_or(names.len());
+                if slot == names.len() {
+                    names.push(name);
+                }
+                out.push(Piece::Fragment(slot, kind.to_string()));
+                i += 4;
+            } else {
+                out.push(Piece::Word(pat[i].clone()));
+                i += 1;
+            }
+        }
+        out
+    }
+
+    // Matches `pat` against the tokens from `from` on. `n` is how many variables the rule has.
+    fn match_seq(&mut self, pat: &Vec<Piece>, from: usize, n: usize) -> Option<Match> {
+        let mut vars: Vars = Vec::new();
+        let mut at = from;
+        let mut without = None;
+        for (i, piece) in pat.iter().enumerate() {
+            match piece {
+                Piece::Word(p) => {
+                    let t = &self.toks[at];
+                    if t.kind != p.kind || t.kind == T::Eof || t.suffix != p.suffix && p.kind != T::Str || !alike(t, p) || t.whole > 0 {
+                        return None;
                     }
-                    let mut start = at;
-                    if !rounds.is_empty() {
-                        if op == "?" {
-                            break;
+                    at += 1;
+                }
+                Piece::Fragment(slot, kind) => {
+                    let end = self.fragment(kind, at)?;
+                    let whole = match kind.as_str() {
+                        "tt" | "ident" => Whole::Single,
+                        "expr" | "expr_2021" | "literal" if end - at > 1 || is(&self.toks[at], "..") => Whole::Expr,
+                        "pat" | "pat_param" if self.has_choice(at, end) => Whole::Pat,
+                        "ty" => Whole::Type,
+                        _ => Whole::No,
+                    };
+                    let tight = end > at && !self.toks[end - 1].gap && joins(&self.toks[end]);
+                    let marked = !["tt", "ident", "lifetime"].contains(&kind.as_str());
+                    if vars.is_empty() {
+                        vars = vec![Bound::Nothing; n];
+                    }
+                    vars[*slot] = Bound::One(Part { from: at, end, whole, tight, apart: kind != "tt", marked });
+                    at = end;
+                }
+                Piece::Repeat(inner, sep, op, slots) => {
+                    let mut rounds: Vec<Vars> = Vec::new();
+                    let mut starts = Vec::new();
+                    let mut spare: Option<(usize, Vars)> = None; // the last round, if it had left a comma to the next
+                    loop {
+                        if let (Some((end, _)), None) = (&spare, sep) {
+                            // `$(, $p:ident $(,)?)*` with `, a, b`: the second comma begins a round.
+                            let again = self.toks[at].kind != T::Eof && !self.closes_here(at) && self.match_seq(inner, at, n).is_some_and(|m| m.end > at);
+                            if !again && self.match_seq(inner, *end, n).is_some_and(|m| m.end > at) {
+                                let (end, vars) = spare.take().unwrap();
+                                at = end;
+                                rounds.pop();
+                                rounds.push(vars);
+                            }
                         }
-                        if let Some(s) = &sep {
-                            if !alike(&self.toks[at], s) {
+                        let mut start = at;
+                        if !rounds.is_empty() {
+                            if op == "?" {
                                 break;
                             }
-                            start += 1;
+                            if let Some(s) = sep {
+                                if !alike(&self.toks[at], s) {
+                                    break;
+                                }
+                                start += 1;
+                            }
+                        }
+                        if self.toks[start].kind == T::Eof || self.closes_here(start) {
+                            break;
+                        }
+                        match self.match_seq(inner, start, n) {
+                            Some(m) if m.end > start => {
+                                starts.push(at);
+                                at = m.end;
+                                rounds.push(m.vars);
+                                spare = m.without;
+                            }
+                            _ => break,
                         }
                     }
-                    if self.toks[start].kind == T::Eof || self.closes_here(start) {
-                        break;
+                    if op == "+" && rounds.is_empty() {
+                        return None;
                     }
-                    match self.match_seq(&inner, start) {
-                        Some(m) if m.end > start => {
-                            starts.push(at);
-                            at = m.end;
-                            rounds.push(m.vars);
-                            spare = m.without;
-                        }
-                        _ => break,
-                    }
-                }
-                if op == "+" && rounds.is_empty() {
-                    return None;
-                }
-                // `$(a)? a` leaves the only `a` to what comes after.
-                if next < pat.len() && !is(&pat[next], "$") {
-                    let goes_on = |k: usize| alike(&self.toks[k], &pat[next]);
-                    let least = (op == "+") as usize;
-                    if !goes_on(at) {
-                        if let Some(k) = (least..starts.len()).rev().find(|k| goes_on(starts[*k])) {
-                            at = starts[k];
-                            rounds.truncate(k);
+                    // `$(a)? a` leaves the only `a` to what comes after.
+                    if let Some(Piece::Word(next)) = pat.get(i + 1) {
+                        let goes_on = |k: usize| alike(&self.toks[k], next);
+                        let least = (op == "+") as usize;
+                        if !is(next, "$") && !goes_on(at) {
+                            if let Some(k) = (least..starts.len()).rev().find(|k| goes_on(starts[*k])) {
+                                at = starts[k];
+                                rounds.truncate(k);
+                            }
                         }
                     }
-                }
-                if op == "?" && next == pat.len() && rounds.len() == 1 {
-                    let mut fewer = vars.clone();
-                    for n in names_in(&inner) {
-                        fewer.insert(n, Bound::Many(Rc::new(Vec::new())));
+                    if vars.is_empty() {
+                        vars = vec![Bound::Nothing; n];
                     }
-                    without = Some((starts[0], fewer));
+                    if op == "?" && i + 1 == pat.len() && rounds.len() == 1 {
+                        let mut fewer = vars.clone();
+                        for slot in slots {
+                            fewer[*slot] = Bound::Many(Rc::new(Vec::new()));
+                        }
+                        without = Some((starts[0], fewer));
+                    }
+                    let rounds = Rc::new(rounds);
+                    for slot in slots {
+                        vars[*slot] = Bound::Many(Rc::clone(&rounds));
+                    }
                 }
-                let rounds = Rc::new(rounds);
-                for n in names_in(&inner) {
-                    vars.insert(n, Bound::Many(Rc::clone(&rounds)));
-                }
-                i = next;
-                continue;
             }
-            if is(&pat[i], "$") && i + 3 < pat.len() && pat[i + 1].kind == T::Ident && is(&pat[i + 2], ":") {
-                let mut kind = pat[i + 3].text.clone();
-                if kind == "pat" && self.mods.crates[pat[i + 3].krate].edition < 2021 {
-                    kind = "pat_param".to_string(); // `$p:pat | $q` was two patterns
-                }
-                if kind == "expr" && self.mods.crates[pat[i + 3].krate].edition < 2024 {
-                    kind = "expr_2021".to_string(); // no `_`, and no `const { .. }`
-                }
-                let end = self.fragment(&kind, at)?;
-                let whole = match kind.as_str() {
-                    "expr" | "expr_2021" | "literal" if end - at > 1 || is(&self.toks[at], "..") => Whole::Expr,
-                    "pat" | "pat_param" if self.has_choice(at, end) => Whole::Pat,
-                    "ty" => Whole::Type,
-                    "ident" | "tt" => Whole::Single,
-                    _ => Whole::No,
-                };
-                let mut toks = self.toks[at..end].to_vec();
-                let tight = end > at && !self.toks[end - 1].gap && joins(&self.toks[end]);
-                if let (Some(t), false) = (toks.last_mut(), kind == "tt") {
-                    t.gap = true;
-                }
-                if !["tt", "ident", "lifetime"].contains(&kind.as_str()) && !toks.is_empty() {
-                    toks[0].whole = toks.len();
-                }
-                vars.insert(var_name(&pat[i + 1]), Bound::One(Rc::new(toks), whole, tight));
-                at = end;
-                i += 4;
-                continue;
-            }
-            if here {
-                return None;
-            }
-            let (t, p) = (&self.toks[at], &pat[i]);
-            if t.kind != p.kind || (t.suffix != p.suffix && p.kind != T::Str) {
-                return None;
-            }
-            // What came as `$e:expr` is an expression from now on, and no longer a `1`.
-            if !alike(t, p) || t.whole > 0 {
-                return None;
-            }
-            at += 1;
-            i += 1;
         }
         Some(Match { end: at, vars, without })
     }
@@ -443,6 +529,18 @@ impl Parser {
 
     // How far a `$x:kind` reaches. Like rustc, committing to a fragment means it has to parse.
     fn fragment(&mut self, kind: &str, at: usize) -> Option<usize> {
+        if kind == "tt" || kind == "ident" {
+            let t = &self.toks[at];
+            return match (kind, t.kind) {
+                (_, T::Eof) => None,
+                ("ident", T::Ident) if t.whole == 0 && t.text != "_" => Some(at + 1),
+                ("ident", _) => None,
+                (_, T::Punct) if self.closes_here(at) => None,
+                _ if t.whole > 0 => Some(at + t.whole),
+                (_, T::Punct) if ["(", "[", "{"].contains(&t.text.as_str()) => Some(group_end(&self.toks, at)),
+                _ => Some(at + 1),
+            };
+        }
         let t = self.toks[at].clone();
         if kind == "vis" {
             return Some(visibility(&self.toks, at).1);
@@ -454,11 +552,9 @@ impl Parser {
         let literal = [T::Int, T::Float, T::Str, T::Char].contains(&t.kind) || (word && (t.text == "true" || t.text == "false"));
         let opens = is(&t, "(") || is(&t, "[") || is(&t, "{");
         match kind {
-            "ident" | "lifetime" if t.whole > 0 => return None,
+            "lifetime" if t.whole > 0 => return None,
             "expr" if word && t.text == "_" => return Some(at + 1),
-            "ident" => return if word && t.text != "_" { Some(at + 1) } else { None },
             "lifetime" => return if t.kind == T::Life { Some(at + 1) } else { None },
-            "tt" => return if self.closes_here(at) { None } else { Some(if t.whole > 0 { at + t.whole } else if opens { group_end(&self.toks, at) } else { at + 1 }) },
             "block" => return if is(&t, "{") || (is(&t, "(") && t.suffix == "~") { Some(group_end(&self.toks, at)) } else { None },
             "literal" => {
                 if literal {
@@ -594,11 +690,13 @@ pub fn settle(toks: &[Tok]) -> Vec<Tok> {
     out
 }
 
-fn names_in(pat: &Vec<Tok>) -> Vec<String> {
-    let mut out = Vec::new();
-    for i in 0..pat.len() {
-        if is(&pat[i], "$") && i + 1 < pat.len() && pat[i + 1].kind == T::Ident {
-            out.push(var_name(&pat[i + 1]));
+// The variables that come up in this part of a rule.
+fn slots_in(toks: &Vec<Tok>, names: &Vec<String>) -> Vec<usize> {
+    let mut out: Vec<usize> = Vec::new();
+    for i in 0..toks.len() {
+        if is(&toks[i], "$") && i + 1 < toks.len() && toks[i + 1].kind == T::Ident {
+            let name = var_name(&toks[i + 1]);
+            out.extend(names.iter().position(|n| *n == name).filter(|k| !out.contains(k)));
         }
     }
     out
@@ -618,18 +716,32 @@ struct Origin {
     local: bool,
 }
 
-fn transcribe(body: &Vec<Tok>, vars: &Vars, from: &Origin, out: &mut Vec<Tok>) {
+fn body_of(toks: &Vec<Tok>, names: &Vec<String>) -> Body {
+    let mut marks: Vec<usize> = Vec::new();
+    for t in toks.iter().filter(|t| t.mark > 0) {
+        if !marks.contains(&t.mark) {
+            marks.push(t.mark);
+        }
+    }
+    Body { steps: steps_of(toks, names), marks, unmarked: toks.iter().any(|t| t.mark == 0) }
+}
+
+fn steps_of(body: &Vec<Tok>, names: &Vec<String>) -> Vec<Step> {
+    // How a macro's own tokens stood is forgotten, except for some brackets. Next to what is filled in, and at the end
+    // of a repetition, rustc does not know how close things stood.
+    let put = |i: usize| {
+        let t = &body[i];
+        let gap = t.gap || t.kind != T::Punct || joins(t) || t.text == "]" || i + 1 == body.len() || is(&body[i + 1], "$") && !is(t, "{");
+        let call = t.kind == T::Ident && i + 2 < body.len() && is(&body[i + 1], "!") && ["(", "[", "{"].contains(&body[i + 2].text.as_str());
+        (Tok { gap, ..t.clone() }, (call && !(i > 0 && is(&body[i - 1], "::"))).then_some(t.gap))
+    };
+    let mut out = Vec::new();
     let mut i = 0;
     while i < body.len() {
-        let t = &body[i];
-        if is(t, "$") && i + 1 < body.len() {
+        if is(&body[i], "$") && i + 1 < body.len() {
             let n = &body[i + 1];
             if n.text == "crate" {
-                let mut c = n.clone();
-                c.text = format!("$crate#{}", from.krate);
-                c.line = from.line;
-                c.gap = true;
-                out.push(c);
+                out.push(Step::Crate(n.clone()));
                 i += 2;
                 continue;
             }
@@ -637,80 +749,109 @@ fn transcribe(body: &Vec<Tok>, vars: &Vars, from: &Origin, out: &mut Vec<Tok>) {
                 let close = group_end(body, i + 1);
                 let inner = body[i + 2..close - 1].to_vec();
                 let (sep, _, next) = repeat_tail(body, close);
-                let mut many: Vec<(String, Rc<Vec<Vars>>)> = Vec::new();
-                for name in names_in(&inner) {
-                    if let Some(Bound::Many(r)) = vars.get(&name) {
-                        many.push((name, Rc::clone(r)));
+                out.push(Step::Repeat(steps_of(&inner, names), sep, slots_in(&inner, names)));
+                i = next;
+                continue;
+            }
+            let name = var_name(n);
+            if let Some(slot) = names.iter().position(|n| *n == name) {
+                let after = match body.get(i + 2) {
+                    Some(t) if is(t, "::") => After::Colons,
+                    Some(t) if is(t, "<") || is(t, "<<") => After::Angle,
+                    _ => After::Other,
+                };
+                out.push(Step::Var(slot, put(i).0, put(i + 1).0, after));
+                i += 2;
+                continue;
+            }
+        }
+        let (t, call) = put(i);
+        out.push(Step::Put(t, call));
+        i += 1;
+    }
+    out
+}
+
+// `input` is what the variables' places are about.
+fn transcribe(steps: &Vec<Step>, vars: &mut Vars, from: &Origin, input: &Vec<Tok>, out: &mut Vec<Tok>) {
+    let own = |t: &Tok| {
+        let mark = if from.marks.is_empty() { from.mark } else { from.marks.iter().find(|m| m.0 == t.mark).map(|m| m.1).unwrap_or(from.mark) };
+        Tok { mark, line: from.line, col: from.col, ..t.clone() }
+    };
+    for step in steps {
+        match step {
+            Step::Put(t, call) => {
+                if let (true, Some(gap)) = (from.local, call) {
+                    out.push(Tok { text: format!("$crate#{}", from.krate), line: from.line, gap: *gap, ..t.clone() });
+                    out.push(punct("::", from.line));
+                }
+                out.push(own(t));
+            }
+            Step::Crate(t) => out.push(Tok { text: format!("$crate#{}", from.krate), line: from.line, gap: true, ..t.clone() }),
+            Step::Repeat(inner, sep, slots) => {
+                let mut many: Vec<(usize, Rc<Vec<Vars>>)> = Vec::new();
+                for slot in slots {
+                    if let Some(Bound::Many(r)) = vars.get(*slot) {
+                        many.push((*slot, Rc::clone(r)));
                     }
                 }
-                let rounds = match many.first() {
-                    Some((_, r)) => r.len(),
-                    None => 0,
-                };
+                let rounds = many.first().map_or(0, |(_, r)| r.len());
                 if many.iter().any(|(_, r)| r.len() != rounds) {
                     die(from.line, "variables in one macro repetition repeat a different number of times");
                 }
                 for k in 0..rounds {
-                    if k > 0 {
-                        if let Some(s) = &sep {
-                            out.push(Tok { gap: true, ..s.clone() });
-                        }
+                    if let (Some(s), true) = (sep, k > 0) {
+                        out.push(Tok { gap: true, ..s.clone() });
                     }
-                    let mut all = vars.clone();
-                    for (name, r) in &many {
-                        if let Some(v) = r[k].get(name) {
-                            all.insert(name.clone(), v.clone());
-                        }
+                    for (slot, r) in &many {
+                        vars[*slot] = r[k].get(*slot).cloned().unwrap_or(Bound::Nothing);
                     }
-                    transcribe(&inner, &all, from, out);
+                    transcribe(inner, vars, from, input, out);
                 }
-                i = next;
-                continue;
+                for (slot, r) in many {
+                    vars[slot] = Bound::Many(r);
+                }
             }
-            if let Some(Bound::One(toks, fragment, tight)) = vars.get(&var_name(n)) {
-                let whole = match fragment {
-                    // `$t::new()` is `<Vec<u8>>::new()`, and in `x as $t << 1` nothing can join the type.
-                    Whole::Type if i + 2 < body.len() && (toks.len() > 1 && is(&body[i + 2], "::") || is(&body[i + 2], "<") || is(&body[i + 2], "<<")) => Some(("<", ">")),
+            Step::Var(slot, dollar, name, after) => {
+                let Some(Bound::One(part)) = vars.get(*slot) else {
+                    out.push(own(dollar));
+                    out.push(own(name));
+                    continue;
+                };
+                // `$t::new()` is `<Vec<u8>>::new()`, and in `x as $t << 1` nothing can join the type.
+                let whole = match part.whole {
+                    Whole::Type if *after == After::Colons && part.end > part.from + 1 || part.whole == Whole::Type && *after == After::Angle => Some(("<", ">")),
                     Whole::Expr | Whole::Pat => Some(("(", ")")),
                     _ => None,
                 };
                 // A procedural macro gets to see every fragment as a group.
-                let shown = t.suffix == EXACT && *fragment != Whole::Single && whole != Some(("(", ")"));
+                let shown = dollar.suffix == EXACT && part.whole != Whole::Single && whole != Some(("(", ")"));
                 if shown {
                     out.push(shown_only("(", from.line));
                 }
                 if let Some((open, _)) = whole {
                     out.push(hidden(open, from.line));
                 }
-                out.extend(toks.iter().cloned());
+                let first = out.len();
+                out.extend_from_slice(&input[part.from..part.end]);
+                if part.end > part.from {
+                    if part.apart {
+                        let last = out.len() - 1;
+                        out[last].gap = true;
+                    }
+                    if part.marked {
+                        out[first].whole = part.end - part.from;
+                    }
+                }
                 if let Some((_, close)) = whole {
                     out.push(hidden(close, from.line));
                 }
                 if shown {
                     let n = out.len() - 1;
-                    out[n].gap = out[n].gap && !tight;
+                    out[n].gap = out[n].gap && !part.tight;
                     out.push(shown_only(")", from.line));
                 }
-                i += 2;
-                continue;
             }
         }
-        let call = t.kind == T::Ident && i + 2 < body.len() && is(&body[i + 1], "!") && ["(", "[", "{"].contains(&body[i + 2].text.as_str());
-        if from.local && call && !(i > 0 && is(&body[i - 1], "::")) {
-            let mut c = t.clone();
-            c.text = format!("$crate#{}", from.krate);
-            c.line = from.line;
-            out.push(c);
-            out.push(punct("::", from.line));
-        }
-        let mut c = t.clone();
-        c.mark = from.marks.iter().find(|m| m.0 == c.mark).map(|m| m.1).unwrap_or(from.mark);
-        c.line = from.line;
-        c.col = from.col;
-        // How a macro's own tokens stood is forgotten, except for some brackets. Next to what is filled in, and at the end
-        // of a repetition, rustc does not know how close things stood.
-        c.gap = c.gap || t.kind != T::Punct || joins(t) || t.text == "]" || i + 1 == body.len() || is(&body[i + 1], "$") && !is(&c, "{");
-        out.push(c);
-        i += 1;
     }
 }
