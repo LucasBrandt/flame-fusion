@@ -6354,8 +6354,13 @@ impl Gen {
                                 }
                             }
                             self.modest = !args.is_empty() && self.is_modest(&args[0]);
-                            let made = self.static_call(&c, &vals, &out, e.line);
+                            let mut made = self.static_call(&c, &vals, &out, e.line);
                             self.modest = false;
+                            let room = |t: &Ty| matches!(peel(t), Ty::Con(n, _) if n == "String" || n == "VecDeque" || n == "Vec" && !is_slice(t));
+                            if self.cx.low && sig.owner == "mem" && ["swap", "replace", "take"].contains(&sig.name.as_str()) && room(&c.args[0]) {
+                                // What pointers into them lead to moves along.
+                                made = if sig.name == "swap" { made.replacen("swap(", "trade_places(", 1) } else { made.replacen("replace(", "trade(", 1) };
+                            }
                             // What asks only about the type still has its argument worked out.
                             if !sig.user && sig.name.ends_with("_of_val") && !made.contains(&vals[0]) && !self.is_idle(&args[0]) {
                                 format!("({}; {})", vals[0], made)

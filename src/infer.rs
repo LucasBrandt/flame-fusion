@@ -1793,6 +1793,7 @@ impl Cx {
                     if let Some(i) = self.item_of(of) {
                         self.unify(item, &i);
                     }
+                    self.wrapped_items(of);
                     return;
                 }
             }
@@ -1933,6 +1934,32 @@ impl Cx {
     }
 
     // Conversions between std's containers keep the item type.
+    // `impl<I: Iterator<Item = u8>> Iterator for Limited<I>`: what a `Limited` goes over is made of u8, too, and
+    // so is the `repeat(0)` in it.
+    fn wrapped_items(&mut self, of: &Ty) {
+        let whole = strip(&self.resolved(of));
+        if !self.is_user(&con_name(&whole)) || !has_var(&whole) {
+            return;
+        }
+        let mut found = Vec::new();
+        for i in self.impls.get("Iterator").unwrap_or(&Vec::new()) {
+            let mut map = HashMap::new();
+            if self.matches(&i.self_ty, &whole, &mut map) {
+                for (t, b) in bounds_in(&i.bounds) {
+                    if let Ty::Con(n, args) = &b {
+                        if (n == "Iterator" || n == "IntoIterator") && !args.is_empty() {
+                            found.push((subst(&t, &map), subst(&args[0], &map)));
+                        }
+                    }
+                }
+            }
+        }
+        for (t, item) in found {
+            let (t, item) = (self.holes(&t), self.holes(&item));
+            self.pending.push(Pending::Item(t, item));
+        }
+    }
+
     fn solve_into(&mut self, from: &Ty, to: &Ty) {
         let (f, t) = (self.shallow(from), self.shallow(to));
         if let Ty::Con(m, b) = &t {

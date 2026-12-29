@@ -64,7 +64,8 @@ module Rust
 
   class ScalarType < Type
     def initialize(name, size, code) = (super(name, size, size); @code = code)
-    def bytes(v) = [v].pack(@code).bytes
+    # (nil is what nobody has written yet: `write_bytes` into the middle of an array of u8.)
+    def bytes(v) = v.nil? ? Array.new(size, 0) : [v].pack(@code).bytes
     def build(mem, at) = mem.bytes(at, size).pack("C*").unpack1(@code)
   end
 
@@ -515,6 +516,17 @@ module Rust
     end
 
     def self.string(s) = of(s, :@buffer) { new(nil, 1, s).tap { |m| m.slots[0] = [StringBuffer.new(T::U8), Cell.new(s)] } }
+
+    # What this list had lies in that one now, at the same address.
+    def self.hand_over(mem, list)
+      list.instance_variable_set(:@buffer, mem)
+      return unless mem
+      mem.owner = list
+      mem.slots[0] = [mem.slots[0][0], Cell.new(list)]
+    end
+
+    def self.buffer_of(list) = (mem = list.instance_variable_get(:@buffer)) && mem.owner.equal?(list) ? mem : nil
+    attr_writer :owner
 
     # The slot that covers this range entirely.
     def covering(at, size)
@@ -1456,6 +1468,24 @@ module Rust
     end
 
     def size_check(a, b) = a.size == b.size || raise(Panic, "source slice length (#{b.size}) does not match destination slice length (#{a.size})")
+
+    # mem::replace for a Vec or a String somebody may hold pointers into.
+    def trade(r, x)
+      return replace(r, x) if r.is_a?(Cellular)
+      mine, theirs = Mem.buffer_of(r), Mem.buffer_of(x)
+      replace(r, x).tap do |old|
+        Mem.hand_over(mine, old)
+        Mem.hand_over(theirs, r)
+      end
+    end
+
+    def trade_places(a, b)
+      return swap(a, b) if a.is_a?(Cellular) || b.is_a?(Cellular)
+      mine, theirs = Mem.buffer_of(a), Mem.buffer_of(b)
+      swap(a, b)
+      Mem.hand_over(theirs, a)
+      Mem.hand_over(mine, b)
+    end
 
     # `&s[a..b]`, which knows where in s it starts.
     def piece(s, range) = place_text(s, s.byte_slice(range), range.begin || 0)
