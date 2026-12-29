@@ -6908,12 +6908,25 @@ impl Gen {
         at
     }
 
+    fn seen_as(&mut self, x: &str, from: &Ty, to: &Ty) -> String {
+        if show(from) == show(to) { x.to_string() } else { self.transmute(x, from, to) }
+    }
+
     fn transmute(&mut self, x: &str, from: &Ty, to: &Ty) -> String {
         if let (Ty::Ref(a) | Ty::RefMut(a), Ty::Ref(b) | Ty::RefMut(b)) = (from, to) {
             // `&[u8]` as the `&Name` of a `struct Name([u8])`, or back.
             if self.wraps(a, b).or(self.wraps(b, a)).is_some() {
                 let ty = self.type_ref(a);
                 return format!("{}.v", self.retype(format!("Rust::Ptr.of({}, {})", x, ty), a, b));
+            }
+        }
+        if let (Ty::Fn(a, r), Ty::Fn(b, s)) = (peel(from), peel(to)) {
+            // A function called as one of another type: what goes in and what comes out are seen as that.
+            if a.len() == b.len() && a.iter().chain([&*r]).zip(b.iter().chain([&*s])).any(|(p, q)| show(p) != show(q)) {
+                let names: Vec<String> = (0..a.len()).map(|i| format!("a{}", i)).collect();
+                let given: Vec<String> = names.iter().enumerate().map(|(i, n)| self.seen_as(n, &b[i], &a[i])).collect();
+                let made = self.seen_as(&format!("f.({})", given.join(", ")), &r, &s);
+                return format!("{}.then {{ |f| ->({}) {{ {} }} }}", atom(x), names.join(", "), made);
             }
         }
         let mut parts = Vec::new();
