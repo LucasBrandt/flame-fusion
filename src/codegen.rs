@@ -1929,7 +1929,8 @@ impl Gen {
     // A pattern below the top: what it looks at may still be in its cell.
     fn nested(&mut self, p: &Pat) -> String {
         let s = self.pat(p);
-        let cell = self.cx.behind_mut.contains(&p.id) && self.kind(&self.cx.full(&self.cx.types[p.id])) != Kind::InPlace;
+        let t = self.cx.full(&self.cx.types[p.id]);
+        let cell = self.cx.behind_mut.contains(&p.id) && self.kind(&t) != Kind::InPlace || self.cx.behind_ref.contains(&p.id) && self.is_placed(&t);
         if cell { format!("Rust::Cellular[{}]", s) } else { s }
     }
 
@@ -1951,7 +1952,7 @@ impl Gen {
                 return format!("Rust::Cellular[{}]", s);
             }
         }
-        if self.cx.behind_mut.contains(&p.id) {
+        if self.cx.behind_mut.contains(&p.id) || self.cx.behind_ref.contains(&p.id) {
             return self.nested(p);
         }
         // `state @ State::Open { .. }` takes all of it, too.

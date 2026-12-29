@@ -185,6 +185,7 @@ pub struct Cx {
     pub mut_inner: HashMap<usize, Ty>,
     pub ref_binds: HashMap<usize, RefKind>,
     pub lent: HashSet<usize>, // patterns for what is only behind a reference
+    pub behind_ref: HashSet<usize>, // the same for a `&`
     pub behind_mut: HashSet<usize>, // patterns that look through a `&mut`
     pub env: HashMap<String, Ty>,
     pub in_scope: HashSet<String>, // std's traits that the program imports
@@ -3195,6 +3196,8 @@ impl Cx {
         self.calls = HashMap::new();
         self.chains = HashMap::new();
         self.through = HashSet::new();
+        self.behind_mut = HashSet::new();
+        self.behind_ref = HashSet::new();
         self.once = HashSet::new();
         self.indexed = HashSet::new();
         self.derefs = HashMap::new();
@@ -3655,6 +3658,9 @@ impl Cx {
             }
             _ if self.is_mut(&t) => {
                 self.behind_mut.insert(p.id);
+            }
+            _ if self.low && matches!(self.shallow(&t), Ty::Ref(_)) => {
+                self.behind_ref.insert(p.id);
             }
             _ => {}
         }

@@ -1417,7 +1417,7 @@ module Rust
 
     def nonnull(p) = p.is_null ? None : Some[p]
     def swap_ranges(a, b, n) = n.times { |i| a.add(i).swap_with(b.add(i)) }
-    def alloc_failed(l) = abort("memory allocation of #{l.size} bytes failed")
+    def alloc_failed(l) = no_memory(l.size)
 
     def abort(why)
       $stdout.flush

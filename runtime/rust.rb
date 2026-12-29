@@ -5248,6 +5248,7 @@ module Rust
     def no_memory(bytes)
       $stdout.flush
       warn "memory allocation of #{bytes} bytes failed"
+      warn "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace" if ["0", nil].include?(ENV["RUST_BACKTRACE"])
       Signal.trap(:ABRT, "SYSTEM_DEFAULT")
       Process.kill(:ABRT, $$)
       sleep
