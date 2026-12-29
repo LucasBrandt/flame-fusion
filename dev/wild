@@ -1,0 +1,133 @@
+#!/usr/bin/env ruby
+# Real programs by other people, from GitHub, at the commits in dev/wild.list: compiled by cargo and by Verneuil, and
+# their stdout, stderr and exit code compared.
+#
+#   dev/wild             all of them
+#   dev/wild -v NAMES    just these, with more of what went wrong
+#
+# There is no sandbox. The list is of programs that somebody has read, so a repository that is not exactly at that commit,
+# or was changed since, is refused. Not part of dev/land; dev/wild.scores has the last score of all of them.
+require_relative "../tests/limit"
+require_relative "../tests/slots"
+require_relative "../tests/settle"
+require "fileutils"
+require "json"
+require "yaml"
+
+ROOT = File.expand_path("..", __dir__)
+MAIN = File.dirname(File.expand_path(`git -C #{ROOT} rev-parse --git-common-dir`.strip, ROOT))
+SOURCES = File.join(MAIN, "target/wild")
+HOME = File.join(ROOT, "target/wild")
+LOCKS = File.join(__dir__, "wild.locks")
+ENV["VERNEUIL"] ||= File.join(ROOT, "target/debug/verneuil")
+ENV["VERNEUIL_HOME"] ||= File.join(MAIN, "target/programs/cache")
+NATIVE_SECONDS = 10
+SECONDS = 300
+# Nobody's settings, and nobody's account.
+GIT = { "GIT_CONFIG_GLOBAL" => File::NULL, "GIT_CONFIG_NOSYSTEM" => "1", "GIT_TERMINAL_PROMPT" => "0" }.freeze
+# All a program gets to see of the environment.
+BARE = { unsetenv_others: true }.freeze
+
+def git(dir, *args)
+  out, ok = Limit.both("git", "-C", dir, "-c", "core.hooksPath=/dev/null", *args, env: GIT, seconds: 300)
+  ok.success? ? out : raise("git #{args.first}: #{out.lines.last}")
+end
+
+def source(repo, commit)
+  raise "#{commit} is not a whole commit id" unless commit.match?(/\A\h{40}\z/)
+  dir = File.join(SOURCES, repo.tr("/", "-"))
+  unless File.exist?(dir)
+    fresh = "#{dir}.#{Process.pid}"
+    FileUtils.mkdir_p(fresh)
+    git(fresh, "init", "-q")
+    git(fresh, "config", "core.symlinks", "false")
+    git(fresh, "fetch", "-q", "--depth", "1", "https://github.com/#{repo}", commit)
+    git(fresh, "checkout", "-q", commit)
+    File.rename(fresh, dir)
+  end
+  at = git(dir, "rev-parse", "HEAD").strip
+  raise "#{dir} is at #{at}, and the list says #{commit}" unless at == commit
+  raise "#{dir} was changed" unless git(dir, "status", "--porcelain", "--ignored").empty?
+  dir
+end
+
+# A package of its own, without anything of the repository around it.
+def package(name, it)
+  from, to = source(it["repo"], it["commit"]), File.join(HOME, name)
+  FileUtils.rm_r(to) if File.exist?(to)
+  FileUtils.mkdir_p(File.join(to, "src"))
+  FileUtils.cp_r(File.join(from, it["dir"], "."), to) if it["dir"]
+  %w[lib main].each { |f| FileUtils.cp(File.join(from, it[f]), File.join(to, "src", "#{f}.rs")) if it[f] }
+  toml = File.join(to, "Cargo.toml")
+  File.write(toml, "[package]\nname = \"#{name}\"\nversion = \"0.1.0\"\nedition = \"#{it["edition"]}\"\n") unless it["dir"]
+  File.write(toml, "\n[workspace]\n", mode: "a")
+  raise "a build script" if File.exist?(File.join(to, "build.rs"))
+  lock = File.join(LOCKS, "#{name}.lock")
+  FileUtils.cp(lock, File.join(to, "Cargo.lock")) if File.exist?(lock)
+  to
+end
+
+def target(it) = { nil => [], "lib" => ["--lib"], "main" => ["--bins"] }.fetch(it["tests"]) { |t| ["--test", t] }
+
+def native(dir, it)
+  env = { "CARGO_BUILD_JOBS" => "2", "CARGO_TARGET_DIR" => File.join(HOME, "native"), "RUSTFLAGS" => "--cap-lints=warn" }
+  locked = File.exist?(File.join(LOCKS, "#{File.basename(dir)}.lock")) || it["kind"] == "crates" ? ["--locked"] : []
+  out, err, ok = Limit.run("cargo", *(it["tests"] ? ["test", "--no-run", *target(it)] : ["build"]), *locked, "--message-format=json", env:, chdir: dir, seconds: 600)
+  raise "cargo: #{err.lines.grep(/^error/).first}" unless ok.success?
+  out.lines.filter_map { |l| JSON.parse(l)["executable"] if l.start_with?("{") }.last or raise "cargo made no program"
+end
+
+def ours(dir, it)
+  rb = File.join(HOME, "#{File.basename(dir)}.rb")
+  FileUtils.rm_f(rb)
+  what = it["tests"] == "main" ? ["--bin", File.basename(dir)] : target(it)
+  # (`test` runs what it made, too: only the names, here.)
+  out, _ = Limit.both(RbConfig.ruby, File.join(ROOT, "bin/verneuil-cargo"), it["tests"] ? "test" : "build", "--build-code", *what, "-o", rb, dir, *(%w[-- --list] if it["tests"]), seconds: 300)
+  [(rb if File.exist?(rb)), out]
+end
+
+def outcome(it, dir, *cmd, seconds:)
+  input = it["stdin_file"] ? File.read(File.join(SOURCES, it["repo"].tr("/", "-"), it["stdin_file"])) : it["stdin"].to_s
+  args = [*it["args"], *("--test-threads=1" if it["tests"])]
+  start = Limit.clock
+  out, err, status = Limit.run(*cmd, *args, env: { "PATH" => "/usr/bin:/bin" }, chdir: dir, input:, seconds:, **BARE)
+  out = out.sub(/; finished in [\d.]+s$/, "") if it["tests"]
+  [[out, settle(err), status.exitstatus || 128 + status.termsig], Limit.clock - start]
+end
+
+def check(name, it)
+  dir = package(name, it)
+  bin = native(dir, it)
+  runs = Array.new(2) { outcome(it, dir, bin, seconds: NATIVE_SECONDS) }
+  want = runs[0][0]
+  raise "not the same twice" unless want == runs[1][0]
+  raise "too slow natively" if want[2] == 124
+  rb, said = ours(dir, it)
+  return ["rejected", (said.lines.grep(/^error|^cannot compile|panicked/).first || said.lines.last).to_s.strip, said] unless rb
+  got, took = outcome(it, dir, RbConfig.ruby, "--disable-gems", rb, seconds: SECONDS)
+  time = format("%.1f s, natively %.2f s", took, runs[0][1])
+  return ["pass", time, ""] if got == want
+  i = (0..2).find { |k| got[k] != want[k] }
+  a, b = [got[i], want[i]].map { |s| s.to_s.lines(chomp: true) }
+  n = (0..).find { |k| a[k] != b[k] }
+  ["wrong", "#{%w[stdout stderr exit][i]}, line #{n + 1}: #{a[n].inspect} for #{b[n].inspect} (#{time})", got[1]]
+rescue RuntimeError => e
+  ["not run", e.message.strip, ""]
+end
+
+if $PROGRAM_NAME == __FILE__
+  trap("TERM") { exit 1 }
+  verbose = ARGV.delete("-v")
+  list = YAML.safe_load_file(File.join(__dir__, "wild.list"))
+  names = ARGV.empty? ? list.keys : ARGV
+  names.map { |n| list.fetch(n)["repo"] }.uniq.each { |repo| source(repo, list.values.find { |i| i["repo"] == repo }["commit"]) }
+  mine = names.map { |n| Thread.new { [n, *Slots.hold { check(n, list[n]) }] } }.map(&:value)
+  lines = mine.map do |name, how, why, said|
+    puts format("%-32s %-6s %-8s %s", name, list[name]["kind"] || "std", how, why.gsub(%r{/\S*/(?=\w)}, ""))[0, 260]
+    puts said.lines.first(25).map { |l| "    #{l[0, 240]}" } if verbose
+    format("%-32s %-6s %s", name, list[name]["kind"] || "std", how)
+  end
+  total = mine.group_by { |n, *| list[n]["kind"] || "std" }.map { |kind, all| "#{kind}: #{all.count { |a| a[1] == "pass" }} of #{all.size} pass, #{all.count { |a| a[1] == "rejected" }} rejected, #{all.count { |a| a[1] == "wrong" }} wrong#{", #{all.count { |a| a[1] == "not run" }} NOT RUN" if all.any? { |a| a[1] == "not run" }}" }
+  puts total
+  File.write(File.join(__dir__, "wild.scores"), [*total.map { |t| "# #{t}" }, *lines].join("\n") + "\n") if ARGV.empty?
+end

@@ -1,0 +1,155 @@
+# Programs from public repositories, written without a thought of Verneuil, for dev/wild. No source of theirs is kept
+# in this repository, only where it is. YAML: a name, then
+#   repo, commit, licence   github.com/repo; dev/wild takes exactly this commit
+#   dir                     a package; or, for a file on its own, `lib` or `main` (put in place of that of `dir`, if both)
+#                           and `edition`
+#   tests                   run its tests instead of `main`: lib, main or the name of a file in tests/
+#   args, stdin, stdin_file what the program gets; it runs in its package
+#   kind: crates            uses crates.io; the rest is std only. dev/wild.locks has versions that were on this machine already,
+#                           read by many, instead of the old ones some of the repositories name
+#
+# The rule they were chosen by, written down before Verneuil saw any of them: so many from each repository, in this order:
+# rust-rosetta 3, TheAlgorithms 3 (one of a directory), exercism 2, benchmarksgame 2, Programming Rust 2, BurntSushi 2,
+# command-line-rust 2, the book 1, rustlings 1, timvisee 1, EbTech 1. In a repository the first in order of paths that
+# have 50 to 1500 lines, are harmless as far as reading them shows, build with our rustc, come with their input or need
+# none, print the same twice, and take less than 10 seconds natively. What has no main is run as its tests. None is
+# ever replaced because Verneuil fails on it. READ a program, all of it and its Cargo.toml, before adding it: this runs it.
+#
+# Passed over: rosetta _15-puzzle-game, _2048, _24-game (random, or a terminal), _9-billion-names (gigabytes of numbers);
+# TheAlgorithms fast_factorial (needs the rest of the crate); benchmarksgame binary_trees, fannkuch, k_nucleotide, mandelbrot
+# (crates, but no Cargo.toml that says which), chameneos_redux (threads: another result every time); Programming Rust
+# actix-gcd (network), ascii (undefined behaviour on purpose). Whole repositories: rust-by-example (Markdown only), rust-in-action
+# (no licence), AxlLind/AdventOfCode2022 (a procedural macro of its own), maneatingape/advent-of-code-rust (no inputs),
+# comprehensive-rust (mostly for Android and bare metal).
+rosetta-24-game-solve:
+  repo: Hoverbear/rust-rosetta
+  commit: 34542ed573c4e8d02fa8ca06732b75fbec1a9cb8
+  licence: Unlicense
+  dir: tasks/_24-game/solve
+  kind: crates
+rosetta-a-plus-b:
+  repo: Hoverbear/rust-rosetta
+  commit: 34542ed573c4e8d02fa8ca06732b75fbec1a9cb8
+  licence: Unlicense
+  dir: tasks/a-plus-b
+  stdin: "79 -1\n"
+rosetta-abc-problem:
+  repo: Hoverbear/rust-rosetta
+  commit: 34542ed573c4e8d02fa8ca06732b75fbec1a9cb8
+  licence: Unlicense
+  dir: tasks/abc-problem
+algorithms-combinations:
+  repo: TheAlgorithms/Rust
+  commit: 976f1cdcdab3fab85301c38b28c28e6c5c503e9a
+  licence: MIT
+  lib: src/backtracking/all_combination_of_size_k.rs
+  edition: 2021
+  tests: lib
+algorithms-multiply:
+  repo: TheAlgorithms/Rust
+  commit: 976f1cdcdab3fab85301c38b28c28e6c5c503e9a
+  licence: MIT
+  lib: src/big_integer/multiply.rs
+  edition: 2021
+  tests: lib
+algorithms-bcd:
+  repo: TheAlgorithms/Rust
+  commit: 976f1cdcdab3fab85301c38b28c28e6c5c503e9a
+  licence: MIT
+  lib: src/bit_manipulation/binary_coded_decimal.rs
+  edition: 2021
+  tests: lib
+exercism-affine-cipher:
+  repo: exercism/rust
+  commit: 92fa920c7f73ab71986cb71b57fa535d3c4f0597
+  licence: MIT
+  dir: exercises/practice/affine-cipher
+  lib: exercises/practice/affine-cipher/.meta/example.rs
+  tests: affine_cipher
+  args: ["--include-ignored"]
+exercism-all-your-base:
+  repo: exercism/rust
+  commit: 92fa920c7f73ab71986cb71b57fa535d3c4f0597
+  licence: MIT
+  dir: exercises/practice/all-your-base
+  lib: exercises/practice/all-your-base/.meta/example.rs
+  tests: all_your_base
+  args: ["--include-ignored"]
+benchmarks-fasta:
+  repo: TeXitoi/benchmarksgame-rs
+  commit: 2e60a138d1642941c921b54d01e7740d42f9f700
+  licence: BSD-3-Clause
+  main: src/fasta.rs
+  edition: 2015
+benchmarks-meteor-contest:
+  repo: TeXitoi/benchmarksgame-rs
+  commit: 2e60a138d1642941c921b54d01e7740d42f9f700
+  licence: BSD-3-Clause
+  main: src/meteor_contest.rs
+  edition: 2015
+programming-rust-basic-router:
+  repo: ProgrammingRust/examples
+  commit: ce1eb55d7ecf69450202587b11ad3ca171b875e3
+  licence: MIT
+  dir: basic-router
+  tests: lib
+programming-rust-binary-tree:
+  repo: ProgrammingRust/examples
+  commit: ce1eb55d7ecf69450202587b11ad3ca171b875e3
+  licence: MIT
+  dir: binary-tree
+  tests: lib
+  kind: crates
+burntsushi-aoc02:
+  repo: BurntSushi/advent-of-code
+  commit: 4439af3585d3913cdb0c0a62538e2b819defc980
+  licence: MIT OR Unlicense
+  dir: aoc02
+  stdin_file: aoc02/input/input.txt
+burntsushi-aoc03:
+  repo: BurntSushi/advent-of-code
+  commit: 4439af3585d3913cdb0c0a62538e2b819defc980
+  licence: MIT OR Unlicense
+  dir: aoc03
+  stdin_file: aoc03/input/input.txt
+  kind: crates
+command-line-catr:
+  repo: kyclark/command-line-rust
+  commit: 10d983f68e84b9c94057da6ecf555bc419e11999
+  licence: MIT
+  dir: 03_catr
+  kind: crates
+  args: ["-b","tests/inputs/fox.txt","tests/inputs/spiders.txt","tests/inputs/the-bustle.txt"]
+command-line-headr:
+  repo: kyclark/command-line-rust
+  commit: 10d983f68e84b9c94057da6ecf555bc419e11999
+  licence: MIT
+  dir: 04_headr
+  kind: crates
+  args: ["-n","4","tests/inputs/empty.txt","tests/inputs/one.txt","tests/inputs/two.txt","tests/inputs/three.txt","tests/inputs/twelve.txt"]
+book-minigrep:
+  repo: rust-lang/book
+  commit: 0dc9b6b273e51160f839868c1b8287a4e4221cec
+  licence: MIT OR Apache-2.0
+  dir: listings/ch12-an-io-project/listing-12-11
+  args: ["the","poem.txt"]
+rustlings-if3:
+  repo: rust-lang/rustlings
+  commit: 8815d2ef27c94009dc8d45959d9fdd7518584c34
+  licence: MIT
+  main: solutions/03_if/if3.rs
+  edition: 2024
+  tests: main
+timvisee-aoc2022-day08a:
+  repo: timvisee/advent-of-code-2022
+  commit: d62790d582efb83515cf3bd26e892e6c8a360e39
+  licence: GPL-3.0
+  dir: day08a
+  kind: crates
+ebtech-caching:
+  repo: EbTech/rust-algorithms
+  commit: 2073670c540935960849f365e1895f558fa4319d
+  licence: MIT
+  lib: src/caching.rs
+  edition: 2024
+  tests: lib
