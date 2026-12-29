@@ -4980,7 +4980,7 @@ impl Cx {
                     self.chains.insert(e.id, chain);
                     return args[i].clone();
                 }
-                let field = self.structs.get(n).and_then(|s| s.fields.iter().find(|f| f.name == name && (!self.is_user(n) || self.sees(f.seen_in))).map(|f| (s.generics.clone(), f.ty.clone())));
+                let field = self.structs.get(n).and_then(|s| s.fields.iter().find(|f| f.name == name && n != "ManuallyDrop" && (!self.is_user(n) || self.sees(f.seen_in))).map(|f| (s.generics.clone(), f.ty.clone())));
                 if let Some((generics, ty)) = field {
                     self.chains.insert(e.id, chain);
                     return self.field_ty(&generics, args, &ty);

@@ -1901,8 +1901,12 @@ impl Parser {
             }
             "Result" if args.len() < 2 && segs.len() > 1 => {
                 let ok = if args.is_empty() { unit() } else { args.remove(0) };
-                let err = if segs[segs.len() - 2] == "fmt" { "FmtError" } else { "io::Error" };
-                return Ty::Con("Result".to_string(), vec![ok, con(err)]);
+                let err = match segs[segs.len() - 2].as_str() {
+                    "fmt" => con("FmtError"),
+                    "thread" => con1("Box", con("dyn Any")),
+                    _ => con("io::Error"),
+                };
+                return Ty::Con("Result".to_string(), vec![ok, err]);
             }
             "Error" if segs.len() > 1 && segs[segs.len() - 2] == "fmt" => return con("FmtError"),
             "Error" if segs.len() > 1 && segs[segs.len() - 2] != "error" => {

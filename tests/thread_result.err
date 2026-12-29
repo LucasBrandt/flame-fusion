@@ -1,0 +1,4 @@
+
+thread '<unnamed>' panicked at tests/thread_result.rs:4:62:
+boom
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
