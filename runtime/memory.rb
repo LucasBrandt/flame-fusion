@@ -1145,10 +1145,22 @@ module Rust
     end
 
     def drop_in_place
-      return @extra.times { |i| cast(@type.item).add(i).drop_in_place } && nil if @type.is_a?(SliceType) && !@type.str?
+      return drop_items(0) if @type.is_a?(SliceType) && !@type.str?
       Rust.drop(v)
-      @mem.slots.delete(@at) if @mem && @mem.owner.nil? && !wide?
       nil
+    ensure
+      @mem.slots.delete(@at) if @mem && @mem.owner.nil? && !wide?
+    end
+
+    # A panic in one of them does not keep the others from being dropped.
+    def drop_items(i)
+      while i < @extra
+        i += 1
+        cast(@type.item).add(i - 1).drop_in_place
+      end
+      nil
+    ensure
+      drop_items(i) if i < @extra
     end
 
     def size_behind = wide? ? @extra * @type.item.told_size : unsized? ? @type.told_with(@extra) : behind.told_size
