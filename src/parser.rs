@@ -2032,10 +2032,9 @@ impl Parser {
             if let Some(item) = iter_item(&segs[segs.len() - 2], &name, &args) {
                 // These have a Default, which has to know what it wraps.
                 let adapters = ["Fuse", "Rev", "Enumerate", "Cloned", "Copied", "Flatten", "Chain"];
-                if segs[segs.len() - 2] == "iter" && adapters.contains(&name.as_str()) {
-                    return Ty::Con("Iter".to_string(), vec![item, Ty::Con(name.to_lowercase(), args)]);
-                }
-                return con1("Iter", item);
+                let adapts = segs[segs.len() - 2] == "iter" && adapters.contains(&name.as_str());
+                let kind = con(&format!("{}::{}", segs[segs.len() - 2], name)); // see `Cx::iter_kinds`
+                return Ty::Con("Iter".to_string(), vec![item, if adapts { Ty::Con(name.to_lowercase(), args) } else { con("_") }, kind]);
             }
         }
         Ty::Con(name, args)

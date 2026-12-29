@@ -518,6 +518,12 @@ impl Gen {
             return *i;
         }
         let sig = self.cx.sigs[c.sig].clone();
+        if let (true, true, Ty::Con(n, a)) = (self.cx.iter_kinds, sig.user && !sig.in_trait, unborrowed(&c.self_ty)) {
+            let rival = |id: &usize| *id != c.sig && self.cx.sigs[*id].trait_name == sig.trait_name && self.cx.matches(&self.cx.sigs[*id].self_ty, &c.self_ty, &mut HashMap::new());
+            if n == "Iter" && a.len() < 3 && self.cx.under("Iter", &sig.name).iter().any(rival) {
+                die(self.line, &format!("cannot tell which of std's iterators this is, and `{}` is not the same for all of them", sig.name));
+            }
+        }
         let own = strip(&c.self_ty);
         let name = con_name(&own);
         // A clone may panic, and then those made for the same list are to go.

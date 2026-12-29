@@ -209,7 +209,7 @@ pub struct Gen {
     moved: Vec<String>, // see moved_in
     outlived: bool, // the next block given to a call may be called after that has returned
     captured: HashMap<String, String>, // variables a closure takes only some fields of, and which
-    line: usize, // for error messages
+    pub line: usize, // for error messages
     under_ref: bool, // inside a `&pattern`, whose target cannot change meanwhile
     shapes: HashMap<String, String>, // see drop_parts
     same_names: bool, // alternatives of one pattern bind the same variables

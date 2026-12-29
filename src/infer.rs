@@ -177,6 +177,9 @@ pub struct Cx {
     pub closure_rets: HashMap<usize, Ty>,
     pub reading: bool, // signatures, that is
     pub gave_up: std::cell::Cell<bool>,
+    // Every std iterator is one type, `Iter<Item>`. Only if the program has the same trait for several of them, as in
+    // `impl Tr for Peekable<I>` and `impl Tr for Chars<'_>`, does it matter which one it is, and then a third argument says so.
+    pub iter_kinds: bool,
     pub lazy: std::cell::Cell<(bool, bool)>, // some type is a LazyCell, a LazyLock: here they are the same
     too_soon: RefCell<HashSet<String>>, // the constants named by types that could not be worked out while reading
     pub const_fns: HashMap<String, Rc<FnDef>>, // for the lengths of arrays
@@ -650,6 +653,18 @@ pub fn find_mut(t: &Ty) -> Option<Ty> {
     }
 }
 
+// `char_indices` gives a CharIndices.
+fn camel(name: &str) -> String {
+    name.split('_').map(|w| w[..1].to_uppercase() + &w[1..]).collect()
+}
+
+pub fn unborrowed(t: &Ty) -> &Ty {
+    match t {
+        Ty::Ref(x) | Ty::RefMut(x) => unborrowed(x),
+        other => other,
+    }
+}
+
 pub fn ref_to(t: Ty) -> Ty {
     Ty::Ref(Box::new(t))
 }
@@ -695,6 +710,12 @@ impl Cx {
             self.macro_since = p.macro_since.clone();
             self.trait_blocks = p.trait_blocks.clone();
             self.homes = p.homes.clone();
+            let mut seen = HashSet::new();
+            for im in &p.impls {
+                if let (Some(tr), Ty::Con(n, a)) = (&im.trait_ty, unborrowed(&im.self_ty)) {
+                    self.iter_kinds = self.iter_kinds || n == "Iter" && a.len() == 3 && !seen.insert(con_name(tr));
+                }
+            }
             for s in p.structs.iter().filter(|s| s.fields.iter().any(|f| has_proj(&f.ty)) && !s.generics.is_empty()) {
                 self.scope = s.generics.clone();
                 let fields = s.fields.iter().map(|f| FieldDef { ty: self.with_traits(&f.ty), ..f.clone() }).collect();
@@ -865,6 +886,49 @@ impl Cx {
         }
     }
 
+    // Which of std's iterators `name` of an `owner` gives. Where this does not know, nobody may ask: see `Gen::instance`.
+    fn with_kind(&self, owner: &str, name: &str, recv: &Ty, r: Ty) -> Ty {
+        let r = self.shallow(&r);
+        let Ty::Con(n, args) = &r else { return r };
+        if n != "Iter" || args.len() > 2 {
+            return r;
+        }
+        let from = self.shallow(recv);
+        let from = unborrowed(&from).clone();
+        let item = self.shallow(&args[0]);
+        let from_name = con_name(&from);
+        let each = match &item {
+            _ if name == "iter" || name == "iter_mut" => camel(name),
+            Ty::Ref(_) if name == "into_iter" => "Iter".to_string(), // or a Vec of references, by itself
+            Ty::RefMut(_) if name == "into_iter" => "IterMut".to_string(),
+            _ => camel(name),
+        };
+        let unsure = name == "into_iter" && matches!(&item, Ty::Ref(_) | Ty::RefMut(_)) && crate::program::con_args(&from).iter().any(|a| matches!(self.shallow(a), Ty::Ref(_) | Ty::RefMut(_) | Ty::Var(_)));
+        let kind = match from_name.as_str() {
+            _ if unsure => return r,
+            "Iter" if name == "into_iter" || name == "clone" => match crate::program::con_args(&from).get(2) {
+                Some(k) => con_name(k),
+                None => return r,
+            },
+            "Iter" | "Range" | "RangeInclusive" | "RangeFrom" => format!("iter::{}", camel(name)),
+            "str" | "String" => format!("str::{}", camel(name)),
+            "Vec" | "Array" if each != "IntoIter" && name != "drain" => format!("slice::{}", each),
+            "Vec" if name == "drain" || !is_slice(&from) => format!("vec::{}", camel(name)),
+            "Array" => format!("array::{}", each),
+            "Option" => format!("option::{}", each),
+            "Result" => format!("result::{}", each),
+            "HashMap" => format!("hash_map::{}", each),
+            "BTreeMap" => format!("btree_map::{}", each),
+            "HashSet" => format!("hash_set::{}", each),
+            "BTreeSet" => format!("btree_set::{}", each),
+            "VecDeque" => format!("vec_deque::{}", each),
+            "LinkedList" => format!("linked_list::{}", each),
+            _ if owner == "Iter" => format!("iter::{}", camel(name)),
+            _ => return r,
+        };
+        Ty::Con(n.clone(), vec![args[0].clone(), args.get(1).cloned().unwrap_or(con("_")), con(&kind)])
+    }
+
     // ---- lowering ----
 
     pub fn lower(&self, t: &Ty) -> Ty {
@@ -893,6 +957,10 @@ impl Cx {
                     let n = self.constant_in(&self.lengths[k], env);
                     let failed = self.gave_up.replace(false);
                     return n.filter(|_| !failed).map(|n| con(&format!("#{}", n))).unwrap_or(t.clone());
+                }
+                if name == "Iter" && args.len() == 3 && !self.iter_kinds {
+                    let plain = is_con(&args[1], "_");
+                    return Ty::Con(name.clone(), args[..if plain { 1 } else { 2 }].iter().map(|a| self.lower_in(a, env)).collect());
                 }
                 if let Some(a) = self.aliases.get(name) {
                     let mut map = HashMap::new();
@@ -1119,6 +1187,9 @@ impl Cx {
             (Ty::Con(n, xs), Ty::Con(m, ys)) => {
                 if n != m || n == "tuple" && xs.len() != ys.len() {
                     return false;
+                }
+                if n == "Iter" && self.iter_kinds {
+                    return self.matches(&xs[0], &ys[0], map) && (xs.len() < 3 || ys.len() < 3 || xs[2] == ys[2]);
                 }
                 for (x, y) in xs.iter().zip(ys) {
                     if !self.matches(x, y, map) {
@@ -7409,6 +7480,7 @@ impl Cx {
         };
         let owner = sig.owner.clone();
         let r = if prelude && self.borrows_only(&res, name, args, &r) { Ty::Con("Iter".to_string(), vec![self.item_of(&r).unwrap(), con("borrowed")]) } else { r };
+        let r = if prelude && self.iter_kinds { self.with_kind(&owner, name, &res.recv, r) } else { r };
         self.res.insert(e.id, res);
         if name == "clone" && args.is_empty() {
             // A copy of a T is a T.

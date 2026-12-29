@@ -1,0 +1,10 @@
+peek chars chars
+vec slice peek
+2 Some('x') 102
+chars peek
+chars
+peek
+slice
+slice peek vec chars
+map filter range mut peek
+peek
