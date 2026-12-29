@@ -1,0 +1,1 @@
+use std::ffi::c_void; fn main() { println!("{} {}", std::mem::size_of::<c_void>(), std::mem::align_of::<c_void>()); let mut b = [1u8, 2]; let p = b.as_mut_ptr() as *mut c_void; let q = unsafe { p.add(1) } as *mut u8; println!("{}", unsafe { *q }); let r: *const c_void = std::ptr::null(); println!("{}", r.is_null()); }

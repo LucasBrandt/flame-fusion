@@ -510,6 +510,7 @@ impl Cx {
             "f16" => return Ok(scalar(2)),
             "f128" => return Ok(scalar(16)),
             "bool" => return Ok(with_niche(1, 0, 1)),
+            "c_void" => return Ok(with_niche(1, 0, 1)), // an enum of two in core::ffi
             "char" => return Ok(with_niche(4, 0, 0x10FFFF)),
             "Ordering" => return Ok(with_niche(1, 255, 1)),
             "()" | "PhantomData" | "PhantomPinned" | "Global" | "System" => return Ok(Layout { align: 1, ..Layout::default() }),

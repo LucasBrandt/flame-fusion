@@ -4970,6 +4970,9 @@ impl Gen {
     }
 
     fn fill(&mut self, sig: &Sig, recv: &str, callee: &Callee, args: &Vec<String>, ret: &Ty) -> String {
+        if let Some(why) = sig.rb.strip_prefix('?') {
+            die(self.line, &format!("cannot call `{}`: {} is not supported", sig.name, why));
+        }
         // What a copy of `&T`, or of something with one inside, must leave alone.
         let made = ret.clone();
         if sig.rb.contains(".deep_dup") {
