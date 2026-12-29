@@ -5,7 +5,7 @@ use crate::ast::*;
 use crate::infer::*;
 use crate::ast::is_slice;
 
-const FORMATS: [&str; 6] = ["LowerHex", "UpperHex", "Binary", "Octal", "LowerExp", "UpperExp"];
+pub const FORMATS: [&str; 6] = ["LowerHex", "UpperHex", "Binary", "Octal", "LowerExp", "UpperExp"];
 const OPERATORS: [&str; 22] = [
     "Add", "Sub", "Mul", "Div", "Rem", "BitAnd", "BitOr", "BitXor", "Shl", "Shr", "AddAssign", "SubAssign", "MulAssign", "DivAssign",
     "RemAssign", "BitAndAssign", "BitOrAssign", "BitXorAssign", "ShlAssign", "ShrAssign", "Neg", "Not",

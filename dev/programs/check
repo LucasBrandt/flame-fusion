@@ -9,7 +9,10 @@
 #   dev/programs/check --cached             leaves out what needs a crate that is not on this machine
 #   dev/programs/check --known              fine if only what dev/programs/failing lists goes wrong; dev/land does this
 #   dev/programs/check --in DIR             packages from somewhere else
-#   dev/programs/check --expect [names]     ask cargo, and write expected/. Look at the diff
+#   dev/programs/check --expect [names]     ask cargo, and write expected/, then check. Look at the diff
+#
+# To add a program: write the package, with its Cargo.lock, and run --expect on it. That also brings its crates to the
+# cache, and without them dev/land, which downloads nothing, says NOT RUN and lands all the same.
 #
 # This runs build scripts and macros from crates.io, at the versions in each Cargo.lock. What the
 # compiler needs lands in target/programs/cache of the main repository, for every checkout, or in $VERNEUIL_HOME.
@@ -25,7 +28,7 @@ HOME = File.join(ROOT, "target/programs")
 ENV.delete("RUST_BACKTRACE")
 hosted, cached, known, expect = %w[-r --cached --known --expect].map { |f| ARGV.delete(f) }
 from = (i = ARGV.index("--in")) ? File.expand_path(ARGV.slice!(i, 2)[1]) : __dir__
-unless hosted || expect || ENV["VERNEUIL"]
+unless hosted || ENV["VERNEUIL"]
   system("cargo", "build", "--release", "-q", chdir: ROOT, err: File::NULL) || exit(1)
 end
 ENV["VERNEUIL"] = hosted ? nil : File.expand_path(ENV["VERNEUIL"] || File.join(ROOT, "target/release/verneuil"))
@@ -37,14 +40,6 @@ Program = Struct.new(:dir, :bin) do
   def package = File.basename(dir)
   def name = bin ? "#{package}/#{bin}" : package
   def expected = File.join(dir, "expected", bin || "main")
-end
-
-# The crates of a Cargo.lock are all unpacked somewhere the compiler looks.
-def on_this_machine?(dir)
-  File.read(File.join(dir, "Cargo.lock")).scan(/^name = "(.*)"\nversion = "(.*)"\nsource = /).all? do |name, version|
-    Dir[File.join(ENV["VERNEUIL_HOME"], "src", "#{name}-#{version}", ".unpacked")].any? ||
-      Dir[File.join(ENV["CARGO_HOME"] || File.expand_path("~/.cargo"), "registry/src/*crates.io*/#{name}-#{version}")].any?
-  end
 end
 
 # Everything a run did, in one text. Where cargo keeps the sources is not the point.
@@ -73,17 +68,10 @@ if expect
       File.write(p.expected, outcome(out, err, status))
     end
   end
-  exit
 end
 
-missing = []
-if cached
-  programs.group_by(&:dir).each_key do |dir|
-    next if on_this_machine?(dir)
-    missing << File.basename(dir)
-    programs.reject! { |p| p.dir == dir }
-  end
-end
+# Whatever the cache lacks is downloaded into it, also if cargo has it: cargo's registry may be gone tomorrow.
+nowhere = cached ? {} : { "CARGO_HOME" => File.join(HOME, "no-registry") }
 
 check = lambda do |p|
   work = File.join(HOME, "work", p.name.tr("/", "-"))
@@ -91,7 +79,7 @@ check = lambda do |p|
   FileUtils.cp_r(p.dir, work)
   rb = File.join(HOME, "out", "#{p.name.tr("/", "-")}.rb")
   start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
-  out, err, status = run(*CARGO, "build", "--build-code", *(["--offline"] if cached), *(["--bin", p.bin] if p.bin), "-o", rb, work, seconds: hosted ? 1200 : 120)
+  out, err, status = run(*CARGO, "build", "--build-code", *(["--offline"] if cached), *(["--bin", p.bin] if p.bin), "-o", rb, work, env: nowhere, seconds: hosted ? 1200 : 120)
   took = (Process.clock_gettime(Process::CLOCK_MONOTONIC) - start).round(1)
   if status.success?
     got, want = outcome(*run("ruby", rb)), File.read(p.expected)
@@ -101,6 +89,8 @@ check = lambda do |p|
     puts "DIFF #{p.name}, line #{at}:\n     - #{b[at].to_s.chomp[0, 300]}\n     + #{a[at].to_s.chomp[0, 300]}"
     puts got[/--- stderr\n(.*)/m, 1].lines.grep_v(/^#<Thread/).first(3).map { |l| "       #{l.gsub(%r{/\S*/}, "")[0, 200]}" } if want[/--- stderr\n(.*)/m, 1] != got[/--- stderr\n(.*)/m, 1]
     :diff
+  elsif cached && err.include?("is needed, but --offline was given")
+    :missing # not asked of Cargo.lock: that also names what only other systems need
   else
     puts "FAIL #{p.name} (#{took}s)", (out + err).lines.grep_v(/^ +(compiling|downloading)/).grep_v(/^#<Thread/).first(4).map { |l| "     #{l.gsub(%r{/\S*/registry/src/[^/]*/}, "")[0, 240]}" }
     :fail
@@ -117,11 +107,13 @@ groups = programs.group_by(&:dir).map do |_, all|
   t
 end
 all = groups.flat_map(&:value)
-puts "#{all.count(:ok)} of #{all.size} are right, #{all.count(:diff)} do something else, #{all.count(:fail)} do not compile"
+names = groups.flat_map { |t| t[:names] }
+missing = names.zip(all).select { |_, how| how == :missing }.map(&:first)
+puts "#{all.count(:ok)} of #{all.size - missing.size} are right, #{all.count(:diff)} do something else, #{all.count(:fail)} do not compile"
 puts "!!! NOT RUN, because crates they need are not on this machine (run this without --cached): #{missing.join(", ")}" if missing.any?
-exit all.all?(:ok) unless known
+exit all.all? { |how| %i[ok missing].include?(how) } unless known
 failing = File.readlines(File.join(__dir__, "failing"), chomp: true)
-bad = groups.flat_map { |t| t[:names] }.zip(all).reject { |_, how| how == :ok }.map(&:first)
-puts "now right, take them out of dev/programs/failing: #{(failing & programs.map(&:name) - bad).join(", ")}" if (failing & programs.map(&:name) - bad).any?
+bad = names.zip(all).reject { |_, how| %i[ok missing].include?(how) }.map(&:first)
+puts "now right, take them out of dev/programs/failing: #{(failing & names - bad - missing).join(", ")}" if (failing & names - bad - missing).any?
 puts "used to be right: #{(bad - failing).join(", ")}" if (bad - failing).any?
 exit (bad - failing).empty?

@@ -5,6 +5,7 @@ use std::rc::Rc;
 
 use crate::ast::*;
 use crate::bounds::{covers, type_span, Known, Span};
+use crate::facts::FORMATS;
 use crate::infer::*;
 use crate::memory::{unbox, Seen};
 use crate::library::{is_lib, is_lib_line, is_plain, makers};
@@ -171,6 +172,7 @@ pub struct Gen {
     pub tracks: bool,   // there is anything at all to drop: guards count too
     drop_memo: HashMap<String, bool>,
     found_inside: RefCell<HashMap<String, bool>>, // answers of `inside`
+    pub formatted: HashSet<String>, // what has been formatted as what, see `formats_as`
     code_memo: HashMap<String, bool>, // see holds_code
     listed: Option<(String, String)>, // the last `list.iter.map { .. }`, and `list.map { .. }`
     loud: HashSet<String>, // functions that may borrow a RefCell
@@ -4687,6 +4689,20 @@ impl Gen {
     // then starts printing. Where Ruby's interpolation would show the difference, they go into
     // variables first. Captured names come last, which their ids say too.
     fn settle_args(&mut self, pieces: &Vec<Piece>) {
+        for p in pieces {
+            let tr = match p.spec.chars().last() {
+                Some('x') => "LowerHex",
+                Some('X') => "UpperHex",
+                Some('b') => "Binary",
+                Some('o') => "Octal",
+                Some('e') => "LowerExp",
+                Some('E') => "UpperExp",
+                _ => continue,
+            };
+            if let Some(a) = &p.arg {
+                self.formats_as(tr, &self.own_ty(a));
+            }
+        }
         let mut used: Vec<Expr> = Vec::new();
         for p in pieces {
             used.extend(p.spec_args.iter().cloned());
@@ -7009,6 +7025,9 @@ impl Gen {
     fn call_sig(&mut self, c: &Callee, recv: &str, args: &Vec<String>, ret: &Ty) -> String {
         self.filling = Some(c.clone());
         let sig = self.cx.sigs[c.sig].clone();
+        if let Some(tr) = sig.name.strip_prefix("fmt_").filter(|tr| sig.owner == "Any" && FORMATS.contains(tr)) {
+            self.formats_as(tr, &c.self_ty);
+        }
         if sig.rb.starts_with('?') {
             die(self.line, &format!("cannot call `{}`: {} is not supported", sig.name, &sig.rb[1..]));
         }

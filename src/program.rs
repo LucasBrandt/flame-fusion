@@ -15,6 +15,7 @@ use std::rc::Rc;
 use crate::ast::*;
 use crate::codegen::{Gen, Kind};
 use crate::infer::*;
+use crate::facts::FORMATS;
 use crate::library::is_lib_line;
 use crate::names::*;
 use crate::places::{plain, FIRST_MARK};
@@ -90,9 +91,9 @@ fn within(t: &Ty, name: &str) -> bool {
 // calls it for types of std's.
 const STD_SLOTS: [(&str, &str, &str); 4] = [("PartialEq", "eq", "=="), ("PartialOrd", "partial_cmp", "partial_cmp"), ("AsRef", "as_ref", "itself"), ("AsMut", "as_mut", "itself")];
 
-const RUNTIME_TRAITS: [&str; 20] = [
-    "Display", "Debug", "PartialEq", "PartialOrd", "Ord", "Hash", "Clone", "Iterator", "Drop", "Error", "Future", "LowerHex",
-    "UpperHex", "Binary", "Octal", "LowerExp", "UpperExp", "Pointer", "DoubleEndedIterator", "ExactSizeIterator",
+const RUNTIME_TRAITS: [&str; 14] = [
+    "Display", "Debug", "PartialEq", "PartialOrd", "Ord", "Hash", "Clone", "Iterator", "Drop", "Error", "Future",
+    "Pointer", "DoubleEndedIterator", "ExactSizeIterator",
 ];
 
 // Writes `Name` as `::Name` for these names, wherever they are code and not text.
@@ -605,39 +606,57 @@ impl Gen {
 
     // The runtime calls some methods behind our back (`{}`, `==`, `drop`), so once a type is
     // built, its implementations of those traits have to exist.
-    fn touch(&mut self, t: &Ty) {
-        for tr in RUNTIME_TRAITS {
-            let mut wanted = Vec::new();
-            if let Some(list) = self.trait_sigs.get(tr) {
-                for id in list {
-                    let s = &self.cx.sigs[*id];
-                    let mut map = HashMap::new();
-                    // `fn hash<H: Hasher>` is generic, but only ever meets one Hasher.
-                    let free = if tr == "Hash" { con("DefaultHasher") } else { unit() };
-                    if !s.user || (s.generics.len() != s.n_impl && tr != "Hash") || !self.cx.matches(&s.self_ty, t, &mut map) {
+    // `{:x}` of a `t`. Unlike the others this is compiled only where somebody formats like that: the LowerHex of a
+    // `GenericArray<u8, N>` makes a `GenericArray<u8, N + N>`, which has a LowerHex.
+    pub fn formats_as(&mut self, tr: &str, t: &Ty) {
+        let t = strip(&peel(t));
+        if !self.formatted.insert(format!("{} {}", tr, show(&t))) {
+            return;
+        }
+        self.runtime_methods(tr, &t);
+        for a in con_args(&t) {
+            self.formats_as(tr, &a); // of a Wrapping, a Ref
+        }
+    }
+
+    // Ruby calls these by name, so they have to be there.
+    fn runtime_methods(&mut self, tr: &str, t: &Ty) {
+        let mut wanted = Vec::new();
+        if let Some(list) = self.trait_sigs.get(tr) {
+            for id in list {
+                let s = &self.cx.sigs[*id];
+                let mut map = HashMap::new();
+                // `fn hash<H: Hasher>` is generic, but only ever meets one Hasher.
+                let free = if tr == "Hash" { con("DefaultHasher") } else { unit() };
+                if !s.user || (s.generics.len() != s.n_impl && tr != "Hash") || !self.cx.matches(&s.self_ty, t, &mut map) {
+                    continue;
+                }
+                // `impl<A, B> PartialEq<Small<B>> for Small<A>`: Ruby's own `==` compares like with like.
+                let own = s.generics.iter().all(|g| map.contains_key(g));
+                if let (false, true, Some(rhs)) = (own, tr.starts_with("Partial"), s.trait_args.first()) {
+                    let rhs = subst(rhs, &map);
+                    if !self.cx.matches(&rhs, t, &mut map) {
                         continue;
                     }
-                    // `impl<A, B> PartialEq<Small<B>> for Small<A>`: Ruby's own `==` compares like with like.
-                    let own = s.generics.iter().all(|g| map.contains_key(g));
-                    if let (false, true, Some(rhs)) = (own, tr.starts_with("Partial"), s.trait_args.first()) {
-                        let rhs = subst(rhs, &map);
-                        if !self.cx.matches(&rhs, t, &mut map) {
-                            continue;
-                        }
-                    }
-                    // `()` can also mean that inference never found out; it gets the benefit of the doubt.
-                    // Not if it had to be a function or a pointer, though.
-                    let calls = |g: &String| s.bounds.iter().any(|b| b.name == *g && b.bounds.iter().any(|b| matches!(b, Ty::Fn(_, _)) || is_con(b, "Deref")));
-                    let known = map.iter().filter(|(g, t)| **t != unit() || calls(g)).map(|(g, t)| (g.clone(), t.clone())).collect();
-                    if self.cx.bounds_hold(&s.bounds, &known) {
-                        let args = s.generics.iter().map(|g| map.get(g).cloned().unwrap_or(free.clone())).collect();
-                        wanted.push(Callee { sig: *id, args, self_ty: t.clone() });
-                    }
+                }
+                // `()` can also mean that inference never found out; it gets the benefit of the doubt.
+                // Not if it had to be a function or a pointer, though.
+                let calls = |g: &String| s.bounds.iter().any(|b| b.name == *g && b.bounds.iter().any(|b| matches!(b, Ty::Fn(_, _)) || is_con(b, "Deref")));
+                let known = map.iter().filter(|(g, t)| **t != unit() || calls(g)).map(|(g, t)| (g.clone(), t.clone())).collect();
+                if self.cx.bounds_hold(&s.bounds, &known) {
+                    let args = s.generics.iter().map(|g| map.get(g).cloned().unwrap_or(free.clone())).collect();
+                    wanted.push(Callee { sig: *id, args, self_ty: t.clone() });
                 }
             }
-            for c in wanted {
-                self.instance(&c);
-            }
+        }
+        for c in wanted {
+            self.instance(&c);
+        }
+    }
+
+    fn touch(&mut self, t: &Ty) {
+        for tr in RUNTIME_TRAITS {
+            self.runtime_methods(tr, t);
         }
         if self.needs_drop(t) {
             self.drop_glue(t);
@@ -691,6 +710,9 @@ impl Gen {
         while let Some((tr, args)) = todo.pop() {
             if !done.insert(format!("{}<{}>", tr, args.iter().map(show).collect::<Vec<_>>().join(", "))) {
                 continue;
+            }
+            if FORMATS.contains(&tr.as_str()) {
+                self.formats_as(&tr, t);
             }
             if let (Some((method, native)), false) = (STD_SLOTS.iter().find(|s| s.0 == tr).map(|s| (s.1, s.2)), args.is_empty()) {
                 let base = format!("{}_for_{}", method, label(&show(&args[0])));

@@ -1,0 +1,14 @@
+exit 0
+--- stdout
+dXNlcj03O3JvbGU9YWRtaW4._6ralh2_rqHiuAGjwl2yukimKCtDVr-FLe2LUCAcoMI
+Ok("user=7;role=admin")
+signature does not match
+a token has two parts
+bad base64: Invalid symbol 33, offset 1.
+signature does not match
+b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9
+cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e
++/8A Ok([251, 255, 0])
+Ok([192, 255, 238]) Odd number of digits
+Ok(()) [1, 2, 3, 4]
+--- stderr

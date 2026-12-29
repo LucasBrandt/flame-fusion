@@ -695,6 +695,37 @@ impl Cx {
             self.macro_since = p.macro_since.clone();
             self.trait_blocks = p.trait_blocks.clone();
             self.homes = p.homes.clone();
+            for s in p.structs.iter().filter(|s| s.fields.iter().any(|f| has_proj(&f.ty)) && !s.generics.is_empty()) {
+                self.scope = s.generics.clone();
+                let fields = s.fields.iter().map(|f| FieldDef { ty: self.with_traits(&f.ty), ..f.clone() }).collect();
+                if let Some(s) = self.structs.get_mut(&s.name) {
+                    s.fields = fields;
+                }
+            }
+            for e in p.enums.iter().filter(|e| e.variants.iter().any(|v| v.fields.iter().any(|f| has_proj(&f.ty)))) {
+                self.scope = e.generics.clone();
+                let lists: Vec<Vec<FieldDef>> = e.variants.iter().map(|v| v.fields.iter().map(|f| FieldDef { ty: self.with_traits(&f.ty), ..f.clone() }).collect()).collect();
+                for (v, fields) in self.enums.get_mut(&e.name).unwrap().variants.iter_mut().zip(lists) {
+                    v.fields = fields;
+                }
+            }
+            self.scope = Vec::new();
+        }
+    }
+
+    // `struct Buffer<T, N: Length<T>> { data: N::Array }`: that is <N as Length<T>>::Array. Once N is a type, nobody
+    // could tell of which `Length<_>`.
+    fn with_traits(&self, t: &Ty) -> Ty {
+        match t {
+            Ty::Proj(b, name, None) => {
+                let of = if let Ty::Con(p, _) = b.as_ref() { self.declared_trait(p, name).filter(|t| self.is_user_trait(&con_name(t))) } else { None };
+                Ty::Proj(Box::new(self.with_traits(b)), name.clone(), of.map(Box::new))
+            }
+            Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(|a| self.with_traits(a)).collect()),
+            Ty::Ref(x) => ref_to(self.with_traits(x)),
+            Ty::RefMut(x) => mut_to(self.with_traits(x)),
+            Ty::Fn(args, r) => Ty::Fn(args.iter().map(|a| self.with_traits(a)).collect(), Box::new(self.with_traits(r))),
+            other => other.clone(),
         }
     }
 

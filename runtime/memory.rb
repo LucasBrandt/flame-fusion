@@ -127,7 +127,18 @@ module Rust
     def bytes(_) = unknown("cannot look at the bytes of `#{@name}`")
     def build(mem, at)
       return @only.call if @only
-      mem.is_a?(Mem) && !mem.bytes_written?(at, least) ? nil : raise(Unsupported, "these bytes were not written as a `#{@name}`, and cannot be read as one")
+      raise Unsupported, "these bytes were not written as a `#{@name}`, and cannot be read as one" unless mem.is_a?(Mem) && !mem.bytes_written?(at, least)
+      blank
+    end
+
+    # Nothing has been written here yet. Who asks wants a `&mut` to write through, and for that there has to be an object.
+    def blank
+      case @name
+      when "String" then +""
+      when /\AVec</ then []
+      when /\ABTreeMap</ then BTreeMap.new
+      when /\ABTreeSet</ then BTreeSet.new
+      end
     end
   end
 
@@ -1006,6 +1017,8 @@ module Rust
         p = inner ? of(inner.in_place? ? x.v : x.cell, inner) : of(x.cell, type)
         new(p.mem, p.at, type, Unsize.new(inner || type, ->(_) { x }))
       else
+        # Better than writing to where nobody will look, see `blank`.
+        raise Unsupported, "a reference to a `#{type.name}` that has not been written yet" if x.nil? && type.is_a?(OpaqueType) && type.in_place? && type.size != 0
         return type.pointer_to(x) if type.tail
         return list(x, type, 0, x.is_a?(::String) ? x.bytesize : x.size) if type.is_a?(SliceType) && (x.is_a?(Array) || x.is_a?(::String))
         return new(Mem.of(x, :@mem) { Mem.new(nil, type.align, x).tap { |m| m.slots[0] = [type, x] } }, 0, type) if x.is_a?(Cell) && !type.is_a?(WrapType)

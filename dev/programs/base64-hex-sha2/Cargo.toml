@@ -1,0 +1,12 @@
+[package]
+name = "uses-base64-hex-sha2"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+base64 = "0.22"
+hex = "0.4"
+sha2 = "0.10"

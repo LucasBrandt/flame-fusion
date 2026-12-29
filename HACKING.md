@@ -212,7 +212,12 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
 - `dev/programs/check [-r] [names]` runs programs that use serde, clap, regex and others from crates.io, and
   compares stdout, stderr and exit code with what cargo's did (`--expect` writes that down). `-r` hosts the
   compiler in Ruby, as users have it: minutes instead of seconds. `dev/land` runs those whose crates are on this
-  machine already, and refuses if one goes wrong that `dev/programs/failing` does not list.
+  machine already, and refuses if one goes wrong that `dev/programs/failing` does not list. To add
+  one: write the package with its Cargo.lock, then `dev/programs/check --expect NAME`, which also brings its crates to the
+  cache that all checkouts share. A landing downloads nothing, and says NOT RUN of what lacks crates.
+- A compiler that never ends is mostly making instances without end, not slow: print what `Gen::instance` is asked for.
+  What Ruby calls by name (`RUNTIME_TRAITS`) is compiled as soon as a type appears, so a method there that makes a larger
+  type of its own kind goes on forever. That is why `{:x}` and its like wait until somebody formats so (`formats_as`).
 - An error in a generic function says for which types it was compiled, and who asked: `VERNEUIL_TRAIL=1`
   shows all of the way there.
 - `dev/crates [names]` runs the test suites of the crates in `dev/crates.list` and compares with
@@ -239,11 +244,10 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
   both batches found most is types that inference left open. Repeat it with new programs; those are used up.
 - The same for programs with crates: 31 new ones, each around one to three popular crates that `dev/programs` did not have
   yet, written before any of them was tried, on 29 December 2026: 9 right at the first try, 3 wrong, 19 not compiled. Now
-  29 are right and in `dev/programs`. The other two are not there because what fails may only become less: `base64-hex-sha2`
-  (sha2 through generic-array: compiling takes minutes, most of it `renormalize` and `project` on lists as nested types)
-  and `rayon` (crossbeam-epoch asks for `size_of` a closure, and a closure's type here is only its signature). Few of the
-  causes had to do with one crate: impls chosen by the name of a method and not by its trait, projections left standing
-  in a type, two mechanisms for dropping that did not know of each other.
+  30 are right and in `dev/programs`. `rayon` is not there, because what fails may only become less: crossbeam-epoch asks
+  for `size_of` a closure, and a closure's type here is only its signature. Few of the causes had to do with one crate:
+  impls chosen by the name of a method and not by its trait, projections left standing in a type, two mechanisms for
+  dropping that did not know of each other.
 - `VERNEUIL_UNSETTLED=1 verneuil x.rs` names type parameters of the program's functions that inference left open. rustc
   knows them all, and here they become `()`: that can be a wrong answer. Calls that never return (`|| panic!()`) are
   named too, and a few more; else it is a bug, whether or not the output is right.

@@ -1,0 +1,11 @@
+s0a
+LowerHex 12c UpperHex 12C Binary 101 Octal 10 1.5e3 2.5E3
+LowerHex 11 1
+LowerHex 12
+UpperHex 13
+FF
+LowerHex 0x3 Binary 11 LowerHex 0x4 Binary 100
+LowerHex 14 LowerHex 15 UpperHex 16
+UpperHex 17 LowerHex 18
+Octal 11
+5 "LowerHex 1e" [1f]
