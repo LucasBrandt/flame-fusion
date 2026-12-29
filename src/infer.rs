@@ -1980,10 +1980,19 @@ impl Cx {
             Pending::Join(item, out) => {
                 if self.known(item) {
                     // ["a", "b"].join(..) is a String; [[1], [2]].join(..) is a Vec.
-                    let t = strip(&self.shallow(item));
-                    let joined = if is_con(&t, "str") || is_con(&t, "String") { con("String") } else { con1("Vec", self.item_of(&t).unwrap_or(unit())) };
-                    self.unify(out, &joined);
-                    return;
+                    let mut t = strip(&self.shallow(item));
+                    // What counts is what it borrows as: a `Cow<str>` and an `Rc<str>` are text too.
+                    while let Ty::Con(n, args) = &t {
+                        if n != "Cow" && n != "Rc" {
+                            break;
+                        }
+                        t = strip(&self.shallow(&args[0]));
+                    }
+                    let joined = if is_con(&t, "str") || is_con(&t, "String") { Some(con("String")) } else { self.item_of(&t).map(|i| con1("Vec", i)) };
+                    if let Some(joined) = joined {
+                        self.unify(out, &joined);
+                        return;
+                    }
                 }
             }
             Pending::Into(from, to) => {

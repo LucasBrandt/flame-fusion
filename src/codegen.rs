@@ -6416,12 +6416,12 @@ impl Gen {
                 if con_name(out) == "String" {
                     return format!("{}.join", atom(r));
                 }
-                let all = format!("{}.flatten(1)", atom(r));
+                let all = format!("{}.flatten(1)", atom(&unwrapped(r, &recv_ty)));
                 return if scalar(&payload(out)[0]) { all } else { self.dup_with(&all, out, "deep_dup") };
             }
             "join" | "connect" if con_name(out) == "Vec" => {
                 let sep = self.val(&args[0]);
-                let all = format!("{}.join_slices({})", atom(r), sep);
+                let all = format!("{}.join_slices({})", atom(&unwrapped(r, &recv_ty)), sep);
                 return if scalar(&payload(out)[0]) { all } else { self.dup_with(&all, out, "deep_dup") };
             }
             "or_default" => {
@@ -7008,6 +7008,12 @@ fn behind(t: &Ty) -> Option<Ty> {
         Ty::Con(n, args) if n == "Box" => Some(args[0].clone()),
         _ => None,
     }
+}
+
+// A list of `Cow<[T]>` or `Rc<[T]>` as one of lists.
+fn unwrapped(list: &str, t: &Ty) -> String {
+    let inside = payload(t).first().map(|x| con_name(&strip(x))).unwrap_or_default();
+    if inside == "Cow" || inside == "Rc" { format!("{}.map(&:v)", atom(list)) } else { list.to_string() }
 }
 
 fn first_then(before: &str, call: String) -> String {
