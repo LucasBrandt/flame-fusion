@@ -1,0 +1,14 @@
+my thaw my tidy my case_iter my iter my each my map my to_s my inspect my dup my deep_dup my bit_dup my freeze my is_a my send my display my then my tap my instance_of my equal my replace my release my v my get my cell my unwrap my some my none my ok my err my try_ my call my to_a my to_h my hash_ my size_ my fmt_debug_ my discr my order_key my deconstruct my source my name my kind_of my nil my respond_to my move_out my part my look_in my put_in my owned my step my finish my pull my back my left my len_ my empty my puts my print my raise my format my lambda my proc my exit my abort my sleep my rand my test my select my system my trap my binding my require my open my p my gets my warn my fail my catch my throw my at my min_ my sum my first my last my push my pop my zip my any my all_ my find my count_ my entries my sort_ my reduce my inject my cycle my chain my lazy my to_set my uniq my clamp my between my coerce my hint my done 
+S { size: 1, hash: 0, class: "c", v: [1], method: 0, object_id: 0, frozen: false }
+Some(1)
+Some(1)
+my thaw c
+Some(Class)
+2 2 1 2 9 3 4 4 5 6 1 7 8 2 3 4
+3 4 5 6 3 4
+253
+6 1
+[25, 26] 3
+[2, 3, 1] 1 2 3 4
+16 3 4
+11

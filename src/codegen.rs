@@ -3205,7 +3205,8 @@ impl Gen {
                     Ty::Con(n, _) if n == "Guard" => {
                         let s = self.hold(inner);
                         if drops && !is_word(&s) {
-                            return format!("{}.update {{ |cur| Rust.swap_in({}, cur) }}", atom(&s), v);
+                            let cur = free_name("cur", &v);
+                            return format!("{}.update {{ |{}| Rust.swap_in({}, {}) }}", atom(&s), cur, v, cur);
                         }
                         format!("{}.v = {}", atom(&s), over(&format!("{}.v", atom(&s))))
                     }
@@ -3557,7 +3558,8 @@ impl Gen {
         };
         if !simple || self.runs_deref(a) {
             let r = self.mutref(a);
-            return format!("{}.update {{ |cur| {} }}", atom(&r), self.arith(bin, "cur", &rhs, &t));
+            let cur = free_name("cur", &rhs);
+            return format!("{}.update {{ |{}| {} }}", atom(&r), cur, self.arith(bin, &cur, &rhs, &t));
         }
         let cur = self.rv(a);
         let v = self.arith(bin, &cur, &rhs, &t);
@@ -5801,7 +5803,8 @@ impl Gen {
                 self.tidies = true;
                 let parts = self.drop_parts(&t).unwrap_or("true".to_string());
                 if sig.name == "select_unpredictable" {
-                    return format!("Rust.pick({}, {}, {}) {{ |a, b| {} ? a : b }}", args[1], args[2], parts, atom(&args[0]));
+                    let (a, b) = (free_name("a", &args[0]), free_name("b", &args[0]));
+                    return format!("Rust.pick({}, {}, {}) {{ |{}, {}| {} ? {} : {} }}", args[1], args[2], parts, a, b, atom(&args[0]), a, b);
                 }
                 let keys = match callee.args.get(1) {
                     Some(k) if sig.name.ends_with("_by_key") && self.needs_drop(k) => format!(", {}", self.drop_parts(k).unwrap_or("true".to_string())),
@@ -7481,7 +7484,8 @@ impl Gen {
                         return format!("{}.or_default {{ {} }}", atom(r), d);
                     }
                     let f = self.val(&args[0]);
-                    return format!("({}).then {{ |x| x.{}? ? x.map(&{}).unwrap : {} }}", r, if sig.owner == "Option" { "some" } else { "ok" }, atom(&f), d);
+                    let x = free_name("x", &f);
+                    return format!("({}).then {{ |{}| {}.{}? ? {}.map(&{}).unwrap : {} }}", r, x, x, if sig.owner == "Option" { "some" } else { "ok" }, x, atom(&f), d);
                 }
                 return self.with_block(&res.callee, r, args, out);
             }

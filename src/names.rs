@@ -168,7 +168,7 @@ pub fn is_object_method(name: &str) -> bool {
         "instance_variable_set", "instance_variables", "itself", "method", "methods", "move_out", "object_id", "partial_cmp",
         "private_methods", "protected_methods", "public_method", "public_methods", "public_send", "ref_at",
         "remove_instance_variable", "send", "singleton_class", "singleton_method", "singleton_methods", "source", "tap", "then",
-        "to_enum", "to_s", "yield_self", "discr",
+        "thaw", "to_enum", "to_s", "yield_self", "discr",
     ]
     .contains(&name) || name.starts_with("__")
 }
@@ -179,7 +179,7 @@ pub fn method_ident(name: &str) -> String {
         "class", "hash", "send", "inspect", "to_s", "freeze", "dup", "method", "methods", "object_id", "display",
         "then", "tap", "extend", "initialize", "replace", "ref_at", "discr", "instance_variable_get", "deconstruct",
         "deconstruct_keys", "allocate", "raise", "catch", "throw", "puts", "print", "public_send", "fields", "itself",
-        "singleton_class", "deep_dup", "bit_dup", "initialize_copy", "instance_variables", "is_a", "respond_to", "move_out",
+        "singleton_class", "deep_dup", "bit_dup", "thaw", "initialize_copy", "instance_variables", "is_a", "respond_to", "move_out",
         "order_key", "drop_fields", "__id__", "__send__", "define_singleton_method", "instance_exec", "instance_variable_set",
         "method_missing", "define_fields", "field_names", "positional", "rust_name", "specialize", "named_in_rust",
         "tuple_fields", "inherited", "constants", "const_set", "attr_reader", "attr_writer", "instance_methods",
