@@ -865,6 +865,14 @@ impl Gen {
 
     // ---- names ----
 
+    // Two versions of a method that go by one name as things are: a call from one to the other reads like
+    // one to itself.
+    fn twins(&self, a: usize, b: usize) -> bool {
+        let Some(y) = self.instances.get(b) else { return false };
+        let x = &self.instances[a];
+        x.name == y.name && x.home == y.home && x.is_static == y.is_static && x.self_args == y.self_args
+    }
+
     // Fills in the numbered references. `me` is the instance the text belongs to, whose own name
     // is irrelevant when comparing versions.
     pub fn resolve(&self, text: &str, me: usize) -> String {
@@ -907,7 +915,7 @@ impl Gen {
             }
             let (n, end) = number_after(text, at + 1);
             if text[at..].starts_with('\u{1}') {
-                out.push_str(if n == me { "\u{1}" } else { &self.instances[n].name });
+                out.push_str(if n == me || self.twins(n, me) { "\u{1}" } else { &self.instances[n].name });
             } else {
                 out.push_str(&self.class_name(&self.type_uses[n]));
             }
@@ -956,6 +964,7 @@ impl Gen {
     fn settle_names(&mut self) {
         for _ in 0..30 {
             let mut changed = false;
+            let apart = self.split.len();
             let mut families: HashMap<String, Vec<usize>> = HashMap::new();
             let mut order = Vec::new();
             let mut texts = Vec::new();
@@ -1037,6 +1046,13 @@ impl Gen {
             }
             if !changed {
                 return;
+            }
+            if self.split.len() > apart {
+                // What only differed until those classes were told apart goes back to one name: two versions
+                // of a method that calls itself would never meet again.
+                for x in &mut self.instances {
+                    x.name = x.base.clone();
+                }
             }
         }
     }
