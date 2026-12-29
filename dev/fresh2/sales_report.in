@@ -1,0 +1,18 @@
+Date,Region,Product,Units,Price,Note
+2024-01-03,north,Widget,10,2.50,
+2024-01-15,S,"Gadget, large",3,$199.99,"said ""rush"""
+2024-02-01,east,Widget,125,2.25,bulk price
+2024-02-11,West,Sprocket,40,0.99,
+2024-02-12,up,Sprocket,40,0.99,
+
+2024-03-05,n,"Gadget, large",1,210,"two
+lines of note"
+2024-03-06,n,Gizmo,-4,5,
+2024/03/07,n,Gizmo,4,5,
+2024-03-08,n,Gizmo,4
+2024-03-09,south,Gizmo,1200,12.125,
+2024-03-10,south,Gizmo,12,twelve,
+2024-xx-10,south,Gizmo,12,12,
+2024-03-11,EAST,Čajník,7,1049.5,naïve
+2024-03-31,w,Widget,1,2.75,"never closed
+2024-04-01,w,Widget,1,2.75,
