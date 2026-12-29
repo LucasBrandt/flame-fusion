@@ -185,6 +185,7 @@ pub struct Cx {
     pub expect: HashMap<usize, Ty>,
     pub res: HashMap<usize, Res>,
     pub calls: HashMap<usize, Callee>,
+    pub meant: HashMap<usize, usize>, // for paths: the pattern whose variable it is
     pub chains: HashMap<usize, Vec<Ty>>,
     pub through: HashSet<usize>, // fields that are all there is to what they belong to
     pub mut_inner: HashMap<usize, Ty>,
@@ -3413,6 +3414,7 @@ impl Cx {
         self.expect = HashMap::new();
         self.res = HashMap::new();
         self.calls = HashMap::new();
+        self.meant = HashMap::new();
         self.chains = HashMap::new();
         self.through = HashSet::new();
         self.behind_mut = HashSet::new();
@@ -4350,15 +4352,20 @@ impl Cx {
     }
 
     fn local(&self, name: &str) -> Option<Ty> {
+        self.local_at(name).map(|l| l.0)
+    }
+
+    // And the id of its pattern.
+    fn local_at(&self, name: &str) -> Option<(Ty, usize)> {
         if let Some(l) = self.locals.iter().rev().find(|l| l.name == name) {
-            return Some(l.ty.clone());
+            return Some((l.ty.clone(), l.at));
         }
         for (name, limit) in self.meanings(name) {
             if let Some(l) = self.locals.iter().rev().find(|l| l.name == name && l.at < limit) {
                 if self.locals.iter().rev().find(|l| l.name == name).is_some_and(|newest| newest.at != l.at) {
                     self.held.borrow_mut().insert(name.to_string());
                 }
-                return Some(l.ty.clone());
+                return Some((l.ty.clone(), l.at));
             }
         }
         None
@@ -5084,7 +5091,8 @@ impl Cx {
         let want = self.want.take();
         let last = p.canon[p.canon.len() - 1].clone();
         if p.segs.len() == 1 {
-            if let Some(t) = self.local(&p.segs[0]) {
+            if let Some((t, at)) = self.local_at(&p.segs[0]) {
+                self.meant.insert(e.id, at);
                 return t;
             }
             if let Some(Ty::Con(n, _)) = self.env.get(&last) {

@@ -5544,7 +5544,11 @@ impl Gen {
             if let ExprKind::Path(p) = &x.kind {
                 let t = self.own_ty(e);
                 if !looked_at.contains(&e.id) && matches!(t, Ty::Con(_, _)) && !self.cx.is_copy(&t) {
-                    out.extend(if p.segs[0] == "self" { Some(self.self_name.clone()) } else { self.name_of(&p.segs[0]) });
+                    // `let item = made(&item);` in there is about another variable.
+                    let outer = p.segs[0] == "self" || self.cx.meant.get(&x.id).is_none_or(|at| self.scopes.iter().any(|s| s.names.iter().any(|n| n.at == *at)));
+                    if outer {
+                        out.extend(if p.segs[0] == "self" { Some(self.self_name.clone()) } else { self.name_of(&p.segs[0]) });
+                    }
                 }
             }
         });
