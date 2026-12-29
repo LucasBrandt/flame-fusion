@@ -1765,10 +1765,13 @@ impl Gen {
             return format!("{} = {}", ruby, v);
         }
         if let PatKind::Bind(name, _, by, None) = &pat.kind {
-            let v = if *by == RefKind::Mut { self.mutref(e) } else { self.expr(e) };
+            let waiting = |g: &Gen| g.scopes.iter().map(|s| s.drops.len()).sum::<usize>();
+            let before = waiting(self);
+            let v = if *by == RefKind::Mut { self.mutref(e) } else if self.is_place(e) { self.expr(e) } else { self.val(e) };
+            let kept = waiting(self) > before; // `let ref mut x = make();` has a variable for what was made
             let ruby = self.declare(name, false);
             let t = self.own_ty(e);
-            if !self.is_place(e) && self.needs_drop(&t) {
+            if !kept && !self.is_place(e) && self.needs_drop(&t) {
                 self.on_exit(&ruby, &t); // `let ref x = make();`
             }
             return format!("{} = {}", ruby, v);

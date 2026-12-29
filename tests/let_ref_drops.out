@@ -1,0 +1,33 @@
+1
+true
+drop [1]
+false
+drop [2]
+1
+drop [1]
+no
+drop [2]
+2
+1
+1
+[2]
+A(R { v: [7, 1] }) Some(R { v: [8, 2] }) A(R { v: [9] })
+drop [7, 1]
+A(R { v: [10] })
+drop [10]
+drop [9]
+drop [8, 2]
+0 true
+0 1
+drop [20]
+drop [30]
+0 true
+0 1
+drop [21]
+drop [30]
+end
+drop [5]
+drop [6]
+drop [3, 4]
+drop [2]
+drop [1]
