@@ -108,7 +108,7 @@ How far that aim is met, on 29 December 2026, with rustc 1.101.0, on macOS on AR
 | | same as rustc | refused | wrong |
 |---|---|---|---|
 | Examples in the documentation of `std` | 3263 of 3272 | 9 | 0 |
-| rustc's own `tests/ui`, those that run | 2941 of 3044 | 68 | 35 |
+| rustc's own `tests/ui`, those that run | 2943 of 3044 | 66 | 35 |
 | Tests of `core`, `alloc` and `std` | 3158 of 3259 | 40 | 61 |
 
 "Refused" means that Verneuil said it cannot do this, mostly at compile time, a few times when the program got
@@ -119,7 +119,8 @@ Before you are impressed:
 
 - Only tests that a stable rustc accepts are counted. Of the library's tests that leaves out about a third.
 - These are the tests we have been staring at. Your program is not among them. When we last wrote 40 new programs of a few
-  hundred lines each and tried them once, 33 were right, 3 were refused, and 4 were wrong. Those are fixed; the next ones are not.
+  hundred lines each, with nothing but `std`, and tried them once, 35 were right, 1 was refused, and 4 crashed. The next 40
+  will find something, too.
 - Nobody has measured this on Linux. Files, processes and sockets are written for Unix only, so Windows is out.
 
 ## What it refuses
