@@ -27,7 +27,8 @@ fn main() {
     println!("{:?}", m.range(8..30).next_back());
     let mut s: BTreeSet<char> = ('a'..='z').collect();
     let t = s.split_off(&'n');
-    println!("{:?} {:?} {:?}", s.last(), t.first(), s.insert('x'));
+    println!("{:?} {:?}", s.last(), t.first());
+    println!("{:?}", s.insert('x'));
     println!("{s:?}");
 
     println!("{:?}", [1, 2].iter().map(|x| x + 1).collect::<Vec<_>>().iter());
