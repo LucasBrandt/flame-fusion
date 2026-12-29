@@ -3182,7 +3182,7 @@ impl Cx {
                 self.unify(&t, &f);
             }
             if let Ty::Con(n, a) = &b {
-                if self.impls.contains_key(n) && self.traits.contains_key(n) {
+                if n == "Into" || self.impls.contains_key(n) && self.traits.contains_key(n) {
                     let t = subst(&t, &map);
                     let t = self.holes(&t);
                     let a = a.iter().filter(|a| !is_binding(a)).map(|a| subst(a, &map)).collect();
