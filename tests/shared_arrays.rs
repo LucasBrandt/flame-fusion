@@ -1,0 +1,2 @@
+use std::rc::Rc; use std::sync::Arc;
+fn main() { let r: Rc<[u32]> = Rc::from(vec![1, 2, 3]); let a: Result<Rc<[u32; 3]>, _> = r.clone().try_into(); println!("{}", a.is_ok()); let b: Result<Rc<[u32; 2]>, _> = r.clone().try_into(); println!("{:?}", b); let c: Result<Arc<[u8; 2]>, Arc<[u8]>> = Arc::<[u8]>::from(vec![1u8]).try_into(); println!("{c:?}"); let d: Result<Box<[u8; 2]>, Box<[u8]>> = vec![1u8].into_boxed_slice().try_into(); println!("{d:?}"); let e: Result<Box<[u8; 2]>, Vec<u8>> = vec![1u8].try_into(); println!("{e:?}"); }

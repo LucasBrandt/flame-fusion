@@ -1949,6 +1949,7 @@ impl Cx {
         let sized = |n: &str| n.ends_with("size");
         let name = match (f.as_str(), t.as_str()) {
             ("Vec", "Array") if !is_borrow(&self.shallow(from)) => return self.shallow(from),
+            ("Rc", "Rc") if f == t && show(&self.resolved(from)) != show(&self.resolved(to)) => return self.shallow(from),
             (_, "Array") => "TryFromSliceError",
             (_, "NonZero") => "TryFromIntError",
             ("Vec", "String") => "FromUtf8Error",

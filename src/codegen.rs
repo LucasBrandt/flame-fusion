@@ -3831,6 +3831,18 @@ impl Gen {
         if is_int(&name) || name == "char" {
             return format!("Rust.try_int({}, :{})", s, name);
         }
+        let from = &self.cx.full(from);
+        if name == "Rc" && con_name(from) == "Rc" && show(&to) != show(from) {
+            // `Rc<[T]>` as an `Rc<[T; N]>`: the same one, if it is that long.
+            if let (Ty::Con(n, a), true) = (&payload(&to)[0], is_slice(&payload(from)[0])) {
+                if n == "Array" {
+                    return format!("{}.then {{ |x| x.v.size == {} ? Ok[x] : Err[x] }}", atom(s), &con_name(&a[1])[1..]);
+                }
+            }
+        }
+        if con_name(&payload(out)[1]) != "Infallible" {
+            die(line, &format!("no conversion from `{}` to `{}`", show(from), show(&to)));
+        }
         format!("Ok[{}]", self.convert(s, from, &to, line))
     }
 
