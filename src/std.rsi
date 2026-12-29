@@ -1924,7 +1924,7 @@ impl<T> NonNull<[T]> {
 impl<T> Box<T> {
     #[rb("$LB.pointer($1)$V")] fn leak<'a>(b: Box<T>) -> &'a mut T;
     #[rb("$LB.pointer($1)")] fn into_raw(b: Box<T>) -> *mut T;
-    #[rb("$1.v")] fn from_raw(p: *mut T) -> Box<T>;
+    #[rb("$1.taken")] fn from_raw(p: *mut T) -> Box<T>;
     #[rb("$LB.pointer($1)")] fn into_non_null(b: Box<T>) -> NonNull<T>;
     #[rb("$1.v")] fn from_non_null(p: NonNull<T>) -> Box<T>;
     #[rb("$1")] fn as_ptr(b: *mut T) -> *mut T;
@@ -1937,7 +1937,7 @@ impl<T> Box<T> {
     #[rb("Tuple[$1, Rust::MaybeUninit.uninit($LU)]")] fn take(b: Box<T>) -> (T, Box<MaybeUninit<T>>);
     #[rb("Rust.then_map($1)")] fn map<U, F: Fn(T) -> U>(b: Box<T>, f: F) -> Box<U>;
     #[rb("$1")] fn new_in<A>(x: T, a: A) -> Box<T>;
-    #[rb("$1.v")] fn from_raw_in<A>(p: *mut T, a: A) -> Box<T>;
+    #[rb("$1.taken")] fn from_raw_in<A>(p: *mut T, a: A) -> Box<T>;
     #[rb("$1.v")] fn from_non_null_in<A>(p: NonNull<T>, a: A) -> Box<T>;
     #[rb("Tuple[$LB.pointer($1), Rust::System[]]")] fn into_raw_with_allocator(b: Box<T>) -> (*mut T, System);
     #[rb("Tuple[$LB.pointer($1), Rust::System[]]")] fn into_non_null_with_allocator(b: Box<T>) -> (NonNull<T>, System);

@@ -2066,13 +2066,25 @@ impl Gen {
         }
     }
 
+    // Made of literals and the names of functions and constants?
+    fn is_constant(&self, e: &Expr) -> bool {
+        match &e.kind {
+            ExprKind::Int(_, _) | ExprKind::Float(_) | ExprKind::Str(_) | ExprKind::Char(_) | ExprKind::Bool(_) | ExprKind::Path(_) => true,
+            ExprKind::Ref(false, x) | ExprKind::Cast(x, _) => self.is_constant(x),
+            ExprKind::Tuple(items) | ExprKind::Array(items, _) => items.iter().all(|x| self.is_constant(x)),
+            ExprKind::Struct(_, fields, None) => fields.iter().all(|f| self.is_constant(&f.value)),
+            _ => false,
+        }
+    }
+
     // An expression that is only borrowed. If it is a fresh value somebody has to drop it later.
     pub fn hold(&mut self, e: &Expr) -> String {
         if self.is_place(e) {
             return self.expr(e);
         }
         let t = self.own_ty(e);
-        let constant = matches!(&e.kind, ExprKind::Path(_)) && !self.cx.has_drop_glue(&t, 0);
+        // `&Table { run: run::<T> }` lives in a static: nobody ever drops it.
+        let constant = self.is_constant(e) && !self.cx.has_drop_glue(&t, 0);
         if constant || !self.needs_drop(&t) {
             let s = self.expr(e);
             return self.unit_value(e, s);

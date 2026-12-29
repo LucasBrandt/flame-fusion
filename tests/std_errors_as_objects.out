@@ -1,0 +1,32 @@
+an error occurred when formatting an argument | Error | false
+true 45
+invalid digit found in string | ParseIntError { kind: InvalidDigit } | false
+false 29
+s | "s" | false
+false 1
+invalid float literal | ParseFloatError { kind: Invalid } | false
+false 21
+provided string was not `true` or `false` | ParseBoolError | false
+false 41
+too many characters in string | ParseCharError { kind: TooManyChars } | false
+false 29
+invalid utf-8 sequence of 1 bytes from index 0 | FromUtf8Error { bytes: [255], error: Utf8Error { valid_up_to: 0, error_len: Some(1) } } | false
+false 46
+invalid utf-8 sequence of 1 bytes from index 0 | Utf8Error { valid_up_to: 0, error_len: Some(1) } | false
+false 46
+number too large to fit in target type | TryFromIntError(PosOverflow) | false
+false 38
+io | Custom { kind: Other, error: "io" } | false
+false 2
+environment variable not found | NotPresent | false
+false 30
+invalid IP address syntax | AddrParseError(Ip) | false
+false 25
+converted integer out of range for `char` | CharTryFromError(()) | false
+false 41
+an error occurred when formatting an argument | Error | false
+true 45
+cannot convert float seconds to Duration: value is negative | TryFromFloatSecsError { kind: Negative } | false
+false 59
+nul byte found in provided data at position: 1 | NulError(1, [97, 0]) | false
+false 46

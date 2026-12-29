@@ -3381,12 +3381,13 @@ impl Cx {
         let mut t = self.shallow(ty);
         let mut mode = mode;
         match &p.kind {
-            PatKind::Bind(name, _, kind, sub) => {
+            PatKind::Bind(name, is_mut, kind, sub) => {
                 if let Some(s) = sub {
                     self.bind_pat(s, &t, mode);
                 }
                 t = self.raw(ty);
-                let by = if *kind == RefKind::Move { mode } else { *kind };
+                // Below a reference, `mut x` is a copy, not a reference to it.
+                let by = if *kind == RefKind::Move && !*is_mut { mode } else { *kind };
                 t = self.tagged(ty);
                 match by {
                     RefKind::Move => {}

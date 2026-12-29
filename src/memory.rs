@@ -147,6 +147,9 @@ impl Gen {
                 let class = self.class_ref(t);
                 return format!("struct(\"{}\", {}, {}, {}, [0, {}, :_0])", shown, size, align, class, self.type_ref(&args[0]));
             }
+            Ty::Con(n, _) if ["FmtError", "ParseBoolError", "CharTryFromError", "RecvError", "TryFromSliceError", "BorrowError", "BorrowMutError"].contains(&n.as_str()) => {
+                return format!("struct(\"{}\", 0, 1, Rust::{})", shown, n);
+            }
             Ty::Con(n, _) if n.starts_with("std::") => return format!("opaque(\"{}\", {}, {}{})", shown, size, align, cell),
             Ty::Con(n, args) => (n.clone(), args.clone()),
             _ => return format!("opaque(\"{}\", {}, {}{})", shown, size, align, cell),

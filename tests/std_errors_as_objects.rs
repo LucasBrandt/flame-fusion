@@ -1,0 +1,5 @@
+use std::error::Error; use std::fmt;
+fn all() -> Vec<Box<dyn Error + Send + Sync>> { vec![Box::new(fmt::Error), "x".parse::<i32>().unwrap_err().into(), "s".into(), Box::new("x".parse::<f64>().unwrap_err()), Box::new("x".parse::<bool>().unwrap_err()), Box::new("ab".parse::<char>().unwrap_err()),
+  Box::new(String::from_utf8(vec![0xff]).unwrap_err()), Box::new(std::str::from_utf8(&[0xff]).unwrap_err()), Box::new(u8::try_from(300).unwrap_err()), std::io::Error::new(std::io::ErrorKind::Other, "io").into(), Box::new(std::env::var("NO_SUCH_VAR").unwrap_err()),
+  Box::new("1.2".parse::<std::net::IpAddr>().unwrap_err()), Box::new(char::try_from(0xd800u32).unwrap_err()), Box::new(std::cell::RefCell::new(1).try_borrow_mut().map(|_| ()).err().map(|_| fmt::Error).unwrap_or(fmt::Error)), Box::new(std::time::Duration::try_from_secs_f64(-1.0).unwrap_err()), Box::new(std::ffi::CString::new("a\0").unwrap_err())] }
+fn main() { for e in all() { println!("{e} | {e:?} | {}", e.source().is_some()); let r: &dyn Error = e.as_ref(); println!("{} {}", r.is::<fmt::Error>(), r.to_string().len()); } }

@@ -832,6 +832,12 @@ impl Modules {
                         return found;
                     }
                 }
+            } else if last != name {
+                // `pub use anyhow as format_err;`
+                let found = self.find_macro(m, &vec![last.clone()]);
+                if found.is_some() {
+                    return found;
+                }
             }
         }
         for g in &module.globs {

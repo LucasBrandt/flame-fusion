@@ -535,7 +535,16 @@ module Rust
       x = type.build(self, at)
       return x unless type.in_place?
       return settle(at, type, x) unless @owner && cell
+      return x if @taking
       live ? overlay(at, type, x) : x.freeze
+    end
+
+    # What was here belongs to the caller now, whatever type it goes by: `Box::from_raw`.
+    def take(at, type)
+      @taking = true
+      load(at, type)
+    ensure
+      @taking = false
     end
 
     # A union or MaybeUninit laid over something else shares its memory.
@@ -870,6 +879,8 @@ module Rust
 
     # The same, to be changed through what this returns.
     def live = wide? || @mem.nil? || @extra ? v : @mem.load(@at, @type, true)
+
+    def taken = wide? || @mem.nil? || @extra ? v : @mem.take(@at, @type)
 
     # The slice this points at: the very object if it is all of one.
     def slice

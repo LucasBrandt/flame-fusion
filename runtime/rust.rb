@@ -988,7 +988,7 @@ module Rust
   # A `dyn Error` in a program that asks what is inside.
   class DynError < Dyn
     def fmt_debug(f) = f.fmt(v, "?")
-    def source = v.source
+    def source = v.nil? ? None : v.source # a fmt::Error
     def description = v.description
   end
 

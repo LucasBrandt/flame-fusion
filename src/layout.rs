@@ -570,7 +570,22 @@ impl Cx {
                 return Ok(with_niche(4, 0, 0xffff_fffe));
             }
             "Align~" => return Ok(with_niche(8, 1, 1u128 << 63)),
-            "TypeId" => vec![con("u64"), con("u64")],
+            "TypeId" | "RandomState" => vec![con("u64"), con("u64")],
+            "DefaultHasher" => vec![con("u64"); 9],
+            "BuildHasherDefault" => return Ok(Layout { align: 1, ..Layout::default() }),
+            "ParseIntError" | "TryFromIntError" => return Ok(with_niche(1, 0, 5)),
+            "ParseFloatError" | "ParseCharError" => return Ok(with_niche(1, 0, 1)),
+            "AddrParseError" => return Ok(with_niche(1, 0, 5)),
+            "ErrorKind" | "io::ErrorKind" => return Ok(with_niche(1, 0, 41)),
+            "ParseBoolError" | "CharTryFromError" | "RecvError" | "FmtError" | "TryFromSliceError" | "BorrowError" | "BorrowMutError" => return Ok(Layout { align: 1, ..Layout::default() }),
+            "Utf8Error" => vec![size.clone(), con1("Option", con("u8"))],
+            "FromUtf8Error" => vec![con1("Vec", con("u8")), con("Utf8Error")],
+            "VarError" => vec![con1("Option", con("String"))],
+            "NulError" => vec![size.clone(), con1("Vec", con("u8"))],
+            "SystemTimeError" => vec![con("Duration")],
+            "io::Error" => return Ok(with_niche(8, 1, largest(8))),
+            // Which of three it is, and a lazy list of frames.
+            "Backtrace" => return Ok(Layout { size: 48, align: 8, ..with_niche(8, 0, 2) }),
             _ => Vec::new(),
         };
         if !std.is_empty() {

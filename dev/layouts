@@ -16,7 +16,9 @@ LEAVES = %w[u8 u8 u8 i8 u16 i16 u32 i32 u64 i64 usize u128 f32 f64 bool bool boo
   &'static\ u8 Box<u32> Box<str> Rc<u8> Rc<[u8]> Arc<u32> Box<dyn\ Fn()> fn() *const\ u8 *mut\ [u8] *const\ str Ordering Duration
   std::cell::Cell<bool> RefCell<u8> RefCell<u64> Box<dyn\ Debug> &'static\ [u8] HashMap<u8,u8> BTreeMap<u8,u8> VecDeque<u8>
   NonNull<u8> NonNull<[u8]> MaybeUninit<bool> ManuallyDrop<bool> PhantomData<u64> Never NonZeroU8 NonZeroU32 AtomicBool
-  AtomicU64 std::sync::Mutex<u8> std::sync::Weak<u8> std::ops::Range<u16> std::cell::OnceCell<u8> std::sync::OnceLock<u32>]
+  AtomicU64 std::sync::Mutex<u8> std::sync::Weak<u8> std::ops::Range<u16> std::cell::OnceCell<u8> std::sync::OnceLock<u32>
+  std::num::ParseIntError std::num::ParseFloatError std::str::ParseBoolError std::str::Utf8Error std::string::FromUtf8Error std::io::Error std::io::ErrorKind
+  std::fmt::Error std::env::VarError std::time::SystemTimeError std::backtrace::Backtrace std::collections::hash_map::RandomState]
 
 def pick(list) = list[RNG.rand(list.size)]
 
