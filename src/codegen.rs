@@ -4703,6 +4703,9 @@ impl Gen {
                     let v = self.val(&fields[0].value);
                     return format!("{}.make({}, {}, {})", class, self.type_ref(&whole), self.type_ref(&of), v);
                 }
+                if c.shape == Shape::Unit && !c.variant.is_empty() && base.is_none() {
+                    return class; // `Shape::Empty {}`
+                }
                 let mut parts = Vec::new();
                 let values: Vec<&Expr> = fields.iter().map(|f| &f.value).collect();
                 let mark = self.drop_mark();
