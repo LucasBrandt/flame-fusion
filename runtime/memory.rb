@@ -1201,7 +1201,16 @@ module Rust
     def align_behind = wide? ? @type.item.align : behind.align
     def behind = @extra.is_a?(Unsize) ? @extra.type : @extra.is_a?(::String) ? T::BEHIND.fetch(@extra) : @type.is_a?(DynType) ? @mem.slots[0][0] : @type
 
-    def align_offset(n) = (r = addr % n) == 0 ? 0 : (n - r) % [unit, 1].max == 0 ? (n - r) / [unit, 1].max : 2**64 - 1
+    # How many items further it is a multiple of n, which is a power of two.
+    def align_offset(n)
+      left = -addr % n
+      return 0 if left == 0
+      step = unit.gcd(n)
+      return 2**64 - 1 if left % step != 0
+      m = n / step
+      (left / step) * (unit / step).pow([m / 2 - 1, 0].max, m) % m
+    end
+
     def map_addr = with_addr(yield(addr))
     def with_addr(a) = @mem ? move(a - addr) : Ptr.at(a, @type)
 
@@ -1571,9 +1580,12 @@ module Rust
 
     def align_to(list, from, to)
       p = Ptr.items(list, from)
-      skip = [p.align_offset(to.align), list.size].min
-      n = (list.size - skip) * from.size / to.size
-      rest = skip + n * to.size / from.size
+      skip = from.size == 0 || to.size == 0 ? list.size : p.align_offset(to.align)
+      return Tuple[list.slice_mut(0..), Slice.new(p.cast(to), 0, 0), list.slice_mut(list.size..)] if skip >= list.size
+      common = from.size.gcd(to.size) # it only takes whole multiples of both
+      times = (list.size - skip) / (to.size / common)
+      n = times * (from.size / common)
+      rest = skip + times * (to.size / common)
       Tuple[list.slice_mut(0...skip), Slice.new(p.add(skip).cast(to), 0, n), list.slice_mut(rest..)]
     end
 
