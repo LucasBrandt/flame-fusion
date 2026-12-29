@@ -1,3 +1,6 @@
+Reset
+V(Os("o"))
+V(Os("p"))
 C { a: Some(St("x")), n: None }
 C { a: None, n: None }
 C { a: Some(St("q")), n: Some(3) }

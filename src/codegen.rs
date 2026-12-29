@@ -6452,11 +6452,18 @@ impl Gen {
             }
             "as_ref" if sig.owner == "Any" => {
                 let to = con_name(out);
-                return match (core_class(rname).as_str(), core_class(&to).as_str()) {
-                    ("String", "Array") => format!("{}.bytes", atom(r)),
+                // `Cow<str>` and `Rc<str>` lend what is in them.
+                let (mut r, mut from) = (r.to_string(), strip(&recv_ty));
+                while (is_con(&from, "Cow") || is_con(&from, "Rc")) && con_name(&from) != to {
+                    let Some(next) = self.cx.deref_step(&from) else { break };
+                    r = self.step(r, &from);
+                    from = strip(&self.cx.full(&next));
+                }
+                return match (core_class(&con_name(&from)).as_str(), core_class(&to).as_str()) {
+                    ("String", "Array") => format!("{}.bytes", atom(&r)),
                     ("String", "Rust::Path") => format!("Rust::Path[{}]", r),
-                    ("Rust::Path", "String") => format!("{}.s", atom(r)),
-                    _ => r.to_string(),
+                    ("Rust::Path", "String") => format!("{}.s", atom(&r)),
+                    _ => r,
                 };
             }
             "union" | "intersection" | "difference" | "symmetric_difference" if sig.owner == "HashSet" && (self.asks_size || payload(&recv_ty).len() > 1) => {
