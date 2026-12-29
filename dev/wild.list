@@ -15,6 +15,9 @@
 # none, print the same twice, and take less than 10 seconds natively. What has no main is run as its tests. None is
 # ever replaced because Verneuil fails on it. READ a program, all of it and its Cargo.toml, before adding it: this runs it.
 #
+# One of the twenty, rosetta-24-game-solve, turned out not to end natively either (it starts its permutations over each time),
+# so there are nineteen that count. Nothing took its place: twenty is what the owner of this machine agreed to.
+#
 # Passed over: rosetta _15-puzzle-game, _2048, _24-game (random, or a terminal), _9-billion-names (gigabytes of numbers);
 # TheAlgorithms fast_factorial (needs the rest of the crate); benchmarksgame binary_trees, fannkuch, k_nucleotide, mandelbrot
 # (crates, but no Cargo.toml that says which), chameneos_redux (threads: another result every time); Programming Rust

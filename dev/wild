@@ -22,7 +22,8 @@ LOCKS = File.join(__dir__, "wild.locks")
 ENV["VERNEUIL"] ||= File.join(ROOT, "target/debug/verneuil")
 ENV["VERNEUIL_HOME"] ||= File.join(MAIN, "target/programs/cache")
 NATIVE_SECONDS = 10
-SECONDS = 300
+SECONDS = 300 # of a processor, so that a busy machine changes little
+HANG = 1800 # by the clock
 # Nobody's settings, and nobody's account.
 GIT = { "GIT_CONFIG_GLOBAL" => File::NULL, "GIT_CONFIG_NOSYSTEM" => "1", "GIT_TERMINAL_PROMPT" => "0" }.freeze
 # All a program gets to see of the environment.
@@ -86,11 +87,11 @@ def ours(dir, it)
   [(rb if File.exist?(rb)), out]
 end
 
-def outcome(it, dir, *cmd, seconds:)
+def outcome(it, dir, *cmd, seconds:, **limits)
   input = it["stdin_file"] ? File.read(File.join(SOURCES, it["repo"].tr("/", "-"), it["stdin_file"])) : it["stdin"].to_s
   args = [*it["args"], *("--test-threads=1" if it["tests"])]
   start = Limit.clock
-  out, err, status = Limit.run(*cmd, *args, env: { "PATH" => "/usr/bin:/bin" }, chdir: dir, input:, seconds:, **BARE)
+  out, err, status = Limit.run(*cmd, *args, env: { "PATH" => "/usr/bin:/bin" }, chdir: dir, input:, seconds:, **limits, **BARE)
   out = out.sub(/; finished in [\d.]+s$/, "") if it["tests"]
   [[out, settle(err), status.exitstatus || 128 + status.termsig], Limit.clock - start]
 end
@@ -104,7 +105,7 @@ def check(name, it)
   raise "too slow natively" if want[2] == 124
   rb, said = ours(dir, it)
   return ["rejected", (said.lines.grep(/^error|^cannot compile|panicked/).first || said.lines.last).to_s.strip, said] unless rb
-  got, took = outcome(it, dir, RbConfig.ruby, "--disable-gems", rb, seconds: SECONDS)
+  got, took = outcome(it, dir, RbConfig.ruby, "--disable-gems", rb, seconds: HANG, rlimit_cpu: [SECONDS, SECONDS + 5])
   time = format("%.1f s, natively %.2f s", took, runs[0][1])
   return ["pass", time, ""] if got == want
   i = (0..2).find { |k| got[k] != want[k] }

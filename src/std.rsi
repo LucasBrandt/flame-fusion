@@ -2083,7 +2083,7 @@ impl hint {
     #[rb("nil")] fn cold_path();
     #[rb("Rust.abort(\"entered unreachable code\")")] fn unreachable_unchecked() -> !;
     #[rb("Rust.choose($1, $2, $3)")] fn select_unpredictable<T>(c: bool, a: T, b: T) -> T;
-    #[rb("nil")] fn spin_loop();
+    #[rb("::Thread.pass")] fn spin_loop();
 }
 
 impl convert {

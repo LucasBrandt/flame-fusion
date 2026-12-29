@@ -270,6 +270,13 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
   all are right and in `dev/programs`. Few of the causes had to do with one crate:
   impls chosen by the name of a method and not by its trait, projections left standing in a type, two mechanisms for
   dropping that did not know of each other.
+- `dev/wild [names]` does it with programs by other people, from GitHub: `dev/wild.list` says which, at which commit, and by
+  what rule they were chosen; none of their source is in this repository. First score, 29 December 2026: std only 14 of 14
+  right; with crates 3 of 5, and 2 wrong (Ruby itself crashed, and `rand` was a thousand times too slow). It runs strangers'
+  code without a sandbox: read all of a program before adding it, and ask the owner before adding more.
+- An object must never get an instance variable per item, address or key: Ruby 4.0 crashes at around 100000. `Mem.at_key`.
+- Only one Ruby thread runs at a time, for up to a tenth of a second. What waits by looking again and again has to let the
+  others go (`Thread.pass`), as `Mutex#lock` does now and then. Loops around a bare atomic `load` do not yet.
 - `VERNEUIL_UNSETTLED=1 verneuil x.rs` names type parameters of the program's functions that inference left open. rustc
   knows them all, and here they become `()`: that can be a wrong answer. Calls that never return (`|| panic!()`) are
   named too, and a few more; else it is a bug, whether or not the output is right.

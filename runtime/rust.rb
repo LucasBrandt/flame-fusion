@@ -4824,7 +4824,7 @@ module Rust
   class Mutex < Cell
     attr_reader :m
 
-    def initialize(v) = (@v, @m, @poisoned = v, ::Thread::Mutex.new, false)
+    def initialize(v) = (@v, @m, @poisoned, @locked = v, ::Thread::Mutex.new, false, 0)
     def is_poisoned = @poisoned
     def clear_poison = (@poisoned = false; nil)
     def checked(x) = @poisoned ? Err[PoisonError.new(x)] : Ok[x]
@@ -4838,8 +4838,15 @@ module Rust
       end
     end
 
-    def lock = (@m.lock; checked(guard))
-    def try_guard = @m.try_lock ? Some[checked(guard)] : None
+    # Whoever locks it again and again may be waiting for somebody else to change what is in it. Here only one thread runs
+    # at a time, for a tenth of a second, and that would all be spent on looking.
+    def lock
+      ::Thread.pass if (@locked += 1) & 63 == 0
+      @m.lock
+      checked(guard)
+    end
+
+    def try_guard = @m.try_lock ? Some[checked(guard)] : (::Thread.pass; None)
     def into_inner = checked(@v)
     def get_mut = checked(@v)
     def get_mut_ref = checked(inside)
@@ -7459,7 +7466,15 @@ module Rust
     def ref_at(i) = @base.ref_at(@at + (i < 0 ? i + @size : i))
     def at_unchecked(i) = self[i]
     def at_unchecked_ref(i) = ref_at(i)
-    def slice_mut(range) = to_a.bounds(range, true).then { |lo, hi| Slice.new(@base, @at + lo, hi - lo) }
+    def slice_mut(range)
+      if range.is_a?(::Range)
+        # Without reading every item, only to know how many there are.
+        lo, hi = range.begin || 0, range.end || @size
+        hi += 1 if range.end && !range.exclude_end?
+        return Slice.new(@base, @at + lo, hi - lo) if lo <= hi && hi <= @size
+      end
+      to_a.bounds(range, true).then { |lo, hi| Slice.new(@base, @at + lo, hi - lo) }
+    end
     def replace(items) = (items.to_a.each_with_index { |x, i| self[i] = x }; self)
     def iter_mut = ArrayIter.new(to_a).over(self)
     def iter_mut_ref = RefIter.new(self)

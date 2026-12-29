@@ -64,9 +64,9 @@ module Rust
   end
 
   class ScalarType < Type
-    attr_reader :size
+    attr_reader :size, :codes
 
-    def initialize(name, size, code) = (super(name, size, size); @code = code)
+    def initialize(name, size, code) = (super(name, size, size); @code, @codes = code, "#{code}*")
     # (nil is what nobody has written yet: `write_bytes` into the middle of an array of u8.)
     def bytes(v) = v.nil? ? Array.new(size, 0) : [v].pack(@code).bytes
     def build(mem, at) = mem.bytes(at, size).pack("C*").unpack1(@code)
@@ -202,7 +202,7 @@ module Rust
     def plain? = @item.plain?
     def parts(v) = Array.new(v.size) { |i| [i * @item.size, @item, i] }
     def sub(v, i) = v.is_a?(Slice) && @item.in_place? ? Cell.new(v[i]) : v.ref_at(i)
-    def copy(v) = Array.new(v.size) { |i| @item.copy(v[i]) }
+    def copy(v) = v.instance_of?(::Array) && @item.instance_of?(ScalarType) ? v.slice(0, v.size) : Array.new(v.size) { |i| @item.copy(v[i]) }
     def inside(cell, off, size, _want = nil)
       return if @item.size == 0
       i, rest = off.divmod(@item.size)
@@ -459,6 +459,7 @@ module Rust
   class Mem
     attr_reader :size, :align, :slots, :owner
     attr_accessor :home, :code, :rc, :kept, :vtable
+    attr_accessor :by_key # see `at_key`
     attr_accessor :laid_over # what is in here is somebody else's, see `alias_of`
 
     def initialize(size, align, owner = nil)
@@ -485,6 +486,13 @@ module Rust
     end
 
     FROZEN = {}.compare_by_identity
+
+    # The same for what is in a map or a tuple, by its key. (Not a variable for each: a map has any number of keys, and
+    # Ruby crashes when an object has a hundred thousand variables.)
+    def self.at_key(obj, key)
+      all = of(obj, :@mems) { new(nil, 1, obj) }
+      (all.by_key ||= {})[key] ||= yield
+    end
 
     def self.root(obj, type, cell, slot = :@mem)
       mem = of(obj, slot) { new(nil, type.align, obj) }
@@ -685,6 +693,9 @@ module Rust
       slot = @slots[at]
       return slot[1].v if slot && type.equal?(slot[0]) && @over.nil?
       return type.build(NOTHING, 0) if type.sized? && type.size == 0 && !covering(at, 0)
+      if at == 0 && @slots.size == 1 && type.instance_of?(ArrayType) && !@owner && !@laid_over && !@over && (x = recast(type))
+        return x
+      end
       cell, t, off, exact = find(at, type)
       return cell.v.memory.load(off, type, live) if t.is_a?(RawType) && !exact
       # `&mut *(words as *mut [u32; 4] as *mut [u8; 16])` stays a window on those words.
@@ -705,6 +716,20 @@ module Rust
       load(at, type)
     ensure
       @taking = false
+    end
+
+    # All of it is one array of numbers, and from now on another: `union { a: [u32; 4], b: [u64; 2] }`. Else nil.
+    def recast(type)
+      t, cell = @slots[0]
+      return unless t.instance_of?(ArrayType) && t.size == type.size && (list = cell.v).instance_of?(::Array)
+      from, to = t.item, type.item
+      return list if from.equal?(to)
+      return unless from.instance_of?(ScalarType) && to.instance_of?(ScalarType)
+      x = list.pack(from.codes).unpack(to.codes)
+      @slots[0] = [type, Cell.new(x)]
+      x
+    rescue ::TypeError # not all of it has been written
+      nil
     end
 
     # A union or MaybeUninit laid over something else shares its memory.
@@ -768,6 +793,7 @@ module Rust
 
     def store(at, type, x)
       return if type.sized? && type.size == 0
+      return (@slots[at] = [type, Cell.new(x)]; nil) if @slots.empty? && !@over
       cell, t, off, exact = find(at, type)
       if cell && type.handle? && @owner.nil? && !(exact && t.same?(type)) && covering(at, type.size)&.at(1)&.loose?
         split(at, type.size)
@@ -872,7 +898,9 @@ module Rust
     # A copy of part of this memory, whatever is in it.
     def slice(at, size, align)
       mem = Mem.new(size, align)
-      if at == 0 && @slots.all? { |k, (t, _)| k + t.size <= size }
+      if at == 0 && @slots.size == 1 && (only = @slots[0]) && only[0].size <= size
+        mem.slots[0] = [only[0], Cell.new(only[0].copy(only[1].v))]
+      elsif at == 0 && @slots.all? { |k, (t, _)| k + t.size <= size }
         @slots.each { |k, (t, cell)| mem.slots[k] = [t, Cell.new(t.copy(cell.v))] }
       elsif (found = covering(at, size)) && found[0] == at && found[1].size == size
         mem.slots[0] = [found[1], Cell.new(found[1].copy(found[2].v))]
@@ -1046,7 +1074,7 @@ module Rust
       when Mem::Element, IndexRef
         obj, key = x.instance_variable_get(:@obj), x.instance_variable_get(:@key)
         return new(Mem.buffer(obj, type), Mem::Buffer.place(obj, key, type.size) * type.size, type) if obj.is_a?(Array) && !obj.is_a?(Tuple)
-        new(Mem.of(obj, :"@mem_#{key.hash.abs}") { Mem.new(nil, type.align, obj).tap { |m| m.slots[0] = [type, x] } }, 0, type)
+        new(Mem.at_key(obj, key) { Mem.new(nil, type.align, obj).tap { |m| m.slots[0] = [type, x] } }, 0, type)
       when FieldRef
         obj, ivar = x.instance_variable_get(:@obj), x.instance_variable_get(:@ivar)
         return new(Mem.of_rc(obj).tap { |m| m.slots[0] ||= [type, x] }, 0, type) if obj.is_a?(Rc)
@@ -1729,8 +1757,7 @@ module Rust
     # The number in a Box, which Ruby keeps where the Box itself would be.
     def box_ptr(at, type)
       mem = at.mem
-      key = :"@box_#{at.at}"
-      inner = Mem.of(mem, key) { Mem.new(type.size, type.align, mem).tap { |m| m.slots[0] = [type, Ref.new(-> { at.v }, ->(x) { at.v = x })] } }
+      inner = Mem.at_key(mem, at.at) { Mem.new(type.size, type.align, mem).tap { |m| m.slots[0] = [type, Ref.new(-> { at.v }, ->(x) { at.v = x })] } }
       Ptr.new(inner, 0, type)
     end
 
