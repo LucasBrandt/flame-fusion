@@ -3827,6 +3827,10 @@ impl Gen {
     // Ruby's ranges never change: `r.start = x` makes a new one.
     fn assign_bound(&mut self, base: &Expr, name: &str, v: &str) -> String {
         let old = self.rv(base);
+        let t = self.own_ty(base);
+        if self.needs_drop(&strip(&t)) {
+            return format!("Rust.drop({}.trade(:{}, {}))", atom(&old), name, v);
+        }
         let new = format!("{}.with_{}({})", atom(&old), name, v);
         match self.own_ty(base) {
             Ty::RefMut(_) => {
@@ -5360,6 +5364,17 @@ impl Gen {
             }
             ExprKind::Range(a, b, incl) => {
                 let t = self.own_ty(e);
+                let ends: Vec<&Expr> = a.iter().chain(b.iter()).map(|x| &**x).collect();
+                // `map.range(&a..&b)`: the type is that of the keys, but nothing is given away.
+                let lent = ends.iter().any(|x| matches!(self.own_ty(x), Ty::Ref(_)));
+                if !lent && self.needs_drop(&t) {
+                    // The ends move in, as they would into a struct.
+                    let mark = self.drop_mark();
+                    let texts: Vec<String> = ends.iter().map(|x| self.kept_val(x)).collect();
+                    let mut texts = self.guarded(&ends, texts, mark).into_iter();
+                    let lo = a.as_ref().and_then(|_| texts.next());
+                    return self.range_lit(lo, texts.next(), *incl, &t);
+                }
                 let lo = a.as_ref().map(|x| self.rv(x));
                 let hi = b.as_ref().map(|x| self.rv(x));
                 self.range_lit(lo, hi, *incl, &t)
@@ -7901,6 +7916,10 @@ impl Gen {
     fn range_lit(&mut self, lo: Option<String>, hi: Option<String>, incl: bool, t: &Ty) -> String {
         let item = payload(t).first().map(|t| con_name(t)).unwrap_or("usize".to_string());
         let dots = if incl { ".." } else { "..." };
+        if self.needs_drop(t) {
+            let or_nil = |x: Option<String>| x.unwrap_or("nil".to_string());
+            return format!("Rust::Span.new({}, {}, {})", or_nil(lo), or_nil(hi), !incl);
+        }
         // Ruby will not make a range of things it cannot compare.
         let safe = is_int(&item) || ["char", "str", "String", "()"].contains(&item.as_str()) || lo.is_none() || hi.is_none();
         match (lo, hi) {
@@ -8337,12 +8356,13 @@ impl Gen {
             "Any" => ["max", "min", "clamp"].contains(&name),
             _ => false,
         };
-        let r = if (given || consumes && self.destructors && !sig.user && !args.is_empty()) && self.any_drop && !is_closure(&args[0]) && res.chain.len() == 1 && may_quit(&args[0], &self.risky) && self.needs_drop(&owned) {
+        let r = if (given || consumes && self.destructors && !sig.user && !args.is_empty()) && self.any_drop && !is_closure(&args[0]) && res.chain.len() == 1 && args.iter().any(|a| !is_closure(a) && may_quit(a, &self.risky)) && self.needs_drop(&owned) {
             // It waits like any operand while the argument may still panic or return.
             let tmp = self.temp();
             self.on_exit(&tmp, &owned);
             self.operands.insert(tmp.clone());
-            self.waiting = Some((args[0].id, tmp.clone()));
+            let last = args.iter().rposition(|a| !is_closure(a) && may_quit(a, &self.risky)).unwrap_or(0);
+            self.waiting = Some((args[last].id, tmp.clone()));
             format!("({} = {})", tmp, r)
         } else {
             r
@@ -8543,6 +8563,7 @@ impl Gen {
         let owner = if copies { con_name(recv_ty) } else { sig.owner.clone() };
         let fits = match owner.as_str() {
             "Vec" | "VecDeque" | "BinaryHeap" | "HashMap" | "BTreeMap" | "HashSet" | "BTreeSet" if copies => true,
+            "BTreeMap" | "BTreeSet" if ["range", "range_mut"].contains(&name) => !matches!(&args[0].kind, ExprKind::Range(a, b, _) if a.iter().chain(b.iter()).any(|x| matches!(self.own_ty(x), Ty::Ref(_)))),
             "BinaryHeap" if name == "pop" => self.destructors && (self.risky.contains("cmp") || self.risky.contains("partial_cmp")),
             "Vec" | "VecDeque" | "LinkedList" | "BinaryHeap" => list.contains(&name) || keyed,
             "HashMap" | "BTreeMap" => ["insert", "remove", "entry", "retain", "clear", "append", "extend", "into_keys", "into_values"].contains(&name),
@@ -8565,7 +8586,11 @@ impl Gen {
         if owner == "Iter" {
             held.clear();
         }
-        if given || owner == "Iter" {
+        let ranged = name == "range" || name == "range_mut";
+        if ranged {
+            held.clear();
+        }
+        if given || owner == "Iter" || ranged {
             held.push(self.own_ty(&args[0]));
         }
         if keyed {

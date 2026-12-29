@@ -429,6 +429,8 @@ module Rust
     def is_break = is_a?(Break)
     def is_continue = is_a?(Continue)
     def break_value = is_break ? Some[@_0] : None
+    def break_ok = is_break ? Ok[@_0] : Err[@_0]
+    def continue_ok = is_continue ? Ok[@_0] : Err[@_0]
     def continue_value = is_continue ? Some[@_0] : None
     def map_break = is_break ? Break[yield(@_0)] : self
     def map_continue = is_continue ? Continue[yield(@_0)] : self
@@ -6021,6 +6023,8 @@ module Rust
       when ::Integer, Float, Symbol, ::String, true, false then nil
       when Option::Some, Result, Poll then x.is_a?(Poll) && x.is_pending ? nil : drop(x.move_out(0))
       when Reverse then drop(x.move_out(0))
+      when ::Range, Span then drop_all(x.begin, x.end)
+      when Bound::Included, Bound::Excluded, ControlFlow, Cow::Owned then drop(x.move_out(0))
       when Value
         begin
           x.drop! if x.respond_to?(:drop!)
@@ -6072,6 +6076,9 @@ module Rust
     def drop_parts(x, parts)
       return parts ? drop(x) : nil unless parts.is_a?(Array)
       case x
+      when ::Range, Span then in_spite([x.begin, x.end]) { |v| drop_parts(v, parts[0]) }
+      when Bound::Included, Bound::Excluded, ControlFlow::Break, Cow::Owned then drop_parts(x.move_out(0), parts[0])
+      when ControlFlow::Continue then drop_parts(x.move_out(0), parts[1])
       when Tuple then in_spite(x.each_index.to_a) { |i| drop_parts(x[i], parts[i]) }
       when Hash, BTreeMap, HashTable then in_spite(x.to_a) { |pair| in_spite([0, 1]) { |i| drop_parts(pair[i], parts[i]) } }
       when Array, Set, BTreeSet, HashTableSet, BinaryHeap then in_spite(x.to_a) { |v| drop_parts(v, parts[0]) }
@@ -6976,8 +6983,14 @@ module Rust
     end
 
     def contain?(x) = Rust.within?(self, x)
-    def deep_dup = self
     def start = self.begin
+    def both_ends = Tuple[start, self.end]
+
+    def deep_dup
+      lo, hi = self.begin&.deep_dup, self.end&.deep_dup
+      lo.equal?(self.begin) && hi.equal?(self.end) ? self : Rust.range(lo, hi, exclude_end?)
+    end
+
     def with_start(x) = Rust.range(x, self.end, exclude_end?)
     def with_end(x) = Rust.range(self.begin, x, exclude_end?)
     def deconstruct_keys(_) = { start: self.begin, end: self.end }
@@ -6990,8 +7003,20 @@ module Rust
     end
   end
 
-  # A range of things Ruby cannot compare, such as NaN.
-  Span = ::Struct.new(:begin, :end, :exclude_end?) { include Bounds }
+  # A range of things Ruby cannot compare, such as NaN, or whose ends can be moved out of it.
+  Span = ::Struct.new(:begin, :end, :exclude_end?) do
+    include Bounds
+    def deep_dup = Span.new(self.begin&.deep_dup, self.end&.deep_dup, exclude_end?)
+    def move_out(name) = trade(name, nil)
+
+    # What was there before.
+    def trade(name, x)
+      name = :begin if name == :start
+      old = self[name]
+      self[name] = x
+      old
+    end
+  end
 
 end
 

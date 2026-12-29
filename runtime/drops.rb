@@ -157,7 +157,19 @@ module Rust
     def retain(&) = @x.retain(->(v) { toss(v) }, &)
   end
 
+  # What says which part is meant is used up by asking.
+  module TidyRange
+    %i[range range_ref range_mut range_mut_ref].each do |m|
+      define_method(m) do |r|
+        @x.public_send(m, r)
+      ensure
+        toss(r)
+      end
+    end
+  end
+
   class TidyMap < Tidy
+    include TidyRange
     def toss_pair(k, v) = Rust.in_spite([0, 1]) { |i| toss(i == 0 ? k : v, i) }
 
     def insert(k, v)
@@ -268,6 +280,7 @@ module Rust
   end
 
   class TidySet < Tidy
+    include TidyRange
     def insert(v) = Rust.or_drop(-> { toss(v) }) { @x.insert(v) } || (toss(v); false)
     def remove(v) = @x.take_item(v).map { |old| toss(old) }.some?
     def select!(&) = @x.is_a?(::Set) ? @x.to_a.each { |v| yield(v) || (@x.delete(v); toss(v)) } && nil : @x.select!(->(v, _ = nil) { toss(v) }, &)
@@ -476,7 +489,7 @@ module Rust
         Rust.panic_in("core/src/cmp.rs:1166:9", "assertion failed: min <= max") unless Rust.le?(lo, hi)
         Rust.lt?(x, lo) ? lo : (Rust.lt?(hi, x) ? hi : x)
       end
-      [hi, lo, x].each { |v| drop_parts(v, parts) unless v.equal?(it) }
+      in_spite([hi, lo, x]) { |v| drop_parts(v, parts) unless v.equal?(it) }
       it
     end
 

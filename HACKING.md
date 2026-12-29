@@ -387,6 +387,8 @@ Each with a program that shows it. Take one out when it is fixed.
 - A crate's own `overflow-checks` holds for its own arithmetic, but not for what it calls of std (`iter.sum()`). In an optimized
   build rustc inlines small functions into other crates, where the setting of those counts.
 - Two `&0u8` in a program are two places; rustc has one.
+- A key's own `cmp` or destructor that panics while a BTreeMap or BTreeSet is collected or a BinaryHeap made from a Vec: which
+  of the others are dropped, and in which order, is not as in std.
 - An array that a pattern takes apart (`let [x, _] = a;`) is dropped back to front by rustc wherever that has not happened yet,
   say because something panicked before; here front to back.
 - `&1 as &dyn Q` where `impl Q for <dyn Q as Mirror>::Assoc` is i32's, for `dev/ui`'s ambiguity-vtable-segfault dyn's.

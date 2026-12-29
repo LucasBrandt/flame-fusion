@@ -1337,7 +1337,7 @@ impl<T> Range<T> {
 
 impl<T> RangeInclusive<T> {
     #[rb("Rust.range($1, $2, false)")] fn new(a: T, b: T) -> RangeInclusive<T>;
-    #[rb("Tuple[$0.start, $0.end]")] fn into_inner(self) -> (T, T);
+    #[rb("$0.both_ends")] fn into_inner(self) -> (T, T);
     #[rb("$0.start")] fn start(&self) -> &T;
     #[rb("$0.end")] fn end(&self) -> &T;
 }
@@ -1503,8 +1503,8 @@ impl<B, C> ControlFlow<B, C> {
     fn is_continue(&self) -> bool;
     fn break_value(self) -> Option<B>;
     fn continue_value(self) -> Option<C>;
-    #[rb("$0.break_value.ok_or_else { $0.unwrap }")] fn break_ok(self) -> Result<B, C>;
-    #[rb("$0.continue_value.ok_or_else { $0.unwrap }")] fn continue_ok(self) -> Result<C, B>;
+    fn break_ok(self) -> Result<B, C>;
+    fn continue_ok(self) -> Result<C, B>;
     fn map_break<T, F: Fn(B) -> T>(self, f: F) -> ControlFlow<T, C>;
     fn map_continue<T, F: Fn(C) -> T>(self, f: F) -> ControlFlow<B, T>;
 }
