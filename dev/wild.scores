@@ -1,0 +1,22 @@
+# crates: 3 of 6 pass, 0 rejected, 2 wrong, 1 NOT RUN
+# std: 14 of 14 pass, 0 rejected, 0 wrong
+rosetta-24-game-solve            crates not run
+rosetta-a-plus-b                 std    pass
+rosetta-abc-problem              std    pass
+algorithms-combinations          std    pass
+algorithms-multiply              std    pass
+algorithms-bcd                   std    pass
+exercism-affine-cipher           std    pass
+exercism-all-your-base           std    pass
+benchmarks-fasta                 std    pass
+benchmarks-meteor-contest        std    pass
+programming-rust-basic-router    std    pass
+programming-rust-binary-tree     crates wrong
+burntsushi-aoc02                 std    pass
+burntsushi-aoc03                 crates wrong
+command-line-catr                crates pass
+command-line-headr               crates pass
+book-minigrep                    std    pass
+rustlings-if3                    std    pass
+timvisee-aoc2022-day08a          crates pass
+ebtech-caching                   std    pass
