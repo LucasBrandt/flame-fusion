@@ -7,6 +7,9 @@ require "etc"
 require "fileutils"
 require "tmpdir"
 
+# Started with `&` in a script, or by nohup, this ignores some signals, and so would every program under test.
+%w[INT QUIT HUP TERM].each { |s| trap(s, "DEFAULT") }
+
 module Slots
   COUNT = Etc.nprocessors
   SHARED = 4 # what a landing leaves to others
