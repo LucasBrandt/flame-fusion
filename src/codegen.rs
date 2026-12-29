@@ -596,6 +596,7 @@ impl Gen {
             has_closure: false,
             is_async: false,
             is_const: false,
+            needs_sized: false,
             self_ty: None,
             line: 0,
             foreign: false,

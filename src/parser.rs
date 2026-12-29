@@ -38,6 +38,7 @@ pub struct Parser {
     closures: usize,
     pub low: bool, // the program looks at memory: keep what is normally erased from types
     saw_unsized: bool,
+    self_sized: bool, // `where Self: Sized` came by
     saw_fn: String, // the last of Fn, FnMut and FnOnce among some bounds
     pub looks_low: bool,
     impl_args: Option<Vec<Generic>>, // `impl Trait` arguments met while reading a signature
@@ -452,6 +453,7 @@ impl Parser {
             closures: 0,
             low: false,
             saw_unsized: false,
+            self_sized: false,
             saw_fn: String::new(),
             looks_low: false,
             impl_args: None,
@@ -1112,6 +1114,7 @@ impl Parser {
             self.saw_unsized = false;
             self.saw_fn.clear();
             let bounds = self.bounds();
+            self.self_sized = self.self_sized || t == con("Self") && bounds.contains(&con("Sized"));
             // `T::Item: Into<i64>` is filed under T, as the made-up bound `where<T::Item, Into<i64>>`;
             // one about no parameter at all, `Standard: Distribution<T>`, under the last of them.
             let mut base = &t;
@@ -1301,7 +1304,9 @@ impl Parser {
         } else {
             unit()
         };
+        self.self_sized = false;
         self.where_clause(&mut generics);
+        let needs_sized = self.self_sized;
         let before = self.closures;
         // What it declares inside is called after it.
         let owner = if self.of_impl.is_empty() { self.mods.path_of(self.cur) } else { std::mem::take(&mut self.of_impl) };
@@ -1311,7 +1316,7 @@ impl Parser {
         let scope = Within { home: self.cur, from: inside, to: self.mods.list.len() };
         self.mods.here = here;
         let has_closure = self.closures > before;
-        FnDef { name, generics, self_kind, self_is_mut, params, ret, body, rb: String::new(), has_closure, is_async, is_const, self_ty, line, foreign: self.in_dependency(), tracked: false, col, at: String::new(), scope }
+        FnDef { name, generics, self_kind, self_is_mut, params, ret, body, rb: String::new(), has_closure, is_async, is_const, needs_sized, self_ty, line, foreign: self.in_dependency(), tracked: false, col, at: String::new(), scope }
     }
 
     fn impl_def(&mut self, line: usize) {

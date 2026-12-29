@@ -189,6 +189,7 @@ pub struct FnDef {
     pub has_closure: bool,
     pub is_async: bool,
     pub is_const: bool,
+    pub needs_sized: bool, // `where Self: Sized`: trait objects do without it
     pub self_ty: Option<Ty>, // self: Rc<Self>
     pub line: usize,
     pub foreign: bool, // from a dependency: compiled only if something uses it

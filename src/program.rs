@@ -561,7 +561,7 @@ impl Gen {
                     todo.push(con_name(s));
                 }
                 for f in &def.fns {
-                    if f.self_kind == SelfKind::Static || !f.generics.is_empty() || !self.cx.is_user_trait(&tr) {
+                    if f.self_kind == SelfKind::Static || f.needs_sized || !f.generics.is_empty() || !self.cx.is_user_trait(&tr) {
                         continue;
                     }
                     if let Some(c) = self.cx.callee_in(t, &tr, &f.name) {
