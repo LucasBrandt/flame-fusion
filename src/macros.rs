@@ -81,18 +81,19 @@ fn may_start(kind: &str, t: &Tok) -> bool {
     match t.kind {
         T::Eof => false,
         T::Punct => match kind {
-            "expr" | "stmt" => ["(", "[", "{", "!", "-", "*", "|", "||", "&", "&&", "..", "..=", "<", "<<", "::", "#"].contains(&p),
+            "expr" | "expr_2021" | "stmt" => ["(", "[", "{", "!", "-", "*", "|", "||", "&", "&&", "..", "..=", "<", "<<", "::", "#"].contains(&p),
             "ty" => ["(", "[", "!", "*", "&", "&&", "?", "<", "<<", "::"].contains(&p),
             "path" => ["<", "<<", "::"].contains(&p),
             _ => ["(", "[", "&", "&&", "-", "..", "..=", "<", "<<", "::", "|"].contains(&p),
         },
         T::Ident => match kind {
             "ty" | "path" => p == "_" || ["fn", "impl", "extern"].contains(&p) || !RESERVED.contains(&p) && !["if", "match", "loop", "while", "return", "break", "mut", "ref", "move", "const", "true", "false"].contains(&p),
-            "expr" => p != "_" && p != "mut" && p != "ref" && !RESERVED.contains(&p),
+            "expr" => p != "mut" && p != "ref" && !RESERVED.contains(&p),
+            "expr_2021" => p != "_" && p != "const" && p != "mut" && p != "ref" && !RESERVED.contains(&p),
             "stmt" => p != "_",
             _ => !RESERVED.contains(&p) && !["if", "match", "loop", "while", "return", "break"].contains(&p),
         },
-        T::Life => kind == "expr" || kind == "stmt",
+        T::Life => kind.starts_with("expr") || kind == "stmt",
         _ => kind != "ty" && kind != "path",
     }
 }
@@ -337,6 +338,9 @@ impl Parser {
                 if kind == "pat" && self.mods.crates[pat[i + 3].krate].edition < 2021 {
                     kind = "pat_param".to_string(); // `$p:pat | $q` was two patterns
                 }
+                if kind == "expr" && self.mods.crates[pat[i + 3].krate].edition < 2024 {
+                    kind = "expr_2021".to_string(); // no `_`, and no `const { .. }`
+                }
                 let end = self.fragment(&kind, at)?;
                 let whole = match kind.as_str() {
                     "expr" | "expr_2021" | "literal" if end - at > 1 || is(&self.toks[at], "..") => Whole::Expr,
@@ -417,6 +421,7 @@ impl Parser {
         let opens = is(&t, "(") || is(&t, "[") || is(&t, "{");
         match kind {
             "ident" | "lifetime" if t.whole > 0 => return None,
+            "expr" if word && t.text == "_" => return Some(at + 1),
             "ident" => return if word && t.text != "_" { Some(at + 1) } else { None },
             "lifetime" => return if t.kind == T::Life { Some(at + 1) } else { None },
             "tt" => return if self.closes_here(at) { None } else { Some(if t.whole > 0 { at + t.whole } else if opens { group_end(&self.toks, at) } else { at + 1 }) },

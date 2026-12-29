@@ -54,7 +54,13 @@ fn written_by_a_macro() {
 struct u64;
 mod primitives { type u8 = u64; pub fn main() { println!("{} {}", std::mem::size_of::<u8>(), std::mem::size_of::<crate::u64>()); } }
 
+mod editions {
+macro_rules! p { ($p:pat) => { "pat" }; ($($t:tt)*) => { "tt" } } macro_rules! ex { ($e:expr) => { "e" }; ($($t:tt)*) => { "t" } }
+trait T { fn m(&self, _: i32) -> i32; } struct S; impl T for S { fn m(&self, x: i32) -> i32 { x } } pub fn main() { println!("{}", p!(1)); println!("{} {}", ex!(const { 1 }), ex!(_)); let v = vec![1, 2]; let a = [1, 2]; let k: Vec<i32> = a.iter().map(|x| *x).collect(); println!("{:?}", k); let f = || { let s = S; s.m(1) }; println!("{}", f()); let x: Box<dyn T> = Box::new(S); println!("{}", x.m(4)); }
+}
+
 fn main() {
+    editions::main();
     written_by_a_macro();
     primitives::main();
     h1::main();

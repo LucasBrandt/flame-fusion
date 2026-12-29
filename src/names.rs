@@ -275,7 +275,7 @@ pub fn free_ident(canon: &str) -> String {
         "spawn", "sprintf", "srand", "syscall", "system", "test", "trap", "warn", "zip", "map", "max", "min", "pop",
         "push", "sort", "sum", "size", "fetch", "each", "iter", "count", "first", "last", "reverse", "new", "default",
         "from", "v", "fmt", "cmp", "drop", "some", "none", "ok", "err", "next", "unwrap", "try", "get", "set", "take",
-        "Integer", "Float", "String", "Array", "Hash", "Rational", "Complex",
+        "Integer", "Float", "String", "Array", "Hash", "Rational", "Complex", "using", "ruby2_keywords",
     ];
     let flat = canon.replace("r#", "").replace("crate::", "").replace("::", "_");
     if method_ident(&flat) != flat || taken.contains(&flat.as_str()) { format!("fn_{}", flat) } else { flat }

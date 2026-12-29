@@ -22,6 +22,7 @@ pub struct Import {
 pub struct Module {
     pub parent: usize,
     pub is_block: bool,
+    pub since: usize, // for a block, the first id in it
     pub krate: usize,
     pub path: String,
     pub inside: String, // for a block, the function it is in
@@ -560,6 +561,19 @@ impl Modules {
         let out = self.resolve(m, segs);
         self.want_value.set(false);
         out
+    }
+
+    // Where the block starts that declares what `name` stands for in `m`, if a block does.
+    pub fn block_of(&self, m: usize, name: &str) -> Option<usize> {
+        let mut k = m;
+        while self.list[k].is_block {
+            let b = &self.list[k];
+            if b.items.contains_key(name) || b.vals.contains_key(name) || b.uses.contains_key(name) {
+                return Some(b.since);
+            }
+            k = b.parent;
+        }
+        None
     }
 
     pub fn is_type(&self, name: &str) -> bool {

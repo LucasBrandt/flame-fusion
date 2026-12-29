@@ -49,6 +49,7 @@ pub struct Parser {
     is_const: bool,     // the qualifiers just read included `const`
     variadic: bool,     // the signature just read ended in `...`
     impl_trait: String, // the trait of the impl being read
+    binds: Vec<(String, usize)>, // the variables of this function so far, with their patterns' ids
     labels: Vec<String>, // of the loops and blocks around what is being read
     impl_assoc: Option<(Ty, Vec<String>)>, // the same with its arguments, and the types it names
     vague: String, // the last thing in a type that rustc's names tell apart and `Ty` does not
@@ -263,6 +264,16 @@ pub fn parse_crates(crates: Vec<Crate>, std: &Parser, bridge: Bridge) -> Parser 
         }
     }
     p.prog.homes = p.mods.homes.clone();
+    // `use app::run as main;`
+    let root = p.mods.crates[main].root;
+    if !p.mods.list[root].items.contains_key("main") {
+        let to = p.mods.resolve_value(root, &vec!["main".to_string()]);
+        if let Some(f) = p.prog.fns.iter().find(|f| to.len() == 1 && f.name == to[0]) {
+            let mut f = (**f).clone();
+            f.name = "main".to_string();
+            p.prog.fns.push(Rc::new(f));
+        }
+    }
     let aliases: HashMap<String, AliasDef> = p.prog.aliases.iter().map(|a| (a.name.clone(), a.clone())).collect();
     for (k, link) in std::mem::take(&mut p.prog.externs) {
         let f = Rc::make_mut(&mut p.prog.fns[k]);
@@ -538,6 +549,7 @@ impl Parser {
             variadic: false,
             impl_trait: String::new(),
             labels: Vec::new(),
+            binds: Vec::new(),
             impl_assoc: None,
             vague: String::new(),
             of_impl: String::new(),
@@ -746,7 +758,10 @@ impl Parser {
         }
         let mut segs = segs;
         if segs.len() == 1 {
-            segs[0] = name;
+            // `let f = || 1; { fn f() {} f() }`: the block's own comes before variables from outside of it.
+            let block = if self.mods.list[self.cur].is_block { self.mods.block_of(self.cur, &name) } else { None };
+            let hides = block.is_some_and(|since| self.binds.iter().rfind(|b| b.0 == name).is_some_and(|b| b.1 < since));
+            segs[0] = if hides { format!("::{}", name) } else { name };
         }
         Path { segs, canon, gens: Vec::new(), owner_gens: Vec::new(), owner: None }
     }
@@ -835,6 +850,9 @@ impl Parser {
     }
 
     fn mkpat(&mut self, line: usize, kind: PatKind) -> Pat {
+        if let PatKind::Bind(name, _, _, _) = &kind {
+            self.binds.push((name.clone(), self.next_id));
+        }
         self.next_id += 1;
         Pat { id: self.next_id - 1, line, kind }
     }
@@ -1427,6 +1445,7 @@ impl Parser {
         self.where_clause(&mut generics);
         let needs_sized = self.self_sized;
         let before = self.closures;
+        let binds = std::mem::take(&mut self.binds);
         // What it declares inside is called after it.
         let owner = if self.of_impl.is_empty() { self.mods.path_of(self.cur) } else { std::mem::take(&mut self.of_impl) };
         let here = std::mem::replace(&mut self.mods.here, format!("{}::{}", owner, name));
@@ -1438,6 +1457,7 @@ impl Parser {
         let body = if self.eat(";") { None } else { Some(self.block()) };
         let scope = Within { home: self.cur, from: inside, to: self.mods.list.len() };
         self.mods.here = here;
+        self.binds = binds;
         let has_closure = self.closures > before;
         FnDef { name, generics, self_kind, self_is_mut, params, ret, body, rb: String::new(), has_closure, is_async, is_const, needs_sized, self_ty, line, foreign: self.in_dependency(), tracked: false, seen_in: None, col, at: String::new(), scope }
     }
@@ -2111,6 +2131,7 @@ impl Parser {
         let mark = self.macro_log.len();
         if !self.dry {
             let inner = self.mods.add(outer, true, &self.mods.list[outer].path.clone());
+            self.mods.list[inner].since = self.next_id;
             if self.mods.scan(&self.toks, self.pos, end, inner) > 0 {
                 self.cur = inner;
             } else {
@@ -2230,6 +2251,7 @@ impl Parser {
     pub fn scan_expansion(&mut self, outer: usize, end: usize) {
         if self.cur == outer {
             let inner = self.mods.add(outer, true, &self.mods.list[outer].path.clone());
+            self.mods.list[inner].since = self.next_id;
             if self.mods.scan(&self.toks, self.pos, end, inner) > 0 {
                 self.cur = inner;
             } else {
