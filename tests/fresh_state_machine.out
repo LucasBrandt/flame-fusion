@@ -1,0 +1,19 @@
+example.org [handshake #1]
+example.org [handshake #2]
+example.org [open] sent 8
+example.org [closed] 8 ["CLOSED->HANDSHAKE", "HANDSHAKE->OPEN", "OPEN->CLOSED"]
+nowhere [closed] after HANDSHAKE->CLOSED
+OPEN
+ 0 Tick => Green
+ 1 Tick => Yellow
+ 2 Tick => Red
+ 3 Reset ignored in Red
+ 4 Tick => Green
+ 5 Error => Fault
+ 6 Tick ignored in Fault
+ 7 Reset => Red
+ 8 Tick => Green
+ 9 Error => Fault
+10 Guarded { state: Fault, tried: 1 }
+Ctx { elapsed: 110.5s, errors: 2 }
+[(Red, 3), (Green, 3), (Yellow, 1), (Fault, 2)]

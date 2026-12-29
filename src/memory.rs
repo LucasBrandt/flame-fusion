@@ -1,7 +1,7 @@
 // Pointers, for programs that look at memory (`cx.low`): which Ruby describes a type's layout,
 // and which Ruby points at a place. runtime/memory.rb is the other half.
 use crate::ast::*;
-use crate::codegen::{Gen, Kind};
+use crate::codegen::{Gen, Kind, get_and_set};
 use crate::infer::*;
 use crate::layout::Layout;
 use crate::names::*;
@@ -76,7 +76,7 @@ impl Gen {
 
     // `later`: something being defined points at this, so it cannot come first.
     fn type_const(&mut self, t: &Ty, later: bool) -> String {
-        let t = &unnamed(t);
+        let t = &identity(&unnamed(t));
         let shown = show(t);
         if let Some(name) = self.type_names.get(&shown) {
             return format!("Rust::T::{}", name);
@@ -108,6 +108,7 @@ impl Gen {
     }
 
     fn define_type(&mut self, t: &Ty) {
+        let t = &identity(t);
         let shown = show(t);
         let outermost = self.type_queue.is_empty();
         let mark = self.type_queue.len();
@@ -307,7 +308,7 @@ impl Gen {
                     return self.local_place(&n, "at", &ty);
                 }
                 if n.starts_with('$') {
-                    return format!("Rust::Ptr.global(:{}, {}, -> {{ {} }}, ->(new) {{ {} = new }})", n, ty, n, n);
+                    return format!("Rust::Ptr.global(:{}, {}, {})", n, ty, get_and_set(&n));
                 }
                 if self.is_static(p) {
                     return format!("Rust::Ptr.global(:{}, {}, -> {{ {} }}, nil)", n, ty, n);
@@ -375,7 +376,7 @@ impl Gen {
     fn local_place(&mut self, n: &str, what: &str, ty: &str) -> String {
         let at = format!("{}_{}", n.trim_end_matches(['?', '!']), what);
         self.pin(n, &at);
-        format!("({} ||= Rust::Ptr.local({}, -> {{ {} }}, ->(new) {{ {} = new }}))", at, ty, n, n)
+        format!("({} ||= Rust::Ptr.local({}, {}))", at, ty, get_and_set(n))
     }
 
     // A number in a Box is in Ruby a number in whatever holds the Box, so its address does not

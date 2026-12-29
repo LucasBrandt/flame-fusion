@@ -1,0 +1,8 @@
+Ok((450, ["started 0"]))
+Ok(Err("no reason given (message 42)")) Ok(Ok(()))
+Ok(7) ["because"]
+Ok(())
+("counter", 46)
+Err(Gone) the actor is gone
+[("be", 2), ("to", 2), ("not", 1), ("or", 1)]
+stats of 4 {"be": 2, "not": 1, "or": 1, "to": 2}

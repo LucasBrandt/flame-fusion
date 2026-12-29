@@ -482,7 +482,7 @@ impl Cx {
 
     // `t` with its marks on. The error says which type is not modelled.
     pub fn layout_of(&self, t: &Ty) -> Result<Layout, String> {
-        let t = &unnamed(t);
+        let t = &identity(&unnamed(t));
         let key = show(t);
         if let Some(l) = self.layouts.borrow().get(&key) {
             return Ok(l.clone());
@@ -496,6 +496,7 @@ impl Cx {
         let (n, args) = match t {
             Ty::Ref(x) | Ty::RefMut(x) => return Ok(self.pointer(x, true)),
             Ty::Fn(_, _) => return Ok(with_niche(8, 1, largest(8))),
+            Ty::Con(n, args) if n == "fnptr" => return self.layout_in(&args[0], busy),
             _ if is_slice(t) => return Err(show(t)),
             Ty::Param(n) if n == "!" => return Ok(Layout { align: 1, never: true, ..Layout::default() }),
             // std's own fields are not the ones Verneuil's version has.

@@ -161,6 +161,13 @@ mentions what it thinks. `dev/reach tests/json.rs` checks a whole program: that 
 something that was left out. `--full-runtime`, or `VERNEUIL_FULL_RUNTIME=1`, leaves nothing out; the
 program must do the same.
 
+A pointer to a function (`fn(i32) -> i32`) is `Con("fnptr", [Fn])`, so that one in a field is copied and not moved; a
+closure, or a type parameter that stands for one, is a bare `Fn`. The mark is not part of what a type is: ask `identity` before
+comparing or naming types at run time. An `impl Trait` that a function returns is a `dyn Trait` here; its default methods that
+are generic or take `self`, which no trait object has, are compiled for it into the trait's module (`is_generic_default`).
+Known to differ: with `trait T { fn push(&self, _: i32) }` for `Vec<i32>`, `v.push(1)` is T's in rustc (`&self` comes before
+`&mut self`), here Vec's.
+
 ## Checking
 
 Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; using it needs only Ruby.
@@ -192,6 +199,9 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
   too long fails by name, with a backtrace of each of its threads. Mostly it is not a deadlock but a wrong value
   met while dropping: every `ensure` on the way out starts the next round, and nothing short of SIGKILL ends that.
   By hand: `RUBYOPT=-r$PWD/tests/where.rb ruby x.rb`, then `kill -USR2`.
+- How often is ordinary Rust right at the first try? On 29 December 2026, 40 new programs of 180 to 450 lines (std only), written
+  without looking at `tests/`, gave 33 right, 4 wrong and 3 rejected. Those seven, and four that came later, are `tests/fresh_*.rs`. Repeat it with new
+  programs; those are used up.
 - `dev/layouts [count [seed]]` compares the layouts of random types with rustc's. Run it after a new
   rustc: layouts are not promised to stay the same.
 - `dev/expect [names]` writes down what the real rustc's binaries print, for `tests/run` to compare with.

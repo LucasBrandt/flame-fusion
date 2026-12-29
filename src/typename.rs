@@ -196,6 +196,7 @@ static BY_NAME: OnceLock<HashMap<&'static str, (&'static str, usize)>> = OnceLoc
 // A type in here that rustc has a name for and Verneuil does not know it.
 pub fn unknown(t: &Ty, homes: &Homes) -> Option<String> {
     match t {
+        Ty::Con(n, args) if n == "fnptr" => unknown(&args[0], homes),
         Ty::Con(n, args) => {
             if let Some(name) = n.strip_prefix('=') {
                 return args.iter().find_map(|a| unknown(a, homes)).filter(|_| !name.is_empty());
@@ -238,6 +239,7 @@ pub fn unclear(t: &Ty, names: bool) -> Option<String> {
 // `homes` has the full path of everything the program declares itself.
 pub fn full_name(t: &Ty, homes: &Homes) -> String {
     match t {
+        Ty::Con(n, args) if n == "fnptr" => full_name(&args[0], homes),
         Ty::Con(n, args) => {
             if is_slice(t) {
                 return format!("[{}]", full_name(&args[0], homes));

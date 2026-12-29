@@ -234,7 +234,7 @@ pub fn is_float(name: &str) -> bool {
 fn unmark(t: &Ty) -> Option<Ty> {
     match t {
         Ty::Con(n, args) if (n == "Pin" || n == "also") && !args.is_empty() => Some(args[0].clone()),
-        Ty::Con(n, args) if n == "Box" || n == "dynfn" || n == "fnitem" || n == "closure" || n == "once" || n == "given" || n == "AssertUnwindSafe" => Some(args[0].clone()),
+        Ty::Con(n, args) if n == "Box" || n == "dynfn" || n == "fnptr" || n == "fnitem" || n == "closure" || n == "once" || n == "given" => Some(args[0].clone()),
         Ty::Con(n, args) if n == "Arc" => Some(con1("Rc", args[0].clone())),
         Ty::Con(n, args) if n == "ArcWeak" => Some(con1("Weak", args[0].clone())),
         _ => None,
@@ -267,15 +267,26 @@ fn other_list(a: &Ty, b: &Ty) -> bool {
     }
 }
 
+// Without the mark that tells a pointer to a function from a closure, which matters only to whoever copies or drops one.
+pub fn identity(t: &Ty) -> Ty {
+    match t {
+        Ty::Con(n, args) if n == "fnptr" => identity(&args[0]),
+        Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(identity).collect()),
+        Ty::Ref(x) => ref_to(identity(x)),
+        Ty::RefMut(x) => mut_to(identity(x)),
+        other => other.clone(),
+    }
+}
+
 fn is_marked(t: &Ty) -> bool {
-    matches!(t, Ty::Con(n, args) if ["Box", "dynfn", "fnitem", "closure", "once", "given", "AssertUnwindSafe", "Arc", "ArcWeak"].contains(&n.as_str()) || (n == "Pin" || n == "also") && !args.is_empty())
+    matches!(t, Ty::Con(n, args) if ["Box", "dynfn", "fnptr", "fnitem", "closure", "once", "given", "Arc", "ArcWeak"].contains(&n.as_str()) || (n == "Pin" || n == "also") && !args.is_empty())
 }
 
 // Asked for all the time: these look first, and copy only what they return.
 pub fn peel(t: &Ty) -> Ty {
     match t {
         Ty::Con(n, args) => match n.as_str() {
-            "Box" | "dynfn" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => peel(&args[0]),
+            "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "also" => peel(&args[0]),
             "Pin" if !args.is_empty() => peel(&args[0]),
             "Arc" => con1("Rc", args[0].clone()),
             "ArcWeak" => con1("Weak", args[0].clone()),
@@ -290,7 +301,7 @@ pub fn peel(t: &Ty) -> Ty {
 
 fn keep_own(t: &Ty) -> Ty {
     match t {
-        Ty::Con(n, args) if ["dynfn", "fnitem", "closure", "once", "given", "AssertUnwindSafe", "also"].contains(&n.as_str()) || n == "Pin" && !args.is_empty() => keep_own(&args[0]),
+        Ty::Con(n, args) if ["dynfn", "fnptr", "fnitem", "closure", "once", "given", "also"].contains(&n.as_str()) || n == "Pin" && !args.is_empty() => keep_own(&args[0]),
         Ty::Ref(x) => ref_to(keep_own(x)),
         Ty::RefMut(x) => mut_to(keep_own(x)),
         Ty::Tag(_, x) => keep_own(x),
@@ -301,7 +312,7 @@ fn keep_own(t: &Ty) -> Ty {
 fn name_in(t: &Ty) -> &str {
     match t {
         Ty::Con(n, args) => match n.as_str() {
-            "Box" | "dynfn" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => name_in(&args[0]),
+            "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "also" => name_in(&args[0]),
             "Pin" if !args.is_empty() => name_in(&args[0]),
             "Arc" => "Rc",
             "ArcWeak" => "Weak",
@@ -319,7 +330,7 @@ fn head_of(t: &Ty) -> String {
     match t {
         Ty::Param(n) if n != "Self" => "*".to_string(),
         Ty::Ref(t) | Ty::RefMut(t) | Ty::Tag(_, t) => head_of(t),
-        Ty::Con(n, args) if ["Box", "dynfn", "fnitem", "closure", "once", "given", "AssertUnwindSafe", "also", "Pin"].contains(&n.as_str()) && !args.is_empty() => head_of(&args[0]),
+        Ty::Con(n, args) if ["Box", "dynfn", "fnptr", "fnitem", "closure", "once", "given", "also", "Pin"].contains(&n.as_str()) && !args.is_empty() => head_of(&args[0]),
         Ty::Var(_) | Ty::Proj(_, _, _) => "*".to_string(),
         _ => name_in(t).to_string(),
     }
@@ -469,7 +480,7 @@ pub fn is_con(t: &Ty, name: &str) -> bool {
 fn name_in_con(t: &Ty, name: &str) -> bool {
     match t {
         Ty::Con(n, args) => match n.as_str() {
-            "Box" | "dynfn" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => is_con(&args[0], name),
+            "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "also" => is_con(&args[0], name),
             "Pin" if !args.is_empty() => is_con(&args[0], name),
             "Arc" => name == "Rc",
             "ArcWeak" => name == "Weak",
@@ -577,7 +588,7 @@ pub fn op_trait(method: &str) -> &str {
 pub fn strip(t: &Ty) -> Ty {
     match t {
         Ty::Con(n, args) => match n.as_str() {
-            "Box" | "dynfn" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => strip(&args[0]),
+            "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "also" => strip(&args[0]),
             "Pin" if !args.is_empty() => strip(&args[0]),
             "Arc" => con1("Rc", args[0].clone()),
             "ArcWeak" => con1("Weak", args[0].clone()),
@@ -1190,7 +1201,7 @@ impl Cx {
                 match n.as_str() {
                     "tuple" | "Option" | "Reverse" => args.iter().all(|a| self.is_copy(a)),
                     "Array" | "MaybeUninit" | "ManuallyDrop" => self.is_copy(&args[0]),
-                    "*ptr" | "NonNull" | "PhantomData" | "Layout" => true,
+                    "*ptr" | "NonNull" | "PhantomData" | "Layout" | "fnptr" => true,
                     "Ordering" => true,
                     // Derived, it asks the same of every type parameter: a `Full<Vec<i32>>` still has a list to drop.
                     _ if self.derives(n, "Copy") => args.iter().all(|a| self.is_copy_arg(a)),
@@ -1396,7 +1407,7 @@ impl Cx {
         let t = self.root(t);
         match t {
             Ty::Con(n, args) => match n.as_str() {
-                "Box" | "dynfn" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => self.shallow(&args[0]),
+                "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "also" => self.shallow(&args[0]),
                 "Pin" if !args.is_empty() => self.shallow(&args[0]),
                 "Arc" => con1("Rc", args[0].clone()),
                 "ArcWeak" => con1("Weak", args[0].clone()),
@@ -1410,7 +1421,7 @@ impl Cx {
     pub fn own(&self, t: &Ty) -> Ty {
         let t = self.root(t);
         match t {
-            Ty::Con(n, args) if ["dynfn", "fnitem", "closure", "once", "given", "AssertUnwindSafe", "also"].contains(&n.as_str()) || n == "Pin" && !args.is_empty() => self.own(&args[0]),
+            Ty::Con(n, args) if ["dynfn", "fnptr", "fnitem", "closure", "once", "given", "also"].contains(&n.as_str()) || n == "Pin" && !args.is_empty() => self.own(&args[0]),
             _ => t.clone(),
         }
     }
@@ -2644,11 +2655,31 @@ impl Cx {
         Some(self.close(&i.callee))
     }
 
-    // The supertraits of `name<args>`, with what they are for.
-    pub fn supers_of(&self, name: &str, args: &[Ty]) -> Vec<(String, Vec<Ty>)> {
-        let Some(def) = self.traits.get(name) else { return Vec::new() };
-        let map: HashMap<String, Ty> = def.generics.iter().map(|g| g.name.clone()).zip(args.iter().cloned()).collect();
-        def.supers.iter().map(|s| (con_name(s), crate::program::con_args(&self.lower_in(s, &map)))).collect()
+    // The same, of the version of the trait with these arguments, if there are any.
+    pub fn callee_as(&mut self, t: &Ty, trait_name: &str, args: &Vec<Ty>, name: &str) -> Option<Callee> {
+        if args.is_empty() {
+            return self.callee_in(t, trait_name, name);
+        }
+        let fits = |cx: &Cx, id: &usize| {
+            let s = &cx.sigs[*id];
+            s.trait_name == trait_name && (s.in_trait || cx.args_fit(trait_name, &s.trait_args, args, t, &mut HashMap::new()))
+        };
+        let id = self.lookup_all(t, name).into_iter().find(|id| fits(self, id))?;
+        let i = self.inst(id, Some(t.clone()), &Vec::new());
+        let sig = self.sigs[id].clone();
+        let map: HashMap<String, Ty> = sig.generics.iter().cloned().zip(i.callee.args.iter().cloned()).collect();
+        let have = match self.traits.get(trait_name) {
+            Some(def) if sig.in_trait => def.generics.iter().filter_map(|g| map.get(&g.name).cloned()).collect(),
+            _ => sig.trait_args.iter().map(|a| subst(a, &map)).collect::<Vec<_>>(),
+        };
+        for (h, w) in have.iter().zip(args) {
+            if !is_con(h, "_") && !is_con(w, "_") {
+                let h = self.holes(h);
+                self.unify(&h, w);
+            }
+        }
+        self.solve_pending();
+        Some(self.close(&i.callee))
     }
 
     // Like lookup, but keeps every candidate: impls first, then trait defaults.
@@ -3281,6 +3312,16 @@ impl Cx {
                 }
             }
         }
+        if sig.in_trait {
+            let object = self.shallow(&strip(&st));
+            let own: Vec<Ty> = self.traits.get(&sig.trait_name).map(|def| def.generics.iter().filter_map(|g| map.get(&g.name).cloned()).collect()).unwrap_or_default();
+            if !own.is_empty() && matches!(object, Ty::Fn(_, _) | Ty::Con(_, _)) {
+                // `number.map(..)`, for a function: which `Parser<T>` it is, its signature says. For anything else its
+                // impl does, and a `dyn Parser<i64>` says so itself.
+                self.pending.push(Pending::Bound(object, Ty::Con(sig.trait_name.clone(), own)));
+                self.solve_pending();
+            }
+        }
         if let ("Cow", "from", Ty::Con(_, of), false) = (sig.owner.as_str(), sig.name.as_str(), &st, sig.user) {
             self.pending.push(Pending::CowFrom(map["U"].clone(), of[0].clone()));
         }
@@ -3486,6 +3527,11 @@ impl Cx {
 
     pub fn infer_const(&mut self, e: &Expr, ty: &Ty) {
         self.clear();
+        // What thread_local! is given is the value, not the key.
+        let ty = match ty {
+            Ty::Con(n, args) if n == "LocalKey" => &args[0],
+            _ => ty,
+        };
         self.check(e, ty);
         self.solve_pending();
         self.settle();
@@ -3508,6 +3554,20 @@ impl Cx {
             list.push((Ty::Param("Self".to_string()), Ty::Con(at.trait_name.clone(), Vec::new())));
         }
         self.promise_all(list);
+    }
+
+    // The arguments of `wanted` for something that is a `tr<args>`: that trait or one above it.
+    fn args_above(&self, tr: &str, args: &Vec<Ty>, wanted: &str) -> Option<Vec<Ty>> {
+        let args: Vec<Ty> = args.iter().filter(|a| !is_binding(a)).cloned().collect();
+        if tr == wanted {
+            return Some(args);
+        }
+        let def = self.traits.get(tr)?;
+        let map: HashMap<String, Ty> = def.generics.iter().map(|g| g.name.clone()).zip(args).collect();
+        def.supers.iter().find_map(|s| match s {
+            Ty::Con(n, given) => self.args_above(n, &given.iter().map(|a| subst_con(a, &map)).collect(), wanted),
+            _ => None,
+        })
     }
 
     // `T: Trait<X>` with one of them not fully known: if only one impl can be meant, that says
@@ -3552,13 +3612,13 @@ impl Cx {
                 return !self.is_user(&con_name(&of));
             }
         }
-        if let Ty::Con(n, have) = strip(&of) {
-            // `impl Parser<&str, O>`, which is a `dyn Parser<&str, O>` here, says what O is.
-            if n.strip_prefix("dyn ") == Some(name.as_str()) {
-                let plain = |l: &[Ty]| l.iter().filter(|a| !is_binding(a)).cloned().collect::<Vec<_>>();
-                for (h, w) in plain(&have).iter().zip(&plain(&args)) {
+        // A `dyn Parser<i64>`, or an `impl Parser<i64>`, is a `Parser<U>` with that U.
+        if let Ty::Con(n, have) = &strip(&of) {
+            if let Some(have) = n.strip_prefix("dyn ").and_then(|tr| self.args_above(tr, have, &name)) {
+                for (h, w) in have.iter().zip(args.iter().filter(|a| !is_binding(a))) {
                     if !is_con(h, "_") && !is_con(w, "_") {
-                        self.unify(h, w);
+                        let h = self.holes(h);
+                        self.unify(&h, w);
                     }
                 }
                 return true;
@@ -3880,6 +3940,14 @@ impl Cx {
                     PatKind::Bind(_, _, _, Some(sub)) => matches!(sub.kind, PatKind::Rest),
                     _ => false,
                 });
+                if !rest && matches!(self.shallow(&t), Ty::Var(_)) {
+                    self.solve_pending();
+                    if let Ty::Var(_) = self.shallow(&t) {
+                        // `let [a, b] = list.try_into()?`: rustc would know about any slice by now.
+                        let array = Ty::Con("Array".to_string(), vec![self.fresh(), con(&format!("#{}", items.len()))]);
+                        self.unify(&t, &array);
+                    }
+                }
                 if let (Ty::Con(n, a), false) = (strip(&self.shallow(&t)), rest) {
                     // `[a, b]` says how long the array is.
                     if n == "Array" && matches!(self.shallow(&a[1]), Ty::Var(_)) {
@@ -3972,12 +4040,36 @@ impl Cx {
 
     // ---- expressions ----
 
+    // A closure where a `dyn Parser<T>` is wanted, or an `impl Parser<T>`: with `impl<T, F: Fn(&str) -> Option<T>> Parser<T> for F`
+    // it can only be one like that.
+    fn function_for(&mut self, object: &Ty) -> Option<Ty> {
+        let Ty::Con(n, args) = object else { return None };
+        let tr = n.strip_prefix("dyn ")?;
+        let for_all: Vec<ImplInfo> = self.impls.get(tr)?.iter().filter(|i| i.user && matches!(i.self_ty, Ty::Param(_))).cloned().collect();
+        let [only] = for_all.as_slice() else { return None };
+        let mut map = HashMap::new();
+        for g in &only.bounds {
+            let v = self.fresh();
+            map.insert(g.name.clone(), v);
+        }
+        let of = only.self_ty.clone();
+        let f = bounds_in(&only.bounds).into_iter().find(|(t, b)| *t == of && matches!(peel(b), Ty::Fn(_, _)))?.1;
+        for (h, w) in only.args.iter().zip(args) {
+            let h = subst(h, &map);
+            let h = self.holes(&h);
+            self.unify(&h, w);
+        }
+        let f = subst(&peel(&f), &map);
+        Some(self.holes(&f))
+    }
+
     pub fn check(&mut self, e: &Expr, want: &Ty) {
         self.expect.insert(e.id, want.clone());
         match &e.kind {
             ExprKind::Closure(params, body, _) => {
                 let w = self.shallow(&strip(&self.shallow(want)));
                 let w = if is_con(&w, "Rc") { self.deref_step(&w).unwrap() } else { w };
+                let w = self.function_for(&w).unwrap_or(w);
                 let t = self.closure(params, body, &w);
                 let t = if self.low { con1("closure", t) } else { t };
                 self.types[e.id] = t.clone();
@@ -4074,8 +4166,15 @@ impl Cx {
                         let t = if *is_mut { mut_to(t) } else { ref_to(t) };
                         self.types[e.id] = t.clone();
                     }
+                    // `&mut Writer { out: &mut v }` where a `&mut Writer<&mut dyn Backend>` is wanted.
+                    ExprKind::Struct(_, _, _) if matches!(&w, Ty::Con(n, args) if self.is_user(n) && args.iter().any(|a| con_name(&strip(&self.shallow(a))).starts_with("dyn "))) => {
+                        self.check(inner, &w);
+                        let t = self.types[inner.id].clone();
+                        self.types[e.id] = if *is_mut { mut_to(t) } else { ref_to(t) };
+                    }
                     _ => {
                         let t = self.infer(e);
+                        let t = self.led_to(want, &t).unwrap_or(t);
                         self.unify(want, &t);
                     }
                 }
@@ -4092,9 +4191,27 @@ impl Cx {
                 }
                 let t = self.infer(e);
                 self.want = None;
+                let t = self.led_to(want, &t).unwrap_or(t);
                 self.unify(want, &t);
             }
         }
+    }
+
+    // `&Arc<Mutex<X>>` where a `&Mutex<T>` is wanted: what it derefs to says what T is.
+    fn led_to(&self, want: &Ty, have: &Ty) -> Option<Ty> {
+        let (Ty::Ref(w) | Ty::RefMut(w), Ty::Ref(h) | Ty::RefMut(h)) = (self.shallow(want), self.shallow(have)) else { return None };
+        let (w, mut h) = (self.shallow(&w), self.shallow(&h));
+        let (Ty::Con(name, args), Ty::Con(_, _)) = (&w, &h) else { return None };
+        if args.is_empty() || is_con(&h, name) {
+            return None;
+        }
+        while let Some(next) = self.deref_step(&h) {
+            h = self.shallow(&next);
+            if is_con(&h, name) {
+                return Some(ref_to(h));
+            }
+        }
+        None
     }
 
     fn is_box_new(&self, f: &Expr) -> bool {
@@ -4283,7 +4400,7 @@ impl Cx {
                 let t = self.holes(&low);
                 match &t {
                     Ty::Fn(_, _) | Ty::RefMut(_) | Ty::Ref(_) => self.check(inner, &t),
-                    Ty::Con(n, _) if n.starts_with("dyn ") || n == "Rc" || is_own(&t) => self.check(inner, &t),
+                    Ty::Con(n, _) if n.starts_with("dyn ") || n == "Rc" || n == "fnptr" || is_own(&t) => self.check(inner, &t),
                     Ty::Con(n, to) if n == "*ptr" => {
                         let from = self.infer(inner);
                         let from = match self.raw(&from) {
@@ -5986,6 +6103,10 @@ impl Cx {
             "sum" | "product" => {
                 if !self.known(&r) {
                     self.pending.push(Pending::Same(r.clone(), item));
+                } else if self.is_user(&con_name(&r)) {
+                    // `sum::<Poly<_>>()`: the impl knows what of.
+                    let tr = if name == "sum" { "Sum" } else { "Product" };
+                    self.pending.push(Pending::Bound(r.clone(), con1(tr, item)));
                 }
             }
             "parse" => {

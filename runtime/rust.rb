@@ -770,6 +770,32 @@ module Rust
     def fmt_debug(f) = @state < 0 ? f.debug_struct("RefCell").field("value", Rust::Arguments["<borrowed>"]).finish : super
   end
 
+  # A `RefCell<Log>` as a `RefCell<dyn Listener>`, where what is in it needs a Dyn around it. `wrap` gets a cell.
+  class ObjectCell < RefCell
+    def initialize(cell, &wrap)
+      @cell = cell
+      @seen = wrap.(Ref.new(-> { cell.v }, ->(x) { cell.v = x }))
+    end
+
+    def v = @seen
+    def state = @cell.state
+    def borrow = (@cell.borrow; self)
+    def borrow_mut = (@cell.borrow_mut; self)
+
+    def borrow!
+      guard = @cell.borrow!
+      Guard.new(self) { guard.release }
+    end
+
+    def borrow_mut!
+      guard = @cell.borrow_mut!
+      Guard.new(self) { guard.release }
+    end
+
+    def try_borrow = @cell.try_borrow.map { |guard| Guard.new(self) { guard.release } }
+    def try_borrow_mut = @cell.try_borrow_mut.map { |guard| Guard.new(self) { guard.release } }
+  end
+
   # What borrow(), lock() and friends hand out. Dropping it gives the value back.
   class Guard
     include Cellular

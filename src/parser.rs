@@ -1776,7 +1776,9 @@ impl Parser {
             self.qualifiers();
         }
         if self.eat("fn") {
-            return self.fn_ty();
+            let t = self.fn_ty();
+            // A closure may own something, a pointer to a function is Copy.
+            return if extern_fn { t } else { con1("fnptr", t) };
         }
         if self.eat_lt() {
             let owner = self.ty();

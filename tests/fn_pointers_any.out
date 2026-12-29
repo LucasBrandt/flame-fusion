@@ -1,0 +1,11 @@
+true true
+true
+fn(i32) -> i32 core::option::Option<fn(i32) -> i32>
+22
+[60, 4]
+9 0
+2 2
+8 8
+true
+101
+d

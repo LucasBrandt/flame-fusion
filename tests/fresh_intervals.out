@@ -1,0 +1,18 @@
+("standup", "review", ["bob"])
+("lunch", "planning", ["di"])
+("lunch", "1:1", ["ann"])
+[("1:1", 1), ("lunch", 2), ("planning", 1), ("retro", 1), ("review", 2), ("standup", 1)]
+ann [(09:15, 12:00), (13:00, 15:00)]
+bob [(10:30, 15:00)]
+cy  [(09:15, 10:30), (12:15, 15:00)]
+di  [(13:00, 15:00)]
+eve [(09:00, 12:30), (12:45, 15:00)]
+{540: 780, 900: 960} true false
+[(09:00, 10:00), (10:40, 13:00), (15:00, 16:00)]
+["standup", "review", "planning", "1:1", "lunch", "retro"]
+20100s 3350s 5.58h
+"25:00" no such time 25:00
+"7" 1 parts in 7
+"7:x" invalid digit found in string
+"1:2:3" invalid digit found in string
+"" cannot parse integer from empty string

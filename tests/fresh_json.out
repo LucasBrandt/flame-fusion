@@ -1,0 +1,36 @@
+{"":0.1,"deep":{"a":{"b":[true,false,null]}},"esc":"tab\u0009\"q\" / end","list":[1,-2.5,1000,[],{}],"name":"Verne é😀"}
+{
+  "": 0.1,
+  "deep": {
+    "a": {
+      "b": [
+        true,
+        false,
+        null
+      ]
+    }
+  },
+  "esc": "tab\u0009\"q\" / end",
+  "list": [
+    1,
+    -2.5,
+    1000,
+    [],
+    {}
+  ],
+  "name": "Verne é😀"
+}
+-2.5 true null
+"": 1:1 Eof
+"[1, 2": 1:6 Eof
+"{\"a\" 1}": 1:6 Unexpected(49)
+"[1,]": 1:4 Unexpected(93)
+"\"\\x\"": 1:4 BadEscape
+"nul": 1:4 Eof
+"1 2": 1:3 Trailing
+"{\n  \"k\": -\n}": 2:8 BadNumber
+"\"\\ud800x\"": 1:8 BadEscape
+"trué": 1:4 Unexpected(195)
+Err((21, TooDeep))
+{"names":["a\u0001",null],"opt":null,"x":{"y":[1,2.5]}}
+Object({"names": Array([String("a\u{1}"), Null]), "opt": Null, "x": Object({"y": Array([Number(1.0), Number(2.5)])})})

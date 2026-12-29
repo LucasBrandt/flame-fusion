@@ -1,0 +1,19 @@
+Term { field: None, word: "fish" }
+  -> ["red fish", "blue fish"]
+All([Term { field: Some("title"), word: "fish" }, Not(Term { field: None, word: "red" })])
+  -> ["blue fish"]
+Range("year", 1950..1970)
+  -> ["red fish", "green eggs"]
+Any([All([Any([Term { field: None, word: "red" }, Term { field: None, word: "blue" }]), Term { field: None, word: "fish" }]), Term { field: Some("author"), word: "seuss" }])
+  -> ["red fish", "blue fish", "green eggs"]
+Not(Any([Term { field: None, word: "fish" }, Term { field: None, word: "eggs" }]))
+  -> []
+All([Term { field: Some("year"), word: "1960" }, Term { field: None, word: "sea" }])
+  -> []
+Term { field: Some("a"), word: "1" } then "..99999999999"
+expected ) at ""
+expected a word at ""
+Any([]) then "%"
+n "12" then "ab"
+w "12AB"
+blue fish a much longer literal

@@ -805,6 +805,7 @@ impl Gen {
         }
         match t {
             Ty::Ref(_) | Ty::RefMut(_) => return false,
+            _ if is_mark(t, "fnptr") => return false,
             _ => {}
         }
         let t = &peel(t);
@@ -819,6 +820,9 @@ impl Gen {
     }
 
     fn drops_in(&mut self, t: &Ty, seen: &mut Vec<String>) -> bool {
+        if is_mark(t, "fnptr") {
+            return false;
+        }
         let t = &peel(t); // an Option<Box<D>> drops a D
         match t {
             Ty::Con(n, _) if ["*ptr", "NonNull", "MaybeUninit", "ManuallyDrop", "PhantomData"].contains(&n.as_str()) => false,
@@ -1466,7 +1470,8 @@ impl Gen {
         let mut cand = base.clone();
         let mut n = 2;
         loop {
-            let clash = if self.unique { self.taken.contains(&cand) } else { self.live(&cand, name) };
+            // `me` is the cell a method's own `self` lives in, and nothing else.
+            let clash = cand == "me" || cand == self.self_name || if self.unique { self.taken.contains(&cand) } else { self.live(&cand, name) };
             if !clash {
                 break;
             }
@@ -1726,7 +1731,15 @@ impl Gen {
                 lines.extend(done);
             }
         }
-        if let Some(e) = &b.tail {
+        // Written out, `println!` is a block with a statement in it: its temporaries end there.
+        let prints = |e: &Expr| matches!(&e.kind, ExprKind::Macro(name, _) if ["println", "print", "eprintln", "eprint"].contains(&name.as_str()));
+        if let Some(e) = b.tail.as_ref().filter(|e| prints(e)) {
+            let mark = self.temps.len();
+            lines.push(self.stmt(e));
+            lines.extend(std::mem::take(&mut self.prologue));
+            lines.extend(std::mem::take(&mut self.takes));
+            lines.extend(self.drop_temps(mark));
+        } else if let Some(e) = &b.tail {
             let mark = self.temps.len();
             let depth = self.scopes.len() - 1;
             let owned = self.scopes[depth].drops.len();
@@ -2435,7 +2448,7 @@ impl Gen {
         }
         let cell = match s.strip_suffix(".v") {
             Some(cell) => cell.to_string(),
-            None if is_word(&s.replace(".", "_").replace("@", "")) => format!("Rust::Ref.new(-> {{ {} }}, ->(new) {{ {} = new }})", s, s),
+            None if is_word(&s.replace(".", "_").replace("@", "")) => format!("Rust::Ref.new({})", get_and_set(s)),
             None => format!("Rust::Cell.temp({})", s),
         };
         format!("Rust.on({}) {{ |x, me| x.{}(me) }}{}", cell, name, v)
@@ -2589,7 +2602,7 @@ impl Gen {
             let name = con_name(&b);
             let object = name.starts_with("dyn ") && !is_own(&b);
             if is_own(&a) && object && (name == "dyn Any" || self.cx.own_trait(&name[4..]) && self.cx.implements(&a, &name[4..])) {
-                let k = self.vtable(&a, &object_trait(&b));
+                let k = self.vtable_as(&a, &peel(&b));
                 return format!("\u{5}{}\u{6}{}\u{7}", k, s);
             }
         }
@@ -2621,10 +2634,19 @@ impl Gen {
         if let Some(key) = as_key(&s, &strip(&h), &target) {
             return key;
         }
+        // `Rc<RefCell<L>>` as `Rc<RefCell<dyn Listener<E>>>`: the cell is still the same one.
+        if let Some((a, b)) = cell_of_object(&strip(&h), &target) {
+            if self.cx.is_user_trait(&con_name(&b)[4..]) {
+                let k = self.vtable_as(&a, &b);
+                let inside = if name == "Rc" { payload(&target)[0].clone() } else { target.clone() };
+                let how = if !is_con(&inside, "RefCell") { "lock " } else if name == "Rc" { "rc " } else { "" };
+                return format!("\u{5}{}\u{6}\u{8}{}{}\u{7}", k, how, s);
+            }
+        }
         if name == "Rc" && name == con_name(&h) {
             if let (Ty::Con(_, a), Ty::Con(_, b)) = (&strip(&h), &target) {
                 if con_name(&b[0]).starts_with("dyn ") && !con_name(&a[0]).starts_with("dyn ") {
-                    let k = self.vtable(&a[0], &object_trait(&b[0]));
+                    let k = self.vtable_as(&a[0], &strip(&b[0]));
                     return format!("{}.unsize {{ |x| \u{5}{}\u{6}x\u{7} }}", atom(&s), k);
                 }
             }
@@ -2645,7 +2667,7 @@ impl Gen {
                 _ => true,
             };
             if direct && matches!(object, Ty::Ref(_) | Ty::RefMut(_)) && self.cx.is_user_trait(&name[4..]) && self.cx.has_impl(&object, &name[4..]) {
-                let k = self.vtable(&object, &object_trait(&target));
+                let k = self.vtable_as(&object, &target);
                 if let (Ty::RefMut(x), true) = (&object, object == *have || matches!(have, Ty::Ref(_))) {
                     // `Box::new(&mut n)`, or `&&mut n`: the cell is itself the object, and not how to get at it.
                     if self.kind(x) == Kind::Value {
@@ -2683,7 +2705,7 @@ impl Gen {
             if self.cx.is_user_trait(trait_name) || trait_name == "Any" || self.placed.contains("dyn") || (trait_name == "Error" && self.asks_error) {
                 // `Box::new(&bytes[..])` as `Box<dyn Read>`: it is the reference that can be read from.
                 if have != &from && !self.cx.implements(&from, trait_name) && self.cx.implements(have, trait_name) {
-                    let k = self.vtable(have, &object_trait(&target));
+                    let k = self.vtable_as(have, &target);
                     return format!("\u{5}{}\u{6}{}\u{7}", k, s);
                 }
                 // Auto-deref through smart pointers first: &Rc<Circle> as &dyn Shape.
@@ -2700,7 +2722,7 @@ impl Gen {
                 if con_name(&strip(&cur)).starts_with("dyn ") {
                     return s; // it was one all along, inside something
                 }
-                let k = self.vtable(&strip(&cur), &object_trait(&target));
+                let k = self.vtable_as(&strip(&cur), &target);
                 return format!("\u{5}{}\u{6}{}\u{7}", k, s);
             }
             return s;
@@ -2996,7 +3018,7 @@ impl Gen {
             }
             // `F: Fn() + Copy` stays where it is, whatever it stands for this time.
             let promised = self.cx.tag_of(&self.cx.types[e.id]).is_some_and(|tag| self.cx.promises(&tag).iter().any(|b| is_con(b, "Copy")));
-            if self.needs_drop(&t) && !promised {
+            if self.needs_drop(&t) && !promised && !is_mark(&self.exact_ty(e), "fnptr") {
                 if let (true, ExprKind::Path(p)) = (carries_code(&t), &e.kind) {
                     // This may be a copy, too. Then the variable is used again.
                     let n = self.expr(e);
@@ -3027,7 +3049,9 @@ impl Gen {
     }
 
     fn move_out(&mut self, e: &Expr) -> String {
-        let e = self.inner_place(e);
+        if is_mark(&self.exact_ty(e), "fnptr") {
+            return self.expr(e); // a copy
+        }
         match &e.kind {
             ExprKind::Path(_) => {
                 let n = self.expr(e);
@@ -3197,8 +3221,9 @@ impl Gen {
         match &e.kind {
             ExprKind::Field(base, name) if is_range(&self.chain_end(e.id)) => {
                 let read = self.expr(e);
-                let write = self.assign_bound(base, name, "new");
-                format!("Rust::Ref.new(-> {{ {} }}, ->(new) {{ {} }})", read, write)
+                let new = if read.contains("new") { "now" } else { "new" };
+                let write = self.assign_bound(base, name, new);
+                format!("Rust::Ref.new(-> {{ {} }}, ->({}) {{ {} }})", read, new, write)
             }
             ExprKind::Field(base, name) => {
                 let s = self.base(base, e.id);
@@ -3224,7 +3249,7 @@ impl Gen {
                     return format!("Rust::Cell.temp({})", n); // a constant: `&mut None`
                 }
                 self.keep_name(&n);
-                format!("Rust::Ref.new(-> {{ {} }}, ->(new) {{ {} = new }})", n, n)
+                format!("Rust::Ref.new({})", get_and_set(&n))
             }
             _ => format!("Rust::Cell.temp({})", self.hold(e)),
         }
@@ -3815,7 +3840,7 @@ impl Gen {
     }
 
     fn cast(&mut self, inner: &Expr, to: &Ty) -> String {
-        if let (Ty::Fn(_, _), false) = (self.own_ty(inner), matches!(to, Ty::Fn(_, _))) {
+        if let (Ty::Fn(_, _), false) = (self.own_ty(inner), matches!(peel(to), Ty::Fn(_, _))) {
             self.compared(&self.own_ty(inner));
         }
         if let (Ty::Con(_, x), true) = (to, is_mark(to, "*ptr")) {
@@ -4477,8 +4502,12 @@ impl Gen {
                         return self.measured(&pieces, &f);
                     }
                 }
+                // Written out, `format!` is a block with a statement in it: its temporaries end there.
+                let mark = self.temps.len();
                 let s = self.format_of(&args[0]);
-                if s.contains("#{") { format!("\"{}\"", s) } else { format!("+\"{}\"", s) }
+                let s = if s.contains("#{") { format!("\"{}\"", s) } else { format!("+\"{}\"", s) };
+                let done = self.drop_temps(mark);
+                if done.is_empty() { s } else { format!("Rust.after({}) {{ {} }}", s, done.join("; ")) }
             }
             "format_args" if std::mem::take(&mut self.flat) => format!("\"{}\"", self.format_of(&args[0])),
             "format_args" => self.arguments(&args[0]),
@@ -5905,7 +5934,7 @@ impl Gen {
         if !self.placed.contains("functions") {
             return code;
         }
-        let key = format!("{} {} {:?} {}", c.sig, show(&c.self_ty), c.args.iter().map(show).collect::<Vec<_>>(), plain(&code));
+        let key = format!("{} {} {:?} {}", c.sig, show(&identity(&c.self_ty)), c.args.iter().map(|a| show(&identity(a))).collect::<Vec<_>>(), plain(&code));
         let n = self.same_fns.len();
         let n = *self.same_fns.entry(key).or_insert(n);
         format!("Rust.known_fn({}) {{ {} }}", n, code)
@@ -6257,6 +6286,22 @@ impl Gen {
         }
     }
 
+    // `fn then<P: Parser>(self, next: P)` with a body: no trait object has that, but what `fn f() -> impl Parser`
+    // returns has. It is compiled for that type, and lives in the trait's module. So is `fn wrap(self) -> impl Step`,
+    // which for each type would bring another.
+    pub fn is_generic_default(&self, sig: usize) -> bool {
+        let s = &self.cx.sigs[sig];
+        let generic = s.generics.len() > s.n_impl;
+        if !s.in_trait || !s.has_body || !s.user || !generic && s.self_kind != SelfKind::Value {
+            return false;
+        }
+        let replaced = self.trait_sigs.get(&s.trait_name).is_some_and(|l| l.iter().any(|i| self.cx.sigs[*i].name == s.name));
+        if replaced && generic {
+            die(self.line, &format!("`{}` of an `impl {}` is not supported if some impl has its own", s.name, s.trait_name));
+        }
+        !replaced
+    }
+
     // Applies an already rendered receiver and arguments to a signature.
     fn call_sig(&mut self, c: &Callee, recv: &str, args: &Vec<String>, ret: &Ty) -> String {
         self.filling = Some(c.clone());
@@ -6269,8 +6314,8 @@ impl Gen {
         }
         let name = if !sig.user {
             sig.name.clone()
-        } else if is_dyn(&c.self_ty) && sig.in_trait {
-            self.slot_of(&sig.trait_name, &c.args, &sig.rname)
+        } else if is_dyn(&c.self_ty) && sig.in_trait && !self.is_generic_default(c.sig) {
+            sig.rname.clone()
         } else {
             self.name_ref(c)
         };
@@ -6328,7 +6373,7 @@ impl Gen {
                         Ty::Con(n, of) if (n == "Rc" || n == "Arc") && is_con(&strip(from), "Rc") => of[0].clone(),
                         t => t,
                     };
-                    return format!("{}.{}(\"{}\")", atom(recv), name, show(&t));
+                    return format!("{}.{}(\"{}\")", atom(recv), name, show(&identity(&t)));
                 }
                 "try_into" | "unzip" | "downcast_mut" | "is" | "or_default" | "concat" | "join" => {
                     die(line, &format!("`{}` through a path is not supported; write it as a method call, inside a closure if need be", name))
@@ -6372,7 +6417,7 @@ impl Gen {
             }
             if sig.owner == "TypeId" {
                 let t = c.args[0].clone();
-                if let Ty::Fn(ps, _) = &t {
+                if let Ty::Fn(ps, _) = &peel(&t) {
                     if ps.iter().any(|p| matches!(p, Ty::Ref(_) | Ty::RefMut(_))) {
                         die(line, "Verneuil does not keep the lifetimes that tell such function types apart");
                     }
@@ -6380,7 +6425,7 @@ impl Gen {
                 if let Some(what) = unclear(&t, false) {
                     die(line, &format!("Verneuil does not know a TypeId for {}", what));
                 }
-                return format!("Rust::TypeId.new(\"{}\")", show(&t));
+                return format!("Rust::TypeId.new(\"{}\")", show(&identity(&t)));
             }
             if sig.name == "hash_slice" {
                 let ht = strip(&c.args[c.args.len() - 1]);
@@ -6816,12 +6861,9 @@ impl Gen {
                         _ => self.val(&args[0]),
                     };
                     let mut vals = self.vals(&args[1..].to_vec());
-                    if sig.user && self.uses_me(&c) && self.nested_cells(&c) {
-                        vals.insert(0, "me".to_string());
-                        return format!("Rust.on({}) {{ |x, me| {} }}", recv, self.call_sig(&c, "x", &vals, &out));
-                    }
-                    if sig.user && self.uses_me(&c) && !is_word(&recv) {
-                        let (x, me) = (free_name("x", &vals.join(" ")), free_name("me", &vals.join(" ")));
+                    if sig.user && self.uses_me(&c) && (!is_word(&recv) || self.nested_cells(&c)) {
+                        let given = vals.join(" ");
+                        let (x, me) = (free_name("x", &given), free_name("me", &given));
                         vals.insert(0, me.clone());
                         return format!("Rust.on({}) {{ |{}, {}| {} }}", recv, x, me, self.call_sig(&c, &x, &vals, &out));
                     }
@@ -7164,9 +7206,11 @@ impl Gen {
                 } else {
                     self.mutref(recv)
                 };
-                let mut vals = vec!["me".to_string()];
-                vals.extend(self.vals(args));
-                return format!("Rust.on({}) {{ |x, me| {} }}", me, self.call_sig(&res.callee, "x", &vals, &out));
+                let mut vals = self.vals(args);
+                let given = vals.join(" ");
+                let (x, me2) = (free_name("x", &given), free_name("me", &given));
+                vals.insert(0, me2.clone());
+                return format!("Rust.on({}) {{ |{}, {}| {} }}", me, x, me2, self.call_sig(&res.callee, &x, &vals, &out));
             }
             if self.uses_me(&res.callee) {
                 let cell = self.cell(recv, &res.chain);
@@ -7777,7 +7821,12 @@ impl Gen {
             }
             "sum" | "product" => return self.summed(r, name, &recv_ty, out),
             "into" => {
-                let from = self.cx.full_own(&self.cx.types[recv.id]);
+                let mut from = self.cx.full_own(&self.cx.types[recv.id]);
+                // `s[1..].into()`: there are no values of type str or [T], so it is a reference that is converted.
+                let part = matches!(&recv.kind, ExprKind::Index(_, i) if is_range(&self.ty(i)));
+                if matches!(&from, Ty::Con(n, _) if n == "str") || part && !matches!(from, Ty::Ref(_) | Ty::RefMut(_)) {
+                    from = ref_to(from);
+                }
                 let to = self.cx.full_own(&self.cx.types[e.id]);
                 return self.convert(r, &from, &to, e.line);
             }
@@ -7889,7 +7938,7 @@ impl Gen {
                     _ => t,
                 };
                 let how = if name == "is" { "is_type" } else if name == "downcast_mut" && wants_ref { "downcast_mut_ref" } else { name };
-                return format!("{}.{}(\"{}\")", atom(r), how, show(&t));
+                return format!("{}.{}(\"{}\")", atom(r), how, show(&identity(&t)));
             }
             _ => {}
         }
@@ -8467,6 +8516,26 @@ fn split_capacity(rb: &str) -> (String, String) {
     let inner = &rb[3..rb.len() - 1];
     let at = inner.rfind(", $1").unwrap();
     (inner[..at].to_string(), inner[at..].to_string())
+}
+
+// `Rc<RefCell<L>>` and `Rc<RefCell<dyn Listener>>`: the L and the `dyn Listener`.
+fn cell_of_object(have: &Ty, want: &Ty) -> Option<(Ty, Ty)> {
+    let (Ty::Con(n, a), Ty::Con(m, b)) = (peel(have), peel(want)) else { return None };
+    if n != m || a.is_empty() || b.is_empty() {
+        return None;
+    }
+    if n == "Rc" {
+        return cell_of_object(&a[0], &b[0]);
+    }
+    let (x, y) = (peel(&a[0]), peel(&b[0]));
+    let turns = ["RefCell", "Mutex", "RwLock"].contains(&n.as_str()) && con_name(&y).starts_with("dyn ") && !con_name(&x).starts_with("dyn ") && !matches!(y, Ty::Ref(_) | Ty::RefMut(_));
+    if turns { Some((x, y)) } else { None }
+}
+
+// The two lambdas of a reference to a variable. The variable may be called `new` itself.
+pub fn get_and_set(name: &str) -> String {
+    let new = if name.contains("new") { "now" } else { "new" };
+    format!("-> {{ {} }}, ->({}) {{ {} = {} }}", name, new, name, new)
 }
 
 // What a map with keys of type `key` finds something borrowed from one by.

@@ -1,0 +1,41 @@
+O([("x", O([("me", N(2.0))])), ("me", N(3.0)), ("k", N(1.0)), ("some", O([("q", Null)]))])
+Some(1) Some(4) Some(5)
+0..6 4
+true true true false true true true
+true true
+ello 
+ello false
+x owned
+x true
+he 
+he false
+["a"] ["b"] {3: S { a: 1, b: [] }} 1 Some(S { a: 0, b: [] }) 0
+1
+drop t
+drop x
+drop t
+drop x
+1
+1drop c
+drop e
+drop tail
+show 4
+drop temp
+drop two
+show 4 3
+drop inner
+6
+drop three
+drop let
+id
+3x
+drop cond
+id
+then
+show 3
+drop arg
+drop v1
+drop v2
+["2", "2"]
+drop m
+arm

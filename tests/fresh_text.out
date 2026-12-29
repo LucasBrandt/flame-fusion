@@ -1,0 +1,29 @@
+true true
+|The  quick brown fox| 
+|jumps  over the lazy| 
+|dog,   and  the  dog| 
+|doesn't        mind.| 
+|| 
+|Pneumonoultramicros-| owned
+|copic| owned
+|words   get  broken;| 
+|schöne   Grüße   aus| 
+|Köln            too.| 
+[("dog", 2), ("the", 2), ("Grüße", 1)] longest "Pneumonoultramicroscopic"
+[('e', 10), ('n', 9), ('o', 14)]
+[8, 11]
+ name  | qty | price 
+-------+-----+-------
+ apple |   3 |   0.5 
+ Käse  |  12 | 10.25 
+ none  |     |       
+" name | qty | price \n------+-----+-------\n"
+3ab2c4dé Some("aaabccddddé") None
+kitten sitting 3
+ abc 3
+flaw lawn 2
+größe grosse 3
+Hello World Foo
+["d", "c", "b", "a"]
+["two", "one "]
+Some(("x=1", "2")) 6

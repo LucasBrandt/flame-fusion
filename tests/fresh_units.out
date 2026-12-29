@@ -1,0 +1,12 @@
+42.195 km = 26.219 mi =      42195.0 m
+5.8604 m/s 13.11 mph
+2000 m
+0.621 mi
+true false
+None 2.10975e1km
+m 8
+#0 Aix 2190.75 ["Brest", "Caen"]
+#1 Brest 1580.5 ["Aix", "Caen"]
+#2 Caen 1370.25 ["Brest", "Aix"]
+City { name: "Brest", roads: [#0, #1] }
+Some(Road { ends: [#2, #0], length: 990.25 })
