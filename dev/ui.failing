@@ -1,4 +1,4 @@
-# 2955 of 3044 pass, 51 rejected, 9 refused while running, 29 wrong of rust-1.101.0
+# 2958 of 3044 pass, 48 rejected, 9 refused while running, 29 wrong of rust-1.101.0
 alloc-error/alloc-error-backtrace.rs wrong: exit 101: thread 'main' panicked at alloc-error/alloc-error-backtrace.rs:45:5: | memory allocation of 42 bytes failed | note: run with `RUST
 allocator/regression-abort-on-free-issue-150898.rs reject: error: there is no assembler in Ruby
 asm/aarch64/const.rs reject: error: there is no assembler in Ruby
@@ -11,7 +11,7 @@ async-await/async-fn-size-moved-locals.rs reject: error: the size of `Future<()>
 async-await/async-fn-size-uninit-locals.rs reject: error: the size of `Future<()>` depends on internals of rustc that Verneuil does not model
 async-await/async-fn-size.rs reject: error: the size of `Future<u8>` depends on internals of rustc that Verneuil does not model
 async-await/future-sizes/future-as-arg.rs reject: error: the size of `Future<()>` depends on internals of rustc that Verneuil does not model
-attributes/main-removed-2/main.rs reject: #<Thread:0x0000000121078ce0 /private/tmp/claude-501/s/127675160474/scratchpad/w/breakit/target/clean/target/ui/attributes_main-removed-2_mai
+attributes/main-removed-2/main.rs reject: #<Thread:0x000000012040a120 /private/tmp/claude-501/s/127675160474/scratchpad/w/apps/target/clean/target/ui/attributes_main-removed-2_main.r
 attributes/used_with_archive.rs wrong: stdout differs: "main" for "constructor"
 backtrace/apple-no-dsymutil.rs wrong: exit 101: thread 'main' panicked at backtrace/apple-no-dsymutil.rs:29:5: | failed to find "backtrace/apple-no-dsymutil.rs" in output | note:
 backtrace/backtrace.rs wrong: exit 101: thread 'main' panicked at backtrace/backtrace.rs:69:5: | bad output: | thread 'main' panicked at backtrace/backtrace.rs:18:9: | ex
@@ -24,15 +24,13 @@ c-variadic/copy.rs reject: error: a function of your own that takes any number o
 c-variadic/inherent-method.rs reject: error: a function of your own that takes any number of arguments, as in C, is not supported (and not stable Rust yet)
 c-variadic/trait-method.rs reject: error: a function of your own that takes any number of arguments, as in C, is not supported (and not stable Rust yet)
 c-variadic/valid.rs reject: error: a function of your own that takes any number of arguments, as in C, is not supported (and not stable Rust yet)
-closures/2229_closure_analysis/run_pass/if-let-capture.rs reject: error: the size of `a closure` depends on internals of rustc that Verneuil does not model
-closures/move-closure-is-send.rs reject: error: the size of `a closure` depends on internals of rustc that Verneuil does not model
 codegen/dont-roundup-dst-prefix-size-to-alignment.rs reject: error: the size of `Send` depends on internals of rustc that Verneuil does not model
 compiletest-self-test/aux-has-props.rs wrong: exit 101: thread 'main' panicked at compiletest-self-test/aux-has-props.rs:13:5: | assertion failed: aux_with_props::aux_directives_are_resp
 const-generics/generic_arg_infer/array-repeat-expr.rs reject: error: cannot find `_`, or Verneuil has not learned it yet
 const-generics/min_const_generics/macro.rs reject: error: this constant is too clever to use in a type
 const-generics/type-dependent/issue-70507.rs reject: error: cannot iterate over `ConstChunksExact<i32, ?1>`
 consts/const-eval/enum_discr.rs reject: 
-consts/consts-in-patterns.rs reject: COMPILER PANIC thread '<unnamed>' (58388599) panicked at src/codegen.rs:7721:44:
+consts/consts-in-patterns.rs reject: COMPILER PANIC thread '<unnamed>' (58845922) panicked at src/codegen.rs:7724:44:
  index out of bounds: the len is 0 but the index is 0
 consts/zst_no_llvm_alloc.rs wrong: exit 101: thread 'main' panicked at consts/zst_no_llvm_alloc.rs:25:5: | assertion `left == right` failed | left: 105553116332032 | right: 1 
 drop/box-conditional-drop-allocator.rs reject: error: Ruby allocates everything its own way, so an allocator of your own would never be asked
@@ -40,21 +38,20 @@ drop/issue-90752-raw-ptr-shenanigans.rs wrong: exit 101: thread 'main' panicked 
 editions/never-type-fallback.rs#e2021 wrong: stdout differs: "return type = ()" for "return type = !"
 editions/never-type-fallback.rs#e2024 wrong: stdout differs: "return type = ()" for "return type = !"
 foreign/foreign-mod-unused-const.rs reject: error: macro `extern static!` is not supported
-functions-closures/nullable-pointer-opt-closures.rs reject: error: the size of `a closure` depends on internals of rustc that Verneuil does not model
 impl-trait/nesting.rs reject: error: cannot infer the receiver type of `.into()`; add an annotation
-imports/import-glob-crate.rs reject: COMPILER PANIC thread '<unnamed>' (58418537) panicked at src/modules.rs:713:28:
+imports/import-glob-crate.rs reject: COMPILER PANIC thread '<unnamed>' (58875338) panicked at src/modules.rs:713:28:
  index out of bounds: the len is 0 but the index is 0
 imports/typeid-cross-crate.rs refuse: exit 1: /target/ui/imports_typeid-cross-crate.rs.rb:495:in 'Rust::TypeId#sure': Verneuil does not know a TypeId for a raw pointer (*const an
 iterators/iter-filter-count-debug-check.rs wrong: exit 101: thread 'main' panicked at iterators/iter-filter-count-debug-check.rs:33:5: | assertion failed: r.is_err() | note: run with `RUST_B
 iterators/rangefrom-overflow-2crates.rs wrong: exit 101: thread 'main' panicked at std:core/src/iter/range.rs:548:1: | attempt to add with overflow | note: run with `RUST_BACKTRACE=1` env
 layout/issue-112048-unsizing-niche.rs reject: error: the size of `Send` depends on internals of rustc that Verneuil does not model
 lifetimes/any-lifetime-escape-higher-rank.rs wrong: exit 101: thread 'main' panicked at lifetimes/any-lifetime-escape-higher-rank.rs:35:5: | assertion `left == right` failed | left: Some("foo"
-match/match-ref-mut-stability.rs wrong: exit 1: /target/ui/match_match-ref-mut-stability.rs.rb:4185:in 'Object#referent_stability': undefined method 'v' for an instance of Integer 
+match/match-ref-mut-stability.rs wrong: exit 1: /target/ui/match_match-ref-mut-stability.rs.rb:4189:in 'Object#referent_stability': undefined method 'v' for an instance of Integer 
 methods/method-probe-no-guessing-dyn-trait.rs wrong: exit 1: /target/ui/methods_method-probe-no-guessing-dyn-trait.rs.rb:2814:in 'Object#main': undefined method 'my_fn2' for an instance of Bar 
 methods/trait-method-resolution-7575.rs reject: error: no method `new` on `i32`, or Verneuil has not learned it yet
-mir/enum/with_niche_ptr_ok.rs refuse: exit 1: /target/ui/mir_enum_with_niche_ptr_ok.rs.rb:4148:in 'Rust.ffi_at': this is not a pointer to a function (Rust::Unsupported) | from /t
-mir/hoist_discriminant_early_else.rs#noopt refuse: exit 1: /target/ui/mir_hoist_discriminant_early_else.rs#noopt.rb:3200:in 'Rust::EnumType#build': these bytes are not a valid `E` (Rust::Unsu
-mir/hoist_discriminant_early_else.rs#opt refuse: exit 1: /target/ui/mir_hoist_discriminant_early_else.rs#opt.rb:3200:in 'Rust::EnumType#build': these bytes are not a valid `E` (Rust::Unsupp
+mir/enum/with_niche_ptr_ok.rs refuse: exit 1: /target/ui/mir_enum_with_niche_ptr_ok.rs.rb:4152:in 'Rust.ffi_at': this is not a pointer to a function (Rust::Unsupported) | from /t
+mir/hoist_discriminant_early_else.rs#noopt refuse: exit 1: /target/ui/mir_hoist_discriminant_early_else.rs#noopt.rb:3202:in 'Rust::EnumType#build': these bytes are not a valid `E` (Rust::Unsu
+mir/hoist_discriminant_early_else.rs#opt refuse: exit 1: /target/ui/mir_hoist_discriminant_early_else.rs#opt.rb:3202:in 'Rust::EnumType#build': these bytes are not a valid `E` (Rust::Unsupp
 mir/mir_raw_fat_ptr.rs wrong: exit 101: thread 'main' panicked at mir/mir_raw_fat_ptr.rs:159:5: | assertion failed: simple_eq(&0u8 as *const _, &0u8 as *const _) | note: 
 mir/null/zero_sized_access.rs wrong: exit 1: /target/ui/mir_null_zero_sized_access.rs.rb:2760:in 'Object#main': undefined method 'v=' for nil (NoMethodError) | from /target/ui/m
 modules/mod_dir_path.rs reject: error: expected `{`, found `;`
@@ -64,16 +61,16 @@ panics/short-ice-remove-middle-frames-2.rs wrong: stderr differs: "note: Some de
 panics/short-ice-remove-middle-frames.rs wrong: stderr differs: "note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace." for "      [... omitted 4 frames .
 parser/macro/statement-boundaries.rs reject: error: expected `=>`, found `false`
 proc-macro/derive-test.rs reject: error: unsupported item starting with `def`
-proc-macro/empty-crate.rs reject: error: /private/tmp/claude-501/s/127675160474/scratchpad/w/breakit/target/clean/target/ui/proc-macro_empty-crate.rs/proc-macro_empty-crate.r
+proc-macro/empty-crate.rs reject: error: /private/tmp/claude-501/s/127675160474/scratchpad/w/apps/target/clean/target/ui/proc-macro_empty-crate.rs/proc-macro_empty-crate.rs.e
 proc-macro/load-two.rs reject: error: proc-macro derive panicked: assertion `left == right` failed
 proc-macro/not-joint.rs reject: error: custom attribute panicked: assertion `left == right` failed
 regions/rcvr-borrowed-to-region.rs reject: error: cannot infer the receiver type of `.get()`; add an annotation
-regions/regions-mock-codegen.rs refuse: exit 1: #<Thread:0x0000000102472950 /target/ui/regions_regions-mock-codegen.rs.rb:2004 run> terminated with exception (report_on_exception i
+regions/regions-mock-codegen.rs refuse: exit 1: #<Thread:0x0000000102b527e8 /target/ui/regions_regions-mock-codegen.rs.rb:2004 run> terminated with exception (report_on_exception i
 repeat-expr/zero_diverging_consts_runnable.rs wrong: stderr differs: "thread 'main' panicked at main.rs:11:34:" for "thread 'main' panicked at main.rs:13:5:"
 rfcs/rfc-2091-track-caller/file-is-nul-terminated.rs reject: error: no method `file_as_c_str` on `&std::Location`, or Verneuil has not learned it yet
 rfcs/rfc-2091-track-caller/std-panic-locations.rs#default wrong: exit 101: 
 runtime/backtrace-debuginfo.rs wrong: exit 101: thread 'main' panicked at runtime/backtrace-debuginfo.rs:179:9: | found some errors | note: run with `RUST_BACKTRACE=1` environmen
-runtime/running-with-no-runtime.rs wrong: exit 1: /target/ui/runtime_running-with-no-runtime.rs.rb:5369:in 'block in Object#main': undefined method 'add' for nil (NoMethodError) | fr
+runtime/running-with-no-runtime.rs wrong: exit 1: /target/ui/runtime_running-with-no-runtime.rs.rb:5373:in 'block in Object#main': undefined method 'add' for nil (NoMethodError) | fr
 structs-enums/enum-non-c-like-repr-c-and-int.rs refuse: exit 1: /target/ui/structs-enums_enum-non-c-like-repr-c-and-int.rs.rb:2293:in 'Rust.run_main': this would have to change something through a
 structs-enums/enum-non-c-like-repr-c.rs refuse: exit 1: /target/ui/structs-enums_enum-non-c-like-repr-c.rs.rb:2291:in 'Rust.run_main': this would have to change something through a pointer
 structs-enums/enum-non-c-like-repr-int.rs refuse: exit 1: /target/ui/structs-enums_enum-non-c-like-repr-int.rs.rb:2291:in 'Rust.run_main': this would have to change something through a point

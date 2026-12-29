@@ -384,10 +384,19 @@ impl ImplInfo {
     }
 }
 
-// Does this mention `Self`, or `Self::Something`?
-fn names_self(t: &Ty) -> bool {
+// Is this a Self, or something of std's with one in it?
+fn gives_self(t: &Ty) -> bool {
     match t {
         Ty::Param(n) => n == "Self",
+        Ty::Con(n, args) => ["tuple", "Option", "Result", "Vec", "Box"].contains(&n.as_str()) && args.iter().any(gives_self),
+        Ty::Ref(x) | Ty::RefMut(x) => gives_self(x),
+        _ => false,
+    }
+}
+
+// Does this mention `Self::Something`?
+fn names_self(t: &Ty) -> bool {
+    match t {
         Ty::Proj(b, _, _) => matches!(&**b, Ty::Param(n) if n == "Self") || names_self(b),
         Ty::Con(_, args) => args.iter().any(names_self),
         Ty::Ref(x) | Ty::RefMut(x) | Ty::Tag(_, x) => names_self(x),
@@ -399,6 +408,15 @@ fn result_args(t: &Ty) -> Option<Vec<Ty>> {
     match t {
         Ty::Con(n, args) if n == "Result" => Some(args.clone()),
         _ => None,
+    }
+}
+
+// The `impl Fn()` that a function returns is a closure, too, and nobody will find out which.
+fn unnamed_closures(t: &Ty) -> Ty {
+    match t {
+        Ty::Con(n, args) if n == "closure" && args.len() == 1 => Ty::Con(n.clone(), vec![args[0].clone(), con("?")]),
+        Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(unnamed_closures).collect()),
+        other => other.clone(),
     }
 }
 
@@ -2085,7 +2103,7 @@ impl Cx {
                         if n == "closure" && xs.len() == 2 && ys.len() == 2 {
                             let (x, y) = (self.shallow(&xs[1]), self.shallow(&ys[1]));
                             if let (Ty::Con(x, _), Ty::Con(y, _)) = (&x, &y) {
-                                if x != y {
+                                if x != y && x != "?" && y != "?" {
                                     // They have become pointers.
                                     self.closure_parts.insert(x.clone(), Err("a closure".to_string()));
                                     self.closure_parts.insert(y.clone(), Err("a closure".to_string()));
@@ -3476,13 +3494,14 @@ impl Cx {
     // The method `name` of a value written as a type parameter: as rustc does, by value first, then
     // by reference. Gives the method, its receiver and the bound it came from.
     fn by_bound(&self, t: &Ty, name: &str) -> Option<(usize, Ty, Ty)> {
-        let tag = match self.known_as(t) {
-            Some(tag) => tag,
-            None if !self.given.is_empty() => self.known_as(&unboxed(&self.raw(t))?)?, // a `Box<T>` leads to a T
+        let (tag, cur) = match self.known_as(t) {
+            Some(tag) => {
+                let own = self.raw(t);
+                (tag, if is_own(&own) { own } else { self.shallow(t) })
+            }
+            None if !self.given.is_empty() => (self.known_as(&unboxed(&self.raw(t))?)?, self.shallow(t)), // a `Box<T>` leads to a T
             None => return None,
         };
-        let own = self.raw(t);
-        let cur = if is_own(&own) { own } else { self.shallow(t) };
         if let Some((id, b)) = self.promised(&tag, &cur, name) {
             return Some((id, cur, b));
         }
@@ -4071,6 +4090,12 @@ impl Cx {
             let own = Rc::make_mut(&mut sig);
             own.ret = arced(&own.ret);
             own.params = own.params.iter().map(|p| arced(p)).collect();
+        }
+        if self.low && sig.user && !matches!(&sig.ret, Ty::Param(_) | Ty::Var(_)) {
+            let ret = unnamed_closures(&sig.ret);
+            if ret != sig.ret {
+                Rc::make_mut(&mut sig).ret = ret;
+            }
         }
         let mut map = HashMap::new();
         for g in &sig.generics {
@@ -7149,7 +7174,7 @@ impl Cx {
             let owner = self.owner_ty(p);
             let tr = self.sigs[i.callee.sig].trait_name.clone();
             let decl = self.tag_of(&owner).filter(|tag| !tag.starts_with('&') && self.promises(tag).iter().any(|b| con_name(b) == tr));
-            let decl = decl.and_then(|_| self.in_trait(&tr, last).into_iter().find(|d| self.sigs[*d].in_trait && names_self(&self.sigs[*d].ret)));
+            let decl = decl.and_then(|_| self.in_trait(&tr, last).into_iter().find(|d| self.sigs[*d].in_trait && (names_self(&self.sigs[*d].ret) || gives_self(&self.sigs[*d].ret))));
             if let Some(d) = decl {
                 let told = self.inst(d, Some(owner), &p.gens);
                 for (a, b) in told.params.iter().zip(&i.params) {
@@ -7521,7 +7546,7 @@ impl Cx {
         }
         if let (Some(b), Some(tag)) = (&res.bound, res.chain.last().and_then(|t| self.tag_of(t))) {
             // What a bound's method gives back can be `Self::SerializeMap`, of which more is promised.
-            let decl = self.in_trait(&con_name(b), name).into_iter().find(|d| self.sigs[*d].in_trait && names_self(&self.sigs[*d].ret));
+            let decl = self.in_trait(&con_name(b), name).into_iter().find(|d| self.sigs[*d].in_trait && (names_self(&self.sigs[*d].ret) || gives_self(&self.sigs[*d].ret)));
             if let (Some(d), false) = (decl, tag.starts_with('&')) {
                 let told = self.inst(d, Some(Ty::Tag(tag, Box::new(res.recv.clone()))), gens);
                 for (a, b) in told.params.iter().zip(&i.params) {
