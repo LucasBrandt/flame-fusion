@@ -253,7 +253,8 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
   minute each; run them after touching templates or the parts of the runtime that only some programs get. A
   template that assigns or takes a block parameter needs `free_name`, `self.temp()` or `|x; local|`.
 - `dev/budget` checks that the compiler is still quick when it runs as Ruby, which is how it is used. It counts
-  instructions, which come out the same on a busy machine. The limits in it only go down.
+  instructions, which come out the same on a busy machine, and its large program is our own source as it was at one
+  commit: only a slower compiler makes the number grow. The limits in it only go down.
   Text that is not all ASCII is much slower to cut up, `match` on plain values without guards much faster than any other.
   `dev/profile tests/hello.rs` shows where the time goes, `-r -l` by line of the compiler, `-a` which
   lines make the most objects. What makes Ruby slow is mostly copying: look at a type before cloning it.

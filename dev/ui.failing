@@ -11,7 +11,7 @@ async-await/async-fn-size-moved-locals.rs reject: error: the size of `Future<()>
 async-await/async-fn-size-uninit-locals.rs reject: error: the size of `Future<()>` depends on internals of rustc that Verneuil does not model
 async-await/async-fn-size.rs reject: error: the size of `Future<u8>` depends on internals of rustc that Verneuil does not model
 async-await/future-sizes/future-as-arg.rs reject: error: the size of `Future<()>` depends on internals of rustc that Verneuil does not model
-attributes/main-removed-2/main.rs reject: #<Thread:0x0000000121fe1178 /private/tmp/claude-501/s/127675160474/scratchpad/w/apps/target/clean/target/ui/attributes_main-removed-2_main.r
+attributes/main-removed-2/main.rs reject: #<Thread:0x0000000120601500 /private/tmp/claude-501/s/127675160474/scratchpad/w/speed/target/clean/target/ui/attributes_main-removed-2_main.
 attributes/used_with_archive.rs wrong: stdout differs: "main" for "constructor"
 backtrace/apple-no-dsymutil.rs wrong: exit 101: thread 'main' panicked at backtrace/apple-no-dsymutil.rs:29:5: | failed to find "backtrace/apple-no-dsymutil.rs" in output | note:
 backtrace/backtrace.rs wrong: exit 101: thread 'main' panicked at backtrace/backtrace.rs:69:5: | bad output: | thread 'main' panicked at backtrace/backtrace.rs:18:9: | ex
@@ -32,7 +32,7 @@ const-generics/generic_arg_infer/array-repeat-expr.rs reject: error: cannot find
 const-generics/min_const_generics/macro.rs reject: error: this constant is too clever to use in a type
 const-generics/type-dependent/issue-70507.rs reject: error: cannot iterate over `ConstChunksExact<i32, ?1>`
 consts/const-eval/enum_discr.rs reject: 
-consts/consts-in-patterns.rs reject: COMPILER PANIC thread '<unnamed>' (53877576) panicked at src/codegen.rs:7179:44:
+consts/consts-in-patterns.rs reject: COMPILER PANIC thread '<unnamed>' (54088553) panicked at src/codegen.rs:7179:44:
  index out of bounds: the len is 0 but the index is 0
 consts/zst_no_llvm_alloc.rs wrong: exit 101: thread 'main' panicked at consts/zst_no_llvm_alloc.rs:25:5: | assertion `left == right` failed | left: 105553116332032 | right: 1 
 derives/derive-hash-on-unit-struct.rs reject: error: cannot find `SipHasher::new`, or Verneuil has not learned it yet
@@ -46,7 +46,7 @@ foreign/foreign-mod-unused-const.rs reject: error: macro `extern static!` is not
 functions-closures/nullable-pointer-opt-closures.rs reject: error: the size of `a closure` depends on internals of rustc that Verneuil does not model
 impl-trait/issues/issue-51185.rs reject: error: this is not callable
 impl-trait/nesting.rs reject: error: no conversion from `dyn Into<Array<i32, 1>>` to `()`
-imports/import-glob-crate.rs reject: COMPILER PANIC thread '<unnamed>' (53912376) panicked at src/modules.rs:713:28:
+imports/import-glob-crate.rs reject: COMPILER PANIC thread '<unnamed>' (54116824) panicked at src/modules.rs:713:28:
  index out of bounds: the len is 0 but the index is 0
 imports/typeid-cross-crate.rs refuse: exit 1: /target/ui/imports_typeid-cross-crate.rs.rb:450:in 'Rust::TypeId#sure': Verneuil does not know a TypeId for a raw pointer (*const an
 iterators/iter-filter-count-debug-check.rs wrong: exit 101: thread 'main' panicked at iterators/iter-filter-count-debug-check.rs:33:5: | assertion failed: r.is_err() | note: run with `RUST_B
@@ -71,11 +71,11 @@ panics/short-ice-remove-middle-frames-2.rs wrong: stderr differs: nil for "     
 panics/short-ice-remove-middle-frames.rs wrong: stderr differs: nil for "      [... omitted 4 frames ...]"
 parser/macro/statement-boundaries.rs reject: error: expected `=>`, found `false`
 proc-macro/derive-test.rs reject: error: unsupported item starting with `def`
-proc-macro/empty-crate.rs reject: error: /private/tmp/claude-501/s/127675160474/scratchpad/w/apps/target/clean/target/ui/proc-macro_empty-crate.rs/proc-macro_empty-crate.rs.e
+proc-macro/empty-crate.rs reject: error: /private/tmp/claude-501/s/127675160474/scratchpad/w/speed/target/clean/target/ui/proc-macro_empty-crate.rs/proc-macro_empty-crate.rs.
 proc-macro/load-two.rs reject: error: proc-macro derive panicked: assertion `left == right` failed
 proc-macro/not-joint.rs reject: error: custom attribute panicked: assertion `left == right` failed
 regions/rcvr-borrowed-to-region.rs reject: error: cannot infer the receiver type of `.get()`; add an annotation
-regions/regions-mock-codegen.rs refuse: exit 1: #<Thread:0x0000000100d3c330 /target/ui/regions_regions-mock-codegen.rs.rb:1865 run> terminated with exception (report_on_exception i
+regions/regions-mock-codegen.rs refuse: exit 1: #<Thread:0x000000010484de60 /target/ui/regions_regions-mock-codegen.rs.rb:1865 run> terminated with exception (report_on_exception i
 repeat-expr/zero_diverging_consts_runnable.rs wrong: stderr differs: "thread 'main' panicked at main.rs:11:34:" for "thread 'main' panicked at main.rs:13:5:"
 rfcs/rfc-1937-termination-trait/termination-trait-for-impl-termination.rs reject: error: cannot find the impl of `std::Termination::report` for `dyn std::Termination`
 rfcs/rfc-2091-track-caller/file-is-nul-terminated.rs reject: error: no method `file_as_c_str` on `&std::Location`, or Verneuil has not learned it yet

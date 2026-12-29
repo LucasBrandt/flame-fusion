@@ -7,14 +7,39 @@
 # What instructions do not see: misses in the caches, sleeping, waiting, and what is done in processes the compiler
 # starts. So CPU time and the time that passes count as well, but only if they are far out of proportion to the instructions.
 # Where nobody counts instructions (that is, not on macOS), it goes by CPU time, with limits to match.
+#
+# The large program is the compiler itself as it was at one commit, and stays that: our own source may grow, and only a
+# slower compiler makes the number larger.
+require "fileutils"
+require "open3"
+require "tmpdir"
 require_relative "../tests/limit"
 require_relative "../tests/slots"
 Dir.chdir(File.expand_path("..", __dir__))
 compiler = ARGV[0] || "bin/verneuil"
 
+# The source at that commit, kept in the main repository's target/ for every checkout. nil if git does not have it.
+FIXED = "68e71f8"
+def fixed_source
+  cache = File.join(File.dirname(File.expand_path(`git rev-parse --git-common-dir`.strip)), "target/budget-#{FIXED}")
+  unless File.exist?(File.join(cache, "src/main.rs"))
+    archive, status = Open3.capture2("git", "archive", FIXED, "src", "runtime", err: File::NULL, binmode: true)
+    return unless status.success?
+    FileUtils.mkdir_p(File.dirname(cache))
+    fresh = Dir.mktmpdir("budget-", File.dirname(cache))
+    _, status = Open3.capture2("tar", "-x", "-C", fresh, stdin_data: archive, binmode: true)
+    abort "cannot unpack the source of #{FIXED}" unless status.success?
+    # Somebody else may have been quicker.
+    File.rename(fresh, cache) rescue FileUtils.rm_rf(fresh)
+  end
+  File.join(cache, "src/main.rs")
+end
+MAIN = fixed_source || "src/main.rs"
+puts "!!! commit #{FIXED} is not in this repository (a shallow copy?): this measures the present src/ instead, which grows" if MAIN == "src/main.rs"
+
 # What it may cost, in units of the yardstick. These only go down.
-BUDGET = { "tests/hello.rs" => 2.5, "tests/json.rs" => 2, "src/main.rs" => 43.5 }
-CPU_BUDGET = { "tests/hello.rs" => 7, "tests/json.rs" => 6, "src/main.rs" => 90 }
+BUDGET = { "tests/hello.rs" => 2.5, "tests/json.rs" => 2, MAIN => 42.6 }
+CPU_BUDGET = { "tests/hello.rs" => 7, "tests/json.rs" => 6, MAIN => 90 }
 # Seconds per instruction, compared with the yardstick's. On a quiet machine both are 1.7. The best of three on one with
 # three times as much to do as it has fast cores: up to 2.1 for CPU time (fast and slow cores differ), 2.5 for what passes.
 SLOWER = { cpu: 2.6, seconds: 4 }
@@ -44,7 +69,7 @@ over = Slots.hold do
       unit = ->(what) { (before[what] + after[what]) / 2 }
       units = it[counted ? :instructions : :cpu] / unit.(counted ? :instructions : :cpu)
       slower = counted ? SLOWER.map { |what, limit| [it[what] / unit.(what) / units, limit] } : []
-      puts format("%-16s %6.2f s, %5.2f of %g units%s", file, it.cpu, units, most, slower.map { |x, limit| format(", %.1f of %g", x, limit) }.join)
+      puts format("%-16s %6.2f s, %5.2f of %g units%s", file[%r{[^/]*/[^/]*\z}], it.cpu, units, most, slower.map { |x, limit| format(", %.1f of %g", x, limit) }.join)
       units <= most && slower.all? { |x, limit| x <= limit }
     end
   end
