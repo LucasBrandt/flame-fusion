@@ -1,0 +1,6 @@
+C { a: Some(St("x")), n: None }
+C { a: None, n: None }
+C { a: Some(St("q")), n: Some(3) }
+C { a: None, n: None }
+C { a: Some(St("z")), n: Some(6) }
+C { a: Some(St("s")), n: Some(8) }
