@@ -1,0 +1,6 @@
+// as_ref on what only derefs to something that has it.
+use std::ops::{Deref, DerefMut}; struct M<C> { d: Vec<C> } impl<C> Deref for M<C> { type Target = [C]; fn deref(&self) -> &[C] { &self.d } } impl<C> DerefMut for M<C> { fn deref_mut(&mut self) -> &mut [C] { &mut self.d } }
+impl<C> M<C> { fn iter(&self) -> R<C> { R(&self.d) } } struct R<'a, C>(&'a [C]); impl<'a, C> Iterator for R<'a, C> { type Item = &'a [C]; fn next(&mut self) -> Option<&'a [C]> { if self.0.is_empty() { None } else { let r = &self.0[..1]; self.0 = &self.0[1..]; Some(r) } } }
+struct S(String); impl Deref for S { type Target = str; fn deref(&self) -> &str { &self.0 } } struct V(Vec<u8>); impl Deref for V { type Target = Vec<u8>; fn deref(&self) -> &Vec<u8> { &self.0 } }
+fn sum(s: &[usize]) -> usize { s.iter().sum() } fn n(b: &[u8]) -> usize { b.len() } fn t(s: &str) -> usize { s.len() }
+fn main() { let mut m = M { d: vec![1, 2, 3] }; println!("{} {}", sum(m.as_ref()), m.iter().count()); m.as_mut()[1] = 10; println!("{}", sum(m.as_ref())); let s = S("héy".into()); println!("{} {}", n(s.as_ref()), t(s.as_ref())); let v = V(vec![1, 2]); println!("{}", n(v.as_ref())); let p: &std::path::Path = s.as_ref(); println!("{:?}", p); }

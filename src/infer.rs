@@ -2988,6 +2988,27 @@ impl Cx {
                 return Some(self.found(id, inner, chain, false));
             }
         }
+        if name == "as_ref" || name == "as_mut" {
+            // What has neither AsRef nor a method of that name leads to something that has.
+            let tr = if name == "as_ref" { "AsRef" } else { "AsMut" };
+            let mut chain = vec![start.clone()];
+            let mut t = start.clone();
+            while let Ty::Ref(x) | Ty::RefMut(x) = &t {
+                t = self.shallow(x);
+                chain.push(t.clone());
+            }
+            let refs = chain.len();
+            while self.is_user(&con_name(&t)) && !is_own(&self.raw(&t)) && !self.impls.get(tr).is_some_and(|l| l.iter().any(|i| i.could_be(name_in(&t)))) && self.lookup(&t, name).iter().all(|i| !self.sigs[*i].user) {
+                let Some(next) = self.deref_step(&t) else { break };
+                t = self.shallow(&next);
+                chain.push(t.clone());
+            }
+            if chain.len() > refs {
+                let ids = self.lookup(&t, name);
+                let sig = if ids.is_empty() { self.under("Any", name)[0] } else { ids[0] };
+                return Some(self.found(sig, t, chain, false));
+            }
+        }
         let mut chain = vec![self.tagged(ty)];
         let mut nearer_than = false;
         loop {
