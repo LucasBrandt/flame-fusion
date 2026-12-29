@@ -1,0 +1,1 @@
+fn main() { let r#type = 5; println!("{type} {type:?} {:>type$}", 1); let r#fn = "f"; println!("{fn}"); println!("{type} {}", 2, r#type = 7); println!("{struct}", r#struct = 7); let gen = 1; println!("{gen}"); let r#union = 3; println!("{union}"); }

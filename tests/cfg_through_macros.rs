@@ -1,0 +1,1 @@
+macro_rules! m { ($e:expr, $n:ident) => { #[cfg_attr($e, allow(non_snake_case))] #[cfg($e)] fn $n() { println!("on"); } #[cfg_attr(not($e), allow(unused))] #[cfg(not($e))] fn $n() { println!("off") } } } m!(true, A); m!(any(unix, true), b); fn main() { A(); b(); }

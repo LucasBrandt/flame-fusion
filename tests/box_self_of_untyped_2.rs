@@ -1,0 +1,1 @@
+trait A { fn a(&self) -> usize; } impl A for usize { fn a(&self) -> usize { *self } } fn main() { let x = 3; println!("{}", x.a()); let y = Box::new(4); println!("{}", y.a()); let z = &5; println!("{}", (*z).a() + z.a()); println!("{}", 1.5.b()); } trait B { fn b(self) -> f32; } impl B for f32 { fn b(self) -> f32 { self } }

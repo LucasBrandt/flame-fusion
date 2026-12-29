@@ -1698,6 +1698,9 @@ impl Parser {
             }
             if self.kind() == T::Ident && self.is_at(1, "<") && lives > 2 && self.is_at(lives, ">") && (self.is_at(lives + 1, "=") || self.is_at(lives + 1, ":")) {
                 self.toks.drain(self.pos + 1..self.pos + lives + 1);
+            } else if self.kind() == T::Ident && self.is_at(1, "<") && lives > 2 && self.is_at(lives, ">=") {
+                self.toks[self.pos + lives].text = "=".to_string();
+                self.toks.drain(self.pos + 1..self.pos + lives);
             }
             if self.kind() == T::Life {
                 self.pos += 1;
@@ -3727,6 +3730,7 @@ impl Parser {
             let n: usize = name.parse().unwrap();
             return args[n].clone();
         }
+        let name = &crate::lexer::raw_name(name); // `{type}` is about `r#type`
         for (i, n) in names.iter().enumerate() {
             if n == name {
                 return args[i].clone();

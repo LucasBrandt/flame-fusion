@@ -200,6 +200,7 @@ impl Attrs {
         if name == "cfg_attr" {
             args.pop();
             args.remove(0);
+            args.retain(|t| !is_hidden(t));
             let mut k = 0;
             let on = cfg_at(&args, &mut k, cfgs);
             while on && k < args.len() {

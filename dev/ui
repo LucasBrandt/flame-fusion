@@ -108,6 +108,9 @@ class Unit
   def plan(lines, seen, dir)
     seen[@path] ||= begin
       deps = aux.map { |name, u| [name || u.name, u.plan(lines, seen, dir)] }
+      # `extern crate` also finds what was built before, by way of `-L`.
+      built = lines.grep(/\Acrate /).map.with_index { |l, i| [l.split[1], i] }
+      deps += built.reject { |n, i| deps.any? { |name, at| name == n || at == i } }
       path = @path
       if @macro
         path = File.join(dir, "#{File.basename(dir)}.#{@name}.macro.rb")

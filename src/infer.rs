@@ -2496,7 +2496,8 @@ impl Cx {
             }
         }
         for tr in self.trait_methods.get(name).unwrap_or(&Vec::new()) {
-            if self.own_trait(tr) && self.implements(t, tr) {
+            // (`implements` would look into the Box, and say yes to anything it does not know yet.)
+            if self.own_trait(tr) && self.fits_inner(t, tr, &Vec::new()) {
                 return self.under(tr, name);
             }
         }
@@ -6540,7 +6541,15 @@ impl Cx {
                     self.check_args(args, &tys);
                     return c.ty;
                 }
-                return self.call_fn(e, f, p, args, want);
+                // `const NEXT: fn(i32) -> i32;` in a trait or an impl, and then `Self::NEXT(1)`.
+                let named_so = p.canon.len() > 1 && !last_of(p).contains(|c: char| c.is_lowercase());
+                let holds_fn = named_so && {
+                    let owner = self.owner_ty(p);
+                    self.assoc_value(f, p, &owner, last_of(p)).is_some_and(|t| matches!(self.shallow(&strip(&t)), Ty::Fn(_, _)))
+                };
+                if !holds_fn {
+                    return self.call_fn(e, f, p, args, want);
+                }
             }
         }
         let t = self.infer(f);
@@ -7332,4 +7341,8 @@ pub fn show(t: &Ty) -> String {
         Ty::Proj(b, n, _) => format!("<{}>::{}", show(b), n),
         Ty::Tag(_, x) => show(x),
     }
+}
+
+fn last_of(p: &Path) -> &String {
+    &p.canon[p.canon.len() - 1]
 }

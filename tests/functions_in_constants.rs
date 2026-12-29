@@ -1,0 +1,2 @@
+struct S<T>(T); impl<T> S<T> { const ID: fn(&S<T>) -> &S<T> = |s| s; const N: fn(usize) -> usize = |n| n + 1; fn id(&self) -> &Self { Self::ID(self) } fn n(&self) -> usize { Self::N(1) + (Self::N)(2) } } trait K { const F: fn(i32) -> i32; fn go(x: i32) -> i32 { Self::F(x) } } impl K for u8 { const F: fn(i32) -> i32 = |x| x * 3; }
+fn main() { let s = S(10u32); println!("{} {} {} {}", S::<u32>::ID(&s).0, s.id().0, s.n(), u8::go(4)); println!("{}", <u8 as K>::F(5)); }
