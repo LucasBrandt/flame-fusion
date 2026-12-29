@@ -35,7 +35,8 @@ def results(text)
   text.scrub.each_line.with_object({}) do |l, out|
     target = $1 if l =~ /^\s*Running (?:unittests )?(\S+)/
     # What a test prints can land on the same line.
-    out["#{target} #{$1}"] = $2 if l =~ /^test (\S+)(?: - should panic)? \.\.\. .*?(ok|FAILED: too slow|FAILED|ignored)/
+    out["#{target} #{$1}"] = $2 if l =~ /^test (\S+)(?: - should panic)? \.\.\. .*?(ok|FAILED|ignored)/ && out["#{target} #{$1}"] != "slow"
+    out["#{target} #{$1}"] = "slow" if l =~ /^(?:test \S+ \.\.\. )?too slow: (\S+)/
   end
 end
 
@@ -86,7 +87,7 @@ end
 def cut(want, got, said)
   target = nil
   stopped = said.scrub.lines.filter_map { |l| target = $1 if l =~ /^\s*Running (?:unittests )?(\S+)/; target if l.start_with?("stopped after") }
-  want.keys.select { |k| got[k].nil? ? stopped.include?(k.split[0]) || said.include?("\nstopped after #{HANG}") : got[k] == "FAILED: too slow" }
+  want.keys.select { |k| got[k].nil? ? stopped.include?(k.split[0]) || said.include?("\nstopped after #{HANG}") : got[k] == "slow" }
 end
 
 def total(scores) = format("%d of %d pass, %d cut short, %d fail", scores.sum(&:pass), scores.sum { |s| s.pass + s.cut + s.fail }, scores.sum(&:cut), scores.sum(&:fail))
