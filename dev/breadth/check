@@ -22,6 +22,7 @@ $stdout.sync = true
 ROOT = File.expand_path("../..", __dir__)
 HOME = File.join(ROOT, "target/breadth")
 WORK = File.join(HOME, "work")
+APART = File.join(HOME, "apart")
 SCORES = File.join(__dir__, "scores")
 MAIN = File.dirname(File.expand_path(`git -C #{ROOT} rev-parse --git-common-dir`.strip, ROOT))
 ENV.delete("RUST_BACKTRACE")
@@ -43,11 +44,15 @@ write(File.join(WORK, "Cargo.toml"), "[workspace]\nresolver = \"2\"\nmembers = [
 every.each do |n|
   source = File.read(File.join(__dir__, "src/#{n}.rs"))
   needs = source.scan(%r{^//# (.*)}).join("\n")
-  write(File.join(WORK, n, "Cargo.toml"), "[package]\nname = \"try-#{n}\"\nversion = \"1.0.0\"\nedition = \"2021\"\n\n[dependencies]\n#{needs}\n")
+  package = "[package]\nname = \"try-#{n}\"\nversion = \"1.0.0\"\nedition = \"2021\"\n\n[dependencies]\n#{needs}\n"
+  write(File.join(WORK, n, "Cargo.toml"), package)
   write(File.join(WORK, n, "src/main.rs"), source)
+  # verneuil-cargo builds one package of a workspace at a time, so there each has a place to itself.
+  write(File.join(APART, n, "Cargo.toml"), "#{package}\n[workspace]\n")
+  write(File.join(APART, n, "src/main.rs"), source)
 end
 lock = File.join(__dir__, "Cargo.lock")
-FileUtils.cp(lock, WORK) if File.exist?(lock)
+[WORK, *every.map { |n| File.join(APART, n) }].each { |dir| FileUtils.cp(lock, dir) } if File.exist?(lock)
 
 def outcome(out, err, status)
   "exit #{status.exitstatus || 128 + status.termsig}\n--- stdout\n#{out}--- stderr\n#{settle(err)}"
@@ -73,8 +78,8 @@ FileUtils.mkdir_p(File.join(HOME, "out"))
 # [how, reason, more to read]
 def try(name)
   rb = File.join(HOME, "out", "#{name}.rb")
-  out, err, status = Limit.run(*CARGO, "build", "--build-code", "-p", "try-#{name}", "-o", rb, WORK, env: { "CARGO_HOME" => File.join(HOME, "no-registry") }, seconds: 180)
-  said = (out + err).scrub.lines.grep_v(/^ +(compiling|downloading)/).grep_v(/^#<Thread/).map { |l| l.gsub(%r{/\S*/(?:src|work)/([^/\s]+/\S*)}, '\1') }
+  out, err, status = Limit.run(*CARGO, "build", "--build-code", "-o", rb, File.join(APART, name), env: { "CARGO_HOME" => File.join(HOME, "no-registry") }, seconds: 120)
+  said = (out + err).scrub.lines.grep_v(/^ +(compiling|downloading)/).grep_v(/^#<Thread/).map { |l| l.gsub(%r{/\S*/(?:src|apart)/([^/\s]+/\S*)}, '\1') }
   unless status.success?
     first = said.find { |l| l =~ /error|cannot compile/ } || said.first || "ended without a word (#{status.termsig || status.exitstatus})"
     return ["rejected", first.strip.sub(/, or Verneuil has not learned it yet/, "")[0, 200], said.first(6).join]

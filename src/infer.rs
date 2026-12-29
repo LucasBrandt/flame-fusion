@@ -7683,6 +7683,12 @@ impl Cx {
         let sig = self.sigs[i.callee.sig].clone();
         let prelude = !sig.user;
         self.hoped = want.filter(|_| !args.is_empty()).map(|w| (i.ret.clone(), w));
+        if sig.owner == "PtrTo" && ["set", "write"].contains(&name) && i.params.len() == 1 {
+            // `pin.set(State::Done { output })`: there it says which State.
+            if let Some(place) = self.deref_step(&res.recv) {
+                self.unify(&i.params[0], &place);
+            }
+        }
         self.check_args(args, &i.params);
         let r = i.ret;
         if prelude {
