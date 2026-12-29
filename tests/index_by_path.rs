@@ -1,0 +1,4 @@
+use std::ops::{Index, IndexMut, Deref, DerefMut}; use std::slice::SliceIndex; struct Bv<T> { v: Vec<T> }
+impl<T, I: SliceIndex<[T]>> Index<I> for Bv<T> { type Output = I::Output; fn index(&self, i: I) -> &Self::Output { Index::index(&**self, i) } } impl<T, I: SliceIndex<[T]>> IndexMut<I> for Bv<T> { fn index_mut(&mut self, i: I) -> &mut Self::Output { IndexMut::index_mut(&mut **self, i) } }
+impl<T> Deref for Bv<T> { type Target = [T]; fn deref(&self) -> &[T] { &self.v } } impl<T> DerefMut for Bv<T> { fn deref_mut(&mut self) -> &mut [T] { &mut self.v } } impl<T: PartialEq, U> PartialEq<Bv<U>> for Bv<T> where T: PartialEq<U> { fn eq(&self, o: &Bv<U>) -> bool { self[..] == o[..] } }
+fn main() { let mut b = Bv { v: vec![1, 2, 3] }; b[0] = 7; b[1..][1] += 5; println!("{} {:?} {}", b[0], &b[1..], b == Bv { v: vec![7, 2, 8] }); println!("{} {:?}", Index::index(&vec![1, 2], 1), Index::index("hello", 1..3)); *IndexMut::index_mut(&mut b, 1) = 0; println!("{:?}", &b[..]); }

@@ -1,0 +1,2 @@
+use std::{array, slice}; struct D(i32); impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } }
+fn main() { let mut d = D(1); { let a: &[D; 1] = array::from_ref(&d); println!("{} {}", a.len(), a[0].0); let s = slice::from_ref(&d); println!("{}", s[0].0); } { let m: &mut [D; 1] = array::from_mut(&mut d); m[0].0 = 5; println!("{}", m[0].0); m[0] = D(6); println!("replaced"); } println!("end {}", d.0); { let t = array::from_ref(&D(9)).len(); println!("{t}"); } }

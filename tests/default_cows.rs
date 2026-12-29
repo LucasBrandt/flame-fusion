@@ -1,0 +1,5 @@
+use std::borrow::Cow; use std::collections::HashMap;
+mod a { pub struct Td(pub i32); pub enum Fo { Un, Sk } pub fn filt(cb: &mut dyn FnMut(i32) -> Fo) -> Vec<i32> { let mut th: Vec<(*const Td, Option<i32>)> = Vec::new(); for i in 0..3 { let t = Td(i); if let Fo::Un = cb(i) { th.push((&t as *const Td, None)); } } let mut out = vec![]; for t in th.iter_mut() { t.1 = Some(1); out.push(t.1.unwrap()); } for (p, o) in th { let _ = p; out.push(o.unwrap() + 1); } out } }
+#[derive(Default, Debug)] struct Q<'a> { n: Cow<'a, str>, b: Cow<'a, [u8]> }
+fn main() { println!("{:?}", a::filt(&mut |i| if i > 0 { a::Fo::Un } else { a::Fo::Sk })); println!("{:?}", Q::default()); let c: Cow<str> = Cow::default(); println!("{c:?}");
+ let words = "a b a"; let counts = words.split(' ').fold(HashMap::new(), |mut m: HashMap<&str, usize>, w| { *m.entry(w).or_insert(0) += 1; m }); println!("{}", counts["a"]); let r = [counts].into_iter().reduce(|mut a, b| { for (w, n) in b { *a.entry(w).or_insert(0) += n; } a }).unwrap(); println!("{}", r["b"]); }

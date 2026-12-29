@@ -3637,6 +3637,7 @@ module Rust
       return debug(x) if type == "?"
       return must(x.public_send(TRAIT_METHODS[type], self)) if type != "P" && x.respond_to?(TRAIT_METHODS[type])
       x = Rust.bare_pointer(x) if type == "p" || type == "P"
+      x = x.v while x.is_a?(Cellular) # a `&mut u8`
       case type
       when "p", "P" then number("", "0x", x.to_s(16).rjust(@opts[:alt] ? 16 : 1, "0"))
       when "x" then radix(x, 16, "0x")
@@ -5224,6 +5225,12 @@ module Rust
       end
     end
 
+    # For a static that points at itself, which has to be there before what is in it.
+    def fill_with(object, made)
+      made.instance_variables.each { |iv| object.instance_variable_set(iv, made.instance_variable_get(iv)) }
+      object
+    end
+
     def forget(_) = nil
     def map_pin(x) = yield(x)
     def set_pinned(place, x) = (drop(deref(place)); assign(place, x); nil)
@@ -6222,6 +6229,9 @@ class Object
   def deep_dup = self
   def thaw = self
   def bit_dup = deep_dup
+  # Only errors that nobody should ever see show this. Ruby would write out all that can be reached from here,
+  # which for a large program's data takes hours before it says what went wrong.
+  def inspect = "#<#{self.class}>"
 end
 
 class Integer
@@ -6792,6 +6802,8 @@ module Rust
   # A list of one, for slice::from_mut and Option::as_mut_slice.
   class Lone
     def initialize(cell) = @cell = cell
+    def size = 1
+    def replace(list) = (self[0] = list[0]; self)
     def [](_) = Rust.deref(@cell)
     def []=(_, x)
       Rust.assign(@cell, x)

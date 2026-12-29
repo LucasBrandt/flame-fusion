@@ -1,0 +1,1 @@
+Ok(5) Err(Soft(My("x invalid digit found in string"))) Err(Soft(())) Err(Hard(My("empty")))

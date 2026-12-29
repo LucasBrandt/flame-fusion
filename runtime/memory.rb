@@ -43,8 +43,11 @@ module Rust
     # A bitwise copy, for ptr::read: the pieces inside get a new home, whatever they point at does not.
     def copy(v) = v
     # A finer place inside this one that covers `size` bytes at `off`, as [cell, type, rest].
-    def inside(cell, off, size)
+    def inside(cell, off, size, want = nil)
       v = cell.v
+      # Things without a size lie where their neighbours end or begin, or in the same place.
+      nothing = size == 0 && parts(v).select { |at, type, _| at == off && type.size == 0 }.then { |all| all.find { |_, type, _| want && type.same?(want) } || all[0] }
+      return [sub(v, nothing[2]), nothing[1], 0] if nothing
       parts(v).each do |at, type, key|
         return [sub(v, key), type, off - at] if off >= at && off + size <= at + type.size && (type.size > 0 || size == 0)
       end
@@ -179,7 +182,7 @@ module Rust
     def parts(v) = Array.new(v.size) { |i| [i * @item.size, @item, i] }
     def sub(v, i) = v.is_a?(Slice) && @item.in_place? ? Cell.new(v[i]) : v.ref_at(i)
     def copy(v) = Array.new(v.size) { |i| @item.copy(v[i]) }
-    def inside(cell, off, size)
+    def inside(cell, off, size, _want = nil)
       return if @item.size == 0
       i, rest = off.divmod(@item.size)
       [sub(cell.v, i), @item, rest] if rest + size <= @item.size && i < cell.v.size
@@ -265,7 +268,7 @@ module Rust
     def initialize(name, size, align, *ends) = (super(name, size, align); @ends = ends)
     def bytes(v) = @ends.zip(ENDS).each_with_object(Array.new(size, 0)) { |((at, type), (get, _)), out| out[at, type.size] = type.bytes(v.public_send(get)) }
     def build(mem, at) = Range.new(*@ends.map { |off, type| mem.load(at + off, type) }, true)
-    def inside(cell, off, size)
+    def inside(cell, off, size, _want = nil)
       @ends.zip(ENDS).each do |(at, type), (get, set)|
         return [Ref.new(-> { cell.v.public_send(get) }, ->(x) { cell.v = cell.v.public_send(set, x) }), type, off - at] if off >= at && off + size <= at + type.size
       end
@@ -328,7 +331,11 @@ module Rust
     def parts(_) = [[0, @inner, @klass == ManuallyDrop ? :@_0 : :@v]]
     def copy(v) = wrap(@inner.copy(v.instance_variable_get(parts(v)[0][2])))
     def build(mem, at) = wrap(mem.load(at, @inner))
-    def wrap(x) = @klass == ManuallyDrop ? ManuallyDrop[x] : @klass.new(x)
+    def wrap(x)
+      return ManuallyDrop[x] if @klass == ManuallyDrop
+      return Atomic.new(x, @inner.name.start_with?("*") ? :ptr : @inner.name.to_sym) if @klass == Atomic
+      @klass.new(x)
+    end
   end
 
   # What a pointer to a slice or a str points at.
@@ -414,7 +421,7 @@ module Rust
 
   class Mem
     attr_reader :size, :align, :slots, :owner
-    attr_accessor :home, :code, :rc
+    attr_accessor :home, :code, :rc, :kept
     attr_accessor :laid_over # what is in here is somebody else's, see `alias_of`
 
     def initialize(size, align, owner = nil)
@@ -485,7 +492,7 @@ module Rust
       end
 
       def element(v, i) = i < 0 ? raise(Unsupported, "pointer before the start of its buffer") : Element.new(v, i)
-      def inside(cell, off, size)
+      def inside(cell, off, size, _want = nil)
         return if @item.size == 0
         i, rest = off.divmod(@item.size)
         [sub(cell.v, i), @item, rest] if rest + size <= @item.size
@@ -561,7 +568,7 @@ module Rust
         if type.is_a?(ArrayType) && t.is_a?(ArrayType) && !type.is_a?(Buffer) && t.item.same?(type.item) && (window = t.window(cell.v, off, type.count))
           return [window, type, 0, true]
         end
-        inner = t.inside(cell, off, type.size)
+        inner = t.inside(cell, off, type.size, type)
         return [cell, t, off, off == 0 && t.handle? && type.handle?] unless inner
         cell, t, off = inner
         link(cell.v, base_of(at, off), t) if t.in_place?
@@ -1137,7 +1144,10 @@ module Rust
     alias eql? ==
     def equal?(o) = self == o
     def hash = addr.hash
-    def <=>(o) = [addr, wide? ? @extra : 0] <=> [o.addr, o.wide? ? o.extra : 0]
+    def <=>(o)
+      return @at <=> o.at if @mem && @mem.equal?(o.mem) && !wide? && !o.wide?
+      [addr, wide? ? @extra : 0] <=> [o.addr, o.wide? ? o.extra : 0]
+    end
     %i[< <= > >=].each { |op| define_method(op) { |o| (self <=> o).public_send(op, 0) } }
     def between(o) = @mem && @mem.equal?(o.mem) ? @at - o.at : addr - o.addr
     def offset_from(o) = between(o) / unit
@@ -1348,6 +1358,58 @@ module Rust
     end
   end
 
+  # Locks of C's. C itself only ever sees a copy of the memory they are in, and never the same one twice, so
+  # Ruby's own stand in for them: one for each place that somebody has locked.
+  class Pthread
+    def initialize(name) = @name = name
+    def call(*args) = public_send(@name, *args)
+
+    def at(p, &make)
+      mem, at = p.place
+      LOCK.synchronize { ((mem.kept ||= {})[at] ||= make&.call) }
+    end
+
+    def forget(p)
+      mem, at = p.place
+      LOCK.synchronize { mem.kept&.delete(at) }
+      0
+    end
+
+    LOCK = ::Mutex.new
+    BUSY = Errno::EBUSY::Errno
+    LATE = Errno::ETIMEDOUT::Errno
+
+    def mutex(p) = at(p) { ::Mutex.new }
+    def condvar(p) = at(p) { [::ConditionVariable.new, Process::CLOCK_REALTIME] }
+    def pthread_mutex_init(m, _) = (forget(m); 0)
+    def pthread_mutex_destroy(m) = forget(m)
+
+    def pthread_mutex_lock(m)
+      m = mutex(m)
+      raise Unsupported, "a pthread_mutex_t that is locked twice by one thread is not supported" if m.owned?
+      m.lock
+      0
+    end
+
+    def pthread_mutex_trylock(m) = mutex(m).then { |x| x.owned? || !x.try_lock ? BUSY : 0 }
+    def pthread_mutex_unlock(m) = (mutex(m).unlock; 0)
+    def pthread_condattr_setclock(a, clock) = (at(a) { [nil, clock] }; 0)
+    def pthread_cond_init(c, a) = (forget(c); condvar(c)[1] = at(a)[1] unless a.mem.nil? || at(a).nil?; 0)
+    def pthread_cond_destroy(c) = forget(c)
+    def pthread_cond_signal(c) = (condvar(c)[0].signal; 0)
+    def pthread_cond_broadcast(c) = (condvar(c)[0].broadcast; 0)
+    def pthread_cond_wait(c, m) = (condvar(c)[0].wait(mutex(m)); 0)
+
+    def pthread_cond_timedwait(c, m, time)
+      cond, clock = condvar(c)
+      mem, at = time.place
+      sec, nsec = mem.bytes(at, 16).pack("C*").unpack("qq")
+      left = sec + nsec / 1e9 - Process.clock_gettime(clock)
+      cond.wait(mutex(m), left) if left > 0
+      Process.clock_gettime(clock) < sec + nsec / 1e9 ? 0 : LATE
+    end
+  end
+
   class << self
     # A C function that somebody has the address of.
     def ffi_at(addr, args, ret)
@@ -1357,6 +1419,7 @@ module Rust
     end
 
     def ffi(name, args, ret)
+      return (@ffi ||= {})[name] ||= Pthread.new(name) if Pthread.method_defined?(name)
       load_fiddle
       (@ffi ||= {})[name] ||= Foreigner.new(Fiddle::Function.new(Fiddle.dlopen(nil)[name], args.map { |a| ffi_type(a) }, ffi_type(ret)), args, ret)
     end

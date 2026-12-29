@@ -1,0 +1,2 @@
+use std::fmt; struct F<'a>(&'a u8); impl fmt::LowerHex for F<'_> { fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result { fmt::LowerHex::fmt(self.0, f) } }
+fn main() { let mut n = 10u8; let mut v = vec![1u8, 200]; { let r = &mut n; println!("{:x} {:#04X} {:b} {:o}", r, r, r, *r); println!("{:x} {:02x}", &mut v[1], &r); } println!("{:02x} {:x}", F(&v[0]), F(&v[1])); let c = std::cell::RefCell::new(255u8); println!("{:x} {:e}", *c.borrow(), *c.borrow()); let p = &mut v as *mut _; println!("{}", format!("{:p}", p).starts_with("0x")); }

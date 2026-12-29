@@ -140,6 +140,27 @@ fn number_after(s: &str, from: usize) -> (usize, usize) {
     (s[from..end].parse().unwrap(), end + 1)
 }
 
+// The class, if this is `Class[..]` and nothing else.
+fn one_object(made: &str) -> Option<&str> {
+    let (class, _) = made.split_once('[')?;
+    if class.is_empty() || !made.ends_with(']') || class.contains(|c: char| c == '(' || c == '"' || c == '.' || c.is_whitespace()) {
+        return None;
+    }
+    let mut depth = 0;
+    for (i, c) in made.char_indices() {
+        if c == '[' {
+            depth += 1;
+        }
+        if c == ']' {
+            depth -= 1;
+            if depth == 0 && i + 1 < made.len() {
+                return None;
+            }
+        }
+    }
+    Some(class)
+}
+
 // The functions a piece of text refers to.
 fn mentions(text: &str) -> Vec<usize> {
     text.split('\u{1}').skip(1).filter_map(|s| s[..s.find('\u{2}')?].parse().ok()).collect()
@@ -475,6 +496,8 @@ impl Gen {
         let of_box = is_own(&strip(&c.self_ty));
         let base = if own_impl && sig.user && sig.rname.ends_with(|c: char| c.is_alphanumeric() || c == '_') && name.starts_with("dyn ") {
             format!("{}_on_{}", sig.rname, if is_own(&c.self_ty) { "box" } else if of_box { "box_ref" } else { "ref" })
+        } else if self.cx.beside_table(c) {
+            format!("{}_on_{}", sig.rname, label(&name)) // in Object, next to those of what is in the box
         } else {
             sig.rname.clone()
         };
@@ -569,8 +592,8 @@ impl Gen {
                         }
                     }
                     // `()` can also mean that inference never found out; it gets the benefit of the doubt.
-                    // Not if it had to be a function, though.
-                    let calls = |g: &String| s.bounds.iter().any(|b| b.name == *g && b.bounds.iter().any(|b| matches!(b, Ty::Fn(_, _))));
+                    // Not if it had to be a function or a pointer, though.
+                    let calls = |g: &String| s.bounds.iter().any(|b| b.name == *g && b.bounds.iter().any(|b| matches!(b, Ty::Fn(_, _)) || is_con(b, "Deref")));
                     let known = map.iter().filter(|(g, t)| **t != unit() || calls(g)).map(|(g, t)| (g.clone(), t.clone())).collect();
                     if self.cx.bounds_hold(&s.bounds, &known) {
                         let args = s.generics.iter().map(|g| map.get(g).cloned().unwrap_or(free.clone())).collect();
@@ -934,6 +957,19 @@ impl Gen {
                 out.push(self.resolve(&format!("{}.replace([{})", name, rest), usize::MAX));
                 return;
             }
+            // The same for `static EMPTY: Chunk = Chunk { prev: &EMPTY }`.
+            let object = match text.split_once(" = ") {
+                Some((name, made)) if is_word(name.trim_start_matches('$')) && self.reaches(key, key, &mut HashSet::new()) => one_object(made).map(|class| (name, class, made)),
+                _ => None,
+            };
+            if let Some((name, class, made)) = object {
+                out.push(self.resolve(&format!("{} = {}.allocate", name, class), usize::MAX));
+                for d in deps {
+                    self.emit_const(d, done, out);
+                }
+                out.push(self.resolve(&format!("Rust.fill_with({}, {})", name, made), usize::MAX));
+                return;
+            }
             for d in deps {
                 self.emit_const(d, done, out);
             }
@@ -1243,7 +1279,8 @@ impl Gen {
         for (i, x) in self.instances.iter().enumerate() {
             let own = format!("\u{1}{}\u{2}", i);
             let text = self.resolve(&x.text.replace(&own, &x.name), usize::MAX);
-            let hidden = hidden.iter().find(|(e, _)| x.home == *e || x.home.starts_with(&format!("{}_", e)));
+            let home = if self.cx.is_user(&x.home) { type_name(&x.home) } else { x.home.clone() };
+            let hidden = hidden.iter().find(|(e, _)| home == *e || home.starts_with(&format!("{}_", e)));
             done.push(match hidden {
                 Some((_, names)) => unhide(&text, names),
                 None => text,

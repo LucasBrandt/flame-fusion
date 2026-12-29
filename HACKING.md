@@ -47,7 +47,8 @@ Machinery (cells, drop glue, borrow counting, capacity) is emitted only when the
 Things worth knowing before you start:
 
 - A method in `std.rsi` goes on one line, or it costs every program time: see `src/prelude.rs`. `VERNEUIL_MISSED=1`
-  prints the names that made the compiler start over; those it looks for itself belong in `ASKED`.
+  prints the names that made the compiler start over; those it looks for itself belong in `ASKED`. It also says
+  why a program was compiled a second time. `src/` itself should never be.
 - `src/std/` is real Rust, compiled along with the program and only as far as the program reaches.
   A file there is used if the program (or another such file) says `name::` or `use std::name`. Its
   types are called `std::Duration` inside the compiler and `Std::Duration` in Ruby. A fn with
@@ -118,6 +119,13 @@ Things worth knowing before you start:
   of their own from `args_label`, which numbers what would otherwise read the same.
 - What a program adds to `[T]` goes on `Rust::Slice` as well (`Rust::OnSlices`): part of a list is an
   object of its own, and calling a method on a copy of it would lose the changes.
+- `fn f() -> impl Shape`, where Shape is the program's, has one more type parameter, `impl#ret0`, which the caller
+  does not choose: `Pending::Reveal` waits until it is clear which instance of f is meant, and then
+  `Cx::reveal` checks its body to see what comes out. Until then the caller has a variable that remembers its bounds
+  (`Cx::opaque`), and those can say what methods, arguments and associated types there are (`vouched`).
+  An `impl Iterator`, `impl Fn` or an `impl` of another of std's traits is still what `dyn` would be.
+- `M::Output<T>`, a generic associated type, is a `Ty::Proj` whose owner is `gat~<M, T>`. Worked out, it leaves a tag
+  `gat~N` on the type, so that the T can still be found where the answer, `()` say, has none.
 - Low mode (`cx.low`) is for programs that look at memory: raw pointers used as such, unions,
   transmute, size_of, addresses, C strings, type names. `is_low` in the parser decides from the
   tokens, and code generation can still ask for it with `wants_low`, which starts over. Then a raw

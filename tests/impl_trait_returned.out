@@ -1,0 +1,8 @@
+4 shape 4 8
+circle shape 9 Sq(3.0) 4.5
+Some(3.0) true
+dy circle
+Ok(("x", ("ab", 7)))
+Ok(("rest", "(6")) Err("no digit at \"x\"")
+Ok(("", (1, 2)))
+Err("no digit at \"\"")

@@ -1,0 +1,7 @@
+true true true Some(Greater)
+Some(5) 2 Some(2)
+Some(4) Less
+Less Equal Less Equal
+Some(4) false
+Some(Less)
+true

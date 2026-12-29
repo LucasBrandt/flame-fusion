@@ -1,0 +1,6 @@
+Ok((1, 6)) Err(Soft("not 1|not 2|not 3")) Err(Soft(()))
+Err(Hard("hard"))
+Ok([3, 2])
+Ok(())
+Ok(3) Err("neg -3")
+Err(())

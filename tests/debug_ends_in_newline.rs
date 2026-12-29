@@ -1,0 +1,3 @@
+use std::fmt; struct D; impl fmt::Debug for D { fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result { writeln!(f, "graph {{")?; f.write_str("}\n") } } struct G<'a, T>(&'a T); impl<T: fmt::Debug> fmt::Debug for G<'_, T> { fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result { writeln!(f, "{:?}", self.0) } }
+#[derive(Debug)] struct W(D);
+fn main() { println!("{:?}", D); println!("a {:?}", D); println!("{D:?}"); println!("{:?}", G(&1)); println!("{:?}", W(D)); let v = vec![D]; println!("{v:?}"); println!("{:?}", "x\n"); eprintln!("{:?}", D); println!("{:?}", Some(D)); let e: Result<(), D> = Err(D); println!("{:?}", e.unwrap_err()); }

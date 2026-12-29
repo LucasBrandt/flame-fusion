@@ -1,0 +1,3 @@
+#[derive(Debug)] struct F { items: Vec<i32> }
+fn one(v: Vec<F>) -> Result<i32, usize> { let f = if let Some(s) = v.get(1) { return Err(s.items.len()); } else if let Ok([f]) = <[_; 1]>::try_from(v) { f } else { return Err(99); }; let n = f.items.into_iter().map(|x| x * 2).sum(); Ok(n) }
+fn main() { println!("{:?} {:?} {:?}", one(vec![F { items: vec![1, 2] }]), one(vec![]), one(vec![F { items: vec![] }, F { items: vec![7] }])); let a = <[_; 2]>::try_from(vec!["a", "b"]).unwrap(); println!("{}", a[1].len()); let s = [1u8, 2, 3]; let b = <[_; 2]>::try_from(&s[1..]).unwrap(); println!("{}", b[0].pow(2)); let c = <&[_; 2]>::try_from(&s[..2]).unwrap(); println!("{}", c[1].count_ones()); let r: Result<[i64; 3], Vec<i64>> = <[_; 3]>::try_from(vec![1, 2]); println!("{r:?}"); }

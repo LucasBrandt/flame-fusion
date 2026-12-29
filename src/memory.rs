@@ -304,7 +304,7 @@ impl Gen {
                 if n == "me" || n == "self" || !by_cell {
                     return format!("Rust::Ptr.of({}, {})", n, ty);
                 }
-                if p.segs.len() == 1 && self.name_of(&p.segs[0]).is_some() {
+                if p.segs.len() == 1 && (self.name_of(&p.segs[0]).is_some() || n == "this" && p.segs[0] == "self") {
                     return self.local_place(&n, "at", &ty);
                 }
                 if n.starts_with('$') {

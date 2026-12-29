@@ -138,6 +138,7 @@ enum Pending {
     Join(Ty, Ty),
     CowFrom(Ty, Ty), // `Cow::from(x)`: the types of x and of what the Cow borrows
     Bound(Ty, Ty), // what was passed for a type parameter, and a trait it needs
+    Reveal(Callee, String, Ty), // `-> impl Trait`: which type parameter stands for it, and what the caller has for it
 }
 
 struct Inst {
@@ -214,9 +215,18 @@ pub struct Cx {
     kinds: Vec<char>,
     locals: Vec<Local>,
     looped: Vec<(Ty, usize)>, // what a `for` goes over before its type is known, and the line
+    froms: Vec<(usize, Vec<usize>, Ty)>, // see `number_froms`: the path, the impls, the number
     tries: Vec<(Ty, Ty)>, // for every `?`, the error it meets and the one it returns
     pending: Vec<Pending>,
     pub given: HashMap<String, Vec<Ty>>, // the current function's bounds: see select.rs
+    revealed: HashMap<String, Vec<Ty>>, // what functions that return an `impl Trait` return
+    revealing: Vec<usize>,              // those being looked into
+    pub opaque: HashMap<usize, String>, // the tags of `impl Trait`s nobody knows yet, by variable
+    adopted: HashMap<String, HashMap<String, Ty>>, // see `adopt`
+    projected: RefCell<HashMap<String, Option<Ty>>>, // answers of `project` that stay as they are
+    projected_so_far: RefCell<HashMap<String, Option<Ty>>>, // and those that hold until the next variable gets a type
+    serial: Cell<usize>,
+    gats: RefCell<HashMap<usize, (String, Vec<Ty>)>>, // generic associated types met in this function, and their arguments: see `projection_with`
     pub with_assoc: HashMap<String, Vec<ImplInfo>>, // impls by the associated types they set
     pub const_res: HashMap<usize, (ConstAt, Ty)>,
     pub const_list: HashMap<String, Vec<ConstAt>>,
@@ -300,6 +310,7 @@ fn is_marked(t: &Ty) -> bool {
 // Asked for all the time: these look first, and copy only what they return.
 pub fn peel(t: &Ty) -> Ty {
     match t {
+        Ty::Con(_, args) if args.is_empty() => t.clone(),
         Ty::Con(n, args) => match n.as_str() {
             "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => peel(&args[0]),
             "Pin" => if args.is_empty() { t.clone() } else { peel(&args[0]) }
@@ -326,6 +337,7 @@ fn keep_own(t: &Ty) -> Ty {
 
 fn name_in(t: &Ty) -> &str {
     match t {
+        Ty::Con(n, args) if args.is_empty() => n,
         Ty::Con(n, args) => match n.as_str() {
             "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => name_in(&args[0]),
             "Pin" => if args.is_empty() { n } else { name_in(&args[0]) }
@@ -602,6 +614,7 @@ pub fn op_trait(method: &str) -> &str {
 
 pub fn strip(t: &Ty) -> Ty {
     match t {
+        Ty::Con(_, args) if args.is_empty() => t.clone(),
         Ty::Con(n, args) => match n.as_str() {
             "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => strip(&args[0]),
             "Pin" => if args.is_empty() { t.clone() } else { strip(&args[0]) }
@@ -857,6 +870,10 @@ impl Cx {
                     (Some(t), _) => Some(Box::new(self.lower_in(t, env))),
                     // Signatures are read before anything is concrete: only the bounds can tell.
                     (None, Ty::Param(p)) => self.declared_trait(p, name).map(|t| Box::new(self.lower_in(&t, env))),
+                    (None, Ty::Con(g, args)) if g == "gat~" => match &args[0] {
+                        Ty::Param(p) => self.declared_trait(p, name).map(|t| Box::new(self.lower_in(&t, env))),
+                        _ => None,
+                    },
                     (None, Ty::Var(_)) => match base.as_ref() {
                         // A field's type, in a struct whose arguments are still to be found out.
                         Ty::Con(p, _) => self.declared_trait(p, name).map(|t| Box::new(self.lower_in(&t, env))),
@@ -871,7 +888,35 @@ impl Cx {
     }
 
     // <base as of>::name, worked out if it can be.
+    // `M::Output<T>` may be a `()` that has forgotten its T. A tag remembers it, so that where one of
+    // them has to be another, their Ts are the same.
+    fn projection_with(&self, whole: Ty, name: &str, of: Option<Box<Ty>>) -> Ty {
+        let Ty::Con(_, args) = &whole else { return whole };
+        if self.reading {
+            return Ty::Proj(Box::new(whole), name.to_string(), of); // what it is instead says less
+        }
+        let given = args[1..].to_vec();
+        match self.projection(args[0].clone(), name, of) {
+            Ty::Proj(_, name, of) => Ty::Proj(Box::new(whole), name, of),
+            t => {
+                let places: HashMap<String, Ty> = given.iter().enumerate().map(|(i, t)| (format!("gat#{}", i), t.clone())).collect();
+                let t = self.renormalize(&subst_con(&t, &places));
+                self.serial.set(self.serial.get() + 1);
+                let n = self.serial.get();
+                self.gats.borrow_mut().insert(n, (format!("{}::{}", show(&self.full(&args[0])), name), given));
+                Ty::Tag(format!("gat~{}", n), Box::new(t))
+            }
+        }
+    }
+
     fn projection(&self, base: Ty, name: &str, of: Option<Box<Ty>>) -> Ty {
+        // `type Doubles<I> = By<I, <I as Iterator>::Item>`, and only `Doubles::new(..)` was written.
+        if is_con(&base, "_") {
+            return base;
+        }
+        if is_con(&base, "gat~") {
+            return self.projection_with(base, name, of);
+        }
         let tag = self.tag_of(&base);
         let of = match (of, &tag) {
             (None, Some(tag)) => self.assoc_trait(tag, name).map(|t| Box::new(t)),
@@ -997,7 +1042,10 @@ impl Cx {
                 (Ty::Proj(_, _, _), _) => true,
                 (_, Ty::Con(n, args)) => {
                     // What is still to be found out, like a method's own parameters, can be anything.
-                    let args: Vec<Ty> = args.iter().map(|a| blank_params(&subst(a, map))).collect();
+                    let args: Vec<Ty> = args.iter().map(|a| {
+                        let a = subst(a, map);
+                        blank_params(&if has_proj(&a) { self.renormalize(&a) } else { a }) // `R: Convert<I::Item>`
+                    }).collect();
                     // `I: Iterator<Item = X>` comes as `Iterator<X>`.
                     let items = ["Iterator", "IntoIterator", "DoubleEndedIterator", "ExactSizeIterator"].contains(&n.as_str());
                     // Of `Sub<Days>` and `Sub<Date>`, each with an Output.
@@ -1015,7 +1063,12 @@ impl Cx {
                     });
                     bound && (self.fits(&t, n, &args) || self.forwards(&t, n))
                 }
-                (_, Ty::Fn(_, _)) => con_name(&t) == "fn",
+                // A `&mut F` can be called like the F.
+                (_, Ty::Fn(ps, _)) => match self.unreferenced(&t) {
+                    Ty::Fn(have, _) => have.len() == ps.len(),
+                    Ty::Param(_) | Ty::Var(_) => true, // rustc has seen to it
+                    _ => false,
+                },
                 _ => true,
             };
             if !ok {
@@ -1030,7 +1083,8 @@ impl Cx {
         for (of, b) in bounds_in(bounds) {
             let Ty::Param(n) = &of else { continue };
             let Some(t) = map.get(n).cloned() else { continue };
-            match (&b, self.shallow(&t)) {
+            let t = if let Ty::Fn(_, _) = &b { self.unreferenced(&t) } else { self.shallow(&t) };
+            match (&b, t) {
                 (Ty::Fn(ps, r), Ty::Fn(have, out)) => {
                     for (p, h) in ps.iter().zip(&have) {
                         self.matches(p, h, map);
@@ -1169,6 +1223,7 @@ impl Cx {
             "Display" => !self.is_user(&name) && !["Vec", "Array", "HashMap", "Option", "Result", "tuple", "()"].contains(&name.as_str()),
             "Debug" | "PartialEq" | "Eq" | "Hash" | "PartialOrd" | "Ord" | "Default" | "Clone" if self.is_user(&name) => self.derives(&name, trait_name),
             "Error" => name.contains("Error") && !self.is_user(&name),
+            "Deref" | "DerefMut" if !by_ref && (["()", "tuple", "bool", "char", "str", "Option", "Result", "Array"].contains(&name.as_str()) || is_slice(&t) || is_int(&name) || is_float(&name)) => false,
             // A type of the program's own is made from itself and from what it has a `From` for.
             "Into" if args.first().is_some_and(|to| self.is_user(&con_name(&self.shallow(to)))) => {
                 let to = self.shallow(&args[0]);
@@ -1186,6 +1241,17 @@ impl Cx {
         match self.shallow(t) {
             Ty::RefMut(x) if ["std::Read", "std::Write", "std::BufRead", "std::Seek", "std::fmt::Write"].contains(&trait_name) => {
                 self.implements(&x, trait_name) || self.forwards(&x, trait_name)
+            }
+            _ => false,
+        }
+    }
+
+    // `trait Ext: Shape` with `impl<T: Shape + ?Sized> Ext for T`: a `dyn Shape` has what is in Ext, but not in its table.
+    pub fn beside_table(&self, c: &Callee) -> bool {
+        let sig = &self.sigs[c.sig];
+        match strip(&c.self_ty) {
+            Ty::Con(n, _) if sig.in_trait && sig.user && self.traits.contains_key(&sig.trait_name) => {
+                n.strip_prefix("dyn ").is_some_and(|tr| self.traits.contains_key(tr) && !self.trait_reaches(tr, &sig.trait_name))
             }
             _ => false,
         }
@@ -1278,6 +1344,21 @@ impl Cx {
 
     // <t as _>::name
     pub fn project(&self, t: &Ty, name: &str, of: Option<&Ty>) -> Option<Ty> {
+        let Some(tr) = of.filter(|tr| !self.reading && self.is_user_trait(&con_name(tr))) else { return self.project_now(t, name, of) };
+        // A parser made of parsers made of parsers: every level asks its parts several times over.
+        let (t, tr) = (self.resolved(t), self.resolved(tr));
+        let open = has_var(&t) || has_var(&tr);
+        let key = if open { format!("{:?} {} {:?}", t, name, tr) } else { format!("{} {} {}", show(&t), name, show(&tr)) };
+        let known = if open { &self.projected_so_far } else { &self.projected };
+        if let Some(found) = known.borrow().get(&key) {
+            return found.clone();
+        }
+        let found = self.project_now(&t, name, Some(&tr)).map(|t| if open { t } else { untag(&t) });
+        known.borrow_mut().insert(key, found.clone());
+        found
+    }
+
+    fn project_now(&self, t: &Ty, name: &str, of: Option<&Ty>) -> Option<Ty> {
         let own = self.raw(t);
         if is_own(&own) {
             for i in self.with_assoc.get(name).unwrap_or(&Vec::new()) {
@@ -1337,13 +1418,18 @@ impl Cx {
                 if self.matches(&i.self_ty, &t, &mut map) && self.args_fit(&i.trait_name, &i.args, &args, &t, &mut map) && self.bounds_hold(&i.bounds, &map) {
                     self.settle_map(&i.bounds, &mut map);
                     map.insert("Self".to_string(), t.clone());
-                    return Some(self.renormalize(&subst(&a.ty, &map)));
+                    let found = self.renormalize(&subst(&a.ty, &map));
+                    // `impl<O, A: Parser<Out = O>> Parser for Choice<A>`, and nobody knows A's yet.
+                    return if !self.reading && has_param(&found) { None } else { Some(found) };
                 }
                 later = later || open && !owner.is_empty() && self.matches(&i.self_ty, &t, &mut HashMap::new());
             }
         }
         if later {
             return None; // `<G as Index<_>>::Output`: it depends
+        }
+        if !owner.is_empty() && self.is_user_trait(owner) {
+            return None; // `<P as Parser<_>>::Error` is none of std's
         }
         match name {
             "=Idx" => match &t {
@@ -1368,9 +1454,20 @@ impl Cx {
                 (_, Ty::Con(_, item)) => item.first().cloned(),
                 _ => None,
             },
+            "Output" if tr == "Index" || tr == "IndexMut" || tr.is_empty() && ["Vec", "Array", "VecDeque"].contains(&con_name(&t).as_str()) => match &t {
+                Ty::Con(n, _) if n != "HashMap" && n != "BTreeMap" && args.first().is_some_and(|i| is_con(i, "_") || matches!(self.shallow(i), Ty::Var(_) | Ty::Param(_) | Ty::Proj(_, _, _))) => None,
+                Ty::Con(n, of) if n == "Vec" || n == "Array" || n == "VecDeque" => {
+                    let part = args.first().is_some_and(|i| is_range(&self.shallow(i)));
+                    of.first().map(|x| if part { slice_of(x.clone()) } else { x.clone() })
+                }
+                Ty::Con(n, of) if n == "HashMap" || n == "BTreeMap" => of.get(1).cloned(),
+                Ty::Con(n, _) if n == "String" || n == "str" => Some(con("str")),
+                _ => None,
+            },
             "Output" => match &t {
                 Ty::Con(n, args) if n == "Future" => Some(args[0].clone()),
                 Ty::Fn(_, r) => Some(*r.clone()),
+                _ if self.is_user(&con_name(&t)) => None,
                 _ => Some(strip(&t)),
             },
             "Target" => self.deref_step(&t),
@@ -1432,10 +1529,20 @@ impl Cx {
         self.fresh_kind('a')
     }
 
+    // The same behind all references.
+    fn unreferenced(&self, t: &Ty) -> Ty {
+        let mut t = self.shallow(t);
+        while let Ty::Ref(x) | Ty::RefMut(x) = &t {
+            t = self.shallow(x);
+        }
+        t
+    }
+
     // What a type is at the top, with variables and tags looked through.
     pub fn shallow(&self, t: &Ty) -> Ty {
         let t = self.root(t);
         match t {
+            Ty::Con(_, args) if args.is_empty() => t.clone(),
             Ty::Con(n, args) => match n.as_str() {
                 "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => self.shallow(&args[0]),
                 "Pin" => if args.is_empty() { t.clone() } else { self.shallow(&args[0]) }
@@ -1526,7 +1633,11 @@ impl Cx {
 
     // The type with everything inference found out filled in, ready to be matched on.
     pub fn full(&self, t: &Ty) -> Ty {
-        peel(&self.exact(t))
+        // An i32 or a String, as most are, needs only one copy.
+        match self.root(t) {
+            Ty::Con(_, args) if args.is_empty() => self.root(t).clone(),
+            _ => peel(&self.exact(t)),
+        }
     }
 
     // The same, but a Box or an Arc stays one, also behind references: `impl Name for &T` is about
@@ -1544,6 +1655,8 @@ impl Cx {
                 _ => unit(),
             },
             Ty::Con(n, args) if n == "given" => self.exact(&args[0]),
+            // A struct is one type, whether or not its iterator is known to own nothing.
+            Ty::Con(n, args) if self.is_user(n) => Ty::Con(n.clone(), args.iter().map(|a| forget_borrowed(&self.exact(a))).collect()),
             Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(|a| self.exact(a)).collect()),
             Ty::Ref(inner) => ref_to(self.exact(inner)),
             Ty::RefMut(inner) => mut_to(self.exact(inner)),
@@ -1616,6 +1729,20 @@ impl Cx {
         }
     }
 
+    fn same_gat(&mut self, a: &Ty, b: &Ty) {
+        let (Ty::Tag(n, _), Ty::Tag(m, _)) = (a, b) else { return };
+        if n == m || !n.starts_with("gat~") || !m.starts_with("gat~") {
+            return;
+        }
+        let find = |tag: &String| self.gats.borrow().get(&tag[4..].parse::<usize>().unwrap()).cloned();
+        let (Some(x), Some(y)) = (find(n), find(m)) else { return };
+        if x.0 == y.0 {
+            for (a, b) in x.1.iter().zip(&y.1) {
+                self.unify(a, b);
+            }
+        }
+    }
+
     fn bind_var(&mut self, v: usize, t: &Ty) {
         if self.occurs(v, t) {
             return;
@@ -1641,22 +1768,41 @@ impl Cx {
                 _ => return,
             }
         }
-        self.bind[v] = Some(t.clone());
+        // `<[_; 8] as Array>::Item`, from the Target of some Deref: what that is may show later.
+        let settled = if has_proj(t) { self.holes(t) } else { t.clone() };
+        if self.bind[v].is_none() && settled != Ty::Var(v) {
+            self.bind[v] = Some(settled);
+        }
+        self.forget_open();
+    }
+
+    fn forget_open(&self) {
+        if !self.projected_so_far.borrow().is_empty() {
+            self.projected_so_far.borrow_mut().clear();
+        }
     }
 
     // rustc has already accepted the program, so a mismatch here is a coercion, never a user
     // error. Learn what we can and move on.
     pub fn unify(&mut self, a: &Ty, b: &Ty) {
+        // Mostly it is an i32 and an i32, and nothing needs a copy to see that.
+        if let (Ty::Con(n, xs), Ty::Con(m, ys)) = (self.root(a), self.root(b)) {
+            if n == m && xs.is_empty() && ys.is_empty() && self.gats.borrow().is_empty() {
+                return;
+            }
+        }
         let (ta, tb) = (self.tagged(a), self.tagged(b));
+        self.same_gat(&ta, &tb);
         let a = self.raw(&ta);
         let b = self.raw(&tb);
         match (&a, &b) {
             (Ty::Var(x), Ty::Var(y)) => {
                 if x != y {
-                    if self.kinds[*x] == 'a' {
-                        self.bind[*x] = Some(b.clone());
-                    } else {
-                        self.bind[*y] = Some(a.clone());
+                    let (from, to, t) = if self.kinds[*x] == 'a' { (*x, *y, b.clone()) } else { (*y, *x, a.clone()) };
+                    self.bind[from] = Some(t);
+                    self.forget_open();
+                    if let (Some(tag), false) = (self.opaque.get(&from).cloned(), self.opaque.contains_key(&to)) {
+                        self.opaque.insert(to, tag);
                     }
                 }
             }
@@ -1834,6 +1980,7 @@ impl Cx {
 
     fn known(&self, t: &Ty) -> bool {
         match self.bare(t) {
+            Ty::Con(n, args) if n == "gat~" => self.known(&args[0]),
             Ty::Var(v) => self.kinds[*v] != 'a',
             _ => true,
         }
@@ -1855,6 +2002,49 @@ impl Cx {
     }
 
     // `f::<I>(it: Peekable<I>)`: all that is left of `I` is what it iterates over.
+    // An `impl Trait<X>` whose type nobody knows yet, where a `Trait<Y>` is needed: X is Y.
+    fn vouched(&mut self, of: &Ty, tr: &Ty) -> bool {
+        let (Some(tag), Ty::Con(name, want)) = (self.tag_of(of), tr) else { return false };
+        let all = self.promises(&tag);
+        if all.iter().filter(|b| is_con(b, name)).count() > 1 {
+            return false; // `T: From<A> + From<B>`
+        }
+        for b in all {
+            if let Ty::Con(n, have) = &b {
+                if n == name {
+                    let (have, want) = (self.trait_args(n, have, of), self.trait_args(n, want, of));
+                    for (h, w) in have.iter().zip(&want) {
+                        if !is_con(h, "_") && !is_con(w, "_") {
+                            self.unify(h, w);
+                        }
+                    }
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    // The same for `<impl Trait<Out = X> as Trait>::Out`.
+    fn vouched_type(&mut self, of: &Ty, name: &str, tr: Option<&Ty>, out: &Ty) -> bool {
+        let Some(tag) = self.tag_of(of) else { return false };
+        let key = format!("={}", name);
+        for b in self.promises(&tag) {
+            if let Ty::Con(n, have) = &b {
+                if tr.is_none_or(|t| con_name(t) == *n) {
+                    if let Some(Ty::Con(_, x)) = have.iter().find(|a| is_con(a, &key)) {
+                        if let Some(t) = tr {
+                            self.vouched(of, t);
+                        }
+                        self.unify(&x[0], out);
+                        return true;
+                    }
+                }
+            }
+        }
+        false
+    }
+
     fn assume_iters(&mut self) {
         let mut found = Vec::new();
         for p in &self.pending {
@@ -1903,6 +2093,7 @@ impl Cx {
                     return;
                 }
             }
+            Pending::Assoc(of, name, tr, out) if !self.known(of) && self.vouched_type(of, name, tr.as_deref(), out) => return,
             Pending::Assoc(of, name, tr, out) => {
                 if let (Ty::Var(v), "=Idx") = (self.shallow(of), name.as_str()) {
                     if self.kinds[v] == 'i' {
@@ -1916,11 +2107,32 @@ impl Cx {
                     all.is_some_and(|l| l.iter().filter(|i| self.matches(&i.self_ty, of, &mut HashMap::new())).count() > 1)
                 });
                 if self.known(of) && !some_number {
-                    if let Some(t) = self.project(of, name, tr.as_deref()) {
+                    let found = match self.raw(of) {
+                        whole if is_con(&whole, "gat~") => Some(self.projection(whole, name, tr.clone())).filter(|t| !matches!(t, Ty::Proj(_, _, _))),
+                        _ => self.project(of, name, tr.as_deref()),
+                    };
+                    let solved = found.is_some();
+                    if let Some(t) = found {
                         let t = self.holes(&t);
                         self.unify(out, &t);
                     }
-                    return;
+                    // Perhaps once more is known: `<fn(&str) -> _ as Parser<_>>::Error`.
+                    let open = tr.as_ref().is_some_and(|tr| self.is_user_trait(&con_name(tr)) && has_var(&self.resolved(tr))) || has_var(&self.resolved(of));
+                    if solved || !open {
+                        return;
+                    }
+                    if let Some(Ty::Con(n, args)) = tr.as_deref().filter(|tr| self.is_user_trait(&con_name(tr))) {
+                        // Only one impl can be meant. What it calls `name` may still be open, but then it is
+                        // that parameter of the impl's: `type Error = E`.
+                        let (t, args) = (self.resolved(of), args.iter().filter(|a| !is_binding(a)).map(|a| self.resolved(a)).collect());
+                        let found = self.impls_for(&t, n, &args);
+                        if let (1, Some(a)) = (found.len(), found.first().and_then(|i| i.assoc.iter().find(|a| a.name == *name))) {
+                            let map = self.adopt(&found[0], of, &t, n, &args);
+                            let t = self.holes(&subst(&a.ty, &map));
+                            self.unify(out, &t);
+                            return;
+                        }
+                    }
                 }
             }
             Pending::Join(item, out) => {
@@ -1970,6 +2182,12 @@ impl Cx {
             }
             Pending::TryInto(from, to, err) => {
                 if self.known(from) && self.known(to) {
+                    // `<[_; 2]>::try_from(items)`
+                    if let (Ty::Con(n, a), Ty::Con(m, b)) = (strip(&self.shallow(from)), strip(&self.shallow(to))) {
+                        if (n == "Vec" || n == "Array") && m == "Array" {
+                            self.unify(&a[0], &b[0]);
+                        }
+                    }
                     let e = self.try_error(from, to);
                     self.unify(err, &e);
                     return;
@@ -1990,6 +2208,13 @@ impl Cx {
                     return;
                 }
             }
+            Pending::Reveal(c, name, v) => {
+                if let Some(t) = self.reveal(c, name) {
+                    self.unify(v, &t);
+                    return;
+                }
+            }
+            Pending::Bound(of, tr) if self.vouched(of, tr) => return,
             Pending::Bound(of, tr) => {
                 if self.settled_by(of, tr) {
                     return;
@@ -2304,7 +2529,11 @@ impl Cx {
             }
             let mut map = HashMap::new();
             if self.matches(&s.self_ty, &t, &mut map) && self.bounds_hold(&s.bounds, &map) {
-                if !s.trait_name.is_empty() { from_traits.push(id) } else if !s.user || self.sees(self.defs[id].seen_in) { own.push(id) }
+                if !s.trait_name.is_empty() {
+                    from_traits.push(id)
+                } else if if s.user { self.sees(self.defs[id].seen_in) } else { !self.named.contains_key(name) || self.has_shape(&t, name) } {
+                    own.push(id)
+                }
             }
         }
         // What a number can do by itself comes before a trait that calls something the same.
@@ -2317,6 +2546,10 @@ impl Cx {
             if own.is_empty() {
                 own = self.prelude(if is_int(&key) { "Int" } else { "Float" }, name);
             }
+        }
+        // And every kind of range has this one.
+        if own.is_empty() && !from_traits.is_empty() && name == "contains" && is_range(&t) {
+            own = self.prelude("Range", name);
         }
         // `impl From<Mine> for u32` comes on top of the conversions u32 already has.
         if (name == "from" || name == "try_from") && !self.is_user(&key) && !from_traits.is_empty() {
@@ -2352,7 +2585,10 @@ impl Cx {
             return from_traits;
         }
         if key.starts_with("dyn ") {
-            return self.in_trait(&key[4..], name);
+            let ids = self.in_trait(&key[4..], name);
+            if !ids.is_empty() {
+                return ids;
+            }
         }
         for id in blanket_keys(&t).iter().flat_map(|k| self.under(k, name)) {
             let s = &self.sigs[id];
@@ -2410,6 +2646,22 @@ impl Cx {
         ids
     }
 
+    // `impl<T, E> Option<Result<T, E>> { fn transpose(self) .. }`: std has some methods only for what holds the right
+    // thing. For anything else, one that the program has added is meant.
+    fn has_shape(&self, t: &Ty, name: &str) -> bool {
+        let (n, item) = match t {
+            Ty::Con(n, a) if (n == "Option" || n == "Result") && !a.is_empty() => (n.as_str(), self.shallow(&a[0])),
+            _ => return true,
+        };
+        let inner = match (name, n) {
+            ("cloned" | "copied", _) => return is_borrow(&item) || matches!(item, Ty::Var(_)),
+            ("transpose", "Option") | ("flatten", "Result") => "Result",
+            ("transpose", _) | ("flatten", _) => "Option",
+            _ => return true,
+        };
+        matches!(item, Ty::Var(_)) || is_con(&item, inner)
+    }
+
     fn prelude(&self, key: &str, name: &str) -> Vec<usize> {
         self.under(key, name).into_iter().filter(|i| !self.sigs[*i].user).collect()
     }
@@ -2423,6 +2675,15 @@ impl Cx {
         let std = if line != 0 && !args.is_empty() { self.std_way(on, ids) } else { None };
         if ids.len() == 1 && std.is_none() || args.is_empty() {
             return ids[0];
+        }
+        // Of `From<i8>` and `From<i32>`, a plain 3 takes the i32.
+        if let Ty::Var(v) = self.shallow(&args[0]) {
+            if self.kinds[v] != 'a' && ids.len() > 1 {
+                let plain = self.full(&args[0]);
+                if let Some(id) = ids.iter().find(|i| self.sigs[**i].params.first().is_some_and(|p| *p == plain)) {
+                    return *id;
+                }
+            }
         }
         // `extend<I: IntoIterator<Item = A>>` and the same for B differ in nothing but the bound.
         for (arg, strict) in [(self.own(&args[0]), true), (self.shallow(&args[0]), true), (self.own(&args[0]), false), (self.shallow(&args[0]), false)] {
@@ -2468,6 +2729,22 @@ impl Cx {
         self.is_user(&con_name(&on)) && !has_var(&on) && self.full_own(&on) == self.full_own(&x)
     }
 
+    // `V::from(x)` with `From<u8>` and `From<i32>`, and x some number that may turn out to be either: the
+    // impls to choose from once that is known.
+    fn number_froms(&self, id: usize, arg: &Ty) -> Vec<usize> {
+        let open = matches!(self.shallow(arg), Ty::Var(v) if self.kinds[v] != 'a');
+        let s = &self.sigs[id];
+        if !open || !s.user || s.trait_name != "From" {
+            return Vec::new();
+        }
+        let numbers = |i: &usize| {
+            let of = &self.sigs[*i];
+            of.self_ty == s.self_ty && of.generics.is_empty() && of.params.first().is_some_and(|p| self.matches(p, arg, &mut HashMap::new()))
+        };
+        let found: Vec<usize> = self.under(&key_of(&s.self_ty), "from").into_iter().filter(numbers).collect();
+        if found.len() > 1 && found.contains(&id) { found } else { Vec::new() }
+    }
+
     // Std's own version of a method that the program implements for one of std's types, with
     // another type for the argument.
     fn std_way(&self, on: &Ty, ids: &Vec<usize>) -> Option<usize> {
@@ -2510,7 +2787,17 @@ impl Cx {
             let mut map = HashMap::new();
             s.user && s.trait_name == "FromIterator" && s.trait_args.len() == 1 && self.matches(&s.self_ty, t, &mut map) && self.matches(&s.trait_args[0], item, &mut map)
         };
-        self.lookup_all(t, "from_iter").into_iter().filter(fits).collect()
+        let found: Vec<usize> = self.lookup_all(t, "from_iter").into_iter().filter(fits).collect();
+        if found.len() < 2 {
+            return found;
+        }
+        // `impl<T: Into<V>> FromIterator<T>` and `impl<K: Into<String>, T: Into<V>> FromIterator<(K, T)>`
+        let vouched: Vec<usize> = found.iter().copied().filter(|i| {
+            let s = &self.sigs[*i];
+            let mut map = HashMap::new();
+            self.matches(&s.self_ty, t, &mut map) && self.matches(&s.trait_args[0], item, &mut map) && self.bounds_hold(&s.bounds, &map)
+        }).collect();
+        if vouched.is_empty() { found } else { vouched }
     }
 
     pub fn from_iter(&mut self, t: &Ty, from: &Ty) -> Option<Callee> {
@@ -2675,7 +2962,10 @@ impl Cx {
     // The program's own impls of an operator for `t`. A method that happens to be called `mul` but
     // belongs to another trait is no operator.
     fn operator(&self, t: &Ty, method: &str) -> Vec<usize> {
-        self.lookup(t, method).into_iter().filter(|i| self.sigs[*i].user && self.sigs[*i].trait_name == op_trait(method)).collect()
+        let ours = |ids: Vec<usize>| ids.into_iter().filter(|i| self.sigs[*i].user && self.sigs[*i].trait_name == op_trait(method)).collect::<Vec<_>>();
+        let found = self.lookup(t, method);
+        // The type may have a `neg` of its own next to that of its `impl Neg`, but `-x` never means that.
+        if found.first().is_some_and(|i| self.sigs[*i].user && self.sigs[*i].trait_name.is_empty()) { ours(self.lookup_all(t, method)) } else { ours(found) }
     }
 
     // What `t` uses for one particular trait's method, whatever else shares the name.
@@ -2754,6 +3044,16 @@ impl Cx {
                 self.settle_map(&s.bounds, &mut map);
                 let mut args: Vec<Ty> = Vec::new();
                 for g in s.generics.iter().take(s.n_impl) {
+                    // Of the I in `impl<I: Iterator> Mine for Peekable<I>` there is only what it iterates over.
+                    let spent = |t: &Ty| matches!(t, Ty::Con(n, a) if n == "Iter" && matches!(a.first(), Some(Ty::Proj(of, name, _)) if name == "Item" && **of == Ty::Param(g.clone())));
+                    if !map.contains_key(g) && spent(&s.self_ty) {
+                        map.insert(g.clone(), peel(&out.self_ty));
+                    }
+                    // `impl<K, V, S: BuildHasher> Mine for HashMap<K, V, S>`: a type that names no hasher has std's.
+                    let hashes = |t: &Ty| matches!(t, Ty::Con(n, a) if (n == "HashMap" && a.len() == 3 || n == "HashSet" && a.len() == 2) && a[a.len() - 1] == Ty::Param(g.clone()));
+                    if !map.contains_key(g) && hashes(&s.self_ty) {
+                        map.insert(g.clone(), con("std::RandomState"));
+                    }
                     match map.get(g) {
                         Some(t) => args.push(t.clone()),
                         None => die(0, &format!("cannot tell what `{}` of this impl is for `{}`", g, show(&out.self_ty))),
@@ -2833,6 +3133,9 @@ impl Cx {
             return None;
         }
         let cur = if is_own(&self.raw(t)) { self.raw(t) } else { self.shallow(t) };
+        if is_range(&self.unreferenced(t)) && !self.prelude("Range", name).is_empty() {
+            return None; // std.rsi has it once for all kinds of range
+        }
         let here = self.ours(&cur, name)?;
         let of = |list: &Vec<usize>, kind: SelfKind| list.iter().copied().find(|i| self.sigs[*i].self_kind == kind);
         let inherent = |i: &usize| self.sigs[*i].trait_name.is_empty();
@@ -3029,6 +3332,12 @@ impl Cx {
                     }
                 }
                 self.assume_iters();
+                let place = chain[chain.len() - 1].clone();
+                if let (false, Some((id, recv, bound))) = (self.known(&cur), self.by_bound(&place, name)) {
+                    let mut res = self.found(id, recv, chain, false);
+                    res.bound = Some(bound);
+                    return Some(res);
+                }
                 if !self.known(&cur) {
                     die(line, &format!("cannot infer the receiver type of `.{}()`; add an annotation", name));
                 }
@@ -3361,11 +3670,16 @@ impl Cx {
         if sig.in_trait {
             let object = self.shallow(&strip(&st));
             let own: Vec<Ty> = self.traits.get(&sig.trait_name).map(|def| def.generics.iter().filter_map(|g| map.get(&g.name).cloned()).collect()).unwrap_or_default();
-            if !own.is_empty() && matches!(object, Ty::Fn(_, _) | Ty::Con(_, _)) {
+            let plain = own.is_empty();
+            if !plain && matches!(object, Ty::Fn(_, _) | Ty::Con(_, _)) {
                 // `number.map(..)`, for a function: which `Parser<T>` it is, its signature says. For anything else its
                 // impl does, and a `dyn Parser<i64>` says so itself.
                 self.pending.push(Pending::Bound(object, Ty::Con(sig.trait_name.clone(), own)));
                 self.solve_pending();
+            }
+            if plain && self.is_user_trait(&sig.trait_name) {
+                // A default method: which impl it comes along with can say more about both.
+                self.pending.push(Pending::Bound(st.clone(), Ty::Con(sig.trait_name.clone(), Vec::new())));
             }
         }
         if let ("Cow", "from", Ty::Con(_, of), false) = (sig.owner.as_str(), sig.name.as_str(), &st, sig.user) {
@@ -3404,7 +3718,7 @@ impl Cx {
                     self.pending.push(Pending::Assoc(of, "=Idx".to_string(), None, item));
                 }
                 Ty::Con(tr, args) => {
-                    if self.traits.contains_key(tr) || tr == "Into" || tr == "FromIterator" || tr == "Borrow" || OPEN_TO_ALL.contains(&tr.as_str()) && self.impls.contains_key(tr) {
+                    if self.traits.contains_key(tr) || tr == "Into" || tr == "FromIterator" || tr == "Borrow" || tr == "From" && self.is_user(&con_name(&self.shallow(&of))) || OPEN_TO_ALL.contains(&tr.as_str()) && self.impls.contains_key(tr) {
                         let wanted: Vec<Ty> = args.iter().filter(|a| !is_binding(a)).map(|a| subst(a, &map)).collect();
                         let mut open = Vec::new();
                         for a in &wanted {
@@ -3431,14 +3745,103 @@ impl Cx {
             let t = subst(p, &map);
             params.push(self.holes(&t));
         }
+        let args: Vec<Ty> = sig.generics.iter().map(|g| map[g].clone()).collect();
+        let callee = Callee { sig: id, args, self_ty: st };
+        for g in sig.generics.iter().filter(|g| g.starts_with("impl#ret")) {
+            // What the function returns is its own business. The caller has the bounds.
+            let v = map[g].clone();
+            let tag = format!("impl~{}", self.bind.len());
+            let bounds: Vec<Ty> = bounds_in(&sig.bounds).iter().filter(|(of, _)| *of == Ty::Param(g.clone())).map(|(_, b)| subst(b, &map)).collect();
+            for b in bounds {
+                let b = self.holes(&b);
+                self.given.entry(tag.clone()).or_insert_with(Vec::new).push(b);
+            }
+            self.env.insert(tag.clone(), v.clone());
+            if let Ty::Var(n) = &v {
+                self.opaque.insert(*n, tag.clone());
+            }
+            map.insert(g.clone(), Ty::Tag(tag, Box::new(v.clone())));
+            self.pending.push(Pending::Reveal(callee.clone(), g.clone(), v));
+        }
         let r = subst(&sig.ret, &map);
         let ret = self.holes(&r);
-        let args: Vec<Ty> = sig.generics.iter().map(|g| map[g].clone()).collect();
-        if sig.user && sig.in_trait && sig.n_impl > 0 && self.own_trait(&sig.trait_name) {
-            // `<Page>::show()`, with an `impl Show<u8> for Page`: the impl says what stands for the trait's T.
-            self.pending.push(Pending::Bound(st.clone(), Ty::Con(sig.trait_name.clone(), args[..sig.n_impl].to_vec())));
+        Inst { params, ret, callee }
+    }
+
+    // The type behind the `impl Trait` that `c` returns, once it is clear what `c` is: whatever comes
+    // out of checking its body.
+    fn reveal(&mut self, c: &Callee, name: &str) -> Option<Ty> {
+        let sig = Rc::clone(&self.sigs[c.sig]);
+        let mut c = Callee { sig: c.sig, args: c.args.iter().map(|a| self.resolved(a)).collect(), self_ty: self.resolved(&c.self_ty) };
+        let is_open = |g: &String| g.starts_with("impl#ret");
+        if has_var(&c.self_ty) || sig.generics.iter().zip(&c.args).any(|(g, a)| !is_open(g) && has_var(a)) {
+            return None;
         }
-        Inst { params, ret, callee: Callee { sig: id, args, self_ty: st } }
+        for (g, a) in sig.generics.iter().zip(c.args.iter_mut()) {
+            if is_open(g) {
+                *a = con("_");
+            }
+        }
+        let c = self.close(&c);
+        let sig = Rc::clone(&self.sigs[c.sig]);
+        let which = sig.generics.iter().filter(|g| is_open(g)).position(|g| g == name)?;
+        let key = format!("{} {} {:?}", c.sig, show(&c.self_ty), c.args.iter().map(|a| show(a)).collect::<Vec<_>>());
+        if let Some(found) = self.revealed.get(&key) {
+            return found.get(which).cloned();
+        }
+        if sig.in_trait && !self.defs[c.sig].body.is_some() || self.revealing.contains(&c.sig) {
+            return None;
+        }
+        self.revealing.push(c.sig);
+        let mut aside = Cx::default();
+        self.trade(&mut aside);
+        self.infer_fn(&c);
+        let found: Vec<Ty> = sig.generics.iter().filter(|g| is_open(g)).map(|g| untag(&self.full_own(&self.env[g]))).collect();
+        self.trade(&mut aside);
+        self.revealing.pop();
+        let one = found.get(which).cloned();
+        self.revealed.insert(key, found);
+        one
+    }
+
+    // Puts away everything that is known about the function being checked, or gets it back.
+    fn trade(&mut self, other: &mut Cx) {
+        if self.revealing.len() > 1 && self.revealing[..self.revealing.len() - 1].contains(&self.revealing[self.revealing.len() - 1]) || other.types.is_empty() {
+            other.types = self.types.clone();
+        } else {
+            std::mem::swap(&mut self.types, &mut other.types);
+        }
+        std::mem::swap(&mut self.locals, &mut other.locals);
+        std::mem::swap(&mut self.bind, &mut other.bind);
+        std::mem::swap(&mut self.kinds, &mut other.kinds);
+        std::mem::swap(&mut self.pending, &mut other.pending);
+        std::mem::swap(&mut self.tries, &mut other.tries);
+        std::mem::swap(&mut self.froms, &mut other.froms);
+        std::mem::swap(&mut self.want, &mut other.want);
+        std::mem::swap(&mut self.expect, &mut other.expect);
+        std::mem::swap(&mut self.res, &mut other.res);
+        std::mem::swap(&mut self.calls, &mut other.calls);
+        std::mem::swap(&mut self.chains, &mut other.chains);
+        std::mem::swap(&mut self.once, &mut other.once);
+        std::mem::swap(&mut self.indexed, &mut other.indexed);
+        std::mem::swap(&mut self.derefs, &mut other.derefs);
+        std::mem::swap(&mut self.const_res, &mut other.const_res);
+        std::mem::swap(&mut self.mut_inner, &mut other.mut_inner);
+        std::mem::swap(&mut self.ref_binds, &mut other.ref_binds);
+        std::mem::swap(&mut self.env, &mut other.env);
+        std::mem::swap(&mut self.gats, &mut other.gats);
+        std::mem::swap(&mut self.opaque, &mut other.opaque);
+        std::mem::swap(&mut self.adopted, &mut other.adopted);
+        self.forget_open();
+        std::mem::swap(&mut self.given, &mut other.given);
+        std::mem::swap(&mut self.fmt_bounds, &mut other.fmt_bounds);
+        std::mem::swap(&mut self.rets, &mut other.rets);
+        std::mem::swap(&mut self.loops, &mut other.loops);
+        std::mem::swap(&mut self.passed, &mut other.passed);
+        std::mem::swap(&mut self.in_lib, &mut other.in_lib);
+        std::mem::swap(&mut self.scope_of, &mut other.scope_of);
+        std::mem::swap(&mut self.trait_of, &mut other.trait_of);
+        std::mem::swap(&mut self.strict, &mut other.strict);
     }
 
     // ---- functions ----
@@ -3450,6 +3853,7 @@ impl Cx {
         self.pending = Vec::new();
         self.tries = Vec::new();
         self.looped = Vec::new();
+        self.froms = Vec::new();
         self.want = None;
         self.expect = HashMap::new();
         self.res = HashMap::new();
@@ -3466,6 +3870,10 @@ impl Cx {
         self.mut_inner = HashMap::new();
         self.ref_binds = HashMap::new();
         self.held.borrow_mut().clear();
+        self.gats = RefCell::new(HashMap::new());
+        self.opaque = HashMap::new();
+        self.adopted = HashMap::new();
+        self.forget_open();
     }
 
     // Sets up the types one instance stands for.
@@ -3526,7 +3934,29 @@ impl Cx {
 
     pub fn infer_fn(&mut self, c: &Callee) {
         self.enter(c);
+        for g in &Rc::clone(&self.sigs[c.sig]).generics {
+            if g.starts_with("impl#ret") && is_con(&self.env[g], "_") {
+                let v = self.fresh();
+                self.env.insert(g.clone(), v);
+            }
+        }
         self.tag_env(c);
+        for (of, b) in bounds_in(&Rc::clone(&self.sigs[c.sig]).bounds) {
+            // What it returns has to be what it says, and that can decide what is left open in it.
+            if let (Ty::Param(g), Ty::Con(tr, args)) = (&of, &b) {
+                if g.starts_with("impl#ret") && self.traits.contains_key(tr) {
+                    let v = self.env[g].clone();
+                    let plain = Ty::Con(tr.clone(), args.iter().filter(|a| !is_binding(a)).map(|a| self.concrete(a)).collect());
+                    for a in args.iter().filter(|a| is_binding(a)) {
+                        if let Ty::Con(n, x) = a {
+                            let x = self.concrete(&x[0]);
+                            self.pending.push(Pending::Assoc(untag(&v), n[1..].to_string(), Some(Box::new(plain.clone())), x));
+                        }
+                    }
+                    self.pending.push(Pending::Bound(untag(&v), plain));
+                }
+            }
+        }
         let f = Rc::clone(&self.defs[c.sig]);
         let s = self.sigs[c.sig].clone();
         self.scope_of = f.scope;
@@ -3568,6 +3998,12 @@ impl Cx {
         for (t, line) in std::mem::take(&mut self.looped) {
             if self.item_of(&t).is_none() {
                 die(line, &format!("cannot iterate over `{}`", show(&self.full(&t))));
+            }
+        }
+        for (at, ids, arg) in std::mem::take(&mut self.froms) {
+            let arg = self.full(&arg);
+            if let (Some(id), Some(c)) = (ids.iter().find(|i| self.sigs[**i].params[0] == arg), self.calls.get_mut(&at)) {
+                c.sig = *id;
             }
         }
         self.untag_env();
@@ -3631,8 +4067,8 @@ impl Cx {
     // `T: Trait<X>` with one of them not fully known: if only one impl can be meant, that says
     // what they are. `connect(("localhost", 80))`: the 80 is a u16, because only that has an impl.
     // False if it is worth asking again later.
-    fn settled_by(&mut self, of: &Ty, tr: &Ty) -> bool {
-        let of = self.resolved(of);
+    fn settled_by(&mut self, whole: &Ty, tr: &Ty) -> bool {
+        let of = self.resolved(whole);
         let (name, args) = match tr {
             Ty::Con(n, args) => (n.clone(), args.iter().map(|a| self.resolved(a)).collect::<Vec<_>>()),
             _ => return true,
@@ -3641,6 +4077,14 @@ impl Cx {
             if self.kinds[v] == 'a' {
                 return false;
             }
+        }
+        if let ("Borrow", Some(to)) = (name.as_str(), args.first()) {
+            // Everything can be borrowed as itself, and only these as something else.
+            let more = ["String", "Vec", "Array", "Rc", "Cow", "std::OsString", "std::PathBuf", "std::CString"].contains(&con_name(&of).as_str()) || self.impls.contains_key("Borrow") && self.is_user(&con_name(&of));
+            if matches!(to, Ty::Var(_)) && !more && !is_own(&self.own(whole)) {
+                self.unify(to, &of);
+            }
+            return !more || !matches!(to, Ty::Var(_));
         }
         if let ("Into", Some(to)) = (name.as_str(), args.first()) {
             // `impl From<usize> for Options` is what makes a usize `Into<Options>`.
@@ -3704,33 +4148,50 @@ impl Cx {
                 return true;
             }
         }
-        let mut found: Vec<ImplInfo> = Vec::new();
-        for i in self.impls.get(&name).unwrap_or(&Vec::new()) {
-            let mut map = HashMap::new();
-            if self.matches(&i.self_ty, &of, &mut map) && self.args_fit(&name, &i.args, &args, &of, &mut map) && self.bounds_hold(&i.bounds, &map) {
-                found.push(i.clone());
-            }
-        }
+        let found = self.impls_for(&of, &name, &args);
         if found.len() != 1 {
             return found.is_empty();
         }
+        self.adopt(&found[0], whole, &of, &name, &args);
+        true
+    }
+
+    fn impls_for(&self, of: &Ty, name: &str, args: &Vec<Ty>) -> Vec<ImplInfo> {
+        let mut found = Vec::new();
+        for i in self.impls.get(name).unwrap_or(&Vec::new()) {
+            let mut map = HashMap::new();
+            if self.matches(&i.self_ty, of, &mut map) && self.args_fit(name, &i.args, args, of, &mut map) && self.bounds_hold(&i.bounds, &map) {
+                found.push(i.clone());
+            }
+        }
+        found
+    }
+
+    // `whole` has its `name<args>` from this impl: what that says about all of them, and what the impl's
+    // own parameters are then.
+    fn adopt(&mut self, found: &ImplInfo, whole: &Ty, of: &Ty, name: &str, args: &Vec<Ty>) -> HashMap<String, Ty> {
+        // Each question about a parser made of parsers asks the same of its parts.
+        let key = format!("{:?} {} {:?}", of, name, args);
+        if let Some(map) = self.adopted.get(&key) {
+            return map.clone();
+        }
         let mut map = HashMap::new();
-        for g in &found[0].bounds {
+        for g in &found.bounds {
             let v = self.fresh();
             map.insert(g.name.clone(), v);
         }
-        let pattern = subst(&found[0].self_ty, &map);
-        self.unify(&pattern, &of);
-        let have: Vec<Ty> = found[0].args.iter().map(|a| subst(a, &map)).collect();
-        let have = self.trait_args(&name, &have, &of);
-        let want = self.trait_args(&name, &args, &of);
+        let pattern = subst(&found.self_ty, &map);
+        self.unify(&pattern, whole); // with the tags on
+        let have: Vec<Ty> = found.args.iter().map(|a| subst(a, &map)).collect();
+        let have = self.trait_args(name, &have, &of);
+        let want = self.trait_args(name, &args, &of);
         for (h, w) in have.iter().zip(&want) {
             if !is_con(h, "_") && !is_con(w, "_") {
                 let h = self.holes(h);
                 self.unify(&h, w);
             }
         }
-        for (t, b) in bounds_in(&found[0].bounds) {
+        for (t, b) in bounds_in(&found.bounds) {
             if let Ty::Fn(_, _) = &b {
                 // `impl<F: Fn(A) -> R, R> Tr for F` says what F takes.
                 let (t, f) = (subst(&t, &map), subst(&b, &map));
@@ -3742,12 +4203,21 @@ impl Cx {
                 if n == "Into" || n == "Borrow" || self.impls.contains_key(n) && self.traits.contains_key(n) {
                     let t = subst(&t, &map);
                     let t = self.holes(&t);
-                    let a = a.iter().filter(|a| !is_binding(a)).map(|a| subst(a, &map)).collect();
-                    self.pending.push(Pending::Bound(t, Ty::Con(n.clone(), a)));
+                    let bound = Ty::Con(n.clone(), a.iter().filter(|a| !is_binding(a)).map(|a| subst(a, &map)).collect());
+                    // `B: Parser<I, Error = E>`
+                    for x in a.iter().filter(|a| is_binding(a)) {
+                        if let Ty::Con(name, want) = x {
+                            let want = subst(&want[0], &map);
+                            let want = self.holes(&want);
+                            self.pending.push(Pending::Assoc(t.clone(), name[1..].to_string(), Some(Box::new(bound.clone())), want));
+                        }
+                    }
+                    self.pending.push(Pending::Bound(t, bound));
                 }
             }
         }
-        true
+        self.adopted.insert(key, map.clone());
+        map
     }
 
     // Sums whose type nobody pinned down add up to their own item type.
@@ -3779,12 +4249,21 @@ impl Cx {
         }
         // `missing_field("x")?`, generic in its error: whatever this function fails with.
         for (from, to) in std::mem::take(&mut self.tries) {
-            if matches!(self.shallow(&from), Ty::Var(_)) {
+            // `nom::Err<_>` can only become a `nom::Err<Mine>` by being one, unless somebody wrote a From for that.
+            let (f, t) = (self.resolved(&from), self.resolved(&to));
+            let alike = has_var(&f) && con_name(&f) == con_name(&t) && self.is_user(&con_name(&f)) && !self.impls.get("From").unwrap_or(&Vec::new()).iter().any(|i| {
+                let mut map = HashMap::new();
+                self.matches(&i.self_ty, &t, &mut map) && self.args_fit("From", &i.args, &vec![f.clone()], &t, &mut map)
+            });
+            if alike || matches!(self.shallow(&from), Ty::Var(_)) {
                 self.unify(&from, &to);
             } else if has_var(&self.resolved(&from)) {
                 // An `Err<_>` in a function that fails with an `Err<E>`.
                 self.settled_by(&from, &con1("Into", to));
             }
+        }
+        if !self.pending.is_empty() {
+            self.solve_pending();
         }
         self.assume_iters();
     }
@@ -4033,6 +4512,11 @@ impl Cx {
                     if n == "Array" && matches!(self.shallow(&a[1]), Ty::Var(_)) {
                         self.unify(&a[1], &con(&format!("#{}", items.len())));
                     }
+                }
+                if let (Ty::Var(_), false) = (strip(&self.shallow(&t)), rest) {
+                    // `let [r, g, b] = rng.random();`: nothing but an array has to have three.
+                    let elem = self.fresh();
+                    self.unify(&t, &array_ty(elem, items.len(), false));
                 }
                 let elem = self.fresh();
                 self.unify(&t, &con1("Vec", elem.clone()));
@@ -4942,11 +5426,28 @@ impl Cx {
         unit()
     }
 
+    // `bytes.as_ref()[..n]`: of what an array, a Vec or a String can be seen as, this is the one that can be cut.
+    fn settle_as_ref(&mut self, t: &Ty) {
+        let wanted = strip(&self.shallow(t));
+        let from = self.pending.iter().find_map(|p| match p {
+            Pending::AsRef(to, from) if self.shallow(to) == self.shallow(&wanted) => Some(strip(&self.shallow(from))),
+            _ => None,
+        });
+        match from {
+            Some(Ty::Con(n, args)) if n == "Vec" || n == "Array" => self.unify(&wanted, &slice_of(args[0].clone())),
+            Some(Ty::Con(n, _)) if n == "String" || n == "str" => self.unify(&wanted, &con("str")),
+            _ => {}
+        }
+    }
+
     fn index(&mut self, e: &Expr, base: &Expr, idx: &Expr) -> Ty {
         let bt = self.infer(base);
         let it = self.infer(idx);
         if !self.known(&bt) {
             self.solve_pending();
+        }
+        if !self.known(&strip(&self.shallow(&bt))) {
+            self.settle_as_ref(&bt);
         }
         let mut chain = vec![self.shallow(&bt)];
         // `impl Index<..> for Box<Mine>` comes before what the box holds.
@@ -5235,7 +5736,7 @@ impl Cx {
             None => unit(),
         };
         let first = match &expected {
-            Ty::Fn(ps, _) if !ps.is_empty() => vec![ps[0].clone()],
+            Ty::Fn(ps, _) => ps.clone(),
             _ => Vec::new(),
         };
         let i = self.resolve_fn(p, e.line, &first);
@@ -5495,9 +5996,25 @@ impl Cx {
         let bounds: Vec<Ty> = self.promises(&tag).into_iter().filter(|b| con_name(b) == trait_name).collect();
         let [Ty::Con(_, args)] = bounds.as_slice() else { return None };
         let id = self.select(t, trait_name, args, name)?;
-        let i = self.inst(id, Some(self.own(t)), gens);
+        let own = self.own(t);
+        let i = self.inst(id, Some(own.clone()), gens);
+        let i = self.as_declared(i, &own, trait_name, name, gens);
         self.settle_bound(&i.callee, &bounds[0]);
         Some(i)
+    }
+
+    // An impl may write `()` where its trait says `Self::Output<T>`. Whoever only knows the bound has the T.
+    fn as_declared(&mut self, i: Inst, t: &Ty, tr: &str, name: &str, gens: &Vec<Ty>) -> Inst {
+        let declared = match self.under(tr, name).first() {
+            Some(id) if *id != i.callee.sig && self.sigs[*id].in_trait && (mentions_gat(&self.sigs[*id].ret) || self.sigs[*id].params.iter().any(|p| mentions_gat(p))) => *id,
+            _ => return i,
+        };
+        let d = self.inst(declared, Some(t.clone()), gens);
+        for (a, b) in i.params.iter().zip(&d.params) {
+            self.unify(a, b);
+        }
+        self.unify(&i.ret, &d.ret);
+        Inst { params: d.params, ret: d.ret, callee: i.callee }
     }
 
     fn resolve_fn(&mut self, p: &Path, line: usize, args: &Vec<Ty>) -> Inst {
@@ -5522,7 +6039,11 @@ impl Cx {
                     // `T::from(1u8)`, `T::put(&x, 1u8)`
                     let at = usize::from(self.sigs[id].self_kind != SelfKind::Static);
                     let (id, bound) = self.told_twice(&tag, &plain, &bound, &last, args.get(at)).unwrap_or((id, Some(bound)));
-                    let i = self.inst(id, Some(plain), &p.gens);
+                    let i = self.inst(id, Some(plain.clone()), &p.gens);
+                    let i = match &bound {
+                        Some(b) => self.as_declared(i, &plain, &con_name(b), &last, &p.gens),
+                        None => i,
+                    };
                     if let Some(bound) = &bound {
                         self.settle_bound(&i.callee, bound);
                     }
@@ -5535,8 +6056,22 @@ impl Cx {
                     if let Some(i) = self.as_bounded(&ty, &named, &targs, &last, &p.gens) {
                         return i;
                     }
+                    // `<i128 as From<_>>::from(x)` with an i64: x decides, and std has more of them than are written down.
+                    let open = !targs.is_empty() && targs.iter().all(|a| is_con(a, "_") || matches!(self.shallow(a), Ty::Var(_)));
+                    if open && !args.is_empty() {
+                        let mut ids = self.lookup_all(&ty, &last);
+                        ids.extend(self.prelude(if is_int(&real) { "Int" } else if is_float(&real) { "Float" } else { &real }, &last));
+                        ids.retain(|i| !self.sigs[*i].user || self.sigs[*i].trait_name == named && !self.sigs[*i].in_trait);
+                        let from = ids.first().map_or(0, |i| usize::from(self.sigs[*i].self_kind != SelfKind::Static)).min(args.len());
+                        if ids.iter().any(|i| !self.sigs[*i].user) || ids.len() > 1 && args.len() > from {
+                            let id = self.pick(&ty, &ids, &args[from..].to_vec(), line);
+                            return self.inst(id, Some(ty), &p.gens);
+                        }
+                    }
                     if let Some(id) = self.select(&ty, &named, &targs, &last) {
-                        let i = self.inst(id, Some(self.own(&ty)), &p.gens);
+                        let own = self.own(&ty);
+                        let i = self.inst(id, Some(own.clone()), &p.gens);
+                        let i = self.as_declared(i, &own, &named, &last, &p.gens);
                         self.settle_bound(&i.callee, &Ty::Con(named, targs));
                         return i;
                     }
@@ -5625,6 +6160,13 @@ impl Cx {
             if ids.is_empty() && !self.is_user(&named) {
                 ids = self.under(&named, &last); // `LazyLock::<u8>::new`, which makes a `Lazy`
             }
+            let mut ty = ty;
+            if let (true, None, Some(a)) = (ids.is_empty() && named == "RangeBounds", &p.owner, args.first()) {
+                // `RangeBounds::contains(&r, &x)`: ranges have it without that being written down as a trait's.
+                let t = strip(&self.full(a));
+                ids = self.lookup(&t, &last).into_iter().filter(|i| !self.sigs[*i].user).collect();
+                ty = if ids.is_empty() { ty } else { t };
+            }
             // `usize::max(a, b)` is not a `fn max() -> Self` that some trait has for usize.
             let takes = |i: &usize| self.sigs[*i].params.len() + if self.sigs[*i].self_kind == SelfKind::Static { 0 } else { 1 };
             if let (Some(given), true) = (self.passed, !ids.is_empty() && !self.is_user(&real) && ids.iter().all(|i| self.sigs[*i].user) && !self.traits.contains_key(&real)) {
@@ -5637,7 +6179,7 @@ impl Cx {
                 // `Type::method(x, arg)`: only what follows the receiver tells impls apart.
                 let from = if self.sigs[ids[0]].self_kind == SelfKind::Static { 0 } else { 1.min(args.len()) };
                 let want: Vec<Ty> = p.owner_gens.iter().map(|t| self.lower(t)).collect();
-                let told = p.owner.is_some() && !want.is_empty() && self.std_way(&ty, &ids).is_some();
+                let told = p.owner.is_some() && want.iter().any(|a| !is_con(a, "_") && !matches!(self.shallow(a), Ty::Var(_))) && self.std_way(&ty, &ids).is_some();
                 let id = if told {
                     let fits = ids.iter().find(|i| self.args_fit(&named, &self.sigs[**i].trait_args, &want, &ty, &mut HashMap::new())).copied();
                     fits.or(self.std_way(&ty, &ids)).unwrap()
@@ -5659,7 +6201,13 @@ impl Cx {
                                 better = on_ref;
                             }
                         }
-                        let id = if better.is_empty() { id } else { better[0] };
+                        let id = if better.is_empty() {
+                            id
+                        } else if better.len() > 1 && args.len() > 1 {
+                            self.pick(&t, &better, &args[1..].to_vec(), 0) // `F<u32>` or `F<u64>` for the same type
+                        } else {
+                            better[0]
+                        };
                         return self.inst(id, Some(t), &p.gens);
                     }
                     return self.inst(id, None, &p.gens);
@@ -5688,7 +6236,9 @@ impl Cx {
             }
             // `size_of::<T>()` is in the prelude now; anything else falls through.
             let any = self.under("Any", &last);
-            if !any.is_empty() {
+            // `Iterator::cmp(a, b)` is not the `cmp` that all values have.
+            let of_iter = real == "Iterator" && !self.under("Iter", &last).is_empty();
+            if !any.is_empty() && !of_iter {
                 let std_trait = ["Default", "Clone", "Into", "Ord", "PartialOrd", "PartialEq", "ToString", "ToOwned"].contains(&real.as_str());
                 let recv = if real == "FromStr" && p.owner.is_none() {
                     None
@@ -5860,7 +6410,7 @@ impl Cx {
             let named = p.canon[p.canon.len() - 2].as_str();
             let ids = self.lookup(&t, last);
             let several = ids.len() > 1 || ids.len() == 1 && self.std_way(&t, &ids).is_some();
-            if self.traits.contains_key(named) || FMT_TRAITS.contains(&named) || several || last == "from" && self.is_user(&owner) || (std_trait && !is_int(&owner)) {
+            if self.traits.contains_key(named) || FMT_TRAITS.contains(&named) || several || last == "from" && self.is_user(&owner) || (std_trait && !is_int(&owner)) || owner == "RangeBounds" {
                 let closure = match &args[0].kind {
                     ExprKind::Closure(_, _, _) => true,
                     _ => false,
@@ -5868,7 +6418,7 @@ impl Cx {
                 if !closure {
                     first.push(self.infer(&args[0]));
                 }
-                if let ([_, x], true, false) = (args.as_slice(), first.len() == 1 && (several || self.known_as(&t).is_some()), matches!(&args[args.len() - 1].kind, ExprKind::Closure(_, _, _))) {
+                if let ([_, x], true, false) = (args.as_slice(), first.len() == 1 && (several || self.known_as(&t).is_some() || self.traits.get(named).is_some_and(|t| !t.generics.is_empty())), matches!(&args[args.len() - 1].kind, ExprKind::Closure(_, _, _))) {
                     first.push(self.infer(x));
                 }
             }
@@ -5883,6 +6433,13 @@ impl Cx {
         self.relate(&i.callee);
         if let Some(w) = &want {
             self.unify(&i.ret, w);
+        }
+        if let (true, Some(arg)) = (last == "from", first.first()) {
+            let ids = self.number_froms(i.callee.sig, arg);
+            if !ids.is_empty() {
+                self.froms.push((f.id, ids, arg.clone()));
+                return i.ret;
+            }
         }
         if sig.self_kind == SelfKind::Static {
             self.check_args(args, &i.params);
@@ -5984,6 +6541,7 @@ impl Cx {
             "as_ref" => "AsRef",
             "as_mut" => "AsMut",
             "borrow" => "Borrow",
+            "borrow_mut" => "BorrowMut",
             _ => return None,
         };
         let tag = strip_tag(&self.tag_of(t)?);
@@ -5991,7 +6549,8 @@ impl Cx {
             return None;
         }
         self.promises(&tag).into_iter().find_map(|b| match b {
-            Ty::Con(n, a) if n == tr && !a.is_empty() => Some(self.shallow(&a[0])),
+            // `trait BorrowMut<B>: Borrow<B>`
+            Ty::Con(n, a) if (n == tr || tr == "Borrow" && n == "BorrowMut") && !a.is_empty() => Some(self.shallow(&a[0])),
             _ => None,
         })
     }
@@ -6121,7 +6680,8 @@ impl Cx {
                 }
             }
         }
-        if let (Some(bound), Some(tag)) = (&res.bound, res.chain.last().and_then(|t| self.tag_of(t))) {
+        // `T: As<u8> + As<f32>`, or a `where Sampler: Draws<A> + Draws<B>`
+        if let (Some(bound), Some(tag)) = (&res.bound, res.chain.last().and_then(|t| self.tag_of(t).or_else(|| self.known_as(t)))) {
             let (bound, tag) = (bound.clone(), strip_tag(&tag));
             if self.promises(&tag).iter().filter(|b| con_name(b) == con_name(&bound)).count() > 1 {
                 let first = args.first().map(|x| self.infer(x));
@@ -6315,6 +6875,10 @@ impl Cx {
                 };
                 return ref_to(slice_of(item));
             }
+            "borrow" | "borrow_mut" if owner == "Any" && target.is_some() => {
+                let to = target.unwrap_or_else(unit);
+                return if name == "borrow" { ref_to(to) } else { mut_to(to) };
+            }
             "as_ref" if owner == "Any" => {
                 if let Some((_, inner)) = self.pointed_at(&rt) {
                     return ref_to(inner);
@@ -6446,6 +7010,48 @@ pub fn has_open(t: &Ty) -> bool {
         Ty::Con(n, args) => n.starts_with("#?") || args.iter().any(|a| has_open(a)),
         Ty::Ref(x) | Ty::RefMut(x) | Ty::Tag(_, x) => has_open(x),
         Ty::Fn(args, r) => args.iter().any(|a| has_open(a)) || has_open(r),
+        Ty::Var(_) => false,
+    }
+}
+
+fn mentions_gat(t: &Ty) -> bool {
+    match t {
+        Ty::Con(n, args) => n == "gat~" || args.iter().any(|a| mentions_gat(a)),
+        Ty::Proj(x, _, _) | Ty::Ref(x) | Ty::RefMut(x) | Ty::Tag(_, x) => mentions_gat(x),
+        Ty::Fn(args, r) => args.iter().any(|a| mentions_gat(a)) || mentions_gat(r),
+        _ => false,
+    }
+}
+
+// `Iter<&T, borrowed>` is an Iter<&T>.
+fn forget_borrowed(t: &Ty) -> Ty {
+    match t {
+        Ty::Con(n, args) if n == "Iter" => con1("Iter", forget_borrowed(&args[0])),
+        Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(forget_borrowed).collect()),
+        Ty::Ref(x) => ref_to(forget_borrowed(x)),
+        Ty::RefMut(x) => mut_to(forget_borrowed(x)),
+        Ty::Fn(ps, r) => Ty::Fn(ps.iter().map(forget_borrowed).collect(), Box::new(forget_borrowed(r))),
+        Ty::Tag(n, x) => Ty::Tag(n.clone(), Box::new(forget_borrowed(x))),
+        other => other.clone(),
+    }
+}
+
+fn has_proj(t: &Ty) -> bool {
+    match t {
+        Ty::Proj(_, _, _) => true,
+        Ty::Con(_, args) => args.iter().any(has_proj),
+        Ty::Ref(x) | Ty::RefMut(x) | Ty::Tag(_, x) => has_proj(x),
+        Ty::Fn(ps, r) => ps.iter().any(has_proj) || has_proj(r),
+        _ => false,
+    }
+}
+
+fn has_param(t: &Ty) -> bool {
+    match t {
+        Ty::Param(n) => n != "!",
+        Ty::Con(_, args) => args.iter().any(|a| has_param(a)),
+        Ty::Ref(x) | Ty::RefMut(x) | Ty::Tag(_, x) | Ty::Proj(x, _, _) => has_param(x),
+        Ty::Fn(args, r) => args.iter().any(|a| has_param(a)) || has_param(r),
         Ty::Var(_) => false,
     }
 }

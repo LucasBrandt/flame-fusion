@@ -32,6 +32,7 @@ pub fn std_assoc(trait_name: &str, name: &str) -> bool {
 fn param_key(t: &Ty) -> Option<String> {
     match t {
         Ty::Param(n) | Ty::Tag(n, _) => Some(n.clone()),
+        Ty::Con(n, args) if n == "gat~" => param_key(&args[0]),
         Ty::Proj(b, name, _) => param_key(b).map(|k| format!("{}::{}", k, name)),
         Ty::Ref(x) => param_key(x).map(|k| format!("&{}", k)),
         Ty::RefMut(x) => param_key(x).map(|k| format!("&mut {}", k)),
@@ -92,7 +93,7 @@ impl Cx {
             Ty::Tag(n, _) => Some(n.clone()),
             Ty::Var(v) => match self.bound_to(*v) {
                 Some(next) => self.tag_of(&next),
-                None => None,
+                None => self.opaque.get(v).cloned(),
             },
             Ty::Ref(x) => self.tag_of(x).map(|n| format!("&{}", n)),
             Ty::RefMut(x) => self.tag_of(x).map(|n| format!("&mut {}", n)),
@@ -240,7 +241,9 @@ impl Cx {
         for b in self.promises(tag) {
             if let Ty::Con(tr, args) = &b {
                 let declared = !self.under(tr, name).is_empty();
-                let found = self.select(t, tr, args, name);
+                // Nobody knows yet what an `impl Trait` is, but it has what the trait declares.
+                let open = matches!(self.shallow(t), Ty::Var(_));
+                let found = if open { self.under(tr, name).first().copied() } else { self.select(t, tr, args, name) };
                 if let Some(id) = found {
                     // R = &mut File: the file is what can read. But `r.bytes()` takes the reference.
                     if self.forwards(t, tr) && self.sigs[id].self_kind != SelfKind::Value {

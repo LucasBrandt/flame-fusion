@@ -408,7 +408,9 @@ impl Lexer<'_> {
             }
         } else {
             self.digits(&mut s);
-            if self.peek(0) == b'.' && self.peek(1) != b'.' && !self.at_word(1) {
+            // In `x.0.$n` the 0 is a field; rustc takes `0.` for a number first and then thinks again.
+            let field = !self.peek(1).is_ascii_digit() && self.toks.last().is_some_and(|t| t.kind == T::Punct && t.text == ".");
+            if self.peek(0) == b'.' && self.peek(1) != b'.' && !self.at_word(1) && !field {
                 kind = T::Float;
                 self.pos += 1;
                 s.push('.');

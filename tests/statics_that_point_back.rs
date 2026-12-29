@@ -1,0 +1,4 @@
+use std::ptr::NonNull; use std::cell::Cell; struct Foot { data: NonNull<u8>, prev: Cell<NonNull<Foot>>, n: usize } struct Empty(Foot); unsafe impl Sync for Empty {}
+static EMPTY: Empty = Empty(Foot { data: unsafe { NonNull::new_unchecked(&EMPTY as *const Empty as *mut u8) }, prev: Cell::new(unsafe { NonNull::new_unchecked(&EMPTY as *const Empty as *mut Foot) }), n: 7 });
+impl Empty { fn get(&'static self) -> NonNull<Foot> { NonNull::from(&self.0) } } struct L { next: Option<&'static L>, v: i32 } static A: L = L { next: Some(&B), v: 1 }; static B: L = L { next: Some(&A), v: 2 };
+fn main() { let e = EMPTY.get(); unsafe { println!("{} {}", e.as_ref().n, e.as_ref().prev.get() == e); println!("{}", e.as_ref().prev.get().as_ref().n); println!("{}", e.as_ref().data == e.cast()); } println!("{} {}", A.next.unwrap().v, B.next.unwrap().next.unwrap().v); }

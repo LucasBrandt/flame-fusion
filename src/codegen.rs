@@ -169,6 +169,7 @@ pub struct Gen {
     keep_whole: bool,
     lasting: HashSet<String>, // temporaries that live as long as a variable
     open_tail: bool, // see open_block
+    in_matches: bool, // in `matches!(..)`, where nothing comes after the test
     chained: bool, // in `if let .. && ..`, where what a pattern took may be given up again
     extended: HashMap<usize, usize>, // see extend_temps; and which scope they belong to
     temps: Vec<String>, // temporaries to drop at the end of the current statement
@@ -1115,6 +1116,9 @@ impl Gen {
         if f.is_async {
             let from = self.async_bodies.get(&(f.line, f.col)).copied();
             let site = self.future_site(from);
+            if let Some(b) = &f.body {
+                text = self.polled_unit(b, text);
+            }
             text = format!("Rust::Future{}.new(-> {{\n{}\n}})", site, indent(&text));
         }
         let prefix = if f.self_kind == SelfKind::Static && !sig.owner.is_empty() { "self." } else { "" };
@@ -1175,6 +1179,22 @@ impl Gen {
             Some(x) => self.is_hollow(x),
             None => !b.stmts.is_empty() && !self.cx.diverges(b),
         }
+    }
+
+    // Only a Debug that somebody wrote can end in a newline.
+    fn debugs_plainly(&self, t: &Ty) -> bool {
+        let t = strip(t);
+        let n = con_name(&t);
+        if ["Rc", "Cow", "Guard", "Lazy"].contains(&n.as_str()) {
+            return payload(&t).iter().all(|x| self.debugs_plainly(x));
+        }
+        !n.starts_with("dyn ") && (!self.cx.has_impl(&t, "Debug") || self.cx.derives(&n, "Debug") || is_lib(&n))
+    }
+
+    // A program that polls by hand gets to see the `()` in `Poll::Ready(())`.
+    fn polled_unit(&self, b: &Block, text: String) -> String {
+        let gives = self.polls && self.rets.last() == Some(&unit()) && !self.cx.diverges(b) && !text.ends_with("nil");
+        if gives { format!("{}\nnil", text) } else { text }
     }
 
     pub fn ty(&self, e: &Expr) -> Ty {
@@ -1393,6 +1413,15 @@ impl Gen {
                 _ => {
                     if is_int(n) {
                         return "0".to_string();
+                    }
+                    if n == "Cow" {
+                        // The owned kind, of nothing.
+                        let owned = match &args[0] {
+                            x if is_con(x, "str") => con("String"),
+                            x if is_slice(x) => con1("Vec", payload(x)[0].clone()),
+                            x => x.clone(),
+                        };
+                        return format!("Rust::Cow::Owned[{}]", self.default_of(&owned));
                     }
                     if n == "AtomicPtr" && self.cx.low {
                         return format!("Rust::Atomic.new(Rust::Ptr.null({}), :ptr)", self.type_ref(&args[0]));
@@ -1921,14 +1950,14 @@ impl Gen {
                 let t = self.cx.full(&self.cx.types[i.id]);
                 matches!(i.kind, PatKind::Wild) && self.needs_drop(&t)
             });
-            if self.all_simple(items) && kept && self.is_place(e) {
-                // Only the parts with a name move; the rest stays where it is.
+            if self.all_simple(items) && (kept || self.any_drop && binds_by_ref(pat)) && self.is_place(e) {
+                // Only the parts with a name move; the rest stays where it is, and so does what is a `ref`.
                 let from = self.expr(e);
                 let mut moves = Vec::new();
                 for (at, i) in items.iter().enumerate() {
                     if !matches!(i.kind, PatKind::Wild) {
                         let t = self.cx.full(&self.cx.types[i.id]);
-                        let part = if self.needs_drop(&t) { format!("{}.move_out({})", atom(&from), at) } else { format!("{}[{}]", atom(&from), at) };
+                        let part = if self.needs_drop(&t) && !binds_by_ref(i) { format!("{}.move_out({})", atom(&from), at) } else { format!("{}[{}]", atom(&from), at) };
                         moves.push(format!("{} = {}", self.pat(i), part));
                     }
                 }
@@ -2400,9 +2429,12 @@ impl Gen {
                 if p.segs[0] == "self" || self.name_of(&p.segs[0]).is_some() {
                     return true;
                 }
+                if !self.is_const(p) || self.cx.calls.get(&e.id).is_some() {
+                    return false;
+                }
                 // `a::b::LIMIT` in one piece, for something in a module.
                 let last = p.canon[p.canon.len() - 1].rsplit("::").next().and_then(|n| n.chars().next()).unwrap_or('_');
-                (!last.is_lowercase() && self.cx.calls.get(&e.id).is_none() && self.is_const(p) && !self.is_new_each_time(p, e))
+                !last.is_lowercase() && !self.is_new_each_time(p, e)
             }
             ExprKind::Field(_, _) | ExprKind::Index(_, _) => true,
             ExprKind::Unary(op, _) => op == "*",
@@ -4159,7 +4191,7 @@ impl Gen {
                 } else {
                     format!("Rust.fmt({}{})", parts.join(", "), self.debug_bits(a, &p.spec))
                 };
-                self.ends_clean = is_int(&t) || is_float(&t) || t == "bool" || p.spec == "?";
+                self.ends_clean = is_int(&t) || is_float(&t) || t == "bool" || p.spec == "?" && self.debugs_plainly(&self.own_ty(a));
                 out.push_str(&format!("#{{{}}}", code));
             }
         }
@@ -4504,7 +4536,12 @@ impl Gen {
 
     fn macro_text(&mut self, e: &Expr, name: &str, args: &Vec<Expr>) -> String {
         match name {
-            "matches" => self.expr(&args[0]),
+            "matches" => {
+                let outer = std::mem::replace(&mut self.in_matches, true);
+                let s = self.expr(&args[0]);
+                self.in_matches = outer;
+                s
+            }
             "println" | "print" | "eprintln" | "eprint" if self.fails && self.may_fail(&args[0]) => {
                 let to = if name.starts_with('e') { "$stderr" } else { "$stdout" };
                 format!("Rust.print_pieces({}, {}{})", to, self.arguments(&args[0]), if name.ends_with("ln") { ", \"\\n\"" } else { "" })
@@ -4805,12 +4842,24 @@ impl Gen {
                 if self.binds_mut(p) {
                     self.mark_written(inner);
                 }
-                if spread(p).iter().any(|p| self.binds_cell(p)) {
+                let before = std::mem::take(&mut self.prologue);
+                let test = if spread(p).iter().any(|p| self.binds_cell(p)) {
                     let (s, cell) = self.subject_cell(inner);
-                    return self.test_cell(&s, p, &cell);
+                    self.test_cell(&s, p, &cell)
+                } else {
+                    let s = self.subject(inner, p);
+                    self.test_pat(&s, p)
+                };
+                let mut acts = std::mem::replace(&mut self.prologue, before);
+                if acts.is_empty() {
+                    return test;
                 }
-                let s = self.subject(inner, p);
-                self.test_pat(&s, p)
+                if self.chained || self.in_matches {
+                    // `if let Some(n) = &mut x && *n > 1`: the rest of the condition uses them already.
+                    return format!("({} && ({}; true))", test, acts.join("; "));
+                }
+                self.prologue.append(&mut acts);
+                test
             }
             ExprKind::Match(subject, arms) => self.match_expr(subject, arms),
             ExprKind::Block(b) => {
@@ -4841,6 +4890,7 @@ impl Gen {
                 self.scopes.push(Scope::default());
                 let depth = self.scopes.len();
                 let body = self.block_body(b);
+                let body = self.polled_unit(b, body);
                 self.scopes.pop();
                 self.loops = loops;
                 self.rets.pop();
@@ -5963,6 +6013,9 @@ impl Gen {
                     Ty::Fn(ps, _) if !ps.is_empty() => ps[0].clone(),
                     _ => unit(),
                 };
+                if !(sig.user && self.uses_me(&c)) && matches!(&from, Ty::Ref(x) if self.is_placed(x)) {
+                    recv = format!("Rust.deref({})", recv); // a reference that knows its place
+                }
                 self.call_path(&c, &recv, &from, &args, &ret, e.line)
             } else {
                 self.static_call(&c, &names, &ret, e.line)
@@ -6100,6 +6153,9 @@ impl Gen {
     }
 
     fn fill(&mut self, sig: &Sig, recv: &str, callee: &Callee, args: &Vec<String>, ret: &Ty) -> String {
+        if sig.rb.starts_with("Rust.ffi(\"pthread_") {
+            self.wants_low = true; // a lock is where it is
+        }
         if let Some(why) = sig.rb.strip_prefix('?') {
             die(self.line, &format!("cannot call `{}`: {} is not supported", sig.name, why));
         }
@@ -6390,7 +6446,7 @@ impl Gen {
         }
         let name = if !sig.user {
             sig.name.clone()
-        } else if is_dyn(&c.self_ty) && sig.in_trait && !self.is_generic_default(c.sig) {
+        } else if is_dyn(&c.self_ty) && sig.in_trait && !self.is_generic_default(c.sig) && !self.cx.beside_table(c) {
             self.slot_of(&sig.trait_name, &c.args, &sig.rname)
         } else {
             self.name_ref(c)
@@ -6546,23 +6602,17 @@ impl Gen {
             if sig.owner == "mem" && sig.name == "drop" && self.any_drop {
                 return self.drop_value(&args[0], &c.args[0]);
             }
+            if sig.owner == "Layout" && sig.name == "for_value" && self.cx.is_unsized(&c.args[0]) {
+                let name = if is_word(&args[0]) { args[0].clone() } else { self.temp() };
+                let (size, align) = self.measure_value(&name, &c.args[0].clone(), line);
+                let layout = format!("Rust::Layout.new({}, {})", size, align);
+                return if name == args[0] { layout } else { format!("({} = {}; {})", name, args[0], layout) };
+            }
             if sig.owner == "mem" && ["$Z", "$A", "$O", "$T"].contains(&sig.rb.as_str()) {
                 let wide = c.args[0].clone();
                 if sig.name.ends_with("_of_val") && self.cx.is_unsized(&wide) {
-                    let is_size = sig.name == "size_of_val";
-                    if !is_mark(&wide, "str") && !is_slice(&wide) {
-                        self.wants_placed.insert("dyn".to_string());
-                        let ty = self.type_ref(&wide);
-                        return format!("Rust::Ptr.of({}, {}).{}", args[0], ty, if is_size { "size_behind" } else { "align_behind" });
-                    }
-                    let (each, align) = if is_mark(&wide, "str") { (1, 1) } else { self.layout(&payload(&wide)[0], line) };
-                    return if !is_size {
-                        align.to_string()
-                    } else if is_mark(&wide, "str") {
-                        format!("{}.bytesize", atom(&args[0]))
-                    } else {
-                        format!("{}.size * {}", atom(&args[0]), each)
-                    };
+                    let (size, align) = self.measure_value(&args[0], &wide, line);
+                    return if sig.name == "size_of_val" { size } else { align };
                 }
                 if sig.rb == "$O" {
                     return self.offset_of(&c.args[0], args[0].trim_matches('"'), line).to_string();
@@ -6587,6 +6637,20 @@ impl Gen {
         let list = if args.is_empty() { String::new() } else { format!("({})", args.join(", ")) };
         let class = self.class_ref(&strip(&c.self_ty));
         format!("{}.{}{}", class, self.name_ref(c), list)
+    }
+
+    // The size and the alignment of a str, slice or trait object.
+    fn measure_value(&mut self, x: &str, t: &Ty, line: usize) -> (String, String) {
+        if is_mark(t, "str") {
+            return (format!("{}.bytesize", atom(x)), "1".to_string());
+        }
+        if is_slice(t) {
+            let (each, align) = self.layout(&payload(t)[0], line);
+            return (format!("{}.size * {}", atom(x), each), align.to_string());
+        }
+        self.wants_placed.insert("dyn".to_string());
+        let ptr = format!("Rust::Ptr.of({}, {})", x, self.type_ref(t));
+        (format!("{}.size_behind", ptr), format!("{}.align_behind", ptr))
     }
 
     // A sort whose every step may show, or None if Ruby's own will do.
@@ -6966,8 +7030,8 @@ impl Gen {
             ExprKind::Path(p) if p.segs.len() == 1 => self.name_of(&p.segs[0]).map(|n| self.single_use.contains(&n)).unwrap_or(false),
             _ => false,
         };
-        if self.any_drop && (spent || self.cx.once.contains(&e.id)) {
-            // This uses the closure up, and what it owns goes with it.
+        if self.any_drop && (spent || self.cx.once.contains(&e.id)) && !matches!(self.own_ty(f), Ty::Ref(_) | Ty::RefMut(_)) {
+            // This uses the closure up, and what it owns goes with it. (Not where F is a `&mut` to one.)
             let mut vals = vec![self.val(f)];
             vals.extend(self.vals(args));
             return format!("Rust.call_once({})", vals.join(", "));
@@ -7327,6 +7391,7 @@ impl Gen {
         let mut name = name;
         let twin = if name == "as_ref" { "as_mut".to_string() } else { format!("{}_mut", name) };
         let parts = self.placed.contains("[]") && has_slice(&out);
+        let mut only_reads = false; // no reason to call a `deref_mut` on the way
         // The keys of a map have no place, so it is up to the values.
         let map = strip(&recv_ty);
         let wanted = match &map {
@@ -7341,6 +7406,12 @@ impl Gen {
                 sig = self.cx.sigs[id].clone();
                 name = &twin;
                 wants_ref = wanted;
+                only_reads = true;
+                let holder = strip(&recv_ty);
+                if wants_ref && self.kind(&holder) == Kind::Value && res.chain.len() > 1 && !self.is_placed(&holder) {
+                    // `x.as_ref()` for an `x: &Option<u64>`: where the u64 is, only an x that knows its place can say.
+                    self.place_type(&holder);
+                }
             }
         }
         if wants_ref && name == "into_iter" {
@@ -7391,7 +7462,7 @@ impl Gen {
             self.borrowing = outer;
             cell
         } else {
-            self.receiver(recv, &res, sig.self_kind)
+            self.receiver(recv, &res, if only_reads { SelfKind::Shared } else { sig.self_kind })
         };
         let given = ["unwrap_or", "map_or", "or", "and", "xor", "zip", "ok_or"].contains(&name) && ["Option", "Result"].contains(&sig.owner.as_str());
         let owned = self.own_ty(recv);
@@ -7519,6 +7590,9 @@ impl Gen {
         let have = self.cx.item_of(&self.cx.types[arg.id]).map(|t| self.cx.full(&t));
         if let (Some(have), Some(own)) = (have, self.cx.item_of(&whole)) {
             let own = self.cx.full(&own);
+            if show(&peel(&have)) != show(&peel(&own)) && self.is_placed(&own) {
+                return format!("{}.map {{ |x| Rust.deref(x) }}", atom(&items)); // the references know their place
+            }
             if show(&peel(&have)) != show(&peel(&own)) && !scalar(&own) && con_name(&own) != "char" {
                 return format!("{}.copied", atom(&items));
             }
@@ -8186,6 +8260,9 @@ impl Gen {
         }
         if let Some(d) = self.cx.enums.get(&n).cloned() {
             let class = if self.cx.is_user(&n) { type_name(&n) } else { self.ctor_name(own, "", false) };
+            if d.variants.is_empty() {
+                return "nil".to_string(); // nobody can have one
+            }
             let lead = self.hash_write(h, ht, &crate::consteval::discr_type(&d.repr), &format!("{}.discr", atom(s)));
             let mut arms = Vec::new();
             for v in &d.variants {

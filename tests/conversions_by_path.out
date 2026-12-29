@@ -1,0 +1,8 @@
+M { map: {1: 'b', 2: 'a'} }
+[0, 1, 2]
+a@b.c 5
+Ok(Email { l: "x", d: "y" }) true
+{"a": 1}
+Some({5})
+Some({1: {"x": 2}})
+ab

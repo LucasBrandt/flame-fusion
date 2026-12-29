@@ -1,0 +1,9 @@
+4 Component
+3
+Ok(Day(3))
+0
+Ok(Day(9))
+1
+Ok(End(Day2 { t: true }))
+2
+Err("None")

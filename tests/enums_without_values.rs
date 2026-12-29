@@ -1,0 +1,4 @@
+use std::collections::*; use std::hash::*;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)] enum Never {} #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)] struct Pv { never: Never } #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)] enum N { A(u8), B(String), Z(Pv) }
+#[derive(Debug, Clone, PartialEq, Eq, Hash)] struct Q(Vec<N>, Option<Never>);
+fn main() { let mut s = HashSet::new(); s.insert(N::A(1)); s.insert(N::A(1)); s.insert(N::B("x".into())); println!("{}", s.len()); let mut h = DefaultHasher::new(); N::A(3).hash(&mut h); println!("{}", h.finish()); println!("{:?} {}", N::A(1).cmp(&N::B("".into())), N::A(2) == N::A(2)); println!("{:?}", Q(vec![N::A(1)], None).clone()); let mut m = BTreeMap::new(); m.insert(N::A(9), 1); println!("{m:?}"); let r: Result<i32, Never> = Ok(3); let Ok(x) = r; println!("{x}"); }

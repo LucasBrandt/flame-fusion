@@ -1,0 +1,5 @@
+Layout { size: 6, align: 2 (1 << 1) } Layout { size: 4, align: 2 (1 << 1) }
+Layout { size: 6, align: 1 (1 << 0) } Layout { size: 8, align: 4 (1 << 2) }
+Layout { size: 8, align: 4 (1 << 2) } Layout { size: 0, align: 1 (1 << 0) }
+Layout { size: 24, align: 4 (1 << 2) } 24
+4

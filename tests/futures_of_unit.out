@@ -1,0 +1,15 @@
+Ready(())
+ready Cell { value: true } RefCell { value: [] }
+Ready(())
+ready Cell { value: true } RefCell { value: [1] }
+Ready(())
+ready Cell { value: false } RefCell { value: [1] }
+Ready(())
+ready Cell { value: false } RefCell { value: [1] }
+Ready(())
+ready Cell { value: true } RefCell { value: [1] }
+Ready(())
+ready Cell { value: true } RefCell { value: [1, 0, 1] }
+Ready(())
+ready Cell { value: true } RefCell { value: [1, 0, 1] }
+Ready(5)

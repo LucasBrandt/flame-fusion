@@ -1,0 +1,4 @@
+#[derive(Debug)] struct Sp<T> { v: T, s: i32 } impl<T> Sp<T> { fn map<U>(self, f: impl FnOnce(T) -> U) -> Sp<U> { Sp { v: f(self.v), s: self.s } } }
+trait OptExt<T> { fn transpose(self) -> Sp<Option<T>>; } impl<T> OptExt<T> for Option<Sp<T>> { fn transpose(self) -> Sp<Option<T>> { match self { Some(Sp { v, s }) => Sp { v: Some(v), s }, None => Sp { v: None, s: 0 } } } }
+trait Fl { fn flatten(self) -> i32; } impl Fl for Option<i32> { fn flatten(self) -> i32 { self.unwrap_or(-1) } } trait Cp { fn copied(self) -> String; } impl Cp for Option<u8> { fn copied(self) -> String { format!("{self:?}") } }
+fn main() { println!("{:?}", Some(Sp { v: true, s: 4 }).transpose().map(|v| v.unwrap_or(false))); println!("{:?} {:?}", Some(Ok::<i32, String>(1)).transpose(), Ok::<Option<i32>, String>(None).transpose()); println!("{} {:?}", Some(3).flatten(), Some(Some(4)).flatten()); println!("{} {:?}", Some(3u8).copied(), Some(&4).copied()); }

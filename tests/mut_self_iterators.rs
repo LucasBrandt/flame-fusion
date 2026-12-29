@@ -1,0 +1,3 @@
+trait Tools: Iterator { fn pair(mut self) -> Option<(Self::Item, Self::Item, Self)> where Self: Sized { let a = self.next()?; let b = self.next()?; Some((a, b, self)) } fn skip2(mut self) -> usize where Self: Sized { self.next(); self.nth(0); self.count() } }
+impl<I: Iterator> Tools for I {}
+fn main() { let (a, b, r) = (1..5).pair().unwrap(); println!("{a} {b} {r:?}"); println!("{:?} {}", (1..=5).pair().unwrap(), (0..9).skip2()); println!("{:?}", "abc".chars().pair().map(|p| (p.0, p.1))); println!("{:?}", vec![1, 2, 3].into_iter().pair().unwrap().1); println!("{:?}", (7..).pair().unwrap().2); }

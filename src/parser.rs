@@ -45,6 +45,7 @@ pub struct Parser {
     saw_fn: String, // the last of Fn, FnMut and FnOnce among some bounds
     pub looks_low: bool,
     impl_args: Option<Vec<Generic>>, // `impl Trait` arguments met while reading a signature
+    impl_rets: Option<Vec<Generic>>, // and those in what it returns, if the trait is the program's
     is_const: bool,     // the qualifiers just read included `const`
     variadic: bool,     // the signature just read ended in `...`
     impl_trait: String, // the trait of the impl being read
@@ -509,6 +510,12 @@ fn block_like(e: &Expr) -> bool {
     }
 }
 
+// `Into::into`, `std::convert::Into::<T>::into` and `<X as Into<T>>::into`
+fn by_name(p: &Path, trait_name: &str, method: &str) -> bool {
+    let n = p.canon.len();
+    n > 1 && p.canon[n - 2] == trait_name && p.canon[n - 1] == method
+}
+
 impl Parser {
     pub fn over(toks: Vec<Tok>, next_id: usize) -> Parser {
         Parser {
@@ -544,6 +551,7 @@ impl Parser {
             saw_fn: String::new(),
             looks_low: false,
             impl_args: None,
+            impl_rets: None,
             is_const: false,
             variadic: false,
             impl_trait: String::new(),
@@ -880,6 +888,7 @@ impl Parser {
             "const" => !self.is_at(1, "{"),
             "union" => self.toks[self.pos + 1].kind == T::Ident,
             "macro_rules" | "thread_local" => self.is_at(1, "!"),
+            "std" => self.is_at(1, "::") && self.is_at(2, "thread_local"),
             "unsafe" | "async" | "extern" => {
                 let next = self.toks[self.pos + 1].text.as_str();
                 ["fn", "impl", "trait", "unsafe", "extern", "crate"].contains(&next) || (self.is("extern") && next == "{") || self.toks[self.pos + 1].kind == T::Str
@@ -1457,8 +1466,11 @@ impl Parser {
         generics.extend(anon.unwrap());
         let ret = if self.eat("->") {
             let saved = self.impl_args.take();
+            let outer = std::mem::replace(&mut self.impl_rets, if is_async { None } else { Some(Vec::new()) });
             let t = self.ty();
+            let rets = std::mem::replace(&mut self.impl_rets, outer);
             self.impl_args = saved;
+            generics.extend(rets.unwrap_or(Vec::new()));
             t
         } else {
             unit()
@@ -1579,10 +1591,12 @@ impl Parser {
             let seen_in = self.secret();
             if self.eat("type") {
                 let name = self.ident();
-                self.generics();
+                let own = self.generics();
                 let bounds = if self.eat(":") { self.bounds() } else { Vec::new() };
                 self.where_clause(&mut Vec::new());
                 let default = if self.eat("=") { Some(self.ty()) } else { None };
+                let places: HashMap<String, Ty> = own.iter().enumerate().map(|(i, g)| (g.name.clone(), con(&format!("gat#{}", i)))).collect();
+                let default = default.map(|t| crate::infer::subst_con(&t, &places));
                 self.where_clause(&mut Vec::new());
                 if let Some(ty) = &default {
                     assoc.push(FieldDef { name: name.clone(), ty: ty.clone(), seen_in: None });
@@ -1801,6 +1815,7 @@ impl Parser {
         if self.is("dyn") || self.is("impl") {
             let generic = self.is("impl") && self.impl_args.is_some();
             let marked = self.is("dyn") && self.low;
+            let is_dyn = self.is("dyn");
             self.pos += 1;
             self.saw_fn.clear();
             let bounds = self.bounds();
@@ -1811,6 +1826,14 @@ impl Parser {
                     list.push(Generic { name: name.clone(), bounds, const_ty: None, default: None, maybe_unsized: false, called: called.clone() });
                     return con(&name);
                 }
+            }
+            // `-> impl Shape`: one more type parameter, only that the function itself says what it is. See `Cx::reveal`.
+            let first = bounds.iter().find(|b| !matches!(b, Ty::Con(n, _) if AUTO.contains(&n.as_str()) || n == "Clone" || n == "Copy"));
+            let ours = matches!(first, Some(Ty::Con(n, _)) if self.mods.traits.contains(n) && !crate::library::is_lib(n));
+            if let (false, true, Some(list)) = (is_dyn, ours, self.impl_rets.as_mut()) {
+                let name = format!("impl#ret{}", list.len());
+                list.push(Generic { name: name.clone(), bounds, const_ty: None, default: None, maybe_unsized: false, called });
+                return con(&name);
             }
             let once = bounds.contains(&con("FnOnce"));
             let t = self.object(bounds, marked);
@@ -1836,7 +1859,8 @@ impl Parser {
             let mut t = Ty::Proj(Box::new(owner), self.ident(), of);
             loop {
                 if self.at_lt(0) {
-                    self.generic_args(); // of a generic associated type
+                    let args = self.generic_args();
+                    t = with_args(t, args);
                 } else if self.is("::") && self.kind_at(1) == T::Ident {
                     self.pos += 1;
                     t = Ty::Proj(Box::new(t), self.ident(), None);
@@ -1874,7 +1898,7 @@ impl Parser {
         }
         if segs.len() == 2 && (own || segs[0].starts_with(|c: char| c.is_uppercase())) {
             let owner = if own { con(&segs[0]) } else { con(&self.canon(&vec![segs[0].clone()])[0]) };
-            return self.projected(owner, segs.remove(1));
+            return with_args(self.projected(owner, segs.remove(1)), args);
         }
         let written = segs.remove(0);
         let mut segs = if segs.is_empty() { self.canon(&vec![written.clone()]) } else { segs.insert(0, written.clone()); self.canon(&segs) };
@@ -1997,7 +2021,8 @@ impl Parser {
     }
 
     fn pat_ends(&self) -> bool {
-        ["=>", ")", "]", "}", ",", "if", "|", "=", ":"].iter().any(|s| self.is(s))
+        // What a macro is given ends without any of these.
+        self.toks[self.pos].text.is_empty() || ["=>", ")", "]", "}", ",", "if", "|", "=", ":"].iter().any(|s| self.is(s))
     }
 
     pub fn pat_one(&mut self) -> Pat {
@@ -2589,7 +2614,39 @@ impl Parser {
                     ExprKind::Path(p) if args.len() == 1 && !self.own_trait_in(p) => by_method(p),
                     _ => &[],
                 };
-                e = if same.is_empty() { self.mk(line, ExprKind::Call(boxed(e), args)) } else { self.methods_on(line, args.remove(0), same) };
+                // `Into::<Email>::into(x)`: what x is made into is said by the path.
+                let tries = match &e.kind {
+                    ExprKind::Path(p) if (by_name(p, "Into", "into") && !p.owner_gens.is_empty() || by_name(p, "TryInto", "try_into")) && args.len() == 1 && !self.own_trait_in(p) => {
+                        Some((p.canon[p.canon.len() - 1].clone(), p.owner_gens.first().cloned()))
+                    }
+                    _ => None,
+                };
+                // `Index::index(&**self, i)` is `&(**self)[i]`.
+                let index = args.len() == 2 && matches!(&e.kind, ExprKind::Path(p) if p.owner.is_none() && !self.own_trait_in(p) && (by_name(p, "Index", "index") || by_name(p, "IndexMut", "index_mut")));
+                let index_mut = index && matches!(&e.kind, ExprKind::Path(p) if by_name(p, "IndexMut", "index_mut"));
+                e = if index {
+                    let at = args.remove(1);
+                    let part = self.mk(line, ExprKind::Index(boxed(args.remove(0)), boxed(at)));
+                    self.mk(line, ExprKind::Ref(index_mut, boxed(part)))
+                } else if let Some((name, to)) = tries {
+                    let fails = name == "try_into";
+                    let made = self.mk(line, ExprKind::Method(boxed(args.remove(0)), name, Vec::new(), Vec::new()));
+                    match to {
+                        None => made,
+                        Some(to) => {
+                            let ty = if fails { Ty::Con("Result".to_string(), vec![to, con("_")]) } else { to };
+                            let name = "made#0".to_string();
+                            let pat = self.mkpat(line, PatKind::Bind(name.clone(), false, RefKind::Move, None));
+                            let p = Path { segs: vec![name.clone()], canon: vec![name], gens: Vec::new(), owner_gens: Vec::new(), owner: None };
+                            let tail = self.mk(line, ExprKind::Path(p));
+                            self.mk(line, ExprKind::Block(Block { stmts: vec![Stmt::Let(pat, Some(ty), Some(made), None)], tail: Some(boxed(tail)) }))
+                        }
+                    }
+                } else if same.is_empty() {
+                    self.mk(line, ExprKind::Call(boxed(e), args))
+                } else {
+                    self.methods_on(line, args.remove(0), same)
+                };
                 self.place_like(&e, start);
             } else if self.is("[") {
                 let bracket = self.pos;
@@ -3690,4 +3747,12 @@ pub fn int_value(text: &str) -> u128 {
         }
     }
     digits.parse().unwrap()
+}
+
+// `M::Output<T>`, a generic associated type: the arguments travel with what it is an associated type of.
+fn with_args(t: Ty, args: Vec<Ty>) -> Ty {
+    match t {
+        Ty::Proj(owner, name, of) if !args.is_empty() => Ty::Proj(Box::new(Ty::Con("gat~".to_string(), std::iter::once(*owner).chain(args).collect())), name, of),
+        t => t,
+    }
 }
