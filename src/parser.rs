@@ -1079,12 +1079,12 @@ impl Parser {
             let name = self.ident();
             let name = self.define(&name);
             let mut generics = self.generics();
-            let supers = if self.eat(":") { self.bounds() } else { Vec::new() };
+            let (supers, said) = if self.eat(":") { self.bounds_about() } else { Default::default() };
             self.where_clause(&mut generics);
             let of = self.mods.homes.paths.get(&name).cloned().unwrap_or_default();
             let mut body = self.impl_body(&of);
             body.fns.iter_mut().for_each(|f| Rc::make_mut(f).seen_in = None);
-            self.prog.traits.push(TraitDef { name, generics, supers, assoc: body.decls, fns: body.fns, consts: body.consts });
+            self.prog.traits.push(TraitDef { name, generics, supers, about: said, assoc: body.decls, fns: body.fns, consts: body.consts });
         } else if self.is("const") || self.is("static") {
             let mut c = self.const_def();
             if c.name == "_" && self.in_dependency() {
@@ -1374,6 +1374,14 @@ impl Parser {
         out
     }
 
+    // `Iterator<Item: Show>`, and what that says about the Item as `about<Item, Show>`: `Cx::promises` finds it.
+    fn bounds_about(&mut self) -> (Vec<Ty>, Vec<Ty>) {
+        let before = std::mem::take(&mut self.about);
+        let bounds = self.bounds();
+        let said = std::mem::replace(&mut self.about, before);
+        (bounds, said.into_iter().map(|(of, b)| Ty::Con("about".to_string(), vec![con(&path_about(&of)), b])).collect())
+    }
+
     fn for_lifetimes(&mut self) {
         if self.is("for") && self.is_at(1, "<") {
             while !self.eat(">") {
@@ -1635,12 +1643,8 @@ impl Parser {
             if self.eat("type") {
                 let name = self.ident();
                 let own = self.generics();
-                let before = std::mem::take(&mut self.about);
-                let mut bounds = if self.eat(":") { self.bounds() } else { Vec::new() };
-                // `type Items: Iterator<Item: Show>`: `Cx::promises` finds it as `about<Item, Show>`.
-                for (of, b) in std::mem::replace(&mut self.about, before) {
-                    bounds.push(Ty::Con("about".to_string(), vec![con(&path_about(&of)), b]));
-                }
+                let (mut bounds, said) = if self.eat(":") { self.bounds_about() } else { Default::default() };
+                bounds.extend(said);
                 self.where_clause(&mut Vec::new());
                 let default = if self.eat("=") { Some(self.ty()) } else { None };
                 let places: HashMap<String, Ty> = own.iter().enumerate().map(|(i, g)| (g.name.clone(), con(&format!("gat#{}", i)))).collect();

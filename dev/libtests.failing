@@ -15,9 +15,9 @@ alloc::vec::test_into_iter_drop_allocator reject: Ruby allocates everything its 
 alloc::vec::vec_macro_repeating_null_raw_fat_pointer wrong: error: no implicit conversion of nil into Integer (TypeError) at part30.rb:4347:in 'Rust::HandleType#bytes'
 alloc::vec_deque::test_collect_from_into_iter_keeps_allocation wrong: panicked at tests/vec_deque.rs:1799:9: | assertion `left == right` failed | left: 5 | right: 13
 core::any::dyn_type_name reject: Verneuil does not know what rustc calls a `dyn Fn` (tests/any.rs:142)
-core::intrinsics::test_write_bytes_in_const_contexts wrong: error: uninitialized constant INTRINSICS_TEST (NameError) at part8.rb:6292:in 'Object#test_write_bytes_in_const_contexts'
+core::intrinsics::test_write_bytes_in_const_contexts wrong: error: uninitialized constant INTRINSICS_TEST (NameError) at part6.rb:6968:in 'Object#test_write_bytes_in_const_contexts'
 core::iter::adapters::step_by::test_iterator_step_by_nth_overflow reject: no method `step_by` on `&mut iter::adapters::step_by::Test`, or Verneuil has not learned it yet (tests/iter/adapters/step_by.rs:77)
-core::iter::adapters::step_by::test_iterator_step_by_nth_overflow_on_none reject: no method `step_by` on `&mut iter::adapters::step_by::Test_2`, or Verneuil has not learned it yet (tests/iter/adapters/step_by.rs:121)
+core::iter::adapters::step_by::test_iterator_step_by_nth_overflow_on_none reject: no method `step_by` on `&mut iter::adapters::step_by::Test`, or Verneuil has not learned it yet (tests/iter/adapters/step_by.rs:121)
 core::iter::adapters::zip::test_nested_zip_panic_safety wrong: panicked at tests/iter/adapters/zip.rs:317:5: | assertion `left == right` failed | left: 3 | right: 2
 core::iter::sources::test_repeat_n_default reject: no method `count` on `RepeatN<PanicOnDrop>`, or Verneuil has not learned it yet (tests/iter/sources.rs:209)
 core::macros::cfg_select_options reject: no method `is_some` on `Option2<u32>`, or Verneuil has not learned it yet (tests/macros.rs:216)

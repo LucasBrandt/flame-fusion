@@ -3951,7 +3951,7 @@ impl Cx {
                     self.pending.push(Pending::Assoc(of, "=Idx".to_string(), None, item));
                 }
                 Ty::Con(tr, args) => {
-                    if self.traits.contains_key(tr) || tr == "Into" || tr == "FromIterator" || tr == "Borrow" || (tr == "AsRef" || tr == "AsMut") && args.iter().any(is_slice) || tr == "PartialEq" && !args.is_empty() || tr == "From" && self.is_user(&con_name(&self.shallow(&of))) || OPEN_TO_ALL.contains(&tr.as_str()) && self.impls.contains_key(tr) {
+                    if self.traits.contains_key(tr) || tr == "Into" || tr == "FromIterator" || tr == "Extend" || tr == "Borrow" || (tr == "AsRef" || tr == "AsMut") && args.iter().any(is_slice) || tr == "PartialEq" && !args.is_empty() || tr == "From" && self.is_user(&con_name(&self.shallow(&of))) || OPEN_TO_ALL.contains(&tr.as_str()) && self.impls.contains_key(tr) {
                         let wanted: Vec<Ty> = args.iter().filter(|a| !is_binding(a)).map(|a| subst(a, &map)).collect();
                         let mut open = Vec::new();
                         for a in &wanted {
@@ -4425,7 +4425,10 @@ impl Cx {
                 if matches!(strip(&of), Ty::Var(v) if self.kinds[v] == 'a') {
                     return false;
                 }
-                if has_var(to) && !self.makes(&of, to) {
+                if has_var(to) && self.makes(&of, to) {
+                    return self.settled_by(&to.clone(), &con1("From", of));
+                }
+                if has_var(to) {
                     self.solve_into(&of, to);
                 }
                 return true;
@@ -4453,7 +4456,8 @@ impl Cx {
             }
             return !matches!(of, Ty::Var(_));
         }
-        if name == "FromIterator" && args.len() == 1 && !self.is_user(&con_name(&of)) {
+        let filled = name == "Extend" && has_var(&of) && args.first().is_some_and(|a| !is_borrow(a)); // a `Vec<u8>` takes `&u8` as well
+        if (name == "FromIterator" || filled) && args.len() == 1 && !self.is_user(&con_name(&of)) {
             if ["Vec", "VecDeque", "LinkedList", "HashSet", "BTreeSet", "BinaryHeap", "HashMap", "BTreeMap", "Option", "Result"].contains(&con_name(&of).as_str()) && !is_slice(&of) {
                 self.solve_collect(&of, &args[0]);
             }
@@ -6126,7 +6130,7 @@ impl Cx {
         };
         let i = self.resolve_fn(p, e.line, &first);
         self.calls.insert(e.id, i.callee.clone());
-        let as_call = !self.sigs[i.callee.sig].user && (AS_METHODS.contains(&last.as_str()) || last == "try_from" || self.lends_places(i.callee.sig));
+        let as_call = !self.sigs[i.callee.sig].user && (AS_METHODS.contains(&last.as_str()) || last == "try_from" || last == "from_iter" && !first.is_empty() || self.lends_places(i.callee.sig));
         let mut ps = i.params;
         let kind = self.sigs[i.callee.sig].self_kind;
         match kind {
@@ -6138,6 +6142,9 @@ impl Cx {
         if let (true, Ty::Fn(given, _)) = (as_call, &expected) {
             if kind != SelfKind::Static && is_con(&ps[0], &p.canon[p.canon.len() - 2]) && !given.is_empty() {
                 ps[0] = given[0].clone(); // `TryInto::try_into`: of whatever type it is given
+            }
+            if last == "from_iter" {
+                ps[0] = given[0].clone(); // of anything that has the items
             }
             for (a, b) in given.iter().zip(&ps) {
                 self.unify(a, b);
@@ -6159,6 +6166,11 @@ impl Cx {
                 self.unify(&i.ret, &to);
             }
             self.pending.push(Pending::Into(ps[0].clone(), i.ret.clone()));
+        }
+        if ps.len() == 1 && kind == SelfKind::Static && !self.sigs[i.callee.sig].user {
+            if self.sigs[i.callee.sig].name == "from" {
+                self.pending.push(Pending::Into(ps[0].clone(), i.ret.clone())); // `.map(VecDeque::from)`
+            }
         }
         let f = Ty::Fn(ps, Box::new(i.ret));
         if !self.low {

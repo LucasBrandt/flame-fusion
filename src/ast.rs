@@ -280,6 +280,7 @@ pub struct TraitDef {
     pub name: String,
     pub generics: Vec<Generic>,
     pub supers: Vec<Ty>,
+    pub about: Vec<Ty>, // `trait Tr: Iterator<Item: Show>` as `about<Item, Show>`, see `Cx::promises`
     pub assoc: Vec<Generic>, // associated types, with their bounds and defaults
     pub fns: Vec<Rc<FnDef>>,
     pub consts: Vec<ConstDef>,

@@ -166,7 +166,7 @@ impl Cx {
             if let Ty::Con(tr, args) = out[i].clone() {
                 if let Some(def) = self.traits.get(&tr) {
                     let env = self.trait_env(def, &args, of);
-                    for s in &def.supers {
+                    for s in def.supers.iter().chain(&def.about) {
                         let s = self.lower_in(s, &env);
                         if !out.contains(&s) {
                             out.push(s);
