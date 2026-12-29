@@ -5130,7 +5130,7 @@ impl Cx {
             }
             let real = con_name(&ty);
             let named = p.canon[p.canon.len() - 2].clone();
-            if let (true, Some(id)) = (real == "Lazy", self.under("LazyCell", &last).first().copied().filter(|_| last == "new")) {
+            if let (true, Some(id)) = (real == "Lazy" && named.starts_with("Lazy"), self.under(&named, &last).first().copied().filter(|_| last == "new")) {
                 // `LazyCell::<String>::new(..)`
                 let i = self.inst(id, None, &p.gens);
                 self.unify(&i.ret, &ty);

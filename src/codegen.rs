@@ -6049,7 +6049,7 @@ impl Gen {
                 let cell = find_mut(ret).map(|t| self.kind(&t) != Kind::InPlace).unwrap_or(false);
                 return format!("Rust::{}.{}{}({})", sig.owner, sig.name, if cell { "_ref" } else { "" }, args.join(", "));
             }
-            if sig.owner == "array" && sig.name != "repeat" {
+            if sig.owner == "array" && sig.name == "from_fn" {
                 let count = con_name(&payload(ret)[1]);
                 return format!("Array.new({}, {})", &count[1..], args[0]).replace(", &->", ", &->");
             }
