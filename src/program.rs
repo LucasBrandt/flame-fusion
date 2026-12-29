@@ -1042,6 +1042,17 @@ impl Gen {
                 }
                 families.entry(key).or_insert_with(Vec::new).push(i);
             }
+            // Which families of a class have a name already.
+            let mut owners: HashMap<String, Vec<String>> = HashMap::new();
+            for key in &order {
+                for i in &families[key] {
+                    let x = &self.instances[*i];
+                    let list = owners.entry(format!("{}|{}|{}", x.home, x.name, x.is_static)).or_insert_with(Vec::new);
+                    if list.last() != Some(key) {
+                        list.push(key.clone());
+                    }
+                }
+            }
             for key in &order {
                 let family = families[key].clone();
                 let home = self.instances[family[0]].home.clone();
@@ -1085,6 +1096,11 @@ impl Gen {
                             name = self.instances[*first].base.clone();
                         } else if tail.is_empty() || used.contains(&name) {
                             name = format!("{}_v{}", name.trim_end_matches('_'), k + 1);
+                        }
+                        // `n` for a `&str` next to the `n_str` that `impl Tr for str` and `impl Tr for String` led to.
+                        let own = &self.instances[*first];
+                        while !self.likes(*first) && owners.get(&format!("{}|{}|{}", own.home, name, own.is_static)).is_some_and(|l| l.iter().any(|k| k != key)) {
+                            name.push('_');
                         }
                         used.push(name.clone());
                         names.push(name);

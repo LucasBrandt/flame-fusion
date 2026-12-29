@@ -206,6 +206,9 @@ impl Cx {
             ExprKind::Unary(_, a) | ExprKind::Ref(_, a) => self.value(a, room),
             ExprKind::Cast(a, t) => {
                 let name = con_name(&self.lower_in(t, room.env));
+                if is_float(&name) {
+                    return clever();
+                }
                 if !is_int(&name) && name != "char" {
                     return self.value(a, room);
                 }

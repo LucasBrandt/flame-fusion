@@ -210,6 +210,7 @@ impl Cx {
     // The method `name` that `t` has through `Trait<args>`: an impl's own, else the default.
     pub fn select(&self, t: &Ty, tr: &str, args: &Vec<Ty>, name: &str) -> Option<usize> {
         let t = self.own(t);
+        let mut second = None; // `impl Tr for [X]`, asked about a Vec
         for key in keys_of(&t) {
             for id in self.under(&key, name) {
                 let s = &self.sigs[id];
@@ -218,9 +219,15 @@ impl Cx {
                 }
                 let mut map = HashMap::new();
                 if self.matches(&s.self_ty, &t, &mut map) && self.args_fit(tr, &s.trait_args, args, &t, &mut map) && self.bounds_hold(&s.bounds, &map) {
-                    return Some(id);
+                    if !other_list(&s.self_ty, &t) {
+                        return Some(id);
+                    }
+                    second = second.or(Some(id));
                 }
             }
+        }
+        if second.is_some() {
+            return second;
         }
         if is_own(&t) && !(self.own_trait(tr) && self.fits(&t, tr, args)) {
             return self.select(&peel_one(&t), tr, args, name);

@@ -252,13 +252,13 @@ pub fn unnamed(t: &Ty) -> Ty {
     }
 }
 
-// Of a Vec and a slice, one and one. Most of the checker takes them for the same.
 // `std.rsi` files what slices can do under Vec. Is this one of those, as far as `&self` goes?
 fn for_slices(sig: &Sig) -> bool {
     !sig.user && sig.owner == "Vec" && sig.self_kind == SelfKind::Shared && sig.name != "capacity" && sig.name != "as_slice"
 }
 
-fn other_list(a: &Ty, b: &Ty) -> bool {
+// Of a Vec and a slice, one and one. Most of the checker takes them for the same.
+pub fn other_list(a: &Ty, b: &Ty) -> bool {
     match (a, b) {
         (Ty::Tag(_, x), _) => other_list(x, b),
         (Ty::Ref(x), Ty::Ref(y)) | (Ty::RefMut(x), Ty::RefMut(y)) => other_list(x, y),
@@ -1302,7 +1302,10 @@ impl Cx {
         // `DoubleEndedIterator`'s Item is Iterator's.
         let owner = if tr.ends_with("Iterator") && tr != "IntoIterator" { "Iterator".to_string() } else { self.declares(&tr, name).unwrap_or(tr.clone()) };
         let owner = owner.as_str();
-        for i in self.with_assoc.get(name).unwrap_or(&Vec::new()) {
+        let none = Vec::new();
+        let list = self.with_assoc.get(name).unwrap_or(&none);
+        // Of `impl Tr for [X]` and `impl Tr for Vec<X>`, first the one that is meant.
+        for i in list.iter().filter(|i| !other_list(&i.self_ty, &t)).chain(list.iter().filter(|i| other_list(&i.self_ty, &t))) {
             if !owner.is_empty() && i.trait_name != owner || !i.could_be(name_in(&t)) {
                 continue;
             }
@@ -2685,6 +2688,7 @@ impl Cx {
     // Like lookup, but keeps every candidate: impls first, then trait defaults.
     fn lookup_all(&self, t: &Ty, name: &str) -> Vec<usize> {
         let mut out = Vec::new();
+        let mut others = Vec::new(); // for a slice, where this is a Vec, or the other way round
         let own = self.raw(t);
         if is_own(&own) {
             out = self.lookup_own(&own, name);
@@ -2696,10 +2700,11 @@ impl Cx {
                 let s = &self.sigs[id];
                 let mut map = HashMap::new();
                 if !s.in_trait && self.matches(&s.self_ty, t, &mut map) && self.bounds_hold(&s.bounds, &map) {
-                    out.push(id);
+                    if other_list(&s.self_ty, &self.shallow(t)) { others.push(id) } else { out.push(id) }
                 }
             }
         }
+        out.extend(others);
         if let Some(ts) = self.trait_methods.get(name) {
             for tr in ts {
                 if self.implements(t, tr) {
@@ -5309,7 +5314,7 @@ impl Cx {
                 if c.trait_name.is_empty() {
                     return Some(c.clone());
                 }
-                if best.map(|b| b.in_trait).unwrap_or(true) {
+                if best.map(|b| b.in_trait || other_list(&b.self_ty, &self.shallow(owner))).unwrap_or(true) {
                     best = Some(c);
                 }
             }
