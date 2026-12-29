@@ -1,0 +1,5 @@
+[package]
+name = "lib-c"
+version = "0.3.0"
+[features]
+x = []

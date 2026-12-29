@@ -1,0 +1,20 @@
+my-app 1.2.3-beta.4 1 beta.4 A B <a@b>:C "de \"scr"
+my_app my-app 1.80 Some("http://h") None
+"" "MIT"
+true false true
+["1", "2", "3", "4"] ["1", "2", "3", "4", "f", "g"]
+lib-c true 2
+lib-b lib_b::side false 1
+my_app src/main.rs
+my_app::sub src/sub.rs my_app::sub::inner|src/sub/inner.rs|1 my_app::renamed|src/odd/name.rs|1
+5
+lib_a::T my_app::sub::U
+data here
+true
+true false
+[]
+3 x 4 my_app
+7
+1 1 3 (1, 2) 3 1 2 3 Err("no") 4
+[("CARGO_PKG_AUTHORS", "A B <a@b>:C"), ("CARGO_PKG_DESCRIPTION", "de \"scr"), ("CARGO_PKG_HOMEPAGE", "http://h"), ("CARGO_PKG_LICENSE", "MIT"), ("CARGO_PKG_LICENSE_FILE", ""), ("CARGO_PKG_NAME", "my-app"), ("CARGO_PKG_README", "README.md"), ("CARGO_PKG_REPOSITORY", ""), ("CARGO_PKG_RUST_VERSION", "1.80"), ("CARGO_PKG_VERSION", "1.2.3-beta.4"), ("CARGO_PKG_VERSION_MAJOR", "1"), ("CARGO_PKG_VERSION_MINOR", "2"), ("CARGO_PKG_VERSION_PATCH", "3"), ("CARGO_PKG_VERSION_PRE", "beta.4")]
+true

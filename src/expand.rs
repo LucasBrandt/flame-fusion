@@ -415,6 +415,9 @@ impl Parser {
         note_text(base, &text);
         let mut toks = lex_for(&text, self.mods.krate, base + 1, self.mods.crates[self.mods.krate].hosts);
         toks.pop();
+        if self.mods.crates[self.mods.krate].edition < 2018 {
+            older_words(&mut toks);
+        }
         let deps = self.mods.crates[self.mods.krate].deps.clone();
         for t in &toks {
             if t.kind == T::Ident {
@@ -733,5 +736,23 @@ impl Parser {
             die(line, &format!("file not found for module `{}`: neither {} nor {} exists", name, flat, file));
         }
         (self.read_source(&file), Place { children: nested.clone(), beside: nested })
+    }
+}
+
+// What is a word of the language since 2018 was a name like any other in 2015.
+fn older_words(toks: &mut Vec<Tok>) {
+    for i in 0..toks.len() {
+        let next = toks.get(i + 1).map(|t| (t.kind, t.text.clone())).unwrap_or((T::Eof, String::new()));
+        let is_name = match toks[i].text.as_str() {
+            "async" | "await" => true,
+            "try" => next.1 != "!",
+            // Unless a trait follows.
+            "dyn" => next.0 != T::Life && (next.0 != T::Ident || ["as", "in"].contains(&next.1.as_str())) && !["(", "?"].contains(&next.1.as_str()),
+            _ => false,
+        };
+        if is_name && toks[i].kind == T::Ident && toks[i].raw.is_empty() {
+            toks[i].raw = std::mem::take(&mut toks[i].text);
+            toks[i].text = format!("r#{}", toks[i].raw);
+        }
     }
 }

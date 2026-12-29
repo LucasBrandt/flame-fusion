@@ -1,0 +1,1 @@
+pub fn features() -> Vec<String> { let mut v: Vec<String> = lib_a::features().iter().map(|s| s.to_string()).collect(); for (n, b) in [("f", cfg!(feature = "f")), ("g", cfg!(feature = "g")), ("w", cfg!(feature = "w"))] { if b { v.push(n.into()); } } v }

@@ -743,6 +743,9 @@ class Plan
   # The options for the compiler, with what the profile says about overflow.
   def flags(test) = @opts[:flags] - ["--unchecked"] + (profile(test)["overflow-checks"] ? [] : ["--unchecked"])
 
+  # What cargo has in the environment of the programs it runs: about the package, and what its build script set.
+  def run_env = package_env(@root).transform_values(&:to_s).merge(script_output(@root)[:env].except("OUT_DIR"))
+
   # The lines that describe one target and everything it needs.
   def lines(target, test: false)
     @picks, @features = graph(test || target.kind == :example)
@@ -877,8 +880,17 @@ class Plan
     { "CARGO_PKG_NAME" => p.name, "CARGO_PKG_VERSION" => v.text, "CARGO_PKG_VERSION_MAJOR" => v.nums[0], "CARGO_PKG_VERSION_MINOR" => v.nums[1],
       "CARGO_PKG_VERSION_PATCH" => v.nums[2], "CARGO_PKG_VERSION_PRE" => v.pre.join("."), "CARGO_PKG_AUTHORS" => (p["authors"] || []).join(":"),
       "CARGO_PKG_DESCRIPTION" => p["description"], "CARGO_PKG_HOMEPAGE" => p["homepage"], "CARGO_PKG_REPOSITORY" => p["repository"],
-      "CARGO_PKG_LICENSE" => p["license"], "CARGO_PKG_RUST_VERSION" => p["rust-version"], "CARGO_MANIFEST_DIR" => p.dir }
+      "CARGO_PKG_LICENSE" => p["license"], "CARGO_PKG_RUST_VERSION" => p["rust-version"], "CARGO_PKG_LICENSE_FILE" => p["license-file"], "CARGO_PKG_README" => readme(p),
+      "CARGO_MANIFEST_DIR" => p.dir, "CARGO_MANIFEST_PATH" => File.join(p.dir, "Cargo.toml") }
   end
+
+  def readme(p)
+    given = p["readme"]
+    return given if given.is_a?(String)
+    return if given == false
+    %w[README.md README.txt README].find { |f| File.file?(File.join(p.dir, f)) } || (given && "README.md")
+  end
+
 
   # What a package's build script had to say.
   def script_output(p)
@@ -915,7 +927,7 @@ class Plan
     stop "the build script of #{p.id} failed:\n#{said}#{err}" unless status.success?
     found = { cfg: [], env: { "OUT_DIR" => File.join(dir, "out") } }
     said.each_line(chomp: true) do |l|
-      next unless l =~ /\Acargo::?([a-z-]+)=(.*)\z/
+      next unless l =~ /\Acargo::?([a-z-]+)=(.*?)\s*\z/
       case $1
       when "rustc-cfg" then found[:cfg] << $2.sub(/\A(\w+)\s*=\s*/, '\1=')
       when "rustc-env" then found[:env].store(*$2.split("=", 2))
@@ -928,7 +940,9 @@ class Plan
 
   def script_env(p, dir)
     env = package_env(p).transform_values(&:to_s)
-    env.merge!("OUT_DIR" => File.join(dir, "out"), "TARGET" => Cfg.triple, "HOST" => Cfg.triple, "PROFILE" => "debug", "OPT_LEVEL" => "0", "DEBUG" => "true", "NUM_JOBS" => "1", "RUSTC" => File.join(__dir__, "verneuil-rustc"))
+    env.merge!("OUT_DIR" => File.join(dir, "out"), "TARGET" => Cfg.triple, "HOST" => Cfg.triple, "PROFILE" => "debug", "OPT_LEVEL" => "0", "DEBUG" => "true", "NUM_JOBS" => "1", "RUSTC" => File.join(__dir__, "verneuil-rustc"),
+      "CARGO_CFG_FEATURE" => @features.on[p.id].keys.sort.join(","), "CARGO_ENCODED_RUSTFLAGS" => "")
+    env["CARGO_CFG_DEBUG_ASSERTIONS"] = "" if profile(false)["debug-assertions"]
     @features.on[p.id].each_key { |f| env["CARGO_FEATURE_#{f.upcase.tr("-", "_")}"] = "1" }
     Cfg.host.each do |c|
       key, value = c.split("=", 2)
@@ -1000,7 +1014,7 @@ def build(plan, target, o)
   return 1 unless compile("#{base}.plan", out, plan.flags(false))
   if o[:command] == "run"
     $stdout.flush
-    exec(RbConfig.ruby, out, *o[:rest])
+    exec(plan.run_env, RbConfig.ruby, out, *o[:rest])
   end
   o[:out] == "-" ? print(File.read(out)) : warn("  wrote #{out}")
   0
@@ -1043,7 +1057,7 @@ def test(plan, targets, o)
     next 1 unless status&.success?
     puts "     Running #{target.path.delete_prefix("#{plan.root.dir}/")}"
     $stdout.flush
-    system(RbConfig.ruby, out, *o[:rest], chdir: plan.root.dir) ? 0 : 101
+    system(plan.run_env, RbConfig.ruby, out, *o[:rest], chdir: plan.root.dir) ? 0 : 101
   end.max
 end
 

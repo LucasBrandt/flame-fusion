@@ -1,0 +1,10 @@
+[package]
+name = "lib-d"
+version = "0.3.0"
+edition = "2024"
+[features]
+f = ["g"]
+g = []
+w = []
+[dependencies]
+lib-a = { path = "../lib-a" }

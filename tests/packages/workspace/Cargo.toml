@@ -1,0 +1,38 @@
+[workspace]
+members = ["lib-*"]
+resolver = "2"
+[workspace.package]
+version = "1.2.3-beta.4"
+edition = "2021"
+authors = ["A B <a@b>", "C"]
+description = "de \"scr"
+license = "MIT"
+[workspace.dependencies]
+lib-a = { path = "lib-a", default-features = false, features = ["two"] }
+[profile.dev]
+overflow-checks = true
+[package]
+name = "my-app"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+description.workspace = true
+license.workspace = true
+default-run = "my-app"
+rust-version = "1.80"
+homepage = "http://h"
+[features]
+default = ["fancy"]
+fancy = ["dep:lib-b", "lib-a/three", "bee/x"]
+plain = []
+weak = ["lib-b?/x"]
+[dependencies]
+lib-a = { workspace = true, features = ["four"] }
+bee = { package = "lib-c", path = "lib-c" }
+lib-b = { path = "lib-b", optional = true }
+[target.'cfg(all(unix, not(target_os = "none")))'.dependencies]
+lib-d = { path = "lib-d", features = ["f"] }
+[[bin]]
+name = "other"
+path = "src/bin/o.rs"
+required-features = ["plain"]
