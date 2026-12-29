@@ -47,10 +47,6 @@ pub struct System;
 #[cfg(low)]
 pub struct Global;
 #[cfg(low)]
-pub struct AllocError;
-#[cfg(low)]
-pub trait Allocator { fn allocate(&self, l: Layout) -> Result<NonNull<[u8]>, AllocError>; fn deallocate(&self, p: NonNull<u8>, l: Layout); }
-#[cfg(low)]
 pub trait GlobalAlloc { fn alloc(&self, l: Layout) -> *mut u8; fn dealloc(&self, p: *mut u8, l: Layout); }
 
 impl Any {
@@ -2025,15 +2021,7 @@ impl alloc {
 }
 
 #[cfg(low)]
-impl Global {
-    #[rb("Rust.allocate($1)")] fn allocate(&self, l: Layout) -> Result<NonNull<[u8]>, AllocError>;
-    #[rb("Rust.dealloc($1)")] fn deallocate(&self, p: NonNull<u8>, l: Layout);
-}
-
-#[cfg(low)]
 impl System {
-    #[rb("Rust.allocate($1)")] fn allocate(&self, l: Layout) -> Result<NonNull<[u8]>, AllocError>;
-    #[rb("Rust.dealloc($1)")] fn deallocate(&self, p: NonNull<u8>, l: Layout);
     #[rb("Rust.alloc($1, Rust::T::U8)")] fn alloc(&self, l: Layout) -> *mut u8;
     #[rb("Rust.alloc_zeroed($1, Rust::T::U8)")] fn alloc_zeroed(&self, l: Layout) -> *mut u8;
     #[rb("Rust.dealloc($1)")] fn dealloc(&self, p: *mut u8, l: Layout);

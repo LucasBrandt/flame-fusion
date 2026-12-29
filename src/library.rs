@@ -7,6 +7,7 @@ use crate::lexer::{lex, Tok, T};
 use crate::macros::punct;
 
 const FILES: &[(&str, &str)] = &[
+    ("alloc", include_str!("std/alloc.rs")),
     ("backtrace", include_str!("std/backtrace.rs")),
     ("env", include_str!("std/env.rs")),
     ("ffi", include_str!("std/ffi.rs")),
@@ -97,6 +98,8 @@ pub fn mentions(toks: &Vec<Tok>, wanted: &mut Vec<usize>) {
                     continue;
                 }
                 "subslice_range" | "substr_range" => "range",
+                "Allocator" | "AllocError" | "Global" | "System" => "alloc",
+                "alloc" => continue, // mostly the crate, and of that std.rsi has the rest
                 _ if !in_use && !(i + 1 < toks.len() && toks[i + 1].text == "::") => continue,
                 // `hash_map::RandomState` lives in `hash` too.
                 "RandomState" | "DefaultHasher" => "hash",

@@ -35,6 +35,8 @@ module Rust
     def unknown(why) = raise(Unsupported, "#{why}: it depends on internals Verneuil does not model")
     def parts(_value) = []
     def tail = nil
+    # Room for whatever is written there, and no object that somebody knows.
+    def loose? = false
     # Is it nothing but bytes, so that a copy is as good as the original?
     def plain? = true
     def same?(other) = equal?(other) || (@name == other.name && self.class == other.class)
@@ -166,6 +168,7 @@ module Rust
     def initialize(name, item, count) = (super(name, item.sized? ? item.size * count : nil, item.align); @item, @count = item, count)
     def size = @size || @item.size * @count
     def told_size = @item.told_size * @count
+    def loose? = @item.loose?
     def in_place? = true
     def plain? = @item.plain?
     def parts(v) = Array.new(v.size) { |i| [i * @item.size, @item, i] }
@@ -303,6 +306,7 @@ module Rust
     attr_reader :fields
     def initialize(name, size, align, klass, **fields) = (super(name, size, align); @klass, @fields = klass, fields)
     def in_place? = true
+    def loose? = true
     def plain? = false
     def bytes(v) = v.memory.bytes(0, size)
     def copy(v) = v.deep_dup
@@ -314,6 +318,7 @@ module Rust
   class WrapType < Type
     def initialize(name, inner, klass) = (super(name, inner.sized? ? inner.size : nil, inner.align); @inner, @klass = inner, klass)
     def in_place? = true
+    def loose? = @inner.loose?
     def plain? = false
     def parts(_) = [[0, @inner, @klass == ManuallyDrop ? :@_0 : :@v]]
     def copy(v) = wrap(@inner.copy(v.instance_variable_get(parts(v)[0][2])))
@@ -623,7 +628,14 @@ module Rust
     def store(at, type, x)
       return if type.sized? && type.size == 0
       cell, t, off, exact = find(at, type)
+      if cell && type.handle? && @owner.nil? && !(exact && t.same?(type)) && covering(at, type.size)&.at(1)&.loose?
+        split(at, type.size)
+        return (@slots[at] = [type, Cell.new(x)]; nil)
+      end
       return cell.v.memory.store(off, type, x) if t.is_a?(RawType) && !exact
+      if cell && !exact && t.loose? && (t.is_a?(ArrayType) || t.is_a?(WrapType)) && !(parts = type.parts(x)).empty?
+        return parts.each { |k, part, key| store(at + k, part, type.sub(x, key).v) } && nil
+      end
       if exact
         x = t.from(type.pointer(x)) unless t.same?(type)
         return put(cell, t, x)
@@ -643,6 +655,16 @@ module Rust
       clear(at, type.size)
       @slots[at] = [type, Cell.new(x)]
       nil
+    end
+
+    # Something larger lies here, and part of it makes room, as when the other field of a union is set:
+    # what is left of it stays what it is.
+    def split(at, size)
+      base, (type,) = @slots.find { |k, (t, _)| k <= at && k + t.size >= at + size }
+      return unless type
+      rest = pieces(base, at - base, true).map { |k, *x| [base + k, *x] } + pieces(at + size, base + type.size - at - size, true).map { |k, *x| [at + size + k, *x] }
+      @slots.delete(base)
+      rest.each { |k, t, x| @slots[k] = [t, Cell.new(x)] }
     end
 
     def put(cell, type, x)
@@ -678,6 +700,31 @@ module Rust
 
     def copy_in(out, bytes, at)
       bytes.each_with_index { |b, i| out[at + i] = b if at + i >= 0 && at + i < out.size }
+    end
+
+    def bytes_only? = @slots.all? { |_, (type, _)| type.is_a?(Buffer) ? type.item.size == 1 : type.size == 1 }
+
+    # What lies in this range, in pieces as large as possible, each with where it starts there. `lossy`: half
+    # a String is nothing.
+    def pieces(at, size, lossy = false, out = [])
+      @slots.each { |k, (type, cell)| gather(out, type, cell, k - at, size, lossy) } if size > 0
+      out
+    end
+
+    def gather(out, type, cell, at, size, lossy = false)
+      return if at >= size || at + type.size <= 0
+      return out << [at, type, type.copy(cell.v)] if at >= 0 && at + type.size <= size
+      if type.is_a?(Buffer)
+        each = type.item.size
+        from, to = [-at, 0].max / each, [(size - at + each - 1) / each, cell.v.size].min
+        return (from...to).each { |i| gather(out, type.item, type.sub(cell.v, i), at + i * each, size, lossy) }
+      end
+      return cell.v.memory.slots.each { |k, (t, x)| gather(out, t, x, at + k, size, lossy) } if cell.v.is_a?(Raw)
+      parts = type.parts(cell.v)
+      return parts.each { |off, t, key| gather(out, t, type.sub(cell.v, key), at + off, size, lossy) } unless parts.empty?
+      type.bytes(cell.v).each_with_index { |b, i| out << [at + i, T::U8, b] if (0...size).cover?(at + i) }
+    rescue Unsupported
+      raise unless lossy
     end
 
     # A copy of part of this memory, whatever is in it.
@@ -925,7 +972,7 @@ module Rust
     def []=(i, x)
       add(i).v = x
     end
-    def ref_at(i) = add(i)
+    def ref_at(i) = add(i).cell
     def slice_at(range) = range.map { |i| self[i] }
     def list_swap(i, j) = (a, b = self[i], self[j]; self[i] = b; self[j] = a; nil)
 
@@ -1031,8 +1078,17 @@ module Rust
     def replace(x) = (self.v = x; self)
 
     def copy_from(src, n)
+      return copy_pieces(src, n) if @type.size == 1 && n > 1 && src.mem && @mem && !src.mem.bytes_only?
       items = (0...n).map { |i| src.add(i).peek }
       items.each_with_index { |(type, x), i| add(i).poke(type, x) }
+      nil
+    end
+
+    # So many bytes, whatever they are: `realloc` as a program writes it.
+    def copy_pieces(src, n)
+      all = src.mem.pieces(src.at, n)
+      @mem.clear(@at, n) if @mem.owner.nil?
+      all.each { |at, type, x| @mem.store(@at + at, type, x) }
       nil
     end
 
@@ -1244,7 +1300,6 @@ module Rust
 
   class System < Struct; end
   class Global < Struct; end
-  class AllocError < Struct; end
 
   class << self
     # `&raw mut list[i]`
@@ -1410,6 +1465,8 @@ module Rust
     end
 
     def allocate(layout) = Ok[alloc(layout, T::U8).slice_of(layout.size, T::BYTES)]
+    def allocate_zeroed(layout) = Ok[alloc_zeroed(layout, T::U8).slice_of(layout.size, T::BYTES)]
+    def regrow(p, layout) = p.mem.nil? || layout.size == 0 ? allocate(layout) : Ok[realloc(p, layout.size).slice_of(layout.size, T::BYTES)]
     def then_map(x) = yield(x)
 
     def align_to(list, from, to)

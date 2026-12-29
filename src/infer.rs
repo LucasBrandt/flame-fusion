@@ -5307,7 +5307,9 @@ impl Cx {
             };
         }
         // `TryInto::try_into(x)` says whose method it is, and `Vec::concat(&x)` of what.
-        let by_trait = p.canon.len() > 1 && is_con(&i.callee.self_ty, &p.canon[p.canon.len() - 2]) && !sig.user && !is_con(&strip(&self.shallow(&recv)), con_name(&i.callee.self_ty).as_str());
+        let named = con_name(&i.callee.self_ty);
+        let is_type = is_int(&named) || is_float(&named) || self.structs.contains_key(&named) || self.enums.contains_key(&named);
+        let by_trait = p.canon.len() > 1 && named == p.canon[p.canon.len() - 2] && !sig.user && !is_type && !is_con(&strip(&self.shallow(&recv)), &named);
         if !by_trait {
             self.unify(&i.callee.self_ty, &recv);
         }

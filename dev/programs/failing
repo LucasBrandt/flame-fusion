@@ -22,8 +22,6 @@ serde/conversions_and_remote
 serde/json_value_editing
 serde/numbers_and_map_keys
 smallvec/drop_order
-smallvec/polygon_mesh
-smallvec/token_buffer
 thiserror/format_args
 thiserror/generic_repository
 thiserror/transparent_public_api
