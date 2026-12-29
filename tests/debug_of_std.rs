@@ -1,6 +1,7 @@
 // What std's own types look like in {:?}.
 use std::io::{self, *}; use std::process::*; use std::sync::*; use std::fs;
 fn main() {
+  let home = std::env::temp_dir().join(format!("verneuil-debug-{}", std::process::id())); fs::create_dir(&home).unwrap(); std::env::set_current_dir(&home).unwrap();
   println!("{:?} {:?} {:?} {:?} {:?} {:?}", io::stdin(), io::stdout(), io::stderr(), io::stdin().lock(), io::stdout().lock(), io::stderr().lock());
   println!("{:?} {:?} {:?}", io::stdin().lines(), Cursor::new(vec![1u8]).take(3), Cursor::new("a").chain(&b"b"[..])); println!("{:?} {:?}", Cursor::new("a\nb").lines(), Cursor::new("a\nb").split(b'b')); println!("{:?} {:?}", BufReader::new(io::empty()), BufWriter::new(Vec::<u8>::new())); println!("{:?}", LineWriter::new(Vec::<u8>::new())); println!("{:?} {:?}", SeekFrom::End(-3), io::empty().bytes()); println!("{:?}", IoSlice::new(b"ab")); println!("{:?}", io::repeat(1).take(3));
   let mut c = Command::new("cat").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap(); println!("{c:?} {:?} {:?}", c.stdin, c.stdout); drop(c.stdin.take()); println!("{:?}", c.wait()); println!("{:?}", ExitStatus::default()); println!("{:?}", c.wait_with_output());
@@ -11,4 +12,5 @@ fn main() {
   let mut t = tempo(); t.write_all(b"0123456789").unwrap(); t.seek(SeekFrom::Start(3)).unwrap(); let mut br = BufReader::new(t); let mut x = [0; 2]; br.read_exact(&mut x).unwrap(); println!("{x:?} {:?}", br.stream_position()); br.seek_relative(2).unwrap(); let mut s = String::new(); br.read_to_string(&mut s).unwrap(); println!("{s}"); let mut t = br.into_inner(); t.rewind().unwrap(); t.set_len(4).unwrap(); let mut s = String::new(); t.read_to_string(&mut s).unwrap(); println!("{s} {:?}", t.metadata().unwrap().len()); let c = t.try_clone().unwrap(); t.seek(SeekFrom::Start(1)).unwrap(); println!("{:?}", (&c).stream_position()); println!("{:?}", (&c).read_to_end(&mut vec![]));
   let mut m = format!("{:?}", fs::metadata(".").unwrap()); m.truncate(100); println!("{m}"); println!("{:?}", fs::metadata("arcf").unwrap().file_type()); let _ = io::stdout().lock().write_fmt(format_args!("{:>5}|\n", 1)); print!("{}", format_args!("{}{}\n", 1, "x")); println!("{:?}", format_args!("a{}", 1)); io::stderr().write_all(b"raw\n").unwrap(); io::stdout().write_all(b"raw\xfe\n").unwrap(); println!("{}", String::from_utf8_lossy(b"a\xffb"));
 }
-fn tempo() -> fs::File { fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open("tmpf").unwrap() }
+fn tempo() -> fs::File { fs::OpenOptions::new().read(true).write(true).create(true).truncate(true).open("tmpf").unwrap()   std::env::set_current_dir("/").unwrap(); fs::remove_dir_all(&home).unwrap();
+}
