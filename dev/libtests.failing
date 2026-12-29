@@ -16,7 +16,7 @@ alloc::rc::new_uninit_slice_capacity_overflow wrong: error: array size too big (
 alloc::slice::test_in_place_iterator_specialization reject: cannot infer the receiver type of `.as_ptr()`; add an annotation (tests/slice.rs:1404)
 alloc::slice::test_split_iterators_size_hint reject: macro `f!` is not supported (tests/slice.rs:923)
 alloc::str::test_join_inconsistent_borrow_grow wrong: note: test did not panic as expected at tests/str.rs:199:4
-alloc::str::test_join_inconsistent_borrow_shrink wrong: panicked at tests/str.rs:194:5: | assertion `left == right` failed | left: "123456-0-0" | right: "#<WeirdBorrow:0x0000000122bce260>-#<WeirdB
+alloc::str::test_join_inconsistent_borrow_shrink wrong: panicked at tests/str.rs:194:5: | assertion `left == right` failed | left: "123456-0-0" | right: "#<WeirdBorrow:0x0000000120c3e260>-#<WeirdB
 alloc::vec::extract_if_debug refuse: error: an iterator std would print in a way Verneuil does not know
 alloc::vec::from_into_inner wrong: panicked at tests/vec.rs:1494:5: | assertion `left == right` failed | left: 0x600000010000 | right: 0x600000010410
 alloc::vec::test_box_zero_allocator reject: Ruby allocates everything its own way, so an allocator of your own would never be asked (tests/vec.rs:2833)

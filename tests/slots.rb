@@ -8,8 +8,8 @@ require "fileutils"
 require "tmpdir"
 
 module Slots
-  COUNT = [Etc.nprocessors - 4, 2].max
-  SHARED = 3 # what a landing leaves to others
+  COUNT = Etc.nprocessors
+  SHARED = 4 # what a landing leaves to others
 
   # One thread of a process looks for a free slot at a time. With hundreds looking, that alone kept a core busy.
   TURN = Mutex.new
