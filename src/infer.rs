@@ -1385,7 +1385,12 @@ impl Cx {
         }
         if let Some(list) = self.impls.get(trait_name) {
             let name = name_in(&t);
+            let slice = is_slice(&t) && self.traits.contains_key(trait_name);
             for i in list.iter().filter(|i| i.could_be(name)) {
+                // `impl Put for Vec<u8>` is not for slices.
+                if slice && i.user && other_list(&i.self_ty, &t) {
+                    continue;
+                }
                 let mut map = HashMap::new();
                 if self.matches(&i.self_ty, &t, &mut map) && (args.is_empty() || self.args_fit(trait_name, &i.args, args, &t, &mut map)) && self.bounds_hold(&i.bounds, &map) {
                     return true;
@@ -1454,6 +1459,13 @@ impl Cx {
             }
             _ => false,
         }
+    }
+
+    // A method of a trait itself, found for a slice only because a Vec has the trait.
+    fn only_for_vecs(&self, id: usize, t: &Ty) -> bool {
+        let s = &self.sigs[id];
+        let has = |i: &ImplInfo| !is_borrow(&i.self_ty) && !is_own(&i.self_ty) && !other_list(&i.self_ty, t) && self.matches(&i.self_ty, t, &mut HashMap::new());
+        s.user && s.in_trait && is_slice(t) && self.impls.get(&s.trait_name).is_some_and(|l| !l.iter().any(has))
     }
 
     // `trait Ext: Shape` with `impl<T: Shape + ?Sized> Ext for T`: a `dyn Shape` has what is in Ext, but not in its table.
@@ -3845,6 +3857,8 @@ impl Cx {
                     (Some(c), _) => self.sigs[c.0].self_kind == SelfKind::Value || is_slice(&self.shallow(&inner)) && is_borrow(&self.sigs[c.0].self_ty),
                     (None, _) => false,
                 };
+                // Nor does `impl Put for Vec<u8>` give a slice what `Put` has for everybody.
+                let taken = taken || self.probe(&inner, name).is_some_and(|c| self.only_for_vecs(c.0, &self.shallow(&inner)));
                 if let (Some((id, recv, bound)), false) = (self.probe(&inner, name), taken) {
                     if self.sigs[id].user && self.sigs[id].self_kind == kind && self.sigs[id].recv.is_none() && recv == self.shallow(&inner) {
                         chain.push(inner);
@@ -3894,6 +3908,7 @@ impl Cx {
                     // What Vec has, a slice need not have.
                     let nearer = nearer.filter(|i| !is_slice(&self.shallow(x)) || is_slice(&self.sigs[*i].self_ty) || !is_con(&self.sigs[*i].self_ty, "Vec") || for_slices(&self.sigs[*i]));
                     let nearer = nearer.filter(|i| !by_value || self.sigs[*i].trait_name.is_empty());
+                    let nearer = nearer.filter(|i| !self.only_for_vecs(*i, &self.shallow(x)));
                     let kind = nearer.map(|i| self.sigs[i].self_kind);
                     if kind == Some(SelfKind::Shared) || (kind == Some(SelfKind::Mut) && matches!(cur, Ty::RefMut(_))) {
                         chain.push(*x.clone());

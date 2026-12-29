@@ -14,7 +14,7 @@ alloc::vec::test_box_zero_allocator reject: Ruby allocates everything its own wa
 alloc::vec::test_into_iter_drop_allocator reject: Ruby allocates everything its own way, so an allocator of your own would never be asked (tests/vec.rs:1225)
 alloc::vec_deque::test_collect_from_into_iter_keeps_allocation wrong: panicked at tests/vec_deque.rs:1799:9: | assertion `left == right` failed | left: 5 | right: 13
 core::any::dyn_type_name reject: Verneuil does not know what rustc calls a `dyn Fn` (tests/any.rs:142)
-core::intrinsics::test_write_bytes_in_const_contexts wrong: error: uninitialized constant INTRINSICS_TEST (NameError) at part6.rb:7236:in 'Object#test_write_bytes_in_const_contexts'
+core::intrinsics::test_write_bytes_in_const_contexts wrong: error: uninitialized constant INTRINSICS_TEST (NameError) at part6.rb:7346:in 'Object#test_write_bytes_in_const_contexts'
 core::iter::adapters::step_by::test_iterator_step_by_nth_overflow reject: no method `step_by` on `&mut iter::adapters::step_by::Test`, or Verneuil has not learned it yet (tests/iter/adapters/step_by.rs:77)
 core::iter::adapters::step_by::test_iterator_step_by_nth_overflow_on_none reject: no method `step_by` on `&mut iter::adapters::step_by::Test`, or Verneuil has not learned it yet (tests/iter/adapters/step_by.rs:121)
 core::iter::adapters::zip::test_nested_zip_panic_safety wrong: panicked at tests/iter/adapters/zip.rs:317:5: | assertion `left == right` failed | left: 3 | right: 2
@@ -32,7 +32,7 @@ std_sync::lazy_lock::lazy_default reject: no default value for `Lazy<Mutex<Foo>>
 std_sync::lazy_lock::sync_lazy_default reject: no default value for `Lazy<Mutex<lazy_lock::Foo>>` (tests/sync/lazy_lock.rs:79)
 std_sync::rwlock::test_rwlock_max_readers refuse: error: took more than 15 seconds
 std_sync_view::sync_view_access reject: cannot find `std::sync::SyncView::new`, or Verneuil has not learned it yet (tests/sync_view.rs:52)
-std_sync_view::sync_view_const wrong: error: uninitialized constant EMPTY (NameError) at part0.rb:4433:in 'Object#sync_view_const'
+std_sync_view::sync_view_const wrong: error: uninitialized constant EMPTY (NameError) at part0.rb:4539:in 'Object#sync_view_const'
 std_sync_view::sync_view_forwarding reject: cannot find `SyncView::new`, or Verneuil has not learned it yet (tests/sync_view.rs:78)
 std_sync_view::sync_view_pinned_projection reject: no method `get_ref` on `&Pinned`, or Verneuil has not learned it yet (tests/sync_view.rs:66)
 std_type_name_unsized::type_name_unsized wrong: panicked at tests/type-name-unsized.rs:32:5: | assertion `left == right` failed | left: "dyn core::fmt::Debug" | right: "type_name_unsized::

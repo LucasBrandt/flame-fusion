@@ -548,6 +548,23 @@ module Rust
     def self.spare(list) = list.instance_variable_get(:@spare)
     def self.spare!(list) = list.instance_variable_get(:@spare) || list.instance_variable_set(:@spare, {})
 
+    # The place in a list that a MaybeUninit lies over. The list may get that very MaybeUninit in its place, and
+    # then this still is what was there.
+    class Beneath
+      include Cellular
+      def initialize(cell) = (@cell = cell; @x = cell.v)
+
+      def v
+        x = @cell.v
+        x.is_a?(Raw) ? @x : @x = x
+      end
+
+      def v=(x)
+        @x = x
+        @cell.v = x unless @cell.v.is_a?(Raw)
+      end
+    end
+
     # One element, which may lie beyond what the Vec admits to having.
     class Element < IndexRef
       def v = inside? ? @obj[@key] : (@obj.instance_variable_get(:@spare) || {})[@key]
@@ -693,8 +710,7 @@ module Rust
     # A union or MaybeUninit laid over something else shares its memory.
     def alias_of(cell, t, off, type)
       mem = Mem.new(type.size, type.align)
-      # (The object, for a list may have the MaybeUninit in its place soon.)
-      mem.slots[-off] = [t, t.in_place? && cell.is_a?(IndexRef) ? Cell.new(cell.v) : cell]
+      mem.slots[-off] = [t, t.in_place? && cell.is_a?(IndexRef) ? Beneath.new(cell) : cell]
       mem.laid_over = true
       type.wrap(mem)
     end
