@@ -1820,7 +1820,9 @@ fn args_of(t: &Ty) -> String {
 // How the checker found out that something is a function does not make it another type.
 fn unlabelled(t: &Ty) -> Ty {
     match t {
-        Ty::Con(n, args) if ["closure", "once", "given", "AssertUnwindSafe", "fnptr", "fnitem", "dynfn"].contains(&n.as_str()) => unlabelled(&args[0]),
+        // But two closures are two types, where they have a size and an address.
+        Ty::Con(n, args) if n == "closure" && args.len() == 2 && !is_con(&args[1], "?") => Ty::Con(n.clone(), vec![unlabelled(&args[0]), args[1].clone()]),
+        Ty::Con(n, args) if ["closure", "once", "given", "fnptr", "fnitem", "dynfn"].contains(&n.as_str()) => unlabelled(&args[0]),
         Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(|a| unlabelled(a)).collect()),
         Ty::Ref(x) => ref_to(unlabelled(x)),
         Ty::RefMut(x) => mut_to(unlabelled(x)),

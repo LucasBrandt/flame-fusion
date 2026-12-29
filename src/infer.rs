@@ -6314,7 +6314,7 @@ impl Cx {
         let rb = self.shallow(&tb);
         // `x != key` with a key that is a `&i32`, and nothing known of x: then x is one, too.
         for (x, y) in [(&ra, &rb), (&rb, &ra)] {
-            let number = |t: &Ty| scalar(&self.shallow(&strip(t)));
+            let number = |t: &Ty| matches!(self.shallow(&strip(t)), Ty::Var(v) if self.kinds[v] != 'a') || scalar(&self.shallow(&strip(t)));
             if matches!(x, Ty::Var(v) if self.kinds[*v] == 'a') && matches!(y, Ty::Ref(_)) && number(y) {
                 self.unify(x, y);
             }

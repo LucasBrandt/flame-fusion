@@ -3773,6 +3773,7 @@ module Rust
     end
 
     # Dropping what peek_mut() gave puts the top back in order.
+    def peek_mut_ref = empty? ? None : Some[IndexRef.new(@a, 0)] # `peek`, where a reference has to know its place
     def peek_mut = empty? ? None : Some[Guard.new(Top.new(self)) { sift_down(0) unless @a.empty? }]
     def self.pop_top(guard) = guard.cell.pop
 
