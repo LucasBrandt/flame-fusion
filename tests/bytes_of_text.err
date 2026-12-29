@@ -1,0 +1,10 @@
+
+thread 'main' panicked at tests/bytes_of_text.rs:2:112:
+range end index 9 out of range for slice of length 6
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/bytes_of_text.rs:2:112:
+slice index starts at 3 but ends at 2
+
+thread 'main' panicked at tests/bytes_of_text.rs:2:35:
+index out of bounds: the len is 3 but the index is 3

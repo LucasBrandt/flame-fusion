@@ -210,7 +210,7 @@ pub fn core_method_ident(name: &str) -> String {
         "as_ptr", "as_rchunks_mut", "as_u128", "as_u16", "as_u32", "as_u64", "as_u8", "as_usize", "assoc",
         "at", "at_unchecked", "at_unchecked_ref", "b", "binary_search", "binary_search_by",
         "binary_search_by_key", "binding", "bit_length", "bits_of", "bounds", "bsearch", "bsearch_index",
-        "byte_slice", "byteindex", "byterindex", "bytes", "bytesize", "byteslice", "bytesplice", "call",
+        "byte_fetch", "byte_get", "byte_slice", "bytes_at", "byteindex", "byterindex", "bytes", "bytesize", "byteslice", "bytesplice", "call",
         "capitalize", "casecmp", "ceil", "ceil_f", "ceildiv", "center", "chain", "char_indices", "chars",
         "chars_iter", "chomp", "chop", "chr", "chunk", "chunk_by", "chunk_by_mut", "chunk_views",
         "chunk_while", "chunks", "chunks_exact", "chunks_exact_mut", "chunks_mut", "clamp", "classify",

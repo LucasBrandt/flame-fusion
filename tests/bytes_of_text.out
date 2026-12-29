@@ -1,0 +1,16 @@
+None
+None
+Some(1)
+None None
+[97, 98, 99] [98, 99, 100] [97, 98, 99, 100]
+169 104 Some(169) None
+6 false Some(104) Some(111)
+[195, 169]
+Some([195, 169])
+true
+5
+Some(5)
+h
+none
+195
+None

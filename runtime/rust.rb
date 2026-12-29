@@ -7042,6 +7042,16 @@ class String
     byteslice(lo...hi)
   end
 
+  # `s.as_bytes()[i]` and the like, without making a list of them all.
+  def byte_fetch(i) = i < bytesize && getbyte(i) || bytes.fetch(i)
+  def byte_get(i) = i < bytesize && (b = getbyte(i)) ? Some[b] : None
+
+  def bytes_at(range)
+    lo, hi = range.begin || 0, range.end || bytesize
+    hi += 1 if range.end && !range.exclude_end?
+    lo <= hi && hi <= bytesize ? byteslice(lo, hi - lo).bytes : bytes.slice_at(range)
+  end
+
   def byte_slice(range)
     lo, hi = range.begin || 0, range.end.nil? ? bytesize : (range.exclude_end? ? range.end : range.end + 1)
     return byteslice(lo...hi) if lo <= hi && is_char_boundary(lo) && is_char_boundary(hi)

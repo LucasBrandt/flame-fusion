@@ -4856,7 +4856,14 @@ impl Gen {
                 }
                 if cuts(&self.ty(i)) {
                     // The same slice, wherever it is asked for, starts at the same address.
-                    return format!("{}.slice_{}({})", atom(&s), if self.cx.low || self.written.contains(&e.id) { "mut" } else { "at" }, strip_parens(&k));
+                    let lent = self.cx.low || self.written.contains(&e.id);
+                    if let (Some(text), false) = (self.text_of_bytes(base, &s), lent) {
+                        return format!("{}.bytes_at({})", text, strip_parens(&k));
+                    }
+                    return format!("{}.slice_{}({})", atom(&s), if lent { "mut" } else { "at" }, strip_parens(&k));
+                }
+                if let Some(text) = self.text_of_bytes(base, &s) {
+                    return format!("{}.byte_fetch({})", text, strip_parens(&k));
                 }
                 format!("{}.{}({})", atom(&s), if n == "VecDeque" { "pick" } else { "fetch" }, k)
             }
@@ -7852,8 +7859,26 @@ impl Gen {
         }
     }
 
+    // The `s` of `s.as_bytes()`, where only a byte or the length of that is asked for: a list of all of them, each
+    // time around a loop, would take forever.
+    fn text_of_bytes(&self, recv: &Expr, s: &str) -> Option<String> {
+        let ExprKind::Method(_, name, _, _) = &recv.kind else { return None };
+        let std = self.cx.res.get(&recv.id).is_some_and(|r| !self.cx.sigs[r.callee.sig].user);
+        if name == "as_bytes" && std { s.strip_suffix(".bytes").map(|s| s.to_string()) } else { None }
+    }
+
     fn finish_method(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, res: &Res, sig: &Sig, r: &str, out: &Ty, wants_ref: bool, rname: &str) -> String {
         let recv_ty = self.cx.full(&res.recv);
+        if let (Some(text), false) = (self.text_of_bytes(recv, r), sig.user || wants_ref) {
+            match name {
+                "len" => return format!("{}.bytesize", text),
+                "is_empty" => return format!("{}.empty?", text),
+                "first" => return format!("{}.byte_get(0)", text),
+                "last" => return format!("{}.byte_get(-1)", text),
+                "get" if !cuts(&self.ty(&args[0])) => return format!("{}.byte_get({})", text, strip_parens(&self.rv(&args[0]))),
+                _ => {}
+            }
+        }
         if !sig.user && is_dyn(&strip(&recv_ty)) {
             let op = match name { "lt" => "<", "le" => "<=", "gt" => ">", "ge" => ">=", _ => "" };
             let tr = match name { "eq" | "ne" => "PartialEq", "as_ref" => "AsRef", "as_mut" => "AsMut", "partial_cmp" => "PartialOrd", _ if !op.is_empty() => "PartialOrd", _ => "" };
