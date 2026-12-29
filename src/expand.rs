@@ -512,6 +512,13 @@ impl Parser {
         }
         let hosts = self.mods.crates[self.mods.krate].hosts;
         while i < to {
+            if is(toks, i, "(") && toks[i].suffix.starts_with('~') {
+                // A `$x:item` that came through a procedural macro still has a group around it that nobody wrote.
+                let end = group_end(toks, i);
+                self.walk_in(toks, i + 1, end - 1, place, out);
+                i = end;
+                continue;
+            }
             if hosts && is(toks, i, "#") {
                 match self.run_attributes(toks, i) {
                     Ran::Made(made, end) => {
