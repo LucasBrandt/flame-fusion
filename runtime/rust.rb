@@ -6012,17 +6012,15 @@ module Rust
 
     # ---- async ----
 
-    def await(f)
+    def await(f, lent = false)
       cx = Fiber[:rust_cx]
       loop do
         r = f.is_a?(Cellular) ? f.v.poll(f, cx) : f.poll(cx)
-        if r.is_a?(Poll::Ready)
-          x = r.move_out(0)
-          drop(f)
-          return x
-        end
+        return r.move_out(0) if r.is_a?(Poll::Ready)
         cx = Fiber[:rust_cx] = Fiber.yield(:pending)
       end
+    ensure # also if whoever waits is dropped meanwhile, or this panics
+      drop(f) unless lent
     end
 
     LOCALS = {}.compare_by_identity

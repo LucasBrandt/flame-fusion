@@ -1,0 +1,106 @@
+== a0
+dropping
+dropped
+== a1
+pending 0
+dropping
+drop y
+drop l
+dropped
+== a2
+pending 0
+pending 1
+dropping
+drop y
+drop l
+dropped
+== a3
+pending 0
+pending 1
+drop y
+got out
+D
+drop d
+7 l
+drop out
+drop l
+ready 2
+dropping
+dropped
+== b1
+into
+pending 0
+dropping
+drop i
+dropped
+== b2
+into
+pending 0
+drop i
+out
+drop out
+ready 1
+dropping
+dropped
+== c1
+pending 0
+dropping
+drop c
+dropped
+== c2
+pending 0
+c out
+drop out
+drop c
+ready 1
+dropping
+dropped
+== d
+drop e
+true
+== e1
+pending 0
+dropping
+drop bx
+dropped
+== e2
+pending 0
+drop bx
+out
+drop p
+pending 1
+dropping
+drop q
+drop out
+drop out
+dropped
+== e3
+pending 0
+drop bx
+out
+drop p
+pending 1
+drop q
+out
+drop out
+drop out
+drop out
+ready 2
+dropping
+dropped
+== g1
+pending 0
+dropping
+drop deep
+drop g
+drop g
+dropped
+== g2
+pending 0
+drop deep
+drop out
+drop g
+drop g
+ready 1
+dropping
+dropped

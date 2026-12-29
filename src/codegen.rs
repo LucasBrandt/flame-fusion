@@ -5323,7 +5323,18 @@ impl Gen {
                     if let Some(c) = self.cx.callee(&own, "into_future", &Vec::new()) {
                         return format!("Rust.await({}.{})", atom(&s), self.name_ref(&c));
                     }
-                    self.cx.callee(&own, "poll", &Vec::new()).map(|c| self.instance(&c));
+                    if let Some(c) = self.cx.callee(&own, "poll", &Vec::new()) {
+                        self.instance(&c);
+                        let have = self.cx.full(&t);
+                        if layers(&have) > 1 && !self.uses_me(&c) {
+                            // `(&mut pinned).await`: down to the one reference that `poll` takes.
+                            let s = self.coerce(s, &have, &mut_to(own));
+                            return format!("Rust.await({}, true)", s);
+                        }
+                    }
+                }
+                if let Ty::Ref(_) | Ty::RefMut(_) = self.cx.full(&t) {
+                    return format!("Rust.await({}, true)", s);
                 }
                 format!("Rust.await({})", s)
             }
