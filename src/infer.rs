@@ -3416,6 +3416,18 @@ impl Cx {
                 return !self.is_user(&con_name(&of));
             }
         }
+        if let Ty::Con(n, have) = strip(&of) {
+            // `impl Parser<&str, O>`, which is a `dyn Parser<&str, O>` here, says what O is.
+            if n.strip_prefix("dyn ") == Some(name.as_str()) {
+                let plain = |l: &[Ty]| l.iter().filter(|a| !is_binding(a)).cloned().collect::<Vec<_>>();
+                for (h, w) in plain(&have).iter().zip(&plain(&args)) {
+                    if !is_con(h, "_") && !is_con(w, "_") {
+                        self.unify(h, w);
+                    }
+                }
+                return true;
+            }
+        }
         let mut found: Vec<ImplInfo> = Vec::new();
         for i in self.impls.get(&name).unwrap_or(&Vec::new()) {
             let mut map = HashMap::new();
@@ -5278,6 +5290,9 @@ impl Cx {
             let cur = self.shallow(&chain[chain.len() - 1]);
             if let Ty::Fn(ps, r) = &cur {
                 self.chains.insert(e.id, chain);
+                if let Some(w) = &want {
+                    self.unify(r, w); // `let r: Result<&[u8]> = parser(b"012")`
+                }
                 self.check_args(args, ps);
                 return *r.clone();
             }
