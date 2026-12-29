@@ -1,0 +1,6 @@
+LazyLock(6)
+LazyCell(6)
+LazyCell(7)
+LazyCell([3])
+LazyCell(None)
+LazyCell(Some(3))

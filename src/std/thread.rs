@@ -2,7 +2,7 @@ use std::io;
 use std::num::NonZero;
 use std::time::{Duration, Instant};
 
-#[rb("sleep(Rational($1.ns, 1_000_000_000))")]
+#[rb("sleep(Rust.seconds($1.ns))")]
 pub fn sleep(d: Duration);
 
 pub fn sleep_ms(ms: u32) {
@@ -15,7 +15,7 @@ pub fn sleep_until(deadline: Instant) {
     }
 }
 
-#[rb("Rust::ThreadHandle.current.park(Rational($1.ns, 1_000_000_000))")]
+#[rb("Rust::ThreadHandle.current.park(Rust.seconds($1.ns))")]
 pub fn park_timeout(d: Duration);
 
 #[rb("Ok[Std::NonZero[Rust::Sys.cores]]")]

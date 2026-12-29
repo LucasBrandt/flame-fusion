@@ -1,0 +1,12 @@
+None
+Some(93) OnceLock(93)
+Some(7)
+None
+Some(93) OnceCell(93)
+OnceLock("ab")
+LazyLock([1, 2])
+LazyLock([])
+6 LazyLock(6)
+9
+LazyLock(10)
+6 LazyCell(6)

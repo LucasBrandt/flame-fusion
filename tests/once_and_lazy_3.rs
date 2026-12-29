@@ -1,0 +1,2 @@
+use std::sync::*; use std::cell::*;
+fn main() { let mut n = LazyLock::new(|| 5); *n = 6; println!("{n:?}"); let mut m = LazyCell::new(|| 5); *m = 6; println!("{m:?}"); *m += 1; println!("{m:?}"); let mut v = LazyCell::new(|| vec![1]); v.push(2); *v = vec![3]; println!("{v:?}"); let mut o = LazyCell::new(|| Some(1)); *o = None; println!("{o:?}"); *o = Some(2); if let Some(x) = &mut *o { *x += 1; } println!("{o:?}"); }

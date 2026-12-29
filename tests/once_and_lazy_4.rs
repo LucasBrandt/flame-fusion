@@ -1,0 +1,2 @@
+use std::mem::ManuallyDrop; struct D(i32); impl Drop for D { fn drop(&mut self) { println!("d{}", self.0); } }
+fn main() { let mut m = ManuallyDrop::new(D(1)); *m = D(2); println!("a"); m.0 = 5; let r = &mut *m; r.0 += 1; println!("{}", m.0); unsafe { ManuallyDrop::drop(&mut m); } let mut n = ManuallyDrop::new(5); *n += 1; *n = *n * 2; { let k = &mut *n; *k += 1; } println!("{}", *n); let mut v = ManuallyDrop::new(vec![1]); *v = vec![2, 3]; v.push(4); println!("{:?}", v); println!("{:?}", ManuallyDrop::into_inner(v)); }

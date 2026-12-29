@@ -3207,7 +3207,7 @@ impl Gen {
                 match self.own_ty(inner) {
                     Ty::RefMut(_) | Ty::Ref(_) => return self.hold(inner),
                     Ty::Con(n, _) if n == "*ptr" => return format!("{}.live", atom(&self.hold(inner))),
-                    Ty::Con(n, _) if n == "Guard" => {
+                    Ty::Con(n, _) if n == "Guard" || n == "Lazy" || n == "ManuallyDrop" => {
                         let s = self.hold(inner);
                         return if self.kind(&t) == Kind::InPlace { format!("{}.v", atom(&s)) } else { s };
                     }
@@ -3334,7 +3334,7 @@ impl Gen {
                         }
                         format!("{}.v = {}", atom(&s), over(&format!("{}.v", atom(&s))))
                     }
-                    Ty::Con(n, _) if n == "Guard" => {
+                    Ty::Con(n, _) if n == "Guard" || n == "Lazy" || n == "ManuallyDrop" => {
                         let s = self.hold(inner);
                         if drops && !is_word(&s) {
                             let cur = free_name("cur", &v);
@@ -8029,6 +8029,11 @@ impl Gen {
             "std::OsStr" | "std::OsString" => {
                 let lead = self.hash_write(h, ht, "length_prefix", &format!("{}.bytesize", atom(s)));
                 return format!("{}; {}", lead, self.hash_write(h, ht, "", &format!("{}.bytes", atom(s))));
+            }
+            "std::Path" | "std::PathBuf" => {
+                let name = self.hash_write(h, ht, "", "name.bytes");
+                let bits = self.hash_write(h, ht, "usize", "bits");
+                return format!("{}.hash_chunks.then {{ |names, bits| names.each {{ |name| {} }}; {} }}", atom(s), name, bits);
             }
             "()" | "PhantomData" => return "nil".to_string(),
             "Rc" | "Cow" | "Guard" => return self.hash_into(&format!("{}.v", atom(s)), &args[0], h, ht),

@@ -13,6 +13,7 @@ module Rust
     def deep_dup = Path[+@s.dup]
     def replace(other) = (@s = Rust.keep(+other.s); self)
     def root? = @s.start_with?("/")
+    def to_str = @s # Ruby asks for this before it compares a String with something else
 
     # Where each component starts and ends. "." only counts at the start of a relative path.
     def parts
@@ -26,6 +27,14 @@ module Rust
     end
 
     def part(range) = @s.byteslice(range[0]...range[1])
+
+    # What std hashes: the names, and a number that says how long each of them is.
+    def hash_chunks
+      bits = 0
+      names = @s.b.split("/", -1).each_with_index.reject { |name, i| name.empty? || (name == "." && i > 0) }.map(&:first)
+      names.each { |name| bits = (bits + name.bytesize) & 0xFFFF_FFFF_FFFF_FFFF; bits = bits >> 2 | (bits & 3) << 62 }
+      [names, bits]
+    end
     def key = @key_of == @s ? @key : (@key_of = @s.dup; @key = parts.map { |r| Path.rank(part(r).b) })
 
     def self.rank(name)

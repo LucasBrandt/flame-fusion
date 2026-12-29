@@ -348,6 +348,7 @@ module Rust
     def v=(x)
       @_0 = x
     end
+    def update = self.v = yield(v)
     def fmt_debug(f) = f.debug_struct("ManuallyDrop").field("value", @_0).finish
   end
 
@@ -4505,7 +4506,7 @@ module Rust
     def wait_while(g) = (@cv.wait(g.cell.m) while yield(g.v); g.cell.checked(g))
     def wait_while_ref(g) = (@cv.wait(g.cell.m) while yield(g); g.cell.checked(g))
     # Whether it was woken up in time.
-    def wait_up_to(g, ns) = !!@cv.wait(g.cell.m, Rational(ns, 1_000_000_000))
+    def wait_up_to(g, ns) = !!@cv.wait(g.cell.m, Rust.seconds(ns))
     def notify_one = (@cv.signal; nil)
     def notify_all = (@cv.broadcast; nil)
     def fmt_debug(f) = f.write_str("Condvar { .. }")
@@ -4580,7 +4581,7 @@ module Rust
     def get_or_init = (fill { yield } unless @v.some?; @v.unwrap)
     def get = @v
     def get_mut = @v
-    def get_mut_ref = @v.some? ? Some[ref_at(0)] : None
+    def get_mut_ref = as_mut_ref
     def take = (x, @v, @once = @v, None, Once.new; x)
     def deep_dup = OnceLock.new(@v.deep_dup)
     def ==(other) = @v == other.v
@@ -4787,7 +4788,7 @@ module Rust
     end
 
     def recv_timeout(ns)
-      x = @c.recv(Rational(ns, 1_000_000_000))
+      x = @c.recv(Rust.seconds(ns))
       return Ok[x[0]] if x.is_a?(Array)
       Err[x == :late ? RecvTimeoutError::Timeout : RecvTimeoutError::Disconnected]
     end
@@ -5057,6 +5058,8 @@ module Rust
     end
 
     # For what a method of std's says about itself, rather than about its caller.
+    # Ruby cannot wait for as long as a Duration can say. Nobody lives to see thirty years pass.
+    def seconds(ns) = Rational([ns, 10**18].min, 1_000_000_000)
     def panic_in(place, message) = raise(Panic.new(message).tap { |e| e.place = place })
 
     # ---- where panics come from ----

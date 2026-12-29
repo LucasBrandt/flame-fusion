@@ -1531,7 +1531,7 @@ impl LazyLock {
     #[rb("Rust::LazyLock.new")] fn new<T, F: Fn() -> T>(f: F) -> Lazy<T>;
     #[rb("$1.v")] fn force<T>(this: &Lazy<T>) -> &T;
     #[rb("$1.get_mut$M")] fn get_mut<T>(this: &mut Lazy<T>) -> Option<&mut T>;
-    #[rb("$1")] fn force_mut<T>(this: &mut Lazy<T>) -> &mut T;
+    #[rb("$1.force_mut$M")] fn force_mut<T>(this: &mut Lazy<T>) -> &mut T;
     #[rb("$1.get")] fn get<T>(this: &Lazy<T>) -> Option<&T>;
 }
 
@@ -1605,7 +1605,7 @@ impl Once {
     #[rb("Rust::Once.new")] fn new() -> Once;
     fn call_once<F: Fn()>(&self, f: F);
     fn is_completed(&self) -> bool;
-    fn wait(&self);
+    #[at("std/src/sync/once.rs:305:24")] fn wait(&self);
     #[rb("$0.wait(true)")] fn wait_force(&self);
 }
 
