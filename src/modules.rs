@@ -629,7 +629,8 @@ impl Modules {
     // A crate by the name `m`'s crate knows it under.
     fn external(&self, m: usize, segs: &[String], as_mod: bool, seen: &mut Vec<(usize, String, bool)>) -> Option<Found> {
         let krate = &self.crates[self.list[m].krate];
-        if let Some(d) = krate.deps.get(&segs[0]) {
+        // (What is in front of the last name in `use ::name;` is nothing.)
+        if let Some(d) = krate.deps.get(segs.first()?) {
             let root = self.crates[*d].root;
             return if segs.len() == 1 { Some(Found::Module(root)) } else { self.find(root, &segs[1..], as_mod, seen) };
         }

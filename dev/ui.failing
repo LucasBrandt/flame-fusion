@@ -28,7 +28,7 @@ const-generics/generic_arg_infer/array-repeat-expr.rs reject: error: cannot find
 const-generics/min_const_generics/macro.rs reject: error: this constant is too clever to use in a type
 const-generics/type-dependent/issue-70507.rs reject: error: cannot iterate over `ConstChunksExact<i32, ?1>`
 consts/const-eval/enum_discr.rs reject: 
-consts/consts-in-patterns.rs reject: COMPILER PANIC thread '<unnamed>' (61509180) panicked at src/codegen.rs:7910:44:
+consts/consts-in-patterns.rs reject: COMPILER PANIC thread '<unnamed>' (61753438) panicked at src/codegen.rs:7910:44:
  index out of bounds: the len is 0 but the index is 0
 consts/zst_no_llvm_alloc.rs wrong: exit 101: thread 'main' panicked at consts/zst_no_llvm_alloc.rs:25:5: | assertion `left == right` failed | left: 105553116332032 | right: 1 
 drop/box-conditional-drop-allocator.rs reject: error: Ruby allocates everything its own way, so an allocator of your own would never be asked
@@ -37,7 +37,7 @@ editions/never-type-fallback.rs#e2021 wrong: stdout differs: "return type = ()" 
 editions/never-type-fallback.rs#e2024 wrong: stdout differs: "return type = ()" for "return type = !"
 foreign/foreign-mod-unused-const.rs reject: error: macro `extern static!` is not supported
 impl-trait/nesting.rs reject: error: cannot infer the receiver type of `.into()`; add an annotation
-imports/import-glob-crate.rs reject: COMPILER PANIC thread '<unnamed>' (61543042) panicked at src/modules.rs:732:28:
+imports/import-glob-crate.rs reject: COMPILER PANIC thread '<unnamed>' (61779070) panicked at src/modules.rs:733:28:
  index out of bounds: the len is 0 but the index is 0
 imports/typeid-cross-crate.rs refuse: exit 1: /target/ui/imports_typeid-cross-crate.rs.rb:512:in 'Rust::TypeId#sure': Verneuil does not know a TypeId for a raw pointer (*const an
 iterators/iter-filter-count-debug-check.rs wrong: exit 101: thread 'main' panicked at iterators/iter-filter-count-debug-check.rs:33:5: | assertion failed: r.is_err() | note: run with `RUST_B
@@ -59,11 +59,11 @@ panics/short-ice-remove-middle-frames-2.rs wrong: stderr differs: "note: Some de
 panics/short-ice-remove-middle-frames.rs wrong: stderr differs: "note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace." for "      [... omitted 4 frames .
 parser/macro/statement-boundaries.rs reject: error: expected `=>`, found `false`
 proc-macro/derive-test.rs reject: error: unsupported item starting with `def`
-proc-macro/empty-crate.rs reject: error: /private/tmp/claude-501/s/127675160474/scratchpad/w/breadth/target/clean/target/ui/proc-macro_empty-crate.rs/proc-macro_empty-crate.r
+proc-macro/empty-crate.rs reject: error: /private/tmp/claude-501/s/127675160474/scratchpad/w/crates/target/clean/target/ui/proc-macro_empty-crate.rs/proc-macro_empty-crate.rs
 proc-macro/load-two.rs reject: error: proc-macro derive panicked: assertion `left == right` failed
 proc-macro/not-joint.rs reject: error: custom attribute panicked: assertion `left == right` failed
 regions/rcvr-borrowed-to-region.rs reject: error: cannot infer the receiver type of `.get()`; add an annotation
-regions/regions-mock-codegen.rs refuse: exit 1: #<Thread:0x0000000124c1a398 /target/ui/regions_regions-mock-codegen.rs.rb:2048 run> terminated with exception (report_on_exception i
+regions/regions-mock-codegen.rs refuse: exit 1: #<Thread:0x000000012493a3a8 /target/ui/regions_regions-mock-codegen.rs.rb:2048 run> terminated with exception (report_on_exception i
 repeat-expr/zero_diverging_consts_runnable.rs wrong: stderr differs: "thread 'main' panicked at main.rs:11:34:" for "thread 'main' panicked at main.rs:13:5:"
 rfcs/rfc-2091-track-caller/file-is-nul-terminated.rs reject: error: no method `file_as_c_str` on `&std::Location`, or Verneuil has not learned it yet
 rfcs/rfc-2091-track-caller/std-panic-locations.rs#default wrong: exit 101: 

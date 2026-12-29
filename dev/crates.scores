@@ -1,24 +1,32 @@
-# 1568 of 1908 pass, 281 cut short, 59 fail
-base64               0.22.1       46 / 192  130 cut, 16 fail
-    src/lib.rs encode::tests::encode_engine_string_into_nonempty_buffer_doesnt_clobber_prefix
-    src/lib.rs encode::tests::encode_to_slice_random_valid_utf8
-    src/lib.rs decode::tests::decode_into_nonempty_vec_doesnt_clobber_existing_prefix
-    src/lib.rs engine::tests::decode_detect_invalid_last_symbol_every_possible_two_symbols::case_1_general_purpose
-    src/lib.rs engine::tests::decode_doesnt_write_extra_bytes::case_1_general_purpose
-    src/lib.rs encode::tests::encode_with_padding_random_valid_utf8
-    src/lib.rs engine::tests::decode_detect_invalid_last_symbol_every_possible_two_symbols::case_2_naive
-    src/lib.rs engine::tests::decode_detect_invalid_last_symbol_every_possible_two_symbols::case_3_decoder_reader
-    src/lib.rs decode::tests::decode_slice_unchecked_doesnt_clobber_existing_prefix_or_suffix
-    src/lib.rs decode::tests::decode_slice_doesnt_clobber_existing_prefix_or_suffix
-    src/lib.rs encode::tests::encode_engine_slice_into_nonempty_buffer_doesnt_clobber_suffix
-    src/lib.rs display::tests::display_encode_matches_normal_encode
-    src/lib.rs chunked_encoder::tests::chunked_encode_matches_normal_encode_random_string_sink
-    src/lib.rs engine::tests::decode_detect_invalid_last_symbol_every_possible_three_symbols::case_1_general_purpose
-    src/lib.rs engine::tests::decode_detect_invalid_last_symbol_every_possible_three_symbols::case_2_naive
-    src/lib.rs engine::tests::decode_detect_invalid_last_symbol_every_possible_three_symbols::case_3_decoder_reader
+# 3970 of 4238 pass, 224 cut short, 44 fail
+adler2               2.0.0         6 / 6
+anyhow               1.0.93       51 / 70   19 fail
+    tests/test_boxed.rs test_boxed_str
+    tests/test_ensure.rs test_closure
+    tests/test_ensure.rs test_if
+    tests/test_ensure.rs test_atom
+    tests/test_ensure.rs test_low_precedence_control_flow
+    tests/test_ensure.rs test_low_precedence_binary_operator
+    tests/test_ensure.rs test_loop
+    tests/test_ensure.rs test_match
+    tests/test_ensure.rs test_macro
+    tests/test_ensure.rs test_recursion
+    tests/test_ensure.rs test_raw_addr
+    tests/test_ensure.rs test_pat
+    tests/test_ensure.rs test_trailer
+    tests/test_ensure.rs test_whitespace
+    tests/test_ensure.rs test_unary
+    tests/test_ensure.rs test_too_long
+    tests/test_ensure.rs test_path
+    tests/test_ensure.rs test_high_precedence_binary_operator
+    tests/test_ensure.rs test_as
+arrayvec             0.7.6        51 / 51
+base64               0.22.1       48 / 192  144 cut
+bit-set              0.8.0        23 / 23
+bit-vec              0.8.0        52 / 52
+bitflags             2.6.0        39 / 39
 byteorder            1.5.0       680 / 680
-bytes                1.8.0       147 / 162  2 cut, 13 fail
-    tests/test_buf_mut.rs test_slice_buf_mut_small
+bytes                1.8.0       148 / 162  2 cut, 12 fail
     tests/test_bytes_odd_alloc.rs sanity_check_odd_allocator
     tests/test_bytes_odd_alloc.rs test_bytes_clone_drop
     tests/test_bytes_odd_alloc.rs test_bytes_from_vec_drop
@@ -31,41 +39,59 @@ bytes                1.8.0       147 / 162  2 cut, 13 fail
     tests/test_bytes_vec_alloc.rs test_bytes_truncate
     tests/test_bytes_vec_alloc.rs test_bytes_into_vec
     tests/test_bytes_vec_alloc.rs test_bytes_truncate_and_advance
+cfg-if               1.0.0         3 / 3
 either               1.13.0        7 / 7
-fixedbitset          0.5.7        61 / 62   1 fail
-    tests/tests.rs symmetric_difference
+fastrand             2.2.0        10 / 13   3 cut
+fixedbitset          0.5.7        62 / 62
+fnv                  1.0.7         1 / 1
+hashbrown            0.15.1      105 / 108  3 cut
+heck                 0.5.0       111 / 111
 hex                  0.4.3        15 / 16   1 fail
     tests/version-number.rs test_readme_deps
-itertools            0.13.0      240 / 406  138 cut, 28 fail
+httparse             1.9.5       356 / 356
+humantime            2.1.0        29 / 30   1 cut
+ident_case           1.0.1         2 / 2
+indexmap             2.6.0       111 / 111
+itertools            0.13.0      346 / 406  53 cut, 7 fail
     src/lib.rs size_hint::mul_size_hints
     src/lib.rs adaptors::test_checked_binomial
-    tests/laziness.rs tuple_combinations3
-    tests/laziness.rs tuple_combinations2
     tests/peeking_take_while.rs peeking_take_while_slice_iter
     tests/peeking_take_while.rs peeking_take_while_slice_iter_rev
-    tests/quick.rs equal_combinations_2
+    tests/quick.rs fuzz_chunk_by_lazy_1
     tests/specializations.rs cartesian_product
     tests/specializations.rs iproduct
-    tests/test_std.rs chunk_by_lazy_3
-    tests/test_std.rs combinations
-    tests/test_std.rs chunk_by
-    tests/test_std.rs k_smallest_by_sort_u8
-    tests/test_std.rs k_smallest_by_sort_u32
-    tests/test_std.rs k_smallest_by_sort_i8
-    tests/test_std.rs k_smallest_sort_i32
-    tests/test_std.rs k_smallest_sort_u16
-    tests/test_std.rs k_smallest_by_sort_u16
-    tests/test_std.rs k_smallest_sort_u32
-    tests/test_std.rs k_smallest_by_sort_i16
-    tests/test_std.rs k_smallest_sort_i16
-    tests/test_std.rs k_smallest_by_sort_u64
-    tests/test_std.rs k_smallest_by_sort_i64
-    tests/test_std.rs k_smallest_sort_i8
-    tests/test_std.rs k_smallest_by_sort_i32
-    tests/test_std.rs k_smallest_sort_i64
-    tests/test_std.rs k_smallest_sort_u8
-    tests/test_std.rs k_smallest_sort_u64
+itoa                 1.0.14       10 / 10
+lazy_static          1.5.0         9 / 9
+matches              0.1.10        5 / 5
 memchr               2.7.4       109 / 112  3 cut
-pathfinding          4.11.0      195 / 202  7 cut
+minimal-lexical      0.2.1        38 / 38
+nohash-hasher        0.2.0        11 / 11
+nom                  7.1.3       248 / 248
+num-integer          0.1.46      126 / 126
+num-traits           0.2.19       67 / 67
+once_cell            1.20.2       65 / 67   2 cut
+oorandom             11.1.4        9 / 9
+pathfinding          4.11.0      196 / 202  5 cut, 1 fail
+    tests/aoc-2023-17.rs aoc_2023_17
+permutohedron        0.2.4         7 / 7
+petgraph             0.6.5       208 / 208
+rand_core            0.6.4         6 / 6
+regex-lite           0.1.6        65 / 65
+roman                0.1.6         3 / 3
+ryu                  1.0.18       42 / 46   4 cut
+scopeguard           1.2.0         8 / 8
+semver               1.0.23       33 / 34   1 cut
+shlex                1.3.0        10 / 10
+siphasher            1.0.1        13 / 13
 slab                 0.4.9        45 / 45
-smol_str             0.3.2        23 / 24   1 cut
+smallvec             1.13.2       63 / 63
+smol_str             0.3.2        22 / 24   2 cut
+strsim               0.11.1       96 / 96
+textwrap             0.16.1      135 / 139  4 fail
+    tests/version-numbers.rs test_readme_deps
+    tests/version-numbers.rs test_changelog
+    tests/version-numbers.rs test_dependency_graph
+    tests/version-numbers.rs test_html_root_url
+tinyvec              1.8.0        19 / 19
+unicode-segmentation 1.12.0       14 / 14
+unicode-width        0.2.0        32 / 33   1 cut

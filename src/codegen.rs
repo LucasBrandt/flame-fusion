@@ -2704,7 +2704,7 @@ impl Gen {
         let Some(item) = self.or_nil(e, v) else {
             return test;
         };
-        match test.strip_prefix(&format!("({} in Some[", atom(v))).and_then(|s| s.strip_suffix("])")) {
+        match test.strip_prefix(&format!("({} in Some[", atom(v))).and_then(|s| s.strip_suffix("])")).filter(|s| !s.contains("| Some[")) {
             Some(name) if is_word(name) && name != "_" && name != "nil" && name.starts_with(|c: char| c.is_ascii_lowercase() || c == '_') => format!("({} = {})", name, item),
             Some(parts) if parts.starts_with(['[', '"', ':']) || parts.starts_with(|c: char| c.is_ascii_uppercase() || c.is_ascii_digit()) => format!("({} in {})", item, parts),
             _ => test,
