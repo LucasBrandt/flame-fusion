@@ -13,6 +13,7 @@ require_relative "reference"
 
 SKIP = %r{/(core_arch|core_simd|simd|intrinsics|os|sys|bench|benches|tests|portable-simd|stdarch|autodiff|contracts)(/|\.rs)|keyword_docs}
 EDITION = "2021"
+RUSTC = File.join(`rustc --print sysroot`.strip, "bin/rustc") # and not the one of rustup, which changes PATH
 FORMAT = "2" # of what is cached
 
 # `#[doc = concat!("let x = ", stringify!($SelfT), "::MAX;")]`, as it reads for i32 (or u32, f64).
@@ -82,11 +83,12 @@ list.map! do |id, tags, lines|
   file = File.join(docs.work, "#{id.tr("/:", "__").sub("_src", "")}.rs")
   build = lambda do |who, out|
     File.write(file, src)
-    command = who == :rustc ? ["rustc", "--edition", EDITION, "-A", "warnings", "--crate-name", "example"] : [NATIVE]
-    _, err, status = Comparison.run(*command, file, "-o", out)
+    command = who == :rustc ? [RUSTC, "--edition", EDITION, "-A", "warnings", "--crate-name", "example"] : [NATIVE]
+    # (env!("PATH") is what it was while compiling.)
+    _, err, status = Comparison.run(*[(Comparison::PLAIN_ENV if src.include?("PATH"))].compact, *command, file, "-o", out)
     err if status != 0
   end
-  key = Digest::SHA256.hexdigest(FORMAT + EDITION + src + (src.include?("PATH") ? Comparison::SEARCH : ""))[0, 24]
+  key = Digest::SHA256.hexdigest(FORMAT + EDITION + src + (src.include?("PATH") ? "compiled in #{Comparison::SEARCH}" : ""))[0, 24]
   Example.new(id:, src:, key:, codes: [tags.include?("should_panic") ? 101 : 0], build:)
 end
 exit(docs.report(list, whole: filters.empty?, update:))

@@ -1,4 +1,4 @@
-# 2895 of 3044 pass, 80 rejected, 7 refused while running, 62 wrong of rust-1.101.0
+# 2897 of 3044 pass, 80 rejected, 7 refused while running, 60 wrong of rust-1.101.0
 abi/nullable-pointer-ffi-compat.rs wrong: exit 1: /target/ui/abi_nullable-pointer-ffi-compat.rs.rb:2111:in 'Rust.eq': undefined method 'discr_key' for an instance of Integer (NoMetho
 alloc-error/alloc-error-backtrace.rs wrong: exit 101: thread 'main' panicked at alloc-error/alloc-error-backtrace.rs:45:5: | memory allocation of 42 bytes failed | note: run with `RUST
 allocator/regression-abort-on-free-issue-150898.rs reject: error: there is no assembler in Ruby
@@ -15,7 +15,7 @@ async-await/async-fn-size-moved-locals.rs reject: error: the size of `Future<()>
 async-await/async-fn-size-uninit-locals.rs reject: error: the size of `Future<()>` depends on internals of rustc that Verneuil does not model
 async-await/async-fn-size.rs reject: error: the size of `Future<u8>` depends on internals of rustc that Verneuil does not model
 async-await/future-sizes/future-as-arg.rs reject: error: the size of `Future<()>` depends on internals of rustc that Verneuil does not model
-attributes/main-removed-2/main.rs reject: #<Thread:0x00000001003f4138 /private/tmp/claude-501/s/127675160474/scratchpad/w/breakit/target/clean/target/ui/attributes_main-removed-2_mai
+attributes/main-removed-2/main.rs reject: #<Thread:0x0000000100d92988 /private/tmp/claude-501/s/127675160474/scratchpad/w/speed/target/clean/target/ui/attributes_main-removed-2_main.
 attributes/used_with_archive.rs wrong: stdout differs: "main" for "constructor"
 autoref-autoderef/autoderef-method-twice-but-not-thrice.rs reject: error: cannot find the impl of `double::double` for `Box<Box<Box<Box<Box<i32>>>>>`
 autoref-autoderef/autoderef-method-twice.rs reject: error: cannot find the impl of `double::double` for `Box<Box<i32>>`
@@ -41,7 +41,7 @@ const-generics/min_const_generics/macro.rs reject: error: this constant is too c
 const-generics/type-dependent/issue-70507.rs reject: error: cannot iterate over `ConstChunksExact<i32, ?1>`
 consts/const-eval/enum_discr.rs reject: 
 consts/const_fn_unsize.rs wrong: exit 101: thread 'main' panicked at consts/const_fn_unsize.rs:19:5: | assertion `left == right` failed | left: () | right: 1 | note: run wit
-consts/consts-in-patterns.rs reject: COMPILER PANIC thread 'main' (45508926) panicked at src/codegen.rs:6779:44:
+consts/consts-in-patterns.rs reject: COMPILER PANIC thread 'main' (45972284) panicked at src/codegen.rs:6779:44:
  index out of bounds: the len is 0 but the index is 0
 consts/issue-33537.rs reject: error: cannot make a pointer out of `Array<u8, 3>`
 consts/issue-58435-ice-with-assoc-const.rs reject: error: cannot find `Self::ID`, or Verneuil has not learned it yet
@@ -63,11 +63,11 @@ fmt/format-args-capture.rs reject: error: cannot find `type`, or Verneuil has no
 foreign/foreign-mod-unused-const.rs reject: error: macro `extern static!` is not supported
 functions-closures/nullable-pointer-opt-closures.rs reject: error: the size of `a closure` depends on internals of rustc that Verneuil does not model
 generic-associated-types/streaming_iterator.rs reject: error: expected identifier, found `=`
-impl-trait/call_method_ambiguous.rs#current wrong: exit 1: #<Thread:0x0000000120bcfc48 /target/ui/impl-trait_call_method_ambiguous.rs#current.rb:1674 run> terminated with exception (report_on
+impl-trait/call_method_ambiguous.rs#current wrong: exit 1: #<Thread:0x000000012204f6f0 /target/ui/impl-trait_call_method_ambiguous.rs#current.rb:1674 run> terminated with exception (report_on
 impl-trait/issues/issue-51185.rs reject: error: this is not callable
 impl-trait/nesting.rs reject: error: no conversion from `dyn Into<Array<i32, 1>>` to `()`
 imports/extern-crate-indirect-fn-ptr.rs reject: error: no field `foo` on `Foo`
-imports/import-glob-crate.rs reject: COMPILER PANIC thread 'main' (45524502) panicked at src/modules.rs:708:28:
+imports/import-glob-crate.rs reject: COMPILER PANIC thread 'main' (45992428) panicked at src/modules.rs:708:28:
  index out of bounds: the len is 0 but the index is 0
 imports/typeid-cross-crate.rs reject: error: Verneuil does not know a TypeId for a raw pointer (*const and *mut are one type here)
 iterators/fromrangeiter.rs wrong: exit 101: thread 'main' panicked at std:core/src/iter/range.rs:548:1: | attempt to add with overflow | note: run with `RUST_BACKTRACE=1` env
@@ -78,7 +78,6 @@ lifetimes/any-lifetime-escape-higher-rank.rs wrong: exit 101: thread 'main' pani
 macros/assert-long-condition.rs wrong: stderr differs: "+ 19 + 20 + 21 + 22 + 23 + 24 + 25 == 0" for "                                + 19 + 20 + 21 + 22 + 23 + 24 + 25 == 0"
 macros/assert-macro-owned.rs wrong: stderr differs: "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace" for "test-assert-owned"
 macros/cfg-expr.rs reject: error: this is not a cfg predicate
-macros/macro-comma-behavior-rpass.rs#core wrong: stdout differs: "test assert_1arg - should panic ... ok" for "test to_format_or_not_to_format ... ok"
 match/match-ref-mut-stability.rs wrong: exit 1: /target/ui/match_match-ref-mut-stability.rs.rb:3657:in 'Object#referent_stability': undefined method 'v' for an instance of Integer 
 methods/method-probe-no-guessing-dyn-trait.rs wrong: exit 1: /target/ui/methods_method-probe-no-guessing-dyn-trait.rs.rb:2493:in 'Object#main': undefined method 'my_fn2' for an instance of Bar 
 methods/trait-method-resolution-7575.rs reject: error: no method `new` on `i32`, or Verneuil has not learned it yet
@@ -101,11 +100,11 @@ panics/short-ice-remove-middle-frames.rs wrong: stderr differs: nil for "      [
 parser/macro/statement-boundaries.rs reject: error: expected `=>`, found `false`
 privacy/pub-use-xcrate.rs reject: error: unknown struct `Foo`
 proc-macro/derive-test.rs reject: error: unsupported item starting with `def`
-proc-macro/empty-crate.rs reject: error: /private/tmp/claude-501/s/127675160474/scratchpad/w/breakit/target/clean/target/ui/proc-macro_empty-crate.rs/proc-macro_empty-crate.r
+proc-macro/empty-crate.rs reject: error: /private/tmp/claude-501/s/127675160474/scratchpad/w/speed/target/clean/target/ui/proc-macro_empty-crate.rs/proc-macro_empty-crate.rs.
 proc-macro/load-two.rs reject: error: proc-macro derive panicked: assertion `left == right` failed
 proc-macro/not-joint.rs reject: error: custom attribute panicked: assertion `left == right` failed
 regions/rcvr-borrowed-to-region.rs reject: error: cannot infer the receiver type of `.get()`; add an annotation
-regions/regions-mock-codegen.rs refuse: exit 1: #<Thread:0x0000000102cfcf08 /target/ui/regions_regions-mock-codegen.rs.rb:1781 run> terminated with exception (report_on_exception i
+regions/regions-mock-codegen.rs refuse: exit 1: #<Thread:0x0000000104f2d848 /target/ui/regions_regions-mock-codegen.rs.rb:1781 run> terminated with exception (report_on_exception i
 repeat-expr/zero_diverging_consts_runnable.rs wrong: stderr differs: "thread 'main' panicked at main.rs:11:34:" for "thread 'main' panicked at main.rs:13:5:"
 rfcs/rfc-1937-termination-trait/termination-trait-for-impl-termination.rs reject: error: cannot find the impl of `std::Termination::report` for `dyn std::Termination`
 rfcs/rfc-2091-track-caller/const-caller-location.rs#default wrong: exit 101: thread 'main' panicked at rfcs/rfc-2091-track-caller/const-caller-location.rs:26:5: | assertion `left == right` failed | left: "<u
@@ -125,7 +124,6 @@ structs-enums/tag-align-dyn-variants.rs wrong: exit 101: thread 'main' panicked 
 structs/struct-path-associated-type-2.rs reject: error: unknown struct `T::A`
 svh/svh-no-api-change-no-recompile.rs reject: error: cannot find `a::foo`, or Verneuil has not learned it yet
 target-feature/aarch64-neon-works.rs refuse: exit 1: /target/ui/target-feature_aarch64-neon-works.rs.rb:2430:in 'Object#main': vgetq_lane_u8 is an instruction of the processor, and Ruby
-test-attrs/issue-52557.rs wrong: stdout differs: "test b::foo ... ok" for "test b::local_name ... ok"
 test-attrs/test-panic-while-printing.rs wrong: stderr differs: nil for ""
 test-attrs/test-should-panic-failed-show-span.rs wrong: stdout differs: "note: test did not panic as expected" for "note: test did not panic as expected at main.rs:27:4"
 test-attrs/test-thread-nocapture.rs wrong: stdout differs: "fee" for "test thready_fail ... fee"
