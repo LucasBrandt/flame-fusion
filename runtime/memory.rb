@@ -393,12 +393,30 @@ module Rust
   # A stretch of memory: `slots` maps offsets to [type, cell]. Heap memory starts out empty and
   # takes whatever is written. Memory that belongs to a variable or an object has one slot, whose
   # cell is the variable itself.
+  # What lies in a piece of memory, by where it starts: [type, cell]. It knows how large the largest is, so that
+  # with thousands of bytes in here nobody has to look through all of them.
+  class Slots < Hash
+    def []=(at, slot)
+      n = slot[0].most
+      @widest = n if n > (@widest ||= 0)
+      super
+    end
+
+    # Everything that could reach into this range, from the left if there is much. Meanwhile nothing may be
+    # added; `changing` if something is.
+    def near(at, size, changing = false, &)
+      reach = @widest || 0
+      return (changing ? to_a : self).each(&) if reach + size >= self.size
+      (at - reach + 1).upto(at + size - 1) { |k| (slot = self[k]) && yield(k, slot) }
+    end
+  end
+
   class Mem
     attr_reader :size, :align, :slots, :owner
     attr_accessor :home, :code, :rc
 
     def initialize(size, align, owner = nil)
-      @size, @align, @owner, @slots = size, align, owner, {}
+      @size, @align, @owner, @slots = size, align, owner, Slots.new
     end
 
     def deep_dup = self
@@ -502,7 +520,7 @@ module Rust
     def covering(at, size)
       s = @slots[at]
       return [at, *s] if s && s[0].most >= size
-      @slots.each { |k, (type, cell)| return [k, type, cell] if k <= at && at + size <= k + type.most && type.most > 0 }
+      @slots.near(at, 1) { |k, (type, cell)| return [k, type, cell] if k <= at && at + size <= k + type.most && type.most > 0 }
       nil
     end
 
@@ -623,7 +641,7 @@ module Rust
     STALE = Stale.new
 
     def clear(at, size)
-      @slots.to_a.each do |k, (type, cell)|
+      @slots.near(at, size, true) do |k, (type, cell)|
         next if k + type.size <= at || k >= at + size
         @slots.delete(k)
         next if k >= at && k + type.size <= at + size
@@ -691,7 +709,7 @@ module Rust
 
     def bytes(at, size)
       out = Array.new(size, 0)
-      @slots.each do |k, (type, cell)|
+      @slots.near(at, size) do |k, (type, cell)|
         next if k >= at + size || k + type.size <= at
         if type.is_a?(Buffer)
           from = [at - k, 0].max
@@ -713,7 +731,7 @@ module Rust
     # What lies in this range, in pieces as large as possible, each with where it starts there. `lossy`: half
     # a String is nothing.
     def pieces(at, size, lossy = false, out = [])
-      @slots.each { |k, (type, cell)| gather(out, type, cell, k - at, size, lossy) } if size > 0
+      @slots.near(at, size) { |k, (type, cell)| gather(out, type, cell, k - at, size, lossy) } if size > 0
       out
     end
 
@@ -1200,7 +1218,7 @@ module Rust
     def adopt(list, type)
       @owner = list
       @size = nil
-      @slots = { 0 => [Buffer.new(type), Cell.new(list)] }
+      (@slots = Slots.new)[0] = [Buffer.new(type), Cell.new(list)]
     end
 
     def bytes_written?(at, size) = @slots.any? { |k, (t, _)| k < at + size && k + t.size > at }
