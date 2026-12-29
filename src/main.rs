@@ -349,7 +349,7 @@ fn work() {
         head = if bare { format!("{}\nrequire \"os\"", head) } else { format!("{}\n\n{}", head, unframed(OS)) };
     }
     // `puts` writes whole lines, anything else may leave one unfinished.
-    if body.contains("$stdout") || body.replace("$stderr.print", "").contains("print \"") {
+    if body.contains("$stdout") || body.contains("STDOUT") || body.replace("$stderr.print", "").contains("print \"") {
         head.push_str("\n\n$stdout.extend(Rust::ByLine)");
     }
     let about = if exports.is_empty() { String::new() } else { format!("{}\n", bridge::header(&exports)) };

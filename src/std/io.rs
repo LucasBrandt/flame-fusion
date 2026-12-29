@@ -2363,15 +2363,15 @@ fn stdin_rest() -> std::result::Result<Vec<u8>, i32>;
 fn stdin_skip(n: usize);
 #[rb("Rust::Sys.stdin_line($1)")]
 fn stdin_line(buf: &mut String) -> std::result::Result<Option<usize>, i32>;
-#[rb("Rust::Sys.write_text($stdout, $1)")]
+#[rb("Rust::Sys.write_text(STDOUT, $1)")]
 fn print_text(text: &str) -> std::result::Result<(), i32>;
-#[rb("Rust::Sys.write_bytes($stdout, $1)")]
+#[rb("Rust::Sys.write_bytes(STDOUT, $1)")]
 fn print_bytes(bytes: &[u8]) -> std::result::Result<(), i32>;
-#[rb("Rust::Sys.flush($stdout)")]
+#[rb("Rust::Sys.flush(STDOUT)")]
 fn flush_stdout() -> std::result::Result<(), i32>;
-#[rb("Rust::Sys.write_text($stderr, $1)")]
+#[rb("Rust::Sys.write_text(STDERR, $1)")]
 fn eprint_text(text: &str) -> std::result::Result<(), i32>;
-#[rb("Rust::Sys.write_bytes($stderr, $1)")]
+#[rb("Rust::Sys.write_bytes(STDERR, $1)")]
 fn eprint_bytes(bytes: &[u8]) -> std::result::Result<(), i32>;
 
 pub struct Stdin;
@@ -2479,9 +2479,9 @@ impl Stdout {
     }
 }
 
-#[rb("Rust::Sys.hold($stdout)")]
+#[rb("Rust::Sys.hold(STDOUT)")]
 fn hold_stdout();
-#[rb("Rust::Sys.let_go($stdout)")]
+#[rb("Rust::Sys.let_go(STDOUT)")]
 fn let_go_stdout();
 
 impl Drop for StdoutLock {
@@ -2499,7 +2499,7 @@ impl fmt::Debug for Stdout {
 }
 
 impl IsTerminal for Stdout {
-    #[rb("$stdout.tty?")]
+    #[rb("STDOUT.tty?")]
     fn is_terminal(&self) -> bool;
 }
 
@@ -2512,7 +2512,7 @@ impl fmt::Debug for StdoutLock {
 }
 
 impl IsTerminal for StdoutLock {
-    #[rb("$stdout.tty?")]
+    #[rb("STDOUT.tty?")]
     fn is_terminal(&self) -> bool;
 }
 
@@ -2608,9 +2608,9 @@ impl Stderr {
     }
 }
 
-#[rb("Rust::Sys.hold($stderr)")]
+#[rb("Rust::Sys.hold(STDERR)")]
 fn hold_stderr();
-#[rb("Rust::Sys.let_go($stderr)")]
+#[rb("Rust::Sys.let_go(STDERR)")]
 fn let_go_stderr();
 
 impl Drop for StderrLock {
@@ -2628,7 +2628,7 @@ impl fmt::Debug for Stderr {
 }
 
 impl IsTerminal for Stderr {
-    #[rb("$stderr.tty?")]
+    #[rb("STDERR.tty?")]
     fn is_terminal(&self) -> bool;
 }
 
@@ -2641,7 +2641,7 @@ impl fmt::Debug for StderrLock {
 }
 
 impl IsTerminal for StderrLock {
-    #[rb("$stderr.tty?")]
+    #[rb("STDERR.tty?")]
     fn is_terminal(&self) -> bool;
 }
 
