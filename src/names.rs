@@ -33,6 +33,11 @@ pub fn free_name(name: &str, inside: &str) -> String {
     out
 }
 
+// Is this variable used in here?
+pub fn mentions(text: &str, name: &str) -> bool {
+    text.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w == name)
+}
+
 // `return if x` is a modifier in Ruby, not a value.
 pub fn jump_value(s: String) -> String {
     if s.starts_with("if ") { format!("({})", s) } else { s }

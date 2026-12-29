@@ -5767,11 +5767,24 @@ impl Gen {
             block = self.dup_block(&t);
         }
         let mut used_up = String::new();
+        let mut before = String::new();
+        let mut recv = recv.to_string();
         let keeps = ["Iter", "JoinHandle", "Lazy"].iter().any(|k| *k == con_name(out)) || sig.name.starts_with("spawn");
         if in_parens && block.contains("Rust.owning(") && !keeps && sig.name != "scope" {
             // The call consumes the closure, and with it whatever the closure owned.
             used_up = block[1..].to_string();
             block = "&f".to_string();
+            // `this.get().unwrap_or_else(|e| drop(this))`: the closure takes `this` only after its use.
+            let taken: Vec<&str> = used_up.split(".moved(").skip(1).filter_map(|t| t.split(',').next()).collect();
+            if taken.iter().any(|n| mentions(&recv, n) || vals.iter().any(|v| mentions(v, n))) {
+                for text in std::iter::once(&mut recv).chain(vals.iter_mut()) {
+                    if !is_word(text) {
+                        let t = self.temp();
+                        before.push_str(&format!("{} = {}; ", t, text));
+                        *text = t;
+                    }
+                }
+            }
         }
         if in_parens {
             vals.push(block);
@@ -5786,7 +5799,7 @@ impl Gen {
             if self.needs_drop(&made) || self.needs_drop(&taken) {
                 let from = if sig.name == "map" { self.owning("$0.iter".to_string(), &con1("Iter", taken)) } else { "(0...$N).iter".to_string() };
                 Rc::make_mut(&mut sig).rb = format!("{}.map", from);
-                let whole = self.with_text(&sig, c, recv, &vals, out, &block);
+                let whole = self.with_text(&sig, c, &recv, &vals, out, &block);
                 return format!("{}.to_a", self.owning(whole, &con1("Iter", made)));
             }
         }
@@ -5796,11 +5809,11 @@ impl Gen {
         }
         if sig.rb.is_empty() {
             let list = if vals.is_empty() { String::new() } else { format!("({})", vals.join(", ")) };
-            let call = format!("{}.{}{}{}", atom(recv), sig.name, list, block);
-            return if used_up.is_empty() { call } else { using(&used_up, &call) };
+            let call = format!("{}.{}{}{}", atom(&recv), sig.name, list, block);
+            return if used_up.is_empty() { call } else { first_then(&before, using(&used_up, &call)) };
         }
         self.filling = Some(c.clone());
-        let mut head = self.fill(&sig, recv, c, &vals, out);
+        let mut head = self.fill(&sig, &recv, c, &vals, out);
         if in_parens {
             let last = &vals[vals.len() - 1];
             head = if head.ends_with(')') && !head.contains(last.as_str()) && sig.rb.ends_with(')') && !sig.rb.starts_with('(') {
@@ -5810,7 +5823,7 @@ impl Gen {
             };
         }
         let call = format!("{}{}", head, block);
-        if used_up.is_empty() { call } else { using(&used_up, &call) }
+        if used_up.is_empty() { call } else { first_then(&before, using(&used_up, &call)) }
     }
 
     fn method(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, elide: bool) -> String {
@@ -6988,6 +7001,10 @@ fn behind(t: &Ty) -> Option<Ty> {
         Ty::Con(n, args) if n == "Box" => Some(args[0].clone()),
         _ => None,
     }
+}
+
+fn first_then(before: &str, call: String) -> String {
+    if before.is_empty() { call } else { format!("({}{})", before, call) }
 }
 
 // `call` gets the closure as `&f`, and nothing is left of what it owns afterwards.
