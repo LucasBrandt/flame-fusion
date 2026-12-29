@@ -5360,7 +5360,12 @@ module Rust
     end
 
     # A closure is Copy if everything in it is.
-    def copy_closure(*own, &) = closure(*own, &).tap { |f| f.singleton_class.alias_method(:copy, :deep_dup) }
+    def copy_closure(*own, &make)
+      f, now = make.(*own)
+      f.define_singleton_method(:deep_dup) { Rust.copy_closure(*now.call, &make) }
+      f.singleton_class.alias_method(:copy, :deep_dup)
+      f
+    end
 
     # A closure that is given away: whoever had it still does if it is Copy. If it owns something it is not.
     def handed(f) = (copy = copied_code(f)) ? copy : (yield; f)

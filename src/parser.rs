@@ -2280,7 +2280,7 @@ impl Parser {
                     return self.taken_apart(line, lhs, rhs);
                 }
                 let start = self.start_of(&lhs);
-                let e = self.mk(line, ExprKind::Assign(op, boxed(lhs), boxed(rhs)));
+                let e = if op == "=" && taken_apart(&lhs, true) { self.apart(line, lhs, rhs) } else { self.mk(line, ExprKind::Assign(op, boxed(lhs), boxed(rhs))) };
                 self.place_like(&e, start);
                 return e;
             }
@@ -2288,40 +2288,36 @@ impl Parser {
         lhs
     }
 
-    // `Point { x, .. } = p` is `{ let Point { x: new, .. } = p; x = new; }`.
-    fn taken_apart(&mut self, line: usize, lhs: Expr, rhs: Expr) -> Expr {
-        let mut to = Vec::new();
-        let pat = self.assignee(lhs, &mut to);
-        let mut stmts = vec![Stmt::Let(pat, None, Some(rhs), None)];
-        for (name, place) in to {
-            let new = Path { segs: vec![name.clone()], canon: vec![name], gens: Vec::new(), owner_gens: Vec::new(), owner: None };
-            let new = self.mk(line, ExprKind::Path(new));
-            stmts.push(Stmt::Expr(self.mk(line, ExprKind::Assign("=".to_string(), boxed(place), boxed(new)))));
-        }
+    // `Point { x, y: (_, z) } = f()` is `{ let Point { x: new_1, y: (_, new_2) } = f(); x = new_1; z = new_2; }`.
+    fn apart(&mut self, line: usize, lhs: Expr, rhs: Expr) -> Expr {
+        let mut stmts = Vec::new();
+        let pat = self.assignee(lhs, &mut stmts);
+        stmts.insert(0, Stmt::Let(pat, None, Some(rhs), None));
         self.mk(line, ExprKind::Block(Block { stmts, tail: None }))
     }
 
-    fn assignee(&mut self, e: Expr, to: &mut Vec<(String, Expr)>) -> Pat {
+    fn assignee(&mut self, e: Expr, stmts: &mut Vec<Stmt>) -> Pat {
         let line = e.line;
         let kind = match e.kind {
             ExprKind::Path(p) if p.segs[0] == "_" => PatKind::Wild,
-            // `(..)`, a tuple of anything
-            ExprKind::Range(None, None, false) if self.prog.starts.contains_key(&e.id) => PatKind::Wild,
             ExprKind::Range(None, None, false) => PatKind::Rest,
-            ExprKind::Tuple(items) => PatKind::Tuple(items.into_iter().map(|x| self.assignee(x, to)).collect()),
-            ExprKind::Array(items, _) => PatKind::Slice(items.into_iter().map(|x| self.assignee(x, to)).collect()),
-            ExprKind::Call(f, items) if matches!(&f.kind, ExprKind::Path(_)) => {
-                let ExprKind::Path(p) = f.kind else { unreachable!() };
-                PatKind::TupleStruct(p.canon, items.into_iter().map(|x| self.assignee(x, to)).collect())
-            }
+            ExprKind::Tuple(items) => PatKind::Tuple(items.into_iter().map(|x| self.assignee(x, stmts)).collect()),
+            ExprKind::Array(items, _) => PatKind::Slice(items.into_iter().map(|x| self.assignee(x, stmts)).collect()),
             ExprKind::Struct(p, fields, _) => {
-                let fields = fields.into_iter().map(|f| FieldPat { name: f.name, pat: self.assignee(f.value, to) }).collect();
-                PatKind::Struct(p.canon, fields)
+                PatKind::Struct(p.canon, fields.into_iter().map(|f| FieldPat { name: f.name, pat: self.assignee(f.value, stmts) }).collect())
             }
-            _ => {
-                self.next_id += 1;
-                let name = format!("new#a{}", self.next_id);
-                to.push((name.clone(), e));
+            ExprKind::Call(f, args) => match f.kind {
+                ExprKind::Path(p) => PatKind::TupleStruct(p.canon, args.into_iter().map(|x| self.assignee(x, stmts)).collect()),
+                _ => die(line, "cannot assign to this expression"),
+            },
+            kind => {
+                // No name in the program has such a mark, so it cannot get in the way of one.
+                let name = format!("new_{}#{}", stmts.len() + 1, usize::MAX);
+                let p = self.path_of(vec![name.clone()], name.clone());
+                let new = self.mk(line, ExprKind::Path(p));
+                let place = Expr { id: e.id, line, kind };
+                let assign = self.mk(line, ExprKind::Assign("=".to_string(), boxed(place), boxed(new)));
+                stmts.push(Stmt::Expr(assign));
                 PatKind::Bind(name, false, RefKind::Move, None)
             }
         };
@@ -3051,8 +3047,8 @@ impl Parser {
                     continue;
                 }
                 if self.eat("..") {
-                    // With nothing after it, this is `S { a, .. } = s`.
-                    base = Some(boxed(if self.is("}") { self.mk(line, ExprKind::Range(None, None, false)) } else { self.expr() }));
+                    // Without a base it is something that gets assigned to.
+                    base = if self.is("}") { None } else { Some(boxed(self.expr())) };
                     continue;
                 }
                 let fline = self.line();
@@ -3604,4 +3600,14 @@ pub fn int_value(text: &str) -> u128 {
         }
     }
     digits.parse().unwrap()
+}
+
+// Does assigning to this take a pattern? A plain list of places does not.
+fn taken_apart(e: &Expr, top: bool) -> bool {
+    match &e.kind {
+        ExprKind::Struct(_, _, _) | ExprKind::Range(None, None, false) => true,
+        ExprKind::Call(f, _) => matches!(&f.kind, ExprKind::Path(_)),
+        ExprKind::Tuple(items) | ExprKind::Array(items, _) => !top || items.iter().any(|x| taken_apart(x, false)),
+        _ => false,
+    }
 }

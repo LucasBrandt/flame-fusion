@@ -183,6 +183,8 @@ pub struct Gen {
     ends_clean: bool,
     used: Vec<String>,
     whole: Vec<String>, // see taken_whole
+    moved: Vec<String>, // see moved_in
+    lasting: bool, // the next block given to a call may be called after that has returned
     captured: HashMap<String, String>, // variables a closure takes only some fields of, and which
     line: usize, // for error messages
     under_ref: bool, // inside a `&pattern`, whose target cannot change meanwhile
@@ -1563,6 +1565,17 @@ impl Gen {
                 if !s.places.iter().any(|p| p == at) {
                     s.places.push(at.to_string());
                 }
+                return;
+            }
+        }
+    }
+
+    // Something looks at the variable `ruby` through a closure, and still should when the program has
+    // another of the same name.
+    fn keep_name(&mut self, ruby: &str) {
+        for s in self.scopes.iter_mut().rev() {
+            if let Some(n) = s.names.iter_mut().rev().find(|n| n.ruby == ruby) {
+                n.pinned = true;
                 return;
             }
         }
@@ -3190,6 +3203,7 @@ impl Gen {
                 if !is_word(&n) || n.starts_with(|c: char| c.is_uppercase()) {
                     return format!("Rust::Cell.temp({})", n); // a constant: `&mut None`
                 }
+                self.keep_name(&n);
                 format!("Rust::Ref.new(-> {{ {} }}, ->(new) {{ {} = new }})", n, n)
             }
             _ => format!("Rust::Cell.temp({})", self.hold(e)),
@@ -3847,7 +3861,7 @@ impl Gen {
             "fn" if self.cx.low => format!("Rust::Ptr.code({}, Rust::T::Unit).addr", s),
             "fn" => format!("{}.object_id", atom(&s)),
             name => {
-                let all = self.cx.known_discriminants(name).unwrap_or(vec![i128::MAX]);
+                let all = self.cx.discriminants(name);
                 let bits = int_bits(&to);
                 let fits = all.iter().all(|d| if is_signed(&to) { bits > 127 || (-(1i128 << (bits - 1))..1i128 << (bits - 1)).contains(d) } else { *d >= 0 && (bits > 126 || *d < 1i128 << bits) });
                 if fits { format!("{}.discr", atom(&s)) } else { format!("{}.discr.as_{}", atom(&s), to) }
@@ -5421,6 +5435,56 @@ impl Gen {
             self.captured.clear();
         }
         self.caught = self.captures(body);
+        self.moved = self.moved_in(body);
+    }
+
+    // The outer variables that are gone, or a part of them is, once this has run. A closure takes those
+    // along even without `move`.
+    fn moved_in(&self, body: &Expr) -> Vec<String> {
+        let mut looked_at: HashSet<usize> = HashSet::new();
+        let mut out = Vec::new();
+        walk(body, &mut |e| {
+            match &e.kind {
+                ExprKind::Ref(_, x) | ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Index(x, _) | ExprKind::Assign(_, x, _) => {
+                    looked_at.insert(x.id);
+                }
+                ExprKind::Method(x, _, _, _) if self.cx.res.get(&e.id).is_none_or(|r| r.chain.len() > 1 || self.cx.sigs[r.callee.sig].self_kind != SelfKind::Value) => {
+                    looked_at.insert(x.id);
+                }
+                ExprKind::Match(x, arms) if !arms.iter().any(|a| self.takes_some(&a.pat)) => {
+                    looked_at.insert(x.id);
+                }
+                ExprKind::Let(p, x) if !self.takes_some(p) => {
+                    looked_at.insert(x.id);
+                }
+                ExprKind::Path(_) | ExprKind::Field(_, _) => {}
+                _ => return,
+            }
+            let mut x = e;
+            while let ExprKind::Field(inner, _) = &x.kind {
+                x = inner;
+            }
+            if let ExprKind::Path(p) = &x.kind {
+                let t = self.own_ty(e);
+                if !looked_at.contains(&e.id) && matches!(t, Ty::Con(_, _)) && !self.cx.is_copy(&t) {
+                    out.extend(if p.segs[0] == "self" { Some(self.self_name.clone()) } else { self.name_of(&p.segs[0]) });
+                }
+            }
+        });
+        out
+    }
+
+    // Does this pattern take anything out of what it looks at?
+    fn takes_some(&self, p: &Pat) -> bool {
+        match &p.kind {
+            PatKind::Bind(_, _, by, sub) => {
+                let t = self.cx.full(&self.cx.types[p.id]);
+                *by == RefKind::Move && !self.cx.ref_binds.contains_key(&p.id) && matches!(t, Ty::Con(_, _)) && !self.cx.is_copy(&t) || sub.as_ref().is_some_and(|s| self.takes_some(s))
+            }
+            PatKind::Tuple(items) | PatKind::Slice(items) | PatKind::TupleStruct(_, items) | PatKind::Or(items) => items.iter().any(|i| self.takes_some(i)),
+            PatKind::Struct(_, fields) => fields.iter().any(|f| self.takes_some(&f.pat)),
+            _ => false,
+        }
     }
 
     // The outer variables a closure uses as a whole, not just for a field it can copy out.
@@ -5557,7 +5621,8 @@ impl Gen {
     // The same, but variables of the first `from` scopes stay where they are.
     fn own_captures_from(&mut self, code: String, mark: usize, from: usize, depth: usize, is_move: bool) -> String {
         // Without `move`, it still takes what it uses up.
-        let used_up = |n: &String| code.contains(&format!(".moved({}, {} = nil)", n, n)) || code.contains(&format!(".handed({}) {{ {} = nil }}", n, n));
+        let moved = std::mem::take(&mut self.moved);
+        let used_up = |n: &String| moved.contains(n) || code.contains(&format!(".moved({}, {} = nil)", n, n)) || code.contains(&format!(".handed({}) {{ {} = nil }}", n, n));
         if !is_move && !self.used[mark..].iter().any(|n| used_up(n)) {
             return code;
         }
@@ -5572,7 +5637,7 @@ impl Gen {
             // Dropped out here, while the closure lives on with the copy it took of some number in there.
             let is_mut = is_mut || self.scopes.iter().take(depth).any(|s| s.drops.contains(&n));
             let changes = shared || is_mut;
-            if names.contains(&n) || !(live && (changes || drops) || drops && n == "this") || !is_move && !(drops && used_up(&n)) {
+            if names.contains(&n) || !(live && (changes || drops) || drops && n == "this") || !is_move && !((drops || changes) && used_up(&n)) {
                 continue;
             }
             self.stateful = self.stateful || changes || drops;
@@ -5610,6 +5675,7 @@ impl Gen {
     // A closure literal becomes a Ruby block, unless it returns early or owns what it captured:
     // then it has to stay a lambda.
     fn block_arg(&mut self, e: &Expr, hollow: bool) -> (bool, String) {
+        let lasting = std::mem::replace(&mut self.lasting, false);
         if let ExprKind::Closure(params, body, is_move) = &e.kind {
             let saved = self.saw_return;
             self.saw_return = false;
@@ -5624,6 +5690,9 @@ impl Gen {
             let list = if ps.is_empty() { "->".to_string() } else { format!("->({})", ps.join(", ")) };
             let code = format!("{} {}", list, braces("", &text));
             self.note_captures(e, body);
+            if !lasting {
+                self.moved.clear();
+            }
             let owned = self.own_captures(code.clone(), mark, depth, *is_move);
             if owned != code {
                 return (true, format!("&({})", owned));
@@ -6869,6 +6938,7 @@ impl Gen {
             if takes_block(&sig, i) && i == args.len() - 1 {
                 // Where the result goes anywhere, a closure without one has to say so.
                 let hollow = wants_result(&sig, i) && self.is_procedure(a);
+                self.lasting = outlives(&sig, out);
                 let (inside, text) = self.block_arg(a, hollow);
                 in_parens = inside;
                 block = text;
@@ -7736,6 +7806,7 @@ impl Gen {
             for (i, a) in args.iter().enumerate() {
                 if takes_block(&sig, i) && i == args.len() - 1 {
                     let hollow = wants_result(&sig, i) && self.is_procedure(a);
+                    self.lasting = outlives(&sig, &out);
                     let (inside, text) = self.block_arg(a, hollow);
                     let list = if vals.is_empty() { String::new() } else { format!("({})", vals.join(", ")) };
                     if inside {
@@ -8106,6 +8177,11 @@ fn wrap_err(t: &Ty, err: &str) -> String {
         Ty::Con(n, args) if n == "Option" => format!("Some[{}]", wrap_err(&args[0], err)),
         _ => err.to_string(),
     }
+}
+
+// Might a closure given to this library function be called after that has returned?
+fn outlives(sig: &Sig, out: &Ty) -> bool {
+    ["Iter", "JoinHandle", "Lazy"].contains(&con_name(out).as_str()) || sig.name.starts_with("spawn")
 }
 
 // A closure in last place becomes a block, unless the template says where it goes.
