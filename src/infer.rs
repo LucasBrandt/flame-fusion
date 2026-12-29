@@ -4928,6 +4928,17 @@ impl Cx {
         map.remove("Self").filter(|t| found && self.known(t))
     }
 
+    // `Into::into(x)` with `T: Into<[Span; 1]>`: the bounds of the parameter say what the path leaves open.
+    fn as_bounded(&mut self, t: &Ty, trait_name: &str, want: &Vec<Ty>, name: &str, gens: &Vec<Ty>) -> Option<Inst> {
+        let tag = self.known_as(t).filter(|_| want.iter().all(|a| is_con(a, "_")))?;
+        let bounds: Vec<Ty> = self.promises(&tag).into_iter().filter(|b| con_name(b) == trait_name).collect();
+        let [Ty::Con(_, args)] = bounds.as_slice() else { return None };
+        let id = self.select(t, trait_name, args, name)?;
+        let i = self.inst(id, Some(self.own(t)), gens);
+        self.settle_bound(&i.callee, &bounds[0]);
+        Some(i)
+    }
+
     fn resolve_fn(&mut self, p: &Path, line: usize, args: &Vec<Ty>) -> Inst {
         let last = p.canon[p.canon.len() - 1].clone();
         if p.canon.len() > 1 {
@@ -4945,6 +4956,9 @@ impl Cx {
             if let (Some(_), false) = (&p.owner, named == "<>") {
                 let targs: Vec<Ty> = p.owner_gens.iter().map(|t| self.lower(t)).collect();
                 if self.known(&ty) {
+                    if let Some(i) = self.as_bounded(&ty, &named, &targs, &last, &p.gens) {
+                        return i;
+                    }
                     if let Some(id) = self.select(&ty, &named, &targs, &last) {
                         let i = self.inst(id, Some(self.own(&ty)), &p.gens);
                         self.settle_bound(&i.callee, &Ty::Con(named, targs));
@@ -4987,6 +5001,9 @@ impl Cx {
                     let ids: Vec<usize> = self.lookup_all(&t, &last).into_iter().filter(|i| self.sigs[*i].trait_name == named).collect();
                     // `<[u8] as PartialOrd<[u8]>>::partial_cmp` says which; otherwise the arguments do.
                     let want: Vec<Ty> = p.owner_gens.iter().map(|t| self.lower(t)).collect();
+                    if let Some(i) = self.as_bounded(&t, &named, &want, &last, &p.gens) {
+                        return i;
+                    }
                     let told = ids.iter().find(|i| self.args_fit(&named, &self.sigs[**i].trait_args, &want, &t, &mut HashMap::new())).copied();
                     let from = ids.first().map(|i| (self.sigs[*i].self_kind != SelfKind::Static) as usize).unwrap_or(0).min(args.len());
                     let id = match told {
