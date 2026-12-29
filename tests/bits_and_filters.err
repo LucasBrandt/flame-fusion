@@ -1,0 +1,13 @@
+
+thread 'main' panicked at tests/bits_and_filters.rs:3:40:
+attempt to shift left with overflow
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/bits_and_filters.rs:9:42:
+attempt to add with overflow
+
+thread 'main' panicked at tests/bits_and_filters.rs:23:117:
+attempt to add with overflow
+
+thread 'main' panicked at tests/bits_and_filters.rs:24:120:
+attempt to shift left with overflow

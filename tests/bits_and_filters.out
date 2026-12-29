@@ -1,0 +1,14 @@
+true false true true
+true false true [1, 0, 1, 1, 1, 1, 1, 1] [1, 1, 1, 1, 1, 1, 1, 0]
+true true
+8 3800
+[250, 252, 254] 12
+[0, 5, 12]
+[5, 4]
+[3, 4, 5] 0
+[3, 4, 5, 3, 6, 9] 9
+1a 2b 3c 39 None Some(1) true
+None -536870912
+Some((0, 1))
+None
+04 44 

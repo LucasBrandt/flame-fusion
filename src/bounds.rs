@@ -17,9 +17,14 @@ pub struct Known {
     spans: HashMap<usize, Span>,
     counts: HashMap<usize, usize>, // `n`, after `let n = list.len();`
     within: Vec<(usize, i128, usize)>, // `i + 2 < list.len()`: i, 2 and list
+    told: HashMap<usize, (Span, Option<usize>)>, // parameters of closures that are about to be bound: `(0..9).map(|i| ..)`
 }
 
 const MOST_ITEMS: i128 = (1 << 63) - 1;
+// Nobody lives to count to this one by one.
+const MOST_TURNS: i128 = 1 << 62;
+// What gives some of the items of an iterator, as they are.
+const PASS_ON: [&str; 9] = ["rev", "filter", "skip", "take", "step_by", "skip_while", "take_while", "inspect", "fuse"];
 
 pub fn type_span(n: &str) -> Option<Span> {
     match (is_int(n), int_bits(n), is_signed(n)) {
@@ -63,7 +68,7 @@ pub fn covers(outer: Span, inner: Span) -> bool {
 }
 
 // Changes no variable while it is worked out, at first sight.
-fn calm(e: &Expr) -> bool {
+pub fn calm(e: &Expr) -> bool {
     match &e.kind {
         ExprKind::Path(_) | ExprKind::Int(_, _) | ExprKind::Str(_) | ExprKind::Char(_) | ExprKind::Bool(_) | ExprKind::Float(_) => true,
         ExprKind::Field(a, _) | ExprKind::Cast(a, _) | ExprKind::Unary(_, a) | ExprKind::Ref(false, a) => calm(a),
@@ -209,6 +214,22 @@ impl Gen {
         }
         // In Ruby, `/` and `%` of negative numbers are something else.
         (!["/", "%"].contains(&op) || x.0 >= 0 && y.0 > 0) && spanned(op, x, y).is_some_and(|s| covers(whole, s))
+    }
+
+    // `x & (1 << n) != 0` and `(x >> n) & 1`: x and n, if that is one of the bits of x.
+    pub fn one_bit<'a>(&self, e: &'a Expr) -> Option<(&'a Expr, &'a Expr)> {
+        let ExprKind::Binary(op, a, b) = &e.kind else { return None };
+        let (x, n) = match (op.as_str(), &a.kind, &b.kind) {
+            ("&", ExprKind::Binary(shift, x, n), ExprKind::Int(one, _)) if shift == ">>" && int_value(one) == 1 => (x, n),
+            ("==" | "!=", ExprKind::Binary(and, x, m), ExprKind::Int(zero, _)) if and == "&" && int_value(zero) == 0 => match &m.kind {
+                ExprKind::Binary(shift, one, n) if shift == "<<" && matches!(&one.kind, ExprKind::Int(one, _) if int_value(one) == 1) && !self.cx.calls.contains_key(&m.id) => (x, n),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let (of, at) = (con_name(&self.own_ty(x)), self.span(n)?);
+        let plain = is_int(&of) && calm(n) && ![e, a].iter().any(|e| self.cx.calls.contains_key(&e.id));
+        if plain && at.0 >= 0 && at.1 < int_bits(&of) as i128 { Some((x, n)) } else { None }
     }
 
     // Is there an operation in it that may panic?
@@ -427,17 +448,68 @@ impl Gen {
 
     // `for i in 0..n`
     pub fn learn_range(&mut self, p: &Pat, span: Option<Span>, list: Option<usize>) {
-        if let (PatKind::Bind(_, false, RefKind::Move, None), Some(span)) = (&p.kind, span) {
-            self.known.spans.insert(p.id, span);
-            if let Some(list) = list {
-                self.known.within.push((p.id, 0, list));
+        let Some(span) = span else { return };
+        match &p.kind {
+            PatKind::Bind(_, false, RefKind::Move, None) => {
+                self.known.spans.insert(p.id, span);
+                if let Some(list) = list {
+                    self.known.within.push((p.id, 0, list));
+                }
             }
+            // `for (i, x) in list.iter().enumerate()`: see `range_told`.
+            PatKind::Tuple(ps) if ps.len() == 2 => self.learn_range(&ps[0], Some(span), list),
+            _ => {}
+        }
+    }
+
+    // `(0..n).map(|i| ..)`, `(0..n).filter(|&i| ..)`
+    pub fn tell_closure(&mut self, name: &str, recv: &Expr, args: &Vec<Expr>) {
+        const TAKERS: [&str; 16] = [
+            "map", "for_each", "filter", "filter_map", "flat_map", "any", "all", "find", "find_map", "position", "map_while", "take_while", "skip_while", "inspect", "partition", "try_for_each",
+        ];
+        let Some(ExprKind::Closure(params, _, _)) = args.last().map(|a| &a.kind) else { return };
+        if params.len() != 1 || !TAKERS.contains(&name) {
+            return;
+        }
+        let p = match &params[0].pat.kind {
+            PatKind::Ref(p) => p,
+            _ => &params[0].pat,
+        };
+        if !matches!(&p.kind, PatKind::Bind(_, false, RefKind::Move, None)) {
+            return;
+        }
+        if let (Some(span), list) = self.range_told(recv) {
+            self.known.told.insert(p.id, (span, list));
+        }
+    }
+
+    pub fn is_bound(&mut self, at: usize) {
+        self.is_new(at);
+        if let Some((span, list)) = self.known.told.get(&at).copied() {
+            self.known.spans.insert(at, span);
+            if let Some(list) = list {
+                self.known.within.push((at, 0, list));
+            }
+        }
+    }
+
+    fn starts_as_range(&self, it: &Expr) -> bool {
+        match &it.kind {
+            ExprKind::Method(x, name, _, _) if PASS_ON.contains(&name.as_str()) => self.starts_as_range(x),
+            ExprKind::Range(_, _, _) => true,
+            _ => false,
         }
     }
 
     pub fn range_told(&self, it: &Expr) -> (Option<Span>, Option<usize>) {
         match &it.kind {
-            ExprKind::Method(range, name, _, _) if name == "rev" && !self.is_own_method(it) => self.range_told(range),
+            ExprKind::Method(range, name, _, _) if PASS_ON.contains(&name.as_str()) && !self.is_own_method(it) => {
+                let counted = matches!(&range.kind, ExprKind::Method(_, inner, _, _) if inner == "enumerate" || PASS_ON.contains(&inner.as_str()));
+                // (Not all the way down to an `enumerate()`: there may be a `rev` in between.)
+                if counted && !self.starts_as_range(range) { (None, None) } else { self.range_told(range) }
+            }
+            // It has been counted from 0, one by one. Whoever skips some of them or starts at the other end does not end up here.
+            ExprKind::Method(_, name, _, args) if name == "enumerate" && args.is_empty() && !self.is_own_method(it) => (Some((0, MOST_TURNS)), None),
             ExprKind::Range(Some(a), Some(b), incl) => {
                 let (Some(x), Some(y)) = (self.span(a), self.span(b)) else {
                     return (None, None);

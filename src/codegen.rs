@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::ast::*;
+use crate::bounds::calm;
 use crate::bounds::{covers, type_span, Known, Span};
 use crate::facts::FORMATS;
 use crate::infer::*;
@@ -1817,7 +1818,7 @@ impl Gen {
     }
 
     fn declare(&mut self, name: &str, is_mut: bool, at: usize) -> String {
-        self.is_new(at);
+        self.is_bound(at);
         let mut base = ident(name);
         if base.len() == 2 && base.starts_with('_') && is_digits(&base[1..]) {
             base = format!("_{}", base); // `_1` belongs to Ruby
@@ -4016,8 +4017,8 @@ impl Gen {
                 "<<" if small && b.parse::<u32>().unwrap() < int_bits(&n) => cut_to(&format!("({})", plain), &n),
                 ">>" if small && b.parse::<u32>().unwrap() < int_bits(&n) => plain,
                 "<<" | ">>" if self.unchecked => format!("{}.wrapping_sh{}({}, :{})", atom(a), if op == "<<" { "l" } else { "r" }, b, n),
-                "<<" => format!("{}{}.shl({}, :{})", atom(a), site, b, n),
-                ">>" => format!("{}{}.shr({}, :{})", atom(a), site, b, n),
+                "<<" => format!("{}{}.shl_{}({})", atom(a), site, n, b),
+                ">>" => format!("{}{}.shr_{}({})", atom(a), site, n, b),
                 "/" | "%" => format!("{}{} {} {}", atom(a), site, op, atom(b)),
                 _ => plain,
             };
@@ -4059,6 +4060,10 @@ impl Gen {
             }
             self.back_to(mark);
             return parts.join(&format!(" {} ", op));
+        }
+        if let Some((x, n)) = self.one_bit(e) {
+            let bit = format!("{}[{}]", atom(&self.rv(x)), strip_parens(&self.rv(n)));
+            return if op == "&" { bit } else { format!("{} {} 0", bit, op) };
         }
         let equal = op == "==" || op == "!=";
         if let (true, Some(slot)) = (is_comparison(e), self.std_slot(&self.ty(a), if equal { "PartialEq" } else { "PartialOrd" }, &self.ty(b))) {
@@ -5926,7 +5931,21 @@ impl Gen {
             Ty::Con(_, _) => self.needs_drop(&t),
             _ => false,
         };
-        let mut s = self.iterable(it, &t, p);
+        // `for x in list.iter().filter(|x| ..)` asks at the top of each pass, and needs no Filter.
+        let picked = match &it.kind {
+            ExprKind::Method(from, name, _, args) if name == "filter" && !owned && !self.cx.low && !self.is_own_method(it) => match (&args[0].kind, &p.kind) {
+                (ExprKind::Closure(params, test, false), PatKind::Bind(_, _, RefKind::Move, None)) if calm(test) => Some((from, &args[0], params, test, args)),
+                _ => None,
+            },
+            _ => None,
+        };
+        let mut s = match &picked {
+            Some((from, _, _, _, _)) => {
+                let t = self.own_ty(from);
+                self.iterable(from, &t, p)
+            }
+            None => self.iterable(it, &t, p),
+        };
         let mut after = String::new();
         if owned {
             // Whatever the loop does not get to still has to be dropped.
@@ -5941,6 +5960,16 @@ impl Gen {
         let mut param = self.param(p, &mut lines);
         if param.starts_with('(') {
             param = param[1..param.len() - 1].to_string();
+        }
+        if let Some((from, closure, params, test, args)) = &picked {
+            self.tell_closure("filter", from, args);
+            let (names, test) = self.closure_parts(closure, params, test);
+            if is_word(&names[0]) && !test.contains('\n') {
+                lines.push(format!("{} = {}", names[0], param));
+                lines.push(format!("next unless {}", test));
+            } else {
+                lines.push(format!("next unless ->({}) {}.({})", names[0], braces("", &test), param));
+            }
         }
         self.learn_range(p, told.0, told.1);
         let depth = self.scopes.len() - 1;
@@ -8328,6 +8357,9 @@ impl Gen {
         res.callee = self.cx.close(&res.callee);
         let mut sig = self.cx.sigs[res.callee.sig].clone();
         let recv_ty = self.cx.full(&res.recv);
+        if !sig.user && !args.is_empty() {
+            self.tell_closure(name, recv, args);
+        }
         if ["eq", "ne", "cmp", "partial_cmp", "hash", "contains", "contains_key", "insert", "get", "dedup", "starts_with", "ends_with"].contains(&name) {
             self.compared(&recv_ty);
         }
