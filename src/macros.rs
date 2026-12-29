@@ -216,9 +216,6 @@ impl Parser {
         for t in toks.iter_mut().filter(|t| t.kind == T::Str && t.suffix == "///") {
             t.suffix.clear(); // no longer a comment
         }
-        if def.since > 0 {
-            self.prog.macro_since.insert(mark, def.since);
-        }
         let hosts = self.mods.crates[def.krate].hosts;
         toks.push(Tok { kind: T::Eof, text: String::new(), line, krate: 0, gap: true, ..Tok::default() });
         // Fragments are measured by parsing them, which must leave no trace.
@@ -232,6 +229,10 @@ impl Parser {
                     let mut made = Vec::new();
                     let from = Origin { mark, marks: Vec::new(), line, col: self.call.col, krate: def.krate, local: def.local };
                     let marks = self.deeper(&r.body, mark);
+                    if def.since > 0 {
+                        self.prog.macro_since.insert(mark, def.since);
+                        self.prog.macro_since.extend(marks.iter().map(|m| (m.1, def.since)));
+                    }
                     let from = Origin { marks, ..from };
                     let body = if hosts { self.tag_exact(&r.body) } else { r.body.clone() };
                     transcribe(&body, &m.vars, &from, &mut made);
@@ -346,7 +347,7 @@ impl Parser {
                 };
                 let mut toks = self.toks[at..end].to_vec();
                 let tight = end > at && !self.toks[end - 1].gap && joins(&self.toks[end]);
-                if let (Some(t), false) = (toks.last_mut(), ["tt", "ident", "lifetime"].contains(&kind.as_str())) {
+                if let (Some(t), false) = (toks.last_mut(), kind == "tt") {
                     t.gap = true;
                 }
                 if !["tt", "ident", "lifetime"].contains(&kind.as_str()) && !toks.is_empty() {
@@ -583,6 +584,7 @@ fn transcribe(body: &Vec<Tok>, vars: &Vars, from: &Origin, out: &mut Vec<Tok>) {
                 let mut c = n.clone();
                 c.text = format!("$crate#{}", from.krate);
                 c.line = from.line;
+                c.gap = true;
                 out.push(c);
                 i += 2;
                 continue;
@@ -607,7 +609,7 @@ fn transcribe(body: &Vec<Tok>, vars: &Vars, from: &Origin, out: &mut Vec<Tok>) {
                 for k in 0..rounds {
                     if k > 0 {
                         if let Some(s) = &sep {
-                            out.push(s.clone());
+                            out.push(Tok { gap: true, ..s.clone() });
                         }
                     }
                     let mut all = vars.clone();
@@ -661,8 +663,8 @@ fn transcribe(body: &Vec<Tok>, vars: &Vars, from: &Origin, out: &mut Vec<Tok>) {
         c.mark = from.marks.iter().find(|m| m.0 == c.mark).map(|m| m.1).unwrap_or(from.mark);
         c.line = from.line;
         c.col = from.col;
-        // Next to what is filled in, and at the end of a repetition, rustc does not know how close things stood.
-        c.gap = c.gap || i + 1 == body.len() || is(&body[i + 1], "$") && !is(&c, "{");
+        // How a macro's own tokens stood is forgotten, except for some brackets.
+        c.gap = c.gap || t.kind != T::Punct || joins(t) || t.text == "]" || i + 1 < body.len() && is(&body[i + 1], "$");
         out.push(c);
         i += 1;
     }

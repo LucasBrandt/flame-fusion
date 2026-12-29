@@ -1,0 +1,10 @@
+a + b, c; d [x, y] {z}(w).f :: < T > && ! q
+a, b, a; b; - a - b [a] [b] x a b
+1+2 + z, z.c(1+2)
+a+b c,d, a+b c,d
+a+b,c
+a+b,c [d]e- a- +- b- ,- c - [d]- e
+a+b*c.d(e): x + a+b*c.d(e)
+-1: x + -1
+vec![1,2]: x + vec![1,2]
+a, b, c, d, e

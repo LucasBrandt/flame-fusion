@@ -4330,32 +4330,39 @@ impl Cx {
         t
     }
 
-    // From which id on the macro behind this mark sees no variables.
-    pub fn since(&self, mark: &str) -> Option<usize> {
-        if self.macro_since.is_empty() { None } else { self.macro_since.get(&mark.parse().ok()?).copied() }
+    // For a name as macros write it, what it can mean: itself, what whoever defined that macro calls so,
+    // and so on, each with the id from which on the macro does not see variables any more.
+    // `let x = 1; macro_rules! m { () => { x } } let x = 2; m!()` is 1.
+    pub fn meanings<'a>(&self, name: &'a str) -> Vec<(&'a str, usize)> {
+        let mut out = vec![(name, usize::MAX)];
+        let mut name = name;
+        let mut limit = usize::MAX;
+        while let Some(at) = name.rfind('#') {
+            if at == 1 && is_raw(name) {
+                break;
+            }
+            if let Some(since) = name[at + 1..].parse().ok().and_then(|m: usize| self.macro_since.get(&m)) {
+                limit = limit.min(*since);
+            }
+            name = &name[..at];
+            out.push((name, limit));
+        }
+        out
     }
 
     fn local(&self, name: &str) -> Option<Ty> {
         if let Some(l) = self.locals.iter().rev().find(|l| l.name == name) {
             return Some(l.ty.clone());
         }
-        // A name a macro mentions but did not bind itself.
-        let at = name.rfind('#')?;
-        if at == 1 && is_raw(name) {
-            return None;
-        }
-        let plain = &name[..at];
-        if let Some(since) = self.since(&name[at + 1..]) {
-            // `let x = 1; macro_rules! m { () => { x } } let x = 2; m!()` is 1.
-            let newest = self.locals.iter().rev().find(|l| l.name == plain);
-            if newest.is_some_and(|l| l.at >= since) {
-                if let Some(l) = self.locals.iter().rev().find(|l| l.name == plain && l.at < since) {
-                    self.held.borrow_mut().insert(plain.to_string());
-                    return Some(l.ty.clone());
+        for (name, limit) in self.meanings(name) {
+            if let Some(l) = self.locals.iter().rev().find(|l| l.name == name && l.at < limit) {
+                if self.locals.iter().rev().find(|l| l.name == name).is_some_and(|newest| newest.at != l.at) {
+                    self.held.borrow_mut().insert(name.to_string());
                 }
+                return Some(l.ty.clone());
             }
         }
-        self.local(plain)
+        None
     }
 
     fn future_output(&mut self, t: &Ty, line: usize) -> Ty {

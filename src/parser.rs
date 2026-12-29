@@ -209,6 +209,9 @@ pub fn parse_crates(crates: Vec<Crate>, std: &Parser, bridge: Bridge) -> Parser 
     for n in ["Iterator", "Array", "tuple", "Box", "Arc", "ArcWeak", "Guard", "Lazy", "Cow", "ManuallyDrop", "Pin", "Future", "Layout", "ThreadId", "Copy", "Clone", "Debug", "Display", "Ord", "Error", "Add", "Mul"] {
         p.mods.taken.insert(n.to_string());
     }
+    for n in ["i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "f32", "f64", "bool", "char", "str"] {
+        p.mods.taken.insert(n.to_string()); // `struct u64;` is another type, wherever it can be seen
+    }
     // For `use std::ops::Bound::*;`
     for e in &std.prog.enums {
         p.mods.variants.insert(e.name.clone(), e.variants.iter().map(|v| v.name.clone()).collect());

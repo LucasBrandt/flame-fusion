@@ -1598,20 +1598,14 @@ impl Gen {
                 }
             }
         }
-        let at = name.rfind('#')?;
-        if at == 1 && is_raw(name) {
-            return None;
-        }
-        let plain = &name[..at];
-        if let Some(since) = self.cx.since(&name[at + 1..]) {
-            let mut same = self.scopes.iter().rev().flat_map(|s| s.names.iter().rev()).filter(|n| n.rust == plain).peekable();
-            if same.peek().is_some_and(|n| n.at >= since) {
-                if let Some(n) = same.find(|n| n.at < since) {
+        for (name, limit) in self.cx.meanings(name) {
+            for s in self.scopes.iter().rev() {
+                if let Some(n) = s.names.iter().rev().find(|n| n.rust == name && n.at < limit) {
                     return Some(n.ruby.clone());
                 }
             }
         }
-        self.name_of(plain)
+        None
     }
 
     pub fn temp(&mut self) -> String {

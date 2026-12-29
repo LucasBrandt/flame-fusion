@@ -423,7 +423,7 @@ pub fn type_name(canon: &str) -> String {
 // What Ruby's own constants are called, in the versions we support, with the libraries that the runtime
 // may load; and those of the runtime. `struct Gem` would otherwise be a surprise for RubyGems.
 pub const TAKEN: &[&str] = &[
-    "ARGF", "ARGV", "Addrinfo", "ArgumentError", "Array", "BasicObject", "BasicSocket", "Binding", "Class",
+    "ARGF", "ARGV", "Addrinfo", "BEGIN", "END", "ArgumentError", "Array", "BasicObject", "BasicSocket", "Binding", "Class",
     "ClosedQueueError", "Comparable", "Complex", "ConditionVariable", "Data", "DidYouMean", "Dir", "ENV",
     "EOFError", "Encoding", "EncodingError", "Enumerable", "Enumerator", "Err", "Errno", "ErrorHighlight",
     "Etc", "Exception", "FalseClass", "Fiber", "FiberError", "Fiddle", "File", "FileTest", "Float",
@@ -460,10 +460,7 @@ fn new_type_name(canon: &str) -> String {
 
 // Whether Ruby itself has a constant or global variable called this.
 pub fn is_taken(name: &str) -> bool {
-    if name == "BEGIN" || name == "END" || name.ends_with("::BEGIN") || name.ends_with("::END") {
-        return true; // words of Ruby's own, wherever they stand
-    }
-    TAKEN.contains(&name) || ["ARGV", "ARGF", "STDIN", "STDOUT", "STDERR", "TOPLEVEL_BINDING", "CROSS_COMPILING"].contains(&name) || name.starts_with("RUBY") && !name.ends_with('_')
+    TAKEN.contains(&name) || ["BEGIN", "END", "ARGV", "ARGF", "STDIN", "STDOUT", "STDERR", "TOPLEVEL_BINDING", "CROSS_COMPILING"].contains(&name) || name.starts_with("RUBY") && !name.ends_with('_')
         || ["$stdin", "$stdout", "$stderr", "$debug", "$verbose"].contains(&name)
 }
 

@@ -42,7 +42,21 @@ macro_rules! opt { ($(a)? a) => { "x" }; ($($t:tt)*) => { "y" } } macro_rules! m
 pub fn main() { println!("{} {}", opt!(a), opt!(a a)); println!("{}", many!(a b; c)); println!("{} {} {}", ab!(a b a b a c), ab!(a c), ab!(a b a)); println!("{} {}", o2!(pub fn x), o2!(fn x)); println!("{}", sepd!(a = 1, b = 2; x y)); println!("{} {}", args!(1, 2; last = 3), args!(1)); }
 }
 
+fn written_by_a_macro() {
+    let x = 0;
+    macro_rules! m { ($m1:ident, $m2:ident, $x:ident) => { macro_rules! $m1 { () => { ($x, x) } } let x = 1; macro_rules! $m2 { () => { ($x, x) } } } }
+    let x = 2;
+    m!(m2, m3, x);
+    let x = 3;
+    println!("{:?} {:?} {}", m2!(), m3!(), x);
+}
+
+struct u64;
+mod primitives { type u8 = u64; pub fn main() { println!("{} {}", std::mem::size_of::<u8>(), std::mem::size_of::<crate::u64>()); } }
+
 fn main() {
+    written_by_a_macro();
+    primitives::main();
     h1::main();
     h10::main();
     k4::main();
