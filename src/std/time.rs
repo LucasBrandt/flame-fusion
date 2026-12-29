@@ -1,4 +1,5 @@
 use std::fmt;
+use std::hash::{Hash, Hasher};
 use std::iter::Sum;
 use std::ops::{Add, AddAssign, Div, DivAssign, Mul, MulAssign, Sub, SubAssign};
 
@@ -19,6 +20,14 @@ impl std::hash::Hash for Duration {
 
 #[rb("(Rational($1) * 1_000_000_000).round(half: :even)")]
 fn exact_nanos(secs: f64) -> u128;
+
+// As the seconds and nanoseconds that std keeps.
+impl Hash for Duration {
+    fn hash<H: Hasher>(&self, h: &mut H) {
+        h.write_u64(self.as_secs());
+        h.write_u32(self.subsec_nanos());
+    }
+}
 
 impl Duration {
     pub const ZERO: Duration = Duration { ns: 0 };

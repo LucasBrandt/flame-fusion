@@ -7639,6 +7639,20 @@ impl Gen {
             "()" | "PhantomData" => return "nil".to_string(),
             "Rc" | "Cow" | "Guard" => return self.hash_into(&format!("{}.v", atom(s)), &args[0], h, ht),
             "Ordering" => return self.hash_write(h, ht, "i8", &format!("{}.discr", atom(s))),
+            "Range" | "RangeInclusive" | "RangeFrom" | "RangeTo" | "RangeToInclusive" => {
+                let mut parts = Vec::new();
+                if !n.starts_with("RangeTo") {
+                    parts.push(self.hash_into(&format!("{}.start", atom(s)), &args[0], h, ht));
+                }
+                if n != "RangeFrom" {
+                    parts.push(self.hash_into(&format!("{}.end", atom(s)), &args[0], h, ht));
+                }
+                if n == "RangeInclusive" {
+                    parts.push(self.hash_write(h, ht, "u8", &format!("({}.is_a?(Rust::SpentRange) ? 1 : 0)", atom(s))));
+                }
+                return format!("({})", parts.join("; "));
+            }
+            "Discriminant" => return self.hash_write(h, ht, "isize", &format!("{}[1]", atom(s))),
             _ => {}
         }
         if n == "tuple" {
