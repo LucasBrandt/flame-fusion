@@ -1,0 +1,111 @@
+exit 0
+--- stdout
+== -n Bo -c 2
+Args { name: Some("Bo"), count: 2, tone: Plain, what: None }
+== --tone=loud add 1 -2 3
+UnknownArgument 2
+error: unexpected argument '-2' found
+
+  tip: to pass '-2' as a value, use '-- -2'
+
+Usage: greet add [NUMBERS]...
+
+For more information, try '--help'.
+
+== quit
+Args { name: None, count: 1, tone: Plain, what: Some(Quit) }
+== --tone rude
+InvalidValue 2
+error: invalid value 'rude' for '--tone <TONE>'
+  [possible values: plain, loud]
+
+For more information, try '--help'.
+
+== -c 300
+ValueValidation 2
+error: invalid value '300' for '--count <COUNT>': 300 is not in 0..=255
+
+For more information, try '--help'.
+
+== -c x
+ValueValidation 2
+error: invalid value 'x' for '--count <COUNT>': invalid digit found in string
+
+For more information, try '--help'.
+
+== --bogus
+UnknownArgument 2
+error: unexpected argument '--bogus' found
+
+Usage: greet [OPTIONS] [COMMAND]
+
+For more information, try '--help'.
+
+== --nam Bo
+UnknownArgument 2
+error: unexpected argument '--nam' found
+
+  tip: a similar argument exists: '--name'
+
+Usage: greet --name <NAME>
+
+For more information, try '--help'.
+
+== ad
+InvalidSubcommand 2
+error: unrecognized subcommand 'ad'
+
+  tip: a similar subcommand exists: 'add'
+
+Usage: greet [OPTIONS] [COMMAND]
+
+For more information, try '--help'.
+
+== --version
+DisplayVersion 0
+greet 1.0
+
+== add --help
+DisplayHelp 0
+Adds numbers
+
+Usage: greet add [NUMBERS]...
+
+Arguments:
+  [NUMBERS]...  
+
+Options:
+  -h, --help  Print help
+
+Greets people
+
+Usage: greet [OPTIONS] [COMMAND]
+
+Commands:
+  add   Adds numbers
+  quit  
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+  -n, --name <NAME>
+          Who
+
+  -c, --count <COUNT>
+          How often
+          
+          [default: 1]
+
+      --tone <TONE>
+          Possible values:
+          - plain
+          - loud:  With an exclamation mark
+          
+          [default: plain]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+--- stderr

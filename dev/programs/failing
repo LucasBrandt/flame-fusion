@@ -2,9 +2,9 @@ async-trait/local_actors
 bitflags/parse_and_iterate
 chrono/shift_planner
 clap/builder_server
+clap/greet
 clap/image_convert
 clap/remote_tool
-clap/todo_cli
 itertools/combinatorics
 itertools/merge_logs
 itertools/one_or_fail
@@ -24,8 +24,6 @@ regex/syntax_check
 ron/ron_errors_and_values
 serde/borrowed_data
 serde/conversions_and_remote
-serde/enum_representations
-serde/error_reporting
 serde/json_value_editing
 serde/numbers_and_map_keys
 smallvec/drop_order
