@@ -587,6 +587,36 @@ impl Gen {
         }
     }
 
+    // The name under which a trait object has a method that its trait calls `base`.
+    pub fn slot_of(&self, trait_name: &str, args: &[Ty], base: &str) -> String {
+        if !self.doubled.contains(trait_name) {
+            return base.to_string();
+        }
+        let count = self.cx.traits[trait_name].generics.len().min(args.len());
+        let of: Vec<String> = args[..count].iter().map(show).collect();
+        format!("{}_for_{}", base, label(&of.join(" ")))
+    }
+
+    // `trait Shape: PartialEq<Foo>`: the method with which a `dyn Shape` compares with a Foo.
+    pub fn std_slot(&self, t: &Ty, tr: &str, arg: &Ty) -> Option<String> {
+        let t = peel(t);
+        if !is_dyn(&t) || !self.cx.own_trait(&con_name(&t)[4..]) {
+            return None;
+        }
+        let method = STD_SLOTS.iter().find(|s| s.0 == tr)?.1;
+        let mut found = Vec::new();
+        let mut todo = vec![(con_name(&t)[4..].to_string(), con_args(&t))];
+        while let Some((name, args)) = todo.pop() {
+            if name == tr && !args.is_empty() && !found.contains(&args[0]) {
+                found.push(args[0].clone());
+            } else if self.cx.own_trait(&name) {
+                todo.extend(self.cx.supers_of(&name, &args));
+            }
+        }
+        let of = if found.len() == 1 { &found[0] } else { found.iter().find(|x| show(x) == show(arg))? };
+        Some(format!("{}_for_{}", method, label(&show(of))))
+    }
+
     // How `t` answers as a `dyn Trait<X>`, of which `of` is the `Trait<X>`. It may be another `Trait<Y>` as well.
     pub fn vtable(&mut self, t: &Ty, of: &Ty) -> usize {
         let trait_name = &con_name(of);
@@ -595,34 +625,34 @@ impl Gen {
             return *k;
         }
         let mut slots: Vec<Slot> = Vec::new();
-        let mut todo = vec![of.clone()];
-        while let Some(of) = todo.pop() {
-            let tr = con_name(&of);
+        let mut todo = vec![(trait_name.to_string(), con_args(of))];
+        let mut done = HashSet::new();
+        while let Some((tr, args)) = todo.pop() {
+            if !done.insert(format!("{}<{}>", tr, args.iter().map(show).collect::<Vec<_>>().join(", "))) {
+                continue;
+            }
+            if let (Some((method, native)), false) = (STD_SLOTS.iter().find(|s| s.0 == tr).map(|s| (s.1, s.2)), args.is_empty()) {
+                let base = format!("{}_for_{}", method, label(&show(&args[0])));
+                let slot = match self.cx.callee_in(t, &Ty::Con(tr.clone(), args.clone()), method).filter(|c| self.cx.sigs[c.sig].user) {
+                    Some(c) => Slot { base, instance: self.instance(&c), native: "", by_cell: self.uses_me(&c), on_object: false, by_value: self.takes_cell(&c) },
+                    None => Slot { base, instance: 0, native, by_cell: false, on_object: false, by_value: false },
+                };
+                slots.push(slot);
+            }
             if let Some(def) = self.cx.traits.get(&tr).cloned() {
-                let mut map: HashMap<String, Ty> = def.generics.iter().map(|g| g.name.clone()).zip(con_args(&of)).collect();
-                map.insert("Self".to_string(), t.clone());
-                for s in &def.supers {
-                    todo.push(object_trait(&subst_con(s, &map)));
-                }
+                todo.extend(self.cx.supers_of(&tr, &args));
                 for f in &def.fns {
                     if f.self_kind == SelfKind::Static || f.needs_sized || !f.generics.is_empty() || !self.cx.is_user_trait(&tr) {
                         continue;
                     }
-                    if let Some(c) = self.cx.callee_in(t, &of, &f.name) {
+                    if let Some(c) = self.cx.callee_in(t, &Ty::Con(tr.clone(), args.clone()), &f.name) {
                         if self.is_generic_default(c.sig) {
                             continue;
                         }
-                        let base = self.slot_name(&tr, &f.name);
-                        let instance = self.instance(&c);
-                        if let Some(s) = slots.iter().find(|s| s.base == base) {
-                            if s.instance == instance {
-                                continue;
-                            }
-                            die(0, &format!("a trait object with two methods `{}::{}` is not supported", tr, f.name));
-                        }
+                        let base = self.slot_of(&tr, &args, &self.slot_name(&tr, &f.name));
                         let by_cell = self.uses_me(&c);
                         let by_value = self.takes_cell(&c);
-                        slots.push(Slot { base, instance, by_cell, on_object: false, by_value });
+                        slots.push(Slot { base, instance: self.instance(&c), native: "", by_cell, on_object: false, by_value });
                     }
                 }
             }
@@ -1005,7 +1035,7 @@ impl Gen {
 
     fn boxed(&self, k: usize, x: &str) -> String {
         let v = &self.vtables[k];
-        let direct = !v.force && v.slots.iter().all(|s| !s.by_cell && self.instances[s.instance].name == s.base);
+        let direct = !v.force && v.slots.iter().all(|s| !s.by_cell && s.native.is_empty() && self.instances[s.instance].name == s.base);
         if let Some(cell) = x.strip_prefix('\u{8}') {
             if let Some(lock) = cell.strip_prefix("lock ") {
                 if !direct {
@@ -1582,7 +1612,7 @@ fn args_of(t: &Ty) -> String {
 // How the checker found out that something is a function does not make it another type.
 fn unlabelled(t: &Ty) -> Ty {
     match t {
-        Ty::Con(n, args) if ["closure", "once", "given", "fnptr", "fnitem", "dynfn"].contains(&n.as_str()) => unlabelled(&args[0]),
+        Ty::Con(n, args) if ["closure", "once", "given", "AssertUnwindSafe", "fnptr", "fnitem", "dynfn"].contains(&n.as_str()) => unlabelled(&args[0]),
         Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(|a| unlabelled(a)).collect()),
         Ty::Ref(x) => ref_to(unlabelled(x)),
         Ty::RefMut(x) => mut_to(unlabelled(x)),

@@ -240,7 +240,7 @@ pub fn is_float(name: &str) -> bool {
 fn unmark(t: &Ty) -> Option<Ty> {
     match t {
         Ty::Con(n, args) if (n == "Pin" || n == "also") && !args.is_empty() => Some(args[0].clone()),
-        Ty::Con(n, args) if n == "Box" || n == "dynfn" || n == "fnptr" || n == "fnitem" || n == "closure" || n == "once" || n == "given" => Some(args[0].clone()),
+        Ty::Con(n, args) if n == "Box" || n == "dynfn" || n == "fnptr" || n == "fnitem" || n == "closure" || n == "once" || n == "given" || n == "AssertUnwindSafe" => Some(args[0].clone()),
         Ty::Con(n, args) if n == "Arc" => Some(con1("Rc", args[0].clone())),
         Ty::Con(n, args) if n == "ArcWeak" => Some(con1("Weak", args[0].clone())),
         _ => None,
@@ -285,14 +285,14 @@ pub fn identity(t: &Ty) -> Ty {
 }
 
 fn is_marked(t: &Ty) -> bool {
-    matches!(t, Ty::Con(n, args) if ["Box", "dynfn", "fnptr", "fnitem", "closure", "once", "given", "Arc", "ArcWeak"].contains(&n.as_str()) || (n == "Pin" || n == "also") && !args.is_empty())
+    matches!(t, Ty::Con(n, args) if ["Box", "dynfn", "fnptr", "fnitem", "closure", "once", "given", "AssertUnwindSafe", "Arc", "ArcWeak"].contains(&n.as_str()) || (n == "Pin" || n == "also") && !args.is_empty())
 }
 
 // Asked for all the time: these look first, and copy only what they return.
 pub fn peel(t: &Ty) -> Ty {
     match t {
         Ty::Con(n, args) => match n.as_str() {
-            "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "also" => peel(&args[0]),
+            "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => peel(&args[0]),
             "Pin" if !args.is_empty() => peel(&args[0]),
             "Arc" => con1("Rc", args[0].clone()),
             "ArcWeak" => con1("Weak", args[0].clone()),
@@ -307,7 +307,7 @@ pub fn peel(t: &Ty) -> Ty {
 
 fn keep_own(t: &Ty) -> Ty {
     match t {
-        Ty::Con(n, args) if ["dynfn", "fnptr", "fnitem", "closure", "once", "given", "also"].contains(&n.as_str()) || n == "Pin" && !args.is_empty() => keep_own(&args[0]),
+        Ty::Con(n, args) if ["dynfn", "fnptr", "fnitem", "closure", "once", "given", "AssertUnwindSafe", "also"].contains(&n.as_str()) || n == "Pin" && !args.is_empty() => keep_own(&args[0]),
         Ty::Ref(x) => ref_to(keep_own(x)),
         Ty::RefMut(x) => mut_to(keep_own(x)),
         Ty::Tag(_, x) => keep_own(x),
@@ -318,7 +318,7 @@ fn keep_own(t: &Ty) -> Ty {
 fn name_in(t: &Ty) -> &str {
     match t {
         Ty::Con(n, args) => match n.as_str() {
-            "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "also" => name_in(&args[0]),
+            "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => name_in(&args[0]),
             "Pin" if !args.is_empty() => name_in(&args[0]),
             "Arc" => "Rc",
             "ArcWeak" => "Weak",
@@ -336,7 +336,7 @@ fn head_of(t: &Ty) -> String {
     match t {
         Ty::Param(n) if n != "Self" => "*".to_string(),
         Ty::Ref(t) | Ty::RefMut(t) | Ty::Tag(_, t) => head_of(t),
-        Ty::Con(n, args) if ["Box", "dynfn", "fnptr", "fnitem", "closure", "once", "given", "also", "Pin"].contains(&n.as_str()) && !args.is_empty() => head_of(&args[0]),
+        Ty::Con(n, args) if ["Box", "dynfn", "fnptr", "fnitem", "closure", "once", "given", "AssertUnwindSafe", "also", "Pin"].contains(&n.as_str()) && !args.is_empty() => head_of(&args[0]),
         Ty::Var(_) | Ty::Proj(_, _, _) => "*".to_string(),
         _ => name_in(t).to_string(),
     }
@@ -486,7 +486,7 @@ pub fn is_con(t: &Ty, name: &str) -> bool {
 fn name_in_con(t: &Ty, name: &str) -> bool {
     match t {
         Ty::Con(n, args) => match n.as_str() {
-            "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "also" => is_con(&args[0], name),
+            "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => is_con(&args[0], name),
             "Pin" if !args.is_empty() => is_con(&args[0], name),
             "Arc" => name == "Rc",
             "ArcWeak" => name == "Weak",
@@ -594,7 +594,7 @@ pub fn op_trait(method: &str) -> &str {
 pub fn strip(t: &Ty) -> Ty {
     match t {
         Ty::Con(n, args) => match n.as_str() {
-            "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "also" => strip(&args[0]),
+            "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => strip(&args[0]),
             "Pin" if !args.is_empty() => strip(&args[0]),
             "Arc" => con1("Rc", args[0].clone()),
             "ArcWeak" => con1("Weak", args[0].clone()),
@@ -1423,7 +1423,7 @@ impl Cx {
         let t = self.root(t);
         match t {
             Ty::Con(n, args) => match n.as_str() {
-                "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "also" => self.shallow(&args[0]),
+                "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => self.shallow(&args[0]),
                 "Pin" if !args.is_empty() => self.shallow(&args[0]),
                 "Arc" => con1("Rc", args[0].clone()),
                 "ArcWeak" => con1("Weak", args[0].clone()),
@@ -1438,7 +1438,7 @@ impl Cx {
         let t = self.root(t);
         match t {
             Ty::Con(n, args) => match n.as_str() {
-                "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "also" => self.bare(&args[0]),
+                "Box" | "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" | "AssertUnwindSafe" | "also" => self.bare(&args[0]),
                 "Pin" if !args.is_empty() => self.bare(&args[0]),
                 _ => t,
             },
@@ -1450,7 +1450,7 @@ impl Cx {
     pub fn own(&self, t: &Ty) -> Ty {
         let t = self.root(t);
         match t {
-            Ty::Con(n, args) if ["dynfn", "fnptr", "fnitem", "closure", "once", "given", "also"].contains(&n.as_str()) || n == "Pin" && !args.is_empty() => self.own(&args[0]),
+            Ty::Con(n, args) if ["dynfn", "fnptr", "fnitem", "closure", "once", "given", "AssertUnwindSafe", "also"].contains(&n.as_str()) || n == "Pin" && !args.is_empty() => self.own(&args[0]),
             _ => t.clone(),
         }
     }
@@ -2688,6 +2688,13 @@ impl Cx {
         Some(self.close(&i.callee))
     }
 
+    // The supertraits of `name<args>`, with what they are for.
+    pub fn supers_of(&self, name: &str, args: &[Ty]) -> Vec<(String, Vec<Ty>)> {
+        let Some(def) = self.traits.get(name) else { return Vec::new() };
+        let map: HashMap<String, Ty> = def.generics.iter().map(|g| g.name.clone()).zip(args.iter().cloned()).collect();
+        def.supers.iter().map(|s| (con_name(s), crate::program::con_args(&self.lower_in(s, &map)))).collect()
+    }
+
     // Like lookup, but keeps every candidate: impls first, then trait defaults.
     fn lookup_all(&self, t: &Ty, name: &str) -> Vec<usize> {
         let mut out = Vec::new();
@@ -3564,18 +3571,28 @@ impl Cx {
         self.promise_all(list);
     }
 
-    // The arguments of `wanted` for something that is a `tr<args>`: that trait or one above it.
-    fn args_above(&self, tr: &str, args: &Vec<Ty>, wanted: &str) -> Option<Vec<Ty>> {
-        let args: Vec<Ty> = args.iter().filter(|a| !is_binding(a)).cloned().collect();
-        if tr == wanted {
-            return Some(args);
+    // With what arguments a `dyn Tr<args>` is a `wanted`, itself or by way of what Tr asks for. There can be several.
+    fn args_above(&self, tr: &str, args: &Vec<Ty>, wanted: &str) -> Vec<Vec<Ty>> {
+        let mut out: Vec<Vec<Ty>> = Vec::new();
+        let mut todo = vec![(tr.to_string(), args.iter().filter(|a| !is_binding(a)).cloned().collect::<Vec<_>>())];
+        let mut seen = Vec::new();
+        while let Some((tr, args)) = todo.pop() {
+            if seen.contains(&(tr.clone(), args.clone())) {
+                continue;
+            }
+            seen.push((tr.clone(), args.clone()));
+            if tr == wanted {
+                out.push(args);
+            } else if let Some(def) = self.traits.get(&tr) {
+                let map: HashMap<String, Ty> = def.generics.iter().map(|g| g.name.clone()).zip(args).collect();
+                for s in &def.supers {
+                    if let Ty::Con(n, given) = s {
+                        todo.push((n.clone(), given.iter().filter(|a| !is_binding(a)).map(|a| subst_con(a, &map)).collect()));
+                    }
+                }
+            }
         }
-        let def = self.traits.get(tr)?;
-        let map: HashMap<String, Ty> = def.generics.iter().map(|g| g.name.clone()).zip(args).collect();
-        def.supers.iter().find_map(|s| match s {
-            Ty::Con(n, given) => self.args_above(n, &given.iter().map(|a| subst_con(a, &map)).collect(), wanted),
-            _ => None,
-        })
+        out
     }
 
     // `T: Trait<X>` with one of them not fully known: if only one impl can be meant, that says
@@ -3622,8 +3639,17 @@ impl Cx {
         }
         // A `dyn Parser<i64>`, or an `impl Parser<i64>`, is a `Parser<U>` with that U.
         if let Ty::Con(n, have) = &strip(&of) {
-            if let Some(have) = n.strip_prefix("dyn ").and_then(|tr| self.args_above(tr, have, &name)) {
-                for (h, w) in have.iter().zip(args.iter().filter(|a| !is_binding(a))) {
+            let args: Vec<Ty> = args.iter().filter(|a| !is_binding(a)).cloned().collect();
+            let mut all = n.strip_prefix("dyn ").map(|tr| self.args_above(tr, have, &name)).unwrap_or_default();
+            if all.len() > 1 {
+                // `trait Both: Bar<i32> + Bar<bool>`: what is known of the arguments decides.
+                all.retain(|have| have.iter().zip(&args).all(|(h, w)| is_con(h, "_") || is_con(w, "_") || self.matches(h, w, &mut HashMap::new())));
+                if all.len() > 1 {
+                    return false;
+                }
+            }
+            if let Some(have) = all.pop() {
+                for (h, w) in have.iter().zip(&args) {
                     if !is_con(h, "_") && !is_con(w, "_") {
                         let h = self.holes(h);
                         self.unify(&h, w);

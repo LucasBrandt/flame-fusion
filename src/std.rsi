@@ -1664,8 +1664,8 @@ impl<T> AtomicPtr<T> {
 }
 
 impl atomic {
-    #[rb("Rust.fence($1, 4822)")] fn fence(o: Ordering);
-    #[rb("Rust.fence($1, 4907)")] fn compiler_fence(o: Ordering);
+    #[rb("Rust::Ordering.fence($1)")] fn fence(o: Ordering);
+    #[rb("Rust::Ordering.fence($1, 4907)")] fn compiler_fence(o: Ordering);
 }
 
 impl Builder {
@@ -2063,8 +2063,8 @@ impl Layout {
 }
 
 impl atomic {
-    #[rb("Rust.fence($1, 4822)")] fn fence(o: Ordering);
-    #[rb("Rust.fence($1, 4907)")] fn compiler_fence(o: Ordering);
+    #[rb("Rust::Ordering.fence($1)")] fn fence(o: Ordering);
+    #[rb("Rust::Ordering.fence($1, 4907)")] fn compiler_fence(o: Ordering);
 }
 
 impl hint {

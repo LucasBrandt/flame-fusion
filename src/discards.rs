@@ -134,7 +134,7 @@ const KNOWN: [(&str, &str); 67] = [
     ("convert", "identity"),
     ("cmp", "max_by min_by max_by_key min_by_key max min"),
     ("iter", "repeat repeat_n repeat_with once once_with from_fn successors zip chain"),
-    ("array", "repeat from_fn"),
+    ("array", "repeat from_fn from_ref from_mut"),
     ("Cow", "into_owned to_mut from"),
     ("mem", "transmute forget replace drop"),
     ("Rc", "into_raw from_raw increment_strong_count decrement_strong_count assume_init write"), // low mode

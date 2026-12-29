@@ -187,7 +187,7 @@ pub struct Gen {
     waiting: Option<(usize, String)>, // an argument, and the variable its receiver is in until then
     steady: HashSet<String>, // the texts of places that can be looked at twice
     moved: Vec<String>, // see moved_in
-    lasting: bool, // the next block given to a call may be called after that has returned
+    outlived: bool, // the next block given to a call may be called after that has returned
     captured: HashMap<String, String>, // variables a closure takes only some fields of, and which
     line: usize, // for error messages
     under_ref: bool, // inside a `&pattern`, whose target cannot change meanwhile
@@ -3059,6 +3059,7 @@ impl Gen {
         if is_mark(&self.exact_ty(e), "fnptr") {
             return self.expr(e); // a copy
         }
+        let e = self.inner_place(e);
         match &e.kind {
             ExprKind::Path(_) => {
                 let n = self.expr(e);
@@ -3921,13 +3922,11 @@ impl Gen {
             "f32" => format!("Rust.float_to_int({}.to_f, :{})", atom(&s), to),
             "bool" => format!("({} ? 1 : 0)", atom(&s)),
             "char" => if int_bits(&to) < 32 { format!("{}.ord.as_{}", atom(&s), to) } else { format!("{}.ord", atom(&s)) },
-            "*ptr" => format!("{}.addr", atom(&s)),
-            "fn" if self.cx.low => format!("Rust::Ptr.code({}, Rust::T::Unit).addr", s),
-            "fn" => format!("{}.object_id", atom(&s)),
-            name => {
-                let all = self.cx.discriminants(name);
-                let bits = int_bits(&to);
-                let fits = all.iter().all(|d| if is_signed(&to) { bits > 127 || (-(1i128 << (bits - 1))..1i128 << (bits - 1)).contains(d) } else { *d >= 0 && (bits > 126 || *d < 1i128 << bits) });
+            "*ptr" => format!("{}.addr{}", atom(&s), cut),
+            "fn" if self.cx.low => format!("Rust::Ptr.code({}, Rust::T::Unit).addr{}", s, cut),
+            "fn" => format!("{}.object_id{}", atom(&s), cut),
+            _ => {
+                let fits = self.cx.discriminants(&from).iter().all(|d| crate::consteval::wrap(*d, &to) == *d);
                 if fits { format!("{}.discr", atom(&s)) } else { format!("{}.discr.as_{}", atom(&s), to) }
             }
         }
@@ -5756,7 +5755,7 @@ impl Gen {
     // A closure literal becomes a Ruby block, unless it returns early or owns what it captured:
     // then it has to stay a lambda.
     fn block_arg(&mut self, e: &Expr, hollow: bool) -> (bool, String) {
-        let lasting = std::mem::replace(&mut self.lasting, false);
+        let outlived = std::mem::replace(&mut self.outlived, false);
         if let ExprKind::Closure(params, body, is_move) = &e.kind {
             let saved = self.saw_return;
             self.saw_return = false;
@@ -5771,7 +5770,7 @@ impl Gen {
             let list = if ps.is_empty() { "->".to_string() } else { format!("->({})", ps.join(", ")) };
             let code = format!("{} {}", list, braces("", &text));
             self.note_captures(e, body);
-            if !lasting {
+            if !outlived {
                 self.moved.clear();
             }
             let owned = self.own_captures(code.clone(), mark, depth, *is_move);
@@ -6328,7 +6327,7 @@ impl Gen {
         let name = if !sig.user {
             sig.name.clone()
         } else if is_dyn(&c.self_ty) && sig.in_trait && !self.is_generic_default(c.sig) {
-            sig.rname.clone()
+            self.slot_of(&sig.trait_name, &c.args, &sig.rname)
         } else {
             self.name_ref(c)
         };
@@ -7073,7 +7072,7 @@ impl Gen {
             if takes_block(&sig, i) && i == args.len() - 1 {
                 // Where the result goes anywhere, a closure without one has to say so.
                 let hollow = wants_result(&sig, i) && self.is_procedure(a);
-                self.lasting = outlives(&sig, out);
+                self.outlived = outlives(&sig, out);
                 let (inside, text) = self.block_arg(a, hollow);
                 in_parens = inside;
                 block = text;
@@ -7962,7 +7961,7 @@ impl Gen {
             for (i, a) in args.iter().enumerate() {
                 if takes_block(&sig, i) && i == args.len() - 1 {
                     let hollow = wants_result(&sig, i) && self.is_procedure(a);
-                    self.lasting = outlives(&sig, &out);
+                    self.outlived = outlives(&sig, &out);
                     let (inside, text) = self.block_arg(a, hollow);
                     let list = if vals.is_empty() { String::new() } else { format!("({})", vals.join(", ")) };
                     if inside {
@@ -8107,8 +8106,7 @@ impl Gen {
         }
         if let Some(d) = self.cx.enums.get(&n).cloned() {
             let class = if self.cx.is_user(&n) { type_name(&n) } else { self.ctor_name(own, "", false) };
-            let of = d.repr.iter().find(|r| is_int(r)).cloned().unwrap_or("isize".to_string());
-            let lead = self.hash_write(h, ht, &of, &format!("{}.discr", atom(s)));
+            let lead = self.hash_write(h, ht, &crate::consteval::discr_type(&d.repr), &format!("{}.discr", atom(s)));
             let mut arms = Vec::new();
             for v in &d.variants {
                 let mut acts = if d.variants.len() > 1 { vec![lead.clone()] } else { Vec::new() };

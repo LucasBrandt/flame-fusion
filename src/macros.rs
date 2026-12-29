@@ -668,8 +668,9 @@ fn transcribe(body: &Vec<Tok>, vars: &Vars, from: &Origin, out: &mut Vec<Tok>) {
         c.mark = from.marks.iter().find(|m| m.0 == c.mark).map(|m| m.1).unwrap_or(from.mark);
         c.line = from.line;
         c.col = from.col;
-        // How a macro's own tokens stood is forgotten, except for some brackets.
-        c.gap = c.gap || t.kind != T::Punct || joins(t) || t.text == "]" || i + 1 < body.len() && is(&body[i + 1], "$");
+        // How a macro's own tokens stood is forgotten, except for some brackets. Next to what is filled in, and at the end
+        // of a repetition, rustc does not know how close things stood.
+        c.gap = c.gap || t.kind != T::Punct || joins(t) || t.text == "]" || i + 1 == body.len() || is(&body[i + 1], "$") && !is(&c, "{");
         out.push(c);
         i += 1;
     }

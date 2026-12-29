@@ -783,6 +783,12 @@ impl Modules {
     fn through_globs(&self, m: usize, name: &String, segs: &[String], as_mod: bool, seen: &mut Vec<(usize, String, bool)>, second: Option<Found>) -> Option<Found> {
         let mut second = second;
         for g in &self.list[m].globs {
+            // `use std::thread::*;`
+            let of = &g.path[g.path.len() - 1];
+            if segs.len() == 1 && ["std", "core", "alloc"].contains(&g.path[0].as_str()) && self.std_fns.contains(&format!("{}::{}", of, name)) {
+                second = second.or(Some(Found::Item(vec![of.clone(), name.clone()])));
+                continue;
+            }
             match self.lookup(m, &g.path, true, seen) {
                 Some(Found::Module(target)) => {
                     if target != m && self.sees(m, target, name) {

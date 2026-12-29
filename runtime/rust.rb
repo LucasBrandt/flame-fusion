@@ -312,6 +312,7 @@ module Rust
     Equal = unit(:Equal, 0)
     Greater = unit(:Greater, 1)
     %i[Relaxed Release Acquire AcqRel SeqCst].each.with_index(10) { |n, i| const_set(n, unit(n, i)) }
+    def self.fence(o, line = 4822) = o.equal?(Relaxed) ? Rust.panic_in("core/src/sync/atomic.rs:#{line}:24", "there is no such thing as a relaxed fence") : nil
     def self.of(n) = n < 0 ? Less : (n > 0 ? Greater : Equal)
 
     def reverse = Ordering.of(-discr)
@@ -1030,7 +1031,7 @@ module Rust
     def fmt_debug(f) = f.fmt(v, "?")
     def deep_dup = self.class.new(v.deep_dup, @table, @tag)
     def copy = deep_dup # of a function behind a trait object
-    def ==(other) = other.is_a?(Dyn) && v == other.v
+    def ==(other) = v == (other.is_a?(Dyn) ? other.v : other)
     def type_id = TypeId.new(@tag)
     def is_type(tag) = @tag == tag
     def downcast_ref(tag) = @tag == tag ? Some[v] : None
@@ -4621,8 +4622,8 @@ module Rust
   class Atomic < Cell
     def initialize(v, type) = (@v, @type, @m = v, type, ::Thread::Mutex.new)
     def deep_dup = self.class.new(v, @type)
-    def load(order) = (Rust.refuse_order(order, "load", 4322) if order.discr.odd?; v)
-    def store(x, order) = (Rust.refuse_order(order, "store", 4306) if order.discr.between?(12, 13); @m.synchronize { self.v = x }; nil)
+    def load(o) = o.equal?(Ordering::Release) || o.equal?(Ordering::AcqRel) ? illegal(o, :load) : v
+    def store(x, o) = o.equal?(Ordering::Acquire) || o.equal?(Ordering::AcqRel) ? illegal(o, :store) : (@m.synchronize { self.v = x }; nil)
     def swap(x, _) = step { x }
     def fetch_add(x, _) = step { |v| v + x }
     def fetch_sub(x, _) = step { |v| v - x }
@@ -4644,8 +4645,15 @@ module Rust
       end
     end
 
-    def compare_exchange(want, new, _, order)
-      Rust.refuse_order(order, "failure ordering", 4444) if order.discr.odd?
+    # Somebody made up the ordering while running, or rustc would have said so.
+    def illegal(o, what, at = what == :load ? [4323, 4322] : [4307, 4306])
+      both = o.equal?(Ordering::AcqRel)
+      name = both ? "an acquire-release" : o.equal?(Ordering::Release) ? "a release" : "an acquire"
+      Rust.panic_in("core/src/sync/atomic.rs:#{both ? "#{at[0]}:#{what == "failure ordering" ? 28 : 23}" : "#{at[1]}:#{what == "failure ordering" ? 29 : 24}"}", "there is no such thing as #{name} #{what}")
+    end
+
+    def compare_exchange(want, new, _, o, at = [4443, 4444])
+      return illegal(o, "failure ordering", at) if o.equal?(Ordering::Release) || o.equal?(Ordering::AcqRel)
       @m.synchronize do
         old = v
         next Err[old] unless old == want
@@ -4655,8 +4663,8 @@ module Rust
     end
 
     # The closure runs outside the lock, and again if somebody was faster.
-    def fetch_update(_, order)
-      load(order)
+    def fetch_update(_, o)
+      load(o)
       loop do
         old = v
         new = yield(old)
@@ -5039,23 +5047,13 @@ module Rust
       hook ? Some[hook] : None
     end
 
-    # For what a method of std's says about itself, rather than about its caller.
     def hash_keys
       keys = ::Thread.current[:rust_hash_keys] ||= [::Random.rand(1 << 64), ::Random.rand(1 << 64)]
       keys[0] = (keys[0] + 1) % (1 << 64)
       Tuple[*keys]
     end
 
-    # Not every ordering makes sense everywhere: to a load, `Release` means nothing.
-    def refuse_order(order, what, line)
-      name, col = { 10 => ["a relaxed", 24], 11 => ["a release", 24], 12 => ["an acquire", 24], 13 => ["an acquire-release", 23] }[order.discr]
-      failure = what.start_with?("failure")
-      line += 1 if order.discr == 13 && !failure
-      line -= 1 if order.discr == 13 && failure
-      panic_in("core/src/sync/atomic.rs:#{line}:#{failure ? col + 5 : col}", "there is no such thing as #{name} #{what}")
-    end
-
-    def fence(order, line) = order.discr == 10 ? refuse_order(order, "fence", line) : nil
+    # For what a method of std's says about itself, rather than about its caller.
     def panic_in(place, message) = raise(Panic.new(message).tap { |e| e.place = place })
 
     # ---- where panics come from ----
