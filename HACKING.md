@@ -56,6 +56,12 @@ Things worth knowing before you start:
   Ruby for anything with traits, generics, drops or derived impls: the compiler already gets those
   right. The real std's source is in the `rust-src` component; read it for messages and edge cases.
 - std's traits from there (Read, Write, ...) only offer methods to programs that import them.
+- A template may mention an argument twice, not at all, or out of order: `Gen::settled` then puts what is not
+  just a name or a literal into variables first. A block in a template must not rely on names like `x` being
+  free for arguments either; it sees to that too.
+- std.rsi files methods more broadly than Rust does (all of `Int`, any `Vec<T>`, any iterator) and knows unstable
+  ones. If a trait of the program has a method by that name, `Cx::gives_way` and `lacks` in infer.rs say where
+  rustc would not have found std's; add to them along with such a method.
 - A library function that might throw values away has to be listed in `src/discards.rs`, or `dev/check`
   complains and programs with destructors cannot use it. Raw memory is exempt.
 - Operands that own something wait in variables while a later one might still panic or return

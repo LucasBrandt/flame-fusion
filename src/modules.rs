@@ -742,8 +742,8 @@ impl Modules {
                 return if found.is_some() { found } else { second };
             }
         }
-        if module.globs.is_empty() {
-            return second;
+        if !module.globs.iter().any(|g| g.path[0] == *name) {
+            return self.through_globs(m, name, segs, as_mod, seen, second);
         }
         // What `use std::a::*` brings in may depend on what `std` is, and that on `use std::b::*`; but
         // looking for `std` in there again while doing so gets nowhere, and takes n! steps for n of them.
