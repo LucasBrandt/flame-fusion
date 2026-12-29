@@ -187,6 +187,7 @@ pub struct Cx {
     bind: Vec<Option<Ty>>,
     kinds: Vec<char>,
     locals: Vec<Local>,
+    looped: Vec<(Ty, usize)>, // what a `for` goes over before its type is known, and the line
     tries: Vec<(Ty, Ty)>, // for every `?`, the error it meets and the one it returns
     pending: Vec<Pending>,
     pub given: HashMap<String, Vec<Ty>>, // the current function's bounds: see select.rs
@@ -3130,6 +3131,7 @@ impl Cx {
         self.kinds = Vec::new();
         self.pending = Vec::new();
         self.tries = Vec::new();
+        self.looped = Vec::new();
         self.want = None;
         self.expect = HashMap::new();
         self.res = HashMap::new();
@@ -3240,6 +3242,11 @@ impl Cx {
         self.solve_pending();
         self.strict.set(false);
         self.settle();
+        for (t, line) in std::mem::take(&mut self.looped) {
+            if self.item_of(&t).is_none() {
+                die(line, &format!("cannot iterate over `{}`", show(&self.full(&t))));
+            }
+        }
         self.untag_env();
     }
 
@@ -4136,6 +4143,7 @@ impl Cx {
                     // `for x in &made`, and only further down is said what collect() has made.
                     None if !self.known(&strip(&t)) => {
                         let item = self.fresh();
+                        self.looped.push((t.clone(), e.line));
                         self.pending.push(Pending::Item(t, item.clone()));
                         item
                     }
