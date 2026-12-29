@@ -5516,7 +5516,7 @@ impl Cx {
     // is always borrowed itself, whatever X is.
     fn stars(&self, rt: &Ty, is_mut: bool) -> Option<Vec<Ty>> {
         let known = |x: &Ty| self.known(x) && {
-            let theirs = |i: usize| !self.sigs[i].trait_name.starts_with("Deref");
+            let theirs = |i: usize| !self.sigs[i].trait_name.starts_with("Deref") || self.own_trait(&self.sigs[i].trait_name);
             !self.lookup(x, if is_mut { "deref_mut" } else { "deref" }).into_iter().any(theirs)
         };
         let (x, by_mut) = match self.own(rt) {

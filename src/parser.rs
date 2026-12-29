@@ -75,7 +75,8 @@ pub fn parent_dir(path: &str) -> String {
 pub const DERIVES: [&str; 9] = ["Debug", "Clone", "Copy", "PartialEq", "Eq", "Hash", "PartialOrd", "Ord", "Default"];
 
 // Names that only matter to a program that cares how values lie in memory.
-const LOW: [&str; 51] = [
+const LOW: [&str; 53] = [
+    "read_volatile", "write_volatile",
     "size_of", "size_of_val", "align_of", "align_of_val", "min_align_of", "min_align_of_val", "offset_of", "transmute", "transmute_copy", "MaybeUninit",
     "alloc", "dealloc", "realloc", "alloc_zeroed", "NonNull", "addr_of", "addr_of_mut", "from_raw_parts", "from_raw_parts_mut", "from_raw_parts_in",
     "as_ptr", "as_mut_ptr", "as_ptr_range", "as_mut_ptr_range", "spare_capacity_mut", "set_len", "new_uninit", "increment_strong_count", "decrement_strong_count", "into_non_null", "new_zeroed_slice", "new_uninit_slice", "new_zeroed",
@@ -149,6 +150,22 @@ pub fn is_low(toks: &[Tok]) -> bool {
         }
     }
     (pointers && raw) || named.iter().any(|w| !own.contains(w))
+}
+
+// Functions of std's traits that are no more than these methods, one after the other. Which type
+// `From::from` makes only shows in what becomes of it, just as with `into`.
+fn by_method(p: &Path) -> &'static [&'static str] {
+    let at = usize::from(p.canon[0] == "ops");
+    if p.owner.is_some() || p.canon.len() != 2 + at || !p.gens.is_empty() || !p.owner_gens.is_empty() {
+        return &[];
+    }
+    match (p.canon[at].as_str(), p.canon[at + 1].as_str()) {
+        ("From", "from") => &["into"],
+        ("Deref", "deref") => &["deref"],
+        ("DerefMut", "deref_mut") => &["deref_mut"],
+        ("FromIterator", "from_iter") => &["into_iter", "collect"],
+        _ => &[],
+    }
 }
 
 // Is there more to assigning to this than Ruby's `a, b = x` does?
@@ -2460,6 +2477,16 @@ impl Parser {
         out
     }
 
+    // `Deref::deref`, with a Deref that is not std's.
+    fn own_trait_in(&self, p: &Path) -> bool {
+        let n = p.canon.len();
+        n > 1 && self.mods.traits.contains(&p.canon[..n - 1].join("::"))
+    }
+
+    fn methods_on(&mut self, line: usize, x: Expr, names: &[&str]) -> Expr {
+        names.iter().fold(x, |x, name| self.mk(line, ExprKind::Method(boxed(x), name.to_string(), Vec::new(), Vec::new())))
+    }
+
     fn postfix(&mut self, first: Expr) -> Expr {
         let mut e = first;
         loop {
@@ -2469,16 +2496,11 @@ impl Parser {
                 e = self.mk(line, ExprKind::Try(boxed(e)));
             } else if self.toks[self.pos].suffix != "~" && self.eat("(") {
                 let mut args = self.args(")");
-                let from = match &e.kind {
-                    ExprKind::Path(p) => p.canon == ["From", "from"] && p.owner.is_none() && args.len() == 1,
-                    _ => false,
+                let same = match &e.kind {
+                    ExprKind::Path(p) if args.len() == 1 && !self.own_trait_in(p) => by_method(p),
+                    _ => &[],
                 };
-                // Which type `From::from` makes only shows in what becomes of it, just as with `into`.
-                e = if from {
-                    self.mk(line, ExprKind::Method(boxed(args.remove(0)), "into".to_string(), Vec::new(), Vec::new()))
-                } else {
-                    self.mk(line, ExprKind::Call(boxed(e), args))
-                };
+                e = if same.is_empty() { self.mk(line, ExprKind::Call(boxed(e), args)) } else { self.methods_on(line, args.remove(0), same) };
                 self.place_like(&e, start);
             } else if self.is("[") {
                 let bracket = self.pos;
@@ -2991,6 +3013,16 @@ impl Parser {
             let p = self.path_of(vec!["x".to_string()], "x".to_string());
             let x = self.mk(line, ExprKind::Path(p));
             let body = self.mk(line, ExprKind::Call(boxed(f), vec![x]));
+            self.closures += 1;
+            return self.mk(line, ExprKind::Closure(vec![ParamDef { pat, ty: None }], boxed(body), false));
+        }
+        let same = if self.own_trait_in(&path) { &[] } else { by_method(&path) };
+        if !same.is_empty() && !self.is("(") {
+            // `.map(Deref::deref)`
+            let pat = self.mkpat(line, PatKind::Bind("x".to_string(), false, RefKind::Move, None));
+            let p = self.path_of(vec!["x".to_string()], "x".to_string());
+            let x = self.mk(line, ExprKind::Path(p));
+            let body = self.methods_on(line, x, same);
             self.closures += 1;
             return self.mk(line, ExprKind::Closure(vec![ParamDef { pat, ty: None }], boxed(body), false));
         }
