@@ -29,6 +29,7 @@ pub struct Module {
     pub items: HashMap<String, String>,
     pub vals: HashMap<String, String>, // values whose name a type here has too
     pub uses: HashMap<String, Import>,
+    pub other_uses: HashMap<String, Vec<Import>>, // `use a::Error; use b::Error`, where one is a macro and the other a type
     pub globs: Vec<Import>,
     pub children: HashMap<String, usize>,
     pub vis: HashMap<String, usize>, // of items and children
@@ -485,7 +486,11 @@ impl Modules {
         let head = if path[0] == "::" { path.get(1) } else { path.first() };
         let from_macros = head.and_then(|h| self.crates[self.krate].deps.get(h)).is_some_and(|d| self.crates[*d].proc_macro);
         let list = if from_macros { &mut self.list[m].macro_uses } else { &mut self.list[m].uses };
-        list.insert(name, Import { path, vis });
+        let same = list.get(&name).is_none_or(|u| u.path == path);
+        let before = list.insert(name.clone(), Import { path, vis });
+        if let (Some(u), false) = (before, same || from_macros) {
+            self.list[m].other_uses.entry(name).or_default().push(u);
+        }
         i
     }
 
@@ -493,7 +498,7 @@ impl Modules {
     pub fn imported(&self) -> HashSet<String> {
         let mut out = HashSet::new();
         for (m, module) in self.list.iter().enumerate().filter(|(_, x)| x.krate != self.main + 1) {
-            for u in module.uses.values() {
+            for u in module.uses.values().chain(module.other_uses.values().flatten()) {
                 out.extend(self.resolve(m, &u.path).into_iter().filter(|s| is_lib(s)));
             }
             for g in &module.globs {
@@ -746,7 +751,9 @@ impl Modules {
             full.extend(segs[1..].to_vec());
             if full != *segs {
                 let found = self.lookup(m, &full, as_mod, seen);
-                if self.is_weak(&found) {
+                // `use a::Pair; use b::Pair`, a struct and a function.
+                let function = matches!(&found, Some(Found::Item(c)) if c.len() == 1 && self.values.contains(&c[0]));
+                if self.is_weak(&found) || function && !self.want_value.get() && module.other_uses.contains_key(name) {
                     second = second.or(found);
                 } else if found.is_some() {
                     return found;
@@ -754,6 +761,18 @@ impl Modules {
             } else {
                 let found = self.external(m, segs, as_mod, seen);
                 return if found.is_some() { found } else { second };
+            }
+        }
+        for p in module.other_uses.get(name).unwrap_or(&Vec::new()) {
+            let mut full = p.path.clone();
+            full.extend(segs[1..].to_vec());
+            if full != *segs {
+                let found = self.lookup(m, &full, as_mod, seen);
+                if self.is_weak(&found) {
+                    second = second.or(found);
+                } else if found.is_some() {
+                    return found;
+                }
             }
         }
         // `use rstest_reuse;`, after which `crate::rstest_reuse::merge_attrs!` is a macro.
@@ -897,7 +916,8 @@ impl Modules {
         if let Some(k) = module.macros.get(name) {
             return Some(*k);
         }
-        for u in [module.macro_uses.get(name), module.uses.get(name)].into_iter().flatten() {
+        let others = module.other_uses.get(name).into_iter().flatten();
+        for u in [module.macro_uses.get(name), module.uses.get(name)].into_iter().flatten().chain(others) {
             let last = &u.path[u.path.len() - 1];
             if u.path.len() > 1 {
                 if let Some(at) = self.module(m, &u.path[..u.path.len() - 1].to_vec()) {
