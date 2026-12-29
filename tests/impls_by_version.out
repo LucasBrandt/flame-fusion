@@ -1,0 +1,26 @@
+8==16
+16==8
+8==8
+true true false
+16<8
+16<8
+false true
+W(6) W(9)
+W(33)
+sixteen 103 eight 4
+eight 3 sixteen 3
+eight 8 sixteen 16 w88 w1616
+2 4
+[2, 1, 0] ["s1", "s0"]
+2 1 5 W(-5)
+8==8
+true
+8==16
+8==16
+Some(1)
+[W(103), W(103)]
+16==8
+true
+16==8
+Some(true)
+eight 3
