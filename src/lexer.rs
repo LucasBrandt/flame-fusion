@@ -563,10 +563,11 @@ impl Lexer<'_> {
 }
 
 // `r#gen` and `gen` are the same name; the mark only matters on what is a word of the language.
+// (`self`, `Self`, `super` and `crate` cannot be written like that.)
 pub fn raw_name(word: &str) -> String {
-    const WORDS: [&str; 52] = [
-        "as", "break", "const", "continue", "crate", "else", "enum", "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut",
-        "pub", "ref", "return", "self", "Self", "static", "struct", "super", "trait", "true", "type", "unsafe", "use", "where", "while", "async", "await", "dyn",
+    const WORDS: [&str; 48] = [
+        "as", "break", "const", "continue", "else", "enum", "extern", "false", "fn", "for", "if", "impl", "in", "let", "loop", "match", "mod", "move", "mut",
+        "pub", "ref", "return", "static", "struct", "trait", "true", "type", "unsafe", "use", "where", "while", "async", "await", "dyn",
         "abstract", "become", "box", "do", "final", "macro", "override", "priv", "typeof", "unsized", "virtual", "yield", "try", "union",
     ];
     if WORDS.contains(&word) { format!("r#{}", word) } else { word.to_string() }
