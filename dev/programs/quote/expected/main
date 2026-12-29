@@ -1,0 +1,7 @@
+exit 0
+--- stdout
+# [derive (Clone)] pub struct Thing3 < 'a , T : ? Sized > where T : 'a { pub a : u8 , pub b : Vec < String > , pub r#type : & 'static str , } impl Thing3 { fn f (& self) -> bool { self . a == 1.5 && self . b == 1.5 && self . r#type == 1.5 || ! x } const S : & str = "s" ; } x = 1u32 ; y = 2u32
+[] ['x' 1]
+a :: b ! (c) Thing3
+a , b , r#type => a u8 b Vec < String > r#type & 'static str
+--- stderr

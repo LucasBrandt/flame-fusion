@@ -1,0 +1,13 @@
+exit 0
+--- stdout
+Some(Mid) None Some(9)
+one
+  two
+three "q"
+n = 4
+        8
+z 3 4 4
+cannot open x.txt / Open("x.txt")
+bad value 3 at 9 / Bad { value: 3, line: 9 }
+nothing / None
+--- stderr

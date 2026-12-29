@@ -1,0 +1,55 @@
+exit 0
+--- stdout
+true false
+# [doc = " doc"] fn f <'a > (x : &'a str) -> Vec < u8 > { x . len () + 1.5e3f32 + 'c' as u8 ; b"\x00" ; r#"raw"# ; a ..= b }
+punct # Alone
+Bracket
+  ident doc
+  punct = Alone
+  lit " doc"
+ident fn
+ident f
+punct < Joint
+punct ' Joint
+ident a
+punct > Alone
+Parenthesis
+  ident x
+  punct : Alone
+  punct & Joint
+  punct ' Joint
+  ident a
+  ident str
+punct - Joint
+punct > Alone
+ident Vec
+punct < Alone
+ident u8
+punct > Alone
+Brace
+  ident x
+  punct . Alone
+  ident len
+  Parenthesis
+  punct + Alone
+  lit 1.5e3f32
+  punct + Alone
+  lit 'c'
+  ident as
+  ident u8
+  punct ; Alone
+  lit b"\x00"
+  punct ; Alone
+  lit r#"raw"#
+  punct ; Alone
+  ident a
+  punct . Joint
+  punct . Joint
+  punct = Alone
+  ident b
+TokenStream [Punct { char: '#', spacing: Alone }, Group { delimiter: Bracket, stream: TokenStream [Ident { sym: doc }, Punct { char: '=', spacing: Alone }, Literal { lit: " doc" }] }, Ident { sym: fn }]
+hello + "a\"b\n" 1.0 { # [doc = " doc"] fn f <'a > (x : &'a str) -> Vec < u8 > { x . len () + 1.5e3f32 + 'c' as u8 ; b"\x00" ; r#"raw"# ; a ..= b } }
+true
+Ident(r) r#type
+true
+--- stderr

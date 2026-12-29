@@ -1,44 +1,125 @@
 #!/usr/bin/env ruby
-# Programs that use well-known macro crates (and so the libraries behind them), each against what
-# `cargo run` prints. Needs cargo and, the first time, the network; everything lands in target/programs.
-# Prints how long the compiler took, for the macro crates and then for the program.
+# Programs that use well-known crates from crates.io, each against what `cargo run` prints: stdout,
+# stderr and exit code. A directory here is a Cargo package; each file in its src/bin is a program, or
+# src/main.rs if that is all there is. What the real thing prints is in expected/, one file a program.
 #
-#   dev/programs/check                 all of them, natively compiled
-#   dev/programs/check -r serde        just this one, with the compiler running as Ruby, as users have it
+#   dev/programs/check                      all of them, natively compiled
+#   dev/programs/check serde strum/iter     just these
+#   dev/programs/check -r serde             with the compiler running as Ruby, as users have it: slow
+#   dev/programs/check --cached             leaves out what needs a crate that is not on this machine
+#   dev/programs/check --in DIR             packages from somewhere else
+#   dev/programs/check --expect [names]     ask cargo, and write expected/. Look at the diff
 #
-# This runs build scripts and macros from crates.io, at the versions in each Cargo.lock.
+# This runs build scripts and macros from crates.io, at the versions in each Cargo.lock. What the
+# compiler needs lands in target/programs, or in $VERNEUIL_HOME.
+require "etc"
 require "fileutils"
 require "open3"
 require_relative "../../tests/slots"
+require_relative "../../tests/settle"
 
 $stdout.sync = true
 ROOT = File.expand_path("../..", __dir__)
 HOME = File.join(ROOT, "target/programs")
-hosted = ARGV.delete("-r")
-names = Dir[File.join(__dir__, "*/Cargo.toml")].map { |f| File.basename(File.dirname(f)) }.sort
-names &= ARGV unless ARGV.empty?
-env = { "VERNEUIL" => hosted ? nil : File.join(ROOT, "target/release/verneuil"), "VERNEUIL_HOME" => File.join(HOME, "cache#{"-r" if hosted}") }
-system("cargo", "build", "--release", "-q", chdir: ROOT) || exit(1) unless hosted
-clock = -> { Process.clock_gettime(Process::CLOCK_MONOTONIC) }
-
-check = lambda do |name|
-  dir = File.join(HOME, name)
-  FileUtils.mkdir_p(HOME)
-  FileUtils.rm_rf(dir)
-  FileUtils.cp_r(File.join(__dir__, name), dir)
-  want, said, ok = Open3.capture3({ "CARGO_TARGET_DIR" => File.join(HOME, "native") }, "cargo", "run", "-q", "--locked", chdir: dir)
-  abort "cargo cannot run #{name}:\n#{said}" unless ok.success?
-  cargo = ["ruby", File.join(ROOT, "bin/verneuil-cargo")]
-  times = Array.new(2) do
-    start = clock.()
-    said, ok = Open3.capture2e(env, *cargo, "build", "--build-code", "-o", "#{dir}/out.rb", dir)
-    clock.() - start
-  end
-  got, err, = Open3.capture3("ruby", "#{dir}/out.rb") if ok.success?
-  good = got == want
-  puts "#{good ? "ok  " : "FAIL"} #{name} (first #{times[0].round(1)}s, again #{times[1].round(1)}s)"
-  puts (ok.success? ? "#{err}#{got}" : said).lines.first(20).map { |l| "     #{l}" } unless good
-  good
+ENV.delete("RUST_BACKTRACE")
+hosted, cached, expect = %w[-r --cached --expect].map { |f| ARGV.delete(f) }
+from = (i = ARGV.index("--in")) ? File.expand_path(ARGV.slice!(i, 2)[1]) : __dir__
+unless hosted || expect || ENV["VERNEUIL"]
+  system("cargo", "build", "--release", "-q", chdir: ROOT, err: File::NULL) || exit(1)
 end
-bad = names.reject { |name| Slots.hold { check.(name) } }
-exit bad.empty?
+ENV["VERNEUIL"] = hosted ? nil : File.expand_path(ENV["VERNEUIL"] || File.join(ROOT, "target/release/verneuil"))
+ENV["VERNEUIL_HOME"] ||= File.join(HOME, "cache#{"-r" if hosted}")
+CARGO = ["ruby", File.join(ROOT, "bin/verneuil-cargo")]
+
+Program = Struct.new(:dir, :bin) do
+  def package = File.basename(dir)
+  def name = bin ? "#{package}/#{bin}" : package
+  def expected = File.join(dir, "expected", bin || "main")
+end
+
+# The crates of a Cargo.lock are all unpacked somewhere the compiler looks.
+def on_this_machine?(dir)
+  File.read(File.join(dir, "Cargo.lock")).scan(/^name = "(.*)"\nversion = "(.*)"\nsource = /).all? do |name, version|
+    Dir[File.join(ENV["VERNEUIL_HOME"], "src", "#{name}-#{version}", ".unpacked")].any? ||
+      Dir[File.join(ENV["CARGO_HOME"] || File.expand_path("~/.cargo"), "registry/src/*crates.io*/#{name}-#{version}")].any?
+  end
+end
+
+# Everything a run did, in one text. Where cargo keeps the sources is not the point.
+def outcome(out, err, status)
+  err = settle(err).gsub(%r{/[^\s:]*/(?:registry/src/[^/]+|src)/([\w-]+-\d+\.\d+\.\d[^/]*/)}, 'REGISTRY/\1')
+  "exit #{status.exitstatus || 128 + status.termsig}\n--- stdout\n#{out}--- stderr\n#{err}"
+end
+
+def run(*command, env: {}, seconds: 120)
+  Open3.popen3(env, *command) do |i, o, e, wait|
+    i.close
+    texts = [o, e].map { |io| Thread.new { io.read } }
+    late = wait.join(seconds).nil?
+    Process.kill(:KILL, wait.pid) if late
+    out, err = texts.map(&:value)
+    [out, late ? "#{err}gave up after #{seconds}s\n" : err, wait.value]
+  end
+end
+
+programs = Dir[File.join(from, "*/Cargo.toml")].sort.flat_map do |toml|
+  dir = File.dirname(toml)
+  bins = Dir[File.join(dir, "src/bin/*.rs")].map { |f| File.basename(f, ".rs") }.sort
+  bins.empty? ? [Program.new(dir, nil)] : bins.map { |b| Program.new(dir, b) }
+end
+programs.select! { |p| ARGV.include?(p.name) || ARGV.include?(p.package) } unless ARGV.empty?
+
+if expect
+  env = { "CARGO_TARGET_DIR" => File.join(HOME, "native"), "RUSTFLAGS" => "-A warnings" }
+  programs.group_by(&:dir).each do |dir, all|
+    log, ok = Open3.capture2e(env, "cargo", "build", "-q", "--locked", chdir: dir)
+    next warn("#{File.basename(dir)}: cargo says no:\n#{log}") unless ok.success?
+    all.each do |p|
+      out, err, status = Open3.capture3(env, "cargo", "run", "-q", "--locked", *(["--bin", p.bin] if p.bin), chdir: dir)
+      FileUtils.mkdir_p(File.dirname(p.expected))
+      File.write(p.expected, outcome(out, err, status))
+    end
+  end
+  exit
+end
+
+if cached
+  programs.group_by(&:dir).each_key do |dir|
+    next if on_this_machine?(dir)
+    puts "skip #{File.basename(dir)}: its crates are not on this machine"
+    programs.reject! { |p| p.dir == dir }
+  end
+end
+
+check = lambda do |p|
+  work = File.join(HOME, "work", p.package)
+  rb = File.join(HOME, "out", "#{p.name.tr("/", "-")}.rb")
+  start = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+  out, err, status = run(*CARGO, "build", "--build-code", *(["--offline"] if cached), *(["--bin", p.bin] if p.bin), "-o", rb, work, seconds: hosted ? 1200 : 120)
+  took = (Process.clock_gettime(Process::CLOCK_MONOTONIC) - start).round(1)
+  if status.success?
+    got, want = outcome(*run("ruby", rb)), File.read(p.expected)
+    next puts("ok   #{p.name} (#{took}s)") || :ok if got == want
+    a, b = got.lines, want.lines
+    at = (0..a.size).find { |k| a[k] != b[k] }
+    puts "DIFF #{p.name}, line #{at}:\n     - #{b[at].to_s.chomp[0, 300]}\n     + #{a[at].to_s.chomp[0, 300]}"
+    puts got[/--- stderr\n(.*)/m, 1].lines.first(6).map { |l| "       #{l[0, 200]}" } if want[/--- stderr\n(.*)/m, 1] != got[/--- stderr\n(.*)/m, 1]
+    :diff
+  else
+    puts "FAIL #{p.name} (#{took}s)", (out + err).lines.grep_v(/^ +(compiling|downloading)/).first(8).map { |l| "     #{l[0, 240]}" }
+    :fail
+  end
+end
+
+FileUtils.mkdir_p(File.join(HOME, "out"))
+# One program of each package first: it compiles the macros the others use too.
+groups = programs.group_by(&:dir).map do |dir, all|
+  work = File.join(HOME, "work", File.basename(dir))
+  FileUtils.rm_rf(work)
+  FileUtils.mkdir_p(File.dirname(work))
+  FileUtils.cp_r(dir, work)
+  Thread.new { [Slots.hold { check.(all[0]) }] + all.drop(1).map { |p| Thread.new { Slots.hold { check.(p) } } }.map(&:value) }
+end
+all = groups.flat_map(&:value)
+puts "#{all.count(:ok)} of #{all.size} are right, #{all.count(:diff)} do something else, #{all.count(:fail)} do not compile"
+exit all.all?(:ok)

@@ -1,0 +1,27 @@
+exit 0
+--- stdout
+{"userName":"ann \"q\"\n","retryCount":3,"points":[{"x":1,"y":-2}],"extra":{"pi":3.5},"kind":{"Pair":[7,"é"]}}
+Config { user_name: "ann \"q\"\n", retry_count: 3, nick: None, points: [Point { x: 1, y: -2 }], extra: {"pi": 3.5}, kind: Pair(7, 'é') } true
+[
+  "Plain",
+  {
+    "Named": {
+      "a": true
+    }
+  },
+  {
+    "One": {
+      "x": 0,
+      "y": 9
+    }
+  }
+]
+Config { user_name: "b", retry_count: 0, nick: Some("bee"), points: [], extra: {"e": 1000.0}, kind: Plain }
+"missing field `y` at line 1 column 8"
+invalid type: string "no", expected i32 at line 2 column 10
+[Click { x: 4 }, Key { code: "Esc" }] [{"type":"Click","x":4},{"type":"Key","code":"Esc"}]
+L([N(1), S("two"), L([N(3)])]) [1,"two",[3]]
+2.5 "d" None
+{"a":[1,2.5,null,true],"b":{"c":"d"}}
+{"k":[1,2,{"n":null}],"s":"t"}
+--- stderr

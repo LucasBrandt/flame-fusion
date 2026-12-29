@@ -1,0 +1,15 @@
+exit 0
+--- stdout
+dark-red DarkRed dark-red None
+green Green { v: 0 } green None
+blue Blue(0) blue Some("00f")
+3 ["dark-red", "green", "hidden", "blue"] Some(Green { v: 0 })
+Ok(DarkRed)
+Ok(Green { v: 0 })
+Ok(Green { v: 0 })
+Ok(Blue(0))
+Err(VariantNotFound)
+dark-red
+Box [Dot, Line, Box]
+[Dot, Line(1)]
+--- stderr

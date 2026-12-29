@@ -1,0 +1,87 @@
+exit 0
+--- stdout
+Point 2
+< T : Copy , const N : usize > | < T , N > | where T : Clone
+Some("x"): T 0
+Some("y"): Option < Vec < [u8 ; N] > > 1
+# [repr (C)] pub struct Point < T : Copy , const N : usize > where T : Clone { pub x : T , # [serde (rename = "why")] y : Option < Vec < [u8 ; N] > > }
+a + b * c . d (1 , | x | x ? + 2) [3] as u8 == if let Some (y) = z { y } else { return 1 }
+Type::Reference {
+    and_token: And,
+    lifetime: Some(
+        Lifetime {
+            apostrophe: Span,
+            ident: Ident(
+                a,
+            ),
+        },
+    ),
+    mutability: Some(
+        Mut,
+    ),
+    elem: Type::TraitObject {
+        dyn_token: Some(
+            Dyn,
+        ),
+        bounds: [
+            TypeParamBound::Trait(
+                TraitBound {
+                    paren_token: None,
+                    modifier: TraitBoundModifier::None,
+                    lifetimes: None,
+                    path: Path {
+                        leading_colon: None,
+                        segments: [
+                            PathSegment {
+                                ident: Ident(
+                                    Fn,
+                                ),
+                                arguments: PathArguments::Parenthesized {
+                                    paren_token: Paren,
+                                    inputs: [
+                                        Type::Path {
+                                            qself: None,
+                                            path: Path {
+                                                leading_colon: None,
+                                                segments: [
+                                                    PathSegment {
+                                                        ident: Ident(
+                                                            u8,
+                                                        ),
+                                                        arguments: PathArguments::None,
+                                                    },
+                                                ],
+                                            },
+                                        },
+                                    ],
+                                    output: ReturnType::Type(
+                                        RArrow,
+                                        Type::Path {
+                                            qself: None,
+                                            path: Path {
+                                                leading_colon: None,
+                                                segments: [
+                                                    PathSegment {
+                                                        ident: Ident(
+                                                            T,
+                                                        ),
+                                                        arguments: PathArguments::None,
+                                                    },
+                                                ],
+                                            },
+                                        },
+                                    ),
+                                },
+                            },
+                        ],
+                    },
+                },
+            ),
+        ],
+    },
+}
+use
+fn
+enum
+unexpected end of input, expected one of: `for`, parentheses, `fn`, `unsafe`, `extern`, identifier, `::`, `<`, `dyn`, square brackets, `*`, `&`, `!`, `impl`, `_`, lifetime
+--- stderr

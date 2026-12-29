@@ -1,0 +1,11 @@
+exit 0
+--- stdout
+Ok(12)
+invalid digit found in string | Parse(ParseIntError { kind: InvalidDigit }) | source: None
+wrapped low level: -3 | Wrap(Low { code: -3 }) | source: Some("low level: -3")
+bad header (expected "a", found "b") | Header { expected: "a", found: "b" } | source: None
+tuple 1 and     z max 2147483647 | Tuple(1, "z") | source: None
+unit | Unit | source: None
+io trouble disk
+generic low level: 7 low level: 7
+--- stderr
