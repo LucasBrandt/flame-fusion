@@ -202,6 +202,9 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
 - How often is ordinary Rust right at the first try? On 29 December 2026, 40 new programs of 180 to 450 lines (std only), written
   without looking at `tests/`, gave 33 right, 4 wrong and 3 rejected. Those seven, and four that came later, are `tests/fresh_*.rs`. Repeat it with new
   programs; those are used up.
+- `dev/fuzz order|drops|numbers FROM TO` makes random programs, one per seed, and compares with rustc: who sees which
+  change in which order, what is dropped when, arithmetic and casts. Run a few hundred of each with new seeds after
+  changes to codegen, and after bringing branches together. Needs python3.
 - `dev/layouts [count [seed]]` compares the layouts of random types with rustc's. Run it after a new
   rustc: layouts are not promised to stay the same.
 - `dev/expect [names]` writes down what the real rustc's binaries print, for `tests/run` to compare with.

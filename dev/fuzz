@@ -1,0 +1,394 @@
+#!/usr/bin/env python3
+"""Compares random programs with what rustc makes of them. A seed always gives the same program.
+
+  dev/fuzz order 0 300     copies and changes of structs, enums and lists, and in which order they happen
+  dev/fuzz drops 0 300     what is dropped when: moves, loops, early returns, panics
+  dev/fuzz numbers 0 300   arithmetic and casts of all number types
+
+Needs rustc and python3, and runs a copy of target/debug/verneuil: `cargo build` first. What differs stays in
+target/fuzz/KIND/SEED.rs. Some seeds are no valid Rust; those only count.
+"""
+import fcntl, os, random, re, shutil, subprocess, sys, tempfile, time
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+
+# --- order
+ORDER_TYPES='''#![allow(warnings)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)] struct P { a: i32, b: i32 }
+#[derive(Debug, Clone, Copy, PartialEq)] enum E { N, I(i32), Q(P), R { x: i32, p: P } }
+#[derive(Debug, Clone, Copy, PartialEq)] struct S { p: P, q: [i32; 3], o: Option<P>, e: E, t: (i32, P), w: [P; 2] }
+#[derive(Debug, Clone, PartialEq)] struct H { s: S, v: Vec<P>, n: i32, b: Box<P>, m: Vec<Vec<i32>>, k: Option<Box<P>> }
+fn t(n: i32) -> i32 { print!("{n};"); n }
+fn ix(n: i32) -> usize { n.rem_euclid(2) as usize }
+impl P { fn sum(self) -> i32 { self.a.wrapping_add(self.b) } fn inc(&mut self) -> i32 { self.a += 1; self.a } fn me(self) -> P { self } fn mu(&mut self) -> &mut i32 { &mut self.b } fn w(mut self) -> P { self.b += 3; self } }
+impl E { fn val(&self) -> i32 { match self { E::N => 0, E::I(n) => *n, E::Q(p) => p.a, E::R { x, p } => x + p.b } } fn go(&mut self) -> i32 { match self { E::N => { *self = E::I(1); 1 } E::I(n) if *n > 5 => { *self = E::Q(P { a: *n, b: 1 }); 2 } E::I(n) => { *n += 3; *n } E::Q(p) => { p.a += 1; let c = *p; *self = E::R { x: 2, p: c }; 4 } E::R { x, p } => { *x += p.a; p.b = *x; if *x > 9 { *self = E::N } 5 } } } }
+impl S { fn pm(&mut self) -> &mut P { &mut self.p } fn em(&mut self) -> &mut E { &mut self.e } fn bump(&mut self, n: i32) -> i32 { self.p.a += n % 7; self.q[ix(n)] -= 1; self.p.a } fn cp(self) -> S { self } fn om(&mut self) -> &mut Option<P> { &mut self.o } }
+impl H { fn sm(&mut self) -> &mut S { &mut self.s } fn at(&mut self, i: i32) -> &mut P { let l = self.v.len(); &mut self.v[i.rem_euclid(l as i32) as usize] } fn tick(&mut self) -> i32 { self.n += 1; self.s.p.b += 1; self.n } }
+fn fs(s: &mut S) -> i32 { s.p.a += 2; s.t.0 += 1; s.q[1] += 1; s.t.0 } fn fh(h: &mut H) -> i32 { h.n += 5; h.v[0].a += 1; h.s.w[1].a += 1; h.b.b += 1; h.n } fn fp(p: &mut P) -> i32 { std::mem::swap(&mut p.a, &mut p.b); p.a } fn fi(i: &mut i32) -> i32 { *i += 2; *i } fn two(a: P, b: P) -> P { P { a: a.a, b: b.b } } fn gen<T: Copy>(x: &mut T, y: T) -> T { let o = *x; *x = y; o }
+'''
+class Order:
+  def __init__(s,seed): s.r=random.Random(seed); s.n=0; s.loops=[]; s.ro=0
+  def c(s,*a): return s.r.choice(a)
+  def nm(s,p): s.n+=1; return f'{p}{s.n}'
+  def S(s): return s.r.choice(s.ss)
+  def ip(s,d): # i32 place
+    k=s.r.randrange(13)
+    if k<3: return s.r.choice(s.iv)
+    if k<6: return s.P(d-1)+'.'+s.c('a','b')
+    if k==6: return s.S()+f'.q[{s.idx(d-1)}]'
+    if k==7: return s.S()+'.t.0'
+    if k==8: return s.r.choice(s.hs)+'.n'
+    if k==9: return s.r.choice(s.hs)+f'.m[{s.idx(d-1)}][{s.idx(d-1)}]'
+    if k==10: return '*'+s.S()+'.p.mu()'
+    if k==11: return s.r.choice(s.hs)+'.at('+s.i(d-1)+').a'
+    return s.r.choice(s.iv)
+  def P(s,d): # P place
+    k=s.r.randrange(10); h=s.r.choice(s.hs)
+    return [s.r.choice(s.pv),s.S()+'.p',s.S()+'.t.1',s.S()+f'.w[{s.idx(d-1)}]',h+f'.v[{s.idx(d-1)}]','(*'+h+'.b)',s.r.choice(s.pv),s.S()+'.p',h+'.at('+s.i(d-1)+')' if False else s.r.choice(s.pv),h+'.s.p'][k]
+  def idx(s,d):
+    if d<=0 or s.r.random()<.5: return str(s.r.randrange(2))
+    return 'ix('+s.i(d-1)+')'
+  def i(s,d):
+    if d<=0: return s.c(str(s.r.randrange(9)),s.ip(0),s.r.choice(s.iv))
+    k=s.r.randrange(22); i=lambda: s.i(d-1)
+    if k<3: return f'({i()} {s.c("+","-","+")} {i()})'
+    if k==3: return f'({i()} % 50 * {i()} % 9)'
+    if k==4: return f't({i()})'
+    if k==5: return '{ '+s.st(d-1)+' '+i()+' }'
+    if k==6: return f'(if {s.b(d-1)} {{ {i()} }} else {{ {i()} }})'
+    if k==7: return s.S()+f'.bump({i()})'
+    if k==8: return s.p(d-1)+'.sum()'
+    if k==9: return s.S()+'.e.'+s.c('val()','go()')
+    if k==10: return s.c('fs(&mut '+s.S()+')','fh(&mut '+s.r.choice(s.hs)+')',s.r.choice(s.hs)+'.tick()')
+    if k==11: return 'fi(&mut '+s.ip(d-1)+')'
+    if k==12: return 'fp(&mut '+s.P(d-1)+')'
+    if k==13: x=s.nm('m'); return f'(match {s.e(d-1)} {{ E::I({x}) if {x} > 2 => {x}, E::Q(P {{ a: {x}, .. }}) => {x}, E::R {{ x: {x}, .. }} => {x} + 1, _ => {i()} }})'
+    if k==14: x=s.nm('c'); return f'{s.p(d-1)}.a.max({i()})'
+    if k==15: return f'std::mem::replace(&mut {s.ip(d-1)}, {i()})'
+    if k==16: return f'gen(&mut {s.ip(d-1)}, {i()})'
+    if k==17: x=s.nm('k'); return f'{{ let mut {x} = {s.p(d-1)}; {x}.a += {i()}; {x}.b - {x}.a }}'
+    if k==18: x=s.nm('f'); y=s.nm('y'); return f'{{ let {x} = |{y}: i32| {y} * 2 + {s.r.choice(s.iv)}; {x}({i()}) }}'
+    if k==19: x=s.nm('f'); v=s.r.choice(s.iv); return f'{{ let mut {x} = |d: i32| {{ {v} += d; {v} }}; {x}({s.r.randrange(4)}) + {x}(1) }}'
+    if k==20: x=s.nm('f'); v=s.r.choice(s.pv); return f'{{ let mut {x} = move || {{ {v}.a += 1; {v}.a }}; {x}() + {x}() }}'
+    return s.ip(d-1)
+  def b(s,d):
+    if d<=0: return s.c('true','false',f'{s.r.choice(s.iv)} > 3')
+    k=s.r.randrange(6)
+    if k==0: return f'({s.b(d-1)} && {s.b(d-1)})'
+    if k==1: return f'({s.b(d-1)} || {s.b(d-1)})'
+    if k==2: return f'({s.p(d-1)} == {s.p(d-1)})'
+    return f'({s.i(d-1)} {s.c("<",">","==","<=")} {s.i(d-1)})'
+  def p(s,d):
+    if d<=0: return s.c(s.r.choice(s.pv),'P { a: 1, b: 2 }',s.S()+'.p')
+    k=s.r.randrange(14)
+    if k==0: return f'P {{ b: {s.i(d-1)}, a: {s.i(d-1)} }}'
+    if k==1: return f'P {{ {s.c("a","b")}: {s.i(d-1)}, ..{s.p(d-1)} }}'
+    if k==2: return '{ '+s.st(d-1)+' '+s.p(d-1)+' }'
+    if k==3: return f'{s.S()}.o.unwrap_or({s.p(d-1)})'
+    if k==4: return f'two({s.p(d-1)}, {s.p(d-1)})'
+    if k==5: return f'{s.p(d-1)}.{s.c("me()","w()")}'
+    if k==6: return f'std::mem::replace(&mut {s.P(d-1)}, {s.p(d-1)})'
+    if k==7: return f'gen(&mut {s.P(d-1)}, {s.p(d-1)})'
+    if k==8: return f'(if {s.b(d-1)} {{ {s.p(d-1)} }} else {{ {s.p(d-1)} }})'
+    if k==9: return s.s(d-1)+'.'+s.c('p','t.1','w[1]')
+    if k==10: return f'*{s.r.choice(s.hs)}.at({s.i(d-1)})'
+    if k==11: return f'({s.i(d-1)}, {s.p(d-1)}).1'
+    return s.P(d-1)
+  def e(s,d):
+    k=s.r.randrange(7)
+    if k==0: return f'E::I({s.i(d-1)})'
+    if k==1: return f'E::Q({s.p(d-1)})'
+    if k==2: return f'(E::R {{ x: {s.i(d-1)}, p: {s.p(d-1)} }})'
+    if k==3: return 'E::N'
+    return s.S()+'.e'
+  def s(s,d):
+    if d<=0: return s.S()
+    k=s.r.randrange(8)
+    if k==0: return f'(S {{ p: {s.p(d-1)}, o: {s.o(d-1)}, ..{s.s(d-1)} }})'
+    if k==1: return f'(S {{ q: [{s.i(d-1)}, {s.i(d-1)}, {s.i(d-1)}], e: {s.e(d-1)}, ..{s.S()} }})'
+    if k==2: return s.S()+'.cp()'
+    if k==3: return '{ '+s.st(d-1)+' '+s.S()+' }'
+    if k==4: return f'std::mem::replace(&mut {s.S()}, {s.s(d-1)})'
+    return s.S()
+  def o(s,d): return s.c('None',f'Some({s.p(d-1)})',s.S()+'.o',s.S()+'.o.take()')
+  def blk(s,d,n=2): 
+    sv=(s.iv[:],s.pv[:],s.ss[:]); x=' '.join(s.st(d) for _ in range(s.r.randrange(1,n+1))); s.iv,s.pv,s.ss=sv; return '{ '+x+' }'
+  def st(s,d):
+    if d<=0: return s.r.choice(s.iv)+' += 1;'
+    k=s.r.randrange(34)
+    if k<4: return f'{s.ip(d-1)} = {s.i(d)};'
+    if k<8: return f'{s.ip(d-1)} {s.c("+","-","^")}= {s.i(d)};'
+    if k<11: return f'{s.P(d-1)} = {s.p(d)};'
+    if k==11: return f'{s.S()} = {s.s(d)};'
+    if k==12: return f'{s.S()}.e = {s.e(d)};'
+    if k==13: return f'{s.S()}.o = {s.o(d)};'
+    if k==14: return f'if let Some(x) = &mut {s.S()}.o {{ x.a += {s.r.randrange(5)}; x.b = {s.i(d-1)}; }}'
+    if k==15: x=s.nm('x'); return f'if let Some(mut {x}) = {s.S()}.o {{ {x}.a += {s.i(d-1)}; {s.P(d-1)} = {x}; }}'
+    if k==16: return f'match &mut {s.S()}.e {{ E::I(n) => *n += {s.i(d-1)}, E::Q(p) => {{ p.b += 1; }} E::R {{ x, p }} => {{ *x = p.a; p.a = {s.r.randrange(9)}; }} e => *e = {s.e(d-1)} }}'
+    if k==17: x=s.nm('l'); lp=s.nm("'q"); s.loops.append(lp); y=f'{lp}: for {x} in 0..{s.r.randrange(1,4)} {{ {s.r.choice(s.iv)} += {x}; {s.st(d-1)} if {s.b(d-1)} {{ {s.c("continue","break")} {s.r.choice(s.loops)}; }} {s.st(d-1)} }}'; s.loops.pop(); return y
+    if k==18: x=s.nm('z'); return f'for mut {x} in {s.S()}.{s.c("w","w")} {{ {x}.a += 1; {s.P(d-1)} = {x}; {s.st(d-1)} }}'
+    if k==19: x=s.nm('i'); y=f'let mut {x} = {s.i(d)};'; return y+f' {x} += 1; print!("{{}},", {x});' if s.r.random()<.5 else (s.iv.append(x) or y)
+    if k==20: x=s.nm('p'); y=f'let mut {x} = {s.p(d)};'; s.pv.append(x); return y
+    if k==21: x=s.nm('s'); y=f'let mut {x} = {s.s(d)};'; s.ss.append(x); return y
+    if k==22: return f'std::mem::swap(&mut {s.P(d-1)}, &mut {s.P(d-1)});'
+    if k==23: x=s.nm('r'); return f'{{ let {x} = &mut {s.S()}; {x}.p.a += fs({x}); {x}.q[ix({x}.p.a)] = {x}.bump(3); let c = *{x}; {x}.w[0] = {x}.p; {x}.p.a = 4; {x}.t.1 = c.p; }}'
+    if k==24: x=s.nm('r'); return f'{{ let {x} = &mut {s.ip(d-1)}; *{x} += {s.i(d-1)}; {x}.wrapping_add(1); *{x} = fi({x}) + *{x}; }}'
+    if k==25: h=s.r.choice(s.hs); return s.c(f'{h}.v.push({s.p(d-1)});',f'{{ let q = {h}.v[0]; {h}.v.push(q); }}',f'{h}.v.swap(0, 1);',f'if {h}.v.len() > 3 {{ let q = {h}.v.remove({s.r.randrange(3)}); {h}.b = Box::new(q); }}',f'for x in {h}.v.iter_mut() {{ x.inc(); }}',f'{h}.v = {h}.v.iter().map(|x| x.w()).collect();',f'{{ let c = {h}.clone(); {h}.v[1].a = 7; {h}.s.p.a = 1; {h}.m[0][1] += 1; print!("{{:?}}", c == {h}); {h}.k = Some(Box::new(c.v[1])); }}')
+    if k==26: h=s.r.choice(s.hs); return s.c(f'if let Some(b) = &mut {h}.k {{ b.a += 1; {h}.n += b.a; }}',f'if let Some(b) = {h}.k.take() {{ {h}.v[1] = *b; }}',f'{h}.k = Some({h}.b.clone());',f'*{h}.b = {s.p(d-1)};',f'{{ let r = {h}.m[0].clone(); {h}.m[1] = r; {h}.m[0][0] += 1; }}')
+    if k==27: a,b=s.r.choice(s.iv),s.r.choice(s.iv); return f'({a}, {b}) = ({s.i(d-1)}, {s.i(d-1)});'
+    if k==28: return f'(P {{ a: {s.ip(d-1)}, .. }}, {s.ip(d-1)}) = ({s.p(d-1)}, {s.i(d-1)});'
+    if k==29: return f'if {s.b(d)} {s.blk(d-1)} else {s.blk(d-1)}'
+    if k==30: x=s.nm("'b"); v=s.r.choice(s.iv); return f'{v} = {x}: {{ if {s.b(d-1)} {{ break {x} {s.i(d-1)}; }} {s.st(d-1)} {s.i(d-1)} }};'
+    if k==31: x=s.nm('w'); return f'{{ let mut {x} = 0; while {{ {x} += 1; {x} < {s.r.randrange(1,4)} }} {{ if {s.b(d-1)} {{ continue; }} {s.st(d-1)} }} }}'
+    if k==32: x=s.S(); return f'{{ let [a, .., c] = &mut {x}.q; std::mem::swap(a, c); let (n, p) = &mut {x}.t; *n = p.a; p.b = *n + 1; let S {{ p, w: [w0, _], .. }} = &mut {x}; *w0 = *p; p.a += 1; }}'
+    return f'print!("{{:?}} ", ({s.i(d-1)}, {s.p(d-1)}));'
+  def prog(s):
+    s.iv=['i','j']; s.pv=['p','q']; s.ss=['s','u','h.s']; s.hs=['h']
+    body=[]
+    for _ in range(s.r.randrange(4,9)): body.append('    '+s.st(3)); body.append('    println!("{:?} {:?} {i} {j} {p:?} {q:?}", s, u);')
+    return ORDER_TYPES+'''fn main() {
+    let (mut i, mut j) = (1, 2); let (mut p, mut q) = (P { a: 1, b: 2 }, P { a: 3, b: 4 }); let mut s = S { p, q: [1, 2, 3], o: Some(q), e: E::Q(p), t: (1, p), w: [p, q] }; let mut u = s; u.e = E::I(4);
+    let mut h = H { s: u, v: vec![p, q, p], n: 0, b: Box::new(p), m: vec![vec![1, 2]; 2], k: None };
+'''+'\n'.join(body)+'\n    println!("{h:?}");\n}\n'
+
+# --- drops
+DROP_TYPES='''#![allow(warnings)]
+struct D(i32); impl Drop for D { fn drop(&mut self) { print!("~{} ", self.0) } } fn d(n: i32) -> D { print!("+{n} "); D(n) }
+struct P { a: D, b: D } enum E { One(D), Two(D, D), No } struct L { v: Vec<D>, o: Option<D>, b: Box<D>, p: P }
+fn pass(x: D) -> D { print!("p{} ", x.0); x } fn eat(x: D, y: D) { print!("eat{},{} ", x.0, y.0); } fn eat1(_: D, z: D) { print!("eatw{} ", z.0); } fn peek(x: &D) -> i32 { x.0 } fn mk(o: bool, n: i32) -> Option<D> { if o { Some(d(n)) } else { None } } fn res(o: bool, n: i32) -> Result<D, D> { if o { Ok(d(n)) } else { Err(d(-n)) } } fn sel(p: P, c: bool) -> D { if c { p.a } else { p.b } }
+fn boom(c: bool) { if c { panic!("boom") } } struct It(i32); impl Iterator for It { type Item = D; fn next(&mut self) -> Option<D> { self.0 -= 1; if self.0 > 0 { Some(d(self.0 + 100)) } else { None } } }
+'''
+class Drops:
+  def __init__(s,seed): s.r=random.Random(seed); s.n=0; s.k=0; s.sc=[{}]; s.loops=0; s.fn='opt'; s.floor=0
+  def c(s,*a): return s.r.choice(a)
+  def num(s): s.k+=1; return str(s.k)
+  def nm(s): s.n+=1; return f'v{s.n}'
+  def vars(s,t,own): # own: only movable ones (declared above loop floor)
+    out=[]
+    for i,m in enumerate(s.sc):
+      if own and i<s.floor: continue
+      out+= [x for x,(ty,_) in m.items() if ty==t]
+    return out
+  def kill(s,v):
+    for m in s.sc: m.pop(v,None)
+  def add(s,v,t): s.sc[-1][v]=(t,0)
+  def cond(s): return s.c('t%2==0','t%3==0','t>2','t<4','true','false','t==1')
+  def v(s,t,d): # value of type
+    own=s.vars(t,True)
+    if own and s.r.random()<.35: x=s.r.choice(own); s.kill(x); return x
+    if t=='D':
+      if d<=0: return f'd({s.num()})'
+      k=s.r.randrange(17)
+      if k==0: return f'pass({s.v("D",d-1)})'
+      if k==1: return s.br('D',d)
+      if k==2: return '{ '+s.block(d-1,'D')+' }'
+      if k==3: return f'{{ let m = {s.v("E",d-1)}; match m {{ E::One(x) => x, E::Two(x, _) => x, E::No => d({s.num()}) }} }}'
+      if k==4: return f'{{ let m = {s.v("E",d-1)}; match m {{ E::Two(_, y) => y, E::One(q) if q.0 > 5 => pass(q), _ => d({s.num()}) }} }}'
+      if k==5: a=s.v("O",d-1); return f'{par(a)}.unwrap_or({s.v("D",d-1)})'
+      if k==6: a=s.v("O",d-1); return f'{par(a)}.unwrap_or_else(|| d({s.num()}))'
+      if k==7: return f'sel({s.v("P",d-1)}, {s.cond()})'
+      if k==8 and s.vars('D',False): x=s.r.choice(s.vars('D',False)); y=s.v('D',0) ; return f'std::mem::replace(&mut {x}, {y})' if x!=y else y
+      if k==9: return f'*{s.v("B",d-1)}'
+      if k==10: a=s.v('D',d-1); return f'(move || {{ let q = {a}; print!("c "); q }})()'
+      if k==11: return f'{{ let mut m = {s.v("V",d-1)}; m.pop().unwrap_or(d({s.num()})) }}'
+      if k==12 and s.fn=='opt' : return f'{par(s.v("O",d-1))}?'
+      if k==13: return f'match res({s.cond()}, {s.num()}) {{ Ok(x) => x, Err(e) => {{ print!("err "); e }} }}'
+      if k==14 and s.vars('V',False): x=s.r.choice(s.vars('V',False)); return f'(if {x}.len() > 0 {{ {x}.remove(0) }} else {{ d({s.num()}) }})'
+      if k==15: x=s.nm(); return f'{{ let P {{ a, b: {x} }} = {s.v("P",d-1)}; print!("d{{}} ", a.0); {x} }}'
+      return f'd({s.num()})'
+    if t=='O':
+      k=s.r.randrange(8)
+      if k<2 or d<=0: return f'mk({s.cond()}, {s.num()})'
+      if k==2: return f'Some({s.v("D",d-1)})'
+      if k==3: return s.br('O',d)
+      if k==4 and s.vars('O',False): return s.r.choice(s.vars('O',False))+'.take()'
+      if k==5: return f'{par(s.v("O",d-1))}.map(|x| pass(x))'
+      if k==6: return f'{par(s.v("O",d-1))}.filter(|x| x.0 % 2 == 0)'
+      return f'{par(s.v("O",d-1))}.or({s.v("O",0)})'
+    if t=='P':
+      if s.r.random()<.2 and d>0: return f'P {{ b: {s.v("D",d-1)}, ..{s.v("P",0)} }}'
+      return f'P {{ {s.c("a: %s, b: %s","b: %s, a: %s") % (s.v("D",d-1),s.v("D",d-1))} }}'
+    if t=='E': return s.c(f'E::One({s.v("D",d-1)})',f'E::Two({s.v("D",d-1)}, {s.v("D",d-1)})','E::No') if d>0 else f'E::One({s.v("D",0)})'
+    if t=='B': return f'Box::new({s.v("D",d-1)})'
+    if t=='V':
+      k=s.r.randrange(4)
+      if k==0: return f'It({s.r.randrange(4)}).collect::<Vec<D>>()'
+      if k==1 and d>0: return f'{par(s.v("V",d-1))}.into_iter().filter(|x| x.0 % 2 == 1).collect::<Vec<D>>()'
+      return 'vec!['+', '.join(s.v('D',d-1) for _ in range(s.r.randrange(1,4)))+']'
+  def br(s,t,d):
+    snap=[dict(m) for m in s.sc]; c=s.cond(); a=s.v(t,d-1); s1=s.sc; s.sc=[dict(m) for m in snap]; b=s.v(t,d-1); s.sc=[{k:v for k,v in m.items() if k in m2} for m,m2 in zip(s1,s.sc)]
+    return f'(if {c} {{ {a} }} else {{ {b} }})'
+  def block(s,d,tail=None):
+    s.sc.append({}); x=' '.join(s.st(d) for _ in range(s.r.randrange(1,3)))
+    if tail: x+=' '+s.v(tail,d-1)
+    s.sc.pop(); return x
+  def st(s,d):
+    k=s.r.randrange(30) if d>0 else s.r.randrange(6)
+    if k<4: t=s.c('D','D','O','P','E','V','B'); e=s.v(t,d); x=s.nm(); s.add(x,t); return f'let mut {x} = {e};'
+    if k==4: t=s.c('D','O','P','V'); x=s.r.choice(['_','_u']); return f'let {x} = {s.v(t,d)};'
+    if k==5 or k==6:
+      t=s.c('D','D','O','P','E','V','B'); vs=s.vars(t,False)
+      if not vs: return f'eat({s.v("D",d-1)}, {s.v("D",d-1)});'
+      x=s.r.choice(vs); sv=[(i,m[x]) for i,m in enumerate(s.sc) if x in m][0]; s.sc[sv[0]].pop(x); e=s.v(t,d); s.sc[sv[0]][x]=sv[1]; return f'{x} = {e};'
+    if k==7: return f'drop({s.v(s.c("D","P","V","E","O"),d-1)});'
+    if k==8: return f'eat1({s.v("D",d-1)}, {s.v("D",d-1)});'
+    if k==9: return '{ '+s.block(d-1)+' }'
+    if k in(10,11):
+      snap=[dict(m) for m in s.sc]; c=s.cond(); a=s.block(d-1); s1=s.sc; s.sc=[dict(m) for m in snap]; b=s.block(d-1); s.sc=[{q:v for q,v in m.items() if q in m2} for m,m2 in zip(s1,s.sc)]; return f'if {c} {{ {a} }} else {{ {b} }}'
+    if k in(12,13):
+      f,s.floor=s.floor,len(s.sc); s.loops+=1; a=s.block(d-1); j=s.c('continue','break',f'break','continue'); b=s.block(d-1); s.loops-=1; s.floor=f; return f'for t in 0..{s.r.randrange(1,4)} {{ {a} if {s.cond()} {{ {j}; }} {b} }}'
+    if k==14 and s.vars('V',False): x=s.r.choice(s.vars('V',False)); return s.c(f'{x}.push({s.v("D",d-1)});' if True else '',f'{x}.truncate(1);',f'{x}.insert(0, d({s.num()}));',f'{x}.retain(|q| q.0 % 2 == 0);',f'{x}.clear();',f'{x}.extend(It(3));',f'for q in {x}.drain(..) {{ print!("dr{{}} ", q.0); if q.0 > 3 {{ break; }} }}',f'if let Some(q) = {x}.first_mut() {{ *q = d({s.num()}); }}',f'{x}.dedup_by_key(|q| q.0 / 4);') if x in s.vars('V',False) else ''
+    if k==15 and s.vars('O',False): x=s.r.choice(s.vars('O',False)); return s.c(f'if let Some(q) = &mut {x} {{ q.0 += 1; }}',f'{x}.replace(d({s.num()}));',f'if let Some(q) = {x}.take() {{ print!("tk{{}} ", q.0); }}',f'{x}.get_or_insert_with(|| d({s.num()})).0 += 1;',f'{x}.insert(d({s.num()}));')
+    if k==16: return f'if let Some(q) = {s.v("O",d-1)} {{ print!("some{{}} ", q.0); }} else {{ print!("none "); }}'
+    if k==17: a,b=s.v('D',d-1),s.v('D',d-1); x,y=s.nm(),s.nm(); s.add(x,'D'); s.add(y,'D'); return f'let (mut {x}, mut {y}) = ({a}, {b});'
+    if k==18: e=s.v('P',d-1); x=s.nm(); s.add(x,'D'); return f'let P {{ a: mut {x}, .. }} = {e};' if re.match(r'v\d+$',e) else f'let {x}p = {e}; let P {{ a: mut {x}, b: _ }} = {x}p;'
+    if k==19 and len(s.vars('D',False))>1: x,y=s.r.sample(s.vars('D',False),2); return f'std::mem::swap(&mut {x}, &mut {y});'
+    if k==20 and s.vars('P',False): x=s.r.choice(s.vars('P',False)); e=s.v('D',d-1); return f'{x}.{s.c("a","b")} = {e};' if x in s.vars('P',False) else f'drop({e});'
+    if k==21 and s.fn=='opt': return f'if {s.cond()} {{ return {s.v2("O",d-1)}; }}'
+    if k==22: return f'boom({s.cond()} && t == {s.r.randrange(6)});'
+    if k==23: a=s.v('D',d-1); x=s.nm(); return f'let {x} = move || {{ print!("cl{{}} ", {a if re.match(r"v[0-9]+$",a) else "D(0)"}.0); }}; {x}();' + (f' drop({a});' if not re.match(r"v[0-9]+$",a) else '')
+    if k==24: return f'match {s.v("E",d-1)} {{ E::One(a) => print!("m{{}} ", a.0), E::Two(a, ref b) if a.0 > b.0 => print!("w "), E::Two(_, b) => eat1(d({s.num()}), b), E::No => {{}} }}'
+    if k==25:
+      x=s.nm(); f,s.floor=s.floor,len(s.sc); b=s.block(d-1); s.floor=f; return f'let mut {x} = 0; let {x}r = loop {{ {x} += 1; {b} if {x} == 2 {{ break {f"d({s.num()})"}; }} }};'
+    if k==26: x=s.nm(); return f"let {x} = '{x}: {{ let _g = d({s.num()}); if {s.cond()} {{ break '{x} {s.v2('D',d-1)}; }} d({s.num()}) }};"
+    if k==27: return f'let L {{ v: _lv, o, .. }} = (L {{ v: {s.v("V",d-1)}, b: Box::new(d({s.num()})), o: {s.v("O",d-1)}, p: {s.v("P",d-1)} }}); drop(o);' if False else f'let _t = ({s.v("D",d-1)}, {s.v("O",d-1)});'
+    if k==28: a=s.v('V',d-1); return f'for q in {a} {{ if q.0 % 3 == 0 {{ continue; }} print!("it{{}} ", q.0); if q.0 > 9 {{ break; }} }}'
+    return f'eat({s.v("D",d-1)}, {s.v("D",d-1)});'
+  def v2(s,t,d): # evaluated on a path that leaves
+    snap=[dict(m) for m in s.sc]; e=s.v(t,d); s.sc=snap; return e
+  def prog(s):
+    out=[]; N=4
+    for i in range(N):
+      s.sc=[{}]; s.floor=0; s.fn='opt'; b='\n    '.join(s.st(3) for _ in range(s.r.randrange(3,7))); out.append(f'fn g{i}(t: i32) -> Option<D> {{\n    {b}\n    print!("tail "); {s.v("O",2)}\n}}')
+    return DROP_TYPES+'\n'.join(out)+'\nfn main() { std::panic::set_hook(Box::new(|_| print!("BOOM "))); for t in 0..6 { '+' '.join(f'match std::panic::catch_unwind(|| g{i}(t)) {{ Ok(o) => print!("=> {{}} ", o.is_some()), Err(_) => print!("caught ") }} println!();' for i in range(N))+' } }\n'
+
+def par(x): return x if re.match(r'[\w:<>]+(\(|$|!)',x) and not x.startswith('if') and not x.startswith('match') else f'({x})'
+
+# --- numbers
+INT=['i8','u8','i16','u16','i32','u32','i64','u64','i128','u128','isize','usize']; FL=['f32','f64']; BITS=dict(zip(INT,[8,8,16,16,32,32,64,64,128,128,64,64]))
+def rng(t): b=BITS[t]; return (-(1<<b-1),(1<<b-1)-1) if t[0]=='i' else (0,(1<<b)-1)
+class Numbers:
+  def __init__(s,seed): s.r=random.Random(seed)
+  def lit(s,t):
+    if t in FL: return s.r.choice(['0.0','1.5','-2.25','0.1','1e10','-3.7','16777217.0','1e-3','f::MAX','f::INFINITY','f::NAN','-0.0','255.9','1e20']).replace('f::',t+'::') if 0 else (lambda x: x.replace('f::',t+'::') if 'f::' in x else f'({x}_{t})')(s.r.choice(['0.0','1.5','-2.25','0.1','1e10','-3.7','16777217.0','1e-3','f::MAX','f::INFINITY','f::NAN','-0.0','255.9','1e20']))
+    if t=='bool': return s.r.choice(['true','false'])
+    if t=='char': return s.r.choice(["'a'","'é'","'\\u{ffff}'","'0'","'😀'"])
+    lo,hi=rng(t); v=s.r.choice([lo,hi,lo+1,hi-1,0,1,2,3,s.r.randint(lo,hi),s.r.randint(max(lo,-100),min(hi,100)),hi//2+1]); return f'({v}{t})' if v!=lo or t[0]=='u' else f'{t}::MIN'
+  def e(s,t,d):
+    if d<=0 or s.r.random()<.1: return f'b({s.lit(t)})' if s.r.random()<.8 else 'xyz'[0]+'_'+t
+    e=lambda tt: s.e(tt,d-1)
+    if t=='bool':
+      k=s.r.randrange(6)
+      if k<3: a=s.r.choice(INT+FL+['char','bool']); return f'({e(a)} {s.r.choice(["<","<=",">",">=","==","!="])} {e(a)})'
+      if k==3: return f'({e("bool")} {s.r.choice(["&&","||","^","&","|"])} {e("bool")})'
+      if k==4: return f'(!{e("bool")})'
+      return f'{e(s.r.choice(INT))}.count_ones().is_power_of_two()'
+    if t=='char': return s.r.choice([lambda:f'({e("u8")} as char)',lambda:f'char::from_u32({e("u32")}).unwrap_or({e("char")})',lambda:f'{e("char")}.to_ascii_uppercase()'])()
+    if t in FL:
+      k=s.r.randrange(12)
+      if k<4: return f'({e(t)} {s.r.choice(["+","-","*","/","%"])} {e(t)})'
+      if k<8: return f'({e(s.r.choice(INT+FL))} as {t})'
+      if k==8: return f'(-{e(t)})'
+      if k==9: return f'{e(t)}.{s.r.choice(["abs()","floor()","ceil()","round()","trunc()","fract()","signum()","sqrt()","recip()"])}'
+      if k==10: return f'{e(t)}.{s.r.choice(["max","min","copysign","rem_euclid","div_euclid"])}({e(t)})'
+      return f'{{ let mut m = {e(t)}; m {s.r.choice(["+","-","*","/"])}= {e(t)}; m }}'
+    k=s.r.randrange(24); sg=t[0]=='i'
+    if k<5: return f'({e(t)} {s.r.choice(["+","-","*","/","%","&","|","^"])} {e(t)})'
+    if k==5: return f'({e(t)} {s.r.choice(["<<",">>"])} ({e(s.r.choice(INT))} & {s.r.choice([7,7,15])}))'
+    if k<10: a=s.r.choice(INT+FL+['bool','char'] if t!='x' else INT); return f'({e(a)} as {t})'
+    if k==10: return f'(-{e(t)})' if sg else f'(!{e(t)})'
+    if k==11: return f'(!{e(t)})'
+    if k==12: return f'{e(t)}.wrapping_{s.r.choice(["add","sub","mul"])}({e(t)})'
+    if k==13: return f'{e(t)}.checked_{s.r.choice(["add","sub","mul","div","rem"])}({e(t)}).unwrap_or({e(t)})'
+    if k==14: return f'{e(t)}.saturating_{s.r.choice(["add","sub","mul"])}({e(t)})'
+    if k==15: x=s.r.choice(["add","sub","mul"]); return f'{e(t)}.overflowing_{x}({e(t)}).0'
+    if k==16: return f'{e(t)}.{s.r.choice(["swap_bytes()","reverse_bits()","to_be()","rotate_left(3)","rotate_right(9)","wrapping_neg()"])}'
+    if k==17: return f'({e(t)}.{s.r.choice(["leading_zeros()","trailing_zeros()","count_ones()","leading_ones()"])} as {t})'
+    if k==18: return f'{{ let mut m = {e(t)}; m {s.r.choice(["+","-","*","/","%","&","|","^"])}= {e(t)}; m }}'
+    if k==19: return f'{{ let mut m = {e(t)}; m {s.r.choice(["<<",">>"])}= {e("u8")} & 7; m }}'
+    if k==20: return f'{e(t)}.{s.r.choice(["rem_euclid","div_euclid"])}({e(t)})'
+    if k==21: return f'{e(t)}.{s.r.choice(["wrapping_shl","wrapping_shr"])}({e("u32")})'
+    if k==22: return f'(if {e("bool")} {{ {e(t)} }} else {{ {e(t)} }})'
+    return f'({e(t)}.{s.r.choice(["pow(2)","wrapping_pow(3)","max(3)","min(5)","isqrt()" if not sg else "abs()","abs_diff(1) as "+t])})'
+  def prog(s):
+    ls=[]; vs=''.join(f' let x_{t} = b({s.lit(t)});' for t in INT+FL+['bool','char'])
+    for i in range(40): t=s.r.choice(INT*2+FL+FL+['bool','char']); ls.append(f'    show({i}, std::panic::catch_unwind(|| {{ {s.e(t,3)} }}));')
+    return '#![allow(warnings)]\n#[inline(never)] fn b<T>(t: T) -> T { t }\nfn show<T: std::fmt::Debug>(i: i32, r: std::thread::Result<T>) { match r { Ok(v) => println!("{i} {v:?}"), Err(e) => println!("{i} P {}", e.downcast_ref::<&str>().map(|s| s.to_string()).or(e.downcast_ref::<String>().cloned()).unwrap()) } }\nfn main() { std::panic::set_hook(Box::new(|_| {}));'+vs+'\n'+'\n'.join(ls)+'\n}\n'
+
+# One of the slots that all scripts that run tests share: tests/slots.rb.
+@contextmanager
+def slot():
+    paths = [os.path.join(tempfile.gettempdir(), f"verneuil-slot-{i}") for i in range(max(os.cpu_count() - 4, 2))]
+    while True:
+        random.shuffle(paths)
+        for path in paths:
+            f = open(path, "a")
+            try:
+                fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                f.close()
+                continue
+            try:
+                yield
+            finally:
+                f.close()
+            return
+        time.sleep(0.05)
+
+
+def run(command, seconds):
+    try:
+        r = subprocess.run(command, capture_output=True, timeout=seconds, stdin=subprocess.DEVNULL)
+        return r.returncode, r.stdout, r.stderr.decode(errors="replace")
+    except subprocess.TimeoutExpired:
+        return -99, b"", "timeout"
+
+
+KINDS = {"order": Order, "drops": Drops, "numbers": Numbers}
+ALLOW = [x for lint in ("arithmetic_overflow", "unconditional_panic", "overflowing_literals") for x in ("-A", lint)]
+
+
+def compare(kind, seed):
+    base = f"target/fuzz/{kind}/{seed}"
+    source = KINDS[kind](seed).prog()
+    with open(base + ".rs", "w") as f:
+        f.write(source)
+    with slot():
+        code, _, err = run(["rustc", "--edition", "2021", "-Copt-level=0", "-Cdebuginfo=0", *ALLOW, base + ".rs", "-o", base + ".bin"], 90)
+        if code:
+            os.remove(base + ".rs")
+            return "invalid", None
+        want = run([base + ".bin"], 10)
+        os.remove(base + ".bin")
+        code, _, err = run([VERNEUIL, base + ".rs", "-o", base + ".rb"], 60)
+        if code:
+            return "rejected", err[:200]
+        got = run(["ruby", base + ".rb"], 60)
+    if got[:2] == want[:2]:
+        os.remove(base + ".rs")
+        os.remove(base + ".rb")
+        return "same", None
+    theirs, ours = (x[1].decode(errors="replace").split("\n") for x in (want, got))
+    k = next((n for n, (x, y) in enumerate(zip(theirs, ours)) if x != y), min(len(theirs), len(ours)))
+    line = lambda text: (text + [""])[k][:200]
+    return "different", f"exit {got[0]}, not {want[0]}; line {k + 1}:\n  - {line(theirs)}\n  + {line(ours)}\n  {got[2][:200]}"
+
+
+if len(sys.argv) != 4 or sys.argv[1] not in KINDS:
+    sys.exit(__doc__)
+kind, first, end = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+os.chdir(os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+os.makedirs(f"target/fuzz/{kind}", exist_ok=True)
+VERNEUIL = f"target/fuzz/verneuil-{os.getpid()}"
+shutil.copy("target/debug/verneuil", VERNEUIL)
+seen = {}
+try:
+    with ThreadPoolExecutor(8) as pool:
+        for seed, (what, detail) in zip(range(first, end), pool.map(lambda s: compare(kind, s), range(first, end))):
+            seen[what] = seen.get(what, 0) + 1
+            if detail:
+                print(f"{seed} {what}: {detail}", flush=True)
+finally:
+    os.remove(VERNEUIL)
+print(kind, ", ".join(f"{n} {what}" for what, n in sorted(seen.items())))
+sys.exit(1 if {"different", "rejected"} & seen.keys() else 0)
