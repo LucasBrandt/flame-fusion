@@ -1,0 +1,44 @@
+a ab(asked 2)
+cd b ab(asked 3)
+cd
+a ab(asked 4)
+cd b
+(asked 5)
+a abcd b
+xab
+println: Err(Some("in fmt"))
+xab
+print: Err(Some("in fmt"))
+
+format: Err(Some("in fmt"))
+xab
+stdout: Err(Some("in fmt"))
+
+vec: Err(Some("in fmt"))
+
+buffered: Err(Some("in fmt"))
+
+lines: Err(Some("in fmt"))
+
+sink: Ok(true)
+
+empty: Ok(true)
+xab
+println: Err(Some("a formatting trait implementation returned an error when the underlying stream did not"))
+xab
+print: Err(Some("a formatting trait implementation returned an error when the underlying stream did not"))
+
+format: Err(None)
+xab
+stdout: Err(Some("a formatting trait implementation returned an error when the underlying stream did not"))
+
+vec: Err(Some("a formatting trait implementation returned an error when the underlying stream did not"))
+
+buffered: Err(Some("a formatting trait implementation returned an error when the underlying stream did not"))
+
+lines: Err(Some("a formatting trait implementation returned an error when the underlying stream did not"))
+
+sink: Ok(true)
+
+empty: Ok(true)
+the last ab

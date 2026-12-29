@@ -1569,7 +1569,6 @@ module Rust
     def alloc_failed(l) = no_memory(l.size)
 
     def abort(why)
-      $stdout.flush
       warn why
       Signal.trap(:ABRT, "SYSTEM_DEFAULT")
       Process.kill(:ABRT, $$)

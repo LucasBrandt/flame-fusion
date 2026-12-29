@@ -1,0 +1,7 @@
+Ok(5) Ok(())
+Ok(5) 5
+Ok(()) () ()
+()
+Some(())
+Some("bad")
+Some("LazyLock instance has previously been poisoned")

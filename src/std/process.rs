@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::error;
 use std::ffi::{OsStr, OsString};
 use std::fmt;
-use std::fs::File;
+use std::fs::{on_macos, File};
 use std::io::{self, check, close, Handle, Read, Write};
 use std::path::{Path, PathBuf};
 
@@ -112,7 +112,17 @@ impl ExitStatus {
     }
 
     pub fn stopped_by(&self) -> Option<i32> {
-        if self.raw & 0xff == 0x7f { Some((self.raw >> 8) & 0xff) } else { None }
+        if on_macos() {
+            if self.raw & 0x7f == 0x7f && self.raw >> 8 != 0x13 { Some(self.raw >> 8) } else { None }
+        } else if self.raw & 0xff == 0x7f {
+            Some((self.raw >> 8) & 0xff)
+        } else {
+            None
+        }
+    }
+
+    pub fn went_on(&self) -> bool {
+        if on_macos() { self.raw & 0x7f == 0x7f && self.raw >> 8 == 0x13 } else { self.raw == 0xffff }
     }
 }
 
@@ -134,9 +144,13 @@ impl fmt::Display for ExitStatus {
                 f.write_str(" (core dumped)")?;
             }
             Ok(())
-        } else {
+        } else if let Some(signal) = self.stopped_by() {
             f.write_str("stopped (not terminated) by signal: ")?;
-            write_signal(f, self.stopped_by().unwrap_or(0))
+            write_signal(f, signal)
+        } else if self.went_on() {
+            f.write_str("continued (WIFCONTINUED)")
+        } else {
+            write!(f, "unrecognised wait status: {} {:#x}", self.raw, self.raw)
         }
     }
 }

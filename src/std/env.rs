@@ -43,6 +43,7 @@ pub fn args_os() -> ArgsOs {
 
 impl Iterator for Args {
     type Item = String;
+    #[at("std/src/env.rs:937:51")]
     fn next(&mut self) -> Option<String> {
         self.inner.next().map(|s| s.into_string().unwrap())
     }
@@ -59,6 +60,7 @@ impl ExactSizeIterator for Args {
 }
 
 impl DoubleEndedIterator for Args {
+    #[at("std/src/env.rs:973:56")]
     fn next_back(&mut self) -> Option<String> {
         self.inner.next_back().map(|s| s.into_string().unwrap())
     }
@@ -190,6 +192,7 @@ pub fn vars_os() -> VarsOs {
 
 impl Iterator for Vars {
     type Item = (String, String);
+    #[at("std/src/env.rs:170:83")]
     fn next(&mut self) -> Option<(String, String)> {
         self.inner.next().map(|(a, b)| (a.into_string().unwrap(), b.into_string().unwrap()))
     }

@@ -338,9 +338,10 @@ fn main() {
     }
     if body.contains("Rust::Sys.") || body.contains("Rust::Path") {
         head = if bare { format!("{}\nrequire \"os\"", head) } else { format!("{}\n\n{}", head, unframed(OS)) };
-        if ["spawn", "exec", "abort"].iter().any(|f| body.contains(&format!("Rust::Sys.{}", f))) {
-            head.push_str("\n\n$stdout.extend(Rust::Sys::ByLine)");
-        }
+    }
+    // `puts` writes whole lines, anything else may leave one unfinished.
+    if body.contains("$stdout") || body.replace("$stderr.print", "").contains("print \"") {
+        head.push_str("\n\n$stdout.extend(Rust::ByLine)");
     }
     let about = if exports.is_empty() { String::new() } else { format!("{}\n", bridge::header(&exports)) };
     if !also.is_empty() && std::fs::write(&also, format!("{}{}\n{}\n\n{}\n", FROZEN, about, head, body)).is_err() {

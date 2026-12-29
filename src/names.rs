@@ -319,7 +319,7 @@ pub fn core_class(name: &str) -> String {
         "UnsafeCell" => "Rust::Cell",
         "Lazy" => "Rust::LazyLock",
         "Thread" => "Rust::ThreadHandle",
-        "SyncSender" => "Rust::Sender",
+        "SyncSender" => "Rust::SyncSender",
         _ if name.starts_with("Atomic") => "Rust::Atomic",
         _ if name.starts_with("dyn ") => "Object", // whatever is in the box
         _ if name.starts_with("Range") => "Rust::Bounds",
@@ -410,7 +410,7 @@ pub fn type_name(canon: &str) -> String {
     if let Some(name) = KNOWN.with_borrow(|k| k.get(canon).cloned()) {
         return name;
     }
-    let mut name = new_type_name(canon);
+    let mut name = new_type_name(&canon.replace("r#", ""));
     // `a::b::D` next to `struct ABD`
     let flat = canon.replace("crate::", "");
     while KNOWN.with_borrow(|k| k.iter().any(|(c, n)| *n == name && c.replace("crate::", "") != flat)) {

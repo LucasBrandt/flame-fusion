@@ -1,0 +1,7 @@
+
+thread 'main' panicked at tests/lock_insides.rs:4:46:
+bad
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at std:std/src/sync/lazy_lock.rs:475:5:
+LazyLock instance has previously been poisoned

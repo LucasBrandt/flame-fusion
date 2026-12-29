@@ -279,7 +279,7 @@ pub mod unix {
         fn name(h: &Handle, peer: bool) -> std::result::Result<Option<PathBuf>, i32>;
 
         fn short(path: &Path) -> io::Result<&Path> {
-            let limit = if cfg!(target_os = "macos") { 104 } else { 108 };
+            let limit = if std::fs::on_macos() { 104 } else { 108 };
             if path.as_os_str().len() < limit { Ok(path) } else { Err(io::plain_error(io::ErrorKind::InvalidInput, "path must be shorter than SUN_LEN")) }
         }
 
@@ -551,7 +551,7 @@ pub mod unix {
             }
 
             fn continued(&self) -> bool {
-                false
+                self.went_on()
             }
 
             fn into_raw(self) -> i32 {

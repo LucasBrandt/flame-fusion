@@ -1,0 +1,60 @@
+Ok(20000)
+[20000]
+Ok(20000)
+[8192, 8192, 3616]
+Ok(20000)
+[8192, 8192, 3616]
+Ok(20000)
+[20000]
+Ok(20000)
+[20000]
+Ok(20000)
+[32, 32, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 3192, 8192, 4576]
+Ok(20000)
+[8192, 8192, 8192, 8192, 8192] [5000, 5000, 5000, 5000]
+Ok(20000)
+[8192, 8192, 8192, 8192, 8192] [5000, 5000, 5000, 5000]
+Ok(7000)
+[7000, 2000]
+Ok(()) [6, 7, 8, 9, 0, 0, 0, 0] [10, 11]
+Err(Error { kind: UnexpectedEof, message: "failed to fill whole buffer" }) 0
+Err(Error { kind: InvalidData, message: "stream did not contain valid UTF-8" }) "pre" 0
+Err(Error { kind: InvalidData, message: "stream did not contain valid UTF-8" }) "pre" [111, 255]
+Err(Error { kind: InvalidData, message: "stream did not contain valid UTF-8" }) "pre" []
+Err(Error { kind: InvalidData, message: "stream did not contain valid UTF-8" }) "pre" BufReader { reader: [], buffer: 0/8192 }
+Err(Error { kind: InvalidData, message: "stream did not contain valid UTF-8" }) "pre" [122]
+Empty Sink Repeat { .. }
+Ok(0) Cursor { inner: [1, 0, 0, 0, 0], pos: 5 }
+Ok(()) Cursor { inner: [1, 0, 0, 0, 0], pos: 5 }
+Ok(0) Cursor { inner: [1, 0, 0, 0, 0], pos: 5 }
+Err(Error { kind: InvalidInput, message: "invalid seek to a negative or overflowing position" })
+Ok(0) Err(Error { kind: WriteZero, message: "failed to write whole buffer" }) Cursor { inner: [1, 2], pos: 5 }
+Err(Error { kind: UnexpectedEof, message: "failed to fill whole buffer" })
+Cursor { inner: [1, 2], pos: 2 }
+hook a formatting trait implementation returned an error when the underlying stream did not
+vec: panic Some("a formatting trait implementation returned an error when the underlying stream did not")
+hook a formatting trait implementation returned an error when the underlying stream did not
+slice: panic Some("a formatting trait implementation returned an error when the underlying stream did not")
+slice short: ok (Err(Error { kind: WriteZero, message: "failed to write whole buffer" }), [120, 97])
+hook a formatting trait implementation returned an error when the underlying stream did not
+cursor: panic Some("a formatting trait implementation returned an error when the underlying stream did not")
+hook a formatting trait implementation returned an error when the underlying stream did not
+w: panic Some("a formatting trait implementation returned an error when the underlying stream did not")
+hook a formatting trait implementation returned an error when the underlying stream did not
+bufw: panic Some("a formatting trait implementation returned an error when the underlying stream did not")
+hook a formatting trait implementation returned an error when the underlying stream did not
+linew: panic Some("a formatting trait implementation returned an error when the underlying stream did not")
+xabhook a formatting trait implementation returned an error when the underlying stream did not
+stdout: panic Some("a formatting trait implementation returned an error when the underlying stream did not")
+xabhook a formatting trait implementation returned an error when the underlying stream did not
+println: panic Some("a formatting trait implementation returned an error when the underlying stream did not")
+hook a formatting trait implementation returned an error when the underlying stream did not
+stderr: panic Some("a formatting trait implementation returned an error when the underlying stream did not")
+hook a formatting trait implementation returned an error when the underlying stream did not
+eprintln: panic Some("a formatting trait implementation returned an error when the underlying stream did not")
+hook a formatting trait implementation returned an error when the underlying stream did not: Error
+format: panic Some("a formatting trait implementation returned an error when the underlying stream did not: Error")
+hook a formatting trait implementation returned an error when the underlying stream did not
+dequeue: panic Some("a formatting trait implementation returned an error when the underlying stream did not")
+sink: ok Ok(())
+empty: ok Ok(())

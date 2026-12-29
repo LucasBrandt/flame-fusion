@@ -1,0 +1,25 @@
+
+thread 'main' panicked at tests/panics_in_statics.rs:2:44:
+bad
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/panics_in_statics.rs:3:86:
+index out of bounds: the len is 0 but the index is 3
+
+thread 'main' panicked at tests/panics_in_statics.rs:5:32:
+attempt to divide by zero
+
+thread 'main' panicked at tests/panics_in_statics.rs:6:31:
+attempt to divide by zero
+
+thread 'main' panicked at tests/panics_in_statics.rs:7:45:
+tl
+
+thread 'main' panicked at tests/panics_in_statics.rs:7:95:
+in tl 5
+
+thread 'main' panicked at tests/panics_in_statics.rs:9:57:
+called `Result::unwrap()` on an `Err` value: ParseIntError { kind: InvalidDigit }
+
+thread 'main' panicked at std:std/src/sync/lazy_lock.rs:475:5:
+LazyLock instance has previously been poisoned

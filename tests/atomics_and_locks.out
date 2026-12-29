@@ -1,0 +1,66 @@
+Mutex { data: "<locked>", poisoned: false, .. } 1 Err("WouldBlock")
+try_lock failed because the operation would block
+Mutex { data: "<locked>", poisoned: false, .. } Ok(1)
+None
+Mutex { data: "<locked>", poisoned: true, .. } true Err(PoisonError { .. })
+poisoned lock: another task failed inside
+Err("Poisoned(..)") try_lock failed because the operation would block
+Ok([1])
+Mutex {
+    data: [
+        1,
+    ],
+    poisoned: false,
+    ..
+}
+5 5 Err("WouldBlock") RwLock { data: 5, poisoned: false, .. }
+5 RwLock { data: <locked>, poisoned: false, .. } Err("WouldBlock")
+Ok(5)
+false WaitTimeoutResult(true) true
+false WaitTimeoutResult(true)
+true WaitTimeoutResult(false) Condvar { .. }
+Once { .. } false
+Once instance has previously been poisoned
+OnceState { poisoned: true }
+Once { .. } true
+OnceLock(1) Ok(()) Err(2) Some(1) 1
+OnceLock(1)
+LazyLock(<uninit>)
+init
+9
+LazyLock(9)
+Some("bad")
+Some("LazyLock instance has previously been poisoned")
+true Barrier { .. }
+Sender { .. } Receiver { .. } Err(Empty)
+Err(Timeout)
+Ok(1) Ok(2) Err(Disconnected) Err(RecvError) Err(Disconnected)
+receiving on a closed channel receiving on a closed channel channel is empty and sending half is closed
+Ok(()) Err(TrySendError::Full(..)) SyncSender { .. }
+sending on a full channel
+Err(SendError { .. }) sending on a closed channel Err(TrySendError::Disconnected(..))
+Err(SendError { .. })
+Ok(5) Err(6) 6 Err(9)
+250 4 255 252
+true false true
+load rel Some("there is no such thing as a release load")
+store acq Some("there is no such thing as an acquire store")
+fail rel Some("there is no such thing as a release failure ordering")
+Some("main")
+None
+None Thread { id: ThreadId(4), name: None, .. }
+Ok(5)
+true
+Some("a scoped thread panicked")
+Mutex { data: 3, poisoned: false, .. } PoisonError { .. }
+Ok(())
+8.478000283s 8.478s 859.872583ms 27s 2.700000048s
+2.0 0ns
+Err(TryFromFloatSecsError { kind: OverflowOrNan }) Err(TryFromFloatSecsError { kind: Negative }) Ok(0ns)
+2s 2.0ms 1.00ns  | 1µs         | +1s 2.000s 1000µs
+18446744073709551615.999999999s
+18446744073709551616s
+Err(SystemTimeError(3s))
+second time provided was later than self
+SystemTime { tv_sec: -1, tv_nsec: 999000000 } None
+None None 0ns

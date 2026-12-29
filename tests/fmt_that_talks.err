@@ -1,0 +1,46 @@
+
+thread 'main' panicked at tests/fmt_that_talks.rs:12:18:
+in fmt
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/fmt_that_talks.rs:12:18:
+in fmt
+
+thread 'main' panicked at tests/fmt_that_talks.rs:12:18:
+in fmt
+
+thread 'main' panicked at tests/fmt_that_talks.rs:12:18:
+in fmt
+
+thread 'main' panicked at tests/fmt_that_talks.rs:12:18:
+in fmt
+
+thread 'main' panicked at tests/fmt_that_talks.rs:12:18:
+in fmt
+
+thread 'main' panicked at tests/fmt_that_talks.rs:12:18:
+in fmt
+
+thread 'main' panicked at std:core/src/io/write.rs:411:17:
+a formatting trait implementation returned an error when the underlying stream did not
+
+thread 'main' panicked at std:core/src/io/write.rs:411:17:
+a formatting trait implementation returned an error when the underlying stream did not
+
+thread 'main' panicked at std:alloc/src/fmt.rs:657:14:
+a formatting trait implementation returned an error when the underlying stream did not: Error
+
+thread 'main' panicked at std:core/src/io/write.rs:411:17:
+a formatting trait implementation returned an error when the underlying stream did not
+
+thread 'main' panicked at std:core/src/io/write.rs:411:17:
+a formatting trait implementation returned an error when the underlying stream did not
+
+thread 'main' panicked at std:core/src/io/write.rs:411:17:
+a formatting trait implementation returned an error when the underlying stream did not
+
+thread 'main' panicked at std:core/src/io/write.rs:411:17:
+a formatting trait implementation returned an error when the underlying stream did not
+
+thread 'main' panicked at tests/fmt_that_talks.rs:12:18:
+in fmt

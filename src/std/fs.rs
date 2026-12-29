@@ -280,7 +280,7 @@ impl From<TryLockError> for io::Error {
 
 // ---- OpenOptions ----
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct OpenOptions {
     read: bool,
     write: bool,
@@ -297,6 +297,40 @@ fn open_flags(read: bool, write: bool, append: bool, truncate: bool, create: &st
 
 fn bad_options(why: &str) -> io::Error {
     io::Error::new(ErrorKind::InvalidInput, why)
+}
+
+// Something that shows as text says.
+struct Bare(String);
+
+impl fmt::Debug for Bare {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl fmt::Debug for OpenOptions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut inner = f.debug_tuple("OpenOptions");
+        inner.field(&OptionsInside(self)).finish()
+    }
+}
+
+struct OptionsInside<'a>(&'a OpenOptions);
+
+impl fmt::Debug for OptionsInside<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let o = self.0;
+        f.debug_struct("OpenOptions")
+            .field("read", &o.read)
+            .field("write", &o.write)
+            .field("append", &o.append)
+            .field("truncate", &o.truncate)
+            .field("create", &o.create)
+            .field("create_new", &o.create_new)
+            .field("custom_flags", &o.custom_flags)
+            .field("mode", &Bare(show_mode(o.mode)))
+            .finish()
+    }
 }
 
 impl OpenOptions {
@@ -536,10 +570,32 @@ impl fmt::Debug for Permissions {
     }
 }
 
-#[derive(Copy, Clone, Debug, Default)]
+#[derive(Copy, Clone, Default)]
 pub struct FileTimes {
     accessed: Option<SystemTime>,
     modified: Option<SystemTime>,
+}
+
+impl fmt::Debug for FileTimes {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("FileTimes").field(&TimesInside(self)).finish()
+    }
+}
+
+#[rb("(Rust::OS == \"macos\")")]
+pub fn on_macos() -> bool;
+
+struct TimesInside<'a>(&'a FileTimes);
+
+impl fmt::Debug for TimesInside<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut b = f.debug_struct("FileTimes");
+        b.field("accessed", &self.0.accessed).field("modified", &self.0.modified);
+        if on_macos() {
+            b.field("created", &None::<SystemTime>);
+        }
+        b.finish()
+    }
 }
 
 impl FileTimes {
@@ -608,10 +664,23 @@ impl fmt::Debug for DirEntry {
     }
 }
 
-#[derive(Debug)]
 pub struct DirBuilder {
     mode: u32,
     recursive: bool,
+}
+
+impl fmt::Debug for DirBuilder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DirBuilder").field("inner", &ModeInside(self.mode)).field("recursive", &self.recursive).finish()
+    }
+}
+
+struct ModeInside(u32);
+
+impl fmt::Debug for ModeInside {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("DirBuilder").field("mode", &Bare(show_mode(self.0))).finish()
+    }
 }
 
 #[rb("Rust::Sys.mkdir($1, $2)")]

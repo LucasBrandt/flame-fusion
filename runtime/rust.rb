@@ -141,7 +141,7 @@ module Rust
   FAMILY = OS == "windows" ? "windows" : "unix"
 
   NOT_STORED = Object.new
-  PANICS = [Panic, ZeroDivisionError, IndexError, RangeError, SystemStackError].freeze
+  PANICS = [Panic, ZeroDivisionError, IndexError, RangeError, SystemStackError, SystemCallError].freeze
 
   # ---- user-defined types ----
 
@@ -656,6 +656,8 @@ module Rust
     def iter_mut_ref = v.iter_mut_ref
     def get_mut = v
     def get_mut_ref = self
+    # What is in here as something of its own, that does not show as a Mutex or whatever this is.
+    def inside = Ref.new(-> { v }, ->(x) { self.v = x })
 
     # For `&mut &[T]`: cut a piece off the slice, and move the slice along.
     def split_off_part(range, mut)
@@ -4380,8 +4382,14 @@ module Rust
 
   class Builder
     def name(s) = (@name = s; self)
-    def spawn(&f) = Ok[JoinHandle.new(@name, &f)]
-    def spawn_scoped(scope, &f) = Ok[scope.spawn(@name, &f)]
+    def spawn(&f) = Ok[JoinHandle.new(checked, &f)]
+    def spawn_scoped(scope, &f) = Ok[scope.spawn(checked, &f)]
+
+    def checked
+      at = @name&.b&.index("\0") or return @name
+      Rust.panic_in("std/src/thread/thread.rs:25:40", "thread name may not contain interior null bytes: NulError(#{at}, #{Rust.debug(@name.bytes)})")
+    end
+
     def fmt_debug(f) = f.debug_struct("Builder").field("name", @name ? Some[@name] : None).finish_non_exhaustive
   end
 
@@ -4411,6 +4419,39 @@ module Rust
     def spawn(name = nil, &f) = JoinHandle.new(name, &f).tap { |h| @handles << h }
     def finish = @handles.each(&:wait) # a thread may still add to them
     def failed? = @handles.any?(&:failed?)
+  end
+
+  # stdout for programs that print unfinished lines. Rust writes whole lines as they come, and keeps up to 1024
+  # bytes of one that has not ended yet.
+  module ByLine
+    def self.extended(io)
+      io.sync = true
+      io.instance_variable_set(:@rest, "".b)
+    end
+
+    def write(*parts)
+      return super if @rest.empty? && parts.last.end_with?("\n")
+      s = parts.map(&:b).join
+      held, @rest = @rest, "".b
+      if (cut = (s.rindex("\n") || -1) + 1) > 0
+        super(held + s.byteslice(0, cut))
+        held = "".b
+      end
+      tail = s.byteslice(cut..)
+      if held.bytesize + tail.bytesize > 1024
+        super(held) unless held.empty?
+        held = "".b
+      end
+      tail.bytesize >= 1024 ? super(tail) : held << tail
+      @rest = held + @rest # another thread may have been here
+      s.bytesize
+    end
+
+    def flush
+      rest, @rest = @rest, "".b
+      IO.instance_method(:write).bind_call(self, rest) unless rest.empty?
+      super
+    end
   end
 
   # A thread_local!. Values that need dropping go when their thread ends, last one first.
@@ -4484,7 +4525,7 @@ module Rust
     def try_guard = @m.try_lock ? Some[checked(guard)] : None
     def into_inner = checked(@v)
     def get_mut = checked(@v)
-    def get_mut_ref = checked(self)
+    def get_mut_ref = checked(inside)
 
     def fmt_debug(f)
       b = f.debug_struct("Mutex")
@@ -4557,7 +4598,7 @@ module Rust
 
     def into_inner = checked(@v)
     def get_mut = checked(@v)
-    def get_mut_ref = checked(self)
+    def get_mut_ref = checked(inside)
 
     def fmt_debug(f)
       b = f.debug_struct("RwLock")
@@ -4688,9 +4729,10 @@ module Rust
       @v = x
     end
 
+    def inside = Ref.new(-> { v }, ->(x) { self.v = x })
     def get = @once.is_completed ? Some[@v] : None
     def get_mut = get
-    def get_mut_ref = @once.is_completed ? Some[self] : None
+    def get_mut_ref = @once.is_completed ? Some[inside] : None
     def fmt_debug(f) = f.debug_tuple("LazyLock").field(@once.is_completed ? @v : Arguments["<uninit>"]).finish
   end
 
@@ -4724,7 +4766,7 @@ module Rust
     def illegal(o, what, at = what == :load ? [4323, 4322] : [4307, 4306])
       both = o.equal?(Ordering::AcqRel)
       name = both ? "an acquire-release" : o.equal?(Ordering::Release) ? "a release" : "an acquire"
-      Rust.panic_in("core/src/sync/atomic.rs:#{both ? "#{at[0]}:#{what == "failure ordering" ? 28 : 23}" : "#{at[1]}:#{what == "failure ordering" ? 29 : 24}"}", "there is no such thing as #{name} #{what}")
+      Rust.panic_in("core/src/sync/atomic.rs:#{both ? "#{at[0]}:#{what == "failure ordering" ? 28 : 23}" : "#{at[1]}:#{what == "failure ordering" ? 29 : 24}"}", "there is no such thing as #{name} #{what}".freeze)
     end
 
     def compare_exchange(want, new, _, o, at = [4443, 4444])
@@ -4766,7 +4808,7 @@ module Rust
 
     def self.pair(bound = nil)
       c = bound ? new(bound) : Endless.new
-      Tuple[Sender.new(c), Receiver.new(c)]
+      Tuple[(bound ? SyncSender : Sender).new(c), Receiver.new(c)]
     end
 
     def initialize(bound)
@@ -4848,10 +4890,12 @@ module Rust
     def initialize(c) = @c = c
     def send(x) = @c.send(x)
     def try_send(x) = @c.try_send(x)
-    def deep_dup = (@c.leave { @c.senders += 1 }; Sender.new(@c))
+    def deep_dup = (@c.leave { @c.senders += 1 }; self.class.new(@c))
     def release = (c, @c = @c, nil; c&.leave { c.senders -= 1 })
-    def fmt_debug(f) = f.write_str("Sender { .. }")
+    def fmt_debug(f) = f.write_str("#{is_a?(SyncSender) ? "Sync" : ""}Sender { .. }")
   end
+
+  class SyncSender < Sender; end
 
   class Receiver
     def initialize(c) = @c = c
@@ -5015,13 +5059,19 @@ module Rust
 
     def run(deep: false, aborts: false, &main)
       @aborts = aborts # -C panic=abort
-      if deep && !ENV["RUBY_THREAD_VM_STACK_SIZE"] && File.file?($PROGRAM_NAME)
-        $stdout.flush
-        exec(STACK, RbConfig.ruby, $PROGRAM_NAME, *ARGV)
-      end
+      exec(STACK, RbConfig.ruby, $PROGRAM_NAME, *ARGV) if deep && !ENV["RUBY_THREAD_VM_STACK_SIZE"] && File.file?($PROGRAM_NAME)
+      Encoding.default_external = Encoding::UTF_8 # whatever the locale says
+      $stdout.sync = true # a line is out as soon as it is printed, whoever is waiting for it
+      %w[HUP INT QUIT ALRM TERM USR1 USR2].each { |s| end_by(s) }
       TracePoint.new(:raise) { |t| panic_starts(t.raised_exception, t) }.enable(target_thread: nil)
       return ::Thread.new { run_main(&main) }.join if deep
       run_main(&main)
+    end
+
+    # A signal ends a program there and then. Ruby would unwind, and run destructors.
+    def end_by(signal)
+      before = Signal.trap(signal, "SYSTEM_DEFAULT")
+      Signal.trap(signal, before) unless before == "DEFAULT" || before.nil?
     end
 
     def run_main
@@ -5054,6 +5104,7 @@ module Rust
       when ZeroDivisionError then e.backtrace&.first&.match?(/Integer#%|modulo|remainder/) ? "attempt to calculate the remainder with a divisor of zero" : "attempt to divide by zero"
       when SystemStackError then +"stack overflow"
       when KeyError then +"no entry found for key"
+      when SystemCallError then +"failed printing to stdout: #{SystemCallError.new(nil, e.errno).message} (os error #{e.errno})"
       when RangeError then e.instance_variable_get(:@text) || (e.message.start_with?("bignum too big") ? +"index out of bounds: the index is 2^63 or more" : e.message)
       when Unsaid then place_of(e).said || (word = WORDS[place_of(e).kind]) && "attempt to #{word} with overflow".freeze || e.message
       else e.message.sub(/\Aindex (\d+) outside of array bounds: -?\d+\.\.\.(\d+)\z/) { "index out of bounds: the len is #{$2} but the index is #{$1}" }
@@ -5101,7 +5152,7 @@ module Rust
     # Rust says what happened where a panic starts, before anything is dropped: TracePoint calls this
     # when the exception is raised. An event handler must not raise anything itself, a fiber may.
     def panic_starts(e, event = nil)
-      return if PANICS.none? { |c| c === e } || e.is_a?(SystemStackError) || e.instance_variable_defined?(:@told)
+      return if PANICS.none? { |c| c === e } || e.is_a?(SystemStackError) || (e.is_a?(SystemCallError) && !unprinted?(e)) || e.instance_variable_defined?(:@told)
       return (abort_with if @aborts) if e.is_a?(Panic) && e.silent
       e.instance_variable_set(:@told, true)
       huge = event if e.is_a?(RangeError) && e.message.start_with?("bignum too big")
@@ -5109,6 +5160,12 @@ module Rust
         note_index(e, huge.self, huge.binding) if huge
         tell(e)
       end.resume
+    end
+
+    # println! panics if it cannot print, as when nobody reads the other end of the pipe any more.
+    def unprinted?(e)
+      frames = e.backtrace_locations&.first(4)&.map(&:label) || []
+      frames.any? { |l| l.match?(/\A(Kernel#|IO#)?(puts|print|write)\z/) } && frames.none? { |l| l.include?("Sys") }
     end
 
     def tell(e)
@@ -5130,7 +5187,6 @@ module Rust
     end
 
     def abort_with(*lines)
-      $stdout.flush
       $stderr.puts(*lines) unless lines.empty?
       $stderr.flush
       Signal.trap(:ABRT, "SYSTEM_DEFAULT")
@@ -5141,6 +5197,7 @@ module Rust
     def place_of(e)
       e.instance_variable_get(:@at) || begin
         at = e.place if e.is_a?(Panic)
+        at = "std/src/io/stdio.rs:1162:9" if e.is_a?(SystemCallError)
         at = Place.new(*File.expand_path(at, STD_SOURCE).split(":").then { |f, l, c| [f, l.to_i, c.to_i] }) if at.is_a?(::String)
         at ||= panic_place(e.backtrace_locations || [])
         e.instance_variable_set(:@at, at)
@@ -5148,8 +5205,7 @@ module Rust
     end
 
     def default_panic_hook(text, at, e = nil, full = false)
-      $stdout.flush
-      $stderr.puts "\nthread '#{thread_name}' (#{::Thread.current.native_thread_id}) panicked at #{at}:\n#{text}"
+      $stderr.print "\nthread '#{thread_name}' (#{::Thread.current.native_thread_id}) panicked at #{at}:\n#{text}\n"
       if full || ENV.fetch("RUST_BACKTRACE", "0") != "0"
         $stderr.puts "stack backtrace:", (e&.backtrace || caller).first(40).map.with_index { |l, i| format("%4d: %s", i, l) }
       elsif !@noted
@@ -5450,7 +5506,6 @@ module Rust
     end
 
     def no_memory(bytes)
-      $stdout.flush
       warn "memory allocation of #{bytes} bytes failed"
       warn "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace" if ["0", nil].include?(ENV["RUST_BACKTRACE"])
       Signal.trap(:ABRT, "SYSTEM_DEFAULT")
@@ -5742,7 +5797,11 @@ module Rust
 
     def exit(code)
       LocalKey.finish if defined?(LocalKey)
-      $stdout.flush
+      begin
+        $stdout.flush
+      rescue SystemCallError
+        nil # nobody is left to be told
+      end
       exit!(code)
     end
 
@@ -6148,7 +6207,7 @@ module Rust
       panic_in("alloc/src/string.rs:3037:14", "a Display implementation returned an error unexpectedly: Error")
     end
 
-    def format_failed = panic_in("alloc/src/fmt.rs:657:14", "a formatting trait implementation returned an error when the underlying stream did not: Error")
+    def format_failed = panic_in("alloc/src/fmt.rs:657:14", +"a formatting trait implementation returned an error when the underlying stream did not: Error")
 
     # The shortest decimal that reads back as this float: its digits, and where the point goes.
     # ["123", 1] is 1.23.
@@ -6315,7 +6374,6 @@ module Rust
     # ---- assertions ----
 
     def dbg(place, x)
-      $stdout.flush
       $stderr.puts "#{place}#{debug(x, spec("#?"))}"
       x
     end

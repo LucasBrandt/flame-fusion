@@ -1,0 +1,64 @@
+a abinner 1
+cd b
+a abinner 2
+cd b
+inner 3
+["ab5c\n"]
+["ab5c\n", "dexyz\nq\n"]
+Ok(3)
+LineWriter { writer: L(["ab5c\n", "dexyz\nq\n", "r", "u\n\n"]), buffer: 0/1024, .. }
+["ab5c\n", "dexyz\nq\n", "r", "u\n\n", "FL"]
+["ab5c\nde", "    ", "5\"xx"]
+[34]
+["ab5c", " ", " ", " ", "6", "\"", "q", "\\n", "\"", "1", ".", "00"]
+["(\n", "    ", "1", ",\n", "    ", "\"", "a", "\"", ",\n", ")", "\n"]
+Err(Custom { kind: Other, error: "full" }) -1
+Err(Custom { kind: Other, error: "full" })
+Ok(())
+[101, 102]
+Err(Custom { kind: Other, error: "full" })
+full Custom { kind: Other, error: "full" } 
+Custom { kind: Other, error: "full" } Ok([101, 102])
+Err(Custom { kind: Other, error: "x" }) "abc"
+Ok(1) "abcd"
+Ok("ab")
+Err(Custom { kind: Other, error: "x" })
+Ok("d")
+Ok("")
+Ok("e\r")
+Ok([97, 98])
+Err(Custom { kind: Other, error: "x" })
+Ok([100])
+Ok([])
+[97, 99, 100]
+Take { inner: [108, 111, 32, 119, 111, 114, 108, 100], len: 5, limit: 2 } 2
+lo world
+Ok(2) BufReader { reader: Cursor { inner: [48, 49, 50, 51, 52, 53, 54, 55, 56, 57], pos: 3 }, buffer: 1/3 }
+[] 3
+[49, 50] 3
+Ok(5)
+Ok([53, 54, 55])
+Err(Error { kind: InvalidInput, message: "invalid seek to a negative or overflowing position" })
+entity not found Kind(NotFound) NotFound false
+other error Kind(Other) Other false
+unexpected end of file Kind(UnexpectedEof) UnexpectedEof false
+Os { code: 1, kind: PermissionDenied, message: "Operation not permitted" } Operation not permitted (os error 1)
+Os { code: 2, kind: NotFound, message: "No such file or directory" } No such file or directory (os error 2)
+Os { code: 13, kind: PermissionDenied, message: "Permission denied" } Permission denied (os error 13)
+Os { code: 17, kind: AlreadyExists, message: "File exists" } File exists (os error 17)
+Os { code: 20, kind: NotADirectory, message: "Not a directory" } Not a directory (os error 20)
+Os { code: 21, kind: IsADirectory, message: "Is a directory" } Is a directory (os error 21)
+Os { code: 22, kind: InvalidInput, message: "Invalid argument" } Invalid argument (os error 22)
+Os { code: 28, kind: StorageFull, message: "No space left on device" } No space left on device (os error 28)
+Os { code: 32, kind: BrokenPipe, message: "Broken pipe" } Broken pipe (os error 32)
+Os { code: -5, kind: Uncategorized, message: "Unknown error: -5" } Unknown error: -5 (os error -5)
+Os { code: 5000, kind: Uncategorized, message: "Unknown error: 5000" } Unknown error: 5000 (os error 5000)
+Custom { kind: InvalidData, error: Os { code: 2, kind: NotFound, message: "No such file or directory" } } No such file or directory (os error 2) None
+Ok(Os { code: 2, kind: NotFound, message: "No such file or directory" })
+Os {
+    code: 2,
+    kind: NotFound,
+    message: "No such file or directory",
+}
+zabtrue
+no newline ab

@@ -345,6 +345,7 @@ pub trait Read {
         let mut max = DEFAULT_BUF_SIZE;
         let mut cap = first_cap;
         let mut probed = false;
+        let mut ready = start; // up to where a longer read has been already
         loop {
             if cap - buf.len() < 32 && (cap == first_cap || !probed) {
                 let mut probe = [0u8; 32];
@@ -361,14 +362,17 @@ pub trait Read {
                 }
                 buf.extend_from_slice(&probe[..n]);
                 cap = capacity_of(buf);
+                ready = buf.len();
                 continue;
             }
             probed = true;
             if cap - buf.len() < 32 {
                 reserve(buf, 32);
                 cap = capacity_of(buf);
+                ready = buf.len();
             }
-            let ask = max.min(cap - buf.len());
+            let ask = if ready > buf.len() + 32 { ready - buf.len() } else { max.min(cap - buf.len()) };
+            ready = buf.len() + ask;
             let mut chunk = vec![0u8; ask];
             let n = loop {
                 match self.read(&mut chunk) {
@@ -381,7 +385,7 @@ pub trait Read {
                 return Ok(buf.len() - start);
             }
             buf.extend_from_slice(&chunk[..n]);
-            if ask >= max && n == ask {
+            if n == max {
                 max = max.saturating_mul(2);
             }
         }
@@ -760,9 +764,9 @@ impl<B: BufRead> Iterator for Lines<B> {
 // Calls back with each piece of text, until one is refused.
 #[rb("$1.deliver")]
 fn deliver<F: Fn(&str, bool) -> std::result::Result<(), FmtError>>(args: fmt::Arguments<'_>, f: F) -> std::result::Result<(), FmtError>;
-// The text in one go if it fits and nobody can tell, and in std's pieces otherwise.
-#[rb("Rust::Sys.pieces($1, $2)")]
-fn pieces(args: fmt::Arguments<'_>, room: usize) -> Vec<String>;
+// The text in one go, if there is room for it and nobody can tell.
+#[rb("Rust::Sys.at_once($1, $2)")]
+fn at_once(args: &fmt::Arguments<'_>, room: usize) -> Option<String>;
 
 pub trait Write {
     fn write(&mut self, buf: &[u8]) -> Result<usize>;
@@ -883,6 +887,13 @@ impl Read for &[u8] {
         *self = &[];
         Ok(n)
     }
+
+    fn read_to_string(&mut self, buf: &mut String) -> Result<usize> {
+        let text = text_of(self).ok_or(not_utf8())?;
+        buf.push_str(&text);
+        *self = &[];
+        Ok(text.len())
+    }
 }
 
 impl BufRead for &[u8] {
@@ -957,15 +968,27 @@ impl Write for Vec<u8> {
 
 impl Read for VecDeque<u8> {
     fn read(&mut self, buf: &mut [u8]) -> Result<usize> {
-        let n = buf.len().min(self.len());
-        for slot in buf[..n].iter_mut() {
-            *slot = self.pop_front().unwrap();
-        }
+        let mut front = self.as_slices().0;
+        let n = front.read(buf)?;
+        self.drain(..n);
         Ok(n)
     }
 
-    fn read_vectored(&mut self, bufs: &mut [IoSliceMut<'_>]) -> Result<usize> {
-        read_each(self, bufs)
+    fn read_exact(&mut self, buf: &mut [u8]) -> Result<()> {
+        if self.len() < buf.len() {
+            self.clear();
+            return Err(plain_error(ErrorKind::UnexpectedEof, "failed to fill whole buffer"));
+        }
+        for (slot, byte) in buf.iter_mut().zip(self.drain(..buf.len())) {
+            *slot = byte;
+        }
+        Ok(())
+    }
+
+    fn read_to_end(&mut self, buf: &mut Vec<u8>) -> Result<usize> {
+        let n = self.len();
+        buf.extend(self.drain(..));
+        Ok(n)
     }
 }
 
@@ -1173,6 +1196,13 @@ impl<T: AsRef<[u8]>> Read for Cursor<T> {
         self.pos += data.len() as u64;
         Ok(data.len())
     }
+
+    fn read_to_string(&mut self, buf: &mut String) -> Result<usize> {
+        let text = text_of(&self.inner.as_ref()[self.start()..]).ok_or(not_utf8())?;
+        buf.push_str(&text);
+        self.pos += text.len() as u64;
+        Ok(text.len())
+    }
 }
 
 impl<T: AsRef<[u8]>> BufRead for Cursor<T> {
@@ -1211,9 +1241,6 @@ impl<T: AsRef<[u8]>> Seek for Cursor<T> {
 
 // Overwrites from `pos` on, and grows the vector if need be.
 fn write_growing(pos: &mut u64, vec: &mut Vec<u8>, buf: &[u8]) -> Result<usize> {
-    if buf.is_empty() {
-        return Ok(0);
-    }
     let at = *pos as usize;
     if vec.len() < at {
         vec.resize(at, 0);
@@ -1559,10 +1586,10 @@ impl<W: Write> BufWriter<W> {
 
 impl<W: Write> Write for BufWriter<W> {
     fn write_fmt(&mut self, args: fmt::Arguments<'_>) -> Result<()> {
-        for p in pieces(args, self.cap - self.buf.len()) {
-            self.write_all(p.as_bytes())?;
+        match at_once(&args, self.cap - self.buf.len()) {
+            Some(text) => self.write_all(text.as_bytes()),
+            None => self.write_fmt_pieces(args),
         }
-        Ok(())
     }
 
     fn write(&mut self, buf: &[u8]) -> Result<usize> {
@@ -1896,7 +1923,134 @@ impl Write for &PipeWriter {
     }
 }
 
+// What std does by specialization: a reader that has a buffer of its own hands that over, and a writer that has one is
+// read into.
+trait Poured: Read {
+    fn held_room(&self) -> usize;
+    fn pour_into<W: Write + ?Sized>(&mut self, to: &mut W) -> Result<u64>;
+}
+
+impl<T: Read + ?Sized> Poured for T {
+    fn held_room(&self) -> usize {
+        0
+    }
+
+    fn pour_into<W: Write + ?Sized>(&mut self, _to: &mut W) -> Result<u64> {
+        unreachable!()
+    }
+}
+
+impl Poured for &[u8] {
+    fn held_room(&self) -> usize {
+        usize::MAX
+    }
+
+    fn pour_into<W: Write + ?Sized>(&mut self, to: &mut W) -> Result<u64> {
+        to.write_all(self)?;
+        let n = self.len();
+        *self = &[];
+        Ok(n as u64)
+    }
+}
+
+impl Poured for VecDeque<u8> {
+    fn held_room(&self) -> usize {
+        usize::MAX
+    }
+
+    fn pour_into<W: Write + ?Sized>(&mut self, to: &mut W) -> Result<u64> {
+        let (a, b) = self.as_slices();
+        to.write_all(a)?;
+        to.write_all(b)?;
+        let n = self.len();
+        self.clear();
+        Ok(n as u64)
+    }
+}
+
+impl<R: Read> Poured for BufReader<R> {
+    fn held_room(&self) -> usize {
+        self.cap
+    }
+
+    fn pour_into<W: Write + ?Sized>(&mut self, to: &mut W) -> Result<u64> {
+        let mut n = 0;
+        loop {
+            match self.fill_buf() {
+                Ok(_) => {}
+                Err(e) if e.is_interrupted() => continue,
+                Err(e) => return Err(e),
+            }
+            if self.buffer().is_empty() {
+                return Ok(n);
+            }
+            to.write_all(self.buffer())?;
+            n += self.buffer().len() as u64;
+            self.discard_buffer();
+        }
+    }
+}
+
+trait Filled: Write {
+    fn room(&self) -> usize;
+    fn fill_from<R: Read + ?Sized>(&mut self, from: &mut R) -> Result<u64>;
+}
+
+impl<T: Write + ?Sized> Filled for T {
+    fn room(&self) -> usize {
+        0
+    }
+
+    fn fill_from<R: Read + ?Sized>(&mut self, from: &mut R) -> Result<u64> {
+        copy_through(from, self)
+    }
+}
+
+impl Filled for Vec<u8> {
+    fn room(&self) -> usize {
+        self.capacity() - self.len()
+    }
+
+    fn fill_from<R: Read + ?Sized>(&mut self, from: &mut R) -> Result<u64> {
+        from.read_to_end(self).map(|n| n as u64)
+    }
+}
+
+impl<W: Write> Filled for BufWriter<W> {
+    fn room(&self) -> usize {
+        self.cap
+    }
+
+    fn fill_from<R: Read + ?Sized>(&mut self, from: &mut R) -> Result<u64> {
+        if self.cap < DEFAULT_BUF_SIZE {
+            return copy_through(from, self);
+        }
+        let mut n = 0;
+        loop {
+            if self.cap - self.buf.len() < DEFAULT_BUF_SIZE {
+                self.flush_buf()?;
+                continue;
+            }
+            let mut chunk = vec![0u8; self.cap - self.buf.len()];
+            match from.read(&mut chunk) {
+                Ok(0) => return Ok(n),
+                Ok(k) => {
+                    self.buf.extend_from_slice(&chunk[..k]);
+                    n += k as u64;
+                }
+                Err(e) if e.is_interrupted() => {}
+                Err(e) => return Err(e),
+            }
+        }
+    }
+}
+
 pub fn copy<R: Read + ?Sized, W: Write + ?Sized>(reader: &mut R, writer: &mut W) -> Result<u64> {
+    let held = <R as Poured>::held_room(reader);
+    if held >= DEFAULT_BUF_SIZE && held >= <W as Filled>::room(writer) { <R as Poured>::pour_into(reader, writer) } else { <W as Filled>::fill_from(writer, reader) }
+}
+
+fn copy_through<R: Read + ?Sized, W: Write + ?Sized>(reader: &mut R, writer: &mut W) -> Result<u64> {
     let mut buf = vec![0u8; DEFAULT_BUF_SIZE];
     let mut len = 0;
     loop {
@@ -1947,6 +2101,11 @@ impl Seek for Empty {
 }
 
 impl Write for Empty {
+    // Nobody looks at the arguments.
+    fn write_fmt(&mut self, _args: fmt::Arguments<'_>) -> Result<()> {
+        Ok(())
+    }
+
     fn write(&mut self, buf: &[u8]) -> Result<usize> {
         Ok(buf.len())
     }
@@ -1979,6 +2138,14 @@ impl Read for Repeat {
         Ok(buf.len())
     }
 
+    fn read_to_end(&mut self, _buf: &mut Vec<u8>) -> Result<usize> {
+        Err(ErrorKind::OutOfMemory.into())
+    }
+
+    fn read_to_string(&mut self, _buf: &mut String) -> Result<usize> {
+        Err(ErrorKind::OutOfMemory.into())
+    }
+
     fn read_vectored(&mut self, bufs: &mut [IoSliceMut<'_>]) -> Result<usize> {
         read_each(self, bufs)
     }
@@ -1998,6 +2165,11 @@ pub const fn sink() -> Sink {
 }
 
 impl Write for Sink {
+    // Nobody looks at the arguments.
+    fn write_fmt(&mut self, _args: fmt::Arguments<'_>) -> Result<()> {
+        Ok(())
+    }
+
     fn write(&mut self, buf: &[u8]) -> Result<usize> {
         Ok(buf.len())
     }
@@ -2012,6 +2184,11 @@ impl Write for Sink {
 }
 
 impl Write for &Sink {
+    // Nobody looks at the arguments.
+    fn write_fmt(&mut self, _args: fmt::Arguments<'_>) -> Result<()> {
+        Ok(())
+    }
+
     fn write(&mut self, buf: &[u8]) -> Result<usize> {
         Ok(buf.len())
     }

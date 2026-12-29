@@ -54,6 +54,7 @@ pub struct Gen {
     ahead: Vec<String>,          // what a format string needs done before it
     settled: Vec<(usize, String)>, // format arguments that are in a variable by now
     pub test: bool,
+    interrupts: bool, // some Display or Debug prints, or panics on purpose: what is printed goes piece by piece, too
     streams: bool, // some formatting may fail or be watched, so `write!` has to go piece by piece
     fails: bool,   // the program makes a fmt::Error somewhere
     sinks: bool,   // the program has its own fmt::Write
@@ -681,6 +682,7 @@ impl Gen {
         let mut words: HashSet<String> = HashSet::new();
         let mut huge = false;
         let mut splices = false;
+        let mut noisy: HashSet<String> = HashSet::new();
         for (name, b, _) in bodies.iter().filter(|(_, _, line)| !is_lib_line(*line)) {
             let mut seen: HashSet<String> = HashSet::new();
             walk_block(b, &mut |e| match &e.kind {
@@ -699,6 +701,12 @@ impl Gen {
                     if path.canon.len() > 1 || !GROWN.contains(&last.as_str()) {
                         seen.insert(last.clone());
                     }
+                    if last == "stdout" || last == "stderr" {
+                        noisy.insert(name.to_string());
+                    }
+                }
+                ExprKind::Macro(m, _) if ["println", "print", "eprintln", "eprint", "dbg", "panic", "unreachable", "todo", "unimplemented"].contains(&m.as_str()) => {
+                    noisy.insert(name.to_string());
                 }
                 ExprKind::Call(f, _) => {
                     let named = match &f.kind {
@@ -723,6 +731,14 @@ impl Gen {
         self.sinks = p.impls.iter().any(|im| !is_lib_line(im.line) && im.trait_ty.as_ref().map(|t| con_name(t) == "std::fmt::Write").unwrap_or(false));
         self.fails = words.contains("FmtError");
         self.streams = self.sinks || self.fails;
+        while !noisy.contains("fmt") {
+            let more: Vec<String> = calls.iter().filter(|(n, seen)| !noisy.contains(*n) && seen.iter().any(|s| noisy.contains(s))).map(|(n, _)| n.clone()).collect();
+            if more.is_empty() {
+                break;
+            }
+            noisy.extend(more);
+        }
+        self.interrupts = noisy.contains("fmt");
         let channel = words.contains("channel") || words.contains("sync_channel");
         self.counts = ["unwrap_or_clone", "increment_strong_count", "decrement_strong_count", "from_raw", "downgrade", "new_cyclic", "strong_count", "try_unwrap", "make_mut", "get_mut", "into_inner"].iter().any(|w| words.contains(*w));
         self.asks_error = ["downcast_ref", "downcast_mut", "downcast", "is"].iter().any(|w| words.contains(*w));
@@ -4610,7 +4626,7 @@ impl Gen {
                 self.in_matches = outer;
                 s
             }
-            "println" | "print" | "eprintln" | "eprint" if self.fails && self.may_fail(&args[0]) => {
+            "println" | "print" | "eprintln" | "eprint" if (self.fails || self.interrupts) && self.may_fail(&args[0]) => {
                 let to = if name.starts_with('e') { "$stderr" } else { "$stdout" };
                 format!("Rust.print_pieces({}, {}{})", to, self.arguments(&args[0]), if name.ends_with("ln") { ", \"\\n\"" } else { "" })
             }
@@ -4661,12 +4677,12 @@ impl Gen {
                 if self.cx.res.contains_key(&e.id) {
                     // Most of std's own writers take the text as a whole.
                     let sig = &self.cx.sigs[self.cx.res[&e.id].callee.sig];
-                    self.flat = !sig.in_trait && sig.trait_name == "std::Write" && is_lib_line(self.cx.defs[self.cx.res[&e.id].callee.sig].line) && sig.owner != "std::BufWriter";
+                    self.flat = !sig.in_trait && sig.trait_name == "std::Write" && is_lib_line(self.cx.defs[self.cx.res[&e.id].callee.sig].line) && !["std::BufWriter", "std::Empty", "std::Sink"].contains(&sig.owner.as_str());
                     let pieces = match &args[1].kind {
                         ExprKind::Macro(_, f) => &f[0],
                         _ => &args[1],
                     };
-                    if self.flat && self.fails && self.may_fail(pieces) {
+                    if self.flat && (self.fails || self.interrupts) && self.may_fail(pieces) {
                         // Only the trait's own way notices a Display that gives up halfway.
                         self.flat = false;
                         if let Some(id) = self.cx.under("std::Write", "write_fmt_pieces").first().copied() {

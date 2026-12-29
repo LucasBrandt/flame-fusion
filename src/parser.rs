@@ -4,12 +4,12 @@ use std::rc::Rc;
 use crate::ast::*;
 use crate::infer::{is_con, subst_con, FMT_TRAITS};
 use crate::bridge::{main_of, read_header, Bridge, Export};
-use crate::lexer::{lex, Tok, T};
+use crate::lexer::{lex, raw_name, Tok, T};
 use crate::crates::{cfg_true, Attrs, Crate};
 use crate::library::{file_names, library_of, mentions};
 use crate::macros::{hidden, is_hidden, MacroDef, Proc};
 use crate::prelude::{words, Late};
-use crate::tokens::tokens_text;
+use crate::tokens::{expr_text, tokens_text};
 use crate::modules::{group_end, item_at, visibility, Modules};
 
 pub struct Parser {
@@ -209,7 +209,7 @@ pub fn parse_crates(crates: Vec<Crate>, std: &Parser, bridge: Bridge) -> Parser 
             p.mods.taken.insert(n.clone());
         }
     }
-    for n in ["Iterator", "Array", "tuple", "Box", "Arc", "ArcWeak", "Guard", "Lazy", "Cow", "ManuallyDrop", "Pin", "Future", "Layout", "ThreadId", "Copy", "Clone", "Debug", "Display", "Ord", "Error", "Add", "Mul"] {
+    for n in ["Iterator", "Array", "tuple", "Box", "Arc", "ArcWeak", "Guard", "Lazy", "Cow", "ManuallyDrop", "Pin", "Future", "Layout", "ThreadId", "Copy", "Clone", "Debug", "Display", "Ord", "Error", "Add", "Mul", "Ref", "RefMut", "PeekMut", "MutexGuard", "RwLockReadGuard", "RwLockWriteGuard", "Weak", "Result", "IntoIterator", "DoubleEndedIterator", "ExactSizeIterator", "FusedIterator", "Fn", "FnMut", "FnOnce", "AsyncFn", "AsyncFnMut", "AsyncFnOnce", "Send", "Sync", "Unpin", "UnwindSafe", "RefUnwindSafe", "Any"] {
         p.mods.taken.insert(n.to_string());
     }
     for n in ["i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "f32", "f64", "bool", "char", "str"] {
@@ -1133,9 +1133,12 @@ impl Parser {
             if name == "thread_local" {
                 self.pos += 1;
                 while !self.is(")") && !self.is("}") {
-                    self.attrs();
+                    let off = self.attrs().off;
                     self.visibility();
                     let mut c = self.const_def();
+                    if off {
+                        continue;
+                    }
                     c.name = self.define_value(&c.name);
                     c.ty = con1("LocalKey", c.ty);
                     self.prog.consts.push(c);
@@ -3609,7 +3612,7 @@ impl Parser {
             "assert" => {
                 let from = self.pos;
                 args.push(self.expr());
-                let text = tokens_text(&self.toks[from..self.pos].to_vec());
+                let text = expr_text(&self.toks[from..self.pos]);
                 self.eat(",");
                 if self.is(close) {
                     // Told apart from a message by the unit after it.
@@ -3757,12 +3760,13 @@ impl Parser {
         }
         let name = &crate::lexer::raw_name(name); // `{type}` is about `r#type`
         for (i, n) in names.iter().enumerate() {
-            if n == name {
+            if n.trim_start_matches("r#") == name {
                 return args[i].clone();
             }
         }
-        let local = if mark > 0 { self.marked(name, mark) } else { name.to_string() };
-        let p = self.path_of(vec![name.to_string()], local);
+        let name = raw_name(name); // `{type}` is about `r#type`
+        let local = if mark > 0 { self.marked(&name, mark) } else { name.clone() };
+        let p = self.path_of(vec![name], local);
         self.mk(line, ExprKind::Path(p))
     }
 

@@ -26,7 +26,7 @@ pub struct Tok {
     pub krate: usize, // whose source it comes from
     pub gap: bool,    // whether white space comes after it
     pub col: usize,
-    pub raw: String, // strings and chars as they were written
+    pub raw: String, // strings, chars and `r#name` as they were written
 }
 
 pub struct Lexer<'a> {
@@ -249,6 +249,8 @@ impl Lexer<'_> {
             self.pos += 2;
             let word = self.word().to_string();
             self.push(T::Ident, raw_name(&word));
+            let last = self.toks.len() - 1;
+            self.toks[last].raw = format!("r#{}", word);
         } else if c == b'b' && self.peek(1) == b'\'' {
             self.pos += 2;
             let ch = self.char_body();
@@ -511,11 +513,11 @@ impl Lexer<'_> {
             }
             if self.peek(1) == b'\n' {
                 self.pos += 1;
-                while self.char_here().is_whitespace() {
+                while [b' ', b'\t', b'\n', b'\r'].contains(&self.peek(0)) {
                     if self.peek(0) == b'\n' {
                         self.line += 1;
                     }
-                    self.pos += self.char_here().len_utf8();
+                    self.pos += 1;
                 }
                 continue;
             }
@@ -537,7 +539,9 @@ impl Lexer<'_> {
         let first = if self.peek(1) < 128 { 1 } else { self.src[self.pos + 1..].chars().next().unwrap().len_utf8() };
         self.pos += 1;
         if self.peek(0) != b'\\' && self.peek(first) != b'\'' {
-            let s = self.word().to_string();
+            let raw = self.peek(0) == b'r' && self.peek(1) == b'#' && self.at_word(2);
+            self.pos += if raw { 2 } else { 0 };
+            let s = if raw { raw_name(self.word()) } else { self.word().to_string() };
             self.push(T::Life, s);
             return;
         }

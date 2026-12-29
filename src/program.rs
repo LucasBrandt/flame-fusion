@@ -1128,7 +1128,7 @@ impl Gen {
     }
 
     fn settle_names(&mut self) {
-        for _ in 0..30 {
+        for round in 0..30 {
             let mut changed = false;
             let apart = self.split.len();
             let mut families: HashMap<String, Vec<usize>> = HashMap::new();
@@ -1228,6 +1228,9 @@ impl Gen {
             }
             if !changed {
                 return;
+            }
+            if round == 29 {
+                die(0, "the names of the functions here do not settle, which is a bug of Verneuil's");
             }
             if self.split.len() > apart {
                 // What only differed until those classes were told apart goes back to one name: two versions
@@ -1606,9 +1609,10 @@ impl Gen {
         let head = format!("class {} < Rust::Struct\n  {} {}", type_name(&s.name), macro_name, names.join(", "));
         let head = head.trim_end().to_string();
         let raw = match s.name.rfind("::") {
-            Some(i) => s.name[i + 2..].to_string(),
-            None => s.name.clone(),
+            Some(i) => &s.name[i + 2..],
+            None => s.name.as_str(),
         };
+        let raw = raw.trim_start_matches("r#");
         let head = if type_name(&s.name).trim_start_matches("Std::") == raw { head } else { format!("{}\n  named_in_rust \"{}\"", head, raw) };
         let head = if self.splits_order(&s.name) { format!("{}\n  include Rust::SplitOrder", head) } else { head };
         match written_names(&s.fields) {
@@ -1626,12 +1630,13 @@ impl Gen {
         for (v, d) in e.variants.iter().zip(discrs) {
             let name = type_name(&v.name);
             let discr = if v.discr.is_some() { format!(", {}", d) } else { String::new() };
+            let said = v.name.trim_start_matches("r#");
             let line = match v.shape {
-                Shape::Unit => format!("  {} = unit(:{}{})", name, v.name, discr),
-                Shape::Tuple => format!("  {} = tuple(:{}, {}{})", name, v.name, v.fields.len(), discr),
+                Shape::Unit => format!("  {} = unit(:{}{})", name, said, discr),
+                Shape::Tuple => format!("  {} = tuple(:{}, {}{})", name, said, v.fields.len(), discr),
                 Shape::Named => {
                     let names: Vec<String> = v.fields.iter().map(|f| format!(":{}", ident(&f.name))).collect();
-                    format!("  {} = named(:{}, {}{})", name, v.name, names.join(", "), discr.replace(", ", ", discr: "))
+                    format!("  {} = named(:{}, {}{})", name, said, names.join(", "), discr.replace(", ", ", discr: "))
                 }
             };
             lines.push(line);

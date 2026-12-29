@@ -1,0 +1,14 @@
+type fn(1) match { in: 1, x: 2 } plain
+struct { mod: 0, self_: 0, end: 0, class: 0 } abc(1)
+match {
+    in: 1,
+    x: 2,
+}
+3 3
+-5 -4 C 5 3
+None Some(1) Ok Err
+as box b ["r#as", "r#box", "b"]
+4 5
+raw_names::E
+true
+1

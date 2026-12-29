@@ -128,7 +128,11 @@ module Rust
     def getcwd = try { Path[native(Dir.pwd)] }
     def chdir(path) = try { Dir.chdir(path.s); nil }
     def program = Path[native(File.expand_path($PROGRAM_NAME))]
-    def home = (h = ENV["HOME"]) && !h.empty? ? Some[Path[native(h)]] : None
+
+    def home
+      dir = ENV["HOME"].then { |h| h.nil? || h.empty? ? (require "etc"; Etc.getpwuid&.dir) : h }
+      dir ? Some[Path[native(dir)]] : None
+    end
 
     def tmpdir
       return Path[native(ENV["TMPDIR"])] if ENV["TMPDIR"]
@@ -142,14 +146,10 @@ module Rust
 
     # ---- the standard streams ----
 
-    def pieces(args, room)
-      if args.plain?
-        text = args.to_s
-        return [text] if text.bytesize < room
-      end
-      out = []
-      args.deliver { |s, _| out << s.dup; Formatter::FINE }
-      out
+    def at_once(args, room)
+      return None unless args.plain?
+      text = args.to_s
+      text.bytesize < room ? Some[text] : None
     end
 
     def stdin_fill
@@ -169,38 +169,6 @@ module Rust
       try do
         line = $stdin.gets || ""
         line.valid_encoding? ? (buf << line; Some[line.bytesize]) : None
-      end
-    end
-
-    # When other processes write to the same place, or this one ends early, it matters that Rust
-    # writes whole lines as they come, and keeps up to 1024 bytes of an unfinished one.
-    module ByLine
-      def self.extended(io)
-        io.sync = true
-        io.instance_variable_set(:@rest, "".b)
-      end
-
-      def write(*parts)
-        s = parts.map { |x| x.to_s.b }.join
-        size = s.bytesize
-        cut = (s.rindex("\n") || -1) + 1
-        if cut > 0
-          super(@rest + s[0, cut])
-          @rest = "".b
-          s = s[cut..]
-        end
-        if @rest.bytesize + s.bytesize > 1024
-          super(@rest)
-          @rest = "".b
-        end
-        s.bytesize >= 1024 ? super(s) : @rest << s
-        size
-      end
-
-      def flush
-        rest, @rest = @rest, "".b
-        IO.instance_method(:write).bind_call(self, rest) unless rest.empty?
-        super
       end
     end
 
@@ -275,11 +243,14 @@ module Rust
 
     def frames = caller_locations(3).reject { |l| l.path.start_with?("<") }.map { |l| Tuple[+(l.label || "main"), "#{l.path}:#{l.lineno}"] }
 
-    def signal_name(n) = (name = Signal.signame(n)) ? Some["SIG#{name}"] : None
+    def signal_name(n) = n > 0 && (name = Signal.signame(n)) ? Some["SIG#{name}"] : None
 
     # How Process.spawn and exec like their arguments.
     def command(argv, vars, clear, dir)
+      # Nobody checks the names: a variable `a=b` with the value c is one called a in the end.
+      vars, odd = vars.partition { |k, _| !k.empty? && !k.include?("=") }
       env = vars.to_h { |k, v| [k, v.some? ? v.unwrap : nil] }
+      odd.each { |k, v| k, rest = k.split("=", 2); env[k] ||= "#{rest}=#{v.unwrap}" if v.some? && rest && !k.empty? }
       opts = { unsetenv_others: clear, close_others: true }
       opts[:chdir] = dir.unwrap.s if dir.some?
       env["VERNEUIL_ARG0"] = argv[1] if (again = itself?(argv[0].include?("/") ? File.expand_path(argv[0], opts[:chdir] || ".") : argv[0])) && argv[1] != argv[0]
@@ -403,7 +374,7 @@ module Rust
 
     def accept(sock)
       try do
-        io, addr = sock.instance_variable_get(:@nonblocking) ? sock.accept_nonblock : sock.accept
+        io, addr = manner(sock)[:nonblocking] ? sock.accept_nonblock : sock.accept
         io.binmode
         Tuple[io, numbers(addr)]
       end
@@ -416,7 +387,7 @@ module Rust
     def receive(sock, n, peek)
       try do
         flags = peek ? ::Socket::MSG_PEEK : 0
-        data, from = patiently(sock, :read) { sock.instance_variable_get(:@nonblocking) ? sock.recvfrom_nonblock(n, flags) : sock.recvfrom(n, flags) }
+        data, from = patiently(sock, :read) { manner(sock)[:nonblocking] ? sock.recvfrom_nonblock(n, flags) : sock.recvfrom(n, flags) }
         Tuple[data.to_s.bytes, from&.ip? ? numbers(from) : Tuple[+"0.0.0.0", 0, 0]]
       end
     end
@@ -439,7 +410,7 @@ module Rust
 
     def unix_accept(sock)
       try do
-        io, addr = sock.instance_variable_get(:@nonblocking) ? sock.accept_nonblock : sock.accept
+        io, addr = manner(sock)[:nonblocking] ? sock.accept_nonblock : sock.accept
         io.binmode
         Tuple[io, unix_path(addr)]
       end
@@ -456,14 +427,19 @@ module Rust
     def socket_name(sock, peer) = try { numbers(peer ? sock.remote_address : sock.local_address) }
     def shutdown(sock, how) = try { sock.shutdown({ "read" => :RD, "write" => :WR, "both" => :RDWR }[how]); nil }
 
-    def set_timeout(io, which, ns) = (io.instance_variable_set(which == "read" ? :@read_timeout : :@write_timeout, ns.unwrap_or(nil)); nil)
-    def timeout(io, which) = (ns = io.instance_variable_get(which == "read" ? :@read_timeout : :@write_timeout)) ? Some[ns] : None
+    # How a socket reads and writes. That is up to the socket, however many handles there are to it, and a
+    # copy of an IO has the same instance variables.
+    def manner(io) = io.instance_variable_get(:@manner) || io.instance_variable_set(:@manner, {})
+
+    # The system counts in microseconds, and in at least one of them.
+    def set_timeout(io, which, ns) = (manner(io)[which.to_sym] = ns.some? ? [ns.unwrap / 1000, 1].max * 1000 : nil; nil)
+    def timeout(io, which) = (ns = manner(io)[which.to_sym]) ? Some[ns] : None
 
     def set_nonblocking(io, on)
       require "io/nonblock"
       try do
         io.nonblock = on
-        io.instance_variable_set(:@nonblocking, on)
+        manner(io)[:nonblocking] = on
         nil
       end
     end
@@ -496,21 +472,22 @@ module Rust
 
     # Ruby likes its pipes and sockets non-blocking; Rust's only are if the program says so.
     def patiently(io, how)
-      raise Errno::EAGAIN if io.instance_variable_get(how == :read ? :@read_timeout : :@write_timeout) && !ready(io, how)
+      raise Errno::EAGAIN if manner(io)[how] && !ready(io, how)
       yield
     rescue Errno::EAGAIN
-      raise if io.instance_variable_get(:@nonblocking) || !ready(io, how)
+      raise if manner(io)[:nonblocking] || !ready(io, how)
       retry
     end
 
     def ready(io, how)
-      ns = io.instance_variable_get(how == :read ? :@read_timeout : :@write_timeout)
+      ns = manner(io)[how]
       limit = ns && Rational(ns, 1_000_000_000)
       how == :read ? io.wait_readable(limit) : io.wait_writable(limit)
     end
 
     def read(io, n)
       try do
+        raise Errno::EBADF if n == 0 && io.is_a?(::File) && io.fcntl(3) & 3 == 1 # F_GETFL: only for writing
         n == 0 ? [] : patiently(io, :read) { io.sysread(n) }.bytes
       rescue EOFError
         []
@@ -538,9 +515,12 @@ module Rust
     def release(io) = (io.autoclose = false; io.fileno)
     def close(io) = (io.close unless io.closed?; nil)
     def pipe = try { Tuple[*IO.pipe(binmode: true)] }
-    def duplicate(io) = try { io.dup }
+    def duplicate(io) = try { manner(io); io.dup }
     def sync(io, metadata) = try { metadata ? io.fsync : io.fdatasync; nil }
-    def truncate(io, size) = try { io.truncate(size); nil }
+    def truncate(io, size)
+      try { io.truncate(size); nil }.then { |r| r.is_a?(Err) && r.unwrap_err == Errno::EBADF::Errno ? Err[Errno::EINVAL::Errno] : r }
+    end
+
     def seek(io, offset, whence) = try { io.sysseek(offset, whence) }
     def pwrite(io, bytes, offset) = try { io.pwrite(bytes.to_a.pack("C*"), offset) }
 
@@ -608,7 +588,15 @@ module Rust
     end
 
     def rename(from, to) = try { File.rename(from.s, to.s); nil }
-    def link(from, to) = try { File.link(from.s, to.s); nil }
+
+    # macOS would link to what a symbolic link leads to; Rust asks for the link itself, and another one like it is as good.
+    def link(from, to)
+      try do
+        OS == "macos" && File.symlink?(from.s) ? File.symlink(File.readlink(from.s), to.s) : File.link(from.s, to.s)
+        nil
+      end
+    end
+
     def symlink(from, to) = try { File.symlink(from.s, to.s); nil }
     def readlink(path) = try { Path[+File.readlink(path.s).force_encoding("UTF-8")] }
     def realpath(path) = try { Path[+File.realpath(path.s).force_encoding("UTF-8")] }
@@ -618,6 +606,7 @@ module Rust
         mode = File.stat(from.s).mode & 0o7777
         n = IO.copy_stream(from.s, to.s)
         File.chmod(mode, to.s)
+        File.stat(from.s).then { |st| File.utime(st.atime, st.mtime, to.s) } if OS == "macos" && File.file?(to.s)
         n
       end
     end

@@ -1,0 +1,42 @@
+use std::fs::{self, *};
+use std::io::{self, *};
+use std::os::unix::fs::*;
+use std::path::Path;
+use std::time::*;
+fn main() {
+    let dir = std::env::temp_dir().join(format!("verneuil-odd-files-{}", std::process::id())); fs::create_dir_all(&dir).unwrap(); std::env::set_current_dir(&dir).unwrap();
+    println!("{:?}", fs::read("nope")); println!("{:?}", fs::read(".")); println!("{:?}", fs::read_to_string(".")); println!("{:?}", fs::write(".", "x")); println!("{:?}", fs::write("a/b", "x"));
+    println!("{:?}", fs::read("a\0b")); println!("{:?}", File::open("a\0b").map(|_| ())); println!("{:?}", fs::metadata("")); println!("{:?}", fs::read("")); println!("{:?}", fs::create_dir("")); println!("{:?}", fs::create_dir_all("")); 
+    fs::write("f", "hello world").unwrap();
+    for (i, o) in [OpenOptions::new(), OpenOptions::new().create(true).clone(), OpenOptions::new().read(true).truncate(true).clone(), OpenOptions::new().append(true).truncate(true).clone(), OpenOptions::new().append(true).write(true).truncate(true).create_new(true).clone(), OpenOptions::new().read(true).create_new(true).clone(), OpenOptions::new().write(true).create_new(true).clone(), OpenOptions::new().append(true).read(true).clone()].iter().enumerate() { println!("{i} {:?}", o.open("f").map(|_| ())); println!("{o:?}"); }
+    println!("{}", fs::read_to_string("f").unwrap());
+    let mut f = File::open("f").unwrap(); println!("{:?}", f.write(b"x")); println!("{:?}", f.write(b"")); println!("{:?}", f.set_len(3)); println!("{:?}", f.seek(SeekFrom::Current(-3))); println!("{:?}", f.seek(SeekFrom::End(5))); println!("{:?}", f.read(&mut [0; 4])); println!("{:?}", f.read_exact(&mut [0; 4]));
+    f.rewind().unwrap(); println!("{:?}", f.set_modified(UNIX_EPOCH + Duration::new(1000, 123456789))); println!("{:?}", f.metadata().unwrap().modified().unwrap().duration_since(UNIX_EPOCH));
+    println!("{:?}", f.set_modified(UNIX_EPOCH - Duration::new(1000, 123456789))); println!("{:?}", fs::metadata("f").unwrap().modified().unwrap()); println!("{:?}", fs::metadata("f").unwrap().mtime_nsec());
+    let mut s = String::new(); println!("{:?} {s}", f.read_to_string(&mut s)); println!("{:?}", f.read_to_string(&mut s));
+    let mut w = File::create("g").unwrap(); println!("{:?}", w.read(&mut [0; 3])); println!("{:?}", w.read(&mut [])); println!("{:?}", w.read_to_end(&mut vec![])); w.set_len(5).unwrap(); println!("{:?}", fs::read("g")); println!("{:?}", w.stream_position()); w.write_all(b"ab").unwrap(); w.write_at(b"zz", 10).unwrap(); println!("{:?}", fs::read("g")); println!("{:?}", w.stream_position());
+    let d = File::open(".").unwrap(); println!("{:?}", (&d).read(&mut [0; 3])); println!("{:?}", d.metadata().unwrap().is_dir());
+    println!("{:?}", OpenOptions::new().write(true).open(".").map(|_| ()));
+    println!("{:?}", fs::remove_file("nope")); println!("{:?}", fs::remove_file(".")); fs::create_dir("d").unwrap(); println!("{:?}", fs::remove_file("d")); println!("{:?}", fs::create_dir("d")); println!("{:?}", fs::create_dir_all("d")); println!("{:?}", fs::create_dir_all("f")); println!("{:?}", fs::create_dir_all("f/x")); println!("{:?}", fs::create_dir_all("d/./x/../y/z")); 
+    println!("{:?}", fs::remove_dir("d")); println!("{:?}", fs::remove_dir("f")); println!("{:?}", fs::remove_dir_all("f")); println!("{:?}", fs::remove_dir_all("nope")); println!("{:?}", fs::read_dir("f").map(|_| ())); println!("{:?}", fs::read_dir("nope").map(|_| ()));
+    symlink("f", "l").unwrap(); symlink("d", "ld").unwrap(); symlink("gone", "lg").unwrap(); symlink("loop", "loop").unwrap(); println!("{:?}", symlink("f", "l"));
+    println!("{:?} {:?} {:?}", fs::read_link("l"), fs::read_link("f"), fs::read_link("nope")); println!("{:?}", fs::read("loop")); println!("{:?}", Path::new("lg").exists()); println!("{:?}", fs::exists("loop")); println!("{:?}", fs::symlink_metadata("l").unwrap().file_type()); println!("{:?}", fs::canonicalize("lg")); println!("{:?}", fs::canonicalize("d/x/../y").map(|p| p.strip_prefix(std::env::current_dir().unwrap().canonicalize().unwrap()).unwrap().to_owned()));
+    fs::hard_link("l", "hl").map(|_| println!("{:?}", fs::symlink_metadata("hl").unwrap().file_type())).unwrap();
+    fs::set_permissions("f", Permissions::from_mode(0o444)).unwrap(); println!("{:?}", fs::copy("f", "c")); println!("{:?}", fs::metadata("c").unwrap().permissions()); println!("{:?}", fs::copy("f", "c")); println!("{:?}", fs::copy("d", "c2")); println!("{:?}", fs::copy("nope", "c2")); println!("{:?}", fs::copy("f", "nope/x")); println!("{:?}", fs::copy("f", "d"));
+    fs::write("c3", "longer than that text").unwrap(); fs::set_permissions("c3", Permissions::from_mode(0o600)).unwrap(); println!("{:?} {:?} {:?}", fs::copy("f", "c3"), fs::metadata("c3").unwrap().permissions(), fs::read_to_string("c3"));
+    let old = fs::metadata("f").unwrap().modified().unwrap(); println!("{:?}", fs::metadata("c").unwrap().modified().unwrap() == old); println!("{:?}", fs::metadata("c3").unwrap().modified().unwrap() == old);
+    println!("{:?}", fs::copy("l", "c4")); println!("{:?}", fs::symlink_metadata("c4").unwrap().is_symlink()); println!("{:?}", fs::copy("c3", "c3")); println!("{:?}", fs::read("c3"));
+    fs::remove_dir_all("ld").map(|_| println!("{:?}", Path::new("d/x").exists())).unwrap();
+    println!("{:?} {:?}", fs::rename("nope", "x"), fs::rename("f", "d")); println!("{:?}", fs::rename("d", "f"));  println!("{:?}", fs::rename("d", "d/q"));
+    let mut names: Vec<_> = fs::read_dir(".").unwrap().map(|e| { let e = e.unwrap(); (e.file_name(), e.path(), e.file_type().unwrap().is_dir()) }).collect(); names.sort(); println!("{names:?}");
+    println!("{:?}", fs::read_dir("d").unwrap()); println!("{:?}", fs::read_dir("d").unwrap().next().unwrap().unwrap().path().parent());
+    println!("{:?}", DirBuilder::new()); println!("{:?}", File::options()); println!("{:?}", FileTimes::new());
+    let p = fs::metadata("f").unwrap().permissions(); println!("{p:?} {}", p.readonly()); println!("{:?}", fs::metadata("d").unwrap().permissions());
+    fs::write("bad", [0x61, 0xff]).unwrap(); println!("{:?}", fs::read_to_string("bad")); let mut s = String::from("k"); println!("{:?} {s}", File::open("bad").unwrap().read_to_string(&mut s));
+    let mut a = File::options().append(true).read(true).open("g").unwrap(); a.seek(SeekFrom::Start(0)).unwrap(); a.write_all(b"END").unwrap(); println!("{:?}", a.stream_position()); println!("{:?}", fs::read("g"));
+    println!("{:?}", a.try_lock()); println!("{:?}", File::open("g").unwrap().try_lock()); match File::open("g").unwrap().try_lock() { Err(e) => println!("{e}"), _ => () }; println!("{:?}", io::Error::from(File::open("g").unwrap().try_lock_shared().unwrap_err()));
+    println!("{:?}", a.read_exact_at(&mut [0; 40], 3)); println!("{:?}", fs::remove_dir_all("d")); println!("{:?}", fs::soft_link("a\0", "b")); println!("{:?}", File::create("nope/x").map(|_| ())); println!("{:?}", fs::write("x".repeat(300), ""));
+    println!("{:?}", File::from(File::open("g").unwrap()).sync_all());
+    println!("{:?}", File::open("g/").map(|_| ())); println!("{:?}", fs::metadata("g/x").map(|_| ())); println!("{:?}", Path::new("g/x").try_exists());
+    fs::remove_dir_all(&dir).unwrap();
+}

@@ -4116,6 +4116,7 @@ impl Cx {
 
     pub fn infer_const(&mut self, e: &Expr, ty: &Ty) {
         self.clear();
+        self.in_lib = is_lib_line(e.line);
         // What thread_local! is given is the value, not the key.
         let ty = match ty {
             Ty::Con(n, args) if n == "LocalKey" => &args[0],
