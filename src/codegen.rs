@@ -8232,7 +8232,7 @@ impl Gen {
                 _ if sig.recv.is_some() => {}
                 SelfKind::Value => self.lend_copies(&res.callee, &std::iter::once(recv).chain(args).collect::<Vec<_>>(), None),
                 SelfKind::Mut => self.lend_copies(&res.callee, &args.iter().collect::<Vec<_>>(), Some(recv)),
-                _ if !self.may_change(recv) => self.lend_copies(&res.callee, &args.iter().collect::<Vec<_>>(), None),
+                _ if args.iter().any(|a| self.is_copied(a)) && !self.may_change(recv) => self.lend_copies(&res.callee, &args.iter().collect::<Vec<_>>(), None),
                 _ => {}
             }
             if sig.recv.is_some() {

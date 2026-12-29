@@ -41,10 +41,15 @@ fn apart(a: &Expr, b: &Expr) -> bool {
 }
 
 impl Gen {
+    // Something that would be copied to be given away.
+    pub fn is_copied(&self, e: &Expr) -> bool {
+        self.is_place(e) && self.is_copy_object(&self.own_ty(e))
+    }
+
     // Notes which of these arguments the call can have as they are. `changed` is what a `&mut self` stands for.
     pub fn lend_copies(&mut self, c: &Callee, args: &[&Expr], changed: Option<&Expr>) {
         let sig = &self.cx.sigs[c.sig];
-        if !sig.user || !sig.has_body || (sig.self_kind == SelfKind::Mut) != changed.is_some() || !args.iter().any(|a| self.is_place(a) && self.is_copy_object(&self.own_ty(a))) {
+        if !sig.user || !sig.has_body || (sig.self_kind == SelfKind::Mut) != changed.is_some() || !args.iter().any(|a| self.is_copied(a)) {
             return;
         }
         // Where things have addresses, nobody may ask for one.
@@ -52,7 +57,7 @@ impl Gen {
             return;
         }
         for a in args {
-            if self.is_place(a) && self.is_copy_object(&self.own_ty(a)) && !self.is_global(a) && changed.is_none_or(|x| apart(x, a)) {
+            if self.is_copied(a) && !self.is_global(a) && changed.is_none_or(|x| apart(x, a)) {
                 self.lent.insert(a.id);
             }
         }
