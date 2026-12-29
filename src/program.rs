@@ -901,6 +901,9 @@ impl Gen {
                 break;
             }
         }
+        if self.starts_over() {
+            return String::new(); // nobody will see it
+        }
         self.settle_names();
         self.part_names();
         self.assemble(user, &heads)

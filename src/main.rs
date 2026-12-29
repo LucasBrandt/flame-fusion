@@ -113,16 +113,7 @@ fn compile(std: &mut parser::Parser, user: &parser::Parser, unchecked: bool, kee
     match done {
         Ok(text) => {
             gen.output = text;
-            if gen.stateful && gen.clones_code {
-                gen.wants_placed.insert("closures".to_string());
-            }
-            gen.note_pokes();
-            if gen.compares_fns() {
-                gen.wants_placed.insert("functions".to_string());
-            }
-            if gen.any_drop && gen.reused {
-                gen.wants_placed.insert("copied closures".to_string());
-            }
+            gen.starts_over();
         }
         Err(why) => {
             if let Some(Missing(name)) = why.downcast_ref::<Missing>() {
@@ -208,6 +199,7 @@ fn main() {
 
 fn work() {
     let mut input = String::new();
+    let mut notes = String::new();
     let mut output = String::new();
     let mut bare = false;
     let mut full = std::env::var("VERNEUIL_FULL_RUNTIME").is_ok();
@@ -258,6 +250,7 @@ fn work() {
             }
             "--test" => test = true,
             "--plan" => plan = true,
+            "--notes" => notes = args.next().unwrap_or_default(), // for verneuil-cargo: what to remember for the next time
             "--keep-going" => keep_going = true,
             "--edition" => edition = args.next().unwrap_or_default().parse().unwrap_or(0),
             "--cfg" => cfgs.push(args.next().unwrap_or_default()),
@@ -298,6 +291,8 @@ fn work() {
     let mut testing = false;
     let mut bridge = bridge::Bridge::default();
     let mut exports = Vec::new();
+    let before: Vec<String> = std::fs::read_to_string(&notes).unwrap_or_default().lines().map(|l| l.to_string()).collect();
+    let mut found: Vec<String> = Vec::new();
     let body = loop {
         ast::forget_files();
         let mut std = prelude::parse_std(expand(STD), low);
@@ -312,8 +307,16 @@ fn work() {
         low = user.low;
         std.next_id = user.next_id;
         std.read_late(&if audit { HashSet::new() } else { std::mem::take(&mut user.words) });
-        let mut placed = HashSet::new();
+        // The last time may have left word. It only holds if this comes to the very same.
+        let mut placed: HashSet<String> = before.iter().filter_map(|l| l.strip_prefix("placed ").map(|k| k.to_string())).collect();
+        if before.iter().any(|l| l == "low") != low {
+            placed.clear();
+        }
         let mut gen = compile(&mut std, &user, unchecked, keep_going, &placed);
+        if !placed.is_empty() && gen.wants_placed != placed {
+            placed.clear();
+            gen = compile(&mut std, &user, unchecked, keep_going, &placed);
+        }
         while !gen.wants_placed.is_subset(&placed) {
             if std::env::var("VERNEUIL_MISSED").is_ok() {
                 eprintln!("compiled again for {:?}", gen.wants_placed.difference(&placed).collect::<Vec<_>>());
@@ -328,6 +331,8 @@ fn work() {
                 std::process::exit(1);
             }
         }
+        found = placed.iter().map(|k| format!("placed {}\n", k)).collect();
+        found.sort();
         shows = placed.contains("iterators");
         untraced = placed.contains("untraced iterators");
         trees = gen.trees && gen.loud_order;
@@ -391,5 +396,9 @@ fn work() {
     } else if std::fs::write(&output, &text).is_err() {
         eprintln!("error: cannot write {}", output);
         std::process::exit(1);
+    }
+    if !notes.is_empty() {
+        let used = ast::USED.lock().unwrap().iter().map(|l| format!("{}\n", l.replace("\n", "\\n"))).collect::<String>();
+        let _ = std::fs::write(&notes, format!("{}{}{}", if low { "low\n" } else { "" }, found.concat(), used));
     }
 }

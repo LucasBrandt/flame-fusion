@@ -363,6 +363,17 @@ pub const LINES: usize = 1 << 20;
 
 static FILES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
+// What the outcome depends on besides the plan: files and the environment. For --notes.
+pub static USED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+pub fn note_used(kind: &str, what: &str) {
+    let line = format!("{} {}", kind, what);
+    let mut used = USED.lock().unwrap();
+    if !used.contains(&line) {
+        used.push(line);
+    }
+}
+
 // Numbers the file that is always first, unless it has its number already.
 pub fn first_file(path: &str) -> usize {
     if FILES.lock().unwrap().is_empty() { add_file(path) } else { 0 }

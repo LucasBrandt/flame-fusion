@@ -1485,9 +1485,7 @@ impl Gen {
     fn is_poked(&self, t: &Ty) -> bool {
         let key = format!("poked {}", show(&strip(t)));
         let known = self.placed.contains(&key);
-        if !known {
-            self.shared_enums.borrow_mut().insert(key);
-        }
+        self.shared_enums.borrow_mut().insert(key);
         known
     }
 
@@ -1516,9 +1514,20 @@ impl Gen {
         }
     }
 
-    pub fn note_pokes(&mut self) {
+    // Does the program have to be compiled again, now that all of it has been seen?
+    pub fn starts_over(&mut self) -> bool {
+        if self.stateful && self.clones_code {
+            self.wants_placed.insert("closures".to_string());
+        }
+        if self.any_drop && self.reused {
+            self.wants_placed.insert("copied closures".to_string());
+        }
+        if self.compares_fns() {
+            self.wants_placed.insert("functions".to_string());
+        }
         let shared = self.shared_enums.borrow();
         self.wants_placed.extend(self.poked.iter().filter(|k| shared.contains(*k)).cloned());
+        self.wants_low && !self.cx.low || !self.wants_placed.is_subset(&self.placed)
     }
 
     // `deep_dup` is `clone`. If the program wrote that itself, a plain copy must not run it.

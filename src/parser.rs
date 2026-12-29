@@ -3480,7 +3480,11 @@ impl Parser {
                 let key = self.advance();
                 self.pos = end;
                 self.no_struct = saved;
-                let known = self.mods.crates[self.mods.krate].env.get(&key).cloned().or(std::env::var(&key).ok());
+                let known = self.mods.crates[self.mods.krate].env.get(&key).cloned().or_else(|| {
+                    let own = std::env::var(&key).ok();
+                    note_used("env", &own.as_ref().map_or(key.clone(), |v| format!("{}={}", key, v)));
+                    own
+                });
                 let value = known.map(|v| self.mk(line, ExprKind::Str(v)));
                 if name == "env" {
                     return match value {
@@ -3625,6 +3629,7 @@ impl Parser {
                 self.eat(",");
                 self.expect(close);
                 self.no_struct = saved;
+                note_used("read", &path);
                 return match std::fs::read(&path) {
                     Ok(bytes) => self.byte_string(line, bytes.iter().map(|b| *b as u32).collect()),
                     Err(_) => die(line, &format!("include_bytes!: cannot read {}", path)),
@@ -3660,6 +3665,7 @@ impl Parser {
                 self.expect(close);
                 self.no_struct = saved;
                 let path = beside(line, &rel);
+                note_used("read", &path);
                 return match std::fs::read_to_string(&path) {
                     Ok(s) => self.mk(line, ExprKind::Str(s)),
                     Err(_) => die(line, &format!("include_str!: cannot read {}", path)),

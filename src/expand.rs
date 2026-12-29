@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use crate::ast::{add_file, die, file_path, note_text};
+use crate::ast::{note_used, add_file, die, file_path, note_text};
 use crate::crates::{Attr, Attrs};
 use crate::bridge::{Call, Export, ProcKind};
 use crate::lexer::{lex_for, Tok, T};
@@ -402,6 +402,7 @@ impl Parser {
     }
 
     fn read_source(&mut self, path: &str) -> Vec<Tok> {
+        note_used("read", path);
         let text = match std::fs::read_to_string(path) {
             Ok(s) => s,
             Err(_) => {
@@ -726,11 +727,11 @@ impl Parser {
         }
         let flat = format!("{}/{}.rs", place.children, name);
         let nested = format!("{}/{}", place.children, name);
-        if std::fs::read_to_string(&flat).is_ok() {
+        if std::path::Path::new(&flat).is_file() {
             return (self.read_source(&flat), Place { children: nested, beside: place.children.clone() });
         }
         let file = format!("{}/mod.rs", nested);
-        if std::fs::read_to_string(&file).is_err() {
+        if !std::path::Path::new(&file).is_file() {
             die(line, &format!("file not found for module `{}`: neither {} nor {} exists", name, flat, file));
         }
         (self.read_source(&file), Place { children: nested.clone(), beside: nested })
