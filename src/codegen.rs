@@ -1777,7 +1777,7 @@ impl Gen {
             // An Option with nothing to drop in it may be somebody else's by now, too: dropping empties it.
             Ty::Con(n, args) => {
                 // And a long list with nothing in it to drop is not worth walking through each time.
-                const PASSED_BY: [&str; 9] = ["Option", "Result", "Poll", "Vec", "VecDeque", "HashMap", "BTreeMap", "HashSet", "BTreeSet"];
+                const PASSED_BY: [&str; 12] = ["Option", "Result", "Poll", "Cow", "Bound", "ControlFlow", "Vec", "VecDeque", "HashMap", "BTreeMap", "HashSet", "BTreeSet"];
                 !self.cx.is_user(n) && args.iter().any(|a| self.lends(a, true) || PASSED_BY.contains(&con_name(&strip(a)).as_str()) && !self.needs_drop(a))
             }
             _ => false,
@@ -8354,15 +8354,15 @@ impl Gen {
         };
         let fixed = if self.cx.low && (name == "as_ptr" || name == "as_ptr_range") { crate::memory::literal_bytes(recv) } else { None };
         let r = fixed.unwrap_or(r);
-        let given = ["unwrap_or", "map_or", "or", "and", "xor", "zip", "ok_or"].contains(&name) && ["Option", "Result"].contains(&sig.owner.as_str());
-        let owned = self.own_ty(recv);
-        let consumes = match sig.owner.as_str() {
+        let given = self.any_drop && ["unwrap_or", "map_or", "or", "and", "xor", "zip", "ok_or"].contains(&name) && ["Option", "Result"].contains(&sig.owner.as_str());
+        let consumes = self.destructors && match sig.owner.as_str() {
             "Iter" => ["fold", "rfold", "chain", "zip", "take", "skip", "step_by", "scan"].contains(&name),
             "Option" | "Result" => ["expect", "expect_err"].contains(&name),
             "Any" => ["max", "min", "clamp"].contains(&name),
             _ => false,
         };
-        let r = if (given || consumes && self.destructors && !sig.user && !args.is_empty()) && self.any_drop && !is_closure(&args[0]) && res.chain.len() == 1 && args.iter().any(|a| !is_closure(a) && may_quit(a, &self.risky)) && self.needs_drop(&owned) {
+        let owned = if given || consumes { self.own_ty(recv) } else { unit() };
+        let r = if (given || consumes && !sig.user && !args.is_empty()) && !is_closure(&args[0]) && res.chain.len() == 1 && args.iter().any(|a| !is_closure(a) && may_quit(a, &self.risky)) && self.needs_drop(&owned) {
             // It waits like any operand while the argument may still panic or return.
             let tmp = self.temp();
             self.on_exit(&tmp, &owned);

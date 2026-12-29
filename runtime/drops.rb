@@ -531,7 +531,8 @@ class Array
   def deep_dup
     return self[0, size] if plain?
     made = []
-    map { |x| x.deep_dup.tap { |y| made << y } } # with room for just these
+    each { |x| made << x.deep_dup }
+    made
   rescue StandardError
     Rust.drop_each(made)
     raise
@@ -541,7 +542,8 @@ end
 class Tuple
   def deep_dup
     made = []
-    Tuple.new(map { |x| x.deep_dup.tap { |y| made << y } })
+    each { |x| made << x.deep_dup }
+    Tuple.new(made)
   rescue StandardError
     Rust.drop_each(made.reverse)
     raise

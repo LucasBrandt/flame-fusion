@@ -1292,12 +1292,12 @@ module Rust
 
     def to_a
       out = []
-      place = in_place?
       Rust.panic_in(hint[1] ? "alloc/src/raw_vec/mod.rs:29:5" : "alloc/src/vec/spec_from_iter_nested.rs:57:18", "capacity overflow") if trusted? && hint[0] >= 1 << 60
       trusted? ? fold_each { |x| out << x } : each { |x| out << x }
       release
       out
     rescue StandardError
+      place = in_place?
       release unless place
       Rust.in_spite(out) { |x| toss(x) } unless place && forgets?
       release
@@ -2506,17 +2506,17 @@ module Rust
 
     def fold_each
       f = tester
-      @it.fold_each { |x| f.call(x) ? yield(x) : toss(x) }
+      @it.fold_each { |x| f.call(x) ? yield(x) : @owned && toss(x) }
     end
 
     def try_each
       f = tester
-      @it.try_each { |x| f.call(x) ? yield(x) : toss(x) }
+      @it.try_each { |x| f.call(x) ? yield(x) : @owned && toss(x) }
     end
 
     def back_each
       f = tester
-      @it.back_each { |x| f.call(x) ? yield(x) : toss(x) }
+      @it.back_each { |x| f.call(x) ? yield(x) : @owned && toss(x) }
     end
   end
 
@@ -2655,7 +2655,7 @@ module Rust
       return DONE if @indexed == true && @b.left == 0
       x = @a.pull
       return x if DONE.equal?(x)
-      y = Rust.or_toss(@a, x) { @b.pull }
+      y = @a.owned ? Rust.or_toss(@a, x) { @b.pull } : @b.pull
       return Tuple[x, y] unless DONE.equal?(y)
       @a.toss(x)
       y
@@ -2678,6 +2678,7 @@ module Rust
     # Where std trusts the lengths it counts first, so the longer one is not asked for an item too many.
     def fold_each(&f)
       return each(&f) unless (@indexed || trusted?) && (n = hint[1])
+      return n.times { yield Tuple[@a.pull, @b.pull] } unless @a.owned
       n.times { yield Tuple[x = @a.pull, Rust.or_toss(@a, x) { @b.pull }] }
     end
   end
