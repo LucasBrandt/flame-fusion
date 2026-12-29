@@ -1,0 +1,31 @@
+make 1
+eat 1
+drop 1
+(1, 1)
+eat 2
+drop 2
+(2, 2)
+make 3
+in 3
+err 3
+drop 3
+make 4
+eat 4
+drop 4
+4
+make 5
+drop 5
+5
+make 6
+6
+make 7
+make 8
+7
+drop 7
+drop 8
+make 9
+eat 9
+drop 9
+9
+end
+drop 6

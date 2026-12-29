@@ -5401,6 +5401,11 @@ impl Gen {
                             // Before the pattern brings in a variable of the same name.
                             from = Some(if let ExprKind::Path(_) = &subject.kind { format!("{} = nil", self.expr(subject)) } else { self.move_out(subject) });
                         }
+                        // Nor does the temporary it was in still have it.
+                        let tmp = first.strip_prefix('(').and_then(|f| f.split_once(" = ")).map(|f| f.0.to_string()).filter(|n| self.temps.contains(n));
+                        if let (PatKind::Bind(_, _, RefKind::Move, _), false, Some(tmp)) = (&whole.kind, keep || self.is_place(subject), tmp) {
+                            from = Some(format!("{} = nil", tmp));
+                        }
                         let s = if dispatched { either(&p).iter().map(|x| self.pat(x)).collect::<Vec<_>>().join(", ") } else { self.pat(&p) };
                         self.takes.extend(from);
                         format!("{} {}", if dispatched { "when" } else { "in" }, if s.starts_with("[") && s.ends_with("]") && s != "[]" { s } else { strip_parens(&s) })

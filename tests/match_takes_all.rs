@@ -1,0 +1,5 @@
+// A match arm that takes all of what a call made drops it once.
+struct D(u8); impl Drop for D { fn drop(&mut self) { println!("drop {}", self.0); } } impl D { fn n(&self) -> u8 { self.0 } } fn mk(n: u8) -> D { println!("make {n}"); D(n) } fn eat(d: D) -> u8 { println!("eat {}", d.0); d.0 }
+macro_rules! any { ($e:expr) => {{ let r = match $e { error => { let k = (&error).n(); (k, eat(error)) } }; r }}; }
+struct Er(Box<D>); fn f(k: u8) -> Result<u8, Er> { return Err(match mk(k) { e => { println!("in {}", e.n()); Er(Box::new(e)) } }); }
+fn main() { println!("{:?}", any!(mk(1))); println!("{:?}", any!(D(2))); if let Err(e) = f(3) { println!("err {}", e.0 .0); } let x = match mk(4) { d if d.0 > 9 => 0, d => eat(d) }; println!("{x}"); let y = match mk(5) { ref d => d.n() }; println!("{y}"); let z = match mk(6) { d @ D(6) => d, d => d }; println!("{}", z.0); match (mk(7), mk(8)) { (a, _) => println!("{}", a.0) } match Some(mk(9)) { Some(d) => println!("{}", eat(d)), None => {} } println!("end"); }
