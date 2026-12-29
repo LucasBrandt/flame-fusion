@@ -1,0 +1,31 @@
+P { a: L("a"), n: 1 } 1
+drop a
+2
+drop a
+no
+3
+P { a: L("a"), n: 3 }
+drop a
+yes
+4
+4 P { a: L("a"), n: 4 }
+drop a
+after
+5
+P { a: L("a"), n: 5 }
+drop a
+after
+6
+a 6
+drop a
+7
+7 a
+drop a
+8
+8 a
+drop a
+9 a
+drop a
+9
+1 a
+drop a

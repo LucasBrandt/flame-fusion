@@ -1,0 +1,110 @@
+-1
+a b1
+drop a
+drop b0
+drop b1
+-2
+b0 a
+drop b0
+drop a
+drop b1
+-3
+a b0 3
+drop b0
+drop a
+drop b1
+-4
+x0
+drop x0
+drop x1
+after
+-5
+x0
+after
+drop x0
+drop x1
+-6
+x0
+drop x0
+after
+drop x1
+-7
+m
+drop m
+after
+drop l
+-8
+drop x0
+X(L("new"), L("x1"))
+drop new
+drop x1
+-9
+l m
+drop m
+drop l
+after
+-10
+v0 v2
+drop v1
+drop v2
+v0
+drop v0
+-11
+drop a
+b0
+drop b0
+drop b1
+-12
+a 3
+drop a
+drop b0
+drop b1
+-13
+x0
+drop x0
+after
+drop x1
+-14
+t1 t0
+drop t1
+drop t0
+-15
+drop n2
+drop o1
+n1
+o2 n1
+drop n1
+drop o2
+-16
+a 3
+drop a
+drop b0
+drop b1
+-17
+0 a
+drop a
+drop b0
+drop b1
+1 a
+drop a
+drop b0
+drop b1
+-18
+a b1
+drop b1
+drop a
+drop b0
+after
+-19
+g0
+drop g2
+drop g0
+drop g1
+-20
+bx0
+drop bx0
+drop bx1
+-21
+x1
+drop x0
+drop x1

@@ -1,0 +1,4 @@
+
+thread 'main' panicked at tests/early_returns_between_2.rs:2:196:
+boom
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

@@ -1992,7 +1992,12 @@ impl Gen {
                 return format!("{} = {}{}", names.join(", "), v, rest);
             }
         }
-        let v = self.subject(e, pat);
+        let v = if matches!(pat.kind, PatKind::Bind(_, _, RefKind::Move, Some(_))) && !self.is_place(e) {
+            self.keep_whole = true; // `let whole @ (_, n) = make();`
+            self.val(e)
+        } else {
+            self.subject(e, pat)
+        };
         if spread(pat).len() > 1 {
             return self.test_pat(&v, pat);
         }
