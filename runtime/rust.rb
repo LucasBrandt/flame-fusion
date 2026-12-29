@@ -120,6 +120,8 @@ module Rust
   end
   INT_RANGES[:isize] = INT_RANGES[:i64]
   INT_RANGES[:usize] = INT_RANGES[:u64]
+  INT_BITS = INT_RANGES.transform_values { |r| (r.end - r.begin).bit_length }
+  INT_MASKS = INT_BITS.transform_values { |n| (1 << n) - 1 }
 
   # x.i32 is a checked result, x.as_i32 is an `as` cast.
   # What fits in 64 bits nearly always fits in 62, and Ruby compares those much faster.
@@ -6406,16 +6408,18 @@ class Integer
   def reverse_bits(type) = (self & ((1 << bits_of(type)) - 1)).to_s(2).rjust(bits_of(type), "0").reverse.to_i(2).public_send(:"as_#{type}")
   def count_zeros(type) = bits_of(type) - count_ones(type)
   def div_euclid(other) = other == 0 ? raise(ZeroDivisionError) : (self - self % other.abs) / other
-  def bits_of(type) = (Rust::INT_RANGES[type].end - Rust::INT_RANGES[type].begin).bit_length
-  def count_ones(type) = (self & ((1 << bits_of(type)) - 1)).to_s(2).count("1")
-  def leading_zeros(type) = bits_of(type) - (self & ((1 << bits_of(type)) - 1)).bit_length
-  def trailing_zeros(type) = self == 0 ? bits_of(type) : (self & -self).bit_length - 1
+  def bits_of(type) = Rust::INT_BITS[type]
+  def count_ones(type) = (self & Rust::INT_MASKS[type]).to_s(2).count("1")
+  def leading_zeros(type) = Rust::INT_BITS[type] - (self & Rust::INT_MASKS[type]).bit_length
+  def trailing_zeros(type) = self == 0 ? Rust::INT_BITS[type] : (self & -self).bit_length - 1
 
+  # Random numbers and hashes are made of little else.
   def rotate_left(n, type)
-    bits = bits_of(type)
-    x = self & ((1 << bits) - 1)
+    bits, mask = Rust::INT_BITS[type], Rust::INT_MASKS[type]
+    x = self & mask
     n %= bits
-    ((x << n) | (x >> (bits - n))).public_send(:"as_#{type}")
+    x = ((x << n) & mask) | (x >> (bits - n))
+    x > Rust::INT_RANGES[type].end ? x - mask - 1 : x
   end
 end
 
