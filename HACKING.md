@@ -230,9 +230,14 @@ Working on it needs cargo and rustc (with `rust-src`) and Ruby 3.4.6 and 4.0.6; 
   too long fails by name, with a backtrace of each of its threads. Mostly it is not a deadlock but a wrong value
   met while dropping: every `ensure` on the way out starts the next round, and nothing short of SIGKILL ends that.
   By hand: `RUBYOPT=-r$PWD/tests/where.rb ruby x.rb`, then `kill -USR2`.
-- How often is ordinary Rust right at the first try? On 29 December 2026, 40 new programs of 180 to 450 lines (std only), written
-  without looking at `tests/`, gave 33 right, 4 wrong and 3 rejected. Those seven, and four that came later, are `tests/fresh_*.rs`. Repeat it with new
-  programs; those are used up.
+- How often is ordinary Rust right at the first try? Two batches of 40 new programs each (std only, 150 to 500 lines),
+  written without looking at `tests/`, on 29 December 2026: 33 right, 4 wrong and 3 rejected; then, after those were dealt
+  with, 35 right, 4 wrong (each a crash of the Ruby, none a silent wrong answer) and 1 rejected. What found something is
+  `tests/fresh_*.rs`; the second batch and its score as recorded are in the history ("Second batch of 40 fresh programs"). What
+  both batches found most is types that inference left open. Repeat it with new programs; those are used up.
+- `VERNEUIL_UNSETTLED=1 verneuil x.rs` names type parameters of the program's functions that inference left open. rustc
+  knows them all, and here they become `()`: that can be a wrong answer. Calls that never return (`|| panic!()`) are
+  named too, and a few more; else it is a bug, whether or not the output is right.
 - `dev/fuzz order|drops|numbers FROM TO` makes random programs, one per seed, and compares with rustc: who sees which
   change in which order, what is dropped when, arithmetic and casts. Run a few hundred of each with new seeds after
   changes to codegen, and after bringing branches together. Needs python3.
