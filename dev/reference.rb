@@ -70,6 +70,8 @@ class Comparison
     known = main || {}
     results = pool(list, Etc.nprocessors / 2) { |x| (want = reference(x)) && [x, *verdict(x, want)] }.compact
     # A busy machine can make an example time out: ask again, with less going on, before calling it broken.
+    # This time the limit is on what it computes itself, however long the others make it wait for that.
+    @patient = true
     again, results = results.partition { |x, kind, _| %w[wrong refuse].include?(kind) && (known[x.id].nil? || fickle?(x.src)) }
     results += pool(again, 3) { |x, *| [x, *verdict(x, look_again(x, reference(x)))] }
     results = results.map { |x, *rest| [x.id, *rest] }.sort_by { |id, *| order(id) }
@@ -173,11 +175,12 @@ class Comparison
     if (err = x.build.call(:verneuil, rb))
       return ["reject", err.include?("panicked at") ? "COMPILER PANIC #{err.lines[0, 3].join(" ").strip}" : err.lines.first.to_s.strip]
     end
-    out, err, status = self.class.run(PLAIN_ENV.merge(x.env || {}), RbConfig.ruby, "--disable-gems", rb, *x.args, limit: @limit)
+    patience = @patient ? { limit: @limit * 5, rlimit_cpu: @limit } : { limit: @limit }
+    out, err, status = self.class.run(PLAIN_ENV.merge(x.env || {}), RbConfig.ruby, "--disable-gems", rb, *x.args, **patience)
     # Panics say where they happen, and the two programs are not in the same place.
     err = settle(err)
     same = [[out, want[0]], [err, want[2]]].map do |ours, theirs|
-      theirs.nil? || [ours, theirs].map { |s| s.gsub(ELSEWHERE, "main.rs") }.uniq.size == 1
+      theirs.nil? || [ours, theirs].map { |s| s.gsub(ELSEWHERE, "main.rs").gsub(/; finished in [\d.]+s$/, "") }.uniq.size == 1
     end
     return ["ok", ""] if status == want[1] && same.all?
     return ["wrong", "stderr differs: #{first_difference(err, want[2])}"] if status == want[1] && same[0]
