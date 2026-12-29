@@ -50,6 +50,7 @@ pub struct Global;
 pub trait GlobalAlloc { fn alloc(&self, l: Layout) -> *mut u8; fn dealloc(&self, p: *mut u8, l: Layout); }
 
 impl Any {
+    #[rb("$1")] fn itself<T>(x: T) -> T;
     // The operators' own methods, `=`: written by Gen::arith.
     #[rb("=+")] fn add<T>(&self, o: T) -> Self;
     #[rb("=-")] fn sub<T>(&self, o: T) -> Self;

@@ -1,0 +1,6 @@
+Err(MyErr(1)) Err(Other("MyErr(2)"))
+MyErr(3) MyErr(4)
+MyErr(3) MyErr(3)
+MyErr(9) MyErr(8)
+Plain(1) Plain(2)
+"a" 4

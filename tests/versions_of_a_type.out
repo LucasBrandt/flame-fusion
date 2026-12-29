@@ -1,0 +1,37 @@
+16=8
+16=8
+16=8
+16=8
+false
+16=8
+true
+16=8
+true
+16=16
+true
+5
+6 6
+versions_of_a_type::W<u8> 6
+1
+2 1
+16=8
+16=16
+8=16
+8=8
+true true true true
+ord 16 8
+ord 16 16
+true false
+E(1002) E(3)
+E(101) E(51) E(3)
+2 [2, 3]
+e8 e16 ee8 [e16] &e8 box e8 rc e8
+16=8
+8=16
+8=16
+true true
+16=16
+true
+16=16
+true
+[E(1), E(2)] [e8e8]

@@ -2206,6 +2206,9 @@ impl Cx {
 
     // Several impls of one trait (From<A>, From<B>, Mul<f64>, Mul<V2>...): pick by argument.
     fn pick(&self, on: &Ty, ids: &Vec<usize>, args: &Vec<Ty>, line: usize) -> usize {
+        if self.sigs[ids[0]].name == "from" && args.len() == 1 && self.is_itself(on, &args[0]) {
+            return self.under("Any", "itself")[0];
+        }
         // `impl PartialOrd<Bytes> for [u8]` does not stop slices from being compared with slices.
         let std = if line != 0 && !args.is_empty() { self.std_way(on, ids) } else { None };
         if ids.len() == 1 && std.is_none() || args.is_empty() {
@@ -2247,6 +2250,12 @@ impl Cx {
             die(line, &format!("cannot tell which `{}` of `{}` takes a `{}`", name, show(&self.full(on)), show(&self.full(&arg))));
         }
         ids[0]
+    }
+
+    // `impl From<T> for T`: is `x` for `T::from(x)` a T already?
+    fn is_itself(&self, on: &Ty, x: &Ty) -> bool {
+        let (on, x) = (self.resolved(&self.own(on)), self.resolved(&self.own(x)));
+        self.is_user(&con_name(&on)) && !has_var(&on) && self.full_own(&on) == self.full_own(&x)
     }
 
     // Std's own version of a method that the program implements for one of std's types, with
@@ -4969,6 +4978,10 @@ impl Cx {
         let last = p.canon[p.canon.len() - 1].clone();
         if p.canon.len() > 1 {
             let ty = self.owner_ty(p);
+            if last == "from" && args.len() == 1 && self.is_itself(&ty, &args[0]) {
+                let id = self.under("Any", "itself")[0];
+                return self.inst(id, Some(ty), &p.gens);
+            }
             let real = con_name(&ty);
             let named = p.canon[p.canon.len() - 2].clone();
             if let (true, Some(tag)) = (named == "<>" || p.owner.is_none(), self.known_as(&ty)) {
@@ -5291,7 +5304,7 @@ impl Cx {
             let owner = con_name(&t);
             let std_trait = !self.known(&t) || self.arity(&owner) == 0 && !self.is_user(&owner);
             let named = p.canon[p.canon.len() - 2].as_str();
-            if self.traits.contains_key(named) || FMT_TRAITS.contains(&named) || self.lookup(&t, last).len() > 1 || (std_trait && !is_int(&owner)) {
+            if self.traits.contains_key(named) || FMT_TRAITS.contains(&named) || self.lookup(&t, last).len() > 1 || last == "from" && self.is_user(&owner) || (std_trait && !is_int(&owner)) {
                 let closure = match &args[0].kind {
                     ExprKind::Closure(_, _, _) => true,
                     _ => false,

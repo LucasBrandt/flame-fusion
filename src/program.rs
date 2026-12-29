@@ -396,7 +396,8 @@ impl Gen {
                     Rc::make_mut(&mut self.cx.sigs[i]).rname = base.clone();
                     continue;
                 }
-                if s.rname == "==" && s.params.first() == Some(&ref_to(s.self_ty.clone())) {
+                // Ruby's own operators and collections go by these names.
+                if ["==", "partial_cmp"].contains(&s.rname.as_str()) && s.params.first() == Some(&ref_to(s.self_ty.clone())) {
                     continue;
                 }
                 let arg = match (s.params.first(), on_user || by_ref) {

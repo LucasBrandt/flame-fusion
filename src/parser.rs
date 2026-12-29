@@ -2395,7 +2395,7 @@ impl Parser {
             } else if self.toks[self.pos].suffix != "~" && self.eat("(") {
                 let mut args = self.args(")");
                 let from = match &e.kind {
-                    ExprKind::Path(p) => p.canon == ["From", "from"] && args.len() == 1,
+                    ExprKind::Path(p) => p.canon == ["From", "from"] && p.owner.is_none() && args.len() == 1,
                     _ => false,
                 };
                 // Which type `From::from` makes only shows in what becomes of it, just as with `into`.

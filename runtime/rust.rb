@@ -6098,6 +6098,9 @@ module Rust
     end
 
     # `same` is there for two types that only their own code can compare.
+    # Two lists of different types, whose items compare as `eq` says.
+    def same_items?(a, b, eq) = a.size == b.size && a.to_a.zip(b.to_a).all? { |x, y| eq.(x, y) }
+
     def assert_eq(a, b, same = nil)
       return if same ? same.(a, b) : eq(a, b)
       raise Panic, "assertion `left == right` failed#{": #{yield}" if block_given?}\n  left: #{debug(a)}\n right: #{debug(b)}"

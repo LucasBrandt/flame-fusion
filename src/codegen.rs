@@ -2603,10 +2603,10 @@ impl Gen {
                 _ => false,
             };
             let done = !extra && match (&h, want) {
-                (Ty::RefMut(_), Ty::RefMut(b)) => con_name(&h) == con_name(b) || !self.derefs_to(&h, &name),
-                (Ty::Ref(a), Ty::Ref(b)) => con_name(a) == con_name(b) || !self.derefs_to(&h, &name),
+                (Ty::RefMut(_), Ty::RefMut(b)) => self.arrived(&h, b) || !self.derefs_to(&h, &name),
+                (Ty::Ref(a), Ty::Ref(b)) => self.arrived(a, b) || !self.derefs_to(&h, &name),
                 (Ty::RefMut(_), _) => false,
-                (Ty::Con(_, _), _) => con_name(&h) == name || !self.derefs_to(&h, &name),
+                (Ty::Con(_, _), _) => self.arrived(&h, &target) || !self.derefs_to(&h, &name),
                 _ => true,
             };
             if done {
@@ -2632,7 +2632,7 @@ impl Gen {
             };
             if let Ty::Ref(x) = &h {
                 if let Ty::Con(_, _) = &**x {
-                    if con_name(x) == name {
+                    if self.arrived(x, &target) {
                         return s;
                     }
                     h = *x.clone();
@@ -2640,6 +2640,46 @@ impl Gen {
             }
         }
         s
+    }
+
+    // `vec![Metres(1)] == [Feet(3)]`: how one of these compares with one of those. None if the two lists hold
+    // the same type, which Ruby's own `==` is for.
+    fn items_eq(&mut self, a: &Ty, b: &Ty) -> Option<String> {
+        let item = |t: &Ty| match strip(t) {
+            Ty::Con(n, args) if ["Vec", "Array", "VecDeque"].contains(&n.as_str()) => Some(strip(&args[0])),
+            _ => None,
+        };
+        let (x, y) = (item(a)?, item(b)?);
+        if show(&x) == show(&y) {
+            return None;
+        }
+        if let Some(inner) = self.items_eq(&x, &y) {
+            return Some(format!("->(a, b) {{ Rust.same_items?(a, b, {}) }}", inner));
+        }
+        let c = self.cx.callee(&x, "eq", &vec![y.clone()])?;
+        let fits = self.cx.matches(&strip(&self.cx.sigs[c.sig].params[0]), &y, &mut HashMap::new());
+        if !fits { None } else { Some(format!("->(a, b) {{ {} }}", self.call_sig(&c, "a", &vec!["b".to_string()], &con("bool")))) }
+    }
+
+    // Is a `have` what is wanted? A `W<W<u8>>` is not a `W<u8>`, if it only leads to one.
+    fn arrived(&self, have: &Ty, want: &Ty) -> bool {
+        let (mut cur, want) = (strip(have), strip(want));
+        if con_name(&cur) != con_name(&want) {
+            return false;
+        }
+        if show(&cur) == show(&want) {
+            return true;
+        }
+        for _ in 0..8 {
+            match self.cx.deref_step(&cur) {
+                Some(n) => cur = strip(&self.cx.full(&n)),
+                None => return true,
+            }
+            if show(&cur) == show(&want) {
+                return false;
+            }
+        }
+        true
     }
 
     fn derefs_to(&self, t: &Ty, name: &str) -> bool {
@@ -3344,6 +3384,11 @@ impl Gen {
         };
         if ordered {
             return format!("Rust.ordered?({}, :{}, {})", x, op, y);
+        }
+        if op == "==" || op == "!=" {
+            if let Some(eq) = self.items_eq(&t, &self.ty(b)) {
+                return format!("{}Rust.same_items?({}, {}, {})", if op == "!=" { "!" } else { "" }, x, y, eq);
+            }
         }
         if differs {
             return if con_name(&strip(&t)) == "LinkedList" { format!("!({} == {})", atom(&x), atom(&y)) } else { format!("Rust.ne({}, {})", x, y) };
@@ -4252,7 +4297,10 @@ impl Gen {
                         let c = self.cx.close(&c);
                         format!("{}, ->(x, y) {{ {} }}", b, self.call_sig(&c, "x", &vec!["y".to_string()], &con("bool")))
                     }
-                    None => b,
+                    None => match self.items_eq(&self.own_ty(&args[0]), &self.own_ty(&args[1])) {
+                        Some(eq) => format!("{}, ->(x, y) {{ Rust.same_items?(x, y, {}) }}", b, eq),
+                        None => b,
+                    },
                 };
                 if args.len() > 2 {
                     return format!("Rust.{}({}, {}) {}", f, a, b, self.message(&args[2]));
@@ -6721,6 +6769,15 @@ impl Gen {
             }
             if let Ty::Ref(_) = self.cx.full(&res.recv) {
                 return self.hold(recv);
+            }
+        }
+        if sig.owner == "Iter" && ["eq", "ne", "partial_cmp", "lt", "le", "gt", "ge"].contains(&name) && args.len() == 1 {
+            let (mine, theirs) = (self.cx.item_of(&recv_ty), self.cx.item_of(&self.own_ty(&args[0])));
+            if let (Some(a), Some(b)) = (mine, theirs) {
+                let (a, b) = (strip(&self.cx.full(&a)), strip(&self.cx.full(&b)));
+                if show(&a) != show(&b) && self.cx.is_user(&con_name(&a)) {
+                    die(e.line, &format!("comparing iterators over `{}` and `{}` is not supported", show(&a), show(&b)));
+                }
             }
         }
         if sig.owner == "RefCell" && (name == "borrow" || name == "borrow_mut") {
