@@ -151,6 +151,13 @@ Things worth knowing before you start:
 - Most missing std methods are one line in `std.rsi` plus, sometimes, a Ruby method. Look at the
   neighbours first. Only write the special case in `codegen.rs` if a template cannot say it.
 
+- stdout is written line by line, as Rust does it (`$stdout.sync`, and `Rust::ByLine` for programs that print unfinished
+  lines): whoever reads along, or has stderr in the same place, can tell. Signals end a program without unwinding
+  (`Rust.end_by`), and a `println!` that nobody can read any more is a panic.
+- What `io::copy` and a few others do by specialization is an impl for the type next to one for every `T` (`Poured`, `Filled`):
+  here the more particular one wins.
+- `assert!` shows its condition as rustc's pretty printer writes it, whatever the source looks like: `expr_text` in `src/tokens.rs`.
+
 ## Writing for the runtime
 
 A program only gets the part of `runtime/*.rb` that it can reach, and what can be reached is decided by
@@ -343,3 +350,9 @@ Each with a program that shows it. Take one out when it is fixed.
 - `flat_map` over arrays does not know its exact `size_hint`; `[(); usize::MAX]` has no `windows` or `chunks`.
 - A pointer to a list of another type of the same size, such as `*mut bool` into a `[u8]`, copies values and not bytes.
 - What `dev/ui.failing` has besides: backtraces, `-C panic=abort`, the options of the test runner.
+- `VecDeque<u8>` as a reader gives all it has in one `read`; std only up to where its ring wraps around.
+- `assert!(..)` with a condition of more than 78 characters: rustc breaks it over several lines, here it stays one.
+- A Display that panics by accident, in an `unwrap` or an index: `println!("a {}", x)` has printed `a ` by then in std, here
+  nothing. With a `panic!` or `unreachable!` in the Display, or one that prints, it is as in std (`Gen::interrupts`).
+- `fs::hard_link` of a symbolic link makes another symbolic link on macOS, not a second name for the same one.
+- Refused: `io::Error::from(NulError)`; `let g = |x| -> Result<i32, String> { Ok(x? + 1) }; g(Ok(1))`.
