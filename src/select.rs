@@ -68,12 +68,16 @@ pub fn bounds_in(generics: &Vec<Generic>) -> Vec<(Ty, Ty)> {
 impl Cx {
     // Writes down what the bounds of the function being checked promise.
     pub fn promise(&mut self, sig: &Sig) {
-        self.given = HashMap::new();
         let mut list = bounds_in(&sig.bounds);
         if sig.in_trait {
             let args = sig.generics.iter().take(sig.n_impl).map(|g| Ty::Param(g.clone())).collect();
             list.push((Ty::Param("Self".to_string()), Ty::Con(sig.trait_name.clone(), args)));
         }
+        self.promise_all(list);
+    }
+
+    pub fn promise_all(&mut self, list: Vec<(Ty, Ty)>) {
+        self.given = HashMap::new();
         for (of, bound) in list {
             // `where Standard: Distribution<T>` promises something about a type we know.
             let key = param_key(&of).unwrap_or(format!("={}", show(&self.concrete(&of))));

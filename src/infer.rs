@@ -754,9 +754,8 @@ impl Cx {
                 match name.as_str() {
                     "LazyCell" | "LazyLock" if !args.is_empty() => return con1("Lazy", self.lower_in(&args[0], env)),
                     "ControlFlow" if args.len() == 1 => return Ty::Con(name.clone(), vec![self.lower_in(&args[0], env), unit()]),
-                    "MutexGuard" | "RwLockReadGuard" | "RwLockWriteGuard" if args.len() == 1 => return con1("Guard", self.lower(&args[0])),
-                    "ScopedJoinHandle" if args.len() == 1 => return con1("JoinHandle", self.lower(&args[0])),
-                    "LazyLock" if !args.is_empty() => return con1("Lazy", self.lower(&args[0])),
+                    "MutexGuard" | "RwLockReadGuard" | "RwLockWriteGuard" if args.len() == 1 => return con1("Guard", self.lower_in(&args[0], env)),
+                    "ScopedJoinHandle" if args.len() == 1 => return con1("JoinHandle", self.lower_in(&args[0], env)),
                     "c_int" => return con("i32"),
                     "c_uint" => return con("u32"),
                     "c_long" | "c_longlong" => return con("i64"),
@@ -2333,6 +2332,21 @@ impl Cx {
         }
     }
 
+    // Where a method of a trait of the program's is declared, if it is called on a number of which nobody
+    // knows yet what type it has.
+    fn of_number(&self, t: &Ty, sig: usize) -> Option<usize> {
+        if !matches!(self.shallow(t), Ty::Var(v) if self.kinds[v] != 'a') || !self.own_trait(&self.sigs[sig].trait_name) {
+            return None;
+        }
+        self.in_trait(&self.sigs[sig].trait_name, &self.sigs[sig].name).into_iter().find(|i| self.sigs[*i].in_trait)
+    }
+
+    // If only one type of number has the trait, then that is what it is.
+    fn ask_number(&mut self, c: &Callee) {
+        let sig = self.sigs[c.sig].clone();
+        self.pending.push(Pending::Bound(c.self_ty.clone(), Ty::Con(sig.trait_name.clone(), c.args[..sig.n_impl].to_vec())));
+    }
+
     // `let n: u8 = x.as_()`, with `impl As<u8>` and `impl As<f32>`: only the result will tell which. Then
     // the call goes to the trait's declaration, and `close` finds the impl.
     fn undecided(&mut self, res: &Res, args: &Vec<Expr>) -> Option<usize> {
@@ -3225,6 +3239,25 @@ impl Cx {
         self.check(e, ty);
         self.solve_pending();
         self.settle();
+        self.untag_env();
+    }
+
+    // What an associated constant's `T::ID` may mean is up to the bounds of its impl, as in a function.
+    pub fn enter_const(&mut self, env: &HashMap<String, Ty>, at: Option<&ConstAt>) {
+        self.env = env.clone();
+        self.const_tys = at.map(|at| const_types(&at.bounds)).unwrap_or_default();
+        let Some(at) = at else { return };
+        for g in at.bounds.iter().filter(|g| g.const_ty.is_none()) {
+            if let Some(t) = env.get(&g.name) {
+                self.env.insert(g.name.clone(), Ty::Tag(g.name.clone(), Box::new(t.clone())));
+            }
+        }
+        let mut list = bounds_in(&at.bounds);
+        if at.in_trait {
+            self.env.insert("Self".to_string(), Ty::Tag("Self".to_string(), Box::new(env["Self"].clone())));
+            list.push((Ty::Param("Self".to_string()), Ty::Con(at.trait_name.clone(), Vec::new())));
+        }
+        self.promise_all(list);
     }
 
     // `T: Trait<X>` with one of them not fully known: if only one impl can be meant, that says
@@ -3923,8 +3956,7 @@ impl Cx {
         if at == 1 && is_raw(name) {
             return None;
         }
-        let plain = &name[..at];
-        self.locals.iter().rev().find(|l| l.name == plain).map(|l| l.ty.clone())
+        self.local(&name[..at])
     }
 
     fn future_output(&mut self, t: &Ty, line: usize) -> Ty {
@@ -4955,7 +4987,11 @@ impl Cx {
                         _ => Some(self.pick(&t, &ids, &args[from..].to_vec(), 0)),
                     };
                     if let Some(id) = id {
-                        let i = self.inst(id, Some(t), &p.gens);
+                        let decl = self.of_number(&t, id);
+                        let i = self.inst(decl.unwrap_or(id), Some(t), &p.gens);
+                        if decl.is_some() {
+                            self.ask_number(&i.callee);
+                        }
                         if !want.is_empty() {
                             // `IntoDeserializer::<Error>::into_deserializer("x")`
                             self.settle_bound(&i.callee, &Ty::Con(named, want));
@@ -5451,7 +5487,8 @@ impl Cx {
                 }
             }
         }
-        if let Some(decl) = self.undecided(&res, args) {
+        // `let x = 5; x.name(); takes_u8(x)`: which `name` that is shows later.
+        if let Some(decl) = self.of_number(&res.recv, res.callee.sig).or_else(|| self.undecided(&res, args)) {
             res.callee.sig = decl;
             res.bound = None;
         }

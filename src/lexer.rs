@@ -22,6 +22,7 @@ pub struct Tok {
     pub suffix: String,
     pub line: usize, // and which file: see ast::place
     pub mark: usize, // which macro expansion wrote this token, for hygiene
+    pub whole: usize, // a macro matched this and what follows, so many tokens in all, as one expression, type or so
     pub krate: usize, // whose source it comes from
     pub gap: bool,    // whether white space comes after it
     pub col: usize,

@@ -7,7 +7,7 @@ use crate::bridge::{main_of, read_header, Bridge, Export};
 use crate::lexer::{lex, Tok, T};
 use crate::crates::{cfg_true, Attrs, Crate};
 use crate::library::{file_names, library_of, mentions};
-use crate::macros::{hidden, MacroDef, Proc};
+use crate::macros::{hidden, is_hidden, MacroDef, Proc};
 use crate::prelude::{words, Late};
 use crate::tokens::tokens_text;
 use crate::modules::{group_end, item_at, visibility, Modules};
@@ -20,6 +20,7 @@ pub struct Parser {
     pub macros: HashMap<String, usize>, // the ones in textual scope
     pub macro_log: Vec<(String, Option<usize>)>,
     pub marks: usize,
+    pub mark_parents: HashMap<usize, usize>, // of macros that macros wrote: whose expansion that was
     pub call: Tok, // the name in the macro call being expanded
     pub bridge: Bridge,
     pub waiting: usize, // attributes nobody knows yet: a macro, or read by one
@@ -462,6 +463,7 @@ impl Parser {
             macro_log: Vec::new(),
             marks: 0,
             exporting: Vec::new(),
+            mark_parents: HashMap::new(),
             skipped: 0,
             dry: false,
             sources: Vec::new(),
@@ -704,7 +706,15 @@ impl Parser {
     // A local's name, tagged with the macro expansion that wrote it.
     fn hygienic(&self, at: usize) -> String {
         let t = &self.toks[at];
-        if t.mark > 0 && t.text != "self" && t.text != "_" { format!("{}#{}", t.text, t.mark) } else { t.text.clone() }
+        if t.mark > 0 && t.text != "self" && t.text != "_" { self.marked(&t.text, t.mark) } else { t.text.clone() }
+    }
+
+    // `x#3#7`: what expansion 7 calls x or, if it has none, expansion 3, or else whoever wrote that macro.
+    fn marked(&self, name: &str, mark: usize) -> String {
+        match self.mark_parents.get(&mark) {
+            Some(outer) => format!("{}#{}", self.marked(name, *outer), mark),
+            None => format!("{}#{}", name, mark),
+        }
     }
 
     pub fn line(&self) -> usize {
@@ -1871,6 +1881,12 @@ impl Parser {
             let inner = self.primary();
             return self.mk(line, ExprKind::Unary("-".to_string(), boxed(inner)));
         }
+        if self.is("(") && is_hidden(&self.toks[self.pos]) {
+            self.pos += 1;
+            let inner = self.pat_literal(); // a macro's `$x:literal`
+            self.expect(")");
+            return inner;
+        }
         self.primary()
     }
 
@@ -1882,6 +1898,7 @@ impl Parser {
         let line = self.line();
         if self.is("&&") {
             self.split(self.pos, 1);
+            self.pos += 1;
             let inner = self.pat_one();
             return self.mkpat(line, PatKind::Ref(Box::new(inner)));
         }
@@ -1908,7 +1925,8 @@ impl Parser {
             let hi = self.pat_literal();
             return self.mkpat(line, PatKind::Range(None, Some(boxed(hi)), true));
         }
-        if self.is("(") {
+        let number = is_hidden(&self.toks[self.pos]) && self.is_at(1, "-");
+        if self.is("(") && !number {
             let start = self.pos;
             self.pos += 1;
             let mut items = self.pat_list(")");
@@ -3357,7 +3375,7 @@ impl Parser {
                 return args[i].clone();
             }
         }
-        let local = if mark > 0 { format!("{}#{}", name, mark) } else { name.to_string() };
+        let local = if mark > 0 { self.marked(name, mark) } else { name.to_string() };
         let p = self.path_of(vec![name.to_string()], local);
         self.mk(line, ExprKind::Path(p))
     }

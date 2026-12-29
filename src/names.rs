@@ -134,7 +134,7 @@ pub fn char_lit(c: char) -> String {
 fn is_keyword(name: &str) -> bool {
     [
         "alias", "and", "begin", "BEGIN", "case", "class", "def", "do", "end", "END", "ensure", "module", "next",
-        "nil", "not", "or", "redo", "rescue", "retry", "then", "undef", "unless", "until", "when", "yield", "defined",
+        "__FILE__", "__LINE__", "__ENCODING__", "nil", "not", "or", "redo", "rescue", "retry", "then", "undef", "unless", "until", "when", "yield", "defined",
         "__method__", "raise", "catch", "throw", "puts", "print", "method", "lambda", "proc", "it", "self", "super",
         "exit", "in", "if", "else", "for", "while", "return", "break", "true", "false",
     ]
@@ -405,7 +405,12 @@ pub fn type_name(canon: &str) -> String {
     if let Some(name) = KNOWN.with_borrow(|k| k.get(canon).cloned()) {
         return name;
     }
-    let name = new_type_name(canon);
+    let mut name = new_type_name(canon);
+    // `a::b::D` next to `struct ABD`
+    let flat = canon.replace("crate::", "");
+    while KNOWN.with_borrow(|k| k.iter().any(|(c, n)| *n == name && c.replace("crate::", "") != flat)) {
+        name.push('_');
+    }
     KNOWN.with_borrow_mut(|k| k.insert(canon.to_string(), name.clone()));
     name
 }

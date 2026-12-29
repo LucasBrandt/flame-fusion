@@ -46,7 +46,7 @@ pub struct ConstJob {
     pub value: Expr,
     pub ty: Ty,
     pub env: HashMap<String, Ty>,
-    pub const_tys: HashMap<String, Ty>,
+    pub at: Option<ConstAt>,
 }
 
 #[derive(Clone, Debug)]
@@ -779,7 +779,7 @@ impl Gen {
                 Some((at, t)) => self.cx.const_env(at, t),
                 None => HashMap::new(),
             };
-            self.const_queue.push(ConstJob { id, name: name.clone(), value: v, ty: subst(&ty, &env), env, const_tys: owner.map(|(at, _)| const_types(&at.bounds)).unwrap_or_default() });
+            self.const_queue.push(ConstJob { id, name: name.clone(), value: v, ty: subst(&ty, &env), env, at: owner.map(|x| x.0) });
         }
         name
     }
@@ -789,8 +789,7 @@ impl Gen {
         while let Some(job) = self.const_queue.pop() {
             self.const_deps = Vec::new();
             let value = self.attempt(|g| {
-                g.cx.env = job.env.clone();
-                g.cx.const_tys = job.const_tys.clone();
+                g.cx.enter_const(&job.env, job.at.as_ref());
                 g.cx.infer_const(&job.value, &job.ty);
                 g.reset();
                 let value = g.val(&job.value);

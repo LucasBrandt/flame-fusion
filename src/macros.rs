@@ -44,6 +44,7 @@ enum Bound {
 enum Whole {
     No,
     Expr,
+    Pat,
     Type,
     Single, // one token tree that is not even a group to a procedural macro
 }
@@ -225,7 +226,9 @@ impl Parser {
             if let Some(m) = self.match_seq(&r.pattern, 0) {
                 if m.end + 1 == self.toks.len() {
                     let mut made = Vec::new();
-                    let from = Origin { mark, line, col: self.call.col, krate: def.krate, local: def.local };
+                    let from = Origin { mark, marks: Vec::new(), line, col: self.call.col, krate: def.krate, local: def.local };
+                    let marks = self.deeper(&r.body, mark);
+                    let from = Origin { marks, ..from };
                     let body = if hosts { self.tag_exact(&r.body) } else { r.body.clone() };
                     transcribe(&body, &m.vars, &from, &mut made);
                     out = Some(made);
@@ -242,6 +245,27 @@ impl Parser {
             Some(made) => made,
             None => die(line, &format!("no rule of `{}!` matches this call", def.name)),
         }
+    }
+
+    // The body of a macro that another macro wrote has marks already. What it writes gets new ones, which
+    // remember those: `x` is first what this expansion calls so, and then what the other one does.
+    fn deeper(&mut self, body: &Vec<Tok>, mark: usize) -> Vec<(usize, usize)> {
+        let mut out: Vec<(usize, usize)> = Vec::new();
+        for t in body.iter().filter(|t| t.mark > 0) {
+            if !out.iter().any(|m| m.0 == t.mark) {
+                let new = if out.is_empty() { mark } else {
+                    self.marks += 1;
+                    self.marks
+                };
+                self.mark_parents.insert(new, t.mark);
+                out.push((t.mark, new));
+            }
+        }
+        if !out.is_empty() && body.iter().any(|t| t.mark == 0) {
+            self.marks += 1;
+            out.push((0, self.marks));
+        }
+        out
     }
 
     // Matches `pat` against the tokens from `from` on.
@@ -297,7 +321,8 @@ impl Parser {
                 }
                 let end = self.fragment(&kind, at)?;
                 let whole = match kind.as_str() {
-                    "expr" if end - at > 1 => Whole::Expr,
+                    "expr" | "expr_2021" | "literal" if end - at > 1 => Whole::Expr,
+                    "pat" | "pat_param" if self.has_choice(at, end) => Whole::Pat,
                     "ty" => Whole::Type,
                     "ident" | "tt" => Whole::Single,
                     _ => Whole::No,
@@ -306,6 +331,9 @@ impl Parser {
                 let tight = end > at && !self.toks[end - 1].gap && joins(&self.toks[end]);
                 if let (Some(t), false) = (toks.last_mut(), ["tt", "ident", "lifetime"].contains(&kind.as_str())) {
                     t.gap = true;
+                }
+                if !["tt", "ident", "lifetime"].contains(&kind.as_str()) && !toks.is_empty() {
+                    toks[0].whole = toks.len();
                 }
                 vars.insert(pat[i + 1].text.clone(), Bound::One(Rc::new(toks), whole, tight));
                 at = end;
@@ -319,13 +347,27 @@ impl Parser {
             if t.kind != p.kind || (t.suffix != p.suffix && p.kind != T::Str) {
                 return None;
             }
-            if t.text != p.text {
+            // What came as `$e:expr` is an expression from now on, and no longer a `1`.
+            if t.text != p.text || t.whole > 0 {
                 return None;
             }
             at += 1;
             i += 1;
         }
         Some(Match { end: at, vars })
+    }
+
+    // Is there an `a | b` in this pattern that is in no brackets?
+    fn has_choice(&self, from: usize, end: usize) -> bool {
+        let mut i = from;
+        while i < end {
+            let t = &self.toks[i];
+            if is(t, "|") {
+                return true;
+            }
+            i = if is(t, "(") || is(t, "[") || is(t, "{") { group_end(&self.toks, i) } else { i + 1 };
+        }
+        false
     }
 
     // Inside a nested group the pattern has its own closing bracket to match.
@@ -356,9 +398,10 @@ impl Parser {
         let literal = [T::Int, T::Float, T::Str, T::Char].contains(&t.kind) || (word && (t.text == "true" || t.text == "false"));
         let opens = is(&t, "(") || is(&t, "[") || is(&t, "{");
         match kind {
+            "ident" | "lifetime" if t.whole > 0 => return None,
             "ident" => return if word && t.text != "_" { Some(at + 1) } else { None },
             "lifetime" => return if t.kind == T::Life { Some(at + 1) } else { None },
-            "tt" => return if self.closes_here(at) { None } else { Some(if opens { group_end(&self.toks, at) } else { at + 1 }) },
+            "tt" => return if self.closes_here(at) { None } else { Some(if t.whole > 0 { at + t.whole } else if opens { group_end(&self.toks, at) } else { at + 1 }) },
             "block" => return if is(&t, "{") || (is(&t, "(") && t.suffix == "~") { Some(group_end(&self.toks, at)) } else { None },
             "literal" => {
                 if literal {
@@ -437,6 +480,9 @@ impl Parser {
                     if self.eat("=") {
                         self.expr();
                     }
+                    if self.eat("else") {
+                        self.block();
+                    }
                 } else {
                     self.expr();
                 }
@@ -503,6 +549,7 @@ fn names_in(pat: &Vec<Tok>) -> Vec<String> {
 
 struct Origin {
     mark: usize,
+    marks: Vec<(usize, usize)>, // what tokens get that have a mark: see Parser::deeper
     line: usize,
     col: usize,
     krate: usize,
@@ -561,7 +608,7 @@ fn transcribe(body: &Vec<Tok>, vars: &Vars, from: &Origin, out: &mut Vec<Tok>) {
                 let whole = match fragment {
                     // `$t::new()` is `<Vec<u8>>::new()`, and in `x as $t << 1` nothing can join the type.
                     Whole::Type if i + 2 < body.len() && (toks.len() > 1 && is(&body[i + 2], "::") || is(&body[i + 2], "<") || is(&body[i + 2], "<<")) => Some(("<", ">")),
-                    Whole::Expr => Some(("(", ")")),
+                    Whole::Expr | Whole::Pat => Some(("(", ")")),
                     _ => None,
                 };
                 // A procedural macro gets to see every fragment as a group.
@@ -594,9 +641,7 @@ fn transcribe(body: &Vec<Tok>, vars: &Vars, from: &Origin, out: &mut Vec<Tok>) {
             out.push(punct("::", from.line));
         }
         let mut c = t.clone();
-        if c.mark == 0 {
-            c.mark = from.mark;
-        }
+        c.mark = from.marks.iter().find(|m| m.0 == c.mark).map(|m| m.1).unwrap_or(from.mark);
         c.line = from.line;
         c.col = from.col;
         c.gap = c.gap || i + 1 < body.len() && is(&body[i + 1], "$");
