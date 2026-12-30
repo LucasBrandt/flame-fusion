@@ -76,6 +76,11 @@ impl Cx {
         self.user_types.contains(name)
     }
 
+    // Does this change behind a shared reference? One of std's types that do, by its name.
+    pub fn is_cell(&self, name: &str) -> bool {
+        (["Cell", "RefCell", "Mutex", "RwLock", "OnceCell", "OnceLock", "UnsafeCell", "Once"].contains(&name) || name.starts_with("Atomic")) && !self.is_user(name)
+    }
+
     // A type whose `impl`s are Rust code, whoever wrote it.
     pub fn in_rust(&self, name: &str) -> bool {
         self.is_user(name) || !native(name).is_empty()

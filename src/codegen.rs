@@ -513,12 +513,11 @@ impl Gen {
 
     // Can it change behind a shared reference, without a heap block in between?
     fn shifts(&self, t: &Ty) -> bool {
-        let cell = |x: &Ty| matches!(x, Ty::Con(n, _) if ["Cell", "RefCell", "Mutex", "RwLock", "OnceCell", "OnceLock", "UnsafeCell", "Once"].contains(&n.as_str()) || n.starts_with("Atomic"));
         let parts = |x: &Ty| match x {
             Ty::Con(n, args) if n != "Rc" && n != "Vec" && n != "LocalKey" => [args.clone(), self.cx.field_types(x)].concat(),
             _ => Vec::new(),
         };
-        self.remembered("shifts", t, &|| self.leads_to(t, &parts, &cell))
+        self.remembered("shifts", t, &|| self.leads_to(t, &parts, &|x| matches!(x, Ty::Con(n, _) if self.cx.is_cell(n))))
     }
 
     // Copy types that are mutable objects in Ruby, so an implicit copy has to be a real one.

@@ -186,7 +186,7 @@ impl Gen {
                     Some(r) if self.cx.sigs[r.callee.sig].user => self.is_loud_fn(r.callee.sig),
                     Some(r) => {
                         let s = &self.cx.sigs[r.callee.sig];
-                        s.self_kind == SelfKind::Mut || ["Cell", "RefCell", "Mutex"].contains(&s.owner.as_str()) || s.owner.starts_with("Atomic")
+                        s.self_kind == SelfKind::Mut || self.cx.is_cell(&s.owner)
                     }
                     None => m != "cmp" && m != "partial_cmp",
                 },
@@ -225,10 +225,7 @@ impl Gen {
             Ty::Con(n, _) if self.cx.is_user(n) && !self.cx.is_copy(x) => self.cx.field_types(x),
             _ => Vec::new(),
         };
-        self.leads_to(t, &parts, &|x| {
-            let n = con_name(x);
-            matches!(x, Ty::Con(_, args) if n.starts_with("Atomic") || !args.is_empty() && ["Cell", "RefCell", "Mutex", "RwLock", "OnceCell", "UnsafeCell"].contains(&n.as_str()))
-        })
+        self.leads_to(t, &parts, &|x| matches!(x, Ty::Con(_, _)) && self.cx.is_cell(&con_name(x)))
     }
 
     pub(super) fn watch_tree(&mut self, sig: &Sig, t: &Ty, line: usize) {

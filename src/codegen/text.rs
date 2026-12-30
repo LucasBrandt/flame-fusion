@@ -273,7 +273,7 @@ impl Gen {
                 },
                 _ => return,
             };
-            let cell = ["Cell", "RefCell", "Mutex", "RwLock", "OnceCell", "OnceLock", "UnsafeCell", "Once", "LocalKey"].contains(&sig.owner.as_str()) || sig.owner.starts_with("Atomic");
+            let cell = sig.owner == "LocalKey" || self.cx.is_cell(&sig.owner);
             any = any || sig.user || cell && !["get", "borrow", "load"].contains(&sig.name.as_str());
         });
         any
@@ -333,10 +333,7 @@ impl Gen {
     }
 
     pub(super) fn has_cell(&self, t: &Ty) -> bool {
-        self.leads_to(&strip(t), &|x| self.insides(x), &|x| {
-            let name = con_name(x);
-            ["Cell", "RefCell", "Mutex", "RwLock", "OnceCell", "OnceLock"].contains(&name.as_str()) || name.starts_with("Atomic") || is_dyn(x)
-        })
+        self.leads_to(&strip(t), &|x| self.insides(x), &|x| is_dyn(x) || self.cx.is_cell(&con_name(x)))
     }
 
     // `{:x?}` on something with negative numbers inside has to know how wide they are.
