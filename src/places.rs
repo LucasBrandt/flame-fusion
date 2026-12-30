@@ -7,7 +7,7 @@
 // takes them all out again, once the text is final. A marker is never the first or the last thing
 // in an expression (except before `raise`), so looking at how some text starts or ends still works;
 // comparing whole texts does not.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::ast::*;
@@ -42,15 +42,22 @@ const QUIET: &[&str] = &[
 //   @  the call goes through a pointer or a trait object, so a #[track_caller] function there names itself
 //   >  the function in a variable that this is; whoever calls that is meant
 //   ~  a future, which says so if it is asked again after it was done
+//   :  the start of a function of the program's, whose name comes after the place; ( if it is #[track_caller]
+//   |  the start of a closure in there, and which one it is
+//   <  a panic that goes to std's `begin_panic`, which a backtrace shows
 //   =  an assert without a message; what it asserts comes after the place
 //   others: the arithmetic done there, which Ruby's own error does not mention (`!` negates, `&` is pow)
-type Site = (usize, usize, char, usize); // the last: 1 + index into `texts`, or 0
+type Site = (usize, usize, char, usize); // the last: 1 + index into `texts` or `names`, or 0
 
 #[derive(Default)]
 pub struct Sites {
     list: Vec<Site>, // line, column, kind; or 0, 1 + index into `outside`, kind; or 0, 0, kind in std's own code
     numbers: HashMap<Site, usize>,
     texts: Vec<String>, // of asserts
+    names: Vec<String>, // of functions and closures, for backtraces
+    named: HashMap<usize, String>, // the marker of a function, by its signature
+    closures: HashMap<usize, String>, // and of a closure, by the expression
+    numbered: HashMap<String, usize>, // which of `names` that is
     outside: Vec<String>, // places in the real std, as file:line:column
     pub here: String, // the marker for the expression being generated, or ""
     planted: bool,
@@ -89,6 +96,18 @@ impl Sites {
         }
         self.texts.push(s.to_string());
         self.texts.len()
+    }
+
+    pub fn closure_mark(&mut self, name: &str) -> String {
+        let k = match self.numbered.get(name) {
+            Some(k) => *k,
+            None => {
+                self.names.push(name.to_string());
+                self.numbered.insert(name.to_string(), self.names.len());
+                self.names.len()
+            }
+        };
+        self.marker((0, 0, '|', k))
     }
 
     // In the real std, for what is not #[track_caller] there.
@@ -233,6 +252,65 @@ fn as_shown(lines: &Option<Vec<String>>, line: usize, col: usize) -> usize {
     }
 }
 
+// Closures and `async` blocks have numbers, in the order they are written in. Those inside of another have their own.
+fn number_closures(b: &Block, of: &str, out: &mut Sites) {
+    let mut inside: HashSet<usize> = HashSet::new();
+    let mut n = 0;
+    walk_block(b, &mut |e| {
+        if !matches!(&e.kind, ExprKind::Closure(_, _, _) | ExprKind::Async(_, _)) || inside.contains(&e.id) {
+            return;
+        }
+        name_closure(e, format!("{}{{closure#{}}}", of, n), &mut inside, out);
+        n += 1;
+    });
+}
+
+fn name_closure(e: &Expr, name: String, inside: &mut HashSet<usize>, out: &mut Sites) {
+    let mut n = 0;
+    let mut mine: HashSet<usize> = HashSet::new();
+    walk(e, &mut |x| {
+        if x.id == e.id || !matches!(&x.kind, ExprKind::Closure(_, _, _) | ExprKind::Async(_, _)) || mine.contains(&x.id) {
+            return;
+        }
+        mine.insert(x.id);
+        name_closure(x, format!("{}::{{closure#{}}}", name, n), &mut mine, out);
+        n += 1;
+    });
+    inside.extend(mine);
+    let mark = out.closure_mark(&name);
+    out.closures.insert(e.id, mark);
+}
+
+// Before 2021, `panic!()` and `panic!("so")` go to `std::panicking::begin_panic`, and all others to `core::panicking::panic_fmt`.
+fn by_begin_panic(name: &str, args: &Vec<Expr>) -> bool {
+    let message = if name == "panic" { args.first() } else if name == "assert" && args.len() == 2 { args.get(1) } else { None };
+    matches!(message.map(|m| &m.kind), Some(ExprKind::Format(ps)) if ps.iter().all(|p| p.arg.is_none()))
+}
+
+// What a backtrace calls a function: `a::f`, `<a::Point<_>>::new`, `<a::Point<_> as a::Shape>::area::<_>`.
+fn shown_name(f: &FnDef, sig: &Sig) -> String {
+    let of = f.path.strip_suffix(&f.name).and_then(|p| p.strip_suffix("::")).unwrap_or("");
+    let own = f.generics.iter().filter(|g| !g.name.starts_with("impl#ret")).count();
+    let args = if own == 0 { String::new() } else { format!("::<{}>", vec!["_"; own].join(", ")) };
+    if sig.owner.is_empty() {
+        return format!("{}{}", f.path, args);
+    }
+    let of = match of.find("<impl ") {
+        Some(k) if k == 0 || of[..k].ends_with("::") => {
+            // `a::inner::<impl Shape for Point>`, for an impl in another place than either.
+            let inner = &of[k + 6..of.len() - 1];
+            match inner.split_once(" for ") {
+                Some((shape, ty)) => format!("<{} as {}>", ty, shape),
+                None => format!("<{}>", inner),
+            }
+        }
+        _ if sig.in_trait => format!("<_ as {}>", of),
+        _ if of.starts_with('<') => of.to_string(),
+        _ => format!("<{}>", of),
+    };
+    format!("{}::{}{}", of, f.name, args)
+}
+
 impl Gen {
     // Generates code for `e`, and marks what may panic in it.
     pub fn sited(&mut self, e: &Expr, f: &dyn Fn(&mut Gen) -> String) -> String {
@@ -250,12 +328,34 @@ impl Gen {
     }
 
     // The marker for a function's own `def`: what holds for all of it that says nothing else.
-    pub fn def_mark(&mut self, f: &FnDef, tracked: bool) -> String {
+    pub fn def_mark(&mut self, sig: usize, f: &FnDef, tracked: bool) -> String {
         if !f.at.is_empty() {
             return self.sites.mark_std(own_place(&f.at), ',', 0);
         }
-        let (line, col) = if is_lib_line(f.line) { (0, 0) } else { (f.line, f.col) };
-        self.sites.mark(line, col, if tracked || is_lib_line(f.line) { '^' } else { ',' })
+        if is_lib_line(f.line) {
+            return self.sites.mark(0, 0, '^');
+        }
+        if let Some(mark) = self.sites.named.get(&sig) {
+            return mark.clone();
+        }
+        self.sites.names.push(shown_name(f, &self.cx.sigs[sig]));
+        let mark = self.sites.marker((f.line, f.col, if tracked { '(' } else { ':' }, self.sites.names.len()));
+        self.sites.named.insert(sig, mark.clone());
+        mark
+    }
+
+    // `braces` for a closure or an `async` block, whose marker comes after the `{`.
+    pub fn closure_braces(&mut self, e: &Expr, params: &str, body: &str) -> String {
+        if self.cx.in_lib {
+            return braces(params, body);
+        }
+        if !self.sites.closures.contains_key(&e.id) {
+            let f = Rc::clone(&self.cx.defs[self.def_sig]);
+            if let Some(b) = &f.body {
+                number_closures(b, if f.is_async { "{closure#0}::" } else { "" }, &mut self.sites);
+            }
+        }
+        braces_at(self.sites.closures.get(&e.id).map_or("", |mark| mark), params, body)
     }
 
     // Which arguments are functions that whoever is called knows by their own type?
@@ -367,7 +467,7 @@ impl Gen {
                 }
             }
             // `f()`, where f may be a function that asks who calls it.
-            ExprKind::Call(f, _) if !self.items.is_empty() && self.cx.calls.get(&f.id).is_none() && self.is_place(f) => {}
+            ExprKind::Call(f, _) if (self.lines || !self.items.is_empty() && self.is_place(f)) && self.cx.calls.get(&f.id).is_none() => {}
             ExprKind::Call(f, _) => {
                 let (sig, of) = match self.cx.calls.get(&f.id) {
                     Some(c) => (c.sig, c.self_ty.clone()),
@@ -400,6 +500,9 @@ impl Gen {
                 if !wide && !["panic", "unreachable", "todo", "unimplemented", "assert", "assert_eq", "assert_ne"].contains(&name) {
                     return String::new();
                 }
+                if self.cx.edition(e.id) < 2021 && by_begin_panic(name, args) {
+                    kind = '<';
+                }
                 // Told apart from one with a message by the unit after it.
                 if let ("assert", 3, Some(ExprKind::Str(text))) = (name, args.len(), args.get(1).map(|a| &a.kind)) {
                     kind = '=';
@@ -417,13 +520,30 @@ impl Gen {
             let def = Rc::clone(&self.cx.defs[sig]);
             let of = con_name(&self.cx.full(&of));
             if !def.at.is_empty() && !self.cx.sigs[sig].user {
-                return self.mark_at(&def.at, &def.name, &of);
+                let site = self.mark_at(&def.at, &def.name, &of);
+                return self.own_line(e) + &site;
             }
             kind = if hidden { '@' } else if is_int(&of) { overflow_in(&def.name).unwrap_or(',') } else { ',' };
         }
         if self.tracked {
-            return self.sites.marker((self.def_at.0, 0, kind, said));
+            let site = self.sites.marker((self.def_at.0, 0, kind, said));
+            return self.own_line(e) + &site;
         }
+        match self.written_at(e) {
+            Some((line, col)) => self.sites.marker((line, if line == 0 { 0 } else { col }, kind, said)),
+            None => String::new(),
+        }
+    }
+
+    // With `-g`, for backtraces: where this is, if a panic in there blames another place.
+    fn own_line(&mut self, e: &Expr) -> String {
+        match self.written_at(e).filter(|(line, _)| self.lines && *line > 0) {
+            Some((line, col)) => self.sites.mark(line, col, ','),
+            None => String::new(),
+        }
+    }
+
+    fn written_at(&self, e: &Expr) -> Option<(usize, usize)> {
         let mut own = false; // whether parentheses around it count
         let mut at = e;
         if let ExprKind::Index(base, i) = &e.kind {
@@ -440,10 +560,7 @@ impl Gen {
             }
         }
         let place = if at.id == e.id && !own { None } else { self.starts.get(&at.id).copied() };
-        match place.or(self.places.get(&at.id).copied()) {
-            Some((line, col)) => self.sites.marker((line, if line == 0 { 0 } else { col }, kind, said)),
-            None => String::new(),
-        }
+        place.or(self.places.get(&at.id).copied())
     }
 
     // `#[track_caller]` on an impl's method, but not on the trait's: called by way of a `dyn`, it names itself.
@@ -455,6 +572,9 @@ impl Gen {
 
     // A function of the program's own panics in its own code, which has markers of its own.
     fn may_panic(&self, sig: usize, name: &str) -> bool {
+        if self.lines {
+            return true;
+        }
         let line = self.cx.defs[sig].line;
         if self.cx.sigs[sig].user || is_lib_line(line) {
             return is_lib_line(line) || self.is_tracked(sig);
@@ -470,6 +590,8 @@ impl Gen {
         let mut names: HashMap<usize, usize> = HashMap::new();
         let mut uneven: HashMap<usize, Option<Vec<String>>> = HashMap::new();
         let mut line_start = 0;
+        let mut order: HashMap<usize, usize> = HashMap::new();
+        let mut called: Vec<usize> = Vec::new(); // those of the names that come up
         let mut last = usize::MAX; // the site before, if on the same line
         let (mut col, mut file, mut from) = (0, 0, 0);
         for (k, piece) in text.split(MARK).enumerate() {
@@ -510,7 +632,13 @@ impl Gen {
                     for d in [now as i64 - col as i64, next as i64 - file as i64, line as i64 - from as i64, at as i64] {
                         digits(d, &mut table);
                     }
-                    if said > 0 {
+                    if [':', '(', '|'].contains(&kind) {
+                        let k = *order.entry(said).or_insert_with(|| {
+                            called.push(said - 1);
+                            called.len() - 1
+                        });
+                        digits(k as i64, &mut table);
+                    } else if said > 0 {
                         digits(said as i64 - 1, &mut table);
                     }
                     table.push(kind);
@@ -531,6 +659,8 @@ impl Gen {
         let list: Vec<String> = files.iter().map(|f| quoted(f)).collect();
         let texts: Vec<String> = self.sites.texts.iter().map(|t| quoted(t)).collect();
         let texts = if texts.is_empty() { String::new() } else { format!(", [{}]", texts.join(", ")) };
+        let names = called.iter().map(|k| self.sites.names[*k].as_str()).collect::<Vec<_>>().join("\n");
+        let texts = if names.is_empty() { texts } else { format!("{}, names: {}{}", texts, quoted(&names), if self.lines { ", lines: true" } else { "" }) };
         let rows = out.matches('\n').count();
         (out, format!("Rust.places {}, [{}], \"{}\"{}", rows, list.join(", "), table.trim_end_matches(';'), texts))
     }

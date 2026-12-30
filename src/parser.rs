@@ -1612,10 +1612,10 @@ impl Parser {
         }
         let body = if self.eat(";") { None } else { Some(self.block()) };
         let scope = Within { home: self.cur, from: inside, to: self.mods.list.len() };
-        self.mods.here = here;
+        let path = std::mem::replace(&mut self.mods.here, here);
         self.binds = binds;
         let has_closure = self.closures > before;
-        FnDef { name, generics, wheres, self_kind, self_is_mut, params, ret, body, rb: String::new(), has_closure, is_async, is_const, needs_sized, self_ty, self_pinned, line, foreign: self.in_dependency(), tracked: false, seen_in: None, col, at: String::new(), scope }
+        FnDef { name, generics, wheres, self_kind, self_is_mut, params, ret, body, rb: String::new(), has_closure, is_async, is_const, needs_sized, self_ty, self_pinned, line, foreign: self.in_dependency(), tracked: false, seen_in: None, col, path, at: String::new(), scope }
     }
 
     // What was read since `start`, if that has a function type in it.
@@ -3523,6 +3523,7 @@ impl Parser {
             "}"
         };
         let edition = self.edition(self.pos - 2);
+        let of_core = self.pos > 3 && self.toks[self.pos - 3].text == "::" && self.toks[self.pos - 4].text == "core";
         self.pos += 1;
         let saved = self.no_struct;
         self.no_struct = false;
@@ -3830,7 +3831,11 @@ impl Parser {
         }
         self.expect(close);
         self.no_struct = saved;
-        self.mk(line, ExprKind::Macro(name.to_string(), args))
+        let made = self.mk(line, ExprKind::Macro(name.to_string(), args));
+        if edition < 2021 && !of_core && ["panic", "assert"].contains(&name) {
+            self.prog.editions.insert(made.id, edition); // std has a way of its own for these: see `by_begin_panic`
+        }
+        made
     }
 
     // The operands of an `asm!` up to `end`, if it holds nothing but instructions that src/std/arch.rs knows: a block that

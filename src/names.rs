@@ -421,7 +421,12 @@ pub fn int_fits(from: &str, to: &str) -> bool {
 }
 
 pub fn braces(params: &str, body: &str) -> String {
-    let head = if params.is_empty() { "{".to_string() } else { format!("{{ |{}|", params) };
+    braces_at("", params, body)
+}
+
+// The same with a marker of src/places.rs in them.
+pub fn braces_at(mark: &str, params: &str, body: &str) -> String {
+    let head = if params.is_empty() { format!("{{{}", mark) } else { format!("{{{} |{}|", mark, params) };
     if body.contains("\n") {
         return format!("{}\n{}\n}}", head, indent(body));
     }

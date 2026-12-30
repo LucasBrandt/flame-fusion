@@ -92,7 +92,7 @@ impl Gen {
         let (ps, text) = self.closure_parts(e, params, body);
         self.saw_return = saved;
         let list = if ps.is_empty() { "->".to_string() } else { format!("->({})", ps.join(", ")) };
-        let code = format!("{} {}", list, braces("", &text));
+        let code = format!("{} {}", list, self.closure_braces(e, "", &text));
         let taken = self.may_take_along(e, mark, depth, false);
         self.own_captures(code, mark, 0, depth, is_move, false, taken)
     }
@@ -279,7 +279,7 @@ impl Gen {
             let returns = self.saw_return;
             self.saw_return = saved;
             let list = if ps.is_empty() { "->".to_string() } else { format!("->({})", ps.join(", ")) };
-            let code = format!("{} {}", list, braces("", &text));
+            let code = format!("{} {}", list, self.closure_braces(e, "", &text));
             // What it uses up can stay where it is if it does not outlive the call, unless that is to be dropped then.
             let stays = !*is_move && !outlived;
             let taken = self.may_take_along(e, mark, depth, stays);
@@ -290,7 +290,7 @@ impl Gen {
             if returns {
                 return (true, format!("&{}", code));
             }
-            return (false, format!(" {}", braces(&ps.join(", "), &text)));
+            return (false, format!(" {}", self.closure_braces(e, &ps.join(", "), &text)));
         }
         let f = self.val(e);
         (true, if hollow { format!("&Rust.hollow({})", f) } else { format!("&{}", atom(&f)) })

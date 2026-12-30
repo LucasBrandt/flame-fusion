@@ -1,10 +1,11 @@
 use std::env;
 use std::fmt;
 
-// The frames are Ruby's. std promises nothing about their names or number either.
+type Symbol = (String, Option<String>, u32, u32);
+
 pub struct Backtrace {
     status: BacktraceStatus,
-    frames: Vec<(String, String)>,
+    frames: Option<Box<dyn Fn() -> Vec<Symbol> + Send + Sync>>, // looked up when they are printed
 }
 
 #[non_exhaustive]
@@ -16,7 +17,10 @@ pub enum BacktraceStatus {
 }
 
 #[rb("Rust::Sys.frames")]
-fn frames() -> Vec<(String, String)>;
+fn frames() -> Box<dyn Fn() -> Vec<Symbol> + Send + Sync>;
+
+#[rb("Rust::Sys.frames_text($1, $2)")]
+fn text_of(list: Vec<Symbol>, full: bool) -> String;
 
 impl Backtrace {
     pub fn capture() -> Backtrace {
@@ -31,11 +35,11 @@ impl Backtrace {
     }
 
     pub fn force_capture() -> Backtrace {
-        Backtrace { status: BacktraceStatus::Captured, frames: frames() }
+        Backtrace { status: BacktraceStatus::Captured, frames: Some(frames()) }
     }
 
     pub const fn disabled() -> Backtrace {
-        Backtrace { status: BacktraceStatus::Disabled, frames: Vec::new() }
+        Backtrace { status: BacktraceStatus::Disabled, frames: None }
     }
 
     pub fn status(&self) -> BacktraceStatus {
@@ -47,27 +51,31 @@ impl Backtrace {
     }
 }
 
+struct Frame(Symbol);
+
+impl fmt::Debug for Frame {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{{ fn: \"{}\"", (self.0).0)?;
+        if let Some(file) = &(self.0).1 {
+            write!(f, ", file: \"{}\", line: {}", file, (self.0).2)?;
+        }
+        f.write_str(" }")
+    }
+}
+
 impl fmt::Debug for Backtrace {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.status != BacktraceStatus::Captured {
-            return f.write_str("<disabled>");
-        }
-        f.write_str("Backtrace [")?;
-        for (i, (name, at)) in self.frames.iter().enumerate() {
-            write!(f, "{}{{ fn: {:?}, at: {:?} }}", if i == 0 { "" } else { ", " }, name, at)?;
-        }
-        f.write_str("]")
+        let Some(frames) = &self.frames else { return f.write_str("<disabled>") };
+        f.write_str("Backtrace ")?;
+        f.debug_list().entries(frames().into_iter().map(Frame)).finish()
     }
 }
 
 impl fmt::Display for Backtrace {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.status != BacktraceStatus::Captured {
-            return f.write_str("disabled backtrace");
+        match &self.frames {
+            Some(frames) => f.write_str(&text_of(frames(), f.alternate())),
+            None => f.write_str("disabled backtrace"),
         }
-        for (i, (name, at)) in self.frames.iter().enumerate() {
-            writeln!(f, "{:>4}: {}\n             at {}", i, name, at)?;
-        }
-        Ok(())
     }
 }

@@ -222,6 +222,7 @@ pub struct FnDef {
     pub tracked: bool, // #[track_caller]
     pub seen_in: Option<usize>, // as for fields, if this is a method that belongs to no trait
     pub col: usize,
+    pub path: String, // the full one, as `type_name` has it
     pub at: String, // for std's: where in the real one it panics, if that is not the caller's place
     pub scope: Within,
 }

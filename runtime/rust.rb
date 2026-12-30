@@ -6077,9 +6077,11 @@ module Rust
 
     def default_panic_hook(text, at, e = nil, full = false)
       $stderr.print "\nthread '#{thread_name}' (#{::Thread.current.native_thread_id}) panicked at #{at}:\n#{text}\n"
-      if full || ENV.fetch("RUST_BACKTRACE", "0") != "0"
-        $stderr.puts "stack backtrace:", (e&.backtrace || caller).first(40).map.with_index { |l, i| format("%4d: %s", i, l) }
-        $stderr.puts "note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace." unless full || ENV["RUST_BACKTRACE"] == "full"
+      @style ||= ENV.fetch("RUST_BACKTRACE", "0")
+      full ||= @style == "full"
+      if full || @style != "0"
+        $stderr.print "stack backtrace:\n", trace_text(on_the_way(at, e) + backtrace(e&.backtrace_locations || caller_locations), full)
+        $stderr.puts "note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace." unless full
       elsif !@noted
         $stderr.puts "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
       end
@@ -6123,20 +6125,21 @@ module Rust
     # file, the line, the column there; all but the last relative to the entry before; for an assert, also
     # which of the texts it asserts) and what kind of place that is. src/places.rs writes this.
     # The program is that many lines above, or below if negative.
-    def places(rows, files, table, texts = [])
+    def places(rows, files, table, texts = [], names: "", lines: false)
       here = caller_locations(1, 1)[0]
       @program, @first_row = here.path, rows < 0 ? here.lineno + 2 : here.lineno - rows - 2
       @last_row = @first_row + rows.abs + 2
-      @files, @table, @texts = files.map { |f| f.sub(/\A</, STD_SOURCE) }, table, texts
+      @files, @table, @texts, @names, @lines = files.map { |f| f.sub(/\A</, STD_SOURCE) }, table, texts, names, lines
     end
 
     # By line of the program: its entries, as [column, place].
     def rows
       @rows ||= begin
         file = line = 0
-        @table.split(";").map do |row|
+        names, @starts = @names.split("\n"), {}
+        @table.split(";").map.with_index do |row, at|
           col = 0
-          row.scan(/([\w.]+)([^\w.])/).map do |digits, kind|
+          row.scan(/([\w.]+)([^\w.])/).filter_map do |digits, kind|
             n, shift, numbers = 0, 0, []
             digits.each_char do |c|
               d = DIGITS[c]
@@ -6145,7 +6148,11 @@ module Rust
               numbers << (n.odd? ? -(n >> 1) : n >> 1)
               n = shift = 0
             end
-            [col += numbers[0], Place.new(@files[file += numbers[1]], line += numbers[2], numbers[3], kind, numbers[4] && @texts[numbers[4]])]
+            col += numbers[0]
+            file += numbers[1]
+            line += numbers[2]
+            @starts[[at, col]] = names[numbers.pop] if ":(|".include?(kind)
+            [col, Place.new(@files[file], line, numbers[3], { ":" => ",", "(" => "^" }.fetch(kind, kind), numbers[4] && @texts[numbers[4]])] unless kind == "|"
           end
         end
       end
@@ -6181,9 +6188,8 @@ module Rust
 
     # What a frame is doing, in the Ruby's syntax tree; nil if the program came through a pipe.
     def node_of(frame)
-      require "prism"
       nodes = (@nodes ||= {})[frame.path] ||= begin
-        all, todo = {}, [Prism.parse_file(frame.path).value]
+        all, todo = {}, [tree(frame.path)]
         while (node = todo.pop)
           all[node.node_id] = node
           todo.concat(node.compact_child_nodes)
@@ -6193,6 +6199,11 @@ module Rust
       nodes[RubyVM::AbstractSyntaxTree.node_id_for_backtrace_location(frame)]
     rescue SystemCallError
       nil
+    end
+
+    def tree(path)
+      require "prism"
+      (@trees ||= {})[path] ||= Prism.parse_file(path).value
     end
 
     # `v[i.wrapping_sub(1)]`. Ruby does not say which index was too big. If working it out again changes
@@ -6239,6 +6250,93 @@ module Rust
         i = (i + 1...frames.size).find { |k| in_program?(frames[k]) }
       end
       place || NOWHERE
+    end
+
+    # ---- backtraces ----
+
+    # What the program was doing, as [Rust's name for the function, the place in there if that is known], innermost first.
+    # Functions of std's are left out, and so is whatever is only Ruby's.
+    def trace(frames)
+      return [] unless @program
+      frames = frames.select { |f| in_program?(f) }
+      last = {}
+      frames.each_with_index.filter_map do |frame, i|
+        part = part_of(frame) or next
+        node = node_of(frame)
+        # Ruby's own methods stand where they were called from.
+        next if node && (below = frames[i + 1]) && below.label != frame.label && node.equal?(node_of(below))
+        # A block that is no closure, the body of a loop say, belongs to what comes further down.
+        depth = frame.label[/block \((\d+) levels\) in /, 1]&.to_i || (frame.label.include?("block in ") ? 1 : 0)
+        depth += 0.5 if frame.label.match?(/\A(ensure|rescue) in /)
+        above, last[part] = last[part], depth
+        [part, exact_place(node)] unless above && depth < above
+      end
+    end
+
+    # The function or closure that a frame is in. Without the program's text there is only the function.
+    def part_of(frame)
+      rows
+      unless @parts
+        @parts, todo = {}, [[tree(frame.path), nil]]
+        while (node, part = todo.pop)
+          case node
+          when Prism::DefNode
+            from = node.rparen_loc || node.name_loc
+            part = @starts[[from.end_line - @first_row, from.end_column]]
+          when Prism::BlockNode, Prism::LambdaNode
+            inner = @starts[[node.opening_loc.end_line - @first_row, node.opening_loc.end_column]]
+            part = "#{part[/\A.*?(?=::\{closure#|\z)/]}::#{inner}" if part && inner
+          end
+          @parts[node.node_id] = part
+          node.compact_child_nodes.each { |n| todo << [n, part] }
+        end
+      end
+      @parts[RubyVM::AbstractSyntaxTree.node_id_for_backtrace_location(frame)]
+    rescue SystemCallError
+      (frame.lineno - @first_row).downto(0) { |row| @starts.each { |(at, _), name| return name if at == row && !name.start_with?("{") } }
+      nil
+    end
+
+    # Where that call is in the Rust, if the program was compiled with `-g`: then every call has an entry. One without is
+    # something that Rust does not write down, like dropping.
+    def exact_place(node)
+      return unless @lines && node.is_a?(Prism::CallNode) && (at = node.message_loc || node.call_operator_loc)
+      first = node.location.start_line == at.start_line ? node.location.start_column : 0
+      rows[at.start_line - @first_row]&.reverse_each { |col, place| return place if col.between?(first, at.start_column) && place.col > 0 && !place.path.start_with?(STD_SOURCE) }
+      nil
+    end
+
+    # The same as [name, file, line, column], with what std has around `main`.
+    def backtrace(frames)
+      list = trace(frames)
+      list << ["<fn() as core::ops::function::FnOnce<()>>::call_once", Place.new("#{STD_SOURCE}core/src/ops/function.rs", 250, 5)] if thread_name == "main"
+      list.map do |name, at|
+        file = at && (at.path.start_with?("/") ? at.path.sub(/\A#{Regexp.escape(Dir.pwd)}(?=\/)/, ".") : "./#{at.path}")
+        [name, file, at&.line, at&.col]
+      end
+    end
+
+    # What a backtrace starts with: how std got from the panic to where it is printed.
+    def on_the_way(at, e)
+      list = [["__rustc::rust_begin_unwind", "std/src/panicking.rs", 676, 5], ["core::panicking::panic_fmt", "core/src/panicking.rs", 80, 14]]
+      given = e.is_a?(Panic) && e.payload
+      list = [["std::panicking::begin_panic::<#{given ? "_" : "&str"}>", "std/src/panicking.rs", 747, 5]] if given || at.kind == "<"
+      list.each { |x| x[1] = STD_SOURCE + x[1] }
+    end
+
+    # Functions called like these two of std's hide what is between them, unless all is asked for.
+    def trace_text(list, full)
+      shown, left_out, n = true, 0, -1
+      list.filter_map do |name, file, line, col|
+        unless full
+          next (shown = true; nil) if name.include?("__rust_end_short_backtrace")
+          next (shown = false; nil) if shown && name.include?("__rust_begin_short_backtrace")
+          next (left_out += 1; nil) unless shown
+        end
+        gap = "      [... omitted #{left_out} frame#{"s" if left_out > 1} ...]\n" if left_out > 0
+        left_out = 0
+        "#{gap}#{format("%4d", n += 1)}: #{name}\n#{"             at #{file}:#{line}:#{col}\n" if file}"
+      end.join
     end
 
     def here

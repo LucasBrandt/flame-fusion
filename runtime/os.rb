@@ -280,7 +280,13 @@ module Rust
       sleep
     end
 
-    def frames = caller_locations(3).reject { |l| l.path.start_with?("<") }.map { |l| Tuple[+(l.label || "main"), "#{l.path}:#{l.lineno}"] }
+    # Looked up only when somebody prints them.
+    def frames
+      found = caller_locations
+      -> { Rust.backtrace(found).map { |name, file, line, col| Tuple[+name, file ? Some[+file] : None, line || 0, col || 0] } }
+    end
+
+    def frames_text(list, full) = Rust.trace_text(list.map { |name, file, line, col| [name, file.some? ? file.unwrap : nil, line, col] }, full)
 
     def signal_name(n) = n > 0 && (name = Signal.signame(n)) ? Some["SIG#{name}"] : None
 

@@ -67,6 +67,7 @@ const USAGE: &str = "usage: verneuil [options] file.rs      prints it as Ruby, t
   --full-runtime  include all of the runtime, not just what the program can reach
   --bare        leave out the runtime; the output does `require \"rust\"` instead
   --panic abort  end the program at the first panic, as with `panic = \"abort\"` in a profile
+  -g            a backtrace says for every function which line it was in, and not only its name
   --unchecked   integers that overflow wrap around, as after `cargo build --release`";
 
 fn refuse(why: &str) -> ! {
@@ -98,7 +99,7 @@ fn expand(text: &str) -> String {
     text
 }
 
-fn compile(std: &mut parser::Parser, user: &parser::Parser, unchecked: bool, keep_going: bool, known: &HashSet<String>) -> Gen {
+fn compile(std: &mut parser::Parser, user: &parser::Parser, unchecked: bool, lines: bool, keep_going: bool, known: &HashSet<String>) -> Gen {
     let mut gen = Gen::default();
     gen.cx.low = user.low;
     gen.cx.tells = std::env::var("VERNEUIL_UNSETTLED").is_ok();
@@ -107,6 +108,7 @@ fn compile(std: &mut parser::Parser, user: &parser::Parser, unchecked: bool, kee
     gen.cx.names = Rc::clone(&user.names);
     gen.unchecked = unchecked;
     gen.release = unchecked;
+    gen.lines = lines;
     gen.aborts = user.names.crates[user.names.main].cfgs.contains("panic=\"abort\"");
     gen.crate_name = user.names.crates[user.names.main].name.replace("-", "_");
     gen.found = findings::Findings::new(known.clone());
@@ -126,7 +128,7 @@ fn compile(std: &mut parser::Parser, user: &parser::Parser, unchecked: bool, kee
                     eprintln!("looked up late: {}", name);
                 }
                 std.read_late(&[name.clone()].into_iter().collect());
-                return compile(std, user, unchecked, keep_going, known);
+                return compile(std, user, unchecked, lines, keep_going, known);
             }
             eprintln!("error: {}", why.downcast_ref::<String>().cloned().unwrap_or("the compiler panicked".to_string()));
             std::process::exit(1)
@@ -210,6 +212,7 @@ fn work() {
     let mut full = std::env::var("VERNEUIL_FULL_RUNTIME").is_ok();
     let mut also = String::new();
     let mut unchecked = false;
+    let mut lines = false;
     let mut aborts = false;
     let mut test = false;
     let mut plan = false;
@@ -237,6 +240,7 @@ fn work() {
                 return;
             }
             "--unchecked" => unchecked = true,
+            "-g" => lines = true,
             "--panic" => match args.next().unwrap_or_default().as_str() {
                 "abort" => aborts = true,
                 "unwind" => aborts = false,
@@ -300,14 +304,14 @@ fn work() {
         std.next_id = user.next_id;
         std.read_late(&if audit { HashSet::new() } else { std::mem::take(&mut user.words) });
         let mut known = HashSet::new();
-        let mut gen = compile(&mut std, &user, unchecked, keep_going, &known);
+        let mut gen = compile(&mut std, &user, unchecked, lines, keep_going, &known);
         while !gen.complete {
             let more = gen.found.into_wanted();
             if std::env::var("VERNEUIL_MISSED").is_ok() {
                 eprintln!("compiled again for {:?}", more.difference(&known).collect::<Vec<_>>());
             }
             known.extend(more);
-            gen = compile(&mut std, &user, unchecked, keep_going, &known);
+            gen = compile(&mut std, &user, unchecked, lines, keep_going, &known);
         }
         if audit {
             let unknown: Vec<String> = gen.cx.sigs.iter().filter(|s| !discards::is_known(s)).map(|s| format!("{}::{}", s.owner, s.name)).collect();

@@ -143,7 +143,7 @@ class Unit
     catch(:failed) do
       plan(lines, {}, dir)
       lines << "test" if test?
-      Unit.verneuil(lines, out, overflow_checks? ? [] : ["--unchecked"])
+      Unit.verneuil(lines, out, (overflow_checks? ? [] : ["--unchecked"]) + (flags & ["-g"]))
     end
   end
 end

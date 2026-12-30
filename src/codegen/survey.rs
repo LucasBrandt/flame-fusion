@@ -498,6 +498,7 @@ impl Gen {
             tracked: false,
             seen_in: None,
             col: 0,
+            path: String::new(),
             at: String::new(),
         };
         let f = Rc::new(f);

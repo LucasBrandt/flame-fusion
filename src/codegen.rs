@@ -77,6 +77,7 @@ struct LoopCtx {
 pub struct Gen {
     pub cx: Cx,
     pub release: bool, // compiled with --unchecked
+    pub lines: bool, // and with -g: every call says where it is
     pub unchecked: bool, // what that comes to in the crate at hand
     in_crate: bool, // is that one of the program's dependencies?
     pub known: Known, // see src/bounds.rs
@@ -126,6 +127,7 @@ pub struct Gen {
     destructors: bool, // the program has a Drop of its own
     pub tracked: bool, // in a #[track_caller] function, panics come from where the call was
     pub def_at: (usize, usize), // where the function being generated is
+    pub def_sig: usize,
     pub passed: HashMap<usize, usize>, // functions given to something generic over them, by expression: see note_passed
     pub items: HashSet<usize>, // functions in variables of their very own type: see note_items
     pub def_std: String, // or where in the real std, if it is std's and says so
@@ -345,6 +347,7 @@ impl Gen {
         self.unique = f.has_closure || f.is_async;
         self.tracked = self.is_tracked(c.sig);
         self.def_at = (f.line, f.col);
+        self.def_sig = c.sig;
         let home = &self.cx.names.list[f.scope.home];
         self.unchecked = if sig.user { self.cx.names.crates[home.krate].wraps.unwrap_or(self.release) } else { self.release };
         self.in_crate = sig.user && home.krate != self.cx.names.main;
@@ -434,12 +437,13 @@ impl Gen {
             // Each of them, also if one panics.
             let left = if self.destructors && left.len() > 1 { format!("Rust.in_spite([{}], &:call)", left.iter().map(|x| format!("-> {{ {} }}", x)).collect::<Vec<_>>().join(", ")) } else { left.join("; ") };
             let unused = if left.is_empty() { String::new() } else { format!(", -> {{ {} }}", left) };
-            text = format!("Rust::Future{}.new(-> {{\n{}\n}}{})", site, indent(&text), unused);
+            let inner = self.sites.closure_mark("{closure#0}");
+            text = format!("Rust::Future{}.new(-> {{{}\n{}\n}}{})", site, inner, indent(&text), unused);
         }
         let prefix = if f.self_kind == SelfKind::Static && !sig.owner.is_empty() { "self." } else { "" };
         let mut list = if params.is_empty() { String::new() } else { format!("({})", params.join(", ")) };
         let tracked = self.is_tracked(c.sig);
-        list.push_str(&self.def_mark(&f, tracked));
+        list.push_str(&self.def_mark(c.sig, &f, tracked));
         if text.is_empty() {
             return format!("def {}\u{1}{}\u{2}{}\nend", prefix, id, list);
         }
@@ -882,7 +886,7 @@ impl Gen {
                 // (Where the future of an async closure begins and ends is for `own_captures` to know.)
                 let body = if *takes == Takes::Params { format!("\u{5}{}\u{6}", body) } else { body };
                 let from = self.places.get(&e.id).copied();
-                let code = format!("Rust::Future{}.new(-> {})", self.future_site(from), braces("", &body));
+                let code = format!("Rust::Future{}.new(-> {})", self.future_site(from), self.closure_braces(e, "", &body));
                 self.lends = false;
                 if *takes != Takes::Params {
                     let taken = self.takes_along(e);
