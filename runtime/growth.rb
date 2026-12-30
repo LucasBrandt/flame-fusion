@@ -230,6 +230,7 @@ module Rust
       out = [first].allot(Growth::LEAST.map { |n| [n, least].max })
       Rust.extend(out, self, :vec, size)
     rescue StandardError
+      release
       Rust.in_spite(out) { |x| toss(x) } if out
       raise
     end
@@ -239,6 +240,9 @@ module Rust
       return Rust.extend(+"", self, kind) unless kind == :owned
       first = pull
       DONE.equal?(first) ? (release; +"") : Rust.extend(first.is_a?(Cow) ? first.into_owned : first, self, kind)
+    rescue StandardError
+      release
+      raise
     end
 
     def to_heap_of(size, align) = BinaryHeap.new(to_vec(size, align))

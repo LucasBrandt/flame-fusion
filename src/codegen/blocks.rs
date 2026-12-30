@@ -82,7 +82,8 @@ impl Gen {
     pub(super) fn declare_pat(&mut self, p: &Pat, name: &str, is_mut: bool) -> String {
         let ruby = self.declare(name, is_mut, p.id);
         let t = self.cx.full(&self.cx.types[p.id]);
-        if self.needs_drop(&t) {
+        // (A `fn(i32) -> D` owns nothing, even if a closure is what stands there.)
+        if self.needs_drop(&t) && !(matches!(t, Ty::Fn(_, _)) && is_mark(&self.cx.exact(&self.cx.types[p.id]), "fnptr")) {
             self.on_exit(&ruby, &t);
         }
         ruby
