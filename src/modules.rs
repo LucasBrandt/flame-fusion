@@ -761,8 +761,12 @@ impl Modules {
                 return second;
             }
         }
-        // Next to `use std::thread_local;`, a macro, `thread_local::ThreadLocal` is still the crate's.
-        let only_macro = |u: &Import| inside && u.path.len() == 2 && u.path[0] == "std" && !STD_MODULES.contains(&u.path[1].as_str()) && self.crates[module.krate].deps.contains_key(name);
+        // Next to `use std::thread_local;`, a macro, `thread_local::ThreadLocal` is still the crate's, and
+        // `format::Format` what `use crate::format;` brought in next to `use alloc::format;`.
+        let only_macro = |u: &Import| {
+            let from_std = u.path.len() == 2 && ["std", "alloc", "core"].contains(&u.path[0].as_str()) && !STD_MODULES.contains(&u.path[1].as_str());
+            inside && from_std && (self.crates[module.krate].deps.contains_key(name) || module.other_uses.contains_key(name))
+        };
         if let Some(p) = module.uses.get(name).filter(|u| !only_macro(u)) {
             let mut full = p.path.clone();
             full.extend(segs[1..].to_vec());

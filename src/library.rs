@@ -143,3 +143,8 @@ pub fn library_of(wanted: Vec<usize>, krate: usize) -> Vec<Tok> {
 fn word(text: &str) -> Tok {
     Tok { kind: T::Ident, text: text.to_string(), line: LINES, krate: 0, gap: true, ..Tok::default() }
 }
+
+// Is this one of the functions that stand for instructions of `asm!`?
+pub fn has_instruction(name: &str) -> bool {
+    include_str!("std/arch.rs").split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| w == name)
+}

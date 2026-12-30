@@ -25,6 +25,7 @@ pub mod aarch64 {
         int8x16_t [i8; 16] 16 int16x8_t [i16; 8] 16 int32x4_t [i32; 4] 16 int64x2_t [i64; 2] 16
         uint8x8_t [u8; 8] 8 uint16x4_t [u16; 4] 8 uint32x2_t [u32; 2] 8 uint64x1_t [u64; 1] 8
         int8x8_t [i8; 8] 8 int16x4_t [i16; 4] 8 int32x2_t [i32; 2] 8 int64x1_t [i64; 1] 8
+        float32x4_t [f32; 4] 16 float64x2_t [f64; 2] 16 float32x2_t [f32; 2] 8
     }
 
     // Every lane from the same lane of two others.
@@ -507,4 +508,120 @@ pub mod aarch64 {
         let t = [a.0[0] ^ b.0[1], a.0[1] ^ b.0[2], a.0[2] ^ b.0[3], a.0[3]];
         uint32x4_t([t[0].rotate_left(1), t[1].rotate_left(1), t[2].rotate_left(1), t[3].rotate_left(1) ^ t[0].rotate_left(2)])
     }
+
+    // ---- what `asm!` may say: `Parser::instructions` calls these ----
+    // A register is its 128 bits, and an instruction a function named after it and the views it takes.
+    pub trait AsmReg {
+        fn put(self) -> u128;
+        fn take(r: u128) -> Self;
+    }
+    macro_rules! in_registers {
+        ($($t:ty: |$x:ident| $put:expr, |$r:ident| $take:expr;)*) => { $(
+            impl AsmReg for $t {
+                fn put(self) -> u128 { let $x = self; $put }
+                fn take($r: u128) -> $t { $take }
+            }
+        )* };
+    }
+    in_registers! {
+        f64: |x| x.to_bits() as u128, |r| f64::from_bits(r as u64);
+        f32: |x| x.to_bits() as u128, |r| f32::from_bits(r as u32);
+        u16: |x| x as u128, |r| r as u16;
+        i16: |x| x as u16 as u128, |r| r as i16;
+        uint16x4_t: |x| lanes_of(&x.0.map(|h| h as u64), 16), |r| uint16x4_t([r as u16, (r >> 16) as u16, (r >> 32) as u16, (r >> 48) as u16]);
+        float32x2_t: |x| lanes_of(&x.0.map(|s| s.to_bits() as u64), 32), |r| float32x2_t([lane_s(r, 0), lane_s(r, 1)]);
+        float32x4_t: |x| lanes_of(&x.0.map(|s| s.to_bits() as u64), 32), |r| float32x4_t([lane_s(r, 0), lane_s(r, 1), lane_s(r, 2), lane_s(r, 3)]);
+        float64x2_t: |x| lanes_of(&x.0.map(|d| d.to_bits()), 64), |r| float64x2_t([lane_d(r, 0), lane_d(r, 1)]);
+    }
+    fn lanes_of(lanes: &[u64], bits: u32) -> u128 {
+        lanes.iter().rev().fold(0, |r, lane| r << bits | *lane as u128)
+    }
+    fn lane_h(r: u128, i: u32) -> u16 { (r >> (16 * i)) as u16 }
+    fn lane_s(r: u128, i: u32) -> f32 { f32::from_bits((r >> (32 * i)) as u32) }
+    fn lane_d(r: u128, i: u32) -> f64 { f64::from_bits((r >> (64 * i)) as u64) }
+
+    // Halves are worked out as doubles: rounding twice changes nothing for + - * /, as 53 >= 2 * 11 + 2.
+    fn half_to_double(x: u16) -> f64 {
+        let (e, m) = ((x >> 10 & 31) as i32, x & 1023);
+        let sign = (x >> 15) as u64;
+        if e == 31 {
+            let quiet = if m == 0 { 0 } else { 1 << 51 };
+            return f64::from_bits(sign << 63 | 0x7ff << 52 | (m as u64) << 42 | quiet);
+        }
+        let v = if e == 0 { m as f64 / 16777216.0 } else { (m + 1024) as f64 * 2f64.powi(e - 25) };
+        if sign == 1 { -v } else { v }
+    }
+    fn double_to_half(x: f64) -> u16 {
+        let bits = x.to_bits();
+        let sign = (bits >> 63 << 15) as u16;
+        if x.is_nan() {
+            return sign | 0x7e00 | (bits >> 42 & 1023) as u16;
+        }
+        let a = x.abs();
+        if a >= 65520.0 {
+            return sign | 0x7c00;
+        }
+        let e = ((bits >> 52 & 2047) as i32 - 1023).max(-14);
+        sign | (((e + 14) << 10) + (a * 2f64.powi(10 - e)).round_ties_even() as i32) as u16
+    }
+    fn of_halves(a: u16, b: u16, r: f64) -> u16 {
+        let nan = |x: u16| x & 0x7fff > 0x7c00;
+        let loud = |x: u16| nan(x) && x & 0x200 == 0;
+        for (x, first) in [(a, loud(a)), (b, loud(b)), (a, nan(a)), (b, nan(b))] {
+            if first {
+                return x | 0x200;
+            }
+        }
+        if r.is_nan() { 0x7e00 } else { double_to_half(r) }
+    }
+
+    macro_rules! on_floats {
+        ($($d:ident $s:ident |$($x:ident),*| $e:expr;)*) => { $(
+            pub fn $d($($x: u128),*) -> u128 { $(let $x = <f64 as AsmReg>::take($x);)* AsmReg::put($e) }
+            pub fn $s($($x: u128),*) -> u128 { $(let $x = <f32 as AsmReg>::take($x);)* AsmReg::put($e) }
+        )* };
+    }
+    on_floats! {
+        asm_fadd_d asm_fadd_s |x, y| x + y;
+        asm_fsub_d asm_fsub_s |x, y| x - y;
+        asm_fmul_d asm_fmul_s |x, y| x * y;
+        asm_fdiv_d asm_fdiv_s |x, y| x / y;
+        asm_fmadd_d asm_fmadd_s |x, y, z| x.mul_add(y, z);
+        asm_fsqrt_d asm_fsqrt_s |x| x.sqrt();
+        asm_fabs_d asm_fabs_s |x| x.abs();
+        asm_frintn_d asm_frintn_s |x| x.round_ties_even();
+        asm_frinta_d asm_frinta_s |x| x.round();
+        asm_frintm_d asm_frintm_s |x| x.floor();
+        asm_frintp_d asm_frintp_s |x| x.ceil();
+        asm_frintz_d asm_frintz_s |x| x.trunc();
+    }
+    macro_rules! on_halves {
+        ($($name:ident $op:tt)*) => { $(
+            pub fn $name(x: u128, y: u128) -> u128 {
+                let (x, y) = (x as u16, y as u16);
+                of_halves(x, y, half_to_double(x) $op half_to_double(y)) as u128
+            }
+        )* };
+    }
+    on_halves! { asm_fadd_h + asm_fsub_h - asm_fmul_h * asm_fdiv_h / }
+
+    pub fn asm_fcvt_d_h(x: u128) -> u128 { half_to_double(x as u16).to_bits() as u128 }
+    pub fn asm_fcvt_h_d(x: u128) -> u128 { double_to_half(lane_d(x, 0)) as u128 }
+    pub fn asm_fcvt_d_s(x: u128) -> u128 { (lane_s(x, 0) as f64).to_bits() as u128 }
+    pub fn asm_fcvt_s_d(x: u128) -> u128 { (lane_d(x, 0) as f32).to_bits() as u128 }
+    pub fn asm_fcvt_s_h(x: u128) -> u128 { asm_fcvt_s_d(asm_fcvt_d_h(x)) }
+    pub fn asm_fcvt_h_s(x: u128) -> u128 { asm_fcvt_h_d(asm_fcvt_d_s(x)) }
+    pub fn asm_fcvtl_4s_4h(x: u128) -> u128 {
+        lanes_of(&[0, 1, 2, 3].map(|i| asm_fcvt_s_h(lane_h(x, i) as u128) as u64), 32)
+    }
+    pub fn asm_fcvtl_2d_2s(x: u128) -> u128 { lanes_of(&[0, 1].map(|i| (lane_s(x, i) as f64).to_bits()), 64) }
+    pub fn asm_fcvtl2_2d_4s(x: u128) -> u128 { asm_fcvtl_2d_2s(x >> 64) }
+    pub fn asm_fcvtn_4h_4s(x: u128) -> u128 {
+        lanes_of(&[0, 1, 2, 3].map(|i| double_to_half(lane_s(x, i) as f64) as u64), 16)
+    }
+    pub fn asm_fcvtn_2s_2d(x: u128) -> u128 {
+        lanes_of(&[0, 1].map(|i| (lane_d(x, i) as f32).to_bits() as u64), 32)
+    }
+    // Leaves the lower half of its target alone, so that comes first.
+    pub fn asm_fcvtn2_4s_2d(to: u128, x: u128) -> u128 { to & u64::MAX as u128 | asm_fcvtn_2s_2d(x) << 64 }
 }

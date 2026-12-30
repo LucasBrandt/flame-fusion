@@ -3763,6 +3763,10 @@ impl Parser {
                     args.push(self.format_args(line, close));
                 }
             }
+            "asm" if self.instructions(end) => {
+                self.no_struct = saved;
+                return self.primary();
+            }
             _ => {
                 // An error only if this code turns out to be needed.
                 self.pos = end;
@@ -3773,6 +3777,88 @@ impl Parser {
         self.expect(close);
         self.no_struct = saved;
         self.mk(line, ExprKind::Macro(name.to_string(), args))
+    }
+
+    // The operands of an `asm!` up to `end`, if it holds nothing but instructions that src/std/arch.rs knows: a block that
+    // does the same takes its place. `fadd {0:h}, {1:h}, {2:h}` is `r0 = asm_fadd_h(r1, r2)`.
+    fn instructions(&mut self, end: usize) -> bool {
+        let line = self.line();
+        let start = self.pos;
+        let mut texts = Vec::new();
+        while self.kind() == T::Str {
+            texts.push(self.toks[self.pos].text.clone());
+            self.pos += 1;
+            self.eat(",");
+        }
+        let (mut names, mut before, mut after) = (Vec::new(), Vec::new(), Vec::new());
+        let words = |text: String| crate::lexer::lex(&text, 0, line).into_iter().filter(|t| t.kind != T::Eof).collect::<Vec<Tok>>();
+        while self.pos + 1 < end {
+            let named = self.is_at(1, "=");
+            let name = if named { self.toks[self.pos].text.clone() } else { names.len().to_string() };
+            self.pos += if named { 2 } else { 0 };
+            let how = self.toks[self.pos].text.clone();
+            if how == "options" {
+                break;
+            }
+            let (reads, writes) = (["in", "inout", "inlateout"].contains(&how.as_str()), ["out", "lateout", "inout", "inlateout"].contains(&how.as_str()));
+            if !reads && !writes || !self.is_at(1, "(") || !self.is_at(2, "vreg") || !self.is_at(3, ")") {
+                self.pos = start;
+                return false;
+            }
+            self.pos += 4;
+            let at = self.pos;
+            if !self.eat("_") {
+                self.expr();
+            }
+            let mut place = at..self.pos;
+            let r = format!("asm_r{}", names.len());
+            if reads {
+                before.extend(words(format!("let mut {} = ::core::arch::aarch64::AsmReg::put(", r)));
+                before.extend(self.toks[at..self.pos].iter().cloned());
+                before.extend(words(");".to_string()));
+            } else {
+                before.extend(words(format!("let mut {} = 0u128;", r)));
+            }
+            if self.eat("=>") {
+                let at = self.pos;
+                if !self.eat("_") {
+                    self.expr();
+                }
+                place = at..self.pos;
+            }
+            if writes && self.toks[place.start].text != "_" {
+                after.extend(self.toks[place].iter().cloned());
+                after.extend(words(format!("= ::core::arch::aarch64::AsmReg::take({});", r)));
+            }
+            names.push(name);
+            self.eat(",");
+        }
+        self.pos = start;
+        for text in texts.iter().flat_map(|t| t.lines()).map(str::trim).filter(|t| !t.is_empty()) {
+            let Some((op, operands)) = text.split_once(' ') else { return false };
+            let (mut regs, mut views) = (Vec::new(), Vec::new());
+            for operand in operands.split(',') {
+                let Some((name, view)) = operand.trim().strip_prefix('{').and_then(|o| o.split_once(':')) else { return false };
+                let Some(at) = names.iter().position(|n| n == name) else { return false };
+                regs.push(format!("asm_r{}", at));
+                views.push(view.strip_prefix("v}.").or(view.strip_suffix('}')).unwrap_or(view).to_string());
+            }
+            if views.iter().all(|v| *v == views[0]) {
+                views.truncate(1);
+            }
+            let name = format!("asm_{}_{}", op, views.join("_"));
+            if !crate::library::has_instruction(&name) {
+                return false;
+            }
+            let args = if op == "fcvtn2" { regs.join(", ") } else { regs[1..].join(", ") };
+            before.extend(words(format!("{} = ::core::arch::aarch64::{}({});", regs[0], name, args)));
+        }
+        if texts.is_empty() {
+            return false;
+        }
+        let body = [words("{".to_string()), before, after, words("}".to_string())].concat();
+        self.splice(end, body, true);
+        true
     }
 
     // Before 2021 a lone argument to `panic!` was no format string: a literal was the message as it
@@ -3887,7 +3973,7 @@ impl Parser {
             }
         }
         let name = raw_name(name); // `{type}` is about `r#type`
-        let local = if mark > 0 { self.marked(&name, mark) } else { name.clone() };
+        let local = if mark > 0 && name != "self" { self.marked(&name, mark) } else { name.clone() };
         let p = self.path_of(vec![name], local);
         self.mk(line, ExprKind::Path(p))
     }
