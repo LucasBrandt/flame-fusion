@@ -335,6 +335,75 @@ impl Gen {
         self.without_option(recv, name, args, s)
     }
 
+    // A method that is written in Rust: the program's, a crate's, or one of src/std.
+    fn user_method(&mut self, recv: &Expr, args: &Vec<Expr>, res: &Res, sig: &Sig, out: &Ty) -> String {
+        let callee = &res.callee;
+        match sig.self_kind {
+            _ if sig.recv.is_some() => {}
+            SelfKind::Value => self.lend_copies(callee, &std::iter::once(recv).chain(args).collect::<Vec<_>>(), None),
+            SelfKind::Mut => self.lend_copies(callee, &args.iter().collect::<Vec<_>>(), Some(recv)),
+            _ if args.iter().any(|a| self.is_copied(a)) && !self.may_change(recv) => self.lend_copies(callee, &args.iter().collect::<Vec<_>>(), None),
+            _ => {}
+        }
+        if sig.recv.is_some() {
+            // self: Rc<Self>
+            let mut me = if matches!(sig.recv, Some(Ty::Ref(_))) { self.hold(recv) } else { self.val(recv) };
+            // `held.enumerate()` with a ManuallyDrop<Arc<Self>>.
+            let mut at = strip(&self.cx.full(&res.chain[0]));
+            while is_con(&at, "ManuallyDrop") {
+                me = format!("{}.v", atom(&me));
+                at = strip(&payload(&at)[0]);
+            }
+            let tmp = self.temp();
+            let mut vals = vec![tmp.clone()];
+            vals.extend(self.vals(args));
+            return self.call_sig(callee, &format!("({} = {}){}", tmp, me, inside_of(&sig.recv)), &vals, out);
+        }
+        if self.takes_cell(callee) {
+            let own = matches!(self.own_ty(recv), Ty::RefMut(_));
+            let me = if sig.self_kind == SelfKind::Shared {
+                self.receiver(recv, res, SelfKind::Shared)
+            } else if own {
+                self.val(recv)
+            } else {
+                self.mutref(recv)
+            };
+            let mut vals = self.vals(args);
+            let given = vals.join(" ");
+            let (x, me2) = (free_name("x", &given), free_name("me", &given));
+            vals.insert(0, me2.clone());
+            return format!("Rust.on({}) {{ |{}, {}| {} }}", me, x, me2, self.call_sig(callee, &x, &vals, out));
+        }
+        if self.uses_me(callee) {
+            let cell = self.cell(recv, &res.chain);
+            let mut vals = Vec::new();
+            if is_word(&cell) && !self.nested_cells(callee) {
+                vals.push(cell.clone());
+                vals.extend(self.vals(args));
+                return self.call_sig(callee, &format!("{}.v", cell), &vals, out);
+            }
+            let given = self.vals(args);
+            let (x, me) = (free_name("x", &given.join(" ")), free_name("me", &given.join(" ")));
+            vals.push(me.clone());
+            vals.extend(given);
+            return format!("Rust.on({}) {{ |{}, {}| {} }}", cell, x, me, self.call_sig(callee, &x, &vals, out));
+        }
+        let mark = self.drop_mark();
+        let r = self.receiver(recv, res, sig.self_kind);
+        if sig.self_kind == SelfKind::Value && res.chain.len() == 1 && !args.is_empty() {
+            let mut texts = vec![r];
+            for a in args {
+                let v = self.kept_val(a);
+                texts.push(v);
+            }
+            let mut texts = self.guarded(&std::iter::once(recv).chain(args).collect(), texts, mark);
+            let r = texts.remove(0);
+            return self.call_sig(callee, &r, &texts, out);
+        }
+        let vals = self.vals(args);
+        self.call_sig(callee, &r, &vals, out)
+    }
+
     pub(super) fn method_call(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, elide: bool) -> String {
         if let Some(place) = self.cx.derefs.get(&e.id).cloned() {
             return self.expr(&Expr { id: e.id, line: e.line, kind: ExprKind::Ref(name == "deref_mut", Box::new(place)) });
@@ -374,71 +443,9 @@ impl Gen {
             }
         }
         if sig.user {
-            match sig.self_kind {
-                _ if sig.recv.is_some() => {}
-                SelfKind::Value => self.lend_copies(&res.callee, &std::iter::once(recv).chain(args).collect::<Vec<_>>(), None),
-                SelfKind::Mut => self.lend_copies(&res.callee, &args.iter().collect::<Vec<_>>(), Some(recv)),
-                _ if args.iter().any(|a| self.is_copied(a)) && !self.may_change(recv) => self.lend_copies(&res.callee, &args.iter().collect::<Vec<_>>(), None),
-                _ => {}
-            }
-            if sig.recv.is_some() {
-                // self: Rc<Self>
-                let mut me = if matches!(sig.recv, Some(Ty::Ref(_))) { self.hold(recv) } else { self.val(recv) };
-                // `held.enumerate()` with a ManuallyDrop<Arc<Self>>.
-                let mut at = strip(&self.cx.full(&res.chain[0]));
-                while is_con(&at, "ManuallyDrop") {
-                    me = format!("{}.v", atom(&me));
-                    at = strip(&payload(&at)[0]);
-                }
-                let tmp = self.temp();
-                let mut vals = vec![tmp.clone()];
-                vals.extend(self.vals(args));
-                return self.call_sig(&res.callee, &format!("({} = {}){}", tmp, me, inside_of(&sig.recv)), &vals, &out);
-            }
-            if self.takes_cell(&res.callee) {
-                let own = matches!(self.own_ty(recv), Ty::RefMut(_));
-                let me = if sig.self_kind == SelfKind::Shared {
-                    self.receiver(recv, &res, SelfKind::Shared)
-                } else if own {
-                    self.val(recv)
-                } else {
-                    self.mutref(recv)
-                };
-                let mut vals = self.vals(args);
-                let given = vals.join(" ");
-                let (x, me2) = (free_name("x", &given), free_name("me", &given));
-                vals.insert(0, me2.clone());
-                return format!("Rust.on({}) {{ |{}, {}| {} }}", me, x, me2, self.call_sig(&res.callee, &x, &vals, &out));
-            }
-            if self.uses_me(&res.callee) {
-                let cell = self.cell(recv, &res.chain);
-                let mut vals = Vec::new();
-                if is_word(&cell) && !self.nested_cells(&res.callee) {
-                    vals.push(cell.clone());
-                    vals.extend(self.vals(args));
-                    return self.call_sig(&res.callee, &format!("{}.v", cell), &vals, &out);
-                }
-                let given = self.vals(args);
-                let (x, me) = (free_name("x", &given.join(" ")), free_name("me", &given.join(" ")));
-                vals.push(me.clone());
-                vals.extend(given);
-                return format!("Rust.on({}) {{ |{}, {}| {} }}", cell, x, me, self.call_sig(&res.callee, &x, &vals, &out));
-            }
-            let mark = self.drop_mark();
-            let r = self.receiver(recv, &res, sig.self_kind);
-            if sig.self_kind == SelfKind::Value && res.chain.len() == 1 && !args.is_empty() {
-                let mut texts = vec![r];
-                for a in args {
-                    let v = self.kept_val(a);
-                    texts.push(v);
-                }
-                let mut texts = self.guarded(&std::iter::once(recv).chain(args).collect(), texts, mark);
-                let r = texts.remove(0);
-                return self.call_sig(&res.callee, &r, &texts, &out);
-            }
-            let vals = self.vals(args);
-            return self.call_sig(&res.callee, &r, &vals, &out);
+            return self.user_method(recv, args, &res, &sig, &out);
         }
+        // From here on it is one of std's.
         if has_mut(&out) {
             self.poke(&recv_ty);
         }
@@ -503,7 +510,7 @@ impl Gen {
             let r = self.receiver(recv, &res, SelfKind::Shared);
             return format!("{}.{}{}", atom(&r), name, if elide { "" } else { "!" });
         }
-        if name.starts_with("as_deref") && !sig.user && (sig.owner == "Option" || sig.owner == "Result") {
+        if name.starts_with("as_deref") && (sig.owner == "Option" || sig.owner == "Result") {
             let from = strip(&payload(&self.cx.full(&res.recv))[0]);
             let by = if name == "as_deref" { "deref" } else { "deref_mut" };
             if self.cx.is_user(&con_name(&from)) && self.cx.has_impl(&from, "Deref") {
@@ -515,7 +522,7 @@ impl Gen {
                 return format!("{}.map(&:{})", atom(&r), self.name_ref(&c));
             }
         }
-        if (name == "as_mut" || name == "as_deref_mut") && sig.owner == "Result" && !sig.user {
+        if (name == "as_mut" || name == "as_deref_mut") && sig.owner == "Result" {
             // Each side has its own kind: a String is its own reference, a number needs a cell.
             let sides = payload(&self.cx.full(&res.recv));
             let held = name == "as_deref_mut" && (matches!(self.cx.own(&sides[0]), Ty::RefMut(_)) || is_con(&sides[0], "Guard"));
@@ -536,7 +543,7 @@ impl Gen {
             let own = res.chain[..res.chain.len() - 1].iter().any(|t| self.cx.is_user(&con_name(&strip(&self.cx.full(t)))));
             return self.receiver(recv, &res, if own { SelfKind::Mut } else { SelfKind::Shared });
         } else if by_mut && self.kind(&recv_ty) == Kind::Value && !res.to_iter {
-            let outer = std::mem::replace(&mut self.borrowing, !sig.user);
+            let outer = std::mem::replace(&mut self.borrowing, true);
             let cell = self.cell(recv, &res.chain);
             self.borrowing = outer;
             cell
@@ -553,7 +560,7 @@ impl Gen {
             _ => false,
         };
         let owned = if given || consumes { self.own_ty(recv) } else { unit() };
-        let r = if (given || consumes && !sig.user && !args.is_empty()) && !is_closure(&args[0]) && res.chain.len() == 1 && args.iter().any(|a| !is_closure(a) && may_quit(a, &self.risky)) && self.needs_drop(&owned) {
+        let r = if (given || consumes && !args.is_empty()) && !is_closure(&args[0]) && res.chain.len() == 1 && args.iter().any(|a| !is_closure(a) && may_quit(a, &self.risky)) && self.needs_drop(&owned) {
             // It waits like any operand while the argument may still panic or return.
             let tmp = self.temp();
             self.on_exit(&tmp, &owned);
@@ -636,13 +643,13 @@ impl Gen {
             _ => own,
         };
         let own = match &out {
-            Ty::Con(n, item) if n == "Iter" && !sig.user && self.has_placed("iterators") => match iter_name(&sig.owner, name, &item[0]) {
+            Ty::Con(n, item) if n == "Iter" && self.has_placed("iterators") => match iter_name(&sig.owner, name, &item[0]) {
                 Some(called) => format!("{}.called(\"{}\")", atom(&own), called),
                 None => own,
             },
             _ => own,
         };
-        let own = if name == "into_iter" && !sig.user {
+        let own = if name == "into_iter" {
             // Before the note of what std calls it, if somebody prints iterators.
             let at = own.rfind(".iter.called(").or(own.strip_suffix(".iter").map(|s| s.len()));
             let own = match at {
@@ -655,10 +662,10 @@ impl Gen {
         };
         let whose = own.len();
         let mut own = self.owning(own, &out);
-        if self.destructors && name == "into_iter" && !sig.user && own.len() > whose && !["Vec", "Iter"].contains(&con_name(&self.own_ty(recv)).as_str()) {
+        if self.destructors && name == "into_iter" && own.len() > whose && !["Vec", "Iter"].contains(&con_name(&self.own_ty(recv)).as_str()) {
             own.push_str(".fixed");
         }
-        if !sig.user && self.asks_size {
+        if self.asks_size {
             if let Some(how) = hint_of(&sig.owner, name) {
                 return format!("{}.guessing{}", atom(&own), how);
             }
@@ -685,7 +692,7 @@ impl Gen {
 
     pub(super) fn finish_method(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, res: &Res, sig: &Sig, r: &str, out: &Ty, wants_ref: bool, rname: &str) -> String {
         let recv_ty = self.cx.full(&res.recv);
-        if let (Some(text), false) = (self.text_of_bytes(recv, r), sig.user || wants_ref) {
+        if let (Some(text), false) = (self.text_of_bytes(recv, r), wants_ref) {
             match name {
                 "len" => return format!("{}.bytesize", text),
                 "is_empty" => return format!("{}.empty?", text),
@@ -695,8 +702,8 @@ impl Gen {
                 _ => {}
             }
         }
-        if !sig.user && is_dyn(&strip(&recv_ty)) {
-            let op = match name { "lt" => "<", "le" => "<=", "gt" => ">", "ge" => ">=", _ => "" };
+        let op = match name { "lt" => "<", "le" => "<=", "gt" => ">", "ge" => ">=", _ => "" };
+        if is_dyn(&strip(&recv_ty)) {
             let tr = match name { "eq" | "ne" => "PartialEq", "as_ref" => "AsRef", "as_mut" => "AsMut", "partial_cmp" => "PartialOrd", _ if !op.is_empty() => "PartialOrd", _ => "" };
             let of = args.first().map_or(strip(out), |x| strip(&self.own_ty(x)));
             if let Some(slot) = self.std_slot(&recv_ty, tr, &of) {
@@ -705,14 +712,7 @@ impl Gen {
                 return if name == "ne" { format!("!{}", s) } else if op.is_empty() { s } else { format!("Rust.holds?({}, :{})", s, op) };
             }
         }
-        if !sig.user && ["lt", "le", "gt", "ge", "ne"].contains(&name) && sig.owner == "Any" {
-            let op = match name {
-                "lt" => "<",
-                "le" => "<=",
-                "gt" => ">",
-                "ge" => ">=",
-                _ => name,
-            };
+        if (!op.is_empty() || name == "ne") && sig.owner == "Any" {
             let with = strip(&self.own_ty(&args[0]));
             if con_name(&with) != con_name(&strip(&recv_ty)) {
                 // The type can be compared with others, but left this operator to its trait.
@@ -726,12 +726,12 @@ impl Gen {
                 let x = self.rv(&args[0]);
                 return format!("Rust.ne({}, {})", r, x);
             }
-            if op != name && self.holds_order(&recv_ty) {
+            if !op.is_empty() && self.holds_order(&recv_ty) {
                 let x = self.rv(&args[0]);
                 return format!("Rust.ordered?({}, :{}, {})", r, op, x);
             }
         }
-        if name.starts_with("clone_from") && !sig.user && !self.own_clone_from.is_empty() && self.compares_oddly(&recv_ty, &|n| self.own_clone_from.contains(n)) {
+        if name.starts_with("clone_from") && !self.own_clone_from.is_empty() && self.compares_oddly(&recv_ty, &|n| self.own_clone_from.contains(n)) {
             let from = self.rv(&args[0]);
             if name == "clone_from_slice" {
                 return format!("Rust.refresh_slice({}, {})", r, from);
@@ -766,7 +766,7 @@ impl Gen {
 
     // Can this library function panic before it has put away what it was given?
     pub(super) fn may_refuse(&mut self, sig: &Sig, args: &Vec<Expr>, recv_ty: &Ty) -> bool {
-        if !self.any_drop || sig.user || args.is_empty() || !self.offered.is_empty() {
+        if !self.any_drop || args.is_empty() || !self.offered.is_empty() {
             return false;
         }
         let first = matches!(&args[0].kind, ExprKind::Int(n, _) if n == "0");
@@ -784,7 +784,7 @@ impl Gen {
         let recv_ty = self.cx.full(&res.recv);
         self.check_known(sig, args, Some(&recv_ty), e.line);
         self.watch_tree(sig, &recv_ty, e.line);
-        if !sig.user && has_mut(&out) {
+        if has_mut(&out) {
             self.poke(&recv_ty);
             for a in args {
                 let t = self.own_ty(a);
@@ -904,7 +904,7 @@ impl Gen {
                 let (size, align) = self.bytes_of(&payload(&recv_ty)[0]);
                 return format!("Rust::VecIter.new({}, {}, {})", r, size, align);
             }
-            "clone_into" if self.asks_capacity && !sig.user && self.kind(&strip(&self.own_ty(&args[0]))) == Kind::InPlace && !self.needs_drop(&recv_ty) => {
+            "clone_into" if self.asks_capacity && self.kind(&strip(&self.own_ty(&args[0]))) == Kind::InPlace && !self.needs_drop(&recv_ty) => {
                 let to = self.rv(&args[0]);
                 return format!("Rust.clone_from({}, {})", to, r);
             }
@@ -913,7 +913,7 @@ impl Gen {
                 return format!("Rust.clone_from({}, {})", r, from);
             }
             // The same operators as methods, and what goes by `==` in a list. See Rust.nan_in?.
-            "eq" | "ne" | "lt" | "le" | "gt" | "ge" if !sig.user && sig.owner != "Iter" && self.nested_float(&recv_ty) && !self.holds_order(&recv_ty) && (name == "eq" || !self.holds_ne(&recv_ty)) => {
+            "eq" | "ne" | "lt" | "le" | "gt" | "ge" if sig.owner != "Iter" && self.nested_float(&recv_ty) && !self.holds_order(&recv_ty) && (name == "eq" || !self.holds_ne(&recv_ty)) => {
                 let y = self.rv(&args[0]);
                 let op = match name { "eq" => "==", "ne" => "!=", "lt" => "<", "le" => "<=", "gt" => ">", _ => ">=" };
                 return format!("Rust.{}({}, {})", float_test(op), r, y);
@@ -950,7 +950,7 @@ impl Gen {
                 return self.with_block(&res.callee, r, args, out).replacen(".drain(", ".drain_open(", 1);
             }
             // What is Copy is copied, whatever its `clone` would do.
-            "get" | "clone" if is_con(&recv_ty, "Cell") && (name == "clone" || sig.owner == "Cell") && !sig.user && self.clones_itself(&payload(&recv_ty)[0]) => {
+            "get" | "clone" if is_con(&recv_ty, "Cell") && (name == "clone" || sig.owner == "Cell") && self.clones_itself(&payload(&recv_ty)[0]) => {
                 let v = format!("{}.v.bit_dup", atom(r));
                 return if name == "get" { v } else { format!("Rust::Cell.new({})", v) };
             }
@@ -1049,7 +1049,7 @@ impl Gen {
                 }
                 return format!("{}.or_insert{}({})", atom(r), cell, d);
             }
-            "unwrap_or_default" | "map_or_default" if !sig.user => {
+            "unwrap_or_default" | "map_or_default" => {
                 let d = self.default_of(out);
                 if self.is_noticed(&d, out) {
                     if name == "unwrap_or_default" {
