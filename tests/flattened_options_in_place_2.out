@@ -1,0 +1,9 @@
+Some("o12eee")
+Some("o12eeeee") ["veeze"]
+S { o: Some("re"), v: [Some(S { o: Some("!"), v: [None], n: Some(5) }), None, Some(S { o: None, v: [None], n: Some(5) })], n: Some(1) }
+{1: Some("mexf"), 2: Some("nf")}
+[[Some(6), Some(7)], []]
+[Some([2, 3]), None] [Some((2, "ad")), None] [Some("w"), None] Some(3)
+Some(Some("i+-*")) 4
+[(1, Some("ptu"))]
+[Ok(0), Err("er")]
