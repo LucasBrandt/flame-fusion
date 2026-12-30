@@ -345,8 +345,26 @@ impl Cx {
         Some(self.holes(&f))
     }
 
+    // Is this what is wanted already, whatever is still open there?
+    fn is_as_wanted(&self, have: &Ty, want: &Ty) -> bool {
+        match (self.raw(have), self.raw(want)) {
+            (_, Ty::Var(v)) => self.kinds[v] == 'a',
+            (Ty::Con(n, a), Ty::Con(m, b)) => n == m && a.len() == b.len() && a.iter().zip(&b).all(|(x, y)| self.is_as_wanted(x, y)),
+            (Ty::Ref(a), Ty::Ref(b)) | (Ty::RefMut(a), Ty::RefMut(b)) => self.is_as_wanted(&a, &b),
+            _ => false,
+        }
+    }
+
     pub fn check(&mut self, e: &Expr, want: &Ty) {
         self.expect.insert(e.id, want.clone());
+        if self.done.remove(&e.id) {
+            // Going through it again would take twice as long for each call around it.
+            let have = self.types[e.id].clone();
+            if self.is_as_wanted(&have, want) {
+                self.unify(want, &have);
+                return;
+            }
+        }
         match &e.kind {
             ExprKind::Closure(params, body, _) => {
                 let w = self.shallow(&strip(&self.shallow(want)));

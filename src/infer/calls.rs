@@ -1191,6 +1191,11 @@ impl Cx {
                 }
             }
         }
+        for (a, t) in args.iter().zip(&first) {
+            if !has_var(&self.resolved(t)) {
+                self.done.insert(a.id);
+            }
+        }
         self.passed = Some(args.len());
         self.wanted = want.clone();
         let mut i = self.resolve_fn(p, f.line, &first);

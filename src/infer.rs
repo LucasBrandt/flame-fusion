@@ -204,6 +204,7 @@ pub struct Cx {
     pub names: Rc<Modules>,
     scope_of: Within,               // of the function being checked
     trait_of: String,               // the trait whose impl it is in, or whose default: that is in scope there
+    done: HashSet<usize>,           // arguments of which everything is known before it is known what is wanted
     dotted: Cell<bool>,             // `x.name()` is being looked up, and not `T::name`
     strict: Cell<bool>,             // only the traits that are in scope there have methods
     scopes: RefCell<HashMap<Within, Rc<HashSet<String>>>>,
@@ -317,6 +318,7 @@ impl Cx {
 
     fn clear(&mut self) {
         self.dotted.set(false);
+        self.done.clear();
         self.locals = Vec::new();
         self.bind = Vec::new();
         self.kinds = Vec::new();
