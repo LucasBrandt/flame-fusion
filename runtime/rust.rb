@@ -1279,6 +1279,13 @@ module Rust
   end
 
   # A `dyn Any`, which keeps to itself what it is.
+  # See `Rust.unsize`.
+  module Seen
+    def method_missing(name, ...) = v.public_send(name, ...)
+    def respond_to_missing?(name, all = false) = v.respond_to?(name, all)
+    def coerce(other) = [other, v]
+  end
+
   class DynAny < Dyn
     def any? = true
     def fmt_debug(f) = f.write_str("Any { .. }")
@@ -7095,14 +7102,16 @@ module Rust
 
     def iter_cell(cell) = UserIter.new(cell)
 
-    # Turns what a struct ends in into a trait object, for `Box<Holder<T>>` as `Box<Holder<dyn Tr>>`.
+    # Turns what a struct ends in into a trait object, for `Box<Holder<T>>` as `Box<Holder<dyn Tr>>`. Of a `&mut Holder<T>` it is
+    # the struct itself that changes, and whoever owns it still sees the T.
     # What is `lent` still belongs to somebody for whom it ends in the thing itself. `real` is its type there.
     def unsize(x, lent: false, depth: 0, real: nil, &wrap)
       key = :"@#{x.class.field_names.last}" # (it may also have learnt where it is)
       inner = x.instance_variable_get(key)
       to = lent ? x.clone(freeze: false) : x
+      inner = inner.v if inner.is_a?(Seen)
       drop = inner.is_a?(ManuallyDrop)
-      to.instance_variable_set(key, drop || depth > 0 ? unsize(inner, lent:, depth: drop ? depth : depth - 1, &wrap) : wrap.(inner))
+      to.instance_variable_set(key, drop || depth > 0 ? unsize(inner, lent:, depth: drop ? depth : depth - 1, &wrap) : wrap.(inner).tap { |o| o.extend(Seen) if !lent && o.is_a?(Dyn) })
       to.instance_variable_set(:@real, [x, real]) if real
       to
     end

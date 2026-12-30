@@ -376,6 +376,9 @@ module Rust
     def pointer_to(v)
       at, type, key = @fields.last
       p = Ptr.of(v.instance_variable_get(key), type)
+      # (An array in a struct lies in there, as whoever has asked for the struct itself knows.)
+      whole = v.instance_variable_get(:@mem)
+      p.mem.home ||= [whole, at - p.at] if whole && whole.owner.equal?(v) && p.mem && !whole.within?(p.mem)
       Ptr.new(p.mem, p.at - at, self, p.extra)
     end
     def in_place? = true

@@ -662,7 +662,15 @@ impl Gen {
                     steps.push(t);
                     t = self.cx.exact(&x);
                 }
-                None => return self.retype(s, from, to),
+                None => {
+                    if let Some(inside) = self.unsized_inside(&strip(from), &strip(to)) {
+                        let ty = self.type_ref(to);
+                        self.found.want("dyn".to_string()); // whoever leads there has to know what it is
+                        let x = object.unwrap_or(format!("{}.v", atom(&s)));
+                        return format!("Rust::Ptr.of({}, {})", self.unsized_as(&x, &strip(from), &strip(to), !is_mut, &inside), ty);
+                    }
+                    return self.retype(s, from, to);
+                }
             }
         }
         let mut s = s;
@@ -733,12 +741,21 @@ impl Gen {
         if show(&types[0]) == show(from) { Some(ident(&s.fields[0].name)) } else { None }
     }
 
+    // Is the last thing in this struct a slice?
+    fn ends_in_slice(&self, t: &Ty) -> bool {
+        is_slice(t) || con_name(t) == "str" || self.cx.structs.contains_key(&con_name(t)) && self.cx.field_types(t).last().is_some_and(|x| self.ends_in_slice(x))
+    }
+
     // The same address, looked at as another type.
     pub fn retype(&mut self, s: String, from: &Ty, to: &Ty) -> String {
         if show(from) == show(to) {
             return s;
         }
         let ty = self.type_ref(to);
+        if self.cx.is_user(&con_name(to)) && con_name(from) == con_name(to) && self.ends_in_slice(to) && !self.ends_in_slice(from) {
+            // `Holder<[u8; 3]>` as a `Holder<[u8]>` is the same to Ruby.
+            return format!("{}.unsize({}, {}) {{ |x| x }}", s, ty, self.type_ref(from));
+        }
         if let Some(field) = self.wraps(from, to) {
             let class = self.class_ref(to);
             return format!("{}.wrapped({}, :@{}, {})", s, class, field, ty);

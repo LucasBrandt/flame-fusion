@@ -181,7 +181,7 @@ class Raw:
         k = s.i(20)
         # (A `&mut` ends what other pointers to the place may do, so there is one only where the pointer is used once.)
         raw = f"(&raw mut {place})"
-        q, ty = raw if k == 5 or isinstance(t, tuple) else s.ptr(place, t), name(t)
+        q, ty = raw if 5 <= k < 8 or isinstance(t, tuple) else s.ptr(place, t), name(t)
         if packed:
             q = raw
             return s.c(f"s({{ {place} }});", f"{place} = {s.lit(t)};", f"{q}.write_unaligned({s.lit(t)});", f"s({q}.read_unaligned());", f"s(ptr::read_unaligned({q} as *const {ty}));", f"let v = {place}; s(v);",
@@ -191,12 +191,12 @@ class Raw:
         if k == 4: return s.c(f"s({q}.replace({s.lit(t)}));", f"s(ptr::replace({q}, {s.lit(t)}));", f"s(mem::replace(&mut {place}, {s.lit(t)}));")
         if k == 5:
             b, u, pk = s.wander(t)
-            if u != t or pk: return f"{q}.write({s.lit(t)});" if copies(t) else f"s(&{place});"
+            if u != t or pk or ".bump" in b + place: return f"{q}.write({s.lit(t)});" if copies(t) else f"s(&{place});"
             return s.c(f"ptr::swap({q}, {f"(&raw mut {b})"});", f"{{ let a = {q}; let b = {f"(&raw mut {b})"}; if a != b {{ mem::swap(&mut *a, &mut *b); }} else {{ s(\"same\"); }} }}", f"{q}.swap({f"(&raw mut {b})"});", f"s({q} == {f"(&raw mut {b})"});", f"s(ptr::eq({q}, {f"(&raw mut {b})"}));")
         if k < 8 and copies(t):
             b, u, pk = s.wander(t)
             b = f"(&raw mut {b})"
-            if u == t and not pk: return s.c(f"ptr::copy({b}, {q}, 1);", f"*{q} = *{b};", f"{q}.write({b}.read());", f"{q}.copy_from({b}, 1);", f"s(*{b} == *{q});" if t != "Y" and not isinstance(t, tuple) else f"s(*{b});")
+            if u == t and not pk and ".bump" not in b + place: return s.c(f"ptr::copy({b}, {q}, 1);", f"*{q} = *{b};", f"{q}.write({b}.read());", f"{q}.copy_from({b}, 1);", f"s(*{b} == *{q});" if t != "Y" and not isinstance(t, tuple) else f"s(*{b});")
             return s.c(f"{q}.write({s.lit(t)});", f"s({q}.read());", f"s(ptr::read({q}));", f"s(*{q});", f"let v: {ty} = {q}.read_volatile(); s(v);", f"{q}.write_volatile({s.lit(t)});", f"s(mem::transmute_copy::<{ty}, {ty}>(&*{q}));")
         if k < 14 and solid(t):
             n, j = size(t), s.i(size(t))
@@ -394,7 +394,7 @@ class Raw:
         if k == 0: return f"let mut l = {kind}; let (a, b) = (at(&l[{i}]), at(&l[{j}])); s(a == at(&l[{i}])); s(a.cmp(&b)); l.swap({i}, {j}); s((at(&l[{i}]) == a, at(&l[{j}]) == b)); s((a as i64 - b as i64) / mem::size_of::<{name(t)}>() as i64); s(&l[{i}]);"
         if k == 1: return f"let mut x = {s.lit(t)}; let p = same(&mut x); let q = same(&mut x); s(p == q); *q = {s.lit(t)}; s(&*q); s(at(&x) == q as usize);"
         if k == 2: return f"let l = {kind}; let ps: Vec<*const {name(t)}> = l.iter().map(|x| x as *const _).collect(); s(ps.windows(2).all(|w| w[0] < w[1])); s(ps.iter().position(|p| ptr::eq(*p, &l[{i}]))); s(ps[{i}].as_ref()); let set: BTreeSet<_> = ps.iter().rev().collect(); s(set.first() == Some(&&ps[0]));"
-        if k == 3: return f"let b = Box::new({s.lit(t)}); let p = &raw const *b; let l = vec![b]; s(ptr::eq(p, &*l[0])); let o = Some(l); s(&*p); drop(o);"
+        if k == 3: return f"let b = Box::new({s.lit(t)}); let p = &raw const *b; let l = vec![b]; s(ptr::eq(p, &*l[0])); let o = Some(l); s(ptr::eq(p, &*o.as_ref().unwrap()[0])); s(o);"
         if k == 4: return f"let mut l = {kind}; let p = l.as_mut_ptr(); let q = ((p as usize) + {i} * mem::size_of::<{name(t)}>()) as *mut {name(t)}; s(&*q); *q = {s.lit(t)}; s(&*p.add({i})); s(q == p.add({i}));"
         if k == 5: return f"let mut l = {kind}; let g = l.as_ptr_range(); s(g.contains(&(&raw const l[{i}]))); s(g.contains(&g.end)); let (a, b) = l.split_at_mut({i}); s(a.as_ptr().add(a.len()) == b.as_ptr()); s(b[0] == a[..].first().cloned().unwrap_or({s.lit(t)}));"
         if k == 6: return f"let mut m: HashMap<*const {name(t)}, usize> = HashMap::new(); let l = {kind}; for (i, x) in l.iter().enumerate() {{ m.insert(x, i); }} s(m.len()); s(m[&(&raw const l[{i}])]); s(m.get(&ptr::null()));"
@@ -414,7 +414,7 @@ class Raw:
             f"let mut v = vec![{n}]; let d = &raw mut v as *mut c_void; s(call(called, d)); s(called(d, 5)); s(&*(d as *const Vec<i32>)); s(v);",
             f"let c = Cell::new({n}); let p = c.as_ptr(); *p += 1; s(c.get()); c.set(3); s(*p); let r = RefCell::new({s.lit('String')}); (*r.as_ptr()).push('x'); s(r.borrow().len()); s(&r); let u = UnsafeCell::new([1, 2, 3]); (*u.get())[{s.i(3)}] = {n}; s(u.into_inner());",
             f"let mut x = {s.lit('u32')}; let p = &raw mut x; let a = AtomicU32::from_ptr(p); a.fetch_add(3, SeqCst); a.fetch_xor({n}, SeqCst); s(a.load(SeqCst)); s(*p); let a = AtomicU32::new({n}); *a.as_ptr() += 1; s(a.swap(5, SeqCst)); s(a);",
-            f"let mut t = {s.lit('String')} + \"héllo\"; let (p, n, c) = (t.as_mut_ptr(), t.len(), t.capacity()); mem::forget(t); let t = String::from_raw_parts(p, n, c); s(std::str::from_utf8(slice::from_raw_parts(t.as_ptr(), n)).unwrap()); s(&t); let b = t.into_boxed_str(); let r: *mut str = Box::into_raw(b); s((*r).len()); (*r).make_ascii_uppercase(); s(&*r); drop(Box::from_raw(r));",
+            f"let mut t = {s.lit('String')} + \"héllo\"; let mut t = ManuallyDrop::new(t); let (n, c) = (t.len(), t.capacity()); let p = t.as_mut_vec().as_mut_ptr(); let t = String::from_raw_parts(p, n, c); s(std::str::from_utf8(slice::from_raw_parts(t.as_ptr(), n)).unwrap()); s(&t); let b = t.into_boxed_str(); let r: *mut str = Box::into_raw(b); s((*r).len()); (*r).make_ascii_uppercase(); s(&*r); drop(Box::from_raw(r));",
             f"let l: Box<[{s.c('String', 'D')}]> = Vec::new().into_boxed_slice(); s(l.len()); let l: Box<[D]> = vec![D({n}), D(2)].into_boxed_slice(); let p = Box::into_raw(l); s((*p).len()); (&mut (*p))[1].0 += 1; let l = Box::from_raw(p); s(l.into_vec());",
             f"let mut l = vec![{s.lit('i32')}, 2, 3]; let r = &mut l[..]; let p = r as *mut [i32]; s(p.len()); (&mut (*p))[1] = {n}; s((p as *mut i32).add(2).read()); let q = ptr::slice_from_raw_parts_mut((p as *mut i32).add(1), 2); (*q).reverse(); s(&*q); s(sum(p as *const i32, (p as *const i32).add(3))); s(l);",
             f"let a: [MaybeUninit<u8>; 8] = [MaybeUninit::uninit(); 8]; let mut b = a; let p = b.as_mut_ptr() as *mut u8; (p as *mut u16).write_unaligned(0x0201); p.add(2).cast::<u32>().write_unaligned({s.lit('u32')}); s(slice::from_raw_parts(p, 6)); s(b[1].assume_init());")

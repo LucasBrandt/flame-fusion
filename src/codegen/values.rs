@@ -529,7 +529,7 @@ impl Gen {
     }
 
     // How the last field of a struct changes when that is what holds something turned into a trait object.
-    pub(super) fn unsized_inside(&mut self, have: &Ty, want: &Ty) -> Option<String> {
+    pub fn unsized_inside(&mut self, have: &Ty, want: &Ty) -> Option<String> {
         let (Ty::Con(n, a), Ty::Con(m, b)) = (have, want) else { return None };
         if n != m || a.is_empty() || !self.cx.is_user(n) && n != "ManuallyDrop" {
             return None;
@@ -640,6 +640,19 @@ impl Gen {
         s
     }
 
+    // `Box<Holder<Circle>>` as `Box<Holder<dyn Shape>>`. What is only lent stays as it is for its owner.
+    pub fn unsized_as(&mut self, s: &str, from: &Ty, target: &Ty, lent: bool, inside: &str) -> String {
+        let mut how = if lent { ", lent: true".to_string() } else { String::new() };
+        let depth = self.cx.depth_of_tail(target);
+        if depth > 0 {
+            how.push_str(&format!(", depth: {}", depth));
+        }
+        if self.cx.low && self.found.is_known_for_all("dyn") {
+            how.push_str(&format!(", real: {}", self.type_ref(from)));
+        }
+        format!("Rust.unsize({}{}) {{ |x| {} }}", s, how, inside)
+    }
+
     pub(super) fn coerce(&mut self, s: String, have: &Ty, want: &Ty) -> String {
         if self.cx.holds_boxes && leads_to_held(have) && !leads_to_held(want) {
             // What is wanted is in the Box, which is the place of that as well.
@@ -702,17 +715,7 @@ impl Gen {
             return self.as_object(s, have, want);
         }
         if let Some(inside) = self.unsized_inside(&strip(&h), &target) {
-            // `Box<Holder<Circle>>` as `Box<Holder<dyn Shape>>`. What is only lent stays as it is for its owner.
-            let from = strip(&h);
-            let mut how = if let Ty::Ref(_) = have { ", lent: true".to_string() } else { String::new() };
-            let depth = self.cx.depth_of_tail(&target);
-            if depth > 0 {
-                how.push_str(&format!(", depth: {}", depth));
-            }
-            if self.cx.low && self.found.is_known_for_all("dyn") {
-                how.push_str(&format!(", real: {}", self.type_ref(&from)));
-            }
-            return format!("Rust.unsize({}{}) {{ |x| {} }}", s, how, inside);
+            return self.unsized_as(&s, &strip(&h), &target, matches!(have, Ty::Ref(_)), &inside);
         }
         if name == "Iter" && con_name(&h) != "Iter" {
             return self.to_iter(&s, &h);
