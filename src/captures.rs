@@ -432,6 +432,24 @@ impl<'a> Finder<'a> {
         }
     }
 
+    // Does `a` fit whatever `b` does? (That two patterns do so together is not found out.)
+    fn covers(&self, a: &Pat, b: &Pat) -> bool {
+        let last = |ids: &Vec<String>| ids.last().cloned();
+        let all = |xs: &[Pat], ys: &[Pat]| xs.len() == ys.len() && !ys.iter().chain(xs).any(|p| matches!(p.kind, PatKind::Rest)) && xs.iter().zip(ys).all(|(x, y)| self.covers(x, y));
+        match (&a.kind, &b.kind) {
+            _ if self.always_fits(a) => true,
+            (PatKind::Bind(_, _, _, Some(x)), _) => self.covers(x, b),
+            (_, PatKind::Bind(_, _, _, Some(y))) => self.covers(a, y),
+            (_, PatKind::Or(list)) => list.iter().all(|y| self.covers(a, y)),
+            (PatKind::Or(list), _) => list.iter().any(|x| self.covers(x, b)),
+            (PatKind::Ref(x), PatKind::Ref(y)) => self.covers(x, y),
+            (PatKind::Tuple(xs), PatKind::Tuple(ys)) => all(xs, ys),
+            (PatKind::TupleStruct(n, xs), PatKind::TupleStruct(m, ys)) => last(n) == last(m) && (xs.iter().all(|x| self.always_fits(x)) || all(xs, ys)),
+            (PatKind::Struct(n, _), PatKind::Struct(m, _)) => last(n) == last(m) && a.parts().iter().all(|x| self.always_fits(x)),
+            _ => false,
+        }
+    }
+
     // One arm after another, each with what is left after the guards before it.
     fn arms(&mut self, x: &Expr, arms: &[Arm]) {
         let from = if is_place(x) { self.place(x, Use::Shared) } else {
@@ -445,8 +463,9 @@ impl<'a> Finder<'a> {
         let mut start = self.go_on(None);
         let mut out = None;
         let mut others: Vec<(usize, Vec<String>)> = Vec::new();
+        let mut seen: Vec<&Pat> = Vec::new();
         for a in arms {
-            self.go_on(start.clone());
+            self.go_on(if seen.iter().any(|p| self.covers(p, &a.pat)) { None } else { start.clone() });
             let depth = self.depth();
             self.declare(&a.pat, true);
             if let Some(g) = &a.guard {
@@ -461,8 +480,11 @@ impl<'a> Finder<'a> {
             others.extend(asked);
             self.used(&a.body, None);
             self.leave(depth);
-            if a.guard.is_none() && self.always_fits(&a.pat) {
-                start = None; // nobody gets any further
+            if a.guard.is_none() {
+                if self.always_fits(&a.pat) {
+                    start = None; // nobody gets any further
+                }
+                seen.push(&a.pat);
             }
             out = either(out, self.go_on(None));
         }
