@@ -401,6 +401,13 @@ impl Gen {
         if let Some(why) = sig.rb.strip_prefix('?') {
             die(self.line, &format!("cannot call `{}`: {} is not supported", sig.name, why));
         }
+        if let (true, Some(from)) = (sig.rb == "Rust.to_int($1)", callee.args.last()) {
+            // Between integers there is nothing to do.
+            let from = self.cx.full(from);
+            if scalar(&from) && is_int(&con_name(&from)) {
+                return args[0].clone();
+            }
+        }
         if ["$0.merge!($1.to_a.to_h)", "$0.merge($1.to_set)"].contains(&sig.rb.as_str()) && recv.contains(".tidy") {
             // One at a time: what a list has twice is dropped once.
             let mut sig = sig.clone();
@@ -522,6 +529,9 @@ impl Gen {
                 self.found.want("str".to_string());
             } else if sig.owner == "Vec" {
                 self.found.want("[]".to_string());
+                if payload(&callee.self_ty).first().is_some_and(|t| con_name(t) == "u8") {
+                    self.found.want("str".to_string()); // these may be the bytes of some text
+                }
             }
         }
         self.note_types(ret);

@@ -107,6 +107,7 @@ be, and names that the compiler looks for itself belong in `ASKED`.
   a type, a projection without its trait is a guess.
 - Of `impl Tr<A> for S` and `impl Tr<B> for S` one may have a method that the other leaves to the trait. Then the call goes to the trait's
   declaration, and `close` finds the impl once the arguments are known: `beside_default`.
+- `into_iter` of a program's own iterator (or a `&mut` to one), and `I::IntoIter`, are that iterator itself (`Cx::iterates_itself`), not an `Iter<Item>`.
 - An impl is found by the trait's name and not only by the method's: `std_trait_with(name)` says which of std's traits has it.
 - std's `SyncView<T>` and `AssertUnwindSafe<T>` are marks, and `{:?}` refuses to print one inside of something (`refuse_shapeless`). `LazyCell` and
   `LazyLock` are one type, `Lazy`, with a mark for which it was; only `default()` asks. What `pin!(x)` makes is a `Pin`: `Pin<&T>` and `Pin<&mut T>`
@@ -226,6 +227,9 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   where that is (`hand_on_self`): then it takes a cell, as `&mut self` does.
 - A pointer to a struct that ends in a slice knows the length; what it leads to is one object, with an array of that length (`StructType#with_count`).
   `Slice` over a `Ptr` is a window: what is read from it may be a copy, and whoever changes something inside of an item asks for `live_at`.
+- A `&mut` to a number or an enum is a `Place`, which knows where in memory it is, only if somebody has to do with the memory of that type:
+  a pointer is made from such a `&mut`, or something has a layout (`Rust::T`) with one in it. That is the finding `spot T` (`Gen::needs_spot`); else it is
+  the cell of any other program, several times faster. A layout wants places for all that is in it, so do not ask for one (`type_ref`) without need.
 - What lies in memory that nobody owns can be cut into bytes only if all of it is numbers and the like: `Mem#free?`. A place in something that has a
   String somewhere is written where it is.
 - `is_placed(t)` means that a reference to a `t` is a cell and not the value, because somebody wants its address. What
@@ -459,6 +463,8 @@ no warnings from rustc: what is not used any more goes.
 - `src/` itself must not change a `Ty`, an `ExprKind` or a `PatKind` from the inside (`if let Ty::Con(_, args) = &mut t`), nor move a part out of
   one through a tuple or another enum: one such pattern, and all of their clones are copies again (`Gen::shares_clones`), which is 7 % of the
   compiler's time. `grep -B1 clones_are_shared bin/verneuil` shows which enums share. Build a new value instead.
+- A crate's test that is slow: `dev/profile -r -l target/crates/NAME/target/verneuil/X-test.rb --exact test -- -o`; with quickcheck, `QUICKCHECK_TESTS=10`
+  makes it a tenth.
 - Too slow: `dev/profile tests/hello.rs` shows where the compiler's time goes, `-r -l` by line, `-a` which lines make the most objects.
   What makes Ruby slow is mostly copying: look at a type before cloning it. Text that is not all ASCII is much slower to cut up, `match` on
   plain values without guards much faster than any other.

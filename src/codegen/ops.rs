@@ -538,7 +538,7 @@ impl Gen {
                     return self.coerce(s, from, to);
                 }
                 if is_int(&name) {
-                    return format!("Rust.to_int({})", s);
+                    return if scalar(from) && is_int(&con_name(from)) { s } else { format!("Rust.to_int({})", s) };
                 }
                 // `x.try_into()?` that cannot fail: there will never be an error to convert.
                 if name == con_name(from) || con_name(from) == "Infallible" || (name == "Vec" || name == "VecDeque" || name == "LinkedList") {

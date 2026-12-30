@@ -16,6 +16,11 @@ fn pointee(t: &Ty) -> Option<Ty> {
     }
 }
 
+// The name of the finding that somebody has to do with the memory of a `t`.
+fn spot(t: &Ty) -> String {
+    format!("spot {}", show(&peel(t)))
+}
+
 // What becomes of a Box.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Seen {
@@ -43,6 +48,26 @@ impl Gen {
     fn point_at(&mut self, from: &Ty, to: &Ty) {
         if matches!(from, Ty::Ref(_)) || self.kind(to) == Kind::InPlace {
             self.place_type(to);
+        } else {
+            self.found.want(spot(to));
+        }
+    }
+
+    // Does `&mut e`, with a number or the like in there, have to know where in memory that is? Only if somebody has
+    // to do with the memory of such things at all; else it is the cell that it would be in any other program.
+    pub fn needs_spot(&self, e: &Expr, t: &Ty) -> bool {
+        let exact = self.exact_ty(e);
+        if is_box(&exact) || is_held(&exact) || self.is_placed(t) || self.found.is_known(&spot(t)) {
+            return true;
+        }
+        match &e.kind {
+            ExprKind::Path(p) => self.is_static(p),
+            ExprKind::Field(_, _) => {
+                let from = self.cx.chains.get(&e.id).map(|c| self.cx.exact(&c[c.len() - 1]));
+                from.is_none_or(|from| is_box(&from) || self.cx.is_open(&from) || self.cx.structs.get(&con_name(&from)).is_some_and(|s| s.is_union))
+            }
+            ExprKind::Unary(op, inner) => op == "*" && !matches!(self.exact_ty(inner), Ty::Ref(_) | Ty::RefMut(_)),
+            _ => false,
         }
     }
 
@@ -94,6 +119,11 @@ impl Gen {
             if n == "MaybeUninit" {
                 let named = con(&self.name_or_not(&payload(t)[0])); // `{:?}` prints that, and in memory not all of it is left
                 plain = Ty::Con(n.clone(), vec![args[0].clone(), named]);
+            }
+        }
+        for x in [t, &plain] {
+            if self.kind(x) == Kind::Value {
+                self.found.want(spot(x));
             }
         }
         let t = &plain;
