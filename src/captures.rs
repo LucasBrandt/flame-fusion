@@ -464,7 +464,7 @@ impl<'a> Finder<'a> {
                 if name != "Array" {
                     return false;
                 }
-                let (xs, ys) = (in_place(xs, size_of_array(&args)), in_place(ys, size_of_array(&args)));
+                let (xs, ys) = (in_place(xs, array_len(&args)), in_place(ys, array_len(&args)));
                 xs.iter().zip(&ys).all(|(x, y)| match (x, y) {
                     (None, _) => true,
                     (Some(x), None) => self.always_fits(x),
@@ -829,7 +829,7 @@ impl<'a> Finder<'a> {
 
     // `[a, .., b]` for an array.
     fn elements(&mut self, p: &Held, args: &[Ty], items: &[Pat], below: Option<Use>) {
-        let size = size_of_array(args);
+        let size = array_len(args);
         let mut at = 0;
         for x in items {
             let rest = match &x.kind {
@@ -902,7 +902,7 @@ impl<'a> Finder<'a> {
     }
 }
 
-fn size_of_array(args: &[Ty]) -> usize {
+fn array_len(args: &[Ty]) -> usize {
     con_name(&args[1]).get(1..).and_then(|n| n.parse().ok()).unwrap_or(0)
 }
 
@@ -924,7 +924,7 @@ fn same_value(a: &Expr, b: &Expr) -> bool {
     match (&a.kind, &b.kind) {
         (ExprKind::Path(p), ExprKind::Path(q)) => p.canon == q.canon,
         (ExprKind::Unary(x, a), ExprKind::Unary(y, b)) => x == y && same_value(a, b),
-        (ExprKind::Int(_, _), ExprKind::Int(_, _)) => format!("{:?}", a.kind) == format!("{:?}", b.kind),
+        (ExprKind::Int(x, _), ExprKind::Int(y, _)) => x == y,
         _ => false,
     }
 }
