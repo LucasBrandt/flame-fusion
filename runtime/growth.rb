@@ -214,6 +214,14 @@ module Rust
     def to_deque(_size, _align) = (from = @i; reuse(rest_array).allot(@caps, @caps.map { from }).as_ring)
   end
 
+  # That of a BinaryHeap always passes its memory on.
+  class HeapIter < VecIter
+    def pass_on = reuse(rest_array).allot(@caps)
+    def trusted? = false # std does not vouch for its length
+    def at_once? = false
+    def to_deque(size, align) = to_vec(size, align)
+  end
+
   # `into_iter()` of a VecDeque, which can become one again.
   class DequeIter < ArrayIter
     def initialize(array, size, _align) = (super(array, true); @caps, @heads, @item_size = array.caps, array.heads, size)
@@ -290,7 +298,7 @@ module Rust
         list
       end
       use_up { |x| lists.each_with_index { |l, i| l.is_a?(::Array) || l.is_a?(Filled) ? l << x[i] : l.insert(*x[i]) } }
-      Tuple.new(into.zip(lists).map { |(how, *more), l| how.is_a?(Filled) ? how.list : how == :to_heap_of ? BinaryHeap.new(l) : (%i[to_vec to_hash_map to_hash_set].include?(how) ? l : Iter.of(l).public_send(how, *more)) })
+      Tuple.new(into.zip(lists).map { |(how, *more), l| how.is_a?(Filled) ? how.list : how == :to_heap_of ? BinaryHeap.new(l) : (%i[to_vec to_deque to_hash_map to_hash_set].include?(how) ? l : Iter.of(l).public_send(how, *more)) })
     rescue StandardError
       drop_halves(lists) if lists && @owned
       raise

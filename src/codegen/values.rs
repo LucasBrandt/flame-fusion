@@ -809,12 +809,22 @@ impl Gen {
         text
     }
 
+    // `into_iter()` of a collection whose memory whoever collects it again may use.
+    pub(super) fn owned_iter(&mut self, s: &str, t: &Ty) -> String {
+        let (size, align) = self.bytes_of(&payload(t)[0]);
+        match con_name(t).as_str() {
+            "VecDeque" => format!("Rust::DequeIter.new({}, {}, {})", s, size, align),
+            "BinaryHeap" => format!("Rust::HeapIter.new({}.a, {}, {})", atom(s), size, align),
+            _ => format!("Rust::VecIter.new({}, {}, {})", s, size, align),
+        }
+    }
+
     pub(super) fn into_items(&mut self, s: &str, t: &Ty) -> String {
         let own = strip(t);
         let n = con_name(&own);
-        if let (true, "Vec" | "VecDeque", Ty::Con(_, a)) = (self.asks_capacity, n.as_str(), t) {
-            let (size, align) = self.bytes_of(&a[0]);
-            return self.owning(format!("Rust::{}Iter.new({}, {}, {})", if n == "Vec" { "Vec" } else { "Deque" }, s, size, align), &con1("Iter", a[0].clone()));
+        if let (true, "Vec" | "VecDeque" | "BinaryHeap", Ty::Con(_, a)) = (self.asks_capacity, n.as_str(), t) {
+            let made = self.owned_iter(s, t);
+            return self.owning(made, &con1("Iter", a[0].clone()));
         }
         if self.cx.is_user(&n) {
             if self.cx.has_impl(&own, "Iterator") || self.cx.only_by_mut(t) {

@@ -538,6 +538,10 @@ impl Gen {
             _ => !is_con(&out, "*ptr") && self.wants_cell(&out),
         };
         let cuts = has_slice(&out) || ["first_chunk", "last_chunk", "array_windows"].contains(&name) && !sig.user;
+        if self.cx.low && wanted && sig.owner == "BinaryHeap" && ["iter", "peek"].contains(&name) {
+            let r = self.receiver(recv, &res, SelfKind::Shared);
+            return format!("{}.a.{}", atom(&r), if name == "iter" { "iter_mut_ref" } else { "first_mut_ref" });
+        }
         if self.cx.low && sig.self_kind == SelfKind::Shared && (wanted || cuts) {
             // References that know their place come from the methods that hand out `&mut`.
             let id = self.cx.lookup(&recv_ty, &twin).into_iter().find(|i| !self.cx.sigs[*i].user && self.cx.sigs[*i].owner != "Any");
@@ -994,9 +998,8 @@ impl Gen {
                 };
                 return format!("Rust.extend({}, {}{})", r, items, kind);
             }
-            "into_iter" if self.asks_capacity && ["Vec", "VecDeque"].contains(&sig.owner.as_str()) && con_name(&recv_ty) == sig.owner && sig.self_kind == SelfKind::Value => {
-                let (size, align) = self.bytes_of(&payload(&recv_ty)[0]);
-                return format!("Rust::{}Iter.new({}, {}, {})", if sig.owner == "Vec" { "Vec" } else { "Deque" }, r, size, align);
+            "into_iter" if self.asks_capacity && ["Vec", "VecDeque", "BinaryHeap"].contains(&sig.owner.as_str()) && con_name(&recv_ty) == sig.owner && sig.self_kind == SelfKind::Value => {
+                return self.owned_iter(r, &recv_ty);
             }
             "clone_into" if self.asks_capacity && self.kind(&strip(&self.own_ty(&args[0]))) == Kind::InPlace && !self.needs_drop(&recv_ty) => {
                 let to = self.rv(&args[0]);
