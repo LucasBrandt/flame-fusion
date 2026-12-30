@@ -761,11 +761,12 @@ fn body_of(toks: &Vec<Tok>, names: &Vec<String>) -> Body {
 }
 
 fn steps_of(body: &Vec<Tok>, names: &Vec<String>) -> Vec<Step> {
-    // How a macro's own tokens stood is forgotten, except for some brackets. Next to what is filled in, and at the end
-    // of a repetition, rustc does not know how close things stood.
+    // How a macro's own tokens stood is forgotten, except for some brackets: `)` and `}` keep it always. Next to what is
+    // filled in, and at the end of a repetition, rustc does not know how close anything else stood.
     let put = |i: usize| {
         let t = &body[i];
-        let gap = t.gap || t.kind != T::Punct || joins(t) || t.text == "]" || (if i + 1 == body.len() { !is(t, ")") && !is(t, "}") } else { is(&body[i + 1], "$") && !is(t, "{") });
+        let open = i + 1 == body.len() || is(&body[i + 1], "$") && !is(t, "{");
+        let gap = t.gap || t.kind != T::Punct || joins(t) || t.text == "]" || open && !is(t, ")") && !is(t, "}");
         let call = t.kind == T::Ident && i + 2 < body.len() && is(&body[i + 1], "!") && ["(", "[", "{"].contains(&body[i + 2].text.as_str());
         (Tok { gap, ..t.clone() }, (call && !(i > 0 && is(&body[i - 1], "::"))).then_some(t.gap))
     };

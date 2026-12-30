@@ -181,7 +181,7 @@ impl Gen {
         }
         let (n, args) = match t {
             // A number in a struct of its own: any bytes will do, if they are not all zero.
-            Ty::Con(n, args) if n == "std::NonZero" => {
+            Ty::Con(n, args) if ["std::NonZero", "std::Wrapping", "std::Saturating"].contains(&n.as_str()) => {
                 let class = self.class_ref(t);
                 return format!("struct(\"{}\", {}, {}, {}, [0, {}, :_0])", shown, size, align, class, self.type_ref(&args[0]));
             }
@@ -251,7 +251,7 @@ impl Gen {
                 }
                 return format!("raw(\"{}\", {}, {}, {}{})", shown, size, align, self.class_ref(t), fields.join(""));
             }
-            if self.cx.is_user(&n) || n == "Reverse" || n == "Wrapping" {
+            if self.cx.is_user(&n) || n == "Reverse" {
                 let types = self.cx.fields_of(&s.generics, &args, &s.fields);
                 let class = if self.cx.is_user(&n) { self.class_ref(t) } else { format!("Rust::{}", n) };
                 return format!("struct(\"{}\", {}, {}, {}{})", shown, size, align, class, self.pieces(&layout, &types, &s.fields));

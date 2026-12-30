@@ -24,8 +24,35 @@ macro_rules! rounds {
         show!($($a [])* end);
     };
 }
+macro_rules! before {
+    ($a:tt) => {
+        show!((x)$a);
+        show!((x) $a);
+        show!({x}$a[x]$a);
+        show!({$a}$a ()$a);
+        show!(x$a+$a 1$a);
+    };
+}
+// Written into the body of another macro first.
+macro_rules! nested {
+    (($a:tt) $d:tt) => {
+        macro_rules! inner {
+            ($d s:tt) => { show!($a $d s); show!([$a $d s]$d s); show!($d s$a) };
+        }
+        inner!(q);
+        inner!((q));
+        inner!([q]);
+    };
+}
 
 fn main() {
+    before!(a);
+    before!((a));
+    nested!((a) $);
+    nested!(((a)) $);
+    nested!(((a) ) $);
+    nested!(({a}) $);
+    nested!((+) $);
     both!((A) (B));
     both!((A ) (B));
     both!((r#fn) (as));

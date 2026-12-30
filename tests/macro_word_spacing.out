@@ -1,3 +1,58 @@
+(x)a
+(x) a
+{x}a[x] a
+{a}a()a
+x a+ a1 a
+(x)(a)
+(x) (a)
+{x}(a)[x] (a)
+{(a)}(a)()(a)
+x(a)+ (a)1 (a)
+a q
+[a q] q
+q a
+a(q)
+[a(q)] (q)
+(q)a
+a [q]
+[a [q]] [q]
+[q] a
+(a)q
+[(a)q] q
+q(a)
+(a)(q)
+[(a)(q)] (q)
+(q)(a)
+(a)[q]
+[(a)[q]] [q]
+[q] (a)
+(a) q
+[(a) q] q
+q(a)
+(a) (q)
+[(a) (q)] (q)
+(q)(a)
+(a) [q]
+[(a) [q]] [q]
+[q] (a)
+{a}q
+[{a}q] q
+q {a}
+{a}(q)
+[{a}(q)] (q)
+(q){a}
+{a}[q]
+[{a}[q]] [q]
+[q] {a}
++ q
+[+ q] q
+q +
++ (q)
+[+ (q)] (q)
+(q)+
++ [q]
+[+ [q]] [q]
+[q] +
 A B
 [A B] B A
 A B
