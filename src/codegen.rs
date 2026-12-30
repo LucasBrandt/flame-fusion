@@ -36,7 +36,7 @@ use crate::program::{ConstJob, Instance, TypeUse, VTable};
 use survey::*;
 use blocks::*;
 use drops::*;
-use patterns::*;
+pub use patterns::*;
 use values::*;
 pub use assign::*;
 pub use ops::*;
@@ -241,6 +241,8 @@ pub struct Gen {
     whole: HashSet<usize>, // the places that are assigned to while what they had is still there
     cut_from: usize, // which has its variables in the scopes from this one on
     pub in_const: Option<Rc<Block>>, // what is compiled now, if that is no function
+    pub single: RefCell<(usize, HashMap<usize, usize>)>, // the same for `is_last_use`
+    pub owners: HashSet<usize>, // variables that have their value to themselves, by their pattern
     pub looks: RefCell<(usize, HashSet<usize>)>, // for which function this was found out, see `only_looked_at`
     pub formatted: HashSet<String>, // what has been formatted as what, see `formats_as`
     listed: Option<(String, String)>, // the last `list.iter.map { .. }`, and `list.map { .. }`
@@ -259,6 +261,7 @@ pub struct Gen {
     hashing: Vec<(String, bool)>, // the types being hashed, and whether they turned up inside themselves
     prologue: Vec<String>, // bindings a pattern cannot express, run before the arm
     takes: Vec<String>,    // fields a pattern moved out of, cleared before the arm
+    fresh: bool, // what the pattern being generated takes apart was made for it, see `is_made`
     keep_whole: bool,
     lasting: HashSet<String>, // temporaries that live as long as a variable
     open_tail: bool, // see open_block
@@ -381,6 +384,7 @@ impl Gen {
         self.known = Known::default();
         self.changed.clear();
         self.lent.clear();
+        self.owners.clear();
         self.taken = HashSet::new();
         self.dropped = HashSet::new();
         self.dropping.clear();

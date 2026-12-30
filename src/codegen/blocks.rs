@@ -576,6 +576,7 @@ impl Gen {
         self.holds = false;
         if let PatKind::Bind(name, m, RefKind::Move, None) = &pat.kind {
             let v = self.kept_val(e);
+            self.owners.insert(pat.id);
             let ruby = self.declare_pat(pat, name, *m);
             if self.eats && matches!(&e.kind, ExprKind::Closure(_, _, _)) { self.single_use.insert(ruby.clone()) } else { self.single_use.remove(&ruby) };
             // (Giving one of these on uses nothing up.)
@@ -638,7 +639,9 @@ impl Gen {
                         rest.push_str(&format!("\n{}", self.drop_value(&names[names.len() - 1], &t)));
                         continue;
                     }
+                    self.fresh = self.is_made(e);
                     names.push(self.pat(i));
+                    self.fresh = false;
                 }
                 if let ExprKind::Tuple(parts) = &e.kind {
                     if parts.len() > 1 {
@@ -669,7 +672,9 @@ impl Gen {
             // `let whole @ (_, n) = x;`
             from = Some(if let ExprKind::Path(_) = &e.kind { format!("{} = nil", self.expr(e)) } else { self.move_out(e) });
         }
+        self.fresh = self.is_made(e);
         let p = self.pat(pat);
+        self.fresh = false;
         self.takes.extend(from);
         format!("{} => {}", atom(&v), p)
     }

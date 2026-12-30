@@ -10,7 +10,7 @@ pub(super) fn binds_by_ref(p: &Pat) -> bool {
     p.has(&|x| matches!(&x.kind, PatKind::Bind(_, _, by, _) if *by != RefKind::Move))
 }
 
-pub(super) fn walk_binds(p: &Pat, f: &mut dyn FnMut(&Pat, &str)) {
+pub fn walk_binds(p: &Pat, f: &mut dyn FnMut(&Pat, &str)) {
     if let PatKind::Bind(name, _, _, _) = &p.kind {
         f(p, name);
     }
@@ -396,8 +396,16 @@ impl Gen {
                 Some(s) => {
                     if let PatKind::Rest = &s.kind {
                         self.parent = outer;
-                        return format!("*{}", self.declare(name, *m, p.id));
+                        let ruby = self.declare(name, *m, p.id);
+                        // The list is a new one, but not what is in it.
+                        let t = self.cx.full(&self.cx.types[p.id]);
+                        if self.is_copy_object(&t) && !self.under_ref && !self.fresh && self.cx.item_of(&t).is_some_and(|x| self.is_copy_object(&self.cx.full(&x))) {
+                            self.takes.push(format!("{} = {}", ruby, self.copied(&ruby, &t)));
+                        }
+                        return format!("*{}", ruby);
                     }
+                    // What is named inside is a part of what is named here, and not the same thing.
+                    self.fresh = false;
                     let inner = self.nested(s);
                     format!("{} => {}", atom(&inner), self.declare_pat(p, name, *m))
                 }
@@ -405,7 +413,10 @@ impl Gen {
                     let ruby = self.declare_pat(p, name, *m);
                     let t = self.cx.full(&self.cx.types[p.id]);
                     if self.is_copy_object(&t) && (*m || !self.under_ref) {
-                        self.takes.push(format!("{} = {}", ruby, self.copied(&ruby, &t)));
+                        if !self.fresh || self.under_ref {
+                            self.takes.push(format!("{} = {}", ruby, self.copied(&ruby, &t)));
+                        }
+                        self.owners.insert(p.id);
                     }
                     ruby
                 }
@@ -642,6 +653,16 @@ impl Gen {
         }
     }
 
+    // Does this call give a value that nobody else has? What the program's own functions give away they have copied, if need be.
+    pub(super) fn is_made(&self, e: &Expr) -> bool {
+        let sig = match &e.kind {
+            ExprKind::Method(_, _, _, _) => self.cx.res.get(&e.id).map(|r| r.callee.sig),
+            ExprKind::Call(f, _) => self.cx.calls.get(&f.id).map(|c| c.sig),
+            _ => None,
+        };
+        sig.is_some_and(|s| self.cx.sigs[s].user && self.cx.sigs[s].has_body) && !matches!(self.own_ty(e), Ty::Ref(_) | Ty::RefMut(_))
+    }
+
     // Finds the arrays that patterns take apart in a function or a closure, whose variables are in the scopes from the innermost one on.
     // => those of whatever is around it
     pub(super) fn find_cuts(&mut self, body: Body) -> (Vec<Cut>, usize) {
@@ -818,6 +839,14 @@ impl Gen {
         if is_word(&cell) {
             return (format!("{}.v", cell), cell);
         }
+        // A field of something: only who binds it needs a reference to it.
+        let place = if let ExprKind::Ref(true, inner) = &e.kind { inner } else { e };
+        if matches!(&place.kind, ExprKind::Field(_, _)) && !matches!(self.own_ty(place), Ty::Ref(_) | Ty::RefMut(_)) && self.repeatable(place) && self.is_place(place) {
+            let keep = self.keep_whole;
+            let v = self.rv(place);
+            self.keep_whole = keep;
+            return (v, cell);
+        }
         let tmp = self.temp();
         (format!("({} = {}).v", tmp, cell), tmp)
     }
@@ -980,7 +1009,9 @@ impl Gen {
                             self.pat(known.as_ref().unwrap_or(x))
                         }).collect::<Vec<_>>().join(", ") } else {
                             self.looked_in = if named { String::new() } else { place.clone() };
+                            self.fresh = self.is_made(subject);
                             let s = self.pat(&p);
+                            self.fresh = false;
                             self.looked_in.clear();
                             s
                         };

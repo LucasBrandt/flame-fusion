@@ -1,9 +1,9 @@
 // `f(p)` for a p that is Copy: the function gets the very object instead of a copy, if nobody can change it while
 // the function runs. (Whatever the function keeps of it, or changes, it copies itself.)
 use crate::ast::*;
-use crate::codegen::{is_comparison, Gen};
+use crate::codegen::{is_comparison, walk_binds, Gen};
 use crate::infer::*;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 // The variable and the fields that a place is made of, unless something has to be worked out on the way.
 fn steps(e: &Expr) -> Option<Vec<&str>> {
@@ -45,6 +45,85 @@ fn apart(a: &Expr, b: &Expr) -> bool {
     match (steps(a), steps(b)) {
         (Some(x), Some(y)) => x.iter().zip(&y).any(|(x, y)| x != y),
         _ => false,
+    }
+}
+
+// Where variables are bound and mentioned in a function, by name.
+#[derive(Default)]
+struct Mentions {
+    bound: HashMap<String, Vec<usize>>, // the patterns
+    used: HashMap<String, Vec<usize>>,  // the expressions
+    again: HashMap<usize, usize>, // the innermost loop or closure around these
+}
+
+impl Mentions {
+    fn binds(&mut self, p: &Pat) {
+        walk_binds(p, &mut |b, name| self.bound.entry(name.to_string()).or_default().push(b.id));
+    }
+
+    fn lets(&mut self, b: &Block) {
+        for s in &b.stmts {
+            if let Stmt::Let(p, _, _, _) = s {
+                self.binds(p);
+            }
+        }
+    }
+
+    fn note(&mut self, x: &Expr) {
+        each_block(x, &mut |b| self.lets(b));
+        each_pattern(x, &mut |p| self.binds(p));
+        if let ExprKind::Path(p) = &x.kind {
+            if p.segs.len() == 1 {
+                self.used.entry(p.segs[0].clone()).or_default().push(x.id);
+            }
+        }
+        // A guard only looks: if it says no, the next pattern gets what there was.
+        if let ExprKind::Match(_, arms) = &x.kind {
+            for g in arms.iter().filter_map(|a| a.guard.as_ref()) {
+                walk(g, &mut |y| { self.again.insert(y.id, g.id); });
+            }
+        }
+        // (Those further inside come later, and then it is them.)
+        if matches!(&x.kind, ExprKind::Closure(_, _, _) | ExprKind::Loop(_, _) | ExprKind::While(_, _, _) | ExprKind::For(_, _, _, _) | ExprKind::Async(_, _) | ExprKind::Repeat(_, _, _) | ExprKind::Macro(_, _)) {
+            walk(x, &mut |y| {
+                self.again.insert(y.id, x.id);
+                each_pattern(y, &mut |p| walk_binds(p, &mut |b, _| { self.again.insert(b.id, x.id); }));
+                each_block(y, &mut |b| for s in &b.stmts {
+                    if let Stmt::Let(p, _, _, _) = s {
+                        walk_binds(p, &mut |b, _| { self.again.insert(b.id, x.id); });
+                    }
+                });
+            });
+        }
+    }
+
+    // The mentions that are the only ones, and what they mention.
+    fn single(&self) -> HashMap<usize, usize> {
+        let mut out = HashMap::new();
+        for (name, used) in &self.used {
+            if let ([e], Some([at])) = (used.as_slice(), self.bound.get(name).map(|b| b.as_slice())) {
+                if self.again.get(e) == self.again.get(at) {
+                    out.insert(*e, *at);
+                }
+            }
+        }
+        out
+    }
+}
+
+fn each_block(x: &Expr, f: &mut dyn FnMut(&Block)) {
+    match &x.kind {
+        ExprKind::Block(b) | ExprKind::Async(b, _) | ExprKind::Labeled(_, b) | ExprKind::Loop(_, b) | ExprKind::While(_, _, b) | ExprKind::For(_, _, _, b) | ExprKind::If(_, b, _) => f(b),
+        _ => {}
+    }
+}
+
+fn each_pattern(x: &Expr, f: &mut dyn FnMut(&Pat)) {
+    match &x.kind {
+        ExprKind::Let(p, _) | ExprKind::For(_, p, _, _) => f(p),
+        ExprKind::Match(_, arms) => arms.iter().for_each(|a| f(&a.pat)),
+        ExprKind::Closure(params, _, _) => params.iter().for_each(|p| f(&p.pat)),
+        _ => {}
     }
 }
 
@@ -91,6 +170,25 @@ impl Gen {
             *self.looks.borrow_mut() = (self.fn_count, seen);
         }
         self.looks.borrow().1.contains(&e.id)
+    }
+
+    // Is this the only mention of a variable that has its value to itself, where that is run once for each time that the variable
+    // gets one? Then nobody is left to tell the two apart, and it can go as it is.
+    pub fn is_last_use(&self, e: &Expr) -> bool {
+        if self.owners.is_empty() || !matches!(&e.kind, ExprKind::Path(p) if p.segs.len() == 1) {
+            return false;
+        }
+        if self.single.borrow().0 != self.fn_count {
+            let f = &self.cx.defs[self.def_sig];
+            let mut found = Mentions::default();
+            f.params.iter().for_each(|p| found.binds(&p.pat));
+            if let Some(b) = self.in_const.as_deref().or(f.body.as_ref()) {
+                found.lets(b);
+                walk_block(b, &mut |x| found.note(x));
+            }
+            *self.single.borrow_mut() = (self.fn_count, found.single());
+        }
+        self.single.borrow().1.get(&e.id).is_some_and(|at| self.owners.contains(at))
     }
 
     // Something that would be copied to be given away.

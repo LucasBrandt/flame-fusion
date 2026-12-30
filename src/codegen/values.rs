@@ -1123,7 +1123,7 @@ impl Gen {
                 // It is copied first, and that becomes the trait object.
                 let object = self.cx.expect.get(&e.id).is_some_and(|t| is_dyn(&self.cx.full(t)));
                 let s = if object { self.expr(e) } else { self.coerced(e) };
-                let mut copy = self.copied(&s, &t);
+                let mut copy = if self.is_last_use(e) { s.clone() } else { self.copied(&s, &t) };
                 // `*p`, which nobody is going to look at where it is
                 if let (true, ExprKind::Unary(op, p), Some(at)) = (self.cx.low, &e.kind, s.strip_suffix(".v")) {
                     if op == "*" && con_name(&self.exact_ty(p)) == "*ptr" && crate::options::copied_from(&copy) == Some(s.as_str()) {
