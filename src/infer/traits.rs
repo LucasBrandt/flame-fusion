@@ -1,6 +1,7 @@
 // Which types implement what, and what the associated types of theirs are.
-use crate::facts::OPERATORS;
 use super::*;
+use crate::parser::AUTO;
+use crate::facts::{FORMATS, OPERATORS};
 
 impl Cx {
     // Does `t` fit the pattern `p`, whose type parameters may stand for anything?
@@ -162,7 +163,8 @@ impl Cx {
                             Some(h) => is_con(want, "_") || self.matches(want, &h, &mut HashMap::new()),
                         }
                     });
-                    let fits = if args.is_empty() { self.has_with_itself(&t, n) } else { self.fits(&t, n, if n == "Future" { &none } else { &args }) };
+                    let itself = args.is_empty() || OPERATORS[..20].contains(&n.as_str()) && args.iter().all(is_binding);
+                    let fits = if itself { self.has_with_itself(&t, n) } else { self.fits(&t, n, if n == "Future" { &none } else { &args }) };
                     // (A Box leads to what is in it, whether that leads anywhere or not.)
                     let leads = (n == "Deref" || n == "DerefMut") && is_mark(&self.raw(&t), "Box");
                     bound && (fits || leads || self.forwards(&t, n))
@@ -272,15 +274,29 @@ impl Cx {
         !self.own_trait(trait_name) || self.impls.get(trait_name).is_some_and(|l| l.iter().any(|i| boxed && self.matches(&i.self_ty, t, &mut HashMap::new()) || !matches!(&i.self_ty, Ty::Con(n, _) if !is_it(n)) && !matches!(i.self_ty, Ty::Ref(_) | Ty::RefMut(_))))
     }
 
+    // Nor is there a `6 == 'a'`, whatever number it is, unless the program says so.
+    fn number_compares(&self, t: &Ty, trait_name: &str, args: &Vec<Ty>) -> bool {
+        let to = match (trait_name, &args[..]) {
+            ("PartialEq" | "PartialOrd", [to]) if matches!(self.shallow(t), Ty::Var(v) if self.kinds[v] != 'a') => to,
+            _ => return true,
+        };
+        let to = self.resolved(to);
+        has_blank(&to) || self.matches(&to, t, &mut HashMap::new()) || self.impls.get(trait_name).is_some_and(|l| l.iter().any(|i| {
+            let mut map = HashMap::new();
+            self.matches(&i.self_ty, t, &mut map) && self.args_fit(trait_name, &i.args, args, t, &mut map) && self.bounds_hold(&i.bounds, &map)
+        }))
+    }
+
     // Does `t` implement `trait_name<args>`? No arguments: with any.
     pub fn fits(&self, t: &Ty, trait_name: &str, args: &Vec<Ty>) -> bool {
         // Cheap answers first: this is asked all the time. A parameter only shows up here while
         // signatures are read, and rustc has made sure that its bounds are enough.
         if let Ty::Var(_) | Ty::Param(_) = self.shallow(t) {
             let boxed = OPERATORS.contains(&trait_name) && is_own(&self.raw(t));
-            return if boxed { self.fits_inner(t, trait_name, args) } else { self.number_could(t, trait_name) };
+            return if boxed { self.fits_inner(t, trait_name, args) } else { self.number_could(t, trait_name) && self.number_compares(t, trait_name, args) };
         }
-        if !self.impls.contains_key(trait_name) {
+        let auto = AUTO.contains(&trait_name);
+        if !auto && !self.impls.contains_key(trait_name) {
             return self.fits_inner(t, trait_name, args);
         }
         if let (true, Ty::Tag(n, _)) = (self.sealed.get(), self.stem(t)) {
@@ -303,8 +319,9 @@ impl Cx {
             return *known;
         }
         // Something that would follow from itself does not.
+        // (But a list that is Send if the rest of it is, is.)
         if self.proving.borrow().contains(&key) {
-            return false;
+            return auto;
         }
         if self.proving.borrow().len() > 2000 {
             // rustc gives up after 128, unless told otherwise with `#![recursion_limit]`; any answer here is a guess.
@@ -313,10 +330,11 @@ impl Cx {
         self.proving.borrow_mut().push(key.clone());
         let found = self.fits_inner(&t, trait_name, args);
         self.proving.borrow_mut().pop();
-        // (A no may be due to a question that is still open further up. A yes is a yes.)
-        if !open && (found || self.proving.borrow().is_empty()) {
+        // (A no may be due to a question that is still open further up, or such a yes. Any other is a yes.)
+        let sure = found && !auto || self.proving.borrow().is_empty();
+        if !open && sure {
             self.proved.borrow_mut().insert(key, found);
-        } else if open && (found || self.proving.borrow().is_empty()) {
+        } else if open && sure {
             self.proved_so_far.borrow_mut().insert(so_far, found);
         }
         found
@@ -371,11 +389,21 @@ impl Cx {
 
     pub(super) fn fits_inner(&self, t: &Ty, trait_name: &str, args: &Vec<Ty>) -> bool {
         let own = self.root(t);
-        // (Only what is known on both sides: anything else may yet become the same.)
+        // (Only two that are known or cannot become the same any more.)
+        let sure = |to: &Ty| {
+            let (to, t) = (self.resolved(to), self.resolved(t));
+            !has_var(&to) && !has_var(&t) || is_slice(&to) != is_slice(&t) || !self.matches(&to, &t, &mut HashMap::new())
+        };
+        if is_dyn(own) && AUTO.contains(&trait_name) {
+            return self.is_marked(own, trait_name);
+        }
         let to = match (trait_name, &args[..]) {
-            ("PartialEq" | "PartialOrd", [to]) if !has_blank(to) && !has_var(&self.resolved(to)) && !has_var(&self.resolved(t)) => Some(to),
+            ("PartialEq" | "PartialOrd", [to]) if !has_blank(to) && sure(to) => Some(to),
             _ => None,
         };
+        if let (Some(x), Some(to)) = (to.and(self.pinned(own)), to.and_then(|to| self.pinned(to))) {
+            return self.fits(&x, trait_name, &vec![to]);
+        }
         if is_own(&own) {
             for i in self.impls.get(trait_name).unwrap_or(&Vec::new()) {
                 let mut map = HashMap::new();
@@ -385,13 +413,28 @@ impl Cx {
                 }
             }
             if let ("Into" | "From", [to]) = (trait_name, &args[..]) {
-                if self.matches(to, &own, &mut HashMap::new()) {
+                if self.matches(to, &own, &mut HashMap::new()) && !other_list(&peel_one(self.root(to)), &peel_one(&own)) {
                     return true; // a `Box<dyn Error>` is `Into<Box<dyn Error>>`
+                }
+            }
+            if let ([to], None) = (&args[..], to) {
+                if let Some(known) = self.between(&own, trait_name, to) {
+                    return known;
                 }
             }
             if let (Some(to), Ty::Con(n, _)) = (to.filter(|_| !is_dyn(&own)), &own) {
                 let to = self.root(to);
-                return matches!(to, Ty::Con(m, _) if m == n) && self.fits(&peel_one(&own), trait_name, &vec![peel_one(to)]);
+                // (A `Pin<Box<T>>` can be compared with a `Pin<&U>`, a `Box<T>` only with another one.)
+                let could = matches!(to, Ty::Con(m, _) if m == n) && (n == "Pin" || self.matches(to, &own, &mut HashMap::new()));
+                return could && self.fits(&peel_one(&own), trait_name, &vec![peel_one(to)]);
+            }
+            if args.is_empty() && !self.own_trait(trait_name) {
+                if let Some(known) = self.having(&own, trait_name) {
+                    return known;
+                }
+            }
+            if trait_name == "FromStr" || trait_name.ends_with("ToSocketAddrs") || FORMATS.contains(&trait_name) {
+                return false;
             }
             // Of the program's own traits, and of the operators, a Box has only what it was given, and a `dyn A + Send` what every `dyn A` has.
             let object = is_mark(&own, "also") && is_dyn(&own) && self.trait_reaches(&name_in(&own)[4..], trait_name);
@@ -415,6 +458,11 @@ impl Cx {
                 }
             }
         }
+        if let ([to], None) = (&args[..], to) {
+            if let Some(known) = self.between(&own, trait_name, to) {
+                return known;
+            }
+        }
         // What has a PartialEq with itself is as if nobody had said with what.
         let itself = Vec::new();
         let args = match to.map(|to| self.compared(&t, to, trait_name)) {
@@ -431,7 +479,9 @@ impl Cx {
             _ => false,
         };
         if name.starts_with("dyn ") && !by_ref {
-            return self.trait_reaches(&name[4..], trait_name);
+            // (Which of these one is, only a finer look at its type says.)
+            let shown = name.ends_with("Error") && ["Debug", "Display", "ToString"].contains(&trait_name);
+            return shown || trait_name == "Any" || self.trait_reaches(&name[4..], trait_name);
         }
         if self.traits.contains_key(trait_name) && trait_name != "Error" {
             return false;
@@ -439,16 +489,17 @@ impl Cx {
         if let Some(known) = self.fact(&t, trait_name, args) {
             return known;
         }
-        // Std's own types: what they are made of decides.
-        if let (Ty::Ref(_), "Clone" | "Copy") = (&t, trait_name) {
-            return true;
+        if let (true, Some(known)) = (args.is_empty(), self.having(&own, trait_name)) {
+            return known;
         }
+        // Std's own types: what they are made of decides.
         let structural = ["Debug", "PartialEq", "Eq", "Hash", "PartialOrd", "Ord", "Clone"].contains(&trait_name);
         if let (Ty::Con(_, args), true) = (&t, structural && !self.is_user(&name)) {
             let shared = trait_name == "Clone" && ["Rc", "Weak", "Sender", "PhantomData"].contains(&name.as_str());
             return shared || args.iter().all(|a| con_name(a).starts_with('#') || self.has_with_itself(a, trait_name));
         }
         match trait_name {
+            "ExactSizeIterator" | "DoubleEndedIterator" if name == "Iter" || is_range(&t) && trait_name == "ExactSizeIterator" => self.fits(&t, "Iterator", &Vec::new()) && self.std_has(&t, trait_name),
             "DoubleEndedIterator" | "ExactSizeIterator" | "FusedIterator" => self.fits(&t, "Iterator", &Vec::new()),
             "Iterator" | "Future" if by_ref => match &t {
                 Ty::RefMut(x) => self.fits(x, trait_name, &Vec::new()),
@@ -481,7 +532,8 @@ impl Cx {
 
     // `T: PartialEq` is `T: PartialEq<T>`.
     pub fn has_with_itself(&self, t: &Ty, trait_name: &str) -> bool {
-        let compares = (trait_name == "PartialEq" || trait_name == "PartialOrd") && self.impls.contains_key(trait_name) && !has_var(&self.resolved(t));
+        let compares = (trait_name == "PartialEq" || trait_name == "PartialOrd") && self.impls.contains_key(trait_name) || trait_name == "Sum" || trait_name == "Product" || OPERATORS[..20].contains(&trait_name);
+        let compares = compares && !has_var(&self.resolved(t));
         self.fits(t, trait_name, &if compares { vec![t.clone()] } else { Vec::new() })
     }
 

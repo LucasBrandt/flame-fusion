@@ -1,0 +1,12 @@
+alloc::rcs::arc::Weak<i32>
+(Weak) alloc::rcs::arc::Weak<i32>
+None
+core::sync::atomic::Ordering core::sync::atomic::Ordering
+3
+alloc::rcs::rc::Weak<core::cmp::Ordering> core::cmp::Ordering
+core::io::error::Error core::result::Result<i32, core::io::error::Error>
+core::fmt::Error core::result::Result<(), core::fmt::Error>
+core::sync::atomic::Ordering core::sync::atomic::Ordering
+S Err(Error) an error occurred when formatting an argument
+Error(2) std_names_through_globs::i::Error
+4 Relaxed 4

@@ -3241,9 +3241,11 @@ impl Parser {
 
     fn postfix(&mut self, first: Expr) -> Expr {
         let mut e = first;
+        let mut dotted = false;
         loop {
             match self.toks[self.pos].text.as_str() {
                 "?" | "(" | "[" | "." => {}
+                _ if dotted => {}
                 _ => return e,
             }
             let line = self.line();
@@ -3322,17 +3324,19 @@ impl Parser {
                 self.expect("]");
                 e = self.mk(line, ExprKind::Index(boxed(e), boxed(i)));
                 self.place(&e, bracket);
-            } else if self.eat(".") {
+            } else if std::mem::take(&mut dotted) || self.eat(".") {
                 if self.kind() == T::Int {
                     let n = self.advance();
                     e = self.mk(line, ExprKind::Field(boxed(e), format!("_{}", n)));
                     continue;
                 }
                 if self.kind() == T::Float {
+                    let open = self.toks[self.pos].raw.ends_with('.'); // the `0.` of `x.0. y`
                     let n = self.advance();
-                    for part in n.split('.') {
+                    for part in n.split('.').take(if open { 1 } else { 2 }) {
                         e = self.mk(line, ExprKind::Field(boxed(e), format!("_{}", part)));
                     }
+                    dotted = open;
                     continue;
                 }
                 let named = self.pos;

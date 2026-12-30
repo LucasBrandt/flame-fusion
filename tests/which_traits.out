@@ -1,0 +1,55 @@
+i32: Debug Display Hash Eq Ord PartialEq PartialOrd Default Clone Copy Neg Not ToString ToOwned FromStr Send Sync UnwindSafe Add Sub Shl AddAssign Sum
+u8: Debug Display Hash Eq Ord PartialEq PartialOrd Default Clone Copy Not ToString ToOwned FromStr Send Sync UnwindSafe Add Sub Shl AddAssign Sum
+f64: Debug Display PartialEq PartialOrd Default Clone Copy Neg ToString ToOwned FromStr Send Sync UnwindSafe Add Sub AddAssign Sum
+(): Debug Hash Eq Ord PartialEq PartialOrd Default Clone Copy ToOwned Send Sync UnwindSafe
+str: Debug Display Hash Eq Ord PartialEq PartialOrd ToString ToOwned Send Sync UnwindSafe
+&'static str: Debug Display Hash Eq Ord PartialEq PartialOrd Default Clone Copy Deref ToString ToOwned Send Sync UnwindSafe
+String: Debug Display Hash Eq Ord PartialEq PartialOrd Default Clone Deref DerefMut ToString ToOwned FromStr Send Sync UnwindSafe
+Box<str>: Debug Display Hash Eq Ord PartialEq PartialOrd Default Clone Deref DerefMut ToString ToOwned Send Sync UnwindSafe
+Box<i32>: Debug Display Hash Eq Ord PartialEq PartialOrd Default Clone Deref DerefMut ToString ToOwned Send Sync UnwindSafe
+Box<N>: Deref DerefMut Send Sync UnwindSafe
+Rc<N>: Clone Deref ToOwned UnwindSafe
+Arc<Cell<i32>>: Debug Eq Ord PartialEq PartialOrd Default Clone Deref ToOwned
+[i32]: Debug Hash Eq Ord PartialEq PartialOrd ToOwned Send Sync UnwindSafe
+Vec<N>: Default IntoIterator Deref DerefMut Send Sync UnwindSafe
+Vec<f64>: Debug PartialEq PartialOrd Default Clone IntoIterator Deref DerefMut ToOwned Send Sync UnwindSafe
+&'static [i32]: Debug Hash Eq Ord PartialEq PartialOrd Default Clone Copy IntoIterator Deref ToOwned Send Sync UnwindSafe
+&'static mut i32: Debug Display Hash Eq Ord PartialEq PartialOrd Deref DerefMut ToString Send Sync
+[N; 0]: Default IntoIterator Send Sync UnwindSafe
+[f64; 3]: Debug PartialEq PartialOrd Default Clone Copy IntoIterator ToOwned Send Sync UnwindSafe
+(i32, N): Send Sync UnwindSafe
+Option<N>: Default IntoIterator Send Sync UnwindSafe
+Option<&'static i32>: Debug Hash Eq Ord PartialEq PartialOrd Default Clone Copy IntoIterator ToOwned Send Sync UnwindSafe
+HashMap<i32, f64>: Debug PartialEq Default Clone IntoIterator ToOwned Send Sync UnwindSafe
+BTreeSet<i32>: Debug Hash Eq Ord PartialEq PartialOrd Default Clone IntoIterator ToOwned Send Sync UnwindSafe
+&'static HashSet<i32>: Debug Eq PartialEq Clone Copy IntoIterator Deref ToOwned Send Sync UnwindSafe Sub
+Cell<i32>: Debug Eq Ord PartialEq PartialOrd Default Clone ToOwned Send UnwindSafe
+Cell<N>: Send UnwindSafe
+Mutex<Cell<i32>>: Debug Default Send Sync UnwindSafe
+RwLock<i32>: Debug Default Send Sync UnwindSafe
+Cow<'static, str>: Debug Display Hash Eq Ord PartialEq PartialOrd Default Clone Deref ToString ToOwned Send Sync UnwindSafe Add AddAssign
+Range<i32>: Debug Hash Eq PartialEq Default Clone Iterator IntoIterator ExactSizeIterator ToOwned Send Sync UnwindSafe
+RangeInclusive<i32>: Debug Hash Eq PartialEq Clone Iterator IntoIterator ToOwned Send Sync UnwindSafe
+Reverse<f64>: Debug PartialEq PartialOrd Default Clone Copy ToOwned Send Sync UnwindSafe
+Ordering: Debug Hash Eq Ord PartialEq PartialOrd Clone Copy ToOwned Send Sync UnwindSafe
+PhantomData<N>: Debug Hash Eq Ord PartialEq PartialOrd Default Clone Copy ToOwned Send Sync UnwindSafe
+NonZero<u8>: Debug Display Hash Eq Ord PartialEq PartialOrd Clone Copy ToString ToOwned FromStr Send Sync UnwindSafe
+NonZero<i8>: Debug Display Hash Eq Ord PartialEq PartialOrd Clone Copy Neg ToString ToOwned FromStr Send Sync UnwindSafe
+*const i32: Debug Hash Eq Ord PartialEq PartialOrd Default Clone Copy ToOwned UnwindSafe
+fn(i32) -> i32: Debug Hash Eq Ord PartialEq PartialOrd Clone Copy ToOwned Send Sync UnwindSafe
+Box<dyn Fn()>: Deref DerefMut
+&'static dyn Fn(): Clone Copy Deref ToOwned
+Box<dyn Error>: Debug Display Deref DerefMut ToString
+Box<dyn Error + Send + Sync>: Debug Display Deref DerefMut ToString Send Sync
+ParseIntError: Debug Display Eq PartialEq Clone Error ToString ToOwned Send Sync UnwindSafe
+Duration: Debug Hash Eq Ord PartialEq PartialOrd Default Clone Copy ToOwned Send Sync UnwindSafe Add Sub AddAssign Sum
+Path: Debug Hash Eq Ord PartialEq PartialOrd ToOwned Send Sync UnwindSafe
+Rc<Path>: Debug Hash Eq Ord PartialEq PartialOrd Clone Deref ToOwned UnwindSafe
+Weak<i32>: Debug Default Clone ToOwned
+Receiver<i32>: Debug IntoIterator Send UnwindSafe
+JoinHandle<i32>: Debug Send Sync
+A: Debug Hash Eq Ord PartialEq PartialOrd Default Clone Copy ToOwned Send Sync UnwindSafe
+G<i32>: Debug PartialEq Default Clone ToOwned Send Sync UnwindSafe
+G<N>: Send Sync UnwindSafe
+L: Send Sync UnwindSafe
+N: Send Sync UnwindSafe

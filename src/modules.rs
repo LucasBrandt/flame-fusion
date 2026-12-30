@@ -867,6 +867,18 @@ impl Modules {
                 second = second.or(Some(Found::Item(vec![of.clone(), name.clone()])));
                 continue;
             }
+            // There is another Weak in std, another Ordering, and more than one Error.
+            let one = match (of.as_str(), name.as_str()) {
+                ("fmt", "Error") if segs.len() == 1 => Some(vec!["FmtError".to_string()]),
+                ("fmt", "Result") if segs.len() == 1 && !self.want_value.get() => Some(vec![of.clone(), name.clone()]),
+                ("sync", "Weak") | ("atomic", "Ordering") if segs.len() == 1 => Some(vec![of.clone(), name.clone()]),
+                ("sync", "atomic") if segs.len() > 1 => Some([vec![of.clone()], segs.to_vec()].concat()),
+                _ => None,
+            };
+            if let (true, Some(one)) = (from_std, one) {
+                second = second.or(Some(Found::Item(one)));
+                continue;
+            }
             // `use std::iter::*;`, for the name of an iterator: here those are types only by way of their module.
             if from_std && name.starts_with(|c: char| c.is_uppercase()) && iter_item(of, name, &vec![con("_"), con("_")]).is_some() {
                 second = second.or(Some(Found::Item([vec![of.clone()], segs.to_vec()].concat())));

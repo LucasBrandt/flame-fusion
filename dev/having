@@ -1,0 +1,114 @@
+#!/usr/bin/env ruby
+# Asks the installed rustc which of std's types have which of std's traits, and writes src/having.rs. Run it when rustc
+# changes, or when a type gets a name of its own in the compiler (the first word below; the second is Rust, with a `$` for
+# what is in there). Types that the compiler has one name for may differ: then it says so (`?`).
+require "tmpdir"
+
+TYPES = <<~LIST
+  i32 i32 | u32 u32 | f64 f64 | bool bool | char char | () () | str str | Vec Vec<$> | [] [$] | String String | Option Option<$>
+  Result Result<$,$> | VecDeque VecDeque<$> | LinkedList LinkedList<$> | BinaryHeap BinaryHeap<$> | BTreeSet BTreeSet<$> | Array [$;2] | tuple ($,$) | HashSet HashSet<$>
+  BTreeMap BTreeMap<$,$> | HashMap HashMap<$,$> | Box Box<$> | Rc Rc<$> | Arc Arc<$> | Weak std::rc::Weak<$> | ArcWeak std::sync::Weak<$>
+  *ptr *const$ | *ptr *mut$ | NonNull std::ptr::NonNull<$> | fnptr fn($)->$ | Cell Cell<$> | RefCell RefCell<$> | UnsafeCell UnsafeCell<$>
+  OnceCell OnceCell<$> | LazyCell LazyCell<$> | LazyLock LazyLock<$> | Mutex Mutex<$> | RwLock RwLock<$> | OnceLock OnceLock<$>
+  Guard std::cell::Ref<'static,$> | Guard std::cell::RefMut<'static,$> | Guard MutexGuard<'static,$> | Guard RwLockReadGuard<'static,$>
+  Guard RwLockWriteGuard<'static,$> | Condvar Condvar | Barrier Barrier | Once std::sync::Once | BarrierWaitResult BarrierWaitResult
+  PoisonError PoisonError<$> | TryLockError TryLockError<$> | AtomicPtr AtomicPtr<$> | Atomic AtomicI32 | Atomic AtomicBool | Ordering std::cmp::Ordering
+  Ordering std::sync::atomic::Ordering | Reverse Reverse<$> | Wrapping Wrapping<i32> | Saturating Saturating<i32> | NonZero NonZero<i32>
+  PhantomData PhantomData<$> | PhantomPinned std::marker::PhantomPinned | ManuallyDrop ManuallyDrop<$> | MaybeUninit MaybeUninit<$>
+  Discriminant std::mem::Discriminant<Option<$>> | AssertUnwindSafe AssertUnwindSafe<$> | Poll Poll<$> | Range Range<$> | RangeInclusive RangeInclusive<$>
+  RangeFrom RangeFrom<$> | RangeTo RangeTo<$> | RangeToInclusive RangeToInclusive<$> | RangeFull RangeFull | Bound Bound<$> | ControlFlow ControlFlow<$,$>
+  Path Path | PathBuf PathBuf | OsString OsString | OsStr OsStr | CString CString | CStr CStr | path::Display std::path::Display<'static>
+  Component Component<'static> | Components Components<'static> | Prefix Prefix<'static> | Duration Duration | Instant Instant | SystemTime SystemTime
+  SystemTimeError SystemTimeError | TryFromFloatSecsError TryFromFloatSecsError | IpAddr IpAddr | Ipv4Addr Ipv4Addr | Ipv6Addr Ipv6Addr
+  SocketAddr SocketAddr | SocketAddrV4 SocketAddrV4 | SocketAddrV6 SocketAddrV6 | TcpStream TcpStream | TcpListener TcpListener | UdpSocket UdpSocket
+  Shutdown Shutdown | Incoming std::net::Incoming<'static> | AddrParseError AddrParseError | io::Error std::io::Error | ErrorKind std::io::ErrorKind
+  Cursor std::io::Cursor<$> | Empty std::io::Empty | Sink std::io::Sink | Repeat std::io::Repeat | Stdin std::io::Stdin | Stdout std::io::Stdout
+  Stderr std::io::Stderr | StdinLock std::io::StdinLock<'static> | StdoutLock std::io::StdoutLock<'static> | BufReader std::io::BufReader<$>
+  Take std::io::Take<$> | Chain std::io::Chain<$,$> | Bytes std::io::Bytes<$> | Lines std::io::Lines<$> | Split std::io::Split<$>
+  SeekFrom std::io::SeekFrom | IoSlice std::io::IoSlice<'static> | IoSliceMut std::io::IoSliceMut<'static> | File std::fs::File | Metadata std::fs::Metadata
+  OpenOptions std::fs::OpenOptions | Permissions std::fs::Permissions | FileType std::fs::FileType | DirEntry std::fs::DirEntry | ReadDir std::fs::ReadDir
+  DirBuilder std::fs::DirBuilder | FileTimes std::fs::FileTimes | FmtError std::fmt::Error | Arguments std::fmt::Arguments<'static>
+  Formatter std::fmt::Formatter<'static> | Alignment std::fmt::Alignment | ParseIntError ParseIntError | ParseFloatError ParseFloatError
+  TryFromIntError TryFromIntError | IntErrorKind IntErrorKind | FpCategory FpCategory | ParseBoolError std::str::ParseBoolError | Utf8Error std::str::Utf8Error
+  FromUtf8Error std::string::FromUtf8Error | FromUtf16Error std::string::FromUtf16Error | ParseCharError std::char::ParseCharError
+  CharTryFromError std::char::CharTryFromError | TryFromCharError std::char::TryFromCharError | DecodeUtf16Error std::char::DecodeUtf16Error
+  TryFromSliceError std::array::TryFromSliceError | BorrowError std::cell::BorrowError | BorrowMutError std::cell::BorrowMutError | NulError NulError
+  FromBytesWithNulError FromBytesWithNulError | IntoStringError IntoStringError | VarError std::env::VarError | Args std::env::Args | Vars std::env::Vars
+  JoinPathsError std::env::JoinPathsError | TryReserveError TryReserveError | Layout std::alloc::Layout | LayoutError std::alloc::LayoutError
+  System std::alloc::System | TypeId std::any::TypeId | Infallible std::convert::Infallible | DefaultHasher std::hash::DefaultHasher
+  RandomState std::hash::RandomState | SipHasher std::hash::SipHasher | JoinHandle std::thread::JoinHandle<$> | Thread std::thread::Thread
+  ThreadId std::thread::ThreadId | Builder std::thread::Builder | AccessError std::thread::AccessError | Scope std::thread::Scope<'static,'static>
+  Sender Sender<$> | SyncSender SyncSender<$> | Receiver Receiver<$> | SendError SendError<$> | RecvError RecvError | TryRecvError TryRecvError
+  RecvTimeoutError RecvTimeoutError | TrySendError TrySendError<$> | WaitTimeoutResult WaitTimeoutResult | Waker Waker | Context Context<'static>
+  RawWaker RawWaker | RawWakerVTable RawWakerVTable | Command Command | Child Child | ExitStatus ExitStatus | ExitCode ExitCode | Output std::process::Output
+  Stdio Stdio | ChildStdin ChildStdin | ChildStdout ChildStdout | Location std::panic::Location<'static> | PanicHookInfo std::panic::PanicHookInfo<'static>
+  Backtrace std::backtrace::Backtrace | BacktraceStatus std::backtrace::BacktraceStatus | Ready std::future::Ready<$> | Pending std::future::Pending<$>
+  Iter std::vec::IntoIter<$> | Iter std::slice::Iter<'static,$> | Iter std::slice::IterMut<'static,$> | Iter std::str::Chars<'static>
+  Iter std::iter::Empty<$> | Iter std::iter::Once<$> | Iter std::iter::Map<std::vec::IntoIter<$>,fn($)->$> | Iter std::string::Drain<'static>
+  Entry std::collections::hash_map::Entry<'static,$,$> | Entry std::collections::btree_map::Entry<'static,$,$>
+  OccupiedEntry std::collections::hash_map::OccupiedEntry<'static,$,$> | OccupiedEntry std::collections::btree_map::OccupiedEntry<'static,$,$>
+  VacantEntry std::collections::hash_map::VacantEntry<'static,$,$> | VacantEntry std::collections::btree_map::VacantEntry<'static,$,$>
+  BufWriter std::io::BufWriter<std::io::Empty> | LineWriter std::io::LineWriter<std::io::Empty>
+  BuildHasherDefault std::hash::BuildHasherDefault<$>
+  OwnedFd std::os::fd::OwnedFd | BorrowedFd std::os::fd::BorrowedFd<'static> | UnixStream std::os::unix::net::UnixStream
+LIST
+
+# What is put in there: with everything, with nothing at all, and with all but one of what a trait may ask.
+REST = %w[Debug Display Hash Eq Ord PartialEq PartialOrd Default Clone Copy Error Neg Not IntoIterator Deref DerefMut Pointer Unpin].freeze
+SHARED = { "Send" => %w[Send Sync], "Sync" => %w[Send Sync], "UnwindSafe" => %w[UnwindSafe RefUnwindSafe], "RefUnwindSafe" => %w[UnwindSafe RefUnwindSafe] }.freeze
+PROBES = { "Send" => %w[Cell<i32> MutexGuard<'static,i32>], "Sync" => %w[Cell<i32> MutexGuard<'static,i32>], "UnwindSafe" => ["Cell<i32>", "&'static mut i32"], "RefUnwindSafe" => ["Cell<i32>", "&'static mut i32"] }.freeze
+
+types = TYPES.tr("\n", "|").split("|").map(&:strip).reject(&:empty?).map { |l| l.split(" ", 2) }
+asked = []
+(REST + SHARED.keys).each do |tr|
+  probes = PROBES[tr] ? ["i32"] + PROBES[tr] : ["All", "Nothing"]
+  types.each_with_index { |(_, rust), i| (rust.include?("$") ? probes : probes.first(1)).each_with_index { |p, k| asked << [tr, i, k, rust.gsub("$", " #{p}")] } }
+end
+answers = Dir.mktmpdir do |dir|
+  File.write("#{dir}/h.rs", <<~RUST)
+    use std::{alloc::*, borrow::*, cell::*, cmp::Reverse, collections::*, error::Error, ffi::*, fmt::{self, Debug, Display, Pointer}, hash::*, marker::*, mem::*, net::*, num::*, ops::*, panic::*, path::{Path, PathBuf, Component, Components, Prefix}, process::*, rc::Rc, sync::{*, atomic::{AtomicBool, AtomicI32, AtomicPtr}, mpsc::{Receiver, Sender, SyncSender, SendError, RecvError, TryRecvError, RecvTimeoutError, TrySendError}}, task::*, time::*};
+    pub struct Nothing(PhantomPinned);
+    #[derive(Debug, Hash, PartialEq, Eq, PartialOrd, Ord, Default, Clone, Copy)] pub struct All;
+    impl Display for All { fn fmt(&self, _: &mut fmt::Formatter) -> fmt::Result { Ok(()) } }
+    impl Error for All {}
+    impl Pointer for All { fn fmt(&self, _: &mut fmt::Formatter) -> fmt::Result { Ok(()) } }
+    impl Neg for All { type Output = All; fn neg(self) -> All { All } }
+    impl Not for All { type Output = All; fn not(self) -> All { All } }
+    impl Iterator for All { type Item = All; fn next(&mut self) -> Option<All> { None } }
+    impl Deref for All { type Target = i32; fn deref(&self) -> &i32 { &1 } }
+    impl DerefMut for All { fn deref_mut(&mut self) -> &mut i32 { loop {} } }
+    trait No { fn has(&self) -> u8 { 0 } }
+    #{(REST + SHARED.keys).map { |t| "struct T#{t}<X: ?Sized>(PhantomData<X>); impl<X: ?Sized> No for T#{t}<X> {} impl<X: #{t}#{" + ?Sized" unless %w[Default Clone Copy Neg Not IntoIterator].include?(t)}> T#{t}<X> { fn has(&self) -> u8 { 1 } }" }.join("\n")}
+    #{asked.each_slice(500).each_with_index.map { |some, i| "fn f#{i}() { #{some.map { |tr, _, _, t| "print!(\"{}\", T#{tr}::<#{t}>(PhantomData).has());" }.join("\n")} }" }.join("\n")}
+    fn main() { #{(0..(asked.size - 1) / 500).map { |i| "f#{i}();" }.join} }
+  RUST
+  system("rustc", "--edition", "2021", "--cap-lints", "allow", "-o", "#{dir}/h", "#{dir}/h.rs") or abort "rustc does not take this"
+  `#{dir}/h`.chars.map { |c| c == "1" }
+end
+abort "an answer is missing" unless answers.size == asked.size
+
+found = asked.zip(answers).group_by { |(tr, i, *), _| [tr, i] }.transform_values { |l| l.map(&:last) }
+rows = (REST + SHARED.keys).map do |tr|
+  marks = Hash.new { |h, k| h[k] = [] }
+  types.each_with_index do |(name, rust), i|
+    all, *rest = found.fetch([tr, i])
+    marks[name] << if !all then "no"
+    elsif rest.empty? || rest.all? then ""
+    elsif SHARED[tr] then rest[0] ? "<#{SHARED[tr][0]}" : rest[1] ? "<#{SHARED[tr][1]}" : "<both"
+    else "*"
+    end
+  end
+  words = marks.map { |n, l| [n, l.uniq.size > 1 ? "?" : l[0] == "no" ? "-" : l[0]] }
+  most = words.count { |_, w| w.empty? } * 2 > words.size
+  words = words.filter_map { |n, w| w == (most ? "" : "-") ? nil : n + w }
+  "    (\"#{tr}\", \"#{"+" if most} #{words.join(" ")} \"),"
+end
+File.write("#{__dir__}/../src/having.rs", <<~RUST)
+  // Written by dev/having: which of std's types have which of its traits, by what the compiler calls them. Those that are not
+  // named have it if there is a `+` in front, and else not. `Vec-` does not, `Vec*` does if what is in there does, `Arc<both` if that
+  // is Send and Sync. `Guard?`: some that are called that do, and some do not.
+  pub const NAMES: &str = " #{types.map(&:first).uniq.join(" ")} ";
+  pub const HAVING: [(&str, &str); #{rows.size}] = [
+  #{rows.join("\n")}
+  ];
+RUST

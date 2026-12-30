@@ -277,6 +277,11 @@ impl Lexer<'_> {
                 let t = &mut self.toks[n];
                 t.col = col;
                 if t.kind != T::Ident && t.kind != T::Punct {
+                    // `"w"suf` is one token, which only a macro can take.
+                    if (t.kind == T::Str || t.kind == T::Char || t.suffix == "u8" && self.bytes[from] == b'b') && self.at_word(0) {
+                        self.word();
+                    }
+                    let t = &mut self.toks[n];
                     let number = t.kind == T::Int || t.kind == T::Float;
                     let odd = number && (self.pos - from != t.text.len() + t.suffix.len() || self.bytes[from] == b'b' || self.src[from..self.pos].contains('E'));
                     if odd || t.kind == T::Str || t.kind == T::Char {
@@ -474,9 +479,8 @@ impl Lexer<'_> {
             }
         } else {
             self.digits(&mut s);
-            // In `x.0.$n` the 0 is a field; rustc takes `0.` for a number first and then thinks again.
-            let field = !self.peek(1).is_ascii_digit() && self.toks.last().is_some_and(|t| t.kind == T::Punct && t.text == ".");
-            if self.peek(0) == b'.' && self.peek(1) != b'.' && !self.at_word(1) && !field {
+            // (In `x.0. y`, too, `0.` is a number: whoever reads a field thinks again.)
+            if self.peek(0) == b'.' && self.peek(1) != b'.' && !self.at_word(1) {
                 kind = T::Float;
                 self.pos += 1;
                 s.push('.');

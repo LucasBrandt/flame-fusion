@@ -203,7 +203,7 @@ pub struct Cx {
     std_names: RefCell<HashMap<String, bool>>, // is there one of this name in std.rsi?
     contested: Cell<bool>, // the program has a trait with a method called like the one of std's that is looked for
     std_first: Cell<bool>, // and rustc would find std's
-    sealed: Cell<bool>, // of a type parameter of the function at hand, nothing counts but what is promised of it
+    pub sealed: Cell<bool>, // of a type parameter of the function at hand, nothing counts but what is promised of it
     pub const_tys: HashMap<String, Ty>, // of the const parameters in `env`
     pub promising: Cell<bool>, // see promises
     tagging: Cell<usize>, // how many projections inside the bounds of others `with_tag` is at

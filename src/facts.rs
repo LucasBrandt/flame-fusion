@@ -81,7 +81,7 @@ impl Cx {
             return None;
         }
         if let Ty::Ref(x) | Ty::RefMut(x) = t {
-            return self.fact_of_ref(t, &self.shallow(x), trait_name, args);
+            return self.fact_of_ref(t, x, trait_name);
         }
         let name = con_name(t);
         let name = name.trim_start_matches("std::");
@@ -128,7 +128,7 @@ impl Cx {
                 "Cell" | "RefCell" | "Mutex" | "RwLock" | "UnsafeCell" | "Reverse" | "ManuallyDrop" | "Pin" | "Rc" | "Range" | "AssertUnwindSafe" => {
                     if parts.iter().any(|x| is_slice(x) || is_mark(x, "str")) { Some(true) } else { all() }
                 }
-                "Result" | "Ordering" | "NonZero" | "Instant" | "SystemTime" | "TypeId" | "NonNull" | "*ptr" | "RangeInclusive" | "RangeFrom" | "Guard" | "ErrorKind" | "ThreadId" => Some(false),
+                "Result" | "Ordering" | "NonZero" | "Instant" | "SystemTime" | "TypeId" | "NonNull" | "RangeInclusive" | "RangeFrom" | "Guard" | "ErrorKind" | "ThreadId" => Some(false),
                 n if n.ends_with("Error") && n != "FmtError" => Some(false),
                 _ => None,
             },
@@ -139,8 +139,7 @@ impl Cx {
                 n if LISTS.contains(&n) || WHOLE.contains(&n) || is_slice(t) || n.starts_with("Atomic") => Some(false),
                 _ => None,
             },
-            "FromStr" => Some(number(name) || ["bool", "char", "String", "NonZero", "PathBuf", "OsString"].contains(&name)),
-            "From" if !args.is_empty() => self.comes_from(name, &parts, &self.shallow(&args[0])),
+            "FromStr" => Some(number(name) || ["bool", "char", "String", "NonZero", "PathBuf", "OsString", "CString"].contains(&name)),
             _ => None,
         }
     }
@@ -194,15 +193,15 @@ impl Cx {
     }
 
     // `&T` has some of what T has. Here both look alike, so whoever asks about others gets a yes.
-    fn fact_of_ref(&self, t: &Ty, x: &Ty, trait_name: &str, args: &Vec<Ty>) -> Option<bool> {
+    fn fact_of_ref(&self, t: &Ty, whole: &Ty, trait_name: &str) -> Option<bool> {
+        let x = &self.shallow(whole);
         let shared = matches!(t, Ty::Ref(_));
         match trait_name {
             "Default" => Some(is_mark(x, "str") && shared || is_slice(x) || ["OsStr", "std::OsStr", "CStr", "std::CStr"].contains(&con_name(x).as_str()) && shared),
             "FromStr" => Some(false),
-            "Debug" | "Display" | "Hash" | "Eq" | "Ord" => Some(self.fits(x, trait_name, &Vec::new())),
+            "Debug" | "Display" | "Hash" | "Eq" | "Ord" => Some(self.fits(whole, trait_name, &Vec::new())),
             "PartialEq" | "PartialOrd" => Some(self.has_with_itself(x, trait_name)),
             t if FORMATS.contains(&t) => Some(self.fits(x, trait_name, &Vec::new())),
-            "From" if !args.is_empty() => Some(show(&self.full(&args[0])) == show(&self.full(t))),
             _ if OPERATORS.contains(&trait_name) => match x {
                 Ty::Con(n, parts) if !self.is_user(n) => {
                     let name = n.trim_start_matches("std::");
@@ -214,31 +213,5 @@ impl Cx {
             },
             _ => None,
         }
-    }
-
-    // Whether std turns a `from` into a `name<parts>`.
-    fn comes_from(&self, name: &str, parts: &Vec<Ty>, from: &Ty) -> Option<bool> {
-        let other = con_name(from);
-        let other = other.trim_start_matches("std::");
-        if matches!(from, Ty::Var(_)) || con_name(from) == "_" {
-            return None;
-        }
-        let by_ref = matches!(from, Ty::Ref(_) | Ty::RefMut(_));
-        if name == other && !by_ref {
-            return None; // itself, or the same with other parts
-        }
-        let text = ["str", "String"].contains(&other);
-        let os = text || WHOLE.contains(&other);
-        Some(match name {
-            "bool" | "()" | "Ordering" | "Duration" | "Instant" => false,
-            "char" => other == "u8" && !by_ref,
-            n if number(n) => !by_ref && (["bool", "char", "NonZero", "Wrapping", "IpAddr", "Ipv4Addr", "Ipv6Addr"].contains(&other) && !is_float(n) || other == "bool" || number(other)),
-            "String" => by_ref && text || !by_ref && ["char", "Cow", "str"].contains(&other),
-            "OsString" | "PathBuf" => os || other == "Cow",
-            "Vec" => return if ["OsStr", "OsString", "Path", "PathBuf"].contains(&other) || number(other) || self.is_user(&con_name(from)) { Some(false) } else { None },
-            "NonZero" | "tuple" => return None,
-            "Option" => show(&self.full(&parts[0])) == show(&self.full(from)) || by_ref && other == "Option",
-            _ => return None,
-        })
     }
 }

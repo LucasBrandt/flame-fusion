@@ -1225,7 +1225,7 @@ impl Cx {
         kinds.iter().flat_map(|k| self.prelude(k, name)).filter(|i| self.is_inherent(*i) && !self.gives_way(*i, &t)).collect()
     }
 
-    fn iterates(&self, t: &Ty) -> bool {
+    pub fn iterates(&self, t: &Ty) -> bool {
         is_con(t, "Iter") || self.has_impl(t, "Iterator") || is_range(t) && self.item_of(t).is_some()
     }
 
@@ -1239,7 +1239,7 @@ impl Cx {
     }
 
     // Does this type of std's have this trait? `fits` says yes to whatever nobody has asked about.
-    fn std_has(&self, t: &Ty, tr: &str) -> bool {
+    pub(super) fn std_has(&self, t: &Ty, tr: &str) -> bool {
         let n = con_name(t);
         let n = n.trim_start_matches("std::");
         let texts = ["str", "String", "OsStr", "OsString", "Path", "PathBuf", "CStr", "CString"];

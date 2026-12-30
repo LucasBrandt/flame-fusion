@@ -1,0 +1,93 @@
+A(1) == A: eq ord
+A(1) == i32: - -
+1 == A: eq ord
+1 == i32: eq ord
+1 == i64: eq ord
+1.0 == f64: eq ord
+1.0 == i32: - -
+1u8 == A: - -
+G(1) == G<i32>: eq ord
+G(1) == G<A>: - -
+G(1) == i32: - -
+G(A(1)) == G<A>: eq ord
+G(A(1)) == A: - -
+G(1.0) == G<i32>: - -
+G(1u8) == G<i32>: - -
+E::X(1) == E<i32>: eq ord
+E::X(1) == E<A>: - -
+E::X(1) == A: - -
+E::Y::<A> == E<A>: eq ord
+E::X(G(1)) == E<G<i64>>: eq ord
+H(1) == H<i32>: eq -
+H(1) == H<A>: eq -
+H(A(1)) == H<i32>: - -
+H(1) == i32: - -
+Some(1) == Option<i32>: eq ord
+Some(1) == Option<A>: - -
+Some(A(1)) == A: - -
+Some(A(1)) == Option<A>: eq ord
+None::<A> == Option<i32>: - -
+vec![1] == Vec<i32>: eq ord
+vec![1] == Vec<A>: eq -
+vec![1] == [A; 2]: eq -
+vec![1] == [i32]: eq -
+vec![1] == &[A]: eq -
+vec![A(1)] == Vec<i32>: - -
+vec![A(1)] == A: - -
+vec![1] == VecDeque<i32>: - -
+[1] == [A; 1]: eq -
+[1] == [A]: eq -
+[1] == Vec<A>: - -
+[1] == [A; 2]: - -
+[A(1)] == [i32; 1]: - -
+(1, A(1)) == (i32, A): eq ord
+(1, A(1)) == (A, A): - -
+(1,) == (A,): - -
+() == (): eq ord
+Box::new(1) == Box<i32>: eq ord
+Box::new(1) == Box<A>: - -
+Box::new(A(1)) == A: - -
+Rc::new(1) == Rc<A>: - -
+Rc::new(A(1)) == Rc<A>: eq ord
+&1 == &i32: eq ord
+&1 == &A: eq ord
+&1 == i32: - -
+&A(1) == &i32: - -
+&A(1) == &A: eq ord
+&mut 1 == &i32: eq -
+&1 == &mut i32: eq -
+&G(1) == &G<A>: - -
+"a" == &str: eq ord
+"a" == str: - -
+"a" == String: eq -
+String::new() == str: eq -
+String::new() == &str: eq -
+String::new() == Cow<str>: eq -
+Cow::Borrowed("a") == &str: eq -
+"a" == Cow<str>: eq -
+'a' == char: eq ord
+'a' == A: - -
+1 == char: - -
+true == bool: eq ord
+HashSet::from([1]) == HashSet<i32>: eq -
+HashSet::from([1]) == HashSet<A>: - -
+BTreeMap::from([(1, A(1))]) == BTreeMap<i32, A>: eq ord
+BTreeMap::from([(1, A(1))]) == BTreeMap<i32, i32>: - -
+VecDeque::from([1]) == Vec<A>: eq -
+VecDeque::from([1]) == VecDeque<A>: - -
+VecDeque::from([1]) == VecDeque<i32>: eq ord
+LinkedList::from([1]) == LinkedList<A>: - -
+Ok::<i32, A>(1) == Result<i32, A>: eq ord
+Ok::<i32, A>(1) == Result<A, A>: - -
+Ordering::Less == Ordering: eq ord
+Ordering::Less == i32: - -
+std::cell::Cell::new(1) == std::cell::Cell<i32>: eq ord
+std::cell::Cell::new(1) == i32: - -
+0..1 == std::ops::Range<i32>: eq -
+0..1 == std::ops::Range<i64>: eq -
+std::cmp::Reverse(1) == std::cmp::Reverse<i32>: eq ord
+std::cmp::Reverse(1) == std::cmp::Reverse<A>: - -
+std::time::Duration::ZERO == std::time::Duration: eq ord
+std::path::PathBuf::new() == str: eq -
+std::path::PathBuf::new() == std::path::Path: eq ord
+std::path::PathBuf::new() == String: eq -

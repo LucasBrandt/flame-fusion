@@ -168,23 +168,25 @@ impl std::str::FromStr for OsString {
     }
 }
 
-impl<P: AsRef<OsStr>> FromIterator<P> for OsString {
-    fn from_iter<I: IntoIterator<Item = P>>(iter: I) -> OsString {
-        let mut out = OsString::new();
-        for p in iter {
-            out.push(p);
+macro_rules! collected {
+    ($($of:ty)*) => {
+        $(impl<'a> FromIterator<$of> for OsString {
+            fn from_iter<I: IntoIterator<Item = $of>>(iter: I) -> OsString {
+                let mut out = OsString::new();
+                out.extend(iter);
+                out
+            }
         }
-        out
-    }
+        impl<'a> Extend<$of> for OsString {
+            fn extend<I: IntoIterator<Item = $of>>(&mut self, iter: I) {
+                for p in iter {
+                    self.push(p);
+                }
+            }
+        })*
+    };
 }
-
-impl<P: AsRef<OsStr>> Extend<P> for OsString {
-    fn extend<I: IntoIterator<Item = P>>(&mut self, iter: I) {
-        for p in iter {
-            self.push(p);
-        }
-    }
-}
+collected!(OsString &'a OsStr Cow<'a, OsStr>);
 
 impl fmt::Write for OsString {
     fn write_str(&mut self, s: &str) -> fmt::Result {
@@ -504,6 +506,13 @@ impl std::ops::Index<std::ops::RangeFrom<usize>> for CStr {
 }
 
 #[cfg(low)]
+impl std::str::FromStr for CString {
+    type Err = NulError;
+    fn from_str(s: &str) -> Result<CString, NulError> {
+        CString::new(s)
+    }
+}
+
 impl AsRef<CStr> for CString {
     fn as_ref(&self) -> &CStr {
         &CStr { all: &self.inner }

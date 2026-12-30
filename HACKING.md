@@ -34,6 +34,7 @@ left gets its name. Last comes the part of the runtime that the program can reac
 | `src/types.rs` | What can be said of a `Ty` by itself: marks, names, what is inside. |
 | `src/infer.rs`, `src/infer/` | Type inference and trait resolution (`Cx`). `declare` reads declarations and lowers types, `traits` says what implements what, `unify` is about variables, `lookup` finds the method that is meant, `check`, `exprs`, `calls` and `methods` go through a body. Questions it cannot answer yet wait in `pending`. |
 | `src/select.rs`, `src/facts.rs` | Which impl of several it is, and what a type parameter promises; which of std's types implement what. |
+| `src/between.rs`, `src/having.rs` | Which of std's types have a trait: with a parameter (`From<T>`, `Add<T>`, by hand), and without (written by `dev/having`). |
 | `src/consteval.rs` | Constants that types are made of, `const fn`s included, worked out before there are types. A `&mut` is the place it leads to (`Val::Mut`), and functions share one list of variables for that. |
 | `src/program.rs` | Which generic instances exist, what they are called, how classes are assembled. |
 | `src/codegen.rs`, `src/codegen/` | Functions, expressions (`Gen`). `survey` looks at the whole program first; `blocks` has scopes and statements, `drops` dropping and copying, `patterns` matches, `values` coercions, `assign` places and the cells that `&mut` needs, `ops` operators and conversions, `text` formatting, `compares` comparing, sorting and hashing; then `closures`, `calls` and `methods`. |
@@ -335,6 +336,9 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   iterator, `kind_by_path` from a function. One without a kind is an `impl Iterator`, and has nothing but what all have.
 - What is private in src/std is private to the program as well; what the library's own files need is `pub(crate)`.
 - `Cx::compared` in src/facts.rs is which of std's types have a PartialEq or PartialOrd with another type. A derived one is with the type itself.
+  `Cx::between` knows the other traits with a parameter, and `Cx::having` those without, out of a table that rustc fills in. A yes too many is silent:
+  where two methods of one name are there, one behind a bound (`impl<T: Debug> Has<T>` before a trait's default), it takes the wrong one. What is left
+  of those: which kind of Guard, iterator (without `iter_kinds`) or Pin (unless types are told apart) it is, and whether a closure is Clone or Send.
 - A library function that might throw values away has to be listed in `src/discards.rs`, or `dev/check`
   complains and programs with destructors cannot use it. Raw memory is exempt.
 - std's iterators behave differently when folded than when asked for `next`, and a range shows it:
@@ -478,7 +482,7 @@ its top how it is called.
 | `dev/speed/run` | How fast the programs are that we make. A check may only go where `src/bounds.rs` can prove it needless; `dev/fuzz bounds` makes programs at the edges. |
 | `dev/traces` | Do backtraces have the functions and lines that rustc's have? |
 | `dev/called` | Is everything that a program calls, Ruby itself included, in the runtime that it gets? |
-| `dev/layouts`, `dev/widths`, `dev/unicode` | After a new rustc: compare layouts; write `src/widths.rs` (columns of panics) and what Ruby's Unicode tables lack. |
+| `dev/layouts`, `dev/widths`, `dev/unicode`, `dev/having` | After a new rustc: compare layouts; write `src/widths.rs` (columns of panics), what Ruby's Unicode tables lack, and `src/having.rs`. |
 
 Lists of failures (`dev/*.failing`) only shrink: what counts is the one on main where the branch left it. A landing does not write the scores of `dev/crates`,
 `dev/wild` and `dev/speed`: commit them with what changed them. `dev/prune.rb` takes out of the

@@ -88,7 +88,7 @@ impl Cx {
         self.root(t).clone()
     }
 
-    pub(super) fn root<'a>(&'a self, t: &'a Ty) -> &'a Ty {
+    pub fn root<'a>(&'a self, t: &'a Ty) -> &'a Ty {
         let mut cur = t;
         // Only low programs have a "given" (see `some_fn`), and this is asked of everything: no guards here.
         while !self.low {

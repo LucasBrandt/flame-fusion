@@ -313,7 +313,12 @@ impl Reader {
             } else if self.is("(") {
                 self.call_args(&mut out)?;
             } else if self.eat(".") {
-                let name = self.toks.get(self.pos)?.clone();
+                let mut name = self.toks.get(self.pos)?.clone();
+                if name.kind == T::Float && name.raw.ends_with('.') {
+                    out.extend([word("."), Word(name.raw.trim_end_matches('.').to_string())]); // the `0.` of `x.0. y`
+                    self.pos += 1;
+                    name = self.toks.get(self.pos)?.clone();
+                }
                 if name.kind != T::Ident && name.kind != T::Int && name.kind != T::Float {
                     return None;
                 }

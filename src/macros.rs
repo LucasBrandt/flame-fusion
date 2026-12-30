@@ -6,6 +6,7 @@ use crate::bridge::ProcKind;
 use crate::lexer::{Tok, BLANK, GIVEN, T};
 use crate::modules::{group_end, item_at, visibility};
 use crate::parser::Parser;
+use crate::tokens::text_of;
 
 #[derive(Clone, Debug)]
 pub struct Rule {
@@ -110,15 +111,13 @@ fn is(t: &Tok, s: &str) -> bool {
     t.text == s && t.kind == T::Punct
 }
 
-// Is it the same word, as it was written? `async` from a crate of 2015 is a name there, but no `r#async`; and `1.`, `r"a"` and `b'a'`
-// are not `1.0`, `"a"` and `97u8`.
+// Is it the same word, as it was written? `async` from a crate of 2015 is a name there, but no `r#async`. Nor is `1u8` a `1`,
+// `0x1` or `1.0` a `1.00`.
 fn alike(a: &Tok, b: &Tok) -> bool {
-    if a.kind != T::Ident && a.kind != T::Punct && !(a.raw.is_empty() && b.raw.is_empty()) {
-        let number = a.kind == T::Int || a.kind == T::Float;
-        let written = |t: &Tok| if t.raw.is_empty() { format!("{}{}", t.text, t.suffix) } else { t.raw.clone() };
-        return a.kind == b.kind && if number || !a.raw.is_empty() && !b.raw.is_empty() { written(a) == written(b) } else { a.text == b.text };
-    }
     let written = |t: &Tok| if t.kind == T::Ident && !t.raw.is_empty() { t.raw.clone() } else { t.text.clone() };
+    if matches!(a.kind, T::Int | T::Float | T::Str | T::Char) {
+        return a.kind == b.kind && text_of(a) == text_of(b);
+    }
     a.kind == b.kind && if a.kind == T::Ident && !(a.raw.is_empty() && b.raw.is_empty()) { written(a) == written(b) } else { a.text == b.text }
 }
 
