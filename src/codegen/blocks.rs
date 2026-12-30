@@ -560,7 +560,10 @@ impl Gen {
             other.push(self.block_body(b));
             let bound = self.scopes[depth].drops.len();
             self.keep_whole = keep;
+            // The names are the block's, whose end drops them also if it never gets this far.
+            let chained = std::mem::replace(&mut self.chained, true);
             let test = if by_cell { self.test_cell(&v, pat, &cell) } else { self.test_item(e, &v, pat) };
+            self.chained = chained;
             self.takes_whole(e, &v, pat);
             if test.contains(", ") && self.scopes[depth].drops.len() > bound {
                 // What the first half of the pattern has bound is not ours if the second did not fit.

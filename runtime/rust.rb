@@ -1401,6 +1401,9 @@ module Rust
     def sized(size, align) = (@sized = [size, align]; self)
     # Whoever collects these makes a new list, and not one where the old one was: because the items are larger, say.
     def anew = (@anew = true; self)
+    # A LinkedList is made by `for_each`, and not by `next`.
+    def linked = (@linked = true; anew)
+    def linked? = @linked
     # The same, unless what is collected fits into where it comes from.
     def fit(size, align) = !(was = in_place?) || was == true || size > 0 && was[0] >= size && was[1] == align ? self : anew
     def toss(x) = @owned && !DONE.equal?(x) ? Rust.drop_parts(x, @owned) : nil
@@ -1479,7 +1482,7 @@ module Rust
     def to_a
       out = []
       Rust.panic_in(hint[1] ? "alloc/src/raw_vec/mod.rs:29:5" : "alloc/src/vec/spec_from_iter_nested.rs:57:18", "capacity overflow") if trusted? && hint[0] >= 1 << 60
-      trusted? ? fold_each { |x| out << x } : each { |x| out << x }
+      trusted? || @linked ? fold_each { |x| out << x } : each { |x| out << x }
       release
       out
     rescue StandardError
@@ -1821,6 +1824,7 @@ module Rust
     def try_collect(ok, into)
       shunt = Shunt.new(self, ok)
       shunt.anew if @anew
+      shunt.linked if @linked
       shunt.owned = @owned.is_a?(::Array) ? @owned[0] : @owned
       out = begin
         shunt.gather(into)
@@ -6694,7 +6698,7 @@ module Rust
             when ::Array then x.method(:push)
             else ->(pair) { x.insert(*pair) }
             end
-      if items.trusted? || !x.is_a?(::Array)
+      if items.trusted? || items.linked? || !x.is_a?(::Array)
         items.for_each(&put)
       else
         items.each(&put)

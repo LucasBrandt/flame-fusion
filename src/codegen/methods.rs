@@ -340,6 +340,9 @@ impl Gen {
         }
         if !sig.user && args.len() == 1 && sig.name == "extend" {
             vals[0] = self.own_items(vals[0].clone(), &args[0], &c.self_ty);
+            if self.any_drop && sig.owner == "LinkedList" && self.needs_drop(&strip(&self.cx.full(&c.self_ty))) {
+                vals[0] = format!("Rust.iter({}).linked", strip_parens(&vals[0]));
+            }
         }
         if !sig.user && args.len() == 1 && sig.name == "copy_from_slice" {
             let whole = strip(&self.cx.full(&c.self_ty));
@@ -1071,6 +1074,7 @@ impl Gen {
                 // What came before a panic is there to stay.
                 let items = self.val(&args[0]);
                 let items = self.own_items(items, &args[0], &recv_ty);
+                let items = if sig.owner == "LinkedList" { format!("Rust.iter({}).linked", strip_parens(&items)) } else { items };
                 return format!("Rust.extend({}, {})", r, items);
             }
             "extend" if self.asks_capacity && ["Vec", "VecDeque", "String", "HashMap", "HashSet"].contains(&sig.owner.as_str()) => {
@@ -1430,12 +1434,14 @@ impl Gen {
         while ["Option", "Result"].contains(&con_name(&t).as_str()) {
             t = payload(&t)[0].clone();
         }
+        if self.any_drop && is_con(&t, "LinkedList") && self.needs_drop(&self.cx.full(&t)) {
+            return ".linked".to_string();
+        }
         if !self.destructors || self.asks_capacity || !self.needs_drop(&self.cx.full(&t)) {
             return String::new();
         }
         let items = payload(&t);
         let item = match con_name(&t).as_str() {
-            "LinkedList" => return ".anew".to_string(),
             "Vec" | "VecDeque" | "BinaryHeap" | "BTreeSet" => items[0].clone(),
             "BTreeMap" => tuple(items[..2].to_vec()),
             "Rc" if is_slice(&items[0]) => payload(&items[0])[0].clone(),
