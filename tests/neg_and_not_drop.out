@@ -1,0 +1,26 @@
+drop 1
+D(-1)
+drop 2
+1002
+drop 3
+D(-3)
+drop -3
+drop 4
+drop 5
+(D(-4), 1005)
+D(-60) D(-60) D(-60)
+drop -60
+drop -60
+drop -60
+drop 6
+drop -6
+-5 false -1.5
+drop 7
+drop 8
+[D(-7), D(-8)]
+drop 9
+[1009]
+drop -7
+drop -8
+drop -4
+drop -1
