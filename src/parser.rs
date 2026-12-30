@@ -25,6 +25,7 @@ pub struct Parser {
     pub mark_parents: HashMap<usize, usize>, // of macros that macros wrote: whose expansion that was
     pub call: Tok, // the name in the macro call being expanded
     pub bridge: Bridge,
+    pub mods_in_fns: bool, // may there be a module in a function?
     pub waiting: usize, // attributes nobody knows yet: a macro, or read by one
     pub exports: Vec<Export>, // if this is a macro crate
     pub helpers: HashSet<String>, // attributes that derive macros read
@@ -550,6 +551,7 @@ impl Parser {
             unresolved: Vec::new(),
             call: Tok { col: 1, ..Tok::default() },
             bridge: Bridge::default(),
+            mods_in_fns: false,
             waiting: 0,
             exports: Vec::new(),
             helpers: HashSet::new(),

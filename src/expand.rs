@@ -426,6 +426,7 @@ impl Parser {
         };
         // rustc does not see these either.
         let text = text.trim_start_matches('\u{FEFF}').replace("\r\n", "\n");
+        self.mods_in_fns = self.mods_in_fns || text.contains(" mod ");
         let base = add_file(path);
         note_text(base, &text);
         let mut toks = lex_for(&text, self.mods.krate, base + 1, self.mods.crates[self.mods.krate].hosts);
@@ -663,11 +664,39 @@ impl Parser {
                         k += 1;
                     }
                 }
+                "fn" | "impl" if self.mods_in_fns => {
+                    self.walk_body(toks, at, it.end, place, out);
+                    continue;
+                }
                 _ => {}
             }
             out.push(Part::Kept(at, it.end));
         }
         true
+    }
+
+    // Functions may have modules in them, and those files of their own: `fn f() { mod a { mod b; } }`.
+    fn walk_body(&mut self, toks: &Vec<Tok>, from: usize, to: usize, place: &Place, out: &mut Vec<Part>) {
+        let (mut kept, mut i) = (from, from);
+        while i < to {
+            if !is(toks, i, "#") && !is(toks, i, "pub") && !is(toks, i, "mod") {
+                i += 1;
+                continue;
+            }
+            let (_, at) = visibility(toks, Attrs::default().read(toks, i, &self.mods.crates[self.mods.krate].cfgs));
+            if !is(toks, at, "mod") || !is(toks, at + 2, "{") && !is(toks, at + 2, ";") {
+                i += 1;
+                continue;
+            }
+            let end = item_at(toks, at).unwrap().end;
+            out.push(Part::Kept(kept, i));
+            let outer = self.cur;
+            self.cur = self.mods.add(outer, true, &self.mods.list[outer].path.clone());
+            self.walk_in(toks, i, end, place, out);
+            self.cur = outer;
+            (kept, i) = (end, end);
+        }
+        out.push(Part::Kept(kept, to));
     }
 
     // `name! { ... }` where items go. Returns where it ends.
