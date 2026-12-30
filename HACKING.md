@@ -183,6 +183,12 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   std lends of such a type has to be a cell too: the `_mut` twin of a method makes one (`twin` in `Gen::method`). Something not written
   yet is `blank`, or nil for an Rc, a Box or a function; writing through a reference to it has to find its way back, or stop.
   `Rust::Pthread` stands in for C's `pthread_*` functions, since a lock taken by C would stop all of Ruby's threads.
+- A Box of a number or an enum is that number, wherever the Box would be. If a program asks where it is and moves the Box, it is compiled
+  again (`keep_boxes`, `Cx::holds_boxes`): then `full` and `exact` say `kept box<T>` (`HELD`) for a Box of anything that is not an object
+  to Ruby, and in the text that is a `Rust::Held`, a cell which the code treats like a `&mut T` (`step` opens it). The checker knows only Boxes, and its
+  chains leave them out: `Gen::stops` puts them back in. `verneuil --boxes x.rs` forces it, and every test should survive that, too.
+- An enum whose bytes are written one by one is `Garbled` while they are no value of it. A struct laid over something of another type with
+  `&mut` has its fields where the bytes are (`StructType#through`); its own methods, which look for them in the object, are refused.
 - `Mem#alias_of` lays a union or a `MaybeUninit` over something that has a type of its own; such a memory is `laid_over`, and
   what is written into it has to reach the cell below: never replace its slots.
 - An object made from the bytes of something else and given out frozen cannot be changed through that pointer. A `FrozenError`

@@ -314,7 +314,11 @@ impl Gen {
         if self.clashes.contains(&format!("{}::{}", trait_name, method)) {
             return format!("{}_{}", label(trait_name), method);
         }
-        if self.core_traits.contains(trait_name) { core_method_ident(method) } else { method_ident(method) }
+        if self.core_traits.contains(trait_name) { self.core_method(method) } else { method_ident(method) }
+    }
+
+    fn core_method(&self, name: &str) -> String {
+        if self.cx.low && OF_POINTERS.contains(&name) { format!("x_{}", name) } else { core_method_ident(name) }
     }
 
     fn find_clashes(&mut self, p: &Program) {
@@ -438,7 +442,7 @@ impl Gen {
                 } else if on_user {
                     method_ident(&f.name)
                 } else {
-                    core_method_ident(&f.name)
+                    self.core_method(&f.name)
                 }
             }
         };

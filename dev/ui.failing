@@ -1,4 +1,4 @@
-# 2980 of 3044 pass, 44 rejected, 9 refused while running, 11 wrong of rust-1.101.0
+# 2991 of 3044 pass, 42 rejected, 2 refused while running, 9 wrong of rust-1.101.0
 allocator/regression-abort-on-free-issue-150898.rs reject: error: there is no assembler in Ruby
 asm/aarch64/const.rs reject: error: there is no assembler in Ruby
 asm/aarch64/llvm-58384.rs reject: error: there is no assembler in Ruby
@@ -12,8 +12,6 @@ async-await/future-sizes/future-as-arg.rs reject: error: the size of a future de
 attributes/used_with_archive.rs reject: error: a function that runs before `main`, or after it, would have to be started by the linker, and there is none
 backtrace/dylib-dep.rs wrong: stderr differs: "    { fn: \"dylib_dep::verify\", file: \"main.rs\", line: 45 }," for "    { fn: \"std::backtrace_rs::backtrace::libunwind::
 backtrace/sigbus-on-apple-missing-dwarf-backtrace.rs wrong: exit 101: 
-binding/func-arg-incomplete-pattern.rs reject: error: the address of a number, enum or the like in a Box changes when the Box moves, unlike in Rust; box a struct around it
-borrowck/borrowck-borrow-from-expr-block.rs reject: error: the address of a number, enum or the like in a Box changes when the Box moves, unlike in Rust; box a struct around it
 c-variadic/copy.rs reject: error: a function of your own that takes any number of arguments, as in C, is not supported (and not stable Rust yet)
 c-variadic/inherent-method.rs reject: error: a function of your own that takes any number of arguments, as in C, is not supported (and not stable Rust yet)
 c-variadic/trait-method.rs reject: error: a function of your own that takes any number of arguments, as in C, is not supported (and not stable Rust yet)
@@ -23,7 +21,6 @@ const-generics/generic_arg_infer/array-repeat-expr.rs reject: error: cannot find
 const-generics/min_const_generics/macro.rs reject: error: this constant is too clever to use in a type
 const-generics/type-dependent/issue-70507.rs reject: error: cannot iterate over `ConstChunksExact<i32, ?1>`
 consts/const-eval/enum_discr.rs reject: 
-consts/zst_no_llvm_alloc.rs wrong: exit 101: thread 'main' panicked at consts/zst_no_llvm_alloc.rs:40:9: | assertion `left == right` failed | left: N | right: N | note: run wi
 drop/box-conditional-drop-allocator.rs reject: error: Ruby allocates everything its own way, so an allocator of your own would never be asked
 drop/issue-90752-raw-ptr-shenanigans.rs wrong: exit 101: thread 'main' panicked at drop/issue-90752-raw-ptr-shenanigans.rs:40:5: | assertion `left == right` failed | left: [0, 1] | right:
 editions/never-type-fallback.rs#e2021 wrong: stdout differs: "return type = ()" for "return type = !"
@@ -34,11 +31,7 @@ imports/typeid-cross-crate.rs refuse: exit 1: /target/ui/imports_typeid-cross-cr
 iterators/rangefrom-overflow-2crates.rs wrong: exit 101: thread 'main' panicked at std:core/src/iter/range.rs:548:1: | attempt to add with overflow | note: run with `RUST_BACKTRACE=1` env
 layout/issue-112048-unsizing-niche.rs reject: error: the size of `Send` depends on internals of rustc that Verneuil does not model
 lifetimes/any-lifetime-escape-higher-rank.rs wrong: exit 101: thread 'main' panicked at lifetimes/any-lifetime-escape-higher-rank.rs:35:5: | assertion `left == right` failed | left: Some("foo"
-match/match-ref-mut-stability.rs wrong: exit 101: thread 'main' panicked at match/match-ref-mut-stability.rs:19:54: | assertion `left == right` failed | left: N | right: N | note: 
 methods/method-probe-no-guessing-dyn-trait.rs wrong: exit 1: /target/ui/methods_method-probe-no-guessing-dyn-trait.rs.rb:in 'Object#main': undefined method 'my_fn2' for an instance of Bar (NoMe
-mir/enum/with_niche_ptr_ok.rs refuse: exit 1: /target/ui/mir_enum_with_niche_ptr_ok.rs.rb:in 'Rust.ffi_at': this is not a pointer to a function (Rust::Unsupported) | from /target
-mir/hoist_discriminant_early_else.rs#noopt refuse: exit 1: /target/ui/mir_hoist_discriminant_early_else.rs#noopt.rb:in 'Rust::EnumType#build': these bytes are not a valid `E` (Rust::Unsupport
-mir/hoist_discriminant_early_else.rs#opt refuse: exit 1: /target/ui/mir_hoist_discriminant_early_else.rs#opt.rb:in 'Rust::EnumType#build': these bytes are not a valid `E` (Rust::Unsupported
 modules/mod_dir_path.rs reject: error: expected `{`, found `;`
 never_type/basic/impl-for-never.rs reject: error: cannot implement a trait for `!`: it has no values, and Ruby has no class for that
 packed/dyn-trait.rs reject: error: the size of `Send` depends on internals of rustc that Verneuil does not model
@@ -48,12 +41,8 @@ proc-macro/empty-crate.rs reject: error: /target/ui/proc-macro_empty-crate.rs/pr
 proc-macro/load-two.rs reject: error: proc-macro derive panicked: assertion `left == right` failed
 proc-macro/not-joint.rs reject: error: custom attribute panicked: assertion `left == right` failed
 regions/rcvr-borrowed-to-region.rs reject: error: cannot infer the receiver type of `.get()`; add an annotation
-regions/regions-mock-codegen.rs refuse: exit 1: #<Thread:N /target/ui/regions_regions-mock-codegen.rs.rb run> terminated with exception (report_on_exception is true): | /target/ui/
 rfcs/rfc-2091-track-caller/file-is-nul-terminated.rs reject: error: no method `file_as_c_str` on `&std::Location`, or Verneuil has not learned it yet
 runtime/running-with-no-runtime.rs wrong: exit 1: /target/ui/runtime_running-with-no-runtime.rs.rb:in 'block in Object#main': undefined method 'add' for nil (NoMethodError) | from /t
-structs-enums/enum-non-c-like-repr-c-and-int.rs refuse: exit 1: /target/ui/structs-enums_enum-non-c-like-repr-c-and-int.rs.rb:in 'Rust.run_main': this would have to change something through a poin
-structs-enums/enum-non-c-like-repr-c.rs refuse: exit 1: /target/ui/structs-enums_enum-non-c-like-repr-c.rs.rb:in 'Rust.run_main': this would have to change something through a pointer of a
-structs-enums/enum-non-c-like-repr-int.rs refuse: exit 1: /target/ui/structs-enums_enum-non-c-like-repr-int.rs.rb:in 'Rust.run_main': this would have to change something through a pointer of
 threads-sendsync/tls-dont-move-after-init.rs reject: error: no default value for `&mut Foo`
 threads-sendsync/tls-in-global-alloc.rs reject: error: a global allocator would have to see every allocation, but Ruby makes them its own way
 traits/dyn-drop-principal.rs refuse: exit 1: /target/ui/traits_dyn-drop-principal.rs.rb:in 'Rust::Type#unknown': the size of `dyn Any` is not known: it depends on internals Vern

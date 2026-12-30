@@ -1,22 +1,14 @@
-# 3233 of 3259 pass, 14 rejected, 5 refused while running, 7 wrong of rust-1.101.0
-alloc::arc::eq_unsized_slice wrong: panicked at tests/arc.rs:113:5: | assertion failed: a != b
+# 3241 of 3259 pass, 12 rejected, 3 refused while running, 3 wrong of rust-1.101.0
 alloc::boxed::panic_no_leak reject: Ruby allocates everything its own way, so an allocator of your own would never be asked (tests/boxed.rs:121)
-alloc::boxed::uninitialized_zero_size_box wrong: panicked at tests/boxed.rs:45:5: | assertion `left == right` failed | left: N | right: N
-alloc::collections::binary_heap::test_in_place_iterator_specialization refuse: error: Verneuil lost track of where this reference points
-alloc::rc::eq_unsized_slice wrong: panicked at tests/rc.rs:114:5: | assertion failed: a != b
 alloc::slice::test_split_iterators_size_hint reject: macro `f!` is not supported (tests/slice.rs:923)
 alloc::vec::test_box_zero_allocator reject: Ruby allocates everything its own way, so an allocator of your own would never be asked (tests/vec.rs:2833)
 alloc::vec::test_into_iter_drop_allocator reject: Ruby allocates everything its own way, so an allocator of your own would never be asked (tests/vec.rs:1225)
-alloc::vec_deque::test_collect_from_into_iter_keeps_allocation wrong: panicked at tests/vec_deque.rs:1799:9: | assertion `left == right` failed | left: 5 | right: 13
 core::any::dyn_type_name reject: Verneuil does not know what rustc calls a `dyn Fn` (tests/any.rs:142)
 core::intrinsics::test_write_bytes_in_const_contexts wrong: error: uninitialized constant INTRINSICS_TEST (NameError) at part6.rb:in 'Object#test_write_bytes_in_const_contexts'
 core::iter::adapters::zip::test_nested_zip_panic_safety wrong: panicked at tests/iter/adapters/zip.rs:317:5: | assertion `left == right` failed | left: 3 | right: 2
 core::macros::cfg_select_options reject: no method `is_some` on `Option2<u32>`, or Verneuil has not learned it yet (tests/macros.rs:216)
-core::option::test_get_ptr reject: the address of a number, enum or the like in a Box changes when the Box moves, unlike in Rust; box a struct around it (tests/option.rs:10)
-core::ptr::nonnull_tagged_pointer_with_provenance reject: no method `get` on `NonZero<usize>`, or Verneuil has not learned it yet (tests/ptr.rs:815)
 core::ptr::test_variadic_fnptr reject: error: expected identifier, found `...` --> tests/ptr.rs:317
 core::slice::select_nth_unstable refuse: error: took more than 15 seconds
-std_path::test_pathbuf_leak refuse: error: cannot look at the bytes of `std::OsStr`: it depends on internals Verneuil does not model
 std_sync::lazy_lock::lazy_default reject: no default value for `Lazy<Mutex<Foo>>` (tests/sync/lazy_lock.rs:23)
 std_sync::lazy_lock::sync_lazy_default reject: no default value for `Lazy<Mutex<lazy_lock::Foo>>` (tests/sync/lazy_lock.rs:79)
 std_sync::rwlock::test_rwlock_max_readers refuse: error: took more than 15 seconds

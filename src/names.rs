@@ -244,10 +244,18 @@ RUNTIME.split("def ").skip(1).map(|rest| rest.trim_start_matches("self.")).map(|
     names.contains(name)
 }
 
+// What the runtime calls on a pointer, or on anything that may be one.
+pub const OF_POINTERS: [&str; 66] = [
+    "addr", "address", "align_behind", "align_offset", "aligned", "at", "behind", "between", "byte_sub", "cast", "cell", "code", "copied_whole", "copy_from", "copy_numbers", "copy_pieces", "drop_in_place",
+    "drop_items", "empty_field", "extra", "field", "is_null", "item", "len", "linked", "live", "lost", "map_addr", "mem", "move", "narrow", "nowhere", "offset", "offset_from", "one_object", "owner", "peek",
+    "place", "poke", "ptr_mut", "put_pieces", "raw", "read", "replace", "same_place", "second", "settle", "size_behind", "slice", "slice_at", "slice_of", "stretch", "sub", "swap", "swap_with", "taken", "type",
+    "unsize", "unwrapped", "with_addr", "wrapped", "wrapping", "wrapping_add", "wrapping_sub", "write", "write_bytes",
+];
+
 // Methods on Ruby's own classes must not shadow the ones that are already there.
 pub fn core_method_ident(name: &str) -> String {
     let taken = [
-        "__id__", "__send__", "allocate", "make", "name", "new", "abs", "abs2", "add", "addr", "with_addr", "map_addr", "angle", "append", "append_all", "append_as_bytes", "arg",
+        "__id__", "__send__", "allocate", "make", "name", "new", "abs", "abs2", "add", "angle", "append", "append_all", "append_as_bytes", "arg",
         "arity", "as_chunks_mut", "as_i128", "as_i16", "as_i32", "as_i64", "as_i8", "as_isize", "as_mut_ptr",
         "as_ptr", "as_rchunks_mut", "as_u128", "as_u16", "as_u32", "as_u64", "as_u8", "as_usize", "assoc",
         "at", "at_unchecked", "at_unchecked_ref", "b", "binary_search", "binary_search_by",

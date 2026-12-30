@@ -1,0 +1,30 @@
+clone A(1) A(2) false
+true
+true true
+clone S { a: A(2), b: Some('x'), c: [1, 2] } false
+false
+8 9
+9 9
+true
+true 9
+9
+true
+two a
+drop a
+drop z
+true
+drop w
+2 1 true true
+1 2 true true
+1 9 true
+true None
+2 true
+true 1
+drop b
+true
+Some(2)
+true
+5.5 true
+5.5
+5 true
+5 true
