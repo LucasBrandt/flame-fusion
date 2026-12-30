@@ -115,26 +115,25 @@ fn item_end(toks: &Vec<Tok>, from: usize, braces: bool) -> usize {
     let mut i = from;
     let mut angles = 0;
     while i < toks.len() {
-        if is(toks, i, ";") {
-            return i + 1;
+        let text = if toks[i].kind == T::Punct { toks[i].text.as_str() } else { "" };
+        match text {
+            ";" => return i + 1,
+            "<" => angles += 1,
+            ">" => angles -= 1,
+            ">>" => angles -= 2,
+            "(" | "[" | "{" => {
+                // `Foo<{ N + 1 }>` is not a body, nor is the default in `struct Foo<const N: usize = { 1 }>;`
+                let argument = i > 0 && (is(toks, i - 1, "<") || (angles > 0 && (is(toks, i - 1, ",") || is(toks, i - 1, "="))));
+                let end = group_end(toks, i);
+                if text == "{" && braces && !argument {
+                    return end;
+                }
+                i = end;
+                continue;
+            }
+            _ => {}
         }
-        if is(toks, i, "<") {
-            angles += 1;
-        } else if is(toks, i, ">") {
-            angles -= 1;
-        } else if is(toks, i, ">>") {
-            angles -= 2;
-        }
-        // `Foo<{ N + 1 }>` is not a body, nor is the default in `struct Foo<const N: usize = { 1 }>;`
-        let argument = i > 0 && (is(toks, i - 1, "<") || (angles > 0 && (is(toks, i - 1, ",") || is(toks, i - 1, "="))));
-        if is(toks, i, "{") && braces && !argument {
-            return group_end(toks, i);
-        }
-        if is(toks, i, "(") || is(toks, i, "[") || is(toks, i, "{") {
-            i = group_end(toks, i);
-        } else {
-            i += 1;
-        }
+        i += 1;
     }
     i
 }

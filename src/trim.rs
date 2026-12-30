@@ -20,6 +20,7 @@
 // A name that a piece makes up while it runs (`:"as_#{type}"`) has to be in a comment in that piece,
 // `# names: as_i8, as_u8`. dev/reach checks all of this against Ruby's own parser.
 use std::collections::{HashMap, HashSet};
+use crate::lexer::WORD;
 
 // What Ruby's syntax and its own classes call without anybody saying so.
 const HOOKS: &[&str] = &[
@@ -405,7 +406,7 @@ impl<'a> Scan<'a> {
                 return;
             }
             // Words first, being the most of it; then what is always the same, which is one look into a table.
-            if is_word_byte(c) {
+            if c >= 128 || WORD[c as usize] {
                 if !self.params {
                     outside = depth;
                 }
@@ -736,7 +737,7 @@ impl<'a> Scan<'a> {
 }
 
 fn is_word_byte(b: u8) -> bool {
-    b >= 128 || crate::lexer::WORD[b as usize]
+    b >= 128 || WORD[b as usize]
 }
 
 // Every word in the program counts, wherever it is.

@@ -283,10 +283,10 @@ impl Lexer<'_> {
                 self.toks[last].text = self.toks[last].text.bytes().map(|b| b as char).collect();
             }
             self.toks[last].suffix = (c as char).to_string();
-        } else if self.at_word(0) {
+        } else if c < 128 && WORD[c as usize] && !c.is_ascii_digit() || c >= 128 && self.at_word(0) {
             let s = self.word().to_string();
             self.push(T::Ident, s);
-        } else if self.at_doc() {
+        } else if c == b'/' && self.at_doc() {
             self.doc();
         } else if c == b'/' && self.peek(1) == b'/' {
             self.to_line_end();
