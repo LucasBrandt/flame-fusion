@@ -1,0 +1,22 @@
+const 1 0 *const i32 u8
+mut 2 "" *mut i32 alloc::string::String
+const 51 [] alloc::vec::Vec<*const i32> alloc::vec::Vec<u8>
+mut 32 "" core::option::Option<*mut i32> alloc::string::String
+ph 101 None core::marker::PhantomData<*const u8> core::option::Option<u8>
+ph 102 None core::marker::PhantomData<*mut u8> core::option::Option<alloc::string::String>
+3 3 (0, 0) [*const i32; 3] (u8, u8)
+e x 3 0 alloc::boxed::Box<dyn core::error::Error> u8
+ess y 5 () alloc::boxed::Box<dyn core::error::Error + core::marker::Send + core::marker::Sync> ()
+es z 4 0 alloc::boxed::Box<dyn core::error::Error + core::marker::Send> i8
+ 54 [] alloc::vec::Vec<alloc::boxed::Box<dyn core::error::Error + core::marker::Send>> alloc::vec::Vec<i8>
+fn 2 6 0 fn(i32) -> i32 u8
+unsafe 3 7 false unsafe fn(i32) -> i32 bool
+unsafe 2 7 false unsafe fn(i32) -> i32 bool
+c 4 8 '\0' extern "C" fn(i32) -> i32 char
+fn 2,fn 9 56 [] alloc::vec::Vec<fn(i32) -> i32> alloc::vec::Vec<u8>
+dyn 2 9 0
+dynmut 10 0
+true false false false
+false false true false
+false false false true
+false true false false

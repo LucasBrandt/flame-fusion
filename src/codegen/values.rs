@@ -564,6 +564,12 @@ impl Gen {
                 }
             }
         }
+        if let (true, Some(a), Some(b)) = (self.cx.low && !self.cx.holds_boxes, behind(&have), behind(&want)) {
+            let a = if is_mark(&a, "Pin") { peel_one(&a) } else { a };
+            if is_mark(&a, "Box") && !is_own(&b) && self.is_placed(&b) && peel(&a) == peel(&b) {
+                self.found.want("boxes".to_string()); // the place of the Box is not that of what is in it
+            }
+        }
         self.coerce(s, &peel(&have), &peel(&want))
     }
 
@@ -797,6 +803,17 @@ impl Gen {
                 Some(n) => self.cx.full(&n),
                 None => return s,
             };
+            if matches!(want, Ty::Ref(_)) && self.is_placed(&next) && self.arrived(&next, &target) {
+                // It is not what is there that is wanted, but where it is.
+                match &h {
+                    Ty::RefMut(_) => return s,
+                    Ty::Con(_, _) => {
+                        let ty = self.type_ref(&next);
+                        return format!("{}.cell", self.behind(s, &h, &next, &ty, false));
+                    }
+                    _ => {}
+                }
+            }
             let outer = std::mem::replace(&mut self.writing, matches!(want, Ty::RefMut(_)));
             let own = matches!(&h, Ty::Con(n, _) if self.cx.is_user(n) || ["ManuallyDrop", "Guard", "Lazy"].contains(&n.as_str()));
             s = self.step(s, &h);
