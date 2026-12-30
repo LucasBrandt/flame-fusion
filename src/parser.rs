@@ -362,7 +362,9 @@ pub fn parse_crates(crates: Vec<Crate>, std: &mut Parser, bridge: Bridge) -> Par
     let aliases: HashMap<String, AliasDef> = p.prog.aliases.iter().map(|a| (a.name.clone(), a.clone())).collect();
     for (k, link) in std::mem::take(&mut p.prog.externs) {
         let mut f = (*p.prog.fns[k]).clone();
-        let kinds: Vec<String> = f.params.iter().map(|x| format!(":{}", ffi_name(x.ty.as_ref().unwrap(), &aliases))).collect();
+        // A struct itself, and not a pointer to one: `Gen::by_value` has the layout to put there.
+        let own = |name: String| if p.prog.structs.iter().any(|s| s.name == name) || p.prog.enums.iter().any(|e| e.name == name) { "by_value".to_string() } else { name };
+        let kinds: Vec<String> = f.params.iter().map(|x| format!(":{}", own(ffi_name(x.ty.as_ref().unwrap(), &aliases)))).collect();
         let slots: Vec<String> = (1..=kinds.len()).map(|i| format!("${}", i)).collect();
         if let Some(path) = p.prog.exports.get(&link) {
             // The program links to itself.
@@ -382,7 +384,7 @@ pub fn parse_crates(crates: Vec<Crate>, std: &mut Parser, bridge: Bridge) -> Par
             p.prog.fns[k] = Rc::new(f);
             continue;
         }
-        let ret = if f.ret == unit() { "void".to_string() } else { ffi_name(&f.ret, &aliases) };
+        let ret = if f.ret == unit() { "void".to_string() } else { own(ffi_name(&f.ret, &aliases)) };
         f.rb = format!("Rust.ffi(\"{}\", [{}], :{}).call({})", link, kinds.join(", "), ret, slots.join(", "));
         if p.low && ret == "ptr" {
             f.rb.push_str(".cast($Lr)");

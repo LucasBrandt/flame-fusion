@@ -1,0 +1,10 @@
+Complex { re: 0.0, im: 1.0 } Complex { re: -1.0, im: 0.0 } true
+5
+Wide { parts: [7.999999999999998, 0.0] }
+10
+Div { quot: -3, rem: -3 }
+157073089682 2
+127.0.0.1
+Int(5) Plus
+[Complex { re: 1.0, im: 0.0 }, Complex { re: 2.0, im: 0.0 }, Complex { re: 3.0, im: 0.0 }]
+Div { quot: 2, rem: 1 }

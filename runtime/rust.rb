@@ -7090,9 +7090,19 @@ module Rust
     end
 
     # extern "C": the real thing, through Fiddle. `own`: how many arguments it has names for, if it was given more.
-    def ffi(name, args, ret, own = nil) = (@ffi ||= {})[own ? [name, *args] : name] ||= ffi_function(name, args, ret, own)
+    def ffi(name, args, ret, own = nil) = (@ffi ||= {})[[name, args, ret, own]] ||= ffi_function(name, args, ret, own)
 
+    # C's `float` and `bool` are other things to Fiddle than they are here.
     def ffi_function(name, args, ret, own)
+      f = ffi_raw(name, args, ret, own)
+      return f unless ret == :f32 || ret == :bool || args.include?(:bool)
+      lambda do |*given|
+        out = f.call(*given.map { |x| true.equal?(x) ? 1 : false.equal?(x) ? 0 : x })
+        ret == :f32 ? F32.new(out) : ret == :bool ? out & 255 != 0 : out
+      end
+    end
+
+    def ffi_raw(name, args, ret, own)
       load_fiddle
       types = args.map { |a| ffi_type(a) }
       return Fiddle::Function.new(Fiddle.dlopen(nil)[name], types, ffi_type(ret)) unless own
@@ -7104,6 +7114,7 @@ module Rust
       return Fiddle::TYPE_VOID if t == :void
       return Fiddle::TYPE_FLOAT if t == :f32
       return Fiddle::TYPE_DOUBLE if t == :f64
+      return Fiddle::TYPE_CHAR if t == :bool
       base = { i8: Fiddle::TYPE_CHAR, i16: Fiddle::TYPE_SHORT, i32: Fiddle::TYPE_INT, i64: Fiddle::TYPE_LONG_LONG, isize: Fiddle::TYPE_LONG_LONG }
       base[t] || (base[t.to_s.sub("usize", "isize").sub("u", "i").to_sym]&.-@) || Fiddle::TYPE_VOIDP
     end

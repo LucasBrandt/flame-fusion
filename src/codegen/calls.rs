@@ -400,9 +400,31 @@ impl Gen {
         is_word(text.trim_start_matches('@')) || is_digits(&text) || self.steady.contains(&text)
     }
 
+    // `Rust.ffi("div", [:i32, :i32], :by_value).call(a, b)`, with what C has to know of the struct.
+    fn by_value(&mut self, sig: &Sig) -> Sig {
+        let mut parts = sig.rb.split(":by_value").map(|s| s.to_string());
+        let mut rb = parts.next().unwrap();
+        let kinds = &rb.clone()[rb.find('[').unwrap()..];
+        let mut at = if kinds.contains(']') { sig.params.len() } else { kinds.matches(", ").count() };
+        for part in parts {
+            let t = if at < sig.params.len() { strip(&sig.params[at]) } else { strip(&sig.ret) };
+            rb.push_str(&self.type_ref(&t));
+            at = if part.contains(']') { sig.params.len() } else { at + part.matches(", ").count() };
+            rb.push_str(&part);
+        }
+        Sig { rb, ..sig.clone() }
+    }
+
     pub(super) fn fill(&mut self, sig: &Sig, recv: &str, callee: &Callee, args: &Vec<String>, ret: &Ty) -> String {
         if sig.rb.starts_with("Rust.ffi(\"pthread_") {
             self.wants_low = true; // a lock is where it is
+        }
+        if sig.rb.starts_with("Rust.ffi(") && sig.rb.contains(":by_value") {
+            if self.cx.low {
+                let sig = self.by_value(sig);
+                return self.fill(&sig, recv, callee, args, ret);
+            }
+            self.wants_low = true;
         }
         if let Some(why) = sig.rb.strip_prefix('?') {
             die(self.line, &format!("cannot call `{}`: {} is not supported", sig.name, why));

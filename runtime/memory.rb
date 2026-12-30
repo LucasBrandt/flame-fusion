@@ -593,6 +593,7 @@ module Rust
       super
     end
 
+    def numbered? = @variants.all? { |_, _, *fields| fields.empty? }
     def plain? = @variants.all? { |_, _, *fields| fields.all? { |_, type, _| type.plain? } }
 
     def copy(v)
@@ -2270,6 +2271,8 @@ module Rust
   class Foreigner
     def initialize(f, args, ret) = (@f, @args, @ret = f, args, ret)
 
+    def takes?(args, ret) = @args == args && @ret == ret
+
     # C writes what is left of its own output, and calls what it was given by `atexit`.
     def self.finish(code) = @used && Rust.ffi_function("exit", [:i32], :void, nil).call(code)
     def self.used = @used = true
@@ -2365,6 +2368,94 @@ module Rust
         f.call(*given.zip(args).map { |x, a| a == :ptr ? Ptr.new(FOREIGN, x.to_i, T::U8) : x })
       end
       @kept.last
+    end
+  end
+
+  # A C function that takes or gives back structs themselves. Fiddle has no word for that, but libffi, which it is
+  # made of, does: how to pass one, in which registers, is not the same on any two machines.
+  class ByValue < Foreigner
+    LEAVES = { "C" => 5, "c" => 6, "S<" => 7, "s<" => 8, "L<" => 9, "l<" => 10, "Q<" => 11, "q<" => 12, "e" => 2, "E" => 3 }.freeze
+
+    def initialize(name, args, ret, own)
+      raise Unsupported, "a struct for a C function with any number of arguments" if own
+      Rust.load_fiddle
+      lib = Fiddle.dlopen(nil)
+      word = Fiddle::TYPE_VOIDP
+      super(Fiddle::Function.new(lib["ffi_call"], [word] * 4, Fiddle::TYPE_VOID), args, ret)
+      @kept = []
+      @types = args.map { |t| told(t) }
+      @cif, @to, given = room(256), lib[name], told(ret)
+      way = RUBY_PLATFORM.match?(/x86_64/) ? 2 : 1 # FFI_DEFAULT_ABI
+      prepare = Fiddle::Function.new(lib["ffi_prep_cif"], [word, Fiddle::TYPE_INT, -Fiddle::TYPE_INT, word, word], Fiddle::TYPE_INT)
+      ok = prepare.call(@cif, way, args.size, given, words(@types)) == 0
+      # (libffi has worked out the sizes by now, by C's rules.)
+      [*args.zip(@types), [ret, given]].each { |t, at| ok &&= !t.is_a?(StructType) || Fiddle::Pointer.new(at)[0, 8].unpack1("Q") == t.size }
+      raise Unsupported, "a struct for `#{name}` that C would lay out in another way" unless ok
+    end
+
+    def room(size) = Fiddle::Pointer.malloc([size, 8].max, Fiddle::RUBY_FREE).tap { |p| @kept << p }
+    def words(list) = room(list.size * 8).tap { |p| p[0, list.size * 8] = list.pack("Q*") unless list.empty? }
+
+    # An `ffi_type`: size, alignment, what it is, and the fields if it is a struct.
+    def made(size, align, kind, fields = 0) = room(24).tap { |p| p[0, 24] = [size, align, kind, fields].pack("QSSx4Q") }.to_i
+
+    def told(t)
+      return made(1, 1, 0) if t == :void
+      return made(t.size, t.align, 13, words([*leaves(t), 0]).to_i) if t.is_a?(StructType)
+      code = code_of(t)
+      code ? made(size = [0].pack(code).bytesize, size, LEAVES[code]) : made(8, 8, 14)
+    end
+
+    # What pack calls it; nil for a pointer.
+    def code_of(t)
+      return "e" if t == :f32 || t.is_a?(SingleType)
+      return "E" if t == :f64
+      return "C" if t == :bool || t.is_a?(BoolType)
+      return { 1 => "C", 2 => "S<", 4 => "L<", 8 => "Q<" }[t.size] if t.is_a?(EnumType) && t.numbered?
+      return t.codes.chomp("*") if t.is_a?(ScalarType)
+      return if t.is_a?(HandleType) && t.size == 8 || t == :ptr
+      number = t.to_s.match(/\A([iu])(8|16|32|64|size)\z/) or raise Unsupported, "a `#{t.is_a?(Type) ? t.name : t}` for a C function"
+      code = { "8" => "C", "16" => "S<", "32" => "L<" }.fetch(number[2], "Q<")
+      number[1] == "i" ? code.downcase : code
+    end
+
+    def leaves(t)
+      case t
+      when StructType then t.parts(nil).sort_by(&:first).flat_map { |_, type, _| type.size == 0 ? [] : [type.is_a?(StructType) ? told(type) : leaves(type)].flatten }
+      when ArrayType then leaves(t.item) * t.count
+      else [told(t)]
+      end
+    end
+
+    def call(*args)
+      Foreigner.used
+      lent, @sizes = {}.compare_by_identity, []
+      given = args.zip(@args).map { |x, t| bytes(x, t, lent) }
+      size = @ret.is_a?(StructType) ? @ret.size : 8
+      out = Fiddle::Pointer.malloc([size, 8].max, Fiddle::RUBY_FREE)
+      @f.call(@cif, @to, out, given.map { |s| Fiddle::Pointer[s] }.map(&:to_i).pack("Q*"))
+      lent.each { |mem, (copy, before)| give_back(mem, copy, before) }
+      return if @ret == :void
+      return FOREIGN.load(out.to_i, @ret) if @ret.is_a?(Type)
+      return ours(out[0, 8].unpack1("Q"), lent) if @ret == :ptr
+      x = out[0, 8].unpack1(code_of(@ret))
+      @ret == :bool ? x != 0 : @ret == :f32 ? F32.new(x) : x
+    ensure
+      lent&.each_value { |copy, _| Fiddle.free(copy.to_i) }
+    end
+
+    def bytes(x, t, lent)
+      case t
+      when StructType, ArrayType
+        t.parts(x).each_with_object("\0".b * t.size) { |(at, type, key), all| all[at, type.size] = bytes(t.sub(x, key).v, type, lent) if type.size > 0 }
+      when Type
+        return [x.is_a?(Ptr) ? lend(x, lent) : 0].pack("Q") if t.is_a?(HandleType) && (x.nil? || t.kind == :ptr)
+        raise Unsupported, "a `#{t.name}` in a struct for a C function" if t.is_a?(HandleType)
+        t.bytes(x).pack("C*")
+      else
+        code = code_of(t)
+        [code.nil? ? lend(x, lent) : t == :bool ? (x ? 1 : 0) : x.is_a?(F32) ? x.to_f : x].pack(code || "Q").ljust(8, "\0")
+      end
     end
   end
 
@@ -2470,7 +2561,12 @@ module Rust
 
     def ffi(name, args, ret, own = nil)
       return (@ffi ||= {})[name] ||= Pthread.new(name) if name.start_with?("pthread_") && Pthread.method_defined?(name)
-      (@ffi ||= {})[own ? [name, *args] : name] ||= Foreigner.new(ffi_function(name, args, ret, own), args, ret)
+      # (Two declarations of one function may differ in the types.)
+      known = (@ffi ||= {})[name]
+      return known if known && !own && known.takes?(args, ret)
+      made = @ffi[[name, args, ret, own]] ||= [*args, ret].any?(Type) ? ByValue.new(name, args, ret, own) : Foreigner.new(ffi_function(name, args, ret, own), args, ret)
+      own ? made : @ffi[name] ||= made
+      made
     end
   end
 
