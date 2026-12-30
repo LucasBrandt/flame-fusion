@@ -3289,6 +3289,23 @@ impl Parser {
                         e.kind = ExprKind::Path(Path { gens: Vec::new(), ..p });
                     }
                 }
+                // `Rc::pin(x)` is a new Rc in a Pin.
+                if let (ExprKind::Path(p), 1) = (&e.kind, args.len()) {
+                    if let [.., of, name] = &p.canon[..] {
+                        if name == "pin" && (of == "Rc" || of == "Arc") && p.owner.is_none() && !self.prog.structs.iter().any(|s| s.name == *of) {
+                            let mut to = p.clone();
+                            for names in [&mut to.canon, &mut to.segs] {
+                                names.pop();
+                                names.push("new".to_string());
+                            }
+                            e.kind = ExprKind::Path(to);
+                            let made = self.mk(line, ExprKind::Call(boxed(e), args));
+                            args = vec![made];
+                            let path = self.path_of(vec!["Pin".to_string(), "new_unchecked".to_string()], String::new());
+                            e = self.mk(line, ExprKind::Path(path));
+                        }
+                    }
+                }
                 let same = match &e.kind {
                     ExprKind::Path(p) if p.canon == ["IntoIterator", "into_iter"] && p.owner.is_none() && args.len() == 1 && self.edition(self.pos - 1) > 2018 => &["into_iter"],
                     ExprKind::Path(p) if args.len() == 1 && !self.own_trait_in(p) => by_method(p),

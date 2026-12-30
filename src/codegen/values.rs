@@ -638,6 +638,9 @@ impl Gen {
         if is_int(&fname) && is_signed(&fname) && ["dyn LowerHex", "dyn UpperHex", "dyn Binary", "dyn Octal"].contains(&name.as_str()) {
             return radix_view(&s, &fname, "x");
         }
+        if !tells_apart() && self.cx.pinned_traits.contains(&name[4..]) && name.starts_with("dyn ") {
+            finer(APART); // is it a Pin?
+        }
         // What is behind the outer pointer becomes the object, and that may be a reference with an impl of
         // its own: `Box::new(&circle)`, or a `&&dyn Shape` as `&dyn Shape`.
         let object = match (have, want) {

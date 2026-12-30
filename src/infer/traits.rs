@@ -166,7 +166,7 @@ impl Cx {
                     let itself = args.is_empty() || OPERATORS.contains(&n.as_str()) && args.iter().all(is_binding);
                     let fits = if itself { self.has_with_itself(&t, n) } else { self.fits(&t, n, if n == "Future" { &none } else { &args }) };
                     // (A Box leads to what is in it, whether that leads anywhere or not.)
-                    let leads = (n == "Deref" || n == "DerefMut") && is_mark(&self.raw(&t), "Box");
+                    let leads = (n == "Deref" || n == "DerefMut") && (is_mark(&self.raw(&t), "Box") || is_held(&self.raw(&t)));
                     bound && (fits || leads || self.forwards(&t, n))
                 }
                 // A `&mut F` can be called like the F.

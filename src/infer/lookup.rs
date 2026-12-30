@@ -1110,16 +1110,8 @@ impl Cx {
         }
         let n = con_name(t);
         let n = if is_error(&n) { "dyn Error" } else { n.trim_start_matches("std::") };
-        let (of, _, kind) = UNLEARNED.iter().find(|(of, m, _)| *m == name && *of == n)?;
-        let item = payload(t).first().map(|x| self.shallow(x));
-        let fits = match *of {
-            "*ptr" => item.is_some_and(|x| is_slice(&x)),
-            "Cell" | "MaybeUninit" => item.is_some_and(|x| is_con(&x, "Array")),
-            "Iter" => payload(t).get(2).is_some_and(|k| of_some_iters(name) == Some(con_name(k).as_str())),
-            "CString" | "CStr" => self.std_in_scope("Index"),
-            _ => true,
-        };
-        Some(*kind).filter(|_| fits)
+        let (_, _, kind) = UNLEARNED.iter().find(|(of, m, _)| *m == name && *of == n)?;
+        Some(*kind)
     }
 
     fn elsewhere(&self, t: &Ty, name: &str) -> Option<SelfKind> {

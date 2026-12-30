@@ -194,6 +194,7 @@ pub struct Cx {
     named: HashMap<String, usize>, // how many methods of the program have this name
     for_any: HashSet<String>, // the methods that some `impl<T> Tr for T` has
     for_pins: HashSet<String>, // those that an `impl Tr for Pin<P>` has, unless it leaves them to what is pinned
+    pub pinned_traits: HashSet<String>, // the traits with such an impl
     for_boxed_pins: HashSet<String>, // and those of whatever is there for a `Pin<Box<T>>`
     assoc_of: HashMap<String, String>, // what the impls say their associated types are
     pub mixed_fns: Vec<String>, // functions that share a variable with others, by the names in their types

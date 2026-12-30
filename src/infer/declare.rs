@@ -231,6 +231,9 @@ impl Cx {
             self.for_boxed_pins.extend(im.fns.iter().map(|f| f.name.clone()));
             self.for_boxed_pins.extend(self.traits.get(trait_name).iter().flat_map(|t| t.fns.iter().map(|f| f.name.clone())));
         }
+        if user && is_mark(self_ty, "Pin") && !(im.fns.len() == self.traits.get(trait_name).map_or(0, |t| t.fns.len()) && im.fns.iter().all(|f| crate::program::hands_on(f))) {
+            self.pinned_traits.insert(trait_name.to_string());
+        }
         for a in &info.assoc {
             self.with_assoc.entry(a.name.clone()).or_insert_with(Vec::new).push(info.clone());
         }
