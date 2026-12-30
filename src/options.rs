@@ -133,7 +133,7 @@ impl Gen {
         let Some(item) = self.or_nil(recv, &s[..dot]) else {
             return s;
         };
-        let simple = args.first().is_some_and(|x| matches!(&x.kind, ExprKind::Int(_, _) | ExprKind::Str(_) | ExprKind::Char(_) | ExprKind::Float(_)) || matches!(&x.kind, ExprKind::Path(p) if p.segs.len() == 1 && self.name_of(&p.segs[0]).is_some()));
+        let simple = args.first().is_some_and(|x| matches!(&x.kind, ExprKind::Int(_, _) | ExprKind::Str(_) | ExprKind::Char(_) | ExprKind::Float(_)) || matches!(&x.kind, ExprKind::Path(p) if p.segs.len() == 1 && self.variable(p).is_some()));
         match (called, given) {
             ("unwrap", None) => format!("({} || None.unwrap)", item),
             ("expect", Some(why)) if simple => format!("({} || None.expect({}))", item, why),

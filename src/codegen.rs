@@ -949,7 +949,7 @@ impl Gen {
             }
             ExprKind::Array(items, _) => format!("[{}]", self.vals(items).join(", ")),
             // `[LIST; 3]` makes a new one each time.
-            ExprKind::Repeat(x, n, false) if matches!(&x.kind, ExprKind::Path(p) if self.name_of(&p.segs[0]).is_none()) && self.cx.has_drop_glue(&self.own_ty(x), 0) => {
+            ExprKind::Repeat(x, n, false) if matches!(&x.kind, ExprKind::Path(p) if self.variable(p).is_none()) && self.cx.has_drop_glue(&self.own_ty(x), 0) => {
                 let (n, x) = (self.rv(n), (self.val(x), matches!(&x.kind, ExprKind::Path(p) if self.is_const(p))));
                 if n == "0" && !x.1 { format!("(Rust.drop({}); [])", x.0) } else { format!("Array.new({}) {{ {} }}", n, x.0) }
             }
@@ -1393,7 +1393,7 @@ impl Gen {
 
 // `self = self.arg(x)`, which Ruby allows for anything but self.
 fn replaces_self(body: &Block) -> bool {
-    let is_self = |e: &Expr| matches!(&e.kind, ExprKind::Path(p) if p.segs.len() == 1 && p.segs[0] == "self");
+    let is_self = |e: &Expr| matches!(&e.kind, ExprKind::Path(p) if p.is_self());
     let mut found = false;
     walk_block(body, &mut |e| match &e.kind {
         ExprKind::Assign(_, to, _) if is_self(to) => found = true,

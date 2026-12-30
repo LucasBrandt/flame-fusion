@@ -195,12 +195,12 @@ impl Gen {
             return format!("->(x) {{ {} }}", copy.unwrap_or("x".to_string()));
         }
         if p.segs.len() == 1 {
-            if p.segs[0] == "self" {
+            if p.is_self() {
                 let n = self.self_name.clone();
                 self.used.push(n.clone());
                 return n;
             }
-            if let Some(n) = self.name_of(&p.segs[0]) {
+            if let Some(n) = self.variable(p) {
                 self.used.push(n.clone());
                 return n;
             }
@@ -1025,7 +1025,7 @@ impl Gen {
     pub(super) fn call(&mut self, e: &Expr, f: &Expr, args: &Vec<Expr>) -> String {
         let out = self.own_ty(e);
         if let ExprKind::Path(p) = &f.kind {
-            let is_local = p.segs.len() == 1 && self.name_of(&p.segs[0]).is_some();
+            let is_local = p.segs.len() == 1 && self.variable(p).is_some();
             if !is_local {
                 let n = p.segs.len();
                 if n > 1 && (p.segs[n - 2] == "Box" || p.segs[n - 2] == "Pin") && self.cx.calls.get(&f.id).is_none() {
@@ -1159,7 +1159,7 @@ impl Gen {
             }
         }
         let spent = match &f.kind {
-            ExprKind::Path(p) if p.segs.len() == 1 => self.name_of(&p.segs[0]).map(|n| self.single_use.contains(&n)).unwrap_or(false),
+            ExprKind::Path(p) if p.segs.len() == 1 => self.variable(p).map(|n| self.single_use.contains(&n)).unwrap_or(false),
             _ => false,
         };
         if self.any_drop && (spent || self.cx.once.contains(&e.id)) && !matches!(self.own_ty(f), Ty::Ref(_) | Ty::RefMut(_)) {

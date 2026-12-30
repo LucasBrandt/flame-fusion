@@ -319,7 +319,7 @@ impl Gen {
     // Of what takes no room, only a variable is somewhere: a Box or a constant of it is nowhere.
     pub fn with_a_place(&self, e: &Expr, s: String) -> String {
         let ExprKind::Path(p) = &e.kind else { return s };
-        let variable = p.segs[0] != "self" && (self.name_of(&p.segs[0]).is_some() || self.is_static(p));
+        let variable = !p.is_self() && (self.variable(p).is_some() || self.is_static(p));
         if variable && self.holds_nothing(&self.exact_ty(e)) { format!("Rust::Mem.named({})", s) } else { s }
     }
 
@@ -341,7 +341,7 @@ impl Gen {
                     let n = self.with_a_place(e, n);
                     return format!("Rust::Ptr.of({}, {})", n, ty);
                 }
-                if p.segs.len() == 1 && (self.name_of(&p.segs[0]).is_some() || n == "this" && p.segs[0] == "self") {
+                if p.segs.len() == 1 && (self.variable(p).is_some() || n == "this" && p.is_self()) {
                     return self.local_place(&n, "at", &ty);
                 }
                 if n.starts_with('$') {
@@ -497,7 +497,7 @@ impl Gen {
                 return format!("Rust::Ptr.of({}, {})", s, ty);
             }
             if let ExprKind::Path(p) = &inner.kind {
-                if p.segs.len() == 1 && self.name_of(&p.segs[0]).is_some() {
+                if p.segs.len() == 1 && self.variable(p).is_some() {
                     let n = self.expr(inner);
                     self.box_seen(&n, if self.lending { Seen::Lent } else { Seen::Pointed }, inner.line);
                     return self.local_place(&n, "box", ty);

@@ -146,6 +146,11 @@ impl Gen {
         self.named(name).map(|n| (n.at, n.is_mut))
     }
 
+    // The variable that this path is. (`uri::HTTP` is none, even if there is one called `uri`.)
+    pub fn variable(&self, p: &Path) -> Option<String> {
+        if p.segs.len() == 1 { self.name_of(&p.segs[0]) } else { None }
+    }
+
     pub fn name_of(&self, name: &str) -> Option<String> {
         self.named(name).map(|n| n.ruby.clone())
     }

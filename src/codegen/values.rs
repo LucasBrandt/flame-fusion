@@ -225,7 +225,7 @@ impl Gen {
         let e = self.inner_place(e);
         match &e.kind {
             ExprKind::Path(p) => {
-                if p.segs[0] == "self" || self.name_of(&p.segs[0]).is_some() {
+                if p.is_self() || self.variable(p).is_some() {
                     return true;
                 }
                 if !self.is_const(p) || self.cx.calls.get(&e.id).is_some() {
@@ -372,7 +372,7 @@ impl Gen {
         let e = self.inner_place(e);
         // A constant is a new value wherever it is mentioned, and if that has a destructor it shows.
         let made = match &e.kind {
-            ExprKind::Path(p) => self.destructors && self.name_of(&p.segs[0]).is_none() && p.segs[0] != "self" && self.is_place(e) && !self.is_static(p),
+            ExprKind::Path(p) => self.destructors && self.variable(p).is_none() && !p.is_self() && self.is_place(e) && !self.is_static(p),
             _ => false,
         };
         let made = made && { let t = self.own_ty(e); self.needs_drop(&t) };
@@ -908,7 +908,7 @@ impl Gen {
                 return self.copied(&s, &t);
             }
             if let ExprKind::Path(p) = &e.kind {
-                let local = p.segs[0] == "self" || self.name_of(&p.segs[0]).is_some();
+                let local = p.is_self() || self.variable(p).is_some();
                 if !local {
                     let s = self.coerced(e);
                     let fresh = match &t {
@@ -939,7 +939,7 @@ impl Gen {
                     }
                     self.reused = self.reused || !self.loops.is_empty();
                     self.given.entry(n.clone()).or_insert(e.id);
-                    if self.found.is_known("copied closures") && p.segs[0] != "self" {
+                    if self.found.is_known("copied closures") && !p.is_self() {
                         self.clones_code = true;
                         return format!("Rust.handed({}) {{ {} = nil }}", n, n);
                     }
@@ -969,7 +969,7 @@ impl Gen {
             ExprKind::Path(p) => {
                 let n = self.expr(e);
                 // (A constant stays, and what is moved is a new one.)
-                let constant = p.segs[0] != "self" && self.name_of(&p.segs[0]).is_none();
+                let constant = !p.is_self() && self.variable(p).is_none();
                 if n == "self" || constant { n } else { format!("Rust.moved({}, {} = nil)", n, n) }
             }
             ExprKind::Unary(_, inner) => match self.own_ty(inner) {
@@ -990,7 +990,7 @@ impl Gen {
     // This Box goes somewhere else, or something else comes in its place.
     pub fn box_moves(&mut self, e: &Expr) {
         match &e.kind {
-            ExprKind::Path(p) if p.segs.len() == 1 && self.name_of(&p.segs[0]).is_some() => {
+            ExprKind::Path(p) if p.segs.len() == 1 && self.variable(p).is_some() => {
                 let n = self.expr(e);
                 self.box_seen(&n, Seen::Moved, e.line);
             }

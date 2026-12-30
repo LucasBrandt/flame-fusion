@@ -120,9 +120,9 @@ impl Gen {
                 let t = self.own_ty(e);
                 if !looked_at.contains(&e.id) && matches!(t, Ty::Con(_, _)) && !self.cx.is_copy(&t) {
                     // `let item = made(&item);` in there is about another variable.
-                    let outer = p.segs[0] == "self" || self.cx.meant.get(&x.id).is_none_or(|at| self.scopes.iter().any(|s| s.names.iter().any(|n| n.at == *at)));
+                    let outer = p.is_self() || self.cx.meant.get(&x.id).is_none_or(|at| self.scopes.iter().any(|s| s.names.iter().any(|n| n.at == *at)));
                     if outer {
-                        out.extend(if p.segs[0] == "self" { Some(self.self_name.clone()) } else { self.name_of(&p.segs[0]) });
+                        out.extend(if p.is_self() { Some(self.self_name.clone()) } else { self.variable(p) });
                     }
                 }
             }
@@ -239,7 +239,7 @@ impl Gen {
                     parts.insert(x.id);
                 }
             }
-            ExprKind::Path(p) if !parts.contains(&e.id) => out.extend(self.name_of(&p.segs[0])),
+            ExprKind::Path(p) if !parts.contains(&e.id) => out.extend(self.variable(p)),
             _ => {}
         });
         out
@@ -248,14 +248,14 @@ impl Gen {
     // Since 2021 a closure captures `pair.0`, not all of pair, if that is all it mentions. (Not from
     // behind a Box, and not out of something with a Drop of its own.) The paths, as Ruby symbols.
     pub(super) fn taken_parts(&self, body: &Expr) -> HashMap<String, String> {
-        let named = |n: &String| if n == "self" { Some(self.self_name.clone()) } else { self.name_of(n) };
+        let named = |p: &Path| if p.is_self() { Some(self.self_name.clone()) } else { self.variable(p) };
         let mut inside: HashSet<usize> = HashSet::new();
         let mut out: HashMap<String, Vec<(String, bool)>> = HashMap::new();
         let mut whole: HashSet<String> = HashSet::new();
         let pats = crate::ast::patterns_of(body);
         walk(body, &mut |e| match &e.kind {
             ExprKind::Path(p) if !inside.contains(&e.id) && pats.contains_key(&e.id) => {
-                if let Some(n) = named(&p.segs[0]) {
+                if let Some(n) = named(p) {
                     let parts = self.parts_matched(e, &pats[&e.id]);
                     if parts.iter().any(|(path, _)| path.is_empty()) {
                         whole.insert(n);
@@ -284,7 +284,7 @@ impl Gen {
                     x = inner;
                 }
                 if let ExprKind::Path(p) = &x.kind {
-                    if let Some(n) = named(&p.segs[0]) {
+                    if let Some(n) = named(p) {
                         path.reverse();
                         if path.is_empty() {
                             whole.insert(n);
@@ -296,7 +296,7 @@ impl Gen {
                     }
                 }
             }
-            ExprKind::Path(p) if !inside.contains(&e.id) => whole.extend(named(&p.segs[0])),
+            ExprKind::Path(p) if !inside.contains(&e.id) => whole.extend(named(p)),
             _ => {}
         });
         let mut texts = HashMap::new();
@@ -335,7 +335,7 @@ impl Gen {
         let mut found: Vec<(String, Ty)> = Vec::new();
         walk(body, &mut |e| {
             if let ExprKind::Path(p) = &e.kind {
-                if let Some(n) = self.name_of(&p.segs[0]) {
+                if let Some(n) = self.variable(p) {
                     found.push((n, self.own_ty(e)));
                 }
             }

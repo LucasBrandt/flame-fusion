@@ -295,7 +295,7 @@ impl Gen {
     pub(super) fn is_printable(&self, e: &Expr) -> bool {
         match &e.kind {
             ExprKind::Ref(_, x) => self.is_printable(x),
-            ExprKind::Path(p) if p.segs.len() == 1 => self.name_of(&p.segs[0]).and_then(|n| self.iters.get(&n)).map(|init| self.is_printable(init)).unwrap_or(false),
+            ExprKind::Path(p) if p.segs.len() == 1 => self.variable(p).and_then(|n| self.iters.get(&n)).map(|init| self.is_printable(init)).unwrap_or(false),
             ExprKind::Call(f, _) => match (&f.kind, self.cx.calls.get(&f.id)) {
                 (ExprKind::Path(p), Some(c)) => self.cx.sigs[c.sig].owner == "iter" && ["repeat", "repeat_n", "once", "successors", "empty"].contains(&p.segs[p.segs.len() - 1].as_str()),
                 _ => false,

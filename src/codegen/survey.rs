@@ -46,7 +46,7 @@ pub(super) fn holds_for_same(e: &Expr, other: &str) -> bool {
 // Is `b` what `a` is, with `other` for `self`?
 pub(super) fn mirrors(a: &Expr, b: &Expr, other: &str) -> bool {
     match (&a.kind, &b.kind) {
-        (ExprKind::Path(p), ExprKind::Path(q)) => p.segs.len() == 1 && p.segs[0] == "self" && q.segs.len() == 1 && q.segs[0] == other,
+        (ExprKind::Path(p), ExprKind::Path(q)) => p.is_self() && q.segs.len() == 1 && q.segs[0] == other,
         (ExprKind::Field(x, n), ExprKind::Field(y, m)) => n == m && mirrors(x, y, other),
         (ExprKind::Method(x, n, _, xs), ExprKind::Method(y, m, _, ys)) => n == m && xs.is_empty() && ys.is_empty() && mirrors(x, y, other),
         (ExprKind::Ref(_, x), ExprKind::Ref(_, y)) => mirrors(x, y, other),
@@ -101,7 +101,7 @@ pub(super) fn just_looks(b: &Block) -> bool {
         ExprKind::Path(p) => plain = plain && p.segs[p.segs.len() - 1] != "MAX",
         ExprKind::Field(_, _) | ExprKind::Tuple(_) | ExprKind::Int(_, _) | ExprKind::Block(_) => {}
         ExprKind::Call(f, _) => plain = plain && matches!(&f.kind, ExprKind::Path(p) if p.segs[p.segs.len() - 1] == "Some"),
-        ExprKind::Method(x, m, _, _) => plain = plain && ["len", "size_hint"].contains(&m.as_str()) && !matches!(&x.kind, ExprKind::Path(p) if p.segs[0] == "self"),
+        ExprKind::Method(x, m, _, _) => plain = plain && ["len", "size_hint"].contains(&m.as_str()) && !matches!(&x.kind, ExprKind::Path(p) if p.is_self()),
         _ => plain = false,
     });
     plain
@@ -274,7 +274,7 @@ impl Gen {
             }
             if let Some(b) = &f.body {
                 walk_block(b, &mut |e| match &e.kind {
-                    ExprKind::Method(x, m, _, _) => one = one || m == other && matches!(&x.kind, ExprKind::Path(p) if p.segs[0] == "self"),
+                    ExprKind::Method(x, m, _, _) => one = one || m == other && matches!(&x.kind, ExprKind::Path(p) if p.is_self()),
                     ExprKind::Path(p) => one = one || p.segs.len() > 1 && p.segs[p.segs.len() - 1] == other,
                     _ => {}
                 });

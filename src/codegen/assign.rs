@@ -345,7 +345,7 @@ impl Gen {
             return s;
         }
         let v = self.val(b);
-        let variable = matches!(&a.kind, ExprKind::Path(p) if self.name_of(&p.segs[0]).is_some());
+        let variable = matches!(&a.kind, ExprKind::Path(p) if self.variable(p).is_some());
         // If both go wrong, the value does so first.
         let both = matches!(&a.kind, ExprKind::Index(_, i) if self.overflows(i)) && self.overflows(b);
         if variable || !both && self.simple_place(a) && !self.disturbs(b) && !(self.is_global(a) && self.reaches_out(b)) || !both && self.repeatable(b) && !self.disturbs(a) {
@@ -371,7 +371,7 @@ impl Gen {
             let ExprKind::Ref(true, x) = &a.kind else {
                 return None;
             };
-            let named = |x: &Expr| matches!(&x.kind, ExprKind::Path(p) if p.segs.len() == 1 && (p.segs[0] == "self" || self.name_of(&p.segs[0]).is_some()));
+            let named = |x: &Expr| matches!(&x.kind, ExprKind::Path(p) if p.segs.len() == 1 && (p.is_self() || self.variable(p).is_some()));
             let mut at = &**x;
             while let ExprKind::Field(b, _) = &at.kind {
                 at = b;
@@ -407,7 +407,7 @@ impl Gen {
         if to.len() != from.len() || to.len() < 2 || self.any_drop && to.iter().any(|x| self.needs_drop(&self.own_ty(x))) || to.iter().any(|x| matches!(&x.kind, ExprKind::Path(p) if p.segs[0] == "_")) {
             return None;
         }
-        if !to.iter().all(|x| matches!(&x.kind, ExprKind::Path(_)) || matches!(&x.kind, ExprKind::Field(s, _) if matches!(&s.kind, ExprKind::Path(p) if p.segs[0] == "self"))) {
+        if !to.iter().all(|x| matches!(&x.kind, ExprKind::Path(_)) || matches!(&x.kind, ExprKind::Field(s, _) if matches!(&s.kind, ExprKind::Path(p) if p.is_self()))) {
             return None;
         }
         let mut names = Vec::new();
@@ -531,7 +531,7 @@ impl Gen {
     // Does this look at a variable?
     pub(super) fn reads(&self, e: &Expr) -> bool {
         let mut any = false;
-        walk(e, &mut |x| any = any || matches!(&x.kind, ExprKind::Path(p) if p.segs[0] == "self" || self.name_of(&p.segs[0]).is_some() || self.is_static(p)));
+        walk(e, &mut |x| any = any || matches!(&x.kind, ExprKind::Path(p) if p.is_self() || self.variable(p).is_some() || self.is_static(p)));
         any
     }
 
@@ -587,7 +587,7 @@ impl Gen {
     // Is this in a `static`, or behind a raw pointer, where any function might get at it?
     pub fn is_global(&self, e: &Expr) -> bool {
         match &e.kind {
-            ExprKind::Path(p) => self.name_of(&p.segs[0]).is_none() && self.is_static(p),
+            ExprKind::Path(p) => self.variable(p).is_none() && self.is_static(p),
             ExprKind::Unary(_, b) if is_con(&self.own_ty(b), "*ptr") => true,
             ExprKind::Field(b, _) | ExprKind::Unary(_, b) | ExprKind::Index(b, _) => self.is_global(b),
             _ => false,

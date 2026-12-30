@@ -106,7 +106,7 @@ impl Gen {
         let mut fine = !f.is_async && f.params.iter().all(|p| matches!(p.pat.kind, PatKind::Bind(_, _, RefKind::Move, None) | PatKind::Wild));
         match &f.body {
             Some(b) => {
-                let named = |p: &Path| p.segs[0] == "self" || f.params.iter().any(|q| matches!(&q.pat.kind, PatKind::Bind(n, _, _, _) if n.split('#').next() == p.segs[0].split('#').next()));
+                let named = |p: &Path| p.is_self() || f.params.iter().any(|q| matches!(&q.pat.kind, PatKind::Bind(n, _, _, _) if n.split('#').next() == p.segs[0].split('#').next()));
                 walk_block(b, &mut |x| match &x.kind {
                     ExprKind::Closure(_, body, _) => walk(body, &mut |x| fine = fine && !matches!(&x.kind, ExprKind::Path(p) if named(p)) && !matches!(&x.kind, ExprKind::Macro(_, _) | ExprKind::Format(_))),
                     ExprKind::Async(_, _) => fine = false,

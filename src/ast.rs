@@ -27,6 +27,13 @@ pub struct Path {
     pub owner: Option<Ty>, // <Owner as Trait>::name
 }
 
+impl Path {
+    // (`self::NAME` is something else.)
+    pub fn is_self(&self) -> bool {
+        self.segs.len() == 1 && self.segs[0] == "self"
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Expr {
     pub id: usize,
