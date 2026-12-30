@@ -224,6 +224,7 @@ pub fn method_ident(name: &str) -> String {
         "singleton_class", "deep_dup", "bit_dup", "thaw", "initialize_copy", "instance_variables", "is_a", "respond_to", "move_out",
         "order_key", "drop_fields", "__id__", "__send__", "define_singleton_method", "instance_exec", "instance_variable_set",
         "method_missing", "define_fields", "write_fields", "field_names", "positional", "rust_name", "specialize", "named_in_rust",
+        "to_ary", "to_hash", "to_int", "to_io", "to_open", "to_path", "to_proc", "to_regexp", "to_str", // Ruby asks anybody for these
         "tuple_fields", "inherited", "constants", "const_set", "attr_reader", "attr_writer", "instance_methods",
         "instance_method", "remove_instance_variable", "module_eval", "clamp", "debug", "variant", "tuple", "unit", "named", "name", "define_method", "private",
         "public", "include", "loop", "exit", "sleep", "rand", "format", "eql", "equal", "clone", "frozen", "coerce",

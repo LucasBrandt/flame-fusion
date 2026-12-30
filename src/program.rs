@@ -1239,8 +1239,10 @@ impl Gen {
             let value = self.attempt(|g| {
                 g.cx.enter_const(&job.id, &job.env, job.at.as_ref());
                 g.cx.infer_const(&job.value, &job.ty);
-                g.cx.note_closures(&Block { stmts: Vec::new(), tail: Some(Box::new(job.value.clone())) });
+                let body = std::rc::Rc::new(Block { stmts: Vec::new(), tail: Some(Box::new(job.value.clone())) });
+                g.cx.note_closures(&body);
                 g.reset();
+                g.in_const = Some(body);
                 // Whatever the function before was.
                 g.tracked = false;
                 g.cx.in_lib = is_lib_line(job.value.line);

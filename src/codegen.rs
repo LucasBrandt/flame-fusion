@@ -223,6 +223,9 @@ pub struct Gen {
     pub tracks: bool,   // there is anything at all to drop: guards count too
     drop_memo: HashMap<String, bool>,
     found_inside: RefCell<HashMap<String, bool>>, // answers of `inside`
+    parted: RefCell<Vec<(String, String)>>, // see `note_parts`
+    pub in_const: Option<Rc<Block>>, // what is compiled now, if that is no function
+    pub looks: RefCell<(usize, HashSet<usize>)>, // for which function this was found out, see `only_looked_at`
     pub formatted: HashSet<String>, // what has been formatted as what, see `formats_as`
     listed: Option<(String, String)>, // the last `list.iter.map { .. }`, and `list.map { .. }`
     loud: HashSet<String>, // functions that may borrow a RefCell
@@ -313,6 +316,8 @@ impl Gen {
         self.let_from = 0;
         self.prologue = Vec::new();
         self.takes = Vec::new();
+        self.parted.borrow_mut().clear();
+        self.in_const = None;
         self.fn_count += 1;
         self.temps = Vec::new();
         self.operands.clear();
@@ -627,7 +632,7 @@ impl Gen {
         }
     }
 
-    fn binds_mut(&self, p: &Pat) -> bool {
+    pub fn binds_mut(&self, p: &Pat) -> bool {
         p.has(&|x| matches!(x.kind, PatKind::Bind(_, _, _, _)) && self.cx.ref_binds.get(&x.id) == Some(&RefKind::Mut))
     }
 
@@ -855,6 +860,7 @@ impl Gen {
                     let test = self.test_item(inner, &s, p);
                     self.only_test = outer;
                     self.takes_whole(inner, &s, p);
+                    self.note_parts(inner, p);
                     test
                 };
                 let test = if self.chained || self.in_matches { self.opened(test, p) } else { test };

@@ -159,8 +159,7 @@ impl Gen {
         let last = p.canon[p.canon.len() - 1].clone();
         if p.canon.len() < 2 {
             if self.cx.consts.contains_key(&last) {
-                let s = self.const_ref(&last, None);
-                return self.mentioned(e, p, s);
+                return self.const_ref(&last, None);
             }
             die(e.line, &format!("cannot find `{}`", last));
         }
@@ -182,12 +181,10 @@ impl Gen {
         };
         if let Some((at, t)) = at {
             self.tell_twin_consts(&at, &last);
-            let s = self.const_ref(&at.key.clone(), Some((at, t)));
-            return self.mentioned(e, p, s);
+            return self.const_ref(&at.key.clone(), Some((at, t)));
         }
         if self.cx.consts.contains_key(&last) {
-            let s = self.const_ref(&last, None);
-            return self.mentioned(e, p, s);
+            return self.const_ref(&last, None);
         }
         die(e.line, &format!("cannot find `{}`", p.segs.join("::")))
     }
@@ -308,10 +305,7 @@ impl Gen {
             }
         }
         let name = self.path_const(e, p);
-        // Every mention of a `const` is a new value, which shows if it can change in place.
-        let fixed = self.is_static(p);
-        let t = self.cx.full(&self.cx.types[e.id]);
-        if !fixed && self.shifts(&t) { self.copied(&name, &t) } else { name }
+        self.mentioned(e, p, name)
     }
 
     // A function used as a value, where Ruby has none. It is the same one wherever it is mentioned, if

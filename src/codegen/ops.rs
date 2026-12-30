@@ -1,7 +1,7 @@
 // Operators, casts, and `From`, `Into` and `?`.
 use super::*;
 
-pub(super) fn is_comparison(e: &Expr) -> bool {
+pub fn is_comparison(e: &Expr) -> bool {
     match &e.kind {
         ExprKind::Binary(op, _, _) => compares(op),
         _ => false,

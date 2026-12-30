@@ -249,9 +249,18 @@ impl Gen {
         }
     }
 
-    // Every mention of a `const` makes a value of its own, and one with a Drop shows it.
+    // Every mention of a `const` makes a value of its own. One with a Drop shows it, and one that can change.
     pub(super) fn is_new_each_time(&self, p: &Path, e: &Expr) -> bool {
-        self.any_drop && !self.is_static(p) && self.has_glue(&self.cx.full(&self.cx.types[e.id]))
+        if self.is_static(p) {
+            return false;
+        }
+        let t = self.cx.full(&self.cx.types[e.id]);
+        self.any_drop && self.has_glue(&t) || self.shifts(&t) || !self.cx.is_copy(&t) && self.can_change(&t) && !self.only_looked_at(e)
+    }
+
+    // Is there an object in this that somebody who owns it can change?
+    fn can_change(&self, t: &Ty) -> bool {
+        self.inside("can change", t, &|_| true, &|x| self.kind(x) == Kind::InPlace || self.cx.enums.get(&con_name(x)).is_some_and(|e| self.cx.is_user(&e.name) && e.variants.iter().any(|v| !v.fields.is_empty())))
     }
 
     // Is there something with a Drop in a value of this type?

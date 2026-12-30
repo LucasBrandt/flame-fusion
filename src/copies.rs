@@ -1,8 +1,9 @@
 // `f(p)` for a p that is Copy: the function gets the very object instead of a copy, if nobody can change it while
 // the function runs. (Whatever the function keeps of it, or changes, it copies itself.)
 use crate::ast::*;
-use crate::codegen::Gen;
+use crate::codegen::{is_comparison, Gen};
 use crate::infer::*;
+use std::collections::HashSet;
 
 // The variable and the fields that a place is made of, unless something has to be worked out on the way.
 fn steps(e: &Expr) -> Option<Vec<&str>> {
@@ -19,11 +20,18 @@ fn steps(e: &Expr) -> Option<Vec<&str>> {
 }
 
 fn root(e: &Expr) -> Option<&str> {
-    match &e.kind {
-        ExprKind::Index(a, _) | ExprKind::Field(a, _) => root(a),
-        ExprKind::Unary(op, a) if op == "*" => root(a),
+    match &base(e).kind {
         ExprKind::Path(p) if p.segs.len() == 1 => Some(&p.segs[0]),
         _ => None,
+    }
+}
+
+// What this is a part of.
+fn base(e: &Expr) -> &Expr {
+    match &e.kind {
+        ExprKind::Index(a, _) | ExprKind::Field(a, _) => base(a),
+        ExprKind::Unary(op, a) if op == "*" => base(a),
+        _ => e,
     }
 }
 
@@ -41,6 +49,50 @@ fn apart(a: &Expr, b: &Expr) -> bool {
 }
 
 impl Gen {
+    // The places that this very expression changes, or lends to somebody who may: `x.a[0] += 1`, `&mut x`, `x.push(1)`.
+    fn changes(&self, x: &Expr, found: &mut dyn FnMut(&Expr)) {
+        match &x.kind {
+            ExprKind::Ref(true, a) => found(a),
+            // (`(x[0], y) = ..`: all that is mentioned there.)
+            ExprKind::Assign(_, to, _) => walk(to, found),
+            ExprKind::Method(a, _, _, _) if self.cx.res.get(&x.id).is_some_and(|r| self.cx.sigs[r.callee.sig].self_kind == SelfKind::Mut) => found(a),
+            ExprKind::Match(a, arms) if arms.iter().any(|arm| self.binds_mut(&arm.pat)) => found(a),
+            ExprKind::Let(p, a) if self.binds_mut(p) => found(a),
+            _ => {}
+        }
+    }
+
+    pub fn changed_in(&self, x: &Expr, found: &mut dyn FnMut(&str)) {
+        self.changes(x, &mut |a| if let Some(name) = root(a) { found(name) });
+    }
+
+    // Is this mention of a constant one where nobody can change what it gives, nor keep it? Then it need not be a value of its own.
+    pub fn only_looked_at(&self, e: &Expr) -> bool {
+        if self.looks.borrow().0 != self.fn_count {
+            let (mut seen, mut changed) = (HashSet::new(), HashSet::new());
+            let moves = |p: &Pat| p.has(&|b| matches!(b.kind, PatKind::Bind(_, _, RefKind::Move, _)) && !self.cx.ref_binds.contains_key(&b.id) && !self.cx.is_copy(&self.cx.full(&self.cx.types[b.id])));
+            if let Some(b) = self.in_const.as_deref().or(self.cx.defs[self.def_sig].body.as_ref()) {
+                walk_block(b, &mut |x| {
+                    let looked: Vec<&Expr> = match &x.kind {
+                        ExprKind::Ref(false, a) => vec![a],
+                        ExprKind::Binary(_, a, b) if is_comparison(x) => vec![a, b],
+                        ExprKind::Format(pieces) => pieces.iter().filter_map(|p| p.arg.as_ref()).collect(),
+                        ExprKind::Index(a, _) | ExprKind::Field(a, _) if self.cx.is_copy(&self.own_ty(x)) => vec![a],
+                        ExprKind::Method(a, _, _, _) if self.cx.res.get(&x.id).is_some_and(|r| self.cx.sigs[r.callee.sig].self_kind == SelfKind::Shared) => vec![a],
+                        ExprKind::Match(a, arms) if !arms.iter().any(|arm| moves(&arm.pat)) => vec![a],
+                        ExprKind::Let(p, a) if !moves(p) => vec![a],
+                        _ => Vec::new(),
+                    };
+                    seen.extend(looked.into_iter().map(|a| base(a).id));
+                    self.changes(x, &mut |a| { changed.insert(base(a).id); });
+                });
+            }
+            seen.retain(|id| !changed.contains(id));
+            *self.looks.borrow_mut() = (self.fn_count, seen);
+        }
+        self.looks.borrow().1.contains(&e.id)
+    }
+
     // Something that would be copied to be given away.
     pub fn is_copied(&self, e: &Expr) -> bool {
         self.is_place(e) && self.is_copy_object(&self.own_ty(e))

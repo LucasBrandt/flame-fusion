@@ -7899,9 +7899,10 @@ class Array
   def move_out(i) = self[i].tap { self[i] = nil; broken_at(i) }
   def broken_at(i) = (@broken ||= []) << i % size
   def move_rest(from, less) = (from...size - less).each { |i| move_out(i) }
+  def cut_at(*at) = at.each { |i| [*(0...size).to_a[i]].each { |k| broken_at(k) } }
   def broken? = @broken && !is_a?(Tuple)
   # What is left of an array that something was moved out of, in the order in which rustc drops it: the last stretch first.
-  def pieces = [-1, *@broken.sort, size].each_cons(2).to_a.reverse.flat_map { |a, b| self[a + 1...b].push(*(self[a] if a >= 0)) }
+  def pieces = [-1, *@broken.sort.uniq, size].each_cons(2).to_a.reverse.flat_map { |a, b| a < 0 ? self[0...b] : self[a + 1...b] << self[a] }
   def remove_opt(i) = i < size ? Some[delete_at(i)] : None
   # To the left, or to the right if negative.
   def rotate_by!(n) = n.abs <= size ? refill(rotate(n)) : raise(Rust::Panic, "assertion failed: #{n < 0 ? "k" : "mid"} <= self.len()")

@@ -105,8 +105,8 @@ impl Gen {
     // runs them all a second time if one of them raises.
     pub(super) fn drops_after(&self, body: &str, names: &Vec<String>) -> Vec<String> {
         let jumps = || body.lines().any(|l| l.trim_start() == "ensure") && body.split(|c: char| !c.is_alphanumeric() && c != '_').any(|w| ["next", "break", "return"].contains(&w));
-        // And all variables called `_x` are one.
-        let shared = || self.risky.contains("drop") && names.iter().any(|n| n.starts_with('_'));
+        // And all variables called `_x` are one; and what is made for the pattern of a `while let` is dropped after the loop, too.
+        let shared = || self.risky.contains("drop") && names.iter().any(|n| n.starts_with('_') || self.scopes.iter().any(|s| s.drops.contains(n)));
         if !self.destructors || !shared() && !jumps() {
             return self.drop_names(names);
         }
@@ -220,7 +220,15 @@ impl Gen {
         if scope.drops.is_empty() {
             return body;
         }
-        let drops = self.drops_after(&body, &scope.drops.iter().rev().cloned().collect());
+        let mut drops = Vec::new();
+        self.parted.borrow_mut().retain(|(x, cut)| {
+            let mine = scope.drops.contains(x);
+            if mine && !drops.contains(cut) {
+                drops.push(cut.clone());
+            }
+            !mine
+        });
+        drops.extend(self.drops_after(&body, &scope.drops.iter().rev().cloned().collect()));
         if in_method {
             return format!("ensure!{}\nensure\n{}", indent(&body), indent(&drops.join("\n")));
         }
@@ -334,6 +342,7 @@ impl Gen {
     pub(super) fn block_body(&mut self, b: &Block) -> String {
         let open = std::mem::take(&mut self.open_tail);
         let known = self.mark();
+        let parted = self.parted.borrow().len();
         self.scopes.push(Scope::default());
         let outer_quiet = self.quiet;
         let mut lines: Vec<String> = std::mem::take(&mut self.prologue);
@@ -349,7 +358,15 @@ impl Gen {
                         self.note_items(e);
                     }
                     let told = self.told_of(pat, init);
+                    let depth = self.scopes.len() - 1;
+                    let owned = self.scopes[depth].drops.len();
                     lines.push(self.let_stmt(pat, init, els));
+                    if self.destructors && self.temps.len() > mark {
+                        // If dropping one of its temporaries panics, the others go before what the `let` has made.
+                        let (made, kept): (Vec<String>, Vec<String>) = self.scopes[depth].drops.split_off(owned).into_iter().partition(|d| self.temps[mark..].contains(d) || self.operands.contains(d));
+                        self.scopes[depth].drops.extend(kept);
+                        self.scopes[depth].drops.extend(made);
+                    }
                     self.learn_let(pat, told)
                 }
                 Stmt::Expr(e) => {
@@ -410,6 +427,9 @@ impl Gen {
         }
         self.quiet = outer_quiet;
         self.back_to(known);
+        if self.cx.diverges(b) {
+            self.parted.borrow_mut().truncate(parted);
+        }
         lines.retain(|l| !l.is_empty());
         self.close_scope(lines.join("\n"), false)
     }
@@ -550,7 +570,8 @@ impl Gen {
             return format!("{} = {}", ruby, v);
         }
         if let PatKind::Bind(name, _, by, None) = &pat.kind {
-            let waiting = |g: &Gen| g.scopes.iter().map(|s| s.drops.len()).sum::<usize>();
+            // (Not counting what only lives as long as this statement.)
+            let waiting = |g: &Gen| g.scopes.iter().map(|s| s.drops.iter().filter(|d| !g.temps.contains(d) && !g.operands.contains(*d)).count()).sum::<usize>();
             let before = waiting(self);
             let v = if *by == RefKind::Mut { self.mutref(e) } else if self.is_place(e) { self.expr(e) } else { self.val(e) };
             let kept = waiting(self) > before; // `let ref mut x = make();` has a variable for what was made
@@ -632,6 +653,7 @@ impl Gen {
         }
         let p = self.pat(pat);
         self.takes.extend(from);
+        self.note_parts(e, pat);
         format!("{} => {}", atom(&v), p)
     }
 

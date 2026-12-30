@@ -15,6 +15,7 @@
   dev/fuzz generics 0 300  traits with arguments, operators between types, From and Into, `?`, const generics: dev/fuzzers/generics.py
   dev/fuzz patterns 0 300  patterns, guards, let-else, breaks with values, temporaries of conditions: dev/fuzzers/patterns.py
   dev/fuzz formats 0 300   every flag of `{:..}` on all kinds of values, and what programs make of a Formatter: dev/fuzzers/formats.py
+  dev/fuzz clones 0 300    enums cloned in every way, taken apart, and what came out changed: dev/fuzzers/clones.py
   dev/fuzz futures 0 300   executors, join and select by hand, futures dropped half way, async closures: dev/fuzzers/futures.py
   dev/fuzz raw 0 300       raw pointers, bytes, unions, transmute, MaybeUninit, lists and arenas by hand: dev/fuzzers/raw.py
 
@@ -470,8 +471,9 @@ from formats import Formats
 from futures import Futures
 from raw import Raw
 from types_ import Types
+from clones import Clones
 
-KINDS = {"order": Order, "drops": Drops, "panics": Panics, "numbers": Numbers, "bounds": Bounds, "impls": Impls, "iters": Iters, "places": Places, "names": Names, "types": Types, "closures": Closures, "generics": Generics, "patterns": Patterns, "formats": Formats, "futures": Futures, "raw": Raw}
+KINDS = {"order": Order, "drops": Drops, "panics": Panics, "numbers": Numbers, "bounds": Bounds, "impls": Impls, "iters": Iters, "places": Places, "names": Names, "types": Types, "closures": Closures, "generics": Generics, "patterns": Patterns, "formats": Formats, "futures": Futures, "raw": Raw, "clones": Clones}
 ALLOW = [x for lint in ("arithmetic_overflow", "unconditional_panic", "overflowing_literals") for x in ("-A", lint)]
 
 

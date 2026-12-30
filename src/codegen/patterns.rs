@@ -628,6 +628,54 @@ impl Gen {
         }
     }
 
+    // An array that a pattern takes apart anywhere in the function is dropped in pieces, the last one first, even if it was another branch
+    // that was taken: notes where this pattern would cut the array `e`. Not if nobody comes back from there.
+    pub(super) fn note_parts(&mut self, e: &Expr, p: &Pat) {
+        if !self.destructors || !p.has(&|x| matches!(x.kind, PatKind::Slice(_))) {
+            return;
+        }
+        let mut whole = e;
+        while let ExprKind::Field(x, _) = &whole.kind {
+            whole = x;
+        }
+        let t = self.own_ty(e);
+        if !matches!(&whole.kind, ExprKind::Path(name) if name.is_self() || self.variable(name).is_some()) || !self.needs_drop(&t) {
+            return;
+        }
+        let root = self.expr(whole);
+        let place = if whole.id == e.id { root.clone() } else { format!("({} && {})", root, self.expr(e)) };
+        for p in spread(p) {
+            self.cuts_of(&place, &p, &mut |cut| self.parted.borrow_mut().push((root.clone(), cut)));
+        }
+    }
+
+    fn cuts_of(&self, place: &str, p: &Pat, found: &mut dyn FnMut(String)) {
+        let is_rest = |p: &Pat| matches!(&p.kind, PatKind::Rest) || matches!(&p.kind, PatKind::Bind(_, _, _, Some(s)) if matches!(s.kind, PatKind::Rest));
+        let (items, list) = match &p.kind {
+            PatKind::Slice(items) => (items, is_con(&self.cx.full(&self.cx.types[p.id]), "Array")),
+            PatKind::Tuple(items) => (items, false),
+            PatKind::Struct(_, fields) => {
+                return fields.iter().filter(|f| !is_object_method(&f.name)).for_each(|f| self.cuts_of(&format!("{}&.{}", place, ident(&f.name)), &f.pat, found));
+            }
+            _ => return,
+        };
+        let rest = items.iter().position(is_rest);
+        let mut cuts = Vec::new();
+        for (i, x) in items.iter().enumerate() {
+            let at = match rest {
+                Some(r) if i > r => format!("-{}", items.len() - i),
+                _ => i.to_string(),
+            };
+            if list && x.has(&|b| matches!(b.kind, PatKind::Bind(_, _, RefKind::Move, _)) && !self.cx.ref_binds.contains_key(&b.id) && !self.cx.is_copy(&self.cx.full(&self.cx.types[b.id]))) {
+                cuts.push(if rest == Some(i) { format!("{}..{}", i, i as i64 - items.len() as i64) } else { at.clone() });
+            }
+            self.cuts_of(&format!("{}&.at({})", place, at), x, found);
+        }
+        if !cuts.is_empty() {
+            found(format!("{}&.cut_at({})", place, cuts.join(", ")));
+        }
+    }
+
     pub(super) fn if_expr(&mut self, e: &Expr, word: &str) -> String {
         if let ExprKind::If(c, then, els) = &e.kind {
             self.scopes.push(Scope::default());
@@ -636,6 +684,7 @@ impl Gen {
                 self.listen(e);
             }
             let mark = self.temps.len();
+            let parted = self.parted.borrow().len();
             if let ExprKind::Let(p, _) = &c.kind {
                 self.note_read(p, &[&|f: &mut dyn FnMut(&Expr)| walk_block(then, f)]);
             }
@@ -644,6 +693,9 @@ impl Gen {
             let known = self.mark();
             self.learn(c, e);
             let body = self.block_body(then);
+            if self.cx.diverges(then) {
+                self.parted.borrow_mut().truncate(parted);
+            }
             self.back_to(known);
             let known = self.mark();
             self.learn_not(c, e);
@@ -923,7 +975,12 @@ impl Gen {
                     }
                 }
                 self.takes = takes;
+                let parted = self.parted.borrow().len();
+                self.note_parts(subject, &p);
                 let body = self.body_of(&a.body);
+                if self.cx.expr_diverges(&a.body) {
+                    self.parted.borrow_mut().truncate(parted);
+                }
                 let last = self.scopes.len() - 1;
                 self.scopes[last].places.retain(|at| !kept.contains(at));
                 let body = or_nil(self.close_scope(body, false));
@@ -985,6 +1042,8 @@ impl Gen {
                 if let Some(name) = plain_name(x) {
                     names.iter_mut().filter(|n| n.1 == name).for_each(|n| n.2 += 1);
                 }
+                // (`v[0] += 1` only reads the v, and yet it is not what it was.)
+                self.changed_in(x, &mut |name| names.iter_mut().filter(|n| n.1 == name).for_each(|n| n.2 += 1));
                 let read: Vec<&Expr> = match &x.kind {
                     ExprKind::Ref(false, a) => vec![a],
                     ExprKind::Binary(_, a, b) if is_comparison(x) => vec![a, b],

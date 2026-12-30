@@ -132,6 +132,10 @@ impl Gen {
     pub(super) fn assign_to(&mut self, target: &Expr, v: &str) -> String {
         let target = self.inner_place(target);
         self.mark_written(target);
+        if let ExprKind::Path(p) = &target.kind {
+            let whole = self.variable(p);
+            self.parted.borrow_mut().retain(|(x, _)| Some(x) != whole.as_ref());
+        }
         let t = self.own_ty(target);
         let drops = self.needs_drop(&t);
         // Assigning over a value drops the old one, after the new one has been computed. If that panics, the new

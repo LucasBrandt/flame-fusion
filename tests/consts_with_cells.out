@@ -1,0 +1,32 @@
+1 2 RefCell { value: [] } [] OnceCell(<uninit>) [6, 1, 1] [Cell { value: 1 }, Cell { value: 4 }, Cell { value: 1 }] [[], ["c"], []] 1
+[RefCell { value: [5] }, RefCell { value: [] }] [Mutex { data: [], poisoned: false, .. }, Mutex { data: [3], poisoned: false, .. }]
+Own { c: Cell { value: 8 }, v: [] } Own { c: Cell { value: 3 }, v: [1] } Own { c: Cell { value: 3 }, v: [] }
+Plain { r: RefCell { value: [1] }, n: 7 } Plain { r: RefCell { value: [] }, n: 4 }
+[1] {1: 2} x ["y"] [] {} "" []
+["t"] ["t"] "m" "mz"
+Hold { v: ["h"], s: "h", d: [3] } Hold { v: [], s: "", d: [] }
+Some([1]) Some(2) None None
+OnceLock("l") None
+5
+[]
+(["t"], "t") [] ""
+[] ""
+[["q"], [], ["r"]] []
+[] RefCell { value: [] }
+[] "" plus!
+1 2 RefCell { value: [] } [] OnceCell(<uninit>) [6, 1, 1] [Cell { value: 1 }, Cell { value: 4 }, Cell { value: 1 }] [[], ["c"], []] 1
+[RefCell { value: [5] }, RefCell { value: [] }] [Mutex { data: [], poisoned: false, .. }, Mutex { data: [3], poisoned: false, .. }]
+Own { c: Cell { value: 8 }, v: [] } Own { c: Cell { value: 3 }, v: [1] } Own { c: Cell { value: 3 }, v: [] }
+Plain { r: RefCell { value: [1] }, n: 7 } Plain { r: RefCell { value: [] }, n: 4 }
+[1] {1: 2} x ["y"] [] {} "" []
+["t"] ["t"] "m" "mz"
+Hold { v: ["h"], s: "h", d: [3] } Hold { v: [], s: "", d: [] }
+Some([1]) Some(2) None None
+OnceLock("l") None
+5
+[]
+(["t"], "t") [] ""
+[] ""
+[["q"], [], ["r"]] []
+[] RefCell { value: [] }
+[] "" plus!
