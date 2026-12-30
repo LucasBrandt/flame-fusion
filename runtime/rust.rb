@@ -1660,7 +1660,7 @@ module Rust
     end
 
     # `*iter = other`: from now on this object only passes things on to a copy of the other.
-    def replace(other) = (@it = other.dup; extend(ByRef::Proxy); self)
+    def replace(other) = (@it = other.dup; extend(ByRef::Replaced); self)
 
     # Drops what is left of it.
     # Here and below: if dropping one panics, the others are dropped all the same.
@@ -2431,6 +2431,13 @@ module Rust
       %i[peek peek_mut peek_mut_ref look].each { |m| define_method(m) { @it.public_send(m) } }
       def replace(other) = (@it = other.dup; self)
       def dup = clone
+    end
+
+    # Whatever class this once was, all it has now is the other iterator.
+    module Replaced
+      include Proxy
+      %i[to_a count last text start offset rest_slice in_place? simple? len].each { |m| define_method(m) { @it.public_send(m) } }
+      def fork = @it = @it.deep_dup
     end
 
     include Proxy

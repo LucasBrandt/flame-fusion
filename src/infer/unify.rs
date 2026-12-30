@@ -144,7 +144,12 @@ impl Cx {
                     return self.exactly(&args[0], inside);
                 }
                 if inside && n == "Iter" {
-                    return con1("Iter", self.exactly(&args[0], true));
+                    let item = self.exactly(&args[0], true);
+                    // (Which iterator it is does make another type: see `iter_kinds`.)
+                    return match args.get(2) {
+                        Some(kind) => Ty::Con("Iter".to_string(), vec![item, unit(), self.exactly(kind, true)]),
+                        None => con1("Iter", item),
+                    };
                 }
                 let inside = inside || self.is_user(n);
                 Ty::Con(n.clone(), args.iter().map(|a| self.exactly(a, inside)).collect())
