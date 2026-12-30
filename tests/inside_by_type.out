@@ -1,0 +1,5 @@
+false false None
+false true
+Deep { plain: Slot { v: 0, seen: 0 }, moving: Slot { v: Cell { value: 1 }, seen: Cell { value: 0 } } } 1 Deep { plain: Slot { v: 0, seen: 0 }, moving: Slot { v: Cell { value: 1 }, seen: Cell { value: 0 } } }
+(Deep { plain: Slot { v: 0, seen: 0 }, moving: Slot { v: Cell { value: 2 }, seen: Cell { value: 0 } } }, 2) 0
+Lazy { once: OnceCell(5), sync: OnceLock("made") } 5 Lazy { once: OnceCell(5), sync: OnceLock("made") }
