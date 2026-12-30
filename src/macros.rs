@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use crate::ast::die;
 use crate::bridge::ProcKind;
-use crate::lexer::{Tok, T};
+use crate::lexer::{Tok, BLANK, GIVEN, T};
 use crate::modules::{group_end, item_at, visibility};
 use crate::parser::Parser;
 
@@ -88,7 +88,7 @@ struct Part {
     tight: bool, // another operator came right after it
     apart: bool, // whatever came after it, there is a gap now
     marked: bool, // see Tok.whole
-    given: bool, // see Tok.given
+    given: bool, // see GIVEN
 }
 
 // A fragment of several tokens that has to stay one operand, or one type, where it lands.
@@ -309,7 +309,7 @@ impl Parser {
                 transcribe(&body.steps, &mut vars, &from, &self.toks, &mut made, &mut blanks);
                 for at in blanks {
                     if at < made.len() {
-                        made[at].blank = true;
+                        made[at].past |= BLANK;
                     }
                 }
                 out = Some(made);
@@ -454,7 +454,7 @@ impl Parser {
                     if vars.is_empty() {
                         vars = vec![Bound::Nothing; n];
                     }
-                    vars[*slot] = Bound::One(Part { from: at, end, whole, tight, apart: kind != "tt", marked, given: kind == "ident" || kind == "tt" && self.toks[at].given });
+                    vars[*slot] = Bound::One(Part { from: at, end, whole, tight, apart: kind != "tt", marked, given: kind == "ident" || kind == "tt" && self.toks[at].past & GIVEN > 0 });
                     at = end;
                 }
                 Piece::Repeat(inner, sep, op, slots, next) => {
@@ -876,7 +876,7 @@ fn transcribe(steps: &Vec<Step>, vars: &mut Vars, from: &Origin, input: &Vec<Tok
                     if part.marked {
                         out[first].whole = part.end - part.from;
                     }
-                    out[first].given |= part.given;
+                    out[first].past |= part.given as u8;
                 } else {
                     blanks.push(first);
                 }

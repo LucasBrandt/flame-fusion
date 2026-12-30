@@ -2,6 +2,9 @@ use crate::ast::die;
 use crate::expand::macro_attrs;
 use crate::modules::{group_end, item_at, visibility};
 
+pub const GIVEN: u8 = 1; // a macro matched it as `$i:ident`
+pub const BLANK: u8 = 2; // an empty `$v:vis` came before it
+
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub enum T {
     Ident,
@@ -25,8 +28,7 @@ pub struct Tok {
     pub whole: usize, // a macro matched this and what follows, so many tokens in all, as one expression, type or so
     pub krate: usize, // whose source it comes from
     pub gap: bool,    // whether white space comes after it
-    pub blank: bool,  // an empty `$v:vis` came before it
-    pub given: bool,  // a macro matched it as `$i:ident`, which shows in how it is printed
+    pub past: u8,     // what shows in how it is printed: GIVEN, BLANK
     pub col: usize,
     pub raw: String, // strings, chars and `r#name` as they were written
 }

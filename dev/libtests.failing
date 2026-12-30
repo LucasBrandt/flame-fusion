@@ -1,13 +1,12 @@
-# 3225 of 3259 pass, 15 rejected, 5 refused while running, 14 wrong of rust-1.101.0
+# 3228 of 3259 pass, 15 rejected, 6 refused while running, 10 wrong of rust-1.101.0
 alloc::arc::eq_unsized_slice wrong: panicked at tests/arc.rs:113:5: | assertion failed: a != b
 alloc::arc::new_uninit_slice_capacity_overflow wrong: prints "thread 'arc::new_uninit_slice_capacity_overflow' panicked at std:alloc/src/raw_vec/mod.rs:29:5:" for "thread 'arc::new_uninit_slice_
 alloc::boxed::panic_no_leak reject: Ruby allocates everything its own way, so an allocator of your own would never be asked (tests/boxed.rs:121)
-alloc::boxed::uninitialized_zero_size_box wrong: panicked at tests/boxed.rs:37:5: | assertion `left == right` failed | left: N | right: N
+alloc::boxed::uninitialized_zero_size_box wrong: panicked at tests/boxed.rs:45:5: | assertion `left == right` failed | left: N | right: N
 alloc::collections::binary_heap::test_in_place_iterator_specialization refuse: error: Verneuil lost track of where this reference points
 alloc::rc::eq_unsized_slice wrong: panicked at tests/rc.rs:114:5: | assertion failed: a != b
 alloc::rc::new_uninit_slice_capacity_overflow wrong: prints "thread 'rc::new_uninit_slice_capacity_overflow' panicked at std:alloc/src/raw_vec/mod.rs:29:5:" for "thread 'rc::new_uninit_slice_ca
 alloc::slice::test_split_iterators_size_hint reject: macro `f!` is not supported (tests/slice.rs:923)
-alloc::str::test_join_inconsistent_borrow_grow wrong: prints "thread 'str::test_join_inconsistent_borrow_grow' panicked at tests/str.rs:213:49:" for "thread 'str::test_join_inconsistent_borrow_g
 alloc::vec::extract_if_debug refuse: error: an iterator std would print in a way Verneuil does not know
 alloc::vec::test_box_zero_allocator reject: Ruby allocates everything its own way, so an allocator of your own would never be asked (tests/vec.rs:2833)
 alloc::vec::test_into_iter_drop_allocator reject: Ruby allocates everything its own way, so an allocator of your own would never be asked (tests/vec.rs:1225)
@@ -17,12 +16,10 @@ core::intrinsics::test_write_bytes_in_const_contexts wrong: error: uninitialized
 core::iter::adapters::zip::test_nested_zip_panic_safety wrong: panicked at tests/iter/adapters/zip.rs:317:5: | assertion `left == right` failed | left: 3 | right: 2
 core::iter::sources::test_repeat_n_default reject: no method `count` on `RepeatN<PanicOnDrop>`, or Verneuil has not learned it yet (tests/iter/sources.rs:209)
 core::macros::cfg_select_options reject: no method `is_some` on `Option2<u32>`, or Verneuil has not learned it yet (tests/macros.rs:216)
-core::mem::uninit_write_clone_of_slice_mid_panic wrong: panicked at tests/mem.rs:254:40: | expected panic on clone | panicked at tests/mem.rs:290:13: | assertion `left == right` failed | left: 3 |
 core::option::test_get_ptr reject: the address of a number, enum or the like in a Box changes when the Box moves, unlike in Rust; box a struct around it (tests/option.rs:10)
 core::ptr::nonnull_tagged_pointer_with_provenance reject: no method `get` on `NonZero<usize>`, or Verneuil has not learned it yet (tests/ptr.rs:815)
 core::ptr::test_variadic_fnptr reject: error: expected identifier, found `...` --> tests/ptr.rs:317
 core::slice::select_nth_unstable refuse: error: took more than 15 seconds
-core::slice::test_iter_ref_consistency wrong: panicked at tests/slice.rs:1178:13: | assertion `left == right` failed | left: N | right: N
 std_path::test_pathbuf_leak refuse: error: cannot look at the bytes of `std::OsStr`: it depends on internals Verneuil does not model
 std_process_spawning::issue_15149 wrong: panicked at tests/process_spawning.rs:41:10: | called `Result::unwrap()` on an `Err` value: Os { code: 2, kind: NotFound, message: "No such 
 std_sync::lazy_lock::lazy_default reject: no default value for `Lazy<Mutex<Foo>>` (tests/sync/lazy_lock.rs:23)
@@ -32,4 +29,4 @@ std_sync_view::sync_view_access reject: cannot find `std::sync::SyncView::new`, 
 std_sync_view::sync_view_const wrong: error: uninitialized constant EMPTY (NameError) at part0.rb:in 'Object#sync_view_const'
 std_sync_view::sync_view_forwarding reject: cannot find `SyncView::new`, or Verneuil has not learned it yet (tests/sync_view.rs:78)
 std_sync_view::sync_view_pinned_projection reject: no method `get_ref` on `&Pinned`, or Verneuil has not learned it yet (tests/sync_view.rs:66)
-std_type_name_unsized::type_name_unsized wrong: panicked at tests/type-name-unsized.rs:32:5: | assertion `left == right` failed | left: "dyn core::fmt::Debug" | right: "type_name_unsized::
+std_type_name_unsized::type_name_unsized refuse: error: Verneuil does not know what rustc calls a function

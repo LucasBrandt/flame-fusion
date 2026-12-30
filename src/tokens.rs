@@ -1,5 +1,5 @@
 // stringify!: tokens back to text, spaced and wrapped the way rustc's pretty printer does it.
-use crate::lexer::{Tok, T};
+use crate::lexer::{Tok, BLANK, GIVEN, T};
 use crate::modules::group_end;
 
 const KEYWORDS: [&str; 33] = [
@@ -46,13 +46,13 @@ fn nodes(toks: &Vec<Tok>) -> Vec<Node> {
     let mut i = 0;
     while i < toks.len() {
         let t = &toks[i];
-        if t.blank && ![",", ";", "."].contains(&t.text.as_str()) {
+        if t.past & BLANK > 0 && ![",", ";", "."].contains(&t.text.as_str()) {
             out.push(Node::Space);
         }
         let end = if t.whole > 0 && i + t.whole <= toks.len() {
             let mut inside = toks[i..i + t.whole].to_vec();
             inside[0].whole = 0;
-            inside[0].blank = false;
+            inside[0].past &= GIVEN;
             out.push(Node::Fragment(nodes(&inside)));
             i + t.whole
         } else if is(t, "(") || is(t, "[") || is(t, "{") {
@@ -94,9 +94,9 @@ pub fn spaced(a: &Tok, b: &Tok) -> bool {
         return a.kind == T::Punct && ![")", "]", "}"].contains(&a.text.as_str());
     }
     if a.kind == T::Ident && is(b, "(") {
-        return a.given || KEYWORDS.contains(&a.text.as_str());
+        return a.past & GIVEN > 0 || KEYWORDS.contains(&a.text.as_str());
     }
-    !(a.kind == T::Ident && is(b, "!") && !a.given || is(a, "$") && b.kind == T::Ident || is(a, "#") && is(b, "["))
+    !(a.kind == T::Ident && is(b, "!") && a.past & GIVEN == 0 || is(a, "$") && b.kind == T::Ident || is(a, "#") && is(b, "["))
 }
 
 // ---- expressions, as rustc's pretty printer writes them: what `assert!` says did not hold ----
