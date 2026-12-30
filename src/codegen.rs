@@ -1331,11 +1331,11 @@ impl Gen {
             if self.is_linked(&x) && ["Vec", "Array", "VecDeque"].contains(&n.as_str()) {
                 return self.linked_items(s, Some(Ty::Ref(x)));
             }
-            if self.is_placed(&x) && ["Vec", "Array", "VecDeque", "Option"].contains(&n.as_str()) {
+            if self.is_placed(&x) && ["Vec", "Array", "VecDeque", "Option", "Result"].contains(&n.as_str()) {
                 return format!("{}.iter_mut_ref", atom(&s));
             }
         }
-        if self.cx.is_user(&n) || ["Option", "Rc", "Guard", "Receiver", "BinaryHeap"].contains(&n.as_str()) || self.needs_drop(t) {
+        if self.cx.is_user(&n) || ["Option", "Result", "Rc", "Guard", "Receiver", "BinaryHeap"].contains(&n.as_str()) || self.needs_drop(t) {
             return self.to_iter(&s, t);
         }
         if self.leaving(t) == "into_iter" {

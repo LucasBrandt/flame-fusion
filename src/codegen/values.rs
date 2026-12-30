@@ -791,7 +791,7 @@ impl Gen {
             return self.owning(format!("{}.{}{}", atom(s), self.leaving(t), fixed), &con1("Iter", item));
         }
         let text = format!("{}.{}{}", atom(s), self.leaving(t), self.limit(&atom(s), &strip(t)));
-        if matches!(t, Ty::Con(_, _)) && ["Vec", "Array", "VecDeque", "Option"].contains(&n.as_str()) { self.keeping(text, &con1("Iter", payload(t)[0].clone())) } else { text }
+        if matches!(t, Ty::Con(_, _)) && ["Vec", "Array", "VecDeque", "Option", "Result"].contains(&n.as_str()) { self.keeping(text, &con1("Iter", payload(t)[0].clone())) } else { text }
     }
 
     // Ruby keeps frozen copies of the Strings in a Hash or a Set; those that leave it for good must not be.
