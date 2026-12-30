@@ -3141,9 +3141,10 @@ module Rust
       @it.back_each { |x| n -= 1; yield x; break if n == 0 } if n > 0
     end
 
-    def last = skipped ? @it.last : (release; None)
-    def count = skipped ? @it.count : (release; 0)
+    def last = skipped_or_dropped ? @it.last : (release; None)
+    def count = skipped_or_dropped ? @it.count : (release; 0)
 
+    def skipped_or_dropped = Rust.or_drop(-> { release }) { skipped }
     def skipped
       return true if @n == 0
       k, @n = @n, 0
