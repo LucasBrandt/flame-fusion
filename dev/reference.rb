@@ -96,11 +96,17 @@ class Comparison
     end
     if update
       fresh = worse.map(&:first) - known.keys
-      lines = bad.reject { |id, *| fresh.include?(id) }.map { |id, kind, why| "#{id} #{kind}: #{why[0, 140]}\n" }
+      lines = bad.reject { |id, *| fresh.include?(id) }.map { |id, kind, why| "#{id} #{kind}: #{lasting(why)[0, 140]}\n" }
       File.write(@failing, "# #{summary} of #{@suite}\n#{lines.join}")
     end
     puts summary
     worse.empty?
+  end
+
+  # What is the same the next time, on one line: no addresses, numbers of threads, or lines of what is written anew each time.
+  def lasting(why)
+    why = why.gsub(ROOT, "").gsub(/\s*\n\s*/, " | ").gsub(/0x\h+|\b\d{9,}\b/, "N").gsub(/' \(\d+\)/, "'").gsub(/\.rb:\d+/, ".rb")
+    why.start_with?("COMPILER PANIC") ? why.gsub(%r{(src/[\w/]+\.rs):\d+:\d+}, '\1') : why
   end
 
   # What the block makes of each, in any order: [the item, what else it says ..], or nil. In processes of their own:
