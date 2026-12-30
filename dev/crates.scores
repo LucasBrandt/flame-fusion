@@ -1,4 +1,4 @@
-# 3970 of 4238 pass, 224 cut short, 44 fail
+# 3983 of 4238 pass, 217 cut short, 38 fail
 adler2               2.0.0         6 / 6
 anyhow               1.0.93       51 / 70   19 fail
     tests/test_boxed.rs test_boxed_str
@@ -52,14 +52,11 @@ httparse             1.9.5       356 / 356
 humantime            2.1.0        29 / 30   1 cut
 ident_case           1.0.1         2 / 2
 indexmap             2.6.0       111 / 111
-itertools            0.13.0      346 / 406  53 cut, 7 fail
+itertools            0.13.0      357 / 406  45 cut, 4 fail
     src/lib.rs size_hint::mul_size_hints
     src/lib.rs adaptors::test_checked_binomial
-    tests/peeking_take_while.rs peeking_take_while_slice_iter
-    tests/peeking_take_while.rs peeking_take_while_slice_iter_rev
     tests/quick.rs fuzz_chunk_by_lazy_1
-    tests/specializations.rs cartesian_product
-    tests/specializations.rs iproduct
+    tests/quick.rs zip_eq_panics
 itoa                 1.0.14       10 / 10
 lazy_static          1.5.0         9 / 9
 matches              0.1.10        5 / 5
@@ -74,7 +71,7 @@ oorandom             11.1.4        9 / 9
 pathfinding          4.11.0      196 / 202  5 cut, 1 fail
     tests/aoc-2023-17.rs aoc_2023_17
 permutohedron        0.2.4         7 / 7
-petgraph             0.6.5       208 / 208
+petgraph             0.6.5       207 / 208  1 cut
 rand_core            0.6.4         6 / 6
 regex-lite           0.1.6        65 / 65
 roman                0.1.6         3 / 3
@@ -87,11 +84,8 @@ slab                 0.4.9        45 / 45
 smallvec             1.13.2       63 / 63
 smol_str             0.3.2        22 / 24   2 cut
 strsim               0.11.1       96 / 96
-textwrap             0.16.1      135 / 139  4 fail
+textwrap             0.16.1      138 / 139  1 fail
     tests/version-numbers.rs test_readme_deps
-    tests/version-numbers.rs test_changelog
-    tests/version-numbers.rs test_dependency_graph
-    tests/version-numbers.rs test_html_root_url
 tinyvec              1.8.0        19 / 19
 unicode-segmentation 1.12.0       14 / 14
 unicode-width        0.2.0        32 / 33   1 cut
