@@ -179,9 +179,9 @@ module Rust
       when :ptr then p.cast(to)
       when :rc then p.owner
       when :weak then p.mem ? Weak.new(p.owner) : Weak.new(nil)
-      when :fn then @c && !p.mem&.code ? Rust.ffi_at(p.addr, *@c) : p.code
+      when :fn then p.mem&.code || (@c && p.addr >= 4096 ? Rust.ffi_at(p.addr, *@c) : Mem.no_code(p.addr))
       when :box then p.cast(to).v
-      else @by_cell ? p.cast(to).cell : p.cast(to).v
+      else @by_cell ? p.cast(to).cell : @name.start_with?("&mut") ? p.cast(to).live : p.cast(to).v
       end
     end
 
@@ -200,7 +200,7 @@ module Rust
 
     def build(mem, at)
       # Room for an Rc, a Box or a function, that somebody makes a reference to before there is one.
-      return if %i[rc weak box fn].include?(@kind) && mem.is_a?(Mem) && !mem.bytes_written?(at, size)
+      return if @kind != :ptr && mem.is_a?(Mem) && !mem.bytes_written?(at, size)
       word = mem.bytes(at, size).pack("C*").unpack("Q<*")
       p = Ptr.at(word[0], to)
       p = Ptr.new(p.mem, p.at, p.type, to.is_a?(DynType) ? Mem.at(word[1])&.first&.vtable : word[1]) if size == 16
@@ -304,6 +304,29 @@ module Rust
     def build(mem, at) = Array.new(@count) { |i| mem.load(at + i * @item.size, @item) }
   end
 
+  # In Rust that is `{ secs: u64, nanos: u32 }`, here a single number.
+  class DurationType < Type
+    def initialize(name, size, align, klass) = (super(name, size, align); @klass = klass)
+    def bytes(v) = v.instance_variable_get(:@ns).divmod(10**9).pack("Q<L<x4").bytes
+    def build(mem, at)
+      secs, nanos = mem.bytes(at, 12).pack("C*").unpack("Q<L<")
+      raise Unsupported, "these bytes are not a valid `#{@name}`" if nanos >= 10**9
+      @klass.allocate.tap { |v| v.instance_variable_set(:@ns, secs * 10**9 + nanos) }
+    end
+  end
+
+  # See StructType#through.
+  module Through
+    def deep_dup = @through.then { |mem, at, type| type.build(mem, at) }
+    def dup = deep_dup
+    def replace(x) = @through.then { |mem, at, type| type.parts(x).each { |off, t, key| mem.store(at + off, t, x.instance_variable_get(key)) } && self }
+    def raw = @through.then { |mem, at, type| Ptr.new(mem, at, type) }
+    def ==(other) = deep_dup == other
+    def fmt_debug(f) = deep_dup.fmt_debug(f)
+    def deconstruct = deep_dup.deconstruct
+    def deconstruct_keys(names) = deep_dup.deconstruct_keys(names)
+  end
+
   class TupleType < Type
     def initialize(name, size, align, *items) = (super(name, size, align); @items = items)
     def in_place? = true
@@ -339,6 +362,19 @@ module Rust
     def parts(_) = @fields
     def copy(v) = fill { |_, type, key| type.copy(v.instance_variable_get(key)) }
     def build(mem, at) = fill { |off, type, _| mem.load(at + off, type) }
+
+    # One whose fields are where the bytes are, which belong to something of another type.
+    def through(mem, at)
+      v = fill { Mem::STALE }
+      v.instance_variable_set(:@through, [mem, at, self])
+      @fields.each do |off, type, key|
+        name = key[1..]
+        v.define_singleton_method(name) { mem.load(at + off, type, true) }
+        v.define_singleton_method(:"#{name}=") { |x| mem.store(at + off, type, x) }
+      end
+      v.extend(Through).freeze # its own methods would look for its fields in the object
+    end
+
     def fill
       v = @klass.is_a?(Proc) ? @klass.call : @klass.allocate
       @fields.each { |f| v.instance_variable_set(f[2], yield(f)) }
@@ -362,10 +398,21 @@ module Rust
 
   # `tag` is [offset, size]. Each variant has its number there, or nil for the one that keeps
   # the others in its niche.
+  # What is in the place of an enum while its bytes are none of its values: somebody writes them one by one.
+  class Garbled
+    attr_reader :all
+    def initialize(name, all) = (@name, @all = name, all)
+    def refuse! = raise(Unsupported, "these bytes are not a valid `#{@name}`")
+    def deep_dup = self
+    def ==(_) = refuse!
+    def method_missing(*) = refuse!
+    def respond_to_missing?(*) = false
+  end
+
   class EnumType < Type
     def initialize(name, size, align, tag, *variants) = (super(name, size, align); @tag, @variants = tag, variants)
     def variant(v) = @variants.find { |_, unit, _| unit.is_a?(::Class) ? v.is_a?(unit) : unit === v || unit.equal?(v) }
-    def parts(v) = variant(v)[2..].map { |at, type, key| [at, type, :"@#{key}"] }
+    def parts(v) = v.is_a?(Garbled) ? [] : variant(v)[2..].map { |at, type, key| [at, type, :"@#{key}"] }
     def handle? = false
     def plain? = @variants.all? { |_, _, *fields| fields.all? { |_, type, _| type.plain? } }
 
@@ -375,15 +422,32 @@ module Rust
     end
 
     def bytes(v)
+      return v.all.dup if v.is_a?(Garbled)
       out = super
       number = variant(v)[0]
       @tag[1].times { |i| out[@tag[0] + i] = (number >> (8 * i)) & 0xff } if number
       out
     end
 
+    # These bytes with what `v` says now where it says anything.
+    def over(all, v)
+      return v.all.dup if v.is_a?(Garbled)
+      now, all = bytes(v), all.dup
+      parts(v).each { |at, type, _| all[at, type.size] = now[at, type.size] }
+      all[@tag[0], @tag[1]] = now[@tag[0], @tag[1]] if @tag
+      all
+    end
+
+    def number(mem, at) = @tag && mem.bytes(at + @tag[0], @tag[1]).each_with_index.sum { |b, i| b << (8 * i) }
+    def found(number) = @variants.find { |n, *| n == number && !n.nil? } || @variants.find { |n, *| n.nil? }
+    def built(all)
+      build(Bytes.new(all), 0)
+    rescue Unsupported
+      Garbled.new(@name, all)
+    end
+
     def build(mem, at)
-      number = @tag && mem.bytes(at + @tag[0], @tag[1]).each_with_index.sum { |b, i| b << (8 * i) }
-      found = @variants.find { |n, *| n == number && !n.nil? } || @variants.find { |n, *| n.nil? }
+      found = found(number(mem, at))
       raise Unsupported, "these bytes are not a valid `#{@name}`" unless found
       _, make, *fields = found
       return make unless make.is_a?(::Class)
@@ -471,6 +535,7 @@ module Rust
 
     class << self
       def struct(...) = StructType.new(...)
+      def duration(...) = DurationType.new(...)
       def range(...) = RangeType.new(...)
       def tuple(...) = TupleType.new(...)
       def enum(...) = EnumType.new(...)
@@ -588,6 +653,12 @@ module Rust
 
     CODE = {}
     def self.of_code(f) = CODE[f] ||= new(1, 1, f).tap { |m| m.code = f }
+
+    # A pointer to a function that points to none, like `transmute(1usize)`. That is fine for as long as nobody calls it.
+    def self.no_code(addr)
+      f = ->(*) { raise Unsupported, "this is not a pointer to a function" }
+      f.tap { CODE[f] = new(1, 1, f).settle_at(addr).tap { |m| m.code = f } }
+    end
 
     # The table of methods that the second half of a `*const dyn Shape` points to: one for each type of objects.
     VTABLES = {}
@@ -783,6 +854,9 @@ module Rust
       return alias_of(cell, t, off, type) if cell && type.is_a?(RawType)
       return cell.v.waker if cell && type.name == "Waker" && cell.v.is_a?(RawWaker) # which is all there is in a Waker
       return View.new(cell.v, t).then { |view| type.build(view, off) } if cell && !type.in_place?
+      if live && cell && type.instance_of?(StructType) && (@owner || @laid_over) && !@taking && !@slots[0]&.first.is_a?(Buffer)
+        return type.through(self, at) # its fields need not be valid yet
+      end
       x = type.build(self, at)
       return x unless type.in_place?
       return settle(at, type, x) unless (@owner || @laid_over) && cell
@@ -928,9 +1002,21 @@ module Rust
 
     def write_bytes(cell, t, off, type, x)
       return t.patch(cell.v, off, type.bytes(x)) if t.is_a?(ArrayType)
+      return write_part(cell, t, off, type, x) if t.is_a?(EnumType)
       all = t.bytes(cell.v)
       all[off, type.size] = type.bytes(x)
       put(cell, t, t.build(Bytes.new(all), 0))
+    end
+
+    # Part of an enum. The bytes that the value does not account for stay with its place: when the number of
+    # another variant is written, they may be what that has in it.
+    def write_part(cell, t, off, type, x)
+      had, all = cell.instance_variable_get(:@residue)
+      all = had.equal?(cell.v) ? t.over(all, had) : t.bytes(cell.v)
+      all[off, type.size] = type.bytes(x)
+      new = t.built(all)
+      cell.instance_variable_set(:@residue, [new, all]) unless cell.frozen?
+      put(cell, t, new)
     end
 
     def bytes(at, size)
@@ -1250,7 +1336,7 @@ module Rust
       case x
       when Place then x.raw.then { |p| p.type.is_a?(HandleType) && p.type.boxes?(type) ? Rust.box_ptr(p, type) : p.cast(type) }
       when Ptr then x.cast(type)
-      when HeldAt then x.raw.cast(type)
+      when HeldAt, Through then x.raw.cast(type)
       when Mem::Element, IndexRef
         obj, key = x.instance_variable_get(:@obj), x.instance_variable_get(:@key)
         return new(Mem.buffer(obj, type), Mem::Buffer.place(obj, key, type.size) * type.size, type) if obj.is_a?(Array) && !obj.is_a?(Tuple)

@@ -186,6 +186,10 @@ impl Gen {
                 let class = self.class_ref(t);
                 return format!("struct(\"{}\", {}, {}, {}, [0, {}, :_0])", shown, size, align, class, self.type_ref(&args[0]));
             }
+            Ty::Con(n, _) if n == "std::Duration" => {
+                let class = self.class_ref(t);
+                return format!("duration(\"{}\", {}, {}, {})", shown, size, align, class);
+            }
             Ty::Con(n, _) if EMPTY_ERRORS.contains(&n.as_str()) => {
                 return format!("struct(\"{}\", 0, 1, Rust::{})", shown, n);
             }
