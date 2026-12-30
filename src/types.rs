@@ -244,7 +244,7 @@ pub fn key_of(t: &Ty) -> String {
 // Box and Arc: marks that make a type of its own, which can have impls that what is in it, or an
 // Rc, does not. Everything else about them is what is underneath.
 pub fn is_own(t: &Ty) -> bool {
-    matches!(t, Ty::Con(n, args) if matches!(mark_of(n, args), Mark::Own | Mark::Shared))
+    matches!(t, Ty::Con(n, args) if !args.is_empty() && matches!(mark_of(n, args), Mark::Own | Mark::Shared))
 }
 
 // A trait object itself, not a Box of one or a reference to one: those can have impls of their own.
@@ -395,6 +395,7 @@ pub fn has_inside(t: &Ty, wanted: &dyn Fn(&Ty) -> bool) -> bool {
 // The same type, with something done to each of its parts.
 pub fn with_parts(t: &Ty, change: &dyn Fn(&Ty) -> Ty) -> Ty {
     match t {
+        Ty::Con(_, args) if args.is_empty() => t.clone(),
         Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(|a| change(a)).collect()),
         Ty::Ref(x) => ref_to(change(x)),
         Ty::RefMut(x) => mut_to(change(x)),
@@ -458,6 +459,7 @@ pub fn subst_con(t: &Ty, map: &HashMap<String, Ty>) -> Ty {
 // A type, written the way its author would.
 pub fn show(t: &Ty) -> String {
     match t {
+        Ty::Con(n, args) if args.is_empty() => if n == "tuple" { "()".to_string() } else { n.strip_prefix('#').unwrap_or(n).to_string() },
         Ty::Con(n, args) => {
             let parts: Vec<String> = args.iter().map(|a| show(a)).collect();
             if n == "tuple" {
@@ -475,7 +477,7 @@ pub fn show(t: &Ty) -> String {
             if n.starts_with('#') {
                 return n[1..].to_string();
             }
-            if parts.is_empty() { n.clone() } else { format!("{}<{}>", n, parts.join(", ")) }
+            format!("{}<{}>", n, parts.join(", "))
         }
         Ty::Ref(t) => format!("&{}", show(t)),
         Ty::RefMut(t) => format!("&mut {}", show(t)),

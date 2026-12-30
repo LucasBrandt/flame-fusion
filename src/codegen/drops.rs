@@ -13,6 +13,8 @@ impl Gen {
         match t {
             Ty::Ref(_) | Ty::RefMut(_) => return false,
             _ if is_mark(t, "fnptr") => return false,
+            // (Its name is all there is to `show`.)
+            Ty::Con(n, args) if args.is_empty() && self.drop_memo.contains_key(n) => return self.drop_memo[n],
             _ => {}
         }
         let t = &peel(t);
