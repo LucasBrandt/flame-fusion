@@ -116,7 +116,7 @@ be, and names that the compiler looks for itself belong in `ASKED`.
 - What a `Pin` has itself comes before what is pinned has by that name: `has_pins_own` for `as_ref`, `get_mut` and so on, `pinned_place` for `set`. By path,
   `std_own` finds what std's type has before a program's `impl Link for Arc<Io>` is asked. What a wanted `Rev<IntoIter<[T; 16]>>` is around tells the
   chain before `.rev()` its types (`wrapped_by`), for the adapters that `iter_ty` lists. `touch_all` makes no `poll` for types with more than two `&` around
-  an argument: an `Either` of pins polls itself with one `&mut` more each time, without end.
+  an argument, or an `Either` of pins would get one `  an argument: an `Either` of pins polls itself with one `&mut` more each time, without end.mut` more each time, without end: whoever calls it, or makes an object of it, has it made.
 - `x.into()` where several impls fit waits in `turned` until enough is known of what comes out (`solve_turned`), which may only be a pattern
   it is matched with; at the end of the function the first one that fits is taken. An associated type waits as well
   (`Pending::Assoc`) while an argument of its trait is open and more than one impl could be meant.

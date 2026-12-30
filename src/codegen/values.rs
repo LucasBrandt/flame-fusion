@@ -778,6 +778,10 @@ impl Gen {
             }
         }
         if name == "Future" && con_name(&h) != "Future" {
+            // (`touch_all` leaves this to whoever makes an object of one that is made of many references.)
+            if let Some(c) = self.cx.callee(&strip(&h), "poll", &Vec::new()) {
+                self.instance(&c);
+            }
             return s;
         }
         // &mut T where T or &T is wanted, and deref coercion (&Rc<T> to &T, &String to &str).

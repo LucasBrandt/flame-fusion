@@ -984,7 +984,7 @@ impl Gen {
                     if let Some(c) = self.cx.callee(&own, "poll", &Vec::new()) {
                         self.instance(&c);
                         let have = self.cx.full(&t);
-                        if layers(&have) > 1 && !self.uses_me(&c) {
+                        if layers(&have) > 1 {
                             // `(&mut pinned).await`: down to the one reference that `poll` takes.
                             let s = self.coerce(s, &have, &mut_to(own));
                             return format!("Rust.await({}, true)", s);
