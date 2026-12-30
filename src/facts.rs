@@ -62,6 +62,14 @@ impl Cx {
             return None;
         }
         match trait_name {
+            "PartialEq" | "Eq" | "Hash" | "PartialOrd" | "Ord" => {
+                let never = ["MaybeUninit", "UnsafeCell", "Mutex", "RwLock", "BinaryHeap", "Weak"].contains(&name) || name.starts_with("Atomic");
+                let hash = ["HashMap", "HashSet", "Cell", "RefCell", "OnceCell", "OnceLock"].contains(&name);
+                let order = ["HashMap", "HashSet", "OnceCell", "OnceLock", "Range", "RangeInclusive", "RangeFrom"].contains(&name);
+                if never || trait_name == "Hash" && hash || trait_name.ends_with("Ord") && order { Some(false) } else { None }
+            }
+            "Clone" if name == "MaybeUninit" => Some(self.fits(&parts[0], "Copy", &Vec::new())),
+            "Clone" if ["UnsafeCell", "Mutex", "RwLock"].contains(&name) || name.starts_with("Atomic") => Some(false),
             "Default" => match name {
                 "Array" => match con_name(&parts[1]).trim_start_matches('#').parse::<usize>() {
                     Ok(n) => Some(n == 0 || n <= 32 && self.fits(&parts[0], trait_name, &Vec::new())),

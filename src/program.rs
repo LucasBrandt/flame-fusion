@@ -154,6 +154,18 @@ fn number_after(s: &str, from: usize) -> (usize, usize) {
 }
 
 // The class, if this is `Class[..]` and nothing else.
+// Is there a `MaybeUninit<MaybeUninit<MaybeUninit<..>>>` in this type?
+fn overly_uninit(t: &Ty, depth: usize) -> bool {
+    match t {
+        Ty::Con(n, args) => {
+            let depth = if n == "MaybeUninit" { depth + 1 } else { 0 };
+            depth > 2 || args.iter().any(|a| overly_uninit(a, depth))
+        }
+        Ty::Ref(x) | Ty::RefMut(x) => overly_uninit(x, 0),
+        _ => false,
+    }
+}
+
 fn one_object(made: &str) -> Option<&str> {
     let (class, _) = made.split_once('[')?;
     if class.is_empty() || !made.ends_with(']') || class.contains(|c: char| c == '(' || c == '"' || c == '.' || c.is_whitespace()) {
@@ -726,6 +738,11 @@ impl Gen {
     }
 
     fn touch_all(&mut self, t: &Ty) {
+        // The clone of an `Array<MaybeUninit<T>>` may be made in an `Array<MaybeUninit<MaybeUninit<T>>>`, which has a clone, too,
+        // and so on for ever. Nobody comes that far without saying so, and what is said is compiled in any case.
+        if self.cx.low && overly_uninit(t, 0) {
+            return;
+        }
         for tr in RUNTIME_TRAITS {
             self.runtime_methods(tr, t);
         }
@@ -1085,6 +1102,11 @@ impl Gen {
                     _ => value,
                 }
             });
+            let ty = strip(&job.ty);
+            if self.cx.structs.contains_key(&con_name(&ty)) && self.cx.is_user(&con_name(&ty)) && self.kind(&ty) == Kind::InPlace {
+                let class = self.class_ref(&ty);
+                self.const_classes.insert(job.id.clone(), class);
+            }
             let text = match value {
                 Ok(v) => format!("{} = {}", job.name, v),
                 Err(why) => {
@@ -1127,18 +1149,15 @@ impl Gen {
                 out.push(self.resolve(&format!("{}.replace([{}){}", name, rest, frozen), usize::MAX));
                 return;
             }
-            // The same for `static EMPTY: Chunk = Chunk { prev: &EMPTY }`.
+            // The same for `static EMPTY: Chunk = Chunk { prev: &EMPTY }`, or `Chunk::new(&EMPTY)`.
             let object = match text.split_once(" = ") {
-                Some((name, made)) if is_word(name.trim_start_matches('$')) && self.reaches(key, key, &mut HashSet::new()) => one_object(made).map(|class| (name, class, made)),
+                Some((name, made)) if is_word(name.trim_start_matches('$')) && self.reaches(key, key, &mut HashSet::new()) => {
+                    one_object(made).or(self.const_classes.get(key).map(|c| c.as_str())).map(|class| (name, class, made))
+                }
                 _ => None,
             };
-            if let Some((name, class, made)) = object {
+            if let Some((name, class, _)) = &object {
                 out.push(self.resolve(&format!("{} = {}.allocate", name, class), usize::MAX));
-                for d in deps {
-                    self.emit_const(d, done, out);
-                }
-                out.push(self.resolve(&format!("Rust.fill_with({}, {})", name, made), usize::MAX));
-                return;
             }
             for d in deps {
                 self.emit_const(d, done, out);
@@ -1154,7 +1173,10 @@ impl Gen {
                     calls.extend(mentions(&self.instances[n].text));
                 }
             }
-            out.push(self.resolve(text, usize::MAX));
+            out.push(match object {
+                Some((name, _, made)) => self.resolve(&format!("Rust.fill_with({}, {})", name, made), usize::MAX),
+                None => self.resolve(text, usize::MAX),
+            });
         }
     }
 

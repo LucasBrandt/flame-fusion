@@ -198,6 +198,7 @@ pub struct Cx {
     lenient: Cell<bool>, // an impl for Box<T> will do for a T
     pub const_tys: HashMap<String, Ty>, // of the const parameters in `env`
     pub promising: Cell<bool>, // see promises
+    tagging: Cell<usize>, // how many projections inside the bounds of others `with_tag` is at
     pub user_types: HashSet<String>,
     pub std_traits: HashSet<String>,
     pub types: Vec<Ty>,
@@ -1464,6 +1465,7 @@ pub fn subst_con(t: &Ty, map: &HashMap<String, Ty>) -> Ty {
         },
         Ty::Ref(inner) => ref_to(subst_con(inner, map)),
         Ty::RefMut(inner) => mut_to(subst_con(inner, map)),
+        Ty::Tag(n, inner) => Ty::Tag(n.clone(), Box::new(subst_con(inner, map))),
         Ty::Fn(args, ret) => Ty::Fn(args.iter().map(|a| subst_con(a, map)).collect(), Box::new(subst_con(ret, map))),
         Ty::Proj(b, n, of) => Ty::Proj(Box::new(subst_con(b, map)), n.clone(), of.as_ref().map(|t| Box::new(subst_con(t, map)))),
         other => other.clone(),

@@ -451,4 +451,60 @@ pub mod aarch64 {
         vreinterpret_u16_u8 uint8x8_t -> uint16x4_t [u16; 4]; vreinterpret_u32_u8 uint8x8_t -> uint32x2_t [u32; 2];
         vreinterpret_s8_u8 uint8x8_t -> int8x8_t [i8; 8]; vreinterpret_u8_s8 int8x8_t -> uint8x8_t [u8; 8];
     }
+
+    // SHA-1 and SHA-256, as the ARM manual has them. Apple's processors have these, and rustc says so.
+    fn sha256_rounds(mut x: [u32; 4], mut y: [u32; 4], w: [u32; 4]) -> ([u32; 4], [u32; 4]) {
+        for k in w {
+            let chosen = (y[0] & (y[1] ^ y[2])) ^ y[2];
+            let most = (x[0] & x[1]) | ((x[0] | x[1]) & x[2]);
+            let t = y[3].wrapping_add(y[0].rotate_right(6) ^ y[0].rotate_right(11) ^ y[0].rotate_right(25)).wrapping_add(chosen).wrapping_add(k);
+            let next = t.wrapping_add(x[0].rotate_right(2) ^ x[0].rotate_right(13) ^ x[0].rotate_right(22)).wrapping_add(most);
+            y = [t.wrapping_add(x[3]), y[0], y[1], y[2]];
+            x = [next, x[0], x[1], x[2]];
+        }
+        (x, y)
+    }
+    pub fn vsha256hq_u32(abcd: uint32x4_t, efgh: uint32x4_t, wk: uint32x4_t) -> uint32x4_t {
+        uint32x4_t(sha256_rounds(abcd.0, efgh.0, wk.0).0)
+    }
+    pub fn vsha256h2q_u32(efgh: uint32x4_t, abcd: uint32x4_t, wk: uint32x4_t) -> uint32x4_t {
+        uint32x4_t(sha256_rounds(abcd.0, efgh.0, wk.0).1)
+    }
+    pub fn vsha256su0q_u32(a: uint32x4_t, b: uint32x4_t) -> uint32x4_t {
+        let step = |x: u32, y: u32| (y.rotate_right(7) ^ y.rotate_right(18) ^ (y >> 3)).wrapping_add(x);
+        uint32x4_t([step(a.0[0], a.0[1]), step(a.0[1], a.0[2]), step(a.0[2], a.0[3]), step(a.0[3], b.0[0])])
+    }
+    pub fn vsha256su1q_u32(a: uint32x4_t, b: uint32x4_t, c: uint32x4_t) -> uint32x4_t {
+        let step = |x: u32, y: u32, z: u32| (z.rotate_right(17) ^ z.rotate_right(19) ^ (z >> 10)).wrapping_add(x).wrapping_add(y);
+        let (p, q) = (step(a.0[0], b.0[1], c.0[2]), step(a.0[1], b.0[2], c.0[3]));
+        uint32x4_t([p, q, step(a.0[2], b.0[3], p), step(a.0[3], c.0[0], q)])
+    }
+
+    macro_rules! sha1_rounds {
+        ($($name:ident |$b:ident, $c:ident, $d:ident| $e:expr;)*) => { $(
+            pub fn $name(abcd: uint32x4_t, e: u32, wk: uint32x4_t) -> uint32x4_t {
+                let (mut x, mut e) = (abcd.0, e);
+                for k in wk.0 {
+                    let ($b, $c, $d) = (x[1], x[2], x[3]);
+                    let next = e.wrapping_add(x[0].rotate_left(5)).wrapping_add($e).wrapping_add(k);
+                    e = x[3];
+                    x = [next, x[0], x[1].rotate_left(30), x[2]];
+                }
+                uint32x4_t(x)
+            }
+        )* };
+    }
+    sha1_rounds! {
+        vsha1cq_u32 |b, c, d| (b & (c ^ d)) ^ d;
+        vsha1pq_u32 |b, c, d| b ^ c ^ d;
+        vsha1mq_u32 |b, c, d| (b & c) | ((b | c) & d);
+    }
+    pub fn vsha1h_u32(e: u32) -> u32 { e.rotate_left(30) }
+    pub fn vsha1su0q_u32(a: uint32x4_t, b: uint32x4_t, c: uint32x4_t) -> uint32x4_t {
+        uint32x4_t([a.0[0] ^ a.0[2] ^ c.0[0], a.0[1] ^ a.0[3] ^ c.0[1], a.0[2] ^ b.0[0] ^ c.0[2], a.0[3] ^ b.0[1] ^ c.0[3]])
+    }
+    pub fn vsha1su1q_u32(a: uint32x4_t, b: uint32x4_t) -> uint32x4_t {
+        let t = [a.0[0] ^ b.0[1], a.0[1] ^ b.0[2], a.0[2] ^ b.0[3], a.0[3]];
+        uint32x4_t([t[0].rotate_left(1), t[1].rotate_left(1), t[2].rotate_left(1), t[3].rotate_left(1) ^ t[0].rotate_left(2)])
+    }
 }

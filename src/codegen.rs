@@ -185,6 +185,7 @@ pub struct Gen {
     pub const_names: HashSet<String>,
     pub const_queue: Vec<ConstJob>,
     pub const_text: HashMap<String, (String, Vec<String>)>,
+    pub const_classes: HashMap<String, String>, // of those that are objects of the program's own
     pub type_names: HashMap<String, String>, // constants in Rust::T
     pub type_defs: Vec<String>,
     pub type_queue: Vec<Ty>,

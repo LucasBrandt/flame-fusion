@@ -438,7 +438,12 @@ impl Cx {
     pub(super) fn project_now(&self, t: &Ty, name: &str, of: Option<&Ty>) -> Option<Ty> {
         let own = self.root(t);
         if is_own(&own) {
+            // (With `impl<T: DecodeValue> Decode for T { type Error = T::Error; }`, a Box's Error is not that when DecodeValue's is meant.)
+            let asked = of.map(|tr| con_name(tr)).filter(|tr| self.is_user_trait(tr)).map(|tr| self.declares(&tr, name).unwrap_or(tr));
             for i in self.with_assoc.get(name).unwrap_or(&Vec::new()) {
+                if asked.as_ref().is_some_and(|tr| *tr != i.trait_name) {
+                    continue;
+                }
                 let mut map = HashMap::new();
                 let about = i.user && (is_own(&i.self_ty) || matches!(i.self_ty, Ty::Param(_)));
                 if about && self.matches(&i.self_ty, &own, &mut map) && self.bounds_hold(&i.bounds, &map) {
@@ -651,7 +656,15 @@ impl Cx {
     // `t` is `<tag>::name`: worth remembering if something is promised about it.
     pub(super) fn with_tag(&self, tag: &str, name: &str, t: Ty) -> Ty {
         let key = format!("{}::{}", tag, name);
-        if tag.starts_with('&') || self.promises(&key).is_empty() { t } else { Ty::Tag(key, Box::new(t)) }
+        // `trait Float { type Int: Int<Unsigned = Self::Int>; }`: what is promised of an Int asks what an Int is.
+        let deep = self.tagging.get();
+        if tag.starts_with('&') || deep > 3 {
+            return t;
+        }
+        self.tagging.set(deep + 1);
+        let bare = self.promises(&key).is_empty();
+        self.tagging.set(deep);
+        if bare { t } else { Ty::Tag(key, Box::new(t)) }
     }
 
     pub(super) fn item_in(&self, t: &Ty) -> Option<Ty> {
