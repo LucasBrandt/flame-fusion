@@ -398,8 +398,16 @@ impl<'a> Finder<'a> {
     fn condition(&mut self, c: &Expr) -> Option<HashSet<(usize, Vec<String>)>> {
         match &c.kind {
             ExprKind::Binary(op, a, b) if op == "&&" => {
-                let no = self.condition(a);
-                either(no, self.condition(b))
+                let first = self.condition(a);
+                let second = self.condition(b);
+                if self.flow.is_some() {
+                    // What `a` has made is dropped in one place, whichever of the two did not hold.
+                    let mut made = Vec::new();
+                    made_for(a, &mut made);
+                    made.retain(|id| self.flow.as_ref().is_some_and(|f| f.splits_at(*id)));
+                    made.iter().for_each(|id| self.splits(*id, &second));
+                }
+                either(first, second)
             }
             ExprKind::Let(p, x) => {
                 let no = self.tried(x, p);
