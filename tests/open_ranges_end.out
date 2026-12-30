@@ -1,0 +1,12 @@
+Some('\u{10fffe}')
+true
+true
+true
+true
+'\u{10fffe}'
+true
+true
+true
+Some('\u{10fffe}')
+Some('\u{10ffff}')
+true
