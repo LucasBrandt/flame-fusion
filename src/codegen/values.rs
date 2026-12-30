@@ -540,7 +540,8 @@ impl Gen {
             let name = con_name(&b);
             let object = name.starts_with("dyn ") && !is_own(&b);
             if is_own(&a) && object && (name == "dyn Any" || self.cx.own_trait(&name[4..]) && self.cx.implements(&a, &name[4..])) {
-                let s = if is_held(&have) { s } else { self.as_held(s, &a, Some(&have).filter(|_| !inside)) }; // (that is a cell with the Box in it)
+                // (A kept Box around it is a cell with it in it; but one that goes into an `Rc::new` is itself what is in there.)
+                let s = if is_held(&have) && !inside { s } else { self.as_held(s, &a, Some(&have).filter(|_| !inside)) };
                 return self.object(&s, &a, &b);
             }
             // So is a `&mut Box<T>`, which is the cell that the Box is in: see `as_object`.

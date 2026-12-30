@@ -1,0 +1,9 @@
+true
+box of i32 -7, box of i32 -7, full box of i32 -7, box of i32 -7
+box of char c, full box of char c
+box of box of char d, full box of box of char d
+box of i32 5, full box of i32 5
+box of i32 3, full box of i32 3
+ref to i32 4, whole ref to full i32 4
+Some(8) None
+Ok(8)

@@ -361,9 +361,12 @@ impl Gen {
         let maps = n == "BTreeMap";
         if maps || ["Vec", "Array", "VecDeque", "LinkedList", "BTreeSet"].contains(&n.as_str()) {
             let lead = self.hash_write(h, ht, "length_prefix", &format!("{}.size", atom(s)));
-            let item = con_name(&args[0]);
-            if is_int(&item) && (n == "Vec" || n == "Array") {
-                // A slice of numbers is written in one go.
+            let item = match &args[0] {
+                Ty::Con(item, of) if of.is_empty() && (n == "Vec" || n == "Array") => item.clone(),
+                _ => String::new(),
+            };
+            if is_int(&item) {
+                // A slice of numbers is written in one go, but not one of Boxes or Wrappings of them.
                 let bytes = format!("{}.flat_map {{ |x| x.to_bytes(:{}) }}", atom(s), item);
                 return format!("{}; {}", lead, self.hash_write(h, ht, "", if item == "u8" { s } else { &bytes }));
             }
