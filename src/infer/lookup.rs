@@ -239,7 +239,7 @@ impl Cx {
         if ids.is_empty() {
             return ids;
         }
-        let fits = |s: &Sig| s.self_kind != SelfKind::Static && (around == "Box" || !s.boxed) && s.recv.as_ref().is_none_or(|t| ["", around].contains(&right_around(t)));
+        let fits = |s: &Sig| s.self_kind != SelfKind::Static && (around == "Box" || !s.boxed) && s.recv.as_ref().is_none_or(|t| ["", around].contains(&right_around(t, &s.self_ty)));
         ids.into_iter().filter(|i| !self.sigs[*i].user || fits(&self.sigs[*i])).collect()
     }
 
@@ -1885,18 +1885,19 @@ impl Cx {
     }
 }
 
-// What the Self in the type of a `self` is in: "Rc" for `Box<Rc<Self>>`.
-fn right_around(t: &Ty) -> &'static str {
-    match t {
-        Ty::Ref(x) | Ty::RefMut(x) => right_around(x),
-        Ty::Con(n, args) if n == "Rc" && !matches!(right_around(&args[0]), "Box" | "Rc") => "Rc",
-        Ty::Con(n, args) if n == "Rc" => right_around(&args[0]),
+// What the Self in the type of a `self` is in: "Rc" for `Box<Rc<Self>>`. An impl may write it out: `own`.
+fn right_around(t: &Ty, own: &Ty) -> &'static str {
+    let (here, inside) = match t {
+        _ if t == own => return "",
+        Ty::Ref(x) | Ty::RefMut(x) => ("", *x.clone()),
+        Ty::Con(n, args) if n == "Rc" => ("Rc", args[0].clone()),
         _ => match unmark(t) {
-            Some(x) => match right_around(&x) {
-                "" if is_mark(t, "Box") => "Box",
-                inner => inner,
-            },
-            None => "",
+            Some(x) => (if is_mark(t, "Box") { "Box" } else { "" }, x),
+            None => return "",
         },
+    };
+    match right_around(&inside, own) {
+        "" => here,
+        inner => inner,
     }
 }

@@ -1,0 +1,8 @@
+[5, 2, 200, 14, 8] [8, 21, 300, 2, 6]
+90 1
+-2 1
+10 2
+true
+true 2
+true RefCell { value: [2, 1] }
+true Some(4)
