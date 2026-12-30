@@ -160,6 +160,7 @@ module Rust
     def initialize(name, size, kind, by_cell, &to) = (super(name, size, 8); @kind, @by_cell, @to = kind, by_cell, to)
     def handle? = true
     def to = @to.()
+    def boxes?(type) = @kind == :box && @by_cell && to.same?(type) # a `&mut Box<u8>` where a `&mut u8` is wanted
 
     def pointer(v)
       case @kind
@@ -1134,7 +1135,7 @@ module Rust
     # The pointer to what a reference stands for.
     def self.of(x, type)
       case x
-      when Place then x.raw.cast(type)
+      when Place then x.raw.then { |p| p.type.is_a?(HandleType) && p.type.boxes?(type) ? Rust.box_ptr(p, type) : p.cast(type) }
       when Ptr then x.cast(type)
       when Mem::Element, IndexRef
         obj, key = x.instance_variable_get(:@obj), x.instance_variable_get(:@key)

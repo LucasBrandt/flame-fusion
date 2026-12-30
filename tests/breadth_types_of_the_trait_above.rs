@@ -1,0 +1,7 @@
+use std::ops::{Index, IndexMut};
+trait Any1 { type Target; type Output; type Item; type Err; fn z(&self) -> i32 { 0 } } impl<T> Any1 for T { type Target = T; type Output = T; type Item = T; type Err = T; }
+struct V(Vec<u8>); impl Index<usize> for V { type Output = u8; fn index(&self, i: usize) -> &u8 { &self.0[i] } } impl IndexMut<usize> for V { fn index_mut(&mut self, i: usize) -> &mut Self::Output { &mut self.0[i] } }
+struct C(u8, u8); impl Iterator for C { type Item = u8; fn next(&mut self) -> Option<Self::Item> { if self.0 < self.1 { self.0 += 1; Some(self.0) } else { None } } } impl DoubleEndedIterator for C { fn next_back(&mut self) -> Option<Self::Item> { let x: Option<Self::Item> = if self.0 < self.1 { self.1 -= 1; Some(self.1 + 1) } else { None }; x } }
+trait Base { type Err: std::fmt::Debug + Default; } trait Sub: Base { fn e(&self) -> Self::Err; fn d(&self) -> Self::Err { Default::default() } } impl Base for V { type Err = i64; } impl Sub for V { fn e(&self) -> <Self as Base>::Err { self.0.len() as i64 } } impl Base for C { type Err = String; } impl Sub for C { fn e(&self) -> <Self as Base>::Err { let x: <Self as Base>::Err = format!("{}", self.0); x } }
+trait P: Base { fn g(&self) -> Vec<Self::Err>; } 
+fn main() { let mut v = V(vec![1, 2]); v[1] += 5; let r = &mut v[0]; *r += 3; println!("{:?} {:?} {:?}", v.0, v.e(), v.d()); let c = C(0, 4); println!("{} {:?}", c.e(), c.d()); println!("{:?} {}", c.rev().collect::<Vec<_>>(), 3.z()); }

@@ -1671,6 +1671,13 @@ impl Parser {
     fn projected(&self, base: Ty, name: String) -> Ty {
         let own = match &self.impl_assoc {
             Some((of, types)) if is_con(&base, "Self") && types.contains(&name) => Some(Box::new(of.clone())),
+            // In an `impl DerefMut`, `Self::Target` is Deref's.
+            Some((Ty::Con(of, args), _)) if is_con(&base, "Self") => match (of.as_str(), name.as_str()) {
+                ("DerefMut", "Target") => Some(Box::new(con("Deref"))),
+                ("IndexMut", "Output") => Some(Box::new(Ty::Con("Index".to_string(), args.clone()))),
+                ("DoubleEndedIterator" | "ExactSizeIterator", "Item") => Some(Box::new(con("Iterator"))),
+                _ => None,
+            },
             _ => None,
         };
         Ty::Proj(Box::new(base), name, own)
