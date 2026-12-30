@@ -112,7 +112,7 @@ class Unit
       built = lines.grep(/\Acrate /).map.with_index { |l, i| [l.split[1], i] }
       deps += built.reject { |n, i| deps.any? { |name, at| name == n || at == i } }
       path = @path
-      if @macro
+      if @macro && !test? # (its own tests do not go by way of a macro)
         path = File.join(dir, "#{File.basename(dir)}.#{@name}.macro.rb")
         own = CFGS.map { |c| "cfg #{c}" }
         host = {}

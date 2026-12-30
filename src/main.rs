@@ -294,7 +294,7 @@ fn work() {
     // Some things only show while compiling: that this program looks at memory, or that references
     // to some type need an identity. Then it starts over, knowing that.
     let mut bridge = bridge::Bridge::default();
-    let (mut gen, testing, exports) = loop {
+    let (mut gen, testing, about) = loop {
         ast::forget_files();
         let mut std = prelude::parse_std(expand(STD), low);
         let mut user = parser::parse_crates(crates.clone(), &mut std, bridge);
@@ -324,7 +324,8 @@ fn work() {
             }
         }
         if low || !gen.wants_low {
-            break (gen, user.testing(), std::mem::take(&mut user.exports));
+            // (A macro crate without any macros is one, too.)
+            break (gen, user.testing(), if user.serves() { bridge::header(&user.exports) + "\n" } else { String::new() });
         }
         low = true;
     };
@@ -360,7 +361,6 @@ fn work() {
     if body.contains("$stdout") || body.contains("STDOUT") || body.replace("$stderr.print", "").contains("print \"") {
         head.push_str("\n\n$stdout.extend(Rust::ByLine)");
     }
-    let about = if exports.is_empty() { String::new() } else { format!("{}\n", bridge::header(&exports)) };
     if !also.is_empty() && std::fs::write(&also, format!("{}{}\n{}\n\n{}\n", FROZEN, about, head, body)).is_err() {
         eprintln!("error: cannot write {}", also);
         std::process::exit(1);

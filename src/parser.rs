@@ -822,6 +822,12 @@ impl Parser {
         self.mods.crates[self.toks[at].krate].edition
     }
 
+    // Is this a macro crate, for others to use?
+    pub fn serves(&self) -> bool {
+        let mods = if self.mods.crates.is_empty() { &*self.names } else { &self.mods };
+        mods.crates[mods.krate].proc_macro && !self.testing()
+    }
+
     pub fn testing(&self) -> bool {
         let mods = if self.mods.crates.is_empty() { &*self.names } else { &self.mods }; // while parsing, and after
         mods.crates[mods.krate].test

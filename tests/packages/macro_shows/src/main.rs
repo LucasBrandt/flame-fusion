@@ -12,5 +12,16 @@ fn main() {
     for p in built!(alpha beta (g h) "s" +
         gamma 12u8) { println!("{p}"); }
     let (x, y) = via!(1 + 2 * 3, Vec<i32>, name, Some(_), -5, a b+ (c) , "d"); for p in x.iter().chain(y) { println!("{p}"); }
+    println!("{}", apart::said());
     for p in ATTR.iter().chain(DERIVE) { println!("{p}"); }
+}
+// A derive that is done is gone, one that is still to come is there.
+mod apart {
+    use pm::*;
+    #[derive(PartialEq)]
+    #[repr(C)]
+    #[derive(Dv)]
+    #[derive(Clone)]
+    pub struct Two;
+    pub fn said() -> String { DERIVE.join("\n") }
 }

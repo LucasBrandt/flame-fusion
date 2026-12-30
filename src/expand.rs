@@ -311,7 +311,7 @@ impl Parser {
         let cfgs = self.mods.crates[self.mods.krate].cfgs.clone();
         let mut input = Vec::new();
         for (n, a) in list.iter().enumerate() {
-            if n != k {
+            if n > k || n < k && a.name != "derive" {
                 written(a, line, &mut input);
             }
         }

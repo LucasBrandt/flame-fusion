@@ -106,6 +106,8 @@ TokenStream [Group { delimiter: None, stream: TokenStream [Literal { kind: Integ
 a b+ (c), "d"*
 TokenStream [Ident { ident: "a",  }, Ident { ident: "b",  }, Punct { ch: '+', spacing: Alone,  }, Group { delimiter: Parenthesis, stream: TokenStream [Ident { ident: "c",  }],  }, Punct { ch: ',', spacing: Alone,  }, Literal { kind: Str, symbol: "d", suffix: None,  }, Punct { ch: '*', spacing: Alone,  }]
 a|b|+|(c)|,|"d"|*|
+#[repr(C)] #[derive(Clone)] pub struct Two;
+P#Alone,GBracket,P#Alone,GBracket,Ipub,Istruct,ITwo,P;Alone
 x = "y", 1 + 2, z(a, b)
 #[allow(dead_code)] #[derive(Dv, Clone)] #[dv(skip, name = "q")] pub struct
 Thing<'a, T: Clone = i32> where T: 'a
