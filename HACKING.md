@@ -416,15 +416,17 @@ program must do the same.
 
 ### Rubies with a JIT
 
-Many a Ruby has YJIT; the ones we test and measure with here mostly have not (`ruby --yjit -e 1` says). `Rust.quicken` switches it on, once a
-method has been called as many times as the program has 200s of bytes. That was found by trying (CPU seconds, on macOS, Ruby 4.0.6):
+Many a Ruby has YJIT, ours here since 30 December 2026 (`ruby --yjit -e 1` says). `Rust.quicken` switches it on, once a
+method has been called as many times as the program has 100s of bytes. That was found by trying (CPU seconds, on macOS, Ruby 4.0.6):
 
 | | without | after 300 calls | 3000 | 10000 | by size |
 |---|---|---|---|---|---|
 | `dev/speed`, 130 KB each | 4.1 | 2.3 | 2.3 | 2.4 | 2.3 |
 | 20 test programs of crates, 300 KB to 3 MB | 69.8 | 41.6 | 40.8 | 41.6 | 40.6 |
 | the compiler on `tests/json.rs`, 3.4 MB | 0.51 | 1.95 | 0.62 | 0.57 | 0.51 |
-| the compiler on itself | 15.2 | 17.0 | 16.1 | 14.6 | 14.0 |
+| the compiler on itself | 15.2 | 17.0 | 16.1 | 14.6 | 13.9 |
+
+Half as many calls take the same time, but 3 % more instructions in the compiler (`dev/budget`), a quarter as many 8 %.
 
 Compiling is what costs: every piece of a method, one for each way through it, is written on its own, and each time macOS has to make the memory
 writable and executable again. The compiler has 80000 such pieces that are run ten thousand times. Loops count as calls, since they are blocks.

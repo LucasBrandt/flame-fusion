@@ -6155,14 +6155,14 @@ module Rust
 
     # Many a Ruby can turn itself into machine code, which halves the time of whatever takes long. But that takes time as well, for
     # each method it is done to, and pays only for those that go on being called. A small program has few, so all that is called a
-    # few hundred times may as well be done; in a large one thousands are, once and never again. Hence one call for so many bytes
+    # thousand times may as well be done; in a large one thousands are, once and never again. Hence one call for so many bytes
     # of the program: found by trying, with everything from an empty `main` to the compiler (HACKING.md has the numbers).
     def quicken
       jit = defined?(::RubyVM::YJIT) ? ::RubyVM::YJIT : return
       return if jit.enabled? || (defined?(::RubyVM::ZJIT) && ::RubyVM::ZJIT.enabled?)
-      calls = (File.size?($PROGRAM_NAME) || 200_000) / 200
+      calls = (File.size?($PROGRAM_NAME) || 200_000) / 100
       return jit.enable(call_threshold: calls) if jit.method(:enable).parameters.include?([:key, :call_threshold])
-      jit.enable if calls < 5000 # Ruby 3.4 always takes 30 calls
+      jit.enable if calls < 10_000 # Ruby 3.4 always takes 30 calls
     end
 
     # YJIT compiles no method that needs this much room for arguments. A function with hundreds of variables has a call of this that
