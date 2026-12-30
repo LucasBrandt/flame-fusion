@@ -41,6 +41,9 @@ module Rust
 
     def allot(caps, heads = ZERO) = (hold(caps); @heads = heads; self)
 
+    # Has room for what is in it, and no more.
+    def exact = (@least = @caps = @heads = nil; self)
+
     # An exact copy, down to its spare room. A `dup` has none.
     def keep = dup.allot(caps, heads)
     def initialize_copy(other) = (super; @least = @caps = @heads = nil)
@@ -287,7 +290,12 @@ module Rust
         return src.reuse(to_a).allot(caps.map { |c| c * src.item_size / size })
       end
       anew
-      return hint[1].then { |n| Rust.fits(n || ENDLESS[0], size); to_a.allot([n, n, n]) } if trusted?
+      if trusted?
+        n = hint[1]
+        Rust.fits(n || ENDLESS[0], size)
+        list = to_a
+        return list.size == n ? list.exact : list.allot([n, n, n])
+      end
       first = pull
       return (release; []) if DONE.equal?(first)
       least = [hint[0] + 1, ENDLESS[0]].min
