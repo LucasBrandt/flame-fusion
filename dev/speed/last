@@ -1,9 +1,9 @@
-bytes        4.41
-iterators    2.96
-machine      1.08
+bytes        4.36
+iterators    2.97
+machine      0.87
 maps         0.53
-numbers      2.16
-pointers     1.92
-random       3.83
+numbers      2.10
+pointers     1.86
+random       3.88
 structs      1.04
-text         1.03
+text         0.93
