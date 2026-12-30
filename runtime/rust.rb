@@ -2739,10 +2739,12 @@ module Rust
   class Flatten < Adapter
     # `each`: how long every inner iterator is, if they are arrays, or :maybe if they are options.
     def initialize(it, each)
-      @it = it.fused? ? it : Fuse.new(it)
+      @it = (@steady = it.fused?) ? it : Fuse.new(it)
       @each = each
       @front, @rear = nil, nil # (in this order: a clone is made part by part)
     end
+
+    def fused? = @steady
 
     def outer(x)
       return Rust.iter(x).tap { |it| it.owned ||= @owned } unless DONE.equal?(x)
@@ -6179,11 +6181,12 @@ module Rust
 
     Place = ::Struct.new(:path, :line, :col, :kind, :said) do
       # Not here but where this function was called from.
-      def up? = col == 0 || kind == "^"
+      def up? = col == 0 && kind != "?" || kind == "^"
       def to_s = "#{path}:#{line}:#{col}"
     end
 
     NOWHERE = Place.new("<unknown>", 0, 0, ",").freeze
+    UNTOLD = Place.new("<unknown>", 0, 0, "?").freeze
     STD_SOURCE = "/rustc/4fe83d837/library/"
     WORDS = { "+" => "add", "-" => "subtract", "*" => "multiply", "/" => "divide", "%" => "calculate the remainder", "!" => "negate", "&" => "exponentiate" }.freeze
     DIGITS = [*"A".."Z", *"a".."z", *"0".."9", "_", "."].each_with_index.to_h.freeze
@@ -6234,7 +6237,7 @@ module Rust
       row = frame.lineno - @first_row
       list = rows[row] || []
       if list.size > 1
-        at = column_of(frame) or return NOWHERE
+        at = column_of(frame) or return UNTOLD
         list = list.take_while { |col, _| col <= at }
       end
       list = rows[row -= 1] || [] while list.empty? && row > 0
@@ -6272,8 +6275,8 @@ module Rust
     def tree(path)
       require "prism"
       (@trees ||= {})[path] ||= begin
-        all = Prism.parse_file(path)
-        # A large program is below an __END__ (src/main.rs).
+        # A large program is below an __END__ (src/main.rs). It has its text at hand also if that came through a pipe.
+        all = path == "-" && $below ? Prism.parse($below[0], line: $below[1]) : Prism.parse_file(path)
         all = Prism.parse(all.data_loc.slice.delete_prefix("__END__\n"), line: all.data_loc.start_line + 1) if all.data_loc
         all.value
       end

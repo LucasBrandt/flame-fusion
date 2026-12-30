@@ -65,7 +65,8 @@ if __FILE__ == $0 && !ENV["RUBY_THREAD_VM_STACK_SIZE"] && File.file?(__FILE__)
   exec({ "RUBY_THREAD_VM_STACK_SIZE" => "268435456", "RUBY_THREAD_MACHINE_STACK_SIZE" => "268435456" }, RbConfig.ruby, "--disable-gems", __FILE__, *ARGV)
 end
 below = __FILE__ == $0 ? Object.send(:remove_const, :DATA) : File.open(__FILE__).tap { |file| nil until file.gets == "__END__\n" }
-RubyVM::InstructionSequence.compile(below.set_encoding("UTF-8").read, __FILE__, File.expand_path(__FILE__), __LINE__ + 2).eval
+$below = below.set_encoding("UTF-8").read, __LINE__ + 3
+RubyVM::InstructionSequence.compile($below[0], __FILE__, File.expand_path(__FILE__), $below[1]).eval
 __END__
 "#;
 const LARGE: usize = 300_000;
