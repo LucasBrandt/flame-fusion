@@ -290,6 +290,62 @@ pub struct Gen {
     same_names: bool, // alternatives of one pattern bind the same variables
 }
 
+// More variables than this in one function, and YJIT may end the process on ARM where it compiles a call of that function: it cannot
+// reach over more than 511 of them and what the caller and the function itself have on Ruby's stack, up to 126 values each.
+const MANY: usize = 240;
+
+// The same with a line in it that keeps YJIT away (`Rust.wide` in the runtime), and one in each closure or loop inside that is as large.
+fn widened(text: &str) -> String {
+    let never = format!("Rust.wide({}) unless self", vec!["0"; 127].join(", "));
+    // (In a body that carries its `ensure` itself, all lines are indented.)
+    let (start, body) = match text.strip_prefix("ensure!") {
+        Some(rest) => ("ensure!", rest),
+        None => ("", text),
+    };
+    let lines: Vec<&str> = body.split('\n').collect();
+    let mut out = Vec::new();
+    if count_names(&lines) > MANY {
+        out.push(format!("{}{}", " ".repeat(indentation(lines[0])), never));
+    }
+    for (i, line) in lines.iter().enumerate() {
+        out.push(line.to_string());
+        let seen = plain(line);
+        if !(seen.ends_with('{') || seen.ends_with('|') || seen.ends_with(" do")) {
+            continue;
+        }
+        let depth = indentation(line);
+        let size = lines[i + 1..].iter().take_while(|l| l.is_empty() || indentation(l) > depth).count();
+        if count_names(&lines[i + 1..i + 1 + size]) > MANY {
+            out.push(format!("{}{}", " ".repeat(depth + 2), never));
+        }
+    }
+    format!("{}{}", start, out.join("\n"))
+}
+
+fn indentation(line: &str) -> usize {
+    line.len() - line.trim_start().len()
+}
+
+// How many variables these lines may have: all words that are not methods, constants or the like. That is more than there are.
+fn count_names(lines: &[&str]) -> usize {
+    let mut names = HashSet::new();
+    for line in lines {
+        let mut from = None;
+        let mut before = ' ';
+        for (i, c) in line.char_indices().chain([(line.len(), ' ')]) {
+            let inside = c == '_' || c.is_ascii_alphanumeric();
+            if inside && from.is_none() && (c == '_' || c.is_ascii_lowercase()) && !(before == '_' || before.is_ascii_alphanumeric()) && !".:@$".contains(before) {
+                from = Some(i);
+            } else if let (false, Some(start)) = (inside, from) {
+                names.insert(&line[start..i]);
+                from = None;
+            }
+            before = c;
+        }
+    }
+    names.len()
+}
+
 // Do these two mention the same functions and types, in the same order?
 fn same_names(a: &str, b: &str) -> bool {
     let names = |s: &str| s.split(['\u{1}', '\u{3}']).skip(1).map(|x| x.split('\u{2}').next().unwrap_or_default().to_string()).collect::<Vec<String>>();
@@ -492,6 +548,9 @@ impl Gen {
         list.push_str(&self.def_mark(c.sig, &f, tracked));
         if text.is_empty() {
             return format!("def {}\u{1}{}\u{2}{}\nend", prefix, id, list);
+        }
+        if self.taken.len() + self.temp_count > MANY {
+            text = widened(&text);
         }
         if text.starts_with("ensure!") {
             // The method body itself can carry the ensure.

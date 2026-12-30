@@ -6144,13 +6144,21 @@ module Rust
       before.is_a?(::Proc) ? Signal.trap(signal, &before) : Signal.trap(signal, before)
     end
 
-    # Many a Ruby can turn itself into machine code, which halves the time of whatever takes long. Not for what is only
-    # called now and then: that would take a short program longer than it saves.
+    # Many a Ruby can turn itself into machine code, which halves the time of whatever takes long. But that takes time as well, for
+    # each method it is done to, and pays only for those that go on being called. A small program has few, so all that is called a
+    # few hundred times may as well be done; in a large one thousands are, once and never again. Hence one call for so many bytes
+    # of the program: found by trying, with everything from an empty `main` to the compiler (HACKING.md has the numbers).
     def quicken
       jit = defined?(::RubyVM::YJIT) ? ::RubyVM::YJIT : return
-      return if jit.enabled?
-      jit.method(:enable).parameters.include?([:key, :call_threshold]) ? jit.enable(call_threshold: 300) : jit.enable
+      return if jit.enabled? || (defined?(::RubyVM::ZJIT) && ::RubyVM::ZJIT.enabled?)
+      calls = (File.size?($PROGRAM_NAME) || 200_000) / 200
+      return jit.enable(call_threshold: calls) if jit.method(:enable).parameters.include?([:key, :call_threshold])
+      jit.enable if calls < 5000 # Ruby 3.4 always takes 30 calls
     end
+
+    # YJIT compiles no method that needs this much room for arguments. A function with hundreds of variables has a call of this that
+    # is never reached, because on ARM the whole process would come to an end where YJIT compiles a call of such a function.
+    def wide(*) = nil
 
     def run_main
       begin
