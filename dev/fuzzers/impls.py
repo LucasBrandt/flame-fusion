@@ -163,8 +163,8 @@ class Impls:
         if k in ("Box", "Rc", "Cell"): return f"{k}::new({v})"
         if k == "G": return f"G({v})"
         if k == "Option": return s.c(f"Some({v})", f"Some({v})", "None")
-        if k == "Vec": return s.c(f"vec![{v}]", f"vec![{v}, {s.value(t[1])}]", "vec![]")
-        if k in ("arr2", "arr3"): return "[" + ", ".join([v] + [s.value(t[1]) for _ in range(int(k[3]) - 1)]) + "]"
+        if k == "Vec": return s.c(f"vec![{v}]", f"vec![{v}, {s.value(t[1]) or v}]", "vec![]")
+        if k in ("arr2", "arr3"): return "[" + ", ".join([v] + [s.value(t[1]) or v for _ in range(int(k[3]) - 1)]) + "]"
         if k == "1": return f"({v},)"
         return f"({vs[0]}, {vs[1]})"
 

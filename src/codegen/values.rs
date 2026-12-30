@@ -459,13 +459,14 @@ impl Gen {
             let name = con_name(&b);
             let object = name.starts_with("dyn ") && !is_own(&b);
             if is_own(&a) && object && (name == "dyn Any" || self.cx.own_trait(&name[4..]) && self.cx.implements(&a, &name[4..])) {
+                let s = self.as_held(s, &a);
                 return self.object(&s, &a, &b);
             }
             // So is a `&mut Box<T>`, which is the cell that the Box is in: see `as_object`.
             // And a `&Box<T>`, if there is an impl for references.
             if let (Ty::Ref(x) | Ty::RefMut(x), true, false) = (&a, object, matches!(have, Ty::RefMut(_))) {
                 if has_inside(x, &is_own) && self.cx.own_trait(&name[4..]) && self.cx.has_impl(&a, &name[4..]) {
-                    let s = if matches!(a, Ty::RefMut(_)) && self.kind(x) == Kind::Value { format!("Rust::Cell.temp({})", s) } else { s };
+                    let s = self.as_held(s, &a);
                     return self.object(&s, &a, &b);
                 }
             }
@@ -492,6 +493,14 @@ impl Gen {
         format!("\u{5}{}\u{6}{}\u{7}", k, s)
     }
 
+    // For `Box::new(&mut n)`, or `&&mut n`, as a trait object: the cell is itself the object, and not how to get at it.
+    fn as_held(&self, s: String, t: &Ty) -> String {
+        match behind_refs(t) {
+            Ty::RefMut(x) if self.kind(x) == Kind::Value => format!("Rust::Cell.temp({})", s),
+            _ => s,
+        }
+    }
+
     // The part of `coerce` about trait objects: `want` is one, or leads to one.
     fn as_object(&mut self, mut s: String, have: &Ty, want: &Ty) -> String {
         let mut h = have.clone();
@@ -512,11 +521,8 @@ impl Gen {
             _ => true,
         };
         if direct && matches!(object, Ty::Ref(_) | Ty::RefMut(_)) && self.cx.is_user_trait(&name[4..]) && self.cx.has_impl(&object, &name[4..]) {
-            if let (Ty::RefMut(x), true) = (&object, object == *have || matches!(have, Ty::Ref(_))) {
-                // `Box::new(&mut n)`, or `&&mut n`: the cell is itself the object, and not how to get at it.
-                if self.kind(x) == Kind::Value {
-                    s = format!("Rust::Cell.temp({})", s);
-                }
+            if object == *have || matches!(have, Ty::Ref(_)) {
+                s = self.as_held(s, &object);
             }
             return self.object(&s, &object, &target);
         }

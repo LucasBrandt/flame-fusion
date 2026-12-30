@@ -1588,7 +1588,11 @@ impl Gen {
                 continue;
             }
             // (Not without a self: including a module does not bring those.)
-            let same = !x.is_static && self.instances.iter().enumerate().all(|(j, y)| y.callee.sig != x.callee.sig || (done[j] == done[i] && y.name == x.base));
+            // Nor for a tuple, if Ruby finds one by that name in Array first, which Tuple comes from.
+            let nearer = |y: &Instance| y.home == "Array" && y.name == x.base && !y.is_static;
+            let for_tuples = || self.instances.iter().any(|y| y.callee.sig == x.callee.sig && y.home == "Tuple");
+            let hidden = || for_tuples() && self.instances.iter().zip(&done).any(|(y, text)| nearer(y) && *text != done[i]);
+            let same = !x.is_static && !hidden() && self.instances.iter().enumerate().all(|(j, y)| y.callee.sig != x.callee.sig || (done[j] == done[i] && y.name == x.base));
             shared.insert(i, same);
             let home = &self.cx.sigs[x.callee.sig].owner;
             let of_object = is_dyn(&strip(&x.callee.self_ty)) && self.is_generic_default(x.callee.sig);

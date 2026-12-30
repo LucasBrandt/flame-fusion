@@ -72,6 +72,9 @@ impl Cx {
             // `where Standard: Distribution<T>` promises something about a type we know.
             let key = param_key(&of).unwrap_or(format!("={}", show(&self.concrete(&of))));
             let bound = self.concrete(&bound);
+            if is_con(&bound, "Sized") && key.starts_with('=') {
+                continue; // `where Self: Sized` in an impl says nothing new
+            }
             self.given.entry(key).or_insert_with(Vec::new).push(bound);
         }
     }

@@ -232,7 +232,11 @@ impl Gen {
             let body = if extra == 1 {
                 let mut args = names[1..].to_vec();
                 let mut recv = names[0].clone();
-                if sig.user && self.uses_me(&c) {
+                let nested = sig.user && self.uses_me(&c) && self.nested_cells(&c);
+                if nested {
+                    args.insert(0, "me".to_string());
+                    recv = "x".to_string();
+                } else if sig.user && self.uses_me(&c) {
                     args.insert(0, recv.clone());
                     recv = format!("{}.v", recv);
                 }
@@ -247,6 +251,8 @@ impl Gen {
                     // Nobody has a str or a slice by itself.
                     let from = if con_name(&from) == "str" || is_slice(&from) { ref_to(from) } else { from };
                     self.convert(&recv, &from, &ret, e.line)
+                } else if nested {
+                    format!("Rust.on({}) {{ |x, me| {} }}", names[0], self.call_path(&c, &recv, &from, &args, &ret, e.line))
                 } else {
                     self.call_path(&c, &recv, &from, &args, &ret, e.line)
                 }
@@ -642,12 +648,8 @@ impl Gen {
 
     // `impl Sink for &mut S`, with a number or another `&mut` for S: what is in the cell of self is a cell too.
     pub(super) fn nested_cells(&self, c: &Callee) -> bool {
-        let mut of = self.cx.shallow(&c.self_ty);
-        while let Ty::Ref(x) = of {
-            of = self.cx.shallow(&x);
-        }
-        match of {
-            Ty::RefMut(x) => self.kind(&self.cx.full(&x)) != Kind::InPlace,
+        match behind_refs(&self.cx.exact(&c.self_ty)) {
+            Ty::RefMut(x) => self.kind(&self.cx.full(x)) != Kind::InPlace,
             _ => false,
         }
     }

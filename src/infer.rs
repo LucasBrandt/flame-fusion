@@ -415,7 +415,7 @@ impl Cx {
         }
         let own = if sig.in_trait { Ty::Tag("Self".to_string(), Box::new(c.self_ty.clone())) } else { subst(&sig.self_ty, &self.env) };
         // Where the pattern says less than the type, keep the type.
-        let same = untag(&own) == c.self_ty;
+        let same = untag(&own) == c.self_ty || keep_own(&untag(&own)) == c.self_ty; // (which has lost a `fnptr` on the way)
         self.env.insert("Self".to_string(), if same { own } else { plain["Self"].clone() });
         self.promise(&sig);
         let def = &self.defs[c.sig];
