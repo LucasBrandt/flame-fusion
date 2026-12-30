@@ -277,20 +277,26 @@ impl Gen {
     // is not asked; one that counts, say, would have to see all that std allocates.
     pub fn check_allocator(&self, p: &Program) {
         let Some(line) = p.allocator else { return };
-        let bodies = |name: &str| p.fns.iter().filter(|f| f.name.rsplit("::").next() == Some(name)).filter_map(|f| f.body.clone()).collect::<Vec<_>>();
+        let refused = || die(line, "a global allocator that does more than hand everything on to another one would have to see every allocation of std's, and Ruby makes them its own way");
+        let (mut todo, mut done) = (Vec::new(), HashSet::new());
         for im in p.impls.iter().filter(|im| im.trait_ty.as_ref().is_some_and(|t| con_name(t) == "GlobalAlloc")) {
-            for body in im.fns.iter().filter_map(|f| f.body.as_ref()) {
-                // (And the helpers it has.)
-                let mut helpers = Vec::new();
-                walk_block(body, &mut |e| if let ExprKind::Call(f, _) = &e.kind {
-                    if let ExprKind::Path(p) = &f.kind {
-                        helpers.extend(bodies(p.canon.last().unwrap().rsplit("::").next().unwrap()));
-                    }
-                });
-                if !passes_on(body) || !helpers.iter().all(passes_on) {
-                    die(line, "a global allocator that does more than hand everything on to another one would have to see every allocation of std's, and Ruby makes them its own way");
-                }
+            todo.extend(im.fns.iter().map(Rc::clone));
+        }
+        // And whatever of the program's may be called from there, by name: what a method belongs to is not known yet.
+        while let Some(f) = todo.pop() {
+            let Some(body) = &f.body else { continue };
+            if !passes_on(body) {
+                refused();
             }
+            let mut names = HashSet::new();
+            walk_block(body, &mut |e| match &e.kind {
+                ExprKind::Method(_, m, _, _) => { names.insert(m.clone()); }
+                ExprKind::Path(p) => { names.insert(p.canon.last().unwrap().rsplit("::").next().unwrap().to_string()); }
+                _ => {}
+            });
+            names.retain(|n| done.insert(n.clone()));
+            let all = p.fns.iter().chain(p.impls.iter().flat_map(|im| im.fns.iter())).chain(p.traits.iter().flat_map(|t| t.fns.iter()));
+            todo.extend(all.filter(|f| names.contains(f.name.rsplit("::").next().unwrap())).map(Rc::clone));
         }
     }
 
