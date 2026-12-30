@@ -1,0 +1,15 @@
+Ok((12, "12")) Err("x")
+Ok((12, Commit(()))) Err(Peek(Tracked("x")))
+PeekErr("x")
+1
+Some("x")
+2
+Err("no \"x\"")
+some 3
+None
+true
+Ok(1) Err("no")
+Ok(1) Err("no")
+2
+Some(1) None
+Some(Peek(())) true

@@ -136,7 +136,7 @@ impl Cx {
                     (Some(w), _) => w.clone(),
                     (None, Some(first)) => {
                         let same = ids.iter().all(|i| result_args(&self.sigs[*i].ret).is_some_and(|r| r[1] == first[1]));
-                        let error = if same { first[1].clone() } else { self.fresh() };
+                        let error = if same && !has_inside(&first[1], &|x| matches!(x, Ty::Param(_))) { first[1].clone() } else { self.fresh() };
                         Ty::Con("Result".to_string(), vec![self.fresh(), error])
                     }
                     _ => self.fresh(),
