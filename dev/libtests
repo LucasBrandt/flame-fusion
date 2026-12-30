@@ -67,8 +67,9 @@ STAND_INS = {
 # The same in every file: names that std has as well, and types no stable program can have.
 EVERYWHERE = { /\b(core|alloc)::io\b(?!::\w*(borrowed|Borrowed))/n => "std::io", /cfg\(overflow_checks\)/n => "cfg(debug_assertions)", /cfg!\(miri\)/n => "cfg!(slow)", /\bmiri(?=\s*=>)/n => "slow",
                /target_has_reliable_f(16|128)(_math)?/n => "no_such_float" }.freeze
-# Nothing of whoever runs this, because some of the tests print it.
-ALONE = { "PATH" => Comparison::SEARCH, "HOME" => "/var/empty", "TMPDIR" => Dir.tmpdir, "LANG" => "en_US.UTF-8" }.freeze
+# Nothing of whoever runs this, because some of the tests print it. (The seed is what the tests of sorting go by, else it is
+# the time in units of ten seconds: rustc's binaries could be asked four times in one of those, and never agree again.)
+ALONE = { "OVERRIDE_SEED" => "176700000", "PATH" => Comparison::SEARCH, "HOME" => "/var/empty", "TMPDIR" => Dir.tmpdir, "LANG" => "en_US.UTF-8" }.freeze
 FEATURE = /^[ \t]*#!\[(?:cfg_attr\((?:[^()]|\([^()]*\))*,\s*)?feature\([^()]*\)\)?\]/n
 
 class Suite
