@@ -330,7 +330,7 @@ impl Gen {
     // A map or set from a list whose duplicates have to be dropped.
     pub(super) fn gather(&mut self, list: &str, to: &Ty) -> Option<String> {
         let n = con_name(to);
-        if !["HashMap", "HashSet", "BTreeMap", "BTreeSet"].contains(&n.as_str()) || !self.needs_drop(to) || self.cx.is_user(&n) {
+        if !["HashMap", "HashSet", "BTreeMap", "BTreeSet", "BinaryHeap"].contains(&n.as_str()) || !self.needs_drop(to) || self.cx.is_user(&n) {
             return None;
         }
         let items: Vec<Ty> = payload(to).into_iter().take(if n.ends_with("Map") { 2 } else { 1 }).collect();
@@ -405,7 +405,7 @@ impl Gen {
         let fits = match owner.as_str() {
             "Vec" | "VecDeque" | "BinaryHeap" | "HashMap" | "BTreeMap" | "HashSet" | "BTreeSet" if copies => true,
             "BTreeMap" | "BTreeSet" if ["range", "range_mut"].contains(&name) => !matches!(&args[0].kind, ExprKind::Range(a, b, _) if a.iter().chain(b.iter()).any(|x| matches!(self.own_ty(x), Ty::Ref(_)))),
-            "BinaryHeap" if name == "pop" => self.destructors && (self.risky.contains("cmp") || self.risky.contains("partial_cmp")),
+            "BinaryHeap" if ["pop", "into_sorted_vec"].contains(&name) => self.destructors && (self.risky.contains("cmp") || self.risky.contains("partial_cmp")),
             "Vec" | "VecDeque" | "LinkedList" | "BinaryHeap" => list.contains(&name) || keyed,
             "HashMap" | "BTreeMap" => ["insert", "remove", "entry", "retain", "clear", "append", "extend", "into_keys", "into_values"].contains(&name),
             "HashSet" | "BTreeSet" => ["insert", "remove", "retain", "clear", "append", "extend"].contains(&name),

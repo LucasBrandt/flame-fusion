@@ -152,6 +152,14 @@ module Rust
   class TidyHeap < Tidy
     def list = TidyList.new(@x.a, @parts)
     def pop = @x.pop(->(v) { toss(v) })
+
+    def into_sorted_vec
+      @x.into_sorted_vec
+    rescue StandardError # the heap is used up by this
+      @x.a.each { |v| toss(v) }
+      raise
+    end
+
     def clear = list.clear
     def clone_from(other) = list.clone_from(other.a)
     def retain(&) = @x.retain(->(v) { toss(v) }, &)

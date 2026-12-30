@@ -1,0 +1,406 @@
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+eq
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+eq
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+eq
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+eq
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+eq
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+eq
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+eq
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+eq
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+eq
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+eq
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+cmp
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop
+
+thread 'main' panicked at tests/collecting_panics.rs:3:112:
+drop

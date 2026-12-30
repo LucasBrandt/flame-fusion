@@ -192,11 +192,22 @@ module Rust
 
     # `how` is what sort_exactly has to know about the items.
     def load(pairs, set = false, how = [8, false, true])
-      pairs = pairs.map { |k, v| [k, v] }
+      given, pairs = pairs, pairs.map { |k, v| [k, v] }
+      at = asking = done = nil
       set ? pairs.sort_exactly(:stable, :key, true, *how, &:first) : pairs.sort_exactly(:stable, :cmp, true, *how) { |a, b| Rust.cmp(a[0], b[0]) }
       kept = []
-      pairs.each_with_index { |(k, v), i| i + 1 < pairs.size && !Rust.ne(k, pairs[i + 1][0]) ? (yield Tuple[k, v] if block_given?) : kept << [k, v] }
+      pairs.each_with_index do |(k, v), i|
+        at, asking = i, true
+        twice = i + 1 < pairs.size && !Rust.ne(k, pairs[i + 1][0])
+        asking = false
+        twice ? (yield Tuple[k, v] if block_given?) : kept << pairs[i]
+      end
+      done = true
       set(kept.map(&:first), kept.map(&:last))
+    ensure
+      # If somebody panics, this is what there is to drop, first one first. What is in the tree by then, std forgets.
+      pairs = [*pairs[at, asking ? 1 : 0], *pairs[at + 2..], *pairs[at + 1, 1]] if at
+      given.replace(pairs) if !done && given.is_a?(Array) && !given.frozen?
     end
 
     def set(ks, vs) = (@ks, @vs, @shape, @known = ks, vs, nil, nil; self)
@@ -272,7 +283,12 @@ module Rust
 
   class Iter
     def to_btree_map_by(*how) = whole { |all| BTreeMap.new.tap { |m| m.load(all, false, how) { |pair| toss(Tuple[*pair]) } } }
-    def to_btree_set_by(*how) = whole { |all| BTreeSet.new.tap { |s| s.m.load(all.map { |x| [x, nil] }, true, how) { |x, _| toss(x) } } }
+    def to_btree_set_by(*how) = whole do |all|
+      pairs = all.map { |x| [x, nil] }
+      BTreeSet.new.tap { |s| s.m.load(pairs, true, how) { |x, _| toss(x) } }
+    ensure
+      all.replace(pairs.map(&:first)) if pairs
+    end
   end
 
   class BTreeSet
