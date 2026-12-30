@@ -185,7 +185,15 @@ impl Cx {
                     let all = self.impls.get(&con_name(tr));
                     all.is_some_and(|l| l.iter().filter(|i| self.matches(&i.self_ty, of, &mut HashMap::new())).count() > 1)
                 });
-                if self.known(of) && !some_number {
+                // `<List as At<_>>::Out`: which place decides which impl, so what the first of them says is no answer yet.
+                let several = tr.as_deref().is_some_and(|tr| match tr {
+                    Ty::Con(n, args) if self.is_user_trait(n) && args.iter().any(|a| !is_binding(a) && matches!(self.shallow(a), Ty::Var(_))) => {
+                        let args = args.iter().filter(|a| !is_binding(a)).map(|a| self.resolved(a)).collect();
+                        self.known(of) && self.impls_for(&self.resolved(of), n, &args).len() > 1
+                    }
+                    _ => false,
+                });
+                if self.known(of) && !some_number && !several {
                     let found = match self.raw(of) {
                         whole if is_con(&whole, "gat~") => Some(self.projection(whole, name, tr.clone())).filter(|t| !matches!(t, Ty::Proj(_, _, _))),
                         _ => self.project(of, name, tr.as_deref()),
