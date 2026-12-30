@@ -261,7 +261,8 @@ impl Cx {
             'f' => is_float,
             _ => return true,
         };
-        !self.own_trait(trait_name) || self.impls.get(trait_name).is_some_and(|l| l.iter().any(|i| !matches!(&i.self_ty, Ty::Con(n, _) if !is_it(n)) && !matches!(i.self_ty, Ty::Ref(_) | Ty::RefMut(_))))
+        let boxed = is_own(&self.raw(t));
+        !self.own_trait(trait_name) || self.impls.get(trait_name).is_some_and(|l| l.iter().any(|i| boxed && self.matches(&i.self_ty, t, &mut HashMap::new()) || !matches!(&i.self_ty, Ty::Con(n, _) if !is_it(n)) && !matches!(i.self_ty, Ty::Ref(_) | Ty::RefMut(_))))
     }
 
     // Does `t` implement `trait_name<args>`? No arguments: with any.

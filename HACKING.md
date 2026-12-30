@@ -397,7 +397,8 @@ at `tests/` and tried once. What they showed is in `tests/fresh_*.rs`. Mostly it
 chosen by the name of a method and not by its trait. A batch is used up after that.
 
 New behaviour gets a program in `tests/`. Write it, and let `dev/expect name` ask the real rustc what it prints (`tests/name.out`, and
-`tests/name.err` for stderr); never write those by hand. `// exit: N` on the first line if it should not exit 0; `tests/name.in` is stdin. A
+`tests/name.err` for stderr); never write those by hand. `// exit: N` on the first line if it should not exit 0; `tests/name.in` is stdin. What
+rustc takes and we have good reason to refuse goes in `tests/refused/`, with part of our message on its first line; `dev/expect refused/name` makes sure of rustc. A
 Cargo package goes in `tests/packages/`, with what `cargo run` prints in `run.out` and `run.err` (`dev/expect` again), the sorted
 `test ... ok` lines of `cargo test` in `test.out`, and the first error of every binary that must not compile in `fail.out`; no network. The
 documentation examples are easy ones, so also try the feature the way an awkward user would: through generics, trait objects,

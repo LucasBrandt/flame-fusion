@@ -1,0 +1,13 @@
+box vec 0 d box vec 0
+rc box vec 1 d rc box vec 1
+box vec 1
+rc box vec 1
+box vec 1
+rc box vec 1
+box vec 1
+box vec 1
+rc box 5 d rc box 5
+box 5
+box vec 0 d box vec 0
+box vec 0
+box vec 0

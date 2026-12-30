@@ -10,6 +10,9 @@
 # what `cargo test` says about each test, and `fail.out` the first error of every binary, which must not
 # compile. All of them are local; nothing here uses the network.
 #
+# A program in tests/refused is one that rustc takes and Verneuil does not. Its first line has part of what it says to that,
+# `// refused: there is no assembler`, be it while compiling or, with an exit code, when the program gets there.
+#
 # Nothing here runs for longer than tests/limit.rb allows; what does has failed.
 #
 # The compiler is loaded once and forks for each program (tests/hosted.rb), except for a few that start it as anybody would.
@@ -57,10 +60,16 @@ end
 
 # A few threads for all of the work, not one for each program.
 JOBS = Queue.new
+# Whether a program is refused in the words it says it should be, and what happened instead.
+def refusal(words, said, stopped, right)
+  return [true] if stopped && said.include?(words)
+  [false, stopped ? "refused in other words:\n#{said}" : "not refused any more, and what it prints is #{right ? "right: it belongs in tests/ now" : "wrong"}"]
+end
+
 def job(&work) = Queue.new.tap { |answer| JOBS << [work, answer] }
 
 Dir.mktmpdir do |tmp|
-  sources = Dir[File.join(root, "tests/*.rs")].sort
+  sources = Dir[File.join(root, "tests/{,refused/}*.rs")].sort
   sources.select! { |f| ARGV.include?(File.basename(f, ".rs")) } unless ARGV.empty?
   jobs = []
   # The longest first. (With VERNEUIL_FULL_RUNTIME, it gives back more than that.)
@@ -72,7 +81,16 @@ Dir.mktmpdir do |tmp|
   end
   jobs += sources.map do |src|
     job do
-      name = File.basename(src, ".rs")
+      name = src.delete_prefix(File.join(root, "tests/")).delete_suffix(".rs")
+      words = File.read(src)[%r{\A// refused: (.*)}, 1]
+      if name.start_with?("refused/") || words
+        next [[name, false, "the first line has to say `// refused: ..`, and the file has to be in tests/refused"]] unless words && name.start_with?("refused/")
+        rb = File.join(tmp, "refused-#{File.basename(name)}.rb")
+        said, status = native ? Limit.both(*compiler, "tests/#{name}.rs", "-o", rb, chdir: root) : hosted.both("tests/#{name}.rs", "-o", rb, chdir: root)
+        next [[name, *refusal(words, said, true, false)]] unless status.success?
+        out, err, status = Limit.run(ruby, rb)
+        next [[name, *refusal(words, err, !status.success?, out == File.read(src.sub(/rs\z/, "out")))]]
+      end
       programs = { name => File.join(tmp, "#{name}.rb") }
       programs["#{name} with the full runtime"] = File.join(tmp, "#{name}.full.rb") if full_too
       # Panics say which file they are in the way it was named here.

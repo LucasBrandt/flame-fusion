@@ -853,6 +853,19 @@ impl Cx {
             // for `Box<F>`, and both say the same about T.
             found.retain(|i| !is_con(&strip(&i.self_ty), "Future"));
         }
+        // What `[T]` has, a Vec has not. If nothing else fits, this is what is in a Box that has the trait.
+        let list = strip(&of);
+        if found.iter().all(|i| other_list(&list, &i.self_ty)) && self.own_trait(&name) {
+            let boxed = con1("Box", of.clone());
+            let its: Vec<ImplInfo> = self.impls_for(&boxed, &name, &args).into_iter().filter(|i| is_own(&i.self_ty)).collect();
+            if its.len() == 1 && has_var(&of) {
+                self.adopt(&its[0], &con1("Box", whole.clone()), &boxed, &name, &args);
+                return true;
+            }
+        }
+        if found.len() > 1 {
+            found.retain(|i| !other_list(&list, &i.self_ty));
+        }
         if let (true, true, Ty::RefMut(to)) = (moves_bytes(&name), found.is_empty(), &of) {
             // `&mut W` writes where W does. In a Vec, that takes bytes.
             return self.settled_by(&to.clone(), tr);
