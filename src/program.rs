@@ -1060,8 +1060,13 @@ impl Gen {
             return name.clone();
         }
         // `a::B_C` and `a_b::C` cannot both be A_B_C, nor `s` and `struct S` both S.
-        let is_type = |n: &str| self.cx.structs.keys().chain(self.cx.enums.keys()).any(|t| self.cx.is_user(t) && type_name(t) == n);
-        while is_taken(&name) || self.const_names.contains(&name) || owner.is_none() && is_type(&name) {
+        if owner.is_none() && self.class_names.is_empty() {
+            // (In order: of two types whose names come to the same in Ruby, the first one asked about has it.)
+            let mut types: Vec<&String> = self.cx.structs.keys().chain(self.cx.enums.keys()).filter(|t| self.cx.is_user(t)).collect();
+            types.sort();
+            self.class_names = types.into_iter().map(|t| type_name(t)).collect();
+        }
+        while is_taken(&name) || self.const_names.contains(&name) || owner.is_none() && self.class_names.contains(&name) {
             name.push('_');
         }
         self.const_names.insert(name.clone());

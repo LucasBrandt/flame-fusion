@@ -183,6 +183,7 @@ pub struct Gen {
     pub const_deps: Vec<String>,
     pub const_done: HashMap<String, String>, // what each constant is called
     pub const_names: HashSet<String>,
+    pub class_names: HashSet<String>, // of the program's types, in Ruby
     pub const_queue: Vec<ConstJob>,
     pub const_text: HashMap<String, (String, Vec<String>)>,
     pub const_classes: HashMap<String, String>, // of those that are objects of the program's own
