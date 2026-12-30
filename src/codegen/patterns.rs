@@ -706,7 +706,10 @@ impl Gen {
                         if let (PatKind::Bind(_, _, RefKind::Move, _), false, Some(tmp)) = (&whole.kind, keep || self.is_place(subject), tmp) {
                             from = Some(format!("{} = nil", tmp));
                         }
-                        let s = if dispatched { either(&p).iter().map(|x| self.pat(x)).collect::<Vec<_>>().join(", ") } else { self.pat(&p) };
+                        let s = if dispatched { either(&p).iter().map(|x| {
+                            let known = self.as_literal(x);
+                            self.pat(known.as_ref().unwrap_or(x))
+                        }).collect::<Vec<_>>().join(", ") } else { self.pat(&p) };
                         self.takes.extend(from);
                         format!("{} {}", if dispatched { "when" } else { "in" }, if s.starts_with("[") && s.ends_with("]") && s != "[]" || s.ends_with("..)") { s } else { strip_parens(&s) })
                     }
@@ -784,6 +787,17 @@ impl Gen {
 
     // Is this a choice between plain values? Ruby finds the right `when "a", "b"` by a single look into a table,
     // but tries one `in "a" | "b"` after the other.
+    // `const HELD: &str = "held";` as a pattern. Ruby jumps to the right `when` only if all of them are literals.
+    fn as_literal(&self, p: &Pat) -> Option<Pat> {
+        let PatKind::Path(path) = &p.kind else { return None };
+        if path.canon.len() > 1 || path.owner.is_some() {
+            return None;
+        }
+        let e = self.cx.const_vals.get(&path.canon[0])?;
+        let plain = matches!(&e.kind, ExprKind::Str(_) | ExprKind::Int(_, _) | ExprKind::Char(_));
+        if plain { Some(Pat { id: p.id, line: p.line, kind: PatKind::Lit(Box::new(Expr { id: p.id, line: p.line, kind: e.kind.clone() })) }) } else { None }
+    }
+
     pub(super) fn dispatched(&self, arms: &Vec<Arm>) -> bool {
         let mut values = 0;
         for (i, a) in arms.iter().enumerate() {
@@ -794,7 +808,8 @@ impl Gen {
                 return i == arms.len() - 1 && values > 2;
             }
             for p in either(&a.pat) {
-                let PatKind::Lit(e) = &p.kind else { return false };
+                let known = self.as_literal(p);
+                let PatKind::Lit(e) = &known.as_ref().unwrap_or(p).kind else { return false };
                 let plain = match &e.kind {
                     ExprKind::Int(_, _) => is_int(&con_name(&self.ty(e))),
                     ExprKind::Str(_) => con_name(&self.ty(e)) == "str",

@@ -1,0 +1,5 @@
+const H: &str = "held"; const N: u8 = 7; const C: char = 'c'; mod m { pub const K: &str = "k"; pub const NEG: i32 = -3; pub const SUM: i32 = 1 + 1; } struct S; impl S { const A: i32 = 4; }
+#[derive(PartialEq, Eq)] struct P(i32); const PP: P = P(1);
+fn f(s: &str) -> i32 { match s { "a" | "b" => 1, H => 2, m::K | "z" => 3, "q" => 4, _ => 5 } } fn g(n: u8) -> i32 { match n { 1 => 1, N | 8 => 2, 3 => 3, _ => 4 } } fn h(c: char) -> i32 { match c { 'a' => 1, C => 2, 'd' => 3, _ => 4 } }
+fn i(n: i32) -> i32 { match n { m::NEG => 1, m::SUM => 2, S::A => 3, 9 => 4, _ => 0 } } fn j(s: &String) -> i32 { match s.as_str() { H => 1, "x" => 2, "y" => 3, _ => 0 } } fn k(p: &P) -> bool { matches!(p, &PP) } fn l(b: &[u8]) -> i32 { const T: &[u8] = b"ab"; match b { T => 1, b"c" => 2, b"d" => 3, _ => 0 } }
+fn main() { println!("{:?}", ["a", "held", "k", "z", "q", "H", ""].map(f)); println!("{:?}", [1, 7, 8, 3, 0].map(g)); println!("{:?}", ['a', 'c', 'd', 'C'].map(h)); println!("{:?}", [-3, 2, 4, 9, 1].map(i)); println!("{} {} {}", j(&"held".to_string()), k(&P(1)), l(b"ab")); }

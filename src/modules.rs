@@ -829,12 +829,13 @@ impl Modules {
         for g in &self.list[m].globs {
             // `use std::thread::*;`
             let of = &g.path[g.path.len() - 1];
-            if segs.len() == 1 && ["std", "core", "alloc"].contains(&g.path[0].as_str()) && self.std_fns.contains(&format!("{}::{}", of, name)) {
+            let from_std = ["std", "core", "alloc"].contains(&g.path[0].as_str());
+            if from_std && segs.len() == 1 && self.std_fns.contains(&format!("{}::{}", of, name)) {
                 second = second.or(Some(Found::Item(vec![of.clone(), name.clone()])));
                 continue;
             }
             // `use std::iter::*;`, for the name of an iterator: here those are types only by way of their module.
-            if name.starts_with(|c: char| c.is_uppercase()) && ["std", "core", "alloc"].contains(&g.path[0].as_str()) && iter_item(of, name, &vec![con("_"), con("_")]).is_some() {
+            if from_std && name.starts_with(|c: char| c.is_uppercase()) && iter_item(of, name, &vec![con("_"), con("_")]).is_some() {
                 second = second.or(Some(Found::Item([vec![of.clone()], segs.to_vec()].concat())));
                 continue;
             }
