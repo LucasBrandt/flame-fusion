@@ -1,0 +1,4 @@
+16 20 1
+Str([Char { c: 'a', b: Bool(1) }, Char { c: 'b', b: Bool(2) }]) 1065353216
+Two Bool(1) true
+4294967295 I32(5)

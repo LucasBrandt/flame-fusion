@@ -1652,7 +1652,10 @@ impl Gen {
         }
         if !self.type_defs.is_empty() {
             let defs: Vec<String> = self.type_defs.iter().map(|d| self.resolve(d, usize::MAX)).collect();
-            out.push(format!("module Rust::T\n{}\nend", indent(&defs.join("\n"))));
+            // The program may have a `Unit` of its own, and runtime/memory.rb has one in there.
+            let theirs = ["U8", "I8", "U16", "I16", "U32", "I32", "U64", "I64", "Usize", "Isize", "F64", "U128", "I128", "F32", "Bool", "Char", "Unit", "Str", "BYTES", "BEHIND"];
+            let hidden = theirs.iter().map(|n| n.to_string()).filter(|n| self.cx.is_user(n)).collect();
+            out.push(format!("module Rust::T\n{}\nend", indent(&unhide(&defs.join("\n"), &hidden))));
         }
         let mut consts = Vec::new();
         let mut seen = HashSet::new();

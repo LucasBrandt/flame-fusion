@@ -1,0 +1,9 @@
+W { u: Unit, p: [P(1, Unit, 2), P(3, Unit, 4)], e: () }
+true
+W { u: Unit, p: [P(1, Unit, 2), P(3, Unit, 4)], e: () }
+W { u: Unit, p: [P(9, Unit, 8), P(7, Unit, 6)], e: () }
+F { e: A, z: Unit, f: [B, A, A], g: 5 }
+[30098457089, 34376581378]
+(W { u: Unit, p: [P(0, Unit, 10), P(1, Unit, 11)], e: () }, W { u: Unit, p: [P(2, Unit, 12), P(3, Unit, 13)], e: () })
+(77,)
+1
