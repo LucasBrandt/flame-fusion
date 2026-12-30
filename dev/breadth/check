@@ -5,10 +5,12 @@
 #
 #   dev/breadth/check                 all of them
 #   dev/breadth/check http tower      just these, with more of what went wrong
+#   dev/breadth/check --landing       what dev/land does: all of them, without the network. Fine if everything that is right on
+#                                     main still is, and nothing is wrong now that was rejected there
 #   dev/breadth/check --expect NAMES  ask cargo what they print, and write expected/. Look at the diff
 #
-# `scores` has the last result of each: right, wrong or rejected, with the first reason. dev/land does not run this, so
-# commit that file along with what made it better. Never change a program because of what Verneuil makes of it.
+# `scores` has the last result of each: right, wrong or rejected, with the first reason. dev/land writes and commits it.
+# What the time limit stops counts as nothing at all. Never change a program because of what Verneuil makes of it.
 #
 # The lines `//# name = version` on top of a program are its dependencies; Cargo.lock has the exact versions of all.
 # This runs build scripts and macros from crates.io, as dev/programs does.
@@ -29,7 +31,7 @@ ENV.delete("RUST_BACKTRACE")
 ENV["VERNEUIL_HOME"] ||= File.join(MAIN, "target/programs/cache")
 CARGO = ["ruby", File.join(ROOT, "bin/verneuil-cargo")]
 
-expect = ARGV.delete("--expect")
+expect, landing = %w[--expect --landing].map { |f| ARGV.delete(f) }
 every = Dir[File.join(__dir__, "src/*.rs")].map { |f| File.basename(f, ".rs") }.sort
 names = ARGV.empty? ? every : ARGV
 abort "no such program: #{(names - every).join(", ")}" if (names - every).any?
@@ -78,26 +80,33 @@ ENV["VERNEUIL"] = File.expand_path(ENV["VERNEUIL"] || File.join(ROOT, "target/re
 FileUtils.mkdir_p(File.join(HOME, "out"))
 
 # [how, reason, more to read]
-def try(name)
+def try(name, offline)
   rb = File.join(HOME, "out", "#{name}.rb")
-  out, err, status = Limit.run(*CARGO, "build", "--build-code", "-o", rb, File.join(APART, name), env: { "CARGO_HOME" => File.join(HOME, "no-registry") }, seconds: 120)
+  out, err, status = Limit.run(*CARGO, "build", "--build-code", *(["--offline"] if offline), "-o", rb, File.join(APART, name), env: { "CARGO_HOME" => File.join(HOME, "no-registry") }, seconds: 120)
   said = (out + err).scrub.lines.grep_v(/^ +(compiling|downloading)/).grep_v(/^#<Thread/).map { |l| l.gsub(%r{/\S*/(?:src|apart)/([^/\s]+/\S*)}, '\1') }
+  return ["cut", "", ""] if status.is_a?(Limit::Late)
+  return ["missing", "", ""] if offline && err.include?("is needed, but --offline was given")
   unless status.success?
     first = said.find { |l| l =~ /error|cannot compile/ } || said.first || "ended without a word (#{status.termsig || status.exitstatus})"
     return ["rejected", first.strip.sub(/, or Verneuil has not learned it yet/, "")[0, 200], said.first(6).join]
   end
-  got, want = outcome(*Limit.run("ruby", rb, seconds: 60)), File.read(File.join(__dir__, "expected", name))
+  ran = Limit.run("ruby", rb, seconds: 60)
+  return ["cut", "", ""] if ran[2].is_a?(Limit::Late)
+  got, want = outcome(*ran), File.read(File.join(__dir__, "expected", name))
   return ["right", "", said.first(6).join] if got == want
   a, b = got.lines, want.lines
   at = (0..a.size).find { |k| a[k] != b[k] }
-  trouble = got[/--- stderr\n(.*)/m, 1].lines.grep_v(/^#<Thread/).first(4).map { |l| "    #{l.gsub(%r{/\S*/}, "")[0, 240]}\n" }.join
+  trouble = got[/--- stderr\n(.*)/m, 1].lines.grep_v(/^#<Thread/).first(4).map { |l| "    #{l.gsub(%r{/\S*/}, "").sub(/^\S+\.rb:\d+:/, "")[0, 240]}\n" }.join
   crash = trouble[/\((?:NoMethod|Type|Name|Argument|Frozen|NotImplemented|ZeroDivision|Index|Key|Load|NoMatchingPattern\w*|Syntax|SystemStack)Error\)|syntax error|was not compiled/i]
   why = crash ? "stops: #{trouble.lines.first.strip}" : "line #{at}: #{a[at].to_s.strip} instead of #{b[at].to_s.strip}"
   ["wrong", why[0, 200], "    - #{b[at].to_s.chomp[0, 300]}\n    + #{a[at].to_s.chomp[0, 300]}\n#{trouble}"]
 end
 
-results = names.map { |n| Thread.new { [n, *Slots.hold { try(n) }] } }.map(&:value)
-before = File.exist?(SCORES) ? File.readlines(SCORES, chomp: true).drop(1).to_h { |l| [l.split[0], l.split[1]] } : {}
+results = names.map { |n| Thread.new { [n, *Slots.hold { try(n, landing) }] } }.map(&:value)
+read = ->(text) { text.lines(chomp: true).drop(1).to_h { |l| [l.split[0], l.split[1]] } }
+before = read.(landing ? `git -C #{ROOT} show main:dev/breadth/scores` : File.exist?(SCORES) ? File.read(SCORES) : "")
+cut, results = results.partition { |_, how| how == "cut" }
+absent, results = results.partition { |_, how| how == "missing" }
 results.each do |n, how, why, more|
   puts format("%-9s %-24s %s%s", how, n, why, before[n] && before[n] != how ? "  (was #{before[n]})" : "") if ARGV.any? || before[n] != how
   puts more if ARGV.any? && how != "right"
@@ -108,7 +117,12 @@ total = lambda do |all|
   "#{count.(all)}; those that no program in dev/programs has beneath it, #{count.(all.reject { |n, _| known.include?(n) })}"
 end
 puts total.(results)
+puts "stopped by the time limit, which says nothing: #{cut.map(&:first).join(", ")}" if cut.any?
+puts "!!! NOT RUN, because crates they need are not on this machine (`dev/breadth/check NAME` gets them): #{absent.map(&:first).join(", ")}" if absent.any?
 kept = File.exist?(SCORES) ? File.readlines(SCORES, chomp: true).drop(1).to_h { |l| [l.split[0], l] } : {}
 results.each { |n, how, why, _| kept[n] = format("%-24s %-9s %s", n, how, why).rstrip }
 kept = kept.slice(*every).sort.to_h
 File.write(SCORES, ["# #{total.(kept.values.map(&:split))}", *kept.values].join("\n") + "\n")
+worse = results.select { |n, how| before[n] == "right" && how != "right" || before[n] == "rejected" && how == "wrong" }
+puts "worse than on main: #{worse.map(&:first).join(", ")}" if landing && worse.any?
+exit !landing || worse.empty?

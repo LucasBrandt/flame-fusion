@@ -2,7 +2,8 @@
 # Puts the current branch on top of main: rebases, rebuilds bin/verneuil, runs every check, and only
 # then fast-forwards main. One landing at a time; others wait. Run it from a worktree, all committed.
 # All of it happens to a copy of the last commit, target/clean, so the worktree can be edited meanwhile.
-# bin/verneuil and the lists of what fails, dev/*.failing, are generated: never commit them by hand, this does it.
+# bin/verneuil, the lists of what fails, dev/*.failing, and dev/breadth/scores are generated: never commit them by hand,
+# this does it.
 #
 # What it runs goes before what others run on this machine (tests/slots.rb). A check that fails is reported at once;
 # the next landing then need not wait, and the rest of the checks still run, to say all that is wrong. All they said
@@ -14,7 +15,7 @@ require_relative "../tests/slots"
 ROOT = File.expand_path("..", __dir__)
 Dir.chdir(ROOT)
 MAIN = File.dirname(File.expand_path(`git rev-parse --git-common-dir`.strip))
-GENERATED = %w[bin/verneuil dev/docs.failing dev/ui.failing dev/libtests.failing]
+GENERATED = %w[bin/verneuil dev/docs.failing dev/ui.failing dev/libtests.failing dev/breadth/scores]
 
 def stop(msg)
   warn msg
@@ -82,6 +83,9 @@ CHECKS = {
   "dev/docs" => -> { sh(*TIME, "dev/docs", "-u", chdir: CLEAN) },
   # Real programs with crates from crates.io, as far as the crates are on this machine.
   "dev/programs" => -> { sh(*TIME, "dev/programs/check", "--cached", "--known", env: { "VERNEUIL" => "target/debug/verneuil" }, chdir: CLEAN) },
+  # The tests of real crates, and a small program for each of the most downloaded ones: nothing that passed may fail.
+  "dev/crates" => -> { sh(*TIME, "dev/crates", "--landing", env: { "VERNEUIL" => "target/debug/verneuil" }, chdir: CLEAN) },
+  "dev/breadth" => -> { sh(*TIME, "dev/breadth/check", "--landing", env: { "VERNEUIL" => "target/debug/verneuil" }, chdir: CLEAN) },
   "dev/ui" => -> { rustcs_own("dev/ui", "-u", "-l") },
   "dev/libtests" => -> { rustcs_own("dev/libtests", "-u") },
   "dev/budget" => -> { sh(*TIME, "dev/budget", chdir: CLEAN) }

@@ -1,15 +1,21 @@
 #!/usr/bin/env ruby
 # Compiles real crates from crates.io, runs their own tests, and compares with what `cargo test`
-# says. Needs cargo and, the first time, the network. Everything lands in target/crates.
+# says. Needs cargo and, the first time, the network. Everything lands in target/crates; what cargo said is kept for all
+# checkouts, in target/crates-reference of the main repository.
 #
 #   dev/crates                 every crate in dev/crates.list
 #   dev/crates hex either      just these, listing each test that differs
 #   dev/crates -v hex          ... and what the compiler could not do
+#   dev/crates --landing       what dev/land does: every crate, without the network and without the tests in dev/crates.slow.
+#                              Fine if no test fails that dev/crates.scores of main does not know of; writes no scores
+#   dev/crates --slow [hex]    adds to dev/crates.slow what takes more than a second. Again, until there is nothing new:
+#                              a test that is given up may take the whole program down. A line `hex --lib` there, written by
+#                              hand, says which of its programs a landing runs, where others are dear and test little
 #
 # What counts is processor time, so that a busy machine changes little: 15 seconds for a test, and CPU below for a
 # program full of them. Tests that this cuts short, or never gets to, are counted apart from those that fail; what
 # passed before the cut counts. dev/crates.scores has the last score of every crate, and the total. dev/land does
-# not run this, so commit that file along with what made it better.
+# not write it, so commit that file along with what made it better.
 #
 # These tests run code from crates.io, build scripts included, both natively and as Ruby. Read a
 # crate before adding it to the list.
@@ -21,9 +27,23 @@ require "fileutils"
 ROOT = File.expand_path("..", __dir__)
 HOME = File.join(ROOT, "target/crates")
 SCORES = File.join(__dir__, "crates.scores")
-CPU = 240
+MAIN = File.dirname(File.expand_path(`git -C #{ROOT} rev-parse --git-common-dir`.strip, ROOT))
+REFERENCE = File.join(MAIN, "target/crates-reference")
+ENV["VERNEUIL_HOME"] ||= File.join(MAIN, "target/programs/cache")
+LANDING = ARGV.delete("--landing")
+TIMING = ARGV.delete("--slow")
+TEST, CPU = LANDING ? [10, 90] : TIMING ? [1, 240] : [15, 240]
+SLOW = File.join(__dir__, "crates.slow")
+slow = File.exist?(SLOW) ? File.readlines(SLOW, chomp: true).map(&:split) : []
+only, slow = slow.partition { |row| row[1].start_with?("--") }
+ONLY = LANDING ? only.to_h { |name, *flags| [name, flags] } : {}
+SKIP = LANDING || TIMING ? slow.group_by(&:first).transform_values { |all| all.map(&:last).uniq } : {}
 HANG = 3600 # by the clock, for all of a crate
 load File.join(ROOT, "bin/verneuil-cargo")
+Registry.offline = LANDING
+# Whatever the cache lacks is downloaded into it, also if cargo has it: cargo's registry may be gone tomorrow.
+NOWHERE = File.join(HOME, "no-registry")
+def Registry.cargo_home = NOWHERE
 
 verbose = ARGV.delete("-v")
 rows = File.readlines(File.join(__dir__, "crates.list"), chomp: true).reject { |l| l.empty? || l.start_with?("#") }.map(&:split)
@@ -46,32 +66,44 @@ def run(env, *cmd, dir:, limit:) = Limit.both(*cmd, env:, chdir: dir, seconds: l
 
 def check(name, version, flags)
   dir = File.join(HOME, "#{name}-#{version}")
-  FileUtils.mkdir_p(HOME)
+  FileUtils.mkdir_p([HOME, REFERENCE])
+  truth, lock = %w[cargo lock].map { |x| File.join(REFERENCE, "#{name}-#{version}.#{x}") }
+  known = File.exist?(truth) && File.exist?(lock)
+  return [name, version, {}, {}, "NOT RUN"] if LANDING && !known
   FileUtils.cp_r(Registry.source(name, version), dir) unless File.exist?(dir)
   File.write(File.join(dir, "Cargo.toml"), "\n[workspace]\n", mode: "a") unless File.read(File.join(dir, "Cargo.toml")).include?("[workspace")
-  truth = "#{dir}.cargo"
-  unless File.exist?(truth)
+  if known
+    # The versions that cargo took.
+    FileUtils.cp(lock, File.join(dir, "Cargo.lock"))
+  else
     # All of this runs in one slot, so cargo must not take every core for itself.
     File.write(truth, run({ "CARGO_BUILD_JOBS" => "2", "RUST_TEST_THREADS" => "2", "CARGO_TARGET_DIR" => File.join(HOME, "native"), "RUSTFLAGS" => "--cap-lints=warn" }, "cargo", "test", "--no-fail-fast", *(flags.intersect?(%w[--lib --test]) ? [] : %w[--lib --tests --bins]), *flags, dir:, limit: 600))
+    FileUtils.cp(File.join(dir, "Cargo.lock"), lock)
   end
   want = results(File.read(truth))
-  env = { "CARGO_BUILD_JOBS" => "2", "VERNEUIL_TEST_LIMIT" => "15", "VERNEUIL_TESTS_CPU" => CPU.to_s, "VERNEUIL" => ENV["VERNEUIL"] || File.join(ROOT, "target/debug/verneuil") }
+  env = { "CARGO_HOME" => NOWHERE, "CARGO_BUILD_JOBS" => "2", "VERNEUIL_TEST_LIMIT" => TEST.to_s, "VERNEUIL_TESTS_CPU" => CPU.to_s, "VERNEUIL" => ENV["VERNEUIL"] || File.join(ROOT, "target/debug/verneuil") }
   started = Time.now
-  said = run(env, RbConfig.ruby, File.join(ROOT, "bin/verneuil-cargo"), "test", "--keep-going", "--build-code", *flags, dir:, limit: HANG)
+  said = run(env, RbConfig.ruby, File.join(ROOT, "bin/verneuil-cargo"), "test", "--keep-going", "--build-code", *(["--offline"] if LANDING), *flags, *ONLY[name], *(["--", "--exact", *SKIP[name].flat_map { |t| ["--skip", t] }] if SKIP[name]), dir:, limit: HANG)
   File.write("#{dir}.ruby", said)
   said << format("took %.0f s\n", Time.now - started)
+  return [name, version, {}, {}, "NOT RUN"] if LANDING && said.include?("is needed, but --offline was given")
+  want.reject! { |k, _| SKIP[name]&.include?(k.split[1]) }
+  files = ONLY[name]&.map { |f| f == "--lib" ? "src/lib.rs" : "tests/#{f}.rs" }
+  want.select! { |k, _| files.include?(k.split[0]) } if files
   [name, version, want, results(said), said]
 end
 
 jobs = Queue.new
 rows.each { |r| jobs << r }
 done = Queue.new
-[4, rows.size].min.times.map do
+[LANDING || TIMING ? rows.size : 4, rows.size].min.times.map do
   Thread.new do
     until jobs.empty?
       r = jobs.pop
       begin
         done << Slots.hold { check(r[0], r[1], r[2..]) }
+      rescue Stop => e
+        done << [r[0], r[1], {}, {}, LANDING ? "NOT RUN" : "error: #{e.message}"]
       rescue StandardError => e
         done << [r[0], r[1], {}, {}, "error: #{e.message}"]
       end
@@ -83,23 +115,54 @@ Score = Struct.new(:name, :version, :pass, :cut, :fail, :failing) do
   def to_s = format("%-20s %-10s %4d / %-4d %s", name, version, pass, pass + cut + fail, [("#{cut} cut" if cut > 0), ("#{fail} fail" if fail > 0)].compact.join(", ")).rstrip
 end
 
-# Tests of programs that ran out of time, and those that did by themselves.
+# Tests of programs that ran out of time, and those that did by themselves. (The threads of a test that was given up are
+# still there, and may take the whole program down.)
 def cut(want, got, said)
   target = nil
-  stopped = said.scrub.lines.filter_map { |l| target = $1 if l =~ /^\s*Running (?:unittests )?(\S+)/; target if l.start_with?("stopped after") }
+  stopped = said.scrub.lines.filter_map { |l| target = $1 if l =~ /^\s*Running (?:unittests )?(\S+)/; target if l.start_with?("stopped after") || l =~ /^(?:test \S+ \.\.\. )?too slow: / }
   want.keys.select { |k| got[k].nil? ? stopped.include?(k.split[0]) || said.include?("\nstopped after #{HANG}") : got[k] == "slow" }
 end
 
 def total(scores) = format("%d of %d pass, %d cut short, %d fail", scores.sum(&:pass), scores.sum { |s| s.pass + s.cut + s.fail }, scores.sum(&:cut), scores.sum(&:fail))
 
 # The file as it is: the total, then a line for each crate, with the tests that fail below it.
-def read_scores
-  return {} unless File.exist?(SCORES)
-  File.readlines(SCORES, chomp: true).drop(1).slice_before(/^\S/).to_h do |head, *failing|
+def read_scores(text = File.exist?(SCORES) ? File.read(SCORES) : "")
+  text.lines(chomp: true).drop(1).slice_before(/^\S/).to_h do |head, *failing|
     name, version, pass, _, all = head.split
     cut, fail = head[/(\d+) cut/, 1].to_i, head[/(\d+) fail/, 1].to_i
     [name, Score.new(name, version, pass.to_i, cut, fail, failing.map(&:strip))]
   end
+end
+
+if TIMING
+  new = Array.new(done.size) { done.pop }.flat_map { |name, _, _, got, _| got.select { |_, how| how == "slow" }.keys.map { |k| [name, *k.split] } } - slow
+  File.write(SLOW, (only + slow + new).sort.map { |row| row.join(" ") + "\n" }.join)
+  puts "#{new.size} new"
+  exit
+end
+
+if LANDING
+  known = read_scores(`git -C #{ROOT} show main:dev/crates.scores`)
+  ours = read_scores
+  all = Array.new(done.size) { done.pop }.sort_by(&:first)
+  absent = all.select { |r| r[4] == "NOT RUN" }.map(&:first)
+  broken = 0
+  counts = (all.reject { |r| absent.include?(r[0]) }).map do |name, version, want, got, said|
+    good = want.select { |_, v| v == "ok" }.keys
+    missed = good.reject { |k| got[k] == "ok" }
+    short = cut(want, got, said) & missed
+    # Of a crate that main does not have, what this branch says is all there is to go by.
+    new = missed - short - (known[name] || ours[name])&.failing.to_a
+    puts "#{name}: used to pass" if new.any?
+    new.first(10).each { |k| puts "    #{got[k] || "missing"}  #{k}" }
+    puts "    and #{new.size - 10} more" if new.size > 10
+    puts said.lines.grep(/^cannot compile|^error/).uniq.first(3).map { |l| "    #{l.strip}"[0, 200] } if new.any?
+    broken += new.size
+    [good.size - missed.size, short.size]
+  end
+  puts "#{counts.sum(&:first)} tests of #{counts.size} crates pass, #{broken} no longer do; #{slow.size} are slow and were not run, #{counts.sum(&:last)} did not get the time"
+  puts "!!! NOT RUN, because they are not all on this machine (`dev/crates NAME` gets them): #{absent.join(", ")}" if absent.any?
+  exit broken == 0
 end
 
 scores = read_scores

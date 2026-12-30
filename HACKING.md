@@ -284,19 +284,21 @@ its top how it is called.
 | `tests/run` | Every program in `tests/`, each a fork of a compiler loaded once (`tests/hosted.rb`). `--full-too`: with the whole runtime as well. |
 | `dev/docs`, `dev/ui`, `dev/libtests` | The examples in std's documentation, rustc's own test suite, and the tests of core, alloc and std. Little finds wrong answers in the library as fast as the last one. |
 | `dev/programs/check` | Programs that use well-known crates, against what cargo's do. A landing downloads nothing, and says NOT RUN of what lacks crates. |
+| `dev/crates --landing` | The test suites of real crates, all of `dev/crates.list` without the tests in `dev/crates.slow`: 9 of 10. No test may fail that `dev/crates.scores` of main does not list; what the time limit stops counts as nothing. |
+| `dev/breadth/check --landing` | A small program for each of the 150 most downloaded crates that nothing else here covers. What is right on main stays right, and nothing becomes wrong that was rejected. Writes `dev/breadth/scores`. Neither of these two downloads anything; they say NOT RUN too. |
 | `dev/reach` | Is it safe to leave out what `src/trim.rs` leaves out? |
 | `dev/budget` | Is the compiler still quick as Ruby? |
 | | *Beyond that* |
 | `dev/fuzz` | Random programs, compared with rustc. A few hundred of each kind with new seeds after changes to codegen, and after bringing branches together. |
 | `dev/shake` | Changes all tests in ways that must not show. After touching templates, or parts of the runtime that only some programs get. A template that assigns or takes a block parameter needs `free_name`, `self.temp()` or `\|x; local\|`. |
-| `dev/crates` | The test suites of real crates. This is where most real bugs were found: reduce what fails to ten lines, and that goes into `tests/`. |
-| `dev/breadth/check`, `dev/wild` | The 150 most downloaded crates that nothing else here covers, a small program for each; programs by other people, from GitHub, without a sandbox: read all of one before adding it, and ask the owner before adding more. Never change a program because of what comes out. |
+| `dev/crates` | The test suites of real crates in full, with a score for each. This is where most real bugs were found: reduce what fails to ten lines, and that goes into `tests/`. |
+| `dev/wild` | Programs by other people, from GitHub, without a sandbox: read all of one before adding it, and ask the owner before adding more. Never change a program because of what comes out. |
 | `dev/speed/run` | How fast the programs are that we make. A check may only go where `src/bounds.rs` can prove it needless; `dev/fuzz bounds` makes programs at the edges. |
 | `dev/called` | Is everything that a program calls, Ruby itself included, in the runtime that it gets? |
 | `dev/layouts`, `dev/widths`, `dev/unicode` | After a new rustc: compare layouts; write `src/widths.rs` (columns of panics) and what Ruby's Unicode tables lack. |
 
-Lists of failures (`dev/*.failing`) only shrink: what counts is the one on main where the branch left it. The scores of `dev/crates`,
-`dev/breadth`, `dev/wild` and `dev/speed` are not part of a landing: commit them with what changed them. `dev/prune.rb` takes out of the
+Lists of failures (`dev/*.failing`) only shrink: what counts is the one on main where the branch left it. A landing does not write the scores of `dev/crates`,
+`dev/wild` and `dev/speed`: commit them with what changed them. `dev/prune.rb` takes out of the
 library's tests what stable Rust does not build; dozens of them make one program, `target/libtests/core/part0.rb`, which takes `cargo
 test`'s arguments: `--exact name --nocapture`.
 
@@ -312,7 +314,7 @@ documentation examples are easy ones, so also try the feature the way an awkward
 closures, `&mut`, and with values that have a `Drop`. Every chapter of the Rust reference has been gone through like that
 (`tests/reference_*`), and with a panic at each point in turn (`tests/panics_everywhere_*`).
 
-`bin/verneuil` and `dev/{docs,ui,libtests}.failing` are generated. Do not commit them; `dev/land` does, by amending your last commit. It takes
+`bin/verneuil`, `dev/{docs,ui,libtests}.failing` and `dev/breadth/scores` are generated. Do not commit them; `dev/land` does, by amending your last commit. It takes
 no warnings from rustc: what is not used any more goes.
 
 ### When something is wrong

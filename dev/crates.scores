@@ -1,4 +1,4 @@
-# 3983 of 4238 pass, 217 cut short, 38 fail
+# 3985 of 4238 pass, 216 cut short, 37 fail
 adler2               2.0.0         6 / 6
 anyhow               1.0.93       51 / 70   19 fail
     tests/test_boxed.rs test_boxed_str
@@ -21,7 +21,7 @@ anyhow               1.0.93       51 / 70   19 fail
     tests/test_ensure.rs test_high_precedence_binary_operator
     tests/test_ensure.rs test_as
 arrayvec             0.7.6        51 / 51
-base64               0.22.1       48 / 192  144 cut
+base64               0.22.1       49 / 192  143 cut
 bit-set              0.8.0        23 / 23
 bit-vec              0.8.0        52 / 52
 bitflags             2.6.0        39 / 39
@@ -31,13 +31,13 @@ bytes                1.8.0       148 / 162  2 cut, 12 fail
     tests/test_bytes_odd_alloc.rs test_bytes_clone_drop
     tests/test_bytes_odd_alloc.rs test_bytes_from_vec_drop
     tests/test_bytes_odd_alloc.rs test_bytes_into_vec
-    tests/test_bytes_odd_alloc.rs test_bytesmut_from_bytes_arc_2
     tests/test_bytes_odd_alloc.rs test_bytesmut_from_bytes_arc_1
+    tests/test_bytes_odd_alloc.rs test_bytesmut_from_bytes_arc_2
     tests/test_bytes_odd_alloc.rs test_bytesmut_from_bytes_arc_offset
     tests/test_bytes_odd_alloc.rs test_bytesmut_from_bytes_vec
     tests/test_bytes_vec_alloc.rs test_bytes_advance
-    tests/test_bytes_vec_alloc.rs test_bytes_into_vec
     tests/test_bytes_vec_alloc.rs test_bytes_truncate
+    tests/test_bytes_vec_alloc.rs test_bytes_into_vec
     tests/test_bytes_vec_alloc.rs test_bytes_truncate_and_advance
 cfg-if               1.0.0         3 / 3
 either               1.13.0        7 / 7
@@ -49,14 +49,13 @@ heck                 0.5.0       111 / 111
 hex                  0.4.3        15 / 16   1 fail
     tests/version-number.rs test_readme_deps
 httparse             1.9.5       356 / 356
-humantime            2.1.0        29 / 30   1 cut
+humantime            2.1.0        30 / 30
 ident_case           1.0.1         2 / 2
 indexmap             2.6.0       111 / 111
-itertools            0.13.0      357 / 406  45 cut, 4 fail
+itertools            0.13.0      356 / 406  47 cut, 3 fail
     src/lib.rs size_hint::mul_size_hints
     src/lib.rs adaptors::test_checked_binomial
     tests/quick.rs fuzz_chunk_by_lazy_1
-    tests/quick.rs zip_eq_panics
 itoa                 1.0.14       10 / 10
 lazy_static          1.5.0         9 / 9
 matches              0.1.10        5 / 5
@@ -66,12 +65,12 @@ nohash-hasher        0.2.0        11 / 11
 nom                  7.1.3       248 / 248
 num-integer          0.1.46      126 / 126
 num-traits           0.2.19       67 / 67
-once_cell            1.20.2       65 / 67   2 cut
+once_cell            1.20.2       66 / 67   1 cut
 oorandom             11.1.4        9 / 9
-pathfinding          4.11.0      196 / 202  5 cut, 1 fail
+pathfinding          4.11.0      195 / 202  6 cut, 1 fail
     tests/aoc-2023-17.rs aoc_2023_17
 permutohedron        0.2.4         7 / 7
-petgraph             0.6.5       207 / 208  1 cut
+petgraph             0.6.5       208 / 208
 rand_core            0.6.4         6 / 6
 regex-lite           0.1.6        65 / 65
 roman                0.1.6         3 / 3
