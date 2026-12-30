@@ -636,6 +636,8 @@ impl Cx {
             _ => (String::new(), Vec::new()),
         };
         let mut best: Option<&ConstAt> = None;
+        let wanted: Vec<Ty> = args.iter().map(|a| self.resolved(a)).collect();
+        let roughly = |b: &ConstAt| other_list(&b.self_ty, &self.resolved(owner)) || b.trait_args.iter().zip(&wanted).any(|(h, w)| other_list(h, w));
         for c in list {
             if !tr.is_empty() && c.trait_name != tr {
                 continue;
@@ -651,7 +653,7 @@ impl Cx {
                 if c.trait_name.is_empty() {
                     return Some(c.clone());
                 }
-                if best.map(|b| b.in_trait || other_list(&b.self_ty, &self.shallow(owner))).unwrap_or(true) {
+                if best.map(|b| b.in_trait || roughly(b)).unwrap_or(true) {
                     best = Some(c);
                 }
             }

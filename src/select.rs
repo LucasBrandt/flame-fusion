@@ -221,7 +221,8 @@ impl Cx {
                 }
                 let mut map = HashMap::new();
                 if self.matches(&s.self_ty, &t, &mut map) && self.args_fit(tr, &s.trait_args, args, &t, &mut map) && self.bounds_hold(&s.bounds, &map) {
-                    if !other_list(&s.self_ty, &t) {
+                    // (`impl Convert<&[T]>` and `impl Convert<&Vec<T>>` for one type, too.)
+                    if !other_list(&s.self_ty, &t) && !s.trait_args.iter().zip(args).any(|(h, w)| other_list(h, w)) {
                         return Some(id);
                     }
                     second = second.or(Some(id));

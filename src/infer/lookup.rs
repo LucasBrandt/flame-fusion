@@ -239,10 +239,12 @@ impl Cx {
             }
         }
         // `impl Hashed for [u8]` and `impl Hashed for Vec<u8>`: a slice has the one, a Vec the other.
-        let lists = if key == "Vec" { vec![&mut own, &mut from_traits] } else { Vec::new() };
-        for ids in lists {
-            if ids.len() > 1 && ids.iter().any(|i| !other_list(&self.sigs[*i].self_ty, &t)) {
-                ids.retain(|i| !other_list(&self.sigs[*i].self_ty, &t));
+        for ids in [&mut own, &mut from_traits] {
+            if ids.len() > 1 {
+                let t = self.resolved(&t);
+                if ids.iter().any(|i| !other_list(&self.sigs[*i].self_ty, &t)) {
+                    ids.retain(|i| !other_list(&self.sigs[*i].self_ty, &t));
+                }
             }
         }
         // What a number can do by itself comes before a trait that calls something the same.
@@ -404,7 +406,7 @@ impl Cx {
                 if s.params.is_empty() || !self.matches(&s.params[0], &arg, &mut map) {
                     continue;
                 }
-                if strict && other_list(&strip(&s.params[0]), &self.shallow(&strip(&arg))) {
+                if strict && other_list(&strip(&s.params[0]), &self.resolved(&strip(&arg))) {
                     continue; // a slice, and there are `From<&Vec<A>>` and `From<&[A]>`
                 }
                 // `From<A>` and `From<Vec<A::Item>>`: a Vec is only an A if A's bounds say so.
@@ -641,6 +643,11 @@ impl Cx {
         if ids.len() > 1 && !args.is_empty() {
             let t = self.infer(&args[0]);
             ids.retain(|i| self.matches(&self.sigs[*i].params[0], &t, &mut HashMap::new()));
+            // Of `C<&[T]>` and `C<&Vec<T>>`, the one for just this.
+            let t = self.resolved(&t);
+            if ids.iter().any(|i| !other_list(&self.sigs[*i].params[0], &t)) {
+                ids.retain(|i| !other_list(&self.sigs[*i].params[0], &t));
+            }
         }
         if ids.len() < 2 {
             return None;
@@ -745,7 +752,7 @@ impl Cx {
                 let s = &self.sigs[id];
                 let mut map = HashMap::new();
                 if !s.in_trait && self.matches(&s.self_ty, t, &mut map) && self.bounds_hold(&s.bounds, &map) {
-                    if other_list(&s.self_ty, &self.shallow(t)) { others.push(id) } else { out.push(id) }
+                    if other_list(&s.self_ty, &self.resolved(t)) { others.push(id) } else { out.push(id) }
                 }
             }
         }
@@ -770,7 +777,10 @@ impl Cx {
             return out;
         }
         // Resolved to the trait's declaration while the type was still open. Now it is not.
-        for id in self.lookup_all(&out.self_ty, &sig.name) {
+        let ids = self.lookup_all(&out.self_ty, &sig.name);
+        let roughly = |i: &&usize| self.sigs[**i].trait_args.iter().zip(&out.args).any(|(h, w)| other_list(h, w));
+        let ids: Vec<usize> = ids.iter().filter(|i| !roughly(i)).chain(ids.iter().filter(|i| roughly(i))).copied().collect();
+        for id in ids {
             let s = &self.sigs[id];
             if s.trait_name == sig.trait_name && !s.in_trait {
                 let mut map = HashMap::new();

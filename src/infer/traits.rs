@@ -71,7 +71,7 @@ impl Cx {
             // Writing to a `&mut Vec<u8>` makes it longer, writing to a `&mut [u8]` does not.
             (Ty::RefMut(a), Ty::RefMut(b)) if is_con(a, "Vec") && is_con(&self.shallow(b), "Vec") && is_slice(a) != is_slice(&self.shallow(b)) => false,
             (Ty::Ref(a), Ty::Ref(b)) | (Ty::RefMut(a), Ty::RefMut(b)) => self.matches(a, b, map),
-            (Ty::Fn(xs, _), Ty::Fn(ys, _)) => xs.len() == ys.len(),
+            (Ty::Fn(xs, r), Ty::Fn(ys, s)) => xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| self.matches(x, y, map)) && self.matches(r, s, map),
             _ => false,
         }
     }

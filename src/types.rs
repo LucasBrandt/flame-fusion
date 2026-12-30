@@ -115,8 +115,9 @@ pub fn unnamed(t: &Ty) -> Ty {
 pub fn other_list(a: &Ty, b: &Ty) -> bool {
     match (a, b) {
         (Ty::Tag(_, x), _) => other_list(x, b),
+        (_, Ty::Tag(_, y)) => other_list(a, y),
         (Ty::Ref(x), Ty::Ref(y)) | (Ty::RefMut(x), Ty::RefMut(y)) => other_list(x, y),
-        (Ty::Con(n, _), Ty::Con(m, _)) => n == "Vec" && m == "Vec" && is_slice(a) != is_slice(b),
+        (Ty::Con(n, xs), Ty::Con(m, ys)) => n == m && (n == "Vec" && is_slice(a) != is_slice(b) || xs.iter().zip(ys).any(|(x, y)| other_list(x, y))),
         _ => false,
     }
 }
