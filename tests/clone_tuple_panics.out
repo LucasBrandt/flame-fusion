@@ -1,0 +1,93 @@
+-- 0
+false
+false
+false
+-- 1
+clone 1
+drop 101
+false
+clone 3
+drop 103
+false
+clone 6
+drop 106
+false
+-- 2
+clone 1
+clone 2
+made
+drop 101
+drop 102
+true
+clone 3
+clone 4
+drop 104
+drop 103
+false
+clone 6
+clone 8
+drop 108
+drop 106
+false
+-- 3
+clone 1
+clone 2
+made
+drop 101
+drop 102
+true
+clone 3
+clone 4
+clone 5
+made
+drop 103
+drop 104
+drop 105
+true
+clone 6
+clone 8
+clone 9
+drop 109
+drop 108
+drop 106
+false
+-- 4
+clone 1
+clone 2
+made
+drop 101
+drop 102
+true
+clone 3
+clone 4
+clone 5
+made
+drop 103
+drop 104
+drop 105
+true
+clone 6
+clone 8
+clone 9
+clone 10
+made
+drop 106
+drop 108
+drop 109
+drop 110
+true
+Grid { cells: [[1, 2, 3], [4, 5, 6]], floats: [0.5, 1.5], pairs: [(1, 2), (3, 4)] }
+Grid { cells: [[1, 2, 3], [40, 5, 6]], floats: [2.5, 1.5], pairs: [(1, 2), (3, 44)] }
+Grid { cells: [[1, 2, 3], [4, 5, 6]], floats: [0.5, 1.5], pairs: [(1, 2), (3, 4)] }
+Grid { cells: [[1, 2, 3], [40, 5, 6]], floats: [2.5, 1.5], pairs: [(1, 2), (3, 44)] }
+Grid { cells: [[1, 2, 30], [4, 5, 6]], floats: [0.5, 1.5], pairs: [(11, 2), (3, 4)] }
+[[[99, 2, 3], [4, 5, 6]], [[1, 2, 3], [4, 5, 6]]] [[[99, 2, 3], [4, 5, 6]], [[1, 2, 3], [4, 98, 6]]] true
+drop 6
+drop 8
+drop 9
+drop 10
+drop 3
+drop 4
+drop 5
+drop 1
+drop 2

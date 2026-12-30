@@ -1,0 +1,28 @@
+
+thread 'main' panicked at tests/clone_tuple_panics.rs:14:13:
+no clone of 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/clone_tuple_panics.rs:14:13:
+no clone of 3
+
+thread 'main' panicked at tests/clone_tuple_panics.rs:14:13:
+no clone of 6
+
+thread 'main' panicked at tests/clone_tuple_panics.rs:14:13:
+no clone of 2
+
+thread 'main' panicked at tests/clone_tuple_panics.rs:14:13:
+no clone of 4
+
+thread 'main' panicked at tests/clone_tuple_panics.rs:14:13:
+no clone of 8
+
+thread 'main' panicked at tests/clone_tuple_panics.rs:14:13:
+no clone of 5
+
+thread 'main' panicked at tests/clone_tuple_panics.rs:14:13:
+no clone of 9
+
+thread 'main' panicked at tests/clone_tuple_panics.rs:14:13:
+no clone of 10
