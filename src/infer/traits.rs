@@ -540,7 +540,7 @@ impl Cx {
                 _ => None,
             },
             "Output" if tr == "Index" || tr == "IndexMut" || tr.is_empty() && ["Vec", "Array", "VecDeque"].contains(&con_name(&t).as_str()) => match &t {
-                Ty::Con(n, _) if n != "HashMap" && n != "BTreeMap" && args.first().is_some_and(|i| is_con(i, "_") || matches!(self.shallow(i), Ty::Var(_) | Ty::Param(_) | Ty::Proj(_, _, _))) => None,
+                Ty::Con(n, _) if n != "HashMap" && n != "BTreeMap" && args.first().is_some_and(|i| is_con(i, "_") || matches!(self.shallow(i), Ty::Var(v) if self.kinds[v] == 'a') || matches!(self.shallow(i), Ty::Param(_) | Ty::Proj(_, _, _))) => None,
                 Ty::Con(n, of) if n == "Vec" || n == "Array" || n == "VecDeque" => {
                     let part = args.first().is_some_and(|i| is_range(&self.shallow(i)));
                     of.first().map(|x| if part { slice_of(x.clone()) } else { x.clone() })

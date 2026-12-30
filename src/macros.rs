@@ -660,6 +660,17 @@ pub fn hidden(s: &str, line: usize) -> Tok {
     t
 }
 
+// Past the `$body` at `at`, if that came as `if x { .. }` in one piece and what follows is the next statement.
+pub fn whole_operand(toks: &Vec<Tok>, at: usize) -> Option<usize> {
+    if at >= toks.len() || toks[at].text != "(" || toks[at].suffix != "~" {
+        return None;
+    }
+    let end = crate::modules::group_end(toks, at);
+    let next = toks.get(end)?;
+    let another = next.kind == T::Ident && next.text != "as" || ["#", "}"].contains(&next.text.as_str());
+    if another { Some(end) } else { None }
+}
+
 // The suffix of brackets that only procedural macros get to see, and of a `$` whose fragment has them.
 pub const EXACT: &str = "~0";
 

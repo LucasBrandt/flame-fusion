@@ -8,7 +8,7 @@ use crate::ast::{note_used, add_file, die, file_path, note_text};
 use crate::crates::{Attr, Attrs};
 use crate::bridge::{Call, Export, ProcKind};
 use crate::lexer::{lex_for, Tok, T};
-use crate::macros::{caller, punct, settle, EXACT};
+use crate::macros::{caller, punct, settle, whole_operand, EXACT};
 use crate::modules::{group_end, item_at, visibility};
 use crate::prelude::words;
 use crate::parser::{parent_dir, Parser, DERIVES};
@@ -341,6 +341,9 @@ impl Parser {
         let at = visibility(toks, at).1;
         if let Some(it) = item_at(toks, at) {
             return it.end;
+        }
+        if let Some(end) = whole_operand(toks, at) {
+            return end;
         }
         let mut i = at;
         while i < toks.len() && !is(toks, i, ";") && !is(toks, i, "}") {

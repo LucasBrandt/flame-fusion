@@ -298,13 +298,13 @@ impl Cx {
                 let len = con(&format!("#{}", self.eval(n)));
                 Ty::Con("Array".to_string(), vec![t, len])
             }
-            ExprKind::Struct(p, fields, base) => match self.braces_ctor(&p.canon, p.owner.as_ref()) {
+            ExprKind::Struct(p, fields, base) => match self.braces_ctor(&p.canon, p.owner.clone().or(self.by_alias(p)).as_ref()) {
                 Some(c) => {
                     if let Some(w) = &want {
                         self.unify(w, &c.ty);
                     }
                     let gens = if c.variant.is_empty() || !p.gens.is_empty() { &p.gens } else { &p.owner_gens };
-                    if !gens.is_empty() {
+                    if !gens.is_empty() && self.by_alias(p).is_none() {
                         // `Pair::<u8> { a, b }`
                         if let Ty::Con(n, _) = &c.ty {
                             let low = self.lower(&Ty::Con(n.clone(), gens.clone()));

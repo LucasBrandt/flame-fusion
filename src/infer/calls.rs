@@ -14,11 +14,19 @@ impl Cx {
         if let Some(c) = self.ctor(canon) {
             return Some(c);
         }
-        let t = self.lower(known.filter(|_| canon.len() == 2)?);
+        // `Current::<A, B> {}` with `type Current<A, B> = <B as Okay<A>>::Current`
+        let projects = self.aliases.get(&canon[canon.len() - 1]).is_some_and(|a| matches!(a.ty, Ty::Proj(_, _, _)));
+        let t = self.lower(known.filter(|_| canon.len() == 2 || projects)?);
         let t = self.holes(&t);
         let c = self.ctor(&vec![con_name(&strip(&self.shallow(&t)))])?;
         self.unify(&c.ty, &strip(&t));
         Some(c)
+    }
+
+    // The type that `Current::<A, B>` stands for, if that is an alias.
+    pub(super) fn by_alias(&self, p: &Path) -> Option<Ty> {
+        let last = p.canon.last().filter(|n| p.owner.is_none() && self.aliases.contains_key(*n))?;
+        Some(Ty::Con(last.clone(), p.gens.clone()))
     }
 
     pub fn ctor(&mut self, canon: &Vec<String>) -> Option<Ctor> {

@@ -298,7 +298,14 @@ pub fn parse_crates(crates: Vec<Crate>, std: &mut Parser, bridge: Bridge) -> Par
                 Some(a) if !im.generics.iter().any(|g| g.name == *name) => a,
                 _ => break,
             };
-            let map: HashMap<String, Ty> = a.generics.iter().map(|g| g.name.clone()).zip(args.iter().cloned()).collect();
+            let mut map = HashMap::new();
+            for (k, g) in a.generics.iter().enumerate() {
+                // `type Request<T = Body> = http::Request<T>`
+                let left = g.default.as_ref().map(|d| subst_con(d, &map));
+                if let Some(t) = args.get(k).cloned().or(left) {
+                    map.insert(g.name.clone(), t);
+                }
+            }
             im.self_ty = subst_con(&a.ty, &map);
         }
     }
@@ -696,6 +703,10 @@ impl Parser {
         let at = visibility(&self.toks, self.pos).1;
         if let Some(it) = item_at(&self.toks, at) {
             self.pos = it.end;
+            return;
+        }
+        if let Some(end) = crate::macros::whole_operand(&self.toks, at) {
+            self.pos = end;
             return;
         }
         // `mac! { .. }` ends where its braces do, and what comes next is a statement of its own.
