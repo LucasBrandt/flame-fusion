@@ -40,7 +40,7 @@ left gets its name. Last comes the part of the runtime that the program can reac
 | `src/findings.rs` | What only shows while compiling and changes what is written already. |
 | `src/bounds.rs` | What numbers can be at a place in a function, from conditions, ranges and types: which sums need no check for overflow, which indices none for being there. |
 | `src/options.rs`, `src/copies.rs` | Options that nobody ever sees whole (`if let Some(x) = m.get(k)`), done without making one; Copy structs that are only read by whoever they are lent to, so that no copy is made. |
-| `src/captures.rs` | What closures hold, by rustc's rules, for programs that ask how large they are. |
+| `src/captures.rs` | What closures hold, by rustc's rules: for their code, and for programs that ask how large they are. |
 | `src/layout.rs`, `src/memory.rs` | Sizes, alignments, offsets and niches of types, by rustc's own rules; pointers, places and bytes, for programs that look at memory. |
 | `src/places.rs` | Where in the Rust a panic comes from. |
 | `src/loud.rs`, `src/discards.rs` | Whether a comparison does more than compare; which library functions might throw values away. |
@@ -91,6 +91,8 @@ be, and names that the compiler looks for itself belong in `ASKED`.
   takes the wrong method without a word.
 - `struct Buffer<N: Length<T>> { data: N::Array }`: `Cx::with_traits` notes at the declaration whose `Array` that is. Once N is
   a type, a projection without its trait is a guess.
+- Of `impl Tr<A> for S` and `impl Tr<B> for S` one may have a method that the other leaves to the trait. Then the call goes to the trait's
+  declaration, and `close` finds the impl once the arguments are known: `beside_default`.
 - An impl is found by the trait's name and not only by the method's: `std_trait_with(name)` says which of std's traits has it.
 - `x.into()` where several impls fit waits in `turned` until enough is known of what comes out (`solve_turned`), which may only be a pattern
   it is matched with; at the end of the function the first one that fits is taken. An associated type waits as well
@@ -135,19 +137,25 @@ be, and names that the compiler looks for itself belong in `ASKED`.
 Closures:
 
 - A `move` closure takes what it mentions as arguments of an outer lambda (`own_captures`). Structs, arrays and tuples that are Copy are copied there; a Copy field of something else goes along as `x.part(copy: [..])`. `async` blocks do the same, and the body of an async closure takes only the arguments (`Takes`).
-- What a closure takes along since 2021 is worked out by `taken_parts` (the paths) and `taken_whole` (what it owns and drops):
-  fields, and what patterns name (`pattern_parts`). `_` takes nothing; a binding or a literal takes its place; a pattern is
+- What a closure or `async` block takes along is worked out by `Cx::captured` in `src/captures.rs`, by rustc's rules (upvar.rs) and in its order, which is
+  that in which the parts are dropped. `Gen::takes_along` puts that together for each variable. `_` takes nothing; a pattern is
   followed into structs, tuples and enums of one variant, while a second variant or `#[non_exhaustive]` takes all of it. A path
-  stops at an `Rc`, a `Box` or a reference: that is taken, not what is behind it, even if only a number in there is read.
-  An async closure lends what it has to its future (`Rust.lending`); used up, it goes with that. A future nobody polled drops
+  stops at an `Rc`, a `Box` or a reference: that is taken, not what is behind it, even if only a number in there is read. Of a type with a
+  destructor only copies are taken. Before 2021 it is all of every variable that is mentioned.
+- Without `move` that is only what the closure uses up. If it uses other parts of the same variable where they are, its own ones are put back in
+  their places while it runs (`with_parts`): it runs only once. What such a closure has left is dropped at the end of its body, however it is
+  called. A call of std's that consumes a closure ends it (`owns_code`: `Rust.using`, or `keeping` for an iterator); a `&f` is passed on as
+  `f.method(:call)`, which owns nothing.
+- An async closure lends what it has to its future (`Rust.lending`); used up, it goes with that. A future nobody polled drops
   the arguments of its `async fn`, first one first.
-- A closure without `move` gets its own of what it moves (`moved_in`), if it may outlive the call it is given to: a `while` or `loop` body has the same Ruby variables on every pass.
 
 Order of evaluation, and who drops what:
 
 - Ruby looks at a place before the value that goes into it, Rust after. `disturbs` says whether working out an expression might change a variable: anything with a `&mut` (or something that holds one, or a closure) in its hands might. Then the value goes into a `tmp_` first. For numbers `a += b` works out `b` first; for everything else, a `T` in a generic function included, `a`.
 - In a template `$0` or `$1` may come up twice: `fill` puts what is not a mere name into a variable. Rust code that writes an operand twice has to do the same (`is_steady`).
 - The value comes before the way to its place if that can fail (`h.w[7].0 = f()`): `Gen::can_fail`, `Gen::shows`.
+- The temporaries of a condition belong to the scope around the `if` or `while` (`raise_temps`), because the condition itself may panic. In a chain,
+  `if let A(x) = f() && g()`, what a pattern has taken is dropped if the rest does not hold: `drop_condition`.
 - A variable that a `let` drops shares its Ruby name with no other (`Gen::dropped`): the `ensure` runs also if the `let` never got that far.
 - A cell over a variable (`Rust::Ref.new(-> { x }, ..)`) is about the Ruby variable, so a later `let x` gets another name (`keep_name`).
 - Operands that own something wait in variables while a later one might still panic or return
@@ -306,7 +314,7 @@ its top how it is called.
 | `dev/reach` | Is it safe to leave out what `src/trim.rs` leaves out? |
 | `dev/budget` | Is the compiler still quick as Ruby? |
 | | *Beyond that* |
-| `dev/fuzz` | Random programs, compared with rustc, of a dozen kinds; most are in `dev/fuzzers/`. What rustc says no to is cut out of them. `iters` still finds one known difference, about 1 in 500: a panic half way through a `collect` (see the end). A few hundred of each kind with new seeds after changes to codegen, and after bringing branches together. |
+| `dev/fuzz` | Random programs, compared with rustc, of a dozen kinds; most are in `dev/fuzzers/`. What rustc says no to is cut out of them. `dev/fuzzers/reduce.py target/fuzz/KIND/SEED.rs` makes what differs small. `iters` still finds one known difference, about 1 in 500: a panic half way through a `collect` (see the end). A few hundred of each kind with new seeds after changes to codegen, and after bringing branches together. |
 | `dev/shake` | Changes all tests in ways that must not show. After touching templates, or parts of the runtime that only some programs get. A template that assigns or takes a block parameter needs `free_name`, `self.temp()` or `\|x; local\|`. |
 | `dev/crates` | The test suites of real crates in full, with a score for each. This is where most real bugs were found: reduce what fails to ten lines, and that goes into `tests/`. |
 | `dev/wild` | Programs by other people, from GitHub, without a sandbox: read all of one before adding it, and ask the owner before adding more. Never change a program because of what comes out. |
