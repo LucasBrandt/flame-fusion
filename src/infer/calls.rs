@@ -1399,6 +1399,7 @@ impl Cx {
             _ => recv,
         };
         self.expect.insert(args[0].id, slot);
+        self.loosen_extend(i.callee.sig, &i.callee.self_ty, &mut i.params);
         self.check_args(&args[1..].to_vec(), &i.params);
         self.solve_pending();
         i.ret

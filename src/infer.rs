@@ -111,6 +111,7 @@ struct Local {
 enum Pending {
     Collect(Ty, Ty),
     Extend(Ty, Ty), // what `unzip` and `partition` fill, and with what
+    Filled(Vec<Ty>, Vec<Ty>), // what a list or map with items of open type is extended by: one, or a key and a value
     Parse(Ty, Ty),
     Item(Ty, Ty),
     Assoc(Ty, String, Option<Box<Ty>>, Ty),
@@ -985,6 +986,7 @@ impl Cx {
             }
         }
         self.solve_pending();
+        self.fill_as_given();
         if !self.casts.is_empty() {
             for (from, to) in std::mem::take(&mut self.casts) {
                 if let Ty::Var(_) = self.raw(&to) {

@@ -1,0 +1,9 @@
+alloc::vec::Vec<(char, u32)> alloc::collections::vec_deque::VecDeque<(char, u32)> std::collections::hash::set::HashSet<(char, u32)> alloc::collections::linked_list::LinkedList<(char, u32)> alloc::collections::btree::set::BTreeSet<(char, u32)>
+std::collections::hash::map::HashMap<char, u32> alloc::collections::btree::map::BTreeMap<char, u32>
+28 6
+alloc::vec::Vec<&alloc::string::String> 2
+[(1, 2)]
+[Point { x: 1 }, Point { x: 2 }] [Point { x: 10 }, Point { x: 2 }]
+[((5, (0, 1)), 1), ((5, (1, 0)), 2)] []
+[1, 2] ['a', 'b'] alloc::vec::Vec<u8> alloc::vec::Vec<&char>
+[[2, 3], [1]] [alloc::vec::Vec<u8>; 2]

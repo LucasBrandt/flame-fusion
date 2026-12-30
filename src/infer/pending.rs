@@ -136,9 +136,36 @@ impl Cx {
                     let t = self.shallow(target);
                     if self.is_user(&con_name(&t)) {
                         self.pending.push(Pending::Bound(t, con1("Extend", item.clone())));
+                    } else if let Some((own, given)) = self.open_items(&t) {
+                        let whole = if given.len() == 1 { given[0].clone() } else { tuple(given.clone()) };
+                        self.unify(&whole, item);
+                        self.pending.push(Pending::Filled(own, given));
                     } else {
                         self.solve_collect(&t, item);
                     }
+                    return;
+                }
+            }
+            Pending::Filled(own, given) => {
+                let known = |cx: &Cx, t: &Ty| !matches!(cx.raw(t), Ty::Var(v) if cx.kinds[v] == 'a');
+                let lent = |cx: &Cx, t: &Ty| matches!(cx.raw(t), Ty::Ref(_));
+                let pairs = || own.iter().zip(given);
+                if pairs().any(|(o, g)| known(self, o) && !lent(self, o) && lent(self, g)) {
+                    for (o, g) in pairs() {
+                        let copied = match self.raw(g) {
+                            Ty::Ref(x) => *x,
+                            other => other,
+                        };
+                        self.unify(o, &copied);
+                    }
+                    return;
+                }
+                let copies = |cx: &Cx, t: &Ty| {
+                    let t = cx.resolved(t);
+                    matches!(&t, Ty::Ref(x) if has_var(x) || cx.is_copy(x))
+                };
+                if pairs().all(|(o, _)| known(self, o)) || given.iter().any(|g| known(self, g) && !copies(self, g)) {
+                    pairs().for_each(|(o, g)| self.unify(o, g));
                     return;
                 }
             }
@@ -507,6 +534,45 @@ impl Cx {
             }
             let _ = (a, b);
         }
+    }
+
+    // `list.extend(&more)` copies what is in there, or keeps the references: while the type of the list's own items is open,
+    // both could be. These are the open types, and new ones for what will be given.
+    fn open_items(&mut self, list: &Ty) -> Option<(Vec<Ty>, Vec<Ty>)> {
+        const FILLED: [&str; 8] = ["Vec", "VecDeque", "LinkedList", "HashSet", "BTreeSet", "BinaryHeap", "HashMap", "BTreeMap"];
+        let Ty::Con(n, own) = self.shallow(list) else { return None };
+        if !FILLED.contains(&n.as_str()) || !own.iter().any(|t| matches!(self.raw(t), Ty::Var(v) if self.kinds[v] == 'a')) {
+            return None;
+        }
+        let own: Vec<Ty> = own.into_iter().take(if n.ends_with("Map") { 2 } else { 1 }).collect();
+        let given = own.iter().map(|_| self.fresh()).collect();
+        Some((own, given))
+    }
+
+    // What `extend` takes, for a list of that type.
+    pub(super) fn loosen_extend(&mut self, sig: usize, list: &Ty, params: &mut Vec<Ty>) {
+        if self.sigs[sig].user || self.sigs[sig].name != "extend" || params.len() != 1 {
+            return;
+        }
+        if let Some((own, given)) = self.open_items(&strip(&self.shallow(list))) {
+            params[0] = con1("Iter", if given.len() == 1 { given[0].clone() } else { tuple(given.clone()) });
+            self.pending.push(Pending::Filled(own, given));
+        }
+    }
+
+    // Nobody has said what the lists are of: of what they were given.
+    pub(super) fn fill_as_given(&mut self) {
+        let (filled, rest): (Vec<Pending>, Vec<Pending>) = std::mem::take(&mut self.pending).into_iter().partition(|p| matches!(p, Pending::Filled(_, _)));
+        self.pending = rest;
+        if filled.is_empty() {
+            return;
+        }
+        for p in filled {
+            if let Pending::Filled(own, given) = p {
+                own.iter().zip(&given).for_each(|(o, g)| self.unify(o, g));
+            }
+        }
+        self.solve_pending();
     }
 
     pub(super) fn solve_collect(&mut self, target: &Ty, item: &Ty) {

@@ -283,6 +283,7 @@ impl Cx {
                 }
             }
         }
+        self.loosen_extend(i.callee.sig, &res.recv, &mut i.params);
         self.check_args(args, &i.params);
         let r = i.ret;
         if prelude {
