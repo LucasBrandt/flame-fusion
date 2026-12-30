@@ -1,0 +1,32 @@
+i5|mi6|i6|mi7|bi8
+dL|mdLN(3)|dN(3)|mdN(3)N(3)|bdN(3)
+box-dL|mbd mdRN(3) N(9)|box-dN(9)|mbd mdRN(3) N(9)|bbdN(9)
+box-dL+box-dN(1)|mbd mdRN(3) N(9)*mbd mdRN(3) N(9)|box-dN(9)+box-dN(9)|mbd mdRN(3) N(9)*mbd mdRN(3) N(9)|bbdN(9)bbdN(9)
+box-dN(4)|mbd mdRN(3) N(9)|box-dN(9)|mbd mdRN(3) N(9)|bbdN(9)
+mut box-dL|mm mbd mdRN(3) N(9)|mut box-dN(9)|mm mbd mdRN(3) N(9)|bmut mut box-dN(9) mut dN(9)|mm mdN(9)N(3)|mut dN(3)|mm mdN(3)N(3)|bmut mut dN(3) N(3)
+mut i3|mm mi4|mut i4|mm mi5|bmut mut i5 5
+box-dN(3) bbdN(3)
+i5 bi6
+106
+Greater Key { a: 0, b: Some(N(1)), c: [3] } 2
+true 4
+Arena { items: [8, 4, -1], seen: {} } 4
+true
+{1: [6]}
+[-1, 4, 8]
+[3, 2, 1, 0] 11
+0
+12
+Ok(13) Err("neg") 15
+6 6
+5
+8 1
+[0, 1, 2] 3
+[R]
+[2, 6, 8]
+[6, 8] [2]
+[2, 6] [6, 0, 2] Some((2, [0, 6, 8]))
+true
+[Some(N(7)), Some(L)]
+"RL"
+3

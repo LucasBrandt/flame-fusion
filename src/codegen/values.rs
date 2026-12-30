@@ -546,7 +546,7 @@ impl Gen {
             }
             // So is a `&mut Box<T>`, which is the cell that the Box is in: see `as_object`.
             // And a `&Box<T>`, if there is an impl for references.
-            if let (Ty::Ref(x) | Ty::RefMut(x), true, false) = (&a, object, matches!(have, Ty::RefMut(_)) && !inside) {
+            if let (Ty::Ref(x) | Ty::RefMut(x), true) = (&a, object) {
                 if has_inside(x, &is_own) && self.cx.own_trait(&name[4..]) && self.cx.has_impl(&a, &name[4..]) {
                     let s = if is_held(&have) { s } else { self.as_held(s, &a, Some(&have).filter(|_| !inside)) };
                     return self.object(&s, &a, &b);
@@ -578,8 +578,9 @@ impl Gen {
     // For `Box::new(&mut n)`, or `&&mut n`, as a trait object: the cell is itself the object, and not how to get at it.
     // `by` is the type of s if that is a reference to the t: then it may be a place already.
     fn as_held(&self, s: String, t: &Ty, by: Option<&Ty>) -> String {
-        let is_cell = |by: &Ty| matches!(by, Ty::RefMut(_)) || matches!(by, Ty::Ref(_)) && self.is_placed(t);
+        let is_cell = |by: &Ty| matches!(by, Ty::Ref(_)) && self.is_placed(t);
         match behind_refs(t) {
+            _ if matches!(by, Some(Ty::RefMut(_))) => s,
             _ if self.cx.low && !self.cell_types(t).is_empty() => if by.is_some_and(is_cell) { s } else { format!("Rust::Cell.temp({})", s) },
             _ if self.cx.low && matches!(by, Some(Ty::Ref(_))) && self.is_placed(t) => s,
             Ty::RefMut(x) if self.kind(x) == Kind::Value => format!("Rust::Cell.temp({})", s),
