@@ -53149,7 +53149,7 @@ def rename(t, names)
 end
 
 def is_mere_mark(name, args)
-  (mark_of(name, args) in Mark::Code | Mark::Quiet)
+  (mark_of(name, args) in Mark::Code | Mark::Quiet) || name == "also"
 end
 
 def fn_fn_count(t, homes)

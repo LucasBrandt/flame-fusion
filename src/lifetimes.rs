@@ -162,7 +162,7 @@ pub fn rename(t: &Ty, names: &HashMap<String, String>) -> Ty {
 
 // These are no step on the way to a place.
 fn is_mere_mark(name: &str, args: &Vec<Ty>) -> bool {
-    matches!(mark_of(name, args), Mark::Code | Mark::Quiet)
+    matches!(mark_of(name, args), Mark::Code | Mark::Quiet) || name == "also" // (which can have impls of its own, see `finer`)
 }
 
 // How many lifetimes a type has besides its other arguments.
