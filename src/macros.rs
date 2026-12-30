@@ -37,7 +37,8 @@ pub struct Proc {
 pub enum Piece {
     Word(Tok),
     Fragment(usize, String),                            // which variable, and `expr`, `ty` ..
-    Repeat(Vec<Piece>, Option<Tok>, String, Vec<usize>), // the separator, one of `*+?`, the variables inside
+    // The separator, one of `*+?`, the variables inside, and the words that may come next once it stops.
+    Repeat(Vec<Piece>, Option<Tok>, String, Vec<usize>, Vec<Tok>),
 }
 
 #[derive(Debug)]
@@ -102,8 +103,6 @@ enum Whole {
 struct Match {
     end: usize,
     vars: Vars,
-    // `$(,)?` at the end took something: where this would have ended without, and with which variables.
-    without: Option<(usize, Vars)>,
 }
 
 fn is(t: &Tok, s: &str) -> bool {
@@ -295,8 +294,7 @@ impl Parser {
                     continue;
                 }
             }
-            let Some(m) = self.match_seq(&pattern.pieces, 0, pattern.names.len()) else { continue };
-            if m.end + 1 == self.toks.len() {
+            if let Some(m) = self.match_rule(&pattern) {
                 let body = if hosts { Rc::new(body_of(&self.tag_exact(&r.body), &pattern.names)) } else { self.body_for(id, k, &r.body, &pattern.names) };
                 let marks = self.deeper(&body, mark);
                 if def.since > 0 {
@@ -346,7 +344,8 @@ impl Parser {
             return Rc::clone(p);
         }
         let mut names = Vec::new();
-        let pieces = self.pieces_of(toks, &mut names);
+        let mut pieces = self.pieces_of(toks, &mut names);
+        note_next(&mut pieces, Vec::new());
         let made = Rc::new(Pattern { pieces, names });
         self.patterns.insert(id * 4096 + k, Rc::clone(&made));
         made
@@ -370,7 +369,7 @@ impl Parser {
                 let inner = pat[i + 2..close - 1].to_vec();
                 let (sep, op, next) = repeat_tail(pat, close);
                 let pieces = self.pieces_of(&inner, names);
-                out.push(Piece::Repeat(pieces, sep, op, slots_in(&inner, names)));
+                out.push(Piece::Repeat(pieces, sep, op, slots_in(&inner, names), Vec::new()));
                 i = next;
             } else if is(&pat[i], "$") && i + 3 < pat.len() && pat[i + 1].kind == T::Ident && is(&pat[i + 2], ":") {
                 let edition = self.mods.crates[pat[i + 3].krate].edition;
@@ -394,12 +393,38 @@ impl Parser {
         out
     }
 
+    // rustc looks at all ways to match at once. Here a repetition goes on for as long as it can, and where it could just as
+    // well have stopped that is written down: if nothing comes of it, the last such place is where to try the other way.
+    fn match_rule(&mut self, pattern: &Pattern) -> Option<Match> {
+        self.forks.clear();
+        for _ in 0..1000 {
+            self.fork = 0;
+            let found = self.match_seq(&pattern.pieces, 0, pattern.names.len()).filter(|m| m.end + 1 == self.toks.len());
+            if found.is_some() {
+                return found;
+            }
+            self.forks.truncate(self.fork);
+            let last = self.forks.iter().rposition(|on| *on)?;
+            self.forks.truncate(last);
+            self.forks.push(false);
+        }
+        None
+    }
+
+    // At a fork: the way that was decided on, or else further.
+    fn goes_on(&mut self) -> bool {
+        self.fork += 1;
+        if self.fork > self.forks.len() {
+            self.forks.push(true);
+        }
+        self.forks[self.fork - 1]
+    }
+
     // Matches `pat` against the tokens from `from` on. `n` is how many variables the rule has.
     fn match_seq(&mut self, pat: &Vec<Piece>, from: usize, n: usize) -> Option<Match> {
         let mut vars: Vars = Vec::new();
         let mut at = from;
-        let mut without = None;
-        for (i, piece) in pat.iter().enumerate() {
+        for piece in pat {
             match piece {
                 Piece::Word(p) => {
                     let t = &self.toks[at];
@@ -425,21 +450,9 @@ impl Parser {
                     vars[*slot] = Bound::One(Part { from: at, end, whole, tight, apart: kind != "tt", marked });
                     at = end;
                 }
-                Piece::Repeat(inner, sep, op, slots) => {
+                Piece::Repeat(inner, sep, op, slots, next) => {
                     let mut rounds: Vec<Vars> = Vec::new();
-                    let mut starts = Vec::new();
-                    let mut spare: Option<(usize, Vars)> = None; // the last round, if it had left a comma to the next
                     loop {
-                        if let (Some((end, _)), None) = (&spare, sep) {
-                            // `$(, $p:ident $(,)?)*` with `, a, b`: the second comma begins a round.
-                            let again = self.toks[at].kind != T::Eof && !self.closes_here(at) && self.match_seq(inner, at, n).is_some_and(|m| m.end > at);
-                            if !again && self.match_seq(inner, *end, n).is_some_and(|m| m.end > at) {
-                                let (end, vars) = spare.take().unwrap();
-                                at = end;
-                                rounds.pop();
-                                rounds.push(vars);
-                            }
-                        }
                         let mut start = at;
                         if !rounds.is_empty() {
                             if op == "?" {
@@ -452,15 +465,13 @@ impl Parser {
                                 start += 1;
                             }
                         }
-                        if self.toks[start].kind == T::Eof || self.closes_here(start) {
+                        if self.toks[start].kind == T::Eof || self.closes_here(start) || next.iter().any(|w| alike(&self.toks[at], w)) && !self.goes_on() {
                             break;
                         }
                         match self.match_seq(inner, start, n) {
                             Some(m) if m.end > start => {
-                                starts.push(at);
                                 at = m.end;
                                 rounds.push(m.vars);
-                                spare = m.without;
                             }
                             _ => break,
                         }
@@ -468,26 +479,8 @@ impl Parser {
                     if op == "+" && rounds.is_empty() {
                         return None;
                     }
-                    // `$(a)? a` leaves the only `a` to what comes after.
-                    if let Some(Piece::Word(next)) = pat.get(i + 1) {
-                        let goes_on = |k: usize| alike(&self.toks[k], next);
-                        let least = (op == "+") as usize;
-                        if !is(next, "$") && !goes_on(at) {
-                            if let Some(k) = (least..starts.len()).rev().find(|k| goes_on(starts[*k])) {
-                                at = starts[k];
-                                rounds.truncate(k);
-                            }
-                        }
-                    }
                     if vars.is_empty() {
                         vars = vec![Bound::Nothing; n];
-                    }
-                    if op == "?" && i + 1 == pat.len() && rounds.len() == 1 {
-                        let mut fewer = vars.clone();
-                        for slot in slots {
-                            fewer[*slot] = Bound::Many(Rc::new(Vec::new()));
-                        }
-                        without = Some((starts[0], fewer));
                     }
                     let rounds = Rc::new(rounds);
                     for slot in slots {
@@ -496,7 +489,7 @@ impl Parser {
                 }
             }
         }
-        Some(Match { end: at, vars, without })
+        Some(Match { end: at, vars })
     }
 
     // Is there an `a | b` in this pattern that is in no brackets?
@@ -717,6 +710,26 @@ fn slots_in(toks: &Vec<Tok>, names: &Vec<String>) -> Vec<usize> {
 }
 
 // A macro that writes macros can write two `$arg` that are not the same.
+// Tells every repetition which words may follow it, given those that may follow `pieces`. Returns those it may begin with.
+fn note_next(pieces: &mut Vec<Piece>, after: Vec<Tok>) -> Vec<Tok> {
+    let mut next = after;
+    for p in pieces.iter_mut().rev() {
+        next = match p {
+            Piece::Word(t) => vec![t.clone()],
+            Piece::Fragment(_, _) => Vec::new(),
+            Piece::Repeat(inner, sep, op, _, then) => {
+                *then = next.clone();
+                let first = note_next(inner, Vec::new());
+                let mut over = if op == "?" { Vec::new() } else { sep.as_ref().map(|s| vec![s.clone()]).unwrap_or(first.clone()) };
+                over.extend(next.iter().cloned());
+                note_next(inner, over);
+                if op == "+" { first } else { [first, next].concat() }
+            }
+        };
+    }
+    next
+}
+
 fn var_name(t: &Tok) -> String {
     if t.mark == 0 { t.text.clone() } else { format!("{}#{}", t.text, t.mark) }
 }

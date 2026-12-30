@@ -58,6 +58,8 @@ pub struct Parser {
     of_impl: String, // how the full path of the next method starts
     pub late: Vec<Late>, // of std.rsi: see prelude.rs
     pub patterns: HashMap<usize, Rc<Pattern>>, // of the macros used so far, by macro and rule
+    pub forks: Vec<bool>, // see match_rule
+    pub fork: usize,
     pub bodies: HashMap<usize, Rc<Body>>,
     pub source: String, // all of std.rsi
     pub std_fns: HashSet<String>, // its functions: "thread::spawn"
@@ -559,6 +561,8 @@ impl Parser {
             of_impl: String::new(),
             late: Vec::new(),
             patterns: HashMap::new(),
+            forks: Vec::new(),
+            fork: 0,
             bodies: HashMap::new(),
             source: String::new(),
             std_fns: HashSet::new(),

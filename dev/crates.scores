@@ -31,13 +31,13 @@ bytes                1.8.0       148 / 162  2 cut, 12 fail
     tests/test_bytes_odd_alloc.rs test_bytes_clone_drop
     tests/test_bytes_odd_alloc.rs test_bytes_from_vec_drop
     tests/test_bytes_odd_alloc.rs test_bytes_into_vec
-    tests/test_bytes_odd_alloc.rs test_bytesmut_from_bytes_arc_1
     tests/test_bytes_odd_alloc.rs test_bytesmut_from_bytes_arc_2
+    tests/test_bytes_odd_alloc.rs test_bytesmut_from_bytes_arc_1
     tests/test_bytes_odd_alloc.rs test_bytesmut_from_bytes_arc_offset
     tests/test_bytes_odd_alloc.rs test_bytesmut_from_bytes_vec
     tests/test_bytes_vec_alloc.rs test_bytes_advance
-    tests/test_bytes_vec_alloc.rs test_bytes_truncate
     tests/test_bytes_vec_alloc.rs test_bytes_into_vec
+    tests/test_bytes_vec_alloc.rs test_bytes_truncate
     tests/test_bytes_vec_alloc.rs test_bytes_truncate_and_advance
 cfg-if               1.0.0         3 / 3
 either               1.13.0        7 / 7
