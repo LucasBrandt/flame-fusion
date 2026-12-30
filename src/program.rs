@@ -12,7 +12,8 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::ast::*;
-use crate::codegen::{Gen, Kind, ELSEWHERE};
+use crate::codegen::{Gen, Kind};
+use crate::findings::ELSEWHERE;
 use crate::infer::*;
 use crate::facts::FORMATS;
 use crate::library::is_lib_line;
@@ -538,7 +539,7 @@ impl Gen {
         }
         let own = strip(&c.self_ty);
         let name = con_name(&own);
-        let outside = std::mem::replace(&mut self.at, ELSEWHERE);
+        let outside = self.found.move_to(ELSEWHERE);
         // A clone may panic, and then those made for the same list are to go.
         self.tidies = self.tidies || self.any_drop && sig.name == "clone" && sig.trait_name == "Clone" && sig.user && !crate::library::is_lib(&name);
         // `speak` of a trait object is whatever is in it; a Box of one may have a `speak` of its own.
@@ -567,7 +568,7 @@ impl Gen {
             let class = if self.cx.is_user(&con_name(&own)) { self.class_ref(&own) } else { self.core_home(&con_name(&own)) };
             self.on_cells.push((self.instances.len(), class, ty));
         }
-        self.at = outside;
+        self.found.move_to(outside);
         let id = self.instances.len();
         let owner = if sig.owner.is_empty() { String::new() } else { format!("{}::", show(&c.self_ty)) };
         asked_for(if args.is_empty() { format!("{}{}", owner, sig.name) } else { format!("{}{} for {}", owner, sig.name, args.join(", ")) });
@@ -839,7 +840,7 @@ impl Gen {
             shown => shown.to_string(),
         };
         // Somebody asks how big the thing behind a trait object is.
-        let sized = self.has_placed("dyn");
+        let sized = self.found.is_known_for_all("dyn");
         if sized {
             let ty = self.type_ref(t);
             let line = format!("BEHIND[\"{}\"] = {}", tag, &ty[9..]);
@@ -872,7 +873,6 @@ impl Gen {
     // ---- compiling ----
 
     pub fn compile(&mut self, prelude: &Program, user: &Program) -> String {
-        self.at = ELSEWHERE;
         self.cx.declare(prelude, false);
         self.cx.declare(user, true);
         self.foreign = user.foreign.clone();
@@ -1003,10 +1003,10 @@ impl Gen {
     pub fn write_instance(&mut self, id: usize) {
         let c = self.instances[id].callee.clone();
         let outer = std::mem::take(&mut self.const_deps);
-        let outside = std::mem::replace(&mut self.at, id);
+        let outside = self.found.move_to(id);
         now_compiling(id);
         let text = self.attempt(|g| g.fn_def(&c, id));
-        self.at = outside;
+        self.found.move_to(outside);
         self.instances[id].consts = std::mem::replace(&mut self.const_deps, outer);
         self.instances[id].text = match text {
             Ok(text) => text,

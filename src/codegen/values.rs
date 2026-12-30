@@ -528,7 +528,7 @@ impl Gen {
             // `Box::new("x")` holds a &str, not a str.
             return self.object(&s, have, &target);
         }
-        if self.cx.is_user_trait(trait_name) || trait_name == "Any" || self.has_placed("dyn") || (trait_name == "Error" && self.asks_error) {
+        if self.cx.is_user_trait(trait_name) || trait_name == "Any" || self.found.is_known_for_all("dyn") || (trait_name == "Error" && self.asks_error) {
             // `Box::new(&bytes[..])` as `Box<dyn Read>`: it is the reference that can be read from.
             if have != &from && !self.cx.implements(&from, trait_name) && self.cx.implements(have, trait_name) {
                 return self.object(&s, have, &target);
@@ -712,7 +712,7 @@ impl Gen {
 
     pub(super) fn to_iter(&mut self, s: &str, t: &Ty) -> String {
         let text = self.into_items(s, t);
-        if self.has_placed("iterators") && ["Vec", "Array"].contains(&con_name(t).as_str()) {
+        if self.found.is_known_for_all("iterators") && ["Vec", "Array"].contains(&con_name(t).as_str()) {
             return format!("{}.called(\"{}\")", atom(&text), iter_name("Vec", "iter", t).unwrap_or("Iter"));
         }
         text
@@ -908,7 +908,7 @@ impl Gen {
                 }
                 self.clones_code = self.clones_code || !self.loops.is_empty();
                 self.given.entry(s.clone()).or_insert(e.id);
-                return if self.is_known("closures") { format!("{}.copy", atom(&s)) } else { s };
+                return if self.found.is_known("closures") { format!("{}.copy", atom(&s)) } else { s };
             }
             // `F: Fn() + Copy` stays where it is, whatever it stands for this time.
             let promised = self.cx.tag_of(&self.cx.types[e.id]).is_some_and(|tag| self.cx.promises(&tag).iter().any(|b| is_con(b, "Copy")));
@@ -921,7 +921,7 @@ impl Gen {
                     }
                     self.reused = self.reused || !self.loops.is_empty();
                     self.given.entry(n.clone()).or_insert(e.id);
-                    if self.is_known("copied closures") && p.segs[0] != "self" {
+                    if self.found.is_known("copied closures") && p.segs[0] != "self" {
                         self.clones_code = true;
                         return format!("Rust.handed({}) {{ {} = nil }}", n, n);
                     }

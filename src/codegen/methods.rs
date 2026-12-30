@@ -469,7 +469,7 @@ impl Gen {
         if self.cx.low && sig.self_kind == SelfKind::Shared && (wanted || has_slice(&out)) {
             // References that know their place come from the methods that hand out `&mut`.
             let id = self.cx.lookup(&recv_ty, &twin).into_iter().find(|i| !self.cx.sigs[*i].user && self.cx.sigs[*i].owner != "Any");
-            if let Some(id) = id.filter(|_| wanted || self.is_known("[]")) {
+            if let Some(id) = id.filter(|_| wanted || self.found.is_known("[]")) {
                 res.callee.sig = id;
                 sig = self.cx.sigs[id].clone();
                 name = &twin;
@@ -598,13 +598,13 @@ impl Gen {
         };
         // Does somebody ask where in a string another one starts?
         let shows = ["get", "get_unchecked", "chars", "char_indices"].contains(&name) || has_str(&out) && !["as_str", "to_str"].contains(&name);
-        let whereabouts = sig.owner == "str" && shows && self.is_known("str");
+        let whereabouts = sig.owner == "str" && shows && self.found.is_known("str");
         let own = if whereabouts && ["get", "get_unchecked"].contains(&name) {
             let k = self.slice_range(&args[0]);
             format!("Rust.part({}, :{}, {}) {{ |whole, range| whole.{}(range) }}", r, name, k, if name == "get" { "get_range" } else { "byte_slice" })
         } else if whereabouts && (name == "chars" || name == "char_indices") {
             format!("Rust.part({}, :{}, nil) {{ |whole| whole.{} }}", r, name, if name == "chars" { "chars_iter" } else { name })
-        } else if sig.owner == "Iter" && name == "as_str" && self.is_known("str") {
+        } else if sig.owner == "Iter" && name == "as_str" && self.found.is_known("str") {
             format!("Rust.rest_of({})", r)
         } else if whereabouts {
             let apart = match args.last() {
@@ -643,7 +643,7 @@ impl Gen {
             _ => own,
         };
         let own = match &out {
-            Ty::Con(n, item) if n == "Iter" && self.has_placed("iterators") => match iter_name(&sig.owner, name, &item[0]) {
+            Ty::Con(n, item) if n == "Iter" && self.found.is_known_for_all("iterators") => match iter_name(&sig.owner, name, &item[0]) {
                 Some(called) => format!("{}.called(\"{}\")", atom(&own), called),
                 None => own,
             },
@@ -803,7 +803,7 @@ impl Gen {
         let r = tidier.as_str();
         let done = tidied.is_some() && name != "or_default";
         if name == "as_slices" && !self.asks_capacity {
-            self.want("rings".to_string()); // std reads a VecDeque<u8> by halves
+            self.found.want("rings".to_string()); // std reads a VecDeque<u8> by halves
         }
         match if done { "" } else { name } {
             "collect" if con_name(out) == "String" && self.asks_capacity => {

@@ -292,7 +292,7 @@ impl Gen {
     // somebody could tell: a program that compares functions, or looks at their addresses.
     pub(super) fn fn_item(&mut self, c: &Callee, code: String) -> String {
         self.fn_items = true;
-        if !self.has_placed("functions") {
+        if !self.found.is_known_for_all("functions") {
             return code;
         }
         let key = format!("{} {} {:?} {}", c.sig, show(&identity(&c.self_ty)), c.args.iter().map(|a| show(&identity(a))).collect::<Vec<_>>(), plain(&code));
@@ -490,17 +490,17 @@ impl Gen {
             }
         }
         let recv_ty = &con_name(&callee.self_ty);
-        if sig.owner == "str" && ["from_utf8", "from_utf8_unchecked"].contains(&sig.name.as_str()) && !sig.user && self.is_known("str") {
+        if sig.owner == "str" && ["from_utf8", "from_utf8_unchecked"].contains(&sig.name.as_str()) && !sig.user && self.found.is_known("str") {
             return sig.rb.replace("from_utf8($1)", &format!("text_in({})", strip_parens(&args[0])));
         }
-        if (sig.owner == "str" && sig.name == "as_bytes" || sig.owner == "String" && sig.name == "from_utf8_lossy") && !sig.user && self.is_known("str") {
+        if (sig.owner == "str" && sig.name == "as_bytes" || sig.owner == "String" && sig.name == "from_utf8_lossy") && !sig.user && self.found.is_known("str") {
             return if sig.name == "as_bytes" { format!("Rust.bytes_of({})", strip_parens(recv)) } else { format!("Rust.lossy_in({})", strip_parens(&args[0])) };
         }
         if self.cx.low && !sig.user && ["as_ptr", "as_ptr_range", "substr_range", "subslice_range", "element_offset"].contains(&sig.name.as_str()) {
             if sig.owner == "str" {
-                self.want("str".to_string());
+                self.found.want("str".to_string());
             } else if sig.owner == "Vec" {
-                self.want("[]".to_string());
+                self.found.want("[]".to_string());
             }
         }
         self.note_types(ret);
@@ -893,7 +893,7 @@ impl Gen {
             let (each, align) = self.layout(&payload(t)[0], line);
             return (format!("{}.size * {}", atom(x), each), align.to_string());
         }
-        self.want("dyn".to_string());
+        self.found.want("dyn".to_string());
         let ptr = format!("Rust::Ptr.of({}, {})", x, self.type_ref(t));
         (format!("{}.size_behind", ptr), format!("{}.align_behind", ptr))
     }
@@ -1087,7 +1087,7 @@ impl Gen {
                             }
                         };
                         let made = match iter_name(&sig.owner, &sig.name, &out) {
-                            Some(called) if self.has_placed("iterators") => format!("{}.called(\"{}\")", atom(&made), called),
+                            Some(called) if self.found.is_known_for_all("iterators") => format!("{}.called(\"{}\")", atom(&made), called),
                             _ => made,
                         };
                         return if sig.user { made } else { self.owning(made, &out) };

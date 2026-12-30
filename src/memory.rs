@@ -29,12 +29,12 @@ impl Gen {
 
     // Do references to this type have to be cells, because somebody compares or prints addresses?
     pub fn is_placed(&self, t: &Ty) -> bool {
-        self.cx.low && self.kind(t) == Kind::Value && self.is_known(&show(&peel(t)))
+        self.cx.low && self.kind(t) == Kind::Value && self.found.is_known(&show(&peel(t)))
     }
 
     // Says so. The compiler starts over with this known.
     pub fn place_type(&mut self, t: &Ty) {
-        self.want(show(&peel(t)));
+        self.found.want(show(&peel(t)));
     }
 
     // A reference of type `from` becomes a pointer. `&mut` to a number is a cell in any case.
@@ -46,14 +46,14 @@ impl Gen {
 
     // A struct is its own reference, but `&s.field` has to know what it is a field of.
     pub fn is_linked(&self, t: &Ty) -> bool {
-        self.cx.low && self.kind(t) == Kind::InPlace && self.is_known(&show(&peel(t)))
+        self.cx.low && self.kind(t) == Kind::InPlace && self.found.is_known(&show(&peel(t)))
     }
 
     // Does somebody ask where something is that is in such a thing?
     pub fn holds_placed(&self, t: &Ty, depth: usize) -> bool {
         let n = con_name(t);
         // (Of what is Copy, one object may be in several places.)
-        depth < 4 && self.cx.low && self.cx.is_user(&n) && self.cx.enums.contains_key(&n) && !self.cx.is_copy(t) && self.cx.field_types(t).iter().any(|x| self.is_known(&show(&peel(x))) || self.holds_placed(x, depth + 1))
+        depth < 4 && self.cx.low && self.cx.is_user(&n) && self.cx.enums.contains_key(&n) && !self.cx.is_copy(t) && self.cx.field_types(t).iter().any(|x| self.found.is_known(&show(&peel(x))) || self.holds_placed(x, depth + 1))
     }
 
     // `&e`, where e is part of something and its address matters.
@@ -151,7 +151,7 @@ impl Gen {
         let wide = if size == "16" { ", 16" } else { "" };
         if let (", 16", Some(x)) = (wide, match t { Ty::Ref(x) | Ty::RefMut(x) => Some(&**x), Ty::Con(_, args) => args.first(), _ => None }) {
             if is_dyn(&peel(x)) {
-                self.want("dyn".to_string()); // the other half says which type is behind it
+                self.found.want("dyn".to_string()); // the other half says which type is behind it
             }
         }
         match t {
@@ -549,7 +549,7 @@ impl Gen {
         }
         if let Some(x) = pointee(&from) {
             if is_slice(&x) && show(&x) == "[u8]" {
-                self.want("str".to_string()); // these may be the bytes of some text
+                self.found.want("str".to_string()); // these may be the bytes of some text
             }
             self.point_at(&from, &x);
             if self.kind(&x) == Kind::Value && !self.casts_refs {

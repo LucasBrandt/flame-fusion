@@ -125,12 +125,12 @@ impl Gen {
         let mut out = vec![radix_view(&shown, &con_name(&t), &p.spec)];
         if !p.spec.is_empty() {
             if p.spec.ends_with('?') && is_con(&t, "Iter") && self.is_printable(a) {
-                self.want("iterators".to_string());
+                self.found.want("iterators".to_string());
             } else if p.spec.ends_with('?') && self.shows_iter(&whole) && (!is_con(&strip(&whole), "Iter") || has_no_source(a)) {
                 // Out of a field or a parameter it may be any iterator. It knows what std calls it, or else
                 // refuses to be printed when it comes to that.
-                self.want("iterators".to_string());
-                self.want("untraced iterators".to_string());
+                self.found.want("iterators".to_string());
+                self.found.want("untraced iterators".to_string());
             } else if p.spec.ends_with('?') && self.shows_iter(&whole) {
                 die(a.line, "`{:?}` on an iterator would print the private parts of std's; collect it first");
             }

@@ -400,7 +400,7 @@ impl Gen {
         self.holds = true;
         let how = if self.lends { "lending" } else { "owning" };
         let body = if owned.is_empty() { code } else { format!("Rust.{}({}) {{ {} }}", how, code, self.drop_names(&owned).join("; ")) };
-        if self.is_known("closures") {
+        if self.found.is_known("closures") {
             // Somebody clones closures. This one can say what a clone would start out with.
             let now: Vec<String> = names.iter().map(|n| self.caught.get(n).unwrap_or(n).clone()).collect();
             let all_copy = names.iter().all(|n| self.caught_types.get(n).map(|t| self.cx.is_copy(t)).unwrap_or(false) || self.captured.get(n).map(|f| f.is_empty() || f.starts_with("copy:")).unwrap_or(false));

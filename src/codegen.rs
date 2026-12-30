@@ -20,6 +20,7 @@ use crate::ast::*;
 use crate::bounds::calm;
 use crate::bounds::{covers, type_span, Known, Span};
 use crate::facts::FORMATS;
+use crate::findings::{Findings, ELSEWHERE};
 use crate::infer::*;
 use crate::memory::{unbox, Seen};
 use crate::library::{is_lib, is_lib_line, is_plain, makers};
@@ -190,10 +191,7 @@ pub struct Gen {
     pub type_names: HashMap<String, String>, // constants in Rust::T
     pub type_defs: Vec<String>,
     pub type_queue: Vec<Ty>,
-    placed: HashSet<String>, // types whose references have an identity: ask is_known or has_placed
-    pub wants_placed: HashSet<String>,
-    pub asked: RefCell<HashMap<String, HashSet<usize>>>, // who was told that these are not known: see has_placed
-    pub at: usize, // the function being written, or ELSEWHERE
+    pub found: Findings,
     pub complete: bool, // and need not be compiled again
     fn_items: bool, // see `fn_item`
     same_fns: HashMap<String, usize>,
@@ -249,9 +247,6 @@ pub struct Gen {
     shapes: HashMap<String, String>, // see drop_parts
     same_names: bool, // alternatives of one pattern bind the same variables
 }
-
-// Neither one function nor another: see Gen::has_placed.
-pub const ELSEWHERE: usize = usize::MAX;
 
 // Do these two mention the same functions and types, in the same order?
 fn same_names(a: &str, b: &str) -> bool {
@@ -553,7 +548,7 @@ impl Gen {
     // holds. If the program does both to a type, it is compiled again, and then copies are copies.
     fn is_poked(&self, t: &Ty) -> bool {
         let key = format!("poked {}", show(&strip(t)));
-        let known = self.is_known(&key);
+        let known = self.found.is_known(&key);
         self.shared_enums.borrow_mut().insert(key);
         known
     }
@@ -578,60 +573,29 @@ impl Gen {
         p.has(&|x| matches!(x.kind, PatKind::Bind(_, _, _, _)) && self.cx.ref_binds.get(&x.id) == Some(&RefKind::Mut))
     }
 
-    // Is this known, that references to a type have an identity, or one of the other things that only show while
-    // compiling? Whoever gets a no is written down, because it may turn out to be wrong. This is for questions of the
-    // function being written, about its own text.
-    pub fn is_known(&self, key: &str) -> bool {
-        self.ask(key, self.at)
-    }
-
-    // The same if the answer goes into something that is kept, or that others see.
-    pub fn has_placed(&self, key: &str) -> bool {
-        self.ask(key, ELSEWHERE)
-    }
-
-    fn ask(&self, key: &str, by: usize) -> bool {
-        let known = self.placed.contains(key);
-        if !known {
-            self.asked.borrow_mut().entry(key.to_string()).or_insert_with(HashSet::new).insert(by);
-        }
-        known
-    }
-
     // Does something that is kept: what it asks is not only asked for the function being written.
     pub fn for_all<T, F: FnOnce(&mut Gen) -> T>(&mut self, f: F) -> T {
-        let at = std::mem::replace(&mut self.at, ELSEWHERE);
+        let at = self.found.move_to(ELSEWHERE);
         let out = f(self);
-        self.at = at;
+        self.found.move_to(at);
         out
-    }
-
-    pub fn swap_placed(&mut self, with: HashSet<String>) -> HashSet<String> {
-        std::mem::replace(&mut self.placed, with)
-    }
-
-    // Finds one out. If nobody has asked yet, it is as if it had been known from the start.
-    pub fn want(&mut self, key: String) {
-        if !self.asked.borrow().contains_key(&key) {
-            self.placed.insert(key.clone());
-        }
-        self.wants_placed.insert(key);
     }
 
     // What only shows once all of the program has been seen. Is everything known that is wanted?
     fn is_settled(&mut self) -> bool {
         if self.stateful && self.clones_code {
-            self.want("closures".to_string());
+            self.found.want("closures".to_string());
         }
         if self.any_drop && self.reused {
-            self.want("copied closures".to_string());
+            self.found.want("copied closures".to_string());
         }
         if self.compares_fns() {
-            self.want("functions".to_string());
+            self.found.want("functions".to_string());
         }
-        let shared = self.shared_enums.borrow();
-        self.wants_placed.extend(self.poked.iter().filter(|k| shared.contains(*k)).cloned());
-        self.wants_placed.is_subset(&self.placed)
+        for k in self.poked.iter().filter(|k| self.shared_enums.borrow().contains(*k)) {
+            self.found.want(k.clone());
+        }
+        self.found.is_complete()
     }
 
     // Writes the functions again that went by a wrong answer. False if that is not enough, and the whole program has to
@@ -639,14 +603,10 @@ impl Gen {
     // before. So what comes out is what compiling it all again would have made.
     pub fn mend(&mut self) -> bool {
         while !self.is_settled() {
-            let late: Vec<String> = self.wants_placed.difference(&self.placed).cloned().collect();
-            let mut again: Vec<usize> = late.iter().filter_map(|k| self.asked.borrow().get(k).cloned()).flatten().collect();
-            again.sort();
-            again.dedup();
+            let again = self.found.learn();
             if self.wants_low && !self.cx.low || again.last() == Some(&ELSEWHERE) || again.len() * 2 > self.instances.len() {
                 return false;
             }
-            self.placed.extend(late);
             for id in again {
                 let had = self.extent();
                 let (text, consts) = (self.instances[id].text.clone(), self.instances[id].consts.clone());
@@ -832,7 +792,7 @@ impl Gen {
                     return format!("{}.fetch({})", atom(&s), k);
                 }
                 if n == "str" || n == "String" {
-                    if self.is_known("str") {
+                    if self.found.is_known("str") {
                         return format!("Rust.piece({}, {})", s, strip_parens(&k));
                     }
                     return format!("{}.byte_slice({})", atom(&s), strip_parens(&k));

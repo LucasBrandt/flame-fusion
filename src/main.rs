@@ -10,6 +10,7 @@ mod copies;
 mod crates;
 mod expand;
 mod facts;
+mod findings;
 mod infer;
 mod layout;
 mod lexer;
@@ -97,7 +98,7 @@ fn expand(text: &str) -> String {
     text
 }
 
-fn compile(std: &mut parser::Parser, user: &parser::Parser, unchecked: bool, keep_going: bool, placed: &HashSet<String>) -> Gen {
+fn compile(std: &mut parser::Parser, user: &parser::Parser, unchecked: bool, keep_going: bool, known: &HashSet<String>) -> Gen {
     let mut gen = Gen::default();
     gen.cx.low = user.low;
     gen.cx.tells = std::env::var("VERNEUIL_UNSETTLED").is_ok();
@@ -108,7 +109,7 @@ fn compile(std: &mut parser::Parser, user: &parser::Parser, unchecked: bool, kee
     gen.release = unchecked;
     gen.aborts = user.names.crates[user.names.main].cfgs.contains("panic=\"abort\"");
     gen.crate_name = user.names.crates[user.names.main].name.replace("-", "_");
-    gen.swap_placed(placed.clone());
+    gen.found = findings::Findings::new(known.clone());
     gen.cx.unread = std.unread();
     gen.cx.types = vec![ast::unit(); std.next_id];
     // With --keep-going a failure unwinds; one that nothing caught on the way ends here.
@@ -125,7 +126,7 @@ fn compile(std: &mut parser::Parser, user: &parser::Parser, unchecked: bool, kee
                     eprintln!("looked up late: {}", name);
                 }
                 std.read_late(&[name.clone()].into_iter().collect());
-                return compile(std, user, unchecked, keep_going, placed);
+                return compile(std, user, unchecked, keep_going, known);
             }
             eprintln!("error: {}", why.downcast_ref::<String>().cloned().unwrap_or("the compiler panicked".to_string()));
             std::process::exit(1)
@@ -298,14 +299,15 @@ fn work() {
         low = user.low;
         std.next_id = user.next_id;
         std.read_late(&if audit { HashSet::new() } else { std::mem::take(&mut user.words) });
-        let mut placed = HashSet::new();
-        let mut gen = compile(&mut std, &user, unchecked, keep_going, &placed);
+        let mut known = HashSet::new();
+        let mut gen = compile(&mut std, &user, unchecked, keep_going, &known);
         while !gen.complete {
+            let more = gen.found.into_wanted();
             if std::env::var("VERNEUIL_MISSED").is_ok() {
-                eprintln!("compiled again for {:?}", gen.wants_placed.difference(&placed).collect::<Vec<_>>());
+                eprintln!("compiled again for {:?}", more.difference(&known).collect::<Vec<_>>());
             }
-            placed.extend(gen.wants_placed);
-            gen = compile(&mut std, &user, unchecked, keep_going, &placed);
+            known.extend(more);
+            gen = compile(&mut std, &user, unchecked, keep_going, &known);
         }
         if audit {
             let unknown: Vec<String> = gen.cx.sigs.iter().filter(|s| !discards::is_known(s)).map(|s| format!("{}::{}", s.owner, s.name)).collect();
@@ -319,14 +321,13 @@ fn work() {
         }
         low = true;
     };
-    let placed = gen.swap_placed(HashSet::new());
     let body = std::mem::take(&mut gen.output);
     let trees = gen.trees && gen.loud_order;
 
     let needed = |part: &str| match part {
         "memory" => low,
         "test" => testing,
-        "iters" => placed.contains("iterators"),
+        "iters" => gen.found.is_known("iterators"),
         "drops" => gen.tidies,
         "sort" => trees || gen.sorts || gen.orders_differ(),
         "orders" => gen.orders_differ(),
@@ -341,7 +342,7 @@ fn work() {
             head.push_str("\n\n");
         }
         head.push_str(&if bare { format!("require \"{}\"", name) } else { unframed(text).to_string() });
-        if *name == "iters" && placed.contains("untraced iterators") {
+        if *name == "iters" && gen.found.is_known("untraced iterators") {
             head.push_str("\n\nRust::Iter.untraced = true");
         }
     }
