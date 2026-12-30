@@ -1,0 +1,82 @@
+#!/usr/bin/env ruby
+# Runs the examples in Rust's official books through Verneuil: The Rust Programming Language, the reference, Rust by Example,
+# the Rustonomicon, the edition guide and the explanations of error codes.
+#
+#   dev/books                    everything; prints a summary for each book, and what changed against dev/books.failing
+#   dev/books nomicon ch15       only examples whose name contains one of these; prints each failure
+#   dev/books -u                 everything, and rewrites dev/books.failing
+#   dev/books -s book/ch15-04-rc:2    shows an example (the second of that page), and with which edition it is compiled
+#
+# The books are read as they come with a toolchain (`rustup component add rust-docs`); exits with 3 if no installed one of
+# rustc's version has them. As in dev/docs, an example counts if rustc builds it and it ends by itself, and no output that
+# differs from one run to the next. One that panics or gives back an error counts too. If it has a `#[test]`, its tests are run.
+# Left out is what the books themselves mark as `no_run` or `compile_fail`, and translations.
+require "cgi"
+require_relative "reference"
+
+BOOKS = %w[book reference rust-by-example nomicon edition-guide error_codes]
+TRANSLATED = %r{^rust-by-example/(es|ja|ko|zh)/}
+FORMAT = "1" # of what is cached
+VERSION = `rustc --version`.split[1]
+SYSROOT = `rustc --print sysroot`.strip
+RUSTC = File.join(SYSROOT, "bin/rustc") # and not the one of rustup, which changes PATH
+
+def library
+  homes = [ENV["RUSTUP_HOME"], File.join(Dir.home, ".rustup")].compact.uniq
+  [SYSROOT, *homes.flat_map { |home| Dir[File.join(home, "toolchains/*")].sort }].uniq.each do |toolchain|
+    html = File.join(toolchain, "share/doc/rust/html")
+    next unless BOOKS.all? { |book| File.exist?(File.join(html, book, "index.html")) }
+    return html if toolchain == SYSROOT || `#{File.join(toolchain, "bin/rustc")} --version 2>/dev/null`.split[1] == VERSION
+  end
+  nil
+end
+
+# [[name, tags, edition, code], ..]. What mdBook hides from readers is there, in a span like any other; of a page that
+# comes up twice, as in print.html, the first counts.
+def examples(html)
+  seen = {}
+  BOOKS.flat_map do |book|
+    pages = Dir[File.join(html, book, "**/*.html")].sort.map { |f| [f.delete_prefix("#{html}/").delete_suffix(".html"), f] }
+    pages.reject! { |name, _| name.end_with?("/print") || name.match?(TRANSLATED) }
+    found = pages.flat_map do |name, file|
+      blocks = File.read(file, encoding: "UTF-8").scan(%r{<code class="language-rust([^"]*)">(.*?)</code>}m)
+      blocks.map.with_index(1) { |(tags, code), i| ["#{name}:#{i}", CGI.unescapeHTML(tags).split(/[,\s]+/).reject(&:empty?), CGI.unescapeHTML(code.gsub(/<[^>]*>/, ""))] }
+    end
+    # Those that cannot be tried on the page do not say which edition the book is written for.
+    usual = found.map { |_, tags, _| tags.grep(/^edition/).first }.tally.max_by(&:last)&.first
+    found.filter_map do |name, tags, code|
+      edition = (tags.grep(/^edition\d{4}$/).first || usual || "edition2015").delete_prefix("edition")
+      [name, tags, edition, code] unless seen[[edition, code]] || !(seen[[edition, code]] = true)
+    end
+  end
+end
+
+books = Comparison.new("books")
+update = !!ARGV.delete("-u")
+show = !!ARGV.delete("-s")
+filters = ARGV
+unless (html = library)
+  puts "no toolchain with rustc #{VERSION} has the books; `rustup component add rust-docs` fetches them"
+  exit 3
+end
+list = examples(html).reject { |_, tags, *| tags.intersect?(%w[no_run compile_fail]) }
+list.select! { |id, *| filters.any? { |f| f.match?(/:\d+$/) ? id.end_with?(f) : id.include?(f) } } unless filters.empty?
+
+list.map! do |id, tags, edition, code|
+  tested = tags.include?("test_harness") || code.match?(/^\s*#\[test\]/)
+  # (mdBook has put it in a `main`, where no test is found.)
+  code = code.sub(/\A(#!\[allow\(unused\)\]\n)fn main\(\) \{\n(.*)\}\s*\z/m) { $1 + $2 } if tested
+  src = tested ? code : as_rustdoc(code.lines(chomp: true))
+  (puts "// #{id}, edition #{edition}#{", with --test" if tested}", src; next) if show
+  file = File.join(books.work, "#{id.tr("/:", "__")}.rs")
+  build = lambda do |who, out|
+    File.write(file, src)
+    command = who == :rustc ? [RUSTC, "-A", "warnings", "--crate-name", "example", "--crate-type", "bin"] : [NATIVE]
+    _, err, status = Comparison.run(*[(Comparison::PLAIN_ENV if src.include?("PATH"))].compact, *command, "--edition", edition, *("--test" if tested), file, "-o", out)
+    err if status != 0
+  end
+  key = Digest::SHA256.hexdigest([FORMAT, VERSION, edition, tested, src, (Comparison::SEARCH if src.include?("PATH"))].inspect)[0, 24]
+  Example.new(id:, src:, key:, codes: [*0..123], build:)
+end
+exit if show
+exit(books.report(list, whole: filters.empty?, update:) { |id| id[%r{^[^/]+}] })

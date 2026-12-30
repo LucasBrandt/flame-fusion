@@ -472,8 +472,12 @@ impl Gen {
         }
         let s = self.expr(e);
         let s = if made { self.copied(&s, &t) } else { s };
+        let extended = self.extended.get(&e.id).copied();
+        if extended == Some(FOREVER) {
+            return s;
+        }
         let tmp = self.temp();
-        if let Some(depth) = self.extended.get(&e.id).copied() {
+        if let Some(depth) = extended {
             let inner = self.scopes.split_off(depth + 1);
             self.lasting.insert(tmp.clone());
             self.on_exit(&tmp, &t);

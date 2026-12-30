@@ -1,4 +1,4 @@
-# What dev/docs and dev/ui share: programs that are compiled by both rustc and Verneuil, and run.
+# What dev/docs, dev/books and dev/ui share: programs that are compiled by both rustc and Verneuil, and run.
 # rustc's answers are cached, for every checkout, in the main repository's target/.
 require "digest"
 require "etc"
@@ -13,6 +13,20 @@ ROOT = File.expand_path("..", __dir__)
 MAIN = File.dirname(File.expand_path(`git -C #{ROOT} rev-parse --git-common-dir`.strip, ROOT))
 NATIVE = ENV["VERNEUIL"] || File.join(ROOT, "target/debug/verneuil")
 ENV.delete("RUST_BACKTRACE")
+
+# An example from documentation as the program that rustdoc makes of it.
+def as_rustdoc(lines)
+  attrs, code = lines.partition { |l| l.start_with?("#![") }
+  body = code.join("\n")
+  unless body.match?(/^\s*(pub )?(async )?fn main\(\)/)
+    body = if body.rstrip.end_with?("(())")
+      "fn main() {\nfn _inner() -> core::result::Result<(), impl core::fmt::Debug> {\n#{body}\n}\n_inner().unwrap()\n}"
+    else
+      "fn main() {\n#{body}\n}"
+    end
+  end
+  "#{attrs.join("\n")}\n#{body}\n"
+end
 
 # One program. `key` names rustc's answer in the cache, `codes` are the exit codes that count as well
 # behaved. `varies` is what no two compilers agree on, by the test's own word: [["stdout" or "stderr", regex, what to
@@ -65,8 +79,9 @@ class Comparison
 
   # `list`, and what to do with the results: with `whole`, say what changed against main, else show each
   # failure; with `update`, write the list of failures, without those that work on main: such a test is
-  # named each time until it works again. => whether nothing got worse.
-  def report(list, whole:, update:)
+  # named each time until it works again. A block says which part of the suite an id belongs to: with `whole`, each has a
+  # summary of its own. => whether nothing got worse.
+  def report(list, whole:, update:, &part)
     known = failing_on_main || {}
     results = pool(list, Slots::COUNT) { |x| (want = reference(x)) && [x, *verdict(x, want)] }.compact
     # A busy machine can make an example time out: ask again, with less going on, before calling it broken.
@@ -74,18 +89,16 @@ class Comparison
     @patient = true
     again, results = results.partition { |x, kind, _| %w[wrong refuse].include?(kind) && (known[x.id].nil? || fickle?(x.src)) }
     results += pool(again.map(&:first), 3) { |x| [x, *verdict(x, look_again(x, reference(x)))] }
-    tell(results.map { |x, *rest| [x.id, *rest] }, whole:, update:)
+    tell(results.map { |x, *rest| [x.id, *rest] }, whole:, update:, &part)
   end
 
   # The same for results that are there already: [[id, kind, why], ..]. `fresh` are those that main does not run at all: they
   # may fail, and are added.
-  def tell(results, whole:, update:, fresh: [])
+  def tell(results, whole:, update:, fresh: [], &part)
     main = failing_on_main
     known = main || {}
     results = results.sort_by { |id, *| order(id) }
-    count = results.group_by { |r| r[1] }.transform_values(&:size)
-    # Refused: compiled, but stopped with an error that says what Ruby cannot do.
-    summary = "#{count["ok"].to_i} of #{results.size} pass, #{count["reject"].to_i} rejected, #{"#{count["refuse"]} refused while running, " if count["refuse"]}#{count["wrong"].to_i} wrong"
+    summary = summed(results)
     bad = results.reject { |r| r[1] == "ok" }
     worse = []
     if whole
@@ -101,8 +114,15 @@ class Comparison
       lines = bad.reject { |id, *| broken.include?(id) }.map { |id, kind, why| "#{id} #{kind}: #{lasting(why)[0, 140]}\n" }
       File.write(@failing, "# #{summary} of #{@suite}\n#{lines.join}")
     end
+    results.group_by { |id, *| part[id] }.each { |name, some| puts "#{name}: #{summed(some)}" } if whole && part
     puts summary
     worse.empty?
+  end
+
+  # Refused: compiled, but stopped with an error that says what Ruby cannot do.
+  def summed(results)
+    count = results.map { |r| r[1] }.tally
+    "#{count["ok"].to_i} of #{results.size} pass, #{count["reject"].to_i} rejected, #{"#{count["refuse"]} refused while running, " if count["refuse"]}#{count["wrong"].to_i} wrong"
   end
 
   # What is the same the next time, on one line: no addresses, numbers of threads, or lines of what is written anew each time.

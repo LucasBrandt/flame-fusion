@@ -56,19 +56,8 @@ def examples
   end
 end
 
-def program(lines)
-  code = lines.map { |l| l.sub(/^\s*#(?: |$)/, "").sub(/^(\s*)##/, '\1#') }
-  attrs, code = code.partition { |l| l.start_with?("#![") }
-  body = code.join("\n")
-  unless body.match?(/^\s*(pub )?(async )?fn main\(\)/)
-    body = if body.rstrip.end_with?("(())")
-      "fn main() {\nfn _inner() -> core::result::Result<(), impl core::fmt::Debug> {\n#{body}\n}\n_inner().unwrap()\n}"
-    else
-      "fn main() {\n#{body}\n}"
-    end
-  end
-  "#{attrs.join("\n")}\n#{body}\n"
-end
+# Lines hidden from readers start with `# `.
+def program(lines) = as_rustdoc(lines.map { |l| l.sub(/^\s*#(?: |$)/, "").sub(/^(\s*)##/, '\1#') })
 
 docs = Comparison.new("docs")
 update = !!ARGV.delete("-u")

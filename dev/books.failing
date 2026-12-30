@@ -1,0 +1,13 @@
+# 1855 of 1867 pass, 8 rejected, 4 wrong of rust-1.101.0
+edition-guide/rust-2024/unsafe-extern:1 reject: error: expected `fn`, found `unsafe`
+error_codes/E0060:2 wrong: stdout differs: nil for "test"
+reference/destructors:16 wrong: exit 101: thread 'main' panicked at /target/books/reference_destructors_16.rs:12:1: | assertion `left == right` failed | left: 1 | right: 0 
+reference/expressions/struct-expr:3 reject: error: cannot find `<>::Tuple`, or Verneuil has not learned it yet
+reference/items/external-blocks:2 reject: error: expected `fn`, found `unsafe`
+reference/items/functions:3 reject: error: expected `fn`, found `unsafe`
+reference/items/functions:31 reject: error: expected `fn`, found `unsafe`
+reference/macros-by-example:8 reject: error: macro `m2!` is not supported
+reference/macros-by-example:9 reject: error: macro `m!` is not supported
+reference/names/scopes:9 wrong: stdout differs: "0" for nil
+reference/tokens:1 reject: error: no rule of `blackhole!` matches this call
+rust-by-example/std_misc/ffi:1 wrong: exit 1: /target/books/rust-by-example_std_misc_ffi_1.rb:in 'Fiddle::Pointer.[]': can't convert Complex_ into Integer (TypeError) | from /tar

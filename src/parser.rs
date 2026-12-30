@@ -83,7 +83,7 @@ pub struct Parser {
     is_const: bool,     // the qualifiers just read included `const`
     impl_trait: String, // the trait of the impl being read
     binds: Vec<(String, usize)>, // the variables of this function so far, with their patterns' ids
-    labels: Vec<String>, // of the loops and blocks around what is being read
+    labels: Vec<(String, String)>, // of the loops and blocks around what is being read, as written, and a name that no other around it has
     impl_assoc: Option<(Ty, Vec<String>)>, // the same with its arguments, and the types it names
     vague: String, // the last thing in a type that rustc's names tell apart and `Ty` does not
     of_impl: String, // how the full path of the next method starts
@@ -3391,9 +3391,6 @@ impl Parser {
     }
 
     fn primary(&mut self) -> Expr {
-        if self.is("const") && self.is_at(1, "{") {
-            self.pos += 1;
-        }
         let line = self.line();
         let kind = self.kind();
         if kind == T::Int {
@@ -3446,8 +3443,12 @@ impl Parser {
         let label = if t.mark > 0 { format!("{}_m{}", t.text, t.mark) } else { t.text.clone() };
         self.pos += 1;
         self.expect(":");
-        self.labels.push(label.clone());
-        let e = self.primary_in(label);
+        let mut name = label.clone();
+        while self.labels.iter().any(|(_, n)| *n == name) {
+            name.push_str("_in");
+        }
+        self.labels.push((label, name.clone()));
+        let e = self.primary_in(name);
         self.labels.pop();
         e
     }
@@ -3458,7 +3459,8 @@ impl Parser {
         }
         let own = format!("{}_m{}", self.toks[self.pos].text, self.toks[self.pos].mark);
         let text = self.advance();
-        if self.labels.contains(&own) { own } else { text }
+        let find = |label: &String| self.labels.iter().rev().find(|(l, _)| l == label).map(|(_, name)| name.clone());
+        find(&own).or_else(|| find(&text)).unwrap_or(text)
     }
 
     fn primary_in(&mut self, label: String) -> Expr {
@@ -3489,8 +3491,9 @@ impl Parser {
         if self.eat("[") {
             return self.array(line, false, "]");
         }
+        let mut constant = false;
         if self.is_at(1, "{") {
-            let _ = self.eat("unsafe") || self.eat("const");
+            constant = !self.eat("unsafe") && self.eat("const");
         }
         if self.is("async") {
             self.pos += 1;
@@ -3526,7 +3529,11 @@ impl Parser {
         }
         if self.is("{") {
             let b = self.block();
-            return self.mk(line, ExprKind::Block(b));
+            let e = self.mk(line, ExprKind::Block(b));
+            if constant {
+                self.prog.const_blocks.insert(e.id);
+            }
+            return e;
         }
         if self.is("|") || self.is("||") {
             return self.closure(line, false);
@@ -3590,7 +3597,10 @@ impl Parser {
         if self.eat("for") {
             let p = self.pat();
             self.expect("in");
+            // Where the items come from is not in the loop yet, nor under its label.
+            let own = if label.is_empty() { None } else { self.labels.pop() };
             let it = self.cond();
+            self.labels.extend(own);
             let b = self.block();
             return self.mk(line, ExprKind::For(label, p, boxed(it), b));
         }
@@ -3626,12 +3636,8 @@ impl Parser {
         }
         let saved = self.no_struct;
         self.no_struct = false;
-        let constant = self.is("const");
         let first = self.expr();
         if self.eat(";") {
-            if constant && matches!(first.kind, ExprKind::Block(_)) {
-                self.prog.const_blocks.insert(first.id);
-            }
             let n = self.expr();
             self.expect(close);
             self.no_struct = saved;

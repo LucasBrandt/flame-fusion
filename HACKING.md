@@ -461,6 +461,7 @@ its top how it is called.
 | | *What a landing runs* |
 | `tests/run` | Every program in `tests/`, each a fork of a compiler loaded once (`tests/hosted.rb`). `--full-too`: with the whole runtime as well. |
 | `dev/docs`, `dev/ui`, `dev/libtests` | The examples in std's documentation, rustc's own test suite, and the tests of core, alloc and std. Little finds wrong answers in the library as fast as the last one. |
+| `dev/books` | The examples in Rust's official books (the book, the reference, Rust by Example, the Rustonomicon, the edition guide, the error codes), read from an installed toolchain that has them. NOT RUN where none has. |
 | `dev/programs/check` | Programs that use well-known crates, against what cargo's do. A landing downloads nothing, and says NOT RUN of what lacks crates. |
 | `dev/crates --landing` | The test suites of real crates, all of `dev/crates.list` without the tests in `dev/crates.slow`: 9 of 10. No test may fail that `dev/crates.scores` of main does not list; what the time limit stops counts as nothing. |
 | `dev/breadth/check --landing` | A small program for each of the 150 most downloaded crates that nothing else here covers. What is right on main stays right, and nothing becomes wrong that was rejected. Writes `dev/breadth/scores`. Neither of these two downloads anything; they say NOT RUN too. |
@@ -500,7 +501,7 @@ documentation examples are easy ones, so also try the feature the way an awkward
 closures, `&mut`, and with values that have a `Drop`. Every chapter of the Rust reference has been gone through like that
 (`tests/reference_*`), and with a panic at each point in turn (`tests/panics_everywhere_*`).
 
-`bin/verneuil`, `dev/{docs,ui,libtests}.failing` and `dev/breadth/scores` are generated. Do not commit them; `dev/land` does, by amending your last commit. It takes
+`bin/verneuil`, `dev/{docs,books,ui,libtests}.failing` and `dev/breadth/scores` are generated. Do not commit them; `dev/land` does, by amending your last commit. It takes
 no warnings from rustc: what is not used any more goes.
 
 ### When something is wrong

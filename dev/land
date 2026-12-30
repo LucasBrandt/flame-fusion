@@ -15,7 +15,7 @@ require_relative "../tests/slots"
 ROOT = File.expand_path("..", __dir__)
 Dir.chdir(ROOT)
 MAIN = File.dirname(File.expand_path(`git rev-parse --git-common-dir`.strip))
-GENERATED = %w[bin/verneuil dev/docs.failing dev/ui.failing dev/libtests.failing dev/breadth/scores]
+GENERATED = %w[bin/verneuil dev/docs.failing dev/books.failing dev/ui.failing dev/libtests.failing dev/breadth/scores]
 
 def stop(msg)
   warn msg
@@ -72,7 +72,7 @@ TIME = %w[/usr/bin/time -p].freeze
 def rustcs_own(name, *how)
   out, status = Limit.both(*TIME, name, *how, chdir: CLEAN, seconds: 3600)
   skipped = status.exitstatus == 3
-  [skipped ? "!!! #{name} did NOT run, so nobody knows what this does to rustc's own tests: #{out}" : out, status.success? || skipped]
+  [skipped ? "!!! #{name} did NOT run, so nobody knows what this does to its tests: #{out}" : out, status.success? || skipped]
 end
 
 CHECKS = {
@@ -81,6 +81,7 @@ CHECKS = {
   "dev/reach" => -> { sh(*TIME, "dev/reach", chdir: CLEAN) },
   "dev/reach on programs" => -> { sh(*TIME, "dev/reach", *Dir.glob("tests/*.rs", base: CLEAN), chdir: CLEAN) },
   "dev/docs" => -> { sh(*TIME, "dev/docs", "-u", chdir: CLEAN) },
+  "dev/books" => -> { rustcs_own("dev/books", "-u") },
   # Real programs with crates from crates.io, as far as the crates are on this machine.
   "dev/programs" => -> { sh(*TIME, "dev/programs/check", "--cached", "--known", env: { "VERNEUIL" => "target/debug/verneuil" }, chdir: CLEAN) },
   # The tests of real crates, and a small program for each of the most downloaded ones: nothing that passed may fail.
@@ -128,7 +129,7 @@ must("commit", "git", "add", *GENERATED, chdir: CLEAN)
 must("commit", "git", "commit", "-q", "--amend", "--no-edit", "--allow-empty", chdir: CLEAN)
 landed = must("commit", "git", "rev-parse", "HEAD", chdir: CLEAN).strip
 must("updating main", "git", "-C", MAIN, "merge", "--ff-only", "-q", landed)
-puts "landed #{`git log --oneline -1 #{landed}`}#{%w[dev/docs dev/ui dev/libtests].map { |name| "#{name}: #{results[name][1]}" }.join}"
+puts "landed #{`git log --oneline -1 #{landed}`}#{%w[dev/docs dev/books dev/ui dev/libtests].map { |name| "#{name}: #{results[name][1]}" }.join}"
 puts "Now run dev/progress: it takes a second, and says how to put these scores on the page that shows them over time."
 # The branch follows, and keeps what was edited meanwhile; what was committed meanwhile is for you to rebase.
 moved = `git rev-parse HEAD`.strip != committed || !sh("git", "reset", "-q", "--keep", landed)[1]

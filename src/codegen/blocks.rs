@@ -475,33 +475,50 @@ impl Gen {
 
     // The temporaries in `let x = &make();` or `let x = Holder { it: &make() };` that live as long as x would.
     pub(super) fn extend_temps(&mut self, e: &Expr) {
+        self.extend_to(e, self.scopes.len() - 1);
+    }
+
+    fn extend_to(&mut self, e: &Expr, depth: usize) {
         match &e.kind {
             ExprKind::Ref(_, x) => {
-                self.extend_place(x);
-                self.extend_temps(x);
+                self.extend_place(x, depth);
+                self.extend_to(x, depth);
             }
-            ExprKind::Cast(x, _) => self.extend_temps(x),
-            ExprKind::Tuple(items) | ExprKind::Array(items, _) => items.iter().for_each(|x| self.extend_temps(x)),
-            ExprKind::Struct(_, fields, _) => fields.iter().for_each(|f| self.extend_temps(&f.value)),
-            ExprKind::Call(f, args) if matches!(&f.kind, ExprKind::Path(p) if self.cx.calls.get(&f.id).is_none() && self.cx.ctor(&p.canon).is_some()) => args.iter().for_each(|x| self.extend_temps(x)),
-            ExprKind::Block(Block { tail: Some(x), .. }) => self.extend_temps(x),
+            ExprKind::Unary(op, x) if op.starts_with("&raw") => {
+                self.extend_place(x, depth);
+                self.extend_to(x, depth);
+            }
+            ExprKind::Cast(x, _) => self.extend_to(x, depth),
+            ExprKind::Tuple(items) | ExprKind::Array(items, _) => items.iter().for_each(|x| self.extend_to(x, depth)),
+            ExprKind::Struct(_, fields, _) => fields.iter().for_each(|f| self.extend_to(&f.value, depth)),
+            ExprKind::Call(f, args) if matches!(&f.kind, ExprKind::Path(p) if self.cx.calls.get(&f.id).is_none() && self.cx.ctor(&p.canon).is_some()) => args.iter().for_each(|x| self.extend_to(x, depth)),
+            ExprKind::Block(Block { tail: Some(x), .. }) if self.const_blocks.contains(&e.id) => self.extend_to(x, FOREVER),
+            ExprKind::Block(Block { tail: Some(x), .. }) | ExprKind::Labeled(_, Block { tail: Some(x), .. }) => self.extend_to(x, depth),
             ExprKind::If(_, a, Some(b)) => {
                 if let Some(x) = &a.tail {
-                    self.extend_temps(x);
+                    self.extend_to(x, depth);
                 }
-                self.extend_temps(b);
+                self.extend_to(b, depth);
+            }
+            ExprKind::Match(_, arms) => arms.iter().for_each(|a| self.extend_to(&a.body, depth)),
+            ExprKind::Macro(name, args) if name == "format_args" => {
+                let ExprKind::Format(pieces) = &args[0].kind else { return };
+                for x in pieces.iter().filter_map(|p| p.arg.as_ref()) {
+                    self.extend_place(x, depth);
+                    self.extend_to(x, depth);
+                }
             }
             _ => {}
         }
     }
 
     // `&make().field[0]` keeps all that make() gave.
-    pub(super) fn extend_place(&mut self, e: &Expr) {
+    fn extend_place(&mut self, e: &Expr, depth: usize) {
         match &e.kind {
-            ExprKind::Field(x, _) | ExprKind::Index(x, _) => self.extend_place(x),
-            ExprKind::Unary(op, x) if op == "*" => self.extend_place(x),
+            ExprKind::Field(x, _) | ExprKind::Index(x, _) | ExprKind::Ref(_, x) => self.extend_place(x, depth),
+            ExprKind::Unary(op, x) if op == "*" || op.starts_with("&raw") => self.extend_place(x, depth),
             _ => {
-                self.extended.insert(e.id, self.scopes.len() - 1);
+                self.extended.insert(e.id, depth);
             }
         }
     }
@@ -531,7 +548,7 @@ impl Gen {
         self.listen(e);
         if self.any_drop {
             if binds_by_ref(pat) {
-                self.extend_place(e);
+                self.extend_place(e, self.scopes.len() - 1);
             }
             self.extend_temps(e);
         }

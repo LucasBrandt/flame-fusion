@@ -270,7 +270,7 @@ pub struct Gen {
     only_test: bool, // while one of those is written
     in_matches: bool, // in `matches!(..)`, where nothing comes after the test
     chained: bool, // in `if let .. && ..`, where what a pattern took may be given up again
-    extended: HashMap<usize, usize>, // see extend_temps; and which scope they belong to
+    extended: HashMap<usize, usize>, // see extend_temps; and which scope they belong to, `FOREVER` for none
     temps: Vec<String>, // temporaries to drop at the end of the current statement
     quiet: bool,        // nothing in this statement can run into a RefCell borrow
     elide: bool,
@@ -296,6 +296,7 @@ pub struct Gen {
 // More variables than this in one function, and YJIT may end the process on ARM where it compiles a call of that function: it cannot
 // reach over more than 511 of them and what the caller and the function itself have on Ruby's stack, up to 126 values each.
 const MANY: usize = 240;
+pub(crate) const FOREVER: usize = usize::MAX; // where in `scopes` something is that nobody drops
 
 // The same with a line in it that keeps YJIT away (`Rust.wide` in the runtime), and one in each closure or loop inside that is as large.
 fn widened(text: &str) -> String {
@@ -980,6 +981,9 @@ impl Gen {
                 None => self.match_expr(subject, arms),
             },
             ExprKind::Block(b) => {
+                if self.any_drop && self.const_blocks.contains(&e.id) {
+                    self.extend_temps(e);
+                }
                 let s = self.open_block(b);
                 if s.starts_with("begin\n") && s.matches("\nbegin").count() == 0 && s.ends_with("\nend") && s.contains("\nensure\n") {
                     return s;
@@ -989,11 +993,14 @@ impl Gen {
             ExprKind::Labeled(label, b) => {
                 self.loops.push(LoopCtx { label: label.clone(), throwing: false, shares: false });
                 let mark = self.temps.len();
+                let had = self.lasting.clone();
                 let s = self.open_block(b);
                 self.loops.pop();
                 let s = format!("catch(:{}) do\n{}\nend", label, indent(&s));
                 // What outlives a block of Ruby has to be there before it.
-                let late: Vec<String> = self.temps[mark..].iter().map(|t| format!("{} = nil", t)).collect();
+                let mut lasting: Vec<&String> = self.lasting.difference(&had).collect();
+                lasting.sort();
+                let late: Vec<String> = self.temps[mark..].iter().chain(lasting).map(|t| format!("{} = nil", t)).collect();
                 if late.is_empty() { s } else { format!("begin\n{}\nend", indent(&format!("{}\n{}", late.join("\n"), s))) }
             }
             ExprKind::Async(b, takes) => {
