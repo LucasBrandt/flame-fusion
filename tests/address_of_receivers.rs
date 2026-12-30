@@ -1,6 +1,15 @@
 use std::cell::{Cell, RefCell, UnsafeCell};
 struct S { a: u32, b: [u8; 3] }
 impl S { fn at(&self) -> *const u32 { &self.a } fn whole(&mut self) -> *mut S { self } }
+fn plus() {
+    let mut s = String::from("ab");
+    let p = &raw const s;
+    s = s + "cd" + &String::from("e");
+    println!("{s} {}", unsafe { &*p });
+    let q = s.as_ptr();
+    s = s + "x";
+    println!("{s} {} {}", unsafe { &*p }, q as usize != 0);
+}
 #[allow(unused_assignments)]
 fn cells() {
     let mut c = UnsafeCell::new(42);
@@ -21,6 +30,7 @@ fn cells() {
 #[allow(unused_assignments)]
 fn main() {
     cells();
+    plus();
     let mut s = S { a: 1, b: [1, 2, 3] };
     let p = s.at();
     s = S { a: 2, b: [4, 5, 6] };

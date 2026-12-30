@@ -264,6 +264,7 @@ impl Gen {
         if con_name(&t) == "Cow" {
             return format!("{} + {}", atom(&x), atom(&y));
         }
+        let x = if op == "+" && con_name(&t) == "String" && self.leaves(a.id, self.cx.meant.get(&a.id).copied()) { vacate(&x, &t) } else { x };
         if self.asks_capacity && op == "+" && con_name(&t) == "String" {
             return format!("Rust.plus({}, {})", x, y);
         }

@@ -2,6 +2,8 @@
 13
 13
 RefCell { value: 14 } UnsafeCell { .. } Cell { value: 13 }
+abcde abcde
+abcdex abcdex true
 2 4
 3 8
 false
