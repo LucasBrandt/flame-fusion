@@ -1457,7 +1457,10 @@ module Rust
         base, at, = x.window
         return new(Mem.buffer(base, type), at * type.size, type) if base.instance_of?(::Array) && !(base.respond_to?(:ring?) && base.ring?)
       end
-      x.is_a?(::String) ? new(Mem.string(x), 0, type) : x.is_a?(Slice) ? of(x, T.slice("", type)).cast(type) : new(Mem.buffer(x, type), 0, type)
+      return of(x, T.slice("", type)).cast(type) if x.is_a?(Slice)
+      mem = x.is_a?(::String) ? Mem.string(x) : Mem.buffer(x, type)
+      # (Once it has room for something, that will be elsewhere.)
+      x.empty? && type.sized? && type.size > 0 && mem.vacant? ? dangling(type) : new(mem, 0, type)
     end
 
     def self.local(type, get, set) = new(Mem.new(type.sized? ? type.size : nil, type.align, get).tap { |m| m.slots[0] = [type, Ref.new(get, set)] }, 0, type)

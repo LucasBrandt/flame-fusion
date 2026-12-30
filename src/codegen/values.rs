@@ -952,6 +952,7 @@ impl Gen {
     // A by-value use. Copies are copied; anything that will be dropped is moved for real.
     pub fn val(&mut self, e: &Expr) -> String {
         self.hand_on_self(e);
+        self.asks_where(e);
         if let Some((id, map, borrow)) = self.borrowed_key.clone() {
             if id == e.id {
                 self.borrowed_key = None;
