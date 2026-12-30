@@ -1361,7 +1361,7 @@ impl Cx {
     }
 
     pub(super) fn search_everywhere(&mut self, ty: &Ty, name: &str, line: usize) -> Res {
-        if let (true, Some((chain, place))) = (name == "set", self.pinned_place(ty)) {
+        if let Some((chain, place)) = if name == "set" { self.pinned_place(ty) } else { None } {
             return self.found(self.under("Pin", name)[0], place, chain, false);
         }
         if let Some(found) = self.search_contested(ty, name) {
@@ -1617,8 +1617,10 @@ impl Cx {
             }
             let to = self.shallow(&t);
             if let (Ty::Ref(x) | Ty::RefMut(x), "as_ref") = (&to, name) {
-                chain.push(self.shallow(x)); // what is there now, and not the place
-                return Some(self.found(self.under("Any", name)[0], self.shallow(x), chain, false));
+                let whole = self.raw(x);
+                let there = if is_mark(&whole, "SyncView") { whole } else { self.shallow(x) };
+                chain.push(there.clone()); // what is there now, and not the place
+                return Some(self.found(self.under("Any", name)[0], there, chain, false));
             }
             return Some(self.found(self.under("Any", "get_mut")[0], to, chain, false));
         }
