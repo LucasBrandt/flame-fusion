@@ -7624,7 +7624,13 @@ module Rust
     def split_last_mut_ref = @size == 0 ? None : Some[Tuple[ref_at(@size - 1), slice_mut(0...@size - 1)]]
     def split_first_mut = @size == 0 ? None : Some[Tuple[self[0], slice_mut(1..)]]
     def split_last_mut = @size == 0 ? None : Some[Tuple[self[@size - 1], slice_mut(0...@size - 1)]]
-    def swap_with_slice(o) = (mine = to_a.dup; replace(o.to_a.dup); o.replace(mine))
+    def swap_with_slice(o)
+      raise Panic, "destination and source slices have different lengths" if size != o.size
+      mine = to_a.dup
+      replace(o.to_a.dup)
+      o.replace(mine)
+    end
+
     def get_slice(range, writable) = to_a.get_slice(range, false).map { |x| writable ? slice_mut(range) : x }
     def swap(i, j) = (oob!(i) if i >= @size; oob!(j) if j >= @size; @base.swap(@at + i, @at + j))
     def copy_from_slice(other)

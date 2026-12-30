@@ -1,0 +1,90 @@
+r1: range end index 18446744073709551615 out of range for slice of length 3
+r2: range start index 18446744073709551615 out of range for slice of length 3
+r3: slice index starts at 2 but ends at 1
+r4: range start index 4 out of range for slice of length 3
+r5: []
+r6: range end index 3 out of range for slice of length 3
+r7: None
+r8: range end index 18446744073709551615 out of range for slice of length 3
+r9: slice index starts at 3 but ends at 2
+r10: range end index 5 out of range for slice of length 3
+r11: range start index 4 out of range for slice of length 3
+r12: copy_from_slice: source slice length (1) does not match destination slice length (3)
+r13: copy_from_slice: source slice length (1) does not match destination slice length (3)
+r14: destination and source slices have different lengths
+r15: dest is out of bounds
+r16: `at` split index (is 9) should be <= len (is 3)
+r17: insertion index (is 9) should be <= len (is 3)
+r18: removal index (is 9) should be < len (is 3)
+r19: swap_remove index (is 9) should be < len (is 3)
+r20: assertion failed: k <= self.len()
+r21: index out of bounds: the len is 3 but the index is 9
+r22: chunk size must be non-zero
+r23: window size must be non-zero
+r24: mid > len
+r25: partition_at_index index 3 greater than length of slice 3
+r26: in fill
+r27: in sort
+r28: capacity overflow
+c1: capacity overflow
+c2: capacity overflow
+c3: capacity overflow
+c4: capacity overflow
+s1: end byte index 9 is out of bounds for string of length 3
+s2: end byte index 2 is not a char boundary; it is inside 'é' (bytes 1..3 of string)
+s3: start of range should be a character boundary
+s4: assertion failed: self.is_char_boundary(end)
+s5: assertion failed: self.is_char_boundary(idx)
+s6: assertion failed: self.is_char_boundary(at)
+s7: cannot remove a char from the end of a string
+s8: end byte index 2 is not a char boundary; it is inside 'é' (bytes 1..3 of string)
+n1: from_ascii_bytes_radix: radix must lie in the range `[2, 36]` - found 1
+n2: attempt to exponentiate with overflow
+n3: argument of integer logarithm must be positive
+n4: base of integer logarithm must be at least 2
+n5: attempt to calculate the remainder with a divisor of zero
+n6: attempt to add with overflow
+n7: attempt to divide with overflow
+n8: attempt to calculate the remainder with a divisor of zero
+n9: min > max, or either was NaN. min = 2.0, max = 1.0
+n10: min > max, or either was NaN. min = NaN, max = 1.0
+n11: attempt to divide by zero
+n12: called `Option::unwrap()` on a `None` value
+n13: attempt to add with overflow
+n14: argument of integer square root cannot be negative
+n15: called `Result::unwrap()` on an `Err` value: TryFromIntError(PosOverflow)
+n16: from_digit: radix is too high (maximum 36)
+n17: to_digit: invalid radix -- radix must be in the range 2 to 36 inclusive
+o1: why
+o2: called `Result::unwrap()` on an `Err` value: "bad"
+o3: called `Result::unwrap_err()` on an `Ok` value: 3
+o4: ctx: 3.5
+m1: no entry found for key
+d1: out of bounds access
+d2: index out of bounds
+d3: assertion failed: n <= self.len()
+d4: `at` out of bounds
+d5: assertion failed: j < self.len()
+d6: range start index 2 out of range for slice of length 1
+l1: Cannot split off at a nonexistent index
+p1: called `Result::unwrap()` on an `Err` value: PoisonError { .. }
+p2: reentrant init
+p3: RefCell already borrowed
+p4: RefCell already mutably borrowed
+p5: called `Result::unwrap()` on an `Err` value: RecvError
+p6: called `Result::unwrap()` on an `Err` value: SendError { .. }
+a1: assertion failed: 1 + 1 == 3
+a2: assertion `left == right` failed: m1
+  left: 1
+ right: 2
+a3: assertion `left != right` failed
+  left: "a"
+ right: "a"
+a4: internal error: entered unreachable code: u 2
+a5: not yet implemented
+a6: not implemented: later
+a7: no
+a8: Some(1)
+st: called `Option::unwrap()` on a `None` value
+it: assertion failed: step != 0
+ar: called `Result::unwrap()` on an `Err` value: [1]
