@@ -376,6 +376,9 @@ Each with a program that shows it. Take one out when it is fixed.
   build rustc inlines small functions into other crates, where the setting of those counts.
 - An array that a pattern takes apart (`let [x, _] = a;`) in one branch only is dropped from where the pattern left off (`b c d a`) by rustc
   even if the program took the other branch; here from the front.
+- After a panic half way through a `collect` out of a Vec's `into_iter()`: std may make the new Vec where the old one is, and what is left then
+  goes after what was collected. Here it always does; there only if the new items are no larger, nor aligned differently, and the result is
+  a Vec (`Iter#in_place?`).
 - After a panic in a closure under `zip`, while `next_back` was cutting the longer side to length, how much is left of it.
 - Crates from crates.io are compiled with `cfg(miri)`, because Ruby can no more run their assembly than Miri can (`bin/verneuil-cargo`). What
   they then say of themselves is what rustc has them say with `--cfg miri`: `portable_atomic::AtomicU128::is_lock_free()` is false.

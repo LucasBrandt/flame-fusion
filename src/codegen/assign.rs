@@ -348,6 +348,12 @@ impl Gen {
         let variable = matches!(&a.kind, ExprKind::Path(p) if self.variable(p).is_some());
         // If both go wrong, the value does so first.
         let both = matches!(&a.kind, ExprKind::Index(_, i) if self.overflows(i)) && self.overflows(b);
+        // So does anything on the way to the place. (Whether that itself is there, Ruby asks last, too.)
+        let place = self.inner_place(a);
+        let both = both || self.shows(b) && match &place.kind {
+            ExprKind::Index(l, i) => self.can_fail(l) || self.can_fail(i),
+            _ => self.can_fail(place),
+        };
         if variable || !both && self.simple_place(a) && !self.disturbs(b) && !(self.is_global(a) && self.reaches_out(b)) || !both && self.repeatable(b) && !self.disturbs(a) {
             return self.assign(a, &v);
         }
@@ -453,6 +459,7 @@ impl Gen {
         let number = |t: &Ty| matches!(self.cx.full(t), Ty::Con(n, _) if is_int(&n) || is_float(&n) || n == "bool") && self.cx.tag_of(t).is_none();
         let numbers = number(&self.cx.types[a.id]) && number(&self.cx.types[b.id]);
         let early = !self.repeatable(b) && (!self.simple_place(a) || self.disturbs(b) || self.is_global(a) && self.reaches_out(b));
+        let early = early || numbers && self.can_fail(a) && self.shows(b);
         if early && (numbers || jumps(b)) && con_name(&self.ty(a)) != "String" {
             let tmp = self.temp();
             first = format!("{} = {}\n", tmp, rhs);
@@ -609,6 +616,23 @@ impl Gen {
             };
         });
         any
+    }
+
+    // Might this be where a panic comes from? Not from an index that is known to be there.
+    fn can_fail(&self, e: &Expr) -> bool {
+        let mut any = false;
+        walk(e, &mut |x| {
+            any = any || match &x.kind {
+                ExprKind::Index(l, i) if self.cx.calls.get(&x.id).is_none() => !self.is_there(l, i),
+                _ => quits_here(x, &self.risky),
+            };
+        });
+        any
+    }
+
+    // Could somebody tell whether this was worked out before a panic elsewhere?
+    fn shows(&mut self, e: &Expr) -> bool {
+        self.can_fail(e) || self.reaches_out(e)
     }
 
     pub fn simple_place(&self, e: &Expr) -> bool {
