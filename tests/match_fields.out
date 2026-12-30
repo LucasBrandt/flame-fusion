@@ -1,0 +1,15 @@
+dot None 0
+line 3 Some(3) 3
+long 30 Some(30) 30
+square 4 Some(-4) 4
+rect 4 5 Some(-5) 5
+tall 1 500 Some(-500) 500
+nameless Some(0) 0
+ab: 2 Some(4) 0
+alone Named("ab", [Dot, Line(3)]) None 1
+pair Dot 1 None 1
+None 2005
+[3, 403, -1, 1, 201] Named("2", [Dot])
+[1, 14, 3] 3
+Dot; Line(5); Line(1); Rect(4, 4); Rect(4, 5); Rect(1, 500); Named("!!", [Line(0), Line(1)]); Named("ab!!", [Dot, Line(3), Line(2), Line(3)]); Pair(Named("ab", [Dot, Line(3)]), None); Pair(Dot, Some(4)); 
+negative -1 fine 1 bad x

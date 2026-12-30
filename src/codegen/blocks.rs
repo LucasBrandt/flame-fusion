@@ -527,6 +527,7 @@ impl Gen {
                 // What the first half of the pattern has bound is not ours if the second did not fit.
                 other.insert(0, format!("{} = nil", self.scopes[depth].drops[bound..].join(" = ")));
             }
+            let test = self.opened(test, pat);
             return format!("unless {}\n{}\nend", test, indent(&other.join("\n")));
         }
         self.eats = false;

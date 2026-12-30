@@ -103,6 +103,60 @@ pub(super) fn apart(a: &Pat, b: &Pat) -> bool {
     }
 }
 
+// `x`, `x_2` and `x_3` are all called x in the Rust.
+fn same_stem(a: &str, b: &str) -> bool {
+    let stem = |s: &str| match s.rsplit_once('_') {
+        Some((x, n)) if !x.is_empty() && !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()) => x.to_string(),
+        _ => s.to_string(),
+    };
+    stem(a) == stem(b)
+}
+
+// `Ty::Con[n, _]`: the class, the names and which fields they are for, if that is all it says. Ruby makes an array of all the fields to
+// match them (`deconstruct`), after asking whether there is such a method; reading the one that is wanted costs a quarter.
+fn plain_fields(s: &str) -> Option<(String, Vec<String>, Vec<String>)> {
+    let (class, items) = s.strip_suffix(']')?.split_once('[')?;
+    if !class.split("::").all(is_word) {
+        return None;
+    }
+    let mut names = Vec::new();
+    let mut fields = Vec::new();
+    let all = items.split(", ").collect::<Vec<_>>();
+    for (i, x) in all.iter().enumerate() {
+        if *x == "*" && i + 1 == all.len() {
+            break;
+        }
+        if !is_word(x) || ["nil", "true", "false"].contains(x) || x.starts_with(|c: char| c.is_ascii_uppercase()) {
+            return None;
+        }
+        if *x != "_" {
+            names.push(x.to_string());
+            fields.push(format!("_{}", i));
+        }
+    }
+    if names.is_empty() { None } else { Some((class.to_string(), names, fields)) }
+}
+
+// `case x`, and each arm with what it does. If all there is to see is which class it is, Ruby finds `when` faster than `in`.
+// (`strict`: the bytes of an enum may have been written one by one, and then it may be none of them. Only `in` complains.)
+fn case_text(subject: &str, arms: Vec<(String, String)>, strict: bool) -> String {
+    let class = |h: &str| h.strip_prefix("in ").is_some_and(|h| h.split(" | ").all(|c| c.starts_with(|x: char| x.is_ascii_uppercase()) && c.split("::").all(is_word)));
+    let classes = !strict && arms.iter().all(|(h, _)| h == "else" || class(h));
+    let mut out = format!("case {}", subject);
+    for (head, body) in arms {
+        let head = if classes && head != "else" { format!("when {}", head["in ".len()..].replace(" | ", ", ")) } else { head };
+        if body.contains("\n") || plain(&head).len() + plain(&body).len() > 100 {
+            out.push_str(&format!("\n{}\n{}", head, indent(&body)));
+        } else if head == "else" {
+            out.push_str(&format!("\nelse {}", body));
+        } else {
+            out.push_str(&format!("\n{} then {}", head, body));
+        }
+    }
+    out.push_str("\nend");
+    out
+}
+
 impl Gen {
     pub(super) fn needs_ref(&self, p: &Pat) -> bool {
         let by = self.cx.ref_binds.get(&p.id);
@@ -502,6 +556,7 @@ impl Gen {
             }
             let mark = self.temps.len();
             let cond = self.cond(c);
+            let cond = if let ExprKind::Let(p, _) = &c.kind { self.opened(cond, p) } else { cond };
             let known = self.mark();
             self.learn(c, e);
             let body = self.block_body(then);
@@ -668,10 +723,16 @@ impl Gen {
         } else {
             first
         };
-        let mut out = format!("case {}", first);
         if arms.is_empty() {
             return "nil".to_string();
         }
+        // Where the fields of what is looked at can be read: a variable, or a temporary if a pattern may take its name.
+        let mut place = first.clone();
+        let mut named = !is_word(first.strip_prefix('@').unwrap_or(&first));
+        for a in arms {
+            walk_binds(&a.pat, &mut |_, name| named = named || same_stem(&ident(name), &first));
+        }
+        let mut done: Vec<(String, String)> = Vec::new();
         let dispatched = self.dispatched(arms);
         let outer = self.quiet;
         for a in arms {
@@ -688,6 +749,7 @@ impl Gen {
                     self.same_names = true;
                 }
                 self.keep_whole = keep;
+                let mut opened = String::new();
                 let p = self.peel_cell(p, &cell);
                 let mut whole = &p;
                 while let PatKind::Ref(inner) = &whole.kind {
@@ -711,6 +773,18 @@ impl Gen {
                             self.pat(known.as_ref().unwrap_or(x))
                         }).collect::<Vec<_>>().join(", ") } else { self.pat(&p) };
                         self.takes.extend(from);
+                        let s = match self.has_readers(whole).then(|| plain_fields(&s)).flatten() {
+                            Some((class, names, fields)) => {
+                                if named {
+                                    place = self.temp();
+                                    named = false;
+                                }
+                                let from = fields.iter().map(|f| format!("{}.{}", place, f)).collect::<Vec<_>>().join(", ");
+                                opened = format!("{} = {}", names.join(", "), from);
+                                class
+                            }
+                            None => s,
+                        };
                         format!("{} {}", if dispatched { "when" } else { "in" }, if s.starts_with("[") && s.ends_with("]") && s != "[]" || s.ends_with("..)") { s } else { strip_parens(&s) })
                     }
                 };
@@ -718,6 +792,9 @@ impl Gen {
                 self.trying = trying;
                 let mut takes = std::mem::take(&mut self.takes);
                 let mut kept = Vec::new();
+                if a.guard.is_none() && !opened.is_empty() {
+                    self.prologue.insert(0, std::mem::take(&mut opened));
+                }
                 if let Some(g) = &a.guard {
                     let mark = self.temps.len();
                     let mut lead = self.prologue.join("; ");
@@ -747,8 +824,11 @@ impl Gen {
                         lead.insert_str(0, &format!("{} = nil; ", kept.join(" = ")));
                         lead.truncate(lead.trim_end_matches("; ").len());
                     }
-                    if !lead.is_empty() {
-                        lead.push_str("; ");
+                    let one = opened.split_once(" = ").map(|(name, _)| format!("{}.", name)).filter(|n| lead.is_empty() && cond.starts_with(n.as_str()));
+                    if let Some(name) = one {
+                        head = format!("{} if ({}){}", head, opened, &cond[name.len() - 1..]);
+                    } else if !lead.is_empty() || !opened.is_empty() {
+                        let lead = [opened, lead].into_iter().filter(|l| !l.is_empty()).map(|l| l + "; ").collect::<String>();
                         head = format!("{} if ({}{})", head, lead, cond);
                     } else {
                         head = format!("{} if {}", head, cond);
@@ -759,30 +839,54 @@ impl Gen {
                 let last = self.scopes.len() - 1;
                 self.scopes[last].places.retain(|at| !kept.contains(at));
                 let body = or_nil(self.close_scope(body, false));
-                if body.contains("\n") || plain(&head).len() + plain(&body).len() > 100 {
-                    out.push_str(&format!("\n{}\n{}", head, indent(&body)));
-                } else if head == "else" {
-                    out.push_str(&format!("\nelse {}", body));
-                } else {
-                    out.push_str(&format!("\n{} then {}", head, body));
-                }
-                if head == "else" {
+                let last = head == "else";
+                if last {
                     self.quiet = outer;
-                    if !dispatched && !out.contains("\nin ") {
+                    if done.is_empty() {
                         // Ruby has no `case` without an `in`.
                         let subject = first;
                         return if is_word(&subject) && !body.contains('\n') { body } else if is_word(&subject) {
                             format!("begin\n{}\nend", indent(&body)) // (more than one line, and somebody may want what comes out)
                         } else { format!("begin\n{}\nend", indent(&format!("{}\n{}", subject, body))) };
                     }
-                    out.push_str("\nend");
-                    return out;
+                }
+                done.push((head, body));
+                if last {
+                    return case_text(&if place == first { first } else { format!("{} = {}", place, first) }, done, self.cx.low);
                 }
             }
         }
         self.quiet = outer;
-        out.push_str("\nend");
-        out
+        case_text(&if place == first { first } else { format!("{} = {}", place, first) }, done, self.cx.low)
+    }
+
+    // The same for `(x in Some[y])`: only which class it is, and `y = x._0` comes first in what is done then.
+    pub(super) fn opened(&mut self, test: String, p: &Pat) -> String {
+        let mut p = p;
+        while let PatKind::Ref(inner) = &p.kind {
+            p = inner;
+        }
+        if !self.has_readers(p) {
+            return test;
+        }
+        let parts = test.strip_prefix('(').and_then(|t| t.strip_suffix(')')).and_then(|t| t.rsplit_once(" in ")).map(|(v, s)| (v.to_string(), plain_fields(s)));
+        let Some((v, Some((class, names, fields)))) = parts else { return test };
+        let (place, v) = if is_word(v.strip_prefix('@').unwrap_or(&v)) { (v.clone(), v) } else {
+            let tmp = self.temp();
+            (tmp.clone(), format!("({} = {})", tmp, strip_parens(&v)))
+        };
+        let from = fields.iter().map(|f| format!("{}.{}", place, f)).collect::<Vec<_>>().join(", ");
+        self.prologue.insert(0, format!("{} = {}", names.join(", "), from));
+        format!("({} in {})", v, class)
+    }
+
+    // What the pattern names can be asked for its fields, `x._0`.
+    fn has_readers(&mut self, p: &Pat) -> bool {
+        let PatKind::TupleStruct(segs, _) = &p.kind else { return false };
+        self.cx.ctor(segs).is_some_and(|c| {
+            let name = con_name(&c.ty);
+            name == "Option" || name == "Result" || self.cx.is_user(&name)
+        })
     }
 
     // Is this a choice between plain values? Ruby finds the right `when "a", "b"` by a single look into a table,

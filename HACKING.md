@@ -136,6 +136,8 @@ be, and names that the compiler looks for itself belong in `ASKED`.
   types (numbers, enums, Option) need a cell for `&mut`: `Rust::Ref`, `FieldRef`, `IndexRef`, `Cell`.
   Library methods that hand out such cells have a `_ref` twin in the runtime (`iter_mut` /
   `iter_mut_ref`), picked by `$M` or by default naming.
+- `in Con[n, args]` makes an array of all the fields each time (`deconstruct`), and costs four times as much as asking for the class and then for
+  the fields (`n, args = t._0, t._1`). So a pattern that only names fields becomes that: `plain_fields`, `Gen::opened`.
 - Chars are Ruby Symbols. Tuples are `Tuple < Array`. A unit enum variant is a constant.
 - Whether a copy may share its insides is up to `Cx::dup_parts`: `None` copies everything, `"false"` nothing,
   and a list says which parts. What is behind a reference is always shared.
