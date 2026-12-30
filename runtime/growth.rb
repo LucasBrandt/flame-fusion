@@ -7,6 +7,9 @@ module Rust
   # it follows every push. How far an empty Vec first grows depends on the size of its items (see
   # LEAST), which only the program's text knows, so all three possibilities are kept up to date.
   # `@heads` is where a VecDeque's first item would sit in its ring, for as_slices().
+  # `@caps` is the three of them, or one number that says as much, because most lists are only filled one by one: 16 is a list
+  # that has doubled its room up to there, with [16, 16, 16], and 2 one with [8, 4, 2]; -5 is one with room for 5, whatever is in it.
+  # `@least` is the smallest of the three: below that nothing happens.
   module Growth
     LEAST = [8, 4, 1].freeze
     ZERO = [0, 0, 0].freeze
@@ -16,11 +19,13 @@ module Rust
     def held = size
 
     def caps
-      return @caps if @caps
-      n = held
-      c = n == 0 ? ZERO : [n, n, n].freeze
-      frozen? ? c : hold(c)
+      c = @caps || (frozen? ? -held : pin)
+      return c if c.is_a?(::Array)
+      c > 0 ? [c < 8 ? 8 : c, c < 4 ? 4 : c, c] : [-c, -c, -c]
     end
+
+    # Before something leaves: there is room for it afterwards, too.
+    def pin = @caps || (@caps = -(@least = held))
 
     def hold(caps)
       a, b, c = caps
@@ -43,6 +48,14 @@ module Rust
     # Makes room for `n` items in all.
     def room(n, exact = false)
       return if @least && n <= @least
+      one = @caps || pin
+      return if n <= @least
+      # What doubles comes out as one number again, except for a few small ones that were made otherwise.
+      if !exact && one.is_a?(::Integer) && (@heads.nil? || ZERO.equal?(@heads)) && (one <= 0 || one >= 8 || n == one + 1 && one & (one - 1) == 0)
+        one = one.abs * 2
+        @least = @caps = n > one ? n : one
+        return
+      end
       a, b, c = caps
       return if n <= a && n <= b && n <= c
       return regrow { |c, k| n <= c ? c : (exact ? n : [c * 2, n, LEAST[k]].max) } unless heads.equal?(ZERO)
@@ -91,7 +104,7 @@ module Rust
       hold(old.map { |c| [c, n].min })
     end
 
-    def turn(by) = @heads = heads.each_with_index.map { |h, k| caps[k] == 0 ? 0 : (h + by) % caps[k] }
+    def turn(by) = (c = caps; @heads = heads.each_with_index.map { |h, k| c[k] == 0 ? 0 : (h + by) % c[k] })
   end
 
   module VecGrowth
@@ -100,13 +113,13 @@ module Rust
     def push(*xs) = (room(size + xs.size); super)
     def concat(*lists) = (room(lists.size == 1 ? size + lists[0].size : size + lists.sum(&:size)); super)
     def unshift(*xs) = (@ring = true; room(size + xs.size); turn(-xs.size); super)
-    def shift(...) = (@ring = true; caps; turn(1); super)
+    def shift(...) = (@ring = true; turn(1); super)
     def insert(i, *xs) = (room(size + xs.size); turn(-xs.size) if size - i >= i; super)
-    def delete_at(i) = (caps; turn(1) if size - i - 1 >= i; super)
-    def clear = (caps; @heads = ZERO; super)
-    def pop(...) = (caps; super)
-    def slice!(...) = (caps; super)
-    def select!(...) = (caps; super)
+    def delete_at(i) = (pin; turn(1) if size - i - 1 >= i; super)
+    def clear = (pin; @heads = ZERO; super)
+    def pop(...) = (pin; super)
+    def slice!(...) = (pin; super)
+    def select!(...) = (pin; super)
     def resize(n, x) = (room(n); super)
     def resize_by(n, &) = (room(n); super)
 
@@ -128,7 +141,7 @@ module Rust
 
     def drain(range)
       lo, hi = bounds(range)
-      caps
+      pin
       back = size - hi
       lo == 0 && back == 0 ? @heads = ZERO : (turn(hi - lo) if lo < back)
       super
@@ -160,8 +173,8 @@ module Rust
     include Growth
     def held = bytesize
     def <<(s) = (room(bytesize + s.bytesize) unless @least && bytesize + s.bytesize <= @least; super)
-    def clear = (caps; super)
-    def slice!(...) = (caps; super)
+    def clear = (pin; super)
+    def slice!(...) = (pin; super)
     def deep_dup = dup
     def insert_byte(i, s) = (room(bytesize + s.bytesize); super)
     def replace(other) = (c = other.caps; super; allot(c))
