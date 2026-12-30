@@ -143,6 +143,10 @@ be, and names that the compiler looks for itself belong in `ASKED`.
   and a list says which parts. What is behind a reference is always shared.
 - What a program adds to `[T]` goes on `Rust::Slice` as well (`Rust::OnSlices`): part of a list is an
   object of its own, and calling a method on a copy of it would lose the changes.
+- `clone` of an enum gives the very same object if no pattern in the program changes such an enum from the inside (`Gen::changed_enums`) and
+  there is nothing in it that could tell: no Rc, no Cell, no destructor, no `impl Clone` (`Gen::shares_clones`). The object remembers it
+  (`Rust::SharedClones`), and who moves a part out of it copies that first: `n = n.deep_dup if t.shared?`, unless it only looks at n
+  (`Gen::note_read`). A part that a pattern moves out through a tuple or another enum counts as a change.
 - An enum value is shared between "copies", because nothing usually changes one in place. A `&mut` to its payload does (`if let Some(x) = &mut o { *x = 1 }`). `poke` notes such types and `is_poked` the ones that were copied without copying; a type that is both sends the program through a second pass in which its copies are real.
 
 Closures:

@@ -1756,7 +1756,8 @@ impl Gen {
             let first = format!("{}.()", self.const_ref(name, None));
             start = start.map(|s| if self.test { format!("{}\n{}", first, s) } else { s.replacen(" { ", &format!(" {{ {}; ", first), 1) });
         }
-        let (body, places) = self.strip(&out.join("\n\n"));
+        let body = crate::codegen::patterns::settle_shared(out.join("\n\n"), &mut |name| self.has_shared_clones(name));
+        let (body, places) = self.strip(&body);
         // A constant that says where it is made needs the table before the rest of the program.
         let ahead = body.contains("Location.caller") && body.lines().any(|l| l.starts_with(|c: char| c.is_ascii_uppercase()) && l.contains(" = "));
         if ahead && !places.is_empty() {
@@ -1950,10 +1951,17 @@ impl Gen {
         }
     }
 
+    fn has_shared_clones(&mut self, name: &str) -> bool {
+        !self.asks_capacity && !self.changed_enums.contains(name) && self.shares_clones(name)
+    }
+
     fn enum_head(&mut self, e: &EnumDef) -> String {
         let mut lines = vec![format!("class {} < Rust::Enum", type_name(&e.name))];
         if self.splits_order(&e.name) {
             lines.push("  include Rust::SplitOrder".to_string());
+        }
+        if self.has_shared_clones(&e.name) {
+            lines.push("  clones_are_shared".to_string());
         }
         let discrs = self.cx.discriminants(&e.name);
         for (v, d) in e.variants.iter().zip(discrs) {

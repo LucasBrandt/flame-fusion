@@ -2,7 +2,7 @@
 mod survey;
 mod blocks;
 mod drops;
-mod patterns;
+pub(crate) mod patterns;
 mod values;
 mod assign;
 mod ops;
@@ -186,6 +186,9 @@ pub struct Gen {
     pub for_objects: HashSet<String>, // traits with something compiled for their trait objects: see `boxed`
     pub labels: RefCell<HashMap<String, Vec<String>>>, // the type arguments that were given each name
     poked: HashSet<String>,                 // types changed from the inside
+    pub changed_enums: HashSet<String>,     // the same for what no copy may share: see `shares_clones`
+    looked_in: String,                      // where the fields are of what a pattern is about to look at, if that has a name
+    parent: Option<(Vec<String>, bool)>,    // the enums around a part of a pattern whose clones may be one, and whether there is one and right around it
     pub clones_code: bool, // something that may hold a closure is cloned
     pub tidies: bool, // some call throws away things to drop, and needs runtime/drops.rb
     pub sorts: bool, // some sort needs runtime/sort.rb
@@ -239,6 +242,9 @@ pub struct Gen {
     keep_whole: bool,
     lasting: HashSet<String>, // temporaries that live as long as a variable
     open_tail: bool, // see open_block
+    only_tests: HashSet<usize>, // the patterns of `matches!`: nothing can be moved out by those
+    only_read: HashSet<usize>,  // variables of patterns, see `note_read`
+    only_test: bool, // while one of those is written
     in_matches: bool, // in `matches!(..)`, where nothing comes after the test
     chained: bool, // in `if let .. && ..`, where what a pattern took may be given up again
     extended: HashMap<usize, usize>, // see extend_temps; and which scope they belong to
@@ -582,6 +588,28 @@ impl Gen {
         known
     }
 
+    // A `#[derive(Clone)] enum` of numbers, texts, lists and the like: cloning a value that nobody changes from the inside gives that
+    // value itself. Whoever takes it apart and wants to keep a part asks whether it has been cloned (`shared?`), and then copies that.
+    // Only for what `clone` does nothing else with: no Rc to count, no Cell to keep apart, no `impl Clone`.
+    pub fn shares_clones(&mut self, name: &str) -> bool {
+        if self.cx.low || !self.cx.is_user(name) || !self.cx.enums.get(name).is_some_and(|e| e.generics.is_empty() && e.variants.iter().any(|v| !v.fields.is_empty())) {
+            return false;
+        }
+        let t = Ty::Con(name.to_string(), Vec::new());
+        if self.cx.is_copy(&t) || self.needs_drop(&t) {
+            return false;
+        }
+        const PLAIN: [&str; 14] = ["Vec", "VecDeque", "Array", "Option", "Result", "Box", "tuple", "String", "str", "HashMap", "BTreeMap", "HashSet", "BTreeSet", "()"];
+        let fine = |x: &Ty| match x {
+            Ty::Con(n, _) if self.cx.is_user(n) => self.cx.derives(n, "Clone") && !self.cx.has_impl(x, "Clone"),
+            Ty::Con(n, _) => is_int(n) || is_float(n) || ["bool", "char"].contains(&n.as_str()) || PLAIN.contains(&n.as_str()),
+            Ty::Ref(x) => matches!(&**x, Ty::Con(n, _) if n == "str"),
+            _ => false,
+        };
+        let parts = |x: &Ty| if let Ty::Con(_, args) = x { [self.cx.field_types(x), args.clone()].concat() } else { Vec::new() };
+        self.remembered("shares clones", &t, &|| !self.leads_to(&t, &parts, &|x| !fine(x)))
+    }
+
     fn poke(&mut self, t: &Ty) {
         match t {
             Ty::Ref(x) | Ty::RefMut(x) => self.poke(x),
@@ -822,7 +850,9 @@ impl Gen {
                     self.test_cell(&s, p, &cell)
                 } else {
                     let s = self.subject(inner, p);
+                    let outer = std::mem::replace(&mut self.only_test, self.only_tests.contains(&e.id));
                     let test = self.test_item(inner, &s, p);
+                    self.only_test = outer;
                     self.takes_whole(inner, &s, p);
                     test
                 };

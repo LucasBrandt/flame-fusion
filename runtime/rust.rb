@@ -360,12 +360,21 @@ module Rust
     end
   end
 
+  # The clones of an enum that nobody changes from the inside. Who moves a part out of one asks whether there are any.
+  module SharedClones
+    def deep_dup = frozen? ? self : (@shared = true; self)
+    def shared? = @shared || frozen?
+  end
+
   class Enum
     include Value
     extend Fields
 
+    def shared? = false
+
     class << self
       attr_reader :discr
+      def clones_are_shared = include(SharedClones)
 
       def specialize(&body)
         spec = Module.new(&body)

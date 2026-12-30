@@ -112,6 +112,57 @@ fn same_stem(a: &str, b: &str) -> bool {
     stem(a) == stem(b)
 }
 
+// Where this value can be found again: `x`, `@x` or `(x = f(y))`.
+fn place_of(v: &str) -> Option<String> {
+    let inner = strip_parens(v);
+    let name = if inner.len() < v.len() { inner.split_once(" = ")?.0 } else { v };
+    if is_word(name.strip_prefix('@').unwrap_or(name)) { Some(name.to_string()) } else { None }
+}
+
+fn plain_name(e: &Expr) -> Option<&str> {
+    match &e.kind {
+        ExprKind::Path(p) if p.segs.len() == 1 => Some(&p.segs[0]),
+        _ => None,
+    }
+}
+
+// Does the pattern bring in a variable that may get the name of this one?
+fn binds_stem(p: &Pat, name: &str) -> bool {
+    let mut found = false;
+    walk_binds(p, &mut |_, n| found = found || same_stem(&ident(n), name));
+    found
+}
+
+// `n = n.deep_dup if t.shared?`, and behind that the name of the type, where a part is moved out of a Ty: stays only if its clones are shared. Only at the end is that known.
+pub(crate) fn settle_shared(text: String, shares: &mut dyn FnMut(&str) -> bool) -> String {
+    if !text.contains('\u{E}') {
+        return text;
+    }
+    let mut parts = text.split('\u{E}');
+    let mut out = String::with_capacity(text.len());
+    let mut before = parts.next().unwrap();
+    for part in parts {
+        let (name, mut rest) = part.split_once('\u{F}').unwrap();
+        if !shares(name) {
+            let line = before.rfind('\n').map_or(0, |i| i + 1);
+            let equals = line + before[line..].rfind(" = ").unwrap();
+            let from = before[line..equals].rfind(|c: char| c != '_' && !c.is_ascii_alphanumeric()).map_or(line, |i| line + i + 1);
+            before = &before[..from];
+            if let Some(more) = rest.strip_prefix("; ") {
+                rest = more;
+            } else if rest.starts_with('\n') {
+                before = before.trim_end_matches(' ').trim_end_matches('\n');
+            } else if before.ends_with("; ") {
+                before = &before[..before.len() - 2];
+            }
+        }
+        out.push_str(before);
+        before = rest;
+    }
+    out.push_str(before);
+    out
+}
+
 // `Ty::Con[n, _]`: the class, the names and which fields they are for, if that is all it says. Ruby makes an array of all the fields to
 // match them (`deconstruct`), after asking whether there is such a method; reading the one that is wanted costs a quarter.
 fn plain_fields(s: &str) -> Option<(String, Vec<String>, Vec<String>)> {
@@ -134,7 +185,7 @@ fn plain_fields(s: &str) -> Option<(String, Vec<String>, Vec<String>)> {
             fields.push(format!("_{}", i));
         }
     }
-    if names.is_empty() { None } else { Some((class.to_string(), names, fields)) }
+    Some((class.to_string(), names, fields))
 }
 
 // `case x`, and each arm with what it does. If all there is to see is which class it is, Ruby finds `when` faster than `in`.
@@ -237,6 +288,17 @@ impl Gen {
             }
         }
         let s = self.pat(p);
+        if let (PatKind::Bind(_, _, RefKind::Move, _), Some((names, near))) = (&p.kind, self.parent.clone()) {
+            // It is moved out of something that may have been cloned, and clones share what is in there.
+            let t = self.cx.full(&self.cx.types[p.id]);
+            if self.only_test || self.only_read.contains(&p.id) || self.cx.ref_binds.contains_key(&p.id) || self.cx.is_copy(&t) || matches!(t, Ty::Ref(_) | Ty::RefMut(_)) {
+            } else if near && is_word(&s) {
+                self.holder(holder);
+                self.takes.push(format!("{} = {}.deep_dup if {}.shared?\u{E}{}\u{F}", s, s, holder, names[0]));
+            } else {
+                self.changed_enums.extend(names);
+            }
+        }
         match &p.kind {
             PatKind::Or(_) => format!("({})", s),
             _ => s,
@@ -292,13 +354,27 @@ impl Gen {
         if matches!(&p.kind, PatKind::TupleStruct(_, _) | PatKind::Struct(_, _)) && self.binds_mut(p) {
             let t = self.cx.full(&self.cx.types[p.id]);
             self.poke(&t);
+            self.changed_enums.insert(con_name(&peel(&t)));
         }
-        let mut holder = String::new();
+        let place = std::mem::take(&mut self.looked_in);
+        let mut holder = place.clone();
+        let outer = self.parent.clone();
+        if let PatKind::TupleStruct(_, _) | PatKind::Struct(_, _) = &p.kind {
+            let name = con_name(&peel(&self.cx.full(&self.cx.types[p.id])));
+            self.parent = match (self.shares_clones(&name), outer.clone()) {
+                (true, None) => Some((vec![name], true)),
+                (true, Some((all, _))) => Some(([all, vec![name]].concat(), false)),
+                (false, all) => all.map(|(all, _)| (all, false)),
+            };
+        } else if let (PatKind::Tuple(_) | PatKind::Slice(_), Some((_, at))) = (&p.kind, &mut self.parent) {
+            *at = false;
+        }
         let s = match &p.kind {
             PatKind::Wild => "_".to_string(),
             PatKind::Rest => "*".to_string(),
             PatKind::Ref(inner) => {
                 let outer = std::mem::replace(&mut self.under_ref, true);
+                self.looked_in = place;
                 let s = self.pat(inner);
                 self.under_ref = outer;
                 return s;
@@ -306,6 +382,7 @@ impl Gen {
             PatKind::Bind(name, m, _, sub) => match sub {
                 Some(s) => {
                     if let PatKind::Rest = &s.kind {
+                        self.parent = outer;
                         return format!("*{}", self.declare(name, *m, p.id));
                     }
                     let inner = self.nested(s);
@@ -379,6 +456,7 @@ impl Gen {
                     parts.push(if s == name { format!("{}:", name) } else { format!("{}: {}", name, s) });
                 }
                 if is_range(&c.ty) {
+                    self.parent = outer;
                     return if parts.is_empty() { "_".to_string() } else { format!("{{{}}}", parts.join(", ")) };
                 }
                 if parts.is_empty() { class } else { format!("{}[{}]", class, parts.join(", ")) }
@@ -391,7 +469,8 @@ impl Gen {
                 parts.join(" | ")
             }
         };
-        if holder.is_empty() { s } else { format!("{} => {}", s, holder) }
+        self.parent = outer;
+        if holder == place { s } else { format!("{} => {}", s, holder) }
     }
 
     // Patterns always name the general class; specialised versions inherit from it.
@@ -438,7 +517,9 @@ impl Gen {
         let trying = std::mem::replace(&mut self.trying, true);
         if alts.len() == 1 {
             let p = self.peel_cell(&alts[0], cell);
+            self.looked_in = place_of(v).filter(|place| !binds_stem(&p, place)).unwrap_or_default();
             let s = self.pat(&p);
+            self.looked_in.clear();
             self.trying = trying;
             return format!("({} in {})", atom(v), s);
         }
@@ -555,6 +636,9 @@ impl Gen {
                 self.listen(e);
             }
             let mark = self.temps.len();
+            if let ExprKind::Let(p, _) = &c.kind {
+                self.note_read(p, &[&|f: &mut dyn FnMut(&Expr)| walk_block(then, f)]);
+            }
             let cond = self.cond(c);
             let cond = if let ExprKind::Let(p, _) = &c.kind { self.opened(cond, p) } else { cond };
             let known = self.mark();
@@ -728,10 +812,11 @@ impl Gen {
         }
         // Where the fields of what is looked at can be read: a variable, or a temporary if a pattern may take its name.
         let mut place = first.clone();
-        let mut named = !is_word(first.strip_prefix('@').unwrap_or(&first));
-        for a in arms {
-            walk_binds(&a.pat, &mut |_, name| named = named || same_stem(&ident(name), &first));
+        let named = !is_word(first.strip_prefix('@').unwrap_or(&first)) || arms.iter().any(|a| binds_stem(&a.pat, &first));
+        if named && arms.iter().any(|a| has_binds(&a.pat) && either(&a.pat).into_iter().any(|p| self.has_readers(p))) {
+            place = self.temp();
         }
+        let named = named && place == first;
         let mut done: Vec<(String, String)> = Vec::new();
         let dispatched = self.dispatched(arms);
         let outer = self.quiet;
@@ -741,6 +826,7 @@ impl Gen {
             let alts = if every.len() > 1 && may_overlap(&every) { every } else { spread(&a.pat) };
             for p in &alts {
                 self.scopes.push(Scope::default());
+                self.note_read(p, &[&|f: &mut dyn FnMut(&Expr)| a.guard.iter().for_each(|g| walk(g, f)), &|f: &mut dyn FnMut(&Expr)| walk(&a.body, f)]);
                 let same = self.same_names;
                 let trying = std::mem::replace(&mut self.trying, true);
                 if alts.len() > 1 && self.any_drop {
@@ -771,14 +857,16 @@ impl Gen {
                         let s = if dispatched { either(&p).iter().map(|x| {
                             let known = self.as_literal(x);
                             self.pat(known.as_ref().unwrap_or(x))
-                        }).collect::<Vec<_>>().join(", ") } else { self.pat(&p) };
+                        }).collect::<Vec<_>>().join(", ") } else {
+                            self.looked_in = if named { String::new() } else { place.clone() };
+                            let s = self.pat(&p);
+                            self.looked_in.clear();
+                            s
+                        };
                         self.takes.extend(from);
-                        let s = match self.has_readers(whole).then(|| plain_fields(&s)).flatten() {
+                        let s = match (!named && self.has_readers(whole)).then(|| plain_fields(&s)).flatten() {
+                            Some((class, names, _)) if names.is_empty() => class,
                             Some((class, names, fields)) => {
-                                if named {
-                                    place = self.temp();
-                                    named = false;
-                                }
                                 let from = fields.iter().map(|f| format!("{}.{}", place, f)).collect::<Vec<_>>().join(", ");
                                 opened = format!("{} = {}", names.join(", "), from);
                                 class
@@ -862,16 +950,15 @@ impl Gen {
 
     // The same for `(x in Some[y])`: only which class it is, and `y = x._0` comes first in what is done then.
     pub(super) fn opened(&mut self, test: String, p: &Pat) -> String {
-        let mut p = p;
-        while let PatKind::Ref(inner) = &p.kind {
-            p = inner;
-        }
         if !self.has_readers(p) {
             return test;
         }
         let parts = test.strip_prefix('(').and_then(|t| t.strip_suffix(')')).and_then(|t| t.rsplit_once(" in ")).map(|(v, s)| (v.to_string(), plain_fields(s)));
         let Some((v, Some((class, names, fields)))) = parts else { return test };
-        let (place, v) = if is_word(v.strip_prefix('@').unwrap_or(&v)) { (v.clone(), v) } else {
+        if names.is_empty() {
+            return format!("({} in {})", v, class);
+        }
+        let (place, v) = if let Some(place) = place_of(&v) { (place, v) } else {
             let tmp = self.temp();
             (tmp.clone(), format!("({} = {})", tmp, strip_parens(&v)))
         };
@@ -880,8 +967,45 @@ impl Gen {
         format!("({} in {})", v, class)
     }
 
+    // Notes which variables of a pattern are only ever looked at in there: `n == "a"`, `n.len()`, `f(&n)`. Who has moved such a part
+    // out of something cloned need not copy it.
+    fn note_read(&mut self, p: &Pat, within: &[&dyn Fn(&mut dyn FnMut(&Expr))]) {
+        let mut names: Vec<(usize, String, i32)> = Vec::new();
+        walk_binds(p, &mut |b, name| {
+            let t = self.cx.shallow(&self.cx.types[b.id]);
+            if !self.cx.ref_binds.contains_key(&b.id) && !matches!(t, Ty::Ref(_) | Ty::RefMut(_)) && !self.cx.is_copy(&t) {
+                names.push((b.id, name.to_string(), 0));
+            }
+        });
+        if names.is_empty() || self.cx.low {
+            return;
+        }
+        for all in within {
+            all(&mut |x| {
+                if let Some(name) = plain_name(x) {
+                    names.iter_mut().filter(|n| n.1 == name).for_each(|n| n.2 += 1);
+                }
+                let read: Vec<&Expr> = match &x.kind {
+                    ExprKind::Ref(false, a) => vec![a],
+                    ExprKind::Binary(_, a, b) if is_comparison(x) => vec![a, b],
+                    ExprKind::Format(pieces) => pieces.iter().filter_map(|p| p.arg.as_ref()).collect(),
+                    ExprKind::Index(a, _) | ExprKind::Field(a, _) if self.cx.is_copy(&self.own_ty(x)) => vec![a],
+                    ExprKind::Method(a, _, _, _) if self.cx.res.get(&x.id).is_some_and(|r| self.cx.sigs[r.callee.sig].self_kind == SelfKind::Shared) => vec![a],
+                    _ => Vec::new(),
+                };
+                for name in read.into_iter().filter_map(plain_name) {
+                    names.iter_mut().filter(|n| n.1 == name).for_each(|n| n.2 -= 1);
+                }
+            });
+        }
+        self.only_read.extend(names.into_iter().filter(|n| n.2 == 0).map(|n| n.0));
+    }
+
     // What the pattern names can be asked for its fields, `x._0`.
     fn has_readers(&mut self, p: &Pat) -> bool {
+        if let PatKind::Ref(inner) = &p.kind {
+            return self.has_readers(inner);
+        }
         let PatKind::TupleStruct(segs, _) = &p.kind else { return false };
         self.cx.ctor(segs).is_some_and(|c| {
             let name = con_name(&c.ty);

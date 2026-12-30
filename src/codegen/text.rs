@@ -451,6 +451,8 @@ impl Gen {
         match name {
             "matches" => {
                 let outer = std::mem::replace(&mut self.in_matches, true);
+                let test = if let ExprKind::Binary(_, test, _) = &args[0].kind { test } else { &args[0] };
+                self.only_tests.insert(test.id);
                 let s = self.expr(&args[0]);
                 self.in_matches = outer;
                 s

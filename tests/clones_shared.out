@@ -1,0 +1,42 @@
+Leaf
+  Name("leaf")
+  Name("leaf++")
+  4 true
+Name("n")
+  Name("n++")
+  Name("n++++")
+  1 true
+List([Name("in"), Leaf])
+  List([Name("in"), Leaf, Leaf])
+  List([Name("in"), Leaf, Leaf, Leaf])
+  2 true
+Both(Name("l"), List([]))
+  Both(Name("l++"), List([Leaf]))
+  Both(Name("l++++"), List([Leaf, Leaf]))
+  25 true
+Tagged { tag: Tag { name: "t", marks: [1, 2] }, inner: Name("i") }
+  Tagged { tag: Tag { name: "#t", marks: [1, 2, 9] }, inner: Name("i++") }
+  Tagged { tag: Tag { name: "##t", marks: [1, 2, 9, 9] }, inner: Name("i++++") }
+  66 true
+Pair(("p", [5]), Some("o"))
+  Pair(("", [5, 1]), Some("o?"))
+  Pair(("", [5, 1, 0]), Some("o??"))
+  3 true
+Map({"a": [1]})
+  Map({"a": [1, 0], "new": [1, 0]})
+  Map({"a": [1, 0, 0], "new": [1, 0, 1, 0]})
+  15 true
+["n!"] [[Leaf, Name("in")]]
+true
+[Leaf, Leaf]
+true
+[Name("<n")] One(Name("n"))
+7
+true
+Tagged { tag: Tag { name: "#t", marks: [1, 2, 9] }, inner: Name("i++") }
+[Idle, Busy([1], "x"), Busy([1, 1], "xy"), Busy([1, 1, 2], "xyy"), Idle, Busy([1], "x")]
+A(("xa", [1])) A(("xaa", [1])) A(("x", [1]))
+B(Text("yb")) B(Text("ybb")) B(Text("y"))
+B(Tag(Tag { name: "zc", marks: [] })) B(Tag(Tag { name: "zcc", marks: [] })) B(Tag(Tag { name: "z", marks: [] }))
+It(Counted(0)) It(Counted(2)) Text("t")
+[Leaf, Name("n"), List([Name("in"), Leaf]), Both(Name("l"), List([])), Tagged { tag: Tag { name: "t", marks: [1, 2] }, inner: Name("i") }, Pair(("p", [5]), Some("o")), Map({"a": [1]})]
