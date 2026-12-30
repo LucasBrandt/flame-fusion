@@ -288,7 +288,6 @@ zero_tuples!((A 0) (A 0, B 1) (A 0, B 1, C 2) (A 0, B 1, C 2, D 3) (A 0, B 1, C 
 zero_tuples!((A 0, B 1, C 2, D 3, E 4, F 5, G 6) (A 0, B 1, C 2, D 3, E 4, F 5, G 6, H 7));
 
 // What std itself allocates on a Mac: before `main`, and when something is first printed.
-pub struct Whole;
 
 static OUT: AtomicPtr<u8> = AtomicPtr::new(ptr::null_mut());
 static ERR: AtomicBool = AtomicBool::new(false);
@@ -302,23 +301,37 @@ unsafe fn ask(size: usize, align: usize) -> *mut u8 {
     p
 }
 
-impl Whole {
-    pub fn begin() -> Self {
-        unsafe {
-            ask(4, 1);
-            ask(64, 8);
-            ask(544, 8);
-        }
-        Whole
+#[rb("Rust::Heap.told($1, $2, $3, $4)")]
+fn told(ask: fn(usize, usize) -> *mut u8, change: fn(*mut u8, usize, usize, usize) -> *mut u8, prints: fn(bool), last: fn());
+
+// Has a panic ask, too (runtime/heap.rb). In a test this comes first.
+pub fn listen() {
+    told(|size, align| unsafe { ask(size, align) }, |p, size, align, n| unsafe { change(p, size, align, n) }, prints, end);
+}
+
+unsafe fn change(p: *mut u8, size: usize, align: usize, n: usize) -> *mut u8 {
+    let layout = Layout::from_size_align_unchecked(size, align);
+    if n == 0 {
+        GIVEN.dealloc(p, layout);
+        return p;
+    }
+    GIVEN.realloc(p, layout, n)
+}
+
+// After `main`, whatever it came to.
+fn end() {
+    let p = OUT.load(Ordering::Relaxed);
+    if !p.is_null() {
+        unsafe { GIVEN.dealloc(p, Layout::from_size_align_unchecked(1024, 1)) }
     }
 }
 
-impl Drop for Whole {
-    fn drop(&mut self) {
-        let p = OUT.load(Ordering::Relaxed);
-        if !p.is_null() {
-            unsafe { GIVEN.dealloc(p, Layout::from_size_align_unchecked(1024, 1)) }
-        }
+pub fn begin() {
+    listen();
+    unsafe {
+        ask(4, 1);
+        ask(64, 8);
+        ask(544, 8);
     }
 }
 

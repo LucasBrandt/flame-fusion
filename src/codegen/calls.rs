@@ -18,11 +18,6 @@ pub(super) fn with_literal(sig: &Sig, arg: &str) -> String {
     .to_string()
 }
 
-// A literal that is the same number in every integer type, or is too long to look at.
-pub(super) fn fits_anywhere(text: &str) -> bool {
-    is_digits(text) && (text.len() < 3 || text.len() == 3 && text <= "127")
-}
-
 // Ruby is fussier about underscores, and takes a leading zero for octal.
 pub(super) fn ruby_number(text: &str) -> String {
     let odd = text.contains("__") || text.contains("_.") || text.contains("_e") || text.contains("e_") || text.contains("._");

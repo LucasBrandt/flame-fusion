@@ -241,7 +241,8 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   to Ruby, and in the text that is a `Rust::Held`, a cell which the code treats like a `&mut T` (`step` opens it). The checker knows only Boxes, and its
   chains leave them out: `Gen::stops` puts them back in. `verneuil --boxes x.rs` forces it, and every test should survive that, too.
 - An enum whose bytes are written one by one is `Garbled` while they are no value of it. A struct laid over something of another type with
-  `&mut` has its fields where the bytes are (`StructType#through`); its own methods, which look for them in the object, are refused.
+  `&mut` has its fields where the bytes are (`StructType#through`). If it is numbers all through (`plain?`), a method of its own gets a copy, and what that
+  changes is written back (`Through#on_copy`); what it lends of the copy becomes what is there instead (`lent`). The methods of any other are refused.
 - `Box<T, A>` and `Vec<T, A>` with an allocator of the program's are `std::BoxIn` and `std::VecIn` in `src/std/alloc.rs`: plain Rust over raw memory, which
   asks the allocator when std does. All else is allocated by Ruby. So a `#[global_allocator]` that only passes on what it is asked is not asked at all
   (`has_say` in src/heap.rs).
@@ -251,7 +252,9 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   first `println!`, 64 for the first `eprintln!`. All else that might allocate is refused, once types are known: `heap::check` lets through only what
   is known not to (`QUIET`), so a String, an Rc, a `Box<dyn Tr>`, `collect` or `sort` is an error that says so. To allow more, find out what std asks
   for, in which order (rustc's is the same from run to run, optimized or not), write it in Rust in those two files, and compare logs as
-  `tests/allocator_that_logs.rs` does. A String is `16 r32 r64` by capacity or its size, an Rc 16 more than its value, a HashMap its table, a thread three pieces.
+  `tests/allocator_that_logs.rs` does. A panic is told of by runtime/heap.rb: its text grows piece by piece, so in these programs `panic!` and the others hand
+  over their `Rust::Arguments`, and std's own messages are cut up by `Heap::SPLIT`. What is not known (another message of std's, a backtrace, a second panic
+  during the first) stops the program and says so. A String is `16 r32 r64` by capacity or its size, an Rc 16 more than its value, a HashMap its table, a thread three pieces.
 - src/std/ says `T` where std says `T: ?Sized`. Where one impl is for `T` and another for `[T]`, the first has to say `T: Sized`.
 - `Mem#alias_of` lays a union or a `MaybeUninit` over something that has a type of its own; such a memory is `laid_over`, and
   what is written into it has to reach the cell below: never replace its slots.
@@ -494,8 +497,8 @@ Each with a program that shows it. Take one out when it is fixed.
 - On macOS the system refuses `set_read_timeout` on a socket whose other end is gone (EINVAL); here a timeout is kept in Ruby, so
   it is Ok. And a program started with `>&-` on Linux still finds a broken pipe there, where Rust has put `/dev/null` (`Rust.deaf?`).
 - A function that runs before `main` is on a thread called `main` already; in rustc it has no name yet, as a panic there would show.
-- A global allocator that counts is not told what a panic allocates (its message, the payload), nor what the test harness does, on its own threads and
-  before and after each test. A destructor that prints the count while a panic unwinds shows it.
+- A global allocator that counts is not told what the test harness allocates on its own threads, before and after each test: it depends on how many
+  there are, and on the names. (A panic in a test is told of in full.) So the count a test starts with is another; what it adds is right.
 - Backtraces have the program's own functions, and of std's only the first ones and the one below `main`; std promises nothing about
   them. Type arguments are `_`, since several instances may share one Ruby method, and `RUST_BACKTRACE=full` has no addresses. The line of a
   frame is missing where Rust drops something, formats or runs a derived impl. In a macro of the program's it is the line that calls the
@@ -505,7 +508,8 @@ Each with a program that shows it. Take one out when it is fixed.
   build rustc inlines small functions into other crates, where the setting of those counts.
 - After a panic in a closure under `zip`, while `next_back` was cutting the longer side to length, how much is left of it.
 - Crates from crates.io are compiled with `cfg(miri)`, because Ruby can no more run their assembly than Miri can (`bin/verneuil-cargo`). What
-  they then say of themselves is what rustc has them say with `--cfg miri`: `portable_atomic::AtomicU128::is_lock_free()` is false.
+  they then say of themselves is what rustc has them say with `--cfg miri`. But a constant that is only `true` or `false`, in a module that is there
+  only for Miri, says what this machine can do: whoever asks (`portable_atomic::AtomicU128::is_lock_free()`) is stopped (`Module::for_miri`).
 - A `&mut Holder<u8>` as a `&mut Holder<dyn Shape>` leaves the trait object in the Holder. Whoever goes on with the `u8` afterwards mostly
   stops with a NoMethodError.
 - `x = S { .. }` after `x` was moved away: here that is another object, somewhere else, and a pointer to the old `x` leads to where that went. (It

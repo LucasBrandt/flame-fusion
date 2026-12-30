@@ -935,14 +935,14 @@ module Rust
     def initialize(v) = (@v, @state = v, 0)
 
     # A borrow that is over before anyone else can look: check, do not record.
-    def borrow = @state < 0 ? raise(Panic, "RefCell already mutably borrowed") : self
-    def borrow_mut = @state == 0 ? self : raise(Panic, busy)
+    def borrow = @state < 0 ? raise(Panic, +"RefCell already mutably borrowed") : self
+    def borrow_mut = @state == 0 ? self : raise(Panic, +busy)
     def busy = "RefCell already borrowed"
     def deep_dup = (borrow; super)
     # Comparing borrows both, on a line of its own in std for each operator.
     { :== => [1484, 15, 34], :<=> => [1498, 14, 43], :< => [1506, 15, 33], :<= => [1514, 15, 34], :> => [1522, 15, 33], :>= => [1530, 15, 34] }.each do |op, (line, *cols)|
       define_method(op) do |other|
-        [self, other].zip(cols) { |c, col| Rust.panic_in("core/src/cell.rs:#{line}:#{col}", "RefCell already mutably borrowed") if c.state < 0 }
+        [self, other].zip(cols) { |c, col| Rust.panic_in("core/src/cell.rs:#{line}:#{col}", +"RefCell already mutably borrowed") if c.state < 0 }
         super(other)
       end
     end
@@ -8012,9 +8012,9 @@ class Array
   def rotate_deque!(n) = n.abs <= size ? refill(rotate(n)) : raise(Rust::Panic, "assertion failed: n <= self.len()")
   def split_deque(i) = i <= size ? slice!(i..) : raise(Rust::Panic, "`at` out of bounds")
   def split_list(i) = i <= size ? slice!(i..) : raise(Rust::Panic, "Cannot split off at a nonexistent index")
-  def pick(i) = i < size ? self[i] : raise(Rust::Panic, "out of bounds access")
+  def pick(i) = i < size ? self[i] : raise(Rust::Panic, +"out of bounds access")
   def pick_ref(i) = i < size ? ref_at(i) : pick(i)
-  def put_at(i, x) = i < size ? self[i] = x : raise(Rust::Panic, "out of bounds access")
+  def put_at(i, x) = i < size ? self[i] = x : raise(Rust::Panic, +"out of bounds access")
   def insert_at(i, x) = i <= size ? insert(i, x) : raise(Rust::Panic, "insertion index (is #{i}) should be <= len (is #{size})")
   def remove_at(i) = i < size ? delete_at(i) : raise(Rust::Panic, "removal index (is #{i}) should be < len (is #{size})")
   def truncate(n) = n < size ? slice!(n..) : nil
@@ -8035,7 +8035,7 @@ class Array
   def pieces = [-1, *@broken.sort.uniq, size].each_cons(2).to_a.reverse.flat_map { |a, b| a < 0 ? self[0...b] : self[a + 1...b] << self[a] }
   def remove_opt(i) = i < size ? Some[delete_at(i)] : None
   # To the left, or to the right if negative.
-  def rotate_by!(n) = n.abs <= size ? refill(rotate(n)) : raise(Rust::Panic, "assertion failed: #{n < 0 ? "k" : "mid"} <= self.len()")
+  def rotate_by!(n) = n.abs <= size ? refill(rotate(n)) : raise(Rust::Panic, "assertion failed: #{n < 0 ? "k" : "mid"} <= self.len()".freeze)
   def as_ptr = ref_at(0)
   alias as_mut_ptr as_ptr
   def is_sorted = each_cons(2).all? { |a, b| (c = Rust.order(a, b)) && c <= 0 } && none? { |x| x.is_a?(Float) && x.nan? && size > 1 }

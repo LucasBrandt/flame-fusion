@@ -57,17 +57,10 @@ impl Gen {
             out.push_str(&escape(&p.lit));
             self.ends_clean = !p.lit.is_empty() && !p.lit.ends_with('\n');
             if let Some(a) = &p.arg {
-                if let (ExprKind::Str(s), "") = (&a.kind, p.spec.as_str()) {
-                    out.push_str(&escape(s));
+                if let Some(s) = written_out(p) {
+                    out.push_str(&escape(&s));
                     self.ends_clean = !s.is_empty() && !s.ends_with('\n');
                     continue;
-                }
-                if let (ExprKind::Int(s, _), "") = (&a.kind, p.spec.as_str()) {
-                    if fits_anywhere(s) && ruby_number(s) == *s && con_name(&self.ty(a)) != "f32" {
-                        out.push_str(s);
-                        self.ends_clean = true;
-                        continue;
-                    }
                 }
                 if p.spec.contains('?') {
                     let mut whole = self.cx.exact(&self.cx.types[a.id]);
@@ -108,17 +101,9 @@ impl Gen {
             for p in pieces {
                 lit.push_str(&p.lit);
                 if let Some(a) = &p.arg {
-                    // rustc folds plain literals into the text around them.
-                    match &a.kind {
-                        ExprKind::Str(s) if p.spec.is_empty() => {
-                            lit.push_str(s);
-                            continue;
-                        }
-                        ExprKind::Int(s, _) if p.spec.is_empty() && fits_anywhere(s) => {
-                            lit.push_str(s);
-                            continue;
-                        }
-                        _ => {}
+                    if let Some(s) = written_out(p) {
+                        lit.push_str(&s);
+                        continue;
                     }
                     if !lit.is_empty() {
                         out.push(format!("\"{}\"", escape(&lit)));
@@ -449,9 +434,9 @@ impl Gen {
     // The message of a failed assertion, which only gets worked out if it does fail.
     pub(super) fn message(&mut self, e: &Expr) -> String {
         let outer = std::mem::take(&mut self.ahead);
-        let s = self.format_of(e);
+        let s = if self.asked { self.arguments(e) } else { format!("\"{}\"", self.format_of(e)) };
         let ahead = std::mem::replace(&mut self.ahead, outer);
-        if ahead.is_empty() { format!("{{ \"{}\" }}", s) } else { format!("{{ {}; \"{}\" }}", ahead.join("; "), s) }
+        if ahead.is_empty() { format!("{{ {} }}", s) } else { format!("{{ {}; {} }}", ahead.join("; "), s) }
     }
 
     // A call with a message as its block. What is made for that lives on outside of it.
@@ -542,19 +527,30 @@ impl Gen {
                     ExprKind::Macro(_, f) => f[0].clone(),
                     _ => args[1].clone(),
                 };
-                if self.asks_capacity || self.streams && self.may_stop(&f) || self.breaks_off(&f) {
+                if self.asked || self.asks_capacity || self.streams && self.may_stop(&f) || self.breaks_off(&f) {
                     return format!("{}.write_fmt({})", atom(&t), self.arguments(&f));
                 }
                 format!("{}.write_fmt(\"{}\")", atom(&t), self.format_of(&f))
             }
             "panic" | "unreachable" | "todo" | "unimplemented" => {
-                let s = self.format_of(&args[0]);
                 let lead = match name {
                     "unreachable" => "internal error: entered unreachable code",
                     "todo" => "not yet implemented",
                     "unimplemented" => "not implemented",
                     _ => "",
                 };
+                if let (true, ExprKind::Format(p)) = (self.asked, &args[0].kind) {
+                    if p.iter().any(|p| p.arg.is_some()) {
+                        // `panic!("{}", "text")` hands over the text itself, which always makes a String.
+                        let s = match &p[0].arg {
+                            Some(Expr { kind: ExprKind::Str(s), .. }) if p.len() == 1 && p[0].lit.is_empty() && p[0].spec.is_empty() => format!("Rust::Arguments[[\"{}\"]]", escape(s)),
+                            _ => self.arguments(&args[0]),
+                        };
+                        let lead = if lead.is_empty() { String::new() } else { format!(", \"{}: \"", lead) };
+                        return format!("{}raise(Rust::Panic, Rust::Heap.text({}{}))", self.sites.plant(), s, lead);
+                    }
+                }
+                let s = self.format_of(&args[0]);
                 let msg = if lead.is_empty() {
                     if s.is_empty() { "explicit panic".to_string() } else { s }
                 } else if s.is_empty() {
@@ -562,7 +558,7 @@ impl Gen {
                 } else {
                     format!("{}: {}", lead, s)
                 };
-                // `panic!("{}", text)` hands over the text itself, which always makes a String.
+                // (As above.)
                 let bare = match &args[0].kind {
                     ExprKind::Format(p) => p.len() == 1 && p[0].lit.is_empty() && p[0].spec.is_empty(),
                     _ => false,

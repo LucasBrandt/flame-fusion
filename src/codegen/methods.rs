@@ -48,17 +48,28 @@ pub(super) fn wants_result(sig: &Sig, i: usize) -> bool {
     gives(&sig.params[i]) || bounds.map(|b| b.bounds.iter().any(gives)).unwrap_or(false)
 }
 
-// `format!("a{}", 5)` is `format!("a5")` before rustc ever counts characters.
+// What rustc makes part of the text around it: `format!("a{}", 5)` is `format!("a5")`.
+pub(super) fn written_out(p: &Piece) -> Option<String> {
+    let mut a = p.arg.as_ref()?;
+    while let ExprKind::Ref(false, x) = &a.kind {
+        a = x;
+    }
+    match &a.kind {
+        ExprKind::Str(s) if p.spec.is_empty() => Some(s.clone()),
+        ExprKind::Int(n, of) if p.spec.is_empty() && !of.starts_with('f') => Some(int_value(n).to_string()),
+        _ => None,
+    }
+}
+
 pub(super) fn folded(pieces: &[Piece]) -> Vec<Piece> {
     let mut out: Vec<Piece> = Vec::new();
     let mut lit = String::new();
     for p in pieces {
         lit.push_str(&p.lit);
-        match &p.arg {
-            Some(Expr { kind: ExprKind::Str(s), .. }) if p.spec.is_empty() => lit.push_str(s),
-            Some(Expr { kind: ExprKind::Int(n, _), .. }) if p.spec.is_empty() && fits_anywhere(n) => lit.push_str(n),
-            Some(_) => out.push(Piece { lit: std::mem::take(&mut lit), ..p.clone() }),
-            None => {}
+        match (written_out(p), &p.arg) {
+            (Some(s), _) => lit.push_str(&s),
+            (_, Some(_)) => out.push(Piece { lit: std::mem::take(&mut lit), ..p.clone() }),
+            _ => {}
         }
     }
     if !lit.is_empty() {

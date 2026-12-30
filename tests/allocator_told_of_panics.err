@@ -1,0 +1,28 @@
+  alloc 00004 00001 
+  alloc 00064 00008 
+  alloc 00544 00008 
+  alloc 00003 00001 
+  alloc 01024 00001 
+  alloc 00064 00008 
+shows 00005 00000 
+  alloc 00008 00001 
+  realloc 00008 00016 
+  realloc 00016 00032 
+  realloc 00032 00064 
+  realloc 00064 00128 
+  alloc 00064 00008 
+
+thread 'main' panicked at tests/allocator_told_of_panics.rs:38:9:
+<5|   ab> is one of [1, 2, 3], and 1000 is not, nor is Some(
+    0.5,
+)
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+  alloc 00024 00008 
+  alloc 00064 00016 
+drop 00002 00000 
+  free  00003 00001 
+drop 00001 00000 
+  free  00064 00016 
+  free  00128 00001 
+  free  00024 00008 
+  free  01024 00001 

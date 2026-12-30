@@ -393,6 +393,7 @@ fn work() {
         "orders" => gen.orders_differ(),
         "btree" => trees,
         "growth" => gen.asks_capacity,
+        "heap" => gen.asked,
         "os" => body.contains("Rust::Sys.") || body.contains("Rust::Path"),
         _ => true,
     };

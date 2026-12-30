@@ -282,14 +282,17 @@ pub fn parse_crates(crates: Vec<Crate>, std: &mut Parser, bridge: Bridge) -> Par
         p.parse_crate(k, toks);
     }
     p.mods.krate = main;
-    if !p.given.is_empty() && !p.testing() {
-        // `let _whole = std::Whole::begin();` comes first in `main`.
-        if let Some(k) = p.prog.fns.iter().position(|f| f.name == "main") {
+    if !p.given.is_empty() {
+        // `std::heap::begin();` comes first in `main`, and `std::heap::listen();` in a test.
+        let testing = p.testing();
+        for k in 0..p.prog.fns.len() {
             let mut f = (*p.prog.fns[k]).clone();
-            let begin = p.call_of(f.line, &["std::Whole", "begin"], Vec::new());
-            let pat = p.mkpat(f.line, PatKind::Bind("_whole".to_string(), false, ref_kind(false, false), None));
+            if !(if testing { p.prog.tests.iter().any(|t| t.name == f.name) } else { f.name == "main" }) {
+                continue;
+            }
+            let first = p.call_of(f.line, &[if testing { "std::heap::listen" } else { "std::heap::begin" }], Vec::new());
             if let Some(b) = &mut f.body {
-                b.stmts.insert(0, Stmt::Let(pat, None, Some(begin), None));
+                b.stmts.insert(0, Stmt::Expr(first));
             }
             p.prog.fns[k] = Rc::new(f);
         }
@@ -4172,7 +4175,7 @@ impl Parser {
                 args.push(self.format_args(line, close));
             }
             "panic" | "unreachable" => {
-                args.push(self.panic_args(line, close, edition));
+                args.push(self.panic_args(line, close, edition, name == "unreachable"));
                 if let ExprKind::Call(_, _) = &args[0].kind {
                     self.expect(close);
                     self.no_struct = saved;
@@ -4207,7 +4210,7 @@ impl Parser {
                     args.push(self.mk(line, ExprKind::Str(format!("assertion failed: {}", text))));
                     args.push(self.mk(line, ExprKind::Tuple(Vec::new())));
                 } else {
-                    args.push(self.panic_args(line, close, edition));
+                    args.push(self.panic_args(line, close, edition, name == "unreachable"));
                     if let (ExprKind::Call(_, _), "assert") = (&args[1].kind, name) {
                         // Before 2021, `assert!(ok, value)` panics with that value.
                         self.expect(close);
@@ -4431,7 +4434,7 @@ impl Parser {
 
     // Before 2021 a lone argument to `panic!` was no format string: a literal was the message as it
     // stood, and anything else became the payload itself.
-    fn panic_args(&mut self, line: usize, close: &str, edition: usize) -> Expr {
+    fn panic_args(&mut self, line: usize, close: &str, edition: usize, lead: bool) -> Expr {
         let start = self.pos;
         if edition >= 2021 || self.is(close) {
             return self.format_args(line, close);
@@ -4445,7 +4448,8 @@ impl Parser {
             return self.format_args(line, close);
         }
         if let ExprKind::Str(lit) = &only.kind {
-            let piece = Piece { lit: lit.clone(), arg: None, spec: String::new(), spec_args: Vec::new() };
+            // (`unreachable!("text")` has it printed, `panic!("text")` hands it over.)
+            let piece = if lead { Piece { lit: String::new(), arg: Some(only.clone()), spec: String::new(), spec_args: Vec::new() } } else { Piece { lit: lit.clone(), arg: None, spec: String::new(), spec_args: Vec::new() } };
             return self.mk(line, ExprKind::Format(vec![piece]));
         }
         let segs = vec!["panic".to_string(), "panic_any".to_string()];

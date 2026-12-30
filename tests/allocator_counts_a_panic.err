@@ -1,0 +1,4 @@
+
+thread 'main' panicked at tests/allocator_counts_a_panic.rs:46:63:
+called `Result::unwrap()` on an `Err` value: Trouble { code: 0, at: [1, 2, 3], why: Some(Trouble { code: 7, at: [0, 0, 0], why: None }) }
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
