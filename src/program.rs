@@ -980,6 +980,7 @@ impl Gen {
         self.async_bodies = user.async_bodies.clone();
         self.const_blocks = user.const_blocks.clone();
         self.check_allocator(user);
+        self.cx.any_memory = user.any_memory;
         self.find_clashes(user);
         self.register(prelude, false);
         self.register(user, true);

@@ -291,12 +291,15 @@ impl Gen {
             let mut names = HashSet::new();
             walk_block(body, &mut |e| match &e.kind {
                 ExprKind::Method(_, m, _, _) => { names.insert(m.clone()); }
-                ExprKind::Path(p) => { names.insert(p.canon.last().unwrap().rsplit("::").next().unwrap().to_string()); }
+                // (`layout` by itself is a variable.)
+                ExprKind::Call(f, _) => if let ExprKind::Path(p) = &f.kind {
+                    names.insert(p.canon.last().unwrap().rsplit("::").next().unwrap().to_string());
+                },
                 _ => {}
             });
             names.retain(|n| done.insert(n.clone()));
             let all = p.fns.iter().chain(p.impls.iter().flat_map(|im| im.fns.iter())).chain(p.traits.iter().flat_map(|t| t.fns.iter()));
-            todo.extend(all.filter(|f| names.contains(f.name.rsplit("::").next().unwrap())).map(Rc::clone));
+            todo.extend(all.filter(|f| !is_lib_line(f.line) && names.contains(f.name.rsplit("::").next().unwrap())).map(Rc::clone));
         }
     }
 

@@ -351,6 +351,7 @@ pub struct Program {
     pub pat_gens: HashMap<usize, Vec<Ty>>, // `Pair::<u8, _> { a, .. }`, by pattern
     pub closure_rets: HashMap<usize, Ty>, // `|x| -> T { .. }`, by the body
     pub early: Vec<String>, // the static with the function that runs before `main`
+    pub any_memory: Option<usize>, // the line of a `Vec<T, A>`, where A is a type parameter
     pub allocator: Option<usize>, // the line of a `#[global_allocator]`
     pub externs: Vec<(usize, String)>, // C functions: which of `fns`, and what the linker calls it
     pub exports: HashMap<String, Path>, // functions the linker sees, by what it calls them

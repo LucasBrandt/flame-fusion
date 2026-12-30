@@ -68,6 +68,7 @@ pub fn makers(name: &str) -> &[&str] {
         "std::UdpSocket" => &["std::UdpSocket"],
         "std::OwnedFd" => &["std::OwnedFd"],
         "std::DropGuard" => &["std::DropGuard"],
+        "std::BoxIn" | "std::VecIn" | "std::VecInIter" | "std::Held" => &["new_in", "with_capacity_in", "try_new_in"],
         "std::BufWriter" => &["std::BufWriter", "std::LineWriter"],
         "std::ChildStdin" | "std::ChildStdout" | "std::ChildStderr" | "std::Stdio" => &["std::Command"],
         "std::PipeReader" | "std::PipeWriter" => &["pipe", "std::io::pipe"],

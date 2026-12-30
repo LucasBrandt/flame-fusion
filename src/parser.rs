@@ -1740,10 +1740,15 @@ impl Parser {
         out.join(" ").replace("for < > ", "").replace(" < >", "")
     }
 
-    // Is this an allocator of the program's, for a `Vec<T, A>`? (Of a type parameter that is not known here. See `Cx::own_memory`.)
-    fn has_own_memory(&self, a: &Ty) -> bool {
+    // Is this an allocator of the program's, for a `Vec<T, A>`? Of a type parameter nobody knows: then it is taken for std's,
+    // and the program may not have one of its own.
+    fn has_own_memory(&mut self, a: &Ty) -> bool {
         let n = crate::types::con_name(a);
-        self.prog.structs.iter().any(|s| s.name == "std::BoxIn") && !["Global", "System", "_"].contains(&n.as_str()) && !self.params.contains(&n)
+        if self.params.contains(&n) {
+            self.prog.any_memory = self.prog.any_memory.or(Some(self.line()));
+            return false;
+        }
+        !["Global", "System", "_"].contains(&n.as_str()) && self.prog.structs.iter().any(|s| s.name == "std::BoxIn")
     }
 
     fn impl_def(&mut self, line: usize) {

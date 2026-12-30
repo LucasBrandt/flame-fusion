@@ -1121,6 +1121,9 @@ impl Cx {
         if ["Global", "System", "_"].contains(&con_name(&self.shallow(&t)).as_str()) {
             return None;
         }
+        if let Some(line) = self.any_memory {
+            die(line, "what works with any allocator is not supported in a program that gives a Vec or Box one of its own");
+        }
         let mut own = p.clone();
         own.canon[n - 2] = format!("std::{}In", p.canon[n - 2]);
         if own.owner_gens.len() == 1 {
