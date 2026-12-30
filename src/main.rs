@@ -11,6 +11,7 @@ mod crates;
 mod expand;
 mod facts;
 mod findings;
+mod heap;
 mod infer;
 mod layout;
 mod lexer;
@@ -339,6 +340,14 @@ fn work() {
         let mut user = parser::parse_crates(crates.clone(), &mut std, bridge);
         bridge = std::mem::take(&mut user.bridge);
         if user.looks_low && !low && !user.low {
+            low = true;
+            continue;
+        }
+        if heap::given().is_empty() && heap::has_say(&user.prog) {
+            if !user.testing() {
+                heap::refuse_elsewhere(user.prog.allocator.unwrap());
+            }
+            heap::set_given(&user.prog.global);
             low = true;
             continue;
         }

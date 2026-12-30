@@ -66,6 +66,7 @@ pub struct Parser {
     calls: usize, // of macros so far
     pub written: Vec<Written>, // the closures of this function up to here
     within: Vec<(usize, usize)>, // those that what comes next came out of: how many tokens are left after each, and its number
+    given: String, // see src/heap.rs
     pub low: bool, // the program looks at memory: keep what is normally erased from types
     saw_unsized: bool,
     self_sized: bool, // `where Self: Sized` came by
@@ -277,6 +278,18 @@ pub fn parse_crates(crates: Vec<Crate>, std: &mut Parser, bridge: Bridge) -> Par
         p.parse_crate(k, toks);
     }
     p.mods.krate = main;
+    if !p.given.is_empty() && !p.testing() {
+        // `let _whole = std::Whole::begin();` comes first in `main`.
+        if let Some(k) = p.prog.fns.iter().position(|f| f.name == "main") {
+            let mut f = (*p.prog.fns[k]).clone();
+            let begin = p.call_of(f.line, &["std::Whole", "begin"], Vec::new());
+            let pat = p.mkpat(f.line, PatKind::Bind("_whole".to_string(), false, ref_kind(false, false), None));
+            if let Some(b) = &mut f.body {
+                b.stmts.insert(0, Stmt::Let(pat, None, Some(begin), None));
+            }
+            p.prog.fns[k] = Rc::new(f);
+        }
+    }
     // `use app::run as main;`
     if !p.prog.fns.iter().any(|f| f.name == "main") {
         if let Some(path) = p.mods.known(p.mods.crates[main].root, &vec!["main".to_string()]) {
@@ -593,6 +606,7 @@ impl Parser {
             written: Vec::new(),
             within: Vec::new(),
             low: false,
+            given: crate::heap::given(),
             saw_unsized: false,
             self_sized: false,
             wheres: Vec::new(),
@@ -851,7 +865,7 @@ impl Parser {
         if segs[0] == "Self" || self.dry || self.params.contains(&segs[0]) {
             return segs.clone();
         }
-        self.mods.resolve(self.cur, segs)
+        self.with_given(self.mods.resolve(self.cur, segs))
     }
 
     fn canon_value(&self, segs: &Vec<String>) -> Vec<String> {
@@ -862,7 +876,30 @@ impl Parser {
         if self.params.contains(&segs[0]) && (segs.len() > 1 || self.params.contains(&format!("const {}", segs[0]))) {
             return segs.clone();
         }
-        self.mods.resolve_value(self.cur, segs)
+        self.with_given(self.mods.resolve_value(self.cur, segs))
+    }
+
+    // In a program whose allocator wants to be asked, Vec and Box are those of src/std/heap.rs.
+    fn with_given(&self, segs: Vec<String>) -> Vec<String> {
+        if self.given.is_empty() {
+            return segs;
+        }
+        if self.mods.krate + 1 == self.mods.crates.len() {
+            return if segs.len() == 1 && segs[0] == "GIVEN" { vec![self.given.clone()] } else { segs };
+        }
+        let at = (segs.len() > 1 && ["vec", "boxed", "alloc"].contains(&segs[0].as_str())) as usize;
+        let new = match segs[at].as_str() {
+            "Vec" => "std::VecIn",
+            "Box" => "std::BoxIn",
+            "IntoIter" if segs[0] == "vec" => "std::VecInIter",
+            "Global" => "std::Given",
+            "GlobalAlloc" => "std::heap::GlobalAlloc",
+            "alloc" | "dealloc" | "alloc_zeroed" | "realloc" if at == 1 && segs.len() == 2 => return vec![format!("std::heap::{}", segs[1])],
+            _ => return segs,
+        };
+        let mut out = vec![new.to_string()];
+        out.extend(segs.into_iter().skip(at + 1));
+        out
     }
 
     fn in_dependency(&self) -> bool {
@@ -1239,6 +1276,9 @@ impl Parser {
                 return; // an assertion that only ever mattered to rustc
             }
             c.name = self.define_value(&c.name);
+            if attrs.has("global_allocator") {
+                self.prog.global = c.name.clone();
+            }
             if early {
                 if !self.prog.early.is_empty() || !attrs.has("used") || !matches!(&c.ty, Ty::Con(n, f) if n == "fnptr" && matches!(&f[0], Ty::Fn(a, _) if a.is_empty())) {
                     die(line, "of several functions that run before `main`, or something else in their place, the linker decides what runs when");
@@ -2358,6 +2398,11 @@ impl Parser {
             return if self.saw_fn == "FnOnce" { con1("once", t) } else { t };
         }
         match name.as_str() {
+            "std::BoxIn" if args.first().is_some_and(crate::heap::without_size) => return con1("Box", args.remove(0)),
+            "std::BoxIn" | "std::VecIn" | "std::VecInIter" if args.len() == 1 && !self.given.is_empty() => {
+                args.push(con("std::Given"));
+                return Ty::Con(name, args);
+            }
             "Box" | "Vec" if args.len() == 2 && self.has_own_memory(&args[1]) => return Ty::Con(format!("std::{}In", name), args),
             "Box" if !args.is_empty() => return con1("Box", args.remove(0)),
             "Pin" if !args.is_empty() => return con1("Pin", args.remove(0)),
@@ -3815,6 +3860,27 @@ impl Parser {
         self.mk(line, ExprKind::Ref(false, boxed(array)))
     }
 
+    fn call_of(&mut self, line: usize, segs: &[&str], args: Vec<Expr>) -> Expr {
+        let segs: Vec<String> = segs.iter().map(|s| s.to_string()).collect();
+        let f = self.mk(line, ExprKind::Path(Path { segs: segs.clone(), canon: segs, gens: Vec::new(), owner_gens: Vec::new(), owner: None }));
+        self.mk(line, ExprKind::Call(boxed(f), args))
+    }
+
+    // `vec![..]` where Vec is the one of src/std/heap.rs.
+    fn given_list(&mut self, list: Expr) -> Expr {
+        let line = list.line;
+        match list.kind {
+            ExprKind::Repeat(x, n, _) => self.call_of(line, &["std::heap::repeated"], vec![*x, *n]),
+            ExprKind::Array(items, _) if items.is_empty() => self.call_of(line, &["std::VecIn", "new"], Vec::new()),
+            kind => {
+                let items = if let ExprKind::Array(items, _) = kind { items } else { Vec::new() };
+                let room = self.call_of(line, &["std::Room", "new"], Vec::new());
+                let items = self.mk(line, ExprKind::Array(items, false));
+                self.mk(line, ExprKind::Method(boxed(room), "filled".to_string(), Vec::new(), vec![items]))
+            }
+        }
+    }
+
     fn macro_expr(&mut self, line: usize, name: &str) -> Expr {
         if let Some(plain) = name.strip_prefix("debug_").filter(|n| n.starts_with("assert")) {
             // `if cfg!(debug_assertions) { assert!(..) }`, whoever writes it.
@@ -3845,6 +3911,7 @@ impl Parser {
             "vec" => {
                 let e = self.array(line, true, close);
                 self.no_struct = saved;
+                let e = if self.given.is_empty() { e } else { self.given_list(e) };
                 return e;
             }
             "matches" => {
@@ -4073,6 +4140,25 @@ impl Parser {
                     Ok(s) => self.mk(line, ExprKind::Str(s)),
                     Err(_) => die(line, &format!("include_str!: cannot read {}", path)),
                 };
+            }
+            "println" | "print" | "eprintln" | "eprint" if !self.given.is_empty() => {
+                // `match format_args!(..) { a => { std::prints(false); println!("{}", a) } }`: std has its memory after the arguments.
+                let text = self.format_args(line, close);
+                let text = self.mk(line, ExprKind::Macro("format_args".to_string(), vec![text]));
+                self.expect(close);
+                self.no_struct = saved;
+                self.marks += 1;
+                let local = format!("text#{}", self.marks);
+                let to = self.mk(line, ExprKind::Bool(name.starts_with('e')));
+                let first = self.call_of(line, &["std::heap::prints"], vec![to]);
+                let path = Path { segs: vec![local.clone()], canon: vec!["text".to_string()], gens: Vec::new(), owner_gens: Vec::new(), owner: None };
+                let arg = self.mk(line, ExprKind::Path(path));
+                let piece = Piece { lit: String::new(), arg: Some(arg), spec: String::new(), spec_args: Vec::new() };
+                let text_again = self.mk(line, ExprKind::Format(vec![piece]));
+                let print = self.mk(line, ExprKind::Macro(name.to_string(), vec![text_again]));
+                let body = self.mk(line, ExprKind::Block(Block { stmts: vec![Stmt::Expr(first)], tail: Some(boxed(print)) }));
+                let pat = self.mkpat(line, PatKind::Bind(local, false, ref_kind(false, false), None));
+                return self.mk(line, ExprKind::Match(boxed(text), vec![Arm { pat, guard: None, body }]));
             }
             "println" | "print" | "eprintln" | "eprint" | "format" | "format_args" | "todo" | "unimplemented" => {
                 args.push(self.format_args(line, close));

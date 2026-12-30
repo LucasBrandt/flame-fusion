@@ -1,4 +1,3 @@
-// refused: a global allocator that does more than hand everything on to another one would have to see every allocation of std's
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 

@@ -100,6 +100,7 @@ pub struct Gen {
     ahead: Vec<String>,          // what a format string needs done before it
     settled: Vec<(usize, String)>, // format arguments that are in a variable by now
     pub test: bool,
+    pub asked: bool, // there is an allocator that wants to see everything: see src/heap.rs
     brittle: HashSet<String>, // types whose own Display or Debug may panic by accident, with a line half printed
     spawns: bool, // there are other threads
     interrupts: bool, // some Display or Debug prints, or panics on purpose: what is printed goes piece by piece, too
@@ -367,6 +368,9 @@ impl Gen {
         self.cx.infer_fn(c);
         if let Some(b) = &f.body {
             self.cx.note_closures(b);
+            if self.asked {
+                crate::heap::check(&self.cx, c, b, self.test);
+            }
         }
         let sig = self.cx.sigs[c.sig].clone();
         self.reset();

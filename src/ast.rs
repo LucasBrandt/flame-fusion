@@ -355,6 +355,7 @@ pub struct Program {
     pub early: Vec<String>, // the static with the function that runs before `main`
     pub any_memory: Option<usize>, // the line of a `Vec<T, A>`, where A is a type parameter
     pub allocator: Option<usize>, // the line of a `#[global_allocator]`
+    pub global: String, // and its name
     pub externs: Vec<(usize, String)>, // C functions: which of `fns`, and what the linker calls it
     pub exports: HashMap<String, Path>, // functions the linker sees, by what it calls them
     pub tests: Vec<TestDef>,
@@ -527,6 +528,7 @@ fn print_trail() {
 }
 
 pub fn die(line: usize, msg: &str) -> ! {
+    let msg = &crate::heap::explained(msg);
     if KEEP_GOING.load(Ordering::Relaxed) {
         std::panic::resume_unwind(Box::new(format!("{} ({}:{})", msg, file_of(line), line_in_file(line))));
     }

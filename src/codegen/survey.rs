@@ -253,56 +253,7 @@ const EMPTIES: [&str; 26] = [
 // And what the templates of all that can tell are made of.
 pub(super) const GROWS: [&str; 5] = ["Rust.capacity(", "Rust.raw_parts(", "Rust.list_from(", "Rust.string_from(", "Rust.spare("];
 
-// What a function of an allocator may call besides its own kind without anybody noticing.
-const UNNOTICED: [&str; 14] = ["size", "align", "is_null", "cast", "get", "as_ptr", "from_size_align_unchecked", "null_mut", "null", "max", "min", "eq", "unwrap_unchecked", "pad_to_align"];
-
-fn allocates(name: &str) -> bool {
-    ["alloc", "free", "calloc", "memalign"].iter().any(|w| name.contains(w))
-}
-
-// Does this do nothing but ask another allocator, or one written in C?
-fn passes_on(body: &Block) -> bool {
-    let mut only = true;
-    walk_block(body, &mut |e| only = only && match &e.kind {
-        ExprKind::Method(_, m, _, _) => allocates(m) || UNNOTICED.contains(&m.as_str()),
-        ExprKind::Call(f, _) => matches!(&f.kind, ExprKind::Path(p) if p.canon.last().is_some_and(|n| allocates(n) || UNNOTICED.contains(&n.rsplit("::").next().unwrap())) || p.canon.last().is_some_and(|n| n == "Some")),
-        ExprKind::Assign(_, _, _) | ExprKind::Format(_) | ExprKind::Macro(_, _) | ExprKind::Await(_) | ExprKind::Async(_, _) | ExprKind::Closure(_, _, _) | ExprKind::Loop(_, _) | ExprKind::While(_, _, _) => false,
-        _ => true,
-    });
-    only
-}
-
 impl Gen {
-    // Ruby allocates its own way. A global allocator that hands everything on to another one can stay where it is and
-    // is not asked; one that counts, say, would have to see all that std allocates.
-    pub fn check_allocator(&self, p: &Program) {
-        let Some(line) = p.allocator else { return };
-        let refused = || die(line, "a global allocator that does more than hand everything on to another one would have to see every allocation of std's, and Ruby makes them its own way");
-        let (mut todo, mut done) = (Vec::new(), HashSet::new());
-        for im in p.impls.iter().filter(|im| im.trait_ty.as_ref().is_some_and(|t| con_name(t) == "GlobalAlloc")) {
-            todo.extend(im.fns.iter().map(Rc::clone));
-        }
-        // And whatever of the program's may be called from there, by name: what a method belongs to is not known yet.
-        while let Some(f) = todo.pop() {
-            let Some(body) = &f.body else { continue };
-            if !passes_on(body) {
-                refused();
-            }
-            let mut names = HashSet::new();
-            walk_block(body, &mut |e| match &e.kind {
-                ExprKind::Method(_, m, _, _) => { names.insert(m.clone()); }
-                // (`layout` by itself is a variable.)
-                ExprKind::Call(f, _) => if let ExprKind::Path(p) = &f.kind {
-                    names.insert(p.canon.last().unwrap().rsplit("::").next().unwrap().to_string());
-                },
-                _ => {}
-            });
-            names.retain(|n| done.insert(n.clone()));
-            let all = p.fns.iter().chain(p.impls.iter().flat_map(|im| im.fns.iter())).chain(p.traits.iter().flat_map(|t| t.fns.iter()));
-            todo.extend(all.filter(|f| !is_lib_line(f.line) && names.contains(f.name.rsplit("::").next().unwrap())).map(Rc::clone));
-        }
-    }
-
     // Unless one of Ord and PartialOrd goes by the other, they may disagree, and std asks now this
     // one, now that one. The same goes for operators that are not made from partial_cmp and eq.
     pub(super) fn note_order(&mut self, t: &str, of: &str, fns: &[Rc<FnDef>]) {

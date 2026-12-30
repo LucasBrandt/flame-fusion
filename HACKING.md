@@ -43,6 +43,7 @@ left gets its name. Last comes the part of the runtime that the program can reac
 | `src/captures.rs` | What closures hold, by rustc's rules: for their code, and for programs that ask how large they are. |
 | `src/layout.rs`, `src/memory.rs` | Sizes, alignments, offsets and niches of types, by rustc's own rules; pointers, places and bytes, for programs that look at memory. |
 | `src/places.rs` | Where in the Rust a panic comes from. |
+| `src/heap.rs` | Programs whose global allocator wants to be asked: what may be compiled then. |
 | `src/loud.rs`, `src/discards.rs` | Whether a comparison does more than compare; which library functions might throw values away. |
 | `src/names.rs`, `src/typename.rs` | Rust names to Ruby names that collide with nothing; what `type_name` calls things. |
 | `src/lifetimes.rs` | Which lifetimes of a function type or trait object its own `for<..>` binds, for programs that can tell by them which type it is. |
@@ -230,10 +231,16 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
 - An enum whose bytes are written one by one is `Garbled` while they are no value of it. A struct laid over something of another type with
   `&mut` has its fields where the bytes are (`StructType#through`); its own methods, which look for them in the object, are refused.
 - `Box<T, A>` and `Vec<T, A>` with an allocator of the program's are `std::BoxIn` and `std::VecIn` in `src/std/alloc.rs`: plain Rust over raw memory, which
-  asks the allocator when std does. All else is allocated by Ruby. So a `#[global_allocator]` may only pass on what it is asked (`Gen::check_allocator`). For
-  one that counts, every function of std would have to say what it allocates, in order. In rustc that is the same from run to run, optimized or
-  not: a Vec's `16 r32 r64` by capacity, a String or a Box its size, an Rc 16 more, a HashMap its table, 64 bytes for the first `eprintln!`, three
-  pieces for a thread; before `main` 4, 64 and 544 bytes on a Mac. Where only Box, Vec and what allocates nothing is used, these two types would do for `Global` as well.
+  asks the allocator when std does. All else is allocated by Ruby. So a `#[global_allocator]` that only passes on what it is asked is not asked at all
+  (`has_say` in src/heap.rs).
+- One that does more (counts, keeps a ledger, gives out odd addresses) has every `Vec` and `Box` of the program and its crates be such a `VecIn` or `BoxIn`
+  (`Parser::with_given`), whose allocator `Given` in `src/std/heap.rs` asks the program's static, and so do the functions of `std::alloc`; everything is read once
+  more for that. What std itself allocates in every program is there too, as measured on a Mac: 4, 64 and 544 bytes before `main`, 1024 and 64 for the
+  first `println!`, 64 for the first `eprintln!`. All else that might allocate is refused, once types are known: `heap::check` lets through only what
+  is known not to (`QUIET`), so a String, an Rc, a `Box<dyn Tr>`, `collect` or `sort` is an error that says so. To allow more, find out what std asks
+  for, in which order (rustc's is the same from run to run, optimized or not), write it in Rust in those two files, and compare logs as
+  `tests/allocator_that_logs.rs` does. A String is `16 r32 r64` by capacity or its size, an Rc 16 more than its value, a HashMap its table, a thread three pieces.
+- src/std/ says `T` where std says `T: ?Sized`. Where one impl is for `T` and another for `[T]`, the first has to say `T: Sized`.
 - `Mem#alias_of` lays a union or a `MaybeUninit` over something that has a type of its own; such a memory is `laid_over`, and
   what is written into it has to reach the cell below: never replace its slots.
 - `&Holder<Circle>` as a `&Holder<dyn Shape>` is a copy of the Holder's outside that ends in the object (`Rust.unsize`), and remembers whose it
@@ -463,6 +470,8 @@ Each with a program that shows it. Take one out when it is fixed.
 - On macOS the system refuses `set_read_timeout` on a socket whose other end is gone (EINVAL); here a timeout is kept in Ruby, so
   it is Ok. And a program started with `>&-` on Linux still finds a broken pipe there, where Rust has put `/dev/null` (`Rust.deaf?`).
 - A function that runs before `main` is on a thread called `main` already; in rustc it has no name yet, as a panic there would show.
+- A global allocator that counts is not told what a panic allocates (its message, the payload), nor what the test harness does, on its own threads and
+  before and after each test. A destructor that prints the count while a panic unwinds shows it.
 - Backtraces have the program's own functions, and of std's only the first ones and the one below `main`; std promises nothing about
   them. Type arguments are `_`, since several instances may share one Ruby method, and `RUST_BACKTRACE=full` has no addresses. The line of a
   frame is missing where Rust drops something, formats or runs a derived impl. In a macro of the program's it is the line that calls the

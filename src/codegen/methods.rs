@@ -494,6 +494,9 @@ impl Gen {
 
     pub(super) fn method_call(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, elide: bool) -> String {
         if let Some(place) = self.cx.derefs.get(&e.id).cloned() {
+            if let ExprKind::Call(_, _) = &place.kind {
+                return self.expr(&place);
+            }
             if let Some(at) = self.places.get(&e.id).copied() {
                 self.places.insert(place.id, at);
             }

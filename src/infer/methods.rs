@@ -109,6 +109,26 @@ impl Cx {
             let refs = self.tag_of(&rt).is_none() && (edition < 2021 && is_mark(&own, "Array") || edition < 2024 && boxed);
             if refs { self.find_method(&ref_to(rt.clone()), name, e.line) } else { self.find_method(&rt, name, e.line) }
         };
+        if !self.sigs[res.callee.sig].user && self.sigs[res.callee.sig].owner == "Vec" {
+            if crate::heap::OF_LISTS.contains(&name) && res.chain.iter().any(|t| is_con(&strip(&self.shallow(t)), "std::VecIn")) {
+                die(e.line, &format!("`{}` of a Vec with an allocator of the program's is not supported", name));
+            }
+            if self.asked && ["to_vec", "to_owned"].contains(&name) {
+                // `items.to_vec()` asks the program's allocator: `std::copied(&items)`.
+                let mut made = Vec::new();
+                let of = vec!["std::heap::copied".to_string()];
+                for kind in [ExprKind::Path(Path { segs: of.clone(), canon: of, gens: Vec::new(), owner_gens: Vec::new(), owner: None }), ExprKind::Ref(false, Box::new(recv.clone()))] {
+                    self.types.push(unit());
+                    made.push(Expr { id: self.types.len() - 1, line: e.line, kind });
+                }
+                let items = made.pop().unwrap();
+                self.types.push(unit());
+                let call = Expr { id: self.types.len() - 1, line: e.line, kind: ExprKind::Call(Box::new(made.remove(0)), vec![items]) };
+                let t = self.infer(&call);
+                self.derefs.insert(e.id, call);
+                return t;
+            }
+        }
         let target = self.as_ref_target(&rt, name, &res);
         if let Some(target) = &target {
             // `T: AsRef<[u8]>`: a String gives its bytes, whatever its own `as_ref` would.

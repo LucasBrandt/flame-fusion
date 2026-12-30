@@ -575,13 +575,18 @@ impl Cx {
             "c_void" => return Ok(with_niche(1, 0, 1)), // an enum of two in core::ffi
             "char" => return Ok(with_niche(4, 0, 0x10FFFF)),
             "Ordering" => return Ok(with_niche(1, 255, 1)),
-            "()" | "PhantomData" | "PhantomPinned" | "Global" | "System" => return Ok(Layout { align: 1, ..Layout::default() }),
+            "()" | "PhantomData" | "PhantomPinned" | "Global" | "System" | "Given" => return Ok(Layout { align: 1, ..Layout::default() }),
             "Infallible" => return Ok(Layout { align: 1, never: true, ..Layout::default() }),
             "NonNull~" => return Ok(with_niche(8, 1, largest(8))),
             "Capacity~" => return Ok(with_niche(8, 0, largest(8) >> 1)),
             "Nanos~" => return Ok(with_niche(4, 0, 999_999_999)),
             "*ptr" => return Ok(self.pointer(&args[0], false)),
             "Box" | "kept box" | "Rc" | "Arc" | "Weak" | "ArcWeak" | "NonNull" => return Ok(self.pointer(&args[0], true)),
+            "BoxIn" => {
+                // (Whether it is full is for us to know.)
+                let parts = vec![self.pointer(&args[0], true), self.layout_in(&unit(), busy)?, self.layout_in(&args[1], busy)?];
+                return Ok(struct_layout(&parts, &[], Shaped::Sized));
+            }
             "ManuallyDrop" | "Reverse" | "Wrapping" | "Saturating" | "Pin" | "AssertUnwindSafe" | "SyncView" => {
                 let inner = self.layout_in(&args[0], busy)?;
                 return Ok(Layout { offsets: vec![0], ..inner });
@@ -626,6 +631,9 @@ impl Cx {
         let cell = |t: &Ty| con1("UnsafeCell", t.clone());
         let std = match n.as_str() {
             "Vec" => vec![buffer, size.clone()],
+            // Of ours, in the order of src/std/alloc.rs.
+            "VecIn" => vec![handle, con("Capacity~"), size.clone(), args[1].clone()],
+            "VecInIter" => vec![size.clone(), record(vec![handle, size.clone(), size.clone(), args[1].clone()])],
             "String" | "BinaryHeap" | "PathBuf" | "OsString" => vec![con1("Vec", con("u8"))],
             "VecDeque" => vec![size.clone(), size.clone(), buffer],
             "HashMap" | "HashSet" => vec![record(vec![con("u64"), con("u64")]), record(vec![handle, size.clone(), size.clone(), size.clone()])],

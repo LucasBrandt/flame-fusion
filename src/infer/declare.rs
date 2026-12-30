@@ -129,12 +129,12 @@ impl Cx {
         self.env.insert("Self".to_string(), self_ty.clone());
     }
 
-    // (std.rsi and src/std say `T` where the real std says `T: ?Sized`.)
+    // (std.rsi and src/std say `T` where the real std says `T: ?Sized`, and `T: Sized` where that matters.)
     pub fn lower_bounds(&self, generics: &Vec<Generic>, user: bool) -> Vec<Generic> {
         let mut out = Vec::new();
         for g in generics {
             let bounds = g.bounds.iter().map(|b| self.lower(b)).collect();
-            out.push(Generic { name: g.name.clone(), bounds, const_ty: g.const_ty.clone(), default: None, maybe_unsized: g.maybe_unsized || !user, called: g.called.clone() });
+            out.push(Generic { name: g.name.clone(), bounds, const_ty: g.const_ty.clone(), default: None, maybe_unsized: g.maybe_unsized || !user && !g.bounds.iter().any(|b| is_con(b, "Sized")), called: g.called.clone() });
         }
         out
     }

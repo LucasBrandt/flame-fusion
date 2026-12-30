@@ -1015,8 +1015,9 @@ impl Gen {
         self.starts = user.starts.clone();
         self.async_bodies = user.async_bodies.clone();
         self.const_blocks = user.const_blocks.clone();
-        self.check_allocator(user);
         self.cx.any_memory = user.any_memory;
+        self.asked = !crate::heap::given().is_empty();
+        self.cx.asked = self.asked;
         self.find_clashes(user);
         self.register(prelude, false);
         self.register(user, true);

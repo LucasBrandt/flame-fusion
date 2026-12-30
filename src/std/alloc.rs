@@ -1,4 +1,7 @@
+use std::cmp::Ordering;
 use std::fmt;
+use std::hash::{Hash, Hasher};
+use std::mem::ManuallyDrop;
 use std::ops::{Deref, DerefMut};
 use std::ptr::{self, NonNull};
 
@@ -119,8 +122,9 @@ impl<A: Allocator> Drop for Held<'_, A> {
     }
 }
 
+// (An allocator is moved out of what a ManuallyDrop holds, which rustc would not have: here nothing else is done with that.)
 // `Box<T, A>` for any A but Global.
-pub struct BoxIn<T, A: Allocator> {
+pub struct BoxIn<T: ?Sized, A: Allocator> {
     at: NonNull<T>,
     full: bool, // `let x = *b;` leaves the memory
     alloc: A,
@@ -141,14 +145,6 @@ impl<T, A: Allocator> BoxIn<T, A> {
         }
     }
 
-    pub fn allocator(b: &Self) -> &A {
-        &b.alloc
-    }
-
-    pub fn as_ptr(b: &Self) -> *const T {
-        b.at.as_ptr()
-    }
-
     pub fn take_out(&mut self) -> T {
         self.full = false;
         unsafe { self.at.as_ptr().read() }
@@ -160,47 +156,102 @@ impl<T, A: Allocator> BoxIn<T, A> {
     }
 }
 
-impl<T, A: Allocator> Deref for BoxIn<T, A> {
+impl<T: ?Sized, A: Allocator> BoxIn<T, A> {
+    pub fn allocator(b: &Self) -> &A {
+        &b.alloc
+    }
+
+    pub fn as_ptr(b: &Self) -> *const T {
+        b.at.as_ptr()
+    }
+
+    pub fn as_mut_ptr(b: &mut Self) -> *mut T {
+        b.at.as_ptr()
+    }
+
+    pub unsafe fn from_raw_in(p: *mut T, alloc: A) -> Self {
+        BoxIn { at: NonNull::new_unchecked(p), full: true, alloc }
+    }
+
+    pub fn into_raw(b: Self) -> *mut T {
+        let b = ManuallyDrop::new(b);
+        b.at.as_ptr()
+    }
+
+    pub fn leak<'a>(b: Self) -> &'a mut T {
+        unsafe { &mut *BoxIn::into_raw(b) }
+    }
+}
+
+impl<T, A: Allocator> BoxIn<[T], A> {
+    pub fn into_vec(self) -> VecIn<T, A> {
+        let b = ManuallyDrop::new(self);
+        let n = b.at.len();
+        VecIn { at: b.at.cast(), cap: if Layout::new::<T>().size() == 0 { 0 } else { n }, len: n, alloc: b.alloc }
+    }
+}
+
+impl<T: ?Sized, A: Allocator> Deref for BoxIn<T, A> {
     type Target = T;
     fn deref(&self) -> &T {
         unsafe { self.at.as_ref() }
     }
 }
 
-impl<T, A: Allocator> DerefMut for BoxIn<T, A> {
+impl<T: ?Sized, A: Allocator> DerefMut for BoxIn<T, A> {
     fn deref_mut(&mut self) -> &mut T {
         unsafe { self.at.as_mut() }
     }
 }
 
-impl<T, A: Allocator> Drop for BoxIn<T, A> {
+impl<T: ?Sized, A: Allocator> Drop for BoxIn<T, A> {
     fn drop(&mut self) {
-        let _held = Held(&self.alloc, self.at.cast(), Layout::new::<T>());
+        let _held = Held(&self.alloc, self.at.cast(), Layout::for_value(unsafe { self.at.as_ref() }));
         if self.full {
             unsafe { ptr::drop_in_place(self.at.as_ptr()) }
         }
     }
 }
 
-impl<T: fmt::Debug, A: Allocator> fmt::Debug for BoxIn<T, A> {
+impl<T: fmt::Debug + ?Sized, A: Allocator> fmt::Debug for BoxIn<T, A> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(&**self, f)
     }
 }
 
-impl<T: fmt::Display, A: Allocator> fmt::Display for BoxIn<T, A> {
+impl<T: fmt::Display + ?Sized, A: Allocator> fmt::Display for BoxIn<T, A> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Display::fmt(&**self, f)
     }
 }
 
-impl<T: Clone, A: Allocator + Clone> Clone for BoxIn<T, A> {
+impl<T: Clone + Sized, A: Allocator + Clone> Clone for BoxIn<T, A> {
     fn clone(&self) -> Self {
         BoxIn::new_in((**self).clone(), self.alloc.clone())
     }
+
+    fn clone_from(&mut self, from: &Self) {
+        (**self).clone_from(&**from);
+    }
 }
 
-impl<T: PartialEq, A: Allocator> PartialEq for BoxIn<T, A> {
+impl<T: Clone, A: Allocator + Clone> Clone for BoxIn<[T], A> {
+    fn clone(&self) -> Self {
+        let mut v = VecIn::with_capacity_in((**self).len(), self.alloc.clone());
+        v.extend_from_slice(&**self);
+        v.into_boxed_slice()
+    }
+
+    fn clone_from(&mut self, from: &Self) {
+        if (**self).len() == (**from).len() {
+            (**self).clone_from_slice(&**from);
+        } else {
+            *self = from.clone();
+        }
+    }
+}
+
+impl<T: PartialEq + ?Sized, A: Allocator> PartialEq for BoxIn<T, A> {
     fn eq(&self, other: &Self) -> bool {
         **self == **other
     }
@@ -223,6 +274,52 @@ impl<T, A: Allocator> VecIn<T, A> {
         let mut v = VecIn::new_in(alloc);
         v.resize_to(n);
         v
+    }
+
+    pub fn with_capacity_zeroed_in(n: usize, alloc: A) -> Self {
+        let mut v = VecIn::new_in(alloc);
+        let layout = v.layout(n);
+        if layout.size() != 0 {
+            match v.alloc.allocate_zeroed(layout) {
+                Ok(p) => v.at = p.cast(),
+                Err(_) => handle_alloc_error(layout),
+            }
+            v.cap = n;
+        }
+        v
+    }
+
+    pub unsafe fn from_raw_parts_in(p: *mut T, len: usize, cap: usize, alloc: A) -> Self {
+        VecIn { at: NonNull::new_unchecked(p), cap, len, alloc }
+    }
+
+    pub fn into_boxed_slice(self) -> BoxIn<[T], A> {
+        let mut v = self;
+        v.shrink_to_fit();
+        let v = ManuallyDrop::new(v);
+        unsafe { BoxIn::from_raw_in(ptr::slice_from_raw_parts_mut(v.at.as_ptr(), v.len), v.alloc) }
+    }
+
+    pub fn leak<'a>(self) -> &'a mut [T] {
+        let v = ManuallyDrop::new(self);
+        unsafe { std::slice::from_raw_parts_mut(v.at.as_ptr(), v.len) }
+    }
+
+    pub unsafe fn set_len(&mut self, n: usize) {
+        self.len = n;
+    }
+
+    // The last one is `x` itself.
+    pub fn resize(&mut self, n: usize, x: T) where T: Clone {
+        if n <= self.len {
+            self.truncate(n);
+            return;
+        }
+        self.reserve(n - self.len);
+        while self.len + 1 < n {
+            self.push(x.clone());
+        }
+        self.push(x);
     }
 
     fn resize_to(&mut self, n: usize) {
@@ -409,11 +506,81 @@ impl<T: Clone, A: Allocator + Clone> Clone for VecIn<T, A> {
         v.extend_from_slice(self.as_slice());
         v
     }
+
+    fn clone_from(&mut self, from: &Self) {
+        self.truncate(from.len);
+        let (first, rest) = from.as_slice().split_at(self.len);
+        self.as_mut_slice().clone_from_slice(first);
+        self.extend_from_slice(rest);
+    }
 }
 
 impl<T: PartialEq, A: Allocator, B: Allocator> PartialEq<VecIn<T, B>> for VecIn<T, A> {
     fn eq(&self, other: &VecIn<T, B>) -> bool {
         self.as_slice() == other.as_slice()
+    }
+}
+
+macro_rules! like_slices {
+    ($($to:ty: $(($($more:tt)*))? $x:ident => $all:expr;)*) => {
+        $(impl<T: PartialEq, A: Allocator $(, $($more)*)?> PartialEq<$to> for VecIn<T, A> {
+            fn eq(&self, other: &$to) -> bool {
+                let $x = other;
+                self.as_slice() == $all
+            }
+        }
+
+        impl<T: PartialEq, A: Allocator $(, $($more)*)?> PartialEq<VecIn<T, A>> for $to {
+            fn eq(&self, other: &VecIn<T, A>) -> bool {
+                let $x = self;
+                $all == other.as_slice()
+            }
+        })*
+    };
+}
+
+like_slices! {
+    [T]: x => x;
+    &[T]: x => *x;
+    &mut [T]: x => &**x;
+    [T; N]: (const N: usize) x => &x[..];
+    &[T; N]: (const N: usize) x => &x[..];
+}
+
+impl<T: Eq, A: Allocator> Eq for VecIn<T, A> {}
+
+impl<T: Eq + ?Sized, A: Allocator> Eq for BoxIn<T, A> {}
+
+macro_rules! by_what_is_in_it {
+    ($($of:ident $(+ $sized:ident)?, $inside:ident;)*) => {
+        $(impl<T: PartialOrd $(+ ?$sized)?, A: Allocator> PartialOrd for $of<T, A> {
+            fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+                self.$inside().partial_cmp(other.$inside())
+            }
+        }
+
+        impl<T: Ord $(+ ?$sized)?, A: Allocator> Ord for $of<T, A> {
+            fn cmp(&self, other: &Self) -> Ordering {
+                self.$inside().cmp(other.$inside())
+            }
+        }
+
+        impl<T: Hash $(+ ?$sized)?, A: Allocator> Hash for $of<T, A> {
+            fn hash<H: Hasher>(&self, state: &mut H) {
+                self.$inside().hash(state)
+            }
+        })*
+    };
+}
+
+by_what_is_in_it! {
+    VecIn, as_slice;
+    BoxIn + Sized, deref;
+}
+
+impl<T, A: Allocator> AsRef<[T]> for VecIn<T, A> {
+    fn as_ref(&self) -> &[T] {
+        self.as_slice()
     }
 }
 

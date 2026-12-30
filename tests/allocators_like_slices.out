@@ -1,0 +1,21 @@
+allocate 3
+7 3 [7, 9]
+17
+[9, 7, 1] true
+true
+[10, 8, 2] true
+true
+free 3
+allocate 3
+allocate 2
+free 3
+allocate 2
+[1, 5] true 2
+allocate 2
+[1, 5] Equal
+free 2
+free 2
+free 2
+allocate 3
+32 32 32 16 24
+free 3

@@ -16,6 +16,7 @@ const FILES: &[(&str, &str)] = &[
     ("fs", include_str!("std/fs.rs")),
     ("hash", include_str!("std/hash.rs")),
     ("future", include_str!("std/future.rs")),
+    ("heap", include_str!("std/heap.rs")), // see src/heap.rs
     ("hint", include_str!("std/hint.rs")),
     ("intrinsics", include_str!("std/intrinsics.rs")),
     ("io", include_str!("std/io.rs")),
@@ -68,7 +69,7 @@ pub fn makers(name: &str) -> &[&str] {
         "std::UdpSocket" => &["std::UdpSocket"],
         "std::OwnedFd" => &["std::OwnedFd"],
         "std::DropGuard" => &["std::DropGuard"],
-        "std::BoxIn" | "std::VecIn" | "std::VecInIter" | "std::Held" => &["new_in", "with_capacity_in", "try_new_in"],
+        "std::BoxIn" | "std::VecIn" | "std::VecInIter" | "std::Held" => &["new_in", "with_capacity_in", "try_new_in", "std::Given"],
         "std::BufWriter" => &["std::BufWriter", "std::LineWriter"],
         "std::ChildStdin" | "std::ChildStdout" | "std::ChildStderr" | "std::Stdio" => &["std::Command"],
         "std::PipeReader" | "std::PipeWriter" => &["pipe", "std::io::pipe"],
@@ -111,6 +112,7 @@ pub fn mentions(toks: &Vec<Tok>, wanted: &mut Vec<usize>) {
                 "subslice_range" | "substr_range" => "range",
                 "file_as_c_str" => "location",
                 "Allocator" | "AllocError" | "Global" | "System" => "alloc",
+                "heap" => continue, // comes by itself, if at all: see `library_of`
                 "alloc" => continue, // mostly the crate, and of that std.rsi has the rest
                 _ if !in_use && !(i + 1 < toks.len() && toks[i + 1].text == "::") => continue,
                 // `hash_map::RandomState` lives in `hash` too.
@@ -132,6 +134,9 @@ pub fn mentions(toks: &Vec<Tok>, wanted: &mut Vec<usize>) {
 // The source of a crate called std, with the files that were mentioned and what they need.
 pub fn library_of(wanted: Vec<usize>, krate: usize) -> Vec<Tok> {
     let mut wanted = wanted;
+    if !crate::heap::given().is_empty() {
+        wanted.extend(FILES.iter().enumerate().filter(|(k, f)| ["alloc", "heap"].contains(&f.0) && !wanted.contains(k)).map(|(k, _)| k).collect::<Vec<_>>());
+    }
     let mut out = Vec::new();
     let mut next = 0;
     while next < wanted.len() {

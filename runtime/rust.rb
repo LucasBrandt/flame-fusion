@@ -5268,12 +5268,31 @@ module Rust
 
     def initialize(name = nil, &body)
       @thread, @m = ThreadHandle.new(name), ::Thread::Mutex.new
-      @task = ::Thread.new do
+      @task = JoinHandle.start do
         ::Thread.current.report_on_exception = false
         @thread.adopt
         finish(run(body))
       ensure
         LocalKey.finish
+      end
+    end
+
+    # Ruby counts the stack of a new thread as if it were garbage to come. Where stacks are large (see `Rust.run`) each
+    # thread would have it go through all objects; so whoever makes many tells it to forget about them.
+    def self.start(&)
+      size = (@stack ||= ENV["RUBY_THREAD_VM_STACK_SIZE"].to_i)
+      return ::Thread.new(&) if size < 1 << 24 || (@started = @started.to_i + 1) < 20
+      @forget ||= begin
+        Rust.load_fiddle
+        ::Fiddle::Function.new(::Fiddle::Handle::DEFAULT["rb_gc_adjust_memory_usage"], [::Fiddle::TYPE_LONG_LONG], ::Fiddle::TYPE_VOID, need_gvl: true)
+      rescue ::LoadError, ::StandardError
+        ->(_) {}
+      end
+      paused = ::GC.disable
+      begin
+        ::Thread.new(&).tap { @forget.call(-size) }
+      ensure
+        ::GC.enable unless paused
       end
     end
 

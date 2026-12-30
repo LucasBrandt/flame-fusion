@@ -1,0 +1,3 @@
+allocate 3
+[2, 9]
+free 3
