@@ -16,6 +16,9 @@ pub struct Homes {
 impl Homes {
     // What std itself calls the types of src/std/*.rs; everything else keeps its name.
     fn public<'a>(&'a self, name: &'a str) -> &'a str {
+        if name == crate::ast::NEVER {
+            return "!";
+        }
         match self.paths.get(name) {
             Some(p) if name.starts_with("std::") && p.starts_with("std::") => p,
             _ => name,

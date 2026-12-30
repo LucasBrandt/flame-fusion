@@ -14,6 +14,25 @@ use crate::tokens::tokens_text;
 use crate::names::named_field;
 use crate::modules::{group_end, item_at, visibility, Modules};
 
+// `global_asm!("nop")`: without a label, nobody can get there. At its opening bracket.
+pub fn does_nothing(toks: &[Tok], at: usize) -> bool {
+    let texts = toks[at + 1..].iter().take_while(|t| t.kind == T::Str || t.text == ",").filter(|t| t.kind == T::Str);
+    let mut lines = texts.clone().flat_map(|t| t.text.lines()).map(|l| l.split("//").next().unwrap_or("").trim()).filter(|l| !l.is_empty());
+    texts.clone().count() > 0 && lines.all(|l| l.starts_with(|c: char| c.is_ascii_lowercase()) && !l.contains([':', ';']))
+}
+
+// An operand of an `asm!`: a register, a number or somewhere to go.
+#[derive(Clone, Default)]
+struct AsmOperand {
+    name: String,
+    how: String, // in, inout, const, ..
+    from: Vec<Tok>,
+    to: Vec<Tok>,
+    wide: bool, // a vreg
+    used: bool,
+    written: bool,
+}
+
 pub struct Parser {
     pub toks: Vec<Tok>,
     pub pos: usize,
@@ -1251,6 +1270,8 @@ impl Parser {
                     self.prog.consts.push(c);
                 }
                 self.pos += 1;
+            } else if name == "global_asm" && does_nothing(&self.toks, self.pos) {
+                self.pos = group_end(&self.toks, self.pos);
             } else if ["asm", "global_asm", "naked_asm"].contains(&name.as_str()) {
                 die(line, "there is no assembler in Ruby");
             } else {
@@ -1734,7 +1755,6 @@ impl Parser {
         if self_ty == Ty::Param("!".to_string()) {
             // Only in a program that asks what `!` can do is that a type by itself.
             if !self.prog.enums.iter().any(|e| e.name == NEVER) {
-                self.prog.homes.paths.insert(NEVER.to_string(), "!".to_string());
                 self.prog.enums.push(EnumDef { name: NEVER.to_string(), generics: Vec::new(), variants: Vec::new(), derives: Vec::new(), repr: Vec::new(), open: false });
             }
             self_ty = con(NEVER);
@@ -3935,7 +3955,8 @@ impl Parser {
     }
 
     // The operands of an `asm!` up to `end`, if it holds nothing but instructions that src/std/arch.rs knows: a block that
-    // does the same takes its place. `fadd {0:h}, {1:h}, {2:h}` is `r0 = asm_fadd_h(r1, r2)`.
+    // does the same takes its place. `fadd {0:h}, {1:h}, {2:h}` is `r0 = asm_fadd_h(r1, r2)`. False as well if it would
+    // read what nobody has written, which can be anything.
     fn instructions(&mut self, end: usize) -> bool {
         let line = self.line();
         let start = self.pos;
@@ -3945,58 +3966,120 @@ impl Parser {
             self.pos += 1;
             self.eat(",");
         }
-        let (mut names, mut before, mut after) = (Vec::new(), Vec::new(), Vec::new());
+        let mut regs: Vec<AsmOperand> = Vec::new();
         let words = |text: String| crate::lexer::lex(&text, 0, line).into_iter().filter(|t| t.kind != T::Eof).collect::<Vec<Tok>>();
         while self.pos + 1 < end {
-            let named = self.is_at(1, "=");
-            let name = if named { self.toks[self.pos].text.clone() } else { names.len().to_string() };
-            self.pos += if named { 2 } else { 0 };
             let how = self.toks[self.pos].text.clone();
-            if how == "options" {
-                break;
-            }
-            let (reads, writes) = (["in", "inout", "inlateout"].contains(&how.as_str()), ["out", "lateout", "inout", "inlateout"].contains(&how.as_str()));
-            if !reads && !writes || !self.is_at(1, "(") || !self.is_at(2, "vreg") || !self.is_at(3, ")") {
-                self.pos = start;
-                return false;
-            }
-            self.pos += 4;
-            let at = self.pos;
-            if !self.eat("_") {
-                self.expr();
-            }
-            let mut place = at..self.pos;
-            let r = format!("asm_r{}", names.len());
-            if reads {
-                before.extend(words(format!("let mut {} = ::core::arch::aarch64::AsmReg::put(", r)));
-                before.extend(self.toks[at..self.pos].iter().cloned());
-                before.extend(words(");".to_string()));
-            } else {
-                before.extend(words(format!("let mut {} = 0u128;", r)));
-            }
-            if self.eat("=>") {
-                let at = self.pos;
-                if !self.eat("_") {
-                    self.expr();
+            if how == "options" || how == "clobber_abi" {
+                let close = group_end(&self.toks, self.pos + 1);
+                if self.toks[self.pos..close].iter().any(|t| t.text == "noreturn") {
+                    break;
                 }
-                place = at..self.pos;
+                self.pos = close;
+                self.eat(",");
+                continue;
             }
-            if writes && self.toks[place.start].text != "_" {
-                after.extend(self.toks[place].iter().cloned());
-                after.extend(words(format!("= ::core::arch::aarch64::AsmReg::take({});", r)));
+            let named = self.is_at(1, "=");
+            let mut r = AsmOperand { name: if named { how } else { regs.len().to_string() }, ..AsmOperand::default() };
+            self.pos += if named { 2 } else { 0 };
+            r.how = self.advance();
+            match r.how.as_str() {
+                "in" | "inout" | "inlateout" | "out" | "lateout" if self.is("(") && self.is_at(2, ")") => {
+                    let class = self.toks[self.pos + 1].clone();
+                    if class.kind == T::Str {
+                        r.name = class.text.replacen('w', "x", 1); // `x0` is there as `w0`, too
+                    }
+                    r.wide = class.text == "vreg";
+                    self.pos += 3;
+                    r.from = self.asm_value();
+                    r.to = if self.eat("=>") { self.asm_value() } else { r.from.clone() };
+                    let general = class.text == "reg" || class.kind == T::Str && r.name.starts_with('x');
+                    if !r.wide && !general && (r.how.starts_with("in") || r.to[0].text != "_") {
+                        break;
+                    }
+                }
+                "const" => r.from = self.asm_value(),
+                "label" => {
+                    let at = self.pos;
+                    self.block();
+                    r.from = self.toks[at..self.pos].to_vec();
+                }
+                _ => break,
             }
-            names.push(name);
+            regs.push(r);
             self.eat(",");
         }
+        let all = self.pos + 1 >= end;
         self.pos = start;
-        for text in texts.iter().flat_map(|t| t.lines()).map(str::trim).filter(|t| !t.is_empty()) {
-            let Some((op, operands)) = text.split_once(' ') else { return false };
-            let (mut regs, mut views) = (Vec::new(), Vec::new());
-            for operand in operands.split(',') {
-                let Some((name, view)) = operand.trim().strip_prefix('{').and_then(|o| o.split_once(':')) else { return false };
-                let Some(at) = names.iter().position(|n| n == name) else { return false };
-                regs.push(format!("asm_r{}", at));
-                views.push(view.strip_prefix("v}.").or(view.strip_suffix('}')).unwrap_or(view).to_string());
+        if texts.is_empty() || !all {
+            return false;
+        }
+        let mut made = Vec::new();
+        let mut last = Vec::new();
+        let (mut next, mut late) = (0, false);
+        for text in texts.iter().flat_map(|t| t.lines()).map(|t| t.split("//").next().unwrap_or("").trim()).filter(|t| !t.is_empty()) {
+            if let Some(remark) = text.strip_prefix("/*").and_then(|t| t.strip_suffix("*/")).filter(|t| !t.contains("*/")) {
+                next += remark.matches("{}").count(); // `/* {} */`, for what only has to be somewhere
+                continue;
+            }
+            if !last.is_empty() {
+                return false;
+            }
+            let (op, operands) = text.split_once(char::is_whitespace).unwrap_or((text, ""));
+            if ["nop", "yield", "isb", "dmb", "dsb"].contains(&op) {
+                continue; // waits for other cores to see what this one has done
+            }
+            let (mut args, mut views) = (Vec::new(), Vec::new());
+            for (i, operand) in operands.split(',').map(str::trim).enumerate() {
+                let inner = operand.strip_prefix('{').and_then(|o| o.split_once('}'));
+                let (name, view) = match inner {
+                    Some((o, rest)) => o.split_once(':').map(|(n, v)| (n.to_string(), format!("{}{}", v, rest))).unwrap_or((o.to_string(), rest.to_string())),
+                    None => (operand.replacen('w', "x", 1), operand[..operand.len().min(1)].to_string()),
+                };
+                let name = if name.is_empty() && inner.is_some() { {
+                    next += 1;
+                    (next - 1).to_string()
+                } } else { name };
+                let Some(at) = regs.iter().position(|r| r.name == name) else {
+                    let number = operand.trim_start_matches('#');
+                    if inner.is_some() || i == 0 || number.is_empty() || !number.chars().all(|c| c.is_ascii_digit()) {
+                        return false;
+                    }
+                    args.push(words(number.to_string()));
+                    continue;
+                };
+                let r = &mut regs[at];
+                if r.how == "label" && op == "b" && i == 0 && operands.matches(',').count() == 0 {
+                    last = r.from.clone();
+                    continue;
+                }
+                if r.how == "const" && i > 0 && view.is_empty() {
+                    args.push([words("(".to_string()), r.from.clone(), words(") as i64 as u64 as u128".to_string())].concat());
+                    continue;
+                }
+                if r.from.is_empty() && r.to.is_empty() {
+                    return false;
+                }
+                let writes = i == 0;
+                r.written = r.written || writes && op != "fcvtn2";
+                r.used = true;
+                let known = match r.how.as_str() {
+                    "in" => !writes && !late, // a lateout may be in the same register
+                    "out" | "lateout" => r.written,
+                    _ => true,
+                };
+                if !known || !r.wide && !["", "x", "w"].contains(&view.as_str()) {
+                    return false;
+                }
+                args.push(words(format!("asm_r{}", at)));
+                views.push(if r.wide { view.strip_prefix("v.").unwrap_or(&view).to_string() } else if view == "w" { view } else { "x".to_string() });
+            }
+            if !last.is_empty() {
+                continue;
+            }
+            late = late || regs.iter().any(|r| r.how.contains("late") && r.written);
+            if views.is_empty() {
+                return false;
             }
             if views.iter().all(|v| *v == views[0]) {
                 views.truncate(1);
@@ -4005,15 +4088,51 @@ impl Parser {
             if !crate::library::has_instruction(&name) {
                 return false;
             }
-            let args = if op == "fcvtn2" { regs.join(", ") } else { regs[1..].join(", ") };
-            before.extend(words(format!("{} = ::core::arch::aarch64::{}({});", regs[0], name, args)));
+            made.extend(args[0].clone());
+            made.extend(words(format!("= ::core::arch::aarch64::{}(", name)));
+            for a in &args[usize::from(op != "fcvtn2")..] {
+                made.extend(a.iter().cloned());
+                made.extend(words(",".to_string()));
+            }
+            made.extend(words(");".to_string()));
         }
-        if texts.is_empty() {
-            return false;
+        let (mut body, mut after) = (words("{".to_string()), Vec::new());
+        for (i, r) in regs.iter().enumerate().filter(|(_, r)| r.how != "const" && r.how != "label") {
+            let of = if r.wide { "AsmReg" } else { "AsmGeneral" };
+            let blank = |t: &Vec<Tok>| t.len() == 1 && t[0].text == "_";
+            if !r.how.contains("out") && !r.used {
+                body.extend(words(format!("let asm_r{} =", i)));
+                body.extend(r.from.iter().cloned());
+                body.extend(words(";".to_string()));
+                continue;
+            }
+            if r.how.starts_with("in") {
+                body.extend(words(format!("let mut asm_r{} = ::core::arch::aarch64::{}::put(", i, of)));
+                body.extend(r.from.iter().cloned());
+                body.extend(words(");".to_string()));
+            } else {
+                body.extend(words(format!("let mut asm_r{} = 0u128;", i)));
+            }
+            if r.how.contains("out") && !blank(&r.to) {
+                if !r.how.starts_with("in") && !r.written {
+                    return false;
+                }
+                after.extend(r.to.iter().cloned());
+                after.extend(words(format!("= ::core::arch::aarch64::{}::take(asm_r{});", of, i)));
+            }
         }
-        let body = [words("{".to_string()), before, after, words("}".to_string())].concat();
+        body.extend([made, after, last, words("}".to_string())].concat());
         self.splice(end, body, true);
         true
+    }
+
+    // The tokens of an operand of `asm!`: an expression, or `_`.
+    fn asm_value(&mut self) -> Vec<Tok> {
+        let at = self.pos;
+        if !self.eat("_") {
+            self.expr();
+        }
+        self.toks[at..self.pos].to_vec()
     }
 
     // Before 2021 a lone argument to `panic!` was no format string: a literal was the message as it

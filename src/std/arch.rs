@@ -575,6 +575,44 @@ pub mod aarch64 {
         if r.is_nan() { 0x7e00 } else { double_to_half(r) }
     }
 
+    // The general registers. Of what is above the 32 bits of an i32 nobody knows, which has a bit of its own here.
+    pub trait AsmGeneral {
+        fn put(self) -> u128;
+        fn take(r: u128) -> Self;
+    }
+    #[rb("raise(Rust::Unsupported, \"the upper half of a register that was given 32 bits can be anything\")")]
+    fn no_upper_half() -> !;
+    macro_rules! in_general {
+        ($($t:ident)* , $($s:ident)*) => {
+            $(impl AsmGeneral for $t {
+                fn put(self) -> u128 { self as u64 as u128 }
+                fn take(r: u128) -> $t { if r >> 64 != 0 { no_upper_half() } else { r as u64 as $t } }
+            })*
+            $(impl AsmGeneral for $s {
+                fn put(self) -> u128 { self as u32 as u128 | 1 << 64 }
+                fn take(r: u128) -> $s { r as u32 as $s }
+            })*
+        };
+    }
+    in_general! { u64 i64 usize isize, u32 i32 }
+    macro_rules! on_general {
+        ($($x:ident $w:ident |$($a:ident),*| $e:expr;)*) => { $(
+            // Up to bit 31 these only go by what is there; above, it is as unknown as before.
+            pub fn $x($($a: u128),*) -> u128 { let open = $($a |)* 0; $(let $a = $a as u64;)* $e as u128 | open >> 64 << 64 }
+            pub fn $w($($a: u128),*) -> u128 { $(let $a = $a as u32;)* $e as u128 }
+        )* };
+    }
+    on_general! {
+        asm_mov_x asm_mov_w |x| x;
+        asm_add_x asm_add_w |x, y| x.wrapping_add(y);
+        asm_sub_x asm_sub_w |x, y| x.wrapping_sub(y);
+        asm_mul_x asm_mul_w |x, y| x.wrapping_mul(y);
+        asm_and_x asm_and_w |x, y| x & y;
+        asm_orr_x asm_orr_w |x, y| x | y;
+        asm_eor_x asm_eor_w |x, y| x ^ y;
+        asm_mvn_x asm_mvn_w |x| !x;
+        asm_neg_x asm_neg_w |x| x.wrapping_neg();
+    }
     macro_rules! on_floats {
         ($($d:ident $s:ident |$($x:ident),*| $e:expr;)*) => { $(
             pub fn $d($($x: u128),*) -> u128 { $(let $x = <f64 as AsmReg>::take($x);)* AsmReg::put($e) }

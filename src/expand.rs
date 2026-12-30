@@ -426,7 +426,7 @@ impl Parser {
         };
         // rustc does not see these either.
         let text = text.trim_start_matches('\u{FEFF}').replace("\r\n", "\n");
-        self.rich_fns = self.rich_fns || text.contains(" mod ") || text.contains(" #[macro_export]");
+        self.rich_fns = self.rich_fns || ["  mod ", "{ mod ", "] mod ", "  pub mod ", " #[macro_export]"].iter().any(|s| text.contains(s));
         let base = add_file(path);
         note_text(base, &text);
         let mut toks = lex_for(&text, self.mods.krate, base + 1, self.mods.crates[self.mods.krate].hosts);
@@ -754,6 +754,7 @@ impl Parser {
                 self.pos = pos;
                 self.walk(body, place, out);
             }
+            "global_asm" if crate::parser::does_nothing(toks, i + 1) => {}
             "global_asm" => die(line, "there is no assembler in Ruby"),
             _ => {
                 self.unresolved.push((format!("macro `{}!`", name), line));
