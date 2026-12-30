@@ -97,11 +97,11 @@ Slots.landing do |over|
   run = lambda do |name, check|
     Thread.new do
       start = Slots.clock
-      out, good = check.call
+      said, good = check.call # not `out`: that is one variable for all threads
       # What /usr/bin/time says.
-      cpu = out.slice!(/^real +[\d.]+\nuser +([\d.]+)\nsys +([\d.]+)\n\z/) ? $1.to_f + $2.to_f : 0
-      File.write(File.join(CLEAN, "target/#{name.tr("/ ", "--")}.log"), out)
-      finished << [name, out, good, Slots.clock - start, cpu]
+      cpu = said.slice!(/^real +[\d.]+\nuser +([\d.]+)\nsys +([\d.]+)\n\z/) ? $1.to_f + $2.to_f : 0
+      File.write(File.join(CLEAN, "target/#{name.tr("/ ", "--")}.log"), said)
+      finished << [name, said, good, Slots.clock - start, cpu]
     end
   end
   CHECKS.each { |name, check| run.(name, check) }
