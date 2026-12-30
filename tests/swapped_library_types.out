@@ -1,0 +1,45 @@
+Ok(10) Ok(20) Ok(21) Ok(11) Ok(12) Ok(22) Ok(13) receiver true
+sender true
+4 3
+sync sender true
+4 3
+handle true
+2 1
+1 2 2 1 1 2 1 mutex true
+1 2 2 1 1 2 1 rwlock true
+condvar true
+true true true true true true true barrier true
+false true true false false true false once true
+Some(1) None None Some(1) Some(1) None Some(1) oncelock true
+Some(1) None None Some(1) Some(1) None Some(1) oncecell true
+1 2 2 1 1 2 1 atomic true
+1 2 2 1 1 2 1 cell true
+1 2 2 1 1 2 1 refcell true
+1 2 2 1 1 2 1 arc true
+None None None None None None None weak true
+1s 2s 2s 1s 1s 2s 1s duration true
+0ns 1s 1s 0ns 0ns 1s 0ns instant true
+0ns 1s 1s 0ns 0ns 1s 0ns system true
+Some(3) Some(2) Some(2) Some(3) Some(3) Some(2) Some(3) heap true
+[1, 3] [2] [2] [1, 3] [1, 3] [2] [1, 3] deque true
+[1, 3] [2] [2] [1, 3] [1, 3] [2] [1, 3] list true
+{1: 3} {2: 4} {2: 4} {1: 3} {1: 3} {2: 4} {1: 3} map true
+{1, 3} {2, 4} {2, 4} {1, 3} {1, 3} {2, 4} {1, 3} set true
+{1: 3} {2: 4} {2: 4} {1: 3} {1: 3} {2: 4} {1: 3} hash true
+{1} {2} {2} {1} {1} {2} {1} hashset true
+"a" "b" "b" "a" "a" "b" "a" string true
+"a" "b" "b" "a" "a" "b" "a" path true
+"a" "b" "b" "a" "a" "b" "a" osstring true
+"a" "b" "b" "a" "a" "b" "a" cstring true
+"abcdefgh" "ijklmnop" "ijklmnop" "abcdefgh" "abcdefgh" "ijklmnop" "abcdefgh" chars true
+0..3 4..9 4..9 0..3 0..3 4..9 0..3 range true
+3 -1 -1 3 3 -1 3 fn true
+-2 -1 -1 -2 -2 -1 -2 boxfn true
+[1, 2] [3, 4] [3, 4] [1, 2] [1, 2] [3, 4] [1, 2] arr true
+(1, 'a') (2, 'b') (2, 'b') (1, 'a') (1, 'a') (2, 'b') (1, 'a') tuple true
+Cursor { inner: [1], pos: 0 } Cursor { inner: [2, 3], pos: 0 } Cursor { inner: [2, 3], pos: 0 } Cursor { inner: [1], pos: 0 } Cursor { inner: [1], pos: 0 } Cursor { inner: [2, 3], pos: 0 } Cursor { inner: [1], pos: 0 } cursor true
+1.2.3.4 127.0.0.1 127.0.0.1 1.2.3.4 1.2.3.4 127.0.0.1 1.2.3.4 ip true
+true false false true true false true thread id true
+Some("main") Some("main") Some("main") Some("main") Some("main") Some("main") Some("main") thread true
+"a" "b" "b" "a" "a" "b" "a" command true
+builder true

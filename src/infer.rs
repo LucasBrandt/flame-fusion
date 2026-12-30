@@ -466,7 +466,7 @@ impl Cx {
         let def = &self.defs[c.sig];
         if sig.user && !is_lib_line(def.line) {
             self.unsized_tags = sig.bounds.iter().filter(|g| g.maybe_unsized && !g.bounds.iter().any(|b| self.asks_sized(&con_name(b)))).map(|g| g.name.clone()).collect();
-            let sized = sig.self_kind == SelfKind::Value || def.needs_sized || self.asks_sized(&sig.trait_name);
+            let sized = sig.self_kind == SelfKind::Value && !sig.boxed && sig.recv.is_none() || def.needs_sized || self.asks_sized(&sig.trait_name);
             if sig.in_trait && !sized {
                 self.unsized_tags.insert("Self".to_string());
             }

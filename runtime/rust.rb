@@ -393,6 +393,15 @@ module Rust
     end
   end
 
+  # What it is when something else is put in its place through a `&mut`. (Nobody waits for it then, or has it at all.)
+  module Replaced
+    def replace(other)
+      (instance_variables - other.instance_variables).each { |iv| remove_instance_variable(iv) }
+      other.instance_variables.each { |iv| instance_variable_set(iv, other.instance_variable_get(iv)) }
+      self
+    end
+  end
+
   # The clones of an enum that nobody changes from the inside. Who moves a part out of one asks whether there are any.
   module SharedClones
     def deep_dup = frozen? ? self : (@shared = true; self)
@@ -5376,6 +5385,7 @@ module Rust
   end
 
   class Builder
+    include Replaced
     def name(s) = (@name = s; self)
     def stack_size(n) = (@size = n; self)
     def spawn(&f) = Ok[JoinHandle.new(checked, &f)]
@@ -5617,6 +5627,7 @@ module Rust
   end
 
   class Condvar
+    include Replaced
     def initialize = @cv = ::Thread::ConditionVariable.new
     def wait(g) = (@cv.wait(g.cell.m); g.cell.checked(g))
     def wait_while(g) = (@cv.wait(g.cell.m) while yield(g.v); g.cell.checked(g))
@@ -5629,6 +5640,7 @@ module Rust
   end
 
   class Barrier
+    include Replaced
     def initialize(n) = (@n, @here, @round, @m, @cv = n, 0, 0, ::Thread::Mutex.new, ::Thread::ConditionVariable.new)
     def fmt_debug(f) = f.write_str("Barrier { .. }")
 
@@ -5650,6 +5662,7 @@ module Rust
 
   # std::sync::Once, and what OnceLock and LazyLock are built on.
   class Once
+    include Replaced
     def deep_dup = self.class.new # only a constant's, which nobody has used
     def initialize = (@state, @m, @cv = :new, ::Thread::Mutex.new, ::Thread::ConditionVariable.new)
     def is_completed = @state == :done
@@ -5901,6 +5914,7 @@ module Rust
   end
 
   class Sender
+    include Replaced
     def initialize(c) = @c = c
     def send(x) = @c.send(x)
     def try_send(x) = @c.try_send(x)
@@ -5912,6 +5926,7 @@ module Rust
   class SyncSender < Sender; end
 
   class Receiver
+    include Replaced
     def initialize(c) = @c = c
     def recv = (x = @c.recv) == :closed ? Err[RecvError[]] : Ok[x[0]]
     def iter = Iter.new { pull }

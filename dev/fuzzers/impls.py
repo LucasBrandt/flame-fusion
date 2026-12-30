@@ -196,6 +196,9 @@ class Impls:
         if s.r.random() < .6: out += f" fn d(&self) -> String {{ {body(d, 'd')} }}"
         if s.r.random() < .5: out += f' fn m(&mut self) -> String {{ "m{n}".to_string() }}'
         if s.r.random() < .5 and p not in (("str",),) and p[0] != "[]": out += f' fn by(self) -> String where Self: Sized {{ format!("by{n} {{}}", self.w()) }}'
+        # Methods of the Box or Rc that the type is in.
+        if s.r.random() < .5: out += f' fn bx(self: Box<Self>) -> String {{ format!("bx{n} {{}}", self.{s.c("w", "d")}()) }}'
+        if s.r.random() < .5: out += f' fn rx(self: Rc<Self>) -> String {{ format!("rx{n} {{}}", self.{s.c("w", "d")}()) }}'
         return out + " }"
 
     def impl_a(s, p, n):
@@ -214,6 +217,10 @@ class Impls:
         if w:
             out += [f"W::w(&{x})", f"<{ty} as W>::w(&{x})", f"g(&{x})", f"g(&{x})", f"dy(&{x})", f"dy(&{x} as &dyn W)", f"both(&{x})", f"Some(&{x}).map(W::w).unwrap()", f"Some(&{x}).map(<{ty}>::w).unwrap()", f"G(&{x}).0.d()", f"h(&&{x})" if s.has(s.w, ("&", t)) else f"g(&{x})", f"H(&{x}).go()", f"<{ty}>::d(&{x})"]
             if s.copies(t): out += [f"gv({x})", f"{x}.by()", f"W::by({x})", f"gv({x})", f"cl(|| {x})", f"(move || {x})().w()", f"{{ let mut c = {x}; mu(&mut c) }}"]
+            if s.copies(t):
+                out += [f"Box::new({x}).bx()", f"bg({x})", f"bt(Box::new({x}))", f"bd({x})", f"Rc::new({x}).rx()", f"rg({x})", f"rd({x})", f"{{ let mut c = {x}; dm(&mut c) }}"]
+                if s.has(s.w, ("&mut", t)): out += [f"{{ let mut c = {x}; dm(&mut &mut c) }}", f"{{ let mut c = {x}; bg(&mut c) }}", f"{{ let mut c = {x}; bd(&mut c) }}", f"{{ let mut c = {x}; rd(&mut c) }}"]
+                if s.has(s.w, ("Box", t)): out += [f"bg(Box::new({x}))", f"bd(Box::new({x}))", f"rd(Box::new({x}))", f"Box::new(Box::new({x})).bx()", f"{{ let mut c = Box::new({x}); dm(&mut c) }}"]
         if a:
             out += [f'format!("{{:?}}", {x}.o())', f'format!("{{:?}}", A::o(&{x}))', f"ga(&{x})", f"<{ty}>::name()", f"<{ty} as A>::name()", f"<{ty} as A>::K.to_string()", f"<{ty}>::K.to_string()", f"ks(&{x})", f"tn(<{ty} as A>::O::default())"]
         return s.r.sample(out, min(len(out), s.r.randrange(4, 9)))
@@ -238,7 +245,7 @@ use std::{rc::Rc, cell::Cell, fmt::Debug};
 #[derive(Debug, Clone, PartialEq, Default)] struct S(i32);
 #[derive(Debug, Clone, Copy, PartialEq)] enum E { A, B(i32) }
 struct G<T>(T);
-trait W { fn w(&self) -> String; fn d(&self) -> String { format!("dflt {}", self.w()) } fn m(&mut self) -> String { format!("dm {}", self.w()) } fn by(self) -> String where Self: Sized { format!("dby {}", self.d()) } }
+trait W { fn w(&self) -> String; fn d(&self) -> String { format!("dflt {}", self.w()) } fn m(&mut self) -> String { format!("dm {}", self.w()) } fn by(self) -> String where Self: Sized { format!("dby {}", self.d()) } fn bx(self: Box<Self>) -> String { format!("dbx {}", self.w()) } fn rx(self: Rc<Self>) -> String { format!("drx {}", self.w()) } }
 trait A { type O: Debug + Default; const K: usize; fn o(&self) -> Self::O; fn name() -> String { "dflt".to_string() } }
 fn g<T: W + ?Sized>(x: &T) -> String { x.w() }
 fn gv<T: W>(mut x: T) -> String { let a = x.m(); a + &x.by() }
@@ -246,6 +253,12 @@ fn mu<T: W + ?Sized>(x: &mut T) -> String { x.m() }
 fn h<T: W + ?Sized>(x: &&T) -> String { x.w() + &(**x).d() }
 fn dy(x: &dyn W) -> String { x.d() + &x.w() }
 fn both<T: W>(x: &T) -> String { let y: &dyn W = x; format!("{} {}", y.w(), T::d(x)) }
+fn dm(x: &mut dyn W) -> String { x.m() + &x.w() }
+fn bg<T: W>(x: T) -> String { Box::new(x).bx() }
+fn bt<T: W>(x: Box<T>) -> String { T::bx(x) }
+fn bd<'a, T: W + 'a>(x: T) -> String { let b: Box<dyn W + 'a> = Box::new(x); b.bx() }
+fn rg<T: W>(x: T) -> String { Rc::new(x).rx() }
+fn rd<'a, T: W + 'a>(x: T) -> String { let b: Rc<dyn W + 'a> = Rc::new(x); b.w() + &b.rx() }
 fn cl<T: W>(f: impl Fn() -> T) -> String { f().w() }
 struct H<'a, T: W>(&'a T);
 impl<'a, T: W> H<'a, T> { fn go(&self) -> String { self.0.w() + &(*self.0).d() } }

@@ -234,11 +234,13 @@ impl Cx {
 
     // Every method called `name` that exists on exactly this type, best candidates first.
     // Only those that can be called as a method: `a.max(b)` is not some trait's `fn max() -> Self`.
-    pub(super) fn with_self(&self, ids: Vec<usize>) -> Vec<usize> {
+    // `around` is what the thing is in: `self: Box<Self>` and `self: Rc<Self>` take only that.
+    pub(super) fn with_self(&self, ids: Vec<usize>, around: &str) -> Vec<usize> {
         if ids.is_empty() {
             return ids;
         }
-        ids.into_iter().filter(|i| !self.sigs[*i].user || self.sigs[*i].self_kind != SelfKind::Static).collect()
+        let fits = |s: &Sig| s.self_kind != SelfKind::Static && (around == "Box" || !s.boxed) && (around == "Rc" || !s.recv.as_ref().is_some_and(|t| is_con(&strip(t), "Rc")));
+        ids.into_iter().filter(|i| !self.sigs[*i].user || fits(&self.sigs[*i])).collect()
     }
 
     // std.rsi knows methods that rustc would not find on this very type: they are unstable, those of some
@@ -1672,8 +1674,9 @@ impl Cx {
                 // With `impl<T: RngCore> Rng for T`, both would do.
                 let inner = self.deref_step(&self.tagged(&place)).unwrap();
                 let taken = match (self.probe(&place, name), self.tagged(&place)) {
-                    // Written as a type parameter, it is no reference as far as the caller can tell.
+                    // Written as a type parameter, it is no reference as far as the caller can tell. Nor in a Box.
                     (Some(_), Ty::Tag(_, _)) => true,
+                    (Some(_), t) if unboxed(&t).is_some_and(|x| self.is_written_as_param(&x)) => true,
                     // `impl Write for &mut [u8]`: a slice finds Vec's methods here, and should not.
                     (Some(c), _) => self.sigs[c.0].self_kind == SelfKind::Value || is_slice(&self.shallow(&inner)) && is_borrow(&self.sigs[c.0].self_ty),
                     (None, _) => false,
@@ -1696,20 +1699,23 @@ impl Cx {
             }
             let mut own = self.raw(&place);
             let mut arc = None;
+            let mut around = if chain.len() > 1 && is_con(&self.shallow(&chain[chain.len() - 2]), "Rc") { "Rc" } else { "" };
             while is_own(&own) {
-                if is_arc(&own) {
-                    arc = Some(own.clone());
-                }
-                let ids = self.with_self(self.lookup_own(&own, name));
+                let ids = self.with_self(self.lookup_own(&own, name), around);
                 if !ids.is_empty() {
                     return Some(self.found(ids[0], own, chain, false));
                 }
+                if is_arc(&own) {
+                    arc = Some(own.clone());
+                } else {
+                    around = if is_mark(&own, "Box") { "Box" } else { "" };
+                }
                 own = self.raw(&peel_one(&own));
             }
-            let mut ids = self.with_self(self.lookup(&cur, name));
+            let mut ids = self.with_self(self.lookup(&cur, name), around);
             if ids.is_empty() && self.deref_step(&cur).is_none() {
                 self.lenient.set(true);
-                ids = self.with_self(self.lookup(&cur, name));
+                ids = self.with_self(self.lookup(&cur, name), around);
                 self.lenient.set(false);
             }
             let is_method = |id: &usize| self.sigs[*id].self_kind != SelfKind::Static;
@@ -1724,7 +1730,7 @@ impl Cx {
                 if self.sigs[*id].user && (!by_value || !self.sigs[*id].trait_name.is_empty()) && !nearer_than {
                     let nearer = match self.by_bound(x, name) {
                         Some((id, _, _)) => Some(id),
-                        None => self.with_self(self.lookup(x, name)).first().copied(),
+                        None => self.with_self(self.lookup(x, name), "").first().copied(),
                     };
                     // What Vec has, a slice need not have.
                     let nearer = nearer.filter(|i| !is_slice(&self.shallow(x)) || is_slice(&self.sigs[*i].self_ty) || !is_con(&self.sigs[*i].self_ty, "Vec") || for_slices(&self.sigs[*i]));
@@ -1773,7 +1779,7 @@ impl Cx {
                         }
                     }
                     for by in ways {
-                        let ids = self.with_self(self.lookup(&by, name));
+                        let ids = self.with_self(self.lookup(&by, name), "");
                         if !ids.is_empty() && self.sigs[ids[0]].user && self.sigs[ids[0]].self_kind == SelfKind::Value {
                             return Some(self.found(ids[0], by, chain, false));
                         }

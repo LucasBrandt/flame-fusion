@@ -146,7 +146,8 @@ impl Cx {
             }
         }
         if res.bound.is_none() && self.sigs[res.callee.sig].name == name {
-            let mut ids = self.with_self(self.lookup(&res.recv, name));
+            let mut ids = self.lookup(&res.recv, name);
+            ids.retain(|i| !self.sigs[*i].user || self.sigs[*i].self_kind != SelfKind::Static);
             let s = self.sigs[res.callee.sig].clone();
             if s.user {
                 // Which trait it is of has been decided; which of the impls has not.
