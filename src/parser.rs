@@ -2246,14 +2246,14 @@ impl Parser {
                     bounds.extend(self.bounds());
                 }
                 let marked = self.low;
-                return self.object(bounds, marked);
+                return self.object(bounds, marked, true);
             }
         }
         t
     }
 
     // `dyn A + B`: what is inside the box is known by its first real trait.
-    fn object(&mut self, bounds: Vec<Ty>, marked: bool) -> Ty {
+    fn object(&mut self, bounds: Vec<Ty>, marked: bool, is_dyn: bool) -> Ty {
         // `dyn A + Send` is `dyn A` to everybody but type_name and TypeId.
         let mut also: Vec<String> = Vec::new();
         for b in &bounds {
@@ -2263,7 +2263,7 @@ impl Parser {
             }
         }
         let real = bounds.iter().any(|b| !matches!(b, Ty::Con(n, _) if AUTO.contains(&n.as_str())));
-        let mut plain = self.plain_object(bounds, marked);
+        let mut plain = self.plain_object(bounds, marked, is_dyn);
         also.sort();
         if !real && !also.is_empty() {
             plain = con(&format!("dyn {}", also.remove(0))); // whichever was first: `dyn Send + Sync` and `dyn Sync + Send` are one type
@@ -2279,7 +2279,7 @@ impl Parser {
         if self.lives.fine { Ty::Con("object".to_string(), vec![t, con1(&format!("dyn {}", name), says)]) } else { t }
     }
 
-    fn plain_object(&mut self, bounds: Vec<Ty>, marked: bool) -> Ty {
+    fn plain_object(&mut self, bounds: Vec<Ty>, marked: bool, is_dyn: bool) -> Ty {
         let markers = ["Send", "Sync", "Unpin", "Copy", "Clone"];
         let iterators = ["Iterator", "IntoIterator", "DoubleEndedIterator", "ExactSizeIterator", "FusedIterator"];
         // Whichever of them says what the items are.
@@ -2293,7 +2293,7 @@ impl Parser {
                 Ty::Con(name, _) if markers.contains(&name.as_str()) => self.vague = name.clone(),
                 Ty::Con(name, _) if iterators.contains(&name.as_str()) => {
                     let item = item.unwrap_or(con("_"));
-                    return self.instead_of(name, con1("=Item", item.clone()), con1("Iter", item));
+                    return self.instead_of(name, con1("=Item", item.clone()), if is_dyn { Ty::Con("Iter".to_string(), vec![item, con("boxed")]) } else { con1("Iter", item) });
                 }
                 Ty::Con(name, args) if name == "Future" => {
                     return match &args[0] {
@@ -2453,7 +2453,7 @@ impl Parser {
                 return con(&name);
             }
             let once = bounds.contains(&con("FnOnce"));
-            let t = self.object(bounds, marked);
+            let t = self.object(bounds, marked, is_dyn);
             return if once { con1("once", t) } else { t };
         }
         let extern_fn = self.is("extern") || (self.is("unsafe") && (self.is_at(1, "fn") || self.is_at(1, "extern")));

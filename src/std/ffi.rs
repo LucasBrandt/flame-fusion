@@ -494,6 +494,13 @@ impl From<&CStr> for Box<CStr> {
 }
 
 #[cfg(low)]
+impl std::ops::Index<std::ops::RangeFull> for CString {
+    type Output = CStr;
+    fn index(&self, _r: std::ops::RangeFull) -> &CStr {
+        self
+    }
+}
+
 impl std::ops::Index<std::ops::RangeFrom<usize>> for CStr {
     type Output = CStr;
     #[track_caller]

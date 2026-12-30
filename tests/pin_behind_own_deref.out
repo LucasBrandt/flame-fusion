@@ -1,0 +1,18 @@
+deref
+4
+deref
+S { a: 4 }
+deref
+S { a: 4 } 5
+deref_mut
+deref
+6
+deref
+6
+deref
+7
+deref_mut
+deref
+deref_mut
+deref
+9

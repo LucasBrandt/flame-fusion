@@ -448,6 +448,7 @@ impl Gen {
         self.any_drop = drops || self.counts || channel || splices;
         self.leaks = words.contains("forget") || words.contains("ManuallyDrop");
         self.splices = splices || drops || self.leaks;
+        self.numbers = words.contains("zip");
         if self.any_drop {
             self.risky = find_risky(&bodies);
         }

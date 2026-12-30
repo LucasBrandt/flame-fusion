@@ -92,20 +92,8 @@ pub(super) const OF_SOME_ITERS: [(&str, &str); 17] = [
 
 // Methods of std's that std.rsi does not have, for where a trait of the program's has one by that name; with what std's takes.
 // HACKING.md says how to ask rustc for them.
-const UNLEARNED: [(&str, &str, SelfKind); 13] = [
-    ("*ptr", "as_array", SelfKind::Value),
-    ("*ptr", "as_mut_array", SelfKind::Value),
-    ("Layout", "extend_packed", SelfKind::Shared),
-    ("Cell", "as_ref", SelfKind::Shared),
-    ("MaybeUninit", "as_ref", SelfKind::Shared),
-    ("Waker", "as_ref", SelfKind::Shared),
-    ("Formatter", "flags", SelfKind::Shared),
-    ("CString", "index", SelfKind::Shared),
-    ("CStr", "index", SelfKind::Shared),
-    ("dyn Error", "cause", SelfKind::Shared),
-    ("Iter", "next_if_map", SelfKind::Mut),
-    ("Iter", "next_if_map_mut", SelfKind::Mut),
-    ("", "assert_receiver_is_total_eq", SelfKind::Shared),
+const UNLEARNED: [(&str, &str, SelfKind); 1] = [
+    ("Waker", "as_ref", SelfKind::Shared), // gives a LocalWaker, which only a nightly rustc lets anybody name
 ];
 
 fn is_error(name: &str) -> bool {
@@ -135,6 +123,7 @@ fn trait_behind(s: &Sig) -> &'static str {
         ("Any", "borrow_mut") => "BorrowMut",
         ("Any", "try_into") => "TryInto",
         ("Any", "max" | "min" | "clamp") => "Ord",
+        ("Any", "assert_receiver_is_total_eq") => "Eq", // what `derive` asks of all there is
         ("Any", "type_id") => "Any",
         ("Any" | "Rc", "as_ref") => "AsRef",
         ("Any" | "Vec", "as_mut") => "AsMut",

@@ -235,10 +235,11 @@ pub fn method_ident(name: &str) -> String {
 }
 
 // The runtime, and those parts of it that only some programs need, in this order: `work` says which.
-pub const RUNTIME: [(&str, &str); 11] = [
+pub const RUNTIME: [(&str, &str); 12] = [
     ("rust", include_str!("../runtime/rust.rb")),
     ("memory", include_str!("../runtime/memory.rb")),
     ("test", include_str!("../runtime/test.rb")),
+    ("zips", include_str!("../runtime/zips.rb")),
     ("iters", include_str!("../runtime/iters.rb")),
     ("drops", include_str!("../runtime/drops.rb")),
     ("sort", include_str!("../runtime/sort.rb")),

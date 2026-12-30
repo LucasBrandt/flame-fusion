@@ -263,6 +263,7 @@ module Rust
   class HeapIter < VecIter
     def pass_on = reuse(rest_array).allot(@caps)
     def trusted? = false # std does not vouch for its length
+    def indexed? = false
     def at_once? = false
     def to_deque(size, align) = to_vec(size, align)
   end
@@ -270,6 +271,7 @@ module Rust
   # `into_iter()` of a VecDeque, which can become one again.
   class DequeIter < ArrayIter
     def initialize(array, size, _align) = (super(array, true); @caps, @heads, @item_size = array.caps, array.heads, size)
+    def indexed? = false
     def to_deque(_size, _align)
       from, rest = @i, rest_array
       list = @a.equal?(rest) ? rest : @a.replace(rest)
@@ -357,7 +359,6 @@ module Rust
   end)
 
   [Map, Filter, FilterMap, TakeWhile, SkipWhile, MapWhile, Skip, Take, Enumerate, Inspect, Shunt].each { |c| c.define_method(:source) { @it&.source } }
-  Zip.define_method(:source) { @a.source }
   ByRef::Replaced.define_method(:source) { @it.source }
   ByRef::Replaced.define_method(:to_vec) { |*how| @it.to_vec(*how) }
   [Cloned, Copied].each { |c| c.define_method(:source) { nil } }

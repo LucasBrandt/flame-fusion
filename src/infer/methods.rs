@@ -456,6 +456,11 @@ impl Cx {
                 while let Some(next) = self.deref_step(&t) {
                     t = self.full(&next);
                 }
+                // `&Cell<[T; 3]>` is a `&[Cell<T>; 3]`, too.
+                if let (Ty::Con(n, args), true) = (&t, ["Cell", "MaybeUninit"].contains(&con_name(&t).as_str()) && is_con(&payload(&t)[0], "Array")) {
+                    let of = payload(&args[0]);
+                    t = Ty::Con("Array".to_string(), [vec![con1(n, of[0].clone())], of[1..].to_vec()].concat());
+                }
                 if ["str", "String", "Vec", "Array"].contains(&con_name(&t).as_str()) || !native(&con_name(&t)).is_empty() {
                     let to = self.fresh();
                     self.pending.push(Pending::AsRef(to.clone(), t));

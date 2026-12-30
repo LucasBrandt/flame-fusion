@@ -156,6 +156,7 @@ pub struct Gen {
     held: Vec<String>, // the variables they are in
     risky: HashSet<String>, // the program's functions that may panic, and "calm f" for all
     iters: HashMap<String, Expr>, // variables that hold iterators, and what made those
+    pub numbers: bool, // zips, so that iterators which only seem to have numbers have to say so
     splices: bool, // the program notices when a Splice asks for its items
     leaks: bool,   // what is lent may never come back: `mem::forget(v.drain(..))`
     pub whole_place: bool, // the place itself is wanted of the `Index` that comes next

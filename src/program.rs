@@ -420,7 +420,7 @@ impl Gen {
             ("Iterator", "next") => "next".to_string(),
             // `impl Iterator for &mut Words`
             ("Iterator" | "DoubleEndedIterator" | "ExactSizeIterator", _) if by_ref && self.cx.is_user(owner.trim_start_matches("&mut ")) => method_ident(&f.name),
-            ("Error", "description") => "description!".to_string(), // many have a field of that name
+            ("Error", "description" | "cause") => format!("{}!", f.name), // many have a field of that name
             ("Error", _) | ("Ord", "cmp") | ("PartialOrd", "partial_cmp") => f.name.clone(),
             ("PartialEq", "ne") if on_user => "!=".to_string(),
             ("PartialOrd", "lt") if on_user => "<".to_string(),

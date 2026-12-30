@@ -39,7 +39,7 @@ pub enum TrySendError<T> { Full(T), Disconnected(T) }
 pub enum GetDisjointMutError { IndexOutOfBounds, OverlappingIndices }
 pub enum TryRecvError { Empty, Disconnected }
 pub enum RecvTimeoutError { Timeout, Disconnected }
-pub trait Error { fn source(&self) -> Option<&dyn Error>; #[rb("$0.description!")] fn description(&self) -> &str; }
+pub trait Error { fn source(&self) -> Option<&dyn Error>; #[rb("$0.description!")] fn description(&self) -> &str; #[rb("$0.cause!")] fn cause(&self) -> Option<&dyn Error>; }
 pub struct Reverse<T>(T);
 pub struct PhantomData<T>;
 pub struct TypeId;
@@ -83,6 +83,7 @@ impl Any {
     #[rb("$0.deep_dup")] fn clone(&self) -> Self;
     #[rb("Rust.display($0)")] fn to_string(&self) -> String;
     #[rb("$0.deep_dup")] fn to_owned(&self) -> Self;
+    #[rb("($0; nil)")] fn assert_receiver_is_total_eq(&self);
     fn into<U>(self) -> U;
     fn try_into<U>(self) -> Result<U, TryError>;
     fn try_from<U>(x: U) -> Result<Self, TryError>;
@@ -1940,6 +1941,8 @@ impl<T> *mut T {
 
 #[cfg(low)]
 impl<T> *mut [T] {
+    #[rb("($0.len == $N ? Some[$0.cast($Lp)] : None)")] fn as_array<N>(self) -> Option<*mut Array<T, N>>;
+    #[rb("($0.len == $N ? Some[$0.cast($Lp)] : None)")] fn as_mut_array<N>(self) -> Option<*mut Array<T, N>>;
     #[rb("$0.cast($L0)")] fn as_mut_ptr(self) -> *mut T;
     #[rb("$0.cast($L0)")] fn as_ptr(self) -> *mut T;
 }
@@ -2096,6 +2099,7 @@ impl Layout {
     fn size(&self) -> usize;
     fn align(&self) -> usize;
     fn extend(&self, o: Layout) -> Result<(Layout, usize), LayoutError>;
+    fn extend_packed(&self, o: Layout) -> Result<Layout, LayoutError>;
     fn pad_to_align(&self) -> Layout;
     fn padding_needed_for(&self, n: usize) -> usize;
     fn repeat(&self, n: usize) -> Result<(Layout, usize), LayoutError>;
@@ -2188,6 +2192,7 @@ impl Formatter {
     #[rb("$0.align_opt")] fn align(&self) -> Option<Alignment>;
     #[rb("$0.alternate?")] fn alternate(&self) -> bool;
     #[rb("$0.fill_char")] fn fill(&self) -> char;
+    fn flags(&self) -> u32;
     #[rb("$0.plus?")] fn sign_plus(&self) -> bool;
     #[rb("$0.minus?")] fn sign_minus(&self) -> bool;
     #[rb("$0.zero?")] fn sign_aware_zero_pad(&self) -> bool;

@@ -99,10 +99,6 @@ module Rust
     def fmt_debug(f) = f.debug_struct("RepeatN").field("count", @n).field("element", @n > 0 ? Some[@x] : None).finish
   end
 
-  class Zip
-    def fmt_debug(f) = @indexed ? f.write_str("Zip") : f.debug_struct("Zip").field("a", @a).field("b", @b).finish
-  end
-
   class RangeIter
     # The folds of `a..=b` stop at b and say so.
     def spend

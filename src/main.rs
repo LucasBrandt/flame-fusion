@@ -398,6 +398,7 @@ fn work() {
         "iters" => gen.found.is_known("iterators"),
         "drops" => gen.tidies,
         "sort" => trees || gen.sorts || gen.orders_differ(),
+        "zips" => gen.numbers || body.contains(".zip("), // (also in what is written in src/std)
         "orders" => gen.orders_differ(),
         "btree" => trees,
         "growth" => gen.asks_capacity,

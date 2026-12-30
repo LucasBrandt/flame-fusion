@@ -1,0 +1,322 @@
+map long
+ a1 b10 a2 b20 a3 b30 next Some((1, 10)) Some((3, 30)) None left (0, Some(0))
+ rest []
+ a1 b10 a2 b20 a3 b30 all [(1, 10), (2, 20), (3, 30)]
+ a1 b10 a2 b20 a3 b30 count 3
+ a1 b10 a2 b20 a3 b30 last Some((3, 30))
+ a1 b10 a2 b20 a3 b30 by_ref 2 Some((3, 30))
+ a1 b10 a2 b20 a3 b30 skip Some((3, 30))
+ a1 b10 a2 b20 a3 b30 step [(1, 10), (3, 30)]
+ a1 b10 a2 b20 any true Some((2, 20))
+ a1 b10 a2 b20 a3 b30 find None None
+ a1 b10 a2 b20 a3 b30 a1 b10 chain Some((1, 10))
+ a1 b10 a2 b20 enum Some((1, (2, 20)))
+ a1 b10 peek true Some((1, 10))
+ a5 a4 a3 b30 a1 b10 a2 b20 back Some((3, 30)) Some((1, 10)) Some((2, 20)) 0
+ clone [] None
+ a5 a4 a3 b30 a2 b20 a1 b10 rev [(3, 30), (2, 20), (1, 10)]
+ a5 a4 a3 b30 a2 b20 a1 b10 rfold 7
+ a5 a4 a3 b30 rposition Some(2)
+map short
+ a10 b1 a20 b2 a30 b3 next Some((10, 1)) Some((30, 3)) None left (0, Some(0))
+ rest []
+ a10 b1 a20 b2 a30 b3 all [(10, 1), (20, 2), (30, 3)]
+ a10 b1 a20 b2 a30 b3 count 3
+ a10 b1 a20 b2 a30 b3 last Some((30, 3))
+ a10 b1 a20 b2 a30 b3 by_ref 2 Some((30, 3))
+ a10 b1 a20 b2 a30 b3 skip Some((30, 3))
+ a10 b1 a20 b2 a30 b3 step [(10, 1), (30, 3)]
+ a10 b1 a20 b2 any true Some((20, 2))
+ a10 b1 a20 b2 a30 b3 find None None
+ a10 b1 a20 b2 a30 b3 a10 b1 chain Some((10, 1))
+ a10 b1 a20 b2 enum Some((1, (20, 2)))
+ a10 b1 peek true Some((10, 1))
+ b5 b4 a30 b3 a10 b1 a20 b2 back Some((30, 3)) Some((10, 1)) Some((20, 2)) 0
+ clone [] None
+ b5 b4 a30 b3 a20 b2 a10 b1 rev [(30, 3), (20, 2), (10, 1)]
+ b5 b4 a30 b3 a20 b2 a10 b1 rfold 7
+ b5 b4 a30 b3 rposition Some(2)
+into
+ a1 b10 a2 b20 a3 b30 a4 next Some((1, 10)) Some((3, 30)) None left (0, Some(0))
+ rest []
+ a1 b10 a2 b20 a3 b30 all [(1, 10), (2, 20), (3, 30)]
+ a1 b10 a2 b20 a3 b30 count 3
+ a1 b10 a2 b20 a3 b30 last Some((3, 30))
+ a1 b10 a2 b20 a3 b30 by_ref 2 Some((3, 30))
+ a1 b10 a2 b20 a3 b30 skip Some((3, 30))
+ a1 b10 a2 b20 a3 b30 a4 step [(1, 10), (3, 30)]
+ a1 b10 a2 b20 any true Some((2, 20))
+ a1 b10 a2 b20 a3 b30 a4 a5 find None None
+ a1 b10 a2 b20 a3 b30 a4 a1 b10 chain Some((1, 10))
+ a1 b10 a2 b20 enum Some((1, (2, 20)))
+ a1 b10 peek true Some((1, 10))
+ a5 a4 a3 b30 a1 b10 a2 b20 back Some((3, 30)) Some((1, 10)) Some((2, 20)) 0
+ clone [] None
+ a5 a4 a3 b30 a2 b20 a1 b10 rev [(3, 30), (2, 20), (1, 10)]
+ a5 a4 a3 b30 a2 b20 a1 b10 rfold 7
+ a5 a4 a3 b30 rposition Some(2)
+mixed
+ a1 b10 a2 b20 a3 b30 a4 next Some((1, 10)) Some((3, 30)) None left (0, Some(0))
+ rest []
+ a1 b10 a2 b20 a3 b30 all [(1, 10), (2, 20), (3, 30)]
+ a1 b10 a2 b20 a3 b30 count 3
+ a1 b10 a2 b20 a3 b30 last Some((3, 30))
+ a1 b10 a2 b20 a3 b30 by_ref 2 Some((3, 30))
+ a1 b10 a2 b20 a3 b30 skip Some((3, 30))
+ a1 b10 a2 b20 a3 b30 a4 step [(1, 10), (3, 30)]
+ a1 b10 a2 b20 any true Some((2, 20))
+ a1 b10 a2 b20 a3 b30 a4 a5 find None None
+ a1 b10 a2 b20 a3 b30 a4 a1 b10 chain Some((1, 10))
+ a1 b10 a2 b20 enum Some((1, (2, 20)))
+ a1 b10 peek true Some((1, 10))
+ a5 a4 a3 b30 a1 b10 a2 b20 back Some((3, 30)) Some((1, 10)) Some((2, 20)) 0
+ clone [] None
+ a5 a4 a3 b30 a2 b20 a1 b10 rev [(3, 30), (2, 20), (1, 10)]
+ a5 a4 a3 b30 a2 b20 a1 b10 rfold 7
+ a5 a4 a3 b30 rposition Some(2)
+range
+ a0 b0 a1 b1 a2 b2 next Some((0, 0)) Some((2, 2)) None left (0, Some(0))
+ rest []
+ a0 b0 a1 b1 a2 b2 all [(0, 0), (1, 1), (2, 2)]
+ a0 b0 a1 b1 a2 b2 count 3
+ a0 b0 a1 b1 a2 b2 last Some((2, 2))
+ a0 b0 a1 b1 a2 b2 by_ref 2 Some((2, 2))
+ a0 b0 a1 b1 a2 b2 skip Some((2, 2))
+ a0 b0 a1 b1 a2 b2 step [(0, 0), (2, 2)]
+ a0 b0 a1 b1 any true Some((1, 1))
+ a0 b0 a1 b1 a2 b2 find None None
+ a0 b0 a1 b1 a2 b2 a0 b0 chain Some((0, 0))
+ a0 b0 a1 b1 enum Some((1, (1, 1)))
+ a0 b0 peek true Some((0, 0))
+ a4 a3 a2 b2 a0 b0 a1 b1 back Some((2, 2)) Some((0, 0)) Some((1, 1)) 0
+ clone [] None
+ a4 a3 a2 b2 a1 b1 a0 b0 rev [(2, 2), (1, 1), (0, 0)]
+ a4 a3 a2 b2 a1 b1 a0 b0 rfold 7
+ a4 a3 a2 b2 rposition Some(2)
+deque
+ a0 b1 a1 b2 a2 b3 a3 b4 next Some((0, 1)) Some((2, 3)) Some((3, 4)) left (0, Some(0))
+ rest []
+ a0 b1 a1 b2 a2 b3 a3 b4 all [(0, 1), (1, 2), (2, 3), (3, 4)]
+ a0 b1 a1 b2 a2 b3 a3 b4 count 4
+ a0 b1 a1 b2 a2 b3 a3 b4 last Some((3, 4))
+ a0 b1 a1 b2 a2 b3 by_ref 2 Some((2, 3))
+ a0 b1 a1 b2 a2 b3 skip Some((2, 3))
+ a0 b1 a1 b2 a2 b3 a3 b4 step [(0, 1), (2, 3)]
+ a0 b1 a1 b2 any true Some((1, 2))
+ a0 b1 a1 b2 a2 b3 a3 b4 find None None
+ a0 b1 a1 b2 a2 b3 a3 b4 chain Some((3, 4))
+ a0 b1 a1 b2 enum Some((1, (1, 2)))
+ a0 b1 peek true Some((0, 1))
+ b5 a3 b4 a0 b1 a2 b3 back Some((3, 4)) Some((0, 1)) Some((2, 3)) 1
+ a1 b2 a1 b2 clone [(1, 2)] Some((1, 2))
+ b5 a3 b4 a2 b3 a1 b2 a0 b1 rev [(3, 4), (2, 3), (1, 2), (0, 1)]
+ b5 a3 b4 a2 b3 a1 b2 a0 b1 rfold 15
+ b5 a3 b4 rposition Some(3)
+cloned
+ c1 c2 c3 next Some((C(1), 10)) Some((C(3), 30)) None left (0, Some(0))
+ rest []
+ c1 c2 c3 all [(C(1), 10), (C(2), 20), (C(3), 30)]
+ c1 c2 c3 count 3
+ c1 c2 c3 last Some((C(3), 30))
+ c1 c2 c3 by_ref 2 Some((C(3), 30))
+ c1 c2 c3 skip Some((C(3), 30))
+ c1 c2 c3 step [(C(1), 10), (C(3), 30)]
+ c1 c2 any true Some((C(2), 20))
+ c1 c2 c3 find None None
+ c1 c2 c3 c1 chain Some((C(1), 10))
+ c1 c2 enum Some((1, (C(2), 20)))
+ c1 peek true Some((C(1), 10))
+ c4 c3 c1 c2 back Some((C(3), 30)) Some((C(1), 10)) Some((C(2), 20)) 0
+ clone [] None
+ c4 c3 c2 c1 rev [(C(3), 30), (C(2), 20), (C(1), 10)]
+ c4 c3 c2 c1 rfold 7
+ c4 c3 rposition Some(2)
+cloned second
+ c1 c2 c3 next Some((10, C(1))) Some((30, C(3))) None left (0, Some(0))
+ rest []
+ c1 c2 c3 all [(10, C(1)), (20, C(2)), (30, C(3))]
+ c1 c2 c3 count 3
+ c1 c2 c3 last Some((30, C(3)))
+ c1 c2 c3 by_ref 2 Some((30, C(3)))
+ c1 c2 c3 skip Some((30, C(3)))
+ c1 c2 c3 step [(10, C(1)), (30, C(3))]
+ c1 c2 any true Some((20, C(2)))
+ c1 c2 c3 find None None
+ c1 c2 c3 c1 chain Some((10, C(1)))
+ c1 c2 enum Some((1, (20, C(2))))
+ c1 peek true Some((10, C(1)))
+ c4 c3 c1 c2 back Some((30, C(3))) Some((10, C(1))) Some((20, C(2))) 0
+ clone [] None
+ c4 c3 c2 c1 rev [(30, C(3)), (20, C(2)), (10, C(1))]
+ c4 c3 c2 c1 rfold 7
+ c4 c3 rposition Some(2)
+copied
+ next Some((1, (0, 10))) Some((3, (2, 30))) None left (0, Some(0))
+ rest []
+ all [(1, (0, 10)), (2, (1, 20)), (3, (2, 30))]
+ count 3
+ last Some((3, (2, 30)))
+ by_ref 2 Some((3, (2, 30)))
+ skip Some((3, (2, 30)))
+ step [(1, (0, 10)), (3, (2, 30))]
+ any true Some((2, (1, 20)))
+ find None None
+ chain Some((1, (0, 10)))
+ enum Some((1, (2, (1, 20))))
+ peek true Some((1, (0, 10)))
+ back Some((3, (2, 30))) Some((1, (0, 10))) Some((2, (1, 20))) 0
+ clone [] None
+ rev [(3, (2, 30)), (2, (1, 20)), (1, (0, 10))]
+ rfold 7
+ rposition Some(2)
+chunks
+ next Some((2, [1])) Some((1, [3])) None left (0, Some(0))
+ rest []
+ all [(2, [1]), (2, [2]), (1, [3])]
+ count 3
+ last Some((1, [3]))
+ by_ref 2 Some((1, [3]))
+ skip Some((1, [3]))
+ step [(2, [1]), (1, [3])]
+ any true Some((2, [2]))
+ find None None
+ chain Some((2, [1]))
+ enum Some((1, (2, [2])))
+ peek true Some((2, [1]))
+ back Some((1, [3])) Some((2, [1])) Some((2, [2])) 0
+ clone [] None
+ rev [(1, [3]), (2, [2]), (2, [1])]
+ rfold 7
+ rposition Some(2)
+rev
+ a5 b10 a4 b20 a3 b30 a2 next Some((5, 10)) Some((3, 30)) None left (0, Some(0))
+ rest []
+ a5 b10 a4 b20 a3 b30 all [(5, 10), (4, 20), (3, 30)]
+ a5 b10 a4 b20 a3 b30 count 3
+ a5 b10 a4 b20 a3 b30 last Some((3, 30))
+ a5 b10 a4 b20 a3 b30 by_ref 2 Some((3, 30))
+ a5 b10 a4 b20 a3 b30 skip Some((3, 30))
+ a5 b10 a4 b20 a3 b30 a2 step [(5, 10), (3, 30)]
+ a5 b10 a4 b20 any true Some((4, 20))
+ a5 b10 a4 b20 a3 b30 a2 a1 find None None
+ a5 b10 a4 b20 a3 b30 a2 a5 b10 chain Some((5, 10))
+ a5 b10 a4 b20 enum Some((1, (4, 20)))
+ a5 b10 peek true Some((5, 10))
+ a1 a2 a3 b30 a5 b10 a4 b20 back Some((3, 30)) Some((5, 10)) Some((4, 20)) 0
+ clone [] None
+ a1 a2 a3 b30 a4 b20 a5 b10 rev [(3, 30), (4, 20), (5, 10)]
+ a1 a2 a3 b30 a4 b20 a5 b10 rfold 7
+ a1 a2 a3 b30 rposition Some(2)
+three
+ a1 b10 c0 a2 b20 c1 a3 b30 c2 next Some(((1, 10), 0)) Some(((3, 30), 2)) None left (0, Some(0))
+ rest []
+ a1 b10 c0 a2 b20 c1 a3 b30 c2 all [((1, 10), 0), ((2, 20), 1), ((3, 30), 2)]
+ a1 b10 c0 a2 b20 c1 a3 b30 c2 count 3
+ a1 b10 c0 a2 b20 c1 a3 b30 c2 last Some(((3, 30), 2))
+ a1 b10 c0 a2 b20 c1 a3 b30 c2 by_ref 2 Some(((3, 30), 2))
+ a1 b10 c0 a2 b20 c1 a3 b30 c2 skip Some(((3, 30), 2))
+ a1 b10 c0 a2 b20 c1 a3 b30 c2 step [((1, 10), 0), ((3, 30), 2)]
+ a1 b10 c0 a2 b20 c1 any true Some(((2, 20), 1))
+ a1 b10 c0 a2 b20 c1 a3 b30 c2 find None None
+ a1 b10 c0 a2 b20 c1 a3 b30 c2 a1 b10 c0 chain Some(((1, 10), 0))
+ a1 b10 c0 a2 b20 c1 enum Some((1, ((2, 20), 1)))
+ a1 b10 c0 peek true Some(((1, 10), 0))
+ c3 a3 b30 c2 a1 b10 c0 a2 b20 c1 back Some(((3, 30), 2)) Some(((1, 10), 0)) Some(((2, 20), 1)) 0
+ clone [] None
+ c3 a3 b30 c2 a2 b20 c1 a1 b10 c0 rev [((3, 30), 2), ((2, 20), 1), ((1, 10), 0)]
+ c3 a3 b30 c2 a2 b20 c1 a1 b10 c0 rfold 7
+ c3 a3 b30 c2 rposition Some(2)
+skip
+ a1 a2 a3 b10 b20 a4 b30 next Some((3, 20)) None None left (0, Some(0))
+ rest []
+ a1 a2 a3 b10 b20 a4 b30 all [(3, 20), (4, 30)]
+ a1 a2 a3 b10 b20 a4 b30 count 2
+ a1 a2 a3 b10 b20 a4 b30 last Some((4, 30))
+ a1 a2 a3 b10 b20 a4 b30 by_ref 2 None
+ a1 a2 a3 b10 b20 a4 b30 skip None
+ a1 a2 a3 b10 b20 a4 b30 step [(3, 20)]
+ a1 a2 a3 b10 b20 a4 b30 any true Some((4, 30))
+ a1 a2 a3 b10 b20 a4 b30 find None None
+ a1 a2 a3 b10 b20 a4 b30 a1 a2 a3 b10 b20 a4 b30 chain Some((4, 30))
+ a1 a2 a3 b10 b20 a4 b30 enum Some((1, (4, 30)))
+ a1 a2 a3 b10 b20 peek true Some((3, 20))
+ a5 a4 b30 a1 a2 a3 b10 b20 back Some((4, 30)) Some((3, 20)) None 0
+ clone [] None
+ a5 a4 b30 a1 a2 a3 b10 b20 rev [(4, 30), (3, 20)]
+ a5 a4 b30 a1 a2 a3 b10 b20 rfold 3
+ a5 a4 b30 rposition Some(1)
+bytes
+ a97 b10 a98 b20 a99 b30 next Some((97, 10)) Some((99, 30)) None left (0, Some(0))
+ rest []
+ a97 b10 a98 b20 a99 b30 all [(97, 10), (98, 20), (99, 30)]
+ a97 b10 a98 b20 a99 b30 count 3
+ a97 b10 a98 b20 a99 b30 last Some((99, 30))
+ a97 b10 a98 b20 a99 b30 by_ref 2 Some((99, 30))
+ a97 b10 a98 b20 a99 b30 skip Some((99, 30))
+ a97 b10 a98 b20 a99 b30 step [(97, 10), (99, 30)]
+ a97 b10 a98 b20 any true Some((98, 20))
+ a97 b10 a98 b20 a99 b30 find None None
+ a97 b10 a98 b20 a99 b30 a97 b10 chain Some((97, 10))
+ a97 b10 a98 b20 enum Some((1, (98, 20)))
+ a97 b10 peek true Some((97, 10))
+chars
+ a97 b10 a98 b20 a99 b30 a100 next Some((97, 10)) Some((99, 30)) None left (0, Some(0))
+ rest []
+ a97 b10 a98 b20 a99 b30 all [(97, 10), (98, 20), (99, 30)]
+ a97 b10 a98 b20 a99 b30 count 3
+ a97 b10 a98 b20 a99 b30 last Some((99, 30))
+ a97 b10 a98 b20 a99 b30 by_ref 2 Some((99, 30))
+ a97 b10 a98 b20 a99 b30 skip Some((99, 30))
+ a97 b10 a98 b20 a99 b30 a100 step [(97, 10), (99, 30)]
+ a97 b10 a98 b20 any true Some((98, 20))
+ a97 b10 a98 b20 a99 b30 a100 a101 find None None
+ a97 b10 a98 b20 a99 b30 a100 a97 b10 chain Some((97, 10))
+ a97 b10 a98 b20 enum Some((1, (98, 20)))
+ a97 b10 peek true Some((97, 10))
+closed
+ a0 b10 a1 b20 a2 b30 a3 next Some((0, 10)) Some((2, 30)) None left (0, Some(0))
+ rest []
+ a0 b10 a1 b20 a2 b30 all [(0, 10), (1, 20), (2, 30)]
+ a0 b10 a1 b20 a2 b30 count 3
+ a0 b10 a1 b20 a2 b30 last Some((2, 30))
+ a0 b10 a1 b20 a2 b30 by_ref 2 Some((2, 30))
+ a0 b10 a1 b20 a2 b30 skip Some((2, 30))
+ a0 b10 a1 b20 a2 b30 a3 step [(0, 10), (2, 30)]
+ a0 b10 a1 b20 any true Some((1, 20))
+ a0 b10 a1 b20 a2 b30 a3 a4 find None None
+ a0 b10 a1 b20 a2 b30 a3 a0 b10 chain Some((0, 10))
+ a0 b10 a1 b20 enum Some((1, (1, 20)))
+ a0 b10 peek true Some((0, 10))
+windows
+ a1 b10 a2 b20 a3 b30 next Some((1, 10)) Some((3, 30)) None left (0, Some(0))
+ rest []
+ a1 b10 a2 b20 a3 b30 all [(1, 10), (2, 20), (3, 30)]
+ a1 b10 a2 b20 a3 b30 count 3
+ a1 b10 a2 b20 a3 b30 last Some((3, 30))
+ a1 b10 a2 b20 a3 b30 by_ref 2 Some((3, 30))
+ a1 b10 a2 b20 a3 b30 skip Some((3, 30))
+ a1 b10 a2 b20 a3 b30 step [(1, 10), (3, 30)]
+ a1 b10 a2 b20 any true Some((2, 20))
+ a1 b10 a2 b20 a3 b30 find None None
+ a1 b10 a2 b20 a3 b30 a1 b10 chain Some((1, 10))
+ a1 b10 a2 b20 enum Some((1, (2, 20)))
+ a1 b10 peek true Some((1, 10))
+wide
+ a0 b10 a1 b20 a2 b30 a3 next Some((0, 10)) Some((2, 30)) None left (0, Some(0))
+ rest []
+ a0 b10 a1 b20 a2 b30 all [(0, 10), (1, 20), (2, 30)]
+ a0 b10 a1 b20 a2 b30 count 3
+ a0 b10 a1 b20 a2 b30 last Some((2, 30))
+ a0 b10 a1 b20 a2 b30 by_ref 2 Some((2, 30))
+ a0 b10 a1 b20 a2 b30 skip Some((2, 30))
+ a0 b10 a1 b20 a2 b30 a3 step [(0, 10), (2, 30)]
+ a0 b10 a1 b20 any true Some((1, 20))
+ a0 b10 a1 b20 a2 b30 a3 a4 find None None
+ a0 b10 a1 b20 a2 b30 a3 a0 b10 chain Some((0, 10))
+ a0 b10 a1 b20 enum Some((1, (1, 20)))
+ a0 b10 peek true Some((0, 10))
+[2, 4, 6]
+[5, 12, 21, 4]
+Zip
+Zip
+Some(4) None

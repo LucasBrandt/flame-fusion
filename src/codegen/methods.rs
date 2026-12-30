@@ -175,7 +175,7 @@ impl Gen {
             s = format!("{}{}", atom(&s), ".v".repeat(steps));
         }
         let lent = chain.iter().any(|t| self.cx.is_mut(t));
-        if lent && kind == SelfKind::Value && (self.any_drop || self.asks_capacity) && is_con(&self.cx.full(&chain[chain.len() - 1]), "Iter") {
+        if lent && kind == SelfKind::Value && self.lends_iters() && is_con(&self.cx.full(&chain[chain.len() - 1]), "Iter") {
             // Whoever gets this may drop it, or make a list of its memory, but it is only on loan.
             return format!("{}.lend", atom(&s));
         }
@@ -1159,7 +1159,12 @@ impl Gen {
                 let x = self.val(&args[0]);
                 return format!("Rust.reset({}, {}{})", r, x, self.drop_parts(&held).map(|p| format!(", {}", p)).unwrap_or_default());
             }
-            "by_ref" if self.any_drop || self.asks_capacity => return format!("{}.lend", atom(r)),
+            // `pin.set(*pin + 1)` goes through the program's DerefMut only once it has what is to be set.
+            "set" if r.contains('\u{1}') && self.is_place(recv) && sig.rb.starts_with("Rust.set_pinned(") => {
+                let x = self.val(&args[0]);
+                return format!("Rust.set_pinned(nil, {}) {{ {} }}", x, r);
+            }
+            "by_ref" if self.lends_iters() => return format!("{}.lend", atom(r)),
             "peekable" if !self.cx.is_copy(&payload(&recv_ty)[0]) => return format!("{}.peekable(true)", atom(r)),
             "partition" if con_name(&payload(out)[0]) != "Vec" => {
                 let into = self.how(&payload(out)[0], &payload(&recv_ty)[0], e.line);
@@ -1286,6 +1291,14 @@ impl Gen {
                     let Some(next) = self.cx.deref_step(&from) else { break };
                     r = self.step(r, &from);
                     from = strip(&self.cx.full(&next));
+                }
+                if let ("Cell" | "MaybeUninit", Some(Ty::Con(n, of)), true) = (con_name(&from).as_str(), payload(&from).first(), is_slice(&strip(out)) || is_con(&strip(out), "Array")) {
+                    if n == "Array" && is_con(&from, "Cell") {
+                        return format!("{}.cells", atom(&r));
+                    } else if n == "Array" {
+                        let list = Ty::Con(n.clone(), [vec![con1("MaybeUninit", of[0].clone())], of[1..].to_vec()].concat());
+                        return format!("{}.at({}).v", atom(&r), self.type_ref(&list));
+                    }
                 }
                 return match (core_class(&con_name(&from)).as_str(), core_class(&to).as_str()) {
                     ("String", "Array") => format!("{}.bytes", atom(&r)),

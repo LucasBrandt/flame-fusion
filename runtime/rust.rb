@@ -279,6 +279,7 @@ module Rust
 
     def source = None
     def description! = "description() is deprecated; use Display"
+    def cause! = source
 
     def ref_at(name) = FieldRef.new(self, IVARS[name])
 
@@ -1350,6 +1351,7 @@ module Rust
     def fmt_debug(f) = f.fmt(v, "?")
     def source = v.nil? ? None : v.source # a fmt::Error
     def description! = v.description!
+    def cause! = source
   end
 
   # ---- iterators ----
@@ -1524,7 +1526,6 @@ module Rust
     def flatten(each = nil) = Flatten.new(self, each)
     def flat_map(each = nil, &f) = Flatten.new(Map.new(self, f), each)
     def enumerate = Enumerate.new(self)
-    def zip(other) = Zip.new(self, other)
     def rev = Rev.new(self)
     def take(n) = Take.new(self, n)
     def skip(n) = Skip.new(self, n)
@@ -1542,6 +1543,8 @@ module Rust
 
     # by_ref(), for programs that would notice if dropping the borrower dropped the iterator.
     def lend = ByRef.new(self)
+    # A `Box<dyn Iterator>`, of which nobody knows what is in it.
+    def boxed = Boxed.new(self).tap { |it| it.owned = @owned }
 
     # In programs that look at size_hint: this one does not know its length, or will not swear to it.
     def guessing(counted = false) = Guessing.new(self, counted)
@@ -2037,6 +2040,8 @@ module Rust
 
   # Vec::splice, if somebody can see when: what goes in is only asked for when this is dropped.
   class SpliceIter < ArrayIter
+    def indexed? = false
+
     def initialize(list, range, items, how)
       super(list[Range.new(*list.bounds(range), true)])
       @list, @range, @items, @how = list, range, items, how
@@ -2092,6 +2097,7 @@ module Rust
   class DrainIter < ArrayIter
     def initialize(items, list, lo) = (super(items); @list, @lo = list, lo)
     def abandon = @rest = @list.slice!(@lo..)
+    def indexed? = false
     # A ManuallyDrop can still be dropped.
     def release = (super; @list.concat(@rest) if @rest)
   end
@@ -2211,6 +2217,11 @@ module Rust
     end
   end
 
+  # `values_mut()`.
+  class ValueRefs < RefIter
+    def indexed? = false
+  end
+
   class RangeIter < Iter
     def initialize(lo, hi, closed = false)
       @i = lo
@@ -2222,7 +2233,9 @@ module Rust
     def pull_back = @j > @i ? @j -= 1 : DONE
     def hint = @j && (n = @j > @i ? @j - @i : 0) <= ENDLESS[0] ? [n, n] : ENDLESS
     def trusted? = true
-    def indexed? = @j && !@closed
+    def indexed? = @j && !@closed && !@wide
+    # Of i128 or u128, which std does not count with.
+    def wide = (@wide = true; self)
 
     def count
       return super unless @j
@@ -2274,6 +2287,7 @@ module Rust
     end
 
     def hint = @open ? ENDLESS : super
+    def indexed? = false
     def now = @open ? Rust.range(item(@i), nil) : super
     def nth_item(n) = @open ? (@i += n; pull) : super
 
@@ -2755,6 +2769,12 @@ module Rust
     def release = nil
   end
 
+  class Boxed < ByRef
+    def trusted? = false
+    def fold_each(&) = @it.fold_each(&)
+    def release = @it.release
+  end
+
   class Guessing < ByRef
     def initialize(it, counted) = (@it, @counted = it, counted)
     def hint = @counted ? @it.hint : [0, nil]
@@ -3035,57 +3055,6 @@ module Rust
     def back_each
       n = @n + @it.left
       @it.back_each { |x| yield Tuple[n -= 1, x] }
-    end
-  end
-
-  class Zip < Iter
-    def initialize(a, b)
-      @a, @b = a, b
-      x, y = a.indexed?, b.indexed?
-      @indexed = x && y && (x == true ? y : x)
-    end
-
-    def in_place? = @a.in_place?
-    def trusted? = @a.trusted? && @b.trusted?
-    def indexed? = @indexed
-    def fused? = @a.fused? && @b.fused?
-    def release
-      @a.release
-    ensure
-      @b.release
-    end
-
-    def pull
-      return DONE if @indexed == true && @b.left == 0
-      x = @a.pull
-      return x if DONE.equal?(x)
-      y = @a.owned ? Rust.or_toss(@a, x) { @b.pull } : @b.pull
-      return Tuple[x, y] unless DONE.equal?(y)
-      @a.toss(x)
-      y
-    end
-
-    def pull_back
-      return DONE if @indexed == true && hint[0] == 0
-      extra = @a.left - @b.left
-      extra.times { @a.toss(@a.pull_back) }
-      (-extra).times { @b.toss(@b.pull_back) }
-      return pull if @indexed == true && @b.left == 1 # std takes them by number, and Skip knows the first one
-      x = @a.pull_back
-      y = Rust.or_toss(@a, x) { @b.pull_back }
-      DONE.equal?(x) ? x : Tuple[x, y]
-    end
-
-    def hint
-      (a, m), (b, n) = @a.hint, @b.hint
-      [a < b ? a : b, m && n ? [m, n].min : m || n]
-    end
-
-    # Where std trusts the lengths it counts first, so the longer one is not asked for an item too many.
-    def fold_each(&f)
-      return each(&f) unless (@indexed || trusted?) && (n = hint[1])
-      return n.times { yield Tuple[@a.pull, @b.pull] } unless @a.owned
-      n.times { yield Tuple[x = @a.pull, Rust.or_toss(@a, x) { @b.pull }] }
     end
   end
 
@@ -3596,6 +3565,7 @@ module Rust
     def fused? = true
     def hint = @it ? @it.hint : [0, 0]
     def trusted? = @sure
+    def indexed? = @it&.indexed?
     def folding_back = @it&.folding_back
     def release = @it&.release
     def fold_each(&) = (@it&.fold_each(&); finish)
@@ -3792,7 +3762,7 @@ module Rust
     alias iter_mut iter
     def iter_mut_ref = PairIter.new(self, 0, size, ref: true)
     def values_mut = ListIter.new(@vs)
-    def values_mut_ref = RefIter.new(@vs)
+    def values_mut_ref = ValueRefs.new(@vs)
     def [](k) = (i = find(k)) && @vs[i]
     def fetch(k) = (i = find(k)) ? @vs[i] : raise(Panic, "no entry found for key")
     def key?(k) = !find(k).nil?
@@ -4656,6 +4626,7 @@ module Rust
     def minus? = !!@opts[:minus]
     def zero? = !!@opts[:zero]
     def alternate? = !!@opts[:alt]
+    def flags = (plus? ? 1 : 0) | (minus? ? 2 : 0) | (alternate? ? 4 : 0) | (zero? ? 8 : 0) | { "x" => 16, "X" => 32 }.fetch(@opts[:hex], 0)
     def width_opt = (w = @opts[:width]) ? Some[w] : None
     def precision_opt = (p = @opts[:prec]) ? Some[p] : None
     def align_opt = (a = @opts[:align]) ? Some[{ "<" => Alignment::Left, ">" => Alignment::Right, "^" => Alignment::Center }[a]] : None
@@ -5059,6 +5030,7 @@ module Rust
     def ==(other) = other.is_a?(StdError) && @dbg == other.dbg
     def source = None
     def description! = "description() is deprecated; use Display"
+    def cause! = source
     def eql?(other) = self == other
     def hash = @dbg.hash
   end
@@ -5143,6 +5115,7 @@ module Rust
     fields :valid_up_to, :error_len
 
     def description! = "description() is deprecated; use Display"
+    def cause! = source
 
     def fmt(f) = f.write_str(to_s) # never padded
     def to_s
@@ -6693,7 +6666,7 @@ module Rust
     def forget(x) = (x.abandon if x.respond_to?(:abandon); nil)
     def leak(x) = (forget(x); x)
     def map_pin(x) = yield(x)
-    def set_pinned(place, x) = (begin; drop(deref(place)); ensure; assign(place, x); end; nil)
+    def set_pinned(place, x) = (place = yield if block_given?; begin; drop(deref(place)); ensure; assign(place, x); end; nil)
 
     # The new value for a place, after dropping the one it had. The block is for when that panics.
     def swap_in(new, old)
@@ -8664,6 +8637,7 @@ class String
   # As a `Box<dyn Error>`.
   def source = None
   def description! = "description() is deprecated; use Display"
+  def cause! = source
 
   def deep_dup = dup
   def thaw = +self

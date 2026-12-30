@@ -784,8 +784,15 @@ impl Gen {
         if name == "Iter" && con_name(&h) != "Iter" {
             return self.to_iter(&s, &h);
         }
-        if let (true, Ty::RefMut(_), Ty::Con(_, _)) = (name == "Iter" && (self.any_drop || self.asks_capacity), &h, want) {
-            return format!("{}.lend", atom(&s));
+        if name == "Iter" && self.lends_iters() {
+            // Whoever has a `dyn Iterator` cannot tell what it goes through, so std takes none of its shortcuts there.
+            let boxed = |t: &Ty| payload(t).get(1).is_some_and(|x| is_con(x, "boxed"));
+            match (&h, want) {
+                (Ty::RefMut(_), Ty::Con(_, _)) => return format!("{}.lend", atom(&s)),
+                (Ty::RefMut(_), Ty::RefMut(_)) if boxed(&target) && !boxed(&strip(&h)) => return format!("{}.lend", atom(&s)),
+                (Ty::Con(_, _), Ty::Con(_, _)) if boxed(&target) && !boxed(&h) => return format!("{}.boxed", atom(&s)),
+                _ => {}
+            }
         }
         if name == "Range" && self.cx.is_user(&con_name(&h)) {
             // Somebody's own RangeBounds.
@@ -1029,9 +1036,18 @@ impl Gen {
         if key == "String" || key == "str" { "into_iter" } else { "iter" }
     }
 
+    // Whether it matters that an iterator is only borrowed: whoever gets it could drop it, take the memory of its Vec,
+    // or, if it is zipped, leave it where it is.
+    pub(super) fn lends_iters(&self) -> bool {
+        self.any_drop || self.asks_capacity || self.numbers
+    }
+
     // `(250u8..).iter` has to panic after 254. Nobody counts from a small number to the end of a wider
     // type, but `nth` and its like may jump there.
     pub(super) fn limit(&self, s: &str, t: &Ty) -> String {
+        if con_name(t) == "Range" && ["i128", "u128"].contains(&con_name(&payload(t)[0]).as_str()) {
+            return ".wide".to_string();
+        }
         let n = if con_name(t) == "RangeFrom" { payload(t)[0].clone() } else { unit() };
         let n = if is_nonzero(&n) { payload(&n)[0].clone() } else { n };
         let n = con_name(&n);

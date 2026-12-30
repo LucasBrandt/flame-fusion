@@ -270,6 +270,9 @@ impl Cx {
         if self.kinds[*v] == 'f' && OPERATORS.contains(&trait_name) && !self.impls.contains_key(trait_name) {
             return self.fact(&con("f64"), trait_name, &Vec::new()) != Some(false);
         }
+        if trait_name == "Error" {
+            return false; // nor is any number an error
+        }
         let boxed = is_own(&self.raw(t));
         !self.own_trait(trait_name) || self.impls.get(trait_name).is_some_and(|l| l.iter().any(|i| boxed && self.matches(&i.self_ty, t, &mut HashMap::new()) || !matches!(&i.self_ty, Ty::Con(n, _) if !is_it(n)) && !matches!(i.self_ty, Ty::Ref(_) | Ty::RefMut(_))))
     }

@@ -3144,6 +3144,8 @@ module Rust
       Layout.from_size_align(at + o.size, [@align, o.align].max).map { |l| Tuple[l, at] }
     end
 
+    def extend_packed(o) = Layout.from_size_align(@size + o.size, @align)
+
     def fmt_debug(f) = f.debug_struct("Layout").field("size", @size).field("align", Rust::Arguments["#{@align} (1 << #{@align.bit_length - 1})"]).finish
   end
 
