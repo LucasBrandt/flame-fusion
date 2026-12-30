@@ -1026,7 +1026,7 @@ impl Gen {
             "concat" | "join" | "connect" if sig.owner == "Vec" && self.lender(&recv_ty).is_some() => {
                 let borrow = self.lender(&recv_ty).unwrap();
                 let text = con_name(out) == "String";
-                let sep = if name == "concat" { if text { "\"\"".to_string() } else { "[]".to_string() } } else { self.rv(&args[0]) };
+                let sep = if name == "concat" { if text { "\"\"".to_string() } else { "[]".to_string() } } else if text { self.rv(&args[0]) } else { self.separator(&args[0], out) };
                 let all = format!("Rust.join_lent({}, {}, :{})", r, sep, borrow);
                 return if text || scalar(&payload(out)[0]) { all } else { self.dup_with(&all, out, "deep_dup") };
             }
@@ -1038,7 +1038,7 @@ impl Gen {
                 return if scalar(&payload(out)[0]) { all } else { self.dup_with(&all, out, "deep_dup") };
             }
             "join" | "connect" if con_name(out) == "Vec" => {
-                let sep = self.val(&args[0]);
+                let sep = self.separator(&args[0], out);
                 let all = format!("{}.join_slices({})", atom(&unwrapped(r, &recv_ty)), sep);
                 return if scalar(&payload(out)[0]) { all } else { self.dup_with(&all, out, "deep_dup") };
             }
@@ -1289,5 +1289,12 @@ impl Gen {
             return s.to_string();
         }
         die(line, "cannot tell what to collect into; add an annotation")
+    }
+
+    // What goes between lists: a `&T` as a list of one, a `&[T]` as it is.
+    fn separator(&mut self, sep: &Expr, out: &Ty) -> String {
+        let one = show(&identity(&strip(&self.own_ty(sep)))) == show(&identity(&strip(&payload(out)[0])));
+        let s = self.val(sep);
+        if one { format!("[{}]", s) } else { s }
     }
 }

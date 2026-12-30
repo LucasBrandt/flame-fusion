@@ -4065,7 +4065,7 @@ module Rust
       when "X" then number("", @opts[:alt] ? "0x" : "", x.to_s(16).upcase)
       when "b" then radix(x, 2, "0b")
       when "o" then radix(x, 8, "0o")
-      else signed(x.is_a?(::Integer) ? Rust.int_exp(x, @opts[:prec], type) : Rust.float_exp(x, @opts[:prec], type))
+      else x.is_a?(::Integer) ? whole_exp(x, type) : float(Rust.float_exp(x, @opts[:prec], type))
       end
     end
 
@@ -4148,34 +4148,46 @@ module Rust
     def signed(s) = s.start_with?("-") ? number("-", "", s[1..]) : number("", "", s)
 
     def real(x, debug)
-      return signed(Rust.float_fixed(x, @opts[:prec])) if @opts[:prec]
-      @short = !!@sink
-      signed(Rust.float(x, debug))
-      @short = false
+      return float(Rust.float_fixed(x, @opts[:prec])) if @opts[:prec]
+      float(Rust.float(x, debug), true)
     end
 
-    # A float's text in the pieces std writes it in, for those who watch.
-    def put_digits(s)
-      return put(s) unless s.match?(/[.e]/) || @short
-      if (m = s.match(/\A0\.(0*)(\d*)\z/))
-        return ["0.", m[1], m[2]].each { |p| put(p) unless p.empty? }
+    # std writes a float in pieces, and an empty sign when it fills up with zeros. Only a program that watches can tell.
+    def float(s, short = false)
+      sign, s = "-", s[1..] if s.start_with?("-")
+      number(sign || "", "", s, @sink && pieces(s, short))
+    end
+
+    def pieces(s, short)
+      return [s] if s.match?(/\A0e0\z/i)
+      if (m = s.match(/\A0\.(0*)(\d*|e0)\z/i))
+        return ["0.", m[1], m[2]].reject(&:empty?)
       end
-      m = s.match(/\A(\d+?)(0*)(\.)?(\d+)?(e-?)?(\d+)?\z/) or return put(s)
-      whole = @short && !m[4]&.match?(/[1-9]/) && !m[5] ? [m[1], m[2]] : [m[1] + m[2]]
-      [*whole, *m[3..]].each { |p| put(p) if p && !p.empty? }
+      m = s.match(/\A(\d+?)(0*)(?:(\.)(\d+))?(?:([eE]-?)(\d+))?\z/) or return [s]
+      whole = short && !m[4]&.match?(/[1-9]/) && !m[5] ? [m[1], m[2]] : [m[1] + m[2]]
+      [*whole, *m[3..]].reject { |p| p.nil? || p.empty? }
+    end
+
+    # An integer with more places than it has digits for.
+    def whole_exp(x, type)
+      s = Rust.int_exp(x, @opts[:prec], type)
+      more = (@opts[:prec] || 0) - x.abs.to_s.size + 1
+      return signed(s) unless @sink && more > 0
+      digits, exp = s.delete_prefix("-").split(type)
+      number(x < 0 ? "-" : "", "", s.delete_prefix("-"), [digits[0...-more], "0" * more, type + exp])
     end
 
     # Sign, then prefix, then digits; the zero flag pads between them, anything else outside.
-    def number(sign, prefix, digits)
+    def number(sign, prefix, digits, pieces = nil)
       sign = "+" if sign.empty? && @opts[:plus] && digits != "NaN"
       room = (@opts[:width] || 0) - sign.size - prefix.size - digits.size
       before, after = room <= 0 || @opts[:zero] ? [0, 0] : split_room(room, ">")
       return put("#{fill_text(before)}#{sign}#{prefix}#{"0" * room if room > 0 && @opts[:zero]}#{digits}#{fill_text(after)}") unless @sink
       before.times { put_char(fill_text(1)) }
-      put_char(sign) unless sign.empty?
+      sign.empty? ? (put("") if pieces && @opts[:zero] && @opts[:width].to_i > 0) : pieces ? put(sign) : put_char(sign)
       put(prefix) unless prefix.empty?
       room.times { put_char("0") } if room > 0 && @opts[:zero]
-      put_digits(digits)
+      (pieces || [digits]).each { |s| put(s) }
       after.times { put_char(fill_text(1)) }
     end
 
@@ -7176,7 +7188,7 @@ class Array
   def last_opt = empty? ? None : Some[self[-1]]
   alias first_mut first_opt
   alias last_mut last_opt
-  def join_slices(sep) = each_with_index.flat_map { |x, i| i == 0 ? x : [*(sep.is_a?(Array) ? sep : [sep]), *x] }
+  def join_slices(sep) = each_with_index.flat_map { |x, i| i == 0 ? x : [*sep, *x] }
   def first_mut_ref = get_mut_ref(0)
   def last_mut_ref = empty? ? None : Some[ref_at(size - 1)]
   def item(i) = self[i]
