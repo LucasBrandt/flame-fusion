@@ -190,9 +190,16 @@ impl<K, V> Drop for Table<K, V> {
     }
 }
 struct Interner {
-    chunks: Vec<Box<[u8]>>,
+    chunks: Vec<*mut [u8]>,
     used: usize,
     all: Vec<*const str>,
+}
+impl Drop for Interner {
+    fn drop(&mut self) {
+        for c in &self.chunks {
+            drop(unsafe { Box::from_raw(*c) });
+        }
+    }
 }
 impl Interner {
     fn add(&mut self, s: &str) -> &'static str {
@@ -200,14 +207,14 @@ impl Interner {
             return unsafe { &**p };
         }
         if self.chunks.last().is_none_or(|c| c.len() - self.used < s.len()) {
-            self.chunks.push(vec![0; 16.max(s.len())].into_boxed_slice());
+            self.chunks.push(Box::into_raw(vec![0; 16.max(s.len())].into_boxed_slice()));
             self.used = 0;
         }
         let at = self.used;
         self.used += s.len();
-        let c = self.chunks.last_mut().unwrap();
+        let c = *self.chunks.last().unwrap();
         let t = unsafe {
-            let p = c.as_mut_ptr().add(at);
+            let p = c.cast::<u8>().add(at);
             ptr::copy_nonoverlapping(s.as_ptr(), p, s.len());
             std::str::from_utf8_unchecked(std::slice::from_raw_parts(p, s.len()))
         };

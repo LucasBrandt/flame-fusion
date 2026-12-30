@@ -25,10 +25,11 @@ impl Link {
         self.next.set(self);
         self.prev.set(self);
     }
-    unsafe fn add(&self, n: &Link) {
+    // (By pointer: whoever goes from the link to all of the task needs one to all of it.)
+    unsafe fn add(&self, n: *const Link) {
         unsafe {
-            n.prev.set(self);
-            n.next.set(self.next.get());
+            (*n).prev.set(self);
+            (*n).next.set(self.next.get());
             (*self.next.get()).prev.set(n);
             self.next.set(n);
         }
@@ -247,12 +248,12 @@ fn main() {
         .collect();
     unsafe {
         for t in &tasks {
-            age.add(&t.by_age);
+            age.add(&raw const (*(&raw const **t)).by_age);
             let mut at: *const Link = &prio;
             while !ptr::eq((*at).next.get(), &prio) && container!((*at).next.get(), Task, by_prio).prio > t.prio {
                 at = (*at).next.get();
             }
-            (*at).add(&t.by_prio);
+            (*at).add(&raw const (*(&raw const **t)).by_prio);
         }
     }
     println!("{:?}", walk(&age, |p| container!(p, Task, by_age)));

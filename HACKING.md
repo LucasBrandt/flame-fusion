@@ -215,6 +215,8 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
 - A method for `&T` where a `&i32` is a place lives in `Rust::Cellular`, with `_at` to its name, because a number can be asked for its own as well
   (`Gen::cell_types`). A `&self` that is a number or an enum comes without its place, until the method hands `self` on to somebody who might ask
   where that is (`hand_on_self`): then it takes a cell, as `&mut self` does.
+- A pointer to a struct that ends in a slice knows the length; what it leads to is one object, with an array of that length (`StructType#with_count`).
+  `Slice` over a `Ptr` is a window: what is read from it may be a copy, and whoever changes something inside of an item asks for `live_at`.
 - What lies in memory that nobody owns can be cut into bytes only if all of it is numbers and the like: `Mem#free?`. A place in something that has a
   String somewhere is written where it is.
 - `is_placed(t)` means that a reference to a `t` is a cell and not the value, because somebody wants its address. What
@@ -381,7 +383,7 @@ its top how it is called.
 | `dev/reach` | Is it safe to leave out what `src/trim.rs` leaves out? |
 | `dev/budget` | Is the compiler still quick as Ruby? |
 | | *Beyond that* |
-| `dev/fuzz` | Random programs, compared with rustc, of 20 kinds; most are in `dev/fuzzers/`. What rustc says no to is cut out of them. `dev/fuzzers/reduce.py target/fuzz/KIND/SEED.rs` makes what differs small, any other program too. What `raw` writes has to be defined behaviour: Miri (of a nightly in a `RUSTUP_HOME` of its own) agreed with 120 programs, and has to be asked again after changes to it. `iters` still finds one known difference, about 1 in 500: a panic half way through a `collect` (see the end). A few hundred of each kind with new seeds after changes to codegen, and after bringing branches together. |
+| `dev/fuzz` | Random programs, compared with rustc, of 20 kinds; most are in `dev/fuzzers/`. What rustc says no to is cut out of them. `dev/fuzzers/reduce.py target/fuzz/KIND/SEED.rs` makes what differs small, any other program too. What `raw` writes has to be defined behaviour: `dev/miri raw 0 40` asks Miri, and has to after changes to it. `iters` still finds one known difference, about 1 in 500: a panic half way through a `collect` (see the end). A few hundred of each kind with new seeds after changes to codegen, and after bringing branches together. |
 | `dev/modes --low` | All of `tests/`, compiled as programs that look at memory (`--low`, `--boxes`), or with finer types (`--named`, `--apart`). Half a minute each. After changes to codegen or `runtime/memory.rb`. |
 | `dev/shake` | Changes all tests in ways that must not show. After touching templates, or parts of the runtime that only some programs get. A template that assigns or takes a block parameter needs `free_name`, `self.temp()` or `\|x; local\|`. |
 | `dev/crates` | The test suites of real crates in full, with a score for each. This is where most real bugs were found: reduce what fails to ten lines, and that goes into `tests/`. |

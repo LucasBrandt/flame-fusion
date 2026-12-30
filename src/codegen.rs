@@ -1269,6 +1269,10 @@ impl Gen {
         if let Some(text) = self.text_of_bytes(base, &s) {
             return format!("{}.byte_fetch({})", text, strip_parens(&k));
         }
+        if self.cx.low && n != "VecDeque" && self.written.contains(&e.id) && is_con(&self.own_ty(e), "Array") {
+            // `words[2][0] = 1`, where the words are numbers to somebody else.
+            return format!("{}.live_at({})", atom(&s), strip_parens(&k));
+        }
         if n != "VecDeque" && self.is_there(base, i) {
             return format!("{}[{}]", atom(&s), strip_parens(&k));
         }

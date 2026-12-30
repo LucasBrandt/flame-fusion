@@ -301,11 +301,11 @@ impl<T> Drop for MyRc<T> {
 impl<T> MyWeak<T> {
     fn up(&self) -> Option<MyRc<T>> {
         unsafe {
-            let i = self.0.as_ref();
-            if i.strong.get() == 0 {
+            let i = self.0.as_ptr();
+            if (*i).strong.get() == 0 {
                 None
             } else {
-                i.strong.set(i.strong.get() + 1);
+                (*i).strong.set((*i).strong.get() + 1);
                 Some(MyRc(self.0, PhantomData))
             }
         }
@@ -314,8 +314,8 @@ impl<T> MyWeak<T> {
 impl<T> Clone for MyWeak<T> {
     fn clone(&self) -> Self {
         unsafe {
-            let i = self.0.as_ref();
-            i.weak.set(i.weak.get() + 1);
+            let i = self.0.as_ptr();
+            (*i).weak.set((*i).weak.get() + 1);
         }
         MyWeak(self.0)
     }
@@ -323,9 +323,9 @@ impl<T> Clone for MyWeak<T> {
 impl<T> Drop for MyWeak<T> {
     fn drop(&mut self) {
         unsafe {
-            let i = self.0.as_ref();
-            i.weak.set(i.weak.get() - 1);
-            if i.weak.get() == 0 {
+            let i = self.0.as_ptr();
+            (*i).weak.set((*i).weak.get() - 1);
+            if (*i).weak.get() == 0 {
                 print!("[freed] ");
                 alloc::dealloc(self.0.as_ptr().cast(), Layout::new::<Inner<T>>());
             }

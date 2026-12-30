@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Are the programs that `dev/fuzz raw` makes defined behaviour? Asks Miri, and whether it prints what rustc's binary prints.
+
+  dev/miri raw 0 40      these seeds, as for dev/fuzz
+  dev/miri x.rs y.rs     these files
+
+Miri comes with a nightly compiler, which goes to target/miri the first time (some 300 MB) and is used for nothing else: the
+toolchain of everything else stays what it is. It takes about ten seconds for a program.
+"""
+import importlib, os, shutil, subprocess, sys, tempfile
+from concurrent.futures import ThreadPoolExecutor
+
+ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+if len(sys.argv) < 2: sys.exit(__doc__)
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(ROOT, "dev/fuzzers"))
+HERE = os.path.realpath(os.path.join(ROOT, "target/miri"))
+os.makedirs(HERE, exist_ok=True)
+ENV = {**os.environ, "RUSTUP_HOME": f"{HERE}/rustup", "CARGO_HOME": f"{HERE}/cargo", "RUSTUP_TOOLCHAIN": "nightly"}
+
+
+def out(*command, **more): return subprocess.run(command, capture_output=True, text=True, **more)
+
+
+if not os.path.exists(f"{HERE}/rustup/toolchains"):
+    subprocess.run([shutil.which("rustup") or sys.exit("needs rustup"), "toolchain", "install", "nightly", "--profile", "minimal", "-c", "miri", "-c", "rust-src", "--no-self-update"], env=ENV, check=True)
+BIN = f"{HERE}/rustup/toolchains/{os.listdir(f'{HERE}/rustup/toolchains')[0]}/bin"
+ENV["PATH"] = f"{BIN}:{ENV['PATH']}"
+SYSROOT = out(f"{BIN}/cargo-miri", "miri", "setup", "--print-sysroot", env=ENV, cwd=HERE).stdout.strip() or sys.exit("no sysroot for Miri")
+
+
+def check(name, file, tmp):
+    base = os.path.join(tmp, name.replace("/", "_"))
+    built = out("rustc", "--edition", "2021", "-Awarnings", "-Copt-level=0", file, "-o", base + ".bin")
+    if built.returncode: return f"{name}: rustc says no"
+    want = out(base + ".bin")
+    try:
+        got = out(f"{BIN}/miri", "--sysroot", SYSROOT, "--edition", "2021", "-Awarnings", "-Zmiri-disable-isolation", "-Zmiri-ignore-leaks", file, env=ENV, timeout=300)
+    except subprocess.TimeoutExpired:
+        return f"{name}: too slow for Miri"
+    if got.returncode != want.returncode:
+        lines = got.stderr.split("\n")
+        k = next((i for i, l in enumerate(lines) if l.startswith("error")), 0)
+        where = [l.strip() for l in lines if file in l]
+        return "\n  ".join([f"{name}: {lines[k][:250]}", *where[:3]])
+    return None if got.stdout == want.stdout else f"{name}: prints something else"
+
+
+with tempfile.TemporaryDirectory(dir=HERE) as tmp:
+    if sys.argv[1].endswith(".rs"):
+        jobs = [(f, os.path.abspath(f)) for f in sys.argv[1:]]
+    else:
+        kind, first, end = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
+        make = getattr(importlib.import_module(kind), kind.capitalize())
+        jobs = []
+        for seed in range(first, end):
+            file = os.path.join(tmp, f"{kind}{seed}.rs")
+            with open(file, "w") as f: f.write(make(seed).prog())
+            jobs.append((f"{kind} {seed}", file))
+    with ThreadPoolExecutor(5) as pool:
+        bad = [b for b in pool.map(lambda job: check(*job, tmp), jobs) if b]
+    print("\n".join(bad + [f"{len(jobs) - len(bad)} of {len(jobs)} are fine"]))
+sys.exit(1 if bad else 0)

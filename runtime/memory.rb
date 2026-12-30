@@ -904,7 +904,7 @@ module Rust
         # A MaybeUninit<Block> is laid over the whole Block, not over the number that is all there is to it.
         return [cell, t, 0, false] if off == 0 && type.is_a?(RawType) && t.in_place? && !t.is_a?(RawType) && t.size == type.size
         if t.is_a?(RawType) || cell.v.is_a?(Raw)
-          return cell.v.memory.find(off, type) || [cell, t, off, false]
+          return cell.v&.memory&.find(off, type) || [cell, t, off, false] # (nil just after the last one)
         end
         if type.is_a?(ArrayType) && t.is_a?(ArrayType) && !type.is_a?(Buffer) && t.item.same?(type.item) && (window = t.window(cell.v, off, type.count))
           return [window, type, 0, true]
@@ -941,7 +941,7 @@ module Rust
       cell, t, off, exact = find(at, type)
       return cell.v.memory.load(off, type, live) if t.is_a?(RawType) && !exact
       # `&mut *(words as *mut [u32; 4] as *mut [u8; 16])` stays a window on those words.
-      return Slice.new(Ptr.new(self, at, type.item), 0, type.count) if live && !exact && cell && type.is_a?(ArrayType) && type.item.plain? && !type.item.in_place? && !bare?
+      return Slice.new(Ptr.new(self, at, type.item), 0, type.count) if live && !exact && cell && type.is_a?(ArrayType) && type.item.plain? && !type.item.in_place?
       return t.same?(type) ? cell.v : type.from(t.pointer(cell.v)) if exact
       return alias_of(cell, t, off, type) if cell && type.is_a?(RawType)
       return cell.v.waker if cell && type.name == "Waker" && cell.v.is_a?(RawWaker) # which is all there is in a Waker
@@ -1967,6 +1967,8 @@ module Rust
 
   class Slice
     def iter = ArrayIter.new(self)
+    # An array in here that is about to change.
+    def live_at(i) = i < @size && @base.is_a?(Ptr) ? @base.add(@at + i).live : fetch(i)
     # Objects that a pointer leads to have to be the very ones that are there.
     def iter_mut
       return ArrayIter.new(to_a).over(self) unless @base.is_a?(Ptr) && @base.type.in_place?
@@ -2568,4 +2570,8 @@ module Rust
       nil
     end
   end
+end
+
+class Array
+  def live_at(i) = fetch(i) # see Rust::Slice
 end

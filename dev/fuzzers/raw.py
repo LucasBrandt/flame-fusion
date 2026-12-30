@@ -101,6 +101,10 @@ impl<T> Drop for Slab<T> { fn drop(&mut self) { for i in 0..self.room.len() { se
 #[repr(C, packed(2))] #[derive(Debug, Clone, Copy)] struct P2 { x: u8, y: u32, z: u64 }
 fn at<T>(x: &T) -> usize { x as *const T as usize }
 fn same<T>(x: &mut T) -> *mut T { x }
+#[repr(C)] #[derive(Debug, PartialEq)] struct W<X: ?Sized> { a: u8, n: u32, x: X }
+unsafe fn wide(a: u8, n: u32, l: &[u16]) -> *mut W<[u16]> { let p = alloc::alloc(Layout::from_size_align(8 + l.len() * 2, 4).unwrap().pad_to_align()); let q = ptr::slice_from_raw_parts_mut(p as *mut u16, l.len()) as *mut W<[u16]>; (&raw mut (*q).a).write(a); (&raw mut (*q).n).write(n); ptr::copy_nonoverlapping(l.as_ptr(), &raw mut (*q).x as *mut u16, l.len()); q }
+fn total(w: &W<[u16]>) -> u32 { w.n + w.x.iter().map(|x| *x as u32).sum::<u32>() }
+fn words<A: Copy, B: Copy>(l: &mut [A]) -> &mut [B] { assert!(mem::align_of::<B>() <= mem::align_of::<A>()); unsafe { slice::from_raw_parts_mut(l.as_mut_ptr() as *mut B, mem::size_of_val(l) / mem::size_of::<B>()) } }
 unsafe extern "C" fn called(data: *mut c_void, n: i32) -> i32 { let v = &mut *(data as *mut Vec<i32>); v.push(n); v.len() as i32 }
 fn call(f: unsafe extern "C" fn(*mut c_void, i32) -> i32, data: *mut c_void) -> i32 { unsafe { f(data, 1) + f(data, 2) } }
 fn split<T>(x: &mut [T], at: usize) -> (&mut [T], &mut [T]) { let n = x.len(); let p = x.as_mut_ptr(); assert!(at <= n); unsafe { (slice::from_raw_parts_mut(p, at), slice::from_raw_parts_mut(p.add(at), n - at)) } }
@@ -419,7 +423,31 @@ class Raw:
             f"let mut l = vec![{s.lit('i32')}, 2, 3]; let r = &mut l[..]; let p = r as *mut [i32]; s(p.len()); (&mut (*p))[1] = {n}; s((p as *mut i32).add(2).read()); let q = ptr::slice_from_raw_parts_mut((p as *mut i32).add(1), 2); (*q).reverse(); s(&*q); s(sum(p as *const i32, (p as *const i32).add(3))); s(l);",
             f"let a: [MaybeUninit<u8>; 8] = [MaybeUninit::uninit(); 8]; let mut b = a; let p = b.as_mut_ptr() as *mut u8; (p as *mut u16).write_unaligned(0x0201); p.add(2).cast::<u32>().write_unaligned({s.lit('u32')}); s(slice::from_raw_parts(p, 6)); s(b[1].assume_init());")
 
+    # Structs that end in a slice or a trait object, and slices of one number as slices of another.
+    def tails(s):
+        n = s.r.randrange(1, 6)
+        l = ", ".join(str(s.i(999)) for _ in range(n))
+        k = s.i(4)
+        if k < 2:
+            make, end = s.c((f"let p = wide({s.i(9)}, {s.i(99)}, &[{l}]);", "let b = Box::from_raw(p); s(total(&b)); s(&b);"), (f"let mut w = W {{ a: {s.i(9)}, n: {s.i(99)}, x: [{l}] }}; let p: *mut W<[u16]> = &raw mut w;", "s(&w); s(w.x.len());"),
+                            (f"let b: Box<W<[u16]>> = Box::new(W {{ a: 1, n: 2, x: [{l}] }}); let p = Box::into_raw(b);", "drop(Box::from_raw(p));"))
+            out = [s.c(f"(*p).n += {s.i(9)};", f"(*p).x[{s.i(n)}] = {s.i(99)};", "s((*p).n);", "s(&(*p).x);", "s(total(&*p));", "s(mem::size_of_val(&*p));", "(*p).x.reverse();", f"(&raw mut (*p).a).write({s.i(9)});", f"(&raw mut (*p).x as *mut u16).add({s.i(n)}).write({s.i(99)});",
+                       "{ let r = &mut *p; r.a = 7; r.n += r.x.len() as u32; }", "s((&raw const (*p).n).read());", f"(&raw mut (*p).n).cast::<u8>().add({s.i(4)}).write({s.i(200)});", "s((&raw const (*p).x).len());", f"if let [.., x] = &mut (*p).x {{ *x += 1; }}") for _ in range(s.r.randrange(2, 7))]
+            return f"{make} {' '.join(out)} s(&*p); {end}"
+        if k == 2:
+            v = s.c("D(3)", "5", "f(6)")
+            return f"let mut w = W {{ a: 1, n: 2, x: {v} }}; {{ let p: *mut W<dyn Tr> = &mut w; (*p).n += 5; s((*p).x.up()); s((*p).x.go()); s((*p).n); s(mem::size_of_val(&*p)); }} s(&w); let b: Box<W<dyn Tr>> = Box::new(w); s(b.x.go()); let p = Box::into_raw(b); (*p).a = 9; s((*p).x.up()); let b = Box::from_raw(p); s((b.a, b.n, b.x.go()));"
+        a, b = s.c(("u32", "u8"), ("u32", "u16"), ("u64", "u32"), ("u64", "u8"), ("u16", "u8"), ("u32", "[u8; 4]"), ("u32", "[u16; 2]"), ("f32", "u32"), ("T", "u32"), ("u64", "[u32; 2]"))
+        z = {"u8": 1, "u16": 2, "u32": 4, "f32": 4, "T": 4, "u64": 8, "[u8; 4]": 4, "[u16; 2]": 4, "[u32; 2]": 8}
+        m = n * z[a] // z[b]
+        val = lambda: s.c("1.5", "-0.25", "8.0") if a == "f32" else f"T({s.i(999)})" if a == "T" else s.lit(a)
+        i = s.i(m)
+        zero = b.startswith("[")
+        out = [s.c("s(&*w);", f"s(w[{i}]);", "w.reverse();", f"w[{i}] = w[{s.i(m)}];", f"w.swap({i}, {s.i(m)});", (f"w[{i}][1] ^= 5;" if zero else f"w[{i}] ^= 5;"), "for x in w.iter_mut() { *x = Default::default(); break; }", f"s(w.iter().rev().take(3).collect::<Vec<_>>());", f"w.copy_within({s.i(m)}.., 0);", f"s(w.first() == w.last());", f"{{ let v = words::<{b}, u8>(w); v[{s.i(m * z[b])}] = {s.i(100)}; s(v.len()); }}") for _ in range(s.r.randrange(2, 6))]
+        return f"let mut l = {s.c('vec!', '')}[{', '.join(val() for _ in range(n))}]; {{ let w = words::<{a}, {b}>(&mut l[..]); {' '.join(out)} }} s(l.len()); " + ("s(l.iter().map(|x| x.to_bits()).collect::<Vec<_>>());" if a == "f32" else "s(&l);")
+
     def body(s):
+        if s.r.random() < .1: return s.tails()
         if s.r.random() < .35: return s.c(s.tree, s.ring, s.where, s.where, s.mixed, s.mixed)()
         k = s.i(20)
         if k < 9: return s.struct()
