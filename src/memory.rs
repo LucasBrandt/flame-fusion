@@ -404,7 +404,8 @@ impl Gen {
             ExprKind::Unary(op, inner) if op == "*" => self.target(inner, &t, &ty, is_mut),
             _ => {
                 let s = self.hold(e);
-                format!("Rust::Ptr.temp({}, {})", ty, s)
+                let how = if !is_mut && by_cell && self.is_constant(e) { "constant" } else { "temp" };
+                format!("Rust::Ptr.{}({}, {})", how, ty, s)
             }
         }
     }

@@ -119,7 +119,10 @@ pub fn is_low(toks: &[Tok]) -> bool {
         let word = toks[i].text.as_str();
         match toks[i].kind {
             T::Punct => match word {
-                "*" => pointers = pointers || at(i + 1, "const") || at(i + 1, "mut"),
+                "*" if at(i + 1, "const") || at(i + 1, "mut") => {
+                    pointers = true;
+                    raw = raw || at(i + 2, "(") && at(i + 3, ")"); // a null one may be read and written
+                }
                 ";" => in_use = false,
                 _ => {}
             },

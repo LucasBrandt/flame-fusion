@@ -949,12 +949,20 @@ module Rust
     # Where this memory begins, decided the first time somebody asks.
     def addr
       return @home[0].addr + @home[1] if @home
-      @addr ||= begin
+      @addr ||= hollow? ? @align : begin
         at = (Mem.next + [@align, 16].max - 1) / [@align, 16].max * [@align, 16].max
         Mem.next = at + extent + 16
         BASES << [at, self]
         at
       end
+    end
+
+    # What takes no room is wherever it is aligned, as std's own empty boxes are.
+    def hollow?
+      return true if @size == 0
+      type, = @slots[0]
+      type = type.item if type.is_a?(Buffer)
+      !type.nil? && type.sized? && type.size == 0
     end
 
     # Another object that is, bit for bit, this one.
@@ -1202,6 +1210,14 @@ module Rust
     end
 
     def self.local(type, get, set) = new(Mem.new(type.sized? ? type.size : nil, type.align, get).tap { |m| m.slots[0] = [type, Ref.new(get, set)] }, 0, type)
+    # What `&5` points at, which is one place for all of them that ask.
+    def self.constant(type, x)
+      return temp(type, x) unless x.is_a?(::Integer) || x.is_a?(::Float) || x.is_a?(::Symbol) || x == true || x == false
+      (CONSTANTS[type] ||= {})[x] ||= temp(type, x)
+    end
+
+    CONSTANTS = {}.compare_by_identity
+
     def self.temp(type, x) = type.in_place? ? of(x, type) : new(Mem.alloc(type.sized? ? type.size : nil, type.align, type => x), 0, type)
     def self.code(f, type) = new(Mem.of_code(f), 0, type)
     def self.null(type) = new(nil, 0, type)

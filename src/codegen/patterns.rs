@@ -553,7 +553,7 @@ impl Gen {
     pub(super) fn subject_cell(&mut self, e: &Expr) -> (String, String) {
         let cell = match &e.kind {
             ExprKind::Ref(true, inner) => self.mutref(inner),
-            _ if self.is_place(e) && !matches!(self.own_ty(e), Ty::RefMut(_)) => self.mutref(e), // `ref mut x`
+            _ if !matches!(self.own_ty(e), Ty::RefMut(_)) => self.mutref(e), // `ref mut x`
             _ => self.expr(e),
         };
         self.keep_whole = true;

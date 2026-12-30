@@ -351,7 +351,7 @@ impl Gen {
     }
 
     // Made of literals and the names of functions and constants?
-    pub(super) fn is_constant(&self, e: &Expr) -> bool {
+    pub fn is_constant(&self, e: &Expr) -> bool {
         match &e.kind {
             ExprKind::Int(_, _) | ExprKind::Float(_) | ExprKind::Str(_) | ExprKind::Char(_) | ExprKind::Bool(_) | ExprKind::Path(_) => true,
             ExprKind::Ref(false, x) | ExprKind::Cast(x, _) => self.is_constant(x),
