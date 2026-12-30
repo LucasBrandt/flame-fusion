@@ -393,6 +393,26 @@ impl Gen {
     }
 
     // Library calls that may throw away something droppable, held or given by value, go through
+    // A Result by value whose error notices that it is dropped.
+    pub(super) fn drops_error(&mut self, t: &Ty) -> bool {
+        self.any_drop && is_con(t, "Result") && payload(t).get(1).is_some_and(|e| self.needs_drop(e))
+    }
+
+    pub(super) fn tidy_result(&mut self, s: &str, t: &Ty) -> String {
+        self.tidies = true;
+        let parts = self.what_drops(&payload(t));
+        format!("{}{}", atom(s), parts)
+    }
+
+    fn what_drops(&mut self, held: &[Ty]) -> String {
+        let mut parts = Vec::new();
+        for t in held {
+            let whole = if self.needs_drop(t) { "true" } else { "false" };
+            parts.push(self.drop_parts(t).unwrap_or(whole.to_string()));
+        }
+        if parts.iter().all(|p| p == "true") { ".tidy".to_string() } else { format!(".tidy({})", parts.join(", ")) }
+    }
+
     // runtime/drops.rb: `.tidy`, with what to drop if not everything inside is owned.
     pub(super) fn tidy(&mut self, sig: &Sig, args: &Vec<Expr>, recv_ty: &Ty) -> Option<String> {
         if !self.any_drop {
@@ -445,14 +465,6 @@ impl Gen {
             return None;
         }
         self.tidies = true;
-        let parts: Vec<String> = held
-            .iter()
-            .map(|t| {
-                let whole = if self.needs_drop(t) { "true" } else { "false" };
-                self.drop_parts(t).unwrap_or(whole.to_string())
-            })
-            .collect();
-        let plain = parts.iter().all(|p| p == "true");
-        Some(if plain { ".tidy".to_string() } else { format!(".tidy({})", parts.join(", ")) })
+        Some(self.what_drops(&held))
     }
 }

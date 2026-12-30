@@ -842,12 +842,13 @@ impl Gen {
                 let special = match &inner {
                     // (A `&mut Option<String>` is a cell, which the runtime would take for an iterator of the program's.)
                     Ty::RefMut(_) => (each != "x.iter_mut" || self.kind(&inside) == Kind::Value) && !is_con(&inside, "Iter"),
-                    _ => self.cx.is_user(&con_name(&inside)) && !each.starts_with("Rust.iter(x)"),
+                    _ => self.cx.is_user(&con_name(&inside)) && !each.starts_with("Rust.iter(x)") || self.drops_error(&inner),
                 };
                 if special {
                     // Runtime's flatten can only guess how to go through things.
                     let r = if name == "flatten" { r.to_string() } else { self.with_block(&res.callee, r, args, out).replacen(".flat_map", ".map", 1) };
-                    return format!("{}.map {{ |x| {} }}.flatten", atom(&r), each);
+                    let told = if self.asks_size && is_con(&inside, "Result") { "(:maybe)" } else { "" };
+                    return format!("{}.map {{ |x| {} }}.flatten{}", atom(&r), each, told);
                 }
                 let mut call = self.with_block(&res.callee, r, args, out);
                 // What a closure makes counts, not that it is taken for an iterator.

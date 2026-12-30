@@ -1,0 +1,71 @@
+ok
+drop 1
+None
+into_iter
+drop 2
+made
+0
+flatten
+drop 3
+drop 4
+[7]
+flat_map
+drop 4
+drop 5
+[6]
+extend
+drop 5
+[1, 6]
+chain
+drop 3
+made
+7
+generic
+go
+drop 4
+gone
+go
+got 8
+gone
+filter_map
+drop 4
+drop 5
+[6]
+for
+drop 1
+drop 2
+both
+(0, Some(4))
+drop 1
+2
+drop 2
+half
+drop 4
+drop 3
+(0, Some(5))
+drop 5
+drop 4
+drop 3
+drop 2
+drop 1
+6
+zip
+drop 5
+0
+drop 6
+1
+drop 7
+into
+out
+into
+one 8
+drop 8
+out
+into
+drop 9
+out
+drop 1
+x 2
+drop 2
+drop 3
+end

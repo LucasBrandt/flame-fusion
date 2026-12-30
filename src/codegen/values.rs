@@ -778,6 +778,10 @@ impl Gen {
             }
             return format!("{}.iter", atom(&self.linked_items(s.to_string(), Some(ref_to(item)))));
         }
+        // An error is dropped as soon as one goes through a Result: what is left of it is `self.ok()`.
+        let tidied = self.drops_error(t);
+        let kept = if tidied { self.tidy_result(s, t) } else { s.to_string() };
+        let s = kept.as_str();
         let owned = match t {
             Ty::Con(_, _) => self.needs_drop(t),
             _ => false,
