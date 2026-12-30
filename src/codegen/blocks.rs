@@ -185,6 +185,15 @@ impl Gen {
         None
     }
 
+    // A name that no variable has.
+    pub(super) fn free_like(&mut self, base: &str) -> String {
+        let mut name = base.to_string();
+        while !self.taken.insert(name.clone()) {
+            name.push('_');
+        }
+        name
+    }
+
     pub fn temp(&mut self) -> String {
         self.temp_count += 1;
         format!("tmp_{}", self.temp_count)
@@ -480,11 +489,11 @@ impl Gen {
             }
             self.extend_temps(e);
         }
+        if els.is_none() && self.is_place(e) && !pat.has(&|p| matches!(p.kind, PatKind::Bind(_, _, _, _))) {
+            return self.go_to(e); // `let _ = x` does not move, and `let Pair { .. } = x` does not even look
+        }
         if let PatKind::Wild = &pat.kind {
-            // `let _ = x` does not move; `let _ = f()` drops at once.
-            if self.is_place(e) {
-                return self.go_to(e);
-            }
+            // `let _ = f()` drops at once.
             let t = self.own_ty(e);
             let v = self.kept_val(e);
             return if self.needs_drop(&t) { self.drop_value(&v, &t) } else { v };
@@ -533,10 +542,11 @@ impl Gen {
             if items.is_empty() {
                 return self.val(e);
             }
+            // (What is copied is still there for others, too.)
             let kept = items.iter().any(|i| {
                 let t = self.cx.full(&self.cx.types[i.id]);
-                self.any_drop && binds_by_ref(i) || matches!(i.kind, PatKind::Wild) && self.needs_drop(&t)
-            });
+                self.any_drop && (binds_by_ref(i) || !matches!(i.kind, PatKind::Wild) && self.cx.is_copy(&t)) || matches!(i.kind, PatKind::Wild) && self.needs_drop(&t)
+            }) && { let t = self.own_ty(e); self.needs_drop(&t) };
             if self.all_simple(items) && (kept || self.any_drop && binds_by_ref(pat)) && self.is_place(e) {
                 // Only the parts with a name move; the rest stays where it is, and so does what is a `ref`.
                 let from = self.expr(e);
@@ -544,7 +554,8 @@ impl Gen {
                 for (at, i) in items.iter().enumerate() {
                     if !matches!(i.kind, PatKind::Wild) {
                         let t = self.cx.full(&self.cx.types[i.id]);
-                        let part = if self.needs_drop(&t) && !binds_by_ref(i) { format!("{}.move_out({})", atom(&from), at) } else { format!("{}[{}]", atom(&from), at) };
+                        let part = format!("{}[{}]", atom(&from), at);
+                        let part = if binds_by_ref(i) { part } else if self.needs_drop(&t) { format!("{}.move_out({})", atom(&from), at) } else if self.is_copy_object(&t) { self.copied(&part, &t) } else { part };
                         moves.push(format!("{} = {}", self.pat(i), part));
                     }
                 }

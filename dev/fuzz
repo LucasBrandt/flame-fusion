@@ -10,6 +10,7 @@
   dev/fuzz iters 0 300     iterators in chains, from both ends, cut short, with a panic at each step: dev/fuzzers/iters.py
   dev/fuzz places 0 300    `&mut` into all kinds of things, swapped, replaced and split; slices, text and indexes: dev/fuzzers/places.py
   dev/fuzz names 0 300     things called like each other, like Ruby's, or like what the compiler makes up: dev/fuzzers/names.py
+  dev/fuzz closures 0 300  what closures take along and how, where they are kept, when it is dropped: dev/fuzzers/closures.py
 
 Needs rustc and python3, and runs a copy of target/debug/verneuil: `cargo build` first. What differs stays in
 target/fuzz/KIND/SEED.rs. Some seeds are no valid Rust; those only count.
@@ -454,8 +455,9 @@ from impls import Impls
 from iters import Iters
 from places import Places
 from names import Names
+from closures import Closures
 
-KINDS = {"order": Order, "drops": Drops, "panics": Panics, "numbers": Numbers, "bounds": Bounds, "impls": Impls, "iters": Iters, "places": Places, "names": Names}
+KINDS = {"order": Order, "drops": Drops, "panics": Panics, "numbers": Numbers, "bounds": Bounds, "impls": Impls, "iters": Iters, "places": Places, "names": Names, "closures": Closures}
 ALLOW = [x for lint in ("arithmetic_overflow", "unconditional_panic", "overflowing_literals") for x in ("-A", lint)]
 
 
@@ -475,10 +477,11 @@ def mended(source, errors):
 def compare(kind, seed):
     base = f"target/fuzz/{kind}/{seed}"
     source = KINDS[kind](seed).prog()
+    edition = source[12:16] if source.startswith("// edition: ") else "2021"
     with open(base + ".rs", "w") as f:
         f.write(source)
     with slot():
-        build = ["rustc", "--edition", "2021", "-Copt-level=0", "-Cdebuginfo=0", *ALLOW, base + ".rs", "-o", base + ".bin"]
+        build = ["rustc", "--edition", edition, "-Copt-level=0", "-Cdebuginfo=0", *ALLOW, base + ".rs", "-o", base + ".bin"]
         code, _, err = run(build, 90)
         for _ in range(3):
             better = mended(source, err) if code else None
@@ -492,7 +495,7 @@ def compare(kind, seed):
             return "invalid", None
         want = run([base + ".bin"], 10)
         os.remove(base + ".bin")
-        code, _, err = run([VERNEUIL, base + ".rs", "-o", base + ".rb"], 60)
+        code, _, err = run([VERNEUIL, "--edition", edition, base + ".rs", "-o", base + ".rb"], 60)
         if code:
             return "rejected", err[:200]
         got = run(["ruby", base + ".rb"], 60)

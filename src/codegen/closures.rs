@@ -1,5 +1,6 @@
 // Closures: what they capture, and how.
 use super::*;
+use crate::captures::{Captured, Use};
 
 // `call` gets the closure as `&f`, and nothing is left of what it owns afterwards.
 pub(super) fn using(closure: &str, call: &str) -> String {
@@ -11,6 +12,25 @@ pub(super) fn using(closure: &str, call: &str) -> String {
 // A path to a field, as `part` wants it.
 pub(super) fn path_text(mut path: Vec<String>) -> String {
     if path.len() == 1 { path.remove(0) } else { format!("[{}]", path.join(", ")) }
+}
+
+// A variable that a closure has its own of, or of parts of it.
+pub(super) struct Taken {
+    pub name: String,
+    pub ty: Ty,
+    pub parts: Option<(String, String)>, // the paths to those that are moved, and to those that are copied
+    pub again: String, // what a clone of it would start out with
+    pub all_copy: bool,
+    pub spent: bool, // gone once the closure has run
+    pub shares: bool, // it uses other parts of the same variable where they are
+}
+
+impl Taken {
+    pub(super) fn whole(name: &str, ty: Ty) -> Taken {
+        let plain = matches!(ty, Ty::Ref(_)) || is_int(&con_name(&ty)) || is_float(&con_name(&ty));
+        let again = if plain { name.to_string() } else { format!("{}.deep_dup", name) };
+        Taken { name: name.to_string(), ty, parts: None, again, all_copy: false, shares: false, spent: false }
+    }
 }
 
 impl Gen {
@@ -73,250 +93,52 @@ impl Gen {
         self.saw_return = saved;
         let list = if ps.is_empty() { "->".to_string() } else { format!("->({})", ps.join(", ")) };
         let code = format!("{} {}", list, braces("", &text));
-        self.note_captures(e, body);
-        self.own_captures(code, mark, depth, is_move)
+        let taken = if self.may_take(e, mark, depth, false) { self.takes_along(e) } else { Vec::new() };
+        self.own_captures(code, mark, 0, depth, is_move, false, taken)
     }
 
-    pub(super) fn note_captures(&mut self, e: &Expr, body: &Expr) {
-        self.whole = self.taken_whole(body);
-        self.captured = self.taken_parts(body);
-        if self.cx.edition(e.id) < 2021 {
-            self.whole = self.used.clone();
-            self.captured.clear();
-        }
-        self.caught = self.captures(body);
+    // Is there a variable among those noted down since `mark` for which that makes a difference? See own_captures.
+    fn may_take(&self, e: &Expr, mark: usize, depth: usize, stays: bool) -> bool {
+        let shared = !stays && self.loops.iter().any(|l| l.shares);
+        let scopes = || self.scopes.iter().take(depth);
+        self.used[mark..].iter().any(|n| shared || scopes().any(|s| s.drops.contains(n) || !stays && s.names.iter().any(|x| x.is_mut && x.ruby == *n))) || self.cx.edition(e.id) < 2021
+    }
+
+    // What a closure or an `async` block takes along, variable by variable, in the order that it is dropped in: as they come up.
+    pub(super) fn takes_along(&mut self, e: &Expr) -> Vec<Taken> {
         // What an async closure takes along goes on to its future, which outlives the call.
-        let hands_on = matches!(&body.kind, ExprKind::Async(_, Takes::Params));
-        self.lends = hands_on;
-        self.moved = if hands_on { Vec::new() } else { self.moved_in(body) };
-    }
-
-    // The outer variables that are gone, or a part of them is, once this has run. A closure takes those
-    // along even without `move`.
-    pub(super) fn moved_in(&self, body: &Expr) -> Vec<String> {
-        let mut looked_at: HashSet<usize> = HashSet::new();
-        looked_at.extend(crate::ast::patterns_of(body).iter().filter(|(_, pats)| !pats.iter().any(|p| self.takes_some(p))).map(|(id, _)| *id));
-        let mut out = Vec::new();
-        walk(body, &mut |e| {
-            match &e.kind {
-                ExprKind::Ref(_, x) | ExprKind::Unary(_, x) | ExprKind::Field(x, _) | ExprKind::Index(x, _) | ExprKind::Assign(_, x, _) => {
-                    looked_at.insert(x.id);
-                }
-                ExprKind::Method(x, _, _, _) if self.cx.res.get(&e.id).is_none_or(|r| r.chain.len() > 1 || self.cx.sigs[r.callee.sig].self_kind != SelfKind::Value) => {
-                    looked_at.insert(x.id);
-                }
-                // These only look, though nobody wrote a `&`.
-                ExprKind::Binary(_, x, y) if is_comparison(e) => looked_at.extend([x.id, y.id]),
-                ExprKind::Format(pieces) => looked_at.extend(pieces.iter().flat_map(|p| p.arg.iter().chain(&p.spec_args)).map(|x| x.id)),
-                ExprKind::Macro(name, args) if name != "vec" && name != "dbg" => looked_at.extend(args.iter().map(|x| x.id)),
-                ExprKind::Path(_) => {}
-                _ => return,
-            }
-            let mut x = e;
-            while let ExprKind::Field(inner, _) = &x.kind {
-                x = inner;
-            }
-            if let ExprKind::Path(p) = &x.kind {
-                let t = self.own_ty(e);
-                if !looked_at.contains(&e.id) && matches!(t, Ty::Con(_, _)) && !self.cx.is_copy(&t) {
-                    // `let item = made(&item);` in there is about another variable.
-                    let outer = p.is_self() || self.cx.meant.get(&x.id).is_none_or(|at| self.scopes.iter().any(|s| s.names.iter().any(|n| n.at == *at)));
-                    if outer {
-                        out.extend(if p.is_self() { Some(self.self_name.clone()) } else { self.variable(p) });
-                    }
-                }
-            }
+        self.lends = matches!(&e.kind, ExprKind::Closure(_, body, _) if matches!(&body.kind, ExprKind::Async(_, Takes::Params)));
+        let held = self.cx.captured(e);
+        let mut out: Vec<Taken> = Vec::new();
+        let mut seen: Vec<usize> = Vec::new();
+        let mut roots: Vec<usize> = Vec::new();
+        walk(e, &mut |x| {
+            let ExprKind::Path(p) = &x.kind else { return };
+            let Some(root) = self.cx.meant.get(&x.id).copied().filter(|r| !seen.contains(r)) else { return };
+            seen.push(root);
+            let (own, others): (Vec<&Captured>, Vec<&Captured>) = held.iter().filter(|h| h.root == root).partition(|h| h.by == Use::Value);
+            let name = if p.is_self() { Some(self.self_name.clone()) } else { self.variable(p) };
+            // `match x { V(_, _) => .. }` takes nothing, and still looks at it here.
+            let unused = held.iter().all(|h| h.root != root) && self.declared(&p.segs[0]).is_some_and(|(at, _)| at == root) && matches!(self.own_ty(x), Ty::Con(n, _) if n == "tuple" || self.cx.is_user(&n));
+            let (Some(name), true) = (name, unused || !own.is_empty()) else { return };
+            let list = |copy: bool| own.iter().filter(|h| h.copy == copy).map(|h| path_text(h.path.iter().map(|f| field_key(f)).collect())).collect::<Vec<_>>().join(", ");
+            let t = self.own_ty(x);
+            out.push(Taken {
+                parts: if own.iter().any(|h| h.path.is_empty()) { None } else { Some((list(false), list(true))) },
+                all_copy: own.iter().all(|h| h.copy),
+                shares: !others.is_empty(),
+                spent: own.iter().any(|h| h.spent),
+                ..Taken::whole(&name, t)
+            });
+            roots.push(root);
         });
-        out
-    }
-
-    // Does this pattern take anything out of what it looks at?
-    pub(super) fn takes_some(&self, p: &Pat) -> bool {
-        p.has(&|x| {
-            let t = self.cx.full(&self.cx.types[x.id]);
-            matches!(x.kind, PatKind::Bind(_, _, RefKind::Move, _)) && !self.cx.ref_binds.contains_key(&x.id) && matches!(t, Ty::Con(_, _)) && !self.cx.is_copy(&t)
-        })
-    }
-
-    // What a pattern has a closure take of a place of type `t`: the paths, and if a copy will do. `_` takes
-    // nothing. What needs to know the variant of an enum takes all of it, unless there is only one.
-    pub(super) fn pattern_parts(&self, p: &Pat, t: &Ty, path: &Vec<String>, out: &mut Vec<(Vec<String>, bool)>) {
-        let first = out.len();
-        let all = (path.clone(), self.cx.is_copy(t));
-        let Ty::Con(name, args) = t else {
-            if !matches!(p.kind, PatKind::Wild) {
-                out.push(all);
-            }
-            return;
-        };
-        let fields = |ids: &[String]| -> Option<(Vec<String>, Vec<Ty>)> {
-            let (generics, fields) = match (self.cx.structs.get(name), self.cx.enums.get(name)) {
-                (Some(s), _) if !s.is_union => (&s.generics, &s.fields),
-                (_, Some(e)) if e.variants.len() == 1 && !e.open && ids.len() > 1 => (&e.generics, &e.variants[0].fields),
-                _ => return None,
-            };
-            Some((fields.iter().map(|f| f.name.clone()).collect(), self.cx.fields_of(generics, args, fields)))
-        };
-        let into = |field: &str| {
-            let mut path = path.clone();
-            path.push(field_key(field));
-            path
-        };
-        let in_order = |items: &Vec<Pat>, types: &Vec<Ty>, out: &mut Vec<(Vec<String>, bool)>| {
-            let rest = items.iter().position(|i| matches!(i.kind, PatKind::Rest)).unwrap_or(items.len());
-            for (i, item) in items.iter().enumerate().filter(|(i, _)| *i != rest) {
-                let at = if i < rest { i } else { types.len() - (items.len() - i) };
-                self.pattern_parts(item, &types[at], &into(&format!("_{}", at)), out);
-            }
-        };
-        match &p.kind {
-            PatKind::Wild | PatKind::Rest => return,
-            PatKind::Or(items) => items.iter().for_each(|i| self.pattern_parts(i, t, path, out)),
-            PatKind::Tuple(items) if name == "tuple" => in_order(items, args, out),
-            PatKind::TupleStruct(ids, items) => match fields(ids) {
-                Some((_, types)) => in_order(items, &types, out),
-                None => out.push(all.clone()),
-            },
-            PatKind::Struct(ids, items) => match fields(ids) {
-                Some((names, types)) => {
-                    for item in items {
-                        match names.iter().position(|n| **n == item.name) {
-                            Some(at) => self.pattern_parts(&item.pat, &types[at], &into(&item.name), out),
-                            None => out.push(all.clone()),
-                        }
-                    }
-                }
-                None => out.push(all.clone()),
-            },
-            _ => out.push(all.clone()),
+        if out.len() > 1 {
+            let first = |at: &usize| held.iter().position(|h| h.root == *at);
+            let mut all: Vec<(usize, Taken)> = roots.into_iter().zip(out).collect();
+            all.sort_by_key(|(root, _)| first(root));
+            return all.into_iter().map(|(_, t)| t).collect();
         }
-        if self.cx.has_impl(t, "Drop") && out[first..].iter().any(|(_, copy)| !copy) {
-            out.truncate(first);
-            out.push(all);
-        }
-    }
-
-    // The same for `x` in `match x { .. }`, if that is a variable or a field of one.
-    pub(super) fn parts_matched(&self, x: &Expr, pats: &Vec<Pat>) -> Vec<(Vec<String>, bool)> {
-        let t = self.cx.exact(&self.cx.types[x.id]);
-        let mut out = Vec::new();
-        pats.iter().for_each(|p| self.pattern_parts(p, &t, &Vec::new(), &mut out));
         out
-    }
-
-    // Is this a struct or a tuple itself, and not an Rc, a Box or a reference to one? What leads through one of
-    // those takes that along, not what is behind it.
-    pub(super) fn has_fields(&self, e: &Expr) -> bool {
-        matches!(&self.cx.own(&self.cx.types[e.id]), Ty::Con(n, _) if n == "tuple" || self.cx.structs.contains_key(n))
-    }
-
-    // The outer variables a closure uses as a whole, not just for a field it can copy out.
-    pub(super) fn taken_whole(&self, body: &Expr) -> Vec<String> {
-        let mut parts: HashSet<usize> = HashSet::new();
-        let mut out = Vec::new();
-        let pats = crate::ast::patterns_of(body);
-        walk(body, &mut |e| match &e.kind {
-            ExprKind::Path(_) | ExprKind::Field(_, _) if pats.get(&e.id).is_some_and(|p| self.parts_matched(e, p).iter().all(|(path, copy)| *copy && !(path.is_empty() && matches!(e.kind, ExprKind::Path(_))))) => {
-                let mut x = e;
-                let mut open = true;
-                while let ExprKind::Field(inner, _) = &x.kind {
-                    open = open && self.has_fields(inner);
-                    x = inner;
-                }
-                if open {
-                    parts.insert(x.id);
-                }
-            }
-            ExprKind::Field(_, _) if self.cx.is_copy(&self.own_ty(e)) => {
-                let mut x = e;
-                let mut open = true;
-                while let ExprKind::Field(inner, _) = &x.kind {
-                    open = open && self.has_fields(inner);
-                    x = inner;
-                }
-                if open {
-                    parts.insert(x.id);
-                }
-            }
-            ExprKind::Path(p) if !parts.contains(&e.id) => out.extend(self.variable(p)),
-            _ => {}
-        });
-        out
-    }
-
-    // Since 2021 a closure captures `pair.0`, not all of pair, if that is all it mentions. (Not from
-    // behind a Box, and not out of something with a Drop of its own.) The paths, as Ruby symbols.
-    pub(super) fn taken_parts(&self, body: &Expr) -> HashMap<String, String> {
-        let named = |p: &Path| if p.is_self() { Some(self.self_name.clone()) } else { self.variable(p) };
-        let mut inside: HashSet<usize> = HashSet::new();
-        let mut out: HashMap<String, Vec<(String, bool)>> = HashMap::new();
-        let mut whole: HashSet<String> = HashSet::new();
-        let pats = crate::ast::patterns_of(body);
-        walk(body, &mut |e| match &e.kind {
-            ExprKind::Path(p) if !inside.contains(&e.id) && pats.contains_key(&e.id) => {
-                if let Some(n) = named(p) {
-                    let parts = self.parts_matched(e, &pats[&e.id]);
-                    if parts.iter().any(|(path, _)| path.is_empty()) {
-                        whole.insert(n);
-                    } else {
-                        let to = out.entry(n).or_insert_with(Vec::new);
-                        to.extend(parts.into_iter().map(|(path, copy)| (path_text(path), copy)));
-                    }
-                }
-            }
-            ExprKind::Field(_, _) if !inside.contains(&e.id) => {
-                let mut copy = self.cx.is_copy(&self.own_ty(e));
-                let mut cut = false;
-                let mut path = Vec::new();
-                let mut x = e;
-                while let ExprKind::Field(inner, name) = &x.kind {
-                    let t = self.cx.own(&self.cx.types[inner.id]);
-                    let shut = !self.has_fields(inner) || self.cx.has_impl(&t, "Drop") && !copy;
-                    if shut {
-                        path.clear();
-                        copy = matches!(t, Ty::Ref(_)) || self.cx.is_copy(&t);
-                        cut = true;
-                    } else {
-                        path.push(field_key(name));
-                    }
-                    inside.insert(inner.id);
-                    x = inner;
-                }
-                if let ExprKind::Path(p) = &x.kind {
-                    if let Some(n) = named(p) {
-                        path.reverse();
-                        if path.is_empty() {
-                            whole.insert(n);
-                        } else {
-                            let parts = pats.get(&e.id).filter(|_| !cut).map(|p| self.parts_matched(e, p)).unwrap_or(vec![(Vec::new(), copy)]);
-                            let to = out.entry(n).or_insert_with(Vec::new);
-                            to.extend(parts.into_iter().map(|(more, copy)| (path_text([path.clone(), more].concat()), copy)));
-                        }
-                    }
-                }
-            }
-            ExprKind::Path(p) if !inside.contains(&e.id) => whole.extend(named(p)),
-            _ => {}
-        });
-        let mut texts = HashMap::new();
-        for (n, paths) in out.iter().filter(|(n, _)| !whole.contains(*n)) {
-            let mut moved: Vec<String> = Vec::new();
-            let mut copied: Vec<String> = Vec::new();
-            for (p, copy) in paths {
-                if paths.iter().any(|(q, _)| p.starts_with(&format!("[{}, ", q.trim_start_matches('[').trim_end_matches(']')))) {
-                    continue; // all of what it is in goes along anyway
-                }
-                let list = if *copy { &mut copied } else { &mut moved };
-                if !list.contains(p) {
-                    list.push(p.clone());
-                }
-            }
-            if !copied.is_empty() {
-                moved.push(format!("copy: [{}]", copied.join(", ")));
-            }
-            texts.insert(n.clone(), moved.join(", "));
-        }
-        texts
     }
 
     // Is there a closure or an iterator inside, which may have some state of its own?
@@ -329,82 +151,92 @@ impl Gen {
         self.remembered("code", t, &|| self.leads_to(t, &parts, &|x| matches!(x, Ty::Fn(_, _)) || is_mark(x, "Iter") || is_mark(x, "closure")))
     }
 
-    // How to clone each variable a closure captures, for when it is cloned itself.
-    pub(super) fn captures(&mut self, body: &Expr) -> HashMap<String, String> {
-        let mut found: Vec<(String, Ty)> = Vec::new();
-        walk(body, &mut |e| {
-            if let ExprKind::Path(p) = &e.kind {
-                if let Some(n) = self.variable(p) {
-                    found.push((n, self.own_ty(e)));
-                }
-            }
-        });
-        self.caught_types = found.iter().cloned().collect();
-        let mut out = HashMap::new();
-        for (n, t) in found {
-            let plain = matches!(t, Ty::Ref(_)) || is_int(&con_name(&t)) || is_float(&con_name(&t));
-            out.insert(n.clone(), if plain { n } else { format!("{}.deep_dup", n) });
-        }
-        out
-    }
-
     // A `move` closure gets its own copy of what it uses; a Ruby closure would share the
     // variable. What it owns is dropped along with it.
-    pub(super) fn own_captures(&mut self, code: String, mark: usize, depth: usize, is_move: bool) -> String {
-        self.own_captures_from(code, mark, 0, depth, is_move)
-    }
-
-    // The same, but variables of the first `from` scopes stay where they are.
-    pub(super) fn own_captures_from(&mut self, code: String, mark: usize, from: usize, depth: usize, is_move: bool) -> String {
-        // Without `move`, it still takes what it uses up.
-        let moved = std::mem::take(&mut self.moved);
-        let used_up = |n: &String| moved.contains(n) || code.contains(&format!(".moved({}, {} = nil)", n, n)) || code.contains(&format!(".handed({}) {{ {} = nil }}", n, n));
-        if !is_move && !self.used[mark..].iter().any(|n| used_up(n)) {
-            return code;
+    // (Without `move`, that is only what it uses up.) `code` names variables that were noted down from `mark` on; those of the first
+    // `from` scopes stay where they are. If it `stays`, nothing changes for others before it is gone, and only destructors matter.
+    pub(super) fn own_captures(&mut self, code: String, mark: usize, from: usize, depth: usize, is_move: bool, stays: bool, taken: Vec<Taken>) -> String {
+        // An FnOnce from outside is used up by a call.
+        let mut taken = taken;
+        for n in self.used[mark..].to_vec() {
+            let called = |n: &str| code.contains(&format!(".moved({}, {} = nil)", n, n)) || code.contains(&format!(".handed({}) {{ {} = nil }}", n, n));
+            if let (Some(t), true) = (taken.iter_mut().find(|t| t.name == n), called(&n)) {
+                t.spent = true;
+            } else if !is_move && called(&n) {
+                taken.push(Taken { spent: true, ..Taken::whole(&n, unit()) });
+            }
         }
         let shared = self.loops.iter().any(|l| l.shares);
+        let spent = taken.iter().any(|t| t.spent);
+        let mut code = code;
         let mut names: Vec<String> = Vec::new();
         let mut args: Vec<String> = Vec::new();
+        let mut again: Vec<String> = Vec::new();
         let mut owned: Vec<String> = Vec::new();
-        for n in self.used[mark..].to_vec() {
+        let mut all_copy = true;
+        for t in taken {
+            let mut n = t.name;
             let live = self.scopes.iter().take(depth).skip(from).any(|s| s.names.iter().any(|x| x.ruby == n));
-            let drops = (self.whole.contains(&n) || n == "this") && self.scopes.iter().take(depth).skip(from).any(|s| s.drops.contains(&n));
+            let drops = (!t.all_copy || n == "this") && self.scopes.iter().take(depth).skip(from).any(|s| s.drops.contains(&n));
             let is_mut = self.scopes.iter().take(depth).skip(from).any(|s| s.names.iter().any(|x| x.ruby == n && x.is_mut));
             // Dropped out here, while the closure lives on with the copy it took of some number in there.
             let is_mut = is_mut || self.scopes.iter().take(depth).any(|s| s.drops.contains(&n));
             let changes = shared || is_mut;
-            if names.contains(&n) || !(live && (changes || drops) || drops && n == "this") || !is_move && !((drops || changes) && used_up(&n)) {
+            if stays && !drops || !(live && (changes || drops) || drops && n == "this") {
                 continue;
             }
             self.stateful = self.stateful || changes || drops;
-            args.push(match self.captured.get(&n) {
-                Some(fields) if drops => format!("{}.part({})", n, fields),
+            let mut anew = t.again;
+            args.push(match &t.parts {
+                Some((moved, copied)) if drops || is_mut && matches!(t.ty, Ty::Con(_, _)) => {
+                    let copies = if copied.is_empty() { String::new() } else { format!("{}copy: [{}]", if moved.is_empty() { "" } else { ", " }, copied) };
+                    let part = format!("{}.part({}{})", n, moved, copies);
+                    if t.shares {
+                        // What it moves out of the variable is back in there while it runs, which is once.
+                        let own = self.free_like(&format!("{}_own", n));
+                        if let Some(shape) = self.shapes.get(&n).cloned() {
+                            self.shapes.insert(own.clone(), shape);
+                        }
+                        if let (Some(from), Some(to)) = (code.find('{'), code.rfind('}')) {
+                            code = format!("{}{{ {}.with_parts({}, {}) {} }}{}", &code[..from], n, own, moved, &code[from..=to], &code[to + 1..]);
+                        }
+                        n = own;
+                    }
+                    anew = format!("{}.part({}{})", n, if moved.is_empty() { String::new() } else { format!("dup: [{}]", moved) }, copies);
+                    part
+                }
                 _ if drops => format!("Rust.moved({}, {} = nil)", n, n),
-                Some(fields) if is_mut && self.caught_types.get(&n).map(|t| matches!(t, Ty::Con(_, _))).unwrap_or(false) => format!("{}.part({})", n, fields),
-                _ => match self.caught_types.get(&n) {
-                    // From here on the two change on their own.
-                    Some(t) if is_mut && self.is_copy_object(t) => self.copied(&n, t),
-                    _ => n.clone(),
-                },
+                // From here on the two change on their own.
+                _ if is_mut && self.is_copy_object(&t.ty) => self.copied(&n, &t.ty),
+                _ => n.clone(),
             });
             if drops {
                 owned.push(n.clone());
-                self.eats = self.eats || used_up(&n);
             }
+            all_copy = all_copy && t.all_copy;
+            again.push(anew);
             names.push(n);
         }
         if names.is_empty() {
             return code;
         }
         self.holds = true;
+        self.eats = self.eats || spent && !owned.is_empty();
+        if spent && !owned.is_empty() && !self.lends && !code.starts_with("Rust::Future") {
+            // It runs once, and what is left of what it holds ends with that, however it is called.
+            if let (Some(from), Some(to)) = (code.find('{'), code.rfind('}')) {
+                let drops = self.drop_names(&owned).join("\n");
+                let ends = format!("begin\n{}\nensure\n{}\nend", indent(code[from + 1..to].trim()), indent(&drops));
+                code = format!("{}{}{}", &code[..from], braces("", &ends), &code[to + 1..]);
+            }
+        }
         let how = if self.lends { "lending" } else { "owning" };
         let body = if owned.is_empty() { code } else { format!("Rust.{}({}) {{ {} }}", how, code, self.drop_names(&owned).join("; ")) };
         if self.found.is_known("closures") {
             // Somebody clones closures. This one can say what a clone would start out with.
-            let now: Vec<String> = names.iter().map(|n| self.caught.get(n).unwrap_or(n).clone()).collect();
-            let all_copy = names.iter().all(|n| self.caught_types.get(n).map(|t| self.cx.is_copy(t)).unwrap_or(false) || self.captured.get(n).map(|f| f.is_empty() || f.starts_with("copy:")).unwrap_or(false));
             let maker = if all_copy { "copy_closure" } else { "closure" };
-            return format!("Rust.{}({}) {{ |{}| [{}, -> {{ [{}] }}] }}", maker, args.join(", "), names.join(", "), body, now.join(", "));
+            let again = if owned.len() > 1 { format!("Rust.all_made({})", again.iter().map(|x| format!("-> {{ {} }}", x)).collect::<Vec<_>>().join(", ")) } else { format!("[{}]", again.join(", ")) };
+            return format!("Rust.{}({}) {{ |{}| [{}, -> {{ {} }}] }}", maker, args.join(", "), names.join(", "), body, again);
         }
         format!("->({}) {}.({})", names.join(", "), braces("", &body), args.join(", "))
     }
@@ -426,11 +258,10 @@ impl Gen {
             self.saw_return = saved;
             let list = if ps.is_empty() { "->".to_string() } else { format!("->({})", ps.join(", ")) };
             let code = format!("{} {}", list, braces("", &text));
-            self.note_captures(e, body);
-            if !outlived {
-                self.moved.clear();
-            }
-            let owned = self.own_captures(code.clone(), mark, depth, *is_move);
+            // What it uses up can stay where it is if it does not outlive the call, unless that is to be dropped then.
+            let stays = !*is_move && !outlived;
+            let taken = if self.may_take(e, mark, depth, stays) { self.takes_along(e) } else { Vec::new() };
+            let owned = self.own_captures(code.clone(), mark, 0, depth, *is_move, stays, taken);
             if owned != code {
                 return (true, format!("&({})", owned));
             }

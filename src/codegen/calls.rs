@@ -856,6 +856,9 @@ impl Gen {
                 let from = if is_word(&args[0]) { format!("Rust.iter({})", args[0]) } else { atom(&args[0]) };
                 return format!("{}.{}", from, self.collector(&strip(ret), &item, line));
             }
+            if sig.owner == "mem" && sig.name == "drop" && matches!(c.args[0], Ty::Ref(_) | Ty::RefMut(_)) {
+                return format!("({}; nil)", args[0]);
+            }
             if sig.owner == "mem" && sig.name == "drop" && self.any_drop {
                 return self.drop_value(&args[0], &c.args[0]);
             }

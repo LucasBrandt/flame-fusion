@@ -575,6 +575,13 @@ impl Gen {
     }
 
     pub(super) fn coerce(&mut self, s: String, have: &Ty, want: &Ty) -> String {
+        let s = self.coerce_to(s, have, want);
+        // A reference to a closure, for an `F: Fn()` that ends with whoever has it. The closure does not.
+        let lent = self.any_drop && matches!(want, Ty::Fn(_, _)) && matches!(have, Ty::Ref(_) | Ty::RefMut(_));
+        if lent { format!("{}.method(:call)", atom(&s)) } else { s }
+    }
+
+    fn coerce_to(&mut self, s: String, have: &Ty, want: &Ty) -> String {
         let mut s = s;
         let mut h = have.clone();
         if let (Ty::Ref(x), Ty::RefMut(_)) = (have, want) {

@@ -366,8 +366,8 @@ impl Cx {
         }
         let mut found = Vec::new();
         walk_block(body, &mut |e| {
-            if let ExprKind::Closure(params, body, moves) = &e.kind {
-                found.push((format!("@c{}x{}", e.id, self.here), self.held_by(e.id, params, body, *moves)));
+            if let ExprKind::Closure(_, _, _) = &e.kind {
+                found.push((format!("@c{}x{}", e.id, self.here), self.held_by(e)));
             }
         });
         for (name, parts) in found {

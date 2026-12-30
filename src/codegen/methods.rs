@@ -194,6 +194,23 @@ impl Gen {
         call
     }
 
+    // A call that consumes its closure, and with it whatever that owns: what goes before it, and the closure.
+    fn used_by_call(&mut self, block: &str, recv: &mut String, vals: &mut Vec<String>, rb: &str) -> (String, String) {
+        let used_up = block[1..].to_string();
+        // `this.get().unwrap_or_else(|e| drop(this))`: the closure takes `this` only after its use.
+        // And it is not there yet if what comes before it panics. (But a place has to stay one.)
+        let taken: Vec<&str> = used_up.split(".moved(").skip(1).filter_map(|t| t.split(',').next()).collect();
+        let runs = |s: &String| s.contains('(') && !rb.contains("$M") && !rb.starts_with("$0 =");
+        let first = taken.iter().any(|n| mentions(recv, n) || vals.iter().any(|v| mentions(v, n))) || runs(recv) || vals.iter().any(runs);
+        let mut before = String::new();
+        for text in std::iter::once(recv).chain(vals).filter(|text| first && !is_word(text)) {
+            let t = self.temp();
+            before.push_str(&format!("{} = {}; ", t, text));
+            *text = t;
+        }
+        (before, used_up)
+    }
+
     pub(super) fn with_block(&mut self, c: &Callee, recv: &str, args: &Vec<Expr>, out: &Ty) -> String {
         let sig = self.cx.sigs[c.sig].clone();
         let item = payload(out).first().cloned();
@@ -258,26 +275,41 @@ impl Gen {
         if let Some(t) = many {
             block = self.dup_block(&t);
         }
-        let mut used_up = String::new();
-        let mut before = String::new();
-        let mut recv = recv.to_string();
-        let keeps = ["Iter", "JoinHandle", "Lazy"].iter().any(|k| *k == con_name(out)) || sig.name.starts_with("spawn");
-        if in_parens && block.contains("Rust.owning(") && !keeps && sig.name != "scope" {
-            // The call consumes the closure, and with it whatever the closure owned.
-            used_up = block[1..].to_string();
-            block = "&f".to_string();
-            // `this.get().unwrap_or_else(|e| drop(this))`: the closure takes `this` only after its use.
-            let taken: Vec<&str> = used_up.split(".moved(").skip(1).filter_map(|t| t.split(',').next()).collect();
-            if taken.iter().any(|n| mentions(&recv, n) || vals.iter().any(|v| mentions(v, n))) {
-                for text in std::iter::once(&mut recv).chain(vals.iter_mut()) {
-                    if !is_word(text) {
-                        let t = self.temp();
-                        before.push_str(&format!("{} = {}; ", t, text));
-                        *text = t;
-                    }
-                }
-            }
+        // What is given a closure is the last to have it, unless that is a borrowed one.
+        let by_name = args.iter().zip(&vals).position(|(a, v)| sig.params.iter().any(|p| is_con(p, "Pattern")) && self.owns_code(a, v));
+        let ends = in_parens && args.last().is_some_and(|a| self.owns_code(a, &block[1..]));
+        if by_name.is_none() && !ends {
+            return self.call_text(sig, c, recv, vals, out, block, in_parens);
         }
+        let mut recv = recv.to_string();
+        let f = free_name("f", &format!("{} {}", recv, vals.join(" ")));
+        let mut closure = by_name.map_or_else(|| std::mem::replace(&mut block, format!("&{}", f)), |at| format!("&{}", std::mem::replace(&mut vals[at], f.clone())));
+        if is_con(out, "Iter") {
+            // Most iterators end their closures themselves.
+            if ends && (sig.owner == "Iter" || sig.owner == "iter") {
+                return self.call_text(sig, c, &recv, vals, out, closure, in_parens);
+            }
+            let (before, closure) = self.used_by_call(&closure, &mut recv, &mut vals, &sig.rb);
+            let call = self.call_text(sig, c, &recv, vals, out, block, in_parens);
+            return first_then(&before, format!("{}.then {{ |{}| {}.keeping({}) }}", atom(&closure), f, call, f));
+        }
+        if ["JoinHandle", "Lazy"].contains(&con_name(out).as_str()) || sig.name.starts_with("spawn") || sig.name == "scope" {
+            return self.call_text(sig, c, &recv, vals, out, closure, in_parens);
+        }
+        let before;
+        (before, closure) = self.used_by_call(&closure, &mut recv, &mut vals, &sig.rb);
+        let call = self.call_text(sig, c, &recv, vals, out, block, in_parens);
+        first_then(&before, format!("Rust.using({}) {{ |{}| {} }}", closure, f, call))
+    }
+
+    // Is this the last of a closure that may own something? (`text` is what it was written as.)
+    pub(super) fn owns_code(&self, e: &Expr, text: &str) -> bool {
+        let given = !is_word(text) && !text.ends_with(".method(:call)") && matches!(self.own_ty(e), Ty::Fn(_, _)) && !is_mark(&self.exact_ty(e), "fnptr");
+        self.any_drop && if let ExprKind::Closure(_, _, _) = &e.kind { text.contains("Rust.owning(") } else { given }
+    }
+
+    fn call_text(&mut self, sig: Rc<Sig>, c: &Callee, recv: &str, vals: Vec<String>, out: &Ty, block: String, in_parens: bool) -> String {
+        let (mut vals, mut block, recv) = (vals, block, recv.to_string());
         if in_parens {
             vals.push(block);
             block = String::new();
@@ -303,7 +335,7 @@ impl Gen {
         if sig.rb.is_empty() {
             let list = if vals.is_empty() { String::new() } else { format!("({})", vals.join(", ")) };
             let call = format!("{}.{}{}{}", atom(&recv), sig.name, list, block);
-            return if used_up.is_empty() { call } else { first_then(&before, using(&used_up, &call)) };
+            return call;
         }
         self.filling = Some(c.clone());
         let mut head = self.fill(&sig, &recv, c, &vals, out);
@@ -315,8 +347,7 @@ impl Gen {
                 format!("{}({})", head, last)
             };
         }
-        let call = format!("{}{}", head, block);
-        if used_up.is_empty() { call } else { first_then(&before, using(&used_up, &call)) }
+        format!("{}{}", head, block)
     }
 
     pub(super) fn method(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, elide: bool) -> String {
@@ -1154,6 +1185,12 @@ impl Gen {
                     self.outlived = outlives(&sig, &out);
                     let (inside, text) = self.block_arg(a, hollow);
                     let list = if vals.is_empty() { String::new() } else { format!("({})", vals.join(", ")) };
+                    if inside && self.owns_code(a, &text[1..]) {
+                        let mut recv = r.to_string();
+                        let (before, used_up) = self.used_by_call(&text, &mut recv, &mut vals, "");
+                        vals.push("&f".to_string());
+                        return first_then(&before, using(&used_up, &format!("{}.{}_ref({})", atom(&recv), name, vals.join(", "))));
+                    }
                     if inside {
                         vals.push(text);
                         return format!("{}.{}_ref({})", atom(r), name, vals.join(", "));

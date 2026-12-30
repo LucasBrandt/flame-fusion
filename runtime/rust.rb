@@ -8,20 +8,41 @@ require "rbconfig"
 # What a closure captures of a value if it only mentions some of its fields.
 module Parted
   # Paths to the fields to move out of this, and to those to copy.
-  def part(*moved, copy: [])
+  def part(*moved, copy: [], dup: [])
     hollow.tap do |it|
       moved.each { |path| it.adopt_part(self, *path, &:move_out) }
+      Rust.all_made(*dup.map { |path| -> { copy_part(path) } }).zip(dup) { |x, path| it.adopt_part(self, *path) { x } } unless dup.empty?
       copy.each { |path| it.adopt_part(self, *path) { |from, name| from.look_in(name).bit_dup } }
     end
   end
 
+  def copy_part(path) = Array(path).inject(self) { |x, name| x.look_in(name) }.deep_dup
+
+  # The block runs with the parts of `own` that these paths lead to in their places here.
+  def with_parts(own, *paths)
+    swap = -> { paths.each { |path| trade_part(own, *path) } }
+    swap.call
+    yield
+  ensure
+    swap.call
+  end
+
+  def trade_part(other, name, *rest)
+    return look_in(name).trade_part(other.look_in(name), *rest) unless rest.empty?
+    mine = look_in(name)
+    put_in(name, other.look_in(name))
+    other.put_in(name, mine)
+  end
+
   def adopt_part(other, name, *rest, &how)
     return put_in(name, how.(other, name)) if rest.empty?
-    put_in(name, other.look_in(name).hollow) unless look_in(name)
+    put_in(name, other.look_in(name).husk) unless look_in(name)
     look_in(name).adopt_part(other.look_in(name), *rest, &how)
   end
 
   def hollow = self.class.allocate
+  # Nothing is moved out of what has a destructor: these are copies, and nobody has to drop them.
+  def husk = hollow.tap { |it| %i[drop! drop_in!].each { |m| it.define_singleton_method(m) { |*| } if respond_to?(m) } }
   def put_in(name, x) = instance_variable_set(name.is_a?(::Integer) ? :"@_#{name}" : :"@#{name}", x)
   def look_in(name) = instance_variable_get(name.is_a?(::Integer) ? :"@_#{name}" : :"@#{name}")
 end
@@ -1233,8 +1254,8 @@ module Rust
     def self.empty = ListIter.new([])
     def self.repeat(x, &) = Repeat.new(x, &)
     def self.repeat_n(x, n, &) = RepeatN.new(x, n, &)
-    def self.repeat_with(&f) = Iter.new(size: ENDLESS, &f).trusted
-    def self.once_with(&f) = ArrayIter.new([f], true).map(&:call)
+    def self.repeat_with(&f) = RepeatWith.new(nil, f)
+    def self.once_with(&f) = ArrayIter.new([f], true).owning.map { |g| Rust.call_once(g) }
     # extract_if on hash maps and sets: tests each key when asked, and takes out those that pass.
     def self.picking(keys, test, &take) = new(size: -> { [0, keys.size] }) { (keys.shift until keys.empty? || test.(keys[0])); keys.empty? ? DONE : take.(keys.shift) }
 
@@ -1721,6 +1742,16 @@ module Rust
     def drop_once(x)
       gone, @gone = @gone, true
       Rust.drop(x) unless gone
+    end
+
+    # For one whose closure is not in `@f`.
+    def keeping(f)
+      define_singleton_method(:release) do
+        super()
+      ensure
+        Rust.drop(f)
+      end
+      self
     end
 
     # Drops what is left of it.
@@ -2446,8 +2477,12 @@ module Rust
   class Successors < Iter
     def initialize(first, f) = (@cur, @f = first, f)
     def hint = @cur.some? ? [1, nil] : [0, 0]
-    def fork = @cur = @cur.deep_dup
-    def release = @cur.some? ? toss(@cur.unwrap) : nil
+    def fork = (@cur = @cur.deep_dup; super)
+    def release
+      toss(@cur.unwrap) if @cur.some?
+    ensure
+      drop_once(@f)
+    end
 
     def pull
       return DONE if @cur.none?
@@ -3421,6 +3456,13 @@ module Rust
     def pull = @f.call.unwrap_or(DONE)
     def fused? = false
     def release = drop_once(@f)
+  end
+
+  class RepeatWith < Puller
+    def hint = ENDLESS
+    def pull = @f.call
+    def trusted? = true
+    def fused? = true
   end
 
   # map_while and scan. A scan has some state, which its closure may get as a cell.
@@ -4646,8 +4688,10 @@ module Rust
 
   # fmt::from_fn
   class FromFn
+    include Value
     def self.from(&f) = new(f)
     def initialize(f) = @f = f
+    def drop_fields = @f = Rust.drop(@f)
     def fmt(f) = @f.call(f)
     def fmt_debug(f) = @f.call(f)
     def deep_dup = self
@@ -6280,7 +6324,10 @@ module Rust
     end
 
     # A function without a result, where its result goes somewhere.
-    def hollow(f) = ->(*args) { (f.(*args); nil) }
+    def hollow(f)
+      g = ->(*args) { (f.(*args); nil) }
+      f.instance_variable_get(:@cleanup) ? owning(g) { drop(f) } : g
+    end
 
     # Hands a closure to something that uses it up.
     def using(f)
@@ -6407,6 +6454,16 @@ module Rust
       f, now = make.(*own)
       f.define_singleton_method(:deep_dup) { Rust.closure(*now.call, &make) }
       f
+    end
+
+    # What all of these make, or nothing: if one of them panics, what the others have made is dropped.
+    def all_made(*makers)
+      made = []
+      makers.each { |f| made << f.() }
+      made
+    rescue StandardError
+      drop_each(made.reverse)
+      raise
     end
 
     # A closure is Copy if everything in it is.

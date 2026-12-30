@@ -128,8 +128,9 @@ impl Gen {
             head.push_str(&format!(", place: ->(x) {{ Rust::Ptr.temp({}, x).cell }}", ty));
         }
         if by != "nil" {
-            let (inside, text) = self.block_arg(&args[args.len() - 1], false);
-            if inside && text.contains("Rust.owning(") {
+            let last = &args[args.len() - 1];
+            let (inside, text) = self.block_arg(last, false);
+            if inside && self.owns_code(last, &text[1..]) {
                 // The call consumes the closure, and with it whatever the closure owned.
                 let f = free_name("f", &head);
                 head = format!("Rust.using({}) {{ |{}| {}, &{}) }}", &text[1..], f, head, f);

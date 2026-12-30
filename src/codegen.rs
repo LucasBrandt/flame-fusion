@@ -161,8 +161,6 @@ pub struct Gen {
     single_use: HashSet<String>, // variables with such a closure in them
     holds: bool, // the closure just written has variables of its own
     stateless: HashSet<String>, // variables with a closure that does not: a copy of it is as good as the closure
-    caught_types: HashMap<String, Ty>,
-    caught: HashMap<String, String>, // how to clone what the closure at hand captures
     pub boxes: HashMap<String, Vec<(Seen, usize)>>, // see box_seen
     pub casts_refs: bool,
     borrowing: bool, // a library method is about to be called on a place, which leaves Boxes where they are
@@ -248,12 +246,9 @@ pub struct Gen {
     temp_count: usize,
     ends_clean: bool,
     used: Vec<String>,
-    whole: Vec<String>, // see taken_whole
     waiting: Option<(usize, String)>, // an argument, and the variable its receiver is in until then
     steady: HashSet<String>, // the texts of places that can be looked at twice
-    moved: Vec<String>, // see moved_in
     outlived: bool, // the next block given to a call may be called after that has returned
-    captured: HashMap<String, String>, // variables a closure takes only some fields of, and which
     pub line: usize, // for error messages
     under_ref: bool, // inside a `&pattern`, whose target cannot change meanwhile
     shapes: HashMap<String, String>, // see drop_parts
@@ -282,6 +277,10 @@ fn has_let(e: &Expr) -> bool {
 }
 
 const BORROWS: [&str; 6] = ["borrow", "borrow_mut", "try_borrow", "try_borrow_mut", "with_borrow", "with_borrow_mut"];
+
+fn is_empty(e: &Expr) -> bool {
+    matches!(&e.kind, ExprKind::Block(b) if b.stmts.is_empty() && b.tail.as_ref().is_none_or(|x| is_empty(x)))
+}
 
 impl Gen {
     // ---- functions ----
@@ -451,7 +450,7 @@ impl Gen {
 
     // A closure or function known to give nothing back.
     fn is_procedure(&self, f: &Expr) -> bool {
-        match (&f.kind, self.cx.shallow(&self.cx.types[f.id])) {
+        match (&f.kind, strip(&self.cx.shallow(&self.cx.types[f.id]))) {
             (ExprKind::Closure(_, body, _), Ty::Fn(_, r)) => self.is_hollow(body) || !matches!(&body.kind, ExprKind::Match(_, _) | ExprKind::If(_, _, _) | ExprKind::Block(_)) && self.cx.shallow(&r) == unit(),
             (_, Ty::Fn(_, r)) => self.cx.shallow(&r) == unit(),
             _ => false,
@@ -482,7 +481,8 @@ impl Gen {
 
     fn is_hollow_block(&self, b: &Block) -> bool {
         match &b.tail {
-            Some(x) => self.is_hollow(x),
+            // `{ let a = 1; {} }`: nothing is written for the last part.
+            Some(x) => self.is_hollow(x) || !b.stmts.is_empty() && is_empty(x),
             None => !b.stmts.is_empty() && !self.cx.diverges(b),
         }
     }
@@ -854,16 +854,24 @@ impl Gen {
                 self.rets.pop();
                 let from = self.places.get(&e.id).copied();
                 let code = format!("Rust::Future{}.new(-> {})", self.future_site(from), braces("", &body));
-                self.note_captures(e, e);
-                let from = if *takes == Takes::Params { self.outside } else { 0 };
-                if *takes == Takes::Params {
-                    // The arguments go along even if nothing in there mentions them.
-                    self.whole = self.scopes[from].drops.clone();
-                    self.captured.clear();
-                    let whole = self.whole.clone();
-                    self.used.extend(whole);
+                if *takes != Takes::Params {
+                    let taken = self.takes_along(e);
+                    return self.own_captures(code, mark, 0, depth, *takes == Takes::All, false, taken);
                 }
-                self.own_captures_from(code, mark, from, depth, *takes != Takes::UsedUp)
+                // The arguments go along even if nothing in there mentions them.
+                let from = self.outside;
+                let mut types: HashMap<String, Ty> = HashMap::new();
+                walk(e, &mut |x| if let ExprKind::Path(p) = &x.kind {
+                    types.extend(self.variable(p).map(|n| (n, self.own_ty(x))));
+                });
+                let mut names: Vec<String> = Vec::new();
+                for n in self.used[mark..].iter().chain(&self.scopes[from].drops) {
+                    if !names.contains(n) {
+                        names.push(n.clone());
+                    }
+                }
+                let taken = names.into_iter().map(|n| Taken::whole(&n, types.remove(&n).unwrap_or(unit()))).collect();
+                self.own_captures(code, mark, from, depth, true, false, taken)
             }
             ExprKind::Await(inner) => {
                 self.saw_return = true;
