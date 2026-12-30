@@ -439,8 +439,7 @@ impl Gen {
         let named = self.cx.exact(&self.cx.types[e.id]);
         let pinned = if con_name(&strip(&want)) == "dyn Any" { if want == strip(&want) { Some(named) } else { behind(&named) } } else { None };
         if let Some(t) = pinned.filter(|t| is_mark(t, "Pin")) {
-            let k = self.vtable(&t, &con("Any"));
-            return format!("\u{5}{}\u{6}{}\u{7}", k, s);
+            return self.object(&s, &t, &con("dyn Any"));
         }
         if have == want {
             return s;
@@ -452,8 +451,7 @@ impl Gen {
             let name = con_name(&b);
             let object = name.starts_with("dyn ") && !is_own(&b);
             if is_own(&a) && object && (name == "dyn Any" || self.cx.own_trait(&name[4..]) && self.cx.implements(&a, &name[4..])) {
-                let k = self.vtable(&a, &object_trait(&b));
-                return format!("\u{5}{}\u{6}{}\u{7}", k, s);
+                return self.object(&s, &a, &b);
             }
         }
         self.coerce(s, &peel(&have), &peel(&want))
@@ -472,6 +470,88 @@ impl Gen {
         None
     }
 
+    // `s`, which is a `t`, as this trait object. (Where the methods are all called the same, that is `s` itself: see `boxed`.)
+    pub fn object(&mut self, s: &str, t: &Ty, object: &Ty) -> String {
+        let k = self.vtable(t, &object_trait(object));
+        format!("\u{5}{}\u{6}{}\u{7}", k, s)
+    }
+
+    // The part of `coerce` about trait objects: `want` is one, or leads to one.
+    fn as_object(&mut self, mut s: String, have: &Ty, want: &Ty) -> String {
+        let mut h = have.clone();
+        let target = strip(want);
+        let name = con_name(&target);
+        let fname = con_name(have);
+        if is_int(&fname) && is_signed(&fname) && ["dyn LowerHex", "dyn UpperHex", "dyn Binary", "dyn Octal"].contains(&name.as_str()) {
+            return radix_view(&s, &fname, "x");
+        }
+        // What is behind the outer pointer becomes the object, and that may be a reference with an impl of
+        // its own: `Box::new(&circle)`, or a `&&dyn Shape` as `&dyn Shape`.
+        let object = match (have, want) {
+            (Ty::Ref(x) | Ty::RefMut(x), Ty::Ref(_) | Ty::RefMut(_)) => *x.clone(),
+            _ => have.clone(),
+        };
+        let direct = match want {
+            Ty::Ref(x) | Ty::RefMut(x) => is_dyn(&peel(x)),
+            _ => true,
+        };
+        if direct && matches!(object, Ty::Ref(_) | Ty::RefMut(_)) && self.cx.is_user_trait(&name[4..]) && self.cx.has_impl(&object, &name[4..]) {
+            if let (Ty::RefMut(x), true) = (&object, object == *have || matches!(have, Ty::Ref(_))) {
+                // `Box::new(&mut n)`, or `&&mut n`: the cell is itself the object, and not how to get at it.
+                if self.kind(x) == Kind::Value {
+                    s = format!("Rust::Cell.temp({})", s);
+                }
+            }
+            return self.object(&s, &object, &target);
+        }
+        // std's `impl<W: Write> Write for &mut W` is W itself here, so the outer reference is one too many.
+        while let (Ty::RefMut(x), true) = (&h, direct && matches!(want, Ty::RefMut(_))) {
+            let inner = self.cx.full(x);
+            if !matches!(inner, Ty::RefMut(_)) || !self.cx.forwards(&inner, &name[4..]) {
+                break;
+            }
+            s = self.step(s, &h);
+            h = inner;
+        }
+        let from = strip(&h);
+        let fname = con_name(&from);
+        if fname.starts_with("dyn ") || fname == "Iter" && !self.cx.is_user_trait(&name[4..]) {
+            return s;
+        }
+        let trait_name = &name[4..];
+        if let (Ty::Ref(x), Ty::Ref(_), "Any") = (have, want, trait_name) {
+            if let Ty::Ref(_) | Ty::RefMut(_) = &**x {
+                return self.object(&s, x, &target); // `&"x" as &dyn Any` is a &str, not a str
+            }
+        }
+        if let (Ty::Ref(_), Ty::Con(_, _), "Any") = (have, want, trait_name) {
+            // `Box::new("x")` holds a &str, not a str.
+            return self.object(&s, have, &target);
+        }
+        if self.cx.is_user_trait(trait_name) || trait_name == "Any" || self.has_placed("dyn") || (trait_name == "Error" && self.asks_error) {
+            // `Box::new(&bytes[..])` as `Box<dyn Read>`: it is the reference that can be read from.
+            if have != &from && !self.cx.implements(&from, trait_name) && self.cx.implements(have, trait_name) {
+                return self.object(&s, have, &target);
+            }
+            // Auto-deref through smart pointers first: &Rc<Circle> as &dyn Shape.
+            let mut cur = from.clone();
+            while !self.cx.implements(&cur, trait_name) && trait_name != "Any" {
+                match self.cx.deref_step(&cur) {
+                    Some(next) => {
+                        s = self.step(s, &cur);
+                        cur = self.cx.full(&next);
+                    }
+                    None => break,
+                }
+            }
+            if con_name(&strip(&cur)).starts_with("dyn ") {
+                return s; // it was one all along, inside something
+            }
+            return self.object(&s, &strip(&cur), &target);
+        }
+        s
+    }
+
     pub(super) fn coerce(&mut self, s: String, have: &Ty, want: &Ty) -> String {
         let mut s = s;
         let mut h = have.clone();
@@ -488,95 +568,20 @@ impl Gen {
         let cell = if ["Rc", "RefCell", "Mutex", "RwLock"].contains(&name.as_str()) { cell_of_object(&strip(&h), &target) } else { None };
         if let Some((a, b)) = cell {
             if self.cx.is_user_trait(&con_name(&b)[4..]) {
-                let k = self.vtable(&a, &object_trait(&b));
                 let inside = if name == "Rc" { payload(&target)[0].clone() } else { target.clone() };
                 let how = if !is_con(&inside, "RefCell") { "lock " } else if name == "Rc" { "rc " } else { "" };
-                return format!("\u{5}{}\u{6}\u{8}{}{}\u{7}", k, how, s);
+                return self.object(&format!("\u{8}{}{}", how, s), &a, &b);
             }
         }
         if name == "Rc" && name == con_name(&h) {
             if let (Ty::Con(_, a), Ty::Con(_, b)) = (&strip(&h), &target) {
                 if con_name(&b[0]).starts_with("dyn ") && !con_name(&a[0]).starts_with("dyn ") {
-                    let k = self.vtable(&a[0], &object_trait(&b[0]));
-                    return format!("{}.unsize {{ |x| \u{5}{}\u{6}x\u{7} }}", atom(&s), k);
+                    return format!("{}.unsize {{ |x| {} }}", atom(&s), self.object("x", &a[0], &b[0]));
                 }
             }
         }
         if name.starts_with("dyn ") {
-            let fname = con_name(have);
-            if is_int(&fname) && is_signed(&fname) && ["dyn LowerHex", "dyn UpperHex", "dyn Binary", "dyn Octal"].contains(&name.as_str()) {
-                return radix_view(&s, &fname, "x");
-            }
-            // What is behind the outer pointer becomes the object, and that may be a reference with an impl of
-            // its own: `Box::new(&circle)`, or a `&&dyn Shape` as `&dyn Shape`.
-            let object = match (have, want) {
-                (Ty::Ref(x) | Ty::RefMut(x), Ty::Ref(_) | Ty::RefMut(_)) => *x.clone(),
-                _ => have.clone(),
-            };
-            let direct = match want {
-                Ty::Ref(x) | Ty::RefMut(x) => is_dyn(&peel(x)),
-                _ => true,
-            };
-            if direct && matches!(object, Ty::Ref(_) | Ty::RefMut(_)) && self.cx.is_user_trait(&name[4..]) && self.cx.has_impl(&object, &name[4..]) {
-                let k = self.vtable(&object, &object_trait(&target));
-                if let (Ty::RefMut(x), true) = (&object, object == *have || matches!(have, Ty::Ref(_))) {
-                    // `Box::new(&mut n)`, or `&&mut n`: the cell is itself the object, and not how to get at it.
-                    if self.kind(x) == Kind::Value {
-                        s = format!("Rust::Cell.temp({})", s);
-                    }
-                }
-                return format!("\u{5}{}\u{6}{}\u{7}", k, s);
-            }
-            // std's `impl<W: Write> Write for &mut W` is W itself here, so the outer reference is one too many.
-            while let (Ty::RefMut(x), true) = (&h, direct && matches!(want, Ty::RefMut(_))) {
-                let inner = self.cx.full(x);
-                if !matches!(inner, Ty::RefMut(_)) || !self.cx.forwards(&inner, &name[4..]) {
-                    break;
-                }
-                s = self.step(s, &h);
-                h = inner;
-            }
-            let from = strip(&h);
-            let fname = con_name(&from);
-            if fname.starts_with("dyn ") || fname == "Iter" && !self.cx.is_user_trait(&name[4..]) {
-                return s;
-            }
-            let trait_name = &name[4..];
-            if let (Ty::Ref(x), Ty::Ref(_), "Any") = (have, want, trait_name) {
-                if let Ty::Ref(_) | Ty::RefMut(_) = &**x {
-                    let k = self.vtable(x, &object_trait(&target)); // `&"x" as &dyn Any` is a &str, not a str
-                    return format!("\u{5}{}\u{6}{}\u{7}", k, s);
-                }
-            }
-            if let (Ty::Ref(_), Ty::Con(_, _), "Any") = (have, want, trait_name) {
-                // `Box::new("x")` holds a &str, not a str.
-                let k = self.vtable(have, &object_trait(&target));
-                return format!("\u{5}{}\u{6}{}\u{7}", k, s);
-            }
-            if self.cx.is_user_trait(trait_name) || trait_name == "Any" || self.has_placed("dyn") || (trait_name == "Error" && self.asks_error) {
-                // `Box::new(&bytes[..])` as `Box<dyn Read>`: it is the reference that can be read from.
-                if have != &from && !self.cx.implements(&from, trait_name) && self.cx.implements(have, trait_name) {
-                    let k = self.vtable(have, &object_trait(&target));
-                    return format!("\u{5}{}\u{6}{}\u{7}", k, s);
-                }
-                // Auto-deref through smart pointers first: &Rc<Circle> as &dyn Shape.
-                let mut cur = from.clone();
-                while !self.cx.implements(&cur, trait_name) && trait_name != "Any" {
-                    match self.cx.deref_step(&cur) {
-                        Some(next) => {
-                            s = self.step(s, &cur);
-                            cur = self.cx.full(&next);
-                        }
-                        None => break,
-                    }
-                }
-                if con_name(&strip(&cur)).starts_with("dyn ") {
-                    return s; // it was one all along, inside something
-                }
-                let k = self.vtable(&strip(&cur), &object_trait(&target));
-                return format!("\u{5}{}\u{6}{}\u{7}", k, s);
-            }
-            return s;
+            return self.as_object(s, have, want);
         }
         if let Some(inside) = self.unsized_inside(&strip(&h), &target) {
             // `Box<Holder<Circle>>` as `Box<Holder<dyn Shape>>`.

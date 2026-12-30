@@ -691,8 +691,8 @@ impl Gen {
         let name = con_name(to);
         if name.starts_with("dyn ") && !con_name(from).starts_with("dyn ") {
             let have = self.type_ref(from);
-            let k = self.vtable(&if is_own(from) { from.clone() } else { peel(from) }, &object_trait(to));
-            return format!("{}.unsize({}, {}) {{ |x| \u{5}{}\u{6}x\u{7} }}", s, ty, have, k);
+            let object = self.object("x", &if is_own(from) { from.clone() } else { peel(from) }, to);
+            return format!("{}.unsize({}, {}) {{ |x| {} }}", s, ty, have, object);
         }
         format!("{}.cast({})", s, ty)
     }
