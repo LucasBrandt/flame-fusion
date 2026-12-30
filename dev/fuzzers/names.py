@@ -7,7 +7,7 @@ import random
 
 LOW = ["x", "a", "b", "me", "tmp_1", "x_2", "a_2", "it", "print", "puts", "p", "raise", "format", "send", "hash", "class", "method", "proc", "lambda", "new", "nil", "end", "begin", "ensure", "def",
        "then", "next_", "redo", "object_id", "freeze", "dup", "tap", "string", "test", "exit", "open", "system", "rust", "main_", "v", "i32_", "display", "initialize", "inspect", "name", "to_s", "call", "size",
-       "x1", "_1", "__1", "not", "and", "or", "unless", "when", "module", "yield_", "retry", "undef", "alias", "defined", "_x", "drop_", "fn_a", "a_v2", "a_i32", "w_t", "cur", "loop_", "tuple", "array", "sum", "e", "rescue", "elsif", "until", "case", "catch", "fail", "warn", "gets", "rand", "sleep", "trap", "fork", "exec", "require", "load", "binding", "eval", "srand", "instance_of", "respond_to", "extend", "include", "private_", "public_", "attr", "display_", "itself", "clone_", "equal", "nonzero", "coerce", "to_i", "to_a", "to_str", "each", "map", "first", "last", "min", "max", "count", "zip"]
+       "x1", "_1", "__1", "_1_", "_2", "_0", "class_", "end_", "nil_", "not", "and", "or", "unless", "when", "module", "yield_", "retry", "undef", "alias", "defined", "_x", "drop_", "fn_a", "a_v2", "a_i32", "w_t", "cur", "loop_", "tuple", "array", "sum", "e", "rescue", "elsif", "until", "case", "catch", "fail", "warn", "gets", "rand", "sleep", "trap", "fork", "exec", "require", "load", "binding", "eval", "srand", "instance_of", "respond_to", "extend", "include", "private_", "public_", "attr", "display_", "itself", "clone_", "equal", "nonzero", "coerce", "to_i", "to_a", "to_str", "each", "map", "first", "last", "min", "max", "count", "zip"]
 UP = ["A", "B", "X", "S", "Rust", "Tuple", "Array", "Object", "String_", "Kernel", "Integer", "Hash", "Set", "Struct", "Enum", "Module", "Class", "Comparable", "Range_", "Symbol", "Proc", "Iter", "Ref", "Cell_", "Panic", "Error", "Unit", "Main", "Data", "Method", "Float", "Process", "Thread", "File_", "Dir", "Time", "Random", "Math", "Signal", "Ruby", "None_", "Bool", "Slice", "Dyn", "Rc_", "Tests", "NilClass", "TrueClass", "Encoding", "Exception", "StandardError", "Numeric", "GC", "Ractor", "ENV", "ARGV", "DATA", "K", "N", "AB", "Ab", "A_B"]
 
 
@@ -39,7 +39,7 @@ class Names:
             elif k < 6 and up not in m["types"]:
                 kind = s.c("struct", "tuple", "enum", "unit")
                 if kind in ("tuple", "unit") and up in m["values"]: continue
-                fields = s.r.sample([x for x in s.low if x != "_1"], s.r.randrange(1, 3)) # (no field can be called that here)
+                fields = s.r.sample(s.low, s.r.randrange(1, 3))
                 vs = s.r.sample(s.up, 2)
                 ms = s.r.sample(s.low, 2)
                 m["types"][up] = (kind, fields, vs, ms)

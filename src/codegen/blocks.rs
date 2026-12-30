@@ -47,7 +47,7 @@ impl Gen {
     pub(super) fn declare(&mut self, name: &str, is_mut: bool, at: usize) -> String {
         self.is_bound(at);
         let mut base = ident(name);
-        if base.len() == 2 && base.starts_with('_') && is_digits(&base[1..]) {
+        if position(&base).is_some() {
             base = format!("_{}", base); // `_1` belongs to Ruby
         }
         // `me` is self where that has to be a cell, and these are Gen::temp's.

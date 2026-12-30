@@ -410,11 +410,10 @@ impl Gen {
 
     pub(super) fn method_call(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, elide: bool) -> String {
         if let Some(place) = self.cx.derefs.get(&e.id).cloned() {
-            return self.expr(&Expr { id: e.id, line: e.line, kind: ExprKind::Ref(name == "deref_mut", Box::new(place)) });
-        }
-        if self.cx.indexed.contains(&e.id) {
-            let place = Expr { id: e.id, line: e.line, kind: ExprKind::Index(Box::new(recv.clone()), Box::new(args[0].clone())) };
-            return if name == "index" { self.hold(&place) } else { self.mutref(&place) };
+            if let Some(at) = self.places.get(&e.id).copied() {
+                self.places.insert(place.id, at);
+            }
+            return self.expr(&Expr { id: e.id, line: e.line, kind: ExprKind::Ref(name.ends_with("_mut"), Box::new(place)) });
         }
         let mut res = self.cx.res[&e.id].clone();
         res.callee = self.cx.close(&res.callee);

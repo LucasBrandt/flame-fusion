@@ -145,7 +145,7 @@ pub struct Cx {
     pub aliases: HashMap<String, AliasDef>,
     pub consts: HashMap<String, Ty>,
     pub const_vals: HashMap<String, Expr>,
-    pub indexed: HashSet<usize>, // method calls that stand for `&x[i]`
+    pub indexed: HashSet<usize>, // places that a method call stands for: `x.index(i)`
     wanted: Option<Ty>, // what the call of the path being resolved is to give
     hoped: Option<(Ty, Ty)>, // what the method being called gives, and what is wanted of it
     passed: Option<usize>, // how many arguments the path being resolved is called with

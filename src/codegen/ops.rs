@@ -320,7 +320,7 @@ impl Gen {
                     if let Some(field) = self.wraps(&x, t) {
                         let class = self.class_ref(t);
                         let s = if let ExprKind::Ref(_, x) = &inner.kind { self.mutref(x) } else { self.expr(inner) };
-                        let named = !field.starts_with('_');
+                        let named = position(&field).is_none();
                         return if named { format!("{}[{}: {}]", class, field, s) } else { format!("{}[{}]", class, s) };
                     }
                     if let Some(field) = self.wraps(t, &x) {

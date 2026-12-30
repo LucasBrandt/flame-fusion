@@ -209,7 +209,7 @@ impl Finder<'_> {
                         self.unsure("a closure that uses a part of a union or of a packed struct");
                     }
                 }
-                Some(self.step(&p, name.trim_start_matches('_'), self.ty(e)))
+                Some(self.step(&p, name, self.ty(e)))
             }
             ExprKind::Index(x, i) => {
                 self.used(i, None);
@@ -424,7 +424,7 @@ impl Finder<'_> {
                 (_, Some(e)) => (&e.generics, &e.variants.iter().find(|v| v.name == variant)?.fields),
                 _ => return None,
             };
-            Some((fields.iter().map(|f| f.name.trim_start_matches('_').to_string()).collect(), self.cx.fields_of(generics, args, fields)))
+            Some((fields.iter().map(|f| f.name.clone()).collect(), self.cx.fields_of(generics, args, fields)))
         };
         let last = |ids: &Vec<String>| ids.last().cloned().unwrap_or_default();
         let parts: Vec<(String, Ty, &Pat)> = match &pat.kind {
@@ -437,8 +437,7 @@ impl Finder<'_> {
             },
             PatKind::Struct(ids, items) => match fields(&last(ids)) {
                 Some((names, types)) => items.iter().filter_map(|i| {
-                    let name = i.name.trim_start_matches('_');
-                    names.iter().position(|n| n == name).map(|at| (name.to_string(), types[at].clone(), &i.pat))
+                    names.iter().position(|n| *n == i.name).map(|at| (i.name.clone(), types[at].clone(), &i.pat))
                 }).collect(),
                 None => return self.unsure("a closure that matches one of std's enums"),
             },
@@ -518,7 +517,7 @@ fn in_order<'a>(items: &'a [Pat], types: &[Ty]) -> Vec<(String, Ty, &'a Pat)> {
     for (i, item) in items.iter().enumerate().filter(|(i, _)| *i != rest) {
         let at = if i < rest { i } else { types.len() + i - items.len() };
         if at < types.len() {
-            out.push((at.to_string(), types[at].clone(), item));
+            out.push((format!("_{}", at), types[at].clone(), item));
         }
     }
     out

@@ -11,6 +11,7 @@ use crate::library::{file_names, library_of, mentions};
 use crate::macros::{hidden, is_hidden, Body, MacroDef, Pattern, Proc};
 use crate::prelude::{parse_std, words, Late};
 use crate::tokens::tokens_text;
+use crate::names::named_field;
 use crate::modules::{group_end, item_at, visibility, Modules};
 
 pub struct Parser {
@@ -909,6 +910,11 @@ impl Parser {
         self.advance()
     }
 
+    // `_1` is what the second field of a tuple is called here: a field that somebody named like that is `r#_1`.
+    fn field_name(&mut self) -> String {
+        named_field(self.ident())
+    }
+
     fn advance(&mut self) -> String {
         self.pos += 1;
         self.toks[self.pos - 1].text.clone()
@@ -1287,7 +1293,7 @@ impl Parser {
                     continue;
                 }
                 let seen_in = self.secret();
-                let name = self.ident();
+                let name = self.field_name();
                 self.expect(":");
                 let ty = self.ty();
                 fields.push(FieldDef { name, ty, seen_in });
@@ -2304,7 +2310,7 @@ impl Parser {
                     self.eat(",");
                     continue;
                 }
-                let fname = self.ident();
+                let fname = self.field_name();
                 if self.eat(":") {
                     let pat = self.pat();
                     fields.push(FieldPat { name: fname, pat });
@@ -2870,7 +2876,7 @@ impl Parser {
                         self.prog.fmt_scopes.insert(e.id, traits);
                     }
                 } else {
-                    e = self.mk(line, ExprKind::Field(boxed(e), name));
+                    e = self.mk(line, ExprKind::Field(boxed(e), named_field(name)));
                 }
             } else {
                 break;
@@ -3412,11 +3418,12 @@ impl Parser {
                 }
                 let fline = self.line();
                 let flocal = self.hygienic(self.pos);
-                let name = if self.kind() == T::Int { format!("_{}", self.advance()) } else { self.ident() };
+                let written = self.toks[self.pos].text.clone();
+                let name = if self.kind() == T::Int { format!("_{}", self.advance()) } else { self.field_name() };
                 let value = if self.eat(":") {
                     self.expr()
                 } else {
-                    let p = self.path_of(vec![name.clone()], flocal);
+                    let p = self.path_of(vec![written], flocal);
                     self.mk(fline, ExprKind::Path(p))
                 };
                 fields.push(FieldInit { name, value });

@@ -998,10 +998,7 @@ impl Gen {
             },
             ExprKind::Field(base, name) => {
                 let s = self.base(base, e.id);
-                if name.starts_with('_') && is_digits(&name[1..]) {
-                    return format!("{}.move_out({})", atom(&s), &name[1..]);
-                }
-                format!("{}.move_out(:{})", atom(&s), ident(name))
+                format!("{}.move_out({})", atom(&s), field_key(name))
             }
             _ => self.expr(e),
         }

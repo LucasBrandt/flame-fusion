@@ -358,7 +358,7 @@ impl Gen {
                     Some(c) => self.cx.exact(&c[c.len() - 1]),
                     None => return format!("Rust::Ptr.of({}, {})", self.expr(e), ty),
                 };
-                let key = if name.starts_with('_') { name[1..].to_string() } else { format!(":{}", ident(name)) };
+                let key = field_key(name);
                 match self.cx.field_place(&unbox(&from), name) {
                     // Two functions in a tuple are in the same place: neither takes any room.
                     Some((at, _)) if by_cell && self.cx.layout_of(&self.cx.exact(&t)).is_ok_and(|l| l.size == 0) => format!("{}.empty_field({}, {}, {})", owner, at, key, ty),

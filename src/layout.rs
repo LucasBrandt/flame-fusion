@@ -462,18 +462,17 @@ impl Cx {
 
     // The offset and type of one field of a struct, union or tuple.
     pub fn field_place(&self, t: &Ty, field: &str) -> Option<(usize, Ty)> {
-        let field = field.trim_start_matches('_');
         let layout = self.layout_of(t).ok()?;
         if let Ty::Con(n, args) = t {
             if n == "Range" && (field == "start" || field == "end") {
                 return Some((layout.offsets[(field == "end") as usize], args[0].clone()));
             }
             if n == "tuple" {
-                let i: usize = field.parse().ok()?;
+                let i: usize = position(field)?.parse().ok()?;
                 return Some((layout.offsets[i], args[i].clone()));
             }
             let s = self.structs.get(n).cloned()?;
-            let i = s.fields.iter().position(|f| f.name.trim_start_matches('_') == field)?;
+            let i = s.fields.iter().position(|f| f.name == field)?;
             let types = self.fields_of(&s.generics, args, &s.fields);
             return Some((layout.offsets[i], types[i].clone()));
         }

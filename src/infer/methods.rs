@@ -36,6 +36,19 @@ impl Cx {
         }
     }
 
+    // Is it std's index, even next to an `impl Index<Id> for Vec<T>`? (Whatever a program adds is for types of its own.)
+    fn is_plain_index(&mut self, on: &Ty, name: &str, index: &Expr) -> bool {
+        let theirs = self.lookup(on, name);
+        if theirs.is_empty() || theirs.iter().any(|i| !self.sigs[*i].trait_name.starts_with("Index") || self.own_trait(&self.sigs[*i].trait_name)) {
+            return theirs.is_empty();
+        }
+        let t = self.infer(index);
+        match self.shallow(&strip(&self.shallow(&t))) {
+            Ty::Var(v) => self.kinds[v] != 'a',
+            t => !self.is_user(&con_name(&t)),
+        }
+    }
+
     pub(super) fn method_in(&mut self, e: &Expr, recv: &Expr, name: &str, gens: &Vec<Ty>, args: &Vec<Expr>) -> Ty {
         let want = self.want.take();
         let rt = self.infer(recv);
@@ -45,10 +58,14 @@ impl Cx {
             self.solve_pending();
         }
         let own = strip(&self.shallow(&rt));
-        if args.len() == 1 && (name == "index" || name == "index_mut") && ["Vec", "Array", "VecDeque", "String", "str", "HashMap", "BTreeMap"].contains(&con_name(&own).as_str()) && self.lookup(&own, name).is_empty() && self.by_bound(&rt, name).is_none() {
+        if args.len() == 1 && (name == "index" || name == "index_mut") && ["Vec", "Array", "VecDeque", "String", "str", "HashMap", "BTreeMap"].contains(&con_name(&own).as_str()) && self.by_bound(&rt, name).is_none() && self.is_plain_index(&own, name, &args[0]) {
             // `list.index(i)`, with the trait in scope, is `&list[i]`.
-            let t = self.index(e, recv, &args[0]);
-            self.indexed.insert(e.id);
+            self.types.push(unit());
+            let place = Expr { id: self.types.len() - 1, line: e.line, kind: ExprKind::Index(Box::new(recv.clone()), Box::new(args[0].clone())) };
+            let t = self.index(&place, recv, &args[0]);
+            self.types[place.id] = t.clone();
+            self.indexed.insert(place.id);
+            self.derefs.insert(e.id, place);
             return if name == "index" { ref_to(t) } else { mut_to(t) };
         }
         if args.is_empty() && (name == "deref" || name == "deref_mut") {

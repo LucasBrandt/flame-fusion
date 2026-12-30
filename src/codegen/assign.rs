@@ -73,10 +73,7 @@ impl Gen {
             }
             ExprKind::Field(base, name) => {
                 let s = self.base(base, e.id);
-                if name.starts_with('_') && is_digits(&name[1..]) {
-                    return format!("{}.ref_at({})", atom(&s), &name[1..]);
-                }
-                format!("{}.ref_at(:{})", atom(&s), ident(name))
+                format!("{}.ref_at({})", atom(&s), field_key(name))
             }
             ExprKind::Index(base, i) => {
                 if self.cx.calls.get(&e.id).is_some() {
@@ -328,7 +325,8 @@ impl Gen {
         if s == "self" {
             return format!("@{}", f);
         }
-        if !self.cx.lookup(owner, name).is_empty() || is_object_method(&f) {
+        let method = |n: &str| !self.cx.lookup(owner, n).is_empty();
+        if method(name) || f != name && (method(&f) || method(name.trim_start_matches("r#"))) || is_object_method(&f) {
             return format!("{}.instance_variable_get(:@{})", atom(s), f);
         }
         format!("{}.{}", atom(s), f)

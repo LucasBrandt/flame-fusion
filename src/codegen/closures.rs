@@ -158,16 +158,15 @@ impl Gen {
             Some((fields.iter().map(|f| f.name.clone()).collect(), self.cx.fields_of(generics, args, fields)))
         };
         let into = |field: &str| {
-            let field = field.trim_start_matches('_');
             let mut path = path.clone();
-            path.push(if is_digits(field) { field.to_string() } else { format!(":{}", ident(field)) });
+            path.push(field_key(field));
             path
         };
         let in_order = |items: &Vec<Pat>, types: &Vec<Ty>, out: &mut Vec<(Vec<String>, bool)>| {
             let rest = items.iter().position(|i| matches!(i.kind, PatKind::Rest)).unwrap_or(items.len());
             for (i, item) in items.iter().enumerate().filter(|(i, _)| *i != rest) {
                 let at = if i < rest { i } else { types.len() - (items.len() - i) };
-                self.pattern_parts(item, &types[at], &into(&at.to_string()), out);
+                self.pattern_parts(item, &types[at], &into(&format!("_{}", at)), out);
             }
         };
         match &p.kind {
@@ -181,7 +180,7 @@ impl Gen {
             PatKind::Struct(ids, items) => match fields(ids) {
                 Some((names, types)) => {
                     for item in items {
-                        match names.iter().position(|n| n.trim_start_matches('_') == item.name.trim_start_matches('_')) {
+                        match names.iter().position(|n| **n == item.name) {
                             Some(at) => self.pattern_parts(&item.pat, &types[at], &into(&item.name), out),
                             None => out.push(all.clone()),
                         }
@@ -278,7 +277,7 @@ impl Gen {
                         copy = matches!(t, Ty::Ref(_)) || self.cx.is_copy(&t);
                         cut = true;
                     } else {
-                        path.push(if name.starts_with(|c: char| c.is_ascii_digit()) || is_digits(name.trim_start_matches('_')) { name.trim_start_matches('_').to_string() } else { format!(":{}", ident(name)) });
+                        path.push(field_key(name));
                     }
                     inside.insert(inner.id);
                     x = inner;

@@ -146,18 +146,50 @@ pub fn is_raw(name: &str) -> bool {
     name.starts_with("r#") && !name[2..].starts_with(|c: char| c.is_ascii_digit())
 }
 
+pub fn is_digits(s: &str) -> bool {
+    !s.is_empty() && s.chars().all(|c| c.is_ascii_digit())
+}
+
+// The 1 of `_1`, as the second field of a tuple is called. (One that somebody named so is `r#_1`.)
+pub fn position(field: &str) -> Option<&str> {
+    field.strip_prefix('_').filter(|n| is_digits(n))
+}
+
+// How the runtime is told which field: `1` or `:name`.
+pub fn field_key(field: &str) -> String {
+    position(field).map_or_else(|| format!(":{}", ident(field)), str::to_string)
+}
+
+pub fn named_field(name: String) -> String {
+    if position(&name).is_some() { format!("r#{}", name) } else { name }
+}
+
+// `_1` is what a block is given.
+fn is_numbered(name: &str) -> bool {
+    name.len() == 2 && name.starts_with('_') && name.ends_with(|c: char| c.is_ascii_digit() && c != '0')
+}
+
+// `class` becomes `class_`, so what is called `class_` has to be `class__`.
+fn evading(name: &str, taken: impl Fn(&str) -> bool) -> String {
+    let bare = name.trim_end_matches('_');
+    if taken(name) || bare.len() < name.len() && bare != "self" && taken(bare) { format!("{}_", name) } else { name.to_string() }
+}
+
 // Local and field names: only Ruby's keywords need dodging. `x#3` is a macro's own `x`.
 pub fn ident(name: &str) -> String {
+    if position(name).is_some() {
+        return name.to_string();
+    }
     let name = if is_raw(name) { &name[2..] } else { name };
     let name = match name.find('#') {
         Some(i) => &name[..i],
         None => name,
     };
-    // A capital would make it a constant.
-    if name.starts_with(|c: char| c.is_uppercase()) {
+    // A capital would make it a constant. (And a `_A` next to it moves on: fields have only this.)
+    if name.trim_start_matches('_').starts_with(|c: char| c.is_uppercase()) {
         return format!("_{}", name);
     }
-    if is_keyword(name) { format!("{}_", name) } else { name.to_string() }
+    evading(name, |n| is_keyword(n) || is_numbered(n))
 }
 
 // What every object of the runtime's answers to already, so that a field needs another way in.
@@ -190,8 +222,7 @@ pub fn method_ident(name: &str) -> String {
         "instance_eval", "class_eval", "source", "cmp", "partial_cmp", "fmt", "fmt_debug", "hash_into", "discr_key", "root", "cmp_", "is_a", "const_get", "superclass", "ancestors", "enum_for", "to_enum", "source_default",
     ];
     let name = name.trim_start_matches("r#");
-    let numbered = name.len() == 2 && name.starts_with('_') && name.ends_with(|c: char| c.is_ascii_digit()); // `_1` is what a block is given
-    if numbered || taken.contains(&name) || is_keyword(name) { format!("{}_", name) } else { name.to_string() }
+    evading(name, |n| is_numbered(n) || n == "_0" || taken.contains(&n) || is_keyword(n))
 }
 
 pub const RUNTIME: &str = include_str!("../runtime/rust.rb");
@@ -268,7 +299,8 @@ pub fn core_method_ident(name: &str) -> String {
         "update", "upto", "usize", "v", "values", "values_at", "values_mut", "values_mut_ref", "view",
         "windows", "wrapping_shl", "wrapping_shr", "write_all", "write_fmt", "yield_self", "zip",
     ];
-    if taken.contains(&name) || in_runtime(name) { format!("{}_", name) } else { method_ident(name) }
+    let ours = evading(name, |n| taken.contains(&n) || in_runtime(n));
+    if ours == name { method_ident(name) } else { ours }
 }
 
 pub fn free_ident(canon: &str) -> String {
