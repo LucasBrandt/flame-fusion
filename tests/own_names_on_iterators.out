@@ -16,3 +16,4 @@ ours: as_slice of vec_deque::IntoIter<i32>
 allocator of std::vec::IntoIter<i32>
 ours: allocator of hash_set::IntoIter<i32>
 0
+a Box a Vec

@@ -21,6 +21,22 @@ macro_rules! ask {
     })* };
 }
 
+// A Box stays one, whatever else there is to know about iterators.
+struct Bytes(&'static str);
+impl From<Vec<u8>> for Bytes {
+    fn from(v: Vec<u8>) -> Bytes {
+        if v.len() == 1 {
+            return Bytes::from(v.into_boxed_slice());
+        }
+        Bytes("a Vec")
+    }
+}
+impl From<Box<[u8]>> for Bytes {
+    fn from(b: Box<[u8]>) -> Bytes {
+        Bytes("a Box")
+    }
+}
+
 fn main() {
     ask! {
         len: Range<u64> = 1..2;
@@ -43,4 +59,5 @@ fn main() {
     }
     let v = vec![1u8];
     println!("{}", std::mem::size_of_val(v.allocator()) + std::mem::size_of_val(v.into_iter().allocator()));
+    println!("{} {}", Bytes::from(vec![1]).0, Bytes::from(vec![1, 2]).0);
 }

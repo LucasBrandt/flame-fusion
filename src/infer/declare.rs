@@ -263,8 +263,8 @@ impl Cx {
 
     // Which of std's iterators `name` of an `owner` gives. Where this does not know, nobody may ask: see `Gen::instance`.
     pub(super) fn with_kind(&self, owner: &str, name: &str, recv: &Ty, r: Ty) -> Ty {
-        let r = self.shallow(&r);
-        let Ty::Con(n, args) = &r else { return r };
+        // (What is in a Box stays there.)
+        let Ty::Con(n, args) = self.own(&r) else { return r };
         if n != "Iter" || args.len() > 2 {
             return r;
         }
