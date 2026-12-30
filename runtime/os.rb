@@ -290,11 +290,19 @@ module Rust
       vars, odd = vars.partition { |k, _| !k.empty? && !k.include?("=") }
       env = vars.to_h { |k, v| [k, v.some? ? v.unwrap : nil] }
       odd.each { |k, v| k, rest = k.split("=", 2); env[k] ||= "#{rest}=#{v.unwrap}" if v.some? && rest && !k.empty? }
+      argv = [in_path(argv[0], env.fetch("PATH") { clear ? nil : ENV["PATH"] }, dir.some? ? dir.unwrap.s : "."), *argv[1..]] if (clear || env.key?("PATH")) && !argv[0].include?("/")
       opts = { unsetenv_others: clear, close_others: true }
       opts[:chdir] = dir.unwrap.s if dir.some?
       env["VERNEUIL_ARG0"] = argv[1] if (again = itself?(argv[0].include?("/") ? File.expand_path(argv[0], opts[:chdir] || ".") : argv[0])) && argv[1] != argv[0]
       return [env, [RbConfig.ruby, RbConfig.ruby], *("--disable-gems" unless defined?(Gem)), argv[0], *argv[2..], opts] if again
       [env, [argv[0], argv[1]], *argv[2..], opts]
+    end
+
+    # A new PATH already holds for finding the program itself. Ruby would look in its own.
+    def in_path(name, path, dir)
+      files = (path || "/usr/bin:/bin").split(":", -1).map { |d| File.join(d.empty? ? "." : d, name) }
+      files.select! { |f| File.file?(File.expand_path(f, dir)) }
+      files.find { |f| (f = File.expand_path(f, dir); File.executable?(f) || itself?(f)) } || raise(files.empty? ? Errno::ENOENT : Errno::EACCES)
     end
 
     # A program that starts itself again, by the name it got as its first argument. That is not a file the
