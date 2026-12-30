@@ -93,11 +93,17 @@ impl Gen {
         self.saw_return = saved;
         let list = if ps.is_empty() { "->".to_string() } else { format!("->({})", ps.join(", ")) };
         let code = format!("{} {}", list, braces("", &text));
-        let taken = if self.may_take(e, mark, depth, false) { self.takes_along(e) } else { Vec::new() };
+        let taken = self.may_take_along(e, mark, depth, false);
         self.own_captures(code, mark, 0, depth, is_move, false, taken)
     }
 
     // Is there a variable among those noted down since `mark` for which that makes a difference? See own_captures.
+    fn may_take_along(&mut self, e: &Expr, mark: usize, depth: usize, stays: bool) -> Vec<Taken> {
+        // What an async closure takes along goes on to its future, which outlives the call.
+        self.lends = matches!(&e.kind, ExprKind::Closure(_, body, _) if matches!(&body.kind, ExprKind::Async(_, Takes::Params)));
+        if self.may_take(e, mark, depth, stays) { self.takes_along(e) } else { Vec::new() }
+    }
+
     fn may_take(&self, e: &Expr, mark: usize, depth: usize, stays: bool) -> bool {
         let shared = !stays && self.loops.iter().any(|l| l.shares);
         let scopes = || self.scopes.iter().take(depth);
@@ -106,8 +112,6 @@ impl Gen {
 
     // What a closure or an `async` block takes along, variable by variable, in the order that it is dropped in: as they come up.
     pub(super) fn takes_along(&mut self, e: &Expr) -> Vec<Taken> {
-        // What an async closure takes along goes on to its future, which outlives the call.
-        self.lends = matches!(&e.kind, ExprKind::Closure(_, body, _) if matches!(&body.kind, ExprKind::Async(_, Takes::Params)));
         let held = self.cx.captured(e);
         let mut out: Vec<Taken> = Vec::new();
         let mut seen: Vec<usize> = Vec::new();
@@ -197,7 +201,9 @@ impl Gen {
                         if let Some(shape) = self.shapes.get(&n).cloned() {
                             self.shapes.insert(own.clone(), shape);
                         }
-                        if let (Some(from), Some(to)) = (code.find('{'), code.rfind('}')) {
+                        if self.lends {
+                            code = code.replacen('\u{5}', &format!("\u{5}{}.with_parts({}, {}) {{ ", n, own, moved), 1).replacen('\u{6}', " }\u{6}", 1);
+                        } else if let (Some(from), Some(to)) = (code.find('{'), code.rfind('}')) {
                             code = format!("{}{{ {}.with_parts({}, {}) {} }}{}", &code[..from], n, own, moved, &code[from..=to], &code[to + 1..]);
                         }
                         n = own;
@@ -216,6 +222,9 @@ impl Gen {
             all_copy = all_copy && t.all_copy;
             again.push(anew);
             names.push(n);
+        }
+        if self.lends {
+            code = code.replacen('\u{5}', "", 1).replacen('\u{6}', "", 1);
         }
         if names.is_empty() {
             return code;
@@ -260,7 +269,7 @@ impl Gen {
             let code = format!("{} {}", list, braces("", &text));
             // What it uses up can stay where it is if it does not outlive the call, unless that is to be dropped then.
             let stays = !*is_move && !outlived;
-            let taken = if self.may_take(e, mark, depth, stays) { self.takes_along(e) } else { Vec::new() };
+            let taken = self.may_take_along(e, mark, depth, stays);
             let owned = self.own_captures(code.clone(), mark, 0, depth, *is_move, stays, taken);
             if owned != code {
                 return (true, format!("&({})", owned));

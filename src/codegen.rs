@@ -872,8 +872,11 @@ impl Gen {
                 self.scopes.pop();
                 self.loops = loops;
                 self.rets.pop();
+                // (Where the future of an async closure begins and ends is for `own_captures` to know.)
+                let body = if *takes == Takes::Params { format!("\u{5}{}\u{6}", body) } else { body };
                 let from = self.places.get(&e.id).copied();
                 let code = format!("Rust::Future{}.new(-> {})", self.future_site(from), braces("", &body));
+                self.lends = false;
                 if *takes != Takes::Params {
                     let taken = self.takes_along(e);
                     return self.own_captures(code, mark, 0, depth, *takes == Takes::All, false, taken);
