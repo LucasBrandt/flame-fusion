@@ -385,7 +385,8 @@ module Rust
 
     # What a pointer leads to is one object, whoever goes there: if bytes are all there is, it takes their place.
     def behind(ptr)
-      whole = with_count(ptr.extra) or return fill { |off, type, _| (p = Ptr.new(ptr.mem, ptr.at + off, type, ptr.extra)).unsized? ? p.v : ptr.mem.load(ptr.at + off, type) }
+      # (Not if a slice is all it has: that has an object already.)
+      whole = @fields.last[0] > 0 && with_count(ptr.extra) or return fill { |off, type, _| (p = Ptr.new(ptr.mem, ptr.at + off, type, ptr.extra)).unsized? ? p.v : ptr.mem.load(ptr.at + off, type) }
       cell, _, off = ptr.mem.find(ptr.at, whole)
       return cell.v if cell && off == 0 && @klass.is_a?(::Class) && cell.v.is_a?(@klass)
       ptr.mem.load(ptr.at, whole, true)
