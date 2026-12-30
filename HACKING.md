@@ -132,6 +132,8 @@ be, and names that the compiler looks for itself belong in `ASKED`.
   not the guesses after it, which are for what std.rsi files differently. While it runs (`sealed`), a type parameter of the function at
   hand has nothing but what is promised of it. What an impl's `T` stands for has to be Sized unless it says `?Sized`: `bounds_hold`
   sees to that, for `str`, `[T]`, `dyn Tr` and for the parameters in `unsized_tags`. A Vec does not implement what `[T]` does.
+- A method with `self: Box<Self>` or `self: Rc<Self>` is filed under Self, but only what is right in such a Box or Rc has it, and the Box itself
+  never does (`with_self`). A Pin and an AssertUnwindSafe lead to what is in them: `past_pin`.
 - To look for something inside a type or a pattern, use `has_inside`, `with_parts`, `Gen::leads_to` (through the fields of
   structs) and `Pat::has`. `Gen::remembered` keeps the answer by the name of the question: two questions must not share one.
 - `fn f() -> impl Shape`, where Shape is the program's, has one more type parameter, `impl#ret0`, which the caller
@@ -151,7 +153,8 @@ be, and names that the compiler looks for itself belong in `ASKED`.
 - `Kind::InPlace` types (structs, Vec, String) are mutated through the object itself. `Kind::Value`
   types (numbers, enums, Option) need a cell for `&mut`: `Rust::Ref`, `FieldRef`, `IndexRef`, `Cell`.
   Library methods that hand out such cells have a `_ref` twin in the runtime (`iter_mut` /
-  `iter_mut_ref`), picked by `$M` or by default naming.
+  `iter_mut_ref`), picked by `$M` or by default naming. `Ref::map` and the others of its kind are told by `$J` what is a cell: the runtime must
+  not guess, since an Rc or a Cell in a struct looks like one. `Gen::behind` gives the place that an Rc, a guard and so on lead to.
 - `in Con[n, args]` makes an array of all the fields each time (`deconstruct`), and costs four times as much as asking for the class and then for
   the fields (`n, args = t._0, t._1`). So a pattern that only names fields becomes that: `plain_fields`, `Gen::opened`.
 - Chars are Ruby Symbols. Tuples are `Tuple < Array`. A unit enum variant is a constant.
@@ -241,6 +244,7 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   again (`keep_boxes`, `Cx::holds_boxes`): then `full` and `exact` say `kept box<T>` (`HELD`) for a Box of anything that is not an object
   to Ruby, and in the text that is a `Rust::Held`, a cell which the code treats like a `&mut T` (`step` opens it). The checker knows only Boxes, and its
   chains leave them out: `Gen::stops` puts them back in. `verneuil --boxes x.rs` forces it, and every test should survive that, too.
+  So should random programs: `VERNEUIL_FLAGS=--boxes dev/fuzz impls 0 300`, and the same with `--low`, `--named` and `--apart`.
 - An enum whose bytes are written one by one is `Garbled` while they are no value of it. A struct laid over something of another type with
   `&mut` has its fields where the bytes are (`StructType#through`). If it is numbers all through (`plain?`), a method of its own gets a copy, and what that
   changes is written back (`Through#on_copy`); what it lends of the copy becomes what is there instead (`lent`). The methods of any other are refused.
