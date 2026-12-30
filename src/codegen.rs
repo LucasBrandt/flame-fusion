@@ -400,6 +400,7 @@ impl Gen {
         self.fn_count += 1;
         self.temps = Vec::new();
         self.operands.clear();
+        self.lasting.clear();
         self.loops = Vec::new();
         self.self_name = "self".to_string();
         self.temp_count = 0;
