@@ -335,6 +335,10 @@ impl Cx {
                     _ => {}
                 }
                 let mut out: Vec<Ty> = args.iter().map(|a| self.lower_in(a, env)).collect();
+                if let Some(tr) = name.strip_prefix("dyn ") {
+                    // `dyn Rows<T, Item = T>`, where `trait Rows<T>: Iterator<Item = T>`, is a `dyn Rows<T>`.
+                    out.retain(|a| !is_binding(a) || !self.supers_say(tr, &con_name(a), 0));
+                }
                 // `Grid<T>` may leave out parameters that have a default.
                 let generics = match (self.structs.get(name), self.enums.get(name)) {
                     (Some(s), _) => &s.generics,
@@ -378,6 +382,12 @@ impl Cx {
             }
             other => other.clone(),
         }
+    }
+
+    // Does a trait above this one come with that binding, `=Item`?
+    fn supers_say(&self, tr: &str, binding: &str, depth: usize) -> bool {
+        let Some(def) = self.traits.get(tr).filter(|_| depth < 8) else { return false };
+        def.supers.iter().any(|s| binding == "=Item" && b_item(s).is_some() || crate::program::con_args(s).iter().any(|a| con_name(a) == binding) || self.supers_say(&con_name(s), binding, depth + 1))
     }
 
     // <base as of>::name, worked out if it can be.

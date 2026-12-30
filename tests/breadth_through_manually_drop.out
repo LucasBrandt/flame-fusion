@@ -1,0 +1,7 @@
+4
+5
+[1, 2]
+8
+Mutex { data: 7, poisoned: false, .. } RefCell { value: 7 }
+ManuallyDrop { value: 2 }
+Some(3) ManuallyDrop { value: None }

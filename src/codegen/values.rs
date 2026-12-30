@@ -627,11 +627,14 @@ impl Gen {
                 None => return s,
             };
             let outer = std::mem::replace(&mut self.writing, matches!(want, Ty::RefMut(_)));
-            let own = matches!(&h, Ty::Con(n, _) if self.cx.is_user(n));
+            let own = matches!(&h, Ty::Con(n, _) if self.cx.is_user(n) || ["ManuallyDrop", "Guard", "Lazy"].contains(&n.as_str()));
             s = self.step(s, &h);
             if own && self.writing && self.kind(&strip(&next)) == Kind::Value {
                 // The cell itself is what is wanted.
                 s = s.strip_suffix(".v").map(|c| c.to_string()).unwrap_or(s);
+                if is_con(&h, "ManuallyDrop") {
+                    s.push_str(".ref_at(0)"); // a struct around it, in Ruby
+                }
             }
             self.writing = outer;
             h = match (&h, next) {

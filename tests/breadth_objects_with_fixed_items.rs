@@ -1,0 +1,17 @@
+use std::mem::ManuallyDrop; use std::ops::{Deref, DerefMut};
+struct NoDrop<T: ?Sized>(ManuallyDrop<T>); impl<T> NoDrop<T> { fn new(v: T) -> Self { NoDrop(ManuallyDrop::new(v)) } }
+impl<T: ?Sized> Deref for NoDrop<T> { type Target = T; fn deref(&self) -> &T { &self.0 } } impl<T: ?Sized> DerefMut for NoDrop<T> { fn deref_mut(&mut self) -> &mut T { &mut self.0 } }
+trait IterT<'a, T: 'a>: DoubleEndedIterator<Item = &'a T> + ExactSizeIterator<Item = &'a T> { fn clone_box(&self) -> Box<NoDrop<dyn IterT<'a, T> + 'a>>; }
+impl<'a, T, I> IterT<'a, T> for I where T: 'a, I: DoubleEndedIterator<Item = &'a T> + ExactSizeIterator<Item = &'a T> + Clone + 'a { fn clone_box(&self) -> Box<NoDrop<dyn IterT<'a, T> + 'a>> { Box::new(NoDrop::new(self.clone())) } }
+struct Iter<'a, T: 'a> { inner: Box<NoDrop<dyn IterT<'a, T, Item = &'a T> + 'a>> }
+impl<'a, T> Iterator for Iter<'a, T> { type Item = &'a T; fn next(&mut self) -> Option<&'a T> { self.inner.next() } fn size_hint(&self) -> (usize, Option<usize>) { (self.inner.len(), None) } }
+impl<'a, T> Clone for Iter<'a, T> { fn clone(&self) -> Self { Iter { inner: self.inner.clone_box() } } }
+struct PIter<'a, T> { it: std::slice::Iter<'a, (T, char)>, last: std::option::IntoIter<&'a T> }
+impl<'a, T> Clone for PIter<'a, T> { fn clone(&self) -> Self { PIter { it: self.it.clone(), last: self.last.clone() } } }
+impl<'a, T> Iterator for PIter<'a, T> { type Item = &'a T; fn next(&mut self) -> Option<&'a T> { self.it.next().map(|p| &p.0).or_else(|| self.last.next()) } }
+impl<'a, T> DoubleEndedIterator for PIter<'a, T> { fn next_back(&mut self) -> Option<&'a T> { self.last.next().or_else(|| self.it.next_back().map(|p| &p.0)) } } impl<'a, T> ExactSizeIterator for PIter<'a, T> { fn len(&self) -> usize { self.it.len() + self.last.len() } }
+trait IterMutT<'a, T: 'a>: DoubleEndedIterator<Item = &'a mut T> + ExactSizeIterator<Item = &'a mut T> {} impl<'a, T, I> IterMutT<'a, T> for I where T: 'a, I: DoubleEndedIterator<Item = &'a mut T> + ExactSizeIterator<Item = &'a mut T> + 'a {}
+struct IterMut<'a, T: 'a> { inner: Box<NoDrop<dyn IterMutT<'a, T, Item = &'a mut T> + 'a>> } impl<'a, T> Iterator for IterMut<'a, T> { type Item = &'a mut T; fn next(&mut self) -> Option<&'a mut T> { self.inner.next() } }
+impl<'a, T> DoubleEndedIterator for IterMut<'a, T> { fn next_back(&mut self) -> Option<&'a mut T> { self.inner.next_back() } } impl<'a, T> ExactSizeIterator for IterMut<'a, T> { fn len(&self) -> usize { self.inner.len() } }
+struct Loud(i32); impl Drop for Loud { fn drop(&mut self) { println!("drop {}", self.0); } }
+fn main() { let l = [Loud(1), Loud(2)]; println!("{}", (Iter { inner: Box::new(NoDrop::new(l.iter())) }).map(|x| x.0).sum::<i32>()); { let mut s = vec!["a".to_string(), "b".to_string()]; for x in (IterMut { inner: Box::new(NoDrop::new(s.iter_mut())) }) { x.push('!'); } println!("{s:?}"); let mut e: IterMut<String> = IterMut { inner: Box::new(NoDrop::new(None.into_iter())) }; println!("{:?} {}", e.next(), e.len()); let mut w = vec![1, 2]; for x in (IterMut { inner: Box::new(NoDrop::new(w.iter_mut())) }).rev() { *x += 1; } println!("{w:?}"); } let v = vec![(1, ','), (2, ',')]; let l = Some(7); let p = PIter { it: v.iter(), last: l.as_ref().into_iter() }; let mut i = Iter { inner: Box::new(NoDrop::new(p)) }; let j = i.clone(); println!("{:?} {:?}", i.next(), i.size_hint()); println!("{:?} {:?}", i.collect::<Vec<_>>(), j.map(|x| x * 2).collect::<Vec<_>>()); let e: Iter<i32> = Iter { inner: Box::new(NoDrop::new([5].iter())) }; println!("{:?}", e.last()); }
