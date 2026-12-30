@@ -1,0 +1,20 @@
+#![allow(unused_macros)]
+macro_rules! p { ($($t:tt)*) => { println!("[{}]", stringify!($($t)*)) } }
+macro_rules! e { ($e:expr) => { println!("[{}]", stringify!($e)); f!($e); p!($e) } }
+macro_rules! f { ($e:expr) => { println!("[{}]", stringify!($e)); p!($e, $e); p!(- $e) } }
+macro_rules! ty { ($t:ty) => { println!("[{}]", stringify!($t)); ty2!($t); p!($t); p!(<$t>::MIN); p!($t::MIN); println!("[{}]", stringify!(<$t>::MIN)); println!("[{}]", stringify!(Vec<$t>)); e2!(<$t>::MIN) } }
+macro_rules! ty2 { ($t:ty) => { println!("[{}]", stringify!(&$t)); println!("[{}]", stringify!([$t; 3])); } }
+macro_rules! e2 { ($e:expr) => { println!("[{}]", stringify!($e)); } }
+macro_rules! id { ($i:ident) => { println!("[{}]", stringify!($i($i))); println!("[{}]", stringify!($i.$i)); println!("[{}]", stringify!($i!($i))); println!("[{}]", stringify!($i::$i)); println!("[{}]", stringify!($i[$i])); println!("[{}]", stringify!($i { $i })); println!("[{}]", stringify!(fn $i())); println!("[{}]", stringify!($i, $i; $i: $i)); println!("[{}]", stringify!(-$i &$i *$i !$i $i?)); println!("[{}]", stringify!(#[$i])); e2!($i($i)); e2!($i.$i); e2!($i[0]); e2!(-$i); e2!(&mut $i); p!($i($i)); p!($i.x) } }
+macro_rules! vis { ($v:vis struct $n:ident) => { println!("[{}]", stringify!($v struct $n)); println!("[{}]", stringify!($v)); println!("[{}]", stringify!($v $n)); println!("[{}]", stringify!(($v $n))); println!("[{}]", stringify!(a $v $n)) } }
+macro_rules! lt { ($l:lifetime $x:literal $b:block $p:pat, $pa:path, $m:meta, $s:stmt) => { println!("[{}]", stringify!($l $x)); println!("[{}]", stringify!($l: loop $b)); println!("[{}]", stringify!($p => $b)); println!("[{}]", stringify!($pa::x)); println!("[{}]", stringify!(#[$m])); println!("[{}]", stringify!($s;)); println!("[{}]", stringify!(-$x)); println!("[{}]", stringify!($x.max)); p!($l $x $b $p $pa $m $s) } }
+macro_rules! it { ($i:item) => { println!("[{}]", stringify!($i)); p!($i) } }
+macro_rules! rep { ($($a:ident),*) => { println!("[{}]", stringify!($($a),*)); println!("[{}]", stringify!($($a)*)); println!("[{}]", stringify!($($a: $a;)*)); println!("[{}]", stringify!(($($a),*))); println!("[{}]", stringify!([$($a,)*])); println!("[{}]", stringify!($(<$a>)*)); println!("[{}]", stringify!($(-$a)-*)); } }
+fn main() {
+  e!(-1); e!(1 + 2 * x); e!(a.b(c)[d]); e!(<i8>::MIN); e!(<Vec<i8> as X>::y::<Z>()); e!(|x, y| { x + y }); e!(if a { b } else { c }); e!(&mut a); e!(*a); e!(!a); e!((a, b)); e!([1, 2]); e!([0; 3]); e!(a as u8); e!(a..=b); e!(..); e!(S { a: 1, ..b }); e!(a?); e!(return); e!(x = 1); e!(x += 1); e!("a"); e!(b'a'); e!(1.0f32); e!(vec![1, 2]); e!(unsafe { a }); e!(match a { 1 | 2 => {} _ => 3 }); e!(move || 1); e!(a.0.1); e!(-(-1)); e!(a && b || c); e!(a < b); e!(a::<b>()); e!('a: loop { break 'a 1 }); e!({ let x = 1; x });
+  ty!(i8); ty!(&'a mut Vec<u8>); ty!([u8; 3]); ty!((A, B)); ty!(fn(A) -> B); ty!(dyn Fn(A) -> B + 'a); ty!(<A as B>::C); ty!(*const u8); ty!(a::b::C<D, E = F>); ty!(impl X); ty!(!); ty!(&[&str]);
+  id!(a); id!(r#fn); vis!(struct X); vis!(pub struct X); vis!(pub(crate) struct X); vis!(pub(in a::b) struct X);
+  lt!('a 1 { x } Some(y), a::b, c(d = "e"), let z = 1); lt!('b "s" {} (a, ref b @ 1..=2) , a, c = "e", x()); 
+  it!(pub fn f<T: X>(a: &T, mut b: u8) -> Option<T> where T: Y { a + b }); it!(struct A { a: u8, pub b: Vec<u8> }); it!(struct B(u8, pub i8);); it!(enum E { A, B(u8), C { a: u8 }, D = 3 }); it!(impl<T> X for Y<T> { fn a(&self) {} const B: u8 = 1; type C = D; }); it!(use a::{b, c::*}; ); it!(const A: u8 = 1;); it!(#[derive(A)] struct Z;); it!(trait T: A + B { fn a(&self); }); it!(mod a { fn b() {} }); it!(static mut Q: &str = "a";); it!(type A<B> = C<B>;);
+  rep!(a, b, c); rep!(a); rep!(); p!(a b  c); p!(a(b)[c]{d}); p!(a . b); p!(a.b); p!(a :: b < c > ( )); p!(-1 - 1 -x); p!(#[a] #![b]); p!(a!{} b![] c!()); p!($); p!('a 'b' "c" r"d" r#"e"# b"f" c"g" 1u8 0x1F 1_000 1e3); p!(a=>b a->b a..b a..=b a...b); p!(&&a &a & a ||a |a| a); p!(fn f(){}; x); p!(a,b , c;d); p!(<<= >>= << >> <-);
+}

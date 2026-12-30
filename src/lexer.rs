@@ -25,6 +25,8 @@ pub struct Tok {
     pub whole: usize, // a macro matched this and what follows, so many tokens in all, as one expression, type or so
     pub krate: usize, // whose source it comes from
     pub gap: bool,    // whether white space comes after it
+    pub blank: bool,  // an empty `$v:vis` came before it
+    pub given: bool,  // a macro matched it as `$i:ident`, which shows in how it is printed
     pub col: usize,
     pub raw: String, // strings, chars and `r#name` as they were written
 }

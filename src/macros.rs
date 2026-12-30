@@ -88,6 +88,7 @@ struct Part {
     tight: bool, // another operator came right after it
     apart: bool, // whatever came after it, there is a gap now
     marked: bool, // see Tok.whole
+    given: bool, // see Tok.given
 }
 
 // A fragment of several tokens that has to stay one operand, or one type, where it lands.
@@ -304,7 +305,13 @@ impl Parser {
                 let from = Origin { mark, marks, line, col: self.call.col, krate: def.krate, local: def.local };
                 let mut made = Vec::new();
                 let mut vars = m.vars;
-                transcribe(&body.steps, &mut vars, &from, &self.toks, &mut made);
+                let mut blanks = Vec::new();
+                transcribe(&body.steps, &mut vars, &from, &self.toks, &mut made, &mut blanks);
+                for at in blanks {
+                    if at < made.len() {
+                        made[at].blank = true;
+                    }
+                }
                 out = Some(made);
                 break;
             }
@@ -447,7 +454,7 @@ impl Parser {
                     if vars.is_empty() {
                         vars = vec![Bound::Nothing; n];
                     }
-                    vars[*slot] = Bound::One(Part { from: at, end, whole, tight, apart: kind != "tt", marked });
+                    vars[*slot] = Bound::One(Part { from: at, end, whole, tight, apart: kind != "tt", marked, given: kind == "ident" || kind == "tt" && self.toks[at].given });
                     at = end;
                 }
                 Piece::Repeat(inner, sep, op, slots, next) => {
@@ -709,7 +716,6 @@ fn slots_in(toks: &Vec<Tok>, names: &Vec<String>) -> Vec<usize> {
     out
 }
 
-// A macro that writes macros can write two `$arg` that are not the same.
 // Tells every repetition which words may follow it, given those that may follow `pieces`. Returns those it may begin with.
 fn note_next(pieces: &mut Vec<Piece>, after: Vec<Tok>) -> Vec<Tok> {
     let mut next = after;
@@ -730,6 +736,7 @@ fn note_next(pieces: &mut Vec<Piece>, after: Vec<Tok>) -> Vec<Tok> {
     next
 }
 
+// A macro that writes macros can write two `$arg` that are not the same.
 fn var_name(t: &Tok) -> String {
     if t.mark == 0 { t.text.clone() } else { format!("{}#{}", t.text, t.mark) }
 }
@@ -799,8 +806,8 @@ fn steps_of(body: &Vec<Tok>, names: &Vec<String>) -> Vec<Step> {
     out
 }
 
-// `input` is what the variables' places are about.
-fn transcribe(steps: &Vec<Step>, vars: &mut Vars, from: &Origin, input: &Vec<Tok>, out: &mut Vec<Tok>) {
+// `input` is what the variables' places are about, `blanks` where one of them was nothing at all.
+fn transcribe(steps: &Vec<Step>, vars: &mut Vars, from: &Origin, input: &Vec<Tok>, out: &mut Vec<Tok>, blanks: &mut Vec<usize>) {
     let own = |t: &Tok| {
         let mark = if from.marks.is_empty() { from.mark } else { from.marks.iter().find(|m| m.0 == t.mark).map(|m| m.1).unwrap_or(from.mark) };
         Tok { mark, line: from.line, col: from.col, ..t.clone() }
@@ -833,7 +840,7 @@ fn transcribe(steps: &Vec<Step>, vars: &mut Vars, from: &Origin, input: &Vec<Tok
                     for (slot, r) in &many {
                         vars[*slot] = r[k].get(*slot).cloned().unwrap_or(Bound::Nothing);
                     }
-                    transcribe(inner, vars, from, input, out);
+                    transcribe(inner, vars, from, input, out, blanks);
                 }
                 for (slot, r) in many {
                     vars[slot] = Bound::Many(r);
@@ -869,6 +876,9 @@ fn transcribe(steps: &Vec<Step>, vars: &mut Vars, from: &Origin, input: &Vec<Tok
                     if part.marked {
                         out[first].whole = part.end - part.from;
                     }
+                    out[first].given |= part.given;
+                } else {
+                    blanks.push(first);
                 }
                 if let Some((_, close)) = whole {
                     out.push(hidden(close, from.line));

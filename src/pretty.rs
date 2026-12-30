@@ -3,7 +3,7 @@
 // This reads the tokens as an expression again and does the same; `None` for what it does not know.
 use crate::lexer::{Tok, T};
 use crate::macros::is_hidden;
-use crate::tokens::{expr_text, text_of};
+use crate::tokens::{expr_text, text_of, Node};
 
 const MARGIN: isize = 78;
 const MIN_SPACE: isize = 60;
@@ -34,6 +34,47 @@ pub fn expression(toks: &[Tok]) -> Option<String> {
         return None;
     }
     Some(lay_out(&doc))
+}
+
+// What `stringify!` makes of tokens.
+pub fn tokens(nodes: &Vec<Node>) -> String {
+    lay_out(&tokens_doc(nodes))
+}
+
+fn tokens_doc(nodes: &Vec<Node>) -> Doc {
+    let mut out = Vec::new();
+    for n in nodes {
+        match n {
+            Node::Text(s) => out.push(word(s)),
+            Node::Space => out.push(SPACE),
+            Node::Fragment(inside) => {
+                out.push(Begin(0, false));
+                out.extend(tokens_doc(inside));
+                out.push(End);
+            }
+            Node::Group(open, inside, close, roomy) => {
+                let brace = open == "{";
+                if brace {
+                    out.push(Begin(INDENT, true));
+                }
+                out.push(word(open));
+                if *roomy {
+                    out.push(SPACE);
+                }
+                out.push(Begin(0, false));
+                out.extend(tokens_doc(inside));
+                out.push(End);
+                if *roomy {
+                    out.push(Break(1, -INDENT));
+                }
+                out.push(word(close));
+                if brace {
+                    out.push(End);
+                }
+            }
+        }
+    }
+    out
 }
 
 struct Reader {

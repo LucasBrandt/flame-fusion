@@ -1,0 +1,217 @@
+[aaaaaaaaaaaaaaaaaaaa + bbbbbbbbbbbbbbbbbbbbbbbbbbb * cccccccccccccccccccccc -
+dddddddddddddddddddddd / eeeeeeeeeeeeeeeeeee]
+[let x =
+aaaaaaaaaaaaaaaaaaaa + bbbbbbbbbbbbbbbbbbbbbbbbbbb * cccccccccccccccccccccc -
+dddddddddddddddddddddd / eeeeeeeeeeeeeeeeeee;]
+[f(aaaaaaaaaaaaaaaaaaaa + bbbbbbbbbbbbbbbbbbbbbbbbbbb * cccccccccccccccccccccc
+- dddddddddddddddddddddd / eeeeeeeeeeeeeeeeeee, 2)]
+[aaaaaaaaaaaaaaaaaaaa + bbbbbbbbbbbbbbbbbbbbbbbbbbb * cccccccccccccccccccccc -
+dddddddddddddddddddddd / eeeeeeeeeeeeeeeeeee]
+[aaaaaaaaaaaaaaaaaa && bbbbbbbbbbbbbbbbbbbbbbbbb || cccccccccccccccccccccc &&
+ddddddddddddddddddddddd || eeeeeeeeeeeeeeeeeeee == f]
+[let x =
+aaaaaaaaaaaaaaaaaa && bbbbbbbbbbbbbbbbbbbbbbbbb || cccccccccccccccccccccc &&
+ddddddddddddddddddddddd || eeeeeeeeeeeeeeeeeeee == f;]
+[f(aaaaaaaaaaaaaaaaaa && bbbbbbbbbbbbbbbbbbbbbbbbb || cccccccccccccccccccccc &&
+ddddddddddddddddddddddd || eeeeeeeeeeeeeeeeeeee == f, 2)]
+[aaaaaaaaaaaaaaaaaa && bbbbbbbbbbbbbbbbbbbbbbbbb || cccccccccccccccccccccc &&
+ddddddddddddddddddddddd || eeeeeeeeeeeeeeeeeeee == f]
+[aaaaaaaaaaaaaaaaaaaa.iter().map(|xxxxxxxxxxx| xxxxxxxxxxx +
+1).filter(|yyyyyyyyy| yyyyyyyyy > 3).collect::<Vec<_>>().len()]
+[let x =
+aaaaaaaaaaaaaaaaaaaa.iter().map(|xxxxxxxxxxx| xxxxxxxxxxx +
+1).filter(|yyyyyyyyy| yyyyyyyyy > 3).collect::<Vec<_>>().len();]
+[f(aaaaaaaaaaaaaaaaaaaa.iter().map(|xxxxxxxxxxx| xxxxxxxxxxx +
+1).filter(|yyyyyyyyy| yyyyyyyyy > 3).collect::<Vec<_>>().len(), 2)]
+[aaaaaaaaaaaaaaaaaaaa.iter().map(|xxxxxxxxxxx| xxxxxxxxxxx +
+1).filter(|yyyyyyyyy| yyyyyyyyy > 3).collect::<Vec<_>>().len()]
+[foo(aaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbb,
+bar(cccccccccccccccccccccc, dddddddddddddddddddddd), eeeeeeeee)]
+[let x =
+foo(aaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbb,
+bar(cccccccccccccccccccccc, dddddddddddddddddddddd), eeeeeeeee);]
+[f(foo(aaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbb,
+bar(cccccccccccccccccccccc, dddddddddddddddddddddd), eeeeeeeee), 2)]
+[foo(aaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbb,
+bar(cccccccccccccccccccccc, dddddddddddddddddddddd), eeeeeeeee)]
+[[1000000, 2000000, 3000000, 4000000, 5000000, 6000000, 7000000, 8000000,
+9000000, 10000000, 11000000, 12000000, 13000000]]
+[let x =
+[1000000, 2000000, 3000000, 4000000, 5000000, 6000000, 7000000, 8000000,
+9000000, 10000000, 11000000, 12000000, 13000000];]
+[f([1000000, 2000000, 3000000, 4000000, 5000000, 6000000, 7000000, 8000000,
+9000000, 10000000, 11000000, 12000000, 13000000], 2)]
+[[1000000, 2000000, 3000000, 4000000, 5000000, 6000000, 7000000, 8000000,
+9000000, 10000000, 11000000, 12000000, 13000000]]
+[SomeStruct
+{
+    aaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2,
+    cccccccccccccccccccccccc: 3, ddddddddddd: 4
+}]
+[let x =
+SomeStruct
+{
+    aaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2,
+    cccccccccccccccccccccccc: 3, ddddddddddd: 4
+};]
+[f(SomeStruct
+{
+    aaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2,
+    cccccccccccccccccccccccc: 3, ddddddddddd: 4
+}, 2)]
+[SomeStruct
+{
+    aaaaaaaaaaaaaaaaaaaa: 1, bbbbbbbbbbbbbbbbbbbbbbbbbbbb: 2,
+    cccccccccccccccccccccccc: 3, ddddddddddd: 4
+}]
+[if aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa { bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb }
+else if cccccccccccccccccccc { ddddddddddddd } else { eeeeeee }]
+[let x =
+if aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa { bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb }
+else if cccccccccccccccccccc { ddddddddddddd } else { eeeeeee };]
+[f(if aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+{ bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb } else if cccccccccccccccccccc
+{ ddddddddddddd } else { eeeeeee }, 2)]
+[if aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa { bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb }
+else if cccccccccccccccccccc { ddddddddddddd } else { eeeeeee }]
+[match aaaaaaaaaaaaaaaaaaaaaa
+{
+    Some(bbbbbbbbbbbbbbbbbbbbbbbbbbb) if cccccccccccccccccc =>
+    ddddddddddddddddddddddd, None => { let x = 1; x }
+}]
+[let x =
+match aaaaaaaaaaaaaaaaaaaaaa
+{
+    Some(bbbbbbbbbbbbbbbbbbbbbbbbbbb) if cccccccccccccccccc =>
+    ddddddddddddddddddddddd, None => { let x = 1; x }
+};]
+[f(match aaaaaaaaaaaaaaaaaaaaaa
+{
+    Some(bbbbbbbbbbbbbbbbbbbbbbbbbbb) if cccccccccccccccccc =>
+    ddddddddddddddddddddddd, None => { let x = 1; x }
+}, 2)]
+[match aaaaaaaaaaaaaaaaaaaaaa
+{
+    Some(bbbbbbbbbbbbbbbbbbbbbbbbbbb) if cccccccccccccccccc =>
+    ddddddddddddddddddddddd, None => { let x = 1; x }
+}]
+[|aaaaaaaaaaaaaaaaaaaaa: u8, bbbbbbbbbbbbbbbbbbbb: u8| -> u8
+{ aaaaaaaaaaaaaaaaaaaaa + bbbbbbbbbbbbbbbbbbbb + ccccccccccccccccccc }]
+[let x =
+|aaaaaaaaaaaaaaaaaaaaa: u8, bbbbbbbbbbbbbbbbbbbb: u8| -> u8
+{ aaaaaaaaaaaaaaaaaaaaa + bbbbbbbbbbbbbbbbbbbb + ccccccccccccccccccc };]
+[f(|aaaaaaaaaaaaaaaaaaaaa: u8, bbbbbbbbbbbbbbbbbbbb: u8| -> u8
+{ aaaaaaaaaaaaaaaaaaaaa + bbbbbbbbbbbbbbbbbbbb + ccccccccccccccccccc }, 2)]
+[|aaaaaaaaaaaaaaaaaaaaa: u8, bbbbbbbbbbbbbbbbbbbb: u8| -> u8
+{ aaaaaaaaaaaaaaaaaaaaa + bbbbbbbbbbbbbbbbbbbb + ccccccccccccccccccc }]
+["a long string that goes on and on and on and on and on and on and on and on and on and on and on"
+== other_thing]
+[let x =
+"a long string that goes on and on and on and on and on and on and on and on and on and on and on"
+== other_thing;]
+[f("a long string that goes on and on and on and on and on and on and on and on and on and on and on"
+== other_thing, 2)]
+["a long string that goes on and on and on and on and on and on and on and on and on and on and on"
+== other_thing]
+[(aaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,
+cccccccccccccccccccccccccccccc, dddddddddddddddddddddddddd)]
+[let x =
+(aaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,
+cccccccccccccccccccccccccccccc, dddddddddddddddddddddddddd);]
+[f((aaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,
+cccccccccccccccccccccccccccccc, dddddddddddddddddddddddddd), 2)]
+[(aaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,
+cccccccccccccccccccccccccccccc, dddddddddddddddddddddddddd)]
+[println!("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa {} {}",
+bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, ccccccccccccccccccccccc)]
+[let x =
+println!("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa {} {}",
+bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, ccccccccccccccccccccccc);]
+[f(println!("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa {} {}",
+bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, ccccccccccccccccccccccc), 2)]
+[println!("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa {} {}",
+bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb, ccccccccccccccccccccccc)]
+[for x in aaaaaaaaaaaaaaaaa..bbbbbbbbbbbbbbbbb { foo(x); if x { continue; } }]
+[let x =
+for x in aaaaaaaaaaaaaaaaa..bbbbbbbbbbbbbbbbb { foo(x); if x { continue; } };]
+[f(for x in aaaaaaaaaaaaaaaaa..bbbbbbbbbbbbbbbbb
+{ foo(x); if x { continue; } }, 2)]
+[for x in aaaaaaaaaaaaaaaaa..bbbbbbbbbbbbbbbbb { foo(x); if x { continue; } }]
+[{ a; b; { c } }]
+[let x = { a; b; { c } };]
+[f({ a; b; { c } }, 2)]
+[{ a; b; { c } }]
+[unsafe { a; }]
+[let x = unsafe { a; };]
+[f(unsafe { a; }, 2)]
+[unsafe { a; }]
+[fn
+aaaaaaaaaaaaaaaaaaaaaaa(bbbbbbbbbbbbbbbbbbbbbb: Vec<u8>, ccccccccccccccccccc:
+Option<String>, ddddd: u8) -> Result<(), String>
+{ let x = 1; if x == 1 { return Ok(()); } Err("a".into()) }]
+[mod a
+{
+    fn
+    aaaaaaaaaaaaaaaaaaaaaaa(bbbbbbbbbbbbbbbbbbbbbb: Vec<u8>,
+    ccccccccccccccccccc: Option<String>, ddddd: u8) -> Result<(), String>
+    { let x = 1; if x == 1 { return Ok(()); } Err("a".into()) }
+}]
+[fn a<T>(b: T) where T: Aaaaaaaaaaaaaaaaaaaaaaaaa +
+Bbbbbbbbbbbbbbbbbbbbbbbbbbbb + Cccccccccccccccccc + Ddddddddd, U: X {}]
+[mod a
+{
+    fn a<T>(b: T) where T: Aaaaaaaaaaaaaaaaaaaaaaaaa +
+    Bbbbbbbbbbbbbbbbbbbbbbbbbbbb + Cccccccccccccccccc + Ddddddddd, U: X {}
+}]
+[struct A<T> where T: X { a: Vec<Vec<T>>, #[b] pub(crate) c: u8 }]
+[mod a { struct A<T> where T: X { a: Vec<Vec<T>>, #[b] pub(crate) c: u8 } }]
+[enum Aaaaaaaaaaaaaaaaa
+{
+    Bbbbbbbbbbbbbbbbbbbbb, Cccccccccccccccccccccc(u8, u16), Dddddddddddddddddd
+    { a: u8 }, Eeeeeeeeeeeeeeeee = 3
+}]
+[mod a
+{
+    enum Aaaaaaaaaaaaaaaaa
+    {
+        Bbbbbbbbbbbbbbbbbbbbb, Cccccccccccccccccccccc(u8, u16),
+        Dddddddddddddddddd { a: u8 }, Eeeeeeeeeeeeeeeee = 3
+    }
+}]
+[impl<T: X> Y for Z<T> { type A = B; fn c(&self) -> u8 { self.d.e(1, 2) } }]
+[mod a
+{ impl<T: X> Y for Z<T> { type A = B; fn c(&self) -> u8 { self.d.e(1, 2) } } }]
+[use
+aaaaaaaaaaaaaaaaaaaaaaaaa::{bbbbbbbbbbbbbbbbbbbbbbbbb,
+    cccccccccccccccccccccccc::{ddddddddddddddd, eeeeeeeeeeeeeee}};]
+[mod a
+{
+    use
+    aaaaaaaaaaaaaaaaaaaaaaaaa::{bbbbbbbbbbbbbbbbbbbbbbbbb,
+        cccccccccccccccccccccccc::{ddddddddddddddd, eeeeeeeeeeeeeee}};
+}]
+[let aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa: Vec<u8> =
+bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb(ccccccccccccccccccccccccccccc, 1)]
+[let Some(x) = y else { return }]
+[HashMap<Aaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
+Vec<Bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb<Cccccccccccccccccccccccc>>>]
+[fn
+f(a :
+HashMap<Aaaaaaaaaaaaaaaaaaaaaaaaaaaaa,
+Vec<Bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb<Cccccccccccccccccccccccc>>>) {}]
+[fn(aaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,
+cccccccccccc) -> ddddddd]
+[fn
+f(a :
+fn(aaaaaaaaaaaaaaaaaaaaaaaaaaa, bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb,
+cccccccccccc) -> ddddddd) {}]
+[Aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+{ bbbbbbbbbbbbbbbbbbbbbbbbbbbb: Some(1..=2), ccccccccccccccccccccccccccc, .. }]
+[a | b | Some(_)]
+[[a, .., b @ ..]]
+[&mut (ref x, _)]
+[{
+    let aaaaaaaaaaaaaaaaaaaaaaaaaaaa =
+    bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb + ccccccccccccccccccccccc;
+    loop { break; }
+}]
