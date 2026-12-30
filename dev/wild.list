@@ -105,6 +105,28 @@
 #   toml-cli             rejected  cannot index into `String`, in toml_edit
 #   force-graph          right     0.1 s, natively 0.29 s
 # dev/wild.scores says how they do now. lambda-rlci needs assembly (crate psm, by way of pest and stacker), which cc assembles and nothing links.
+#
+# The third batch, `batch: 3`: twenty again (the owner of this machine said yes on 2026-12-30), 300 to 1500 lines, chosen like the second one. Its rule,
+# written down before anybody looked for a program: GitHub's search for repositories, without an account,
+# `language:Rust size:<=300 archived:false` and the words below, most stars first. For each line the first of the first 30 that has
+#   - a licence that GitHub knows; an author who is not in this list yet;
+#   - one package that stands by itself (no workspace, nothing beside it, no nightly), with 300 to 1500 lines of .rs, tests and all (benches,
+#     and binaries that are not run, do not count);
+#   - std only, or crates from crates.io, as the line says (what is compiled to run it counts). Every crate it names has at
+#     least a million downloads there, and none is mainly C or assembly;
+#   - something to run without a terminal, a window, network, a clock or luck in what it prints: its main with the first input or arguments that
+#     its README, else its examples by order of paths, show, if what it needs is there; else its tests: those in src/, or if there are none the
+#     first file of tests/. Too slow natively, or another result each time, as far as reading shows, is out;
+#   - no build.rs, no procedural macro of its own, nothing that reading it leaves doubtful: files outside of its directory, other programs,
+#     the environment, `unsafe` that does more than to be fast;
+#   - a program or a library with a purpose: no collection of exercises, no course work in many small binaries, no wrapper of something else.
+# If none of the 30 does, one from the spare lines, in order, of the same kind; if the spare lines of a kind are used up, of the other kind.
+# All of that is decided by reading. cargo and Verneuil run only on the twenty; one that then does not build, or is too slow, or says something
+# else each time, counts as one of them, and nothing takes its place. That Verneuil may fail on something is no reason for anything.
+#   std: cpu emulator; assembler; text adventure; ini parser; bigint; hexdump; turing machine; spell checker; scheduling simulator; bank
+#   crates: static site generator; log analyzer; template engine; sql parser; compiler; subtitle; calendar; unit converter; k-means; json query
+#   spare std: trie; morse; tokenizer language; priority queue; connect four; checksum; cipher; state machine; inventory; matrix determinant; wc
+#   spare crates: bibtex; assembler; interpreter; invoice; color palette; changelog; knapsack; music theory; word frequency; todo; dice notation; geometry
 rosetta-24-game-solve:
   repo: Hoverbear/rust-rosetta
   commit: 34542ed573c4e8d02fa8ca06732b75fbec1a9cb8
