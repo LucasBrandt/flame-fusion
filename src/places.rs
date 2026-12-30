@@ -453,6 +453,11 @@ impl Gen {
 
     // Where a panic in this very expression, not in a part of it, comes from.
     fn site_of(&mut self, e: &Expr) -> String {
+        // Most of what there is has no place; the guards below make asking expensive.
+        match &e.kind {
+            ExprKind::Path(_) | ExprKind::Str(_) | ExprKind::Field(_, _) | ExprKind::Ref(_, _) | ExprKind::If(_, _, _) | ExprKind::Int(_, _) => return String::new(),
+            _ => {}
+        }
         let mut kind = ',';
         let mut said = 0;
         let mut std = None;

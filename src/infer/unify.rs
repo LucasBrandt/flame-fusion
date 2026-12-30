@@ -61,11 +61,9 @@ impl Cx {
     pub(super) fn bare<'a>(&'a self, t: &'a Ty) -> &'a Ty {
         let t = self.root(t);
         match t {
-            Ty::Con(_, args) if args.is_empty() => t,
-            Ty::Con(n, args) => match mark_of(n, args) {
-                Mark::None | Mark::Shared => t,
-                _ => self.bare(&args[0]),
-            },
+            Ty::Con(n, args) => {
+                if args.is_empty() || matches!(mark_of(n, args), Mark::None | Mark::Shared) { t } else { self.bare(&args[0]) }
+            }
             _ => t,
         }
     }
@@ -85,10 +83,20 @@ impl Cx {
 
     pub(super) fn root<'a>(&'a self, t: &'a Ty) -> &'a Ty {
         let mut cur = t;
+        // Only low programs have a "given" (see `some_fn`), and this is asked of everything: no guards here.
+        while !self.low {
+            match cur {
+                Ty::Con(_, _) => return cur,
+                Ty::Var(v) => match &self.bind[*v] {
+                    Some(next) => cur = next,
+                    None => return cur,
+                },
+                Ty::Tag(_, inner) => cur = inner,
+                _ => return cur,
+            }
+        }
         loop {
             match cur {
-                // Nearly always it is one of these, and only low programs have a "given" (see `some_fn`).
-                Ty::Con(_, _) if !self.low => return cur,
                 Ty::Var(v) => match &self.bind[*v] {
                     Some(next) => cur = next,
                     None => return cur,

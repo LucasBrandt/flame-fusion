@@ -550,19 +550,20 @@ pub fn walk(e: &Expr, f: &mut dyn FnMut(&Expr)) {
     f(e);
     // The common ones come first, since this is asked of everything.
     match &e.kind {
-        ExprKind::Path(_) | ExprKind::Int(_, _) | ExprKind::Str(_) => {}
-        ExprKind::Call(a, args) | ExprKind::Method(a, _, _, args) => {
+        ExprKind::Path(_) => {}
+        ExprKind::Method(a, _, _, args) | ExprKind::Call(a, args) => {
             walk(a, f);
             for x in args {
                 walk(x, f);
             }
         }
-        ExprKind::Unary(_, a) | ExprKind::Ref(_, a) | ExprKind::Field(a, _) | ExprKind::Cast(a, _) => walk(a, f),
-        ExprKind::Try(a) | ExprKind::Await(a) | ExprKind::Let(_, a) | ExprKind::Closure(_, a, _) => walk(a, f),
+        ExprKind::Field(a, _) | ExprKind::Ref(_, a) => walk(a, f),
+        ExprKind::Str(_) | ExprKind::Int(_, _) => {}
         ExprKind::Binary(_, a, b) => {
             walk(a, f);
             walk(b, f);
         }
+        ExprKind::Unary(_, a) | ExprKind::Cast(a, _) | ExprKind::Try(a) | ExprKind::Await(a) | ExprKind::Let(_, a) | ExprKind::Closure(_, a, _) => walk(a, f),
         ExprKind::Assign(_, a, b) => {
             walk(b, f);
             walk(a, f);

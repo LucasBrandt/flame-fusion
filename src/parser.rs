@@ -53,7 +53,7 @@ pub struct Parser {
     exporting: Vec<(String, String)>, // the functions of the impl at hand that the linker sees
     skipped: usize, // how many items `#[cfg]` took out of the last list
     pub dry: bool, // only measuring: declare nothing
-    pub plain: bool, // no item is declared in the block at hand
+    pub plain: bool, // no item is declared in the block at hand, nor in the blocks in it; false for whatever puts other tokens in
     borrows: usize, // how many `x.borrow()` there have been
     pub sources: Vec<(usize, Vec<Tok>)>, // crates read and declared, dependencies first
     pub unresolved: Vec<(String, usize)>, // item macros the last walk could not find

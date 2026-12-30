@@ -161,11 +161,9 @@ pub fn core(t: &Ty) -> &Ty {
 // A copy of what `core` and `bare` lead to: here the Arc becomes an Rc.
 pub fn plainly(t: &Ty) -> Ty {
     match t {
-        Ty::Con(_, args) if args.is_empty() => t.clone(),
-        Ty::Con(n, args) => match mark_of(n, args) {
-            Mark::Shared => con1(unshared(n), args[0].clone()),
-            _ => t.clone(),
-        },
+        Ty::Con(n, args) => {
+            if !args.is_empty() && mark_of(n, args) == Mark::Shared { con1(unshared(n), args[0].clone()) } else { t.clone() }
+        }
         _ => t.clone(),
     }
 }
@@ -430,10 +428,19 @@ pub fn is_borrow(t: &Ty) -> bool {
 
 pub fn strip(t: &Ty) -> Ty {
     match t {
-        Ty::Con(n, args) if !matches!(mark_of(n, args), Mark::None | Mark::Shared) => strip(&args[0]),
-        Ty::Tag(_, inner) if is_borrow(inner) => strip(inner),
+        Ty::Con(n, args) => {
+            if args.is_empty() {
+                return t.clone();
+            }
+            match mark_of(n, args) {
+                Mark::None => t.clone(),
+                Mark::Shared => con1(unshared(n), args[0].clone()),
+                _ => strip(&args[0]),
+            }
+        }
         Ty::Ref(inner) | Ty::RefMut(inner) => strip(inner),
-        _ => plainly(t),
+        Ty::Tag(_, inner) => if is_borrow(inner) { strip(inner) } else { t.clone() },
+        _ => t.clone(),
     }
 }
 
