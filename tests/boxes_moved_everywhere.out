@@ -1,0 +1,27 @@
+true
+[11, 9, 7, 5, 3] 35
+Ok(1) true Some(11)
+35
+11 3
+3 11
+[103, 5, 7, 9, 77]
+{1: C { x: 0, y: Some(A) }} Some(0)
+{'e': 1, 'h': 1, 'l': 1, 'o': 1} Some(('h', 1))
+{A, B(1), B(3)}
+S { a: 4, b: ['y'], c: Some(C { x: 6, y: Some(B(6)) }), d: (false, [1, 16]) } S { a: 3, b: ['x'], c: Some(C { x: 1, y: None }), d: (true, [1, 2]) } false S { a: 0, b: [], c: None, d: (false, [0, 0]) }
+4 ['y'] Some(C { x: 6, y: Some(B(6)) }) false 1 16
+[5, 8]
+["ate 5", "C { x: 4, y: Some(C { x: 2, y: Some(B(2)) }) }"]
+Some(4) Some(5) 4
+None Some(9) None
+Err('q') 113
+6 6
+2 3
+[2, 3, 1] 231
+9
+4
+[3, 1]
+[1, 2] [2, 1]
+5 RefCell { value: 0 }
+2 1 2
+1-3-9-27-81

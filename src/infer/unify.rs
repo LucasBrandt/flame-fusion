@@ -356,6 +356,10 @@ impl Cx {
                     if !is_int(n) && !is_float(n) {
                         return;
                     }
+                    // `map.get(&1)`, where the keys are Boxes: the 1 itself is none, and has no impl of theirs.
+                    if let Some(inner) = unmark(self.root(t)) {
+                        return self.unify(&Ty::Var(v), &inner);
+                    }
                 }
                 _ => return,
             }
