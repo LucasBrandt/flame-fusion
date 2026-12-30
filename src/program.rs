@@ -1018,6 +1018,20 @@ impl Gen {
         for c in &roots {
             self.instance(c);
         }
+        if let (false, Some(id)) = (self.test, self.cx.fns.get("main").copied()) {
+            // `#![no_main]`, and the C kind of main instead.
+            let sig = self.cx.sigs[id].clone();
+            let pat = self.cx.defs[id].params.get(1).map(|p| p.pat.kind.clone());
+            self.c_main = match (&sig.params[..], pat) {
+                ([_, args, ..], _) if self.cx.low => format!("exit(main(ARGV.size + 1, Rust::Ptr.args({}, Rust::Sys.args)) & 255)", self.type_ref(&payload(args)[0])),
+                ([_, _, ..], pat) => {
+                    self.wants_low = self.wants_low || !matches!(pat, Some(PatKind::Bind(n, _, _, _)) if n.starts_with('_'));
+                    "exit(main(ARGV.size + 1, nil) & 255)".to_string()
+                }
+                _ if is_int(&con_name(&sig.ret)) => "exit(main & 255)".to_string(),
+                _ => String::new(),
+            };
+        }
         if !self.test {
             for (name, bare) in user.structs.iter().map(|s| (&s.name, s.generics.is_empty())).chain(user.enums.iter().map(|e| (&e.name, e.generics.is_empty()))) {
                 if !user.foreign.contains(name) {
@@ -1725,9 +1739,7 @@ impl Gen {
                 None if con_name(&self.cx.returned(self.cx.fns["main"])) == "Result" => "Rust.finish(main)".to_string(),
                 None => "main".to_string(),
             };
-            let c_main = self.cx.fns.get("main").is_some_and(|id| self.cx.sigs[*id].params.len() == 2);
-            // `#![no_main]`, and the C kind of main instead.
-            let body = if c_main { "exit(main(ARGV.size + 1, nil) & 255)".to_string() } else { body };
+            let body = if self.c_main.is_empty() { body } else { self.c_main.clone() };
             start = Some(if how.is_empty() { format!("Rust.run {{ {} }}", body) } else { format!("Rust.run({}) {{ {} }}", how.join(", "), body) });
         }
         let (body, places) = self.strip(&out.join("\n\n"));

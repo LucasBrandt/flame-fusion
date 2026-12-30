@@ -132,6 +132,7 @@ pub struct Gen {
     pub passed: HashMap<usize, usize>, // functions given to something generic over them, by expression: see note_passed
     pub items: HashSet<usize>, // functions in variables of their very own type: see note_items
     pub def_std: String, // or where in the real std, if it is std's and says so
+    pub c_main: String, // how to call main, if it is one for C
     pub reports: HashMap<String, String>, // Termination::report, if main or a test returns something unusual
     pub used_types: HashSet<String>,
     pub foreign: HashSet<String>, // see Program: written out only if used

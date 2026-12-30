@@ -1376,6 +1376,9 @@ module Rust
       end
     end
 
+    # What C passes to a main.
+    def self.args(type, list) = items(list.map { |s| items([*s.bytes, 0], T::U8).cast(type.to) } << null(type.to), type)
+
     # A field of something that is sized only for those who made it. Maybe they left word.
     def self.part(x, key, type)
       name = IVARS[key]
