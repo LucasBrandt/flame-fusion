@@ -291,6 +291,7 @@ pub struct ImplDef {
     pub decls: Vec<Generic>, // `type X: Bounds;` in a trait
     pub consts: Vec<ConstDef>,
     pub line: usize,
+    pub of_fns: String, // what it is an impl of and for, if there is a function type in it: as written, but for the lifetimes
 }
 
 #[derive(Clone, Debug)]

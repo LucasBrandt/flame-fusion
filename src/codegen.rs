@@ -100,6 +100,7 @@ pub struct Gen {
     sinks: bool,   // the program has its own fmt::Write
     pub instances: Vec<Instance>,
     pub by_key: HashMap<String, usize>,
+    pub of_fns: HashMap<usize, String>, // see ImplDef
     pub only_one: HashSet<usize>, // functions of impls that no other impl can be taken for, see refuse_twins
     pub on_cells: Vec<(usize, String, String)>, // methods for `&i32` as a place: which, the class of a bare number, its type
     pub queue: Vec<usize>,

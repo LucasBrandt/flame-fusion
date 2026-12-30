@@ -1617,6 +1617,22 @@ impl Parser {
         FnDef { name, generics, wheres, self_kind, self_is_mut, params, ret, body, rb: String::new(), has_closure, is_async, is_const, needs_sized, self_ty, self_pinned, line, foreign: self.in_dependency(), tracked: false, seen_in: None, col, at: String::new(), scope }
     }
 
+    // What was read since `start`, if that has a function type in it.
+    fn without_lifetimes(&self, start: usize) -> String {
+        let read = &self.toks[start..self.pos];
+        if !read.iter().any(|t| t.text == "fn") {
+            return String::new();
+        }
+        let mut out: Vec<&str> = Vec::new();
+        for (i, t) in read.iter().enumerate() {
+            let after = i > 0 && read[i - 1].kind == T::Life && t.text == ",";
+            if t.kind != T::Life && !after {
+                out.push(&t.text);
+            }
+        }
+        out.join(" ").replace("for < > ", "").replace(" < >", "")
+    }
+
     fn impl_def(&mut self, line: usize) {
         let mut generics = self.generics();
         let mut trait_ty = None;
@@ -1632,6 +1648,7 @@ impl Parser {
             trait_ty = Some(self_ty);
             self_ty = self.ty();
         }
+        let of_fns = if trait_ty.is_some() { self.without_lifetimes(start) } else { String::new() };
         self.where_clause(&mut generics);
         let name = match &trait_ty {
             Some(Ty::Con(n, _)) => n.clone(),
@@ -1657,6 +1674,7 @@ impl Parser {
         body.trait_ty = trait_ty;
         body.self_ty = self_ty;
         body.line = line;
+        body.of_fns = of_fns;
         self.prog.impls.push(body);
     }
 
@@ -1758,7 +1776,7 @@ impl Parser {
                 fns.push(Rc::new(f));
             }
         }
-        ImplDef { generics: Vec::new(), trait_ty: None, self_ty: unit(), fns, assoc, decls, consts, line: 0 }
+        ImplDef { generics: Vec::new(), trait_ty: None, self_ty: unit(), fns, assoc, decls, consts, line: 0, of_fns: String::new() }
     }
 
     // ---- types ----

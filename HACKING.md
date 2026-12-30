@@ -351,7 +351,8 @@ Each with a program that shows it. Take one out when it is fixed.
 - The size of a future, and of a closure whose parts are not known, is made up (`Cx::layout_of`, `made_up`). Crates ask for it to
   decide between keeping one in place and in a Box (tokio), and any answer does as long as it is always the same; so a dependency gets one,
   while the program itself is refused. A crate that prints such a size, or hands it on to be printed, prints another than rustc's.
-- `TypeId` and `Any` see no difference between function and object types that differ only in lifetimes.
+- `TypeId` and `Any` see no difference between function and object types that differ only in lifetimes. Of `impl Tr for fn(&'a ())` and
+  `impl Tr for for<'a> fn(&'a ())`, the first one written is taken for both.
 - A closure that never returns, `|| panic!()`, returns `()` to `type_name` and not `!`.
 - Procedural macros: a doc comment in a `TokenStream` prints as `#[doc = r" x"]`, in rustc as `/// x`; and two streams put
   together (`a.extend(b)`) print with a space where they meet, in rustc without.

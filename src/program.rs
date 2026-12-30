@@ -274,6 +274,9 @@ impl Gen {
                 let key = if user { key_of(&self_ty) } else { owner.clone() };
                 let id = self.cx.add_sig(f, &key, &trait_name, &targs, &im.generics, user, false);
                 if user {
+                    if !im.of_fns.is_empty() {
+                        self.of_fns.insert(id, im.of_fns.clone());
+                    }
                     self.name_method(id, f, &owner, &trait_name, im);
                 }
             }
@@ -542,7 +545,7 @@ impl Gen {
         }
         for i in self.cx.under(&sig.owner, &sig.name) {
             let s = &self.cx.sigs[i];
-            if i != id && !s.in_trait && s.trait_name == sig.trait_name && alike(&s.self_ty, &s.trait_args) == alike(&sig.self_ty, &sig.trait_args) && self.gist(i) != self.gist(id) && !self.passes_on(i) && !self.passes_on(id) {
+            if i != id && !s.in_trait && s.trait_name == sig.trait_name && alike(&s.self_ty, &s.trait_args) == alike(&sig.self_ty, &sig.trait_args) && self.gist(i) != self.gist(id) && !self.passes_on(i) && !self.passes_on(id) && !self.but_for_lifetimes(i, id) {
                 self.refuse_twin(&sig.name);
             }
         }
@@ -563,6 +566,11 @@ impl Gen {
 
     fn refuse_twin(&self, name: &str) {
         die(self.line, &two_of_one(name));
+    }
+
+    // `impl Tr for fn(&'a ())` and `impl Tr for for<'a> fn(&'a ())`. That lifetimes make no difference here is another matter.
+    fn but_for_lifetimes(&self, a: usize, b: usize) -> bool {
+        self.of_fns.get(&a).is_some_and(|x| self.of_fns.get(&b) == Some(x))
     }
 
     // `fn addr(self) -> usize { (self as *const T).addr() }`: this leaves it to the other one.
