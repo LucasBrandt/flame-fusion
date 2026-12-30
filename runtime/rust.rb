@@ -313,7 +313,7 @@ module Rust
       @field_names, @positional = names, positional
       @kind = Fields.kinds = (Fields.kinds || 0) + 1
       return if names.empty?
-      own = readable ? names - ::Object.instance_methods - Value.instance_methods - %i[deconstruct deconstruct_keys replace order_key] : []
+      own = readable ? names.reject { |n| ::Object.method_defined?(n) || Value.method_defined?(n) || %i[deconstruct deconstruct_keys replace order_key].include?(n) } : []
       args = positional ? names.map { |n| "arg#{n}" } : names # `_1` is reserved as a parameter name
       attr_reader(*own) unless own.empty?
       attr_writer(*names)

@@ -226,13 +226,13 @@ impl<'a> Trimmer<'a> {
             Kind::Class | Kind::Module => {
                 let head = line_at(self.text, p.from);
                 if let Some(k) = head.find(" < ") {
-                    Scan::over(&head[k + 3..], false).run(&mut out);
+                    Scan::over(&format!("{}\n\n\n", &head[k + 3..]), false).run(&mut out);
                 }
             }
             _ => {
                 // A module may be mixed into anything, and that includes Rust.
                 let of_rust = p.path == "Rust/self/" || self.pieces[p.parent].kind == Kind::Module;
-                Scan::over(&self.text[p.from..p.to], of_rust).run(&mut out);
+                Scan::over(&format!("{}\n\n\n", self.text[p.from..p.to].replace("\n    ", "\n")), of_rust).run(&mut out);
             }
         }
         out
@@ -354,15 +354,20 @@ impl<'a> Trimmer<'a> {
     }
 }
 
-// Reads Ruby just well enough to tell names from variables, text and comments.
+// Reads Ruby just well enough to tell names from variables, text and comments. All that means anything to it is in APART, so it
+// goes from one such character to the next, with the word before each.
 struct Scan<'a> {
-    s: &'a str,
+    s: &'a str, // ends in three empty lines, so that nobody looks past the end
     bytes: &'a [u8],
-    at: usize,
+    words: Vec<&'a str>,
+    n: usize, // which word
+    at: usize, // where that ends
+    fresh: bool, // has nobody looked at it yet?
+    end: usize,
     of_rust: bool, // might `self` be the module Rust?
     params: bool, // in the `(..)` after a method's own name
     asks: bool, // among classes that something is only compared with
-    names: Vec<(&'a str, char)>, // bare names, to go through once the variables are known, and what follows
+    names: Vec<&'a str>, // bare names, to go through once the variables are known
     vars: HashSet<&'a str>,
     asked: Vec<&'a str>, // `defined?(Name)`, in this line
     classes: Vec<(&'a str, bool)>, // mentioned in this line, and whether only to compare with
@@ -370,66 +375,82 @@ struct Scan<'a> {
 
 impl<'a> Scan<'a> {
     fn over(s: &'a str, of_rust: bool) -> Scan<'a> {
-        Scan { s, bytes: s.as_bytes(), at: 0, of_rust, params: false, asks: false, names: Vec::new(), vars: HashSet::new(), asked: Vec::new(), classes: Vec::new() }
+        let words: Vec<&'a str> = s.split(&APART).collect();
+        let at = words[0].len();
+        Scan { s, bytes: s.as_bytes(), words, n: 0, at, fresh: true, end: s.len() - 3, of_rust, params: false, asks: false, names: Vec::new(), vars: HashSet::new(), asked: Vec::new(), classes: Vec::new() }
+    }
+
+    // On to the next character that is not part of a word.
+    fn next(&mut self) {
+        self.n += 1;
+        self.at += 1 + self.words[self.n].len();
+        self.fresh = true;
     }
 
     fn peek(&self, n: usize) -> u8 {
-        let at = self.at + n;
-        if at < self.bytes.len() { self.bytes[at] } else { b'\n' }
+        self.bytes[self.at + n]
     }
 
     fn run(mut self, out: &mut HashSet<String>) {
         self.code(b'\0', out);
         self.end_line(out);
-        for (name, after) in &self.names {
-            if after != &'(' && self.vars.contains(name) {
-                continue;
+        for name in std::mem::take(&mut self.names) {
+            if !self.vars.contains(name) {
+                self.name(name, out);
             }
-            out.insert(name.to_string());
-            if self.of_rust {
-                out.insert(format!("Rust.{}", name));
-            }
+        }
+    }
+
+    // One that is no variable.
+    fn name(&self, name: &str, out: &mut HashSet<String>) {
+        out.insert(name.to_string());
+        if self.of_rust {
+            out.insert(format!("Rust.{}", name));
         }
     }
 
     // Code, up to the bracket that closes what is around it.
     fn code(&mut self, close: u8, out: &mut HashSet<String>) {
-        let mut heredoc: Option<&'a str> = None;
+        let mut heredoc = "";
         let around = std::mem::replace(&mut self.asks, false);
         let mut operand = true; // could a value start here?
         let mut list: Vec<&'a str> = Vec::new(); // `a, b` so far, which `=` makes variables
         let mut depth = 0;
         let mut outside = 0; // the depth around a method's parameters
-        while self.at < self.bytes.len() {
-            let c = self.bytes[self.at];
-            if c == close && depth == 0 {
-                self.at += 1;
-                self.asks = around;
+        loop {
+            if self.fresh {
+                self.fresh = false;
+                let w = self.words[self.n];
+                if !w.is_empty() {
+                    if !self.params {
+                        outside = depth;
+                    }
+                    operand = self.word(w, &mut list, self.params && depth > outside, out);
+                    if self.fresh {
+                        continue;
+                    }
+                }
+            }
+            if self.at >= self.end {
                 return;
             }
-            // Words first, being the most of it; then what is always the same, which is one look into a table.
-            if c >= 128 || WORD[c as usize] {
-                if !self.params {
-                    outside = depth;
-                }
-                operand = self.word(&mut list, self.params && depth > outside, out);
-                continue;
-            }
+            let c = self.bytes[self.at];
+            // First what is always the same, which is one look into a table: there must not be an `if` in this one.
             match c {
                 b' ' => {
-                    self.at += 1;
+                    self.next();
                     continue;
                 }
                 b'.' => {
                     list.clear();
                     self.asks = false;
                     operand = true;
-                    self.at += 1;
+                    self.next();
                     continue;
                 }
                 b',' => {
                     operand = true;
-                    self.at += 1;
+                    self.next();
                     continue;
                 }
                 b'(' | b'[' | b'{' => {
@@ -437,10 +458,15 @@ impl<'a> Scan<'a> {
                     list.clear();
                     self.asks = self.asks && c == b'(';
                     operand = true;
-                    self.at += 1;
+                    self.next();
                     continue;
                 }
                 b')' | b']' | b'}' => {
+                    self.next();
+                    if depth == 0 && c == close {
+                        self.asks = around;
+                        return;
+                    }
                     depth -= 1;
                     self.params = self.params && depth > outside;
                     if c != b')' {
@@ -448,147 +474,171 @@ impl<'a> Scan<'a> {
                     }
                     self.asks = false;
                     operand = false;
-                    self.at += 1;
+                    continue;
+                }
+                b'\n' => {
+                    self.end_line(out);
+                    self.next();
+                    if !heredoc.is_empty() {
+                        // Code to be evaluated: any word may matter.
+                        while self.at < self.end && !(self.words[self.n] == heredoc && self.peek(0) == b'\n') {
+                            self.both(self.words[self.n], out);
+                            self.next();
+                        }
+                        self.fresh = false;
+                        heredoc = "";
+                        continue;
+                    }
+                    list.clear();
+                    self.asks = false;
+                    operand = true;
+                    continue;
+                }
+                b'"' | b'`' => {
+                    self.text(c, out);
+                    operand = false;
+                    continue;
+                }
+                b'\'' => {
+                    self.plain_text();
+                    operand = false;
+                    continue;
+                }
+                b':' => {
+                    let next = self.peek(1);
+                    self.next();
+                    if next == b':' {
+                        self.next();
+                        operand = true;
+                        continue;
+                    } else if next == b'"' {
+                        let from = self.at + 1;
+                        self.text(b'"', out);
+                        let to = self.at - self.words[self.n].len() - 1;
+                        self.both(self.s[from..to].trim_end_matches(['?', '!', '=']), out);
+                        operand = false;
+                        continue;
+                    } else {
+                        let w = self.words[self.n];
+                        if !w.is_empty() && !w.as_bytes()[0].is_ascii_digit() {
+                            self.both(w, out);
+                            self.fresh = false;
+                            self.suffix();
+                            operand = false;
+                        } else {
+                            // `a ? b : c`
+                            list.clear();
+                            self.asks = false;
+                            operand = true;
+                        }
+                        continue;
+                    }
+                }
+                b'#' => {
+                    let line = line_at(self.s, self.at);
+                    if let Some(k) = line.find("# names:") {
+                        self.listed(&line[k + 8..], out);
+                    }
+                    self.past(self.at + line.len());
+                    continue;
+                }
+                b'@' | b'$' => {
+                    self.next();
+                    while self.words[self.n].is_empty() && self.peek(0) == b'@' {
+                        self.next();
+                    }
+                    if self.words[self.n].is_empty() {
+                        self.next(); // `$~`
+                    } else {
+                        self.fresh = false;
+                    }
+                    operand = false;
                     continue;
                 }
                 _ => {}
             }
             match c {
-                b'\n' => {
-                    self.at += 1;
-                    self.end_line(out);
-                    if let Some(tag) = heredoc {
-                        heredoc = None;
-                        // Code to be evaluated: any word may matter.
-                        let end = self.s[self.at..].find(&format!("{}\n", tag)).map(|k| self.at + k).unwrap_or(self.s.len());
-                        for w in self.s[self.at..end].split(&APART) {
-                            self.both(w, out);
-                        }
-                        self.at = (end + tag.len()).min(self.s.len());
-                    }
-                    list.clear();
-                    self.asks = false;
-                    operand = true;
-                }
-                b'#' => {
-                    let line = line_at(self.s, self.at);
-                    if let Some(k) = line.find("# names:") {
-                        for w in line[k + 8..].split([',', ' ']) {
-                            self.both(w.trim_end_matches(['?', '!', '=']), out);
-                        }
-                    }
-                    self.at += line.len();
-                }
-                b'"' | b'`' => {
-                    self.at += 1;
-                    self.text(c, out);
-                    operand = false;
-                }
-                b'\'' => {
-                    self.at += 1;
-                    self.plain_text(b'\'');
-                    operand = false;
-                }
                 b'/' if operand || (self.at > 0 && self.bytes[self.at - 1] == b' ' && self.peek(1) != b' ' && self.peek(1) != b'=') => {
-                    self.at += 1;
                     self.text(b'/', out);
                     operand = false;
+                    continue;
                 }
                 b'?' if operand && self.peek(1) > b' ' && !is_word_byte(self.peek(2)) => {
-                    self.at += 2;
+                    self.next();
+                    if self.words[self.n].is_empty() {
+                        self.next();
+                    } else {
+                        self.fresh = false;
+                    }
                     operand = false;
+                    continue;
                 }
                 b'%' if operand && b"wWiI".contains(&self.peek(1)) => {
-                    let open = self.peek(2);
+                    self.next();
+                    let open = self.peek(0);
                     let end = if open == b'[' { ']' } else if open == b'(' { ')' } else if open == b'{' { '}' } else { open as char };
-                    let from = self.at + 3;
-                    let to = self.s[from..].find(end).map(|k| from + k).unwrap_or(self.s.len());
-                    for w in self.s[from..to].split([' ', '\n']) {
-                        self.both(w.trim_end_matches(['?', '!', '=']), out);
-                    }
-                    self.at = to + 1;
+                    let from = self.at + 1;
+                    let to = self.s[from..].find(end).map(|k| from + k).unwrap_or(from);
+                    self.listed(&self.s[from..to], out);
+                    self.past(to);
                     operand = false;
                 }
-                b'<' if self.s[self.at..].starts_with("<<~") => {
-                    heredoc = Some(word_at(&self.s[self.at + 3..]));
-                    self.at += 3 + heredoc.unwrap().len();
+                b'<' if self.peek(1) == b'<' && self.peek(2) == b'~' => {
+                    self.next();
+                    self.next();
+                    self.next();
+                    heredoc = self.words[self.n];
+                    self.fresh = false;
                     operand = false;
+                    continue;
                 }
-                b'@' | b'$' => {
-                    self.at += 1;
-                    while self.peek(0) == b'@' {
-                        self.at += 1;
-                    }
-                    let rest = &self.s[self.at..];
-                    self.at += rest.find(&APART).unwrap_or(rest.len()).max(1);
-                    operand = false;
-                }
-                b':' if self.peek(1) == b':' => {
-                    self.at += 2;
-                    operand = true;
-                }
-                b':' if self.peek(1) == b'"' => {
-                    self.at += 2;
-                    let from = self.at;
-                    self.text(b'"', out);
-                    self.both(&self.s[from..self.at - 1].trim_end_matches(['?', '!', '=']), out);
-                    operand = false;
-                }
-                b':' if is_word_byte(self.peek(1)) && !self.peek(1).is_ascii_digit() => {
-                    self.at += 1;
-                    let w = word_at(&self.s[self.at..]);
-                    self.both(w, out);
-                    self.at += w.len();
-                    self.suffix();
-                    operand = false;
-                }
-                b'|' if self.at > 0 && (self.before(" {") || self.before("do") || self.before("(") || self.before("{")) => {
+                b'|' if self.before(" {") || self.before("do") || self.before("(") || self.before("{") => {
                     // The parameters of a block.
-                    let end = self.s[self.at + 1..].find('|').map(|k| self.at + 1 + k).unwrap_or(self.at);
-                    for w in self.s[self.at + 1..end].split(&APART) {
-                        self.vars.insert(w);
+                    if self.s[self.at + 1..].contains('|') {
+                        self.next();
+                        self.vars.insert(self.words[self.n]);
+                        while self.peek(0) != b'|' {
+                            self.next();
+                            self.vars.insert(self.words[self.n]);
+                        }
                     }
-                    self.at = end + 1;
                     operand = true;
                 }
                 _ => {
                     let next = self.peek(1);
-                    let compares = c == b'=' && (next == b'=' || next == b'~' || next == b'>') || c == b'=' && self.at > 0 && b"=<>!".contains(&self.bytes[self.at - 1]) && !self.follows(self.at, "<<") && !self.follows(self.at, ">>");
-                    if c == b'=' && !compares {
+                    let twice = c == b'=' && (next == b'=' || next == b'~' || next == b'>');
+                    if c == b'=' && !twice && !(self.at > 0 && b"=<>!".contains(&self.bytes[self.at - 1]) && !self.follows(self.at, "<<") && !self.follows(self.at, ">>")) {
                         // `a, b = ..`, `a ||= ..`
-                        for w in list.drain(..) {
-                            self.vars.insert(w);
-                        }
+                        self.vars.extend(list.drain(..));
                     }
                     if !b"*+-|&/<>=%".contains(&c) {
                         list.clear();
                     }
                     self.asks = self.asks && c == b'|';
                     operand = true;
-                    self.at += 1;
-                    if c == b'=' && next == b'=' || c == b'=' && next == b'>' || c == b'=' && next == b'~' {
-                        self.at += 1;
+                    if twice {
+                        self.next();
                     }
                 }
             }
+            self.next();
         }
     }
 
-    // A name, a keyword or a number. Says whether an operand may follow.
-    fn word(&mut self, list: &mut Vec<&'a str>, param: bool, out: &mut HashSet<String>) -> bool {
-        let s = self.s;
-        let from = self.at;
-        let w = word_at(&s[from..]);
-        self.at += w.len();
+    // A name, a keyword or a number. Says whether an operand may follow. What comes after is next, or already the word after that.
+    fn word(&mut self, w: &'a str, list: &mut Vec<&'a str>, param: bool, out: &mut HashSet<String>) -> bool {
+        let from = self.at - w.len();
         let called = from > 0 && self.bytes[from - 1] == b'.' && !(from > 1 && self.bytes[from - 2] == b'.');
         let suffixed = self.suffix();
-        let after = self.peek(0);
-        if w.as_bytes()[0].is_ascii_digit() {
+        let after = if self.fresh && !self.words[self.n].is_empty() { b'_' } else { self.bytes[self.at] };
+        let first = w.as_bytes()[0];
+        if first.is_ascii_digit() {
             return false;
         }
         if called {
-            let rust = self.follows(from - 1, "Rust");
-            if rust || self.of_rust && self.follows(from - 1, "self") {
+            let of = self.words[self.n - if suffixed { 2 } else { 1 }];
+            let rust = of.ends_with("Rust");
+            if rust || self.of_rust && of.ends_with("self") {
                 out.insert(format!("Rust.{}", w));
             }
             if !rust {
@@ -596,9 +646,10 @@ impl<'a> Scan<'a> {
             }
             self.asks = after == b'(' && ["is_a", "kind_of", "instance_of"].contains(&w);
             list.clear();
-            return self.argument();
+            return self.argument(after);
         }
-        if w.as_bytes()[0].is_ascii_uppercase() {
+        if first.is_ascii_uppercase() {
+            let s = self.s;
             let inside = self.follows(from, "::");
             if from > 1 && !inside {
                 list.clear();
@@ -620,12 +671,13 @@ impl<'a> Scan<'a> {
         }
         if after == b':' && self.peek(1) != b':' && !self.follows(from, "? ") {
             // `name: value`, or `name:` for `name: name`
-            self.at += 1;
+            let next = self.peek(1);
             if param {
                 self.vars.insert(w);
-            } else if b",)}\n".contains(&self.peek(0)) || self.peek(0) == b' ' && b"}|".contains(&self.peek(1)) {
-                self.names.push((w, ' '));
+            } else if b",)}\n".contains(&next) || next == b' ' && b"}|".contains(&self.peek(2)) {
+                self.names.push(w);
             }
+            self.next();
             return true;
         }
         match w {
@@ -635,21 +687,26 @@ impl<'a> Scan<'a> {
             }
             "def" => {
                 // The method's own name.
-                let head = s[self.at..].trim_start().trim_start_matches("self.");
-                let n = head.find(['(', ' ', '\n', ';']).unwrap_or(head.len());
-                self.at = s.len() - head.len() + n;
+                self.next();
+                while !b"( \n;".contains(&self.peek(0)) {
+                    self.next();
+                }
+                self.fresh = false;
                 self.params = self.peek(0) == b'(';
                 return true;
             }
             "alias" => {
                 // The new name, which this gives.
-                let head = s[self.at..].trim_start();
-                self.at = s.len() - head.len() + head.find(' ').unwrap_or(0);
+                self.next();
+                while self.peek(0) != b' ' {
+                    self.next();
+                }
+                self.fresh = false;
                 return true;
             }
             "if" | "unless" | "while" | "until" | "and" | "or" | "not" | "return" | "then" | "else" | "elsif" | "do" | "yield" | "case" | "puts" | "raise" => {
                 if ["yield", "puts", "raise"].contains(&w) {
-                    self.names.push((w, '('));
+                    self.name(w, out);
                 }
                 self.asks = false;
                 list.clear();
@@ -663,16 +720,23 @@ impl<'a> Scan<'a> {
             return after == b' ';
         }
         list.push(w);
-        self.names.push((w, if suffixed || after == b'(' { '(' } else { after as char }));
-        self.argument()
+        if suffixed || after == b'(' {
+            self.name(w, out);
+        } else {
+            self.names.push(w);
+        }
+        self.argument(after)
     }
 
     // `name x`, and not `name / x`?
-    fn argument(&self) -> bool {
-        self.peek(0) == b' ' && !b"=+-*/<>?%&|".contains(&self.peek(1))
+    fn argument(&self, after: u8) -> bool {
+        after == b' ' && !b"=+-*/<>?%&|".contains(&self.peek(1))
     }
 
     fn end_line(&mut self, out: &mut HashSet<String>) {
+        if self.classes.is_empty() {
+            return;
+        }
         for (name, only) in std::mem::take(&mut self.classes) {
             if !self.asked.contains(&name) {
                 out.insert(if only { format!("? {}", name) } else { name.to_string() });
@@ -683,10 +747,10 @@ impl<'a> Scan<'a> {
 
     // Past the `?` or `!` that a method's name may end in.
     fn suffix(&mut self) -> bool {
-        let c = self.peek(0);
+        let c = self.bytes[self.at];
         let found = (c == b'?' || c == b'!') && self.peek(1) != b'=' && !(c == b'?' && self.peek(1) == b'"');
         if found {
-            self.at += 1;
+            self.next();
         }
         found
     }
@@ -708,33 +772,59 @@ impl<'a> Scan<'a> {
         }
     }
 
-    fn plain_text(&mut self, close: u8) {
-        while self.at < self.bytes.len() && self.bytes[self.at] != close {
-            self.at += if self.bytes[self.at] == b'\\' { 2 } else { 1 };
+    // Names with spaces, commas or lines between them.
+    fn listed(&self, names: &str, out: &mut HashSet<String>) {
+        for w in names.split([',', ' ', '\n']) {
+            self.both(w.trim_end_matches(['?', '!', '=']), out);
         }
-        self.at += 1;
+    }
+
+    // On to this place, with nothing left to look at before it.
+    fn past(&mut self, at: usize) {
+        while self.at < at {
+            self.next();
+        }
+        self.fresh = false;
+    }
+
+    // Text in single quotes, and past it.
+    fn plain_text(&mut self) {
+        self.next();
+        while self.at < self.end && self.peek(0) != b'\'' {
+            self.escape();
+        }
+        self.next();
+    }
+
+    // On to the next character, or past the one behind a backslash.
+    fn escape(&mut self) {
+        let escapes = self.peek(0) == b'\\';
+        self.next();
+        if escapes && self.words[self.n].is_empty() {
+            self.next();
+        }
     }
 
     // Text up to `close`, and the code in it.
     fn text(&mut self, close: u8, out: &mut HashSet<String>) {
         let mut set = false; // in the `[..]` of a regular expression
-        while self.at < self.bytes.len() {
-            let c = self.bytes[self.at];
-            if c == b'\\' {
-                self.at += 2;
-            } else if c == close && !set {
+        self.next();
+        while self.at < self.end {
+            let c = self.peek(0);
+            if c == close && !set {
                 break;
             } else if c == b'#' && self.peek(1) == b'{' {
-                self.at += 2;
+                self.next();
+                self.next();
                 self.code(b'}', out);
             } else {
                 if close == b'/' {
                     set = c == b'[' || set && c != b']';
                 }
-                self.at += 1;
+                self.escape();
             }
         }
-        self.at += 1;
+        self.next();
     }
 }
 

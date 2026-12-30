@@ -88,6 +88,15 @@ pub fn file_names() -> Vec<String> {
     FILES.iter().map(|f| format!("Verneuil's own std/{}.rs", f.0)).collect()
 }
 
+// Does this file make something of that name, or have an impl about it? That others there mention it is no reason to read it.
+fn offers(text: &str, name: &str) -> bool {
+    text.match_indices(name).any(|(at, _)| {
+        let before = &text[text[..at].rfind('\n').map_or(0, |k| k + 1)..at];
+        ["struct ", "enum ", "trait ", "type ", "fn ", "const ", "static ", "mod ", "macro_rules! "].iter().any(|w| before.ends_with(w))
+            || ["impl", "use ", "!("].iter().any(|w| before.contains(w))
+    })
+}
+
 // Which of the files a piece of code names: `io::` or `use std::{io, fs}`.
 pub fn mentions(toks: &Vec<Tok>, wanted: &mut Vec<usize>) {
     let mut in_use = false;
@@ -122,9 +131,9 @@ pub fn mentions(toks: &Vec<Tok>, wanted: &mut Vec<usize>) {
             _ => continue,
         };
         if let Some(k) = FILES.iter().position(|f| f.0 == name) {
-            // `std::num::ParseIntError` is not in there: std.rsi has it.
+            // `std::num::ParseIntError` is not from there: std.rsi has it.
             let last = i + 3 < toks.len() && toks[i + 1].text == "::" && toks[i + 2].kind == T::Ident && toks[i + 3].text != "::";
-            if !wanted.contains(&k) && (!last || t.text != name || FILES[k].1.contains(&toks[i + 2].text)) {
+            if !wanted.contains(&k) && (!last || t.text != name || offers(FILES[k].1, &toks[i + 2].text)) {
                 wanted.push(k);
             }
         }
