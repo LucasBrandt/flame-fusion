@@ -157,8 +157,11 @@ module Rust
     @held = [].freeze
     @gone = 0
 
+    # Whoever has the lock goes first.
+    def input(&) = $stdin.is_a?(Held) ? $stdin.turn.take { try(&) } : try(&)
+
     def stdin_fill
-      try do
+      input do
         if @gone >= @held.size
           @held, @gone = [].freeze, 0
           @held = $stdin.readpartial(8192).bytes
@@ -174,7 +177,7 @@ module Rust
     # Whoever has more room than that gets it straight from the system.
     def stdin_read(n)
       return stdin_fill.map { |all| all[0, n].tap { |some| stdin_skip(some.size) } } if n < 8192 || @gone < @held.size
-      try do
+      input do
         $stdin.readpartial(n).bytes
       rescue EOFError
         []
@@ -182,7 +185,7 @@ module Rust
     end
 
     def stdin_rest
-      try do
+      input do
         first, @held, @gone = @held[@gone..], [].freeze, 0
         first.concat($stdin.read.bytes)
       end
@@ -190,7 +193,7 @@ module Rust
 
     # Ok(None) is a line that was not UTF-8.
     def stdin_line(buf)
-      try do
+      input do
         line = $stdin.gets || +"" if @gone >= @held.size
         line ||= begin
           rest = @held[@gone..]
@@ -318,24 +321,31 @@ module Rust
       File.identical?(program, $PROGRAM_NAME) || File.size(program) == File.size($PROGRAM_NAME) && File.binread(program) == File.binread($PROGRAM_NAME)
     end
 
-    def spawn(argv, vars, clear, dir, group, kinds, given)
-      try do
-        *cmd, opts = command(argv, vars, clear, dir)
-        opts[:pgroup] = group.unwrap if group.some?
-        mine, theirs = [], []
-        %i[in out err].each_with_index do |name, i|
-          case kinds[i]
-          when "null" then opts[name] = File::NULL
-          when "open" then opts[name] = given[i].unwrap
-          when "piped"
-            r, w = IO.pipe(binmode: true)
-            w.sync = true
-            opts[name], mine[i] = i == 0 ? [r, w] : [w, r]
-            theirs << opts[name]
-          end
+    # What the streams of a new process are: [options for Process.spawn, our ends of the pipes, those that are ours to close].
+    def streams(kinds, given)
+      opts, mine, theirs = {}, [], []
+      %i[in out err].each_with_index do |name, i|
+        case kinds[i]
+        when "null" then opts[name] = File::NULL
+        when "open" then opts[name] = given[i].unwrap
+        when "piped"
+          r, w = IO.pipe(binmode: true)
+          w.sync = true
+          opts[name], mine[i] = i == 0 ? [r, w] : [w, r]
+          theirs << opts[name]
         end
+      end
+      [opts, mine, theirs]
+    end
+
+    def spawn(how, kinds, given, first, group)
+      try do
+        opts, mine, theirs = streams(kinds, given)
         begin
-          pid = Process.spawn(*cmd, opts)
+          *cmd, more = command(*how)
+          opts.merge!(more)
+          next_group = group.some? ? { pgroup: group.unwrap } : {}
+          pid = first.some? ? fork_first(first.unwrap, cmd, opts) : Process.spawn(*cmd, opts.merge(next_group))
         rescue SystemCallError
           mine.compact.each(&:close)
           raise
@@ -346,8 +356,64 @@ module Rust
       end
     end
 
-    def exec(argv, vars, clear, dir)
-      Process.exec(*command(argv, vars, clear, dir))
+    # The new process runs some of our program before it becomes another. What goes wrong there comes back through a pipe.
+    def fork_first(first, cmd, opts)
+      r, w = IO.pipe(binmode: true)
+      $stdout.flush
+      pid = Process.fork do
+        r.close
+        Rust.define_singleton_method(:tell) { |e| abort_with("aborting due to panic at #{place_of(e)}:", panic_message(e)) }
+        w.write([replace(first, cmd, opts)].pack("l"))
+        w.close
+        Process.exit!(1)
+      end
+      w.close
+      code = r.read.unpack1("l")
+      r.close
+      return pid unless code
+      Process.wait(pid)
+      raise SystemCallError.new(nil, code)
+    end
+
+    # Gives back only what went wrong.
+    def replace(first, cmd, opts)
+      { in: [STDIN, "r"], out: [STDOUT, "w"], err: [STDERR, "w"] }.each do |name, (io, mode)|
+        to = opts[name] or next
+        to.is_a?(::String) ? io.reopen(to, mode) : io.reopen(to)
+        io.sync = true
+        opts.delete(name)
+      rescue ArgumentError
+        next # for output, but only open for reading: Ruby lets only the next program have it like that
+      end
+      dir = opts.delete(:chdir)
+      Dir.chdir(dir) if dir
+      code = first.()
+      code == 0 ? Process.exec(*cmd, opts) : code
+    rescue SystemCallError => e
+      e.errno
+    end
+
+    def become(group, ids)
+      try do
+        uid, gid = ids
+        Process::Sys.setgid(gid.unwrap) if gid.some?
+        if uid.some?
+          begin
+            Process.groups = []
+          rescue Errno::EPERM
+            nil
+          end
+          Process::Sys.setuid(uid.unwrap)
+        end
+        Process.setpgid(0, group.unwrap) if group.some?
+        nil
+      end
+    end
+
+    def exec(how, kinds, given, first)
+      opts, = streams(kinds, given)
+      *cmd, more = command(*how)
+      replace(first, cmd, opts.merge(more))
     rescue SystemCallError => e
       e.errno
     end
@@ -456,8 +522,8 @@ module Rust
 
     def unix_datagram(path) = unix(path, :DGRAM) { |sock, addr| sock.bind(addr) }
     def unix_loose = (require "socket"; try { ::Socket.new(:UNIX, :DGRAM).tap(&:binmode) })
-    def unix_meet(sock, path) = try { sock.connect(::Socket.sockaddr_un(path.s)); nil }
-    def unix_send(sock, bytes, path) = try { patiently(sock, :write) { sock.send(bytes.to_a.pack("C*"), 0, ::Socket.sockaddr_un(path.s)) } }
+    def unix_meet(sock, path) = try { sock.connect(unix_address(path)); nil }
+    def unix_send(sock, bytes, path) = try { patiently(sock, :write) { sock.send(bytes.to_a.pack("C*"), 0, unix_address(path)) } }
 
     def unix_receive(sock, n)
       try do
@@ -466,12 +532,14 @@ module Rust
       end
     end
 
+    def unix_address(path) = path.s.empty? ? raise(Errno::EINVAL) : ::Socket.sockaddr_un(path.s)
+
     def unix(path, kind = :STREAM)
       require "socket"
       try do
         sock = ::Socket.new(:UNIX, kind)
         sock.binmode
-        yield sock, ::Socket.sockaddr_un(path.s)
+        yield sock, unix_address(path)
         sock
       rescue SystemCallError
         sock.close
@@ -519,9 +587,15 @@ module Rust
       end
     end
 
-    OPTIONS = { "broadcast" => %i[SOCKET BROADCAST], "error" => %i[SOCKET ERROR], "nodelay" => %i[TCP NODELAY] }.freeze
+    OPTIONS = { "broadcast" => %i[SOCKET BROADCAST], "error" => %i[SOCKET ERROR], "nodelay" => %i[TCP NODELAY], "only_v6" => %i[IPV6 V6ONLY],
+                "loop_v4" => %i[IP MULTICAST_LOOP], "ttl_v4" => %i[IP MULTICAST_TTL], "loop_v6" => %i[IPV6 MULTICAST_LOOP] }.freeze
     def option(sock, name) = OPTIONS[name] || (sock.local_address.ipv6? ? %i[IPV6 UNICAST_HOPS] : %i[IP TTL])
     def sockopt(sock, name) = try { sock.getsockopt(*option(sock, name)).int }
+    def membership(sock, join, group, interface)
+      how = group.size == 4 ? [:IP, join ? :ADD_MEMBERSHIP : :DROP_MEMBERSHIP] : [:IPV6, join ? :JOIN_GROUP : :LEAVE_GROUP]
+      try { sock.setsockopt(*how, (group.to_a + interface.to_a).pack("C*")); nil }
+    end
+
     def set_sockopt(sock, name, value) = try { sock.setsockopt(*option(sock, name), value); nil }
 
     # ---- files ----
@@ -665,7 +739,38 @@ module Rust
     def chmod(path, mode) = try { File.chmod(mode & 0o7777, path.s); nil }
     def fchmod(io, mode) = try { io.chmod(mode & 0o7777); nil }
     def moment(ns) = Time.at(ns / 1_000_000_000, ns % 1_000_000_000, :nsec)
-    def futimes(io, accessed, modified) = try { File.utime(moment(accessed), moment(modified), "/dev/fd/#{io.fileno}"); nil }
+
+    # `at` is a path, or a file that is open. Only those times change that are there.
+    def set_times(at, follow, accessed, modified, created)
+      try do
+        open = !at.is_a?(Path)
+        next set_times_on_mac(open ? at.fileno : at.s, follow, 0x200 => created, 0x400 => modified, 0x1000 => accessed) if OS == "macos"
+        old = open ? at.stat : follow ? File.stat(at.s) : File.lstat(at.s)
+        times = [accessed.some? ? moment(accessed.unwrap) : old.atime, modified.some? ? moment(modified.unwrap) : old.mtime]
+        follow ? File.utime(*times, open ? "/dev/fd/#{at.fileno}" : at.s) : File.lutime(*times, at.s)
+        nil
+      end
+    end
+
+    # As std does it: `struct attrlist` says which, and a buffer has a timespec for each, in this order.
+    def set_times_on_mac(at, follow, times)
+      Rust.load_fiddle
+      times = times.select { |_, t| t.some? }
+      int, ptr = Fiddle::TYPE_INT, Fiddle::TYPE_VOIDP
+      name, type = at.is_a?(::Integer) ? ["fsetattrlist", int] : ["setattrlist", ptr]
+      set = Fiddle::Function.new(Fiddle.dlopen(nil)[name], [type, ptr, ptr, Fiddle::TYPE_SIZE_T, int], int)
+      buffer = times.values.map { |t| t.unwrap.divmod(1_000_000_000).pack("qq") }.join
+      failed = set.call(at, [5, 0, times.keys.sum, 0, 0, 0, 0].pack("SSL5"), buffer, buffer.bytesize, follow ? 0 : 1) != 0
+      raise SystemCallError.new(nil, Fiddle.last_error) if failed
+    end
+
+    def chown(path, follow, uid, gid)
+      ids = [uid, gid].map { |id| id.some? ? id.unwrap : nil }
+      try { follow ? File.chown(*ids, path.s) : File.lchown(*ids, path.s); nil }
+    end
+
+    def fchown(fd, uid, gid) = try { File.for_fd(fd, autoclose: false).chown(*[uid, gid].map { |id| id.some? ? id.unwrap : nil }); nil }
+    def chroot(path) = try { Dir.chroot(path.s); nil }
 
     # "0o100644 (-rw-r--r--)"
     def show_mode(mode)

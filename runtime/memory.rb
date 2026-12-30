@@ -1967,9 +1967,12 @@ module Rust
 
     def call(*args)
       lent = {}.compare_by_identity
+      # What says how large a buffer is, mostly a size_t. An int may be anything, so only small ones count, and only alone.
+      sizes = args.zip(@args).select { |x, type| x.is_a?(::Integer) && x > 0 && %i[usize u64 i32 u32].include?(type) }.partition { |_, type| %i[usize u64].include?(type) }
+      @sizes = (sizes[0].any? ? sizes[0] : sizes[1].select { |x, _| x < 1 << 20 }).map(&:first)
       args = args.zip(@args).map { |x, type| type == :ptr ? lend(x, lent) : type.start_with?("fn ") ? callback(x, type) : x }
       out = @f.call(*args)
-      lent.each { |mem, (copy, before)| give_back(mem, copy, before) }
+      lent.each { |mem, (copy, before, room, at)| give_back(mem, copy, before); fill_room(mem, copy, before.size, room, at + (out.is_a?(::Integer) ? out : 0)) if room }
       @ret == :ptr ? ours(out, lent) : out
     ensure
       lent&.each_value { |copy, _| Fiddle.free(copy.to_i) }
@@ -1981,11 +1984,40 @@ module Rust
       mem, at = p.place
       copy, = lent[mem] ||= begin
         bytes = mem.bytes(0, mem.used)
-        space = Fiddle::Pointer.new(Fiddle.malloc([bytes.size, 1].max))
+        room = room_in(mem, bytes.size)
+        space = Fiddle::Pointer.new(Fiddle.malloc([bytes.size + room.to_s.bytesize, 1].max))
         space[0, bytes.size] = bytes.pack("C*") unless bytes.empty?
-        [space, bytes]
+        space[bytes.size, room.bytesize] = room if room
+        [space, bytes, room, at]
       end
       copy.to_i + at
+    end
+
+    # What a Vec has beyond its length, which C may fill: what pointers have left there, and NOTHING_YET else. If nobody
+    # has asked for capacities, there is as much as the numbers say that come with it.
+    NOTHING_YET = "\xA5".b
+
+    def room_in(mem, used)
+      type, cell = mem.slots[0]
+      return unless type.is_a?(Mem::Buffer) && (n = type.item.size) && n > 0 && !(list = cell.v).frozen?
+      size = list.respond_to?(:caps) ? list.caps[Growth.kind(n)] * n - used : @sizes.reduce(1) { |a, b| a * b <= 1 << 24 ? a * b : [a, b].max }
+      return if size <= 0 || !list.respond_to?(:caps) && @sizes.empty?
+      raise Unsupported, "#{size} bytes for C to write to" if size > 1 << 28
+      room = NOTHING_YET * (size.ceildiv(n) * n)
+      Mem.spare(list)&.each { |i, x| room[i * n - used, n] = type.item.bytes(x).pack("C*") if i * n >= used && (i + 1) * n - used <= room.bytesize }
+      room
+    end
+
+    # C has written up to the last byte that is another one now, or as far as its result says.
+    def fill_room(mem, copy, used, room, till)
+      now = copy[used, room.bytesize]
+      return if now == room && till <= used
+      last = room.bytesize - 1
+      last -= 1 while last >= 0 && now.getbyte(last) == room.getbyte(last)
+      type, cell = mem.slots[0]
+      n = type.item.size
+      spare = Mem.spare!(cell.v)
+      [last + 1, till - used].max.clamp(0, room.bytesize).ceildiv(n).times { |i| spare[used / n + i] = type.item.build(Bytes.new(now[i * n, n].bytes), 0) }
     end
 
     def give_back(mem, copy, before)
@@ -2025,6 +2057,13 @@ module Rust
     end
   end
 
+  # A thread's own number has an address, and goes on having the same one.
+  class LocalKey
+    def place = slot&.then { |s| s[1] ||= Cell.new(s[0]) }
+    def with_placed = v && yield(place)
+    def try_with_placed = (p = place) ? Ok[yield(p)] : Err[AccessError[]]
+  end
+
   class Pthread
     def initialize(name) = @name = name
     def call(*args) = public_send(@name, *args)
@@ -2053,6 +2092,16 @@ module Rust
       m = mutex(m)
       raise Unsupported, "a pthread_mutex_t that is locked twice by one thread is not supported" if m.owned?
       m.lock
+      0
+    end
+
+    # Ruby gives its threads names of its own. Rust's get theirs, as far as there is room for it.
+    def pthread_getname_np(thread, to, room)
+      me = Rust.ffi_function("pthread_self", [], :ptr, nil).call.to_i
+      raise Unsupported, "the name of another pthread" if (thread.is_a?(Ptr) ? thread.at : thread) != me
+      name = ThreadHandle.current.label.to_s.byteslice(0, RUBY_PLATFORM.include?("darwin") ? 63 : 15).bytes << 0
+      return Errno::ERANGE::Errno if name.size > room
+      name.each_with_index { |b, i| to.cast(T::U8).add(i).v = b }
       0
     end
 

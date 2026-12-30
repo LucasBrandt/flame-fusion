@@ -14,6 +14,13 @@ class Insides
   ONLY_THERE = /\A#!?\[\s*(?:(?:un)?stable\b|rustc_\w+|lang\b|fundamental\b|doc\b|cfg_attr\s*\((?:[^()]|\([^()]*\))*,\s*(?:rustc_\w+|(?:un)?stable|doc)\b)/n
   # What the tests use to look at the inside of a collection, and what a program can see of that from outside: [file, [[from, to], ..]].
   STAND_INS = {
+    # Four small functions of core that it shows to nobody. What `{:?}` makes of a combining character after another one may differ.
+    "alloc/core_wtf8.rs" => [
+      ["use core::char::{EscapeDebugExtArgs, encode_utf16_raw};", "#[path = \"given_to_wtf8.rs\"] mod given; pub use given::*;"],
+      ["use core::num::niche_types::CodePointInner;", ""], ["use core::str::next_code_point;", ""],
+      [/c\.escape_debug_ext\(EscapeDebugExtArgs \{.*?\}\)/m, ->(m) { "if c == '\\'' { '\\''.escape_default().skip(1).collect::<Vec<_>>() } else { c.escape_debug().collect() }#{m.gsub(/[^\n]/, "")}" }]
+    ],
+    "alloc/wtf8/mod.rs" => [["use core::char::encode_utf8_raw;", "use crate::core_wtf8::encode_utf8_raw;"]],
     "alloc/collections/btree/map/tests.rs" => [
       [/^impl<K, V> BTreeMap<K, V> \{\n.*?^\}/m, lambda do |m|
         kept = m.sub(/^        if let Some\(root\) = &self\.root \{.*?^        \}$/m) { |x| x.gsub(/[^\n]/, " ") }.gsub("self.length", "self.len()")
@@ -25,6 +32,50 @@ class Insides
       [/^fn check_links<T>.*?^\}/m, ->(m) { "fn check_links<T>(list: &LinkedList<T>) { assert_eq!(list.iter().count(), list.len()); assert_eq!(list.iter().rev().count(), list.len()); }#{m.gsub(/[^\n]/, "")}" }]
     ]
   }.freeze
+  GIVEN = { "given_to_wtf8.rs" => <<~RUST }.freeze
+    #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+    pub struct CodePointInner(u32);
+
+    impl CodePointInner {
+        pub const unsafe fn new_unchecked(x: u32) -> Self {
+            CodePointInner(x)
+        }
+        pub const fn new(x: u32) -> Option<Self> {
+            if x <= 0x10FFFF { Some(CodePointInner(x)) } else { None }
+        }
+        pub const fn as_inner(self) -> u32 {
+            self.0
+        }
+    }
+
+    pub fn encode_utf8_raw(code: u32, dst: &mut [u8]) -> &mut [u8] {
+        let last = |shift: u32| (code >> shift & 0x3F) as u8 | 0x80;
+        let len = match (code, &mut *dst) {
+            (..0x80, [a, ..]) => { *a = code as u8; 1 }
+            (..0x800, [a, b, ..]) => { *a = (code >> 6) as u8 | 0xC0; *b = last(0); 2 }
+            (..0x1_0000, [a, b, c, ..]) => { *a = (code >> 12) as u8 | 0xE0; *b = last(6); *c = last(0); 3 }
+            (_, [a, b, c, d, ..]) => { *a = (code >> 18) as u8 | 0xF0; *b = last(12); *c = last(6); *d = last(0); 4 }
+            _ => panic!("encode_utf8: buffer does not have enough bytes to encode code point"),
+        };
+        &mut dst[..len]
+    }
+
+    pub fn encode_utf16_raw(code: u32, dst: &mut [u16]) -> &mut [u16] {
+        if code < 0x1_0000 {
+            dst[0] = code as u16;
+            return &mut dst[..1];
+        }
+        dst[0] = (code - 0x1_0000 >> 10) as u16 | 0xD800;
+        dst[1] = (code - 0x1_0000 & 0x3FF) as u16 | 0xDC00;
+        &mut dst[..2]
+    }
+
+    pub unsafe fn next_code_point<'a, I: Iterator<Item = &'a u8>>(bytes: &mut I) -> Option<u32> {
+        let first = *bytes.next()? as u32;
+        let more = match first { ..0x80 => return Some(first), ..0xE0 => 1, ..0xF0 => 2, _ => 3 };
+        (0..more).try_fold(first & (0x3F >> more), |code, _| Some(code << 6 | (*bytes.next()? & 0x3F) as u32))
+    }
+  RUST
   REAL = { "realstd" => "std", "realalloc" => "alloc", "realcore" => "core" }.freeze
 
   attr_reader :mods, :elsewhere
@@ -71,6 +122,7 @@ class Insides
     Dir.glob("**/*.rs", base: @from).each { |f| write(f, outside(bare(File.binread(File.join(@from, f))))) unless f == "lib.rs" }
     dir = File.join(@library, "#{@name}tests", "testing")
     Dir.glob("*.rs", base: dir).each { |f| write("testing/#{f}", outside(bare(File.binread(File.join(dir, f))))) } if File.directory?(dir)
+    bring_along
     given.each { |h, text| write("#{h}.rs", bare(text[/\{(.*)\}/mn, 1])) }
     write("lib.rs", root(helpers))
   end
@@ -135,6 +187,18 @@ class Insides
     end
   end
 
+  # What a module that has its source here takes from core, where no program finds it: `pub use core::wtf8::Wtf8`. Then that one comes, too.
+  def bring_along
+    files = @mods.reject(&:face).map { |m| File.join(@dir, m.src) }
+    names = files.flat_map { |f| File.binread(f).scan(/\bcore::(\w+)::/n).flatten }.uniq.select { |n| File.exist?(File.join(@library, "core/src/#{n}.rs")) }
+    @along = names.zip(reachable(names.map { |n| "core::#{n}" })).filter_map { |n, no| n if no }
+    @along.each do |n|
+      write("core_#{n}.rs", outside(bare(File.binread(File.join(@library, "core/src/#{n}.rs"))), "core"))
+      files.each { |f| File.binwrite(f, File.binread(f).gsub(/\bcore::#{n}(?=::)/n, "crate::core_#{n}")) }
+    end
+    GIVEN.each { |f, text| write(f, text) if @along.any? { |n| f.include?(n) } }
+  end
+
   # The imports of the original, as they read from outside.
   def uses(mod)
     src = Prune::Source.new(File.join(@from, mod.src))
@@ -172,7 +236,7 @@ class Insides
   end
 
   # `crate::io::Read` becomes `std::io::Read`, and `crate::net::tests::sa4` stays. A `use` of both kinds becomes two.
-  def outside(text)
+  def outside(text, crate = @name)
     toks = tokens(text)
     changes = []
     toks.each_with_index do |t, i|
@@ -192,11 +256,11 @@ class Insides
           if mine.any?
             list = ->(all) { all.map { |a, b| text.byteslice(toks[a].from, toks[b].to - toks[a].from) }.join(", ") }
             front = path.map { |p| "#{p}::" }.join
-            changes << [t.from, toks[group.close].to, "crate::#{front}{#{list[mine]}}#{"; use #{@name}::#{front}{#{list[theirs]}}" if theirs.any?}"]
+            changes << [t.from, toks[group.close].to, "crate::#{front}{#{list[mine]}}#{"; use #{crate}::#{front}{#{list[theirs]}}" if theirs.any?}"]
             next
           end
         end
-        changes << [t.from, t.to, @name]
+        changes << [t.from, t.to, crate]
       end
     end
     changes.uniq.sort_by(&:first).reverse_each { |from, to, by| text[from...to] = by.b }
@@ -223,7 +287,7 @@ class Insides
   def root(helpers)
     tree = {}
     @mods.each { |m| m.path.reduce(tree) { |at, p| at[p] ||= {} }[:mod] = m }
-    "extern crate alloc;\n#{helpers.map { |h| "pub mod #{h};\n" }.join}#{written(tree, "")}"
+    "extern crate alloc;\n#{@along.map { |m| "pub mod core_#{m};\n" }.join}#{helpers.map { |h| "pub mod #{h};\n" }.join}#{written(tree, "")}"
   end
 
   def written(tree, pad)

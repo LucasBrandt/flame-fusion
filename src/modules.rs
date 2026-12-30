@@ -901,6 +901,10 @@ impl Modules {
                         out.extend(segs.to_vec());
                         return Some(Found::Item(out));
                     }
+                    // `use super::Entry::Vacant`, where `super` has a `pub use std::collections::hash_map::*`.
+                    if from_std && segs.len() == 2 && self.variants.get(name).is_some_and(|v| v.contains(&segs[1])) {
+                        second = second.or(Some(Found::Item(segs.to_vec())));
+                    }
                 }
                 // `use Ordering::*`, where the Ordering came with a `use std::sync::atomic::*`.
                 None if g.path.len() == 1 && segs.len() == 1 && self.variants.get(&g.path[0]).is_some_and(|v| v.contains(name)) => {

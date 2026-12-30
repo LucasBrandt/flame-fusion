@@ -246,6 +246,7 @@ module Rust
 
     def append_all(other)
       return @x.append_all(other) if @x.empty?
+      return @x.append_all(other) { |x, half| toss(x, half) } if defined?(BTreeShape) && @x.is_a?(BTreeMap)
       twice = []
       pairs = other.to_a
       other.clear
@@ -324,6 +325,7 @@ module Rust
 
     def append_all(other)
       return @x.append_all(other) if @x.empty?
+      return @x.append_all(other) { |x| toss(x) } if defined?(BTreeShape) && @x.is_a?(BTreeSet)
       first, *rest = other.to_a.reject { |v| @x.insert(v) }.partition { |v| v.equal?(other.first.unwrap) }.reverse
       toss_all(first + rest.flatten(1))
       other.clear

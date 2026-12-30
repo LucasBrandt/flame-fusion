@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::error;
-use std::ffi::{OsStr, OsString};
+use std::ffi::{show_c, OsStr, OsString};
 use std::fmt;
 use std::fs::{on_macos, File};
 use std::io::{self, check, close, Handle, Read, Write};
@@ -157,7 +157,7 @@ impl fmt::Display for ExitStatus {
 
 impl fmt::Debug for ExitStatus {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "ExitStatus(unix_wait_status({}, \"{}\"))", self.raw, self)
+        f.debug_tuple("ExitStatus").field(&format_args!("unix_wait_status({}, \"{}\")", self.raw, self)).finish()
     }
 }
 
@@ -411,19 +411,86 @@ pub struct Command {
     stdout: Option<Stdio>,
     stderr: Option<Stdio>,
     group: Option<i32>,
+    uid: Option<u32>,
+    gid: Option<u32>,
+    before: Vec<Box<dyn FnMut() -> io::Result<()> + Send + Sync>>, // what the new process does before it becomes the program
 }
 
 // Everything Process.spawn wants to know. The answer has the parent's ends of the pipes.
-#[rb("Rust::Sys.spawn($1, $2, $3, $4, $5, $6, $7)")]
-fn spawn(argv: Vec<OsString>, vars: Vec<(OsString, Option<OsString>)>, clear: bool, dir: Option<&Path>, group: Option<i32>, kinds: Vec<&str>, given: Vec<Option<&Handle>>) -> Result<(u32, Option<Handle>, Option<Handle>, Option<Handle>), i32>;
+#[rb("Rust::Sys.spawn($1, $2, $3, $4, $5)")]
+fn spawn(command: (Vec<OsString>, Vec<(OsString, Option<OsString>)>, bool, Option<&Path>), kinds: Vec<&str>, given: Vec<Option<&Handle>>, first: Option<First<'_>>, group: Option<i32>) -> Result<(u32, Option<Handle>, Option<Handle>, Option<Handle>), i32>;
 #[rb("Rust::Sys.exec($1, $2, $3, $4)")]
-fn exec(argv: Vec<OsString>, vars: Vec<(OsString, Option<OsString>)>, clear: bool, dir: Option<&Path>) -> i32;
+fn exec(command: (Vec<OsString>, Vec<(OsString, Option<OsString>)>, bool, Option<&Path>), kinds: Vec<&str>, given: Vec<Option<&Handle>>, first: First<'_>) -> i32;
+#[rb("Rust::Sys.become($1, $2)")]
+fn enter(group: Option<i32>, ids: (Option<u32>, Option<u32>)) -> Result<(), i32>;
+
+// Runs in the new process, once its streams and its directory are there. An error, if there is one, is what `spawn` says.
+type First<'a> = &'a mut dyn FnMut() -> i32;
 #[rb("Rust::Sys.wait($1, $2)")]
 fn wait(pid: u32, block: bool) -> Result<Option<i32>, i32>;
 #[rb("Rust::Sys.kill($1)")]
 fn kill(pid: u32) -> Result<(), i32>;
 #[rb("Rust::Sys.read_both($1, $2)")]
 fn read_both(a: Option<&Handle>, b: Option<&Handle>) -> Result<(Vec<u8>, Vec<u8>), i32>;
+
+// The parts of a Command, as `{:#?}` has them.
+struct Text<'a>(&'a OsStr);
+
+impl fmt::Debug for Text<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        show_c(self.0.as_encoded_bytes(), f)
+    }
+}
+
+struct Environment<'a>(&'a Command);
+
+impl fmt::Debug for Environment<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CommandEnv").field("clear", &self.0.clear).field("vars", &self.0.vars).finish()
+    }
+}
+
+impl fmt::Debug for StdioKind {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            StdioKind::Inherit => f.write_str("Inherit"),
+            StdioKind::Null => f.write_str("Null"),
+            StdioKind::Piped => f.write_str("MakePipe"),
+            StdioKind::Open(h) => f.debug_tuple("Fd").field(&Descriptor(number_of(h))).finish(),
+        }
+    }
+}
+
+#[rb("$1.fileno")]
+fn number_of(h: &Handle) -> i32;
+
+struct Descriptor(i32);
+
+impl fmt::Debug for Descriptor {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("FileDesc").field(&Owned(self.0)).finish()
+    }
+}
+
+struct Owned(i32);
+
+impl fmt::Debug for Owned {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("OwnedFd").field("fd", &self.0).finish()
+    }
+}
+
+fn first_of(group: Option<i32>, ids: (Option<u32>, Option<u32>), before: &mut Vec<Box<dyn FnMut() -> io::Result<()> + Send + Sync>>) -> i32 {
+    if let Err(code) = enter(group, ids) {
+        return code;
+    }
+    for f in before {
+        if let Err(e) = f() {
+            return e.raw_os_error().unwrap_or(22);
+        }
+    }
+    0
+}
 
 impl Command {
     pub fn new<S: AsRef<OsStr>>(program: S) -> Command {
@@ -438,6 +505,9 @@ impl Command {
             stdout: None,
             stderr: None,
             group: None,
+            uid: None,
+            gid: None,
+            before: Vec::new(),
         }
     }
 
@@ -496,6 +566,17 @@ impl Command {
         self
     }
 
+    pub(crate) fn set_ids(&mut self, uid: Option<u32>, gid: Option<u32>) -> &mut Command {
+        self.uid = uid.or(self.uid);
+        self.gid = gid.or(self.gid);
+        self
+    }
+
+    pub(crate) fn do_before(&mut self, f: Box<dyn FnMut() -> io::Result<()> + Send + Sync>) -> &mut Command {
+        self.before.push(f);
+        self
+    }
+
     pub fn stdin<T: Into<Stdio>>(&mut self, cfg: T) -> &mut Command {
         self.stdin = Some(cfg.into());
         self
@@ -511,6 +592,36 @@ impl Command {
         self
     }
 
+    // `{:#?}` has the fields of the real one, those that were set.
+    fn show(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut d = f.debug_struct("Command");
+        let args = self.argv();
+        d.field("program", &Text(&self.program)).field("args", &args[1..].iter().map(|a| Text(a)).collect::<Vec<_>>());
+        if self.clear || !self.vars.is_empty() {
+            d.field("env", &Environment(self));
+        }
+        if let Some(dir) = &self.dir {
+            d.field("cwd", &Some(Text(dir.as_os_str())));
+        }
+        for (name, id) in [("uid", self.uid), ("gid", self.gid)] {
+            if id.is_some() {
+                d.field(name, &id);
+            }
+        }
+        for (name, stream) in [("stdin", &self.stdin), ("stdout", &self.stdout), ("stderr", &self.stderr)] {
+            if let Some(s) = stream {
+                d.field(name, &Some(&s.kind));
+            }
+        }
+        if self.group.is_some() {
+            d.field("pgroup", &self.group);
+        }
+        if !std::fs::on_macos() {
+            d.field("create_pidfd", &false);
+        }
+        d.finish()
+    }
+
     fn argv(&self) -> Vec<OsString> {
         let mut out = vec![self.program.clone(), self.arg0.as_ref().unwrap_or(&self.program).clone()];
         out.extend(self.args.iter().cloned());
@@ -521,11 +632,11 @@ impl Command {
         self.vars.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
     }
 
-    fn start(&self, stdin: &str, stdout: &str, stderr: &str) -> io::Result<Child> {
-        self.checked()?;
+    // How each stream is to be, and what was given for it.
+    fn streams<'a>(&'a self, defaults: [&'static str; 3]) -> (Vec<&'static str>, Vec<Option<&'a Handle>>) {
         let mut kinds = Vec::new();
         let mut given = Vec::new();
-        for (cfg, default) in [(&self.stdin, stdin), (&self.stdout, stdout), (&self.stderr, stderr)] {
+        for (cfg, default) in [&self.stdin, &self.stdout, &self.stderr].into_iter().zip(defaults) {
             let mut handle = None;
             kinds.push(match cfg {
                 None => default,
@@ -541,7 +652,19 @@ impl Command {
             });
             given.push(handle);
         }
-        let (pid, i, o, e) = check(spawn(self.argv(), self.changes(), self.clear, self.dir.as_deref(), self.group, kinds, given))?;
+        (kinds, given)
+    }
+
+    fn start(&mut self, stdin: &'static str, stdout: &'static str, stderr: &'static str) -> io::Result<Child> {
+        self.checked()?;
+        let mut before = std::mem::take(&mut self.before);
+        let plain = before.is_empty() && self.uid.is_none() && self.gid.is_none();
+        let (group, ids) = (self.group, (self.uid, self.gid));
+        let mut first = || first_of(group, ids, &mut before);
+        let (kinds, given) = self.streams([stdin, stdout, stderr]);
+        let made = spawn((self.argv(), self.changes(), self.clear, self.dir.as_deref()), kinds, given, if plain { None } else { Some(&mut first) }, group);
+        self.before = before;
+        let (pid, i, o, e) = check(made)?;
         Ok(Child {
             pid,
             status: None,
@@ -576,7 +699,13 @@ impl Command {
         if let Err(e) = self.checked() {
             return e;
         }
-        io::Error::from_raw_os_error(exec(self.argv(), self.changes(), self.clear, self.dir.as_deref()))
+        let mut before = std::mem::take(&mut self.before);
+        let (group, ids) = (self.group, (self.uid, self.gid));
+        let mut first = || first_of(group, ids, &mut before);
+        let (kinds, given) = self.streams(["inherit", "inherit", "inherit"]);
+        let code = exec((self.argv(), self.changes(), self.clear, self.dir.as_deref()), kinds, given, &mut first);
+        self.before = before;
+        io::Error::from_raw_os_error(code)
     }
 
     pub fn get_program(&self) -> &OsStr {
@@ -598,6 +727,9 @@ impl Command {
 
 impl fmt::Debug for Command {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        if f.alternate() {
+            return self.show(f);
+        }
         if let Some(dir) = &self.dir {
             write!(f, "cd {:?} && ", dir)?;
         }
@@ -616,7 +748,7 @@ impl fmt::Debug for Command {
                 write!(f, "{}={:?} ", key.to_string_lossy(), value)?;
             }
         }
-        if let Some(arg0) = &self.arg0 {
+        if let Some(arg0) = self.arg0.as_ref().filter(|a| **a != self.program) {
             write!(f, "[{:?}] {:?}", self.program, arg0)?;
         } else {
             write!(f, "{:?}", self.program)?;

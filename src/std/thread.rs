@@ -18,6 +18,10 @@ pub fn sleep_until(deadline: Instant) {
 #[rb("Rust::ThreadHandle.current.park(Rust.seconds($1.ns))")]
 pub fn park_timeout(d: Duration);
 
+pub fn park_timeout_ms(ms: u32) {
+    park_timeout(Duration::from_millis(ms as u64))
+}
+
 #[rb("Ok[Std::NonZero[Rust::Sys.cores]]")]
 pub fn available_parallelism() -> io::Result<NonZero<usize>>;
 

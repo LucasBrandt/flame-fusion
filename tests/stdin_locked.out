@@ -1,0 +1,8 @@
+["one", "two", "three"] "four\n"
+["five"]
+"six\nseven\n" Ok([])
+Ok(
+    ExitStatus(
+        unix_wait_status(256, "exit status: 1"),
+    ),
+)

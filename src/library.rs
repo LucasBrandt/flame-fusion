@@ -73,6 +73,7 @@ pub fn makers(name: &str) -> &[&str] {
         "std::ChildStdin" | "std::ChildStdout" | "std::ChildStderr" | "std::Stdio" => &["std::Command"],
         "std::PipeReader" | "std::PipeWriter" => &["pipe", "std::io::pipe"],
         "std::StdoutLock" | "std::StderrLock" => &["held stream"],
+        "std::StdinLock" => &["held stdin"],
         _ => &["drop"],
     }
 }

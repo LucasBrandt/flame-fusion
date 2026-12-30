@@ -265,11 +265,10 @@ impl Gen {
             return;
         }
         self.trees = self.trees || self.loud_order && payload(&strip(t)).first().map(|k| self.has_loud_order(k)).unwrap_or(true);
-        let whole = ["append", "split_off"];
-        if self.loud_order && whole.contains(&sig.name.as_str()) {
+        if self.loud_order && sig.name == "split_off" {
             let key = payload(&strip(t)).first().cloned().unwrap_or(unit());
             if self.has_loud_order(&key) {
-                die(line, &format!("the order of these keys does more than compare, and Verneuil does not know how often `{}` asks for it", sig.name));
+                die(line, "the order of these keys does more than compare, and Verneuil does not know how often `split_off` asks for it");
             }
         }
     }

@@ -1,0 +1,4 @@
+"abc" true
+Err(NulError(1, [97, 0, 98])) Ok("ab") Err(FromBytesUntilNulError(()))
+3
+0 true

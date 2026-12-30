@@ -2448,15 +2448,27 @@ pub fn stdin() -> Stdin {
 
 impl Stdin {
     pub fn lock(&self) -> StdinLock<'static> {
+        hold_stdin();
         StdinLock
     }
 
     pub fn read_line(&self, buf: &mut String) -> Result<usize> {
-        StdinLock.read_line(buf)
+        check(stdin_line(buf))?.ok_or(not_utf8())
     }
 
     pub fn lines(self) -> Lines<StdinLock<'static>> {
-        StdinLock.lines()
+        self.lock().lines()
+    }
+}
+
+#[rb("Rust::Sys.hold($stdin)")]
+fn hold_stdin();
+#[rb("Rust::Sys.let_go($stdin)")]
+fn let_go_of_stdin();
+
+impl Drop for StdinLock {
+    fn drop(&mut self) {
+        let_go_of_stdin();
     }
 }
 

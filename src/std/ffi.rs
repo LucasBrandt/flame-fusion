@@ -46,8 +46,13 @@ impl OsStr {
     }
 }
 
+#[cfg(low)]
+pub mod c_str {
+    pub use super::{CStr, CString, FromBytesUntilNulError, FromBytesWithNulError, FromVecWithNulError, IntoStringError, NulError};
+}
+
 pub mod os_str {
-    pub use super::Display;
+    pub use super::{Display, OsStr, OsString};
 }
 
 pub struct Display<'a> {
@@ -326,8 +331,7 @@ impl CStr {
     }
 }
 
-#[cfg(low)]
-fn show_c(bytes: &[u8], f: &mut fmt::Formatter<'_>) -> fmt::Result {
+pub fn show_c(bytes: &[u8], f: &mut fmt::Formatter<'_>) -> fmt::Result {
     f.write_str("\"")?;
     for chunk in bytes.utf8_chunks() {
         for c in chunk.valid().chars() {

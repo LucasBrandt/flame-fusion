@@ -45,6 +45,8 @@ pub struct PanicHookInfo<'a> {
     location: Location<'a>,
 }
 
+pub type PanicInfo<'a> = PanicHookInfo<'a>;
+
 impl<'a> PanicHookInfo<'a> {
     pub fn payload(&self) -> &(dyn Any + Send) {
         &*self.payload

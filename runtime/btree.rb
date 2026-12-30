@@ -227,6 +227,43 @@ module Rust
     alias cut_off split_off
     def split_off(k) = cut_off(k).tap { @shape = @known = nil }
 
+    # Goes through both at once, as std does. The block gets what that drops: (value, 1) or (key, 0).
+    def append_all(other, &toss)
+      return if other.empty?
+      return (replace(other); other.clear; nil) if empty?
+      toss ||= ->(*) {}
+      pairs = other.to_a
+      other.clear
+      @known = kept = at = nil
+      first = true
+      until pairs.empty?
+        k, v = pairs.shift
+        ours = [[v, 1], [k, 0]] # what there is to drop if something goes wrong here
+        at ||= shape.seek { |i| k <=> @ks[i] }.then { |i| i < 0 ? ~i : i }
+        at += 1 while at < size && (c = @ks[at] <=> k) < 0
+        if at < size && c == 0
+          key, old = @ks.delete_at(at), @vs.delete_at(at)
+          shape.take(at)
+          # The first key is not dealt with in std's loop, and stays until the end.
+          # If `old` panics, `v` is what a function was about to return, and rustc forgets those.
+          kept = [[k, 0]] if first
+          ours = [[key, 0], *([[k, 0]] unless first)]
+          toss.(old, 1)
+          put_new(at, key, v)
+          ours = []
+          toss.(k, 0) unless first
+        else
+          ours = []
+          put_new(at, k, v)
+          at += 1
+        end
+        first = false
+      end
+      nil
+    ensure
+      Rust.in_spite([*ours, *pairs.flat_map { |a, b| [[a, 0], [b, 1]] }, *kept]) { |x, half| toss.(x, half) } if pairs
+    end
+
     def put_new(i, k, v)
       @ks.insert(i, k)
       @vs.insert(i, v)
@@ -292,6 +329,8 @@ module Rust
   end
 
   class BTreeSet
+    def append_all(other, &toss) = @m.append_all(other.m) { |x, half| toss.(x) if toss && half == 0 }
+
     def insert(x) = (i = @m.tap(&:forget).seek(x)) < 0 ? (@m.put_new(~i, x, nil); true) : false
 
     def replace_item(x)

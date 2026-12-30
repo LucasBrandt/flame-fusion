@@ -1,0 +1,22 @@
+exit status: 3 "first 1\n/\nsecond\nand then\n/\n"
+exit status: 3 "first 1\n/\nsecond\nand then\n/\n"
+dropped closure
+Err((PermissionDenied, Some(13)))
+Err((InvalidInput, Some(22)))
+Err(NotFound)
+NotFound
+Ok(Some(6)) false
+Ok(("in x\n", ExitStatus(unix_wait_status(0, "exit status: 0"))))
+FileTimes(FileTimes { accessed: Some(SystemTime { tv_sec: 100, tv_nsec: 5 }), modified: Some(SystemTime { tv_sec: 200, tv_nsec: 7 }), created: Some(SystemTime { tv_sec: 150, tv_nsec: 9 }) })
+Ok(true) true true 200.7 150.9
+-7
+true true
+Ok(true) true true 200.7 150.9
+-7
+Ok(true) true true 200.7 150.9
+Err(NotFound)
+true
+true true true
+Err(NotFound) Err(PermissionDenied)
+the end
+other

@@ -40,8 +40,15 @@ module Rust
         f.debug_list.entries(list).finish
         f.write_str(")")
       when "Empty" then f.write_str("Empty")
+      when "Iter counted", "IterMut counted" then f.debug_tuple(@called.split[0]).field(list).field(list.size).finish
+      when "IntoIter units", "Range units" # a set is a map of these to nothing
+        f.debug_struct(@called.split[0]).field("iter", list.map { |x| Tuple[x, Unit.new] }).finish
       else f.debug_tuple(@called || Iter.unknown!).field(list).finish
       end
+    end
+
+    class Unit
+      def fmt_debug(f) = f.write_str("SetValZST")
     end
 
     # A struct that only exists to be shown.

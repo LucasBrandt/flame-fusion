@@ -48,7 +48,31 @@ pub mod unix {
     pub mod fs {
         use std::fs::{self, DirBuilder, DirEntry, File, FileType, Metadata, OpenOptions, Permissions};
         use std::io;
+        use std::os::fd::{AsFd, AsRawFd};
         use std::path::Path;
+
+        #[rb("Rust::Sys.chown($1, $2, $3, $4)")]
+        fn own(path: &Path, follow: bool, uid: Option<u32>, gid: Option<u32>) -> Result<(), i32>;
+        #[rb("Rust::Sys.fchown($1, $2, $3)")]
+        fn own_open(fd: i32, uid: Option<u32>, gid: Option<u32>) -> Result<(), i32>;
+        #[rb("Rust::Sys.chroot($1)")]
+        fn new_root(path: &Path) -> Result<(), i32>;
+
+        pub fn chown<P: AsRef<Path>>(path: P, uid: Option<u32>, gid: Option<u32>) -> io::Result<()> {
+            io::check(own(path.as_ref(), true, uid, gid))
+        }
+
+        pub fn lchown<P: AsRef<Path>>(path: P, uid: Option<u32>, gid: Option<u32>) -> io::Result<()> {
+            io::check(own(path.as_ref(), false, uid, gid))
+        }
+
+        pub fn fchown<F: AsFd>(fd: F, uid: Option<u32>, gid: Option<u32>) -> io::Result<()> {
+            io::check(own_open(fd.as_fd().as_raw_fd(), uid, gid))
+        }
+
+        pub fn chroot<P: AsRef<Path>>(path: P) -> io::Result<()> {
+            io::check(new_root(path.as_ref()))
+        }
 
         pub fn symlink<P: AsRef<Path>, Q: AsRef<Path>>(original: P, link: Q) -> io::Result<()> {
             fs::soft_link(original, link)
@@ -291,6 +315,9 @@ pub mod unix {
         fn name(h: &Handle, peer: bool) -> std::result::Result<Option<PathBuf>, i32>;
 
         fn short(path: &Path) -> io::Result<&Path> {
+            if path.as_os_str().as_encoded_bytes().contains(&0) {
+                return Err(io::plain_error(io::ErrorKind::InvalidInput, "paths must not contain interior null bytes"));
+            }
             let limit = if std::fs::on_macos() { 104 } else { 108 };
             if path.as_os_str().len() < limit { Ok(path) } else { Err(io::plain_error(io::ErrorKind::InvalidInput, "path must be shorter than SUN_LEN")) }
         }
@@ -301,6 +328,16 @@ pub mod unix {
         }
 
         impl SocketAddr {
+            pub fn from_pathname<P: AsRef<Path>>(path: P) -> io::Result<SocketAddr> {
+                let path = short(path.as_ref())?;
+                Ok(SocketAddr { path: if path.as_os_str().is_empty() { None } else { Some(path.to_path_buf()) } })
+            }
+
+            // What to call it for those who take a path.
+            fn place(&self) -> &Path {
+                self.path.as_deref().unwrap_or(Path::new(""))
+            }
+
             pub fn is_unnamed(&self) -> bool {
                 self.path.is_none()
             }
@@ -326,6 +363,10 @@ pub mod unix {
         impl UnixStream {
             pub fn connect<P: AsRef<Path>>(path: P) -> io::Result<UnixStream> {
                 Ok(UnixStream { handle: check(connect(short(path.as_ref())?))? })
+            }
+
+            pub fn connect_addr(addr: &SocketAddr) -> io::Result<UnixStream> {
+                UnixStream::connect(addr.place())
             }
 
             pub fn pair() -> io::Result<(UnixStream, UnixStream)> {
@@ -467,6 +508,18 @@ pub mod unix {
                 Ok(UnixDatagram { handle: check(datagram(short(path.as_ref())?))? })
             }
 
+            pub fn bind_addr(addr: &SocketAddr) -> io::Result<UnixDatagram> {
+                UnixDatagram::bind(addr.place())
+            }
+
+            pub fn connect_addr(&self, addr: &SocketAddr) -> io::Result<()> {
+                self.connect(addr.place())
+            }
+
+            pub fn send_to_addr(&self, buf: &[u8], addr: &SocketAddr) -> io::Result<usize> {
+                self.send_to(buf, addr.place())
+            }
+
             pub fn unbound() -> io::Result<UnixDatagram> {
                 Ok(UnixDatagram { handle: check(loose())? })
             }
@@ -566,6 +619,10 @@ pub mod unix {
         impl UnixListener {
             pub fn bind<P: AsRef<Path>>(path: P) -> io::Result<UnixListener> {
                 Ok(UnixListener { handle: check(listen(short(path.as_ref())?))? })
+            }
+
+            pub fn bind_addr(addr: &SocketAddr) -> io::Result<UnixListener> {
+                UnixListener::bind(addr.place())
             }
 
             pub fn accept(&self) -> io::Result<(UnixStream, SocketAddr)> {
@@ -672,6 +729,13 @@ pub mod unix {
             fn exec(&mut self) -> io::Error;
             fn arg0<S: AsRef<OsStr>>(&mut self, arg: S) -> &mut Command;
             fn process_group(&mut self, group: i32) -> &mut Command;
+            fn uid(&mut self, id: u32) -> &mut Command;
+            fn gid(&mut self, id: u32) -> &mut Command;
+            fn pre_exec<F: FnMut() -> io::Result<()> + Send + Sync + 'static>(&mut self, f: F) -> &mut Command;
+
+            fn before_exec<F: FnMut() -> io::Result<()> + Send + Sync + 'static>(&mut self, f: F) -> &mut Command {
+                self.pre_exec(f)
+            }
         }
 
         impl CommandExt for Command {
@@ -686,6 +750,18 @@ pub mod unix {
             fn process_group(&mut self, group: i32) -> &mut Command {
                 self.set_group(group)
             }
+
+            fn uid(&mut self, id: u32) -> &mut Command {
+                self.set_ids(Some(id), None)
+            }
+
+            fn gid(&mut self, id: u32) -> &mut Command {
+                self.set_ids(None, Some(id))
+            }
+
+            fn pre_exec<F: FnMut() -> io::Result<()> + Send + Sync + 'static>(&mut self, f: F) -> &mut Command {
+                self.do_before(Box::new(f))
+            }
         }
 
         pub fn parent_id() -> u32 {
@@ -694,6 +770,60 @@ pub mod unix {
 
         #[rb("Process.ppid")]
         fn ppid() -> u32;
+    }
+}
+
+pub mod darwin {
+    pub mod fs {
+        use std::fs::{FileTimes, Metadata};
+        use std::os::unix::fs::MetadataExt as Unix;
+        use std::time::SystemTime;
+
+        pub trait FileTimesExt {
+            fn set_created(self, t: SystemTime) -> Self;
+        }
+
+        impl FileTimesExt for FileTimes {
+            fn set_created(self, t: SystemTime) -> FileTimes {
+                self.with_created(t)
+            }
+        }
+
+        // (Without the flags and the generation, which Ruby does not tell.)
+        macro_rules! stat {
+            ($($name:ident $of:ident $t:ty;)*) => {
+                pub trait MetadataExt {
+                    $( fn $name(&self) -> $t; )*
+                    fn st_birthtime(&self) -> i64;
+                    fn st_birthtime_nsec(&self) -> i64;
+                }
+
+                impl MetadataExt for Metadata {
+                    $( fn $name(&self) -> $t {
+                        Unix::$of(self)
+                    } )*
+
+                    fn st_birthtime(&self) -> i64 {
+                        self.stat().created.div_euclid(1_000_000_000) as i64
+                    }
+
+                    fn st_birthtime_nsec(&self) -> i64 {
+                        self.stat().created.rem_euclid(1_000_000_000) as i64
+                    }
+                }
+            };
+        }
+        stat! {
+            st_dev dev u64; st_ino ino u64; st_mode mode u32; st_nlink nlink u64; st_uid uid u32; st_gid gid u32; st_rdev rdev u64; st_size size u64;
+            st_atime atime i64; st_atime_nsec atime_nsec i64; st_mtime mtime i64; st_mtime_nsec mtime_nsec i64; st_ctime ctime i64; st_ctime_nsec ctime_nsec i64;
+            st_blksize blksize u64; st_blocks blocks u64;
+        }
+    }
+}
+
+pub mod macos {
+    pub mod fs {
+        pub use super::super::darwin::fs::{FileTimesExt, MetadataExt};
     }
 }
 

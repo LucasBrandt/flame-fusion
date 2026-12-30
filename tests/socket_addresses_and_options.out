@@ -1,0 +1,26 @@
+Ok(false)
+Err(InvalidInput)
+Ok(true) Ok(1)
+Ok(false) Ok(7)
+Err(InvalidInput)
+Ok(()) Ok(())
+Err(Some(49)) Err(Some(22))
+Ok(true) Ok(()) Ok(false)
+Ok(())
+false true
+Err((InvalidInput, "paths must not contain interior null bytes")) Err((InvalidInput, "path must be shorter than SUN_LEN"))
+Err((InvalidInput, "paths must not contain interior null bytes"))
+(unnamed) true None
+hey
+Ok(4)
+Ok(3)
+Ok(4) Ok(3)
+[120, 121, 122, 100, 0, 0, 0, 0]
+Err(Some(22))
+Err(Some(22))
+Err(Some(22))
+Err(Some(22)) Err(Some(22))
+Err(Some(22)) Err(Some(22))
+Err(Some(22)) Err(Some(22)) Err(Some(22))
+Err(Some(22))
+Some(30)

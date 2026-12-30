@@ -1,0 +1,137 @@
+"é\"x\n"
+Command {
+    program: "é\"x\n",
+    args: [
+        "é\"x\n",
+    ],
+}
+"é\"x\n" "1" "b c" "ü\u{1}"
+Command {
+    program: "é\"x\n",
+    args: [
+        "é\"x\n",
+        "1",
+        "b c",
+        "ü\x01",
+    ],
+}
+"é\"x\n" "1" "b c" "ü\u{1}"
+["é\"x\n"] "other" "1" "b c" "ü\u{1}"
+Command {
+    program: "é\"x\n",
+    args: [
+        "other",
+        "1",
+        "b c",
+        "ü\x01",
+    ],
+}
+env -u C A="b" ["é\"x\n"] "other" "1" "b c" "ü\u{1}"
+Command {
+    program: "é\"x\n",
+    args: [
+        "other",
+        "1",
+        "b c",
+        "ü\x01",
+    ],
+    env: CommandEnv {
+        clear: false,
+        vars: {
+            "A": Some(
+                "b",
+            ),
+            "C": None,
+        },
+    },
+}
+env -i ["é\"x\n"] "other" "1" "b c" "ü\u{1}"
+Command {
+    program: "é\"x\n",
+    args: [
+        "other",
+        "1",
+        "b c",
+        "ü\x01",
+    ],
+    env: CommandEnv {
+        clear: true,
+        vars: {},
+    },
+}
+cd "/a b" && env -i Z="y" ["é\"x\n"] "other" "1" "b c" "ü\u{1}"
+Command {
+    program: "é\"x\n",
+    args: [
+        "other",
+        "1",
+        "b c",
+        "ü\x01",
+    ],
+    env: CommandEnv {
+        clear: true,
+        vars: {
+            "Z": Some(
+                "y",
+            ),
+        },
+    },
+    cwd: Some(
+        "/a b",
+    ),
+    uid: Some(
+        3,
+    ),
+    gid: Some(
+        4,
+    ),
+    stdin: Some(
+        Null,
+    ),
+    stdout: Some(
+        MakePipe,
+    ),
+    stderr: Some(
+        Inherit,
+    ),
+    pgroup: Some(
+        5,
+    ),
+}
+Command {
+    program: "x",
+    args: [
+        "x",
+    ],
+    env: CommandEnv {
+        clear: true,
+        vars: {},
+    },
+}
+Some(
+    Command {
+        program: "x",
+        args: [
+            "x",
+        ],
+        env: CommandEnv {
+            clear: true,
+            vars: {},
+        },
+    },
+)
+Command {
+    program: "y",
+    args: [
+        "y",
+    ],
+    stdin: Some(
+        Fd(
+            FileDesc(
+                OwnedFd {
+                    fd: N,
+                },
+            ),
+        ),
+    ),
+}

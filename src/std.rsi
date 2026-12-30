@@ -8,6 +8,7 @@
 //   $K      Some, Ok or Continue, whichever the return type calls success
 //   $B      how many bytes one item takes
 //   $E      "_ref" when the receiver's items need cells, otherwise nothing
+//   $P      "_placed" when a reference to one of the receiver's items is a cell, because somebody wants its address
 //   $N      the method's const parameter N
 //   $O      whether the crate at hand checks for overflow
 //   $R, $C, $Z, $A, $T, $U          one-offs: see Gen::fill and Gen::static_call
@@ -906,7 +907,7 @@ impl<T> VecDeque<T> {
     #[rb("$0.remove_opt($1)")] fn remove(&mut self, i: usize) -> Option<T>;
     #[at("alloc/src/collections/vec_deque/mod.rs:2726:9")] #[rb("$0.split_deque($1)")] fn split_off(&mut self, i: usize) -> VecDeque<T>;
     #[at("alloc/src/collections/vec_deque/mod.rs:3200:9")] #[rb("$0.rotate_deque!($1)")] fn rotate_left(&mut self, n: usize);
-    #[rb("$0.rotate_deque!(-%1)")] fn rotate_right(&mut self, n: usize);
+    #[at("alloc/src/collections/vec_deque/mod.rs:3245:9")] #[rb("$0.rotate_deque!(-%1)")] fn rotate_right(&mut self, n: usize);
     #[rb("$0.make_contiguous($B)")] fn make_contiguous(&mut self) -> &mut [T];
     fn get<I>(&self, i: I) -> Option<&T>;
     fn iter(&self) -> Iter<&T>;
@@ -1558,8 +1559,8 @@ impl LazyCell {
 }
 
 impl<T> LocalKey<T> {
-    fn with<R, F: Fn(&T) -> R>(&self, f: F) -> R;
-    fn try_with<R, F: Fn(&T) -> R>(&self, f: F) -> Result<R, AccessError>;
+    #[low("$0.with$P")] fn with<R, F: Fn(&T) -> R>(&self, f: F) -> R;
+    #[low("$0.try_with$P")] fn try_with<R, F: Fn(&T) -> R>(&self, f: F) -> Result<R, AccessError>;
 }
 
 impl<T> LocalKey<Cell<T>> {

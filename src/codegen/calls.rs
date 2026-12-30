@@ -592,6 +592,12 @@ impl Gen {
                     out.push_str("_ref");
                 }
                 i += 2;
+            } else if c == '$' && next == 'P' {
+                let item = payload(&self.filling.as_ref().unwrap().self_ty).first().cloned();
+                if item.is_some_and(|t| self.is_placed(&t)) {
+                    out.push_str("_placed");
+                }
+                i += 2;
             } else if c == '$' && next == 'N' {
                 let c = self.filling.as_ref().unwrap();
                 let at = self.cx.sigs[c.sig].generics.iter().position(|g| g == "N").unwrap();

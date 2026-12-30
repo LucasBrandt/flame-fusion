@@ -448,6 +448,9 @@ impl Gen {
         if words.contains("lock") && ["spawn", "spawn_scoped"].iter().any(|w| words.contains(*w)) && words.iter().any(|w| w.ends_with("stdout") || w.ends_with("stderr")) {
             words.insert("held stream".to_string());
         }
+        if (words.contains("lock") || words.contains("lines")) && ["spawn", "spawn_scoped"].iter().any(|w| words.contains(*w)) && words.iter().any(|w| w.ends_with("stdin")) {
+            words.insert("held stdin".to_string());
+        }
         let drops = droppers.iter().any(|d| !is_lib(d) || makers(d).iter().any(|m| words.contains(*m)));
         self.sinks = p.impls.iter().any(|im| !is_lib_line(im.line) && im.trait_ty.as_ref().map(|t| con_name(t) == "std::fmt::Write").unwrap_or(false));
         self.fails = words.contains("FmtError");

@@ -125,10 +125,7 @@ impl File {
     }
 
     pub fn set_times(&self, times: FileTimes) -> io::Result<()> {
-        let old = self.metadata()?;
-        let accessed = times.accessed.unwrap_or(old.accessed()?);
-        let modified = times.modified.unwrap_or(old.modified()?);
-        check(futimes(&self.handle, since_epoch(accessed), since_epoch(modified)))
+        check(futimes(&self.handle, true, nanos(times.accessed), nanos(times.modified), nanos(times.created)))
     }
 
     pub fn set_modified(&self, time: SystemTime) -> io::Result<()> {
@@ -441,8 +438,10 @@ fn stat(path: &Path, follow: bool) -> Result<Stat, i32>;
 fn fstat(h: &Handle) -> Result<Stat, i32>;
 #[rb("Rust::Sys.fchmod($1, $2)")]
 fn fchmod(h: &Handle, mode: u32) -> Result<(), i32>;
-#[rb("Rust::Sys.futimes($1, $2, $3)")]
-fn futimes(h: &Handle, accessed: i128, modified: i128) -> Result<(), i32>;
+#[rb("Rust::Sys.set_times($1, $2, $3, $4, $5)")]
+fn futimes(h: &Handle, follow: bool, accessed: Option<i128>, modified: Option<i128>, created: Option<i128>) -> Result<(), i32>;
+#[rb("Rust::Sys.set_times($1, $2, $3, $4, $5)")]
+fn utimes(path: &Path, follow: bool, accessed: Option<i128>, modified: Option<i128>, created: Option<i128>) -> Result<(), i32>;
 #[rb("Rust::Sys.chmod($1, $2)")]
 fn chmod(path: &Path, mode: u32) -> Result<(), i32>;
 
@@ -586,6 +585,19 @@ impl fmt::Debug for Permissions {
 pub struct FileTimes {
     accessed: Option<SystemTime>,
     modified: Option<SystemTime>,
+    created: Option<SystemTime>, // only a Mac lets a program say that
+}
+
+fn nanos(t: Option<SystemTime>) -> Option<i128> {
+    t.map(since_epoch)
+}
+
+pub fn set_times<P: AsRef<Path>>(path: P, times: FileTimes) -> io::Result<()> {
+    check(utimes(path.as_ref(), true, nanos(times.accessed), nanos(times.modified), nanos(times.created)))
+}
+
+pub fn set_times_nofollow<P: AsRef<Path>>(path: P, times: FileTimes) -> io::Result<()> {
+    check(utimes(path.as_ref(), false, nanos(times.accessed), nanos(times.modified), nanos(times.created)))
 }
 
 impl fmt::Debug for FileTimes {
@@ -604,7 +616,7 @@ impl fmt::Debug for TimesInside<'_> {
         let mut b = f.debug_struct("FileTimes");
         b.field("accessed", &self.0.accessed).field("modified", &self.0.modified);
         if on_macos() {
-            b.field("created", &None::<SystemTime>);
+            b.field("created", &self.0.created);
         }
         b.finish()
     }
@@ -621,6 +633,10 @@ impl FileTimes {
 
     pub fn set_modified(self, t: SystemTime) -> FileTimes {
         FileTimes { modified: Some(t), ..self }
+    }
+
+    pub(crate) fn with_created(self, t: SystemTime) -> FileTimes {
+        FileTimes { created: Some(t), ..self }
     }
 }
 

@@ -1099,6 +1099,8 @@ fn timeout(h: &Handle, which: &str) -> Option<u128>;
 pub fn nonblocking(h: &Handle, on: bool) -> Result<(), i32>;
 #[rb("Rust::Sys.sockopt($1, $2)")]
 fn sockopt(h: &Handle, name: &str) -> Result<u32, i32>;
+#[rb("Rust::Sys.membership($1, $2, $3, $4)")]
+fn membership(h: &Handle, join: bool, group: &[u8], interface: &[u8]) -> Result<(), i32>;
 #[rb("Rust::Sys.set_sockopt($1, $2, $3)")]
 fn set_sockopt(h: &Handle, name: &str, value: u32) -> Result<(), i32>;
 #[rb("$1.fileno")]
@@ -1317,6 +1319,14 @@ pub struct TcpListener {
 }
 
 impl TcpListener {
+    pub fn set_only_v6(&self, on: bool) -> io::Result<()> {
+        check(set_sockopt(&self.handle, "only_v6", on as u32))
+    }
+
+    pub fn only_v6(&self) -> io::Result<bool> {
+        Ok(check(sockopt(&self.handle, "only_v6"))? != 0)
+    }
+
     pub fn bind<A: ToSocketAddrs>(addr: A) -> io::Result<TcpListener> {
         each_addr(addr, |a| Ok(TcpListener { handle: check(listen(&a.ip().to_string(), a.port()))? }))
     }
@@ -1425,6 +1435,46 @@ impl UdpSocket {
 
     pub fn set_broadcast(&self, on: bool) -> io::Result<()> {
         check(set_sockopt(&self.handle, "broadcast", on as u32))
+    }
+
+    pub fn set_multicast_loop_v4(&self, on: bool) -> io::Result<()> {
+        check(set_sockopt(&self.handle, "loop_v4", on as u32))
+    }
+
+    pub fn multicast_loop_v4(&self) -> io::Result<bool> {
+        Ok(check(sockopt(&self.handle, "loop_v4"))? != 0)
+    }
+
+    pub fn set_multicast_ttl_v4(&self, ttl: u32) -> io::Result<()> {
+        check(set_sockopt(&self.handle, "ttl_v4", ttl))
+    }
+
+    pub fn multicast_ttl_v4(&self) -> io::Result<u32> {
+        check(sockopt(&self.handle, "ttl_v4"))
+    }
+
+    pub fn set_multicast_loop_v6(&self, on: bool) -> io::Result<()> {
+        check(set_sockopt(&self.handle, "loop_v6", on as u32))
+    }
+
+    pub fn multicast_loop_v6(&self) -> io::Result<bool> {
+        Ok(check(sockopt(&self.handle, "loop_v6"))? != 0)
+    }
+
+    pub fn join_multicast_v4(&self, group: &Ipv4Addr, interface: &Ipv4Addr) -> io::Result<()> {
+        check(membership(&self.handle, true, &group.octets(), &interface.octets()))
+    }
+
+    pub fn leave_multicast_v4(&self, group: &Ipv4Addr, interface: &Ipv4Addr) -> io::Result<()> {
+        check(membership(&self.handle, false, &group.octets(), &interface.octets()))
+    }
+
+    pub fn join_multicast_v6(&self, group: &Ipv6Addr, interface: u32) -> io::Result<()> {
+        check(membership(&self.handle, true, &group.octets(), &interface.to_ne_bytes()))
+    }
+
+    pub fn leave_multicast_v6(&self, group: &Ipv6Addr, interface: u32) -> io::Result<()> {
+        check(membership(&self.handle, false, &group.octets(), &interface.to_ne_bytes()))
     }
 
     pub fn broadcast(&self) -> io::Result<bool> {
