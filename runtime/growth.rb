@@ -327,7 +327,7 @@ module Rust
           items = Rust.iter(items)
           x.room(x.bytesize + items.hint[0]) if kind == :chars
           x.room(x.bytesize + items.rest_array.sum(&:bytesize)) if kind == :whole
-          items.for_each { |s| x << (s.is_a?(Symbol) ? s.name : s) }
+          items.for_each { |s| x << (s.is_a?(Symbol) ? s.name : (s.is_a?(::String) ? s : s.v)) } # or a Cow
           x
         when ::Array
           items = Rust.iter(items)

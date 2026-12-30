@@ -36,6 +36,8 @@ pub struct File {
 fn open(path: &Path, flags: i32, mode: u32) -> Result<Handle, i32>;
 #[rb("Rust::Sys.sync($1, $2)")]
 fn sync(h: &Handle, metadata: bool) -> Result<(), i32>;
+#[rb("$1.tty?")]
+fn is_tty(h: &Handle) -> bool;
 #[rb("Rust::Sys.flock($1, $2)")]
 fn flock(h: &Handle, how: &str) -> Result<bool, i32>;
 #[rb("Rust::Sys.truncate($1, $2)")]
@@ -165,6 +167,12 @@ impl Drop for File {
 impl fmt::Debug for File {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&describe(&self.handle))
+    }
+}
+
+impl io::IsTerminal for File {
+    fn is_terminal(&self) -> bool {
+        is_tty(&self.handle)
     }
 }
 

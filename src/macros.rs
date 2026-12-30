@@ -138,7 +138,7 @@ fn may_start(kind: &str, t: &Tok) -> bool {
     match t.kind {
         T::Eof => false,
         T::Punct => match kind {
-            "expr" | "expr_2021" | "stmt" => ["(", "[", "{", "!", "-", "*", "|", "||", "&", "&&", "..", "..=", "<", "<<", "::", "#"].contains(&p),
+            "expr" | "expr_2021" | "stmt" => ["(", "[", "{", "!", "-", "*", "|", "||", "&", "&&", "..", "..=", "<", "<<", "::", "#"].contains(&p) || p == ";" && kind == "stmt",
             "ty" => ["(", "[", "!", "*", "&", "&&", "?", "<", "<<", "::"].contains(&p),
             "path" => ["<", "<<", "::"].contains(&p),
             _ => ["(", "[", "&", "&&", "-", "..", "..=", "<", "<<", "::", "|"].contains(&p),
@@ -622,6 +622,9 @@ impl Parser {
                 self.pat_one();
             }
             "stmt" => {
+                if self.eat(";") {
+                    return Some(at + 1); // an empty one
+                }
                 if let Some(it) = item_at(&self.toks, visibility(&self.toks, at).1) {
                     return Some(it.end);
                 }

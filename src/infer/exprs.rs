@@ -212,7 +212,7 @@ impl Cx {
             }
             ExprKind::While(label, c, b) => {
                 let mark = self.locals.len();
-                self.infer(c);
+                self.condition(c);
                 self.loops.push((label.clone(), unit()));
                 self.block(b, None);
                 self.loops.pop();
@@ -706,6 +706,11 @@ impl Cx {
         }
         let tb = self.infer(b);
         if op == "&&" || op == "||" {
+            for t in [&ta, &tb] {
+                if let Ty::Var(_) = self.shallow(t) {
+                    self.unify(t, &con("bool"));
+                }
+            }
             return con("bool");
         }
         if !self.known(&ta) || !self.known(&tb) {

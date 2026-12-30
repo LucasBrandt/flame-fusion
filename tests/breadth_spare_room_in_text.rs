@@ -1,0 +1,3 @@
+fn fill(s: &mut String, b: &[u8]) -> usize { let v = unsafe { s.as_mut_vec() }; let old = v.len(); let room = v.spare_capacity_mut(); let n = room.len().min(b.len()); for (r, x) in room.iter_mut().zip(b) { r.write(*x); } unsafe { v.set_len(old + n); } n }
+fn main() { let mut s = String::with_capacity(8); println!("{} {}", fill(&mut s, b"hello"), s); println!("{} {} {}", fill(&mut s, b"world"), s, s.capacity()); s.reserve(10); println!("{} {}", fill(&mut s, b"ld!"), s);
+ let mut v: Vec<u8> = Vec::with_capacity(4); v.push(1); println!("{}", v.spare_capacity_mut().len()); let mut t = String::new(); println!("{}", fill(&mut t, b"x")); }

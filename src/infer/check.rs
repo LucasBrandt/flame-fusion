@@ -566,6 +566,14 @@ impl Cx {
         Ty::Fn(tys, Box::new(ret))
     }
 
+    // `if choice.into() {`: into a bool.
+    pub(super) fn condition(&mut self, c: &Expr) {
+        let t = self.infer(c);
+        if let Ty::Var(_) = self.shallow(&t) {
+            self.unify(&t, &con("bool"));
+        }
+    }
+
     pub(super) fn branches(&mut self, e: &Expr, want: Option<Ty>) -> Ty {
         let out = match want {
             Some(w) => w,
@@ -574,7 +582,7 @@ impl Cx {
         match &e.kind {
             ExprKind::If(c, then, els) => {
                 let mark = self.locals.len();
-                self.infer(c);
+                self.condition(c);
                 let t = self.block(then, Some(out.clone()));
                 self.locals.truncate(mark);
                 match els {

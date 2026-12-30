@@ -1795,12 +1795,22 @@ module Rust
 
   # String::as_mut_vec: the bytes, which find their way back after every change.
   class TextBytes < ::Array
-    def initialize(s) = (super(s.bytes); @text = s)
+    def initialize(s)
+      super(s.bytes)
+      hold(s.caps) if s.respond_to?(:caps) # the same buffer, so the same room
+      @text = s
+    end
     (::Array.public_instance_methods(false) + ::Array.ancestors.take_while { |m| m != ::Object }.flat_map { |m| m.instance_methods(false) }).uniq.grep(/[a-z]|<<|\[\]=/).each do |m|
       next if %i[pack hash object_id size length each to_a to_ary frozen? respond_to_missing? method_missing].include?(m)
       define_method(m) { |*args, &f| super(*args, &f).tap { sync } }
     end
-    def sync = (now = pack("C*").force_encoding("UTF-8"); @text.replace(now) if @text && now != @text)
+
+    def sync
+      return unless @text
+      now = pack("C*").force_encoding("UTF-8")
+      @text.replace(now) if now != @text
+      @text.hold(@caps) if @caps && @text.respond_to?(:caps)
+    end
   end
 
   class System < Struct; end

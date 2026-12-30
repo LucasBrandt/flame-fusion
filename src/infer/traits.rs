@@ -343,7 +343,7 @@ impl Cx {
         match t {
             Ty::Ref(_) => true,
             Ty::Con(n, args) => {
-                if is_int(n) || is_float(n) || ["bool", "char", "()", "ThreadId", "TypeId"].contains(&n.as_str()) {
+                if is_int(n) || is_float(n) || ["bool", "char", "()", "ThreadId", "TypeId", "Infallible"].contains(&n.as_str()) {
                     return true;
                 }
                 match n.as_str() {

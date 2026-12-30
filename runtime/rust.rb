@@ -5863,7 +5863,7 @@ module Rust
       items = Rust.iter(items)
       fits_table(items.hint[0], 8) if table?(x)
       put = case x
-            when ::String then ->(s) { x << (s.is_a?(Symbol) ? s.name : s) }
+            when ::String then ->(s) { x << (s.is_a?(Symbol) ? s.name : (s.is_a?(::String) ? s : s.v)) } # or a Cow
             when ::Hash then ->(pair) { x[pair[0]] = pair[1] }
             when ::Set then x.method(:add)
             when ::Array then x.method(:push)
