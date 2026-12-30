@@ -46,6 +46,20 @@ pub struct Lexer<'a> {
 // Which bytes can go on an identifier. What is not ASCII takes a closer look.
 pub const WORD: [bool; 256] = words();
 
+// And which can only be punctuation, whatever comes after them.
+const PLAIN: [bool; 256] = plain();
+
+const fn plain() -> [bool; 256] {
+    let mut out = [false; 256];
+    let all = b"(){}[];,.:=<>&|!?*+-#%^@$~";
+    let mut i = 0;
+    while i < all.len() {
+        out[all[i] as usize] = true;
+        i += 1;
+    }
+    out
+}
+
 const fn words() -> [bool; 256] {
     let mut out = [false; 256];
     let mut i = 0;
@@ -188,17 +202,21 @@ impl Lexer<'_> {
     // Moves past the identifier, or the rest of one, that goes on here, and returns it.
     fn word(&mut self) -> &str {
         let from = self.pos;
+        let bytes = self.bytes;
+        let mut at = from;
         loop {
-            let mut at = self.pos;
-            while at < self.bytes.len() && WORD[self.bytes[at] as usize] {
+            while at < bytes.len() && WORD[bytes[at] as usize] {
                 at += 1;
             }
             self.pos = at;
-            let c = self.char_here();
-            if c.is_ascii() || !is_ident(c) {
-                return &self.src[from..self.pos];
+            if at == bytes.len() || bytes[at] < 128 {
+                return &self.src[from..at];
             }
-            self.pos += c.len_utf8();
+            let c = self.char_here();
+            if !is_ident(c) {
+                return &self.src[from..at];
+            }
+            at += c.len_utf8();
         }
     }
 
@@ -215,8 +233,37 @@ impl Lexer<'_> {
         let ascii = self.src.is_ascii();
         let mut end = 0;
         let mut bol = 0;
-        while self.pos < self.bytes.len() {
-            let (from, n, line) = (self.pos, self.toks.len(), self.line);
+        let bytes = self.bytes;
+        while self.pos < bytes.len() {
+            let mut from = self.pos;
+            // What there is most of goes first: spaces, line ends, and then words that cannot be anything else.
+            if bytes[from] == b' ' {
+                while from < bytes.len() && bytes[from] == b' ' {
+                    from += 1;
+                }
+                self.pos = from;
+                if from == bytes.len() {
+                    break;
+                }
+            }
+            let b = bytes[from];
+            if b == b'\n' {
+                self.line += 1;
+                self.pos += 1;
+                bol = self.pos;
+                continue;
+            }
+            let (n, line) = (self.toks.len(), self.line);
+            if b < 128 && WORD[b as usize] && b > b'9' && b != b'r' && b != b'b' && b != b'c' {
+                let text = self.word().to_string();
+                let col = if ascii { from - bol + 1 } else { self.src[bol..from].chars().count() + 1 };
+                if n > 0 {
+                    self.toks[n - 1].gap = from > end;
+                }
+                self.toks.push(Tok { kind: T::Ident, text, line, krate: self.krate, col, ..Tok::default() });
+                end = self.pos;
+                continue;
+            }
             self.step();
             if self.toks.len() > n {
                 if n > 0 {
@@ -251,7 +298,9 @@ impl Lexer<'_> {
     // One token, or one stretch of white space or comment.
     fn step(&mut self) {
         let c = self.peek(0);
-        if c == b'\n' {
+        if PLAIN[c as usize] {
+            self.punct();
+        } else if c == b'\n' {
             self.line += 1;
             self.pos += 1;
         } else if c == b' ' || c == b'\t' || c == b'\r' {
@@ -584,6 +633,12 @@ impl Lexer<'_> {
     // See JOINED.
     fn punct(&mut self) {
         let (a, b) = (self.peek(0), self.peek(1));
+        if PLAIN[a as usize] && (WORD[b as usize] || b == b' ' || b == b'\n' || b == b';' || b == b',' || b == b')') {
+            let s = (a as char).to_string();
+            self.pos += 1;
+            self.push(T::Punct, s);
+            return;
+        }
         let n = match b {
             b'.' | b'<' | b'>' | b':' | b'&' | b'|' | b'=' | b'-' => self.joined(a, b),
             _ => 0,
