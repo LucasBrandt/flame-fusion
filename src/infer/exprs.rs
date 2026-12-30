@@ -621,7 +621,11 @@ impl Cx {
                         Some(args[1].clone())
                     }
                     _ => {
-                        let ids: Vec<usize> = self.lookup(&t, "index").into_iter().filter(|i| self.sigs[*i].trait_name == "Index" || !self.sigs[*i].user).collect();
+                        // An operator needs no trait in scope.
+                        let strict = self.strict.replace(false);
+                        let ids = self.lookup(&t, "index");
+                        self.strict.set(strict);
+                        let ids: Vec<usize> = ids.into_iter().filter(|i| self.sigs[*i].trait_name == "Index" || !self.sigs[*i].user).collect();
                         if ids.is_empty() { None } else {
                             let id = self.pick(&t, &ids, &vec![it.clone()], e.line);
                             let i = self.inst(id, Some(t.clone()), &Vec::new());

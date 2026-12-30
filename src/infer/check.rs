@@ -504,11 +504,12 @@ impl Cx {
         None
     }
 
+    // (`canon` and not `segs`: a program can have a Box or a Pin of its own.)
     pub(super) fn is_box_new(&self, f: &Expr) -> bool {
         match &f.kind {
             ExprKind::Path(p) => {
-                let n = p.segs.len();
-                n > 1 && p.segs[n - 2] == "Box" && ["new", "pin", "from"].contains(&p.segs[n - 1].as_str())
+                let n = p.canon.len();
+                n > 1 && p.canon[n - 2] == "Box" && ["new", "pin", "from"].contains(&p.canon[n - 1].as_str())
             }
             _ => false,
         }
@@ -516,12 +517,12 @@ impl Cx {
 
     // `Box::leak` and friends, in programs that do not look at memory.
     pub(super) fn box_step(&self, p: &Path) -> Option<String> {
-        let n = p.segs.len();
+        let n = p.canon.len();
         if n < 2 {
             return None;
         }
-        let known = !self.low && p.segs[n - 2] == "Box" && ["leak", "into_raw", "from_raw", "into_pin", "into_inner"].contains(&p.segs[n - 1].as_str());
-        if known || (p.segs[n - 2] == "Pin" && p.segs[n - 1] == "new") { Some(format!("{}::{}", p.segs[n - 2], p.segs[n - 1])) } else { None }
+        let known = !self.low && p.canon[n - 2] == "Box" && ["leak", "into_raw", "from_raw", "into_pin", "into_inner"].contains(&p.canon[n - 1].as_str());
+        if known || (p.canon[n - 2] == "Pin" && p.canon[n - 1] == "new") { Some(format!("{}::{}", p.canon[n - 2], p.canon[n - 1])) } else { None }
     }
 
     pub(super) fn closure(&mut self, params: &Vec<ParamDef>, body: &Expr, want: &Ty) -> Ty {

@@ -6,6 +6,7 @@ use crate::infer::{is_con, subst_con, FMT_TRAITS};
 use crate::bridge::{main_of, read_header, Bridge, Export};
 use crate::lexer::{lex, raw_name, Tok, T};
 use crate::crates::{cfg_true, Attrs, Crate};
+use crate::facts::{FORMATS, GIVEN, OPERATORS};
 use crate::library::{file_names, library_of, mentions};
 use crate::macros::{hidden, is_hidden, Body, MacroDef, Pattern, Proc};
 use crate::prelude::{parse_std, words, Late};
@@ -595,6 +596,10 @@ impl Parser {
             }
         }
         for n in ["Iterator", "Array", "tuple", "Box", "Arc", "ArcWeak", "Guard", "Lazy", "Cow", "ManuallyDrop", "Pin", "Future", "Layout", "ThreadId", "Copy", "Clone", "Debug", "Display", "Ord", "Error", "Add", "Mul", "Ref", "RefMut", "PeekMut", "MutexGuard", "RwLockReadGuard", "RwLockWriteGuard", "Weak", "Result", "IntoIterator", "DoubleEndedIterator", "ExactSizeIterator", "FusedIterator", "Fn", "FnMut", "FnOnce", "AsyncFn", "AsyncFnMut", "AsyncFnOnce", "Send", "Sync", "Unpin", "UnwindSafe", "RefUnwindSafe", "Any", "AsRef", "Deref", "Into", "ScopedJoinHandle", "Some", "None"] {
+            names.insert(n.to_string());
+        }
+        // What the program calls like one of these is something else, too.
+        for n in OPERATORS.iter().chain(&GIVEN).chain(&FORMATS).chain(&["PartialEq", "Eq", "PartialOrd", "Hash", "Hasher", "BuildHasher", "Default", "TryFrom", "TryInto", "ToOwned", "ToString", "BorrowMut", "RangeBounds", "IntoFuture", "AssertUnwindSafe"]) {
             names.insert(n.to_string());
         }
         for n in ["i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "f32", "f64", "bool", "char", "str"] {
@@ -3366,11 +3371,11 @@ impl Parser {
         if path.canon.len() > 1 {
             // Std's own traits by name: `Add::add(a, b)` is `a + b`, `From::from(x)` is `x.into()`, `Sum::sum(it)` is `it.sum()`.
             let n = path.canon.len();
-            if let Some(op) = operator_of(&path.canon[n - 2], &path.canon[n - 1]) {
+            if let (Some(op), false) = (operator_of(&path.canon[n - 2], &path.canon[n - 1]), self.own_trait_in(&path)) {
                 return self.operator(line, op);
             }
             for (from, to, short, long) in [("From", "Into", "from", "into"), ("TryFrom", "TryInto", "try_from", "try_into"), ("Sum", "Iterator", "sum", "sum"), ("Product", "Iterator", "product", "product")] {
-                if path.canon[n - 2] == from && path.canon[n - 1] == short && gens.is_empty() {
+                if path.canon[n - 2] == from && path.canon[n - 1] == short && gens.is_empty() && !self.own_trait_in(&path) {
                     path.canon = vec![to.to_string(), long.to_string()];
                     path.segs = path.canon.clone();
                 }

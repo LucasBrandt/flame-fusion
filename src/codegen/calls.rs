@@ -186,10 +186,10 @@ impl Gen {
         if let Some(x) = self.cx.spelled.get(&e.id).cloned() {
             return self.expr(&x);
         }
-        let n = p.segs.len();
-        if n > 1 && p.segs[n - 2] == "Box" && ["new", "pin", "from"].contains(&p.segs[n - 1].as_str()) {
+        let n = p.canon.len();
+        if n > 1 && p.canon[n - 2] == "Box" && ["new", "pin", "from"].contains(&p.canon[n - 1].as_str()) {
             let copy = match self.own_ty(e) {
-                Ty::Fn(ps, r) if ps.len() == 1 && p.segs[n - 1] == "from" => self.owned_list("x", &ps[0], &strip(&r)),
+                Ty::Fn(ps, r) if ps.len() == 1 && p.canon[n - 1] == "from" => self.owned_list("x", &ps[0], &strip(&r)),
                 _ => None,
             };
             return format!("->(x) {{ {} }}", copy.unwrap_or("x".to_string()));
@@ -1027,20 +1027,20 @@ impl Gen {
         if let ExprKind::Path(p) = &f.kind {
             let is_local = p.segs.len() == 1 && self.variable(p).is_some();
             if !is_local {
-                let n = p.segs.len();
-                if n > 1 && (p.segs[n - 2] == "Box" || p.segs[n - 2] == "Pin") && self.cx.calls.get(&f.id).is_none() {
+                let n = p.canon.len();
+                if n > 1 && (p.canon[n - 2] == "Box" || p.canon[n - 2] == "Pin") && self.cx.calls.get(&f.id).is_none() {
                     if self.cx.expect.contains_key(&e.id) {
                         // The box itself gets coerced; its contents must not be, twice over.
                         self.cx.expect.remove(&args[0].id);
                     }
-                    if !self.cx.low && ["leak", "into_raw"].contains(&p.segs[n - 1].as_str()) && self.kind(&self.own_ty(&args[0])) == Kind::Value {
+                    if !self.cx.low && ["leak", "into_raw"].contains(&p.canon[n - 1].as_str()) && self.kind(&self.own_ty(&args[0])) == Kind::Value {
                         self.wants_low = true;
                     }
                     if is_slice(&strip(&self.own_ty(e))) && con_name(&self.ty(&args[0])) == "str" {
                         return format!("{}.bytes", atom(&self.rv(&args[0])));
                     }
                     let v = self.val(&args[0]);
-                    let copy = if p.segs[n - 1] == "from" { self.owned_list(&v, &self.own_ty(&args[0]), &strip(&out)) } else { None };
+                    let copy = if p.canon[n - 1] == "from" { self.owned_list(&v, &self.own_ty(&args[0]), &strip(&out)) } else { None };
                     return copy.unwrap_or(v);
                 }
                 if self.cx.res.contains_key(&e.id) {

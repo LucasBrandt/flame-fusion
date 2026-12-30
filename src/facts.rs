@@ -6,12 +6,12 @@ use crate::infer::*;
 use crate::ast::is_slice;
 
 pub const FORMATS: [&str; 6] = ["LowerHex", "UpperHex", "Binary", "Octal", "LowerExp", "UpperExp"];
-const OPERATORS: [&str; 22] = [
+pub const OPERATORS: [&str; 22] = [
     "Add", "Sub", "Mul", "Div", "Rem", "BitAnd", "BitOr", "BitXor", "Shl", "Shr", "AddAssign", "SubAssign", "MulAssign", "DivAssign",
     "RemAssign", "BitAndAssign", "BitOrAssign", "BitXorAssign", "ShlAssign", "ShrAssign", "Neg", "Not",
 ];
 // What a type of the program's has only if there is an impl, which would have been found.
-const GIVEN: [&str; 16] = [
+pub const GIVEN: [&str; 16] = [
     "From", "FromStr", "AsRef", "AsMut", "Display", "Deref", "DerefMut", "Index", "IndexMut", "Extend", "FromIterator", "Sum", "Product", "Drop", "Borrow", "Iterator",
 ];
 pub const LISTS: [&str; 9] = ["Vec", "VecDeque", "LinkedList", "BinaryHeap", "HashMap", "HashSet", "BTreeMap", "BTreeSet", "Array"];

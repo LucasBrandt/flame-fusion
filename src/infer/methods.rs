@@ -45,7 +45,7 @@ impl Cx {
             self.solve_pending();
         }
         let own = strip(&self.shallow(&rt));
-        if args.len() == 1 && (name == "index" || name == "index_mut") && ["Vec", "Array", "VecDeque", "String", "str", "HashMap", "BTreeMap"].contains(&con_name(&own).as_str()) && self.lookup(&own, name).is_empty() {
+        if args.len() == 1 && (name == "index" || name == "index_mut") && ["Vec", "Array", "VecDeque", "String", "str", "HashMap", "BTreeMap"].contains(&con_name(&own).as_str()) && self.lookup(&own, name).is_empty() && self.by_bound(&rt, name).is_none() {
             // `list.index(i)`, with the trait in scope, is `&list[i]`.
             let t = self.index(e, recv, &args[0]);
             self.indexed.insert(e.id);

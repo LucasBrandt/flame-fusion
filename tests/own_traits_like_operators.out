@@ -1,0 +1,22 @@
+drop 2
+<6> 6
+7 true
+true true <8>
+drop 8
+drop 3
+801 800 800 800 800 800
+801 1 2 800 800 800
+800 800
+drop 0
+true
+drop 1
+<-1>
+drop -1
+2
+1
+0
+drop 0
+1
+2
+64
+drop 8
