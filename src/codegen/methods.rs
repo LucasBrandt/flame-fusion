@@ -542,7 +542,7 @@ impl Gen {
                 return self.receiver(recv, &res, SelfKind::Shared);
             }
         }
-        let r = if (name == "as_mut" || name == "as_deref_mut") && !wants_ref && sig.owner != "*ptr" && sig.owner != "NonNull" {
+        let r = if (name == "as_mut" || name == "as_deref_mut") && !wants_ref && sig.owner != "*ptr" && sig.owner != "NonNull" && !(is_dyn(&strip(&self.cx.full(&res.recv))) && !is_dyn(&strip(&out))) {
             // A `deref_mut` of the program's on the way there is called, and may do something.
             self.mark_written(recv);
             let own = res.chain[..res.chain.len() - 1].iter().any(|t| self.cx.is_user(&con_name(&strip(&self.cx.full(t)))));
@@ -711,10 +711,10 @@ impl Gen {
             }
         }
         let op = match name { "lt" => "<", "le" => "<=", "gt" => ">", "ge" => ">=", _ => "" };
-        if is_dyn(&strip(&recv_ty)) {
+        if is_dyn(&strip(&recv_ty)) && !(name.starts_with("as_") && is_dyn(&strip(out))) {
             let tr = match name { "eq" | "ne" => "PartialEq", "as_ref" => "AsRef", "as_mut" => "AsMut", "partial_cmp" => "PartialOrd", _ if !op.is_empty() => "PartialOrd", _ => "" };
             let of = args.first().map_or(strip(out), |x| strip(&self.own_ty(x)));
-            if let Some(slot) = self.std_slot(&recv_ty, tr, &of) {
+            if let Some(slot) = self.std_slot(&strip(&recv_ty), tr, &of) {
                 let given: Vec<String> = args.iter().map(|x| self.rv(x)).collect();
                 let s = if given.is_empty() { format!("{}.{}", atom(r), slot) } else { format!("{}.{}({})", atom(r), slot, given.join(", ")) };
                 return if name == "ne" { format!("!{}", s) } else if op.is_empty() { s } else { format!("Rust.holds?({}, :{})", s, op) };

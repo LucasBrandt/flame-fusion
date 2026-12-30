@@ -419,6 +419,15 @@ impl Gen {
         let (from, to) = (&peel(from), &peel(to));
         let name = con_name(to);
         if self.cx.in_rust(&name) || name == "Waker" {
+            // `impl From<String> for PathBuf` in src/std has a template instead of a body.
+            let written = self.cx.lookup_all(to, "from").into_iter().find(|i| {
+                let sig = &self.cx.sigs[*i];
+                !sig.user && !sig.rb.is_empty() && sig.owner == name && sig.params.len() == 1 && sig.params[0] == *from
+            });
+            if let Some(id) = written {
+                let rb = self.cx.sigs[id].rb.clone();
+                return if rb == "$1" { s.to_string() } else { rb.replace("$1", &if rb.contains("$1.") { atom(s) } else { s.to_string() }) };
+            }
             if let Some(c) = self.cx.callee(to, "from", &vec![from.clone()]) {
                 let class = self.class_ref(to);
                 return format!("{}.{}({})", class, self.name_ref(&c), s);

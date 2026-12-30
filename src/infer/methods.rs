@@ -361,6 +361,7 @@ impl Cx {
                 let to = target.unwrap_or_else(unit);
                 return if name == "borrow" { ref_to(to) } else { mut_to(to) };
             }
+            "as_mut" if owner == "Any" && target.is_some() && is_dyn(&strip(&self.full(&rt))) => return mut_to(target.unwrap_or_else(unit)),
             "as_ref" if owner == "Any" => {
                 if let Some((_, inner)) = self.pointed_at(&rt) {
                     return ref_to(inner);

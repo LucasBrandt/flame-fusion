@@ -1374,6 +1374,22 @@ impl Cx {
         Ty::Con("Result".to_string(), vec![to, err])
     }
 
+    // Every X that a `dyn Shape` is an `AsRef<X>` for, itself or by a supertrait.
+    pub fn seen_as(&self, object: &Ty, tr: &str) -> Vec<Ty> {
+        let mut found = Vec::new();
+        let mut todo = vec![(con_name(object).trim_start_matches("dyn ").to_string(), payload(object))];
+        while let Some((name, args)) = todo.pop() {
+            if name == tr && !args.is_empty() {
+                if !found.contains(&args[0]) {
+                    found.push(args[0].clone());
+                }
+            } else if self.own_trait(&name) {
+                todo.extend(self.supers_of(&name, &args));
+            }
+        }
+        found
+    }
+
     // What the bounds say `.as_ref()` and its like give, for a method that is still std's own.
     pub(super) fn as_ref_target(&self, t: &Ty, name: &str, res: &Res) -> Option<Ty> {
         let tr = match name {
@@ -1383,10 +1399,16 @@ impl Cx {
             "borrow_mut" => "BorrowMut",
             _ => return None,
         };
-        let tag = strip_tag(&self.tag_of(t)?);
         if self.sigs[res.callee.sig].user {
             return None;
         }
+        let object = strip(&self.full(&res.recv));
+        if is_dyn(&object) && self.pointed_at(t).is_none() {
+            // (Several of them, and what is wanted has to tell.)
+            let of = self.seen_as(&object, tr);
+            return if of.len() == 1 { Some(self.shallow(&of[0])) } else { None };
+        }
+        let tag = strip_tag(&self.tag_of(t)?);
         self.promises(&tag).into_iter().find_map(|b| match b {
             // `trait BorrowMut<B>: Borrow<B>`
             Ty::Con(n, a) if (n == tr || tr == "Borrow" && n == "BorrowMut") && !a.is_empty() => Some(self.shallow(&a[0])),

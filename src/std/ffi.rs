@@ -145,6 +145,12 @@ impl<'a> TryFrom<&'a OsStr> for &'a str {
     }
 }
 
+impl<'a> From<std::borrow::Cow<'a, OsStr>> for OsString {
+    fn from(s: std::borrow::Cow<'a, OsStr>) -> OsString {
+        s.into_owned()
+    }
+}
+
 impl From<PathBuf> for OsString {
     #[rb("$1.s")]
     fn from(p: PathBuf) -> OsString;

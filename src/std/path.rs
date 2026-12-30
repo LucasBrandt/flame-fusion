@@ -572,12 +572,6 @@ impl<'a> From<Cow<'a, Path>> for PathBuf {
     }
 }
 
-impl<'a> From<Cow<'a, OsStr>> for OsString {
-    fn from(s: Cow<'a, OsStr>) -> OsString {
-        s.into_owned()
-    }
-}
-
 impl<T: ?Sized + AsRef<OsStr>> From<&T> for PathBuf {
     fn from(s: &T) -> PathBuf {
         PathBuf::from(s.as_ref().to_os_string())

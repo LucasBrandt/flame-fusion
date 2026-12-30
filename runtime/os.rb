@@ -711,3 +711,7 @@ module Rust
     end
   end
 end
+
+class String
+  def as_path = Rust::Path[self]
+end

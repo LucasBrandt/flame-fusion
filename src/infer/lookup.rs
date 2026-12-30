@@ -738,7 +738,7 @@ impl Cx {
     }
 
     // Like lookup, but keeps every candidate: impls first, then trait defaults.
-    pub(super) fn lookup_all(&self, t: &Ty, name: &str) -> Vec<usize> {
+    pub fn lookup_all(&self, t: &Ty, name: &str) -> Vec<usize> {
         let mut out = Vec::new();
         let mut others = Vec::new(); // for a slice, where this is a Vec, or the other way round
         let own = self.root(t);

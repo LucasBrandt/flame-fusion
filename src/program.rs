@@ -842,19 +842,11 @@ impl Gen {
     // `trait Shape: PartialEq<Foo>`: the method with which a `dyn Shape` compares with a Foo.
     pub fn std_slot(&self, t: &Ty, tr: &str, arg: &Ty) -> Option<String> {
         let t = peel(t);
-        if !is_dyn(&t) || !self.cx.own_trait(&con_name(&t)[4..]) {
+        if !is_dyn(&t) {
             return None;
         }
         let method = STD_SLOTS.iter().find(|s| s.0 == tr)?.1;
-        let mut found = Vec::new();
-        let mut todo = vec![(con_name(&t)[4..].to_string(), payload(&t))];
-        while let Some((name, args)) = todo.pop() {
-            if name == tr && !args.is_empty() && !found.contains(&args[0]) {
-                found.push(args[0].clone());
-            } else if self.cx.own_trait(&name) {
-                todo.extend(self.cx.supers_of(&name, &args));
-            }
-        }
+        let found = self.cx.seen_as(&t, tr);
         let of = if found.len() == 1 { &found[0] } else { found.iter().find(|x| show(x) == show(arg))? };
         Some(format!("{}_for_{}", method, label(&show(of))))
     }
@@ -885,7 +877,18 @@ impl Gen {
                 let base = format!("{}_for_{}", method, label(&show(&args[0])));
                 let slot = match self.cx.callee_in(t, &Ty::Con(tr.clone(), args.clone()), method).filter(|c| self.cx.sigs[c.sig].user) {
                     Some(c) => Slot { base, instance: self.instance(&c), native: "", by_cell: self.uses_me(&c), on_object: false, by_value: self.takes_cell(&c) },
-                    None => Slot { base, instance: 0, native, by_cell: false, on_object: false, by_value: false },
+                    None => {
+                        // A String as an `AsRef<[u8]>` is its bytes.
+                        let held = is_con(&strip(t), "Rc") || is_con(&strip(t), "Cow");
+                        let native = match (native, core_class(&con_name(&strip(t))).as_str(), core_class(&con_name(&args[0])).as_str()) {
+                            ("itself", "String", "Array") => "bytes",
+                            ("itself", "String", "Rust::Path") => "as_path",
+                            ("itself", "Rust::Path", "String") => "s",
+                            ("itself", _, _) if held => "v",
+                            _ => native,
+                        };
+                        Slot { base, instance: 0, native, by_cell: false, on_object: false, by_value: false }
+                    }
                 };
                 slots.push(slot);
             }

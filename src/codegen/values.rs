@@ -536,7 +536,7 @@ impl Gen {
             // `Box::new("x")` holds a &str, not a str.
             return self.object(&s, have, &target);
         }
-        if self.cx.is_user_trait(trait_name) || trait_name == "Any" || self.found.is_known_for_all("dyn") || (trait_name == "Error" && self.asks_error) {
+        if self.cx.is_user_trait(trait_name) || ["Any", "AsRef", "AsMut"].contains(&trait_name) || self.found.is_known_for_all("dyn") || (trait_name == "Error" && self.asks_error) {
             // `Box::new(&bytes[..])` as `Box<dyn Read>`: it is the reference that can be read from.
             if have != &from && !self.cx.implements(&from, trait_name) && self.cx.implements(have, trait_name) {
                 return self.object(&s, have, &target);
