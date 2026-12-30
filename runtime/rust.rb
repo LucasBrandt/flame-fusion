@@ -6667,7 +6667,7 @@ module Rust
 
     def fits(n, size)
       panic_in("alloc/src/raw_vec/mod.rs:29:5", "capacity overflow") if n * size >= 1 << 63
-      no_memory(n * size) if n * size >= 1 << 47
+      no_memory(n * size) if n * size >= 1 << 46
       n
     end
 
@@ -6680,7 +6680,7 @@ module Rust
       return n if n < 1 << 28
       buckets = buckets_for(n)
       panic_in("/cargo/registry/25cdd57fae9f0462/hashbrown-0.17.1/src/raw.rs:36:40", "Hash table capacity overflow") if n >= 1 << 61 || buckets * (size + 1) + 32 >= 1 << 63
-      no_memory(buckets * (size + 1)) if buckets * size >= 1 << 47
+      no_memory(buckets * (size + 1)) if buckets * size >= 1 << 46
       n
     end
 

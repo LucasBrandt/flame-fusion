@@ -1,0 +1,26 @@
+30 false
+30 false 7
+46 true
+zeroed true
+46 true 7
+47 true
+zeroed true
+47 true 7
+50 true
+zeroed true
+50 true 7
+60 true
+zeroed true
+60 true 7
+7 false
+Some("the first again")
+Some("upper")
+Some("digit")
+Some("the first again")
+Some("upper")
+Some("other")
+Some("other")
+None
+51
+Some(97) None
+true

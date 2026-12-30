@@ -818,7 +818,10 @@ impl Gen {
     pub(super) fn text_of_bytes(&self, recv: &Expr, s: &str) -> Option<String> {
         let ExprKind::Method(_, name, _, _) = &recv.kind else { return None };
         let std = self.cx.res.get(&recv.id).is_some_and(|r| !self.cx.sigs[r.callee.sig].user);
-        if name == "as_bytes" && std { s.strip_suffix(".bytes").map(|s| s.to_string()) } else { None }
+        if name != "as_bytes" || !std {
+            return None;
+        }
+        s.strip_suffix(".bytes").map(|s| s.to_string()).or_else(|| Some(atom(s.strip_prefix("Rust.bytes_of(")?.strip_suffix(')')?)))
     }
 
     pub(super) fn finish_method(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, res: &Res, sig: &Sig, r: &str, out: &Ty, wants_ref: bool, rname: &str) -> String {

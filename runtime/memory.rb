@@ -37,6 +37,7 @@ module Rust
     def parts(_value) = []
     def tag_of(_value) = [] # the bytes that say which variant this is, and are no part: where, and what
     def met(_value) = nil # in a place without a size
+    def sole = nil # see StructType
     def tail = nil
     # Room for whatever is written there, and no object that somebody knows.
     def loose? = false
@@ -424,6 +425,9 @@ module Rust
     end
 
     def in_place? = true
+    # The number that is all there is in a `struct Tag(u8)`.
+    def sole = @sole.nil? ? @sole = @fields.size == 1 && @fields[0][1].instance_of?(ScalarType) && @fields[0][1].size == size && @fields[0][1] : @sole
+    def number_in(v) = v.instance_variable_get(@fields[0][2]).then { |x| x if x.is_a?(::Integer) || x.is_a?(::Float) }
     def plain? = @fields.all? { |_, type, _| type.plain? }
     def image(v)
       at, type, key = @fields[0]
@@ -905,6 +909,12 @@ module Rust
       grows = list.respond_to?(:ring?)
       @slots.plain(type, list, grows)
       list unless grows && list.ring?
+    end
+
+    # And of what kind those are, if they are integers.
+    def whole_item
+      item = @slots.item || (t = @slots[0]&.first).is_a?(Buffer) && t.item
+      item if item.instance_of?(ScalarType) && item.whole
     end
 
     # The same for what was put into a piece of memory as an array, or by `write_bytes`.
@@ -1636,6 +1646,8 @@ module Rust
       elsif @mem && @type.instance_of?(ScalarType) && (run = @mem.stretch_at(@at, @type.size)) && run[2].equal?(@type)
         at = @at - run[0]
         return run[3].v[at / @type.size] = x if at % @type.size == 0
+      elsif (one = @type.sole) && (n = @type.number_in(x)) && (list, i = row(1, one)) && list.is_a?(::Array)
+        return list[i] = n
       end
       return slice.replace(x) if wide?
       return if @mem.nil? && @type.size == 0
@@ -1643,18 +1655,50 @@ module Rust
       @mem.store(@at, @type, x)
     end
 
-    # So many numbers from here on.
-    def run(n)
-      if @mem && @at >= 0
-        size = @type.size
-        if (list = @mem.numbers(@type))
-          x = list.is_a?(::Array) ? list[@at / size, n] : list.byteslice(@at, n).bytes if @at % size == 0
-        elsif @type.instance_of?(ScalarType) && (run = @mem.stretch_at(@at, n * size)) && run[2].equal?(@type) && (@at - run[0]) % size == 0
-          x = run[3].v[(@at - run[0]) / size, n]
-        end
-        return x if x && x.compact.size == n # (`include?` asks every one of them)
+    # Where in a list or a text of nothing but such numbers this and the next few are, if they are.
+    def row(n, type = @type)
+      return unless @mem && @at >= 0
+      size = type.size
+      if (list = @mem.numbers(type))
+        from = @at
+      elsif (run = @mem.stretch_at(@at, size * n)) && run[2].equal?(type)
+        list, from = run[3].v, @at - run[0]
       end
-      Array.new(n) { |i| add(i).v }
+      [list, from / size] if list && from % size == 0 && from / size + n <= (list.is_a?(::String) ? list.bytesize : list.size)
+    end
+
+    # `n` numbers from here on, as one of 64 or 128 bits. (A nil is one that has not been written.)
+    def lanes(n, code)
+      list, from = row(n)
+      text = if list.is_a?(::String) then list.byteslice(from, n)
+             elsif list && (xs = list[from, n].compact).size == n then xs.pack(code)
+             elsif !list && (xs, from, k, codes = other_row(n * @type.size)) && (xs = xs[from, k].compact).size == k then xs.pack(codes)
+             else Array.new(n) { |i| add(i).v }.pack(code)
+             end
+      low, high = text.unpack("Q<2")
+      high ? low | high << 64 : low
+    end
+
+    def put_lanes(bits, n, code)
+      list, from = row(n)
+      size = n * @type.size
+      text = (size == 8 ? [bits] : [bits & 0xffff_ffff_ffff_ffff, bits >> 64]).pack("Q<*")
+      if list.instance_of?(::Array)
+        list[from, n] = text.unpack(code)
+      elsif !list && (xs, from, k, codes = other_row(size))
+        xs[from, k] = text.unpack(codes)
+      else
+        text.unpack(code).each_with_index { |x, i| add(i).v = x }
+      end
+      nil
+    end
+
+    # So many bytes from here on, if this is a list of integers of another size: the list, where in it, how many, and
+    # what `pack` calls them.
+    def other_row(size)
+      return unless @mem.instance_of?(Mem) && @at >= 0 && (item = @mem.whole_item) && @at % item.size == 0 && size % item.size == 0
+      from, n, list = @at / item.size, size / item.size, @mem.numbers(item)
+      [list, from, n, item.codes] if list.instance_of?(::Array) && from + n <= list.size
     end
 
     # The same, to be changed through what this returns.
@@ -1852,7 +1896,14 @@ module Rust
     def to_s = "0x#{addr.to_s(16)}"
 
     # A bitwise copy of what is there.
-    def read = @type.instance_of?(ScalarType) || wide? ? v : @type.copy(v)
+    def read
+      return v if @type.instance_of?(ScalarType) || wide?
+      # (Not by way of `v`, which would have to be one and the same object from now on.)
+      if (one = @type.sole) && (list, i = row(1, one)) && list.is_a?(::Array) && (x = list[i])
+        return @type.fill { x }
+      end
+      @type.copy(v)
+    end
     def write(x) = (self.v = x; nil)
     def swap(x, j = (one = true)) = one ? read.tap { self.v = x } : swap_elements(x, j)
     def swap_elements(i, j) = (a, b = self[i], self[j]; self[i], self[j] = b, a; nil)
@@ -1947,9 +1998,9 @@ module Rust
       size = n * unit
       return if size == 0
       # (Zeros are often what structs are made on top of, piece by piece.)
-      if size >= 16 && byte != 0 && @type.equal?(T::U8) && @mem.instance_of?(Mem) && @mem.free?(@at, size)
+      if size >= 16 && byte != 0 && (@type.equal?(T::U8) || T::U8.equal?(@type.sole)) && @mem.instance_of?(Mem) && @mem.free?(@at, size)
         @mem.clear(@at, size)
-        @mem.slots[@at] = [ArrayType.new("[u8; #{size}]", @type, size), Cell.new(Array.new(size, byte))]
+        @mem.slots[@at] = [ArrayType.new("[u8; #{size}]", T::U8, size), Cell.new(Array.new(size, byte))]
         return
       end
       bytes = Bytes.new(Array.new(unit, byte))
@@ -2591,11 +2642,16 @@ module Rust
       Tuple[list.slice_mut(0...skip), Slice.new(p.add(skip).cast(to), 0, n), list.slice_mut(rest..)]
     end
 
-    def alloc(layout, type) = Ptr.new(layout.size == 0 ? nil : Mem.new(layout.size, layout.align), layout.size == 0 ? layout.align : 0, type)
-    def alloc_zeroed(layout, type) = alloc(layout, type).tap { |p| layout.size.times { |i| p.mem.slots[i] = [T::U8, Cell.new(0)] } }
+    # (A process has 2^46 bytes of room at most: then it is a null pointer.)
+    def alloc(layout, type)
+      return Ptr.new(nil, layout.size == 0 ? layout.align : 0, type) if layout.size == 0 || layout.size >= 1 << 46
+      Ptr.new(Mem.new(layout.size, layout.align), 0, type)
+    end
+    def alloc_zeroed(layout, type) = alloc(layout, type).tap { |p| p.mem && layout.size.times { |i| p.mem.slots[i] = [T::U8, Cell.new(0)] } }
     def dealloc(p) = (p.mem&.slots&.clear; nil)
 
     def realloc(p, size)
+      return Ptr.new(nil, 0, p.type) if size >= 1 << 46
       mem = Mem.new(size, p.mem.align)
       t, cell = p.mem.slots[0]
       if t.is_a?(Mem::Buffer)

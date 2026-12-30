@@ -1076,7 +1076,14 @@ impl Gen {
                 if self.lent.remove(&e.id) {
                     return s;
                 }
-                return self.copied(&s, &t);
+                let copy = self.copied(&s, &t);
+                // `*p`, which nobody is going to look at where it is
+                if let (true, ExprKind::Unary(op, p), Some(at)) = (self.cx.low, &e.kind, s.strip_suffix(".v")) {
+                    if op == "*" && con_name(&self.exact_ty(p)) == "*ptr" && copy.strip_suffix(".deep_dup") == Some(&s) {
+                        return format!("{}.read", at);
+                    }
+                }
+                return copy;
             }
             if let ExprKind::Path(p) = &e.kind {
                 let local = p.is_self() || self.variable(p).is_some();

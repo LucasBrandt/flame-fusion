@@ -1,0 +1,28 @@
+Tag(7) Tag(8) true
+Tag(10) Tag(9)
+40 Tag(40)
+Tag(77)
+Tag(255) Tag(1)
+[255, 255, 255, 8, 255, 1, 77, 9, 255, 255]
+Tag(33) 33
+94d01ff
+Tag(1) Tag(4)
+Tag(0) Tag(0) Tag(8)
+Wrapped(Tag(0))
+Tag(7) Tag(8) true
+Tag(10) Tag(9)
+40 Tag(40)
+Tag(77)
+Tag(255) Tag(1)
+[255, 255, 255, 8, 255, 1, 77, 9, 255, 255]
+Tag(33) 2993
+94d01ff
+Tag(1) Tag(4)
+Tag(0) Tag(0) Tag(8)
+Wrapped(Tag(0))
+Weight { grams: 1.5 } Weight { grams: 4.0 } Weight { grams: -0.0 }
+Id(4294967295) Id(4294967290) Id(1)
+[4.0, 9.25, -0.0, inf] [1, 2, 30, 4294967290]
+297 4008635906
+0 21
+1196238 515

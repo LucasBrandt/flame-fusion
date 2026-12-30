@@ -1,18 +1,48 @@
-// The instructions of the processor that programs use without asking first whether it has them, one lane
-// after another. On aarch64 that is NEON, which every one of them has. What is not here is refused by name
+// The instructions of the processor that programs use without asking first whether it has them. On aarch64 that is NEON, which every one of them has. What is not here is refused by name
 // when it is reached (`modules::is_instruction`).
+// A register is one number, with the first lane lowest: most of what is done to its lanes can be done to all of them at
+// once. `lanes` and `of` are for the rest.
 pub mod aarch64 {
     macro_rules! registers {
+        ($($name:ident [$t:ident; $n:literal] $bits:ident $code:literal $join:ident $align:literal)*) => { $(
+            #[allow(non_camel_case_types)]
+            #[derive(Clone, Copy)]
+            #[repr(C, align($align))]
+            pub struct $name($bits);
+            impl $name {
+                // One lane full of ones, a one in each lane, and in each lane its highest bit, or all the others.
+                const FULL: $bits = $bits::MAX >> ($bits::BITS - $t::BITS);
+                const ONES: $bits = $bits::MAX / $name::FULL;
+                const HIGH: $bits = $name::ONES << ($t::BITS - 1);
+                const LOW: $bits = $bits::MAX ^ $name::HIGH;
+                pub(crate) fn lanes(self) -> [$t; $n] { split(self.0, $code) }
+                pub(crate) fn of(x: [$t; $n]) -> $name { $name($join(x, $code)) }
+            }
+            impl std::fmt::Debug for $name {
+                fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    let mut out = f.debug_tuple(stringify!($name));
+                    for lane in &self.lanes() {
+                        out.field(lane);
+                    }
+                    out.finish()
+                }
+            }
+        )* };
+    }
+
+    registers! {
+        uint8x16_t [u8; 16] u128 "C16" join 16 uint16x8_t [u16; 8] u128 "S<8" join 16 uint32x4_t [u32; 4] u128 "L<4" join 16 uint64x2_t [u64; 2] u128 "Q<2" join 16
+        int8x16_t [i8; 16] u128 "c16" join 16 int16x8_t [i16; 8] u128 "s<8" join 16 int32x4_t [i32; 4] u128 "l<4" join 16 int64x2_t [i64; 2] u128 "q<2" join 16
+        uint8x8_t [u8; 8] u64 "C8" join_half 8 uint16x4_t [u16; 4] u64 "S<4" join_half 8 uint32x2_t [u32; 2] u64 "L<2" join_half 8 uint64x1_t [u64; 1] u64 "Q<1" join_half 8
+        int8x8_t [i8; 8] u64 "c8" join_half 8 int16x4_t [i16; 4] u64 "s<4" join_half 8 int32x2_t [i32; 2] u64 "l<2" join_half 8 int64x1_t [i64; 1] u64 "q<1" join_half 8
+    }
+
+    macro_rules! float_registers {
         ($($name:ident [$t:ident; $n:literal] $align:literal)*) => { $(
             #[allow(non_camel_case_types)]
             #[derive(Clone, Copy)]
             #[repr(C, align($align))]
             pub struct $name([$t; $n]);
-            impl $name {
-                // The lanes themselves, for whoever only reads them.
-                #[rb("$0._0")]
-                pub(crate) fn lanes(&self) -> [$t; $n];
-            }
             impl std::fmt::Debug for $name {
                 fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                     let mut out = f.debug_tuple(stringify!($name));
@@ -24,154 +54,140 @@ pub mod aarch64 {
             }
         )* };
     }
+    float_registers! { float32x4_t [f32; 4] 16 float64x2_t [f64; 2] 16 float32x2_t [f32; 2] 8 }
 
-    registers! {
-        uint8x16_t [u8; 16] 16 uint16x8_t [u16; 8] 16 uint32x4_t [u32; 4] 16 uint64x2_t [u64; 2] 16
-        int8x16_t [i8; 16] 16 int16x8_t [i16; 8] 16 int32x4_t [i32; 4] 16 int64x2_t [i64; 2] 16
-        uint8x8_t [u8; 8] 8 uint16x4_t [u16; 4] 8 uint32x2_t [u32; 2] 8 uint64x1_t [u64; 1] 8
-        int8x8_t [i8; 8] 8 int16x4_t [i16; 4] 8 int32x2_t [i32; 2] 8 int64x1_t [i64; 1] 8
-        float32x4_t [f32; 4] 16 float64x2_t [f64; 2] 16 float32x2_t [f32; 2] 8
-    }
+    #[rb("[$1 & 0xffff_ffff_ffff_ffff, $1 >> 64].pack(\"Q<2\").unpack($2)")]
+    fn split<B, L>(bits: B, code: &str) -> L;
+    #[rb("$1.pack($2).unpack(\"Q<2\").then { |low, high| low | high << 64 }")]
+    fn join<L>(lanes: L, code: &str) -> u128;
+    #[rb("$1.pack($2).unpack1(\"Q<\")")]
+    fn join_half<L>(lanes: L, code: &str) -> u64;
+    #[rb("$1.lanes($2, $3)")]
+    unsafe fn lanes_at<T, B>(p: *const T, n: usize, code: &str) -> B;
+    #[rb("$1.put_lanes($2, $3, $4)")]
+    unsafe fn put_lanes<T, B>(p: *mut T, lanes: B, n: usize, code: &str);
+
+    // Sums and differences stay in their lanes if nothing is carried out of the highest bits, which come last.
+    #[rb("(($1 & $3) + ($2 & $3)) ^ (($1 ^ $2) & $4)")]
+    fn sum<B>(a: B, b: B, low: B, high: B) -> B;
+    #[rb("(($1 | $4) - ($2 & $3)) ^ (($1 ^ $2 ^ $4) & $4)")]
+    fn difference<B>(a: B, b: B, low: B, high: B) -> B;
+    // Here the highest bit says yes or no: is there anything in a lane? Is what is in `a` as large as that in `b`?
+    #[rb("((($1 & $2) + $2) | ($1)) & $3")]
+    fn anything<B>(x: B, low: B, high: B) -> B;
+    #[rb("((($1 | $4) - ($2 & $3)) & ($1 | ($2 ^ $4)) | ($1 & ($2 ^ $4))) & $4")]
+    fn as_large<B>(a: B, b: B, low: B, high: B) -> B;
+    // And that for all of the lane.
+    #[rb("($1 >> ($2 - 1)) * $3")]
+    fn all_of_it<B>(high: B, lane: u32, full: B) -> B;
+    #[rb("$1 * $2")]
+    fn times<B>(x: B, ones: B) -> B;
+    #[rb("($1 << $2) & (($3 << $2 & $3) * $4)")]
+    fn to_left<B>(x: B, by: i32, full: B, ones: B) -> B;
+    #[rb("($1 >> $2) & (($3 >> $2) * $4)")]
+    fn to_right<B>(x: B, by: i32, full: B, ones: B) -> B;
 
     // Every lane from the same lane of two others.
-    macro_rules! lanes {
-        ($($name:ident $r:ident -> $o:ident [$t:ident; $n:tt] |$x:ident, $y:ident| $e:expr;)*) => { $(
+    macro_rules! at_once {
+        ($($name:ident $r:ident -> $o:ident |$x:ident, $y:ident| $e:expr;)*) => { $(
             pub fn $name(a: $r, b: $r) -> $o {
-                let a = a.lanes();
-                let b = b.lanes();
-                $o(each_lane!($n a b |$x, $y| $e))
+                let ($x, $y) = (a.0, b.0);
+                $o($e)
             }
         )* };
     }
 
-    // One after another and not in a loop: hash tables do this for every key.
-    macro_rules! each_lane {
-        (1 $($of:tt)*) => { each_lane!([0] $($of)*) };
-        (2 $($of:tt)*) => { each_lane!([0 1] $($of)*) };
-        (4 $($of:tt)*) => { each_lane!([0 1 2 3] $($of)*) };
-        (8 $($of:tt)*) => { each_lane!([0 1 2 3 4 5 6 7] $($of)*) };
-        (16 $($of:tt)*) => { each_lane!([0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15] $($of)*) };
-        ([$($i:tt)*] $a:ident $b:ident |$x:ident, $y:ident| $e:expr) => { [$({
-            let ($x, $y) = ($a[$i], $b[$i]);
-            $e
-        }),*] };
-    }
-
-    #[rb("$1.run($2)")]
-    unsafe fn run<T, const N: usize>(p: *const T, n: usize) -> [T; N];
-
+    // (`$sign` is what makes numbers with a sign compare as those without.)
     macro_rules! integers {
-        ($($r:ident [$t:ident; $n:tt] $o:ident [$u:ident] $dup:ident $mov:ident $ld1:ident $st1:ident $get:ident $set:ident
+        ($($r:ident [$t:ident; $n:literal] $code:literal $bits:ident $sign:ident $o:ident [$u:ident] $dup:ident $mov:ident $ld1:ident $st1:ident $get:ident $set:ident
            $add:ident $sub:ident $and:ident $orr:ident $eor:ident $bic:ident $orn:ident
            $ceq:ident $cgt:ident $cge:ident $clt:ident $cle:ident $tst:ident;)*) => { $(
-            pub fn $dup(x: $t) -> $r { $r([x; $n]) }
-            pub fn $mov(x: $t) -> $r { $r([x; $n]) }
-            pub unsafe fn $ld1(p: *const $t) -> $r { $r(run(p, $n)) }
-            pub unsafe fn $st1(p: *mut $t, x: $r) {
-                let mut i = 0;
-                while i < $n {
-                    *p.add(i) = x.0[i];
-                    i += 1;
-                }
-            }
-            pub fn $get(x: $r, lane: i32) -> $t { x.0[lane as usize] }
+            pub fn $dup(x: $t) -> $r { $r(times(x as $u as $bits, $r::ONES)) }
+            pub fn $mov(x: $t) -> $r { $dup(x) }
+            pub unsafe fn $ld1(p: *const $t) -> $r { $r(lanes_at(p, $n, $code)) }
+            pub unsafe fn $st1(p: *mut $t, x: $r) { put_lanes(p, x.0, $n, $code) }
+            pub fn $get(x: $r, lane: i32) -> $t { (x.0 >> (lane as u32 * $t::BITS)) as $t }
             pub fn $set(v: $t, x: $r, lane: i32) -> $r {
-                let mut out = x.0;
-                out[lane as usize] = v;
-                $r(out)
+                let at = lane as u32 * $t::BITS;
+                $r(x.0 ^ (x.0 & $r::FULL << at) | (v as $u as $bits) << at)
             }
-            lanes! {
-                $add $r -> $r [$t; $n] |x, y| x.wrapping_add(y);
-                $sub $r -> $r [$t; $n] |x, y| x.wrapping_sub(y);
-                $and $r -> $r [$t; $n] |x, y| x & y;
-                $orr $r -> $r [$t; $n] |x, y| x | y;
-                $eor $r -> $r [$t; $n] |x, y| x ^ y;
-                $bic $r -> $r [$t; $n] |x, y| x & !y;
-                $orn $r -> $r [$t; $n] |x, y| x | !y;
-                $ceq $r -> $o [$u; $n] |x, y| if x == y { $u::MAX } else { 0 };
-                $cgt $r -> $o [$u; $n] |x, y| if x > y { $u::MAX } else { 0 };
-                $cge $r -> $o [$u; $n] |x, y| if x >= y { $u::MAX } else { 0 };
-                $clt $r -> $o [$u; $n] |x, y| if x < y { $u::MAX } else { 0 };
-                $cle $r -> $o [$u; $n] |x, y| if x <= y { $u::MAX } else { 0 };
-                $tst $r -> $o [$u; $n] |x, y| if x & y != 0 { $u::MAX } else { 0 };
+            at_once! {
+                $add $r -> $r |x, y| sum(x, y, $r::LOW, $r::HIGH);
+                $sub $r -> $r |x, y| difference(x, y, $r::LOW, $r::HIGH);
+                $and $r -> $r |x, y| x & y;
+                $orr $r -> $r |x, y| x | y;
+                $eor $r -> $r |x, y| x ^ y;
+                $bic $r -> $r |x, y| x ^ (x & y);
+                $orn $r -> $r |x, y| x | (y ^ $bits::MAX);
+                $ceq $r -> $o |x, y| { let z = x ^ y; all_of_it(anything(z, $r::LOW, $r::HIGH) ^ $r::HIGH, $t::BITS, $r::FULL) };
+                $cge $r -> $o |x, y| all_of_it(as_large($sign!(x, $r), $sign!(y, $r), $r::LOW, $r::HIGH), $t::BITS, $r::FULL);
+                $cgt $r -> $o |x, y| all_of_it(as_large($sign!(y, $r), $sign!(x, $r), $r::LOW, $r::HIGH) ^ $r::HIGH, $t::BITS, $r::FULL);
+                $tst $r -> $o |x, y| { let z = x & y; all_of_it(anything(z, $r::LOW, $r::HIGH), $t::BITS, $r::FULL) };
             }
+            pub fn $clt(a: $r, b: $r) -> $o { $cgt(b, a) }
+            pub fn $cle(a: $r, b: $r) -> $o { $cge(b, a) }
         )* };
     }
+    macro_rules! plain { ($x:ident, $r:ident) => { $x }; }
+    macro_rules! signed { ($x:ident, $r:ident) => { $x ^ $r::HIGH }; }
 
     integers! {
-        uint8x16_t [u8; 16] uint8x16_t [u8] vdupq_n_u8 vmovq_n_u8 vld1q_u8 vst1q_u8 vgetq_lane_u8 vsetq_lane_u8 vaddq_u8 vsubq_u8 vandq_u8 vorrq_u8 veorq_u8 vbicq_u8 vornq_u8 vceqq_u8 vcgtq_u8 vcgeq_u8 vcltq_u8 vcleq_u8 vtstq_u8;
-        uint16x8_t [u16; 8] uint16x8_t [u16] vdupq_n_u16 vmovq_n_u16 vld1q_u16 vst1q_u16 vgetq_lane_u16 vsetq_lane_u16 vaddq_u16 vsubq_u16 vandq_u16 vorrq_u16 veorq_u16 vbicq_u16 vornq_u16 vceqq_u16 vcgtq_u16 vcgeq_u16 vcltq_u16 vcleq_u16 vtstq_u16;
-        uint32x4_t [u32; 4] uint32x4_t [u32] vdupq_n_u32 vmovq_n_u32 vld1q_u32 vst1q_u32 vgetq_lane_u32 vsetq_lane_u32 vaddq_u32 vsubq_u32 vandq_u32 vorrq_u32 veorq_u32 vbicq_u32 vornq_u32 vceqq_u32 vcgtq_u32 vcgeq_u32 vcltq_u32 vcleq_u32 vtstq_u32;
-        uint64x2_t [u64; 2] uint64x2_t [u64] vdupq_n_u64 vmovq_n_u64 vld1q_u64 vst1q_u64 vgetq_lane_u64 vsetq_lane_u64 vaddq_u64 vsubq_u64 vandq_u64 vorrq_u64 veorq_u64 vbicq_u64 vornq_u64 vceqq_u64 vcgtq_u64 vcgeq_u64 vcltq_u64 vcleq_u64 vtstq_u64;
-        int8x16_t [i8; 16] uint8x16_t [u8] vdupq_n_s8 vmovq_n_s8 vld1q_s8 vst1q_s8 vgetq_lane_s8 vsetq_lane_s8 vaddq_s8 vsubq_s8 vandq_s8 vorrq_s8 veorq_s8 vbicq_s8 vornq_s8 vceqq_s8 vcgtq_s8 vcgeq_s8 vcltq_s8 vcleq_s8 vtstq_s8;
-        uint8x8_t [u8; 8] uint8x8_t [u8] vdup_n_u8 vmov_n_u8 vld1_u8 vst1_u8 vget_lane_u8 vset_lane_u8 vadd_u8 vsub_u8 vand_u8 vorr_u8 veor_u8 vbic_u8 vorn_u8 vceq_u8 vcgt_u8 vcge_u8 vclt_u8 vcle_u8 vtst_u8;
-        uint16x4_t [u16; 4] uint16x4_t [u16] vdup_n_u16 vmov_n_u16 vld1_u16 vst1_u16 vget_lane_u16 vset_lane_u16 vadd_u16 vsub_u16 vand_u16 vorr_u16 veor_u16 vbic_u16 vorn_u16 vceq_u16 vcgt_u16 vcge_u16 vclt_u16 vcle_u16 vtst_u16;
-        uint32x2_t [u32; 2] uint32x2_t [u32] vdup_n_u32 vmov_n_u32 vld1_u32 vst1_u32 vget_lane_u32 vset_lane_u32 vadd_u32 vsub_u32 vand_u32 vorr_u32 veor_u32 vbic_u32 vorn_u32 vceq_u32 vcgt_u32 vcge_u32 vclt_u32 vcle_u32 vtst_u32;
-        uint64x1_t [u64; 1] uint64x1_t [u64] vdup_n_u64 vmov_n_u64 vld1_u64 vst1_u64 vget_lane_u64 vset_lane_u64 vadd_u64 vsub_u64 vand_u64 vorr_u64 veor_u64 vbic_u64 vorn_u64 vceq_u64 vcgt_u64 vcge_u64 vclt_u64 vcle_u64 vtst_u64;
-        int8x8_t [i8; 8] uint8x8_t [u8] vdup_n_s8 vmov_n_s8 vld1_s8 vst1_s8 vget_lane_s8 vset_lane_s8 vadd_s8 vsub_s8 vand_s8 vorr_s8 veor_s8 vbic_s8 vorn_s8 vceq_s8 vcgt_s8 vcge_s8 vclt_s8 vcle_s8 vtst_s8;
+        uint8x16_t [u8; 16] "C16" u128 plain uint8x16_t [u8] vdupq_n_u8 vmovq_n_u8 vld1q_u8 vst1q_u8 vgetq_lane_u8 vsetq_lane_u8 vaddq_u8 vsubq_u8 vandq_u8 vorrq_u8 veorq_u8 vbicq_u8 vornq_u8 vceqq_u8 vcgtq_u8 vcgeq_u8 vcltq_u8 vcleq_u8 vtstq_u8;
+        uint16x8_t [u16; 8] "S<8" u128 plain uint16x8_t [u16] vdupq_n_u16 vmovq_n_u16 vld1q_u16 vst1q_u16 vgetq_lane_u16 vsetq_lane_u16 vaddq_u16 vsubq_u16 vandq_u16 vorrq_u16 veorq_u16 vbicq_u16 vornq_u16 vceqq_u16 vcgtq_u16 vcgeq_u16 vcltq_u16 vcleq_u16 vtstq_u16;
+        uint32x4_t [u32; 4] "L<4" u128 plain uint32x4_t [u32] vdupq_n_u32 vmovq_n_u32 vld1q_u32 vst1q_u32 vgetq_lane_u32 vsetq_lane_u32 vaddq_u32 vsubq_u32 vandq_u32 vorrq_u32 veorq_u32 vbicq_u32 vornq_u32 vceqq_u32 vcgtq_u32 vcgeq_u32 vcltq_u32 vcleq_u32 vtstq_u32;
+        uint64x2_t [u64; 2] "Q<2" u128 plain uint64x2_t [u64] vdupq_n_u64 vmovq_n_u64 vld1q_u64 vst1q_u64 vgetq_lane_u64 vsetq_lane_u64 vaddq_u64 vsubq_u64 vandq_u64 vorrq_u64 veorq_u64 vbicq_u64 vornq_u64 vceqq_u64 vcgtq_u64 vcgeq_u64 vcltq_u64 vcleq_u64 vtstq_u64;
+        int8x16_t [i8; 16] "c16" u128 signed uint8x16_t [u8] vdupq_n_s8 vmovq_n_s8 vld1q_s8 vst1q_s8 vgetq_lane_s8 vsetq_lane_s8 vaddq_s8 vsubq_s8 vandq_s8 vorrq_s8 veorq_s8 vbicq_s8 vornq_s8 vceqq_s8 vcgtq_s8 vcgeq_s8 vcltq_s8 vcleq_s8 vtstq_s8;
+        uint8x8_t [u8; 8] "C8" u64 plain uint8x8_t [u8] vdup_n_u8 vmov_n_u8 vld1_u8 vst1_u8 vget_lane_u8 vset_lane_u8 vadd_u8 vsub_u8 vand_u8 vorr_u8 veor_u8 vbic_u8 vorn_u8 vceq_u8 vcgt_u8 vcge_u8 vclt_u8 vcle_u8 vtst_u8;
+        uint16x4_t [u16; 4] "S<4" u64 plain uint16x4_t [u16] vdup_n_u16 vmov_n_u16 vld1_u16 vst1_u16 vget_lane_u16 vset_lane_u16 vadd_u16 vsub_u16 vand_u16 vorr_u16 veor_u16 vbic_u16 vorn_u16 vceq_u16 vcgt_u16 vcge_u16 vclt_u16 vcle_u16 vtst_u16;
+        uint32x2_t [u32; 2] "L<2" u64 plain uint32x2_t [u32] vdup_n_u32 vmov_n_u32 vld1_u32 vst1_u32 vget_lane_u32 vset_lane_u32 vadd_u32 vsub_u32 vand_u32 vorr_u32 veor_u32 vbic_u32 vorn_u32 vceq_u32 vcgt_u32 vcge_u32 vclt_u32 vcle_u32 vtst_u32;
+        uint64x1_t [u64; 1] "Q<1" u64 plain uint64x1_t [u64] vdup_n_u64 vmov_n_u64 vld1_u64 vst1_u64 vget_lane_u64 vset_lane_u64 vadd_u64 vsub_u64 vand_u64 vorr_u64 veor_u64 vbic_u64 vorn_u64 vceq_u64 vcgt_u64 vcge_u64 vclt_u64 vcle_u64 vtst_u64;
+        int8x8_t [i8; 8] "c8" u64 signed uint8x8_t [u8] vdup_n_s8 vmov_n_s8 vld1_s8 vst1_s8 vget_lane_s8 vset_lane_s8 vadd_s8 vsub_s8 vand_s8 vorr_s8 veor_s8 vbic_s8 vorn_s8 vceq_s8 vcgt_s8 vcge_s8 vclt_s8 vcle_s8 vtst_s8;
     }
 
-    lanes! {
-        vmaxq_u8 uint8x16_t -> uint8x16_t [u8; 16] |x, y| if x > y { x } else { y };
-        vminq_u8 uint8x16_t -> uint8x16_t [u8; 16] |x, y| if x < y { x } else { y };
-        vqsubq_u8 uint8x16_t -> uint8x16_t [u8; 16] |x, y| x.saturating_sub(y);
-        vqaddq_u8 uint8x16_t -> uint8x16_t [u8; 16] |x, y| x.saturating_add(y);
-        vmax_u8 uint8x8_t -> uint8x8_t [u8; 8] |x, y| if x > y { x } else { y };
-        vmin_u8 uint8x8_t -> uint8x8_t [u8; 8] |x, y| if x < y { x } else { y };
+    // The larger ones, wherever they are.
+    macro_rules! chosen {
+        ($($max:ident $min:ident $cge:ident $r:ident;)*) => { $(
+            pub fn $max(a: $r, b: $r) -> $r { $r(b.0 ^ ((a.0 ^ b.0) & $cge(a, b).0)) }
+            pub fn $min(a: $r, b: $r) -> $r { $r(a.0 ^ ((a.0 ^ b.0) & $cge(a, b).0)) }
+        )* };
     }
+    chosen! { vmaxq_u8 vminq_u8 vcgeq_u8 uint8x16_t; vmax_u8 vmin_u8 vcge_u8 uint8x8_t; }
+    pub fn vqsubq_u8(a: uint8x16_t, b: uint8x16_t) -> uint8x16_t { vsubq_u8(vmaxq_u8(a, b), b) }
+    pub fn vqaddq_u8(a: uint8x16_t, b: uint8x16_t) -> uint8x16_t { vaddq_u8(vminq_u8(a, vmvnq_u8(b)), b) }
 
-    pub fn vmvnq_u8(x: uint8x16_t) -> uint8x16_t { veorq_u8(x, vdupq_n_u8(255)) }
-    pub fn vmvn_u8(x: uint8x8_t) -> uint8x8_t { veor_u8(x, vdup_n_u8(255)) }
+    pub fn vmvnq_u8(x: uint8x16_t) -> uint8x16_t { uint8x16_t(x.0 ^ u128::MAX) }
+    pub fn vmvn_u8(x: uint8x8_t) -> uint8x8_t { uint8x8_t(x.0 ^ u64::MAX) }
 
     // Their number is a const parameter there, which rustc also lets callers write as the last argument.
     macro_rules! shifts {
-        ($($shr:ident $shl:ident $r:ident [$t:ident; $n:literal];)*) => { $(
-            pub fn $shr(x: $r, by: i32) -> $r {
-                let mut out = x.0;
-                let mut i = 0;
-                while i < $n {
-                    out[i] = if by as u32 >= $t::BITS { 0 } else { out[i] >> by };
-                    i += 1;
-                }
-                $r(out)
-            }
-            pub fn $shl(x: $r, by: i32) -> $r {
-                let mut out = x.0;
-                let mut i = 0;
-                while i < $n {
-                    out[i] = out[i] << by;
-                    i += 1;
-                }
-                $r(out)
-            }
+        ($($shr:ident $shl:ident $r:ident;)*) => { $(
+            pub fn $shr(x: $r, by: i32) -> $r { $r(to_right(x.0, by, $r::FULL, $r::ONES)) }
+            pub fn $shl(x: $r, by: i32) -> $r { $r(to_left(x.0, by, $r::FULL, $r::ONES)) }
         )* };
     }
 
     shifts! {
-        vshrq_n_u8 vshlq_n_u8 uint8x16_t [u8; 16];
-        vshrq_n_u16 vshlq_n_u16 uint16x8_t [u16; 8];
-        vshrq_n_u32 vshlq_n_u32 uint32x4_t [u32; 4];
-        vshrq_n_u64 vshlq_n_u64 uint64x2_t [u64; 2];
-        vshr_n_u8 vshl_n_u8 uint8x8_t [u8; 8];
+        vshrq_n_u8 vshlq_n_u8 uint8x16_t;
+        vshrq_n_u16 vshlq_n_u16 uint16x8_t;
+        vshrq_n_u32 vshlq_n_u32 uint32x4_t;
+        vshrq_n_u64 vshlq_n_u64 uint64x2_t;
+        vshr_n_u8 vshl_n_u8 uint8x8_t;
     }
 
     // Shifted right, and the lower half kept.
     pub fn vshrn_n_u16(x: uint16x8_t, by: i32) -> uint8x8_t {
-        let mut out = [0; 8];
-        let mut i = 0;
-        while i < 8 {
-            out[i] = (x.0[i] >> by) as u8;
-            i += 1;
-        }
-        uint8x8_t(out)
+        let one = (x.0 >> by) & 0x00ff_00ff_00ff_00ff_00ff_00ff_00ff_00ff;
+        let two = (one | one >> 8) & 0x0000_ffff_0000_ffff_0000_ffff_0000_ffff;
+        let four = (two | two >> 16) & 0x0000_0000_ffff_ffff_0000_0000_ffff_ffff;
+        uint8x8_t((four | four >> 32) as u64)
     }
     pub fn vmovn_u16(x: uint16x8_t) -> uint8x8_t { vshrn_n_u16(x, 0) }
 
     macro_rules! across {
         ($($add:ident $max:ident $min:ident $r:ident $t:ident;)*) => { $(
-            pub fn $add(x: $r) -> $t { x.0.iter().fold(0, |a, b| a.wrapping_add(*b)) }
-            pub fn $max(x: $r) -> $t { *x.0.iter().max().unwrap() }
-            pub fn $min(x: $r) -> $t { *x.0.iter().min().unwrap() }
+            pub fn $add(x: $r) -> $t { x.lanes().iter().fold(0, |a, b| a.wrapping_add(*b)) }
+            pub fn $max(x: $r) -> $t { *x.lanes().iter().max().unwrap() }
+            pub fn $min(x: $r) -> $t { *x.lanes().iter().min().unwrap() }
         )* };
     }
 
@@ -186,15 +202,16 @@ pub mod aarch64 {
     macro_rules! neighbours {
         ($($name:ident $r:ident [$t:ident; $n:literal] |$x:ident, $y:ident| $e:expr;)*) => { $(
             pub fn $name(a: $r, b: $r) -> $r {
+                let (a, b) = (a.lanes(), b.lanes());
                 let mut out = [0 as $t; $n];
                 let mut i = 0;
                 while i < $n {
-                    let from = if i < $n / 2 { &a.0 } else { &b.0 };
+                    let from = if i < $n / 2 { &a } else { &b };
                     let ($x, $y) = (from[2 * i % $n], from[2 * i % $n + 1]);
                     out[i] = $e;
                     i += 1;
                 }
-                $r(out)
+                $r::of(out)
             }
         )* };
     }
@@ -218,21 +235,37 @@ pub mod aarch64 {
     macro_rules! turned {
         ($($name:ident $r:ident [$n:literal] $k:literal;)*) => { $(
             pub fn $name(x: $r) -> $r {
-                let mut out = x.0;
+                let x = x.lanes();
+                let mut out = x;
                 let mut i = 0;
                 while i < $n {
-                    out[i] = x.0[i / $k * $k + $k - 1 - i % $k];
+                    out[i] = x[i / $k * $k + $k - 1 - i % $k];
                     i += 1;
                 }
-                $r(out)
+                $r::of(out)
             }
         )* };
     }
 
     turned! {
-        vrev16q_u8 uint8x16_t [16] 2; vrev32q_u8 uint8x16_t [16] 4; vrev64q_u8 uint8x16_t [16] 8;
-        vrev16_u8 uint8x8_t [8] 2; vrev32_u8 uint8x8_t [8] 4; vrev64_u8 uint8x8_t [8] 8;
-        vrev32q_u16 uint16x8_t [8] 2; vrev64q_u16 uint16x8_t [8] 4; vrev64q_u32 uint32x4_t [4] 2;
+        vrev32q_u8 uint8x16_t [16] 4; vrev64q_u8 uint8x16_t [16] 8;
+        vrev32_u8 uint8x8_t [8] 4; vrev64_u8 uint8x8_t [8] 8;
+        vrev64q_u16 uint16x8_t [8] 4;
+    }
+
+    // Neighbours swapped.
+    macro_rules! swapped {
+        ($($name:ident $r:ident $bits:ident [$t:ident];)*) => { $(
+            pub fn $name(x: $r) -> $r {
+                let first = $bits::MAX / ($r::FULL + 2);
+                $r((x.0 >> $t::BITS) & first | (x.0 & first) << $t::BITS)
+            }
+        )* };
+    }
+
+    swapped! {
+        vrev16q_u8 uint8x16_t u128 [u8]; vrev16_u8 uint8x8_t u64 [u8];
+        vrev32q_u16 uint16x8_t u128 [u16]; vrev64q_u32 uint32x4_t u128 [u32];
     }
 
     pub fn vcgez_s8(x: int8x8_t) -> uint8x8_t { vcge_s8(x, vdup_n_s8(0)) }
@@ -240,120 +273,85 @@ pub mod aarch64 {
     pub fn vcgezq_s8(x: int8x16_t) -> uint8x16_t { vcgeq_s8(x, vdupq_n_s8(0)) }
     pub fn vcltzq_s8(x: int8x16_t) -> uint8x16_t { vcltq_s8(x, vdupq_n_s8(0)) }
 
-    pub fn vqtbl1q_u8(table: uint8x16_t, at: uint8x16_t) -> uint8x16_t {
-        let mut out = [0; 16];
-        let mut i = 0;
-        while i < 16 {
-            if at.0[i] < 16 {
-                out[i] = table.0[at.0[i] as usize];
-            }
-            i += 1;
-        }
-        uint8x16_t(out)
-    }
+    pub fn vqtbl1q_u8(table: uint8x16_t, at: uint8x16_t) -> uint8x16_t { uint8x16_t::of(looked_up(table.lanes(), at.lanes())) }
+    #[rb("$2.map { |i| $1[i] || 0 }")]
+    fn looked_up(table: [u8; 16], at: [u8; 16]) -> [u8; 16];
 
     // From lane n of `a` on, and on into `b`.
+    #[rb("($1 >> $3) | (($2 << ($4 - $3)) & $5)")]
+    fn from_both<B>(a: B, b: B, by: u32, of: u32, all: B) -> B;
     macro_rules! ext {
-        ($($name:ident $r:ident [$n:literal];)*) => { $(
-            pub fn $name(a: $r, b: $r, n: i32) -> $r {
-                let mut out = a.0;
-                let mut i = 0;
-                while i < $n {
-                    let k = i + n as usize;
-                    out[i] = if k < $n { a.0[k] } else { b.0[k - $n] };
-                    i += 1;
-                }
-                $r(out)
-            }
+        ($($name:ident $r:ident [$t:ident] $bits:ident;)*) => { $(
+            pub fn $name(a: $r, b: $r, n: i32) -> $r { $r(from_both(a.0, b.0, n as u32 * $t::BITS, $bits::BITS, $bits::MAX)) }
         )* };
     }
 
     ext! {
-        vextq_u8 uint8x16_t [16]; vextq_u16 uint16x8_t [8]; vextq_u32 uint32x4_t [4]; vextq_u64 uint64x2_t [2];
-        vextq_s8 int8x16_t [16]; vext_u8 uint8x8_t [8];
+        vextq_u8 uint8x16_t [u8] u128; vextq_u16 uint16x8_t [u16] u128; vextq_u32 uint32x4_t [u32] u128; vextq_u64 uint64x2_t [u64] u128;
+        vextq_s8 int8x16_t [i8] u128; vext_u8 uint8x8_t [u8] u64;
     }
 
-    pub fn vcntq_u8(x: uint8x16_t) -> uint8x16_t {
-        let mut out = x.0;
-        let mut i = 0;
-        while i < 16 {
-            out[i] = out[i].count_ones() as u8;
-            i += 1;
-        }
-        uint8x16_t(out)
-    }
+    pub fn vcntq_u8(x: uint8x16_t) -> uint8x16_t { uint8x16_t::of(x.lanes().map(|lane| lane.count_ones() as u8)) }
 
-    // Halves of $half lanes each; and sums and products of narrow lanes in lanes twice as wide.
+    // Halves; and sums and products of narrow lanes in lanes twice as wide.
     macro_rules! halves {
-        ($($low:ident $high:ident $combine:ident $r:ident [$t:ident; $n:literal] $h:ident $half:literal;)*) => { $(
-            pub fn $low(x: $r) -> $h {
-                let mut out = [0 as $t; $half];
-                out.copy_from_slice(&x.0[..$half]);
-                $h(out)
-            }
-            pub fn $high(x: $r) -> $h {
-                let mut out = [0 as $t; $half];
-                out.copy_from_slice(&x.0[$half..]);
-                $h(out)
-            }
-            pub fn $combine(low: $h, high: $h) -> $r {
-                let mut out = [0 as $t; $n];
-                out[..$half].copy_from_slice(&low.0);
-                out[$half..].copy_from_slice(&high.0);
-                $r(out)
-            }
+        ($($low:ident $high:ident $combine:ident $r:ident $h:ident;)*) => { $(
+            pub fn $low(x: $r) -> $h { $h(x.0 as u64) }
+            pub fn $high(x: $r) -> $h { $h((x.0 >> 64) as u64) }
+            pub fn $combine(low: $h, high: $h) -> $r { $r(low.0 as u128 | (high.0 as u128) << 64) }
         )* };
     }
 
     halves! {
-        vget_low_u8 vget_high_u8 vcombine_u8 uint8x16_t [u8; 16] uint8x8_t 8;
-        vget_low_u16 vget_high_u16 vcombine_u16 uint16x8_t [u16; 8] uint16x4_t 4;
-        vget_low_u32 vget_high_u32 vcombine_u32 uint32x4_t [u32; 4] uint32x2_t 2;
-        vget_low_u64 vget_high_u64 vcombine_u64 uint64x2_t [u64; 2] uint64x1_t 1;
-        vget_low_s8 vget_high_s8 vcombine_s8 int8x16_t [i8; 16] int8x8_t 8;
+        vget_low_u8 vget_high_u8 vcombine_u8 uint8x16_t uint8x8_t;
+        vget_low_u16 vget_high_u16 vcombine_u16 uint16x8_t uint16x4_t;
+        vget_low_u32 vget_high_u32 vcombine_u32 uint32x4_t uint32x2_t;
+        vget_low_u64 vget_high_u64 vcombine_u64 uint64x2_t uint64x1_t;
+        vget_low_s8 vget_high_s8 vcombine_s8 int8x16_t int8x8_t;
     }
 
     macro_rules! widening {
         ($($addw:ident $addl:ident $mull:ident $mlal:ident $movl:ident $paddl:ident $padal:ident $h:ident $r:ident $w:ident [$t:ident; $n:literal];)*) => { $(
             pub fn $movl(x: $h) -> $w {
+                let x = x.lanes();
                 let mut out = [0 as $t; $n];
                 let mut i = 0;
                 while i < $n {
-                    out[i] = x.0[i] as $t;
+                    out[i] = x[i] as $t;
                     i += 1;
                 }
-                $w(out)
+                $w::of(out)
             }
             pub fn $addw(a: $w, b: $h) -> $w {
-                let mut out = a.0;
+                let (mut out, b) = (a.lanes(), b.lanes());
                 let mut i = 0;
                 while i < $n {
-                    out[i] = out[i].wrapping_add(b.0[i] as $t);
+                    out[i] = out[i].wrapping_add(b[i] as $t);
                     i += 1;
                 }
-                $w(out)
+                $w::of(out)
             }
             pub fn $addl(a: $h, b: $h) -> $w { $addw($movl(a), b) }
             pub fn $mlal(sum: $w, a: $h, b: $h) -> $w {
-                let mut out = sum.0;
+                let (mut out, a, b) = (sum.lanes(), a.lanes(), b.lanes());
                 let mut i = 0;
                 while i < $n {
-                    out[i] = out[i].wrapping_add(a.0[i] as $t * b.0[i] as $t);
+                    out[i] = out[i].wrapping_add(a[i] as $t * b[i] as $t);
                     i += 1;
                 }
-                $w(out)
+                $w::of(out)
             }
-            pub fn $mull(a: $h, b: $h) -> $w { $mlal($w([0; $n]), a, b) }
+            pub fn $mull(a: $h, b: $h) -> $w { $mlal($w(0), a, b) }
             pub fn $padal(sum: $w, x: $r) -> $w {
-                let mut out = sum.0;
+                let (mut out, x) = (sum.lanes(), x.lanes());
                 let mut i = 0;
                 while i < $n {
-                    out[i] = out[i].wrapping_add(x.0[2 * i] as $t + x.0[2 * i + 1] as $t);
+                    out[i] = out[i].wrapping_add(x[2 * i] as $t + x[2 * i + 1] as $t);
                     i += 1;
                 }
-                $w(out)
+                $w::of(out)
             }
-            pub fn $paddl(x: $r) -> $w { $padal($w([0; $n]), x) }
+            pub fn $paddl(x: $r) -> $w { $padal($w(0), x) }
         )* };
     }
 
@@ -405,7 +403,7 @@ pub mod aarch64 {
     #[allow(non_camel_case_types)]
     #[derive(Clone, Copy, Debug)]
     #[repr(C, align(16))]
-    pub struct poly64x2_t([u64; 2]);
+    pub struct poly64x2_t(u128);
     pub fn vmull_p64(a: p64, b: p64) -> p128 {
         let mut out = 0;
         let mut i = 0;
@@ -417,31 +415,31 @@ pub mod aarch64 {
         }
         out
     }
-    pub fn vmull_high_p64(a: poly64x2_t, b: poly64x2_t) -> p128 { vmull_p64(a.0[1], b.0[1]) }
-    pub fn vgetq_lane_p64(x: poly64x2_t, lane: i32) -> p64 { x.0[lane as usize] }
+    pub fn vmull_high_p64(a: poly64x2_t, b: poly64x2_t) -> p128 { vmull_p64((a.0 >> 64) as u64, (b.0 >> 64) as u64) }
+    pub fn vgetq_lane_p64(x: poly64x2_t, lane: i32) -> p64 { (x.0 >> (lane as u32 * 64)) as u64 }
     pub fn vreinterpretq_p64_u64(x: uint64x2_t) -> poly64x2_t { poly64x2_t(x.0) }
     pub fn vreinterpretq_u64_p64(x: poly64x2_t) -> uint64x2_t { uint64x2_t(x.0) }
-    pub fn vreinterpretq_u64_p128(x: p128) -> uint64x2_t { uint64x2_t([x as u64, (x >> 64) as u64]) }
-    pub fn vreinterpretq_p128_u64(x: uint64x2_t) -> p128 { x.0[0] as u128 | (x.0[1] as u128) << 64 }
+    pub fn vreinterpretq_u64_p128(x: p128) -> uint64x2_t { uint64x2_t(x) }
+    pub fn vreinterpretq_p128_u64(x: uint64x2_t) -> p128 { x.0 }
 
     // The same bits as other lanes. The first is the lowest, as the memory of these machines has it.
     macro_rules! views {
-        ($($name:ident $from:ident -> $to:ident [$t:ident; $n:literal];)*) => { $(
-            pub fn $name(x: $from) -> $to { $to(unsafe { std::mem::transmute(x.lanes()) }) }
+        ($($name:ident $from:ident -> $to:ident;)*) => { $(
+            pub fn $name(x: $from) -> $to { $to(x.0) }
         )* };
     }
 
     views! {
-        vreinterpretq_u16_u8 uint8x16_t -> uint16x8_t [u16; 8]; vreinterpretq_u32_u8 uint8x16_t -> uint32x4_t [u32; 4];
-        vreinterpretq_u64_u8 uint8x16_t -> uint64x2_t [u64; 2]; vreinterpretq_s8_u8 uint8x16_t -> int8x16_t [i8; 16];
-        vreinterpretq_u8_u16 uint16x8_t -> uint8x16_t [u8; 16]; vreinterpretq_u64_u16 uint16x8_t -> uint64x2_t [u64; 2];
-        vreinterpretq_u8_u32 uint32x4_t -> uint8x16_t [u8; 16]; vreinterpretq_u64_u32 uint32x4_t -> uint64x2_t [u64; 2];
-        vreinterpretq_u8_u64 uint64x2_t -> uint8x16_t [u8; 16]; vreinterpretq_u32_u64 uint64x2_t -> uint32x4_t [u32; 4];
-        vreinterpretq_u8_s8 int8x16_t -> uint8x16_t [u8; 16]; vreinterpretq_u16_u32 uint32x4_t -> uint16x8_t [u16; 8];
-        vreinterpretq_u32_u16 uint16x8_t -> uint32x4_t [u32; 4]; vreinterpretq_u16_u64 uint64x2_t -> uint16x8_t [u16; 8];
-        vreinterpret_u64_u8 uint8x8_t -> uint64x1_t [u64; 1]; vreinterpret_u8_u64 uint64x1_t -> uint8x8_t [u8; 8];
-        vreinterpret_u16_u8 uint8x8_t -> uint16x4_t [u16; 4]; vreinterpret_u32_u8 uint8x8_t -> uint32x2_t [u32; 2];
-        vreinterpret_s8_u8 uint8x8_t -> int8x8_t [i8; 8]; vreinterpret_u8_s8 int8x8_t -> uint8x8_t [u8; 8];
+        vreinterpretq_u16_u8 uint8x16_t -> uint16x8_t; vreinterpretq_u32_u8 uint8x16_t -> uint32x4_t;
+        vreinterpretq_u64_u8 uint8x16_t -> uint64x2_t; vreinterpretq_s8_u8 uint8x16_t -> int8x16_t;
+        vreinterpretq_u8_u16 uint16x8_t -> uint8x16_t; vreinterpretq_u64_u16 uint16x8_t -> uint64x2_t;
+        vreinterpretq_u8_u32 uint32x4_t -> uint8x16_t; vreinterpretq_u64_u32 uint32x4_t -> uint64x2_t;
+        vreinterpretq_u8_u64 uint64x2_t -> uint8x16_t; vreinterpretq_u32_u64 uint64x2_t -> uint32x4_t;
+        vreinterpretq_u8_s8 int8x16_t -> uint8x16_t; vreinterpretq_u16_u32 uint32x4_t -> uint16x8_t;
+        vreinterpretq_u32_u16 uint16x8_t -> uint32x4_t; vreinterpretq_u16_u64 uint64x2_t -> uint16x8_t;
+        vreinterpret_u64_u8 uint8x8_t -> uint64x1_t; vreinterpret_u8_u64 uint64x1_t -> uint8x8_t;
+        vreinterpret_u16_u8 uint8x8_t -> uint16x4_t; vreinterpret_u32_u8 uint8x8_t -> uint32x2_t;
+        vreinterpret_s8_u8 uint8x8_t -> int8x8_t; vreinterpret_u8_s8 int8x8_t -> uint8x8_t;
     }
 
     // SHA-1 and SHA-256, as the ARM manual has them. Apple's processors have these, and rustc says so.
@@ -457,32 +455,34 @@ pub mod aarch64 {
         (x, y)
     }
     pub fn vsha256hq_u32(abcd: uint32x4_t, efgh: uint32x4_t, wk: uint32x4_t) -> uint32x4_t {
-        uint32x4_t(sha256_rounds(abcd.0, efgh.0, wk.0).0)
+        uint32x4_t::of(sha256_rounds(abcd.lanes(), efgh.lanes(), wk.lanes()).0)
     }
     pub fn vsha256h2q_u32(efgh: uint32x4_t, abcd: uint32x4_t, wk: uint32x4_t) -> uint32x4_t {
-        uint32x4_t(sha256_rounds(abcd.0, efgh.0, wk.0).1)
+        uint32x4_t::of(sha256_rounds(abcd.lanes(), efgh.lanes(), wk.lanes()).1)
     }
     pub fn vsha256su0q_u32(a: uint32x4_t, b: uint32x4_t) -> uint32x4_t {
+        let (a, b) = (a.lanes(), b.lanes());
         let step = |x: u32, y: u32| (y.rotate_right(7) ^ y.rotate_right(18) ^ (y >> 3)).wrapping_add(x);
-        uint32x4_t([step(a.0[0], a.0[1]), step(a.0[1], a.0[2]), step(a.0[2], a.0[3]), step(a.0[3], b.0[0])])
+        uint32x4_t::of([step(a[0], a[1]), step(a[1], a[2]), step(a[2], a[3]), step(a[3], b[0])])
     }
     pub fn vsha256su1q_u32(a: uint32x4_t, b: uint32x4_t, c: uint32x4_t) -> uint32x4_t {
+        let (a, b, c) = (a.lanes(), b.lanes(), c.lanes());
         let step = |x: u32, y: u32, z: u32| (z.rotate_right(17) ^ z.rotate_right(19) ^ (z >> 10)).wrapping_add(x).wrapping_add(y);
-        let (p, q) = (step(a.0[0], b.0[1], c.0[2]), step(a.0[1], b.0[2], c.0[3]));
-        uint32x4_t([p, q, step(a.0[2], b.0[3], p), step(a.0[3], c.0[0], q)])
+        let (p, q) = (step(a[0], b[1], c[2]), step(a[1], b[2], c[3]));
+        uint32x4_t::of([p, q, step(a[2], b[3], p), step(a[3], c[0], q)])
     }
 
     macro_rules! sha1_rounds {
         ($($name:ident |$b:ident, $c:ident, $d:ident| $e:expr;)*) => { $(
             pub fn $name(abcd: uint32x4_t, e: u32, wk: uint32x4_t) -> uint32x4_t {
-                let (mut x, mut e) = (abcd.0, e);
-                for k in wk.0 {
+                let (mut x, mut e) = (abcd.lanes(), e);
+                for k in wk.lanes() {
                     let ($b, $c, $d) = (x[1], x[2], x[3]);
                     let next = e.wrapping_add(x[0].rotate_left(5)).wrapping_add($e).wrapping_add(k);
                     e = x[3];
                     x = [next, x[0], x[1].rotate_left(30), x[2]];
                 }
-                uint32x4_t(x)
+                uint32x4_t::of(x)
             }
         )* };
     }
@@ -493,11 +493,13 @@ pub mod aarch64 {
     }
     pub fn vsha1h_u32(e: u32) -> u32 { e.rotate_left(30) }
     pub fn vsha1su0q_u32(a: uint32x4_t, b: uint32x4_t, c: uint32x4_t) -> uint32x4_t {
-        uint32x4_t([a.0[0] ^ a.0[2] ^ c.0[0], a.0[1] ^ a.0[3] ^ c.0[1], a.0[2] ^ b.0[0] ^ c.0[2], a.0[3] ^ b.0[1] ^ c.0[3]])
+        let (a, b, c) = (a.lanes(), b.lanes(), c.lanes());
+        uint32x4_t::of([a[0] ^ a[2] ^ c[0], a[1] ^ a[3] ^ c[1], a[2] ^ b[0] ^ c[2], a[3] ^ b[1] ^ c[3]])
     }
     pub fn vsha1su1q_u32(a: uint32x4_t, b: uint32x4_t) -> uint32x4_t {
-        let t = [a.0[0] ^ b.0[1], a.0[1] ^ b.0[2], a.0[2] ^ b.0[3], a.0[3]];
-        uint32x4_t([t[0].rotate_left(1), t[1].rotate_left(1), t[2].rotate_left(1), t[3].rotate_left(1) ^ t[0].rotate_left(2)])
+        let (a, b) = (a.lanes(), b.lanes());
+        let t = [a[0] ^ b[1], a[1] ^ b[2], a[2] ^ b[3], a[3]];
+        uint32x4_t::of([t[0].rotate_left(1), t[1].rotate_left(1), t[2].rotate_left(1), t[3].rotate_left(1) ^ t[0].rotate_left(2)])
     }
 
     // ---- what `asm!` may say: `Parser::instructions` calls these ----
@@ -519,7 +521,7 @@ pub mod aarch64 {
         f32: |x| x.to_bits() as u128, |r| f32::from_bits(r as u32);
         u16: |x| x as u128, |r| r as u16;
         i16: |x| x as u16 as u128, |r| r as i16;
-        uint16x4_t: |x| lanes_of(&x.0.map(|h| h as u64), 16), |r| uint16x4_t([r as u16, (r >> 16) as u16, (r >> 32) as u16, (r >> 48) as u16]);
+        uint16x4_t: |x| x.0 as u128, |r| uint16x4_t(r as u64);
         float32x2_t: |x| lanes_of(&x.0.map(|s| s.to_bits() as u64), 32), |r| float32x2_t([lane_s(r, 0), lane_s(r, 1)]);
         float32x4_t: |x| lanes_of(&x.0.map(|s| s.to_bits() as u64), 32), |r| float32x4_t([lane_s(r, 0), lane_s(r, 1), lane_s(r, 2), lane_s(r, 3)]);
         float64x2_t: |x| lanes_of(&x.0.map(|d| d.to_bits()), 64), |r| float64x2_t([lane_d(r, 0), lane_d(r, 1)]);
