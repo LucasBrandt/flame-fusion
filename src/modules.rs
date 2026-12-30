@@ -725,6 +725,9 @@ impl Modules {
 
     // `segs` starting from what module `m` itself declares or imports.
     fn find(&self, m: usize, segs: &[String], as_mod: bool, seen: &mut Vec<(usize, String, bool)>) -> Option<Found> {
+        if segs.is_empty() {
+            return as_mod.then_some(Found::Module(m)); // `use *;` and `use ::*;`
+        }
         let name = &plain(&segs[0]).to_string();
         let through = segs.len() > 1 || as_mod;
         // The same name with something else behind it is no circle: `packed::Searcher` can be a

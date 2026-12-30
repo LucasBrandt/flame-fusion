@@ -85,13 +85,13 @@ pub fn parent_dir(path: &str) -> String {
 pub const DERIVES: [&str; 9] = ["Debug", "Clone", "Copy", "PartialEq", "Eq", "Hash", "PartialOrd", "Ord", "Default"];
 
 // Names that only matter to a program that cares how values lie in memory.
-const LOW: [&str; 55] = [
+const LOW: [&str; 56] = [
     "read_volatile", "write_volatile", "read_unaligned", "write_unaligned",
     "size_of", "size_of_val", "align_of", "align_of_val", "min_align_of", "min_align_of_val", "offset_of", "transmute", "transmute_copy", "MaybeUninit",
     "alloc", "dealloc", "realloc", "alloc_zeroed", "NonNull", "addr_of", "addr_of_mut", "from_raw_parts", "from_raw_parts_mut", "from_raw_parts_in",
     "as_ptr", "as_mut_ptr", "as_ptr_range", "as_mut_ptr_range", "spare_capacity_mut", "set_len", "new_uninit", "increment_strong_count", "decrement_strong_count", "into_non_null", "new_zeroed_slice", "new_uninit_slice", "new_zeroed",
     "type_name", "type_name_of_val", "TypeId", "align_to", "align_to_mut", "element_offset", "subslice_range", "substr_range",
-    "conjure_zst", "from_ref", "from_mut", "slice_from_raw_parts", "slice_from_raw_parts_mut", "copy_nonoverlapping", "swap_nonoverlapping", "as_mut_vec", "CStr", "CString",
+    "uninitialized", "conjure_zst", "from_ref", "from_mut", "slice_from_raw_parts", "slice_from_raw_parts_mut", "copy_nonoverlapping", "swap_nonoverlapping", "as_mut_vec", "CStr", "CString",
 ];
 
 // Those of them that are functions and nothing else, so that a program may well have its own.
@@ -1978,7 +1978,11 @@ impl Parser {
             let first = bounds.iter().find(|b| !matches!(b, Ty::Con(n, _) if AUTO.contains(&n.as_str()) || n == "Clone" || n == "Copy"));
             // Iterators, functions and futures are all of one type here.
             let one = |n: &str| n.starts_with("Fn") || n.starts_with("AsyncFn") || n.ends_with("Iterator") && n != "IntoIterator" || n.ends_with("Future");
-            let ours = !matches!(first, Some(Ty::Con(n, _)) if one(n) && !self.mods.traits.contains(n));
+            let ours = match first {
+                Some(Ty::Con(n, _)) => !one(n) || self.mods.traits.contains(n),
+                Some(_) => false,
+                None => true,
+            };
             if let (false, true, Some(list)) = (is_dyn, ours, self.impl_rets.as_mut()) {
                 let name = format!("impl#ret{}", list.len());
                 list.push(Generic { name: name.clone(), bounds, const_ty: None, default: None, maybe_unsized: false, called });
@@ -3161,8 +3165,12 @@ impl Parser {
         }
         let saved = self.no_struct;
         self.no_struct = false;
+        let constant = self.is("const");
         let first = self.expr();
         if self.eat(";") {
+            if constant && matches!(first.kind, ExprKind::Block(_)) {
+                self.prog.const_blocks.insert(first.id);
+            }
             let n = self.expr();
             self.expect(close);
             self.no_struct = saved;

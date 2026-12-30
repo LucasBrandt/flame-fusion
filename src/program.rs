@@ -887,6 +887,7 @@ impl Gen {
         self.places = user.places.clone();
         self.starts = user.starts.clone();
         self.async_bodies = user.async_bodies.clone();
+        self.const_blocks = user.const_blocks.clone();
         self.find_clashes(user);
         self.register(prelude, false);
         self.register(user, true);

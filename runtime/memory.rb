@@ -2104,7 +2104,7 @@ module Rust
     end
 
     def reinterpret_at(p, to) = p.cast(to).read.then { |y| y.frozen? && to.in_place? ? y.deep_dup : y }
-    def zeroed(type) = type.build(Bytes.new(Array.new(type.size, 0)), 0)
+    def zeroed(type, byte = 0) = type.build(Bytes.new(Array.new(type.size, byte)), 0)
 
     def set_len(list, n)
       if list.is_a?(::String)

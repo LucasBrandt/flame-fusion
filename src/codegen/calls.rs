@@ -995,6 +995,9 @@ impl Gen {
         }
         let mut parts = Vec::new();
         for t in [from, to] {
+            if matches!(t, Ty::Ref(_) | Ty::RefMut(_)) {
+                continue; // `transmute(&n)` is about where n is
+            }
             let many = con_name(t) == "Array";
             let item = if many { payload(t)[0].clone() } else { t.clone() };
             let n = con_name(&item);

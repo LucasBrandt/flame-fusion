@@ -117,6 +117,7 @@ pub struct Gen {
     pub split: HashSet<String>,
     pub places: HashMap<usize, (usize, usize)>,
     pub starts: HashMap<usize, (usize, usize)>,
+    pub const_blocks: HashSet<usize>,
     pub async_bodies: HashMap<(usize, usize), (usize, usize)>,
     pub polls: bool, // the program polls futures itself, and may do so too often
     pub sites: Sites,
@@ -947,8 +948,10 @@ impl Gen {
             ExprKind::Array(items, _) => format!("[{}]", self.vals(items).join(", ")),
             // `[LIST; 3]` makes a new one each time.
             ExprKind::Repeat(x, n, false) if matches!(&x.kind, ExprKind::Path(p) if self.name_of(&p.segs[0]).is_none()) && self.cx.has_drop_glue(&self.own_ty(x), 0) => {
-                format!("Array.new({}) {{ {} }}", self.rv(n), self.val(x))
+                let (n, x) = (self.rv(n), (self.val(x), matches!(&x.kind, ExprKind::Path(p) if self.is_const(p))));
+                if n == "0" && !x.1 { format!("(Rust.drop({}); [])", x.0) } else { format!("Array.new({}) {{ {} }}", n, x.0) }
             }
+            ExprKind::Repeat(x, n, false) if self.const_blocks.contains(&x.id) => format!("Array.new({}) {{ {} }}", self.rv(n), self.val(x)),
             ExprKind::Repeat(x, n, is_vec) => {
                 let mut v = self.val(x);
                 let mut first = String::new();

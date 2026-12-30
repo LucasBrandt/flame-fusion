@@ -2243,6 +2243,7 @@ impl mem {
     #[rb("$Z")] fn size_of_val<T>(x: &T) -> usize;
     #[rb("$A")] fn align_of_val<T>(x: &T) -> usize;
     #[low("Rust.zeroed($L0)")] #[rb("$D")] fn zeroed<T>() -> T;
+    #[cfg(low)] #[rb("Rust.zeroed($L0, 1)")] fn uninitialized<T>() -> T;
     #[rb("$A")] fn align_of<T>() -> usize;
     #[rb("$O")] fn offset_of<T>(field: &str) -> usize;
     #[rb("$T")] fn transmute<T, U>(x: T) -> U;

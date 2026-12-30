@@ -102,7 +102,7 @@ class Unit
     err if status != 0
   end
 
-  def cfgs = flags.each_cons(2).filter_map { |a, b| b if a == "--cfg" } + (test? ? ["test"] : [])
+  def cfgs = flags.flat_map { |f| f.split(/(?<=\A--cfg)=/) }.each_cons(2).filter_map { |a, b| b if a == "--cfg" } + (test? ? ["test"] : [])
 
   # Adds this and what it needs to the plan; => its number.
   def plan(lines, seen, dir)
