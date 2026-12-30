@@ -1,4 +1,4 @@
-# 4005 of 4238 pass, 216 cut short, 17 fail
+# 4018 of 4238 pass, 215 cut short, 5 fail
 adler2               2.0.0         6 / 6
 anyhow               1.0.93       70 / 70
 arrayvec             0.7.6        51 / 51
@@ -7,19 +7,7 @@ bit-set              0.8.0        23 / 23
 bit-vec              0.8.0        52 / 52
 bitflags             2.6.0        39 / 39
 byteorder            1.5.0       680 / 680
-bytes                1.8.0       148 / 162  2 cut, 12 fail
-    tests/test_bytes_odd_alloc.rs sanity_check_odd_allocator
-    tests/test_bytes_odd_alloc.rs test_bytes_clone_drop
-    tests/test_bytes_odd_alloc.rs test_bytes_from_vec_drop
-    tests/test_bytes_odd_alloc.rs test_bytes_into_vec
-    tests/test_bytes_odd_alloc.rs test_bytesmut_from_bytes_arc_1
-    tests/test_bytes_odd_alloc.rs test_bytesmut_from_bytes_arc_2
-    tests/test_bytes_odd_alloc.rs test_bytesmut_from_bytes_arc_offset
-    tests/test_bytes_odd_alloc.rs test_bytesmut_from_bytes_vec
-    tests/test_bytes_vec_alloc.rs test_bytes_advance
-    tests/test_bytes_vec_alloc.rs test_bytes_truncate
-    tests/test_bytes_vec_alloc.rs test_bytes_into_vec
-    tests/test_bytes_vec_alloc.rs test_bytes_truncate_and_advance
+bytes                1.8.0       161 / 162  1 cut
 cfg-if               1.0.0         3 / 3
 either               1.13.0        7 / 7
 fastrand             2.2.0        10 / 13   3 cut
