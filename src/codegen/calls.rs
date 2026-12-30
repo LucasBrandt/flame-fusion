@@ -419,12 +419,12 @@ impl Gen {
         if sig.rb.starts_with("Rust.ffi(\"pthread_") {
             self.wants_low = true; // a lock is where it is
         }
-        if sig.rb.starts_with("Rust.ffi(") && sig.rb.contains(":by_value") {
-            if self.cx.low {
-                let sig = self.by_value(sig);
-                return self.fill(&sig, recv, callee, args, ret);
-            }
-            self.wants_low = true;
+        if sig.rb.starts_with("Rust.ffi(") && !self.cx.low {
+            // What C is to look at, or gives back, has to be in memory.
+            self.wants_low = self.wants_low || sig.rb.contains("ptr") || sig.rb.contains(":by_value");
+        } else if sig.rb.starts_with("Rust.ffi(") && sig.rb.contains(":by_value") {
+            let sig = self.by_value(sig);
+            return self.fill(&sig, recv, callee, args, ret);
         }
         if let Some(why) = sig.rb.strip_prefix('?') {
             die(self.line, &format!("cannot call `{}`: {} is not supported", sig.name, why));

@@ -7042,7 +7042,7 @@ module Rust
 
     def find_libm(name, arity)
       type = name.end_with?("f") ? :f32 : :f64
-      ffi(name.to_s, [type] * arity, type)
+      ffi_raw(name.to_s, [type] * arity, type, nil)
     rescue LoadError, StandardError
       nil
     end
