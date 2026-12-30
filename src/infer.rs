@@ -204,6 +204,7 @@ pub struct Cx {
     pub names: Rc<Modules>,
     scope_of: Within,               // of the function being checked
     trait_of: String,               // the trait whose impl it is in, or whose default: that is in scope there
+    dotted: Cell<bool>,             // `x.name()` is being looked up, and not `T::name`
     strict: Cell<bool>,             // only the traits that are in scope there have methods
     scopes: RefCell<HashMap<Within, Rc<HashSet<String>>>>,
     bind: Vec<Option<Ty>>,
@@ -211,7 +212,7 @@ pub struct Cx {
     locals: Vec<Local>,
     looped: Vec<(Ty, usize)>, // what a `for` goes over before its type is known, and the line
     froms: Vec<(usize, Vec<usize>, Ty)>, // see `number_froms`: the path, the impls, the number
-    turned: Vec<(usize, Vec<usize>, Ty)>, // calls of `into` that several impls of the program could be: the call, the impls, what it gives
+    turned: Vec<(usize, Vec<usize>, Ty, Ty)>, // calls of `into` that several impls of the program could be: the call, the impls, on what, what it gives
     casts: Vec<(Ty, Ty)>, // what `p as *const _` leads from and to
     tries: Vec<(Ty, Ty)>, // for every `?`, the error it meets and the one it returns
     pending: Vec<Pending>,
@@ -315,6 +316,7 @@ impl Cx {
     // ---- functions ----
 
     fn clear(&mut self) {
+        self.dotted.set(false);
         self.locals = Vec::new();
         self.bind = Vec::new();
         self.kinds = Vec::new();
@@ -507,12 +509,7 @@ impl Cx {
                 die(line, &format!("cannot iterate over `{}`", show(&self.full(&t))));
             }
         }
-        for (at, ids, gives) in std::mem::take(&mut self.turned) {
-            let id = ids.iter().copied().find(|i| self.matches(&self.sigs[*i].ret, &gives, &mut HashMap::new()));
-            if let (Some(id), Some(res)) = (id, self.res.get_mut(&at)) {
-                res.callee.sig = id;
-            }
-        }
+        self.solve_turned(true);
         for (at, ids, arg) in std::mem::take(&mut self.froms) {
             let arg = self.full(&arg);
             if let (Some(id), Some(c)) = (ids.iter().find(|i| self.sigs[**i].params[0] == arg), self.calls.get_mut(&at)) {

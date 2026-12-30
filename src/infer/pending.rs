@@ -11,7 +11,30 @@ impl Cx {
         }
     }
 
+    // Which of several `impl Into<..>` it is, as soon as enough is known of what comes out; at the end the first that fits.
+    pub(super) fn solve_turned(&mut self, last: bool) {
+        for (at, mut ids, on, gives) in std::mem::take(&mut self.turned) {
+            ids.retain(|i| {
+                let s = &self.sigs[*i];
+                let mut map = HashMap::new();
+                self.matches(&s.self_ty, &on, &mut map) && self.matches(&subst(&s.ret, &map), &gives, &mut map)
+            });
+            if ids.is_empty() || ids.len() > 1 && !last {
+                self.turned.push((at, ids, on, gives));
+                continue;
+            }
+            let i = self.inst(ids[0], Some(on), &Vec::new());
+            self.unify(&i.ret, &gives);
+            if let Some(res) = self.res.get_mut(&at) {
+                res.callee = i.callee;
+            }
+        }
+    }
+
     pub(super) fn solve_pending(&mut self) {
+        if !self.turned.is_empty() {
+            self.solve_turned(false);
+        }
         let mut rounds = 0;
         while !self.pending.is_empty() && rounds < 6 {
             let todo = std::mem::take(&mut self.pending);

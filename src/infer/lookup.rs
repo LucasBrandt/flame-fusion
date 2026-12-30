@@ -223,8 +223,8 @@ impl Cx {
         let mut from_traits = Vec::new();
         for id in self.under(&key, name) {
             let s = &self.sigs[id];
-            if s.in_trait {
-                continue;
+            if s.in_trait || self.dotted.get() && s.self_kind == SelfKind::Static {
+                continue; // (`x.extend(..)` is never a function without a `self`)
             }
             if !self.can_call(&s.trait_name) {
                 continue;
@@ -304,7 +304,7 @@ impl Cx {
         let for_any = if self.for_any.contains(name) || self.unread.contains(name) { blanket_keys(&t) } else { Vec::new() };
         for id in for_any.iter().flat_map(|k| self.under(k, name)) {
             let s = &self.sigs[id];
-            if !self.can_call(&s.trait_name) {
+            if !self.can_call(&s.trait_name) || self.dotted.get() && s.self_kind == SelfKind::Static {
                 continue;
             }
             let mut map = HashMap::new();
@@ -315,7 +315,8 @@ impl Cx {
         if let Some(ts) = self.trait_methods.get(name) {
             for tr in ts.iter().filter(|tr| self.can_call(tr)) {
                 if self.implements(&t, tr) {
-                    let ids = self.under(tr, name);
+                    let mut ids = self.under(tr, name);
+                    ids.retain(|i| !self.dotted.get() || self.sigs[*i].self_kind != SelfKind::Static);
                     if !ids.is_empty() {
                         return ids;
                     }
@@ -949,7 +950,9 @@ impl Cx {
             }
         }
         self.vouched.replace(promised);
+        self.dotted.set(true);
         let found = self.search_everywhere(ty, name, line);
+        self.dotted.set(false);
         self.vouched.borrow_mut().clear();
         found
     }

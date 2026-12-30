@@ -131,7 +131,7 @@ impl Cx {
             let of = self.sigs[res.callee.sig].trait_name.clone();
             let mut ids = self.lookup_all(&res.recv, name);
             ids.retain(|i| self.sigs[*i].user && self.sigs[*i].trait_name == of && !self.sigs[*i].in_trait);
-            if ids.len() > 1 && ids.iter().all(|i| self.sigs[*i].generics.is_empty()) {
+            if ids.len() > 1 {
                 let gives = match (&want, result_args(&self.sigs[ids[0]].ret)) {
                     (Some(w), _) => w.clone(),
                     (None, Some(first)) => {
@@ -141,14 +141,10 @@ impl Cx {
                     }
                     _ => self.fresh(),
                 };
-                ids.retain(|i| self.matches(&self.sigs[*i].ret, &gives, &mut HashMap::new()));
-                if let [id] = ids.as_slice() {
-                    res.callee.sig = *id;
-                } else {
-                    self.turned.push((e.id, ids, gives.clone()));
-                    self.res.insert(e.id, res);
-                    return gives;
-                }
+                self.turned.push((e.id, ids, res.recv.clone(), gives.clone()));
+                self.res.insert(e.id, res);
+                self.solve_turned(false);
+                return gives;
             }
         }
         if let (true, true, true, Some(w)) = (args.is_empty(), name == "as_ref" || name == "as_mut", self.sigs[res.callee.sig].user, &want) {
