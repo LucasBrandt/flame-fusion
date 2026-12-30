@@ -1003,6 +1003,9 @@ impl Parser {
         if attrs.has("global_allocator") {
             die(self.line(), "a global allocator would have to see every allocation, but Ruby makes them its own way");
         }
+        if attrs.text("link_section").is_some_and(|s| ["init_array", "mod_init_func", "fini_array", "mod_term_func", ".CRT$X"].iter().any(|w| s.contains(w))) {
+            die(self.line(), "a function that runs before `main`, or after it, would have to be started by the linker, and there is none");
+        }
         let rb = attrs.text("rb").unwrap_or_default();
         let mut derives: Vec<String> = Vec::new();
         for a in attrs.list.iter().filter(|a| a.name == "derive") {
