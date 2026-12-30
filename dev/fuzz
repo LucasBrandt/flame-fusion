@@ -10,6 +10,7 @@
   dev/fuzz iters 0 300     iterators in chains, from both ends, cut short, with a panic at each step: dev/fuzzers/iters.py
   dev/fuzz places 0 300    `&mut` into all kinds of things, swapped, replaced and split; slices, text and indexes: dev/fuzzers/places.py
   dev/fuzz names 0 300     things called like each other, like Ruby's, or like what the compiler makes up: dev/fuzzers/names.py
+  dev/fuzz types 0 300     what types are called and which are the same, lifetimes included: dev/fuzzers/types_.py
   dev/fuzz closures 0 300  what closures take along and how, where they are kept, when it is dropped: dev/fuzzers/closures.py
   dev/fuzz generics 0 300  traits with arguments, operators between types, From and Into, `?`, const generics: dev/fuzzers/generics.py
   dev/fuzz patterns 0 300  patterns, guards, let-else, breaks with values, temporaries of conditions: dev/fuzzers/patterns.py
@@ -466,8 +467,9 @@ from generics import Generics
 from patterns import Patterns
 from formats import Formats
 from futures import Futures
+from types_ import Types
 
-KINDS = {"order": Order, "drops": Drops, "panics": Panics, "numbers": Numbers, "bounds": Bounds, "impls": Impls, "iters": Iters, "places": Places, "names": Names, "closures": Closures, "generics": Generics, "patterns": Patterns, "formats": Formats, "futures": Futures}
+KINDS = {"order": Order, "drops": Drops, "panics": Panics, "numbers": Numbers, "bounds": Bounds, "impls": Impls, "iters": Iters, "places": Places, "names": Names, "types": Types, "closures": Closures, "generics": Generics, "patterns": Patterns, "formats": Formats, "futures": Futures}
 ALLOW = [x for lint in ("arithmetic_overflow", "unconditional_panic", "overflowing_literals") for x in ("-A", lint)]
 
 

@@ -39,6 +39,89 @@ pub fn bound_by(t: Ty, quals: &str, bound: &str) -> Ty {
     }
 }
 
+// `type F<'a, T> = fn(&'a T, T)`: what was left out in the argument of an `F<'_, &u8>` is one lifetime, wherever F uses it, and it
+// belongs to the function type that the F is written in, so many of them deep, and not to F's own: `'_2_7`.
+pub fn left_out(depth: usize, number: usize) -> String {
+    format!("'_{}_{}", depth, number)
+}
+
+fn depth_of(life: &str) -> Option<usize> {
+    life.strip_prefix("'_")?.split_once('_')?.0.parse().ok()
+}
+
+// A trait object of which the parser's own words are gone: see `settle`.
+pub fn is_settled_object(t: &Ty) -> bool {
+    matches!(t, Ty::Con(n, args) if n.starts_with("dyn ") && !args.iter().any(|a| is_mark(a, "='")))
+}
+
+fn is_object(t: &Ty) -> bool {
+    match t {
+        Ty::Con(n, args) => n.starts_with("dyn ") || n == "dynfn" || is_mere_mark(n, args) && is_object(&args[0]),
+        Ty::Tag(n, x) => is_life(n) && !n.starts_with("'+") && n != FOREIGN && is_object(x), // `dyn Tr<'a>`
+        _ => false,
+    }
+}
+
+// A trait object behind a reference lasts as long as that, wherever it is.
+fn behind_ref(t: &Ty, homes: &Homes, next: &dyn Fn() -> String) -> Ty {
+    match t {
+        _ if is_object(t) => with_lives_of_object(t, homes, next),
+        Ty::Con(n, args) if passes_on(n, t) => Ty::Con(n.clone(), args.iter().map(|a| behind_ref(a, homes, next)).collect()),
+        _ => with_all_lives(t, homes, next),
+    }
+}
+
+// Does what is around this count for a trait object in it? For what has a syntax of its own it does. (A Vec is written like any
+// type, a slice is not.)
+fn passes_on(name: &str, t: &Ty) -> bool {
+    matches!(name, "*ptr" | "tuple" | "Array") || is_slice(t)
+}
+
+fn with_lives_of_object(t: &Ty, homes: &Homes, next: &dyn Fn() -> String) -> Ty {
+    match t {
+        Ty::Con(n, args) if is_mere_mark(n, args) && n != "dynfn" => {
+            let first = with_lives_of_object(&args[0], homes, next);
+            Ty::Con(n.clone(), std::iter::once(first).chain(args[1..].iter().cloned()).collect())
+        }
+        Ty::Tag(n, x) => {
+            let named: Vec<String> = n.split(' ').map(|l| if l == "'_" { next() } else { l.to_string() }).collect();
+            Ty::Tag(named.join(" "), Box::new(with_parts(x, &|x| with_all_lives(x, homes, next))))
+        }
+        _ => match count(t, homes) {
+            0 => with_parts(t, &|x| with_all_lives(x, homes, next)),
+            n => Ty::Tag((0..n).map(|_| next()).collect::<Vec<_>>().join(" "), Box::new(with_parts(t, &|x| with_all_lives(x, homes, next)))),
+        },
+    }
+}
+
+// The same type with names for all that was left out, each made by `next`.
+pub fn with_all_lives(t: &Ty, homes: &Homes, next: &dyn Fn() -> String) -> Ty {
+    let inside = |x: &Ty| with_parts(x, &|x| with_all_lives(x, homes, next));
+    match t {
+        Ty::Tag(n, _) if n == FOREIGN => t.clone(),
+        // How long a trait object lasts is decided here as well: what is around it in the alias does not matter.
+        _ if is_object(t) => Ty::Tag("'+'static".to_string(), Box::new(with_lives_of_object(t, homes, next))),
+        Ty::Tag(n, x) if is_life(n) => {
+            let named: Vec<String> = n.split(' ').map(|l| if l == "'_" { next() } else if l == "'+'_" { format!("'+{}", next()) } else { l.to_string() }).collect();
+            let x = match &**x {
+                x if n.starts_with("'+") => with_lives_of_object(x, homes, next),
+                Ty::Ref(x) => ref_to(behind_ref(x, homes, next)),
+                Ty::RefMut(x) => mut_to(behind_ref(x, homes, next)),
+                x => inside(x),
+            };
+            Ty::Tag(named.join(" "), Box::new(x))
+        }
+        // Settled already: what was left out there is that function's.
+        Ty::Fn(_, _) => inside(t),
+        Ty::Ref(x) => Ty::Tag(next(), Box::new(ref_to(behind_ref(x, homes, next)))),
+        Ty::RefMut(x) => Ty::Tag(next(), Box::new(mut_to(behind_ref(x, homes, next)))),
+        _ => match count(t, homes) {
+            0 => inside(t),
+            n => Ty::Tag((0..n).map(|_| next()).collect::<Vec<_>>().join(" "), Box::new(inside(t))),
+        },
+    }
+}
+
 pub fn is_life(tag: &str) -> bool {
     tag.starts_with('\'')
 }
@@ -66,6 +149,13 @@ pub fn rename(t: &Ty, names: &HashMap<String, String>) -> Ty {
             }).collect();
             Ty::Tag(new.join(" "), Box::new(rename(x, names)))
         }
+        // `for<'b> Tr<'a, 'b>`, as the parser leaves it: those of its own `for` hide others.
+        Ty::Con(n, args) if n == "='" => {
+            let (bound, given) = name_in(&args[0]).split_once('|').unwrap();
+            let own: Vec<&str> = bound.split(' ').collect();
+            let new: Vec<String> = given.split(' ').map(|l| names.get(l).filter(|_| !own.contains(&l)).cloned().unwrap_or(l.to_string())).collect();
+            con1(n, con(&format!("{}|{}", bound, new.join(" "))))
+        }
         _ => with_parts(t, &|x| rename(x, names)),
     }
 }
@@ -88,21 +178,25 @@ struct Settling<'a> {
     homes: &'a Homes,
     bound: Vec<String>,
     function: bool,       // and then what is left out is bound here
+    nested: bool,         // in a function type further inside
+    further: Vec<String>, // the same as `inputs` from there: only an alias can have brought those that count, and then there are no others
     inputs: Vec<String>,  // of the arguments, for a result that says none
     in_result: bool,
     seen: Vec<String>,
     places: Vec<String>,
     fresh: usize,
-    open: bool, // there is a `_`
+    open: bool, // there is one of std's iterators in it, of which nobody keeps the lifetimes
+    depth: usize, // how many function types and trait objects this is in, itself included
 }
 
 impl Settling<'_> {
     // Which lifetime is meant by this one at a place.
     fn meant(&mut self, name: &str) -> String {
         match name {
-            "'_" if !self.function => name.to_string(),
-            "'_" if self.in_result => {
-                let mut all = self.inputs.clone();
+            "'_" if !self.function || self.nested => name.to_string(),
+            _ if name != "'_" && !self.owns(name) => name.to_string(),
+            _ if self.in_result => {
+                let mut all = if self.inputs.is_empty() { self.further.clone() } else { self.inputs.clone() };
                 all.dedup();
                 if all.len() == 1 { all.remove(0) } else { "'static".to_string() }
             }
@@ -114,12 +208,17 @@ impl Settling<'_> {
         }
     }
 
+    // Is this one that was left out somewhere in this function type? See `left_out`.
+    fn owns(&self, name: &str) -> bool {
+        self.function && depth_of(name).is_some_and(|d| d >= self.depth)
+    }
+
     // => what an outer `for` still has to see of it.
     fn life(&mut self, name: String, place: &str) -> String {
         if name != TAKEN && !self.in_result {
-            self.inputs.push(name.clone());
+            if self.nested { self.further.push(name.clone()) } else { self.inputs.push(name.clone()) }
         }
-        let mine = self.bound.contains(&name) || name[1..].starts_with(|c: char| c.is_ascii_digit());
+        let mine = self.bound.contains(&name) || self.owns(&name) || name[1..].starts_with(|c: char| c.is_ascii_digit());
         if !mine {
             return name;
         }
@@ -145,12 +244,13 @@ impl Settling<'_> {
                 Ty::Con(n.clone(), std::iter::once(first).chain(args[1..].iter().cloned()).collect())
             }
             Ty::Con(n, _) => {
-                self.open = self.open || n == "_" || n == "Iter";
-                if let (true, Some(near)) = (n.starts_with("dyn "), near) {
-                    return self.object(t, place, near);
+                self.open = self.open || n == "Iter"; // (what a `_` stands for is never bound here)
+                if let (Some(near), Ty::Con(_, args), true) = (near, t, passes_on(n, t)) {
+                    let inner = args.iter().enumerate().map(|(i, a)| self.walk(a, &format!("{}.{}", place, i), Some(near))).collect();
+                    return Ty::Con(n.clone(), inner);
                 }
                 let left_out = vec!["'_".to_string(); count(t, self.homes)];
-                self.with_lives(t, place, left_out, None)
+                self.with_lives(t, place, left_out, near)
             }
             Ty::Ref(_) | Ty::RefMut(_) => self.with_lives(t, place, vec!["'_".to_string()], None),
             Ty::Fn(_, _) => self.parts(t, place),
@@ -166,7 +266,10 @@ impl Settling<'_> {
 
     fn with_lives(&mut self, t: &Ty, place: &str, lives: Vec<String>, near: Option<&str>) -> Ty {
         if let (Ty::Con(n, _), Some(near)) = (t, near) {
-            if n.starts_with("dyn ") {
+            // What the trait says comes first, if that is `'static`.
+            let lasting = n.strip_prefix("dyn ").and_then(|tr| self.homes.lasting.get(tr));
+            let forever = lasting.is_some_and(|l| l.forever || l.by.iter().any(|i| lives.get(*i).is_some_and(|l| l == "'static")));
+            if n.starts_with("dyn ") && !forever {
                 let lasts = self.life(near.to_string(), &format!("{}+", place));
                 return Ty::Tag(format!("'+{}", lasts), Box::new(self.with_lives(t, place, lives, None)));
             }
@@ -188,10 +291,10 @@ impl Settling<'_> {
             Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().enumerate().map(|(i, a)| self.walk(a, &format!("{}.{}", place, i), None)).collect()),
             // Of a function inside of this one only what is not its own.
             Ty::Fn(args, r) => {
-                let outer = std::mem::take(&mut self.function);
+                let outer = std::mem::replace(&mut self.nested, true);
                 let args = args.iter().enumerate().map(|(i, a)| self.walk(a, &format!("{}.{}", place, i), None)).collect();
                 let r = self.walk(r, &format!("{}.r", place), None);
-                self.function = outer;
+                self.nested = outer;
                 Ty::Fn(args, Box::new(r))
             }
             _ => t.clone(),
@@ -201,8 +304,8 @@ impl Settling<'_> {
 
 // All lifetimes of a function type or trait object that has just been lowered: those that its own `for` binds become a part of the
 // type, and the others stay for whatever it is in.
-pub fn settle(t: &Ty, homes: &Homes) -> Ty {
-    let mut s = Settling { homes, bound: Vec::new(), function: false, inputs: Vec::new(), in_result: false, seen: Vec::new(), places: Vec::new(), fresh: 0, open: false };
+pub fn settle(t: &Ty, homes: &Homes, depth: usize) -> Ty {
+    let mut s = Settling { homes, bound: Vec::new(), function: false, nested: false, inputs: Vec::new(), further: Vec::new(), in_result: false, seen: Vec::new(), places: Vec::new(), fresh: 0, open: false, depth };
     match t {
         Ty::Fn(args, r) => {
             let Ty::Con(n, how) = &**r else { return t.clone() };

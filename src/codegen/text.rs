@@ -402,7 +402,7 @@ impl Gen {
             if raw && borrowed {
                 die(a.line, "printing `&mut` references and raw pointers in one `{:?}` is not supported");
             }
-            if !is_con(&t, "*ptr") && !seen.contains(&show(&t)) {
+            if !is_con(&t, "*ptr") && !is_con(&t, "PhantomData") && !seen.contains(&show(&t)) {
                 seen.push(show(&t));
                 if let Ty::Ref(x) | Ty::RefMut(x) = &t {
                     todo.push(*x.clone());

@@ -1,6 +1,5 @@
-# 3254 of 3259 pass, 2 rejected, 2 refused while running, 1 wrong of rust-1.101.0
+# 3255 of 3259 pass, 1 rejected, 2 refused while running, 1 wrong of rust-1.101.0
 alloc::vec::test_box_zero_allocator reject: no conversion from `std::BoxIn<[()], &ZstTracker>` to `std::VecIn<(), &ZstTracker>` (tests/vec.rs:2849)
-core::any::dyn_type_name reject: Verneuil does not know what rustc calls a `dyn Fn` (tests/any.rs:142)
 core::iter::adapters::zip::test_nested_zip_panic_safety wrong: panicked at tests/iter/adapters/zip.rs:317:5: | assertion `left == right` failed | left: 3 | right: 2
 core::slice::select_nth_unstable refuse: error: took more than 15 seconds
 std_type_name_unsized::type_name_unsized refuse: error: Verneuil does not know what rustc calls a function

@@ -1,0 +1,50 @@
+fn(&'_ u8) -> &'_ mut &'_ u8
+fn(&'_ u8) -> (lifetimes_in_types::li::S0, &'_ mut &'_ u8)
+fn(&'_ u8, fn(&'_ u8)) -> &'_ u8
+fn(&'_ u8, fn(u8)) -> &'_ u8
+fn(&'_ str) -> &'_ str
+fn(fn(&'_ &'_ lifetimes_in_types::li::S0, &'_ lifetimes_in_types::li::S0) -> &'_ &'_ lifetimes_in_types::li::S0)
+fn(fn(&'_ lifetimes_in_types::li::S0, lifetimes_in_types::li::S0) -> &'_ lifetimes_in_types::li::S0, (&'_ u8, fn(&'_ u8, &'_ &'_ u8)))
+fn(&'_ u8) -> fn(&'_ &'_ lifetimes_in_types::li::S0, &'_ lifetimes_in_types::li::S0) -> &'_ &'_ lifetimes_in_types::li::S0
+fn(core::option::Option<&'_ u8>, *const fn(&'_ u8)) -> &'_ str
+fn(&'_ *mut (dyn lifetimes_in_types::lj::T1<'_> + '_))
+fn(&'_ u8, *mut dyn lifetimes_in_types::lj::T1<'_>)
+fn(&'_ u8, *mut dyn lifetimes_in_types::lj::T1<'_>)
+dyn lifetimes_in_types::lj::T3<core::pin::Pin<&'_ mut *mut (dyn lifetimes_in_types::lj::T1<'_> + '_)>>
+fn(&'_ lifetimes_in_types::lj::W<dyn lifetimes_in_types::lj::T1<'_>>)
+fn(&'_ core::option::Option<alloc::boxed::Box<dyn lifetimes_in_types::lj::T1<'_>>>)
+fn(&'_ (u8, *const (dyn lifetimes_in_types::lj::T1<'_> + '_)))
+fn(&'_ [alloc::boxed::Box<dyn lifetimes_in_types::lj::T1<'_>>])
+fn(&'_ &'_ (dyn lifetimes_in_types::lj::T1<'_> + '_))
+fn(&'_ core::pin::Pin<alloc::boxed::Box<dyn lifetimes_in_types::lj::T1<'_>>>)
+fn(&'_ *const *const (dyn lifetimes_in_types::lj::T1<'_> + '_))
+fn(core::pin::Pin<&'_ (dyn lifetimes_in_types::lj::T1<'_> + '_)>)
+fn(&&'_ (dyn lifetimes_in_types::lj::T1<'_> + '_))
+fn(&'_ (dyn core::ops::function::Fn() + core::marker::Send + '_))
+fn(&'_ *mut (dyn core::ops::function::Fn() + '_))
+fn(fn(&&'_ mut (dyn lifetimes_in_types::lk::T1<'_> + '_), &'_ mut (dyn lifetimes_in_types::lk::T1<'_> + '_)) -> &&'_ mut (dyn lifetimes_in_types::lk::T1<'_> + '_), &'_ u8)
+fn(fn(&&'_ mut (dyn lifetimes_in_types::lk::T1<'_> + '_), &'_ mut (dyn lifetimes_in_types::lk::T1<'_> + '_)) -> &&'_ mut (dyn lifetimes_in_types::lk::T1<'_> + '_), &'_ u8)
+fn(fn(&&'_ mut (dyn lifetimes_in_types::lk::T1<'_> + '_), &'_ mut (dyn lifetimes_in_types::lk::T1<'_> + '_)) -> &&'_ mut (dyn lifetimes_in_types::lk::T1<'_> + '_), &'_ u8)
+fn(fn(&&'_ mut (dyn lifetimes_in_types::lk::T1<'_> + '_), &'_ mut (dyn lifetimes_in_types::lk::T1<'_> + '_)) -> &&'_ mut (dyn lifetimes_in_types::lk::T1<'_> + '_))
+fn(fn(&&'_ mut (dyn core::marker::Send + '_), &'_ mut (dyn core::marker::Send + '_)) -> &&'_ mut (dyn core::marker::Send + '_))
+fn(&'_ dyn core::any::Any)
+fn(&'_ dyn lifetimes_in_types::ll::St)
+fn(&'_ dyn lifetimes_in_types::ll::Sub)
+fn(&'_ dyn lifetimes_in_types::ll::Sa)
+fn(&'_ (dyn lifetimes_in_types::ll::Pl + '_))
+fn(&'_ (dyn lifetimes_in_types::ll::Li<'_> + '_))
+fn(alloc::boxed::Box<dyn lifetimes_in_types::ll::Li<'_>>)
+fn(&'_ dyn lifetimes_in_types::ll::Li<'_>)
+fn(alloc::boxed::Box<dyn lifetimes_in_types::ll::L2<'_, '_>>)
+fn(alloc::boxed::Box<dyn lifetimes_in_types::ll::L2<'_, '_>>)
+fn(&'_ dyn lifetimes_in_types::ll::W2<u8>)
+fn(&'_ dyn lifetimes_in_types::ll::Bo<'_>)
+fn(&'_ dyn core::any::Any + core::marker::Send)
+fn(alloc::boxed::Box<dyn lifetimes_in_types::ll::Up<'_>>)
+false true
+false true
+false true
+true true
+true true
+true
+false

@@ -89,6 +89,8 @@ be, and names that the compiler looks for itself belong in `ASKED`.
   do different things, and so `Pin`, `also` (`dyn Error + Send`) and `atomic` become marks with impls of their own, like Box.
   `--named` and `--apart` force it, and every test that survives `--low` survives both (two do not: `impls_side_by_side_2`, `refused_places`). New knowledge about types that most programs cannot see belongs there: it costs
   nobody else anything.
+- Which lifetimes a function type or trait object binds follows rustc's rules for what was left out, in arguments, results, aliases and behind
+  references (`src/lifetimes.rs`). `dev/fuzz types` compares names and identities of random types; run it after every change there.
 - `!` is `Ty::Param("!")`. A variable that only something that never returns has been put into is in `Cx::nevers`, and becomes one in low mode.
 - In low mode every closure has a type of its own, `Con("closure", [Fn, "@c12x3"])`: the expression 12 in body 3, where a
   body is a function with its type arguments (`Cx::number_body`). `src/captures.rs` works out what each holds, by rustc's

@@ -1199,7 +1199,11 @@ module Rust
   TypeId = ::Struct.new(:name, :doubt) do
     include Comparable
     def sure = doubt ? raise(Unsupported, "Verneuil does not know a TypeId for #{doubt}") : self
-    def ==(other) = name == other.name && other.sure && !sure.nil?
+    def ==(other)
+      return name == other.name unless doubt || other.doubt
+      # What is not known is in braces, if it is about a function: `fn(&u8) {?}` may be the same as `fn(&u8) {~0'0:0}`.
+      name.gsub(/ \{[^{}]*\}/, "") == other.name.gsub(/ \{[^{}]*\}/, "") && other.sure && !sure.nil? && name == other.name
+    end
     alias_method :eql?, :==
     def hash = sure.name.hash
     def <=>(other) = sure.name <=> other.sure.name

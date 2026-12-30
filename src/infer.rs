@@ -19,11 +19,12 @@ use crate::codegen::{float_const, float_limit};
 use crate::names::{int_bits, int_fits, is_raw, is_signed};
 use crate::library::{is_lib, is_lib_line, native};
 use crate::layout::Layout;
-use crate::lifetimes::{foreign, is_life, rename, settle, without_lives};
+use crate::lifetimes::{foreign, is_life, is_settled_object, left_out, rename, settle, with_all_lives, without_lives};
 use crate::modules::Modules;
 use crate::parser::{by_name, is_binding};
 use crate::prelude::Missing;
 use crate::select::{bounds_in, std_assoc};
+use crate::typename::Lasting;
 pub use crate::types::*;
 
 use lookup::*;

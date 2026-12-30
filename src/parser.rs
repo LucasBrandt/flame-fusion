@@ -12,6 +12,7 @@ use crate::library::{file_names, library_of, mentions};
 use crate::macros::{hidden, is_hidden, Body, MacroDef, Pattern, Proc};
 use crate::prelude::{parse_std, words, Late};
 use crate::tokens::tokens_text;
+use crate::typename::Lasting;
 use crate::names::named_field;
 use crate::modules::{group_end, item_at, visibility, Modules};
 
@@ -1223,8 +1224,12 @@ impl Parser {
             let name = self.ident();
             let name = self.define(&name);
             let mut generics = self.generics();
+            let (declared, start) = (std::mem::take(&mut self.lives.declared), self.pos);
             let (supers, said) = if self.eat(":") { self.bounds_about() } else { Default::default() };
             self.where_clause(&mut generics);
+            if self.lives.fine {
+                self.note_lasting(&name, &declared, start);
+            }
             let of = self.mods.homes.paths.get(&name).cloned().unwrap_or_default();
             let body = self.impl_body(&of, true);
             self.prog.traits.push(TraitDef { name, generics, supers, about: said, assoc: body.decls, fns: body.fns, consts: body.consts });
@@ -1748,6 +1753,45 @@ impl Parser {
         let closures = std::mem::replace(&mut self.written, written);
         let has_closure = self.closures > before;
         FnDef { name, generics, wheres, self_kind, self_is_mut, params, rest, ret, body, rb: String::new(), has_closure, closures, is_async, is_const, needs_sized, self_ty, self_pinned, line, foreign: self.in_dependency(), tracked: false, seen_in: None, col, path, at: String::new(), scope, early, home: String::new() }
+    }
+
+    // How long an object of this trait lasts at least, from the bounds that have been read since `start`.
+    fn note_lasting(&mut self, name: &str, declared: &[String], start: usize) {
+        let mut out = Lasting::default();
+        let mut depth = 0;
+        let mut about_self = true;
+        for k in start..self.pos {
+            let word = self.toks[k].text.as_str();
+            match self.toks[k].kind {
+                T::Punct => match word {
+                    "<" => depth += 1,
+                    ">" => depth -= 1,
+                    "," if depth == 0 => about_self = false,
+                    ":" if depth == 0 => about_self = k == start || self.toks[k - 1].text == "Self",
+                    _ => {}
+                },
+                T::Life if depth == 1 && ["<", ","].contains(&self.toks[k - 1].text.as_str()) => {
+                    if let Some(given) = out.above.last_mut() {
+                        given.push(self.toks[k].text.clone());
+                    }
+                }
+                T::Ident if depth == 0 && about_self && [":", "+", "("].contains(&self.toks[k - 1].text.as_str()) => out.above.push(Vec::new()),
+                T::Life if depth == 0 && about_self && [":", "+"].contains(&self.toks[k - 1].text.as_str()) => {
+                    out.forever = out.forever || word == "static";
+                    out.by.extend(declared.iter().position(|l| l[1..] == *word));
+                }
+                _ => {}
+            }
+        }
+        for given in &mut out.above {
+            // As numbers of its own.
+            for l in given.iter_mut() {
+                *l = declared.iter().position(|d| d[1..] == **l).map_or(l.clone(), |i| i.to_string());
+            }
+        }
+        if out.forever || !out.by.is_empty() || !out.above.is_empty() {
+            self.mods.homes.lasting.insert(name.to_string(), out);
+        }
     }
 
     // Does rustc pick this lifetime along with the type arguments of a function? It leaves those for each call that are

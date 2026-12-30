@@ -37,6 +37,9 @@ impl Cx {
             self.macro_since = p.macro_since.clone();
             self.trait_blocks = p.trait_blocks.clone();
             self.homes = p.homes.clone();
+            if self.fine {
+                self.inherit_lasting(p);
+            }
             let mut seen = HashSet::new();
             for im in &p.impls {
                 if let (Some(tr), Ty::Con(n, a)) = (&im.trait_ty, unborrowed(&im.self_ty)) {
@@ -58,6 +61,34 @@ impl Cx {
                 }
             }
             self.scope = Vec::new();
+        }
+    }
+
+    // `trait Sub: Any`: that lasts forever as well.
+    fn inherit_lasting(&mut self, p: &Program) {
+        self.homes.lasting.insert("Any".to_string(), Lasting { forever: true, ..Lasting::default() });
+        let mut before = usize::MAX;
+        loop {
+            for t in &p.traits {
+                for (i, s) in t.supers.iter().enumerate() {
+                    let Some(above) = self.homes.lasting.get(&con_name(s)).cloned() else { continue };
+                    let own = self.homes.lasting.entry(t.name.clone()).or_default();
+                    let given = own.above.get(i).cloned().unwrap_or_default();
+                    own.forever = own.forever || above.forever;
+                    for l in above.by.iter().filter_map(|k| given.get(*k)) {
+                        match l.parse() {
+                            Ok(k) if !own.by.contains(&k) => own.by.push(k),
+                            Ok(_) => {}
+                            Err(_) => own.forever = own.forever || l == "static",
+                        }
+                    }
+                }
+            }
+            let now = self.homes.lasting.values().map(|l| l.forever as usize + l.by.len()).sum();
+            if now == before {
+                return;
+            }
+            before = now;
         }
     }
 
@@ -290,7 +321,7 @@ impl Cx {
             t => self.lower_plainly(t, env),
         };
         self.binders.set(around);
-        let t = settle(&t, &self.homes);
+        let t = settle(&t, &self.homes, around + 1);
         if around == 0 { without_lives(&t) } else { t }
     }
 
@@ -313,14 +344,22 @@ impl Cx {
             Ty::Tag(n, x) if is_life(n) => {
                 if let Some(a) = match &**x { Ty::Con(name, _) => self.aliases.get(name), _ => None } {
                     if !a.lives.is_empty() {
-                        let names = a.lives.iter().cloned().zip(n.split(' ').map(|l| l.to_string())).collect();
+                        let given = n.split(' ').map(|l| if l == "'_" { self.life_left_out() } else { l.to_string() });
+                        let names = a.lives.iter().cloned().zip(given).collect();
                         return self.lower_in(&rename(&self.alias_body(a, x, env), &names), &HashMap::new());
                     }
                 }
-                Ty::Tag(n.clone(), Box::new(self.lower_plainly(x, env)))
+                // The argument of an alias comes by twice, and a trait object that says its lifetimes in a tag is through already.
+                let settled = is_settled_object(x);
+                Ty::Tag(n.clone(), Box::new(if settled { self.lower_plainly(x, env) } else { self.lower_in(x, env) }))
             }
             _ => self.lower_plainly(t, env),
         }
+    }
+
+    fn life_left_out(&self) -> String {
+        self.serial.set(self.serial.get() + 1);
+        left_out(self.binders.get(), self.serial.get())
     }
 
     // What an alias stands for with these arguments, itself not lowered yet.
@@ -330,7 +369,8 @@ impl Cx {
         for (g, arg) in a.generics.iter().zip(args) {
             let t = self.lower_in(arg, env);
             // `type F<T> = fn(T, &T)`: what is behind a T lives as long as it does wherever that F is written.
-            map.insert(g.name.clone(), if self.fine && self.binders.get() == 0 { foreign(t) } else { t });
+            let t = if !self.fine { t } else if self.binders.get() == 0 { foreign(t) } else { with_all_lives(&t, &self.homes, &|| self.life_left_out()) };
+            map.insert(g.name.clone(), t);
         }
         for g in a.generics.iter().skip(args.len()) {
             let t = g.default.as_ref().map(|d| self.lower_in(&subst_con(d, &map), env)).unwrap_or(con("_"));

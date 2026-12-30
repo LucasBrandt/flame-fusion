@@ -12,7 +12,16 @@ use crate::types::HELD;
 pub struct Homes {
     pub paths: HashMap<String, String>,
     pub lifetimes: HashMap<String, usize>, // how many lifetime parameters a type has
+    pub lasting: HashMap<String, Lasting>, // the traits that say themselves how long their objects last
     pub spelled: HashMap<String, Vec<String>>, // for one with a `const C: char` or `const B: bool`, what each parameter is
+}
+
+// `trait Tr<'a, 'b>: 'b`: the numbers of the lifetimes that it has to outlast.
+#[derive(Clone, Debug, Default)]
+pub struct Lasting {
+    pub forever: bool, // `'static` is one of them
+    pub by: Vec<usize>,
+    pub above: Vec<Vec<String>>, // the lifetimes that it gives to the traits above it
 }
 
 impl Homes {

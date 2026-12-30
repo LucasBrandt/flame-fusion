@@ -1,0 +1,3 @@
+fn(fn(&'_ u8, u8) -> &'_ u8) -> &'_ str
+fn(fn(&'_ u8), &'_ u8) -> &'_ str
+fn(fn(&'_ u8, u8) -> &'_ u8) -> lifetimes_left_out::S1<'_>
