@@ -9,6 +9,7 @@
 //   $B      how many bytes one item takes
 //   $E      "_ref" when the receiver's items need cells, otherwise nothing
 //   $N      the method's const parameter N
+//   $O      whether the crate at hand checks for overflow
 //   $R, $C, $Z, $A, $T, $U          one-offs: see Gen::fill and Gen::static_call
 
 pub enum Option<T> { None, Some(T) }

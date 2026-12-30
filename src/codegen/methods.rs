@@ -483,6 +483,11 @@ impl Gen {
         }
         let mut res = self.cx.res[&e.id].clone();
         res.callee = self.cx.close(&res.callee);
+        if self.unchecked != self.release {
+            // #[rustc_inherit_overflow_checks]: this crate has other ideas of overflow than the program.
+            let otherwise = self.cx.lookup(&res.recv, &format!("{}_otherwise", name));
+            res.callee.sig = otherwise.first().copied().unwrap_or(res.callee.sig);
+        }
         let mut sig = self.cx.sigs[res.callee.sig].clone();
         let recv_ty = self.cx.full(&res.recv);
         if !sig.user && !args.is_empty() {

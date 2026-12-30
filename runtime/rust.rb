@@ -2127,14 +2127,25 @@ module Rust
   # Ranges of chars skip the surrogates.
   class CharRangeIter < RangeIter
     def initialize(lo, hi, closed)
+      @open = !hi
       lo, hi = [lo, hi || :"\u{10FFFF}"].map { |c| c.ord < 0xD800 ? c.ord : c.ord - 0x800 }
       super(lo, closed ? hi + 1 : hi, closed)
     end
 
+    def hint = @open ? ENDLESS : super
+    def now = @open ? Rust.range(item(@i), nil) : super
+    def nth_item(n) = @open ? (@i += n; pull) : super
+
     def item(i) = i.is_a?(::Integer) ? [i < 0xD800 ? i : i + 0x800].pack("U").to_sym : i
-    def pull = item(super)
+
+    # Without an end, what comes after the last one is asked for along with it.
+    def pull
+      Rust.panic_in("core/src/iter/range.rs:118:45", "overflow in `Step::forward`") if @open && @i >= @j - 1
+      item(super)
+    end
+
     def pull_back = item(super)
-    def each = super { |i| yield item(i) }
+    def each = @open ? (yield pull while true) : super { |i| yield item(i) }
   end
 
   # The only structs that can be counted.

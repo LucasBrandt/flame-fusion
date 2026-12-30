@@ -161,13 +161,26 @@ new_range_iter!(RangeInclusive, RangeInclusiveIter);
 
 trait Last {
     const LAST: Self;
+    fn past(self, n: usize, checks: bool) -> Self; // n steps further, which is more than there are
 }
+
+#[at("core/src/iter/range.rs:548:1")]
+fn overflow() -> ! { panic!("attempt to add with overflow") }
 
 macro_rules! last {
-    ($($t:ident)*) => { $(impl Last for $t { const LAST: $t = $t::MAX; })* };
+    ($($t:ident)*) => { $(impl Last for $t {
+        const LAST: $t = $t::MAX;
+        fn past(self, n: usize, checks: bool) -> $t { if checks { overflow() } else { self.wrapping_add(n as $t) } }
+    })* };
 }
 
-last!(u8 u16 u32 u64 u128 usize i8 i16 i32 i64 i128 isize char);
+last!(u8 u16 u32 u64 u128 usize i8 i16 i32 i64 i128 isize);
+
+impl Last for char {
+    const LAST: char = char::MAX;
+    #[at("core/src/iter/range.rs:118:45")]
+    fn past(self, _: usize, _: bool) -> char { panic!("overflow in `Step::forward`") }
+}
 
 // Unlike `start..`, this one gives the last value of its type, too, and only panics when asked for more.
 #[derive(Clone, Debug)]
@@ -176,13 +189,13 @@ pub struct RangeFromIter<A> {
     exhausted: bool,
 }
 
-#[at("core/src/iter/range.rs:91:9")]
-fn forward<A: Clone + Last>(from: &A, n: usize) -> A {
-    match (from.clone()..=A::LAST).nth(n) {
-        Some(x) => x,
-        None => (from.clone()..).nth(n).expect("overflow in `Step::forward`"),
-    }
+fn forward<A: Clone + Last>(from: &A, n: usize, checks: bool) -> A {
+    (from.clone()..=A::LAST).nth(n).unwrap_or_else(|| from.clone().past(n, checks))
 }
+
+// Does whoever calls this check for overflow?
+#[rb("$O")]
+fn overflow_checks() -> bool;
 
 impl<Idx: Clone> RangeFrom<Idx> {
     pub fn iter(&self) -> RangeFromIter<Idx> {
@@ -198,19 +211,26 @@ impl<Idx> IntoIterator for RangeFrom<Idx> {
     }
 }
 
-impl<A: Clone + Last + PartialEq> Iterator for RangeFromIter<A> {
-    type Item = A;
-    fn next(&mut self) -> Option<A> { self.nth(0) }
-    fn nth(&mut self, n: usize) -> Option<A> {
+impl<A: Clone + Last + PartialEq> RangeFromIter<A> {
+    fn step(&mut self, n: usize, checks: bool) -> Option<A> {
         if self.exhausted {
-            self.start = forward(&self.start, 1);
+            self.start = forward(&self.start, 1, checks);
             self.exhausted = false;
         }
-        let x = forward(&self.start, n);
-        self.exhausted = x == A::LAST;
-        self.start = if self.exhausted { x.clone() } else { forward(&x, 1) };
+        let x = forward(&self.start, n, checks);
+        self.exhausted = checks && x == A::LAST;
+        self.start = if self.exhausted { x.clone() } else { forward(&x, 1, checks) };
         Some(x)
     }
+    // For crates that differ from the rest of the program there (`Gen::method_call`).
+    fn next_otherwise(&mut self) -> Option<A> { self.step(0, !overflow_checks()) }
+    fn nth_otherwise(&mut self, n: usize) -> Option<A> { self.step(n, !overflow_checks()) }
+}
+
+impl<A: Clone + Last + PartialEq> Iterator for RangeFromIter<A> {
+    type Item = A;
+    fn next(&mut self) -> Option<A> { self.step(0, overflow_checks()) }
+    fn nth(&mut self, n: usize) -> Option<A> { self.step(n, overflow_checks()) }
     fn size_hint(&self) -> (usize, Option<usize>) { (usize::MAX, None) }
 }
 

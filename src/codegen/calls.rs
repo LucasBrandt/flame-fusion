@@ -583,6 +583,9 @@ impl Gen {
                 let at = self.cx.sigs[c.sig].generics.iter().position(|g| g == "N").unwrap();
                 out.push_str(&con_name(&c.args[at])[1..]);
                 i += 2;
+            } else if c == '$' && next == 'O' {
+                out.push_str(if self.unchecked { "false" } else { "true" });
+                i += 2;
             } else if c == '$' && next == 'G' {
                 out.push_str(&self.cx.has_drop_glue(&callee.args[0], 0).to_string());
                 i += 2;
