@@ -1,0 +1,146 @@
+Both: peq pord - - - - - - -
+Eq1: peq - - - - - - - -
+None1: - - - - - - - - -
+Mixed: peq - - - - - - - -
+ByHand: - - - - - - - - -
+Of<i32>: peq pord - - - - - - -
+Of<None1>: - - - - - - - - -
+Of<Eq1>: peq - - - - - - - -
+All<i32>: peq pord clone copy debug default hash eq ord
+All<f64>: peq pord clone copy debug default - - -
+All<String>: peq pord clone - debug default hash eq ord
+All<None1>: - - - - - - - - -
+All<Both>: peq pord - - - - - - -
+All<All<None1>>: - - - - - - - - -
+Any2<i32, 3>: peq pord clone copy debug - hash eq ord
+Any2<None1, 3>: - - - - - - - - -
+Any2<f32, 0>: peq pord clone copy debug - - - -
+Any2<Vec<i32>, 0>: peq pord clone - debug - hash eq ord
+Vec<ByHand>: - - - - - default - - -
+Option<ByHand>: - - - - - default - - -
+&ByHand: - - clone copy - - - - -
+Box<ByHand>: - - - - - - - - -
+Rc<None1>: - - clone - - - - - -
+Rc<Both>: peq pord clone - - - - - -
+Both | Both: eq ord
+Both | i32: - -
+Both | Eq1: - -
+Both | &Both: - -
+Eq1 | Eq1: eq -
+Eq1 | Both: - -
+None1 | None1: - -
+Both | Of<i32>: - -
+Of<i32> | Of<i32>: eq ord
+Of<i32> | Of<i64>: - -
+Of<None1> | Of<None1>: - -
+Of<Eq1> | Of<Eq1>: eq -
+Of<Both> | Of<Both>: eq ord
+Of<Both> | Of<Eq1>: - -
+Kind<i32> | Kind<i32>: eq ord
+Kind<i32> | Kind<u8>: - -
+Kind<Eq1> | Kind<Eq1>: eq -
+Kind<i32> | Of<i32>: - -
+Kind<i32> | i32: - -
+Mixed | Mixed: eq -
+Mixed | i32: eq ord
+Mixed | i64: - -
+i32 | Mixed: - -
+ByHand | str: eq -
+ByHand | ByHand: - -
+ByHand | String: - -
+&Both | &Both: eq ord
+&&Both | &&Both: eq ord
+&&Both | &Both: - -
+&Both | Both: - -
+&Both | &Eq1: - -
+&mut Both | &mut Both: eq ord
+&mut Both | &Both: eq -
+&Both | &mut Both: eq -
+Vec<Both> | Vec<Both>: eq ord
+Vec<Both> | Vec<Eq1>: - -
+Vec<Mixed> | Vec<i32>: eq -
+Vec<Eq1> | Vec<Eq1>: eq -
+Option<Both> | Option<Both>: eq ord
+Option<Both> | Both: - -
+Option<Mixed> | Option<i32>: - -
+Box<Both> | Box<Both>: eq ord
+Box<Both> | Both: - -
+Rc<Both> | Rc<Both>: eq ord
+Rc<Both> | Both: - -
+Box<Eq1> | Box<Eq1>: eq -
+[Both] | [Both]: eq ord
+[Both; 2] | [Both; 2]: eq ord
+[Both; 2] | [Both]: eq -
+(Both, i32) | (Both, i32): eq ord
+(Both, i32) | (Both, i64): - -
+(Both, i32) | Both: - -
+--- std
+i32 | i32: eq ord
+&&str | &str: - -
+&&str | String: - -
+&&str | &&str: eq ord
+i32 | i64: - -
+i32 | f64: - -
+f64 | f64: eq ord
+u8 | char: - -
+char | char: eq ord
+bool | bool: eq ord
+() | (): eq ord
+i32 | &i32: - -
+&i32 | &i32: eq ord
+&i32 | i32: - -
+&i32 | &i64: - -
+String | String: eq ord
+String | str: eq -
+String | &str: eq -
+str | String: eq -
+&str | String: eq -
+&str | str: - -
+str | str: eq ord
+&str | &str: eq ord
+String | char: - -
+String | i32: - -
+Cow<str> | str: eq -
+Cow<str> | &str: eq -
+Cow<str> | String: eq -
+String | Cow<str>: eq -
+Cow<str> | Cow<str>: eq ord
+str | i32: - -
+Vec<i32> | Vec<i32>: eq ord
+Vec<i32> | Vec<i64>: - -
+Vec<i32> | [i32]: eq -
+Vec<i32> | &[i32]: eq -
+Vec<i32> | [i32; 2]: eq -
+[i32] | Vec<i32>: eq -
+[i32; 2] | Vec<i32>: - -
+[i32; 2] | [i32; 2]: eq ord
+[i32; 2] | [i32; 3]: - -
+[i32] | [i32; 2]: eq -
+VecDeque<i32> | Vec<i32>: eq -
+VecDeque<i32> | VecDeque<i32>: eq ord
+Vec<i32> | VecDeque<i32>: - -
+Vec<i32> | i32: - -
+Option<i32> | i32: - -
+Option<i32> | Option<i64>: - -
+Option<i32> | Option<i32>: eq ord
+HashMap<i32, i32> | HashMap<i32, i32>: eq -
+HashMap<i32, i32> | BTreeMap<i32, i32>: - -
+BTreeMap<i32, i32> | BTreeMap<i32, i32>: eq ord
+HashSet<i32> | HashSet<i32>: eq -
+Result<i32, i32> | Result<i32, i32>: eq ord
+Result<i32, i32> | Option<i32>: - -
+std::path::Path | std::path::PathBuf: eq ord
+std::path::PathBuf | std::path::Path: eq ord
+std::path::Path | str: eq -
+std::path::Path | std::ffi::OsStr: eq ord
+std::ffi::OsString | str: eq ord
+std::ffi::OsStr | std::ffi::OsString: eq ord
+std::path::PathBuf | String: eq -
+std::time::Duration | std::time::Duration: eq ord
+std::time::Duration | i32: - -
+std::cmp::Ordering | std::cmp::Ordering: eq ord
+std::ops::Range<i32> | std::ops::Range<i32>: eq -
+Box<i32> | Box<i32>: eq ord
+Box<i32> | i32: - -
+std::net::IpAddr | std::net::Ipv4Addr: eq ord
+std::net::IpAddr | std::net::IpAddr: eq ord

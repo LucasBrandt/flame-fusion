@@ -295,9 +295,14 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
 - A template may mention an argument twice, not at all, or out of order: `Gen::settled` then puts what is not
   just a name or a literal into variables first. A block in a template must not rely on names like `x` being
   free for arguments either; it sees to that too.
-- std.rsi files methods more broadly than Rust does (all of `Int`, any `Vec<T>`, any iterator) and knows unstable
-  ones. If a trait of the program has a method by that name, `Cx::gives_way` and `lacks` in src/infer/lookup.rs say where
-  rustc would not have found std's; add to them along with such a method.
+- std.rsi files methods more broadly than Rust does (all of `Int`, any `Vec<T>`, any iterator) and knows unstable ones and
+  helpers of ours. Wherever a trait of the program has a method by a name that std has too (`Cx::search_contested`), `by_rule`
+  goes through rustc's steps with std's methods in them: `theirs` is what std really has for exactly that type, by `gives_way`
+  and `lacks` (inherent ones), `trait_behind` (which trait a method of std.rsi belongs to, "?" if none) and `std_has` (which
+  types have that trait). Whoever adds a method that stable Rust does not have there, or has by a trait, says so in one of them.
+  `tests/own_names_by_*.rs` are tables of whose method it is, for 60 types; the names come from comparing all of std.rsi with rustc.
+- What is private in src/std is private to the program as well; what the library's own files need is `pub(crate)`.
+- `Cx::compared` in src/facts.rs is which of std's types have a PartialEq or PartialOrd with another type. A derived one is with the type itself.
 - A library function that might throw values away has to be listed in `src/discards.rs`, or `dev/check`
   complains and programs with destructors cannot use it. Raw memory is exempt.
 - std's iterators behave differently when folded than when asked for `next`, and a range shows it:

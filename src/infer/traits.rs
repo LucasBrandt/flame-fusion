@@ -161,7 +161,8 @@ impl Cx {
                             Some(h) => is_con(want, "_") || self.matches(want, &h, &mut HashMap::new()),
                         }
                     });
-                    bound && (self.fits(&t, n, if n == "Future" { &none } else { &args }) || self.forwards(&t, n))
+                    let fits = if args.is_empty() { self.has_with_itself(&t, n) } else { self.fits(&t, n, if n == "Future" { &none } else { &args }) };
+                    bound && (fits || self.forwards(&t, n))
                 }
                 // A `&mut F` can be called like the F.
                 (_, Ty::Fn(ps, _)) => match self.unreferenced(&t) {
@@ -363,6 +364,11 @@ impl Cx {
 
     pub(super) fn fits_inner(&self, t: &Ty, trait_name: &str, args: &Vec<Ty>) -> bool {
         let own = self.root(t);
+        // (Only what is known on both sides: anything else may yet become the same.)
+        let to = match (trait_name, &args[..]) {
+            ("PartialEq" | "PartialOrd", [to]) if !has_blank(to) && !has_var(&self.resolved(to)) && !has_var(&self.resolved(t)) => Some(to),
+            _ => None,
+        };
         if is_own(&own) {
             for i in self.impls.get(trait_name).unwrap_or(&Vec::new()) {
                 let mut map = HashMap::new();
@@ -375,6 +381,10 @@ impl Cx {
                 if self.matches(to, &own, &mut HashMap::new()) {
                     return true; // a `Box<dyn Error>` is `Into<Box<dyn Error>>`
                 }
+            }
+            if let (Some(to), Ty::Con(n, _)) = (to.filter(|_| !is_dyn(&own)), &own) {
+                let to = self.root(to);
+                return matches!(to, Ty::Con(m, _) if m == n) && self.fits(&peel_one(&own), trait_name, &vec![peel_one(to)]);
             }
             // Of the program's own traits a Box has only what it was given, and a `dyn A + Send` what every `dyn A` has.
             let object = is_mark(&own, "also") && is_dyn(&own) && self.trait_reaches(&name_in(&own)[4..], trait_name);
@@ -398,6 +408,13 @@ impl Cx {
                 }
             }
         }
+        // What has a PartialEq with itself is as if nobody had said with what.
+        let itself = Vec::new();
+        let args = match to.map(|to| self.compared(&t, to, trait_name)) {
+            Some(Some(known)) => return known,
+            Some(None) => &itself,
+            None => args,
+        };
         let name = con_name(&t);
         if is_float(&name) && ["Eq", "Ord", "Hash"].contains(&trait_name) {
             return false;
@@ -422,7 +439,7 @@ impl Cx {
         let structural = ["Debug", "PartialEq", "Eq", "Hash", "PartialOrd", "Ord", "Clone"].contains(&trait_name);
         if let (Ty::Con(_, args), true) = (&t, structural && !self.is_user(&name)) {
             let shared = trait_name == "Clone" && ["Rc", "Weak", "Sender", "PhantomData"].contains(&name.as_str());
-            return shared || args.iter().all(|a| con_name(a).starts_with('#') || self.fits(a, trait_name, &Vec::new()));
+            return shared || args.iter().all(|a| con_name(a).starts_with('#') || self.has_with_itself(a, trait_name));
         }
         match trait_name {
             "DoubleEndedIterator" | "ExactSizeIterator" | "FusedIterator" => self.fits(&t, "Iterator", &Vec::new()),
@@ -435,7 +452,10 @@ impl Cx {
             // A function is Copy, and a closure can be: nobody wrote down which this is.
             "Copy" => self.is_copy(&settled(&self.resolved(&t))) || matches!(t, Ty::Fn(_, _)),
             "Display" => !self.is_user(&name) && !["Vec", "Array", "HashMap", "Option", "Result", "tuple", "()"].contains(&name.as_str()),
-            "Debug" | "PartialEq" | "Eq" | "Hash" | "PartialOrd" | "Ord" | "Default" | "Clone" if self.is_user(&name) => self.derives(&name, trait_name),
+            "Debug" | "PartialEq" | "Eq" | "Hash" | "PartialOrd" | "Ord" | "Default" | "Clone" if self.is_user(&name) => {
+                // (`derive` asks the same of every type parameter.)
+                self.derives(&name, trait_name) && matches!(&t, Ty::Con(_, of) if of.iter().all(|a| con_name(a).starts_with('#') || self.has_with_itself(a, trait_name)))
+            }
             "Error" => name.contains("Error") && !self.is_user(&name),
             "Deref" | "DerefMut" if !by_ref && (["()", "tuple", "bool", "char", "str", "Option", "Result", "Array"].contains(&name.as_str()) || is_slice(&t) || is_int(&name) || is_float(&name)) => false,
             // An iterator, a range or a collection other than a Vec leads nowhere.
@@ -450,6 +470,12 @@ impl Cx {
             }
             _ => true,
         }
+    }
+
+    // `T: PartialEq` is `T: PartialEq<T>`.
+    pub fn has_with_itself(&self, t: &Ty, trait_name: &str) -> bool {
+        let compares = (trait_name == "PartialEq" || trait_name == "PartialOrd") && self.impls.contains_key(trait_name) && !has_var(&self.resolved(t));
+        self.fits(t, trait_name, &if compares { vec![t.clone()] } else { Vec::new() })
     }
 
     // `impl<R: Read> Read for &mut R`, which would only call itself here: `&mut R` is `R` in Ruby.

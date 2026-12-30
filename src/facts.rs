@@ -17,6 +17,32 @@ pub const GIVEN: [&str; 16] = [
 pub const LISTS: [&str; 9] = ["Vec", "VecDeque", "LinkedList", "BinaryHeap", "HashMap", "HashSet", "BTreeMap", "BTreeSet", "Array"];
 // Errors that say nothing but that there was one.
 pub const EMPTY_ERRORS: [&str; 7] = ["FmtError", "ParseBoolError", "CharTryFromError", "RecvError", "TryFromSliceError", "BorrowError", "BorrowMutError"];
+// What of std's has a PartialEq with something other than itself, if what is in there has. `[]` is a slice.
+const EQUALS: [(&str, &str); 18] = [
+    ("str", "String Cow<str> Path PathBuf OsStr OsString"),
+    ("&str", "String Cow<str> OsString"),
+    ("String", "str &str Cow<str> Path PathBuf"),
+    ("Cow<str>", "str &str String"),
+    ("Path", "str String"),
+    ("PathBuf", "str String"),
+    ("OsStr", "str"),
+    ("OsString", "str &str"),
+    ("CStr", "CString &CStr Cow<CStr>"),
+    ("CString", "CStr &CStr Cow<CStr>"),
+    ("Cow<CStr>", "CStr CString &CStr"),
+    ("Vec", "Vec [] &[] &mut [] Array &Array Cow<[]>"),
+    ("[]", "[] Vec Array"),
+    ("&[]", "Vec Array Cow<[]>"),
+    ("&mut []", "Vec Array Cow<[]>"),
+    ("Array", "Array [] &[] &mut []"),
+    ("VecDeque", "Vec &[] &mut [] Array &Array &mut Array"),
+    ("Cow<[]>", "Vec &[] &mut []"),
+];
+// What cannot be compared, not even with itself.
+const NEVER_ALIKE: [&str; 15] = [
+    "MaybeUninit", "UnsafeCell", "Mutex", "RwLock", "BinaryHeap", "Weak", "Thread", "Sender", "SyncSender", "Receiver", "JoinHandle", "Condvar", "Barrier", "Once", "Iter",
+];
+const PATHS: [&str; 8] = ["Path", "&Path", "PathBuf", "Cow<Path>", "OsStr", "&OsStr", "OsString", "Cow<OsStr>"];
 const WHOLE: [&str; 5] = ["PathBuf", "OsString", "Path", "OsStr", "CStr"];
 
 fn number(name: &str) -> bool {
@@ -65,9 +91,9 @@ impl Cx {
         }
         match trait_name {
             "PartialEq" | "Eq" | "Hash" | "PartialOrd" | "Ord" => {
-                let never = ["MaybeUninit", "UnsafeCell", "Mutex", "RwLock", "BinaryHeap", "Weak"].contains(&name) || name.starts_with("Atomic");
+                let never = NEVER_ALIKE.contains(&name) || name.starts_with("Atomic");
                 let hash = ["HashMap", "HashSet", "Cell", "RefCell", "OnceCell", "OnceLock"].contains(&name);
-                let order = ["HashMap", "HashSet", "OnceCell", "OnceLock", "Range", "RangeInclusive", "RangeFrom"].contains(&name);
+                let order = ["HashMap", "HashSet", "OnceCell", "OnceLock", "Range", "RangeInclusive", "RangeFrom", "Layout"].contains(&name);
                 if never || trait_name == "Hash" && hash || trait_name.ends_with("Ord") && order { Some(false) } else { None }
             }
             "Clone" if name == "MaybeUninit" => Some(self.fits(&parts[0], "Copy", &Vec::new())),
@@ -88,13 +114,61 @@ impl Cx {
             "Display" => match name {
                 "Rc" | "Cow" | "Pin" | "Guard" => all(),
                 "Option" | "Result" | "tuple" | "()" | "Cell" | "RefCell" | "Mutex" | "RwLock" | "OnceCell" | "OnceLock" | "UnsafeCell" | "PhantomData" | "Duration" | "Instant" | "SystemTime"
-                | "Ordering" | "TypeId" | "Range" | "RangeInclusive" | "RangeFrom" | "RangeTo" | "RangeFull" | "NonNull" | "*ptr" | "Iter" | "Reverse" | "ManuallyDrop" | "MaybeUninit" | "Weak" => Some(false),
-                n if LISTS.contains(&n) || WHOLE.contains(&n) || is_slice(t) => Some(false),
+                | "Layout" | "Thread" | "Sender" | "SyncSender" | "Receiver" | "JoinHandle" | "Ordering" | "TypeId" | "Range" | "RangeInclusive" | "RangeFrom" | "RangeTo" | "RangeFull" | "NonNull" | "*ptr" | "Iter" | "Reverse" | "ManuallyDrop" | "MaybeUninit" | "Weak" => Some(false),
+                n if LISTS.contains(&n) || WHOLE.contains(&n) || is_slice(t) || n.starts_with("Atomic") => Some(false),
                 _ => None,
             },
             "FromStr" => Some(number(name) || ["bool", "char", "String", "NonZero", "PathBuf", "OsString"].contains(&name)),
             "From" if !args.is_empty() => self.comes_from(name, &parts, &self.shallow(&args[0])),
             _ => None,
+        }
+    }
+
+    // Does `t` have a `PartialEq<to>`, or a PartialOrd? None if the two are one type, and it is not said here. An impl of
+    // the program's would have been found.
+    pub fn compared(&self, t: &Ty, to: &Ty, trait_name: &str) -> Option<bool> {
+        let (t, to) = (self.own(t), self.own(to));
+        let equal = trait_name == "PartialEq";
+        match (&t, &to) {
+            (Ty::Ref(x), Ty::Ref(y)) | (Ty::RefMut(x), Ty::RefMut(y)) => return Some(self.fits(x, trait_name, &vec![*y.clone()])),
+            (Ty::Ref(x), Ty::RefMut(y)) | (Ty::RefMut(x), Ty::Ref(y)) => return Some(equal && self.fits(x, trait_name, &vec![*y.clone()])),
+            _ => {}
+        }
+        let ((a, of), (b, with)) = (self.as_std_says(&t), self.as_std_says(&to));
+        if let (Some(x), Some(y), true) = (&of, &with, a.starts_with("Cow<") && b.starts_with("Cow<") && equal) {
+            return Some(self.fits(x, trait_name, &vec![y.clone()]));
+        }
+        if a != b && PATHS.contains(&a.as_str()) && PATHS.contains(&b.as_str()) {
+            return Some(a.trim_start_matches('&') != b.trim_start_matches('&') && !(a.starts_with("Cow<") && b.starts_with("Cow<")));
+        }
+        let ordered = a.starts_with("OsStr") && b == "str";
+        let known = EQUALS.iter().any(|(n, others)| *n == a && others.replace("&mut ", "&mut_").split(' ').any(|m| m.replace('_', " ") == b));
+        if let (Some(x), Some(y), true) = (of, with, known && equal) {
+            let length = |t: &Ty| payload(t).get(1).map(con_name);
+            return Some((a != b || a != "Array" || length(&t) == length(&to)) && self.fits(&x, trait_name, &vec![y]));
+        }
+        if known && (equal || a != b) {
+            return Some(equal || ordered);
+        }
+        let plainly = |t: &Ty| show(&identity(&unnamed(&self.exact(t))));
+        if plainly(&t) == plainly(&to) { None } else { Some(false) }
+    }
+
+    // The name of a type of std's as `EQUALS` has it, and what is in it.
+    fn as_std_says(&self, t: &Ty) -> (String, Option<Ty>) {
+        let (by, t) = match t {
+            Ty::Ref(x) => ("&", self.own(x)),
+            Ty::RefMut(x) => ("&mut ", self.own(x)),
+            _ => ("", t.clone()),
+        };
+        let name = |t: &Ty| if is_slice(t) { "[]".to_string() } else if is_own(t) || is_borrow(t) { "?".to_string() } else { con_name(t).trim_start_matches("std::").to_string() };
+        let item = |t: &Ty| payload(t).first().cloned();
+        match (name(&t).as_str(), item(&t)) {
+            ("Cow", Some(of)) => {
+                let of = self.own(&of);
+                (format!("{}Cow<{}>", by, name(&of)), if is_slice(&of) { item(&of) } else { Some(of) })
+            }
+            (n, of) => (format!("{}{}", by, n), of),
         }
     }
 
@@ -105,11 +179,7 @@ impl Cx {
             "Default" => Some(is_mark(x, "str") && shared || is_slice(x) || ["OsStr", "std::OsStr", "CStr", "std::CStr"].contains(&con_name(x).as_str()) && shared),
             "FromStr" => Some(false),
             "Debug" | "Display" | "Hash" | "Eq" | "Ord" => Some(self.fits(x, trait_name, &Vec::new())),
-            "PartialEq" | "PartialOrd" => match args.first().map(|a| self.shallow(a)) {
-                None => Some(self.fits(x, trait_name, &Vec::new())),
-                Some(Ty::Ref(y)) | Some(Ty::RefMut(y)) => Some(self.fits(x, trait_name, &vec![*y])),
-                _ => None, // a `&str` can be compared with a String
-            },
+            "PartialEq" | "PartialOrd" => Some(self.has_with_itself(x, trait_name)),
             t if FORMATS.contains(&t) => Some(self.fits(x, trait_name, &Vec::new())),
             "From" if !args.is_empty() => Some(show(&self.full(&args[0])) == show(&self.full(t))),
             _ => None,
