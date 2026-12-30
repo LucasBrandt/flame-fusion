@@ -34,7 +34,7 @@ left gets its name. Last comes the part of the runtime that the program can reac
 | `src/types.rs` | What can be said of a `Ty` by itself: marks, names, what is inside. |
 | `src/infer.rs`, `src/infer/` | Type inference and trait resolution (`Cx`). `declare` reads declarations and lowers types, `traits` says what implements what, `unify` is about variables, `lookup` finds the method that is meant, `check`, `exprs`, `calls` and `methods` go through a body. Questions it cannot answer yet wait in `pending`. |
 | `src/select.rs`, `src/facts.rs` | Which impl of several it is, and what a type parameter promises; which of std's types implement what. |
-| `src/consteval.rs` | Constants that types are made of, `const fn`s included, worked out before there are types. |
+| `src/consteval.rs` | Constants that types are made of, `const fn`s included, worked out before there are types. A `&mut` is the place it leads to (`Val::Mut`), and functions share one list of variables for that. |
 | `src/program.rs` | Which generic instances exist, what they are called, how classes are assembled. |
 | `src/codegen.rs`, `src/codegen/` | Functions, expressions (`Gen`). `survey` looks at the whole program first; `blocks` has scopes and statements, `drops` dropping and copying, `patterns` matches, `values` coercions, `assign` places and the cells that `&mut` needs, `ops` operators and conversions, `text` formatting, `compares` comparing, sorting and hashing; then `closures`, `calls` and `methods`. |
 | `src/findings.rs` | What only shows while compiling and changes what is written already. |
@@ -97,6 +97,12 @@ be, and names that the compiler looks for itself belong in `ASKED`.
 - `x.into()` where several impls fit waits in `turned` until enough is known of what comes out (`solve_turned`), which may only be a pattern
   it is matched with; at the end of the function the first one that fits is taken. An associated type waits as well
   (`Pending::Assoc`) while an argument of its trait is open and more than one impl could be meant.
+- A number whose type is open has a trait of the program's only if some impl for a number (or for any `T`) is there (`number_could`): with
+  `impl Get for &i64` alone, `6.get()` borrows the 6. And an `impl Deref for Bar<u8>` that is the only one says what `Bar(0)` is (`step_into`).
+- What an `impl Trait` is that was made out of numbers of open type, nobody knows before the function's end. The methods its bounds promise
+  do for that (`promised_by_std`); else the numbers have to be what they usually are, and `unify` stops if that turns out wrong (`assumed`).
+- `!` is a variable that fits anywhere. Only in a program with an `impl Tr for !` is it a type too, `NEVER`, an enum without variants: the
+  `!` of an `Option<!>` is then in `Cx::nevers`, and is bound to nothing else.
 - `x.name()` never means a function without a `self` (`Cx::dotted`), and operators need no trait in scope (`strict` is off for them).
 - A program may have a trait or type with any name of std's. `Parser::meet` gives it a name of its own if the compiler goes by that name
   anywhere: whoever teaches the compiler another name of std's adds it there (`OPERATORS`, `GIVEN`, `FORMATS` in src/facts.rs).
@@ -201,7 +207,9 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
 - `src/std/arch.rs` has the NEON instructions that crates use without asking (every aarch64 has them), one lane after
   another. Those it lacks are refused by name when they are reached.
   At its end are the instructions that `asm!` may say (`asm_fadd_h` is `fadd` of three h registers): an `asm!` of nothing
-  but these becomes a block that calls them (`Parser::instructions`); any other is refused when it is reached.
+  but these becomes a block that calls them (`Parser::instructions`); any other is refused when it is reached. So is one that
+  reads what can be anything: an output nobody wrote, the upper half of a register that was given an i32 (it has bit 64 set).
+- What a `static` in `__mod_init_func` or `.init_array` names runs before `main`, if it is the only one: of several, the linker has the order.
 
 ## The standard library
 
@@ -398,11 +406,13 @@ Each with a program that shows it. Take one out when it is fixed.
   together (`a.extend(b)`) print with a space where they meet, in rustc without.
 - On macOS the system refuses `set_read_timeout` on a socket whose other end is gone (EINVAL); here a timeout is kept in Ruby, so
   it is Ok. And a program started with `>&-` on Linux still finds a broken pipe there, where Rust has put `/dev/null` (`Rust.deaf?`).
+- A function that runs before `main` is on a thread called `main` already; in rustc it has no name yet, as a panic there would show.
 - Backtraces have the program's own functions, and of std's only the first ones and the one below `main`; std promises nothing about
   them. Type arguments are `_`, since several instances may share one Ruby method, and `RUST_BACKTRACE=full` has no addresses. The line of a
   frame is missing where Rust drops something, formats or runs a derived impl. In a macro of the program's it is the line that calls the
   macro, in rustc one inside of it. The initializers of constants and statics are not there. `dev/traces` compares.
-- A crate's own `overflow-checks` holds for its own arithmetic, but not for what it calls of std (`iter.sum()`). In an optimized
+- A crate's own `overflow-checks` holds for its own arithmetic, but not for what it calls of std (`iter.sum()`), except for `next` and `nth` of a
+  `RangeFromIter` (a method called `.._otherwise` in src/std is taken by crates that differ from the program). In an optimized
   build rustc inlines small functions into other crates, where the setting of those counts.
 - An array that a pattern takes apart (`let [x, _] = a;`) in one branch only is dropped from where the pattern left off (`b c d a`) by rustc
   even if the program took the other branch; here from the front.
