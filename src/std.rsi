@@ -307,6 +307,7 @@ impl UInt {
     #[rb("($0 / %1)")] fn wrapping_div_euclid(self, o: Self) -> Self;
     #[rb("($0 % %1)")] fn wrapping_rem(self, o: Self) -> Self;
     #[rb("($0 % %1)")] fn wrapping_rem_euclid(self, o: Self) -> Self;
+    #[rb("[$0 - %1, 0].max")] fn saturating_sub(self, o: Self) -> Self;
     #[rb("($0 / %1)")] fn saturating_div(self, o: Self) -> Self;
     #[rb("($0 / %1)")] fn strict_div(self, o: Self) -> Self;
     #[rb("($0 / %1)")] fn strict_div_euclid(self, o: Self) -> Self;

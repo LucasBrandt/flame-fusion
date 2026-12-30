@@ -2621,6 +2621,13 @@ module Rust
     # `s.as_bytes()`, which lie where s does.
     def bytes_of(s) = s.bytes.tap { |list| Mem.buffer(list, T::U8).home = [Mem.string(s), 0] }
 
+    # `s.as_ref()`: see String#lent_bytes.
+    def lent_bytes_of(s)
+      text, was, list, mem = lent
+      return list if s.equal?(text) && was == s && mem.equal?(Mem.string(s))
+      bytes_of(s).tap { |b| self.lent = [s, s.byteslice(0..), b, Mem.string(s)] if s.bytesize > 256 }
+    end
+
     def place_text(whole, text, at)
       return text if text.equal?(whole)
       text = text.dup if text.frozen?

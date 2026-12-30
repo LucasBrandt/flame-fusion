@@ -113,8 +113,8 @@ module Rust
     def tell(e) = Heap.start(e) { super }
     def assert(ok) = ok || !block_given? ? super : raise(Panic, Heap.text(yield))
 
-    def assert_eq(a, b, same = nil, &hint) = (same ? same.(a, b) : eq(a, b)) ? nil : raise(Panic, Heap.differ("==", a, b, hint))
-    def assert_ne(a, b, same = nil, &hint) = (same ? same.(a, b) : eq(a, b)) ? raise(Panic, Heap.differ("!=", a, b, hint)) : nil
+    def assert_eq(a, b, same = nil, &hint) = alike?(a, b, same) ? nil : raise(Panic, Heap.differ("==", a, b, hint))
+    def assert_ne(a, b, same = nil, &hint) = alike?(a, b, same) ? raise(Panic, Heap.differ("!=", a, b, hint)) : nil
   end)
 
   # (The harness lets go of a panic when it knows how the test went.)

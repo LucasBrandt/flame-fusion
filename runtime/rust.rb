@@ -125,6 +125,7 @@ module Rust
     def concat(other) = (self.size += other.size; self)
     def slice!(r) = self[r].tap { |gone| @size -= gone.size }
     def resize(n, _ = nil) = (self.size = n; nil)
+    def truncate(n) = n < @size ? (@size = n; nil) : nil
     def refs = self
     def to_a = self
     def reverse = self
@@ -191,12 +192,14 @@ module Rust
     small = hi >= 1 << 62 ? "(#{small}) || " : ""
     wrap = lo.zero? ? "self & #{hi}" : "((self + #{-lo}) & #{hi - lo}) - #{-lo}"
     bits = (hi - lo).bit_length
-    around = "((self << n) & #{hi - lo}) | (self >> (#{bits} - n))"
+    around = "((self << n) | (self >> (#{bits} - n))) & #{hi - lo}"
     around = "(self & #{hi - lo}).rotl_u#{bits}(n).as_#{name}" unless lo.zero?
+    # (Asking first is worth it only where most are small and the rest are objects, which 64 bits are.)
+    as = !lo.zero? ? "(#{small}(self <= #{hi} && self >= #{lo})) ? self : #{wrap}" : small.empty? ? wrap : "#{small[/\((.*)\)/, 1]} ? self : #{wrap}"
     ::Integer.class_eval <<~RUBY, __FILE__, __LINE__ + 1
       def #{name} = (#{small}(self <= #{hi} && self >= #{lo})) ? self : raise(Rust::Unsaid, "arithmetic overflow".freeze)
       def #{name}? = (#{small}(self <= #{hi} && self >= #{lo})) ? self : nil
-      def as_#{name} = (#{small}(self <= #{hi} && self >= #{lo})) ? self : #{wrap}
+      def as_#{name} = #{as}
       def rotl_#{name}(n) = (n &= #{bits - 1}; #{around})
       def shl_#{name}(n) = n < #{bits} && n >= 0 ? #{lo.zero? ? "(self << n) & #{hi}" : "(self << n).as_#{name}"} : raise(Rust::Panic, "attempt to shift left with overflow".freeze)
       def shr_#{name}(n) = n < #{bits} && n >= 0 ? self >> n : raise(Rust::Panic, "attempt to shift right with overflow".freeze)
@@ -853,7 +856,7 @@ module Rust
 
   class Ref
     include Cellular
-    def initialize(get, set) = (@get, @set = get, set)
+    def initialize(get, set) = (@get, @set = get, set; nil)
     def v = @get.()
     def v=(x)
       @set.(x)
@@ -862,7 +865,7 @@ module Rust
 
   class FieldRef
     include Cellular
-    def initialize(obj, ivar) = (@obj, @ivar = obj, ivar)
+    def initialize(obj, ivar) = (@obj, @ivar = obj, ivar; nil)
     def v = @obj.instance_variable_get(@ivar)
     def v=(x)
       @obj.instance_variable_set(@ivar, x)
@@ -871,7 +874,7 @@ module Rust
 
   class IndexRef
     include Cellular
-    def initialize(obj, key) = (@obj, @key = obj, key)
+    def initialize(obj, key) = (@obj, @key = obj, key; nil)
     def v = @obj.fetch(@key)
     def v=(x)
       @obj[@key] = x
@@ -932,7 +935,7 @@ module Rust
   class RefCell < Cell
     attr_reader :state
 
-    def initialize(v) = (@v, @state = v, 0)
+    def initialize(v) = (@v, @state = v, 0; nil)
 
     # A borrow that is over before anyone else can look: check, do not record.
     def borrow = @state < 0 ? raise(Panic, +"RefCell already mutably borrowed") : self
@@ -1080,7 +1083,7 @@ module Rust
     include Comparable
     attr_accessor :v, :strong, :weak
 
-    def initialize(v) = (@v, @strong, @weak = v, 1, 0)
+    def initialize(v) = (@v, @strong, @weak = v, 1, 0; nil)
     def deep_dup = (@strong += 1; self)
     def downgrade = (@weak += 1; Weak.new(self))
     def to_s = Rust.display(@v)
@@ -1179,7 +1182,7 @@ module Rust
 
   class RcView < Rc
     attr_reader :box
-    def initialize(box, v) = (@box, @v = box, v)
+    def initialize(box, v) = (@box, @v = box, v; nil)
     def strong = @box.strong
     def weak = @box.weak
     def deep_dup = (@box.deep_dup; self)
@@ -1960,12 +1963,13 @@ module Rust
 
   # Items worked out on demand from their position.
   class ViewIter < ArrayIter
-    attr_writer :rest
+    attr_writer :rest # the list, and from where to where something is left over
 
     def initialize(count, &item)
       @f = item
       @i = 0
       @j = count
+      nil
     end
 
     def pull = @i < @j ? @f.call((@i += 1) - 1) : DONE
@@ -1974,7 +1978,7 @@ module Rust
     def rest_array = (@i...@j).map(&@f)
     def fork = nil
     def count = @owned ? super : (@j - @i).tap { @i = @j }
-    def remainder = @rest.call
+    def remainder = @rest[0].view(*@rest[1..])
 
     def each
       yield @f.call((@i += 1) - 1) while @i < @j
@@ -2963,7 +2967,7 @@ module Rust
 
   class Enumerate < Adapter
     def in_place? = @it.in_place?
-    def initialize(it) = (@it, @n = it, 0)
+    def initialize(it) = (@it, @n = it, 0; nil)
     def pull = DONE.equal?(x = @it.pull) ? x : Tuple[(@n += 1) - 1, x]
     def pull_back = DONE.equal?(x = @it.pull_back) ? x : Tuple[@n + @it.left, x]
     def advance(n) = @it.advance(n).tap { |lacks| @n += n - lacks }
@@ -6041,7 +6045,7 @@ module Rust
 
     def write(bytes) = (@bytes << bytes.pack("C*"); nil)
     def write_str(s) = (@bytes << s.b << "\xff".b; nil)
-    def write_int(n, type) = (@bytes << n.to_bytes(type).pack("C*"); nil)
+    def write_int(n, type) = (@bytes << ((code = BYTE_CODES[type]) ? [n].pack(code) : n.to_bytes(type).pack("C*")); nil)
     def deep_dup = DefaultHasher.new(@k0, @k1).tap { |h| h.write(@bytes.bytes) }
     def fmt_debug(f) = f.write_str("DefaultHasher(SipHasher13 { .. })")
 
@@ -7125,6 +7129,11 @@ module Rust
     def min_by(a, b) = yield(a, b).discr > 0 ? b : a
     def max_by_key(a, b) = (yield(b) <=> yield(a)) < 0 ? a : b
     def min_by_key(a, b) = (yield(b) <=> yield(a)) < 0 ? b : a
+    # What was in a Cow, or in one that a coercion has opened already. The block turns what it owned into what it lends.
+    def owned(x)
+      return yield(x.v) if block_given? && x.is_a?(Cow::Owned)
+      (x.is_a?(Cow) ? x : Cow::Borrowed[x]).into_owned
+    end
     def to_array_view(x, n) = x.size == n ? Ok[x] : Err[TryFromSliceError[nil]]
     def to_array(x, n, slice: true) = x.size == n ? Ok[x.to_a] : Err[slice ? TryFromSliceError[nil] : x]
     def discriminant(x) = !x.class.respond_to?(:root) ? nil : x.class.root ? [x.class.root, x.discr] : x
@@ -7315,7 +7324,10 @@ module Rust
     def highest_one(x, type) = x == 0 ? None : Some[x < 0 ? x.bits_of(type) - 1 : x.bit_length - 1]
     def lowest_one(x, type) = x == 0 ? None : Some[x.trailing_zeros(type)]
     def midpoint(a, b) = (a + b) < 0 ? -(-(a + b) / 2) : (a + b) / 2
-    def saturate(n, type) = n.clamp(INT_RANGES[type])
+    def saturate(n, type)
+      all = INT_RANGES[type]
+      n > all.end ? all.end : (n < all.begin ? all.begin : n)
+    end
     def float_to_int(x, type) = x.nan? ? 0 : (x.infinite? ? (x > 0 ? INT_RANGES[type].end : INT_RANGES[type].begin) : saturate(x.to_i, type))
 
     def to_int(x)
@@ -7678,15 +7690,18 @@ module Rust
     # Two lists of different types, whose items compare as `eq` says.
     def same_items?(a, b, eq) = a.size == b.size && a.to_a.zip(b.to_a).all? { |x, y| eq.(x, y) }
 
+    # `same` is `:==` if that is all there is to it, or a closure if somebody has to be asked.
+    def alike?(a, b, same) = same == :== ? a == b : (same ? same.(a, b) : eq(a, b))
+
     def assert_eq(a, b, same = nil)
       return if a.is_a?(::Integer) && a == b && !same
-      return if same ? same.(a, b) : eq(a, b)
+      return if alike?(a, b, same)
       raise Panic, "assertion `left == right` failed#{": #{yield}" if block_given?}\n  left: #{debug(a)}\n right: #{debug(b)}"
     end
 
     def assert_ne(a, b, same = nil)
       return if a.is_a?(::Integer) && b.is_a?(::Integer) && a != b && !same
-      return unless same ? same.(a, b) : eq(a, b)
+      return unless alike?(a, b, same)
       raise Panic, "assertion `left != right` failed#{": #{yield}" if block_given?}\n  left: #{debug(a)}\n right: #{debug(b)}"
     end
   end
@@ -7710,7 +7725,7 @@ class Object
 end
 
 class Integer
-  def clamp(*ends) = ends.size == 1 || ends[0] <= ends[1] ? super : raise(Rust::Panic, "min > max. min = #{ends[0]}, max = #{ends[1]}")
+  def clamp(lo, hi = nil) = hi.nil? ? super(lo) : (lo <= hi ? super : raise(Rust::Panic, "min > max. min = #{lo}, max = #{hi}"))
 
   def tdiv(other)
     raise ZeroDivisionError if other == 0
@@ -7911,6 +7926,7 @@ end
 
 class Range
   include Rust::Bounds
+  def contain?(x) = Integer === x || Symbol === x ? cover?(x) : super
 end
 
 module Rust
@@ -8017,7 +8033,7 @@ class Array
   def put_at(i, x) = i < size ? self[i] = x : raise(Rust::Panic, +"out of bounds access")
   def insert_at(i, x) = i <= size ? insert(i, x) : raise(Rust::Panic, "insertion index (is #{i}) should be <= len (is #{size})")
   def remove_at(i) = i < size ? delete_at(i) : raise(Rust::Panic, "removal index (is #{i}) should be < len (is #{size})")
-  def truncate(n) = n < size ? slice!(n..) : nil
+  def truncate(n) = n < size ? pop(size - n) : nil
   def dedup = refill(chunk_while { |a, b| a == b }.map(&:first))
   def retain(&) = select!(&)
   def split_off(i) = i <= size ? slice!(i..) : raise(Rust::Panic, "`at` split index (is #{i}) should be <= len (is #{size})")
@@ -8126,7 +8142,8 @@ class Array
 
   def copy_from_slice(other)
     raise Rust::Panic, "copy_from_slice: source slice length (#{other.size}) does not match destination slice length (#{size})" if other.size != size
-    refill(other.to_a)
+    instance_of?(Array) ? self[0, size] = other.to_a : refill(other.to_a)
+    nil
   end
 
   # Which of several equal items is found is std's business, so this goes the same way.
@@ -8145,12 +8162,23 @@ class Array
   def binary_search_by_key(k) = binary_search_by { |x| Rust.cmp(yield(x), k) }
 
   def slice_mut(range)
+    if Range === range
+      lo = range.begin || 0
+      hi = range.end
+      hi = hi ? (range.exclude_end? ? hi : hi + 1) : size
+      return Rust::Slice.new(self, lo, hi - lo) if lo <= hi && hi <= size
+    end
     lo, hi = bounds(range, true)
     Rust::Slice.new(self, lo, hi - lo)
   end
 
-  def fill_with(x) = map!.with_index(1) { |_, i| i < size ? (block_given? ? yield(x) : x.deep_dup) : x }
-  def resize(n, x) = n < size ? truncate(n) : (Rust.fits(n, 8); push(size + 1 < n ? (block_given? ? yield(x) : x.deep_dup) : x) while size < n)
+  def fill_with(x) = x.is_a?(Integer) ? fill(x) : map!.with_index(1) { |_, i| i < size ? (block_given? ? yield(x) : x.deep_dup) : x }
+  def resize(n, x)
+    return truncate(n) if n < size
+    Rust.fits(n, 8)
+    return (fill(x, size, n - size); nil) if x.is_a?(Integer)
+    push(size + 1 < n ? (block_given? ? yield(x) : x.deep_dup) : x) while size < n
+  end
 
   def swap(i, j)
     oob!(i) if i >= size
@@ -8240,13 +8268,16 @@ module Rust
     # `mut`: write through to this list, rather than copy.
     def view(lo, hi, mut) = mut ? slice_mut(lo...hi) : slice_at(lo...hi)
 
+    # The same for `n` items that are surely there.
+    def piece(at, n, mut) = mut ? Slice.new(self, at, n) : slice_at(at...at + n)
+
     def chunk_views(n, mut, back: false, exact: false)
       raise Panic, "chunk size must be non-zero" if n == 0
       count = exact ? size / n : (size + n - 1) / n
-      it = ViewIter.new(count) do |i|
-        back ? view([size - (i + 1) * n, 0].max, size - i * n, mut) : view(i * n, [(i + 1) * n, size].min, mut)
-      end
-      it.rest = back ? -> { view(0, size % n, mut) } : -> { view(size / n * n, size, mut) } if exact
+      it = if back then ViewIter.new(count) { |i| view([size - (i + 1) * n, 0].max, size - i * n, mut) }
+           else ViewIter.new(count) { |i| (i += 1) == count && !exact ? view((i - 1) * n, size, mut) : piece((i - 1) * n, n, mut) }
+           end
+      it.rest = back ? [self, 0, size % n, mut] : [self, count * n, size, mut] if exact
       it
     end
 
@@ -8340,8 +8371,10 @@ module Rust
     include Views
     attr_reader :size
 
-    def initialize(base, at, size) = (@base, @at, @size = base, at, size)
-    def to_a = @base.slice_at(@at...@at + @size)
+    # (A `nil` at the end, or Ruby makes a list of the three to give back.)
+    def initialize(base, at, size) = (@base, @at, @size = base, at, size; nil)
+    def to_a = @base.instance_of?(::Array) ? @base[@at, @size] : @base.slice_at(@at...@at + @size)
+    def piece(at, n, mut) = mut ? Slice.new(@base, @at + at, n) : @base.slice_at(@at + at...@at + at + n)
     def to_ary = to_a
     def deconstruct = to_a
     def oob!(i) = raise(Panic, "index out of bounds: the len is #{@size} but the index is #{i}")
@@ -8351,20 +8384,25 @@ module Rust
     end
     def fetch(i) = i < @size ? @base[@at + i] : oob!(i)
     def fetch_ref(i) = i < @size ? ref_at(i) : oob!(i)
-    def set(i, x) = i < @size ? self[i] = x : oob!(i)
+    def set(i, x) = i < @size ? @base[@at + i] = x : oob!(i)
     def ref_at(i) = @base.ref_at(@at + (i < 0 ? i + @size : i))
     def at_unchecked(i) = self[i]
     def at_unchecked_ref(i) = ref_at(i)
     def slice_mut(range)
-      if range.is_a?(::Range)
+      if ::Range === range
         # Without reading every item, only to know how many there are.
-        lo, hi = range.begin || 0, range.end || @size
-        hi += 1 if range.end && !range.exclude_end?
+        lo = range.begin || 0
+        hi = range.end
+        hi = hi ? (range.exclude_end? ? hi : hi + 1) : @size
         return Slice.new(@base, @at + lo, hi - lo) if lo <= hi && hi <= @size
       end
       to_a.bounds(range, true).then { |lo, hi| Slice.new(@base, @at + lo, hi - lo) }
     end
-    def replace(items) = (items.to_a.each_with_index { |x, i| self[i] = x }; self)
+    def replace(items)
+      return (@base[@at, @size] = items; self) if items.instance_of?(::Array) && items.size == @size && @base.instance_of?(::Array)
+      items.to_a.each_with_index { |x, i| self[i] = x }
+      self
+    end
     def iter_mut = ArrayIter.new(to_a).over(self)
     def iter_mut_ref = RefIter.new(self)
     def get_mut_ref(i) = i < @size ? Some[ref_at(i)] : None
@@ -8404,8 +8442,14 @@ module Rust
     def each(&) = to_a.each(&)
 
     # In-place algorithms run on a copy, which is then written back.
-    %i[stable_sort! stable_sort_by! stable_sort_by_key! reverse! fill_with fill_by rotate_by! copy_within].each do |m|
+    %i[stable_sort! stable_sort_by! stable_sort_by_key! reverse! fill_by rotate_by! copy_within].each do |m|
       define_method(m) { |*args, &f| replace(to_a.tap { |a| a.public_send(m, *args, &f) }) && nil }
+    end
+
+    def fill_with(x, &)
+      return replace(to_a.tap { |a| a.fill_with(x, &) }) && nil unless x.is_a?(::Integer) && @base.instance_of?(::Array)
+      @base.fill(x, @at, @size)
+      nil
     end
 
     def respond_to_missing?(m, _ = false) = Array.method_defined?(m)

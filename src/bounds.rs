@@ -21,8 +21,8 @@ pub struct Known {
 }
 
 const MOST_ITEMS: i128 = (1 << 63) - 1;
-// Nobody lives to count to this one by one.
-const MOST_TURNS: i128 = 1 << 62;
+// Nobody lives to count to this one by one, at ten nanoseconds each.
+const MOST_TURNS: i128 = 1 << 56;
 // What gives some of the items of an iterator, as they are.
 const PASS_ON: [&str; 9] = ["rev", "filter", "skip", "take", "step_by", "skip_while", "take_while", "inspect", "fuse"];
 
@@ -172,13 +172,10 @@ impl Gen {
                 if !calm(a) {
                     return None;
                 }
-                let from = con_name(&self.own_ty(a));
-                within(match from.as_str() {
-                    "bool" => Some((0, 1)),
-                    "char" => Some((0, 0x10ffff)),
-                    _ => self.span(a),
-                })
+                within(self.span_before(a))
             }
+            // `usize::from(byte)`
+            ExprKind::Call(f, args) if args.len() == 1 && calm(e) && self.cx.calls.get(&f.id).is_some_and(|c| self.is_from(c)) => within(self.span_before(&args[0])),
             ExprKind::Binary(op, a, b) => {
                 let (x, y) = (self.span(a)?, self.span(b)?);
                 within(spanned(op, x, y))
@@ -187,11 +184,26 @@ impl Gen {
                 ("len", 0) => if self.counted(&self.ty(a)) { Some((0, MOST_ITEMS)) } else { None },
                 ("count_ones" | "count_zeros" | "leading_zeros" | "trailing_zeros", 0) => Some((0, 128)),
                 ("min", 1) => self.span(a).zip(self.span(&args[0])).map(|(x, y)| (x.0.min(y.0), x.1.min(y.1))),
+                ("into", 0) => self.span_before(a),
                 ("max", 1) => self.span(a).zip(self.span(&args[0])).map(|(x, y)| (x.0.max(y.0), x.1.max(y.1))),
                 _ => None,
             }),
             _ => if calm(e) { Some(whole) } else { None },
         }
+    }
+
+    // What a number can be that is made of this, if nothing gets lost.
+    fn span_before(&self, e: &Expr) -> Option<Span> {
+        match con_name(&self.own_ty(e)).as_str() {
+            "bool" => Some((0, 1)),
+            "char" => Some((0, 0x10ffff)),
+            _ => self.span(e),
+        }
+    }
+
+    fn is_from(&self, c: &Callee) -> bool {
+        let sig = &self.cx.sigs[c.sig];
+        !sig.user && sig.name == "from"
     }
 
     // Something with a length that memory limits. (Of `()` there can be more.)
@@ -478,7 +490,7 @@ impl Gen {
         if !matches!(&p.kind, PatKind::Bind(_, false, RefKind::Move, None)) {
             return;
         }
-        if let (Some(span), list) = self.range_told(recv) {
+        if let (Some(span), list) = self.range_told(recv, false) {
             self.known.told.insert(p.id, (span, list));
         }
     }
@@ -501,12 +513,14 @@ impl Gen {
         }
     }
 
-    pub fn range_told(&self, it: &Expr) -> (Option<Span>, Option<usize>) {
+    // `walks`: whoever has one of these had all those before it. A `rev()` or `skip(n)` takes a shorter way, and so may whoever a
+    // closure's results go to.
+    pub fn range_told(&self, it: &Expr, walks: bool) -> (Option<Span>, Option<usize>) {
         match &it.kind {
             ExprKind::Method(range, name, _, _) if PASS_ON.contains(&name.as_str()) && !self.is_own_method(it) => {
                 let counted = matches!(&range.kind, ExprKind::Method(_, inner, _, _) if inner == "enumerate" || PASS_ON.contains(&inner.as_str()));
                 // (Not all the way down to an `enumerate()`: there may be a `rev` in between.)
-                if counted && !self.starts_as_range(range) { (None, None) } else { self.range_told(range) }
+                if counted && !self.starts_as_range(range) { (None, None) } else { self.range_told(range, walks && !["rev", "skip", "step_by"].contains(&name.as_str())) }
             }
             // It has been counted from 0, one by one. Whoever skips some of them or starts at the other end does not end up here.
             ExprKind::Method(_, name, _, args) if name == "enumerate" && args.is_empty() && !self.is_own_method(it) => (Some((0, MOST_TURNS)), None),
@@ -515,6 +529,7 @@ impl Gen {
                     return (None, None);
                 };
                 let last = y.1 - !*incl as i128;
+                let last = if walks { last.min(x.1.saturating_add(MOST_TURNS)) } else { last };
                 // (An empty one has no items, whatever is said about them.)
                 (Some((x.0, last.max(x.0))), if *incl || con_name(&self.own_ty(a)) != "usize" { None } else { self.count_of(b) })
             }

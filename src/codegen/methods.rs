@@ -424,6 +424,11 @@ impl Gen {
         if let (Some(text), "as_ref") = (s.strip_suffix(".bytes"), name) {
             return format!("{}.lent_bytes", text);
         }
+        if let (Some(text), "as_ref") = (s.strip_prefix("Rust.bytes_of"), name) {
+            if strip_parens(text) != text {
+                return format!("Rust.lent_bytes_of{}", text);
+            }
+        }
         if name.starts_with("or_") {
             return self.without_entry(e, s);
         }

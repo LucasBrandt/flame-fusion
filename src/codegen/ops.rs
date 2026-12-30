@@ -417,12 +417,21 @@ impl Gen {
     }
 
     // `Vec::from(slice)`, or anything else that owns its items, starts with copies of what was borrowed.
-    pub(super) fn owned_list(&self, s: &str, from: &Ty, to: &Ty) -> Option<String> {
+    pub(super) fn owned_list(&mut self, s: &str, from: &Ty, to: &Ty) -> Option<String> {
         let list = strip(&peel(from));
         let borrows = matches!(peel(to), Ty::Ref(_) | Ty::RefMut(_)) || con_name(to) == "Cow";
         if con_name(&list) == "str" && matches!(peel(from), Ty::Ref(_) | Ty::RefMut(_)) && !borrows && ["Rc", "str", "dyn Error"].contains(&con_name(to).as_str()) {
             // The String it is a piece of may change, and so may the copy, which a literal of Ruby's does not.
             return Some(if s.starts_with('"') { format!("+{}", s) } else { format!("{}.dup", atom(s)) });
+        }
+        // An `Rc<str>` made of a Cow has the text in it, and a `Box<str>` is that.
+        const LENT: [&str; 4] = ["str", "std::CStr", "std::OsStr", "std::Path"];
+        let end = if is_con(to, "Rc") { strip(&payload(to)[0]) } else { strip(to) };
+        if is_con(&peel(from), "Cow") && (LENT.contains(&con_name(&end).as_str()) || is_slice(&end)) {
+            // (A Cow of a CStr may own a CString, which is a type of its own to Ruby.)
+            let boxed = self.cx.callee(&con("std::CString"), "into_boxed_c_str", &Vec::new()).filter(|_| is_con(&end, "std::CStr"));
+            let boxed = boxed.map(|c| format!(" {{ |x| x.{} }}", self.name_ref(&c)));
+            return Some(format!("Rust.owned({}){}", s, boxed.unwrap_or_default()));
         }
         if !matches!(peel(from), Ty::Ref(_) | Ty::RefMut(_)) || borrows || !["Vec", "Array"].contains(&con_name(&list).as_str()) {
             return None;
@@ -525,7 +534,9 @@ impl Gen {
             "Vec" if have == "str" || have == "String" => format!("{}.bytes", atom(&s)),
             "Array" if have == "tuple" => format!("{}.to_a", atom(&s)),
             "tuple" if have == "Array" => format!("Tuple.new({})", s),
+            "Vec" if have == "Cow" && is_slice(&strip(to)) => s, // see `owned_list`
             "Vec" if have == "Cow" => format!("{}.into_owned", atom(&s)),
+            "str" | "std::CStr" | "std::OsStr" | "std::Path" if have == "Cow" => s,
             "Vec" if have != "Vec" && have != "Array" => format!("{}.to_a", atom(&s)),
             "AtomicPtr" => format!("Rust::Atomic.new({}, :ptr)", s),
             _ if name.starts_with("Atomic") && have != name => format!("Rust::Atomic.new({}, :{})", s, name[6..].to_lowercase()),

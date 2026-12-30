@@ -1025,7 +1025,7 @@ impl Gen {
                 self.loop_text(label, "while true", b, &Vec::new(), &Vec::new())
             }
             ExprKind::For(label, p, it, b) => {
-                let told = self.range_told(it);
+                let told = self.range_told(it, true);
                 self.enter_loop(e);
                 let known = self.mark();
                 let mark = self.temps.len();

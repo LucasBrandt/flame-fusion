@@ -1,0 +1,18 @@
+
+thread 'main' panicked at tests/bytes_in_bulk.rs:23:73:
+attempt to multiply with overflow
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/bytes_in_bulk.rs:24:78:
+attempt to multiply with overflow
+
+thread 'main' panicked at tests/bytes_in_bulk.rs:25:70:
+attempt to add with overflow
+
+thread 'main' panicked at tests/bytes_in_bulk.rs:73:76:
+assertion `left == right` failed: n is 3
+  left: A(1, 2)
+ right: A(3, 2)
+
+thread 'main' panicked at tests/bytes_in_bulk.rs:75:22:
+min > max. min = 9, max = 2

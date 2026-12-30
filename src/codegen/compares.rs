@@ -46,6 +46,27 @@ impl Gen {
         self.remembered("float", t, &|| self.leads_to(t, &parts, &|x| matches!(x, Ty::Con(n, _) if is_float(n) || self.odd_eq.contains(n) || self.own_ne.contains(n))))
     }
 
+    // Is Ruby's `==` all there is to comparing two of these? Then nobody has to go through what is in them one by one.
+    pub(super) fn plainly_equal(&self, t: &Ty) -> bool {
+        let parts = |x: &Ty| match x {
+            Ty::Ref(x) | Ty::RefMut(x) => vec![*x.clone()],
+            Ty::Con(n, args) if n == "Vec" || n == "Array" => vec![args[0].clone()],
+            Ty::Con(n, args) if self.cx.is_user(n) => [args.clone(), self.cx.field_types(x)].concat(),
+            Ty::Con(_, args) => args.clone(),
+            _ => Vec::new(),
+        };
+        const PLAIN: [&str; 9] = ["bool", "char", "str", "String", "()", "tuple", "Option", "Result", "Ordering"];
+        let odd = |x: &Ty| match x {
+            Ty::Ref(x) => self.is_placed(x),
+            Ty::RefMut(x) => self.kind(x) != Kind::InPlace, // a cell
+            Ty::Con(n, args) if n == "Vec" || n == "Array" => self.cx.full(&args[0]) == unit(),
+            Ty::Con(n, _) if self.cx.is_user(n) => self.odd_eq.contains(n) || self.own_ne.contains(n),
+            Ty::Con(n, _) => !is_int(n) && !PLAIN.contains(&n.as_str()),
+            _ => true,
+        };
+        !self.remembered("odd", t, &|| self.leads_to(t, &parts, &odd))
+    }
+
     pub(super) fn compared(&mut self, t: &Ty) {
         let t = strip(t);
         let n = con_name(&t);

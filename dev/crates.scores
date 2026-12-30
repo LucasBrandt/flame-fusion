@@ -1,8 +1,8 @@
-# 4028 of 4238 pass, 210 cut short, 0 fail
+# 4027 of 4238 pass, 211 cut short, 0 fail
 adler2               2.0.0         6 / 6
 anyhow               1.0.93       70 / 70
 arrayvec             0.7.6        51 / 51
-base64               0.22.1       49 / 192  143 cut
+base64               0.22.1       48 / 192  144 cut
 bit-set              0.8.0        23 / 23
 bit-vec              0.8.0        52 / 52
 bitflags             2.6.0        39 / 39

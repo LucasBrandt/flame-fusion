@@ -416,7 +416,7 @@ its top how it is called.
 | `dev/reach` | Is it safe to leave out what `src/trim.rs` leaves out? |
 | `dev/budget` | Is the compiler still quick as Ruby? |
 | | *Beyond that* |
-| `dev/fuzz` | Random programs, compared with rustc, of 20 kinds; most are in `dev/fuzzers/`. What rustc says no to is cut out of them. `dev/fuzzers/reduce.py target/fuzz/KIND/SEED.rs` makes what differs small, any other program too. What `raw` writes has to be defined behaviour: `dev/miri raw 0 40` asks Miri, and has to after changes to it. A few hundred of each kind with new seeds after changes to codegen, and after bringing branches together. |
+| `dev/fuzz` | Random programs, compared with rustc, of 20 kinds; most are in `dev/fuzzers/`. What rustc says no to is cut out of them. `dev/fuzzers/reduce.py target/fuzz/KIND/SEED.rs` makes what differs small, any other program too. It takes the first and the last seed: `bounds 5000 300` runs none. What `raw` writes has to be defined behaviour: `dev/miri raw 0 40` asks Miri, and has to after changes to it. A few hundred of each kind with new seeds after changes to codegen, and after bringing branches together. |
 | `dev/modes --low` | All of `tests/`, compiled as programs that look at memory (`--low`, `--boxes`), or with finer types (`--named`, `--apart`). Half a minute each. After changes to codegen or `runtime/memory.rb`. |
 | `dev/shake` | Changes all tests in ways that must not show. After touching templates, or parts of the runtime that only some programs get. A template that assigns or takes a block parameter needs `free_name`, `self.temp()` or `\|x; local\|`. |
 | `dev/crates` | The test suites of real crates in full, with a score for each. This is where most real bugs were found: reduce what fails to ten lines, and that goes into `tests/`. |
@@ -475,6 +475,8 @@ no warnings from rustc: what is not used any more goes.
 - A crate's test that is slow: `dev/profile -r -l target/crates/NAME/target/verneuil/X-test.rb --exact test -- -o`; with quickcheck, `QUICKCHECK_TESTS=10`
   makes it a tenth.
 - Too slow: `dev/profile tests/hello.rs` shows where the compiler's time goes, `-r -l` by line, `-a` which lines make the most objects.
+  A method of the runtime that runs all the time must not make a Range, a block or a list to do its work: `(@a, @b = a, b)` as the last thing in an
+  `initialize` makes one to give back, and with `; nil` after it does not. Above 2^62 every number is an object.
   What makes Ruby slow is mostly copying: look at a type before cloning it. Text that is not all ASCII is much slower to cut up, `match` on
   plain values without guards much faster than any other.
 

@@ -65,9 +65,9 @@ module Rust
       regrow { |c, k| (ask || n == c) && n + least > c ? [c * 2, n + least, LEAST[k]].max : c }
     end
 
-    def regrow(&)
+    def regrow
       old = caps
-      hold(old.each_with_index.map(&))
+      hold(Array.new(3) { |k| yield(old[k], k) })
       return if heads == ZERO || @caps == old
       @heads = heads.each_with_index.map do |h, k|
         front = old[k] - h
@@ -98,13 +98,15 @@ module Rust
     include Growth
     def <<(x) = (room(size + 1) unless @least && size < @least; super)
     def push(*xs) = (room(size + xs.size); super)
-    def concat(*lists) = (room(size + lists.sum(&:size)); super)
+    def concat(*lists) = (room(lists.size == 1 ? size + lists[0].size : size + lists.sum(&:size)); super)
     def unshift(*xs) = (@ring = true; room(size + xs.size); turn(-xs.size); super)
     def shift(...) = (@ring = true; caps; turn(1); super)
     def insert(i, *xs) = (room(size + xs.size); turn(-xs.size) if size - i >= i; super)
     def delete_at(i) = (caps; turn(1) if size - i - 1 >= i; super)
     def clear = (caps; @heads = ZERO; super)
-    %i[pop slice! select! map!].each { |m| define_method(m) { |*args, &f| (caps; super(*args, &f)) } }
+    def pop(...) = (caps; super)
+    def slice!(...) = (caps; super)
+    def select!(...) = (caps; super)
     def resize(n, x) = (room(n); super)
     def resize_by(n, &) = (room(n); super)
 

@@ -18,6 +18,17 @@ pub(super) fn with_literal(sig: &Sig, arg: &str) -> String {
     .to_string()
 }
 
+// What Ruby's `pack` calls the integers that it knows.
+fn pack_code(name: &str) -> Option<char> {
+    let code = match int_bits(name) {
+        16 => 'S',
+        32 => 'L',
+        64 => 'Q',
+        _ => return None,
+    };
+    is_int(name).then_some(if is_signed(name) { code.to_ascii_lowercase() } else { code })
+}
+
 // Ruby is fussier about underscores, and takes a leading zero for octal.
 pub(super) fn ruby_number(text: &str) -> String {
     let odd = text.contains("__") || text.contains("_.") || text.contains("_e") || text.contains("e_") || text.contains("._");
@@ -535,6 +546,14 @@ impl Gen {
         let bits = sig.owner == "Any" && is_int(recv_ty) && is_signed(recv_ty) && ["fmt_LowerHex", "fmt_UpperHex", "fmt_Binary", "fmt_Octal"].contains(&sig.name.as_str());
         let recv = if bits { radix_view(recv, recv_ty, "x") } else if single { format!("{}.to_f", atom(recv)) } else { recv.to_string() };
         let args: Vec<String> = args.iter().map(|a| if single { format!("{}.to_f", atom(a)) } else { a.clone() }).collect();
+        if let Some(code) = pack_code(recv_ty).filter(|_| sig.owner == "Int" && sig.name.ends_with("e_bytes")) {
+            let end = if sig.name.ends_with("_be_bytes") { '>' } else { '<' };
+            return if sig.name.starts_with("to_") {
+                format!("[{}].pack(\"{}{}\").bytes", strip_parens(&recv), code, end)
+            } else {
+                format!("{}.pack(\"C*\").unpack1(\"{}{}\")", atom(&args[0]), code, end)
+            };
+        }
         let mut out = String::new();
         let site = if sig.user { String::new() } else { self.sites.plant() };
         let t: Vec<char> = if args.len() == 1 { with_literal(sig, &args[0]) } else { sig.rb.clone() }.chars().collect();

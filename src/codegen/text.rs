@@ -588,6 +588,7 @@ impl Gen {
                     None => match (self.items_eq(&self.own_ty(&args[0]), &self.own_ty(&args[1])), self.std_slot(&self.ty(&args[0]), "PartialEq", &self.ty(&args[1]))) {
                         (Some(eq), _) => format!("{}, ->(x, y) {{ Rust.same_items?(x, y, {}) }}", b, eq),
                         (_, Some(slot)) => format!("{}, ->(x, y) {{ x.{}(y) }}", b, slot),
+                        _ if [0, 1].iter().all(|i| self.plainly_equal(&self.own_ty(&args[*i]))) => format!("{}, :==", b),
                         _ => b,
                     },
                 };
