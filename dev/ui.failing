@@ -1,5 +1,4 @@
-# 2972 of 3044 pass, 44 rejected, 9 refused while running, 19 wrong of rust-1.101.0
-alloc-error/alloc-error-backtrace.rs wrong: exit 101: thread 'main' panicked at alloc-error/alloc-error-backtrace.rs:45:5: | memory allocation of 42 bytes failed | note: run with `RUST
+# 2980 of 3044 pass, 44 rejected, 9 refused while running, 11 wrong of rust-1.101.0
 allocator/regression-abort-on-free-issue-150898.rs reject: error: there is no assembler in Ruby
 asm/aarch64/const.rs reject: error: there is no assembler in Ruby
 asm/aarch64/llvm-58384.rs reject: error: there is no assembler in Ruby
@@ -11,11 +10,8 @@ async-await/async-fn-size-uninit-locals.rs reject: error: the size of a future d
 async-await/async-fn-size.rs reject: error: the size of a future depends on internals of rustc that Verneuil does not model
 async-await/future-sizes/future-as-arg.rs reject: error: the size of a future depends on internals of rustc that Verneuil does not model
 attributes/used_with_archive.rs reject: error: a function that runs before `main`, or after it, would have to be started by the linker, and there is none
-backtrace/apple-no-dsymutil.rs wrong: exit 101: thread 'main' panicked at backtrace/apple-no-dsymutil.rs:29:5: | failed to find "backtrace/apple-no-dsymutil.rs" in output | note:
-backtrace/backtrace.rs wrong: exit 101: thread 'main' panicked at backtrace/backtrace.rs:69:5: | bad output: | thread 'main' panicked at backtrace/backtrace.rs:18:9: | ex
-backtrace/dylib-dep.rs wrong: exit 101: ----------------------------------- | looking for: | backtrace/dylib-dep.rs:76 | backtrace/auxiliary/dylib-dep-helper.rs:18 | back
+backtrace/dylib-dep.rs wrong: stderr differs: "    { fn: \"dylib_dep::verify\", file: \"main.rs\", line: 45 }," for "    { fn: \"std::backtrace_rs::backtrace::libunwind::
 backtrace/sigbus-on-apple-missing-dwarf-backtrace.rs wrong: exit 101: 
-backtrace/std-backtrace.rs wrong: exit 101: thread 'main' panicked at backtrace/std-backtrace.rs:31:5: | assertion failed: String::from_utf8_lossy(&p.stdout).contains("backtr
 binding/func-arg-incomplete-pattern.rs reject: error: the address of a number, enum or the like in a Box changes when the Box moves, unlike in Rust; box a struct around it
 borrowck/borrowck-borrow-from-expr-block.rs reject: error: the address of a number, enum or the like in a Box changes when the Box moves, unlike in Rust; box a struct around it
 c-variadic/copy.rs reject: error: a function of your own that takes any number of arguments, as in C, is not supported (and not stable Rust yet)
@@ -46,8 +42,6 @@ mir/hoist_discriminant_early_else.rs#opt refuse: exit 1: /target/ui/mir_hoist_di
 modules/mod_dir_path.rs reject: error: expected `{`, found `;`
 never_type/basic/impl-for-never.rs reject: error: cannot implement a trait for `!`: it has no values, and Ruby has no class for that
 packed/dyn-trait.rs reject: error: the size of `Send` depends on internals of rustc that Verneuil does not model
-panics/short-ice-remove-middle-frames-2.rs wrong: stderr differs: "note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace." for "      [... omitted 3 frames .
-panics/short-ice-remove-middle-frames.rs wrong: stderr differs: "note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace." for "      [... omitted 4 frames .
 parser/macro/statement-boundaries.rs reject: error: expected `=>`, found `false`
 proc-macro/derive-test.rs reject: error: unsupported item starting with `def`
 proc-macro/empty-crate.rs reject: error: /target/ui/proc-macro_empty-crate.rs/proc-macro_empty-crate.rs.empty_crate.macro.rb is not a compiled macro crate
@@ -56,12 +50,10 @@ proc-macro/not-joint.rs reject: error: custom attribute panicked: assertion `lef
 regions/rcvr-borrowed-to-region.rs reject: error: cannot infer the receiver type of `.get()`; add an annotation
 regions/regions-mock-codegen.rs refuse: exit 1: #<Thread:N /target/ui/regions_regions-mock-codegen.rs.rb run> terminated with exception (report_on_exception is true): | /target/ui/
 rfcs/rfc-2091-track-caller/file-is-nul-terminated.rs reject: error: no method `file_as_c_str` on `&std::Location`, or Verneuil has not learned it yet
-runtime/backtrace-debuginfo.rs wrong: exit 101: thread 'main' panicked at runtime/backtrace-debuginfo.rs:179:9: | found some errors | note: run with `RUST_BACKTRACE=1` environmen
 runtime/running-with-no-runtime.rs wrong: exit 1: /target/ui/runtime_running-with-no-runtime.rs.rb:in 'block in Object#main': undefined method 'add' for nil (NoMethodError) | from /t
 structs-enums/enum-non-c-like-repr-c-and-int.rs refuse: exit 1: /target/ui/structs-enums_enum-non-c-like-repr-c-and-int.rs.rb:in 'Rust.run_main': this would have to change something through a poin
 structs-enums/enum-non-c-like-repr-c.rs refuse: exit 1: /target/ui/structs-enums_enum-non-c-like-repr-c.rs.rb:in 'Rust.run_main': this would have to change something through a pointer of a
 structs-enums/enum-non-c-like-repr-int.rs refuse: exit 1: /target/ui/structs-enums_enum-non-c-like-repr-int.rs.rb:in 'Rust.run_main': this would have to change something through a pointer of
-test-attrs/test-panic-while-printing.rs wrong: stderr differs: nil for ""
 threads-sendsync/tls-dont-move-after-init.rs reject: error: no default value for `&mut Foo`
 threads-sendsync/tls-in-global-alloc.rs reject: error: a global allocator would have to see every allocation, but Ruby makes them its own way
 traits/dyn-drop-principal.rs refuse: exit 1: /target/ui/traits_dyn-drop-principal.rs.rb:in 'Rust::Type#unknown': the size of `dyn Any` is not known: it depends on internals Vern

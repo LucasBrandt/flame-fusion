@@ -4,12 +4,13 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 
-use crate::ast::Within;
+use crate::ast::{con, Within};
 use crate::codegen::float_const;
 use crate::crates::{Attrs, Crate};
 use crate::infer::FMT_TRAITS;
 use crate::lexer::{Tok, T};
 use crate::library::is_lib;
+use crate::parser::iter_item;
 
 // How far a declaration can be seen: 0 its module, 1 its crate, 2 everywhere.
 #[derive(Clone, Debug)]
@@ -830,6 +831,11 @@ impl Modules {
             let of = &g.path[g.path.len() - 1];
             if segs.len() == 1 && ["std", "core", "alloc"].contains(&g.path[0].as_str()) && self.std_fns.contains(&format!("{}::{}", of, name)) {
                 second = second.or(Some(Found::Item(vec![of.clone(), name.clone()])));
+                continue;
+            }
+            // `use std::iter::*;`, for the name of an iterator: here those are types only by way of their module.
+            if name.starts_with(|c: char| c.is_uppercase()) && ["std", "core", "alloc"].contains(&g.path[0].as_str()) && iter_item(of, name, &vec![con("_"), con("_")]).is_some() {
+                second = second.or(Some(Found::Item([vec![of.clone()], segs.to_vec()].concat())));
                 continue;
             }
             match self.lookup(m, &g.path, true, seen) {

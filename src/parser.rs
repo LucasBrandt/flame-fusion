@@ -378,8 +378,16 @@ fn ref_kind(by_ref: bool, is_mut: bool) -> RefKind {
     if is_mut { RefKind::Mut } else { RefKind::Ref }
 }
 
+fn iter_ty(module: &str, name: &str, args: &Vec<Ty>) -> Option<Ty> {
+    let item = iter_item(module, name, args)?;
+    // These have a Default that has to know what it wraps.
+    let adapts = module == "iter" && ["Fuse", "Rev", "Enumerate", "Cloned", "Copied", "Flatten", "Chain"].contains(&name);
+    let kind = con(&format!("{}::{}", module, name)); // see `Cx::iter_kinds`
+    Some(Ty::Con("Iter".to_string(), vec![item, if adapts { Ty::Con(name.to_lowercase(), args.clone()) } else { con("_") }, kind]))
+}
+
 // Every std iterator is one `Iter` type here. This is what the one called `name` in `module` yields.
-fn iter_item(module: &str, name: &str, args: &Vec<Ty>) -> Option<Ty> {
+pub fn iter_item(module: &str, name: &str, args: &Vec<Ty>) -> Option<Ty> {
     let shared = |t: &Ty| Ty::Ref(Box::new(t.clone()));
     let unique = |t: &Ty| Ty::RefMut(Box::new(t.clone()));
     let list = |t: &Ty| con1("Vec", t.clone());
@@ -2161,12 +2169,8 @@ impl Parser {
             _ => {}
         }
         if segs.len() > 1 {
-            if let Some(item) = iter_item(&segs[segs.len() - 2], &name, &args) {
-                // These have a Default, which has to know what it wraps.
-                let adapters = ["Fuse", "Rev", "Enumerate", "Cloned", "Copied", "Flatten", "Chain"];
-                let adapts = segs[segs.len() - 2] == "iter" && adapters.contains(&name.as_str());
-                let kind = con(&format!("{}::{}", segs[segs.len() - 2], name)); // see `Cx::iter_kinds`
-                return Ty::Con("Iter".to_string(), vec![item, if adapts { Ty::Con(name.to_lowercase(), args) } else { con("_") }, kind]);
+            if let Some(t) = iter_ty(&segs[segs.len() - 2], &name, &args) {
+                return t;
             }
         }
         Ty::Con(name, args)
@@ -3426,6 +3430,15 @@ impl Parser {
         path.gens = gens;
         path.owner_gens = owner_gens;
         let n = path.canon.len();
+        if n > 2 && path.canon[n - 1] == "default" {
+            // `RepeatN::<u8>::default()`: here that is an iterator like any other.
+            let open = vec![con("_"), con("_")];
+            let owner = iter_ty(&path.canon[n - 3], &path.canon[n - 2], if path.owner_gens.is_empty() { &open } else { &path.owner_gens });
+            if owner.is_some() {
+                let segs = vec!["<>".to_string(), "default".to_string()];
+                return self.mk(line, ExprKind::Path(Path { segs: segs.clone(), canon: segs, gens: Vec::new(), owner_gens: Vec::new(), owner }));
+            }
+        }
         if n > 1 && path.canon[n - 2] == "Box" && path.canon[n - 1] == "new" && !self.is("(") {
             // As a function to pass on: `|x| Box::new(x)`.
             let f = self.mk(line, ExprKind::Path(path));
