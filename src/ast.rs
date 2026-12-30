@@ -334,6 +334,7 @@ pub struct Program {
     pub macro_since: HashMap<usize, usize>, // for what macros defined in functions wrote: see MacroDef
     pub fmt_scopes: HashMap<usize, Vec<String>>, // by `x.fmt(f)` expression: the formatting traits in scope
     pub lengths: Vec<Expr>, // array lengths and const arguments, by index
+    pub closures: HashMap<usize, Vec<usize>>, // every closure and `async` block somebody wrote, and the calls of macros it came out of
     pub editions: HashMap<usize, usize>, // by expression, where it is not 2021 and could matter
     pub pat_gens: HashMap<usize, Vec<Ty>>, // `Pair::<u8, _> { a, .. }`, by pattern
     pub closure_rets: HashMap<usize, Ty>, // `|x| -> T { .. }`, by the body

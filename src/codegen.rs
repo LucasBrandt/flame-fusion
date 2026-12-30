@@ -437,7 +437,7 @@ impl Gen {
             // Each of them, also if one panics.
             let left = if self.destructors && left.len() > 1 { format!("Rust.in_spite([{}], &:call)", left.iter().map(|x| format!("-> {{ {} }}", x)).collect::<Vec<_>>().join(", ")) } else { left.join("; ") };
             let unused = if left.is_empty() { String::new() } else { format!(", -> {{ {} }}", left) };
-            let inner = self.sites.closure_mark("{closure#0}");
+            let inner = self.sites.closure_mark("{closure#0}", 0, 0);
             text = format!("Rust::Future{}.new(-> {{{}\n{}\n}}{})", site, inner, indent(&text), unused);
         }
         let prefix = if f.self_kind == SelfKind::Static && !sig.owner.is_empty() { "self." } else { "" };

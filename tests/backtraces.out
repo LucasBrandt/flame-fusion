@@ -1,0 +1,178 @@
+<disabled> true
+== bounds 0 101
+traces: 0
+traces: 0
+== bounds 1 101
+traces: 0
+traces: 1
+   backtraces::shapes::side
+   backtraces::run::{closure#0}
+   <backtraces::shapes::Square>::with
+   backtraces::run
+   backtraces::main
+== bounds full 101
+traces: 0
+traces: 1
+   backtraces::shapes::side
+   backtraces::run::{closure#0}
+   <backtraces::shapes::Square>::with
+   backtraces::run
+   backtraces::main
+== traits 0 101
+traces: 0
+traces: 0
+== traits 1 101
+traces: 0
+traces: 1
+   backtraces::shapes::side
+   backtraces::shapes::Area>::area
+   backtraces::shapes::Area>::twice
+   backtraces::shapes::Area>::area
+   backtraces::run
+   backtraces::main
+== traits full 101
+traces: 0
+traces: 1
+   backtraces::shapes::side
+   backtraces::shapes::Area>::area
+   backtraces::shapes::Area>::twice
+   backtraces::shapes::Area>::area
+   backtraces::run
+   backtraces::main
+== module 0 101
+traces: 0
+traces: 0
+== module 1 101
+traces: 0
+traces: 1
+   <backtraces::shapes::Square>::fail::nested
+   <backtraces::shapes::Square>::fail
+   backtraces::run
+   backtraces::main
+== module full 101
+traces: 0
+traces: 1
+   <backtraces::shapes::Square>::fail::nested
+   <backtraces::shapes::Square>::fail
+   backtraces::run
+   backtraces::main
+== display 0 101
+traces: 0
+   <backtraces::Traced as core::ops::drop::Drop>::drop
+   backtraces::generic
+   backtraces::run
+   backtraces::main
+traces: 0
+== display 1 101
+traces: 0
+   <backtraces::Traced as core::ops::drop::Drop>::drop
+   backtraces::generic
+   backtraces::run
+   backtraces::main
+traces: 1
+   <backtraces::Loud as core::fmt::Display>::fmt
+   backtraces::generic
+   backtraces::run
+   backtraces::main
+== display full 101
+traces: 0
+   <backtraces::Traced as core::ops::drop::Drop>::drop
+   backtraces::generic
+   backtraces::run
+   backtraces::main
+traces: 1
+   <backtraces::Loud as core::fmt::Display>::fmt
+   backtraces::generic
+   backtraces::run
+   backtraces::main
+== recursion 0 101
+traces: 0
+traces: 0
+== recursion 1 101
+traces: 0
+traces: 1
+   backtraces::countdown
+   backtraces::countdown::{closure#0}
+   backtraces::countdown
+   backtraces::countdown::{closure#0}
+   backtraces::countdown
+   backtraces::run
+   backtraces::main
+== recursion full 101
+traces: 0
+traces: 1
+   backtraces::countdown
+   backtraces::countdown::{closure#0}
+   backtraces::countdown
+   backtraces::countdown::{closure#0}
+   backtraces::countdown
+   backtraces::run
+   backtraces::main
+== closures 0 101
+traces: 0
+traces: 0
+== closures 1 101
+traces: 0
+traces: 1
+   backtraces::run::{closure#1}::{closure#0}
+   backtraces::run::{closure#1}
+   backtraces::call
+   backtraces::run
+   backtraces::main
+== closures full 101
+traces: 0
+traces: 1
+   backtraces::run::{closure#1}::{closure#0}
+   backtraces::run::{closure#1}
+   backtraces::call
+   backtraces::run
+   backtraces::main
+== thread 0 0
+traces: 0
+traces: 0
+== thread 1 0
+traces: 0
+traces: 1
+   backtraces::shapes::side
+   backtraces::run::{closure#2}
+== thread full 0
+traces: 0
+traces: 1
+   backtraces::shapes::side
+   backtraces::run::{closure#2}
+== caught 0 0
+traces: 0
+traces: 0
+== caught 1 0
+traces: 0
+traces: 1
+   backtraces::run::{closure#3}
+   backtraces::run
+   backtraces::main
+== caught full 0
+traces: 0
+traces: 1
+   backtraces::run::{closure#3}
+   backtraces::run
+   backtraces::main
+== hook 0 101
+traces: 0
+   backtraces::run::{closure#4}
+   backtraces::shapes::side
+   backtraces::run
+   backtraces::main
+traces: 0
+== hook 1 101
+traces: 0
+   backtraces::run::{closure#4}
+   backtraces::shapes::side
+   backtraces::run
+   backtraces::main
+traces: 0
+== hook full 101
+traces: 0
+   backtraces::run::{closure#4}
+   backtraces::shapes::side
+   backtraces::run
+   backtraces::main
+traces: 0

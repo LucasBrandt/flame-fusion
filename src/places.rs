@@ -7,7 +7,7 @@
 // takes them all out again, once the text is final. A marker is never the first or the last thing
 // in an expression (except before `raise`), so looking at how some text starts or ends still works;
 // comparing whole texts does not.
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::ast::*;
@@ -98,7 +98,7 @@ impl Sites {
         self.texts.len()
     }
 
-    pub fn closure_mark(&mut self, name: &str) -> String {
+    pub fn closure_mark(&mut self, name: &str, line: usize, col: usize) -> String {
         let k = match self.numbered.get(name) {
             Some(k) => *k,
             None => {
@@ -107,7 +107,7 @@ impl Sites {
                 self.names.len()
             }
         };
-        self.marker((0, 0, '|', k))
+        self.marker((line, col, '|', k))
     }
 
     // In the real std, for what is not #[track_caller] there.
@@ -252,33 +252,40 @@ fn as_shown(lines: &Option<Vec<String>>, line: usize, col: usize) -> usize {
     }
 }
 
-// Closures and `async` blocks have numbers, in the order they are written in. Those inside of another have their own.
-fn number_closures(b: &Block, of: &str, out: &mut Sites) {
-    let mut inside: HashSet<usize> = HashSet::new();
-    let mut n = 0;
-    walk_block(b, &mut |e| {
-        if !matches!(&e.kind, ExprKind::Closure(_, _, _) | ExprKind::Async(_, _)) || inside.contains(&e.id) {
-            return;
+// The closures and `async` blocks of a function have numbers, and those inside of another start over. rustc gives them out as it
+// expands macros: first come all that are in none, then what the first macro turned into. `found` has each and how many are inside it.
+fn number_closures(cx: &Cx, found: &[(usize, usize)], of: &str, out: &mut Vec<(usize, String)>) {
+    let mut direct: Vec<(&Vec<usize>, usize)> = Vec::new();
+    let mut i = 0;
+    while i < found.len() {
+        match cx.written_closures.get(&found[i].0) {
+            Some(calls) => {
+                direct.push((calls, i));
+                i += 1 + found[i].1;
+            }
+            None => i += 1, // one that the compiler made
         }
-        name_closure(e, format!("{}{{closure#{}}}", of, n), &mut inside, out);
-        n += 1;
-    });
+    }
+    direct.sort_by_key(|d| d.0);
+    for (n, (_, i)) in direct.into_iter().enumerate() {
+        let name = format!("{}{{closure#{}}}", of, n);
+        number_closures(cx, &found[i + 1..i + 1 + found[i].1], &format!("{}::", name), out);
+        out.push((found[i].0, name));
+    }
 }
 
-fn name_closure(e: &Expr, name: String, inside: &mut HashSet<usize>, out: &mut Sites) {
-    let mut n = 0;
-    let mut mine: HashSet<usize> = HashSet::new();
-    walk(e, &mut |x| {
-        if x.id == e.id || !matches!(&x.kind, ExprKind::Closure(_, _, _) | ExprKind::Async(_, _)) || mine.contains(&x.id) {
-            return;
-        }
-        mine.insert(x.id);
-        name_closure(x, format!("{}::{{closure#{}}}", name, n), &mut mine, out);
-        n += 1;
+fn closures_in(b: &Block) -> Vec<(usize, usize)> {
+    let mut found = Vec::new();
+    walk_block(b, &mut |e| if is_closure(e) {
+        let mut n = 0;
+        walk(e, &mut |x| if is_closure(x) { n += 1 });
+        found.push((e.id, n - 1));
     });
-    inside.extend(mine);
-    let mark = out.closure_mark(&name);
-    out.closures.insert(e.id, mark);
+    found
+}
+
+fn is_closure(e: &Expr) -> bool {
+    matches!(&e.kind, ExprKind::Closure(_, _, _) | ExprKind::Async(_, _))
 }
 
 // Before 2021, `panic!()` and `panic!("so")` go to `std::panicking::begin_panic`, and all others to `core::panicking::panic_fmt`.
@@ -288,27 +295,37 @@ fn by_begin_panic(name: &str, args: &Vec<Expr>) -> bool {
 }
 
 // What a backtrace calls a function: `a::f`, `<a::Point<_>>::new`, `<a::Point<_> as a::Shape>::area::<_>`.
-fn shown_name(f: &FnDef, sig: &Sig) -> String {
-    let of = f.path.strip_suffix(&f.name).and_then(|p| p.strip_suffix("::")).unwrap_or("");
+fn shown_name(f: &FnDef, sig: &Sig, cx: &Cx, main: &str) -> String {
     let own = f.generics.iter().filter(|g| !g.name.starts_with("impl#ret")).count();
     let args = if own == 0 { String::new() } else { format!("::<{}>", vec!["_"; own].join(", ")) };
-    if sig.owner.is_empty() {
-        return format!("{}{}", f.path, args);
+    // `a::inner::<impl Shape for Point>::area`, if the impl is in another place than either.
+    let mut path = f.path.clone();
+    if let Some(from) = path.find("<impl ") {
+        let mut depth = 0;
+        let to = from + path[from..].chars().position(|c| {
+            depth += if c == '<' { 1 } else if c == '>' { -1 } else { 0 };
+            depth == 0
+        }).unwrap_or(0);
+        let inner = &path[from + 6..to];
+        let of = inner.split_once(" for ").map_or(format!("<{}>", inner), |(shape, ty)| format!("<{} as {}>", ty, shape));
+        path = format!("{}{}", of, &path[to + 1..]);
     }
-    let of = match of.find("<impl ") {
-        Some(k) if k == 0 || of[..k].ends_with("::") => {
-            // `a::inner::<impl Shape for Point>`, for an impl in another place than either.
-            let inner = &of[k + 6..of.len() - 1];
-            match inner.split_once(" for ") {
-                Some((shape, ty)) => format!("<{} as {}>", ty, shape),
-                None => format!("<{}>", inner),
-            }
-        }
-        _ if sig.in_trait => format!("<_ as {}>", of),
-        _ if of.starts_with('<') => of.to_string(),
-        _ => format!("<{}>", of),
+    if path.starts_with('<') {
+        return path + &args;
+    }
+    let of = if !sig.owner.is_empty() {
+        path.len().checked_sub(f.name.len() + 2).map(|n| &path[..n])
+    } else {
+        // Is it one inside of a method, `a::Point::new::helper`?
+        path.match_indices("::").map(|(k, _)| &path[..k]).skip(1).find(|p| {
+            let name = p.split('<').next().unwrap_or("");
+            cx.is_user(name.strip_prefix(main).and_then(|n| n.strip_prefix("::")).unwrap_or(name))
+        })
     };
-    format!("{}::{}{}", of, f.name, args)
+    match of {
+        Some(t) => format!("<{}{}>{}{}", if sig.in_trait { "_ as " } else { "" }, t, &path[t.len()..], args),
+        None => path + &args,
+    }
 }
 
 impl Gen {
@@ -338,8 +355,8 @@ impl Gen {
         if let Some(mark) = self.sites.named.get(&sig) {
             return mark.clone();
         }
-        self.sites.names.push(shown_name(f, &self.cx.sigs[sig]));
-        let mark = self.sites.marker((f.line, f.col, if tracked { '(' } else { ':' }, self.sites.names.len()));
+        self.sites.names.push(shown_name(f, &self.cx.sigs[sig], &self.cx, &self.crate_name));
+        let mark = self.sites.marker((f.line, if f.line == 0 { 0 } else { f.col }, if tracked { '(' } else { ':' }, self.sites.names.len()));
         self.sites.named.insert(sig, mark.clone());
         mark
     }
@@ -351,8 +368,14 @@ impl Gen {
         }
         if !self.sites.closures.contains_key(&e.id) {
             let f = Rc::clone(&self.cx.defs[self.def_sig]);
+            let mut names = Vec::new();
             if let Some(b) = &f.body {
-                number_closures(b, if f.is_async { "{closure#0}::" } else { "" }, &mut self.sites);
+                number_closures(&self.cx, &closures_in(b), if f.is_async { "{closure#0}::" } else { "" }, &mut names);
+            }
+            for (id, name) in names {
+                let (line, col) = self.places.get(&id).copied().filter(|_| self.lines).unwrap_or((0, 0));
+                let mark = self.sites.closure_mark(&name, line, if line == 0 { 0 } else { col });
+                self.sites.closures.insert(id, mark);
             }
         }
         braces_at(self.sites.closures.get(&e.id).map_or("", |mark| mark), params, body)

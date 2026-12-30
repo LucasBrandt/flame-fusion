@@ -78,7 +78,10 @@ module Rust
     def try(t)
       out, log = $stdout, $stderr
       seen = ::StringIO.new(+"")
-      $stdout = $stderr = seen unless flag?("nocapture", "no-capture")
+      unless flag?("nocapture", "no-capture")
+        Tests.real = [out, log]
+        $stdout = $stderr = seen
+      end
       failure = ::Thread.new do
         ThreadHandle.new(t.path).adopt
         result = limited(t.path) { t.body.call }
@@ -114,6 +117,22 @@ module Rust
     ensure
       @said = seen.string
       $stdout, $stderr = out, log
+      Tests.real = nil
+    end
+
+    # While a `println!` asks the program for what it prints, nothing is caught, and after a panic in there not until the
+    # test is over.
+    class << self
+      attr_accessor :real
+
+      def let_go
+        return unless real
+        caught = [$stdout, $stderr]
+        $stdout, $stderr = real
+        caught
+      end
+
+      def catch_again(caught) = ($stdout, $stderr = caught)
     end
 
     # dev/crates gives up on a test after a while, so that the others get their turn. What counts is the time it

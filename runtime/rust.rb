@@ -5773,7 +5773,7 @@ module Rust
 
     def poll(cx)
       Rust.panic_in(Rust.future_place(@code), "`async fn` resumed after completion") if @done
-      @fiber ||= Fiber.new do |first|
+      @fiber ||= Fiber.new(storage: Rust.polled_by_this) do |first|
         Fiber[:rust_cx] = first
         [@body.call]
       ensure
@@ -6027,7 +6027,7 @@ module Rust
       return (abort_with if @aborts) if e.is_a?(Panic) && e.silent
       e.instance_variable_set(:@told, true)
       huge = event if e.is_a?(RangeError) && e.message.start_with?("bignum too big")
-      ::Fiber.new do
+      ::Fiber.new(storage: polled_by_this) do
         note_index(e, huge.self, huge.binding) if huge
         tell(e)
       end.resume
@@ -6077,14 +6077,10 @@ module Rust
 
     def default_panic_hook(text, at, e = nil, full = false)
       $stderr.print "\nthread '#{thread_name}' (#{::Thread.current.native_thread_id}) panicked at #{at}:\n#{text}\n"
-      @style ||= ENV.fetch("RUST_BACKTRACE", "0")
-      full ||= @style == "full"
-      if full || @style != "0"
-        $stderr.print "stack backtrace:\n", trace_text(on_the_way(at, e) + backtrace(e&.backtrace_locations || caller_locations), full)
-        $stderr.puts "note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace." unless full
-      elsif !@noted
-        $stderr.puts "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
-      end
+      # This runs in a fiber of its own: see `panic_starts`.
+      from = Fiber[:rust_polled_by]
+      told = print_trace(e&.backtrace_locations || [], full, by: e && from ? from[1] : from) { on_the_way(at, e) }
+      $stderr.puts "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace" unless told || @noted
       @noted = true
       nil
     end
@@ -6151,7 +6147,7 @@ module Rust
             col += numbers[0]
             file += numbers[1]
             line += numbers[2]
-            @starts[[at, col]] = names[numbers.pop] if ":(|".include?(kind)
+            @starts[[at, col]] = Part.new(*(kind == "|" ? [nil, names[numbers.pop]] : [names[numbers.pop], nil]), @files[file], line, numbers[3]) if ":(|".include?(kind)
             [col, Place.new(@files[file], line, numbers[3], { ":" => ",", "(" => "^" }.fetch(kind, kind), numbers[4] && @texts[numbers[4]])] unless kind == "|"
           end
         end
@@ -6254,6 +6250,17 @@ module Rust
 
     # ---- backtraces ----
 
+    # A fiber has a stack of its own. This is for one to know what goes on in those below.
+    def polled_by_this = { rust_polled_by: [Fiber.current, Fiber[:rust_polled_by]] }
+
+    def with_those_below(frames, by = Fiber[:rust_polled_by])
+      while by
+        frames += by[0].backtrace_locations || []
+        by = by[1]
+      end
+      frames
+    end
+
     # What the program was doing, as [Rust's name for the function, the place in there if that is known], innermost first.
     # Functions of std's are left out, and so is whatever is only Ruby's.
     def trace(frames)
@@ -6262,48 +6269,53 @@ module Rust
       last = {}
       frames.each_with_index.filter_map do |frame, i|
         part = part_of(frame) or next
-        node = node_of(frame)
         # Ruby's own methods stand where they were called from.
+        node = node_of(frame)
         next if node && (below = frames[i + 1]) && below.label != frame.label && node.equal?(node_of(below))
         # A block that is no closure, the body of a loop say, belongs to what comes further down.
         depth = frame.label[/block \((\d+) levels\) in /, 1]&.to_i || (frame.label.include?("block in ") ? 1 : 0)
         depth += 0.5 if frame.label.match?(/\A(ensure|rescue) in /)
         above, last[part] = last[part], depth
-        [part, exact_place(node)] unless above && depth < above
+        [part.name, exact_place(node, part)] unless above && depth < above
       end
     end
 
-    # The function or closure that a frame is in. Without the program's text there is only the function.
+    Part = ::Struct.new(:of, :closure, :path, :line, :col) do
+      def name = [of, *closure].join("::")
+    end
+
+    # The function or closure that a frame is in, or nil. Without the program's text there is only the function.
     def part_of(frame)
       rows
       unless @parts
-        @parts, todo = {}, [[tree(frame.path), nil]]
-        while (node, part = todo.pop)
+        @parts, todo = {}, [[tree(frame.path), nil, nil]]
+        while (node, part, around = todo.pop)
           case node
           when Prism::DefNode
             from = node.rparen_loc || node.name_loc
-            part = @starts[[from.end_line - @first_row, from.end_column]]
+            around = part = @starts[[from.end_line - @first_row, from.end_column]]
           when Prism::BlockNode, Prism::LambdaNode
             inner = @starts[[node.opening_loc.end_line - @first_row, node.opening_loc.end_column]]
-            part = "#{part[/\A.*?(?=::\{closure#|\z)/]}::#{inner}" if part && inner
+            # Nobody wrote a lambda without an entry: it makes a value of a function, or a reference.
+            part = inner && around ? Part.new(around.of, *inner.to_a.drop(1)) : (part unless node.is_a?(Prism::LambdaNode))
           end
           @parts[node.node_id] = part
-          node.compact_child_nodes.each { |n| todo << [n, part] }
+          node.compact_child_nodes.each { |n| todo << [n, part, around] }
         end
       end
       @parts[RubyVM::AbstractSyntaxTree.node_id_for_backtrace_location(frame)]
     rescue SystemCallError
-      (frame.lineno - @first_row).downto(0) { |row| @starts.each { |(at, _), name| return name if at == row && !name.start_with?("{") } }
+      (frame.lineno - @first_row).downto(0) { |row| @starts.each { |(at, _), part| return part if at == row && part.of } }
       nil
     end
 
     # Where that call is in the Rust, if the program was compiled with `-g`: then every call has an entry. One without is
-    # something that Rust does not write down, like dropping.
-    def exact_place(node)
+    # something that Rust does not write down, like dropping: then what comes before it may be the entry for a call around it.
+    def exact_place(node, part)
       return unless @lines && node.is_a?(Prism::CallNode) && (at = node.message_loc || node.call_operator_loc)
       first = node.location.start_line == at.start_line ? node.location.start_column : 0
-      rows[at.start_line - @first_row]&.reverse_each { |col, place| return place if col.between?(first, at.start_column) && place.col > 0 && !place.path.start_with?(STD_SOURCE) }
-      nil
+      _, place = rows[at.start_line - @first_row]&.reverse_each&.find { |col, x| col.between?(first, at.start_column) && x.col > 0 && !x.path.start_with?(STD_SOURCE) }
+      place unless place && place.path == part.path && ([place.line, place.col] <=> [part.line, part.col]) < 0
     end
 
     # The same as [name, file, line, column], with what std has around `main`.
@@ -6316,13 +6328,25 @@ module Rust
       end
     end
 
-    # What a backtrace starts with: how std got from the panic to where it is printed.
-    def on_the_way(at, e)
-      list = [["__rustc::rust_begin_unwind", "std/src/panicking.rs", 676, 5], ["core::panicking::panic_fmt", "core/src/panicking.rs", 80, 14]]
-      given = e.is_a?(Panic) && e.payload
-      list = [["std::panicking::begin_panic::<#{given ? "_" : "&str"}>", "std/src/panicking.rs", 747, 5]] if given || at.kind == "<"
-      list.each { |x| x[1] = STD_SOURCE + x[1] }
+    # If one is wanted. The block says what it starts with, which is std's: how that got to where this is printed.
+    def print_trace(frames, full = false, by: Fiber[:rust_polled_by])
+      @style ||= ENV.fetch("RUST_BACKTRACE", "0") # std asks only once, too
+      return if @style == "0" && !full
+      full ||= @style == "full"
+      way = yield.map { |name, file, line, col| [name, STD_SOURCE + file, line, col] }
+      $stderr.print "stack backtrace:\n", trace_text(way + backtrace(with_those_below(frames, by)), full)
+      $stderr.puts "note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace." unless full
+      true
     end
+
+    def on_the_way(at, e)
+      given = e.is_a?(Panic) && e.payload
+      return [["std::panicking::begin_panic::<#{given ? "_" : "&str"}>", "std/src/panicking.rs", 747, 5]] if given || at.kind == "<"
+      [["__rustc::rust_begin_unwind", "std/src/panicking.rs", 676, 5], ["core::panicking::panic_fmt", "core/src/panicking.rs", 80, 14]]
+    end
+
+    NO_MEMORY = [["std::alloc::rust_oom", "std/src/alloc.rs", 444, 5], ["__rustc::__rust_alloc_error_handler", "std/src/alloc.rs", 443, 1],
+                 ["alloc::alloc::handle_alloc_error::rt_error", "alloc/src/alloc.rs", 678, 13], ["alloc::alloc::handle_alloc_error", "alloc/src/alloc.rs", 684, 9]].freeze
 
     # Functions called like these two of std's hide what is between them, unless all is asked for.
     def trace_text(list, full)
@@ -6496,7 +6520,7 @@ module Rust
 
     def no_memory(bytes)
       warn "memory allocation of #{bytes} bytes failed"
-      warn "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace" if ["0", nil].include?(ENV["RUST_BACKTRACE"])
+      print_trace(caller_locations) { NO_MEMORY } or warn "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
       Signal.trap(:ABRT, "SYSTEM_DEFAULT")
       Process.kill(:ABRT, $$)
       sleep
@@ -7354,7 +7378,9 @@ module Rust
 
     # print!, when an argument may refuse half way: what came before it is out already.
     def print_pieces(to, args, tail = "")
+      caught = Tests.let_go if defined?(Tests)
       r = args.deliver { |s, _| to.print(s); FINE }
+      Tests.catch_again(caught) if caught
       Rust.panic_in("core/src/io/write.rs:411:17", "a formatting trait implementation returned an error when the underlying stream did not") if r.is_a?(Err)
       to.print(tail)
     end

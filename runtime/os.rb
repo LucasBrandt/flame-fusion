@@ -282,7 +282,7 @@ module Rust
 
     # Looked up only when somebody prints them.
     def frames
-      found = caller_locations
+      found = Rust.with_those_below(caller_locations)
       -> { Rust.backtrace(found).map { |name, file, line, col| Tuple[+name, file ? Some[+file] : None, line || 0, col || 0] } }
     end
 

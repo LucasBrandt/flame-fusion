@@ -41,6 +41,8 @@ pub struct Parser {
     defining: String, // the struct whose fields are being read: what `Self` is in their array lengths
     params: Vec<String>, // the type parameters in scope, which hide items of the same name
     closures: usize,
+    calls: usize, // of macros so far
+    within: Vec<(usize, usize)>, // those that what comes next came out of: how many tokens are left after each, and its number
     pub low: bool, // the program looks at memory: keep what is normally erased from types
     saw_unsized: bool,
     self_sized: bool, // `where Self: Sized` came by
@@ -546,6 +548,8 @@ impl Parser {
             defining: String::new(),
             params: Vec::new(),
             closures: 0,
+            calls: 0,
+            within: Vec::new(),
             low: false,
             saw_unsized: false,
             self_sized: false,
@@ -923,6 +927,20 @@ impl Parser {
     fn mk(&mut self, line: usize, kind: ExprKind) -> Expr {
         self.next_id += 1;
         Expr { id: self.next_id - 1, line, kind }
+    }
+
+    // The macros that what comes next came out of.
+    fn called_by(&self) -> Vec<usize> {
+        let left = self.toks.len() - self.pos;
+        self.within.iter().filter(|w| w.0 < left).map(|w| w.1).collect()
+    }
+
+    // A macro is called here, and `after` tokens come behind what it turns into.
+    pub fn note_call(&mut self, after: usize) {
+        let left = self.toks.len() - self.pos;
+        self.within.retain(|w| w.0 < left);
+        self.calls += 1;
+        self.within.push((after, self.calls));
     }
 
     fn note_edition(&mut self, id: usize, krate: usize) {
@@ -1606,6 +1624,7 @@ impl Parser {
         let owner = if self.of_impl.is_empty() { self.mods.path_of(self.cur) } else { std::mem::take(&mut self.of_impl) };
         let here = std::mem::replace(&mut self.mods.here, format!("{}::{}", owner, name));
         let inside = self.mods.list.len();
+        let within = std::mem::take(&mut self.within);
         if is_async {
             let at = self.toks[self.pos].clone();
             self.prog.async_bodies.insert((line, col), (at.line, at.col));
@@ -1614,6 +1633,7 @@ impl Parser {
         let scope = Within { home: self.cur, from: inside, to: self.mods.list.len() };
         let path = std::mem::replace(&mut self.mods.here, here);
         self.binds = binds;
+        self.within = within;
         let has_closure = self.closures > before;
         FnDef { name, generics, wheres, self_kind, self_is_mut, params, ret, body, rb: String::new(), has_closure, is_async, is_const, needs_sized, self_ty, self_pinned, line, foreign: self.in_dependency(), tracked: false, seen_in: None, col, path, at: String::new(), scope }
     }
@@ -2924,6 +2944,7 @@ impl Parser {
     fn closure(&mut self, line: usize, is_move: bool) -> Expr {
         self.closures += 1;
         let krate = self.toks[self.pos].krate;
+        let calls = self.called_by();
         let mut params = Vec::new();
         if !self.eat("||") {
             self.expect("|");
@@ -2950,6 +2971,7 @@ impl Parser {
             self.prog.closure_rets.insert(body.id, ret);
             let e = self.mk(line, ExprKind::Closure(params, boxed(body), is_move));
             self.note_edition(e.id, krate);
+            self.prog.closures.insert(e.id, calls);
             return e;
         }
         let here = format!("{}::{{{{closure}}}}", self.mods.here);
@@ -2958,6 +2980,7 @@ impl Parser {
         self.mods.here = here;
         let e = self.mk(line, ExprKind::Closure(params, boxed(body), is_move));
         self.note_edition(e.id, krate);
+        self.prog.closures.insert(e.id, calls);
         e
     }
 
@@ -3073,14 +3096,17 @@ impl Parser {
                     let from = self.start_of(body);
                     let fut = self.mk(line, ExprKind::Async(inner, Takes::Params));
                     self.place_like(&fut, from);
+                    self.prog.closures.insert(fut.id, Vec::new());
                     c.kind = ExprKind::Closure(ps.clone(), boxed(fut), *m);
                 }
                 return c;
             }
             self.closures += 1;
             let krate = self.toks[self.pos - 1].krate;
+            let calls = self.called_by();
             let b = self.block();
             let e = self.mk(line, ExprKind::Async(b, if is_move { Takes::All } else { Takes::UsedUp }));
+            self.prog.closures.insert(e.id, calls);
             self.note_edition(e.id, krate);
             return e;
         }
@@ -3522,6 +3548,7 @@ impl Parser {
         } else {
             "}"
         };
+        self.note_call(self.toks.len() - end);
         let edition = self.edition(self.pos - 2);
         let of_core = self.pos > 3 && self.toks[self.pos - 3].text == "::" && self.toks[self.pos - 4].text == "core";
         self.pos += 1;

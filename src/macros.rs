@@ -250,6 +250,7 @@ impl Parser {
         let line = self.line();
         self.call = caller(&self.toks[self.pos - 2], &self.toks[self.pos - 1]);
         let end = group_end(&self.toks, self.pos);
+        self.note_call(self.toks.len() - end);
         let tail = self.toks.split_off(end);
         let mut input = self.toks.split_off(self.pos);
         input.pop();
