@@ -657,7 +657,7 @@ impl Gen {
         let list: Vec<String> = files.iter().map(|f| quoted(f)).collect();
         let texts: Vec<String> = self.sites.texts.iter().map(|t| quoted(t)).collect();
         let texts = if texts.is_empty() { String::new() } else { format!(", [{}]", texts.join(", ")) };
-        let names = called.iter().map(|k| self.sites.names[*k].as_str()).collect::<Vec<_>>().join("\n");
+        let names = called.iter().map(|k| self.sites.names[*k].as_str()).collect::<Vec<_>>().join("|");
         let texts = if names.is_empty() { texts } else { format!("{}, names: {}{}", texts, quoted(&names), if self.lines { ", lines: true" } else { "" }) };
         let rows = out.matches('\n').count();
         (out, format!("Rust.places {}, [{}], \"{}\"{}", rows, list.join(", "), table.trim_end_matches(';'), texts))

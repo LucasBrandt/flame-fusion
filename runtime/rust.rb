@@ -6152,7 +6152,7 @@ module Rust
     def rows
       @rows ||= begin
         file = line = 0
-        names, @starts = @names.split("\n"), {}
+        names, @starts = @names.split("|"), {}
         @table.split(";").map.with_index do |row, at|
           col = 0
           row.scan(/([\w.]+)([^\w.])/).filter_map do |digits, kind|
