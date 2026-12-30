@@ -17,6 +17,7 @@ pub(super) fn is_still(items: &Expr) -> bool {
 pub(super) fn carries_code(t: &Ty) -> bool {
     match t {
         Ty::Fn(_, _) => true,
+        Ty::Con(n, args) if mark_of(n, args) == Mark::Code => carries_code(&args[0]),
         Ty::Con(n, args) => ["Option", "Result", "tuple", "Array"].contains(&n.as_str()) && args.iter().any(carries_code),
         _ => false,
     }

@@ -346,8 +346,6 @@ forever: `Limit.run` and `Limit.both` in `tests/limit.rb` instead of `Open3`.
 
 Each with a program that shows it. Take one out when it is fixed.
 
-- In a program that looks at memory, `let p = o` with an `Option` of a Copy closure moves it if anything in the program has a
-  destructor (`dev/shake modes low`: closures_in_options; reference_cells is another one).
 - A `#[track_caller]` function as a `dyn Fn` or a pointer sees its own line and not one of `core/src/ops/function.rs`. A RefCell that a
   derived `clone` finds borrowed blames whoever called that, not the `Clone` in the `derive`.
 - The size of a future, and of a closure whose parts are not known, is made up (`Cx::layout_of`, `made_up`). Crates ask for it to
@@ -365,4 +363,3 @@ Each with a program that shows it. Take one out when it is fixed.
 - An array that a pattern takes apart (`let [x, _] = a;`) in one branch only is dropped from where the pattern left off (`b c d a`) by rustc
   even if the program took the other branch; here from the front.
 - After a panic in a closure under `zip`, while `next_back` was cutting the longer side to length, how much is left of it.
-- `&1 as &dyn Q` where `impl Q for <dyn Q as Mirror>::Assoc` is i32's, for `dev/ui`'s ambiguity-vtable-segfault dyn's.
