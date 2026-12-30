@@ -72,6 +72,8 @@ class Clones:
                 for v in "ABDF"[:s.r.randrange(1, 5)]:
                     s.of[e][v] = [s.part() for _ in range(s.c(1, 1, 2, 3))] if s.yes(.75) else {f: s.part() for f in "pqr"[:s.c(1, 2)]}
                 s.J, s.E = own, f"E{i}"
+        s.O = f"O{i}" if s.yes(.4) else None # with one variant, so that its patterns may stand where they have to fit
+        if s.O: s.of[s.O] = {"V": [s.part(), s.c(L, S, STR)]}
         lines = []
         for e, vs in s.of.items():
             each = [v if not p else f"{v} {{ " + ", ".join(f"{f}: {s.text(t)}" for f, t in p.items()) + " }" if isinstance(p, dict) else f"{v}(" + ", ".join(map(s.text, p)) + ")" for v, p in vs.items()]
@@ -198,7 +200,16 @@ class Clones:
             f"{{ let mut z = {t}::N; z.clone_from(&{x}); z }}", f"[{x}.clone()].to_vec().remove(0)", f"[&{x}, &{x}].into_iter().cloned().last().unwrap()", f"(|| {x}.clone())()", f"id({x}.clone())", f"RefCell::new({x}.clone()).into_inner()", f"{{ let mut z = [{t}::N, {t}::N]; z.fill({x}.clone()); let [_, b] = z; b }}",
             f"HashMap::from([(1, {x}.clone())]).get(&1).cloned().unwrap()"][k]
 
+    def fits(s):
+        o, y = s.O, s.name("o")
+        a, b = s.arm(o, 1, "V"), s.arm(o, 1, "V")
+        other = s.clone(y, o).replace(f"{o}::N", s.val(o))
+        return f"let {y} = {s.val(o)}; " + s.c(f"let {a[0]} = {other}; {a[1]} let {b[0]} = {y}.clone(); {b[1]} show(&{b[2]});", f"let g = |{a[0]}: {o}| {{ {a[1]} {a[2]} }}; show(&g({other})); show(&g({y}.clone()));",
+            f"for {a[0]} in vec![{y}.clone(); 2] {{ {a[1]} }}", f"for (i, {a[0]}) in [{other}, {y}.clone()].into_iter().enumerate() {{ {a[1]} show(&i); }}", f"fn g({a[0]}: {o}) -> {o} {{ let mut c = 0; {a[1]} {a[2]} }} show(&g({y}.clone())); show(&g({other}));",
+            f"let ({a[0]}, _) = twice({y}.clone()); {a[1]} let Hold {{ e: {b[0]}, n }} = (Hold {{ e: {y}.clone(), n: 2 }}); {b[1]}", f"let l: Vec<{o}> = [{y}.clone(), {other}].into_iter().map(|{a[0]}| {{ {a[1]} {a[2]} }}).collect(); show(&l);", f"if let Some({a[0]}) = [{y}.clone()].first().cloned() {{ {a[1]} }}") + f" show(&{y});"
+
     def st(s, d=2):
+        if s.O and s.yes(.25): return s.fits()
         x, t = s.r.choice(s.vars)
         k = s.r.randrange(20)
         y = s.name("v")
