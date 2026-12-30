@@ -1074,18 +1074,20 @@ impl Gen {
         if self.is_place(e) {
             let t = self.own_ty(e);
             if self.is_copy_object(&t) && !is_mark(&self.exact_ty(e), "Box") {
-                let s = self.coerced(e);
                 if self.lent.remove(&e.id) {
-                    return s;
+                    return self.coerced(e);
                 }
-                let copy = self.copied(&s, &t);
+                // It is copied first, and that becomes the trait object.
+                let object = self.cx.expect.get(&e.id).is_some_and(|t| is_dyn(&self.cx.full(t)));
+                let s = if object { self.expr(e) } else { self.coerced(e) };
+                let mut copy = self.copied(&s, &t);
                 // `*p`, which nobody is going to look at where it is
                 if let (true, ExprKind::Unary(op, p), Some(at)) = (self.cx.low, &e.kind, s.strip_suffix(".v")) {
                     if op == "*" && con_name(&self.exact_ty(p)) == "*ptr" && copy.strip_suffix(".deep_dup") == Some(&s) {
-                        return format!("{}.read", at);
+                        copy = format!("{}.read", at);
                     }
                 }
-                return copy;
+                return if object { self.as_expected(copy, e) } else { copy };
             }
             if let ExprKind::Path(p) = &e.kind {
                 let local = p.is_self() || self.variable(p).is_some();
