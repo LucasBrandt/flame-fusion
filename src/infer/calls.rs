@@ -535,14 +535,17 @@ impl Cx {
     }
 
     // `Box::new(x)`, `Box::<dyn Error>::from(x)`
+    // What `Box::new` or `Box::pin` makes of that.
     pub(super) fn boxed_ty(&mut self, f: &Expr, inside: Ty) -> Ty {
-        if let ExprKind::Path(p) = &f.kind {
-            if let Some(t) = p.owner_gens.first() {
+        let ExprKind::Path(p) = &f.kind else { return con1("Box", inside) };
+        let t = match p.owner_gens.first() {
+            Some(t) => {
                 let low = self.lower(t);
-                return con1("Box", self.holes(&low));
+                con1("Box", self.holes(&low))
             }
-        }
-        con1("Box", inside)
+            None => con1("Box", inside),
+        };
+        if p.segs[p.segs.len() - 1] == "pin" { con1("Pin", t) } else { t }
     }
 
     // `None::<String>`, `Ok::<_, E>(x)`.
@@ -1183,10 +1186,8 @@ impl Cx {
             if self.is_box_new(f) {
                 let t = self.infer(&args[0]);
                 let t = self.boxed_ty(f, t);
-                if let Ty::Con(_, to) = &t {
-                    self.expect.insert(args[0].id, to[0].clone());
-                }
-                return if p.segs[p.segs.len() - 1] == "pin" { con1("Pin", t) } else { t };
+                self.expect.insert(args[0].id, unboxed_once(&t));
+                return t;
             }
             if let Some(own) = self.own_memory(p, args) {
                 return self.call_fn(e, f, &own, args, want);

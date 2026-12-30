@@ -1,0 +1,14 @@
+pinbox core::pin::Pin<alloc::boxed::Box<i32>> core::pin::Pin<alloc::boxed::Box<i32>>
+pinbox
+pinbox core::pin::Pin<alloc::boxed::Box<i32>> core::pin::Pin<alloc::boxed::Box<i32>>
+pinbox core::pin::Pin<alloc::boxed::Box<i32>> core::pin::Pin<alloc::boxed::Box<i32>>
+pinbox core::pin::Pin<alloc::boxed::Box<i32>> core::pin::Pin<alloc::boxed::Box<i32>>
+pinbox core::pin::Pin<alloc::boxed::Box<i32>> core::pin::Pin<alloc::boxed::Box<i32>>
+pinbox core::pin::Pin<alloc::boxed::Box<i32>> core::pin::Pin<alloc::boxed::Box<i32>>
+pinbox core::pin::Pin<alloc::boxed::Box<i32>> core::pin::Pin<alloc::boxed::Box<i32>>
+box alloc::boxed::Box<i32> alloc::boxed::Box<i32>
+pinbox core::pin::Pin<alloc::boxed::Box<i32>> core::pin::Pin<alloc::boxed::Box<i32>>
+pinbox
+box alloc::boxed::Box<i32> alloc::boxed::Box<i32>
+pinmut pinbox
+pinmut core::pin::Pin<alloc::boxed::Box<i32>>

@@ -1962,7 +1962,7 @@ impl<T> Box<T> {
     #[rb("$1")] fn as_ptr(b: *const T) -> *const T;
     #[rb("$1")] fn as_mut_ptr(b: *mut T) -> *mut T;
     #[rb("$LB.open($1)")] fn into_inner(b: Box<T>) -> T;
-    #[rb("$1")] fn into_pin(b: Box<T>) -> Box<T>;
+    #[rb("$1")] fn into_pin(b: Box<T>) -> Pin<Box<T>>;
     #[rb("Rust::MaybeUninit.uninit($LU)")] fn new_uninit() -> Box<MaybeUninit<T>>;
     #[rb("Rust::MaybeUninit.zeroed($LU)")] fn new_zeroed() -> Box<MaybeUninit<T>>;
     #[rb("$LB.filled($1, $L0, $2)")] fn write(b: Box<MaybeUninit<T>>, x: T) -> Box<T>;

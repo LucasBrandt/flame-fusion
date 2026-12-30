@@ -1,0 +1,39 @@
+i32 i32 i32 true
+u8 u8 u8 true
+rc rc alloc::rcs::rc::Rc<i32> true
+arc arc alloc::rcs::arc::Arc<i32> true
+box box alloc::boxed::Box<i32> true
+pinbox pinbox core::pin::Pin<alloc::boxed::Box<i32>> true
+box box alloc::boxed::Box<alloc::rcs::rc::Rc<u8>> true
+rc rc alloc::rcs::rc::Rc<alloc::boxed::Box<u8>> true
+arc arc alloc::rcs::arc::Arc<alloc::rcs::rc::Rc<i32>> true
+au8 au8 true
+ai32 ai32 true
+abool abool true
+cell cell core::cell::Cell<i32> true
+cell cell core::cell::Cell<u8> true
+i32 i32 (i32, u8) true
+u8 u8 (u8, i32) true
+arr arr [i32; 2] true
+arr arr [i32; 3] true
+vec vec alloc::vec::Vec<i32> true
+opt opt core::option::Option<alloc::boxed::Box<i32>> true
+opt opt core::option::Option<i32> true
+ref ref &i32 true
+fn fn fn(i32) -> i32 true
+pinmut pinmut
+ref mut
+1000000000
+0100000000
+0010000000
+0001000000
+0000100000
+0000010000
+0000001000
+0000000100
+0000000010
+0000000001
+0000000000
+any anysend
+4 "arc"
+core::pin::Pin<alloc::boxed::Box<i32>> core::cell::Cell<u16> (i32, alloc::rcs::arc::Arc<u8>, core::option::Option<alloc::boxed::Box<char>>)

@@ -210,7 +210,7 @@ impl Gen {
                 _ => None,
             };
             let made = copy.unwrap_or("x".to_string());
-            return format!("->(x) {{ {} }}", match self.own_ty(e) { Ty::Fn(_, r) => self.boxed_up(made, &r), _ => made });
+            return format!("->(x) {{ {} }}", match self.own_ty(e) { Ty::Fn(_, r) => self.boxed_up(made, &self.cx.full(&r)), _ => made });
         }
         if p.segs.len() == 1 {
             if p.is_self() {

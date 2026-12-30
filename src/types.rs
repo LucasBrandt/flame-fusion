@@ -461,6 +461,11 @@ pub fn unboxed(t: &Ty) -> Option<Ty> {
     }
 }
 
+// What is in the Box that `Box::new` or `Box::pin` made.
+pub fn unboxed_once(t: &Ty) -> Ty {
+    peel_one(&if is_mark(t, "Pin") { peel_one(t) } else { t.clone() })
+}
+
 pub fn unborrowed(t: &Ty) -> &Ty {
     match t {
         Ty::Ref(x) | Ty::RefMut(x) => unborrowed(x),

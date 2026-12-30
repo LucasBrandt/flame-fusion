@@ -395,7 +395,8 @@ impl Cx {
                 self.direct = false;
             }
             ExprKind::Call(f, args) if args.len() == 1 && self.is_box_new(f) => {
-                let inside = match self.raw(want) {
+                let whole = self.raw(want);
+                let inside = match if is_mark(&whole, "Pin") { self.raw(&peel_one(&whole)) } else { whole } {
                     Ty::Con(n, x) if n == "Box" => x[0].clone(),
                     Ty::Var(_) => self.fresh(),
                     other => other,
@@ -420,9 +421,7 @@ impl Cx {
                 let object = matches!(self.raw(&inside), Ty::Con(n, x) if n == "Box" && con_name(&self.raw(&x[0])).starts_with("dyn "));
                 let t = if object { inside } else { self.types[args[0].id].clone() };
                 let t = self.boxed_ty(f, t);
-                if let Ty::Con(_, to) = &t {
-                    self.expect.insert(args[0].id, to[0].clone());
-                }
+                self.expect.insert(args[0].id, unboxed_once(&t));
                 self.types[e.id] = t.clone();
                 self.unify(want, &t);
             }

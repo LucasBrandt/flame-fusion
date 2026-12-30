@@ -1487,6 +1487,11 @@ impl Cx {
         }
     }
 
+    // Does the program say what Pins do when they are asked for this?
+    fn under_any_pin(&self, name: &str) -> bool {
+        self.sigs.iter().any(|s| s.user && s.name == name && is_mark(&s.self_ty, "Pin"))
+    }
+
     // A `Pin<&mut T>` leads to the T, whatever a `&mut T` has, and so does a `Pin<Box<T>>`, where that is the same thing
     // in Ruby; an AssertUnwindSafe leads to what is in it.
     fn past_pin(&self, place: &Ty, name: &str) -> Option<(Ty, bool)> {
@@ -1495,6 +1500,9 @@ impl Cx {
         }
         let own = self.raw(place);
         let pin = is_mark(&own, "Pin");
+        if pin && !is_own(&own) && self.under_any_pin(name) {
+            finer(APART); // or that would be a method of what is in the Pin
+        }
         if !pin && !is_mark(&own, "AssertUnwindSafe") || is_own(&own) && !self.lookup_own(&own, name).is_empty() {
             return None;
         }
