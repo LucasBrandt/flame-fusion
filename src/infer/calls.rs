@@ -730,6 +730,13 @@ impl Cx {
                     self.unify(&ty, &w);
                 }
             }
+            if let ("from", [x], true) = (last.as_str(), &args[..], p.canon[p.canon.len() - 2] == "Pin") {
+                // `Pin::from(boxed)`: to Ruby, the same Box.
+                let id = self.under("Any", "itself")[0];
+                let mut i = self.inst(id, Some(x.clone()), &Vec::new());
+                i.ret = con1("Pin", i.ret);
+                return i;
+            }
             if last == "default" && args.is_empty() && is_own(&self.raw(&ty)) && has_var(&self.resolved(&ty)) {
                 // `map.get_or_insert_with(Box::default)`: whose Default that is shows later, as with `Default::default`.
                 let id = self.under("Any", "default")[0];

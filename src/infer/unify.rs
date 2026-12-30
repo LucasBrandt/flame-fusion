@@ -404,8 +404,18 @@ impl Cx {
                     // `Box::new(vec![])` as a `Box<dyn Sink>`: the impl says what is in the list.
                     for (object, of, args) in [(n, &b, xs), (m, &a, ys)] {
                         let Some(tr) = object.strip_prefix("dyn ") else { continue };
+                        let bindings: Vec<Ty> = args.iter().filter(|a| is_binding(a)).cloned().collect();
                         let args: Vec<Ty> = args.iter().filter(|a| !is_binding(a)).cloned().collect();
                         let open = has_var(&self.resolved(of)) || args.iter().any(|a| has_var(&self.resolved(a)));
+                        if self.own_trait(tr) && open && !is_dyn(&self.raw(of)) && !is_own(&self.raw(of)) {
+                            // `inner.map_future(|f| Box::pin(f) as _)` as a `dyn Service<R, Future = BoxFuture>`
+                            for b in &bindings {
+                                let name = con_name(b)[1..].to_string();
+                                if let Some(by) = self.who_declares(tr, &args, &name) {
+                                    self.pending.push(Pending::Assoc(of.clone(), name, Some(Box::new(by)), payload(b)[0].clone()));
+                                }
+                            }
+                        }
                         if (self.own_trait(tr) || moves_bytes(tr)) && open && !is_dyn(&self.raw(of)) && !is_own(&self.raw(of)) {
                             self.pending.push(Pending::Bound(of.clone(), Ty::Con(tr.to_string(), args)));
                         }

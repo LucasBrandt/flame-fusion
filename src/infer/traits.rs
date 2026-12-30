@@ -418,6 +418,18 @@ impl Cx {
         self.impls[trait_name].iter().any(|i| i.user && i.could_be(name) && self.matches(&i.self_ty, &t, &mut HashMap::new()))
     }
 
+    // The trait, this one or one above it, that has an associated type of that name.
+    pub(super) fn who_declares(&self, tr: &str, args: &[Ty], name: &str) -> Option<Ty> {
+        let mut todo = vec![(tr.to_string(), args.to_vec())];
+        while let Some((tr, args)) = todo.pop() {
+            if self.traits.get(&tr)?.assoc.iter().any(|a| a.name == name) {
+                return Some(Ty::Con(tr, args));
+            }
+            todo.extend(self.supers_of(&tr, &args).into_iter().filter(|(s, _)| self.traits.contains_key(s)));
+        }
+        None
+    }
+
     // `impl Iterator for &mut Words`, where Words is none itself.
     pub fn only_by_mut(&self, t: &Ty) -> bool {
         let t = self.shallow(t);

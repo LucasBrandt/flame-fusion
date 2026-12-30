@@ -151,6 +151,24 @@ impl Cx {
                 }
             }
         }
+        if let (true, true, true, Some(w)) = (args.is_empty(), name == "as_ref" || name == "as_mut", self.sigs[res.callee.sig].user, &want) {
+            // `impl AsRef<[T]> for Array<T, N>` and `impl AsRef<[T; 4]>`: what is wanted tells them apart.
+            let w = self.resolved(w);
+            let mut ids = if has_var(&w) { Vec::new() } else { self.lookup_all(&res.recv, name) };
+            ids.retain(|i| {
+                let s = &self.sigs[*i];
+                let mut map = HashMap::new();
+                s.user && !s.in_trait && self.matches(&s.self_ty, &res.recv, &mut map) && {
+                    let ret = subst(&s.ret, &map);
+                    !other_list(&ret, &w) && self.matches(&ret, &w, &mut map) && self.bounds_hold(&s.bounds, &map)
+                }
+            });
+            if let [id] = ids.as_slice() {
+                res.callee.sig = *id;
+            } else if ids.is_empty() && !has_var(&w) && !self.is_user(&con_name(&res.recv)) {
+                res.callee.sig = self.under("Any", name)[0]; // an array as a slice, whatever else the program sees in it
+            }
+        }
         // `let x = 5; x.name(); takes_u8(x)`: which `name` that is shows later.
         if let Some(decl) = self.of_number(&res.recv, res.callee.sig).or_else(|| self.undecided(&res, args)) {
             res.callee.sig = decl;

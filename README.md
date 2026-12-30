@@ -129,7 +129,7 @@ Before you are impressed:
 - **Anything it has not learned.** `error: cannot find ..., or Verneuil has not learned it yet` is meant literally.
   `src/std.rsi` lists the library's signatures, each with the Ruby it turns into, and `src/std/` has the parts that are written in Rust.
   A missing method is often one line in the former.
-- **Inline assembly** and `std::arch`. There is no assembler in Ruby.
+- **Inline assembly** and `std::arch`, but for a few instructions of aarch64. There is no assembler in Ruby.
 - **Allocators of your own.** Ruby makes its objects its own way.
 - The size of some types, and a few questions about type names and lifetimes that only rustc can answer.
 

@@ -1,4 +1,4 @@
-# 150: 141 right, 4 wrong, 5 rejected; those that no program in dev/programs has beneath it, 76: 70 right, 2 wrong, 4 rejected
+# 150: 144 right, 2 wrong, 4 rejected; those that no program in dev/programs has beneath it, 76: 72 right, 1 wrong, 3 rejected
 addr2line                right
 ahash                    right
 aho-corasick             right
@@ -7,13 +7,13 @@ anstream                 right
 anstyle                  right
 anstyle-parse            right
 atomic-waker             right
-axum                     wrong     stops: axum.rb:15785:in 'TowerOneshot#poll': undefined method 'poll' for nil (NoMethodError)
+axum                     right
 axum-core                right
 base64ct                 right
 block-buffer             right
 bstr                     right
 bytemuck                 right
-chacha20                 wrong     line 0: exit 1 instead of exit 0
+chacha20                 right
 cipher                   right
 clap_builder             right
 clap_lex                 right
@@ -124,7 +124,7 @@ tokio-util               right
 toml_datetime            right
 toml_edit                right
 toml_parser              right
-tower                    rejected  error: cannot find `Pin::from`
+tower                    right
 tower-http               right
 tower-layer              right
 tower-service            right
@@ -147,5 +147,5 @@ zerocopy                 right
 zerofrom                 right
 zeroize                  right
 zerotrie                 right
-zerovec                  wrong     stops: zerovec.rb:3244:in 'Rust.run_main': this would have to change something through a pointer of another type, which Verneuil cannot do here: can't modify frozen ZerovecRawBytesULE_2 (NotImplemente
+zerovec                  wrong     stops: zerovec.rb:3276:in 'Rust.run_main': this would have to change something through a pointer of another type, which Verneuil cannot do here: can't modify frozen ZerovecRawBytesULE_2 (NotImplemente
 zmij                     right
