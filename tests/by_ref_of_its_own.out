@@ -1,0 +1,28 @@
+ab
+12
+Some('c') None
+Some(' ') Some('d')
+"z"
+true
+éllo éllo
+él
+lo
+(3, 3)
+3
+10
+got 1
+drop 1
+8 2
+next is 17
+17
+false
+drop 17
+drop 3
+drop 4
+drop 5
+3
+9
+4 1
+Some("c")
+Some(8) Some(7)
+Some("z") Some("x")

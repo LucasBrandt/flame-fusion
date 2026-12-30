@@ -84,6 +84,10 @@ fn spaced_after(last: &Tok, next: &Tok) -> bool {
 }
 
 pub fn spaced(a: &Tok, b: &Tok) -> bool {
+    // Words that a macro put next to each other never run together.
+    if a.kind == T::Ident && b.kind == T::Ident {
+        return true;
+    }
     if !a.gap || is(a, ".") {
         return false;
     }

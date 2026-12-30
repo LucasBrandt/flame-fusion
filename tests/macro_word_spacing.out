@@ -1,0 +1,48 @@
+A B
+[A B] B A
+A B
+[A B] B A
+r#fn as
+[r#fn as] as r#fn
+_ x
+[_ x] x _
+A1
+[A1] 1A
+1A
+[1A] A1
+12
+[12] 21
+"a"b
+["a"b] b"a"
+A"b"
+[A"b"] "b"A
+'aB
+['aB] B'a
+A'b
+[A'b] 'bA
++-
+[+-] -+
+A(B)
+[A(B)] (B)A
+(A)B
+[(A)B] B(A)
+(A B C)
+(A, C)
+A word A1 A
+-word -1 -
+(a)(b)
+(a) (b)
+(a), (b)end
+[a] [b] (end)
+{a}{b}end
+{ a }; { b }; end
+a()b()*
+a [] b[] end
+(a)((b))(c)
+(a) ((b)) (c)
+(a), ((b)), (c)end
+[a] [(b)] [c] (end)
+{a}{(b)}{c}end
+{ a }; { (b) }; { c }; end
+a()(b)()c()*
+a [] (b)[] c[] end

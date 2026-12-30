@@ -765,7 +765,7 @@ fn steps_of(body: &Vec<Tok>, names: &Vec<String>) -> Vec<Step> {
     // of a repetition, rustc does not know how close things stood.
     let put = |i: usize| {
         let t = &body[i];
-        let gap = t.gap || t.kind != T::Punct || joins(t) || t.text == "]" || i + 1 == body.len() || is(&body[i + 1], "$") && !is(t, "{");
+        let gap = t.gap || t.kind != T::Punct || joins(t) || t.text == "]" || (if i + 1 == body.len() { !is(t, ")") && !is(t, "}") } else { is(&body[i + 1], "$") && !is(t, "{") });
         let call = t.kind == T::Ident && i + 2 < body.len() && is(&body[i + 1], "!") && ["(", "[", "{"].contains(&body[i + 2].text.as_str());
         (Tok { gap, ..t.clone() }, (call && !(i > 0 && is(&body[i - 1], "::"))).then_some(t.gap))
     };

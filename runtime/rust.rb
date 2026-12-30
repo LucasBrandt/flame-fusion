@@ -2457,9 +2457,9 @@ module Rust
   class ByRef < Adapter
     module Proxy
       %i[pull pull_back hint left trusted? indexed? rest_array into_slice release remainder].each { |m| define_method(m) { @it.public_send(m) } }
-      %i[nth_item nth_back_item].each { |m| define_method(m) { |n| @it.public_send(m, n) } }
+      %i[nth_item nth_back_item next_if_eq].each { |m| define_method(m) { |x| @it.public_send(m, x) } }
       %i[each fold_each try_each back_each next_if next_if_map next_if_map_mut next_if_map_mut_ref].each { |m| define_method(m) { |&f| @it.public_send(m, &f) } }
-      %i[peek peek_mut peek_mut_ref look].each { |m| define_method(m) { @it.public_send(m) } }
+      %i[peek peek_or_nil peek_mut peek_mut_ref look offset].each { |m| define_method(m) { @it.public_send(m) } }
       def replace(other) = (@it = other.dup; self)
       def dup = clone
     end
