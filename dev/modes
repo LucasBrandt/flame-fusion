@@ -1,0 +1,49 @@
+#!/usr/bin/env ruby
+# All of tests/, compiled with a flag that changes how programs are compiled, against what rustc's binaries print.
+#
+#   dev/modes --low              as programs that look at memory. Also --boxes, --named, --apart: see HACKING.md
+#   dev/modes --low drops json   just these
+#
+# Runs target/debug/verneuil: `cargo build` first.
+require "fileutils"
+require_relative "../tests/limit"
+require_relative "../tests/slots"
+
+Dir.chdir(File.expand_path("..", __dir__))
+flag = ARGV.shift or abort File.read(__FILE__)[/^# .*?(?=\nrequire)/m]
+names = ARGV.empty? ? Dir["tests/*.rs"].map { |f| File.basename(f, ".rs") }.sort : ARGV
+FileUtils.mkdir_p("target/modes")
+compiler = "target/modes/verneuil-#{Process.pid}"
+FileUtils.cp("target/debug/verneuil", compiler)
+
+# What is wrong, if anything.
+def fault(name, flag, compiler)
+  out = "target/modes/#{name}#{flag}.rb"
+  said, status = Limit.both(compiler, flag, "tests/#{name}.rs", "-o", out)
+  return "rejected: #{said.lines.first(2).join.strip}" unless status.success?
+  input = "tests/#{name}.in"
+  ours, err, status = Limit.run("ruby", out, input: File.exist?(input) ? File.read(input) : "")
+  code = status.exitstatus || 128 + status.termsig
+  want = File.read("tests/#{name}.rs")[%r{\A// exit: (\d+)}, 1].to_i
+  a, b = [ours, File.read("tests/#{name}.out")].map(&:lines)
+  return if a == b && code == want
+  i = (0..a.size).find { |k| a[k] != b[k] } || 0
+  "exits with #{code}, not #{want}; line #{i + 1}\n  - #{b[i].to_s.chomp[0, 200]}\n  + #{a[i].to_s.chomp[0, 200]}#{"\n  #{err.scrub[0, 400]}" if code != want}"
+end
+
+queue = Queue.new
+names.each { |n| queue << n }
+queue.close
+faults = 10.times.map do
+  Thread.new do
+    found = []
+    while (name = queue.pop)
+      what = Slots.hold { fault(name, flag, compiler) }
+      found << "#{name}: #{what}" if what
+    end
+    found
+  end
+end.flat_map(&:value)
+FileUtils.rm_f(compiler)
+puts faults.sort, "#{names.size - faults.size} of #{names.size} right with #{flag}"
+exit faults.empty?

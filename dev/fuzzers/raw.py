@@ -255,7 +255,7 @@ class Raw:
 
     def owners(s):
         return s.c(
-            f"let mut x = V {{ s: ManuallyDrop::new({s.lit('String')}) }}; (*x.s).push('u'); s(&*x.s); ManuallyDrop::drop(&mut x.s); x.l = ManuallyDrop::new(vec![1, {s.i(9)}]); x.l.push(3); s(ManuallyDrop::take(&mut x.l)); x.n = {s.i(99)}; s(x.n);",
+            f"let mut x = V {{ s: ManuallyDrop::new({s.lit('String')}) }}; (*x.s).push('u'); s(&*x.s); ManuallyDrop::drop(&mut x.s); x.l = ManuallyDrop::new(vec![1, {s.i(9)}]); (*x.l).push(3); s(ManuallyDrop::take(&mut x.l)); x.n = {s.i(99)}; s(x.n);",
             f"let mut x = ManuallyDrop::new(D({s.i(99)})); x.0 += 1; s(&*x); {s.c('ManuallyDrop::drop(&mut x);', 'drop(ManuallyDrop::into_inner(x));', 'drop(ManuallyDrop::take(&mut x));', 'drop(ptr::read(&*x));', '')} s(1);",
             f"let x = D({s.i(99)}); let y = ptr::read(&x); mem::forget({s.c('x', 'y')}); s(2);",
             f"let mut l = vec![D(1), D(2), D(3), D(4)]; let n = l.len(); l.set_len(0); let p = l.as_mut_ptr(); for i in {s.c('0..n', '(0..n).rev()')} {{ {s.c('drop(p.add(i).read());', 'ptr::drop_in_place(p.add(i));', 'let d = ptr::read(p.add(i)); s(d.0);')} }} s(l.len()); l.push(D(5));",

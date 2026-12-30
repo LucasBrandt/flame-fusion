@@ -1266,7 +1266,7 @@ impl Gen {
             if self.is_boxed(inner) {
                 return self.hold(inner);
             }
-            let live = std::mem::replace(&mut self.live, false);
+            let live = std::mem::replace(&mut self.live, false) || self.cx.low && self.written.contains(&e.id) && is_mark(&self.exact_ty(inner), "*ptr");
             let s = self.hold(inner);
             if live {
                 return format!("{}.live", atom(&s));

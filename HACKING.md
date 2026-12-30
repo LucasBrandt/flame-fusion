@@ -206,6 +206,12 @@ offset), and `Rust::T` has a descriptor for every type involved. References have
 then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#[cfg(low)]` hides an item from all others.
 `verneuil --low x.rs` forces it, and every test should survive that.
 
+- `dev/modes --low` runs all of `tests/` that way, and `VERNEUIL_FLAGS=--low dev/fuzz KIND` random programs.
+- A method for `&T` where a `&i32` is a place lives in `Rust::Cellular`, with `_at` to its name, because a number can be asked for its own as well
+  (`Gen::cell_types`). A `&self` that is a number or an enum comes without its place, until the method hands `self` on to somebody who might ask
+  where that is (`hand_on_self`): then it takes a cell, as `&mut self` does.
+- What lies in memory that nobody owns can be cut into bytes only if all of it is numbers and the like: `Mem#free?`. A place in something that has a
+  String somewhere is written where it is.
 - `is_placed(t)` means that a reference to a `t` is a cell and not the value, because somebody wants its address. What
   std lends of such a type has to be a cell too: the `_mut` twin of a method makes one (`twin` in `Gen::method`). Something not written
   yet is `blank`, or nil for an Rc, a Box or a function; writing through a reference to it has to find its way back, or stop.
@@ -366,7 +372,8 @@ its top how it is called.
 | `dev/reach` | Is it safe to leave out what `src/trim.rs` leaves out? |
 | `dev/budget` | Is the compiler still quick as Ruby? |
 | | *Beyond that* |
-| `dev/fuzz` | Random programs, compared with rustc, of a dozen kinds; most are in `dev/fuzzers/`. What rustc says no to is cut out of them. `dev/fuzzers/reduce.py target/fuzz/KIND/SEED.rs` makes what differs small. `iters` still finds one known difference, about 1 in 500: a panic half way through a `collect` (see the end). A few hundred of each kind with new seeds after changes to codegen, and after bringing branches together. |
+| `dev/fuzz` | Random programs, compared with rustc, of a dozen kinds; most are in `dev/fuzzers/`. What rustc says no to is cut out of them. `dev/fuzzers/reduce.py target/fuzz/KIND/SEED.rs` makes what differs small, any other program too. What `raw` writes has to be defined behaviour: Miri (of a nightly in a `RUSTUP_HOME` of its own) agreed with 120 programs, and has to be asked again after changes to it. `iters` still finds one known difference, about 1 in 500: a panic half way through a `collect` (see the end). A few hundred of each kind with new seeds after changes to codegen, and after bringing branches together. |
+| `dev/modes --low` | All of `tests/`, compiled as programs that look at memory (`--low`, `--boxes`), or with finer types (`--named`, `--apart`). Half a minute each. After changes to codegen or `runtime/memory.rb`. |
 | `dev/shake` | Changes all tests in ways that must not show. After touching templates, or parts of the runtime that only some programs get. A template that assigns or takes a block parameter needs `free_name`, `self.temp()` or `\|x; local\|`. |
 | `dev/crates` | The test suites of real crates in full, with a score for each. This is where most real bugs were found: reduce what fails to ten lines, and that goes into `tests/`. |
 | `dev/wild` | Programs by other people, from GitHub, without a sandbox: read all of one before adding it, and ask the owner before adding more. Never change a program because of what comes out. |
@@ -456,3 +463,5 @@ Each with a program that shows it. Take one out when it is fixed.
   they then say of themselves is what rustc has them say with `--cfg miri`: `portable_atomic::AtomicU128::is_lock_free()` is false.
 - A `&mut Holder<u8>` as a `&mut Holder<dyn Shape>` leaves the trait object in the Holder. Whoever goes on with the `u8` afterwards mostly
   stops with a NoMethodError.
+- `x = S { .. }`, for a variable whose address somebody has asked for: here that is another object, somewhere else. (It cannot take over the old one's
+  address, because that may have moved to a Box that a pointer leads to.)

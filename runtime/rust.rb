@@ -1046,6 +1046,7 @@ module Rust
     def get = v.deep_dup
     def swap_with(o) = (x = get; self.v = o.v; o.v = x; nil)
     def cells = Array.new(@place.size) { |i| CellView.new(@place.ref_at(i)) }
+    def fmt_debug(f) = f.debug_struct("Cell").field("value", v).finish
   end
 
   # Every clone of an Rc is this same object; it only keeps count.
@@ -5137,7 +5138,7 @@ module Rust
     def infinite? = @to_f.infinite?
     def finite? = @to_f.finite?
     def negative_sign? = @to_f.negative_sign?
-    def abs = F32.new(@to_f.abs)
+    def abs = nan? ? F32.from_bits(to_bits & 0x7FFFFFFF) : F32.new(@to_f.abs)
     def trunc_f = F32.new(@to_f.trunc_f)
     def log1p = libm(:log1pf)
     def next_up = nan? || @to_f == ::Float::INFINITY ? self : (@to_f == 0 ? F32.from_bits(1) : F32.from_bits(to_bits + (@to_f > 0 ? 1 : -1)))
@@ -6825,9 +6826,10 @@ module Rust
     # Reinterprets the bytes of a number, or of an array of them.
     def transmute(x, from, count, to, times)
       items = count ? x.to_a : [x]
-      bytes = items.map { |i| i.is_a?(F32) ? i.to_f : i }.pack("#{PACK.fetch(from)}*")
-      out = bytes.unpack("#{PACK.fetch(to)}*")
-      out.map!(&:f32) if to == :f32
+      # (An f32 by its bits: not every NaN survives becoming a Float.)
+      bytes = from == :f32 ? items.map(&:to_bits).pack("L*") : items.pack("#{PACK.fetch(from)}*")
+      out = bytes.unpack(to == :f32 ? "L*" : "#{PACK.fetch(to)}*")
+      out.map! { |n| F32.from_bits(n) } if to == :f32
       times ? out : out[0]
     end
 

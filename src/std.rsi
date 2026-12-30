@@ -439,6 +439,7 @@ impl f32 {
     #[rb("$0.div_euclid_f($1)")] fn div_euclid(self, o: f32) -> f32;
     #[rb("($0 * Rust::F32::RADIAN)")] fn to_radians(self) -> f32;
     #[rb("($0 * Rust::F32::DEGREES)")] fn to_degrees(self) -> f32;
+    #[rb("$0.abs")] fn abs(self) -> f32;
     fn to_bits(self) -> u32;
     #[rb("Rust::F32.from_bits($1)")] fn from_bits(n: u32) -> f32;
     #[rb("$0.to_bits.to_bytes(:u32)")] fn to_le_bytes(self) -> <Self as Num>::Bytes;

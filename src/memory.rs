@@ -358,6 +358,10 @@ impl Gen {
 
     // A Ptr to a place: `&raw mut e`.
     pub fn place(&mut self, e: &Expr, is_mut: bool) -> String {
+        if matches!(&e.kind, ExprKind::Index(_, _)) { self.sited(e, &|g| g.place_of(e, is_mut)) } else { self.place_of(e, is_mut) }
+    }
+
+    fn place_of(&mut self, e: &Expr, is_mut: bool) -> String {
         if is_mut {
             self.mark_written(e);
         }

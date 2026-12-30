@@ -32,6 +32,7 @@ module Rust
     def handle? = false
     def unknown(why) = raise(Unsupported, "#{why}: it depends on internals Verneuil does not model")
     def parts(_value) = []
+    def tag_of(_value) = [] # the bytes that say which variant this is, and are no part: where, and what
     def met(_value) = nil # in a place without a size
     def tail = nil
     # Room for whatever is written there, and no object that somebody knows.
@@ -90,8 +91,8 @@ module Rust
   end
 
   class SingleType < Type
-    def bytes(v) = [v.to_f].pack("e").bytes
-    def build(mem, at) = F32.new(mem.bytes(at, 4).pack("C*").unpack1("e"))
+    def bytes(v) = v.is_a?(F32) ? [v.to_bits].pack("L<").bytes : [v.to_f].pack("e").bytes
+    def build(mem, at) = F32.from_bits(mem.bytes(at, 4).pack("C*").unpack1("L<"))
   end
 
   class BoolType < Type
@@ -433,6 +434,7 @@ module Rust
     def initialize(name, size, align, tag, *variants) = (super(name, size, align); @tag, @variants = tag, variants)
     def variant(v) = @variants.find { |_, unit, _| unit.is_a?(::Class) ? v.is_a?(unit) : unit === v || unit.equal?(v) }
     def parts(v) = v.is_a?(Garbled) ? [] : variant(v)[2..].map { |at, type, key| [at, type, :"@#{key}"] }
+    def tag_of(v) = v.is_a?(Garbled) || !(number = variant(v)[0]) ? [] : Array.new(@tag[1]) { |i| [@tag[0] + i, (number >> (8 * i)) & 0xff] }
     def handle? = false
     def plain? = @variants.all? { |_, _, *fields| fields.all? { |_, type, _| type.plain? } }
 
@@ -444,8 +446,7 @@ module Rust
     def bytes(v)
       return v.all.dup if v.is_a?(Garbled)
       out = super
-      number = variant(v)[0]
-      @tag[1].times { |i| out[@tag[0] + i] = (number >> (8 * i)) & 0xff } if number
+      tag_of(v).each { |i, b| out[i] = b }
       out
     end
 
@@ -904,19 +905,21 @@ module Rust
       cell, t, off, exact = find(at, type)
       return cell.v.memory.load(off, type, live) if t.is_a?(RawType) && !exact
       # `&mut *(words as *mut [u32; 4] as *mut [u8; 16])` stays a window on those words.
-      return Slice.new(Ptr.new(self, at, type.item), 0, type.count) if live && !exact && cell && type.is_a?(ArrayType) && type.item.plain? && !type.item.in_place? && !@slots[0]&.first.is_a?(Buffer)
+      return Slice.new(Ptr.new(self, at, type.item), 0, type.count) if live && !exact && cell && type.is_a?(ArrayType) && type.item.plain? && !type.item.in_place? && !bare?
       return t.same?(type) ? cell.v : type.from(t.pointer(cell.v)) if exact
       return alias_of(cell, t, off, type) if cell && type.is_a?(RawType)
       return cell.v.waker if cell && type.name == "Waker" && cell.v.is_a?(RawWaker) # which is all there is in a Waker
       return View.new(cell.v, t).then { |view| type.build(view, off) } if cell && !type.in_place?
-      if live && cell && type.instance_of?(StructType) && (@owner || @laid_over) && !@taking && !@slots[0]&.first.is_a?(Buffer)
+      # (What is more than bytes cannot be taken apart, even if it is nobody's.)
+      whole = cell && (@owner || @laid_over || !covering(at, type.size)&.at(1)&.plain?)
+      return type.view(self, at) if whole && !@taking && type.is_a?(WrapType) && type.shared?
+      if live && whole && type.instance_of?(StructType) && !@taking && !bare?
         return type.through(self, at) # its fields need not be valid yet
       end
       x = type.build(self, at)
       return x unless type.in_place?
-      return settle(at, type, x) unless (@owner || @laid_over) && cell
+      return settle(at, type, x) unless whole
       return x if @taking
-      return type.view(self, at) if type.is_a?(WrapType) && type.shared?
       live ? overlay(at, type, x) : x.freeze
     end
 
@@ -963,7 +966,7 @@ module Rust
     # it could not find their way back.
     def overlay(at, type, x)
       root, cell = @slots[0]
-      return x.freeze unless root.is_a?(Buffer) && cell.v.is_a?(Array) && !root.item.in_place? && !root.item.handle?
+      return x.freeze unless bare? && cell.v.is_a?(Array)
       drop_over(at, type.size)
       each = root.item.size
       (at / each..(at + type.size - 1) / each).each { |i| root.sub(cell.v, i).v = STALE }
@@ -993,6 +996,16 @@ module Rust
     end
     STALE = Stale.new
 
+    # Can this range be given to something else? Not if it is a part of what has no bytes, or belongs to somebody.
+    def free?(at, size)
+      return false if @owner || @laid_over
+      @slots.near(at, size) { |k, (type, _)| return false if k < at + size && k + type.most > at && (k < at || k + type.most > at + size) && !type.plain? }
+      true
+    end
+
+    # Is what lies here an array of plain numbers, as arenas are made of?
+    def bare? = (root = @slots[0]&.first).is_a?(Buffer) && !root.item.in_place? && !root.item.handle?
+
     def clear(at, size)
       @slots.near(at, size, true) do |k, (type, cell)|
         next if k + type.size <= at || k >= at + size
@@ -1013,6 +1026,7 @@ module Rust
       return cell.v.memory.store(off, type, x) if t.is_a?(RawType) && !exact
       return x.lay_into(self, at, x) && nil if cell && !exact && type.is_a?(RawType) && x.is_a?(Raw)
       if cell && !exact && t.loose? && (t.is_a?(ArrayType) || t.is_a?(WrapType)) && !(parts = type.parts(x)).empty?
+        type.tag_of(x).each { |k, b| store(at + k, T::U8, b) }
         return parts.each { |k, part, key| store(at + k, part, type.sub(x, key).v) } && nil
       end
       if exact
@@ -1024,7 +1038,8 @@ module Rust
         return
       end
       begin
-        return write_bytes(cell, t, off, type, x) if cell && (@laid_over || !(@owner.nil? && t.size == type.size))
+        # (What is all there is of a piece of memory takes the type of what is written.)
+        return write_bytes(cell, t, off, type, x) if cell && (@laid_over || @owner || t.size != type.size || !t.equal?(covering(at, type.size)&.at(1)))
       rescue Unsupported
         # Whatever was here has no bytes, but nobody will ask for the rest of it either.
         raise if @owner
@@ -1338,7 +1353,7 @@ module Rust
       self
     end
 
-    def allot(caps) = (@base.allot(caps); self)
+    def allot(...) = (@base.allot(...); self)
     def caps = @base.caps
     def original(y) = @old[y] || Rust.item_as(y, @to, @from).tap { |x| @old[y] = x if @to.in_place? }
     def <<(y) = (@base << original(y); super)
@@ -1460,7 +1475,7 @@ module Rust
       return of(x, T.slice("", type)).cast(type) if x.is_a?(Slice)
       mem = x.is_a?(::String) ? Mem.string(x) : Mem.buffer(x, type)
       # (Once it has room for something, that will be elsewhere.)
-      x.empty? && type.sized? && type.size > 0 && mem.vacant? ? dangling(type) : new(mem, 0, type)
+      x.empty? && type.sized? && type.size > 0 && mem.home.nil? && mem.vacant? ? dangling(type) : new(mem, 0, type)
     end
 
     def self.local(type, get, set) = new(Mem.new(type.sized? ? type.size : nil, type.align, get).tap { |m| m.slots[0] = [type, Ref.new(get, set)] }, 0, type)
@@ -1773,7 +1788,7 @@ module Rust
         inside = (list.size - i).clamp(0, n)
         list[i, inside] = inside < n ? some.first(inside) : some if inside > 0
         (inside...n).each { |k| Mem.spare!(list)[i + k] = some[k] } if inside < n
-      elsif @mem.owner.nil? && !@mem.laid_over
+      elsif @mem.free?(@at, n * @type.size)
         @mem.clear(@at, n * @type.size)
         @mem.slots[@at] = [ArrayType.new("[#{@type.name}; #{n}]", @type, n), Cell.new(some)]
       else
@@ -1799,7 +1814,7 @@ module Rust
     end
 
     def put_pieces(all, n)
-      @mem.clear(@at, n) if @mem.owner.nil?
+      @mem.clear(@at, n) if @mem.free?(@at, n)
       all.each { |at, type, x| @mem.store(@at + at, type, x) }
       nil
     end
@@ -1812,13 +1827,13 @@ module Rust
       exact || t || @mem.bytes_written?(@at, @type.size) ? [@type, read] : [nil, nil]
     end
 
-    def poke(type, x) = type ? cast(type).v = x : @mem.clear(@at, @type.size)
+    def poke(type, x) = type ? cast(type).v = x : @mem.free?(@at, @type.size) && @mem.clear(@at, @type.size)
 
     def write_bytes(byte, n)
       size = n * unit
       return if size == 0
       # (Zeros are often what structs are made on top of, piece by piece.)
-      if size >= 16 && byte != 0 && @type.equal?(T::U8) && @mem.instance_of?(Mem) && @mem.owner.nil? && !@mem.laid_over
+      if size >= 16 && byte != 0 && @type.equal?(T::U8) && @mem.instance_of?(Mem) && @mem.free?(@at, size)
         @mem.clear(@at, size)
         @mem.slots[@at] = [ArrayType.new("[u8; #{size}]", @type, size), Cell.new(Array.new(size, byte))]
         return
@@ -1833,7 +1848,7 @@ module Rust
       Rust.drop(v)
       nil
     ensure
-      @mem.slots.delete(@at) if @mem && @mem.owner.nil? && !wide?
+      @mem.slots.delete(@at) if @mem && @mem.owner.nil? && !wide? && @mem.slots[@at]&.first&.same?(@type)
     end
 
     # A panic in one of them does not keep the others from being dropped.
