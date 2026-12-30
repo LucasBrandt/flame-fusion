@@ -1,0 +1,4 @@
+"a line\nand é\n" 1
+true ["one", "__END__", "two é"]
+50000
+true

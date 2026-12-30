@@ -2,8 +2,10 @@
 # Names no constant and loads nothing, so that the compiler finds the Ruby it is used to.
 file = ARGV[0]
 *program, start = File.readlines(file)
+# What is above __END__ is for starting with a larger stack.
+above = (program.index("__END__\n") || -1) + 1
 start == "Rust.run(deep: true) { main }\n" or abort "#{file} does not end by running main"
-RubyVM::InstructionSequence.compile(program.join, file, file, 1).eval
+RubyVM::InstructionSequence.compile(program.drop(above).join, file, file, above + 1).eval
 start = RubyVM::InstructionSequence.compile(start, file, file, program.size + 1)
 # What is loaded stays anyway: no fork needs to go through it again to find that out. (Collecting garbage changes nothing
 # but the time it takes; the programs that start the ordinary way do it the ordinary way.)

@@ -6219,7 +6219,12 @@ module Rust
 
     def tree(path)
       require "prism"
-      (@trees ||= {})[path] ||= Prism.parse_file(path).value
+      (@trees ||= {})[path] ||= begin
+        all = Prism.parse_file(path)
+        # A large program is below an __END__ (src/main.rs).
+        all = Prism.parse(all.data_loc.slice.delete_prefix("__END__\n"), line: all.data_loc.start_line + 1) if all.data_loc
+        all.value
+      end
     end
 
     # `v[i.wrapping_sub(1)]`. Ruby does not say which index was too big. If working it out again changes

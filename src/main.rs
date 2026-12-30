@@ -56,6 +56,19 @@ const STD: &str = include_str!("std.rsi");
 
 const FROZEN: &str = "# frozen_string_literal: true\n";
 
+// Before a large program that needs a large stack. Ruby reads all of a file before it does anything, and `Rust.run` can only then
+// start it again; this way that comes first, and the program is read once.
+const RESTART: &str = r#"# Ruby gets a larger stack only when it starts, so this starts twice. What is below __END__ is not read before the second time.
+if __FILE__ == $0 && !ENV["RUBY_THREAD_VM_STACK_SIZE"] && File.file?(__FILE__)
+  require "rbconfig"
+  exec({ "RUBY_THREAD_VM_STACK_SIZE" => "268435456", "RUBY_THREAD_MACHINE_STACK_SIZE" => "268435456" }, RbConfig.ruby, __FILE__, *ARGV)
+end
+below = __FILE__ == $0 ? Object.send(:remove_const, :DATA) : File.open(__FILE__).tap { |file| nil until file.gets == "__END__\n" }
+RubyVM::InstructionSequence.compile(below.set_encoding("UTF-8").read, __FILE__, File.expand_path(__FILE__), __LINE__ + 2).eval
+__END__
+"#;
+const LARGE: usize = 300_000;
+
 const USAGE: &str = "usage: verneuil [options] file.rs      prints it as Ruby, to run with `ruby`
        verneuil [options] Cargo.toml   a package, or its directory: see verneuil-cargo --help
 
@@ -331,6 +344,7 @@ fn work() {
     };
     let body = std::mem::take(&mut gen.output);
     let trees = gen.trees && gen.loud_order;
+    let restarts = (gen.recursive || testing) && !bare && !full;
 
     let needed = |part: &str| match part {
         "memory" => low,
@@ -368,7 +382,10 @@ fn work() {
     if !bare && !full {
         head = trim::trim(&head, &body);
     }
-    let text = format!("{}{}\n{}\n\n{}\n", FROZEN, about, head, body);
+    let mut text = format!("{}{}\n{}\n\n{}\n", FROZEN, about, head, body);
+    if restarts && text.len() > LARGE {
+        text.insert_str(0, RESTART);
+    }
     if output.is_empty() {
         print!("{}", text);
     } else if std::fs::write(&output, &text).is_err() {

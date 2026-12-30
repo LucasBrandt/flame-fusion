@@ -301,6 +301,10 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
 
 ## Writing for the runtime
 
+Ruby reads and compiles all of a file before it does anything, and a program that needs a large stack has to start twice
+(`Rust.run(deep: true)`). So one over 300 KB, the compiler first of all, is written below an `__END__`, with a few lines above
+it that start it again (`RESTART` in `src/main.rs`): it is read once. Whoever reads generated Ruby has to look there.
+
 A program only gets the part of `runtime/*.rb` that it can reach, and what can be reached is decided by
 names alone: `src/trim.rs` says how. A method stays if its name comes up in anything else that stays, as
 `x.name`, `name` or `:name`, whoever `x` is, so ordinary code needs no thought. What does:

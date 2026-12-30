@@ -191,6 +191,7 @@ def check_program(file)
   flags = File.read(file, 200)[/edition: (\d+)/, 1]&.then { |e| ["--edition", e] } || []
   trimmed, full = [[], ["--full-runtime"]].map { |more| Limit.run(*VERNEUIL, *flags, *more, file) }.map { |out, err, _| err.start_with?("stopped after") ? (return bad(file, err.lines.first.chomp)) : out }
   return if full.empty?
+  trimmed = trimmed.split(/^__END__\n/, 2).last # a large program starts with a few lines of its own (src/main.rs)
   tree = Prism.parse(trimmed)
   return bad(file, "does not parse: #{tree.errors[0].message}") unless tree.success?
   there = defined_in(tree.value)
