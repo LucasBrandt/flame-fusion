@@ -714,6 +714,7 @@ impl Gen {
                 self.same_names = same;
                 self.trying = trying;
                 let mut takes = std::mem::take(&mut self.takes);
+                let mut kept = Vec::new();
                 if let Some(g) = &a.guard {
                     let mark = self.temps.len();
                     let mut lead = self.prologue.join("; ");
@@ -732,6 +733,17 @@ impl Gen {
                         cond = format!("begin {} ensure {} end", cond, drops);
                     }
                     takes.append(&mut self.takes);
+                    // `ref z` is one variable, for the guard and for the arm.
+                    walk_binds(&a.pat, &mut |b, _| {
+                        let by_ref = matches!(b.kind, PatKind::Bind(_, _, RefKind::Ref | RefKind::Mut, _)) || self.cx.ref_binds.contains_key(&b.id);
+                        let scope = &self.scopes[depth];
+                        let its = |at: &&String| scope.names.iter().any(|n| n.at == b.id && at.strip_suffix("_at") == Some(n.ruby.as_str()));
+                        kept.extend(scope.places.iter().filter(|_| by_ref).filter(its).cloned());
+                    });
+                    if !kept.is_empty() {
+                        lead.insert_str(0, &format!("{} = nil; ", kept.join(" = ")));
+                        lead.truncate(lead.trim_end_matches("; ").len());
+                    }
                     if !lead.is_empty() {
                         lead.push_str("; ");
                         head = format!("{} if ({}{})", head, lead, cond);
@@ -741,6 +753,8 @@ impl Gen {
                 }
                 self.takes = takes;
                 let body = self.body_of(&a.body);
+                let last = self.scopes.len() - 1;
+                self.scopes[last].places.retain(|at| !kept.contains(at));
                 let body = or_nil(self.close_scope(body, false));
                 if body.contains("\n") || plain(&head).len() + plain(&body).len() > 100 {
                     out.push_str(&format!("\n{}\n{}", head, indent(&body)));

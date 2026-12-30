@@ -1002,17 +1002,26 @@ module Rust
 
     class << self
       attr_accessor :next
+      attr_accessor :roomy # for all this knows, an empty list may have room: see `vacant?`
     end
 
     # Where this memory begins, decided the first time somebody asks.
     def addr
       return @home[0].addr + @home[1] if @home
+      return @align if vacant?
       @addr ||= hollow? ? @align : begin
         at = (Mem.next + [@align, 16].max - 1) / [@align, 16].max * [@align, 16].max
         Mem.next = at + extent + 16
         BASES << [at, self]
         at
       end
+    end
+
+    # A Vec that has never had room for anything points nowhere, and std says where that is.
+    def vacant?
+      type, cell = @slots[0]
+      return false unless type.is_a?(Buffer) && (list = cell.v).respond_to?(:empty?) && list.empty?
+      list.respond_to?(:caps) ? list.caps[Growth.kind(type.item.size)] == 0 : @addr.nil? && !Mem.roomy
     end
 
     # What takes no room is wherever it is aligned, as std's own empty boxes are.

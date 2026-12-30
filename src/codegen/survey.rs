@@ -244,6 +244,12 @@ pub(super) fn find_brittle(p: &Program, calls: &HashMap<String, HashSet<String>>
 pub(super) const GROWN: [&str; 8] =
     ["capacity", "as_slices", "as_mut_slices", "from_raw_parts", "into_raw_parts", "from_parts", "into_parts", "spare_capacity_mut"];
 
+// Without any of these, a list that is empty has never had room for anything.
+const EMPTIES: [&str; 26] = [
+    "with_capacity", "try_with_capacity", "reserve", "reserve_exact", "try_reserve", "try_reserve_exact", "clear", "pop", "pop_if", "pop_front", "pop_back", "remove", "swap_remove", "truncate", "drain", "retain",
+    "retain_mut", "extract_if", "split_off", "append", "resize", "resize_with", "set_len", "splice", "clone_from", "clone_into",
+];
+
 // And what the templates of all that can tell are made of.
 pub(super) const GROWS: [&str; 5] = ["Rust.capacity(", "Rust.raw_parts(", "Rust.list_from(", "Rust.string_from(", "Rust.spare("];
 
@@ -414,6 +420,7 @@ impl Gen {
         // Whether a collect() reuses the memory of the Vec it came from is a matter of capacities, too.
         let hints = hints || (words.contains("as_ptr") || words.contains("as_mut_ptr")) && words.contains("into_iter") && words.contains("collect");
         self.asks_capacity = hints || self.found.is_known_for_all("rings") || GROWN.iter().any(|w| words.contains(*w)) || self.cx.sigs.iter().any(|s| GROWS.iter().any(|w| s.rb.contains(*w)) && words.contains(&s.name));
+        self.empties = EMPTIES.iter().any(|w| words.contains(*w));
         self.huge = huge || words.iter().any(|w| ["MAX", "MIN", "pow", "parse", "finish", "from_str", "from_str_radix", "to_bits", "reverse_bits", "swap_bytes"].contains(&w.as_str()) || w.starts_with("wrapping_") || w.starts_with("overflowing_") || w.starts_with("rotate_") || w.starts_with("from_ne_") || w.starts_with("from_le_") || w.starts_with("from_be_"));
         self.clones = words.contains("clone") || words.contains("cycle");
         self.polls = words.contains("poll");

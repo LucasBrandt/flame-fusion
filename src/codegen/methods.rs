@@ -894,6 +894,9 @@ impl Gen {
         }
         let r = tidier.as_str();
         let done = tidied.is_some() && name != "or_default";
+        if name == "addr" {
+            self.asks_where(recv);
+        }
         if name == "as_slices" && !self.asks_capacity {
             self.found.want("rings".to_string()); // std reads a VecDeque<u8> by halves
         }

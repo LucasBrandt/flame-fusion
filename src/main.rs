@@ -353,6 +353,9 @@ fn work() {
             head.push_str("\n\nRust::Iter.untraced = true");
         }
     }
+    if low && gen.empties && !gen.asks_capacity {
+        head.push_str("\n\nRust::Mem.roomy = true if defined?(Rust::Mem)");
+    }
     // `puts` writes whole lines, anything else may leave one unfinished.
     if body.contains("$stdout") || body.contains("STDOUT") || body.replace("$stderr.print", "").contains("print \"") {
         head.push_str("\n\n$stdout.extend(Rust::ByLine)");

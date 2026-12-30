@@ -128,6 +128,8 @@ impl Gen {
         }
         if is_comparison(e) {
             self.compared(&self.own_ty(a));
+            self.asks_where(a);
+            self.asks_where(b);
         }
         if op == "&&" || op == "||" {
             let mut parts = Vec::new();
@@ -381,12 +383,26 @@ impl Gen {
             "f32" => format!("Rust.float_to_int({}.to_f, :{})", atom(&s), to),
             "bool" => format!("({} ? 1 : 0)", atom(&s)),
             "char" => if int_bits(&to) < 32 { cut_to(&format!("{}.ord", atom(&s)), &to) } else { format!("{}.ord", atom(&s)) },
-            "*ptr" => format!("{}.addr{}", atom(&s), cut),
+            "*ptr" => {
+                self.asks_where(inner);
+                format!("{}.addr{}", atom(&s), cut)
+            }
             "fn" if self.cx.low => format!("Rust::Ptr.code({}, Rust::T::Unit).addr{}", s, cut),
             "fn" => format!("{}.object_id{}", atom(&s), cut),
             _ => {
                 let fits = self.cx.discriminants(&from).iter().all(|d| crate::consteval::wrap(*d, &to) == *d);
                 if fits { format!("{}.discr", atom(&s)) } else { format!("{}.discr.as_{}", atom(&s), to) }
+            }
+        }
+    }
+
+    // `v.as_ptr() as usize`: if v is empty, the answer depends on whether it has room.
+    pub(super) fn asks_where(&mut self, e: &Expr) {
+        let ExprKind::Method(x, m, _, _) = &e.kind else { return };
+        if self.empties && self.cx.low && !self.asks_capacity && ["as_ptr", "as_mut_ptr"].contains(&m.as_str()) {
+            let t = self.ty(x);
+            if is_con(&t, "String") || is_con(&t, "Vec") && !is_slice(&t) {
+                self.found.want("rings".to_string());
             }
         }
     }

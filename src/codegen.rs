@@ -138,6 +138,7 @@ pub struct Gen {
     pub globals: HashSet<String>,
     pub recursive: bool,
     pub asks_capacity: bool,
+    pub empties: bool, // an empty list may be one that has room
     pub huge: bool,  // the program has ways to come by numbers no collection has room for
     pub templates: HashMap<String, Order>, // see template_order
     pub modest: bool, // what the next `with_capacity` asks for is nothing special
