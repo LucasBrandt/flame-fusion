@@ -3078,8 +3078,11 @@ impl Parser {
                 return c;
             }
             self.closures += 1;
+            let krate = self.toks[self.pos - 1].krate;
             let b = self.block();
-            return self.mk(line, ExprKind::Async(b, if is_move { Takes::All } else { Takes::UsedUp }));
+            let e = self.mk(line, ExprKind::Async(b, if is_move { Takes::All } else { Takes::UsedUp }));
+            self.note_edition(e.id, krate);
+            return e;
         }
         if self.is("{") && !label.is_empty() {
             let b = self.block();

@@ -413,7 +413,10 @@ impl Gen {
             }
             let named = params.len() - f.params.len();
             for (p, name) in f.params.iter().zip(&params[named..]) {
-                let t = self.cx.exact(&self.cx.types[p.pat.id]);
+                let t = match (&p.pat.kind, self.cx.exact(&self.cx.types[p.pat.id])) {
+                    (PatKind::Bind(_, _, RefKind::Ref | RefKind::Mut, _), Ty::Ref(t) | Ty::RefMut(t)) => *t,
+                    (_, t) => t,
+                };
                 if self.needs_drop(&t) && name.starts_with('(') {
                     // Taken apart in the list of parameters: `def f((a, b))`.
                     left.push(format!("Rust.drop_all({})", name.replace(['(', ')'], "")));

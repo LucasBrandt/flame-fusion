@@ -14,6 +14,7 @@
   dev/fuzz generics 0 300  traits with arguments, operators between types, From and Into, `?`, const generics: dev/fuzzers/generics.py
   dev/fuzz patterns 0 300  patterns, guards, let-else, breaks with values, temporaries of conditions: dev/fuzzers/patterns.py
   dev/fuzz formats 0 300   every flag of `{:..}` on all kinds of values, and what programs make of a Formatter: dev/fuzzers/formats.py
+  dev/fuzz futures 0 300   executors, join and select by hand, futures dropped half way, async closures: dev/fuzzers/futures.py
 
 Needs rustc and python3, and runs a copy of target/debug/verneuil: `cargo build` first. What differs stays in
 target/fuzz/KIND/SEED.rs. Some seeds are no valid Rust; those only count.
@@ -462,8 +463,9 @@ from closures import Closures
 from generics import Generics
 from patterns import Patterns
 from formats import Formats
+from futures import Futures
 
-KINDS = {"order": Order, "drops": Drops, "panics": Panics, "numbers": Numbers, "bounds": Bounds, "impls": Impls, "iters": Iters, "places": Places, "names": Names, "closures": Closures, "generics": Generics, "patterns": Patterns, "formats": Formats}
+KINDS = {"order": Order, "drops": Drops, "panics": Panics, "numbers": Numbers, "bounds": Bounds, "impls": Impls, "iters": Iters, "places": Places, "names": Names, "closures": Closures, "generics": Generics, "patterns": Patterns, "formats": Formats, "futures": Futures}
 ALLOW = [x for lint in ("arithmetic_overflow", "unconditional_panic", "overflowing_literals") for x in ("-A", lint)]
 
 

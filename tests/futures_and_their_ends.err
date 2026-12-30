@@ -1,0 +1,10 @@
+
+thread 'main' panicked at tests/futures_and_their_ends.rs:5:98:
+tick
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/futures_and_their_ends.rs:5:98:
+tick
+
+thread 'main' panicked at tests/futures_and_their_ends.rs:5:98:
+tick

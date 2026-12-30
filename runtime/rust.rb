@@ -5772,7 +5772,9 @@ module Rust
       Rust.panic_in(Rust.future_place(@code), "`async fn` resumed after completion") if @done
       @fiber ||= Fiber.new do |first|
         Fiber[:rust_cx] = first
-        [@body.call].tap { finish }
+        [@body.call]
+      ensure
+        finish
       end
       Rust.panic_in(Rust.future_place(@code), "`async fn` resumed after panicking") unless @fiber.alive?
       r = @fiber.resume(cx)
