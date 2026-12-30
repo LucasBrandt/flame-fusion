@@ -1879,7 +1879,17 @@ module Rust
       add(i).v = x
     end
     def ref_at(i) = add(i).cell
-    def slice_at(range) = range.map { |i| self[i] }
+    def slice_at(range) = range.exclude_end? && numbers_at(range.begin, range.end - range.begin) || range.map { |i| self[i] }
+
+    # `n` numbers, that many items from here on, if they are in one list, be it as numbers of another size, and all have been written.
+    def numbers_at(from, n)
+      return unless n > 1 && @type.instance_of?(ScalarType)
+      start = from == 0 ? self : Ptr.new(@mem, @at + from * @type.size, @type)
+      list, k = start.row(n)
+      return list.is_a?(::String) ? list.byteslice(k, n).bytes : (xs = list[k, n]).include?(nil) ? nil : xs if list
+      list, k, size, codes = start.other_row(n * @type.size) if @type.whole
+      list && !(xs = list[k, size]).include?(nil) ? @type.unpacked(xs.pack(codes)) : nil
+    end
 
     def cast(type)
       return self if type.equal?(@type)
