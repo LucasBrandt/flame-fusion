@@ -128,39 +128,74 @@ impl Cx {
         true
     }
 
-    // `impl<F: Fn(A) -> R, R> Tr for F`: only the bound says what R is.
+    // `impl<F: Fn(A) -> R, R> Tr for F`: only the bound says what R is. And with `A: Less<B, Out = X>, X: If<C, Out = Y>`
+    // one says what the next is about, so those that ask about something unknown wait.
     pub fn settle_map(&self, bounds: &Vec<Generic>, map: &mut HashMap<String, Ty>) {
-        for (of, b) in bounds_in(bounds) {
-            let Ty::Param(n) = &of else { continue };
-            let Some(t) = map.get(n).cloned() else { continue };
-            let t = if let Ty::Fn(_, _) = &b { self.unreferenced(&t) } else { self.shallow(&t) };
-            match (&b, t) {
-                (Ty::Fn(ps, r), Ty::Fn(have, out)) => {
-                    for (p, h) in ps.iter().zip(&have) {
-                        self.matches(p, h, map);
-                    }
-                    self.matches(r, &out, map);
+        let mut left = bounds_in(bounds);
+        loop {
+            let before = left.len();
+            let mut wait = Vec::new();
+            for (of, b) in left {
+                if self.is_about_unknown(&of, &b, map) { wait.push((of, b)) } else { self.settle_by(&of, &b, map) }
+            }
+            left = wait;
+            if left.is_empty() || left.len() == before {
+                break;
+            }
+        }
+        for (of, b) in left {
+            self.settle_by(&of, &b, map);
+        }
+    }
+
+    fn is_about_unknown(&self, of: &Ty, b: &Ty, map: &HashMap<String, Ty>) -> bool {
+        let open = |t: &Ty| has_inside(t, &|x| matches!(x, Ty::Param(n) if !map.contains_key(n)));
+        open(of) || matches!(b, Ty::Con(_, args) if args.iter().any(|a| !is_binding(a) && open(a)))
+    }
+
+    fn settle_by(&self, of: &Ty, b: &Ty, map: &mut HashMap<String, Ty>) {
+        let t = match of {
+            Ty::Param(n) => match map.get(n) {
+                Some(t) => t.clone(),
+                None => return,
+            },
+            // `Rows: Sub<Index, Out = X>`, about a type that depends on others or on none at all.
+            other if matches!(b, Ty::Con(_, args) if args.iter().any(is_binding)) => {
+                let t = self.renormalize(&subst(other, map));
+                if has_inside(&t, &|x| matches!(x, Ty::Param(_) | Ty::Proj(_, _, _))) {
+                    return;
                 }
-                (Ty::Con(tr, args), t) => {
-                    let plain = Ty::Con(tr.clone(), args.iter().filter(|a| !is_binding(a)).map(|a| blank_params(&subst(a, map))).collect());
-                    for a in args {
-                        if let Ty::Con(name, want) = a {
-                            if name.starts_with('=') {
-                                if let Some(have) = self.project(&t, &name[1..], Some(&plain)) {
-                                    self.matches(&want[0], &have, map);
-                                }
+                t
+            }
+            _ => return,
+        };
+        let t = if let Ty::Fn(_, _) = b { self.unreferenced(&t) } else { self.shallow(&t) };
+        match (b, t) {
+            (Ty::Fn(ps, r), Ty::Fn(have, out)) => {
+                for (p, h) in ps.iter().zip(&have) {
+                    self.matches(p, h, map);
+                }
+                self.matches(r, &out, map);
+            }
+            (Ty::Con(tr, args), t) => {
+                let plain = Ty::Con(tr.clone(), args.iter().filter(|a| !is_binding(a)).map(|a| blank_params(&subst(a, map))).collect());
+                for a in args {
+                    if let Ty::Con(name, want) = a {
+                        if name.starts_with('=') {
+                            if let Some(have) = self.project(&t, &name[1..], Some(&plain)) {
+                                self.matches(&want[0], &have, map);
                             }
                         }
-                        if let (true, Some(item)) = (tr == "Iterator" || tr == "IntoIterator", self.item_of(&t)) {
-                            self.matches(a, &item, map);
-                        }
-                        if let (true, Some(out)) = (tr == "Future" && !is_binding(a), if tr == "Future" { self.project(&t, "Output", Some(&con("Future"))) } else { None }) {
-                            self.matches(a, &out, map); // `F: Future<Output = Result<T, E>>`
-                        }
+                    }
+                    if let (true, Some(item)) = (tr == "Iterator" || tr == "IntoIterator", self.item_of(&t)) {
+                        self.matches(a, &item, map);
+                    }
+                    if let (true, Some(out)) = (tr == "Future" && !is_binding(a), if tr == "Future" { self.project(&t, "Output", Some(&con("Future"))) } else { None }) {
+                        self.matches(a, &out, map); // `F: Future<Output = Result<T, E>>`
                     }
                 }
-                _ => {}
             }
+            _ => {}
         }
     }
 
