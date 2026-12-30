@@ -3,7 +3,7 @@
 #![allow(warnings)]
 
 mod k1 {
-trait A { const K: usize; } impl A for () { const K: usize = 3; } impl<T: A> A for (T,) { const K: usize = 1 + T::K; } fn ks<T: A>(_: &T) -> usize { T::K + 1 } fn main() { println!("{} {} {}", ks(&()), <()>::K, <((),) as A>::K); }
+trait A { const K: usize; } impl A for () { const K: usize = 3; } impl<T: A> A for (T,) { const K: usize = 1 + T::K; } fn ks<T: A>(_: &T) -> usize { T::K + 1 } pub fn main() { println!("{} {} {}", ks(&()), <()>::K, <((),) as A>::K); }
 }
 
 mod k10 {
@@ -60,7 +60,7 @@ pub fn main() { let mut a = "x"; let mut x = &mut a; println!("{}", x.w()); prin
 mod k5 {
 use std::rc::Rc; trait W { fn w(&self) -> String; }
 impl W for str { fn w(&self) -> String { "str".into() } } impl<T: W + ?Sized> W for &T { fn w(&self) -> String { format!("&{}", (**self).w()) } }
-fn g<T: W>(x: &T) -> String { x.w() } fn main() { let x = "s"; println!("{}", (&x).w()); println!("{}", g(&x)); println!("{}", x.w()); }
+fn g<T: W>(x: &T) -> String { x.w() } pub fn main() { let x = "s"; println!("{}", (&x).w()); println!("{}", g(&x)); println!("{}", x.w()); }
 }
 
 mod k6 {

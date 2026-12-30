@@ -1,0 +1,80 @@
+4 3 4
+Rc u Rc u Rc u
+u u
+Box u Box u Box u
+u u
+Vec Box E (Box E, i32) Some Box E [Box E] G Box E
+Box E Vec Box E
+Vec Box E G Box E Box E
+i32
+Box E
+&i32
+Some Box i32
+Some Box i32
+Box E
+Box Box E
+Box Box E
+&S
+&Vec
+&Vec
+&mut u8
+2 []
+2 []
+3 []
+4 []
+5 []
+6 []
+7 []
+8 []
+9 []
+u
+u
+u
+u &u
+&mut &str
+&mut &str
+&&mut &str
+&mut f64 &mut f64 &&mut f64
+&&mut f64
+&mut vec &mut vec &&mut vec
+&str
+&str
+str
+Vec 1 Vec 1 &Vec 1
+&Vec 1 &slice 1
+Vec 1 slice 1 &slice 1
+slice 1 &slice 1 &&slice 1
+slice 1 slice 1
+Vec &mut [] b
+Vec &mut [] b
+Vec &mut [] b
+Vec b Vec b Vec b
+&[] b &[] b
+Box &[] b Box &[] b
+&mut Box E
+&mut Box E &mut Box E
+&&mut Box E
+&mut Box E
+&bool &bool&bool &bool &bool &bool &bool&bool&bool&bool
+1 dflt Box S dflt Box S
+1 dflt Box SBox S
+1 dm Box S
+1 dm Box S
+1 dm Box Sdflt Box S
+2 &bool
+2 dm booldflt bool
+3 &S
+3 S
+3 &S
+3 dflt &S
+4 dm unit
+5 unit
+5 unit
+5 dflt unit
+5 unit
+5 dflt unit
+6 Box U dflt Box U
+7 Box U U &Box U
+7 Box U
+7 Box U
+1 dflt Box S
