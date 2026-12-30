@@ -171,7 +171,7 @@ pub fn is_low(toks: &[Tok]) -> bool {
                 // A Box can be a pointer and back without anyone minding; a count has to come along.
                 let counted = (word == "into_raw" || word == "from_raw") && i > 1 && (at(i - 1, ".") || (!at(i - 2, "Box") && !at(i - 2, ">")));
                 let boxed = (word == "take" || word == "map") && i > 1 && at(i - 1, "::") && at(i - 2, "Box");
-                let parts = word.starts_with("into_raw_") || word.starts_with("into_parts") || word == "from_parts" || word == "System" || word == "Global";
+                let parts = word.starts_with("into_raw_") || word.starts_with("into_parts") || word == "from_parts" || word == "System" || word == "Global" || word == "allocator" && i > 0 && at(i - 1, ".") && at(i + 1, "(");
                 if union || path || borrow || counted || boxed || parts {
                     return true;
                 }
@@ -824,7 +824,7 @@ impl Parser {
     fn secret(&mut self) -> Option<usize> {
         let (vis, at) = visibility(&self.toks, self.pos);
         self.pos = at;
-        if vis > 0 && (vis > 1 || self.mods.krate <= self.mods.main) || vis == 0 && self.mods.krate > self.mods.main {
+        if vis > 0 && (vis > 1 || self.mods.krate <= self.mods.main) {
             return None;
         }
         let mut home = self.cur;

@@ -1,0 +1,60 @@
+Vec<u8>: deref deref_mut borrow borrow_mut to_string into_flattened
+Vec<String>: deref deref_mut borrow borrow_mut to_string into_flattened
+String: deref deref_mut borrow borrow_mut into_iter write_char write_fmt write_str
+&'static str: as_mut deref deref_mut borrow borrow_mut into_iter as_str
+i32: as_ref as_mut deref deref_mut borrow borrow_mut into_iter unchecked_funnel_shl unchecked_funnel_shr
+u8: as_ref as_mut deref deref_mut borrow borrow_mut into_iter is_utf8_char_boundary
+u64: as_ref as_mut deref deref_mut borrow borrow_mut into_iter
+f64: as_ref as_mut deref deref_mut borrow borrow_mut into_iter
+char: as_ref as_mut deref deref_mut borrow borrow_mut into_iter
+bool: as_ref as_mut deref deref_mut borrow borrow_mut into_iter
+Option<i32>: deref deref_mut borrow borrow_mut to_string as_deref as_deref_mut as_pin_mut as_pin_ref
+Result<i32, String>: deref deref_mut borrow borrow_mut to_string as_deref as_deref_mut
+HashMap<i32, i32>: as_ref as_mut deref deref_mut borrow borrow_mut to_string
+BTreeMap<i32, i32>: as_ref as_mut deref deref_mut borrow borrow_mut to_string
+HashSet<i32>: as_ref as_mut deref deref_mut borrow borrow_mut to_string
+BTreeSet<i32>: as_ref as_mut deref deref_mut borrow borrow_mut to_string
+VecDeque<i32>: as_ref as_mut deref deref_mut borrow borrow_mut to_string
+LinkedList<i32>: as_ref as_mut deref deref_mut borrow borrow_mut to_string
+BinaryHeap<i32>: as_ref as_mut deref deref_mut borrow borrow_mut to_string
+Rc<i32>: as_mut deref deref_mut borrow borrow_mut into_iter downcast
+Arc<String>: as_mut deref deref_mut borrow borrow_mut into_iter
+Box<i32>: deref deref_mut borrow borrow_mut into_iter
+Cell<i32>: as_ref as_mut deref deref_mut borrow borrow_mut to_string into_iter
+RefCell<i32>: as_ref as_mut deref deref_mut to_string into_iter
+Mutex<i32>: as_ref as_mut deref deref_mut borrow borrow_mut clone to_string to_owned into_iter
+RwLock<i32>: as_ref as_mut deref deref_mut borrow borrow_mut clone to_string to_owned into_iter
+std::vec::IntoIter<i32>: as_mut deref deref_mut borrow borrow_mut to_string is_partitioned iter
+std::ops::Range<i32>: as_ref as_mut deref deref_mut borrow borrow_mut to_string end_bound start_bound
+PathBuf: as_mut deref deref_mut borrow borrow_mut to_string replace_name
+&'static Path: as_mut deref deref_mut borrow borrow_mut to_string
+OsString: as_mut deref deref_mut borrow borrow_mut to_string into_iter
+File: as_ref as_mut deref deref_mut borrow borrow_mut clone to_string to_owned into_iter move_to
+fs::Metadata: as_ref as_mut deref deref_mut borrow borrow_mut to_string into_iter
+OpenOptions: as_ref as_mut deref deref_mut borrow borrow_mut to_string into_iter
+Duration: as_ref as_mut deref deref_mut borrow borrow_mut to_string into_iter
+Instant: as_ref as_mut deref deref_mut borrow borrow_mut to_string into_iter
+SystemTime: as_ref as_mut deref deref_mut borrow borrow_mut to_string into_iter
+Command: as_ref as_mut deref deref_mut borrow borrow_mut clone to_string to_owned into_iter argv changes checked show streams
+Stdio: as_ref as_mut deref deref_mut borrow borrow_mut clone to_string to_owned into_iter
+ExitStatus: as_ref as_mut deref deref_mut borrow borrow_mut into_iter
+Ipv4Addr: as_ref as_mut deref deref_mut borrow borrow_mut into_iter
+SocketAddr: as_ref as_mut deref deref_mut borrow borrow_mut into_iter
+io::Error: as_ref as_mut deref deref_mut borrow borrow_mut clone to_owned into_iter is_interrupted
+[i32; 3]: deref deref_mut borrow borrow_mut to_string
+(i32, u8): as_ref as_mut deref deref_mut borrow borrow_mut to_string into_iter
+Ordering: as_ref as_mut deref deref_mut borrow borrow_mut to_string into_iter
+thread::Thread: as_ref as_mut deref deref_mut borrow borrow_mut to_string into_iter
+mpsc::Sender<i32>: as_ref as_mut deref deref_mut borrow borrow_mut to_string into_iter
+AtomicI32: as_ref as_mut deref deref_mut borrow borrow_mut clone to_string to_owned into_iter fetch_not
+NonZeroU8: as_ref as_mut deref deref_mut borrow borrow_mut into_iter abs cast_unsigned checked_abs checked_neg is_negative is_positive overflowing_abs overflowing_neg saturating_abs saturating_neg unsigned_abs wrapping_abs wrapping_neg
+std::num::Wrapping<i32>: as_ref as_mut deref deref_mut borrow borrow_mut into_iter
+Cow<'static, str>: as_mut deref deref_mut borrow borrow_mut into_iter
+io::Cursor<Vec<u8>>: as_ref as_mut deref deref_mut borrow borrow_mut to_string into_iter
+BufReader<&'static [u8]>: as_ref as_mut deref deref_mut borrow borrow_mut clone to_string to_owned into_iter discard_buffer
+std::process::Output: as_ref as_mut deref deref_mut borrow borrow_mut to_string into_iter
+Layout: as_ref as_mut deref deref_mut borrow borrow_mut to_string into_iter padding_needed_for
+std::any::TypeId: as_ref as_mut deref deref_mut borrow borrow_mut to_string into_iter
+TcpListener: as_ref as_mut deref deref_mut borrow borrow_mut clone to_string to_owned into_iter
+std::char::ToUppercase: as_ref as_mut deref deref_mut borrow borrow_mut is_partitioned iter
+std::str::Chars<'static>: as_ref as_mut deref deref_mut borrow borrow_mut to_string is_partitioned iter len

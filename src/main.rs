@@ -41,21 +41,9 @@ use std::rc::Rc;
 use std::collections::HashSet;
 
 use codegen::Gen;
+use names::RUNTIME;
 use prelude::Missing;
 
-// The runtime, and those parts of it that only some programs need, in this order: `work` says which.
-const RUNTIME: [(&str, &str); 10] = [
-    ("rust", names::RUNTIME),
-    ("memory", include_str!("../runtime/memory.rb")),
-    ("test", include_str!("../runtime/test.rb")),
-    ("iters", include_str!("../runtime/iters.rb")),
-    ("drops", include_str!("../runtime/drops.rb")),
-    ("sort", include_str!("../runtime/sort.rb")),
-    ("orders", include_str!("../runtime/orders.rb")),
-    ("btree", include_str!("../runtime/btree.rb")),
-    ("growth", include_str!("../runtime/growth.rb")),
-    ("os", include_str!("../runtime/os.rb")),
-];
 const STD: &str = include_str!("std.rsi");
 
 const FROZEN: &str = "# frozen_string_literal: true\n";

@@ -198,6 +198,9 @@ pub struct Cx {
     seen_to: Cell<bool>, // see `lower_plainly`
     binders: Cell<usize>, // how many function types and trait objects `lower_in` is inside of, if somebody wants to know their lifetimes
     lenient: Cell<bool>, // an impl for Box<T> will do for a T
+    std_names: RefCell<HashMap<String, bool>>, // is there one of this name in std.rsi?
+    contested: Cell<bool>, // the program has a trait with a method called like the one of std's that is looked for
+    std_first: Cell<bool>, // and rustc would find std's
     sealed: Cell<bool>, // of a type parameter of the function at hand, nothing counts but what is promised of it
     pub const_tys: HashMap<String, Ty>, // of the const parameters in `env`
     pub promising: Cell<bool>, // see promises
@@ -309,7 +312,7 @@ pub fn op_method(op: &str) -> &str {
     }
 }
 
-pub fn op_trait(method: &str) -> &str {
+pub fn op_trait(method: &str) -> &'static str {
     match method {
         "add" => "Add",
         "sub" => "Sub",

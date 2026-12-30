@@ -26,7 +26,7 @@ pub fn park_timeout_ms(ms: u32) {
 pub fn available_parallelism() -> io::Result<NonZero<usize>>;
 
 impl Builder {
-    fn spawn<T, F: Fn() -> T>(self, f: F) -> io::Result<JoinHandle<T>>;
-    #[rb("$0.spawn")] fn spawn_unchecked<T, F: Fn() -> T>(self, f: F) -> io::Result<JoinHandle<T>>;
-    fn spawn_scoped<T, F: Fn() -> T>(self, scope: &Scope, f: F) -> io::Result<JoinHandle<T>>;
+    pub fn spawn<T, F: Fn() -> T>(self, f: F) -> io::Result<JoinHandle<T>>;
+    #[rb("$0.spawn")] pub fn spawn_unchecked<T, F: Fn() -> T>(self, f: F) -> io::Result<JoinHandle<T>>;
+    pub fn spawn_scoped<T, F: Fn() -> T>(self, scope: &Scope, f: F) -> io::Result<JoinHandle<T>>;
 }

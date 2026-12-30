@@ -210,7 +210,7 @@ impl Error {
         }
     }
 
-    pub fn is_interrupted(&self) -> bool {
+    pub(crate) fn is_interrupted(&self) -> bool {
         self.kind() == ErrorKind::Interrupted
     }
 

@@ -234,13 +234,25 @@ pub fn method_ident(name: &str) -> String {
     evading(name, |n| is_numbered(n) || n == "_0" || taken.contains(&n) || is_keyword(n))
 }
 
-pub const RUNTIME: &str = include_str!("../runtime/rust.rb");
+// The runtime, and those parts of it that only some programs need, in this order: `work` says which.
+pub const RUNTIME: [(&str, &str); 10] = [
+    ("rust", include_str!("../runtime/rust.rb")),
+    ("memory", include_str!("../runtime/memory.rb")),
+    ("test", include_str!("../runtime/test.rb")),
+    ("iters", include_str!("../runtime/iters.rb")),
+    ("drops", include_str!("../runtime/drops.rb")),
+    ("sort", include_str!("../runtime/sort.rb")),
+    ("orders", include_str!("../runtime/orders.rb")),
+    ("btree", include_str!("../runtime/btree.rb")),
+    ("growth", include_str!("../runtime/growth.rb")),
+    ("os", include_str!("../runtime/os.rb")),
+];
 
 // Whether the runtime defines a method of this name anywhere.
 fn in_runtime(name: &str) -> bool {
     static NAMES: OnceLock<HashSet<&str>> = OnceLock::new();
     let names = NAMES.get_or_init(|| {
-RUNTIME.split("def ").skip(1).map(|rest| rest.trim_start_matches("self.")).map(|rest| &rest[..rest.find([' ', '(', '\n', '?', '!', '=', '.', ';', '[', '#', '<', '>', '+', '-', '*', '/', '%', '&', '|', '^', '~', '"', '`', ')', ',', ':']).unwrap_or(rest.len())]).collect()
+RUNTIME.iter().flat_map(|(_, part)| part.split("def ").skip(1)).map(|rest| rest.trim_start_matches("self.")).map(|rest| &rest[..rest.find([' ', '(', '\n', '?', '!', '=', '.', ';', '[', '#', '<', '>', '+', '-', '*', '/', '%', '&', '|', '^', '~', '"', '`', ')', ',', ':']).unwrap_or(rest.len())]).collect()
     });
     names.contains(name)
 }

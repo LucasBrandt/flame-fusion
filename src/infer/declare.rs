@@ -24,6 +24,7 @@ impl Cx {
                 self.std_traits.insert(t.name.clone());
             }
             for f in &t.fns {
+                self.iter_kinds = self.iter_kinds || user && f.self_kind != SelfKind::Static && OF_SOME_ITERS.iter().any(|(n, _)| *n == f.name);
                 self.trait_methods.entry(f.name.clone()).or_insert_with(Vec::new).push(t.name.clone());
             }
         }

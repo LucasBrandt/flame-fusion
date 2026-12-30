@@ -76,7 +76,9 @@ impl Cx {
             self.solve_pending();
         }
         let own = strip(&self.shallow(&rt));
-        if args.len() == 1 && (name == "index" || name == "index_mut") && ["Vec", "Array", "VecDeque", "String", "str", "HashMap", "BTreeMap"].contains(&con_name(&own).as_str()) && self.by_bound(&rt, name).is_none() && self.is_plain_index(&own, name, &args[0]) {
+        // (What follows about a name of std's is not about a method of the program's.)
+        let mine = self.is_contested_by(&rt, name);
+        if !mine && args.len() == 1 && (name == "index" || name == "index_mut") && ["Vec", "Array", "VecDeque", "String", "str", "HashMap", "BTreeMap"].contains(&con_name(&own).as_str()) && self.by_bound(&rt, name).is_none() && self.is_plain_index(&own, name, &args[0]) {
             // `list.index(i)`, with the trait in scope, is `&list[i]`.
             self.types.push(unit());
             let place = Expr { id: self.types.len() - 1, line: e.line, kind: ExprKind::Index(Box::new(recv.clone()), Box::new(args[0].clone())) };
@@ -86,7 +88,7 @@ impl Cx {
             self.derefs.insert(e.id, place);
             return if name == "index" { ref_to(t) } else { mut_to(t) };
         }
-        if args.is_empty() && (name == "deref" || name == "deref_mut") {
+        if !mine && args.is_empty() && (name == "deref" || name == "deref_mut") {
             if let Some(stars) = self.stars(&rt, name == "deref_mut") {
                 let mut place = recv.clone();
                 for t in stars {
@@ -99,14 +101,14 @@ impl Cx {
             }
         }
         let own_fmt = |cx: &Cx| cx.lookup_all(&strip(&cx.shallow(&rt)), "fmt").iter().any(|i| !FMT_TRAITS.contains(&cx.sigs[*i].trait_name.as_str()));
-        let mut res = if name == "fmt" && (args.len() == 1 || own_fmt(self)) {
+        let mut res = if !mine && name == "fmt" && (args.len() == 1 || own_fmt(self)) {
             self.find_fmt(e, &rt)
         } else {
             // An array used to iterate over references when asked by method call, and a boxed slice did until 2024.
             let (edition, own) = if name == "into_iter" { (self.edition(e.id), self.own(&rt)) } else { (2024, unit()) };
             let boxed = is_mark(&own, "Box") && is_slice(&self.shallow(&rt));
             // Not where the type is a parameter: `I: IntoIterator` is what it is in every edition.
-            let refs = self.tag_of(&rt).is_none() && (edition < 2021 && is_mark(&own, "Array") || edition < 2024 && boxed);
+            let refs = !mine && self.tag_of(&rt).is_none() && (edition < 2021 && is_mark(&own, "Array") || edition < 2024 && boxed);
             if refs { self.find_method(&ref_to(rt.clone()), name, e.line) } else { self.find_method(&rt, name, e.line) }
         };
         if !self.sigs[res.callee.sig].user && self.sigs[res.callee.sig].owner == "Vec" {
@@ -129,7 +131,7 @@ impl Cx {
                 return t;
             }
         }
-        let target = self.as_ref_target(&rt, name, &res);
+        let target = if mine { None } else { self.as_ref_target(&rt, name, &res) };
         if let Some(target) = &target {
             // `T: AsRef<[u8]>`: a String gives its bytes, whatever its own `as_ref` would.
             let own = con_name(&strip(&self.shallow(&rt)));
@@ -202,7 +204,7 @@ impl Cx {
                 return gives;
             }
         }
-        if let (true, true, true, Some(w)) = (args.is_empty(), name == "as_ref" || name == "as_mut", self.sigs[res.callee.sig].user, &want) {
+        if let (true, true, true, Some(w)) = (args.is_empty() && !mine, name == "as_ref" || name == "as_mut", self.sigs[res.callee.sig].user, &want) {
             // `impl AsRef<[T]> for Array<T, N>` and `impl AsRef<[T; 4]>`: what is wanted tells them apart.
             let w = self.resolved(w);
             let mut ids = if has_var(&w) { Vec::new() } else { self.lookup_all(&res.recv, name) };
@@ -306,7 +308,7 @@ impl Cx {
         let r = if prelude && self.borrows_only(&res, name, args, &r) { Ty::Con("Iter".to_string(), vec![self.item_of(&r).unwrap(), con("borrowed")]) } else { r };
         let r = if prelude && self.iter_kinds { self.with_kind(&owner, name, &res.recv, r) } else { r };
         self.res.insert(e.id, res);
-        if name == "clone" && args.is_empty() {
+        if name == "clone" && args.is_empty() && !mine {
             // A copy of a T is a T. (If that is a `&Box<X>`, only the reference is copied: so says what was found.)
             let own = match self.raw(&rt) {
                 Ty::Ref(_) if self.full_own(&r) == self.full_own(&rt) => unit(),

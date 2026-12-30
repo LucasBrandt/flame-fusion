@@ -1,5 +1,6 @@
 // Which method is meant.
 use super::*;
+use crate::facts::{LISTS, OPERATORS};
 
 // Methods of the library whose types, or whose Ruby, take more than their signature to find out.
 pub(super) const AS_METHODS: [&str; 16] = [
@@ -7,11 +8,18 @@ pub(super) const AS_METHODS: [&str; 16] = [
 ];
 
 // What Vec has itself; the rest of what std.rsi says about it is of slices.
-pub(super) const OWN_TO_VEC: [&str; 44] = [
+pub(super) const OWN_TO_VEC: [&str; 50] = [
     "len", "is_empty", "push", "pop", "insert", "remove", "swap_remove", "truncate", "clear", "append", "drain", "retain", "dedup", "split_off",
     "resize", "capacity", "reserve", "as_slice", "extend_from_slice", "new", "with_capacity", "leak", "retain_mut", "dedup_by", "dedup_by_key",
     "pop_if", "resize_with", "extend_from_within", "splice", "extract_if", "push_mut", "insert_mut", "try_remove", "reserve_exact", "try_reserve",
     "try_reserve_exact", "shrink_to_fit", "shrink_to", "into_boxed_slice", "as_mut_slice", "set_len", "as_ptr", "as_mut_ptr", "into_flattened",
+    "spare_capacity_mut", "into_parts", "into_raw_parts", "into_parts_with_allocator", "into_raw_parts_with_allocator", "allocator",
+];
+
+// What a VecDeque has like a Vec, in std.rsi only there.
+const DEQUE_TOO: [&str; 12] = [
+    "capacity", "shrink_to_fit", "shrink_to", "try_reserve", "try_reserve_exact", "resize", "resize_with", "retain_mut", "binary_search", "binary_search_by",
+    "binary_search_by_key", "partition_point",
 ];
 
 // Std's traits of which a type can have several, one for each argument.
@@ -25,10 +33,10 @@ pub(super) fn for_slices(sig: &Sig) -> bool {
 
 // Methods std.rsi has for every integer, but Rust only for some; or for none, yet.
 pub(super) fn lacks(int: &str, name: &str) -> bool {
-    let bytes = name.contains("ascii") || name == "is_utf8_char_boundary";
-    let nowhere = name == "widening_mul" || name == "checked_div_exact";
+    let bytes = name.contains("ascii");
+    let nowhere = ["widening_mul", "checked_div_exact", "is_utf8_char_boundary"].contains(&name);
     let unsigned = [
-        "checked_signed_diff", "next_power_of_two", "checked_next_power_of_two", "is_power_of_two", "funnel_shl", "funnel_shr", "is_multiple_of",
+        "checked_signed_diff", "next_power_of_two", "checked_next_power_of_two", "is_power_of_two", "funnel_shl", "funnel_shr", "unchecked_funnel_shl", "unchecked_funnel_shr", "is_multiple_of",
         "bit_width", "div_ceil", "next_multiple_of", "checked_next_multiple_of", "carrying_add", "borrowing_sub", "carrying_mul", "carrying_mul_add",
     ];
     let signed = ["checked_isqrt", "saturating_neg", "unchecked_neg", "signum", "is_positive", "is_negative"];
@@ -56,6 +64,63 @@ pub(super) fn std_trait_with(name: &str) -> &'static str {
         "into_iter" => "IntoIterator",
         "try_from" => "TryFrom",
         "into_future" => "IntoFuture",
+        _ => "",
+    }
+}
+
+// What only some of std's iterators have, all of which are one `Iter` here, and which those are: see `Cx::iter_kinds`.
+pub(super) const OF_SOME_ITERS: [(&str, &str); 15] = [
+    ("as_str", "str::Chars str::CharIndices string::Drain"),
+    ("offset", "str::CharIndices"),
+    ("allocator", "vec::IntoIter"),
+    ("as_slice", "slice::Iter slice::IterMut vec::IntoIter vec::Drain array::IntoIter"),
+    ("as_mut_slice", "vec::IntoIter array::IntoIter"),
+    ("into_slice", "slice::IterMut"),
+    ("as_ref", "slice::Iter slice::IterMut vec::IntoIter vec::Drain string::Drain"),
+    ("remainder", "slice::ChunksExact slice::RChunksExact"),
+    ("into_remainder", "slice::ChunksExactMut slice::RChunksExactMut"),
+    ("peek", "iter::Peekable"),
+    ("peek_mut", "iter::Peekable"),
+    ("next_if", "iter::Peekable"),
+    ("next_if_eq", "iter::Peekable"),
+    ("into_string", ""),
+    ("to_string", "char::ToUppercase char::ToLowercase char::EscapeDefault char::EscapeDebug char::EscapeUnicode"),
+];
+
+fn of_some_iters(name: &str) -> Option<&'static str> {
+    OF_SOME_ITERS.iter().find(|(n, _)| *n == name).map(|(_, kinds)| *kinds)
+}
+
+// The trait of std's that a method of std.rsi belongs to: "" for what a type has by itself, "?" for what only we have.
+fn trait_behind(s: &Sig) -> &'static str {
+    let name = s.name.as_str();
+    match (s.owner.as_str(), name) {
+        ("Iter", _) if of_some_iters(name).is_some() => "",
+        ("Iter", "iter" | "intersperse" | "is_partitioned") => "?",
+        ("Range" | "tuple", "start_bound" | "end_bound") | ("tuple", "contains") => "RangeBounds",
+        ("Iter", "len") => "ExactSizeIterator",
+        ("Iter", "next_back" | "nth_back" | "rfold" | "rfind") => "DoubleEndedIterator",
+        ("Iter", _) => "Iterator",
+        ("Any", "itself" | "map_unchecked" | "get_mut" | "is" | "downcast" | "downcast_ref" | "downcast_mut" | "hash_slice" | "into_future") => "?",
+        ("Any", _) if name.starts_with("fmt_") => "?",
+        ("Any", "neg") => "Neg",
+        ("Any", "not") => "Not",
+        ("Any", _) if !op_trait(name).is_empty() => op_trait(name),
+        ("Any", "borrow") => "Borrow",
+        ("Any", "borrow_mut") => "BorrowMut",
+        ("Any", "try_into") => "TryInto",
+        ("Any", "max" | "min" | "clamp") => "Ord",
+        ("Any", "type_id") => "Any",
+        ("Any" | "Rc", "as_ref") => "AsRef",
+        ("Any" | "Vec", "as_mut") => "AsMut",
+        (_, "clone") => "Clone",
+        (_, "into_iter") => "IntoIterator",
+        (_, "to_string") => "ToString",
+        (_, "to_owned" | "clone_into") => "ToOwned",
+        ("Any", _) => std_trait_with(name),
+        ("Layout", "extend") => "",
+        (_, "extend") => "Extend",
+        ("String" | "Vec", "write_str" | "write_char" | "write_fmt" | "write_all" | "flush") => "std::fmt::Write",
         _ => "",
     }
 }
@@ -119,6 +184,9 @@ impl Cx {
 
     // `bytes.split(..)` only means BufRead::split where BufRead is imported.
     pub(super) fn can_call(&self, trait_name: &str) -> bool {
+        if self.std_first.get() && self.own_trait(trait_name) {
+            return false;
+        }
         if self.vouched.borrow().contains(trait_name) {
             return true;
         }
@@ -126,17 +194,20 @@ impl Cx {
             if self.trait_of == trait_name {
                 return true;
             }
-            // Two blocks can each import a trait with the same method.
-            let scope = self.block_at.get().map(|home| Within { home, from: 0, to: 0 }).unwrap_or(self.scope_of);
-            let known = self.scopes.borrow().get(&scope).cloned();
-            let traits = known.unwrap_or_else(|| {
-                let found = Rc::new(self.names.traits_at(&scope));
-                self.scopes.borrow_mut().insert(scope, Rc::clone(&found));
-                found
-            });
-            return traits.contains(trait_name);
+            return self.traits_here().contains(trait_name);
         }
         self.in_lib || !is_lib(trait_name) || self.in_scope.contains(trait_name)
+    }
+
+    fn traits_here(&self) -> Rc<HashSet<String>> {
+        // Two blocks can each import a trait with the same method.
+        let scope = self.block_at.get().map(|home| Within { home, from: 0, to: 0 }).unwrap_or(self.scope_of);
+        let known = self.scopes.borrow().get(&scope).cloned();
+        known.unwrap_or_else(|| {
+            let found = Rc::new(self.names.traits_at(&scope));
+            self.scopes.borrow_mut().insert(scope, Rc::clone(&found));
+            found
+        })
     }
 
     // What a Box or an Arc has by itself: impls for it, and for every type.
@@ -154,7 +225,7 @@ impl Cx {
         }
         for tr in self.trait_methods.get(name).unwrap_or(&Vec::new()) {
             // (`implements` would look into the Box, and say yes to anything it does not know yet.)
-            if self.own_trait(tr) && self.fits_inner(t, tr, &Vec::new()) {
+            if self.own_trait(tr) && !self.std_first.get() && self.fits_inner(t, tr, &Vec::new()) {
                 return self.under(tr, name);
             }
         }
@@ -181,22 +252,48 @@ impl Cx {
         let name = s.name.as_str();
         match s.owner.as_str() {
             "Iter" => {
-                let of_some = ["into_string", "remainder", "into_remainder", "offset", "as_str", "as_slice", "as_mut_slice", "into_slice", "peek", "peek_mut"];
-                name == "intersperse" || name.starts_with("next_if") || of_some.contains(&name)
+                name == "intersperse" || name.starts_with("next_if") || name != "as_ref" && of_some_iters(name).is_some()
             }
             "Vec" => {
+                if name == "into_flattened" {
+                    return item != "Array";
+                }
                 let bytes = name.contains("ascii") || name == "utf8_chunks";
                 bytes && item != "u8" || ["write_all", "write_str", "flush"].contains(&name)
             }
             "Option" | "Result" => match name {
+                "as_pin_ref" | "as_pin_mut" => true, // of a `Pin<&Option<T>>`
+                "as_deref" => !self.leads_on(t, "Deref"),
+                "as_deref_mut" => !self.leads_on(t, "DerefMut"),
                 "unzip" => item != "tuple",
                 "flatten" => item != s.owner,
                 "transpose" => item != "Option" && item != "Result",
                 _ => false,
             },
             "Int" | "UInt" => lacks(&key_of(t), name),
-            "LinkedList" => ["retain", "retain_mut", "extract_if"].contains(&name),
+            "str" => name == "as_str" && is_con(t, "str"),
+            "Layout" => name == "padding_needed_for",
+            "Rc" => name == "downcast" && item != "dyn Any",
+            n if n.starts_with("Atomic") => name == "fetch_not" && n != "AtomicBool",
+            "LinkedList" => ["retain", "retain_mut"].contains(&name),
             _ => false,
+        }
+    }
+
+    // Is what is in this Option or Result something that leads to something else?
+    fn leads_on(&self, t: &Ty, tr: &str) -> bool {
+        let Ty::Con(_, args) = t else { return true };
+        let x = self.own(&args[0]);
+        match &x {
+            Ty::Ref(_) => tr == "Deref",
+            Ty::RefMut(_) | Ty::Var(_) => true,
+            _ if is_own(&x) => tr == "Deref" || !is_arc(&x),
+            _ => match con_name(&x).as_str() {
+                "Vec" => !is_slice(&x),
+                "String" | "std::OsString" | "std::PathBuf" | "Guard" => true,
+                "Rc" | "Cow" | "std::CString" => tr == "Deref",
+                n => self.is_user(n) && self.implements(&x, tr),
+            },
         }
     }
 
@@ -903,22 +1000,137 @@ impl Cx {
         None
     }
 
+    // What std has by this name for exactly this type, as far as std.rsi knows.
+    fn theirs(&self, t: &Ty, name: &str) -> Vec<usize> {
+        let n = con_name(t);
+        let mut keys = vec![key_of(t)];
+        if is_arc(t) {
+            keys.push(unshared(&keys[0]).to_string());
+        }
+        if !is_borrow(t) && !is_own(t) {
+            // Where else std.rsi has something that this type has itself.
+            let more = |has: bool, key: &str| has.then_some(key.to_string());
+            keys.extend(more(is_int(&n) && !is_signed(&n), "UInt"));
+            keys.extend(more(is_int(&n), "Int"));
+            keys.extend(more(is_float(&n), "Float"));
+            keys.extend(more(is_range(t), "Range"));
+            keys.extend(more(n == "String" && ["as_bytes", "as_str", "into_bytes", "into_boxed_str"].contains(&name), "str"));
+            keys.extend(more(n == "VecDeque" && DEQUE_TOO.contains(&name) || n == "Array" && ["as_slice", "as_mut_slice", "into_iter"].contains(&name), "Vec"));
+            keys.extend(more(self.iterates(t), "Iter"));
+        }
+        if matches!(t, Ty::RefMut(x) if self.iterates(x)) {
+            keys.push("Iter".to_string());
+        }
+        keys.push("Any".to_string());
+        let has = |id: &usize| {
+            let s = &self.sigs[*id];
+            if let (true, Some(kinds)) = (is_con(t, "Iter"), of_some_iters(name)) {
+                // (One of which nobody knows the kind is an `impl Iterator`, which has nothing but that.)
+                return payload(t).get(2).is_some_and(|k| kinds.split(' ').any(|n| n == con_name(k)));
+            }
+            let list = s.owner == "Vec" && is_con(t, "Vec") && (is_slice(t) && OWN_TO_VEC.contains(&name) && !["len", "is_empty", "as_ptr", "as_mut_ptr"].contains(&name) || !is_slice(t) && !OWN_TO_VEC.contains(&name));
+            let by = if s.trait_name.is_empty() { trait_behind(s) } else { s.trait_name.as_str() };
+            match by {
+                "?" => name.starts_with("downcast") && n == "dyn Any",
+                "" => !list && !self.gives_way(*id, t) && self.has_shape(t, name),
+                tr => self.std_in_scope(tr) && self.std_has(t, tr),
+            }
+        };
+        let fits = |id: &usize| {
+            let s = &self.sigs[*id];
+            let mut map = HashMap::new();
+            matches!(s.owner.as_str(), "Any" | "Iter" | "Int" | "UInt" | "Float" | "Range" | "str") || s.owner == "Vec" && !is_con(t, "Vec") || self.matches(&s.self_ty, t, &mut map) && self.bounds_hold(&s.bounds, &map)
+        };
+        keys.iter().flat_map(|k| self.prelude(k, name)).filter(|id| fits(id) && has(id)).collect()
+    }
+
+    fn iterates(&self, t: &Ty) -> bool {
+        is_con(t, "Iter") || self.has_impl(t, "Iterator") || is_range(t) && self.item_of(t).is_some()
+    }
+
+    // Is this trait of std's in scope, be it one that only std.rsi knows?
+    fn std_in_scope(&self, tr: &str) -> bool {
+        const EVERYWHERE: [&str; 15] = [
+            "AsRef", "AsMut", "Into", "TryInto", "Clone", "PartialEq", "PartialOrd", "Ord", "Iterator", "IntoIterator", "Extend", "ToOwned", "ToString",
+            "ExactSizeIterator", "DoubleEndedIterator",
+        ];
+        EVERYWHERE.contains(&tr) || self.traits_here().contains(tr)
+    }
+
+    // Does this type of std's have this trait? `fits` says yes to whatever nobody has asked about.
+    fn std_has(&self, t: &Ty, tr: &str) -> bool {
+        let n = con_name(t);
+        let n = n.trim_start_matches("std::");
+        let texts = ["str", "String", "OsStr", "OsString", "Path", "PathBuf", "CStr", "CString"];
+        match (t, tr) {
+            (Ty::Ref(_) | Ty::RefMut(_), "Extend" | "AsMut" | "AsRef") => false, // (what it leads to has been asked by now)
+            (_, "AsRef" | "AsMut") if self.is_user(&n) => self.implements(t, tr),
+            (_, "AsRef") => is_own(t) || texts.contains(&n) || ["Vec", "Array", "Rc", "Cow", "Box"].contains(&n),
+            (_, "AsMut") => is_own(t) && !is_arc(t) || ["str", "String", "Vec", "Array", "Box"].contains(&n),
+            (Ty::Ref(_) | Ty::RefMut(_), "Clone" | "ToOwned") => matches!(t, Ty::Ref(_)),
+            (_, "Clone") if is_slice(t) || is_dyn(t) || ["str", "OsStr", "Path", "CStr"].contains(&n) => false,
+            (_, "ToString") => self.implements(t, "Display"),
+            (_, "ToOwned") => self.implements(t, "Clone") || is_slice(t) || texts.contains(&n),
+            (_, "IntoIterator") => LISTS.contains(&n) || ["Option", "Result", "Receiver"].contains(&n) || self.iterates(t) || self.item_of(t).is_some(),
+            (_, "Extend") => n == "String" || LISTS.contains(&n) && n != "Array" && !is_slice(t),
+            (_, "ExactSizeIterator") if is_range(t) => {
+                let most: &[&str] = if n == "Range" { &["u8", "i8", "u16", "i16", "u32", "i32", "usize", "isize"] } else { &["u8", "i8", "u16", "i16"] };
+                n != "RangeFrom" && self.item_of(t).is_some_and(|x| most.contains(&con_name(&x).as_str()))
+            }
+            (_, "ExactSizeIterator" | "DoubleEndedIterator") if n == "Iter" => {
+                let kind = payload(t).get(2).map(con_name).unwrap_or_default();
+                let (of, which) = kind.split_once("::").unwrap_or_default();
+                match (tr, of) {
+                    ("DoubleEndedIterator", _) => !of.starts_with("hash_"),
+                    (_, "str") => which == "Bytes",
+                    (_, "string") => false,
+                    (_, "slice") => !which.contains("Split"),
+                    (_, "iter") => ![
+                        "Filter", "FilterMap", "FlatMap", "Flatten", "Scan", "TakeWhile", "SkipWhile", "MapWhile", "Successors", "FromFn", "Cycle", "Repeat", "RepeatWith", "Chain",
+                    ].contains(&which),
+                    _ => true,
+                }
+            }
+            (Ty::RefMut(_), _) if OPERATORS.contains(&tr) => false,
+            (_, _) if OPERATORS.contains(&tr) && (is_own(t) || ["Rc", "Iter", "Range", "Cell", "RefCell", "Mutex", "RwLock", "Ordering", "PathBuf", "Path", "OsString", "OsStr"].contains(&n)) => false,
+            (_, "Into" | "TryInto" | "Borrow" | "BorrowMut" | "Any") => true,
+            _ => self.implements(t, tr),
+        }
+    }
+
     // The program's methods called `name` for exactly this type, inherent ones first; None if std has one, too.
+    // If it is `contested`, std's are among them.
     pub(super) fn ours(&self, t: &Ty, name: &str) -> Option<Vec<usize>> {
         let own = self.root(t);
         let mut out = Vec::new();
+        let contested = self.contested.get();
+        if let (true, "deref" | "deref_mut" | "index" | "index_mut") = (contested, name) {
+            let tr = if name == "index" { "Index" } else { std_trait_with(name) };
+            if self.std_in_scope(tr) && self.std_has(own, tr) {
+                return None;
+            }
+        }
         if is_own(&own) {
             out = self.lookup_own(&own, name);
+            if contested {
+                out.extend(self.theirs(own, name));
+            }
         } else {
             let cur = self.shallow(t);
             let n = con_name(&cur);
             let number = if is_int(&n) { "Int" } else if is_float(&n) { "Float" } else { "" };
-            if matches!(&cur, Ty::Var(_)) || !number.is_empty() && !self.under(number, name).is_empty() {
+            if matches!(&cur, Ty::Var(_)) || !contested && !number.is_empty() && !self.under(number, name).is_empty() {
                 return None;
             }
             let mut elsewhere = Vec::new();
             for id in self.lookup_all(&cur, name) {
                 let s = &self.sigs[id];
+                let by_std = !s.trait_name.is_empty() && !self.own_trait(&s.trait_name) && !is_lib(&s.trait_name);
+                // (A `NonZero<u8>` has no more than a u8.)
+                let too_much = is_con(&cur, "std::NonZero") && payload(&cur).first().is_some_and(|x| lacks(&con_name(x), name) || name.ends_with("_neg") && !is_signed(&con_name(x)));
+                if contested && (!s.user || by_std && !self.std_in_scope(&s.trait_name) || too_much && is_lib(&s.owner)) {
+                    continue;
+                }
                 // A trait's own version only counts where there is no other.
                 let again = s.in_trait && out.iter().any(|i: &usize| self.sigs[*i].trait_name == s.trait_name);
                 // What Vec has, a slice need not have, and what a slice has is a step further for a Vec.
@@ -934,12 +1146,86 @@ impl Cx {
                     out.push(id);
                 }
             }
+            if contested {
+                out.extend(self.theirs(&cur, name));
+            }
         }
-        if out.iter().any(|i| !self.sigs[*i].user || self.sigs[*i].recv.is_some()) {
+        if out.iter().any(|i| !self.sigs[*i].user && !contested || self.sigs[*i].recv.is_some()) {
             return None;
         }
-        out.sort_by_key(|i| !self.sigs[*i].trait_name.is_empty());
+        // (Where a trait of std's and one of the program's would do, rustc takes neither. So std's was a guess of ours.)
+        out.sort_by_key(|i| if self.is_inherent(*i) { 0 } else if self.sigs[*i].user { 1 } else { 2 });
         Some(out)
+    }
+
+    fn is_inherent(&self, id: usize) -> bool {
+        let s = &self.sigs[id];
+        s.trait_name.is_empty() && (s.user || trait_behind(s).is_empty())
+    }
+
+    // Whose method is `x.name()`, if a trait of the program's has one of a name that std knows as well? The program's is
+    // found here, or else `std_first` says that it is std's. If that is not clear, the search goes on without this.
+    fn search_contested(&mut self, ty: &Ty, name: &str) -> Option<Res> {
+        // What is imported in a block further in does not count here.
+        let block = self.block_at.get();
+        if block.is_none() && self.scope_of.to > 0 {
+            self.block_at.set(Some(self.scope_of.home));
+        }
+        let found = self.contested_now(ty, name);
+        self.block_at.set(block);
+        found
+    }
+
+    fn contested_now(&mut self, ty: &Ty, name: &str) -> Option<Res> {
+        let mine = !self.in_lib && self.trait_methods.get(name).is_some_and(|l| l.iter().any(|tr| self.own_trait(tr) && self.can_call(tr)));
+        if !mine || !self.known_to_std(name) {
+            return None;
+        }
+        self.contested.set(true);
+        let mut chain = vec![self.tagged(ty)];
+        let mut found = None;
+        loop {
+            let place = chain[chain.len() - 1].clone();
+            let cur = self.shallow(&place);
+            if !self.known(&cur) {
+                break;
+            }
+            match self.by_rule(&place, name) {
+                Step::Unsure => break,
+                Step::Nothing => match self.next_step(&cur) {
+                    Some(next) => chain.push(next),
+                    None => break,
+                },
+                Step::Found(id, _, _, _) if !self.sigs[id].user || is_lib(&self.sigs[id].trait_name) => {
+                    self.std_first.set(true);
+                    break;
+                }
+                Step::Found(id, recv, inside, bound) => {
+                    if inside {
+                        chain.push(self.deref_step(&self.tagged(&place)).filter(|_| bound.is_some()).unwrap_or(recv.clone()));
+                    }
+                    let mut res = self.found(id, recv, chain.clone(), false);
+                    res.bound = bound;
+                    found = Some(res);
+                    break;
+                }
+            }
+        }
+        self.contested.set(false);
+        found
+    }
+
+    pub(super) fn is_contested_by(&mut self, ty: &Ty, name: &str) -> bool {
+        let outer = (self.dotted.replace(true), self.std_first.get());
+        let found = self.search_contested(ty, name).is_some();
+        self.dotted.set(outer.0);
+        self.std_first.set(outer.1);
+        found
+    }
+
+    fn known_to_std(&self, name: &str) -> bool {
+        // (std.rsi has no `deref`, `index` or `fmt`; whoever checks a call knows them.)
+        !std_trait_with(name).is_empty() || !op_trait(name).is_empty() || name == "fmt" || self.std_names.borrow_mut().entry(name.to_string()).or_insert_with(|| self.sigs.iter().any(|s| s.name == name && (!s.user || is_lib(&s.owner) || is_lib(&s.trait_name)))).to_owned()
     }
 
     // One step of rustc's own search, for where several methods of the program have this name: what takes
@@ -947,7 +1233,8 @@ impl Cx {
     // whether that is behind one more reference; and the bound that promised it, if it is a type parameter's.
     pub(super) fn by_rule(&self, t: &Ty, name: &str) -> Step {
         let count = self.named.get(name).copied().unwrap_or(0);
-        if count < 2 || !self.under("Any", name).is_empty() || !self.under("Iter", name).is_empty() || self.is_written_as_param(t) {
+        let elsewhere = !self.contested.get() && (count < 2 || !self.under("Any", name).is_empty() || !self.under("Iter", name).is_empty());
+        if elsewhere || self.is_written_as_param(t) {
             return Step::Unsure;
         }
         let outer = self.sealed.replace(true);
@@ -963,12 +1250,12 @@ impl Cx {
 
     fn by_rule_now(&self, t: &Ty, name: &str) -> Step {
         let cur = if is_own(&self.raw(t)) { self.raw(t) } else { self.shallow(t) };
-        if is_range(&self.unreferenced(t)) && !self.prelude("Range", name).is_empty() {
+        if !self.contested.get() && is_range(&self.unreferenced(t)) && !self.prelude("Range", name).is_empty() {
             return Step::Unsure; // std.rsi has it once for all kinds of range
         }
         let Some(here) = self.ours(&cur, name) else { return Step::Unsure };
         let of = |list: &Vec<usize>, kind: SelfKind| list.iter().copied().find(|i| self.sigs[*i].self_kind == kind);
-        let inherent = |i: &usize| self.sigs[*i].trait_name.is_empty();
+        let inherent = |i: &usize| self.is_inherent(*i);
         let whole = of(&here, SelfKind::Value);
         if whole.is_some_and(|i| inherent(&i)) {
             return Step::Found(whole.unwrap(), cur, false, None);
@@ -1040,12 +1327,16 @@ impl Cx {
         self.vouched.replace(promised);
         self.dotted.set(true);
         let found = self.search_everywhere(ty, name, line);
+        self.std_first.set(false);
         self.dotted.set(false);
         self.vouched.borrow_mut().clear();
         found
     }
 
     pub(super) fn search_everywhere(&mut self, ty: &Ty, name: &str, line: usize) -> Res {
+        if let Some(found) = self.search_contested(ty, name) {
+            return found;
+        }
         if let Some(found) = self.search_method(ty, name, line) {
             return found;
         }

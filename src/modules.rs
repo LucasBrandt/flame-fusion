@@ -548,12 +548,23 @@ impl Modules {
             if let Some(Found::Item(r)) = self.lookup(m, &u.path, false, &mut Vec::new()) {
                 if r.len() == 1 && self.traits.contains(&r[0]) {
                     out.insert(r[0].clone());
+                } else if r.len() > 1 && module.krate != self.main + 1 {
+                    out.insert(r[r.len() - 1].clone()); // `std::ops::Deref`, which no file declares
                 }
             }
         }
         for g in module.globs.iter().filter(|g| by == m || self.reaches(by, m, g.vis)) {
             if let Some(target) = self.module(m, &g.path) {
                 self.gather_traits(by, target, seen, out);
+            } else if g.path.len() == 2 && ["std", "core", "alloc"].contains(&g.path[0].as_str()) {
+                // No file declares these either.
+                let has: &[&str] = match g.path[1].as_str() {
+                    "ops" => &["Deref", "DerefMut", "Index", "IndexMut", "Neg", "Not", "Add", "Sub", "Mul", "Div", "Rem", "BitAnd", "BitOr", "BitXor", "Shl", "Shr", "RangeBounds"],
+                    "borrow" => &["Borrow", "BorrowMut"],
+                    "any" => &["Any"],
+                    _ => &[],
+                };
+                out.extend(has.iter().map(|t| t.to_string()));
             }
         }
     }

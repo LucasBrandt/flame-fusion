@@ -1,0 +1,18 @@
+ours: len of Range<u64>
+len of Range<u8>
+len of RangeInclusive<u8>
+ours: len of RangeInclusive<i32>
+ours: len of RangeFrom<u8>
+ours: len of std::str::CharIndices<'static>
+len of std::str::Bytes<'static>
+ours: len of std::str::Lines<'static>
+len of std::slice::Iter<'static, i32>
+len of hash_map::IntoIter<i32, i32>
+ours: next_back of hash_map::IntoIter<i32, i32>
+as_str of std::str::Chars<'static>
+ours: as_str of std::str::Bytes<'static>
+as_slice of std::vec::IntoIter<i32>
+ours: as_slice of vec_deque::IntoIter<i32>
+allocator of std::vec::IntoIter<i32>
+ours: allocator of hash_set::IntoIter<i32>
+0

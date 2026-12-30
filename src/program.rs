@@ -1834,6 +1834,9 @@ impl Gen {
                 if generics.contains(&of) {
                     out.all.push(line.clone());
                 }
+                if leads_to_held(&self.cx.exact(&im.self_ty)) {
+                    out.by_name.entry(HELD.to_string()).or_insert_with(Vec::new).push(line.clone());
+                }
                 out.by_name.entry(of).or_insert_with(Vec::new).push(line);
             }
         }
@@ -1923,6 +1926,9 @@ impl Gen {
 
     fn core_classes(&self, from: &Includes, user: &Program, done: &Vec<String>, shared: &HashMap<usize, bool>) -> Vec<String> {
         let mut homes: Vec<String> = Vec::new();
+        if from.by_name.contains_key(HELD) {
+            homes.push(self.core_home(HELD));
+        }
         for im in &user.impls {
             let n = con_name(&im.self_ty);
             let generic = im.generics.iter().any(|g| g.name == n);
