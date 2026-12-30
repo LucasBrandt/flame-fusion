@@ -1,6 +1,7 @@
 use std::fmt;
 use std::iter::{Product, Sum};
 use std::ops::*;
+use std::ptr::NonNull;
 
 // ---- Wrapping and Saturating ----
 
@@ -317,6 +318,23 @@ fn zero_int<T>() -> Result<T, TryFromIntError>;
 
 #[rb("($1 == 0 || $1 == :\"\\0\")")]
 fn is_nought<T>(n: &T) -> bool;
+
+// The address of what is not null is not zero.
+#[cfg(low)]
+impl<T: ?Sized> NonNull<T> {
+    pub fn addr(self) -> NonZero<usize> {
+        NonZero(self.as_ptr().addr())
+    }
+    pub fn expose_provenance(self) -> NonZero<usize> {
+        self.addr()
+    }
+    pub fn with_addr(self, addr: NonZero<usize>) -> NonNull<T> {
+        unsafe { NonNull::new_unchecked(self.as_ptr().with_addr(addr.0)) }
+    }
+    pub fn map_addr(self, f: impl FnOnce(NonZero<usize>) -> NonZero<usize>) -> NonNull<T> {
+        self.with_addr(f(self.addr()))
+    }
+}
 
 impl<T> NonZero<T> {
     pub const MIN: Self = if T::MIN == 0 { NonZero(1) } else { NonZero(T::MIN) };

@@ -16,6 +16,8 @@
   dev/fuzz formats 0 300   every flag of `{:..}` on all kinds of values, and what programs make of a Formatter: dev/fuzzers/formats.py
   dev/fuzz futures 0 300   executors, join and select by hand, futures dropped half way, async closures: dev/fuzzers/futures.py
 
+VERNEUIL_FLAGS="--boxes" dev/fuzz places 0 300 passes that on to verneuil: `--low` and `--boxes` make programs ones that look at memory.
+
 Needs rustc and python3, and runs a copy of target/debug/verneuil: `cargo build` first. What differs stays in
 target/fuzz/KIND/SEED.rs. Some seeds are no valid Rust; those only count.
 """
@@ -503,7 +505,7 @@ def compare(kind, seed):
             return "invalid", None
         want = run([base + ".bin"], 10)
         os.remove(base + ".bin")
-        code, _, err = run([VERNEUIL, "--edition", edition, base + ".rs", "-o", base + ".rb"], 60)
+        code, _, err = run([VERNEUIL, *os.environ.get("VERNEUIL_FLAGS", "").split(), "--edition", edition, base + ".rs", "-o", base + ".rb"], 60)
         if code:
             return "rejected", err[:200]
         got = run(["ruby", base + ".rb"], 60)

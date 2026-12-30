@@ -95,6 +95,7 @@ pub fn mentions(toks: &Vec<Tok>, wanted: &mut Vec<usize>) {
             // c"text" is a std::ffi::CStr.
             T::Str if t.suffix == "c" => "ffi",
             T::Ident => match t.text.as_str() {
+                "addr" | "map_addr" | "with_addr" | "expose_provenance" if i > 0 && toks[i - 1].text == "." => "num", // of a NonNull: a NonZero
                 "use" => {
                     in_use = true;
                     continue;

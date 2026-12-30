@@ -1930,7 +1930,6 @@ impl<T> NonNull<T> {
     #[rb("$0.aligned($Lp)")] fn try_cast_aligned<U>(self) -> Option<NonNull<U>>;
     #[rb("$0.slice_of($1, $Lr)")] fn cast_slice(self, n: usize) -> NonNull<[T]>;
     #[rb("$1.slice_of($2, $Lr)")] fn slice_from_raw_parts(p: NonNull<T>, n: usize) -> NonNull<[T]>;
-    #[rb("Rust::NonZero.new($0.addr)")] fn addr(self) -> NonZero<usize>;
 }
 
 #[cfg(low)]
