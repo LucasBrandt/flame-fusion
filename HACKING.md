@@ -101,6 +101,10 @@ be, and names that the compiler looks for itself belong in `ASKED`.
 - An answer that is given up on must not look like a no. `Cx::fits` stops with a message after 2000 bounds that follow from each other;
   when it said no after 40, an associated type quietly became a `()`.
 - The type of a `match` or `if` without a wanted type is that of the first branch, unless a later one is what it leads to: `led_by_later`.
+- `x.f()` where several of the program's impls have an `f` goes by `Cx::by_rule`, rustc's own search step by step: extend that, and
+  not the guesses after it, which are for what std.rsi files differently. While it runs (`sealed`), a type parameter of the function at
+  hand has nothing but what is promised of it. What an impl's `T` stands for has to be Sized unless it says `?Sized`: `bounds_hold`
+  sees to that, for `str`, `[T]`, `dyn Tr` and for the parameters in `unsized_tags`. A Vec does not implement what `[T]` does.
 - To look for something inside a type or a pattern, use `has_inside`, `with_parts`, `Gen::leads_to` (through the fields of
   structs) and `Pat::has`. `Gen::remembered` keeps the answer by the name of the question: two questions must not share one.
 - `fn f() -> impl Shape`, where Shape is the program's, has one more type parameter, `impl#ret0`, which the caller
@@ -143,6 +147,8 @@ Order of evaluation, and who drops what:
 
 - Ruby looks at a place before the value that goes into it, Rust after. `disturbs` says whether working out an expression might change a variable: anything with a `&mut` (or something that holds one, or a closure) in its hands might. Then the value goes into a `tmp_` first. For numbers `a += b` works out `b` first; for everything else, a `T` in a generic function included, `a`.
 - In a template `$0` or `$1` may come up twice: `fill` puts what is not a mere name into a variable. Rust code that writes an operand twice has to do the same (`is_steady`).
+- The value comes before the way to its place if that can fail (`h.w[7].0 = f()`): `Gen::can_fail`, `Gen::shows`.
+- A variable that a `let` drops shares its Ruby name with no other (`Gen::dropped`): the `ensure` runs also if the `let` never got that far.
 - A cell over a variable (`Rust::Ref.new(-> { x }, ..)`) is about the Ruby variable, so a later `let x` gets another name (`keep_name`).
 - Operands that own something wait in variables while a later one might still panic or return
   (`Gen::guarded`); arguments a library call may refuse do the same (`Gen::may_refuse`).
@@ -300,7 +306,7 @@ its top how it is called.
 | `dev/reach` | Is it safe to leave out what `src/trim.rs` leaves out? |
 | `dev/budget` | Is the compiler still quick as Ruby? |
 | | *Beyond that* |
-| `dev/fuzz` | Random programs, compared with rustc. A few hundred of each kind with new seeds after changes to codegen, and after bringing branches together. |
+| `dev/fuzz` | Random programs, compared with rustc, of nine kinds; `impls`, `iters`, `places` and `names` are in `dev/fuzzers/`. What rustc says no to is cut out of them. `iters` still finds one known difference, about 1 in 500: a panic half way through a `collect` (see the end). A few hundred of each kind with new seeds after changes to codegen, and after bringing branches together. |
 | `dev/shake` | Changes all tests in ways that must not show. After touching templates, or parts of the runtime that only some programs get. A template that assigns or takes a block parameter needs `free_name`, `self.temp()` or `\|x; local\|`. |
 | `dev/crates` | The test suites of real crates in full, with a score for each. This is where most real bugs were found: reduce what fails to ten lines, and that goes into `tests/`. |
 | `dev/wild` | Programs by other people, from GitHub, without a sandbox: read all of one before adding it, and ask the owner before adding more. Never change a program because of what comes out. |

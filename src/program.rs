@@ -1438,10 +1438,13 @@ impl Gen {
                     }
                 }
                 for (_, room) in &rooms {
-                    let mut kinds: Vec<String> = Vec::new();
+                    // (What had to be told apart once stays so, or names could go back and forth for ever.)
+                    let kind = |i: usize, all: &Vec<Instance>| (all[i].name.clone(), texts[i].clone());
+                    let mut kinds: Vec<(String, String)> = Vec::new();
                     for i in room {
-                        if !kinds.contains(&texts[*i]) {
-                            kinds.push(texts[*i].clone());
+                        let k = kind(*i, &self.instances);
+                        if !kinds.contains(&k) {
+                            kinds.push(k);
                         }
                     }
                     if kinds.len() < 2 {
@@ -1449,8 +1452,8 @@ impl Gen {
                     }
                     let mut used: Vec<String> = Vec::new();
                     let mut names: Vec<String> = Vec::new();
-                    for (k, text) in kinds.iter().enumerate() {
-                        let first = room.iter().find(|i| texts[**i] == *text).unwrap();
+                    for (k, this) in kinds.iter().enumerate() {
+                        let first = room.iter().find(|i| kind(**i, &self.instances) == *this).unwrap();
                         let own = self.own_args(*first);
                         let tail = if user || home.is_empty() { label(&own) } else { label(&format!("{} {}", self.instances[*first].self_args, own)) };
                         let mut name = format!("{}_{}", method_word(&self.instances[*first].base, &self.cx.sigs[self.instances[*first].callee.sig].name), tail);
@@ -1468,7 +1471,7 @@ impl Gen {
                         names.push(name);
                     }
                     for i in room {
-                        let k = kinds.iter().position(|t| *t == texts[*i]).unwrap();
+                        let k = kinds.iter().position(|t| *t == kind(*i, &self.instances)).unwrap();
                         if self.instances[*i].name != names[k] {
                             self.instances[*i].name = names[k].clone();
                             // Or `decode<Vec<u8>>` and `decode_vec<u8>` would make way for each other for ever.
@@ -1859,7 +1862,8 @@ impl Gen {
                 }
             }
             if !parts.is_empty() {
-                if h == "Array" && (self.cx.low || self.changes_slices(user)) {
+                // (And where every object has a method by some name, a part of a list no longer asks the list for its own.)
+                if h == "Array" && (self.cx.low || homes.iter().any(|h| h == "Object") || self.changes_slices(user)) {
                     // `v[1..3].fill_with(0)` has to reach v, and `v[1..3].at()` to say where that is: part of a list is a class of its own.
                     let (own, parts): (Vec<String>, Vec<String>) = parts.into_iter().partition(|p| plain(p).starts_with("def self."));
                     if !own.is_empty() {

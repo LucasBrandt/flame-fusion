@@ -397,7 +397,9 @@ impl Cx {
                     }
                 }
                 self.check(&args[0], &inside);
-                let t = self.types[args[0].id].clone();
+                // For a `Box<Box<dyn Shape>>`, it is the inner one that becomes a trait object, with all there is in it.
+                let object = matches!(self.raw(&inside), Ty::Con(n, x) if n == "Box" && con_name(&self.raw(&x[0])).starts_with("dyn "));
+                let t = if object { inside } else { self.types[args[0].id].clone() };
                 let t = self.boxed_ty(f, t);
                 if let Ty::Con(_, to) = &t {
                     self.expect.insert(args[0].id, to[0].clone());

@@ -1072,7 +1072,7 @@ impl Gen {
             if !is_local {
                 let n = p.canon.len();
                 if n > 1 && (p.canon[n - 2] == "Box" || p.canon[n - 2] == "Pin") && self.cx.calls.get(&f.id).is_none() {
-                    if self.cx.expect.contains_key(&e.id) {
+                    if self.cx.expect.get(&e.id).is_some_and(|t| show(&self.cx.exact(t)) != show(&self.exact_ty(e))) {
                         // The box itself gets coerced; its contents must not be, twice over.
                         self.cx.expect.remove(&args[0].id);
                     }

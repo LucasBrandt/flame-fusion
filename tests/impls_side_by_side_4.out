@@ -1,0 +1,14 @@
+11 w7(w8(w6)) d7(dflt w8(w6))
+23 w7(w7(w9(w4)))d7(d7(d9(d4)))
+1 Box Box i32
+2 Box Box i32
+3 Box Box Box i32
+4 Box Box Box i32
+5 Box Box i32
+6 Box Box i32 Box i32
+7 Box Box i32
+8 Box Box i32
+d &mut [] &mut []d &mut []
+d &mut [] &mut []d &mut []
+d []
+(,)dflt (,)

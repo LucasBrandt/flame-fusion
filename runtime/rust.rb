@@ -2961,7 +2961,7 @@ module Rust
     def nth_item(n) = (k, @n = @n, 0; @it.nth_item(k + n))
     def pull_back = left > 0 ? @it.pull_back : DONE
     def hint = @it.hint.then { |lo, hi| [lo > @n ? lo - @n : 0, hi && (hi > @n ? hi - @n : 0)] }
-    def trusted? = @it.indexed?
+    def trusted? = @it.indexed? == true
     def indexed? = @it.indexed?
 
     def nth_back_item(n)
@@ -3009,7 +3009,7 @@ module Rust
     end
 
     def pull = @it.nth_item(@first ? (@first = false; 0) : @step - 1)
-    def trusted? = @it.indexed?
+    def trusted? = @it.indexed? == true
 
     def nth_item(n)
       if @first
