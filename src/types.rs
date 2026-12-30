@@ -425,6 +425,10 @@ pub fn has_proj(t: &Ty) -> bool {
     has_inside(t, &|x| matches!(x, Ty::Proj(_, _, _)))
 }
 
+pub fn has_tag(t: &Ty) -> bool {
+    has_inside(t, &|x| matches!(x, Ty::Tag(_, _)))
+}
+
 pub fn has_param(t: &Ty) -> bool {
     has_inside(t, &|x| matches!(x, Ty::Param(n) if n != "!"))
 }

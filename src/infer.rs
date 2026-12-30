@@ -180,6 +180,7 @@ pub struct Cx {
     for_any: HashSet<String>, // the methods that some `impl<T> Tr for T` has
     pub mixed_fns: Vec<String>, // functions that share a variable with others, by the names in their types
     lenient: Cell<bool>, // an impl for Box<T> will do for a T
+    sealed: Cell<bool>, // of a type parameter of the function at hand, nothing counts but what is promised of it
     pub const_tys: HashMap<String, Ty>, // of the const parameters in `env`
     pub promising: Cell<bool>, // see promises
     tagging: Cell<usize>, // how many projections inside the bounds of others `with_tag` is at

@@ -9,7 +9,15 @@ impl Cx {
                 map.insert(format!("?{}", n), unit()); // for `bounds_hold`
             }
         }
-        let exact = self.root(t);
+        let sealed = self.sealed.get() && matches!(self.stem(t), Ty::Tag(n, _) if !n.contains("::"));
+        if sealed && match p {
+            Ty::Con(n, _) => n != "_",
+            Ty::Ref(_) | Ty::RefMut(_) | Ty::Fn(_, _) => true,
+            _ => false,
+        } {
+            return false;
+        }
+        let exact = if sealed { self.stem(t) } else { self.root(t) };
         let renamed;
         let mut t = self.bare(t);
         if is_own(t) {
@@ -231,7 +239,12 @@ impl Cx {
         if !self.impls.contains_key(trait_name) {
             return self.fits_inner(t, trait_name, args);
         }
-        let vague = !self.unsized_tags.is_empty() && self.has_unsized_tag(t);
+        if let (true, Ty::Tag(n, _)) = (self.sealed.get(), self.stem(t)) {
+            if !n.contains("::") {
+                return self.is_promised(n, t, trait_name);
+            }
+        }
+        let vague = self.sealed.get() || !self.unsized_tags.is_empty() && self.has_unsized_tag(t);
         let t = if vague { t.clone() } else { self.resolved(t) };
         let open = vague || has_var(&t) || args.iter().any(|a| has_var(a));
         let key = format!("{}: {}<{}>", show(&t), trait_name, args.iter().map(|a| show(a)).collect::<Vec<_>>().join(", "));
@@ -256,6 +269,34 @@ impl Cx {
             self.proved.borrow_mut().insert(key, found);
         }
         found
+    }
+
+    // `T: Shape`, by a bound, by what a bound brings with it, or by an `impl<T: Named> Shape for T`.
+    fn is_promised(&self, tag: &str, t: &Ty, trait_name: &str) -> bool {
+        let brings = |b: &str| match b {
+            "Copy" => trait_name == "Clone",
+            "Ord" => ["Eq", "PartialEq", "PartialOrd"].contains(&trait_name),
+            "Eq" | "PartialOrd" => trait_name == "PartialEq",
+            "Error" => ["Debug", "Display"].contains(&trait_name),
+            "DerefMut" => trait_name == "Deref",
+            _ => false,
+        };
+        let promised = self.promises(tag).iter().any(|b| match b {
+            Ty::Con(n, _) => self.trait_reaches(n, trait_name) || brings(n),
+            Ty::Fn(_, _) => trait_name.starts_with("Fn"),
+            _ => false,
+        });
+        promised || self.impls.get(trait_name).is_some_and(|l| l.iter().any(|i| {
+            let mut map = HashMap::new();
+            let key = format!("{}: {}", tag, trait_name);
+            if !matches!(i.self_ty, Ty::Param(_)) || self.proving.borrow().contains(&key) {
+                return false;
+            }
+            self.proving.borrow_mut().push(key);
+            let holds = self.matches(&i.self_ty, t, &mut map) && self.bounds_hold(&i.bounds, &map);
+            self.proving.borrow_mut().pop();
+            holds
+        }))
     }
 
     // Is there a type parameter behind a reference in it, or in some type, that need not be Sized?

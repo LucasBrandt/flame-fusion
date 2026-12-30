@@ -1162,13 +1162,22 @@ impl Cx {
                     self.unify(r, w); // `let r: Result<&[u8]> = parser(b"012")`
                 }
                 self.check_args(args, ps);
-                return *r.clone();
+                return self.promised_ret(&t).unwrap_or(*r.clone());
             }
             match self.deref_step(&cur).or_else(|| self.called_as(&cur)) {
                 Some(next) => chain.push(next),
                 None => die(f.line, "this is not callable"),
             }
         }
+    }
+
+    // What `f` gives, where `f: F` and `F: Fn() -> T`: a T, with no more methods than that has.
+    fn promised_ret(&self, f: &Ty) -> Option<Ty> {
+        let tag = self.tag_of(f)?;
+        self.promises(&strip_tag(&tag)).into_iter().find_map(|b| match b {
+            Ty::Fn(_, r) if has_tag(&r) && !has_proj(&r) => Some(*r),
+            _ => None,
+        })
     }
 
     pub(super) fn call_fn(&mut self, e: &Expr, f: &Expr, p: &Path, args: &Vec<Expr>, want: Option<Ty>) -> Ty {

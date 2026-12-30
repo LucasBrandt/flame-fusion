@@ -412,6 +412,7 @@ impl Cx {
             return;
         }
         let mut found = Vec::new();
+        let mut given = Vec::new();
         for i in self.impls.get("Iterator").cloned().unwrap_or_default() {
             let mut map = HashMap::new();
             if self.matches(&i.self_ty, &whole, &mut map) {
@@ -422,6 +423,12 @@ impl Cx {
                     }
                 }
                 for (t, b) in bounds_in(&i.bounds) {
+                    // `impl<K, F: FnMut() -> K> Iterator for Keys<K, F>`
+                    if let (Ty::Fn(_, r), Ty::Fn(_, out)) = (&b, self.unreferenced(&subst(&t, &map))) {
+                        if !has_proj(r) {
+                            given.push((subst(r, &map), *out));
+                        }
+                    }
                     if let Ty::Con(n, args) = &b {
                         if (n == "Iterator" || n == "IntoIterator") && !args.is_empty() {
                             found.push((subst(&t, &map), subst(&args[0], &map)));
@@ -429,6 +436,9 @@ impl Cx {
                     }
                 }
             }
+        }
+        for (r, out) in given {
+            self.unify(&r, &out);
         }
         for (t, item) in found {
             let (t, item) = (self.holes(&t), self.holes(&item));

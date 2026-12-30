@@ -60,6 +60,13 @@ pub(super) fn std_trait_with(name: &str) -> &'static str {
     }
 }
 
+// What rustc's search finds at one step.
+pub(super) enum Step {
+    Found(usize, Ty, bool, Option<Ty>), // see by_rule
+    Nothing, // of the program's; and std has nothing by that name
+    Unsure,
+}
+
 impl Cx {
     pub fn under(&self, key: &str, name: &str) -> Vec<usize> {
         match self.methods.get(&format!("{}::{}", key, name)) {
@@ -895,46 +902,65 @@ impl Cx {
 
     // One step of rustc's own search, for where several methods of the program have this name: what takes
     // `t` as it is, then what takes `&t`, then what takes `&mut t`. Gives the method, its Self, and
-    // whether that is behind one more reference.
-    pub(super) fn by_rule(&self, t: &Ty, name: &str) -> Option<(usize, Ty, bool)> {
+    // whether that is behind one more reference; and the bound that promised it, if it is a type parameter's.
+    pub(super) fn by_rule(&self, t: &Ty, name: &str) -> Step {
         let count = self.named.get(name).copied().unwrap_or(0);
-        if count < 2 || !self.under("Any", name).is_empty() || !self.under("Iter", name).is_empty() || self.known_as(t).is_some() {
-            return None;
+        if count < 2 || !self.under("Any", name).is_empty() || !self.under("Iter", name).is_empty() || self.is_written_as_param(t) {
+            return Step::Unsure;
         }
+        let outer = self.sealed.replace(true);
+        let found = self.by_rule_now(t, name);
+        self.sealed.set(outer);
+        found
+    }
+
+    fn is_written_as_param(&self, t: &Ty) -> bool {
+        self.known_as(t).is_some_and(|tag| !tag.starts_with('&'))
+    }
+
+    fn by_rule_now(&self, t: &Ty, name: &str) -> Step {
         let cur = if is_own(&self.raw(t)) { self.raw(t) } else { self.shallow(t) };
         if is_range(&self.unreferenced(t)) && !self.prelude("Range", name).is_empty() {
-            return None; // std.rsi has it once for all kinds of range
+            return Step::Unsure; // std.rsi has it once for all kinds of range
         }
-        let here = self.ours(&cur, name)?;
+        let Some(here) = self.ours(&cur, name) else { return Step::Unsure };
         let of = |list: &Vec<usize>, kind: SelfKind| list.iter().copied().find(|i| self.sigs[*i].self_kind == kind);
         let inherent = |i: &usize| self.sigs[*i].trait_name.is_empty();
         let whole = of(&here, SelfKind::Value);
         if whole.is_some_and(|i| inherent(&i)) {
-            return Some((whole.unwrap(), cur, false));
+            return Step::Found(whole.unwrap(), cur, false, None);
         }
         if let Ty::Ref(x) | Ty::RefMut(x) = &cur {
-            if self.known_as(x).is_some() {
-                return None;
-            }
             let kind = if let Ty::Ref(_) = &cur { SelfKind::Shared } else { SelfKind::Mut };
-            if let Some(id) = of(&self.ours(x, name)?, kind).filter(|i| inherent(i) || whole.is_none()) {
-                return Some((id, if is_own(&self.raw(x)) { self.raw(x) } else { self.shallow(x) }, true));
+            if self.is_written_as_param(x) {
+                self.sealed.set(false);
+                let promised = self.by_bound(x, name);
+                self.sealed.set(true);
+                if let Some((id, recv, bound)) = promised.filter(|(id, _, _)| self.sigs[*id].self_kind == kind && whole.is_none()) {
+                    let plain = matches!(recv, Ty::Ref(_) | Ty::RefMut(_)) == matches!(self.shallow(x), Ty::Ref(_) | Ty::RefMut(_));
+                    return if plain && self.sigs[id].user { Step::Found(id, recv, true, Some(bound)) } else { Step::Unsure };
+                }
+            }
+            let Some(inner) = self.ours(x, name) else { return Step::Unsure };
+            if let Some(id) = of(&inner, kind).filter(|i| inherent(i) || whole.is_none()) {
+                return Step::Found(id, if is_own(&self.raw(x)) { self.raw(x) } else { self.shallow(x) }, true, None);
             }
         }
         if let Some(id) = whole {
-            return Some((id, cur, false));
+            return Step::Found(id, cur, false, None);
         }
         for (by, kind) in [(ref_to(cur.clone()), SelfKind::Shared), (mut_to(cur.clone()), SelfKind::Mut)] {
-            let whole = self.ours(&by, name)?;
+            let Some(whole) = self.ours(&by, name) else { return Step::Unsure };
             let (a, b) = (of(&here, kind), of(&whole, SelfKind::Value));
             match (a, b) {
-                (Some(id), other) if inherent(&id) || !other.is_some_and(|i| inherent(&i)) => return Some((id, cur, false)),
-                (_, Some(id)) => return Some((id, by, false)),
+                (Some(id), other) if inherent(&id) || !other.is_some_and(|i| inherent(&i)) => return Step::Found(id, cur, false, None),
+                (_, Some(id)) => return Step::Found(id, by, false, None),
                 _ => {}
             }
         }
         // Nothing for the Box itself: then for what is in it, which in Ruby is the same thing.
-        if is_own(&cur) { self.by_rule(&peel_one(&cur), name) } else { None }
+        let inside = if is_own(&cur) { peel_one(&cur) } else { return Step::Nothing };
+        if self.is_written_as_param(&inside) { Step::Unsure } else { self.by_rule_now(&inside, name) }
     }
 
     pub(super) fn probe(&self, t: &Ty, name: &str) -> Option<(usize, Ty, Option<Ty>)> {
@@ -1147,6 +1173,8 @@ impl Cx {
         }
         let mut chain = vec![self.tagged(ty)];
         let mut nearer_than = false;
+        // By rustc's rule there was nothing at some step. Should that lead nowhere, once more without the rule.
+        let (mut skipped, mut doubt) = (false, false);
         loop {
             let mut cur = self.shallow(&chain[chain.len() - 1]);
             if let (Ty::Con(n, args), Some(tag)) = (&cur, self.tag_of(&chain[chain.len() - 1])) {
@@ -1190,11 +1218,22 @@ impl Cx {
                 }
             }
             let place = chain[chain.len() - 1].clone();
-            if let Some((id, recv, inside)) = self.by_rule(&place, name) {
-                if inside {
-                    chain.push(recv.clone());
+            let step = if doubt { Step::Unsure } else { self.by_rule(&place, name) };
+            if let Step::Nothing = step {
+                if let Some(next) = self.deref_step(&cur) {
+                    skipped = true;
+                    chain.push(next);
+                    continue;
                 }
-                return Some(self.found(id, recv, chain, false));
+            }
+            if let Step::Found(id, recv, inside, bound) = step {
+                if inside {
+                    // (With its tag, if it is a type parameter's.)
+                    chain.push(self.deref_step(&self.tagged(&place)).filter(|_| bound.is_some()).unwrap_or(recv.clone()));
+                }
+                let mut res = self.found(id, recv, chain, false);
+                res.bound = bound;
+                return Some(res);
             }
             if let Some(kind) = match &cur {
                 Ty::Ref(_) => Some(SelfKind::Shared),
@@ -1325,6 +1364,10 @@ impl Cx {
                 // `impl Width for str`, called on a String.
                 None if is_con(&cur, "String") => chain.push(con("str")),
                 None if con_name(&cur) == "Array" => chain.push(slice_of(self.item_of(&cur).unwrap())),
+                None if skipped => {
+                    (skipped, doubt) = (false, true);
+                    chain.truncate(1);
+                }
                 None => break,
             }
         }
