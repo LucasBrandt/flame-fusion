@@ -6285,6 +6285,7 @@ module Rust
     # Functions of std's are left out, and so is whatever is only Ruby's.
     def trace(frames)
       return [] unless @program
+      return [["<unknown: the program was not read from a file>", nil]] unless File.file?(@program)
       frames = frames.select { |f| in_program?(f) }
       last = {}
       frames.each_with_index.filter_map do |frame, i|
@@ -6304,7 +6305,7 @@ module Rust
       def name = [of, *closure].join("::")
     end
 
-    # The function or closure that a frame is in, or nil. Without the program's text there is only the function.
+    # The function or closure that a frame is in, or nil.
     def part_of(frame)
       rows
       unless @parts
@@ -6324,9 +6325,6 @@ module Rust
         end
       end
       @parts[RubyVM::AbstractSyntaxTree.node_id_for_backtrace_location(frame)]
-    rescue SystemCallError
-      (frame.lineno - @first_row).downto(0) { |row| @starts.each { |(at, _), part| return part if at == row && part.of } }
-      nil
     end
 
     # Where that call is in the Rust, if the program was compiled with `-g`: then every call has an entry. One without is
