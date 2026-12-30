@@ -1,0 +1,8 @@
+ref<box<i64>>
+ref<box<i64>>
+ref<ref<box<i64>>>
+box<i64>
+ref<box<i64>>
+ref<ref<box<i64>>>
+ref<box<ref<i64>>>
+ref<box<box<i64>>>

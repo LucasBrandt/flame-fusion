@@ -1,0 +1,10 @@
+box(ref(f1.5)) f1.5
+box(mut(mut(f3.5))) box(mut(f3.5)) mut(f4.5)
+4.5
+box(rc(f3.5)) rc(f3.5) 1
+box(rc(f4.5)) 2
+Some(1.5)
+1.5
+box(ref(f1.5))box(ref(f4.5))
+box(ref(f1.5))
+box(box(f5.5))

@@ -228,9 +228,16 @@ impl Cx {
         for a in &info.assoc {
             self.with_assoc.entry(a.name.clone()).or_insert_with(Vec::new).push(info.clone());
         }
-        if let (true, Some(tr)) = (user && is_mark(self_ty, "Pin"), self.traits.get(trait_name)) {
+        // What an impl leaves to the trait is as much its own as what it writes.
+        let around = is_own(self_ty) || is_mark(self_ty, "Pin") || matches!(self_ty, Ty::Ref(_) | Ty::RefMut(_) | Ty::Param(_));
+        if let (true, Some(tr)) = (user && around, self.traits.get(trait_name)) {
             let left: Vec<String> = tr.fns.iter().filter(|f| f.body.is_some() && !im.fns.iter().any(|g| g.name == f.name)).map(|f| f.name.clone()).collect();
-            self.for_pins.extend(left);
+            if is_mark(self_ty, "Pin") {
+                self.for_pins.extend(left.iter().cloned());
+            }
+            for name in left {
+                *self.named.entry(name).or_insert(0) += 2; // see `by_rule`
+            }
         }
         if user {
             self.heads.entry(trait_name.to_string()).or_insert_with(HashSet::new).insert(info.head.clone());
