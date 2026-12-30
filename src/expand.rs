@@ -683,9 +683,12 @@ impl Parser {
                 i += 1;
                 continue;
             }
+            let at = visibility(toks, macro_attrs(toks, i).0).1;
             let mut attrs = Attrs::default();
-            let (_, at) = visibility(toks, attrs.read(toks, i, &self.mods.crates[self.mods.krate].cfgs));
-            if attrs.has("macro_export") && !attrs.off && is(toks, at, "macro_rules") {
+            if is(toks, at, "macro_rules") {
+                attrs.read(toks, i, &self.mods.crates[self.mods.krate].cfgs);
+            }
+            if attrs.has("macro_export") && !attrs.off {
                 // All of the crate sees this one. Here it stays where it is.
                 let end = item_at(toks, at).unwrap().end;
                 let mark = self.macro_log.len();
