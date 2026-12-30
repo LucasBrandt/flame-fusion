@@ -1312,7 +1312,7 @@ impl Parser {
                 }
                 let c_name = attrs.text("link_name");
                 let mut f = self.fn_def(false);
-                f.tracked = attrs.has("track_caller");
+                f.tracked = attrs.has("track_caller") && !f.is_async; // of an async fn it is the future that panics
                 f.rest = None; // whoever calls it hands on what there is: see `Gen::with_more`
                 let link = c_name.unwrap_or(f.name.clone());
                 self.prog.externs.push((self.prog.fns.len(), link));
@@ -1325,7 +1325,7 @@ impl Parser {
             let named = (self.toks[self.pos + 1].line, self.toks[self.pos + 1].col);
             let mut f = self.fn_def(is_async);
             f.rb = rb;
-            f.tracked = attrs.has("track_caller");
+            f.tracked = attrs.has("track_caller") && !f.is_async; // of an async fn it is the future that panics
             f.at = attrs.text("at").or(attrs.word("at")).unwrap_or_default();
             let plain = f.name.clone();
             f.name = self.define_value(&f.name);
@@ -2130,7 +2130,7 @@ impl Parser {
                     f.home = self.mods.path_of(self.cur);
                 }
                 f.seen_in = if of_trait { None } else { seen_in }; // whoever sees the trait sees all of it
-                f.tracked = attrs.has("track_caller");
+                f.tracked = attrs.has("track_caller") && !f.is_async; // of an async fn it is the future that panics
                 if let Some(link) = exported(&attrs, &f.name) {
                     self.exporting.push((link, f.name.clone()));
                 }

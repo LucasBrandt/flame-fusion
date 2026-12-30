@@ -1,0 +1,7 @@
+
+thread 'main' panicked at tests/track_caller_async.rs:7:7:
+called `Option::unwrap()` on a `None` value
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/track_caller_async.rs:14:28:
+14
