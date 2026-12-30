@@ -296,6 +296,9 @@ impl Cx {
         if !self.projected_so_far.borrow().is_empty() {
             self.projected_so_far.borrow_mut().clear();
         }
+        if !self.proved_so_far.borrow().is_empty() {
+            self.proved_so_far.borrow_mut().clear();
+        }
     }
 
     // rustc has already accepted the program, so a mismatch here is a coercion, never a user

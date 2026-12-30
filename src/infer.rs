@@ -226,6 +226,7 @@ pub struct Cx {
     adopted: HashMap<String, HashMap<String, Ty>>, // see `adopt`
     projected: RefCell<HashMap<String, Option<Ty>>>, // answers of `project` that stay as they are
     projected_so_far: RefCell<HashMap<String, Option<Ty>>>, // and those that hold until the next variable gets a type
+    proved_so_far: RefCell<HashMap<String, bool>>, // the same for `fits`
     serial: Cell<usize>,
     gats: RefCell<HashMap<usize, (String, Vec<Ty>)>>, // generic associated types met in this function, and their arguments: see `projection_with`
     pub with_assoc: HashMap<String, Vec<ImplInfo>>, // impls by the associated types they set

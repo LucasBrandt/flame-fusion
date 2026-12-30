@@ -253,6 +253,11 @@ impl Cx {
                 return *known;
             }
         }
+        // What is still open is the same question until something becomes known.
+        let so_far = if open { format!("{:?}: {}<{:?}>", t, trait_name, args) } else { String::new() };
+        if let (true, Some(known)) = (open, self.proved_so_far.borrow().get(&so_far)) {
+            return *known;
+        }
         // Something that would follow from itself does not.
         if self.proving.borrow().contains(&key) {
             return false;
@@ -267,6 +272,8 @@ impl Cx {
         // (A no may be due to a question that is still open further up. A yes is a yes.)
         if !open && (found || self.proving.borrow().is_empty()) {
             self.proved.borrow_mut().insert(key, found);
+        } else if open && (found || self.proving.borrow().is_empty()) {
+            self.proved_so_far.borrow_mut().insert(so_far, found);
         }
         found
     }
@@ -653,7 +660,7 @@ impl Cx {
                     // `<U2 as Add<_>>::Output`, with an impl for each kind of number: what is added decides.
                     let another = |o: &&ImplInfo| {
                         let mut map = HashMap::new();
-                        o.trait_name == i.trait_name && (o.self_ty != i.self_ty || o.args != i.args) && o.could_be(name_in(&t))
+                        o.trait_name == i.trait_name && o.could_be(name_in(&t)) && (o.self_ty != i.self_ty || o.args != i.args)
                             && self.matches(&o.self_ty, &t, &mut map) && self.args_fit(&o.trait_name, &o.args, &args, &t, &mut map) && self.bounds_hold(&o.bounds, &map)
                     };
                     if open && !owner.is_empty() && list.iter().any(|o| another(&o)) {
