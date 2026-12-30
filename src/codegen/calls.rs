@@ -1138,6 +1138,9 @@ impl Gen {
                             }
                             self.modest = !args.is_empty() && self.is_modest(&args[0]);
                             let mut made = if args.len() > sig.params.len() { self.with_more(&sig, args, &vals, e.line) } else { self.static_call(&c, &vals, &out, e.line) };
+                            if made.contains(", :rc, ") && is_arc(&self.cx.exact(&self.cx.types[e.id])) {
+                                made = made.replace(", :rc, ", ", :arc, "); // each has its own lines in std
+                            }
                             self.modest = false;
                             let room = |t: &Ty| matches!(peel(t), Ty::Con(n, _) if n == "String" || n == "VecDeque" || n == "Vec" && !is_slice(t));
                             if self.cx.low && sig.owner == "mem" && ["swap", "replace", "take"].contains(&sig.name.as_str()) && room(&c.args[0]) {

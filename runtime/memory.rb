@@ -1920,6 +1920,16 @@ module Rust
       Some[x]
     end
 
+    # Is there room for a slice of so many with the two counts in front? `how`: 0 for `new_uninit_slice`, 1 for `new_zeroed_slice`.
+    SHARED = { rc: ["rc.rs:2482:41", "rc.rs:1196:41", "rc.rs:300:29"], arc: ["arc.rs:2381:41", "arc.rs:1352:41", "arc.rs:417:29"] }.freeze
+
+    def fits_shared(n, type, kind, how)
+      size, most = n * type.told_size, (1 << 63) - type.align
+      panic_in("alloc/src/rcs/#{SHARED[kind][how]}", "called `Result::unwrap()` on an `Err` value: LayoutError") if size > most
+      panic_in("alloc/src/rcs/#{SHARED[kind][2]}", "capacity overflow") if size + [16, type.align].max > (1 << 63) - [8, type.align].max
+      fits(n, type.told_size)
+    end
+
     # What an Rc points to. The Rc's count lives with it, so that Rc::from_raw can find it again.
     def rc_ptr(rc, type)
       rc = Rust.deref(rc)

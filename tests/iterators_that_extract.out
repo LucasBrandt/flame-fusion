@@ -1,0 +1,44 @@
+ExtractIf { retained: [1], remainder: [2, 3, 4, 5], skipped_tail: [6, 7, 8], .. }
+Some(3)
+ExtractIf { retained: [1, 2], remainder: [4, 5], skipped_tail: [6, 7, 8], .. } (0, Some(2))
+ExtractIf {
+    retained: [
+        1,
+        2,
+    ],
+    remainder: [
+        4,
+        5,
+    ],
+    skipped_tail: [
+        6,
+        7,
+        8,
+    ],
+    ..
+}
+ExtractIf { retained: [1, 2, 4], remainder: [], skipped_tail: [6, 7, 8], .. } (Some(5), None)
+[1, 2, 4, 6, 7, 8]
+ExtractIf { retained: [], remainder: ["a", "bb"], skipped_tail: [], .. }
+["a", "bb"]
+ExtractIf { peek: Some(1), .. }
+Some(2)
+ExtractIf { peek: Some(3), .. }
+None
+ExtractIf { peek: None, .. }
+ExtractIf { peek: Some((2, 'b')), .. }
+Some((2, 'b'))
+ExtractIf { peek: Some((3, 'c')), .. }
+None
+ExtractIf { peek: None, .. }
+ExtractIf { peek: None, .. }
+ExtractIf { peek: Some(1), .. }
+Some(2)
+ExtractIf {
+    peek: Some(
+        3,
+    ),
+    ..
+}
+ExtractIf { .. }
+ExtractIf { .. }

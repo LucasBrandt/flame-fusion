@@ -1398,8 +1398,8 @@ impl<T> Rc<T> {
 
 #[cfg(low)]
 impl<T> Rc<[T]> {
-    #[rb("Rust::Rc.new(Array.new(Rust.fits($1, $LU.told_size, 16)) { Rust::MaybeUninit.uninit($LU) })")] fn new_uninit_slice(n: usize) -> Rc<[MaybeUninit<T>]>;
-    #[rb("Rust::Rc.new(Array.new($1) { Rust::MaybeUninit.zeroed($LU) })")] fn new_zeroed_slice(n: usize) -> Rc<[MaybeUninit<T>]>;
+    #[rb("Rust::Rc.new(Array.new(Rust.fits_shared($1, $LU, :rc, 0)) { Rust::MaybeUninit.uninit($LU) })")] fn new_uninit_slice(n: usize) -> Rc<[MaybeUninit<T>]>;
+    #[rb("Rust::Rc.new(Array.new(Rust.fits_shared($1, $LU, :rc, 1)) { Rust::MaybeUninit.zeroed($LU) })")] fn new_zeroed_slice(n: usize) -> Rc<[MaybeUninit<T>]>;
 }
 
 #[cfg(low)]
@@ -1965,7 +1965,7 @@ impl<T> Box<T> {
 #[cfg(low)]
 impl<T> Box<[T]> {
     #[rb("Array.new(Rust.fits($1, $LU.told_size)) { Rust::MaybeUninit.uninit($LU) }")] fn new_uninit_slice(n: usize) -> Box<[MaybeUninit<T>]>;
-    #[rb("Array.new($1) { Rust::MaybeUninit.zeroed($LU) }")] fn new_zeroed_slice(n: usize) -> Box<[MaybeUninit<T>]>;
+    #[rb("Array.new(Rust.fits($1, $LU.told_size)) { Rust::MaybeUninit.zeroed($LU) }")] fn new_zeroed_slice(n: usize) -> Box<[MaybeUninit<T>]>;
 }
 
 #[cfg(low)]

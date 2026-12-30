@@ -6498,9 +6498,8 @@ module Rust
       x
     end
 
-    # `more`: what an Rc has in front.
-    def fits(n, size, more = 0)
-      panic_in("alloc/src/raw_vec/mod.rs:29:5", "capacity overflow") if n * size + more >= 1 << 63
+    def fits(n, size)
+      panic_in("alloc/src/raw_vec/mod.rs:29:5", "capacity overflow") if n * size >= 1 << 63
       no_memory(n * size) if n * size >= 1 << 47
       n
     end
@@ -7380,7 +7379,7 @@ module Rust
     def print_pieces(to, args, tail = "")
       caught = Tests.let_go if defined?(Tests)
       r = args.deliver { |s, _| to.print(s); FINE }
-      Tests.catch_again(caught) if caught
+      Tests.catch_again(caught) if defined?(Tests) && caught
       Rust.panic_in("core/src/io/write.rs:411:17", "a formatting trait implementation returned an error when the underlying stream did not") if r.is_a?(Err)
       to.print(tail)
     end

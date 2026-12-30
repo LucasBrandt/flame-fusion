@@ -4,7 +4,20 @@ module Rust
   # What `{:?}` shows of std's iterators. Only programs that do that load this, and there each source
   # knows what it is `called`. Gen::is_printable decides which iterators may get here.
   class Iter
-    def called(name) = (@called = name; self)
+    def called(name)
+      @called = name
+      name, what = name.split
+      return self unless name == "ExtractIf"
+      # Whatever class it is here: a set has a map's, for one.
+      define_singleton_method(:fmt_debug) { |f| peek_at(f.debug_struct(name), what).finish_non_exhaustive }
+      self
+    end
+
+    def peek_at(f, what)
+      return f unless what
+      x = is_a?(Map) ? @it.peek_pair.map { |pair| pair[0] } : peek_pair
+      what == "peek" ? f.field("peek", x) : ahead.reduce(f) { |s, (k, v)| s.field(k, v) }
+    end
 
     # Some of the iterators printed here were not seen being made, so these refuse what others may do.
     class << self
@@ -95,6 +108,15 @@ module Rust
     def try_each(&) = @closed ? spend(&) : each(&)
     def fold_each(&) = try_each(&)
     def fmt_debug(f) = f.fmt(@spent ? SpentRange.new(@j - 1, @j - 1) : now, "?")
+  end
+
+  class ExtractIter
+    def peek_pair = @i < @j ? Some[@list[@i]] : None
+    def ahead = { "retained" => @list[0...@i], "remainder" => @list[@i...@j], "skipped_tail" => @list[@j..] }
+  end
+
+  class ExtractPairs
+    def peek_pair = @i && @i < @map.size ? Some[Tuple[@map.ks[@i], @map.vs[@i]]] : None
   end
 
   class ByRef

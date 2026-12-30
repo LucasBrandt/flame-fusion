@@ -19,6 +19,9 @@ pub(super) fn iter_name(owner: &str, name: &str, item: &Ty) -> Option<&'static s
         ("BTreeSet", "iter") => "Iter",
         ("iter", "once") => "Once",
         ("iter", "empty") => "Empty",
+        ("Vec", "extract_if") => "ExtractIf parts",
+        ("LinkedList" | "BTreeMap" | "BTreeSet", "extract_if") => "ExtractIf peek",
+        ("HashMap" | "HashSet", "extract_if") => "ExtractIf",
         _ => return None,
     })
 }
