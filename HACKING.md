@@ -87,7 +87,7 @@ be, and names that the compiler looks for itself belong in `ASKED`.
   more about themselves: `*ptr<T, const>`, a function's result is an `of~<R, unsafe extern C, ~lifetimes>`, a `dyn Iterator` is an `object<Iter<T>, its name>`,
   futures and functions have the number of what they come from. `finer(APART)` is one step further: two impls for what looks like one type
   do different things, and so `Pin`, `also` (`dyn Error + Send`) and `atomic` become marks with impls of their own, like Box.
-  `--named` and `--apart` force it, and every test survives both. New knowledge about types that most programs cannot see belongs there: it costs
+  `--named` and `--apart` force it, and every test that survives `--low` survives both (two do not: `impls_side_by_side_2`, `refused_places`). New knowledge about types that most programs cannot see belongs there: it costs
   nobody else anything.
 - `!` is `Ty::Param("!")`. A variable that only something that never returns has been put into is in `Cx::nevers`, and becomes one in low mode.
 - In low mode every closure has a type of its own, `Con("closure", [Fn, "@c12x3"])`: the expression 12 in body 3, where a

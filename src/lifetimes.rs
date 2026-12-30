@@ -24,6 +24,7 @@ pub struct Lives {
     pub bound: Vec<String>,    // of the last `for<..>`
     pub given: Vec<String>,    // among the arguments of the last path
     pub lasts: String,         // `dyn Shape + 'a`
+    pub more: bool,            // the arguments of the last function type end in `...`
     pub declared: Vec<String>, // by the last `<..>` of an item
 }
 

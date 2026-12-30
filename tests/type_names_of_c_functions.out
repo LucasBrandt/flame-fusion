@@ -1,0 +1,6 @@
+unsafe extern "C" fn(*const u8, ...) -> i32
+core::option::Option<unsafe extern "C" fn(fn(u8), &'_ u8, ...)>
+unsafe extern "C" fn(unsafe extern "C" fn(i32, ...), i32) -> i32
+false
+any number one
+true false

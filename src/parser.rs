@@ -2130,12 +2130,15 @@ impl Parser {
         if given.is_empty() || !outer { t } else { Ty::Tag(given, Box::new(t)) }
     }
 
-    // `unsafe extern "C"`
+    // `unsafe extern "C"`, and `...` if that is how the arguments end.
     fn fn_kind(&self, start: usize) -> String {
         let head = self.toks[start..].iter().take_while(|t| t.text != "fn");
         let mut out: Vec<&str> = head.map(|t| if t.kind == T::Str { t.text.trim_matches('"') } else { &t.text }).collect();
         if out.last() == Some(&"extern") {
             out.push("C");
+        }
+        if self.lives.more {
+            out.push("...");
         }
         out.join(" ")
     }
@@ -2353,17 +2356,21 @@ impl Parser {
     fn fn_ty(&mut self) -> Ty {
         self.expect("(");
         let mut ps = Vec::new();
+        let mut more = false;
         while !self.eat(")") {
             self.attrs();
             if self.kind() == T::Ident && self.is_at(1, ":") {
                 self.pos += 2; // fn(word: &str)
             }
-            if !self.eat("...") {
+            if self.eat("...") {
+                more = true;
+            } else {
                 ps.push(self.ty());
             }
             self.eat(",");
         }
         let ret = if self.eat("->") { self.ty() } else { unit() };
+        self.lives.more = more;
         Ty::Fn(ps, Box::new(ret))
     }
 

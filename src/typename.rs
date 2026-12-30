@@ -478,9 +478,13 @@ pub fn full_name(t: &Ty, homes: &Homes) -> String {
         Ty::Fn(args, r) if matches!(&**r, Ty::Con(n, how) if n == "of~" && how.len() > 1) => {
             let Ty::Con(_, how) = &**r else { unreachable!() };
             let places: Vec<&str> = name_in(&how[2])[1..].split(';').collect();
-            let args = args.iter().enumerate().map(|(i, a)| marked(a, &i.to_string(), &places)).collect();
-            let plain = full_name(&Ty::Fn(args, Box::new(marked(&how[0], "r", &places))), homes);
+            let args: Vec<Ty> = args.iter().enumerate().map(|(i, a)| marked(a, &i.to_string(), &places)).collect();
+            let plain = full_name(&Ty::Fn(args.clone(), Box::new(marked(&how[0], "r", &places))), homes);
             let quals = name_in(&how[1]);
+            let (quals, plain) = match quals.strip_suffix(" ...") {
+                Some(quals) => (quals, plain.replacen(&format!("({})", list(&args, homes)), &format!("({}, ...)", list(&args, homes)), 1)),
+                None => (quals, plain),
+            };
             match quals.split_once("extern ") {
                 Some((before, abi)) => format!("{}extern \"{}\" {}", before, abi, plain),
                 None if quals.is_empty() => plain,
