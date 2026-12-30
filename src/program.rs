@@ -1371,12 +1371,13 @@ impl Gen {
         }
         let class = if v.is_error { "Rust::DynError" } else if v.is_any { "Rust::DynAny" } else { "Rust::Dyn" };
         // What is compiled for the object itself, like `bytes(self)` of a `&mut dyn Read`, lives with the trait.
-        let own = |t: &&String| self.instances.iter().any(|x| self.cx.sigs[x.callee.sig].owner == **t && is_dyn(&strip(&x.callee.self_ty)) && self.is_generic_default(x.callee.sig));
-        let modules: String = v.traits.iter().filter(own).map(|t| format!(", {}", type_name(t))).collect();
+        let modules: String = v.traits.iter().filter(|t| self.for_objects.contains(*t)).map(|t| format!(", {}", type_name(t))).collect();
         format!("{}.new({}, {{ {} }}, \"{}\"{})", class, x, parts.join(", "), v.tag, modules).replace("{  }", "{}")
     }
 
     fn settle_names(&mut self) {
+        let objects = self.instances.iter().filter(|x| is_dyn(&strip(&x.callee.self_ty)) && self.is_generic_default(x.callee.sig));
+        self.for_objects = objects.map(|x| self.cx.sigs[x.callee.sig].owner.clone()).collect();
         for round in 0..30 {
             let mut changed = false;
             let apart = self.split.len();
