@@ -342,7 +342,7 @@ impl Cx {
         }
         if let Some(list) = self.impls.get(trait_name) {
             let name = name_in(&t);
-            let list_of = is_con(&t, "Vec") && self.traits.contains_key(trait_name);
+            let list_of = has_inside(&t, &|x| is_con(x, "Vec")) && self.traits.contains_key(trait_name);
             for i in list.iter().filter(|i| i.could_be(name)) {
                 // `impl Put for Vec<u8>` is not for slices, nor one for `[u8]` for Vecs.
                 if list_of && i.user && other_list(&i.self_ty, &t) {
@@ -423,6 +423,15 @@ impl Cx {
         let s = &self.sigs[id];
         let has = |i: &ImplInfo| !is_borrow(&i.self_ty) && !is_own(&i.self_ty) && !other_list(&i.self_ty, t) && self.matches(&i.self_ty, t, &mut HashMap::new());
         s.user && s.in_trait && is_slice(t) && self.impls.get(&s.trait_name).is_some_and(|l| !l.iter().any(has))
+    }
+
+    // Is there an impl of a program's trait for this very list, be it a Vec or a slice, and not just for the other kind?
+    pub fn has_exact_impl(&self, t: &Ty, trait_name: &str) -> bool {
+        let t = &self.shallow(t);
+        self.own_trait(trait_name) && self.impls.get(trait_name).is_some_and(|l| l.iter().any(|i| {
+            let mut map = HashMap::new();
+            i.user && !other_list(&i.self_ty, t) && self.matches(&i.self_ty, t, &mut map) && self.bounds_hold(&i.bounds, &map)
+        }))
     }
 
     // `trait Ext: Shape` with `impl<T: Shape + ?Sized> Ext for T`: a `dyn Shape` has what is in Ext, but not in its table.

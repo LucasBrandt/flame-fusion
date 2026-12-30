@@ -946,11 +946,7 @@ impl Gen {
     // that of `impl Name for &mut T` in `fn name(&self)`.
     pub fn takes_cell(&self, c: &Callee) -> bool {
         let sig = &self.cx.sigs[c.sig];
-        // (A `&&mut i32` is the same cell.)
-        let mut of = &c.self_ty;
-        while let Ty::Ref(x) = of {
-            of = x;
-        }
+        let of = behind_refs(&c.self_ty);
         sig.user && matches!(sig.self_kind, SelfKind::Value | SelfKind::Shared) && matches!(of, Ty::RefMut(x) if self.kind(x) == Kind::Value)
     }
 

@@ -419,12 +419,18 @@ impl Cx {
         self.promise(&sig);
         let def = &self.defs[c.sig];
         if sig.user && !is_lib_line(def.line) {
-            self.unsized_tags = sig.bounds.iter().filter(|g| g.maybe_unsized).map(|g| g.name.clone()).collect();
-            let sized = sig.self_kind == SelfKind::Value || def.needs_sized || self.traits.get(&sig.trait_name).is_some_and(|t| t.supers.contains(&con("Sized")));
+            self.unsized_tags = sig.bounds.iter().filter(|g| g.maybe_unsized && !g.bounds.iter().any(|b| self.asks_sized(&con_name(b)))).map(|g| g.name.clone()).collect();
+            let sized = sig.self_kind == SelfKind::Value || def.needs_sized || self.asks_sized(&sig.trait_name);
             if sig.in_trait && !sized {
                 self.unsized_tags.insert("Self".to_string());
             }
         }
+    }
+
+    // `trait Shape: Sized`, or `trait Shape: Clone`, which asks for as much.
+    fn asks_sized(&self, trait_name: &str) -> bool {
+        ["Sized", "Clone", "Copy", "Default", "From", "Into", "TryFrom", "TryInto", "FromStr", "FromIterator"].contains(&trait_name) && !self.own_trait(trait_name)
+            || self.traits.get(trait_name).is_some_and(|t| t.supers.iter().any(|s| self.asks_sized(&con_name(s))))
     }
 
     fn untag_env(&mut self) {

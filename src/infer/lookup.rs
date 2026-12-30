@@ -254,6 +254,9 @@ impl Cx {
                 }
             }
         }
+        // An impl for Vec that leaves this one to the trait next to one for slices that does not.
+        let left = |i: &usize| other_list(&self.sigs[*i].self_ty, &self.resolved(&t)) && self.has_exact_impl(&t, &self.sigs[*i].trait_name);
+        from_traits.retain(|i| !left(i));
         // What a number can do by itself comes before a trait that calls something the same.
         let mine = !self.in_lib && self.trait_methods.get(name).is_some_and(|l| l.iter().any(|tr| self.own_trait(tr)));
         let contested = mine || !from_traits.is_empty();
@@ -766,7 +769,11 @@ impl Cx {
                 let s = &self.sigs[id];
                 let mut map = HashMap::new();
                 if !s.in_trait && self.matches(&s.self_ty, t, &mut map) && self.bounds_hold(&s.bounds, &map) {
-                    if other_list(&s.self_ty, &self.resolved(t)) { others.push(id) } else { out.push(id) }
+                    if !other_list(&s.self_ty, &self.resolved(t)) {
+                        out.push(id);
+                    } else if !self.has_exact_impl(t, &s.trait_name) {
+                        others.push(id);
+                    }
                 }
             }
         }
@@ -887,7 +894,7 @@ impl Cx {
                 if sized {
                     elsewhere.push(s.trait_name.clone());
                 }
-                let again = again || s.in_trait && elsewhere.contains(&s.trait_name);
+                let again = again || s.in_trait && elsewhere.contains(&s.trait_name) && !self.has_exact_impl(&cur, &s.trait_name);
                 if self.can_call(&s.trait_name) && !again && !sized && (!s.user || self.sees(self.defs[id].seen_in)) {
                     out.push(id);
                 }

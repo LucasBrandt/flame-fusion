@@ -229,7 +229,7 @@ impl Cx {
                 }
             }
         }
-        if second.is_some() {
+        if second.is_some() && !self.has_exact_impl(&t, tr) {
             return second;
         }
         if is_own(&t) && !(self.own_trait(tr) && self.fits(&t, tr, args)) {

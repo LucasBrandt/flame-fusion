@@ -462,9 +462,10 @@ impl Gen {
                 return self.object(&s, &a, &b);
             }
             // So is a `&mut Box<T>`, which is the cell that the Box is in: see `as_object`.
-            if let (Ty::RefMut(x), true, false) = (&a, object, matches!(have, Ty::RefMut(_))) {
-                if has_inside(x, &is_own) && self.cx.own_trait(&name[4..]) && self.cx.implements(&a, &name[4..]) {
-                    let s = if self.kind(x) == Kind::Value { format!("Rust::Cell.temp({})", s) } else { s };
+            // And a `&Box<T>`, if there is an impl for references.
+            if let (Ty::Ref(x) | Ty::RefMut(x), true, false) = (&a, object, matches!(have, Ty::RefMut(_))) {
+                if has_inside(x, &is_own) && self.cx.own_trait(&name[4..]) && self.cx.has_impl(&a, &name[4..]) {
+                    let s = if matches!(a, Ty::RefMut(_)) && self.kind(x) == Kind::Value { format!("Rust::Cell.temp({})", s) } else { s };
                     return self.object(&s, &a, &b);
                 }
             }
@@ -893,6 +894,8 @@ impl Gen {
     // Calls that return () leave something else behind in Ruby.
     pub(super) fn unit_value(&mut self, e: &Expr, s: String) -> String {
         let junk = match &e.kind {
+            // (A `Box<()>` was made of a nil already, or is a trait object by now.)
+            _ if is_mark(&self.exact_ty(e), "Box") => false,
             ExprKind::Method(_, _, _, _) if self.own_ty(e) == unit() => {
                 let sig = &self.cx.sigs[self.cx.res[&e.id].callee.sig];
                 sig.user || sig.ret == unit()

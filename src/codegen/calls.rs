@@ -642,7 +642,11 @@ impl Gen {
 
     // `impl Sink for &mut S`, with a number or another `&mut` for S: what is in the cell of self is a cell too.
     pub(super) fn nested_cells(&self, c: &Callee) -> bool {
-        match self.cx.shallow(&c.self_ty) {
+        let mut of = self.cx.shallow(&c.self_ty);
+        while let Ty::Ref(x) = of {
+            of = self.cx.shallow(&x);
+        }
+        match of {
             Ty::RefMut(x) => self.kind(&self.cx.full(&x)) != Kind::InPlace,
             _ => false,
         }

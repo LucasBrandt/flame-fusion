@@ -364,7 +364,11 @@ impl Gen {
             return self.call_sig(callee, &format!("({} = {}){}", tmp, me, inside_of(&sig.recv)), &vals, out);
         }
         if self.takes_cell(callee) {
-            let own = matches!(self.own_ty(recv), Ty::RefMut(_));
+            let mut of = self.own_ty(recv);
+            while let Ty::Ref(x) = of {
+                of = self.cx.shallow(&x);
+            }
+            let own = matches!(of, Ty::RefMut(_)); // or a `&&mut i32`, which is the same cell
             let me = if sig.self_kind == SelfKind::Shared {
                 self.receiver(recv, res, SelfKind::Shared)
             } else if own {

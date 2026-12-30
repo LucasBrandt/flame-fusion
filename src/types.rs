@@ -425,6 +425,15 @@ pub fn has_proj(t: &Ty) -> bool {
     has_inside(t, &|x| matches!(x, Ty::Proj(_, _, _)))
 }
 
+// A `&&mut i32` or a `Box<&mut i32>` is the same cell as the `&mut i32`.
+pub fn behind_refs(t: &Ty) -> &Ty {
+    match t {
+        Ty::Ref(x) => behind_refs(x),
+        Ty::Con(n, args) if n == "Box" && !args.is_empty() => behind_refs(&args[0]),
+        _ => t,
+    }
+}
+
 pub fn has_tag(t: &Ty) -> bool {
     has_inside(t, &|x| matches!(x, Ty::Tag(_, _)))
 }
