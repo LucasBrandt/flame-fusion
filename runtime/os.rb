@@ -278,8 +278,8 @@ module Rust
     # ---- processes ----
 
     def abort
-      Signal.trap(:ABRT, "SYSTEM_DEFAULT")
-      Process.kill(:ABRT, $$)
+      Signal.trap("ABRT", "SYSTEM_DEFAULT")
+      Process.kill("ABRT", $$)
       sleep
     end
 
@@ -425,7 +425,7 @@ module Rust
       end
     end
 
-    def kill(pid) = try { Process.kill(:KILL, pid); nil }
+    def kill(pid) = try { Process.kill("KILL", pid); nil }
 
     # Reads two pipes at once, so that neither fills up while we wait for the other.
     def read_both(a, b)

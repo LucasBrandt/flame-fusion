@@ -313,7 +313,12 @@ impl Gen {
     // One step of dereferencing, in Ruby.
     pub fn step(&mut self, s: String, from: &Ty) -> String {
         match from {
-            Ty::Ref(t) if self.is_placed(t) => format!("Rust.deref{}({})", if is_held(t) { "_box" } else { "" }, s),
+            Ty::Ref(t) if self.is_placed(t) => {
+                // (What std calls a Cell is no place for what is in it.)
+                let n = con_name(unborrowed(t));
+                let whole = ["Cell", "RefCell", "Mutex", "RwLock", "OnceCell", "OnceLock"].contains(&n.as_str()) || n.starts_with("Atomic");
+                format!("Rust.deref{}({})", if is_held(t) { "_box" } else if whole { "_place" } else { "" }, s)
+            }
             Ty::Ref(_) => s,
             Ty::RefMut(t) => match self.kind(t) {
                 Kind::InPlace => s,
@@ -553,6 +558,7 @@ impl Gen {
         let is_cell = |by: &Ty| matches!(by, Ty::RefMut(_)) || matches!(by, Ty::Ref(_)) && self.is_placed(t);
         match behind_refs(t) {
             _ if self.cx.low && !self.cell_types(t).is_empty() => if by.is_some_and(is_cell) { s } else { format!("Rust::Cell.temp({})", s) },
+            _ if self.cx.low && matches!(by, Some(Ty::Ref(_))) && self.is_placed(t) => s,
             Ty::RefMut(x) if self.kind(x) == Kind::Value => format!("Rust::Cell.temp({})", s),
             t if is_held(t) => if by.is_some_and(is_cell) { s } else { format!("Rust::Cell.temp({})", s) },
             _ => s,

@@ -241,6 +241,8 @@ module Rust
   class << self
     # What a reference to such a Box leads to, which may be the Box itself instead of a place it is in.
     def deref_box(x) = x.is_a?(Held) ? x : x.v
+    # And of one to a `&Cell<T>`, which may be the Cell.
+    def deref_place(x) = x.is_a?(Cellular) && x.stands_in? ? x.v : x
   end
 
   class Dyn
@@ -2280,8 +2282,8 @@ module Rust
 
     def abort(why)
       warn why
-      Signal.trap(:ABRT, "SYSTEM_DEFAULT")
-      Process.kill(:ABRT, $$)
+      Signal.trap("ABRT", "SYSTEM_DEFAULT")
+      Process.kill("ABRT", $$)
       sleep
     end
     def list_range(list, type) = Ptr.items(list, type).then { |p| p...p.add(list.size) }

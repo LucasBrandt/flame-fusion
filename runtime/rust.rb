@@ -324,7 +324,7 @@ module Rust
       return superclass.write_fields unless instance_variable_defined?(:@kind)
       names, kind = @field_names, @kind
       ivars = names.map { |n| "@#{n}" }
-      args = @positional ? names.map { |n| "arg#{n}" } : names
+      args = names.map { |n| @positional ? "arg#{n}" : n.name } # (as text: `join` asks a Symbol for its `to_str`, and the program may have one)
       class_eval <<~RUBY, __FILE__, __LINE__ + 1
         def deconstruct = [#{ivars.join(", ")}]
         def __kind = #{kind}
@@ -5997,7 +5997,8 @@ module Rust
     # A signal ends a program there and then. Ruby would unwind, and run destructors.
     def end_by(signal)
       before = Signal.trap(signal, "SYSTEM_DEFAULT")
-      Signal.trap(signal, before) unless before == "DEFAULT" || before.nil?
+      return if before == "DEFAULT" || before.nil?
+      before.is_a?(::Proc) ? Signal.trap(signal, &before) : Signal.trap(signal, before)
     end
 
     # Many a Ruby can turn itself into machine code, which halves the time of whatever takes long. Not for what is only
@@ -6131,8 +6132,8 @@ module Rust
     def abort_with(*lines)
       $stderr.puts(*lines) unless lines.empty?
       $stderr.flush
-      Signal.trap(:ABRT, "SYSTEM_DEFAULT")
-      Process.kill(:ABRT, $$)
+      Signal.trap("ABRT", "SYSTEM_DEFAULT")
+      Process.kill("ABRT", $$)
       sleep
     end
 
@@ -6594,8 +6595,8 @@ module Rust
     def no_memory(bytes)
       warn "memory allocation of #{bytes} bytes failed"
       print_trace(caller_locations) { NO_MEMORY } or warn "note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace"
-      Signal.trap(:ABRT, "SYSTEM_DEFAULT")
-      Process.kill(:ABRT, $$)
+      Signal.trap("ABRT", "SYSTEM_DEFAULT")
+      Process.kill("ABRT", $$)
       sleep
     end
 

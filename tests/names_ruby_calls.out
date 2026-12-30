@@ -1,0 +1,2 @@
+Object { then: 2, catch: 3 } true 4
+Pair(1, "a") false

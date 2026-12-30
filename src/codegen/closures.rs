@@ -108,7 +108,7 @@ impl Gen {
     fn may_take(&self, e: &Expr, mark: usize, depth: usize, stays: bool) -> bool {
         let shared = !stays && self.loops.iter().any(|l| l.shares);
         let scopes = || self.scopes.iter().take(depth);
-        self.used[mark..].iter().any(|n| shared || scopes().any(|s| s.drops.contains(n) || !stays && s.names.iter().any(|x| x.is_mut && x.ruby == *n))) || self.cx.edition(e.id) < 2021 || !stays && self.found.is_known("closures")
+        self.used[mark..].iter().any(|n| shared || scopes().any(|s| s.drops.contains(n) || !stays && s.names.iter().any(|x| (x.is_mut || x.pinned) && x.ruby == *n))) || self.cx.edition(e.id) < 2021 || !stays && self.found.is_known("closures")
     }
 
     // What a closure or an `async` block takes along, variable by variable, in the order that it is dropped in: as they come up.
@@ -192,7 +192,8 @@ impl Gen {
             let is_mut = is_mut || self.scopes.iter().take(depth).any(|s| s.drops.contains(&n));
             // Two copies of a closure each have their own, be it a Cell or something whose `clone` can be noticed.
             let is_mut = is_mut || !t.all_copy && self.found.is_known("closures");
-            let changes = shared || is_mut;
+            // And each copy is somewhere else, if anybody asks.
+            let changes = shared || is_mut || self.cx.low && is_move && mentions(&code, &format!("{}_at", n));
             if stays && !drops || !(live && (changes || drops) || drops && n == "this") {
                 continue;
             }
@@ -254,13 +255,15 @@ impl Gen {
         }
         let how = if self.lends { "lending" } else { "owning" };
         let body = if owned.is_empty() { code } else { format!("Rust.{}({}) {{ {} }}", how, code, self.drop_names(&owned).join("; ")) };
+        let own_places: Vec<String> = if self.cx.low { names.iter().flat_map(|n| [format!("{}_at", n), format!("{}_box", n)]).filter(|at| mentions(&body, at)).collect() } else { Vec::new() };
+        let own_places = if own_places.is_empty() { String::new() } else { format!("; {}", own_places.join(", ")) };
         if self.found.is_known("closures") {
             // Somebody clones closures. This one can say what a clone would start out with.
             let maker = if all_copy { "copy_closure" } else { "closure" };
             let again = if !owned.is_empty() && names.len() > 1 { format!("Rust.all_made({})", guards.join(", ")) } else { format!("[{}]", again.join(", ")) };
-            return format!("Rust.{}({}) {{ |{}| [{}, -> {{ {} }}] }}", maker, args.join(", "), names.join(", "), body, again);
+            return format!("Rust.{}({}) {{ |{}{}| [{}, -> {{ {} }}] }}", maker, args.join(", "), names.join(", "), own_places, body, again);
         }
-        format!("->({}) {}.({})", names.join(", "), braces("", &body), args.join(", "))
+        format!("->({}{}) {}.({})", names.join(", "), own_places, braces("", &body), args.join(", "))
     }
 
     // A closure literal becomes a Ruby block, unless it returns early or owns what it captured:

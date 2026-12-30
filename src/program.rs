@@ -1938,7 +1938,17 @@ impl Gen {
         for h in &homes {
             let mut parts = Vec::new();
             let names: Vec<&String> = from.by_name.keys().filter(|n| self.core_home(n) == *h).collect();
-            let inc = self.includes(from, &names);
+            let mut inc = self.includes(from, &names);
+            if h == "Rust::Cellular" {
+                // `impl Tr for &&String`: a method that is left to the trait is in its module.
+                for (id, _, _) in &self.on_cells {
+                    let sig = &self.cx.sigs[self.instances[*id].callee.sig];
+                    let line = format!("include {}", type_name(&sig.trait_name));
+                    if sig.in_trait && sig.user && self.cx.is_user_trait(&sig.trait_name) && !inc.contains(&line) {
+                        inc.push(line);
+                    }
+                }
+            }
             if !inc.is_empty() {
                 parts.push(inc.join("\n"));
             }
