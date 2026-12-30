@@ -5,7 +5,6 @@
 // dev/check runs, names it. Try it next to rustc, for instance in tests/thrown_away.rs; then add it.
 
 use crate::ast::*;
-use crate::codegen::payload;
 use crate::infer::*;
 
 // Could a value with a destructor come in here and not go out again? Whatever is given by value may,

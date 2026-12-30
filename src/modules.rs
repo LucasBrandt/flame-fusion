@@ -84,10 +84,6 @@ fn opens(s: &str) -> bool {
     s == "(" || s == "[" || s == "{"
 }
 
-fn closes(s: &str) -> bool {
-    s == ")" || s == "]" || s == "}"
-}
-
 // The index just past the group that opens at `i`.
 pub fn group_end(toks: &Vec<Tok>, i: usize) -> usize {
     let mut depth = 0;

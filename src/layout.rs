@@ -3,7 +3,6 @@
 use std::collections::HashMap;
 
 use crate::ast::*;
-use crate::codegen::Gen;
 use crate::infer::*;
 use crate::names::*;
 
@@ -584,7 +583,7 @@ impl Cx {
                     "std::Path" => con("std::PathBuf"),
                     "std::OsStr" => con("std::OsString"),
                     "std::CStr" => return Err(show(t)),
-                    _ if is_slice(&of) => con1("Vec", crate::codegen::payload(&of)[0].clone()),
+                    _ if is_slice(&of) => con1("Vec", payload(&of)[0].clone()),
                     _ => args[0].clone(),
                 };
                 let variants = [self.many(&[Ty::Ref(Box::new(args[0].clone()))], busy)?, self.many(&[owned], busy)?];

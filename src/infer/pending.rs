@@ -422,7 +422,7 @@ impl Cx {
             } else if m == n && !is_borrow(&f) && !(m == "Option" && has_var(&f)) {
                 self.unify(&f, &t);
             } else if n.ends_with("NonZero") && is_int(m) {
-                if let Some(x) = crate::program::con_args(&f).first().cloned() {
+                if let Some(x) = payload(&f).first().cloned() {
                     self.unify(&x, &t);
                 }
             } else if ["Option", "Rc", "RefCell", "Cell", "Mutex", "RwLock", "OnceCell", "OnceLock", "UnsafeCell", "Poll"].contains(&m.as_str()) && (n != m || !is_con(&f, m)) {

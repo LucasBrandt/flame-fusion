@@ -2,7 +2,7 @@
 // where `i < n` was just asked, and `list[i]` needs no check inside of `for i in 0..list.len()`: such
 // things are written without the checks that they would otherwise need. When in doubt, there is nothing to say.
 use crate::ast::*;
-use crate::codegen::{payload, Gen};
+use crate::codegen::Gen;
 use crate::infer::*;
 use crate::names::*;
 use crate::parser::int_value;

@@ -1,0 +1,7 @@
+Dot(2) Dot(1)
+Line { from: -4, to: 4 } Line { from: 1, to: 2 }
+(Some(30), [None, None]) (Some(3), [Some(4), None])
+one 5
+two
+drop two
+drop one

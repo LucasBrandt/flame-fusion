@@ -41,18 +41,6 @@ fn param_key(t: &Ty) -> Option<String> {
     }
 }
 
-pub fn untag(t: &Ty) -> Ty {
-    match t {
-        Ty::Tag(_, x) => untag(x),
-        Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(|a| untag(a)).collect()),
-        Ty::Ref(x) => Ty::Ref(Box::new(untag(x))),
-        Ty::RefMut(x) => Ty::RefMut(Box::new(untag(x))),
-        Ty::Fn(args, r) => Ty::Fn(args.iter().map(|a| untag(a)).collect(), Box::new(untag(r))),
-        Ty::Proj(b, n, of) => Ty::Proj(Box::new(untag(b)), n.clone(), of.as_ref().map(|t| Box::new(untag(t)))),
-        other => other.clone(),
-    }
-}
-
 // One type parameter's bounds, `where` clauses about its projections included, as (type, bound).
 pub fn bounds_in(generics: &Vec<Generic>) -> Vec<(Ty, Ty)> {
     let mut out = Vec::new();

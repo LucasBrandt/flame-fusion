@@ -91,7 +91,6 @@ impl Cx {
                 if let Some(s) = sub {
                     self.bind_pat(s, &t, mode);
                 }
-                t = self.raw(ty);
                 // Below a reference, `mut x` is a copy, not a reference to it.
                 let by = if *kind == RefKind::Move && !*is_mut { mode } else { *kind };
                 t = self.tagged(ty);
@@ -317,7 +316,7 @@ impl Cx {
                 return Some(f);
             }
             for s in def.supers.iter().filter(|s| self.own_trait(&con_name(s))) {
-                todo.push((con_name(s), crate::program::con_args(&self.lower_in(s, &map))));
+                todo.push((con_name(s), payload(&self.lower_in(s, &map))));
             }
         }
         None

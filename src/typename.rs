@@ -3,7 +3,6 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 
 use crate::ast::{con, is_slice, Ty};
-use crate::infer::con_name;
 
 // Where everything the program declares lives, by the name it goes by in the compiler.
 #[derive(Clone, Debug, Default)]

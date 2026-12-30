@@ -197,11 +197,8 @@ impl Cx {
     pub fn resolved(&self, t: &Ty) -> Ty {
         match self.root(t) {
             Ty::Con(n, args) if n == "given" => self.resolved(&args[0]),
-            Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(|a| self.resolved(a)).collect()),
-            Ty::Ref(x) => ref_to(self.resolved(x)),
-            Ty::RefMut(x) => mut_to(self.resolved(x)),
-            Ty::Fn(args, r) => Ty::Fn(args.iter().map(|a| self.resolved(a)).collect(), Box::new(self.resolved(r))),
-            other => other.clone(),
+            open @ Ty::Proj(_, _, _) => open.clone(),
+            t => with_parts(t, &|x| self.resolved(x)),
         }
     }
 
@@ -475,7 +472,7 @@ impl Cx {
                 let mut todo = vec![tr.to_string()];
                 while let Some(def) = todo.pop().and_then(|tr| self.traits.get(&tr)) {
                     for s in &def.supers {
-                        if let Some(Ty::Con(_, to)) = crate::program::con_args(s).iter().find(|a| is_con(a, &named)) {
+                        if let Some(Ty::Con(_, to)) = payload(s).iter().find(|a| is_con(a, &named)) {
                             let map = def.generics.iter().map(|g| g.name.clone()).zip(args.iter().cloned()).collect();
                             return Some(self.renormalize(&subst(&to[0], &map)));
                         }
@@ -581,13 +578,8 @@ impl Cx {
                 let of = of.as_ref().map(|t| Box::new(self.renormalize(t)));
                 self.projection(b, name, of)
             }
-            Ty::Tag(n, x) => Ty::Tag(n.clone(), Box::new(self.renormalize(x))),
             Ty::Con(n, _) if n.starts_with("#?") => self.lower(t),
-            Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(|a| self.renormalize(a)).collect()),
-            Ty::Ref(x) => ref_to(self.renormalize(x)),
-            Ty::RefMut(x) => mut_to(self.renormalize(x)),
-            Ty::Fn(args, r) => Ty::Fn(args.iter().map(|a| self.renormalize(a)).collect(), Box::new(self.renormalize(r))),
-            other => other.clone(),
+            _ => with_parts(t, &|x| self.renormalize(x)),
         }
     }
 

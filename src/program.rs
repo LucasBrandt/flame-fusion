@@ -10,7 +10,6 @@
 //   \u{3}N\u{2}         the class for generic type N
 //   \u{5}N\u{6}x\u{7}   x, turned into trait object N
 use std::collections::{HashMap, HashSet};
-use std::rc::Rc;
 
 use crate::ast::*;
 use crate::codegen::{Gen, Kind, ELSEWHERE};
@@ -74,17 +73,6 @@ pub struct Slot {
     pub by_cell: bool,
     pub on_object: bool, // a method of the trait object, which calls the others through it
     pub by_value: bool, // the object is a `&mut i32`, a cell itself
-}
-
-// Is there a type of this name somewhere in `t`?
-fn within(t: &Ty, name: &str) -> bool {
-    match t {
-        Ty::Con(n, args) => n == name || args.iter().any(|a| within(a, name)),
-        Ty::Param(n) => n == name,
-        Ty::Ref(x) | Ty::RefMut(x) => within(x, name),
-        Ty::Fn(args, r) => args.iter().any(|a| within(a, name)) || within(r, name),
-        _ => false,
-    }
 }
 
 // Traits of std that say what for, and that a trait object can have: with their method, and what the runtime
@@ -401,7 +389,7 @@ impl Gen {
     }
 
     fn name_method(&mut self, id: usize, f: &FnDef, owner: &str, trait_name: &str, im: &ImplDef) {
-        let with_itself = im.trait_ty.as_ref().is_some_and(|t| con_args(t).iter().all(|a| con_name(a) == "Self" || show(a) == show(&im.self_ty)));
+        let with_itself = im.trait_ty.as_ref().is_some_and(|t| payload(t).iter().all(|a| con_name(a) == "Self" || show(a) == show(&im.self_ty)));
         if self.cx.sigs[id].user && with_itself && ["PartialEq", "PartialOrd", "Ord"].contains(&trait_name) && matches!(im.self_ty, Ty::Ref(_) | Ty::RefMut(_)) {
             die(im.line, &format!("`{}` for a reference, and not for what is behind it, is not supported", trait_name));
         }
@@ -459,8 +447,8 @@ impl Gen {
         let count = ids.len();
         let foreign = trait_name == "PartialEq" || trait_name == "PartialOrd";
         // `impl<S: AsRef<str>, T: AsRef<str>> PartialEq<T> for Name<S>`: another Name is a T, too.
-        let any = im.trait_ty.as_ref().is_some_and(|t| con_args(t).iter().any(|a| im.generics.iter().any(|g| g.name == con_name(a) && !within(&im.self_ty, &g.name))));
-        if foreign && !any && im.trait_ty.as_ref().map(|t| con_args(t).iter().any(|a| con_name(a) != "Self" && (con_name(a) != con_name(&self.cx.sigs[id].self_ty) || matches!(a, Ty::Ref(_) | Ty::RefMut(_)) != by_ref))).unwrap_or(false) {
+        let any = im.trait_ty.as_ref().is_some_and(|t| payload(t).iter().any(|a| im.generics.iter().any(|g| g.name == con_name(a) && !within(&im.self_ty, &g.name))));
+        if foreign && !any && im.trait_ty.as_ref().map(|t| payload(t).iter().any(|a| con_name(a) != "Self" && (con_name(a) != con_name(&self.cx.sigs[id].self_ty) || matches!(a, Ty::Ref(_) | Ty::RefMut(_)) != by_ref))).unwrap_or(false) {
             // `impl PartialEq<Other>`, or `PartialEq<&Name> for Name`: `==` itself belongs to Self against Self.
             let shown = show(&self.cx.sigs[id].params[0]);
             let refs = if by_ref { "from_ref_" } else if shown.starts_with("&&") { "ref_" } else { "" };
@@ -468,7 +456,7 @@ impl Gen {
             self.cx.rnames[id] = format!("{}_{}", f.name, arg);
             return;
         }
-        let plain_eq = base == "==" && im.trait_ty.as_ref().map(|t| con_args(t).is_empty()).unwrap_or(false);
+        let plain_eq = base == "==" && im.trait_ty.as_ref().map(|t| payload(t).is_empty()).unwrap_or(false);
         if count > 1 && !plain_eq && !base.starts_with("drop") {
             self.unnamed.insert(key, (count, base, on_user, by_ref));
         }
@@ -631,10 +619,10 @@ impl Gen {
 
     fn args_in(&mut self, t: &Ty) -> String {
         let plain = args_of(t);
-        let parts: Vec<String> = con_args(t).iter().map(|a| show(&unlabelled(a, true))).collect();
+        let parts: Vec<String> = payload(t).iter().map(|a| show(&unlabelled(a, true))).collect();
         let shown = parts.join(", ");
         if shown != plain {
-            let named = con_args(t).iter().map(names_in).sum();
+            let named = payload(t).iter().map(names_in).sum();
             self.by_closure.insert(shown.clone(), (plain, named));
         }
         shown
@@ -685,7 +673,7 @@ impl Gen {
             return;
         }
         self.for_all(|g| g.runtime_methods(tr, &t));
-        for a in con_args(&t) {
+        for a in payload(&t) {
             self.formats_as(tr, &a); // of a Wrapping, a Ref
         }
     }
@@ -771,7 +759,7 @@ impl Gen {
         }
         let method = STD_SLOTS.iter().find(|s| s.0 == tr)?.1;
         let mut found = Vec::new();
-        let mut todo = vec![(con_name(&t)[4..].to_string(), con_args(&t))];
+        let mut todo = vec![(con_name(&t)[4..].to_string(), payload(&t))];
         while let Some((name, args)) = todo.pop() {
             if name == tr && !args.is_empty() && !found.contains(&args[0]) {
                 found.push(args[0].clone());
@@ -795,7 +783,7 @@ impl Gen {
             return *k;
         }
         let mut slots: Vec<Slot> = Vec::new();
-        let mut todo = vec![(trait_name.to_string(), con_args(of))];
+        let mut todo = vec![(trait_name.to_string(), payload(of))];
         let mut done = HashSet::new();
         let mut above = Vec::new();
         while let Some((tr, args)) = todo.pop() {
@@ -833,7 +821,7 @@ impl Gen {
             }
         }
         // `impl Display for dyn Shape` is not what the value itself would print.
-        let object = &Ty::Con(format!("dyn {}", trait_name), con_args(of));
+        let object = &Ty::Con(format!("dyn {}", trait_name), payload(of));
         let mut own = false;
         for (tr, method, base) in [("Display", "fmt", "fmt"), ("Debug", "fmt", "fmt_debug"), ("PartialEq", "eq", "=="), ("PartialOrd", "partial_cmp", "partial_cmp"), ("Ord", "cmp", "cmp"), ("Hash", "hash", "hash_into")] {
             let found = if self.cx.has_impl(object, tr) { self.cx.select(object, tr, &Vec::new(), method) } else { None };
@@ -1877,38 +1865,18 @@ fn method_word(base: &str, name: &str) -> String {
     if is_word(base) { base.to_string() } else { method_ident(name) }
 }
 
-pub fn con_args(t: &Ty) -> Vec<Ty> {
-    match peel(t) {
-        Ty::Con(_, a) => a,
-        _ => Vec::new(),
-    }
-}
-
 fn args_of(t: &Ty) -> String {
-    let parts: Vec<String> = con_args(t).iter().map(|a| show(&unlabelled(a, false))).collect();
+    let parts: Vec<String> = payload(t).iter().map(|a| show(&unlabelled(a, false))).collect();
     parts.join(", ")
 }
 
-// How the checker found out that something is a function does not make it another type.
+// How many closures and kinds of iterators are still known in there.
 fn names_in(t: &Ty) -> usize {
     match t {
         Ty::Con(n, args) => (n == "closure" && args.len() == 2 && !is_con(&args[1], "?") || n == "Iter" && args.len() > 2) as usize + args.iter().map(names_in).sum::<usize>(),
         Ty::Ref(x) | Ty::RefMut(x) => names_in(x),
         Ty::Fn(args, ret) => args.iter().map(names_in).sum::<usize>() + names_in(ret),
         _ => 0,
-    }
-}
-
-fn unlabelled(t: &Ty, closures: bool) -> Ty {
-    match t {
-        Ty::Con(n, args) if !closures && n == "Iter" && args.len() > 2 => con1("Iter", unlabelled(&args[0], closures)),
-        // But two closures are two types, where they have a size and an address.
-        Ty::Con(n, args) if closures && n == "closure" && args.len() == 2 && !is_con(&args[1], "?") => Ty::Con(n.clone(), vec![unlabelled(&args[0], closures), args[1].clone()]),
-        Ty::Con(n, args) if mark_of(n, args) == Mark::Code => unlabelled(&args[0], closures),
-        Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(|a| unlabelled(a, closures)).collect()),
-        Ty::Ref(x) => ref_to(unlabelled(x, closures)),
-        Ty::RefMut(x) => mut_to(unlabelled(x, closures)),
-        other => other.clone(),
     }
 }
 

@@ -610,7 +610,7 @@ impl Cx {
         let mut told: Vec<(usize, Ty)> = Vec::new();
         for b in self.promises(tag) {
             if con_name(&b) == tr && !told.iter().any(|t| t.1 == b) {
-                told.push((self.select(recv, &tr, &crate::program::con_args(&b), name)?, b));
+                told.push((self.select(recv, &tr, &payload(&b), name)?, b));
             }
         }
         if told.len() < 2 {
@@ -619,7 +619,7 @@ impl Cx {
         if let Some(t) = first {
             told.retain(|(id, b)| {
                 let s = &self.sigs[*id];
-                let given = if s.in_trait { s.generics.iter().cloned().zip(crate::program::con_args(b)).collect() } else { HashMap::new() };
+                let given = if s.in_trait { s.generics.iter().cloned().zip(payload(b)).collect() } else { HashMap::new() };
                 s.params.first().is_none_or(|p| self.matches(&subst(p, &given), t, &mut HashMap::new()))
             });
         }
@@ -698,10 +698,6 @@ impl Cx {
         self.traits.contains_key(name) && !self.std_traits.contains(name)
     }
 
-    pub fn inst_ret(&self, c: &Callee) -> Ty {
-        self.full(&self.sigs[c.sig].ret)
-    }
-
     // The program's own impls of an operator for `t`. A method that happens to be called `mul` but
     // belongs to another trait is no operator.
     pub(super) fn operator(&self, t: &Ty, method: &str) -> Vec<usize> {
@@ -713,7 +709,7 @@ impl Cx {
 
     // What `t` uses for one particular trait's method, whatever else shares the name.
     pub fn callee_in(&mut self, t: &Ty, of: &Ty, name: &str) -> Option<Callee> {
-        let (tr, args) = (con_name(of), crate::program::con_args(of));
+        let (tr, args) = (con_name(of), payload(of));
         let ids = self.lookup_all(t, name).into_iter().filter(|i| self.sigs[*i].trait_name == tr).collect::<Vec<_>>();
         // `impl Conv<u8> for S` and `impl Conv<u16> for S`
         let fits = |i: &&usize| !self.sigs[**i].in_trait && self.args_fit(&tr, &self.sigs[**i].trait_args, &args, t, &mut HashMap::new());
@@ -732,7 +728,7 @@ impl Cx {
     pub fn supers_of(&self, name: &str, args: &[Ty]) -> Vec<(String, Vec<Ty>)> {
         let Some(def) = self.traits.get(name) else { return Vec::new() };
         let map: HashMap<String, Ty> = def.generics.iter().map(|g| g.name.clone()).zip(args.iter().cloned()).collect();
-        def.supers.iter().map(|s| (con_name(s), crate::program::con_args(&self.lower_in(s, &map)))).collect()
+        def.supers.iter().map(|s| (con_name(s), payload(&self.lower_in(s, &map)))).collect()
     }
 
     // Like lookup, but keeps every candidate: impls first, then trait defaults.

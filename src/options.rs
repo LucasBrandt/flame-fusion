@@ -2,7 +2,7 @@
 // Some(x) = list.pop()` becomes `while (x = list.pop)`, and `map.get(k)?` becomes `map[k] || (return None)`.
 // This is for the methods of std that programs call all the time, and for items that are never nil or false.
 use crate::ast::*;
-use crate::codegen::{payload, Gen};
+use crate::codegen::Gen;
 use crate::infer::*;
 use crate::names::*;
 use crate::places::plain;

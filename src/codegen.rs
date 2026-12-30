@@ -275,36 +275,7 @@ fn has_let(e: &Expr) -> bool {
     }
 }
 
-pub fn payload(t: &Ty) -> Vec<Ty> {
-    match peel(t) {
-        Ty::Con(_, args) => args,
-        _ => Vec::new(),
-    }
-}
-
 const BORROWS: [&str; 6] = ["borrow", "borrow_mut", "try_borrow", "try_borrow_mut", "with_borrow", "with_borrow_mut"];
-
-// Is this a `&mut T`, perhaps behind further references?
-fn is_nonzero(t: &Ty) -> bool {
-    is_con(t, "std::NonZero")
-}
-
-fn holds_mut(t: &Ty) -> bool {
-    match t {
-        Ty::RefMut(_) => true,
-        Ty::Ref(x) => holds_mut(x),
-        _ => false,
-    }
-}
-
-fn has_mut(t: &Ty) -> bool {
-    match t {
-        Ty::RefMut(_) => true,
-        Ty::Ref(x) => has_mut(x),
-        Ty::Con(_, args) => args.iter().any(has_mut),
-        _ => false,
-    }
-}
 
 impl Gen {
     // ---- functions ----
@@ -620,12 +591,7 @@ impl Gen {
     }
 
     fn binds_mut(&self, p: &Pat) -> bool {
-        match &p.kind {
-            PatKind::Bind(_, _, _, sub) => self.cx.ref_binds.get(&p.id) == Some(&RefKind::Mut) || sub.as_ref().map(|s| self.binds_mut(s)).unwrap_or(false),
-            PatKind::Tuple(items) | PatKind::Slice(items) | PatKind::TupleStruct(_, items) | PatKind::Or(items) => items.iter().any(|i| self.binds_mut(i)),
-            PatKind::Struct(_, fields) => fields.iter().any(|f| self.binds_mut(&f.pat)),
-            _ => false,
-        }
+        p.has(&|x| matches!(x.kind, PatKind::Bind(_, _, _, _)) && self.cx.ref_binds.get(&x.id) == Some(&RefKind::Mut))
     }
 
     // Is this known, that references to a type have an identity, or one of the other things that only show while
@@ -1474,38 +1440,8 @@ fn is_fn(t: &Ty) -> bool {
     }
 }
 
-fn strip_ref(t: &Ty) -> Ty {
-    match t {
-        Ty::Ref(x) | Ty::RefMut(x) => *x.clone(),
-        other => other.clone(),
-    }
-}
-
-fn has_slice(t: &Ty) -> bool {
-    match t {
-        Ty::Ref(x) => is_slice(x) || has_slice(x),
-        Ty::Con(_, args) => args.iter().any(has_slice),
-        _ => false,
-    }
-}
-
-fn has_str(t: &Ty) -> bool {
-    match t {
-        Ty::Ref(x) => is_mark(x, "str") || has_str(x),
-        Ty::Con(_, args) => args.iter().any(has_str),
-        _ => false,
-    }
-}
-
 fn is_digits(s: &str) -> bool {
     !s.is_empty() && s.chars().all(|c| c.is_ascii_digit())
 }
 
-// How many references are around something.
-fn layers(t: &Ty) -> usize {
-    match t {
-        Ty::Ref(x) | Ty::RefMut(x) => 1 + layers(x),
-        _ => 0,
-    }
-}
 

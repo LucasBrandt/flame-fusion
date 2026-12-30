@@ -7,7 +7,6 @@ use crate::ast::*;
 use crate::codegen::float_limit;
 use crate::infer::*;
 use crate::names::{int_bits, is_signed};
-use crate::program::con_args;
 
 const CLEVER: &str = "this constant is too clever to use in a type";
 const FUEL: usize = 4_000_000;
@@ -622,7 +621,7 @@ impl Cx {
             let Some(t) = env.get(&g.name).cloned() else { continue };
             for b in &g.bounds {
                 let Some((_, have)) = room.known.iter().find(|(k, h)| *k == t && con_name(h) == con_name(b)) else { continue };
-                for (want, have) in con_args(b).iter().zip(con_args(have)) {
+                for (want, have) in payload(b).iter().zip(payload(have)) {
                     let name = con_name(want);
                     if !env.contains_key(&name) && f.generics.iter().any(|g| g.name == name) {
                         env.insert(name, have);

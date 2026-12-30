@@ -726,7 +726,7 @@ impl Gen {
             for x in [t.clone(), own] {
                 if let Some(c) = self.cx.callee(&x, "into_iter", &Vec::new()) {
                     let sig = &self.cx.sigs[c.sig];
-                    let ret = self.cx.full(&crate::infer::subst(&sig.ret, &HashMap::new()));
+                    let ret = self.cx.full(&subst(&sig.ret, &HashMap::new()));
                     let name = self.name_ref(&c);
                     let out = if self.takes_cell(&c) { format!("Rust.on({}) {{ |x, me| x.{}(me) }}", s, name) } else { format!("{}.{}", atom(s), name) };
                     return if con_name(&ret) == "Iter" || con_name(&ret) == "_" { out } else { format!("Rust.iter({})", out) };

@@ -242,12 +242,8 @@ impl Gen {
         }
         if !sig.user && args.len() == 1 && sig.name == "copy_from_slice" {
             let whole = strip(&self.cx.full(&c.self_ty));
-            let have = self.cx.item_of(&self.cx.types[args[0].id]).map(|t| self.cx.full(&t));
-            if let (Some(have), Some(own)) = (have, self.cx.item_of(&whole)) {
-                let own = self.cx.full(&own);
-                if sig.name == "copy_from_slice" && !scalar(&own) {
-                    vals[0] = self.dup_with(&vals[0], &whole, "deep_dup");
-                }
+            if self.cx.item_of(&whole).is_some_and(|own| !scalar(&self.cx.full(&own))) {
+                vals[0] = self.dup_with(&vals[0], &whole, "deep_dup");
             }
         }
         // These clone what they are given.

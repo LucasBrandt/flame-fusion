@@ -38,12 +38,7 @@ struct Finder<'a> {
 
 fn collect(p: &Pat, out: &mut HashSet<usize>) {
     out.insert(p.id);
-    match &p.kind {
-        PatKind::Bind(_, _, _, Some(x)) | PatKind::Ref(x) => collect(x, out),
-        PatKind::Tuple(l) | PatKind::Slice(l) | PatKind::TupleStruct(_, l) | PatKind::Or(l) => l.iter().for_each(|x| collect(x, out)),
-        PatKind::Struct(_, l) => l.iter().for_each(|x| collect(&x.pat, out)),
-        _ => {}
-    }
+    p.parts().into_iter().for_each(|x| collect(x, out));
 }
 
 fn collect_block(b: &Block, out: &mut HashSet<usize>) {

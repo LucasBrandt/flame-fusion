@@ -68,11 +68,7 @@ impl Cx {
                 let of = if let Ty::Con(p, _) = b.as_ref() { self.declared_trait(p, name).filter(|t| self.is_user_trait(&con_name(t))) } else { None };
                 Ty::Proj(Box::new(self.with_traits(b)), name.clone(), of.map(Box::new))
             }
-            Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(|a| self.with_traits(a)).collect()),
-            Ty::Ref(x) => ref_to(self.with_traits(x)),
-            Ty::RefMut(x) => mut_to(self.with_traits(x)),
-            Ty::Fn(args, r) => Ty::Fn(args.iter().map(|a| self.with_traits(a)).collect(), Box::new(self.with_traits(r))),
-            other => other.clone(),
+            _ => with_parts(t, &|x| self.with_traits(x)),
         }
     }
 
@@ -233,10 +229,10 @@ impl Cx {
             Ty::RefMut(_) if name == "into_iter" => "IterMut".to_string(),
             _ => camel(name),
         };
-        let unsure = name == "into_iter" && matches!(&item, Ty::Ref(_) | Ty::RefMut(_)) && crate::program::con_args(&from).iter().any(|a| matches!(self.shallow(a), Ty::Ref(_) | Ty::RefMut(_) | Ty::Var(_)));
+        let unsure = name == "into_iter" && matches!(&item, Ty::Ref(_) | Ty::RefMut(_)) && payload(&from).iter().any(|a| matches!(self.shallow(a), Ty::Ref(_) | Ty::RefMut(_) | Ty::Var(_)));
         let kind = match from_name.as_str() {
             _ if unsure => return r,
-            "Iter" if name == "into_iter" || name == "clone" => match crate::program::con_args(&from).get(2) {
+            "Iter" if name == "into_iter" || name == "clone" => match payload(&from).get(2) {
                 Some(k) => con_name(k),
                 None => return r,
             },

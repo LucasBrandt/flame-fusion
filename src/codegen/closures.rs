@@ -132,15 +132,10 @@ impl Gen {
 
     // Does this pattern take anything out of what it looks at?
     pub(super) fn takes_some(&self, p: &Pat) -> bool {
-        match &p.kind {
-            PatKind::Bind(_, _, by, sub) => {
-                let t = self.cx.full(&self.cx.types[p.id]);
-                *by == RefKind::Move && !self.cx.ref_binds.contains_key(&p.id) && matches!(t, Ty::Con(_, _)) && !self.cx.is_copy(&t) || sub.as_ref().is_some_and(|s| self.takes_some(s))
-            }
-            PatKind::Tuple(items) | PatKind::Slice(items) | PatKind::TupleStruct(_, items) | PatKind::Or(items) => items.iter().any(|i| self.takes_some(i)),
-            PatKind::Struct(_, fields) => fields.iter().any(|f| self.takes_some(&f.pat)),
-            _ => false,
-        }
+        p.has(&|x| {
+            let t = self.cx.full(&self.cx.types[x.id]);
+            matches!(x.kind, PatKind::Bind(_, _, RefKind::Move, _)) && !self.cx.ref_binds.contains_key(&x.id) && matches!(t, Ty::Con(_, _)) && !self.cx.is_copy(&t)
+        })
     }
 
     // What a pattern has a closure take of a place of type `t`: the paths, and if a copy will do. `_` takes

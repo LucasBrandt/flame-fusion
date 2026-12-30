@@ -2,40 +2,21 @@
 use super::*;
 
 pub(super) fn has_binds(p: &Pat) -> bool {
-    match &p.kind {
-        PatKind::Bind(_, _, _, _) => true,
-        PatKind::Tuple(ps) | PatKind::Slice(ps) | PatKind::Or(ps) => ps.iter().any(|p| has_binds(p)),
-        PatKind::TupleStruct(_, ps) => ps.iter().any(|p| has_binds(p)),
-        PatKind::Struct(_, fs) => fs.iter().any(|f| has_binds(&f.pat)),
-        PatKind::Ref(p) => has_binds(p),
-        _ => false,
-    }
+    p.has(&|x| matches!(x.kind, PatKind::Bind(_, _, _, _)))
 }
 
 // Does it say `ref`?
 pub(super) fn binds_by_ref(p: &Pat) -> bool {
-    match &p.kind {
-        PatKind::Bind(_, _, by, sub) => *by != RefKind::Move || sub.as_ref().is_some_and(|s| binds_by_ref(s)),
-        PatKind::Tuple(ps) | PatKind::Slice(ps) | PatKind::TupleStruct(_, ps) | PatKind::Or(ps) => ps.iter().any(binds_by_ref),
-        PatKind::Struct(_, fs) => fs.iter().any(|f| binds_by_ref(&f.pat)),
-        _ => false,
-    }
+    p.has(&|x| matches!(&x.kind, PatKind::Bind(_, _, by, _) if *by != RefKind::Move))
 }
 
 pub(super) fn walk_binds(p: &Pat, f: &mut dyn FnMut(&Pat, &str)) {
-    match &p.kind {
-        PatKind::Bind(name, _, _, sub) => {
-            f(p, name);
-            if let Some(s) = sub {
-                walk_binds(s, f);
-            }
-        }
-        PatKind::Tuple(ps) | PatKind::Slice(ps) | PatKind::TupleStruct(_, ps) => ps.iter().for_each(|p| walk_binds(p, f)),
-        PatKind::Struct(_, fs) => fs.iter().for_each(|x| walk_binds(&x.pat, f)),
-        PatKind::Or(ps) => walk_binds(&ps[0], f),
-        PatKind::Ref(p) => walk_binds(p, f),
-        _ => {}
+    if let PatKind::Bind(name, _, _, _) = &p.kind {
+        f(p, name);
     }
+    // Alternatives all bind the same.
+    let some = if let PatKind::Or(_) = &p.kind { 1 } else { usize::MAX };
+    p.parts().into_iter().take(some).for_each(|x| walk_binds(x, f));
 }
 
 // Does it say `_` somewhere below the top?
@@ -48,8 +29,6 @@ pub(super) fn has_wild(p: &Pat) -> bool {
     }
 }
 
-// `A(x) | B(x)` nested anywhere: every way to pick one alternative each time. If the pattern has any
-// variables, Ruby does not allow `_` in alternatives either.
 // `a | b | c`, one by one.
 pub(super) fn either(p: &Pat) -> Vec<&Pat> {
     match &p.kind {
@@ -58,6 +37,8 @@ pub(super) fn either(p: &Pat) -> Vec<&Pat> {
     }
 }
 
+// `A(x) | B(x)` nested anywhere: every way to pick one alternative each time. If the pattern has any
+// variables, Ruby does not allow `_` in alternatives either.
 pub(super) fn spread(p: &Pat) -> Vec<Pat> {
     spread_in(p, has_binds(p))
 }

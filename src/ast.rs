@@ -129,6 +129,23 @@ pub struct Pat {
     pub kind: PatKind,
 }
 
+impl Pat {
+    // The patterns right inside this one.
+    pub fn parts(&self) -> Vec<&Pat> {
+        match &self.kind {
+            PatKind::Tuple(ps) | PatKind::Slice(ps) | PatKind::TupleStruct(_, ps) | PatKind::Or(ps) => ps.iter().collect(),
+            PatKind::Struct(_, fs) => fs.iter().map(|f| &f.pat).collect(),
+            PatKind::Ref(p) | PatKind::Bind(_, _, _, Some(p)) => vec![p],
+            _ => Vec::new(),
+        }
+    }
+
+    // Is this one, or one anywhere inside it, `wanted`?
+    pub fn has(&self, wanted: &dyn Fn(&Pat) -> bool) -> bool {
+        wanted(self) || self.parts().into_iter().any(|p| p.has(wanted))
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct FieldPat {
     pub name: String,
