@@ -960,6 +960,15 @@ impl Gen {
     }
 
     // Size and alignment, for capacities: how far a Vec grows depends on them.
+    // Can a list of the one be taken for a list of the other?
+    fn sizes_agree(&self, a: &Ty, b: &Ty) -> bool {
+        let holds = |a: &Ty, b: &Ty| is_con(a, "MaybeUninit") && show(&payload(a)[0]) == show(b);
+        match (self.cx.layout_of(a), self.cx.layout_of(b)) {
+            (Ok(x), Ok(y)) => x.size == y.size,
+            _ => holds(a, b) || holds(b, a),
+        }
+    }
+
     pub(super) fn bytes_of(&mut self, t: &Ty) -> (usize, usize) {
         match self.cx.layout_of(t) {
             Ok(l) => (l.size, l.align),
@@ -1020,6 +1029,16 @@ impl Gen {
                 let given: Vec<String> = names.iter().enumerate().map(|(i, n)| self.seen_as(n, &b[i], &a[i])).collect();
                 let made = self.seen_as(&format!("f.({})", given.join(", ")), &r, &s);
                 return format!("{}.then {{ |f| ->({}) {{ {} }} }}", atom(x), names.join(", "), made);
+            }
+        }
+        // `Vec<MaybeUninit<T>>` as `Vec<T>`, or a reference to one.
+        let (a, b) = (strip(from), strip(to));
+        let lists = |t: &Ty| is_con(t, "Vec") && !is_slice(t);
+        if lists(&a) && lists(&b) && !is_own(from) && !is_own(to) && matches!(from, Ty::Con(_, _)) == matches!(to, Ty::Con(_, _)) {
+            let (a, b) = (payload(&a)[0].clone(), payload(&b)[0].clone());
+            if show(&a) != show(&b) && self.sizes_agree(&a, &b) {
+                let how = if matches!(from, Ty::Con(_, _)) { "Rust.list_into" } else { "Rust::ListAs.over" };
+                return format!("{}({}, {}, {})", how, x, self.type_ref(&a), self.type_ref(&b));
             }
         }
         let mut parts = Vec::new();

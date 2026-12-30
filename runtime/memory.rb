@@ -1118,6 +1118,43 @@ module Rust
     def fmt_debug(f) = f.write_str("MaybeUninit<#{@layout.name[/<(.*)>/, 1]}>")
   end
 
+  # A `&mut Vec<MaybeUninit<T>>` as a `&mut Vec<T>`: what changes in it changes in the list it stands for, too.
+  class ListAs < Array
+    def self.over(base, from, to) = new.see(base, from, to)
+
+    def see(base, from, to)
+      @base, @from, @to = base, from, to
+      @old = {}.compare_by_identity
+      base.each do |x|
+        y = Rust.item_as(x, from, to)
+        @old[y] = x if to.in_place? || y.equal?(x)
+        Array.instance_method(:push).bind_call(self, y)
+      end
+      self
+    end
+
+    def allot(caps) = (@base.allot(caps); self)
+    def caps = @base.caps
+    def original(y) = @old[y] || Rust.item_as(y, @to, @from).tap { |x| @old[y] = x if @to.in_place? }
+    def <<(y) = (@base << original(y); super)
+    def push(*all) = (@base.push(*all.map { |y| original(y) }); super)
+    def pop(...) = (@base.pop(...); super)
+
+    def []=(*where, y)
+      super
+      where.size == 1 && where[0].is_a?(Integer) ? @base[where[0]] = original(y) : @base.replace(map { |x| original(x) })
+    end
+
+    %i[append prepend shift unshift insert concat replace clear delete delete_at delete_if reject! select! filter! keep_if slice!
+       map! collect! sort! sort_by! uniq! reverse! rotate! shuffle! fill compact!].each do |name|
+      define_method(name) do |*args, &f|
+        super(*args, &f)
+      ensure
+        @base.replace(map { |y| original(y) })
+      end
+    end
+  end
+
   class Iter
     # What is left, as part of what it came from.
     def rest_slice = into_slice
@@ -2111,6 +2148,20 @@ module Rust
     def reinterpret(x, from, to)
       return x if from.same?(to)
       Mem.alloc(from.size, from.align, from => x).load(0, to).then { |y| y.frozen? && to.in_place? ? y.deep_dup : y }
+    end
+
+    # One item of a list as another type. A MaybeUninit that nothing was written to stays one: nobody may look at it.
+    def item_as(x, from, to)
+      return x if x.is_a?(Raw) && x.memory.slots.empty?
+      reinterpret(x, from, to)
+    end
+
+    # A whole Vec as one of another type, with the same memory.
+    def list_into(list, from, to)
+      mem = Mem.buffer_of(list)
+      items = list.map { |x| item_as(x, from, to) }
+      mem.slots[0] = [Mem::Buffer.new(to), mem.slots[0][1]] if mem&.slots&.dig(0, 0).is_a?(Mem::Buffer)
+      list.replace(items)
     end
 
     def reinterpret_at(p, to) = p.cast(to).read.then { |y| y.frozen? && to.in_place? ? y.deep_dup : y }
