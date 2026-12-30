@@ -344,36 +344,15 @@ forever: `Limit.run` and `Limit.both` in `tests/limit.rb` instead of `Open3`.
 
 Each with a program that shows it. Take one out when it is fixed.
 
-- An item of a list that was reached by `get` and not by a pointer or `&list[i]` does not know what it is part of, so its
-  address, or that of something in it, is not one within the list: `&w.get(1).unwrap().x as *const u8 as usize` minus
-  `w.as_ptr() as usize` (slab's `key_of`). `Rust.linked` is how it could, but goes through the whole list.
-- `stringify!($i($i))` with an `$i:ident` lacks the space in `a (a)`; an empty `$v:vis` in front of something prints one
-  space less.
-- A repetition in a macro stops where one more token shows that it has to; rustc looks at all ways at once.
-- `stringify!` through nested `macro_rules!` spaces some things as rustc does not (`- 1` and `< i8 > :: MIN` there), and
-  never breaks lines, which rustc does in long expressions.
-- Of an iterator over a consumed Vec, `v.into_iter().map(f).zip(shorter)` calls `f` once more in std when it finds
-  the other side at its end; here only if the items are not Copy or the program clones iterators.
-- `println!("{:?} {}", cell, cell.borrow_mut())` shows `<borrowed>` in std, the value here: a borrow that nobody
-  else could notice is not recorded.
 - In a program that looks at memory, `let p = o` with an `Option` of a Copy closure moves it if anything in the program has a
   destructor (`dev/shake modes low`: closures_in_options; reference_cells is another one).
-- `--low` programs: `[vec![1], vec![2]].join(&[7, 8][..])` puts the separator in as one item. Silent.
-- `write!(w, "{:05.1}", 2.25)` with a `fmt::Write` of the program's own: std first writes an empty sign, we do not.
-- A BTreeMap that became empty does not refuse `range(5..1)`; std's still has a root, and does.
-- `sort_by(|a, _| ..)`, which looks at one side only: another order than std's.
-- `&"日本語"[1..=9]` panics with another message.
-- Comparing an `Rc<T>` with its clone calls `eq` even if `T: Eq`; std sees that they are the same.
-- `Location::caller()` in a constant is `<unknown>`. A `#[track_caller]` function as a `dyn Fn` sees its own line there and not
-  one of `core/src/ops/function.rs`.
+- A `#[track_caller]` function as a `dyn Fn` or a pointer sees its own line and not one of `core/src/ops/function.rs`. A RefCell that a
+  derived `clone` finds borrowed blames whoever called that, not the `Clone` in the `derive`.
 - The size of a future, and of a closure whose parts are not known, is made up (`Cx::layout_of`, `made_up`). Crates ask for it to
   decide between keeping one in place and in a Box (tokio), and any answer does as long as it is always the same; so a dependency gets one,
   while the program itself is refused. A crate that prints such a size, or hands it on to be printed, prints another than rustc's.
 - `TypeId` and `Any` see no difference between function and object types that differ only in lifetimes.
-- A closure that never returns, `|| panic!()`, returns `()` to `type_name` and not `!`. An alias that is called like a primitive
-  type is ignored.
-- `flat_map` over arrays does not know its exact `size_hint`; `[(); usize::MAX]` has no `windows` or `chunks`.
-- A pointer to a list of another type of the same size, such as `*mut bool` into a `[u8]`, copies values and not bytes.
+- A closure that never returns, `|| panic!()`, returns `()` to `type_name` and not `!`.
 - Procedural macros: a doc comment in a `TokenStream` prints as `#[doc = r" x"]`, in rustc as `/// x`; and two streams put
   together (`a.extend(b)`) print with a space where they meet, in rustc without.
 - On macOS the system refuses `set_read_timeout` on a socket whose other end is gone (EINVAL); here a timeout is kept in Ruby, so
@@ -381,9 +360,7 @@ Each with a program that shows it. Take one out when it is fixed.
 - Backtraces list Ruby's frames. Which ones rustc has depends on what was inlined, and std promises nothing about them.
 - A crate's own `overflow-checks` holds for its own arithmetic, but not for what it calls of std (`iter.sum()`). In an optimized
   build rustc inlines small functions into other crates, where the setting of those counts.
-- Two `&0u8` in a program are two places; rustc has one.
-- A key's own `cmp` or destructor that panics while a BTreeMap or BTreeSet is collected or a BinaryHeap made from a Vec: which
-  of the others are dropped, and in which order, is not as in std.
-- An array that a pattern takes apart (`let [x, _] = a;`) is dropped back to front by rustc wherever that has not happened yet,
-  say because something panicked before; here front to back.
+- An array that a pattern takes apart (`let [x, _] = a;`) in one branch only is dropped from where the pattern left off (`b c d a`) by rustc
+  even if the program took the other branch; here from the front.
+- After a panic in a closure under `zip`, while `next_back` was cutting the longer side to length, how much is left of it.
 - `&1 as &dyn Q` where `impl Q for <dyn Q as Mirror>::Assoc` is i32's, for `dev/ui`'s ambiguity-vtable-segfault dyn's.
