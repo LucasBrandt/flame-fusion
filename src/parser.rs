@@ -806,11 +806,11 @@ impl Parser {
     }
 
     // The same for what is only seen in some module: gives which, unless it is seen from further away. Std's
-    // files are not that careful.
+    // files are not that careful: there `pub(crate)` is for what the real one does not have, so that no program sees it.
     fn secret(&mut self) -> Option<usize> {
         let (vis, at) = visibility(&self.toks, self.pos);
         self.pos = at;
-        if vis > 0 || self.mods.krate > self.mods.main {
+        if vis > 0 && (vis > 1 || self.mods.krate <= self.mods.main) || vis == 0 && self.mods.krate > self.mods.main {
             return None;
         }
         let mut home = self.cur;

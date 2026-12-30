@@ -592,8 +592,39 @@ module Rust
       try { patiently(io, :write) { manner(io)[:nonblocking] ? io.write_nonblock(data) : io.syswrite(data) } }
     end
 
-    def adopt(fd) = IO.for_fd(fd, File.for_fd(fd, autoclose: false).then { |f| f.fcntl(3) & 3 }).tap(&:binmode)
-    def release(io) = (io.autoclose = false; io.fileno)
+    # What was open when its number was asked for: whoever makes something of the number has that socket's timeouts again.
+    KNOWN = {}
+
+    def number(io) = io.fileno.tap { |fd| KNOWN[fd] = manner(io) }
+    def release(io) = (io.autoclose = false; number(io))
+
+    def adopt(fd, strict)
+      raw = ::File.for_fd(fd, autoclose: false)
+      if raw.stat.socket?
+        require "socket"
+        io = ::Socket.for_fd(fd)
+      else
+        io = (raw.stat.file? ? ::File : ::IO).for_fd(fd, raw.fcntl(3) & 3) # F_GETFL
+      end
+      io.binmode
+      io.instance_variable_set(:@manner, KNOWN.delete(fd) || (raw.fcntl(3) & ::File::NONBLOCK == 0 ? {} : { nonblocking: true }))
+      io
+    rescue Errno::EBADF
+      Missing.new(fd, strict)
+    end
+
+    # A number that nothing is open under. Nobody notices before it is used.
+    class Missing
+      attr_reader :fileno
+      attr_writer :autoclose
+
+      def initialize(fd, strict) = (@fileno, @strict = fd, strict)
+      def closed? = !@strict
+      def close = Rust.abort_with("fatal runtime error: IO Safety violation: owned file descriptor already closed, aborting")
+      def dup = raise(Errno::EBADF)
+      def method_missing(*, **) = raise(Errno::EBADF)
+      def respond_to_missing?(*) = true
+    end
     def close(io) = (io.close unless io.closed?; nil)
     def pipe = try { Tuple[*IO.pipe(binmode: true)] }
     def duplicate(io) = try { manner(io); io.dup }

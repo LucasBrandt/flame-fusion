@@ -1225,14 +1225,6 @@ impl TcpStream {
     pub fn take_error(&self) -> io::Result<Option<io::Error>> {
         error_of(&self.handle)
     }
-
-    pub fn handle(&self) -> &Handle {
-        &self.handle
-    }
-
-    pub fn of_handle(handle: Handle) -> TcpStream {
-        TcpStream { handle }
-    }
 }
 
 impl fmt::Debug for TcpStream {
@@ -1361,14 +1353,6 @@ impl TcpListener {
     pub fn take_error(&self) -> io::Result<Option<io::Error>> {
         error_of(&self.handle)
     }
-
-    pub fn handle(&self) -> &Handle {
-        &self.handle
-    }
-
-    pub fn of_handle(handle: Handle) -> TcpListener {
-        TcpListener { handle }
-    }
 }
 
 impl fmt::Debug for TcpListener {
@@ -1489,14 +1473,6 @@ impl UdpSocket {
 
     pub fn take_error(&self) -> io::Result<Option<io::Error>> {
         error_of(&self.handle)
-    }
-
-    pub fn handle(&self) -> &Handle {
-        &self.handle
-    }
-
-    pub fn of_handle(handle: Handle) -> UdpSocket {
-        UdpSocket { handle }
     }
 }
 

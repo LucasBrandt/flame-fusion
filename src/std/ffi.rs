@@ -244,7 +244,7 @@ pub struct IntoStringError {
 
 #[cfg(low)]
 impl CStr {
-    pub fn literal(all: &[u8]) -> &CStr {
+    pub(crate) fn literal(all: &[u8]) -> &CStr {
         &CStr { all }
     }
 

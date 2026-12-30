@@ -1952,7 +1952,7 @@ pub struct PipeWriter {
 }
 
 impl PipeReader {
-    pub fn handle(&self) -> &Handle {
+    pub(crate) fn handle(&self) -> &Handle {
         &self.handle
     }
 
@@ -1962,7 +1962,7 @@ impl PipeReader {
 }
 
 impl PipeWriter {
-    pub fn handle(&self) -> &Handle {
+    pub(crate) fn handle(&self) -> &Handle {
         &self.handle
     }
 

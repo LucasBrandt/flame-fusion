@@ -263,7 +263,7 @@ pub mod unix {
         use std::fmt;
         use std::io::{self, check, close, Handle, IoSlice, IoSliceMut, Read, Write};
         use std::net::{self, Shutdown};
-        use std::os::fd::{AsRawFd, number};
+        use std::os::fd::number;
         use std::path::{Path, PathBuf};
         use std::time::Duration;
 
@@ -391,12 +391,6 @@ pub mod unix {
                     d.field("peer", &a);
                 }
                 d.finish()
-            }
-        }
-
-        impl AsRawFd for UnixStream {
-            fn as_raw_fd(&self) -> i32 {
-                number(&self.handle)
             }
         }
 
@@ -565,12 +559,6 @@ pub mod unix {
             }
         }
 
-        impl AsRawFd for UnixDatagram {
-            fn as_raw_fd(&self) -> i32 {
-                number(&self.handle)
-            }
-        }
-
         pub struct UnixListener {
             handle: Handle,
         }
@@ -620,12 +608,6 @@ pub mod unix {
                     d.field("local", &a);
                 }
                 d.finish()
-            }
-        }
-
-        impl AsRawFd for UnixListener {
-            fn as_raw_fd(&self) -> i32 {
-                number(&self.handle)
             }
         }
 
@@ -718,14 +700,17 @@ pub mod unix {
 pub mod fd {
     use std::fmt;
     use std::fs::File;
-    use std::io::{self, Handle, Stderr, Stdin, Stdout};
+    use std::io::{self, Handle, PipeReader, PipeWriter, Stderr, StderrLock, Stdin, StdinLock, Stdout, StdoutLock};
     use std::marker::PhantomData;
+    use std::net::{TcpListener, TcpStream, UdpSocket};
+    use std::os::unix::net::{UnixDatagram, UnixListener, UnixStream};
+    use std::process::{ChildStderr, ChildStdin, ChildStdout, Stdio};
 
     pub type RawFd = i32;
 
-    #[rb("$1.fileno")]
+    #[rb("Rust::Sys.number($1)")]
     pub fn number(h: &Handle) -> i32;
-    #[rb("Rust::Sys.adopt($1)")]
+    #[rb("Rust::Sys.adopt($1, $O)")]
     pub fn adopt(fd: i32) -> Handle;
     #[rb("Rust::Sys.release($1)")]
     pub fn release(h: &Handle) -> i32;
@@ -800,6 +785,25 @@ pub mod fd {
         }
     }
 
+    // What a pointer leads to has the number.
+    macro_rules! leads {
+        ($($p:ident)*) => { $(
+            impl<T: AsRawFd> AsRawFd for $p<T> {
+                fn as_raw_fd(&self) -> i32 {
+                    T::as_raw_fd(self)
+                }
+            }
+
+            impl<T: AsFd + ?Sized> AsFd for $p<T> {
+                fn as_fd(&self) -> BorrowedFd<'_> {
+                    T::as_fd(self)
+                }
+            }
+        )* };
+    }
+    leads! { Box Rc Arc }
+
+    // Something that has a number, and goes on having it.
     macro_rules! lends {
         ($($t:ty)*) => { $(
             impl AsFd for $t {
@@ -809,7 +813,64 @@ pub mod fd {
             }
         )* };
     }
-    lends! { BorrowedFd<'_> OwnedFd File Stdin Stdout Stderr }
+    lends! { BorrowedFd<'_> OwnedFd Stdin Stdout Stderr StdinLock<'_> StdoutLock<'_> StderrLock<'_> }
+
+    // Something that is open until it is dropped, or gives that away.
+    macro_rules! owns {
+        ($($t:ident)*) => { $(
+            lends! { $t }
+
+            impl AsRawFd for $t {
+                fn as_raw_fd(&self) -> i32 {
+                    number(&self.handle)
+                }
+            }
+
+            impl IntoRawFd for $t {
+                fn into_raw_fd(self) -> i32 {
+                    let fd = release(&self.handle);
+                    std::mem::forget(self);
+                    fd
+                }
+            }
+
+            impl From<$t> for OwnedFd {
+                fn from(x: $t) -> OwnedFd {
+                    OwnedFd { handle: adopt(x.into_raw_fd()) }
+                }
+            }
+
+            impl From<OwnedFd> for $t {
+                fn from(fd: OwnedFd) -> $t {
+                    $t { handle: adopt(fd.into_raw_fd()) }
+                }
+            }
+        )* };
+    }
+    owns! { File TcpStream TcpListener UdpSocket UnixStream UnixListener UnixDatagram PipeReader PipeWriter ChildStdin ChildStdout ChildStderr }
+
+    macro_rules! made {
+        ($($t:ident)*) => { $(
+            impl FromRawFd for $t {
+                fn from_raw_fd(fd: i32) -> $t {
+                    $t { handle: adopt(fd) }
+                }
+            }
+        )* };
+    }
+    made! { File TcpStream TcpListener UdpSocket UnixStream UnixListener UnixDatagram PipeReader PipeWriter }
+
+    impl FromRawFd for Stdio {
+        fn from_raw_fd(fd: i32) -> Stdio {
+            Stdio::of_handle(adopt(fd))
+        }
+    }
+
+    impl From<OwnedFd> for Stdio {
+        fn from(fd: OwnedFd) -> Stdio {
+            Stdio::from_raw_fd(fd.into_raw_fd())
+        }
+    }
 
     impl AsRawFd for BorrowedFd<'_> {
         fn as_raw_fd(&self) -> i32 {
@@ -829,18 +890,6 @@ pub mod fd {
             let fd = release(&self.handle);
             std::mem::forget(self);
             fd
-        }
-    }
-
-    impl From<OwnedFd> for File {
-        fn from(fd: OwnedFd) -> File {
-            File::from_raw_fd(fd.into_raw_fd())
-        }
-    }
-
-    impl From<File> for OwnedFd {
-        fn from(file: File) -> OwnedFd {
-            OwnedFd::from_raw_fd(file.into_raw_fd())
         }
     }
 
@@ -864,39 +913,26 @@ pub mod fd {
         }
     }
 
-    impl AsRawFd for File {
-        fn as_raw_fd(&self) -> i32 {
-            number(self.handle())
-        }
+    macro_rules! standard {
+        ($($t:ty, $n:literal;)*) => { $(
+            impl AsRawFd for $t {
+                fn as_raw_fd(&self) -> i32 {
+                    $n
+                }
+            }
+        )* };
     }
+    standard! { Stdin, 0; Stdout, 1; Stderr, 2; StdinLock<'_>, 0; StdoutLock<'_>, 1; StderrLock<'_>, 2; }
 
-    impl IntoRawFd for File {
+    impl IntoRawFd for i32 {
         fn into_raw_fd(self) -> i32 {
-            release(self.handle())
+            self
         }
     }
 
-    impl FromRawFd for File {
-        fn from_raw_fd(fd: i32) -> File {
-            File::of_handle(adopt(fd))
-        }
-    }
-
-    impl AsRawFd for Stdin {
-        fn as_raw_fd(&self) -> i32 {
-            0
-        }
-    }
-
-    impl AsRawFd for Stdout {
-        fn as_raw_fd(&self) -> i32 {
-            1
-        }
-    }
-
-    impl AsRawFd for Stderr {
-        fn as_raw_fd(&self) -> i32 {
-            2
+    impl FromRawFd for i32 {
+        fn from_raw_fd(fd: i32) -> i32 {
+            fd
         }
     }
 }

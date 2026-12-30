@@ -1,0 +1,23 @@
+true true true true true
+true true true true
+true true true
+mine, too
+Some(20ms) true
+Err(WouldBlock)
+Err(WouldBlock)
+Ok("hello")
+true
+Ok(3)
+Ok(2)
+Ok(5) still
+true Some(true)
+mine Ok(()) Ok(7)
+Ok(7)
+Ok("one two")
+to the cat exit status: 0
+exit status: 0 Ok("true")
+OwnedFd { fd: 100000 } Err(Some(9))
+Err(Some(9)) Err(Some(9))
+100000
+BorrowedFd { fd: 1 } 1 0
+Ok(Other)

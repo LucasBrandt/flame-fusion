@@ -86,11 +86,11 @@ pub struct ExitStatus {
 fn signal_name(signal: i32) -> Option<&'static str>;
 
 impl ExitStatus {
-    pub fn of_raw(raw: i32) -> ExitStatus {
+    pub(crate) fn of_raw(raw: i32) -> ExitStatus {
         ExitStatus { raw }
     }
 
-    pub fn raw(&self) -> i32 {
+    pub(crate) fn raw(&self) -> i32 {
         self.raw
     }
 
@@ -102,16 +102,16 @@ impl ExitStatus {
         if self.raw & 0x7f == 0 { Some((self.raw >> 8) & 0xff) } else { None }
     }
 
-    pub fn killed_by(&self) -> Option<i32> {
+    pub(crate) fn killed_by(&self) -> Option<i32> {
         let n = self.raw & 0x7f;
         if n != 0 && n != 0x7f { Some(n) } else { None }
     }
 
-    pub fn dumped(&self) -> bool {
+    pub(crate) fn dumped(&self) -> bool {
         self.killed_by().is_some() && self.raw & 0x80 != 0
     }
 
-    pub fn stopped_by(&self) -> Option<i32> {
+    pub(crate) fn stopped_by(&self) -> Option<i32> {
         if on_macos() {
             if self.raw & 0x7f == 0x7f && self.raw >> 8 != 0x13 { Some(self.raw >> 8) } else { None }
         } else if self.raw & 0xff == 0x7f {
@@ -121,7 +121,7 @@ impl ExitStatus {
         }
     }
 
-    pub fn went_on(&self) -> bool {
+    pub(crate) fn went_on(&self) -> bool {
         if on_macos() { self.raw & 0x7f == 0x7f && self.raw >> 8 == 0x13 } else { self.raw == 0xffff }
     }
 }
@@ -212,7 +212,7 @@ impl Stdio {
         Stdio { kind: StdioKind::Null }
     }
 
-    pub fn of_handle(h: Handle) -> Stdio {
+    pub(crate) fn of_handle(h: Handle) -> Stdio {
         Stdio { kind: StdioKind::Open(h) }
     }
 }
@@ -255,7 +255,7 @@ pub struct ChildStdin {
 }
 
 impl ChildStdin {
-    pub fn handle(&self) -> &Handle {
+    pub(crate) fn handle(&self) -> &Handle {
         &self.handle
     }
 }
@@ -319,7 +319,7 @@ pub struct ChildStdout {
 }
 
 impl ChildStdout {
-    pub fn handle(&self) -> &Handle {
+    pub(crate) fn handle(&self) -> &Handle {
         &self.handle
     }
 }
@@ -361,7 +361,7 @@ pub struct ChildStderr {
 }
 
 impl ChildStderr {
-    pub fn handle(&self) -> &Handle {
+    pub(crate) fn handle(&self) -> &Handle {
         &self.handle
     }
 }
@@ -453,7 +453,7 @@ impl Command {
         self
     }
 
-    pub fn set_arg0(&mut self, arg: &OsStr) -> &mut Command {
+    pub(crate) fn set_arg0(&mut self, arg: &OsStr) -> &mut Command {
         self.arg0 = Some(arg.to_os_string());
         self
     }
@@ -491,7 +491,7 @@ impl Command {
         self
     }
 
-    pub fn set_group(&mut self, group: i32) -> &mut Command {
+    pub(crate) fn set_group(&mut self, group: i32) -> &mut Command {
         self.group = Some(group);
         self
     }
@@ -572,7 +572,7 @@ impl Command {
         Ok(())
     }
 
-    pub fn replace_process(&mut self) -> io::Error {
+    pub(crate) fn replace_process(&mut self) -> io::Error {
         if let Err(e) = self.checked() {
             return e;
         }

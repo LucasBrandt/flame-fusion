@@ -68,11 +68,7 @@ impl File {
         OpenOptions::new()
     }
 
-    pub fn of_handle(handle: Handle) -> File {
-        File { handle }
-    }
-
-    pub fn handle(&self) -> &Handle {
+    pub(crate) fn handle(&self) -> &Handle {
         &self.handle
     }
 
@@ -147,13 +143,13 @@ impl File {
         })
     }
 
-    pub fn read_from(&self, buf: &mut [u8], offset: u64) -> io::Result<usize> {
+    pub(crate) fn read_from(&self, buf: &mut [u8], offset: u64) -> io::Result<usize> {
         let bytes = check(pread(&self.handle, buf.len(), offset))?;
         buf[..bytes.len()].copy_from_slice(&bytes);
         Ok(bytes.len())
     }
 
-    pub fn write_to(&self, buf: &[u8], offset: u64) -> io::Result<usize> {
+    pub(crate) fn write_to(&self, buf: &[u8], offset: u64) -> io::Result<usize> {
         check(pwrite(&self.handle, buf, offset))
     }
 }
@@ -384,12 +380,12 @@ impl OpenOptions {
         self
     }
 
-    pub fn set_unix_mode(&mut self, mode: u32) -> &mut Self {
+    pub(crate) fn set_unix_mode(&mut self, mode: u32) -> &mut Self {
         self.mode = mode;
         self
     }
 
-    pub fn set_custom_flags(&mut self, flags: i32) -> &mut Self {
+    pub(crate) fn set_custom_flags(&mut self, flags: i32) -> &mut Self {
         self.custom_flags = flags;
         self
     }
@@ -503,7 +499,7 @@ impl Metadata {
         Ok(at(self.st.created))
     }
 
-    pub fn stat(&self) -> &Stat {
+    pub(crate) fn stat(&self) -> &Stat {
         &self.st
     }
 }
@@ -539,7 +535,7 @@ impl FileType {
         self.mode == 0o120000
     }
 
-    pub fn raw(&self) -> u32 {
+    pub(crate) fn raw(&self) -> u32 {
         self.mode
     }
 }
@@ -556,11 +552,11 @@ pub struct Permissions {
 }
 
 impl Permissions {
-    pub fn of_mode(mode: u32) -> Permissions {
+    pub(crate) fn of_mode(mode: u32) -> Permissions {
         Permissions { mode }
     }
 
-    pub fn bits(&self) -> u32 {
+    pub(crate) fn bits(&self) -> u32 {
         self.mode
     }
 
@@ -712,7 +708,7 @@ impl DirBuilder {
         self
     }
 
-    pub fn set_unix_mode(&mut self, mode: u32) -> &mut Self {
+    pub(crate) fn set_unix_mode(&mut self, mode: u32) -> &mut Self {
         self.mode = mode;
         self
     }
