@@ -1,0 +1,6 @@
+Ready(Ok("made"))
+Ok("b")
+Ok("\"a\" alloc::string::String !")
+Err(3)
+(Some(4), "u16") core::option::Option<u16>
+Some(4) fn(&'_ u8) -> core::option::Option<&'_ u8>

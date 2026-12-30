@@ -18,7 +18,7 @@ pub struct Homes {
 impl Homes {
     // What std itself calls the types of src/std/*.rs; everything else keeps its name.
     fn public<'a>(&'a self, name: &'a str) -> &'a str {
-        if name == crate::ast::NEVER {
+        if name == crate::ast::NEVER || name == "Infallible" && !self.paths.contains_key(name) {
             return "!";
         }
         match self.paths.get(name) {
@@ -354,6 +354,14 @@ impl Cx {
             *depths.entry(id).or_insert(0) += 1;
         }
         self.depths.extend(depths);
+    }
+}
+
+// `Infallible` is another name for `!`.
+pub fn with_nevers(t: &Ty) -> Ty {
+    match t {
+        Ty::Con(n, args) if args.is_empty() && (n == "Infallible" || n == NEVER) => Ty::Param("!".to_string()),
+        _ => with_parts(t, &with_nevers),
     }
 }
 

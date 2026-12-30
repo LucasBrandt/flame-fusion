@@ -96,7 +96,11 @@ impl Cx {
             // Writing to a `&mut Vec<u8>` makes it longer, writing to a `&mut [u8]` does not.
             (Ty::RefMut(a), Ty::RefMut(b)) if is_con(a, "Vec") && is_con(&self.shallow(b), "Vec") && is_slice(a) != is_slice(&self.shallow(b)) => false,
             (Ty::Ref(a), Ty::Ref(b)) | (Ty::RefMut(a), Ty::RefMut(b)) => self.matches(a, b, map),
-            (Ty::Fn(xs, r), Ty::Fn(ys, s)) => xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| self.matches(x, y, map)) && self.matches(r, s, map),
+            (Ty::Fn(xs, r), Ty::Fn(ys, s)) => {
+                // `F: Fn(A) -> R`: that R is what a function gives, and not what else is said of it.
+                let same = xs.len() == ys.len() && xs.iter().zip(ys).all(|(x, y)| self.matches(x, y, map));
+                same && if self.fine && !is_mark(r, "of~") { self.matches(r, &result_of(s), map) } else { self.matches(r, s, map) }
+            }
             _ => false,
         }
     }
@@ -213,7 +217,7 @@ impl Cx {
                 for (p, h) in ps.iter().zip(&have) {
                     self.matches(p, h, map);
                 }
-                self.matches(r, &out, map);
+                self.matches(r, &if self.fine { result_of(&out) } else { *out }, map);
             }
             (Ty::Con(tr, args), t) => {
                 let plain = Ty::Con(tr.clone(), args.iter().filter(|a| !is_binding(a)).map(|a| blank_params(&subst(a, map))).collect());

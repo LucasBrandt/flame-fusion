@@ -121,7 +121,7 @@ impl Gen {
         if is_vague(t, &self.cx.homes) {
             finer(NAMED);
         }
-        show(&identity(t))
+        show(&identity(&with_nevers(t)))
     }
 
     // `u8::MAX`, `f64::EPSILON`, `f32::consts::PI`

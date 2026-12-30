@@ -29,7 +29,7 @@ use crate::names::*;
 use crate::options::last_call;
 use crate::parser::int_value;
 use crate::places::{call_at, own_place, plain, Sites};
-use crate::typename::{full_name, is_vague, unclear, unknown, with_paths};
+use crate::typename::{full_name, is_vague, unclear, unknown, with_nevers, with_paths};
 use crate::program::{ConstJob, Instance, TypeUse, VTable};
 
 use survey::*;
