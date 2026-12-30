@@ -839,7 +839,8 @@ impl Gen {
                 let inside = strip(&inner);
                 let each = self.to_iter("x", &inner);
                 let special = match &inner {
-                    Ty::RefMut(_) => each != "x.iter_mut" && !is_con(&inside, "Iter"),
+                    // (A `&mut Option<String>` is a cell, which the runtime would take for an iterator of the program's.)
+                    Ty::RefMut(_) => (each != "x.iter_mut" || self.kind(&inside) == Kind::Value) && !is_con(&inside, "Iter"),
                     _ => self.cx.is_user(&con_name(&inside)) && !each.starts_with("Rust.iter(x)"),
                 };
                 if special {

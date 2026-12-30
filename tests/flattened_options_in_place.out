@@ -1,0 +1,7 @@
+[Some("a!"), None, Some("b!")]
+[Some([1, 2]), None] 1
+[Ok("x?"), Err(1)]
+[Some("a!23"), None, Some("b!23")]
+[Some(3), None]
+[Some("a!234"), None, Some("b!234")]
+[Some("a!2345"), None, Some("b!2345")]
