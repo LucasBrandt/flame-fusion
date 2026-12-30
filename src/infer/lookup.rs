@@ -406,6 +406,9 @@ impl Cx {
                 if s.params.is_empty() || !self.matches(&s.params[0], &arg, &mut map) {
                     continue;
                 }
+                if strict && other_list(&strip(&s.params[0]), &self.shallow(&strip(&arg))) {
+                    continue; // a slice, and there are `From<&Vec<A>>` and `From<&[A]>`
+                }
                 // `From<A>` and `From<Vec<A::Item>>`: a Vec is only an A if A's bounds say so.
                 let p = self.renormalize(&subst(&s.params[0], &map));
                 if !strict || self.matches(&p, &arg, &mut map) && self.bounds_hold(&s.bounds, &map) {

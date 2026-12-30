@@ -93,6 +93,7 @@ impl Any {
     #[rb("$0")] fn as_ref(&self) -> &Self;
     #[rb("$0")] fn as_mut(&mut self) -> &mut Self;
     #[rb("$0")] fn into_future(self) -> Self;
+    #[rb("Rust.map_pin($0)")] fn map_unchecked<T, U, F: Fn(&T) -> &U>(self, f: F) -> &U;
     #[rb("$0")] fn get_mut(self) -> Self;
     #[rb("($0 > %1)")] fn gt(&self, o: &Self) -> bool;
     #[rb("($0 < %1)")] fn lt(&self, o: &Self) -> bool;

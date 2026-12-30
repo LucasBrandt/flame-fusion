@@ -111,6 +111,9 @@ impl Cx {
         }
         let mut all = outer.clone();
         all.extend(f.generics.clone());
+        if let (Some(last), false) = (all.last_mut(), f.wheres.is_empty()) {
+            last.bounds.extend(f.wheres.iter().cloned());
+        }
         self.scope = all.clone();
         if in_trait {
             let args = outer.iter().map(|g| con(&g.name)).collect();

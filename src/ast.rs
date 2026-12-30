@@ -180,6 +180,7 @@ pub enum SelfKind {
 pub struct FnDef {
     pub name: String,
     pub generics: Vec<Generic>,
+    pub wheres: Vec<Ty>, // bounds of a function without parameters of its own
     pub self_kind: SelfKind,
     pub self_is_mut: bool,
     pub params: Vec<ParamDef>,

@@ -449,6 +449,7 @@ impl Gen {
             ret: unit(),
             body: None,
             rb: String::new(),
+            wheres: Vec::new(),
             has_closure: false,
             is_async: false,
             is_const: false,

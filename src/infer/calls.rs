@@ -715,6 +715,13 @@ impl Cx {
         let last = p.canon[p.canon.len() - 1].clone();
         if p.canon.len() > 1 {
             let ty = self.owner_ty(p);
+            if let (true, Some(w)) = (last == "default" && args.is_empty(), self.wanted.clone()) {
+                // `take(Box::default())`: which Box is asked for tells the impls apart.
+                let same = matches!((self.raw(&ty), self.raw(&w)), (Ty::Con(n, _), Ty::Con(m, _)) if n == m);
+                if same && is_own(&self.raw(&ty)) {
+                    self.unify(&ty, &w);
+                }
+            }
             if last == "from" && args.len() == 1 && self.is_itself(&ty, &args[0]) {
                 let id = self.under("Any", "itself")[0];
                 return self.inst(id, Some(ty), &p.gens);
@@ -844,15 +851,20 @@ impl Cx {
                 let id = self.under("Any", &if named == "Pointer" && through { "fmt_Address".to_string() } else { format!("fmt_{}", named) })[0];
                 return self.inst(id, Some(t), &p.gens);
             }
-            let mut ids = if named == "Box" && self.low { self.under("Box", &last) } else { Vec::new() };
+            // `impl Default for Box<Mine>` is not every Box's.
+            let under = |cx: &Self, key: &str| -> Vec<usize> {
+                let its = |i: &usize| !cx.sigs[*i].user || !is_own(&cx.sigs[*i].self_ty) || cx.matches(&cx.sigs[*i].self_ty, &ty, &mut HashMap::new());
+                cx.under(key, &last).into_iter().filter(its).collect()
+            };
+            let mut ids = if named == "Box" && self.low { under(self, "Box") } else { Vec::new() };
             if ids.is_empty() {
                 ids = self.lookup(&ty, &last);
             }
             if ids.is_empty() {
-                ids = self.under(&real, &last);
+                ids = under(self, &real);
             }
             if ids.is_empty() && !self.is_user(&named) {
-                ids = self.under(&named, &last); // `LazyLock::<u8>::new`, which makes a `Lazy`
+                ids = under(self, &named); // `LazyLock::<u8>::new`, which makes a `Lazy`
             }
             let mut ty = ty;
             if let (true, None, Some(a)) = (ids.is_empty() && named == "RangeBounds", &p.owner, args.first()) {

@@ -42,6 +42,7 @@ pub struct Parser {
     pub low: bool, // the program looks at memory: keep what is normally erased from types
     saw_unsized: bool,
     self_sized: bool, // `where Self: Sized` came by
+    wheres: Vec<Ty>, // bounds of a `where` that has no parameter to go with
     saw_fn: String, // the last of Fn, FnMut and FnOnce among some bounds
     about: Vec<(Ty, Ty)>, // what `Tr<Item: Show>` says besides, about `?it`, which is whatever has the bound
     pub looks_low: bool,
@@ -535,6 +536,7 @@ impl Parser {
             low: false,
             saw_unsized: false,
             self_sized: false,
+            wheres: Vec::new(),
             saw_fn: String::new(),
         about: Vec::new(),
             looks_low: false,
@@ -1369,6 +1371,10 @@ impl Parser {
                     g.bounds.extend(bounds.iter().map(|b| Ty::Con("where".to_string(), vec![t.clone(), b.clone()])));
                 }
                 g.bounds.extend(more.into_iter().map(|(of, b)| Ty::Con("where".to_string(), vec![about(&of, &t), b])));
+            } else {
+                // `impl<T> Map<T> { fn new() where T: Key }`: for `add_sig` to file under what the impl has.
+                self.wheres.extend(bounds.into_iter().map(|b| Ty::Con("where".to_string(), vec![t.clone(), b])));
+                self.wheres.extend(more.into_iter().map(|(of, b)| Ty::Con("where".to_string(), vec![about(&of, &t), b])));
             }
             self.eat(",");
         }
@@ -1568,7 +1574,9 @@ impl Parser {
             unit()
         };
         self.self_sized = false;
+        self.wheres.clear();
         self.where_clause(&mut generics);
+        let wheres = std::mem::take(&mut self.wheres);
         let needs_sized = self.self_sized;
         let before = self.closures;
         let binds = std::mem::take(&mut self.binds);
@@ -1585,7 +1593,7 @@ impl Parser {
         self.mods.here = here;
         self.binds = binds;
         let has_closure = self.closures > before;
-        FnDef { name, generics, self_kind, self_is_mut, params, ret, body, rb: String::new(), has_closure, is_async, is_const, needs_sized, self_ty, self_pinned, line, foreign: self.in_dependency(), tracked: false, seen_in: None, col, at: String::new(), scope }
+        FnDef { name, generics, wheres, self_kind, self_is_mut, params, ret, body, rb: String::new(), has_closure, is_async, is_const, needs_sized, self_ty, self_pinned, line, foreign: self.in_dependency(), tracked: false, seen_in: None, col, at: String::new(), scope }
     }
 
     fn impl_def(&mut self, line: usize) {

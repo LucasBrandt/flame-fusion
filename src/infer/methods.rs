@@ -206,6 +206,14 @@ impl Cx {
                 self.unify(&i.params[0], &place);
             }
         }
+        if prelude && name.starts_with("map_unchecked") {
+            // `pin.map_unchecked_mut(|x| ..)`: x is what is pinned.
+            if let (Some(Ty::Fn(ps, _)), Some(place)) = (i.params.first().map(|p| self.shallow(p)), self.deref_step(&self.own(&rt))) {
+                if let Ty::Ref(x) | Ty::RefMut(x) = self.shallow(&ps[0]) {
+                    self.unify(&x, &place);
+                }
+            }
+        }
         self.check_args(args, &i.params);
         let r = i.ret;
         if prelude {
