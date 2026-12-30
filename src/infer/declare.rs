@@ -31,6 +31,7 @@ impl Cx {
             self.editions = p.editions.clone();
             self.pinned = p.pinned.clone();
             self.closure_rets = p.closure_rets.clone();
+            self.not_written = p.not_written.clone();
             self.pat_gens = p.pat_gens.clone();
             self.lengths = p.lengths.clone();
             self.fmt_scopes = p.fmt_scopes.clone();

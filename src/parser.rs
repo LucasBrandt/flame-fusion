@@ -2988,6 +2988,15 @@ impl Parser {
         self.postfix(e)
     }
 
+    // A closure where the program has the name of a function: `type_name` must not call it one.
+    fn not_written(&mut self, line: usize, params: Vec<ParamDef>, body: Expr) -> Expr {
+        let e = self.mk(line, ExprKind::Closure(params, boxed(body), false));
+        if self.lives.fine {
+            self.prog.not_written.insert(e.id);
+        }
+        e
+    }
+
     fn prefix(&mut self, line: usize, op: String, e: Expr) -> Expr {
         if op.starts_with("&raw") {
             let place = self.mk(line, ExprKind::Ref(op == "&raw mut", boxed(e)));
@@ -3526,7 +3535,7 @@ impl Parser {
             Some(b) => ExprKind::Binary(op.to_string(), boxed(a), boxed(b)),
         };
         let body = self.mk(line, kind);
-        if params.is_empty() { body } else { self.mk(line, ExprKind::Closure(params, boxed(body), false)) }
+        if params.is_empty() { body } else { self.not_written(line, params, body) }
     }
 
     fn path_expr(&mut self, line: usize) -> Expr {
@@ -3685,7 +3694,7 @@ impl Parser {
             let x = self.mk(line, ExprKind::Path(p));
             let body = self.mk(line, ExprKind::Call(boxed(f), vec![x]));
             self.closures += 1;
-            return self.mk(line, ExprKind::Closure(vec![ParamDef { pat, ty: None }], boxed(body), false));
+            return self.not_written(line, vec![ParamDef { pat, ty: None }], body);
         }
         let same = if self.own_trait_in(&path) { &[] } else { by_method(&path) };
         if !same.is_empty() && (!self.is("(") || !path.gens.is_empty()) {
@@ -3697,7 +3706,7 @@ impl Parser {
             let body = self.methods_on(line, x, same);
             self.closures += 1;
             let typed = ty.is_some();
-            let made = self.mk(line, ExprKind::Closure(vec![ParamDef { pat, ty }], boxed(body), false));
+            let made = self.not_written(line, vec![ParamDef { pat, ty }], body);
             self.spelled = if typed { (0, &[]) } else { (made.id, same) };
             return made;
         }

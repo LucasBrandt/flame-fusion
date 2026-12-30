@@ -360,6 +360,7 @@ pub struct Program {
     pub tests: Vec<TestDef>,
     pub places: HashMap<usize, (usize, usize)>, // by expression: line and column
     pub const_blocks: HashSet<usize>, // the item of `[const { .. }; 0]`, which nobody works out if there are none
+    pub not_written: HashSet<usize>, // closures that stand for a function, if somebody asks for names
     pub async_bodies: HashMap<(usize, usize), (usize, usize)>, // of an async fn, by its own place
     pub starts: HashMap<usize, (usize, usize)>, // the same for what stands in parentheses: where they open
     pub foreign: HashSet<String>, // the dependencies' types, traits and constants

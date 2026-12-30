@@ -107,6 +107,7 @@ pub(super) fn stands_alone(t: &[char], i: usize) -> bool {
 // The TypeId of a type that is not told apart from all others is only good for what is no such type.
 impl Gen {
     pub(super) fn type_id(&self, t: &Ty) -> String {
+        let t = &self.cx.only_written(t);
         let shown = self.known_by(t);
         let doubt = match unclear(t, false) {
             Some(what) => format!(", \"{}\"", what),

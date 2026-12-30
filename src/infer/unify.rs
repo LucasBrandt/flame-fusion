@@ -413,7 +413,7 @@ impl Cx {
                 match (&a, &b) {
                     (Ty::Con(n, xs), Ty::Con(m, ys)) if n == m => {
                         // One of several functions: that is a pointer, whatever its type says from here on.
-                        if n == "fnitem" && xs.len() == 2 && ys.len() == 2 && show(&xs[1]) != show(&ys[1]) {
+                        if n == "fnitem" && xs.len() > 1 && ys.len() > 1 && show(&xs[1]) != show(&ys[1]) {
                             self.mixed_fns.push(con_name(&xs[1]));
                             self.mixed_fns.push(con_name(&ys[1]));
                         }

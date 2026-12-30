@@ -281,6 +281,12 @@ fn has_lives(t: &Ty, homes: &Homes) -> bool {
 // With the functions, closures and futures in it already called what rustc calls them, as `Con("path~..", [])`.
 pub fn with_paths(t: &Ty, cx: &Cx) -> Ty {
     let path = match t {
+        Ty::Con(n, args) if n == "fnitem" && args.len() > 2 && !cx.mixes_code(t) => {
+            let Ty::Con(_, how) = &args[2] else { unreachable!() };
+            let (of, by) = (with_paths(&how[0], cx), with_paths(&how[1], cx));
+            let sure = [&of, &by].iter().all(|t| unclear(t, true).or(unknown(t, &cx.homes)).is_none());
+            sure.then(|| format!("<{} as {}>::{}", full_name(&of, &cx.homes), full_name(&by, &cx.homes), name_in(&how[2])))
+        }
         Ty::Con(n, args) if ["fnitem", "closure", "Future"].contains(&n.as_str()) => args.get(1).and_then(|id| cx.path_of_code(id, n == "fnitem")),
         _ => None,
     };
@@ -294,6 +300,16 @@ impl Cx {
     // `[f, g]` is a list of pointers, though the type says that all are f.
     pub fn mixes_code(&self, t: &Ty) -> bool {
         has_inside(t, &|x| matches!(x, Ty::Con(id, _) if id.starts_with('@') && self.is_mixed(id)))
+    }
+
+    // A closure that stands for a function of std's says only what it takes and gives: another one may be the same function.
+    pub fn only_written(&self, t: &Ty) -> Ty {
+        match t {
+            Ty::Con(n, args) if n == "closure" && args.get(1).is_some_and(|id| {
+                name_in(id).strip_prefix("@c").and_then(|id| id.split_once('x')?.0.parse().ok()).is_some_and(|e: usize| self.not_written.contains(&e))
+            }) => Ty::Con(n.clone(), vec![args[0].clone(), con("?")]),
+            _ => with_parts(t, &|x| self.only_written(x)),
+        }
     }
 
     fn is_mixed(&self, id: &str) -> bool {
@@ -311,6 +327,9 @@ impl Cx {
         }
         if let Some((expr, body)) = id.strip_prefix("@c").and_then(|id| id.split_once('x')) {
             let (expr, body): (usize, usize) = (expr.parse().ok()?, body.trim_end_matches('~').parse().ok()?);
+            if self.not_written.contains(&expr) {
+                return None;
+            }
             let around = self.body_paths.get(&body)?.as_ref()?;
             let end = if id.ends_with('~') && !self.spending.contains(&expr) { "::{{call_once}}" } else { "" };
             return Some(format!("{}{}{}", around, "::{{closure}}".repeat(*self.depths.get(&expr)?), end));

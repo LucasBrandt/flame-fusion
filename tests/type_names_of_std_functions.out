@@ -1,0 +1,11 @@
+true false
+[fn(&'_ type_names_of_std_functions::Foo, &'_ mut core::fmt::Formatter<'_>) -> core::result::Result<(), core::fmt::Error>; 1]
+core::option::Option<<alloc::vec::Vec<u8> as core::default::Default>::default>
+Foo
+<type_names_of_std_functions::Foo as core::fmt::Debug>::fmt
+<type_names_of_std_functions::M as core::fmt::Debug>::fmt
+<type_names_of_std_functions::Foo as core::clone::Clone>::clone
+<type_names_of_std_functions::Foo as core::default::Default>::default
+<type_names_of_std_functions::G<u8> as core::clone::Clone>::clone
+<u8 as core::fmt::Debug>::fmt
+<alloc::string::String as core::clone::Clone>::clone

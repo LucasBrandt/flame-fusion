@@ -487,7 +487,14 @@ impl Cx {
         // Which function it is belongs to the type.
         let mut of = vec![i.callee.self_ty];
         of.extend(i.callee.args);
-        Ty::Con("fnitem".to_string(), vec![f, Ty::Con(format!("@{}", i.callee.sig), of)])
+        let mut item = vec![f, Ty::Con(format!("@{}", i.callee.sig), of)];
+        if let (true, Some(owner), false) = (self.fine && p.canon.len() == 2, &p.owner, self.sigs[i.callee.sig].user) {
+            // `<Shape as Debug>::fmt`: std.rsi has that somewhere else, and only what was written says how to call it.
+            let owner = self.lower(owner);
+            let given = p.owner_gens.iter().map(|t| self.lower(t)).collect();
+            item.push(Ty::Con("as~".to_string(), vec![self.holes(&owner), Ty::Con(p.canon[0].clone(), given), con(&p.canon[1])]));
+        }
+        Ty::Con("fnitem".to_string(), item)
     }
 
     // The function `e` as a closure that calls it.
@@ -520,6 +527,9 @@ impl Cx {
         };
         let x = Rc::new(mk(ExprKind::Closure(params, Box::new(body), false)));
         self.spelled.insert(e.id, Rc::clone(&x));
+        if self.fine {
+            self.not_written.insert(x.id);
+        }
         x
     }
 

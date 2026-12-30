@@ -583,6 +583,9 @@ pub fn show(t: &Ty) -> String {
             if is_slice(t) {
                 return format!("[{}]", parts[0]);
             }
+            if n == "fnitem" && parts.len() > 2 {
+                return format!("{}<{}>", n, parts[..2].join(", ")); // the rest is about how it was written
+            }
             if n == "dynfn" {
                 let kind = parts.get(1).filter(|k| *k != "Fn").map_or("", |k| k);
                 return format!("dyn {}{}", kind, parts[0]);

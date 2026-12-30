@@ -164,6 +164,7 @@ pub struct Cx {
     async_closures: HashSet<usize>, // the futures of async closures: what gives them to an `F: Fn() -> T` is another function, `call_once`
     direct: bool, // a closure is being passed right where it is written
     pub spending: HashSet<usize>, // of those, the ones that can be had only once anyway
+    pub not_written: HashSet<usize>, // closures that stand for a function: nobody but us knows them
     pub depths: HashMap<usize, usize>, // see `note_depths`
     pub body_paths: HashMap<usize, Option<String>>, // what rustc calls them, for `type_name`; None if nobody knows
     bodies: HashMap<String, usize>, // the functions checked so far, with their type arguments, numbered; only in low mode
