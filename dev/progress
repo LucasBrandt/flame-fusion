@@ -1,0 +1,94 @@
+#!/usr/bin/env ruby
+# The scores of each landing, for the page that shows them over time. Costs a second: it reads what dev/land has
+# committed and logged, and runs no test.
+#   dev/progress           writes target/progress/new/*.json in the main checkout, one for each landing not yet on the
+#                          page, and says how to put them there
+#   dev/progress sent      notes that they are there
+#   dev/progress history   prints all landings so far as CSV
+require "csv"
+require "fileutils"
+require "json"
+MAIN = File.dirname(File.expand_path(`git rev-parse --git-common-dir`.strip))
+Dir.chdir(MAIN)
+PAGE = "fb85c12d-0107-49b7-8b39-6584a6f9f0d4"
+HERE = "target/progress"
+NEW = "#{HERE}/new"
+SENT = "#{HERE}/sent"
+# What was measured afterwards for commits from before the logs that are still there: {"<sha>": {"hello": 2.3, ...}}
+OLDER = File.exist?("#{HERE}/older.json") ? JSON.parse(File.read("#{HERE}/older.json")) : {}
+COLUMNS = %w[id sha at subject commits] +
+          %w[ui docs lib].flat_map { |s| %w[pass total rejected refused wrong].map { |w| "#{s}_#{w}" } } +
+          %w[breadth_pass breadth_total breadth_rejected breadth_wrong crates_pass crates_total crates_wrong crates_cut] +
+          %w[wild_pass wild_total own_tests hello json self hello_limit json_limit self_limit]
+
+def show(sha, file) = `git show #{sha}:#{file} 2>/dev/null`
+
+# "# 3021 of 3044 pass, 15 rejected, 2 refused while running, 6 wrong"
+def suite(name, head)
+  return {} unless head =~ /(\d+) of (\d+) pass/
+  { "#{name}_pass" => $1.to_i, "#{name}_total" => $2.to_i, "#{name}_rejected" => head[/(\d+) rejected/, 1].to_i,
+    "#{name}_refused" => head[/(\d+) refused/, 1].to_i, "#{name}_wrong" => head[/(\d+) wrong/, 1].to_i }
+end
+
+# What dev/budget measured, if the checkout that landed this commit has not landed anything since.
+def budgets
+  @budgets ||= `git worktree list --porcelain`.split("\n\n").to_h do |tree|
+    log = File.join(tree[/^worktree (.*)/, 1], "target/dev-budget.log")
+    [tree[/^HEAD (.*)/, 1], File.exist?(log) ? File.read(log) : ""]
+  end.transform_values do |log|
+    log.scan(%r{^(\S+) .*?([\d.]+) of [\d.]+ units}).to_h.transform_keys { |file| file[/(\w+)\.rs/, 1].sub("main", "self") }
+       .transform_values(&:to_f).slice("hello", "json", "self")
+  end.reject { |_, found| found.empty? }
+end
+
+def landing(sha)
+  full, at, subject = `git log -1 --format=%H%x00%cI%x00%s #{sha}`.strip.split("\0")
+  row = { "id" => at.gsub(/[-:]/, "")[0, 15] + "-" + full[0, 8], "sha" => full[0, 8], "at" => at, "subject" => subject,
+          "commits" => `git rev-list --count #{sha}`.to_i }
+  { "ui" => "ui.failing", "docs" => "docs.failing", "lib" => "libtests.failing" }.each do |name, file|
+    row.update(suite(name, show(sha, "dev/#{file}").lines.first.to_s))
+  end
+  if show(sha, "dev/breadth/scores").lines.first.to_s =~ /^# (\d+): (\d+) right, (\d+) wrong, (\d+) rejected/
+    row.update("breadth_total" => $1.to_i, "breadth_pass" => $2.to_i, "breadth_wrong" => $3.to_i, "breadth_rejected" => $4.to_i)
+  end
+  if show(sha, "dev/crates.scores").lines.first.to_s =~ /(\d+) of (\d+) pass, (\d+) cut short, (\d+) fail/
+    row.update("crates_pass" => $1.to_i, "crates_total" => $2.to_i, "crates_cut" => $3.to_i, "crates_wrong" => $4.to_i)
+  end
+  wild = show(sha, "dev/wild.scores").lines.grep(/^#/).join.scan(/(\d+) of (\d+) pass/)
+  row.update("wild_pass" => wild.sum { |pass, _| pass.to_i }, "wild_total" => wild.sum { |_, all| all.to_i }) unless wild.empty?
+  row["own_tests"] = `git ls-tree --name-only #{sha} tests/`.lines.count { |file| file.end_with?(".rs\n") }
+  # Before MAIN stood there, the limits were in seconds.
+  if (limits = show(sha, "dev/budget")[/^BUDGET = .*MAIN => .*/])
+    row.update(%w[hello_limit json_limit self_limit].zip(limits.scan(/=> ([\d.]+)/).map { |(limit)| limit.to_f }).to_h)
+  end
+  row.update(OLDER.fetch(full, {})).update(budgets.fetch(full, {}))
+end
+
+# Where main has been, oldest first.
+history = `git rev-list main`.lines(chomp: true).to_set
+landed = `git reflog show main --format=%H`.lines(chomp: true).reverse.uniq.select { |sha| history.include?(sha) }
+
+case ARGV[0]
+when "history"
+  budgets
+  rows = landed.each_slice(landed.size / 8 + 1).map { |some| Thread.new { some.map { |sha| landing(sha) } } }.flat_map(&:value)
+  puts CSV.generate { |csv| csv << COLUMNS; rows.each { |row| csv << row.values_at(*COLUMNS) } }
+  File.write(SENT, landed.map { |sha| "#{sha}\n" }.join)
+when "sent"
+  there = Dir["#{NEW}/*.json"]
+  File.write(SENT, there.map { |file| "#{File.basename(file)[/\w+(?=\.json)/]}\n" }.join, mode: "a")
+  FileUtils.rm_f(there)
+else
+  sent = File.readlines(SENT, chomp: true)
+  FileUtils.mkdir_p(NEW)
+  files = landed.reject { |sha| sent.any? { |known| sha.start_with?(known) } }.last(50).map do |sha|
+    row = landing(sha)
+    file = File.expand_path("#{NEW}/#{row["id"]}.json")
+    File.write(file, JSON.generate(row.compact))
+    { op: "set", path: "data/landings/#{row["id"]}", file_path: file }
+  end
+  abort "nothing new" if files.empty?
+  puts "Call the tool mcp__claude-artifacts__db_write_files (ToolSearch loads it) with this, then run `dev/progress sent`.",
+       "If it says that a document exists already, somebody else has just sent it: only run `dev/progress sent`.",
+       JSON.generate({ slug: PAGE, files: files })
+end
