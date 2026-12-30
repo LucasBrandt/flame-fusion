@@ -1,0 +1,36 @@
+OnceCell(<uninit>)
+OnceLock(<uninit>)
+0
+0
+Reverse(0)
+""
+[]
+[]
+""
+""
+0ns
+""
+(0, "", ('\0', false))
+[None, None, None]
+[]
+[]
+0..0
+PhantomData<u8>
+0
+""
+""
+Mutex { data: A, poisoned: false, .. }
+RwLock { data: A, poisoned: false, .. }
+Condvar { .. }
+(Weak)
+[]
+""
+A
+RefCell { value: [] }
+0
+false
+ManuallyDrop { value: 0 }
+""
+[]
+{}
+{}

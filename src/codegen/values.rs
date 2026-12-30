@@ -112,6 +112,7 @@ impl Gen {
                 }
                 "Weak" => "Rust::Weak.new(nil)".to_string(),
                 "OnceLock" | "Condvar" => format!("Rust::{}.new", n),
+                "OnceCell" => "Rust::OnceCell.new(None)".to_string(),
                 "Rc" => format!("Rust::Rc.new({})", self.default_of(&args[0])),
                 "RefCell" | "Cell" | "UnsafeCell" | "Mutex" | "RwLock" => format!("Rust::{}.new({})", n, self.default_of(&args[0])),
                 "Array" => {
