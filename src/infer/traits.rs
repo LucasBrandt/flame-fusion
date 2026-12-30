@@ -186,14 +186,19 @@ impl Cx {
                 return *known;
             }
         }
-        // Something that would follow from itself does not, and nothing real goes this deep.
-        if self.proving.borrow().contains(&key) || self.proving.borrow().len() > 40 {
+        // Something that would follow from itself does not.
+        if self.proving.borrow().contains(&key) {
             return false;
+        }
+        if self.proving.borrow().len() > 2000 {
+            // rustc gives up after 128, unless told otherwise with `#![recursion_limit]`; any answer here is a guess.
+            die(0, &format!("no end to asking whether `{}` has `{}`", show(&t).chars().take(100).collect::<String>(), trait_name));
         }
         self.proving.borrow_mut().push(key.clone());
         let found = self.fits_inner(&t, trait_name, args);
         self.proving.borrow_mut().pop();
-        if !open && self.proving.borrow().is_empty() {
+        // (A no may be due to a question that is still open further up. A yes is a yes.)
+        if !open && (found || self.proving.borrow().is_empty()) {
             self.proved.borrow_mut().insert(key, found);
         }
         found
