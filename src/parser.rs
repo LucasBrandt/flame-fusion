@@ -53,6 +53,7 @@ pub struct Parser {
     pub looks_low: bool,
     impl_args: Option<Vec<Generic>>, // `impl Trait` arguments met while reading a signature
     impl_rets: Option<Vec<Generic>>, // and those in what it returns, if the trait is the program's
+    spelled: (usize, &'static [&'static str]), // the closure last made out of one of std's trait functions, and its methods
     is_const: bool,     // the qualifiers just read included `const`
     impl_trait: String, // the trait of the impl being read
     binds: Vec<(String, usize)>, // the variables of this function so far, with their patterns' ids
@@ -173,16 +174,19 @@ pub fn is_low(toks: &[Tok]) -> bool {
 // `From::from` makes only shows in what becomes of it, just as with `into`.
 fn by_method(p: &Path) -> &'static [&'static str] {
     let at = usize::from(p.canon.len() == 3 && ["ops", "iter", "convert", "future"].contains(&p.canon[0].as_str()));
-    if p.owner.is_some() || p.canon.len() != 2 + at || !p.gens.is_empty() || !p.owner_gens.is_empty() {
+    if p.owner.is_some() || p.canon.len() != 2 + at || !p.owner_gens.is_empty() {
         return &[];
     }
     match (p.canon[at].as_str(), p.canon[at + 1].as_str()) {
+        ("FromIterator", "from_iter") => &["into_iter", "collect"],
+        ("Sum", "sum") => &["sum"],
+        ("Product", "product") => &["product"],
+        _ if !p.gens.is_empty() => &[],
         ("From", "from") => &["into"],
         ("Iterator", "max") => &["max"],
         ("Iterator", "min") => &["min"],
         ("Deref", "deref") => &["deref"],
         ("DerefMut", "deref_mut") => &["deref_mut"],
-        ("FromIterator", "from_iter") => &["into_iter", "collect"],
         ("IntoFuture", "into_future") => &["into_future"],
         _ => &[],
     }
@@ -523,7 +527,7 @@ fn block_like(e: &Expr) -> bool {
 }
 
 // `Into::into`, `std::convert::Into::<T>::into` and `<X as Into<T>>::into`
-fn by_name(p: &Path, trait_name: &str, method: &str) -> bool {
+pub fn by_name(p: &Path, trait_name: &str, method: &str) -> bool {
     let n = p.canon.len();
     n > 1 && p.canon[n - 2] == trait_name && p.canon[n - 1] == method
 }
@@ -569,6 +573,7 @@ impl Parser {
             looks_low: false,
             impl_args: None,
             impl_rets: None,
+            spelled: (0, &[]),
             is_const: false,
             impl_trait: String::new(),
             labels: Vec::new(),
@@ -2825,6 +2830,7 @@ impl Parser {
                 let same = match &e.kind {
                     ExprKind::Path(p) if p.canon == ["IntoIterator", "into_iter"] && p.owner.is_none() && args.len() == 1 && self.edition(self.pos - 1) > 2018 => &["into_iter"],
                     ExprKind::Path(p) if args.len() == 1 && !self.own_trait_in(p) => by_method(p),
+                    ExprKind::Closure(_, _, _) if args.len() == 1 && self.spelled.0 == e.id => self.spelled.1, // `(From::from)(x)`, as macros write it
                     _ => &[],
                 };
                 // `Into::<Email>::into(x)`: what x is made into is said by the path.
@@ -3450,14 +3456,18 @@ impl Parser {
             return self.mk(line, ExprKind::Closure(vec![ParamDef { pat, ty: None }], boxed(body), false));
         }
         let same = if self.own_trait_in(&path) { &[] } else { by_method(&path) };
-        if !same.is_empty() && !self.is("(") {
-            // `.map(Deref::deref)`
+        if !same.is_empty() && (!self.is("(") || !path.gens.is_empty()) {
+            // `.map(Deref::deref)`, and `Sum::sum::<I>`, which says what it takes
+            let ty = path.gens.pop();
             let pat = self.mkpat(line, PatKind::Bind("x".to_string(), false, RefKind::Move, None));
             let p = self.path_of(vec!["x".to_string()], "x".to_string());
             let x = self.mk(line, ExprKind::Path(p));
             let body = self.methods_on(line, x, same);
             self.closures += 1;
-            return self.mk(line, ExprKind::Closure(vec![ParamDef { pat, ty: None }], boxed(body), false));
+            let typed = ty.is_some();
+            let made = self.mk(line, ExprKind::Closure(vec![ParamDef { pat, ty }], boxed(body), false));
+            self.spelled = if typed { (0, &[]) } else { (made.id, same) };
+            return made;
         }
         // `string { len: 3 }`: a lowercase name can be a struct too, and nothing else has a `{` behind it.
         if self.is("{") && !self.no_struct {

@@ -155,6 +155,7 @@ impl Gen {
                     self.derived_default(t)
                 }
             },
+            Ty::RefMut(x) if !self.cx.low && !is_slice(x) && !is_con(x, "str") => "nil".to_string(), // a `*mut T`: only these have one
             Ty::Ref(x) | Ty::RefMut(x) if ["str", "std::OsStr", "String", "Vec"].contains(&con_name(x).as_str()) => self.default_of(x),
             // `impl Default for &Styles`
             Ty::Ref(x) if self.cx.is_user(&con_name(x)) || self.cx.in_rust(&con_name(x)) => match self.cx.callee(t, "default", &Vec::new()) {

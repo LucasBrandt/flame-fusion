@@ -1056,6 +1056,39 @@ impl Cx {
         })
     }
 
+    // `foo(42).into()`, where foo returns an `impl Into<X>`: that is enough, whatever else it is.
+    fn promised_by_std(&self, t: &Ty, name: &str) -> Option<usize> {
+        let has: &[&str] = match name {
+            "into" => &["Into"],
+            "try_into" => &["TryInto"],
+            "to_string" => &["Display", "ToString"],
+            "partial_cmp" | "lt" | "le" | "gt" | "ge" => &["PartialOrd", "Ord"],
+            "cmp" | "max" | "min" | "clamp" => &["Ord"],
+            "hash" => &["Hash"],
+            _ => return None,
+        };
+        if self.promises(&self.tag_of(t)?).iter().any(|b| has.contains(&con_name(b).as_str())) { self.under("Any", name).first().copied() } else { None }
+    }
+
+    // `items(vec![1, 2]).into_iter()`: what comes out of `items` has to be known now, so the numbers in there are
+    // what they are if nobody says anything else. Should somebody still do so, `unify` stops.
+    fn reveal_with_usual(&mut self, t: &Ty, line: usize) -> bool {
+        let mut numbers = Vec::new();
+        for p in &self.pending {
+            if let Pending::Reveal(c, _, v) = p {
+                if self.shallow(v) == *t {
+                    c.args.iter().for_each(|a| self.numbers_in(a, &mut numbers));
+                }
+            }
+        }
+        for n in &numbers {
+            self.unify(n, &self.full(n));
+            self.assumed = line;
+        }
+        self.solve_pending();
+        self.known(t)
+    }
+
     // `T: AsRef<OsStr>` where T is a str, and the program has an `AsRef` of its own for that: the one
     // that was promised is std's.
     pub(super) fn promised_as_ref(&mut self, ty: &Ty) -> Option<Res> {
@@ -1252,7 +1285,10 @@ impl Cx {
                     res.bound = Some(bound);
                     return Some(res);
                 }
-                if !self.known(&cur) {
+                if let (false, Some(id)) = (self.known(&cur), self.promised_by_std(&place, name)) {
+                    return Some(self.found(id, cur, chain, false));
+                }
+                if !self.known(&cur) && !self.reveal_with_usual(&cur, line) {
                     die(line, &format!("cannot infer the receiver type of `.{}()`; add an annotation", name));
                 }
                 continue;

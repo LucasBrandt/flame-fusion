@@ -229,12 +229,23 @@ impl Cx {
         self.fits(t, trait_name, &Vec::new())
     }
 
+    // A `6` has no trait of the program's that is there for `&u64` only, whatever number it is.
+    fn number_could(&self, t: &Ty, trait_name: &str) -> bool {
+        let Ty::Var(v) = self.bare(t) else { return true };
+        let is_it: fn(&str) -> bool = match self.kinds[*v] {
+            'i' => is_int,
+            'f' => is_float,
+            _ => return true,
+        };
+        !self.own_trait(trait_name) || self.impls.get(trait_name).is_some_and(|l| l.iter().any(|i| !matches!(&i.self_ty, Ty::Con(n, _) if !is_it(n)) && !matches!(i.self_ty, Ty::Ref(_) | Ty::RefMut(_))))
+    }
+
     // Does `t` implement `trait_name<args>`? No arguments: with any.
     pub fn fits(&self, t: &Ty, trait_name: &str, args: &Vec<Ty>) -> bool {
         // Cheap answers first: this is asked all the time. A parameter only shows up here while
         // signatures are read, and rustc has made sure that its bounds are enough.
         if let Ty::Var(_) | Ty::Param(_) = self.shallow(t) {
-            return true;
+            return self.number_could(t, trait_name);
         }
         if !self.impls.contains_key(trait_name) {
             return self.fits_inner(t, trait_name, args);

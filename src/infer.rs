@@ -20,7 +20,7 @@ use crate::names::{int_bits, int_fits, is_raw, is_signed};
 use crate::library::{is_lib, is_lib_line, native};
 use crate::layout::Layout;
 use crate::modules::Modules;
-use crate::parser::is_binding;
+use crate::parser::{by_name, is_binding};
 use crate::prelude::Missing;
 use crate::select::{bounds_in, std_assoc};
 pub use crate::types::*;
@@ -224,6 +224,7 @@ pub struct Cx {
     unsized_tags: HashSet<String>, // and which of its type parameters might be a `str`: `T: ?Sized`, and `Self` in a trait
     revealed: HashMap<String, Vec<Ty>>, // what functions that return an `impl Trait` return
     revealing: Vec<usize>,              // those being looked into
+    assumed: usize, // the line where numbers had to be what they usually are, before all was read
     pub opaque: HashMap<usize, String>, // the tags of `impl Trait`s nobody knows yet, by variable
     adopted: HashMap<String, HashMap<String, Ty>>, // see `adopt`
     projected: RefCell<HashMap<String, Option<Ty>>>, // answers of `project` that stay as they are
@@ -351,6 +352,7 @@ impl Cx {
         self.held.borrow_mut().clear();
         self.gats = RefCell::new(HashMap::new());
         self.opaque = HashMap::new();
+        self.assumed = 0;
         self.adopted = HashMap::new();
         self.forget_open();
     }

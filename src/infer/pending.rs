@@ -244,7 +244,8 @@ impl Cx {
                 }
             }
             Pending::Into(from, to) => {
-                if self.known(from) && !self.known(to) {
+                self.boxed_plainly(from, to);
+                if !self.known(to) {
                     if let Some(tag) = self.tag_of(from) {
                         let target = self.promises(&tag).into_iter().find_map(|b| match b {
                             Ty::Con(n, a) if n == "Into" && !a.is_empty() => Some(a[0].clone()),
@@ -447,6 +448,20 @@ impl Cx {
     }
 
     // Conversions between std's containers keep the item type.
+    // `6.into()` as a `Box<_>`: a Box of what else.
+    fn boxed_plainly(&mut self, from: &Ty, to: &Ty) {
+        let (from, to) = (self.raw(from), self.raw(to));
+        // (An error could also become a `Box<dyn Error>`.)
+        let plain = match &from {
+            Ty::Con(n, _) => is_int(n) || is_float(n) || n == "char" || n == "bool" || self.is_user(n) && !self.implements(&from, "Error"),
+            Ty::Var(v) => self.kinds[*v] != 'a',
+            _ => false,
+        };
+        if let (true, true, Ty::Con(_, a)) = (plain, is_own(&to), &to) {
+            self.unify(&a[0], &from);
+        }
+    }
+
     pub(super) fn solve_into(&mut self, from: &Ty, to: &Ty) {
         let (f, t) = (self.shallow(from), self.shallow(to));
         if let Ty::Con(m, b) = &t {

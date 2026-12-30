@@ -547,8 +547,8 @@ impl Gen {
                 out.push_str(recv_ty);
                 i += 2;
             } else if c == '$' && next == 'D' {
-                // `&Styles` may have a default that is not that of Styles.
-                let t = if is_own(ret) || matches!(ret, Ty::Ref(x) if self.cx.is_user(&con_name(x))) { ret.clone() } else { strip(ret) };
+                // `get_or_insert_default` lends what it made; else a `&Styles` or `*mut T` has a default of its own.
+                let t = if matches!(sig.ret, Ty::RefMut(_)) { strip(ret) } else { ret.clone() };
                 out.push_str(&self.default_of(&t));
                 i += 2;
             } else if c == '$' && next == 'M' {

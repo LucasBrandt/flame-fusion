@@ -345,6 +345,7 @@ impl Cx {
         std::mem::swap(&mut self.env, &mut other.env);
         std::mem::swap(&mut self.gats, &mut other.gats);
         std::mem::swap(&mut self.opaque, &mut other.opaque);
+        std::mem::swap(&mut self.assumed, &mut other.assumed);
         std::mem::swap(&mut self.adopted, &mut other.adopted);
         self.forget_open();
         std::mem::swap(&mut self.given, &mut other.given);
@@ -420,7 +421,7 @@ impl Cx {
         };
         let i = self.resolve_fn(p, e.line, &first);
         self.calls.insert(e.id, i.callee.clone());
-        let as_call = !self.sigs[i.callee.sig].user && (AS_METHODS.contains(&last.as_str()) || last == "try_from" || last == "from_iter" && !first.is_empty() || self.lends_places(i.callee.sig));
+        let as_call = !self.sigs[i.callee.sig].user && (AS_METHODS.contains(&last.as_str()) || last == "try_from" || last == "into_iter" || last == "from_iter" && !first.is_empty() || self.lends_places(i.callee.sig));
         let mut ps = i.params;
         let kind = self.sigs[i.callee.sig].self_kind;
         match kind {
@@ -430,7 +431,7 @@ impl Cx {
             SelfKind::Mut => ps.insert(0, mut_to(i.callee.self_ty.clone())),
         }
         if let (true, Ty::Fn(given, _)) = (as_call, &expected) {
-            if kind != SelfKind::Static && is_con(&ps[0], &p.canon[p.canon.len() - 2]) && !given.is_empty() {
+            if kind != SelfKind::Static && (is_con(&ps[0], &p.canon[p.canon.len() - 2]) || by_name(p, "IntoIterator", "into_iter")) && !given.is_empty() {
                 ps[0] = given[0].clone(); // `TryInto::try_into`: of whatever type it is given
             }
             if last == "from_iter" {

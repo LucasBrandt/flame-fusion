@@ -431,6 +431,8 @@ impl Cx {
                     if let Some(out) = self.project(&b, "Output", None) {
                         self.unify(&xs[0], &out);
                     }
+                } else if self.assumed > 0 && (is_int(n) && is_int(m) || is_float(n) && is_float(m)) {
+                    die(self.assumed, &format!("cannot tell yet that this number is of type `{}` or `{}`; add an annotation", n, m));
                 } else {
                     // `Box::new(vec![])` as a `Box<dyn Sink>`: the impl says what is in the list.
                     for (object, of, args) in [(n, &b, xs), (m, &a, ys)] {
