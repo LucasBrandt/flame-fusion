@@ -1291,6 +1291,39 @@ impl Cx {
         })
     }
 
+    // `let b: Box<Named<[u8]>> = Named::boxed([1, 2]);`: a type parameter that has to be Sized is no `[u8]`, but a `[u8; 2]`,
+    // and what comes back becomes the other thing. So this is what is wanted with a hole in such places.
+    fn before_unsizing(&mut self, c: &Callee, ret: &Ty, want: &Ty) -> Ty {
+        let sig = self.sigs[c.sig].clone();
+        if !sig.bounds.iter().any(|b| !b.maybe_unsized && b.const_ty.is_none()) {
+            return want.clone();
+        }
+        let sized: Vec<Ty> = sig.generics.iter().zip(&c.args).filter(|(g, _)| sig.bounds.iter().any(|b| b.name == **g && !b.maybe_unsized)).map(|(_, t)| self.shallow(t)).collect();
+        self.with_holes(&sized, ret, want).unwrap_or(want.clone())
+    }
+
+    fn with_holes(&mut self, sized: &Vec<Ty>, ret: &Ty, want: &Ty) -> Option<Ty> {
+        let (mut r, mut w) = (self.raw(ret), self.raw(want));
+        if matches!(r, Ty::Var(_)) {
+            return if sized.contains(&r) && (self.has_no_size(&w) || is_mark(&w, "dynfn")) { Some(self.fresh()) } else { None };
+        }
+        if !matches!((&r, &w), (Ty::Con(n, _), Ty::Con(m, _)) if n == m) {
+            (r, w) = (self.shallow(&r), self.shallow(&w)); // one of them says more than the other
+        }
+        match (&r, &w) {
+            (Ty::Ref(a), Ty::Ref(b)) => self.with_holes(sized, a, b).map(ref_to),
+            (Ty::RefMut(a), Ty::RefMut(b)) => self.with_holes(sized, a, b).map(mut_to),
+            (Ty::Con(n, xs), Ty::Con(m, ys)) if n == m && xs.len() == ys.len() => {
+                let news: Vec<Option<Ty>> = xs.iter().zip(ys).map(|(x, y)| self.with_holes(sized, x, y)).collect();
+                if news.iter().all(|t| t.is_none()) {
+                    return None;
+                }
+                Some(Ty::Con(n.clone(), news.into_iter().zip(ys).map(|(t, y)| t.unwrap_or(y.clone())).collect()))
+            }
+            _ => None,
+        }
+    }
+
     pub(super) fn call_fn(&mut self, e: &Expr, f: &Expr, p: &Path, args: &Vec<Expr>, want: Option<Ty>) -> Ty {
         let last = &p.canon[p.canon.len() - 1];
         let mut first = Vec::new();
@@ -1346,7 +1379,8 @@ impl Cx {
         self.relate(&i.callee);
         if let Some(w) = &want {
             if !self.is_object(w) || !self.is_open_assoc(&i.ret) {
-                self.unify(&i.ret, w);
+                let w = self.before_unsizing(&i.callee, &i.ret, w);
+                self.unify(&i.ret, &w);
             }
         }
         if let (true, Some(arg)) = (last == "from", first.first()) {

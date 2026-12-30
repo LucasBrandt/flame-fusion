@@ -714,6 +714,10 @@ impl Gen {
         if self.cx.low && self.found.is_known_for_all("dyn") {
             how.push_str(&format!(", real: {}", self.type_ref(from)));
         }
+        let (was, class) = (self.class_ref(from), self.class_ref(target));
+        if class != was {
+            how.push_str(&format!(", as: {}", class));
+        }
         format!("Rust.unsize({}{}) {{ |x| {} }}", s, how, inside)
     }
 
@@ -777,6 +781,14 @@ impl Gen {
         }
         if name.starts_with("dyn ") {
             return self.as_object(s, have, want);
+        }
+        let in_rc = |t: &Ty| if is_con(t, "Rc") { strip(&payload(t)[0]) } else { peel(t) };
+        if let (Ty::Con(n, a), Ty::Con(m, b)) = (in_rc(&strip(&h)), in_rc(&target)) {
+            // `Rc<Named<[u8; 2]>>` as `Rc<Named<[u8]>>`: the methods of the latter may be compiled for that alone.
+            if n == m && self.cx.is_user(&n) && !a.is_empty() && is_con(&a[a.len() - 1], "Array") && is_slice(&b[b.len() - 1]) {
+                let (was, class) = (self.class_ref(&Ty::Con(n, a)), self.class_ref(&Ty::Con(m, b)));
+                return if was == class { s } else { format!("Rust.widen({}, {})", s, class) };
+            }
         }
         if let Some(inside) = self.unsized_inside(&strip(&h), &target) {
             return self.unsized_as(&s, &strip(&h), &target, matches!(have, Ty::Ref(_)), &inside);

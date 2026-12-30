@@ -130,7 +130,7 @@ pub struct BoxIn<T: ?Sized, A: Allocator> {
     alloc: A,
 }
 
-impl<T, A: Allocator> BoxIn<T, A> {
+impl<T: Sized, A: Allocator> BoxIn<T, A> {
     pub fn try_new_in(x: T, alloc: A) -> Result<Self, AllocError> {
         let layout = Layout::new::<T>();
         let at: NonNull<T> = if layout.size() == 0 { NonNull::dangling() } else { alloc.allocate(layout)?.cast() };
@@ -285,6 +285,18 @@ pub struct VecIn<T, A: Allocator> {
     cap: usize,
     len: usize,
     alloc: A,
+}
+
+impl<T, A: Allocator> From<BoxIn<[T], A>> for VecIn<T, A> {
+    fn from(items: BoxIn<[T], A>) -> Self {
+        items.into_vec()
+    }
+}
+
+impl<T, A: Allocator> From<VecIn<T, A>> for BoxIn<[T], A> {
+    fn from(items: VecIn<T, A>) -> Self {
+        items.into_boxed_slice()
+    }
 }
 
 impl<T, A: Allocator> VecIn<T, A> {

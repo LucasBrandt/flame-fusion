@@ -94,7 +94,7 @@ unsafe impl Allocator for Given {
     }
 }
 
-impl<T> BoxIn<T, Given> {
+impl<T: Sized> BoxIn<T, Given> {
     pub fn new(x: T) -> Self {
         BoxIn::new_in(x, Given)
     }
@@ -153,18 +153,6 @@ impl<T: Clone> From<&[T]> for BoxIn<[T], Given> {
 impl<T, const N: usize> From<[T; N]> for VecIn<T, Given> {
     fn from(items: [T; N]) -> Self {
         Room::new().filled(items)
-    }
-}
-
-impl<T, A: Allocator> From<BoxIn<[T], A>> for VecIn<T, A> {
-    fn from(items: BoxIn<[T], A>) -> Self {
-        items.into_vec()
-    }
-}
-
-impl<T, A: Allocator> From<VecIn<T, A>> for BoxIn<[T], A> {
-    fn from(items: VecIn<T, A>) -> Self {
-        items.into_boxed_slice()
     }
 }
 

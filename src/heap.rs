@@ -181,9 +181,6 @@ pub fn check(cx: &Cx, of: &Callee, body: &Block, testing: bool) {
         check_call(&cx.sigs[sig], e.line);
         if let (Some(c), "std::BoxIn", true) = (cx.calls.get(&e.id), cx.sigs[sig].owner.as_str(), cx.sigs[sig].name.starts_with("new")) {
             let t = cx.exact(&c.args[0]);
-            if is_slice(&t) {
-                refuse(e.line, "an array in a Box that becomes one of a slice is not supported");
-            }
             if is_mark(&t, "closure") && cx.layout_of(&t).map_or(true, |l| l.size == 0) {
                 refuse(e.line, "a closure that holds nothing, in a Box, is not supported");
             }

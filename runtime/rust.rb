@@ -383,7 +383,7 @@ module Rust
     def self.specialize(&body)
       sub = Class.new(self)
       %i[@rust_name @root @field_names @debug_names @positional].each { |iv| sub.instance_variable_set(iv, instance_variable_get(iv)) }
-      sub.class_eval(&body)
+      sub.class_eval(&sub.instance_variable_set(:@body, body)) # (`widen` wants it, too)
       sub
     end
 
@@ -7350,7 +7350,8 @@ module Rust
     # Turns what a struct ends in into a trait object, for `Box<Holder<T>>` as `Box<Holder<dyn Tr>>`. Of a `&mut Holder<T>` it is
     # the struct itself that changes, and whoever owns it still sees the T.
     # What is `lent` still belongs to somebody for whom it ends in the thing itself. `real` is its type there.
-    def unsize(x, lent: false, depth: 0, real: nil, &wrap)
+    # And what is compiled `as` the latter may have methods of its own.
+    def unsize(x, lent: false, depth: 0, real: nil, as: nil, &wrap)
       key = :"@#{x.class.field_names.last}" # (it may also have learnt where it is)
       inner = x.instance_variable_get(key)
       to = lent ? x.clone(freeze: false) : x
@@ -7358,7 +7359,17 @@ module Rust
       drop = inner.is_a?(ManuallyDrop)
       to.instance_variable_set(key, drop || depth > 0 ? unsize(inner, lent:, depth: drop ? depth : depth - 1, &wrap) : wrap.(inner).tap { |o| o.extend(Seen) if !lent && o.is_a?(Dyn) })
       to.instance_variable_set(:@real, [x, real]) if real
-      to
+      as ? widen(to, as) : to
+    end
+
+    # Gives x the methods that only that class of the same struct has.
+    def widen(x, as)
+      has = (at = x.is_a?(Rc) ? x.v : x).class
+      return x unless (body = as.instance_variable_get(:@body)) && !has.equal?(as)
+      more = (as.instance_variable_get(:@parts) || as.instance_variable_set(:@parts, {}))[has] ||= Module.new(&body).tap { |m| (m.instance_methods(false) & has.instance_methods(false)).each { |n| m.remove_method(n) } }
+      return at.clone(freeze: false).extend(more) if at.frozen?
+      at.extend(more)
+      x
     end
 
     def blank?(byte) = [9, 10, 12, 13, 32].include?(byte)
