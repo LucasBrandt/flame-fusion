@@ -117,7 +117,7 @@ module Rust
     ARG0 = ENV.delete("VERNEUIL_ARG0") # see `command`
     def args = [ARG0 || $PROGRAM_NAME, *ARGV].map { |s| native(s) }
     def getenv(key) = key.empty? || key.b.match?(/[=\0]/n) ? None : ((v = ENV[key]) ? Some[native(v)] : None)
-    def environ = ENV.map { |k, v| Tuple[native(k), native(v)] }
+    def environ = ENV.reject { |k, v| Rust.singleton_class::STACK[k] == v }.map { |k, v| Tuple[native(k), native(v)] }
 
     def setenv(key, value)
       return Err[-1] if key.include?("\0") || (value.some? && value.unwrap.include?("\0"))
