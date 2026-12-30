@@ -32,7 +32,7 @@ module Rust
     def whole = false # is it a plain number of so many bits?
     # All of its bytes as one String, if it is nothing but such numbers and that is quickly done.
     def image(_value) = nil
-    def fix(v) = v.freeze
+    def fix(v) = in_place? ? v.freeze : v # (not what it only points at)
     def nested? = false # Is it numbers only, and some of them in arrays or structs of their own?
     def handle? = false
     def unknown(why) = raise(Unsupported, "#{why}: it depends on internals Verneuil does not model")

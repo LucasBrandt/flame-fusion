@@ -107,4 +107,18 @@ fn named() {
     let q = *p;
     p.len = 0;
     println!("{:?} {:?} {}", q, x, q == q);
+
+    // An array that only points at things is read as a whole, and the things stay what they are.
+    let seen = std::cell::Cell::new(1);
+    let two = std::mem::ManuallyDrop::new([std::mem::MaybeUninit::new(Counts(&seen)), std::mem::MaybeUninit::new(Counts(&seen))]);
+    let both = unsafe { std::ptr::read(&two as *const _ as *const [Counts; 2]) };
+    drop(both);
+    println!("{}", seen.get());
+}
+
+struct Counts<'a>(&'a std::cell::Cell<i32>);
+impl Drop for Counts<'_> {
+    fn drop(&mut self) {
+        self.0.set(self.0.get() + 1);
+    }
 }
