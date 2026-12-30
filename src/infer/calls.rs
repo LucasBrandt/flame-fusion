@@ -730,6 +730,11 @@ impl Cx {
                     self.unify(&ty, &w);
                 }
             }
+            if last == "default" && args.is_empty() && is_own(&self.raw(&ty)) && has_var(&self.resolved(&ty)) {
+                // `map.get_or_insert_with(Box::default)`: whose Default that is shows later, as with `Default::default`.
+                let id = self.under("Any", "default")[0];
+                return self.inst(id, Some(ty), &Vec::new());
+            }
             if last == "from" && args.len() == 1 && self.is_itself(&ty, &args[0]) {
                 let id = self.under("Any", "itself")[0];
                 return self.inst(id, Some(ty), &p.gens);
@@ -873,6 +878,12 @@ impl Cx {
             }
             if ids.is_empty() && !self.is_user(&named) {
                 ids = under(self, &named); // `LazyLock::<u8>::new`, which makes a `Lazy`
+            }
+            if let (true, "from", [x], [into, ..]) = (ids.is_empty() && is_own(&self.raw(&ty)), last.as_str(), &args[..], &self.prelude("Any", "into")[..]) {
+                // `BoxError::from(x)`, by an alias, is `x.into()` as the parser has it for `Box::from(x)`.
+                let i = self.inst(*into, Some(x.clone()), &Vec::new());
+                self.unify(&i.ret, &ty);
+                return i;
             }
             let mut ty = ty;
             if let (true, None, Some(a)) = (ids.is_empty() && named == "RangeBounds", &p.owner, args.first()) {

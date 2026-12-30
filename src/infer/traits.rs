@@ -19,7 +19,7 @@ impl Cx {
                 _ => self.lenient.get() && self.matches(&peel_one(p), t, map),
             };
         }
-        if is_own(exact) && !self.lenient.get() && matches!(p, Ty::Con(_, _) | Ty::Ref(_) | Ty::RefMut(_)) {
+        if is_own(exact) && !self.lenient.get() && !is_con(p, "_") && matches!(p, Ty::Con(_, _) | Ty::Ref(_) | Ty::RefMut(_)) {
             return false;
         }
         if let Some(p) = unmark(p) {
@@ -77,6 +77,7 @@ impl Cx {
     }
 
     pub fn bounds_hold(&self, bounds: &Vec<Generic>, map: &HashMap<String, Ty>) -> bool {
+        let none = Vec::new();
         for (of, b) in bounds_in(bounds) {
             let t = match &of {
                 Ty::Param(n) => match map.get(n) {
@@ -101,6 +102,8 @@ impl Cx {
                         let (have, want) = match a {
                             Ty::Con(name, want) if name.starts_with('=') => (self.project(&t, &name[1..], Some(&plain)), &want[0]),
                             other if items => (self.item_of(&t), other),
+                            // `F: Future<Output = X>` comes as `Future<X>`.
+                            other if n == "Future" => (self.project(&t, "Output", Some(&con("Future"))), other),
                             _ => return true,
                         };
                         match have {
@@ -108,7 +111,7 @@ impl Cx {
                             Some(h) => is_con(want, "_") || self.matches(want, &h, &mut HashMap::new()),
                         }
                     });
-                    bound && (self.fits(&t, n, &args) || self.forwards(&t, n))
+                    bound && (self.fits(&t, n, if n == "Future" { &none } else { &args }) || self.forwards(&t, n))
                 }
                 // A `&mut F` can be called like the F.
                 (_, Ty::Fn(ps, _)) => match self.unreferenced(&t) {
@@ -150,6 +153,9 @@ impl Cx {
                         }
                         if let (true, Some(item)) = (tr == "Iterator" || tr == "IntoIterator", self.item_of(&t)) {
                             self.matches(a, &item, map);
+                        }
+                        if let (true, Some(out)) = (tr == "Future" && !is_binding(a), if tr == "Future" { self.project(&t, "Output", Some(&con("Future"))) } else { None }) {
+                            self.matches(a, &out, map); // `F: Future<Output = Result<T, E>>`
                         }
                     }
                 }
@@ -210,6 +216,11 @@ impl Cx {
                 let about = is_own(&i.self_ty) || matches!(i.self_ty, Ty::Param(_));
                 if about && self.matches(&i.self_ty, &own, &mut map) && (args.is_empty() || self.args_fit(trait_name, &i.args, args, &own, &mut map)) && self.bounds_hold(&i.bounds, &map) {
                     return true;
+                }
+            }
+            if let ("Into" | "From", [to]) = (trait_name, &args[..]) {
+                if self.matches(to, &own, &mut HashMap::new()) {
+                    return true; // a `Box<dyn Error>` is `Into<Box<dyn Error>>`
                 }
             }
             // Of the program's own traits a Box has only what it was given.
@@ -508,6 +519,9 @@ impl Cx {
                 let mut map = HashMap::new();
                 if self.matches(&i.self_ty, &t, &mut map) && self.args_fit(&i.trait_name, &i.args, &args, &t, &mut map) && self.bounds_hold(&i.bounds, &map) {
                     self.settle_map(&i.bounds, &mut map);
+                    if self.reading && i.bounds.iter().any(|g| !map.contains_key(&g.name) && within(&a.ty, &g.name)) {
+                        return None; // `Result<U, E>`, of which only the bounds say what they are: not before those are known
+                    }
                     map.insert("Self".to_string(), t.clone());
                     let found = self.renormalize(&subst(&a.ty, &map));
                     // `impl<O, A: Parser<Out = O>> Parser for Choice<A>`, and nobody knows A's yet.

@@ -554,15 +554,18 @@ impl Cx {
             return Ok(unit_val());
         }
         let vals = self.values(args, room)?;
-        if let (Some(big), [Val::List(bytes)]) = (match name { "from_be_bytes" => Some(true), "from_le_bytes" => Some(false), _ => None }, vals.as_slice()) {
+        if let (Some(big), [Val::List(bytes)]) = (match name { "from_be_bytes" => Some(true), "from_le_bytes" | "from_ne_bytes" => Some(false), _ => None }, vals.as_slice()) {
             // `u32::from_be_bytes([0, 1, 2, 3])`
             let mut n = 0i128;
             for i in 0..bytes.len() {
                 let Val::Int(b, _) = &bytes[if big { i } else { bytes.len() - 1 - i }] else { return Err(Stop::Clever(e.line)) };
-                n = n.checked_mul(256).and_then(|n| n.checked_add(*b)).ok_or(Stop::Clever(e.line))?;
+                n = n << 8 | *b;
             }
             let of = p.canon[p.canon.len().saturating_sub(2)].as_str();
             let of = con_name(&self.shallow(&self.lower_in(&con(of), room.env)));
+            if n < 0 && of == "u128" {
+                return Err(Stop::Clever(e.line)); // too large for a Val
+            }
             return if is_int(&of) { Ok(Val::Int(wrap(n, &of), of)) } else { Err(Stop::Clever(e.line)) };
         }
         if let (true, Some(Val::Int(n, _))) = (name.ends_with("is_nought"), vals.first()) {

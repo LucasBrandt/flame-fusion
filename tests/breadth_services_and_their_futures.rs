@@ -1,0 +1,23 @@
+use std::future::Future; use std::pin::Pin; use std::task::*; use std::marker::PhantomData;
+trait Service<R> { type Response; type Error; type Future: Future<Output = Result<Self::Response, Self::Error>>; fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Self::Error>>; fn call(&mut self, r: R) -> Self::Future; }
+struct SFn<T> { f: T } fn service_fn<T>(f: T) -> SFn<T> { SFn { f } }
+impl<T, F, Rq, R, E> Service<Rq> for SFn<T> where T: FnMut(Rq) -> F, F: Future<Output = Result<R, E>> { type Response = R; type Error = E; type Future = F; fn poll_ready(&mut self, _: &mut Context<'_>) -> Poll<Result<(), E>> { Ok(()).into() } fn call(&mut self, r: Rq) -> F { (self.f)(r) } }
+struct MapRequest<S, F> { inner: S, f: F }
+impl<S, F, R1, R2> Service<R1> for MapRequest<S, F> where S: Service<R2>, F: FnMut(R1) -> R2 { type Response = S::Response; type Error = S::Error; type Future = S::Future; fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), S::Error>> { self.inner.poll_ready(cx) } fn call(&mut self, r: R1) -> S::Future { self.inner.call((self.f)(r)) } }
+struct Ready<'a, T, R>(Option<&'a mut T>, PhantomData<fn() -> R>); impl<'a, T, R> Unpin for Ready<'a, T, R> {}
+impl<'a, T, R> Future for Ready<'a, T, R> where T: Service<R> { type Output = Result<&'a mut T, T::Error>; fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> { ready!(self.0.as_mut().unwrap().poll_ready(cx))?; Poll::Ready(Ok(self.0.take().unwrap())) } }
+trait Ext<R>: Service<R> { fn ready(&mut self) -> Ready<'_, Self, R> where Self: Sized { Ready(Some(self), PhantomData) } } impl<T: ?Sized, R> Ext<R> for T where T: Service<R> {}
+trait Layer<S> { type Service; fn layer(&self, s: S) -> Self::Service; } struct Id; impl<S> Layer<S> for Id { type Service = S; fn layer(&self, s: S) -> S { s } } struct Stack<I, O>(I, O); impl<S, I: Layer<S>, O: Layer<I::Service>> Layer<S> for Stack<I, O> { type Service = O::Service; fn layer(&self, s: S) -> O::Service { self.1.layer(self.0.layer(s)) } }
+struct MRL<F>(F); impl<S, F: Clone> Layer<S> for MRL<F> { type Service = MapRequest<S, F>; fn layer(&self, s: S) -> MapRequest<S, F> { MapRequest { inner: s, f: self.0.clone() } } }
+struct Bu<L>(L); impl<L> Bu<L> { fn map_request<F, R1, R2>(self, f: F) -> Bu<Stack<MRL<F>, L>> where F: Fn(R1) -> R2 + Clone { Bu(Stack(MRL(f), self.0)) } fn service<S>(&self, s: S) -> L::Service where L: Layer<S> { self.0.layer(s) } }
+struct MapOk<F, N>(F, Option<N>); impl<F, N> Unpin for MapOk<F, N> {} trait F1<A> { type Output; fn c(self, a: A) -> Self::Output; } impl<T, A, R> F1<A> for T where T: FnOnce(A) -> R { type Output = R; fn c(self, a: A) -> R { self(a) } }
+impl<F, N, T, E, U> Future for MapOk<F, N> where F: Future<Output = Result<T, E>>, N: FnOnce(T) -> U { type Output = Result<U, E>; fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> { let r = unsafe { ready!(Pin::new_unchecked(&mut self.0).poll(cx)) }; let n = self.1.take().unwrap(); Poll::Ready(r.map(n)) } }
+struct MRF<F, N> { inner: MapOk<F, N> } impl<F, N> Unpin for MRF<F, N> {} impl<F, N> Future for MRF<F, N> where MapOk<F, N>: Future { type Output = <MapOk<F, N> as Future>::Output; fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> { Pin::new(&mut self.inner).poll(cx) } }
+struct MapResponse<S, F> { inner: S, f: F } impl<S, F, Rq, R> Service<Rq> for MapResponse<S, F> where S: Service<Rq>, F: FnOnce(S::Response) -> R + Clone { type Response = R; type Error = S::Error; type Future = MRF<S::Future, F>; fn poll_ready(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), S::Error>> { self.inner.poll_ready(cx) } fn call(&mut self, r: Rq) -> Self::Future { MRF { inner: MapOk(self.inner.call(r), Some(self.f.clone())) } } }
+fn main() { let mut f = Box::pin(async {
+    fn a2() -> SFn<fn(usize) -> std::future::Ready<Result<usize, ()>>> { service_fn(|n| std::future::ready(Ok(n))) } let mut a = service_fn(|n: usize| async move { Ok::<_, ()>(n * 2) }); println!("{:?}", a.ready().await.unwrap().call(4).await);
+    let mut m = MapRequest { inner: a, f: |s: &str| s.len() }; println!("{:?}", m.ready().await.unwrap().call("abc").await);
+    let mut b = Bu(Id).map_request(|s: &str| s.len()).service(service_fn(|n: usize| async move { Ok::<_, ()>(n * 3) })); println!("{:?}", b.ready().await.unwrap().call("abc").await);
+    let mut c = MapResponse { inner: b, f: |n: usize| format!("<{n}>") }; println!("{:?}", c.ready().await.unwrap().call("abc").await);
+    let mut d = MapRequest { inner: MapResponse { inner: a2(), f: |n: usize| format!("<{n}>") }, f: |s: &str| s.len() }; println!("{:?}", d.ready().await.unwrap().call("abcd").await);
+}); let _ = f.as_mut().poll(&mut Context::from_waker(Waker::noop())); }

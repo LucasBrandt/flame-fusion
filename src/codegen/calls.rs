@@ -536,7 +536,7 @@ impl Gen {
                 i += 2;
             } else if c == '$' && next == 'D' {
                 // `&Styles` may have a default that is not that of Styles.
-                let t = if matches!(ret, Ty::Ref(x) if self.cx.is_user(&con_name(x))) { ret.clone() } else { strip(ret) };
+                let t = if is_own(ret) || matches!(ret, Ty::Ref(x) if self.cx.is_user(&con_name(x))) { ret.clone() } else { strip(ret) };
                 out.push_str(&self.default_of(&t));
                 i += 2;
             } else if c == '$' && next == 'M' {

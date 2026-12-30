@@ -59,6 +59,13 @@ impl Gen {
     }
 
     pub(super) fn default_of(&mut self, t: &Ty) -> String {
+        if is_own(t) && self.cx.impls.contains_key("Default") {
+            // `impl Default for Box<RawValue>`
+            let c = self.cx.callee(t, "default", &Vec::new());
+            if let Some(c) = c.filter(|c| is_own(&self.cx.sigs[c.sig].self_ty)) {
+                return format!("{}.{}", self.class_ref(&peel(t)), self.name_ref(&c));
+            }
+        }
         let t = &peel(t);
         match t {
             Ty::Con(n, args) => match n.as_str() {
