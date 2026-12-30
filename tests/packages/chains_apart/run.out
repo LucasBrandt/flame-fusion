@@ -1,0 +1,160 @@
+end d30 d31 d42 d32 in43 d43 m50 d50 d33 d20 a0: no end 
+a1: d0 no end 
+a2: yes d1 end 
+a3: yes d1 d0 end 
+a4: d2 no end 
+a5: d2 d0 no end 
+a6: yes d1 d2 end 
+a7: yes d1 d2 d0 end 
+a8: d3 no end 
+a9: d3 d0 no end 
+a10: yes d1 d3 end 
+a11: yes d1 d3 d0 end 
+a12: d2 d3 no end 
+a13: d2 d3 d0 no end 
+a14: yes d1 d2 d3 end 
+a15: yes d1 d2 d3 d0 end 
+b0: no end 
+b1: d0 no end 
+b2: yes d1 
+b3: yes d1 d0 
+b4: d2 no end 
+b5: d2 d0 no end 
+b6: yes d1 d2 
+b7: yes d1 d2 d0 
+b8: d3 no end 
+b9: d3 d0 no end 
+b10: yes d1 d3 
+b11: yes d1 d3 d0 
+b12: d2 d3 no end 
+b13: d2 d3 d0 no end 
+b14: yes d1 d2 d3 
+b15: yes d1 d2 d3 d0 
+c0: no 
+c1: d0 no 
+c2: end d1 
+c3: d0 end d1 
+c4: d2 no 
+c5: d2 d0 no 
+c6: d2 end d1 
+c7: d2 d0 end d1 
+c8: d3 no 
+c9: d3 d0 no 
+c10: d3 end d1 
+c11: d3 d0 end d1 
+c12: d2 d3 no 
+c13: d2 d3 d0 no 
+c14: d2 d3 end d1 
+c15: d2 d3 d0 end d1 
+d0: end 
+d1: d0 end 
+d2: d1 end 
+d3: d1 d0 end 
+d4: d2 end 
+d5: d2 d0 end 
+d6: d2 d1 end 
+d7: d2 d1 d0 end 
+d8: d3 end 
+d9: d3 d0 end 
+d10: in d3 d1 in d3 d1 d0 d3 d2 end 
+d11: in d3 d1 d0 d3 d2 end 
+d12: d3 d2 end 
+d13: d3 d2 d0 end 
+d14: in d3 d1 d2 in d3 d1 d2 d0 end 
+d15: in d3 d1 d2 d0 end 
+e0: no end 
+e1: d0 caught
+e2: 1 d1 end 
+e3: 1 d1 d0 end 
+e4: 2 d2 
+e5: 2 d2 d0 
+e6: 1 d1 d2 end 
+e7: 1 d1 d2 d0 end 
+e8: no d3 end 
+e9: d0 d3 caught
+e10: 1 d1 d3 end 
+e11: 1 d1 d3 d0 end 
+e12: 2 d2 d3 
+e13: 2 d2 d3 d0 
+e14: 1 d1 d3 d2 end 
+e15: 1 d1 d3 d2 d0 end 
+f0: end d9 
+f1: more d9 d0 end 
+f2: yes d1 d9 
+f3: yes d1 d0 d9 
+f4: end d2 d9 
+f5: more d9 d0 end d2 
+f6: yes d1 d2 d9 
+f7: yes d1 d2 d0 d9 
+f8: end d3 d9 
+f9: more d9 d0 end d3 
+f10: yes d1 d3 d9 
+f11: yes d1 d3 d0 d9 
+f12: end d2 d3 d9 
+f13: more d9 d0 end d2 d3 
+f14: yes d1 d2 d3 d9 
+f15: yes d1 d2 d3 d0 d9 
+g0: no end 
+g1: d0 no end 
+g2: d1 no end 
+g3: d1 d0 no end 
+g4: d2 no end 
+g5: d2 d0 no end 
+g6: d2 d1 no end 
+g7: d2 d1 d0 no end 
+g8: d3 no end 
+g9: d3 d0 no end 
+g10: d3 d0 d1 d1 d3 no end 
+g11: yes d2 d3 d1 d3 d0 end 
+g12: d2 d3 no end 
+g13: d2 d3 d0 no end 
+g14: yes d2 d3 d0 d1 d1 d2 d3 end 
+g15: d1 d2 d3 d0 no end 
+h0: d7 end 
+h1: d0 d7 end 
+h2: d1 d7 end 
+h3: d1 d0 d7 end 
+h4: d2 d7 end 
+h5: b d7 d2 d0 end 
+h6: b d7 d2 d1 end 
+h7: b d7 d2 d1 d0 end 
+h8: b d7 d3 end 
+h9: cl d0 d3 d7 end 
+h10: cl d1 d3 d7 end 
+h11: cl d0 d1 d3 d7 end 
+h12: cl d2 d3 d7 end 
+h13: cl d0 d2 d3 d7 end 
+h14: cl d1 d2 d3 d7 end 
+h15: cl d0 d1 d2 d3 d7 end 
+i0: end 
+i1: d0 
+i2: d1 
+i3: end d1 d0 
+i4: d2 
+i5: d2 d0 
+i6: end d1 d2 
+i7: d1 d2 d0 
+i8: d3 
+i9: end d3 d0 
+i10: d3 d1 
+i11: d3 d1 d0 
+i12: end d3 d2 
+i13: d3 d2 d0 
+i14: d3 d1 d2 
+i15: v d0 d3 d1 d2 
+j0: new 1 2 3 end d0 d1 d2 d3 
+j1: 0 new d0 2 3 end d0 d1 d2 d3 
+j2: 0 1 new d1 3 end d0 d1 d2 d3 
+j3: 0 1 2 new d0 d1 end d0 d1 d2 d3 
+j4: d2 0 1 2 3 end d0 d1 d2 
+j5: 0 d0 d2 1 2 3 end d0 d1 d2 
+j6: 0 1 d1 d2 2 3 end d0 d1 d2 
+j7: 0 1 2 d0 d1 d2 3 end d0 d1 d2 
+j8: 0 1 2 3 end d3 
+j9: 0 1 2 3 end d0 d3 
+j10: 0 1 2 3 end d1 d3 
+j11: 0 1 2 3 end d0 d1 d3 
+j12: 0 1 2 3 end d2 d3 
+j13: 0 1 2 3 end d0 d2 d3 
+j14: 0 1 2 3 end d1 d2 d3 
+j15: 0 1 2 3 end d0 d1 d2 d3 

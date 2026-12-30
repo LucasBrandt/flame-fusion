@@ -413,6 +413,25 @@ impl<'a> Finder<'a> {
         }
     }
 
+    fn always_fits(&self, p: &Pat) -> bool {
+        let mut t = self.ty_of(p);
+        while let Ty::Ref(x) | Ty::RefMut(x) = t {
+            t = *x;
+        }
+        let one = match con_name(&t).as_str() {
+            "Option" | "Result" | "Poll" | "Bound" | "Cow" => false,
+            n => self.cx.enums.get(n).is_none_or(|e| e.variants.len() == 1),
+        };
+        match &p.kind {
+            PatKind::Wild | PatKind::Rest => true,
+            PatKind::Bind(_, _, _, x) => x.iter().all(|x| self.always_fits(x)),
+            PatKind::Or(list) => list.iter().any(|x| self.always_fits(x)),
+            PatKind::Slice(_) if con_name(&t) != "Array" => false,
+            PatKind::Lit(_) | PatKind::Range(_, _, _) | PatKind::Path(_) => false,
+            _ => one && p.parts().iter().all(|x| self.always_fits(x)),
+        }
+    }
+
     // One arm after another, each with what is left after the guards before it.
     fn arms(&mut self, x: &Expr, arms: &[Arm]) {
         let from = if is_place(x) { self.place(x, Use::Shared) } else {
@@ -442,6 +461,9 @@ impl<'a> Finder<'a> {
             others.extend(asked);
             self.used(&a.body, None);
             self.leave(depth);
+            if a.guard.is_none() && self.always_fits(&a.pat) {
+                start = None; // nobody gets any further
+            }
             out = either(out, self.go_on(None));
         }
         self.go_on(out);
@@ -782,6 +804,12 @@ impl<'a> Finder<'a> {
     fn binds(&mut self, p: &Held, pat: &Pat, below: Option<Use>) -> Option<Use> {
         match &pat.kind {
             PatKind::Wild | PatKind::Rest => None,
+            PatKind::Bind(name, id, how, Some(x)) => {
+                let all = Pat { id: pat.id, line: pat.line, kind: PatKind::Bind(name.clone(), *id, how.clone(), None) };
+                let by = self.binds(p, &all, below);
+                let inside = self.binds(p, x, below);
+                if inside > by { inside } else { by }
+            }
             PatKind::Bind(_, _, RefKind::Ref, None) => Some(Use::Shared),
             PatKind::Bind(_, _, RefKind::Mut, None) => Some(Use::Mut),
             PatKind::Bind(_, _, RefKind::Move, None) => below.or(Some(if self.cx.is_copy(&p.ty) { Use::Shared } else { Use::Value })),

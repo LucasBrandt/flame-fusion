@@ -178,7 +178,7 @@ impl Finder<'_> {
 
     pub fn moved(&mut self, p: &Held) {
         let Some(f) = &mut self.flow else { return };
-        if p.cut {
+        if p.cut || f.now.is_none() {
             return;
         }
         let steps: Vec<Step> = p.steps.iter().filter(|s| s.field != "*").cloned().collect();

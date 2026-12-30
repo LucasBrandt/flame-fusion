@@ -124,11 +124,7 @@ class Patterns:
         if k == "T": return f"({s.seq(t[1:], ref, d)})"
         if k == "&": return f"&{s.pat(t[1], True, d - 1)}" if copies(t[1]) else s.pat(t[1], True, d)
         if ref or copies(t): return s.slice(t[1], ref, d, 3 if k == "A3" else None)
-        # (What is moved out of an array by a pattern that may not fit is a known difference: see HACKING.md.)
-        s.stays, was = True, s.stays
-        p = s.slice(t[1], ref, d, 3)
-        s.stays = was
-        return p
+        return s.slice(t[1], ref, d, 3)
 
     def field(s, f, t, ref, d):
         if s.r.random() < .35 and not s.bare and f not in [b[0] for b in s.bound]:
@@ -326,7 +322,12 @@ class Patterns:
         cond = lambda: s.c("c == 0", "c > 0", s.cond(d=1))
         (p, do), (q, do2) = take[0], take[-1]
         return s.c(f"let {a} = {make}; if {cond()} {{ let {p} = {a}; {do} t(\"in\"); }} t(\"past\");", f"let {a} = {make}; if {cond()} {{ let {p} = {a}; {do} }} else if {cond()} {{ let {q} = {a}; {do2} }} t(\"past\");", f"let {a} = ({make}, d({s.n()})); if {cond()} {{ let ({p}, _) = {a}; {do} }} t(\"past\");",
-            f"let {a} = {make}; let {p} = {a}; {do} t(\"past\");", f"let {a} = {make}; match c {{ 0 => {{ let {p} = {a}; {do} }} 1 => {{ let {q} = {a}; {do2} }} _ => t(\"no\") }} t(\"past\");", f"let mut {a} = {make}; if {cond()} {{ let {p} = {a}; {do} }} {a} = {make}; t(\"past\");", f"let f = |{p}: [D; 5]| {{ {do} t(\"in\"); }}; f({make});")
+            f"let {a} = {make}; let {p} = {a}; {do} t(\"past\");", f"let {a} = {make}; match c {{ 0 => {{ let {p} = {a}; {do} }} 1 => {{ let {q} = {a}; {do2} }} _ => t(\"no\") }} t(\"past\");", f"let mut {a} = {make}; if {cond()} {{ let {p} = {a}; {do} }} {a} = {make}; t(\"past\");", f"let f = |{p}: [D; 5]| {{ {do} t(\"in\"); }}; f({make});",
+            # Several ways out, with something else gone each time.
+            *[f"'w: {{ let {a} = {make}; if {cond()} {{ let {p} = {a}; {do} {s.c("break 'w;", "")} }} else if {cond()} {{ let {q} = {a}; {do2} break 'w; }} else if {cond()} {{ {s.c("break 'w;", f"drop({a}); break 'w;", "return;")} }} t(\"past\"); }}",
+              f"for i in 0..3 {{ let {a} = {make}; if i == {s.n() % 3} {{ let {p} = {a}; {do} {s.c('continue', 'break', 'return')}; }} if i == {s.n() % 3} {{ let {q} = {a}; {do2} continue; }} t(\"past\"); }}",
+              f"let mut {a} = {make}; for i in 0..3 {{ if i == {s.n() % 3} {{ let {p} = {a}; {do} {a} = {make}; }} if i == {s.n() % 3} {{ let {q} = {a}; {do2} {s.c('break', 'return')}; }} t(\"past\"); }}",
+              f"let {a} = {make}; let f = move || {{ if {cond()} {{ let {p} = {a}; {do} return 1; }} if {cond()} {{ let {q} = {a}; {do2} return 2; }} 3 }}; show(f());"] * 2)
 
     # A `let` or a parameter that takes something apart and always fits.
     def irrefutable(s, t):

@@ -93,7 +93,8 @@ impl Gen {
         let t = self.cx.full(&self.cx.types[p.id]);
         // (A `fn(i32) -> D` owns nothing, even if a closure is what stands there.)
         let owns = self.needs_drop(&t) && !(matches!(t, Ty::Fn(_, _)) && is_mark(&self.cx.exact(&self.cx.types[p.id]), "fnptr"));
-        self.drops_it = owns && !self.trying;
+        // (`if ready() && let Some(x) = make()` drops the x also if it never got that far.)
+        self.drops_it = owns && (!self.trying || self.chained && !self.in_matches);
         let ruby = self.declare(name, is_mut, p.id);
         self.drops_it = false;
         if owns {
