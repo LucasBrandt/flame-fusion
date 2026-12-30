@@ -101,6 +101,11 @@ impl Cx {
         cur
     }
 
+    // With everything known so far filled in, and all marks and tags where they were.
+    pub(super) fn filled(&self, t: &Ty) -> Ty {
+        with_parts(self.stem(t), &|x| self.filled(x))
+    }
+
     pub fn bound_to(&self, v: usize) -> Option<Ty> {
         self.bind[v].clone()
     }

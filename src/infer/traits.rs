@@ -342,10 +342,10 @@ impl Cx {
         }
         if let Some(list) = self.impls.get(trait_name) {
             let name = name_in(&t);
-            let slice = is_slice(&t) && self.traits.contains_key(trait_name);
+            let list_of = is_con(&t, "Vec") && self.traits.contains_key(trait_name);
             for i in list.iter().filter(|i| i.could_be(name)) {
-                // `impl Put for Vec<u8>` is not for slices.
-                if slice && i.user && other_list(&i.self_ty, &t) {
+                // `impl Put for Vec<u8>` is not for slices, nor one for `[u8]` for Vecs.
+                if list_of && i.user && other_list(&i.self_ty, &t) {
                     continue;
                 }
                 let mut map = HashMap::new();

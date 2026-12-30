@@ -946,7 +946,12 @@ impl Gen {
     // that of `impl Name for &mut T` in `fn name(&self)`.
     pub fn takes_cell(&self, c: &Callee) -> bool {
         let sig = &self.cx.sigs[c.sig];
-        sig.user && matches!(sig.self_kind, SelfKind::Value | SelfKind::Shared) && matches!(&c.self_ty, Ty::RefMut(x) if self.kind(x) == Kind::Value)
+        // (A `&&mut i32` is the same cell.)
+        let mut of = &c.self_ty;
+        while let Ty::Ref(x) = of {
+            of = x;
+        }
+        sig.user && matches!(sig.self_kind, SelfKind::Value | SelfKind::Shared) && matches!(of, Ty::RefMut(x) if self.kind(x) == Kind::Value)
     }
 
     // `&mut self` on an enum or an integer: Ruby cannot change those in place, so the method
@@ -1131,7 +1136,7 @@ impl Gen {
         }
         if self.globals.contains(key) {
             name = format!("${}", name.to_lowercase());
-        } else if owner.is_none() && !name.starts_with(|c: char| c.is_ascii_uppercase()) {
+        } else if !name.starts_with(|c: char| c.is_ascii_uppercase()) && !name.contains("::") {
             name = format!("N{}", name); // `_LIMIT` is no constant to Ruby
         }
         self.const_deps.push(id.clone());
@@ -1460,7 +1465,7 @@ impl Gen {
                         }
                         // `n` for a `&str` next to the `n_str` that `impl Tr for str` and `impl Tr for String` led to.
                         let own = &self.instances[*first];
-                        while !self.likes(*first) && owners.get(&format!("{}|{}|{}", own.home, name, own.is_static)).is_some_and(|l| l.iter().any(|k| k != key)) {
+                        while !self.likes(*first) && (used.contains(&name) || owners.get(&format!("{}|{}|{}", own.home, name, own.is_static)).is_some_and(|l| l.iter().any(|k| k != key))) {
                             name.push('_');
                         }
                         used.push(name.clone());

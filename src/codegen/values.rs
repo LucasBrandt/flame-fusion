@@ -461,6 +461,13 @@ impl Gen {
             if is_own(&a) && object && (name == "dyn Any" || self.cx.own_trait(&name[4..]) && self.cx.implements(&a, &name[4..])) {
                 return self.object(&s, &a, &b);
             }
+            // So is a `&mut Box<T>`, which is the cell that the Box is in: see `as_object`.
+            if let (Ty::RefMut(x), true, false) = (&a, object, matches!(have, Ty::RefMut(_))) {
+                if has_inside(x, &is_own) && self.cx.own_trait(&name[4..]) && self.cx.implements(&a, &name[4..]) {
+                    let s = if self.kind(x) == Kind::Value { format!("Rust::Cell.temp({})", s) } else { s };
+                    return self.object(&s, &a, &b);
+                }
+            }
         }
         self.coerce(s, &peel(&have), &peel(&want))
     }

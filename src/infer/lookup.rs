@@ -909,7 +909,8 @@ impl Cx {
             return Step::Unsure;
         }
         let outer = self.sealed.replace(true);
-        let found = self.by_rule_now(t, name);
+        // Methods are filed by what a type is called, down to what it is a reference to.
+        let found = if has_var(t) { self.by_rule_now(&self.filled(t), name) } else { self.by_rule_now(t, name) };
         self.sealed.set(outer);
         found
     }
@@ -941,7 +942,16 @@ impl Cx {
                     return if plain && self.sigs[id].user { Step::Found(id, recv, true, Some(bound)) } else { Step::Unsure };
                 }
             }
-            let Some(inner) = self.ours(x, name) else { return Step::Unsure };
+            // Of a number nobody knows which it is, but it has the same methods as the usual one, or none.
+            let number = match self.own(x) {
+                Ty::Var(v) if self.kinds[v] == 'i' => Some(con("i32")),
+                Ty::Var(v) if self.kinds[v] == 'f' => Some(con("f64")),
+                _ => None,
+            };
+            let Some(inner) = self.ours(number.as_ref().unwrap_or(x), name) else { return Step::Unsure };
+            if number.is_some() && of(&inner, kind).is_some() {
+                return Step::Unsure;
+            }
             if let Some(id) = of(&inner, kind).filter(|i| inherent(i) || whole.is_none()) {
                 return Step::Found(id, if is_own(&self.raw(x)) { self.raw(x) } else { self.shallow(x) }, true, None);
             }
@@ -1001,6 +1011,16 @@ impl Cx {
             }
         }
         die(line, &format!("no method `{}` on `{}`, or Verneuil has not learned it yet", name, show(&self.full(ty))))
+    }
+
+    // What a search looks at after `t`: what it leads to; and a slice comes after an array, though none leads to it.
+    fn next_step(&self, t: &Ty) -> Option<Ty> {
+        self.deref_step(t).or_else(|| match con_name(t).as_str() {
+            "String" => Some(con("str")), // `impl Width for str`, called on a String
+            "Array" => self.item_of(t).map(slice_of),
+            "Vec" if !is_slice(t) => self.item_of(t).map(slice_of),
+            _ => None,
+        })
     }
 
     // `T: AsRef<OsStr>` where T is a str, and the program has an `AsRef` of its own for that: the one
@@ -1220,7 +1240,7 @@ impl Cx {
             let place = chain[chain.len() - 1].clone();
             let step = if doubt { Step::Unsure } else { self.by_rule(&place, name) };
             if let Step::Nothing = step {
-                if let Some(next) = self.deref_step(&cur) {
+                if let Some(next) = self.next_step(&cur) {
                     skipped = true;
                     chain.push(next);
                     continue;
@@ -1359,11 +1379,8 @@ impl Cx {
                     }
                 }
             }
-            match self.deref_step(&cur) {
+            match self.next_step(&cur) {
                 Some(next) => chain.push(next),
-                // `impl Width for str`, called on a String.
-                None if is_con(&cur, "String") => chain.push(con("str")),
-                None if con_name(&cur) == "Array" => chain.push(slice_of(self.item_of(&cur).unwrap())),
                 None if skipped => {
                     (skipped, doubt) = (false, true);
                     chain.truncate(1);
