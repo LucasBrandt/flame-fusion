@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
-use crate::ast::{note_used, add_file, die, file_path, note_text};
+use crate::ast::{add_file, die, file_path, note_text, read_text};
 use crate::crates::{Attr, Attrs};
 use crate::bridge::{Call, Export, ProcKind};
 use crate::lexer::{lex_for, Tok, T};
@@ -417,8 +417,7 @@ impl Parser {
     }
 
     fn read_source(&mut self, path: &str) -> Vec<Tok> {
-        note_used("read", path);
-        let text = match std::fs::read_to_string(path) {
+        let text = match read_text(path) {
             Ok(s) => s,
             Err(_) => {
                 eprintln!("error: cannot read {}", path);

@@ -59,7 +59,8 @@ end
 stop "nothing to land" if must("rebase", "git", "rev-parse", "HEAD", chdir: CLEAN) == `git rev-parse main`
 
 # Optimized, because it compiles thousands of programs; overflows and assertions are still checked.
-NATIVE = { "CARGO_PROFILE_DEV_OPT_LEVEL" => "1", "CARGO_PROFILE_DEV_DEBUG" => "0" }
+# What rustc warns about is mostly something that is not used any more, or never was.
+NATIVE = { "CARGO_PROFILE_DEV_OPT_LEVEL" => "1", "CARGO_PROFILE_DEV_DEBUG" => "0", "RUSTFLAGS" => "-D warnings" }
 must("native build", "cargo", "build", env: NATIVE, chdir: CLEAN)
 must("self-compile", "target/debug/verneuil", "src/main.rs", "-o", "target/stage1.rb", chdir: CLEAN)
 File.write(File.join(CLEAN, "bin/verneuil"), "#!/usr/bin/env ruby\n" + File.read(File.join(CLEAN, "target/stage1.rb")))

@@ -38,15 +38,19 @@ use std::collections::HashSet;
 use codegen::Gen;
 use prelude::Missing;
 
-const TESTER: &str = include_str!("../runtime/test.rb");
-const OS: &str = include_str!("../runtime/os.rb");
-const MEMORY: &str = include_str!("../runtime/memory.rb");
-const GROWTH: &str = include_str!("../runtime/growth.rb");
-const DROPS: &str = include_str!("../runtime/drops.rb");
-const ITERS: &str = include_str!("../runtime/iters.rb");
-const TREES: &str = include_str!("../runtime/btree.rb");
-const SORT: &str = include_str!("../runtime/sort.rb");
-const ORDERS: &str = include_str!("../runtime/orders.rb");
+// The runtime, and those parts of it that only some programs need, in this order: `work` says which.
+const RUNTIME: [(&str, &str); 10] = [
+    ("rust", names::RUNTIME),
+    ("memory", include_str!("../runtime/memory.rb")),
+    ("test", include_str!("../runtime/test.rb")),
+    ("iters", include_str!("../runtime/iters.rb")),
+    ("drops", include_str!("../runtime/drops.rb")),
+    ("sort", include_str!("../runtime/sort.rb")),
+    ("orders", include_str!("../runtime/orders.rb")),
+    ("btree", include_str!("../runtime/btree.rb")),
+    ("growth", include_str!("../runtime/growth.rb")),
+    ("os", include_str!("../runtime/os.rb")),
+];
 const STD: &str = include_str!("std.rsi");
 
 const FROZEN: &str = "# frozen_string_literal: true\n";
@@ -211,13 +215,6 @@ fn work() {
     let mut keep_going = false;
     let mut edition = 2021;
     let mut cfgs = Vec::new();
-    let mut grows = false;
-    let mut trees = false;
-    let mut shows = false;
-    let mut untraced = false;
-    let mut sorts = false;
-    let mut orders = false;
-    let mut tidies = false;
     let mut low = false;
     let mut audit = false;
     let all: Vec<String> = std::env::args().skip(1).collect();
@@ -231,7 +228,7 @@ fn work() {
             "--full-runtime" => full = true,
             "--also-full" => also = args.next().unwrap_or_default(), // for tests/run: the same with the full runtime, to this file
             "--audit-runtime" => { // for dev/reach
-                for (name, text) in [("rust", names::RUNTIME), ("memory", MEMORY), ("test", TESTER), ("iters", ITERS), ("drops", DROPS), ("sort", SORT), ("orders", ORDERS), ("btree", TREES), ("growth", GROWTH), ("os", OS)] {
+                for (name, text) in RUNTIME {
                     println!("= {}", name);
                     trim::audit(text);
                 }
@@ -288,16 +285,12 @@ fn work() {
     };
     // Some things only show while compiling: that this program looks at memory, or that references
     // to some type need an identity. Then it starts over, knowing that.
-    let mut testing = false;
     let mut bridge = bridge::Bridge::default();
-    let mut exports = Vec::new();
-    let body = loop {
+    let (mut gen, testing, exports) = loop {
         ast::forget_files();
         let mut std = prelude::parse_std(expand(STD), low);
         let mut user = parser::parse_crates(crates.clone(), &mut std, bridge);
         bridge = std::mem::take(&mut user.bridge);
-        exports = std::mem::take(&mut user.exports);
-        testing = user.testing();
         if user.looks_low && !low && !user.low {
             low = true;
             continue;
@@ -314,7 +307,6 @@ fn work() {
             placed.extend(gen.wants_placed);
             gen = compile(&mut std, &user, unchecked, keep_going, &placed);
         }
-        placed = gen.swap_placed(HashSet::new());
         if audit {
             let unknown: Vec<String> = gen.cx.sigs.iter().filter(|s| !discards::is_known(s)).map(|s| format!("{}::{}", s.owner, s.name)).collect();
             if !unknown.is_empty() {
@@ -322,50 +314,36 @@ fn work() {
                 std::process::exit(1);
             }
         }
-        shows = placed.contains("iterators");
-        untraced = placed.contains("untraced iterators");
-        trees = gen.trees && gen.loud_order;
-        grows = gen.asks_capacity;
-        sorts = trees || gen.sorts || gen.orders_differ();
-        orders = gen.orders_differ();
-        tidies = gen.tidies;
         if low || !gen.wants_low {
-            break gen.output;
+            break (gen, user.testing(), std::mem::take(&mut user.exports));
         }
         low = true;
     };
+    let placed = gen.swap_placed(HashSet::new());
+    let body = std::mem::take(&mut gen.output);
+    let trees = gen.trees && gen.loud_order;
 
-    let mut head = if bare { "require \"rust\"" } else { unframed(names::RUNTIME) }.to_string();
-    if low {
-        head.push_str("\n\n");
-        head.push_str(if bare { "require \"memory\"" } else { unframed(MEMORY) });
-    }
-    if testing {
-        head = format!("{}\n\n{}", head, unframed(TESTER));
-    }
-    if shows {
-        head = if bare { format!("{}\nrequire \"iters\"", head) } else { format!("{}\n\n{}", head, ITERS.trim_end()) };
-        if untraced {
+    let needed = |part: &str| match part {
+        "memory" => low,
+        "test" => testing,
+        "iters" => placed.contains("iterators"),
+        "drops" => gen.tidies,
+        "sort" => trees || gen.sorts || gen.orders_differ(),
+        "orders" => gen.orders_differ(),
+        "btree" => trees,
+        "growth" => gen.asks_capacity,
+        "os" => body.contains("Rust::Sys.") || body.contains("Rust::Path"),
+        _ => true,
+    };
+    let mut head = String::new();
+    for (name, text) in RUNTIME.iter().filter(|(name, _)| needed(name)) {
+        if !head.is_empty() {
+            head.push_str("\n\n");
+        }
+        head.push_str(&if bare { format!("require \"{}\"", name) } else { unframed(text).to_string() });
+        if *name == "iters" && placed.contains("untraced iterators") {
             head.push_str("\n\nRust::Iter.untraced = true");
         }
-    }
-    if tidies {
-        head = if bare { format!("{}\nrequire \"drops\"", head) } else { format!("{}\n\n{}", head, unframed(DROPS)) };
-    }
-    if sorts {
-        head = if bare { format!("{}\nrequire \"sort\"", head) } else { format!("{}\n\n{}", head, unframed(SORT)) };
-    }
-    if orders {
-        head = if bare { format!("{}\nrequire \"orders\"", head) } else { format!("{}\n\n{}", head, ORDERS.trim_end()) };
-    }
-    if trees {
-        head = if bare { format!("{}\nrequire \"btree\"", head) } else { format!("{}\n\n{}", head, TREES.trim_end()) };
-    }
-    if grows {
-        head = if bare { format!("{}\nrequire \"growth\"", head) } else { format!("{}\n\n{}", head, unframed(GROWTH)) };
-    }
-    if body.contains("Rust::Sys.") || body.contains("Rust::Path") {
-        head = if bare { format!("{}\nrequire \"os\"", head) } else { format!("{}\n\n{}", head, unframed(OS)) };
     }
     // `puts` writes whole lines, anything else may leave one unfinished.
     if body.contains("$stdout") || body.contains("STDOUT") || body.replace("$stderr.print", "").contains("print \"") {

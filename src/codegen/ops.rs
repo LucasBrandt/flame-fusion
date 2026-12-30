@@ -3,7 +3,7 @@ use super::*;
 
 pub(super) fn is_comparison(e: &Expr) -> bool {
     match &e.kind {
-        ExprKind::Binary(op, _, _) => ["==", "!=", "<", ">", "<=", ">="].contains(&op.as_str()),
+        ExprKind::Binary(op, _, _) => compares(op),
         _ => false,
     }
 }

@@ -109,7 +109,7 @@ impl Gen {
                 ExprKind::Binary(_, x, y) if is_comparison(e) => looked_at.extend([x.id, y.id]),
                 ExprKind::Format(pieces) => looked_at.extend(pieces.iter().flat_map(|p| p.arg.iter().chain(&p.spec_args)).map(|x| x.id)),
                 ExprKind::Macro(name, args) if name != "vec" && name != "dbg" => looked_at.extend(args.iter().map(|x| x.id)),
-                ExprKind::Path(_) | ExprKind::Field(_, _) => {}
+                ExprKind::Path(_) => {}
                 _ => return,
             }
             let mut x = e;

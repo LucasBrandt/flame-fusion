@@ -46,7 +46,7 @@ impl Gen {
                 // Unless the checker saw that it only borrows: see Cx::borrows_only.
                 "Iter" => self.any_drop && !(args.len() > 1 && is_con(&args[1], "borrowed")),
                 _ => {
-                    if n.starts_with("dyn ") || ["Send", "Sync", "Unpin", "UnwindSafe", "RefUnwindSafe"].contains(&n.as_str()) {
+                    if n.starts_with("dyn ") || crate::parser::AUTO.contains(&n.as_str()) {
                         return self.any_drop;
                     }
                     if !self.cx.is_user(n) {

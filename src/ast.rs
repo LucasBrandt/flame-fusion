@@ -384,12 +384,28 @@ static FILES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 // What the outcome depends on besides the plan: files and the environment. For --notes.
 pub static USED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
-pub fn note_used(kind: &str, what: &str) {
-    let line = format!("{} {}", kind, what);
+fn note_used(line: String) {
     let mut used = USED.lock().unwrap();
     if !used.contains(&line) {
         used.push(line);
     }
+}
+
+// Whatever a program is compiled from is read with one of these.
+pub fn read_text(path: &str) -> std::io::Result<String> {
+    note_used(format!("read {}", path));
+    std::fs::read_to_string(path)
+}
+
+pub fn read_bytes(path: &str) -> std::io::Result<Vec<u8>> {
+    note_used(format!("read {}", path));
+    std::fs::read(path)
+}
+
+pub fn read_env(name: &str) -> Option<String> {
+    let value = std::env::var(name).ok();
+    note_used(format!("env {}", value.as_ref().map_or(name.to_string(), |v| format!("{}={}", name, v))));
+    value
 }
 
 // Numbers the file that is always first, unless it has its number already.
@@ -494,6 +510,10 @@ pub fn die(line: usize, msg: &str) -> ! {
 }
 
 // Calls `f` on every expression below `e`, outermost first, closures included.
+pub fn compares(op: &str) -> bool {
+    matches!(op, "==" | "!=" | "<" | ">" | "<=" | ">=")
+}
+
 pub fn walk(e: &Expr, f: &mut dyn FnMut(&Expr)) {
     f(e);
     // The common ones come first, since this is asked of everything.

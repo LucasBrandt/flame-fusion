@@ -288,7 +288,7 @@ impl Finder<'_> {
             ExprKind::Unary(op, x) if op.starts_with("&raw") => self.used(x, Some(if op == "&raw mut" { Use::Mut } else { Use::Shared })),
             ExprKind::Unary(_, x) | ExprKind::Cast(x, _) | ExprKind::Try(x) => self.used(x, None),
             ExprKind::Binary(op, a, b) => {
-                let compares = ["==", "!=", "<", ">", "<=", ">="].contains(&op.as_str());
+                let compares = compares(op);
                 for x in [a, b] {
                     let plain = matches!(self.ty(x), Ty::Con(n, _) if is_int(&n) || is_float(&n) || n == "bool" || n == "char");
                     self.used(x, if compares && !plain { Some(Use::Shared) } else { None });

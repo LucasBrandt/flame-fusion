@@ -728,7 +728,7 @@ impl Cx {
         let (ra, rb) = (self.shallow(&ra), self.shallow(&rb));
         let sa = self.shallow(&strip(&ra));
         let sb = self.shallow(&strip(&rb));
-        if ["==", "!=", "<", ">", "<=", ">="].contains(&op) {
+        if compares(op) {
             let cmp = if op == "==" || op == "!=" { "eq" } else { "partial_cmp" };
             let own = match op {
                 "!=" => "ne",
