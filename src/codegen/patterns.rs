@@ -660,7 +660,8 @@ impl Gen {
             ExprKind::Call(f, _) => self.cx.calls.get(&f.id).map(|c| c.sig),
             _ => None,
         };
-        sig.is_some_and(|s| self.cx.sigs[s].user && self.cx.sigs[s].has_body) && !matches!(self.own_ty(e), Ty::Ref(_) | Ty::RefMut(_))
+        // (A clone of an enum may still have its parts in common with the original, see `shares_clones`.)
+        sig.is_some_and(|s| self.cx.sigs[s].user && self.cx.sigs[s].has_body) && !matches!(self.own_ty(e), Ty::Ref(_) | Ty::RefMut(_)) && (self.cx.low || self.cx.is_copy(&self.own_ty(e)))
     }
 
     // Finds the arrays that patterns take apart in a function or a closure, whose variables are in the scopes from the innermost one on.

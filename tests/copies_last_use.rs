@@ -156,7 +156,24 @@ fn parts() {
     println!("{:?} {:?}", r, last);
 }
 
+#[derive(Clone, Debug)]
+enum Shape {
+    One(P, String),
+    None,
+}
+
+fn again(s: &Shape) -> Shape {
+    s.clone()
+}
+
 fn main() {
+    let shape = Shape::One(make(9).0, String::from("nine"));
+    if let Shape::One(mut p, mut s) = again(&shape) {
+        p.b[0] = 41;
+        s.push('!');
+        println!("{:?} {:?} {:?}", shape, p, s);
+    }
+    println!("{:?}", again(&Shape::None));
     guards();
     wholes();
     loops();

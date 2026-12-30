@@ -779,6 +779,20 @@ module Rust
   # What lies in a piece of memory, by where it starts: [type, cell]. It knows how large the largest is, so that
   # with thousands of bytes in here nobody has to look through all of them.
   class Slots < Hash
+    # With this one, at 0, and nothing else.
+    def self.one(slot) = new.alone(slot)
+
+    def alone(slot)
+      n = slot[0].most
+      if n > WIDE
+        self[0] = slot
+      else
+        @reach = n
+        store(0, slot)
+      end
+      self
+    end
+
     def []=(at, slot)
       n = slot[0].most
       if n > WIDE
@@ -835,8 +849,8 @@ module Rust
     attr_accessor :by_key # see `at_key`
     attr_accessor :laid_over # what is in here is somebody else's, see `alias_of`
 
-    def initialize(size, align, owner = nil)
-      @size, @align, @owner, @slots = size, align, owner, Slots.new
+    def initialize(size, align, owner = nil, slots = Slots.new)
+      @size, @align, @owner, @slots = size, align, owner, slots
     end
 
     def deep_dup = self
@@ -1675,7 +1689,7 @@ module Rust
       x.empty? && type.sized? && type.size > 0 && mem.home.nil? && mem.vacant? ? dangling(type) : new(mem, 0, type)
     end
 
-    def self.local(type, get, set) = new(Mem.new(type.sized? ? type.size : nil, type.align, get).tap { |m| m.slots[0] = [type, Ref.new(get, set)] }, 0, type)
+    def self.local(type, get, set) = new(Mem.new(type.sized? ? type.size : nil, type.align, get, Slots.one([type, Ref.new(get, set)])), 0, type)
     # What `&5` points at, which is one place for all of them that ask.
     def self.constant(type, x)
       return temp(type, x) unless x.is_a?(::Integer) || x.is_a?(::Float) || x.is_a?(::Symbol) || x == true || x == false
@@ -1739,6 +1753,8 @@ module Rust
         at, n = @at, @type.size
         at = at % n == 0 ? at / n : -1 if n > 1
         return at < list.size ? list[at] = x : Mem.spare!(list)[at] = x if at >= 0
+      elsif @mem && !@extra && (slot = @mem.slots[@at]) && @type.equal?(slot[0])
+        return @mem.store(@at, @type, x)
       elsif @mem && @type.instance_of?(ScalarType) && (run = @mem.stretch_at(@at, @type.size)) && run[2].equal?(@type)
         at = @at - run[0]
         return run[3].v[at / @type.size] = x if at % @type.size == 0

@@ -1,3 +1,5 @@
+One(P { a: 9, b: [9, 9] }, "nine") P { a: 9, b: [41, 9] } "nine!"
+None
 left P { a: 0, b: [1, 2] }
 odd P { a: 1, b: [1, 1] }
 Some(P { a: 1, b: [1, 1] })
