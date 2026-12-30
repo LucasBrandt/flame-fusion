@@ -366,10 +366,8 @@ impl Cx {
                 self.meant.insert(e.id, at);
                 return t;
             }
-            if let Some(Ty::Con(n, _)) = self.env.get(&last) {
-                if n.starts_with('#') {
-                    return self.const_tys.get(&last).cloned().unwrap_or(con("usize"));
-                }
+            if self.env.get(&last).is_some_and(|t| con_name(t).starts_with('#')) {
+                return self.const_tys.get(&last).cloned().unwrap_or(con("usize"));
             }
         }
         if p.owner.is_none() {

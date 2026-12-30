@@ -199,7 +199,7 @@ pub fn ident(name: &str) -> String {
 // What every object of the runtime's answers to already, so that a field needs another way in.
 pub fn is_object_method(name: &str) -> bool {
     [
-        "part", "copy_part", "with_parts", "trade_part", "adopt_part", "hollow", "husk", "put_in", "look_in",
+        "part", "take_part", "copy_part", "with_parts", "trade_part", "adopt_part", "hollow", "husk", "put_in", "look_in",
         "bit_dup", "clamp", "class", "clone", "cmp", "deep_dup", "define_singleton_method", "discr_key", "display", "dup", "enum_for",
         "extend", "fmt", "fmt_debug", "freeze", "hash", "hash_into", "inspect", "instance_eval",
         "allocate", "deconstruct", "deconstruct_keys", "order_key", "replace",
@@ -215,7 +215,7 @@ pub fn is_object_method(name: &str) -> bool {
 // Method names the runtime or Ruby itself relies on.
 pub fn method_ident(name: &str) -> String {
     let taken = [
-        "part", "copy_part", "with_parts", "trade_part", "adopt_part", "hollow", "husk", "put_in", "look_in", "debug_names", "shown_names",
+        "part", "take_part", "copy_part", "with_parts", "trade_part", "adopt_part", "hollow", "husk", "put_in", "look_in", "debug_names", "shown_names",
         "method_added", "const_added", "singleton_method_added", "singleton_method_removed", "singleton_method_undefined", "respond_to_missing", "instance_variables_to_inspect",
         "initialize_clone", "initialize_dup",
         "class", "hash", "send", "inspect", "to_s", "freeze", "dup", "method", "methods", "object_id", "display",

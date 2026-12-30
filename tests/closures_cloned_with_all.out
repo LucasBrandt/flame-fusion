@@ -1,0 +1,13 @@
+(2, 2, 2) (3, 3, 3) (2, 2, 4) (4, 4, 5)
+1 1
+6 7
+clone 9
+drop 103
+drop 102
+drop 101
+true
+end 25
+drop 1
+drop 2
+drop 3
+drop 7

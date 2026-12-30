@@ -408,9 +408,7 @@ impl Cx {
         let plain = self.env.clone();
         for g in &sig.generics {
             if let Some(t) = self.env.get(g).cloned() {
-                if !con_name(&t).starts_with('#') {
-                    self.env.insert(g.clone(), Ty::Tag(g.clone(), Box::new(t)));
-                }
+                self.env.insert(g.clone(), Ty::Tag(g.clone(), Box::new(t)));
             }
         }
         let own = if sig.in_trait { Ty::Tag("Self".to_string(), Box::new(c.self_ty.clone())) } else { subst(&sig.self_ty, &self.env) };

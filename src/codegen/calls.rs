@@ -207,7 +207,7 @@ impl Gen {
                 self.used.push(n.clone());
                 return n;
             }
-            if let Some(Ty::Con(n, _)) = self.cx.env.get(&p.canon[0]) {
+            if let Some(n) = self.cx.env.get(&p.canon[0]).map(con_name) {
                 if n.starts_with('#') {
                     let v = n[1..].to_string();
                     return match self.cx.const_tys.get(&p.canon[0]).map(con_name).as_deref() {

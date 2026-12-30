@@ -173,6 +173,7 @@ pub struct Gen {
     own_clone_from: HashSet<String>,
     own_ne: HashSet<String>,    // types that say what `!=` means themselves
     one_order: HashSet<String>, // types where one of the two uses the other
+    keeps: bool, // some closure lives on with something from outside, and may have to have its own
     pub stateful: bool, // some closure has variables of its own that change
     outside: usize, // how many scopes there are around the closure we are in
     pub reused: bool, // a closure is used after it was given away
@@ -605,7 +606,7 @@ impl Gen {
 
     // What only shows once all of the program has been seen. Is everything known that is wanted?
     fn is_settled(&mut self) -> bool {
-        if self.stateful && self.clones_code {
+        if (self.stateful || self.keeps) && self.clones_code {
             self.found.want("closures".to_string());
         }
         if self.any_drop && self.reused {

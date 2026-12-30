@@ -101,13 +101,14 @@ impl Gen {
     fn may_take_along(&mut self, e: &Expr, mark: usize, depth: usize, stays: bool) -> Vec<Taken> {
         // What an async closure takes along goes on to its future, which outlives the call.
         self.lends = matches!(&e.kind, ExprKind::Closure(_, body, _) if matches!(&body.kind, ExprKind::Async(_, Takes::Params)));
+        self.keeps = self.keeps || !stays && self.used.len() > mark;
         if self.may_take(e, mark, depth, stays) { self.takes_along(e) } else { Vec::new() }
     }
 
     fn may_take(&self, e: &Expr, mark: usize, depth: usize, stays: bool) -> bool {
         let shared = !stays && self.loops.iter().any(|l| l.shares);
         let scopes = || self.scopes.iter().take(depth);
-        self.used[mark..].iter().any(|n| shared || scopes().any(|s| s.drops.contains(n) || !stays && s.names.iter().any(|x| x.is_mut && x.ruby == *n))) || self.cx.edition(e.id) < 2021
+        self.used[mark..].iter().any(|n| shared || scopes().any(|s| s.drops.contains(n) || !stays && s.names.iter().any(|x| x.is_mut && x.ruby == *n))) || self.cx.edition(e.id) < 2021 || !stays && self.found.is_known("closures")
     }
 
     // What a closure or an `async` block takes along, variable by variable, in the order that it is dropped in: as they come up.
@@ -176,6 +177,7 @@ impl Gen {
         let mut names: Vec<String> = Vec::new();
         let mut args: Vec<String> = Vec::new();
         let mut again: Vec<String> = Vec::new();
+        let mut guards: Vec<String> = Vec::new();
         let mut owned: Vec<String> = Vec::new();
         let mut all_copy = true;
         for t in taken {
@@ -188,6 +190,8 @@ impl Gen {
             let is_mut = self.scopes.iter().take(depth).skip(from).any(|s| s.names.iter().any(|x| x.ruby == n && x.is_mut));
             // Dropped out here, while the closure lives on with the copy it took of some number in there.
             let is_mut = is_mut || self.scopes.iter().take(depth).any(|s| s.drops.contains(&n));
+            // Two copies of a closure each have their own, be it a Cell or something whose `clone` can be noticed.
+            let is_mut = is_mut || !t.all_copy && self.found.is_known("closures");
             let changes = shared || is_mut;
             if stays && !drops || !(live && (changes || drops) || drops && n == "this") {
                 continue;
@@ -223,6 +227,12 @@ impl Gen {
                 owned.push(n.clone());
             }
             all_copy = all_copy && t.all_copy;
+            // Should making the next one panic: this goes, or the parts of it, or nothing, if it only leads to something.
+            guards.push(match &t.parts {
+                _ if !drops => format!("[-> {{ {} }}, []]", anew),
+                Some((moved, _)) => format!("[-> {{ {} }}, [{}]]", anew, moved),
+                None => format!("-> {{ {} }}", anew),
+            });
             again.push(anew);
             names.push(n);
         }
@@ -247,7 +257,7 @@ impl Gen {
         if self.found.is_known("closures") {
             // Somebody clones closures. This one can say what a clone would start out with.
             let maker = if all_copy { "copy_closure" } else { "closure" };
-            let again = if owned.len() > 1 { format!("Rust.all_made({})", again.iter().map(|x| format!("-> {{ {} }}", x)).collect::<Vec<_>>().join(", ")) } else { format!("[{}]", again.join(", ")) };
+            let again = if !owned.is_empty() && names.len() > 1 { format!("Rust.all_made({})", guards.join(", ")) } else { format!("[{}]", again.join(", ")) };
             return format!("Rust.{}({}) {{ |{}| [{}, -> {{ {} }}] }}", maker, args.join(", "), names.join(", "), body, again);
         }
         format!("->({}) {}.({})", names.join(", "), braces("", &body), args.join(", "))

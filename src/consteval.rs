@@ -479,8 +479,8 @@ impl Cx {
                 return Ok(v.clone());
             }
         }
-        match room.env.get(name) {
-            Some(Ty::Con(n, _)) if n.starts_with('#') => {
+        match room.env.get(name).map(con_name) {
+            Some(n) if n.starts_with('#') => {
                 return match &n[1..] {
                     "true" => Ok(flag(true)),
                     "false" => Ok(flag(false)),

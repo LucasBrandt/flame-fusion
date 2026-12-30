@@ -16,6 +16,7 @@ module Parted
     end
   end
 
+  def take_part((*way, name)) = way.inject(self) { |x, n| x.look_in(n) }.move_out(name)
   def copy_part(path) = Array(path).inject(self) { |x, name| x.look_in(name) }.deep_dup
 
   # The block runs with the parts of `own` that these paths lead to in their places here.
@@ -6464,13 +6465,15 @@ module Rust
       f
     end
 
-    # What all of these make, or nothing: if one of them panics, what the others have made is dropped.
+    # What all of these make, or nothing: if one of them panics, what the others have made is dropped, last one first. Of
+    # `[maker, paths]` that is only what these lead to.
     def all_made(*makers)
       made = []
-      makers.each { |f| made << f.() }
+      makers.each { |f, _| made << f.() }
       made
     rescue StandardError
-      drop_each(made.reverse)
+      left = made.zip(makers).flat_map { |x, (_, paths)| paths ? paths.map { |path| x.take_part(path) } : [x] }
+      drop_each(left.reverse)
       raise
     end
 
