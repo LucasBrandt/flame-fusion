@@ -130,7 +130,8 @@ impl Cx {
                 }
             }
             Pending::Item(of, item) => {
-                if self.known(of) {
+                // (`&'a I: IntoIterator<Item = E>` waits for the I.)
+                if self.known(&strip_ref(&self.shallow(of))) {
                     if let Some(i) = self.item_of(of) {
                         self.unify(item, &i);
                     }

@@ -707,8 +707,15 @@ impl Cx {
                 if has_var(to) && self.makes(&of, to) {
                     return self.settled_by(&to.clone(), &con1("From", of));
                 }
-                if has_var(to) {
+                let lists = |t: &Ty| ["Vec", "Array", "VecDeque"].contains(&con_name(t).as_str());
+                if has_var(to) || has_var(&of) && lists(&of) && lists(to) {
                     self.solve_into(&of, to);
+                }
+                if let (true, true, false) = (is_con(&of, "Option") && has_var(&of), is_con(to, "Option"), has_var(to)) {
+                    // `f(None)` for an `impl Into<Option<Id>>`
+                    if !is_con(&payload(to)[0], "Option") {
+                        self.unify(&of, to);
+                    }
                 }
                 return true;
             }

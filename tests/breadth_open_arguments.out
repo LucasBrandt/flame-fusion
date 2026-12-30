@@ -1,0 +1,18 @@
+4 char
+2
+8 &u8
+1
+alloc::vec::Vec<u8>
+[]
+[u8; 2]
+[1, 2]
+&[u8]
+[1, 2]
+None
+Some(4)
+Some(3)
+(true, false, 1)
+&str
+Some("b")
+alloc::string::String
+None
