@@ -15,6 +15,11 @@ fn placeless(s: &str) -> String {
     if calm { bare } else { s.to_string() }
 }
 
+// What this is a copy of.
+pub fn copied_from(copy: &str) -> Option<&str> {
+    copy.strip_suffix(".deep_dup").or_else(|| copy.strip_suffix(".flat_dup"))
+}
+
 // The last call in a chain of them, `a.b(c).d(e)`: where its dot is, its name, and what is in the parentheses.
 pub fn last_call(s: &str) -> Option<(usize, &str, Option<&str>)> {
     let (mut depth, mut quoted, mut escaped, mut dot) = (0, false, false, None);

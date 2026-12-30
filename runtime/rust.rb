@@ -341,6 +341,7 @@ module Rust
         def __kind = #{kind}
         def __eq(other) = Value === other && other.__kind == #{kind}#{" && other.__same(#{ivars.join(", ")})" unless names.empty?}
         def __same(#{args.join(", ")}) = #{names.empty? ? true : ivars.zip(args).map { |iv, a| "#{a} == #{iv}" }.join(" && ")}
+        def __fill(other) = other.__init(#{ivars.join(", ")})
         def __clone = self.class.allocate.__init(#{ivars.map { |iv| "#{iv}.deep_dup" }.join(", ")})
         def __dup_fields = (#{ivars.map { |iv| "#{iv} = #{iv}.deep_dup; " }.join}self)
         def __bit_dup_fields = (#{ivars.map { |iv| "#{iv} = #{iv}.bit_dup; " }.join}self)
@@ -355,6 +356,7 @@ module Rust
     def deconstruct = (self.class.write_fields; deconstruct)
     def __kind = (self.class.write_fields; __kind)
     def __eq(other) = (self.class.write_fields; __eq(other))
+    def __fill(other) = (self.class.write_fields; __fill(other))
     def __clone = (self.class.write_fields; __clone)
     def __dup_fields = (self.class.write_fields; __dup_fields)
     def __bit_dup_fields = (self.class.write_fields; __bit_dup_fields)
@@ -389,6 +391,7 @@ module Rust
     def order_key = deconstruct
 
     def replace(other)
+      return other.__fill(self) if other.instance_of?(self.class)
       other.instance_variables.each { |iv| instance_variable_set(iv, other.instance_variable_get(iv)) }
       self
     end
@@ -7770,6 +7773,7 @@ class Object
   def deep_dup = self
   def thaw = self
   def bit_dup = deep_dup
+  def flat_dup = deep_dup # of what the program says is an array of numbers: it may be part of a list, or an iterator by now
   # Only errors that nobody should ever see show this. Ruby would write out all that can be reached from here,
   # which for a large program's data takes hours before it says what went wrong.
   def inspect = "#<#{self.class}>"
@@ -8032,8 +8036,9 @@ end
 
 class Array
   include Comparable
-  def deep_dup = plain? ? self[0, size] : map(&:deep_dup)
-  def bit_dup = plain? ? self[0, size] : map(&:bit_dup)
+  def deep_dup = plain? ? [*self] : map(&:deep_dup)
+  def bit_dup = plain? ? [*self] : map(&:bit_dup)
+  def flat_dup = [*self]
   # Nothing but numbers or characters: what is in a list is all of one kind.
   def plain? = (x = self[0]).is_a?(::Integer) || x.is_a?(::Float) || x.is_a?(::Symbol)
   # For methods that only rearrange things; runtime/growth.rb tells the two apart.

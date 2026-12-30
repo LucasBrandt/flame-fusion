@@ -80,6 +80,7 @@ module Rust
     def build(mem, at) = mem.bytes(at, size).pack("C*").unpack1(@code)
     # A list of these as bytes, and back. (Only what is `whole` survives that: a NaN may not.)
     def image(v) = @whole && v.is_a?(::Integer) ? packed([v]) : nil
+    def unsigned? = @whole && @code.match?(/\A[CSLQ]/)
     def packed(list) = list.pack(@codes)
     def unpacked(bytes) = bytes.unpack(@codes)
     # From a list of bytes or a text, unless it ends too early or something there has not been written yet.
@@ -95,6 +96,7 @@ module Rust
   class BigType < Type
     HALF = (1 << 64) - 1
     def whole = true
+    def unsigned? = @name == "u128"
     def image(v) = v.is_a?(::Integer) ? packed([v]) : nil
     def bytes(v) = [v & HALF, (v >> 64) & HALF].pack("Q2").bytes
     def packed(list) = list.flat_map { |v| [v & HALF, (v >> 64) & HALF] }.pack("Q*")
@@ -327,6 +329,26 @@ module Rust
       (from..to).each { |i| sub(list, i).v = @item.build(Bytes.new(all), (i - from) * each) }
     end
 
+    # How the numbers in here become those of another array, which has the same bytes. nil if that takes more than arithmetic;
+    # and it gives nil if one of them has not been written yet.
+    def way_to(type) = (@ways ||= {}.compare_by_identity).fetch(type) { @ways[type] = find_way(type) }
+
+    def find_way(type)
+      return unless type.instance_of?(ArrayType) && size == type.size
+      have, want = @item, type.item
+      return unless have.whole && want.whole
+      return ->(x) { want.unpacked(have.packed(x)) unless x.include?(nil) } unless size <= 32 && have.unsigned? && want.unsigned?
+      # Shifting is quicker than two texts for a few: `[x0 | x1 << 32]`, `[x0 & 0xffffffff, x0 >> 32]`.
+      from, to = have.size * 8, want.size * 8
+      items = Array.new(type.count) do |i|
+        next Array.new(to / from) { |k| "x#{i * to / from + k}#{" << #{k * from}" if k > 0}" }.join(" | ") if to >= from
+        i, k = i.divmod(from / to)
+        k * to + to == from ? "x#{i} >> #{k * to}" : "x#{i}#{" >> #{k * to}" if k > 0} & #{(1 << to) - 1}"
+      end
+      all = Array.new(@count) { |i| "x#{i}" }
+      eval("->((#{all.join(", ")})) { [#{items.join(", ")}] if #{all.join(" && ")} }")
+    end
+
     def image(v) = @item.whole && v.instance_of?(::Array) && v.all?(::Integer) ? @item.packed(v) : nil
     def bytes(v) = image(v)&.bytes || v.to_a.flat_map { |x| @item.bytes(x) }
     def fix(v) = (v.each { |x| @item.fix(x) } if @item.in_place?; v.freeze)
@@ -353,6 +375,7 @@ module Rust
   class Struct
     # What was in the other one is here now, but this one stays where it is.
     def replace(other)
+      return other.__fill(self) if other.instance_of?(self.class) # (then it is no Through)
       other = other.deep_dup if other.frozen? && other.is_a?(Through)
       other.instance_variables.each { |iv| instance_variable_set(iv, other.instance_variable_get(iv)) unless iv.equal?(:@mem) || iv.equal?(:@part) }
       self
@@ -1443,14 +1466,14 @@ module Rust
     end
 
     # For somebody who wants a copy.
-    def read(type) = @memory.nil? && !type.equal?(@type) && turned(type) || load(type).deep_dup
+    def read(type)
+      return load(type).deep_dup if @memory
+      type.equal?(@type) ? @x.deep_dup : turned(type) || load(type).deep_dup
+    end
 
     # What was put in as one array of numbers and comes out as another.
     def turned(type)
-      return unless @memory.nil? && type.instance_of?(ArrayType) && @type.instance_of?(ArrayType) && @type.size == type.size
-      have, want = @type.item, type.item
-      return unless have.whole && want.whole && @x.instance_of?(::Array) && !@x.include?(nil)
-      want.unpacked(have.packed(@x))
+      @type.way_to(type)&.call(@x) if @type.instance_of?(ArrayType) && @x.instance_of?(::Array)
     end
 
     def store(type, x)
@@ -1490,10 +1513,9 @@ module Rust
   class Union < Struct
     include Raw
     def self.define_fields(names, positional) = (@field_names, @positional = names, positional)
-    def self.make(layout, type = nil, x = nil)
-      u = allocate.fresh(layout)
-      u.store(type, x) if type
-      u
+    def self.make(layout, type, x)
+      return allocate.fresh(layout, type, x) if type.size != 0
+      allocate.fresh(layout).tap { |u| u.store(type, x) }
     end
     def deconstruct_keys(names) = names.to_h { |n| [n, load(@layout.fields[n])] }
   end

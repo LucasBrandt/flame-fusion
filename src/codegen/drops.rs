@@ -241,6 +241,7 @@ impl Gen {
             Some(parts) => format!("Rust.dup_parts({}, {}, :{})", s, parts, how),
             None if scalar(t) => s.to_string(),
             None if matches!(peel(t), Ty::Con(n, args) if n == "tuple" && args.iter().all(|a| scalar(&self.cx.full(a)))) => format!("{}.dup", atom(s)),
+            None if matches!(peel(t), Ty::Con(n, args) if n == "Array" && scalar(&self.cx.full(&args[0])) && self.cx.full(&args[0]) != unit()) => format!("{}.flat_dup", atom(s)),
             None => format!("{}.{}", atom(s), how),
         }
     }
@@ -250,7 +251,7 @@ impl Gen {
         let copy = self.dup_with(s, t, how);
         // Another field of a union than the one that was written is a new thing anyway.
         match last_call(s) {
-            Some((dot, "load", Some(of))) if of.starts_with("Rust::T::") && copy.strip_suffix(".deep_dup") == Some(s) => format!("{}.read({})", &s[..dot], of),
+            Some((dot, "load", Some(of))) if of.starts_with("Rust::T::") && crate::options::copied_from(&copy) == Some(s) => format!("{}.read({})", &s[..dot], of),
             _ => copy,
         }
     }
