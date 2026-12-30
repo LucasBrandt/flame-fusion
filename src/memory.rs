@@ -249,6 +249,14 @@ impl Gen {
             }
             _ => {}
         }
+        if self.cx.is_open(t) {
+            let s = self.cx.structs[&n].clone();
+            let l = self.cx.flexible(t);
+            let Some(l) = l else { return format!("opaque(\"{}\", nil, 8{})", shown, cell) };
+            let types = self.cx.fields_of(&s.generics, &args, &s.fields);
+            let pack = s.repr.iter().find_map(|r| r.strip_prefix("packed")).map(|r| r.trim_matches(['(', ')']).parse().unwrap_or(1));
+            return format!("open(\"{}\", {}, {}, {}{})", shown, l.align, pack.map_or("nil".to_string(), |p: usize| p.to_string()), self.class_ref(t), self.pieces(&l, &types, &s.fields));
+        }
         let layout = match layout {
             Some(l) => l,
             None => {
@@ -391,6 +399,10 @@ impl Gen {
                     // Two functions in a tuple are in the same place: neither takes any room.
                     Some((at, _)) if by_cell && self.cx.layout_of(&self.cx.exact(&t)).is_ok_and(|l| l.size == 0) => format!("{}.empty_field({}, {}, {})", owner, at, key, ty),
                     Some((at, _)) => format!("{}.field({}, {})", owner, at, ty),
+                    None if self.cx.is_open(&unbox(&from)) => {
+                        self.found.want("dyn".to_string());
+                        format!("{}.open_field({}, {})", owner, key, ty)
+                    }
                     None => {
                         // The layout is unknown, but the object is there to point into.
                         let s = self.base(base, e.id);

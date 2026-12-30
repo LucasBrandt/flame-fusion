@@ -392,7 +392,7 @@ impl Cx {
             _ if is_slice(t) => true,
             Ty::Con(n, args) => match n.as_str() {
                 "str" | "dynfn" | "std::CStr" | "std::Path" | "std::OsStr" => true,
-                "Mutex" | "RefCell" | "Cell" | "UnsafeCell" | "RwLock" => self.is_unsized(&args[0]),
+                "Mutex" | "RefCell" | "Cell" | "UnsafeCell" | "RwLock" | "ManuallyDrop" | "also" => self.is_unsized(&args[0]),
                 _ => {
                     if n.starts_with("dyn ") {
                         return true;
@@ -438,6 +438,9 @@ impl Cx {
             let align = if let (true, Ty::Con(_, args)) = (is_slice(t), t) { self.layout_of(&args[0]).ok()?.align } else { 1 };
             return Some(Layout { align, ..Layout::default() });
         }
+        if self.is_some_object(t) {
+            return Some(Layout { align: 1, ..Layout::default() });
+        }
         let Ty::Con(n, args) = t else { return None };
         let s = self.structs.get(n)?;
         if !self.is_user(n) || !self.is_unsized(t) {
@@ -459,9 +462,30 @@ impl Cx {
         fields.iter().map(|f| self.exact(&self.lower_in(&f.ty, &env))).collect()
     }
 
+    // Is this a struct of the program's that ends in a trait object?
+    pub fn is_open(&self, t: &Ty) -> bool {
+        let Ty::Con(n, args) = t else { return false };
+        let Some(s) = self.structs.get(n).filter(|s| self.is_user(n) && !s.fields.is_empty()) else { return false };
+        let types = self.fields_of(&s.generics, args, &s.fields[s.fields.len() - 1..].to_vec());
+        types[0] != *t && (self.is_some_object(&types[0]) || self.is_open(&types[0]))
+    }
+
+    fn is_some_object(&self, t: &Ty) -> bool {
+        is_dyn(t) || matches!(t, Ty::Con(n, args) if n == "dynfn" || n == "ManuallyDrop" && self.is_some_object(&args[0]))
+    }
+
+    // How many structs further inside of this one the trait object is.
+    pub fn depth_of_tail(&self, t: &Ty) -> usize {
+        let Ty::Con(n, args) = t else { return 0 };
+        let Some(s) = self.structs.get(n) else { return 0 };
+        let last = &self.fields_of(&s.generics, args, &s.fields[s.fields.len() - 1..].to_vec())[0];
+        if self.is_open(last) { 1 + self.depth_of_tail(last) } else { 0 }
+    }
+
     // The offset and type of one field of a struct, union or tuple.
     pub fn field_place(&self, t: &Ty, field: &str) -> Option<(usize, Ty)> {
-        let layout = self.layout_of(t).ok()?;
+        let open = self.is_open(t);
+        let layout = if open { self.flexible(t)? } else { self.layout_of(t).ok()? };
         if let Ty::Con(n, args) = t {
             if n == "Range" && (field == "start" || field == "end") {
                 return Some((layout.offsets[(field == "end") as usize], args[0].clone()));
@@ -473,7 +497,8 @@ impl Cx {
             let s = self.structs.get(n).cloned()?;
             let i = s.fields.iter().position(|f| f.name == field)?;
             let types = self.fields_of(&s.generics, args, &s.fields);
-            return Some((layout.offsets[i], types[i].clone()));
+            // Where a trait object begins depends on what it is.
+            return if open && i + 1 == types.len() { None } else { Some((layout.offsets[i], types[i].clone())) };
         }
         None
     }

@@ -1874,8 +1874,8 @@ impl<T> Pointer_<T> {
     #[rb("$0.wrapping($1)")] fn wrapping_byte_offset(self, n: isize) -> Self;
     fn offset_from(self, o: Self) -> isize;
     #[rb("$0.offset_from($1)")] fn offset_from_unsigned(self, o: Self) -> usize;
-    #[rb("$0.between($1)")] fn byte_offset_from<U>(self, o: U) -> isize;
-    #[rb("$0.between($1)")] fn byte_offset_from_unsigned<U>(self, o: U) -> usize;
+    #[rb("$0.between($1)")] fn byte_offset_from<U>(self, o: Pointer_<U>) -> isize;
+    #[rb("$0.between($1)")] fn byte_offset_from_unsigned<U>(self, o: Pointer_<U>) -> usize;
     fn read(self) -> T;
     #[rb("$0.read")] fn read_volatile(self) -> T;
     #[rb("$0.read")] fn read_unaligned(self) -> T;

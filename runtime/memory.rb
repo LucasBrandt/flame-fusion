@@ -338,6 +338,8 @@ module Rust
   end
 
   class StructType < Type
+    attr_writer :fields
+
     def initialize(name, size, align, klass, *fields)
       super(name, size, align)
       @klass, @fields = klass, fields.map { |at, type, key| [at, type, :"@#{key}"] }
@@ -518,6 +520,40 @@ module Rust
     def size = unknown("the size behind a `#{@name}`")
   end
 
+  # A struct that ends in a trait object. Where that is, and how large it all is, depends on what it is.
+  class OpenType < StructType
+    def initialize(name, align, pack, klass, *fields)
+      super(name, nil, align, klass, *fields)
+      @pack, @made = pack, {}
+    end
+
+    def tail = self
+    def size = unknown("the size of a `#{@name}`")
+
+    # The same struct with the thing itself at its end, by rustc's `size_and_align_of_dst`.
+    def real(v)
+      at, type, key = @fields.last
+      x, type = v.instance_variable_get(key), type
+      last = case type
+        when OpenType then type.real(x)
+        when DynType then T::BEHIND.fetch(x.tag)
+        else T::BEHIND.fetch(x.v.tag) # in a ManuallyDrop
+      end
+      @made[last] ||= begin
+        least = [last.align, @pack].compact.min
+        at = (at + least - 1) / least * least
+        whole = [@align, least].max
+        StructType.new(@name, (at + last.told_size + whole - 1) / whole * whole, whole, @klass).tap { |t| t.fields = [*@fields[...-1], [at, last, key]] }
+      end
+    end
+
+    def pointer_to(v)
+      x, type = v.instance_variable_get(:@real) # if `Rust.unsize` left word whose it is
+      p = Ptr.of(x || v, type ||= real(v))
+      Ptr.new(p.mem, p.at, self, Ptr::Unsize.new(type, ->(_) { v }))
+    end
+  end
+
   # The layouts of a program's own types are added to these.
   module T
     { U8: "C", I8: "c", U16: "S<", I16: "s<", U32: "L<", I32: "l<", U64: "Q<", I64: "q<", Usize: "Q<", Isize: "q<", F64: "E" }.each do |name, code|
@@ -542,6 +578,7 @@ module Rust
       def array(...) = ArrayType.new(...)
       def slice(...) = SliceType.new(...)
       def dyn(name) = DynType.new(name, nil, 8)
+      def open(...) = OpenType.new(...)
       def opaque(...) = OpaqueType.new(...)
       def raw(...) = RawType.new(...)
       def wrap(...) = WrapType.new(...)
@@ -1580,6 +1617,13 @@ module Rust
 
     # A field of what this points at.
     def field(off, type) = Ptr.new(@mem, @at + off, type)
+    # A field of a struct that ends in a trait object, which is what is there.
+    def open_field(key, type)
+      name = IVARS[key]
+      whole = v
+      at, real, = @extra.type.parts(whole).find { |_, _, k| k == name }
+      type.sized? ? field(at, type) : Ptr.new(@mem, @at + at, type, Unsize.new(real, ->(_) { whole.instance_variable_get(name) }))
+    end
     # Where something is that takes no room does not say which of several it is.
     def empty_field(off, key, type) = Ptr.of(v.ref_at(key), type).tap { |p| p.mem.home ||= [@mem, @at + off] if @mem }
 
@@ -1601,7 +1645,7 @@ module Rust
       settle
       mem, at = place
       return @type.align if at == 0 && mem.equal?(@mem) && @type.instance_of?(ArrayType) && @type.sized? && @type.size == 0
-      @type.told_size if at > 0 && !wide?
+      size_behind if at > 0 && !wide?
       mem.addr + at
     end
 

@@ -1024,7 +1024,9 @@ impl Gen {
         let mut t = t.clone();
         let mut at = 0;
         for field in path.split('.') {
-            self.layout(&t, line);
+            if !self.cx.is_open(&t) {
+                self.layout(&t, line);
+            }
             let name = if is_digits(field) { format!("_{}", field) } else { named_field(field.to_string()) };
             match self.cx.field_place(&t, &name) {
                 Some((offset, inner)) => {

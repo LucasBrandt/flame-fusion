@@ -221,6 +221,8 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   pieces for a thread; before `main` 4, 64 and 544 bytes on a Mac. Where only Box, Vec and what allocates nothing is used, these two types would do for `Global` as well.
 - `Mem#alias_of` lays a union or a `MaybeUninit` over something that has a type of its own; such a memory is `laid_over`, and
   what is written into it has to reach the cell below: never replace its slots.
+- `&Holder<Circle>` as a `&Holder<dyn Shape>` is a copy of the Holder's outside that ends in the object (`Rust.unsize`), and remembers whose it
+  is and what that ends in: `OpenType` gets sizes and places from there, or by rustc's formula from the object itself.
 - An object made from the bytes of something else and given out frozen cannot be changed through that pointer. A `FrozenError`
   is therefore Verneuil's own limit and no panic: `run_main` says so.
 - `Mem#numbers` is the short way for pointers into a list or a text of plain numbers. Whatever makes such a memory more than
@@ -447,3 +449,5 @@ Each with a program that shows it. Take one out when it is fixed.
 - After a panic in a closure under `zip`, while `next_back` was cutting the longer side to length, how much is left of it.
 - Crates from crates.io are compiled with `cfg(miri)`, because Ruby can no more run their assembly than Miri can (`bin/verneuil-cargo`). What
   they then say of themselves is what rustc has them say with `--cfg miri`: `portable_atomic::AtomicU128::is_lock_free()` is false.
+- A `&mut Holder<u8>` as a `&mut Holder<dyn Shape>` leaves the trait object in the Holder. Whoever goes on with the `u8` afterwards mostly
+  stops with a NoMethodError.

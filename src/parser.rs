@@ -2040,7 +2040,7 @@ impl Parser {
         let mut plain = self.plain_object(bounds, marked);
         also.sort();
         if !real && !also.is_empty() {
-            plain = con(&also.remove(0)); // whichever was first: `dyn Send + Sync` and `dyn Sync + Send` are one type
+            plain = con(&format!("dyn {}", also.remove(0))); // whichever was first: `dyn Send + Sync` and `dyn Sync + Send` are one type
         }
         if also.is_empty() {
             return plain;
@@ -2088,7 +2088,10 @@ impl Parser {
                 other => return other.clone(),
             }
         }
-        bounds[0].clone()
+        match &bounds[0] {
+            Ty::Con(name, _) if AUTO.contains(&name.as_str()) => con(&format!("dyn {}", name)),
+            other => other.clone(),
+        }
     }
 
     // `ty_or_trait`, with the lifetimes; see src/lifetimes.rs for what becomes of them.

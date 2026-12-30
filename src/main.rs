@@ -105,7 +105,7 @@ fn expand(text: &str, fine: bool) -> String {
         let block = text[start..end].to_string();
         let mut out = text[..start].to_string();
         for (suffix, ty) in &list {
-            out.push_str(&block.replace("Atomic_", &format!("{}{}", name, suffix)).replace("_T_", ty).replace("Pointer_<T>", ty));
+            out.push_str(&block.replace("Atomic_", &format!("{}{}", name, suffix)).replace("_T_", ty).replace("Pointer_<T>", ty).replace("Pointer_<U>", &ty.replace('T', "U")));
         }
         out.push_str(&text[end..]);
         text = out;

@@ -7046,11 +7046,15 @@ module Rust
     def iter_cell(cell) = UserIter.new(cell)
 
     # Turns what a struct ends in into a trait object, for `Box<Holder<T>>` as `Box<Holder<dyn Tr>>`.
-    def unsize(x, &wrap)
+    # What is `lent` still belongs to somebody for whom it ends in the thing itself. `real` is its type there.
+    def unsize(x, lent: false, depth: 0, real: nil, &wrap)
       key = :"@#{x.class.field_names.last}" # (it may also have learnt where it is)
       inner = x.instance_variable_get(key)
-      inner.is_a?(ManuallyDrop) ? unsize(inner, &wrap) : x.instance_variable_set(key, wrap.(inner))
-      x
+      to = lent ? x.clone(freeze: false) : x
+      drop = inner.is_a?(ManuallyDrop)
+      to.instance_variable_set(key, drop || depth > 0 ? unsize(inner, lent:, depth: drop ? depth : depth - 1, &wrap) : wrap.(inner))
+      to.instance_variable_set(:@real, [x, real]) if real
+      to
     end
 
     def blank?(byte) = [9, 10, 12, 13, 32].include?(byte)

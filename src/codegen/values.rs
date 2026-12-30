@@ -596,12 +596,14 @@ impl Gen {
             return s;
         }
         let trait_name = &name[4..];
-        if let (Ty::Ref(x), Ty::Ref(_), "Any") = (have, want, trait_name) {
+        // Whatever there is has an address as itself, and its own is what a `dyn Any` or `dyn Send` is about.
+        let any = trait_name == "Any" || crate::parser::AUTO.contains(&trait_name) && self.found.is_known_for_all("dyn");
+        if let (Ty::Ref(x), Ty::Ref(_), true) = (have, want, any) {
             if let Ty::Ref(_) | Ty::RefMut(_) = &**x {
                 return self.object(&s, x, &target); // `&"x" as &dyn Any` is a &str, not a str
             }
         }
-        if let (Ty::Ref(_), Ty::Con(_, _), "Any") = (have, want, trait_name) {
+        if let (Ty::Ref(_), Ty::Con(_, _), true) = (have, want, any) {
             // `Box::new("x")` holds a &str, not a str.
             return self.object(&s, have, &target);
         }
@@ -612,7 +614,7 @@ impl Gen {
             }
             // Auto-deref through smart pointers first: &Rc<Circle> as &dyn Shape.
             let mut cur = from.clone();
-            while !self.cx.implements(&cur, trait_name) && trait_name != "Any" {
+            while !any && !self.cx.implements(&cur, trait_name) {
                 match self.cx.deref_step(&cur) {
                     Some(next) => {
                         s = self.step(s, &cur);
@@ -691,8 +693,17 @@ impl Gen {
             return self.as_object(s, have, want);
         }
         if let Some(inside) = self.unsized_inside(&strip(&h), &target) {
-            // `Box<Holder<Circle>>` as `Box<Holder<dyn Shape>>`.
-            return format!("Rust.unsize({}) {{ |x| {} }}", s, inside);
+            // `Box<Holder<Circle>>` as `Box<Holder<dyn Shape>>`. What is only lent stays as it is for its owner.
+            let from = strip(&h);
+            let mut how = if let Ty::Ref(_) = have { ", lent: true".to_string() } else { String::new() };
+            let depth = self.cx.depth_of_tail(&target);
+            if depth > 0 {
+                how.push_str(&format!(", depth: {}", depth));
+            }
+            if self.cx.low && self.found.is_known_for_all("dyn") {
+                how.push_str(&format!(", real: {}", self.type_ref(&from)));
+            }
+            return format!("Rust.unsize({}{}) {{ |x| {} }}", s, how, inside);
         }
         if name == "Iter" && con_name(&h) != "Iter" {
             return self.to_iter(&s, &h);
