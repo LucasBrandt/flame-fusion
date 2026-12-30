@@ -547,7 +547,7 @@ impl str {
     #[rb("$0.rsplit_iter($2, $1)")] fn rsplitn(&self, n: usize, p: Pattern) -> Iter<&str>;
     #[rb("$0.split_terminator($1)")] fn split_terminator(&self, p: Pattern) -> Iter<&str>;
     #[rb("$0.split_inclusive($1)")] fn split_inclusive(&self, p: Pattern) -> Iter<&str>;
-    #[rb("Rust::Pieces.new($0.ascii_words)")] fn split_ascii_whitespace(&self) -> Iter<&str>;
+    #[rb("Rust::Words.new($0)")] fn split_ascii_whitespace(&self) -> Iter<&str>;
     fn rsplit_once(&self, p: Pattern) -> Option<(&str, &str)>;
     fn matches(&self, p: Pattern) -> Iter<&str>;
     fn match_indices(&self, p: Pattern) -> Iter<(usize, &str)>;
@@ -870,14 +870,14 @@ impl<T> VecDeque<T> {
     #[rb("$1.$U")] fn from_iter(it: Iter<T>) -> VecDeque<T>;
     #[low("$0.halves($B, true)")] #[rb("$0.halves($B)")] fn as_slices(&self) -> (&[T], &[T]);
     #[rb("$0.halves($B, true)")] fn as_mut_slices(&mut self) -> (&mut [T], &mut [T]);
-    #[rb("$0.slice_mut($1).iter_mut$M")] fn range_mut(&mut self, r: Range<usize>) -> Iter<&mut T>;
+    #[rb("$0.slice_mut($0.checked($1)).iter_mut$M")] fn range_mut(&mut self, r: Range<usize>) -> Iter<&mut T>;
     #[rb("$0.pop_front_if$E")] fn pop_front_if<F: Fn(&mut T) -> bool>(&mut self, f: F) -> Option<T>;
     #[rb("$0.pop_if$E")] fn pop_back_if<F: Fn(&mut T) -> bool>(&mut self, f: F) -> Option<T>;
     #[rb("$0.unshift($1).item$M(0)")] fn push_front_mut(&mut self, x: T) -> &mut T;
     #[rb("$0.push($1).item$M(-1)")] fn push_back_mut(&mut self, x: T) -> &mut T;
     #[rb("$0.insert_deque($1, $2).item$M($1)")] fn insert_mut(&mut self, i: usize, x: T) -> &mut T;
     #[rb("$0.truncate_front($1)")] fn retain_back(&mut self, n: usize);
-    #[at("alloc/src/collections/vec_deque/mod.rs:1847:36")] #[rb("$0.slice_at($1).iter")] fn range(&self, r: Range<usize>) -> Iter<&T>;
+    #[at("alloc/src/collections/vec_deque/mod.rs:1847:36")] #[rb("$0.slice_at($0.checked($1)).iter")] fn range(&self, r: Range<usize>) -> Iter<&T>;
     #[rb("$0.swap_remove_front($1)")] fn swap_remove_front(&mut self, i: usize) -> Option<T>;
     #[rb("$0.swap_remove_back($1)")] fn swap_remove_back(&mut self, i: usize) -> Option<T>;
     #[rb("[]")] fn new() -> VecDeque<T>;

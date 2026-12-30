@@ -2480,6 +2480,45 @@ module Rust
     def indexed? = false
   end
 
+  # What each character or byte is escaped to, one after the other. A `flat_map` to std: it knows no more than what it has begun.
+  class Escaped < Pieces
+    def initialize(each) = (super(each.flatten(1)); @ends = each.inject([0]) { |all, e| all << all[-1] + e.size })
+
+    def hint
+      from, to = @ends.find { |k| k >= @i }, @ends.reverse_each.find { |k| k <= @j }
+      return [@j - @i, @j - @i] if from >= to
+      [from - @i + @j - to, nil]
+    end
+  end
+
+  # `split_ascii_whitespace`: a slice of bytes that is split, without the empty pieces. That shows in `size_hint`.
+  class Words < Pieces
+    def initialize(s) = (super(s.ascii_words); @s = s)
+    def pull = DONE.equal?(x = super) ? (@over = true; x) : x
+    def pull_back = DONE.equal?(x = super) ? (@over = true; x) : x
+
+    def hint
+      lo, hi, at = 0, @s.bytesize, 0
+      @a.each_with_index do |word, i|
+        from = @s.byteindex(word, at)
+        at = from + word.bytesize
+        @over ||= i == @i - 1 && at == hi || i == @j && from == lo
+        lo = at + 1 if i == @i - 1
+        break hi = from - 1 if i == @j
+      end
+      [0, @over ? 0 : hi - lo + 1]
+    end
+  end
+
+  # What a pattern fits in a text, in the order in which it is asked for.
+  class Hits < Iter
+    def initialize(search, &made) = (@search, @made = search, made)
+    def pull = (hit = @search.front) ? @made.(*hit) : DONE
+    def pull_back = (hit = @search.back) ? @made.(*hit) : DONE
+    def hint = [0, nil]
+    def fork = @search = @search.dup
+  end
+
   class CharIndices < CharsIter
     def initialize(s)
       super(s.chars.map!(&:to_sym))
@@ -8066,6 +8105,9 @@ class Array
     [lo, hi]
   end
 
+  # Where not the place in a list is asked for but `slice::range`.
+  def checked(range) = Range.new(*bounds(range), true)
+
   def range_oob!(lo, hi, stop = hi)
     raise Rust::Panic, "range start index #{lo} out of range for slice of length #{size}" if lo > size
     raise Rust::Panic, "slice index starts at #{lo} but ends at #{stop}" if lo > stop && stop <= size
@@ -8080,7 +8122,7 @@ class Array
     self[lo, hi - lo]
   end
 
-  def escape_ascii = Rust::Iter.of(flat_map { |b| Rust.escape_byte(b).bytes })
+  def escape_ascii = Rust::Escaped.new(map { |b| Rust.escape_byte(b).bytes })
   def trim_ascii_start = self[(index { |b| !Rust.blank?(b) } || size)..]
   def trim_ascii_end = self[0, (rindex { |b| !Rust.blank?(b) } || -1) + 1]
   def trim_ascii = trim_ascii_start.trim_ascii_end
@@ -8369,7 +8411,7 @@ class String
   def floor_char_boundary(i) = i >= bytesize ? bytesize : i.downto(0).find { |k| is_char_boundary(k) }
   def ceil_char_boundary(i) = i >= bytesize ? bytesize : i.upto(bytesize).find { |k| is_char_boundary(k) }
   def split_off_bytes(i) = byteslice(boundary(i, "at")..).tap { refill(byteslice(0, i)) }
-  def iter_escaped(how) = Rust::Iter.of(escaped(how).chars.map!(&:to_sym))
+  def iter_escaped(how) = Rust::Escaped.new(each_char.map { |c| c.escaped(how).chars.map!(&:to_sym) })
 
   def replace_bytes(range, to)
     range = byte_limits(range) if range.is_a?(Tuple)
@@ -8538,10 +8580,7 @@ class String
   def rmatch_indices(p) = hits(p) { |a, b| Tuple[a, byteslice(a...b)] }.rev
   def rmatches(p) = hits(p) { |a, b| byteslice(a...b) }.rev
 
-  def hits(p)
-    s = search(p)
-    Rust::Iter.new(back: -> { (h = s.back) ? yield(h) : Rust::Iter::DONE }) { (h = s.front) ? yield(h) : Rust::Iter::DONE }
-  end
+  def hits(p, &) = Rust::Hits.new(search(p), &)
 
   def drain_bytes(range)
     range = byte_limits(range) if range.is_a?(Tuple)
