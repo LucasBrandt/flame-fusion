@@ -450,7 +450,7 @@ impl Gen {
         let count = ids.len();
         let foreign = trait_name == "PartialEq" || trait_name == "PartialOrd";
         // `impl<S: AsRef<str>, T: AsRef<str>> PartialEq<T> for Name<S>`: another Name is a T, too.
-        let any = im.trait_ty.as_ref().is_some_and(|t| payload(t).iter().any(|a| im.generics.iter().any(|g| g.name == con_name(a) && !within(&im.self_ty, &g.name))));
+        let any = im.trait_ty.as_ref().is_some_and(|t| payload(t).iter().any(|a| im.generics.iter().any(|g| g.name == con_name(a) && !tells(&im.self_ty, &g.name))));
         if foreign && !any && im.trait_ty.as_ref().map(|t| payload(t).iter().any(|a| con_name(a) != "Self" && (con_name(a) != con_name(&self.cx.sigs[id].self_ty) || matches!(a, Ty::Ref(_) | Ty::RefMut(_)) != by_ref))).unwrap_or(false) {
             // `impl PartialEq<Other>`, or `PartialEq<&Name> for Name`: `==` itself belongs to Self against Self.
             let shown = show(&self.cx.sigs[id].params[0]);

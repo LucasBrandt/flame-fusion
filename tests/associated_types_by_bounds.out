@@ -1,0 +1,3 @@
+Some("int 3") Some("yes")
+Some("int 1") false
+6 Some(2)

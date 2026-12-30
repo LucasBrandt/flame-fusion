@@ -560,18 +560,32 @@ pub fn untag(t: &Ty) -> Ty {
     }
 }
 
+// Does somebody who knows a `t` know what this parameter is? Not if it is only in a `<T as Kind>::Id`.
+pub fn tells(t: &Ty, param: &str) -> bool {
+    match t {
+        Ty::Param(n) | Ty::Con(n, _) if n == param => true,
+        Ty::Proj(_, _, _) => false,
+        Ty::Con(_, args) => args.iter().any(|a| tells(a, param)),
+        Ty::Ref(x) | Ty::RefMut(x) | Ty::Tag(_, x) => tells(x, param),
+        Ty::Fn(args, r) => args.iter().any(|a| tells(a, param)) || tells(r, param),
+        _ => false,
+    }
+}
+
 // Is there a type of this name somewhere in `t`?
 pub fn within(t: &Ty, name: &str) -> bool {
     has_inside(t, &|x| matches!(x, Ty::Con(n, _) | Ty::Param(n) if n == name))
 }
 
-// How the checker found out that something is a function does not make it another type.
+// How the checker found out that something is a function does not make it another type. But a `dyn Fn` is one.
 pub fn unlabelled(t: &Ty, closures: bool) -> Ty {
     match t {
         Ty::Con(n, args) if !closures && n == "Iter" && args.len() > 2 => con1("Iter", unlabelled(&args[0], closures)),
         // But two closures are two types, where they have a size and an address.
         Ty::Con(n, args) if closures && n == "closure" && args.len() == 2 && !is_con(&args[1], "?") => Ty::Con(n.clone(), vec![unlabelled(&args[0], closures), args[1].clone()]),
-        Ty::Con(n, args) if mark_of(n, args) == Mark::Code => unlabelled(&args[0], closures),
+        Ty::Con(n, args) if mark_of(n, args) == Mark::Code && n != "dynfn" => unlabelled(&args[0], closures),
+        // `fn(Box<dyn Fn()>)` and `fn(Box<fn()>)` are two types, and nobody loses sight of what is in there.
+        Ty::Fn(_, _) => t.clone(),
         _ => with_parts(t, &|x| unlabelled(x, closures)),
     }
 }
