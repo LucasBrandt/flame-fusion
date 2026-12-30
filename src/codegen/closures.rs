@@ -180,6 +180,9 @@ impl Gen {
         let mut all_copy = true;
         for t in taken {
             let mut n = t.name;
+            if self.stateless.contains(&n) {
+                continue; // a closure that holds nothing
+            }
             let live = self.scopes.iter().take(depth).skip(from).any(|s| s.names.iter().any(|x| x.ruby == n));
             let drops = (!t.all_copy || n == "this") && self.scopes.iter().take(depth).skip(from).any(|s| s.drops.contains(&n));
             let is_mut = self.scopes.iter().take(depth).skip(from).any(|s| s.names.iter().any(|x| x.ruby == n && x.is_mut));

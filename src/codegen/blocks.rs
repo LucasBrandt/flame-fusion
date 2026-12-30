@@ -65,6 +65,8 @@ impl Gen {
         loop {
             // `me` is the cell a method's own `self` lives in, and nothing else.
             let clash = cand == "me" || cand == self.self_name || if self.unique { self.taken.contains(&cand) } else { self.live(&cand, name) || self.taken.contains(&cand) && self.dropped.contains(&cand) != self.drops_it };
+            // `let m = { let m = make(); .. };`: should the inner one panic when it is dropped, the outer one is not it.
+            let clash = clash || self.drops_it && self.dropping[self.let_from..].contains(&cand);
             if !clash {
                 break;
             }
@@ -74,6 +76,9 @@ impl Gen {
         self.taken.insert(cand.clone());
         if self.drops_it {
             self.dropped.insert(cand.clone());
+            if self.destructors {
+                self.dropping.push(cand.clone());
+            }
         }
         self.stateless.remove(&cand);
         let last = self.scopes.len() - 1;
@@ -418,7 +423,9 @@ impl Gen {
     }
 
     pub(super) fn let_stmt(&mut self, pat: &Pat, init: &Option<Expr>, els: &Option<Block>) -> String {
+        let outer = std::mem::replace(&mut self.let_from, self.dropping.len());
         let text = self.let_text(pat, init, els);
+        self.let_from = outer;
         if let (PatKind::Bind(name, _, _, None), Some(e)) = (&pat.kind, init) {
             if let (true, Some(n)) = (is_con(&self.ty(e), "Iter"), self.name_of(name)) {
                 self.iters.insert(n, e.clone());

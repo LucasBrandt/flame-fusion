@@ -221,6 +221,8 @@ pub struct Gen {
     // Variables that a `let` fills and its scope drops, whether or not the `let` got that far. So nothing else may be left in
     // them: no other variable has such a name, nor one from a pattern that is only tried, which may bind it and fail.
     dropped: HashSet<String>,
+    dropping: Vec<String>, // the same, one after the other, where destructors can panic
+    let_from: usize, // where in there the `let` at hand begins
     drops_it: bool, // the variable being declared is one
     trying: bool,   // in a pattern that need not fit
     unique: bool,
@@ -292,6 +294,8 @@ impl Gen {
         self.lent.clear();
         self.taken = HashSet::new();
         self.dropped = HashSet::new();
+        self.dropping.clear();
+        self.let_from = 0;
         self.prologue = Vec::new();
         self.takes = Vec::new();
         self.fn_count += 1;

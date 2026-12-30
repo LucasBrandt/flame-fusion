@@ -304,7 +304,9 @@ impl Gen {
 
     // Is this the last of a closure that may own something? (`text` is what it was written as.)
     pub(super) fn owns_code(&self, e: &Expr, text: &str) -> bool {
-        let given = !is_word(text) && !text.ends_with(".method(:call)") && matches!(self.own_ty(e), Ty::Fn(_, _)) && !is_mark(&self.exact_ty(e), "fnptr");
+        // (A function, or a closure written out for one, has nothing.)
+        let function = matches!(&e.kind, ExprKind::Path(p) if self.variable(p).is_none());
+        let given = !function && !is_word(text) && !text.ends_with(".method(:call)") && matches!(self.own_ty(e), Ty::Fn(_, _)) && !is_mark(&self.exact_ty(e), "fnptr");
         self.any_drop && if let ExprKind::Closure(_, _, _) = &e.kind { text.contains("Rust.owning(") } else { given }
     }
 
