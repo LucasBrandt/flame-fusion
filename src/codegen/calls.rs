@@ -913,6 +913,9 @@ impl Gen {
         if is_mark(t, "std::Path") {
             return (format!("{}.s.bytesize", atom(x)), "1".to_string());
         }
+        if is_mark(t, "std::CStr") {
+            return (format!("{}.all.size", atom(x)), "1".to_string());
+        }
         if is_mark(t, "str") || is_mark(t, "std::OsStr") {
             return (format!("{}.bytesize", atom(x)), "1".to_string());
         }
