@@ -1,0 +1,1 @@
+fn main() { for s in ["", " ", "  a b  ", "\u{a0}é \u{3000}", "\t\n", "x", "\u{85}y\u{2028}", "日本 ", " \u{200b} "] { println!("{:?} {:?} {:?} {:?} {:?}", s.trim(), s.trim_start(), s.trim_end(), s.trim_ascii(), s.split_whitespace().collect::<Vec<_>>()); let mut t = s.trim().to_string(); t.push('!'); let mut u = s.trim_end().to_string(); u.push('?'); println!("{t} {u} {s:?}"); } }

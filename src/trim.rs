@@ -93,7 +93,9 @@ fn word_at(s: &str) -> &str {
 
 // Does this line belong to what the line before it started, at the same indentation?
 fn goes_on(line: &str) -> bool {
-    line.starts_with(['}', ']', ')']) || ["end", "else", "elsif", "when", "in", "rescue", "ensure", "RUBY"].contains(&word_at(line))
+    // Most lines begin with something else, and that is quick to see.
+    let first = line.as_bytes().first().copied().unwrap_or(0);
+    b"}])".contains(&first) || b"ewirR".contains(&first) && ["end", "else", "elsif", "when", "in", "rescue", "ensure", "RUBY"].contains(&word_at(line))
 }
 
 // `Less = unit(:Less)`: a constant that a function of the class itself makes, which may count them.
@@ -517,8 +519,8 @@ impl<'a> Scan<'a> {
                     while self.peek(0) == b'@' {
                         self.at += 1;
                     }
-                    let n = word_at(&self.s[self.at..]).len();
-                    self.at += n.max(1);
+                    let rest = &self.s[self.at..];
+                    self.at += rest.find(&APART).unwrap_or(rest.len()).max(1);
                     operand = false;
                 }
                 b':' if self.peek(1) == b':' => {

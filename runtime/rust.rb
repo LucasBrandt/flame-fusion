@@ -7734,9 +7734,10 @@ class String
   # What becomes of a single char in another case; how many that are is no secret.
   def case_iter = Rust::ListIter.new(chars.map!(&:to_sym))
   def first_char = empty? ? None : Some[self[0].to_sym]
-  def trim = +gsub(/\A[[:space:]]+|[[:space:]]+\z/, "")
+  def trim = self[/[^[:space:]](?:.*[^[:space:]])?/m] || +""
   def trim_start = +sub(/\A[[:space:]]+/, "")
-  def trim_end = +sub(/[[:space:]]+\z/, "")
+  # (Looking for blanks at the end would try every blank there is.)
+  def trim_end = (last = rindex(/[^[:space:]]/)) ? self[0..last] : +""
   def write_str(s) = (self << s; Rust::FINE)
   def write_char(c) = (self << c.name; Rust::FINE)
   def write_fmt(s) = Rust::Formatter.new(nil, self).write_fmt(s)
