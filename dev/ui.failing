@@ -1,4 +1,4 @@
-# 3015 of 3044 pass, 21 rejected, 2 refused while running, 6 wrong of rust-1.101.0
+# 3021 of 3044 pass, 15 rejected, 2 refused while running, 6 wrong of rust-1.101.0
 allocator/regression-abort-on-free-issue-150898.rs reject: error: there is no assembler in Ruby
 async-await/async-closures/type-name.rs reject: error: Verneuil does not know what rustc calls `Future<()>`
 async-await/async-fn-size-moved-locals.rs reject: error: the size of a future depends on internals of rustc that Verneuil does not model
@@ -7,21 +7,15 @@ async-await/async-fn-size.rs reject: error: the size of a future depends on inte
 async-await/future-sizes/future-as-arg.rs reject: error: the size of a future depends on internals of rustc that Verneuil does not model
 backtrace/dylib-dep.rs wrong: stderr differs: "    { fn: \"dylib_dep::verify\", file: \"main.rs\", line: 45 }," for "    { fn: \"std::backtrace_rs::backtrace::libunwind::
 backtrace/sigbus-on-apple-missing-dwarf-backtrace.rs wrong: exit 101: 
-c-variadic/copy.rs reject: error: a function of your own that takes any number of arguments, as in C, is not supported (and not stable Rust yet)
-c-variadic/inherent-method.rs reject: error: a function of your own that takes any number of arguments, as in C, is not supported (and not stable Rust yet)
-c-variadic/trait-method.rs reject: error: a function of your own that takes any number of arguments, as in C, is not supported (and not stable Rust yet)
-c-variadic/valid.rs reject: error: a function of your own that takes any number of arguments, as in C, is not supported (and not stable Rust yet)
 codegen/dont-roundup-dst-prefix-size-to-alignment.rs reject: error: the size of `Send` depends on internals of rustc that Verneuil does not model
-drop/box-conditional-drop-allocator.rs reject: error: Ruby allocates everything its own way, so an allocator of your own would never be asked
 drop/issue-90752-raw-ptr-shenanigans.rs wrong: exit 101: thread 'main' panicked at drop/issue-90752-raw-ptr-shenanigans.rs:40:5: | assertion `left == right` failed | left: [0, 1] | right:
 editions/never-type-fallback.rs#e2021 wrong: stdout differs: "return type = ()" for "return type = !"
 editions/never-type-fallback.rs#e2024 wrong: stdout differs: "return type = ()" for "return type = !"
-foreign/foreign-mod-unused-const.rs reject: error: macro `extern static!` is not supported
 imports/typeid-cross-crate.rs refuse: exit 1: /target/ui/imports_typeid-cross-crate.rs.rb:in 'Rust::TypeId#sure': Verneuil does not know a TypeId for a raw pointer (*const and *m
 layout/issue-112048-unsizing-niche.rs reject: error: the size of `Send` depends on internals of rustc that Verneuil does not model
 lifetimes/any-lifetime-escape-higher-rank.rs wrong: exit 101: thread 'main' panicked at lifetimes/any-lifetime-escape-higher-rank.rs:35:5: | assertion `left == right` failed | left: Some("foo"
 packed/dyn-trait.rs reject: error: the size of `Send` depends on internals of rustc that Verneuil does not model
-threads-sendsync/tls-in-global-alloc.rs reject: error: a global allocator would have to see every allocation, but Ruby makes them its own way
+threads-sendsync/tls-in-global-alloc.rs reject: error: a global allocator that does more than hand everything on to another one would have to see every allocation of std's, and Ruby makes 
 traits/dyn-drop-principal.rs refuse: exit 1: /target/ui/traits_dyn-drop-principal.rs.rb:in 'Rust::Type#unknown': the size of `dyn Any` is not known: it depends on internals Vern
 traits/principal-less-objects.rs reject: error: the size of `Sync` depends on internals of rustc that Verneuil does not model
 type/issue-94187-verbose-type-name.rs#normal reject: error: Verneuil does not know what rustc calls a `dyn Fn`

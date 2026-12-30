@@ -774,9 +774,11 @@ impl Cx {
     }
 
     pub fn deref_step(&self, t: &Ty) -> Option<Ty> {
-        if let (true, Ty::Con(n, args)) = (self.holds_boxes, self.root(t)) {
-            if n == HELD {
-                return Some(args[0].clone());
+        if self.holds_boxes {
+            if let Ty::Con(n, args) = self.root(t) {
+                if n == HELD {
+                    return Some(args[0].clone());
+                }
             }
         }
         let t = self.shallow(t);

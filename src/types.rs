@@ -35,7 +35,8 @@ pub fn is_float(name: &str) -> bool {
 
 // A Box of a number, an enum or the like that is an object of its own in Ruby: see `Cx::exactly`. `peel` stops at
 // one as it does at a `&mut`, which the generated code treats alike. Only the code generator has such types.
-pub const HELD: &str = "kept box"; // nobody can call a type of their own that
+// (Nobody can call a type of their own that. In a `match` among other names it is written out: that is quicker as Ruby.)
+pub const HELD: &str = "kept box";
 
 pub fn is_held(t: &Ty) -> bool {
     matches!(t, Ty::Con(n, args) if n == HELD && !args.is_empty())
@@ -79,7 +80,7 @@ pub fn mark_of(name: &str, args: &Vec<Ty>) -> Mark {
         return Mark::None; // nearly all are, and a mark is around something
     }
     match name {
-        "Box" | "AssertUnwindSafe" | "SyncView" | HELD => Mark::Own,
+        "Box" | "AssertUnwindSafe" | "SyncView" | "kept box" => Mark::Own,
         "Arc" | "ArcWeak" => Mark::Shared,
         "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" => Mark::Code,
         "Pin" | "also" | "LazyCell" | "LazyLock" => Mark::Quiet,
@@ -163,14 +164,20 @@ pub fn identity(t: &Ty) -> Ty {
 // Asked for all the time: these look first, and copy only what they return.
 pub fn peel(t: &Ty) -> Ty {
     match t {
-        Ty::Con(_, args) if args.is_empty() || is_held(t) => t.clone(),
-        Ty::Con(n, args) if !matches!(mark_of(n, args), Mark::None | Mark::Shared) => peel(&args[0]),
+        Ty::Con(n, args) => {
+            if args.is_empty() {
+                return t.clone();
+            }
+            match mark_of(n, args) {
+                Mark::None => t.clone(),
+                Mark::Shared => plainly(t),
+                _ => if n == HELD { t.clone() } else { peel(&args[0]) },
+            }
+        }
+        Ty::Ref(x) => ref_to(peel(x)),
+        Ty::RefMut(x) => mut_to(peel(x)),
         Ty::Tag(_, x) => peel(x),
-        _ => match core(t) {
-            Ty::Ref(x) => ref_to(peel(x)),
-            Ty::RefMut(x) => mut_to(peel(x)),
-            other => plainly(other),
-        },
+        _ => t.clone(),
     }
 }
 

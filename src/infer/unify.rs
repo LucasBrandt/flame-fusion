@@ -119,7 +119,7 @@ impl Cx {
             Ty::Con(n, args) => match mark_of(n, args) {
                 Mark::None => self.exact(t),
                 Mark::Shared => con1(unshared(n), self.exact(&args[0])),
-                _ if n == HELD || n == "Box" && self.holds_boxes && self.is_kept(&args[0]) => con1(HELD, self.exact(&args[0])),
+                _ if self.holds_boxes && (n == HELD || n == "Box" && self.is_kept(&args[0])) => con1(HELD, self.exact(&args[0])),
                 _ => self.full(&args[0]),
             },
             Ty::Ref(x) => ref_to(self.full(x)),
@@ -137,10 +137,17 @@ impl Cx {
 
     pub fn is_value(&self, t: &Ty) -> bool {
         match t {
-            Ty::Con(n, _) => match unshared(n) {
-                "bool" | "char" | "()" | "Rc" | "Weak" | "ThreadId" | "Waker" | "*ptr" | "NonNull" => true,
-                n => is_range(t) || is_int(n) || is_float(n) || crate::library::is_plain(n) || is_held(t) || self.enums.contains_key(n),
+            Ty::Con(n, args) => match mark_of(n, args) {
+                Mark::None => match n.as_str() {
+                    "bool" | "char" | "()" | "Rc" | "Weak" | "ThreadId" | "Waker" | "*ptr" | "NonNull" => true,
+                    "i8" | "i16" | "i32" | "i64" | "i128" | "isize" | "u8" | "u16" | "u32" | "u64" | "u128" | "usize" | "f32" | "f64" => true,
+                    "Vec" | "String" | "str" | "tuple" | "Array" => false,
+                    _ => self.enums.contains_key(n) || is_range(t) || crate::library::is_plain(n),
+                },
+                Mark::Shared => true,
+                _ => n == HELD || self.is_value(&args[0]),
             },
+            Ty::Tag(_, x) => self.is_value(x),
             _ => true, // `*r = &other` points r elsewhere
         }
     }
@@ -176,7 +183,7 @@ impl Cx {
                     };
                 }
                 let inside = inside || self.is_user(n);
-                if n == "Box" && self.holds_boxes && self.is_kept(&args[0]) {
+                if self.holds_boxes && n == "Box" && self.is_kept(&args[0]) {
                     return con1(HELD, self.exactly(&args[0], inside));
                 }
                 Ty::Con(n.clone(), args.iter().map(|a| self.exactly(a, inside)).collect())
@@ -397,7 +404,7 @@ impl Cx {
                         }
                         self.unify(&xs[0], &ys[0])
                     }
-                    (Ty::Con(n, xs), Ty::Con(m, ys)) if key_of(&a) == key_of(&b) && (n == HELD || m == HELD) => self.unify(&xs[0], &ys[0]),
+                    (Ty::Con(n, xs), Ty::Con(m, ys)) if self.holds_boxes && (n == HELD || m == HELD) && key_of(&a) == key_of(&b) => self.unify(&xs[0], &ys[0]),
                     (Ty::Con(n, xs), other) | (other, Ty::Con(n, xs)) if n == "given" => {
                         self.unify(&xs[1], other);
                         self.unify(&xs[0], other);

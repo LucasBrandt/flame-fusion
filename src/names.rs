@@ -355,7 +355,7 @@ pub fn operator(trait_name: &str) -> &str {
 pub fn core_class(name: &str) -> String {
     let ruby = match name {
         "f64" | "Float" => "Float",
-        crate::types::HELD => "Rust::Held",
+        "kept box" => "Rust::Held",
         "f32" => "Rust::F32",
         "str" | "String" => "String",
         "char" => "Symbol",

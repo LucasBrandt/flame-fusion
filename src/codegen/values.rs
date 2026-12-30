@@ -78,7 +78,7 @@ impl Gen {
         let t = &peel(t);
         match t {
             Ty::Con(n, args) => match n.as_str() {
-                HELD => format!("Rust::Held.new({})", self.default_of(&args[0])),
+                "kept box" => format!("Rust::Held.new({})", self.default_of(&args[0])),
                 "f64" => "0.0".to_string(),
                 "f32" => "0.0.f32".to_string(),
                 "bool" => "false".to_string(),
@@ -322,8 +322,7 @@ impl Gen {
                 Kind::InPlace => s,
                 Kind::Value => format!("{}.v", atom(&s)),
             },
-            Ty::Con(n, _) if n == HELD => format!("{}.v", atom(&s)),
-            Ty::Con(n, _) if n == "Rc" || n == "Guard" || n == "Lazy" || n == "Cow" || n == "*ptr" || n == "ManuallyDrop" => format!("{}.v", atom(&s)),
+            Ty::Con(n, _) if n == "Rc" || n == "Guard" || n == "Lazy" || n == "Cow" || n == "*ptr" || n == "ManuallyDrop" || n == HELD => format!("{}.v", atom(&s)),
             _ => {
                 if self.writing {
                     if let Some(c) = self.cx.deref_callee(from, "deref_mut") {
@@ -340,41 +339,53 @@ impl Gen {
     }
 
     // From an expression of type `start` along the chain that the checker found.
-    pub(super) fn follow(&mut self, s: String, start: &Ty, chain: &Vec<Ty>) -> String {
-        let at = self.stops(start, chain);
+    pub(super) fn follow(&mut self, s: String, start: &Expr, chain: &Vec<Ty>) -> String {
         let mut s = s;
-        for i in 0..chain.len() - 1 {
-            let mut from = self.cx.full(&chain[i]);
-            if let Some(mut t) = at.get(i).cloned() {
-                while is_held(&t) {
-                    s = format!("{}.v", atom(&s));
-                    t = unmark(&t).unwrap();
+        if self.cx.holds_boxes {
+            let at = self.stops(&self.own_ty(start), chain);
+            for i in 0..chain.len() - 1 {
+                if at[i].1 > 0 {
+                    s = format!("{}{}", atom(&s), ".v".repeat(at[i].1));
                 }
+                let mut from = self.cx.full(&chain[i]);
                 while is_held(&from) {
                     from = unmark(&from).unwrap();
                 }
+                s = self.step(s, &from);
             }
+            return s;
+        }
+        for i in 0..chain.len() - 1 {
+            let from = self.cx.full(&chain[i]);
             s = self.step(s, &from);
         }
         s
     }
 
-    // What there is at each step of a chain, kept boxes included, which the checker does not always mention.
-    pub(super) fn stops(&self, start: &Ty, chain: &Vec<Ty>) -> Vec<Ty> {
-        if !self.cx.holds_boxes {
-            return Vec::new();
-        }
-        let mut out = Vec::new();
+    // What there is at each step of a chain, kept boxes included, which the checker does not always mention, and how
+    // many of them are around it.
+    pub(super) fn stops(&self, start: &Ty, chain: &Vec<Ty>) -> Vec<(Ty, usize)> {
+        let mut out: Vec<(Ty, usize)> = Vec::new();
         for i in 0..chain.len() {
             let said = self.cx.full(&chain[i]);
-            let mut t = out.last().unwrap_or(start).clone();
+            let mut t = out.last().map(|x| &x.0).unwrap_or(start).clone();
             if i > 0 {
                 while is_held(&t) {
                     t = unmark(&t).unwrap();
                 }
                 t = self.cx.deref_step(&t).map(|t| self.cx.full(&t)).unwrap_or(said.clone());
             }
-            out.push(if held_layers(&said) > held_layers(&t) { said } else { t });
+            let t = if held_layers(&said) > held_layers(&t) { said } else { t };
+            let mut layers = 0;
+            let mut inside = &t;
+            while let Ty::Con(n, args) = inside {
+                if n != HELD {
+                    break;
+                }
+                layers += 1;
+                inside = &args[0];
+            }
+            out.push((t, layers));
         }
         out
     }
@@ -1183,10 +1194,7 @@ impl Gen {
     pub fn base(&mut self, e: &Expr, at: usize) -> String {
         let s = self.hold(e);
         match self.cx.chains.get(&at).cloned() {
-            Some(chain) => {
-                let start = self.own_ty(e);
-                self.as_written(at, &|g| g.follow(s.clone(), &start, &chain))
-            }
+            Some(chain) => self.as_written(at, &|g| g.follow(s.clone(), e, &chain)),
             None => s,
         }
     }

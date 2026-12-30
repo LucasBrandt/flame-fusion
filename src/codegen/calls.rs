@@ -1261,10 +1261,7 @@ impl Gen {
         }
         let s = self.hold(f);
         let s = match self.cx.chains.get(&e.id).cloned() {
-            Some(chain) => {
-                    let start = self.own_ty(f);
-                    self.follow(s, &start, &chain)
-                }
+            Some(chain) => self.follow(s, f, &chain),
             None => s,
         };
         format!("{}.({})", atom(&s), self.vals(args).join(", "))

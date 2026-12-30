@@ -146,9 +146,12 @@ impl Gen {
             self.hold(recv)
         };
         let outer = std::mem::replace(&mut self.writing, kind == SelfKind::Mut);
-        s = self.follow(s, &own, &chain);
+        s = self.follow(s, recv, &chain);
         self.writing = outer;
-        s.push_str(&".v".repeat(self.opens(recv, res)));
+        let steps = self.opens(recv, res);
+        if steps > 0 {
+            s = format!("{}{}", atom(&s), ".v".repeat(steps));
+        }
         let lent = chain.iter().any(|t| self.cx.is_mut(t));
         if lent && kind == SelfKind::Value && (self.any_drop || self.asks_capacity) && is_con(&self.cx.full(&chain[chain.len() - 1]), "Iter") {
             // Whoever gets this may drop it, or make a list of its memory, but it is only on loan.
@@ -174,7 +177,7 @@ impl Gen {
         }
         let own = if sig.user { &res.callee.self_ty } else { &res.recv };
         let at = self.stops(&self.own_ty(recv), &res.chain);
-        held_layers(&at[at.len() - 1]).saturating_sub(held_layers(&self.cx.exact(own)))
+        held_layers(&at[at.len() - 1].0).saturating_sub(held_layers(&self.cx.exact(own)))
     }
 
     fn cell(&mut self, recv: &Expr, res: &Res) -> String {
@@ -183,8 +186,7 @@ impl Gen {
             return self.cell_at(recv, &res.chain);
         }
         let s = self.hold(recv);
-        let start = self.own_ty(recv);
-        let s = self.follow(s, &start, &res.chain);
+        let s = self.follow(s, recv, &res.chain);
         format!("{}{}", s, ".v".repeat(steps - 1))
     }
 
@@ -197,8 +199,7 @@ impl Gen {
         let mut upto = chain.clone();
         upto.pop();
         let outer = std::mem::replace(&mut self.writing, true);
-        let start = self.own_ty(recv);
-        let s = self.follow(s, &start, &upto);
+        let s = self.follow(s, recv, &upto);
         self.writing = outer;
         // `slot.take()`, where slot is a guard of the program's own: its deref_mut has the cell.
         let holder = self.cx.full(&upto[upto.len() - 1]);

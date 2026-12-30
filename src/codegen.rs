@@ -532,7 +532,7 @@ impl Gen {
     }
 
     pub fn kind(&self, t: &Ty) -> Kind {
-        if self.cx.is_value(&peel(t)) { Kind::Value } else { Kind::InPlace }
+        if self.cx.is_value(t) { Kind::Value } else { Kind::InPlace }
     }
 
     // Can it change behind a shared reference, without a heap block in between?
