@@ -865,16 +865,18 @@ module Rust
     def busy = "RefCell already borrowed"
     def deep_dup = (borrow; super)
     # Comparing borrows both, on a line of its own in std for each operator.
-    { :== => 1484, :<=> => 1498, :< => 1506, :<= => 1514, :> => 1522, :>= => 1530 }.each do |op, line|
+    { :== => [1484, 15, 34], :<=> => [1498, 14, 43], :< => [1506, 15, 33], :<= => [1514, 15, 34], :> => [1522, 15, 33], :>= => [1530, 15, 34] }.each do |op, (line, *cols)|
       define_method(op) do |other|
-        [self, other].each { |c| Rust.panic_in("core/src/cell.rs:#{line}:15", "RefCell already mutably borrowed") if c.state < 0 }
+        [self, other].zip(cols) { |c, col| Rust.panic_in("core/src/cell.rs:#{line}:#{col}", "RefCell already mutably borrowed") if c.state < 0 }
         super(other)
       end
     end
 
+    def swap(x) = (borrow_mut; super)
     def swap_with(other) = (borrow_mut; other.borrow_mut; super)
-    def replace_with = (borrow_mut; super)
-    def replace_with_ref = (borrow_mut; super)
+    def replace_with = Rust.using(borrow_mut!) { exchange(yield(get_mut)) }
+    def replace_with_ref = Rust.using(borrow_mut!) { exchange(yield(FieldRef.new(self, :@v))) }
+    def exchange(x) = @v.tap { @v = x }
 
     def borrow!
       borrow
@@ -979,6 +981,25 @@ module Rust
   end
 
   # Every clone of an Rc is this same object; it only keeps count.
+  # What the program says is Eq, see `Rc.trust`.
+  module Reflexive
+  end
+
+  module Sure
+    def surely?(other) = box.equal?(other.box) && Sure.of?(@v)
+    def ==(other) = other.is_a?(Rc) && (surely?(other) || super)
+    def eql?(other) = self == other
+
+    def self.of?(x)
+      case x
+      when Reflexive then true
+      when Option::Some, Result, RefCell, Cell then of?(x.v)
+      when ::Array then x.all? { |y| of?(y) }
+      else false
+      end
+    end
+  end
+
   class Rc
     include Comparable
     attr_accessor :v, :strong, :weak
@@ -990,6 +1011,13 @@ module Rust
     def fmt_debug(f) = f.fmt(@v, "?")
     def ==(other) = other.is_a?(Rc) && @v == other.v
     def same_or_equal?(other) = box.equal?(other.box) || Rust.eq(self, other)
+    def surely?(_) = false
+
+    # From here on nobody asks a value of these classes whether it equals itself, if it is the same Rc.
+    def self.trust(*classes)
+      classes.each { |c| c.include(Reflexive) }
+      prepend Sure
+    end
     def hash = @v.hash
     alias eql? ==
     def <=>(other) = @v <=> other.v
@@ -4839,7 +4867,7 @@ module Rust
     def put(cell)
       t = LocalKey.table
       return t[self] = [cell] unless t[self]
-      old = v.is_a?(RefCell) ? v.borrow_mut.swap(cell.v) : v.swap(cell.v)
+      old = v.swap(cell.v)
       Rust.drop(old) if @drops
       nil
     end
@@ -6258,7 +6286,7 @@ module Rust
       b = b.to_a if b.is_a?(Slice)
       return a.size == b.size && a.each_with_index.all? { |x, i| eq(x, b[i]) } if a.is_a?(Array)
       return a.size == b.size && a.all? { |k, v| b.key?(k) && eq(v, b[k]) } if a.is_a?(Hash)
-      return b.is_a?(Rc) && eq(a.v, b.v) if a.is_a?(Rc)
+      return b.is_a?(Rc) && (a.surely?(b) || eq(a.v, b.v)) if a.is_a?(Rc)
       return b.is_a?(Cellular) && eq(a.v, b.v) if a.is_a?(Cellular) && !a.address?
       return a == b && !nan_in?(a.start) && !nan_in?(a.end) if a.is_a?(Span)
       return b.is_a?(BTreeMap) && a.size == b.size && a.ks.each_index.all? { |i| eq(a.ks[i], b.ks[i]) && eq(a.vs[i], b.vs[i]) } if a.is_a?(BTreeMap)

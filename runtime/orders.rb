@@ -84,7 +84,8 @@ module Rust
       case a
       when RefCell, Cow then !eq(a, b)
       when ADDRESS then a != b
-      when Cellular, Rc then ne(a.v, inner(b))
+      when Rc then !a.surely?(b) && ne(a.v, inner(b))
+      when Cellular then ne(a.v, inner(b))
       when Tuple then a.each_with_index.any? { |x, i| ne(x, b[i]) }
       when ::Array, Slice then a.size != b.size || a.size.times.any? { |i| ne(a[i], b[i]) }
       when Reverse, Option then !eq(a, b)

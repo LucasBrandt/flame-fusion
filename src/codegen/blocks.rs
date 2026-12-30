@@ -8,6 +8,34 @@ pub(super) fn emptied(names: &[String]) -> String {
     format!("({}, * = {}, {}).last", names.join(", "), vec!["nil"; names.len()].join(", "), all)
 }
 
+// What the program may have written for an operator, or for `x op= y`.
+pub(super) fn operators(op: &str) -> Vec<&'static str> {
+    let both = |a, b| vec![a, b];
+    match op.trim_end_matches('=') {
+        "" | "!" | "<" | ">" => vec!["eq", "ne", "partial_cmp", "cmp", "lt", "le", "gt", "ge"],
+        "+" => both("add", "add_assign"),
+        "-" => both("sub", "sub_assign"),
+        "*" => both("mul", "mul_assign"),
+        "/" => both("div", "div_assign"),
+        "%" => both("rem", "rem_assign"),
+        "&" => both("bitand", "bitand_assign"),
+        "|" => both("bitor", "bitor_assign"),
+        "^" => both("bitxor", "bitxor_assign"),
+        "<<" => both("shl", "shl_assign"),
+        ">>" => both("shr", "shr_assign"),
+        _ => Vec::new(),
+    }
+}
+
+// Methods of std that look at all there is in something, whose method of the program's they call for that, and whether an
+// Rc is no end to it.
+const LOOKERS: [(&str, &str, bool); 24] = [
+    ("clone", "clone", false), ("cloned", "clone", false), ("to_vec", "clone", false), ("to_owned", "clone", false), ("resize", "clone", false), ("extend_from_slice", "clone", false),
+    ("unwrap_or_clone", "clone", false), ("make_mut", "clone", false), ("to_string", "fmt", true), ("eq", "eq", true), ("ne", "eq", true), ("contains", "eq", true), ("starts_with", "eq", true),
+    ("ends_with", "eq", true), ("dedup", "eq", true), ("cmp", "cmp", true), ("partial_cmp", "partial_cmp", true), ("lt", "partial_cmp", true), ("le", "partial_cmp", true), ("gt", "partial_cmp", true),
+    ("ge", "partial_cmp", true), ("max", "cmp", true), ("min", "cmp", true), ("sort", "cmp", true),
+];
+
 impl Gen {
     pub(super) fn live(&self, ruby: &str, rust: &str) -> bool {
         let outer = self.scopes.iter().take(self.scopes.len() - 1).any(|s| s.names.iter().any(|x| x.ruby == ruby));
@@ -172,6 +200,12 @@ impl Gen {
         self.quiet = self.is_quiet(e);
     }
 
+    // Is there a RefCell in it that whoever prints or compares it has to borrow? Whoever clones it stops at an Rc.
+    fn holds_refcell(&self, t: &Ty, deep: bool) -> bool {
+        let on = |x: &Ty| !matches!(x, Ty::Con(n, _) if n == "Weak" || !deep && n == "Rc") && (deep || !matches!(x, Ty::Ref(_)));
+        self.inside(if deep { "refcell" } else { "own refcell" }, t, &on, &|x| is_con(&strip(x), "RefCell"))
+    }
+
     // True if no two RefCell borrows can overlap while this expression runs.
     pub(super) fn is_quiet(&self, e: &Expr) -> bool {
         // Only what borrows here will ever ask.
@@ -184,13 +218,35 @@ impl Gen {
         if !borrows {
             return true;
         }
+        // The program's own operators and destructors, and what std does for `{:?}`, `==` and `clone`, borrow without a word.
         let mut shared = 0;
         let mut unique = 0;
-        let mut loud = false;
+        let mut loud = self.loud.contains("drop") || self.loud.contains("deref");
+        let looks = |x: &Expr| self.holds_refcell(&strip(&self.own_ty(x)), true);
+        let own = |x: &Expr, by: &str| self.loud.contains(by) && self.inside("own", &self.own_ty(x), &|_| true, &|t| self.cx.is_user(&con_name(&strip(t))));
         walk(e, &mut |x| match &x.kind {
+            ExprKind::Format(pieces) => {
+                for a in pieces.iter().filter_map(|p| p.arg.as_ref()) {
+                    shared += looks(a) as usize;
+                    loud = loud || own(a, "fmt");
+                }
+            }
+            ExprKind::Macro(name, args) if name.contains("assert_") && args.len() > 1 => {
+                shared += looks(&args[0]) as usize;
+                loud = loud || own(&args[0], "eq") || own(&args[0], "fmt");
+            }
+            ExprKind::Binary(op, a, _) if ["==", "!=", "<", ">", "<=", ">="].contains(&op.as_str()) => {
+                shared += looks(a) as usize;
+                loud = loud || operators(op).iter().any(|f| own(a, f));
+            }
+            ExprKind::Binary(op, _, _) => loud = loud || operators(op).iter().any(|f| self.loud.contains(*f)),
+            ExprKind::Assign(op, _, _) if op != "=" => loud = loud || operators(op).iter().any(|f| self.loud.contains(*f)),
+            ExprKind::Unary(op, _) => loud = loud || op == "-" && self.loud.contains("neg") || op == "!" && self.loud.contains("not"),
+            ExprKind::Index(_, _) => loud = loud || self.loud.contains("index") || self.loud.contains("index_mut"),
+            ExprKind::For(_, _, _, _) => loud = loud || self.loud.contains("next") || self.loud.contains("into_iter"),
             // `Ref::clone(&x.borrow())` is about the guard itself.
             ExprKind::Path(p) if p.segs.len() > 1 && ["Ref", "RefMut"].contains(&p.segs[p.segs.len() - 2].as_str()) => loud = true,
-            ExprKind::Method(_, m, _, _) => {
+            ExprKind::Method(recv, m, _, _) => {
                 let user = match self.cx.res.get(&x.id) {
                     Some(r) => self.cx.sigs[r.callee.sig].user,
                     None => true,
@@ -201,6 +257,12 @@ impl Gen {
                     unique += 1;
                 } else if m == "borrow" || m == "try_borrow" {
                     shared += 1;
+                } else if ["replace", "replace_with", "take", "swap"].contains(&m.as_str()) && self.cx.res.get(&x.id).is_some_and(|r| self.cx.sigs[r.callee.sig].owner == "RefCell") {
+                    unique += 1;
+                } else if let Some((_, f, deep)) = LOOKERS.iter().find(|(n, _, _)| n == m) {
+                    let t = strip(&self.own_ty(recv));
+                    shared += self.holds_refcell(&t, *deep) as usize;
+                    loud = loud || own(recv, f);
                 }
             }
             ExprKind::Call(f, _) => match self.cx.calls.get(&f.id) {

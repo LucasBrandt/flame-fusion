@@ -1435,8 +1435,8 @@ impl<T> RefCell<T> {
     fn try_borrow(&self) -> Result<Guard<T>, BorrowError>;
     fn try_borrow_mut(&self) -> Result<Guard<T>, BorrowMutError>;
     #[rb("$0.v")] fn into_inner(self) -> T;
-    #[rb("$0.borrow_mut.swap($1)")] fn replace(&self, x: T) -> T;
-    #[at("core/src/cell.rs:1436:14")] #[rb("$0.borrow_mut.swap($D)")] fn take(&self) -> T;
+    #[rb("$0.swap($1)")] fn replace(&self, x: T) -> T;
+    #[at("core/src/cell.rs:1436:14")] #[rb("$0.swap($D)")] fn take(&self) -> T;
     #[at("core/src/cell.rs:1085:30")] #[rb("$0.swap_with($1)")] fn swap(&self, o: &RefCell<T>);
     fn get_mut(&mut self) -> &mut T;
     fn replace_with<F: Fn(&mut T) -> T>(&self, f: F) -> T;
@@ -1570,8 +1570,8 @@ impl<T> LocalKey<RefCell<T>> {
     #[at("std/src/thread/local.rs:688:34")] fn with_borrow<R, F: Fn(&T) -> R>(&self, f: F) -> R;
     #[at("std/src/thread/local.rs:721:38")] fn with_borrow_mut<R, F: Fn(&mut T) -> R>(&self, f: F) -> R;
     #[at("std/src/thread/local.rs:759:23")] #[rb("$0.put(Rust::RefCell.new($1))")] fn set(&self, x: T);
-    #[rb("$0.v.borrow_mut.swap($D)")] fn take(&self) -> T;
-    #[rb("$0.v.borrow_mut.swap($1)")] fn replace(&self, x: T) -> T;
+    #[at("core/src/cell.rs:1436:14")] #[rb("$0.v.swap($D)")] fn take(&self) -> T;
+    #[at("std/src/thread/local.rs:827:31")] #[rb("$0.v.swap($1)")] fn replace(&self, x: T) -> T;
 }
 
 impl<T> Mutex<T> {

@@ -1,0 +1,40 @@
+rw: panic
+1
+rw2: ok
+show: panic
+3<3>
+shared: ok
+push: ok
+rc clone: ok
+true
+cycle: ok
+true
+take: ok
+["2<3>", "3<3>"]
+map: ok
+["3RefCell { value: <borrowed> }", "4RefCell { value: <borrowed> }"]
+map mut: ok
+4 G { c: RefCell { value: 3 }, k: RefCell { value: <borrowed> }, me: RefCell { value: None } }
+5 G { c: RefCell { value: 3 }, k: RefCell { value: <borrowed> }, me: RefCell { value: None } }
+map mut: ok
+RefCell { value: <borrowed> }
+if let: ok
+match: panic
+while: ok
+while: ok
+RefCell { value: <borrowed> } [1]
+tl: ok
+tl: panic
+[]
+tl: ok
+[1, 1]
+RefCell { value: [1, 1, 4] }
+tl: ok
+4
+mem: ok
+0
+dbg: ok
+assert: ok
+assert: panic
+RefCell { value: "RefCell { value: <borrowed> }" }
+write: ok

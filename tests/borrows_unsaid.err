@@ -1,0 +1,79 @@
+
+thread 'main' panicked at tests/borrows_unsaid.rs:3:108:
+RefCell already mutably borrowed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/borrows_unsaid.rs:3:108:
+RefCell already mutably borrowed
+
+thread 'main' panicked at tests/borrows_unsaid.rs:3:108:
+RefCell already mutably borrowed
+
+thread 'main' panicked at tests/borrows_unsaid.rs:4:62:
+RefCell already mutably borrowed
+
+thread 'main' panicked at tests/borrows_unsaid.rs:5:98:
+RefCell already mutably borrowed
+
+thread 'main' panicked at tests/borrows_unsaid.rs:18:60:
+RefCell already mutably borrowed
+
+thread 'main' panicked at tests/borrows_unsaid.rs:7:81:
+RefCell already mutably borrowed
+
+thread 'main' panicked at tests/borrows_unsaid.rs:7:81:
+RefCell already mutably borrowed
+
+thread 'main' panicked at tests/borrows_unsaid.rs:22:60:
+RefCell already mutably borrowed
+
+thread 'main' panicked at std:core/src/cell.rs:1484:15:
+RefCell already mutably borrowed
+
+thread 'main' panicked at std:core/src/cell.rs:1498:14:
+RefCell already mutably borrowed
+
+thread 'main' panicked at std:core/src/cell.rs:1484:15:
+RefCell already mutably borrowed
+
+thread 'main' panicked at tests/borrows_unsaid.rs:26:25:
+RefCell already borrowed
+
+thread 'main' panicked at tests/borrows_unsaid.rs:27:34:
+RefCell already borrowed
+
+thread 'main' panicked at std:core/src/cell.rs:1085:30:
+RefCell already borrowed
+
+thread 'main' panicked at std:core/src/cell.rs:1436:14:
+RefCell already borrowed
+
+thread 'main' panicked at tests/borrows_unsaid.rs:30:54:
+RefCell already borrowed
+
+thread 'main' panicked at tests/borrows_unsaid.rs:37:56:
+RefCell already mutably borrowed
+
+thread 'main' panicked at tests/borrows_unsaid.rs:38:47:
+RefCell already mutably borrowed
+
+thread 'main' panicked at tests/borrows_unsaid.rs:39:25:
+RefCell already borrowed
+
+thread 'main' panicked at tests/borrows_unsaid.rs:40:28:
+RefCell already borrowed
+
+thread 'main' panicked at tests/borrows_unsaid.rs:41:29:
+RefCell already borrowed
+
+thread 'main' panicked at tests/borrows_unsaid.rs:42:29:
+RefCell already borrowed
+
+thread 'main' panicked at tests/borrows_unsaid.rs:43:48:
+RefCell already mutably borrowed
+
+thread 'main' panicked at tests/borrows_unsaid.rs:44:60:
+RefCell already mutably borrowed
+
+thread 'main' panicked at tests/borrows_unsaid.rs:45:65:
+RefCell already borrowed

@@ -408,10 +408,27 @@ impl Gen {
         for b in BORROWS {
             self.loud.insert(b.to_string());
         }
+        // Nor does an operator say that it calls something.
+        let mut implied: HashMap<&str, HashSet<&str>> = HashMap::new();
+        for (name, b, _) in bodies.iter().filter(|(_, _, line)| !is_lib_line(*line)) {
+            let seen = implied.entry(name).or_default();
+            walk_block(b, &mut |e| match &e.kind {
+                ExprKind::Format(_) => {
+                    seen.insert("fmt");
+                }
+                ExprKind::Binary(op, _, _) => seen.extend(operators(op)),
+                ExprKind::Assign(op, _, _) if op != "=" => seen.extend(operators(op)),
+                ExprKind::Macro(name, _) if name.contains("assert_") => seen.extend(["eq", "fmt"]),
+                ExprKind::Unary(op, _) => seen.extend([if op == "-" { "neg" } else if op == "!" { "not" } else { "deref" }]),
+                ExprKind::Index(_, _) => seen.extend(["index", "index_mut"]),
+                ExprKind::For(_, _, _, _) => seen.extend(["next", "into_iter"]),
+                _ => {}
+            });
+        }
         loop {
             let mut changed = false;
             for (name, seen) in &calls {
-                if !self.loud.contains(name) && seen.iter().any(|s| self.loud.contains(s)) {
+                if !self.loud.contains(name) && (seen.iter().any(|s| self.loud.contains(s)) || implied.get(name.as_str()).is_some_and(|l| l.iter().any(|s| self.loud.contains(*s)))) {
                     self.loud.insert(name.clone());
                     changed = true;
                 }

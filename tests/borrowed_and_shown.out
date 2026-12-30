@@ -1,0 +1,9 @@
+RefCell { value: <borrowed> } 5
+RefCell { value: 5 } 5
+RefCell { value: <borrowed> } [1]
+[1] RefCell { value: <borrowed> }
+RefCell { value: <borrowed> } true
+RefCell { value: <borrowed> } 1
+RefCell { value: <borrowed> } [1]
+Mutex { data: "<locked>", poisoned: false, .. } 1
+1 Mutex { data: "<locked>", poisoned: false, .. }

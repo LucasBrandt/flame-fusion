@@ -50,7 +50,40 @@ impl Gen {
         let t = strip(t);
         let n = con_name(&t);
         if !is_int(&n) && !is_float(&n) && !["bool", "char", "str", "String"].contains(&n.as_str()) {
+            self.trust(&t);
             self.compared_types.insert(show(&t), t);
+        }
+    }
+
+    // Two that are the same Rc are equal if what is in there is Eq, and std asks nobody. `asks_for_same` sees to an Rc that
+    // is itself compared; this is about those inside of something else, if it can be noticed.
+    fn trust(&mut self, t: &Ty) {
+        let mut seen = HashSet::new();
+        let mut todo = self.cx.field_types(t);
+        todo.extend(payload(t));
+        while let Some(x) = todo.pop() {
+            let x = strip(&x);
+            let Ty::Con(n, args) = &x else { continue };
+            if seen.len() > 5000 || !seen.insert(show(&x)) {
+                continue;
+            }
+            if n == "Rc" && self.asks_for_same(&x) {
+                let odd = self.compares_oddly(&args[0], &mut Vec::new(), &|g, n| g.odd_eq.contains(n));
+                let round = self.inside(&format!("trust {}", show(&x)), &args[0], &|_| true, &|y| show(&strip(y)) == show(&x));
+                if odd || round {
+                    let mut inner = vec![args[0].clone()];
+                    while let Some(y) = inner.pop() {
+                        let y = strip(&y);
+                        if self.cx.is_user(&con_name(&y)) {
+                            self.trusted.insert(con_name(&y));
+                        } else {
+                            inner.extend(payload(&y));
+                        }
+                    }
+                }
+            }
+            todo.extend(self.cx.field_types(&x));
+            todo.extend(args.iter().cloned());
         }
     }
 

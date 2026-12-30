@@ -1554,6 +1554,11 @@ impl Gen {
             out.push(self.class_text(name, &heads[name], &from, user, &done, &shared));
         }
         out.extend(self.core_classes(&from, user, &done, &shared));
+        let mut trusted: Vec<String> = types.iter().filter(|n| heads.contains_key(*n) && self.trusted.contains(*n)).map(|n| type_name(n)).collect();
+        trusted.sort();
+        if !trusted.is_empty() {
+            out.push(format!("Rust::Rc.trust({})", trusted.join(", ")));
+        }
         let mut written = HashSet::new();
         for (i, x) in self.instances.iter().enumerate() {
             if x.home.is_empty() && !written.contains(&done[i]) {

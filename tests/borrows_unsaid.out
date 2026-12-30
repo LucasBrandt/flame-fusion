@@ -1,0 +1,35 @@
+display: panic
+[1] display2: panic
+to_string: panic
+eq: panic
+add: panic
+index: panic
+not: panic
+not2: panic
+clone2: panic
+geq: panic
+glt: panic
+ceq: panic
+replace: panic
+replace2: panic
+swap: panic
+take: panic
+replace_with: panic
+3 Some(G { c: RefCell { value: <borrowed> } })
+dbg: ok
+drop 2 sees false
+pop: ok
+drop 1 sees false
+pop2: ok
+drop 0 sees false
+pop3: ok
+entry: panic
+insert: panic
+assign: panic
+addassign: panic
+addassign v: panic
+addassign v: panic
+extend: panic
+extend: panic
+swap: panic
+RefCell { value: [1, 1] } G { c: RefCell { value: 3 } }

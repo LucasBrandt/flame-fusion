@@ -1,0 +1,22 @@
+
+thread 'main' panicked at tests/borrows_in_closures.rs:10:47:
+RefCell already mutably borrowed
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/borrows_in_closures.rs:4:105:
+RefCell already mutably borrowed
+
+thread 'main' panicked at tests/borrows_in_closures.rs:22:55:
+RefCell already borrowed
+
+thread 'main' panicked at std:core/src/cell.rs:1436:14:
+RefCell already borrowed
+[tests/borrows_in_closures.rs:30:25] &g.c = RefCell {
+    value: 0,
+}
+[tests/borrows_in_closures.rs:30:25] g.c.borrow_mut() = 0
+
+thread 'main' panicked at tests/borrows_in_closures.rs:32:18:
+assertion `left == right` failed: G { c: RefCell { value: <borrowed> }, k: RefCell { value: [] }, me: RefCell { value: None } }
+  left: 0
+ right: 6
