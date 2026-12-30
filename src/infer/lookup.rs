@@ -76,6 +76,15 @@ impl Cx {
         }
     }
 
+    // `key_of` for a type of which not all may be said yet: what `&f(x)` leads to is only what `f` was found to give.
+    fn key_now(&self, t: &Ty) -> String {
+        match t {
+            Ty::Ref(x) => format!("&{}", self.key_now(self.root(x))),
+            Ty::RefMut(x) => format!("&mut {}", self.key_now(self.root(x))),
+            _ => key_of(t),
+        }
+    }
+
     pub(super) fn in_trait(&self, trait_name: &str, name: &str) -> Vec<usize> {
         let ids = self.under(trait_name, name);
         if !ids.is_empty() {
@@ -218,7 +227,7 @@ impl Cx {
             return self.lookup(&peel_one(&own), name);
         }
         let t = self.shallow(t);
-        let mut key = key_of(&t);
+        let mut key = self.key_now(&t);
         if let Ty::Var(v) = &t {
             key = match self.kinds[*v] {
                 'i' => "i32".to_string(),
@@ -790,7 +799,7 @@ impl Cx {
             return out;
         }
         let any = self.for_any.contains(name) || self.unread.contains(name);
-        for key in if any { keys_of(t) } else { vec![key_of(t)] } {
+        for key in if any { [vec![self.key_now(t)], blanket_keys(t)].concat() } else { vec![self.key_now(t)] } {
             for id in self.under(&key, name) {
                 let s = &self.sigs[id];
                 let mut map = HashMap::new();

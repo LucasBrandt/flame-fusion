@@ -3141,6 +3141,9 @@ module Rust
       @it.back_each { |x| n -= 1; yield x; break if n == 0 } if n > 0
     end
 
+    def last = skipped ? @it.last : (release; None)
+    def count = skipped ? @it.count : (release; 0)
+
     def skipped
       return true if @n == 0
       k, @n = @n, 0
@@ -3500,6 +3503,8 @@ module Rust
 
     def nth_item(n) = @it ? @it.nth_item(n).tap { |x| finish if DONE.equal?(x) } : DONE
     def nth_back_item(n) = @it ? @it.nth_back_item(n).tap { |x| finish if DONE.equal?(x) } : DONE
+    def last = @it ? @it.last : None
+    def count = @it ? @it.count : 0
     def finish = @it&.fused? || (it, @it = @it, nil; it&.release)
     def fused? = true
     def hint = @it ? @it.hint : [0, 0]
