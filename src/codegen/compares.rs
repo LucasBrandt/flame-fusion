@@ -3,19 +3,9 @@ use super::*;
 
 impl Gen {
     // Whether something in a value of this type compares in ways of its own: such that `test` knows.
-    pub(super) fn compares_oddly(&mut self, t: &Ty, seen: &mut Vec<String>, test: &dyn Fn(&Gen, &str) -> bool) -> bool {
-        let own = strip(t);
-        let n = con_name(&own);
-        if test(self, &n) {
-            return true;
-        }
-        let shown = show(&own);
-        if seen.contains(&shown) {
-            return false;
-        }
-        seen.push(shown);
-        let parts = if self.cx.is_user(&n) { self.cx.field_types(&own) } else { payload(&own) };
-        parts.iter().any(|p| self.compares_oddly(p, seen, test))
+    pub(super) fn compares_oddly(&self, t: &Ty, test: &dyn Fn(&str) -> bool) -> bool {
+        let parts = |x: &Ty| if self.cx.is_user(&con_name(x)) { self.cx.field_types(x) } else { payload(x) }.iter().map(strip).collect();
+        self.leads_to(&strip(t), &parts, &|x| test(&con_name(x)))
     }
 
     // Something in it has an order of its own, but not the thing itself: `<` there finds its method.
@@ -24,11 +14,11 @@ impl Gen {
     }
 
     pub(super) fn has_order(&mut self, t: &Ty) -> bool {
-        self.orders_differ() && self.compares_oddly(t, &mut Vec::new(), &|g, n| g.splits_order(n))
+        self.orders_differ() && self.compares_oddly(t, &|n| self.splits_order(n))
     }
 
     pub(super) fn holds_ne(&mut self, t: &Ty) -> bool {
-        !self.own_ne.is_empty() && !self.own_ne.contains(&con_name(&strip(t))) && self.compares_oddly(t, &mut Vec::new(), &|g, n| g.own_ne.contains(n))
+        !self.own_ne.is_empty() && !self.own_ne.contains(&con_name(&strip(t))) && self.compares_oddly(t, &|n| self.own_ne.contains(n))
     }
 
     pub fn orders_differ(&self) -> bool {
@@ -42,35 +32,20 @@ impl Gen {
 
     // A float somewhere inside a compound type.
     pub(super) fn nested_float(&self, t: &Ty) -> bool {
-        let mut seen = Vec::new();
         let own = !matches!(peel(t), Ty::Ref(_) | Ty::RefMut(_)) && (self.odd_eq.contains(&con_name(t)) || self.own_ne.contains(&con_name(t)));
-        !is_float(&con_name(t)) && !own && self.has_float(t, &mut seen)
+        !is_float(&con_name(t)) && !own && self.has_float(t)
     }
 
-    pub(super) fn has_float(&self, t: &Ty, seen: &mut Vec<String>) -> bool {
-        match t {
-            Ty::Ref(x) | Ty::RefMut(x) => self.has_float(x, seen),
-            Ty::Con(n, args) => {
-                if is_float(n) || self.odd_eq.contains(n) || self.own_ne.contains(n) || args.iter().any(|a| self.has_float(a, seen)) {
-                    return true;
-                }
-                if !self.cx.is_user(n) || seen.contains(n) {
-                    return false;
-                }
-                seen.push(n.clone());
-                if let Some(s) = self.cx.structs.get(n) {
-                    return s.fields.iter().any(|f| self.has_float(&f.ty, seen));
-                }
-                match self.cx.enums.get(n) {
-                    Some(e) => e.variants.iter().any(|v| v.fields.iter().any(|f| self.has_float(&f.ty, seen))),
-                    None => false,
-                }
-            }
-            _ => false,
-        }
+    fn has_float(&self, t: &Ty) -> bool {
+        let parts = |x: &Ty| match x {
+            Ty::Ref(x) | Ty::RefMut(x) => vec![*x.clone()],
+            Ty::Con(n, args) if self.cx.is_user(n) => [args.clone(), self.cx.field_types(x)].concat(),
+            Ty::Con(_, args) => args.clone(),
+            _ => Vec::new(),
+        };
+        self.remembered("float", t, &|| self.leads_to(t, &parts, &|x| matches!(x, Ty::Con(n, _) if is_float(n) || self.odd_eq.contains(n) || self.own_ne.contains(n))))
     }
 
-    // Something looks at whether two values of this type are the same.
     pub(super) fn compared(&mut self, t: &Ty) {
         let t = strip(t);
         let n = con_name(&t);
@@ -80,7 +55,7 @@ impl Gen {
     }
 
     pub fn compares_fns(&mut self) -> bool {
-        self.fn_items && std::mem::take(&mut self.compared_types).values().any(|t| self.compares_oddly(t, &mut Vec::new(), &|_, n| n == "fn"))
+        self.fn_items && std::mem::take(&mut self.compared_types).values().any(|t| self.compares_oddly(t, &|n| n == "fn"))
     }
 
     // A sort whose every step may show, or None if Ruby's own will do.
@@ -244,31 +219,18 @@ impl Gen {
     }
 
     // Is there a cell right inside a value of this type?
-    pub(super) fn has_cells(&mut self, t: &Ty) -> bool {
-        self.holds_cells(t, &mut Vec::new())
+    pub(super) fn has_cells(&self, t: &Ty) -> bool {
+        let parts = |x: &Ty| match x {
+            Ty::Con(n, args) if ["tuple", "Option", "Result", "Reverse", "Array"].contains(&n.as_str()) => args.clone(),
+            Ty::Con(n, _) if self.cx.is_user(n) && !self.cx.is_copy(x) => self.cx.field_types(x),
+            _ => Vec::new(),
+        };
+        self.leads_to(t, &parts, &|x| {
+            let n = con_name(x);
+            matches!(x, Ty::Con(_, args) if n.starts_with("Atomic") || !args.is_empty() && ["Cell", "RefCell", "Mutex", "RwLock", "OnceCell", "UnsafeCell"].contains(&n.as_str()))
+        })
     }
 
-    // `within`: the types it is inside of, for those that contain themselves.
-    pub(super) fn holds_cells(&mut self, t: &Ty, within: &mut Vec<String>) -> bool {
-        let n = con_name(t);
-        match t {
-            Ty::Con(_, args) if ["Cell", "RefCell", "Mutex", "RwLock", "OnceCell", "UnsafeCell"].contains(&n.as_str()) || n.starts_with("Atomic") => !args.is_empty() || n.starts_with("Atomic"),
-            Ty::Con(_, args) if ["tuple", "Option", "Result", "Reverse", "Array"].contains(&n.as_str()) => args.iter().any(|a| self.holds_cells(a, within)),
-            Ty::Con(_, _) if self.cx.is_user(&n) && !self.cx.is_copy(t) => {
-                let key = show(t);
-                if within.contains(&key) {
-                    return false;
-                }
-                within.push(key);
-                let found = self.cx.field_types(t).iter().any(|f| self.holds_cells(f, within));
-                within.pop();
-                found
-            }
-            _ => false,
-        }
-    }
-
-    // How often a tree compares its keys only matters if somebody can tell: runtime/btree.rb.
     pub(super) fn watch_tree(&mut self, sig: &Sig, t: &Ty, line: usize) {
         if sig.user || !["BTreeMap", "BTreeSet"].contains(&sig.owner.as_str()) {
             return;
@@ -284,7 +246,7 @@ impl Gen {
     }
 
     pub(super) fn has_loud_order(&mut self, t: &Ty) -> bool {
-        self.compares_oddly(t, &mut Vec::new(), &|g, n| g.loud_orders.contains(n))
+        self.compares_oddly(t, &|n| self.loud_orders.contains(n))
     }
 
     // Feeds a value to a Hasher the way #[derive(Hash)] would, call for call. `ht` is the hasher's type.

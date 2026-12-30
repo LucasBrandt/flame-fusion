@@ -211,7 +211,6 @@ pub struct Gen {
     drop_memo: HashMap<String, bool>,
     found_inside: RefCell<HashMap<String, bool>>, // answers of `inside`
     pub formatted: HashSet<String>, // what has been formatted as what, see `formats_as`
-    code_memo: HashMap<String, bool>, // see holds_code
     listed: Option<(String, String)>, // the last `list.iter.map { .. }`, and `list.map { .. }`
     loud: HashSet<String>, // functions that may borrow a RefCell
     scopes: Vec<Scope>,
@@ -513,27 +512,13 @@ impl Gen {
     }
 
     // Can it change behind a shared reference, without a heap block in between?
-    fn shifts(&self, t: &Ty, seen: &mut Vec<String>) -> bool {
-        match t {
-            Ty::Con(n, args) => {
-                if ["Cell", "RefCell", "Mutex", "RwLock", "OnceCell", "OnceLock", "UnsafeCell", "Once"].contains(&n.as_str()) || n.starts_with("Atomic") {
-                    return true;
-                }
-                if n == "Rc" || n == "Vec" || n == "LocalKey" || seen.contains(n) {
-                    return false;
-                }
-                if args.iter().any(|a| self.shifts(a, seen)) {
-                    return true;
-                }
-                seen.push(n.clone());
-                match (self.cx.structs.get(n), self.cx.enums.get(n)) {
-                    (Some(s), _) => s.fields.iter().any(|f| self.shifts(&f.ty, seen)),
-                    (_, Some(e)) => e.variants.iter().any(|v| v.fields.iter().any(|f| self.shifts(&f.ty, seen))),
-                    _ => false,
-                }
-            }
-            _ => false,
-        }
+    fn shifts(&self, t: &Ty) -> bool {
+        let cell = |x: &Ty| matches!(x, Ty::Con(n, _) if ["Cell", "RefCell", "Mutex", "RwLock", "OnceCell", "OnceLock", "UnsafeCell", "Once"].contains(&n.as_str()) || n.starts_with("Atomic"));
+        let parts = |x: &Ty| match x {
+            Ty::Con(n, args) if n != "Rc" && n != "Vec" && n != "LocalKey" => [args.clone(), self.cx.field_types(x)].concat(),
+            _ => Vec::new(),
+        };
+        self.remembered("shifts", t, &|| self.leads_to(t, &parts, &cell))
     }
 
     // Copy types that are mutable objects in Ruby, so an implicit copy has to be a real one.
@@ -685,27 +670,41 @@ impl Gen {
     // Is there something in this type, itself included, that is `wanted`? Looks no further where `on` says no.
     // Lists as nested types mention the same parts over and over, so each is looked at once.
     fn inside(&self, question: &str, t: &Ty, on: &dyn Fn(&Ty) -> bool, wanted: &dyn Fn(&Ty) -> bool) -> bool {
+        let on = |x: &Ty| matches!(peel(x), Ty::Con(_, _)) && on(x);
+        self.remembered(question, t, &|| self.leads_to(t, &|x| if on(x) { [self.cx.field_types(x), payload(x)].concat() } else { Vec::new() }, &|x| on(x) && wanted(x)))
+    }
+
+    // The answer to this question about this type: worked out once, so two questions must not have the same name.
+    fn remembered(&self, question: &str, t: &Ty, find: &dyn Fn() -> bool) -> bool {
         let key = format!("{} {}", question, show(t));
         if let Some(known) = self.found_inside.borrow().get(&key) {
             return *known;
         }
+        let found = find();
+        self.found_inside.borrow_mut().insert(key, found);
+        found
+    }
+
+    // Is something `wanted` in this type, or is it that itself? `parts` says where to look further.
+    fn leads_to(&self, t: &Ty, parts: &dyn Fn(&Ty) -> Vec<Ty>, wanted: &dyn Fn(&Ty) -> bool) -> bool {
         let mut seen: HashSet<String> = HashSet::new();
         let mut todo = vec![t.clone()];
-        let mut found = false;
         while let Some(x) = todo.pop() {
-            let Ty::Con(_, args) = peel(&x) else { continue };
-            if seen.len() > 5000 || !on(&x) || !seen.insert(show(&x)) {
+            // (Some types go on for ever.)
+            if seen.len() > 5000 || !seen.insert(show(&x)) {
                 continue;
             }
             if wanted(&x) {
-                found = true;
-                break;
+                return true;
             }
-            todo.extend(self.cx.field_types(&x));
-            todo.extend(args);
+            todo.extend(parts(&x));
         }
-        self.found_inside.borrow_mut().insert(key, found);
-        found
+        false
+    }
+
+    // What a value of this type has in it, whether by itself or behind references.
+    fn insides(&self, t: &Ty) -> Vec<Ty> {
+        payload(t).iter().chain(&self.cx.field_types(t)).map(|x| strip(x)).collect()
     }
 
     // ---- expressions ----

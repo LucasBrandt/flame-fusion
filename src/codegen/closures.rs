@@ -321,31 +321,13 @@ impl Gen {
     }
 
     // Is there a closure or an iterator inside, which may have some state of its own?
-    pub(super) fn holds_code(&mut self, t: &Ty) -> bool {
-        let key = show(t);
-        if let Some(known) = self.code_memo.get(&key) {
-            return *known;
-        }
-        let answer = self.code_in(t, &mut Vec::new());
-        self.code_memo.insert(key, answer);
-        answer
-    }
-
-    pub(super) fn code_in(&self, t: &Ty, seen: &mut Vec<String>) -> bool {
-        match t {
-            Ty::Fn(_, _) => true,
-            Ty::Con(n, _) if n == "Iter" || n == "closure" => true,
-            Ty::Con(n, _) if self.cx.is_user(n) => {
-                let key = show(t);
-                if seen.contains(&key) {
-                    return false;
-                }
-                seen.push(key);
-                self.cx.field_types(t).iter().any(|f| self.code_in(f, seen))
-            }
-            Ty::Con(_, args) => args.iter().any(|a| self.code_in(a, seen)),
-            _ => false,
-        }
+    pub(super) fn holds_code(&self, t: &Ty) -> bool {
+        let parts = |x: &Ty| match x {
+            Ty::Con(n, _) if self.cx.is_user(n) => self.cx.field_types(x),
+            Ty::Con(_, args) => args.clone(),
+            _ => Vec::new(),
+        };
+        self.remembered("code", t, &|| self.leads_to(t, &parts, &|x| matches!(x, Ty::Fn(_, _)) || is_mark(x, "Iter") || is_mark(x, "closure")))
     }
 
     // How to clone each variable a closure captures, for when it is cloned itself.

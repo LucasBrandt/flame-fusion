@@ -126,12 +126,12 @@ impl Gen {
         if !p.spec.is_empty() {
             if p.spec.ends_with('?') && is_con(&t, "Iter") && self.is_printable(a) {
                 self.want("iterators".to_string());
-            } else if p.spec.ends_with('?') && self.shows_iter(&whole, &mut Vec::new()) && (!is_con(&strip(&whole), "Iter") || has_no_source(a)) {
+            } else if p.spec.ends_with('?') && self.shows_iter(&whole) && (!is_con(&strip(&whole), "Iter") || has_no_source(a)) {
                 // Out of a field or a parameter it may be any iterator. It knows what std calls it, or else
                 // refuses to be printed when it comes to that.
                 self.want("iterators".to_string());
                 self.want("untraced iterators".to_string());
-            } else if p.spec.ends_with('?') && self.shows_iter(&whole, &mut Vec::new()) {
+            } else if p.spec.ends_with('?') && self.shows_iter(&whole) {
                 die(a.line, "`{:?}` on an iterator would print the private parts of std's; collect it first");
             }
             // `P` is the address of what a reference points at; `p` lets the type itself decide.
@@ -162,7 +162,7 @@ impl Gen {
         !self.brittle.is_empty() && pieces.iter().any(|p| {
             p.arg.as_ref().is_some_and(|a| {
                 let t = self.ty(a);
-                self.compares_oddly(&t, &mut Vec::new(), &|g, n| g.brittle.contains(n) || n.starts_with("dyn"))
+                self.compares_oddly(&t, &|n| self.brittle.contains(n) || n.starts_with("dyn"))
             })
         })
     }
@@ -255,7 +255,7 @@ impl Gen {
         }
         let t = self.ty(shown);
         // Behind an Rc, or in a list, others can get at it too.
-        self.repeatable(shown) && self.shifts(&t, &mut Vec::new()) || self.acts(later) && (self.has_cell(&t, &mut Vec::new()) || self.shows_globals(&t))
+        self.repeatable(shown) && self.shifts(&t) || self.acts(later) && (self.has_cell(&t) || self.shows_globals(&t))
     }
 
     // Might this change something that anybody can get at?
@@ -287,7 +287,7 @@ impl Gen {
             return false;
         }
         let statics: Vec<Ty> = self.cx.consts.values().cloned().collect();
-        statics.iter().any(|x| con_name(x) == "LocalKey" || self.has_cell(x, &mut Vec::new()))
+        statics.iter().any(|x| con_name(x) == "LocalKey" || self.has_cell(x))
     }
 
     // An iterator whose every part is known, down to where the items come from, prints like std's.
@@ -327,35 +327,16 @@ impl Gen {
         }
     }
 
-    pub(super) fn shows_iter(&mut self, t: &Ty, seen: &mut Vec<String>) -> bool {
-        let t = strip(t);
-        if con_name(&t) == "Iter" {
-            return true;
-        }
-        if seen.contains(&show(&t)) {
-            return false;
-        }
-        seen.push(show(&t));
-        let mut inner = payload(&t);
-        if self.cx.derives(&con_name(&t), "Debug") {
-            inner.extend(self.cx.field_types(&t));
-        }
-        inner.iter().any(|x| self.shows_iter(x, seen))
+    pub(super) fn shows_iter(&self, t: &Ty) -> bool {
+        let parts = |x: &Ty| if self.cx.derives(&con_name(x), "Debug") { self.insides(x) } else { payload(x).iter().map(strip).collect() };
+        self.leads_to(&strip(t), &parts, &|x| con_name(x) == "Iter")
     }
 
-    pub(super) fn has_cell(&mut self, t: &Ty, seen: &mut Vec<String>) -> bool {
-        let t = strip(t);
-        let name = con_name(&t);
-        if ["Cell", "RefCell", "Mutex", "RwLock", "OnceCell", "OnceLock"].contains(&name.as_str()) || name.starts_with("Atomic") || name.starts_with("dyn ") {
-            return true;
-        }
-        if seen.contains(&show(&t)) {
-            return false;
-        }
-        seen.push(show(&t));
-        let mut inner = payload(&t);
-        inner.extend(self.cx.field_types(&t));
-        inner.iter().any(|x| self.has_cell(x, seen))
+    pub(super) fn has_cell(&self, t: &Ty) -> bool {
+        self.leads_to(&strip(t), &|x| self.insides(x), &|x| {
+            let name = con_name(x);
+            ["Cell", "RefCell", "Mutex", "RwLock", "OnceCell", "OnceLock"].contains(&name.as_str()) || name.starts_with("Atomic") || is_dyn(x)
+        })
     }
 
     // `{:x?}` on something with negative numbers inside has to know how wide they are.
@@ -367,8 +348,7 @@ impl Gen {
         if !(spec.ends_with("x?") || spec.ends_with("X?")) || is_int(&con_name(&t)) {
             return String::new();
         }
-        let mut found: Vec<u32> = Vec::new();
-        self.signed_widths(&t, &mut Vec::new(), &mut found);
+        let found = self.signed_widths(&t);
         match found.len() {
             0 => String::new(),
             1 => format!(", bits: {}", found[0]),
@@ -405,21 +385,16 @@ impl Gen {
         borrowed
     }
 
-    pub(super) fn signed_widths(&mut self, t: &Ty, seen: &mut Vec<String>, found: &mut Vec<u32>) {
-        let t = strip(t);
-        let name = con_name(&t);
-        if is_int(&name) && is_signed(&name) && !found.contains(&int_bits(&name)) {
-            found.push(int_bits(&name));
-        }
-        if seen.contains(&show(&t)) {
-            return;
-        }
-        seen.push(show(&t));
-        let mut inner = payload(&t);
-        inner.extend(self.cx.field_types(&t));
-        for x in inner {
-            self.signed_widths(&x, seen, found);
-        }
+    fn signed_widths(&self, t: &Ty) -> Vec<u32> {
+        let found = RefCell::new(Vec::new());
+        self.leads_to(&strip(t), &|x| self.insides(x), &|x| {
+            let name = con_name(x);
+            if is_int(&name) && is_signed(&name) && !found.borrow().contains(&int_bits(&name)) {
+                found.borrow_mut().push(int_bits(&name));
+            }
+            false
+        });
+        found.into_inner()
     }
 
     pub(super) fn format_of(&mut self, e: &Expr) -> String {

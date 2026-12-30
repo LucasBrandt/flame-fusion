@@ -731,7 +731,7 @@ impl Gen {
                 return format!("Rust.ordered?({}, :{}, {})", r, op, x);
             }
         }
-        if name.starts_with("clone_from") && !sig.user && !self.own_clone_from.is_empty() && self.compares_oddly(&recv_ty, &mut Vec::new(), &|g, n| g.own_clone_from.contains(n)) {
+        if name.starts_with("clone_from") && !sig.user && !self.own_clone_from.is_empty() && self.compares_oddly(&recv_ty, &|n| self.own_clone_from.contains(n)) {
             let from = self.rv(&args[0]);
             if name == "clone_from_slice" {
                 return format!("Rust.refresh_slice({}, {})", r, from);

@@ -285,7 +285,7 @@ impl Gen {
         // Every mention of a `const` is a new value, which shows if it can change in place.
         let fixed = self.is_static(p);
         let t = self.cx.full(&self.cx.types[e.id]);
-        if !fixed && self.shifts(&t, &mut Vec::new()) { self.copied(&name, &t) } else { name }
+        if !fixed && self.shifts(&t) { self.copied(&name, &t) } else { name }
     }
 
     // A function used as a value, where Ruby has none. It is the same one wherever it is mentioned, if
@@ -478,7 +478,7 @@ impl Gen {
             if let Some(c) = found {
                 return if self.uses_me(&c) { format!("{}.v.{}({}, {})", atom(recv), self.name_ref(&c), recv, args[0]) } else { format!("{}.{}({})", atom(recv), self.name_ref(&c), args[0]) };
             }
-            if self.compares_oddly(&t, &mut Vec::new(), &|g, n| g.own_clone_from.contains(n)) {
+            if self.compares_oddly(&t, &|n| self.own_clone_from.contains(n)) {
                 let deque = if ["VecDeque", "HashMap", "HashSet"].contains(&con_name(&t).as_str()) { ", true" } else { "" };
                 return if self.kind(&t) == Kind::InPlace { format!("Rust.refresh({}, {}{})", recv, args[0], deque) } else { format!("{}.v = Rust.refresh({}.v, {})", atom(recv), atom(recv), args[0]) };
             }
