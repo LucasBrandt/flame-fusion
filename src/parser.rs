@@ -110,13 +110,13 @@ pub fn parent_dir(path: &str) -> String {
 pub const DERIVES: [&str; 9] = ["Debug", "Clone", "Copy", "PartialEq", "Eq", "Hash", "PartialOrd", "Ord", "Default"];
 
 // Names that only matter to a program that cares how values lie in memory.
-const LOW: [&str; 56] = [
+const LOW: [&str; 57] = [
     "read_volatile", "write_volatile", "read_unaligned", "write_unaligned",
     "size_of", "size_of_val", "align_of", "align_of_val", "min_align_of", "min_align_of_val", "offset_of", "transmute", "transmute_copy", "MaybeUninit",
     "alloc", "dealloc", "realloc", "alloc_zeroed", "NonNull", "addr_of", "addr_of_mut", "from_raw_parts", "from_raw_parts_mut", "from_raw_parts_in",
     "as_ptr", "as_mut_ptr", "as_ptr_range", "as_mut_ptr_range", "spare_capacity_mut", "set_len", "new_uninit", "increment_strong_count", "decrement_strong_count", "into_non_null", "new_zeroed_slice", "new_uninit_slice", "new_zeroed",
     "type_name", "type_name_of_val", "TypeId", "align_to", "align_to_mut", "element_offset", "subslice_range", "substr_range",
-    "uninitialized", "conjure_zst", "from_ref", "from_mut", "slice_from_raw_parts", "slice_from_raw_parts_mut", "copy_nonoverlapping", "swap_nonoverlapping", "as_mut_vec", "CStr", "CString",
+    "uninitialized", "conjure_zst", "from_ref", "from_mut", "slice_from_raw_parts", "slice_from_raw_parts_mut", "copy_nonoverlapping", "swap_nonoverlapping", "as_mut_vec", "CStr", "CString", "file_as_c_str",
 ];
 
 // Those of them that are functions and nothing else, so that a program may well have its own.
@@ -1074,8 +1074,11 @@ impl Parser {
         if attrs.has("global_allocator") {
             die(self.line(), "a global allocator would have to see every allocation, but Ruby makes them its own way");
         }
-        if attrs.text("link_section").is_some_and(|s| ["init_array", "mod_init_func", "fini_array", "mod_term_func", ".CRT$X"].iter().any(|w| s.contains(w))) {
-            die(self.line(), "a function that runs before `main`, or after it, would have to be started by the linker, and there is none");
+        let section = attrs.text("link_section").unwrap_or_default();
+        // What the linker has the system call before `main`.
+        let early = ["init_array", "mod_init_func", ".CRT$XC"].iter().any(|w| section.contains(w));
+        if ["fini_array", "mod_term_func", ".CRT$X"].iter().any(|w| section.contains(w)) && !early || early && !(self.is("static") || self.is_at(1, "static")) {
+            die(self.line(), "a function that runs after `main` would have to be started by the linker, and there is none");
         }
         let rb = attrs.text("rb").unwrap_or_default();
         let mut derives: Vec<String> = Vec::new();
@@ -1215,6 +1218,12 @@ impl Parser {
                 return; // an assertion that only ever mattered to rustc
             }
             c.name = self.define_value(&c.name);
+            if early {
+                if !self.prog.early.is_empty() || !attrs.has("used") || !matches!(&c.ty, Ty::Con(n, f) if n == "fnptr" && matches!(&f[0], Ty::Fn(a, _) if a.is_empty())) {
+                    die(line, "of several functions that run before `main`, or something else in their place, the linker decides what runs when");
+                }
+                self.prog.early.push(c.name.clone());
+            }
             self.prog.consts.push(c);
         } else if self.eat("type") {
             let name = self.ident();

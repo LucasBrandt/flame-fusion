@@ -348,6 +348,7 @@ pub struct Program {
     pub editions: HashMap<usize, usize>, // by expression, where it is not 2021 and could matter
     pub pat_gens: HashMap<usize, Vec<Ty>>, // `Pair::<u8, _> { a, .. }`, by pattern
     pub closure_rets: HashMap<usize, Ty>, // `|x| -> T { .. }`, by the body
+    pub early: Vec<String>, // the static with the function that runs before `main`
     pub externs: Vec<(usize, String)>, // C functions: which of `fns`, and what the linker calls it
     pub exports: HashMap<String, Path>, // functions the linker sees, by what it calls them
     pub tests: Vec<TestDef>,

@@ -1029,6 +1029,9 @@ impl Gen {
                 _ => String::new(),
             };
         }
+        for name in &user.early {
+            self.const_ref(name, None);
+        }
         if !self.test {
             for (name, bare) in user.structs.iter().map(|s| (&s.name, s.generics.is_empty())).chain(user.enums.iter().map(|e| (&e.name, e.generics.is_empty()))) {
                 if !user.foreign.contains(name) {
@@ -1738,6 +1741,10 @@ impl Gen {
             };
             let body = if self.c_main.is_empty() { body } else { self.c_main.clone() };
             start = Some(if how.is_empty() { format!("Rust.run {{ {} }}", body) } else { format!("Rust.run({}) {{ {} }}", how.join(", "), body) });
+        }
+        for name in &user.early {
+            let first = format!("{}.()", self.const_ref(name, None));
+            start = start.map(|s| if self.test { format!("{}\n{}", first, s) } else { s.replacen(" { ", &format!(" {{ {}; ", first), 1) });
         }
         let (body, places) = self.strip(&out.join("\n\n"));
         // A constant that says where it is made needs the table before the rest of the program.

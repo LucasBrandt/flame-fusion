@@ -19,6 +19,7 @@ const FILES: &[(&str, &str)] = &[
     ("hint", include_str!("std/hint.rs")),
     ("intrinsics", include_str!("std/intrinsics.rs")),
     ("io", include_str!("std/io.rs")),
+    ("location", include_str!("std/location.rs")), // what only a few ask of one
     ("mem", include_str!("std/mem.rs")),
     ("net", include_str!("std/net.rs")),
     ("os", include_str!("std/os.rs")),
@@ -102,6 +103,7 @@ pub fn mentions(toks: &Vec<Tok>, wanted: &mut Vec<usize>) {
                     continue;
                 }
                 "subslice_range" | "substr_range" => "range",
+                "file_as_c_str" => "location",
                 "Allocator" | "AllocError" | "Global" | "System" => "alloc",
                 "alloc" => continue, // mostly the crate, and of that std.rsi has the rest
                 _ if !in_use && !(i + 1 < toks.len() && toks[i + 1].text == "::") => continue,
