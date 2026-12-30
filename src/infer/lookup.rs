@@ -768,6 +768,15 @@ impl Cx {
     }
 
     pub fn close(&self, c: &Callee) -> Callee {
+        let mut out = self.closed(c);
+        // In `impl<T> Tr for fn() -> T`, Self is a pointer, which owns nothing, whatever function it is this time.
+        if is_mark(&self.sigs[out.sig].self_ty, "fnptr") && matches!(out.self_ty, Ty::Fn(_, _)) {
+            out.self_ty = con1("fnptr", out.self_ty);
+        }
+        out
+    }
+
+    fn closed(&self, c: &Callee) -> Callee {
         let mut out = Callee { sig: c.sig, args: c.args.iter().map(|a| self.exact(a)).collect(), self_ty: self.full_own(&c.self_ty) };
         let sig = &self.sigs[c.sig];
         if sig.in_trait && !self.own_trait(&sig.trait_name) {

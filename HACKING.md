@@ -365,3 +365,5 @@ Each with a program that shows it. Take one out when it is fixed.
 - After a panic in a closure under `zip`, while `next_back` was cutting the longer side to length, how much is left of it.
 - Crates from crates.io are compiled with `cfg(miri)`, because Ruby can no more run their assembly than Miri can (`bin/verneuil-cargo`). What
   they then say of themselves is what rustc has them say with `--cfg miri`: `portable_atomic::AtomicU128::is_lock_free()` is false.
+- Some types are one here: `*const T` and `*mut T`, `dyn Error` and `dyn Error + Send`, `&mut T` and `Pin<&mut T>`, `fn` and `unsafe fn`. Where a
+  program has an impl for each and they do different things, it is refused (`refuse_twins`).

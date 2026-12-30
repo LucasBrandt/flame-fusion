@@ -966,9 +966,11 @@ impl Gen {
         }
         let e = self.inner_place(e);
         match &e.kind {
-            ExprKind::Path(_) => {
+            ExprKind::Path(p) => {
                 let n = self.expr(e);
-                if n == "self" { n } else { format!("Rust.moved({}, {} = nil)", n, n) }
+                // (A constant stays, and what is moved is a new one.)
+                let constant = p.segs[0] != "self" && self.name_of(&p.segs[0]).is_none();
+                if n == "self" || constant { n } else { format!("Rust.moved({}, {} = nil)", n, n) }
             }
             ExprKind::Unary(_, inner) => match self.own_ty(inner) {
                 Ty::Ref(_) | Ty::RefMut(_) => self.expr(e),

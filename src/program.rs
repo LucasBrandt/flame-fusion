@@ -542,7 +542,7 @@ impl Gen {
         }
         for i in self.cx.under(&sig.owner, &sig.name) {
             let s = &self.cx.sigs[i];
-            if i != id && !s.in_trait && s.trait_name == sig.trait_name && alike(&s.self_ty, &s.trait_args) == alike(&sig.self_ty, &sig.trait_args) && self.gist(i) != self.gist(id) {
+            if i != id && !s.in_trait && s.trait_name == sig.trait_name && alike(&s.self_ty, &s.trait_args) == alike(&sig.self_ty, &sig.trait_args) && self.gist(i) != self.gist(id) && !self.passes_on(i) && !self.passes_on(id) {
                 self.refuse_twin(&sig.name);
             }
         }
@@ -563,6 +563,24 @@ impl Gen {
 
     fn refuse_twin(&self, name: &str) {
         die(self.line, &two_of_one(name));
+    }
+
+    // `fn addr(self) -> usize { (self as *const T).addr() }`: this leaves it to the other one.
+    fn passes_on(&self, id: usize) -> bool {
+        let name = &self.cx.sigs[id].name;
+        let (mut on, mut else_what) = (false, false);
+        if let Some(b) = &self.cx.defs[id].body {
+            walk_block(b, &mut |e| match &e.kind {
+                ExprKind::Method(_, n, _, _) if n == name => on = true,
+                ExprKind::Path(p) if p.segs.len() > 1 && p.segs[p.segs.len() - 1] == *name => on = true,
+                ExprKind::Method(_, n, _, _) => else_what = else_what || !["cast_const", "cast_mut", "cast", "as_ref", "as_mut", "get_mut"].contains(&n.as_str()),
+                ExprKind::Path(p) => else_what = else_what || p.segs.len() > 1 && p.segs[0] != "Pin",
+                ExprKind::Unary(op, _) => else_what = else_what || op != "*",
+                ExprKind::Cast(_, _) | ExprKind::Block(_) | ExprKind::Call(_, _) | ExprKind::Ref(_, _) | ExprKind::Return(_) => {}
+                _ => else_what = true,
+            });
+        }
+        on && !else_what
     }
 
     fn gist(&self, id: usize) -> Vec<String> {

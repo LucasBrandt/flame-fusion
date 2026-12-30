@@ -1,0 +1,3 @@
+struct D(i32); impl Drop for D { fn drop(&mut self) { print!("~{} ", self.0); } } fn safe<T, F: FnOnce() -> T>(f: F) -> T { f() }
+trait Te { fn r(&self) -> i32; } impl Te for bool { fn r(&self) -> i32 { *self as i32 } } impl Te for D { fn r(&self) -> i32 { self.0 } } impl<T: Te, A: Default + Clone> Te for fn(A) -> T { fn r(&self) -> i32 { fn go<T: Te, A>(f: fn(A) -> T, a: A) -> i32 { f(a).r() } let s = *self; let a = A::default(); let b = a.clone(); let x = safe(move || { s(b) }).r(); let y = s; x + go(s, a.clone()) + go(y, a) } }
+fn main() { println!("{}", (D as fn(i32) -> D).r()); println!("{}", ((|x: String| x.is_empty()) as fn(String) -> bool).r()); let f: fn(i32) -> D = D; let g = &f; let h = *g; let k = safe(move || h(3)); println!("{}", h(4).0 + k.0); }
