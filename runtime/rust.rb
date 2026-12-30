@@ -7217,6 +7217,10 @@ class Proc
   def copy = self
 end
 
+class Method
+  def copy = self
+end
+
 class Array
   include Comparable
   def deep_dup = plain? ? self[0, size] : map(&:deep_dup)
