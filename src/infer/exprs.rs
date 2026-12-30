@@ -347,6 +347,7 @@ impl Cx {
                 con("String")
             }
             ExprKind::Macro(name, _) if ["?asm", "?naked_asm", "asm"].contains(&name.as_str()) => die(e.line, "there is no assembler in Ruby"),
+            ExprKind::Macro(name, _) if name == "?cfg(miri)" => die(e.line, "this asks what the crate can do on this machine, and it was compiled as for Miri, without its assembly"),
             ExprKind::Macro(name, _) if name.starts_with('?') => die(e.line, &format!("macro `{}!` is not supported", &name[1..])),
             ExprKind::Macro(name, args) => {
                 let mut tys = Vec::new();

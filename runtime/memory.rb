@@ -32,6 +32,8 @@ module Rust
     def whole = false # is it a plain number of so many bits?
     # All of its bytes as one String, if it is nothing but such numbers and that is quickly done.
     def image(_value) = nil
+    def fix(v) = v.freeze
+    def nested? = false # Is it numbers only, and some of them in arrays or structs of their own?
     def handle? = false
     def unknown(why) = raise(Unsupported, "#{why}: it depends on internals Verneuil does not model")
     def parts(_value) = []
@@ -326,6 +328,8 @@ module Rust
 
     def image(v) = @item.whole && v.instance_of?(::Array) && v.all?(::Integer) ? @item.packed(v) : nil
     def bytes(v) = image(v)&.bytes || v.to_a.flat_map { |x| @item.bytes(x) }
+    def fix(v) = (v.each { |x| @item.fix(x) } if @item.in_place?; v.freeze)
+    def nested? = @item.in_place? && @item.plain?
     def build(mem, at) = Array.new(@count) { |i| mem.load(at + i * @item.size, @item) }
   end
 
@@ -348,6 +352,7 @@ module Rust
   class Struct
     # What was in the other one is here now, but this one stays where it is.
     def replace(other)
+      other = other.deep_dup if other.frozen? && other.is_a?(Through)
       other.instance_variables.each { |iv| instance_variable_set(iv, other.instance_variable_get(iv)) unless iv.equal?(:@mem) || iv.equal?(:@part) }
       self
     end
@@ -355,15 +360,64 @@ module Rust
 
   # See StructType#through.
   module Through
-    def deep_dup = @through.then { |mem, at, type| type.build(mem, at) }
+    def deep_dup = @through.then { |mem, at, type| type.copy(mem.take(at, type)) }
     def dup = deep_dup
     def replace(x) = @through.then { |mem, at, type| type.parts(x).each { |off, t, key| mem.store(at + off, t, x.instance_variable_get(key)) } && self }
     def raw = @through.then { |mem, at, type| Ptr.new(mem, at, type) }
     def ref_at(name) = @through.then { |mem, at, type| type.parts(self).find { |_, _, key| key == IVARS[name] }.then { |off, t, _| Place.new(mem, at + off, t) } }
     def ==(other) = deep_dup == other
+    def hash = deep_dup.hash
+    def eql?(other) = deep_dup.eql?(other)
     def fmt_debug(f) = deep_dup.fmt_debug(f)
-    def deconstruct = deep_dup.deconstruct
-    def deconstruct_keys(names) = deep_dup.deconstruct_keys(names)
+    def deconstruct = @through[2].parts(self).map { |_, _, key| instance_variable_get(key) }
+    def deconstruct_keys(_) = @through[2].parts(self).to_h { |_, _, key| [key[1..].to_sym, instance_variable_get(key)] }
+    def instance_variable_get(key) = (f = field(key)) ? @through.then { |mem, at, _| mem.load(at + f[0], f[1], true) } : super
+    def instance_variable_set(key, x) = (f = field(key)) ? @through.then { |mem, at, _| mem.store(at + f[0], f[1], x); x } : super
+    def field(key) = @through && @through[2].parts(self).find { |_, _, k| k == key }
+
+    # A method of the struct looks for the fields in the object. So it gets one with a copy of them, and what it has changed there goes
+    # where it belongs. What it lends of that copy is what is there instead.
+    def on_copy
+      mem, at, type = @through
+      c = deep_dup
+      c.instance_variable_set(:@part, [mem, at, c])
+      had = type.bytes(c)
+      begin
+        x = yield(c)
+      ensure
+        replace(c) if type.bytes(c) != had
+        type.fix(c)
+      end
+      lent(x, c)
+    end
+
+    # (What else it may have lent can be read. Whoever writes to it is stopped.)
+    def lent(x, c)
+      mem, at, type = @through
+      case x
+      when Ptr
+        return x unless x.mem&.within?(mem)
+        there, k = x.mem.outermost(x.at)
+        Ptr.new(there, k, x.type, x.extra)
+      when Slice then Slice.new(lent(x.instance_variable_get(:@base), c), x.instance_variable_get(:@at), x.size)
+      when IndexRef, FieldRef then x.dup.tap { |y| y.instance_variable_set(:@obj, lent(x.instance_variable_get(:@obj), c)) }
+      when Struct, ::Array
+        return self if x.equal?(c)
+        place = part_of(type, c, x)
+        place ? mem.load(at + place[0], place[1], true) : x
+      else x
+      end
+    end
+
+    def part_of(type, v, x)
+      type.parts(v).each do |off, t, key|
+        next unless t.in_place?
+        part = key.is_a?(::Integer) ? v[key] : v.instance_variable_get(key)
+        return [off, t] if part.equal?(x)
+        inner = part_of(t, part, x) and return [off + inner[0], inner[1]]
+      end
+      nil
+    end
   end
 
   class TupleType < Type
@@ -440,15 +494,32 @@ module Rust
 
     # One whose fields are where the bytes are, which belong to something of another type.
     def through(mem, at)
-      v = fill { Mem::STALE }
+      v = laid.allocate
+      @fields.each { |_, _, key| v.instance_variable_set(key, Mem::STALE) } unless plain?
       v.instance_variable_set(:@through, [mem, at, self])
-      @fields.each do |off, type, key|
-        name = key[1..]
-        v.define_singleton_method(name) { mem.load(at + off, type, true) }
-        v.define_singleton_method(:"#{name}=") { |x| mem.store(at + off, type, x) }
-      end
-      v.extend(Through).freeze # its own methods would look for its fields in the object
+      v.freeze
     end
+
+    def laid
+      @laid ||= begin
+        klass = @klass.is_a?(Proc) ? @klass.call.class : @klass
+        own = plain? ? klass.instance_methods - ::Object.instance_methods - Through.instance_methods : []
+        names = @fields.map { |_, _, key| [key, key[1..]] }
+        Class.new(klass) do
+          include Through
+          own.each { |m| define_method(m) { |*args, &block| on_copy { |c| c.public_send(m, *args, &block) } } }
+          names.each do |key, name|
+            define_method(:"#{name}=") { |x| instance_variable_set(key, x) }
+            # (Unless this is a method of the program's, with the field's name.)
+            define_method(name) { instance_variable_get(key) } unless klass.method_defined?(name) && ::RubyVM::InstructionSequence.of(klass.instance_method(name))
+          end
+        end
+      end
+    end
+
+    def nested? = @nested.nil? ? @nested = plain? && @fields.any? { |_, type, _| type.in_place? } : @nested
+    # Nobody changes this any more, nor what is in it.
+    def fix(v) = (parts(v).each { |_, type, key| type.fix(v.instance_variable_get(key)) }; v.freeze)
 
     def fill
       v = @klass.is_a?(Proc) ? @klass.call : @klass.allocate
@@ -994,7 +1065,7 @@ module Rust
       cell, t, off, exact = find(at, type)
       return cell.v.memory.load(off, type, live) if t.is_a?(RawType) && !exact
       # `&mut *(words as *mut [u32; 4] as *mut [u8; 16])` stays a window on those words.
-      return Slice.new(Ptr.new(self, at, type.item), 0, type.count) if live && !exact && cell && type.is_a?(ArrayType) && type.item.plain? && !type.item.in_place?
+      return Slice.new(Ptr.new(self, at, type.item), 0, type.count) if live && !exact && cell && type.is_a?(ArrayType) && type.item.plain?
       return t.same?(type) ? cell.v : type.from(t.pointer(cell.v)) if exact
       return alias_of(cell, t, off, type) if cell && type.is_a?(RawType)
       return cell.v.waker if cell && type.name == "Waker" && cell.v.is_a?(RawWaker) # which is all there is in a Waker
@@ -1002,14 +1073,15 @@ module Rust
       # (What is more than bytes cannot be taken apart, even if it is nobody's.)
       whole = cell && (@owner || @laid_over || !covering(at, type.size)&.at(1)&.plain?)
       return type.view(self, at) if whole && !@taking && type.is_a?(WrapType) && type.shared?
-      if live && whole && type.instance_of?(StructType) && !@taking && !bare?
+      if live && whole && type.instance_of?(StructType) && !@taking && (!bare? || type.plain?)
         return type.through(self, at) # its fields need not be valid yet
       end
       x = type.build(self, at)
       return x unless type.in_place?
       return settle(at, type, x) unless whole
       return x if @taking
-      live ? overlay(at, type, x) : x.freeze
+      # (Arrays in there are windows on these bytes. What is only read is a copy, or a swap would see its own changes.)
+      live ? overlay(at, type, x) : type.nested? ? type.fix(type.copy(x)) : x.freeze
     end
 
     # What was here belongs to the caller now, whatever type it goes by: `Box::from_raw`.
@@ -2091,8 +2163,21 @@ module Rust
 
   class Slice
     def iter = ArrayIter.new(self)
-    # An array in here that is about to change.
-    def live_at(i) = i < @size && @base.is_a?(Ptr) ? @base.add(@at + i).live : fetch(i)
+    # An object in here that is about to change.
+    def live_at(i)
+      return fetch(i) unless i < @size && (@base.is_a?(Ptr) || @base.is_a?(Slice))
+      @base.is_a?(Ptr) ? @base.add(@at + i).live : @base.live_at(@at + i)
+    end
+
+    # The same where nobody says whether it is, if it is no more trouble than a copy.
+    def lent_at(i) = @base.is_a?(Ptr) && (type = @base.type).in_place? && type.plain? ? live_at(i) : self[i]
+    def at_unchecked(i) = lent_at(i)
+    def deconstruct = @base.is_a?(Ptr) ? Array.new(@size) { |i| lent_at(i) } : to_a
+    def get_mut(i) = i.is_a?(::Integer) ? (i < @size ? Some[live_at(i)] : None) : method_missing(:get_mut, i)
+    def first_mut = get_mut(0)
+    def last_mut = @size == 0 ? None : get_mut(@size - 1)
+    def split_first_mut = @size == 0 ? None : Some[Tuple[live_at(0), slice_mut(1..)]]
+    def split_last_mut = @size == 0 ? None : Some[Tuple[live_at(@size - 1), slice_mut(0...@size - 1)]]
     # Objects that a pointer leads to have to be the very ones that are there.
     def iter_mut
       return ArrayIter.new(to_a).over(self) unless @base.is_a?(Ptr) && @base.type.in_place?

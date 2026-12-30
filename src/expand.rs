@@ -583,6 +583,8 @@ impl Parser {
                     let name = toks[it.name].text.clone();
                     let saved = self.cur;
                     self.cur = self.mods.child(saved, &name);
+                    let for_miri = attrs.for_miri || self.mods.list[saved].for_miri;
+                    self.mods.list[self.cur].for_miri |= for_miri; // (all of this may be walked again, and then no cfg is left)
                     self.mods.list[saved].vis.insert(name.clone(), vis);
                     let mark = self.macro_log.len();
                     out.push(Part::Made(vec![toks[at].clone(), toks[it.name].clone(), punct("{", line)]));

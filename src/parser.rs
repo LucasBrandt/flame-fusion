@@ -1406,7 +1406,11 @@ impl Parser {
         self.expect(":");
         let ty = self.ty();
         let closures = self.written.len();
-        let value = if self.eat("=") { Some(self.expr()) } else { None };
+        let mut value = if self.eat("=") { Some(self.expr()) } else { None };
+        if self.mods.list[self.cur].for_miri && value.as_ref().is_some_and(|v| matches!(v.kind, ExprKind::Bool(_))) {
+            // `const IS_ALWAYS_LOCK_FREE: bool = false`: what a crate says of itself, and without Miri it would say something else.
+            value = Some(self.mk(line, ExprKind::Macro("?cfg(miri)".to_string(), Vec::new())));
+        }
         self.written.truncate(closures); // they are the constant's and not the function's
         if !self.is("}") && !self.is(")") {
             self.expect(";");

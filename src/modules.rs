@@ -23,6 +23,7 @@ pub struct Import {
 pub struct Module {
     pub parent: usize,
     pub is_block: bool,
+    pub for_miri: bool, // there only because crates from crates.io are told that this is Miri
     pub since: usize, // for a block, the first id in it
     pub krate: usize,
     pub path: String,

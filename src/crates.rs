@@ -144,6 +144,7 @@ pub fn cfg_true(toks: &Vec<Tok>, cfgs: &HashSet<String>) -> bool {
 #[derive(Clone, Debug, Default)]
 pub struct Attrs {
     pub off: bool, // a cfg said no
+    pub for_miri: bool, // a cfg said yes only because it was told that this is Miri
     pub list: Vec<Attr>,
 }
 
@@ -197,6 +198,9 @@ impl Attrs {
             args.pop();
             args.remove(0);
             self.off = self.off || !cfg_true(&args, cfgs);
+            if !self.off && cfgs.contains("miri") && args.iter().any(|t| t.text == "miri") {
+                self.for_miri = self.for_miri || !cfg_true(&args, &cfgs.iter().filter(|c| *c != "miri").cloned().collect());
+            }
             return;
         }
         if name == "cfg_attr" {

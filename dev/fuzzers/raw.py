@@ -105,6 +105,11 @@ fn same<T>(x: &mut T) -> *mut T { x }
 unsafe fn wide(a: u8, n: u32, l: &[u16]) -> *mut W<[u16]> { let p = alloc::alloc(Layout::from_size_align(8 + l.len() * 2, 4).unwrap().pad_to_align()); let q = ptr::slice_from_raw_parts_mut(p as *mut u16, l.len()) as *mut W<[u16]>; (&raw mut (*q).a).write(a); (&raw mut (*q).n).write(n); ptr::copy_nonoverlapping(l.as_ptr(), &raw mut (*q).x as *mut u16, l.len()); q }
 fn total(w: &W<[u16]>) -> u32 { w.n + w.x.iter().map(|x| *x as u32).sum::<u32>() }
 fn words<A: Copy, B: Copy>(l: &mut [A]) -> &mut [B] { assert!(mem::align_of::<B>() <= mem::align_of::<A>()); unsafe { slice::from_raw_parts_mut(l.as_mut_ptr() as *mut B, mem::size_of_val(l) / mem::size_of::<B>()) } }
+#[repr(C)] #[derive(Debug, Clone, Copy, PartialEq)] struct H { f: F, t: [T; 2], m: [[u8; 2]; 2] }
+#[repr(C)] #[derive(Debug, Clone, Copy, PartialEq, PartialOrd)] struct B { a: u8, b: [u8; 2], c: [[u8; 2]; 1] }
+trait Laid: Copy + Debug + PartialEq { fn key(&self) -> i64; fn poke(&mut self, n: u8); fn lend(&mut self) -> &mut [u8; 2]; fn seen(&self) -> &[u8]; fn both(&mut self, o: &mut Self) { let k = *o; o.poke(9); mem::swap(self, o); o.lend()[0] = k.key() as u8; } }
+impl Laid for H { fn key(&self) -> i64 { self.f.z as i64 + self.t[1].0 as i64 } fn poke(&mut self, n: u8) { self.f.w[3] ^= n as u16; self.t[0] = T(self.t[1].0 / 2); self.m[1][0] = n; } fn lend(&mut self) -> &mut [u8; 2] { self.f.x ^= 1; &mut self.m[1] } fn seen(&self) -> &[u8] { &self.m[0] } }
+impl Laid for B { fn key(&self) -> i64 { self.a as i64 * 2 + self.b[0] as i64 } fn poke(&mut self, n: u8) { let B { a, b, .. } = self; mem::swap(a, &mut b[1]); self.c[0][1] = n; } fn lend(&mut self) -> &mut [u8; 2] { &mut self.b } fn seen(&self) -> &[u8] { &self.b[1..] } }
 unsafe extern "C" fn called(data: *mut c_void, n: i32) -> i32 { let v = &mut *(data as *mut Vec<i32>); v.push(n); v.len() as i32 }
 fn call(f: unsafe extern "C" fn(*mut c_void, i32) -> i32, data: *mut c_void) -> i32 { unsafe { f(data, 1) + f(data, 2) } }
 fn split<T>(x: &mut [T], at: usize) -> (&mut [T], &mut [T]) { let n = x.len(); let p = x.as_mut_ptr(); assert!(at <= n); unsafe { (slice::from_raw_parts_mut(p, at), slice::from_raw_parts_mut(p.add(at), n - at)) } }
@@ -446,7 +451,31 @@ class Raw:
         out = [s.c("s(&*w);", f"s(w[{i}]);", "w.reverse();", f"w[{i}] = w[{s.i(m)}];", f"w.swap({i}, {s.i(m)});", (f"w[{i}][1] ^= 5;" if zero else f"w[{i}] ^= 5;"), "for x in w.iter_mut() { *x = Default::default(); break; }", f"s(w.iter().rev().take(3).collect::<Vec<_>>());", f"w.copy_within({s.i(m)}.., 0);", f"s(w.first() == w.last());", f"{{ let v = words::<{b}, u8>(w); v[{s.i(m * z[b])}] = {s.i(100)}; s(v.len()); }}") for _ in range(s.r.randrange(2, 6))]
         return f"let mut l = {s.c('vec!', '')}[{', '.join(val() for _ in range(n))}]; {{ let w = words::<{a}, {b}>(&mut l[..]); {' '.join(out)} }} s(l.len()); " + ("s(l.iter().map(|x| x.to_bits()).collect::<Vec<_>>());" if a == "f32" else "s(&l);")
 
+    # Structs of arrays and structs over a list of numbers: all ways to an item, and the list afterwards.
+    def laid(s):
+        a, b = s.c(("u8", "B"), ("u8", "B"), ("u32", "B"), ("u32", "H"), ("u64", "H"))
+        n = {"u8": 1, "u32": 4, "u64": 8}[a]
+        m = s.r.randrange(2, 5)
+        each = 28 if b == "H" else 5
+        l = ", ".join(str(s.i(120)) for _ in range(-(-m * each // n) + s.i(2)))
+        i = lambda: s.i(m)
+        num = lambda: s.i(250)
+        out = []
+        for _ in range(s.r.randrange(3, 9)):
+            x = s.c(f"w[{i()}]", f"(&mut w[{i()}])", f"w.get_mut({i()}).unwrap()", "w.first_mut().unwrap()", "w.last_mut().unwrap()", f"w.iter_mut().nth({i()}).unwrap()", f"w[{s.i(2)}..][{s.i(2) if m > 2 else 0}]", f"w.split_at_mut(1).1[{s.i(m - 1)}]", "w.split_first_mut().unwrap().0", f"w.get_unchecked_mut({i()})", f"(&mut *w.as_mut_ptr().add({i()}))")
+            star = x if x[0] != "(" and x[-1] == "]" else f"(*{x})"
+            fields = ["a", "b[1]", "c[0][1]", "b[0]"] if b == "B" else ["f.w[2]", "m[0][1]", "t[1].0", "f.x", "m[1][0]"]
+            out.append(s.c(f"{x}.{s.c(*fields)} = {num()};", f"{x}.{s.c(*fields)} ^= {num()};", f"s({x}.key());", f"{x}.poke({num()});", f"{x}.lend()[1] = {num()};", f"s({x}.seen());", f"{star} = w[{i()}];", f"{{ let r = &mut {star}; r.poke(3); let k = *r; r.lend()[0] ^= 1; s(k == *r); s(k); }}",
+                f"w.swap({i()}, {i()});", "w.reverse();", "w.rotate_left(1);", "w.sort_by_key(|x| x.key());", f"{{ let q = w[{i()}]; w[1..].fill(q); }}", f"w.copy_within(1.., 0);", f"for x in w.iter_mut().rev() {{ x.poke({num()}); if x.key() % 2 == 0 {{ continue }} *x = {{ let mut y = *x; y.lend()[1] = 4; y }}; }}",
+                f"if let [x, .., y] = &mut *w {{ x.both(y); s(&*x); }}", f"{{ let (l, r) = w.split_at_mut(1); mem::swap(&mut l[0], &mut r[{s.i(m - 1)}]); s(l[0] == r[0]); r[0].both(&mut l[0]); }}", f"{{ let q = mem::replace(&mut {star}, w0); s(q); }}", "for c in w.chunks_mut(2) { c[0].poke(1); let k = c[0]; *c.last_mut().unwrap() = k; }",
+                f"{{ let mut v = w.to_vec(); v[0].poke(5); v[1].lend()[0] = 7; s(w[0] == v[0]); w[..2].copy_from_slice(&v[..2]); v[0].poke(8); }}", f"s(w.iter().map(|x| x.key()).max());", f"s(&w[{i()}]);", f"{{ let {b} {{ {s.c(*(['b', 'c'] if b == 'B' else ['t', 'm']))}: z, .. }} = &mut {star}; z[0] = Default::default(); }}" if b == "B" else f"{{ let H {{ m: [x, _], f: F {{ y, .. }}, .. }} = &mut {star}; x[0] ^= 3; *y += 1; }}", f"{{ let p = &raw mut w[{i()}]; let q = &raw mut (*p).{'b' if b == 'B' else 'm'}; (*q)[0] = Default::default(); (*p).poke(2); s(*p); }}"))
+        make = s.c(f"let mut l = vec![{l}];", f"let mut l = [{l}];")
+        first = "let w0 = B { a: 1, b: [2, 3], c: [[4, 5]] };" if b == "B" else "let w0 = H { f: f(3), t: [T(8), T(9)], m: [[1, 2], [3, 4]] };"
+        body = "\n    ".join(out)
+        return f"{make} {first} {{ let w: &mut [{b}] = &mut words::<{a}, {b}>(&mut l[..])[..{m}];\n    {body}\n  }} s(&l);"
+
     def body(s):
+        if s.r.random() < .1: return s.laid()
         if s.r.random() < .1: return s.tails()
         if s.r.random() < .35: return s.c(s.tree, s.ring, s.where, s.where, s.mixed, s.mixed)()
         k = s.i(20)
