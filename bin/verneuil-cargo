@@ -1212,7 +1212,11 @@ def test(plan, targets, o)
   Array.new((ENV["CARGO_BUILD_JOBS"] || Etc.nprocessors).to_i.clamp(1, targets.size)) do
     Thread.new do
       while (i, name, base, out = todo.pop)
-        said[i] << Compiler.make(name, base, out, flags)
+        said[i] << begin
+          Compiler.make(name, base, out, flags)
+        rescue StandardError => e
+          ["error: #{e.message}\n", nil] # somebody is waiting for an answer
+        end
       end
     end
   end

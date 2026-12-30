@@ -6,6 +6,7 @@
   dev/fuzz panics 0 300    the same programs, run once for each thing they do, with that one panicking
   dev/fuzz numbers 0 300   arithmetic and casts of all number types
   dev/fuzz bounds 0 300    loops and conditions on numbers near the limits of their types, and indexes near the end
+  dev/fuzz impls 0 300     which impl it is, of several for types that are nearly the same: dev/fuzzers/impls.py
 
 Needs rustc and python3, and runs a copy of target/debug/verneuil: `cargo build` first. What differs stays in
 target/fuzz/KIND/SEED.rs. Some seeds are no valid Rust; those only count.
@@ -444,8 +445,21 @@ def run(command, seconds):
         return -99, b"", "timeout"
 
 
-KINDS = {"order": Order, "drops": Drops, "panics": Panics, "numbers": Numbers, "bounds": Bounds}
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "fuzzers"))
+sys.dont_write_bytecode = True
+from impls import Impls
+
+KINDS = {"order": Order, "drops": Drops, "panics": Panics, "numbers": Numbers, "bounds": Bounds, "impls": Impls}
 ALLOW = [x for lint in ("arithmetic_overflow", "unconditional_panic", "overflowing_literals") for x in ("-A", lint)]
+
+
+# Without the lines in it that only print and that rustc says no to. None if that is not all that is wrong.
+def mended(source, errors):
+    lines = source.split("\n")
+    bad = {int(n) for n in re.findall(r"^error.*\n +--> .*?:(\d+):", errors, re.M)}
+    if not bad or not all(lines[n - 1].startswith("    println!(") for n in bad):
+        return None
+    return "\n".join("" if n + 1 in bad else line for n, line in enumerate(lines))
 
 
 def compare(kind, seed):
@@ -454,7 +468,15 @@ def compare(kind, seed):
     with open(base + ".rs", "w") as f:
         f.write(source)
     with slot():
-        code, _, err = run(["rustc", "--edition", "2021", "-Copt-level=0", "-Cdebuginfo=0", *ALLOW, base + ".rs", "-o", base + ".bin"], 90)
+        build = ["rustc", "--edition", "2021", "-Copt-level=0", "-Cdebuginfo=0", *ALLOW, base + ".rs", "-o", base + ".bin"]
+        code, _, err = run(build, 90)
+        for _ in range(3):
+            better = mended(source, err) if code else None
+            if better:
+                source = better
+                with open(base + ".rs", "w") as f:
+                    f.write(source)
+                code, _, err = run(build, 90)
         if code:
             os.remove(base + ".rs")
             return "invalid", None

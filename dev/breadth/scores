@@ -55,8 +55,8 @@ http                     right
 http-body                right
 http-body-util           right
 httpdate                 right
-hyper                    rejected  error: cannot call `libc::fcntl`: a C function with `...` is not supported
-hyper-util               rejected  error: cannot call `libc::fcntl`: a C function with `...` is not supported
+hyper                    rejected  error: no method `set` on `Option<http_body_util::Full<bytes::Bytes>>`
+hyper-util               rejected  error: no method `is_err` on `Future<Result<tokio::TcpStream, hyper_util::ConnectError>>`
 icu_collections          right
 icu_locale_core          right
 icu_normalizer           right
@@ -147,5 +147,5 @@ zerocopy                 right
 zerofrom                 right
 zeroize                  right
 zerotrie                 right
-zerovec                  wrong     stops: zerovec.rb:3276:in 'Rust.run_main': this would have to change something through a pointer of another type, which Verneuil cannot do here: can't modify frozen ZerovecRawBytesULE_2 (NotImplemente
+zerovec                  wrong     stops: in 'Rust.run_main': this would have to change something through a pointer of another type, which Verneuil cannot do here: can't modify frozen ZerovecRawBytesULE_2 (NotImplementedError)
 zmij                     right
