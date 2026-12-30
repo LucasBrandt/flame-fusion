@@ -18,7 +18,7 @@ SENT = "#{HERE}/sent"
 OLDER = File.exist?("#{HERE}/older.json") ? JSON.parse(File.read("#{HERE}/older.json")) : {}
 COLUMNS = %w[id sha at subject commits] +
           %w[ui docs lib].flat_map { |s| %w[pass total rejected refused wrong].map { |w| "#{s}_#{w}" } } +
-          %w[breadth_pass breadth_total breadth_rejected breadth_wrong crates_pass crates_total crates_wrong crates_cut] +
+          %w[breadth_pass breadth_total breadth_rejected breadth_wrong crates_pass crates_total crates_wrong crates_cut crates_left] +
           %w[wild_pass wild_total own_tests hello json self hello_limit json_limit self_limit]
 
 def show(sha, file) = `git show #{sha}:#{file} 2>/dev/null`
@@ -51,8 +51,14 @@ def landing(sha)
   if show(sha, "dev/breadth/scores").lines.first.to_s =~ /^# (\d+): (\d+) right, (\d+) wrong, (\d+) rejected/
     row.update("breadth_total" => $1.to_i, "breadth_pass" => $2.to_i, "breadth_wrong" => $3.to_i, "breadth_rejected" => $4.to_i)
   end
-  if show(sha, "dev/crates.scores").lines.first.to_s =~ /(\d+) of (\d+) pass, (\d+) cut short, (\d+) fail/
+  crates = show(sha, "dev/crates.scores")
+  if crates.lines.first.to_s =~ /(\d+) of (\d+) pass, (\d+) cut short, (\d+) fail/
     row.update("crates_pass" => $1.to_i, "crates_total" => $2.to_i, "crates_cut" => $3.to_i, "crates_wrong" => $4.to_i)
+    # The crates that have tests left: "base64 49 192 143 0;bytes 161 162 1 0" are passed, all, cut short, failed.
+    left = crates.scan(%r{^(\S+) +\S+ +(\d+) / (\d+)  +(.*\S)}).filter_map do |name, pass, all, rest|
+      [name, pass, all, rest[/(\d+) cut/, 1].to_i, rest[/(\d+) fail/, 1].to_i].join(" ") if pass != all
+    end
+    row["crates_left"] = left.join(";")
   end
   wild = show(sha, "dev/wild.scores").lines.grep(/^#/).join.scan(/(\d+) of (\d+) pass/)
   row.update("wild_pass" => wild.sum { |pass, _| pass.to_i }, "wild_total" => wild.sum { |_, all| all.to_i }) unless wild.empty?
