@@ -105,6 +105,8 @@ pub fn plainly(t: &Ty) -> Ty {
 pub fn unnamed(t: &Ty) -> Ty {
     match t {
         Ty::Con(n, args) if mark_of(n, args) == Mark::Quiet => unnamed(&args[0]),
+        // The class of a `MapErr<B, fn(Box<dyn Error + Send>)>` is found by all that is said of the function.
+        Ty::Fn(_, _) => t.clone(),
         _ => with_parts(t, &unnamed),
     }
 }

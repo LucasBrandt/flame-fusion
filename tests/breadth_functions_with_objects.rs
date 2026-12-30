@@ -1,0 +1,10 @@
+// What a `MapErr<_, fn(Box<dyn Error + Send + Sync>) -> _>` can do is found wherever its type is written, also in memory.
+use std::error::Error; use std::pin::Pin; type BoxError = Box<dyn Error + Send + Sync>;
+trait Body { type Error; fn frame(self: Pin<&mut Self>) -> Option<Result<u8, Self::Error>>; }
+struct Lim<B> { left: usize, b: B } impl<B: Body + Unpin> Body for Lim<B> where B::Error: Into<BoxError> { type Error = BoxError; fn frame(mut self: Pin<&mut Self>) -> Option<Result<u8, BoxError>> { if self.left == 0 { return Some(Err("too long".into())); } self.left -= 1; Pin::new(&mut self.b).frame().map(|r| r.map_err(Into::into)) } }
+struct MapErr<B, F> { b: B, f: F } impl<B: Unpin, F> Unpin for MapErr<B, F> {} impl<B: Body + Unpin, F: FnMut(B::Error) -> E, E> Body for MapErr<B, F> { type Error = E; fn frame(mut self: Pin<&mut Self>) -> Option<Result<u8, E>> { let s = unsafe { self.as_mut().get_unchecked_mut() }; match Pin::new(&mut s.b).frame() { Some(Err(e)) => Some(Err((s.f)(e))), Some(Ok(x)) => Some(Ok(x)), None => None } } }
+struct Bytes(Vec<u8>); impl Body for Bytes { type Error = std::convert::Infallible; fn frame(mut self: Pin<&mut Self>) -> Option<Result<u8, Self::Error>> { self.0.pop().map(Ok) } }
+#[derive(Debug)] struct MyErr(String); struct Boxed(Pin<Box<dyn Body<Error = MyErr> + Send>>);
+impl MyErr { fn new(e: impl Into<BoxError>) -> MyErr { MyErr(e.into().to_string()) } } struct Dr(i32); impl Drop for Dr { fn drop(&mut self) { println!("drop {}", self.0); } }
+impl Boxed { fn new<B: Body + Unpin + Send + 'static>(b: B) -> Boxed where B::Error: Into<BoxError> { Boxed(Box::pin(MapErr { b, f: MyErr::new })) } } impl Body for Boxed { type Error = MyErr; fn frame(mut self: Pin<&mut Self>) -> Option<Result<u8, MyErr>> { self.0.as_mut().frame() } } impl From<MyErr> for BoxError { fn from(e: MyErr) -> BoxError { e.0.into() } }
+fn main() { let _d = Dr(1); let mut b = Boxed::new(Lim { left: 2, b: Boxed::new(Bytes(vec![1, 2, 3])) }); for _ in 0..3 { println!("{:?}", Pin::new(&mut b).frame()); } let mut n = 5; let p = &raw mut n; unsafe { *p += 1; } println!("{n} {:?}", Pin::new(&mut Boxed::new(Bytes(vec![]))).frame()); }

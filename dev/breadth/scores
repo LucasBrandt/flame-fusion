@@ -1,20 +1,20 @@
-# 150: 110 right, 12 wrong, 28 rejected; those that no program in dev/programs has beneath it, 76: 49 right, 7 wrong, 20 rejected
-addr2line                wrong     line 0: exit 134 instead of exit 0
+# 150: 141 right, 4 wrong, 5 rejected; those that no program in dev/programs has beneath it, 76: 70 right, 2 wrong, 4 rejected
+addr2line                right
 ahash                    right
 aho-corasick             right
-allocator-api2           rejected  error: cannot hash `MaybeUninit<&str>`
+allocator-api2           right
 anstream                 right
 anstyle                  right
 anstyle-parse            right
 atomic-waker             right
-axum                     rejected  error: no rule of `tap_inner!` matches this call
-axum-core                rejected  error: no method `into_limited_body` on `http::Request<axum_core::Body>`
+axum                     wrong     stops: axum.rb:15785:in 'TowerOneshot#poll': undefined method 'poll' for nil (NoMethodError)
+axum-core                right
 base64ct                 right
-block-buffer             rejected  stopped after 120 seconds: ruby /private/tmp/claude-501/s/127675160474/scratchpad/w/breadth/bin/verneuil-cargo build --build-code -o /private/tmp/claude-501/s/127675160474/scratchpad/w/breadth/target/
+block-buffer             right
 bstr                     right
 bytemuck                 right
-chacha20                 rejected  stopped after 120 seconds: ruby /private/tmp/claude-501/s/127675160474/scratchpad/w/breadth/bin/verneuil-cargo build --build-code -o /private/tmp/claude-501/s/127675160474/scratchpad/w/breadth/target/
-cipher                   rejected  error: cannot index into `()`
+chacha20                 wrong     line 0: exit 1 instead of exit 0
+cipher                   right
 clap_builder             right
 clap_lex                 right
 colorchoice              right
@@ -25,14 +25,14 @@ crossbeam-channel        right
 crossbeam-deque          right
 crossbeam-epoch          right
 crossbeam-utils          right
-crypto-common            rejected  stopped after 120 seconds: ruby /private/tmp/claude-501/s/127675160474/scratchpad/w/breadth/bin/verneuil-cargo build --build-code -o /private/tmp/claude-501/s/127675160474/scratchpad/w/breadth/target/
-darling                  rejected  error: the procedural macro's process ended before it answered
+crypto-common            right
+darling                  right
 data-encoding            right
-der                      rejected  fatal runtime error: stack overflow, aborting
+der                      right
 deranged                 right
-digest                   rejected  stopped after 120 seconds: ruby /private/tmp/claude-501/s/127675160474/scratchpad/w/breadth/bin/verneuil-cargo build --build-code -o /private/tmp/claude-501/s/127675160474/scratchpad/w/breadth/target/
+digest                   right
 dyn-clone                right
-encoding_rs              wrong     line 0: exit 124 instead of exit 0
+encoding_rs              right
 env_logger               right
 event-listener           right
 foldhash                 right
@@ -42,35 +42,35 @@ futures-core             right
 futures-executor         right
 futures-io               right
 futures-sink             right
-futures-task             wrong     line 0: exit 1 instead of exit 0
+futures-task             right
 futures-util             right
 generic-array            rejected  error: cannot infer the receiver type of `.append()`; add an annotation
 getrandom                right
 gimli                    right
-h2                       wrong     stops: h2.rb:47302:in '<main>': uninitialized constant H2_META (NameError)
-half                     rejected  error: the macro crate zerocopy-derive 0.8.66 does not compile:
+h2                       right
+half                     right
 hashlink                 right
-hmac                     rejected  error: no conversion from `ctutils::Choice` to `()`
+hmac                     right
 http                     right
 http-body                right
-http-body-util           rejected  fatal runtime error: stack overflow, aborting
+http-body-util           right
 httpdate                 right
-hyper                    rejected  fatal runtime error: stack overflow, aborting
-hyper-util               rejected  fatal runtime error: stack overflow, aborting
+hyper                    rejected  error: cannot call `libc::fcntl`: a C function with `...` is not supported
+hyper-util               rejected  error: cannot call `libc::fcntl`: a C function with `...` is not supported
 icu_collections          right
 icu_locale_core          right
 icu_normalizer           right
-icu_properties           wrong     stops: icu_properties.rb:7712:in 'Icu_PropertiesCodePointMapDataBorrowed#get': undefined method 'get' for an instance of Icu_PropertiesPropertyValueNameToEnumMap (NoMethodError)
-icu_provider             wrong     stops: icu_provider.rb:558:in 'Rust::IndexRef#v': undefined method 'fetch' for an instance of Rust::StrBytes (NoMethodError)
-idna                     wrong     stops: idna.rb:11347:in 'Icu_PropertiesCodePointMapDataBorrowed#get': undefined method 'get' for an instance of Icu_PropertiesPropertyValueNameToEnumMap (NoMethodError)
+icu_properties           right
+icu_provider             right
+idna                     right
 ipnet                    right
-is_terminal_polyfill     rejected  error: cannot find the impl of `std::IsTerminal::is_terminal` for `std::File`
-libm                     rejected  fatal runtime error: stack overflow, aborting
+is_terminal_polyfill     right
+libm                     right
 litemap                  right
 lock_api                 right
 matchers                 right
 matchit                  right
-md-5                     rejected  stopped after 120 seconds: ruby /private/tmp/claude-501/s/127675160474/scratchpad/w/breadth/bin/verneuil-cargo build --build-code -o /private/tmp/claude-501/s/127675160474/scratchpad/w/breadth/target/
+md-5                     right
 memoffset                right
 mime                     right
 miniz_oxide              right
@@ -84,14 +84,14 @@ phf_shared               right
 pin-project              right
 pin-project-lite         right
 pin-utils                right
-pkcs8                    rejected  fatal runtime error: stack overflow, aborting
+pkcs8                    right
 portable-atomic          wrong     line 5: 6 false instead of 6 true
 potential_utf            right
 powerfmt                 right
 ppv-lite86               right
-prettyplease             wrong     line 0: exit 1 instead of exit 0
+prettyplease             right
 prost                    right
-prost-types              rejected  error: the procedural macro's process ended before it answered
+prost-types              right
 quick-error              right
 rayon                    right
 regex-automata           right
@@ -101,16 +101,16 @@ rustc-hash               right
 rustls-pki-types         right
 rustversion              right
 same-file                right
-schemars                 rejected  error: unknown struct `::::ref_cast::__private27::CurrentCrate`
+schemars                 right
 serde_core               right
 serde_spanned            right
 serde_urlencoded         right
-sha1                     rejected  stopped after 120 seconds: ruby /private/tmp/claude-501/s/127675160474/scratchpad/w/breadth/bin/verneuil-cargo build --build-code -o /private/tmp/claude-501/s/127675160474/scratchpad/w/breadth/target/
+sha1                     right
 sharded-slab             right
 signature                right
 simd-adler32             right
 spin                     right
-spki                     rejected  fatal runtime error: stack overflow, aborting
+spki                     right
 stable_deref_trait       right
 subtle                   right
 sync_wrapper             right
@@ -124,14 +124,14 @@ tokio-util               right
 toml_datetime            right
 toml_edit                right
 toml_parser              right
-tower                    rejected  error: `.await` needs a future
+tower                    rejected  error: cannot find `Pin::from`
 tower-http               right
 tower-layer              right
 tower-service            right
-tracing                  wrong     stops: tracing.rb:9281:in '<main>': uninitialized constant META (NameError)
-tracing-core             wrong     stops: tracing-core.rb:9043:in '<main>': uninitialized constant META (NameError)
-tracing-log              rejected  error: no method `get` on `ThreadLocal<RefCell<tracing_subscriber::SpanStack>>`
-tracing-subscriber       rejected  error: no method `without_time` on `tracing_subscriber::fmt::fmt_layer::Layer<(), DefaultFields, Format<Full>, fnptr<fn() -> std::Stdout>>`
+tracing                  right
+tracing-core             right
+tracing-log              right
+tracing-subscriber       rejected  error: cannot collect into `smallvec::SmallVec<()>`
 try-lock                 right
 typenum                  right
 unicode-bidi             right
@@ -143,9 +143,9 @@ utf8parse                right
 want                     right
 writeable                right
 yoke                     right
-zerocopy                 rejected  error: the macro crate zerocopy-derive 0.8.66 does not compile:
+zerocopy                 right
 zerofrom                 right
 zeroize                  right
 zerotrie                 right
-zerovec                  wrong     line 0: exit 134 instead of exit 0
+zerovec                  wrong     stops: zerovec.rb:3244:in 'Rust.run_main': this would have to change something through a pointer of another type, which Verneuil cannot do here: can't modify frozen ZerovecRawBytesULE_2 (NotImplemente
 zmij                     right

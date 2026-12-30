@@ -1,6 +1,6 @@
 exit 0
 --- stdout
- INFO log: from log 1 log.target="try_tracing_log" log.module_path="try_tracing_log" log.file="tracing-log/src/main.rs" log.line=9
- WARN log: careful log.target="elsewhere" log.module_path="try_tracing_log" log.file="tracing-log/src/main.rs" log.line=10
+ INFO log: from log 1 log.target="try_tracing_log" log.module_path="try_tracing_log" log.file="src/main.rs" log.line=9
+ WARN log: careful log.target="elsewhere" log.module_path="try_tracing_log" log.file="src/main.rs" log.line=10
 Level(Error)
 --- stderr

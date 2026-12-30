@@ -63,7 +63,9 @@ if expect
   names.each do |n|
     log, ok = Slots.hold { Limit.both("cargo", "build", "-q", "-p", "try-#{n}", env:, chdir: WORK, seconds: 900) }
     next puts("#{n}: cargo says no:\n#{log.lines.grep(/^error|^ *-->/).first(8).join}") unless ok.success?
-    write(File.join(__dir__, "expected", n), outcome(*Limit.run(File.join(HOME, "native/debug/try-#{n}"), seconds: 30)))
+    # `file!()` starts at the workspace for cargo, and what we compile is a package by itself.
+    said = outcome(*Limit.run(File.join(HOME, "native/debug/try-#{n}"), seconds: 30)).gsub("#{n}/src/main.rs", "src/main.rs")
+    write(File.join(__dir__, "expected", n), said)
   end
   FileUtils.cp(File.join(WORK, "Cargo.lock"), lock)
   exit
