@@ -512,6 +512,17 @@ impl Cx {
                 if let Some(x) = self.item_of(&x[x.len() - 1]) {
                     self.unify(&b[0], &x);
                 }
+            } else if m == "Cow" && n != "Cow" {
+                // `text.into()` as a `Cow<_>`, and a text for an `I: Into<Cow<'a, S>>`: there is one for each kind of thing.
+                let held = match n.as_str() {
+                    "str" | "String" => con("str"),
+                    "Vec" | "Array" => slice_of(self.item_of(&strip(&f)).unwrap_or_else(unit)),
+                    "std::Path" | "std::PathBuf" => con("std::Path"),
+                    "std::OsStr" | "std::OsString" => con("std::OsStr"),
+                    "std::CStr" | "std::CString" => con("std::CStr"),
+                    _ => return,
+                };
+                self.unify(&b[b.len() - 1], &held);
             } else if m == n && !is_borrow(&f) && !(m == "Option" && has_var(&f)) {
                 self.unify(&f, &t);
             } else if n.ends_with("NonZero") && is_int(m) {

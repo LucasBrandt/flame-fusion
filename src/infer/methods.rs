@@ -67,9 +67,27 @@ impl Cx {
         }
     }
 
+    // `small.into_iter().rev()` as a `Rev<IntoIter<[T; 16]>>`: that says what is reversed, also to a chain that leads there.
+    pub(super) fn wrapped_by(&self, want: &Ty, name: &str) -> Option<Ty> {
+        match self.bare(want) {
+            Ty::Con(n, a) if n == "Iter" && a.len() > 1 => match &a[1] {
+                Ty::Con(by, of) if by == name => of.first().cloned(),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
     pub(super) fn method_in(&mut self, e: &Expr, recv: &Expr, name: &str, gens: &Vec<Ty>, args: &Vec<Expr>) -> Ty {
         let want = self.want.take();
+        let around = want.as_ref().and_then(|w| self.wrapped_by(w, name));
+        if around.is_some() && matches!(&recv.kind, ExprKind::Method(_, _, _, _)) {
+            self.want = around.clone();
+        }
         let rt = self.infer(recv);
+        if let Some(of) = &around {
+            self.unify(&rt, of);
+        }
         // What is known already comes first. `name.as_deref().unwrap_or(&x)`: what as_deref leads to is
         // not for x to say. `edge.into_ends()`: which impl that is depends on what edge is.
         if name == "unwrap_or_default" || name == "map_err" || !self.pending.is_empty() && has_var(&self.resolved(&rt)) {

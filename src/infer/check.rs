@@ -517,7 +517,7 @@ impl Cx {
                 // And nothing is a `dyn Shape` that is given for one: it becomes that in the Box.
                 let object = self.is_object(want);
                 let vague = is_con(self.bare(want), "Iter") || is_con(self.bare(want), "Future");
-                if direct && !vague {
+                if if vague { matches!(&e.kind, ExprKind::Method(_, name, _, _) if self.wrapped_by(want, name).is_some()) } else { direct } {
                     self.want = Some(want.clone());
                 }
                 let t = self.infer(e);

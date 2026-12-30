@@ -469,8 +469,8 @@ fn ref_kind(by_ref: bool, is_mut: bool) -> RefKind {
 
 fn iter_ty(module: &str, name: &str, args: &Vec<Ty>) -> Option<Ty> {
     let item = iter_item(module, name, args)?;
-    // These have a Default that has to know what it wraps.
-    let adapts = module == "iter" && ["Fuse", "Rev", "Enumerate", "Cloned", "Copied", "Flatten", "Chain"].contains(&name);
+    // Some of these have a Default that has to know what it wraps, and all can say what that is where they are asked for.
+    let adapts = module == "iter" && ["Fuse", "Rev", "Enumerate", "Cloned", "Copied", "Flatten", "Chain", "Peekable", "Skip", "Take", "Cycle"].contains(&name);
     let kind = con(&format!("{}::{}", module, name)); // see `Cx::iter_kinds`
     Some(Ty::Con("Iter".to_string(), vec![item, if adapts { Ty::Con(name.to_lowercase(), args.clone()) } else { con("_") }, kind]))
 }
