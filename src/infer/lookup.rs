@@ -1349,6 +1349,9 @@ impl Cx {
     }
 
     pub(super) fn search_everywhere(&mut self, ty: &Ty, name: &str, line: usize) -> Res {
+        if let (true, Some((chain, place))) = (name == "set", self.pinned_place(ty)) {
+            return self.found(self.under("Pin", name)[0], place, chain, false);
+        }
         if let Some(found) = self.search_contested(ty, name) {
             return found;
         }
@@ -1460,7 +1463,8 @@ impl Cx {
 
     // What a Box, Rc or Cow, or a reference to one, gives as `as_ref()`, before what is in it is asked;
     // and the types on the way there.
-    pub(super) fn pointed_at(&self, ty: &Ty) -> Option<(Vec<Ty>, Ty)> {
+    pub(super) fn pointed_at(&self, ty: &Ty, name: &str) -> Option<(Vec<Ty>, Ty)> {
+        let (tr, all) = if name == "as_mut" { ("AsMut", 1) } else { ("AsRef", 4) };
         let mut t = self.own(ty);
         let mut chain = vec![self.shallow(ty)];
         while let Ty::Ref(x) | Ty::RefMut(x) = &t {
@@ -1468,12 +1472,43 @@ impl Cx {
             chain.push(self.shallow(&t));
         }
         match &t {
-            Ty::Con(n, a) if ["Box", "Rc", "Arc", "Cow"].contains(&n.as_str()) && !self.is_user(n) => {
-                let user = self.impls.get("AsRef").is_some_and(|l| l.iter().any(|i| self.matches(&i.self_ty, &t, &mut HashMap::new())));
+            Ty::Con(n, a) if ["Box", "Rc", "Arc", "Cow"][..all].contains(&n.as_str()) && !self.is_user(n) => {
+                let user = self.impls.get(tr).is_some_and(|l| l.iter().any(|i| self.matches(&i.self_ty, &t, &mut HashMap::new())));
                 if user { None } else { Some((chain, self.own(&a[0]))) }
             }
             _ => None,
         }
+    }
+
+    // `pin.set(x)` is Pin's own for whatever can be changed through it, and whatever methods that has itself: what is
+    // pinned, and the types on the way there. None if something ahead of the Pin has a `set`, or there is no such Pin.
+    fn pinned_place(&self, ty: &Ty) -> Option<(Vec<Ty>, Ty)> {
+        let mut t = self.raw(ty);
+        let mut chain = vec![self.shallow(ty)];
+        let mut last = false;
+        loop {
+            let next = match &t {
+                Ty::Con(n, of) if n == "Pin" && !last => {
+                    (t, last) = (self.raw(&of[0]), true);
+                    continue;
+                }
+                Ty::Ref(_) if last => return None,
+                Ty::Ref(x) | Ty::RefMut(x) => *x.clone(),
+                Ty::Con(n, of) if n == "Box" && !of.is_empty() && !self.is_user(n) => {
+                    t = self.raw(&of[0]);
+                    if last { break } else { continue }
+                }
+                _ if last && !self.implements(&t, "DerefMut") || !last && !self.lookup(&self.shallow(&t), "set").is_empty() => return None,
+                _ => self.deref_step(&t)?,
+            };
+            chain.push(self.shallow(&next));
+            t = self.raw(&next);
+            if last {
+                break;
+            }
+        }
+        let place = self.shallow(&t);
+        Some((chain, place))
     }
 
     // What is in the SyncView that `ty` leads to, and the types on the way there.
@@ -1560,7 +1595,7 @@ impl Cx {
             let inner = chain[chain.len() - 1].clone();
             return Some(self.found(id, inner, chain, false));
         }
-        if ["get_ref", "get_mut", "get_unchecked_mut", "into_ref"].contains(&name) && self.has_pins_own(ty, name) {
+        if ["get_ref", "get_mut", "get_unchecked_mut", "into_ref", "as_ref", "as_mut"].contains(&name) && self.has_pins_own(ty, name) {
             // Pin's own, whatever it is a Pin of and whatever methods that has: the reference inside.
             let mut chain = vec![start];
             let mut t = self.raw(ty);
@@ -1611,17 +1646,6 @@ impl Cx {
             let sig = if ids.is_empty() { self.under("Any", name)[0] } else { ids[0] };
             return Some(self.found(sig, t, chain, false));
         }
-        if let ("as_ref" | "as_mut" | "get_ref" | "get_mut" | "get_unchecked_mut", Ty::Con(n, of)) = (name, self.raw(ty)) {
-            // `Pin<&mut Option<F>>::as_mut` borrows the pin again: it is not the Option's.
-            if let (true, Some(Ty::Ref(x) | Ty::RefMut(x))) = (n == "Pin", of.first().map(|p| self.own(p))) {
-                let whole = self.raw(&x);
-                let inner = if is_mark(&whole, "SyncView") { whole } else { self.shallow(&x) };
-                if !self.is_user(&con_name(&inner)) {
-                    let id = self.under("Any", if name == "as_ref" || name == "get_ref" { "as_ref" } else { "as_mut" })[0];
-                    return Some(self.found(id, inner.clone(), vec![start.clone(), inner], false));
-                }
-            }
-        }
         if name == "borrow" || name == "borrow_mut" {
             if let Some(res) = self.lends_itself(ty, name) {
                 return Some(res);
@@ -1631,14 +1655,16 @@ impl Cx {
             if let Some(res) = self.promised_as_ref(ty) {
                 return Some(res);
             }
-            if let Some((mut chain, inner)) = self.pointed_at(ty) {
+        }
+        if name == "as_ref" || name == "as_mut" {
+            if let Some((mut chain, inner)) = self.pointed_at(ty, name) {
                 let inner = self.shallow(&inner);
-                chain.push(inner.clone());
+                if name == "as_ref" {
+                    chain.push(inner.clone());
+                }
                 let id = self.under("Any", name)[0];
                 return Some(self.found(id, inner, chain, false));
             }
-        }
-        if name == "as_ref" || name == "as_mut" {
             // What has neither AsRef nor a method of that name leads to something that has.
             let tr = if name == "as_ref" { "AsRef" } else { "AsMut" };
             let mut chain = vec![start.clone()];

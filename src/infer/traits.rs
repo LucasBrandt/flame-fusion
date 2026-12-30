@@ -862,6 +862,8 @@ impl Cx {
                                 for (p, a) in params.iter().zip(args) {
                                     if let (Ty::Param(name), Ty::Tag(_, _)) = (p, self.stem(a)) {
                                         map.insert(name.clone(), self.tagged(a));
+                                    } else if let (Ty::Param(name), true) = (p, is_mark(self.root(a), "Pin")) {
+                                        map.insert(name.clone(), a.clone());
                                     }
                                 }
                             }

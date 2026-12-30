@@ -1,0 +1,61 @@
+Some(4)
+Some(5)
+None
+Some(2)
+5
+Cell { value: 5 }
+Cell { value: 7 }
+S(2)
+mine S(3)
+4
+6
+-
+drop 1
+-
+drop 2
+--
+[Cell { value: 1 }, Cell { value: 7 }]
+drop 3
+4
+drop 5
+drop 6
+7
+drop 8
+9
+on the way
+6
+on the way
+12
+drop 10
+11
+on the way
+None
+trait 3
+Cell { value: 2 }
+drop 11
+drop 9
+drop 7
+drop 4
+None
+Some(5) Some(6)
+None
+Err(2) true
+on the way
+None
+None
+on the way
+Some(3)
+5
+5
+6
+6
+1
+4 abcd
+[1] 1
+8
+5
+8
+4
+None
+Some(3) true
+drop 8

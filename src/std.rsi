@@ -1802,6 +1802,7 @@ impl Pin {
     #[rb("$1")] fn get_unchecked_mut<P>(p: Pin<P>) -> P;
     #[rb("$1")] fn static_ref<P>(p: P) -> Pin<P>;
     #[rb("$1")] fn static_mut<P>(p: P) -> Pin<P>;
+    #[rb("Rust.set_pinned($0, $1)")] fn set<X>(&mut self, x: X);
     #[rb("Rust.map_pin($1)")] fn map_unchecked<T, U, F: Fn(&T) -> &U>(p: &T, f: F) -> &U;
     #[rb("Rust.map_pin($1)")] fn map_unchecked_mut<T, U, F: Fn(&mut T) -> &mut U>(p: &mut T, f: F) -> &mut U;
 }

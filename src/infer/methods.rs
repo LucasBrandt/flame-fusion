@@ -40,12 +40,12 @@ impl Cx {
         }
     }
 
-    // Is this a Pin that has a method by that name itself? `get_ref` is there for a `Pin<&T>` only, the others for a `Pin<&mut T>`.
+    // Is this a Pin that has a method by that name itself? `get_ref` is there for a `Pin<&T>` only, `as_ref` for both, the others for a `Pin<&mut T>`.
     pub(super) fn has_pins_own(&self, t: &Ty, name: &str) -> bool {
         match self.raw(t) {
             Ty::Ref(x) | Ty::RefMut(x) => self.has_pins_own(&x, name),
             Ty::Con(n, of) if n == "Pin" => match self.raw(&of[0]) {
-                Ty::Ref(_) => name == "get_ref",
+                Ty::Ref(_) => name == "get_ref" || name == "as_ref",
                 Ty::RefMut(_) => name != "get_ref",
                 Ty::Con(_, _) => false,
                 _ => true,
@@ -272,9 +272,9 @@ impl Cx {
         let sig = self.sigs[i.callee.sig].clone();
         let prelude = !sig.user;
         self.hoped = want.filter(|_| !args.is_empty()).map(|w| (i.ret.clone(), w));
-        if sig.owner == "PtrTo" && ["set", "write"].contains(&name) && i.params.len() == 1 {
+        if ["PtrTo", "Pin"].contains(&sig.owner.as_str()) && ["set", "write"].contains(&name) && i.params.len() == 1 {
             // `pin.set(State::Done { output })`: there it says which State.
-            if let Some(place) = self.deref_step(&res.recv) {
+            if let Some(place) = if sig.owner == "Pin" { Some(res.recv.clone()) } else { self.deref_step(&res.recv) } {
                 self.unify(&i.params[0], &place);
             }
         }
@@ -425,7 +425,7 @@ impl Cx {
             }
             "as_mut" if owner == "Any" && target.is_some() && is_dyn(&strip(&self.full(&rt))) => return mut_to(target.unwrap_or_else(unit)),
             "as_ref" if owner == "Any" => {
-                if let Some((_, inner)) = self.pointed_at(&rt) {
+                if let Some((_, inner)) = self.pointed_at(&rt, "as_ref") {
                     return ref_to(inner);
                 }
                 if let Some(to) = target {

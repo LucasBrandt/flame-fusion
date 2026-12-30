@@ -126,7 +126,7 @@ const KNOWN: [(&str, &str); 68] = [
     ("panic", "catch_unwind AssertUnwindSafe"),
     ("SyncView", "new from from_mut from_pin_mut"),
     ("Pin", "new_unchecked into_inner into_inner_unchecked get_ref into_ref get_mut get_unchecked_mut static_ref static_mut map_unchecked \
-        map_unchecked_mut"),
+        map_unchecked_mut set"),
     ("PtrTo", "set map_unchecked_mut write"),
     ("PoisonError", "new into_inner get_mut"),
     ("ptr", "write"),

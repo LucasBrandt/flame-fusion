@@ -241,7 +241,7 @@ pub fn is_low(toks: &[Tok]) -> bool {
 // Functions of std's traits that are no more than these methods, one after the other. Which type
 // `From::from` makes only shows in what becomes of it, just as with `into`.
 fn by_method(p: &Path) -> &'static [&'static str] {
-    let at = usize::from(p.canon.len() == 3 && ["ops", "iter", "convert", "future"].contains(&p.canon[0].as_str()));
+    let at = usize::from(p.canon.len() == 3 && ["ops", "iter", "convert", "future", "pin"].contains(&p.canon[0].as_str()));
     if p.owner.is_some() || p.canon.len() != 2 + at || !p.owner_gens.is_empty() {
         return &[];
     }
@@ -256,6 +256,8 @@ fn by_method(p: &Path) -> &'static [&'static str] {
         ("Deref", "deref") => &["deref"],
         ("DerefMut", "deref_mut") => &["deref_mut"],
         ("IntoFuture", "into_future") => &["into_future"],
+        ("Pin", "as_ref") => &["as_ref"],
+        ("Pin", "as_mut") => &["as_mut"],
         _ => &[],
     }
 }
@@ -3170,8 +3172,8 @@ impl Parser {
         n > 1 && self.mods.traits.contains(&p.canon[..n - 1].join("::"))
     }
 
-    fn methods_on(&mut self, line: usize, x: Expr, names: &[&str]) -> Expr {
-        names.iter().fold(x, |x, name| self.mk(line, ExprKind::Method(boxed(x), name.to_string(), Vec::new(), Vec::new())))
+    fn methods_on(&mut self, line: usize, x: Expr, names: &[&str], mut args: Vec<Expr>) -> Expr {
+        names.iter().fold(x, |x, name| self.mk(line, ExprKind::Method(boxed(x), name.to_string(), Vec::new(), std::mem::take(&mut args))))
     }
 
     fn postfix(&mut self, first: Expr) -> Expr {
@@ -3208,6 +3210,7 @@ impl Parser {
                 let same = match &e.kind {
                     ExprKind::Path(p) if p.canon == ["IntoIterator", "into_iter"] && p.owner.is_none() && args.len() == 1 && self.edition(self.pos - 1) > 2018 => &["into_iter"],
                     ExprKind::Path(p) if args.len() == 1 && !self.own_trait_in(p) => by_method(p),
+                    ExprKind::Path(p) if args.len() == 2 && p.canon == ["pin", "Pin", "set"] && p.owner.is_none() => &["set"],
                     ExprKind::Closure(_, _, _) if args.len() == 1 && self.spelled.0 == e.id => self.spelled.1, // `(From::from)(x)`, as macros write it
                     _ => &[],
                 };
@@ -3242,7 +3245,8 @@ impl Parser {
                 } else if same.is_empty() {
                     self.mk(line, ExprKind::Call(boxed(e), args))
                 } else {
-                    self.methods_on(line, args.remove(0), same)
+                    let first = args.remove(0);
+                    self.methods_on(line, first, same, args)
                 };
                 self.place_like(&e, start);
             } else if self.is("[") {
@@ -3717,7 +3721,7 @@ impl Parser {
             if name == "from" && matches!(&owner, Ty::Con(n, _) if n == "tuple") && self.eat("(") {
                 // `<(i32, i32)>::from([1, 2])` is `{ let to: (i32, i32) = [1, 2].into(); to }`.
                 let x = self.args(")").remove(0);
-                let made = self.methods_on(line, x, &["into"]);
+                let made = self.methods_on(line, x, &["into"], Vec::new());
                 let pat = self.mkpat(line, PatKind::Bind("to".to_string(), false, RefKind::Move, None));
                 let to = self.path_of(vec!["to".to_string()], "to".to_string());
                 let to = self.mk(line, ExprKind::Path(to));
@@ -3840,7 +3844,7 @@ impl Parser {
             let pat = self.mkpat(line, PatKind::Bind("x".to_string(), false, RefKind::Move, None));
             let p = self.path_of(vec!["x".to_string()], "x".to_string());
             let x = self.mk(line, ExprKind::Path(p));
-            let body = self.methods_on(line, x, same);
+            let body = self.methods_on(line, x, same, Vec::new());
             self.closures += 1;
             let typed = ty.is_some();
             let made = self.not_written(line, vec![ParamDef { pat, ty }], body);

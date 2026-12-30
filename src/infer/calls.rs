@@ -1505,7 +1505,7 @@ impl Cx {
             return None;
         }
         let object = strip(&self.full(&res.recv));
-        if is_dyn(&object) && self.pointed_at(t).is_none() {
+        if is_dyn(&object) && self.pointed_at(t, "as_ref").is_none() {
             // (Several of them, and what is wanted has to tell.)
             let of = self.seen_as(&object, tr);
             return if of.len() == 1 { Some(self.shallow(&of[0])) } else { None };
