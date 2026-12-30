@@ -5,6 +5,7 @@
 #                           and `edition`
 #   tests                   run its tests instead of `main`: lib, main or the name of a file in tests/
 #   args, stdin, stdin_file what the program gets; it runs in its package
+#   batch: 2                chosen by the second rule, below
 #   kind: crates            uses crates.io; the rest is std only. dev/wild.locks has versions that were on this machine already,
 #                           read by many, instead of the old ones some of the repositories name
 #
@@ -24,6 +25,29 @@
 # actix-gcd (network), ascii (undefined behaviour on purpose). Whole repositories: rust-by-example (Markdown only), rust-in-action
 # (no licence), AxlLind/AdventOfCode2022 (a procedural macro of its own), maneatingape/advent-of-code-rust (no inputs),
 # comprehensive-rust (mostly for Android and bare metal).
+#
+# The second batch, `batch: 2`: twenty again, and larger. Its rule, written down before anybody looked for a program:
+# GitHub's search for repositories, without an account, `language:Rust size:<=300 archived:false` and the words below,
+# most stars first. For each line the first of the first 15 that has
+#   - a licence that GitHub knows; an author who is not here yet, and is not in the first batch;
+#   - one package that stands by itself (no workspace, nothing beside it, no nightly), with 300 to 1500 lines of .rs, tests
+#     and all (benches, and binaries that are not run, do not count);
+#   - std only, or crates from crates.io, as the line says (what is compiled to run it; without crates is `std`, too, if all it
+#     names is for benches). Crates have to be well known ones;
+#   - something to run without a terminal, a window, network, a clock or luck in what it prints: its main with the first
+#     input or arguments that its README, else its examples by order of paths, show; if there is no such thing, its tests: those in
+#     src/, or if there are none the first file of tests/. Too slow natively, or another result each time, as far as reading shows, is out;
+#   - no build.rs, no procedural macro of its own, nothing that reading it leaves doubtful: files outside of its directory, other
+#     programs, the environment, `unsafe` that does more than to be fast.
+# If none of the 15 does, one from the spare lines, in order, of the same kind (std or crates).
+# All of that is decided by reading. cargo and Verneuil run only on the twenty, so one that then does not build, or is
+# too slow, or says something else each time, counts as one of them, and nothing takes its place.
+#   std: lisp interpreter; brainfuck; json parser; game of life; huffman; sudoku solver; ray tracer; markdown parser;
+#        virtual machine; data structures
+#   crates: expression parser; regex engine; chess; neural network; maze generator; lambda calculus; sat solver; csv;
+#        genetic algorithm; tic tac toe
+#   spare std: forth; tokenizer; matrix; lz77; minesweeper; base64; sorting algorithms; elevator simulation
+#   spare crates: roman numerals; toml; graph algorithms; diff; monkey interpreter; cellular automata; poker; text wrap
 rosetta-24-game-solve:
   repo: Hoverbear/rust-rosetta
   commit: 34542ed573c4e8d02fa8ca06732b75fbec1a9cb8
