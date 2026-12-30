@@ -360,6 +360,7 @@ module Rust
 
   class StructType < Type
     attr_writer :fields
+    attr_accessor :count # of the items at its end, see `with_count`
 
     def initialize(name, size, align, klass, *fields)
       super(name, size, align)
@@ -379,7 +380,7 @@ module Rust
       (@counted ||= {})[n] ||= begin
         *others, (at, type, key) = @fields
         last = type.is_a?(SliceType) ? !type.str? && ArrayType.new("[#{type.item.name}; #{n}]", type.item, n) : type.with_count(n)
-        last && StructType.new("#{@name} of #{n}", told_with(n), align, @klass).tap { |t| t.fields = [*others, [at, last, key]] }
+        last && StructType.new("#{@name} of #{n}", told_with(n), align, @klass).tap { |t| t.fields, t.count = [*others, [at, last, key]], n }
       end
     end
 
@@ -1442,7 +1443,10 @@ module Rust
       case x
       when Place then x.raw.then { |p| p.type.is_a?(HandleType) && p.type.boxes?(type) ? Rust.box_ptr(p, type) : p.cast(type) }
       when Ptr then x.cast(type)
-      when HeldAt, Through then x.raw.cast(type)
+      when HeldAt, Through
+        p = x.raw
+        n = p.type.count if type.tail && !type.is_a?(SliceType) && p.type.is_a?(StructType)
+        n ? new(p.mem, p.at, type, n) : p.cast(type)
       when Mem::Element, IndexRef
         obj, key = x.instance_variable_get(:@obj), x.instance_variable_get(:@key)
         return new(Mem.buffer(obj, type), Mem::Buffer.place(obj, key, type.size) * type.size, type) if obj.is_a?(Array) && !obj.is_a?(Tuple)
