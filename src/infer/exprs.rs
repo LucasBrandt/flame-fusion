@@ -304,10 +304,10 @@ impl Cx {
                         self.unify(w, &c.ty);
                     }
                     let gens = if c.variant.is_empty() || !p.gens.is_empty() { &p.gens } else { &p.owner_gens };
-                    if !gens.is_empty() && self.by_alias(p).is_none() {
-                        // `Pair::<u8> { a, b }`
+                    if !gens.is_empty() {
+                        // `Pair::<u8> { a, b }`, where Pair may be an alias with parameters of its own
                         if let Ty::Con(n, _) = &c.ty {
-                            let low = self.lower(&Ty::Con(n.clone(), gens.clone()));
+                            let low = self.lower(&self.by_alias(p).unwrap_or(Ty::Con(n.clone(), gens.clone())));
                             let t = self.holes(&low);
                             self.unify(&c.ty, &t);
                         }
