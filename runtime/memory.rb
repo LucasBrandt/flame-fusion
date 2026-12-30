@@ -1439,6 +1439,14 @@ module Rust
       list.respond_to?(:size) && type.is_a?(Buffer) ? [list.size, 64].max * [type.item.size, 1].max * 4 : 64
     end
 
+    # How many bytes there are, if that is more than a guess. Of a Vec only those programs know that ask for capacities.
+    def room
+      return @size if @size
+      type, cell = @slots[0]
+      return cell.v.respond_to?(:caps) ? cell.v.caps.max * type.item.size : Float::INFINITY if type.is_a?(Buffer)
+      type&.sized? ? type.size : Float::INFINITY
+    end
+
     def self.at(addr)
       i = BASES.bsearch_index { |a, _| a > addr } || BASES.size
       return if i == 0
@@ -1794,7 +1802,11 @@ module Rust
       @mem.load(@at, @type)
     end
 
-    def outside? = (@at < 0 || @at >= @mem.extent) && !(@type.sized? && @type.size == 0)
+    def outside?
+      size = @type.sized? ? @type.size : 1
+      return false if size == 0 || @at >= 0 && @at + size <= @mem.extent
+      @at < 0 || @at + size > @mem.room
+    end
 
     # A pointer that was a number once may go from one piece of memory to another.
     def elsewhere
@@ -2865,13 +2877,74 @@ module Rust
 
     def pthread_detach(t) = LOCK.synchronize { THREADS.delete(t.is_a?(Ptr) ? t.addr : t) } ? 0 : Errno::ESRCH::Errno
 
-    # Ruby gives its threads names of its own. Rust's get theirs, as far as there is room for it.
+    LONGEST = DARWIN ? 63 : 15
+
+    # Ruby gives its threads names of its own. Rust's get theirs, as far as there is room for it, or the one set here.
     def pthread_getname_np(thread, to, room)
-      raise Unsupported, "the name of another pthread" if (thread.is_a?(Ptr) ? thread.at : thread) != me
-      name = ThreadHandle.current.label.to_s.byteslice(0, RUBY_PLATFORM.include?("darwin") ? 63 : 15).bytes << 0
-      return Errno::ERANGE::Errno if name.size > room
-      name.each_with_index { |b, i| to.cast(T::U8).add(i).v = b }
+      raise Unsupported, "the name of another pthread" unless mine?(thread)
+      name = Thread.current.thread_variable_get(:pthread_name) || ThreadHandle.current.label.to_s.byteslice(0, LONGEST)
+      return Errno::ERANGE::Errno if name.bytesize >= room && !DARWIN
+      [*name.bytes.first([room - 1, 0].max), 0].first(room).each_with_index { |b, i| to.cast(T::U8).add(i).v = b }
       0
+    end
+
+    def pthread_setname_np(*thread, name)
+      raise Unsupported, "the name of another pthread" unless thread.all? { |t| mine?(t) }
+      name = name.cast(T::U8).then { |p| (0..).lazy.map { |i| p.add(i).v }.take_while { |b| b != 0 }.to_a.pack("C*") }
+      return DARWIN ? failed(Errno::ENAMETOOLONG::Errno) : Errno::ERANGE::Errno if name.bytesize > LONGEST
+      Thread.current.thread_variable_set(:pthread_name, name)
+      0
+    end
+
+    def mine?(thread) = (thread.is_a?(Ptr) ? thread.at : thread) == me
+    def failed(why) = (LastError.cell.v = why if defined?(LastError); -1)
+
+    # Who waits for an address: macOS's futex. The first who came is the first who goes.
+    Waiter = ::Struct.new(:cond, :size, :woken)
+    WAITERS = ::Hash.new { |h, k| h[k] = [] }
+    def os_sync_wait_on_address(p, x, size, flags) = await(p, x, size, flags, nil)
+    def os_sync_wait_on_address_with_timeout(p, x, size, flags, clock, ns) = ns == 0 || clock != 32 ? failed(Errno::EINVAL::Errno) : await(p, x, size, flags, ns)
+
+    def os_sync_wait_on_address_with_deadline(p, x, size, flags, clock, till)
+      return failed(Errno::EINVAL::Errno) if till == 0 || clock != 32
+      ticks = Rust.ffi_function("mach_absolute_time", [], :u64, nil).call
+      @ns ||= Ptr.temp(T::U64, 0).tap { |t| Rust.ffi("mach_timebase_info", %i[ptr], :i32).call(t) }.v.then { |v| Rational(v & 0xffff_ffff, v >> 32) }
+      await(p, x, size, flags, [((till - ticks) * @ns).to_i, 0].max)
+    end
+
+    def await(p, x, size, flags, ns)
+      type = { 4 => T::U32, 8 => T::U64 }[size]
+      return failed(Errno::EINVAL::Errno) unless type && flags.between?(0, 1)
+      LOCK.synchronize do
+        all = WAITERS[key = [p.addr, flags]]
+        return failed(Errno::EDOM::Errno) if all.any? { |w| w.size != size }
+        return all.size if p.cast(type).v != x & (1 << size * 8) - 1
+        all << w = Waiter.new(::ConditionVariable.new, size, false)
+        till = ns && Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond) + ns
+        until w.woken
+          left = till && till - Process.clock_gettime(Process::CLOCK_MONOTONIC, :nanosecond)
+          return failed(LATE) if left && left <= 0
+          w.cond.wait(LOCK, left && left / 1e9)
+        end
+        all.size
+      ensure
+        all&.delete_if { |o| o.equal?(w) }
+        WAITERS.delete(key) if all&.empty?
+      end
+    end
+
+    def os_sync_wake_by_address_any(p, size, flags) = wake(p, size, flags, 1)
+    def os_sync_wake_by_address_all(p, size, flags) = wake(p, size, flags, nil)
+
+    def wake(p, size, flags, n)
+      return failed(Errno::EINVAL::Errno) unless [4, 8].include?(size) && flags.between?(0, 1)
+      LOCK.synchronize do
+        all = WAITERS.fetch([p.addr, flags], [])
+        return failed(Errno::ENOENT::Errno) if all.empty?
+        return failed(Errno::EDOM::Errno) if all.any? { |w| w.size != size }
+        all.shift(n || all.size).each { |w| (w.woken = true) && w.cond.signal }
+        0
+      end
     end
 
     def pthread_condattr_setclock(a, clock) = (at(a) { [nil, clock] }; 0)
@@ -2904,7 +2977,7 @@ module Rust
     end
 
     # C would see another lock each time.
-    LEFT_OUT = /\A(pthread_(mutex|cond|rwlock|spin|barrier|once)(_|\z)|os_unfair_lock_|sem_(init|wait|trywait|timedwait|post|getvalue|destroy)\z)/
+    LEFT_OUT = /\A(pthread_(mutex|cond|rwlock|spin|barrier|once)(_|\z)|os_unfair_lock_|sem_(init|wait|trywait|timedwait|post|getvalue|destroy)\z|os_sync_|__ulock_)/
   end
 
   class << self
@@ -2930,7 +3003,7 @@ module Rust
       # (Two declarations of one function may differ in the types.)
       known = (@ffi ||= {})[name]
       return known if known && !own && known.takes?(args, ret)
-      return @ffi[name] = Pthread.new(name) if name.start_with?("pthread_", "os_unfair_lock_") && Pthread.method_defined?(name)
+      return @ffi[name] = Pthread.new(name) if name.start_with?("pthread_", "os_unfair_lock_", "os_sync_") && Pthread.method_defined?(name)
       raise Unsupported, "`#{name}`, which C would have to see the lock itself for" if Pthread::LEFT_OUT.match?(name)
       made = @ffi[[name, args, ret, own]] ||= [*args, ret].any?(Type) ? ByValue.new(name, args, ret, own) : Foreigner.new(ffi_function(name, args, ret, own), args, ret)
       own ? made : @ffi[name] ||= made

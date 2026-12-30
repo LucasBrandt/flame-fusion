@@ -717,6 +717,10 @@ impl<'a> Finder<'a> {
         if !matches!(&x.kind, ExprKind::Path(_) | ExprKind::Field(_, _) | ExprKind::Index(_, _) | ExprKind::Unary(_, _)) {
             return self.value(x);
         }
+        // `c.get()` of an UnsafeCell, `o.as_ref()`: what comes of these may be made a raw pointer.
+        if matches!(kind, SelfKind::Shared | SelfKind::Mut) && has_inside(&self.ty(e), &points) {
+            self.lends(x);
+        }
         let Some(p) = self.place(x, by) else { return };
         // A Box is no step in the chain, but there may be one.
         let boxed = depth > 0 || is_box(&p.ty);
@@ -974,4 +978,8 @@ fn in_order<'a>(items: &'a [Pat], types: &[Ty]) -> Vec<(String, Ty, &'a Pat)> {
         }
     }
     out
+}
+
+fn points(t: &Ty) -> bool {
+    is_borrow(t) || ["*ptr", "NonNull", "Iter", "IterMut"].contains(&con_name(t).as_str())
 }
