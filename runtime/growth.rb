@@ -14,8 +14,20 @@ module Rust
     def self.kind(bytes) = bytes <= 1 ? 0 : (bytes <= 1024 ? 1 : 2)
 
     def held = size
-    def caps = @caps || [n = held, n, n].freeze.then { |c| frozen? ? c : hold(c) }
-    def hold(caps) = (@least = caps.min; @caps = caps)
+
+    def caps
+      return @caps if @caps
+      n = held
+      c = n == 0 ? ZERO : [n, n, n].freeze
+      frozen? ? c : hold(c)
+    end
+
+    def hold(caps)
+      a, b, c = caps
+      a = b if b < a
+      @least = c < a ? c : a
+      @caps = caps
+    end
     def heads = @heads ||= ZERO
 
     # Only a VecDeque goes round. Nobody says which of the two an Array is, but some things only happen to one.
@@ -30,8 +42,21 @@ module Rust
 
     # Makes room for `n` items in all.
     def room(n, exact = false)
-      return if n <= caps.min
-      regrow { |c, k| n <= c ? c : (exact ? n : [c * 2, n, LEAST[k]].max) }
+      return if @least && n <= @least
+      a, b, c = caps
+      return if n <= a && n <= b && n <= c
+      return regrow { |c, k| n <= c ? c : (exact ? n : [c * 2, n, LEAST[k]].max) } unless heads.equal?(ZERO)
+      # Any Vec that is filled one by one comes through here a few times.
+      a = n <= a ? a : (exact ? n : Growth.doubled(a, n, 8))
+      b = n <= b ? b : (exact ? n : Growth.doubled(b, n, 4))
+      c = n <= c ? c : (exact ? n : Growth.doubled(c, n, 1))
+      hold([a, b, c])
+    end
+
+    def self.doubled(cap, n, least)
+      cap *= 2
+      cap = n if n > cap
+      cap < least ? least : cap
     end
 
     # What extend() does when it cannot trust the iterator: whenever it is full, it asks how many
@@ -170,19 +195,21 @@ module Rust
 
   # HashMap and HashSet: a power of two of buckets, seven eighths of which may be used.
   module TableGrowth
-    def buckets = @buckets ||= HashTable.buckets_for(size)
-    def allot(n) = (@buckets = n; self)
+    def buckets = @buckets || sized(HashTable.buckets_for(size))
+    def sized(n) = (@room = HashTable.room(n); @buckets = n)
+    def allot(n) = (sized(n); self)
     def keep = dup.allot(buckets)
     def deep_dup = super.allot(buckets)
-    def initialize_copy(other) = (super; @buckets = other.buckets)
+    def initialize_copy(other) = (super; sized(other.buckets))
 
     def reserve(more)
-      full = HashTable.room(buckets)
-      @buckets = HashTable.buckets_for(Rust.fits_table([size + more, full + 1].max, 8)) if size + more > full
+      buckets
+      full = @room
+      sized(HashTable.buckets_for(Rust.fits_table([size + more, full + 1].max, 8))) if size + more > full
     end
 
-    def shrink_room(least) = @buckets = [buckets, HashTable.buckets_for([size, least].max)].min
-    def insert(*x) = (reserve(1); super)
+    def shrink_room(least) = sized([buckets, HashTable.buckets_for([size, least].max)].min)
+    def insert(*x) = (reserve(1) unless @room && size < @room; super)
     def entry(k) = (reserve(1) unless key?(k); super)
 
     def renew(k, v)

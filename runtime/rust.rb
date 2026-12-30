@@ -55,7 +55,14 @@ class Tuple < Array
   def hollow = Tuple.new(size)
   def put_in(i, x) = self[i] = x
   def look_in(i) = self[i]
-  def deep_dup = Tuple.new(map(&:deep_dup))
+  def deep_dup
+    case size
+    when 2 then Tuple[self[0].deep_dup, self[1].deep_dup]
+    when 3 then Tuple[self[0].deep_dup, self[1].deep_dup, self[2].deep_dup]
+    else Tuple.new(map(&:deep_dup))
+    end
+  end
+
   def bit_dup = Tuple.new(map(&:bit_dup))
 end
 
@@ -6742,7 +6749,9 @@ module Rust
     # something that tells what a clone made right now would start with.
     def closure(*own, &make)
       f, now = make.(*own)
-      f.define_singleton_method(:deep_dup) { Rust.closure(*now.call, &make) }
+      again = -> { Rust.closure(*now.call, &make) }
+      # (Or it is a future.)
+      f.is_a?(Proc) ? f.again = again : f.define_singleton_method(:deep_dup, &again)
       f
     end
 
@@ -6761,7 +6770,9 @@ module Rust
     # A closure is Copy if everything in it is.
     def copy_closure(*own, &make)
       f, now = make.(*own)
-      f.define_singleton_method(:deep_dup) { Rust.copy_closure(*now.call, &make) }
+      again = -> { Rust.copy_closure(*now.call, &make) }
+      return f.tap { f.again = f.copies = again } if f.is_a?(Proc)
+      f.define_singleton_method(:deep_dup, &again)
       f.singleton_class.alias_method(:copy, :deep_dup)
       f
     end
@@ -7925,7 +7936,10 @@ end
 class Proc
   # A boxed closure handed around as `&f`.
   def v = self
-  def copy = self
+  # How to make another one, for one with variables of its own: see Rust.closure and Rust.copy_closure.
+  attr_writer :again, :copies
+  def deep_dup = @again ? @again.call : self
+  def copy = @copies ? @copies.call : self
 end
 
 class Method

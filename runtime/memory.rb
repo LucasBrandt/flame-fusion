@@ -29,6 +29,7 @@ module Rust
     def most = @size || Float::INFINITY
     def deep_dup = self
     def in_place? = false
+    def whole = false # is it a plain number of so many bits?
     def handle? = false
     def unknown(why) = raise(Unsupported, "#{why}: it depends on internals Verneuil does not model")
     def parts(_value) = []
@@ -72,6 +73,9 @@ module Rust
     # (nil is what nobody has written yet: `write_bytes` into the middle of an array of u8.)
     def bytes(v) = v.nil? ? Array.new(size, 0) : [v].pack(@code).bytes
     def build(mem, at) = mem.bytes(at, size).pack("C*").unpack1(@code)
+    # A list of these as bytes, and back. (Only what is `whole` survives that: a NaN may not.)
+    def packed(list) = list.pack(@codes)
+    def unpacked(bytes) = bytes.unpack(@codes)
     # From a list of bytes or a text, unless it ends too early or something there has not been written yet.
     def read_from(list, at)
       return at + @size <= list.bytesize ? list.unpack1(@code, offset: at) : nil if list.is_a?(::String)
@@ -83,7 +87,11 @@ module Rust
   end
 
   class BigType < Type
-    def bytes(v) = Array.new(size) { |i| (v >> (8 * i)) & 0xff }
+    HALF = (1 << 64) - 1
+    def whole = true
+    def bytes(v) = [v & HALF, (v >> 64) & HALF].pack("Q2").bytes
+    def packed(list) = list.flat_map { |v| [v & HALF, (v >> 64) & HALF] }.pack("Q*")
+    def unpacked(bytes) = bytes.unpack(@name == "i128" ? "Qq" * (bytes.bytesize / 16) : "Q*").each_slice(2).map { |lo, hi| hi << 64 | lo }
     def build(mem, at)
       n = mem.bytes(at, size).each_with_index.sum { |b, i| b << (8 * i) }
       @name == "i128" ? n.as_i128 : n
@@ -698,7 +706,13 @@ module Rust
         wide, reach = nil, @widest # there are many of those
       end
       return (changing ? to_a : self).each(&) if reach + size + (wide ? wide.size : 0) >= self.size
-      (at - reach + 1).upto(at + size - 1) { |k| (slot = self[k]) && !wide&.key?(k) && yield(k, slot) }
+      k = at - reach + 1
+      stop = at + size
+      while k < stop
+        slot = self[k]
+        yield(k, slot) if slot && !wide&.key?(k)
+        k += 1
+      end
       (changing ? wide.to_a : wide).each(&) if wide
     end
   end
@@ -1070,6 +1084,8 @@ module Rust
     def store(at, type, x)
       return type.met(x) if type.sized? && type.size == 0
       return (@slots[at] = [type, Cell.new(x)]; nil) if @slots.empty? && !@over
+      slot = @slots[at]
+      return put(slot[1], type, x) if slot && !@over && type.equal?(slot[0])
       cell, t, off, exact = find(at, type)
       if cell && type.handle? && @owner.nil? && !(exact && t.same?(type)) && covering(at, type.size)&.at(1)&.loose?
         split(at, type.size)
@@ -1161,6 +1177,12 @@ module Rust
     end
 
     def bytes_only? = @slots.all? { |_, (type, _)| type.is_a?(Buffer) ? type.item.size == 1 : type.size == 1 }
+
+    # The number that is all there is in this range, as `pieces` would have it.
+    def lone(at, size)
+      type, cell = @slots[at]
+      [0, type, cell.v] if type.instance_of?(ScalarType) && type.size == size && !@over && !@laid_over
+    end
 
     # What lies in this range, in pieces as large as possible, each with where it starts there. `lossy`: half
     # a String is nothing.
@@ -1331,8 +1353,8 @@ module Rust
     def turned(type)
       return unless @memory.nil? && type.instance_of?(ArrayType) && @type.instance_of?(ArrayType) && @type.size == type.size
       have, want = @type.item, type.item
-      return unless have.instance_of?(ScalarType) && want.instance_of?(ScalarType) && have.whole && want.whole && @x.instance_of?(::Array) && !@x.include?(nil)
-      @x.pack(have.codes).unpack(want.codes)
+      return unless have.whole && want.whole && @x.instance_of?(::Array) && !@x.include?(nil)
+      want.unpacked(have.packed(@x))
     end
 
     def store(type, x)
@@ -1574,6 +1596,8 @@ module Rust
           at = at % n == 0 ? at / n : -1 if n > 1
           x = list.is_a?(::Array) ? (at < list.size ? list[at] : Mem.spare(list)&.[](at)) : list.getbyte(at) if at >= 0
           return x if x
+        elsif !@extra && (slot = @mem.slots[at]) && @type.equal?(slot[0])
+          return @mem.load(at, @type)
         elsif @type.instance_of?(ScalarType) && @type.size > 1 && at >= 0 && (list = @mem.numbers(T::U8)) # eight bytes at a time, as a usize
           x = @type.read_from(list, at)
           return x if x
@@ -1848,6 +1872,9 @@ module Rust
     def copy_from(src, n)
       @type.met(src.v) if n > 0 && @type.is_a?(OpaqueType) && @type.sized? && @type.size == 0 # there are no bytes to copy
       return if n >= 16 && copy_numbers(src, n)
+      if @type.size == 1 && n > 1 && src.mem.instance_of?(Mem) && @mem.instance_of?(Mem) && (x = src.mem.lone(src.at, n))
+        return put_pieces([x], n) # one number, a byte at a time as far as the program knows
+      end
       return copy_pieces(src, n) if @type.size == 1 && n > 1 && src.mem && @mem && !src.mem.bytes_only?
       items = (0...n).map { |i| src.add(i).then { |p| @type.size == 0 || p.mem.nil? || p.typed? ? p.peek : p.mem.pieces(p.at, @type.size) } }
       items.each_with_index { |x, i| x[0].is_a?(Array) ? add(i).put_pieces(x, @type.size) : add(i).poke(*(x.empty? ? [nil, nil] : x)) }

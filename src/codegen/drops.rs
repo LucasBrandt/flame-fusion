@@ -17,6 +17,9 @@ impl Gen {
             Ty::Con(n, args) if args.is_empty() && self.drop_memo.contains_key(n) => return self.drop_memo[n],
             _ => {}
         }
+        if self.owns_nothing(t) {
+            return false;
+        }
         let t = &peel(t);
         let key = show(t);
         if let Some(known) = self.drop_memo.get(&key) {
@@ -31,8 +34,25 @@ impl Gen {
         answer
     }
 
+    // A closure of which it is known what it holds, and nothing in there minds being dropped.
+    fn owns_nothing(&mut self, t: &Ty) -> bool {
+        let Ty::Con(n, args) = t else { return false };
+        if n != "closure" {
+            return !args.is_empty() && !matches!(mark_of(n, args), Mark::None | Mark::Shared) && n != HELD && self.owns_nothing(&args[0]);
+        }
+        let Some(Ok(held)) = args.get(1).and_then(|id| self.cx.closure_parts.get(&con_name(id))) else { return false };
+        let held = held.clone();
+        !held.iter().any(|h| has_var(h) || self.needs_drop(h))
+    }
+
+    // A pointer to a function, or a closure that owns nothing: what an expression or a pattern is, with its marks still on.
+    pub(super) fn is_idle_code(&mut self, id: usize) -> bool {
+        let t = self.cx.exact(&self.cx.types[id]);
+        is_mark(&t, "fnptr") || self.owns_nothing(&t)
+    }
+
     pub(super) fn drops_in(&mut self, t: &Ty, seen: &mut Vec<String>) -> bool {
-        if is_mark(t, "fnptr") {
+        if is_mark(t, "fnptr") || self.owns_nothing(t) {
             return false;
         }
         let t = &peel(t); // an Option<Box<D>> drops a D

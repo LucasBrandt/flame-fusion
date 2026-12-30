@@ -1089,7 +1089,8 @@ impl Gen {
                     return if fresh { self.const_value(&s, &t) } else { s };
                 }
             }
-            if let (Ty::Fn(_, _), ExprKind::Path(_), false) = (&t, &e.kind, self.needs_drop(&t)) {
+            let idle = matches!(t, Ty::Fn(_, _)) && self.is_idle_code(e.id);
+            if let (Ty::Fn(_, _), ExprKind::Path(_), false) = (&t, &e.kind, !idle && self.needs_drop(&t)) {
                 // If this is not the last time it is used, it is a copy.
                 let s = self.coerced(e);
                 if self.stateless.contains(&s) {
@@ -1101,7 +1102,7 @@ impl Gen {
             }
             // `F: Fn() + Copy` stays where it is, whatever it stands for this time.
             let promised = self.cx.tag_of(&self.cx.types[e.id]).is_some_and(|tag| self.cx.promises(&tag).iter().any(|b| is_con(b, "Copy")));
-            if self.needs_drop(&t) && !promised && !is_mark(&self.exact_ty(e), "fnptr") {
+            if !idle && self.needs_drop(&t) && !promised {
                 if let (true, ExprKind::Path(p)) = (carries_code(&t), &e.kind) {
                     // This may be a copy, too. Then the variable is used again.
                     let n = self.expr(e);
