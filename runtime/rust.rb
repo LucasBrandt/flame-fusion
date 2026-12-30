@@ -892,8 +892,10 @@ module Rust
     def cells = Array.new(@v.size) { |i| CellView.new(@v.ref_at(i)) }
     def swap_with(o) = (@v, o.v = o.v, @v; nil)
 
+    # Another one takes this one's place, with whatever it knows of borrows and locks. (Where it is stays the same.)
     def replace(other)
-      @v = other.v
+      return tap { self.v = other.v } unless other.instance_of?(self.class)
+      other.instance_variables.each { |iv| instance_variable_set(iv, other.instance_variable_get(iv)) unless iv.equal?(:@mem) || iv.equal?(:@part) }
       self
     end
 
@@ -1246,11 +1248,12 @@ module Rust
       @cell = x.is_a?(Cellular) && x.stands_in? ? x : Cell.new(x)
       @table, @tag, @traits = table, tag, traits
       # `by_cell` is :self for what the trait object itself implements: `impl Display for dyn Shape`;
-      # :value for an object that is a `&mut i32`, and so a cell already.
+      # :value for an object that is a `&mut i32`, and so a cell already; :place for a `&i32` whose methods ask where it is.
       table.each do |slot, (name, by_cell)|
         define_singleton_method(slot) do |*args, &f|
           next public_send(name, *args, &f) if by_cell == :self
           next @cell.v.public_send(name, *args, &f) unless by_cell
+          next @cell.public_send(name, *args, &f) if by_cell == :place
           Rust.on(by_cell == :value ? @cell.v : @cell) { |x, me| x.public_send(name, me, *args, &f) }
         end
       end
@@ -6977,7 +6980,7 @@ module Rust
     def ge?(a, b) = (c = a <=> b) ? c > 0 || c == 0 && !nan_in?(a) : false
     def deref(x) = x.is_a?(Cellular) ? x.v : x
     def ne(a, b) = !eq(a, b)
-    def assign(r, x) = r.is_a?(Cellular) ? r.v = x : r.replace(x)
+    def assign(r, x) = r.is_a?(Cellular) && !whole?(r, x) ? r.v = x : r.replace(x)
     def then_some(cond, x) = cond ? Some[x] : None
     def ok_or(ok, e) = ok ? Ok[nil] : Err[e]
     def ok_or_else(ok) = ok ? Ok[nil] : Err[yield]
@@ -7050,14 +7053,18 @@ module Rust
       c < 0 || (c == 0 && !range.exclude_end?)
     end
 
+    # Are these Cells of the program's, and no cells that stand for what is in them?
+    def whole?(r, x) = x.is_a?(Cell) && !x.stands_in? && r.is_a?(Cell) && !r.stands_in?
+
     def replace(r, x)
-      return r.swap(x) if r.is_a?(Cellular)
+      return r.swap(x) if r.is_a?(Cellular) && !whole?(r, x)
       old = keep(r)
       r.replace(x)
       old
     end
 
     def swap(a, b)
+      return a.replace(b.dup.tap { b.replace(a) }) && nil if whole?(a, b)
       old = a.is_a?(Cellular) ? a.v : keep(a)
       assign(a, b.is_a?(Cellular) ? b.v : b)
       assign(b, old)

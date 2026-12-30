@@ -320,6 +320,19 @@ module Rust
     end
   end
 
+  class Option
+    # For an Option that came without its place, as the `self` of an impl of std's traits does.
+    def as_mut_ref = none? ? self : Some[ref_at(0)]
+  end
+
+  class Struct
+    # What was in the other one is here now, but this one stays where it is.
+    def replace(other)
+      other.instance_variables.each { |iv| instance_variable_set(iv, other.instance_variable_get(iv)) unless iv.equal?(:@mem) || iv.equal?(:@part) }
+      self
+    end
+  end
+
   # See StructType#through.
   module Through
     def deep_dup = @through.then { |mem, at, type| type.build(mem, at) }

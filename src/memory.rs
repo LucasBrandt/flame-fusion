@@ -373,6 +373,10 @@ impl Gen {
                 if let Some(place) = n.strip_suffix(".v").filter(|n| n.starts_with("Rust.ffi_static(")) {
                     return place.to_string();
                 }
+                let given = p.is_self() && self.cx.sigs[self.def_sig].self_kind == SelfKind::Value;
+                if by_cell && given && n == "me" {
+                    return self.local_place(&n, "at", &ty);
+                }
                 if n == "me" || n == "self" || !by_cell {
                     let n = self.with_a_place(e, n);
                     return format!("Rust::Ptr.of({}, {})", n, ty);
@@ -531,6 +535,7 @@ impl Gen {
                 return s;
             }
             self.point_at(&from, &to);
+            self.hand_on_self(inner);
             return format!("Rust::Ptr.of({}, {})", s, ty);
         }
         if is_box(&from) {
@@ -608,6 +613,7 @@ impl Gen {
                 self.found.want("str".to_string()); // these may be the bytes of some text
             }
             self.point_at(&from, &x);
+            self.hand_on_self(e);
             if self.kind(&x) == Kind::Value && !self.casts_refs {
                 self.casts_refs = true;
                 self.check_boxes();

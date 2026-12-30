@@ -256,7 +256,7 @@ pub struct Gen {
     live: bool, // the next `*p` is about to be changed
     flat: bool, // whoever gets the next format_args! only wants the text
     saw_return: bool,
-    self_name: String,
+    pub self_name: String,
     rets: Vec<Ty>,
     loops: Vec<LoopCtx>,
     temp_count: usize,
@@ -391,7 +391,7 @@ impl Gen {
                 self.self_name = "this".to_string();
                 self.taken.insert("this".to_string());
                 lines.push(format!("this = {}", self.copied("self", &t)));
-            } else if f.self_is_mut && (self.kind(&t) == Kind::Value || f.body.as_ref().is_some_and(replaces_self)) {
+            } else if f.self_is_mut && (self.kind(&t) == Kind::Value || f.body.as_ref().is_some_and(replaces_self)) || self.is_placed(&t) {
                 self.self_name = "this".to_string();
                 self.taken.insert("this".to_string());
                 lines.push("this = self".to_string());

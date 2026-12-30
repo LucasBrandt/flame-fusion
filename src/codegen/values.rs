@@ -513,14 +513,14 @@ impl Gen {
             let name = con_name(&b);
             let object = name.starts_with("dyn ") && !is_own(&b);
             if is_own(&a) && object && (name == "dyn Any" || self.cx.own_trait(&name[4..]) && self.cx.implements(&a, &name[4..])) {
-                let s = if is_held(&have) { s } else { self.as_held(s, &a) }; // (that is a cell with the Box in it)
+                let s = if is_held(&have) { s } else { self.as_held(s, &a, Some(&have).filter(|_| !inside)) }; // (that is a cell with the Box in it)
                 return self.object(&s, &a, &b);
             }
             // So is a `&mut Box<T>`, which is the cell that the Box is in: see `as_object`.
             // And a `&Box<T>`, if there is an impl for references.
             if let (Ty::Ref(x) | Ty::RefMut(x), true, false) = (&a, object, matches!(have, Ty::RefMut(_))) {
                 if has_inside(x, &is_own) && self.cx.own_trait(&name[4..]) && self.cx.has_impl(&a, &name[4..]) {
-                    let s = self.as_held(s, &a);
+                    let s = if is_held(&have) { s } else { self.as_held(s, &a, Some(&have).filter(|_| !inside)) };
                     return self.object(&s, &a, &b);
                 }
             }
@@ -548,10 +548,13 @@ impl Gen {
     }
 
     // For `Box::new(&mut n)`, or `&&mut n`, as a trait object: the cell is itself the object, and not how to get at it.
-    fn as_held(&self, s: String, t: &Ty) -> String {
+    // `by` is the type of s if that is a reference to the t: then it may be a place already.
+    fn as_held(&self, s: String, t: &Ty, by: Option<&Ty>) -> String {
+        let is_cell = |by: &Ty| matches!(by, Ty::RefMut(_)) || matches!(by, Ty::Ref(_)) && self.is_placed(t);
         match behind_refs(t) {
+            _ if self.cx.low && !self.cell_types(t).is_empty() => if by.is_some_and(is_cell) { s } else { format!("Rust::Cell.temp({})", s) },
             Ty::RefMut(x) if self.kind(x) == Kind::Value => format!("Rust::Cell.temp({})", s),
-            t if is_held(t) => format!("Rust::Cell.temp({})", s),
+            t if is_held(t) => if by.is_some_and(is_cell) { s } else { format!("Rust::Cell.temp({})", s) },
             _ => s,
         }
     }
@@ -577,7 +580,7 @@ impl Gen {
         };
         if direct && matches!(object, Ty::Ref(_) | Ty::RefMut(_)) && self.cx.is_user_trait(&name[4..]) && self.cx.has_impl(&object, &name[4..]) {
             if object == *have || matches!(have, Ty::Ref(_)) {
-                s = self.as_held(s, &object);
+                s = self.as_held(s, &object, Some(have).filter(|h| **h != object));
             }
             return self.object(&s, &object, &target);
         }
@@ -948,6 +951,7 @@ impl Gen {
 
     // A by-value use. Copies are copied; anything that will be dropped is moved for real.
     pub fn val(&mut self, e: &Expr) -> String {
+        self.hand_on_self(e);
         if let Some((id, map, borrow)) = self.borrowed_key.clone() {
             if id == e.id {
                 self.borrowed_key = None;

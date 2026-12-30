@@ -924,7 +924,7 @@ impl Cx {
                 let its = |i: &usize| !cx.sigs[*i].user || !is_own(&cx.sigs[*i].self_ty) || cx.matches(&cx.sigs[*i].self_ty, &ty, &mut HashMap::new());
                 cx.under(key, &last).into_iter().filter(its).collect()
             };
-            let mut ids = if named == "Box" && self.low { under(self, "Box") } else { Vec::new() };
+            let mut ids = if named == "Box" && self.low { self.prelude("Box", &last) } else { Vec::new() };
             if ids.is_empty() {
                 ids = self.lookup(&ty, &last);
             }

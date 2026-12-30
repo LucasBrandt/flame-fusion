@@ -140,6 +140,10 @@ impl Gen {
                 return;
             }
         }
+        // `this` and `me` belong to all of the function.
+        if let Some(s) = self.scopes.first_mut().filter(|s| (ruby == "this" || ruby == "me") && !s.places.iter().any(|p| p == at)) {
+            s.places.push(at.to_string());
+        }
     }
 
     // Something looks at the variable `ruby` through a closure, and still should when the program has

@@ -1,0 +1,19 @@
+Cell { value: 1 } S { c: Cell { value: 10 }, r: RefCell { value: 2 }, m: Mutex { data: 3, poisoned: false, .. }, a: 4, o: OnceCell(5) }
+RefCell { value: 2 } S { c: Cell { value: 10 }, r: RefCell { value: 20 }, m: Mutex { data: 3, poisoned: false, .. }, a: 4, o: OnceCell(5) }
+Mutex { data: 3, poisoned: false, .. } S { c: Cell { value: 10 }, r: RefCell { value: 20 }, m: Mutex { data: 30, poisoned: false, .. }, a: 4, o: OnceCell(5) }
+4 S { c: Cell { value: 10 }, r: RefCell { value: 20 }, m: Mutex { data: 30, poisoned: false, .. }, a: 40, o: OnceCell(5) }
+OnceCell(5) S { c: Cell { value: 10 }, r: RefCell { value: 20 }, m: Mutex { data: 30, poisoned: false, .. }, a: 40, o: OnceCell(<uninit>) }
+Cell { value: 10 } RefCell { value: 20 }
+S { c: Cell { value: 0 }, r: RefCell { value: 0 }, m: Mutex { data: 30, poisoned: false, .. }, a: 40, o: OnceCell(<uninit>) }
+S { c: Cell { value: 0 }, r: RefCell { value: 0 }, m: Mutex { data: 0, poisoned: false, .. }, a: 0, o: OnceCell(<uninit>) } S { c: Cell { value: 0 }, r: RefCell { value: 0 }, m: Mutex { data: 30, poisoned: false, .. }, a: 40, o: OnceCell(<uninit>) }
+S { c: Cell { value: 0 }, r: RefCell { value: 0 }, m: Mutex { data: 30, poisoned: false, .. }, a: 40, o: OnceCell(<uninit>) } S { c: Cell { value: 0 }, r: RefCell { value: 0 }, m: Mutex { data: 0, poisoned: false, .. }, a: 0, o: OnceCell(<uninit>) }
+Cell { value: 2 } [Cell { value: 1 }, Cell { value: 7 }]
+[Cell { value: 1 }, Cell { value: 7 }]
+Cell { value: 1 } [Cell { value: 70 }, Cell { value: 7 }]
+40 70
+Cell { value: 3 } Cell { value: 4 } Cell { value: 5 }
+Cell { value: 3 } Cell { value: 8 }
+9
+RefCell { value: [1] } [RefCell { value: [] }]
+RefCell { value: [2] }
+[RefCell { value: [3] }]

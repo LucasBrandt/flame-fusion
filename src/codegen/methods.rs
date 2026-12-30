@@ -169,6 +169,23 @@ impl Gen {
         s
     }
 
+    // The `&self` for a method whose Self is a reference itself. If those are places, that is one and not what is there.
+    fn lent(&mut self, recv: &Expr, res: &Res) -> String {
+        let chain = &res.chain;
+        let own = self.cx.exact(&chain[chain.len() - 1]);
+        if self.is_placed(&own) {
+            if chain.len() == 1 {
+                return format!("{}.cell", self.place(recv, false));
+            }
+            if matches!(self.cx.full(&chain[chain.len() - 2]), Ty::Ref(_) | Ty::RefMut(_)) && self.opens(recv, res) == 0 {
+                self.hand_on_self(recv);
+                let s = self.hold(recv);
+                return self.follow(s, recv, &chain[..chain.len() - 1].to_vec());
+            }
+        }
+        self.receiver(recv, res, SelfKind::Shared)
+    }
+
     // Is this a method of what is in the Box? Then this many steps are missing in the chain.
     fn opens(&self, recv: &Expr, res: &Res) -> usize {
         let sig = &self.cx.sigs[res.callee.sig];
@@ -433,7 +450,7 @@ impl Gen {
         if self.takes_cell(callee) {
             let own = matches!(behind_refs(&self.exact_ty(recv)), Ty::RefMut(_));
             let me = if sig.self_kind == SelfKind::Shared {
-                self.receiver(recv, res, SelfKind::Shared)
+                self.lent(recv, res)
             } else if own {
                 self.val(recv)
             } else {
@@ -460,7 +477,7 @@ impl Gen {
             return format!("Rust.on({}) {{ |{}, {}| {} }}", cell, x, me, self.call_sig(callee, &x, &vals, out));
         }
         let mark = self.drop_mark();
-        let r = self.receiver(recv, res, sig.self_kind);
+        let r = if sig.self_kind == SelfKind::Shared && self.cx.low && !self.cell_types(&self.cx.exact(&callee.self_ty)).is_empty() { self.lent(recv, res) } else { self.receiver(recv, res, sig.self_kind) };
         if sig.self_kind == SelfKind::Value && res.chain.len() == 1 && !args.is_empty() {
             let mut texts = vec![r];
             for a in args {
@@ -561,6 +578,9 @@ impl Gen {
                 if wants_ref && self.kind(&holder) == Kind::Value && res.chain.len() > 1 && !self.is_placed(&holder) {
                     // `x.as_ref()` for an `x: &Option<u64>`: where the u64 is, only an x that knows its place can say.
                     self.place_type(&holder);
+                }
+                if wants_ref {
+                    self.hand_on_self(recv);
                 }
             }
         }

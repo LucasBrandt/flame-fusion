@@ -1202,6 +1202,8 @@ impl Gen {
                     // `T::get(self)` in an `impl<T: Get> Get for &mut T`: more of a reference than the method wants.
                     let more = sig.user && layers(&self.cx.full(&have)) > layers(&self.cx.full(&c.self_ty)) + (sig.self_kind != SelfKind::Value) as usize;
                     let twice = twice && sig.user && (more || !self.uses_me(&c));
+                    // The method is one of Integer's, and a reference to a number may be a cell here.
+                    let bare = matches!(&have, Ty::Ref(x) if self.is_placed(x)) && !(sig.user && (self.takes_cell(&c) || !self.cell_types(&self.cx.exact(&c.self_ty)).is_empty()));
                     let recv = match &args[0].kind {
                         // `Access::next(&mut map)`, where map is itself a `&mut Map`.
                         ExprKind::Ref(true, inner) if twice => self.val(inner),
@@ -1210,9 +1212,8 @@ impl Gen {
                             let recv = self.val(&args[0]);
                             self.coerce(recv, &strip_ref(&have), &c.self_ty)
                         }
-                        // The method is one of Integer's, and a reference to a number may be a cell here.
-                        ExprKind::Ref(false, inner) if matches!(&have, Ty::Ref(x) if self.is_placed(x)) => self.hold(inner),
-                        _ if matches!(&have, Ty::Ref(x) if self.is_placed(x)) => format!("{}.v", atom(&self.val(&args[0]))),
+                        ExprKind::Ref(false, inner) if bare => self.hold(inner),
+                        _ if bare => format!("{}.v", atom(&self.val(&args[0]))),
                         _ => self.val(&args[0]),
                     };
                     let kept = |t: &Ty| is_con(&strip_ref(t), "ManuallyDrop") && !is_con(&c.self_ty, "ManuallyDrop");
