@@ -1277,19 +1277,25 @@ module Rust
     def trusted = (@trusted = true; self)
     def trusted? = @trusted
     def indexed? = false
+    # FusedIterator: after the first None there are only more, and Fuse need not see to it.
+    def fused? = true
 
     def left = hint[0]
     alias len left
 
-    def nth_item(n)
-      n.times { DONE.equal?(x = pull) ? (return x) : toss(x) }
-      pull
+    # advance_by: goes past n items, and gives how many it lacked. What drops them all at once does it from the front.
+    def advance(n)
+      n.times { |i| DONE.equal?(x = pull) ? (return n - i) : toss(x) }
+      0
     end
 
-    def nth_back_item(n)
-      n.times { DONE.equal?(x = pull_back) ? (return x) : toss(x) }
-      pull_back
+    def advance_back(n)
+      n.times { |i| DONE.equal?(x = pull_back) ? (return n - i) : toss(x) }
+      0
     end
+
+    def nth_item(n) = n > 0 && advance(n) > 0 ? DONE : pull
+    def nth_back_item(n) = n > 0 && advance_back(n) > 0 ? DONE : pull_back
 
     # What a `for` loop does.
     def each
@@ -1308,6 +1314,16 @@ module Rust
       until DONE.equal?(x = pull_back)
         yield x
       end
+    end
+
+    # The first item, for somebody who wants all of them.
+    def head
+      x = pull
+      release if DONE.equal?(x)
+      x
+    rescue StandardError
+      release
+      raise
     end
 
     # Whoever is consumed by value drops what was not wanted.
@@ -1330,7 +1346,7 @@ module Rust
       place = in_place?
       release unless place
       Rust.in_spite(out) { |x| toss(x) } unless place && forgets?
-      release
+      release if place
       raise
     end
 
@@ -1398,9 +1414,10 @@ module Rust
     def for_each(&) = use_up(&)
 
     def reduce
-      first = pull
-      return None if DONE.equal?(first)
-      Some[fold(first) { |a, b| yield(a, b) }]
+      return None if DONE.equal?(acc = head)
+      # (While the block runs, it is the block's.)
+      use_up(-> { toss(acc) }) { |x| held, acc = acc, DONE; acc = yield(held, x) }
+      Some[acc]
     end
 
     # `good` is what going on looks like: Some, Ok or ControlFlow::Continue.
@@ -1542,8 +1559,8 @@ module Rust
 
     # On ties Rust's max keeps the last element and min keeps the first.
     def best(worse)
-      out = pull
-      return (release; None) if DONE.equal?(out)
+      out = head
+      return None if DONE.equal?(out)
       use_up(-> { toss(out) }) do |x|
         c = Rust.or_toss(self, x) { yield(out, x) }
         x, out = out, x if c == worse || (c == 0 && worse < 0)
@@ -1563,9 +1580,9 @@ module Rust
     def min_by_key(&) = best_by_key(1, &)
 
     def best_by_key(worse)
-      out = pull
-      return (release; None) if DONE.equal?(out)
-      key = Rust.or_toss(self, out) { yield(out) }
+      out = head
+      return None if DONE.equal?(out)
+      key = Rust.or_drop(-> { Rust.in_spite([-> { toss(out) }, method(:release)], &:call) }) { yield(out) }
       use_up(-> { toss_key(key); toss(out) }) do |x|
         k = Rust.or_toss(self, x) { yield(x) }
         k, key, x, out = key, k, out, x unless Rust.lt?(k, key) == (worse < 0)
@@ -1683,14 +1700,24 @@ module Rust
     end
 
     def fork
+      made = []
       instance_variables.each do |v|
         x = instance_variable_get(v)
-        instance_variable_set(v, x.deep_dup) if x.is_a?(Iter) || x.is_a?(Proc)
+        instance_variable_set(v, made.unshift(x.deep_dup)[0]) if x.is_a?(Iter) || x.is_a?(Proc)
       end
+    rescue StandardError
+      Rust.in_spite(made.grep(Iter), &:release)
+      raise
     end
 
     # `*iter = other`: from now on this object only passes things on to a copy of the other.
     def replace(other) = (@it = other.dup; extend(ByRef::Replaced); self)
+
+    # (`iter.by_ref().take(2)` in a program where nobody could tell lets go of what `iter` is, and that is not gone yet.)
+    def drop_once(x)
+      gone, @gone = @gone, true
+      Rust.drop(x) unless gone
+    end
 
     # Drops what is left of it.
     # Here and below: if dropping one panics, the others are dropped all the same.
@@ -1740,6 +1767,14 @@ module Rust
       return super if @owned
       @j = n < @j - @i ? @j - n : @i
       pull_back
+    end
+
+    def advance_back(n)
+      return super unless instance_of?(ArrayIter)
+      n = (all = n) > left ? left : n
+      @j -= n
+      Rust.in_spite((0...n).to_a) { |k| toss(@a[@j + k]) } if @owned
+      all - n
     end
 
     def simple? = instance_of?(ArrayIter) || instance_of?(CharsIter)
@@ -2433,7 +2468,8 @@ module Rust
     def left = can?(:len) ? ask(:len) : super
     def len = can?(:len) ? ask(:len) : super
     def fork = @x = @x.deep_dup
-    def release = Rust.drop(@x)
+    def fused? = false
+    def release = drop_once(@x)
   end
 
   # ---- adapters ----
@@ -2444,10 +2480,11 @@ module Rust
     def release
       @it.release
     ensure
-      Rust.drop(@f)
+      drop_once(@f)
     end
 
     def forgets? = @it.forgets?
+    def fused? = @it.fused?
 
     # The closure that looks at each item. If it panics, the item it looked at is dropped.
     def tester = @owned ? method(:test) : @f
@@ -2457,7 +2494,7 @@ module Rust
   class ByRef < Adapter
     module Proxy
       %i[pull pull_back hint left trusted? indexed? rest_array into_slice release remainder].each { |m| define_method(m) { @it.public_send(m) } }
-      %i[nth_item nth_back_item next_if_eq].each { |m| define_method(m) { |x| @it.public_send(m, x) } }
+      %i[nth_item nth_back_item advance advance_back next_if_eq].each { |m| define_method(m) { |x| @it.public_send(m, x) } }
       %i[each fold_each try_each back_each next_if next_if_map next_if_map_mut next_if_map_mut_ref].each { |m| define_method(m) { |&f| @it.public_send(m, &f) } }
       %i[peek peek_or_nil peek_mut peek_mut_ref look offset].each { |m| define_method(m) { @it.public_send(m) } }
       def replace(other) = (@it = other.dup; self)
@@ -2636,6 +2673,55 @@ module Rust
       [a[0] + b[0], hi == 0 ? ends : nil]
     end
 
+    def advance(n)
+      loop do
+        if @front
+          return 0 if (n = @front.advance(n)) == 0
+          end_of_front
+        end
+        break if @over || !(@front = outer(@it.pull))
+      end
+      return n unless @rear
+      return 0 if (n = @rear.advance(n)) == 0
+      end_of_rear
+      n
+    end
+
+    def advance_back(n)
+      loop do
+        if @rear
+          return 0 if (n = @rear.advance_back(n)) == 0
+          end_of_rear
+        end
+        break if @over || !(@rear = outer(@it.pull_back))
+      end
+      return n unless @front
+      return 0 if (n = @front.advance_back(n)) == 0
+      end_of_front
+      n
+    end
+
+    # Of each part the last; and only then does the one before it go.
+    def last
+      out = DONE
+      parts = lambda do |it|
+        x = Rust.or_toss(self, out) { it.last }
+        next if x.none?
+        old, out = out, x.unwrap
+        toss(old)
+      end
+      front, @front = @front, nil
+      parts.(front) if front
+      @it.fold_each { |x| parts.(outer(x)) } unless @over
+      @it.release
+      rear, @rear = @rear, nil
+      parts.(rear) if rear
+      DONE.equal?(out) ? None : Some[out]
+    rescue StandardError
+      release
+      raise
+    end
+
     def trusted? = @each.is_a?(::Integer) && @it.trusted?
     def release = Rust.in_spite([@it, @front, @rear].compact, &:release)
     def end_of_front = (it, @front = @front, nil; it&.release)
@@ -2665,6 +2751,8 @@ module Rust
     def initialize(it) = (@it, @n = it, 0)
     def pull = DONE.equal?(x = @it.pull) ? x : Tuple[(@n += 1) - 1, x]
     def pull_back = DONE.equal?(x = @it.pull_back) ? x : Tuple[@n + @it.left, x]
+    def advance(n) = @it.advance(n).tap { |lacks| @n += n - lacks }
+    def advance_back(n) = @it.advance_back(n)
     def nth_back_item(n) = DONE.equal?(x = @it.nth_back_item(n)) ? x : Tuple[@n + @it.left, x]
     def count = @it.count
     def trusted? = @it.trusted?
@@ -2696,6 +2784,7 @@ module Rust
 
     def trusted? = @a.trusted? && @b.trusted?
     def indexed? = @indexed
+    def fused? = @a.fused? && @b.fused?
     def release
       @a.release
     ensure
@@ -2740,6 +2829,8 @@ module Rust
     def pull_back = @it.pull
     def nth_item(n) = @it.nth_back_item(n)
     def nth_back_item(n) = @it.nth_item(n)
+    def advance(n) = @it.advance_back(n)
+    def advance_back(n) = @it.advance(n)
     def trusted? = @it.trusted?
     def left = @it.left
     def fold_each(&) = @it.back_each(&)
@@ -2770,11 +2861,36 @@ module Rust
       DONE
     end
 
+    def advance(n)
+      past = (most = n < @n ? n : @n) - @it.advance(most)
+      @n -= past
+      n - past
+    end
+
+    # So many more than it takes are there.
+    def extra = (n = @it.left - @n) > 0 ? n : 0
+
     def pull_back
       return DONE if @n == 0
-      extra = @it.left - @n
+      more = extra
       @n -= 1
-      @it.nth_back_item(extra > 0 ? extra : 0)
+      @it.nth_back_item(more)
+    end
+
+    def nth_back_item(n)
+      if @n > n
+        more = extra + n
+        @n -= n + 1
+        return @it.nth_back_item(more)
+      end
+      toss(@it.nth_back_item(@it.left - 1)) if @it.left > 0
+      DONE
+    end
+
+    def advance_back(n)
+      past = n - @it.advance_back(extra + n)
+      @n -= past
+      n - past
     end
 
     def hint
@@ -2797,8 +2913,21 @@ module Rust
     def nth_back_item(n)
       have = left
       return @it.nth_back_item(n) if n < have
-      @it.nth_back_item(have - 1) if have > 0
+      toss(@it.nth_back_item(have - 1)) if have > 0
       DONE
+    end
+
+    def advance(n)
+      past = @n + n - @it.advance(@n + n)
+      n -= past - @n if past > @n
+      @n = past < @n ? @n - past : 0
+      n
+    end
+
+    def advance_back(n)
+      most = n < left ? n : left
+      @it.advance_back(most)
+      n - most
     end
 
     def fold_each(&) = skipped && @it.fold_each(&)
@@ -2892,10 +3021,47 @@ module Rust
       [[a + b, ENDLESS[0]].min, m && n && m + n]
     end
 
+    def advance(n)
+      if @a
+        return 0 if (n = @a.advance(n)) == 0
+        end_of_a
+      end
+      @b ? @b.advance(n) : n
+    end
+
+    def advance_back(n)
+      if @b
+        return 0 if (n = @b.advance_back(n)) == 0
+        end_of_b
+      end
+      @a ? @a.advance_back(n) : n
+    end
+
+    def nth_item(n)
+      if @a
+        n = @a.advance(n)
+        x = n == 0 ? @a.pull : DONE
+        return x unless DONE.equal?(x)
+        end_of_a
+      end
+      @b ? @b.nth_item(n) : DONE
+    end
+
+    def nth_back_item(n)
+      if @b
+        n = @b.advance_back(n)
+        x = n == 0 ? @b.pull_back : DONE
+        return x unless DONE.equal?(x)
+        end_of_b
+      end
+      @a ? @a.nth_back_item(n) : DONE
+    end
+
     # One that is through is dropped, with whatever it did not give out: `rev().take(2)` leaves the rest.
     def end_of_a = (a, @a = @a, nil; a&.release)
     def end_of_b = (b, @b = @b, nil; b&.release)
     def trusted? = (@a.nil? || @a.trusted?) && (@b.nil? || @b.trusted?)
+    def fused? = (@a.nil? || @a.fused?) && (@b.nil? || @b.fused?)
     def release
       @a&.release
     ensure
@@ -2922,14 +3088,38 @@ module Rust
   end
 
   class Cycle < Iter
-    def initialize(it) = (@orig, @it = it.deep_dup, it)
-    def release = (@orig.release; @it.release)
+    def initialize(it) = (@orig, @it = Rust.or_drop(-> { it.release }) { it.deep_dup }, it)
+    def release = Rust.in_spite([@orig, @it], &:release)
 
     def pull
       x = @it.pull
       return x unless DONE.equal?(x)
-      @it = @orig.deep_dup
+      again
       @it.pull
+    end
+
+    # What the last round did not give out goes when the next one is there.
+    def again
+      old, @it = @it, @orig.deep_dup
+      old.release
+    end
+
+    def advance(n)
+      n = @it.advance(n)
+      while n > 0
+        again
+        return n if (lacks = @it.advance(n)) == n
+        n = lacks
+      end
+      n
+    end
+
+    def try_each(&f)
+      @it.try_each(&f)
+      again
+      some = false
+      @it.try_each { |x| some = true; yield x }
+      loop { again; @it.try_each(&f) } if some
     end
 
     def hint
@@ -2976,8 +3166,22 @@ module Rust
       return @it.nth_item(n) unless @peeked
       x = pull
       return x if n == 0 || DONE.equal?(x)
-      toss(x)
-      @it.nth_item(n - 1)
+      Rust.or_toss(self, x) { @it.nth_item(n - 1) }.tap { toss(x) }
+    end
+
+    def last
+      return @it.last unless @peeked
+      x = pull
+      return (release; None) if DONE.equal?(x)
+      y = Rust.or_toss(self, x) { @it.last }
+      y.some? ? (toss(x); y) : Some[x]
+    end
+
+    def count
+      return @it.count unless @peeked
+      x = pull
+      return (release; 0) if DONE.equal?(x)
+      1 + Rust.or_toss(self, x) { @it.count }.tap { toss(x) }
     end
 
     def hint
@@ -3041,7 +3245,20 @@ module Rust
       x
     end
 
-    def finish = (it, @it = @it, nil; it&.release)
+    def advance(n)
+      return n unless @it
+      @it.advance(n).tap { |lacks| finish if lacks > 0 }
+    end
+
+    def advance_back(n)
+      return n unless @it
+      @it.advance_back(n).tap { |lacks| finish if lacks > 0 }
+    end
+
+    def nth_item(n) = @it ? @it.nth_item(n).tap { |x| finish if DONE.equal?(x) } : DONE
+    def nth_back_item(n) = @it ? @it.nth_back_item(n).tap { |x| finish if DONE.equal?(x) } : DONE
+    def finish = @it&.fused? || (it, @it = @it, nil; it&.release)
+    def fused? = true
     def hint = @it ? @it.hint : [0, 0]
     def trusted? = @it.nil? || @it.trusted?
     def release = @it&.release
@@ -3106,7 +3323,8 @@ module Rust
   class Puller < Adapter
     def hint = [0, nil]
     def pull = @f.call.unwrap_or(DONE)
-    def release = Rust.drop(@f)
+    def fused? = false
+    def release = drop_once(@f)
   end
 
   # map_while and scan. A scan has some state, which its closure may get as a cell.
@@ -3115,6 +3333,7 @@ module Rust
     def initialize(it, f, state = nil, by_cell = false) = (@it, @f, @state, @by_cell = it, f, state, by_cell)
     def hint = [0, @it.hint[1]]
     def pull = DONE.equal?(x = @it.pull) ? x : ask(x).unwrap_or(DONE)
+    def fused? = false
     def ask(x) = @state ? @f.call(@by_cell ? @state : @state.v, x) : @f.call(x)
     def fold_each(&) = try_each(&)
     def try_each = @it.try_each { |x| (x = ask(x)).some? ? yield(x.unwrap) : break }

@@ -7,6 +7,7 @@
   dev/fuzz numbers 0 300   arithmetic and casts of all number types
   dev/fuzz bounds 0 300    loops and conditions on numbers near the limits of their types, and indexes near the end
   dev/fuzz impls 0 300     which impl it is, of several for types that are nearly the same: dev/fuzzers/impls.py
+  dev/fuzz iters 0 300     iterators in chains, from both ends, cut short, with a panic at each step: dev/fuzzers/iters.py
 
 Needs rustc and python3, and runs a copy of target/debug/verneuil: `cargo build` first. What differs stays in
 target/fuzz/KIND/SEED.rs. Some seeds are no valid Rust; those only count.
@@ -448,8 +449,9 @@ def run(command, seconds):
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "fuzzers"))
 sys.dont_write_bytecode = True
 from impls import Impls
+from iters import Iters
 
-KINDS = {"order": Order, "drops": Drops, "panics": Panics, "numbers": Numbers, "bounds": Bounds, "impls": Impls}
+KINDS = {"order": Order, "drops": Drops, "panics": Panics, "numbers": Numbers, "bounds": Bounds, "impls": Impls, "iters": Iters}
 ALLOW = [x for lint in ("arithmetic_overflow", "unconditional_panic", "overflowing_literals") for x in ("-A", lint)]
 
 
