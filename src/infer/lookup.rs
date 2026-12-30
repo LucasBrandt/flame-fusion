@@ -1810,6 +1810,13 @@ impl Cx {
                 t = self.raw(x);
                 chain.push(self.shallow(&t));
             }
+            let pointer = self.raw(&peel_one(&t));
+            if is_mark(&pointer, "Box") {
+                let there = self.shallow(&peel_one(&pointer));
+                chain.push(there.clone());
+                chain.dedup();
+                return Some(self.found(self.under("Any", name)[0], there, chain, false));
+            }
             let to = self.shallow(&t);
             if let (Ty::Ref(x) | Ty::RefMut(x), "as_ref") = (&to, name) {
                 let whole = self.raw(x);

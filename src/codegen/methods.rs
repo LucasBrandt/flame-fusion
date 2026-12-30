@@ -237,7 +237,8 @@ impl Gen {
             return self.cell_at(recv, &res.chain);
         }
         let s = self.hold(recv);
-        let outer = std::mem::replace(&mut self.writing, true);
+        let by_mut = self.cx.sigs[res.callee.sig].self_kind == SelfKind::Mut;
+        let outer = std::mem::replace(&mut self.writing, by_mut);
         let s = self.follow(s, recv, &res.chain);
         self.writing = outer;
         format!("{}{}", s, ".v".repeat(steps - 1))

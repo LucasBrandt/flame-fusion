@@ -47,6 +47,7 @@ impl Cx {
             Ty::Con(n, of) if n == "Pin" => match self.raw(&of[0]) {
                 Ty::Ref(_) => name == "get_ref" || name == "as_ref",
                 Ty::RefMut(_) => name != "get_ref",
+                t if is_mark(&t, "Box") => name == "as_ref" || name == "as_mut",
                 Ty::Con(_, _) => false,
                 _ => true,
             },

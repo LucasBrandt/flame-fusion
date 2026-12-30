@@ -531,7 +531,14 @@ impl Gen {
         if within.as_ref() == Some(&want) {
             return s;
         }
-        let have = self.exact_ty(e);
+        let mut have = self.exact_ty(e);
+        if is_dyn(&strip(&want)) || ["Future", "Iter"].contains(&con_name(&strip(&want)).as_str()) {
+            // The object is one of this very type, with the Pins in it.
+            have = uncovered(&self.cx.exact(&self.cx.types[e.id]));
+            if is_mark(&have, "Pin") && is_mark(&self.cx.exact(&self.cx.expect[&e.id]), "Pin") {
+                have = peel_one(&have);
+            }
+        }
         // Only `dyn Any` can tell that something is pinned, a `dyn Error + Send`, or this closure.
         let named = self.cx.exact(&self.cx.types[e.id]);
         let pinned = if con_name(&strip(&want)) == "dyn Any" { if want == strip(&want) { Some(named) } else { behind(&named) } } else { None };

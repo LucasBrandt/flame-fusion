@@ -187,6 +187,21 @@ pub fn unnamed(t: &Ty) -> Ty {
     }
 }
 
+// The same for what is around a type, which itself stays as it is: its class is called by all that it is made of.
+pub fn uncovered(t: &Ty) -> Ty {
+    match t {
+        Ty::Ref(x) => ref_to(uncovered(x)),
+        Ty::RefMut(x) => mut_to(uncovered(x)),
+        Ty::Con(n, args) => match mark_of(n, args) {
+            Mark::Quiet => uncovered(&args[0]),
+            _ if n == "also" || n == "atomic" => uncovered(&args[0]),
+            Mark::Own | Mark::Shared => Ty::Con(n.clone(), vec![uncovered(&args[0])]),
+            _ => t.clone(),
+        },
+        _ => t.clone(),
+    }
+}
+
 // Of a Vec and a slice, one and one. Most of the checker takes them for the same.
 pub fn other_list(a: &Ty, b: &Ty) -> bool {
     match (a, b) {
