@@ -1890,11 +1890,10 @@ impl Gen {
         let macro_name = if s.shape == Shape::Named { "fields" } else { "tuple_fields" };
         let head = format!("class {} < Rust::Struct\n  {} {}", type_name(&s.name), macro_name, names.join(", "));
         let head = head.trim_end().to_string();
-        let raw = match s.name.rfind("::") {
-            Some(i) => &s.name[i + 2..],
-            None => s.name.as_str(),
-        };
-        let raw = raw.trim_start_matches("r#");
+        // (Not what it is called here: with a `const X` next to it, a `struct X` is `X_2`.)
+        let homes = &self.cx.homes.paths;
+        let own = homes.get(&s.name).unwrap_or(&s.name);
+        let raw = own.rsplit("::").next().unwrap().trim_start_matches("r#");
         let head = if type_name(&s.name).trim_start_matches("Std::") == raw { head } else { format!("{}\n  named_in_rust \"{}\"", head, raw) };
         let head = if self.splits_order(&s.name) { format!("{}\n  include Rust::SplitOrder", head) } else { head };
         match written_names(&s.fields) {

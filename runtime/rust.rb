@@ -279,13 +279,13 @@ module Rust
       @field_names, @positional = names, positional
       kind = Fields.kinds = (Fields.kinds || 0) + 1
       ivars = names.map { |n| "@#{n}" }
-      own = readable && names.any? ? names - ::Object.instance_methods - Value.instance_methods : []
+      own = readable && names.any? ? names - ::Object.instance_methods - Value.instance_methods - %i[deconstruct replace order_key] : []
       args = positional ? names.map { |n| "arg#{n}" } : names # `_1` is reserved as a parameter name
       params = positional ? args.join(", ") : names.map { |n| "#{n}:" }.join(", ")
       class_eval <<~RUBY, __FILE__, __LINE__ + 1
         #{"attr_reader #{own.map(&:inspect).join(", ")}" unless own.empty?}
         #{"attr_writer #{names.map(&:inspect).join(", ")}" unless names.empty?}
-        def self.[](#{params}) = allocate.__init(#{args.join(", ")})
+        def self.[](#{params}) = self.allocate.__init(#{args.join(", ")})
         def __init(#{args.join(", ")})
           #{ivars.zip(args).map { |iv, a| "#{iv} = #{a}" }.join("; ")}
           self

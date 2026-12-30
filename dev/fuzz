@@ -9,6 +9,7 @@
   dev/fuzz impls 0 300     which impl it is, of several for types that are nearly the same: dev/fuzzers/impls.py
   dev/fuzz iters 0 300     iterators in chains, from both ends, cut short, with a panic at each step: dev/fuzzers/iters.py
   dev/fuzz places 0 300    `&mut` into all kinds of things, swapped, replaced and split; slices, text and indexes: dev/fuzzers/places.py
+  dev/fuzz names 0 300     things called like each other, like Ruby's, or like what the compiler makes up: dev/fuzzers/names.py
 
 Needs rustc and python3, and runs a copy of target/debug/verneuil: `cargo build` first. What differs stays in
 target/fuzz/KIND/SEED.rs. Some seeds are no valid Rust; those only count.
@@ -452,8 +453,9 @@ sys.dont_write_bytecode = True
 from impls import Impls
 from iters import Iters
 from places import Places
+from names import Names
 
-KINDS = {"order": Order, "drops": Drops, "panics": Panics, "numbers": Numbers, "bounds": Bounds, "impls": Impls, "iters": Iters, "places": Places}
+KINDS = {"order": Order, "drops": Drops, "panics": Panics, "numbers": Numbers, "bounds": Bounds, "impls": Impls, "iters": Iters, "places": Places, "names": Names}
 ALLOW = [x for lint in ("arithmetic_overflow", "unconditional_panic", "overflowing_literals") for x in ("-A", lint)]
 
 

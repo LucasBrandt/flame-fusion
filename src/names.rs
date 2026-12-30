@@ -134,7 +134,7 @@ pub fn char_lit(c: char) -> String {
 fn is_keyword(name: &str) -> bool {
     [
         "alias", "and", "begin", "BEGIN", "case", "class", "def", "do", "end", "END", "ensure", "module", "next",
-        "__FILE__", "__LINE__", "__ENCODING__", "nil", "not", "or", "redo", "rescue", "retry", "then", "undef", "unless", "until", "when", "yield", "defined",
+        "__FILE__", "__LINE__", "__ENCODING__", "nil", "not", "or", "redo", "rescue", "retry", "then", "undef", "unless", "until", "when", "yield", "defined", "elsif",
         "__method__", "raise", "catch", "throw", "puts", "print", "method", "lambda", "proc", "it", "self", "super",
         "exit", "in", "if", "else", "for", "while", "return", "break", "true", "false",
     ]
@@ -164,7 +164,9 @@ pub fn ident(name: &str) -> String {
 pub fn is_object_method(name: &str) -> bool {
     [
         "bit_dup", "clamp", "class", "clone", "cmp", "deep_dup", "define_singleton_method", "discr_key", "display", "dup", "enum_for",
-        "extend", "fmt", "fmt_debug", "freeze", "hash", "hash_into", "inspect", "instance_eval", "instance_exec", "instance_variable_get",
+        "extend", "fmt", "fmt_debug", "freeze", "hash", "hash_into", "inspect", "instance_eval",
+        "allocate", "deconstruct", "deconstruct_keys", "order_key", "replace",
+        "initialize", "initialize_clone", "initialize_copy", "initialize_dup", "respond_to_missing", // private, whoever writes them "instance_exec", "instance_variable_get",
         "instance_variable_set", "instance_variables", "itself", "method", "methods", "move_out", "object_id", "partial_cmp",
         "private_methods", "protected_methods", "public_method", "public_methods", "public_send", "ref_at",
         "remove_instance_variable", "send", "singleton_class", "singleton_method", "singleton_methods", "source", "tap", "then",
@@ -188,7 +190,8 @@ pub fn method_ident(name: &str) -> String {
         "instance_eval", "class_eval", "source", "cmp", "partial_cmp", "fmt", "fmt_debug", "hash_into", "discr_key", "root", "cmp_", "is_a", "const_get", "superclass", "ancestors", "enum_for", "to_enum", "source_default",
     ];
     let name = name.trim_start_matches("r#");
-    if taken.contains(&name) || is_keyword(name) { format!("{}_", name) } else { name.to_string() }
+    let numbered = name.len() == 2 && name.starts_with('_') && name.ends_with(|c: char| c.is_ascii_digit()); // `_1` is what a block is given
+    if numbered || taken.contains(&name) || is_keyword(name) { format!("{}_", name) } else { name.to_string() }
 }
 
 pub const RUNTIME: &str = include_str!("../runtime/rust.rb");
