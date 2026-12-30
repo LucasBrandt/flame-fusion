@@ -1164,6 +1164,7 @@ module Rust
         end
         new(mem, 0, type)
       when Guard then of(x.cell, type)
+      when Mutex, RwLock then of(x.inside, type)
       # `&UnsafeCell<[i32]>`: a pointer to what is inside needs the length, and the list keeps its place.
       when ->(c) { type.is_a?(SliceType) && c.is_a?(Cellular) && c.v.is_a?(Array) } then of(x.v, type)
       when Slice

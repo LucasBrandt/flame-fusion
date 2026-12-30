@@ -1,0 +1,6 @@
+Mutex { data: 4, poisoned: false, .. }
+RwLock { data: 12, poisoned: false, .. } 12
+OnceLock(4)
+OnceCell(4)
+Cell { value: 3 }
+Mutex { data: "ab", poisoned: false, .. }

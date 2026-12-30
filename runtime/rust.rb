@@ -730,7 +730,7 @@ module Rust
     def get_mut = v
     def get_mut_ref = self
     # What is in here as something of its own, that does not show as a Mutex or whatever this is.
-    def inside = Ref.new(-> { v }, ->(x) { self.v = x })
+    def inside = FieldRef.new(self, :@v)
 
     # For `&mut &[T]`: cut a piece off the slice, and move the slice along.
     def split_off_part(range, mut)
