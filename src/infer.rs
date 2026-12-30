@@ -1163,7 +1163,12 @@ impl Cx {
                 return true;
             }
         }
-        let found = self.impls_for(&of, &name, &args);
+        let mut found = self.impls_for(&of, &name, &args);
+        if found.len() > 1 && is_con(&strip(&of), "Future") {
+            // A future is written like a `dyn Future` here, so an impl for `Box<dyn Future<Output = T>>` fits as well as one
+            // for `Box<F>`, and both say the same about T.
+            found.retain(|i| !is_con(&strip(&i.self_ty), "Future"));
+        }
         if let (true, true, Ty::RefMut(to)) = (moves_bytes(&name), found.is_empty(), &of) {
             // `&mut W` writes where W does. In a Vec, that takes bytes.
             return self.settled_by(&to.clone(), tr);
@@ -1248,6 +1253,14 @@ impl Cx {
                         }
                     }
                     self.pending.push(Pending::Bound(t, bound));
+                } else if n != "Iterator" && n != "IntoIterator" {
+                    // `impl<T, F: Future<Output = T>> Tr<T> for Box<F>`
+                    for x in a.iter() {
+                        if let (Ty::Con(name, want), true) = (x, is_binding(x)) {
+                            let (t, want) = (self.holes(&subst(&t, &map)), self.holes(&subst(&want[0], &map)));
+                            self.pending.push(Pending::Assoc(t, name[1..].to_string(), None, want));
+                        }
+                    }
                 }
             }
         }

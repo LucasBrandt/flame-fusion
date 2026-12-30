@@ -726,6 +726,7 @@ module Rust
       return Slice.new(Ptr.new(self, at, type.item), 0, type.count) if live && !exact && cell && type.is_a?(ArrayType) && type.item.plain? && !type.item.in_place? && !@slots[0]&.first.is_a?(Buffer)
       return t.same?(type) ? cell.v : type.from(t.pointer(cell.v)) if exact
       return alias_of(cell, t, off, type) if cell && type.is_a?(RawType)
+      return cell.v.waker if cell && type.name == "Waker" && cell.v.is_a?(RawWaker) # which is all there is in a Waker
       return View.new(cell.v, t).then { |view| type.build(view, off) } if cell && !type.in_place?
       x = type.build(self, at)
       return x unless type.in_place?
@@ -1376,10 +1377,26 @@ module Rust
     def same_place?(o)
       return addr == o.addr if @mem.nil? || o.mem.nil?
       return @at == o.at if @mem.equal?(o.mem)
+      if @type.same?(o.type) && !@type.in_place? && (same = one_object?(o)) != nil
+        return same
+      end
       settle
       o.settle
       a, b = place, o.place
       a[0].equal?(b[0]) ? a[1] == b[1] : addr == o.addr
+    end
+
+    # References to values of enums that somebody has been given without their places: `list.iter().map(|(x, _)| x)`.
+    # What has a text or a struct inside is never shared between copies, so one object is in one place. nil: cannot tell.
+    def one_object?(o)
+      x, y = v, o.v
+      return unless x.is_a?(Enum) && y.is_a?(Enum)
+      return lost? || o.lost? ? false : nil unless x.equal?(y)
+      true if copied_whole?(x)
+    end
+
+    def copied_whole?(x)
+      x.deconstruct.any? { |part| part.is_a?(::String) || part.is_a?(::Array) || part.is_a?(Struct) || part.is_a?(Enum) && copied_whole?(part) }
     end
 
     def ==(o) = o.is_a?(Ptr) && same_place?(o) && (wide? || @extra.is_a?(Integer) ? @extra == o.extra : !@extra || !o.extra || @extra.type.equal?(o.extra.type))
