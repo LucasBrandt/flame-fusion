@@ -2787,7 +2787,29 @@ module Rust
         toss(x)
         n -= 1
       end
-      @it.nth_item((n + 1) * @step - 1)
+      return @it.nth_item((n + 1) * @step - 1) if (n + 1) * @step < 1 << 64
+      far(n)
+    end
+
+    # In steps that a usize can say. Somebody's own iterator sees them.
+    def far(n)
+      most = (1 << 64) - 1
+      step = @step
+      if n == most
+        x = @it.nth_item(step - 1)
+        return x if DONE.equal?(x)
+        toss(x)
+      else
+        n += 1
+      end
+      until n * step <= most
+        by_n, by_step = most / n * n, most / step * step
+        by_n > by_step ? step -= most / n : n -= most / step
+        x = @it.nth_item([by_n, by_step].max - 1)
+        return x if DONE.equal?(x)
+        toss(x)
+      end
+      @it.nth_item(n * step - 1)
     end
 
     def last_gap

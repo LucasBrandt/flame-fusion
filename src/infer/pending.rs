@@ -380,9 +380,15 @@ impl Cx {
             return;
         }
         let mut found = Vec::new();
-        for i in self.impls.get("Iterator").unwrap_or(&Vec::new()) {
+        for i in self.impls.get("Iterator").cloned().unwrap_or_default() {
             let mut map = HashMap::new();
             if self.matches(&i.self_ty, &whole, &mut map) {
+                for g in &i.bounds {
+                    // The T of `impl<L: Iterator<Item = T>, R: Iterator<Item = T>, T> Iterator for Either<L, R>`
+                    if !map.contains_key(&g.name) {
+                        map.insert(g.name.clone(), self.fresh());
+                    }
+                }
                 for (t, b) in bounds_in(&i.bounds) {
                     if let Ty::Con(n, args) = &b {
                         if (n == "Iterator" || n == "IntoIterator") && !args.is_empty() {
