@@ -1,0 +1,6 @@
+"/usr/bin/cc" "cc"
+"cc" "/usr/bin/cc" "/usr/bin/cc/x"
+"a/b" "a/c" "z"
+"w" "w2" "w3" "w3"
+"t"
+Some("/usr/bin/cc") Some("cc")
