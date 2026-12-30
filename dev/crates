@@ -70,6 +70,8 @@ def check(name, version, flags)
   truth, lock = %w[cargo lock].map { |x| File.join(REFERENCE, "#{name}-#{version}.#{x}") }
   known = File.exist?(truth) && File.exist?(lock)
   return [name, version, {}, {}, "NOT RUN"] if LANDING && !known
+  # Named, because a manifest can say `test = false` of a crate's own unit tests: cargo and we run the same ones.
+  kinds = flags.intersect?(%w[--lib --test]) ? [] : %w[--lib --tests --bins]
   source = Registry.source(name, version) # also if there is a copy: a landing wants it in the cache
   FileUtils.cp_r(source, dir) unless File.exist?(dir)
   File.write(File.join(dir, "Cargo.toml"), "\n[workspace]\n", mode: "a") unless File.read(File.join(dir, "Cargo.toml")).include?("[workspace")
@@ -78,13 +80,13 @@ def check(name, version, flags)
     FileUtils.cp(lock, File.join(dir, "Cargo.lock"))
   else
     # All of this runs in one slot, so cargo must not take every core for itself.
-    File.write(truth, run({ "CARGO_BUILD_JOBS" => "2", "RUST_TEST_THREADS" => "2", "CARGO_TARGET_DIR" => File.join(HOME, "native"), "RUSTFLAGS" => "--cap-lints=warn" }, "cargo", "test", "--no-fail-fast", *(flags.intersect?(%w[--lib --test]) ? [] : %w[--lib --tests --bins]), *flags, dir:, limit: 600))
+    File.write(truth, run({ "CARGO_BUILD_JOBS" => "2", "RUST_TEST_THREADS" => "2", "CARGO_TARGET_DIR" => File.join(HOME, "native"), "RUSTFLAGS" => "--cap-lints=warn" }, "cargo", "test", "--no-fail-fast", *kinds, *flags, dir:, limit: 600))
     FileUtils.cp(File.join(dir, "Cargo.lock"), lock)
   end
   want = results(File.read(truth))
   env = { "CARGO_HOME" => NOWHERE, "CARGO_BUILD_JOBS" => "2", "VERNEUIL_TEST_LIMIT" => TEST.to_s, "VERNEUIL_TESTS_CPU" => CPU.to_s, "VERNEUIL" => File.expand_path(ENV["VERNEUIL"] || File.join(ROOT, "target/debug/verneuil")) }
   started = Time.now
-  said = run(env, RbConfig.ruby, File.join(ROOT, "bin/verneuil-cargo"), "test", "--keep-going", "--build-code", *(["--offline"] if LANDING), *flags, *ONLY[name], *(["--", "--exact", *SKIP[name].flat_map { |t| ["--skip", t] }] if SKIP[name]), dir:, limit: HANG)
+  said = run(env, RbConfig.ruby, File.join(ROOT, "bin/verneuil-cargo"), "test", "--keep-going", "--build-code", *(["--offline"] if LANDING), *(ONLY[name] || kinds), *flags, *(["--", "--exact", *SKIP[name].flat_map { |t| ["--skip", t] }] if SKIP[name]), dir:, limit: HANG)
   File.write("#{dir}.ruby", said)
   said << format("took %.0f s\n", Time.now - started)
   return [name, version, {}, {}, "NOT RUN"] if LANDING && said.include?("is needed, but --offline was given")

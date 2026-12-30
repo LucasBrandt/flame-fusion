@@ -25,7 +25,7 @@ pub struct Missing(pub String);
 // What `for`, `?`, operators, `println!` and so on come down to. Only here to save time.
 const ASKED: &[&str] = &[
     "add", "sub", "mul", "div", "rem", "neg", "not", "eq", "ne", "cmp", "partial_cmp", "lt", "le", "gt", "ge", "fmt", "clone", "drop", "deref",
-    "deref_mut", "index", "index_mut", "into_iter", "iter", "iter_mut", "next", "borrow", "borrow_mut", "as_ref", "as_mut", "from", "into", "to_string",
+    "deref_mut", "index", "index_mut", "into_iter", "into_iter_itself", "iter", "iter_mut", "next", "borrow", "borrow_mut", "as_ref", "as_mut", "from", "into", "to_string",
     "default", "hash", "source", "write_str", "write_fmt", "call", "call_mut", "call_once", "poll",
     "add_assign", "sub_assign", "mul_assign", "div_assign", "rem_assign", "bitand", "bitor", "bitxor", "shl", "shr", "bitand_assign", "bitor_assign",
     "bitxor_assign", "shl_assign", "shr_assign", "fmt_Debug", "fmt_Display", "fmt_LowerHex", "fmt_UpperHex", "fmt_Octal", "fmt_Binary",

@@ -600,6 +600,17 @@ impl Cx {
         self.is_user(&con_name(&self.shallow(x))) && self.has_impl(&t, "Iterator") && !self.has_impl(x, "Iterator")
     }
 
+    // `impl<I: Iterator> IntoIterator for I`: the program's own iterators, and a `&mut` to one, are what `into_iter` gives.
+    // (All of std's are one type here anyway.)
+    pub(super) fn iterates_itself(&self, t: &Ty) -> bool {
+        let t = self.shallow(t);
+        let own = match &t {
+            Ty::RefMut(x) => self.shallow(x),
+            _ => t.clone(),
+        };
+        self.is_user(&con_name(&own)) && (self.has_impl(&t, "Iterator") || own != t && self.has_impl(&own, "Iterator"))
+    }
+
     // `Visitable<NodeId = N>`, where NodeId belongs to a supertrait: which one?
     pub(super) fn declares(&self, tr: &str, name: &str) -> Option<String> {
         let def = self.traits.get(tr)?;
@@ -732,6 +743,7 @@ impl Cx {
                 _ => None,
             },
             "IntoFuture" => Some(t.clone()),
+            "IntoIter" if self.iterates_itself(&t) => Some(t.clone()),
             "Item" | "IntoIter" => {
                 let item = self.item_of(&t)?;
                 Some(if name == "Item" { item } else { con1("Iter", item) })

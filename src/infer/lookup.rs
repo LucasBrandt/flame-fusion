@@ -1481,6 +1481,13 @@ impl Cx {
                     let iterable = (is_range(&cur) && self.item_of(&cur).is_some()) || self.has_impl(&cur, "Iterator") || con_name(&cur).starts_with("dyn ") && self.item_of(&cur).is_some() || is_con(&cur, "Receiver") && name == "into_iter";
                     if iterable && !self.prelude("Iter", name).is_empty() {
                         self.wrapped_items(&cur); // `Either::Right(iter::empty())` has the items of the left
+                        if name == "into_iter" && self.iterates_itself(&cur) {
+                            // (`(&mut it).into_iter()` is the `&mut`.)
+                            let n = if chain.len() > 1 && matches!(self.shallow(&chain[chain.len() - 2]), Ty::RefMut(_)) { chain.len() - 1 } else { chain.len() };
+                            chain.truncate(n);
+                            let t = self.shallow(&chain[n - 1]);
+                            return Some(self.found(self.under("Any", "into_iter_itself")[0], t, chain, false));
+                        }
                         let item = self.item_of(&cur).unwrap();
                         let sig = self.prelude("Iter", name)[0];
                         return Some(self.found(sig, con1("Iter", item), chain, true));

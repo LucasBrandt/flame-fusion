@@ -70,7 +70,7 @@ USAGE = <<~TEXT
 
     -o FILE                 where to write the Ruby (- for stdout)
     -p, --package NAME      one member of a workspace
-    --bin NAME, --example NAME, --lib, --test NAME
+    --bin NAME, --example NAME, --lib, --test NAME, --tests, --bins
     --features A,B          --all-features, --no-default-features
     --build-scripts         allow build.rs of this package and its dependencies to run
     --build-code            allow that, and procedural macros from crates.io, which are
@@ -500,7 +500,7 @@ Dep = Struct.new(:key, :name, :req, :path, :optional, :defaults, :features, :kin
   def extern = key.tr("-", "_")
 end
 
-Target = Struct.new(:kind, :name, :path, :harness, :needs, :edition, :proc_macro, keyword_init: true)
+Target = Struct.new(:kind, :name, :path, :harness, :tested, :needs, :edition, :proc_macro, keyword_init: true)
 
 class Package
   SECTIONS = { "dependencies" => :normal, "dev-dependencies" => :dev, "dev_dependencies" => :dev, "build-dependencies" => :build, "build_dependencies" => :build }.freeze
@@ -613,8 +613,8 @@ class Package
   end
 
   def add_target(kind, name, path, spec, macro = false)
-    harness = spec.fetch("harness", true) && spec.fetch("test", true)
-    @targets << Target.new(kind:, name:, path:, harness:, needs: spec["required-features"] || [], edition: (spec["edition"] || edition).to_i, proc_macro: macro)
+    harness, tested = %w[harness test].map { |k| spec.fetch(k, true) }
+    @targets << Target.new(kind:, name:, path:, harness:, tested:, needs: spec["required-features"] || [], edition: (spec["edition"] || edition).to_i, proc_macro: macro)
   end
 end
 
@@ -1134,6 +1134,7 @@ def options(args)
     when "-p", "--package" then o[:package] = args.shift
     when "--bin", "--example", "--test" then o[:pick] << [a[2..].to_sym, args.shift]
     when "--lib" then o[:pick] << [:lib, nil]
+    when "--tests", "--bins" then o[:pick] << [a[2..].to_sym, nil]
     when "--features" then o[:features] += args.shift.split(/[ ,]+/)
     when "--all-features" then o[:all_features] = true
     when "--no-default-features" then o[:no_default] = true
@@ -1157,12 +1158,20 @@ end
 
 def choose_targets(plan, o)
   root = plan.root
-  if o[:pick].any?
-    return o[:pick].map { |kind, name| root.targets.find { |t| t.kind == kind && (name.nil? || t.name == name) } || stop("#{root.name} has no #{kind} #{name}") }
-  end
   on = plan.graph(o[:command] == "test")[1].on[root.id]
   usable = root.targets.select { |t| t.needs.all? { |f| on[f] } }
-  return usable.select { |t| t.harness && t.kind != :example } if o[:command] == "test"
+  tests = usable.select { |t| t.harness && t.tested && t.kind != :example }
+  if o[:pick].any?
+    # Whoever is asked for by kind is tested even if the manifest says `test = false`, as with cargo.
+    return o[:pick].flat_map do |kind, name|
+      case kind
+      when :tests then tests
+      when :bins then usable.select { |t| t.kind == :bin && t.harness }
+      else [root.targets.find { |t| t.kind == kind && (name.nil? || t.name == name) } || stop("#{root.name} has no #{kind} #{name}")]
+      end
+    end.uniq
+  end
+  return tests if o[:command] == "test"
   bins = usable.select { |t| t.kind == :bin }
   bins = bins.select { |t| t.name == root["default-run"] } if root["default-run"]
   stop "#{root.name} has several binaries; pick one with --bin: #{bins.map(&:name).join(", ")}" if bins.size > 1 && o[:command] == "run"

@@ -45,7 +45,7 @@ pub fn is_known(sig: &Sig) -> bool {
 #[rustfmt::skip]
 const KNOWN: [(&str, &str); 68] = [
     ("Any", "itself add sub mul div rem bitand bitor bitxor shl shr add_assign sub_assign mul_assign div_assign rem_assign bitand_assign \
-        bitor_assign bitxor_assign shl_assign shr_assign borrow_mut clone_from into into_future map_unchecked try_into try_from max min as_mut get_mut clamp \
+        bitor_assign bitxor_assign shl_assign shr_assign borrow_mut clone_from into into_future into_iter_itself map_unchecked try_into try_from max min as_mut get_mut clamp \
         downcast_mut downcast"),
     ("String", "from from_iter retain extend"),
     ("Vec", "as_mut windows_mut array_windows_mut first_chunk_mut last_chunk_mut split_first_chunk_mut split_last_chunk_mut as_mut_array as_chunks_unchecked_mut \

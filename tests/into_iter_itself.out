@@ -1,0 +1,23 @@
+[Down from 3] 2
+[Down from 2] 1
+[Down from 1] 0
+[Down from 0] Some(1)
+[Up from 1 to 3] 2
+[Up from 2 to 3] 3
+[Up from 3 to 3] Some("3")
+&mut Up from 3 to 3 is gone
+[&mut Up from 0 to 9] 1
+[&mut Up from 1 to 9] 2
+Some(true)
+&mut Up from 2 to 9
+Some(3)
+Up from 3 to 9
+&mut Up from 3 to 9 is gone
+Up from 3 to 9
+Down from 7
+(7, None)
+&mut Up from 2 to 4 is gone
+&mut Up from 4 to 4 is gone
+[6, 8]
+Some(1) Some(6)
+Some(1)
