@@ -1715,7 +1715,10 @@ module Rust
     # The Rc whose contents this points at.
     def owner
       nowhere! if @mem.nil?
-      @mem.rc || raise(Unsupported, "this pointer did not come from Rc::into_raw")
+      rc = @mem.rc || raise(Unsupported, "this pointer did not come from Rc::into_raw")
+      return rc if !@extra.is_a?(Integer) || !wide? || !rc.v.is_a?(Array) || rc.v.size == @extra
+      # Of what takes no room there can be any number.
+      RcView.new(rc, @type.item.size == 0 ? Array.new(@extra) { rc.v[0] } : v)
     end
 
     def code = @mem&.code || raise(Unsupported, "this is not a pointer to a function")
