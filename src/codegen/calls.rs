@@ -1153,6 +1153,8 @@ impl Gen {
                                 }
                             }
                             self.modest = !args.is_empty() && self.is_modest(&args[0]);
+                            // The kind of a Lazy is only a mark.
+                            let out = if sig.name == "default" && is_con(&out, "Lazy") { self.cx.exact(&self.cx.types[e.id]) } else { out.clone() };
                             let mut made = if args.len() > sig.params.len() { self.with_more(&sig, args, &vals, e.line) } else { self.static_call(&c, &vals, &out, e.line) };
                             if made.contains(", :rc, ") && is_arc(&self.cx.exact(&self.cx.types[e.id])) {
                                 made = made.replace(", :rc, ", ", :arc, "); // each has its own lines in std

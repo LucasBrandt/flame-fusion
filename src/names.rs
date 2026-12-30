@@ -369,7 +369,7 @@ pub fn core_class(name: &str) -> String {
         "bool" => "Rust::Bool",
         "*ptr" | "NonNull" => "Rust::Ptr",
         "UnsafeCell" => "Rust::Cell",
-        "Lazy" => "Rust::LazyLock",
+        "Lazy" => "Rust::Lazy",
         "Thread" => "Rust::ThreadHandle",
         "SyncSender" => "Rust::SyncSender",
         _ if name.starts_with("Atomic") => "Rust::Atomic",

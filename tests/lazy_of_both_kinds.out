@@ -1,0 +1,28 @@
+LazyCell(<uninit>) LazyLock(<uninit>)
+made
+made
+LazyCell(Mutex { data: Loud(43), poisoned: false, .. }) LazyLock(Mutex { data: Loud(44), poisoned: false, .. })
+cell
+Both { cell: LazyCell(<uninit>), lock: LazyLock(<uninit>) }
+made
+made
+Loud(42) 42
+Both {
+    cell: LazyCell(
+        Loud(
+            42,
+        ),
+    ),
+    lock: LazyLock(
+        Loud(
+            42,
+        ),
+    ),
+}
+made
+made
+42 42
+true
+true
+true
+true

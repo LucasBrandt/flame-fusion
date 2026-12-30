@@ -1,0 +1,13 @@
+
+thread 'main' panicked at tests/lazy_of_both_kinds.rs:46:47:
+no
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/lazy_of_both_kinds.rs:47:49:
+never
+
+thread 'main' panicked at std:core/src/cell/lazy.rs:386:5:
+LazyCell instance has previously been poisoned
+
+thread 'main' panicked at std:std/src/sync/lazy_lock.rs:475:5:
+LazyLock instance has previously been poisoned

@@ -82,7 +82,7 @@ pub fn mark_of(name: &str, args: &Vec<Ty>) -> Mark {
         "Box" | "AssertUnwindSafe" | HELD => Mark::Own,
         "Arc" | "ArcWeak" => Mark::Shared,
         "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" => Mark::Code,
-        "Pin" | "also" => Mark::Quiet,
+        "Pin" | "also" | "LazyCell" | "LazyLock" => Mark::Quiet,
         _ => Mark::None,
     }
 }
@@ -409,6 +409,8 @@ pub fn mut_to(t: Ty) -> Ty {
 // Every parameter as `_`, and what belongs to one (`I::Item`) as well.
 pub fn blank_params(t: &Ty) -> Ty {
     match t {
+        // One type here, though these say which it was.
+        Ty::Con(n, args) if (n == "LazyCell" || n == "LazyLock") && !args.is_empty() => blank_params(&args[0]),
         Ty::Param(_) => con("_"),
         Ty::Proj(of, _, _) if has_inside(of, &|x| matches!(x, Ty::Param(_))) => con("_"),
         _ => with_parts(t, &blank_params),

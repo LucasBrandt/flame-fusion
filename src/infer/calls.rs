@@ -756,6 +756,11 @@ impl Cx {
             }
             let real = con_name(&ty);
             let named = p.canon[p.canon.len() - 2].clone();
+            if real == "Lazy" && last == "default" {
+                let id = self.under("Any", "default")[0];
+                let i = self.inst(id, Some(ty.clone()), &Vec::new());
+                return Inst { ret: ty, ..i }; // with the mark that says which of the two it is
+            }
             if let (true, Some(id)) = (real == "Lazy" && named.starts_with("Lazy"), self.under(&named, &last).first().copied().filter(|_| last == "new")) {
                 // `LazyCell::<String>::new(..)`
                 let i = self.inst(id, None, &p.gens);

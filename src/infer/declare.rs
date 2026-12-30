@@ -313,7 +313,7 @@ impl Cx {
                     "LazyCell" | "LazyLock" => if !args.is_empty() {
                         let (cell, lock) = self.lazy.get();
                         self.lazy.set((cell || name == "LazyCell", lock || name == "LazyLock"));
-                        return con1("Lazy", self.lower_in(&args[0], env));
+                        return con1(name, con1("Lazy", self.lower_in(&args[0], env)));
                     }
                     "ControlFlow" => if args.len() == 1 {
                         return Ty::Con(name.clone(), vec![self.lower_in(&args[0], env), unit()]);

@@ -72,6 +72,9 @@ impl Gen {
                 return format!("{}.{}", self.class_ref(&peel(t)), self.name_ref(&c));
             }
         }
+        // (Where that got lost, it is clear only if the program has no more than one of the two.)
+        let lock = is_mark(t, "LazyLock");
+        let lazy_known = lock || is_mark(t, "LazyCell") || self.cx.lazy.get() != (true, true);
         let t = &peel(t);
         match t {
             Ty::Con(n, args) => match n.as_str() {
@@ -106,8 +109,8 @@ impl Gen {
                 }
                 "RangeFull" => "(nil..)".to_string(),
                 "*ptr" if self.cx.low => format!("Rust::Ptr.null({})", self.type_ref(&args[0])),
-                "Lazy" if self.cx.lazy.get() != (true, true) => {
-                    let class = if self.cx.lazy.get().1 { "LazyLock" } else { "Lazy" };
+                "Lazy" if lazy_known => {
+                    let class = if lock || !self.cx.lazy.get().0 { "LazyLock" } else { "Lazy" };
                     format!("Rust::{}.new {}", class, braces("", &self.default_of(&args[0])))
                 }
                 "Weak" => "Rust::Weak.new(nil)".to_string(),
@@ -187,7 +190,7 @@ impl Gen {
             let mut made = Vec::new();
             for f in &s.fields {
                 let ft = self.cx.field_ty(&s.generics, &args, &f.ty);
-                let ft = self.cx.full(&ft);
+                let ft = if is_con(&ft, "Lazy") { self.cx.exact(&ft) } else { self.cx.full(&ft) };
                 made.push((self.default_of(&ft), ft));
             }
             // A default of the program's own (whose name is not settled yet) that panics takes along those before it.
