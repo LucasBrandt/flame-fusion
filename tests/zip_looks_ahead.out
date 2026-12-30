@@ -1,0 +1,1097 @@
+vec map, slice for
+  f 1
+(1, 7)
+  f 2
+(2, 8)
+  f 3
+vec map, slice collect
+  f 1
+  f 2
+[(1, 7), (2, 8)]
+vec map, slice next
+  f 1
+(1, 7)
+  f 2
+(2, 8)
+  f 3
+  f 4
+None
+vec map, slice nth
+  f 1
+  f 2
+  f 3
+Some((2, 8)) (0, Some(0)) None
+vec map, slice back
+  f 5
+  f 4
+  f 3
+  f 2
+Some((2, 8))
+  f 1
+Some((1, 7))
+None
+None
+None
+  f 5
+  f 4
+  f 3
+  f 2
+  f 1
+[(2, 8), (1, 7)]
+vec map, vec for
+  f 1
+(1, 7)
+  f 2
+(2, 8)
+  f 3
+vec map, vec collect
+  f 1
+  f 2
+[(1, 7), (2, 8)]
+vec map, vec next
+  f 1
+(1, 7)
+  f 2
+(2, 8)
+  f 3
+  f 4
+None
+vec map, vec nth
+  f 1
+  f 2
+  f 3
+Some((2, 8)) (0, Some(0)) None
+vec map, vec back
+  f 5
+  f 4
+  f 3
+  f 2
+Some((2, 8))
+  f 1
+Some((1, 7))
+None
+None
+None
+  f 5
+  f 4
+  f 3
+  f 2
+  f 1
+[(2, 8), (1, 7)]
+slice map, slice for
+  f 1
+(1, 7)
+  f 2
+(2, 8)
+slice map, slice collect
+  f 1
+  f 2
+[(1, 7), (2, 8)]
+slice map, slice next
+  f 1
+(1, 7)
+  f 2
+(2, 8)
+None
+slice map, slice nth
+  f 1
+  f 2
+Some((2, 8)) (0, Some(0)) None
+slice map, slice back
+  f 5
+  f 4
+  f 3
+  f 2
+Some((2, 8))
+  f 1
+Some((1, 7))
+None
+None
+None
+  f 5
+  f 4
+  f 3
+  f 2
+  f 1
+[(2, 8), (1, 7)]
+slice map, vec for
+  f 1
+(1, 7)
+  f 2
+(2, 8)
+  f 3
+slice map, vec collect
+  f 1
+  f 2
+[(1, 7), (2, 8)]
+slice map, vec next
+  f 1
+(1, 7)
+  f 2
+(2, 8)
+  f 3
+  f 4
+None
+slice map, vec nth
+  f 1
+  f 2
+  f 3
+Some((2, 8)) (0, Some(0)) None
+slice map, vec back
+  f 5
+  f 4
+  f 3
+  f 2
+Some((2, 8))
+  f 1
+Some((1, 7))
+None
+None
+None
+  f 5
+  f 4
+  f 3
+  f 2
+  f 1
+[(2, 8), (1, 7)]
+slice map, array for
+  f 1
+(1, 7)
+  f 2
+(2, 8)
+  f 3
+slice map, array collect
+  f 1
+  f 2
+[(1, 7), (2, 8)]
+slice map, array next
+  f 1
+(1, 7)
+  f 2
+(2, 8)
+  f 3
+  f 4
+None
+slice map, array nth
+  f 1
+  f 2
+  f 3
+Some((2, 8)) (0, Some(0)) None
+slice map, array back
+  f 5
+  f 4
+  f 3
+  f 2
+Some((2, 8))
+  f 1
+Some((1, 7))
+None
+None
+None
+  f 5
+  f 4
+  f 3
+  f 2
+  f 1
+[(2, 8), (1, 7)]
+array map, array for
+  f 1
+(1, 7)
+  f 2
+(2, 8)
+  f 3
+array map, array collect
+  f 1
+  f 2
+[(1, 7), (2, 8)]
+array map, array next
+  f 1
+(1, 7)
+  f 2
+(2, 8)
+  f 3
+  f 4
+None
+array map, array nth
+  f 1
+  f 2
+  f 3
+Some((2, 8)) (0, Some(0)) None
+array map, array back
+  f 4
+  f 3
+  f 2
+Some((2, 8))
+  f 1
+Some((1, 7))
+None
+None
+None
+  f 4
+  f 3
+  f 2
+  f 1
+[(2, 8), (1, 7)]
+range map, slice for
+  f 0
+(0, 7)
+  f 1
+(1, 8)
+range map, slice collect
+  f 0
+  f 1
+[(0, 7), (1, 8)]
+range map, slice next
+  f 0
+(0, 7)
+  f 1
+(1, 8)
+None
+range map, slice nth
+  f 0
+  f 1
+Some((1, 8)) (0, Some(0)) None
+range map, slice back
+  f 4
+  f 3
+  f 2
+  f 1
+Some((1, 8))
+  f 0
+Some((0, 7))
+None
+None
+None
+  f 4
+  f 3
+  f 2
+  f 1
+  f 0
+[(1, 8), (0, 7)]
+range map, range for
+  f 0
+(0, 0)
+  f 1
+(1, 1)
+range map, range collect
+  f 0
+  f 1
+[(0, 0), (1, 1)]
+range map, range next
+  f 0
+(0, 0)
+  f 1
+(1, 1)
+None
+range map, range nth
+  f 0
+  f 1
+Some((1, 1)) (0, Some(0)) None
+range map, range back
+  f 4
+  f 3
+  f 2
+  f 1
+Some((1, 1))
+  f 0
+Some((0, 0))
+None
+None
+None
+  f 4
+  f 3
+  f 2
+  f 1
+  f 0
+[(1, 1), (0, 0)]
+slice, vec map for
+  f 1
+(7, 1)
+  f 2
+(8, 2)
+slice, vec map collect
+  f 1
+  f 2
+[(7, 1), (8, 2)]
+slice, vec map next
+  f 1
+(7, 1)
+  f 2
+(8, 2)
+None
+slice, vec map nth
+  f 1
+  f 2
+Some((8, 2)) (0, Some(0)) None
+slice, vec map back
+  f 5
+  f 4
+  f 3
+  f 2
+Some((8, 2))
+  f 1
+Some((7, 1))
+None
+None
+None
+  f 5
+  f 4
+  f 3
+  f 2
+  f 1
+[(8, 2), (7, 1)]
+slice, slice map for
+  f 1
+(7, 1)
+  f 2
+(8, 2)
+slice, slice map collect
+  f 1
+  f 2
+[(7, 1), (8, 2)]
+slice, slice map next
+  f 1
+(7, 1)
+  f 2
+(8, 2)
+None
+slice, slice map nth
+  f 1
+  f 2
+Some((8, 2)) (0, Some(0)) None
+slice, slice map back
+  f 5
+  f 4
+  f 3
+  f 2
+Some((8, 2))
+  f 1
+Some((7, 1))
+None
+None
+None
+  f 5
+  f 4
+  f 3
+  f 2
+  f 1
+[(8, 2), (7, 1)]
+strings map, slice for
+  f "a"
+("a", 7)
+  f "b"
+("b", 8)
+  f "c"
+strings map, slice collect
+  f "a"
+  f "b"
+[("a", 7), ("b", 8)]
+strings map, slice next
+  f "a"
+("a", 7)
+  f "b"
+("b", 8)
+  f "c"
+None
+strings map, slice nth
+  f "a"
+  f "b"
+  f "c"
+Some(("b", 8)) (0, Some(0)) None
+strings map, slice back
+  f "c"
+  f "b"
+Some(("b", 8))
+  f "a"
+Some(("a", 7))
+None
+None
+None
+  f "c"
+  f "b"
+  f "a"
+[("b", 8), ("a", 7)]
+structs map, slice for
+  f S(1)
+(S(1), 7)
+  f S(2)
+(S(2), 8)
+  f S(3)
+structs map, slice collect
+  f S(1)
+  f S(2)
+[(S(1), 7), (S(2), 8)]
+structs map, slice next
+  f S(1)
+(S(1), 7)
+  f S(2)
+(S(2), 8)
+  f S(3)
+None
+structs map, slice nth
+  f S(1)
+  f S(2)
+  f S(3)
+Some((S(2), 8)) (0, Some(0)) None
+structs map, slice back
+  f S(3)
+  f S(2)
+Some((S(2), 8))
+  f S(1)
+Some((S(1), 7))
+None
+None
+None
+  f S(3)
+  f S(2)
+  f S(1)
+[(S(2), 8), (S(1), 7)]
+slice map, structs for
+  f 1
+(1, S(1))
+  f 2
+(2, S(2))
+  f 3
+slice map, structs collect
+  f 1
+  f 2
+[(1, S(1)), (2, S(2))]
+slice map, structs next
+  f 1
+(1, S(1))
+  f 2
+(2, S(2))
+  f 3
+  f 4
+None
+slice map, structs nth
+  f 1
+  f 2
+  f 3
+Some((2, S(2))) (0, Some(0)) None
+slice map, structs back
+  f 5
+  f 4
+  f 3
+  f 2
+Some((2, S(2)))
+  f 1
+Some((1, S(1)))
+None
+None
+None
+  f 5
+  f 4
+  f 3
+  f 2
+  f 1
+[(2, S(2)), (1, S(1))]
+deque map, slice for
+  f 1
+(1, 7)
+  f 2
+(2, 8)
+  f 3
+deque map, slice collect
+  f 1
+  f 2
+[(1, 7), (2, 8)]
+deque map, slice next
+  f 1
+(1, 7)
+  f 2
+(2, 8)
+  f 3
+None
+deque map, slice nth
+  f 1
+  f 2
+  f 3
+Some((2, 8)) (0, Some(0)) None
+deque map, slice back
+  f 3
+  f 2
+Some((2, 8))
+  f 1
+Some((1, 7))
+None
+None
+None
+  f 3
+  f 2
+  f 1
+[(2, 8), (1, 7)]
+deque iter map, slice for
+  f 1
+(1, 7)
+  f 2
+(2, 8)
+deque iter map, slice collect
+  f 1
+  f 2
+[(1, 7), (2, 8)]
+deque iter map, slice next
+  f 1
+(1, 7)
+  f 2
+(2, 8)
+None
+deque iter map, slice nth
+  f 1
+  f 2
+Some((2, 8)) (0, Some(0)) None
+deque iter map, slice back
+  f 3
+  f 2
+Some((2, 8))
+  f 1
+Some((1, 7))
+None
+None
+None
+  f 3
+  f 2
+  f 1
+[(2, 8), (1, 7)]
+enumerate for
+  f 1
+((0, 1), 7)
+  f 2
+((1, 2), 8)
+enumerate collect
+  f 1
+  f 2
+[((0, 1), 7), ((1, 2), 8)]
+enumerate next
+  f 1
+((0, 1), 7)
+  f 2
+((1, 2), 8)
+None
+enumerate nth
+  f 1
+  f 2
+Some(((1, 2), 8)) (0, Some(0)) None
+enumerate back
+  f 5
+  f 4
+  f 3
+  f 2
+Some(((1, 2), 8))
+  f 1
+Some(((0, 1), 7))
+None
+None
+None
+  f 5
+  f 4
+  f 3
+  f 2
+  f 1
+[((1, 2), 8), ((0, 1), 7)]
+inspect for
+  i 1
+(1, 7)
+  i 2
+(2, 8)
+  i 3
+inspect collect
+  i 1
+  i 2
+  i 3
+[(1, 7), (2, 8)]
+inspect next
+  i 1
+(1, 7)
+  i 2
+(2, 8)
+  i 3
+  i 4
+None
+inspect nth
+  i 1
+  i 2
+  i 3
+Some((2, 8)) (0, Some(0)) None
+inspect back
+  i 5
+  i 4
+  i 3
+  i 2
+Some((2, 8))
+  i 1
+Some((1, 7))
+None
+None
+None
+  i 5
+  i 4
+  i 3
+  i 2
+  i 1
+[(2, 8), (1, 7)]
+rev for
+  f 5
+(5, 7)
+  f 4
+(4, 8)
+  f 3
+rev collect
+  f 5
+  f 4
+[(5, 7), (4, 8)]
+rev next
+  f 5
+(5, 7)
+  f 4
+(4, 8)
+  f 3
+  f 2
+None
+rev nth
+  f 5
+  f 4
+  f 3
+Some((4, 8)) (0, Some(0)) None
+rev back
+  f 1
+  f 2
+  f 3
+  f 4
+Some((4, 8))
+  f 5
+Some((5, 7))
+None
+None
+None
+  f 1
+  f 2
+  f 3
+  f 4
+  f 5
+[(4, 8), (5, 7)]
+chunks map for
+  f [1, 2]
+([1, 2], 7)
+  f [3, 4]
+([3, 4], 8)
+chunks map collect
+  f [1, 2]
+  f [3, 4]
+[([1, 2], 7), ([3, 4], 8)]
+chunks map next
+  f [1, 2]
+([1, 2], 7)
+  f [3, 4]
+([3, 4], 8)
+None
+chunks map nth
+  f [1, 2]
+  f [3, 4]
+Some(([3, 4], 8)) (0, Some(0)) None
+chunks map back
+  f [5]
+  f [3, 4]
+Some(([3, 4], 8))
+  f [1, 2]
+Some(([1, 2], 7))
+None
+None
+None
+  f [5]
+  f [3, 4]
+  f [1, 2]
+[([3, 4], 8), ([1, 2], 7)]
+windows map for
+  f [1, 2]
+([1, 2], 7)
+  f [2, 3]
+([2, 3], 8)
+windows map collect
+  f [1, 2]
+  f [2, 3]
+[([1, 2], 7), ([2, 3], 8)]
+windows map next
+  f [1, 2]
+([1, 2], 7)
+  f [2, 3]
+([2, 3], 8)
+None
+windows map nth
+  f [1, 2]
+  f [2, 3]
+Some(([2, 3], 8)) (0, Some(0)) None
+windows map back
+  f [4, 5]
+  f [3, 4]
+  f [2, 3]
+Some(([2, 3], 8))
+  f [1, 2]
+Some(([1, 2], 7))
+None
+None
+None
+  f [4, 5]
+  f [3, 4]
+  f [2, 3]
+  f [1, 2]
+[([2, 3], 8), ([1, 2], 7)]
+skip for
+  f 1
+  f 2
+(2, 7)
+  f 3
+(3, 8)
+skip collect
+  f 1
+  f 2
+  f 3
+[(2, 7), (3, 8)]
+skip next
+  f 1
+  f 2
+(2, 7)
+  f 3
+(3, 8)
+None
+skip nth
+  f 1
+  f 2
+  f 3
+Some((3, 8)) (0, Some(0)) None
+skip back
+  f 5
+  f 4
+  f 3
+Some((3, 8))
+  f 1
+  f 2
+Some((2, 7))
+None
+None
+None
+  f 5
+  f 4
+  f 3
+  f 1
+  f 2
+[(3, 8), (2, 7)]
+take for
+  f 1
+(1, 7)
+  f 2
+(2, 8)
+  f 3
+take collect
+  f 1
+  f 2
+[(1, 7), (2, 8)]
+take next
+  f 1
+(1, 7)
+  f 2
+(2, 8)
+  f 3
+  f 4
+None
+take nth
+  f 1
+  f 2
+  f 3
+Some((2, 8)) (0, Some(0)) None
+take back
+  f 5
+  f 4
+  f 3
+  f 2
+Some((2, 8))
+  f 1
+Some((1, 7))
+None
+None
+None
+  f 5
+  f 4
+  f 3
+  f 2
+  f 1
+[(2, 8), (1, 7)]
+chain for
+  f 1
+(1, 7)
+  f 2
+(2, 8)
+  f 3
+chain collect
+  f 1
+  f 2
+[(1, 7), (2, 8)]
+chain next
+  f 1
+(1, 7)
+  f 2
+(2, 8)
+  f 3
+  f 4
+None
+chain nth
+  f 1
+  f 2
+  f 3
+Some((2, 8)) (0, Some(0)) None
+nested for
+  f 1
+  f 1
+((1, 1), 7)
+  f 2
+  f 2
+((2, 2), 8)
+  f 3
+  f 3
+nested collect
+  f 1
+  f 1
+  f 2
+  f 2
+[((1, 1), 7), ((2, 2), 8)]
+nested next
+  f 1
+  f 1
+((1, 1), 7)
+  f 2
+  f 2
+((2, 2), 8)
+  f 3
+  f 3
+  f 4
+  f 4
+None
+nested nth
+  f 1
+  f 1
+  f 2
+  f 2
+  f 3
+  f 3
+Some(((2, 2), 8)) (0, Some(0)) None
+nested back
+  f 5
+  f 5
+  f 4
+  f 4
+  f 3
+  f 3
+  f 2
+  f 2
+Some(((2, 2), 8))
+  f 1
+  f 1
+Some(((1, 1), 7))
+None
+None
+None
+  f 5
+  f 5
+  f 4
+  f 4
+  f 3
+  f 3
+  f 2
+  f 2
+  f 1
+  f 1
+[((2, 2), 8), ((1, 1), 7)]
+nested slices for
+  f 1
+  f 2
+((1, 2), 7)
+  f 2
+  f 3
+((2, 3), 8)
+nested slices collect
+  f 1
+  f 2
+  f 2
+  f 3
+[((1, 2), 7), ((2, 3), 8)]
+nested slices next
+  f 1
+  f 2
+((1, 2), 7)
+  f 2
+  f 3
+((2, 3), 8)
+None
+nested slices nth
+  f 1
+  f 2
+  f 2
+  f 3
+Some(((2, 3), 8)) (0, Some(0)) None
+nested slices back
+  f 5
+  f 4
+  f 5
+  f 3
+  f 4
+  f 2
+  f 3
+Some(((2, 3), 8))
+  f 1
+  f 2
+Some(((1, 2), 7))
+None
+None
+None
+  f 5
+  f 4
+  f 5
+  f 3
+  f 4
+  f 2
+  f 3
+  f 1
+  f 2
+[((2, 3), 8), ((1, 2), 7)]
+chars for
+  f 'a'
+('a', 7)
+  f 'b'
+('b', 8)
+  f 'c'
+chars collect
+  f 'a'
+  f 'b'
+  f 'c'
+[('a', 7), ('b', 8)]
+chars next
+  f 'a'
+('a', 7)
+  f 'b'
+('b', 8)
+  f 'c'
+  f 'd'
+None
+chars nth
+  f 'a'
+  f 'b'
+  f 'c'
+Some(('b', 8)) (0, Some(0)) None
+bytes for
+  f 97
+(97, 7)
+  f 98
+(98, 8)
+bytes collect
+  f 97
+  f 98
+[(97, 7), (98, 8)]
+bytes next
+  f 97
+(97, 7)
+  f 98
+(98, 8)
+None
+bytes nth
+  f 97
+  f 98
+Some((98, 8)) (0, Some(0)) None
+bytes back
+  f 100
+  f 99
+  f 98
+Some((98, 8))
+  f 97
+Some((97, 7))
+None
+None
+None
+  f 100
+  f 99
+  f 98
+  f 97
+[(98, 8), (97, 7)]
+filter for
+  f 2
+(2, 7)
+  f 3
+(3, 8)
+  f 4
+filter collect
+  f 2
+  f 3
+  f 4
+[(2, 7), (3, 8)]
+filter next
+  f 2
+(2, 7)
+  f 3
+(3, 8)
+  f 4
+  f 5
+None
+filter nth
+  f 2
+  f 3
+  f 4
+Some((3, 8)) (0, Some(0)) None
+btree for
+  f 1
+(1, 7)
+  f 2
+(2, 8)
+  f 3
+btree collect
+  f 1
+  f 2
+[(1, 7), (2, 8)]
+btree next
+  f 1
+(1, 7)
+  f 2
+(2, 8)
+  f 3
+None
+btree nth
+  f 1
+  f 2
+  f 3
+Some((2, 8)) (0, Some(0)) None
+option for
+  f 1
+option collect
+[]
+option next
+  f 1
+None
+option nth
+  f 1
+None (0, Some(0)) None
+option back
+  f 1
+None
+None
+None
+None
+None
+  f 1
+[]
+once for
+  f 1
+once collect
+[]
+once next
+  f 1
+None
+once nth
+  f 1
+None (0, Some(0)) None
+once back
+  f 1
+None
+None
+None
+None
+None
+  f 1
+[]

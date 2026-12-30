@@ -356,10 +356,10 @@ impl Gen {
         items
     }
 
-    // Whoever clones an iterator that has its items to itself clones the items.
+    // Whoever clones an iterator that has its items to itself clones the items, and `zip` cannot look ahead in it.
     pub(super) fn keeping(&mut self, s: String, t: &Ty) -> String {
         match t {
-            Ty::Con(n, args) if n == "Iter" && self.clones && !self.cx.is_copy(&args[0]) && !s.contains(".owning") => format!("{}.mine", atom(&s)),
+            Ty::Con(n, args) if n == "Iter" && (self.zips || self.clones && !self.cx.is_copy(&args[0])) && !s.contains(".owning") => format!("{}.mine", atom(&s)),
             _ => s,
         }
     }

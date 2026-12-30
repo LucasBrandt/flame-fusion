@@ -1715,7 +1715,7 @@ module Rust
     def left = @j - @i
     def hint = [@j - @i, @j - @i]
     def trusted? = true
-    def indexed? = @mine ? :mostly : true
+    def indexed? = @mine || @owned ? :mostly : true
 
     # A tight loop for the common case. It advances the same `@i`, so breaking out is safe.
     def each
@@ -2703,6 +2703,7 @@ module Rust
       extra = @a.left - @b.left
       extra.times { @a.toss(@a.pull_back) }
       (-extra).times { @b.toss(@b.pull_back) }
+      return pull if @indexed == true && @b.left == 1 # std takes them by number, and Skip knows the first one
       x, y = @a.pull_back, @b.pull_back
       DONE.equal?(x) ? x : Tuple[x, y]
     end
@@ -2777,6 +2778,7 @@ module Rust
     def pull_back = left > 0 ? @it.pull_back : DONE
     def hint = @it.hint.then { |lo, hi| [lo > @n ? lo - @n : 0, hi && (hi > @n ? hi - @n : 0)] }
     def trusted? = @it.indexed?
+    def indexed? = @it.indexed?
 
     def nth_back_item(n)
       have = left
@@ -7787,10 +7789,13 @@ class String
     lo, hi = range.begin || 0, range.end
     hi = hi.nil? ? bytesize : range.exclude_end? ? hi : hi + 1
     return byteslice(lo, hi - lo) if lo <= hi && (ascii_only? ? hi <= bytesize : is_char_boundary(lo) && is_char_boundary(hi))
-    first = range.start || 0 # which is not where a range begins that has been used up
-    [["start", first, first], ["end", hi, range.end]].each { |name, i, said| raise Rust::Panic, "#{name} byte index #{said} is out of bounds for string of length #{bytesize}" if i > bytesize }
+    # `..=9` is taken for `..10` only where there is a tenth byte.
+    past = !range.end.nil? && !range.exclude_end? && range.end >= bytesize
+    lo, hi = range.start || 0, range.end if past # which is not where a range begins that has been used up
+    [["start", lo], ["end", hi]].each { |name, i| raise Rust::Panic, "#{name} byte index #{i} is out of bounds for string of length #{bytesize}" if i > bytesize }
     raise Rust::Panic, "byte range starts at #{lo} but ends at #{hi}" if lo > hi
     name, i = is_char_boundary(lo) ? ["end", hi] : ["start", lo]
+    raise Rust::Panic, "end byte index #{hi} is out of bounds for string of length #{bytesize}" if is_char_boundary(i)
     a, b = floor_char_boundary(i), ceil_char_boundary(i)
     raise Rust::Panic, "#{name} byte index #{i} is not a char boundary; it is inside #{Rust.debug(byteslice(a...b).to_sym)} (bytes #{a}..#{b} of string)"
   end

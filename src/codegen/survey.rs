@@ -3,6 +3,15 @@
 use super::*;
 
 // Does this `eq` say yes, for sure, when it gets the same value twice? Ruby does not ask then.
+// An iterator that evidently calls nobody.
+fn is_plain_chain(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Method(x, m, _, args) => ["iter", "iter_mut", "chars", "bytes", "keys", "values", "chunks", "windows"].contains(&m.as_str()) || args.is_empty() && ["rev", "into_iter", "enumerate", "copied"].contains(&m.as_str()) && (is_plain_chain(x) || m == "into_iter"),
+        ExprKind::Range(_, _, _) => true,
+        _ => false,
+    }
+}
+
 pub(super) fn equals_itself(f: &FnDef) -> bool {
     let other = match f.params.first().map(|p| &p.pat.kind) {
         Some(PatKind::Bind(name, _, _, None)) => name.as_str(),
@@ -315,6 +324,18 @@ impl Gen {
                 self.odd_eq.insert(con_name(&im.self_ty));
             }
         }
+        // What `zip` calls once more than it uses, if the left side is longer.
+        let mut heard = false;
+        let mut zipped = false;
+        for (_, b, _) in bodies.iter().filter(|(_, _, line)| !is_lib_line(*line)) {
+            walk_block(b, &mut |e| match &e.kind {
+                ExprKind::Method(_, m, _, args) if (m == "map" || m == "inspect") && args.len() == 1 => heard = heard || self.audible.is_heard(&args[0]),
+                ExprKind::Method(left, m, _, args) if m == "zip" && args.len() == 1 => zipped = zipped || !is_plain_chain(left),
+                ExprKind::Path(p) => zipped = zipped || p.segs.len() > 1 && p.segs[p.segs.len() - 1] == "zip" || p.canon.join("::") == "std::iter::zip",
+                _ => {}
+            });
+        }
+        self.zips = heard && zipped;
         // std's own functions neither count references nor recurse, so only the program matters.
         let mut calls: HashMap<String, HashSet<String>> = HashMap::new();
         let mut words: HashSet<String> = HashSet::new();

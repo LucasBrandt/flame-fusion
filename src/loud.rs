@@ -46,6 +46,19 @@ impl Loud {
         std || shares || self.is_loud(name) || name == "clone" && self.is_loud("drop") || name == "to_string" && self.is_loud("fmt")
     }
 
+    // Something that `map` or `inspect` gets. What a closure changes is not its own.
+    pub fn is_heard(&self, f: &Expr) -> bool {
+        match &f.kind {
+            ExprKind::Closure(_, body, _) => {
+                let mut changes = false;
+                walk(body, &mut |x| changes = changes || matches!(&x.kind, ExprKind::Assign(_, _, _)));
+                changes || self.hears(&Block { stmts: Vec::new(), tail: Some(body.clone()) })
+            }
+            ExprKind::Path(p) => self.is_loud(&p.segs[p.segs.len() - 1]),
+            _ => true,
+        }
+    }
+
     pub fn hears(&self, b: &Block) -> bool {
         let mut loud = self.is_loud("deref");
         walk_block(b, &mut |x| {

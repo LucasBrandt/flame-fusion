@@ -1,0 +1,2169 @@
+日本 0 0
+Some(0)
+end byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 91
+None
+Some(0)
+end byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 131
+None
+Some(6)
+日本 0 1
+end byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 71
+None
+end byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 91
+None
+end byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 112
+None
+end byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 131
+None
+Some(6)
+日本 0 2
+end byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 71
+None
+Some(3)
+end byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 112
+None
+Some(3)
+Some(6)
+日本 0 3
+Some(3)
+end byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 91
+None
+Some(3)
+end byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 131
+None
+Some(6)
+日本 0 4
+end byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 71
+None
+end byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 91
+None
+end byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 112
+None
+end byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 131
+None
+Some(6)
+日本 0 5
+end byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 71
+None
+Some(6)
+end byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 112
+None
+Some(6)
+Some(6)
+日本 0 6
+Some(6)
+end byte index 6 is out of bounds for string of length 6 at 91
+None
+Some(6)
+end byte index 6 is out of bounds for string of length 6 at 131
+None
+Some(6)
+日本 0 7
+end byte index 7 is out of bounds for string of length 6 at 71
+None
+end byte index 7 is out of bounds for string of length 6 at 91
+None
+end byte index 7 is out of bounds for string of length 6 at 112
+None
+end byte index 7 is out of bounds for string of length 6 at 131
+None
+Some(6)
+日本 1 0
+byte range starts at 1 but ends at 0 at 71
+None
+start byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 91
+None
+Some(0)
+end byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 131
+None
+start byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 151
+None
+日本 1 1
+start byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 71
+None
+start byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 91
+None
+end byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 112
+None
+end byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 131
+None
+start byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 151
+None
+日本 1 2
+start byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 71
+None
+start byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 91
+None
+end byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 112
+None
+Some(3)
+start byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 151
+None
+日本 1 3
+start byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 71
+None
+start byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 91
+None
+Some(3)
+end byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 131
+None
+start byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 151
+None
+日本 1 4
+start byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 71
+None
+start byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 91
+None
+end byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 112
+None
+end byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 131
+None
+start byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 151
+None
+日本 1 5
+start byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 71
+None
+start byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 91
+None
+end byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 112
+None
+Some(6)
+start byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 151
+None
+日本 1 6
+start byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 71
+None
+start byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 91
+None
+Some(6)
+end byte index 6 is out of bounds for string of length 6 at 131
+None
+start byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 151
+None
+日本 1 7
+end byte index 7 is out of bounds for string of length 6 at 71
+None
+end byte index 7 is out of bounds for string of length 6 at 91
+None
+end byte index 7 is out of bounds for string of length 6 at 112
+None
+end byte index 7 is out of bounds for string of length 6 at 131
+None
+start byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 151
+None
+日本 2 0
+byte range starts at 2 but ends at 0 at 71
+None
+byte range starts at 2 but ends at 1 at 91
+None
+Some(0)
+end byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 131
+None
+start byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 151
+None
+日本 2 1
+byte range starts at 2 but ends at 1 at 71
+None
+start byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 91
+None
+end byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 112
+None
+end byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 131
+None
+start byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 151
+None
+日本 2 2
+start byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 71
+None
+start byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 91
+None
+end byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 112
+None
+Some(3)
+start byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 151
+None
+日本 2 3
+start byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 71
+None
+start byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 91
+None
+Some(3)
+end byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 131
+None
+start byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 151
+None
+日本 2 4
+start byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 71
+None
+start byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 91
+None
+end byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 112
+None
+end byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 131
+None
+start byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 151
+None
+日本 2 5
+start byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 71
+None
+start byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 91
+None
+end byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 112
+None
+Some(6)
+start byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 151
+None
+日本 2 6
+start byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 71
+None
+start byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 91
+None
+Some(6)
+end byte index 6 is out of bounds for string of length 6 at 131
+None
+start byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 151
+None
+日本 2 7
+end byte index 7 is out of bounds for string of length 6 at 71
+None
+end byte index 7 is out of bounds for string of length 6 at 91
+None
+end byte index 7 is out of bounds for string of length 6 at 112
+None
+end byte index 7 is out of bounds for string of length 6 at 131
+None
+start byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 151
+None
+日本 3 0
+byte range starts at 3 but ends at 0 at 71
+None
+byte range starts at 3 but ends at 1 at 91
+None
+Some(0)
+end byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 131
+None
+Some(3)
+日本 3 1
+byte range starts at 3 but ends at 1 at 71
+None
+byte range starts at 3 but ends at 2 at 91
+None
+end byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 112
+None
+end byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 131
+None
+Some(3)
+日本 3 2
+byte range starts at 3 but ends at 2 at 71
+None
+Some(0)
+end byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 112
+None
+Some(3)
+Some(3)
+日本 3 3
+Some(0)
+end byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 91
+None
+Some(3)
+end byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 131
+None
+Some(3)
+日本 3 4
+end byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 71
+None
+end byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 91
+None
+end byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 112
+None
+end byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 131
+None
+Some(3)
+日本 3 5
+end byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 71
+None
+Some(3)
+end byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 112
+None
+Some(6)
+Some(3)
+日本 3 6
+Some(3)
+end byte index 6 is out of bounds for string of length 6 at 91
+None
+Some(6)
+end byte index 6 is out of bounds for string of length 6 at 131
+None
+Some(3)
+日本 3 7
+end byte index 7 is out of bounds for string of length 6 at 71
+None
+end byte index 7 is out of bounds for string of length 6 at 91
+None
+end byte index 7 is out of bounds for string of length 6 at 112
+None
+end byte index 7 is out of bounds for string of length 6 at 131
+None
+Some(3)
+日本 4 0
+byte range starts at 4 but ends at 0 at 71
+None
+byte range starts at 4 but ends at 1 at 91
+None
+Some(0)
+end byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 131
+None
+start byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 151
+None
+日本 4 1
+byte range starts at 4 but ends at 1 at 71
+None
+byte range starts at 4 but ends at 2 at 91
+None
+end byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 112
+None
+end byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 131
+None
+start byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 151
+None
+日本 4 2
+byte range starts at 4 but ends at 2 at 71
+None
+byte range starts at 4 but ends at 3 at 91
+None
+end byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 112
+None
+Some(3)
+start byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 151
+None
+日本 4 3
+byte range starts at 4 but ends at 3 at 71
+None
+start byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 91
+None
+Some(3)
+end byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 131
+None
+start byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 151
+None
+日本 4 4
+start byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 71
+None
+start byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 91
+None
+end byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 112
+None
+end byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 131
+None
+start byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 151
+None
+日本 4 5
+start byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 71
+None
+start byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 91
+None
+end byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 112
+None
+Some(6)
+start byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 151
+None
+日本 4 6
+start byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 71
+None
+start byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 91
+None
+Some(6)
+end byte index 6 is out of bounds for string of length 6 at 131
+None
+start byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 151
+None
+日本 4 7
+end byte index 7 is out of bounds for string of length 6 at 71
+None
+end byte index 7 is out of bounds for string of length 6 at 91
+None
+end byte index 7 is out of bounds for string of length 6 at 112
+None
+end byte index 7 is out of bounds for string of length 6 at 131
+None
+start byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 151
+None
+日本 5 0
+byte range starts at 5 but ends at 0 at 71
+None
+byte range starts at 5 but ends at 1 at 91
+None
+Some(0)
+end byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 131
+None
+start byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 151
+None
+日本 5 1
+byte range starts at 5 but ends at 1 at 71
+None
+byte range starts at 5 but ends at 2 at 91
+None
+end byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 112
+None
+end byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 131
+None
+start byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 151
+None
+日本 5 2
+byte range starts at 5 but ends at 2 at 71
+None
+byte range starts at 5 but ends at 3 at 91
+None
+end byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 112
+None
+Some(3)
+start byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 151
+None
+日本 5 3
+byte range starts at 5 but ends at 3 at 71
+None
+byte range starts at 5 but ends at 4 at 91
+None
+Some(3)
+end byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 131
+None
+start byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 151
+None
+日本 5 4
+byte range starts at 5 but ends at 4 at 71
+None
+start byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 91
+None
+end byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 112
+None
+end byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 131
+None
+start byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 151
+None
+日本 5 5
+start byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 71
+None
+start byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 91
+None
+end byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 112
+None
+Some(6)
+start byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 151
+None
+日本 5 6
+start byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 71
+None
+start byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 91
+None
+Some(6)
+end byte index 6 is out of bounds for string of length 6 at 131
+None
+start byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 151
+None
+日本 5 7
+end byte index 7 is out of bounds for string of length 6 at 71
+None
+end byte index 7 is out of bounds for string of length 6 at 91
+None
+end byte index 7 is out of bounds for string of length 6 at 112
+None
+end byte index 7 is out of bounds for string of length 6 at 131
+None
+start byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 151
+None
+日本 6 0
+byte range starts at 6 but ends at 0 at 71
+None
+byte range starts at 6 but ends at 1 at 91
+None
+Some(0)
+end byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 131
+None
+Some(0)
+日本 6 1
+byte range starts at 6 but ends at 1 at 71
+None
+byte range starts at 6 but ends at 2 at 91
+None
+end byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 112
+None
+end byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 131
+None
+Some(0)
+日本 6 2
+byte range starts at 6 but ends at 2 at 71
+None
+byte range starts at 6 but ends at 3 at 91
+None
+end byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 112
+None
+Some(3)
+Some(0)
+日本 6 3
+byte range starts at 6 but ends at 3 at 71
+None
+byte range starts at 6 but ends at 4 at 91
+None
+Some(3)
+end byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 131
+None
+Some(0)
+日本 6 4
+byte range starts at 6 but ends at 4 at 71
+None
+byte range starts at 6 but ends at 5 at 91
+None
+end byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 112
+None
+end byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 131
+None
+Some(0)
+日本 6 5
+byte range starts at 6 but ends at 5 at 71
+None
+Some(0)
+end byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 112
+None
+Some(6)
+Some(0)
+日本 6 6
+Some(0)
+end byte index 6 is out of bounds for string of length 6 at 91
+None
+Some(6)
+end byte index 6 is out of bounds for string of length 6 at 131
+None
+Some(0)
+日本 6 7
+end byte index 7 is out of bounds for string of length 6 at 71
+None
+end byte index 7 is out of bounds for string of length 6 at 91
+None
+end byte index 7 is out of bounds for string of length 6 at 112
+None
+end byte index 7 is out of bounds for string of length 6 at 131
+None
+Some(0)
+日本 7 0
+start byte index 7 is out of bounds for string of length 6 at 71
+None
+start byte index 7 is out of bounds for string of length 6 at 91
+None
+Some(0)
+end byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 131
+None
+start byte index 7 is out of bounds for string of length 6 at 151
+None
+日本 7 1
+start byte index 7 is out of bounds for string of length 6 at 71
+None
+start byte index 7 is out of bounds for string of length 6 at 91
+None
+end byte index 1 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 112
+None
+end byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 131
+None
+start byte index 7 is out of bounds for string of length 6 at 151
+None
+日本 7 2
+start byte index 7 is out of bounds for string of length 6 at 71
+None
+start byte index 7 is out of bounds for string of length 6 at 91
+None
+end byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 112
+None
+Some(3)
+start byte index 7 is out of bounds for string of length 6 at 151
+None
+日本 7 3
+start byte index 7 is out of bounds for string of length 6 at 71
+None
+start byte index 7 is out of bounds for string of length 6 at 91
+None
+Some(3)
+end byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 131
+None
+start byte index 7 is out of bounds for string of length 6 at 151
+None
+日本 7 4
+start byte index 7 is out of bounds for string of length 6 at 71
+None
+start byte index 7 is out of bounds for string of length 6 at 91
+None
+end byte index 4 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 112
+None
+end byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 131
+None
+start byte index 7 is out of bounds for string of length 6 at 151
+None
+日本 7 5
+start byte index 7 is out of bounds for string of length 6 at 71
+None
+start byte index 7 is out of bounds for string of length 6 at 91
+None
+end byte index 5 is not a char boundary; it is inside '本' (bytes 3..6 of string) at 112
+None
+Some(6)
+start byte index 7 is out of bounds for string of length 6 at 151
+None
+日本 7 6
+start byte index 7 is out of bounds for string of length 6 at 71
+None
+start byte index 7 is out of bounds for string of length 6 at 91
+None
+Some(6)
+end byte index 6 is out of bounds for string of length 6 at 131
+None
+start byte index 7 is out of bounds for string of length 6 at 151
+None
+日本 7 7
+start byte index 7 is out of bounds for string of length 6 at 71
+None
+start byte index 7 is out of bounds for string of length 6 at 91
+None
+end byte index 7 is out of bounds for string of length 6 at 112
+None
+end byte index 7 is out of bounds for string of length 6 at 131
+None
+start byte index 7 is out of bounds for string of length 6 at 151
+None
+start byte index 2 is not a char boundary; it is inside '日' (bytes 0..3 of string) at 78
+None
+start byte index 10 is out of bounds for string of length 6 at 189
+None
+None None
+a 0 0
+Some(0)
+Some(1)
+Some(0)
+Some(1)
+Some(1)
+a 0 1
+Some(1)
+end byte index 1 is out of bounds for string of length 1 at 91
+None
+Some(1)
+end byte index 1 is out of bounds for string of length 1 at 131
+None
+Some(1)
+a 0 2
+end byte index 2 is out of bounds for string of length 1 at 71
+None
+end byte index 2 is out of bounds for string of length 1 at 91
+None
+end byte index 2 is out of bounds for string of length 1 at 112
+None
+end byte index 2 is out of bounds for string of length 1 at 131
+None
+Some(1)
+a 0 3
+end byte index 3 is out of bounds for string of length 1 at 71
+None
+end byte index 3 is out of bounds for string of length 1 at 91
+None
+end byte index 3 is out of bounds for string of length 1 at 112
+None
+end byte index 3 is out of bounds for string of length 1 at 131
+None
+Some(1)
+a 0 4
+end byte index 4 is out of bounds for string of length 1 at 71
+None
+end byte index 4 is out of bounds for string of length 1 at 91
+None
+end byte index 4 is out of bounds for string of length 1 at 112
+None
+end byte index 4 is out of bounds for string of length 1 at 131
+None
+Some(1)
+a 0 5
+end byte index 5 is out of bounds for string of length 1 at 71
+None
+end byte index 5 is out of bounds for string of length 1 at 91
+None
+end byte index 5 is out of bounds for string of length 1 at 112
+None
+end byte index 5 is out of bounds for string of length 1 at 131
+None
+Some(1)
+a 0 6
+end byte index 6 is out of bounds for string of length 1 at 71
+None
+end byte index 6 is out of bounds for string of length 1 at 91
+None
+end byte index 6 is out of bounds for string of length 1 at 112
+None
+end byte index 6 is out of bounds for string of length 1 at 131
+None
+Some(1)
+a 0 7
+end byte index 7 is out of bounds for string of length 1 at 71
+None
+end byte index 7 is out of bounds for string of length 1 at 91
+None
+end byte index 7 is out of bounds for string of length 1 at 112
+None
+end byte index 7 is out of bounds for string of length 1 at 131
+None
+Some(1)
+a 1 0
+byte range starts at 1 but ends at 0 at 71
+None
+Some(0)
+Some(0)
+Some(1)
+Some(0)
+a 1 1
+Some(0)
+end byte index 1 is out of bounds for string of length 1 at 91
+None
+Some(1)
+end byte index 1 is out of bounds for string of length 1 at 131
+None
+Some(0)
+a 1 2
+end byte index 2 is out of bounds for string of length 1 at 71
+None
+end byte index 2 is out of bounds for string of length 1 at 91
+None
+end byte index 2 is out of bounds for string of length 1 at 112
+None
+end byte index 2 is out of bounds for string of length 1 at 131
+None
+Some(0)
+a 1 3
+end byte index 3 is out of bounds for string of length 1 at 71
+None
+end byte index 3 is out of bounds for string of length 1 at 91
+None
+end byte index 3 is out of bounds for string of length 1 at 112
+None
+end byte index 3 is out of bounds for string of length 1 at 131
+None
+Some(0)
+a 1 4
+end byte index 4 is out of bounds for string of length 1 at 71
+None
+end byte index 4 is out of bounds for string of length 1 at 91
+None
+end byte index 4 is out of bounds for string of length 1 at 112
+None
+end byte index 4 is out of bounds for string of length 1 at 131
+None
+Some(0)
+a 1 5
+end byte index 5 is out of bounds for string of length 1 at 71
+None
+end byte index 5 is out of bounds for string of length 1 at 91
+None
+end byte index 5 is out of bounds for string of length 1 at 112
+None
+end byte index 5 is out of bounds for string of length 1 at 131
+None
+Some(0)
+a 1 6
+end byte index 6 is out of bounds for string of length 1 at 71
+None
+end byte index 6 is out of bounds for string of length 1 at 91
+None
+end byte index 6 is out of bounds for string of length 1 at 112
+None
+end byte index 6 is out of bounds for string of length 1 at 131
+None
+Some(0)
+a 1 7
+end byte index 7 is out of bounds for string of length 1 at 71
+None
+end byte index 7 is out of bounds for string of length 1 at 91
+None
+end byte index 7 is out of bounds for string of length 1 at 112
+None
+end byte index 7 is out of bounds for string of length 1 at 131
+None
+Some(0)
+a 2 0
+start byte index 2 is out of bounds for string of length 1 at 71
+None
+start byte index 2 is out of bounds for string of length 1 at 91
+None
+Some(0)
+Some(1)
+start byte index 2 is out of bounds for string of length 1 at 151
+None
+a 2 1
+start byte index 2 is out of bounds for string of length 1 at 71
+None
+start byte index 2 is out of bounds for string of length 1 at 91
+None
+Some(1)
+end byte index 1 is out of bounds for string of length 1 at 131
+None
+start byte index 2 is out of bounds for string of length 1 at 151
+None
+a 2 2
+start byte index 2 is out of bounds for string of length 1 at 71
+None
+start byte index 2 is out of bounds for string of length 1 at 91
+None
+end byte index 2 is out of bounds for string of length 1 at 112
+None
+end byte index 2 is out of bounds for string of length 1 at 131
+None
+start byte index 2 is out of bounds for string of length 1 at 151
+None
+a 2 3
+start byte index 2 is out of bounds for string of length 1 at 71
+None
+start byte index 2 is out of bounds for string of length 1 at 91
+None
+end byte index 3 is out of bounds for string of length 1 at 112
+None
+end byte index 3 is out of bounds for string of length 1 at 131
+None
+start byte index 2 is out of bounds for string of length 1 at 151
+None
+a 2 4
+start byte index 2 is out of bounds for string of length 1 at 71
+None
+start byte index 2 is out of bounds for string of length 1 at 91
+None
+end byte index 4 is out of bounds for string of length 1 at 112
+None
+end byte index 4 is out of bounds for string of length 1 at 131
+None
+start byte index 2 is out of bounds for string of length 1 at 151
+None
+a 2 5
+start byte index 2 is out of bounds for string of length 1 at 71
+None
+start byte index 2 is out of bounds for string of length 1 at 91
+None
+end byte index 5 is out of bounds for string of length 1 at 112
+None
+end byte index 5 is out of bounds for string of length 1 at 131
+None
+start byte index 2 is out of bounds for string of length 1 at 151
+None
+a 2 6
+start byte index 2 is out of bounds for string of length 1 at 71
+None
+start byte index 2 is out of bounds for string of length 1 at 91
+None
+end byte index 6 is out of bounds for string of length 1 at 112
+None
+end byte index 6 is out of bounds for string of length 1 at 131
+None
+start byte index 2 is out of bounds for string of length 1 at 151
+None
+a 2 7
+start byte index 2 is out of bounds for string of length 1 at 71
+None
+start byte index 2 is out of bounds for string of length 1 at 91
+None
+end byte index 7 is out of bounds for string of length 1 at 112
+None
+end byte index 7 is out of bounds for string of length 1 at 131
+None
+start byte index 2 is out of bounds for string of length 1 at 151
+None
+a 3 0
+start byte index 3 is out of bounds for string of length 1 at 71
+None
+start byte index 3 is out of bounds for string of length 1 at 91
+None
+Some(0)
+Some(1)
+start byte index 3 is out of bounds for string of length 1 at 151
+None
+a 3 1
+start byte index 3 is out of bounds for string of length 1 at 71
+None
+start byte index 3 is out of bounds for string of length 1 at 91
+None
+Some(1)
+end byte index 1 is out of bounds for string of length 1 at 131
+None
+start byte index 3 is out of bounds for string of length 1 at 151
+None
+a 3 2
+start byte index 3 is out of bounds for string of length 1 at 71
+None
+start byte index 3 is out of bounds for string of length 1 at 91
+None
+end byte index 2 is out of bounds for string of length 1 at 112
+None
+end byte index 2 is out of bounds for string of length 1 at 131
+None
+start byte index 3 is out of bounds for string of length 1 at 151
+None
+a 3 3
+start byte index 3 is out of bounds for string of length 1 at 71
+None
+start byte index 3 is out of bounds for string of length 1 at 91
+None
+end byte index 3 is out of bounds for string of length 1 at 112
+None
+end byte index 3 is out of bounds for string of length 1 at 131
+None
+start byte index 3 is out of bounds for string of length 1 at 151
+None
+a 3 4
+start byte index 3 is out of bounds for string of length 1 at 71
+None
+start byte index 3 is out of bounds for string of length 1 at 91
+None
+end byte index 4 is out of bounds for string of length 1 at 112
+None
+end byte index 4 is out of bounds for string of length 1 at 131
+None
+start byte index 3 is out of bounds for string of length 1 at 151
+None
+a 3 5
+start byte index 3 is out of bounds for string of length 1 at 71
+None
+start byte index 3 is out of bounds for string of length 1 at 91
+None
+end byte index 5 is out of bounds for string of length 1 at 112
+None
+end byte index 5 is out of bounds for string of length 1 at 131
+None
+start byte index 3 is out of bounds for string of length 1 at 151
+None
+a 3 6
+start byte index 3 is out of bounds for string of length 1 at 71
+None
+start byte index 3 is out of bounds for string of length 1 at 91
+None
+end byte index 6 is out of bounds for string of length 1 at 112
+None
+end byte index 6 is out of bounds for string of length 1 at 131
+None
+start byte index 3 is out of bounds for string of length 1 at 151
+None
+a 3 7
+start byte index 3 is out of bounds for string of length 1 at 71
+None
+start byte index 3 is out of bounds for string of length 1 at 91
+None
+end byte index 7 is out of bounds for string of length 1 at 112
+None
+end byte index 7 is out of bounds for string of length 1 at 131
+None
+start byte index 3 is out of bounds for string of length 1 at 151
+None
+a 4 0
+start byte index 4 is out of bounds for string of length 1 at 71
+None
+start byte index 4 is out of bounds for string of length 1 at 91
+None
+Some(0)
+Some(1)
+start byte index 4 is out of bounds for string of length 1 at 151
+None
+a 4 1
+start byte index 4 is out of bounds for string of length 1 at 71
+None
+start byte index 4 is out of bounds for string of length 1 at 91
+None
+Some(1)
+end byte index 1 is out of bounds for string of length 1 at 131
+None
+start byte index 4 is out of bounds for string of length 1 at 151
+None
+a 4 2
+start byte index 4 is out of bounds for string of length 1 at 71
+None
+start byte index 4 is out of bounds for string of length 1 at 91
+None
+end byte index 2 is out of bounds for string of length 1 at 112
+None
+end byte index 2 is out of bounds for string of length 1 at 131
+None
+start byte index 4 is out of bounds for string of length 1 at 151
+None
+a 4 3
+start byte index 4 is out of bounds for string of length 1 at 71
+None
+start byte index 4 is out of bounds for string of length 1 at 91
+None
+end byte index 3 is out of bounds for string of length 1 at 112
+None
+end byte index 3 is out of bounds for string of length 1 at 131
+None
+start byte index 4 is out of bounds for string of length 1 at 151
+None
+a 4 4
+start byte index 4 is out of bounds for string of length 1 at 71
+None
+start byte index 4 is out of bounds for string of length 1 at 91
+None
+end byte index 4 is out of bounds for string of length 1 at 112
+None
+end byte index 4 is out of bounds for string of length 1 at 131
+None
+start byte index 4 is out of bounds for string of length 1 at 151
+None
+a 4 5
+start byte index 4 is out of bounds for string of length 1 at 71
+None
+start byte index 4 is out of bounds for string of length 1 at 91
+None
+end byte index 5 is out of bounds for string of length 1 at 112
+None
+end byte index 5 is out of bounds for string of length 1 at 131
+None
+start byte index 4 is out of bounds for string of length 1 at 151
+None
+a 4 6
+start byte index 4 is out of bounds for string of length 1 at 71
+None
+start byte index 4 is out of bounds for string of length 1 at 91
+None
+end byte index 6 is out of bounds for string of length 1 at 112
+None
+end byte index 6 is out of bounds for string of length 1 at 131
+None
+start byte index 4 is out of bounds for string of length 1 at 151
+None
+a 4 7
+start byte index 4 is out of bounds for string of length 1 at 71
+None
+start byte index 4 is out of bounds for string of length 1 at 91
+None
+end byte index 7 is out of bounds for string of length 1 at 112
+None
+end byte index 7 is out of bounds for string of length 1 at 131
+None
+start byte index 4 is out of bounds for string of length 1 at 151
+None
+a 5 0
+start byte index 5 is out of bounds for string of length 1 at 71
+None
+start byte index 5 is out of bounds for string of length 1 at 91
+None
+Some(0)
+Some(1)
+start byte index 5 is out of bounds for string of length 1 at 151
+None
+a 5 1
+start byte index 5 is out of bounds for string of length 1 at 71
+None
+start byte index 5 is out of bounds for string of length 1 at 91
+None
+Some(1)
+end byte index 1 is out of bounds for string of length 1 at 131
+None
+start byte index 5 is out of bounds for string of length 1 at 151
+None
+a 5 2
+start byte index 5 is out of bounds for string of length 1 at 71
+None
+start byte index 5 is out of bounds for string of length 1 at 91
+None
+end byte index 2 is out of bounds for string of length 1 at 112
+None
+end byte index 2 is out of bounds for string of length 1 at 131
+None
+start byte index 5 is out of bounds for string of length 1 at 151
+None
+a 5 3
+start byte index 5 is out of bounds for string of length 1 at 71
+None
+start byte index 5 is out of bounds for string of length 1 at 91
+None
+end byte index 3 is out of bounds for string of length 1 at 112
+None
+end byte index 3 is out of bounds for string of length 1 at 131
+None
+start byte index 5 is out of bounds for string of length 1 at 151
+None
+a 5 4
+start byte index 5 is out of bounds for string of length 1 at 71
+None
+start byte index 5 is out of bounds for string of length 1 at 91
+None
+end byte index 4 is out of bounds for string of length 1 at 112
+None
+end byte index 4 is out of bounds for string of length 1 at 131
+None
+start byte index 5 is out of bounds for string of length 1 at 151
+None
+a 5 5
+start byte index 5 is out of bounds for string of length 1 at 71
+None
+start byte index 5 is out of bounds for string of length 1 at 91
+None
+end byte index 5 is out of bounds for string of length 1 at 112
+None
+end byte index 5 is out of bounds for string of length 1 at 131
+None
+start byte index 5 is out of bounds for string of length 1 at 151
+None
+a 5 6
+start byte index 5 is out of bounds for string of length 1 at 71
+None
+start byte index 5 is out of bounds for string of length 1 at 91
+None
+end byte index 6 is out of bounds for string of length 1 at 112
+None
+end byte index 6 is out of bounds for string of length 1 at 131
+None
+start byte index 5 is out of bounds for string of length 1 at 151
+None
+a 5 7
+start byte index 5 is out of bounds for string of length 1 at 71
+None
+start byte index 5 is out of bounds for string of length 1 at 91
+None
+end byte index 7 is out of bounds for string of length 1 at 112
+None
+end byte index 7 is out of bounds for string of length 1 at 131
+None
+start byte index 5 is out of bounds for string of length 1 at 151
+None
+a 6 0
+start byte index 6 is out of bounds for string of length 1 at 71
+None
+start byte index 6 is out of bounds for string of length 1 at 91
+None
+Some(0)
+Some(1)
+start byte index 6 is out of bounds for string of length 1 at 151
+None
+a 6 1
+start byte index 6 is out of bounds for string of length 1 at 71
+None
+start byte index 6 is out of bounds for string of length 1 at 91
+None
+Some(1)
+end byte index 1 is out of bounds for string of length 1 at 131
+None
+start byte index 6 is out of bounds for string of length 1 at 151
+None
+a 6 2
+start byte index 6 is out of bounds for string of length 1 at 71
+None
+start byte index 6 is out of bounds for string of length 1 at 91
+None
+end byte index 2 is out of bounds for string of length 1 at 112
+None
+end byte index 2 is out of bounds for string of length 1 at 131
+None
+start byte index 6 is out of bounds for string of length 1 at 151
+None
+a 6 3
+start byte index 6 is out of bounds for string of length 1 at 71
+None
+start byte index 6 is out of bounds for string of length 1 at 91
+None
+end byte index 3 is out of bounds for string of length 1 at 112
+None
+end byte index 3 is out of bounds for string of length 1 at 131
+None
+start byte index 6 is out of bounds for string of length 1 at 151
+None
+a 6 4
+start byte index 6 is out of bounds for string of length 1 at 71
+None
+start byte index 6 is out of bounds for string of length 1 at 91
+None
+end byte index 4 is out of bounds for string of length 1 at 112
+None
+end byte index 4 is out of bounds for string of length 1 at 131
+None
+start byte index 6 is out of bounds for string of length 1 at 151
+None
+a 6 5
+start byte index 6 is out of bounds for string of length 1 at 71
+None
+start byte index 6 is out of bounds for string of length 1 at 91
+None
+end byte index 5 is out of bounds for string of length 1 at 112
+None
+end byte index 5 is out of bounds for string of length 1 at 131
+None
+start byte index 6 is out of bounds for string of length 1 at 151
+None
+a 6 6
+start byte index 6 is out of bounds for string of length 1 at 71
+None
+start byte index 6 is out of bounds for string of length 1 at 91
+None
+end byte index 6 is out of bounds for string of length 1 at 112
+None
+end byte index 6 is out of bounds for string of length 1 at 131
+None
+start byte index 6 is out of bounds for string of length 1 at 151
+None
+a 6 7
+start byte index 6 is out of bounds for string of length 1 at 71
+None
+start byte index 6 is out of bounds for string of length 1 at 91
+None
+end byte index 7 is out of bounds for string of length 1 at 112
+None
+end byte index 7 is out of bounds for string of length 1 at 131
+None
+start byte index 6 is out of bounds for string of length 1 at 151
+None
+a 7 0
+start byte index 7 is out of bounds for string of length 1 at 71
+None
+start byte index 7 is out of bounds for string of length 1 at 91
+None
+Some(0)
+Some(1)
+start byte index 7 is out of bounds for string of length 1 at 151
+None
+a 7 1
+start byte index 7 is out of bounds for string of length 1 at 71
+None
+start byte index 7 is out of bounds for string of length 1 at 91
+None
+Some(1)
+end byte index 1 is out of bounds for string of length 1 at 131
+None
+start byte index 7 is out of bounds for string of length 1 at 151
+None
+a 7 2
+start byte index 7 is out of bounds for string of length 1 at 71
+None
+start byte index 7 is out of bounds for string of length 1 at 91
+None
+end byte index 2 is out of bounds for string of length 1 at 112
+None
+end byte index 2 is out of bounds for string of length 1 at 131
+None
+start byte index 7 is out of bounds for string of length 1 at 151
+None
+a 7 3
+start byte index 7 is out of bounds for string of length 1 at 71
+None
+start byte index 7 is out of bounds for string of length 1 at 91
+None
+end byte index 3 is out of bounds for string of length 1 at 112
+None
+end byte index 3 is out of bounds for string of length 1 at 131
+None
+start byte index 7 is out of bounds for string of length 1 at 151
+None
+a 7 4
+start byte index 7 is out of bounds for string of length 1 at 71
+None
+start byte index 7 is out of bounds for string of length 1 at 91
+None
+end byte index 4 is out of bounds for string of length 1 at 112
+None
+end byte index 4 is out of bounds for string of length 1 at 131
+None
+start byte index 7 is out of bounds for string of length 1 at 151
+None
+a 7 5
+start byte index 7 is out of bounds for string of length 1 at 71
+None
+start byte index 7 is out of bounds for string of length 1 at 91
+None
+end byte index 5 is out of bounds for string of length 1 at 112
+None
+end byte index 5 is out of bounds for string of length 1 at 131
+None
+start byte index 7 is out of bounds for string of length 1 at 151
+None
+a 7 6
+start byte index 7 is out of bounds for string of length 1 at 71
+None
+start byte index 7 is out of bounds for string of length 1 at 91
+None
+end byte index 6 is out of bounds for string of length 1 at 112
+None
+end byte index 6 is out of bounds for string of length 1 at 131
+None
+start byte index 7 is out of bounds for string of length 1 at 151
+None
+a 7 7
+start byte index 7 is out of bounds for string of length 1 at 71
+None
+start byte index 7 is out of bounds for string of length 1 at 91
+None
+end byte index 7 is out of bounds for string of length 1 at 112
+None
+end byte index 7 is out of bounds for string of length 1 at 131
+None
+start byte index 7 is out of bounds for string of length 1 at 151
+None
+start byte index 2 is out of bounds for string of length 1 at 78
+None
+start byte index 10 is out of bounds for string of length 1 at 189
+None
+None None
+ 0 0
+Some(0)
+end byte index 0 is out of bounds for string of length 0 at 91
+None
+Some(0)
+end byte index 0 is out of bounds for string of length 0 at 131
+None
+Some(0)
+ 0 1
+end byte index 1 is out of bounds for string of length 0 at 71
+None
+end byte index 1 is out of bounds for string of length 0 at 91
+None
+end byte index 1 is out of bounds for string of length 0 at 112
+None
+end byte index 1 is out of bounds for string of length 0 at 131
+None
+Some(0)
+ 0 2
+end byte index 2 is out of bounds for string of length 0 at 71
+None
+end byte index 2 is out of bounds for string of length 0 at 91
+None
+end byte index 2 is out of bounds for string of length 0 at 112
+None
+end byte index 2 is out of bounds for string of length 0 at 131
+None
+Some(0)
+ 0 3
+end byte index 3 is out of bounds for string of length 0 at 71
+None
+end byte index 3 is out of bounds for string of length 0 at 91
+None
+end byte index 3 is out of bounds for string of length 0 at 112
+None
+end byte index 3 is out of bounds for string of length 0 at 131
+None
+Some(0)
+ 0 4
+end byte index 4 is out of bounds for string of length 0 at 71
+None
+end byte index 4 is out of bounds for string of length 0 at 91
+None
+end byte index 4 is out of bounds for string of length 0 at 112
+None
+end byte index 4 is out of bounds for string of length 0 at 131
+None
+Some(0)
+ 0 5
+end byte index 5 is out of bounds for string of length 0 at 71
+None
+end byte index 5 is out of bounds for string of length 0 at 91
+None
+end byte index 5 is out of bounds for string of length 0 at 112
+None
+end byte index 5 is out of bounds for string of length 0 at 131
+None
+Some(0)
+ 0 6
+end byte index 6 is out of bounds for string of length 0 at 71
+None
+end byte index 6 is out of bounds for string of length 0 at 91
+None
+end byte index 6 is out of bounds for string of length 0 at 112
+None
+end byte index 6 is out of bounds for string of length 0 at 131
+None
+Some(0)
+ 0 7
+end byte index 7 is out of bounds for string of length 0 at 71
+None
+end byte index 7 is out of bounds for string of length 0 at 91
+None
+end byte index 7 is out of bounds for string of length 0 at 112
+None
+end byte index 7 is out of bounds for string of length 0 at 131
+None
+Some(0)
+ 1 0
+start byte index 1 is out of bounds for string of length 0 at 71
+None
+start byte index 1 is out of bounds for string of length 0 at 91
+None
+Some(0)
+end byte index 0 is out of bounds for string of length 0 at 131
+None
+start byte index 1 is out of bounds for string of length 0 at 151
+None
+ 1 1
+start byte index 1 is out of bounds for string of length 0 at 71
+None
+start byte index 1 is out of bounds for string of length 0 at 91
+None
+end byte index 1 is out of bounds for string of length 0 at 112
+None
+end byte index 1 is out of bounds for string of length 0 at 131
+None
+start byte index 1 is out of bounds for string of length 0 at 151
+None
+ 1 2
+start byte index 1 is out of bounds for string of length 0 at 71
+None
+start byte index 1 is out of bounds for string of length 0 at 91
+None
+end byte index 2 is out of bounds for string of length 0 at 112
+None
+end byte index 2 is out of bounds for string of length 0 at 131
+None
+start byte index 1 is out of bounds for string of length 0 at 151
+None
+ 1 3
+start byte index 1 is out of bounds for string of length 0 at 71
+None
+start byte index 1 is out of bounds for string of length 0 at 91
+None
+end byte index 3 is out of bounds for string of length 0 at 112
+None
+end byte index 3 is out of bounds for string of length 0 at 131
+None
+start byte index 1 is out of bounds for string of length 0 at 151
+None
+ 1 4
+start byte index 1 is out of bounds for string of length 0 at 71
+None
+start byte index 1 is out of bounds for string of length 0 at 91
+None
+end byte index 4 is out of bounds for string of length 0 at 112
+None
+end byte index 4 is out of bounds for string of length 0 at 131
+None
+start byte index 1 is out of bounds for string of length 0 at 151
+None
+ 1 5
+start byte index 1 is out of bounds for string of length 0 at 71
+None
+start byte index 1 is out of bounds for string of length 0 at 91
+None
+end byte index 5 is out of bounds for string of length 0 at 112
+None
+end byte index 5 is out of bounds for string of length 0 at 131
+None
+start byte index 1 is out of bounds for string of length 0 at 151
+None
+ 1 6
+start byte index 1 is out of bounds for string of length 0 at 71
+None
+start byte index 1 is out of bounds for string of length 0 at 91
+None
+end byte index 6 is out of bounds for string of length 0 at 112
+None
+end byte index 6 is out of bounds for string of length 0 at 131
+None
+start byte index 1 is out of bounds for string of length 0 at 151
+None
+ 1 7
+start byte index 1 is out of bounds for string of length 0 at 71
+None
+start byte index 1 is out of bounds for string of length 0 at 91
+None
+end byte index 7 is out of bounds for string of length 0 at 112
+None
+end byte index 7 is out of bounds for string of length 0 at 131
+None
+start byte index 1 is out of bounds for string of length 0 at 151
+None
+ 2 0
+start byte index 2 is out of bounds for string of length 0 at 71
+None
+start byte index 2 is out of bounds for string of length 0 at 91
+None
+Some(0)
+end byte index 0 is out of bounds for string of length 0 at 131
+None
+start byte index 2 is out of bounds for string of length 0 at 151
+None
+ 2 1
+start byte index 2 is out of bounds for string of length 0 at 71
+None
+start byte index 2 is out of bounds for string of length 0 at 91
+None
+end byte index 1 is out of bounds for string of length 0 at 112
+None
+end byte index 1 is out of bounds for string of length 0 at 131
+None
+start byte index 2 is out of bounds for string of length 0 at 151
+None
+ 2 2
+start byte index 2 is out of bounds for string of length 0 at 71
+None
+start byte index 2 is out of bounds for string of length 0 at 91
+None
+end byte index 2 is out of bounds for string of length 0 at 112
+None
+end byte index 2 is out of bounds for string of length 0 at 131
+None
+start byte index 2 is out of bounds for string of length 0 at 151
+None
+ 2 3
+start byte index 2 is out of bounds for string of length 0 at 71
+None
+start byte index 2 is out of bounds for string of length 0 at 91
+None
+end byte index 3 is out of bounds for string of length 0 at 112
+None
+end byte index 3 is out of bounds for string of length 0 at 131
+None
+start byte index 2 is out of bounds for string of length 0 at 151
+None
+ 2 4
+start byte index 2 is out of bounds for string of length 0 at 71
+None
+start byte index 2 is out of bounds for string of length 0 at 91
+None
+end byte index 4 is out of bounds for string of length 0 at 112
+None
+end byte index 4 is out of bounds for string of length 0 at 131
+None
+start byte index 2 is out of bounds for string of length 0 at 151
+None
+ 2 5
+start byte index 2 is out of bounds for string of length 0 at 71
+None
+start byte index 2 is out of bounds for string of length 0 at 91
+None
+end byte index 5 is out of bounds for string of length 0 at 112
+None
+end byte index 5 is out of bounds for string of length 0 at 131
+None
+start byte index 2 is out of bounds for string of length 0 at 151
+None
+ 2 6
+start byte index 2 is out of bounds for string of length 0 at 71
+None
+start byte index 2 is out of bounds for string of length 0 at 91
+None
+end byte index 6 is out of bounds for string of length 0 at 112
+None
+end byte index 6 is out of bounds for string of length 0 at 131
+None
+start byte index 2 is out of bounds for string of length 0 at 151
+None
+ 2 7
+start byte index 2 is out of bounds for string of length 0 at 71
+None
+start byte index 2 is out of bounds for string of length 0 at 91
+None
+end byte index 7 is out of bounds for string of length 0 at 112
+None
+end byte index 7 is out of bounds for string of length 0 at 131
+None
+start byte index 2 is out of bounds for string of length 0 at 151
+None
+ 3 0
+start byte index 3 is out of bounds for string of length 0 at 71
+None
+start byte index 3 is out of bounds for string of length 0 at 91
+None
+Some(0)
+end byte index 0 is out of bounds for string of length 0 at 131
+None
+start byte index 3 is out of bounds for string of length 0 at 151
+None
+ 3 1
+start byte index 3 is out of bounds for string of length 0 at 71
+None
+start byte index 3 is out of bounds for string of length 0 at 91
+None
+end byte index 1 is out of bounds for string of length 0 at 112
+None
+end byte index 1 is out of bounds for string of length 0 at 131
+None
+start byte index 3 is out of bounds for string of length 0 at 151
+None
+ 3 2
+start byte index 3 is out of bounds for string of length 0 at 71
+None
+start byte index 3 is out of bounds for string of length 0 at 91
+None
+end byte index 2 is out of bounds for string of length 0 at 112
+None
+end byte index 2 is out of bounds for string of length 0 at 131
+None
+start byte index 3 is out of bounds for string of length 0 at 151
+None
+ 3 3
+start byte index 3 is out of bounds for string of length 0 at 71
+None
+start byte index 3 is out of bounds for string of length 0 at 91
+None
+end byte index 3 is out of bounds for string of length 0 at 112
+None
+end byte index 3 is out of bounds for string of length 0 at 131
+None
+start byte index 3 is out of bounds for string of length 0 at 151
+None
+ 3 4
+start byte index 3 is out of bounds for string of length 0 at 71
+None
+start byte index 3 is out of bounds for string of length 0 at 91
+None
+end byte index 4 is out of bounds for string of length 0 at 112
+None
+end byte index 4 is out of bounds for string of length 0 at 131
+None
+start byte index 3 is out of bounds for string of length 0 at 151
+None
+ 3 5
+start byte index 3 is out of bounds for string of length 0 at 71
+None
+start byte index 3 is out of bounds for string of length 0 at 91
+None
+end byte index 5 is out of bounds for string of length 0 at 112
+None
+end byte index 5 is out of bounds for string of length 0 at 131
+None
+start byte index 3 is out of bounds for string of length 0 at 151
+None
+ 3 6
+start byte index 3 is out of bounds for string of length 0 at 71
+None
+start byte index 3 is out of bounds for string of length 0 at 91
+None
+end byte index 6 is out of bounds for string of length 0 at 112
+None
+end byte index 6 is out of bounds for string of length 0 at 131
+None
+start byte index 3 is out of bounds for string of length 0 at 151
+None
+ 3 7
+start byte index 3 is out of bounds for string of length 0 at 71
+None
+start byte index 3 is out of bounds for string of length 0 at 91
+None
+end byte index 7 is out of bounds for string of length 0 at 112
+None
+end byte index 7 is out of bounds for string of length 0 at 131
+None
+start byte index 3 is out of bounds for string of length 0 at 151
+None
+ 4 0
+start byte index 4 is out of bounds for string of length 0 at 71
+None
+start byte index 4 is out of bounds for string of length 0 at 91
+None
+Some(0)
+end byte index 0 is out of bounds for string of length 0 at 131
+None
+start byte index 4 is out of bounds for string of length 0 at 151
+None
+ 4 1
+start byte index 4 is out of bounds for string of length 0 at 71
+None
+start byte index 4 is out of bounds for string of length 0 at 91
+None
+end byte index 1 is out of bounds for string of length 0 at 112
+None
+end byte index 1 is out of bounds for string of length 0 at 131
+None
+start byte index 4 is out of bounds for string of length 0 at 151
+None
+ 4 2
+start byte index 4 is out of bounds for string of length 0 at 71
+None
+start byte index 4 is out of bounds for string of length 0 at 91
+None
+end byte index 2 is out of bounds for string of length 0 at 112
+None
+end byte index 2 is out of bounds for string of length 0 at 131
+None
+start byte index 4 is out of bounds for string of length 0 at 151
+None
+ 4 3
+start byte index 4 is out of bounds for string of length 0 at 71
+None
+start byte index 4 is out of bounds for string of length 0 at 91
+None
+end byte index 3 is out of bounds for string of length 0 at 112
+None
+end byte index 3 is out of bounds for string of length 0 at 131
+None
+start byte index 4 is out of bounds for string of length 0 at 151
+None
+ 4 4
+start byte index 4 is out of bounds for string of length 0 at 71
+None
+start byte index 4 is out of bounds for string of length 0 at 91
+None
+end byte index 4 is out of bounds for string of length 0 at 112
+None
+end byte index 4 is out of bounds for string of length 0 at 131
+None
+start byte index 4 is out of bounds for string of length 0 at 151
+None
+ 4 5
+start byte index 4 is out of bounds for string of length 0 at 71
+None
+start byte index 4 is out of bounds for string of length 0 at 91
+None
+end byte index 5 is out of bounds for string of length 0 at 112
+None
+end byte index 5 is out of bounds for string of length 0 at 131
+None
+start byte index 4 is out of bounds for string of length 0 at 151
+None
+ 4 6
+start byte index 4 is out of bounds for string of length 0 at 71
+None
+start byte index 4 is out of bounds for string of length 0 at 91
+None
+end byte index 6 is out of bounds for string of length 0 at 112
+None
+end byte index 6 is out of bounds for string of length 0 at 131
+None
+start byte index 4 is out of bounds for string of length 0 at 151
+None
+ 4 7
+start byte index 4 is out of bounds for string of length 0 at 71
+None
+start byte index 4 is out of bounds for string of length 0 at 91
+None
+end byte index 7 is out of bounds for string of length 0 at 112
+None
+end byte index 7 is out of bounds for string of length 0 at 131
+None
+start byte index 4 is out of bounds for string of length 0 at 151
+None
+ 5 0
+start byte index 5 is out of bounds for string of length 0 at 71
+None
+start byte index 5 is out of bounds for string of length 0 at 91
+None
+Some(0)
+end byte index 0 is out of bounds for string of length 0 at 131
+None
+start byte index 5 is out of bounds for string of length 0 at 151
+None
+ 5 1
+start byte index 5 is out of bounds for string of length 0 at 71
+None
+start byte index 5 is out of bounds for string of length 0 at 91
+None
+end byte index 1 is out of bounds for string of length 0 at 112
+None
+end byte index 1 is out of bounds for string of length 0 at 131
+None
+start byte index 5 is out of bounds for string of length 0 at 151
+None
+ 5 2
+start byte index 5 is out of bounds for string of length 0 at 71
+None
+start byte index 5 is out of bounds for string of length 0 at 91
+None
+end byte index 2 is out of bounds for string of length 0 at 112
+None
+end byte index 2 is out of bounds for string of length 0 at 131
+None
+start byte index 5 is out of bounds for string of length 0 at 151
+None
+ 5 3
+start byte index 5 is out of bounds for string of length 0 at 71
+None
+start byte index 5 is out of bounds for string of length 0 at 91
+None
+end byte index 3 is out of bounds for string of length 0 at 112
+None
+end byte index 3 is out of bounds for string of length 0 at 131
+None
+start byte index 5 is out of bounds for string of length 0 at 151
+None
+ 5 4
+start byte index 5 is out of bounds for string of length 0 at 71
+None
+start byte index 5 is out of bounds for string of length 0 at 91
+None
+end byte index 4 is out of bounds for string of length 0 at 112
+None
+end byte index 4 is out of bounds for string of length 0 at 131
+None
+start byte index 5 is out of bounds for string of length 0 at 151
+None
+ 5 5
+start byte index 5 is out of bounds for string of length 0 at 71
+None
+start byte index 5 is out of bounds for string of length 0 at 91
+None
+end byte index 5 is out of bounds for string of length 0 at 112
+None
+end byte index 5 is out of bounds for string of length 0 at 131
+None
+start byte index 5 is out of bounds for string of length 0 at 151
+None
+ 5 6
+start byte index 5 is out of bounds for string of length 0 at 71
+None
+start byte index 5 is out of bounds for string of length 0 at 91
+None
+end byte index 6 is out of bounds for string of length 0 at 112
+None
+end byte index 6 is out of bounds for string of length 0 at 131
+None
+start byte index 5 is out of bounds for string of length 0 at 151
+None
+ 5 7
+start byte index 5 is out of bounds for string of length 0 at 71
+None
+start byte index 5 is out of bounds for string of length 0 at 91
+None
+end byte index 7 is out of bounds for string of length 0 at 112
+None
+end byte index 7 is out of bounds for string of length 0 at 131
+None
+start byte index 5 is out of bounds for string of length 0 at 151
+None
+ 6 0
+start byte index 6 is out of bounds for string of length 0 at 71
+None
+start byte index 6 is out of bounds for string of length 0 at 91
+None
+Some(0)
+end byte index 0 is out of bounds for string of length 0 at 131
+None
+start byte index 6 is out of bounds for string of length 0 at 151
+None
+ 6 1
+start byte index 6 is out of bounds for string of length 0 at 71
+None
+start byte index 6 is out of bounds for string of length 0 at 91
+None
+end byte index 1 is out of bounds for string of length 0 at 112
+None
+end byte index 1 is out of bounds for string of length 0 at 131
+None
+start byte index 6 is out of bounds for string of length 0 at 151
+None
+ 6 2
+start byte index 6 is out of bounds for string of length 0 at 71
+None
+start byte index 6 is out of bounds for string of length 0 at 91
+None
+end byte index 2 is out of bounds for string of length 0 at 112
+None
+end byte index 2 is out of bounds for string of length 0 at 131
+None
+start byte index 6 is out of bounds for string of length 0 at 151
+None
+ 6 3
+start byte index 6 is out of bounds for string of length 0 at 71
+None
+start byte index 6 is out of bounds for string of length 0 at 91
+None
+end byte index 3 is out of bounds for string of length 0 at 112
+None
+end byte index 3 is out of bounds for string of length 0 at 131
+None
+start byte index 6 is out of bounds for string of length 0 at 151
+None
+ 6 4
+start byte index 6 is out of bounds for string of length 0 at 71
+None
+start byte index 6 is out of bounds for string of length 0 at 91
+None
+end byte index 4 is out of bounds for string of length 0 at 112
+None
+end byte index 4 is out of bounds for string of length 0 at 131
+None
+start byte index 6 is out of bounds for string of length 0 at 151
+None
+ 6 5
+start byte index 6 is out of bounds for string of length 0 at 71
+None
+start byte index 6 is out of bounds for string of length 0 at 91
+None
+end byte index 5 is out of bounds for string of length 0 at 112
+None
+end byte index 5 is out of bounds for string of length 0 at 131
+None
+start byte index 6 is out of bounds for string of length 0 at 151
+None
+ 6 6
+start byte index 6 is out of bounds for string of length 0 at 71
+None
+start byte index 6 is out of bounds for string of length 0 at 91
+None
+end byte index 6 is out of bounds for string of length 0 at 112
+None
+end byte index 6 is out of bounds for string of length 0 at 131
+None
+start byte index 6 is out of bounds for string of length 0 at 151
+None
+ 6 7
+start byte index 6 is out of bounds for string of length 0 at 71
+None
+start byte index 6 is out of bounds for string of length 0 at 91
+None
+end byte index 7 is out of bounds for string of length 0 at 112
+None
+end byte index 7 is out of bounds for string of length 0 at 131
+None
+start byte index 6 is out of bounds for string of length 0 at 151
+None
+ 7 0
+start byte index 7 is out of bounds for string of length 0 at 71
+None
+start byte index 7 is out of bounds for string of length 0 at 91
+None
+Some(0)
+end byte index 0 is out of bounds for string of length 0 at 131
+None
+start byte index 7 is out of bounds for string of length 0 at 151
+None
+ 7 1
+start byte index 7 is out of bounds for string of length 0 at 71
+None
+start byte index 7 is out of bounds for string of length 0 at 91
+None
+end byte index 1 is out of bounds for string of length 0 at 112
+None
+end byte index 1 is out of bounds for string of length 0 at 131
+None
+start byte index 7 is out of bounds for string of length 0 at 151
+None
+ 7 2
+start byte index 7 is out of bounds for string of length 0 at 71
+None
+start byte index 7 is out of bounds for string of length 0 at 91
+None
+end byte index 2 is out of bounds for string of length 0 at 112
+None
+end byte index 2 is out of bounds for string of length 0 at 131
+None
+start byte index 7 is out of bounds for string of length 0 at 151
+None
+ 7 3
+start byte index 7 is out of bounds for string of length 0 at 71
+None
+start byte index 7 is out of bounds for string of length 0 at 91
+None
+end byte index 3 is out of bounds for string of length 0 at 112
+None
+end byte index 3 is out of bounds for string of length 0 at 131
+None
+start byte index 7 is out of bounds for string of length 0 at 151
+None
+ 7 4
+start byte index 7 is out of bounds for string of length 0 at 71
+None
+start byte index 7 is out of bounds for string of length 0 at 91
+None
+end byte index 4 is out of bounds for string of length 0 at 112
+None
+end byte index 4 is out of bounds for string of length 0 at 131
+None
+start byte index 7 is out of bounds for string of length 0 at 151
+None
+ 7 5
+start byte index 7 is out of bounds for string of length 0 at 71
+None
+start byte index 7 is out of bounds for string of length 0 at 91
+None
+end byte index 5 is out of bounds for string of length 0 at 112
+None
+end byte index 5 is out of bounds for string of length 0 at 131
+None
+start byte index 7 is out of bounds for string of length 0 at 151
+None
+ 7 6
+start byte index 7 is out of bounds for string of length 0 at 71
+None
+start byte index 7 is out of bounds for string of length 0 at 91
+None
+end byte index 6 is out of bounds for string of length 0 at 112
+None
+end byte index 6 is out of bounds for string of length 0 at 131
+None
+start byte index 7 is out of bounds for string of length 0 at 151
+None
+ 7 7
+start byte index 7 is out of bounds for string of length 0 at 71
+None
+start byte index 7 is out of bounds for string of length 0 at 91
+None
+end byte index 7 is out of bounds for string of length 0 at 112
+None
+end byte index 7 is out of bounds for string of length 0 at 131
+None
+start byte index 7 is out of bounds for string of length 0 at 151
+None
+start byte index 2 is out of bounds for string of length 0 at 78
+None
+start byte index 10 is out of bounds for string of length 0 at 189
+None
+None None
+Some(0)
+Some(1)
+Some(0)
+Some(1)
+Some(3)
+Some(1)
+Some(2)
+Some(1)
+Some(2)
+Some(3)
+Some(2)
+Some(3)
+Some(2)
+Some(3)
+Some(3)
+Some(3)
+range end index 3 out of range for slice of length 3 at 151
+None
+Some(3)
+range end index 3 out of range for slice of length 3 at 191
+None
+Some(3)
+range end index 4 out of range for slice of length 3 at 131
+None
+range end index 4 out of range for slice of length 3 at 151
+None
+range end index 4 out of range for slice of length 3 at 172
+None
+range end index 4 out of range for slice of length 3 at 191
+None
+Some(3)
+slice index starts at 1 but ends at 0 at 131
+None
+Some(0)
+Some(0)
+Some(1)
+Some(2)
+Some(0)
+Some(1)
+Some(1)
+Some(2)
+Some(2)
+Some(1)
+Some(2)
+Some(2)
+Some(3)
+Some(2)
+Some(2)
+range end index 3 out of range for slice of length 3 at 151
+None
+Some(3)
+range end index 3 out of range for slice of length 3 at 191
+None
+Some(2)
+range end index 4 out of range for slice of length 3 at 131
+None
+range end index 4 out of range for slice of length 3 at 151
+None
+range end index 4 out of range for slice of length 3 at 172
+None
+range end index 4 out of range for slice of length 3 at 191
+None
+Some(2)
+slice index starts at 2 but ends at 0 at 131
+None
+slice index starts at 2 but ends at 1 at 151
+None
+Some(0)
+Some(1)
+Some(1)
+slice index starts at 2 but ends at 1 at 131
+None
+Some(0)
+Some(1)
+Some(2)
+Some(1)
+Some(0)
+Some(1)
+Some(2)
+Some(3)
+Some(1)
+Some(1)
+range end index 3 out of range for slice of length 3 at 151
+None
+Some(3)
+range end index 3 out of range for slice of length 3 at 191
+None
+Some(1)
+range end index 4 out of range for slice of length 3 at 131
+None
+range end index 4 out of range for slice of length 3 at 151
+None
+range end index 4 out of range for slice of length 3 at 172
+None
+range end index 4 out of range for slice of length 3 at 191
+None
+Some(1)
+slice index starts at 3 but ends at 0 at 131
+None
+slice index starts at 3 but ends at 1 at 151
+None
+Some(0)
+Some(1)
+Some(0)
+slice index starts at 3 but ends at 1 at 131
+None
+slice index starts at 3 but ends at 2 at 151
+None
+Some(1)
+Some(2)
+Some(0)
+slice index starts at 3 but ends at 2 at 131
+None
+Some(0)
+Some(2)
+Some(3)
+Some(0)
+Some(0)
+range end index 3 out of range for slice of length 3 at 151
+None
+Some(3)
+range end index 3 out of range for slice of length 3 at 191
+None
+Some(0)
+range end index 4 out of range for slice of length 3 at 131
+None
+range end index 4 out of range for slice of length 3 at 151
+None
+range end index 4 out of range for slice of length 3 at 172
+None
+range end index 4 out of range for slice of length 3 at 191
+None
+Some(0)
+range start index 4 out of range for slice of length 3 at 131
+None
+range start index 4 out of range for slice of length 3 at 151
+None
+Some(0)
+Some(1)
+range start index 4 out of range for slice of length 3 at 211
+None
+range start index 4 out of range for slice of length 3 at 131
+None
+range start index 4 out of range for slice of length 3 at 151
+None
+Some(1)
+Some(2)
+range start index 4 out of range for slice of length 3 at 211
+None
+range start index 4 out of range for slice of length 3 at 131
+None
+range start index 4 out of range for slice of length 3 at 151
+None
+Some(2)
+Some(3)
+range start index 4 out of range for slice of length 3 at 211
+None
+range start index 4 out of range for slice of length 3 at 131
+None
+range start index 4 out of range for slice of length 3 at 151
+None
+Some(3)
+range end index 3 out of range for slice of length 3 at 191
+None
+range start index 4 out of range for slice of length 3 at 211
+None
+range start index 4 out of range for slice of length 3 at 131
+None
+range start index 4 out of range for slice of length 3 at 151
+None
+range end index 4 out of range for slice of length 3 at 172
+None
+range end index 4 out of range for slice of length 3 at 191
+None
+range start index 4 out of range for slice of length 3 at 211
+None
+Some(0)
+range start index 10 out of range for slice of length 3 at 427
+None

@@ -1,0 +1,178 @@
+drops for
+(D(1), 7)
+  drop 1
+(D(2), 8)
+  drop 2
+  drop 3
+drops collect
+  drop 3
+2
+  drop 1
+  drop 2
+drops next
+(D(1), 7)
+  drop 1
+(D(2), 8)
+  drop 2
+  drop 3
+None
+drops nth
+  drop 1
+  drop 3
+Some((D(2), 8)) (0, Some(0)) None
+  drop 2
+drops back
+  drop 3
+Some((D(2), 8))
+  drop 2
+Some((D(1), 7))
+  drop 1
+None
+drops map for
+  f D(1)
+(D(1), 7)
+  drop 1
+  f D(2)
+(D(2), 8)
+  drop 2
+  f D(3)
+  drop 3
+drops map collect
+  f D(1)
+  f D(2)
+  drop 3
+2
+  drop 1
+  drop 2
+drops map next
+  f D(1)
+(D(1), 7)
+  drop 1
+  f D(2)
+(D(2), 8)
+  drop 2
+  f D(3)
+  drop 3
+None
+drops map nth
+  f D(1)
+  drop 1
+  f D(2)
+  f D(3)
+  drop 3
+Some((D(2), 8)) (0, Some(0)) None
+  drop 2
+drops map back
+  f D(3)
+  drop 3
+  f D(2)
+Some((D(2), 8))
+  drop 2
+  f D(1)
+Some((D(1), 7))
+  drop 1
+None
+drops map strings for
+  f "a"
+("a", 7)
+  f "b"
+("b", 8)
+  f "c"
+drops map strings collect
+  f "a"
+  f "b"
+2
+drops map strings next
+  f "a"
+("a", 7)
+  f "b"
+("b", 8)
+  f "c"
+None
+drops map strings nth
+  f "a"
+  f "b"
+  f "c"
+Some(("b", 8)) (0, Some(0)) None
+drops map strings back
+  f "c"
+  f "b"
+Some(("b", 8))
+  f "a"
+Some(("a", 7))
+None
+map, drops for
+  f 1
+(1, D(5))
+  drop 5
+  f 2
+(2, D(6))
+  drop 6
+  f 3
+map, drops collect
+  f 1
+  f 2
+2
+  drop 5
+  drop 6
+map, drops next
+  f 1
+(1, D(5))
+  drop 5
+  f 2
+(2, D(6))
+  drop 6
+  f 3
+  f 4
+None
+map, drops nth
+  f 1
+  drop 5
+  f 2
+  f 3
+Some((2, D(6))) (0, Some(0)) None
+  drop 6
+map, drops back
+  f 4
+  f 3
+  f 2
+Some((2, D(6)))
+  drop 6
+  f 1
+Some((1, D(5)))
+  drop 5
+None
+boxes for
+  f 1
+(1, 7)
+  f 2
+(2, 8)
+  f 3
+boxes collect
+  f 1
+  f 2
+2
+boxes next
+  f 1
+(1, 7)
+  f 2
+(2, 8)
+  f 3
+None
+boxes nth
+  f 1
+  f 2
+  f 3
+Some((2, 8)) (0, Some(0)) None
+boxes back
+  f 3
+  f 2
+Some((2, 8))
+  f 1
+Some((1, 7))
+None
+(3, 34) (3, 17)
+[(1, "x"), (2, "y"), (4, "last")]
+  f 1
+  f 2
+23

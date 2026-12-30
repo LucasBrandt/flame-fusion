@@ -197,6 +197,7 @@ pub struct Gen {
     fn_items: bool, // see `fn_item`
     same_fns: HashMap<String, usize>,
     compared_types: HashMap<String, Ty>,
+    zips: bool, // somebody could count how often `zip` asks its left side
     pub trusted: HashSet<String>, // types that an Rc need not ask whether they equal themselves, see `trust`
     pub output: String,
     pub wants_low: bool, // this does something only programs with `cx.low` can
