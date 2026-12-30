@@ -1615,8 +1615,12 @@ impl Cx {
                 t = self.raw(x);
                 chain.push(self.shallow(&t));
             }
-            let id = self.under("Any", "get_mut")[0];
-            return Some(self.found(id, self.shallow(&t), chain, false));
+            let to = self.shallow(&t);
+            if let (Ty::Ref(x) | Ty::RefMut(x), "as_ref") = (&to, name) {
+                chain.push(self.shallow(x)); // what is there now, and not the place
+                return Some(self.found(self.under("Any", name)[0], self.shallow(x), chain, false));
+            }
+            return Some(self.found(self.under("Any", "get_mut")[0], to, chain, false));
         }
         if name == "clone" || name == "to_owned" {
             // `x.clone()` copies one level of reference, no more; the reference itself if what it leads to has

@@ -802,7 +802,12 @@ impl Gen {
         if self.cx.low && overly_uninit(t, 0) {
             return;
         }
+        // So may an `Either<Pin<&mut A>, Pin<&mut B>>`, which is a future itself, in whose `poll` there are the same around a `&mut` more.
+        let far = matches!(t, Ty::Con(_, args) if args.iter().any(|x| layers(&peel(x)) > 2));
         for tr in RUNTIME_TRAITS {
+            if far && tr == "Future" {
+                continue;
+            }
             self.runtime_methods(tr, t);
         }
         if self.cx.only_by_mut(&mut_to(t.clone())) {

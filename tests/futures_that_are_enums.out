@@ -1,0 +1,42 @@
+--
+poll
+drop a
+--
+poll
+poll
+true
+poll
+true
+--
+--
+drop n
+after n
+--
+--
+drop k
+after k
+--
+--
+--
+drop cut
+17
+poll
+drop a
+true
+poll
+poll
+true
+poll
+true
+true
+true
+drop n
+after n
+true
+true
+drop k
+after k
+true
+true
+drop cut
+end

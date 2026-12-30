@@ -988,6 +988,8 @@ impl Gen {
                             // `(&mut pinned).await`: down to the one reference that `poll` takes.
                             let s = self.coerce(s, &have, &mut_to(own));
                             return format!("Rust.await({}, true)", s);
+                        } else if layers(&have) == 0 && self.uses_me(&c) {
+                            return format!("Rust.await(Rust::Cell.new({}))", s); // an enum, whose `poll` wants the place where it is
                         }
                     }
                 }

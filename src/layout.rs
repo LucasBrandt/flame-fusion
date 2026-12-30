@@ -631,6 +631,12 @@ impl Cx {
         let cell = |t: &Ty| con1("UnsafeCell", t.clone());
         let std = match n.as_str() {
             "Vec" => vec![buffer, size.clone()],
+            "Iter" => match args.get(2).map(con_name).unwrap_or_default().as_str() {
+                "vec::IntoIter" => vec![handle.clone(), size, handle, con1("*ptr", unit())],
+                "slice::Iter" | "slice::IterMut" | "str::Chars" | "str::Bytes" => vec![handle, con1("*ptr", unit())],
+                "option::IntoIter" => vec![con1("Option", args[0].clone())],
+                _ => return Err(show(t)),
+            },
             // Of ours, in the order of src/std/alloc.rs.
             "VecIn" => vec![handle, con("Capacity~"), size.clone(), args[1].clone()],
             "VecInIter" => vec![size.clone(), record(vec![handle, size.clone(), size.clone(), args[1].clone()])],
