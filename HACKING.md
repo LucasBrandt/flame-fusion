@@ -278,6 +278,12 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   what is written into it has to reach the cell below: never replace its slots.
 - `&Holder<Circle>` as a `&Holder<dyn Shape>` is a copy of the Holder's outside that ends in the object (`Rust.unsize`), and remembers whose it
   is and what that ends in: `OpenType` gets sizes and places from there, or by rustc's formula from the object itself.
+  Methods that are compiled for `Holder<dyn Shape>` or `Holder<[u8]>` alone are added to such an object then (`Rust.widen`).
+- `fn boxed<T>(x: T) -> Box<Holder<T>>` where a `Box<Holder<[u8]>>` is wanted: T has to be Sized, so it does not come from there
+  (`before_unsizing`), and what comes back is unsized. In src/std that needs a `T: Sized`, as above.
+- runtime/zips.rb has std's two ways to zip. Whatever is `indexed?` (TrustedRandomAccess) is asked by number (`at`) and never moves on
+  itself. So in programs that zip, an iterator that is only borrowed has to be `lend`ed (`lends_iters`), and one that becomes a
+  `dyn Iterator` is `boxed`: std knows nothing of either. The type of the latter is an `Iter<T, boxed>`, so that `coerce` can tell.
 - An object made from the bytes of something else and given out frozen cannot be changed through that pointer. A `FrozenError`
   is therefore Verneuil's own limit and no panic: `run_main` says so.
 - What a union does with arrays of numbers (`Raw#turned`) goes by pack and unpack (`ArrayType#way_to`), without any memory. Where all of it only turns numbers around,
@@ -329,7 +335,7 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   `tests/own_names_by_*.rs` are tables of whose method it is, for 60 types; the names come from comparing all of std.rsi with rustc.
   What std has and std.rsi does not say for that type is in `Cx::elsewhere` if some other place knows it (`deref`, `index`, a
   `Box<str>`'s `into_string`), and in `UNLEARNED` if none does: there the call is an error that says so, and never the program's
-  method. Who teaches Verneuil such a method takes it out. The table comes from rustc itself, which was asked about every `fn` with
+  method. Who teaches Verneuil such a method takes it out; only `Waker::as_ref` is left, whose LocalWaker nobody can name on stable. The table comes from rustc itself, which was asked about every `fn` with
   a `self` in rust-src (3000 names) for each of 338 types: `trait Own { fn NAME(&mut self) -> Mine; }`, an impl for the type, and
   `let r: Mine = x.NAME();` is an error where std's comes first. What takes `self` in std must do so in std.rsi, too: it decides.
 - Which of std's iterators one is (`Cx::iter_kinds`: the third part of `Iter<T, _, slice::Iter>`) is only followed in programs that
@@ -578,7 +584,6 @@ Each with a program that shows it. Take one out when it is fixed.
 - A crate's own `overflow-checks` holds for its own arithmetic, but not for what it calls of std (`iter.sum()`), except for `next` and `nth` of a
   `RangeFromIter` (a method called `.._otherwise` in src/std is taken by crates that differ from the program). In an optimized
   build rustc inlines small functions into other crates, where the setting of those counts.
-- After a panic in a closure under `zip`, while `next_back` was cutting the longer side to length, how much is left of it.
 - Crates from crates.io are compiled with `cfg(miri)`, because Ruby can no more run their assembly than Miri can (`bin/verneuil-cargo`). What
   they then say of themselves is what rustc has them say with `--cfg miri`. But a constant that is only `true` or `false`, in a module that is there
   only for Miri, says what this machine can do: whoever asks (`portable_atomic::AtomicU128::is_lock_free()`) is stopped (`Module::for_miri`).
