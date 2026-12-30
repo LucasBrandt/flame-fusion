@@ -769,6 +769,14 @@ impl Gen {
                 return format!("{}.iter_mut{}", atom(s), suffix);
             }
         }
+        if let (Ty::Ref(inner), true) = (t, self.cx.low && ["Vec", "Array", "VecDeque"].contains(&n.as_str())) {
+            // As `x.iter()` would do it: these references may have to know their place.
+            let item = payload(inner)[0].clone();
+            if self.is_placed(&item) && self.kind(&item) != Kind::InPlace {
+                return format!("{}.iter_mut_ref", atom(s));
+            }
+            return format!("{}.iter", atom(&self.linked_items(s.to_string(), Some(ref_to(item)))));
+        }
         let owned = match t {
             Ty::Con(_, _) => self.needs_drop(t),
             _ => false,

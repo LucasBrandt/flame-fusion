@@ -48,7 +48,7 @@ const KNOWN: [(&str, &str); 67] = [
         bitor_assign bitxor_assign shl_assign shr_assign borrow_mut clone_from into into_future map_unchecked try_into try_from max min as_mut get_mut clamp \
         downcast_mut downcast"),
     ("String", "from from_iter retain extend"),
-    ("Vec", "as_mut first_chunk_mut last_chunk_mut split_first_chunk_mut split_last_chunk_mut as_mut_array as_chunks_unchecked_mut \
+    ("Vec", "as_mut windows_mut array_windows_mut first_chunk_mut last_chunk_mut split_first_chunk_mut split_last_chunk_mut as_mut_array as_chunks_unchecked_mut \
         as_chunks_mut as_rchunks_mut split_at_mut_unchecked split_at_mut_checked split_first_mut split_last_mut get_unchecked_mut \
         chunks_exact_mut rchunks_mut make_ascii_uppercase make_ascii_lowercase rchunks_exact_mut chunk_by chunk_by_mut split split_mut \
         split_inclusive split_inclusive_mut rsplit rsplit_mut splitn splitn_mut rsplitn rsplitn_mut split_once rsplit_once \

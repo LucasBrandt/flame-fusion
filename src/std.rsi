@@ -682,6 +682,7 @@ impl<T> Vec<T> {
     #[rb("$0.as_chunks_mut($N)[0]")] fn as_chunks_unchecked_mut<N>(&mut self) -> &mut Vec<Array<T, N>>;
     #[rb("$0.as_chunks_mut($N)")] fn as_chunks_mut<N>(&mut self) -> (&mut Vec<Array<T, N>>, &mut [T]);
     #[rb("$0.as_rchunks_mut($N)")] fn as_rchunks_mut<N>(&mut self) -> (&mut [T], &mut Vec<Array<T, N>>);
+    #[rb("$0.windows_mut($N)")] fn array_windows_mut<N>(&mut self) -> Iter<&mut Array<T, N>>; // std has none
     #[rb("$0.windows($N)")] fn array_windows<N>(&self) -> Iter<&Array<T, N>>;
     #[rb("$0.split_at($1)")] fn split_at_unchecked(&self, i: usize) -> (&[T], &[T]);
     #[rb("$0.split_at_mut($1)")] fn split_at_mut_unchecked(&mut self, i: usize) -> (&mut [T], &mut [T]);
@@ -802,6 +803,7 @@ impl<T> Vec<T> {
     fn split_first(&self) -> Option<(&T, &[T])>;
     fn split_last(&self) -> Option<(&T, &[T])>;
     fn split_at_mut(&mut self, i: usize) -> (&mut [T], &mut [T]);
+    fn windows_mut(&mut self, n: usize) -> Iter<&mut [T]>; // for `twin` in codegen: std has none
     fn chunks_mut(&mut self, n: usize) -> Iter<&mut [T]>;
     fn chunks_exact(&self, n: usize) -> Iter<&[T]>;
     fn copy_from_slice(&mut self, o: &Vec<T>);

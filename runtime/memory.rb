@@ -706,7 +706,7 @@ module Rust
       return if obj.nil? || obj.frozen?
       mem = obj.instance_variable_get(type.is_a?(ArrayType) ? :@buffer : :@mem)
       # Nobody has pointed at it yet, but whoever does may want to go back from there to the whole.
-      return obj.instance_variable_set(:@part, [*place, obj]) if mem.nil? && type.is_a?(StructType)
+      return obj.instance_variable_set(:@part, [*place, obj]) if mem.nil? && !type.is_a?(ArrayType)
       mem.home = place if mem && !mem.equal?(self) && mem.owner.equal?(obj) && mem.home != place && !place[0].within?(mem)
     end
 
@@ -1145,8 +1145,8 @@ module Rust
         obj, ivar = x.instance_variable_get(:@obj), x.instance_variable_get(:@ivar)
         return new(Mem.of_rc(obj).tap { |m| m.slots[0] ||= [type, x] }, 0, type) if obj.is_a?(Rc)
         mem = Mem.of(obj, :"@mem_#{ivar[1..]}") { Mem.new(nil, type.align, obj).tap { |m| m.slots[0] = [type, x] } }
-        # What a variant holds is part of it, and it may know where that is.
-        if mem.home.nil? && obj.is_a?(Enum) && (whole = obj.instance_variable_get(:@mem)) && whole.owner.equal?(obj) && whole.slots[0]&.first.is_a?(EnumType)
+        # What a variant or a struct holds is part of it, and that may know where it is.
+        if mem.home.nil? && obj.is_a?(Value) && (whole = obj.instance_variable_get(:@mem)) && whole.owner.equal?(obj) && [EnumType, StructType].include?(whole.slots[0]&.first.class)
           at, = whole.slots[0][0].parts(obj).find { |_, _, k| k == ivar }
           mem.home = [whole, at] if at
         end
@@ -1339,7 +1339,18 @@ module Rust
       x = v
       Ptr.of(x, @type)
       settle
+      Ptr.link_parts(@mem, @at, @type, x) if @mem
       x
+    end
+
+    # What is in it is somewhere, too: a pattern hands that out without a word.
+    def self.link_parts(mem, at, type, x)
+      return unless type.is_a?(StructType) || type.is_a?(EnumType)
+      type.parts(x).each do |off, inner, key|
+        next unless inner.in_place? && (y = x.instance_variable_get(key))
+        mem.link(y, [mem, at + off], inner)
+        link_parts(mem, at + off, inner, y)
+      end
     end
 
     # An item of the array this points at.

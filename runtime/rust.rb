@@ -1971,6 +1971,7 @@ module Rust
 
   # Exact length, but not a slice: maps, sets, lists, options.
   class ListIter < ArrayIter
+    def count = @owned ? super : left.tap { @i = @j }
     def indexed? = false
   end
 
@@ -7487,6 +7488,7 @@ module Rust
       it
     end
 
+    def windows_mut(n) = ViewIter.new(windows(n).left) { |i| slice_mut(i...i + n) }
     def chunks(n) = chunk_views(n, false)
     def chunks_mut(n) = chunk_views(n, true)
     def chunks_exact(n) = chunk_views(n, false, exact: true)

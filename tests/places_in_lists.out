@@ -1,0 +1,250 @@
+v.get(1).unwrap() 1
+v.first().unwrap() 0
+v.last().unwrap() 3
+v.iter().nth(2).unwrap() 2
+v.iter().next_back().unwrap() 3
+v.windows(2).nth(1).unwrap().first().unwrap() 1
+& v.windows(2).nth(2).unwrap()[1] 3
+& v.chunks(2).nth(1).unwrap()[1] 3
+v.chunks_exact(2).nth(1).unwrap().last().unwrap() 3
+& v.rchunks(3).next().unwrap()[0] 1
+& v.split_at(2).1 [0] 2
+v.split_first().unwrap().0 0
+& v.split_first().unwrap().1 [1] 2
+v.split_last().unwrap().0 3
+& v [1 ..] [1] 2
+v [1 .. 3].last().unwrap() 2
+v.get(1 ..).unwrap().first().unwrap() 1
+& v.first_chunk :: < 2 > ().unwrap()[1] 1
+& v.last_chunk :: < 2 > ().unwrap()[1] 3
+v.iter().skip(1).step_by(2).nth(1).unwrap() 3
+v.iter().rev().nth(1).unwrap() 2
+v.iter().enumerate().nth(3).unwrap().1 3
+v.iter().zip(0 ..).nth(2).unwrap().0 2
+v.iter().chain(& v).nth(5).unwrap() 1
+* v.iter().peekable().peek().unwrap() 0
+& v.iter().as_slice()[2] 2
+& v.as_slice()[3] 3
+& (& v [..])[3] 3
+v.iter().collect :: < Vec < _ >> ()[2] 2
+v.iter().min_by_key(| _ | 1).unwrap() 0
+v.iter().max_by_key(| _ | 1).unwrap() 3
+v.iter().fold(& v [0], | _, y | y) 3
+v.iter().reduce(| _, y | y).unwrap() 3
+v.iter().filter(| _ | true).last().unwrap() 3
+v.chunk_by(| _, _ | false).nth(2).unwrap().first().unwrap() 2
+& v.split(| _ | false).next().unwrap()[1] 1
+v.iter().partition :: < Vec < _ > , _ > (| _ | true).0 [3] 3
+unsafe { v.get_unchecked(3) } 3
+& it.as_slice()[0] 1
+it.clone().next().unwrap() 1
+it.next().unwrap() 1
+0 1 2 3 
+a 0
+d 3
+& r [1] 2
+2 1 3 3
+0 2
+3
+3
+[P { a: 0, b: "" }, P { a: 1, b: "" }, P { a: 2, b: "" }, P { a: 3, b: "" }]
+n.get(1).unwrap() 1
+n.first().unwrap() 0
+n.last().unwrap() 3
+n.iter().nth(2).unwrap() 2
+n.iter().next_back().unwrap() 3
+n.windows(2).nth(1).unwrap().first().unwrap() 1
+& n.windows(2).nth(2).unwrap()[1] 3
+& n.chunks(2).nth(1).unwrap()[1] 3
+n.chunks_exact(2).nth(1).unwrap().last().unwrap() 3
+& n.rchunks(3).next().unwrap()[0] 1
+& n.split_at(2).1 [0] 2
+n.split_first().unwrap().0 0
+& n.split_first().unwrap().1 [1] 2
+n.split_last().unwrap().0 3
+& n [1 ..] [1] 2
+n [1 .. 3].last().unwrap() 2
+n.get(1 ..).unwrap().first().unwrap() 1
+& n.first_chunk :: < 2 > ().unwrap()[1] 1
+& n.last_chunk :: < 2 > ().unwrap()[1] 3
+n.iter().skip(1).step_by(2).nth(1).unwrap() 3
+n.iter().rev().nth(1).unwrap() 2
+n.iter().enumerate().nth(3).unwrap().1 3
+n.iter().zip(0 ..).nth(2).unwrap().0 2
+n.iter().chain(& n).nth(5).unwrap() 1
+* n.iter().peekable().peek().unwrap() 0
+& n.iter().as_slice()[2] 2
+& n.as_slice()[3] 3
+& (& n [..])[3] 3
+n.iter().collect :: < Vec < _ >> ()[2] 2
+n.iter().min_by_key(| _ | 1).unwrap() 0
+n.iter().max_by_key(| _ | 1).unwrap() 3
+n.iter().fold(& n [0], | _, y | y) 3
+n.iter().reduce(| _, y | y).unwrap() 3
+n.iter().filter(| _ | true).last().unwrap() 3
+n.chunk_by(| _, _ | false).nth(2).unwrap().first().unwrap() 2
+& n.split(| _ | false).next().unwrap()[1] 1
+n.iter().partition :: < Vec < _ > , _ > (| _ | true).0 [3] 3
+unsafe { n.get_unchecked(3) } 3
+& it.as_slice()[0] 1
+it.clone().next().unwrap() 1
+it.next().unwrap() 1
+0 1 2 3 
+a 0
+d 3
+& r [1] 2
+2 1 3 3
+0 2
+3
+3
+[1, 2, 3, 4]
+s.get(1).unwrap() 1
+s.first().unwrap() 0
+s.last().unwrap() 3
+s.iter().nth(2).unwrap() 2
+s.iter().next_back().unwrap() 3
+s.windows(2).nth(1).unwrap().first().unwrap() 1
+& s.windows(2).nth(2).unwrap()[1] 3
+& s.chunks(2).nth(1).unwrap()[1] 3
+s.chunks_exact(2).nth(1).unwrap().last().unwrap() 3
+& s.rchunks(3).next().unwrap()[0] 1
+& s.split_at(2).1 [0] 2
+s.split_first().unwrap().0 0
+& s.split_first().unwrap().1 [1] 2
+s.split_last().unwrap().0 3
+& s [1 ..] [1] 2
+s [1 .. 3].last().unwrap() 2
+s.get(1 ..).unwrap().first().unwrap() 1
+& s.first_chunk :: < 2 > ().unwrap()[1] 1
+& s.last_chunk :: < 2 > ().unwrap()[1] 3
+s.iter().skip(1).step_by(2).nth(1).unwrap() 3
+s.iter().rev().nth(1).unwrap() 2
+s.iter().enumerate().nth(3).unwrap().1 3
+s.iter().zip(0 ..).nth(2).unwrap().0 2
+s.iter().chain(& s).nth(5).unwrap() 1
+* s.iter().peekable().peek().unwrap() 0
+& s.iter().as_slice()[2] 2
+& s.as_slice()[3] 3
+& (& s [..])[3] 3
+s.iter().collect :: < Vec < _ >> ()[2] 2
+s.iter().min_by_key(| _ | 1).unwrap() 0
+s.iter().max_by_key(| _ | 1).unwrap() 3
+s.iter().fold(& s [0], | _, y | y) 3
+s.iter().reduce(| _, y | y).unwrap() 3
+s.iter().filter(| _ | true).last().unwrap() 3
+s.chunk_by(| _, _ | false).nth(2).unwrap().first().unwrap() 2
+& s.split(| _ | false).next().unwrap()[1] 1
+s.iter().partition :: < Vec < _ > , _ > (| _ | true).0 [3] 3
+unsafe { s.get_unchecked(3) } 3
+& it.as_slice()[0] 1
+it.clone().next().unwrap() 1
+it.next().unwrap() 1
+0 1 2 3 
+a 0
+d 3
+& r [1] 2
+2 1 3 3
+0 2
+3
+3
+["a", "b", "c", "d"]
+a.get(1).unwrap() 1
+a.first().unwrap() 0
+a.last().unwrap() 3
+a.iter().nth(2).unwrap() 2
+a.iter().next_back().unwrap() 3
+a.windows(2).nth(1).unwrap().first().unwrap() 1
+& a.windows(2).nth(2).unwrap()[1] 3
+& a.chunks(2).nth(1).unwrap()[1] 3
+a.chunks_exact(2).nth(1).unwrap().last().unwrap() 3
+& a.rchunks(3).next().unwrap()[0] 1
+& a.split_at(2).1 [0] 2
+a.split_first().unwrap().0 0
+& a.split_first().unwrap().1 [1] 2
+a.split_last().unwrap().0 3
+& a [1 ..] [1] 2
+a [1 .. 3].last().unwrap() 2
+a.get(1 ..).unwrap().first().unwrap() 1
+& a.first_chunk :: < 2 > ().unwrap()[1] 1
+& a.last_chunk :: < 2 > ().unwrap()[1] 3
+a.iter().skip(1).step_by(2).nth(1).unwrap() 3
+a.iter().rev().nth(1).unwrap() 2
+a.iter().enumerate().nth(3).unwrap().1 3
+a.iter().zip(0 ..).nth(2).unwrap().0 2
+a.iter().chain(& a).nth(5).unwrap() 1
+* a.iter().peekable().peek().unwrap() 0
+& a.iter().as_slice()[2] 2
+& a.as_slice()[3] 3
+& (& a [..])[3] 3
+a.iter().collect :: < Vec < _ >> ()[2] 2
+a.iter().min_by_key(| _ | 1).unwrap() 0
+a.iter().max_by_key(| _ | 1).unwrap() 3
+a.iter().fold(& a [0], | _, y | y) 3
+a.iter().reduce(| _, y | y).unwrap() 3
+a.iter().filter(| _ | true).last().unwrap() 3
+a.chunk_by(| _, _ | false).nth(2).unwrap().first().unwrap() 2
+& a.split(| _ | false).next().unwrap()[1] 1
+a.iter().partition :: < Vec < _ > , _ > (| _ | true).0 [3] 3
+unsafe { a.get_unchecked(3) } 3
+& it.as_slice()[0] 1
+it.clone().next().unwrap() 1
+it.next().unwrap() 1
+0 1 2 3 
+a 0
+d 3
+& r [1] 2
+2 1 3 3
+0 2
+3
+3
+[[1, 1, 1, 1], [1, 1, 1, 1], [1, 1, 1, 1], [1, 1, 1, 1]]
+o.get(1).unwrap() 1
+o.first().unwrap() 0
+o.last().unwrap() 3
+o.iter().nth(2).unwrap() 2
+o.iter().next_back().unwrap() 3
+o.windows(2).nth(1).unwrap().first().unwrap() 1
+& o.windows(2).nth(2).unwrap()[1] 3
+& o.chunks(2).nth(1).unwrap()[1] 3
+o.chunks_exact(2).nth(1).unwrap().last().unwrap() 3
+& o.rchunks(3).next().unwrap()[0] 1
+& o.split_at(2).1 [0] 2
+o.split_first().unwrap().0 0
+& o.split_first().unwrap().1 [1] 2
+o.split_last().unwrap().0 3
+& o [1 ..] [1] 2
+o [1 .. 3].last().unwrap() 2
+o.get(1 ..).unwrap().first().unwrap() 1
+& o.first_chunk :: < 2 > ().unwrap()[1] 1
+& o.last_chunk :: < 2 > ().unwrap()[1] 3
+o.iter().skip(1).step_by(2).nth(1).unwrap() 3
+o.iter().rev().nth(1).unwrap() 2
+o.iter().enumerate().nth(3).unwrap().1 3
+o.iter().zip(0 ..).nth(2).unwrap().0 2
+o.iter().chain(& o).nth(5).unwrap() 1
+* o.iter().peekable().peek().unwrap() 0
+& o.iter().as_slice()[2] 2
+& o.as_slice()[3] 3
+& (& o [..])[3] 3
+o.iter().collect :: < Vec < _ >> ()[2] 2
+o.iter().min_by_key(| _ | 1).unwrap() 0
+o.iter().max_by_key(| _ | 1).unwrap() 3
+o.iter().fold(& o [0], | _, y | y) 3
+o.iter().reduce(| _, y | y).unwrap() 3
+o.iter().filter(| _ | true).last().unwrap() 3
+o.chunk_by(| _, _ | false).nth(2).unwrap().first().unwrap() 2
+& o.split(| _ | false).next().unwrap()[1] 1
+o.iter().partition :: < Vec < _ > , _ > (| _ | true).0 [3] 3
+unsafe { o.get_unchecked(3) } 3
+& it.as_slice()[0] 1
+it.clone().next().unwrap() 1
+it.next().unwrap() 1
+0 1 2 3 
+a 0
+d 3
+& r [1] 2
+2 1 3 3
+0 2
+3
+3
+[Some(1), None, Some(3), None]

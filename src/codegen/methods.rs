@@ -470,7 +470,8 @@ impl Gen {
             Ty::Con(n, args) if n == "HashMap" || n == "BTreeMap" => self.is_placed(&args[1]),
             _ => !is_con(&out, "*ptr") && self.wants_cell(&out),
         };
-        if self.cx.low && sig.self_kind == SelfKind::Shared && (wanted || has_slice(&out)) {
+        let cuts = has_slice(&out) || ["first_chunk", "last_chunk", "array_windows"].contains(&name) && !sig.user;
+        if self.cx.low && sig.self_kind == SelfKind::Shared && (wanted || cuts) {
             // References that know their place come from the methods that hand out `&mut`.
             let id = self.cx.lookup(&recv_ty, &twin).into_iter().find(|i| !self.cx.sigs[*i].user && self.cx.sigs[*i].owner != "Any");
             if let Some(id) = id.filter(|_| wanted || self.found.is_known("[]")) {
