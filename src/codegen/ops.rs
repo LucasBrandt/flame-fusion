@@ -428,7 +428,14 @@ impl Gen {
                 let rb = self.cx.sigs[id].rb.clone();
                 return if rb == "$1" { s.to_string() } else { rb.replace("$1", &if rb.contains("$1.") { atom(s) } else { s.to_string() }) };
             }
-            if let Some(c) = self.cx.callee(to, "from", &vec![from.clone()]) {
+            // Where a function is passed on, a `&OsStr` may come as the OsStr it is to Ruby.
+            let fits = |cx: &crate::infer::Cx, c: &Callee, from: &Ty| cx.sigs[c.sig].params.first().is_some_and(|p| cx.matches(p, from, &mut HashMap::new()));
+            let mut found = self.cx.callee(to, "from", &vec![from.clone()]);
+            if found.as_ref().is_some_and(|c| !fits(&self.cx, c, from)) {
+                let lent = ref_to(from.clone());
+                found = self.cx.callee(to, "from", &vec![lent.clone()]).filter(|c| fits(&self.cx, c, &lent)).or(found);
+            }
+            if let Some(c) = found {
                 let class = self.class_ref(to);
                 return format!("{}.{}({})", class, self.name_ref(&c), s);
             }
