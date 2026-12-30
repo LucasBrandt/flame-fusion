@@ -102,7 +102,7 @@ pub struct Gen {
     pub instances: Vec<Instance>,
     pub by_key: HashMap<String, usize>,
     pub only_one: HashSet<usize>, // functions of impls that no other impl can be taken for, see tell_twins
-    pub on_cells: Vec<(usize, String, String)>, // methods for `&i32` as a place: which, the class of a bare number, its type
+    pub on_cells: Vec<(usize, String, String)>, // methods for `&i32` as a place: which, the class of a bare number, such a place for one
     pub queue: Vec<usize>,
     pub type_uses: Vec<TypeUse>,
     pub by_closure: HashMap<String, (String, usize)>, // type arguments that name closures or kinds of iterators: the same without, and how many they name

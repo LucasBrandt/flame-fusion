@@ -237,6 +237,11 @@ module Rust
     def move_out(_) = v.tap { self.v = nil }
   end
 
+  class << self
+    # What a reference to such a Box leads to, which may be the Box itself instead of a place it is in.
+    def deref_box(x) = x.is_a?(Held) ? x : x.v
+  end
+
   class Dyn
     # The very Box it was, if it was one.
     def downcast_held(tag) = @tag == tag ? Ok[@cell.is_a?(Held) ? @cell : Held.new(v)] : Err[self]

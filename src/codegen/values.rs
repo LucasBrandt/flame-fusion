@@ -313,7 +313,7 @@ impl Gen {
     // One step of dereferencing, in Ruby.
     pub fn step(&mut self, s: String, from: &Ty) -> String {
         match from {
-            Ty::Ref(t) if self.is_placed(t) => format!("Rust.deref({})", s),
+            Ty::Ref(t) if self.is_placed(t) => format!("Rust.deref{}({})", if is_held(t) { "_box" } else { "" }, s),
             Ty::Ref(_) => s,
             Ty::RefMut(t) => match self.kind(t) {
                 Kind::InPlace => s,

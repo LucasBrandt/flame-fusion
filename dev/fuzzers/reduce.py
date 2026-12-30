@@ -5,8 +5,9 @@ in the same way.
   python3 dev/fuzzers/reduce.py target/fuzz/closures/17.rs         the first function in there that differs
   python3 dev/fuzzers/reduce.py target/fuzz/closures/17.rs f3 f9   these
 
-For programs made of functions `fn f3() { .. }` of one line each, which `main` calls on a line of its own. Prints what is left, and
-writes it to target/fuzz/reduced/. Needs rustc, and target/debug/verneuil or what $VERNEUIL says.
+For programs made of functions `fn f3() { .. }` of one line each, which `main` calls on a line of its own; of any other, or after
+`--lines`, it takes out lines, and then parts of those that are left. Prints what is left, and writes it to target/fuzz/reduced/.
+Needs rustc, and target/debug/verneuil or what $VERNEUIL says; $VERNEUIL_FLAGS as for dev/fuzz.
 """
 import fcntl, itertools, os, re, subprocess, sys, tempfile, time
 from concurrent.futures import ThreadPoolExecutor
@@ -65,7 +66,7 @@ def both(source):
             lints = [x for lint in ("arithmetic_overflow", "unconditional_panic", "overflowing_literals") for x in ("-A", lint)]
             if run(["rustc", "--edition", EDITION, "-Copt-level=0", "-Cdebuginfo=0", "-Awarnings", *lints, base + ".rs", "-o", base + ".bin"], 90)[0]: return None
             want = run([base + ".bin"], 10)
-            code, _, err = run([VERNEUIL, "--edition", EDITION, base + ".rs", "-o", base + ".rb"], 60)
+            code, _, err = run([VERNEUIL, *os.environ.get("VERNEUIL_FLAGS", "").split(), "--edition", EDITION, base + ".rs", "-o", base + ".rb"], 60)
             return want, (code, "REJECTED " + err.split("\n")[0], err) if code else run(["ruby", base + ".rb"], 60)
     finally:
         for end in (".rs", ".bin", ".rb"):
@@ -120,6 +121,7 @@ def pieces(body):
 
 
 def smaller(body):
+    if any(body.count(a) != body.count(b) for a, b in ("()", "[]", "{}")): return []
     out = [body[:a] + body[b:] for a, b in pieces(body)]
     out += [body[:m.start()] + m.group(1) + body[m.end():] for m in re.finditer(r"\{ ([^{}]*) \}", body)]
     for m in re.finditer(r"if [^{}]*? \{ ([^{}]*) \}(?: else \{ ([^{}]*) \})?", body):
@@ -168,15 +170,52 @@ def reduce(name, all_functions):
     source = "\n".join(lines)
     path = f"{OUT}/{os.path.basename(os.path.dirname(FILE))}-{os.path.basename(FILE)[:-3]}-{name}.rs"
     with open(path, "w") as f: f.write(source)
+    tell(path, want, source, *kept.values())
+
+
+def tell(path, want, source, *shown):
     theirs, ours = both(source)
-    print(f"{path}: {want}", *kept.values(), sep="\n")
+    print(f"{path}: {want}", *(shown or [source]), sep="\n")
     differ = next(((a, b) for a, b in itertools.zip_longest(theirs[1].split("\n"), ours[1].split("\n"), fillvalue="") if a != b), None)
     if differ: print(f"  - {differ[0][:200]}\n  + {differ[1][:200]}")
     if theirs[0] != ours[0]: print(f"  exit {ours[0]}, not {theirs[0]}: {ours[2][:300]}")
 
 
+# Half of the lines, a quarter and so on: all of a round that can go at once, else one after another.
+def without_lines(lines, fits):
+    size = max(1, len(lines) // 2)
+    while True:
+        k, before = 0, len(lines)
+        while k < len(lines):
+            cuts = [(i, i + size) for i in range(k, min(len(lines), k + 6 * size), size)]
+            cut = lambda some: [x for i, x in enumerate(lines) if not any(a <= i < b for a, b in some)]
+            good = [c for c, ok in zip(cuts, pool.map(lambda c: fits("\n".join(cut([c]))), cuts)) if ok]
+            while len(good) > 1 and not fits("\n".join(cut(good))): good.pop()
+            gone = sum(min(b, len(lines)) - a for a, b in good)
+            k = cuts[-1][1] - gone
+            lines = cut(good)
+        if size == 1 and len(lines) == before: return lines
+        size = max(1, size // 2)
+
+
+def reduce_lines(source):
+    want = way(source)
+    if want is None: sys.exit("does not differ")
+    fits = lambda x: way(x) == want
+    lines = without_lines(source.split("\n"), fits)
+    for k in range(len(lines)):
+        while (less := first(smaller(lines[k]), lambda x: fits("\n".join(lines[:k] + [x] + lines[k + 1:])))) is not None: lines[k] = less
+    source = "\n".join(without_lines(lines, fits))
+    path = f"{OUT}/{os.path.basename(os.path.dirname(FILE))}-{os.path.basename(FILE)}"
+    with open(path, "w") as f: f.write(source)
+    tell(path, want, source)
+
+
 functions = {m.group(1): line for line in LINES if (m := FUNCTION.match(line))}
 names = sys.argv[2:]
+if names == ["--lines"] or not functions:
+    reduce_lines(SOURCE)
+    sys.exit()
 if not names:
     if way(SOURCE) is None: sys.exit("does not differ")
     one = first([*functions], lambda n: way(only({n: functions[n]})) is not None)

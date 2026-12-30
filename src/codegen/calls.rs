@@ -263,7 +263,7 @@ impl Gen {
                     _ => unit(),
                 };
                 if !(sig.user && self.uses_me(&c)) && matches!(&from, Ty::Ref(x) if self.is_placed(x)) {
-                    recv = format!("Rust.deref({})", recv); // a reference that knows its place
+                    recv = self.step(recv, &from); // a reference that knows its place
                 }
                 if sig.name == "into" && !sig.user {
                     // Nobody has a str or a slice by itself.
@@ -665,6 +665,23 @@ impl Gen {
             Ty::Con(_, args) => args.iter().any(|a| self.wants_cell(a)),
             Ty::Fn(args, r) => args.iter().any(|a| self.wants_cell(a)) || self.wants_cell(r),
             _ => false,
+        }
+    }
+
+    // What the references in `&&T` lead to, innermost first, as far as those are cells. If there are any, a value of that type is one
+    // to Ruby, whatever T is, and so are `&mut &T`'s insides and a `Box<&T>`.
+    pub fn cell_types(&self, t: &Ty) -> Vec<Ty> {
+        match t {
+            Ty::Ref(x) => {
+                let mut out = self.cell_types(x);
+                if self.is_placed(x) {
+                    out.push((**x).clone());
+                }
+                out
+            }
+            Ty::Tag(_, x) => self.cell_types(x),
+            Ty::Con(n, args) if n != HELD && !matches!(mark_of(n, args), Mark::None | Mark::Shared) => self.cell_types(&args[0]),
+            _ => Vec::new(),
         }
     }
 

@@ -955,6 +955,10 @@ impl Cx {
                     ids = self.prelude("Any", &last);
                 }
             }
+            if let ("clone", Some(whose)) = (last.as_str(), self.cloned_by(if real == "Clone" && p.owner.is_none() { None } else { Some(&ty) }, args)) {
+                // That a `&Rc<T>` is copied, and not the Rc, only the type says.
+                return self.inst(self.under("Any", "clone")[0], Some(whose), &p.gens);
+            }
             if !ids.is_empty() {
                 // `Type::method(x, arg)`: only what follows the receiver tells impls apart.
                 let from = if self.sigs[ids[0]].self_kind == SelfKind::Static { 0 } else { 1.min(args.len()) };
@@ -1083,6 +1087,16 @@ impl Cx {
             format!("\n  (if `{}` is a crate, it has to be in the Cargo.toml of a package: a file on its own has nothing but std)", first)
         };
         die(line, &format!("cannot find `{}`, or Verneuil has not learned it yet{}", p.segs.join("::"), hint))
+    }
+
+    // The `&X` that `Clone::clone(&x)` or `<&X>::clone(&x)` is about, if it is a reference.
+    fn cloned_by(&self, owner: Option<&Ty>, args: &[Ty]) -> Option<Ty> {
+        let whose = match (owner, args.first().map(|a| self.tagged(a))) {
+            (Some(t), _) => t.clone(),
+            (None, Some(Ty::Ref(x))) => *x,
+            _ => return None,
+        };
+        if matches!(self.raw(&whose), Ty::Ref(_)) { Some(whose) } else { None }
     }
 
     pub(super) fn arity(&self, name: &str) -> usize {

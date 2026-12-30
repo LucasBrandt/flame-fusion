@@ -286,8 +286,9 @@ impl Cx {
         let r = if prelude && self.iter_kinds { self.with_kind(&owner, name, &res.recv, r) } else { r };
         self.res.insert(e.id, res);
         if name == "clone" && args.is_empty() {
-            // A copy of a T is a T.
+            // A copy of a T is a T. (If that is a `&Box<X>`, only the reference is copied: so says what was found.)
             let own = match self.raw(&rt) {
+                Ty::Ref(_) if self.full_own(&r) == self.full_own(&rt) => unit(),
                 Ty::Ref(x) | Ty::RefMut(x) => self.raw(&x),
                 other => other,
             };

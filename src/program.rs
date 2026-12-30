@@ -615,9 +615,20 @@ impl Gen {
         } else {
             rname
         };
+        let in_cell = if self.cx.low && sig.self_kind != SelfKind::Static { self.cell_types(&self.cx.exact(&c.self_ty)) } else { Vec::new() };
+        // Not what a bare number has by that name: both can be asked of a number, see `on_cells`.
+        let base = if in_cell.is_empty() || !sig.user || RUNTIME_TRAITS.contains(&sig.trait_name.as_str()) || !base.ends_with(|c: char| c.is_alphanumeric() || c == '_') {
+            base
+        } else {
+            let mut at = format!("{}_at", base);
+            while self.cx.rnames.contains(&at) {
+                at.push('_');
+            }
+            at
+        };
         let (home, self_args) = if sig.owner.is_empty() {
             (String::new(), String::new())
-        } else if let (Ty::Ref(_), true) = (&c.self_ty, sig.self_kind != SelfKind::Static && self.wants_cell(&c.self_ty)) {
+        } else if !in_cell.is_empty() {
             // `impl Trait for &T`, where a reference to a number is a place: whatever that is.
             ("Rust::Cellular".to_string(), show(&own))
         } else if leads_to_held(&c.self_ty) {
@@ -628,9 +639,9 @@ impl Gen {
             (self.core_home(&name), show(&own))
         };
         if home == "Rust::Cellular" {
-            let ty = self.type_ref(&own);
-            let class = if self.cx.is_user(&con_name(&own)) { self.class_ref(&own) } else { self.core_home(&con_name(&own)) };
-            self.on_cells.push((self.instances.len(), class, ty));
+            let class = if leads_to_held(&self.cx.exact(&c.self_ty)) { self.core_home(HELD) } else if self.cx.is_user(&con_name(&own)) { self.class_ref(&own) } else { self.core_home(&con_name(&own)) };
+            let cell = in_cell.iter().fold("self".to_string(), |x, t| format!("Rust::Ptr.temp({}, {}).cell", self.type_ref(t), x));
+            self.on_cells.push((self.instances.len(), class, cell));
         }
         self.found.move_to(outside);
         let id = self.instances.len();
@@ -1875,12 +1886,17 @@ impl Gen {
         // An impl for something std has and the runtime does not, like `uint8x16_t`: nobody can have one.
         homes.retain(|h| h.rsplit("::").next().unwrap().starts_with(|c: char| c.is_uppercase()));
         let mut out = Vec::new();
-        for (id, class, ty) in &self.on_cells {
+        for (id, class, cell) in &self.on_cells {
             // The library may hand out the bare number: `range.start()`.
             if !done[*id].is_empty() {
                 let word = if class == "Rust::Bool" { "module" } else { "class" };
                 let name = &self.instances[*id].name;
-                out.push(format!("{} {}\n  def {}(...) = Rust::Ptr.temp({}, self).cell.{}(...)\nend", word, class, name, ty, name));
+                for class in [class.as_str(), match class.as_str() { "Array" => "Rust::Slice", "Proc" => "Method", _ => "" }] {
+                    let text = format!("{} {}\n  def {}(...) = {}.{}(...)\nend", word, class, name, cell, name);
+                    if !class.is_empty() && !out.contains(&text) {
+                        out.push(text);
+                    }
+                }
             }
         }
         for h in &homes {
