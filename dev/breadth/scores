@@ -1,4 +1,4 @@
-# 150: 146 right, 0 wrong, 4 rejected; those that no program in dev/programs has beneath it, 76: 72 right, 0 wrong, 4 rejected
+# 150: 149 right, 0 wrong, 1 rejected; those that no program in dev/programs has beneath it, 76: 75 right, 0 wrong, 1 rejected
 addr2line                right
 ahash                    right
 aho-corasick             right
@@ -55,8 +55,8 @@ http                     right
 http-body                right
 http-body-util           right
 httpdate                 right
-hyper                    rejected  error: no method `set` on `Option<http_body_util::Full<bytes::Bytes>>`
-hyper-util               rejected  error: no method `is_err` on `Future<Result<tokio::TcpStream, hyper_util::ConnectError>>`
+hyper                    right
+hyper-util               right
 icu_collections          right
 icu_locale_core          right
 icu_normalizer           right
@@ -131,7 +131,7 @@ tower-service            right
 tracing                  right
 tracing-core             right
 tracing-log              right
-tracing-subscriber       rejected  error: cannot collect into `smallvec::SmallVec<()>`
+tracing-subscriber       right
 try-lock                 right
 typenum                  right
 unicode-bidi             right
