@@ -391,7 +391,7 @@ impl Cx {
         match t {
             _ if is_slice(t) => true,
             Ty::Con(n, args) => match n.as_str() {
-                "str" | "dynfn" | "CStr" | "Path" | "OsStr" => true,
+                "str" | "dynfn" | "std::CStr" | "std::Path" | "std::OsStr" => true,
                 "Mutex" | "RefCell" | "Cell" | "UnsafeCell" | "RwLock" => self.is_unsized(&args[0]),
                 _ => {
                     if n.starts_with("dyn ") {

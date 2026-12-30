@@ -102,6 +102,7 @@ impl Gen {
         let simple = match shown.as_str() {
             "()" => "Unit".to_string(),
             "bool" | "char" | "str" | "f32" | "f64" => capital(&shown),
+            "std::OsStr" => "Str".to_string(), // on a Unix, bytes as well
             _ => if is_int(&shown) { capital(&shown) } else { String::new() },
         };
         if !simple.is_empty() {

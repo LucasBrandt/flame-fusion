@@ -910,7 +910,10 @@ impl Gen {
 
     // The size and the alignment of a str, slice or trait object.
     pub(super) fn measure_value(&mut self, x: &str, t: &Ty, line: usize) -> (String, String) {
-        if is_mark(t, "str") {
+        if is_mark(t, "std::Path") {
+            return (format!("{}.s.bytesize", atom(x)), "1".to_string());
+        }
+        if is_mark(t, "str") || is_mark(t, "std::OsStr") {
             return (format!("{}.bytesize", atom(x)), "1".to_string());
         }
         if is_slice(t) {
