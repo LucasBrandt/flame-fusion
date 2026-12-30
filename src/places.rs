@@ -17,7 +17,7 @@ use crate::infer::*;
 use crate::library::is_lib_line;
 use crate::widths::column_after;
 
-const MARK: char = '\u{10FFFD}';
+pub const MARK: char = '\u{10FFFD}';
 // No text of the program's own may contain one of these: see names::escape.
 pub const FIRST_MARK: char = '\u{F0000}';
 const BASE: usize = 0x10000;

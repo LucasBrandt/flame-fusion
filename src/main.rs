@@ -20,6 +20,7 @@ mod library;
 mod lifetimes;
 mod loud;
 mod macros;
+mod melt;
 mod memory;
 mod modules;
 mod names;

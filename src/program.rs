@@ -1138,6 +1138,9 @@ impl Gen {
             return String::new(); // nobody will see it
         }
         self.merge_closures();
+        if self.cx.low {
+            self.melt();
+        }
         self.settle_names();
         self.part_names();
         self.assemble(user, &heads)
