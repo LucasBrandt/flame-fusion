@@ -229,7 +229,7 @@ module Rust
   def self.run_tests(list)
     require "stringio"
     if !ENV["RUBY_THREAD_VM_STACK_SIZE"] && File.file?($PROGRAM_NAME)
-      exec(singleton_class::STACK, RbConfig.ruby, $PROGRAM_NAME, *ARGV)
+      exec(singleton_class::STACK, RbConfig.ruby, "--disable-gems", $PROGRAM_NAME, *ARGV)
     end
     TracePoint.new(:raise) { |t| panic_starts(t.raised_exception, t) }.enable(target_thread: nil)
     run_main do

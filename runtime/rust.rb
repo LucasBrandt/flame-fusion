@@ -300,24 +300,32 @@ module Rust
     def debug_names(*names) = @debug_names = names
     def shown_names = @debug_names || @field_names
 
-    # What copies and compares the fields is written out for each type: these run all the time.
     # A type is known by a number here, which its specialised versions inherit.
     # A variant has no readers for fields with names: `self.len` is the enum's method of that name, if anything.
     def define_fields(names, positional, readable = true)
       @field_names, @positional = names, positional
-      kind = Fields.kinds = (Fields.kinds || 0) + 1
-      ivars = names.map { |n| "@#{n}" }
-      own = readable && names.any? ? names - ::Object.instance_methods - Value.instance_methods - %i[deconstruct replace order_key] : []
+      @kind = Fields.kinds = (Fields.kinds || 0) + 1
+      return if names.empty?
+      own = readable ? names - ::Object.instance_methods - Value.instance_methods - %i[deconstruct deconstruct_keys replace order_key] : []
       args = positional ? names.map { |n| "arg#{n}" } : names # `_1` is reserved as a parameter name
-      params = positional ? args.join(", ") : names.map { |n| "#{n}:" }.join(", ")
+      attr_reader(*own) unless own.empty?
+      attr_writer(*names)
       class_eval <<~RUBY, __FILE__, __LINE__ + 1
-        #{"attr_reader #{own.map(&:inspect).join(", ")}" unless own.empty?}
-        #{"attr_writer #{names.map(&:inspect).join(", ")}" unless names.empty?}
-        def self.[](#{params}) = self.allocate.__init(#{args.join(", ")})
+        def self.[](#{positional ? args.join(", ") : names.map { |n| "#{n}:" }.join(", ")}) = self.allocate.__init(#{args.join(", ")})
         def __init(#{args.join(", ")})
-          #{ivars.zip(args).map { |iv, a| "#{iv} = #{a}" }.join("; ")}
+          #{names.zip(args).map { |n, a| "@#{n} = #{a}" }.join("; ")}
           self
         end
+      RUBY
+    end
+
+    # What copies and compares the fields is written out for each type, because these run all the time; but only once somebody asks.
+    def write_fields
+      return superclass.write_fields unless instance_variable_defined?(:@kind)
+      names, kind = @field_names, @kind
+      ivars = names.map { |n| "@#{n}" }
+      args = @positional ? names.map { |n| "arg#{n}" } : names
+      class_eval <<~RUBY, __FILE__, __LINE__ + 1
         def deconstruct = [#{ivars.join(", ")}]
         def __kind = #{kind}
         def __eq(other) = Value === other && other.__kind == #{kind}#{" && other.__same(#{ivars.join(", ")})" unless names.empty?}
@@ -330,9 +338,24 @@ module Rust
     end
   end
 
+  # Until then.
+  module Unwritten
+    def __init = self
+    def deconstruct = (self.class.write_fields; deconstruct)
+    def __kind = (self.class.write_fields; __kind)
+    def __eq(other) = (self.class.write_fields; __eq(other))
+    def __clone = (self.class.write_fields; __clone)
+    def __dup_fields = (self.class.write_fields; __dup_fields)
+    def __bit_dup_fields = (self.class.write_fields; __bit_dup_fields)
+    def deconstruct_keys(names) = (self.class.write_fields; deconstruct_keys(names))
+  end
+
   class Struct
     include Value
+    include Unwritten
     extend Fields
+
+    def self.[] = allocate
 
     def self.inherited(sub)
       super
@@ -368,7 +391,10 @@ module Rust
 
   class Enum
     include Value
+    include Unwritten
     extend Fields
+
+    def self.[] = allocate
 
     def shared? = false
 
@@ -5928,12 +5954,13 @@ module Rust
   singleton_class.attr_accessor :lent
 
   class << self
-    # Rust gives main 8 MB of stack, Ruby about one. A recursive program starts over with more.
+    # Rust gives main 8 MB of stack, Ruby about one. A recursive program starts over with more, and without RubyGems, which
+    # takes longer to load than most programs (see `load_fiddle`).
     STACK = { "RUBY_THREAD_VM_STACK_SIZE" => "268435456", "RUBY_THREAD_MACHINE_STACK_SIZE" => "268435456" }.freeze
 
     def run(deep: false, aborts: false, &main)
       @aborts = aborts # -C panic=abort
-      exec(STACK, RbConfig.ruby, $PROGRAM_NAME, *ARGV) if deep && !ENV["RUBY_THREAD_VM_STACK_SIZE"] && File.file?($PROGRAM_NAME)
+      exec(STACK, RbConfig.ruby, "--disable-gems", $PROGRAM_NAME, *ARGV) if deep && !ENV["RUBY_THREAD_VM_STACK_SIZE"] && File.file?($PROGRAM_NAME)
       Encoding.default_external = Encoding::UTF_8 # whatever the locale says
       [$stdout, $stderr].each { |io| io.reopen(File::NULL, "w") if deaf?(io) }
       $stdout.sync = true # a line is out as soon as it is printed, whoever is waiting for it
