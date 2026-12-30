@@ -546,7 +546,7 @@ impl Gen {
             }
             // So is a `&mut Box<T>`, which is the cell that the Box is in: see `as_object`.
             // And a `&Box<T>`, if there is an impl for references.
-            if let (Ty::Ref(x) | Ty::RefMut(x), true, false) = (&a, object, matches!(have, Ty::RefMut(_))) {
+            if let (Ty::Ref(x) | Ty::RefMut(x), true, false) = (&a, object, matches!(have, Ty::RefMut(_)) && !inside) {
                 if has_inside(x, &is_own) && self.cx.own_trait(&name[4..]) && self.cx.has_impl(&a, &name[4..]) {
                     let s = if is_held(&have) { s } else { self.as_held(s, &a, Some(&have).filter(|_| !inside)) };
                     return self.object(&s, &a, &b);

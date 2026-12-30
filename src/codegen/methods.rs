@@ -105,8 +105,9 @@ pub(super) fn first_then(before: &str, call: String) -> String {
 }
 
 impl Gen {
-    // From what a method takes as `self` to the object that has the method: `Rc<Self>` is one step away.
-    pub(super) fn inside_of(&self, c: &Callee) -> String {
+    // From what a method takes as `self` to the object that has the method: `Rc<Self>` is one step away, and one more if
+    // that is a `&mut i32`.
+    pub(super) fn inside_of(&mut self, s: String, c: &Callee) -> String {
         let mut steps = 0;
         let own = HashMap::from([("Self".to_string(), c.self_ty.clone())]);
         let mut t = self.cx.sigs[c.sig].recv.clone().unwrap_or(unit());
@@ -121,9 +122,16 @@ impl Gen {
                     steps += is_held(&self.cx.exact(&subst(t, &own))) as usize;
                     unmark(t).unwrap()
                 }
-                _ => return ".v".repeat(steps.max(1)),
+                _ => break,
             };
         }
+        let mut s = format!("{}{}", s, ".v".repeat(steps.max(1)));
+        let mut at = self.cx.exact(&c.self_ty);
+        while let Ty::Ref(x) | Ty::RefMut(x) = &at {
+            s = self.step(s, &at);
+            at = *x.clone();
+        }
+        s
     }
 
     pub(super) fn receiver(&mut self, recv: &Expr, res: &Res, kind: SelfKind) -> String {
@@ -464,7 +472,8 @@ impl Gen {
             let tmp = self.temp();
             let mut vals = vec![tmp.clone()];
             vals.extend(self.vals(args));
-            return self.call_sig(callee, &format!("({} = {}){}", tmp, me, self.inside_of(callee)), &vals, out);
+            let object = self.inside_of(format!("({} = {})", tmp, me), callee);
+            return self.call_sig(callee, &object, &vals, out);
         }
         if self.takes_cell(callee) {
             let own = matches!(behind_refs(&self.exact_ty(recv)), Ty::RefMut(_));

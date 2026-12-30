@@ -1263,13 +1263,17 @@ module Rust
       made = Class.new(self) { include(*traits) unless traits.empty? }
       made.instance_exec { @table, @tag = table, tag }
       # `by_cell` is :self for what the trait object itself implements: `impl Display for dyn Shape`;
-      # :value for an object that is a `&mut i32`, and so a cell already; :place for a `&i32` whose methods ask where it is.
+      # :value for an object that is a `&mut i32`, and so a cell already; :place for a `&i32` whose methods ask where it is;
+      # :rc for one that takes a `self: Rc<Self>`; :held for a `self: Box<Self>` where such a Box is an object, and
+      # :held_cell if it has a `&mut i32` in it.
       table.each do |slot, (name, by_cell)|
         next made.class_eval("def #{slot}(...) = @cell.v.#{name}(...)") if !by_cell && "#{slot} #{name}".match?(/\A[a-z_]\w*[?!]? [a-z_]\w*[?!]?\z/)
         made.define_method(slot) do |*args, &f|
           next public_send(name, *args, &f) if by_cell == :self
           next @cell.v.public_send(name, *args, &f) unless by_cell
           next @cell.public_send(name, *args, &f) if by_cell == :place
+          next Rust.on(by_cell == :held ? @cell : v) { |x, _| x.public_send(name, held, *args, &f) } if by_cell == :held || by_cell == :held_cell
+          next Rust.on(@cell) { |x, _| x.public_send(name, RcView.new(args.shift.box, v), *args, &f) } if by_cell == :rc
           Rust.on(by_cell == :value ? @cell.v : @cell) { |x, me| x.public_send(name, me, *args, &f) }
         end
       end

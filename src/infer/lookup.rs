@@ -981,14 +981,15 @@ impl Cx {
     // The method `name` of a value written as a type parameter: as rustc does, by value first, then
     // by reference. Gives the method, its receiver and the bound it came from.
     pub(super) fn by_bound(&self, t: &Ty, name: &str) -> Option<(usize, Ty, Ty)> {
-        let (tag, cur) = match self.known_as(t) {
-            Some(tag) => {
-                let own = self.raw(t);
-                (tag, if is_own(&own) { own } else { self.shallow(t) })
+        let (tag, own) = match self.known_as(t) {
+            Some(tag) => (tag, self.raw(t)),
+            None if !self.given.is_empty() => {
+                let inside = unboxed(&self.raw(t))?; // a `Box<T>` leads to a T, which may be a Box itself
+                (self.known_as(&inside)?, self.raw(&inside))
             }
-            None if !self.given.is_empty() => (self.known_as(&unboxed(&self.raw(t))?)?, self.shallow(t)), // a `Box<T>` leads to a T
             None => return None,
         };
+        let cur = if is_own(&own) { own } else { self.shallow(t) };
         if let Some((id, b)) = self.promised(&tag, &cur, name) {
             return Some((id, cur, b));
         }
@@ -1254,11 +1255,19 @@ impl Cx {
             return Step::Unsure; // std.rsi has it once for all kinds of range
         }
         let Some(here) = self.ours(&cur, name) else { return Step::Unsure };
-        let of = |list: &Vec<usize>, kind: SelfKind| list.iter().copied().find(|i| self.sigs[*i].self_kind == kind);
+        let of = |list: &Vec<usize>, kind: SelfKind| list.iter().copied().find(|i| self.sigs[*i].self_kind == kind && !self.sigs[*i].boxed);
         let inherent = |i: &usize| self.is_inherent(*i);
         let whole = of(&here, SelfKind::Value);
         if whole.is_some_and(|i| inherent(&i)) {
             return Step::Found(whole.unwrap(), cur, false, None);
+        }
+        if is_mark(&cur, "Box") {
+            // Here is where what is in the Box has its methods with a `self: Box<Self>`, and the Box itself has not.
+            let inside = peel_one(&cur);
+            let Some(its) = self.ours(&inside, name) else { return Step::Unsure };
+            if let Some(id) = its.into_iter().find(|i| self.sigs[*i].boxed).filter(|i| inherent(i) || whole.is_none()) {
+                return if self.is_written_as_param(&inside) { Step::Unsure } else { Step::Found(id, inside, false, None) };
+            }
         }
         if let Ty::Ref(x) | Ty::RefMut(x) = &cur {
             let kind = if let Ty::Ref(_) = &cur { SelfKind::Shared } else { SelfKind::Mut };

@@ -262,7 +262,8 @@ module Rust
 
   class Dyn
     # The very Box it was, if it was one.
-    def downcast_held(tag) = @tag == tag ? Ok[@cell.is_a?(Held) ? @cell : Held.new(v)] : Err[self]
+    def held = @cell.is_a?(Held) ? @cell : Held.new(v)
+    def downcast_held(tag) = @tag == tag ? Ok[held] : Err[self]
   end
 
   # One that was made from a pointer: what is in it stays there.

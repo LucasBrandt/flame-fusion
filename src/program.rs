@@ -71,10 +71,7 @@ pub struct Slot {
     pub base: String,
     pub instance: usize,
     pub native: &'static str, // or a method that Ruby or the runtime has anyway
-    pub by_cell: bool,
-    pub on_object: bool, // a method of the trait object, which calls the others through it
-    pub by_value: bool, // the object is a `&mut i32`, a cell itself
-    pub by_place: bool, // the object is a `&i32`, and it matters where that is
+    pub how: &'static str, // see `Rust::Dyn`
 }
 
 // Traits of std that say what for, and that a trait object can have: with their method, and what the runtime
@@ -881,8 +878,7 @@ impl Gen {
                 let base = format!("{}_for_{}", method, label(&show(&args[0])));
                 let slot = match self.cx.callee_in(t, &Ty::Con(tr.clone(), args.clone()), method).filter(|c| self.cx.sigs[c.sig].user) {
                     Some(c) => {
-                        let (by_cell, by_value, by_place) = self.how_called(&c);
-                        Slot { base, instance: self.instance(&c), native: "", by_cell, on_object: false, by_value, by_place }
+                        Slot { base, instance: self.instance(&c), native: "", how: self.how_called(&c) }
                     }
                     None => {
                         // A String as an `AsRef<[u8]>` is its bytes.
@@ -894,7 +890,7 @@ impl Gen {
                             ("itself", _, _) if held => "v",
                             _ => native,
                         };
-                        Slot { base, instance: 0, native, by_cell: false, on_object: false, by_value: false, by_place: false }
+                        Slot { base, instance: 0, native, how: "false" }
                     }
                 };
                 slots.push(slot);
@@ -911,8 +907,7 @@ impl Gen {
                             continue;
                         }
                         let base = self.slot_of(&tr, &args, &self.slot_name(&tr, &f.name));
-                        let (by_cell, by_value, by_place) = self.how_called(&c);
-                        slots.push(Slot { base, instance: self.instance(&c), native: "", by_cell, on_object: false, by_value, by_place });
+                        slots.push(Slot { base, instance: self.instance(&c), native: "", how: self.how_called(&c) });
                     }
                 }
             }
@@ -925,7 +920,7 @@ impl Gen {
             if let Some(id) = found {
                 let free = self.cx.sigs[id].generics.iter().map(|_| con("DefaultHasher")).collect();
                 let instance = self.instance(&Callee { sig: id, args: free, self_ty: object.clone() });
-                slots.push(Slot { base: base.to_string(), instance, native: "", by_cell: false, on_object: true, by_value: false, by_place: false });
+                slots.push(Slot { base: base.to_string(), instance, native: "", how: ":self" });
                 own = true;
             }
         }
@@ -958,12 +953,24 @@ impl Gen {
             || self.cx.low && self.wants_self(c.sig) && self.is_bare(&c.self_ty) && self.found.is_known_for_all(&show(&peel(&self.cx.exact(&c.self_ty)))) && self.found.is_known_for_all(&format!("self {}", c.sig))
     }
 
-    // For a table of methods: does it take a cell, is the object that cell, or is it called on the cell?
-    fn how_called(&self, c: &Callee) -> (bool, bool, bool) {
+    // For a table of methods: what does it take, and what is the object? See `Rust::Dyn`.
+    fn how_called(&self, c: &Callee) -> &'static str {
+        let sig = &self.cx.sigs[c.sig];
+        if self.by_box(c) {
+            return if self.takes_cell(c) { ":held_cell" } else { ":held" };
+        }
+        if sig.recv.as_ref().is_some_and(|t| is_con(&strip(t), "Rc")) {
+            return ":rc";
+        }
         let placed = self.cx.low && self.found.is_known_for_all(&show(&peel(&self.cx.exact(&c.self_ty))));
-        let shared = self.cx.sigs[c.sig].self_kind == SelfKind::Shared;
-        let itself = self.takes_cell(c) && matches!(behind_refs(&c.self_ty), Ty::RefMut(_)) && !(placed && shared);
-        (self.uses_me(c), itself, placed && shared && !self.cell_types(&self.cx.exact(&c.self_ty)).is_empty())
+        let shared = sig.self_kind == SelfKind::Shared;
+        if self.takes_cell(c) && matches!(behind_refs(&c.self_ty), Ty::RefMut(_)) && !(placed && shared) {
+            return ":value";
+        }
+        if placed && shared && !self.cell_types(&self.cx.exact(&c.self_ty)).is_empty() {
+            return ":place";
+        }
+        if self.uses_me(c) { "true" } else { "false" }
     }
 
     // A number, an enum: what Ruby knows no more of than what it is. An Rc or a pointer is an object.
@@ -1424,7 +1431,7 @@ impl Gen {
 
     fn boxed(&self, k: usize, x: &str) -> String {
         let v = &self.vtables[k];
-        let direct = !v.force && v.slots.iter().all(|s| !s.by_cell && s.native.is_empty() && self.instances[s.instance].name == s.base);
+        let direct = !v.force && v.slots.iter().all(|s| s.how == "false" && s.native.is_empty() && self.instances[s.instance].name == s.base);
         if let Some(cell) = x.strip_prefix('\u{8}') {
             if let Some(lock) = cell.strip_prefix("lock ") {
                 if !direct {
@@ -1445,7 +1452,7 @@ impl Gen {
         }
         let mut parts = Vec::new();
         for s in &v.slots {
-            parts.push(format!("{}: [:{}, {}]", if is_word(&s.base) { s.base.clone() } else { quoted(&s.base) }, if s.native.is_empty() { &self.instances[s.instance].name } else { s.native }, if s.on_object { ":self" } else if s.by_value { ":value" } else if s.by_place { ":place" } else if s.by_cell { "true" } else { "false" }));
+            parts.push(format!("{}: [:{}, {}]", if is_word(&s.base) { s.base.clone() } else { quoted(&s.base) }, if s.native.is_empty() { &self.instances[s.instance].name } else { s.native }, s.how));
         }
         let class = if v.is_error { "Rust::DynError" } else if v.is_any { "Rust::DynAny" } else { "Rust::Dyn" };
         // What is compiled for the object itself, like `bytes(self)` of a `&mut dyn Read`, lives with the trait.

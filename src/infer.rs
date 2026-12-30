@@ -491,7 +491,7 @@ impl Cx {
         let s = &self.sigs[c.sig];
         match (&s.recv, s.self_kind) {
             (Some(t), _) => self.concrete(t),
-            _ if self.holds_boxes && s.boxed => con1("Box", self.own_type(c)),
+            _ if s.boxed => con1("Box", self.own_type(c)),
             (None, SelfKind::Mut) => mut_to(self.own_type(c)),
             (None, SelfKind::Shared) => ref_to(self.own_type(c)),
             _ => self.own_type(c),

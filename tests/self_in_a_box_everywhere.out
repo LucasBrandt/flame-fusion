@@ -1,0 +1,73 @@
+bdL, bdL, bdL, bdL
+rdL, rdL, rdL
+bdL, rdL
+bref box ref dL, bref box ref dL, bref box ref dL, bref box ref dL
+rref dL, rref dL, rref dL
+bref box ref dL, rref dL
+bmut box mut dL, bmut box mut dL, bmut box mut dL, bmut box mut dL
+rmut mut dL, rmut mut dL, rmut mut dL
+bmut box mut dL, rmut mut dL
+bmut box mut ref dL, bmut box mut ref dL, bmut box mut ref dL, bmut box mut ref dL
+rmut mut ref dL, rmut mut ref dL, rmut mut ref dL
+bmut box mut ref dL, rmut mut ref dL
+bref box ref mut dL, bref box ref mut dL, bref box ref mut dL, bref box ref mut dL
+rref mut dL, rref mut dL, rref mut dL
+bref box ref mut dL, rref mut dL
+bmut box mut mut dL, bmut box mut mut dL, bmut box mut mut dL, bmut box mut mut dL
+rmut mut mut dL, rmut mut mut dL, rmut mut mut dL
+bmut box mut mut dL, rmut mut mut dL
+bsS(1), bsS(1), bsS(1), bsS(1)
+rsS(1), rsS(1), rsS(1)
+bsS(1), rsS(1)
+bref box ref dS(1), bref box ref dS(1), bref box ref dS(1), bref box ref dS(1)
+rref dS(1), rref dS(1), rref dS(1)
+bref box ref dS(1), rref dS(1)
+bmut box mut dS(1), bmut box mut dS(1), bmut box mut dS(1), bmut box mut dS(1)
+rmut mut dS(1), rmut mut dS(1), rmut mut dS(1)
+bmut box mut dS(1), rmut mut dS(1)
+bmut box mut mut dS(1), bmut box mut mut dS(1), bmut box mut mut dS(1), bmut box mut mut dS(1)
+rmut mut mut dS(1), rmut mut mut dS(1), rmut mut mut dS(1)
+bmut box mut mut dS(1), rmut mut mut dS(1)
+bbox box box dN(1), bbox box box dN(1), bbox box box dN(1), bbox box box dN(1)
+rbox box dN(1), rbox box dN(1), rbox box dN(1)
+bbox box box dN(1), rbox box dN(1)
+bref box ref box dN(1), bref box ref box dN(1), bref box ref box dN(1), bref box ref box dN(1)
+rref box dN(1), rref box dN(1), rref box dN(1)
+bref box ref box dN(1), rref box dN(1)
+bmut box mut box dN(1), bmut box mut box dN(1), bmut box mut box dN(1), bmut box mut box dN(1)
+rmut mut box dN(1), rmut mut box dN(1), rmut mut box dN(1)
+bmut box mut box dN(1), rmut mut box dN(1)
+bref box ref dN(1), bref box ref dN(1), bref box ref dN(1), bref box ref dN(1)
+rref dN(1), rref dN(1), rref dN(1)
+bref box ref dN(1), rref dN(1)
+bmut box mut dN(1), bmut box mut dN(1), bmut box mut dN(1), bmut box mut dN(1)
+rmut mut dN(1), rmut mut dN(1), rmut mut dN(1)
+bmut box mut dN(1), rmut mut dN(1)
+bmut box mut dN(2), bmut box mut dN(2), bmut box mut dN(2), bmut box mut dN(2)
+rmut mut dN(2), rmut mut dN(2), rmut mut dN(2)
+bmut box mut dN(2), rmut mut dN(2)
+bmut box mut dN(2), bmut box mut dN(2), bmut box mut dN(2), bmut box mut dN(2)
+rmut mut dN(2), rmut mut dN(2), rmut mut dN(2)
+bmut box mut dN(2), rmut mut dN(2)
+bmut box mut dN(3), bmut box mut dN(3), bmut box mut dN(3), bmut box mut dN(3)
+rmut mut dN(3), rmut mut dN(3), rmut mut dN(3)
+bmut box mut dN(3), rmut mut dN(3)
+bmut box mut dS(4), bmut box mut dS(4), bmut box mut dS(4), bmut box mut dS(4)
+rmut mut dS(4), rmut mut dS(4), rmut mut dS(4)
+bmut box mut dS(4), rmut mut dS(4)
+bmut box mut dL, bmut box mut dL, bmut box mut dL, bmut box mut dL
+rmut mut dL, rmut mut dL, rmut mut dL
+bmut box mut dL, rmut mut dL
+bref box ref dL, bref box ref dL, bref box ref dL, bref box ref dL
+rref dL, rref dL, rref dL
+bref box ref dL, rref dL
+bmut box mut dN(5), bmut box mut dN(5), bmut box mut dN(5), bmut box mut dN(5)
+rmut mut dN(5), rmut mut dN(5), rmut mut dN(5)
+bmut box mut dN(5), rmut mut dN(5)
+bref box ref dN(5), bref box ref dN(5), bref box ref dN(5), bref box ref dN(5)
+rref dN(5), rref dN(5), rref dN(5)
+bref box ref dN(5), rref dN(5)
+bmut box mut box dN(6), bmut box mut box dN(6), bmut box mut box dN(6), bmut box mut box dN(6)
+rmut mut box dN(6), rmut mut box dN(6), rmut mut box dN(6)
+bmut box mut box dN(6), rmut mut box dN(6)
+bbox box box dN(6)

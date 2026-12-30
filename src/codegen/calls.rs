@@ -1182,8 +1182,8 @@ impl Gen {
                             let mut vals = self.vals(args);
                             if self.cx.low && ["Rc", "Weak"].contains(&sig.owner.as_str()) {
                                 // `Arc::strong_count(&x)`, where a reference to an Arc is a cell with the Arc in it.
-                                for (a, v) in args.iter().zip(vals.iter_mut()) {
-                                    if matches!(self.own_ty(a), Ty::Ref(x) if self.is_placed(&x)) {
+                                for ((a, v), p) in args.iter().zip(vals.iter_mut()).zip(&sig.params) {
+                                    if matches!(p, Ty::Ref(_)) && matches!(self.own_ty(a), Ty::Ref(x) if self.is_placed(&x)) {
                                         *v = format!("{}.v", atom(v));
                                     }
                                 }
@@ -1255,7 +1255,8 @@ impl Gen {
                         let tmp = if is_word(&recv) { recv.clone() } else { self.temp() };
                         let first = if tmp == recv { recv.clone() } else { format!("({} = {})", tmp, recv) };
                         vals.insert(0, tmp);
-                        return self.call_sig(&c, &format!("{}{}", atom(&first), self.inside_of(&c)), &vals, &out);
+                        let object = self.inside_of(atom(&first), &c);
+                        return self.call_sig(&c, &object, &vals, &out);
                     }
                     if !sig.user && args.len() > 1 && is_fn(&sig.params[sig.params.len() - 1]) {
                         return self.with_block(&c, &recv, &args[1..].to_vec(), &out);
