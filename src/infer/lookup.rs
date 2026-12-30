@@ -1047,8 +1047,8 @@ impl Cx {
     }
 
     // What a search looks at after `t`: what it leads to; and a slice comes after an array, though none leads to it.
-    fn next_step(&self, t: &Ty) -> Option<Ty> {
-        self.deref_step(t).or_else(|| match con_name(t).as_str() {
+    fn next_step(&mut self, t: &Ty) -> Option<Ty> {
+        self.step_into(t).or_else(|| match con_name(t).as_str() {
             "String" => Some(con("str")), // `impl Width for str`, called on a String
             "Array" => self.item_of(t).map(slice_of),
             "Vec" if !is_slice(t) => self.item_of(t).map(slice_of),

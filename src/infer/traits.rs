@@ -763,6 +763,16 @@ impl Cx {
         }
     }
 
+    // `Bar(0)` leads to something only as a `Bar<u8>` if that is what the `impl Deref` is for: then it is one.
+    pub(super) fn step_into(&mut self, t: &Ty) -> Option<Ty> {
+        if let Ty::Con(n, args) = self.bare(t) {
+            if !args.is_empty() && self.impls.contains_key("Deref") && self.is_user(n) && has_var(&self.resolved(t)) {
+                self.settled_by(t, &con("Deref"));
+            }
+        }
+        self.deref_step(t)
+    }
+
     pub fn deref_step(&self, t: &Ty) -> Option<Ty> {
         if let (true, Ty::Con(n, args)) = (self.holds_boxes, self.root(t)) {
             if n == HELD {

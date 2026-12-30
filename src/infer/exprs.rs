@@ -469,7 +469,7 @@ impl Cx {
             if let Some(x) = contents(&t) {
                 return x;
             }
-            return match self.deref_step(&t) {
+            return match self.step_into(&t) {
                 Some(x) => x,
                 None => self.shallow(&t), // a Box
             };
@@ -646,7 +646,7 @@ impl Cx {
             }
             let next = match &t {
                 Ty::Con(n, args) if n == "Array" => Some(slice_of(args[0].clone())),
-                _ => self.deref_step(&t),
+                _ => self.step_into(&t),
             };
             match next {
                 Some(next) => chain.push(next),
@@ -688,7 +688,7 @@ impl Cx {
             if let Ty::Var(_) = &cur {
                 die(e.line, &format!("cannot infer the type of `.{}`'s owner; add an annotation", name));
             }
-            match self.deref_step(&cur) {
+            match self.step_into(&cur) {
                 Some(next) => chain.push(next),
                 // What macros write sees more than this knows.
                 None if self.strict.replace(false) => {
