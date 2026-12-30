@@ -1,0 +1,35 @@
+(1)(2)a[1]1b[2]2
+(1)(2)[1][2]a1b2
+ac1bc2
+ac9bc10
+(1)(2)a[1]1b[2]2
+(1)a[1]1b[1]1
+(1)ac21bc22"1"
+made p
+made p
+true
+(8)true
+(1)(2)[1][2](0)(1)(2)[1][2]None Some("12")
+None Some("x")
+Some("ax") None
+None Some("x")
+Some("bx") None
+Some("internal error: entered unreachable code: x") None
+Some("internal error: entered unreachable code: a1") None
+None Some("internal error: entered unreachable code: aa")
+Some("not yet implemented: x") None
+Some("not yet implemented: x") None
+Some("not yet implemented") None
+Some("not implemented: x") None
+None Some("x")
+Some("ax") None
+None Some("ax")
+None Some("assertion `left == right` failed: ax\n  left: 1\n right: 2")
+None Some("3")
+None Some("a97")
+None Some("m")
+None Some("m")
+None Some("am")
+None Some("x")
+None Some("internal error: entered unreachable code: m")
+Some("internal error: entered unreachable code") None

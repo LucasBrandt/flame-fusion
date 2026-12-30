@@ -4599,7 +4599,7 @@ impl Parser {
     fn panic_args(&mut self, line: usize, close: &str, edition: usize, lead: bool) -> Expr {
         let start = self.pos;
         // `panic!("{}", x)` prints x, whatever it is: a text of its own, also if x is one. So it is as good as `{ x }`.
-        if !lead && self.kind() == T::Str && self.toks[self.pos].text == "{}" {
+        if !lead && self.kind() == T::Str && self.toks[self.pos].text == "{}" && self.is_at(1, ",") && !self.is_at(2, close) {
             let mut pieces = self.format_pieces(line, close);
             if fixed_text(pieces[0].arg.as_ref().unwrap()) {
                 pieces[0].arg = pieces[0].arg.take().map(|x| self.mk(line, ExprKind::Block(Block { stmts: Vec::new(), tail: Some(boxed(x)) })));
