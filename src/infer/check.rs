@@ -592,8 +592,56 @@ impl Cx {
         }
     }
 
+    // `match name { Some(x) => x, None => "none" }` with an `x: &Rc<str>`: a later branch that is what an earlier one
+    // leads to makes that the type of them all.
+    fn led_by_later(&mut self, out: &Ty, before: &[&Expr], later: &Expr) -> Option<Ty> {
+        let (Ty::Ref(mut x), Ty::Ref(y)) = (self.raw(out), self.raw(&self.types[later.id])) else { return None };
+        let to = self.raw(&y);
+        if matches!(to, Ty::Var(_)) || con_name(&self.raw(&x)) == con_name(&to) {
+            return None;
+        }
+        while con_name(&self.raw(&x)) != con_name(&to) {
+            let of = self.raw(&x);
+            x = Box::new(if is_con(&of, "String") && is_con(&to, "str") { to.clone() } else { self.deref_step(&of)? });
+        }
+        self.unify(&x, &to);
+        let all = ref_to(to);
+        for b in before.iter().copied().chain([later]) {
+            self.expect_of_tails(b, &all);
+        }
+        Some(all)
+    }
+
+    // What is wanted of an expression is wanted of what it ends in.
+    fn expect_of_tails(&mut self, e: &Expr, want: &Ty) {
+        self.expect.insert(e.id, want.clone());
+        match &e.kind {
+            ExprKind::Block(b) => {
+                self.types[e.id] = want.clone();
+                if let Some(t) = &b.tail {
+                    self.expect_of_tails(t, want);
+                }
+            }
+            ExprKind::If(_, a, Some(b)) => {
+                self.types[e.id] = want.clone();
+                if let Some(t) = &a.tail {
+                    self.expect_of_tails(t, want);
+                }
+                self.expect_of_tails(b, want);
+            }
+            ExprKind::Match(_, arms) => {
+                self.types[e.id] = want.clone();
+                for a in arms {
+                    self.expect_of_tails(&a.body, want);
+                }
+            }
+            _ => {}
+        }
+    }
+
     pub(super) fn branches(&mut self, e: &Expr, want: Option<Ty>) -> Ty {
-        let out = match want {
+        let open = want.is_none();
+        let mut out = match want {
             Some(w) => w,
             None => self.fresh(),
         };
@@ -608,7 +656,13 @@ impl Cx {
                         if !self.diverges(then) {
                             self.unify(&out, &t);
                         }
-                        if self.expr_diverges(b) { self.infer(b); } else { self.check(b, &out) }
+                        if self.expr_diverges(b) { self.infer(b); } else {
+                            self.check(b, &out);
+                            let before: Vec<&Expr> = then.tail.iter().map(|t| &**t).collect();
+                            if let (true, Some(t)) = (open, self.led_by_later(&out, &before, b)) {
+                                out = t;
+                            }
+                        }
                     }
                     None => return unit(),
                 }
@@ -616,13 +670,19 @@ impl Cx {
             ExprKind::Match(subject, arms) => {
                 let st = self.infer(subject);
                 self.solve_pending();
-                for a in arms {
+                for (n, a) in arms.iter().enumerate() {
                     let mark = self.locals.len();
                     self.bind_pat(&a.pat, &st, RefKind::Move);
                     if let Some(g) = &a.guard {
                         self.infer(g);
                     }
-                    if self.expr_diverges(&a.body) { self.infer(&a.body); } else { self.check(&a.body, &out) }
+                    if self.expr_diverges(&a.body) { self.infer(&a.body); } else {
+                        self.check(&a.body, &out);
+                        let before: Vec<&Expr> = arms[..n].iter().map(|a| &a.body).collect();
+                        if let (true, Some(t)) = (open, self.led_by_later(&out, &before, &a.body)) {
+                            out = t;
+                        }
+                    }
                     self.locals.truncate(mark);
                 }
             }
