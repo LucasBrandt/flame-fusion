@@ -545,7 +545,7 @@ impl Gen {
         }
         for i in self.cx.under(&sig.owner, &sig.name) {
             let s = &self.cx.sigs[i];
-            if i != id && !s.in_trait && s.trait_name == sig.trait_name && alike(&s.self_ty, &s.trait_args) == alike(&sig.self_ty, &sig.trait_args) && self.gist(i) != self.gist(id) && !self.passes_on(i) && !self.passes_on(id) && !self.but_for_lifetimes(i, id) {
+            if i != id && !s.in_trait && s.trait_name == sig.trait_name && alike(&s.self_ty, &s.trait_args) == alike(&sig.self_ty, &sig.trait_args) && (self.gist(i) != self.gist(id) || alike(&s.ret, &s.params) != alike(&sig.ret, &sig.params)) && !self.passes_on(i) && !self.passes_on(id) && !self.but_for_lifetimes(i, id) {
                 self.refuse_twin(&sig.name);
             }
         }

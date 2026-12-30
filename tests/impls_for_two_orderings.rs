@@ -1,0 +1,2 @@
+use std::cmp; use std::sync::atomic; trait Arb { type St: Default + std::fmt::Debug; fn arb() -> Self::St; fn nm(&self) -> &'static str { "d" } } impl Arb for cmp::Ordering { type St = u8; fn arb() -> Self::St { 1 } } impl Arb for atomic::Ordering { type St = String; fn arb() -> Self::St { "a".into() } } impl Arb for i32 { type St = i64; fn arb() -> i64 { 3 } } impl<A: Arb, B: Arb> Arb for (A, B) { type St = (A::St, B::St); fn arb() -> Self::St { (A::arb(), B::arb()) } }
+fn main() { println!("{:?} {:?}", i32::arb(), <(i32, i32)>::arb()); }

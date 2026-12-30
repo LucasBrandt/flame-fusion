@@ -462,21 +462,6 @@ impl Cx {
         found
     }
 
-    // `<*mut T as Tr>::Out`, where `*const T` has another: see `refuse_twins`.
-    fn refuse_twin_types(&self, of: &ImplInfo, out: &FieldDef, list: &Vec<ImplInfo>) {
-        let near: Vec<&ImplInfo> = list.iter().filter(|i| i.head == of.head && i.trait_name == of.trait_name).collect();
-        if near.len() < 2 {
-            return;
-        }
-        let this = alike(&of.self_ty, &of.args);
-        for i in near {
-            let other = i.assoc.iter().any(|a| a.name == out.name && blank_params(&a.ty) != blank_params(&out.ty));
-            if other && alike(&i.self_ty, &i.args) == this {
-                die(0, &two_of_one(&out.name));
-            }
-        }
-    }
-
     pub(super) fn project_now(&self, t: &Ty, name: &str, of: Option<&Ty>) -> Option<Ty> {
         let own = self.root(t);
         if is_own(&own) {
@@ -551,7 +536,6 @@ impl Cx {
                         return None; // `Result<U, E>`, of which only the bounds say what they are: not before those are known
                     }
                     map.insert("Self".to_string(), t.clone());
-                    self.refuse_twin_types(i, a, list);
                     let found = self.renormalize(&subst(&a.ty, &map));
                     // `impl<O, A: Parser<Out = O>> Parser for Choice<A>`, and nobody knows A's yet.
                     return if !self.reading && has_param(&found) { None } else { Some(found) };
