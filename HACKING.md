@@ -414,7 +414,7 @@ its top how it is called.
 | `dev/crates --landing` | The test suites of real crates, all of `dev/crates.list` without the tests in `dev/crates.slow`: 9 of 10. No test may fail that `dev/crates.scores` of main does not list; what the time limit stops counts as nothing. |
 | `dev/breadth/check --landing` | A small program for each of the 150 most downloaded crates that nothing else here covers. What is right on main stays right, and nothing becomes wrong that was rejected. Writes `dev/breadth/scores`. Neither of these two downloads anything; they say NOT RUN too. |
 | `dev/reach` | Is it safe to leave out what `src/trim.rs` leaves out? |
-| `dev/budget` | Is the compiler still quick as Ruby? |
+| `dev/budget` | Is the compiler still quick as Ruby? Instructions count. If only CPU time is over, it asks an old compiler at the same moment whether that is the machine's fault. |
 | | *Beyond that* |
 | `dev/fuzz` | Random programs, compared with rustc, of 20 kinds; most are in `dev/fuzzers/`. What rustc says no to is cut out of them. `dev/fuzzers/reduce.py target/fuzz/KIND/SEED.rs` makes what differs small, any other program too. It takes the first and the last seed: `bounds 5000 300` runs none. What `raw` writes has to be defined behaviour: `dev/miri raw 0 40` asks Miri, and has to after changes to it. A few hundred of each kind with new seeds after changes to codegen, and after bringing branches together. |
 | `dev/modes --low` | All of `tests/`, compiled as programs that look at memory (`--low`, `--boxes`), or with finer types (`--named`, `--apart`). Half a minute each. After changes to codegen or `runtime/memory.rb`. |
@@ -478,7 +478,8 @@ no warnings from rustc: what is not used any more goes.
   A method of the runtime that runs all the time must not make a Range, a block or a list to do its work: `(@a, @b = a, b)` as the last thing in an
   `initialize` makes one to give back, and with `; nil` after it does not. Above 2^62 every number is an object.
   What makes Ruby slow is mostly copying: look at a type before cloning it. Text that is not all ASCII is much slower to cut up, `match` on
-  plain values without guards much faster than any other.
+  plain values without guards much faster than any other. On an enum it asks one class after the other: the common ones go first.
+  A guard on one arm makes all of them slower; an `if` inside, or a `match` without any before it, does not.
 
 ### Scripts of your own
 
