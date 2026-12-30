@@ -132,9 +132,14 @@ impl Gen {
     pub(super) fn assign_to(&mut self, target: &Expr, v: &str) -> String {
         let target = self.inner_place(target);
         self.mark_written(target);
+        // What is in there now may be cut in pieces, what comes is whole.
+        let mut cuts = String::new();
         if let ExprKind::Path(p) = &target.kind {
             let whole = self.variable(p);
-            self.parted.borrow_mut().retain(|(x, _)| Some(x) != whole.as_ref());
+            for c in self.parted.borrow_mut().iter_mut().filter(|c| c.always && Some(&c.of) == whole.as_ref()) {
+                cuts.push_str(&format!("{}; ", c.text));
+                c.always = false;
+            }
         }
         let t = self.own_ty(target);
         let drops = self.needs_drop(&t);
@@ -142,6 +147,7 @@ impl Gen {
         // one is in place all the same.
         let waiting = v.strip_prefix("Rust.moved(").and_then(|v| v.split_once(", ")).map(|(tmp, _)| tmp.to_string()).filter(|tmp| self.operands.contains(tmp));
         let over = |old: &str, place: &str| if drops {
+            let old = &if cuts.is_empty() { old.to_string() } else { format!("({}{})", cuts, old) };
             let new = free_name("new", place);
             // Working out the old one may panic, and the new one is still ours then.
             if let Some(tmp) = &waiting {

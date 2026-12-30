@@ -161,6 +161,8 @@ be, and names that the compiler looks for itself belong in `ASKED`.
   (`Gen::note_read`). A part that a pattern moves out through a tuple or another enum counts as a change. `dev/fuzz clones` after every change there.
 - An enum value is shared between "copies", because nothing usually changes one in place. A `&mut` to its payload does (`if let Some(x) = &mut o { *x = 1 }`). `poke` notes such types and `is_poked` the ones that were copied without copying; a type that is both sends the program through a second pass in which its copies are real.
 
+- The temporaries of an operand go after all operands that wait (`Gen::guarded`), except where the expression itself is where temporaries end: a condition,
+  a side of `&&`, the body of a closure, the end of a block since 2024 (`Gen::ends_here`). There each operand is followed by its own.
 - Every mention of a `const` is a value of its own. It is copied (`Gen::is_new_each_time`) unless it is Copy, has nothing in it that can change, or is only
   looked at where it is mentioned (`Gen::only_looked_at`).
 
@@ -467,7 +469,10 @@ Each with a program that shows it. Take one out when it is fixed.
   `RangeFromIter` (a method called `.._otherwise` in src/std is taken by crates that differ from the program). In an optimized
   build rustc inlines small functions into other crates, where the setting of those counts.
 - An array that a pattern takes apart (`let [x, _] = a;`) in one branch only is dropped in pieces, last one first (`b c d a`), by rustc even if the
-  program took the other branch: `Gen::note_parts`. Not here if several branches that do this all end in `return` or `continue`.
+  program took the other branch: `Gen::note_parts`. Not here if several branches take it apart in other places and all end in `return` or `continue`:
+  `fn g(c: i32) { let x = mk(); if c == 1 { let [_, a, ..] = x; return; } if c == 2 { let [.., a, _] = x; return; } }`.
+- A program that Ruby reads from a pipe (`| ruby -`) has no text to look a panic up in: on a line with several calls that can panic it says `<unknown>:0:0`,
+  and an index past 2^63 is not named. One over 300 KB that needs a large stack keeps its text (`$below`): `tests/through_a_pipe.rs`.
 - After a panic half way through a `collect` out of a Vec's `into_iter()`: std may make the new Vec where the old one is, and what is left then
   goes after what was collected. Here it always does; there only if the new items are no larger, nor aligned differently, and the result is
   a Vec (`Iter#in_place?`).

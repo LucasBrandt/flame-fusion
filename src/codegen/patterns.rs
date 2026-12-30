@@ -315,7 +315,12 @@ impl Gen {
             },
             _ => false,
         });
+        let depth = self.scopes.len() - 1;
+        let mut behind = Vec::new(); // what is there to drop before each item after the `..`
         for (i, p) in items.iter().enumerate() {
+            if array && self.any_drop && rest.is_some_and(|r| i > r) {
+                behind.push(self.scopes[depth].drops.len());
+            }
             let key = match rest {
                 Some(r) if i > r => size.map_or_else(|| format!("-{}", items.len() - i), |n| (n + i - items.len()).to_string()),
                 _ => i.to_string(),
@@ -346,6 +351,14 @@ impl Gen {
                 self.holder(holder);
                 self.takes.push(format!("{}.broken_at({})", holder, key));
             }
+        }
+        if behind.len() > 1 {
+            // rustc brings in the variables after a `..` from the last item on, and that is seen when they go.
+            let mut runs: Vec<Vec<String>> = Vec::new();
+            for at in behind.into_iter().rev() {
+                runs.push(self.scopes[depth].drops.split_off(at));
+            }
+            self.scopes[depth].drops.extend(runs.concat());
         }
         parts.join(", ")
     }
@@ -646,8 +659,13 @@ impl Gen {
         let root = self.expr(whole);
         let place = if whole.id == e.id { root.clone() } else { format!("({} && {})", root, self.expr(e)) };
         for p in spread(p) {
-            self.cuts_of(&place, &p, &mut |cut| self.parted.borrow_mut().push((root.clone(), cut)));
+            self.cuts_of(&place, &p, &mut |cut| self.parted.borrow_mut().push(Cut { of: root.clone(), text: cut, always: true }));
         }
+    }
+
+    // Nobody comes back from where the patterns after the first `known` are, unless by a panic: those all go the same way.
+    pub(super) fn leaves_cuts(&self, known: usize) {
+        self.parted.borrow_mut().iter_mut().skip(known).for_each(|c| c.always = false);
     }
 
     fn cuts_of(&self, place: &str, p: &Pat, found: &mut dyn FnMut(String)) {
@@ -695,7 +713,7 @@ impl Gen {
             self.learn(c, e);
             let body = self.block_body(then);
             if self.cx.diverges(then) {
-                self.parted.borrow_mut().truncate(parted);
+                self.leaves_cuts(parted);
             }
             self.back_to(known);
             let known = self.mark();
@@ -979,7 +997,7 @@ impl Gen {
                 self.note_parts(subject, &p);
                 let body = self.body_of(&a.body);
                 if self.cx.expr_diverges(&a.body) {
-                    self.parted.borrow_mut().truncate(parted);
+                    self.leaves_cuts(parted);
                 }
                 let last = self.scopes.len() - 1;
                 self.scopes[last].places.retain(|at| !kept.contains(at));

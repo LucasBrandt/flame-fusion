@@ -73,6 +73,13 @@ struct LoopCtx {
     shares: bool, // `while` bodies reuse their variables on every pass; `each` blocks do not
 }
 
+// Where a pattern cuts an array that is in the variable `of`, and whether that is so for whoever leaves the scope or only if there is a panic.
+pub struct Cut {
+    of: String,
+    text: String,
+    always: bool,
+}
+
 #[derive(Default)]
 pub struct Gen {
     pub cx: Cx,
@@ -226,7 +233,7 @@ pub struct Gen {
     only_test_with: usize, // a constant in a pattern
     ends: HashSet<usize>, // see `ends_here`
     closure_body: usize, // of the closure that was begun last: what is made for that ends with it, in every edition
-    parted: RefCell<Vec<(String, String)>>, // see `note_parts`
+    parted: RefCell<Vec<Cut>>, // see `note_parts`
     pub in_const: Option<Rc<Block>>, // what is compiled now, if that is no function
     pub looks: RefCell<(usize, HashSet<usize>)>, // for which function this was found out, see `only_looked_at`
     pub formatted: HashSet<String>, // what has been formatted as what, see `formats_as`

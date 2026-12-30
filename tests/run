@@ -106,7 +106,8 @@ Dir.mktmpdir do |tmp|
       code = File.read(src)[%r{\A// exit: (\d+)}, 1].to_i
       piped = File.read(src).match?(%r{^// piped}) # `verneuil x.rs | ruby -`
       programs.map do |n, rb|
-        out, err, status = piped ? Limit.run(ruby, "-", input: File.read(rb)) : Limit.run(ruby, rb, input:)
+        # (With the whole runtime it does not start itself, and has nothing at hand.)
+        out, err, status = piped && n == name ? Limit.run(ruby, "-", input: File.read(rb)) : Limit.run(ruby, rb, input:)
         left = status.exitstatus || 128 + status.termsig # an abort is a signal
         err = settle(err)
         why = left != code ? "exit #{left}\n#{err}" : err == said ? out : difference(err, said)

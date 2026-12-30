@@ -222,10 +222,11 @@ impl Gen {
             return body;
         }
         let mut drops = Vec::new();
-        self.parted.borrow_mut().retain(|(x, cut)| {
-            let mine = scope.drops.contains(x);
-            if mine && !drops.contains(cut) {
-                drops.push(cut.clone());
+        self.parted.borrow_mut().retain(|c| {
+            let mine = scope.drops.contains(&c.of);
+            let cut = if c.always { c.text.clone() } else { format!("{} if $!", c.text) };
+            if mine && !drops.contains(&cut) {
+                drops.push(cut);
             }
             !mine
         });
@@ -432,7 +433,7 @@ impl Gen {
         self.quiet = outer_quiet;
         self.back_to(known);
         if self.cx.diverges(b) {
-            self.parted.borrow_mut().truncate(parted);
+            self.leaves_cuts(parted);
         }
         lines.retain(|l| !l.is_empty());
         self.close_scope(lines.join("\n"), false)

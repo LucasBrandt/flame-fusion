@@ -234,7 +234,7 @@ class Patterns:
         return f"({x})" if "{" in x else x, t, ref
 
     def st(s, d=2):
-        k = s.r.randrange(30)
+        k = s.r.randrange(32)
         if d <= 0: k = s.r.choice([0, 1, 2, 20, 21])
         if k < 3: return s.c(f"t(\"s\");", "c += 1;", "show(c);", f"let _{s.name('k')} = d({s.n()});", f"show({s.head('i32')});", f"let {s.name('_h')} = &d({s.n()});", f"let {s.name('_h')} = d({s.n()}).me().0;", f"let {s.name('_w')} = W(&d({s.n()}), d({s.n()})).0.0;")
         if k < 11:
@@ -303,8 +303,30 @@ class Patterns:
             return f"let {m} = RefCell::new({s.value(('O', 'D'))}); if let Some(x) = {s.c(f'{m}.borrow().as_ref()', f'{m}.borrow_mut().as_mut()', f'{m}.borrow_mut().take()', f'&*{m}.borrow()')} {{ show(&x); show({m}.try_borrow_mut().is_ok()); }} else {{ show({m}.try_borrow_mut().is_ok()); }} show({m}.try_borrow_mut().is_ok());"
         if k == 26: return f"let {s.name('f')} = |{s.irrefutable('S')}: S| {{ {s.use(s.bound)} {s.head('i32')} }}; show(f{s.v}(ms({s.n()})));" if False else s.closure()
         if k == 27: return f"for ({s.c('i', 'mut i', '_')}, {s.pattern('i32')[0] if False else s.c('x', 'D(x)', '_', 'ref x')}) in [d({s.n()}), d({s.n()})].into_iter().enumerate() {{ {s.c('continue;', 't(\"it\");', 'if c > 1 { break; } c += 1;')} }}"
+        if k > 29: return s.array()
         if k == 28: return f"let {s.pattern('i32')[0] if False else s.irrefutable(s.c('S', 'P', ('T', 'i32', 'D'), ('A3', 'D')))}"
         return f"show({s.c(f'{s.cond(d=2)}', f'{s.head(chr(105) + str(32))} == {s.head(chr(105) + str(32))}', f'({s.head(chr(105) + str(32))}, d({s.n()}))', f'&d({s.n()})', f'[d({s.n()}).val(), {s.head(chr(105) + str(32))}]')});"
+
+    # Some items of an array of five move out, on one way through or on all of them; the rest goes in rustc's order.
+    def array(s):
+        a, take = s.name("a"), []
+        for _ in range(s.c(1, 1, 2)):
+            left, names = s.r.randrange(4), []
+            def item():
+                k = s.r.randrange(6)
+                if k < 3: return "_"
+                names.append(s.name("i"))
+                return names[-1] if k < 5 or len(names) > 1 else "D(_)"
+            before = [item() for _ in range(left)]
+            rest = s.c([".."], [".."], ["_"] * (5 - left), [f"{s.name('r')} @ .."]) + ([] if s.r.random() < .5 else [item() for _ in range(s.r.randrange(5 - left))])
+            pat = "[" + ", ".join((before + rest)[:5] if ".." in str(rest) else (before + ["_"] * 5)[:5]) + "]"
+            do = f"{s.use([(n, 'D', False) for n in names if n in pat.replace(',', ' ').replace(']', ' ').replace('[', ' ').split()])}"
+            take.append((pat, do))
+        make = f"[{', '.join(f'd({s.n()})' for _ in range(5))}]"
+        cond = lambda: s.c("c == 0", "c > 0", s.cond(d=1))
+        (p, do), (q, do2) = take[0], take[-1]
+        return s.c(f"let {a} = {make}; if {cond()} {{ let {p} = {a}; {do} t(\"in\"); }} t(\"past\");", f"let {a} = {make}; if {cond()} {{ let {p} = {a}; {do} }} else if {cond()} {{ let {q} = {a}; {do2} }} t(\"past\");", f"let {a} = ({make}, d({s.n()})); if {cond()} {{ let ({p}, _) = {a}; {do} }} t(\"past\");",
+            f"let {a} = {make}; let {p} = {a}; {do} t(\"past\");", f"let {a} = {make}; match c {{ 0 => {{ let {p} = {a}; {do} }} 1 => {{ let {q} = {a}; {do2} }} _ => t(\"no\") }} t(\"past\");", f"let mut {a} = {make}; if {cond()} {{ let {p} = {a}; {do} }} {a} = {make}; t(\"past\");", f"let f = |{p}: [D; 5]| {{ {do} t(\"in\"); }}; f({make});")
 
     # A `let` or a parameter that takes something apart and always fits.
     def irrefutable(s, t):
