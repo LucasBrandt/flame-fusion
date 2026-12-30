@@ -1,6 +1,9 @@
 // Paths and calls of functions, and the templates of std.rsi: see `fill`.
 use super::*;
 
+const CALLS: [char; 8] = ['\u{1}', '(', '{', '=', '#', '!', '\n', '\\'];
+const HOLES: [char; 2] = ['$', '%'];
+
 // A simple argument makes for simpler Ruby: evaluating it early does no harm, and a literal
 // rules out the awkward cases some integer methods have to check for.
 pub(super) fn with_literal(sig: &Sig, arg: &str) -> String {
@@ -54,7 +57,7 @@ pub(super) fn template_order(sig: &Sig) -> Order {
         return Order::Plain;
     }
     let mut seen: Vec<usize> = Vec::new();
-    for part in rb.split(['$', '%']).skip(1) {
+    for part in rb.split(&HOLES).skip(1) {
         if let Some(k) = part.chars().next().and_then(|c| c.to_digit(10)) {
             seen.push(k as usize);
         }
@@ -366,7 +369,7 @@ impl Gen {
         if self.is_steady(s) {
             return true;
         }
-        if s.contains(['\u{1}', '(', '{', '=', '#', '!', '\n', '\\']) {
+        if s.contains(&CALLS) {
             return false;
         }
         let quoted = s.starts_with('"') && s.ends_with('"') && !s[1..s.len() - 1].contains('"');

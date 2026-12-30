@@ -567,7 +567,12 @@ impl Gen {
                 _ => true,
             };
         }
-        self.leads_to_change(&t, &mut Vec::new())
+        // (Most are asked about again and again.)
+        match &t {
+            Ty::RefMut(_) => true,
+            Ty::Con(_, args) if args.is_empty() && !self.cx.is_user(&con_name(&t)) && !is_dyn(&t) => false,
+            _ => self.remembered("change", &t, &|| self.leads_to_change(&t, &mut Vec::new())),
+        }
     }
 
     pub(super) fn leads_to_change(&self, t: &Ty, seen: &mut Vec<String>) -> bool {

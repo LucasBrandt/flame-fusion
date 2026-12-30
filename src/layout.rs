@@ -452,12 +452,11 @@ impl Cx {
     }
 
     pub fn fields_of(&self, generics: &Vec<Generic>, args: &Vec<Ty>, fields: &Vec<FieldDef>) -> Vec<Ty> {
-        let mut out = Vec::new();
-        for f in fields {
-            let env: HashMap<String, Ty> = generics.iter().map(|g| g.name.clone()).zip(args.iter().cloned()).collect();
-            out.push(self.exact(&self.lower_in(&f.ty, &env)));
+        if fields.is_empty() {
+            return Vec::new();
         }
-        out
+        let env: HashMap<String, Ty> = generics.iter().map(|g| g.name.clone()).zip(args.iter().cloned()).collect();
+        fields.iter().map(|f| self.exact(&self.lower_in(&f.ty, &env))).collect()
     }
 
     // The offset and type of one field of a struct, union or tuple.
@@ -755,11 +754,11 @@ impl Cx {
             Ty::Con(_, args) => args,
             _ => Vec::new(),
         };
-        let (generics, fields) = match (self.structs.get(&con_name(t)), self.enums.get(&con_name(t))) {
-            (Some(s), _) => (&s.generics, s.fields.clone()),
-            (_, Some(e)) => (&e.generics, e.variants.iter().flat_map(|v| v.fields.clone()).collect()),
-            _ => return Vec::new(),
-        };
-        self.fields_of(generics, &args, &fields)
+        let name = con_name(t);
+        if let Some(s) = self.structs.get(&name) {
+            return self.fields_of(&s.generics, &args, &s.fields);
+        }
+        let Some(e) = self.enums.get(&name) else { return Vec::new() };
+        e.variants.iter().flat_map(|v| self.fields_of(&e.generics, &args, &v.fields)).collect()
     }
 }

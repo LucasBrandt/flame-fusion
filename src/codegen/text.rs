@@ -330,7 +330,7 @@ impl Gen {
 
     pub(super) fn shows_iter(&self, t: &Ty) -> bool {
         let parts = |x: &Ty| if self.cx.derives(&con_name(x), "Debug") { self.insides(x) } else { payload(x).iter().map(strip).collect() };
-        self.leads_to(&strip(t), &parts, &|x| con_name(x) == "Iter")
+        self.remembered("iter", t, &|| self.leads_to(&strip(t), &parts, &|x| con_name(x) == "Iter"))
     }
 
     pub(super) fn has_cell(&self, t: &Ty) -> bool {

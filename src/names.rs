@@ -43,10 +43,14 @@ pub fn jump_value(s: String) -> String {
     if ["if ", "while ", "case "].iter().any(|w| s.starts_with(w)) { format!("({})", s) } else { s }
 }
 
+// (Lists of characters that have a name are looked for faster than those written out in place.)
+const GAPS: [char; 2] = [' ', '\n'];
+const SIGNS: [char; 4] = ['-', '!', '~', '+'];
+
 // Parenthesise unless the text is already a single operand.
 pub fn atom(s: &str) -> String {
-    if !s.contains([' ', '\n']) {
-        return if s.starts_with(['-', '!', '~', '+']) { format!("({})", s) } else { s.to_string() };
+    if !s.contains(&GAPS) {
+        return if s.starts_with(&SIGNS) { format!("({})", s) } else { s.to_string() };
     }
     let mut depth = 0;
     let mut quoted = false;
@@ -66,7 +70,7 @@ pub fn atom(s: &str) -> String {
             escaped = false;
             continue;
         }
-        if first && ['-', '!', '~', '+'].contains(&c) {
+        if first && SIGNS.contains(&c) {
             return format!("({})", s);
         }
         first = false;

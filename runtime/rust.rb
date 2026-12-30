@@ -3456,6 +3456,8 @@ module Rust
     def hint = [0, nil]
     def pull = @f.call.unwrap_or(DONE)
     def fused? = false
+    def forgets? = false
+    def folding_back = nil
     def release = drop_once(@f)
   end
 
@@ -8260,8 +8262,16 @@ class String
   def search(p) = p.is_a?(String) ? Rust::TextSearch.new(self, p) : Rust::CharSearch.new(self, p)
   def char_test(p) = test?(p) ? p : (p.is_a?(Symbol) ? ->(c) { c == p } : ->(c) { p.include?(c) })
 
+  # For a constant list of characters: all of them, for `tr`, and one of them. Ruby cuts at that one much faster than at any.
+  def cutter(p) = CUTTERS[p] ||= [p.map { |c| "\\#{c.name}" }.join, p.find { |c| c != :" " }&.name]
+  CUTTERS = {}.compare_by_identity
+
   # The pieces between matches, all at once if working them out early makes no difference.
   def split_iter(p, limit = nil)
+    if limit.nil? && p.is_a?(Array) && p.frozen? && p.size > 1 && !empty?
+      all, one = cutter(p)
+      return Rust::Pieces.new(tr(all, one).split(one, -1)) if one
+    end
     n = needle(p)
     return Rust::Split.new(self, search(p), limit) if n.nil? || n == "" || limit == 0
     return Rust::Pieces.new([+""]) if empty?

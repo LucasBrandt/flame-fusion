@@ -78,6 +78,7 @@ pub struct Slot {
 
 // Traits of std that say what for, and that a trait object can have: with their method, and what the runtime
 // calls it for types of std's.
+const PENDING: [char; 3] = ['\u{1}', '\u{3}', '\u{5}']; // what `resolve` fills in
 const STD_SLOTS: [(&str, &str, &str); 4] = [("PartialEq", "eq", "=="), ("PartialOrd", "partial_cmp", "partial_cmp"), ("AsRef", "as_ref", "itself"), ("AsMut", "as_mut", "itself")];
 
 const RUNTIME_TRAITS: [&str; 14] = [
@@ -1277,14 +1278,14 @@ impl Gen {
     // Fills in the numbered references. `me` is the instance the text belongs to, whose own name
     // is irrelevant when comparing versions.
     pub fn resolve(&self, text: &str, me: usize) -> String {
-        if !text.contains(['\u{1}', '\u{3}', '\u{5}']) {
+        if !text.contains(&PENDING) {
             return text.to_string();
         }
         let mut out = String::new();
         let mut i = 0;
         while i < text.len() {
             let rest = &text[i..];
-            let next = rest.find(['\u{1}', '\u{3}', '\u{5}']);
+            let next = rest.find(&PENDING);
             let at = match next {
                 Some(k) => i + k,
                 None => {
