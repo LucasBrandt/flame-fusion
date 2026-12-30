@@ -2665,6 +2665,14 @@ module Rust
       place
     end
 
+    # One of std's own that is where the old one was. Few of them know how to become another.
+    def renew(place, x)
+      return place.replace(x) if place.respond_to?(:replace)
+      raise Unsupported, "a pointer to a `#{place.class.name.delete_prefix("Rust::")}` that something else has taken the place of" unless x.instance_of?(place.class)
+      x.instance_variables.each { |iv| place.instance_variable_set(iv, x.instance_variable_get(iv)) unless iv.start_with?("@mem") || iv.equal?(:@part) }
+      place
+    end
+
     # What is in a variable goes somewhere else. If somebody has the address, the place stays, for `put` and for them.
     def vacate(x, heap = false)
       unless pointed?(x, heap)
@@ -2702,7 +2710,7 @@ module Rust
       if known
         overwrite(at, x, heap)
       else
-        heap ? move_in(at, x) : at.replace(x)
+        heap ? move_in(at, x) : renew(at, x)
       end
       at
     end

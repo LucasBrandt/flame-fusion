@@ -299,6 +299,8 @@ impl Gen {
             format!("Rust.overwrite({}, {}{})", place, v, if heap { ", true" } else { "" })
         } else if heap {
             format!("Rust.move_in({}, {})", place, v)
+        } else if self.cx.low && !self.stays_put(t) {
+            format!("Rust.renew({}, {})", place, v)
         } else {
             format!("{}.replace({})", atom(place), v)
         }

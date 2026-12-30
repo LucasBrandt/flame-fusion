@@ -554,8 +554,8 @@ Each with a program that shows it. Take one out when it is fixed.
 - The size of a future, and of a closure whose parts are not known, is made up (`Cx::layout_of`, `made_up`). Crates ask for it to
   decide between keeping one in place and in a Box (tokio), and any answer does as long as it is always the same; so a dependency gets one,
   while the program itself is refused. A crate that prints such a size, or hands it on to be printed, prints another than rustc's.
-- Procedural macros: a doc comment in a `TokenStream` prints as `#[doc = r" x"]`, in rustc as `/// x`; and two streams put
-  together (`a.extend(b)`) print with a space where they meet, in rustc without.
+- Procedural macros: of three streams put together (`a.extend(b); a.extend(c)`) `b` prints with a space after it, in rustc without if a bracket
+  came right behind it in the source.
 - On macOS the system refuses `set_read_timeout` on a socket whose other end is gone (EINVAL); here a timeout is kept in Ruby, so
   it is Ok. And a program started with `>&-` on Linux still finds a broken pipe there, where Rust has put `/dev/null` (`Rust.deaf?`).
 - A function that runs before `main` is on a thread called `main` already; in rustc it has no name yet, as a panic there would show.

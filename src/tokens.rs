@@ -11,6 +11,7 @@ const KEYWORDS: [&str; 33] = [
 pub enum Node {
     Text(String),
     Space,
+    Line, // a new one, whatever fits
     Group(String, Vec<Node>, String, bool), // the last says: braces with room inside
     Fragment(Vec<Node>), // an expression, a type or so that a macro was given
 }
@@ -35,6 +36,11 @@ pub fn text_of(t: &Tok) -> String {
         T::Int | T::Float if !t.raw.is_empty() => t.raw.clone(),
         _ => format!("{}{}", t.text, t.suffix),
     }
+}
+
+// A doc comment, see `with_comments` in src/bridge.rs.
+fn is_comment(t: &Tok) -> bool {
+    t.kind == T::Punct && t.text.len() > 2 && t.text.starts_with('/')
 }
 
 fn is(t: &Tok, s: &str) -> bool {
@@ -68,6 +74,9 @@ fn nodes(toks: &Vec<Tok>) -> Vec<Node> {
             }
         } else {
             out.push(Node::Text(text_of(t)));
+            if is_comment(t) {
+                out.push(Node::Line);
+            }
             i + 1
         };
         if end < toks.len() && (if t.whole > 0 { spaced_after(&toks[end - 1], &toks[end]) } else { spaced(&toks[end - 1], &toks[end]) }) {
@@ -88,7 +97,7 @@ pub fn spaced(a: &Tok, b: &Tok) -> bool {
     if a.kind == T::Ident && b.kind == T::Ident {
         return true;
     }
-    if !a.gap || is(a, ".") {
+    if !a.gap || is(a, ".") || is_comment(a) && a.text.starts_with("//") {
         return false;
     }
     if b.whole > 0 {

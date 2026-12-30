@@ -395,12 +395,15 @@ impl Lexer<'_> {
         self.push(T::Punct, "#".to_string());
         let last = self.toks.len() - 1;
         self.toks[last].suffix = "///".to_string();
+        let mark = self.src[start - 3..start].to_string();
+        self.toks[last].raw = mark.clone(); // see `with_comments` in src/bridge.rs
         if inner {
             self.push(T::Punct, "!".to_string());
         }
         self.push(T::Punct, "[".to_string());
         self.push(T::Ident, "doc".to_string());
         self.push(T::Punct, "=".to_string());
+        self.toks[last + 3 + inner as usize].raw = mark;
         self.push(T::Str, text);
         let last = self.toks.len() - 1;
         self.toks[last].raw = raw_text(&self.toks[last].text);

@@ -271,7 +271,9 @@ impl Parser {
             let mut rest = Vec::new();
             for (n, other) in attrs.list.iter().enumerate() {
                 if n != k {
+                    let at = rest.len();
                     written(other, line, &mut rest);
+                    rest[at].raw = other.args.first().map_or(String::new(), |t| t.raw.clone()); // still a comment
                 }
             }
             rest.extend(toks[start..end].iter().cloned());

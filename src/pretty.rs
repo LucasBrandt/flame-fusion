@@ -47,6 +47,7 @@ fn tokens_doc(nodes: &Vec<Node>) -> Doc {
         match n {
             Node::Text(s) => out.push(word(s)),
             Node::Space => out.push(SPACE),
+            Node::Line => out.push(Break(0xffff, 0)),
             Node::Fragment(inside) => {
                 out.push(Begin(0, false));
                 out.extend(tokens_doc(inside));

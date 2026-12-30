@@ -677,8 +677,10 @@ impl Gen {
             all.retain(|c| self.destructors && self.needs_drop(&self.cx.full(&c.ty)));
             self.whole.extend(renewed.whole);
             self.seen_at.extend(renewed.known);
-            self.empty.extend(renewed.empty);
-            self.leaving.extend(renewed.leaving);
+            if self.cx.low {
+                self.empty.extend(renewed.empty);
+                self.leaving.extend(renewed.leaving);
+            }
         }
         let outer = std::mem::replace(&mut self.cut_from, self.scopes.len() - 1);
         (std::mem::replace(&mut self.cuts, all), outer)

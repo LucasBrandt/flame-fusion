@@ -134,22 +134,23 @@ fn read(next: &mut usize) -> TokenStream {
                 let close = Span::token(*next - 1);
                 trees.push(TokenTree::Group(Group { delimiter: Delimiter::of(kind), stream, open: span, close }));
             }
-            _ => return TokenStream { trees: Rc::new(trees), from, to: at },
+            _ => return TokenStream { kept: trees.len(), trees: Rc::new(trees), from, to: at },
         }
     }
 }
 
-// `from..to` are the numbers of the compiler's own tokens this is a copy of, if it still is one.
+// `from..to` are the numbers of the compiler's own tokens that the first `kept` of these are a copy of.
 #[derive(Clone)]
 pub struct TokenStream {
     trees: Rc<Vec<TokenTree>>,
+    kept: usize,
     from: usize,
     to: usize,
 }
 
 impl TokenStream {
     pub fn new() -> TokenStream {
-        TokenStream { trees: Rc::new(Vec::new()), from: 0, to: 0 }
+        TokenStream { trees: Rc::new(Vec::new()), kept: 0, from: 0, to: 0 }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -157,21 +158,19 @@ impl TokenStream {
     }
 
     fn of(trees: Vec<TokenTree>) -> TokenStream {
-        TokenStream { trees: Rc::new(trees), from: 0, to: 0 }
+        TokenStream { trees: Rc::new(trees), kept: 0, from: 0, to: 0 }
     }
 
+    // More may come after what is there.
     fn change(&mut self) -> &mut Vec<TokenTree> {
-        self.from = 0;
-        self.to = 0;
         Rc::make_mut(&mut self.trees)
     }
 
     fn write(&self, out: &mut String) {
         if self.from < self.to {
             out.push_str(&format!("={} {}\n", self.from, self.to));
-            return;
         }
-        for t in self.trees.iter() {
+        for t in self.trees.iter().skip(self.kept) {
             match t {
                 TokenTree::Ident(i) => {
                     out.push('i');

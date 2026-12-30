@@ -1,0 +1,130 @@
+/// Outer doc
+///  with "quotes"
+/// second
+#[allow(dead_code)] /** block
+  doc */
+ #[derive(Dv)] /// after the derive
+pub struct Thing
+{
+    /// field
+    a: i32, /// last
+    pub b: i32,
+}
+--
+#[doc = " Outer doc"] #[doc = "  with \"quotes\""] #[doc = " second"]
+#[allow(dead_code)] #[doc = " block\n  doc "] #[derive(Dv)]
+#[doc = " after the derive"] pub struct Thing
+{
+    /// field
+    a: i32, /// last
+    pub b: i32,
+}
+--
+/// Outer doc
+///  with "quotes"
+/// second
+#[allow(dead_code)] /** block
+  doc */
+ #[derive(Dv)] /// after the derive
+pub struct Thing
+{
+    /// field
+    a: i32, /// last
+    pub b: i32,
+} #[doc = " Outer doc"] #[doc = "  with \"quotes\""] #[doc = " second"]
+#[allow(dead_code)] #[doc = " block\n  doc "] #[derive(Dv)]
+#[doc = " after the derive"] pub struct Thing
+{
+    /// field
+    a: i32, /// last
+    pub b: i32,
+}
+--
+a b c d; e
+--
+#|[doc = " Outer doc"]|#|[doc = "  with \"quotes\""]|#|[doc = " second"]|#|[allow(dead_code)]|#|[doc = " block\n  doc "]|#|[derive(Dv)]|#|[doc = " after the derive"]|pub|struct|Thing|{
+    /// field
+    a: i32, /// last
+    pub b: i32,
+}|
+--
+#[doc = " Outer doc"] #[doc = "  with \"quotes\""] #[doc = " second"]
+#[allow(dead_code)] #[doc = " block\n  doc "] #[doc = " after the derive"] pub
+struct Thing
+{
+    /// field
+    a: i32, /// last
+    pub b: i32,
+}
+--
+#[doc = " Outer doc"] #[doc = "  with \"quotes\""] #[doc = " second"]
+#[allow(dead_code)] #[doc = " block\n  doc "] #[doc = " after the derive"] pub
+struct Thing
+{
+    /// field
+    a: i32, /// last
+    pub b: i32,
+}
+--
+#[doc = " Outer doc"] #[doc = "  with \"quotes\""] #[doc = " second"]
+#[allow(dead_code)] #[doc = " block\n  doc "] #[doc = " after the derive"] pub
+struct Thing
+{
+    /// field
+    a: i32, /// last
+    pub b: i32,
+} #[doc = " Outer doc"] #[doc = "  with \"quotes\""] #[doc = " second"]
+#[allow(dead_code)] #[doc = " block\n  doc "] #[doc = " after the derive"] pub
+struct Thing
+{
+    /// field
+    a: i32, /// last
+    pub b: i32,
+}
+--
+a b c d; e
+--
+#|[doc = " Outer doc"]|#|[doc = "  with \"quotes\""]|#|[doc = " second"]|#|[allow(dead_code)]|#|[doc = " block\n  doc "]|#|[doc = " after the derive"]|pub|struct|Thing|{
+    /// field
+    a: i32, /// last
+    pub b: i32,
+}|
+--
+/// one
+fn f()
+{
+    //! inner
+    /*! inner block */
+     g(1)
+} /** x */
+ fn h() {}
+==
+#[doc = " one"] fn f()
+{
+    //! inner
+    /*! inner block */
+     g(1)
+} #[doc = " x "] fn h() {}
+==
+/// one
+fn f()
+{
+    //! inner
+    /*! inner block */
+     g(1)
+} /** x */
+ fn h() {}#[doc = " one"] fn f()
+{
+    //! inner
+    /*! inner block */
+     g(1)
+} #[doc = " x "] fn h() {}
+==
+a b c d; e
+==
+#|[doc = " one"]|fn|f|()|{
+    //! inner
+    /*! inner block */
+     g(1)
+}|#|[doc = " x "]|fn|h|()|{}|
+==

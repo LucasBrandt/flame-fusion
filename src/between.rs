@@ -345,6 +345,8 @@ impl Cx {
         if let Ty::Con(n, args) = self.root(t) {
             if n == "also" {
                 return args[1..].iter().any(|a| con_name(a) == tr) || self.is_marked(&args[0], tr);
+            } else if n == "once" || n == "dynfn" {
+                return self.is_marked(&args[0], tr);
             }
         }
         let name = con_name(&self.shallow(t));

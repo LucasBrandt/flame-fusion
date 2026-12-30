@@ -146,6 +146,28 @@ fn literal_text(t: &Tok) -> String {
     }
 }
 
+// Doc comments are shown as such, as long as the macro has not taken them apart.
+fn with_comments(toks: Vec<Tok>) -> Vec<Tok> {
+    let mut out: Vec<Tok> = Vec::new();
+    let mut i = 0;
+    while i < toks.len() {
+        let mut t = toks[i].clone();
+        let at = if toks.get(i + 1).is_some_and(|x| is(x, "!")) { i + 5 } else { i + 4 }; // `# ! [ doc = r" x" ]`
+        let text = if is(&t, "#") && !t.raw.is_empty() { toks.get(at).filter(|s| s.kind == T::Str && s.suffix == "///") } else { None };
+        if let Some(s) = text {
+            t.text = format!("{}{}{}", t.raw, s.text, if t.raw.starts_with("/*") { "*/" } else { "" });
+            t.suffix = String::new();
+            t.gap = true;
+            i = at + 1;
+        } else if t.kind == T::Str && t.suffix == "///" {
+            t.raw = doc_text(&t.text);
+        }
+        out.push(t);
+        i += 1;
+    }
+    out
+}
+
 fn is_literal(t: &Tok) -> bool {
     [T::Int, T::Float, T::Str, T::Char].contains(&t.kind)
 }
@@ -300,7 +322,7 @@ impl Bridge {
                 }
                 "print" => {
                     let toks = self.receive(i);
-                    one_line(&tokens_text(&toks))
+                    one_line(&tokens_text(&with_comments(toks)))
                 }
                 "lex" => match lexed(&rest.replace("\r", "\n"), &c.at) {
                     Ok(toks) => {
