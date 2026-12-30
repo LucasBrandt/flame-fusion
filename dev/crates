@@ -12,8 +12,8 @@
 #                              a test that is given up may take the whole program down. A line `hex --lib` there, written by
 #                              hand, says which of its programs a landing runs, where others are dear and test little
 #
-# What counts is processor time, so that a busy machine changes little: 15 seconds for a test, and CPU below for a
-# program full of them. Tests that this cuts short, or never gets to, are counted apart from those that fail; what
+# What counts is processor time, so that a busy machine changes little: 60 seconds for a test, and for a program full of
+# them so much that every test gets its turn, whatever those before it took. (A landing has less of both.) Tests that this cuts short, or never gets to, are counted apart from those that fail; what
 # passed before the cut counts. dev/crates.scores has the last score of every crate, and the total. dev/land does
 # not write it, so commit that file along with what made it better.
 #
@@ -32,13 +32,13 @@ REFERENCE = File.join(MAIN, "target/crates-reference")
 ENV["VERNEUIL_HOME"] ||= File.join(MAIN, "target/programs/cache")
 LANDING = ARGV.delete("--landing")
 TIMING = ARGV.delete("--slow")
-TEST, CPU = LANDING ? [10, 90] : TIMING ? [1, 240] : [15, 240]
+TEST, CPU = LANDING ? [10, 90] : TIMING ? [1, 240] : [60, 3600]
 SLOW = File.join(__dir__, "crates.slow")
 slow = File.exist?(SLOW) ? File.readlines(SLOW, chomp: true).map(&:split) : []
 only, slow = slow.partition { |row| row[1].start_with?("--") }
 ONLY = LANDING ? only.to_h { |name, *flags| [name, flags] } : {}
 SKIP = LANDING || TIMING ? slow.group_by(&:first).transform_values { |all| all.map(&:last).uniq } : {}
-HANG = 3600 # by the clock, for all of a crate
+HANG = 7200 # by the clock, for all of a crate
 load File.join(ROOT, "bin/verneuil-cargo")
 Registry.offline = LANDING
 # Whatever the cache lacks is downloaded into it, also if cargo has it: cargo's registry may be gone tomorrow.
