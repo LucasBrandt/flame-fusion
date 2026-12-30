@@ -1784,10 +1784,9 @@ module Rust
       (@ffi ||= {})[addr] ||= Foreigner.new(Fiddle::Function.new(addr, args.map { |a| ffi_type(a) }, ffi_type(ret)), args, ret)
     end
 
-    def ffi(name, args, ret)
+    def ffi(name, args, ret, own = nil)
       return (@ffi ||= {})[name] ||= Pthread.new(name) if name.start_with?("pthread_") && Pthread.method_defined?(name)
-      load_fiddle
-      (@ffi ||= {})[name] ||= Foreigner.new(Fiddle::Function.new(Fiddle.dlopen(nil)[name], args.map { |a| ffi_type(a) }, ffi_type(ret)), args, ret)
+      (@ffi ||= {})[own ? [name, *args] : name] ||= Foreigner.new(ffi_function(name, args, ret, own), args, ret)
     end
   end
 

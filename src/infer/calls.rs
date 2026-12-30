@@ -1226,6 +1226,9 @@ impl Cx {
         }
         if sig.self_kind == SelfKind::Static {
             self.check_args(args, &i.params);
+            for a in args.iter().skip(i.params.len()) {
+                self.infer(a); // for the `...` of a C function
+            }
             if sig.name == "try_from" && !sig.user && args.len() == 1 {
                 let from = self.types[args[0].id].clone();
                 return self.try_result(from, &i.ret);

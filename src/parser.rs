@@ -50,7 +50,6 @@ pub struct Parser {
     impl_args: Option<Vec<Generic>>, // `impl Trait` arguments met while reading a signature
     impl_rets: Option<Vec<Generic>>, // and those in what it returns, if the trait is the program's
     is_const: bool,     // the qualifiers just read included `const`
-    variadic: bool,     // the signature just read ended in `...`
     impl_trait: String, // the trait of the impl being read
     binds: Vec<(String, usize)>, // the variables of this function so far, with their patterns' ids
     labels: Vec<String>, // of the loops and blocks around what is being read
@@ -556,7 +555,6 @@ impl Parser {
             impl_args: None,
             impl_rets: None,
             is_const: false,
-            variadic: false,
             impl_trait: String::new(),
             labels: Vec::new(),
             binds: Vec::new(),
@@ -1062,14 +1060,7 @@ impl Parser {
                     continue;
                 }
                 let c_name = attrs.text("link_name");
-                self.variadic = false;
                 let mut f = self.fn_def(false);
-                if self.variadic {
-                    f.rb = "?a C function with `...`".to_string();
-                    f.name = self.define_value(&f.name);
-                    self.prog.fns.push(Rc::new(f));
-                    continue;
-                }
                 f.tracked = attrs.has("track_caller");
                 let link = c_name.unwrap_or(f.name.clone());
                 self.prog.externs.push((self.prog.fns.len(), link));
@@ -1530,8 +1521,7 @@ impl Parser {
                 continue;
             }
             if self.eat("...") {
-                self.variadic = true;
-                self.eat(",");
+                self.eat(","); // a C function: see `Gen::with_more`
                 continue;
             }
             let start = self.pos;

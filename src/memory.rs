@@ -711,7 +711,7 @@ impl Gen {
 const BOX_ADDRESS: &str = "the address of a number, enum or the like in a Box changes when the Box moves, unlike in Rust; box a struct around it";
 
 // How C passes a value of this type, if it knows it at all.
-fn c_kind(t: &Ty) -> Option<String> {
+pub fn c_kind(t: &Ty) -> Option<String> {
     match unbox(t) {
         Ty::Ref(_) | Ty::RefMut(_) | Ty::Fn(_, _) => Some("ptr".to_string()),
         Ty::Con(n, _) if n == "*ptr" || n == "NonNull" => Some("ptr".to_string()),

@@ -1005,7 +1005,7 @@ class Plan
       deps.each { |extern, i| out << "dep #{extern} #{i}" }
       package_env(p).each { |k, v| out << "env #{k}=#{v.to_s.gsub("\n", "\\n")}" }
     end.join("\n") + "\n"
-    key = Digest::SHA256.hexdigest([Compiler.digest, text, script_env(p, "")].inspect)
+    key = Digest::SHA256.hexdigest([Compiler.digest, Compiler.sum(File.join(__dir__, "verneuil-rustc")), text, script_env(p, "")].inspect)
     dir = p.from_registry ? File.join(Registry.cache, "build", "#{p.name}-#{p.version}-#{key[0, 32]}") : File.join(out_dir, "build", "#{p.name}-#{p.version}")
     FileUtils.mkdir_p(File.join(dir, "out"))
     said = File.open(File.join(dir, ".lock"), File::RDWR | File::CREAT) do |lock|

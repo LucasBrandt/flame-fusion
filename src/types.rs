@@ -374,10 +374,11 @@ pub fn mut_to(t: Ty) -> Ty {
     Ty::RefMut(Box::new(t))
 }
 
-// Every parameter as `_`.
+// Every parameter as `_`, and what belongs to one (`I::Item`) as well.
 pub fn blank_params(t: &Ty) -> Ty {
     match t {
         Ty::Param(_) => con("_"),
+        Ty::Proj(of, _, _) if has_inside(of, &|x| matches!(x, Ty::Param(_))) => con("_"),
         _ => with_parts(t, &blank_params),
     }
 }

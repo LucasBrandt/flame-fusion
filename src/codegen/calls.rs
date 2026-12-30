@@ -913,6 +913,24 @@ impl Gen {
         self.cx.homes.paths.get(&sig.name).filter(|_| plain).cloned()
     }
 
+    // A C function with `...`, called with more than it has names for: `Rust.ffi("open", [:ptr, :i32, :i32], :i32, 2)`,
+    // where two are its own.
+    fn with_more(&mut self, sig: &Sig, args: &Vec<Expr>, vals: &Vec<String>, line: usize) -> String {
+        let n = sig.params.len();
+        let more: Vec<String> = args[n..].iter().map(|a| {
+            let t = self.own_ty(a);
+            match c_kind(&t) {
+                Some(k) => format!(":{}", k),
+                None => die(line, &format!("cannot pass a `{}` for the `...` of a C function", show(&t))),
+            }
+        }).collect();
+        let (Some(end), Some(call)) = (sig.rb.find("], :"), sig.rb.find(").call(")) else { die(line, &format!("too many arguments for `{}`", sig.name)) };
+        let own = &sig.rb[..end];
+        let slots: Vec<&str> = vals.iter().map(|v| v.as_str()).collect();
+        let tail = if sig.rb.ends_with(".cast($Lr)") { format!(".cast({})", self.type_ref(&strip(&sig.ret))) } else { String::new() };
+        format!("{}{}{}{}, {}).call({}){}", own, if own.ends_with('[') { "" } else { ", " }, more.join(", "), &sig.rb[end..call], n, slots.join(", "), tail)
+    }
+
     // How many bytes one item of this collection takes.
     pub(super) fn item_size(&mut self, owner: &str, t: &Ty) -> usize {
         let items = payload(t);
@@ -1087,7 +1105,7 @@ impl Gen {
                                 }
                             }
                             self.modest = !args.is_empty() && self.is_modest(&args[0]);
-                            let mut made = self.static_call(&c, &vals, &out, e.line);
+                            let mut made = if args.len() > sig.params.len() { self.with_more(&sig, args, &vals, e.line) } else { self.static_call(&c, &vals, &out, e.line) };
                             self.modest = false;
                             let room = |t: &Ty| matches!(peel(t), Ty::Con(n, _) if n == "String" || n == "VecDeque" || n == "Vec" && !is_slice(t));
                             if self.cx.low && sig.owner == "mem" && ["swap", "replace", "take"].contains(&sig.name.as_str()) && room(&c.args[0]) {

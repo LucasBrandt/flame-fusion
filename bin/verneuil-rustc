@@ -3,7 +3,8 @@
 
 # What build scripts find as $RUSTC. They ask it for its version, which is the one whose standard
 # library Verneuil follows, and some try to compile a snippet to see whether a feature is there.
-# The answer to those is no: the features they look for that way are not on stable.
+# The answer to those is no: mostly the features they look for that way are not on stable. But there is
+# a std, which autocfg asks for with `extern crate std as probe;`, and there are the types that Rust has by itself.
 VERSION = "1.101.0"
 DATE = "2026-12-22"
 
@@ -27,6 +28,14 @@ FEATURES = {
   END
 }.freeze
 
+TYPES = %w[i8 i16 i32 i64 i128 isize u8 u16 u32 u64 u128 usize f32 f64 bool char str].freeze
+
+# A snippet that needs nothing but Rust itself and the crates that come with it.
+def plain?(code)
+  return false if code.include?("feature")
+  code.gsub(/#!\[[^\]]*\]/, "").strip.match?(/\A(?:extern crate (?:std|core|alloc|proc_macro) as probe;|pub type Probe = (?:#{TYPES.join("|")});)?\z/)
+end
+
 load File.join(__dir__, "verneuil-cargo")
 
 if ARGV.include?("-vV") || (ARGV & %w[-V --version]).any? && (ARGV & %w[-v --verbose]).any?
@@ -39,6 +48,8 @@ elsif ARGV.each_cons(2).include?(%w[--print target-features]) || ARGV.include?("
   target = ARGV[ARGV.index("--target") + 1] if ARGV.include?("--target")
   names = FEATURES.fetch((target || Cfg.triple).start_with?("aarch64") ? "aarch64" : "x86")
   puts "Features supported by rustc for this target:", names.map { |n| "    #{n}" }, ""
+elsif ARGV.last == "-" && plain?($stdin.read)
+  nil # there it is
 else
   warn "error: this is Verneuil's stand-in for rustc, which only knows its own version"
   exit 1

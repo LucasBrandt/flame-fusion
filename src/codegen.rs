@@ -22,7 +22,7 @@ use crate::bounds::{covers, type_span, Known, Span};
 use crate::facts::FORMATS;
 use crate::findings::{Findings, ELSEWHERE};
 use crate::infer::*;
-use crate::memory::{unbox, Seen};
+use crate::memory::{c_kind, unbox, Seen};
 use crate::library::{is_lib, is_lib_line, is_plain, makers};
 use crate::loud::Loud;
 use crate::names::*;

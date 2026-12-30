@@ -6306,10 +6306,15 @@ module Rust
       end
     end
 
-    # extern "C": the real thing, through Fiddle.
-    def ffi(name, args, ret)
+    # extern "C": the real thing, through Fiddle. `own`: how many arguments it has names for, if it was given more.
+    def ffi(name, args, ret, own = nil) = (@ffi ||= {})[own ? [name, *args] : name] ||= ffi_function(name, args, ret, own)
+
+    def ffi_function(name, args, ret, own)
       load_fiddle
-      (@ffi ||= {})[name] ||= Fiddle::Function.new(Fiddle.dlopen(nil)[name], args.map { |a| ffi_type(a) }, ffi_type(ret))
+      types = args.map { |a| ffi_type(a) }
+      return Fiddle::Function.new(Fiddle.dlopen(nil)[name], types, ffi_type(ret)) unless own
+      f = Fiddle::Function.new(Fiddle.dlopen(nil)[name], [*types[0...own], Fiddle::TYPE_VARIADIC], ffi_type(ret))
+      ->(*given) { f.call(*given[0...own], *types[own..].zip(given[own..]).flatten(1)) }
     end
 
     def ffi_type(t)
