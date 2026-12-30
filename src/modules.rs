@@ -888,6 +888,11 @@ impl Modules {
                         } else if found.is_some() {
                             return found;
                         }
+                    } else if target != m && segs.len() == 1 && self.hides_other(target, name) {
+                        let found = self.through_globs(target, name, segs, as_mod, seen, None);
+                        if found.is_some() && !self.is_weak(&found) {
+                            return found;
+                        }
                     }
                     // `use std::*;`, where most of std is no module of ours.
                     if self.main + 1 < self.crates.len() && target == self.crates[self.main + 1].root && STD_MODULES.contains(&name.as_str()) {
@@ -928,6 +933,13 @@ impl Modules {
             }
         }
         second
+    }
+
+    // Is the private item of that name a value where a type is wanted, or the other way round? Then what a glob import there
+    // brings in is not hidden by it.
+    fn hides_other(&self, target: usize, name: &str) -> bool {
+        let t = &self.list[target];
+        !t.globs.is_empty() && t.items.get(name).is_some_and(|c| if self.want_value.get() { self.no_value.contains(c) } else { self.values.contains(c) })
     }
 
     // Does a glob import in `m` bring in what `target` calls `name`?
