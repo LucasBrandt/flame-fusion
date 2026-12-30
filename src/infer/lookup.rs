@@ -975,15 +975,19 @@ impl Cx {
                     return if plain && self.sigs[id].user { Step::Found(id, recv, true, Some(bound)) } else { Step::Unsure };
                 }
             }
-            // Of a number nobody knows which it is, but it has the same methods as the usual one, or none.
+            // Of a number nobody knows which it is, and any may have the method.
             let number = match self.own(x) {
                 Ty::Var(v) if self.kinds[v] == 'i' => Some(con("i32")),
                 Ty::Var(v) if self.kinds[v] == 'f' => Some(con("f64")),
                 _ => None,
             };
             let Some(inner) = self.ours(number.as_ref().unwrap_or(x), name) else { return Step::Unsure };
-            if number.is_some() && of(&inner, kind).is_some() {
-                return Step::Unsure;
+            if let Some(usual) = &number {
+                let all: &[&str] = if is_con(usual, "f64") { &["f32"] } else { &["i64", "u8", "usize", "u32", "u64", "isize", "i8", "u16", "i16", "i128", "u128"] };
+                let has = |n: &str| self.ours(&con(n), name).is_none_or(|l| of(&l, kind).is_some());
+                if of(&inner, kind).is_some() || all.iter().any(|n| has(n)) {
+                    return Step::Unsure;
+                }
             }
             if let Some(id) = of(&inner, kind).filter(|i| inherent(i) || whole.is_none()) {
                 return Step::Found(id, if is_own(&self.raw(x)) { self.raw(x) } else { self.shallow(x) }, true, None);
