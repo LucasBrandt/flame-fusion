@@ -1324,7 +1324,14 @@ module Rust
     end
 
     # The same, to be changed through what this returns.
-    def live = unsized? || @mem.nil? || @extra ? v : @mem.load(@at, @type, true)
+    def live
+      return v if unsized? || @mem.nil? || @extra
+      x = @mem.load(@at, @type, true)
+      return x unless x.nil? && @type.is_a?(RawType)
+      # `(*p).write(x)` where a Vec has room, but nothing yet: a MaybeUninit is there all the same.
+      @mem.store(@at, @type, @type.wrap(Mem.new(@type.size, @type.align)))
+      @mem.load(@at, @type, true)
+    end
 
     def taken = unsized? || @mem.nil? || @extra ? v : @mem.take(@at, @type)
 
@@ -2150,9 +2157,9 @@ module Rust
       Mem.alloc(from.size, from.align, from => x).load(0, to).then { |y| y.frozen? && to.in_place? ? y.deep_dup : y }
     end
 
-    # One item of a list as another type. A MaybeUninit that nothing was written to stays one: nobody may look at it.
+    # One item of a list as another type. What nothing was written to stays as it is: nobody may look at it.
     def item_as(x, from, to)
-      return x if x.is_a?(Raw) && x.memory.slots.empty?
+      return x if x.is_a?(Raw) && x.memory.slots.empty? || x.nil? && from.size > 0
       reinterpret(x, from, to)
     end
 
