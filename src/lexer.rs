@@ -58,8 +58,8 @@ const fn words() -> [bool; 256] {
 }
 
 // Operators of more than one character.
-pub const JOINED: [&str; 24] = [
-    "..=", "...", "<<=", ">>=", "::", "->", "=>", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "^=", "|=", "&=", "<<", ">>", "..",
+pub const JOINED: [&str; 25] = [
+    "..=", "...", "<<=", ">>=", "::", "->", "<-", "=>", "==", "!=", "<=", ">=", "&&", "||", "+=", "-=", "*=", "/=", "%=", "^=", "|=", "&=", "<<", ">>", "..",
 ];
 
 fn is_ident_start(c: char) -> bool {
@@ -575,6 +575,7 @@ impl Lexer<'_> {
             b'<' | b'>' if a == b => if more == b'=' { 3 } else { 2 },
             b'>' if a == b'-' || a == b'=' => 2,
             b':' | b'&' | b'|' if a == b => 2,
+            b'-' if a == b'<' => 2, // means nothing, but is one token
             b'=' if b"=!<>+-*/%^|&".contains(&a) => 2,
             _ => 0,
         }
@@ -584,7 +585,7 @@ impl Lexer<'_> {
     fn punct(&mut self) {
         let (a, b) = (self.peek(0), self.peek(1));
         let n = match b {
-            b'.' | b'<' | b'>' | b':' | b'&' | b'|' | b'=' => self.joined(a, b),
+            b'.' | b'<' | b'>' | b':' | b'&' | b'|' | b'=' | b'-' => self.joined(a, b),
             _ => 0,
         };
         let n = if n > 0 { n } else if a < 128 { 1 } else { self.src[self.pos..].chars().next().map(|c| c.len_utf8()).unwrap_or(1) };

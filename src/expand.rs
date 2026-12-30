@@ -126,7 +126,7 @@ fn configured(toks: &Vec<Tok>, cfgs: &HashSet<String>) -> Vec<Tok> {
                     break;
                 }
                 angles += match toks[i].text.as_str() {
-                    "<" => 1,
+                    "<" | "<-" => 1,
                     ">" => -1,
                     ">>" => -2,
                     _ => 0,

@@ -119,7 +119,7 @@ fn item_end(toks: &Vec<Tok>, from: usize, braces: bool) -> usize {
         let text = if toks[i].kind == T::Punct { toks[i].text.as_str() } else { "" };
         match text {
             ";" => return i + 1,
-            "<" => angles += 1,
+            "<" | "<-" => angles += 1,
             ">" => angles -= 1,
             ">>" => angles -= 2,
             "(" | "[" | "{" => {

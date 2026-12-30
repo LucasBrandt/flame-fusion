@@ -278,7 +278,7 @@ fn pretty(toks: &[Tok], types: bool, arms: bool) -> String {
             i += 1;
             continue;
         }
-        let opens = word == "<" && (i > 0 && is(&all[i - 1], "::") || !operand || typed);
+        let opens = (word == "<" || word == "<-") && (i > 0 && is(&all[i - 1], "::") || !operand || typed);
         if opens {
             let bare = operand || i > 0 && is(&all[i - 1], "::");
             put(word, !bare, &mut out);

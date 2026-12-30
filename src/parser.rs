@@ -760,7 +760,7 @@ impl Parser {
                 self.skip_group();
                 continue;
             }
-            if generic && self.is("<") {
+            if generic && (self.is("<") || self.is("<-")) {
                 angles += 1;
             } else if generic && self.is(">") {
                 angles -= 1;
@@ -2012,12 +2012,12 @@ impl Parser {
     // ---- types ----
 
     fn at_lt(&self, n: usize) -> bool {
-        self.is_at(n, "<") || self.is_at(n, "<<")
+        self.is_at(n, "<") || self.is_at(n, "<<") || self.is_at(n, "<-")
     }
 
-    // `Option<<T as Trait>::Item>`: the lexer sees one `<<` there.
+    // `Option<<T as Trait>::Item>`: the lexer sees one `<<` there, and `<-` in `At<-1>`.
     fn eat_lt(&mut self) -> bool {
-        if self.is("<<") {
+        if self.is("<<") || self.is("<-") {
             self.split(self.pos, 1);
         }
         self.eat("<")

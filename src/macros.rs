@@ -795,7 +795,7 @@ fn steps_of(body: &Vec<Tok>, names: &Vec<String>) -> Vec<Step> {
             if let Some(slot) = names.iter().position(|n| *n == name) {
                 let after = match body.get(i + 2) {
                     Some(t) if is(t, "::") => After::Colons,
-                    Some(t) if is(t, "<") || is(t, "<<") => After::Angle,
+                    Some(t) if is(t, "<") || is(t, "<<") || is(t, "<-") => After::Angle,
                     _ => After::Other,
                 };
                 out.push(Step::Var(slot, put(i).0, put(i + 1).0, after));
