@@ -931,6 +931,11 @@ impl Cx {
             if ids.is_empty() {
                 ids = self.lookup(&ty, &last);
             }
+            if (p.owner.is_none() || named == "<>") && ids.first().is_some_and(|i| self.sigs[*i].user) && !self.is_user(&real) {
+                // `Arc::from_raw(p)` is Arc's own, even next to an `impl Link for Arc<Io>` that has a `from_raw`.
+                let its = self.std_own(&ty, &last);
+                ids = if its.is_empty() { ids } else { its };
+            }
             if ids.is_empty() {
                 ids = under(self, &real);
             }

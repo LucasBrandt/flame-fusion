@@ -1047,6 +1047,18 @@ impl Cx {
         keys.iter().flat_map(|k| self.prelude(k, name)).filter(|id| fits(id) && has(id)).collect()
     }
 
+    // What std's type `t`, of which not all need be known, has by this name itself, and not by some trait: for a path like `Rc::new`.
+    pub(super) fn std_own(&self, t: &Ty, name: &str) -> Vec<usize> {
+        if !std_trait_with(name).is_empty() || name == "from_iter" {
+            return Vec::new();
+        }
+        let own = self.raw(t);
+        let t = if is_own(&own) { own } else { self.shallow(t) };
+        let n = unshared(&key_of(&t)).to_string();
+        let kinds = if is_int(&n) { vec!["Int", "UInt"] } else if is_float(&n) { vec!["Float"] } else if is_slice(&t) { Vec::new() } else { vec![n.as_str()] };
+        kinds.iter().flat_map(|k| self.prelude(k, name)).filter(|i| self.is_inherent(*i) && !self.gives_way(*i, &t)).collect()
+    }
+
     fn iterates(&self, t: &Ty) -> bool {
         is_con(t, "Iter") || self.has_impl(t, "Iterator") || is_range(t) && self.item_of(t).is_some()
     }
