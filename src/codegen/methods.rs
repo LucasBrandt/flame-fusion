@@ -628,6 +628,11 @@ impl Gen {
                 return if name == "as_deref_mut" || self.wants_cell(&out) { r } else { format!("{}.map(&:v)", atom(&r)) };
             }
             let from = strip(&of);
+            if name == "as_deref" && ["Rc", "Cow", "Guard", "Lazy", "ManuallyDrop"].contains(&con_name(&from).as_str()) {
+                let r = self.receiver(recv, &res, SelfKind::Shared);
+                let inner = self.cx.full(&payload(&from)[0]);
+                return if is_con(&from, "Rc") && self.is_placed(&inner) { format!("{}.map {{ |x| Rust.rc_ptr(x, {}).cell }}", atom(&r), self.type_ref(&inner)) } else { format!("{}.map(&:v)", atom(&r)) };
+            }
             let by = if name == "as_deref" { "deref" } else { "deref_mut" };
             if self.cx.is_user(&con_name(&from)) && self.cx.has_impl(&from, "Deref") {
                 let Some(c) = self.cx.callee(&from, by, &Vec::new()) else { die(self.line, &format!("no `{}` on `{}`", by, show(&from))) };

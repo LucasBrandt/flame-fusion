@@ -1169,6 +1169,21 @@ impl Gen {
         self.guarded(&es.iter().collect(), out, mark)
     }
 
+    // Where this expression ends, so do its temporaries: a condition, one side of `&&`, the body of a closure, since 2024 the end of a block.
+    pub(super) fn ends_here(&mut self, e: &Expr) {
+        if !self.destructors {
+            return;
+        }
+        match &e.kind {
+            ExprKind::Tuple(items) | ExprKind::Array(items, false) => self.ends.extend(items.iter().map(|x| x.id)),
+            ExprKind::Call(_, args) => self.ends.extend(args.iter().map(|x| x.id)),
+            ExprKind::Method(recv, _, _, args) => self.ends.extend(std::iter::once(&**recv).chain(args).map(|x| x.id)),
+            ExprKind::Struct(_, fields, base) => self.ends.extend(fields.iter().map(|f| f.value.id).chain(base.iter().map(|x| x.id))),
+            ExprKind::Binary(_, a, b) => self.ends.extend([a.id, b.id]),
+            _ => {}
+        }
+    }
+
     // Operands that are evaluated one by one. If a later one panics or returns, those that are
     // already there have to be dropped, so until the last has been evaluated they stay in variables.
     // `mark` is how many things there were to drop before the first of them was looked at.
@@ -1189,7 +1204,7 @@ impl Gen {
                 self.on_exit(&tmp, &t);
                 texts[i] = format!("({} = {})", tmp, texts[i]);
                 self.operands.insert(tmp.clone());
-                held.push(tmp);
+                held.push((es[i].id, tmp));
             }
         }
         if !held.is_empty() {
@@ -1198,9 +1213,23 @@ impl Gen {
             let drops = &mut self.scopes[at].drops;
             let n = drops.len() - held.len();
             let mine = drops.split_off(n);
-            let (borrowed, inner): (Vec<String>, Vec<String>) = drops.split_off(mark.min(n)).into_iter().partition(|d| self.temps.contains(d) || self.lasting.contains(d));
-            drops.extend(borrowed);
-            drops.extend(mine);
+            let (mut borrowed, inner): (Vec<String>, Vec<String>) = drops.split_off(mark.min(n)).into_iter().partition(|d| self.temps.contains(d) || self.lasting.contains(d));
+            if self.ends.contains(&es[last].id) {
+                // Unless the statement is no more than this: then what an operand has borrowed goes right after it.
+                let mut order = Vec::new();
+                for (e, text) in es.iter().zip(&texts) {
+                    let (its, rest): (Vec<String>, Vec<String>) = borrowed.into_iter().partition(|d| text.contains(&format!("({} = ", d)) && !mine.contains(d));
+                    order.extend(its);
+                    order.extend(held.iter().filter(|(id, _)| *id == e.id).map(|(_, tmp)| tmp.clone()));
+                    borrowed = rest;
+                }
+                drops.extend(borrowed);
+                drops.extend(order);
+            } else {
+                drops.extend(borrowed);
+                drops.extend(mine);
+            }
+            let held: Vec<String> = held.into_iter().map(|(_, tmp)| tmp).collect();
             drops.extend(inner);
             texts[last] = format!("Rust.moved({}, {} = nil)", texts[last], held.join(" = "));
         }

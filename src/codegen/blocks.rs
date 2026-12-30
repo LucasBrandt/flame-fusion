@@ -71,7 +71,8 @@ impl Gen {
             if !clash {
                 break;
             }
-            cand = format!("{}_{}", base, n);
+            // (`tmp_2` is what Gen::temp makes, and may be one already.)
+            cand = format!("{}{}_{}", base, if base == "tmp" { "_" } else { "" }, n);
             n += 1;
         }
         self.taken.insert(cand.clone());
@@ -399,16 +400,19 @@ impl Gen {
             let owned = self.scopes[depth].drops.len();
             self.listen(e);
             self.standing = e.id;
-            let old = self.cx.edition(e.id) < 2024;
+            let old = self.cx.edition(e.id) < 2024 && self.closure_body != e.id;
+            if !old {
+                self.ends_here(e);
+            }
             lines.push(match &e.kind {
                 ExprKind::Block(b) if old => self.open_block(b),
                 ExprKind::Block(b) => self.block_body(b),
                 _ => self.val(e),
             });
             // Temporaries in a tail expression used to outlive the block's own variables. (Not operands that wait for
-            // the others: these are gone first if one of those panics.)
+            // the others: these are gone first if one of those panics. Nor what one side of `||` needed, which is gone with that.)
             let (waiting, late): (Vec<String>, Vec<String>) = if old {
-                self.scopes[depth].drops.split_off(owned).into_iter().partition(|d| self.operands.contains(d))
+                self.scopes[depth].drops.split_off(owned).into_iter().partition(|d| self.operands.contains(d) || !self.temps.contains(d))
             } else {
                 Default::default()
             };

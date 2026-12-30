@@ -106,8 +106,8 @@ pub(super) fn apart(a: &Pat, b: &Pat) -> bool {
 // `x`, `x_2` and `x_3` are all called x in the Rust.
 fn same_stem(a: &str, b: &str) -> bool {
     let stem = |s: &str| match s.rsplit_once('_') {
-        Some((x, n)) if !x.is_empty() && !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()) => x.to_string(),
-        _ => s.to_string(),
+        Some((x, n)) if !x.is_empty() && !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()) => x.trim_end_matches('_').to_string(),
+        _ => s.trim_end_matches('_').to_string(),
     };
     stem(a) == stem(b)
 }
@@ -398,6 +398,7 @@ impl Gen {
                 }
             },
             PatKind::Lit(e) => {
+                self.only_test_with = e.id;
                 let s = self.expr(e);
                 if con_name(&self.ty(e)) == "f32" { format!("^({})", s) } else { s }
             }
@@ -701,7 +702,6 @@ impl Gen {
             self.learn_not(c, e);
             // The pattern's variables belong to the branch, but what it looked at does not. Since 2024
             // that goes before an `else`.
-            self.raise_operands();
             let rescoped = self.cx.edition(e.id) >= 2024;
             self.raise_temps(c, rescoped);
             let before = if rescoped { self.drop_condition(c, mark, 0) } else { Vec::new() };

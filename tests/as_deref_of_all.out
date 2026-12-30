@@ -1,0 +1,23 @@
+d 1 2 3 4 
+d Some(B { n: 1 }) Some(B { n: 3 }) true
+Some(B { n: 1 })
+Some(B { n: 2 })
+d Some(B { n: 3 })
+d 6
+Some(2) true
+3 Some("abc")
+2 Some([1, 2])
+2 Some("xy")
+1
+dm Some(W(B { n: 7 }))
+Some(6) Some(6)
+Some("Q")
+Ok(B { n: 8 }) 8
+Err(3)
+Some(B { n: 9 })
+3
+Some(RefCell { value: 4 })
+5
+1 1
+d Some(B { n: 1 })
+d 6

@@ -58,6 +58,7 @@ impl Gen {
         for p in params {
             names.push(self.param(&p.pat, &mut lines));
         }
+        self.closure_body = body.id;
         lines.push(self.body_of(body));
         if self.leaves_owned(body) {
             lines.push("nil".to_string());

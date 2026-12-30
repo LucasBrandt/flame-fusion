@@ -304,6 +304,7 @@ impl Gen {
         let mark = self.temps.len();
         let outer = self.quiet;
         self.listen(e);
+        self.ends_here(e);
         let s = self.rv(e);
         self.quiet = outer;
         let done = self.drop_temps(mark);

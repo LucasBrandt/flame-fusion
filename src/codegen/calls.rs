@@ -190,7 +190,7 @@ impl Gen {
     }
 
     pub(super) fn mentioned(&self, e: &Expr, p: &Path, s: String) -> String {
-        if self.is_new_each_time(p, e) { self.const_value(&s, &self.own_ty(e)) } else { s }
+        if self.only_test_with != e.id && self.is_new_each_time(p, e) { self.const_value(&s, &self.own_ty(e)) } else { s }
     }
 
     pub(super) fn path(&mut self, e: &Expr, p: &Path) -> String {

@@ -223,6 +223,9 @@ pub struct Gen {
     pub tracks: bool,   // there is anything at all to drop: guards count too
     drop_memo: HashMap<String, bool>,
     found_inside: RefCell<HashMap<String, bool>>, // answers of `inside`
+    only_test_with: usize, // a constant in a pattern
+    ends: HashSet<usize>, // see `ends_here`
+    closure_body: usize, // of the closure that was begun last: what is made for that ends with it, in every edition
     parted: RefCell<Vec<(String, String)>>, // see `note_parts`
     pub in_const: Option<Rc<Block>>, // what is compiled now, if that is no function
     pub looks: RefCell<(usize, HashSet<usize>)>, // for which function this was found out, see `only_looked_at`
@@ -318,6 +321,7 @@ impl Gen {
         self.takes = Vec::new();
         self.parted.borrow_mut().clear();
         self.in_const = None;
+        self.ends.clear();
         self.fn_count += 1;
         self.temps = Vec::new();
         self.operands.clear();
@@ -988,9 +992,6 @@ impl Gen {
                 }
                 // What `while let` looked at lives until the end of each pass.
                 let done = self.drop_condition(c, mark, 0);
-                self.raise_operands();
-                self.loops.push(LoopCtx { label: label.clone(), throwing: false, shares: true });
-                self.loops.pop();
                 let depth = self.scopes.len() - 1;
                 self.raise_temps(c, true);
                 let per_pass = std::mem::take(&mut self.scopes[depth].drops);
@@ -1338,13 +1339,18 @@ impl Gen {
     // they end with the scope in there all the same (`stay`)?
     fn raise_temps(&mut self, cond: &Expr, stay: bool) {
         let depth = self.scopes.len() - 1;
-        let all = std::mem::take(&mut self.scopes[depth].drops);
+        // Operands wait before there is a branch whose end could drop them.
+        let order = std::mem::take(&mut self.scopes[depth].drops);
+        let (operands, all): (Vec<String>, Vec<String>) = order.iter().cloned().partition(|d| self.operands.contains(d));
+        let from = self.scopes[depth - 1].drops.len();
+        self.scopes[depth - 1].drops.extend(operands);
         let (mine, made): (Vec<String>, Vec<String>) = all.iter().cloned().partition(|d| self.scopes[depth].names.iter().any(|n| n.ruby == *d));
         self.scopes[depth].drops = if stay { all.clone() } else { mine };
         let chain = matches!(cond.kind, ExprKind::Binary(_, _, _)) && has_let(cond);
         // (Those that are gone by the end of this matter only if the condition panics: then they were the last ones made.)
         self.operands.extend(made.iter().filter(|d| stay || !self.temps.contains(d)).cloned());
-        self.scopes[depth - 1].drops.extend(if chain { all.clone() } else { made });
+        self.scopes[depth - 1].drops.extend(if chain { all } else { made });
+        self.scopes[depth - 1].drops[from..].sort_by_key(|d| order.iter().position(|x| x == d));
     }
 
     fn loop_body(&mut self, b: &Block, lead: &Vec<String>, drops: &Vec<String>) -> String {
@@ -1539,13 +1545,6 @@ impl Gen {
         s
     }
 
-    // Operands of a condition wait before there is a branch whose end could drop them.
-    fn raise_operands(&mut self) {
-        let depth = self.scopes.len() - 1;
-        let (operands, rest): (Vec<String>, Vec<String>) = std::mem::take(&mut self.scopes[depth].drops).into_iter().partition(|d| self.operands.contains(d));
-        self.scopes[depth].drops = rest;
-        self.scopes[depth - 1].drops.extend(operands);
-    }
 }
 
 // `self = self.arg(x)`, which Ruby allows for anything but self.
