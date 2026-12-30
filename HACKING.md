@@ -43,6 +43,7 @@ left gets its name. Last comes the part of the runtime that the program can reac
 | `src/cuts.rs` | What patterns have taken out of an array by the time it is dropped, whichever way control went. |
 | `src/captures.rs` | What closures hold, by rustc's rules: for their code, and for programs that ask how large they are. |
 | `src/layout.rs`, `src/memory.rs` | Sizes, alignments, offsets and niches of types, by rustc's own rules; pointers, places and bytes, for programs that look at memory. |
+| `src/melt.rs` | Works out what only turns numbers around, through unions and closures, on the finished Ruby of the functions. |
 | `src/places.rs` | Where in the Rust a panic comes from. |
 | `src/heap.rs` | Programs whose global allocator wants to be asked: what may be compiled then. |
 | `src/loud.rs`, `src/discards.rs` | Whether a comparison does more than compare; which library functions might throw values away. |
@@ -173,6 +174,9 @@ be, and names that the compiler looks for itself belong in `ASKED`.
   there is nothing in it that could tell: no Rc, no Cell, no destructor, no `impl Clone` (`Gen::shares_clones`). The object remembers it
   (`Rust::SharedClones`), and who moves a part out of it copies that first: `n = n.deep_dup if t.shared?`, unless it only looks at n
   (`Gen::note_read`). A part that a pattern moves out through a tuple or another enum counts as a change. `dev/fuzz clones` after every change there.
+- Copy values go without a copy where nobody is left to tell: at the only mention of a variable that has its value to itself, unless a loop, a closure or
+  a guard stands between the two (`Gen::is_last_use`), and out of what a function of the program's has only just made (`Gen::is_made`). A parameter does not
+  have its value to itself: a caller may have lent it (`lend_copies`). Nor does a clone that is shared, see above.
 - An enum value is shared between "copies", because nothing usually changes one in place. A `&mut` to its payload does (`if let Some(x) = &mut o { *x = 1 }`). `poke` notes such types and `is_poked` the ones that were copied without copying; a type that is both sends the program through a second pass in which its copies are real.
 
 - The temporaries of an operand go after all operands that wait (`Gen::guarded`), except where the expression itself is where temporaries end: a condition,
@@ -274,6 +278,11 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   is and what that ends in: `OpenType` gets sizes and places from there, or by rustc's formula from the object itself.
 - An object made from the bytes of something else and given out frozen cannot be changed through that pointer. A `FrozenError`
   is therefore Verneuil's own limit and no panic: `run_main` says so.
+- What a union does with arrays of numbers (`Raw#turned`) goes by pack and unpack (`ArrayType#way_to`), without any memory. Where all of it only turns numbers around,
+  on the way through closures and generic vector types (ppv-lite86, and so rand_chacha), `src/melt.rs` works it out bit by bit while compiling, on the finished Ruby.
+- Capacities (runtime/growth.rb) cost next to nothing for lists that are filled one by one: `@caps` is one number then. Leaving them out of programs whose
+  `size_hint`s only might tell was tried, and is not worth an analysis. How often itertools' tests draw random numbers is no fault of ours, either: they
+  throw most cases away natively, too.
 - `Mem#numbers` is the short way for pointers into a list or a text of plain numbers. Whatever makes such a memory more than
   its list (`@over`, more slots, a ring) has to show there.
 - A reference to a number is a cell where its type is `placed`, but the keys of a map never are. So patterns and templates
