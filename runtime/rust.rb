@@ -1868,8 +1868,19 @@ module Rust
       raise
     end
 
-    # `*iter = other`: from now on this object only passes things on to a copy of the other.
-    def replace(other) = (@it = other.dup; extend(ByRef::Replaced); self)
+    # `*iter = other`. One of the same kind becomes the other; any other kind only passes things on to a copy of it from now on. (That is
+    # dear: each time an object gets methods of its own, a JIT starts over with whatever it knew about those.)
+    def replace(other)
+      other = other.instance_variable_get(:@it) while other.is_a?(ByRef::Replaced)
+      if other.instance_of?(self.class) && singleton_methods(false).empty? && other.singleton_methods(false).empty?
+        (instance_variables - other.instance_variables).each { |iv| remove_instance_variable(iv) unless iv.start_with?("@mem") || iv.equal?(:@part) }
+        other.instance_variables.each { |iv| instance_variable_set(iv, other.instance_variable_get(iv)) unless iv.start_with?("@mem") || iv.equal?(:@part) }
+      else
+        @it = other.clone
+        extend(ByRef::Replaced)
+      end
+      self
+    end
 
     # (`iter.by_ref().take(2)` in a program where nobody could tell lets go of what `iter` is, and that is not gone yet.)
     def drop_once(x)
