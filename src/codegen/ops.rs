@@ -154,6 +154,10 @@ impl Gen {
                 parts.push(if bare { s } else { atom(&s) });
             }
             self.back_to(mark);
+            // `((x in Some) && (y = x._0; true)) && y > 1`: what comes next can stand in there.
+            if let (ExprKind::Let(_, _), Some(test), "&&") = (&a.kind, parts[0].strip_suffix("; true))"), op) {
+                return format!("{}; {}))", test, parts[1]);
+            }
             return parts.join(&format!(" {} ", op));
         }
         if let Some((x, n)) = self.one_bit(e) {

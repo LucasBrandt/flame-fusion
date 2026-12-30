@@ -857,6 +857,7 @@ impl Gen {
                     self.takes_whole(inner, &s, p);
                     test
                 };
+                let test = if self.chained || self.in_matches { self.opened(test, p) } else { test };
                 let mut acts = std::mem::replace(&mut self.prologue, before);
                 let takes = std::mem::replace(&mut self.takes, taken);
                 if self.chained && !self.in_matches {
@@ -971,6 +972,7 @@ impl Gen {
                 let known = self.mark();
                 self.listen(e);
                 let cond = self.cond(c);
+                let cond = if let ExprKind::Let(p, _) = &c.kind { self.opened(cond, p) } else { cond };
                 self.learn(c, e);
                 let mut lead = std::mem::take(&mut self.prologue);
                 lead.extend(std::mem::take(&mut self.takes));
@@ -1423,9 +1425,41 @@ impl Gen {
         self.learn_range(p, told.0, told.1);
         let depth = self.scopes.len() - 1;
         let drops = std::mem::take(&mut self.scopes[depth].drops);
-        let text = self.loop_text(label, &format!("{}.each do |{}|", atom(&s), param), b, &lines, &drops);
+        let direct = if owned || picked.is_some() || self.cx.low { None } else { self.direct_loop(it, &s, &param) };
+        let head = direct.unwrap_or_else(|| format!("{}.each do |{}|", atom(&s), param));
+        let text = self.loop_text(label, &head, b, &lines, &drops);
         self.scopes.pop();
         format!("{}{}", text, after)
+    }
+
+    // `for x in list.iter().rev()`, `for (i, x) in list.iter().enumerate()` and `for (x, y) in list.iter().zip(&other)` need no iterator.
+    fn direct_loop(&self, it: &Expr, s: &str, param: &str) -> Option<String> {
+        let ExprKind::Method(from, name, _, args) = &it.kind else { return None };
+        let is_list = |x: &Expr| ["Vec", "Array"].contains(&con_name(&strip(&self.own_ty(x))).as_str());
+        // `list.iter()` of a list
+        let items = |x: &Expr| matches!(&x.kind, ExprKind::Method(list, name, _, args) if name == "iter" && args.is_empty() && is_list(list) && !self.is_own_method(x));
+        if self.is_own_method(it) || !items(from) {
+            return None;
+        }
+        let two = param.split_once(", ").filter(|(first, _)| is_word(first));
+        match name.as_str() {
+            "rev" => Some(format!("{}.reverse_each do |{}|", s.strip_suffix(".iter.rev")?, param)),
+            "enumerate" => {
+                let (i, x) = two?;
+                Some(format!("{}.each_with_index do |{}, {}|", s.strip_suffix(".iter.enumerate")?, x, i))
+            }
+            "zip" => {
+                let (list, other) = s.strip_suffix(')')?.split_once(".iter.zip(")?;
+                let other = if items(&args[0]) { other.strip_suffix(".iter")? } else if is_list(&args[0]) && matches!(self.own_ty(&args[0]), Ty::Ref(_)) { other.strip_suffix(".iter").unwrap_or(other) } else { return None };
+                // (Not cut in the middle of something: neither of the two has another call in it.)
+                let plain = |s: &str| s.chars().all(|c| c.is_ascii_alphanumeric() || "_@.".contains(c));
+                if !plain(list) || !plain(other) || !param.contains(", ") || param.contains('*') {
+                    return None;
+                }
+                Some(format!("Rust.side_by_side({}, {}) do |{}|", list, other, param))
+            }
+            _ => None,
+        }
     }
 
     fn iterable(&mut self, it: &Expr, t: &Ty, p: &Pat) -> String {

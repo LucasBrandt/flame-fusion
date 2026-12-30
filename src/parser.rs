@@ -3052,11 +3052,12 @@ impl Parser {
                 e = self.mk(line, ExprKind::Try(boxed(e)));
             } else if self.toks[self.pos].suffix != "~" && self.eat("(") {
                 let mut args = self.args(")");
-                if let ExprKind::Path(p) = &mut e.kind {
+                if let ExprKind::Path(p) = &e.kind {
                     // `vshrq_n_u8::<4>(x)`, which src/std/arch.rs has as `vshrq_n_u8(x, 4)`.
                     if !p.gens.is_empty() && p.canon[p.canon.len() - 1].starts_with("std::arch::") {
-                        for t in std::mem::take(&mut p.gens) {
-                            args.push(match &t {
+                        let p = p.clone();
+                        for t in &p.gens {
+                            args.push(match t {
                                 Ty::Con(n, _) if n.starts_with("#?") => self.prog.lengths[n[2..].parse::<usize>().unwrap()].clone(),
                                 Ty::Con(n, _) if n.starts_with('#') => self.mk(line, ExprKind::Int(n[1..].to_string(), String::new())),
                                 Ty::Con(n, _) | Ty::Param(n) => {
@@ -3066,6 +3067,7 @@ impl Parser {
                                 _ => die(line, "not a number for an instruction"),
                             });
                         }
+                        e.kind = ExprKind::Path(Path { gens: Vec::new(), ..p });
                     }
                 }
                 let same = match &e.kind {
@@ -4092,8 +4094,9 @@ impl Parser {
                 args.push(self.expr());
                 self.eat(",");
                 let mut f = self.format_args(line, close);
-                if let (ExprKind::Format(pieces), "writeln") = (&mut f.kind, name) {
-                    pieces.push(Piece { lit: "\n".to_string(), arg: None, spec: String::new(), spec_args: Vec::new() });
+                if let (ExprKind::Format(pieces), "writeln") = (&f.kind, name) {
+                    let end = Piece { lit: "\n".to_string(), arg: None, spec: String::new(), spec_args: Vec::new() };
+                    f.kind = ExprKind::Format([pieces.clone(), vec![end]].concat());
                 }
                 args.push(self.mk(line, ExprKind::Macro("format_args".to_string(), vec![f])));
             }

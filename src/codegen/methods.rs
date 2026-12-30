@@ -795,6 +795,18 @@ impl Gen {
 
     pub(super) fn finish_method(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, res: &Res, sig: &Sig, r: &str, out: &Ty, wants_ref: bool, rname: &str) -> String {
         let recv_ty = self.cx.full(&res.recv);
+        // A text in a text is what Ruby's own methods look for.
+        let own = match name { "starts_with" => "start_with?", "ends_with" => "end_with?", "contains" => "include?", _ => "" };
+        if !own.is_empty() && !self.cx.low && ["str", "String"].contains(&sig.owner.as_str()) && args.len() == 1 {
+            let part = match &args[0].kind {
+                ExprKind::Char(c) => Some(quoted(&c.to_string())),
+                ExprKind::Str(_) | ExprKind::Path(_) if ["str", "String"].contains(&con_name(&self.ty(&args[0])).as_str()) => Some(self.rv(&args[0])),
+                _ => None,
+            };
+            if let Some(part) = part {
+                return format!("{}.{}({})", atom(r), own, part);
+            }
+        }
         if let (Some(text), false) = (self.text_of_bytes(recv, r), wants_ref) {
             match name {
                 "len" => return format!("{}.bytesize", text),

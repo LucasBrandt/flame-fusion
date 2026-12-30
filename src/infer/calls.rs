@@ -197,10 +197,11 @@ impl Cx {
                     let f = subst(b, &map);
                     let f = self.holes(&f);
                     // What std does with a function is written in Ruby, and that only wants to call it.
-                    let mut f = if sig.user { self.some_fn(f) } else { f };
-                    if let (true, Ty::Con(_, how)) = (self.fine && sig.bounds.iter().any(|g| *target == Ty::Param(g.name.clone()) && g.bounds.contains(&con("FnOnce"))), &mut f) {
-                        how.push(con("once"));
-                    }
+                    let f = if sig.user { self.some_fn(f) } else { f };
+                    let f = match &f {
+                        Ty::Con(n, how) if self.fine && sig.bounds.iter().any(|g| *target == Ty::Param(g.name.clone()) && g.bounds.contains(&con("FnOnce"))) => Ty::Con(n.clone(), [how.clone(), vec![con("once")]].concat()),
+                        _ => f,
+                    };
                     self.unify(&of, &f);
                 }
                 Ty::Con(n, args) if n == "Iterator" || n == "IntoIterator" => {

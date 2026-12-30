@@ -371,17 +371,18 @@ impl Cx {
     // rustc has already accepted the program, so a mismatch here is a coercion, never a user
     // error. Learn what we can and move on.
     pub fn unify(&mut self, a: &Ty, b: &Ty) {
-        // Mostly it is an i32 and an i32, and nothing needs a copy to see that.
-        if let (Ty::Con(n, xs), Ty::Con(m, ys)) = (self.root(a), self.root(b)) {
-            if n == m && xs.is_empty() && ys.is_empty() && self.gats.borrow().is_empty() {
-                return;
-            }
-        }
-        // Nor two references, for which only what is behind them counts.
+        // Mostly it is an i32 and an i32, and nothing needs a copy to see that. Nor do two references, for which only what is behind them counts.
         if self.gats.borrow().is_empty() {
-            let behind = match (self.root(a), self.root(b)) {
-                (Ty::Ref(p), Ty::Ref(q)) | (Ty::RefMut(p), Ty::RefMut(q)) => Some((p.clone(), q.clone())),
-                _ => None,
+            let (x, y) = (self.root(a), self.root(b));
+            let behind = if let Ty::Con(n, xs) = x {
+                if xs.is_empty() && matches!(y, Ty::Con(m, ys) if n == m && ys.is_empty()) {
+                    return;
+                }
+                None
+            } else if let (Ty::Ref(p), Ty::Ref(q)) | (Ty::RefMut(p), Ty::RefMut(q)) = (x, y) {
+                Some((p.clone(), q.clone()))
+            } else {
+                None
             };
             if let Some((p, q)) = behind {
                 return self.unify(&p, &q);

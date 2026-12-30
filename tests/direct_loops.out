@@ -1,0 +1,12 @@
+[("a", 3), ("ccc", 5), ("0a", 3), ("1bb", 1), ("2ccc", 2)]
+[[1, 2, 1], [2], [5, 3], [7]] Some((99, 3))
+Some((2, 0))
+1ax 2by 0:1a 1:2b 2:3c c3 b2 a1 ((3, 'c'), "x") ((2, 'b'), "y") 
+2bx 0:2b 1:3c c3 b2 ((3, 'c'), "x") 
+0=10 1=20 2=30 30 20 10 13 22 31 
+["oneone0", "twoone0", "twotwo1", "threeone0", "threetwo2"]
+2 3 one two three four 7
+other 0; long 0; plain 0; marked 0; marked 0; plain 0; hidden 1; other 2; 
+[true, true, true, true, true, true, false, false, true]
+[true, true, true, false, true, false, true, true, true]
+[false, true, true, false, false, false, false, false, true]

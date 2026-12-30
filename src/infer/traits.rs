@@ -4,9 +4,11 @@ use super::*;
 impl Cx {
     // Does `t` fit the pattern `p`, whose type parameters may stand for anything?
     pub fn matches(&self, p: &Ty, t: &Ty, map: &mut HashMap<String, Ty>) -> bool {
-        if let (false, Ty::Param(n), Ty::Tag(tag, _)) = (self.unsized_tags.is_empty(), p, self.stem(t)) {
-            if self.unsized_tags.contains(tag) {
-                map.insert(format!("?{}", n), unit()); // for `bounds_hold`
+        if !self.unsized_tags.is_empty() {
+            if let (Ty::Param(n), Ty::Tag(tag, _)) = (p, self.stem(t)) {
+                if self.unsized_tags.contains(tag) {
+                    map.insert(format!("?{}", n), unit()); // for `bounds_hold`
+                }
             }
         }
         let sealed = self.sealed.get() && matches!(self.stem(t), Ty::Tag(n, _) if !n.contains("::"));
@@ -49,6 +51,12 @@ impl Cx {
         }
         if let Some(p) = unmark(p) {
             return self.matches(&p, t, map);
+        }
+        // Mostly it is another type.
+        if let Ty::Con(n, _) = p {
+            if n != "_" && matches!(t, Ty::Con(m, _) if m != n && m != "_") {
+                return false;
+            }
         }
         match (p, t) {
             (Ty::Param(n), _) => {

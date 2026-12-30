@@ -189,9 +189,11 @@ impl Lexer<'_> {
     fn word(&mut self) -> &str {
         let from = self.pos;
         loop {
-            while self.pos < self.bytes.len() && WORD[self.bytes[self.pos] as usize] {
-                self.pos += 1;
+            let mut at = self.pos;
+            while at < self.bytes.len() && WORD[self.bytes[at] as usize] {
+                at += 1;
             }
+            self.pos = at;
             let c = self.char_here();
             if c.is_ascii() || !is_ident(c) {
                 return &self.src[from..self.pos];
@@ -253,10 +255,11 @@ impl Lexer<'_> {
             self.line += 1;
             self.pos += 1;
         } else if c == b' ' || c == b'\t' || c == b'\r' {
-            self.pos += 1;
-            while self.peek(0) == b' ' {
-                self.pos += 1;
+            let mut at = self.pos + 1;
+            while at < self.bytes.len() && self.bytes[at] == b' ' {
+                at += 1;
             }
+            self.pos = at;
         } else if c == b'r' && (self.peek(1) == b'"' || (self.peek(1) == b'#' && (self.peek(2) == b'"' || self.peek(2) == b'#'))) {
             self.raw_string();
         } else if c == b'r' && self.peek(1) == b'#' && self.at_word(2) {

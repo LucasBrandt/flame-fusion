@@ -412,6 +412,9 @@ no warnings from rustc: what is not used any more goes.
 - What takes too long is stopped with a backtrace of each thread. Mostly it is not a deadlock but a wrong value met while dropping: every
   `ensure` on the way out starts the next round, and nothing short of SIGKILL ends that. By hand:
   `RUBYOPT=-r$PWD/tests/where.rb ruby x.rb`, then `kill -USR2`.
+- `src/` itself must not change a `Ty`, an `ExprKind` or a `PatKind` from the inside (`if let Ty::Con(_, args) = &mut t`), nor move a part out of
+  one through a tuple or another enum: one such pattern, and all of their clones are copies again (`Gen::shares_clones`), which is 7 % of the
+  compiler's time. `grep -B1 clones_are_shared bin/verneuil` shows which enums share. Build a new value instead.
 - Too slow: `dev/profile tests/hello.rs` shows where the compiler's time goes, `-r -l` by line, `-a` which lines make the most objects.
   What makes Ruby slow is mostly copying: look at a type before cloning it. Text that is not all ASCII is much slower to cut up, `match` on
   plain values without guards much faster than any other.

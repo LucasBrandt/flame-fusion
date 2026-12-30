@@ -6850,6 +6850,16 @@ module Rust
       require "fiddle"
     end
 
+    # `for (x, y) in list.iter().zip(&other)`
+    def side_by_side(list, other)
+      i = 0
+      size = [list.size, other.size].min
+      while i < size
+        yield list[i], other[i]
+        i += 1
+      end
+    end
+
     # x * a + b, rounded once.
     def fused(x, a, b, bits)
       plain = x * a + b
