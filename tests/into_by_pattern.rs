@@ -71,7 +71,7 @@ fn main() {
     println!("{:?}", o);
     let Ok([a, b]) = Pair(1u8, "x").try_into() else { return };
     println!("{}", a + b);
-    let r: Result<(&str,), _> = Pair(1u8, "x").try_into();
+    let r: Result<(&str,), String> = Pair(1u8, "x").try_into();
     println!("{:?}", r);
     println!("{}", std::panic::catch_unwind(|| first::<i32>(Pair(1, 2))).is_err());
     println!("{:?} {:?}", value(Parsed::CommitOk(1)), value::<i32>(Parsed::PeekErr("no".into())));
