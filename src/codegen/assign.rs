@@ -84,7 +84,9 @@ impl Gen {
                 }
                 let s = self.base(base, e.id);
                 let k = self.rv(i);
-                format!("{}.ref_at({})", atom(&s), k)
+                let deque = con_name(&self.chain_end(e.id)) == "VecDeque";
+                let how = if deque { "pick_ref" } else if self.is_there(base, i) { "ref_at" } else { "fetch_ref" };
+                format!("{}.{}({})", atom(&s), how, k)
             }
             ExprKind::Path(_) => {
                 let n = self.expr(e);

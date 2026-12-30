@@ -1,0 +1,3 @@
+// exit: 101
+struct L(usize); impl Iterator for L { type Item = usize; fn next(&mut self) -> Option<usize> { if self.0 == 0 { None } else { self.0 -= 1; Some(self.0) } } fn size_hint(&self) -> (usize, Option<usize>) { println!("hint"); (0, Some(2)) } }
+fn main() { println!("{}", L(10).filter(|&x| x > 8).count()); println!("{}", L(10).filter(|x| *x < 9).map(|x| x).count()); println!("{:?}", L(3).filter(|_| true).collect::<Vec<_>>()); println!("{}", L(5).filter(|&x| x > 3).filter(|x| *x > 0).count()); println!("{}", std::panic::catch_unwind(|| L(10).filter(|&x| x > 3).count()).is_err()); println!("{}", vec![1, 2, 3].iter().filter(|x| **x > 1).count()); L(10).filter(|_| true).count(); }

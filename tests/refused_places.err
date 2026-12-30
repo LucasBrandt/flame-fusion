@@ -1,0 +1,124 @@
+
+thread 'main' panicked at tests/refused_places.rs:7:56:
+index out of bounds: the len is 3 but the index is 7
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/refused_places.rs:3:84:
+index out of bounds: the len is 3 but the index is 7
+
+thread 'main' panicked at tests/refused_places.rs:3:84:
+index out of bounds: the len is 2 but the index is 2
+
+thread 'main' panicked at tests/refused_places.rs:4:156:
+index out of bounds: the len is 6 but the index is 7
+
+thread 'main' panicked at tests/refused_places.rs:8:169:
+index out of bounds: the len is 2 but the index is 7
+
+thread 'main' panicked at tests/refused_places.rs:8:290:
+index out of bounds: the len is 2 but the index is 7
+
+thread 'main' panicked at tests/refused_places.rs:8:389:
+index out of bounds: the len is 2 but the index is 7
+
+thread 'main' panicked at tests/refused_places.rs:8:481:
+index out of bounds: the len is 2 but the index is 7
+
+thread 'main' panicked at tests/refused_places.rs:8:572:
+index out of bounds: the len is 2 but the index is 7
+
+thread 'main' panicked at tests/refused_places.rs:9:49:
+index out of bounds: the len is 3 but the index is 7
+
+thread 'main' panicked at tests/refused_places.rs:9:163:
+index out of bounds: the len is 1 but the index is 1
+
+thread 'main' panicked at tests/refused_places.rs:9:281:
+index out of bounds: the len is 1 but the index is 1
+
+thread 'main' panicked at tests/refused_places.rs:9:404:
+index out of bounds: the len is 1 but the index is 1
+
+thread 'main' panicked at tests/refused_places.rs:10:47:
+index out of bounds: the len is 3 but the index is 7
+
+thread 'main' panicked at tests/refused_places.rs:10:128:
+dest is out of bounds
+
+thread 'main' panicked at tests/refused_places.rs:10:222:
+removal index (is 7) should be < len (is 3)
+
+thread 'main' panicked at std:alloc/src/vec/mod.rs:2180:13:
+swap_remove index (is 7) should be < len (is 3)
+
+thread 'main' panicked at tests/refused_places.rs:10:364:
+insertion index (is 7) should be <= len (is 3)
+
+thread 'main' panicked at std:alloc/src/vec/mod.rs:3093:36:
+range end index 7 out of range for slice of length 3
+
+thread 'main' panicked at tests/refused_places.rs:10:539:
+`at` split index (is 7) should be <= len (is 3)
+
+thread 'main' panicked at std:core/src/slice/mod.rs:3900:9:
+assertion failed: mid <= self.len()
+
+thread 'main' panicked at tests/refused_places.rs:10:712:
+range end index 7 out of range for slice of length 3
+
+thread 'main' panicked at std:alloc/src/vec/mod.rs:3702:21:
+range end index 7 out of range for slice of length 3
+
+thread 'main' panicked at tests/refused_places.rs:11:80:
+out of bounds access
+
+thread 'main' panicked at std:alloc/src/collections/vec_deque/mod.rs:1063:9:
+assertion failed: j < self.len()
+
+thread 'main' panicked at std:alloc/src/collections/vec_deque/mod.rs:2614:9:
+index out of bounds
+
+thread 'main' panicked at std:alloc/src/collections/vec_deque/mod.rs:1847:36:
+range end index 7 out of range for slice of length 3
+
+thread 'main' panicked at tests/refused_places.rs:12:70:
+index out of bounds: the len is 2 but the index is 2
+
+thread 'main' panicked at tests/refused_places.rs:12:162:
+index out of bounds: the len is 2 but the index is 7
+
+thread 'main' panicked at tests/refused_places.rs:12:257:
+index out of bounds: the len is 2 but the index is 7
+
+thread 'main' panicked at tests/refused_places.rs:12:360:
+index out of bounds: the len is 1 but the index is 7
+
+thread 'main' panicked at tests/refused_places.rs:12:444:
+index out of bounds: the len is 3 but the index is 7
+
+thread 'main' panicked at tests/refused_places.rs:12:566:
+index out of bounds: the len is 3 but the index is 7
+
+thread 'main' panicked at tests/refused_places.rs:13:260:
+index out of bounds: the len is 3 but the index is 7
+
+thread 'main' panicked at tests/refused_places.rs:13:398:
+index out of bounds: the len is 3 but the index is 7
+
+thread 'main' panicked at tests/refused_places.rs:13:497:
+index out of bounds: the len is 3 but the index is 7
+
+thread 'main' panicked at tests/refused_places.rs:13:585:
+index out of bounds: the len is 3 but the index is 7
+
+thread 'main' panicked at tests/refused_places.rs:13:694:
+index out of bounds: the len is 3 but the index is 7
+
+thread 'main' panicked at tests/refused_places.rs:13:803:
+index out of bounds: the len is 3 but the index is 7
+
+thread 'main' panicked at tests/refused_places.rs:13:902:
+index out of bounds: the len is 3 but the index is 7
+
+thread 'main' panicked at tests/refused_places.rs:13:1023:
+index out of bounds: the len is 3 but the index is 7

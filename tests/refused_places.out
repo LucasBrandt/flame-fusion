@@ -1,0 +1,48 @@
+inc true
+two true
+two2 true
+matrix true
+enum true
+option true
+option2 true
+take true
+get_or true
+swap true
+split true
+chunks true
+chunks ref true
+add true
+copy true
+remove true
+swap_remove true
+insert true
+drain true
+split_off true
+rotate true
+fill true
+extend_within true
+deque true
+deque swap true
+deque insert true
+None
+[1, 2, 3]
+deque remove false
+deque range true
+grid true
+grid array true
+tuple true
+struct true
+bool true
+bytes true
+true
+[1, 2, 9]
+iter false
+3
+closure true
+mem true
+mem2 true
+match true
+ref mut true
+if let true
+destructure true
+reborrow true

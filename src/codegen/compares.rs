@@ -50,8 +50,11 @@ impl Gen {
         let t = strip(t);
         let n = con_name(&t);
         if !is_int(&n) && !is_float(&n) && !["bool", "char", "str", "String"].contains(&n.as_str()) {
-            self.trust(&t);
-            self.compared_types.insert(show(&t), t);
+            let shown = show(&t);
+            if !self.compared_types.contains_key(&shown) {
+                self.trust(&t);
+                self.compared_types.insert(shown, t);
+            }
         }
     }
 

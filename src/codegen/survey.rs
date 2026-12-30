@@ -3,6 +3,13 @@
 use super::*;
 
 // Does this `eq` say yes, for sure, when it gets the same value twice? Ruby does not ask then.
+// Methods of the program's own that are called without being named.
+const UNSAID: [&str; 41] = [
+    "fmt", "eq", "ne", "cmp", "partial_cmp", "lt", "le", "gt", "ge", "neg", "not", "deref", "deref_mut", "index", "index_mut", "next", "into_iter", "add", "sub", "mul", "div", "rem", "bitand", "bitor",
+    "bitxor", "shl", "shr", "add_assign", "sub_assign", "mul_assign", "div_assign", "rem_assign", "bitand_assign", "bitor_assign", "bitxor_assign", "shl_assign", "shr_assign", "drop", "hash", "clone",
+    "default",
+];
+
 // An iterator that evidently calls nobody.
 fn is_plain_chain(e: &Expr) -> bool {
     match &e.kind {
@@ -324,29 +331,19 @@ impl Gen {
                 self.odd_eq.insert(con_name(&im.self_ty));
             }
         }
-        // What `zip` calls once more than it uses, if the left side is longer.
-        let mut heard = false;
-        let mut zipped = false;
-        for (_, b, _) in bodies.iter().filter(|(_, _, line)| !is_lib_line(*line)) {
-            walk_block(b, &mut |e| match &e.kind {
-                ExprKind::Method(_, m, _, args) if (m == "map" || m == "inspect") && args.len() == 1 => heard = heard || self.audible.is_heard(&args[0]),
-                ExprKind::Method(left, m, _, args) if m == "zip" && args.len() == 1 => zipped = zipped || !is_plain_chain(left),
-                ExprKind::Path(p) => zipped = zipped || p.segs.len() > 1 && p.segs[p.segs.len() - 1] == "zip" || p.canon.join("::") == "std::iter::zip",
-                _ => {}
-            });
-        }
-        self.zips = heard && zipped;
         // std's own functions neither count references nor recurse, so only the program matters.
         let mut calls: HashMap<String, HashSet<String>> = HashMap::new();
         let mut words: HashSet<String> = HashSet::new();
         let mut huge = false;
         let mut splices = false;
+        let mut zipped = false;
         let mut noisy: HashSet<String> = HashSet::new();
         for (name, b, _) in bodies.iter().filter(|(_, _, line)| !is_lib_line(*line)) {
             let mut seen: HashSet<String> = HashSet::new();
             walk_block(b, &mut |e| match &e.kind {
-                ExprKind::Method(_, m, _, args) => {
+                ExprKind::Method(left, m, _, args) => {
                     seen.insert(m.clone());
+                    zipped = zipped || m == "zip" && !is_plain_chain(left);
                     splices = splices || m == "splice" && args.len() == 2 && !is_still(&args[1]);
                 }
                 ExprKind::Int(n, _) => huge = huge || n.len() > 10,
@@ -363,6 +360,7 @@ impl Gen {
                     if path.canon.len() > 1 || !GROWN.contains(&last.as_str()) {
                         seen.insert(last.clone());
                     }
+                    zipped = zipped || last == "zip";
                     if last == "stdout" || last == "stderr" {
                         noisy.insert(name.to_string());
                     }
@@ -384,6 +382,12 @@ impl Gen {
             words.extend(seen.iter().cloned());
             calls.entry(name.to_string()).or_insert_with(HashSet::new).extend(seen);
         }
+        // What `zip` calls once more than it uses, if its left side is longer.
+        self.zips = zipped && bodies.iter().any(|(_, b, line)| {
+            let mut heard = false;
+            walk_block(b, &mut |e| heard = heard || matches!(&e.kind, ExprKind::Method(_, m, _, args) if (m == "map" || m == "inspect") && args.len() == 1 && self.audible.is_heard(&args[0])));
+            heard && !is_lib_line(*line)
+        });
         let mine: Vec<String> = calls.keys().cloned().collect();
         // Holding on to stdout only matters if there is another thread to keep out.
         if words.contains("lock") && ["spawn", "spawn_scoped"].iter().any(|w| words.contains(*w)) && words.iter().any(|w| w.ends_with("stdout") || w.ends_with("stderr")) {
@@ -429,34 +433,26 @@ impl Gen {
         for b in BORROWS {
             self.loud.insert(b.to_string());
         }
-        // Nor does an operator say that it calls something.
-        let mut implied: HashMap<&str, HashSet<&str>> = HashMap::new();
-        for (name, b, _) in bodies.iter().filter(|(_, _, line)| !is_lib_line(*line)) {
-            let seen = implied.entry(name).or_default();
-            walk_block(b, &mut |e| match &e.kind {
-                ExprKind::Format(_) => {
-                    seen.insert("fmt");
-                }
-                ExprKind::Binary(op, _, _) => seen.extend(operators(op)),
-                ExprKind::Assign(op, _, _) if op != "=" => seen.extend(operators(op)),
-                ExprKind::Macro(name, _) if name.contains("assert_") => seen.extend(["eq", "fmt"]),
-                ExprKind::Unary(op, _) => seen.extend([if op == "-" { "neg" } else if op == "!" { "not" } else { "deref" }]),
-                ExprKind::Index(_, _) => seen.extend(["index", "index_mut"]),
-                ExprKind::For(_, _, _, _) => seen.extend(["next", "into_iter"]),
-                _ => {}
-            });
-        }
-        loop {
-            let mut changed = false;
-            for (name, seen) in &calls {
-                if !self.loud.contains(name) && (seen.iter().any(|s| self.loud.contains(s)) || implied.get(name.as_str()).is_some_and(|l| l.iter().any(|s| self.loud.contains(*s)))) {
-                    self.loud.insert(name.clone());
-                    changed = true;
-                }
+        self.spread_loud(&calls);
+        // Nor does an operator say that it calls something, which matters if the program's own borrows.
+        if UNSAID.iter().any(|f| self.loud.contains(*f)) {
+            for (name, b, _) in bodies.iter().filter(|(_, _, line)| !is_lib_line(*line)) {
+                let mut seen: HashSet<&str> = HashSet::new();
+                walk_block(b, &mut |e| match &e.kind {
+                    ExprKind::Format(_) => {
+                        seen.insert("fmt");
+                    }
+                    ExprKind::Binary(op, _, _) => seen.extend(operators(op)),
+                    ExprKind::Assign(op, _, _) if op != "=" => seen.extend(operators(op)),
+                    ExprKind::Macro(name, _) if name.contains("assert_") => seen.extend(["eq", "fmt"]),
+                    ExprKind::Unary(op, _) => seen.extend([if op == "-" { "neg" } else if op == "!" { "not" } else { "deref" }]),
+                    ExprKind::Index(_, _) => seen.extend(["index", "index_mut"]),
+                    ExprKind::For(_, _, _, _) => seen.extend(["next", "into_iter"]),
+                    _ => {}
+                });
+                calls.get_mut(name.as_str()).unwrap().extend(seen.into_iter().map(|s| s.to_string()));
             }
-            if !changed {
-                break;
-            }
+            self.spread_loud(&calls);
         }
         // Anything that can reach itself may go deep; Ruby's default stack is far smaller than Rust's.
         for start in &mine {
@@ -512,5 +508,21 @@ impl Gen {
         self.cx.rnames[self.cloner] = "deep_dup".to_string();
         self.copier = self.cx.add_sig(&f, "=glue", "", &Vec::new(), &Vec::new(), true, false);
         self.cx.rnames[self.copier] = "bit_dup".to_string();
+    }
+
+    // Whoever calls something that may borrow a RefCell may do so.
+    fn spread_loud(&mut self, calls: &HashMap<String, HashSet<String>>) {
+        loop {
+            let mut changed = false;
+            for (name, seen) in calls {
+                if !self.loud.contains(name) && seen.iter().any(|s| self.loud.contains(s)) {
+                    self.loud.insert(name.clone());
+                    changed = true;
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
     }
 }

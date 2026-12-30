@@ -945,7 +945,8 @@ impl Cx {
                 let mut map = HashMap::new();
                 self.matches(&i.self_ty, &t, &mut map) && self.args_fit("From", &i.args, &vec![f.clone()], &t, &mut map)
             });
-            if alike || matches!(self.shallow(&from), Ty::Var(_)) {
+            // (Nor does `fmt::Result::Ok(())` say here what it would fail with.)
+            if alike || matches!(self.shallow(&from), Ty::Var(_)) || matches!(self.shallow(&to), Ty::Var(_)) {
                 self.unify(&from, &to);
             } else if has_var(&self.resolved(&from)) {
                 // An `Err<_>` in a function that fails with an `Err<E>`.

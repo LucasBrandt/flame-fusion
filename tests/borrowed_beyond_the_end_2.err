@@ -1,0 +1,25 @@
+
+thread 'main' panicked at tests/borrowed_beyond_the_end_2.rs:4:48:
+index out of bounds: the len is 2 but the index is 9
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/borrowed_beyond_the_end_2.rs:4:137:
+index out of bounds: the len is 1 but the index is 9
+
+thread 'main' panicked at tests/borrowed_beyond_the_end_2.rs:4:220:
+index out of bounds: the len is 1 but the index is 9
+
+thread 'main' panicked at tests/borrowed_beyond_the_end_2.rs:4:306:
+out of bounds access
+
+thread 'main' panicked at tests/borrowed_beyond_the_end_2.rs:5:90:
+index out of bounds: the len is 0 but the index is 0
+
+thread 'main' panicked at tests/borrowed_beyond_the_end_2.rs:5:165:
+out of bounds access
+
+thread 'main' panicked at tests/borrowed_beyond_the_end_2.rs:5:239:
+out of bounds access
+
+thread 'main' panicked at tests/borrowed_beyond_the_end_2.rs:5:340:
+index out of bounds: the len is 2 but the index is 2

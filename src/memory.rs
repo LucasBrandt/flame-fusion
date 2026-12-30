@@ -385,7 +385,7 @@ impl Gen {
                 if by_cell && owner != "str" && owner != "String" {
                     let s = self.base(base, e.id);
                     let k = self.rv(i);
-                    return format!("Rust::Ptr.of({}.ref_at({}), {})", atom(&s), k, ty);
+                    return format!("Rust::Ptr.of({}.{}({}), {})", atom(&s), if owner == "VecDeque" { "pick_ref" } else { "ref_at" }, k, ty);
                 }
                 format!("Rust::Ptr.of({}, {})", self.expr(e), ty)
             }

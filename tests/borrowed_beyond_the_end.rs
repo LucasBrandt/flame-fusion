@@ -1,0 +1,9 @@
+#![allow(unconditional_panic)]
+use std::ops::{Index, IndexMut};
+fn t(f: impl FnOnce() + std::panic::UnwindSafe) { println!("{}", std::panic::catch_unwind(f).is_err()); }
+fn main() { let n = std::hint::black_box(9usize); let mut v = vec![1, 2]; let mut a = [1, 2]; let mut s = vec![String::new()];
+ { let mut v = v.clone(); t(move || { let _r = &mut v[n]; println!("x"); }); } { let v = v.clone(); t(move || { let _r = &v[n]; println!("x"); }); } { let mut a = a; t(move || { let _r = &mut a[n]; println!("x"); }); } { let mut s = s.clone(); t(move || { let _r = &mut s[n]; println!("x"); }); }
+ { let mut v = v.clone(); t(move || { v.index_mut(n); println!("x"); }); } { let v = v.clone(); t(move || { v.index(n); println!("x"); }); } { let v = v.clone(); t(move || { let _ = v[n]; println!("x"); }); } { let v = v.clone(); t(move || { let _ = &v[n]; println!("x"); }); } { let v = v.clone(); t(move || { v[n]; println!("x"); }); } { let v = v.clone(); t(move || { &v[n..]; println!("x"); }); } { let v = v.clone(); t(move || { let _ = &v[1..n]; println!("x"); }); }
+ { let mut v = v.clone(); t(move || { let _ = &mut v[n]; println!("x"); }); } { let mut v = v.clone(); t(move || { let _ = &mut v[n..]; println!("x"); }); } { let s = s.clone(); t(move || { let _ = &s[n]; println!("x"); }); } { let s = s.clone(); t(move || { let _ = s[n]; println!("x"); }); } { let s = s.clone(); t(move || { let _ = s[n].len(); println!("x"); }); } { let mut v = v.clone(); t(move || { std::mem::swap(&mut v[n], &mut 3); }); }
+ v.push(1); a[0] = 2; s.push(String::new()); let m = std::collections::HashMap::from([(1, 2)]); { let m = m.clone(); t(move || { m[&5]; }); } { let m = m.clone(); t(move || { let _ = &m[&5]; }); } { let m = m.clone(); t(move || { let _ = m[&5]; }); } { let m = m.clone(); t(move || { m.index(&5); }); }
+}

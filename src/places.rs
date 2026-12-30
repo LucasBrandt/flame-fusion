@@ -429,7 +429,7 @@ impl Gen {
         if let ExprKind::Index(base, i) = &e.kind {
             // Arrays and slices are indexed by the compiler, everything else by a method at the `[`.
             let t = self.ty(base);
-            if (con_name(&t) == "Array" || is_slice(&t)) && is_int(&con_name(&self.ty(i))) {
+            if !self.cx.indexed.contains(&e.id) && (con_name(&t) == "Array" || is_slice(&t)) && is_int(&con_name(&self.ty(i))) {
                 own = true;
                 while let ExprKind::Method(x, _, _, _) | ExprKind::Field(x, _) | ExprKind::Index(x, _) | ExprKind::Try(x) | ExprKind::Call(x, _) = &at.kind {
                     if self.starts.contains_key(&at.id) {

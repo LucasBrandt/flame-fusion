@@ -2542,6 +2542,14 @@ module Rust
     def pull = try_each { |x| return x }.then { DONE }
     def pull_back = back_each { |x| return x }.then { DONE }
 
+    # std asks how many there can be at most, and takes the program at its word.
+    def count
+      most = @it.hint[1]
+      n = super
+      Rust.panic_in("core/src/iter/adapters/filter.rs:243:17", "attempt to subtract with overflow") if most && n > most
+      n
+    end
+
     def fold_each
       f = tester
       @it.fold_each { |x| f.call(x) ? yield(x) : @owned && toss(x) }
@@ -7220,6 +7228,8 @@ class Array
   def iter_mut = iter
   def iter_mut_ref = Rust::RefIter.new(self)
   def ref_at(i) = Rust::IndexRef.new(self, i)
+  # `&mut list[i]`, which panics if there is no such item.
+  def fetch_ref(i) = i < size ? ref_at(i) : fetch(i)
   def at_unchecked(i) = self[i]
   def at_unchecked_ref(i) = ref_at(i)
   def get(i) = i < size ? Some[self[i]] : None
@@ -7256,6 +7266,7 @@ class Array
   def split_deque(i) = i <= size ? slice!(i..) : raise(Rust::Panic, "`at` out of bounds")
   def split_list(i) = i <= size ? slice!(i..) : raise(Rust::Panic, "Cannot split off at a nonexistent index")
   def pick(i) = i < size ? self[i] : raise(Rust::Panic, "out of bounds access")
+  def pick_ref(i) = i < size ? ref_at(i) : pick(i)
   def put_at(i, x) = i < size ? self[i] = x : raise(Rust::Panic, "out of bounds access")
   def insert_at(i, x) = i <= size ? insert(i, x) : raise(Rust::Panic, "insertion index (is #{i}) should be <= len (is #{size})")
   def remove_at(i) = i < size ? delete_at(i) : raise(Rust::Panic, "removal index (is #{i}) should be < len (is #{size})")
@@ -7588,6 +7599,7 @@ module Rust
       @base[@at + i] = x
     end
     def fetch(i) = i < @size ? @base[@at + i] : oob!(i)
+    def fetch_ref(i) = i < @size ? ref_at(i) : oob!(i)
     def set(i, x) = i < @size ? self[i] = x : oob!(i)
     def ref_at(i) = @base.ref_at(@at + (i < 0 ? i + @size : i))
     def at_unchecked(i) = self[i]
