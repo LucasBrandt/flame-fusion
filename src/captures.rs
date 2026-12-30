@@ -140,7 +140,7 @@ impl Cx {
             if !roots.contains(&p.root) {
                 roots.push(p.root);
             }
-            let spent = by == Use::Value && matches!(p.ty, Ty::Con(_, _));
+            let spent = p.spent || by == Use::Value && matches!(p.ty, Ty::Con(_, _));
             let (p, by) = f.settled(p, by, whole);
             // Of `x.a` and `x`, only x; and it is taken the way that the stronger of the two needs.
             let under = |a: &Held, b: &Held| a.root == b.root && b.steps.len() >= a.steps.len() && a.steps.iter().zip(&b.steps).all(|(x, y)| x.field == y.field);
@@ -437,7 +437,8 @@ impl Finder<'_> {
                 let (list, doubt) = self.cx.places_held(e);
                 for (p, by) in list.into_iter().filter(|(p, _)| !self.inner.contains(&p.root)).collect::<Vec<_>>() {
                     let by = if by == Use::Value { self.taken(&p) } else { by };
-                    self.record(p, by);
+                    // (A `&mut` that is used is only lent on. This one is gone.)
+                    self.record(Held { spent: by == Use::Value, ..p }, by);
                 }
                 if matches!(e.kind, ExprKind::Async(_, _)) {
                     self.unsure("a closure with async code in it");
