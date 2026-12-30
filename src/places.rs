@@ -149,6 +149,17 @@ fn std_file(place: &str) -> String {
     if file.starts_with('/') { file.to_string() } else { format!("<{}", file) }
 }
 
+// Where `align_offset` complains, which every kind of pointer has for itself.
+fn aligner(of: &Ty) -> &'static str {
+    match of {
+        Ty::Con(n, args) if n == "*ptr" => {
+            finer(NAMED);
+            if con_name(&args[1]) == "mut" { "core/src/ptr/mut_ptr.rs:1590:13" } else { "core/src/ptr/const_ptr.rs:1306:13" }
+        }
+        _ => "core/src/ptr/non_null.rs:1285:13",
+    }
+}
+
 // What the methods of integers were doing when they overflowed.
 fn overflow_in(name: &str) -> Option<char> {
     let plain = name.trim_start_matches("strict_").trim_start_matches("unchecked_").trim_end_matches("_unsigned").trim_end_matches("_signed");
@@ -520,9 +531,11 @@ impl Gen {
         }
         if let Some((sig, of)) = std {
             let def = Rc::clone(&self.cx.defs[sig]);
-            let of = con_name(&self.cx.full(&of));
+            let of_ty = self.cx.full(&of);
+            let of = con_name(&of_ty);
             if !def.at.is_empty() && !self.cx.sigs[sig].user {
-                let site = self.mark_at(&def.at, &def.name, &of);
+                let at = if def.at == "align" { aligner(&of_ty) } else { &def.at };
+                let site = self.mark_at(at, &def.name, &of);
                 return self.own_line(e) + &site;
             }
             kind = if hidden { '@' } else if is_int(&of) { overflow_in(&def.name).unwrap_or(',') } else { ',' };

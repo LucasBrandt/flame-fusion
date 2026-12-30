@@ -83,6 +83,7 @@ module Rust
     def try
       Ok[yield]
     rescue SystemCallError => e
+      LastError.failed(e) if defined?(LastError)
       Err[e.errno]
     rescue ArgumentError => e
       raise unless e.message.include?("null byte")
@@ -108,7 +109,7 @@ module Rust
 
     def error_kind(code) = Std::ErrorKind.const_get(KINDS.fetch(code, :Uncategorized))
     def strerror(code) = SystemCallError.new(nil, code).message.delete_prefix("unknown error - ")
-    def errno = @errno || 0
+    def errno = LastError.cell.v
     def cores = (require "etc"; Etc.nprocessors)
 
     # ---- the environment ----

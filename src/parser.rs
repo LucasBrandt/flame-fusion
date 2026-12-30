@@ -385,8 +385,19 @@ pub fn parse_crates(crates: Vec<Crate>, std: &mut Parser, bridge: Bridge) -> Par
             p.prog.fns[k] = Rc::new(f);
             continue;
         }
-        let ret = if f.ret == unit() { "void".to_string() } else { own(ffi_name(&f.ret, &aliases)) };
+        let ret = if f.ret == unit() || f.ret == Ty::Param("!".to_string()) { "void".to_string() } else { own(ffi_name(&f.ret, &aliases)) };
         f.rb = format!("Rust.ffi(\"{}\", [{}], :{}).call({})", link, kinds.join(", "), ret, slots.join(", "));
+        if link == "__error" || link == "__errno_location" {
+            f.rb = "Rust::LastError.place".to_string(); // where errno is
+        }
+        // Memory of C's that only the program knows is like any other of its own, and what copies bytes needs no C for it.
+        let pointers = f.params.iter().filter(|x| matches!(x.ty.as_ref(), Some(Ty::Con(n, _)) if n == "*ptr")).count();
+        if ["malloc", "calloc", "realloc", "free", "posix_memalign", "aligned_alloc", "memcpy", "memmove", "memset", "memcmp"].contains(&link.as_str()) && pointers == kinds.iter().filter(|k| *k == ":ptr").count() {
+            f.rb = format!("Rust::CHeap.{}({})", link, slots.join(", "));
+        }
+        if ["pthread_key_create", "pthread_key_delete", "pthread_setspecific", "pthread_getspecific", "_tlv_atexit", "__cxa_thread_atexit_impl"].contains(&link.as_str()) {
+            f.rb = format!("Rust::ThreadEnd.{}({})", link.trim_start_matches('_'), slots.join(", "));
+        }
         if p.low && ret == "ptr" {
             f.rb.push_str(".cast($Lr)");
         }
@@ -4770,7 +4781,12 @@ fn ffi_name(t: &Ty, aliases: &HashMap<String, AliasDef>) -> String {
             "c_long" | "c_longlong" => "i64".to_string(),
             "c_double" => "f64".to_string(),
             "c_float" => "f32".to_string(),
-            "c_char" => "i8".to_string(),
+            "c_char" | "c_schar" => "i8".to_string(),
+            "c_uchar" => "u8".to_string(),
+            "c_short" => "i16".to_string(),
+            "c_ushort" => "u16".to_string(),
+            "c_ulong" | "c_ulonglong" => "u64".to_string(),
+            "MaybeUninit" | "ManuallyDrop" => ffi_name(&args[0], aliases),
             "*ptr" => "ptr".to_string(),
             "std::VaList" => "va_list".to_string(),
             "fnptr" => ffi_name(&args[0], aliases),
@@ -4786,6 +4802,7 @@ fn ffi_name(t: &Ty, aliases: &HashMap<String, AliasDef>) -> String {
         },
         Ty::Fn(params, ret) => {
             let names: Vec<String> = params.iter().map(|p| ffi_name(p, aliases)).collect();
+            let ret = if **ret == Ty::Param("!".to_string()) { &Box::new(unit()) } else { ret };
             format!("\"fn {} {}\"", names.join(" "), if **ret == unit() { "void".to_string() } else { ffi_name(ret, aliases) })
         }
         _ => "ptr".to_string(),

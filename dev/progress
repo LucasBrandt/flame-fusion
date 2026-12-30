@@ -17,7 +17,7 @@ SENT = "#{HERE}/sent"
 # What was measured afterwards for commits from before the logs that are still there: {"<sha>": {"hello": 2.3, ...}}
 OLDER = File.exist?("#{HERE}/older.json") ? JSON.parse(File.read("#{HERE}/older.json")) : {}
 COLUMNS = %w[id sha at subject commits] +
-          %w[ui docs books lib].flat_map { |s| %w[pass total rejected refused wrong].map { |w| "#{s}_#{w}" } } +
+          %w[ui docs books lib miri].flat_map { |s| %w[pass total rejected refused wrong].map { |w| "#{s}_#{w}" } } +
           %w[breadth_pass breadth_total breadth_rejected breadth_wrong crates_pass crates_total crates_wrong crates_cut crates_left] +
           %w[wild_pass wild_total own_tests hello json self hello_limit json_limit self_limit]
 
@@ -45,7 +45,7 @@ def landing(sha)
   full, at, subject = `git log -1 --format=%H%x00%cI%x00%s #{sha}`.strip.split("\0")
   row = { "id" => at.gsub(/[-:]/, "")[0, 15] + "-" + full[0, 8], "sha" => full[0, 8], "at" => at, "subject" => subject,
           "commits" => `git rev-list --count #{sha}`.to_i }
-  { "ui" => "ui.failing", "docs" => "docs.failing", "books" => "books.failing", "lib" => "libtests.failing" }.each do |name, file|
+  { "ui" => "ui.failing", "docs" => "docs.failing", "books" => "books.failing", "lib" => "libtests.failing", "miri" => "miri-tests.failing" }.each do |name, file|
     row.update(suite(name, show(sha, "dev/#{file}").lines.first.to_s))
   end
   if show(sha, "dev/breadth/scores").lines.first.to_s =~ /^# (\d+): (\d+) right, (\d+) wrong, (\d+) rejected/

@@ -388,6 +388,15 @@ impl Cx {
         }
     }
 
+    // Is `*p` as far from what is pointed at as `q` is? Then `&mut p` only stands for `p`, a pointer. With `*mut *mut i32`
+    // wanted, `&mut end` is a pointer to `end`, even if nobody knows yet what `end` points to.
+    fn same_depth(&self, p: &Ty, q: &Ty) -> bool {
+        match self.raw(p) {
+            Ty::Con(n, to) if n == "*ptr" => !is_mark(&self.raw(q), "*ptr") || is_mark(&self.raw(&to[0]), "*ptr"),
+            _ => false,
+        }
+    }
+
     // rustc has already accepted the program, so a mismatch here is a coercion, never a user
     // error. Learn what we can and move on.
     pub fn unify(&mut self, a: &Ty, b: &Ty) {
@@ -475,7 +484,7 @@ impl Cx {
             (Ty::Ref(p), Ty::Ref(q)) | (Ty::RefMut(p), Ty::RefMut(q)) => self.unify(p, q),
             (Ty::Ref(p), Ty::RefMut(q)) | (Ty::RefMut(p), Ty::Ref(q)) => self.unify(p, q),
             // `&mut x` where a raw pointer is wanted.
-            (Ty::Ref(p) | Ty::RefMut(p), Ty::Con(n, q)) | (Ty::Con(n, q), Ty::Ref(p) | Ty::RefMut(p)) if n == "*ptr" && !is_mark(&self.raw(p), "*ptr") => self.unify(p, &q[0]),
+            (Ty::Ref(p) | Ty::RefMut(p), Ty::Con(n, q)) | (Ty::Con(n, q), Ty::Ref(p) | Ty::RefMut(p)) if n == "*ptr" && !self.same_depth(p, &q[0]) => self.unify(p, &q[0]),
             // `&mut list` where anything iterable will do: that goes over `&mut` items.
             (Ty::Con(n, xs), Ty::Ref(q) | Ty::RefMut(q)) if n == "Iter" && !is_con(&self.raw(q), "Iter") && self.item_of(&b).is_some() => {
                 let item = self.item_of(&b).unwrap();

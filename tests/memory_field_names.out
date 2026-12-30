@@ -1,0 +1,10 @@
+Memo { memo: 7, member: "7" }
+[Part { part: 7 }, Memo { memo: 3, member: "" }]
+Q { raw: 102, v: 10, copy: 6, field: 8, owner: 18, load: -2, store: 14, lent: 16, on_copy: 18, ref_at: 20, cells: 22, bytes: 24, slots: 26, size: 28, frozen: 30, swap_with: 32, mem_: 34 } true
+[5, 3, 10, 6, 8, 18, -2, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 35]
+Q { raw: 3, v: 10, copy: 6, field: 8, owner: 18, load: -2, store: 14, lent: 16, on_copy: 18, ref_at: 20, cells: 22, bytes: 24, slots: 26, size: 28, frozen: 30, swap_with: 32, mem_: 35 } 5
+40 112
+W { mem: P { mem: 9, part: 5, mems: 2, through: 3, shared: 4, discr: 5, held: 6, kind: 7, cleanup: 8, buffer: 9 }, part: P { mem: 6, part: 11, mems: 12, through: 14, shared: 14, discr: 15, held: 16, kind: 17, cleanup: 18, buffer: 19 }, through: P { mem: 20, part: 21, mems: 22, through: 23, shared: 24, discr: 25, held: 26, kind: 27, cleanup: 28, buffer: 29 }, mems: [1] }
+W { mem: P { mem: 6, part: 11, mems: 12, through: 14, shared: 14, discr: 15, held: 16, kind: 17, cleanup: 18, buffer: 19 }, part: P { mem: 9, part: 5, mems: 2, through: 3, shared: 4, discr: 5, held: 6, kind: 7, cleanup: 8, buffer: 9 }, through: P { mem: 20, part: 21, mems: 22, through: 23, shared: 24, discr: 25, held: 26, kind: 27, cleanup: 28, buffer: 29 }, mems: [1] } W { mem: P { mem: 6, part: 11, mems: 12, through: 14, shared: 14, discr: 15, held: 16, kind: 17, cleanup: 18, buffer: 19 }, part: P { mem: 9, part: 5, mems: 2, through: 3, shared: 4, discr: 5, held: 6, kind: 7, cleanup: 8, buffer: 9 }, through: P { mem: 20, part: 21, mems: 22, through: 23, shared: 24, discr: 25, held: 26, kind: 27, cleanup: 28, buffer: 29 }, mems: [1] }
+W { mem: P { mem: 6, part: 11, mems: 12, through: 14, shared: 14, discr: 15, held: 16, kind: 17, cleanup: 18, buffer: 19 }, part: P { mem: 9, part: 5, mems: 2, through: 3, shared: 4, discr: 5, held: 6, kind: 7, cleanup: 8, buffer: 9 }, through: P { mem: 77, part: 78, mems: 22, through: 23, shared: 24, discr: 25, held: 26, kind: 27, cleanup: 28, buffer: 29 }, mems: [1] }
+A { mem: 1, part: 2, discr: 3, shared: 4, through: 5 } A { mem: 1, part: 2, discr: 3, shared: 4, through: 5 }

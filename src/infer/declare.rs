@@ -479,7 +479,11 @@ impl Cx {
                     "c_long" | "c_longlong" => return con("i64"),
                     "c_double" => return con("f64"),
                     "c_float" => return con("f32"),
-                    "c_char" => return con("i8"),
+                    "c_char" | "c_schar" => return con("i8"),
+                    "c_uchar" => return con("u8"),
+                    "c_short" => return con("i16"),
+                    "c_ushort" => return con("u16"),
+                    "c_ulong" | "c_ulonglong" => return con("u64"),
                     // Without anyone looking at addresses, a raw pointer is as good as `&mut`; null is nil.
                     "*ptr" | "NonNull" => if !self.low {
                         return mut_to(self.lower_in(&args[0], env));

@@ -38,7 +38,8 @@ module Rust
     def unknown(why) = raise(Unsupported, "#{why}: it depends on internals Verneuil does not model")
     def parts(_value) = []
     def tag_of(_value) = [] # the bytes that say which variant this is, and are no part: where, and what
-    def met(_value) = nil # in a place without a size
+    # What was in a place without a size: a closure that holds nothing may be asked for there again.
+    def met(value) = parts(value).each { |_, type, key| type.met(sub(value, key).v) } && nil
     def sole = nil # see StructType
     def tail = nil
     # Room for whatever is written there, and no object that somebody knows.
@@ -198,7 +199,7 @@ module Rust
       when :rc then p.owner
       when :weak then p.mem ? Weak.new(p.owner) : Weak.new(nil)
       when :fn then p.mem&.code || (@c && p.addr >= 4096 ? Rust.ffi_at(p.addr, *@c) : Mem.no_code(p.addr))
-      when :box then p.cast(to).v
+      when :box then p.cast(to).then { |q| q.unsized? ? q.taken : q.v }
       else @by_cell ? p.cast(to).cell : @name.start_with?("&mut") ? p.cast(to).live : p.cast(to).v
       end
     end
@@ -290,6 +291,7 @@ module Rust
     def in_place? = true
     def plain? = @item.plain?
     def parts(v) = Array.new(v.size) { |i| [i * @item.size, @item, i] }
+    def met(v) = v.empty? ? nil : @item.met(v[0])
     def sub(v, i) = v.is_a?(Slice) && @item.in_place? ? Cell.new(v[i]) : v.ref_at(i)
     def copy(v) = v.instance_of?(::Array) && @item.instance_of?(ScalarType) ? v.slice(0, v.size) : Array.new(v.size) { |i| @item.copy(v[i]) }
     def inside(cell, off, size, _want = nil)
@@ -377,34 +379,34 @@ module Rust
     def replace(other)
       return other.__fill(self) if other.instance_of?(self.class) # (then it is no Through)
       other = other.deep_dup if other.frozen? && other.is_a?(Through)
-      other.instance_variables.each { |iv| instance_variable_set(iv, other.instance_variable_get(iv)) unless iv.equal?(:@mem) || iv.equal?(:@part) }
+      other.instance_variables.each { |iv| instance_variable_set(iv, other.instance_variable_get(iv)) unless iv.equal?(:@Mem) || iv.equal?(:@Part) }
       self
     end
   end
 
   # See StructType#through.
   module Through
-    def deep_dup = @through.then { |mem, at, type| type.copy(mem.take(at, type)) }
+    def deep_dup = @Through.then { |mem, at, type| type.copy(mem.take(at, type)) }
     def dup = deep_dup
-    def replace(x) = @through.then { |mem, at, type| type.parts(x).each { |off, t, key| mem.store(at + off, t, x.instance_variable_get(key)) } && self }
-    def raw = @through.then { |mem, at, type| Ptr.new(mem, at, type) }
-    def ref_at(name) = @through.then { |mem, at, type| type.parts(self).find { |_, _, key| key == IVARS[name] }.then { |off, t, _| Place.new(mem, at + off, t) } }
+    def replace(x) = @Through.then { |mem, at, type| type.parts(x).each { |off, t, key| mem.store(at + off, t, x.instance_variable_get(key)) } && self }
+    def raw = @Through.then { |mem, at, type| Ptr.new(mem, at, type) }
+    def ref_at(name) = @Through.then { |mem, at, type| type.parts(self).find { |_, _, key| key == IVARS[name] }.then { |off, t, _| Place.new(mem, at + off, t) } }
     def ==(other) = deep_dup == other
     def hash = deep_dup.hash
     def eql?(other) = deep_dup.eql?(other)
     def fmt_debug(f) = deep_dup.fmt_debug(f)
-    def deconstruct = @through[2].parts(self).map { |_, _, key| instance_variable_get(key) }
-    def deconstruct_keys(_) = @through[2].parts(self).to_h { |_, _, key| [key[1..].to_sym, instance_variable_get(key)] }
-    def instance_variable_get(key) = (f = field(key)) ? @through.then { |mem, at, _| mem.load(at + f[0], f[1], true) } : super
-    def instance_variable_set(key, x) = (f = field(key)) ? @through.then { |mem, at, _| mem.store(at + f[0], f[1], x); x } : super
-    def field(key) = @through && @through[2].parts(self).find { |_, _, k| k == key }
+    def deconstruct = @Through[2].parts(self).map { |_, _, key| instance_variable_get(key) }
+    def deconstruct_keys(_) = @Through[2].parts(self).to_h { |_, _, key| [key[1..].to_sym, instance_variable_get(key)] }
+    def instance_variable_get(key) = (f = field(key)) ? @Through.then { |mem, at, _| mem.load(at + f[0], f[1], true) } : super
+    def instance_variable_set(key, x) = (f = field(key)) ? @Through.then { |mem, at, _| mem.store(at + f[0], f[1], x); x } : super
+    def field(key) = @Through && @Through[2].parts(self).find { |_, _, k| k == key }
 
     # A method of the struct looks for the fields in the object. So it gets one with a copy of them, and what it has changed there goes
     # where it belongs. What it lends of that copy is what is there instead.
     def on_copy
-      mem, at, type = @through
+      mem, at, type = @Through
       c = deep_dup
-      c.instance_variable_set(:@part, [mem, at, c])
+      c.instance_variable_set(:@Part, [mem, at, c])
       had = type.bytes(c)
       begin
         x = yield(c)
@@ -417,7 +419,7 @@ module Rust
 
     # (What else it may have lent can be read. Whoever writes to it is stopped.)
     def lent(x, c)
-      mem, at, type = @through
+      mem, at, type = @Through
       case x
       when Ptr
         return x unless x.mem&.within?(mem)
@@ -455,7 +457,7 @@ module Rust
   end
 
   class StructType < Type
-    attr_writer :fields
+    attr_accessor :fields
     attr_accessor :count # of the items at its end, see `with_count`
 
     def initialize(name, size, align, klass, *fields)
@@ -494,7 +496,7 @@ module Rust
       p = Ptr.of(v.instance_variable_get(key), type)
       return Ptr.new(p.mem, p.at - at, self, p.extra) unless at > 0 && p.mem && (whole = with_count(p.extra))
       # (The array lies in there, as whoever has asked for the struct itself knows.)
-      if (part = v.instance_variable_get(:@part)) && part[2].equal?(v)
+      if (part = v.instance_variable_get(:@Part)) && part[2].equal?(v)
         mem, start = part
       else
         mem, start = Mem.root(v, whole, Cell.new(v)), 0
@@ -520,7 +522,7 @@ module Rust
     def through(mem, at)
       v = laid.allocate
       @fields.each { |_, _, key| v.instance_variable_set(key, Mem::STALE) } unless plain?
-      v.instance_variable_set(:@through, [mem, at, self])
+      v.instance_variable_set(:@Through, [mem, at, self])
       v.freeze
     end
 
@@ -870,12 +872,13 @@ module Rust
     end
 
     # The memory a Ruby object stands for. `slot` tells apart the several things one object can be:
-    # a Vec is both three words on the stack and the buffer they point to.
-    def self.of(obj, slot = :@mem)
+    # a Vec is both three words on the stack and the buffer they point to. (What the runtime notes in an object of
+    # the program's own has a capital, `@Mem`, `@Part`, `@Through`, `@Shared`: no field is called that.)
+    def self.of(obj, slot = :@Mem)
       mem = obj.frozen? ? (FROZEN[obj] ||= {})[slot] : obj.instance_variable_get(slot)
       return mem if mem && mem.owner.equal?(obj)
       mem = yield
-      if :@mem.equal?(slot) && (part = obj.instance_variable_get(:@part)) && part[2].equal?(obj)
+      if :@Mem.equal?(slot) && (part = obj.instance_variable_get(:@Part)) && part[2].equal?(obj)
         mem.home ||= part.first(2) unless part[0].within?(mem)
       end
       obj.frozen? ? FROZEN[obj][slot] = mem : obj.instance_variable_set(slot, mem)
@@ -885,7 +888,7 @@ module Rust
     # What a cell holds. A RefCell and so on have more than that, so somebody may point to the whole of one as well.
     def self.inside(cell, &)
       return of(cell, &) unless [RefCell, Mutex, RwLock, OnceCell, OnceLock].any? { |c| cell.instance_of?(c) }
-      of(cell, :@mem_in, &).tap { |m| m.home ||= cell.instance_variable_get(:@part)&.then { |p| p.first(2) if p[2].equal?(cell) && !p[0].within?(m) } }
+      of(cell, :@Mem_in, &).tap { |m| m.home ||= cell.instance_variable_get(:@Part)&.then { |p| p.first(2) if p[2].equal?(cell) && !p[0].within?(m) } }
     end
 
     FROZEN = {}.compare_by_identity
@@ -893,11 +896,11 @@ module Rust
     # The same for what is in a map or a tuple, by its key. (Not a variable for each: a map has any number of keys, and
     # Ruby crashes when an object has a hundred thousand variables.)
     def self.at_key(obj, key)
-      all = of(obj, :@mems) { new(nil, 1, obj) }
+      all = of(obj, :@Mems) { new(nil, 1, obj) }
       (all.by_key ||= {})[key] ||= yield
     end
 
-    def self.root(obj, type, cell, slot = :@mem)
+    def self.root(obj, type, cell, slot = :@Mem)
       mem = of(obj, slot) { new(nil, type.align, obj) }
       mem.slots[0] = [type, cell] if mem.slots.empty? || (mem.slots[0][0].is_a?(DynType) && !type.is_a?(DynType))
       mem
@@ -905,7 +908,7 @@ module Rust
 
     def self.of_rc(rc)
       box = rc.box
-      of(box, :@mem) do
+      of(box, :@Mem) do
         mem = new(nil, 8, box)
         mem.rc = box
         mem
@@ -914,6 +917,14 @@ module Rust
 
     CODE = {}
     def self.of_code(f) = CODE[f] ||= new(1, 1, f).tap { |m| m.code = f }
+
+    # A function as one of another type is where it was. (Whoever comes back from the address has the later one, which takes both.)
+    def self.same_code(f, as)
+      at = of_code(f).addr
+      CODE[as] = new(1, 1, as).settle_at(at).tap { |m| m.code = as }
+      BASES.bsearch { |a, _| at <=> a }&.[]=(1, CODE[as])
+      as
+    end
 
     # A pointer to a function that points to none, like `transmute(1usize)`. That is fine for as long as nobody calls it.
     def self.no_code(addr)
@@ -1096,9 +1107,9 @@ module Rust
     # An object that was pointed at before anyone knew what it was part of.
     def link(obj, place, type)
       return if obj.nil? || obj.frozen?
-      mem = obj.instance_variable_get(type.is_a?(ArrayType) ? :@buffer : :@mem)
+      mem = obj.instance_variable_get(type.is_a?(ArrayType) ? :@buffer : :@Mem)
       # Nobody has pointed at it yet, but whoever does may want to go back from there to the whole.
-      return obj.instance_variable_set(:@part, [*place, obj]) if mem.nil? && !type.is_a?(ArrayType)
+      return obj.instance_variable_set(:@Part, [*place, obj]) if mem.nil? && !type.is_a?(ArrayType)
       mem.home = place if mem && !mem.equal?(self) && mem.owner.equal?(obj) && mem.home != place && !place[0].within?(mem)
     end
 
@@ -1642,9 +1653,9 @@ module Rust
       when FieldRef
         obj, ivar = x.instance_variable_get(:@obj), x.instance_variable_get(:@ivar)
         return new(Mem.of_rc(obj).tap { |m| m.slots[0] ||= [type, x] }, 0, type) if obj.is_a?(Rc)
-        mem = Mem.of(obj, :"@mem_#{ivar[1..]}") { Mem.new(nil, type.align, obj).tap { |m| m.slots[0] = [type, x] } }
+        mem = Mem.of(obj, :"@Mem_#{ivar[1..]}") { Mem.new(nil, type.align, obj).tap { |m| m.slots[0] = [type, x] } }
         # What a variant or a struct holds is part of it, and that may know where it is.
-        if mem.home.nil? && obj.is_a?(Value) && (whole = obj.instance_variable_get(:@mem)) && whole.owner.equal?(obj) && [EnumType, StructType].include?(whole.slots[0]&.first.class)
+        if mem.home.nil? && obj.is_a?(Value) && (whole = obj.instance_variable_get(:@Mem)) && whole.owner.equal?(obj) && [EnumType, StructType].include?(whole.slots[0]&.first.class)
           at, = whole.slots[0][0].parts(obj).find { |_, _, k| k == ivar }
           mem.home = [whole, at] if at
         end
@@ -1688,7 +1699,7 @@ module Rust
     # A field of something that is sized only for those who made it. Maybe they left word.
     def self.part(x, key, type)
       name = IVARS[key]
-      known = x.instance_variable_get(:@mem)&.slots&.[](0)&.first
+      known = x.instance_variable_get(:@Mem)&.slots&.[](0)&.first
       at, = known.parts(x).find { |_, _, k| k == name } if known.is_a?(StructType)
       return of(x, known).field(at, type) if at
       v = x.instance_variable_get(name)
@@ -1699,11 +1710,19 @@ module Rust
 
     def self.list(x, type, at, size)
       item = type.item
-      return new(Mem.string(x), at, type, size) if x.is_a?(::String)
+      return in_text(x, type).then { |p| new(p.mem, p.at + at, type, size) } if x.is_a?(StrMut)
+      return Mem.string(x).then { |m| m.home.is_a?(Array) ? m.outermost(at) : [m, at] }.then { |m, i| new(m, i, type, size) } if x.is_a?(::String)
       new(Mem.buffer(x, item), Mem::Buffer.place(x, at, item.size) * item.size, type, size)
     end
 
+    # A `&mut str` is a copy that knows where it is from.
+    def self.in_text(x, type)
+      base, at = x.window
+      items(base, T::U8).then { |p| new(p.mem, p.at + at, type) }
+    end
+
     def self.items(x, type)
+      return in_text(x, type) if x.is_a?(StrMut)
       if x.is_a?(Slice)
         base, at, = x.window
         return new(Mem.buffer(base, type), at * type.size, type) if base.instance_of?(::Array) && !(base.respond_to?(:ring?) && base.ring?)
@@ -1730,7 +1749,8 @@ module Rust
     def self.at(addr, type)
       addr %= 1 << 64 # `-1 as *const u8`
       mem, at = Mem.at(addr)
-      mem ? new(mem, at, type) : new(nil, addr, type)
+      return new(mem, at, type) if mem
+      new(defined?(Foreigner) && Foreigner.met?(addr) ? FOREIGN : nil, addr, type)
     end
 
     GLOBALS = {}
@@ -1768,9 +1788,20 @@ module Rust
       return slice if wide?
       return @type.behind(self) if unsized?
       return @type.build(NOTHING, 0) if @mem.nil? && @type.sized? && @type.size == 0
-      nowhere! if @mem.nil?
+      return elsewhere.v if @mem.nil?
       return @extra.call(@mem.load(@at, @extra.type)) if @extra.is_a?(Unsize)
+      return elsewhere.v if outside?
       @mem.load(@at, @type)
+    end
+
+    def outside? = (@at < 0 || @at >= @mem.extent) && !(@type.sized? && @type.size == 0)
+
+    # A pointer that was a number once may go from one piece of memory to another.
+    def elsewhere
+      mem, at = @mem ? place : Mem.at(@at) || nowhere!
+      mem, at = Mem.at(mem.addr + at) if at < 0 || at >= mem.extent
+      raise Unsupported, "a pointer is used outside of the memory that it came from" if mem.nil? || at == mem.extent || mem.equal?(@mem) && at == @at
+      Ptr.new(mem, at, @type, @extra)
     end
 
     def v=(x)
@@ -1788,7 +1819,7 @@ module Rust
       end
       return slice.replace(x) if wide?
       return if @mem.nil? && @type.size == 0
-      nowhere! if @mem.nil?
+      return elsewhere.v = x if @mem.nil? || outside?
       @mem.store(@at, @type, x)
     end
 
@@ -1840,6 +1871,7 @@ module Rust
 
     # The same, to be changed through what this returns.
     def live
+      return text_mut if wide? && @type.str?
       return v if unsized? || @mem.nil? || @extra
       x = @mem.load(@at, @type, true)
       return x unless x.nil? && @type.is_a?(RawType)
@@ -1848,22 +1880,48 @@ module Rust
       @mem.load(@at, @type, true)
     end
 
-    def taken = unsized? || @mem.nil? || @extra ? v : @mem.take(@at, @type)
+    # A `&mut str`: what is written into it has to get to where this points.
+    def text_mut
+      list = @mem&.slots&.[](0)&.then { |type, cell| cell.v if type.is_a?(Mem::Buffer) }
+      return list if @at == 0 && list.is_a?(::String) && @extra == list.bytesize && Rust.full?(list)
+      StrMut.over(list.is_a?(::String) ? list : cast(T.slice("", T::U8)).v, list.is_a?(::String) ? @at : 0, @extra)
+    end
 
-    # The slice this points at: the very object if it is all of one.
-    def slice
+    def taken
+      return slice(true) if wide?
+      return Ptr.own_tail(v, @type) if @type.tail
+      unsized? || @mem.nil? || @extra ? v : @mem.take(@at, @type)
+    end
+
+    # What a box has at the end of a struct is the list itself as well.
+    def self.own_tail(x, type)
+      _, last, key = type.fields.last
+      tail = x.instance_variable_get(key)
+      own_tail(tail, last) if last.is_a?(StructType)
+      list, at, size = tail.window if tail.is_a?(Slice)
+      x.instance_variable_set(key, list) if list.is_a?(Array) && at == 0 && size == list.size
+      x
+    end
+
+    # The slice this points at: the very object if it is all of one and will stay as long as it is.
+    # For a new owner it always is: a box has no room for more.
+    def slice(owned = false)
       item = @type.item
       if @mem && (type, cell = @mem.slots[0]) && type.is_a?(Mem::Buffer) && type.item.same?(item)
         list = cell.v
-        return list if @at == 0 && @extra == (list.is_a?(::String) ? list.bytesize : list.size) && @type.str? == list.is_a?(::String)
-        return list.byteslice(@at, @extra).force_encoding("UTF-8") if @type.str? && list.is_a?(::String)
+        return list if @at == 0 && @extra == (list.is_a?(::String) ? list.bytesize : list.size) && @type.str? == list.is_a?(::String) && (owned || Rust.full?(list))
+        return Rust.place_text(list, list.byteslice(@at, @extra).force_encoding("UTF-8"), @at) if @type.str? && list.is_a?(::String)
         if list.is_a?(Array) && !@type.str? && item.size > 0 && @at % item.size == 0
           at = Mem::Buffer.place(list, @at / item.size, item.size, true)
           # What is written beyond the end of a Vec only the pointer knows how to find.
           return Slice.new(list, at, @extra) if at + @extra <= list.size
         end
       end
-      return (0...@extra).map { |i| (self.cast(T::U8) + i).v }.pack("C*").force_encoding("UTF-8") if @type.str?
+      if @type.str?
+        text = (0...@extra).map { |i| (self.cast(T::U8) + i).v }.pack("C*").force_encoding("UTF-8")
+        Mem.string(text).home = [@mem, @at] if @mem
+        return text
+      end
       if @extra >= 16 && @mem.instance_of?(Mem) && item.instance_of?(ScalarType) && !@mem.laid_over
         # What `copy_numbers` left somewhere in a piece of memory.
         base, type, cell = @mem.covering(@at, @extra * item.size)
@@ -1893,7 +1951,9 @@ module Rust
 
     def cast(type)
       return self if type.equal?(@type)
+      @type.met(v) if type.is_a?(OpaqueType) && type.sized? && type.size == 0 && @type.sized? && @type.size == 0 && @mem&.find(@at, @type)&.last
       # From the first field of a struct back to all of it: that is in the memory which this one is a part of.
+      return Ptr.list(v, type, 0, v.bytesize) if type.is_a?(SliceType) && @type.name == "String" # `s.as_mut_str()` is the String here
       home = @mem&.home
       return Ptr.new(home[0], home[1] + @at, @type, @extra).cast(type) if home.is_a?(Array) && type.sized? && (@at < 0 || @at + type.size > @mem.extent)
       Ptr.new(@mem, @at, type, type.is_a?(SliceType) || type.is_a?(DynType) || type.tail ? @extra : nil)
@@ -2144,6 +2204,7 @@ module Rust
     def write_bytes(byte, n)
       size = n * unit
       return if size == 0
+      return cast(T::U8).write_bytes(byte, n) if @type.is_a?(OpaqueType) && unit == 1 # a c_void
       # (Zeros are often what structs are made on top of, piece by piece.)
       if size >= 16 && byte != 0 && (@type.equal?(T::U8) || T::U8.equal?(@type.sole)) && @mem.instance_of?(Mem) && @mem.free?(@at, size)
         @mem.clear(@at, size)
@@ -2180,6 +2241,7 @@ module Rust
 
     # How many items further it is a multiple of n, which is a power of two.
     def align_offset(n)
+      raise Panic, "align_offset: align is not a power-of-two" unless n.to_s(2).count("1") == 1
       left = -addr % n
       return 0 if left == 0
       step = unit.gcd(n)
@@ -2283,6 +2345,7 @@ module Rust
   class Foreign < Mem
     def initialize = super(nil, 1, self)
     def addr = 0
+    def extent = Float::INFINITY
     def covering(_, _) = nil
     def over(_, _) = nil
     def bytes(at, size) = Fiddle::Pointer.new(at)[0, size].bytes
@@ -2310,6 +2373,8 @@ module Rust
     # C writes what is left of its own output, and calls what it was given by `atexit`.
     def self.finish(code) = @used && Rust.ffi_function("exit", [:i32], :void, nil).call(code)
     def self.used = @used = true
+    # Once C has been at work, an address that nothing here has may well be from there.
+    def self.met?(addr) = @used && addr >= 4096 && addr < 1 << 47
 
     def call(*args)
       Foreigner.used
@@ -2319,7 +2384,7 @@ module Rust
       @sizes = (sizes[0].any? ? sizes[0] : sizes[1].select { |x, _| x < 1 << 20 }).map(&:first)
       args = args.zip(@args).map { |x, type| type == :ptr ? lend(x, lent) : type == :va_list ? (more = va_list(x, lent)) : type.start_with?("fn ") ? callback(x, type) : x }
       out = @f.call(*args)
-      lent.each { |mem, (copy, before, room, at)| give_back(mem, copy, before); fill_room(mem, copy, before.size, room, at + (out.is_a?(::Integer) ? out : 0)) if room }
+      lent.each { |mem, (copy, before, room, at)| give_back(mem, copy, before, lent); fill_room(mem, copy, before.size, room, at + (out.is_a?(::Integer) ? out : 0)) if room }
       @ret == :ptr ? ours(out, lent) : out
     ensure
       lent&.each_value { |copy, _| Fiddle.free(copy.to_i) }
@@ -2343,15 +2408,53 @@ module Rust
       p = Ptr.of(p, T::U8) unless p.is_a?(Ptr)
       return p.at if p.mem.nil? || p.mem.is_a?(Foreign)
       mem, at = p.place
-      copy, = lent[mem] ||= begin
+      copy, = lent[mem] || begin
         bytes = mem.bytes(0, mem.used)
         room = room_in(mem, bytes.size)
         space = Fiddle::Pointer.new(Fiddle.malloc([bytes.size + room.to_s.bytesize, 1].max))
         space[0, bytes.size] = bytes.pack("C*") unless bytes.empty?
         space[bytes.size, room.bytesize] = room if room
-        [space, bytes, room, at]
+        lent[mem] = [space, bytes, room, at]
       end
+      point(mem, copy, bytes, lent) if bytes
       copy.to_i + at
+    end
+
+    # The pointers in there have to lead to something that C can see as well: an iovec, a list of strings.
+    def point(mem, copy, bytes, lent)
+      each_pointer(mem) do |at, type, x|
+        p = x.nil? || type.size > 8 ? next : type.pointer(x)
+        next if p.mem.nil? || p.mem.is_a?(Foreign) || at + 8 > bytes.size
+        word = [lend(p, lent)].pack("Q")
+        copy[at, 8] = word
+        bytes[at, 8] = word.bytes
+      rescue Unsupported
+        next # what is there is nothing C could know
+      end
+    end
+
+    def each_pointer(mem, &use) = mem.slots.to_a.each { |at, (type, cell)| pointers_in(type, cell, at, &use) if points?(type) }
+
+    def points?(type)
+      (@points ||= {}.compare_by_identity).fetch(type) do
+        @points[type] = false # for a type that is part of itself
+        @points[type] = case type
+                        when HandleType then %i[ptr ref].include?(type.kind)
+                        when Mem::Buffer, ArrayType then points?(type.item)
+                        when StructType then type.parts(nil).any? { |_, t, _| points?(t) }
+                        when RawType then true
+                        else false
+                        end
+      end
+    end
+
+    def pointers_in(type, cell, at, &use)
+      case type
+      when HandleType then yield at, type, cell.v
+      when Mem::Buffer then cell.v.size.times { |i| pointers_in(type.item, type.sub(cell.v, i), at + i * type.item.size, &use) }
+      when RawType then cell.v.is_a?(Raw) && cell.v.memory.slots.to_a.each { |k, (t, c)| pointers_in(t, c, at + k, &use) if points?(t) }
+      else type.parts(cell.v).each { |off, t, key| pointers_in(t, type.sub(cell.v, key), at + off, &use) if points?(t) }
+      end
     end
 
     # What a Vec has beyond its length, which C may fill: what pointers have left there, and NOTHING_YET else. If nobody
@@ -2381,9 +2484,17 @@ module Rust
       [last + 1, till - used].max.clamp(0, room.bytesize).ceildiv(n).times { |i| spare[used / n + i] = type.item.build(Bytes.new(now[i * n, n].bytes), 0) }
     end
 
-    def give_back(mem, copy, before)
+    def give_back(mem, copy, before, lent)
       return if before.empty?
       after = copy[0, before.size].bytes
+      return if after == before
+      # A pointer that C has left there leads into what it was given, as strtol's does, or to something of its own.
+      each_pointer(mem) do |at, type, _|
+        next if type.size > 8 || after[at, 8] == before[at, 8] || at + 8 > before.size
+        p = ours(after[at, 8].pack("C*").unpack1("Q"), lent)
+        mem.store(at, type, type.from(p))
+        after[at, 8] = before[at, 8]
+      end
       after.each_with_index { |b, i| mem.store(i, T::U8, b) if b != before[i] }
     end
 
@@ -2415,7 +2526,8 @@ module Rust
       Rust.load_fiddle
       lib = Fiddle.dlopen(nil)
       word = Fiddle::TYPE_VOIDP
-      super(Fiddle::Function.new(lib["ffi_call"], [word] * 4, Fiddle::TYPE_VOID), args, ret)
+      call = Fiddle::Function.new(lib["ffi_call"], [word] * 4, Fiddle::TYPE_VOID)
+      super(defined?(LastError) ? LastError.watch(call) : call, args, ret)
       @kept = []
       @types = args.map { |t| told(t) }
       @cif, @to, given = room(256), lib[name], told(ret)
@@ -2468,7 +2580,7 @@ module Rust
       size = @ret.is_a?(StructType) ? @ret.size : 8
       out = Fiddle::Pointer.malloc([size, 8].max, Fiddle::RUBY_FREE)
       @f.call(@cif, @to, out, given.map { |s| Fiddle::Pointer[s] }.map(&:to_i).pack("Q*"))
-      lent.each { |mem, (copy, before)| give_back(mem, copy, before) }
+      lent.each { |mem, (copy, before)| give_back(mem, copy, before, lent) }
       return if @ret == :void
       return FOREIGN.load(out.to_i, @ret) if @ret.is_a?(Type)
       return ours(out[0, 8].unpack1("Q"), lent) if @ret == :ptr
@@ -2489,6 +2601,122 @@ module Rust
       else
         code = code_of(t)
         [code.nil? ? lend(x, lent) : t == :bool ? (x ? 1 : 0) : x.is_a?(F32) ? x.to_f : x].pack(code || "Q").ljust(8, "\0")
+      end
+    end
+  end
+
+  # C's own functions for memory. What `malloc` gives a program is memory like any other here, so that references can lead
+  # into it; what C itself has allocated is freed by C.
+  module CHeap
+    module_function
+
+    def real(name, args, ret, *given) = Rust.ffi(name, args, ret).call(*given)
+    def foreign?(p) = p.mem.is_a?(Foreign)
+
+    def malloc(n)
+      return full if n >= 1 << 46
+      Ptr.new(Mem.new(n == 0 ? 1 : n, 16), 0, T::U8)
+    end
+
+    def full
+      LastError.cell.v = Errno::ENOMEM::Errno if defined?(LastError)
+      Ptr.null(T::U8)
+    end
+
+    def calloc(n, each)
+      malloc(n * each).tap { |p| p.mem&.then { |m| (n * each).times { |i| m.slots[i] = [T::U8, Cell.new(0)] } } }
+    end
+
+    def aligned_alloc(align, n)
+      return Ptr.null(T::U8) if align & (align - 1) != 0 || align == 0
+      malloc(n).then { |p| p.mem && align > 16 ? Ptr.new(Mem.new(n == 0 ? 1 : n, align), 0, T::U8) : p }
+    end
+
+    def posix_memalign(out, align, n)
+      return Errno::EINVAL::Errno if align & (align - 1) != 0 || align < 8
+      p = aligned_alloc(align, n)
+      return Errno::ENOMEM::Errno if p.mem.nil?
+      out.v = p.cast(out.type.to)
+      0
+    end
+
+    def realloc(p, n)
+      return malloc(n) if p.mem.nil? && p.at == 0
+      return real("realloc", %i[ptr usize], :ptr, p, n) if foreign?(p)
+      return free(p).then { malloc(0) } if n == 0
+      return full if n >= 1 << 46
+      Rust.realloc(p, n)
+    end
+
+    def free(p)
+      return real("free", %i[ptr], :void, p) if foreign?(p)
+      Rust.dealloc(p)
+    end
+
+    def memmove(to, from, n)
+      return real("memmove", %i[ptr ptr usize], :ptr, to, from, n) if foreign?(to) || foreign?(from)
+      to.cast(T::U8).copy_from(from.cast(T::U8), n)
+      to
+    end
+    alias memcpy memmove
+    module_function :memcpy
+
+    def memset(to, byte, n)
+      return real("memset", %i[ptr i32 usize], :ptr, to, byte, n) if foreign?(to)
+      to.cast(T::U8).write_bytes(byte & 255, n)
+      to
+    end
+
+    def memcmp(a, b, n)
+      return 0 if n == 0
+      real("memcmp", %i[ptr ptr usize], :i32, a, b, n)
+    end
+  end
+
+  # What C runs when a thread ends. Its own would run in there when Ruby no longer can.
+  module ThreadEnd
+    module_function
+
+    ROUNDS = 4 # PTHREAD_DESTRUCTOR_ITERATIONS
+    KEYS = {} # numbers of keys, and what gets rid of a thread's value
+
+    def values = own(:rust_specific) { {} }
+    def first = own(:rust_at_end) { [] }
+    def own(name) = Thread.current.thread_variable_get(name) || yield.tap { |x| Thread.current.thread_variable_set(name, x) }
+
+    def pthread_key_create(key, drop)
+      drop = drop.unwrap if drop.is_a?(Option) && drop.some?
+      Pthread::LOCK.synchronize do
+        n = @next = (@next || 260) + 1
+        KEYS[n] = drop.respond_to?(:call) ? drop : nil
+        key.cast(RUBY_PLATFORM.include?("darwin") ? T::U64 : T::U32).v = n
+      end
+      0
+    end
+
+    def pthread_key_delete(key) = KEYS.key?(key) ? (KEYS.delete(key); 0) : Errno::EINVAL::Errno
+    def pthread_setspecific(key, p) = KEYS.key?(key) ? (values[key] = p; 0) : Errno::EINVAL::Errno
+    def pthread_getspecific(key) = KEYS.key?(key) && values[key] || Ptr.null(T::U8)
+    def tlv_atexit(f, p) = (first << [f, p]; nil)
+    def cxa_thread_atexit_impl(f, p, _) = (first << [f, p]; 0)
+
+    # The last one first, and with it what it has registered itself.
+    def run_first
+      while (f, p = first.pop)
+        f.call(p)
+      end
+    end
+
+    # The main thread has no such end.
+    def finish
+      ROUNDS.times do
+        set = values.select { |k, p| KEYS[k] && !p.is_null }.sort_by(&:first)
+        break if set.empty?
+        set.each do |k, _|
+          p = values.delete(k) or next
+          KEYS[k]&.call(p)
+        end
+        run_first
       end
     end
   end
@@ -2516,6 +2744,7 @@ module Rust
 
   class Pthread
     def initialize(name) = @name = name
+    def takes?(_, _) = true
     def call(*args) = public_send(@name, *args)
 
     def at(p, &make)
@@ -2533,21 +2762,111 @@ module Rust
     BUSY = Errno::EBUSY::Errno
     LATE = Errno::ETIMEDOUT::Errno
 
-    def mutex(p) = at(p) { ::Mutex.new }
-    def condvar(p) = at(p) { [::ConditionVariable.new, Process::CLOCK_REALTIME] }
-    def pthread_mutex_init(m, _) = (forget(m); 0)
-    def pthread_mutex_destroy(m) = forget(m)
+    DARWIN = RUBY_PLATFORM.include?("darwin")
 
-    def pthread_mutex_lock(m)
-      m = mutex(m)
-      raise Unsupported, "a pthread_mutex_t that is locked twice by one thread is not supported" if m.owned?
-      m.lock
+    # A mutex, with what its attributes make of a second `lock` by the same thread, and how often that has happened.
+    Lock = ::Struct.new(:m, :kind, :more)
+    def mutex(p) = at(p) { Lock.new(::Mutex.new, :normal, 0) }
+    def condvar(p) = at(p) { [::ConditionVariable.new, Process::CLOCK_REALTIME] }
+
+    def pthread_mutex_init(m, a)
+      forget(m)
+      return 0 if a.is_a?(Ptr) && a.is_null
+      kind = Ptr.temp(T::I32, 0)
+      Rust.ffi("pthread_mutexattr_gettype", %i[ptr ptr], :i32).call(a, kind)
+      mutex(m).kind = (DARWIN ? { 1 => :checked, 2 => :again } : { 2 => :checked, 1 => :again }).fetch(kind.v, :normal)
       0
     end
 
+    def pthread_mutex_destroy(m) = forget(m)
+
+    def pthread_mutex_lock(m)
+      l = mutex(m)
+      return (l.m.lock; 0) unless l.m.owned?
+      return Errno::EDEADLK::Errno if l.kind == :checked
+      raise Unsupported, "a pthread_mutex_t that is locked twice by one thread is not supported" if l.kind == :normal
+      l.more += 1
+      0
+    end
+
+    def pthread_mutex_trylock(m)
+      l = mutex(m)
+      return l.m.try_lock ? 0 : BUSY unless l.m.owned?
+      l.kind == :again ? (l.more += 1; 0) : BUSY
+    end
+
+    def pthread_mutex_unlock(m)
+      l = mutex(m)
+      return Errno::EPERM::Errno unless l.m.owned? || l.kind == :normal
+      l.more > 0 ? l.more -= 1 : l.m.unlock
+      0
+    end
+
+    def os_unfair_lock_lock(m) = pthread_mutex_lock(m) && nil
+    def os_unfair_lock_trylock(m) = pthread_mutex_trylock(m) == 0
+    def os_unfair_lock_unlock(m) = pthread_mutex_unlock(m) && nil
+
+    # Who writes, and how many read. (A thread that reads twice counts twice.)
+    Shared = ::Struct.new(:m, :free, :writer, :readers)
+    def rwlock(p) = at(p) { Shared.new(::Mutex.new, ::ConditionVariable.new, nil, 0) }
+    def pthread_rwlock_init(l, _) = forget(l)
+    def pthread_rwlock_destroy(l) = forget(l)
+    def pthread_rwlock_rdlock(l) = shared(l, false, true)
+    def pthread_rwlock_tryrdlock(l) = shared(l, false, false)
+    def pthread_rwlock_wrlock(l) = shared(l, true, true)
+    def pthread_rwlock_trywrlock(l) = shared(l, true, false)
+
+    def shared(l, write, wait)
+      l = rwlock(l)
+      l.m.synchronize do
+        return wait || DARWIN ? Errno::EDEADLK::Errno : BUSY if l.writer == Thread.current
+        while l.writer || write && l.readers > 0
+          return BUSY unless wait
+          l.free.wait(l.m)
+        end
+        write ? l.writer = Thread.current : l.readers += 1
+      end
+      0
+    end
+
+    def pthread_rwlock_unlock(l)
+      l = rwlock(l)
+      l.m.synchronize do
+        return Errno::EPERM::Errno if l.writer ? l.writer != Thread.current : l.readers == 0
+        l.writer ? l.writer = nil : l.readers -= 1
+        l.free.broadcast
+      end
+      0
+    end
+
+    # C's threads would not get along with Ruby, so these are Ruby's. They have the number that C has for them.
+    THREADS = {}
+    def me = Rust.ffi_function("pthread_self", [], :ptr, nil).call.to_i
+
+    def pthread_create(to, _, f, x)
+      f = f.unwrap if f.is_a?(Option)
+      named = ::Queue.new
+      thread = JoinHandle.new do
+        named << me
+        catch(:pthread_exit) { f.call(x) }
+      end
+      LOCK.synchronize { THREADS[number = named.pop] = thread; to.cast(T::U64).v = number }
+      0
+    end
+
+    def pthread_exit(x) = throw(:pthread_exit, x)
+
+    def pthread_join(t, out)
+      thread = LOCK.synchronize { THREADS.delete(t.is_a?(Ptr) ? t.addr : t) } or return Errno::ESRCH::Errno
+      x = thread.join.unwrap
+      out.v = x.cast(out.type.to) unless out.is_null
+      0
+    end
+
+    def pthread_detach(t) = LOCK.synchronize { THREADS.delete(t.is_a?(Ptr) ? t.addr : t) } ? 0 : Errno::ESRCH::Errno
+
     # Ruby gives its threads names of its own. Rust's get theirs, as far as there is room for it.
     def pthread_getname_np(thread, to, room)
-      me = Rust.ffi_function("pthread_self", [], :ptr, nil).call.to_i
       raise Unsupported, "the name of another pthread" if (thread.is_a?(Ptr) ? thread.at : thread) != me
       name = ThreadHandle.current.label.to_s.byteslice(0, RUBY_PLATFORM.include?("darwin") ? 63 : 15).bytes << 0
       return Errno::ERANGE::Errno if name.size > room
@@ -2555,23 +2874,37 @@ module Rust
       0
     end
 
-    def pthread_mutex_trylock(m) = mutex(m).then { |x| x.owned? || !x.try_lock ? BUSY : 0 }
-    def pthread_mutex_unlock(m) = (mutex(m).unlock; 0)
     def pthread_condattr_setclock(a, clock) = (at(a) { [nil, clock] }; 0)
     def pthread_cond_init(c, a) = (forget(c); condvar(c)[1] = at(a)[1] unless a.mem.nil? || at(a).nil?; 0)
     def pthread_cond_destroy(c) = forget(c)
     def pthread_cond_signal(c) = (condvar(c)[0].signal; 0)
     def pthread_cond_broadcast(c) = (condvar(c)[0].broadcast; 0)
-    def pthread_cond_wait(c, m) = (condvar(c)[0].wait(mutex(m)); 0)
+    def pthread_cond_wait(c, m) = (condvar(c)[0].wait(mutex(m).m); 0)
 
     def pthread_cond_timedwait(c, m, time)
       cond, clock = condvar(c)
-      mem, at = time.place
-      sec, nsec = mem.bytes(at, 16).pack("C*").unpack("qq")
-      left = sec + nsec / 1e9 - Process.clock_gettime(clock)
-      cond.wait(mutex(m), left) if left > 0
-      Process.clock_gettime(clock) < sec + nsec / 1e9 ? 0 : LATE
+      sec, nsec = span(time)
+      return Errno::EINVAL::Errno unless nsec.between?(0, 999_999_999)
+      left = -> { sec + nsec / 1e9 - Process.clock_gettime(clock) }
+      cond.wait(mutex(m).m, left.()) if left.() > 0
+      left.() > 0 ? 0 : LATE
     end
+
+    def pthread_cond_timedwait_relative_np(c, m, time)
+      sec, nsec = span(time)
+      return Errno::EINVAL::Errno unless nsec.between?(0, 999_999_999)
+      till = Process.clock_gettime(Process::CLOCK_MONOTONIC) + sec + nsec / 1e9
+      condvar(c)[0].wait(mutex(m).m, sec + nsec / 1e9) if sec + nsec > 0
+      Process.clock_gettime(Process::CLOCK_MONOTONIC) < till ? 0 : LATE
+    end
+
+    def span(time)
+      mem, at = time.place
+      mem.bytes(at, 16).pack("C*").unpack("qq")
+    end
+
+    # C would see another lock each time.
+    LEFT_OUT = /\A(pthread_(mutex|cond|rwlock|spin|barrier|once)(_|\z)|os_unfair_lock_|sem_(init|wait|trywait|timedwait|post|getvalue|destroy)\z)/
   end
 
   class << self
@@ -2579,7 +2912,7 @@ module Rust
     def ffi_at(addr, args, ret)
       raise Unsupported, "this is not a pointer to a function" if addr < 4096
       load_fiddle
-      (@ffi ||= {})[addr] ||= Foreigner.new(Fiddle::Function.new(addr, args.map { |a| ffi_type(a) }, ffi_type(ret)), args, ret)
+      (@ffi ||= {})[addr] ||= Foreigner.new(Fiddle::Function.new(addr, args.map { |a| ffi_type(a) }, ffi_type(ret)).then { |f| defined?(LastError) ? LastError.watch(f) : f }, args, ret)
     end
 
     # A variable of a library in C that this process has loaded.
@@ -2594,10 +2927,11 @@ module Rust
     end
 
     def ffi(name, args, ret, own = nil)
-      return (@ffi ||= {})[name] ||= Pthread.new(name) if name.start_with?("pthread_") && Pthread.method_defined?(name)
       # (Two declarations of one function may differ in the types.)
       known = (@ffi ||= {})[name]
       return known if known && !own && known.takes?(args, ret)
+      return @ffi[name] = Pthread.new(name) if name.start_with?("pthread_", "os_unfair_lock_") && Pthread.method_defined?(name)
+      raise Unsupported, "`#{name}`, which C would have to see the lock itself for" if Pthread::LEFT_OUT.match?(name)
       made = @ffi[[name, args, ret, own]] ||= [*args, ret].any?(Type) ? ByValue.new(name, args, ret, own) : Foreigner.new(ffi_function(name, args, ret, own), args, ret)
       own ? made : @ffi[name] ||= made
       made
@@ -2679,7 +3013,7 @@ module Rust
     def renew(place, x)
       return place.replace(x) if place.respond_to?(:replace)
       raise Unsupported, "a pointer to a `#{place.class.name.delete_prefix("Rust::")}` that something else has taken the place of" unless x.instance_of?(place.class)
-      x.instance_variables.each { |iv| place.instance_variable_set(iv, x.instance_variable_get(iv)) unless iv.start_with?("@mem") || iv.equal?(:@part) }
+      x.instance_variables.each { |iv| place.instance_variable_set(iv, x.instance_variable_get(iv)) unless iv.start_with?("@Mem") || iv.equal?(:@Part) }
       place
     end
 
@@ -2727,9 +3061,9 @@ module Rust
 
     def map?(x) = [::Hash, HashTable, Set, HashTableSet, BTreeMap, BTreeSet, BinaryHeap].any? { |c| c === x }
     # (What is only shown of a map, or of a list on the heap, goes with that.)
-    def pointed?(x, heap = false) = x.instance_variables.any? { |iv| iv.equal?(:@buffer) || iv.equal?(:@mems) ? !heap && x.is_a?(::Array) : iv.start_with?("@mem") }
+    def pointed?(x, heap = false) = x.instance_variables.any? { |iv| iv.equal?(:@buffer) || iv.equal?(:@Mems) ? !heap && x.is_a?(::Array) : iv.start_with?("@Mem") }
     # Does somebody point to something in this map?
-    def shown?(x) = x.instance_variable_defined?(:@mems) || x.instance_variables.any? { |iv| (l = x.instance_variable_get(iv)).is_a?(::Array) && l.instance_variable_defined?(:@buffer) }
+    def shown?(x) = x.instance_variable_defined?(:@Mems) || x.instance_variables.any? { |iv| (l = x.instance_variable_get(iv)).is_a?(::Array) && l.instance_variable_defined?(:@buffer) }
 
     # `&raw mut list[i]`
     def element(list, i, type, whole = nil)
@@ -2750,7 +3084,7 @@ module Rust
       return None if i >= list.size
       p, x = Ptr.items(list, type).add(i), list[i]
       return Some[p.linked] unless x.is_a?(Enum)
-      Mem.of(x, :@mem) { Mem.new(nil, type.align, x).tap { |m| m.slots[0] = [type, Cell.new(x)] } }.home = [p.mem, p.at] unless x.unit?
+      Mem.of(x, :@Mem) { Mem.new(nil, type.align, x).tap { |m| m.slots[0] = [type, Cell.new(x)] } }.home = [p.mem, p.at] unless x.unit?
       Some[x]
     end
 
@@ -2889,6 +3223,9 @@ module Rust
       bytes_of(s).tap { |b| self.lent = [s, s.byteslice(0..), b, Mem.string(s)] if s.bytesize > 256 }
     end
 
+    # Is there no room in this list for more than what is in it? Then it is as long as it will ever be, where it is.
+    def full?(list) = defined?(Growth) ? list.frozen? || list.full? : false
+
     def place_text(whole, text, at)
       return text if text.equal?(whole)
       text = text.dup if text.frozen?
@@ -3025,6 +3362,7 @@ module Rust
       if to.instance_of?(ArrayType) && to.item.whole && from.size == to.size && (image = from.image(x))
         return to.item.unpacked(image)
       end
+      from.met(x) if from.size == 0
       Mem.alloc(from.size, from.align, from => x).load(0, to).then { |y| y.frozen? && to.in_place? ? y.deep_dup : y }
     end
 

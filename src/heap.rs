@@ -196,7 +196,7 @@ pub fn check(cx: &Cx, of: &Callee, body: &Block, testing: bool) {
 }
 
 fn check_call(sig: &Sig, line: usize) {
-    let quiet = sig.user && (sig.rb.is_empty() || sig.rb.starts_with("Rust.ffi(")) || ["std::process::abort", "std::process::exit", "std::heap::told", "panicking"].contains(&sig.name.as_str()) || ["std::System", "std::heap::GlobalAlloc", "std::Allocator"].contains(&sig.owner.as_str()) || sig.owner.starts_with("Atomic") || QUIET.contains(&sig.owner.as_str()) && !LOUD.contains(&sig.name.as_str());
+    let quiet = sig.user && (sig.rb.is_empty() || sig.rb.starts_with("Rust.ffi(") || sig.rb.starts_with("Rust::CHeap.") || sig.rb.starts_with("Rust::ThreadEnd.")) || ["std::process::abort", "std::process::exit", "std::heap::told", "panicking"].contains(&sig.name.as_str()) || ["std::System", "std::heap::GlobalAlloc", "std::Allocator"].contains(&sig.owner.as_str()) || sig.owner.starts_with("Atomic") || QUIET.contains(&sig.owner.as_str()) && !LOUD.contains(&sig.name.as_str());
     if !quiet {
         refuse(line, &format!("nobody has looked whether `{}` of {} asks it", sig.name, if sig.owner.is_empty() { "std" } else { &sig.owner }));
     }

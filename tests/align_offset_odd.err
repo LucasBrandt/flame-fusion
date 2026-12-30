@@ -1,0 +1,10 @@
+
+thread 'main' panicked at std:core/src/ptr/const_ptr.rs:1306:13:
+align_offset: align is not a power-of-two
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at std:core/src/ptr/const_ptr.rs:1306:13:
+align_offset: align is not a power-of-two
+
+thread 'main' panicked at std:core/src/ptr/non_null.rs:1285:13:
+align_offset: align is not a power-of-two

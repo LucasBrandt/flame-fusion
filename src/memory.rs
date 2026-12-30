@@ -146,7 +146,7 @@ impl Gen {
         if !simple.is_empty() {
             return format!("Rust::T::{}", simple);
         }
-        let words = shown.replace("*mut", "Ptr").replace("&mut", "Mut").replace('&', "Ref ").replace('[', "Slice ").replace("()", "Unit");
+        let words = shown.replace('!', "Never").replace("*mut", "Ptr").replace("&mut", "Mut").replace('&', "Ref ").replace('[', "Slice ").replace("()", "Unit");
         let mut name = capital(&words.replace("crate::", ""));
         let builtin = ["U8", "I8", "U16", "I16", "U32", "I32", "U64", "I64", "Usize", "Isize", "F32", "F64", "U128", "I128", "Bool", "Char", "Unit", "Str"];
         let base = name.clone();
@@ -325,6 +325,9 @@ impl Gen {
             };
             let mut variants = Vec::new();
             for (i, v) in e.variants.iter().enumerate() {
+                if layout.tags[i].is_none() && layout.variants[i].never && !layout.never {
+                    continue; // whatever has no number of its own is the variant that there can be
+                }
                 let types = self.cx.fields_of(&e.generics, &args, &v.fields);
                 let number = match &layout.tags[i] {
                     Some(k) => k.to_string(),

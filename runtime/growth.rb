@@ -24,6 +24,8 @@ module Rust
       c > 0 ? [c < 8 ? 8 : c, c < 4 ? 4 : c, c] : [-c, -c, -c]
     end
 
+    def full? = @caps.nil? || @caps.is_a?(::Integer) && @caps.abs == held && !@caps.between?(1, 7)
+
     # Before something leaves: there is room for it afterwards, too.
     def pin = @caps || (@caps = -(@least = held))
 

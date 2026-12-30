@@ -400,6 +400,18 @@ impl Gen {
         is_word(text.trim_start_matches('@')) || is_digits(&text) || self.steady.contains(&text)
     }
 
+    // An argument as C gets it: a reference is a pointer to it, and what is in a MaybeUninit comes without.
+    fn for_c(&mut self, x: String, t: &Ty) -> String {
+        match t {
+            Ty::Ref(to) | Ty::RefMut(to) => format!("Rust::Ptr.of({}, {})", x, self.type_ref(to)),
+            Ty::Con(n, inner) if n == "MaybeUninit" || n == "ManuallyDrop" => {
+                let x = format!("Rust.reinterpret({}, {}, {})", x, self.type_ref(t), self.type_ref(&inner[0]));
+                self.for_c(x, &inner[0])
+            }
+            _ => x,
+        }
+    }
+
     // `Rust.ffi("div", [:i32, :i32], :by_value).call(a, b)`, with what C has to know of the struct.
     fn by_value(&mut self, sig: &Sig) -> Sig {
         let mut parts = sig.rb.split(":by_value").map(|s| s.to_string());
@@ -416,8 +428,11 @@ impl Gen {
     }
 
     pub(super) fn fill(&mut self, sig: &Sig, recv: &str, callee: &Callee, args: &Vec<String>, ret: &Ty) -> String {
-        if sig.rb.starts_with("Rust.ffi(\"pthread_") {
-            self.wants_low = true; // a lock is where it is
+        if sig.rb.starts_with("Rust.ffi(\"pthread_") || sig.rb.starts_with("Rust::CHeap.") || sig.rb.starts_with("Rust::ThreadEnd.") {
+            self.wants_low = true; // a lock is where it is, and memory has to be somewhere
+        }
+        if sig.name == "raw_get" && sig.owner == "UnsafeCell" {
+            self.wants_low = true; // any pointer may have been made one to a cell
         }
         if sig.rb.starts_with("Rust.ffi(") && !self.cx.low {
             // What C is to look at, or gives back, has to be in memory.
@@ -426,6 +441,13 @@ impl Gen {
             let sig = self.by_value(sig);
             return self.fill(&sig, recv, callee, args, ret);
         }
+        let for_c: Vec<String>;
+        let args = if self.cx.low && sig.rb.starts_with("Rust.ffi(") {
+            for_c = args.iter().zip(&sig.params).map(|(x, t)| self.for_c(x.clone(), t)).collect();
+            &for_c
+        } else {
+            args
+        };
         if let Some(why) = sig.rb.strip_prefix('?') {
             die(self.line, &format!("cannot call `{}`: {} is not supported", sig.name, why));
         }
@@ -1021,15 +1043,19 @@ impl Gen {
     fn with_more(&mut self, sig: &Sig, args: &Vec<Expr>, vals: &Vec<String>, line: usize) -> String {
         let n = sig.params.len();
         let more: Vec<String> = args[n..].iter().map(|a| {
-            let t = self.own_ty(a);
+            let t = self.exact_ty(a);
             match c_kind(&t) {
+                _ if is_borrow(&t) => ":ptr".to_string(),
                 Some(k) => format!(":{}", k),
                 None => die(line, &format!("cannot pass a `{}` for the `...` of a C function", show(&t))),
             }
         }).collect();
         let (Some(end), Some(call)) = (sig.rb.find("], :"), sig.rb.find(").call(")) else { die(line, &format!("too many arguments for `{}`", sig.name)) };
         let own = &sig.rb[..end];
-        let slots: Vec<&str> = vals.iter().map(|v| v.as_str()).collect();
+        let slots: Vec<String> = vals.iter().enumerate().map(|(i, v)| {
+            let t = if i < n { sig.params[i].clone() } else { self.exact_ty(&args[i]) };
+            if self.cx.low { self.for_c(v.clone(), &t) } else { v.clone() }
+        }).collect();
         let tail = if sig.rb.ends_with(".cast($Lr)") { format!(".cast({})", self.type_ref(&strip(&sig.ret))) } else { String::new() };
         format!("{}{}{}{}, {}).call({}){}", own, if own.ends_with('[') { "" } else { ", " }, more.join(", "), &sig.rb[end..call], n, slots.join(", "), tail)
     }
@@ -1134,7 +1160,15 @@ impl Gen {
                 let names: Vec<String> = (0..a.len()).map(|i| format!("a{}", i)).collect();
                 let given: Vec<String> = names.iter().enumerate().map(|(i, n)| self.seen_as(n, &b[i], &a[i])).collect();
                 let made = self.seen_as(&format!("f.({})", given.join(", ")), &r, &s);
-                return format!("{}.then {{ |f| ->({}) {{ {} }} }}", atom(x), names.join(", "), made);
+                let made = format!("->({}) {{ {} }}", names.join(", "), made);
+                return format!("{}.then {{ |f| {} }}", atom(x), if self.cx.low { format!("Rust::Mem.same_code(f, {})", made) } else { made });
+            }
+        }
+        // The same for one that may be null.
+        if let (Ty::Con(n, a), Ty::Con(m, b)) = (from, to) {
+            if n == "Option" && m == "Option" && matches!((peel(&a[0]), peel(&b[0])), (Ty::Fn(_, _), Ty::Fn(_, _))) {
+                let made = self.transmute("g", &a[0], &b[0]);
+                return if made.starts_with("g.then") { format!("{}.map {{ |g| {} }}", atom(x), made) } else { x.to_string() };
             }
         }
         // `Vec<MaybeUninit<T>>` as `Vec<T>`, or a reference to one.
@@ -1149,11 +1183,11 @@ impl Gen {
         }
         let mut parts = Vec::new();
         for t in [from, to] {
-            if is_borrow(t) || is_held(t) {
+            let many = !is_borrow(t) && !is_held(t) && !crate::memory::is_box(t) && con_name(t) == "Array";
+            let item = if many { payload(t)[0].clone() } else { t.clone() };
+            if is_borrow(&item) || is_held(&item) || crate::memory::is_box(&item) {
                 continue; // `transmute(&n)` is about where n is
             }
-            let many = con_name(t) == "Array";
-            let item = if many { payload(t)[0].clone() } else { t.clone() };
             let n = con_name(&item);
             if (is_int(&n) && int_bits(&n) < 128) || ["f32", "f64"].contains(&n.as_str()) {
                 parts.push(format!(":{}, {}", n, many));

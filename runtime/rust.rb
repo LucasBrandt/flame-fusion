@@ -408,8 +408,8 @@ module Rust
 
   # The clones of an enum that nobody changes from the inside. Who moves a part out of one asks whether there are any.
   module SharedClones
-    def deep_dup = frozen? ? self : (@shared = true; self)
-    def shared? = @shared || frozen?
+    def deep_dup = frozen? ? self : (@Shared = true; self)
+    def shared? = @Shared || frozen?
   end
 
   class Enum
@@ -919,7 +919,7 @@ module Rust
     # Another one takes this one's place, with whatever it knows of borrows and locks. (Where it is stays the same.)
     def replace(other)
       return tap { self.v = other.v } unless other.instance_of?(self.class)
-      other.instance_variables.each { |iv| instance_variable_set(iv, other.instance_variable_get(iv)) unless iv.equal?(:@mem) || iv.equal?(:@part) }
+      other.instance_variables.each { |iv| instance_variable_set(iv, other.instance_variable_get(iv)) unless iv.equal?(:@Mem) || iv.equal?(:@Part) }
       self
     end
 
@@ -1874,8 +1874,8 @@ module Rust
     def replace(other)
       other = other.instance_variable_get(:@it) while other.is_a?(ByRef::Replaced)
       if other.instance_of?(self.class) && singleton_methods(false).empty? && other.singleton_methods(false).empty?
-        (instance_variables - other.instance_variables).each { |iv| remove_instance_variable(iv) unless iv.start_with?("@mem") || iv.equal?(:@part) }
-        other.instance_variables.each { |iv| instance_variable_set(iv, other.instance_variable_get(iv)) unless iv.start_with?("@mem") || iv.equal?(:@part) }
+        (instance_variables - other.instance_variables).each { |iv| remove_instance_variable(iv) unless iv.start_with?("@Mem") || iv.equal?(:@Part) }
+        other.instance_variables.each { |iv| instance_variable_set(iv, other.instance_variable_get(iv)) unless iv.start_with?("@Mem") || iv.equal?(:@Part) }
       else
         @it = other.clone
         extend(ByRef::Replaced)
@@ -5160,6 +5160,11 @@ module Rust
     end
 
     def aim(base, at) = (@base, @at = base, at; self)
+    def window = [@base, @at]
+    def setbyte(i, b)
+      super
+      @base.is_a?(::String) ? @base.setbyte(@at + i, b) : @base[@at + i] = b
+    end
     def dup = ::String.new(self) # which is part of nothing
 
     def replace(text)
@@ -5180,6 +5185,7 @@ module Rust
     end
     alias fetch []
     def size = @s.bytesize
+    def swap(i, j) = (self[i], self[j] = self[j], self[i]; nil)
     def slice_at(range) = @s.byteslice(range)&.bytes
     def ref_at(i) = IndexRef.new(self, i)
   end
@@ -5362,6 +5368,7 @@ module Rust
         finish(run(body))
       ensure
         LocalKey.finish
+        ThreadEnd.finish if defined?(ThreadEnd)
       end
     end
 
@@ -5494,6 +5501,29 @@ module Rust
   end
 
   # A thread_local!. Values that need dropping go when their thread ends, last one first.
+  # C's errno, for programs that look at it. Every thread has one. Ruby's own system calls change the real one all the time,
+  # so it only has what the program left there while a C function runs.
+  module LastError
+    def self.cell = Thread.current.thread_variable_get(:last_error) || Cell.new(0).tap { |c| Thread.current.thread_variable_set(:last_error, c) }
+    def self.place = Ptr.of(cell, T::I32)
+    def self.failed(e) = (cell.v = e.errno)
+
+    def self.real
+      Thread.current.thread_variable_get(:real_error) || begin
+        @where ||= Rust.ffi_raw(RUBY_PLATFORM.include?("darwin") ? "__error" : "__errno_location", [], :ptr, nil)
+        @where.call.tap { |p| Thread.current.thread_variable_set(:real_error, p) }
+      end
+    end
+
+    def self.watch(f)
+      lambda do |*args|
+        c = cell
+        real[0, 4] = [c.v].pack("l")
+        f.call(*args).tap { c.v = Fiddle.last_error }
+      end
+    end
+  end
+
   class LocalKey
     def self.table
       t = ::Thread.current
@@ -5501,6 +5531,7 @@ module Rust
     end
 
     def self.finish
+      ThreadEnd.run_first if defined?(ThreadEnd)
       t = table
       while (key = t.keys.reverse.find { |k| k.drops && t[k] != :gone })
         v, t[key] = t[key], :gone
@@ -7097,6 +7128,7 @@ module Rust
     # C's `float` and `bool` are other things to Fiddle than they are here.
     def ffi_function(name, args, ret, own)
       f = ffi_raw(name, args, ret, own)
+      f = LastError.watch(f) if defined?(LastError)
       return f unless ret == :f32 || ret == :bool || args.include?(:bool)
       lambda do |*given|
         out = f.call(*given.map { |x| true.equal?(x) ? 1 : false.equal?(x) ? 0 : x })
@@ -7137,6 +7169,7 @@ module Rust
     LOCALS = {}.compare_by_identity
 
     def exit(code)
+      ThreadEnd.run_first if defined?(ThreadEnd)
       LocalKey.finish if defined?(LocalKey)
       begin
         $stdout.flush

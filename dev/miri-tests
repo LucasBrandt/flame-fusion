@@ -1,0 +1,181 @@
+#!/usr/bin/env ruby
+# Runs the programs of Miri's own test suite that are meant to run (src/tools/miri/tests/pass in rustc's repository, and
+# pass-dep, which is those that use crates) through Verneuil. They are about memory: raw pointers, unions, transmutes, layouts, atomics, the order in which things are dropped.
+#
+#   dev/miri-tests                everything; prints a summary and what changed against dev/miri-tests.failing
+#   dev/miri-tests union zst      only tests whose path contains one of these; prints each failure
+#   dev/miri-tests -u             everything, and rewrites dev/miri-tests.failing; a test that passes on main is not added, but named
+#   dev/miri-tests -l             like the first, but does not fetch the tests: exits with 3 if they are not here
+#   dev/miri-tests -s union.rs    where that test is, and how it is compiled
+#   dev/miri-tests -k             which programs do not count, and why
+#
+# What counts is a program that this rustc, a stable one, builds, and that exits as it should; then stdout, stderr and the exit
+# code are compared with those of rustc's binary, not with what Miri would say. From one that uses unstable features
+# dev/prune.rb takes what stable Rust does not have, in `main` statement by statement; it counts if half of its text is left.
+# What only Miri has (`miri_print_borrow_state`) is not there to be linked, so such a program does not count. That is found out once for each
+# rustc and kept in the main repository's target/. Some of these use files and sockets, so all run in a sandbox (dev/insides.sb).
+require_relative "units"
+require_relative "prune"
+
+FORMAT = "1" # of what is cached
+FOLDER = "src/tools/miri/tests"
+FEATURE = /^[ \t]*#!\[(?:cfg_attr\((?:[^()]|\([^()]*\))*,\s*)?feature\([^()]*\)\)?\]/n
+
+unless Comparison::CAN_LOCK
+  puts "there is no sandbox-exec to run these in"
+  exit 3
+end
+here, update, show, left_out = %w[-l -u -s -k].map { |o| !!ARGV.delete(o) }
+fetch("#{FOLDER}/pass", "#{FOLDER}/pass-dep", "#{FOLDER}/deps", "#{FOLDER}/utils", here:)
+STABLE = File.join(MAIN, "target/miri-tests-reference/#{VERSION}-#{FORMAT}")
+
+# What Miri's tests have in the way of crates (tests/deps/Cargo.toml), but for those that they have for Linux and Windows only. cargo builds
+# them once, in `home`; the compiler gets a package with those that a program mentions, so that it reads no others.
+class Crates
+  USED = { "libc" => '"0.2"', "num_cpus" => '"1.10.1"', "page_size" => '"0.6"', "tempfile" => '"3"', "cross-crate-items" => nil,
+           "futures" => '{ version = "0.3.0", default-features = false, features = ["alloc", "async-await"] }',
+           "getrandom_01" => '{ package = "getrandom", version = "0.1" }', "getrandom_02" => '{ package = "getrandom", version = "0.2", features = ["js"] }',
+           "getrandom_03" => '{ package = "getrandom", version = "0.3" }' }.freeze
+  ENV["VERNEUIL_HOME"] ||= File.join(MAIN, "target/programs/cache")
+
+  # `here`: without the network.
+  def initialize(tests, src, here: false)
+    @here = here
+    @home = File.join(tests, "deps")
+    @names = USED.keys.select { |n| src.match?(/\b#{n.tr("-", "_")}(::|;)/) }
+  end
+
+  def self.package(home, dir, crates)
+    FileUtils.mkdir_p(File.join(dir, "src"))
+    File.write(File.join(dir, "Cargo.toml"), "[package]\nname = \"tests\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\n#{crates.map { |n| "#{n} = #{USED[n] || "{ path = \"#{File.join(home, n)}\" }"}\n" }.join}[workspace]\n")
+    File.write(File.join(dir, "src/main.rs"), "fn main() {}\n")
+    FileUtils.cp(File.join(home, "Cargo.lock"), dir)
+    dir
+  end
+
+  def self.build(home)
+    dir = package(home, File.join(home, "all"), USED.keys)
+    said, err, status = Open3.capture3({ "CARGO_TARGET_DIR" => File.join(home, "target") }, "cargo", "build", "-q", "--message-format=json", chdir: dir)
+    abort "cannot build the crates of Miri's tests: #{err}" unless status.success?
+    built = said.lines.map { |l| JSON.parse(l) }.select { |m| m["reason"] == "compiler-artifact" }
+    files = built.to_h { |m| [m["package_id"], m["filenames"].find { |f| f.end_with?(".rlib") }] }
+    found = USED.keys.to_h do |name|
+      package, version = name.match(/\A(.*?)(?:_0(\d))?\z/).captures
+      id = files.keys.find { |k| k.match?(/[#\/]#{package}[#@]#{"0\\.#{version}\\." if version}/) }
+      [name.tr("-", "_"), files[id]&.delete_prefix("#{home}/") || abort("no #{name}")]
+    end
+    places = built.flat_map { |m| m["filenames"] }.map { |f| File.dirname(f).delete_prefix("#{home}/") }.uniq
+    File.write(File.join(home, "found.json"), JSON.dump([found, places]))
+  end
+
+  def externs
+    return [] if @names.empty?
+    found, places = JSON.parse(File.read(File.join(@home, "found.json")))
+    @names.flat_map { |n| ["--extern", "#{n.tr("-", "_")}=#{File.join(@home, found[n.tr("-", "_")])}"] } + places.flat_map { |dir| ["-L", "dependency=#{File.join(@home, dir)}"] }
+  end
+
+  # The part of the plan that is before the program itself, as bin/verneuil-cargo of this checkout makes it.
+  def self.plans = @plans ||= {}
+
+  def plan
+    return if @names.empty?
+    Crates.plans[@names] ||= begin
+      dir = Crates.package(@home, File.join(ROOT, "target/miri-tests/crates", @names.join("-")), @names)
+      text, err, status = Open3.capture3({ "VERNEUIL" => NATIVE }, "ruby", File.join(ROOT, "bin/verneuil-cargo"), "plan", "--build-code", *("--offline" if @here), dir)
+      abort "no plan for #{@names.join(", ")}: #{err}" unless status.success?
+      lines = text.lines(chomp: true)
+      lines[lines.index { |l| l.start_with?("crate ") }...lines.rindex { |l| l.start_with?("crate ") }]
+    end
+  end
+end
+
+# [[name, unit], ..] of what is meant for this machine. Most revisions are about how Miri goes about it: only what the program can
+# see, or rustc itself, makes another test.
+def programs(tests)
+  Dir[File.join(tests, "pass{,-dep}/**/*.rs")].sort.flat_map do |file|
+    src = File.read(file, encoding: "UTF-8").scrub
+    seen = []
+    (directives(src).to_h["revisions"]&.split || [nil]).filter_map do |rev|
+      d = directives(src, rev).group_by(&:first).transform_values { |all| all.flat_map { |_, v| v.to_s.sub(/#.*/, "").split } }
+      fits = ->(words) { words.any? { |w| HOST.include?(w) || TRAITS.include?(w) } }
+      next if %w[only-target only-host].any? { |n| d[n] && !fits[d[n]] } || %w[ignore-target ignore-host].any? { |n| d[n] && fits[d[n]] }
+      unit = Unit.new(file, rev, edition: "2021")
+      unit.flags.reject! { |f| f.start_with?("-Z") }
+      unit.externs = Crates.new(tests, src).externs
+      told = src.gsub(%r{//.*}, "").match?(/\bcfg\w*!?\([^\n]*\b#{Regexp.escape(rev)}\b/) if rev
+      same = [unit.flags - ["--cfg", rev], told && rev]
+      next if seen.include?(same)
+      seen << same
+      ["#{file.delete_prefix("#{tests}/")}#{"##{rev}" if told}".delete_prefix("pass/"), unit]
+    end
+  end
+end
+
+# A copy of all the tests, as far as stable Rust goes; `left-out` says what is not there.
+def prepare(ui)
+  FileUtils.mkdir_p(File.dirname(STABLE))
+  fresh = "#{STABLE}.#{Process.pid}"
+  FileUtils.cp_r(File.join(SOURCE, FOLDER), fresh)
+  Crates.build("#{fresh}/deps")
+  list = programs(fresh).uniq { |_, u| u.path }
+  said = ui.pool(list, Slots::COUNT) do |id, unit|
+    Dir.mktmpdir do |dir|
+      dir = File.realpath(dir)
+      FileUtils.cp_r(File.join(fresh, "utils"), dir)
+      copy = File.join(dir, unit.path.delete_prefix("#{fresh}/"))
+      FileUtils.mkdir_p(File.dirname(copy))
+      text = File.binread(unit.path)
+      File.binwrite(copy, text)
+      command = ["rustc", "--edition", unit.edition, "-A", "warnings", *unit.flags, *unit.externs]
+      next [id] if Comparison.run(*command, copy, "-o", "#{dir}/out")[2] == 0
+      File.binwrite(copy, text.gsub(FEATURE) { |m| m.gsub(/[^\n]/n, " ") })
+      cut = Prune.new(dir, copy, command, apart: "main")
+      why = cut.run("#{dir}/out")
+      why = "#{$1} is not there to be linked" if why&.match(/Undefined symbols.*?"_(\w+)/m)
+      left = File.binread(copy)
+      why ||= "nothing left of main" if cut.gone.any? && left.match?(/fn main\(\)[^{;]*\{\s*(#[^\n]*\s*)*\}/n)
+      sizes = [left, text.gsub(FEATURE, "")].map { |t| t.gsub(%r{//[^\n]*|\s}n, "").size }
+      why ||= "only #{sizes.join(" of ")} bytes left" if sizes[0] * 2 < sizes[1]
+      why ||= "it needs changes in utils" unless system("diff", "-rq", "#{fresh}/utils", "#{dir}/utils", out: File::NULL)
+      [id, why, cut.gone.map { |_, what, where, name| "#{where} #{name}: #{what}" }, why ? nil : left]
+    end
+  end
+  notes = said.filter_map do |(_, unit), why, gone, text|
+    path = unit.path
+    File.binwrite(path, text) if text
+    File.delete(path) if why
+    id = path.delete_prefix("#{fresh}/")
+    why ? "#{id} #{why.strip.lines.grep(/\S/).first(1).join.strip}" : ("#{id} without #{gone.join("; ")}" if gone)
+  end
+  File.write(File.join(fresh, "left-out"), notes.join("\n") + "\n")
+  File.rename(fresh, STABLE)
+end
+
+ui = Comparison.new("miri-tests", how: :locked)
+unless File.directory?(STABLE)
+  if here
+    puts "nobody has asked rustc about them yet: dev/miri-tests without -l does"
+    exit 3
+  end
+  prepare(ui)
+end
+puts File.read(File.join(STABLE, "left-out")) if left_out
+list = programs(STABLE)
+list.select! { |id, _| ARGV.any? { |f| id.include?(f) } } unless ARGV.empty?
+if show
+  list.each { |_, u| puts "#{u.path} --edition #{u.edition} #{[*u.flags, *u.externs].join(" ")}".strip }
+  exit
+end
+
+list.map! do |id, unit|
+  unit.crates = Crates.new(STABLE, unit.src, here:).plan
+  build = ->(who, out) { who == :rustc ? unit.rustc(File.dirname(out), out) : unit.verneuil(out) }
+  utils = unit.src.include?("utils/mod.rs") ? File.read(File.join(STABLE, "utils/mod.rs")) : ""
+  key = Digest::SHA256.hexdigest([FORMAT, VERSION, unit.everything, utils].inspect)[0, 24]
+  Example.new(id:, src: unit.src, key:, codes: [0], env: {}, args: [], varies: [], build:)
+end
+if left_out
+  list.each { |x| puts "#{x.id} does not exit as it should, as this rustc builds it" if ui.useless?(x) }
+  exit
+end
+exit(ui.report(list, whole: ARGV.empty?, update:))

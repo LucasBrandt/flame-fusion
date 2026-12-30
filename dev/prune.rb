@@ -134,6 +134,23 @@ class Prune
       nil
     end
 
+    # From where to where the statement around `from..to` goes, in the function that is this item; nil if there is none.
+    def statement(item, from, to)
+      at = @tokens.index { |t| t.from >= item.from && t.text == "{" && t.close && @tokens[t.close].to == item.to } or return
+      first = k = at + 1
+      while k < @tokens[at].close
+        t = @tokens[k]
+        k = t.close if t.close
+        after = @tokens[k + 1].text
+        block = t.text == "{" && t.close && (first == @tokens.index(t) || %w[if match for while loop unsafe fn struct enum impl trait mod].include?(@tokens[first].text) || @tokens[first].text.start_with?("'"))
+        if t.text == ";" || k + 1 == @tokens[at].close || (block && !%w[else . ?].include?(after))
+          return [@tokens[first].from, @tokens[k].to] if @tokens[first].from <= from && to <= @tokens[k].to
+          first = k + 1
+        end
+        k += 1
+      end
+    end
+
     # Doc comments go along with what they are about.
     def blank(from, to)
       from = $~.begin(0) if @text.byteslice(0, from).match(%r{^[ \t]*(?:///[^\n]*\n\s*)+\z}n)
@@ -145,8 +162,10 @@ class Prune
 
   attr_reader :gone
 
-  # `command` is rustc without what to write; `root` the crate's first file; `dir` holds all there is of it.
-  def initialize(dir, root, command)
+  # `command` is rustc without what to write; `root` the crate's first file; `dir` holds all there is of it. Of the function
+  # called `apart` only single statements go.
+  def initialize(dir, root, command, apart: nil)
+    @apart = apart
     @dir, @root, @command, @gone = File.realpath(dir), root, command, []
     @sources = {}
   end
@@ -218,6 +237,11 @@ class Prune
     item = inside.find { |i| i.kind == "use" } if inside.first&.kind == "use"
     return part_of(src, item, from, to) if item
     item = fns.last
+    if @apart && item&.name == @apart
+      part = src.statement(item, from, to) if fns.size == 1
+      return [src, *part, "part of #{item.name}"] if part
+      item = fns[-2] || item
+    end
     owner = inside.find { |i| i.kind == "trait" || (i.kind == "impl" && i.name.include?(" for ")) }
     item = owner if owner && (item.nil? || owner.to - owner.from > item.to - item.from)
     item ||= inside.first

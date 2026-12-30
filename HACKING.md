@@ -387,7 +387,9 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
 - `$RUSTC` for build scripts is `bin/verneuil-rustc`, which knows its version and yes or no for a few snippets (`plain?`): autocfg asks
   whether there is a std, and crates leave half of themselves out if not. What a build script links (C or assembly, by the crate cc)
   is not there at run time: `Rust.ffi` finds what the process itself has, and fails loudly on anything else. C gets a copy of the memory that a
-  pointer leads to (`Foreigner`). A struct itself, which Fiddle cannot pass, goes by way of libffi (`ByValue`). Whoever has called C ends by C's `exit`,
+  pointer leads to, and of what the pointers in there lead to (`Foreigner`), so nothing that C keeps for later may be in it: locks, threads and
+  keys of pthreads are Ruby's own (`Pthread`, `ThreadEnd`), a lock that is not among them is refused, and what `malloc` returns is
+  memory like any other here (`CHeap`). C's errno is kept apart for programs that look at it (`LastError`). A struct itself, which Fiddle cannot pass, goes by way of libffi (`ByValue`). Whoever has called C ends by C's `exit`,
   which writes what C still has to print and calls what `atexit` was given.
 - What macros see is exact, because they can print it: `Tok.raw` and `Tok.gap` keep the spelling and
   spacing, brackets with the suffix `~` are groups nobody wrote, and `~0` are the ones only procedural
@@ -468,6 +470,7 @@ its top how it is called.
 | `tests/run` | Every program in `tests/`, each a fork of a compiler loaded once (`tests/hosted.rb`). `--full-too`: with the whole runtime as well. |
 | `dev/docs`, `dev/ui`, `dev/libtests` | The examples in std's documentation, rustc's own test suite, and the tests of core, alloc and std. Little finds wrong answers in the library as fast as the last one. |
 | `dev/books` | The examples in Rust's official books (the book, the reference, Rust by Example, the Rustonomicon, the edition guide, the error codes), read from an installed toolchain that has them. NOT RUN where none has. `VERNEUIL_FLAGS=--low dev/books` (or `--boxes`, `--named`, `--apart`) has to say the same. |
+| `dev/miri-tests` | The programs of Miri's own test suite that are meant to run: raw pointers, unions, layouts, threads, C. Those that stable rustc builds, in a sandbox (`dev/insides.sb`), against rustc's binaries. The crates that some need are built with cargo once, at the first run; NOT RUN where that has not been, and where there is no `sandbox-exec`. |
 | `dev/programs/check` | Programs that use well-known crates, against what cargo's do. A landing downloads nothing, and says NOT RUN of what lacks crates. |
 | `dev/crates --landing` | The test suites of real crates, all of `dev/crates.list` without the tests in `dev/crates.slow`: 9 of 10. No test may fail that `dev/crates.scores` of main does not list; what the time limit stops counts as nothing. |
 | `dev/breadth/check --landing` | A small program for each of the 150 most downloaded crates that nothing else here covers. What is right on main stays right, and nothing becomes wrong that was rejected. Writes `dev/breadth/scores`. Neither of these two downloads anything; they say NOT RUN too. |
@@ -513,7 +516,7 @@ documentation examples are easy ones, so also try the feature the way an awkward
 closures, `&mut`, and with values that have a `Drop`. Every chapter of the Rust reference has been gone through like that
 (`tests/reference_*`), and with a panic at each point in turn (`tests/panics_everywhere_*`).
 
-`bin/verneuil`, `dev/{docs,books,ui,libtests}.failing` and `dev/breadth/scores` are generated. Do not commit them; `dev/land` does, by amending your last commit. It takes
+`bin/verneuil`, `dev/{docs,books,ui,libtests,miri-tests}.failing` and `dev/breadth/scores` are generated. Do not commit them; `dev/land` does, by amending your last commit. It takes
 no warnings from rustc: what is not used any more goes.
 
 ### When something is wrong

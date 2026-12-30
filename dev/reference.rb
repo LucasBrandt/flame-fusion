@@ -1,4 +1,4 @@
-# What dev/docs, dev/books and dev/ui share: programs that are compiled by both rustc and Verneuil, and run.
+# What dev/docs, dev/books, dev/ui and dev/miri-tests share: programs that are compiled by both rustc and Verneuil, and run.
 # rustc's answers are cached, for every checkout, in the main repository's target/.
 require "digest"
 require "etc"
@@ -41,7 +41,9 @@ class Comparison
 
   attr_reader :work
 
-  def initialize(name, limit: 20)
+  # `how` runs the programs: `:run` or `:locked`.
+  def initialize(name, limit: 20, how: :run)
+    @how = how
     @cache = File.join(MAIN, "target/#{name}-reference")
     @work = File.join(ROOT, "target/#{name}")
     @failing = File.join(ROOT, "dev/#{name}.failing")
@@ -73,6 +75,14 @@ class Comparison
     end
     [out.force_encoding("UTF-8"), err.force_encoding("UTF-8").scrub, status]
   end
+
+  # The same for a program that may only write into a directory made for it, and talk to this machine: `insides.sb`. Without
+  # sandbox-exec (it comes with a Mac) nobody should call this.
+  def self.locked(env, *cmd, **opts)
+    run(env, "/bin/sh", "-c", 'export TMPDIR="$(pwd -P)"; exec /usr/bin/sandbox-exec -D "TMP=$TMPDIR" -f "$0" "$@"', LOCK, *cmd, **opts)
+  end
+  CAN_LOCK = File.executable?("/usr/bin/sandbox-exec")
+  LOCK = File.join(__dir__, "insides.sb")
 
   # The list of failures on main, as of where this branch left it: {id => why}. Whatever is not there
   # works on main, no matter what the list in this checkout says. Another suite is another matter.
@@ -179,6 +189,9 @@ class Comparison
     results.map { |i, r| r && [list[i], *r] }
   end
 
+  # Is it known that rustc does not build it, or that it does not exit as it should?
+  def useless?(x) = File.exist?(cached(x)) && File.read(cached(x)) == "null"
+
   private
 
   def order(id) = id.split(":").then { |f, n| [f, n.to_i, id] }
@@ -191,7 +204,9 @@ class Comparison
 
   # Runs it that often: [stdout, stderr, exit code], with nil for what varies.
   def outcome(x, bin, times)
-    seen = Array.new(times) { self.class.run(PLAIN_ENV.merge(x.env || {}), bin, *x.args, limit: @limit) }
+    seen = []
+    # (One that never ends does not get another chance.)
+    seen << self.class.send(@how, PLAIN_ENV.merge(x.env || {}), bin, *x.args, limit: @limit) while seen.size < times && seen.last&.last != 124
     3.times.map { |i| seen.map { |s| i == 1 ? settle(s[1]) : i == 0 && s[0].valid_encoding? ? in_order(s[0]) : s[i] }.uniq.then { |all| all.size == 1 ? all[0] : nil } }
   end
 
@@ -247,7 +262,7 @@ class Comparison
       return ["reject", err.include?("panicked at") ? "COMPILER PANIC #{err.lines[0, 3].join(" ").strip}" : err.lines.first.to_s.strip]
     end
     patience = @patient ? { limit: @limit * 5, rlimit_cpu: @limit } : { limit: @limit }
-    out, err, status = self.class.run(PLAIN_ENV.merge(x.env || {}), RbConfig.ruby, "--disable-gems", rb, *x.args, **patience)
+    out, err, status = self.class.send(@how, PLAIN_ENV.merge(x.env || {}), RbConfig.ruby, "--disable-gems", rb, *x.args, **patience)
     # Panics say where they happen, and the two programs are not in the same place.
     err = settle(err)
     out = in_order(out) if out.valid_encoding?
@@ -261,6 +276,6 @@ class Comparison
     end
     return ["ok", ""] if status == want[1] && same.all?
     return ["wrong", "stderr differs: #{first_difference(err, want[2])}"] if status == want[1] && same[0]
-    [err.match?(/\((Rust::Unsupported|NotImplementedError)\)$/) ? "refuse" : "wrong", status == want[1] ? "stdout differs: #{first_difference(out, want[0])}" : "exit #{status}: #{err.strip.gsub(/\s*\n\s*/, " | ").gsub(ROOT, "").gsub(%r{#{MAIN}/target/rust-(ui/tests/ui|std)/}, "")[0, 220]}"]
+    [err.match?(/\((Rust::Unsupported|NotImplementedError)\)$/) ? "refuse" : "wrong", status == want[1] ? "stdout differs: #{first_difference(out, want[0])}" : "exit #{status}: #{err.strip.gsub(/\s*\n\s*/, " | ").gsub(ROOT, "").gsub(%r{#{MAIN}/target/(rust-(ui/tests/ui|std)|miri-tests-reference/[^/]*)/}, "")[0, 220]}"]
   end
 end

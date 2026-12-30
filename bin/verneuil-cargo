@@ -353,7 +353,9 @@ module Registry
   def self.get(host, path, tag = nil)
     stop "https://#{host}#{path} is needed, but --offline was given" if offline
     tls? ? get_ruby(host, path, tag) : get_curl(host, path, tag)
-  rescue SocketError, SystemCallError, Timeout::Error, IOError => e
+  rescue Stop
+    raise
+  rescue StandardError => e # (whichever library it came from may not even be loaded)
     stop "cannot download https://#{host}#{path}: #{e.message}"
   end
 

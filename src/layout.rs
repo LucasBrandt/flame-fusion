@@ -603,7 +603,8 @@ impl Cx {
                 let count: usize = con_name(&args[1])[1..].parse().unwrap_or(0);
                 let inner = self.layout_in(&args[0], busy)?;
                 let niche = if count > 0 { inner.niche.clone() } else { None };
-                return Ok(Layout { size: inner.size * count, align: inner.align, niche, never: inner.never && count > 0, forced: inner.forced, ..Layout::default() });
+                let size = inner.size.checked_mul(count).filter(|n| *n <= isize::MAX as usize).ok_or("values of this type are too big for the target architecture")?;
+                return Ok(Layout { size, align: inner.align, niche, never: inner.never && count > 0, forced: inner.forced, ..Layout::default() });
             }
             "Cow" if !args.is_empty() => {
                 let of = peel(&args[0]);

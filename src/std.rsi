@@ -1506,7 +1506,7 @@ impl<T> UnsafeCell<T> {
     #[rb("Rust::UnsafeCell.new($1)")] fn from(x: T) -> UnsafeCell<T>;
     #[rb("Rust::CellView.new($1)")] fn from_mut<'a>(x: &'a mut T) -> &'a mut UnsafeCell<T>;
     #[rb("$0.swap($1)")] fn replace(&self, x: T) -> T;
-    #[low("Rust::Ptr.of($1.v, $L0)")] #[rb("$1.get_mut$M")] fn raw_get(p: *const UnsafeCell<T>) -> *mut T;
+    #[low("$1.cast($L0)")] #[rb("$1.get_mut$M")] fn raw_get(p: *const UnsafeCell<T>) -> *mut T;
     #[rb("$0.v")] fn as_ref_unchecked(&self) -> &T;
     #[rb("$0.get_mut$M")] fn as_mut_unchecked(&self) -> &mut T;
     #[rb("Rust::UnsafeCell.new($1)")] fn new(x: T) -> UnsafeCell<T>;
@@ -1910,7 +1910,7 @@ impl<T> Pointer_<T> {
     fn drop_in_place(self);
     #[rb("$0.swap($1)")] fn replace(self, x: T) -> T;
     #[rb("$0.swap_with($1)")] fn swap(self, o: Self);
-    fn align_offset(self, n: usize) -> usize;
+    #[at(align)] fn align_offset(self, n: usize) -> usize;
     #[rb("($0.addr % $0.type.align == 0)")] fn is_aligned(self) -> bool;
     #[rb("$0")] fn clone(&self) -> Self;
     #[rb("$0.len")] fn len(self) -> usize;
