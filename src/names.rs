@@ -249,11 +249,11 @@ pub const RUNTIME: [(&str, &str); 11] = [
     ("os", include_str!("../runtime/os.rb")),
 ];
 
-// Whether the runtime defines a method of this name anywhere.
+// Whether the runtime defines a method of this name anywhere. (Those of `heap` are its own business.)
 fn in_runtime(name: &str) -> bool {
     static NAMES: OnceLock<HashSet<&str>> = OnceLock::new();
     let names = NAMES.get_or_init(|| {
-RUNTIME.iter().flat_map(|(_, part)| part.split("def ").skip(1)).map(|rest| rest.trim_start_matches("self.")).map(|rest| &rest[..rest.find([' ', '(', '\n', '?', '!', '=', '.', ';', '[', '#', '<', '>', '+', '-', '*', '/', '%', '&', '|', '^', '~', '"', '`', ')', ',', ':']).unwrap_or(rest.len())]).collect()
+RUNTIME.iter().filter(|(name, _)| *name != "heap").flat_map(|(_, part)| part.split("def ").skip(1)).map(|rest| rest.trim_start_matches("self.")).map(|rest| &rest[..rest.find([' ', '(', '\n', '?', '!', '=', '.', ';', '[', '#', '<', '>', '+', '-', '*', '/', '%', '&', '|', '^', '~', '"', '`', ')', ',', ':']).unwrap_or(rest.len())]).collect()
     });
     names.contains(name)
 }
