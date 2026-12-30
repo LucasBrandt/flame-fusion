@@ -574,6 +574,6 @@ Each with a program that shows it. Take one out when it is fixed.
   only for Miri, says what this machine can do: whoever asks (`portable_atomic::AtomicU128::is_lock_free()`) is stopped (`Module::for_miri`).
 - A `&mut Holder<u8>` as a `&mut Holder<dyn Shape>` leaves the trait object in the Holder. Whoever goes on with the `u8` afterwards mostly
   stops with a NoMethodError.
-- `x = S { .. }` after `x` was moved away: here that is another object, somewhere else, and a pointer to the old `x` leads to where that went. (It
-  cannot take over the address, because a pointer may lead to the old one in a Box, say.) So it is for a map, a Cell or an iterator even if it was
-  not moved. Otherwise the new one is put where the old one was (`Gen::move_in`).
+- `x = S { .. }` puts the new one where the old one was (`Gen::move_in`), also after `x` was moved away while somebody had its address: what goes is
+  then a copy, and the place stays behind in the variable (`Renewed` in src/cuts.rs, `Rust.vacate` and `Rust.put`). Two cases are refused:
+  a pattern that takes all of such a variable (`match x { y => .. }`), and a map that is pointed to as well as something inside of it.

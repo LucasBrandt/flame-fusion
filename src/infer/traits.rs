@@ -163,7 +163,7 @@ impl Cx {
                             Some(h) => is_con(want, "_") || self.matches(want, &h, &mut HashMap::new()),
                         }
                     });
-                    let itself = args.is_empty() || OPERATORS[..20].contains(&n.as_str()) && args.iter().all(is_binding);
+                    let itself = args.is_empty() || OPERATORS.contains(&n.as_str()) && args.iter().all(is_binding);
                     let fits = if itself { self.has_with_itself(&t, n) } else { self.fits(&t, n, if n == "Future" { &none } else { &args }) };
                     // (A Box leads to what is in it, whether that leads anywhere or not.)
                     let leads = (n == "Deref" || n == "DerefMut") && is_mark(&self.raw(&t), "Box");
@@ -394,8 +394,12 @@ impl Cx {
             let (to, t) = (self.resolved(to), self.resolved(t));
             !has_var(&to) && !has_var(&t) || is_slice(&to) != is_slice(&t) || !self.matches(&to, &t, &mut HashMap::new())
         };
-        if is_dyn(own) && AUTO.contains(&trait_name) {
-            return self.is_marked(own, trait_name);
+        if let (true, Ty::Con(n, args)) = (AUTO.contains(&trait_name), own) {
+            if n == "Pin" {
+                return self.fits(&args[0], trait_name, &Vec::new()); // whether types are told apart or not
+            } else if n == "also" || is_dyn(own) {
+                return self.is_marked(own, trait_name);
+            }
         }
         let to = match (trait_name, &args[..]) {
             ("PartialEq" | "PartialOrd", [to]) if !has_blank(to) && sure(to) => Some(to),

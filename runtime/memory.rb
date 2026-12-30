@@ -581,7 +581,13 @@ module Rust
 
   class EnumType < Type
     def initialize(name, size, align, tag, *variants) = (super(name, size, align); @tag, @variants = tag, variants)
-    def variant(v) = @variants.find { |_, unit, _| unit.is_a?(::Class) ? v.is_a?(unit) : unit === v || unit.equal?(v) }
+    def variant(v) = @variants.find { |_, unit, _| unit.is_a?(::Class) ? v.is_a?(unit) : unit === v || unit.equal?(v) } || kin(v)
+    # (`Map<Pin<Box<F>>>` and `Map<Box<F>>` lie in memory alike and share this, but can have classes of their own.)
+    def kin(v)
+      origin = ->(c) { c.instance_variable_get(:@origin) || c }
+      own = origin.(v.class)
+      @variants.find { |_, unit, _| origin.(unit.is_a?(::Class) ? unit : unit.class).equal?(own) }
+    end
     def parts(v) = v.is_a?(Garbled) ? [] : variant(v)[2..].map { |at, type, key| [at, type, :"@#{key}"] }
     def tag_of(v) = v.is_a?(Garbled) || !(number = variant(v)[0]) ? [] : Array.new(@tag[1]) { |i| [@tag[0] + i, (number >> (8 * i)) & 0xff] }
     def handle? = false
@@ -874,6 +880,12 @@ module Rust
       end
       obj.frozen? ? FROZEN[obj][slot] = mem : obj.instance_variable_set(slot, mem)
       mem
+    end
+
+    # What a cell holds. A RefCell and so on have more than that, so somebody may point to the whole of one as well.
+    def self.inside(cell, &)
+      return of(cell, &) unless [RefCell, Mutex, RwLock, OnceCell, OnceLock].any? { |c| cell.instance_of?(c) }
+      of(cell, :@mem_in, &).tap { |m| m.home ||= cell.instance_variable_get(:@part)&.then { |p| p.first(2) if p[2].equal?(cell) && !p[0].within?(m) } }
     end
 
     FROZEN = {}.compare_by_identity
@@ -1545,6 +1557,12 @@ module Rust
     def fmt_debug(f) = f.write_str(@layout.name == "MaybeUninit<?>" ? raise(Unsupported, "Verneuil does not know what rustc calls the type in this MaybeUninit") : @layout.name)
   end
 
+  # In a variable that something was moved out of: where that was, if anybody can tell.
+  class Vacated
+    attr_reader :place
+    def initialize(place) = (@place = place)
+  end
+
   # A `&mut Vec<MaybeUninit<T>>` as a `&mut Vec<T>`: what changes in it changes in the list it stands for, too.
   class ListAs < Array
     def self.over(base, from, to) = new.see(base, from, to)
@@ -1634,7 +1652,7 @@ module Rust
       when Guard then of(x.cell, type)
       when AtomicView then of(x.instance_variable_get(:@cell), type)
       when CellView then of(x.instance_variable_get(:@place), type)
-      when Mutex, RwLock then of(x.inside, type)
+      when Mutex, RwLock then itself?(x, type.name) ? new(Mem.root(x, type, Cell.new(x)), 0, type) : of(x.inside, type)
       # `&UnsafeCell<[i32]>`: a pointer to what is inside needs the length, and the list keeps its place.
       when ->(c) { type.is_a?(SliceType) && c.is_a?(Cellular) && c.v.is_a?(Array) } then of(x.v, type)
       when Slice
@@ -1650,12 +1668,18 @@ module Rust
         raise Unsupported, "a reference to a `#{type.name}` that has not been written yet" if x.nil? && type.is_a?(OpaqueType) && type.in_place? && type.size != 0
         return type.pointer_to(x) if type.tail
         return list(x, type, 0, x.is_a?(::String) ? x.bytesize : x.size) if type.is_a?(SliceType) && (x.is_a?(Array) || x.is_a?(::String))
-        return new(Mem.of(x, :@mem) { Mem.new(nil, type.align, x).tap { |m| m.slots[0] = [type, x] } }, 0, type) if (x.is_a?(Cell) || x.is_a?(Ref)) && !(type.is_a?(WrapType) && type.wraps?(x))
+        return new(Mem.inside(x) { Mem.new(nil, type.align, x).tap { |m| m.slots[0] = [type, x] } }, 0, type) if (x.is_a?(Cell) || x.is_a?(Ref)) && !(type.is_a?(WrapType) && type.wraps?(x)) && !(type.is_a?(OpaqueType) && itself?(x, type.name))
         return new(Mem.buffer(x, type.item), 0, type) if type.is_a?(ArrayType) && x.is_a?(Array)
         return new(Mem.root(x, type, Cell.new(x)), 0, type) if type.in_place? && IMMEDIATE.none? { |c| c === x }
         # Only the value is left of this reference.
         new(Mem.alloc(type.sized? ? type.size : nil, type.align, type => x).tap { |m| m.home = :lost }, 0, type)
       end
+    end
+
+    # Is this RefCell what the type says, and not just where something of that type is, like the RefCell in another one?
+    def self.itself?(x, name)
+      return false unless x.is_a?(Cellular) && name.start_with?(own = "#{x.class.name.delete_prefix("Rust::")}<")
+      !x.v.is_a?(Cellular) || itself?(x.v, name[own.size...-1])
     end
 
     # What C passes to a main.
@@ -2640,6 +2664,54 @@ module Rust
       Mem.hand_over(mem, place)
       place
     end
+
+    # What is in a variable goes somewhere else. If somebody has the address, the place stays, for `put` and for them.
+    def vacate(x, heap = false)
+      unless pointed?(x, heap)
+        yield(nil)
+        return x
+      end
+      if x.is_a?(::Hash) && shown?(x)
+        yield(Vacated.new(nil))
+        return x
+      end
+      out = map?(x) ? Kernel.instance_method(:dup).bind_call(x) : x.dup
+      Mem.hand_over(Mem.buffer_of(x), out) if heap
+      yield(Vacated.new(x))
+      out
+    end
+
+    # Something new for a variable that may be empty. (`x = Rust.put(.., x)`; the block is for when dropping the old one panics.)
+    def put(x, place, heap = false)
+      return x if place.nil?
+      unless place.is_a?(Vacated)
+        if pointed?(place, heap)
+          known = place
+        else
+          begin
+            drop(place)
+          rescue *PANICS
+            yield(x)
+            raise
+          end
+          return x
+        end
+      end
+      at = known || place.place
+      raise Unsupported, "a pointer to a map that something else is in by now, next to one into the map" if at.nil? || map?(x) && shown?(x)
+      if known
+        overwrite(at, x, heap)
+      else
+        heap ? move_in(at, x) : at.replace(x)
+      end
+      at
+    end
+
+    def map?(x) = [::Hash, HashTable, Set, HashTableSet, BTreeMap, BTreeSet, BinaryHeap].any? { |c| c === x }
+    # (What is only shown of a map, or of a list on the heap, goes with that.)
+    def pointed?(x, heap = false) = x.instance_variables.any? { |iv| iv.equal?(:@buffer) || iv.equal?(:@mems) ? !heap && x.is_a?(::Array) : iv.start_with?("@mem") }
+    # Does somebody point to something in this map?
+    def shown?(x) = x.instance_variable_defined?(:@mems) || x.instance_variables.any? { |iv| (l = x.instance_variable_get(iv)).is_a?(::Array) && l.instance_variable_defined?(:@buffer) }
 
     # `&raw mut list[i]`
     def element(list, i, type, whole = nil)

@@ -1,0 +1,21 @@
+1 S { a: 2, b: "n" } S { a: 1, b: "o" } true
+S { a: 9, b: "n" } S { a: 1, b: "o" }
+2 S { a: 2, b: "n" } true
+S { a: 9, b: "n" }
+3 C { a: 2 } C { a: 1 } true
+C { a: 9 } C { a: 1 }
+4 {3: 4} true
+{3: 9}
+5 Cell { value: 6 } true
+Cell { value: 9 }
+6 [2, 3] true
+[2, 3, 9]
+7 "b" true
+"b!"
+8 Some(3) true
+Some(4)
+9 {3: 4} true
+{3: 4}
+10 [4] true [1]
+[4]
+11 S { a: 5, b: "n" } S { a: 1, b: "o" } true

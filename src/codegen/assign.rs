@@ -159,8 +159,14 @@ impl Gen {
                     return format!("me.v = {}", over("me.v", "me.v"));
                 }
                 // Where things have addresses, what comes is where the old one was, unless that has gone and lives on somewhere else.
-                if self.cx.low && self.whole.contains(&target.id) && self.stays_put(&self.exact_ty(target)) {
+                if self.cx.low && (self.whole.contains(&target.id) && self.stays_put(&self.exact_ty(target)) || self.seen_at.contains(&target.id) && self.can_stay(&self.exact_ty(target))) {
                     return self.move_in(&s, v, &t);
+                }
+                let seen = self.empty.contains(&target.id) || self.seen_at.contains(&target.id) && is_map(&t);
+                if self.cx.low && seen && self.can_leave(&self.exact_ty(target)) {
+                    let new = free_name("new", &s);
+                    let more = if is_heap(&t) { ", true" } else { "" };
+                    return format!("{} = Rust.put({}, {}{}) {{ |{}| {} = {} }}", s, v, s, more, new, s, new);
                 }
                 format!("{} = {}", s, over(&s, &s))
             }
@@ -288,7 +294,7 @@ impl Gen {
 
     // Something new in an object that stays the one it is.
     fn move_in(&mut self, place: &str, v: &str, t: &Ty) -> String {
-        let heap = self.cx.low && ["Vec", "String"].contains(&con_name(t).as_str());
+        let heap = self.cx.low && is_heap(t);
         if self.needs_drop(t) {
             format!("Rust.overwrite({}, {}{})", place, v, if heap { ", true" } else { "" })
         } else if heap {
@@ -302,6 +308,33 @@ impl Gen {
     fn stays_put(&self, t: &Ty) -> bool {
         let name = con_name(t);
         self.kind(t) == Kind::InPlace && !is_mark(t, "Box") && (["tuple", "Array", "Vec", "String"].contains(&name.as_str()) || self.cx.structs.contains_key(&name) && self.cx.is_user(&name))
+    }
+
+    // Can what is in a variable of this type go, and leave the place behind for something else?
+    pub(super) fn can_leave(&self, t: &Ty) -> bool {
+        self.kind(t) == Kind::InPlace && !is_mark(t, "Box")
+    }
+
+    // Does this variable's value leave there, while somebody has the address and something else comes later?
+    pub(super) fn leaves(&mut self, id: usize, root: Option<usize>) -> bool {
+        let is = root.is_some_and(|r| self.leaving.contains(&(id, r)));
+        if is {
+            self.vacated.insert(id);
+        }
+        is
+    }
+
+    // What nobody saw to would be written over by what comes, wherever it is by then.
+    pub(super) fn check_vacated(&self, line: usize) {
+        let unseen = self.leaving.iter().map(|(id, _)| *id).filter(|id| !self.vacated.contains(id));
+        if unseen.into_iter().any(|id| self.can_leave(&self.cx.exact(&self.cx.types[id]))) {
+            die(line, "a pattern takes all of a variable that somebody has the address of, and then something else comes there");
+        }
+    }
+
+    // Can something else take its place, with all that it is?
+    fn can_stay(&self, t: &Ty) -> bool {
+        self.can_leave(t) && !is_map(t)
     }
 
     // Ruby's ranges never change: `r.start = x` makes a new one.
@@ -711,4 +744,19 @@ impl Gen {
             _ => false,
         }
     }
+}
+
+// See Rust.vacate.
+pub(super) fn vacate(n: &str, t: &Ty) -> String {
+    format!("Rust.vacate({}{}) {{ |left| {} = left }}", n, if is_heap(t) { ", true" } else { "" }, n)
+}
+
+// What is only a pointer to something, which goes where that goes.
+pub(super) fn is_heap(t: &Ty) -> bool {
+    ["Vec", "String", "VecDeque"].contains(&con_name(t).as_str())
+}
+
+// Where a copy has nothing in common with what it is a copy of, and may be large.
+fn is_map(t: &Ty) -> bool {
+    ["HashMap", "HashSet", "BTreeMap", "BTreeSet", "BinaryHeap", "LinkedList"].contains(&con_name(t).as_str())
 }

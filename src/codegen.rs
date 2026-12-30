@@ -240,6 +240,10 @@ pub struct Gen {
     cuts: Vec<Cut>, // the arrays that patterns take apart in this function or closure, see `find_cuts`
     cut_temps: HashMap<usize, String>, // the temporaries among them, for the expressions that they are of
     whole: HashSet<usize>, // the places that are assigned to while what they had is still there
+    seen_at: HashSet<usize>, // and somebody has the address
+    empty: HashSet<usize>, // and those from which it has gone, or may have: see `Renewed`
+    leaving: HashSet<(usize, usize)>, // where it does, and what
+    vacated: HashSet<usize>, // those of these expressions that have seen to it
     cut_from: usize, // which has its variables in the scopes from this one on
     pub in_const: Option<Rc<Block>>, // what is compiled now, if that is no function
     pub single: RefCell<(usize, HashMap<usize, usize>)>, // the same for `is_last_use`
@@ -397,6 +401,10 @@ impl Gen {
         self.cuts.clear();
         self.cut_temps.clear();
         self.whole.clear();
+        self.seen_at.clear();
+        self.empty.clear();
+        self.leaving.clear();
+        self.vacated.clear();
         self.in_const = None;
         self.ends.clear();
         self.fn_count += 1;
@@ -519,6 +527,7 @@ impl Gen {
             lines.push(body);
         }
         let mut text = self.close_scope(lines.join("\n"), !f.is_async);
+        self.check_vacated(f.line);
         if f.is_async {
             let from = self.async_bodies.get(&(f.line, f.col)).copied();
             let site = self.future_site(from);

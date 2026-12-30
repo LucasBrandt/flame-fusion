@@ -289,9 +289,11 @@ impl Cx {
         let whole = inner.is_some_and(|x| is_slice(self.root(x)) || is_plain_text(&self.said(x)));
         match (name, tr) {
             _ if name.starts_with("dyn ") => return None,
-            ("dynfn", _) => return Some(auto && self.is_marked(t, tr)),
+            // (A closure that is used up is no `dyn FnOnce`.)
+            ("once", _) if ["closure", "fnitem", "fnptr", "given"].iter().any(|m| parts.first().is_some_and(|x| is_mark(x, m))) => return None,
+            ("dynfn" | "once", _) => return Some(auto && self.is_marked(t, tr)),
             ("closure" | "fnitem", _) if !auto && tr != "Clone" && tr != "Copy" => return Some(false),
-            ("closure" | "fnitem" | "once" | "given", _) => return None,
+            ("closure" | "fnitem" | "given", _) => return None,
             ("Iter", "Clone") if parts.get(2).is_some_and(|k| ["Drain", "IterMut", "ChunksMut", "ChunksExactMut", "ExtractIf", "SplitMut", "ValuesMut"].iter().any(|m| con_name(k).ends_with(&format!("::{}", m)))) => return Some(false),
             ("Iter", "Default") if parts.get(2).is_some_and(|k| ["str::", "string::"].iter().any(|m| con_name(k).starts_with(m))) => return Some(false),
             ("Pin", "Deref" | "Clone" | "Copy" | "Display" | "Debug" | "Pointer" | "DerefMut") => return inner.map(|x| has(x, tr)),

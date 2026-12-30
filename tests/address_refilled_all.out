@@ -1,0 +1,18 @@
+1 B { s: "q" } true
+A(3) A(3) B { s: "q" }
+2 G(A(4)) G(A(4)) G(A(1))
+3 5 5 4
+4 5 5 4
+5 Mutex { data: 5, poisoned: false, .. } Mutex { data: 5, poisoned: false, .. } Mutex { data: 4, poisoned: false, .. }
+6 IntoIter([3]) IntoIter([3]) IntoIter([1, 2])
+7 1..4 1..4 0..3
+8 Chars(['d']) Chars(['d']) Chars(['a', 'b', 'c'])
+9 2 2 1
+10 Some("b") Some("b") Some("a")
+11 Ok([2]) Ok([2]) Ok([1])
+12 2 2 1
+13 OnceCell(2) OnceCell(2) OnceCell(1)
+14 [2] [2] [1]
+15 [2] [2] [1]
+16 "b" "b" "a"
+17 6 6 3

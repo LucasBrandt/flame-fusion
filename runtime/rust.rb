@@ -437,6 +437,7 @@ module Rust
           sub = Class.new(base) { include spec }
           sub.include(spec)
           %i[@rust_name @root @field_names @debug_names @positional @discr].each { |iv| sub.instance_variable_set(iv, base.instance_variable_get(iv)) }
+          sub.instance_variable_set(:@origin, base)
           if unit
             # Now there are two of it, and either stands for the other.
             base.define_method(:===) { |o| o.is_a?(base) }

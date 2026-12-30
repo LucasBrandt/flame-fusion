@@ -22,6 +22,18 @@ pub struct Flow {
     taken: HashMap<usize, HashSet<Part>>, // for something without a name: when the pattern did fit, while `ends` is for when it did not
     exits: Vec<Exit>,
     assigned: Vec<(usize, Part, HashSet<Part>)>, // before a place got something else
+    named: HashSet<usize>, // those that are a variable, and not what one leads to
+    pub lent: HashSet<usize>, // the variables that a `&` or a `&raw` is written for
+    left: Vec<(usize, usize)>, // where those are moved away as a whole, and which
+}
+
+// How the places that are assigned to are found. An address stays the same, whatever comes there.
+#[derive(Default)]
+pub struct Renewed {
+    pub whole: HashSet<usize>, // with what they had
+    pub known: HashSet<usize>, // those of them that somebody has the address of
+    pub empty: HashSet<usize>, // without it, or perhaps: only of variables that somebody has the address of
+    pub leaving: HashSet<(usize, usize)>, // where that was moved away, and which variable it was
 }
 
 // Where `break` and `continue` go.
@@ -90,6 +102,15 @@ impl Flow {
         self.assigned.iter().map(|a| a.0).filter(|id| !some.contains(id)).collect()
     }
 
+    fn renewed(&self) -> Renewed {
+        let whole = self.whole();
+        let roots: HashSet<usize> = self.assigned.iter().filter(|(id, (root, _), _)| *root != 0 && self.named.contains(id) && self.lent.contains(root) && !whole.contains(id)).map(|a| a.1.0).collect();
+        let empty = self.assigned.iter().filter(|(id, (root, _), _)| self.named.contains(id) && roots.contains(root) && !whole.contains(id)).map(|a| a.0).collect();
+        let leaving = self.left.iter().filter(|(_, root)| roots.contains(root)).copied().collect();
+        let known = self.assigned.iter().filter(|(id, (root, _), _)| self.named.contains(id) && self.lent.contains(root) && whole.contains(id)).map(|a| a.0).collect();
+        Renewed { whole, known, empty, leaving }
+    }
+
     fn finish(self) -> Vec<Cut> {
         // (What only was asked for matters if it is moved somewhere.)
         let known = |r: usize, p: &[String]| self.all.iter().any(|(root, steps)| *root == r && names(steps).starts_with(p));
@@ -128,7 +149,7 @@ impl Flow {
 }
 
 impl Cx {
-    pub fn cuts_in_fn(&self, f: &FnDef) -> (Vec<Cut>, HashSet<usize>) {
+    pub fn cuts_in_fn(&self, f: &FnDef) -> (Vec<Cut>, Renewed) {
         let mut own = HashSet::from([0]);
         f.params.iter().for_each(|p| collect(&p.pat, &mut own));
         let Some(b) = &f.body else { return Default::default() };
@@ -136,7 +157,7 @@ impl Cx {
     }
 
     // Those of a closure or an `async` block, with what it has taken along.
-    pub fn cuts_in_closure(&self, e: &Expr) -> (Vec<Cut>, HashSet<usize>) {
+    pub fn cuts_in_closure(&self, e: &Expr) -> (Vec<Cut>, Renewed) {
         let mut own: HashSet<usize> = self.captured(e).into_iter().filter(|c| c.by == Use::Value).map(|c| c.root).collect();
         match &e.kind {
             ExprKind::Closure(params, body, _) => {
@@ -148,14 +169,14 @@ impl Cx {
         }
     }
 
-    fn follow(&self, own: HashSet<usize>, body: &mut dyn FnMut(&mut Finder)) -> (Vec<Cut>, HashSet<usize>) {
+    fn follow(&self, own: HashSet<usize>, body: &mut dyn FnMut(&mut Finder)) -> (Vec<Cut>, Renewed) {
         let mut f = Finder::new(self);
         f.flow = Some(Flow { now: Some(HashSet::new()), live: own.into_iter().collect(), ..Flow::default() });
         body(&mut f);
         f.leave(0);
         let Some(flow) = f.flow.take() else { return Default::default() };
-        let whole = flow.whole();
-        (flow.finish(), whole)
+        let renewed = flow.renewed();
+        (flow.finish(), renewed)
     }
 }
 
@@ -182,10 +203,25 @@ impl Finder<'_> {
             return;
         }
         let steps: Vec<Step> = p.steps.iter().filter(|s| s.field != "*").cloned().collect();
+        if p.steps.is_empty() {
+            f.left.push((p.at, p.root));
+        }
         if let Some(now) = &mut f.now {
             now.insert((p.root, names(&steps)));
         }
         f.all.push((p.root, steps));
+    }
+
+    // `&x`, or of a part of it
+    pub fn lends(&mut self, x: &Expr) {
+        let Some(f) = &mut self.flow else { return };
+        let mut x = x;
+        while let ExprKind::Field(of, _) | ExprKind::Index(of, _) = &x.kind {
+            x = of;
+        }
+        if let (ExprKind::Path(_), Some(root)) = (&x.kind, self.cx.meant.get(&x.id)) {
+            f.lent.insert(*root);
+        }
     }
 
     pub fn depth(&self) -> usize {
@@ -317,6 +353,9 @@ impl Finder<'_> {
         }
         let path = names(&p.steps);
         f.assigned.push((id, (p.root, path.clone()), now.clone()));
+        if p.steps.is_empty() {
+            f.named.insert(id);
+        }
         now.retain(|(r, to)| *r != p.root || !to.starts_with(&path));
     }
 }

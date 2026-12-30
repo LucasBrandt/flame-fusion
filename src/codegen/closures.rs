@@ -23,13 +23,14 @@ pub(super) struct Taken {
     pub all_copy: bool,
     pub spent: bool, // gone once the closure has run
     pub shares: bool, // it uses other parts of the same variable where they are
+    pub vacates: bool, // something else comes there, and somebody has the address
 }
 
 impl Taken {
     pub(super) fn whole(name: &str, ty: Ty) -> Taken {
         let plain = matches!(ty, Ty::Ref(_)) || is_int(&con_name(&ty)) || is_float(&con_name(&ty));
         let again = if plain { name.to_string() } else { format!("{}.deep_dup", name) };
-        Taken { name: name.to_string(), ty, parts: None, again, all_copy: false, shares: false, spent: false }
+        Taken { name: name.to_string(), ty, parts: None, again, all_copy: false, shares: false, spent: false, vacates: false }
     }
 }
 
@@ -111,7 +112,7 @@ impl Gen {
     fn may_take(&self, e: &Expr, mark: usize, depth: usize, stays: bool) -> bool {
         let shared = !stays && self.loops.iter().any(|l| l.shares);
         let scopes = || self.scopes.iter().take(depth);
-        self.used[mark..].iter().any(|n| shared || scopes().any(|s| s.drops.contains(n) || !stays && s.names.iter().any(|x| (x.is_mut || x.pinned) && x.ruby == *n))) || self.cx.edition(e.id) < 2021 || !stays && self.found.is_known("closures")
+        self.used[mark..].iter().any(|n| shared || scopes().any(|s| s.drops.contains(n) || !stays && s.names.iter().any(|x| (x.is_mut || x.pinned) && x.ruby == *n))) || self.leaving.iter().any(|l| l.0 == e.id) || self.cx.edition(e.id) < 2021 || !stays && self.found.is_known("closures")
     }
 
     // What a closure or an `async` block takes along, variable by variable, in the order that it is dropped in: as they come up.
@@ -131,7 +132,9 @@ impl Gen {
             let (Some(name), true) = (name, unused || !own.is_empty()) else { return };
             let list = |copy: bool| own.iter().filter(|h| h.copy == copy).map(|h| path_text(h.path.iter().map(|f| field_key(f)).collect())).collect::<Vec<_>>().join(", ");
             let t = self.own_ty(x);
+            let vacates = !own.is_empty() && self.leaves(e.id, Some(root)) && self.can_leave(&self.exact_ty(x));
             out.push(Taken {
+                vacates,
                 parts: if own.iter().any(|h| h.path.is_empty()) { None } else { Some((list(false), list(true))) },
                 all_copy: own.iter().all(|h| h.copy),
                 shares: !others.is_empty(),
@@ -196,8 +199,8 @@ impl Gen {
             // Two copies of a closure each have their own, be it a Cell or something whose `clone` can be noticed.
             let is_mut = is_mut || !t.all_copy && self.found.is_known("closures");
             // And each copy is somewhere else, if anybody asks.
-            let changes = shared || is_mut || self.cx.low && is_move && mentions(&code, &format!("{}_at", n));
-            if stays && !drops || !(live && (changes || drops) || drops && n == "this") {
+            let changes = shared || is_mut || t.vacates || self.cx.low && is_move && mentions(&code, &format!("{}_at", n));
+            if stays && !drops && !t.vacates || !(live && (changes || drops) || drops && n == "this") {
                 continue;
             }
             self.stateful = self.stateful || changes || drops;
@@ -222,6 +225,7 @@ impl Gen {
                     anew = format!("{}.part({}{})", n, if moved.is_empty() { String::new() } else { format!("dup: [{}]", moved) }, copies);
                     part
                 }
+                _ if t.vacates => vacate(&n, &t.ty),
                 _ if drops => format!("Rust.moved({}, {} = nil)", n, n),
                 // From here on the two change on their own.
                 _ if is_mut && self.is_copy_object(&t.ty) => self.copied(&n, &t.ty),

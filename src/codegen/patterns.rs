@@ -669,13 +669,16 @@ impl Gen {
     pub(super) fn find_cuts(&mut self, body: Body) -> (Vec<Cut>, usize) {
         let mut all = Vec::new();
         if self.destructors && self.cx.slices || self.cx.low && self.cx.renews {
-            let whole;
-            (all, whole) = match body {
+            let renewed;
+            (all, renewed) = match body {
                 Body::Of(f) => self.cx.cuts_in_fn(f),
                 Body::Closure(e) => self.cx.cuts_in_closure(e),
             };
             all.retain(|c| self.destructors && self.needs_drop(&self.cx.full(&c.ty)));
-            self.whole.extend(whole);
+            self.whole.extend(renewed.whole);
+            self.seen_at.extend(renewed.known);
+            self.empty.extend(renewed.empty);
+            self.leaving.extend(renewed.leaving);
         }
         let outer = std::mem::replace(&mut self.cut_from, self.scopes.len() - 1);
         (std::mem::replace(&mut self.cuts, all), outer)

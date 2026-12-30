@@ -1,0 +1,9 @@
+Ok(5)
+5
+OnceCell(3)
+Cell { value: 3 }
+4
+RefCell { value: [1, 2] } RefCell { value: 2 }
+RefCell { value: 3 }
+[1, 2]
+exit 0

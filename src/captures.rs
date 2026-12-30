@@ -20,6 +20,7 @@ pub enum Use {
 #[derive(Clone, Debug)]
 pub struct Held {
     pub root: usize,
+    pub at: usize, // the expression that names the variable, or the closure that has it
     spent: bool,
     pub steps: Vec<Step>,
     pub ty: Ty,
@@ -52,7 +53,7 @@ impl Held {
 
 pub struct Finder<'a> {
     pub flow: Option<Flow>, // for those who only want to know what is gone by when, see src/cuts.rs
-    cx: &'a Cx,
+    pub cx: &'a Cx,
     inner: HashSet<usize>, // the patterns whose variables are the closure's own
     moves: bool,
     found: Vec<(Held, Use)>,
@@ -273,7 +274,7 @@ impl<'a> Finder<'a> {
         match &e.kind {
             ExprKind::Path(_) => {
                 let root = *self.cx.meant.get(&e.id)?;
-                if self.inner.contains(&root) { None } else { Some(Held { root, spent: false, steps: Vec::new(), ty: self.ty(e), cut: false }) }
+                if self.inner.contains(&root) { None } else { Some(Held { root, at: e.id, spent: false, steps: Vec::new(), ty: self.ty(e), cut: false }) }
             }
             ExprKind::Field(x, name) => {
                 let p = self.place(x, by)?;
@@ -525,8 +526,14 @@ impl<'a> Finder<'a> {
     fn value(&mut self, e: &Expr) {
         match &e.kind {
             ExprKind::Int(_, _) | ExprKind::Float(_) | ExprKind::Str(_) | ExprKind::Char(_) | ExprKind::Bool(_) | ExprKind::Path(_) => {}
-            ExprKind::Ref(m, x) => self.used(x, Some(if *m { Use::Mut } else { Use::Shared })),
-            ExprKind::Unary(op, x) if op.starts_with("&raw") => self.used(x, Some(if op == "&raw mut" { Use::Mut } else { Use::Shared })),
+            ExprKind::Ref(m, x) => {
+                self.lends(x);
+                self.used(x, Some(if *m { Use::Mut } else { Use::Shared }));
+            }
+            ExprKind::Unary(op, x) if op.starts_with("&raw") => {
+                self.lends(x);
+                self.used(x, Some(if op == "&raw mut" { Use::Mut } else { Use::Shared }));
+            }
             ExprKind::Try(x) => {
                 self.used(x, None);
                 self.exit(x.id, Out::Return);
@@ -543,6 +550,12 @@ impl<'a> Finder<'a> {
                 for x in [a, b] {
                     let plain = matches!(self.ty(x), Ty::Con(n, _) if is_int(&n) || is_float(&n) || n == "bool" || n == "char");
                     self.used(x, if compares && !plain { Some(Use::Shared) } else { None });
+                }
+            }
+            // `_ = x` leaves it where it is.
+            ExprKind::Assign(_, p, x) if is_place(x) && matches!(&p.kind, ExprKind::Path(p) if p.segs[0] == "_") => {
+                if !matches!(x.kind, ExprKind::Path(_) | ExprKind::Field(_, _)) {
+                    self.place(x, Use::Shared);
                 }
             }
             ExprKind::Assign(op, p, x) => {
@@ -660,7 +673,7 @@ impl<'a> Finder<'a> {
                 for (p, by) in list.into_iter().filter(|(p, _)| !self.inner.contains(&p.root)).collect::<Vec<_>>() {
                     let by = if by == Use::Value { self.taken(&p) } else { by };
                     // (A `&mut` that is used is only lent on. This one is gone. A closure may be Copy, and nobody knows here.)
-                    self.record(Held { spent: by == Use::Value && !matches!(p.ty, Ty::Fn(_, _)), ..p }, by);
+                    self.record(Held { spent: by == Use::Value && !matches!(p.ty, Ty::Fn(_, _)), at: e.id, ..p }, by);
                 }
                 if matches!(e.kind, ExprKind::Async(_, _)) {
                     self.unsure("a closure with async code in it");
@@ -931,7 +944,7 @@ fn same_value(a: &Expr, b: &Expr) -> bool {
 
 // Something without a name that patterns look into.
 fn whole(root: usize, ty: Ty) -> Held {
-    Held { root, spent: false, steps: Vec::new(), ty, cut: false }
+    Held { root, at: root, spent: false, steps: Vec::new(), ty, cut: false }
 }
 
 // What the patterns of `a && let Some(b) = c()` look into that is not in a variable.

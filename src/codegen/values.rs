@@ -1154,6 +1154,10 @@ impl Gen {
                     return if fresh { self.const_value(&s, &t) } else { s };
                 }
             }
+            if self.leaves(e.id, self.cx.meant.get(&e.id).copied()) && self.can_leave(&self.exact_ty(e)) {
+                let n = self.expr(e);
+                return self.as_expected(vacate(&n, &t), e);
+            }
             let idle = matches!(t, Ty::Fn(_, _)) && self.is_idle_code(e.id);
             if let (Ty::Fn(_, _), ExprKind::Path(_), false) = (&t, &e.kind, !idle && self.needs_drop(&t)) {
                 // If this is not the last time it is used, it is a copy.
@@ -1207,7 +1211,14 @@ impl Gen {
                 let n = self.expr(e);
                 // (A constant stays, and what is moved is a new one.)
                 let constant = !p.is_self() && self.variable(p).is_none();
-                if n == "self" || constant { n } else { format!("Rust.moved({}, {} = nil)", n, n) }
+                let t = self.exact_ty(e);
+                if n == "self" || constant {
+                    n
+                } else if self.leaves(e.id, self.cx.meant.get(&e.id).copied()) && self.can_leave(&t) {
+                    vacate(&n, &t)
+                } else {
+                    format!("Rust.moved({}, {} = nil)", n, n)
+                }
             }
             ExprKind::Unary(_, inner) => match self.own_ty(inner) {
                 Ty::Ref(_) | Ty::RefMut(_) => self.expr(e),
