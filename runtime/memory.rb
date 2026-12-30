@@ -661,14 +661,24 @@ module Rust
   class Slots < Hash
     def []=(at, slot)
       n = slot[0].most
-      @widest = n if n > (@widest ||= 0)
+      if n > WIDE
+        @widest = n if n > (@widest || 0)
+        (@wide ||= {})[at] = slot
+      else
+        @reach = n if n > (@reach || 0)
+        @wide&.delete(at)
+      end
       @item = nil
       @run = nil if @run && at < @run[1] && at + n > @run[0]
       super
     end
 
-    def delete(at) = (@item = @run = nil; super)
-    def clear = (@item = @run = nil; super)
+    def delete(at) = (@item = @run = nil; @wide&.delete(at); super)
+    def clear = (@item = @run = nil; @wide&.clear; super)
+
+    # What is larger than this is also in a list of its own: a hash table has thousands of small items and one long
+    # array, and because of that one nobody should have to look at all of them.
+    WIDE = 64
 
     # The last stretch of numbers in a piece of memory that somebody asked for: where it starts and ends, of what
     # it is, and the cell with the list.
@@ -682,9 +692,14 @@ module Rust
     # Everything that could reach into this range, from the left if there is much. Meanwhile nothing may be
     # added; `changing` if something is.
     def near(at, size, changing = false, &)
-      reach = @widest || 0
-      return (changing ? to_a : self).each(&) if reach + size >= self.size
-      (at - reach + 1).upto(at + size - 1) { |k| (slot = self[k]) && yield(k, slot) }
+      wide = @wide && !@wide.empty? ? @wide : nil
+      reach = @reach || 0
+      if wide && @widest < reach + wide.size
+        wide, reach = nil, @widest # there are many of those
+      end
+      return (changing ? to_a : self).each(&) if reach + size + (wide ? wide.size : 0) >= self.size
+      (at - reach + 1).upto(at + size - 1) { |k| (slot = self[k]) && !wide&.key?(k) && yield(k, slot) }
+      (changing ? wide.to_a : wide).each(&) if wide
     end
   end
 
