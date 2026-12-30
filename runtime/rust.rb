@@ -3153,7 +3153,8 @@ module Rust
     # Sorted by order, then thinned out by equality, of which the last wins.
     def self.from(pairs, &) = new.tap { |m| m.load(pairs.to_a, &) }
 
-    def initialize = (@ks, @vs = [], [])
+    def initialize = (@ks, @vs, @rooted = [], [], nil)
+    attr_accessor :rooted # std's tree keeps its root when the last key goes, and then refuses `range(5..1)`
 
     # A set sorts its items with `<`, a map its keys with cmp.
     def load(pairs, set = false)
@@ -3220,7 +3221,7 @@ module Rust
     def get_mut_ref(k) = (i = find(k)) ? Some[@vs.ref_at(i)] : None
     def ref_at(k) = @vs.ref_at(find(k))
     def get_key_value(k) = (i = find(k)) ? Some[pair(i)] : None
-    def remove_at(i) = Tuple[@ks.delete_at(i), @vs.delete_at(i)]
+    def remove_at(i) = (@rooted = true) && Tuple[@ks.delete_at(i), @vs.delete_at(i)]
     def remove_entry(k) = (i = find(k)) ? Some[remove_at(i)] : None
     def remove(k) = (i = find(k)) ? Some[remove_at(i)[1]] : None
     def entry(k) = Entry.new(self, k)
@@ -3239,9 +3240,17 @@ module Rust
     def clear = (initialize; nil)
     def dup = BTreeMap.new.replace(self)
     def deep_dup = BTreeMap.new.set(@ks.deep_dup, @vs.deep_dup)
-    def replace(other) = set(other.ks.dup, other.vs.dup)
+    def replace(other) = set(other.ks.dup, other.vs.dup).tap { @rooted = other.rooted }
     def set(ks, vs) = (@ks, @vs = ks, vs; self)
-    def append_all(o) = (merge!(o); o.clear)
+
+    def append_all(o)
+      return if o.empty?
+      left = empty? && @rooted
+      merge!(o)
+      o.clear
+      o.rooted = left
+      nil
+    end
 
     def merge!(other)
       other.each { |k, v| self[k] = v }
@@ -3249,8 +3258,10 @@ module Rust
     end
 
     def split_off(k)
+      return BTreeMap.new if empty?
       i = spot(k)
-      BTreeMap.new.set(@ks.slice!(i..), @vs.slice!(i..))
+      @rooted = true
+      BTreeMap.new.set(@ks.slice!(i..), @vs.slice!(i..)).tap { |m| m.rooted = true }
     end
 
     # `toss` gets what goes, once it is out. If something panics, what nobody has looked at stays.
@@ -3268,7 +3279,8 @@ module Rust
       nil
     ensure
       kept.concat((i...@ks.size).to_a)
-      replace(BTreeMap.new.set(@ks.values_at(*kept), @vs.values_at(*kept)))
+      @rooted ||= i > 0
+      set(@ks.values_at(*kept), @vs.values_at(*kept))
     end
 
     def self.refuse_span(k, what)
@@ -3277,16 +3289,24 @@ module Rust
       Rust.panic_in("alloc/src/collections/btree/search.rs:#{line}:21", "#{said} in BTree#{what}")
     end
 
+    def bounds(range) = range.is_a?(Tuple) ? range : [range.start_bound, range.end_bound]
+
+    # Where to start for this left bound.
+    def reach(lo)
+      return 0 if lo.equal?(Bound::Unbounded)
+      i = spot(lo.v)
+      lo.is_a?(Bound::Excluded) && i < size && (@ks[i] <=> lo.v) == 0 ? i + 1 : i
+    end
+
     def span(range, what = "Map")
-      return [0, 0] if empty?
-      lo, hi = range.is_a?(Tuple) ? range : [range.start_bound, range.end_bound]
+      return [0, 0] if empty? && !@rooted
+      lo, hi = bounds(range)
       if !lo.equal?(Bound::Unbounded) && !hi.equal?(Bound::Unbounded)
         c = lo.v <=> hi.v
         BTreeMap.refuse_span(0, what) if c > 0
         BTreeMap.refuse_span(1, what) if c == 0 && lo.is_a?(Bound::Excluded) && hi.is_a?(Bound::Excluded)
       end
-      from = lo.equal?(Bound::Unbounded) ? 0 : spot(lo.v)
-      from += 1 if lo.is_a?(Bound::Excluded) && from < size && (@ks[from] <=> lo.v) == 0
+      from = reach(lo)
       to = hi.equal?(Bound::Unbounded) ? size : spot(hi.v)
       to += 1 if hi.is_a?(Bound::Included) && to < size && (@ks[to] <=> hi.v) == 0
       [from, to < from ? from : to]
@@ -3295,8 +3315,8 @@ module Rust
     def range(r) = PairIter.new(self, *span(r), vague: true)
     alias range_mut range
     def range_mut_ref(r) = PairIter.new(self, *span(r), ref: true, vague: true)
-    def extract_if(r = (nil..), &f) = ExtractPairs.new(self, *span(r), ->(i) { f.(@ks[i], @vs[i]) })
-    def extract_if_ref(r = (nil..), &f) = ExtractPairs.new(self, *span(r), ->(i) { f.(@ks[i], @vs.ref_at(i)) })
+    def extract_if(r = (nil..), &f) = ExtractPairs.new(self, r, ->(i) { f.(@ks[i], @vs[i]) })
+    def extract_if_ref(r = (nil..), &f) = ExtractPairs.new(self, r, ->(i) { f.(@ks[i], @vs.ref_at(i)) })
   end
 
   # Some of a BTreeMap's entries, in order.
@@ -3319,16 +3339,35 @@ module Rust
     end
   end
 
-  class ExtractPairs < ExtractIter
+  # The other bound is looked at on the way, and never refused. If `f` panics, that is the end of it.
+  class ExtractPairs < Iter
+    def initialize(map, range, f)
+      @map, @f = map, f
+      lo, @hi = map.bounds(range)
+      @i = map.empty? ? nil : map.reach(lo)
+    end
+
+    def hint = [0, @map.size]
+    def release = nil
+
     def pull
-      while @i < @j
-        if @f.call(@i)
-          @j -= 1
-          return @list.remove_at(@i)
+      while (i = @i) && i < @map.size
+        @i = nil
+        break if over?(@map.ks[i])
+        if @f.call(i)
+          @i = i
+          return @map.remove_at(i)
         end
-        @i += 1
+        @i = i + 1
       end
       DONE
+    end
+
+    def over?(k)
+      case @hi
+      when Bound::Included then !Rust.le?(k, @hi.v)
+      when Bound::Excluded then !Rust.lt?(k, @hi.v)
+      end
     end
   end
 
@@ -3375,7 +3414,7 @@ module Rust
       VagueIter.new(@m.ks[lo...hi])
     end
 
-    def extract_if(r = (nil..), &f) = ExtractPairs.new(@m, *@m.span(r, "Set"), ->(i) { f.(@m.ks[i]) }).map(&:first)
+    def extract_if(r = (nil..), &f) = ExtractPairs.new(@m, r, ->(i) { f.(@m.ks[i]) }).map(&:first)
     def |(o) = BTreeSet.new(o.to_a + to_a)
     def &(o) = BTreeSet.new.adopt(@m.dup.tap { |m| m.retain { |k, _| o.include?(k) } })
     def -(o) = BTreeSet.new.adopt(@m.dup.tap { |m| m.retain { |k, _| !o.include?(k) } })

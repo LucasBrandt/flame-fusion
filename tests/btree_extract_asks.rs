@@ -1,0 +1,5 @@
+use std::collections::*;
+#[derive(Debug,Clone,PartialEq,Eq)] struct L(i32);
+impl PartialOrd for L { fn partial_cmp(&self, o:&L)->Option<std::cmp::Ordering>{ Some(self.cmp(o)) } }
+impl Ord for L { fn cmp(&self, o:&L)->std::cmp::Ordering{ print!("{}?{} ", self.0, o.0); self.0.cmp(&o.0) } }
+fn main() { let mut h: BTreeMap<i32,i32> = (0..9).map(|x|(x,x)).collect(); { let mut e = h.extract_if(2..5, |k,_| k%2==0); println!("{:?}", e.size_hint()); e.next(); println!("{:?}", e.size_hint()); e.next(); e.next(); println!("{:?}", e.size_hint()); } let mut e = h.extract_if(.., |k,_| if *k==3 {panic!("x")} else {*k==1}); println!("{:?}", e.next()); println!("{:?}", std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| e.next())).is_err()); println!("{:?}", e.next()); drop(e); println!("{h:?}"); let mut s: BTreeSet<_> = (0..30).map(L).collect(); println!(); for r in [5..9, 3..3, 7..2, 20..90] { println!("{:?}", s.extract_if(L(r.start)..L(r.end), |x| x.0 % 2 == 0).count()); println!("{:?}", s.range(L(0)..L(4)).count()); } println!("{:?}", s.extract_if(.., |x| x.0 % 3 == 0).count()); }

@@ -186,7 +186,7 @@ module Rust
 
   class BTreeMap
     def initialize = set([], [])
-    def clear = (set([], []); nil)
+    def clear = (set([], []); @rooted = nil)
     def shape = @shape ||= BTreeShape.new(@ks.size)
     def initialize_copy(other) = (super; @shape = other.shape.copy)
 
@@ -200,7 +200,7 @@ module Rust
     end
 
     def set(ks, vs) = (@ks, @vs, @shape, @known = ks, vs, nil, nil; self)
-    def replace(other) = set(other.ks.dup, other.vs.dup).tap { @shape = other.shape.copy }
+    def replace(other) = set(other.ks.dup, other.vs.dup).tap { @shape, @rooted = other.shape.copy, other.rooted }
     def deep_dup = BTreeMap.new.set(@ks.deep_dup, @vs.deep_dup).tap { |m| m.instance_variable_set(:@shape, shape.copy) }
 
     # What an entry() has found out it need not ask again.
@@ -239,6 +239,7 @@ module Rust
     def remove_at(i)
       shape.take(i)
       @known = nil
+      @rooted = true
       Tuple[@ks.delete_at(i), @vs.delete_at(i)]
     end
 
@@ -254,13 +255,16 @@ module Rust
       nil
     end
 
+    def reach(lo) = lo.equal?(Bound::Unbounded) ? 0 : shape.span(lo.v, lo.is_a?(Bound::Excluded), :last, false) { |k, i| k <=> @ks[i] }[0]
+
     def span(range, what = "Map")
-      lo, hi = range.is_a?(Tuple) ? range : [range.start_bound, range.end_bound]
-      return [0, 0] if empty?
+      lo, hi = bounds(range)
+      return [0, 0] if empty? && !@rooted
       if !lo.equal?(Bound::Unbounded) && !hi.equal?(Bound::Unbounded)
         BTreeMap.refuse_span(1, what) if lo.is_a?(Bound::Excluded) && hi.is_a?(Bound::Excluded) && Rust.eq(lo.v, hi.v)
         BTreeMap.refuse_span(0, what) if Rust.gt?(lo.v, hi.v)
       end
+      return [0, 0] if empty?
       a, b = [lo, hi].map { |x| x.equal?(Bound::Unbounded) ? nil : x.v }
       shape.span(a.nil? ? :first : a, lo.is_a?(Bound::Excluded), b.nil? ? :last : b, hi.is_a?(Bound::Included)) { |k, i| k <=> @ks[i] }
     end
