@@ -1759,7 +1759,10 @@ module Rust
     def typed? = @mem && (@mem.numbers(@type) && @at % @type.size == 0 || @mem.find(@at, @type)&.last)
     def ptr_mut = is_null ? None : Some[v]
     def ptr_mut_ref = is_null ? None : Some[cell]
-    def slice_of(n, type) = Ptr.new(@mem, @at, type, n)
+    def slice_of(n, type)
+      raise Unsupported, "#{n} items of memory that is not Ruby's would have to be copied" if n > 1 << 28 && @mem.is_a?(Foreign) && type.size > 0
+      Ptr.new(@mem, @at, type, n)
+    end
 
     # A struct around the slice here: Ruby needs an object for it, which has the slice's address.
     def wrapped(klass, field, type)

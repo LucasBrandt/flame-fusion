@@ -136,12 +136,12 @@ module Rust
     end
 
     # dev/crates gives up on a test after a while, so that the others get their turn. What counts is the time it
-    # was computing, however busy the machine; only a test that does nothing at all is given up by the clock.
+    # was computing, however busy the machine; only a test that does nothing at all is given up by the clock (VERNEUIL_TEST_WAIT).
     def limited(name)
       limit = ::ENV["VERNEUIL_TEST_LIMIT"]&.to_f or return yield
       test = ::Thread.current
       cpu, wall = %i[CLOCK_PROCESS_CPUTIME_ID CLOCK_MONOTONIC].map { |c| ::Process.const_get(c) }
-      busy, till = ::Process.clock_gettime(cpu) + limit, ::Process.clock_gettime(wall) + 40 * limit
+      busy, till = ::Process.clock_gettime(cpu) + limit, ::Process.clock_gettime(wall) + (::ENV["VERNEUIL_TEST_WAIT"]&.to_f || 40 * limit)
       guard = ::Thread.new do
         sleep(0.05) while ::Process.clock_gettime(cpu) < busy && ::Process.clock_gettime(wall) < till
         ::STDERR.puts "too slow: #{name}" # for dev/crates, which may never get to see the list of failures

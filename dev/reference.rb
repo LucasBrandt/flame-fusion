@@ -77,8 +77,9 @@ class Comparison
     tell(results.map { |x, *rest| [x.id, *rest] }, whole:, update:)
   end
 
-  # The same for results that are there already: [[id, kind, why], ..].
-  def tell(results, whole:, update:)
+  # The same for results that are there already: [[id, kind, why], ..]. `fresh` are those that main does not run at all: they
+  # may fail, and are added.
+  def tell(results, whole:, update:, fresh: [])
     main = failing_on_main
     known = main || {}
     results = results.sort_by { |id, *| order(id) }
@@ -88,15 +89,16 @@ class Comparison
     bad = results.reject { |r| r[1] == "ok" }
     worse = []
     if whole
-      worse = main ? bad.select { |id, kind, _| known[id].nil? || (kind == "wrong" && !known[id].start_with?("wrong")) } : []
+      worse = main ? bad.reject { |id, *| fresh.include?(id) }.select { |id, kind, _| known[id].nil? || (kind == "wrong" && !known[id].start_with?("wrong")) } : []
       puts "newly passing: #{(known.keys - bad.map(&:first)).size}"
+      puts "!!! #{fresh.size} tests are new, that is, main does not run them; #{bad.count { |id, *| fresh.include?(id) }} of these fail" if fresh.any?
       worse.each { |id, kind, why| puts "REGRESSION #{id} #{"is not on main's list, and will not be added: it is " if known[id].nil?}#{kind}: #{why}" }
     else
       bad.each { |id, kind, why| puts "#{"NEW " if known[id].nil?}#{id} #{kind}: #{why}" }
     end
     if update
-      fresh = worse.map(&:first) - known.keys
-      lines = bad.reject { |id, *| fresh.include?(id) }.map { |id, kind, why| "#{id} #{kind}: #{lasting(why)[0, 140]}\n" }
+      broken = worse.map(&:first) - known.keys
+      lines = bad.reject { |id, *| broken.include?(id) }.map { |id, kind, why| "#{id} #{kind}: #{lasting(why)[0, 140]}\n" }
       File.write(@failing, "# #{summary} of #{@suite}\n#{lines.join}")
     end
     puts summary

@@ -404,7 +404,7 @@ module Rust
           begin
             sock.connect_nonblock(addr)
           rescue Errno::EINPROGRESS
-            unless sock.wait_writable(Rational(limit.unwrap, 1_000_000_000))
+            unless sock.wait_writable(seconds(limit.unwrap))
               sock.close
               return Err[-2]
             end
@@ -425,9 +425,15 @@ module Rust
       end
     end
 
+    # On BSD, and so on a Mac, a socket that does not wait hands that on to what it accepts.
+    def take_in(sock)
+      return sock.accept unless manner(sock)[:nonblocking]
+      sock.accept_nonblock.tap { |io, _| manner(io)[:nonblocking] = true if RUBY_PLATFORM.match?(/darwin|bsd/) }
+    end
+
     def accept(sock)
       try do
-        io, addr = manner(sock)[:nonblocking] ? sock.accept_nonblock : sock.accept
+        io, addr = take_in(sock)
         io.binmode
         Tuple[io, numbers(addr)]
       end
@@ -475,7 +481,7 @@ module Rust
 
     def unix_accept(sock)
       try do
-        io, addr = manner(sock)[:nonblocking] ? sock.accept_nonblock : sock.accept
+        io, addr = take_in(sock)
         io.binmode
         Tuple[io, unix_path(addr)]
       end
@@ -496,8 +502,12 @@ module Rust
     # copy of an IO has the same instance variables.
     def manner(io) = io.instance_variable_get(:@manner) || io.instance_variable_set(:@manner, {})
 
-    # The system counts in microseconds, and in at least one of them.
-    def set_timeout(io, which, ns) = (manner(io)[which.to_sym] = ns.some? ? [ns.unwrap / 1000, 1].max * 1000 : nil; nil)
+    # The system counts in microseconds, and in at least one of them; its seconds have 64 bits.
+    def set_timeout(io, which, ns)
+      secs, rest = ns.unwrap.divmod(1_000_000_000) if ns.some?
+      manner(io)[which.to_sym] = secs && [[secs, (1 << 63) - 1].min * 1_000_000 + rest / 1000, 1].max * 1000
+      nil
+    end
     def timeout(io, which) = (ns = manner(io)[which.to_sym]) ? Some[ns] : None
 
     def set_nonblocking(io, on)
@@ -535,6 +545,9 @@ module Rust
       try { File.for_fd(IO.sysopen(path.s, flags | File::BINARY, mode), flags & ~(File::CREAT | File::EXCL | File::TRUNC)).tap(&:binmode) }
     end
 
+    # For Ruby to wait: macOS counts to three years.
+    def seconds(ns) = Rational(ns, 1_000_000_000).clamp(0, 100_000_000)
+
     # Ruby likes its pipes and sockets non-blocking; Rust's only are if the program says so.
     def patiently(io, how)
       raise Errno::EAGAIN if manner(io)[how] && !ready(io, how)
@@ -546,14 +559,17 @@ module Rust
 
     def ready(io, how)
       ns = manner(io)[how]
-      limit = ns && Rational(ns, 1_000_000_000)
+      limit = ns && seconds(ns)
       how == :read ? io.wait_readable(limit) : io.wait_writable(limit)
     end
+
+    # (`sysread` waits, even where the socket itself would not.)
+    def next_bytes(io, n) = patiently(io, :read) { manner(io)[:nonblocking] ? io.read_nonblock(n) : io.sysread(n) }
 
     def read(io, n)
       try do
         raise Errno::EBADF if n == 0 && io.is_a?(::File) && io.fcntl(3) & 3 == 1 # F_GETFL: only for writing
-        n == 0 ? [] : patiently(io, :read) { io.sysread(n) }.bytes
+        n == 0 ? [] : next_bytes(io, n).bytes
       rescue EOFError
         []
       end
@@ -563,7 +579,7 @@ module Rust
       try do
         out = +"".b
         begin
-          loop { out << patiently(io, :read) { io.sysread(65536) } }
+          loop { out << next_bytes(io, 65536) }
         rescue EOFError
           nil
         end
@@ -573,7 +589,7 @@ module Rust
 
     def write(io, bytes)
       data = bytes.to_a.pack("C*")
-      try { patiently(io, :write) { io.syswrite(data) } }
+      try { patiently(io, :write) { manner(io)[:nonblocking] ? io.write_nonblock(data) : io.syswrite(data) } }
     end
 
     def adopt(fd) = IO.for_fd(fd, File.for_fd(fd, autoclose: false).then { |f| f.fcntl(3) & 3 }).tap(&:binmode)

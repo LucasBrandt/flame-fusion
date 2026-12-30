@@ -1,4 +1,48 @@
-# 3256 of 3259 pass, 1 rejected, 1 refused while running, 1 wrong of rust-1.101.0
+# 3749 of 3796 pass, 35 rejected, 5 refused while running, 7 wrong of rust-1.101.0
 alloc::vec::test_box_zero_allocator reject: no conversion from `std::BoxIn<[()], &ZstTracker>` to `std::VecIn<(), &ZstTracker>` (tests/vec.rs:2849)
+alloc_src::collections::btree::map::tests::test_append_drop_leak reject: the order of these keys does more than compare, and Verneuil does not know how often `append` asks for it (collections/btree/map/tests.rs:22
+alloc_src::collections::btree::map::tests::test_append_ord_chaos reject: the order of these keys does more than compare, and Verneuil does not know how often `append` asks for it (collections/btree/map/tests.rs:22
+alloc_src::collections::btree::map::tests::test_id_based_append reject: the order of these keys does more than compare, and Verneuil does not know how often `append` asks for it (collections/btree/map/tests.rs:29
+alloc_src::collections::btree::map::tests::test_ord_absence reject: `{:?}` on an iterator would print the private parts of std's; collect it first (collections/btree/map/tests.rs:1827)
+alloc_src::collections::btree::set::tests::test_ord_absence reject: `{:?}` on an iterator would print the private parts of std's; collect it first (collections/btree/set/tests.rs:711)
+alloc_src::collections::vec_deque::tests::test_rotate_right_panic wrong: prints "thread 'collections::vec_deque::tests::test_rotate_right_panic' panicked at collections/vec_deque/tests.rs:367:12:" for "thread 'col
 core::iter::adapters::zip::test_nested_zip_panic_safety wrong: panicked at tests/iter/adapters/zip.rs:317:5: | assertion `left == right` failed | left: 3 | right: 2
 core::slice::select_nth_unstable refuse: error: took more than 15 seconds
+std_src::collections::hash::map::tests::test_empty_entry reject: unknown pattern `Occupied` (collections/hash/map/tests.rs:246)
+std_src::collections::hash::map::tests::test_entry reject: unknown pattern `Vacant` (collections/hash/map/tests.rs:662)
+std_src::collections::hash::map::tests::test_entry_take_doesnt_corrupt reject: unknown pattern `Vacant` (collections/hash/map/tests.rs:726)
+std_src::collections::hash::map::tests::test_occupied_entry_key reject: unknown pattern `Vacant` (collections/hash/map/tests.rs:788)
+std_src::collections::hash::map::tests::test_vacant_entry_key reject: unknown pattern `Occupied` (collections/hash/map/tests.rs:803)
+std_src::ffi::os_str::tests::boxed_default reject: no method `is_empty` on `OsStr`, or Verneuil has not learned it yet (ffi/os_str/tests.rs:158)
+std_src::ffi::os_str::tests::debug reject: cannot find `OsStr::new`, or Verneuil has not learned it yet (ffi/os_str/tests.rs:412)
+std_src::ffi::os_str::tests::into_boxed reject: cannot find `OsStr::new`, or Verneuil has not learned it yet (ffi/os_str/tests.rs:147)
+std_src::ffi::os_str::tests::into_rc reject: cannot find `OsStr::new`, or Verneuil has not learned it yet (ffi/os_str/tests.rs:174)
+std_src::ffi::os_str::tests::test_os_str_clone_into reject: cannot find `OsString::with_capacity`, or Verneuil has not learned it yet (ffi/os_str/tests.rs:163)
+std_src::ffi::os_str::tests::test_os_str_default reject: no default value for `&OsStr` (ffi/os_str/tests.rs:140)
+std_src::ffi::os_str::tests::test_os_str_is_empty reject: cannot find `OsString::new`, or Verneuil has not learned it yet (ffi/os_str/tests.rs:116)
+std_src::ffi::os_str::tests::test_os_str_len reject: cannot find `OsString::new`, or Verneuil has not learned it yet (ffi/os_str/tests.rs:128)
+std_src::ffi::os_str::tests::test_os_string_capacity reject: cannot find `OsString::with_capacity`, or Verneuil has not learned it yet (ffi/os_str/tests.rs:39)
+std_src::ffi::os_str::tests::test_os_string_default reject: no default value for `OsString` (ffi/os_str/tests.rs:110)
+std_src::ffi::os_str::tests::test_os_string_join reject: cannot find `OsStr::new`, or Verneuil has not learned it yet (ffi/os_str/tests.rs:96)
+std_src::ffi::os_str::tests::test_os_string_leak reject: cannot find `OsString::from`, or Verneuil has not learned it yet (ffi/os_str/tests.rs:30)
+std_src::ffi::os_str::tests::test_os_string_reserve reject: cannot find `OsString::new`, or Verneuil has not learned it yet (ffi/os_str/tests.rs:52)
+std_src::ffi::os_str::tests::test_os_string_reserve_exact reject: cannot find `OsString::new`, or Verneuil has not learned it yet (ffi/os_str/tests.rs:74)
+std_src::fs::tests::test_file_times reject: no method `set_created` on `std::FileTimes`, or Verneuil has not learned it yet (fs/tests.rs:2630)
+std_src::fs::tests::test_file_times_pre_epoch_with_nanos reject: no method `set_created` on `std::FileTimes`, or Verneuil has not learned it yet (fs/tests.rs:2685)
+std_src::fs::tests::test_fs_set_times reject: no method `set_created` on `std::FileTimes`, or Verneuil has not learned it yet (fs/tests.rs:2996)
+std_src::fs::tests::test_fs_set_times_follows_symlink reject: no method `set_created` on `std::FileTimes`, or Verneuil has not learned it yet (fs/tests.rs:3119)
+std_src::fs::tests::test_fs_set_times_nofollow reject: no method `set_created` on `std::FileTimes`, or Verneuil has not learned it yet (fs/tests.rs:3214)
+std_src::fs::tests::test_fs_set_times_on_dir reject: no method `set_created` on `std::FileTimes`, or Verneuil has not learned it yet (fs/tests.rs:3047)
+std_src::io::stdio::tests::test_lock_stdin wrong: panicked at io/stdio/tests.rs:162:5: | assertion `left == right` failed | left: [Start1, Acquire1, Start2, Acquire2, Release1, Acquire1, Rel
+std_src::net::tcp::tests::debug wrong: error: undefined method 'as_raw_fd' for an instance of Std::TcpListener (NoMethodError) at again0.rb:in 'Object#render_inner'
+std_src::net::tcp::tests::write_buffer_larger_than_c_int_max refuse: error: N items of memory that is not Ruby's would have to be copied
+std_src::net::udp::tests::send_datagram_larger_than_c_int_max refuse: error: N items of memory that is not Ruby's would have to be copied
+std_src::os::fd::tests::test_niche_optimizations refuse: error: Bad file descriptor (Errno::EBADF) at again0.rb:in 'IO.for_fd'
+std_src::os::unix::net::tests::sock_addr_from_pathname reject: cannot find `SocketAddr::from_pathname`, or Verneuil has not learned it yet (os/unix/net/tests.rs:28)
+std_src::os::unix::net::tests::test_unix_datagram_connect_to_recv_addr reject: no method `send_to_addr` on `std::UnixDatagram`, or Verneuil has not learned it yet (os/unix/net/tests.rs:386)
+std_src::process::tests::debug_print wrong: panicked at process/tests.rs:551:5: | assertion `left == right` failed | left: "\"some-boring-name\"" | right: "Command {\n program: \"some-
+std_src::process::tests::set_current_dir_works reject: no method `pre_exec` on `std::Command`, or Verneuil has not learned it yet (process/tests.rs:154)
+std_src::sync::mpmc::tests::waker_current_thread_id refuse: error: Verneuil lost track of where this reference points
+std_src::sys::pal::unix::conf::tests::test_confstr wrong: panicked at sys/pal/unix/conf.rs:66:9: | assertion `left == right` failed: `confstr` provided a string which wasn't nul-terminated | left: S
+std_src::sys::process::unix::unix::tests::test_command_fork_no_unwind reject: no method `pre_exec` on `std::Command`, or Verneuil has not learned it yet (sys/process/unix/unix/tests.rs:65)
+std_src::thread::tests::test_named_thread_truncation wrong: panicked at thread/tests.rs:59:9: | assertion failed: long_name.as_bytes().starts_with(cstr.to_bytes()) | panicked at thread/tests.rs:61:28:

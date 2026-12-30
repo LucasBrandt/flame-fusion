@@ -16,7 +16,7 @@ class Prune
   Token = Struct.new(:text, :from, :to, :close, :open)
   Item = Struct.new(:kind, :from, :to, :name)
   OPEN = { "{" => "}", "(" => ")", "[" => "]" }.freeze
-  KINDS = %w[fn struct enum union impl mod use const static trait type macro_rules extern].freeze
+  KINDS = %w[fn struct enum union impl mod use const static trait type macro_rules macro extern].freeze
 
   # One file: where its items are, those in the bodies and arguments of macros too.
   class Source
@@ -69,6 +69,7 @@ class Prune
         return if kind == "extern" && after != "crate"
         return if kind == "union" && !after.match?(/\A[A-Z]/)
         return if kind == "macro_rules" && after != "!"
+        return if kind == "macro" && !(after.match?(/\A\w+\z/n) && %w[{ (].include?(@tokens[i + 2]&.text))
         return if kind == "impl" && !starts?(i)
         return if kind == "type" && !starts?(i)
         first = start(i)
@@ -123,7 +124,7 @@ class Prune
         return k if t.text == ";"
         if t.close
           return t.close if t.text == "{" && !%w[use const static type].include?(kind)
-          return t.close if kind == "macro_rules"
+          return t.close if kind == "macro_rules" || (kind == "macro" && t.text == "{")
           k = t.close
         elsif kind == "fn" && t.text == "$" && @tokens[k + 1]&.text.to_s.match?(/\A(block|body|test|code|e|b)\z/n)
           return k + 1

@@ -1,0 +1,11 @@
+; What a test inside the library may do (dev/insides.rb): write in TMP, and talk to this machine.
+(version 1)
+(allow default)
+(deny file-write*)
+(allow file-write* (subpath (param "TMP")) (literal "/dev/null") (literal "/dev/tty") (literal "/dev/zero"))
+(deny network*)
+(allow network-bind (local ip))
+(allow network-inbound (local ip "localhost:*"))
+(allow network-outbound (remote ip "localhost:*"))
+(allow network* (local unix-socket))
+(allow network-outbound (remote unix-socket (subpath (param "TMP"))))

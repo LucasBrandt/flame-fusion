@@ -3,7 +3,8 @@
 #
 #   dev/libtests              everything; prints a summary and what changed against dev/libtests.failing
 #   dev/libtests alloc::vec   only tests whose name contains one of these; prints each failure
-#   dev/libtests -u           everything, and rewrites dev/libtests.failing; a test that passes on main is not added, but named
+#   dev/libtests -u           everything, and rewrites dev/libtests.failing; a test that passes on main is not added, but named.
+#                             What main does not run yet is no regression, and is added: see `on_main`
 #   dev/libtests -k           what rustc itself does not build, and why
 #   dev/libtests -s num::i32  the files these tests are in, as both compilers get them
 #
@@ -14,6 +15,7 @@
 # `cfg!(miri)`, and `miri => ..` in a `cfg_select!`, is true for both compilers: that is where the tests do less because the machine is slow.
 require_relative "reference"
 require_relative "prune"
+require_relative "insides"
 
 FORMAT = "2" # of what is cached
 EDITION = "2024"
@@ -26,12 +28,17 @@ CFGS = `rustc --print cfg`.lines(chomp: true)
 CRATES = [["rand_core", "rand_core-*", [], []], ["rand", "rand-0.9*", ['feature="alloc"'], ["rand_core"]], ["rand_xorshift", "rand_xorshift-*", [], ["rand_core"]]].map do |name, dir, cfgs, deps|
   [name, File.join(Dir[File.join(LIBRARY, "vendor", dir)].max.to_s, "src/lib.rs"), cfgs, deps]
 end
+LIBC = ["libc", File.join(Dir[File.join(LIBRARY, "vendor/libc-*")].max.to_s, "src/lib.rs"), ['feature="std"'], []].freeze
 # What a crate's tests are called here, where they are, and which file the crate starts with.
 SUITES = { "core" => ["coretests", "tests/lib.rs"], "alloc" => ["alloctests", "tests/lib.rs"],
            "alloc_c_str_error" => ["alloctests", "tests/c_str_alloc_error.rs"], "alloc_vec_deque_error" => ["alloctests", "tests/vec_deque_alloc_error.rs"],
            "std_sync" => ["std", "tests/sync/lib.rs"], "std_thread_local" => ["std", "tests/thread_local/lib.rs"] }
 Dir[File.join(LIBRARY, "std/tests/*.rs")].each { |f| SUITES["std_#{File.basename(f, ".rs").tr("-", "_")}"] = ["std", "tests/#{File.basename(f)}"] }
 SUITES.delete("std_pipe_subprocess") # has a main of its own
+# The tests inside the library's sources (dev/insides.rb). They write files and use the network, so they are locked in where that is possible.
+INSIDE = File.executable?("/usr/bin/sandbox-exec") ? { "std_src" => ["std", "lib.rs"], "alloc_src" => ["alloc", "lib.rs"] } : {}
+SUITES.merge!(INSIDE)
+LOCKED = File.join(__dir__, "insides.sb")
 
 # Unstable things that are only the way to a test, not what it is about, and what stands in for them.
 # Everything here has to be found: a new rustc may do it differently.
@@ -79,6 +86,7 @@ class Suite
     @name, @home = name, File.join(home, name)
     @part, @root = SUITES[name]
     @tree, @work = File.join(@home, "tree"), File.join(work, name)
+    @inside = INSIDE.key?(name)
     prepare unless File.exist?(File.join(@home, "info.json"))
     @info = JSON.parse(File.read(File.join(@home, "info.json")))
   end
@@ -90,6 +98,12 @@ class Suite
   # => what counts: {name => what rustc's build says of it, and what that printed}, without the ignored ones.
   def tests = @tests ||= @info["tests"].reject { |_, (word, _)| word == "ignored" }
 
+  # Everything a test of these does happens in a directory made for the run, and on this machine.
+  def run(env, *cmd, **opts)
+    return Comparison.run(env, *cmd, unsetenv_others: true, **opts) unless @inside
+    Comparison.run(env, "/bin/sh", "-c", 'export TMPDIR="$(pwd -P)"; exec /usr/bin/sandbox-exec -D "TMP=$TMPDIR" -f "$0" "$@"', LOCKED, *cmd, unsetenv_others: true, **opts)
+  end
+
   # Once for each rustc: the crate as far as stable Rust goes, and what its tests do.
   def prepare
     warn "asking rustc about #{@name}"
@@ -100,24 +114,35 @@ class Suite
       all = File.join(dir, "all")
       # Everything there is, with a rustc that may do anything.
       features = []
-      while (missing = Open3.capture2e({ "RUSTC_BOOTSTRAP" => "1" }, *rustc(libs), *features.map { |x| "-Zcrate-attr=feature(#{x})" }, "-o", all, File.join(LIBRARY, @part, @root))[0].scan(/add `#!\[feature\((\w+)\)\]`/).flatten.uniq - features).any?
+      while !@inside && (missing = Open3.capture2e({ "RUSTC_BOOTSTRAP" => "1" }, *rustc(libs), *features.map { |x| "-Zcrate-attr=feature(#{x})" }, "-o", all, File.join(LIBRARY, @part, @root))[0].scan(/add `#!\[feature\((\w+)\)\]`/).flatten.uniq - features).any?
         features += missing
       end
-      names = File.exist?(all) ? listed(all) : []
-      FileUtils.cp_r(File.join(LIBRARY, @part, "."), @tree)
-      FileUtils.rm_rf(File.join(@tree, "src"))
+      if @inside
+        inside = Insides.new(@part, LIBRARY, @tree)
+        inside.make
+        names = inside.tests
+      else
+        names = File.exist?(all) ? listed(all) : []
+        FileUtils.cp_r(File.join(LIBRARY, @part, "."), @tree)
+        FileUtils.rm_rf(File.join(@tree, "src"))
+      end
       stand_in
       cut = Prune.new(@tree, @root, rustc(libs))
       stable = File.join(dir, "stable")
       failure = cut.run(stable)
       tests = failure ? {} : listed(stable).to_h { |n| [n, nil] }
+      @unsteady = {}
       tests = ask(stable, tests.keys) unless failure
-      File.write(File.join(@home, "info.json"), JSON.pretty_generate(all: names, tests:, gone: cut.gone, failure:))
+      File.write(File.join(@home, "info.json"), JSON.pretty_generate(all: names, tests:, gone: cut.gone, unsteady: @unsteady, failure:))
     end
   end
 
+  # The crates that these tests may use, in the order in which they need each other.
+  def self.crates(name) = INSIDE.key?(name) ? CRATES + [LIBC] : CRATES
+  def crates = Suite.crates(@name)
+
   # Some of these tests take forever without optimization.
-  def rustc(libs) = ["rustc", "--test", "-Copt-level=1", "-Cdebug-assertions=on", "-Coverflow-checks=on", "--edition", EDITION, "-A", "warnings", "--cap-lints", "allow", "--cfg", "slow", "--crate-name", crate, "-L", libs, *CRATES.drop(1).flat_map { |n, *| ["--extern", "#{n}=#{libs}/lib#{n}.rlib"] }]
+  def rustc(libs) = ["rustc", "--test", "-Copt-level=1", "-Cdebug-assertions=on", "-Coverflow-checks=on", "--edition", EDITION, "-A", "warnings", "--cap-lints", "allow", "--cfg", "slow", "--crate-name", crate, "-L", libs, *crates.drop(1).flat_map { |n, *| ["--extern", "#{n}=#{libs}/lib#{n}.rlib"] }]
 
   # Some tests print it.
   def crate = @root.end_with?("lib.rs") && @part != "std" ? @part : @name.sub(/\A(alloc|std)_/, "")
@@ -128,7 +153,7 @@ class Suite
     Dir[File.join(@tree, "**/*.rs")].each do |f|
       text = File.binread(f)
       text.gsub!(FEATURE) { |m| m.gsub(/[^\n]/n, " ") }
-      (STAND_INS["#{@part}/#{f.delete_prefix("#{@tree}/")}"] || []).each { |from, to| text.gsub!(from.is_a?(Regexp) ? from : from.b) { |m| to.is_a?(Proc) ? to[m] : to.b } or abort "#{f} has no #{from}" }
+      (STAND_INS.merge(Insides::STAND_INS)["#{@part}/#{f.delete_prefix("#{@tree}/")}"] || []).each { |from, to| text.gsub!(from.is_a?(Regexp) ? from : from.b) { |m| to.is_a?(Proc) ? to[m] : to.b } or abort "#{f} has no #{from}" }
       EVERYWHERE.each { |from, to| text.gsub!(from, to) }
       File.binwrite(f, text)
     end
@@ -136,13 +161,16 @@ class Suite
 
   # One process for all, several times; what is missing afterwards gets one each. nil for what is printed differently each time.
   def ask(bin, names)
-    runs = Array.new(4) { Slots.hold { results(Comparison.run(ALONE, bin, "--test-threads=1", "--show-output", limit: 600, unsetenv_others: true)[0]) } }
+    runs = Array.new(@inside ? 10 : 4) { Slots.hold { results(run(ALONE, bin, "--test-threads=1", "--show-output", limit: 600)[0]) } }
     names.to_h do |n|
       said = runs.filter_map { |run| run[n] }
-      said = [results(Comparison.run(ALONE, bin, "--show-output", "--exact", n, limit: 60, unsetenv_others: true)[0])[n] || ["FAILED", nil]] if said.empty?
+      said = [results(run(ALONE, bin, "--show-output", "--exact", n, limit: 60)[0])[n] || ["FAILED", nil]] if said.empty?
+      words = said.map(&:first).tally
+      # These wait for each other, for the clock or for the system: what rustc's own build does not always get right says nothing.
+      @unsteady[n] = words.map { |w, times| "#{w} #{times} times" }.join(", ") if @inside && words.keys != ["ok"] && words.keys != ["ignored"]
       printed = said.map { |_, text| text && shown(text) }.uniq
       [n, [said[0][0], printed.size == 1 ? printed[0] : nil]]
-    end
+    end.except(*@unsteady.keys)
   end
 
   # What a test printed, without what is about the run. Only the first panic of a process comes with the note.
@@ -186,8 +214,8 @@ class Suite
   # => what stops the compiler, or nil. What only stops one function is left for when that runs.
   def compile(part, names)
     lines = ["root #{@work}/tree", *CFGS.map { |c| "cfg #{c}" }]
-    CRATES.each { |n, path, cfgs, deps| lines.push("crate #{n} 2021 #{path}", *cfgs.map { |c| "cfg #{c}" }, *deps.map { |d| "dep #{d} #{CRATES.index { |c| c[0] == d }}" }) }
-    lines.push("crate #{crate} #{EDITION} #{File.join(@work, "tree", @root)}", "cfg slow", "dep rand 1", "dep rand_xorshift 2", "test", "only", *names.map { |n| "only #{n}" })
+    crates.each { |n, path, cfgs, deps| lines.push("crate #{n} 2021 #{path}", *cfgs.map { |c| "cfg #{c}" }, *deps.map { |d| "dep #{d} #{CRATES.index { |c| c[0] == d }}" }) }
+    lines.push("crate #{crate} #{EDITION} #{File.join(@work, "tree", @root)}", "cfg slow", *crates.drop(1).map.with_index(1) { |(n, *), i| "dep #{n} #{i}" }, "test", "only", *names.map { |n| "only #{n}" })
     plan = File.join(@work, "#{part}.plan")
     File.write(plan, lines.join("\n") + "\n")
     _, err, status = Comparison.run(NATIVE, "--plan", "--keep-going", plan, "-o", ruby(part), limit: 60)
@@ -208,7 +236,7 @@ class Suite
     end
     done, rest = {}, names
     until rest.empty?
-      out, err, status = Comparison.run(ALONE.merge("VERNEUIL_TEST_LIMIT" => "15"), RbConfig.ruby, "--disable-gems", ruby(part), "--show-output", *(rest.size == names.size ? [] : ["--exact", *rest]), limit: 240, unsetenv_others: true)
+      out, err, status = run(ALONE.merge("VERNEUIL_TEST_LIMIT" => "15", "VERNEUIL_TEST_WAIT" => "60"), RbConfig.ruby, "--disable-gems", ruby(part), "--show-output", *(rest.size == names.size ? [] : ["--exact", *rest]), limit: 240)
       return divide(part, names) if names.size > 1 && !out.match?(/^running \d+ test/)
       said = results(out).slice(*rest)
       done.merge!(said.to_h { |n, (word, why)| [n, verdict(n, word, why)] })
@@ -242,11 +270,34 @@ class Suite
 end
 
 lib = Comparison.new("libtests")
-stamp = Digest::SHA256.hexdigest([FORMAT, `rustc -vV`, File.read(__FILE__)[/^STAND_INS = .*?^FEATURE = .*?$/m], File.read(File.join(__dir__, "prune.rb"))].inspect)[0, 12]
-home = File.join(MAIN, "target/libtests-reference", stamp)
-unless File.exist?(File.join(home, "crates"))
+# Where rustc's answers are for each suite. They depend on the rustc, on how the tests were made fit for it, and on nothing else, so this can
+# be asked for another commit as well: `text` gives a file of it, or nil.
+def homes(text)
+  script = text["libtests"]
+  stamp = Digest::SHA256.hexdigest([script[/^FORMAT = "(\w+)"/, 1], RUSTC, script[/^STAND_INS = .*?^FEATURE = .*?$/m], text["prune.rb"]].inspect)[0, 12]
+  inside = Digest::SHA256.hexdigest([stamp, *INSIDE_FILES.map { |f| text[f] }].inspect)[0, 12] if INSIDE_FILES.all? { |f| text[f] }
+  SUITES.keys.filter_map { |name| (at = INSIDE.key?(name) ? inside : stamp) && [name, File.join(MAIN, "target/libtests-reference", at)] }.to_h
+end
+RUSTC = `rustc -vV`
+INSIDE_FILES = %w[insides.rb insides.sb].freeze
+homes = homes(->(f) { File.read(File.join(__dir__, f)) })
+
+# => {suite => the tests that main runs}, as of where this branch left it, nil if nobody knows. What was run there and passed may not fail.
+def on_main
+  base = `git -C #{ROOT} merge-base HEAD main`.strip
+  files = Hash.new { |h, f| h[f] = Open3.capture2e("git", "-C", ROOT, "show", "#{base}:dev/#{f}").then { |text, status| text if status.success? } }
+  return unless files["libtests"]
+  there = homes(files)
+  SUITES.keys.to_h do |name|
+    info = there[name] && File.join(there[name], name, "info.json")
+    [name, info.nil? ? [] : (JSON.parse(File.read(info))["tests"].keys if File.exist?(info))]
+  end
+end
+
+homes.invert.each do |home, suite|
+  next if File.exist?(File.join(home, "crates"))
   FileUtils.mkdir_p("#{home}/crates.tmp")
-  CRATES.each do |name, path, cfgs, deps|
+  Suite.crates(suite).each do |name, path, cfgs, deps|
     system("rustc", "--edition", "2021", "-A", "warnings", "--crate-type", "rlib", "--crate-name", name, "--out-dir", "#{home}/crates.tmp", "-L", "#{home}/crates.tmp",
            *cfgs.flat_map { |c| ["--cfg", c] }, *deps.flat_map { |d| ["--extern", "#{d}=#{home}/crates.tmp/lib#{d}.rlib"] }, path) or abort "cannot build #{name}"
   end
@@ -256,11 +307,12 @@ end
 update, show, killed = %w[-u -s -k].map { |f| !!ARGV.delete(f) }
 filters = ARGV
 # `pool` works in other processes: what a suite learns there has to be brought back.
-lib.pool(SUITES.keys.reject { |n| Suite.known?(n, home) }, 6) { |n| [Suite.new(n, home, lib.work).name] }
-suites = SUITES.keys.map { |n| Suite.new(n, home, lib.work) }
+lib.pool(SUITES.keys.reject { |n| Suite.known?(n, homes[n]) }, 6) { |n| [Suite.new(n, homes[n], lib.work).name] }
+suites = SUITES.keys.map { |n| Suite.new(n, homes[n], lib.work) }
 if killed
   suites.each do |s|
     puts "#{s.name}: #{s.info["all"].size} tests, #{s.info["tests"].size} left#{", #{s.info["failure"]}" if s.info["failure"]}"
+    s.info["unsteady"]&.each { |n, said| puts "  #{n}: #{said} with rustc" }
     s.info["gone"].each { |code, message, at, what| puts "  #{at} #{what}: #{code} #{message}" } if ARGV.any? { |f| s.name.include?(f) }
   end
   exit
@@ -289,4 +341,10 @@ if filters.empty?
   all, left = suites.sum { |s| s.info["all"].size }, suites.sum { |s| s.info["tests"].size }
   puts "of #{all} tests this rustc does not build #{all - left}, and ignores #{left - suites.sum { |s| s.tests.size }}"
 end
-exit(lib.tell(final, whole: filters.empty?, update:))
+fresh = []
+if filters.empty? && (main = on_main)
+  suites.each { |s| fresh += (s.tests.keys - main[s.name]).map { |n| "#{s.name}::#{n}" } if main[s.name] }
+  gone = suites.flat_map { |s| ((main[s.name] || []) - s.info["tests"].keys).map { |n| "#{s.name}::#{n}" } }
+  puts "!!! #{gone.size} tests that main runs are not here any more: #{gone.first(20).join(" ")}" if gone.any?
+end
+exit(lib.tell(final, whole: filters.empty?, update:, fresh: fresh.to_set))

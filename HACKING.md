@@ -386,6 +386,11 @@ Lists of failures (`dev/*.failing`) only shrink: what counts is the one on main 
 `dev/wild` and `dev/speed`: commit them with what changed them. `dev/prune.rb` takes out of the
 library's tests what stable Rust does not build; dozens of them make one program, `target/libtests/core/part0.rb`, which takes `cargo
 test`'s arguments: `--exact name --nocapture`.
+`dev/insides.rb` does the same for the unit tests inside std's and alloc's sources (`std_src::fs::tests::..`): it builds a crate with a module wherever
+the library has one with tests, which passes on what a program can see of the original, or has its source if nobody outside can see
+anything of it. They use files, sockets and processes, so both compilers' runs are locked into a temporary directory and localhost (`sandbox-exec`, so
+only on a Mac; without it they are not run). `dev/libtests -k _src` says what became of each. A test that main does not run yet may fail when it
+first lands, and gets on the list; `on_main` in dev/libtests finds out from the cache of rustc's answers for main.
 
 What finds most is ordinary Rust that nobody wrote with us in mind: a batch of new programs, 150 to 500 lines each, written without looking
 at `tests/` and tried once. What they showed is in `tests/fresh_*.rs`. Mostly it was types that inference left open; with crates, impls
