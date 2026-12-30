@@ -3761,7 +3761,9 @@ impl Parser {
                 self.eat(",");
                 self.expect(close);
                 self.no_struct = saved;
-                return self.mk(line, ExprKind::Ref(true, boxed(e)));
+                let made = self.mk(line, ExprKind::Ref(true, boxed(e)));
+                self.prog.pinned.insert(made.id);
+                return made;
             }
             "dbg" => {
                 let place = format!("[{}:{}:{}]", file_of(line), line_in_file(line), self.call.col);

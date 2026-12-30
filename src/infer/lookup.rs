@@ -1185,7 +1185,7 @@ impl Cx {
                 return Some(self.found(id, inner, chain, false));
             }
         }
-        if ["get_ref", "get_mut", "get_unchecked_mut", "into_ref"].contains(&name) && self.is_pinned(ty) {
+        if ["get_ref", "get_mut", "get_unchecked_mut", "into_ref"].contains(&name) && self.has_pins_own(ty, name) {
             // Pin's own, whatever it is a Pin of and whatever methods that has: the reference inside.
             let mut chain = vec![start];
             let mut t = self.raw(ty);

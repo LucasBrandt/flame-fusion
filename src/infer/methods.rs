@@ -13,6 +13,7 @@ impl Cx {
         self.block_at.set(outer);
         let made = self.raw(&t);
         if ["as_ref", "as_mut", "into_ref"].contains(&name) && matches!(made, Ty::Ref(_) | Ty::RefMut(_)) && self.is_pinned(&self.types[recv.id]) {
+            let made = if let (Ty::RefMut(x), true) = (&made, name != "as_mut") { ref_to((**x).clone()) } else { made };
             return con1("Pin", made); // and what that has as methods
         }
         if name.starts_with("as_pin_") && matches!(made, Ty::Ref(_) | Ty::RefMut(_)) {
@@ -36,6 +37,20 @@ impl Cx {
         match self.raw(t) {
             Ty::Ref(x) | Ty::RefMut(x) => self.is_pinned(&x),
             t => is_mark(&t, "Pin"),
+        }
+    }
+
+    // Is this a Pin that has a method by that name itself? `get_ref` is there for a `Pin<&T>` only, the others for a `Pin<&mut T>`.
+    pub(super) fn has_pins_own(&self, t: &Ty, name: &str) -> bool {
+        match self.raw(t) {
+            Ty::Ref(x) | Ty::RefMut(x) => self.has_pins_own(&x, name),
+            Ty::Con(n, of) if n == "Pin" => match self.raw(&of[0]) {
+                Ty::Ref(_) => name == "get_ref",
+                Ty::RefMut(_) => name != "get_ref",
+                Ty::Con(_, _) => false,
+                _ => true,
+            },
+            _ => false,
         }
     }
 

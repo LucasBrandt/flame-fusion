@@ -152,6 +152,7 @@ pub struct Cx {
     passed: Option<usize>, // how many arguments the path being resolved is called with
     pub derefs: HashMap<usize, Expr>, // `x.deref()` that is `&*x`: the place
     pub once: HashSet<usize>, // calls that use up the closure
+    pub pinned: HashSet<usize>,
     pub editions: HashMap<usize, usize>,
     pub spelled: HashMap<usize, Rc<Expr>>, // functions as values, as the closures they are taken for
     pat_gens: HashMap<usize, Vec<Ty>>,

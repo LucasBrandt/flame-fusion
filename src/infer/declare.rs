@@ -29,6 +29,7 @@ impl Cx {
         }
         if user {
             self.editions = p.editions.clone();
+            self.pinned = p.pinned.clone();
             self.closure_rets = p.closure_rets.clone();
             self.pat_gens = p.pat_gens.clone();
             self.lengths = p.lengths.clone();

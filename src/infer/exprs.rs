@@ -84,7 +84,8 @@ impl Cx {
             ExprKind::Unary(op, inner) => self.unary(e, op, inner),
             ExprKind::Ref(is_mut, inner) => {
                 let t = self.infer(inner);
-                if *is_mut { mut_to(t) } else { ref_to(t) }
+                let t = if *is_mut { mut_to(t) } else { ref_to(t) };
+                if self.pinned.contains(&e.id) { con1("Pin", t) } else { t }
             }
             ExprKind::Binary(op, a, b) => self.binary(e, op, a, b),
             ExprKind::Assign(op, a, b) => self.assign(e, op, a, b),
