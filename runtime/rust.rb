@@ -2634,7 +2634,7 @@ module Rust
     def initialize(it, each)
       @it = it.fused? ? it : Fuse.new(it)
       @each = each
-      @front = @rear = nil
+      @front, @rear = nil, nil # (in this order: a clone is made part by part)
     end
 
     def outer(x)
@@ -2768,6 +2768,7 @@ module Rust
     def back_each(&)
       @rear&.back_each(&)
       end_of_rear
+      @it.folding_back if @inner_first == :rear
       @it.back_each { |x| (old, @rear = @rear, outer(x)); old&.release; @rear.back_each(&) }
       end_of_rear
       @front&.back_each(&)
@@ -3127,7 +3128,7 @@ module Rust
     def end_of_b = (b, @b = @b, nil; b&.release)
     def trusted? = @sure
     def fused? = @steady
-    def folding_back = @back_first = true
+    def folding_back = (@back_first = true; @b&.folding_back)
 
     def last
       x = Rust.or_drop(-> { release }) { @a ? @a.last : None }
@@ -3154,6 +3155,7 @@ module Rust
     def back_each(&)
       @b&.back_each(&)
       end_of_b
+      @a&.folding_back if @back_first
       @a&.back_each(&)
     end
   end
@@ -3200,7 +3202,6 @@ module Rust
   end
 
   class Peekable < Adapter
-    def in_place? = @it.in_place?
     # `mine`: the item peeked at belongs to this iterator, so a clone needs its own.
     def initialize(it, mine) = (@it, @mine, @peeked = it, mine, nil)
     def look = (@peeked ||= [@it.pull])[0]
@@ -3326,7 +3327,6 @@ module Rust
 
   class Fuse < Adapter
     def initialize(it) = (@it, @sure = it, it.trusted?)
-    def in_place? = !!@it&.in_place?
     def forgets? = !!@it&.forgets?
     def pull
       return DONE unless @it
