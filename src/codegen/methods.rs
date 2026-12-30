@@ -195,14 +195,25 @@ impl Gen {
     fn lent(&mut self, recv: &Expr, res: &Res) -> String {
         let chain = &res.chain;
         let own = self.cx.exact(&chain[chain.len() - 1]);
+        if self.opens(recv, res) > 0 && self.is_placed(&self.cx.exact(&res.callee.self_ty)) {
+            return self.cell(recv, res);
+        }
         if self.is_placed(&own) {
             if chain.len() == 1 {
                 return format!("{}.cell", self.place(recv, false));
             }
-            if matches!(self.cx.full(&chain[chain.len() - 2]), Ty::Ref(_) | Ty::RefMut(_)) && self.opens(recv, res) == 0 {
+            let upto = chain[..chain.len() - 1].to_vec();
+            let (before, boxes) = self.stops(&self.own_ty(recv), &upto).pop().unwrap();
+            let before = if boxes > 0 { unboxed(&before).unwrap() } else { before };
+            if self.opens(recv, res) == 0 {
                 self.hand_on_self(recv);
                 let s = self.hold(recv);
-                return self.follow(s, recv, &chain[..chain.len() - 1].to_vec());
+                let s = format!("{}{}", self.follow(s, recv, &upto), ".v".repeat(boxes));
+                if matches!(before, Ty::Ref(_) | Ty::RefMut(_)) {
+                    return s;
+                }
+                let ty = self.type_ref(&own);
+                return format!("{}.cell", self.behind(s, &before, &own, &ty, false));
             }
         }
         self.receiver(recv, res, SelfKind::Shared)

@@ -472,10 +472,10 @@ impl Cx {
             if !self.known(&t) {
                 self.solve_pending();
             }
-            if let Ty::Con(n, args) = self.raw(&self.types[inner.id]) {
-                if n == "Box" {
-                    return args[0].clone();
-                }
+            let own = self.raw(&self.types[inner.id]);
+            let own = if is_mark(&own, "Pin") { self.raw(&peel_one(&own)) } else { own };
+            if is_mark(&own, "Box") || is_mark(&own, "AssertUnwindSafe") {
+                return peel_one(&own);
             }
             if let Some(x) = contents(&t) {
                 return x;

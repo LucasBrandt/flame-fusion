@@ -2162,6 +2162,22 @@ module Rust
     def pointer(type) = @rc ? Rust.rc_ptr(@rc, type) : Ptr.new(nil, 2**64 - 1, type)
   end
 
+  # What is in an Rc of a trait object is in there for everybody who has it.
+  class RcView
+    attr_reader :place
+    def initialize(box, v)
+      @box, @v = box, v
+      @place = FieldRef.new(box, :@v)
+      @place = @place.v.cell while !@place.v.equal?(v) && @place.v.is_a?(Dyn)
+      @place = Cell.new(v) unless @place.v.equal?(v)
+    end
+
+    def v = @place.v
+    def v=(x)
+      @place.v = x
+    end
+  end
+
   class Slice
     def iter = ArrayIter.new(self)
     # An object in here that is about to change.
@@ -2509,7 +2525,7 @@ module Rust
       rc = Rust.deref(rc)
       mem = Mem.of_rc(rc)
       return Ptr.of(rc.v, type).tap { |p| p.mem.rc ||= rc.box } if type.is_a?(SliceType)
-      mem.slots[0] ||= [type, FieldRef.new(rc.box, :@v)]
+      mem.slots[0] ||= [type, rc.place]
       p = Ptr.new(mem, 0, type)
       type.is_a?(DynType) ? Ptr.new(mem, 0, type, Ptr::Unsize.new(mem.slots[0][0], ->(_) { rc.v })) : p
     end

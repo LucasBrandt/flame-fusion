@@ -342,7 +342,15 @@ impl Gen {
                     }
                 }
                 if let Some(c) = self.cx.deref_callee(from, "deref") {
-                    return format!("{}.{}", atom(&s), self.name_ref(&c));
+                    let s = format!("{}.{}", atom(&s), self.name_ref(&c));
+                    return match self.cx.deref_step(from) {
+                        // It gives a reference, which can be a place, and what is asked for is what is there.
+                        Some(t) if self.cx.low => {
+                            let t = self.cx.exact(&t);
+                            self.step(s, &Ty::Ref(Box::new(t)))
+                        }
+                        _ => s,
+                    };
                 }
                 s
             }
@@ -428,8 +436,11 @@ impl Gen {
     }
 
     // `*b` is what is in the Box, and in Ruby that is b, even if it could be dereferenced itself.
+    // Is `*e` the same thing as e to Ruby?
     pub(super) fn is_boxed(&self, e: &Expr) -> bool {
-        is_mark(&self.exact_ty(e), "Box")
+        let t = self.exact_ty(e);
+        let t = if is_mark(&t, "Pin") { peel_one(&t) } else { t };
+        is_mark(&t, "Box") || is_mark(&t, "AssertUnwindSafe")
     }
 
     // An expression that is only borrowed. If it is a fresh value somebody has to drop it later.

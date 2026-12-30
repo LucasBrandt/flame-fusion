@@ -1,0 +1,16 @@
+5 1 5
+Cell { value: 1 } 1
+RefCell { value: 2 } 2
+Some(3) true
+6
+5
+8
+5
+Cell { value: 5 }
+RefCell { value: 7 }
+None
+5
+8
+7 Cell { value: 9 }
+7 1
+7 Cell { value: 9 } RefCell { value: 7 } None 5 7 8

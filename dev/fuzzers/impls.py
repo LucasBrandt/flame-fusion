@@ -219,6 +219,7 @@ class Impls:
             if s.copies(t): out += [f"gv({x})", f"{x}.by()", f"W::by({x})", f"gv({x})", f"cl(|| {x})", f"(move || {x})().w()", f"{{ let mut c = {x}; mu(&mut c) }}"]
             if s.copies(t):
                 out += [f"Box::new({x}).bx()", f"bg({x})", f"bt(Box::new({x}))", f"bd({x})", f"Rc::new({x}).rx()", f"rg({x})", f"rd({x})", f"{{ let mut c = {x}; dm(&mut c) }}"]
+                out += [f"hw({x}, {x}, {x}, {x}, {x})", f"Box::pin({x}).w()", f"(*Box::pin({x})).w()", f"Pin::new(&{x}).w()", f"AssertUnwindSafe({x}).w()", f"My({x}).w()", f"(*My({x})).d()", f"RefCell::new({x}).borrow().w()", f"Rc::new({x}).w()"]
                 if s.has(s.w, ("&mut", t)): out += [f"{{ let mut c = {x}; dm(&mut &mut c) }}", f"{{ let mut c = {x}; bg(&mut c) }}", f"{{ let mut c = {x}; bd(&mut c) }}", f"{{ let mut c = {x}; rd(&mut c) }}"]
                 if s.has(s.w, ("Box", t)): out += [f"bg(Box::new({x}))", f"bd(Box::new({x}))", f"rd(Box::new({x}))", f"Box::new(Box::new({x})).bx()", f"{{ let mut c = Box::new({x}); dm(&mut c) }}"]
         if a:
@@ -241,7 +242,7 @@ class Impls:
         fns = "".join(f"fn f_{a}_{r.replace('()', 'u')}({'x: ' + a if a else ''}) -> {r} {{ {v} }}\n" for a in ("i32", "u8", "S") for r, v in (("i32", "1"), ("u8", "2"), ("()", ""), ("S", "S(1)")))
         fns += "".join(f"fn f_{r.replace('()', 'u')}() -> {r} {{ {v} }}\n" for r, v in (("i32", "1"), ("u8", "2"), ("()", ""), ("S", "S(1)")))
         out = ["""#![allow(warnings)]
-use std::{rc::Rc, cell::Cell, fmt::Debug};
+use std::{rc::Rc, cell::{Cell, RefCell}, fmt::Debug, mem::ManuallyDrop, ops::Deref, panic::AssertUnwindSafe, pin::Pin};
 #[derive(Debug, Clone, PartialEq, Default)] struct S(i32);
 #[derive(Debug, Clone, Copy, PartialEq)] enum E { A, B(i32) }
 struct G<T>(T);
@@ -257,6 +258,9 @@ fn dm(x: &mut dyn W) -> String { x.m() + &x.w() }
 fn bg<T: W>(x: T) -> String { Box::new(x).bx() }
 fn bt<T: W>(x: Box<T>) -> String { T::bx(x) }
 fn bd<'a, T: W + 'a>(x: T) -> String { let b: Box<dyn W + 'a> = Box::new(x); b.bx() }
+struct My<T>(T);
+impl<T> Deref for My<T> { type Target = T; fn deref(&self) -> &T { &self.0 } }
+fn hw<T: W>(a: T, b: T, c: T, d: T, e: T) -> String { let (r, p, q, z, u) = (My(a), Box::pin(b), RefCell::new(c), AssertUnwindSafe(d), ManuallyDrop::new(e)); format!("{} {} {} {} {} {} {}", r.w(), (*r).w(), p.w(), (*p).d(), q.borrow().w(), z.w(), u.d()) }
 fn rg<T: W>(x: T) -> String { Rc::new(x).rx() }
 fn rd<'a, T: W + 'a>(x: T) -> String { let b: Rc<dyn W + 'a> = Rc::new(x); b.w() + &b.rx() }
 fn cl<T: W>(f: impl Fn() -> T) -> String { f().w() }

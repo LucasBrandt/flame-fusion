@@ -595,26 +595,33 @@ impl Gen {
             }
             return format!("Rust.box_ptr({}, {})", self.place(inner, is_mut), ty);
         }
-        if con_name(&from) == "Rc" {
-            let s = self.hold(inner);
+        let s = self.hold(inner);
+        self.behind(s, &from, t, ty, is_mut)
+    }
+
+    // The place that this leads to, which is an Rc, a guard or something else with a `deref`, but no reference.
+    pub fn behind(&mut self, s: String, from: &Ty, t: &Ty, ty: &str, is_mut: bool) -> String {
+        if con_name(from) == "Rc" {
             return format!("Rust.rc_ptr({}, {})", s, ty);
         }
-        let s = self.hold(inner);
-        if is_held(&from) {
+        if is_held(from) {
             return format!("Rust::Ptr.of({}, {})", s, ty);
         }
-        if con_name(&from) == "Guard" {
+        if con_name(from) == "Guard" {
             return format!("Rust::Ptr.of({}, {})", if self.kind(t) == Kind::InPlace { format!("{}.v", atom(&s)) } else { s }, ty);
         }
-        if con_name(&from) == "ManuallyDrop" {
+        if con_name(from) == "ManuallyDrop" {
             let at = if self.kind(t) == Kind::InPlace { "v" } else { "ref_at(0)" };
             return format!("Rust::Ptr.of({}.{}, {})", atom(&s), at, ty);
         }
-        let s = match self.cx.deref_callee(&peel(&from), "deref_mut") {
-            Some(c) if is_mut && self.kind(t) == Kind::Value => format!("{}.{}", atom(&s), self.name_ref(&c)),
-            _ => self.step(s, &peel(&from)),
-        };
-        format!("Rust::Ptr.of({}, {})", s, ty)
+        let from = peel(from);
+        if self.is_placed(t) || is_mut && self.kind(t) == Kind::Value {
+            let c = if is_mut { self.cx.deref_callee(&from, "deref_mut") } else { None };
+            if let Some(c) = c.or_else(|| self.cx.deref_callee(&from, "deref")) {
+                return format!("Rust::Ptr.of({}.{}, {})", atom(&s), self.name_ref(&c), ty);
+            }
+        }
+        format!("Rust::Ptr.of({}, {})", self.step(s, &from), ty)
     }
 
     // The place of whatever `.field` is a field of, after auto-deref.

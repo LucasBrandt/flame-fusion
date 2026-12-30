@@ -1,0 +1,12 @@
+7 8
+7
+7 8
+7 8
+8
+RefCell { value: 9 }
+3
+5
+5
+1 2
+RefCell { value: (6, 8) } Some(3)
+RefCell { value: Some(4) } 1

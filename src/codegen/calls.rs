@@ -604,6 +604,17 @@ impl Gen {
                 let own = self.filling.as_ref().unwrap().self_ty.clone();
                 out.push_str(&self.item_size(&sig.owner, &own).to_string());
                 i += 2;
+            } else if c == '$' && next == 'J' {
+                // Of `Ref::map` and its kind: are they places, what the closure gets and what it gives?
+                let cells: Vec<String> = callee.args.iter().filter(|t| !matches!(t, Ty::Fn(_, _))).map(|t| {
+                    let t = self.cx.exact(t);
+                    let cell = if sig.owner == "RefMut" { self.kind(&t) == Kind::Value } else { self.is_placed(&t) };
+                    cell.to_string()
+                }).collect();
+                if cells.contains(&"true".to_string()) {
+                    out.push_str(&format!(", {}", cells.join(", ")));
+                }
+                i += 2;
             } else if c == '$' && next == 'E' {
                 let item = payload(&self.filling.as_ref().unwrap().self_ty).first().cloned();
                 if item.map(|t| self.kind(&t) != Kind::InPlace).unwrap_or(false) {

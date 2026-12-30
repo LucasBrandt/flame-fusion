@@ -1,0 +1,6 @@
+RefCell { value: S { i: I { a: 3, v: [3, 4] }, c: Cell { value: 1 }, v: [1], s: "a", a: [1, 2], t: (3, 4) } }
+RefCell { value: S { i: I { a: 3, v: [3, 4] }, c: Cell { value: 7 }, v: [7, 8], s: "bc", a: [9, 6], t: (9, 6) } }
+I { a: 9, v: [7, 8] }
+RefCell { value: S { i: I { a: 0, v: [1] }, c: Cell { value: 7 }, v: [], s: "bc", a: [9, 6], t: (9, 6) } }
+I { a: 6, v: [6] }
+RefCell { value: Cell { value: 2 } }

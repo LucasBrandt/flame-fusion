@@ -1453,16 +1453,16 @@ impl<T> RefCell<T> {
 }
 
 impl Ref {
-    #[rb("Rust::Guard.map($1)")] fn map<T, U, F: Fn(&T) -> &U>(g: Guard<T>, f: F) -> Guard<U>;
-    #[rb("Rust::Guard.filter_map($1)")] fn filter_map<T, U, F: Fn(&T) -> Option<&U>>(g: Guard<T>, f: F) -> Result<Guard<U>, Guard<T>>;
-    #[rb("Rust::Guard.map_split($1)")] fn map_split<T, U, V, F: Fn(&T) -> (&U, &V)>(g: Guard<T>, f: F) -> (Guard<U>, Guard<V>);
+    #[rb("Rust::Guard.map($1$J)")] fn map<T, U, F: Fn(&T) -> &U>(g: Guard<T>, f: F) -> Guard<U>;
+    #[rb("Rust::Guard.filter_map($1$J)")] fn filter_map<T, U, F: Fn(&T) -> Option<&U>>(g: Guard<T>, f: F) -> Result<Guard<U>, Guard<T>>;
+    #[rb("Rust::Guard.map_split($1$J)")] fn map_split<T, U, V, F: Fn(&T) -> (&U, &V)>(g: Guard<T>, f: F) -> (Guard<U>, Guard<V>);
     #[rb("$1.cell.borrow!")] fn clone<T>(g: &Guard<T>) -> Guard<T>;
 }
 
 impl RefMut {
-    #[rb("Rust::Guard.map($1)")] fn map<T, U, F: Fn(&mut T) -> &mut U>(g: Guard<T>, f: F) -> Guard<U>;
-    #[rb("Rust::Guard.filter_map($1)")] fn filter_map<T, U, F: Fn(&mut T) -> Option<&mut U>>(g: Guard<T>, f: F) -> Result<Guard<U>, Guard<T>>;
-    #[rb("Rust::Guard.map_split($1)")] fn map_split<T, U, V, F: Fn(&mut T) -> (&mut U, &mut V)>(g: Guard<T>, f: F) -> (Guard<U>, Guard<V>);
+    #[rb("Rust::Guard.map($1$J)")] fn map<T, U, F: Fn(&mut T) -> &mut U>(g: Guard<T>, f: F) -> Guard<U>;
+    #[rb("Rust::Guard.filter_map($1$J)")] fn filter_map<T, U, F: Fn(&mut T) -> Option<&mut U>>(g: Guard<T>, f: F) -> Result<Guard<U>, Guard<T>>;
+    #[rb("Rust::Guard.map_split($1$J)")] fn map_split<T, U, V, F: Fn(&mut T) -> (&mut U, &mut V)>(g: Guard<T>, f: F) -> (Guard<U>, Guard<V>);
 }
 
 impl<T> Cell<T> {

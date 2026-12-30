@@ -1025,30 +1025,40 @@ module Rust
       nil
     end
 
-    def self.filter_map(guard)
-      x = yield(guard.v)
+    # `from` and `to`: is what the block gets a place, and what it gives?
+    def self.map(guard, from = false, to = false)
+      x = yield(from ? guard : guard.v)
+      new(to ? x : Within.new(x)) { guard.release }
+    end
+
+    def self.filter_map(guard, from = false, to = false)
+      x = yield(from ? guard : guard.v)
       return Err[guard] if x.none?
-      x = x.unwrap
-      Ok[new(x.is_a?(Cellular) ? x : Cell.new(x)) { guard.release }]
+      Ok[new(to ? x.unwrap : Within.new(x.unwrap)) { guard.release }]
     end
 
     # Two halves of one borrow, which lasts until both are gone.
-    def self.map_split(guard)
+    def self.map_split(guard, from = false, *to)
       left = 2
-      halves = yield(guard.v).map { |x| new(x.is_a?(Cellular) ? x : Cell.new(x)) { guard.release if (left -= 1) == 0 } }
+      halves = yield(from ? guard : guard.v).zip(to).map { |x, place| new(place ? x : Within.new(x)) { guard.release if (left -= 1) == 0 } }
       Tuple.new(halves)
     end
     def forget = (@release = nil)
     def abandon = @cell.respond_to?(:abandon) && @cell.abandon
 
-    def self.map(guard)
-      x = yield(guard.v)
-      Guard.new(x.is_a?(Cellular) ? x : Cell.new(x)) { guard.release }
-    end
-
     def to_s = Rust.display(v)
     def fmt_debug(f) = f.fmt(v, "?")
     def ==(other) = v == (other.is_a?(Guard) ? other.v : other)
+  end
+
+  # A place with an object that is part of something else: that has it too, so another in its place changes the object.
+  class Within
+    include Cellular
+    attr_reader :v
+    def initialize(v) = @v = v
+    def v=(x)
+      Rust.assign(@v, x)
+    end
   end
 
   # `Cell::from_mut(&mut x)`: a Cell whose contents live elsewhere.
@@ -1095,9 +1105,9 @@ module Rust
     def initialize(v) = (@v, @strong, @weak = v, 1, 0; nil)
     def deep_dup = (@strong += 1; self)
     def downgrade = (@weak += 1; Weak.new(self))
-    def to_s = Rust.display(@v)
-    def fmt_debug(f) = f.fmt(@v, "?")
-    def ==(other) = other.is_a?(Rc) && @v == other.v
+    def to_s = Rust.display(v)
+    def fmt_debug(f) = f.fmt(v, "?")
+    def ==(other) = other.is_a?(Rc) && v == other.v
     def same_or_equal?(other) = box.equal?(other.box) || Rust.eq(self, other)
     def surely?(_) = false
 
@@ -1106,11 +1116,12 @@ module Rust
       classes.each { |c| c.include(Reflexive) }
       prepend Sure
     end
-    def hash = @v.hash
+    def hash = v.hash
     alias eql? ==
-    def <=>(other) = @v <=> other.v
+    def <=>(other) = v <=> other.v
     def equal?(other) = other.is_a?(Rc) && box.__id__ == other.box.__id__
     def box = self
+    def place = FieldRef.new(self, :@v)
 
     # `parts` says what in it is only borrowed, see `drop_parts`.
     def release(parts = nil)
@@ -1122,13 +1133,13 @@ module Rust
     def try_unwrap
       return Err[self] if @strong != 1
       @strong = 0
-      Ok[@v]
+      Ok[v]
     end
 
     def unwrap_or_clone
       return try_unwrap.unwrap if @strong == 1
       begin
-        @v.deep_dup
+        v.deep_dup
       ensure
         release
       end
@@ -1136,12 +1147,12 @@ module Rust
 
     # Rc::map, which reuses the allocation if nobody else has it.
     def map_in_place
-      x = Rc.new(yield(@v))
+      x = Rc.new(yield(v))
       release
       x
     end
 
-    def as_bytes = RcView.new(box, @v.bytes)
+    def as_bytes = RcView.new(box, v.bytes)
 
     # The other way around from unsize.
     def downcast(tag)
@@ -1151,12 +1162,12 @@ module Rust
     end
 
     def into_inner = @strong == 1 ? try_unwrap.ok : (release; None)
-    def refill = (@v = yield(@v); self)
+    def refill = (self.v = yield(v); self)
 
     # The same allocation, seen as a trait object.
     def unsize
-      x = yield(@v)
-      x.equal?(@v) ? self : RcView.new(self, x)
+      x = yield(v)
+      x.equal?(v) ? self : RcView.new(self, x)
     end
 
     def self.new_cyclic
@@ -1170,9 +1181,9 @@ module Rust
     end
 
     def self.get_mut(cell) = (rc = Rust.deref(cell); rc.strong == 1 && rc.weak == 0 ? Some[rc.v] : None)
-    def self.get_mut_ref(cell) = (rc = Rust.deref(cell); rc.strong == 1 && rc.weak == 0 ? Some[FieldRef.new(rc, :@v)] : None)
+    def self.get_mut_ref(cell) = (rc = Rust.deref(cell); rc.strong == 1 && rc.weak == 0 ? Some[rc.place] : None)
     def self.make_mut(cell) = own(cell).v
-    def self.make_mut_ref(cell) = FieldRef.new(own(cell), :@v)
+    def self.make_mut_ref(cell) = own(cell).place
 
     def self.own(cell)
       rc = cell.v

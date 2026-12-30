@@ -239,7 +239,7 @@ impl Cx {
         if ids.is_empty() {
             return ids;
         }
-        let fits = |s: &Sig| s.self_kind != SelfKind::Static && (around == "Box" || !s.boxed) && (around == "Rc" || !s.recv.as_ref().is_some_and(|t| is_con(&strip(t), "Rc")));
+        let fits = |s: &Sig| s.self_kind != SelfKind::Static && (around == "Box" || !s.boxed) && s.recv.as_ref().is_none_or(|t| ["", around].contains(&right_around(t)));
         ids.into_iter().filter(|i| !self.sigs[*i].user || fits(&self.sigs[*i])).collect()
     }
 
@@ -1487,6 +1487,21 @@ impl Cx {
         }
     }
 
+    // A `Pin<&mut T>` leads to the T, whatever a `&mut T` has, and so does a `Pin<Box<T>>`, where that is the same thing
+    // in Ruby; an AssertUnwindSafe leads to what is in it.
+    fn past_pin(&self, place: &Ty, name: &str) -> Option<(Ty, bool)> {
+        let own = self.raw(place);
+        let pin = is_mark(&own, "Pin");
+        if !pin && !is_mark(&own, "AssertUnwindSafe") || !self.named.contains_key(name) || is_own(&own) && !self.lookup_own(&own, name).is_empty() {
+            return None;
+        }
+        let inside = self.tagged(&peel_one(&own));
+        if self.lookup(&inside, name).iter().any(|i| !self.sigs[*i].user || self.sigs[*i].recv.is_some()) {
+            return None;
+        }
+        if pin && is_mark(&inside, "Box") { Some((self.tagged(&peel_one(&inside)), true)) } else if pin { Some((self.deref_step(&inside)?, false)) } else { Some((inside, true)) }
+    }
+
     pub(super) fn search_method(&mut self, ty: &Ty, name: &str, line: usize) -> Option<Res> {
         let start = self.shallow(ty);
         if let "into_inner" | "as_ref" | "as_mut" | "as_pin_ref" | "as_pin_mut" = name {
@@ -1648,6 +1663,13 @@ impl Cx {
                 }
             }
             let place = chain[chain.len() - 1].clone();
+            if let Some((next, same)) = self.past_pin(&place, name) {
+                if same {
+                    chain.pop();
+                }
+                chain.push(next);
+                continue;
+            }
             let step = if doubt { Step::Unsure } else { self.by_rule(&place, name) };
             if let Step::Nothing = step {
                 if let Some(next) = self.next_step(&cur) {
@@ -1860,5 +1882,21 @@ impl Cx {
 
     pub(super) fn found(&self, sig: usize, recv: Ty, chain: Vec<Ty>, to_iter: bool) -> Res {
         Res { callee: Callee { sig, args: Vec::new(), self_ty: recv.clone() }, recv, chain, to_iter, bound: None }
+    }
+}
+
+// What the Self in the type of a `self` is in: "Rc" for `Box<Rc<Self>>`.
+fn right_around(t: &Ty) -> &'static str {
+    match t {
+        Ty::Ref(x) | Ty::RefMut(x) => right_around(x),
+        Ty::Con(n, args) if n == "Rc" && !matches!(right_around(&args[0]), "Box" | "Rc") => "Rc",
+        Ty::Con(n, args) if n == "Rc" => right_around(&args[0]),
+        _ => match unmark(t) {
+            Some(x) => match right_around(&x) {
+                "" if is_mark(t, "Box") => "Box",
+                inner => inner,
+            },
+            None => "",
+        },
     }
 }
