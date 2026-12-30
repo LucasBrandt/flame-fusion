@@ -264,7 +264,7 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   integers is one number, and most instructions work on all its lanes at once, with the top bit of each lane kept apart
   so that nothing carries over; one of floats is an array. Those it lacks are refused by name when they are reached.
   Loads and stores are fast where `Ptr#row` finds a row of numbers. A `struct Tag(u8)` in such a row stays a number
-  (`Type#lone`) while it is read and written whole; a `&mut` to one takes the row apart, and that is slow.
+  (`Type#sole`) while it is read and written whole; a `&mut` to one takes the row apart, and that is slow.
 - Trait objects with the same table (`Rust::Dyn.of(number, x) { table }`) share one Ruby class, made when the first one is.
   At its end are the instructions that `asm!` may say (`asm_fadd_h` is `fadd` of three h registers): an `asm!` of nothing
   but these becomes a block that calls them (`Parser::instructions`); any other is refused when it is reached. So is one that
