@@ -1,0 +1,65 @@
+#!/usr/bin/env ruby
+# Do the backtraces of the programs in tests/ name the functions, closures, lines and columns that rustc's do?
+#
+#   dev/traces           every test that panics
+#   dev/traces drops     just these; says what differs, as do all that differ otherwise
+#   dev/traces -l        also where we do not know the line
+#
+# Compares the program's own frames, both compiled with -g. Of a name only what comes last counts, and which closure it
+# is. What differs is no bug by itself: rustc gives the line inside of a `macro_rules!` and we the one that calls it, and
+# frames that std has around a derived or dropped thing are not here. Needs rustc; takes half a minute.
+require "fileutils"
+require_relative "../tests/slots"
+require_relative "../tests/limit"
+Dir.chdir(File.expand_path("..", __dir__))
+lines = ARGV.delete("-l")
+OUT = "target/traces"
+FileUtils.mkdir_p(OUT)
+abort "no native build" unless system("cargo", "build", "-q")
+
+def last(name)
+  name = name.sub(/::<.*>\z/, "")
+  name = name[/>::((?:[\w#{}]|::)+)\z/, 1] || name if name.start_with?("<")
+  name.split("::").grep_v(/\A\{/).last.to_s + name.scan(/\{closure#\d+\}/).join
+end
+
+# => for each backtrace [[name, place or nil], ..]
+def traces(err)
+  err.scan(/^stack backtrace:\n(.*?)(?=^note: Some|\z)/m).map do |(text)|
+    text.scan(/^ *\d+: (.*)\n(?: +at (\S+)\n)?/).filter_map do |name, at|
+      own = at ? at.start_with?("./tests/") : !name.match?(/\A<?(std|core|alloc|_*rust|&|fn|dyn)/)
+      [last(name), at&.delete_prefix("./tests/")] if own
+    end
+  end
+end
+
+def one(name)
+  src, bin = "tests/#{name}.rs", "#{OUT}/#{name}"
+  env = { "RUST_BACKTRACE" => "1" }
+  [["rustc", "-A", "warnings", "-g", "--edition", "2021", src, "-o", bin], ["target/debug/verneuil", "-g", src, "-o", "#{bin}.rb"]].each do |cmd|
+    _, err, status = Limit.run(*cmd, seconds: 60)
+    return "#{cmd[0]} says no: #{err.lines.first}" unless status.success?
+  end
+  [[bin], ["ruby", "#{bin}.rb"]].map { |cmd| traces(Limit.run(*cmd, env:, seconds: 60)[1]) }
+end
+
+names = ARGV.empty? ? Dir["tests/*.err"].select { |f| File.read(f).include?("panicked at") }.map { |f| File.basename(f, ".err") } : ARGV
+todo, found = Queue.new, {}
+names.sort.each { |n| todo << n }
+6.times.map { Thread.new { while (n = (todo.pop(true) rescue nil)) do found[n] = Slots.hold { one(n) } end } }.each(&:join)
+
+count = Hash.new(0)
+show = ->(trace) { trace.map { |x| x.compact.join(" ") }.join("; ") }
+found.sort.each do |name, (theirs, ours)|
+  next puts("#{name}: #{theirs || "nothing"}") unless ours
+  next puts("#{name}: #{ours.size} backtraces, rustc has #{theirs.size}") if ours.size != theirs.size
+  theirs.zip(ours).each_with_index do |(a, b), i|
+    how = if a == b then "same"
+          elsif a.map(&:first) == b.map(&:first) && a.zip(b).all? { |x, y| y[1].nil? || x == y } then "lines missing"
+          else "different"
+          end
+    count[how] += 1
+    puts "#{name} #{i}\n  rustc #{show[a]}\n  ours  #{show[b]}" if how == "different" || how != "same" && lines
+  end
+end
+puts count.map { |how, n| "#{n} #{how}" }.join(", ")

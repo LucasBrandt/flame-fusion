@@ -244,6 +244,12 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
 - `x.i32` checks a result and knows no more than that it failed; so does `Rust.assert(x)`. What to say
   about it (`attempt to add with overflow`) is also in the table.
 
+- A backtrace (`Rust.trace`) comes from Ruby's frames and that same table: the entry after a `def` has the function's name, the one
+  after the `{` of a closure says which it is (`Gen::closure_braces`). A lambda without one was made by the compiler, and a block
+  without one is a loop or so and part of the function around it. Closures get rustc's numbers (`number_closures`): those out of a
+  macro call come after all the others. Only with `-g`, which verneuil-cargo passes on for a debug profile, does every call have an
+  entry; else a frame has no line, as in rustc.
+
 ## Packages and macros
 
 - A macro crate is compiled first, by `bin/verneuil-cargo`, to a program that serves its macros
@@ -319,6 +325,7 @@ its top how it is called.
 | `dev/crates` | The test suites of real crates in full, with a score for each. This is where most real bugs were found: reduce what fails to ten lines, and that goes into `tests/`. |
 | `dev/wild` | Programs by other people, from GitHub, without a sandbox: read all of one before adding it, and ask the owner before adding more. Never change a program because of what comes out. |
 | `dev/speed/run` | How fast the programs are that we make. A check may only go where `src/bounds.rs` can prove it needless; `dev/fuzz bounds` makes programs at the edges. |
+| `dev/traces` | Do backtraces have the functions and lines that rustc's have? |
 | `dev/called` | Is everything that a program calls, Ruby itself included, in the runtime that it gets? |
 | `dev/layouts`, `dev/widths`, `dev/unicode` | After a new rustc: compare layouts; write `src/widths.rs` (columns of panics) and what Ruby's Unicode tables lack. |
 
@@ -385,7 +392,10 @@ Each with a program that shows it. Take one out when it is fixed.
   together (`a.extend(b)`) print with a space where they meet, in rustc without.
 - On macOS the system refuses `set_read_timeout` on a socket whose other end is gone (EINVAL); here a timeout is kept in Ruby, so
   it is Ok. And a program started with `>&-` on Linux still finds a broken pipe there, where Rust has put `/dev/null` (`Rust.deaf?`).
-- Backtraces list Ruby's frames. Which ones rustc has depends on what was inlined, and std promises nothing about them.
+- Backtraces have the program's own functions, and of std's only the first ones and the one below `main`; std promises nothing about
+  them. Type arguments are `_`, since several instances may share one Ruby method, and `RUST_BACKTRACE=full` has no addresses. The line of a
+  frame is missing where Rust drops something, formats or runs a derived impl. In a macro of the program's it is the line that calls the
+  macro, in rustc one inside of it. The initializers of constants and statics are not there. `dev/traces` compares.
 - A crate's own `overflow-checks` holds for its own arithmetic, but not for what it calls of std (`iter.sum()`). In an optimized
   build rustc inlines small functions into other crates, where the setting of those counts.
 - An array that a pattern takes apart (`let [x, _] = a;`) in one branch only is dropped from where the pattern left off (`b c d a`) by rustc

@@ -144,7 +144,8 @@ program compiles with rustc; if it does not, you get Ruby.
   two million numbers took 5 ms from rustc, optimized, and 350 ms from us.
 - Threads are Ruby's, and take turns. Results are the same, speedups are not.
 - `HashMap` and `HashSet` iterate in the order things went in. Rust's order is random each time, so do not rely on either.
-- With `RUST_BACKTRACE=1` the frames of a backtrace are Ruby's.
+- With `RUST_BACKTRACE=1` a backtrace names the functions and closures of the program, as rustc's does, and with `-g` also says which
+  line each was in. What it shows of the standard library is less.
 - A couple of dozen smaller things, most with a program that shows it, under "Known differences from rustc" in
   [HACKING.md](HACKING.md). If a program goes wrong silently and is not in that list, that is a bug, and we would like to have it.
 

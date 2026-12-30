@@ -786,11 +786,14 @@ class Plan
     file = [home, root.dir].map { |d| File.join(d, "Cargo.toml") }.find { |f| File.exist?(f) }
     all = file && Toml.read(file)["profile"] || {}
     says = (@opts[:unchecked] ? ["release"] : ["dev", *("test" if test)]).map { |n| all[n] || {} }.reduce(:merge)
-    { "debug-assertions" => !@opts[:unchecked], "overflow-checks" => !@opts[:unchecked] }.merge(says)
+    { "debug-assertions" => !@opts[:unchecked], "overflow-checks" => !@opts[:unchecked], "debug" => !@opts[:unchecked] }.merge(says)
   end
 
-  # The options for the compiler, with what the profile says about overflow.
-  def flags(test) = @opts[:flags] - ["--unchecked"] + (profile(test)["overflow-checks"] ? [] : ["--unchecked"])
+  # The options for the compiler, with what the profile says about overflow, and about the lines in backtraces.
+  def flags(test)
+    says = profile(test)
+    @opts[:flags] - ["--unchecked"] + (says["overflow-checks"] ? [] : ["--unchecked"]) + ([false, 0, "none"].include?(says["debug"]) ? [] : ["-g"])
+  end
 
   # What cargo has in the environment of the programs it runs: about the package, and what its build script set.
   def run_env = package_env(@root).transform_values(&:to_s).merge(script_output(@root)[:env].except("OUT_DIR"))

@@ -128,6 +128,7 @@ pub struct Gen {
     pub tracked: bool, // in a #[track_caller] function, panics come from where the call was
     pub def_at: (usize, usize), // where the function being generated is
     pub def_sig: usize,
+    pub numbered: usize, // the last function whose closures have got their numbers
     pub passed: HashMap<usize, usize>, // functions given to something generic over them, by expression: see note_passed
     pub items: HashSet<usize>, // functions in variables of their very own type: see note_items
     pub def_std: String, // or where in the real std, if it is std's and says so

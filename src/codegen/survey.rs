@@ -488,6 +488,7 @@ impl Gen {
             rb: String::new(),
             wheres: Vec::new(),
             has_closure: false,
+            closures: Vec::new(),
             is_async: false,
             is_const: false,
             needs_sized: false,

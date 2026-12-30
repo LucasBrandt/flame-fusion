@@ -253,39 +253,22 @@ fn as_shown(lines: &Option<Vec<String>>, line: usize, col: usize) -> usize {
 }
 
 // The closures and `async` blocks of a function have numbers, and those inside of another start over. rustc gives them out as it
-// expands macros: first come all that are in none, then what the first macro turned into. `found` has each and how many are inside it.
-fn number_closures(cx: &Cx, found: &[(usize, usize)], of: &str, out: &mut Vec<(usize, String)>) {
+// expands macros: first come all that are in none, then what the first macro turned into.
+fn number_closures(written: &[Written], of: &str, out: &mut Vec<(usize, String)>) {
     let mut direct: Vec<(&Vec<usize>, usize)> = Vec::new();
     let mut i = 0;
-    while i < found.len() {
-        match cx.written_closures.get(&found[i].0) {
-            Some(calls) => {
-                direct.push((calls, i));
-                i += 1 + found[i].1;
-            }
-            None => i += 1, // one that the compiler made
-        }
+    while i < written.len() {
+        direct.push((&written[i].calls, i));
+        i += 1 + written[i].inside;
     }
     direct.sort_by_key(|d| d.0);
     for (n, (_, i)) in direct.into_iter().enumerate() {
         let name = format!("{}{{closure#{}}}", of, n);
-        number_closures(cx, &found[i + 1..i + 1 + found[i].1], &format!("{}::", name), out);
-        out.push((found[i].0, name));
+        if written[i].inside > 0 {
+            number_closures(&written[i + 1..i + 1 + written[i].inside], &format!("{}::", name), out);
+        }
+        out.push((written[i].id, name));
     }
-}
-
-fn closures_in(b: &Block) -> Vec<(usize, usize)> {
-    let mut found = Vec::new();
-    walk_block(b, &mut |e| if is_closure(e) {
-        let mut n = 0;
-        walk(e, &mut |x| if is_closure(x) { n += 1 });
-        found.push((e.id, n - 1));
-    });
-    found
-}
-
-fn is_closure(e: &Expr) -> bool {
-    matches!(&e.kind, ExprKind::Closure(_, _, _) | ExprKind::Async(_, _))
 }
 
 // Before 2021, `panic!()` and `panic!("so")` go to `std::panicking::begin_panic`, and all others to `core::panicking::panic_fmt`.
@@ -333,9 +316,8 @@ impl Gen {
     pub fn sited(&mut self, e: &Expr, f: &dyn Fn(&mut Gen) -> String) -> String {
         let site = self.site_of(e);
         // Plain assignments: this happens for every expression there is.
-        let (outer, was_planted) = (self.sites.here.clone(), self.sites.planted);
-        self.sites.here = site.clone();
-        self.sites.planted = false;
+        let outer = std::mem::replace(&mut self.sites.here, site.clone());
+        let was_planted = std::mem::replace(&mut self.sites.planted, false);
         self.note_passed(e);
         let s = f(self);
         let planted = self.sites.planted;
@@ -366,12 +348,11 @@ impl Gen {
         if self.cx.in_lib {
             return braces(params, body);
         }
-        if !self.sites.closures.contains_key(&e.id) {
+        if self.numbered != self.def_sig + 1 {
+            self.numbered = self.def_sig + 1;
             let f = Rc::clone(&self.cx.defs[self.def_sig]);
             let mut names = Vec::new();
-            if let Some(b) = &f.body {
-                number_closures(&self.cx, &closures_in(b), if f.is_async { "{closure#0}::" } else { "" }, &mut names);
-            }
+            number_closures(&f.closures, if f.is_async { "{closure#0}::" } else { "" }, &mut names);
             for (id, name) in names {
                 let (line, col) = self.places.get(&id).copied().filter(|_| self.lines).unwrap_or((0, 0));
                 let mark = self.sites.closure_mark(&name, line, if line == 0 { 0 } else { col });
@@ -479,29 +460,22 @@ impl Gen {
         match &e.kind {
             ExprKind::Method(_, _, _, _) | ExprKind::Call(_, _) | ExprKind::Index(_, _) if self.cx.in_lib => return String::new(),
             ExprKind::Method(_, name, _, _) => {
-                let (sig, of) = match self.cx.res.get(&e.id) {
-                    Some(r) => (r.callee.sig, r.callee.self_ty.clone()),
-                    None => return String::new(),
-                };
-                hidden = self.hides_tracked(sig, &of);
-                std = Some((sig, of));
-                if !hidden && !self.may_panic(sig, name) {
+                let Some(c) = self.cx.res.get(&e.id).map(|r| &r.callee) else { return String::new() };
+                hidden = self.hides_tracked(c.sig, &c.self_ty);
+                if !hidden && !self.may_panic(c.sig, name) {
                     return String::new();
                 }
+                std = Some((c.sig, c.self_ty.clone()));
             }
             // `f()`, where f may be a function that asks who calls it.
             ExprKind::Call(f, _) if (self.lines || !self.items.is_empty() && self.is_place(f)) && self.cx.calls.get(&f.id).is_none() => {}
             ExprKind::Call(f, _) => {
-                let (sig, of) = match self.cx.calls.get(&f.id) {
-                    Some(c) => (c.sig, c.self_ty.clone()),
-                    None => return String::new(),
-                };
-                hidden = self.hides_tracked(sig, &of);
-                std = Some((sig, of));
-                let name = self.cx.sigs[sig].name.clone();
-                if !hidden && !self.may_panic(sig, &name) {
+                let Some(c) = self.cx.calls.get(&f.id) else { return String::new() };
+                hidden = self.hides_tracked(c.sig, &c.self_ty);
+                if !hidden && !self.may_panic(c.sig, &self.cx.sigs[c.sig].name) {
                     return String::new();
                 }
+                std = Some((c.sig, c.self_ty.clone()));
             }
             ExprKind::Binary(op, _, _) | ExprKind::Assign(op, _, _) => {
                 kind = match op.trim_end_matches('=') {
@@ -595,7 +569,8 @@ impl Gen {
 
     // A function of the program's own panics in its own code, which has markers of its own.
     fn may_panic(&self, sig: usize, name: &str) -> bool {
-        if self.lines {
+        // For a backtrace whatever may run code of the program's counts, too. (Not `s.as_bytes()[a..b]`, where the index is to blame.)
+        if self.lines && !name.starts_with("as_") && !["bytes", "chars", "char_indices", "iter", "iter_mut", "len"].contains(&name) {
             return true;
         }
         let line = self.cx.defs[sig].line;

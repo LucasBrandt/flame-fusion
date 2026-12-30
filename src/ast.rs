@@ -212,6 +212,7 @@ pub struct FnDef {
     pub body: Option<Block>,
     pub rb: String,
     pub has_closure: bool,
+    pub closures: Vec<Written>, // in the order they are written in
     pub is_async: bool,
     pub is_const: bool,
     pub needs_sized: bool, // `where Self: Sized`: trait objects do without it
@@ -225,6 +226,14 @@ pub struct FnDef {
     pub path: String, // the full one, as `type_name` has it
     pub at: String, // for std's: where in the real one it panics, if that is not the caller's place
     pub scope: Within,
+}
+
+// A closure or an `async` block that is there in the source.
+#[derive(Clone, Debug, Default)]
+pub struct Written {
+    pub id: usize,
+    pub inside: usize, // how many of those that follow are in this one
+    pub calls: Vec<usize>, // of macros that it came out of
 }
 
 // Where a function is written: its module (or block), and the blocks in it, from one to before the other.
@@ -334,7 +343,6 @@ pub struct Program {
     pub macro_since: HashMap<usize, usize>, // for what macros defined in functions wrote: see MacroDef
     pub fmt_scopes: HashMap<usize, Vec<String>>, // by `x.fmt(f)` expression: the formatting traits in scope
     pub lengths: Vec<Expr>, // array lengths and const arguments, by index
-    pub closures: HashMap<usize, Vec<usize>>, // every closure and `async` block somebody wrote, and the calls of macros it came out of
     pub editions: HashMap<usize, usize>, // by expression, where it is not 2021 and could matter
     pub pat_gens: HashMap<usize, Vec<Ty>>, // `Pair::<u8, _> { a, .. }`, by pattern
     pub closure_rets: HashMap<usize, Ty>, // `|x| -> T { .. }`, by the body

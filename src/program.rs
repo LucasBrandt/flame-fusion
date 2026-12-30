@@ -1076,8 +1076,7 @@ impl Gen {
     fn attempt<F: FnOnce(&mut Gen) -> String>(&mut self, f: F) -> Result<String, String> {
         // (With `f` in two places, Verneuil thinks that it may be copied, and compiles itself twice.)
         let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self)));
-        let stops = !KEEP_GOING.load(std::sync::atomic::Ordering::Relaxed);
-        if done.as_ref().is_err_and(|why| stops || why.is::<Missing>()) {
+        if done.as_ref().is_err_and(|why| !KEEP_GOING.load(std::sync::atomic::Ordering::Relaxed) || why.is::<Missing>()) {
             std::panic::resume_unwind(done.unwrap_err());
         }
         done.map_err(|why| match why.downcast_ref::<String>() {
@@ -1642,8 +1641,14 @@ impl Gen {
         let from = self.all_includes(user);
         let mut types: Vec<String> = user.structs.iter().map(|s| s.name.clone()).collect();
         types.extend(user.enums.iter().map(|e| e.name.clone()));
+        let mut by_home: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (i, x) in self.instances.iter().enumerate() {
+            if shared.get(&i) != Some(&true) {
+                by_home.entry(&x.home).or_default().push(i);
+            }
+        }
         for name in types.iter().filter(|n| heads.contains_key(*n)) {
-            out.push(self.class_text(name, &heads[name], &from, user, &done, &shared));
+            out.push(self.class_text(name, &heads[name], &from, user, &done, &by_home));
         }
         out.extend(self.core_classes(&from, user, &done, &shared));
         let mut trusted: Vec<String> = types.iter().filter(|n| heads.contains_key(*n) && self.trusted.contains(*n)).map(|n| type_name(n)).collect();
@@ -1758,7 +1763,7 @@ impl Gen {
         out
     }
 
-    fn class_text(&self, name: &str, head: &str, from: &Includes, user: &Program, done: &Vec<String>, shared: &HashMap<usize, bool>) -> String {
+    fn class_text(&self, name: &str, head: &str, from: &Includes, user: &Program, done: &Vec<String>, by_home: &HashMap<&str, Vec<usize>>) -> String {
         let mut parts = vec![self.resolve(head, usize::MAX)];
         let inc = self.includes(from, &[&name.to_string()]);
         if !inc.is_empty() {
@@ -1769,9 +1774,10 @@ impl Gen {
             };
             parts.push(indent(&unhide(&inc.join("\n"), &hidden)));
         }
-        let mine: Vec<usize> = (0..self.instances.len()).filter(|i| shared.get(i) != Some(&true) && self.instances[*i].home == name).collect();
+        let none = Vec::new();
+        let mine = by_home.get(name).unwrap_or(&none);
         let mut versions: Vec<String> = Vec::new();
-        for i in &mine {
+        for i in mine {
             let a = &self.instances[*i].self_args;
             if !versions.contains(a) {
                 versions.push(a.clone());
@@ -1785,7 +1791,7 @@ impl Gen {
         let split = self.split.contains(name);
         let mut written: Vec<String> = Vec::new();
         let mut special: Vec<String> = Vec::new();
-        for i in &mine {
+        for i in mine {
             let common = !split || versions.iter().all(|v| mine.iter().any(|j| self.instances[*j].self_args == *v && done[*j] == done[*i]));
             if common && !written.contains(&done[*i]) {
                 if !done[*i].is_empty() {

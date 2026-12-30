@@ -286,6 +286,7 @@ impl Parser {
         toks.push(Tok { kind: T::Eof, text: String::new(), line, krate: 0, gap: true, ..Tok::default() });
         // Fragments are measured by parsing them, which must leave no trace.
         let outer = std::mem::replace(&mut self.toks, toks);
+        let written = std::mem::take(&mut self.written);
         let (pos, next_id, was_dry, lengths) = (self.pos, self.next_id, self.dry, self.prog.lengths.len());
         self.dry = true;
         let mut out = None;
@@ -318,6 +319,7 @@ impl Parser {
             }
         }
         self.toks = outer;
+        self.written = written;
         self.pos = pos;
         self.next_id = next_id;
         self.dry = was_dry;

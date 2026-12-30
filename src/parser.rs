@@ -42,6 +42,7 @@ pub struct Parser {
     params: Vec<String>, // the type parameters in scope, which hide items of the same name
     closures: usize,
     calls: usize, // of macros so far
+    pub written: Vec<Written>, // the closures of this function up to here
     within: Vec<(usize, usize)>, // those that what comes next came out of: how many tokens are left after each, and its number
     pub low: bool, // the program looks at memory: keep what is normally erased from types
     saw_unsized: bool,
@@ -549,6 +550,7 @@ impl Parser {
             params: Vec::new(),
             closures: 0,
             calls: 0,
+            written: Vec::new(),
             within: Vec::new(),
             low: false,
             saw_unsized: false,
@@ -929,10 +931,18 @@ impl Parser {
         Expr { id: self.next_id - 1, line, kind }
     }
 
-    // The macros that what comes next came out of.
-    fn called_by(&self) -> Vec<usize> {
+    // Which one of `written` this will be.
+    fn closure_starts(&mut self) -> usize {
         let left = self.toks.len() - self.pos;
-        self.within.iter().filter(|w| w.0 < left).map(|w| w.1).collect()
+        let calls = self.within.iter().filter(|w| w.0 < left).map(|w| w.1).collect();
+        self.written.push(Written { calls, ..Written::default() });
+        self.written.len() - 1
+    }
+
+    fn closure_ends(&mut self, at: usize, id: usize) {
+        let inside = self.written.len() - at - 1;
+        let it = &mut self.written[at];
+        (it.id, it.inside) = (id, inside);
     }
 
     // A macro is called here, and `after` tokens come behind what it turns into.
@@ -1282,7 +1292,9 @@ impl Parser {
         let name = self.ident();
         self.expect(":");
         let ty = self.ty();
+        let closures = self.written.len();
         let value = if self.eat("=") { Some(self.expr()) } else { None };
+        self.written.truncate(closures); // they are the constant's and not the function's
         if !self.is("}") && !self.is(")") {
             self.expect(";");
         }
@@ -1624,7 +1636,7 @@ impl Parser {
         let owner = if self.of_impl.is_empty() { self.mods.path_of(self.cur) } else { std::mem::take(&mut self.of_impl) };
         let here = std::mem::replace(&mut self.mods.here, format!("{}::{}", owner, name));
         let inside = self.mods.list.len();
-        let within = std::mem::take(&mut self.within);
+        let (within, written) = (std::mem::take(&mut self.within), std::mem::take(&mut self.written));
         if is_async {
             let at = self.toks[self.pos].clone();
             self.prog.async_bodies.insert((line, col), (at.line, at.col));
@@ -1634,8 +1646,9 @@ impl Parser {
         let path = std::mem::replace(&mut self.mods.here, here);
         self.binds = binds;
         self.within = within;
+        let closures = std::mem::replace(&mut self.written, written);
         let has_closure = self.closures > before;
-        FnDef { name, generics, wheres, self_kind, self_is_mut, params, ret, body, rb: String::new(), has_closure, is_async, is_const, needs_sized, self_ty, self_pinned, line, foreign: self.in_dependency(), tracked: false, seen_in: None, col, path, at: String::new(), scope }
+        FnDef { name, generics, wheres, self_kind, self_is_mut, params, ret, body, rb: String::new(), has_closure, closures, is_async, is_const, needs_sized, self_ty, self_pinned, line, foreign: self.in_dependency(), tracked: false, seen_in: None, col, path, at: String::new(), scope }
     }
 
     // What was read since `start`, if that has a function type in it.
@@ -2944,7 +2957,7 @@ impl Parser {
     fn closure(&mut self, line: usize, is_move: bool) -> Expr {
         self.closures += 1;
         let krate = self.toks[self.pos].krate;
-        let calls = self.called_by();
+        let written = self.closure_starts();
         let mut params = Vec::new();
         if !self.eat("||") {
             self.expect("|");
@@ -2971,7 +2984,7 @@ impl Parser {
             self.prog.closure_rets.insert(body.id, ret);
             let e = self.mk(line, ExprKind::Closure(params, boxed(body), is_move));
             self.note_edition(e.id, krate);
-            self.prog.closures.insert(e.id, calls);
+            self.closure_ends(written, e.id);
             return e;
         }
         let here = format!("{}::{{{{closure}}}}", self.mods.here);
@@ -2980,7 +2993,7 @@ impl Parser {
         self.mods.here = here;
         let e = self.mk(line, ExprKind::Closure(params, boxed(body), is_move));
         self.note_edition(e.id, krate);
-        self.prog.closures.insert(e.id, calls);
+        self.closure_ends(written, e.id);
         e
     }
 
@@ -3096,17 +3109,21 @@ impl Parser {
                     let from = self.start_of(body);
                     let fut = self.mk(line, ExprKind::Async(inner, Takes::Params));
                     self.place_like(&fut, from);
-                    self.prog.closures.insert(fut.id, Vec::new());
+                    if let Some(at) = self.written.iter().rposition(|w| w.id == c.id) {
+                        let inside = self.written[at].inside;
+                        self.written[at].inside += 1;
+                        self.written.insert(at + 1, Written { id: fut.id, inside, calls: Vec::new() });
+                    }
                     c.kind = ExprKind::Closure(ps.clone(), boxed(fut), *m);
                 }
                 return c;
             }
             self.closures += 1;
             let krate = self.toks[self.pos - 1].krate;
-            let calls = self.called_by();
+            let written = self.closure_starts();
             let b = self.block();
             let e = self.mk(line, ExprKind::Async(b, if is_move { Takes::All } else { Takes::UsedUp }));
-            self.prog.closures.insert(e.id, calls);
+            self.closure_ends(written, e.id);
             self.note_edition(e.id, krate);
             return e;
         }
@@ -3954,10 +3971,12 @@ impl Parser {
         if edition >= 2021 || self.is(close) {
             return self.format_args(line, close);
         }
+        let closures = self.written.len();
         let only = self.expr();
         self.eat(",");
         if !self.is(close) {
             self.pos = start;
+            self.written.truncate(closures);
             return self.format_args(line, close);
         }
         if let ExprKind::Str(lit) = &only.kind {
