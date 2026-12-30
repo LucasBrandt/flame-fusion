@@ -1220,7 +1220,7 @@ impl Gen {
                 Ok(v) => format!("{} = {}", job.name, v),
                 Err(why) => {
                     eprintln!("cannot compile {}: {}", job.id, why);
-                    format!("# {} could not be compiled", job.name)
+                    format!("Rust.not_compiled(:{}, {})", job.name, quoted(&why))
                 }
             };
             let deps = std::mem::take(&mut self.const_deps);

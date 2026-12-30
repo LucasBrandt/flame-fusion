@@ -17,6 +17,7 @@ const FILES: &[(&str, &str)] = &[
     ("hash", include_str!("std/hash.rs")),
     ("future", include_str!("std/future.rs")),
     ("hint", include_str!("std/hint.rs")),
+    ("intrinsics", include_str!("std/intrinsics.rs")),
     ("io", include_str!("std/io.rs")),
     ("mem", include_str!("std/mem.rs")),
     ("net", include_str!("std/net.rs")),

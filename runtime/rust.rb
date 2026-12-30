@@ -138,6 +138,12 @@ module Rust
   # What `--keep-going` leaves behind. Not a panic: nothing written in Rust may catch it.
   class NotCompiled < StandardError; end
 
+  # A constant that it had to leave out.
+  def self.not_compiled(name, why)
+    before = Object.method(:const_missing)
+    Object.define_singleton_method(:const_missing) { |n| n == name ? raise(NotCompiled, why) : before.call(n) }
+  end
+
   class Unsupported < NotImplementedError; end
 
   # What `unzip` and `partition` make if it is of the program's own.
