@@ -142,7 +142,6 @@ fn number_after(s: &str, from: usize) -> (usize, usize) {
     (s[from..end].parse().unwrap(), end + 1)
 }
 
-// The class, if this is `Class[..]` and nothing else.
 // Is there a `MaybeUninit<MaybeUninit<MaybeUninit<..>>>` in this type?
 fn overly_uninit(t: &Ty, depth: usize) -> bool {
     match t {
@@ -155,6 +154,7 @@ fn overly_uninit(t: &Ty, depth: usize) -> bool {
     }
 }
 
+// The class, if this is `Class[..]` and nothing else.
 fn one_object(made: &str) -> Option<&str> {
     let (class, _) = made.split_once('[')?;
     if class.is_empty() || !made.ends_with(']') || class.contains(|c: char| c == '(' || c == '"' || c == '.' || c.is_whitespace()) {

@@ -29,6 +29,7 @@ pub(super) fn inside_of(recv: &Option<Ty>) -> String {
     }
 }
 
+// Iterators over hash tables are plain arrays here, but std does not vouch for their length.
 pub(super) fn hint_of(owner: &str, name: &str) -> Option<&'static str> {
     let counted = ["iter", "iter_mut", "into_iter", "keys", "values", "values_mut", "into_keys", "into_values", "drain"];
     match owner {
@@ -673,7 +674,6 @@ impl Gen {
         own
     }
 
-    #[allow(clippy::too_many_arguments)]
     // `list.iter()`, for a Vec, an array or a slice.
     pub(super) fn iterates_list(&self, e: &Expr) -> bool {
         match &e.kind {
@@ -779,7 +779,6 @@ impl Gen {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(super) fn take_call(&mut self, e: &Expr, recv: &Expr, name: &str, args: &Vec<Expr>, res: &Res, sig: &Sig, r: &str, out: &Ty, wants_ref: bool, rname: &str) -> String {
         let recv_ty = self.cx.full(&res.recv);
         self.check_known(sig, args, Some(&recv_ty), e.line);

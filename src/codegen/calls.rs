@@ -20,6 +20,7 @@ pub(super) fn fits_anywhere(text: &str) -> bool {
     is_digits(text) && (text.len() < 3 || text.len() == 3 && text <= "127")
 }
 
+// Ruby is fussier about underscores, and takes a leading zero for octal.
 pub(super) fn ruby_number(text: &str) -> String {
     let odd = text.contains("__") || text.contains("_.") || text.contains("_e") || text.contains("e_") || text.contains("._");
     let s = if odd || text[1..].starts_with("b_") || text[1..].starts_with("x_") || text[1..].starts_with("o_") { text.replace("_", "") } else { text.to_string() };
@@ -907,7 +908,6 @@ impl Gen {
         self.cx.homes.paths.get(&sig.name).filter(|_| plain).cloned()
     }
 
-    // Size and alignment, for capacities: how far a Vec grows depends on them.
     // How many bytes one item of this collection takes.
     pub(super) fn item_size(&mut self, owner: &str, t: &Ty) -> usize {
         let items = payload(t);
@@ -936,6 +936,7 @@ impl Gen {
         }
     }
 
+    // Size and alignment, for capacities: how far a Vec grows depends on them.
     pub(super) fn bytes_of(&mut self, t: &Ty) -> (usize, usize) {
         match self.cx.layout_of(t) {
             Ok(l) => (l.size, l.align),

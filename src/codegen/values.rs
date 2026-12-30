@@ -1,6 +1,7 @@
 // Expressions as values: what has to be copied, held in a variable, or turned into the type that is wanted.
 use super::*;
 
+// Items that are there already, or come out of a collection: nobody notices when they are asked for.
 pub(super) fn is_still(items: &Expr) -> bool {
     match &items.kind {
         ExprKind::Array(_, _) | ExprKind::Macro(_, _) | ExprKind::Range(_, _, _) | ExprKind::Repeat(_, _, _) => true,
@@ -12,7 +13,6 @@ pub(super) fn is_still(items: &Expr) -> bool {
     }
 }
 
-// What std calls the iterators that its collections make.
 // A function, or some of them in an Option, an array or the like: these are Copy if all in them is.
 pub(super) fn carries_code(t: &Ty) -> bool {
     match t {

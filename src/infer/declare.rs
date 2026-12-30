@@ -390,7 +390,6 @@ impl Cx {
         def.supers.iter().any(|s| binding == "=Item" && b_item(s).is_some() || payload(s).iter().any(|a| con_name(a) == binding) || self.supers_say(&con_name(s), binding, depth + 1))
     }
 
-    // <base as of>::name, worked out if it can be.
     // `M::Output<T>` may be a `()` that has forgotten its T. A tag remembers it, so that where one of
     // them has to be another, their Ts are the same.
     pub(super) fn projection_with(&self, whole: Ty, name: &str, of: Option<Box<Ty>>) -> Ty {
@@ -412,6 +411,7 @@ impl Cx {
         }
     }
 
+    // <base as of>::name, worked out if it can be.
     pub(super) fn projection(&self, base: Ty, name: &str, of: Option<Box<Ty>>) -> Ty {
         // `type Doubles<I> = By<I, <I as Iterator>::Item>`, and only `Doubles::new(..)` was written.
         if is_con(&base, "_") {

@@ -79,39 +79,35 @@ impl Gen {
         self.instance(&c);
     }
 
+    // The variables of those of these fields that have something to drop; `shapes` says what, if not all.
+    fn droppable(&mut self, generics: &Vec<Generic>, args: &Vec<Ty>, fields: &Vec<FieldDef>) -> Vec<String> {
+        self.shapes.clear();
+        let mut names = Vec::new();
+        for f in fields {
+            let ft = self.cx.field_ty(generics, args, &f.ty);
+            let ft = self.cx.exact(&ft);
+            if self.needs_drop(&ft) {
+                let name = format!("@{}", ident(&f.name));
+                if let Some(parts) = self.drop_parts(&ft) {
+                    self.shapes.insert(name.clone(), parts);
+                }
+                names.push(name);
+            }
+        }
+        names
+    }
+
     pub(super) fn glue_text(&mut self, t: &Ty, id: usize) -> String {
         let args = payload(t);
         let name = con_name(t);
         let mut lines = Vec::new();
         if let Some(s) = self.cx.structs.get(&name).cloned() {
-            let mut names = Vec::new();
-            self.shapes.clear();
-            for f in &s.fields {
-                let ft = self.cx.field_ty(&s.generics, &args, &f.ty);
-                let ft = self.cx.exact(&ft);
-                if self.needs_drop(&ft) {
-                    names.push(format!("@{}", ident(&f.name)));
-                    if let Some(parts) = self.drop_parts(&ft) {
-                        self.shapes.insert(names[names.len() - 1].clone(), parts);
-                    }
-                }
-            }
+            let names = self.droppable(&s.generics, &args, &s.fields);
             lines = self.drop_names(&names);
         } else if let Some(e) = self.cx.enums.get(&name).cloned() {
             let mut arms = Vec::new();
             for v in &e.variants {
-                let mut names = Vec::new();
-                self.shapes.clear();
-                for f in &v.fields {
-                    let ft = self.cx.field_ty(&e.generics, &args, &f.ty);
-                    let ft = self.cx.exact(&ft);
-                    if self.needs_drop(&ft) {
-                        names.push(format!("@{}", ident(&f.name)));
-                        if let Some(parts) = self.drop_parts(&ft) {
-                            self.shapes.insert(names[names.len() - 1].clone(), parts);
-                        }
-                    }
-                }
+                let names = self.droppable(&e.generics, &args, &v.fields);
                 let acts = self.drop_names(&names);
                 if !acts.is_empty() {
                     arms.push(format!("in {}::{} then {}", type_name(&name), type_name(&v.name), acts.join("; ")));

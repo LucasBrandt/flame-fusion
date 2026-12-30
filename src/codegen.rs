@@ -753,66 +753,7 @@ impl Gen {
                 }
                 self.read_field(&s, name, &t)
             }
-            ExprKind::Index(base, i) => {
-                let place = std::mem::replace(&mut self.whole_place, false);
-                if let (Some(c), true) = (self.cx.calls.get(&e.id).cloned(), self.written.contains(&e.id)) {
-                    let c = self.cx.close(&c);
-                    let it = self.own_ty(i);
-                    if self.cx.sigs[c.sig].user && self.cx.callee(&c.self_ty, "index_mut", &vec![it]).is_some() {
-                        let r = self.index_mut(e, base, i);
-                        let t = self.own_ty(e);
-                        return if self.kind(&t) == Kind::Value { format!("{}.v", r) } else { r };
-                    }
-                }
-                let s = self.base(base, e.id);
-                if let Some(c) = self.cx.calls.get(&e.id).cloned() {
-                    let c = self.cx.close(&c);
-                    let k = self.val(i);
-                    // It gives a reference, which can be a place, and what is asked for is what is there.
-                    let read = if !place && self.cx.sigs[c.sig].user && self.is_placed(&self.own_ty(e)) { ".v" } else { "" };
-                    if self.cx.rnames[c.sig] == "[]" && c.args.is_empty() {
-                        self.instance(&c);
-                        return format!("{}[{}]{}", atom(&s), k, read);
-                    }
-                    return format!("{}.{}({}){}", atom(&s), self.name_ref(&c), k, read);
-                }
-                let of = self.chain_end(e.id);
-                if let Some(borrow) = self.key_view(&of, i) {
-                    let map = if is_word(&s) { s.clone() } else { self.temp() };
-                    let s = if is_word(&s) { s } else { format!("({} = {})", map, s) };
-                    self.borrowed_key = Some((i.id, map, borrow));
-                    let k = self.val(i);
-                    return format!("{}.fetch({})", s, k);
-                }
-                let k = if cuts(&self.ty(i)) { self.slice_range(i) } else { self.rv(i) };
-                let n = con_name(&of);
-                if n == "HashMap" || n == "BTreeMap" {
-                    let have = self.ty(i);
-                    let k = as_key(&k, &have, &payload(&of)[0]).unwrap_or(k);
-                    return format!("{}.fetch({})", atom(&s), k);
-                }
-                if n == "str" || n == "String" {
-                    if self.found.is_known("str") {
-                        return format!("Rust.piece({}, {})", s, strip_parens(&k));
-                    }
-                    return format!("{}.byte_slice({})", atom(&s), strip_parens(&k));
-                }
-                if cuts(&self.ty(i)) {
-                    // The same slice, wherever it is asked for, starts at the same address.
-                    let lent = self.cx.low || self.written.contains(&e.id);
-                    if let (Some(text), false) = (self.text_of_bytes(base, &s), lent) {
-                        return format!("{}.bytes_at({})", text, strip_parens(&k));
-                    }
-                    return format!("{}.slice_{}({})", atom(&s), if lent { "mut" } else { "at" }, strip_parens(&k));
-                }
-                if let Some(text) = self.text_of_bytes(base, &s) {
-                    return format!("{}.byte_fetch({})", text, strip_parens(&k));
-                }
-                if n != "VecDeque" && self.is_there(base, i) {
-                    return format!("{}[{}]", atom(&s), strip_parens(&k));
-                }
-                format!("{}.{}({})", atom(&s), if n == "VecDeque" { "pick" } else { "fetch" }, k)
-            }
+            ExprKind::Index(base, i) => self.index_expr(e, base, i),
             ExprKind::Range(a, b, incl) => {
                 let t = self.own_ty(e);
                 let ends: Vec<&Expr> = a.iter().chain(b.iter()).map(|x| &**x).collect();
@@ -1037,115 +978,178 @@ impl Gen {
                 }
                 in_turn(&first, format!("Array.new({}, {})", n, v))
             }
-            ExprKind::Struct(p, fields, base) => {
-                let t = self.own_ty(e);
-                if is_con(&t, "PhantomData") {
-                    return self.phantom(&t); // `PhantomData {}`
-                }
-                let c = self.cx.braces_ctor(&p.canon, Some(&t)).unwrap();
-                if is_range(&t) {
-                    let (mut lo, mut hi) = (None, None);
-                    if let Some(b) = base {
-                        let whole = self.hold(b);
-                        lo = Some(format!("{}.begin", atom(&whole)));
-                        hi = Some(format!("{}.end", atom(&whole)));
-                    }
-                    for f in fields {
-                        let v = self.val(&f.value);
-                        if f.name == "start" { lo = Some(v) } else { hi = Some(v) }
-                    }
-                    return self.range_lit(lo, hi, con_name(&t).ends_with("Inclusive"), &t);
-                }
-                let class = self.ctor_name(&t, &c.variant, true);
-                if self.is_union(&t) {
-                    let whole = self.exact_ty(e);
-                    let (_, of) = match self.cx.field_place(&whole, &fields[0].name) {
-                        Some(found) => found,
-                        None => die(e.line, &format!("cannot tell how `{}` lies in memory", show(&whole))),
-                    };
-                    let v = self.val(&fields[0].value);
-                    return format!("{}.make({}, {}, {})", class, self.type_ref(&whole), self.type_ref(&of), v);
-                }
-                if c.shape == Shape::Unit && !c.variant.is_empty() && base.is_none() {
-                    return class; // `Shape::Empty {}`
-                }
-                let mut parts = Vec::new();
-                let values: Vec<&Expr> = fields.iter().map(|f| &f.value).collect();
-                let mark = self.drop_mark();
-                let texts: Vec<String> = values.iter().map(|x| self.kept_val(x)).collect();
-                // The base comes last, if anybody can tell.
-                let busy = base.as_ref().is_some_and(|b| !self.is_place(b) && self.disturbs(b)) && values.iter().any(|v| self.reads(v)) || base.as_ref().is_some_and(|b| !self.is_place(b)) && values.iter().any(|v| self.is_loud_body(v) || self.disturbs(v) || self.destructors && self.needs_drop(&self.own_ty(v)) && base.as_ref().is_some_and(|b| may_quit(b, &self.risky)));
-                let (mut values, mut texts) = (values, texts);
-                let last = base.as_ref().filter(|_| busy && self.needs_drop(&t));
-                if let Some(b) = last {
-                    values.push(b);
-                    texts.push(self.hold(b));
-                }
-                let texts = self.guarded(&values, texts, mark);
-                for (f, v) in fields.iter().zip(&texts) {
-                    parts.push(if c.shape == Shape::Named || base.is_some() { format!("{}: {}", ident(&f.name), v) } else { v.clone() });
-                }
-                if last.is_some() {
-                    return format!("Rust.with_moved_last({{ {} }}, {})", parts.join(", "), texts[texts.len() - 1]);
-                }
-                if let Some(b) = base {
-                    if c.shape == Shape::Named && !self.needs_drop(&t) && self.is_derived_default(b, &t) {
-                        // `..T::default()`: the other fields can go right in.
-                        let args = payload(&t);
-                        let def = self.cx.structs[&con_name(&t)].clone();
-                        for f in def.fields.iter().filter(|d| !fields.iter().any(|f| f.name == d.name)) {
-                            let ft = self.cx.field_ty(&def.generics, &args, &f.ty);
-                            let ft = self.cx.full(&ft);
-                            parts.push(format!("{}: {}", ident(&f.name), self.default_of(&ft)));
-                        }
-                        return format!("{}[{}]", class, parts.join(", "));
-                    }
-                }
-                // Taking no more than what is Copy leaves the base as it was, with all it has to drop.
-                let lent = base.is_some() && {
-                    let whole = self.cx.field_types(&t);
-                    c.fields.iter().zip(&whole).all(|(d, t)| fields.iter().any(|f| f.name == d.name) || self.cx.is_copy(t))
-                };
-                let moved = !lent && self.needs_drop(&t);
-                if let (Some(b), false) = (base, moved) {
-                    // What `..b` leaves usable in b is Copy, and copied.
-                    let mut from = self.hold(b);
-                    if self.is_place(b) {
-                        let whole = self.cx.field_types(&t);
-                        let rest: Vec<(usize, &FieldDef)> = c.fields.iter().enumerate().filter(|(i, d)| !fields.iter().any(|f| f.name == d.name) && self.is_copy_object(&whole[*i])).collect();
-                        if !rest.is_empty() {
-                            let base = if is_word(&from) { from.clone() } else { self.temp() };
-                            for (i, d) in rest {
-                                let name = ident(&d.name);
-                                let old = self.read_field(&base, &d.name, &t); // a method may have the same name
-                                parts.push(format!("{}: {}", name, self.copied(&old, &whole[i])));
-                            }
-                            if base != from {
-                                from = format!("({} = {})", base, from);
-                            }
-                        }
-                    }
-                    return if busy { format!("Rust.with_last({{ {} }}, {})", parts.join(", "), from) } else { format!("Rust.with({}, {{ {} }})", from, parts.join(", ")).replace("{  }", "{}") };
-                }
-                if let Some(b) = base {
-                    let how = if moved { "with_moved" } else { "with" };
-                    let from = if moved { self.hold(b) } else { self.expr(b) };
-                    if busy {
-                        return format!("Rust.{}_last({{ {} }}, {})", how, parts.join(", "), from);
-                    }
-                    return format!("Rust.{}({}, {{ {} }})", how, from, parts.join(", ")).replace("{  }", "{}");
-                }
-                let order: Vec<usize> = fields.iter().filter_map(|f| f.name.strip_prefix('_').and_then(|n| n.parse().ok())).collect();
-                if c.shape == Shape::Tuple && !order.is_sorted() {
-                    // `S { 1: a, 0: b }`
-                    let at: Vec<String> = (0..order.len()).map(|i| order.iter().position(|n| *n == i).unwrap_or(0).to_string()).collect();
-                    return format!("{}[*[{}].values_at({})]", class, parts.join(", "), at.join(", "));
-                }
-                format!("{}[{}]", class, parts.join(", "))
-            }
+            ExprKind::Struct(p, fields, base) => self.struct_expr(e, p, fields, base),
             ExprKind::Format(pieces) => format!("\"{}\"", self.interp(pieces)),
             ExprKind::Macro(name, args) => self.macro_call(e, name, args),
         }
+    }
+
+    fn struct_expr(&mut self, e: &Expr, p: &Path, fields: &Vec<FieldInit>, base: &Option<Box<Expr>>) -> String {
+        let t = self.own_ty(e);
+        if is_con(&t, "PhantomData") {
+            return self.phantom(&t); // `PhantomData {}`
+        }
+        let c = self.cx.braces_ctor(&p.canon, Some(&t)).unwrap();
+        if is_range(&t) {
+            let (mut lo, mut hi) = (None, None);
+            if let Some(b) = base {
+                let whole = self.hold(b);
+                lo = Some(format!("{}.begin", atom(&whole)));
+                hi = Some(format!("{}.end", atom(&whole)));
+            }
+            for f in fields {
+                let v = self.val(&f.value);
+                if f.name == "start" { lo = Some(v) } else { hi = Some(v) }
+            }
+            return self.range_lit(lo, hi, con_name(&t).ends_with("Inclusive"), &t);
+        }
+        let class = self.ctor_name(&t, &c.variant, true);
+        if self.is_union(&t) {
+            let whole = self.exact_ty(e);
+            let (_, of) = match self.cx.field_place(&whole, &fields[0].name) {
+                Some(found) => found,
+                None => die(e.line, &format!("cannot tell how `{}` lies in memory", show(&whole))),
+            };
+            let v = self.val(&fields[0].value);
+            return format!("{}.make({}, {}, {})", class, self.type_ref(&whole), self.type_ref(&of), v);
+        }
+        if c.shape == Shape::Unit && !c.variant.is_empty() && base.is_none() {
+            return class; // `Shape::Empty {}`
+        }
+        let mut parts = Vec::new();
+        let values: Vec<&Expr> = fields.iter().map(|f| &f.value).collect();
+        let mark = self.drop_mark();
+        let texts: Vec<String> = values.iter().map(|x| self.kept_val(x)).collect();
+        // The base comes last, if anybody can tell.
+        let busy = base.as_ref().is_some_and(|b| !self.is_place(b) && self.disturbs(b)) && values.iter().any(|v| self.reads(v)) || base.as_ref().is_some_and(|b| !self.is_place(b)) && values.iter().any(|v| self.is_loud_body(v) || self.disturbs(v) || self.destructors && self.needs_drop(&self.own_ty(v)) && base.as_ref().is_some_and(|b| may_quit(b, &self.risky)));
+        let (mut values, mut texts) = (values, texts);
+        let last = base.as_ref().filter(|_| busy && self.needs_drop(&t));
+        if let Some(b) = last {
+            values.push(b);
+            texts.push(self.hold(b));
+        }
+        let texts = self.guarded(&values, texts, mark);
+        for (f, v) in fields.iter().zip(&texts) {
+            parts.push(if c.shape == Shape::Named || base.is_some() { format!("{}: {}", ident(&f.name), v) } else { v.clone() });
+        }
+        if last.is_some() {
+            return format!("Rust.with_moved_last({{ {} }}, {})", parts.join(", "), texts[texts.len() - 1]);
+        }
+        if let Some(b) = base {
+            if c.shape == Shape::Named && !self.needs_drop(&t) && self.is_derived_default(b, &t) {
+                // `..T::default()`: the other fields can go right in.
+                let args = payload(&t);
+                let def = self.cx.structs[&con_name(&t)].clone();
+                for f in def.fields.iter().filter(|d| !fields.iter().any(|f| f.name == d.name)) {
+                    let ft = self.cx.field_ty(&def.generics, &args, &f.ty);
+                    let ft = self.cx.full(&ft);
+                    parts.push(format!("{}: {}", ident(&f.name), self.default_of(&ft)));
+                }
+                return format!("{}[{}]", class, parts.join(", "));
+            }
+        }
+        // Taking no more than what is Copy leaves the base as it was, with all it has to drop.
+        let lent = base.is_some() && {
+            let whole = self.cx.field_types(&t);
+            c.fields.iter().zip(&whole).all(|(d, t)| fields.iter().any(|f| f.name == d.name) || self.cx.is_copy(t))
+        };
+        let moved = !lent && self.needs_drop(&t);
+        if let (Some(b), false) = (base, moved) {
+            // What `..b` leaves usable in b is Copy, and copied.
+            let mut from = self.hold(b);
+            if self.is_place(b) {
+                let whole = self.cx.field_types(&t);
+                let rest: Vec<(usize, &FieldDef)> = c.fields.iter().enumerate().filter(|(i, d)| !fields.iter().any(|f| f.name == d.name) && self.is_copy_object(&whole[*i])).collect();
+                if !rest.is_empty() {
+                    let base = if is_word(&from) { from.clone() } else { self.temp() };
+                    for (i, d) in rest {
+                        let name = ident(&d.name);
+                        let old = self.read_field(&base, &d.name, &t); // a method may have the same name
+                        parts.push(format!("{}: {}", name, self.copied(&old, &whole[i])));
+                    }
+                    if base != from {
+                        from = format!("({} = {})", base, from);
+                    }
+                }
+            }
+            return if busy { format!("Rust.with_last({{ {} }}, {})", parts.join(", "), from) } else { format!("Rust.with({}, {{ {} }})", from, parts.join(", ")).replace("{  }", "{}") };
+        }
+        if let Some(b) = base {
+            let how = if moved { "with_moved" } else { "with" };
+            let from = if moved { self.hold(b) } else { self.expr(b) };
+            if busy {
+                return format!("Rust.{}_last({{ {} }}, {})", how, parts.join(", "), from);
+            }
+            return format!("Rust.{}({}, {{ {} }})", how, from, parts.join(", ")).replace("{  }", "{}");
+        }
+        let order: Vec<usize> = fields.iter().filter_map(|f| f.name.strip_prefix('_').and_then(|n| n.parse().ok())).collect();
+        if c.shape == Shape::Tuple && !order.is_sorted() {
+            // `S { 1: a, 0: b }`
+            let at: Vec<String> = (0..order.len()).map(|i| order.iter().position(|n| *n == i).unwrap_or(0).to_string()).collect();
+            return format!("{}[*[{}].values_at({})]", class, parts.join(", "), at.join(", "));
+        }
+        format!("{}[{}]", class, parts.join(", "))
+    }
+
+    fn index_expr(&mut self, e: &Expr, base: &Expr, i: &Expr) -> String {
+        let place = std::mem::replace(&mut self.whole_place, false);
+        if let (Some(c), true) = (self.cx.calls.get(&e.id).cloned(), self.written.contains(&e.id)) {
+            let c = self.cx.close(&c);
+            let it = self.own_ty(i);
+            if self.cx.sigs[c.sig].user && self.cx.callee(&c.self_ty, "index_mut", &vec![it]).is_some() {
+                let r = self.index_mut(e, base, i);
+                let t = self.own_ty(e);
+                return if self.kind(&t) == Kind::Value { format!("{}.v", r) } else { r };
+            }
+        }
+        let s = self.base(base, e.id);
+        if let Some(c) = self.cx.calls.get(&e.id).cloned() {
+            let c = self.cx.close(&c);
+            let k = self.val(i);
+            // It gives a reference, which can be a place, and what is asked for is what is there.
+            let read = if !place && self.cx.sigs[c.sig].user && self.is_placed(&self.own_ty(e)) { ".v" } else { "" };
+            if self.cx.rnames[c.sig] == "[]" && c.args.is_empty() {
+                self.instance(&c);
+                return format!("{}[{}]{}", atom(&s), k, read);
+            }
+            return format!("{}.{}({}){}", atom(&s), self.name_ref(&c), k, read);
+        }
+        let of = self.chain_end(e.id);
+        if let Some(borrow) = self.key_view(&of, i) {
+            let map = if is_word(&s) { s.clone() } else { self.temp() };
+            let s = if is_word(&s) { s } else { format!("({} = {})", map, s) };
+            self.borrowed_key = Some((i.id, map, borrow));
+            let k = self.val(i);
+            return format!("{}.fetch({})", s, k);
+        }
+        let k = if cuts(&self.ty(i)) { self.slice_range(i) } else { self.rv(i) };
+        let n = con_name(&of);
+        if n == "HashMap" || n == "BTreeMap" {
+            let have = self.ty(i);
+            let k = as_key(&k, &have, &payload(&of)[0]).unwrap_or(k);
+            return format!("{}.fetch({})", atom(&s), k);
+        }
+        if n == "str" || n == "String" {
+            if self.found.is_known("str") {
+                return format!("Rust.piece({}, {})", s, strip_parens(&k));
+            }
+            return format!("{}.byte_slice({})", atom(&s), strip_parens(&k));
+        }
+        if cuts(&self.ty(i)) {
+            // The same slice, wherever it is asked for, starts at the same address.
+            let lent = self.cx.low || self.written.contains(&e.id);
+            if let (Some(text), false) = (self.text_of_bytes(base, &s), lent) {
+                return format!("{}.bytes_at({})", text, strip_parens(&k));
+            }
+            return format!("{}.slice_{}({})", atom(&s), if lent { "mut" } else { "at" }, strip_parens(&k));
+        }
+        if let Some(text) = self.text_of_bytes(base, &s) {
+            return format!("{}.byte_fetch({})", text, strip_parens(&k));
+        }
+        if n != "VecDeque" && self.is_there(base, i) {
+            return format!("{}[{}]", atom(&s), strip_parens(&k));
+        }
+        format!("{}.{}({})", atom(&s), if n == "VecDeque" { "pick" } else { "fetch" }, k)
     }
 
     fn unary(&mut self, e: &Expr, op: &str, inner: &Expr) -> String {
@@ -1372,7 +1376,6 @@ impl Gen {
     }
 }
 
-// Iterators over hash tables are plain arrays here, but std does not vouch for their length.
 // `self = self.arg(x)`, which Ruby allows for anything but self.
 fn replaces_self(body: &Block) -> bool {
     let is_self = |e: &Expr| matches!(&e.kind, ExprKind::Path(p) if p.segs.len() == 1 && p.segs[0] == "self");

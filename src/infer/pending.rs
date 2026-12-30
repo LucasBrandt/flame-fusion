@@ -372,7 +372,6 @@ impl Cx {
         con(name)
     }
 
-    // Conversions between std's containers keep the item type.
     // `impl<I: Iterator<Item = u8>> Iterator for Limited<I>`: what a `Limited` goes over is made of u8, too, and
     // so is the `repeat(0)` in it.
     pub(super) fn wrapped_items(&mut self, of: &Ty) {
@@ -399,6 +398,7 @@ impl Cx {
         }
     }
 
+    // Conversions between std's containers keep the item type.
     pub(super) fn solve_into(&mut self, from: &Ty, to: &Ty) {
         let (f, t) = (self.shallow(from), self.shallow(to));
         if let Ty::Con(m, b) = &t {

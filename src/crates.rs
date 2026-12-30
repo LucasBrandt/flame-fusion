@@ -163,13 +163,13 @@ impl Attrs {
         self.get(name).is_some()
     }
 
-    // The string in `#[name = "text"]`.
     // `int` of `#[at(int)]`
     pub fn word(&self, name: &str) -> Option<String> {
         let a = self.get(name)?;
         a.args.iter().find(|t| t.kind == T::Ident).map(|t| t.text.clone())
     }
 
+    // The string in `#[name = "text"]`.
     pub fn text(&self, name: &str) -> Option<String> {
         let a = self.get(name)?;
         a.args.iter().find(|t| t.kind == T::Str).map(|t| t.text.clone())

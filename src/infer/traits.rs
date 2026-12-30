@@ -621,7 +621,6 @@ impl Cx {
         })
     }
 
-    // What `dyn Tr<args>` yields, if Tr is an iterator and more.
     // `Pair::<u8, _> { a, .. }`
     pub(super) fn pat_args(&mut self, p: &Pat, t: &Ty) {
         let (Some(gens), Ty::Con(_, args)) = (self.pat_gens.get(&p.id).cloned(), t) else { return };
@@ -632,6 +631,7 @@ impl Cx {
         }
     }
 
+    // What `dyn Tr<args>` yields, if Tr is an iterator and more.
     pub(super) fn dyn_item(&self, trait_name: &str, args: &Vec<Ty>) -> Option<Ty> {
         let def = self.traits.get(trait_name)?;
         let map: HashMap<String, Ty> = def.generics.iter().map(|g| g.name.clone()).zip(args.iter().cloned()).collect();

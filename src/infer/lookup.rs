@@ -23,8 +23,6 @@ pub(super) fn for_slices(sig: &Sig) -> bool {
     !sig.user && sig.owner == "Vec" && sig.self_kind == SelfKind::Shared && sig.name != "capacity" && sig.name != "as_slice"
 }
 
-// The key methods are filed under. `impl Add for &V` and `impl Add for V` are different places.
-// Where impls for `T`, `&T` and so on may be found for this type, besides its own key.
 // Methods std.rsi has for every integer, but Rust only for some; or for none, yet.
 pub(super) fn lacks(int: &str, name: &str) -> bool {
     let bytes = name.contains("ascii") || name == "is_utf8_char_boundary";

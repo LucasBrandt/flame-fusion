@@ -77,7 +77,6 @@ pub fn float_const(single: bool, name: &str) -> &'static str {
     }
 }
 
-// Ruby is fussier about underscores, and takes a leading zero for octal.
 // What is left of a number in a type that is too small for it.
 pub(super) fn wrapped(v: u128, n: &str) -> String {
     let bits = int_bits(n);

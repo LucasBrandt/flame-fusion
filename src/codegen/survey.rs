@@ -162,7 +162,6 @@ pub(super) fn find_risky(bodies: &[(&String, &Block, usize)]) -> HashSet<String>
     }
 }
 
-// Items that are there already, or come out of a collection: nobody notices when they are asked for.
 // Can it panic where nobody says `panic!`? By overflow, an index, an unwrap, a RefCell that is taken.
 pub(super) fn stumbles(b: &Block) -> bool {
     const METHODS: [&str; 26] = [

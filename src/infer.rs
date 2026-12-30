@@ -980,7 +980,7 @@ fn strip_tag(tag: &str) -> String {
     tag.trim_start_matches("&mut ").trim_start_matches('&').to_string()
 }
 
-// Does it still mention a type parameter?
+// The const parameters among these, and what they are.
 pub fn const_types(generics: &[Generic]) -> HashMap<String, Ty> {
     generics.iter().filter_map(|g| g.const_ty.as_ref().map(|t| (g.name.clone(), t.clone()))).collect()
 }

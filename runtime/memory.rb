@@ -1300,7 +1300,6 @@ module Rust
     end
     def ref_at(i) = add(i).cell
     def slice_at(range) = range.map { |i| self[i] }
-    def list_swap(i, j) = (a, b = self[i], self[j]; self[i] = b; self[j] = a; nil)
 
     def cast(type)
       return self if type.equal?(@type)
@@ -1911,8 +1910,6 @@ module Rust
       from&.each_with_index { |x, i| out[i] = x.deep_dup }
       out
     end
-
-    def size_check(a, b) = a.size == b.size || raise(Panic, "source slice length (#{b.size}) does not match destination slice length (#{a.size})")
 
     # mem::replace for a Vec or a String somebody may hold pointers into.
     def trade(r, x)

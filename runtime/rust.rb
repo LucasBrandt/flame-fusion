@@ -96,7 +96,6 @@ module Rust
     def concat(other) = (self.size += other.size; self)
     def slice!(r) = self[r].tap { |gone| @size -= gone.size }
     def resize(n, _ = nil) = (self.size = n; nil)
-    def drain_deque(r) = drain(r)
     def refs = self
     def to_a = self
     def reverse = self
@@ -1175,7 +1174,6 @@ module Rust
     def downcast_mut(tag) = @tag == tag ? Some[v] : None
     def downcast_mut_ref(tag) = @tag == tag ? Some[@cell.instance_of?(Cell) ? FieldRef.new(@cell, :@v) : @cell] : None
     def downcast(tag) = @tag == tag ? Ok[v] : Err[self]
-    def as_any = self
   end
 
   # A `dyn Any`, which keeps to itself what it is.
@@ -6317,7 +6315,6 @@ module Rust
       list.map { |x| x.public_send(borrow).to_a }.join_slices(sep)
     end
 
-    def array_from(n) = Array.new(n) { |i| yield(i) }
     def to_vec(x) = x.is_a?(Cow) ? x.into_owned : (x.is_a?(::String) ? x.bytes : x.iter.to_a)
 
     # std::range::Range and its siblings, as a Ruby range.

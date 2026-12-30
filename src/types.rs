@@ -209,6 +209,7 @@ pub fn con_name(t: &Ty) -> String {
     name_in(t).to_string()
 }
 
+// Where impls for `T`, `&T` and so on may be found for this type, besides its own key.
 pub fn blanket_keys(t: &Ty) -> Vec<String> {
     let mut out = match t {
         Ty::Tag(_, t) => return blanket_keys(t),
@@ -226,6 +227,7 @@ pub fn keys_of(t: &Ty) -> Vec<String> {
     out
 }
 
+// The key methods are filed under. `impl Add for &V` and `impl Add for V` are different places.
 pub fn key_of(t: &Ty) -> String {
     match t {
         Ty::Tag(_, t) => key_of(t),

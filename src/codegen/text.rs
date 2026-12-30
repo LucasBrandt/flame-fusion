@@ -1,6 +1,7 @@
 // Formatting, printing, and the macros that do it.
 use super::*;
 
+// What std calls the iterators that its collections make.
 pub(super) fn iter_name(owner: &str, name: &str, item: &Ty) -> Option<&'static str> {
     Some(match (owner, name) {
         ("Vec" | "Array", "iter" | "iter_mut" | "into_iter") => match item {
