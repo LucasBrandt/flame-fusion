@@ -316,6 +316,13 @@ impl Gen {
 
     // ---- places ----
 
+    // Of what takes no room, only a variable is somewhere: a Box or a constant of it is nowhere.
+    pub fn with_a_place(&self, e: &Expr, s: String) -> String {
+        let ExprKind::Path(p) = &e.kind else { return s };
+        let variable = p.segs[0] != "self" && (self.name_of(&p.segs[0]).is_some() || self.is_static(p));
+        if variable && self.holds_nothing(&self.exact_ty(e)) { format!("Rust::Mem.named({})", s) } else { s }
+    }
+
     // A Ptr to a place: `&raw mut e`.
     pub fn place(&mut self, e: &Expr, is_mut: bool) -> String {
         if is_mut {
@@ -331,6 +338,7 @@ impl Gen {
             ExprKind::Path(p) => {
                 let n = self.expr(e);
                 if n == "me" || n == "self" || !by_cell {
+                    let n = self.with_a_place(e, n);
                     return format!("Rust::Ptr.of({}, {})", n, ty);
                 }
                 if p.segs.len() == 1 && (self.name_of(&p.segs[0]).is_some() || n == "this" && p.segs[0] == "self") {

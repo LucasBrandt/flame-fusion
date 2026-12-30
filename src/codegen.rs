@@ -735,7 +735,7 @@ impl Gen {
                 self.quiet = quiet && !seen;
                 let s = self.hold(inner);
                 self.quiet = quiet;
-                s
+                if self.cx.low { self.with_a_place(inner, s) } else { s }
             },
             ExprKind::Binary(op, a, b) => self.binary(e, op, a, b),
             ExprKind::Assign(op, a, b) => {

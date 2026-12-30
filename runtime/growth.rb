@@ -177,7 +177,7 @@ module Rust
 
     def reserve(more)
       full = HashTable.room(buckets)
-      @buckets = HashTable.buckets_for([size + more, full + 1].max) if size + more > full
+      @buckets = HashTable.buckets_for(Rust.fits_table([size + more, full + 1].max, 8)) if size + more > full
     end
 
     def shrink_room(least) = @buckets = [buckets, HashTable.buckets_for([size, least].max)].min
@@ -261,17 +261,20 @@ module Rust
     def unzip(*into)
       least = hint[0]
       lists = into.map do |how, *|
+        next how if how.is_a?(Filled)
         list = { to_hash_map: {}, to_hash_set: Set.new }.fetch(how) { [] }
         list.is_a?(::Array) ? list.room(least) : list.reserve(least) if least > 0
         list
       end
-      use_up { |x| lists.each_with_index { |l, i| l.is_a?(::Array) ? l << x[i] : l.insert(*x[i]) } }
-      Tuple.new(into.zip(lists).map { |(how, *more), l| how == :to_heap_of ? BinaryHeap.new(l) : (%i[to_vec to_hash_map to_hash_set].include?(how) ? l : Iter.of(l).public_send(how, *more)) })
+      use_up { |x| lists.each_with_index { |l, i| l.is_a?(::Array) || l.is_a?(Filled) ? l << x[i] : l.insert(*x[i]) } }
+      Tuple.new(into.zip(lists).map { |(how, *more), l| how.is_a?(Filled) ? how.list : how == :to_heap_of ? BinaryHeap.new(l) : (%i[to_vec to_hash_map to_hash_set].include?(how) ? l : Iter.of(l).public_send(how, *more)) })
     end
   end)
 
   [Map, Filter, FilterMap, TakeWhile, SkipWhile, MapWhile, Skip, Take, Enumerate, Inspect, Shunt].each { |c| c.define_method(:source) { @it&.source } }
   Zip.define_method(:source) { @a.source }
+  ByRef::Replaced.define_method(:source) { @it.source }
+  ByRef::Replaced.define_method(:to_vec) { |*how| @it.to_vec(*how) }
   [Cloned, Copied].each { |c| c.define_method(:source) { nil } }
 
   class << self

@@ -598,7 +598,7 @@ impl Gen {
         if name == "Iter" && con_name(&h) != "Iter" {
             return self.to_iter(&s, &h);
         }
-        if let (true, Ty::RefMut(_), Ty::Con(_, _)) = (name == "Iter" && self.any_drop, &h, want) {
+        if let (true, Ty::RefMut(_), Ty::Con(_, _)) = (name == "Iter" && (self.any_drop || self.asks_capacity), &h, want) {
             return format!("{}.lend", atom(&s));
         }
         if name == "Range" && self.cx.is_user(&con_name(&h)) {

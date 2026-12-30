@@ -434,8 +434,9 @@ impl Gen {
             if op.ends_with('=') {
                 let place = format!("{}.v", atom(recv));
                 if !self.is_steady(recv) {
-                    let v = self.arith(&op[..op.len() - 1], "cur", &args[0], &strip(&callee.self_ty));
-                    return format!("{}.update {{ |cur| {} }}", atom(recv), v);
+                    let cur = free_name("cur", &args[0]);
+                    let v = self.arith(&op[..op.len() - 1], &cur, &args[0], &strip(&callee.self_ty));
+                    return format!("{}.update {{ |{}| {} }}", atom(recv), cur, v);
                 }
                 return format!("{} = {}", place, self.arith(&op[..op.len() - 1], &place, &args[0], &strip(&callee.self_ty)));
             }
@@ -837,6 +838,9 @@ impl Gen {
                     return format!("{}{}", atom(&args[0]), suffix);
                 }
             }
+            if sig.name == "from_iter" && sig.owner == "String" && self.asks_capacity {
+                return format!("{}.{}", atom(&args[0]), self.text_of(&c.args[0].clone()));
+            }
             if sig.rb == "$1.$U" {
                 // What collect() does.
                 let items = payload(ret);
@@ -953,6 +957,12 @@ impl Gen {
             Ok(l) => (l.size, l.align),
             Err(what) => die(line, &format!("the size of `{}` depends on internals of rustc that Verneuil does not model", what)),
         }
+    }
+
+    // A struct of the program's with nothing in it.
+    pub fn holds_nothing(&self, t: &Ty) -> bool {
+        matches!(t, Ty::Con(n, _) if self.cx.structs.contains_key(n))
+            && self.cx.exact_fields(t).iter().all(|f| is_con(f, "()") || is_con(f, "PhantomData") || self.holds_nothing(f))
     }
 
     // `offset_of!(T, a.b)`

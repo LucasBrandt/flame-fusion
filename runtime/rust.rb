@@ -2468,6 +2468,7 @@ module Rust
     end
 
     include Proxy
+    def indexed? = false
     def fold_each(&) = @it.try_each(&)
     def release = nil
   end

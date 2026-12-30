@@ -939,6 +939,9 @@ module Rust
 
     # ---- addresses ----
 
+    # A variable has a place of its own, even if there is nothing in it.
+    def self.named(x) = (x.instance_variable_set(:@named, true) unless x.frozen?; x)
+
     BASES = []
     @next = 0x6000_0001_0000
 
@@ -959,6 +962,7 @@ module Rust
 
     # What takes no room is wherever it is aligned, as std's own empty boxes are.
     def hollow?
+      return false if @owner.instance_variable_defined?(:@named)
       return true if @size == 0
       type, = @slots[0]
       type = type.item if type.is_a?(Buffer)
@@ -2031,6 +2035,12 @@ module Rust
         out.map do |x|
           at = at ? at + after.(at) : 0
           find.(x, at).tap { at += x.bytesize }
+        end
+      when :rsplit, :rsplitn
+        at = nil
+        out.map do |x|
+          at -= apart || s.byteslice(0, at)[-1].bytesize if at
+          find.(x, at = (at || s.bytesize) - x.bytesize)
         end
       else
         case out

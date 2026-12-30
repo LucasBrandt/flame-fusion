@@ -144,8 +144,8 @@ impl Gen {
         s = self.follow(s, &chain);
         self.writing = outer;
         let lent = chain.iter().any(|t| self.cx.is_mut(t));
-        if lent && kind == SelfKind::Value && self.any_drop && is_con(&self.cx.full(&chain[chain.len() - 1]), "Iter") {
-            // Whoever gets this may drop it, but it is only on loan.
+        if lent && kind == SelfKind::Value && (self.any_drop || self.asks_capacity) && is_con(&self.cx.full(&chain[chain.len() - 1]), "Iter") {
+            // Whoever gets this may drop it, or make a list of its memory, but it is only on loan.
             return format!("{}.lend", atom(&s));
         }
         if res.to_iter {
@@ -624,8 +624,12 @@ impl Gen {
                 }
                 _ => "nil".to_string(),
             };
-            let call = self.finish_method(e, recv, name, args, &res, &sig, "whole", &out, wants_ref, &rname);
-            format!("Rust.part({}, :{}, {}) {{ |whole| {} }}", r, name, apart, call)
+            let mut whole = "whole".to_string();
+            while self.name_of(&whole).is_some() {
+                whole.push('_');
+            }
+            let call = self.finish_method(e, recv, name, args, &res, &sig, &whole, &out, wants_ref, &rname);
+            format!("Rust.part({}, :{}, {}) {{ |{}| {} }}", r, name, apart, whole, call)
         } else {
             // What an array can do itself needs no iterator.
             let direct = r.ends_with(".iter") && !self.cx.low && sig.owner == "Iter" && self.iterates_list(recv);
@@ -810,13 +814,7 @@ impl Gen {
         }
         match if done { "" } else { name } {
             "collect" if con_name(out) == "String" && self.asks_capacity => {
-                let item = con_name(&payload(&recv_ty)[0]);
-                let kind = match item.as_str() {
-                    "char" => ":chars",
-                    "String" | "Cow" if !self.cx.full(&payload(&recv_ty)[0]).eq(&ref_to(con(&item))) => ":owned",
-                    _ => ":texts",
-                };
-                return format!("{}.to_text({})", atom(r), kind);
+                return format!("{}.{}", atom(r), self.text_of(&payload(&recv_ty)[0]));
             }
             "collect" => {
                 if let Some(c) = self.from_iter(out, &recv_ty) {
@@ -824,6 +822,9 @@ impl Gen {
                     return format!("{}.{}({})", class, self.name_ref(&c), r);
                 }
                 let how = self.collector(out, &payload(&recv_ty)[0], e.line);
+                if self.asks_capacity && how.starts_with("to_vec(") && is_own(&self.exact_ty(e)) {
+                    return format!("Rust.shrunk({}.{})", atom(r), how); // a `Box<[T]>` has no room to spare
+                }
                 if let Some((long, short)) = &self.listed {
                     if how == "to_a" && long == r {
                         return short.clone();
@@ -963,7 +964,7 @@ impl Gen {
                 let x = self.val(&args[0]);
                 return format!("Rust.reset({}, {}{})", r, x, self.drop_parts(&held).map(|p| format!(", {}", p)).unwrap_or_default());
             }
-            "by_ref" if self.any_drop => return format!("{}.lend", atom(r)),
+            "by_ref" if self.any_drop || self.asks_capacity => return format!("{}.lend", atom(r)),
             "peekable" if !self.cx.is_copy(&payload(&recv_ty)[0]) => return format!("{}.peekable(true)", atom(r)),
             "partition" if con_name(&payload(out)[0]) != "Vec" => {
                 let into = self.how(&payload(out)[0], &payload(&recv_ty)[0], e.line);
@@ -1244,6 +1245,15 @@ impl Gen {
             return format!("->(all) {{ {}.{}(all) }}", class, self.name_ref(&c));
         }
         self.how(t, item, line)
+    }
+
+    // A String of these, with the room that std gives it.
+    pub(super) fn text_of(&self, item: &Ty) -> &'static str {
+        match con_name(item).as_str() {
+            "char" => "to_text(:chars)",
+            "String" | "Cow" if !matches!(self.cx.full(item), Ty::Ref(_)) => "to_text(:owned)",
+            _ => "to_text(:texts)",
+        }
     }
 
     pub(super) fn collector(&mut self, t: &Ty, item: &Ty, line: usize) -> String {

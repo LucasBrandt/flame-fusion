@@ -827,7 +827,7 @@ impl<T> Vec<T> {
     #[low("Rust::Ptr.items($0, $L0)")] #[rb("$0.ref_at(0)")] fn as_ptr(&self) -> *mut T;
     #[low("Rust::Ptr.items($0, $L0)")] #[rb("$0.ref_at(0)")] fn as_mut_ptr(&mut self) -> *mut T;
     #[rb("$0.write_all($1)")] fn write_all(&mut self, b: &Vec<u8>) -> Result<(), io::Error>;
-    #[rb("$1.to_a")] fn from_iter(it: Iter<T>) -> Vec<T>;
+    #[rb("$1.$U")] fn from_iter(it: Iter<T>) -> Vec<T>;
     #[rb("$0.deep_dup")] fn to_vec(&self) -> Vec<T>;
     #[rb("$0")] fn as_slice(&self) -> &[T];
     fn binary_search(&self, x: &T) -> Result<usize, usize>;

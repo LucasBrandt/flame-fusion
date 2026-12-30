@@ -443,7 +443,8 @@ impl Gen {
             let r = self.mutref(a);
             let rhs = self.rv(b);
             let t = self.ty(a);
-            return format!("{}.update {{ |cur| {} }}", atom(&r), self.arith(&op[..op.len() - 1], "cur", &rhs, &t));
+            let cur = free_name("cur", &rhs);
+            return format!("{}.update {{ |{}| {} }}", atom(&r), cur, self.arith(&op[..op.len() - 1], &cur, &rhs, &t));
         }
         let mut rhs = if op == "+=" { self.added(a, b) } else { self.rv(b) };
         let mut first = String::new();
@@ -465,8 +466,9 @@ impl Gen {
                     if self.asks_capacity {
                         // The map has to know when it grows.
                         let t = self.ty(a);
-                        let sum = self.arith(&op[..op.len() - 1], "cur", &rhs, &t);
-                        return format!("{}{}.renew({}, {}) {}", first, map, key, value, braces("cur", &sum));
+                        let cur = free_name("cur", &rhs);
+                        let sum = self.arith(&op[..op.len() - 1], &cur, &rhs, &t);
+                        return format!("{}{}.renew({}, {}) {}", first, map, key, value, braces(&cur, &sum));
                     }
                     let mut k = key.clone();
                     if !is_word(&key) && !is_digits(&key) {
