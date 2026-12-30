@@ -20,7 +20,7 @@ impl Gen {
         if self.boxes_value(e) && !self.borrowing {
             self.box_moves(e);
         }
-        if self.cx.low && self.kind(&t) == Kind::Value {
+        if self.cx.low && self.kind(&t) == Kind::Value && !matches!(&e.kind, ExprKind::Closure(_, _, _)) {
             let outer = std::mem::replace(&mut self.lending, true);
             let cell = format!("{}.cell", self.place(e, true));
             self.lending = outer;

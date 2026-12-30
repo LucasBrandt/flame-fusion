@@ -7664,11 +7664,13 @@ module Rust
     def same_items?(a, b, eq) = a.size == b.size && a.to_a.zip(b.to_a).all? { |x, y| eq.(x, y) }
 
     def assert_eq(a, b, same = nil)
+      return if a.is_a?(::Integer) && a == b && !same
       return if same ? same.(a, b) : eq(a, b)
       raise Panic, "assertion `left == right` failed#{": #{yield}" if block_given?}\n  left: #{debug(a)}\n right: #{debug(b)}"
     end
 
     def assert_ne(a, b, same = nil)
+      return if a.is_a?(::Integer) && b.is_a?(::Integer) && a != b && !same
       return unless same ? same.(a, b) : eq(a, b)
       raise Panic, "assertion `left != right` failed#{": #{yield}" if block_given?}\n  left: #{debug(a)}\n right: #{debug(b)}"
     end

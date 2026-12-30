@@ -8,6 +8,11 @@ pub mod aarch64 {
             #[derive(Clone, Copy)]
             #[repr(C, align($align))]
             pub struct $name([$t; $n]);
+            impl $name {
+                // The lanes themselves, for whoever only reads them.
+                #[rb("$0._0")]
+                pub(crate) fn lanes(&self) -> [$t; $n];
+            }
             impl std::fmt::Debug for $name {
                 fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                     let mut out = f.debug_tuple(stringify!($name));
@@ -32,6 +37,8 @@ pub mod aarch64 {
     macro_rules! lanes {
         ($($name:ident $r:ident -> $o:ident [$t:ident; $n:tt] |$x:ident, $y:ident| $e:expr;)*) => { $(
             pub fn $name(a: $r, b: $r) -> $o {
+                let a = a.lanes();
+                let b = b.lanes();
                 $o(each_lane!($n a b |$x, $y| $e))
             }
         )* };
@@ -45,7 +52,7 @@ pub mod aarch64 {
         (8 $($of:tt)*) => { each_lane!([0 1 2 3 4 5 6 7] $($of)*) };
         (16 $($of:tt)*) => { each_lane!([0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15] $($of)*) };
         ([$($i:tt)*] $a:ident $b:ident |$x:ident, $y:ident| $e:expr) => { [$({
-            let ($x, $y) = ($a.0[$i], $b.0[$i]);
+            let ($x, $y) = ($a[$i], $b[$i]);
             $e
         }),*] };
     }
@@ -420,7 +427,7 @@ pub mod aarch64 {
     // The same bits as other lanes. The first is the lowest, as the memory of these machines has it.
     macro_rules! views {
         ($($name:ident $from:ident -> $to:ident [$t:ident; $n:literal];)*) => { $(
-            pub fn $name(x: $from) -> $to { $to(unsafe { std::mem::transmute(x.0) }) }
+            pub fn $name(x: $from) -> $to { $to(unsafe { std::mem::transmute(x.lanes()) }) }
         )* };
     }
 

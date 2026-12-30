@@ -1652,7 +1652,7 @@ module Rust
         elsif @type.instance_of?(ScalarType) && (run = @mem.stretch_at(@at, n * size)) && run[2].equal?(@type) && (@at - run[0]) % size == 0
           x = run[3].v[(@at - run[0]) / size, n]
         end
-        return x if x && x.size == n && x.none?(nil)
+        return x if x && x.compact.size == n # (`include?` asks every one of them)
       end
       Array.new(n) { |i| add(i).v }
     end

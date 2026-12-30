@@ -447,7 +447,7 @@ impl Gen {
         let t = self.own_ty(e);
         // `&Table { run: run::<T> }` lives in a static: nobody ever drops it.
         let constant = self.is_constant(e) && !self.cx.has_drop_glue(&t, 0);
-        if constant || !self.needs_drop(&t) {
+        if constant || !self.needs_drop(&t) || matches!(t, Ty::Fn(_, _)) && self.is_idle_code(e.id) {
             let s = self.expr(e);
             // `&(for x in list {})`
             let s = self.unit_value(e, s);

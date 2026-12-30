@@ -316,7 +316,7 @@ fn zero_text<T>() -> Result<T, ParseIntError>;
 #[rb("Err[Rust::TryFromIntError[Rust::IntErrorKind::Zero]]")]
 fn zero_int<T>() -> Result<T, TryFromIntError>;
 
-#[rb("($1 == 0 || $1 == :\"\\0\")")]
+#[rb("($1 == 0 || :\"\\0\".equal?($1))")]
 fn is_nought<T>(n: &T) -> bool;
 
 // The address of what is not null is not zero.
