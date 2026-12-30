@@ -1236,7 +1236,7 @@ impl Parser {
                     self.skip_stmt();
                     continue;
                 }
-                self.eat("safe");
+                let _ = self.eat("safe") || self.eat("unsafe");
                 if self.is("static") {
                     let mut c = self.const_def();
                     let link = attrs.text("link_name").unwrap_or(c.name.clone());
@@ -1248,6 +1248,7 @@ impl Parser {
                 let c_name = attrs.text("link_name");
                 let mut f = self.fn_def(false);
                 f.tracked = attrs.has("track_caller");
+                f.rest = None; // whoever calls it hands on what there is: see `Gen::with_more`
                 let link = c_name.unwrap_or(f.name.clone());
                 self.prog.externs.push((self.prog.fns.len(), link));
                 f.name = self.define_value(&f.name);
@@ -4678,6 +4679,7 @@ fn ffi_name(t: &Ty, aliases: &HashMap<String, AliasDef>) -> String {
             "c_float" => "f32".to_string(),
             "c_char" => "i8".to_string(),
             "*ptr" => "ptr".to_string(),
+            "std::VaList" => "va_list".to_string(),
             "fnptr" => ffi_name(&args[0], aliases),
             // Only a function or a pointer can be null in C.
             "Option" => {

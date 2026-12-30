@@ -1,0 +1,4 @@
+
+thread 'main' panicked at tests/c_exits.rs:14:17:
+out
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace

@@ -7130,6 +7130,7 @@ module Rust
       rescue SystemCallError
         nil # nobody is left to be told
       end
+      Foreigner.finish(code) if defined?(Foreigner)
       exit!(code)
     end
 

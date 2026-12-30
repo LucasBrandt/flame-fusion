@@ -236,6 +236,7 @@ module Rust
     run_main do
       code = Tests.new(list, ARGV.dup).run
       $stdout.flush
+      Foreigner.finish(code) if defined?(Foreigner)
       exit!(code)
     end
   end

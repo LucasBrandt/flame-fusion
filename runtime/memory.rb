@@ -2270,17 +2270,36 @@ module Rust
   class Foreigner
     def initialize(f, args, ret) = (@f, @args, @ret = f, args, ret)
 
+    # C writes what is left of its own output, and calls what it was given by `atexit`.
+    def self.finish(code) = @used && Rust.ffi_function("exit", [:i32], :void, nil).call(code)
+    def self.used = @used = true
+
     def call(*args)
-      lent = {}.compare_by_identity
+      Foreigner.used
+      lent, more = {}.compare_by_identity, nil
       # What says how large a buffer is, mostly a size_t. An int may be anything, so only small ones count, and only alone.
       sizes = args.zip(@args).select { |x, type| x.is_a?(::Integer) && x > 0 && %i[usize u64 i32 u32].include?(type) }.partition { |_, type| %i[usize u64].include?(type) }
       @sizes = (sizes[0].any? ? sizes[0] : sizes[1].select { |x, _| x < 1 << 20 }).map(&:first)
-      args = args.zip(@args).map { |x, type| type == :ptr ? lend(x, lent) : type.start_with?("fn ") ? callback(x, type) : x }
+      args = args.zip(@args).map { |x, type| type == :ptr ? lend(x, lent) : type == :va_list ? (more = va_list(x, lent)) : type.start_with?("fn ") ? callback(x, type) : x }
       out = @f.call(*args)
       lent.each { |mem, (copy, before, room, at)| give_back(mem, copy, before); fill_room(mem, copy, before.size, room, at + (out.is_a?(::Integer) ? out : 0)) if room }
       @ret == :ptr ? ours(out, lent) : out
     ensure
       lent&.each_value { |copy, _| Fiddle.free(copy.to_i) }
+      more&.call_free
+    end
+
+    # What is left of a VaList, in the form that a C function has it in where all of it lies on the stack, 8 bytes each.
+    def va_list(list, lent)
+      bytes = list.rest.map { |x| x.is_a?(::Float) ? [x].pack("D") : [x.is_a?(::Integer) ? x : lend(x, lent)].pack("Q") }.join
+      apple = RUBY_PLATFORM.match?(/^arm64.*darwin/)
+      space = Fiddle::Pointer.malloc(32 + bytes.bytesize, Fiddle::RUBY_FREE)
+      stack = space.to_i + (apple ? 0 : 32)
+      # (On Linux and x86 it says how many registers have been used up as well.)
+      head = apple ? "" : RUBY_PLATFORM.match?(/^(aarch64|arm64)/) ? [stack, 0, 0, 0, 0].pack("QQQll") : [48, 176, stack, 0].pack("LLQQ")
+      space[0, 32] = head.ljust(32, "\0") unless apple
+      space[stack - space.to_i, bytes.bytesize] = bytes unless bytes.empty?
+      space
     end
 
     def lend(p, lent)
@@ -2354,6 +2373,7 @@ module Rust
   class VaList
     def initialize(all, at = 0) = (@all, @at = all, at)
     def deep_dup = VaList.new(@all, @at)
+    def rest = @all[@at..]
 
     def next_arg(type)
       raise Unsupported, "there are no more arguments" if @at >= @all.size
