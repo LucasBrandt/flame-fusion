@@ -1,0 +1,7 @@
+None 0
+Some(7)
+[1, 2]
+[None, Some(false)]
+z
+Some('z')
+Some(Some(true))

@@ -935,8 +935,8 @@ impl Gen {
             "str" | "String" if trait_name == "Error" => "StringError".to_string(),
             shown => shown.to_string(),
         };
-        // Somebody asks how big the thing behind a trait object is.
-        let sized = self.found.is_known_for_all("dyn");
+        // Somebody asks how big the thing behind a trait object is, or where it is.
+        let sized = self.found.is_known_for_all("dyn") || self.cx.low && self.found.is_known_for_all(&show(&peel(object)));
         if sized {
             let ty = self.type_ref(t);
             let line = format!("BEHIND[\"{}\"] = {}", tag, &ty[9..]);

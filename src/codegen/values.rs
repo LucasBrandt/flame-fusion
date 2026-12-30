@@ -563,6 +563,12 @@ impl Gen {
     fn as_object(&mut self, mut s: String, have: &Ty, want: &Ty) -> String {
         let mut h = have.clone();
         let target = strip(want);
+        if let (Ty::Ref(x), Ty::Ref(o)) = (have, want) {
+            // Somebody asks where such an object is, and that is where the number is.
+            if self.cx.low && self.kind(x) == Kind::Value && is_dyn(o) && self.is_linked(o) {
+                self.place_type(x);
+            }
+        }
         let name = con_name(&target);
         let fname = con_name(have);
         if is_int(&fname) && is_signed(&fname) && ["dyn LowerHex", "dyn UpperHex", "dyn Binary", "dyn Octal"].contains(&name.as_str()) {

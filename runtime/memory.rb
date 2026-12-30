@@ -436,6 +436,14 @@ module Rust
     def parts(v) = v.is_a?(Garbled) ? [] : variant(v)[2..].map { |at, type, key| [at, type, :"@#{key}"] }
     def tag_of(v) = v.is_a?(Garbled) || !(number = variant(v)[0]) ? [] : Array.new(@tag[1]) { |i| [@tag[0] + i, (number >> (8 * i)) & 0xff] }
     def handle? = false
+
+    # A number written where others of its values say which variant it is may make it another one: `None` is a 0 in an
+    # `Option<NonZeroU16>`.
+    def inside(cell, off, size, want = nil)
+      return if want && !want.in_place? && !want.handle? && @tag && off < @tag[0] + @tag[1] && off + size > @tag[0] && !cell.v.is_a?(Garbled) && !variant(cell.v)[0]
+      super
+    end
+
     def plain? = @variants.all? { |_, _, *fields| fields.all? { |_, type, _| type.plain? } }
 
     def copy(v)
@@ -1422,6 +1430,8 @@ module Rust
         end
         new(mem, 0, type)
       when Guard then of(x.cell, type)
+      when AtomicView then of(x.instance_variable_get(:@cell), type)
+      when CellView then of(x.instance_variable_get(:@place), type)
       when Mutex, RwLock then of(x.inside, type)
       # `&UnsafeCell<[i32]>`: a pointer to what is inside needs the length, and the list keeps its place.
       when ->(c) { type.is_a?(SliceType) && c.is_a?(Cellular) && c.v.is_a?(Array) } then of(x.v, type)

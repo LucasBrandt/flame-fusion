@@ -8,7 +8,7 @@ import random
 
 HEAD = '''#![allow(warnings)]
 #![allow(dangerous_implicit_autorefs)]
-use std::{alloc::{self, Layout}, cell::{Cell, UnsafeCell}, fmt::Debug, marker::PhantomData, mem::{self, offset_of, ManuallyDrop, MaybeUninit}, ptr::{self, addr_of, addr_of_mut, NonNull}, rc::Rc, slice, sync::Arc};
+use std::{alloc::{self, Layout}, cell::{Cell, RefCell, UnsafeCell}, collections::{BTreeSet, HashMap}, ffi::c_void, fmt::Debug, marker::PhantomData, mem::{self, offset_of, ManuallyDrop, MaybeUninit}, ptr::{self, addr_of, addr_of_mut, NonNull}, rc::{Rc, Weak}, slice, sync::{Arc, atomic::{AtomicPtr, AtomicU32, Ordering::SeqCst}}};
 fn s<T: Debug>(x: T) { print!("{x:?} "); }
 #[repr(C)] #[derive(Debug, Clone, Copy, PartialEq)] struct C { a: u8, b: u32, c: u16, d: [u8; 3], e: i64 }
 #[repr(C)] #[derive(Debug, Clone, Copy, PartialEq)] struct F { x: u16, y: u16, z: i32, w: [u16; 4] }
@@ -67,8 +67,42 @@ impl Arena {
   fn put<T: Copy>(&self, x: T) -> *mut T { let at = self.used.get().next_multiple_of(mem::align_of::<T>()); assert!(at + mem::size_of::<T>() <= self.cap * 8); self.used.set(at + mem::size_of::<T>()); unsafe { let p = (self.room as *mut u8).add(at) as *mut T; p.write(x); p } }
 }
 impl Drop for Arena { fn drop(&mut self) { unsafe { drop(Box::from_raw(ptr::slice_from_raw_parts_mut(self.room, self.cap))) } } }
-unsafe fn sum(mut p: *const i32, end: *const i32) -> i32 { let mut n = 0; while p != end { n += *p; p = p.add(1); } n }
+unsafe fn sum(mut p: *const i32, end: *const i32) -> i32 { let mut n = 0i32; while p != end { n = n.wrapping_add(*p); p = p.add(1); } n }
 unsafe fn twice(p: *mut u32) { *p = (*p).wrapping_mul(2); }
+struct Tree { root: *mut Leaf, len: usize }
+struct Leaf { key: i32, val: String, up: *mut Leaf, kids: [*mut Leaf; 2] }
+impl Tree {
+  unsafe fn slot(&mut self, key: i32) -> (*mut Leaf, *mut *mut Leaf) { let (mut up, mut at) = (ptr::null_mut(), &raw mut self.root); while !(*at).is_null() && (**at).key != key { up = *at; at = &raw mut (*up).kids[(key > (*up).key) as usize]; } (up, at) }
+  unsafe fn put(&mut self, key: i32, val: &str) -> Option<String> { let (up, at) = self.slot(key); if (*at).is_null() { *at = Box::into_raw(Box::new(Leaf { key, val: val.into(), up, kids: [ptr::null_mut(); 2] })); self.len += 1; None } else { Some(mem::replace(&mut (**at).val, val.into())) } }
+  unsafe fn cut(&mut self, key: i32) -> Option<String> { let (up, at) = self.slot(key); let n = *at; if n.is_null() { return None } if !(*n).kids[0].is_null() && !(*n).kids[1].is_null() { let mut m = (*n).kids[1]; while !(*m).kids[0].is_null() { m = (*m).kids[0]; } let k = (*m).key; let v = self.cut(k).unwrap(); (*n).key = k; return Some(mem::replace(&mut (*n).val, v)); } let kid = if (*n).kids[0].is_null() { (*n).kids[1] } else { (*n).kids[0] }; *at = kid; if let Some(k) = kid.as_mut() { k.up = up; } self.len -= 1; Some(Box::from_raw(n).val) }
+  unsafe fn next(mut n: *mut Leaf) -> *mut Leaf { if !(*n).kids[1].is_null() { n = (*n).kids[1]; while !(*n).kids[0].is_null() { n = (*n).kids[0]; } return n } while !(*n).up.is_null() && (*(*n).up).kids[1] == n { n = (*n).up; } (*n).up }
+  unsafe fn all(&self) -> Vec<(i32, &str)> { let mut out = vec![]; let mut n = self.root; if n.is_null() { return out } while !(*n).kids[0].is_null() { n = (*n).kids[0]; } while !n.is_null() { out.push(((*n).key, (*n).val.as_str())); n = Tree::next(n); } out }
+}
+impl Drop for Tree { fn drop(&mut self) { unsafe { while !self.root.is_null() { let k = (*self.root).key; self.cut(k); } } } }
+struct Ring<T, const N: usize> { room: [MaybeUninit<T>; N], head: usize, len: usize }
+impl<T, const N: usize> Ring<T, N> {
+  fn new() -> Self { Ring { room: [const { MaybeUninit::uninit() }; N], head: 0, len: 0 } }
+  fn push(&mut self, x: T) -> Result<(), T> { if self.len == N { return Err(x) } self.room[(self.head + self.len) % N].write(x); self.len += 1; Ok(()) }
+  fn pop(&mut self) -> Option<T> { if self.len == 0 { return None } let x = unsafe { self.room[self.head].assume_init_read() }; self.head = (self.head + 1) % N; self.len -= 1; Some(x) }
+  fn iter(&self) -> impl Iterator<Item = &T> + '_ { (0..self.len).map(move |i| unsafe { &*self.room[(self.head + i) % N].as_ptr() }) }
+}
+impl<T, const N: usize> Drop for Ring<T, N> { fn drop(&mut self) { while self.pop().is_some() {} } }
+union Slot<T> { val: ManuallyDrop<T>, next: usize }
+struct Slab<T> { room: Vec<Slot<T>>, used: Vec<bool>, free: usize }
+impl<T> Slab<T> {
+  fn new() -> Self { Slab { room: vec![], used: vec![], free: usize::MAX } }
+  fn add(&mut self, x: T) -> usize { let at = self.free; if at == usize::MAX { self.room.push(Slot { val: ManuallyDrop::new(x) }); self.used.push(true); return self.room.len() - 1 } unsafe { self.free = self.room[at].next; self.room[at].val = ManuallyDrop::new(x); } self.used[at] = true; at }
+  fn cut(&mut self, at: usize) -> Option<T> { if !*self.used.get(at)? { return None } self.used[at] = false; unsafe { let x = ManuallyDrop::take(&mut self.room[at].val); self.room[at].next = self.free; self.free = at; Some(x) } }
+  fn get(&self, at: usize) -> Option<&T> { if *self.used.get(at)? { Some(unsafe { &*self.room[at].val }) } else { None } }
+}
+impl<T> Drop for Slab<T> { fn drop(&mut self) { for i in 0..self.room.len() { self.cut(i); } } }
+#[repr(C)] #[derive(Debug, Clone, Copy, PartialEq)] struct M { b: bool, c: char, w: u128, d: f64, n: usize, o: Option<std::num::NonZeroU16>, s: f32 }
+#[repr(C, align(16))] #[derive(Debug, Clone, Copy)] struct A16 { x: u8, y: u32 }
+#[repr(C, packed(2))] #[derive(Debug, Clone, Copy)] struct P2 { x: u8, y: u32, z: u64 }
+fn at<T>(x: &T) -> usize { x as *const T as usize }
+fn same<T>(x: &mut T) -> *mut T { x }
+unsafe extern "C" fn called(data: *mut c_void, n: i32) -> i32 { let v = &mut *(data as *mut Vec<i32>); v.push(n); v.len() as i32 }
+fn call(f: unsafe extern "C" fn(*mut c_void, i32) -> i32, data: *mut c_void) -> i32 { unsafe { f(data, 1) + f(data, 2) } }
 fn split<T>(x: &mut [T], at: usize) -> (&mut [T], &mut [T]) { let n = x.len(); let p = x.as_mut_ptr(); assert!(at <= n); unsafe { (slice::from_raw_parts_mut(p, at), slice::from_raw_parts_mut(p.add(at), n - at)) } }
 '''
 
@@ -138,8 +172,8 @@ class Raw:
         if isinstance(t, tuple): return "[" + ", ".join(s.lit(t[0]) for _ in range(t[1])) + "]"
         n = s.i(100)
         if t in INT: return s.c(f"{n}{t}", f"{n}{t}", f"{t}::MAX", f"{t}::MIN", f"-{n}{t}" if t[0] == "i" else f"!{n}{t}")
-        return {"C": f"c({n})", "F": f"f({n})", "K": f"k({n})", "T": f"T({n})", "E": s.c("E::A", "E::C"), "R": f"r({n})", "String": s.c(f'"t{n}".to_string()', "String::new()", '"éa".into()'), "Vec<u16>": s.c("vec![]", f"vec![{n}, 1, 2]"),
-                "Option<i32>": s.c("None", f"Some({n})"), "Z": s.c("Z::N", f"Z::I({n})", f"Z::S(format!(\"z{n}\"))", f"Z::P {{ f: f({n}), k: 3 }}"), "G<u8, i64>": f"G {{ x: {n}, y: -{n} }}", "X": f'({n}, "x".to_string())', "Y": f"({n}, 5)"}[t]
+        return {"C": f"c({n})", "F": f"f({n})", "K": f"k({n})", "T": f"T({n})", "E": s.c("E::A", "E::C"), "R": f"r({n})", "String": s.c(f'"t{n}".to_string()', "String::new()", '"éa".to_string()'), "Vec<u16>": s.c("vec![]", f"vec![{n}, 1, 2]"),
+                "Option<i32>": s.c("None::<i32>", f"Some({n})"), "Z": s.c("Z::N", f"Z::I({n})", f"Z::S(format!(\"z{n}\"))", f"Z::P {{ f: f({n}), k: 3 }}"), "G<u8, i64>": f"G {{ x: {n}, y: -{n} }}", "X": f'({n}, "x".to_string())', "Y": f"({n}, 5)"}[t]
 
     # One statement about what p leads to.
     def st(s):
@@ -332,7 +366,61 @@ class Raw:
         s.r.shuffle(ps)
         return " ".join(out + [f"s(*{p});" for p, _ in ps] + ["s(a.used.get());"])
 
+    def tree(s):
+        out = ["let mut t = Tree { root: ptr::null_mut(), len: 0 };"]
+        for _ in range(s.r.randrange(4, 14)):
+            k = s.i(10)
+            out.append(s.c(f"s(t.put({k}, \"v{s.i(99)}\"));", f"t.put({k}, \"w\");", f"t.put({k}, \"x{k}\");", f"s(t.cut({k}));", "s(t.all());", f"{{ let (_, at) = t.slot({k}); if let Some(n) = (*at).as_mut() {{ n.val.push('!'); s(&n.val); s(n.up.is_null()); }} }}"))
+        return " ".join(out) + " s(t.len); s(t.all());"
+
+    def ring(s):
+        t = s.c("i32", "String", "D", "u8")
+        v = lambda: f"D({s.i(99)})" if t == "D" else s.lit(t)
+        if s.r.random() < .5:
+            out = [f"let mut q = Ring::<{t}, {s.r.randrange(1, 5)}>::new();"]
+            for _ in range(s.r.randrange(4, 12)): out.append(s.c(f"s(q.push({v()}));", f"q.push({v()});", "s(q.pop());", "s(q.iter().collect::<Vec<_>>());"))
+            return " ".join(out) + " s(q.len);"
+        out = [f"let mut q = Slab::<{t}>::new();"]
+        for _ in range(s.r.randrange(4, 12)): out.append(s.c(f"s(q.add({v()}));", f"q.add({v()});", f"s(q.cut({s.i(4)}));", f"s(q.get({s.i(4)}));"))
+        return " ".join(out) + " s(q.used.len());"
+
+    # Where things are: only whether that is the same place, or in which order.
+    def where(s):
+        n, i, j = s.r.randrange(3, 6), s.i(3), s.i(3)
+        t = s.c("i32", "u8", "String", "F", "E", "Option<i32>", "R")
+        l = ", ".join(s.lit(t) for _ in range(n))
+        kind = s.c(f"vec![{l}]", f"[{l}]", f"Box::new([{l}])")
+        k = s.i(12)
+        if k == 0: return f"let mut l = {kind}; let (a, b) = (at(&l[{i}]), at(&l[{j}])); s(a == at(&l[{i}])); s(a.cmp(&b)); l.swap({i}, {j}); s((at(&l[{i}]) == a, at(&l[{j}]) == b)); s((a as i64 - b as i64) / mem::size_of::<{name(t)}>() as i64); s(&l[{i}]);"
+        if k == 1: return f"let mut x = {s.lit(t)}; let p = same(&mut x); let q = same(&mut x); s(p == q); *q = {s.lit(t)}; s(&*q); s(at(&x) == q as usize);"
+        if k == 2: return f"let l = {kind}; let ps: Vec<*const {name(t)}> = l.iter().map(|x| x as *const _).collect(); s(ps.windows(2).all(|w| w[0] < w[1])); s(ps.iter().position(|p| ptr::eq(*p, &l[{i}]))); s(ps[{i}].as_ref()); let set: BTreeSet<_> = ps.iter().rev().collect(); s(set.first() == Some(&&ps[0]));"
+        if k == 3: return f"let b = Box::new({s.lit(t)}); let p = &raw const *b; let l = vec![b]; s(ptr::eq(p, &*l[0])); let o = Some(l); s(&*p); drop(o);"
+        if k == 4: return f"let mut l = {kind}; let p = l.as_mut_ptr(); let q = ((p as usize) + {i} * mem::size_of::<{name(t)}>()) as *mut {name(t)}; s(&*q); *q = {s.lit(t)}; s(&*p.add({i})); s(q == p.add({i}));"
+        if k == 5: return f"let mut l = {kind}; let g = l.as_ptr_range(); s(g.contains(&(&raw const l[{i}]))); s(g.contains(&g.end)); let (a, b) = l.split_at_mut({i}); s(a.as_ptr().add(a.len()) == b.as_ptr()); s(b[0] == a[..].first().cloned().unwrap_or({s.lit(t)}));"
+        if k == 6: return f"let mut m: HashMap<*const {name(t)}, usize> = HashMap::new(); let l = {kind}; for (i, x) in l.iter().enumerate() {{ m.insert(x, i); }} s(m.len()); s(m[&(&raw const l[{i}])]); s(m.get(&ptr::null()));"
+        if k == 7: return f"let a = Rc::new({s.lit(t)}); let b = a.clone(); let c = Rc::new((*a).clone()); s((Rc::ptr_eq(&a, &b), Rc::ptr_eq(&a, &c), Rc::as_ptr(&a) == &*b, ptr::eq(&*a, &*c))); let w = Rc::downgrade(&a); s(w.as_ptr() == Rc::as_ptr(&a)); let p = w.into_raw(); s(&*p); let w = Weak::from_raw(p); drop((a, b)); s(w.upgrade());"
+        if k == 8: return f"let mut x = {s.lit(t)}; let mut y = {s.lit(t)}; let (a, b) = (&raw mut x, &raw mut y); let mut l = [a, b]; l.reverse(); s(l[0] == b); ptr::swap(l[0], l[1]); s(&*a); let pp = &raw mut l[{s.i(2)}]; s(&**pp); *pp = a; s(l.iter().filter(|p| **p == a).count());"
+        if k == 9: return f"let x = {s.lit(t)}; let d: &dyn Debug = &x; s((d as *const dyn Debug).cast::<{name(t)}>() == &raw const x); s(mem::size_of_val(d) == mem::size_of::<{name(t)}>()); s(ptr::addr_eq(d, &x)); s(&*(d as *const dyn Debug)); let y = {s.lit(t)}; s(ptr::eq(&x, &y));"
+        if k == 10: return f"let p = AtomicPtr::new(Box::into_raw(Box::new({s.lit(t)}))); let old = p.swap(Box::into_raw(Box::new({s.lit(t)})), SeqCst); s(&*old); s(p.compare_exchange(old, ptr::null_mut(), SeqCst, SeqCst).is_err()); drop(Box::from_raw(old)); let q = p.load(SeqCst); s(&*q); drop(Box::from_raw(q));"
+        return f"let mut l: Vec<{name(t)}> = Vec::with_capacity(8); let p = l.as_ptr(); for x in [{l}] {{ l.push(x); }} s(p == l.as_ptr()); s(&*p.add({i})); let x = l.remove({i}); s(p == l.as_ptr()); s(at(&l[0]) == p as usize); s(x); l.clear(); s(p == l.as_ptr()); let o = mem::take(&mut l); s(o.as_ptr() == p); s(l.as_ptr() == p);"
+
+    def mixed(s):
+        n = s.i(99)
+        m = f"M {{ b: {s.c('true', 'false')}, c: {s.c(chr(39) + 'x' + chr(39), chr(39) + 'é' + chr(39))}, w: {s.c('u128::MAX', str(n), '1 << 100')}, d: {s.c('1.5', '-0.0', '1e300')}, n: {n}, o: std::num::NonZeroU16::new({s.c(0, n + 1)}), s: {s.c('0.1', '-3.5')} }}"
+        return s.c(
+            f"let mut x = {m}; let p = &raw mut x; {' '.join(s.c('s((*p).b);', '*(&raw mut (*p).b as *mut u8) ^= 1;', 's(*(&raw const (*p).c as *const u32));', '*(&raw mut (*p).c as *mut u32) += 1;', 's(*(&raw const (*p).w as *const [u64; 2]));', '(&raw mut (*p).w).cast::<u8>().add(3).write(7);', 's((&raw const (*p).d).cast::<u64>().read());', '*(&raw mut (*p).d as *mut u64) ^= 1 << 63;', 's(*(&raw const (*p).o as *const u16));', '*(&raw mut (*p).o as *mut u16) = ' + str(s.c(0, 5)) + ';', '(*p).n = (*p).n.wrapping_sub(100);', 's((*p).s.to_bits());', '*(&raw mut (*p).s as *mut [u8; 4]) = [0, 0, 128, 63];', 'let y = p.read(); s(y == *p);') for _ in range(5))} s(*p);",
+            f"let mut x = [A16 {{ x: 1, y: {n} }}, A16 {{ x: 2, y: 3 }}]; let p = &raw mut x as *mut A16; s(p.is_aligned()); s((p.add(1) as usize - p as usize, mem::size_of_val(&x), mem::align_of::<A16>())); s(*(p as *const u8).add({s.c(0, 16)})); *(p as *mut u32).add({s.c(1, 5)}) = 77; s(x);",
+            f"let mut x = P2 {{ x: 1, y: {n}, z: 2 }}; let p = &raw mut x; s((offset_of!(P2, y), offset_of!(P2, z), mem::size_of::<P2>())); (&raw mut (*p).z).write_unaligned(u64::MAX - {n}); s((p as *const u8).add(2).cast::<u32>().read_unaligned()); s((p as *const [u16; 7]).cast::<u16>().add({s.r.randrange(1, 7)}).read()); s(x);",
+            f"let mut v = vec![{n}]; let d = &raw mut v as *mut c_void; s(call(called, d)); s(called(d, 5)); s(&*(d as *const Vec<i32>)); s(v);",
+            f"let c = Cell::new({n}); let p = c.as_ptr(); *p += 1; s(c.get()); c.set(3); s(*p); let r = RefCell::new({s.lit('String')}); (*r.as_ptr()).push('x'); s(r.borrow().len()); s(&r); let u = UnsafeCell::new([1, 2, 3]); (*u.get())[{s.i(3)}] = {n}; s(u.into_inner());",
+            f"let mut x = {s.lit('u32')}; let p = &raw mut x; let a = AtomicU32::from_ptr(p); a.fetch_add(3, SeqCst); a.fetch_xor({n}, SeqCst); s(a.load(SeqCst)); s(*p); let a = AtomicU32::new({n}); *a.as_ptr() += 1; s(a.swap(5, SeqCst)); s(a);",
+            f"let mut t = {s.lit('String')} + \"héllo\"; let (p, n, c) = (t.as_mut_ptr(), t.len(), t.capacity()); mem::forget(t); let t = String::from_raw_parts(p, n, c); s(std::str::from_utf8(slice::from_raw_parts(t.as_ptr(), n)).unwrap()); s(&t); let b = t.into_boxed_str(); let r: *mut str = Box::into_raw(b); s((*r).len()); (*r).make_ascii_uppercase(); s(&*r); drop(Box::from_raw(r));",
+            f"let l: Box<[{s.c('String', 'D')}]> = Vec::new().into_boxed_slice(); s(l.len()); let l: Box<[D]> = vec![D({n}), D(2)].into_boxed_slice(); let p = Box::into_raw(l); s((*p).len()); (&mut (*p))[1].0 += 1; let l = Box::from_raw(p); s(l.into_vec());",
+            f"let mut l = vec![{s.lit('i32')}, 2, 3]; let r = &mut l[..]; let p = r as *mut [i32]; s(p.len()); (&mut (*p))[1] = {n}; s((p as *mut i32).add(2).read()); let q = ptr::slice_from_raw_parts_mut((p as *mut i32).add(1), 2); (*q).reverse(); s(&*q); s(sum(p as *const i32, (p as *const i32).add(3))); s(l);",
+            f"let a: [MaybeUninit<u8>; 8] = [MaybeUninit::uninit(); 8]; let mut b = a; let p = b.as_mut_ptr() as *mut u8; (p as *mut u16).write_unaligned(0x0201); p.add(2).cast::<u32>().write_unaligned({s.lit('u32')}); s(slice::from_raw_parts(p, 6)); s(b[1].assume_init());")
+
     def body(s):
+        if s.r.random() < .35: return s.c(s.tree, s.ring, s.where, s.where, s.mixed, s.mixed)()
         k = s.i(20)
         if k < 9: return s.struct()
         if k < 12: return s.numbers()

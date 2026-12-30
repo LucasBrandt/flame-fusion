@@ -1645,7 +1645,7 @@ impl Atomic_ {
     fn fetch_nand(&self, x: _T_, o: Ordering) -> _T_;
     fn fetch_not(&self, o: Ordering) -> _T_;
     #[rb("$0")] fn get_mut(&mut self) -> &mut _T_;
-    #[rb("$0")] fn as_ptr(&self) -> *mut _T_;
+    #[low("Rust::Ptr.of($0, $Lr)")] #[rb("$0")] fn as_ptr(&self) -> *mut _T_;
     fn fetch_update<F: Fn(_T_) -> Option<_T_>>(&self, a: Ordering, b: Ordering, f: F) -> Result<_T_, _T_>;
     #[rb("$0.fetch_update($1, $2)")] fn try_update<F: Fn(_T_) -> Option<_T_>>(&self, a: Ordering, b: Ordering, f: F) -> Result<_T_, _T_>;
     #[rb("$0.atomic_update($1, $2)")] fn update<F: Fn(_T_) -> _T_>(&self, a: Ordering, b: Ordering, f: F) -> _T_;
@@ -1674,7 +1674,7 @@ impl<T> AtomicPtr<T> {
     #[rb("$0.step { |p| p.map_addr { |a| a & $1 } }")] fn fetch_and(&self, n: usize, o: Ordering) -> *mut T;
     #[rb("$0.step { |p| p.map_addr { |a| a ^ $1 } }")] fn fetch_xor(&self, n: usize, o: Ordering) -> *mut T;
     #[rb("$0")] fn get_mut(&mut self) -> &mut *mut T;
-    #[rb("$0")] fn as_ptr(&self) -> *mut *mut T;
+    #[low("Rust::Ptr.of($0, $Lr)")] #[rb("$0")] fn as_ptr(&self) -> *mut *mut T;
     #[rb("$0.v")] fn into_inner(self) -> *mut T;
 }
 
