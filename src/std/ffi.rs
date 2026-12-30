@@ -488,34 +488,6 @@ impl From<&CStr> for Box<CStr> {
 }
 
 #[cfg(low)]
-impl From<CString> for Rc<CStr> {
-    fn from(s: CString) -> Rc<CStr> {
-        Rc::new(CStr { all: s.inner.leak() })
-    }
-}
-
-#[cfg(low)]
-impl From<&CStr> for Rc<CStr> {
-    fn from(s: &CStr) -> Rc<CStr> {
-        Rc::from(s.to_owned())
-    }
-}
-
-#[cfg(low)]
-impl From<CString> for Arc<CStr> {
-    fn from(s: CString) -> Arc<CStr> {
-        Arc::new(CStr { all: s.inner.leak() })
-    }
-}
-
-#[cfg(low)]
-impl From<&CStr> for Arc<CStr> {
-    fn from(s: &CStr) -> Arc<CStr> {
-        Arc::from(s.to_owned())
-    }
-}
-
-#[cfg(low)]
 impl std::ops::Index<std::ops::RangeFrom<usize>> for CStr {
     type Output = CStr;
     #[track_caller]

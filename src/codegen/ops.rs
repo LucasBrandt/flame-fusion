@@ -473,6 +473,16 @@ impl Gen {
             "Cow" if have != "Cow" => format!("Rust::Cow::{}[{}]", if show(from).starts_with('&') { "Borrowed" } else { "Owned" }, s),
             "Cell" | "RefCell" | "UnsafeCell" | "Mutex" | "RwLock" if have != name => format!("Rust::{}.new({})", name, s),
             "OnceCell" | "OnceLock" if have != name => format!("Rust::{}.new(Some[{}])", name, s),
+            "Rc" if have == "std::CString" || have == "std::CStr" => {
+                let mut own = s;
+                for (t, way) in [("std::CStr", "to_owned"), ("std::CString", "into_boxed_c_str")] {
+                    if t == have || t == "std::CString" {
+                        let c = self.cx.callee(&con(t), way, &Vec::new()).unwrap();
+                        own = format!("{}.{}", atom(&own), self.name_ref(&c));
+                    }
+                }
+                format!("Rust::Rc.new({})", own)
+            }
             "Rc" if have != "Rc" => format!("Rust::Rc.new({})", s),
             "Vec" if have == "str" || have == "String" => format!("{}.bytes", atom(&s)),
             "Array" if have == "tuple" => format!("{}.to_a", atom(&s)),

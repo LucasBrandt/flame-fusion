@@ -1294,8 +1294,9 @@ module Rust
       n
     end
 
-    # A fold from the back has failed, and it held each part of the iterator while it was at it.
-    def failed_from_back = nil
+    # A fold from the back is coming, by value: it holds each part of the iterator while it is at it, and should it fail
+    # that part goes first.
+    def folding_back = nil
 
     def nth_item(n) = n > 0 && advance(n) > 0 ? DONE : pull
     def nth_back_item(n) = n > 0 && advance_back(n) > 0 ? DONE : pull_back
@@ -2492,7 +2493,7 @@ module Rust
 
     def forgets? = @it.forgets?
     def fused? = @it.fused?
-    def failed_from_back = @it.failed_from_back
+    def folding_back = @it.folding_back
 
     # The closure that looks at each item. If it panics, the item it looked at is dropped.
     def tester = @owned ? method(:test) : @f
@@ -2517,7 +2518,7 @@ module Rust
     end
 
     include Proxy
-    def failed_from_back = nil
+    def folding_back = nil
     def indexed? = false
     def fold_each(&) = @it.try_each(&)
     def release = nil
@@ -2634,12 +2635,10 @@ module Rust
       @it = it.fused? ? it : Fuse.new(it)
       @each = each
       @front = @rear = nil
-      @over = false
     end
 
     def outer(x)
       return Rust.iter(x).tap { |it| it.owned ||= @owned } unless DONE.equal?(x)
-      @over = true
       nil
     end
 
@@ -2650,7 +2649,7 @@ module Rust
           return x unless DONE.equal?(x)
           end_of_front
         end
-        next if !@over && (@front = outer(@it.pull))
+        next if (@front = outer(@it.pull))
         return DONE unless @rear
         x = @rear.pull
         end_of_rear if DONE.equal?(x)
@@ -2665,7 +2664,7 @@ module Rust
           return x unless DONE.equal?(x)
           end_of_rear
         end
-        next if !@over && (@rear = outer(@it.pull_back))
+        next if (@rear = outer(@it.pull_back))
         return DONE unless @front
         x = @front.pull_back
         end_of_front if DONE.equal?(x)
@@ -2675,7 +2674,7 @@ module Rust
 
     def hint
       a, b = @front&.hint || [0, 0], @rear&.hint || [0, 0]
-      lo, hi = @over ? [0, 0] : @it.hint
+      lo, hi = @it.hint
       return [0, hi] if @each == :maybe
       ends = a[1] && b[1] && a[1] + b[1]
       return [a[0] + b[0] + lo * @each, hi && ends && ends + hi * @each] if @each
@@ -2687,7 +2686,7 @@ module Rust
       loop do
         return 0 if @front && (n = @front.advance(n)) == 0
         end_of_front unless old
-        old, @front = @front, @over ? nil : outer(@it.pull)
+        old, @front = @front, outer(@it.pull)
         old&.release
         break unless @front
         old = true
@@ -2703,7 +2702,7 @@ module Rust
       loop do
         return 0 if @rear && (n = @rear.advance_back(n)) == 0
         end_of_rear unless old
-        old, @rear = @rear, @over ? nil : outer(@it.pull_back)
+        old, @rear = @rear, outer(@it.pull_back)
         old&.release
         break unless @rear
         old = true
@@ -2718,25 +2717,25 @@ module Rust
     def last
       out = DONE
       parts = lambda do |it|
-        x = Rust.or_toss(self, out) { it.last }
+        x = it.last
         next if x.none?
         old, out = out, x.unwrap
         toss(old)
       end
       front, @front = @front, nil
       parts.(front) if front
-      @it.fold_each { |x| parts.(outer(x)) } unless @over
+      @it.fold_each { |x| parts.(outer(x)) }
       @it.release
       rear, @rear = @rear, nil
       parts.(rear) if rear
       DONE.equal?(out) ? None : Some[out]
     rescue StandardError
-      release
+      Rust.in_spite([-> { toss(out) }, method(:release)], &:call)
       raise
     end
 
     def trusted? = @each.is_a?(::Integer) && @it.trusted?
-    def failed_from_back = @inner_first = :rear
+    def folding_back = @inner_first = :rear
     def release
       order = @inner_first == :rear ? [@rear, @it, @front] : @inner_first ? [@front, @it, @rear] : [@it, @front, @rear]
       Rust.in_spite(order.compact, &:release)
@@ -2748,8 +2747,7 @@ module Rust
     def fold_each(&)
       @front&.fold_each(&)
       end_of_front
-      @it.fold_each { |x| (@front = outer(x)).fold_each(&); end_of_front } unless @over
-      @over = true
+      @it.fold_each { |x| (@front = outer(x)).fold_each(&); end_of_front }
       @rear&.fold_each(&)
       end_of_rear
     rescue StandardError
@@ -2761,8 +2759,7 @@ module Rust
     def try_each(&)
       @front&.try_each(&)
       end_of_front
-      @it.try_each { |x| (old, @front = @front, outer(x)); old&.release; @front.try_each(&) } unless @over
-      @over = true
+      @it.try_each { |x| (old, @front = @front, outer(x)); old&.release; @front.try_each(&) }
       end_of_front
       @rear&.try_each(&)
       end_of_rear
@@ -2771,8 +2768,7 @@ module Rust
     def back_each(&)
       @rear&.back_each(&)
       end_of_rear
-      @it.back_each { |x| (old, @rear = @rear, outer(x)); old&.release; @rear.back_each(&) } unless @over
-      @over = true
+      @it.back_each { |x| (old, @rear = @rear, outer(x)); old&.release; @rear.back_each(&) }
       end_of_rear
       @front&.back_each(&)
       end_of_front
@@ -2815,6 +2811,7 @@ module Rust
       @indexed = x && y && (x == true ? y : x)
     end
 
+    def in_place? = @a.in_place?
     def trusted? = @a.trusted? && @b.trusted?
     def indexed? = @indexed
     def fused? = @a.fused? && @b.fused?
@@ -2868,14 +2865,14 @@ module Rust
     def trusted? = @it.trusted?
     def left = @it.left
     def fold_each(&)
+      @it.folding_back
       @it.back_each(&)
-    rescue StandardError
-      @it.failed_from_back
-      raise
     end
 
+    def folding_back = @by_value = true
+
     def try_each(&) = @it.back_each(&)
-    def back_each(&) = @it.try_each(&)
+    def back_each(&) = @by_value ? @it.fold_each(&) : @it.try_each(&)
   end
 
   class Take < Adapter
@@ -2905,6 +2902,13 @@ module Rust
       past = (most = n < @n ? n : @n) - @it.advance(most)
       @n -= past
       n - past
+    end
+
+    def count
+      return (release; 0) if @n == 0
+      n = @n - Rust.or_drop(-> { release }) { @it.advance(@n) }
+      release
+      n
     end
 
     # (std counts what it takes no more here.)
@@ -2982,6 +2986,11 @@ module Rust
 
     def fold_each(&) = skipped && @it.fold_each(&)
     def try_each(&) = skipped && @it.try_each(&)
+    # As many as there are before those that are skipped.
+    def back_each
+      n = left
+      @it.back_each { |x| n -= 1; yield x; break if n == 0 } if n > 0
+    end
 
     def skipped
       return true if @n == 0
@@ -3118,7 +3127,7 @@ module Rust
     def end_of_b = (b, @b = @b, nil; b&.release)
     def trusted? = @sure
     def fused? = @steady
-    def failed_from_back = @back_first = true
+    def folding_back = @back_first = true
 
     def last
       x = Rust.or_drop(-> { release }) { @a ? @a.last : None }
@@ -3224,6 +3233,8 @@ module Rust
       end
     end
 
+    def folding_back = (@by_value = true; super)
+
     # The one peeked at is out of its place while the others are asked.
     def back_each(&)
       return @it.back_each(&) unless @peeked
@@ -3233,8 +3244,7 @@ module Rust
         @it.back_each(&)
         done = true
       rescue StandardError
-        toss(out[0])
-        out = nil
+        out = toss(out[0]) unless @by_value
         raise
       ensure
         @peeked = out unless done
@@ -3342,7 +3352,7 @@ module Rust
     def fused? = true
     def hint = @it ? @it.hint : [0, 0]
     def trusted? = @sure
-    def failed_from_back = @it&.failed_from_back
+    def folding_back = @it&.folding_back
     def release = @it&.release
     def fold_each(&) = (@it&.fold_each(&); finish)
     def try_each(&) = (@it&.try_each(&); finish)
