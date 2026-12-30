@@ -1,7 +1,7 @@
 # crates: 5 of 6 pass, 0 rejected, 0 wrong, 1 NOT RUN
 # std: 14 of 14 pass, 0 rejected, 0 wrong
 # batch 2, std: 9 of 9 pass, 0 rejected, 0 wrong
-# batch 2, crates: 9 of 11 pass, 2 rejected, 0 wrong
+# batch 2, crates: 9 of 11 pass, 1 rejected, 0 wrong, 1 NOT RUN
 rosetta-24-game-solve            crates not run
 rosetta-a-plus-b                 std    pass
 rosetta-abc-problem              std    pass
@@ -33,12 +33,12 @@ compress-lz77                    std    pass
 tree-mem-sort                    std    pass
 asciimath                        crates pass
 mr-regex                         crates pass
-mazegen                          crates pass
+mazegen                          crates not run
 lambda-rlci                      crates rejected
 microsat                         crates pass
 csv2html                         crates pass
 spiril                           crates pass
 tic-tac-toe                      crates pass
 vinculum                         crates pass
-toml-cli                         crates rejected
+toml-cli                         crates pass
 force-graph                      crates pass
