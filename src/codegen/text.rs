@@ -40,6 +40,20 @@ pub(super) fn radix_view(s: &str, t: &str, spec: &str) -> String {
     s.to_string()
 }
 
+// `{ "text" }`, see `panic_args`.
+fn wrapped(a: &Expr) -> Option<&Expr> {
+    match &a.kind {
+        ExprKind::Block(Block { stmts, tail: Some(x) }) if stmts.is_empty() && crate::parser::fixed_text(x) => Some(x),
+        _ => None,
+    }
+}
+
+// A message with something printed in it is a String to whoever catches the panic, and what Ruby finds written out is frozen.
+fn thawed(e: &Expr, text: &str) -> &'static str {
+    let fixed = |p: &Piece| p.arg.as_ref().is_none_or(|a| written_out(a, &p.spec).is_some());
+    if !text.contains("#{") && matches!(&e.kind, ExprKind::Format(ps) if !ps.iter().all(fixed)) { "+" } else { "" }
+}
+
 impl Gen {
     // format!() in a program that may look at the capacity of what comes out: std starts with a guess,
     // and then writes piece by piece.
@@ -57,7 +71,8 @@ impl Gen {
             out.push_str(&escape(&p.lit));
             self.ends_clean = !p.lit.is_empty() && !p.lit.ends_with('\n');
             if let Some(a) = &p.arg {
-                if let Some(s) = written_out(p) {
+                let a = wrapped(a).unwrap_or(a);
+                if let Some(s) = written_out(a, &p.spec) {
                     out.push_str(&escape(&s));
                     self.ends_clean = !s.is_empty() && !s.ends_with('\n');
                     continue;
@@ -101,7 +116,7 @@ impl Gen {
             for p in pieces {
                 lit.push_str(&p.lit);
                 if let Some(a) = &p.arg {
-                    if let Some(s) = written_out(p) {
+                    if let Some(s) = p.arg.as_ref().and_then(|a| written_out(a, &p.spec)) {
                         lit.push_str(&s);
                         continue;
                     }
@@ -262,7 +277,12 @@ impl Gen {
         }
         let t = self.ty(shown);
         // Behind an Rc, or in a list, others can get at it too.
-        self.repeatable(shown) && self.shifts(&t) || self.acts(later) && (self.has_cell(&t) || self.shows_globals(&t))
+        self.repeatable(shown) && self.shifts(&t) || self.acts(later) && (self.has_cell(&t) || self.shows_globals(&t)) || self.is_noisy(&t) && (self.acts(later) || may_quit(later, &self.risky))
+    }
+
+    // Does printing this do something that anybody can see, other than what comes out?
+    fn is_noisy(&self, t: &Ty) -> bool {
+        !self.noisy.is_empty() && self.leads_to(&strip(t), &|x| self.insides(x), &|x| self.noisy.contains(&con_name(x)) || is_dyn(x) || is_con(x, "Arguments"))
     }
 
     // Might this change something that anybody can get at?
@@ -434,7 +454,10 @@ impl Gen {
     // The message of a failed assertion, which only gets worked out if it does fail.
     pub(super) fn message(&mut self, e: &Expr) -> String {
         let outer = std::mem::take(&mut self.ahead);
-        let s = if self.asked { self.arguments(e) } else { format!("\"{}\"", self.format_of(e)) };
+        let s = if self.asked { self.arguments(e) } else {
+            let text = self.format_of(e);
+            format!("{}\"{}\"", thawed(e, &text), text)
+        };
         let ahead = std::mem::replace(&mut self.ahead, outer);
         if ahead.is_empty() { format!("{{ {} }}", s) } else { format!("{{ {}; {} }}", ahead.join("; "), s) }
     }
@@ -541,11 +564,7 @@ impl Gen {
                 };
                 if let (true, ExprKind::Format(p)) = (self.asked, &args[0].kind) {
                     if p.iter().any(|p| p.arg.is_some()) {
-                        // `panic!("{}", "text")` hands over the text itself, which always makes a String.
-                        let s = match &p[0].arg {
-                            Some(Expr { kind: ExprKind::Str(s), .. }) if p.len() == 1 && p[0].lit.is_empty() && p[0].spec.is_empty() => format!("Rust::Arguments[[\"{}\"]]", escape(s)),
-                            _ => self.arguments(&args[0]),
-                        };
+                        let s = self.arguments(&args[0]);
                         let lead = if lead.is_empty() { String::new() } else { format!(", \"{}: \"", lead) };
                         return format!("{}raise(Rust::Panic, Rust::Heap.text({}{}))", self.sites.plant(), s, lead);
                     }
@@ -558,12 +577,7 @@ impl Gen {
                 } else {
                     format!("{}: {}", lead, s)
                 };
-                // (As above.)
-                let bare = match &args[0].kind {
-                    ExprKind::Format(p) => p.len() == 1 && p[0].lit.is_empty() && p[0].spec.is_empty(),
-                    _ => false,
-                };
-                format!("{}raise(Rust::Panic, {}\"{}\")", self.sites.plant(), if bare && !msg.contains("#{") { "+" } else { "" }, msg)
+                format!("{}raise(Rust::Panic, {}\"{}\")", self.sites.plant(), thawed(&args[0], &msg), msg)
             }
             "assert" | "debug_assert" => {
                 let c = self.rv(&args[0]);

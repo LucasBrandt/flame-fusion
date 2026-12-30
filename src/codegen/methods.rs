@@ -49,14 +49,14 @@ pub(super) fn wants_result(sig: &Sig, i: usize) -> bool {
 }
 
 // What rustc makes part of the text around it: `format!("a{}", 5)` is `format!("a5")`.
-pub(super) fn written_out(p: &Piece) -> Option<String> {
-    let mut a = p.arg.as_ref()?;
-    while let ExprKind::Ref(false, x) = &a.kind {
+pub(super) fn written_out(a: &Expr, spec: &str) -> Option<String> {
+    let mut a = a;
+    while let ExprKind::Ref(_, x) = &a.kind {
         a = x;
     }
     match &a.kind {
-        ExprKind::Str(s) if p.spec.is_empty() => Some(s.clone()),
-        ExprKind::Int(n, of) if p.spec.is_empty() && !of.starts_with('f') => {
+        ExprKind::Str(s) if spec.is_empty() => Some(s.clone()),
+        ExprKind::Int(n, of) if spec.is_empty() && !of.starts_with('f') => {
             let s = int_value(n).to_string();
             if s == wrapped(int_value(n), if of.is_empty() { "i32" } else { of }) { Some(s) } else { None }
         }
@@ -69,7 +69,7 @@ pub(super) fn folded(pieces: &[Piece]) -> Vec<Piece> {
     let mut lit = String::new();
     for p in pieces {
         lit.push_str(&p.lit);
-        match (written_out(p), &p.arg) {
+        match (p.arg.as_ref().and_then(|a| written_out(a, &p.spec)), &p.arg) {
             (Some(s), _) => lit.push_str(&s),
             (_, Some(_)) => out.push(Piece { lit: std::mem::take(&mut lit), ..p.clone() }),
             _ => {}

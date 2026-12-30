@@ -47,6 +47,7 @@ pub struct Parser {
     pub call: Tok, // the name in the macro call being expanded
     pub bridge: Bridge,
     pub rich_fns: bool, // may there be a module in a function, or an exported macro?
+    pub byte: usize, // the last `b'x'`: which expression that is
     pub waiting: usize, // attributes nobody knows yet: a macro, or read by one
     pub exports: Vec<Export>, // if this is a macro crate
     pub helpers: HashSet<String>, // attributes that derive macros read
@@ -413,6 +414,56 @@ pub fn parse_crates(crates: Vec<Crate>, std: &mut Parser, bridge: Bridge) -> Par
     p
 }
 
+// `format_args!("a{}", format_args!("b{}", x))` is `format_args!("ab{}", x)` to rustc, however the inner one was to be printed.
+fn merged(pieces: Vec<Piece>) -> Vec<Piece> {
+    let inner = |p: &Piece| match &bare(p.arg.as_ref()?).kind {
+        ExprKind::Macro(name, args) if name == "format_args" => match &args[0].kind {
+            ExprKind::Format(inner) => Some(inner.clone()),
+            _ => None,
+        },
+        _ => None,
+    };
+    if !pieces.iter().any(|p| inner(p).is_some()) {
+        return pieces;
+    }
+    let id = |p: &Piece| p.arg.as_ref().map(|a| a.id);
+    let once = |p: &Piece| pieces.iter().filter(|q| id(q) == id(p)).count() == 1;
+    let shows = |p: &Piece| !p.spec.ends_with(['x', 'X', 'o', 'b', 'e', 'E', 'p']) && p.spec_args.iter().all(|a| matches!(a.kind, ExprKind::Path(_) | ExprKind::Int(_, _)));
+    let mut out = Vec::new();
+    let mut lit = String::new();
+    for p in &pieces {
+        lit.push_str(&p.lit);
+        let parts = inner(p).filter(|_| once(p) && shows(p)).unwrap_or_else(|| vec![Piece { lit: String::new(), ..p.clone() }]);
+        for q in parts {
+            lit.push_str(&q.lit);
+            if q.arg.is_some() {
+                out.push(Piece { lit: std::mem::take(&mut lit), ..q });
+            }
+        }
+    }
+    if !lit.is_empty() {
+        out.push(Piece { lit, arg: None, spec: String::new(), spec_args: Vec::new() });
+    }
+    out
+}
+
+// Something that Ruby would print as a text that is always the same one.
+pub fn fixed_text(e: &Expr) -> bool {
+    match &bare(e).kind {
+        ExprKind::Str(_) | ExprKind::Int(_, _) => true,
+        ExprKind::Macro(name, _) => name == "format_args",
+        _ => false,
+    }
+}
+
+// Without the `&` before it.
+fn bare(e: &Expr) -> &Expr {
+    match &e.kind {
+        ExprKind::Ref(_, x) => bare(x),
+        _ => e,
+    }
+}
+
 // Cuts a crate into its items, each with an end of its own. A module is its head, its items, and `}`.
 fn pieces(toks: Vec<Tok>) -> Vec<Vec<Tok>> {
     let mut ends = Vec::new();
@@ -641,6 +692,7 @@ impl Parser {
             call: Tok { col: 1, ..Tok::default() },
             bridge: Bridge::default(),
             rich_fns: false,
+            byte: 0,
             waiting: 0,
             exports: Vec::new(),
             helpers: HashSet::new(),
@@ -3405,8 +3457,13 @@ impl Parser {
         let kind = self.kind();
         if kind == T::Int {
             let suffix = self.toks[self.pos].suffix.clone();
+            let quoted = self.toks[self.pos].raw.starts_with('b');
             let text = self.advance();
-            return self.mk(line, ExprKind::Int(text, suffix));
+            let e = self.mk(line, ExprKind::Int(text, suffix));
+            if quoted {
+                self.byte = e.id;
+            }
+            return e;
         }
         if kind == T::Float {
             let single = self.toks[self.pos].suffix == "f32";
@@ -4541,6 +4598,14 @@ impl Parser {
     // stood, and anything else became the payload itself.
     fn panic_args(&mut self, line: usize, close: &str, edition: usize, lead: bool) -> Expr {
         let start = self.pos;
+        // `panic!("{}", x)` prints x, whatever it is: a text of its own, also if x is one. So it is as good as `{ x }`.
+        if !lead && self.kind() == T::Str && self.toks[self.pos].text == "{}" {
+            let mut pieces = self.format_pieces(line, close);
+            if fixed_text(pieces[0].arg.as_ref().unwrap()) {
+                pieces[0].arg = pieces[0].arg.take().map(|x| self.mk(line, ExprKind::Block(Block { stmts: Vec::new(), tail: Some(boxed(x)) })));
+            }
+            return self.mk(line, ExprKind::Format(pieces));
+        }
         if edition >= 2021 || self.is(close) {
             return self.format_args(line, close);
         }
@@ -4567,6 +4632,11 @@ impl Parser {
         if self.is(close) {
             return self.mk(line, ExprKind::Format(Vec::new()));
         }
+        let pieces = merged(self.format_pieces(line, close));
+        self.mk(line, ExprKind::Format(pieces))
+    }
+
+    fn format_pieces(&mut self, line: usize, close: &str) -> Vec<Piece> {
         let mark = self.toks[self.pos].mark;
         // Usually a literal, but `concat!("a", "b")` and a literal that came through a macro do too.
         let text = match self.expr().kind {
@@ -4584,7 +4654,10 @@ impl Parser {
             } else {
                 names.push(String::new());
             }
-            args.push(self.expr());
+            let e = self.expr();
+            // A `b'a'` stays what it is, while a `97` becomes part of the text (`written_out`): so it is a `{ b'a' }`.
+            let e = if self.byte > 0 && bare(&e).id == self.byte { self.mk(line, ExprKind::Block(Block { stmts: Vec::new(), tail: Some(boxed(e)) })) } else { e };
+            args.push(e);
             if !self.is(close) {
                 self.expect(",");
             }
@@ -4638,7 +4711,7 @@ impl Parser {
         if !lit.is_empty() {
             pieces.push(Piece { lit, arg: None, spec: String::new(), spec_args: Vec::new() });
         }
-        self.mk(line, ExprKind::Format(pieces))
+        pieces
     }
 
     fn format_name(&mut self, line: usize, name: &str, names: &Vec<String>, args: &Vec<Expr>, mark: usize) -> Expr {

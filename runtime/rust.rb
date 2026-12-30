@@ -4867,6 +4867,7 @@ module Rust
     def self.[](*pieces) = new(*pieces)
 
     def write_to(f)
+      return f.put(@pieces.join) if @pieces.all?(::String)
       @pieces.each do |p|
         next f.put(p) if p.is_a?(::String)
         x, spec, *args = p

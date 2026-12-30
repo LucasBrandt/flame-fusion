@@ -208,9 +208,23 @@ pub(super) fn stumbles(b: &Block) -> bool {
     found
 }
 
-// The types that have a `fmt` of their own which stumbles, itself or in a function that it calls.
-pub(super) fn find_brittle(p: &Program, calls: &HashMap<String, HashSet<String>>, bodies: &Vec<(&String, &Block, usize)>) -> HashSet<String> {
-    let mut chancy: HashSet<String> = bodies.iter().filter(|(n, b, line)| *n != "fmt" && !is_lib_line(*line) && stumbles(b)).map(|(n, _, _)| n.to_string()).collect();
+// Does it panic, or print something, whatever it is there for?
+pub(super) fn sounds(b: &Block) -> bool {
+    const MACROS: [&str; 9] = ["print", "println", "eprint", "eprintln", "dbg", "panic", "unreachable", "todo", "unimplemented"];
+    let mut found = stumbles(b);
+    walk_block(b, &mut |e| {
+        found = found || match &e.kind {
+            ExprKind::Macro(m, _) => MACROS.contains(&m.as_str()),
+            ExprKind::Path(path) => ["stdout", "stderr"].contains(&path.canon[path.canon.len() - 1].as_str()),
+            _ => false,
+        }
+    });
+    found
+}
+
+// The types that have a `fmt` of their own which does that (`stumbles`, say), itself or in a function that it calls.
+pub(super) fn whose_fmt(p: &Program, calls: &HashMap<String, HashSet<String>>, bodies: &Vec<(&String, &Block, usize)>, does: &dyn Fn(&Block) -> bool) -> HashSet<String> {
+    let mut chancy: HashSet<String> = bodies.iter().filter(|(n, b, line)| *n != "fmt" && !is_lib_line(*line) && does(b)).map(|(n, _, _)| n.to_string()).collect();
     loop {
         let more: Vec<String> = calls.iter().filter(|(n, seen)| *n != "fmt" && !chancy.contains(*n) && seen.iter().any(|s| chancy.contains(s))).map(|(n, _)| n.clone()).collect();
         if more.is_empty() {
@@ -221,7 +235,7 @@ pub(super) fn find_brittle(p: &Program, calls: &HashMap<String, HashSet<String>>
     let mut out = HashSet::new();
     for im in p.impls.iter().filter(|im| !is_lib_line(im.line)) {
         for b in im.fns.iter().filter(|f| f.name == "fmt").filter_map(|f| f.body.as_ref()) {
-            let mut risky = stumbles(b);
+            let mut risky = does(b);
             walk_block(b, &mut |e| {
                 risky = risky || match &e.kind {
                     ExprKind::Method(_, m, _, _) => chancy.contains(m),
@@ -415,7 +429,8 @@ impl Gen {
         }
         self.interrupts = noisy.contains("fmt");
         self.spawns = words.contains("spawn") || words.contains("spawn_scoped");
-        self.brittle = find_brittle(p, &calls, &bodies);
+        self.brittle = whose_fmt(p, &calls, &bodies, &stumbles);
+        self.noisy = whose_fmt(p, &calls, &bodies, &sounds);
         let channel = words.contains("channel") || words.contains("sync_channel");
         self.counts = ["unwrap_or_clone", "increment_strong_count", "decrement_strong_count", "from_raw", "downgrade", "new_cyclic", "strong_count", "try_unwrap", "make_mut", "::get_mut", "::into_inner"].iter().any(|w| words.contains(*w));
         self.asks_error = ["downcast_ref", "downcast_mut", "downcast", "is"].iter().any(|w| words.contains(*w));

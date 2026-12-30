@@ -101,6 +101,7 @@ pub struct Gen {
     settled: Vec<(usize, String)>, // format arguments that are in a variable by now
     pub test: bool,
     pub asked: bool, // there is an allocator that wants to see everything: see src/heap.rs
+    noisy: HashSet<String>, // types whose own Display or Debug prints something itself, or may panic
     brittle: HashSet<String>, // types whose own Display or Debug may panic by accident, with a line half printed
     spawns: bool, // there are other threads
     interrupts: bool, // some Display or Debug prints, or panics on purpose: what is printed goes piece by piece, too
