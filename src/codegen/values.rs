@@ -1082,6 +1082,10 @@ impl Gen {
             ExprKind::Unary(_, inner) => match self.own_ty(inner) {
                 Ty::Ref(_) | Ty::RefMut(_) => self.expr(e),
                 t if is_held(&t) => format!("{}.move_out(0)", atom(&self.hold(inner))), // the Box stays, and can be filled again
+                t if is_con(&t, "std::BoxIn") => {
+                    let c = self.cx.callee(&t, "take_out", &Vec::new()).unwrap(); // the memory goes later
+                    format!("{}.{}", atom(&self.hold(inner)), self.name_ref(&c))
+                }
                 _ => self.move_out(inner),
             },
             ExprKind::Field(base, name) => {

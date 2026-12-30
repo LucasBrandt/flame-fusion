@@ -1108,6 +1108,27 @@ impl Cx {
         }
     }
 
+    // `Vec::new_in(a)`, with an allocator of the program's: that is a `std::VecIn`, which asks it for memory.
+    fn own_memory(&mut self, p: &Path, args: &Vec<Expr>) -> Option<Path> {
+        let n = p.canon.len();
+        let named = n > 1 && ["Box", "Vec"].contains(&p.canon[n - 2].as_str());
+        if !named || !p.canon[n - 1].ends_with("_in") || !self.structs.contains_key("std::BoxIn") {
+            return None;
+        }
+        let a = args.last()?;
+        let t = self.infer(a);
+        self.done.insert(a.id);
+        if ["Global", "System", "_"].contains(&con_name(&self.shallow(&t)).as_str()) {
+            return None;
+        }
+        let mut own = p.clone();
+        own.canon[n - 2] = format!("std::{}In", p.canon[n - 2]);
+        if own.owner_gens.len() == 1 {
+            own.owner_gens.push(con("_"));
+        }
+        Some(own)
+    }
+
     pub(super) fn call(&mut self, e: &Expr, f: &Expr, args: &Vec<Expr>) -> Ty {
         let want = self.want.take();
         if let ExprKind::Path(p) = &f.kind {
@@ -1121,6 +1142,9 @@ impl Cx {
                     self.expect.insert(args[0].id, to[0].clone());
                 }
                 return if p.segs[p.segs.len() - 1] == "pin" { con1("Pin", t) } else { t };
+            }
+            if let Some(own) = self.own_memory(p, args) {
+                return self.call_fn(e, f, &own, args, want);
             }
             if let Some(how) = self.box_step(p) {
                 // Nobody looks at memory: the box, the pointer and what is in them are one and the same.

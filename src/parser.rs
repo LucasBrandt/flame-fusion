@@ -1740,6 +1740,12 @@ impl Parser {
         out.join(" ").replace("for < > ", "").replace(" < >", "")
     }
 
+    // Is this an allocator of the program's, for a `Vec<T, A>`? (Of a type parameter that is not known here. See `Cx::own_memory`.)
+    fn has_own_memory(&self, a: &Ty) -> bool {
+        let n = crate::types::con_name(a);
+        self.prog.structs.iter().any(|s| s.name == "std::BoxIn") && !["Global", "System", "_"].contains(&n.as_str()) && !self.params.contains(&n)
+    }
+
     fn impl_def(&mut self, line: usize) {
         let mut generics = self.generics();
         let mut trait_ty = None;
@@ -2208,6 +2214,7 @@ impl Parser {
             return if self.saw_fn == "FnOnce" { con1("once", t) } else { t };
         }
         match name.as_str() {
+            "Box" | "Vec" if args.len() == 2 && self.has_own_memory(&args[1]) => return Ty::Con(format!("std::{}In", name), args),
             "Box" if !args.is_empty() => return con1("Box", args.remove(0)),
             "Pin" if !args.is_empty() => return con1("Pin", args.remove(0)),
             // An allocator says nothing about the value.

@@ -198,6 +198,11 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   chains leave them out: `Gen::stops` puts them back in. `verneuil --boxes x.rs` forces it, and every test should survive that, too.
 - An enum whose bytes are written one by one is `Garbled` while they are no value of it. A struct laid over something of another type with
   `&mut` has its fields where the bytes are (`StructType#through`); its own methods, which look for them in the object, are refused.
+- `Box<T, A>` and `Vec<T, A>` with an allocator of the program's are `std::BoxIn` and `std::VecIn` in `src/std/alloc.rs`: plain Rust over raw memory, which
+  asks the allocator when std does. All else is allocated by Ruby. So a `#[global_allocator]` may only pass on what it is asked (`Gen::check_allocator`). For
+  one that counts, every function of std would have to say what it allocates, in order. In rustc that is the same from run to run, optimized or
+  not: a Vec's `16 r32 r64` by capacity, a String or a Box its size, an Rc 16 more, a HashMap its table, 64 bytes for the first `eprintln!`, three
+  pieces for a thread; before `main` 4, 64 and 544 bytes on a Mac. Where only Box, Vec and what allocates nothing is used, these two types would do for `Global` as well.
 - `Mem#alias_of` lays a union or a `MaybeUninit` over something that has a type of its own; such a memory is `laid_over`, and
   what is written into it has to reach the cell below: never replace its slots.
 - An object made from the bytes of something else and given out frozen cannot be changed through that pointer. A `FrozenError`
