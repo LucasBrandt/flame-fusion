@@ -481,7 +481,7 @@ impl Cx {
                     return true;
                 }
                 match n.as_str() {
-                    "tuple" | "Option" | "Reverse" => args.iter().all(|a| self.is_copy(a)),
+                    "tuple" | "Option" | "Reverse" | "Result" | "Poll" | "Bound" | "ControlFlow" => args.iter().all(|a| self.is_copy(a)),
                     "Array" | "MaybeUninit" | "ManuallyDrop" => self.is_copy(&args[0]),
                     "*ptr" | "NonNull" | "PhantomData" | "Layout" | "fnptr" => true,
                     "Ordering" => true,

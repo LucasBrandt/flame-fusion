@@ -1,5 +1,6 @@
 // Variables and their scopes, statements and blocks, and what is dropped at their ends.
 use super::*;
+use crate::captures::Use;
 
 // What is in these variables, which are nil from then on. That they stand on the left first is for Ruby, which knows no
 // variable before it has seen it assigned to: it may never have been, or only within a block.
@@ -534,6 +535,12 @@ impl Gen {
             let v = self.kept_val(e);
             let ruby = self.declare_pat(pat, name, *m);
             if self.eats && matches!(&e.kind, ExprKind::Closure(_, _, _)) { self.single_use.insert(ruby.clone()) } else { self.single_use.remove(&ruby) };
+            // (Giving one of these on uses nothing up.)
+            if self.any_drop && matches!(&e.kind, ExprKind::Closure(_, _, _)) && self.cx.captured(e).iter().all(|h| h.by == Use::Shared || h.by == Use::Value && h.copy) {
+                self.copied_code.insert(ruby.clone());
+            } else {
+                self.copied_code.remove(&ruby);
+            }
             if !self.holds && !*m && matches!(&e.kind, ExprKind::Closure(_, _, _)) { self.stateless.insert(ruby.clone()); }
             return format!("{} = {}", ruby, v);
         }

@@ -437,8 +437,8 @@ impl Finder<'_> {
                 let (list, doubt) = self.cx.places_held(e);
                 for (p, by) in list.into_iter().filter(|(p, _)| !self.inner.contains(&p.root)).collect::<Vec<_>>() {
                     let by = if by == Use::Value { self.taken(&p) } else { by };
-                    // (A `&mut` that is used is only lent on. This one is gone.)
-                    self.record(Held { spent: by == Use::Value, ..p }, by);
+                    // (A `&mut` that is used is only lent on. This one is gone. A closure may be Copy, and nobody knows here.)
+                    self.record(Held { spent: by == Use::Value && !matches!(p.ty, Ty::Fn(_, _)), ..p }, by);
                 }
                 if matches!(e.kind, ExprKind::Async(_, _)) {
                     self.unsure("a closure with async code in it");

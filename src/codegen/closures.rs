@@ -171,7 +171,7 @@ impl Gen {
             }
         }
         let shared = self.loops.iter().any(|l| l.shares);
-        let spent = taken.iter().any(|t| t.spent);
+        let spent = taken.iter().any(|t| t.spent && !self.copied_code.contains(&t.name));
         let mut code = code;
         let mut names: Vec<String> = Vec::new();
         let mut args: Vec<String> = Vec::new();
