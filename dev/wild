@@ -92,7 +92,7 @@ def outcome(it, dir, *cmd, seconds:, **limits)
   args = [*it["args"], *("--test-threads=1" if it["tests"])]
   start = Limit.clock
   out, err, status = Limit.run(*cmd, *args, env: { "PATH" => "/usr/bin:/bin" }, chdir: dir, input:, seconds:, **limits, **BARE)
-  out = out.sub(/; finished in [\d.]+s$/, "") if it["tests"]
+  out = settle(out).sub(/; finished in [\d.]+s$/, "") if it["tests"] # (which has the stderr of a test that failed)
   [[out, settle(err), status.exitstatus || 128 + status.termsig], Limit.clock - start]
 end
 
@@ -128,7 +128,7 @@ if $PROGRAM_NAME == __FILE__
     puts said.lines.first(25).map { |l| "    #{l[0, 240]}" } if verbose
     format("%-32s %-6s %s", name, list[name]["kind"] || "std", how)
   end
-  total = mine.group_by { |n, *| list[n]["kind"] || "std" }.map { |kind, all| "#{kind}: #{all.count { |a| a[1] == "pass" }} of #{all.size} pass, #{all.count { |a| a[1] == "rejected" }} rejected, #{all.count { |a| a[1] == "wrong" }} wrong#{", #{all.count { |a| a[1] == "not run" }} NOT RUN" if all.any? { |a| a[1] == "not run" }}" }
+  total = mine.group_by { |n, *| "#{"batch 2, " if list[n]["batch"]}#{list[n]["kind"] || "std"}" }.map { |kind, all| "#{kind}: #{all.count { |a| a[1] == "pass" }} of #{all.size} pass, #{all.count { |a| a[1] == "rejected" }} rejected, #{all.count { |a| a[1] == "wrong" }} wrong#{", #{all.count { |a| a[1] == "not run" }} NOT RUN" if all.any? { |a| a[1] == "not run" }}" }
   puts total
   File.write(File.join(__dir__, "wild.scores"), [*total.map { |t| "# #{t}" }, *lines].join("\n") + "\n") if ARGV.empty?
 end

@@ -81,6 +81,29 @@
 #   tic tac toe: sunjay's and a copy of it (std only). graph algorithms: DunMaoSSSP, graphalgs (too long)
 # csv2html gets the first command of its README that prints something and whose input is there; embed-forth what its README says to type, and `bye`;
 # lambda-rlci the only input that its README gives.
+#
+# The first score, with Verneuil as it was at 126ac9d and nothing fixed: std 5 of 9 right, 2 rejected, 2 wrong; crates 5 of 11 right,
+# 3 rejected, 2 wrong, 1 that does not count. Too slow: none, once compiled. Seconds are with starting up, natively too.
+#   lisp-in-macros       wrong     test list: FAILED for ok
+#   brainfuck-in-types   rejected  cannot find `Self::LENGTH`
+#   life-in-types        rejected  cannot tell which `repr` this means, after five minutes of a processor
+#   huffman-archiver     right     14.3 s, natively 2.97 s
+#   sudoku-bitboards     right     0.1 s, natively 0.16 s
+#   ordsearch            wrong     test check_drop_safety: FAILED for ok
+#   embed-forth          right     1.9 s, natively 0.23 s
+#   compress-lz77        right     0.2 s, natively 0.21 s
+#   tree-mem-sort        right     0.1 s, natively 0.19 s
+#   asciimath            wrong     test func_args: FAILED for ok
+#   mr-regex             right     0.1 s, natively 0.18 s
+#   mazegen              no score  natively Wilson's algorithm fails its own test one time in five. (Verneuil rejects it: `libc::open` in getrandom 0.1)
+#   lambda-rlci          rejected  the build script of stacker: no method `to_os_string` on `&Path`
+#   microsat             right     0.2 s, natively 0.20 s
+#   csv2html             right     0.3 s, natively 0.35 s
+#   spiril               wrong     test basic_algorithm_test: FAILED for ok
+#   tic-tac-toe          right     0.1 s, natively 0.17 s
+#   vinculum             rejected  compiling proc-macro-hack never ends
+#   toml-cli             rejected  cannot index into `String`, in toml_edit
+#   force-graph          right     0.1 s, natively 0.29 s
 rosetta-24-game-solve:
   repo: Hoverbear/rust-rosetta
   commit: 34542ed573c4e8d02fa8ca06732b75fbec1a9cb8

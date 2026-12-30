@@ -1,5 +1,7 @@
 # crates: 5 of 6 pass, 0 rejected, 0 wrong, 1 NOT RUN
 # std: 14 of 14 pass, 0 rejected, 0 wrong
+# batch 2, std: 5 of 9 pass, 2 rejected, 2 wrong
+# batch 2, crates: 5 of 11 pass, 3 rejected, 2 wrong, 1 NOT RUN
 rosetta-24-game-solve            crates not run
 rosetta-a-plus-b                 std    pass
 rosetta-abc-problem              std    pass
@@ -20,3 +22,23 @@ book-minigrep                    std    pass
 rustlings-if3                    std    pass
 timvisee-aoc2022-day08a          crates pass
 ebtech-caching                   std    pass
+lisp-in-macros                   std    wrong
+brainfuck-in-types               std    rejected
+life-in-types                    std    rejected
+huffman-archiver                 std    pass
+sudoku-bitboards                 std    pass
+ordsearch                        std    wrong
+embed-forth                      std    pass
+compress-lz77                    std    pass
+tree-mem-sort                    std    pass
+asciimath                        crates wrong
+mr-regex                         crates pass
+mazegen                          crates not run
+lambda-rlci                      crates rejected
+microsat                         crates pass
+csv2html                         crates pass
+spiril                           crates wrong
+tic-tac-toe                      crates pass
+vinculum                         crates rejected
+toml-cli                         crates rejected
+force-graph                      crates pass
