@@ -387,7 +387,7 @@ impl<'a> Finder<'a> {
         let asked = self.asked();
         let after = self.go_on(before);
         self.mark(&asked);
-        let no = self.go_on(after);
+        let no = self.go_on(after).filter(|_| !self.always_fits(p));
         if !is_place(x) && self.flow.as_ref().is_some_and(|f| f.splits_at(x.id)) {
             self.splits(x.id, &no);
         }
