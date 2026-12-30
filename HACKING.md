@@ -94,6 +94,9 @@ be, and names that the compiler looks for itself belong in `ASKED`.
 - Of `impl Tr<A> for S` and `impl Tr<B> for S` one may have a method that the other leaves to the trait. Then the call goes to the trait's
   declaration, and `close` finds the impl once the arguments are known: `beside_default`.
 - An impl is found by the trait's name and not only by the method's: `std_trait_with(name)` says which of std's traits has it.
+- std's `SyncView<T>` and `AssertUnwindSafe<T>` are marks, and `{:?}` refuses to print one inside of something (`refuse_shapeless`). `LazyCell` and
+  `LazyLock` are one type, `Lazy`, with a mark for which it was; only `default()` asks. What `pin!(x)` makes is a `Pin`: `Pin<&T>` and `Pin<&mut T>`
+  each have methods of their own, and what they lack is looked for in the T (`has_pins_own`).
 - `x.into()` where several impls fit waits in `turned` until enough is known of what comes out (`solve_turned`), which may only be a pattern
   it is matched with; at the end of the function the first one that fits is taken. An associated type waits as well
   (`Pending::Assoc`) while an argument of its trait is open and more than one impl could be meant.
