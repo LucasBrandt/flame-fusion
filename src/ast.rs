@@ -278,6 +278,8 @@ pub struct Variant {
     pub is_default: bool,
 }
 
+pub const NEVER: &str = "std::Never"; // `!`, if the program has an impl for it
+
 #[derive(Clone, Debug)]
 pub struct EnumDef {
     pub name: String,

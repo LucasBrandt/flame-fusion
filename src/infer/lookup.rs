@@ -1279,6 +1279,9 @@ impl Cx {
                     }
                 }
                 self.assume_iters();
+                if matches!(&cur, Ty::Var(v) if self.nevers.contains_key(v)) {
+                    self.unify(&cur, &con(NEVER));
+                }
                 let place = chain[chain.len() - 1].clone();
                 if let (false, Some((id, recv, bound))) = (self.known(&cur), self.by_bound(&place, name)) {
                     let mut res = self.found(id, recv, chain, false);

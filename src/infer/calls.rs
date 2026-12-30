@@ -346,6 +346,7 @@ impl Cx {
         std::mem::swap(&mut self.gats, &mut other.gats);
         std::mem::swap(&mut self.opaque, &mut other.opaque);
         std::mem::swap(&mut self.assumed, &mut other.assumed);
+        std::mem::swap(&mut self.nevers, &mut other.nevers);
         std::mem::swap(&mut self.adopted, &mut other.adopted);
         self.forget_open();
         std::mem::swap(&mut self.given, &mut other.given);
@@ -365,6 +366,9 @@ impl Cx {
         if p.segs.len() == 1 {
             if let Some((t, at)) = self.local_at(&p.segs[0]) {
                 self.meant.insert(e.id, at);
+                if matches!(self.shallow(&t), Ty::Var(v) if self.nevers.get(&v) == Some(&true)) {
+                    return self.never(false); // the `e` of `Err(e) => e`
+                }
                 return t;
             }
             if self.env.get(&last).is_some_and(|t| con_name(t).starts_with('#')) {
@@ -530,6 +534,9 @@ impl Cx {
 
     pub(super) fn owner_ty(&mut self, p: &Path) -> Ty {
         if let Some(t) = &p.owner {
+            if *t == Ty::Param("!".to_string()) && self.enums.contains_key(NEVER) {
+                return con(NEVER);
+            }
             let low = self.lower(t);
             return self.holes(&low);
         }

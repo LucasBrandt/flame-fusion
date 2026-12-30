@@ -224,6 +224,9 @@ pub struct Cx {
     unsized_tags: HashSet<String>, // and which of its type parameters might be a `str`: `T: ?Sized`, and `Self` in a trait
     revealed: HashMap<String, Vec<Ty>>, // what functions that return an `impl Trait` return
     revealing: Vec<usize>,              // those being looked into
+    // Variables for a `!`, if the program has an impl for that. A value of that type fits anywhere, but an `Option<!>` (true)
+    // is nothing else.
+    pub nevers: HashMap<usize, bool>,
     assumed: usize, // the line where numbers had to be what they usually are, before all was read
     pub opaque: HashMap<usize, String>, // the tags of `impl Trait`s nobody knows yet, by variable
     adopted: HashMap<String, HashMap<String, Ty>>, // see `adopt`
@@ -353,6 +356,7 @@ impl Cx {
         self.gats = RefCell::new(HashMap::new());
         self.opaque = HashMap::new();
         self.assumed = 0;
+        self.nevers = HashMap::new();
         self.adopted = HashMap::new();
         self.forget_open();
     }

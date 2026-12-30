@@ -1731,6 +1731,14 @@ impl Parser {
             let segs = vec![of, name];
             self.prog.exports.insert(link, Path { segs: segs.clone(), canon: segs, gens: Vec::new(), owner_gens, owner: Some(self_ty.clone()) });
         }
+        if self_ty == Ty::Param("!".to_string()) {
+            // Only in a program that asks what `!` can do is that a type by itself.
+            if !self.prog.enums.iter().any(|e| e.name == NEVER) {
+                self.prog.homes.paths.insert(NEVER.to_string(), "!".to_string());
+                self.prog.enums.push(EnumDef { name: NEVER.to_string(), generics: Vec::new(), variants: Vec::new(), derives: Vec::new(), repr: Vec::new(), open: false });
+            }
+            self_ty = con(NEVER);
+        }
         body.generics = generics;
         body.trait_ty = trait_ty;
         body.self_ty = self_ty;

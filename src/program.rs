@@ -257,9 +257,6 @@ impl Gen {
         let self_ty = if pseudo { Ty::Param("Self".to_string()) } else { self.cx.lower(&im.self_ty) };
         self.cx.open(&im.generics, &self_ty);
         let owner = if of_box { "Box".to_string() } else if pseudo { written } else { owner_key(&self_ty) };
-        if self_ty == Ty::Param("!".to_string()) {
-            die(im.line, "cannot implement a trait for `!`: it has no values, and Ruby has no class for that");
-        }
         let trait_name = match &im.trait_ty {
             Some(t) => con_name(t),
             None => String::new(),

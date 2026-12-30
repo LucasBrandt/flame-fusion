@@ -184,6 +184,7 @@ impl Cx {
             Ty::Var(v) => match self.kinds[*v] {
                 'i' => con("i32"),
                 'f' => con("f64"),
+                _ if self.nevers.contains_key(v) => con(NEVER),
                 _ => unit(),
             },
             Ty::Ref(inner) => ref_to(self.exactly(inner, inside)),
@@ -203,6 +204,14 @@ impl Cx {
         }
     }
 
+    pub(super) fn never(&mut self, only: bool) -> Ty {
+        let v = self.fresh();
+        if let (Ty::Var(n), true) = (&v, self.enums.contains_key(NEVER)) {
+            self.nevers.insert(*n, only);
+        }
+        v
+    }
+
     // Replaces `_`, `!` and not-yet-solvable projections with fresh variables.
     pub(super) fn holes(&mut self, t: &Ty) -> Ty {
         match t {
@@ -212,7 +221,7 @@ impl Cx {
                 }
                 let mut out = Vec::new();
                 for a in args {
-                    out.push(self.holes(a));
+                    out.push(if *a == Ty::Param("!".to_string()) { self.never(true) } else { self.holes(a) });
                 }
                 Ty::Con(n.clone(), out)
             }
@@ -226,7 +235,7 @@ impl Cx {
                 let r = self.holes(ret);
                 Ty::Fn(out, Box::new(r))
             }
-            Ty::Param(n) if n == "!" => self.fresh(),
+            Ty::Param(n) if n == "!" => self.never(false),
             Ty::Tag(n, x) => Ty::Tag(n.clone(), Box::new(self.holes(x))),
             Ty::Proj(b, name, of) => {
                 let b = self.holes(b);
@@ -272,7 +281,7 @@ impl Cx {
     }
 
     pub(super) fn bind_var(&mut self, v: usize, t: &Ty) {
-        if self.occurs(v, t) {
+        if self.occurs(v, t) || self.nevers.get(&v) == Some(&true) && !is_con(t, NEVER) {
             return;
         }
         if self.low {
@@ -351,6 +360,9 @@ impl Cx {
                     let (from, to, t) = if self.kinds[*x] == 'a' { (*x, *y, b.clone()) } else { (*y, *x, a.clone()) };
                     self.bind[from] = Some(t);
                     self.forget_open();
+                    if let Some(only) = self.nevers.get(&from).copied() {
+                        self.nevers.insert(to, only);
+                    }
                     if let (Some(tag), false) = (self.opaque.get(&from).cloned(), self.opaque.contains_key(&to)) {
                         self.opaque.insert(to, tag);
                     }
