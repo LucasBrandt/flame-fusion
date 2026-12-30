@@ -12,8 +12,8 @@ impl Cx {
         let t = self.method_in(e, recv, name, gens, args);
         self.block_at.set(outer);
         let made = self.raw(&t);
-        if ["as_ref", "as_mut", "into_ref"].contains(&name) && matches!(made, Ty::Ref(_) | Ty::RefMut(_)) && self.is_pinned(&self.types[recv.id]) {
-            let made = if let (Ty::RefMut(x), true) = (&made, name != "as_mut") { ref_to((**x).clone()) } else { made };
+        if ["as_ref", "as_mut", "into_ref", "as_deref_mut"].contains(&name) && matches!(made, Ty::Ref(_) | Ty::RefMut(_)) && self.is_pinned(&self.types[recv.id]) {
+            let made = if let (Ty::RefMut(x), true) = (&made, !name.ends_with("_mut")) { ref_to((**x).clone()) } else { made };
             return con1("Pin", made); // and what that has as methods
         }
         if name.starts_with("as_pin_") && matches!(made, Ty::Ref(_) | Ty::RefMut(_)) {

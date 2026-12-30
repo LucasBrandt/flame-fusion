@@ -1187,11 +1187,15 @@ impl Cx {
         self.contested.set(true);
         let mut chain = vec![self.tagged(ty)];
         let mut found = None;
+        let mut in_pin = false;
         loop {
             let place = chain[chain.len() - 1].clone();
             let cur = self.shallow(&place);
             if !self.known(&cur) {
                 break;
+            }
+            if self.steps_past_pin(&mut chain, name, &mut in_pin) {
+                continue;
             }
             match self.by_rule(&place, name) {
                 Step::Unsure => break,
@@ -1487,11 +1491,6 @@ impl Cx {
         }
     }
 
-    // Does the program say what Pins do when they are asked for this?
-    fn under_any_pin(&self, name: &str) -> bool {
-        self.sigs.iter().any(|s| s.user && s.name == name && is_mark(&s.self_ty, "Pin"))
-    }
-
     // A `Pin<&mut T>` leads to the T, whatever a `&mut T` has, and so does a `Pin<Box<T>>`, where that is the same thing
     // in Ruby; an AssertUnwindSafe leads to what is in it.
     fn past_pin(&self, place: &Ty, name: &str) -> Option<(Ty, bool)> {
@@ -1500,10 +1499,10 @@ impl Cx {
         }
         let own = self.raw(place);
         let pin = is_mark(&own, "Pin");
-        if pin && !is_own(&own) && self.under_any_pin(name) {
+        if pin && !is_own(&own) && self.for_pins.contains(name) {
             finer(APART); // or that would be a method of what is in the Pin
         }
-        if !pin && !is_mark(&own, "AssertUnwindSafe") || is_own(&own) && !self.lookup_own(&own, name).is_empty() {
+        if !pin && !is_mark(&own, "AssertUnwindSafe") || is_own(&own) && self.lookup_own(&own, name).iter().any(|i| !self.defs[*i].self_pinned) {
             return None;
         }
         let inside = self.tagged(&peel_one(&own));
@@ -1511,6 +1510,40 @@ impl Cx {
             return None;
         }
         if pin && is_mark(&inside, "Box") { Some((self.tagged(&peel_one(&inside)), true)) } else if pin { Some((self.deref_step(&inside)?, false)) } else { Some((inside, true)) }
+    }
+
+    // Goes on from a Pin to what is pinned, if that is where to look for this method.
+    fn steps_past_pin(&self, chain: &mut Vec<Ty>, name: &str, in_pin: &mut bool) -> bool {
+        let place = chain[chain.len() - 1].clone();
+        // A `self: Pin<&mut Self>` that is found right in a Pin takes that very Pin, and its Self may be a Pin itself.
+        if *in_pin && self.lookup_own(&place, name).iter().any(|i| self.defs[*i].self_pinned) {
+            return false;
+        }
+        let Some((next, same)) = self.past_pin(&place, name) else { return false };
+        *in_pin = is_mark(&self.raw(&place), "Pin");
+        if same {
+            chain.pop();
+        }
+        chain.push(next);
+        true
+    }
+
+    // From a `Pin<&mut Pin<P>>` to what is pinned in there.
+    fn pinned_twice(&self, ty: &Ty) -> Option<Vec<Ty>> {
+        let mut chain = vec![self.shallow(ty)];
+        let mut t = self.raw(ty);
+        for _ in 0..2 {
+            if !is_mark(&t, "Pin") {
+                return None;
+            }
+            let pointer = self.raw(&peel_one(&t));
+            t = if is_mark(&pointer, "Box") { peel_one(&pointer) } else { self.deref_step(&pointer)? };
+            if !is_mark(&pointer, "Box") {
+                chain.push(self.shallow(&t));
+            }
+            t = self.raw(&t);
+        }
+        Some(chain)
     }
 
     pub(super) fn search_method(&mut self, ty: &Ty, name: &str, line: usize) -> Option<Res> {
@@ -1521,6 +1554,11 @@ impl Cx {
                 let id = self.under("Any", if name == "into_inner" { "get_mut" } else if name.ends_with("ref") { "as_ref" } else { "as_mut" })[0];
                 return Some(self.found(id, inner, chain, false));
             }
+        }
+        if let ("as_deref_mut", Some(chain)) = (name, self.pinned_twice(ty)) {
+            let id = self.under("Any", "as_mut")[0];
+            let inner = chain[chain.len() - 1].clone();
+            return Some(self.found(id, inner, chain, false));
         }
         if ["get_ref", "get_mut", "get_unchecked_mut", "into_ref"].contains(&name) && self.has_pins_own(ty, name) {
             // Pin's own, whatever it is a Pin of and whatever methods that has: the reference inside.
@@ -1625,6 +1663,7 @@ impl Cx {
         let mut nearer_than = false;
         // By rustc's rule there was nothing at some step. Should that lead nowhere, once more without the rule.
         let (mut skipped, mut doubt) = (false, false);
+        let mut in_pin = false;
         loop {
             let mut cur = self.shallow(&chain[chain.len() - 1]);
             if let (Ty::Con(n, args), Some(tag)) = (&cur, self.tag_of(&chain[chain.len() - 1])) {
@@ -1674,11 +1713,7 @@ impl Cx {
                 }
             }
             let place = chain[chain.len() - 1].clone();
-            if let Some((next, same)) = self.past_pin(&place, name) {
-                if same {
-                    chain.pop();
-                }
-                chain.push(next);
+            if self.steps_past_pin(&mut chain, name, &mut in_pin) {
                 continue;
             }
             let step = if doubt { Step::Unsure } else { self.by_rule(&place, name) };

@@ -177,6 +177,7 @@ impl Cx {
             in_trait,
         };
         self.env = saved;
+        let pinned = is_mark(&sig.self_ty, "Pin");
         self.sigs.push(Rc::new(sig));
         self.rnames.push(String::new());
         self.defs.push(Rc::clone(f));
@@ -189,6 +190,9 @@ impl Cx {
                 self.for_any.insert(f.name.clone());
             }
             if user {
+                if pinned && !crate::program::hands_on(f) {
+                    self.for_pins.insert(f.name.clone());
+                }
                 *self.named.entry(f.name.clone()).or_insert(0) += 1;
             }
         }
@@ -223,6 +227,10 @@ impl Cx {
         }
         for a in &info.assoc {
             self.with_assoc.entry(a.name.clone()).or_insert_with(Vec::new).push(info.clone());
+        }
+        if let (true, Some(tr)) = (user && is_mark(self_ty, "Pin"), self.traits.get(trait_name)) {
+            let left: Vec<String> = tr.fns.iter().filter(|f| f.body.is_some() && !im.fns.iter().any(|g| g.name == f.name)).map(|f| f.name.clone()).collect();
+            self.for_pins.extend(left);
         }
         if user {
             self.heads.entry(trait_name.to_string()).or_insert_with(HashSet::new).insert(info.head.clone());

@@ -162,7 +162,9 @@ impl Cx {
                         }
                     });
                     let fits = if args.is_empty() { self.has_with_itself(&t, n) } else { self.fits(&t, n, if n == "Future" { &none } else { &args }) };
-                    bound && (fits || self.forwards(&t, n))
+                    // (A Box leads to what is in it, whether that leads anywhere or not.)
+                    let leads = (n == "Deref" || n == "DerefMut") && is_mark(&self.raw(&t), "Box");
+                    bound && (fits || leads || self.forwards(&t, n))
                 }
                 // A `&mut F` can be called like the F.
                 (_, Ty::Fn(ps, _)) => match self.unreferenced(&t) {

@@ -561,22 +561,8 @@ impl Gen {
         }
     }
 
-    // `fn addr(self) -> usize { (self as *const T).addr() }`: this leaves it to the other one.
     fn passes_on(&self, id: usize) -> bool {
-        let name = &self.cx.sigs[id].name;
-        let (mut on, mut else_what) = (false, false);
-        if let Some(b) = &self.cx.defs[id].body {
-            walk_block(b, &mut |e| match &e.kind {
-                ExprKind::Method(_, n, _, _) if n == name => on = true,
-                ExprKind::Path(p) if p.segs.len() > 1 && p.segs[p.segs.len() - 1] == *name => on = true,
-                ExprKind::Method(_, n, _, _) => else_what = else_what || !["cast_const", "cast_mut", "cast", "as_ref", "as_mut", "get_mut"].contains(&n.as_str()),
-                ExprKind::Path(p) => else_what = else_what || p.segs.len() > 1 && p.segs[0] != "Pin",
-                ExprKind::Unary(op, _) => else_what = else_what || op != "*",
-                ExprKind::Cast(_, _) | ExprKind::Block(_) | ExprKind::Call(_, _) | ExprKind::Ref(_, _) | ExprKind::Return(_) => {}
-                _ => else_what = true,
-            });
-        }
-        on && !else_what
+        hands_on(&self.cx.defs[id])
     }
 
     fn gist(&self, id: usize) -> Vec<String> {
@@ -2148,4 +2134,23 @@ fn gist_part(e: &Expr) -> String {
         ExprKind::Format(pieces) => pieces.iter().map(|p| format!("{}{{{}}}", p.lit, p.spec)).collect(),
         _ => String::new(),
     }
+}
+
+// `fn addr(self) -> usize { (self as *const T).addr() }`: this leaves it to the other one.
+pub fn hands_on(f: &FnDef) -> bool {
+    let name = &f.name;
+    let (mut on, mut else_what) = (false, false);
+    let opens = |n: &str| ["cast_const", "cast_mut", "cast", "as_ref", "as_mut", "get_mut", "as_deref_mut", "pin_as_deref_mut"].contains(&n);
+    if let Some(b) = &f.body {
+        walk_block(b, &mut |e| match &e.kind {
+            ExprKind::Method(_, n, _, _) if n == name => on = true,
+            ExprKind::Path(p) if p.segs.len() > 1 && p.segs[p.segs.len() - 1] == *name => on = true,
+            ExprKind::Method(_, n, _, _) => else_what = else_what || !opens(n),
+            ExprKind::Path(p) => else_what = else_what || p.segs.len() > 1 && p.segs[0] != "Pin" && !opens(&p.segs[p.segs.len() - 1]),
+            ExprKind::Unary(op, _) => else_what = else_what || op != "*",
+            ExprKind::Cast(_, _) | ExprKind::Block(_) | ExprKind::Call(_, _) | ExprKind::Ref(_, _) | ExprKind::Return(_) => {}
+            _ => else_what = true,
+        });
+    }
+    on && !else_what
 }

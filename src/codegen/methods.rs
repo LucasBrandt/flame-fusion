@@ -543,6 +543,8 @@ impl Gen {
         }
         let mut res = self.cx.res[&e.id].clone();
         res.callee = self.cx.close(&res.callee);
+        // What a Pin of a Pin has by that name is one step of a reborrow, as `as_mut` is.
+        let name = if name == "as_deref_mut" && self.cx.sigs[res.callee.sig].owner == "Any" { "as_mut" } else { name };
         if self.unchecked != self.release {
             // #[rustc_inherit_overflow_checks]: this crate has other ideas of overflow than the program.
             let otherwise = self.cx.lookup(&res.recv, &format!("{}_otherwise", name));
