@@ -1,0 +1,7 @@
+Some(1) None
+Some(1) Some(1) None
+true true
+Name("x") Name("y")
+Name("x!") Name("z!")
+1 3
+Some(2) Some(2) 1

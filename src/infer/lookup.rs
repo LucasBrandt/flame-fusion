@@ -999,6 +999,28 @@ impl Cx {
         Some(self.found(id, t, chain, false))
     }
 
+    // `K: Borrow<Q>` where K and Q are one type: everything lends itself, whatever else it has a `Borrow` for.
+    pub(super) fn lends_itself(&mut self, ty: &Ty, name: &str) -> Option<Res> {
+        let mut chain = vec![self.tagged(ty)];
+        while let Ty::Ref(x) | Ty::RefMut(x) = self.shallow(&chain[chain.len() - 1]) {
+            let next = self.tagged(&x);
+            chain.push(next);
+        }
+        let want = chain.iter().filter_map(|t| self.tag_of(t)).find_map(|tag| {
+            self.promises(&strip_tag(&tag)).into_iter().find_map(|b| match b {
+                Ty::Con(n, a) if (n == "BorrowMut" || n == "Borrow" && name == "borrow") && a.len() == 1 => Some(a[0].clone()),
+                _ => None,
+            })
+        })?;
+        let last = self.shallow(&chain[chain.len() - 1]);
+        if !self.is_user(&con_name(&last)) || strip(&self.full(&want)) != strip(&self.full(&last)) {
+            return None;
+        }
+        let chain: Vec<Ty> = chain.iter().map(|t| self.shallow(t)).collect();
+        let id = self.under("Any", name)[0];
+        Some(self.found(id, last, chain, false))
+    }
+
     // What a Box, Rc or Cow, or a reference to one, gives as `as_ref()`, before what is in it is asked;
     // and the types on the way there.
     pub(super) fn pointed_at(&self, ty: &Ty) -> Option<(Vec<Ty>, Ty)> {
@@ -1078,6 +1100,11 @@ impl Cx {
                     let id = self.under("Any", if name == "as_ref" || name == "get_ref" { "as_ref" } else { "as_mut" })[0];
                     return Some(self.found(id, inner.clone(), vec![start.clone(), inner], false));
                 }
+            }
+        }
+        if name == "borrow" || name == "borrow_mut" {
+            if let Some(res) = self.lends_itself(ty, name) {
+                return Some(res);
             }
         }
         if name == "as_ref" {
