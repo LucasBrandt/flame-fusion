@@ -2,7 +2,8 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use crate::ast::{con, is_slice, Ty};
+use crate::ast::{con, con1, is_slice, Ty};
+use crate::types::HELD;
 
 // Where everything the program declares lives, by the name it goes by in the compiler.
 #[derive(Clone, Debug, Default)]
@@ -197,7 +198,7 @@ static BY_NAME: OnceLock<HashMap<&'static str, (&'static str, usize)>> = OnceLoc
 // A type in here that rustc has a name for and Verneuil does not know it.
 pub fn unknown(t: &Ty, homes: &Homes) -> Option<String> {
     match t {
-        Ty::Con(n, args) if n == "fnptr" => unknown(&args[0], homes),
+        Ty::Con(n, args) if n == "fnptr" || n == HELD => unknown(&args[0], homes),
         Ty::Con(n, args) => {
             if let Some(name) = n.strip_prefix('=') {
                 return args.iter().find_map(|a| unknown(a, homes)).filter(|_| !name.is_empty());
@@ -241,6 +242,7 @@ pub fn unclear(t: &Ty, names: bool) -> Option<String> {
 pub fn full_name(t: &Ty, homes: &Homes) -> String {
     match t {
         Ty::Con(n, args) if n == "fnptr" => full_name(&args[0], homes),
+        Ty::Con(n, args) if n == HELD => full_name(&con1("Box", args[0].clone()), homes),
         Ty::Con(n, args) => {
             if is_slice(t) {
                 return format!("[{}]", full_name(&args[0], homes));

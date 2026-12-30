@@ -211,6 +211,7 @@ impl Gen {
                 let by_cell = self.kind(&peel(&args[0])) == Kind::Value;
                 return format!("box(\"{}\"{}{}) {{ {} }}", shown, wide, if by_cell { ", cell: true" } else { "" }, self.type_const(&args[0], true));
             }
+            HELD => return format!("held(\"{}\") {{ {} }}", shown, self.type_const(&args[0], true)),
             "Rc" | "Weak" | "Arc" | "ArcWeak" => return format!("{}(\"{}\"{}) {{ {} }}", if n.ends_with("Weak") { "weak" } else { "rc" }, shown, wide, self.type_const(&args[0], true)),
             "Vec" if is_slice(t) => return format!("slice(\"{}\", {})", shown, self.type_ref(&args[0])),
             "Array" => return format!("array(\"{}\", {}, {})", shown, self.type_ref(&args[0]), &con_name(&args[1])[1..]),
@@ -427,20 +428,23 @@ impl Gen {
 
     // A number in a Box is in Ruby a number in whatever holds the Box, so its address does not
     // survive the Box moving. `n` is a variable, or a field with a dot. Pointed at and moved is too much.
-    pub fn box_seen(&mut self, n: &str, what: Seen, line: usize) {
+    pub fn box_seen(&mut self, n: &str, what: Seen) {
         let key = if n.starts_with('.') { n.to_string() } else { format!("{} {}", self.fn_count, n) };
-        self.boxes.entry(key).or_insert_with(Vec::new).push((what, line));
+        self.boxes.entry(key).or_insert_with(Vec::new).push(what);
         self.check_boxes();
     }
 
+    // From here on, a Box of a number is an object of its own.
+    fn keep_boxes(&mut self) {
+        self.found.want("boxes".to_string());
+    }
+
     // A reference made from the Box only matters if references get turned into pointers.
-    fn check_boxes(&self) {
-        for seen in self.boxes.values() {
-            let moved = seen.iter().any(|(s, _)| *s == Seen::Moved);
-            let pointed = seen.iter().find(|(s, _)| *s == Seen::Pointed || *s == Seen::Lent && self.casts_refs);
-            if let (true, Some((_, line))) = (moved, pointed) {
-                die(*line, BOX_ADDRESS);
-            }
+    fn check_boxes(&mut self) {
+        let lent = self.casts_refs;
+        let both = |seen: &Vec<Seen>| seen.contains(&Seen::Moved) && (seen.contains(&Seen::Pointed) || lent && seen.contains(&Seen::Lent));
+        if self.boxes.values().any(both) {
+            self.keep_boxes();
         }
     }
 
@@ -459,7 +463,7 @@ impl Gen {
             _ => None,
         }).collect();
         if places.len() != if name == "swap" { 2 } else { 1 } {
-            self.box_seen(&format!(".*{}", show(&boxed)), Seen::Moved, args[0].line);
+            self.box_seen(&format!(".*{}", show(&boxed)), Seen::Moved);
             return None;
         }
         let tmp = self.temp();
@@ -492,22 +496,22 @@ impl Gen {
         }
         if is_box(&from) {
             if self.kind(t) == Kind::InPlace {
-                self.box_seen(&format!(".*{}", show(t)), if self.lending { Seen::Lent } else { Seen::Pointed }, inner.line);
+                self.box_seen(&format!(".*{}", show(t)), if self.lending { Seen::Lent } else { Seen::Pointed });
                 let s = self.hold(inner);
                 return format!("Rust::Ptr.of({}, {})", s, ty);
             }
             if let ExprKind::Path(p) = &inner.kind {
                 if p.segs.len() == 1 && self.variable(p).is_some() {
                     let n = self.expr(inner);
-                    self.box_seen(&n, if self.lending { Seen::Lent } else { Seen::Pointed }, inner.line);
+                    self.box_seen(&n, if self.lending { Seen::Lent } else { Seen::Pointed });
                     return self.local_place(&n, "box", ty);
                 }
             }
             match &inner.kind {
                 // Structs stay the same object wherever they go, and what is in them goes along.
-                ExprKind::Field(_, name) => self.box_seen(&format!(".{}", name), if self.lending { Seen::Lent } else { Seen::Pointed }, inner.line),
+                ExprKind::Field(_, name) => self.box_seen(&format!(".{}", name), if self.lending { Seen::Lent } else { Seen::Pointed }),
                 _ if self.lending => {}
-                _ => die(inner.line, BOX_ADDRESS),
+                _ => self.keep_boxes(),
             }
             return format!("Rust.box_ptr({}, {})", self.place(inner, is_mut), ty);
         }
@@ -516,6 +520,9 @@ impl Gen {
             return format!("Rust.rc_ptr({}, {})", s, ty);
         }
         let s = self.hold(inner);
+        if is_held(&from) {
+            return format!("Rust::Ptr.of({}, {})", s, ty);
+        }
         if con_name(&from) == "Guard" {
             return format!("Rust::Ptr.of({}, {})", if self.kind(t) == Kind::InPlace { format!("{}.v", atom(&s)) } else { s }, ty);
         }
@@ -648,7 +655,7 @@ impl Gen {
             self.pointer_to(e, &to)
         } else if is_mark(&t, "NonNull") {
             self.hold(e)
-        } else if is_box(&t) || is_mark(&t, "Rc") || is_mark(&t, "Arc") {
+        } else if is_box(&t) || is_held(&t) || is_mark(&t, "Rc") || is_mark(&t, "Arc") {
             let to = match &t {
                 Ty::Con(_, args) => args[0].clone(),
                 _ => unit(),
@@ -707,8 +714,6 @@ impl Gen {
         format!("{}.cast({})", s, ty)
     }
 }
-
-const BOX_ADDRESS: &str = "the address of a number, enum or the like in a Box changes when the Box moves, unlike in Rust; box a struct around it";
 
 // How C passes a value of this type, if it knows it at all.
 pub fn c_kind(t: &Ty) -> Option<String> {

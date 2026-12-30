@@ -606,7 +606,7 @@ impl Gen {
             }
             let part = matches!(&inner.kind, ExprKind::Index(_, i) if cuts(&self.ty(i)));
             let keep = self.keep_whole;
-            return (if *is_mut && part { self.mutref(inner) } else { self.rv(inner) }, keep);
+            return (if *is_mut && part { self.mutref(inner) } else if is_held(&self.own_ty(inner)) { self.hold(inner) } else { self.rv(inner) }, keep);
         }
         let t = self.own_ty(e);
         let keep = !self.needs_drop(&t);
@@ -634,7 +634,7 @@ impl Gen {
         if let (PatKind::Bind(_, _, RefKind::Move, None), true, false) = (&pat.kind, self.is_place(e), keep) {
             return (self.move_out(e), keep);
         }
-        (self.rv(e), keep)
+        (if is_held(&t) { self.hold(e) } else { self.rv(e) }, keep) // no pattern looks into a Box
     }
 
     // `match list.pop() { Some(x) => .., None => .. }`

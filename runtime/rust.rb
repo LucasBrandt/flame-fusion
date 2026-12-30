@@ -725,6 +725,7 @@ module Rust
   module Cellular
     # Whether it is compared by where it points, as raw pointers are, not by what is there.
     def address? = false
+    def stands_in? = true # for what is in it, and is not itself a cell of the program's
     def as_mut_slice = v.none? ? [] : Slice.new(Lone.new(v.unwrap), 0, 1)
     def as_mut_slice_ref = v.none? ? [] : Slice.new(Lone.new(v.ref_at(0)), 0, 1)
     def call(...) = v.call(...) # a `&mut` to a closure
@@ -846,6 +847,7 @@ module Rust
     # A plain Cell also stands in for the target of `&mut 3`; those say so.
     def fmt_debug(f) = is_a?(Temp) ? f.fmt(@v, "?") : f.debug_struct(self.class.name.delete_prefix("Rust::")).field("value", @v).finish
     def self.temp(x) = Temp.new(x)
+    def stands_in? = false
     def cells = Array.new(@v.size) { |i| CellView.new(@v.ref_at(i)) }
     def swap_with(o) = (@v, o.v = o.v, @v; nil)
 
@@ -872,6 +874,7 @@ module Rust
 
   # What `&mut 5` points at. The program has no such Cell.
   class Temp < Cell
+    def stands_in? = true
     def call(...) = v.call(...) # a `&mut` to an object of a `trait Handler: FnMut()`
   end
 
@@ -1195,7 +1198,7 @@ module Rust
     # `traits` are modules with methods for the object itself.
     def initialize(x, table, tag, *traits)
       traits.each { |t| extend(t) }
-      @cell = x.is_a?(Temp) || x.is_a?(Cellular) && !x.is_a?(Cell) ? x : Cell.new(x)
+      @cell = x.is_a?(Cellular) && x.stands_in? ? x : Cell.new(x)
       @table, @tag, @traits = table, tag, traits
       # `by_cell` is :self for what the trait object itself implements: `impl Display for dyn Shape`;
       # :value for an object that is a `&mut i32`, and so a cell already.
@@ -7015,7 +7018,7 @@ module Rust
 
     # Turns what a struct ends in into a trait object, for `Box<Holder<T>>` as `Box<Holder<dyn Tr>>`.
     def unsize(x, &wrap)
-      key = x.instance_variables.last
+      key = :"@#{x.class.field_names.last}" # (it may also have learnt where it is)
       inner = x.instance_variable_get(key)
       inner.is_a?(ManuallyDrop) ? unsize(inner, &wrap) : x.instance_variable_set(key, wrap.(inner))
       x

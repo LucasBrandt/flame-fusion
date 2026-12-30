@@ -285,6 +285,9 @@ impl Gen {
             let inner = if self.wants_cell(t) { format!("Rust.deref({})", strip_parens(s)) } else { s.to_string() };
             return self.hash_into(&inner, x, h, ht);
         }
+        if is_held(t) {
+            return self.hash_into(&format!("{}.v", atom(s)), &unmark(t).unwrap(), h, ht);
+        }
         let own = strip(t);
         let n = con_name(&own);
         if self.cx.has_impl(&own, "Hash") {

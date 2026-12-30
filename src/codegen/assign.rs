@@ -45,7 +45,7 @@ impl Gen {
                 match self.own_ty(inner) {
                     Ty::RefMut(_) | Ty::Ref(_) => return self.hold(inner),
                     Ty::Con(n, _) if n == "*ptr" => return format!("{}.live", atom(&self.hold(inner))),
-                    Ty::Con(n, _) if n == "Guard" || n == "Lazy" || n == "ManuallyDrop" => {
+                    Ty::Con(n, _) if n == "Guard" || n == "Lazy" || n == "ManuallyDrop" || n == HELD => {
                         let s = self.hold(inner);
                         return if self.kind(&t) == Kind::InPlace { format!("{}.v", atom(&s)) } else { s };
                     }
@@ -111,7 +111,7 @@ impl Gen {
             Some(c) if self.uses_me(&c) => {
                 // An enum's `&mut self` is the cell that it lives in.
                 let chain = self.cx.chains.get(&e.id).cloned().unwrap_or(Vec::new());
-                let cell = self.as_written(e.id, &|g| g.cell(base, &chain));
+                let cell = self.as_written(e.id, &|g| g.cell_at(base, &chain));
                 let k = self.val(i);
                 let (x, me) = (free_name("x", &k), free_name("me", &k));
                 format!("Rust.on({}) {{ |{}, {}| {}.{}({}, {}) }}", cell, x, me, x, self.name_ref(&c), me, k)
@@ -164,7 +164,7 @@ impl Gen {
                     Ty::RefMut(t) => {
                         if let (true, Ty::RefMut(whole)) = (self.cx.low, self.exact_ty(inner)) {
                             if is_mark(&whole, "Box") && self.kind(t) == Kind::InPlace {
-                                self.box_seen(&format!(".*{}", show(&unbox(&whole))), Seen::Moved, target.line);
+                                self.box_seen(&format!(".*{}", show(&unbox(&whole))), Seen::Moved);
                             }
                         }
                         let s = self.hold(inner);
@@ -182,7 +182,7 @@ impl Gen {
                         }
                         format!("{}.v = {}", atom(&s), over(&format!("{}.v", atom(&s)), &format!("{}.v", atom(&s))))
                     }
-                    Ty::Con(n, _) if n == "Guard" || n == "Lazy" || n == "ManuallyDrop" => {
+                    Ty::Con(n, _) if n == "Guard" || n == "Lazy" || n == "ManuallyDrop" || n == HELD => {
                         let s = self.hold(inner);
                         if drops && !is_word(&s) {
                             return format!("Rust.reset({}, {})", s, v);

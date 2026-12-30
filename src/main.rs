@@ -112,6 +112,7 @@ fn compile(std: &mut parser::Parser, user: &parser::Parser, unchecked: bool, lin
     gen.aborts = user.names.crates[user.names.main].cfgs.contains("panic=\"abort\"");
     gen.crate_name = user.names.crates[user.names.main].name.replace("-", "_");
     gen.found = findings::Findings::new(known.clone());
+    gen.cx.holds_boxes = gen.found.is_known_for_all("boxes");
     gen.cx.unread = std.unread();
     gen.cx.types = vec![ast::unit(); std.next_id];
     // With --keep-going a failure unwinds; one that nothing caught on the way ends here.
@@ -220,6 +221,7 @@ fn work() {
     let mut edition = 2021;
     let mut cfgs = Vec::new();
     let mut low = false;
+    let mut boxes = false;
     let mut audit = false;
     let all: Vec<String> = std::env::args().skip(1).collect();
     if all.iter().any(|a| !a.starts_with('-') && (a.ends_with("Cargo.toml") || std::path::Path::new(a).is_dir())) {
@@ -258,6 +260,7 @@ fn work() {
             "--cfg" => cfgs.push(args.next().unwrap_or_default()),
             "--audit" => audit = true, // for dev/check
             "--low" => low = true, // for testing: treat any program as one that looks at memory
+            "--boxes" => (low, boxes) = (true, true), // the same, and one that asks where the number in a Box is
             "-o" => output = args.next().unwrap_or_default(),
             _ if a.starts_with('-') => refuse(&format!("there is no option {}", a)),
             _ if !input.is_empty() => refuse(&format!("one file at a time: {} or {}? Its `mod`s are found without being named here", input, a)),
@@ -303,7 +306,7 @@ fn work() {
         low = user.low;
         std.next_id = user.next_id;
         std.read_late(&if audit { HashSet::new() } else { std::mem::take(&mut user.words) });
-        let mut known = HashSet::new();
+        let mut known: HashSet<String> = if boxes { HashSet::from(["boxes".to_string()]) } else { HashSet::new() };
         let mut gen = compile(&mut std, &user, unchecked, lines, keep_going, &known);
         while !gen.complete {
             let more = gen.found.into_wanted();

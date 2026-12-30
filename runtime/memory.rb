@@ -168,6 +168,7 @@ module Rust
       when :rc then Ptr.new(Mem.of_rc(v), 0, to)
       when :weak then v.rc ? Ptr.new(Mem.of_rc(v.rc), 0, to) : Ptr.new(nil, 2**64 - 1, to)
       when :fn then Ptr.new(Mem.of_code(v), 0, to)
+      # names: from_raw, open, close, filled
       when :box then @by_cell ? Ptr.new(Mem.alloc(to.size, to.align, to => v), 0, to) : Ptr.of(v, to)
       else Ptr.of(v, to)
       end
@@ -184,6 +185,12 @@ module Rust
       end
     end
 
+    # What Box's functions do, which HeldType does otherwise.
+    def from_raw(p) = p.taken
+    def close(x) = x
+    def open(x) = x
+    def filled(uninit, type, x) = uninit.fill_in(type, x)
+
     def bytes(v)
       p = pointer(v)
       out = [p.addr].pack("Q<").bytes
@@ -199,6 +206,52 @@ module Rust
       p = Ptr.new(p.mem, p.at, p.type, to.is_a?(DynType) ? Mem.at(word[1])&.first&.vtable : word[1]) if size == 16
       from(p)
     end
+  end
+
+  # A Box of a number or the like, in programs that ask where such things are.
+  class HeldType < HandleType
+    def initialize(name, &to) = super(name, 8, :held, true, &to)
+    def pointer(v) = Ptr.of(v, to)
+
+    def from(p)
+      held = p.mem&.owner
+      held.is_a?(Held) && p.at == 0 && p.same_place?(Ptr.of(held, to)) ? held : HeldAt.new(p.cast(to))
+    end
+
+    def build(mem, at) = !mem.is_a?(Mem) || mem.bytes_written?(at, size) ? super : nil
+    def from_raw(p) = from(p)
+    def close(x) = Held.new(x)
+    def open(held) = held.v
+    def filled(uninit, type, x) = from(uninit.write(type, x))
+  end
+
+  # What such a Box is: like Rust's, it stays the same one wherever it goes.
+  class Held < Cell
+    def v = @v
+    def stands_in? = true
+    def deep_dup = Held.new(v.deep_dup)
+    def bit_dup = Held.new(v.bit_dup)
+    def ==(other) = v == Rust.deref(other)
+    def <=>(other) = v <=> Rust.deref(other)
+    def fmt_debug(f) = f.fmt(v, "?")
+    def move_out(_) = v.tap { self.v = nil }
+  end
+
+  class Dyn
+    # The very Box it was, if it was one.
+    def downcast_held(tag) = @tag == tag ? Ok[@cell.is_a?(Held) ? @cell : Held.new(v)] : Err[self]
+  end
+
+  # One that was made from a pointer: what is in it stays there.
+  class HeldAt < Held
+    def initialize(p) = @p = p
+    def v = @p.v
+    def v=(x)
+      @p.v = x
+    end
+
+    def raw = @p
+    def move_out(_) = @p.taken
   end
 
   class ArrayType < Type
@@ -430,6 +483,7 @@ module Rust
       def ptr(name, size = 8, &) = HandleType.new(name, size, :ptr, true, &)
       def ref(name, size = 8, cell: false, &) = HandleType.new(name, size, :ref, cell, &)
       def box(name, size = 8, cell: false, &) = HandleType.new(name, size, :box, cell, &)
+      def held(name, &) = HeldType.new(name, &)
       def rc(name, size = 8, &) = HandleType.new(name, size, :rc, false, &)
       def weak(name, size = 8, &) = HandleType.new(name, size, :weak, false, &)
       def code(name, *c) = HandleType.new(name, 8, :fn, false) { Unit }.tap { |t| t.c = c unless c.empty? }
@@ -1187,6 +1241,7 @@ module Rust
       case x
       when Place then x.raw.then { |p| p.type.is_a?(HandleType) && p.type.boxes?(type) ? Rust.box_ptr(p, type) : p.cast(type) }
       when Ptr then x.cast(type)
+      when HeldAt then x.raw.cast(type)
       when Mem::Element, IndexRef
         obj, key = x.instance_variable_get(:@obj), x.instance_variable_get(:@key)
         return new(Mem.buffer(obj, type), Mem::Buffer.place(obj, key, type.size) * type.size, type) if obj.is_a?(Array) && !obj.is_a?(Tuple)
@@ -2134,7 +2189,15 @@ module Rust
     def allocate(layout) = Ok[alloc(layout, T::U8).slice_of(layout.size, T::BYTES)]
     def allocate_zeroed(layout) = Ok[alloc_zeroed(layout, T::U8).slice_of(layout.size, T::BYTES)]
     def regrow(p, layout) = p.mem.nil? || layout.size == 0 ? allocate(layout) : Ok[realloc(p, layout.size).slice_of(layout.size, T::BYTES)]
-    def then_map(x) = yield(x)
+    # Box::map: what comes out goes where the old value was if it is as large.
+    def map_box(b, from, to)
+      p = from.pointer(b)
+      out = to.close(yield(from.open(b)))
+      return out if p.mem.nil? || !from.to.sized? || !to.to.sized? || [from.to.size, from.to.align] != [to.to.size, to.to.align]
+      q = to.pointer(out)
+      q.mem.home ||= [p.mem, p.at] unless q.mem.equal?(p.mem)
+      out
+    end
 
     def align_to(list, from, to)
       p = Ptr.items(list, from)

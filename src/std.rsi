@@ -104,7 +104,7 @@ impl Any {
     #[rb("$0.clamp($1, $2)")] fn clamp(self, a: Self, b: Self) -> Self;
     fn downcast_ref<X>(&self) -> Option<&X>;
     fn downcast_mut<X>(&mut self) -> Option<&mut X>;
-    fn downcast<X>(self) -> Result<X, Self>;
+    fn downcast<X>(self) -> Result<Box<X>, Self>;
     fn is<X>(&self) -> bool;
     fn type_id(&self) -> TypeId;
     #[rb("$D")] fn default() -> Self;
@@ -1943,21 +1943,21 @@ impl<T> NonNull<[T]> {
 impl<T> Box<T> {
     #[rb("$LB.pointer($1)$V")] fn leak<'a>(b: Box<T>) -> &'a mut T;
     #[rb("$LB.pointer($1)")] fn into_raw(b: Box<T>) -> *mut T;
-    #[rb("$1.taken")] fn from_raw(p: *mut T) -> Box<T>;
+    #[rb("$LB.from_raw($1)")] fn from_raw(p: *mut T) -> Box<T>;
     #[rb("$LB.pointer($1)")] fn into_non_null(b: Box<T>) -> NonNull<T>;
-    #[rb("$1.v")] fn from_non_null(p: NonNull<T>) -> Box<T>;
+    #[rb("$LB.from_raw($1)")] fn from_non_null(p: NonNull<T>) -> Box<T>;
     #[rb("$1")] fn as_ptr(b: *mut T) -> *mut T;
     #[rb("$1")] fn as_mut_ptr(b: *mut T) -> *mut T;
-    #[rb("$1")] fn into_inner(b: Box<T>) -> T;
+    #[rb("$LB.open($1)")] fn into_inner(b: Box<T>) -> T;
     #[rb("$1")] fn into_pin(b: Box<T>) -> Box<T>;
     #[rb("Rust::MaybeUninit.uninit($LU)")] fn new_uninit() -> Box<MaybeUninit<T>>;
     #[rb("Rust::MaybeUninit.zeroed($LU)")] fn new_zeroed() -> Box<MaybeUninit<T>>;
-    #[rb("$1.fill_in($L0, $2)")] fn write(b: Box<MaybeUninit<T>>, x: T) -> Box<T>;
-    #[rb("Tuple[$1, Rust::MaybeUninit.uninit($LU)]")] fn take(b: Box<T>) -> (T, Box<MaybeUninit<T>>);
-    #[rb("Rust.then_map($1)")] fn map<U, F: Fn(T) -> U>(b: Box<T>, f: F) -> Box<U>;
-    #[rb("$1")] fn new_in<A>(x: T, a: A) -> Box<T>;
-    #[rb("$1.taken")] fn from_raw_in<A>(p: *mut T, a: A) -> Box<T>;
-    #[rb("$1.v")] fn from_non_null_in<A>(p: NonNull<T>, a: A) -> Box<T>;
+    #[rb("$LB.filled($1, $L0, $2)")] fn write(b: Box<MaybeUninit<T>>, x: T) -> Box<T>;
+    #[rb("Tuple[$LB.open($1), Rust::MaybeUninit.uninit($LU)]")] fn take(b: Box<T>) -> (T, Box<MaybeUninit<T>>);
+    #[rb("Rust.map_box($1, $LB, $LW)")] fn map<U, F: Fn(T) -> U>(b: Box<T>, f: F) -> Box<U>;
+    #[rb("$LB.close($1)")] fn new_in<A>(x: T, a: A) -> Box<T>;
+    #[rb("$LB.from_raw($1)")] fn from_raw_in<A>(p: *mut T, a: A) -> Box<T>;
+    #[rb("$LB.from_raw($1)")] fn from_non_null_in<A>(p: NonNull<T>, a: A) -> Box<T>;
     #[rb("Tuple[$LB.pointer($1), Rust::System[]]")] fn into_raw_with_allocator(b: Box<T>) -> (*mut T, System);
     #[rb("Tuple[$LB.pointer($1), Rust::System[]]")] fn into_non_null_with_allocator(b: Box<T>) -> (NonNull<T>, System);
 }

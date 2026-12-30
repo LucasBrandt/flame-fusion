@@ -132,6 +132,7 @@ impl Cx {
             bounds: self.lower_bounds(&all, user && !is_lib_line(f.line)),
             self_kind: f.self_kind,
             self_ty: self.env["Self"].clone(),
+            boxed: f.self_ty.as_ref().is_some_and(|t| is_mark(&self.lower(t), "Box")),
             recv: f.self_ty.as_ref().map(|t| self.lower(t)).filter(|t| !is_mark(t, "Box") && *t != self.env["Self"]),
             params: f.params.iter().map(|p| self.lower(p.ty.as_ref().unwrap())).collect(),
             never: f.ret == Ty::Param("!".to_string()),

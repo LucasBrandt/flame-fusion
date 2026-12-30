@@ -13,25 +13,6 @@ pub(super) fn has_no_source(e: &Expr) -> bool {
     }
 }
 
-// From what a method takes as `self` to the object that has the method: `Rc<Self>` is one step away.
-pub(super) fn inside_of(recv: &Option<Ty>) -> String {
-    let mut steps = 0;
-    let mut t = match recv {
-        Some(t) => peel(t),
-        None => return ".v".to_string(),
-    };
-    loop {
-        t = match &t {
-            Ty::Ref(x) | Ty::RefMut(x) => peel(x),
-            Ty::Con(n, args) if n == "Rc" => {
-                steps += 1;
-                peel(&args[0])
-            }
-            _ => return ".v".repeat(steps.max(1)),
-        };
-    }
-}
-
 // Iterators over hash tables are plain arrays here, but std does not vouch for their length.
 pub(super) fn hint_of(owner: &str, name: &str) -> Option<&'static str> {
     let counted = ["iter", "iter_mut", "into_iter", "keys", "values", "values_mut", "into_keys", "into_values", "drain"];
@@ -89,6 +70,9 @@ pub(super) fn folded(pieces: &[Piece]) -> Vec<Piece> {
 // What a map with keys of type `key` finds something borrowed from one by.
 pub(super) fn as_key(s: &str, have: &Ty, key: &Ty) -> Option<String> {
     let have = con_name(have);
+    if is_held(key) {
+        return Some(format!("Rust::Held.new(Rust.deref({}))", s));
+    }
     match con_name(key).as_str() {
         "Rc" if have != "Rc" => Some(format!("Rust::Rc.new({})", s)),
         "Cow" if have != "Cow" => Some(format!("Rust::Cow::Borrowed[{}]", s)),
@@ -107,6 +91,27 @@ pub(super) fn first_then(before: &str, call: String) -> String {
 }
 
 impl Gen {
+    // From what a method takes as `self` to the object that has the method: `Rc<Self>` is one step away.
+    pub(super) fn inside_of(&self, c: &Callee) -> String {
+        let mut steps = 0;
+        let own = HashMap::from([("Self".to_string(), c.self_ty.clone())]);
+        let mut t = self.cx.sigs[c.sig].recv.clone().unwrap_or(unit());
+        loop {
+            t = match &t {
+                Ty::Ref(x) | Ty::RefMut(x) => *x.clone(),
+                Ty::Con(n, args) if n == "Rc" || n == "Arc" => {
+                    steps += 1;
+                    args[0].clone()
+                }
+                t if unmark(t).is_some() => {
+                    steps += is_held(&self.cx.exact(&subst(t, &own))) as usize;
+                    unmark(t).unwrap()
+                }
+                _ => return ".v".repeat(steps.max(1)),
+            };
+        }
+    }
+
     pub(super) fn receiver(&mut self, recv: &Expr, res: &Res, kind: SelfKind) -> String {
         let library = !self.cx.sigs[res.callee.sig].user;
         let outer = std::mem::replace(&mut self.borrowing, library);
@@ -124,7 +129,7 @@ impl Gen {
         let by_mut = kind == SelfKind::Mut && self.is_place(recv) || chain.len() > 1 && self.cx.is_mut(&chain[chain.len() - 2]);
         if res.to_iter && by_mut && self.steps_in_place(&chain[chain.len() - 1]) {
             // `r.next()` moves the range itself along.
-            let cell = self.cell(recv, &chain);
+            let cell = self.cell(recv, res);
             return self.iter_cell(&cell, &chain[chain.len() - 1]);
         }
         let mut s = if res.to_iter && !self.is_place(recv) && kind != SelfKind::Value {
@@ -141,8 +146,9 @@ impl Gen {
             self.hold(recv)
         };
         let outer = std::mem::replace(&mut self.writing, kind == SelfKind::Mut);
-        s = self.follow(s, &chain);
+        s = self.follow(s, &own, &chain);
         self.writing = outer;
+        s.push_str(&".v".repeat(self.opens(recv, res)));
         let lent = chain.iter().any(|t| self.cx.is_mut(t));
         if lent && kind == SelfKind::Value && (self.any_drop || self.asks_capacity) && is_con(&self.cx.full(&chain[chain.len() - 1]), "Iter") {
             // Whoever gets this may drop it, or make a list of its memory, but it is only on loan.
@@ -160,8 +166,30 @@ impl Gen {
         s
     }
 
+    // Is this a method of what is in the Box? Then this many steps are missing in the chain.
+    fn opens(&self, recv: &Expr, res: &Res) -> usize {
+        let sig = &self.cx.sigs[res.callee.sig];
+        if !self.cx.holds_boxes || !sig.user && (sig.owner == "Box" || ["clone", "into", "try_into"].contains(&sig.name.as_str())) {
+            return 0;
+        }
+        let own = if sig.user { &res.callee.self_ty } else { &res.recv };
+        let at = self.stops(&self.own_ty(recv), &res.chain);
+        held_layers(&at[at.len() - 1]).saturating_sub(held_layers(&self.cx.exact(own)))
+    }
+
+    fn cell(&mut self, recv: &Expr, res: &Res) -> String {
+        let steps = self.opens(recv, res);
+        if steps == 0 {
+            return self.cell_at(recv, &res.chain);
+        }
+        let s = self.hold(recv);
+        let start = self.own_ty(recv);
+        let s = self.follow(s, &start, &res.chain);
+        format!("{}{}", s, ".v".repeat(steps - 1))
+    }
+
     // The cell a value-typed receiver lives in, for `&mut self` methods.
-    pub(super) fn cell(&mut self, recv: &Expr, chain: &Vec<Ty>) -> String {
+    pub(super) fn cell_at(&mut self, recv: &Expr, chain: &Vec<Ty>) -> String {
         if chain.len() == 1 {
             return self.mutref(recv);
         }
@@ -169,7 +197,8 @@ impl Gen {
         let mut upto = chain.clone();
         upto.pop();
         let outer = std::mem::replace(&mut self.writing, true);
-        let s = self.follow(s, &upto);
+        let start = self.own_ty(recv);
+        let s = self.follow(s, &start, &upto);
         self.writing = outer;
         // `slot.take()`, where slot is a guard of the program's own: its deref_mut has the cell.
         let holder = self.cx.full(&upto[upto.len() - 1]);
@@ -376,15 +405,19 @@ impl Gen {
     fn user_method(&mut self, recv: &Expr, args: &Vec<Expr>, res: &Res, sig: &Sig, out: &Ty) -> String {
         let callee = &res.callee;
         match sig.self_kind {
-            _ if sig.recv.is_some() => {}
+            _ if sig.recv.is_some() || self.by_box(callee) => {}
             SelfKind::Value => self.lend_copies(callee, &std::iter::once(recv).chain(args).collect::<Vec<_>>(), None),
             SelfKind::Mut => self.lend_copies(callee, &args.iter().collect::<Vec<_>>(), Some(recv)),
             _ if args.iter().any(|a| self.is_copied(a)) && !self.may_change(recv) => self.lend_copies(callee, &args.iter().collect::<Vec<_>>(), None),
             _ => {}
         }
-        if sig.recv.is_some() {
+        if sig.recv.is_some() || self.by_box(callee) {
             // self: Rc<Self>
             let mut me = if matches!(sig.recv, Some(Ty::Ref(_))) { self.hold(recv) } else { self.val(recv) };
+            // `self: Box<Self>` of a T, called on a Box of a Box.
+            if self.by_box(callee) {
+                me.push_str(&".v".repeat(self.opens(recv, res).saturating_sub(1)));
+            }
             // `held.enumerate()` with a ManuallyDrop<Arc<Self>>.
             let mut at = strip(&self.cx.full(&res.chain[0]));
             while is_con(&at, "ManuallyDrop") {
@@ -394,7 +427,7 @@ impl Gen {
             let tmp = self.temp();
             let mut vals = vec![tmp.clone()];
             vals.extend(self.vals(args));
-            return self.call_sig(callee, &format!("({} = {}){}", tmp, me, inside_of(&sig.recv)), &vals, out);
+            return self.call_sig(callee, &format!("({} = {}){}", tmp, me, self.inside_of(callee)), &vals, out);
         }
         if self.takes_cell(callee) {
             let own = matches!(behind_refs(&self.exact_ty(recv)), Ty::RefMut(_));
@@ -412,7 +445,7 @@ impl Gen {
             return format!("Rust.on({}) {{ |{}, {}| {} }}", me, x, me2, self.call_sig(callee, &x, &vals, out));
         }
         if self.uses_me(callee) {
-            let cell = self.cell(recv, &res.chain);
+            let cell = self.cell(recv, res);
             let mut vals = Vec::new();
             if is_word(&cell) && !self.nested_cells(callee) {
                 vals.push(cell.clone());
@@ -479,7 +512,9 @@ impl Gen {
             }
         }
         if sig.user {
-            return self.user_method(recv, args, &res, &sig, &out);
+            let made = self.user_method(recv, args, &res, &sig, &out);
+            let boxes = if name == "clone" && is_held(&out) { self.opens(recv, &res) } else { 0 };
+            return (0..boxes).fold(made, |s, _| self.boxed_up(s, &out));
         }
         // From here on it is one of std's.
         if has_mut(&out) {
@@ -527,6 +562,15 @@ impl Gen {
             self.clones_code = true;
         }
         if name == "clone" || name == "to_owned" {
+            if is_held(&out) {
+                let mut r = self.hold(recv);
+                let mut t = self.own_ty(recv);
+                while let Ty::Ref(x) | Ty::RefMut(x) = &t {
+                    r = self.step(r, &t);
+                    t = *x.clone();
+                }
+                return format!("{}.deep_dup", atom(&r));
+            }
             if let Ty::Ref(_) = &recv_ty {
                 return self.hold(recv);
             }
@@ -548,7 +592,12 @@ impl Gen {
             return format!("{}.{}{}", atom(&r), name, if elide { "" } else { "!" });
         }
         if name.starts_with("as_deref") && (sig.owner == "Option" || sig.owner == "Result") {
-            let from = strip(&payload(&self.cx.full(&res.recv))[0]);
+            let of = payload(&self.cx.full(&res.recv))[0].clone();
+            if is_held(&of) {
+                let r = self.receiver(recv, &res, SelfKind::Shared);
+                return if name == "as_deref_mut" || self.wants_cell(&out) { r } else { format!("{}.map(&:v)", atom(&r)) };
+            }
+            let from = strip(&of);
             let by = if name == "as_deref" { "deref" } else { "deref_mut" };
             if self.cx.is_user(&con_name(&from)) && self.cx.has_impl(&from, "Deref") {
                 let Some(c) = self.cx.callee(&from, by, &Vec::new()) else { die(self.line, &format!("no `{}` on `{}`", by, show(&from))) };
@@ -566,7 +615,7 @@ impl Gen {
             let (ok, err) = (!held && self.kind(&sides[0]) != Kind::InPlace, self.kind(&sides[1]) != Kind::InPlace);
             if ok != err {
                 let outer = std::mem::replace(&mut self.borrowing, true);
-                let cell = self.cell(recv, &res.chain);
+                let cell = self.cell(recv, &res);
                 self.borrowing = outer;
                 return format!("{}.as_mut_{}", atom(&cell), if ok { "ok" } else { "err" });
             }
@@ -581,7 +630,7 @@ impl Gen {
             return self.receiver(recv, &res, if own { SelfKind::Mut } else { SelfKind::Shared });
         } else if by_mut && self.kind(&recv_ty) == Kind::Value && !res.to_iter {
             let outer = std::mem::replace(&mut self.borrowing, true);
-            let cell = self.cell(recv, &res.chain);
+            let cell = self.cell(recv, &res);
             self.borrowing = outer;
             cell
         } else {
@@ -608,6 +657,10 @@ impl Gen {
         } else {
             r
         };
+        if name == "assume_init" && is_held(&out) {
+            let inside = unmark(&out).unwrap();
+            return format!("Rust::HeldAt.new({}.at({}))", atom(&r), self.type_ref(&inside));
+        }
         if let ExprKind::Str(_) = &recv.kind {
             if sig.owner == "str" && (name == "to_string" || name == "to_owned") {
                 return format!("+{}", r);
@@ -1166,13 +1219,18 @@ impl Gen {
                 return if inside { format!("{}.type_id", atom(r)) } else { type_id(&own) };
             }
             "downcast_ref" | "is" | "downcast_mut" | "downcast" => {
+                let mut kept = false;
                 let t = if name == "is" { self.turbofish(e) } else { payload(out)[0].clone() };
                 let t = match &t {
                     Ty::Ref(x) | Ty::RefMut(x) if name != "is" && name != "downcast" => *x.clone(),
+                    Ty::Con(n, of) if name == "downcast" && (n == "Box" || n == HELD) => {
+                        kept = n == HELD;
+                        of[0].clone()
+                    }
                     Ty::Con(n, of) if name == "downcast" && (n == "Rc" || n == "Arc") && is_con(&strip(&recv_ty), "Rc") => of[0].clone(),
                     _ => t,
                 };
-                let how = if name == "is" { "is_type" } else if name == "downcast_mut" && wants_ref || name == "downcast_ref" && self.wants_cell(out) { "downcast_mut_ref" } else { name };
+                let how = if name == "is" { "is_type" } else if name == "downcast_mut" && wants_ref || name == "downcast_ref" && self.wants_cell(out) { "downcast_mut_ref" } else if kept { "downcast_held" } else { name };
                 return format!("{}.{}(\"{}\")", atom(r), how, show(&identity(&t)));
             }
             _ => {}
@@ -1226,7 +1284,10 @@ impl Gen {
 
     pub(super) fn turbofish(&mut self, e: &Expr) -> Ty {
         match &e.kind {
-            ExprKind::Method(_, _, gens, _) if !gens.is_empty() => self.cx.lower(&gens[0]),
+            ExprKind::Method(_, _, gens, _) if !gens.is_empty() => {
+                let t = self.cx.lower(&gens[0]);
+                if self.cx.holds_boxes { self.cx.exact(&t) } else { t }
+            }
             _ => unit(),
         }
     }

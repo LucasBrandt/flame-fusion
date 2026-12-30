@@ -195,7 +195,8 @@ impl Gen {
                 Ty::Fn(ps, r) if ps.len() == 1 && p.canon[n - 1] == "from" => self.owned_list("x", &ps[0], &strip(&r)),
                 _ => None,
             };
-            return format!("->(x) {{ {} }}", copy.unwrap_or("x".to_string()));
+            let made = copy.unwrap_or("x".to_string());
+            return format!("->(x) {{ {} }}", match self.own_ty(e) { Ty::Fn(_, r) => self.boxed_up(made, &r), _ => made });
         }
         if p.segs.len() == 1 {
             if p.is_self() {
@@ -594,7 +595,8 @@ impl Gen {
                 let t = match t[i + 2] {
                     'r' => self.cx.exact(&payload(ret)[0]),
                     'p' => payload(&payload(ret)[0])[0].clone(),
-                    'B' => con1("Box", own),
+                    'B' => self.cx.exact(&con1("Box", own)),
+                    'W' => self.cx.exact(&con1("Box", callee.args[1].clone())),
                     'U' => con1("MaybeUninit", own),
                     'V' => slice_of(own),
                     k => callee.args.get(k.to_digit(10).unwrap() as usize).cloned().unwrap_or_else(|| die(self.line, &format!("the type `{}` works on is not known here", sig.name))),
@@ -746,7 +748,11 @@ impl Gen {
                 "downcast_ref" | "downcast" => {
                     let t = match payload(ret)[0].clone() {
                         Ty::Ref(x) if name == "downcast_ref" => *x,
-                        Ty::Con(n, of) if (n == "Rc" || n == "Arc") && is_con(&strip(from), "Rc") => of[0].clone(),
+                        Ty::Con(n, of) if name == "downcast" && (n == "Box" || (n == "Rc" || n == "Arc") && is_con(&strip(from), "Rc")) => of[0].clone(),
+                        t if is_held(&t) => {
+                            let t = unmark(&t).unwrap();
+                            return format!("{}.downcast_held(\"{}\")", atom(recv), show(&identity(&t)));
+                        }
                         t => t,
                     };
                     return format!("{}.{}(\"{}\")", atom(recv), name, show(&identity(&t)));
@@ -898,7 +904,7 @@ impl Gen {
             return format!("{}({})", self.name_ref(c), args.join(", "));
         }
         let list = if args.is_empty() { String::new() } else { format!("({})", args.join(", ")) };
-        let class = self.class_ref(&strip(&c.self_ty));
+        let class = self.class_ref(&if is_held(&c.self_ty) { c.self_ty.clone() } else { strip(&c.self_ty) });
         format!("{}.{}{}", class, self.name_ref(c), list)
     }
 
@@ -1056,7 +1062,7 @@ impl Gen {
         }
         let mut parts = Vec::new();
         for t in [from, to] {
-            if matches!(t, Ty::Ref(_) | Ty::RefMut(_)) {
+            if is_borrow(t) || is_held(t) {
                 continue; // `transmute(&n)` is about where n is
             }
             let many = con_name(t) == "Array";
@@ -1091,7 +1097,8 @@ impl Gen {
                     }
                     let v = self.val(&args[0]);
                     let copy = if p.canon[n - 1] == "from" { self.owned_list(&v, &self.own_ty(&args[0]), &strip(&out)) } else { None };
-                    return copy.unwrap_or(v);
+                    let of = self.own_ty(&args[0]);
+                    return if p.canon[n - 2] == "Pin" || p.canon[n - 1] == "from" && is_held(&of) { v } else { self.boxed_up(copy.unwrap_or(v), &out) };
                 }
                 if self.cx.res.contains_key(&e.id) {
                     let name = p.canon[p.canon.len() - 1].clone();
@@ -1191,7 +1198,7 @@ impl Gen {
                         let tmp = if is_word(&recv) { recv.clone() } else { self.temp() };
                         let first = if tmp == recv { recv.clone() } else { format!("({} = {})", tmp, recv) };
                         vals.insert(0, tmp);
-                        return self.call_sig(&c, &format!("{}{}", atom(&first), inside_of(&sig.recv)), &vals, &out);
+                        return self.call_sig(&c, &format!("{}{}", atom(&first), self.inside_of(&c)), &vals, &out);
                     }
                     if !sig.user && args.len() > 1 && is_fn(&sig.params[sig.params.len() - 1]) {
                         return self.with_block(&c, &recv, &args[1..].to_vec(), &out);
@@ -1240,7 +1247,10 @@ impl Gen {
         }
         let s = self.hold(f);
         let s = match self.cx.chains.get(&e.id).cloned() {
-            Some(chain) => self.follow(s, &chain),
+            Some(chain) => {
+                    let start = self.own_ty(f);
+                    self.follow(s, &start, &chain)
+                }
             None => s,
         };
         format!("{}.({})", atom(&s), self.vals(args).join(", "))

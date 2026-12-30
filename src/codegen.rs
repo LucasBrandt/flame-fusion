@@ -164,7 +164,7 @@ pub struct Gen {
     single_use: HashSet<String>, // variables with such a closure in them
     holds: bool, // the closure just written has variables of its own
     stateless: HashSet<String>, // variables with a closure that does not: a copy of it is as good as the closure
-    pub boxes: HashMap<String, Vec<(Seen, usize)>>, // see box_seen
+    pub boxes: HashMap<String, Vec<Seen>>, // see box_seen
     pub casts_refs: bool,
     borrowing: bool, // a library method is about to be called on a place, which leaves Boxes where they are
     pub lending: bool, // a place is only wanted as a cell
@@ -523,15 +523,7 @@ impl Gen {
     }
 
     pub fn kind(&self, t: &Ty) -> Kind {
-        match &peel(t) {
-            Ty::Ref(_) => Kind::Value, // `*r = &other` points r elsewhere
-            Ty::Con(n, _) => match n.as_str() {
-                "bool" | "char" | "()" | "Rc" | "Weak" | "ThreadId" | "Waker" | "*ptr" | "NonNull" => Kind::Value,
-                _ if is_range(&peel(t)) => Kind::Value,
-                _ => if is_int(n) || is_float(n) || is_plain(n) || self.cx.enums.contains_key(n) { Kind::Value } else { Kind::InPlace },
-            },
-            _ => Kind::Value,
-        }
+        if self.cx.is_value(&peel(t)) { Kind::Value } else { Kind::InPlace }
     }
 
     // Can it change behind a shared reference, without a heap block in between?

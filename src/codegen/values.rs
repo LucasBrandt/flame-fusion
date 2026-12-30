@@ -41,7 +41,7 @@ pub(super) fn cell_of_object(have: &Ty, want: &Ty) -> Option<(Ty, Ty)> {
 pub(super) fn behind(t: &Ty) -> Option<Ty> {
     match t {
         Ty::Ref(x) | Ty::RefMut(x) => Some(*x.clone()),
-        Ty::Con(n, args) if n == "Box" => Some(args[0].clone()),
+        Ty::Con(n, args) if n == "Box" || n == HELD => Some(args[0].clone()),
         _ => None,
     }
 }
@@ -59,6 +59,11 @@ impl Gen {
         called.is_some_and(|s| !s.user && s.name == "default") && self.cx.is_user(&con_name(t)) && self.cx.callee(t, "default", &Vec::new()).is_none()
     }
 
+    // `s` in a Box, if that is an object of its own.
+    pub(super) fn boxed_up(&self, s: String, t: &Ty) -> String {
+        if is_held(t) { format!("Rust::Held.new({})", s) } else { s }
+    }
+
     pub(super) fn default_of(&mut self, t: &Ty) -> String {
         if is_own(t) && self.cx.impls.contains_key("Default") {
             // `impl Default for Box<RawValue>`
@@ -70,6 +75,7 @@ impl Gen {
         let t = &peel(t);
         match t {
             Ty::Con(n, args) => match n.as_str() {
+                HELD => format!("Rust::Held.new({})", self.default_of(&args[0])),
                 "f64" => "0.0".to_string(),
                 "f32" => "0.0.f32".to_string(),
                 "bool" => "false".to_string(),
@@ -311,6 +317,7 @@ impl Gen {
                 Kind::InPlace => s,
                 Kind::Value => format!("{}.v", atom(&s)),
             },
+            Ty::Con(n, _) if n == HELD => format!("{}.v", atom(&s)),
             Ty::Con(n, _) if n == "Rc" || n == "Guard" || n == "Lazy" || n == "Cow" || n == "*ptr" || n == "ManuallyDrop" => format!("{}.v", atom(&s)),
             _ => {
                 if self.writing {
@@ -327,13 +334,44 @@ impl Gen {
         }
     }
 
-    pub(super) fn follow(&mut self, s: String, chain: &Vec<Ty>) -> String {
+    // From an expression of type `start` along the chain that the checker found.
+    pub(super) fn follow(&mut self, s: String, start: &Ty, chain: &Vec<Ty>) -> String {
+        let at = self.stops(start, chain);
         let mut s = s;
         for i in 0..chain.len() - 1 {
-            let from = self.cx.full(&chain[i]);
+            let mut from = self.cx.full(&chain[i]);
+            if let Some(mut t) = at.get(i).cloned() {
+                while is_held(&t) {
+                    s = format!("{}.v", atom(&s));
+                    t = unmark(&t).unwrap();
+                }
+                while is_held(&from) {
+                    from = unmark(&from).unwrap();
+                }
+            }
             s = self.step(s, &from);
         }
         s
+    }
+
+    // What there is at each step of a chain, kept boxes included, which the checker does not always mention.
+    pub(super) fn stops(&self, start: &Ty, chain: &Vec<Ty>) -> Vec<Ty> {
+        if !self.cx.holds_boxes {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        for i in 0..chain.len() {
+            let said = self.cx.full(&chain[i]);
+            let mut t = out.last().unwrap_or(start).clone();
+            if i > 0 {
+                while is_held(&t) {
+                    t = unmark(&t).unwrap();
+                }
+                t = self.cx.deref_step(&t).map(|t| self.cx.full(&t)).unwrap_or(said.clone());
+            }
+            out.push(if held_layers(&said) > held_layers(&t) { said } else { t });
+        }
+        out
     }
 
     // Reads through every reference: what the operand of `==`, `+` or `{}` looks like.
@@ -343,7 +381,7 @@ impl Gen {
         loop {
             let next = match &t {
                 Ty::Ref(x) | Ty::RefMut(x) => *x.clone(),
-                Ty::Con(n, args) if n == "Guard" => args[0].clone(),
+                Ty::Con(n, args) if n == "Guard" || n == HELD => args[0].clone(),
                 _ => return s,
             };
             s = self.step(s, &t);
@@ -459,7 +497,7 @@ impl Gen {
             let name = con_name(&b);
             let object = name.starts_with("dyn ") && !is_own(&b);
             if is_own(&a) && object && (name == "dyn Any" || self.cx.own_trait(&name[4..]) && self.cx.implements(&a, &name[4..])) {
-                let s = self.as_held(s, &a);
+                let s = if is_held(&have) { s } else { self.as_held(s, &a) }; // (that is a cell with the Box in it)
                 return self.object(&s, &a, &b);
             }
             // So is a `&mut Box<T>`, which is the cell that the Box is in: see `as_object`.
@@ -497,6 +535,7 @@ impl Gen {
     fn as_held(&self, s: String, t: &Ty) -> String {
         match behind_refs(t) {
             Ty::RefMut(x) if self.kind(x) == Kind::Value => format!("Rust::Cell.temp({})", s),
+            t if is_held(t) => format!("Rust::Cell.temp({})", s),
             _ => s,
         }
     }
@@ -575,6 +614,29 @@ impl Gen {
     }
 
     pub(super) fn coerce(&mut self, s: String, have: &Ty, want: &Ty) -> String {
+        if self.cx.holds_boxes && leads_to_held(have) && !leads_to_held(want) {
+            // What is wanted is in the Box, which is the place of that as well.
+            let owned = matches!(want, Ty::Con(_, _));
+            let (mut s, mut t) = (s, have.clone());
+            while let Ty::Ref(x) | Ty::RefMut(x) = &t {
+                s = self.step(s, &t);
+                t = *x.clone();
+            }
+            let inside = self.cx.full(&unmark(&t).unwrap());
+            if is_dyn(&strip(want)) && !is_borrow(&inside) && !is_held(&inside) {
+                let object = self.as_object(s.clone(), &inside, want);
+                return if object == s { format!("{}.v", atom(&s)) } else { object };
+            }
+            if owned && is_con(want, "Iter") {
+                // Of an `if` as a `Box<dyn Iterator>`, the type is that of one branch.
+                return self.coerce(format!("Rust.deref({})", strip_parens(&s)), &inside, want);
+            }
+            let (s, t) = if owned { (format!("{}.v", atom(&s)), inside) } else { (s, mut_to(inside)) };
+            return self.coerce(s, &t, want);
+        }
+        if self.cx.holds_boxes && leads_to_held(want) && !leads_to_held(have) && show(&strip(want)) == show(&strip(have)) {
+            return as_key(&s, have, unborrowed(want)).unwrap(); // `map.get(&1)`, with keys that are Boxes
+        }
         let s = self.coerce_to(s, have, want);
         // A reference to a closure, for an `F: Fn()` that ends with whoever has it. The closure does not.
         let lent = self.any_drop && matches!(want, Ty::Fn(_, _)) && matches!(have, Ty::Ref(_) | Ty::RefMut(_));
@@ -1001,6 +1063,7 @@ impl Gen {
             }
             ExprKind::Unary(_, inner) => match self.own_ty(inner) {
                 Ty::Ref(_) | Ty::RefMut(_) => self.expr(e),
+                t if is_held(&t) => format!("{}.move_out(0)", atom(&self.hold(inner))), // the Box stays, and can be filled again
                 _ => self.move_out(inner),
             },
             ExprKind::Field(base, name) => {
@@ -1016,9 +1079,9 @@ impl Gen {
         match &e.kind {
             ExprKind::Path(p) if p.segs.len() == 1 && self.variable(p).is_some() => {
                 let n = self.expr(e);
-                self.box_seen(&n, Seen::Moved, e.line);
+                self.box_seen(&n, Seen::Moved);
             }
-            ExprKind::Field(_, name) => self.box_seen(&format!(".{}", name), Seen::Moved, e.line),
+            ExprKind::Field(_, name) => self.box_seen(&format!(".{}", name), Seen::Moved),
             _ => {}
         }
     }
@@ -1098,7 +1161,10 @@ impl Gen {
     pub fn base(&mut self, e: &Expr, at: usize) -> String {
         let s = self.hold(e);
         match self.cx.chains.get(&at).cloned() {
-            Some(chain) => self.as_written(at, &|g| g.follow(s.clone(), &chain)),
+            Some(chain) => {
+                let start = self.own_ty(e);
+                self.as_written(at, &|g| g.follow(s.clone(), &start, &chain))
+            }
             None => s,
         }
     }

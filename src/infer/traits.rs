@@ -27,7 +27,7 @@ impl Cx {
         if is_own(p) {
             // Only a Box is a Box; but where inference has lost sight of one, it says so.
             return match (p, exact) {
-                (Ty::Con(n, x), Ty::Con(m, y)) if n == m && is_own(exact) => self.matches(&x[0], &y[0], map),
+                (Ty::Con(n, x), Ty::Con(m, y)) if is_own(exact) && (n == m || key_of(p) == key_of(exact)) => self.matches(&x[0], &y[0], map),
                 (_, Ty::Var(v)) => self.kinds[*v] == 'a',
                 _ => self.lenient.get() && self.matches(&peel_one(p), t, map),
             };
@@ -753,6 +753,11 @@ impl Cx {
     }
 
     pub fn deref_step(&self, t: &Ty) -> Option<Ty> {
+        if let (true, Ty::Con(n, args)) = (self.holds_boxes, self.root(t)) {
+            if n == HELD {
+                return Some(args[0].clone());
+            }
+        }
         let t = self.shallow(t);
         match &t {
             Ty::Ref(x) | Ty::RefMut(x) => Some(*x.clone()),

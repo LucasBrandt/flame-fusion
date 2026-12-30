@@ -119,11 +119,29 @@ impl Cx {
             Ty::Con(n, args) => match mark_of(n, args) {
                 Mark::None => self.exact(t),
                 Mark::Shared => con1(unshared(n), self.exact(&args[0])),
+                _ if n == HELD || n == "Box" && self.holds_boxes && self.is_kept(&args[0]) => con1(HELD, self.exact(&args[0])),
                 _ => self.full(&args[0]),
             },
             Ty::Ref(x) => ref_to(self.full(x)),
             Ty::RefMut(x) => mut_to(self.full(x)),
             _ => peel(&self.exact(t)), // what a projection comes to can be a Box
+        }
+    }
+
+    // Does Ruby have this only by value, so that in a Box it is not an object that could have an address? Then the Box
+    // is one, in programs that ask where such things are (`holds_boxes`).
+    fn is_kept(&self, t: &Ty) -> bool {
+        let t = self.bare(t);
+        self.is_value(t) && !matches!(t, Ty::Fn(_, _) | Ty::Param(_) | Ty::Proj(_, _, _)) && *t != unit()
+    }
+
+    pub fn is_value(&self, t: &Ty) -> bool {
+        match t {
+            Ty::Con(n, _) => match unshared(n) {
+                "bool" | "char" | "()" | "Rc" | "Weak" | "ThreadId" | "Waker" | "*ptr" | "NonNull" => true,
+                n => is_range(t) || is_int(n) || is_float(n) || crate::library::is_plain(n) || is_held(t) || self.enums.contains_key(n),
+            },
+            _ => true, // `*r = &other` points r elsewhere
         }
     }
 
@@ -158,6 +176,9 @@ impl Cx {
                     };
                 }
                 let inside = inside || self.is_user(n);
+                if n == "Box" && self.holds_boxes && self.is_kept(&args[0]) {
+                    return con1(HELD, self.exactly(&args[0], inside));
+                }
                 Ty::Con(n.clone(), args.iter().map(|a| self.exactly(a, inside)).collect())
             }
             Ty::Var(v) => match self.kinds[*v] {
@@ -362,6 +383,7 @@ impl Cx {
                         }
                         self.unify(&xs[0], &ys[0])
                     }
+                    (Ty::Con(n, xs), Ty::Con(m, ys)) if key_of(&a) == key_of(&b) && (n == HELD || m == HELD) => self.unify(&xs[0], &ys[0]),
                     (Ty::Con(n, xs), other) | (other, Ty::Con(n, xs)) if n == "given" => {
                         self.unify(&xs[1], other);
                         self.unify(&xs[0], other);

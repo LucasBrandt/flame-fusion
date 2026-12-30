@@ -631,6 +631,8 @@ impl Gen {
         } else if let (Ty::Ref(_), true) = (&c.self_ty, sig.self_kind != SelfKind::Static && self.wants_cell(&c.self_ty)) {
             // `impl Trait for &T`, where a reference to a number is a place: whatever that is.
             ("Rust::Cellular".to_string(), show(&own))
+        } else if leads_to_held(&c.self_ty) {
+            (self.core_home(HELD), show(&own))
         } else if self.cx.is_user(&name) {
             (name, self.args_in(&own))
         } else {
@@ -938,7 +940,7 @@ impl Gen {
                 self.type_defs.push(line);
             }
         }
-        self.vtables.push(VTable { slots, tag, traits: above, force: trait_name == "Any" || sized || own || trait_name == "Error", is_error: trait_name == "Error", is_any: trait_name == "Any" });
+        self.vtables.push(VTable { slots, tag, traits: above, force: self.cx.holds_boxes && self.kind(t) == Kind::Value || trait_name == "Any" || sized || own || trait_name == "Error", is_error: trait_name == "Error", is_any: trait_name == "Any" });
         self.vtable_keys.insert(key, self.vtables.len() - 1);
         self.vtables.len() - 1
     }
@@ -951,11 +953,16 @@ impl Gen {
         sig.user && matches!(sig.self_kind, SelfKind::Value | SelfKind::Shared) && matches!(of, Ty::RefMut(x) if self.kind(x) == Kind::Value)
     }
 
+    // `self: Box<Self>`, where that is an object of its own.
+    pub fn by_box(&self, c: &Callee) -> bool {
+        self.cx.holds_boxes && self.cx.sigs[c.sig].boxed && is_held(&self.cx.exact(&con1("Box", c.self_ty.clone())))
+    }
+
     // `&mut self` on an enum or an integer: Ruby cannot change those in place, so the method
     // takes the cell the value lives in as an extra argument.
     pub fn uses_me(&self, c: &Callee) -> bool {
         let sig = &self.cx.sigs[c.sig];
-        if sig.recv.is_some() || self.takes_cell(c) {
+        if sig.recv.is_some() || self.by_box(c) || self.takes_cell(c) {
             return true;
         }
         sig.user && sig.self_kind == SelfKind::Mut && self.kind(&c.self_ty) == Kind::Value
@@ -993,7 +1000,7 @@ impl Gen {
         for (id, s) in self.cx.sigs.iter().enumerate() {
             let wanted = if self.test { s.owner.is_empty() && tests.contains(&s.name) } else { !self.cx.defs[id].foreign };
             if s.user && wanted && s.generics.is_empty() && !s.in_trait && s.has_body {
-                roots.push(Callee { sig: id, args: Vec::new(), self_ty: s.self_ty.clone() });
+                roots.push(Callee { sig: id, args: Vec::new(), self_ty: self.cx.exact(&s.self_ty) });
             }
         }
         // `fn main() -> impl Termination`, and tests like that, are called by nobody else.

@@ -421,6 +421,15 @@ impl Gen {
             }
         }
         let (from, to) = (&peel(from), &peel(to));
+        if leads_to_held(from) {
+            let s = self.step(s.to_string(), from);
+            let inside = unmark(from).unwrap_or(strip_ref(from));
+            return self.convert(&s, &self.cx.full(&inside), to, line);
+        }
+        if let (true, Some(inside)) = (is_held(to), unmark(to)) {
+            let made = self.convert(s, from, &self.cx.full(&inside), line);
+            return self.boxed_up(made, to);
+        }
         let name = con_name(to);
         if self.cx.in_rust(&name) || name == "Waker" {
             // `impl From<String> for PathBuf` in src/std has a template instead of a body.

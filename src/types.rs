@@ -33,6 +33,36 @@ pub fn is_float(name: &str) -> bool {
     name == "f64" || name == "f32"
 }
 
+// A Box of a number, an enum or the like that is an object of its own in Ruby: see `Cx::exactly`. `peel` stops at
+// one as it does at a `&mut`, which the generated code treats alike. Only the code generator has such types.
+pub const HELD: &str = "kept box"; // nobody can call a type of their own that
+
+pub fn is_held(t: &Ty) -> bool {
+    matches!(t, Ty::Con(n, args) if n == HELD && !args.is_empty())
+}
+
+// How many of them are around something, references aside.
+pub fn held_layers(t: &Ty) -> usize {
+    match t {
+        Ty::Ref(x) | Ty::RefMut(x) | Ty::Tag(_, x) => held_layers(x),
+        Ty::Con(n, args) if n == HELD => 1 + held_layers(&args[0]),
+        _ => 0,
+    }
+}
+
+// The same behind references.
+pub fn leads_to_held(t: &Ty) -> bool {
+    is_held(unborrowed(t))
+}
+
+// As the checker calls it.
+pub fn as_box(t: &Ty) -> Ty {
+    match with_parts(t, &as_box) {
+        Ty::Con(n, args) if n == HELD => Ty::Con("Box".to_string(), args),
+        other => other,
+    }
+}
+
 // What the name of a type is besides a name. A mark around a type says something about it that only some programs have to
 // know: `Con("Box", [T])` is a T for all others. Whoever looks through marks goes by this, and a new one is entered here.
 #[derive(Clone, Copy, PartialEq)]
@@ -49,7 +79,7 @@ pub fn mark_of(name: &str, args: &Vec<Ty>) -> Mark {
         return Mark::None; // nearly all are, and a mark is around something
     }
     match name {
-        "Box" | "AssertUnwindSafe" => Mark::Own,
+        "Box" | "AssertUnwindSafe" | HELD => Mark::Own,
         "Arc" | "ArcWeak" => Mark::Shared,
         "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" => Mark::Code,
         "Pin" | "also" => Mark::Quiet,
@@ -133,7 +163,9 @@ pub fn identity(t: &Ty) -> Ty {
 // Asked for all the time: these look first, and copy only what they return.
 pub fn peel(t: &Ty) -> Ty {
     match t {
-        Ty::Con(_, args) if args.is_empty() => t.clone(),
+        Ty::Con(_, args) if args.is_empty() || is_held(t) => t.clone(),
+        Ty::Con(n, args) if !matches!(mark_of(n, args), Mark::None | Mark::Shared) => peel(&args[0]),
+        Ty::Tag(_, x) => peel(x),
         _ => match core(t) {
             Ty::Ref(x) => ref_to(peel(x)),
             Ty::RefMut(x) => mut_to(peel(x)),
@@ -237,7 +269,7 @@ pub fn key_of(t: &Ty) -> String {
         Ty::Ref(t) => format!("&{}", key_of(t)),
         Ty::RefMut(t) => format!("&mut {}", key_of(t)),
         Ty::Param(n) if n != "Self" => "*".to_string(),
-        Ty::Con(n, _) if is_own(t) => n.clone(),
+        Ty::Con(n, _) if is_own(t) => if n == HELD { "Box".to_string() } else { n.clone() },
         other => con_name(other),
     }
 }
@@ -354,7 +386,7 @@ pub fn find_mut(t: &Ty) -> Option<Ty> {
 // What is in a Box, however deep.
 pub fn unboxed(t: &Ty) -> Option<Ty> {
     match t {
-        Ty::Con(n, args) if n == "Box" => Some(unboxed(&args[0]).unwrap_or(args[0].clone())),
+        Ty::Con(n, args) if n == "Box" || n == HELD => Some(unboxed(&args[0]).unwrap_or(args[0].clone())),
         _ => None,
     }
 }

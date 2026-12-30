@@ -40,6 +40,7 @@ pub struct Sig {
     pub self_kind: SelfKind,
     pub self_ty: Ty,
     pub recv: Option<Ty>,
+    pub boxed: bool, // `self: Box<Self>`, which has no `recv`
     pub params: Vec<Ty>,
     pub ret: Ty,
     pub rb: String,
@@ -175,6 +176,7 @@ pub struct Cx {
     pub homes: crate::typename::Homes,
     fmt_bounds: Vec<(Ty, String)>, // `T: Display` in the function at hand
     pub low: bool, // see `peel`
+    pub holds_boxes: bool, // see `is_kept`
     pub tells: bool, // VERNEUIL_UNSETTLED=1
     named: HashMap<String, usize>, // how many methods of the program have this name
     for_any: HashSet<String>, // the methods that some `impl<T> Tr for T` has
@@ -391,9 +393,9 @@ impl Cx {
         self.in_lib = is_lib_line(self.defs[c.sig].line);
         self.env = HashMap::new();
         for (g, t) in self.sigs[c.sig].generics.iter().zip(&c.args) {
-            self.env.insert(g.clone(), t.clone());
+            self.env.insert(g.clone(), if self.holds_boxes { as_box(t) } else { t.clone() });
         }
-        self.env.insert("Self".to_string(), c.self_ty.clone());
+        self.env.insert("Self".to_string(), if self.holds_boxes { as_box(&c.self_ty) } else { c.self_ty.clone() });
         self.const_tys = const_types(&self.sigs[c.sig].bounds);
         self.clear();
     }
@@ -411,9 +413,9 @@ impl Cx {
                 self.env.insert(g.clone(), Ty::Tag(g.clone(), Box::new(t)));
             }
         }
-        let own = if sig.in_trait { Ty::Tag("Self".to_string(), Box::new(c.self_ty.clone())) } else { subst(&sig.self_ty, &self.env) };
+        let own = if sig.in_trait { Ty::Tag("Self".to_string(), Box::new(plain["Self"].clone())) } else { subst(&sig.self_ty, &self.env) };
         // Where the pattern says less than the type, keep the type.
-        let same = untag(&own) == c.self_ty || keep_own(&untag(&own)) == c.self_ty; // (which has lost a `fnptr` on the way)
+        let same = untag(&own) == plain["Self"] || keep_own(&untag(&own)) == plain["Self"]; // (which has lost a `fnptr` on the way)
         self.env.insert("Self".to_string(), if same { own } else { plain["Self"].clone() });
         self.promise(&sig);
         let def = &self.defs[c.sig];
@@ -444,6 +446,7 @@ impl Cx {
         let s = &self.sigs[c.sig];
         match (&s.recv, s.self_kind) {
             (Some(t), _) => self.concrete(t),
+            _ if self.holds_boxes && s.boxed => con1("Box", self.own_type(c)),
             (None, SelfKind::Mut) => mut_to(self.own_type(c)),
             (None, SelfKind::Shared) => ref_to(self.own_type(c)),
             _ => self.own_type(c),

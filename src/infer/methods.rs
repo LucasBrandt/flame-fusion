@@ -310,7 +310,7 @@ impl Cx {
                     Ty::Con(n, _) if n == "String" => Some(con("str")),
                     Ty::Con(n, args) if n == "Vec" && !is_slice(&from) => Some(slice_of(args[0].clone())),
                     Ty::Con(n, _) if self.is_user(n) => self.deref_step(&from),
-                    _ => None,
+                    _ => unmark(&self.raw(&item)).filter(|_| is_mark(&self.raw(&item), "Box")),
                 };
                 if to.is_some() {
                     if let (Some(to), Ty::Con(n, mut args)) = (to, self.shallow(&r)) {
@@ -319,6 +319,8 @@ impl Cx {
                     }
                 }
             }
+            // A `Box<MaybeUninit<T>>` becomes a `Box<T>`.
+            "assume_init" if owner == "MaybeUninit" && is_mark(&self.raw(&rt), "Box") => return con1("Box", r),
             "collect" => self.pending.push(Pending::Collect(r.clone(), item)),
             // `(Vec<_>, Vec<_>)`: both are the same collection, of what comes along.
             "partition" if owner == "Iter" => {
