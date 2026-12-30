@@ -304,6 +304,10 @@ impl Gen {
         self.audible = Loud::new(&own);
         for im in p.impls.iter().filter(|im| !is_lib_line(im.line)) {
             let of = im.trait_ty.as_ref().map(con_name).unwrap_or_default();
+            let with = im.trait_ty.as_ref().and_then(|t| payload(t).first().map(con_name));
+            if !self.cx.is_user(&con_name(&im.self_ty)) && with.is_some_and(|w| w != con_name(&im.self_ty)) {
+                continue; // `impl PartialEq<Value> for String` says nothing of how two Strings compare
+            }
             if ["Ord", "PartialOrd", "PartialEq"].contains(&of.as_str()) && im.fns.iter().any(|f| f.body.as_ref().map(|b| self.audible.hears(b)).unwrap_or(false)) {
                 self.loud_order = true;
                 self.loud_orders.insert(con_name(&im.self_ty));

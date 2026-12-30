@@ -564,7 +564,8 @@ impl Gen {
         };
         if home == "Rust::Cellular" {
             let ty = self.type_ref(&own);
-            self.on_cells.push((self.instances.len(), self.core_home(&con_name(&own)), ty));
+            let class = if self.cx.is_user(&con_name(&own)) { self.class_ref(&own) } else { self.core_home(&con_name(&own)) };
+            self.on_cells.push((self.instances.len(), class, ty));
         }
         self.at = outside;
         let id = self.instances.len();

@@ -851,11 +851,20 @@ impl Gen {
                     _ => inner,
                 };
                 let held = strip(&inner);
+                let mut told = None;
                 if con_name(&held) == "Array" && call[atom(r).len()..].starts_with('.') {
-                    let at = atom(r).len() + 1 + name.len();
-                    call.insert_str(at, &format!("({})", &con_name(&payload(&held)[1])[1..]));
+                    told = Some(con_name(&payload(&held)[1])[1..].to_string());
                 } else if self.asks_size && ["Option", "Result"].contains(&con_name(&inner).as_str()) {
-                    call.insert_str(atom(r).len() + 1 + name.len(), "(:maybe)");
+                    told = Some(":maybe".to_string());
+                }
+                if let Some(each) = told {
+                    // `flat_map(3) { .. }`, but `flat_map(3, &method(:f))`
+                    let at = atom(r).len() + 1 + name.len();
+                    if call[at..].starts_with('(') {
+                        call.insert_str(at + 1, &format!("{}, ", each));
+                    } else {
+                        call.insert_str(at, &format!("({})", each));
+                    }
                 }
                 return call;
             }

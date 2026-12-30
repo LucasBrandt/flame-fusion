@@ -1,0 +1,5 @@
+use std::collections::BTreeMap;
+struct K(i32); impl PartialEq for K { fn eq(&self, o: &K) -> bool { self.0 == o.0 } } impl Eq for K {} impl PartialOrd for K { fn partial_cmp(&self, o: &K) -> Option<std::cmp::Ordering> { Some(self.cmp(o)) } } impl Ord for K { fn cmp(&self, o: &K) -> std::cmp::Ordering { print!("."); self.0.cmp(&o.0) } }
+struct M<A, B> { map: BTreeMap<A, B> } impl M<String, i32> { fn append(&mut self, o: &mut Self) { self.map.append(&mut o.map); } }
+struct V(String); impl PartialEq<V> for String { fn eq(&self, o: &V) -> bool { print!("!"); *self == o.0 } } impl PartialEq<V> for i32 { fn eq(&self, o: &V) -> bool { print!("?"); *self == o.0.len() as i32 } }
+fn main() { println!("{} {}", "a".to_string() == V("a".into()), 3 == V("a".into())); let mut l = vec![3, 1, 2]; l.sort(); println!("{:?} {}", l, l.contains(&3)); let mut a = M { map: BTreeMap::from([("a".to_string(), 1)]) }; let mut b = M { map: BTreeMap::from([("b".to_string(), 2)]) }; a.append(&mut b); println!("{:?} {}", a.map, K(1) < K(2)); }
