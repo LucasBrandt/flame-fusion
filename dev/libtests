@@ -11,7 +11,7 @@
 # and that passes then; what it prints, the panics it expects included, has to be the same, too. The library's tests are written for a compiler that lets them use anything: dev/prune.rb takes
 # out, item by item, what stable Rust does not have. That happens once for each rustc, takes some minutes, and is
 # kept in the main repository's target/ with what rustc's build did.
-# `cfg!(miri)` is true for both compilers: that is where the tests do less because the machine is slow.
+# `cfg!(miri)`, and `miri => ..` in a `cfg_select!`, is true for both compilers: that is where the tests do less because the machine is slow.
 require_relative "reference"
 require_relative "prune"
 
@@ -65,7 +65,7 @@ STAND_INS = {
   "coretests/tests/num/floats.rs" => [["core::panic::const_assert!", "const_assert!"], ["fn test_f16() {", "#[cfg(false)] fn test_f16() {"], ["fn test_f128() {", "#[cfg(false)] fn test_f128() {"]]
 }.freeze
 # The same in every file: names that std has as well, and types no stable program can have.
-EVERYWHERE = { /\b(core|alloc)::io\b(?!::\w*(borrowed|Borrowed))/n => "std::io", /cfg\(overflow_checks\)/n => "cfg(debug_assertions)", /cfg!\(miri\)/n => "cfg!(slow)",
+EVERYWHERE = { /\b(core|alloc)::io\b(?!::\w*(borrowed|Borrowed))/n => "std::io", /cfg\(overflow_checks\)/n => "cfg(debug_assertions)", /cfg!\(miri\)/n => "cfg!(slow)", /\bmiri(?=\s*=>)/n => "slow",
                /target_has_reliable_f(16|128)(_math)?/n => "no_such_float" }.freeze
 # Nothing of whoever runs this, because some of the tests print it.
 ALONE = { "PATH" => Comparison::SEARCH, "HOME" => "/var/empty", "TMPDIR" => Dir.tmpdir, "LANG" => "en_US.UTF-8" }.freeze
