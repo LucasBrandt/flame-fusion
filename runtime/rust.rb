@@ -4584,6 +4584,7 @@ module Rust
     end
 
     def aim(base, at) = (@base, @at = base, at; self)
+    def dup = ::String.new(self) # which is part of nothing
 
     def replace(text)
       super
