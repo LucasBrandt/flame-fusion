@@ -4,6 +4,11 @@ use super::*;
 impl Cx {
     // Does `t` fit the pattern `p`, whose type parameters may stand for anything?
     pub fn matches(&self, p: &Ty, t: &Ty, map: &mut HashMap<String, Ty>) -> bool {
+        if let (false, Ty::Param(n), Ty::Tag(tag, _)) = (self.unsized_tags.is_empty(), p, self.stem(t)) {
+            if self.unsized_tags.contains(tag) {
+                map.insert(format!("?{}", n), unit()); // for `bounds_hold`
+            }
+        }
         let exact = self.root(t);
         let renamed;
         let mut t = self.bare(t);
@@ -76,7 +81,20 @@ impl Cx {
         }
     }
 
+    // (A type parameter that could be such a thing is one: see `unsized_tags`.)
+    // Behind a reference this is a `str`, a `[T]` or a `dyn Shape`, for which there is no `impl<T> Show for &T`.
+    pub(super) fn has_no_size(&self, t: &Ty) -> bool {
+        match self.root(t) {
+            Ty::Con(n, args) if mark_of(n, args) == Mark::Quiet => self.has_no_size(&args[0]),
+            t => is_slice(t) || matches!(t, Ty::Con(n, _) if n == "str" || n.starts_with("dyn ")),
+        }
+    }
+
     pub fn bounds_hold(&self, bounds: &Vec<Generic>, map: &HashMap<String, Ty>) -> bool {
+        let open = |g: &Generic| !self.unsized_tags.is_empty() && map.contains_key(&format!("?{}", g.name));
+        if bounds.iter().any(|g| !g.maybe_unsized && (open(g) || map.get(&g.name).is_some_and(|t| self.has_no_size(t)))) {
+            return false;
+        }
         let none = Vec::new();
         for (of, b) in bounds_in(bounds) {
             let t = match &of {
@@ -213,8 +231,9 @@ impl Cx {
         if !self.impls.contains_key(trait_name) {
             return self.fits_inner(t, trait_name, args);
         }
-        let t = self.resolved(t);
-        let open = has_var(&t) || args.iter().any(|a| has_var(a));
+        let vague = !self.unsized_tags.is_empty() && self.has_unsized_tag(t);
+        let t = if vague { t.clone() } else { self.resolved(t) };
+        let open = vague || has_var(&t) || args.iter().any(|a| has_var(a));
         let key = format!("{}: {}<{}>", show(&t), trait_name, args.iter().map(|a| show(a)).collect::<Vec<_>>().join(", "));
         if !open {
             if let Some(known) = self.proved.borrow().get(&key) {
@@ -237,6 +256,16 @@ impl Cx {
             self.proved.borrow_mut().insert(key, found);
         }
         found
+    }
+
+    // Is there a type parameter behind a reference in it, or in some type, that need not be Sized?
+    fn has_unsized_tag(&self, t: &Ty) -> bool {
+        match self.stem(t) {
+            Ty::Tag(n, _) => self.unsized_tags.contains(n),
+            Ty::Ref(x) | Ty::RefMut(x) => self.has_unsized_tag(x),
+            Ty::Con(_, args) => args.iter().any(|x| self.has_unsized_tag(x)),
+            _ => false,
+        }
     }
 
     // `t` with everything known so far filled in, tags left out.

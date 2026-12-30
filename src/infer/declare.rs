@@ -96,11 +96,12 @@ impl Cx {
         self.env.insert("Self".to_string(), self_ty.clone());
     }
 
-    pub fn lower_bounds(&self, generics: &Vec<Generic>) -> Vec<Generic> {
+    // (std.rsi and src/std say `T` where the real std says `T: ?Sized`.)
+    pub fn lower_bounds(&self, generics: &Vec<Generic>, user: bool) -> Vec<Generic> {
         let mut out = Vec::new();
         for g in generics {
             let bounds = g.bounds.iter().map(|b| self.lower(b)).collect();
-            out.push(Generic { name: g.name.clone(), bounds, const_ty: g.const_ty.clone(), default: None, maybe_unsized: g.maybe_unsized, called: g.called.clone() });
+            out.push(Generic { name: g.name.clone(), bounds, const_ty: g.const_ty.clone(), default: None, maybe_unsized: g.maybe_unsized || !user, called: g.called.clone() });
         }
         out
     }
@@ -128,7 +129,7 @@ impl Cx {
             trait_args: trait_args.clone(),
             generics: all.iter().map(|g| g.name.clone()).collect(),
             n_impl: outer.len(),
-            bounds: self.lower_bounds(&all),
+            bounds: self.lower_bounds(&all, user && !is_lib_line(f.line)),
             self_kind: f.self_kind,
             self_ty: self.env["Self"].clone(),
             recv: f.self_ty.as_ref().map(|t| self.lower(t)).filter(|t| !is_mark(t, "Box") && *t != self.env["Self"]),
@@ -173,7 +174,7 @@ impl Cx {
             args,
             self_ty: self_ty.clone(),
             head: head_of(self_ty),
-            bounds: self.lower_bounds(&im.generics),
+            bounds: self.lower_bounds(&im.generics, user && !is_lib_line(im.line)),
             assoc,
             user,
         };

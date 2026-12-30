@@ -744,7 +744,13 @@ impl Cx {
         let own = self.root(t);
         if is_own(&own) {
             out = self.lookup_own(&own, name);
-            out.extend(self.lookup_all(&peel_one(&own), name));
+            for id in self.lookup_all(&peel_one(&own), name) {
+                // What is in a Box may have a method of its own where the `impl<T> Tr for Box<T>` leaves it to the trait.
+                let tr = &self.sigs[id].trait_name;
+                if !self.own_trait(tr) || !self.fits(&own, tr, &Vec::new()) {
+                    out.push(id);
+                }
+            }
             return out;
         }
         let any = self.for_any.contains(name) || self.unread.contains(name);

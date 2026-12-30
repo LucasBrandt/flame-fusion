@@ -218,6 +218,7 @@ pub struct Cx {
     tries: Vec<(Ty, Ty)>, // for every `?`, the error it meets and the one it returns
     pending: Vec<Pending>,
     pub given: HashMap<String, Vec<Ty>>, // the current function's bounds: see select.rs
+    unsized_tags: HashSet<String>, // and which of its type parameters might be a `str`: `T: ?Sized`, and `Self` in a trait
     revealed: HashMap<String, Vec<Ty>>, // what functions that return an `impl Trait` return
     revealing: Vec<usize>,              // those being looked into
     pub opaque: HashMap<usize, String>, // the tags of `impl Trait`s nobody knows yet, by variable
@@ -415,6 +416,14 @@ impl Cx {
         let same = untag(&own) == c.self_ty;
         self.env.insert("Self".to_string(), if same { own } else { plain["Self"].clone() });
         self.promise(&sig);
+        let def = &self.defs[c.sig];
+        if sig.user && !is_lib_line(def.line) {
+            self.unsized_tags = sig.bounds.iter().filter(|g| g.maybe_unsized).map(|g| g.name.clone()).collect();
+            let sized = sig.self_kind == SelfKind::Value || def.needs_sized || self.traits.get(&sig.trait_name).is_some_and(|t| t.supers.contains(&con("Sized")));
+            if sig.in_trait && !sized {
+                self.unsized_tags.insert("Self".to_string());
+            }
+        }
     }
 
     fn untag_env(&mut self) {
@@ -422,6 +431,7 @@ impl Cx {
             *t = untag(t);
         }
         self.given = HashMap::new();
+        self.unsized_tags.clear();
     }
 
     pub fn self_param(&self, c: &Callee) -> Ty {
