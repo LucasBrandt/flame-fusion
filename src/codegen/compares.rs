@@ -405,6 +405,10 @@ impl Gen {
             }
             return format!("(case {}\n{}\nend)", s, arms.join("\n"));
         }
+        if n == "fn" {
+            self.wants_low = true;
+            return self.hash_write(h, ht, "usize", &format!("Rust::Ptr.code({}, Rust::T::Unit).addr", s));
+        }
         if n == "*ptr" || n == "NonNull" {
             return format!("{}.write_int({}.addr, :usize)", atom(h), atom(s));
         }

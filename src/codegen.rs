@@ -400,6 +400,12 @@ impl Gen {
             }
             params.push(name);
         }
+        let mut rest = String::new();
+        if let Some(p) = &f.rest {
+            let name = self.param(p, &mut lines);
+            lines.insert(0, format!("{} = Rust::VaList.new({}_all)", name, name));
+            rest = format!("*{}_all", name);
+        }
         let body = match &f.body {
             Some(b) => self.block_body(b),
             // One of the library's templates, called by way of a trait object.
@@ -444,6 +450,7 @@ impl Gen {
             text = format!("Rust::Future{}.new(-> {{{}\n{}\n}}{})", site, inner, indent(&text), unused);
         }
         let prefix = if f.self_kind == SelfKind::Static && !sig.owner.is_empty() { "self." } else { "" };
+        params.extend(Some(rest).filter(|r| !r.is_empty()));
         let mut list = if params.is_empty() { String::new() } else { format!("({})", params.join(", ")) };
         let tracked = self.is_tracked(c.sig);
         list.push_str(&self.def_mark(c.sig, &f, tracked));

@@ -228,7 +228,10 @@ impl Gen {
             }
             self.sites.here = self.mark_value(e, tracked);
             let extra = if sig.self_kind == SelfKind::Static { 0 } else { 1 };
-            let names: Vec<String> = (0..sig.params.len() + extra).map(|i| format!("a{}", i + 1)).collect();
+            let mut names: Vec<String> = (0..sig.params.len() + extra).map(|i| format!("a{}", i + 1)).collect();
+            if self.cx.defs[c.sig].rest.is_some() {
+                names.push("*rest".to_string());
+            }
             let ret = match self.own_ty(e) {
                 Ty::Fn(_, r) => *r,
                 _ => unit(),
@@ -1155,7 +1158,7 @@ impl Gen {
                             self.modest = !args.is_empty() && self.is_modest(&args[0]);
                             // The kind of a Lazy is only a mark.
                             let out = if sig.name == "default" && is_con(&out, "Lazy") { self.cx.exact(&self.cx.types[e.id]) } else { out.clone() };
-                            let mut made = if args.len() > sig.params.len() { self.with_more(&sig, args, &vals, e.line) } else { self.static_call(&c, &vals, &out, e.line) };
+                            let mut made = if args.len() > sig.params.len() && self.cx.defs[c.sig].rest.is_none() { self.with_more(&sig, args, &vals, e.line) } else { self.static_call(&c, &vals, &out, e.line) };
                             if made.contains(", :rc, ") && is_arc(&self.cx.exact(&self.cx.types[e.id])) {
                                 made = made.replace(", :rc, ", ", :arc, "); // each has its own lines in std
                             }

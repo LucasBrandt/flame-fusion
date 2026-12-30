@@ -45,6 +45,7 @@ pub fn native(name: &str) -> &str {
         "std::OsStr" | "std::OsString" => "String",
         "std::Handle" => "IO",
         "std::Path" | "std::PathBuf" => "Rust::Path",
+        "std::VaList" => "Rust::VaList",
         _ => "",
     }
 }
@@ -92,6 +93,9 @@ pub fn mentions(toks: &Vec<Tok>, wanted: &mut Vec<usize>) {
         let name = match t.kind {
             T::Punct => {
                 in_use = in_use && t.text != ";";
+                if t.text == "..." && i > 0 && toks[i - 1].text == ":" {
+                    wanted.extend(FILES.iter().position(|f| f.0 == "ffi").filter(|k| !wanted.contains(k))); // a VaList
+                }
                 continue;
             }
             // c"text" is a std::ffi::CStr.

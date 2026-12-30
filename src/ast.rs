@@ -208,6 +208,7 @@ pub struct FnDef {
     pub self_kind: SelfKind,
     pub self_is_mut: bool,
     pub params: Vec<ParamDef>,
+    pub rest: Option<Pat>, // `args: ...`, as in C: all that is given beyond those, as a VaList
     pub ret: Ty,
     pub body: Option<Block>,
     pub rb: String,
@@ -350,6 +351,7 @@ pub struct Program {
     pub pat_gens: HashMap<usize, Vec<Ty>>, // `Pair::<u8, _> { a, .. }`, by pattern
     pub closure_rets: HashMap<usize, Ty>, // `|x| -> T { .. }`, by the body
     pub early: Vec<String>, // the static with the function that runs before `main`
+    pub allocator: Option<usize>, // the line of a `#[global_allocator]`
     pub externs: Vec<(usize, String)>, // C functions: which of `fns`, and what the linker calls it
     pub exports: HashMap<String, Path>, // functions the linker sees, by what it calls them
     pub tests: Vec<TestDef>,

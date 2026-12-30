@@ -601,3 +601,20 @@ impl fmt::Display for IntoStringError {
 
 #[cfg(low)]
 impl std::error::Error for IntoStringError {}
+
+// ---- functions that take any number of arguments ----
+
+#[cfg(low)]
+pub struct VaList;
+
+#[cfg(low)]
+impl VaList {
+    #[rb("$0.next_arg($L0)")]
+    pub unsafe fn next_arg<T>(&mut self) -> T;
+}
+
+#[cfg(low)]
+impl Clone for VaList {
+    #[rb("$0.deep_dup")]
+    fn clone(&self) -> Self;
+}

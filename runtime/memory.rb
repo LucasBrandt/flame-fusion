@@ -1863,7 +1863,11 @@ module Rust
     def covering(_, _) = nil
     def over(_, _) = nil
     def bytes(at, size) = Fiddle::Pointer.new(at)[0, size].bytes
-    def load(at, type, _ = false) = type.build(self, at)
+    def load(at, type, _ = false)
+      x = type.build(self, at)
+      x.instance_of?(Ptr) && x.mem.nil? && x.at >= 4096 ? Ptr.new(self, x.at, x.type, x.extra) : x # what is C's points to what is C's
+    end
+
     def store(at, type, x)
       Fiddle::Pointer.new(at)[0, type.size] = type.bytes(x).pack("C*")
       nil
@@ -1927,6 +1931,17 @@ module Rust
 
   # Locks of C's. C itself only ever sees a copy of the memory they are in, and never the same one twice, so
   # Ruby's own stand in for them: one for each place that somebody has locked.
+  class VaList
+    def initialize(all, at = 0) = (@all, @at = all, at)
+    def deep_dup = VaList.new(@all, @at)
+
+    def next_arg(type)
+      raise Unsupported, "there are no more arguments" if @at >= @all.size
+      x = @all[(@at += 1) - 1]
+      x.is_a?(::Integer) && type.is_a?(ScalarType) ? type.build(Bytes.new([x].pack("Q<").bytes), 0) : x
+    end
+  end
+
   class Pthread
     def initialize(name) = @name = name
     def call(*args) = public_send(@name, *args)
@@ -1983,6 +1998,17 @@ module Rust
       raise Unsupported, "this is not a pointer to a function" if addr < 4096
       load_fiddle
       (@ffi ||= {})[addr] ||= Foreigner.new(Fiddle::Function.new(addr, args.map { |a| ffi_type(a) }, ffi_type(ret)), args, ret)
+    end
+
+    # A variable of a library in C that this process has loaded.
+    def ffi_static(name, type)
+      @statics ||= {}
+      @statics[name] ||= begin
+        load_fiddle
+        Ptr.new(Foreign.new, Fiddle::Handle::DEFAULT[name], type)
+      rescue Fiddle::DLError
+        raise Unsupported, "there is no `#{name}` in this process"
+      end
     end
 
     def ffi(name, args, ret, own = nil)

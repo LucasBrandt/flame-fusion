@@ -130,6 +130,9 @@ const RAW: [&str; 24] = [
     "is_aligned", "align_offset", "drop_in_place", "write_bytes", "as_ref_unchecked", "as_mut_unchecked", "cast_mut", "cast_const",
 ];
 
+// What stands for the value of a static that C has: `?extern static environ`.
+pub const FOREIGN: &str = "?extern static ";
+
 // Does this program look at memory? If its raw pointers only link things together, they can stay
 // ordinary Ruby references.
 pub fn is_low(toks: &[Tok]) -> bool {
@@ -149,6 +152,7 @@ pub fn is_low(toks: &[Tok]) -> bool {
                     raw = raw || at(i + 2, "(") && at(i + 3, ")"); // a null one may be read and written
                 }
                 ";" => in_use = false,
+                "..." if i > 0 && at(i - 1, ":") => return true, // a VaList
                 _ => {}
             },
             T::Ident => {
@@ -1078,7 +1082,7 @@ impl Parser {
             return;
         }
         if attrs.has("global_allocator") {
-            die(self.line(), "a global allocator would have to see every allocation, but Ruby makes them its own way");
+            self.prog.allocator = Some(self.line()); // see `Gen::check_allocator`
         }
         let mut early = false;
         if let Some(section) = attrs.text("link_section") {
@@ -1132,10 +1136,10 @@ impl Parser {
                 }
                 self.eat("safe");
                 if self.is("static") {
-                    // Nothing in Ruby can reach it, which only matters if the program tries.
                     let mut c = self.const_def();
+                    let link = attrs.text("link_name").unwrap_or(c.name.clone());
                     c.name = self.define_value(&c.name);
-                    c.value = Some(self.mk(c.line, ExprKind::Macro("?extern static".to_string(), Vec::new())));
+                    c.value = Some(self.mk(c.line, ExprKind::Macro(format!("{}{}", FOREIGN, link), Vec::new())));
                     self.prog.consts.push(c);
                     continue;
                 }
@@ -1615,6 +1619,7 @@ impl Parser {
         let mut self_is_mut = false;
         let mut self_pinned = false;
         let mut params = Vec::new();
+        let mut rest = None;
         let mut self_ty: Option<Ty> = None;
         let outer = std::mem::replace(&mut self.impl_args, Some(Vec::new()));
         while !self.eat(")") {
@@ -1670,8 +1675,10 @@ impl Parser {
                 if named {
                     self.expect(":");
                 }
-                if self.is("...") {
-                    die(self.line(), "a function of your own that takes any number of arguments, as in C, is not supported (and not stable Rust yet)");
+                if self.eat("...") {
+                    rest = Some(pat); // a VaList
+                    self.eat(",");
+                    continue;
                 }
                 let ty = Some(self.ty());
                 params.push(ParamDef { pat, ty });
@@ -1714,7 +1721,7 @@ impl Parser {
         self.within = within;
         let closures = std::mem::replace(&mut self.written, written);
         let has_closure = self.closures > before;
-        FnDef { name, generics, wheres, self_kind, self_is_mut, params, ret, body, rb: String::new(), has_closure, closures, is_async, is_const, needs_sized, self_ty, self_pinned, line, foreign: self.in_dependency(), tracked: false, seen_in: None, col, path, at: String::new(), scope }
+        FnDef { name, generics, wheres, self_kind, self_is_mut, params, rest, ret, body, rb: String::new(), has_closure, closures, is_async, is_const, needs_sized, self_ty, self_pinned, line, foreign: self.in_dependency(), tracked: false, seen_in: None, col, path, at: String::new(), scope }
     }
 
     // What was read since `start`, if that has a function type in it.
@@ -2249,7 +2256,9 @@ impl Parser {
             if self.kind() == T::Ident && self.is_at(1, ":") {
                 self.pos += 2; // fn(word: &str)
             }
-            ps.push(self.ty());
+            if !self.eat("...") {
+                ps.push(self.ty());
+            }
             self.eat(",");
         }
         let ret = if self.eat("->") { self.ty() } else { unit() };

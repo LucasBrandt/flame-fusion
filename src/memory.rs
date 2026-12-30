@@ -343,6 +343,9 @@ impl Gen {
         match &e.kind {
             ExprKind::Path(p) => {
                 let n = self.expr(e);
+                if let Some(place) = n.strip_suffix(".v").filter(|n| n.starts_with("Rust.ffi_static(")) {
+                    return place.to_string();
+                }
                 if n == "me" || n == "self" || !by_cell {
                     let n = self.with_a_place(e, n);
                     return format!("Rust::Ptr.of({}, {})", n, ty);

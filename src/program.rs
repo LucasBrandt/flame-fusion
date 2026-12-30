@@ -979,6 +979,7 @@ impl Gen {
         self.starts = user.starts.clone();
         self.async_bodies = user.async_bodies.clone();
         self.const_blocks = user.const_blocks.clone();
+        self.check_allocator(user);
         self.find_clashes(user);
         self.register(prelude, false);
         self.register(user, true);
@@ -1137,6 +1138,14 @@ impl Gen {
     // Makes sure a constant gets compiled, and returns how to refer to it. An associated constant
     // is compiled once for every type that has it.
     pub fn const_ref(&mut self, key: &str, owner: Option<(ConstAt, Ty)>) -> String {
+        if let Some(ExprKind::Macro(what, _)) = self.cx.const_vals.get(key).map(|v| &v.kind) {
+            if let Some(name) = what.strip_prefix(crate::parser::FOREIGN).map(|n| n.to_string()) {
+                // Looked at wherever it is mentioned: C may change it.
+                self.wants_low = true;
+                let ty = self.cx.consts[key].clone();
+                return if self.cx.low { format!("Rust.ffi_static(\"{}\", {}).v", name, self.type_ref(&ty)) } else { "nil".to_string() };
+            }
+        }
         let at = key.rfind("::").map(|i| i + 2).unwrap_or(0);
         let mut id = key.to_string();
         let last = &if key[at..].starts_with(|c: char| c.is_uppercase()) { key[at..].to_string() } else { format!("N{}", &key[at..]) };

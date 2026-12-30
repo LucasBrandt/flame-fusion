@@ -208,6 +208,10 @@ impl Gen {
         } else {
             self.rv(b)
         };
+        if ["<", ">", "<=", ">="].contains(&op) && con_name(&t) == "fn" {
+            self.wants_low = true; // by their addresses
+            return format!("Rust::Ptr.code({}, Rust::T::Unit).addr {} Rust::Ptr.code({}, Rust::T::Unit).addr", x, op, y);
+        }
         let (x, y) = match (con_name(&self.ty(a)).as_str(), con_name(&self.ty(b)).as_str()) {
             ("Cow", "Cow") => (x, y),
             ("Cow", _) if op == "+" => (x, y),

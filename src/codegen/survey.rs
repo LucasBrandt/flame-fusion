@@ -253,7 +253,47 @@ const EMPTIES: [&str; 26] = [
 // And what the templates of all that can tell are made of.
 pub(super) const GROWS: [&str; 5] = ["Rust.capacity(", "Rust.raw_parts(", "Rust.list_from(", "Rust.string_from(", "Rust.spare("];
 
+// What a function of an allocator may call besides its own kind without anybody noticing.
+const UNNOTICED: [&str; 14] = ["size", "align", "is_null", "cast", "get", "as_ptr", "from_size_align_unchecked", "null_mut", "null", "max", "min", "eq", "unwrap_unchecked", "pad_to_align"];
+
+fn allocates(name: &str) -> bool {
+    ["alloc", "free", "calloc", "memalign"].iter().any(|w| name.contains(w))
+}
+
+// Does this do nothing but ask another allocator, or one written in C?
+fn passes_on(body: &Block) -> bool {
+    let mut only = true;
+    walk_block(body, &mut |e| only = only && match &e.kind {
+        ExprKind::Method(_, m, _, _) => allocates(m) || UNNOTICED.contains(&m.as_str()),
+        ExprKind::Call(f, _) => matches!(&f.kind, ExprKind::Path(p) if p.canon.last().is_some_and(|n| allocates(n) || UNNOTICED.contains(&n.rsplit("::").next().unwrap())) || p.canon.last().is_some_and(|n| n == "Some")),
+        ExprKind::Assign(_, _, _) | ExprKind::Format(_) | ExprKind::Macro(_, _) | ExprKind::Await(_) | ExprKind::Async(_, _) | ExprKind::Closure(_, _, _) | ExprKind::Loop(_, _) | ExprKind::While(_, _, _) => false,
+        _ => true,
+    });
+    only
+}
+
 impl Gen {
+    // Ruby allocates its own way. A global allocator that hands everything on to another one can stay where it is and
+    // is not asked; one that counts, say, would have to see all that std allocates.
+    pub fn check_allocator(&self, p: &Program) {
+        let Some(line) = p.allocator else { return };
+        let bodies = |name: &str| p.fns.iter().filter(|f| f.name.rsplit("::").next() == Some(name)).filter_map(|f| f.body.clone()).collect::<Vec<_>>();
+        for im in p.impls.iter().filter(|im| im.trait_ty.as_ref().is_some_and(|t| con_name(t) == "GlobalAlloc")) {
+            for body in im.fns.iter().filter_map(|f| f.body.as_ref()) {
+                // (And the helpers it has.)
+                let mut helpers = Vec::new();
+                walk_block(body, &mut |e| if let ExprKind::Call(f, _) = &e.kind {
+                    if let ExprKind::Path(p) = &f.kind {
+                        helpers.extend(bodies(p.canon.last().unwrap().rsplit("::").next().unwrap()));
+                    }
+                });
+                if !passes_on(body) || !helpers.iter().all(passes_on) {
+                    die(line, "a global allocator that does more than hand everything on to another one would have to see every allocation of std's, and Ruby makes them its own way");
+                }
+            }
+        }
+    }
+
     // Unless one of Ord and PartialOrd goes by the other, they may disagree, and std asks now this
     // one, now that one. The same goes for operators that are not made from partial_cmp and eq.
     pub(super) fn note_order(&mut self, t: &str, of: &str, fns: &[Rc<FnDef>]) {
@@ -499,7 +539,7 @@ impl Gen {
             is_async: false,
             is_const: false,
             needs_sized: false,
-            self_ty: None, self_pinned: false,
+            self_ty: None, self_pinned: false, rest: None,
             line: 0,
             foreign: false,
             scope: Within::default(),

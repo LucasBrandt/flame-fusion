@@ -505,6 +505,9 @@ impl Cx {
             let t = self.holes(&t);
             self.bind_pat(&p.pat, &t, RefKind::Move);
         }
+        if let Some(p) = &f.rest {
+            self.bind_pat(p, &con("std::VaList"), RefKind::Move);
+        }
         let declared = self.concrete(&s.ret);
         let mut ret = self.holes(&declared);
         if f.is_async {
