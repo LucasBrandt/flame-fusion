@@ -1,0 +1,12 @@
+Zero One(Tuple(1)) Zero
+Tuple(1)
+Unit
+Rec { a: 2 }
+Tuple(5)
+Unit
+Tuple(6)
+Unit St { x: 4 } One(1)
+Tuple(3) 9
+7 0 8
+[Tuple(1), Tuple(2)]
+Zero

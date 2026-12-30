@@ -1,0 +1,31 @@
+tt "string"suffix
+tt 1suffix
+tt 'c'suffix
+tt b"x"suffix
+tt 1.5suffix
+tt b'x'suffix
+tt r"raw"suffix
+tt r#"raw"#suffix
+tt c"c"suffix
+tt 0x1fsuffix
+tt 1_000zz
+tt 1.0f32
+tt 2f32
+tt 0b1u8
+many 2 "a" b
+many 3 1.foo
+many 2 "a"b"c"d
+lit "string"suffix
+lit 1suffix
+lit -1suffix
+lit 1.5suffix
+lit 'c'suffix
+1u8
+ab
+other "a"
+other "a"c
+tt 1e5zz
+tt 1.0e5zz
+tt 12_i32
+tt 1_
+tt 1u128x

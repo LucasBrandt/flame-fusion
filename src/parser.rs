@@ -2752,6 +2752,13 @@ impl Parser {
             self.mods.list[inner].since = self.next_id;
             if self.mods.scan(&self.toks, self.pos, end, inner) > 0 {
                 self.cur = inner;
+                let uses = |t: &Tok| t.kind == T::Ident && t.text == "use";
+                if self.toks[self.pos..end].iter().any(uses) && (!self.macros.is_empty() || self.toks[self.pos..end].iter().any(|t| t.text == "macro_rules")) {
+                    let toks = std::mem::take(&mut self.toks);
+                    self.lift_in_block(&toks, self.pos, end);
+                    self.toks = toks;
+                    self.forget_macros(mark);
+                }
             } else {
                 self.mods.list.pop();
             }
@@ -3750,6 +3757,13 @@ impl Parser {
                 let to = if name == "is" { Ty::Ref(Box::new(owner)) } else { Ty::RefMut(Box::new(owner)) };
                 let object = self.mk(line, ExprKind::Cast(boxed(x), to));
                 return self.mk(line, ExprKind::Method(boxed(object), name, gens, Vec::new()));
+            }
+            if matches!(&owner, Ty::Proj(_, _, _)) && of == "<>" && self.mods.variants.values().any(|v| v.contains(&name)) {
+                // `<Enum as Trait>::Item::Round` goes by an alias that nobody wrote.
+                let alias = format!("Item#{}", self.next_id);
+                self.prog.aliases.push(AliasDef { name: alias.clone(), generics: Vec::new(), lives: Vec::new(), ty: owner });
+                let segs = vec![alias, name];
+                return self.mk(line, ExprKind::Path(Path { segs: segs.clone(), canon: segs, gens, owner_gens, owner: None }));
             }
             let segs = vec![of, name];
             return self.mk(line, ExprKind::Path(Path { segs: segs.clone(), canon: segs, gens, owner_gens, owner: Some(owner) }));

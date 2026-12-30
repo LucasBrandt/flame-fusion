@@ -110,8 +110,14 @@ fn is(t: &Tok, s: &str) -> bool {
     t.text == s && t.kind == T::Punct
 }
 
-// Is it the same word, as it was written? `async` from a crate of 2015 is a name there, but no `r#async`.
+// Is it the same word, as it was written? `async` from a crate of 2015 is a name there, but no `r#async`; and `1.`, `r"a"` and `b'a'`
+// are not `1.0`, `"a"` and `97u8`.
 fn alike(a: &Tok, b: &Tok) -> bool {
+    if a.kind != T::Ident && a.kind != T::Punct && !(a.raw.is_empty() && b.raw.is_empty()) {
+        let number = a.kind == T::Int || a.kind == T::Float;
+        let written = |t: &Tok| if t.raw.is_empty() { format!("{}{}", t.text, t.suffix) } else { t.raw.clone() };
+        return a.kind == b.kind && if number || !a.raw.is_empty() && !b.raw.is_empty() { written(a) == written(b) } else { a.text == b.text };
+    }
     let written = |t: &Tok| if t.kind == T::Ident && !t.raw.is_empty() { t.raw.clone() } else { t.text.clone() };
     a.kind == b.kind && if a.kind == T::Ident && !(a.raw.is_empty() && b.raw.is_empty()) { written(a) == written(b) } else { a.text == b.text }
 }

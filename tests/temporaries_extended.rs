@@ -27,7 +27,6 @@ struct P(S, S);
 impl Drop for W2 { fn drop(&mut self) { println!("w2"); } }
 struct W2(S);
 fn pair(n: u32) -> (S, S) { (S(n), S(n + 1)) }
-#[test] fn t() {}
 pub fn more(flag: bool, o: Option<u32>) {
     println!("{} {}", ST.0, CO.0);
     let x = f(const { &temp(20) }); println!("20 {}", x.0);

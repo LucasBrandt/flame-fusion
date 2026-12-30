@@ -1,3 +1,5 @@
+// Loops and blocks inside others with the same label, and where each label is in scope.
+
 fn main() {
     'a: for outer in 0..5 {
         'a: for inner in { break 'a; 0..1 } {

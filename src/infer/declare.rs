@@ -455,7 +455,8 @@ impl Cx {
                 }
                 if let Some(a) = self.aliases.get(name) {
                     let body = self.alias_body(a, t, env);
-                    return if a.generics.is_empty() && !args.is_empty() { self.lower_in(&body, env) } else { self.lower_in(&body, &HashMap::new()) };
+                    // (One that nobody wrote may be about the `T` or `Self` of whoever uses it.)
+                    return if a.generics.is_empty() && (!args.is_empty() || name.starts_with("Item#")) { self.lower_in(&body, env) } else { self.lower_in(&body, &HashMap::new()) };
                 }
                 // (No guards: then Ruby finds the arm by one look into a table.)
                 match name.as_str() {

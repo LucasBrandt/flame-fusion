@@ -269,6 +269,10 @@ impl Lexer<'_> {
                 if n > 0 {
                     self.toks[n - 1].gap = from > end;
                 }
+                let read = &self.toks[n];
+                if (read.kind == T::Str && read.suffix != "///" || read.kind == T::Char || read.kind == T::Int && self.bytes[from] == b'b') && self.at_word(0) {
+                    self.word(); // `"12"px`, which only a macro can take: its `raw` says so
+                }
                 let col = if ascii { from - bol + 1 } else { self.src[bol..from].chars().count() + 1 };
                 let t = &mut self.toks[n];
                 t.col = col;

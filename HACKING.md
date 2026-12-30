@@ -382,7 +382,9 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   that everything that changed is noticed. Build scripts and macro crates are compiled side by side, each in a thread (`Plan#task`).
 - `$RUSTC` for build scripts is `bin/verneuil-rustc`, which knows its version and yes or no for a few snippets (`plain?`): autocfg asks
   whether there is a std, and crates leave half of themselves out if not. What a build script links (C or assembly, by the crate cc)
-  is not there at run time: `Rust.ffi` finds what the process itself has, and fails loudly on anything else.
+  is not there at run time: `Rust.ffi` finds what the process itself has, and fails loudly on anything else. C gets a copy of the memory that a
+  pointer leads to (`Foreigner`). A struct itself, which Fiddle cannot pass, goes by way of libffi (`ByValue`). Whoever has called C ends by C's `exit`,
+  which writes what C still has to print and calls what `atexit` was given.
 - What macros see is exact, because they can print it: `Tok.raw` and `Tok.gap` keep the spelling and
   spacing, brackets with the suffix `~` are groups nobody wrote, and `~0` are the ones only procedural
   macros get to see (`macros::EXACT`).

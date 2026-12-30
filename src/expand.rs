@@ -619,14 +619,8 @@ impl Parser {
                     continue;
                 }
                 "macro_rules" => {
-                    let mut def = toks[at..it.end].to_vec();
-                    words(&def, &mut self.words);
-                    def.push(punct("", line));
-                    let outer = std::mem::replace(&mut self.toks, def);
-                    let pos = std::mem::replace(&mut self.pos, 0);
-                    let name = self.macro_def();
-                    self.toks = outer;
-                    self.pos = pos;
+                    words(&toks[at..it.end], &mut self.words);
+                    let name = self.macro_def_in(toks, at, it.end);
                     if let Some(a) = attrs.get("macro_export") {
                         if a.args.iter().any(|t| t.text == "local_inner_macros") {
                             let last = self.macro_list.len() - 1;
@@ -651,21 +645,7 @@ impl Parser {
                 }
                 "use" => {
                     self.mods.scan_use(toks, it.name, self.cur, &Vec::new(), vis);
-                    // `pub(crate) use name;` and `use {name, other as third};` lift macros out of textual scope.
-                    let mut k = if is(toks, it.name, "{") { it.name + 1 } else { it.name };
-                    while k + 1 < it.end {
-                        let new = if is(toks, k + 1, "as") { k + 2 } else { k };
-                        if [";", ",", "}"].contains(&toks[new + 1].text.as_str()) {
-                            if let Some(id) = self.macros.get(&toks[k].text) {
-                                self.mods.list[self.cur].macros.insert(toks[new].text.clone(), *id);
-                            }
-                        }
-                        // On to the next one in the list.
-                        while k < it.end && !is(toks, k, ",") {
-                            k = if is(toks, k, "{") { group_end(toks, k) } else { k + 1 };
-                        }
-                        k += 1;
-                    }
+                    self.lift_used(toks, it.name, it.end);
                 }
                 "fn" | "impl" if self.rich_fns => {
                     self.walk_body(toks, at, it.end, place, out);
@@ -676,6 +656,78 @@ impl Parser {
             out.push(Part::Kept(at, it.end));
         }
         true
+    }
+
+    fn macro_def_in(&mut self, toks: &Vec<Tok>, at: usize, end: usize) -> String {
+        let mut def = toks[at..end].to_vec();
+        def.push(punct("", toks[at].line));
+        let outer = std::mem::replace(&mut self.toks, def);
+        let pos = std::mem::replace(&mut self.pos, 0);
+        let name = self.macro_def();
+        self.toks = outer;
+        self.pos = pos;
+        name
+    }
+
+    // `pub(crate) use name;` and `use {name, other as third};` lift macros out of textual scope.
+    fn lift_used(&mut self, toks: &Vec<Tok>, from: usize, end: usize) {
+        let mut k = if is(toks, from, "{") { from + 1 } else { from };
+        while k + 1 < end {
+            let new = if is(toks, k + 1, "as") { k + 2 } else { k };
+            if [";", ",", "}"].contains(&toks[new + 1].text.as_str()) {
+                if let Some(id) = self.macros.get(&toks[k].text) {
+                    self.mods.list[self.cur].macros.insert(toks[new].text.clone(), *id);
+                }
+            }
+            // On to the next one in the list.
+            while k < end && !is(toks, k, ",") {
+                k = if is(toks, k, "{") { group_end(toks, k) } else { k + 1 };
+            }
+            k += 1;
+        }
+    }
+
+    // The same for the items of a block, which may be used above the place where they are.
+    pub fn lift_in_block(&mut self, toks: &Vec<Tok>, from: usize, to: usize) {
+        let (mut i, mut start) = (from, true);
+        while i < to {
+            let mut attrs = Attrs::default();
+            if start && is(toks, i, "#") {
+                i = attrs.read(toks, i, &self.mods.crates[self.mods.krate].cfgs);
+            }
+            let at = visibility(toks, i).1;
+            let Some(it) = item_at(toks, at).filter(|_| start && toks[i].kind == T::Ident) else {
+                if toks[i].kind == T::Punct && ["(", "[", "{"].contains(&toks[i].text.as_str()) {
+                    let brace = is(toks, i, "{");
+                    i = group_end(toks, i);
+                    start = brace && !is(toks, i, ".") && !is(toks, i, "?");
+                } else {
+                    start = is(toks, i, ";");
+                    i += 1;
+                }
+                continue;
+            };
+            i = it.end;
+            if attrs.off {
+                continue;
+            }
+            match it.kind.as_str() {
+                "macro_rules" => {
+                    self.macro_def_in(toks, at, it.end);
+                }
+                "use" => self.lift_used(toks, it.name, it.end),
+                "mod" if is(toks, it.name + 1, "{") => {
+                    let (mark, inside) = (self.macro_log.len(), self.mods.child(self.cur, &toks[it.name].text));
+                    let outer = std::mem::replace(&mut self.cur, inside);
+                    self.lift_in_block(toks, it.name + 2, it.end - 1);
+                    self.cur = outer;
+                    if !attrs.has("macro_use") {
+                        self.forget_macros(mark);
+                    }
+                }
+                _ => {}
+            }
+        }
     }
 
     // Functions may have modules in them, and those files of their own: `fn f() { mod a { mod b; } }`. Or macros for everybody.
