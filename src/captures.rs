@@ -450,6 +450,27 @@ impl<'a> Finder<'a> {
             (_, PatKind::Bind(_, _, _, Some(y))) => self.covers(a, y),
             (_, PatKind::Or(list)) => list.iter().all(|y| self.covers(a, y)),
             (PatKind::Or(list), _) => list.iter().any(|x| self.covers(x, b)),
+            (PatKind::Lit(x), PatKind::Lit(y)) => same_value(x, y),
+            (PatKind::Range(x, y, to), PatKind::Range(v, w, up_to)) => {
+                let same = |a: &Option<Box<Expr>>, b: &Option<Box<Expr>>| match (a, b) {
+                    (Some(a), Some(b)) => same_value(a, b),
+                    _ => a.is_none() && b.is_none(),
+                };
+                to == up_to && same(x, v) && same(y, w)
+            }
+            (PatKind::Slice(xs), PatKind::Slice(ys)) => {
+                // An array has as many items as its type says, whatever a `..` stands for.
+                let Ty::Con(name, args) = self.ty_of(b) else { return false };
+                if name != "Array" {
+                    return false;
+                }
+                let (xs, ys) = (in_place(xs, size_of_array(&args)), in_place(ys, size_of_array(&args)));
+                xs.iter().zip(&ys).all(|(x, y)| match (x, y) {
+                    (None, _) => true,
+                    (Some(x), None) => self.always_fits(x),
+                    (Some(x), Some(y)) => self.covers(x, y),
+                })
+            }
             (PatKind::Ref(x), PatKind::Ref(y)) => self.covers(x, y),
             (PatKind::Tuple(xs), PatKind::Tuple(ys)) => all(xs, ys),
             (PatKind::TupleStruct(n, xs), PatKind::TupleStruct(m, ys)) => last(n) == last(m) && (xs.iter().all(|x| self.always_fits(x)) || all(xs, ys)),
@@ -808,7 +829,7 @@ impl<'a> Finder<'a> {
 
     // `[a, .., b]` for an array.
     fn elements(&mut self, p: &Held, args: &[Ty], items: &[Pat], below: Option<Use>) {
-        let size: usize = con_name(&args[1]).get(1..).and_then(|n| n.parse().ok()).unwrap_or(0);
+        let size = size_of_array(args);
         let mut at = 0;
         for x in items {
             let rest = match &x.kind {
@@ -878,6 +899,33 @@ impl<'a> Finder<'a> {
             PatKind::Or(list) => list.iter().for_each(|x| self.pattern(p, x, below)),
             _ => {}
         }
+    }
+}
+
+fn size_of_array(args: &[Ty]) -> usize {
+    con_name(&args[1]).get(1..).and_then(|n| n.parse().ok()).unwrap_or(0)
+}
+
+// The patterns for each item, None for those that are behind a `..`.
+fn in_place(items: &[Pat], size: usize) -> Vec<Option<&Pat>> {
+    let mut out = Vec::new();
+    for x in items {
+        if matches!(x.kind, PatKind::Rest) || matches!(&x.kind, PatKind::Bind(_, _, _, Some(s)) if matches!(s.kind, PatKind::Rest)) {
+            out.extend((0..(size + 1).saturating_sub(items.len())).map(|_| None));
+        } else {
+            out.push(Some(x));
+        }
+    }
+    out
+}
+
+// Two literals or constants in patterns, as far as one can see.
+fn same_value(a: &Expr, b: &Expr) -> bool {
+    match (&a.kind, &b.kind) {
+        (ExprKind::Path(p), ExprKind::Path(q)) => p.canon == q.canon,
+        (ExprKind::Unary(x, a), ExprKind::Unary(y, b)) => x == y && same_value(a, b),
+        (ExprKind::Int(_, _), ExprKind::Int(_, _)) => format!("{:?}", a.kind) == format!("{:?}", b.kind),
+        _ => false,
     }
 }
 
