@@ -1,0 +1,126 @@
+ok ()
+40750
+AlreadyExists Some(17) File exists (os error 17)
+NotFound Some(2) No such file or directory (os error 2)
+ok ()
+ok ()
+AlreadyExists Some(17) File exists (os error 17)
+NotADirectory Some(20) Not a directory (os error 20)
+ok ()
+ok ()
+000000 InvalidInput must specify at least one of read, write, or append access Some("old")
+000001 NotFound No such file or directory (os error 2) None
+000010 NotFound No such file or directory (os error 2) None
+000011 w Ok(4) p 4 r Ok(4) "new!" new! Some("new!")
+000100 NotFound No such file or directory (os error 2) None
+000101 NotFound No such file or directory (os error 2) None
+000110 w Ok(4) p 7 r Err(Some(9)) ""  Some("oldnew!")
+000111 NotFound No such file or directory (os error 2) None
+001000 InvalidInput creating or truncating a file requires write or append access None
+001001 InvalidInput creating or truncating a file requires write or append access Some("old")
+001010 NotFound No such file or directory (os error 2) None
+001011 NotFound No such file or directory (os error 2) None
+001100 InvalidInput append and truncate cannot both be enabled Some("old")
+001101 InvalidInput append and truncate cannot both be enabled None
+001110 InvalidInput append and truncate cannot both be enabled None
+001111 InvalidInput append and truncate cannot both be enabled Some("old")
+010000 InvalidInput creating or truncating a file requires write or append access None
+010001 InvalidInput creating or truncating a file requires write or append access None
+010010 w Ok(4) p 4 r Err(Some(9)) ""  Some("new!")
+010011 w Ok(4) p 4 r Ok(4) "new!" new! Some("new!")
+010100 w Ok(4) p 4 r Err(Some(9)) ""  Some("new!")
+010101 w Ok(4) p 7 r Ok(7) "oldnew!" oldnew! Some("oldnew!")
+010110 w Ok(4) p 4 r Err(Some(9)) ""  Some("new!")
+010111 w Ok(4) p 4 r Ok(4) "new!" new! Some("new!")
+011000 InvalidInput creating or truncating a file requires write or append access Some("old")
+011001 InvalidInput creating or truncating a file requires write or append access None
+011010 w Ok(4) p 4 r Err(Some(9)) ""  Some("new!")
+011011 w Ok(4) p 4 r Ok(4) "new!" new! Some("new!")
+011100 InvalidInput append and truncate cannot both be enabled None
+011101 InvalidInput append and truncate cannot both be enabled None
+011110 InvalidInput append and truncate cannot both be enabled Some("old")
+011111 InvalidInput append and truncate cannot both be enabled None
+100000 InvalidInput creating or truncating a file requires write or append access None
+100001 InvalidInput creating or truncating a file requires write or append access Some("old")
+100010 w Ok(4) p 4 r Err(Some(9)) ""  Some("new!")
+100011 w Ok(4) p 4 r Ok(4) "new!" new! Some("new!")
+100100 AlreadyExists File exists (os error 17) Some("old")
+100101 w Ok(4) p 4 r Ok(4) "new!" new! Some("new!")
+100110 w Ok(4) p 4 r Err(Some(9)) ""  Some("new!")
+100111 AlreadyExists File exists (os error 17) Some("old")
+101000 InvalidInput creating or truncating a file requires write or append access None
+101001 InvalidInput creating or truncating a file requires write or append access None
+101010 AlreadyExists File exists (os error 17) Some("old")
+101011 w Ok(4) p 4 r Ok(4) "new!" new! Some("new!")
+101100 w Ok(4) p 4 r Err(Some(9)) ""  Some("new!")
+101101 AlreadyExists File exists (os error 17) Some("old")
+101110 w Ok(4) p 4 r Err(Some(9)) ""  Some("new!")
+101111 w Ok(4) p 4 r Ok(4) "new!" new! Some("new!")
+110000 InvalidInput creating or truncating a file requires write or append access Some("old")
+110001 InvalidInput creating or truncating a file requires write or append access None
+110010 w Ok(4) p 4 r Err(Some(9)) ""  Some("new!")
+110011 AlreadyExists File exists (os error 17) Some("old")
+110100 w Ok(4) p 4 r Err(Some(9)) ""  Some("new!")
+110101 w Ok(4) p 4 r Ok(4) "new!" new! Some("new!")
+110110 AlreadyExists File exists (os error 17) Some("old")
+110111 w Ok(4) p 4 r Ok(4) "new!" new! Some("new!")
+111000 InvalidInput creating or truncating a file requires write or append access None
+111001 InvalidInput creating or truncating a file requires write or append access Some("old")
+111010 w Ok(4) p 4 r Err(Some(9)) ""  Some("new!")
+111011 w Ok(4) p 4 r Ok(4) "new!" new! Some("new!")
+111100 AlreadyExists File exists (os error 17) Some("old")
+111101 w Ok(4) p 4 r Ok(4) "new!" new! Some("new!")
+111110 w Ok(4) p 4 r Err(Some(9)) ""  Some("new!")
+111111 AlreadyExists File exists (os error 17) Some("old")
+100644
+ok 10
+ok 7 InvalidInput Some(22) Invalid argument (os error 22)
+ok 15 ok 1
+ok () ok 10
+ok 6 [0, 0] [0, 0, 0, 90, 0, 0, 0, 0, 0]
+ok 2 ok 1
+UnexpectedEof None failed to fill whole buffer ok ()
+ok () ok 16
+[48, 49, 97, 98] ok 0
+ok () [48, 49, 97, 98, 0, 0]
+ok 1
+IsADirectory Some(21) Is a directory (os error 21)
+IsADirectory Some(21) Is a directory (os error 21)
+AlreadyExists Some(17) File exists (os error 17) ok false
+2 true
+link false false true false | true true false true | ok true ok 6 ok "opt"
+dangling false false true false | false false false true | ok false NotFound Some(2) No such file or directory (os error 2) ok "nowhere"
+loop false false true false | false false false true | FilesystemLoop Some(62) Too many levels of symbolic links (os error 62) FilesystemLoop Some(62) Too many levels of symbolic links (os error 62) ok "loop"
+hard false true false false | true true false false | ok true ok 6 InvalidInput Some(22) Invalid argument (os error 22)
+a true false false false | true false true false | ok true ok 96 InvalidInput Some(22) Invalid argument (os error 22)
+opt false true false false | true true false false | ok true ok 6 InvalidInput Some(22) Invalid argument (os error 22)
+ok Some("opt")
+FilesystemLoop Some(62) Too many levels of symbolic links (os error 62) NotFound Some(2) No such file or directory (os error 2)
+DirectoryNotEmpty Some(66) Directory not empty (os error 66) NotADirectory Some(20) Not a directory (os error 20)
+PermissionDenied None permission denied NotFound Some(2) No such file or directory (os error 2)
+NotFound Some(2) No such file or directory (os error 2) ok ()
+NotFound Some(2) No such file or directory (os error 2) IsADirectory Some(21) Is a directory (os error 21)
+ok () true
+false Permissions(FilePermissions { mode: 0o100644 (-rw-r--r--) })
+100444 PermissionDenied Some(13) Permission denied (os error 13)
+100666 true
+104711
+ok 6 100711
+InvalidInput None the source path is neither a regular file nor a symlink to a regular file
+ok 6 104711
+NotFound Some(2) No such file or directory (os error 2) false
+ok 6
+{"a": (true, false), "café": (false, true), "copy": (false, true), "copy3": (false, true), "dangling": (false, false), "file": (false, true), "hard": (false, true), "loop": (false, false), "moved": (true, false), "opt": (false, true), "q": (true, false), "there": (false, true)}
+NotADirectory Some(20) Not a directory (os error 20) NotFound Some(2) No such file or directory (os error 2)
+Some(Ok(true)) true
+[] [111, 110, 101, 10, 116, 119, 111, 13, 10]
+14
+ok 4 "One\n"
+ok 4 ok ()
+["wo", "", "last"]
+[Ok("ok"), Err((InvalidData, "stream did not contain valid UTF-8")), Ok("more")]
+InvalidData None stream did not contain valid UTF-8
+"a\xFF\n"
+"/x\xFE/y" [RootDir, Normal("b"), ParentDir, Normal("c")]
+InvalidInput None file name contained an unexpected NUL byte
+false

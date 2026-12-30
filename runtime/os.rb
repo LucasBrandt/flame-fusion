@@ -823,7 +823,7 @@ module Rust
 
     def copy(from, to)
       try do
-        mode = File.stat(from.s).mode & 0o7777
+        mode = File.stat(from.s).mode & (OS == "macos" && !File.exist?(to.s) ? 0o1777 : 0o7777) # a new file there does not run as its owner
         n = IO.copy_stream(from.s, to.s)
         File.chmod(mode, to.s)
         File.stat(from.s).then { |st| File.utime(st.atime, st.mtime, to.s) } if OS == "macos" && File.file?(to.s)

@@ -1,0 +1,47 @@
+exit status: 44 "out\n" "err\n"
+exit status: 0 "0\n" ""
+signal: 9 (SIGKILL) None Some(9) false None false 9
+signal: 15 (SIGTERM) None Some(15) false None false 15
+exit status: 255 Some(255) None false None false 65280
+NotFound No such file or directory (os error 2)
+NotFound No such file or directory (os error 2)
+PermissionDenied Permission denied (os error 13)
+PermissionDenied Permission denied (os error 13)
+InvalidInput nul byte found in provided data
+InvalidInput nul byte found in provided data
+InvalidInput nul byte found in provided data
+NotFound No such file or directory (os error 2)
+exit status: 0 "a b c 2\n" ""
+exit status: 0 "1 2||\n" ""
+exit status: 0 "A=2\nZ=1\n" ""
+exit status: 0 "" ""
+exit status: 0 "found\n" ""
+NotFound No such file or directory (os error 2)
+true
+true true false
+None true
+"line 0\nline 1\nline 2\n"
+0 exit status: 0
+Some(ExitStatus(unix_wait_status(0, "exit status: 0"))) Ok(()) exit status: 0
+signal: 9 (SIGKILL) None Some(9) false None false 9 true
+Ok(())
+true
+300000 Ok(())
+800020
+Err(BrokenPipe)
+exit status: 0 "a\nb\n" "" exit status: 0
+exit status: 0 "1\n" "" exit status: 0 "1\n" ""
+exit status: 0 "" ""
+true
+continued (WIFCONTINUED) None None None
+0 exit status: 0 Some(0) None true None false 0
+256 exit status: 1 Some(1) None false None false 256
+65280 exit status: 255 Some(255) None false None false 65280
+9 signal: 9 (SIGKILL) None Some(9) false None false 9
+139 signal: 11 (SIGSEGV) (core dumped) None Some(11) false None true 139
+65535 stopped (not terminated) by signal: 255 None None false Some(255) false 65535
+65536 exit status: 0 Some(0) None false None false 65536
+-1 stopped (not terminated) by signal: -1 None None false Some(-1) false -1
+ExitStatus(unix_wait_status(0, "exit status: 0")) Output { status: ExitStatus(unix_wait_status(1792, "exit status: 7")), stdout: "", stderr: "" }
+""
+Kind(NotFound)

@@ -1,0 +1,53 @@
+Some("worker") true
+[Some("worker") x1]
+None true
+["-b true", "-a true"]
+[None ?]
+Err(7)
+Err("quiet")
+[Some("main") thread name may not contain interior null bytes: NulError(1, [97, 0, 98])]
+true
+3 ["n 4", "-local false"]
+(4, 9) [1, 2, 3, 4] 5
+[None inside]
+[Some("main") a scoped thread panicked]
+Err(Some("a scoped thread panicked"))
+[None seen]
+true
+[None held]
+true Err(2) Mutex { data: 2, poisoned: true, .. }
+2
+Ok(2) false
+Mutex { data: "<locked>", poisoned: false, .. } true
+10 true false
+[Some("main") reader]
+false
+[Some("main") writer]
+true RwLock { data: 5, poisoned: true, .. }
+Err(Empty) Ok(()) Err(TrySendError::Full(..))
+Ok(1) Ok(3)
+Ok(())
+true true
+["-one false", "-two false"]
+sending on a closed channel SendError { .. } "late"
+[0, 1, 2]
+0
+true
+Ok(9)
+3
+3 true
+3 false
+1
+1 true
+[Some("main") once]
+[Some("main") Once instance has previously been poisoned]
+true
+true
+true
+None Ok(()) Err("b") "a"
+OnceLock("a")
+true
+true
+Ok("awake") 1
+true
+Ok(1) Some("main")

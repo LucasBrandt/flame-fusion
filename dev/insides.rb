@@ -211,8 +211,12 @@ class Insides
     end
   end
 
+  # A kind of error that no program can name, among others that will do as well.
+  UNNAMED = /\b\w+\.kind\(\) == ErrorKind::Uncategorized\b/n
+
   # Attributes of the library's own become spaces, and so do doc comments, which may not stand before nothing.
   def bare(text)
+    text = text.gsub(UNNAMED, "false")
     src = tokens(text)
     [0, *src.map(&:to)].zip([*src.map(&:from), text.bytesize]) do |from, to|
       text[from...to] = text.byteslice(from, to - from).gsub(%r{//[/!][^\n]*}n) { |m| " " * m.bytesize } if to - from > 3

@@ -258,6 +258,10 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   Ruby for anything with traits, generics, drops or derived impls: the compiler already gets those
   right. The real std's source is in the `rust-src` component; read it for messages and edge cases.
 - std's traits from there (Read, Write, ...) only offer methods to programs that import them.
+- A method in there that the real type does not have is `pub(crate)`: then no program sees it, and one whose own trait has that name gets its own.
+- Whoever goes into raw file descriptors (`AsRawFd`, `OwnedFd`) finds in `Rust::Sys::KNOWN` what Ruby had for that number: a socket's timeouts, and
+  whether it waits. Ruby itself makes sockets non-blocking as it likes, so `fcntl` alone does not tell.
+- What a Command's `pre_exec` does runs in a fork of Ruby (`fork_first`), and so does `uid` and `gid`; everything else goes through `Process.spawn`.
 - A template may mention an argument twice, not at all, or out of order: `Gen::settled` then puts what is not
   just a name or a literal into variables first. A block in a template must not rely on names like `x` being
   free for arguments either; it sees to that too.
