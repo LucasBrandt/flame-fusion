@@ -498,7 +498,7 @@ impl Cx {
             if let ExprKind::Tuple(items) | ExprKind::Array(items, _) = &a.kind {
                 let got = self.infer(b);
                 if let Ty::Con(n, args) = self.shallow(&got) {
-                    let args = if n == "tuple" { args } else { vec![args[0].clone(); items.len()] };
+                    let args = if n == "tuple" || args.is_empty() { args } else { vec![args[0].clone(); items.len()] };
                     for (i, t) in items.iter().zip(&args) {
                         let blank = match &i.kind {
                             ExprKind::Path(p) => p.segs[0] == "_",

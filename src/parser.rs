@@ -2530,14 +2530,19 @@ impl Parser {
 
     // At an expression that ends with its last brace, where a statement or a match arm can?
     fn at_blocky(&self) -> bool {
-        let starts = self.kind() == T::Life || self.is("if") || self.is("match") || self.is("while") || self.is("const") && self.is_at(1, "{");
-        starts || self.is("loop") || self.is("for") || self.is("{") || self.is("unsafe")
+        let mut at = self.pos;
+        while self.toks[at].text == "(" && self.toks[at].suffix == "~" {
+            at += 1; // `$e`, which was given an `if`
+        }
+        let t = &self.toks[at];
+        ["if", "match", "while", "loop", "for", "{", "unsafe"].contains(&t.text.as_str()) || t.kind == T::Life || t.text == "const" && self.toks[at + 1].text == "{"
     }
 
     fn stmt_expr(&mut self) -> Expr {
         if self.at_blocky() {
+            let whole = self.toks[self.pos].suffix != "~";
             let e = self.primary();
-            if self.is(".") || self.is("?") {
+            if self.is(".") || self.is("?") || !whole && !block_like(&e) {
                 let line = e.line;
                 let p = self.postfix(e);
                 let lhs = self.binary_rest(p, 1);
