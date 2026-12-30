@@ -52,7 +52,7 @@ class Threads:
             own = s.yes(.6)
             how = s.c("thread::spawn", "thread::spawn", 'thread::Builder::new().name("nämed".into()).spawn')
             end = ".unwrap()" if "Builder" in how else ""
-            return f"let mut hs = vec![]; for k in 0..{m} {{ let l = Log::default(); let m = l.clone(); {'let own = (l.d(%d), l.d(%d));' % (n, n + 700) if own else ''} hs.push(({how}(move || {{ {s.c('l.say(&own.0);', 'let own = own;', 'drop(own.1);', 'let (a, _) = own;', '&own;') if own else ''} {s.work()} {s.result()} }}){end}, m)); }} " + s.c(
+            return f"let mut hs = vec![]; for k in 0..{m} {{ let l = Log::default(); let m = l.clone(); {'let own = (l.d(%d), l.d(%d));' % (n, n + 700) if own else ''} hs.push(({how}(move || {{ {'&own;' if own else ''} {s.c('l.say(&own.0);', 'let own = own;', 'drop(own.1);', 'let (a, _) = own;', '&own;') if own else ''} {s.work()} {s.result()} }}){end}, m)); }} " + s.c(
                 "for (h, m) in hs { let r = h.join(); m.show(\"t\"); done(r); m.show(\"after\"); }", "for (h, m) in hs.into_iter().rev() { done(h.join()); m.show(\"t\"); }", "let (hs, ms): (Vec<_>, Vec<_>) = hs.into_iter().unzip(); let rs: Vec<_> = hs.into_iter().map(|h| h.join()).collect(); for m in &ms { m.show(\"m\"); } for r in rs { done(r); } for m in &ms { m.show(\"end\"); }")
         if k < 5: # scoped
             joins = s.c("", 'let r = h.join(); m.show("j"); done(r);', "hs.push(h);")

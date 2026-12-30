@@ -432,11 +432,12 @@ impl Gen {
         }
         self.quiet = outer_quiet;
         self.back_to(known);
-        if self.cx.diverges(b) {
-            self.leaves_cuts(parted);
-        }
         lines.retain(|l| !l.is_empty());
-        self.close_scope(lines.join("\n"), false)
+        let text = self.close_scope(lines.join("\n"), false);
+        if self.cx.diverges(b) {
+            self.leaves_cuts(parted); // (Those of arrays from outside: for its own it is all one.)
+        }
+        text
     }
 
     // An expression standing where a block could: an arm, a closure body, an else branch.

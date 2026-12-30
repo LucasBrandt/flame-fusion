@@ -6,4 +6,5 @@ fn f(c: i32, p: bool) { let mut x = mk(0); if c == 1 { let [_, a, ..] = x; } x =
 fn g(c: i32, p: bool) { let x = mk(0); if c == 1 { let [_, a, ..] = x; if p { panic!() } return; } print!("| "); if p { panic!() } }
 fn h(c: i32, p: bool) { let mut x = mk(0); x = mk(5); let [_, a, ..] = x; x = mk(10); print!("| "); if p { panic!() } }
 fn i(c: i32, p: bool) { let x = mk(0); if p { panic!() } let [_, a, ..] = x; print!("| "); }
-fn main() { std::panic::set_hook(Box::new(|_| {})); for (n, f) in [f as fn(i32, bool), g, h, i].iter().enumerate() { for c in 0..3 { for p in [false, true] { print!("{n} {c} {p}: "); let r = std::panic::catch_unwind(|| f(c, p)); println!("{}", r.is_ok()); } } } }
+fn j(c: i32, p: bool) { { let x = mk(0); if c == 1 { let [_, a, ..] = x; } print!("| "); if p { panic!() } return; }; }
+fn main() { std::panic::set_hook(Box::new(|_| {})); for (n, f) in [f as fn(i32, bool), g, h, i, j].iter().enumerate() { for c in 0..3 { for p in [false, true] { print!("{n} {c} {p}: "); let r = std::panic::catch_unwind(|| f(c, p)); println!("{}", r.is_ok()); } } } }

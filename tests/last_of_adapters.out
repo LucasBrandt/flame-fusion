@@ -1,4 +1,6 @@
-chain().last(): ~0 ~5 Some(D(1)) ~1 |
+f ~1 f ~0 ~It f ~2 3 ~0 ~1 [0, 1]|
+~It ~2 f ~0 ~It f ~1 1 ~0 ~1 [0, 1]|
+~It chain().last(): ~0 ~5 Some(D(1)) ~1 |
 chain().fuse().last(): ~0 ~5 Some(D(1)) ~1 |
 chain().skip(1).last(): ~5 ~0 Some(D(1)) ~1 |
 chain().skip(0).last(): ~0 ~5 Some(D(1)) ~1 |

@@ -3398,6 +3398,7 @@ module Rust
       out, @peeked = @peeked, nil
       begin
         @it.back_each(&)
+        @it.release if @by_value # `rfold` has used it up before it comes to the one that was peeked at
         done = true
       rescue StandardError
         out = toss(out[0]) unless @by_value
