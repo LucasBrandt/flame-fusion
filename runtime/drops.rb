@@ -559,11 +559,27 @@ end
 
 class Tuple
   def deep_dup
-    made = []
-    each { |x| made << x.deep_dup }
-    Tuple.new(made)
+    return dup_each unless size == 2 || size == 3
+    a = self[0].deep_dup
+    i = 1
+    b = self[1].deep_dup
+    i = 2
+    size == 2 ? Tuple[a, b] : Tuple[a, b, self[2].deep_dup]
   rescue StandardError
-    Rust.drop_each(made.reverse)
+    Rust.drop_each([a, b][0, i.to_i].reverse)
+    raise
+  end
+
+  def dup_each
+    made = Tuple[*self]
+    i = 0
+    while i < made.size
+      made[i] = made[i].deep_dup
+      i += 1
+    end
+    made
+  rescue StandardError
+    Rust.drop_each(made[0, i].reverse)
     raise
   end
 end

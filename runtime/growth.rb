@@ -417,8 +417,12 @@ module Rust
           end
           first = kind == :deque
           k = Growth.kind(size)
+          cap = x.caps[k]
           items.each do |v|
-            x.room_for_more(x.size, items.hint[0] + 1, first) if first || x.caps[k] == x.size
+            if first || cap == x.size
+              x.room_for_more(x.size, items.hint[0] + 1, first)
+              cap = x.caps[k]
+            end
             first = false
             x << v
           end
