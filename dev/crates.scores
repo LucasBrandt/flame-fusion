@@ -1,4 +1,4 @@
-# 3985 of 4238 pass, 216 cut short, 37 fail
+# 3986 of 4238 pass, 216 cut short, 36 fail
 adler2               2.0.0         6 / 6
 anyhow               1.0.93       51 / 70   19 fail
     tests/test_boxed.rs test_boxed_str
@@ -83,8 +83,7 @@ slab                 0.4.9        45 / 45
 smallvec             1.13.2       63 / 63
 smol_str             0.3.2        22 / 24   2 cut
 strsim               0.11.1       96 / 96
-textwrap             0.16.1      138 / 139  1 fail
-    tests/version-numbers.rs test_readme_deps
+textwrap             0.16.1      139 / 139
 tinyvec              1.8.0        19 / 19
 unicode-segmentation 1.12.0       14 / 14
 unicode-width        0.2.0        32 / 33   1 cut
