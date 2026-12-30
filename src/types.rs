@@ -173,7 +173,8 @@ pub fn plainly(t: &Ty) -> Ty {
 // Without the marks that change nothing about how a type lies in memory.
 pub fn unnamed(t: &Ty) -> Ty {
     match t {
-        Ty::Con(n, args) if mark_of(n, args) == Mark::Quiet || ["Pin", "also", "atomic"].contains(&n.as_str()) => unnamed(&args[0]),
+        Ty::Con(_, args) if args.is_empty() => t.clone(),
+        Ty::Con(n, args) if mark_of(n, args) == Mark::Quiet || is_fine() && ["Pin", "also", "atomic"].contains(&n.as_str()) => unnamed(&args[0]),
         // The class of a `MapErr<B, fn(Box<dyn Error + Send>)>` is found by all that is said of the function.
         Ty::Fn(_, _) => t.clone(),
         _ => with_parts(t, &unnamed),
@@ -202,7 +203,7 @@ pub fn identity(t: &Ty) -> Ty {
 // A pointer without what only makes another type of it: in memory a `*const T` is a `*mut T`, and any function a function.
 pub fn as_laid(t: &Ty) -> Ty {
     match t {
-        Ty::Con(n, args) if n == "*ptr" || n == "dynfn" => con1(n, as_laid(&args[0])),
+        Ty::Con(n, args) if ["*ptr", "dynfn", "Future"].contains(&n.as_str()) => con1(n, as_laid(&args[0])),
         Ty::Fn(args, r) => Ty::Fn(args.clone(), Box::new(result_of(r))),
         _ => t.clone(),
     }
