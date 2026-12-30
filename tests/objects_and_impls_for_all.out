@@ -1,0 +1,6 @@
+1 i32 1 i32 default
+2 u8 2 u8
+2 2 dyn objects_and_impls_for_all::P
+1
+"x" alloc::boxed::Box<dyn objects_and_impls_for_all::P> "x" &str
+"x" alloc::boxed::Box<dyn objects_and_impls_for_all::P>

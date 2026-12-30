@@ -326,7 +326,7 @@ impl Cx {
         }
     }
 
-    pub(super) fn trait_reaches(&self, from: &str, to: &str) -> bool {
+    pub fn trait_reaches(&self, from: &str, to: &str) -> bool {
         if from == to || (to == "Iterator" && ["DoubleEndedIterator", "ExactSizeIterator"].contains(&from)) {
             return true;
         }

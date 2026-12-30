@@ -550,7 +550,7 @@ impl Gen {
         let rname = self.cx.rnames[c.sig].clone();
         let base = if own_impl && sig.user && rname.ends_with(|c: char| c.is_alphanumeric() || c == '_') && name.starts_with("dyn ") {
             format!("{}_on_{}", rname, if is_own(&c.self_ty) { "box" } else if of_box { "box_ref" } else { "ref" })
-        } else if self.cx.beside_table(c) {
+        } else if self.cx.beside_table(c) || self.is_for_all(c) && rname.ends_with(|c: char| c.is_alphanumeric() || c == '_') {
             format!("{}_on_{}", rname, label(&name)) // in Object, next to those of what is in the box
         } else {
             rname
@@ -587,6 +587,13 @@ impl Gen {
         });
         self.queue.push(id);
         id
+    }
+
+    // `impl<T: ?Sized> Tr for T`, for a `dyn Shape`: not what the object in there has by that name, unless Tr is in its table.
+    fn is_for_all(&self, c: &Callee) -> bool {
+        let sig = &self.cx.sigs[c.sig];
+        let object = con_name(&c.self_ty);
+        is_dyn(&c.self_ty) && sig.user && !sig.in_trait && !sig.trait_name.is_empty() && !is_dyn(&sig.self_ty) && !self.cx.trait_reaches(&object[4..], &sig.trait_name)
     }
 
     pub fn name_ref(&mut self, c: &Callee) -> String {

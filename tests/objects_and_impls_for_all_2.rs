@@ -1,0 +1,5 @@
+trait Shape { fn name(&self) -> String; } struct C; impl Shape for C { fn name(&self) -> String { "c".into() } } impl Shape for i32 { fn name(&self) -> String { "i".into() } }
+trait D { fn d(&self) -> String; fn e(&self) -> String { format!("e{}", self.d()) } } impl D for C { fn d(&self) -> String { "own C".into() } } impl D for dyn Shape { fn d(&self) -> String { format!("dyn {}", self.name()) } } impl D for i32 { fn d(&self) -> String { "own i".into() } }
+trait B { fn b(&self) -> String; } impl<T: Shape + ?Sized> B for T { fn b(&self) -> String { format!("{} of {}", self.name(), std::any::type_name::<T>().rsplit("::").next().unwrap()) } }
+fn g<T: D + ?Sized>(t: &T) -> String { format!("{}{}", t.d(), t.e()) } fn k<T: B + ?Sized>(t: &T) -> String { t.b() }
+fn main() { let s: Box<dyn Shape> = Box::new(C); println!("{} {} {}", C.d(), s.d(), s.e()); println!("{} {}", g(&C), g(&*s)); let i: &dyn Shape = &5; println!("{} {} {} {}", i.d(), i.e(), g(i), 5.d()); println!("{} {} {} {}", C.b(), s.b(), k(&*s), k(i)); println!("{} {}", 5.b(), i.b()); for x in [&C as &dyn Shape, &1] { println!("{} {} {}", x.name(), x.d(), x.b()); } }

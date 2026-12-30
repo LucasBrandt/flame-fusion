@@ -1,0 +1,7 @@
+2 dyn objects_and_impls_for_all_3::P 1 2 dyn objects_and_impls_for_all_3::P 1
+S(1) alloc::boxed::Box<dyn objects_and_impls_for_all_3::P> 16
+S(1) dyn objects_and_impls_for_all_3::P 4
+S(1) dyn objects_and_impls_for_all_3::P 4
+5 i32 4 S(1) objects_and_impls_for_all_3::S 4
+3
+"ab" str 2 [1, 2] [i32] 8

@@ -210,11 +210,13 @@ impl Cx {
     // The method `name` that `t` has through `Trait<args>`: an impl's own, else the default.
     pub fn select(&self, t: &Ty, tr: &str, args: &Vec<Ty>, name: &str) -> Option<usize> {
         let t = self.own(t);
+        // What `dyn Tr` does for Tr is up to the object, even if an `impl<T: ?Sized> Tr for T` is there for it too.
+        let object = matches!(&t, Ty::Con(n, of) if n.strip_prefix("dyn ") == Some(tr) && of.iter().map(show).eq(args.iter().map(show))) && self.is_user_trait(tr);
         let mut second = None; // `impl Tr for [X]`, asked about a Vec
         for key in keys_of(&t) {
             for id in self.under(&key, name) {
                 let s = &self.sigs[id];
-                if s.in_trait || s.trait_name != tr {
+                if s.in_trait || s.trait_name != tr || object {
                     continue;
                 }
                 let mut map = HashMap::new();
