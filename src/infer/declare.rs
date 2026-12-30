@@ -387,7 +387,7 @@ impl Cx {
     // Does a trait above this one come with that binding, `=Item`?
     fn supers_say(&self, tr: &str, binding: &str, depth: usize) -> bool {
         let Some(def) = self.traits.get(tr).filter(|_| depth < 8) else { return false };
-        def.supers.iter().any(|s| binding == "=Item" && b_item(s).is_some() || crate::program::con_args(s).iter().any(|a| con_name(a) == binding) || self.supers_say(&con_name(s), binding, depth + 1))
+        def.supers.iter().any(|s| binding == "=Item" && b_item(s).is_some() || payload(s).iter().any(|a| con_name(a) == binding) || self.supers_say(&con_name(s), binding, depth + 1))
     }
 
     // <base as of>::name, worked out if it can be.
