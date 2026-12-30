@@ -148,7 +148,6 @@ itertools tests/specializations.rs peek_nth_with_peek_nth
 itertools tests/specializations.rs peek_nth_with_peek_nth_mut
 itertools tests/specializations.rs permutations
 itertools tests/specializations.rs powerset
-itertools tests/specializations.rs put_back_n
 itertools tests/specializations.rs tuple_combinations
 itertools tests/specializations.rs tuple_windows
 itertools tests/specializations.rs tuples
@@ -156,7 +155,6 @@ itertools tests/specializations.rs unique
 itertools tests/specializations.rs unique_by
 itertools tests/specializations.rs update
 itertools tests/specializations.rs while_some
-itertools tests/specializations.rs with_position
 itertools tests/specializations.rs zip_eq
 itertools tests/specializations.rs zip_longest
 memchr src/lib.rs arch::aarch64::neon::memchr::tests::count_one
