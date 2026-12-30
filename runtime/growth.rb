@@ -20,6 +20,7 @@ module Rust
 
     # Only a VecDeque goes round. Nobody says which of the two an Array is, but some things only happen to one.
     def ring? = @ring
+    def as_ring = (@ring = true; self)
 
     def allot(caps, heads = ZERO) = (hold(caps); @heads = heads; self)
 
@@ -208,6 +209,19 @@ module Rust
 
     # The new Vec is where the old one was, so it is the old one.
     def reuse(items) = @a.equal?(items) ? items : @a.replace(items)
+
+    # A VecDeque takes over the buffer with what is left in it, wherever that begins.
+    def to_deque(_size, _align) = (from = @i; reuse(rest_array).allot(@caps, @caps.map { from }).as_ring)
+  end
+
+  # `into_iter()` of a VecDeque, which can become one again.
+  class DequeIter < ArrayIter
+    def initialize(array, size, _align) = (super(array, true); @caps, @heads, @item_size = array.caps, array.heads, size)
+    def to_deque(_size, _align)
+      from, rest = @i, rest_array
+      list = @a.equal?(rest) ? rest : @a.replace(rest)
+      list.allot(@caps, @caps.zip(@heads).map { |c, h| c == 0 ? 0 : (h + from) % c }).as_ring
+    end
   end
 
   class Iter
@@ -215,6 +229,8 @@ module Rust
     def source = nil
 
     # collect::<Vec<_>>(), for items of this size.
+    def to_deque(size, align) = to_vec(size, align)
+
     def to_vec(size, align)
       src = source
       return src.pass_on if equal?(src)

@@ -812,9 +812,9 @@ impl Gen {
     pub(super) fn into_items(&mut self, s: &str, t: &Ty) -> String {
         let own = strip(t);
         let n = con_name(&own);
-        if let (true, "Vec", Ty::Con(_, a)) = (self.asks_capacity, n.as_str(), t) {
+        if let (true, "Vec" | "VecDeque", Ty::Con(_, a)) = (self.asks_capacity, n.as_str(), t) {
             let (size, align) = self.bytes_of(&a[0]);
-            return self.owning(format!("Rust::VecIter.new({}, {}, {})", s, size, align), &con1("Iter", a[0].clone()));
+            return self.owning(format!("Rust::{}Iter.new({}, {}, {})", if n == "Vec" { "Vec" } else { "Deque" }, s, size, align), &con1("Iter", a[0].clone()));
         }
         if self.cx.is_user(&n) {
             if self.cx.has_impl(&own, "Iterator") || self.cx.only_by_mut(t) {

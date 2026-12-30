@@ -994,9 +994,9 @@ impl Gen {
                 };
                 return format!("Rust.extend({}, {}{})", r, items, kind);
             }
-            "into_iter" if self.asks_capacity && sig.owner == "Vec" && con_name(&recv_ty) == "Vec" && sig.self_kind == SelfKind::Value => {
+            "into_iter" if self.asks_capacity && ["Vec", "VecDeque"].contains(&sig.owner.as_str()) && con_name(&recv_ty) == sig.owner && sig.self_kind == SelfKind::Value => {
                 let (size, align) = self.bytes_of(&payload(&recv_ty)[0]);
-                return format!("Rust::VecIter.new({}, {}, {})", r, size, align);
+                return format!("Rust::{}Iter.new({}, {}, {})", if sig.owner == "Vec" { "Vec" } else { "Deque" }, r, size, align);
             }
             "clone_into" if self.asks_capacity && self.kind(&strip(&self.own_ty(&args[0]))) == Kind::InPlace && !self.needs_drop(&recv_ty) => {
                 let to = self.rv(&args[0]);
@@ -1377,6 +1377,7 @@ impl Gen {
                         "Rc" => "to_rc_of",
                         "BTreeSet" => "to_btree_set_of",
                         "BTreeMap" => "to_btree_map_of",
+                        "VecDeque" => "to_deque",
                         _ => "to_vec",
                     };
                     return format!("{}({}, {})", how, size, align);
