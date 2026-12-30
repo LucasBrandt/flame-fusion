@@ -1259,6 +1259,13 @@ impl Gen {
     pub(super) fn collector(&mut self, t: &Ty, item: &Ty, line: usize) -> String {
         if let Ty::Con(n, args) = t {
             let s = match n.as_str() {
+                "BTreeMap" | "BTreeSet" if self.loud_order && self.has_loud_order(&args[0]) => {
+                    self.trees = true;
+                    let item = if n == "BTreeMap" { tuple(args.clone()) } else { args[0].clone() };
+                    let (size, _) = self.bytes_of(&item);
+                    let name = if n == "BTreeMap" { "to_btree_map_by" } else { "to_btree_set_by" };
+                    return format!("{}({}, {}, {})", name, size, self.cx.is_copy(&item), !self.has_cells(&item));
+                }
                 "Vec" | "VecDeque" | "BinaryHeap" | "Rc" | "BTreeSet" | "BTreeMap" if self.asks_capacity => {
                     let item = if n == "BTreeMap" { tuple(args.clone()) } else if n == "Rc" { payload(&args[0])[0].clone() } else { args[0].clone() };
                     let (size, align) = self.bytes_of(&item);
@@ -1277,13 +1284,6 @@ impl Gen {
                     None if self.asks_capacity => if n == "HashMap" { "to_hash_map" } else { "to_hash_set" },
                     None => if n == "HashMap" { "to_h" } else { "to_set" },
                 },
-                "BTreeMap" | "BTreeSet" if self.loud_order && self.has_loud_order(&args[0]) => {
-                    self.trees = true;
-                    let item = if n == "BTreeMap" { tuple(args.clone()) } else { args[0].clone() };
-                    let (size, _) = self.bytes_of(&item);
-                    let name = if n == "BTreeMap" { "to_btree_map_by" } else { "to_btree_set_by" };
-                    return format!("{}({}, {}, {})", name, size, self.cx.is_copy(&item), !self.has_cells(&item));
-                }
                 "BTreeMap" => "to_btree_map",
                 "BTreeSet" => "to_btree_set",
                 "BinaryHeap" => "to_heap",

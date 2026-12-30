@@ -1592,8 +1592,12 @@ module Rust
       use_up { |x| lists.each_with_index { |list, i| list << x[i] } }
       Tuple.new(lists.zip(into).map { |list, how| gathered(list, how) })
     rescue StandardError
-      Rust.in_spite(lists.each_with_index.to_a) { |list, i| list.is_a?(Filled) ? Rust.drop(list.list) : Rust.drop_parts(list, @owned.is_a?(::Array) ? [@owned[i]] : true) } if @owned
+      drop_halves(lists) if @owned
       raise
+    end
+
+    def drop_halves(lists)
+      Rust.in_spite(lists.each_with_index.to_a) { |list, i| list.is_a?(Filled) ? Rust.drop(list.list) : Rust.drop_parts(list, @owned.is_a?(::Array) ? [@owned[i]] : true) }
     end
 
     def parts(how) = how.is_a?(Filled) ? how : []

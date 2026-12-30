@@ -229,6 +229,9 @@ module Rust
       Rust.fits(least, size)
       out = [first].allot(Growth::LEAST.map { |n| [n, least].max })
       Rust.extend(out, self, :vec, size)
+    rescue StandardError
+      Rust.in_spite(out) { |x| toss(x) } if out
+      raise
     end
 
     # `kind`: what String is collected from. Of several Strings, the first is reused.
@@ -268,6 +271,9 @@ module Rust
       end
       use_up { |x| lists.each_with_index { |l, i| l.is_a?(::Array) || l.is_a?(Filled) ? l << x[i] : l.insert(*x[i]) } }
       Tuple.new(into.zip(lists).map { |(how, *more), l| how.is_a?(Filled) ? how.list : how == :to_heap_of ? BinaryHeap.new(l) : (%i[to_vec to_hash_map to_hash_set].include?(how) ? l : Iter.of(l).public_send(how, *more)) })
+    rescue StandardError
+      drop_halves(lists) if lists && @owned
+      raise
     end
   end)
 
@@ -334,7 +340,12 @@ module Rust
           x
         when ::Array
           items = Rust.iter(items)
-          return x.concat(items.to_a) if items.trusted?
+          if items.trusted?
+            return x.concat(items.to_a) if items.hint[0] >= 1 << 60 # for its panic
+            x.room(x.size + items.hint[0])
+            items.for_each { |v| x << v }
+            return x
+          end
           first = kind == :deque
           k = Growth.kind(size)
           items.each do |v|
@@ -356,6 +367,9 @@ module Rust
           x
         else super
         end
+      rescue StandardError
+        items.release if items.is_a?(Iter)
+        raise
       end
     end)
 
