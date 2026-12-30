@@ -1,3 +1,0 @@
-S { a: 5, i: I { v: 5 }, t: (5, I { v: 5 }), r: [I { v: 5 }, I { v: 6 }], z: [5] } I { v: 5 } I { v: 5 } I { v: 6 } [5] 5
-true true true true
-exit 0

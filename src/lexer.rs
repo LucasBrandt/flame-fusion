@@ -277,11 +277,6 @@ impl Lexer<'_> {
                 let t = &mut self.toks[n];
                 t.col = col;
                 if t.kind != T::Ident && t.kind != T::Punct {
-                    // `"w"suf` is one token, which only a macro can take.
-                    if (t.kind == T::Str || t.kind == T::Char || t.suffix == "u8" && self.bytes[from] == b'b') && self.at_word(0) {
-                        self.word();
-                    }
-                    let t = &mut self.toks[n];
                     let number = t.kind == T::Int || t.kind == T::Float;
                     let odd = number && (self.pos - from != t.text.len() + t.suffix.len() || self.bytes[from] == b'b' || self.src[from..self.pos].contains('E'));
                     if odd || t.kind == T::Str || t.kind == T::Char {
