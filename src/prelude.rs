@@ -89,7 +89,7 @@ pub fn parse_std(src: String, low: bool) -> Parser {
 // Every name a method may be called by in this code.
 pub fn words(toks: &[Tok], out: &mut HashSet<String>) {
     for t in toks {
-        if t.kind == T::Ident {
+        if t.kind == T::Ident && !out.contains(&t.text) {
             out.insert(t.text.trim_start_matches("r#").to_string());
         }
     }

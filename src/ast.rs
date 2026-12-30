@@ -229,6 +229,7 @@ pub struct FnDef {
     pub scope: Within,
     pub early: usize, // for `type_name`: how many of its lifetimes rustc counts among its type arguments
     pub home: String, // the same: the path of the module that its impl is in
+    pub quiet: (usize, usize), // the ids of what is written in it, if no RefCell is borrowed there
 }
 
 // A closure or an `async` block that is there in the source.

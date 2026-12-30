@@ -834,14 +834,19 @@ fn is_word_byte(b: u8) -> bool {
 
 // Every word in the program counts, wherever it is.
 fn words_of(body: &str) -> HashSet<String> {
-    // `Rust.name` as one word: \u{1} keeps it together.
-    let marked = body.replace("Rust.", "\u{1}");
+    // `Rust.name` as one word: \u{1} keeps it together. And \u{2} stands before what comes after a colon.
+    let marked = body.replace("Rust.", "\u{1}").replace(':', " \u{2}");
     let once: HashSet<&str> = marked.split(&APART).collect(); // most words come up again and again
-    let mut out: HashSet<String> = once.into_iter().map(|w| if w.starts_with('\u{1}') { format!("Rust.{}", &w[1..]) } else { w.to_string() }).collect();
-    for rest in body.split(':').skip(1) {
-        let w = word_at(rest);
-        if !w.is_empty() {
-            out.insert(format!("Rust.{}", w));
+    let mut out = HashSet::new();
+    for w in once {
+        let name = w.trim_start_matches('\u{2}');
+        if let Some(name) = name.strip_prefix('\u{1}') {
+            out.insert(format!("Rust.{}", name));
+        } else {
+            if name.len() < w.len() && !name.is_empty() {
+                out.insert(format!("Rust.{}", name));
+            }
+            out.insert(name.to_string());
         }
     }
     out

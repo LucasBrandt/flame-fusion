@@ -134,6 +134,7 @@ pub struct Gen {
     destructors: bool, // the program has a Drop of its own
     pub tracked: bool, // in a #[track_caller] function, panics come from where the call was
     pub def_at: (usize, usize), // where the function being generated is
+    quiet_ids: (usize, usize), // see `FnDef::quiet`
     pub def_sig: usize,
     pub numbered: usize, // the last function whose closures have got their numbers
     pub passed: HashMap<usize, usize>, // functions given to something generic over them, by expression: see note_passed
@@ -383,6 +384,7 @@ impl Gen {
         self.unique = f.has_closure || f.is_async;
         self.tracked = self.is_tracked(c.sig);
         self.def_at = (f.line, f.col);
+        self.quiet_ids = f.quiet;
         self.def_sig = c.sig;
         let home = &self.cx.names.list[f.scope.home];
         self.unchecked = if sig.user { self.cx.names.crates[home.krate].wraps.unwrap_or(self.release) } else { self.release };

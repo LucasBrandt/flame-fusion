@@ -102,18 +102,27 @@ pub fn mentions(toks: &Vec<Tok>, wanted: &mut Vec<usize>) {
     let mut in_use = false;
     for i in 0..toks.len() {
         let t = &toks[i];
-        let name = match t.kind {
-            T::Punct => {
-                in_use = in_use && t.text != ";";
-                if t.text == "..." && i > 0 && toks[i - 1].text == ":" {
+        if t.kind == T::Punct {
+            match t.text.as_str() {
+                ";" => in_use = false,
+                "..." => if i > 0 && toks[i - 1].text == ":" {
                     wanted.extend(FILES.iter().position(|f| f.0 == "ffi").filter(|k| !wanted.contains(k))); // a VaList
-                }
-                continue;
+                },
+                _ => {}
             }
-            // c"text" is a std::ffi::CStr.
-            T::Str if t.suffix == "c" => "ffi",
+            continue;
+        }
+        let near = in_use || (i + 1 < toks.len() && toks[i + 1].text == "::");
+        let name = match t.kind {
             T::Ident => match t.text.as_str() {
-                "addr" | "map_addr" | "with_addr" | "expose_provenance" if i > 0 && toks[i - 1].text == "." => "num", // of a NonNull: a NonZero
+                // Of a NonNull: a NonZero.
+                "addr" | "map_addr" | "with_addr" | "expose_provenance" => if i > 0 && toks[i - 1].text == "." {
+                    "num"
+                } else if near {
+                    t.text.as_str()
+                } else {
+                    continue
+                },
                 "use" => {
                     in_use = true;
                     continue;
@@ -123,11 +132,18 @@ pub fn mentions(toks: &Vec<Tok>, wanted: &mut Vec<usize>) {
                 "Allocator" | "AllocError" | "Global" | "System" => "alloc",
                 "heap" => continue, // comes by itself, if at all: see `library_of`
                 "alloc" => continue, // mostly the crate, and of that std.rsi has the rest
-                _ if !in_use && !(i + 1 < toks.len() && toks[i + 1].text == "::") => continue,
                 // `hash_map::RandomState` lives in `hash` too.
-                "RandomState" | "DefaultHasher" => "hash",
-                name => name,
+                "RandomState" | "DefaultHasher" => if near { "hash" } else { continue },
+                _ => {
+                    // No file has a name with a capital letter.
+                    if !near || t.text.as_bytes()[0].is_ascii_uppercase() {
+                        continue;
+                    }
+                    t.text.as_str()
+                }
             },
+            // c"text" is a std::ffi::CStr.
+            T::Str => if t.suffix == "c" { "ffi" } else { continue },
             _ => continue,
         };
         if let Some(k) = FILES.iter().position(|f| f.0 == name) {

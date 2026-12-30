@@ -513,6 +513,7 @@ impl Gen {
             at: String::new(),
             early: 0,
             home: String::new(),
+            quiet: (0, 0),
         };
         let f = Rc::new(f);
         self.cx.open(&Vec::new(), &Ty::Param("Self".to_string()));

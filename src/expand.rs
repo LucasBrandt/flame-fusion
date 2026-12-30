@@ -393,6 +393,7 @@ impl Parser {
         let ran = self.run_attributes(&toks, self.pos);
         self.toks = toks;
         if let Ran::Made(made, end) = ran {
+            self.plain = false;
             self.toks.splice(self.pos..end, made);
             return true;
         }

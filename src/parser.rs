@@ -53,6 +53,8 @@ pub struct Parser {
     exporting: Vec<(String, String)>, // the functions of the impl at hand that the linker sees
     skipped: usize, // how many items `#[cfg]` took out of the last list
     pub dry: bool, // only measuring: declare nothing
+    pub plain: bool, // no item is declared in the block at hand
+    borrows: usize, // how many `x.borrow()` there have been
     pub sources: Vec<(usize, Vec<Tok>)>, // crates read and declared, dependencies first
     pub unresolved: Vec<(String, usize)>, // item macros the last walk could not find
     pub mods: Modules,
@@ -128,6 +130,14 @@ const LOW_FNS: [&str; 11] = [
     "size_of", "size_of_val", "align_of", "align_of_val", "min_align_of", "min_align_of_val", "transmute", "transmute_copy", "type_name", "type_name_of_val", "offset_of",
 ];
 
+// May an item start with this word? (Or `thread_local!`, or `pub`, which one of the others comes after.)
+fn starts_item(word: &str) -> bool {
+    match word {
+        "const" | "unsafe" | "async" | "extern" | "safe" | "default" | "union" | "fn" | "struct" | "enum" | "trait" | "mod" | "static" | "type" | "impl" | "use" | "macro_rules" | "thread_local" => true,
+        _ => false,
+    }
+}
+
 // Names that mean pointer arithmetic, but only if there are any pointers.
 const RAW: [&str; 24] = [
     "add", "sub", "offset", "offset_from", "read", "write", "cast", "swap", "replace", "as_ref", "as_mut", "eq", "addr", "copy_to", "copy_from", "copy",
@@ -136,6 +146,14 @@ const RAW: [&str; 24] = [
 
 // What stands for the value of a static that C has: `?extern static environ`.
 pub const FOREIGN: &str = "?extern static ";
+
+// Not one of the words that `is_low` is looking for.
+fn is_dull(word: &str) -> bool {
+    !(["use", "ptr", "union", "raw", "into_raw", "from_raw", "take", "map", "from_parts", "System", "Global"].contains(&word)
+        || ["wrapping_", "byte_", "into_raw_", "into_parts", "size_of", "align_of"].iter().any(|w| word.starts_with(w))
+        || RAW.contains(&word)
+        || LOW.contains(&word))
+}
 
 // Does this program look at memory? If its raw pointers only link things together, they can stay
 // ordinary Ruby references.
@@ -147,21 +165,39 @@ pub fn is_low(toks: &[Tok]) -> bool {
     let mut own: HashSet<&str> = HashSet::new();
     let mut named: Vec<&str> = Vec::new();
     let mut in_use = false;
+    // Most words mean nothing here, wherever they are but after `ptr::`.
+    let mut dull: HashSet<&str> = HashSet::new();
+    let mut after_ptr = 0;
     for i in 0..toks.len() {
         let word = toks[i].text.as_str();
-        match toks[i].kind {
+        let kind = toks[i].kind;
+        if kind == T::Ident && i != after_ptr {
+            if dull.contains(word) {
+                continue;
+            }
+            if is_dull(word) {
+                dull.insert(word);
+                continue;
+            }
+        }
+        match kind {
             T::Punct => match word {
-                "*" if at(i + 1, "const") || at(i + 1, "mut") => {
+                "*" => if at(i + 1, "const") || at(i + 1, "mut") {
                     pointers = true;
                     raw = raw || at(i + 2, "(") && at(i + 3, ")"); // a null one may be read and written
-                }
+                },
                 ";" => in_use = false,
-                "..." if i > 0 && at(i - 1, ":") => return true, // a VaList
+                "..." => if i > 0 && at(i - 1, ":") {
+                    return true; // a VaList
+                },
                 _ => {}
             },
             T::Ident => {
                 if word == "use" {
                     in_use = true;
+                }
+                if word == "ptr" && at(i + 1, "::") {
+                    after_ptr = i + 2;
                 }
                 pointers = pointers || (word == "ptr" && at(i + 1, "::"));
                 raw = raw || RAW.contains(&word) || word.starts_with("wrapping_") || word.starts_with("byte_");
@@ -593,6 +629,8 @@ impl Parser {
             mark_parents: HashMap::new(),
             skipped: 0,
             dry: false,
+            plain: false,
+            borrows: 0,
             sources: Vec::new(),
             unresolved: Vec::new(),
             call: Tok { col: 1, ..Tok::default() },
@@ -739,6 +777,7 @@ impl Parser {
         self.macro_log.clear();
         // One item at a time: every macro call in it moves all the tokens that come after.
         for piece in pieces(toks) {
+            self.plain = false;
             self.toks = piece;
             self.pos = 0;
             self.run();
@@ -973,6 +1012,12 @@ impl Parser {
         t.text == s && (t.kind == T::Punct || t.kind == T::Ident)
     }
 
+    // What `is` compares with, for whoever asks several times.
+    fn here(&self) -> &str {
+        let t = &self.toks[self.pos];
+        if t.kind == T::Punct || t.kind == T::Ident { &t.text } else { "" }
+    }
+
     fn kind_at(&self, n: usize) -> T {
         if self.pos + n < self.toks.len() { self.toks[self.pos + n].kind } else { T::Eof }
     }
@@ -1019,8 +1064,14 @@ impl Parser {
     }
 
     fn mk(&mut self, line: usize, kind: ExprKind) -> Expr {
+        if let ExprKind::Method(_, name, _, _) = &kind {
+            if name == "borrow" || name == "borrow_mut" {
+                self.borrows += 1;
+            }
+        }
+        let id = self.next_id;
         self.next_id += 1;
-        Expr { id: self.next_id - 1, line, kind }
+        Expr { id, line, kind }
     }
 
     // Which one of `written` this will be.
@@ -1682,6 +1733,7 @@ impl Parser {
 
     fn fn_here(&mut self, is_async: bool) -> FnDef {
         let line = self.line();
+        let (first_id, borrows) = (self.next_id, self.borrows);
         let is_const = self.is_const;
         let mut start = self.pos;
         while start > 0 && ["pub", "const", "async", "unsafe", "safe", "extern"].contains(&self.toks[start - 1].text.as_str()) {
@@ -1803,7 +1855,7 @@ impl Parser {
         self.within = within;
         let closures = std::mem::replace(&mut self.written, written);
         let has_closure = self.closures > before;
-        FnDef { name, generics, wheres, self_kind, self_is_mut, params, rest, ret, body, rb: String::new(), has_closure, closures, is_async, is_const, needs_sized, self_ty, self_pinned, line, foreign: self.in_dependency(), tracked: false, seen_in: None, col, path, at: String::new(), scope, early, home: String::new() }
+        FnDef { name, generics, wheres, self_kind, self_is_mut, params, rest, ret, body, rb: String::new(), has_closure, closures, is_async, is_const, needs_sized, self_ty, self_pinned, line, foreign: self.in_dependency(), tracked: false, seen_in: None, col, path, at: String::new(), scope, early, home: String::new(), quiet: if self.borrows == borrows { (first_id, self.next_id) } else { (0, 0) } }
     }
 
     // How long an object of this trait lasts at least, from the bounds that have been read since `start`.
@@ -2028,7 +2080,11 @@ impl Parser {
 
     // `Option<<T as Trait>::Item>`: the lexer sees one `<<` there, and `<-` in `At<-1>`.
     fn eat_lt(&mut self) -> bool {
-        if self.is("<<") || self.is("<-") {
+        let first = self.here();
+        if !first.starts_with('<') {
+            return false;
+        }
+        if first == "<<" || first == "<-" {
             self.split(self.pos, 1);
         }
         self.eat("<")
@@ -2677,10 +2733,15 @@ impl Parser {
         let mut tail = None;
         let mut loose = false; // the last statement is a block without a semicolon
         let outer = self.cur;
-        let end = group_end(&self.toks, self.pos - 1) - 1;
+        let hosts = !self.dry && self.mods.crates[self.mods.krate].hosts;
+        let plain = self.plain;
+        // Blocks in blocks in blocks: only the outermost is searched for items, if there are none.
+        let end = if plain { 0 } else { group_end(&self.toks, self.pos - 1) - 1 };
         let open = self.toks[self.pos - 1].krate;
         let mark = self.macro_log.len();
-        if !self.dry {
+        if !self.dry && !plain && !hosts && !self.toks[self.pos..end].iter().any(|t| t.kind == T::Ident && starts_item(&t.text)) {
+            self.plain = true;
+        } else if !self.dry && !plain {
             let inner = self.mods.add(outer, true, &self.mods.list[outer].path.clone());
             self.mods.list[inner].since = self.next_id;
             if self.mods.scan(&self.toks, self.pos, end, inner) > 0 {
@@ -2689,7 +2750,6 @@ impl Parser {
                 self.mods.list.pop();
             }
         }
-        let hosts = !self.dry && self.mods.crates[self.mods.krate].hosts;
         if hosts {
             self.block_attributes(outer, end);
         }
@@ -2788,6 +2848,7 @@ impl Parser {
             }
         }
         self.no_struct = saved;
+        self.plain = plain;
         self.cur = outer;
         self.forget_macros(mark);
         if let Some(e) = &tail {
@@ -2843,8 +2904,9 @@ impl Parser {
 
     pub fn expr(&mut self) -> Expr {
         let line = self.line();
-        if self.is("..") || self.is("..=") {
-            let incl = self.is("..=");
+        let first = self.here();
+        if first == ".." || first == "..=" {
+            let incl = first == "..=";
             self.pos += 1;
             let hi = self.range_end();
             return self.mk(line, ExprKind::Range(None, hi, incl));
@@ -2855,14 +2917,19 @@ impl Parser {
 
     // What binds less than any operator: ranges and assignments.
     fn expr_from(&mut self, line: usize, lhs: Expr) -> Expr {
-        if self.is("..") || self.is("..=") {
-            let incl = self.is("..=");
-            self.pos += 1;
-            let hi = self.range_end();
-            return self.mk(line, ExprKind::Range(Some(boxed(lhs)), hi, incl));
-        }
-        if self.kind() == T::Punct {
-            let op = self.toks[self.pos].text.clone();
+        let t = &self.toks[self.pos];
+        if t.kind == T::Punct {
+            // Mostly it is over here.
+            if [")", ";", ",", "}", "{"].contains(&t.text.as_str()) {
+                return lhs;
+            }
+            if t.text == ".." || t.text == "..=" {
+                let incl = t.text == "..=";
+                self.pos += 1;
+                let hi = self.range_end();
+                return self.mk(line, ExprKind::Range(Some(boxed(lhs)), hi, incl));
+            }
+            let op = t.text.clone();
             let compound = op.len() > 1 && op.ends_with('=') && binary_prec(&op[..op.len() - 1]) > 4;
             if op == "=" || compound {
                 self.pos += 1;
@@ -2935,21 +3002,22 @@ impl Parser {
     fn binary_rest(&mut self, first: Expr, min: usize) -> Expr {
         let mut lhs = first;
         loop {
-            if self.is("as") {
+            let t = &self.toks[self.pos];
+            if t.kind == T::Ident && t.text == "as" {
                 let line = self.line();
                 self.pos += 1;
                 let t = self.ty();
                 lhs = self.mk(line, ExprKind::Cast(boxed(lhs), t));
                 continue;
             }
-            if self.kind() != T::Punct {
+            if t.kind != T::Punct {
                 break;
             }
-            let op = self.toks[self.pos].text.clone();
-            let prec = binary_prec(&op);
+            let prec = binary_prec(&t.text);
             if prec == 0 || prec < min {
                 break;
             }
+            let op = t.text.clone();
             let line = self.line();
             self.pos += 1;
             let rhs = self.binary(prec + 1);
@@ -3011,10 +3079,14 @@ impl Parser {
     fn prefixed_expr(&mut self) -> Expr {
         let line = self.line();
         if self.kind() == T::Punct {
-            if self.is("..") || self.is("..=") {
+            let first = self.here();
+            if first == "(" || first == "{" || first == "|" {
+                return self.primary_after();
+            }
+            if first == ".." || first == "..=" {
                 return self.expr(); // `&..3`
             }
-            if self.is("&&") {
+            if first == "&&" {
                 self.split(self.pos, 1);
                 self.pos += 1;
                 let e = self.prefixed();
@@ -3037,6 +3109,10 @@ impl Parser {
                 return self.prefix(line, op, e);
             }
         }
+        self.primary_after()
+    }
+
+    fn primary_after(&mut self) -> Expr {
         let at = self.pos;
         let e = self.primary();
         // `(x.f())` is still blamed on the f, and a macro on itself.
@@ -3383,6 +3459,13 @@ impl Parser {
     fn primary_in(&mut self, label: String) -> Expr {
         let line = self.line();
         let kind = self.kind();
+        // Mostly it is just a name, and none of what follows here.
+        if kind == T::Ident && !self.is_at(1, "{") {
+            match self.toks[self.pos].text.as_str() {
+                "async" | "move" | "if" | "let" | "match" | "while" | "const" | "loop" | "for" | "break" | "continue" | "return" | "true" | "false" => {}
+                _ => return self.path_expr(line),
+            }
+        }
         if self.is("(") {
             let start = (self.toks[self.pos].line, self.toks[self.pos].col);
             self.pos += 1;
@@ -3400,13 +3483,6 @@ impl Parser {
         }
         if self.eat("[") {
             return self.array(line, false, "]");
-        }
-        // Mostly it is just a name, and none of what follows here.
-        if kind == T::Ident && !self.is_at(1, "{") {
-            match self.toks[self.pos].text.as_str() {
-                "async" | "move" | "if" | "let" | "match" | "while" | "const" | "loop" | "for" | "break" | "continue" | "return" | "true" | "false" => {}
-                _ => return self.path_expr(line),
-            }
         }
         if self.is_at(1, "{") {
             let _ = self.eat("unsafe") || self.eat("const");
@@ -3815,6 +3891,7 @@ impl Parser {
 
     // Puts `body` where the tokens up to `end` are.
     fn splice(&mut self, end: usize, body: Vec<Tok>, whole: bool) {
+        self.plain = false;
         let line = self.line();
         let tail = self.toks.split_off(end);
         self.toks.truncate(self.pos);

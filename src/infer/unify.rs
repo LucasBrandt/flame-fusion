@@ -197,10 +197,11 @@ impl Cx {
     // `inside` a struct, `Iter<&T, borrowed>` is an Iter<&T>: a struct is one type, whether or not its iterator is
     // known to own nothing.
     pub(super) fn exactly(&self, t: &Ty, inside: bool) -> Ty {
-        match self.root(t) {
+        let t = self.root(t);
+        match t {
             Ty::Con(n, args) => {
                 if args.is_empty() {
-                    return Ty::Con(n.clone(), Vec::new());
+                    return t.clone();
                 }
                 if n == "given" {
                     return self.exactly(&args[0], inside);

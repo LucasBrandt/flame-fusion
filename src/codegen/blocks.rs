@@ -242,6 +242,9 @@ impl Gen {
 
     // True if no two RefCell borrows can overlap while this expression runs.
     pub(super) fn is_quiet(&self, e: &Expr) -> bool {
+        if self.quiet_ids.0 <= e.id && e.id < self.quiet_ids.1 {
+            return true;
+        }
         // Only what borrows here will ever ask.
         let mut borrows = false;
         walk(e, &mut |x| {

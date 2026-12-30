@@ -73,7 +73,7 @@ pub enum Found {
 
 // `r#async` and, in a crate from 2015, `async` are one name.
 fn plain(name: &str) -> &str {
-    name.trim_start_matches("r#")
+    if name.starts_with("r#") { &name[2..] } else { name }
 }
 
 pub const STD_MODULES: [&str; 49] = [
