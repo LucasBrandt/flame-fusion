@@ -1,4 +1,4 @@
-# 4018 of 4238 pass, 215 cut short, 5 fail
+# 4022 of 4238 pass, 213 cut short, 3 fail
 adler2               2.0.0         6 / 6
 anyhow               1.0.93       70 / 70
 arrayvec             0.7.6        51 / 51
@@ -15,8 +15,7 @@ fixedbitset          0.5.7        62 / 62
 fnv                  1.0.7         1 / 1
 hashbrown            0.15.1      105 / 108  3 cut
 heck                 0.5.0       111 / 111
-hex                  0.4.3        15 / 16   1 fail
-    tests/version-number.rs test_readme_deps
+hex                  0.4.3        16 / 16
 httparse             1.9.5       356 / 356
 humantime            2.1.0        30 / 30
 ident_case           1.0.1         2 / 2
@@ -36,8 +35,7 @@ num-integer          0.1.46      126 / 126
 num-traits           0.2.19       67 / 67
 once_cell            1.20.2       66 / 67   1 cut
 oorandom             11.1.4        9 / 9
-pathfinding          4.11.0      195 / 202  6 cut, 1 fail
-    tests/aoc-2023-17.rs aoc_2023_17
+pathfinding          4.11.0      198 / 202  4 cut
 permutohedron        0.2.4         7 / 7
 petgraph             0.6.5       208 / 208
 rand_core            0.6.4         6 / 6
