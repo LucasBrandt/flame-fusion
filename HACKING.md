@@ -92,7 +92,15 @@ be, and names that the compiler looks for itself belong in `ASKED`.
 - `struct Buffer<N: Length<T>> { data: N::Array }`: `Cx::with_traits` notes at the declaration whose `Array` that is. Once N is
   a type, a projection without its trait is a guess.
 - An impl is found by the trait's name and not only by the method's: `std_trait_with(name)` says which of std's traits has it.
-- `x.into()` where several impls fit waits in `turned` until the function has been checked; then the first one that gives what is wanted is taken.
+- `x.into()` where several impls fit waits in `turned` until enough is known of what comes out (`solve_turned`), which may only be a pattern
+  it is matched with; at the end of the function the first one that fits is taken. An associated type waits as well
+  (`Pending::Assoc`) while an argument of its trait is open and more than one impl could be meant.
+- `x.name()` never means a function without a `self` (`Cx::dotted`), and operators need no trait in scope (`strict` is off for them).
+- A program may have a trait or type with any name of std's. `Parser::meet` gives it a name of its own if the compiler goes by that name
+  anywhere: whoever teaches the compiler another name of std's adds it there (`OPERATORS`, `GIVEN`, `FORMATS` in src/facts.rs).
+- An answer that is given up on must not look like a no. `Cx::fits` stops with a message after 2000 bounds that follow from each other;
+  when it said no after 40, an associated type quietly became a `()`.
+- The type of a `match` or `if` without a wanted type is that of the first branch, unless a later one is what it leads to: `led_by_later`.
 - To look for something inside a type or a pattern, use `has_inside`, `with_parts`, `Gen::leads_to` (through the fields of
   structs) and `Pat::has`. `Gen::remembered` keeps the answer by the name of the question: two questions must not share one.
 - `fn f() -> impl Shape`, where Shape is the program's, has one more type parameter, `impl#ret0`, which the caller
@@ -233,6 +241,9 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   the package itself in `target/verneuil`, with a `.stamp` of what they came from. The compiler tells it with `--notes FILE` which
   files and variables it read with `read_text`, `read_bytes` and `read_env` (nothing else may read any). `tests/rebuild.rb` checks
   that everything that changed is noticed. Build scripts and macro crates are compiled side by side, each in a thread (`Plan#task`).
+- `$RUSTC` for build scripts is `bin/verneuil-rustc`, which knows its version and yes or no for a few snippets (`plain?`): autocfg asks
+  whether there is a std, and crates leave half of themselves out if not. What a build script links (C or assembly, by the crate cc)
+  is not there at run time: `Rust.ffi` finds what the process itself has, and fails loudly on anything else.
 - What macros see is exact, because they can print it: `Tok.raw` and `Tok.gap` keep the spelling and
   spacing, brackets with the suffix `~` are groups nobody wrote, and `~0` are the ones only procedural
   macros get to see (`macros::EXACT`).

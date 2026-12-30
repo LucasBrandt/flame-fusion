@@ -104,6 +104,7 @@
 #   vinculum             rejected  compiling proc-macro-hack never ends
 #   toml-cli             rejected  cannot index into `String`, in toml_edit
 #   force-graph          right     0.1 s, natively 0.29 s
+# dev/wild.scores says how they do now. lambda-rlci needs assembly (crate psm, by way of pest and stacker), which cc assembles and nothing links.
 rosetta-24-game-solve:
   repo: Hoverbear/rust-rosetta
   commit: 34542ed573c4e8d02fa8ca06732b75fbec1a9cb8

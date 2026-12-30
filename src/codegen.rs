@@ -1037,6 +1037,11 @@ impl Gen {
         let texts: Vec<String> = values.iter().map(|x| self.kept_val(x)).collect();
         // The base comes last, if anybody can tell.
         let busy = base.as_ref().is_some_and(|b| !self.is_place(b) && self.disturbs(b)) && values.iter().any(|v| self.reads(v)) || base.as_ref().is_some_and(|b| !self.is_place(b)) && values.iter().any(|v| self.is_loud_body(v) || self.disturbs(v) || self.destructors && self.needs_drop(&self.own_ty(v)) && base.as_ref().is_some_and(|b| may_quit(b, &self.risky)));
+        // `P { a: x?, ..make() }`: without an a, nothing is made.
+        let busy = busy || base.as_ref().is_some_and(|b| {
+            let matters = !self.is_place(b) && (self.destructors && self.needs_drop(&t) || self.disturbs(b) || self.is_loud_body(b));
+            matters && values.iter().any(|v| may_quit(v, &self.risky))
+        });
         // `P { n: h.tick(), ..*h.at(1) }`, or `P { n: { p = q; 1 }, ..p }`
         let busy = busy || base.as_ref().is_some_and(|b| self.is_place(b) && values.iter().any(|v| self.disturbs(v) || !self.simple_place(b) && (self.reads(v) || self.is_loud_body(v))));
         let (mut values, mut texts) = (values, texts);

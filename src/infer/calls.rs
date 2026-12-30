@@ -805,7 +805,11 @@ impl Cx {
                 let t = strip(&self.tagged(a));
                 let targs: Vec<Ty> = p.owner_gens.iter().map(|t| self.lower(t)).collect();
                 if self.impls.contains_key(&named) && self.known(&t) {
-                    if let Some(id) = self.select(&t, &named, &targs, &last) {
+                    let mut ids = if targs.is_empty() && args.len() > 1 { self.lookup_all(&t, &last) } else { Vec::new() };
+                    ids.retain(|i| self.sigs[*i].user && self.sigs[*i].trait_name == named && !self.sigs[*i].in_trait);
+                    // `Mul::mul(v, 2.0)` and `Mul::mul(v, w)`: what follows says which.
+                    let id = if ids.len() > 1 { Some(self.pick(&t, &ids, &args[1..].to_vec(), line)) } else { self.select(&t, &named, &targs, &last) };
+                    if let Some(id) = id {
                         let i = self.inst(id, Some(self.shallow(&t)), &p.gens);
                         self.settle_bound(&i.callee, &Ty::Con(named, targs));
                         return i;
@@ -992,15 +996,16 @@ impl Cx {
                 };
                 return self.inst(any[0], recv, &p.gens);
             }
-            if let ("AsciiExt", Some(a)) = (real.as_str(), args.first()) {
-                // The old trait whose methods the types have for themselves now.
+            if let ("AsciiExt" | "Extend", Some(a)) = (real.as_str(), args.first()) {
+                // The old trait whose methods the types have for themselves now; and `Extend::extend(&mut list, more)`.
                 let t = strip(&self.shallow(a));
                 let ids = self.lookup(&t, &last);
                 if !ids.is_empty() {
-                    return self.inst(ids[0], Some(t), &p.gens);
+                    let id = if ids.len() > 1 { self.pick(&t, &ids, &args[1..].to_vec(), line) } else { ids[0] };
+                    return self.inst(id, Some(t), &p.gens);
                 }
             }
-            if real == "Iterator" || real == "IntoIterator" {
+            if ["Iterator", "IntoIterator", "DoubleEndedIterator", "ExactSizeIterator"].contains(&real.as_str()) {
                 let ids = self.under("Iter", &last);
                 if !ids.is_empty() {
                     let item = match args.first() {
@@ -1186,7 +1191,7 @@ impl Cx {
                 if !closure {
                     first.push(self.infer(&args[0]));
                 }
-                if let ([_, x], true, false) = (args.as_slice(), first.len() == 1 && (several || self.known_as(&t).is_some() || self.traits.get(named).is_some_and(|t| !t.generics.is_empty())), matches!(&args[args.len() - 1].kind, ExprKind::Closure(_, _, _))) {
+                if let ([_, x], true, false) = (args.as_slice(), first.len() == 1 && (self.impls.get(named).is_some_and(|l| l.len() > 1) || named == "Extend" || several || self.known_as(&t).is_some() || self.traits.get(named).is_some_and(|t| !t.generics.is_empty())), matches!(&args[args.len() - 1].kind, ExprKind::Closure(_, _, _))) {
                     first.push(self.infer(x));
                 }
             }

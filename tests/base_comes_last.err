@@ -1,0 +1,7 @@
+
+thread 'main' panicked at tests/base_comes_last.rs:18:110:
+index out of bounds: the len is 1 but the index is 3
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+thread 'main' panicked at tests/base_comes_last.rs:19:63:
+index out of bounds: the len is 1 but the index is 3
