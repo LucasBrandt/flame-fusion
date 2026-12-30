@@ -278,6 +278,7 @@ module Rust
     end
 
     def source = None
+    def description! = "description() is deprecated; use Display"
 
     def ref_at(name) = FieldRef.new(self, IVARS[name])
 
@@ -1344,7 +1345,7 @@ module Rust
   class DynError < Dyn
     def fmt_debug(f) = f.fmt(v, "?")
     def source = v.nil? ? None : v.source # a fmt::Error
-    def description = v.description
+    def description! = v.description!
   end
 
   # ---- iterators ----
@@ -5041,6 +5042,7 @@ module Rust
     def deep_dup = self
     def ==(other) = other.is_a?(StdError) && @dbg == other.dbg
     def source = None
+    def description! = "description() is deprecated; use Display"
     def eql?(other) = self == other
     def hash = @dbg.hash
   end
@@ -5124,7 +5126,7 @@ module Rust
   class Utf8Error < Struct
     fields :valid_up_to, :error_len
 
-    def description = "description() is deprecated; use Display"
+    def description! = "description() is deprecated; use Display"
 
     def fmt(f) = f.write_str(to_s) # never padded
     def to_s
@@ -6025,6 +6027,13 @@ module Rust
       Rust.drop(keeps) if keeps
       nil
     end
+  end
+
+  # A future that Ruby cannot change where it is, an enum, as a `dyn Future`: with the place.
+  class Placed < Future
+    def initialize(place) = @place = place
+    def poll(cx) = @place.v.poll(@place, cx)
+    def release = Rust.drop(@place)
   end
 
   class Context
@@ -8561,7 +8570,7 @@ class String
   def clamp(lo, hi) = lo <= hi ? super : Rust.panic_in("core/src/cmp.rs:1166:9", "assertion failed: min <= max")
   # As a `Box<dyn Error>`.
   def source = None
-  def description = self
+  def description! = "description() is deprecated; use Display"
 
   def deep_dup = dup
   def thaw = +self

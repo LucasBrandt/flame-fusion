@@ -57,6 +57,14 @@ pub fn leads_to_held(t: &Ty) -> bool {
     is_held(unborrowed(t))
 }
 
+// A `Pin<Box<T>>` that is told apart from a T is that Box, as far as Ruby knows.
+pub fn unpinned(t: &Ty) -> &Ty {
+    match t {
+        Ty::Con(n, args) if n == "Pin" && args.first().is_some_and(is_held) => &args[0],
+        _ => t,
+    }
+}
+
 // As the checker calls it.
 pub fn as_box(t: &Ty) -> Ty {
     match with_parts(t, &as_box) {

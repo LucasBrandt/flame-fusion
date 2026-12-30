@@ -489,6 +489,7 @@ pub fn iter_item(module: &str, name: &str, args: &Vec<Ty>) -> Option<Ty> {
                 "CharIndices" => tuple(vec![con("usize"), con("char")]),
                 "Bytes" => con("u8"),
                 "EncodeUtf16" => con("u16"),
+                "Utf8Chunks" => con("Utf8Chunk"),
                 "MatchIndices" | "RMatchIndices" => tuple(vec![con("usize"), string()]),
                 "Lines" | "LinesAny" | "Split" | "RSplit" | "SplitN" | "RSplitN" | "SplitTerminator" | "RSplitTerminator" => string(),
                 "SplitInclusive" | "SplitWhitespace" | "SplitAsciiWhitespace" | "Matches" | "RMatches" => string(),

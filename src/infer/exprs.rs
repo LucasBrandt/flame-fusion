@@ -79,7 +79,14 @@ impl Cx {
                 self.want = want;
                 let t = self.path(e, p);
                 self.want = None;
-                t
+                match &t {
+                    Ty::Fn(ps, r) if self.iter_kinds => Ty::Fn(ps.clone(), Box::new(self.kind_by_path(e, ps.first(), *r.clone()))),
+                    Ty::Con(n, of) if n == "fnitem" && self.iter_kinds => match &of[0] {
+                        Ty::Fn(ps, r) => Ty::Con(n.clone(), [vec![Ty::Fn(ps.clone(), Box::new(self.kind_by_path(e, ps.first(), *r.clone())))], of[1..].to_vec()].concat()),
+                        _ => t,
+                    },
+                    _ => t,
+                }
             }
             ExprKind::Unary(op, inner) => self.unary(e, op, inner),
             ExprKind::Ref(is_mut, inner) => {
@@ -91,7 +98,11 @@ impl Cx {
             ExprKind::Assign(op, a, b) => self.assign(e, op, a, b),
             ExprKind::Call(f, args) => {
                 self.want = want;
-                let t = self.call(e, f, args);
+                let mut t = self.call(e, f, args);
+                if self.iter_kinds {
+                    let on = args.first().map(|a| self.types[a.id].clone());
+                    t = self.kind_by_path(f, on.as_ref(), t);
+                }
                 if self.is_once(&self.types[f.id].clone()) {
                     self.once.insert(e.id);
                 }

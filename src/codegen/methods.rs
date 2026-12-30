@@ -227,7 +227,8 @@ impl Gen {
         }
         let own = if sig.user { &res.callee.self_ty } else { &res.recv };
         let at = self.stops(&self.own_ty(recv), &res.chain);
-        held_layers(&at[at.len() - 1].0).saturating_sub(held_layers(&self.cx.exact(own)))
+        let own = self.cx.exact(own);
+        held_layers(&at[at.len() - 1].0).saturating_sub(held_layers(unpinned(&own)))
     }
 
     fn cell(&mut self, recv: &Expr, res: &Res) -> String {
@@ -236,7 +237,9 @@ impl Gen {
             return self.cell_at(recv, &res.chain);
         }
         let s = self.hold(recv);
+        let outer = std::mem::replace(&mut self.writing, true);
         let s = self.follow(s, recv, &res.chain);
+        self.writing = outer;
         format!("{}{}", s, ".v".repeat(steps - 1))
     }
 
@@ -259,6 +262,9 @@ impl Gen {
                 let twin = self.twin(&s, &c, &t);
                 return twin.strip_suffix(".v").unwrap_or(&twin).to_string();
             }
+        }
+        if is_con(&holder, "ManuallyDrop") {
+            return format!("{}.ref_at(0)", atom(&s)); // a struct around it, in Ruby
         }
         s
     }
@@ -716,7 +722,9 @@ impl Gen {
             self.borrowing = outer;
             cell
         } else {
-            self.receiver(recv, &res, if only_reads { SelfKind::Shared } else { sig.self_kind })
+            // (`as_mut` of a Pin gives what is in it, but asks for the place of the Pin.)
+            let again = name == "as_mut" && sig.name == "get_mut" && res.chain.len() > 1;
+            self.receiver(recv, &res, if only_reads { SelfKind::Shared } else if again { SelfKind::Mut } else { sig.self_kind })
         };
         let fixed = if self.cx.low && (name == "as_ptr" || name == "as_ptr_range") { crate::memory::literal_bytes(recv) } else { None };
         let r = fixed.unwrap_or(r);

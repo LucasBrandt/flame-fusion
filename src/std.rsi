@@ -39,7 +39,7 @@ pub enum TrySendError<T> { Full(T), Disconnected(T) }
 pub enum GetDisjointMutError { IndexOutOfBounds, OverlappingIndices }
 pub enum TryRecvError { Empty, Disconnected }
 pub enum RecvTimeoutError { Timeout, Disconnected }
-pub trait Error { fn source(&self) -> Option<&dyn Error>; fn description(&self) -> &str; }
+pub trait Error { fn source(&self) -> Option<&dyn Error>; #[rb("$0.description!")] fn description(&self) -> &str; }
 pub struct Reverse<T>(T);
 pub struct PhantomData<T>;
 pub struct TypeId;
@@ -54,16 +54,16 @@ pub trait GlobalAlloc { fn alloc(&self, l: Layout) -> *mut u8; fn dealloc(&self,
 impl Any {
     #[rb("$1")] fn itself<T>(x: T) -> T;
     // The operators' own methods, `=`: written by Gen::arith.
-    #[rb("=+")] fn add<T>(&self, o: T) -> Self;
-    #[rb("=-")] fn sub<T>(&self, o: T) -> Self;
-    #[rb("=*")] fn mul<T>(&self, o: T) -> Self;
-    #[rb("=/")] fn div<T>(&self, o: T) -> Self;
-    #[rb("=%")] fn rem<T>(&self, o: T) -> Self;
-    #[rb("=&")] fn bitand<T>(&self, o: T) -> Self;
-    #[rb("=|")] fn bitor<T>(&self, o: T) -> Self;
-    #[rb("=^")] fn bitxor<T>(&self, o: T) -> Self;
-    #[rb("=<<")] fn shl<T>(&self, o: T) -> Self;
-    #[rb("=>>")] fn shr<T>(&self, o: T) -> Self;
+    #[rb("=+")] fn add<T>(self, o: T) -> Self;
+    #[rb("=-")] fn sub<T>(self, o: T) -> Self;
+    #[rb("=*")] fn mul<T>(self, o: T) -> Self;
+    #[rb("=/")] fn div<T>(self, o: T) -> Self;
+    #[rb("=%")] fn rem<T>(self, o: T) -> Self;
+    #[rb("=&")] fn bitand<T>(self, o: T) -> Self;
+    #[rb("=|")] fn bitor<T>(self, o: T) -> Self;
+    #[rb("=^")] fn bitxor<T>(self, o: T) -> Self;
+    #[rb("=<<")] fn shl<T>(self, o: T) -> Self;
+    #[rb("=>>")] fn shr<T>(self, o: T) -> Self;
     #[rb("=+=")] fn add_assign<T>(&mut self, o: T);
     #[rb("=-=")] fn sub_assign<T>(&mut self, o: T);
     #[rb("=*=")] fn mul_assign<T>(&mut self, o: T);
@@ -74,8 +74,8 @@ impl Any {
     #[rb("=^=")] fn bitxor_assign<T>(&mut self, o: T);
     #[rb("=<<=")] fn shl_assign<T>(&mut self, o: T);
     #[rb("=>>=")] fn shr_assign<T>(&mut self, o: T);
-    #[rb("=neg")] fn neg(&self) -> Self;
-    #[rb("=!")] fn not(&self) -> Self;
+    #[rb("=neg")] fn neg(self) -> Self;
+    #[rb("=!")] fn not(self) -> Self;
     #[rb("$0")] fn borrow(&self) -> &Self;
     #[rb("$0")] fn borrow_mut(&mut self) -> &mut Self;
     #[rb("Rust.assign($1, $0.deep_dup)")] fn clone_into<T>(&self, to: &mut T);
@@ -112,6 +112,20 @@ impl Any {
     fn type_id(&self) -> TypeId;
     #[rb("$D")] fn default() -> Self;
     #[rb("$1.parse(:$S)")] fn from_str(s: &str) -> Result<Self, <Self as FromStr>::Err>;
+}
+
+// What std has and nothing here says, and what is said elsewhere: see `Cx::beside`.
+impl Unlearned {
+    fn std_by_value(self);
+    fn std_by_ref(&self);
+    fn std_by_mut(&mut self);
+}
+
+impl Elsewhere {
+    fn into_iter(self);
+    fn std_by_value(self);
+    fn std_by_ref(&self);
+    fn std_by_mut(&mut self);
 }
 
 impl Ordering {

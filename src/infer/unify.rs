@@ -8,6 +8,13 @@ impl Cx {
         Ty::Var(self.bind.len() - 1)
     }
 
+    // `Two::B(ready(4))` as a `dyn Future<Output = u8>`: what the impl asks for says which number that is.
+    fn has_as(&mut self, t: &Ty, tr: &str) {
+        if self.is_user(&con_name(t)) && has_var(&self.resolved(t)) {
+            self.pending.push(Pending::Bound(t.clone(), con(tr)));
+        }
+    }
+
     pub(super) fn fresh(&mut self) -> Ty {
         self.fresh_kind('a')
     }
@@ -493,10 +500,12 @@ impl Cx {
                     if let Some(item) = self.item_of(&b) {
                         self.unify(&xs[0], &item);
                     }
+                    self.has_as(&b, "Iterator");
                 } else if n == "Future" {
                     if let Some(out) = self.project(&b, "Output", None) {
                         self.unify(&xs[0], &out);
                     }
+                    self.has_as(&b, "Future");
                 } else if self.assumed > 0 && (is_int(n) && is_int(m) || is_float(n) && is_float(m)) {
                     die(self.assumed, &format!("cannot tell yet that this number is of type `{}` or `{}`; add an annotation", n, m));
                 } else {

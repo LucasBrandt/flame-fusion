@@ -117,6 +117,9 @@ be, and names that the compiler looks for itself belong in `ASKED`.
   `std_own` finds what std's type has before a program's `impl Link for Arc<Io>` is asked. What a wanted `Rev<IntoIter<[T; 16]>>` is around tells the
   chain before `.rev()` its types (`wrapped_by`), for the adapters that `iter_ty` lists. `touch_all` makes no `poll` for types with more than two `&` around
   an argument, or an `Either` of pins would get one `&mut` more each time, without end: whoever calls it, or makes an object of it, has it made.
+  A type of the program's that leads to a Pin or a Box gives what those have (`search_method`), and `is_pins` is the same for programs with a trait that has such a name.
+- `Error::description` is `description!` in Ruby: many a struct has a field of that name, and whatever `Rust::Struct` defines hides a field's reader.
+- A `dyn Future` made of a value, an enum, is a `Rust::Placed`: its `poll` wants the place, which the enum itself cannot say. Everything else that has a `poll` is its own object.
 - `x.into()` where several impls fit waits in `turned` until enough is known of what comes out (`solve_turned`), which may only be a pattern
   it is matched with; at the end of the function the first one that fits is taken. An associated type waits as well
   (`Pending::Assoc`) while an argument of its trait is open and more than one impl could be meant.
@@ -313,6 +316,14 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
   and `lacks` (inherent ones), `trait_behind` (which trait a method of std.rsi belongs to, "?" if none) and `std_has` (which
   types have that trait). Whoever adds a method that stable Rust does not have there, or has by a trait, says so in one of them.
   `tests/own_names_by_*.rs` are tables of whose method it is, for 60 types; the names come from comparing all of std.rsi with rustc.
+  What std has and std.rsi does not say for that type is in `Cx::elsewhere` if some other place knows it (`deref`, `index`, a
+  `Box<str>`'s `into_string`), and in `UNLEARNED` if none does: there the call is an error that says so, and never the program's
+  method. Who teaches Verneuil such a method takes it out. The table comes from rustc itself, which was asked about every `fn` with
+  a `self` in rust-src (3000 names) for each of 338 types: `trait Own { fn NAME(&mut self) -> Mine; }`, an impl for the type, and
+  `let r: Mine = x.NAME();` is an error where std's comes first. What takes `self` in std must do so in std.rsi, too: it decides.
+- Which of std's iterators one is (`Cx::iter_kinds`: the third part of `Iter<T, _, slice::Iter>`) is only followed in programs that
+  have a trait with a method that only some iterators have (`OF_SOME_ITERS`). `with_kind` knows it from the method that made the
+  iterator, `kind_by_path` from a function. One without a kind is an `impl Iterator`, and has nothing but what all have.
 - What is private in src/std is private to the program as well; what the library's own files need is `pub(crate)`.
 - `Cx::compared` in src/facts.rs is which of std's types have a PartialEq or PartialOrd with another type. A derived one is with the type itself.
 - A library function that might throw values away has to be listed in `src/discards.rs`, or `dev/check`

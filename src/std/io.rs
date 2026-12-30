@@ -1046,6 +1046,7 @@ impl Write for VecDeque<u8> {
 #[rb("$1.v = $1.v.slice_mut($2..)")]
 fn skip_slices<T>(bufs: &mut &mut [T], n: usize);
 
+#[derive(Clone, Copy)]
 pub struct IoSlice<'a>(&'a [u8]);
 
 impl<'a> IoSlice<'a> {

@@ -511,7 +511,7 @@ impl Cx {
         let sig = &self.sigs[c.sig];
         match strip(&c.self_ty) {
             Ty::Con(n, _) if sig.in_trait && sig.user && self.traits.contains_key(&sig.trait_name) => {
-                n.strip_prefix("dyn ").is_some_and(|tr| self.traits.contains_key(tr) && !self.trait_reaches(tr, &sig.trait_name))
+                n.strip_prefix("dyn ").is_some_and(|tr| !self.trait_reaches(tr, &sig.trait_name))
             }
             _ => false,
         }
@@ -774,7 +774,7 @@ impl Cx {
             "IntoIter" if self.iterates_itself(&t) => Some(t.clone()),
             "Item" | "IntoIter" => {
                 let item = self.item_of(&t)?;
-                Some(if name == "Item" { item } else { con1("Iter", item) })
+                Some(if name == "Item" { item } else if self.iter_kinds { self.with_kind("", "into_iter", &t, con1("Iter", item)) } else { con1("Iter", item) })
             }
             "Error" if self.is_user(&con_name(&t)) => None,
             "Unsigned" => Some(con(&format!("u{}", &con_name(&t)[1..]))),

@@ -1,0 +1,102 @@
+on the way
+shared
+Some(4)
+on the way
+shared
+shared
+Some(5) Some(6)
+shared
+Some(4)
+shared
+true
+shared
+ab
+on the way
+on the way
+shared
+true
+Some(1)
+on the way
+on the way
+shared
+Some(6)
+shared
+Some(6)
+on the way
+S(2)
+on the way
+S's
+S(3)
+shared
+shared
+S's ref
+3 3
+on the way
+on the way
+None
+on the way
+[1, 2]
+shared
+2
+on the way
+[2]
+on the way
+on the way
+on the way
+10
+RefCell { value: 4 }
+on the way
+on the way
+Some(9)
+on the way
+Some(3)
+on the way
+on the way
+6
+on the way
+on the way
+[1, 1]
+on the way
+<8>
+on the way
+None
+on the way
+on the way
+on the way
+on the way
+<9>
+on the way
+on the way
+[4, 1]
+1
+on the way
+2
+on the way
+<6>
+3
+on the way
+4
+on the way
+5
+on the way
+<10>
+6
+on the way
+7
+on the way
+8
+on the way
+Some(2)
+on the way
+Some(3)
+on the way
+drop 1
+true
+on the way
+on the way
+4
+on the way
+7
+on the way
+7
+7

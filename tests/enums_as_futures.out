@@ -1,0 +1,58 @@
+B
+4
+B
+poll
+drop b
+B
+poll
+5
+A
+poll
+drop a
+A
+poll
+6
+poll
+poll
+drop in async
+poll
+1 3
+poll
+drop hidden
+poll
+9
+poll
+drop lent
+false
+true
+poll
+true
+true
+poll
+drop pinned
+false true
+poll
+drop boxed
+poll
+8
+poll
+drop later
+false
+--
+drop unpolled
+poll
+poll
+poll
+drop v
+1
+poll
+true
+poll
+drop awaited
+poll
+awaited
+3
+poll
+drop unpin
+false
+end

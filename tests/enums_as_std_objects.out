@@ -1,0 +1,39 @@
+iterator
+Some(1) Some(0) Some(100)
+[1, 2]
+Some(1) [0]
+A(0)
+Some(100) Some(51)
+error
+<4> A(4) Some(A(4))
+Err(B)
+any
+Some(A(3))
+read
+Ok(1) [66, 0, 0]
+"AWBC"
+C { n: 3 }
+[66, 67]
+write
+C { n: 5 }
+3
+seek
+6
+C { n: 6 }
+hasher
+1
+0
+C { n: 8 }
+fmt write
+Ok(()) Ok(())
+abc4x
+Err(Error)
+Err(Error)
+display
+<1> <1>
+C { n: 1 } C {
+    n: 1,
+}
+<1>
+Some(Some(0))
+Some(100)

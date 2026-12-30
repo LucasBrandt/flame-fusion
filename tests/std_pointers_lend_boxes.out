@@ -1,0 +1,15 @@
+RefCell { value: Some(4) } Some(5)
+RefCell { value: Some(4) } Some(5)
+true Some(4)
+4
+Some(5)
+true
+None
+[1, 2] 2
+None
+Some(9)
+Some(5)
+Some(6)
+Some(5)
+true
+Some(7)

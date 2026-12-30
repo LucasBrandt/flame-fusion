@@ -225,6 +225,12 @@ impl Cx {
                 finer(APART);
             }
         }
+        // A `Pin<Box<T>>` with impls of its own, where a Pin is no more than what is in it: that is a T then, and a Box itself.
+        let boxed_up = |t: &Ty| matches!(t, Ty::Con(n, args) if n == "Pin" && args.first().is_some_and(is_own));
+        if user && !tells_apart() && !is_lib(trait_name) && has_inside(self_ty, &boxed_up) {
+            self.for_boxed_pins.extend(im.fns.iter().map(|f| f.name.clone()));
+            self.for_boxed_pins.extend(self.traits.get(trait_name).iter().flat_map(|t| t.fns.iter().map(|f| f.name.clone())));
+        }
         for a in &info.assoc {
             self.with_assoc.entry(a.name.clone()).or_insert_with(Vec::new).push(info.clone());
         }
@@ -276,35 +282,38 @@ impl Cx {
         }
     }
 
-    // Which of std's iterators `name` of an `owner` gives. Where this does not know, nobody may ask: see `Gen::instance`.
+    // Which of std's iterators `name` of an `owner` gives, called on a `recv`. One without a kind is an `impl Iterator`,
+    // or a `dyn` one, or what comes out of a parameter: nobody can ask those for more. See `OF_SOME_ITERS`.
     pub(super) fn with_kind(&self, owner: &str, name: &str, recv: &Ty, r: Ty) -> Ty {
         // (What is in a Box stays there.)
         let Ty::Con(n, args) = self.own(&r) else { return r };
-        if n != "Iter" || args.len() > 2 {
+        if n != "Iter" || args.len() > 2 || self.is_written_as_param(recv) {
             return r;
         }
-        let from = self.shallow(recv);
-        let from = unborrowed(&from).clone();
-        let item = self.shallow(&args[0]);
+        // `into_iter` goes by the reference that is next to the list, and a slice has no other.
+        let mut from = self.shallow(recv);
+        let mut each = if is_slice(&from) && !is_own(&self.own(recv)) { "Iter" } else { "IntoIter" };
+        while let Ty::Ref(x) | Ty::RefMut(x) = &from {
+            each = if let Ty::Ref(_) = &from { "Iter" } else { "IterMut" };
+            from = self.shallow(x);
+        }
+        let made = camel(name);
+        let each = if name == "into_iter" { each } else { made.as_str() };
         let from_name = con_name(&from);
-        let each = match &item {
-            _ if name == "iter" || name == "iter_mut" => camel(name),
-            Ty::Ref(_) if name == "into_iter" => "Iter".to_string(), // or a Vec of references, by itself
-            Ty::RefMut(_) if name == "into_iter" => "IterMut".to_string(),
-            _ => camel(name),
-        };
-        let unsure = name == "into_iter" && matches!(&item, Ty::Ref(_) | Ty::RefMut(_)) && payload(&from).iter().any(|a| matches!(self.shallow(a), Ty::Ref(_) | Ty::RefMut(_) | Ty::Var(_)));
         let kind = match from_name.as_str() {
-            _ if unsure => return r,
-            "Iter" if name == "into_iter" || name == "clone" => match payload(&from).get(2) {
+            // (That is a `&mut` to it, and rustc looks for methods accordingly: see `Cx::contested_now`.)
+            "Iter" if name == "by_ref" => format!("&mut {}", payload(&from).get(2).map(con_name).unwrap_or_default()),
+            _ if owner == "iter" => format!("iter::{}", made),
+            "Iter" if ["into_iter", "clone"].contains(&name) => match payload(&from).get(2) {
                 Some(k) => con_name(k),
                 None => return r,
             },
-            "Iter" | "Range" | "RangeInclusive" | "RangeFrom" => format!("iter::{}", camel(name)),
-            "str" | "String" => format!("str::{}", camel(name)),
-            "Vec" | "Array" if each != "IntoIter" && name != "drain" => format!("slice::{}", each),
-            "Vec" if name == "drain" || !is_slice(&from) => format!("vec::{}", camel(name)),
-            "Array" => format!("array::{}", each),
+            "Iter" | "Range" | "RangeInclusive" | "RangeFrom" => format!("iter::{}", made),
+            "str" | "String" if name == "drain" => "string::Drain".to_string(),
+            "str" | "String" => format!("str::{}", made),
+            "Vec" if name == "drain" || each == "IntoIter" => format!("vec::{}", each),
+            "Array" if each == "IntoIter" => "array::IntoIter".to_string(),
+            "Vec" | "Array" => format!("slice::{}", each),
             "Option" => format!("option::{}", each),
             "Result" => format!("result::{}", each),
             "HashMap" => format!("hash_map::{}", each),
@@ -313,10 +322,19 @@ impl Cx {
             "BTreeSet" => format!("btree_set::{}", each),
             "VecDeque" => format!("vec_deque::{}", each),
             "LinkedList" => format!("linked_list::{}", each),
-            _ if owner == "Iter" => format!("iter::{}", camel(name)),
+            _ if owner == "Iter" => format!("iter::{}", made),
+            _ if matches!(&from, Ty::Con(_, _)) => format!("{}::{}", from_name.trim_start_matches("std::"), each),
             _ => return r,
         };
         Ty::Con(n.clone(), vec![args[0].clone(), args.get(1).cloned().unwrap_or(con("_")), con(&kind)])
+    }
+
+    // The same for what a path leads to, `str::chars`.
+    pub(super) fn kind_by_path(&self, f: &Expr, on: Option<&Ty>, r: Ty) -> Ty {
+        match self.calls.get(&f.id).map(|c| &self.sigs[c.sig]) {
+            Some(s) if !s.user => self.with_kind(&s.owner, &s.name, on.unwrap_or(&unit()), r),
+            _ => r,
+        }
     }
 
     pub fn lower(&self, t: &Ty) -> Ty {

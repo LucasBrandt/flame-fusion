@@ -1534,6 +1534,7 @@ impl Cx {
         let (x, by_mut) = match self.own(rt) {
             Ty::Ref(x) => (*x, false),
             Ty::RefMut(x) => (*x, true),
+            Ty::Con(n, of) if n == "Pin" => return self.stars(&of[0], is_mut), // (one that is told apart from what is in it)
             _ => return self.std_target(rt).filter(known).map(|t| vec![t]),
         };
         if !known(&x) || !by_mut && is_mut {

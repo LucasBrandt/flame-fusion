@@ -1,0 +1,6 @@
+ManuallyDrop { value: Some(3) } ManuallyDrop { value: None }
+ManuallyDrop { value: A }
+ManuallyDrop { value: B }
+6
+None
+Some(4)

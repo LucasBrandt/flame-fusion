@@ -969,7 +969,8 @@ impl Gen {
             return format!("{}({})", self.name_ref(c), args.join(", "));
         }
         let list = if args.is_empty() { String::new() } else { format!("({})", args.join(", ")) };
-        let class = self.class_ref(&if leads_to_held(&c.self_ty) { unborrowed(&c.self_ty).clone() } else { strip(&c.self_ty) });
+        let whole = unborrowed(unpinned(&c.self_ty));
+        let class = self.class_ref(&if is_held(whole) { whole.clone() } else { strip(&c.self_ty) });
         format!("{}.{}{}", class, self.name_ref(c), list)
     }
 

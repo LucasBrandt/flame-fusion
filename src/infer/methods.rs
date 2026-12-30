@@ -95,8 +95,8 @@ impl Cx {
         }
         let own = strip(&self.shallow(&rt));
         // (What follows about a name of std's is not about a method of the program's.)
-        let mine = self.is_contested_by(&rt, name);
-        if !mine && args.len() == 1 && (name == "index" || name == "index_mut") && ["Vec", "Array", "VecDeque", "String", "str", "HashMap", "BTreeMap"].contains(&con_name(&own).as_str()) && self.by_bound(&rt, name).is_none() && self.is_plain_index(&own, name, &args[0]) {
+        let (mine, theirs) = self.is_contested_by(&rt, name, e.line);
+        if !mine && args.len() == 1 && (name == "index" || name == "index_mut") && ["Vec", "Array", "VecDeque", "String", "str", "HashMap", "BTreeMap"].contains(&con_name(&own).as_str()) && (theirs || self.by_bound(&rt, name).is_none() && self.is_plain_index(&own, name, &args[0])) {
             // `list.index(i)`, with the trait in scope, is `&list[i]`.
             self.types.push(unit());
             let place = Expr { id: self.types.len() - 1, line: e.line, kind: ExprKind::Index(Box::new(recv.clone()), Box::new(args[0].clone())) };
@@ -119,6 +119,7 @@ impl Cx {
             }
         }
         let own_fmt = |cx: &Cx| cx.lookup_all(&strip(&cx.shallow(&rt)), "fmt").iter().any(|i| !FMT_TRAITS.contains(&cx.sigs[*i].trait_name.as_str()));
+        let mut by = rt.clone();
         let mut res = if !mine && name == "fmt" && (args.len() == 1 || own_fmt(self)) {
             self.find_fmt(e, &rt)
         } else {
@@ -127,7 +128,8 @@ impl Cx {
             let boxed = is_mark(&own, "Box") && is_slice(&self.shallow(&rt));
             // Not where the type is a parameter: `I: IntoIterator` is what it is in every edition.
             let refs = !mine && self.tag_of(&rt).is_none() && (edition < 2021 && is_mark(&own, "Array") || edition < 2024 && boxed);
-            if refs { self.find_method(&ref_to(rt.clone()), name, e.line) } else { self.find_method(&rt, name, e.line) }
+            if refs { by = ref_to(rt.clone()) }
+            self.find_method(&by, name, e.line)
         };
         if !self.sigs[res.callee.sig].user && self.sigs[res.callee.sig].owner == "Vec" {
             if crate::heap::OF_LISTS.contains(&name) && res.chain.iter().any(|t| is_con(&strip(&self.shallow(t)), "std::VecIn")) {
@@ -325,7 +327,7 @@ impl Cx {
         };
         let owner = sig.owner.clone();
         let r = if prelude && self.borrows_only(&res, name, args, &r) { Ty::Con("Iter".to_string(), vec![self.item_of(&r).unwrap(), con("borrowed")]) } else { r };
-        let r = if prelude && self.iter_kinds { self.with_kind(&owner, name, &res.recv, r) } else { r };
+        let r = if prelude && self.iter_kinds { self.with_kind(&owner, name, if name == "into_iter" { &by } else { &res.recv }, r) } else { r };
         self.res.insert(e.id, res);
         if name == "clone" && args.is_empty() && !mine {
             // A copy of a T is a T. (If that is a `&Box<X>`, only the reference is copied: so says what was found.)

@@ -1,0 +1,42 @@
+as_slice of std::vec::IntoIter<&'static i32> = vec![&1, &2].into_iter()
+as_slice of std::slice::Iter<'static, i32> = (&ONE).into_iter()
+as_slice of std::slice::Iter<'static, i32> = ONE.iter()
+as_slice of std::slice::Iter<'static, i32> = pass(ONE.iter())
+as_slice of std::slice::Iter<'static, &'static i32> = Box::leak(vec![&1].into_boxed_slice()).iter()
+as_str of std::str::Chars<'static> = chars("ab")
+as_str of std::str::Chars<'static> = "ab".chars().clone()
+as_str of Letters<'static> = "ab".chars()
+as_str of std::str::Chars<'static> = Some("ab".chars()).unwrap()
+as_slice of std::slice::Iter<'static, i32> = Default::default()
+peek of std::iter::Peekable<std::str::Chars<'static>> = "ab".chars().peekable()
+peek of std::iter::Peekable<std::vec::IntoIter<&'static i32>> = vec![&1].into_iter().peekable()
+as_slice of std::array::IntoIter<&'static i32, 2> = [&1, &2].into_iter()
+ours: as_slice of std::option::IntoIter<&'static i32> = Some(&1).into_iter()
+ours: as_slice of vec_deque::IntoIter<&'static i32> = VecDeque::from(vec![&1]).into_iter()
+as_str of std::str::CharIndices<'static> = "ab".char_indices()
+ours: as_str of std::iter::Rev<std::str::Chars<'static>> = "ab".chars().rev()
+"xy" [1] Some('z') [1, 2]
+[1, 2]
+[1, 2]
+[1, 2]
+[1, 2]
+"ours"
+"ours"
+"ours"
+"ours"
+["q"]
+Some(6) 0
+"xy" [5, 6]
+[7]
+["ab"]
+Some(5)
+[1] [1, 2]
+[1, 2]
+"ours"
+"ours"
+[3, 4]
+"ours"
+"ours"
+"ours"
+"ab" "ab"
+[1, 2] "ours"

@@ -1,0 +1,53 @@
+index of Vec<i32> by &mut self
+index of VecDeque<i32> by &mut self
+index of [i32; 2] by &mut self
+index of HashMap<i32, i32> by &mut self
+index of BTreeMap<i32, i32> by &mut self
+index of String by &mut self
+index of Rc<i32> by &mut self is ours
+index_mut of BTreeMap<i32, i32> by &mut self is ours
+index_mut of Vec<i32> by &self is ours
+index of Vec<i32> by self is ours
+hash of Vec<i32> by &mut self
+hash of i32 by &mut self
+hash of f64 by &mut self is ours
+hash of HashMap<i32, i32> by &mut self is ours
+hash of BTreeMap<i32, i32> by &mut self
+hash of E by &mut self
+hash of E by self is ours
+add of i32 by &self
+shl of u8 by &mut self
+add of String by &self
+neg of f64 by &self
+not of bool by &self
+sub of &'static i32 by &mut self
+add_assign of i32 by &self is ours
+add_assign of &'static mut i32 by &mut self
+bitand of HashSet<i32> by &mut self
+sub of BTreeSet<i32> by &mut self
+into_iter of &'static [i32] by &mut self
+into_iter of &'static Vec<i32> by &mut self
+into_iter of Box<[u8]> by &mut self
+into_iter of Box<[i32]> by self is ours
+downcast_ref of Box<dyn std::any::Any> by self is ours
+as_mut of std::ptr::NonNull<i32> by &self is ours
+into_vec of Box<[i32]> by &mut self
+into_string of Box<str> by &mut self
+clone of Box<str> by &mut self
+deref of Box<i32> by &mut self
+deref of Arc<i32> by &mut self
+clone of Arc<i32> by &mut self
+count of Box<dyn Iterator<Item = i32>> by &mut self
+to_string of Box<dyn Error> by &mut self
+upgrade of std::sync::Weak<i32> by &mut self
+upgrade of std::rc::Weak<i32> by &mut self
+source of E by &mut self
+to_string of E by &mut self
+clone of IoSlice<'static> by &mut self
+count of std::str::Utf8Chunks<'static> by &mut self
+to_string of std::str::EscapeDebug<'static> by &mut self
+to_string of std::slice::EscapeAscii<'static> by &mut self
+5
+-2
+true E! true Some(E(2))
+ours

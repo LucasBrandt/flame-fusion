@@ -557,12 +557,14 @@ impl Modules {
         for g in module.globs.iter().filter(|g| by == m || self.reaches(by, m, g.vis)) {
             if let Some(target) = self.module(m, &g.path) {
                 self.gather_traits(by, target, seen, out);
-            } else if g.path.len() == 2 && ["std", "core", "alloc"].contains(&g.path[0].as_str()) {
+            }
+            if g.path.len() == 2 && ["std", "core", "alloc"].contains(&g.path[0].as_str()) {
                 // No file declares these either.
                 let has: &[&str] = match g.path[1].as_str() {
-                    "ops" => &["Deref", "DerefMut", "Index", "IndexMut", "Neg", "Not", "Add", "Sub", "Mul", "Div", "Rem", "BitAnd", "BitOr", "BitXor", "Shl", "Shr", "RangeBounds"],
+                    "ops" => &["Deref", "DerefMut", "Index", "IndexMut", "Neg", "Not", "Add", "Sub", "Mul", "Div", "Rem", "BitAnd", "BitOr", "BitXor", "Shl", "Shr", "RangeBounds", "AddAssign", "SubAssign", "MulAssign", "DivAssign", "RemAssign", "BitAndAssign", "BitOrAssign", "BitXorAssign", "ShlAssign", "ShrAssign"],
                     "borrow" => &["Borrow", "BorrowMut"],
                     "any" => &["Any"],
+                    "hash" => &["Hash"],
                     _ => &[],
                 };
                 out.extend(has.iter().map(|t| t.to_string()));

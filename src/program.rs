@@ -420,6 +420,7 @@ impl Gen {
             ("Iterator", "next") => "next".to_string(),
             // `impl Iterator for &mut Words`
             ("Iterator" | "DoubleEndedIterator" | "ExactSizeIterator", _) if by_ref && self.cx.is_user(owner.trim_start_matches("&mut ")) => method_ident(&f.name),
+            ("Error", "description") => "description!".to_string(), // many have a field of that name
             ("Error", _) | ("Ord", "cmp") | ("PartialOrd", "partial_cmp") => f.name.clone(),
             ("PartialEq", "ne") if on_user => "!=".to_string(),
             ("PartialOrd", "lt") if on_user => "<".to_string(),
@@ -540,7 +541,15 @@ impl Gen {
         if sig.in_trait || sig.trait_name.is_empty() {
             return;
         }
-        for i in self.cx.under(&sig.owner, &sig.name) {
+        let all = self.cx.under(&sig.owner, &sig.name);
+        for i in self.cx.impls.get(&sig.trait_name).into_iter().flatten() {
+            // One that leaves this method to the trait does something else.
+            let twin = i.user && name_in(&i.self_ty) == name_in(&sig.self_ty) && (i.self_ty != sig.self_ty || i.args != sig.trait_args) && alike(&i.self_ty, &i.args, self.cx.low) == alike(&sig.self_ty, &sig.trait_args, self.cx.low);
+            if twin && !all.iter().any(|s| self.cx.sigs[*s].trait_name == sig.trait_name && self.cx.sigs[*s].self_ty == i.self_ty && self.cx.sigs[*s].trait_args == i.args) {
+                finer(APART);
+            }
+        }
+        for i in all {
             let s = &self.cx.sigs[i];
             if i != id && !s.in_trait && s.trait_name == sig.trait_name && alike(&s.self_ty, &s.trait_args, self.cx.low) == alike(&sig.self_ty, &sig.trait_args, self.cx.low) && (self.gist(i) != self.gist(id) || alike(&s.ret, &s.params, self.cx.low) != alike(&sig.ret, &sig.params, self.cx.low)) && !self.passes_on(i) && !self.passes_on(id) {
                 finer(APART);
@@ -615,7 +624,7 @@ impl Gen {
         } else if !in_cell.is_empty() {
             // `impl Trait for &T`, where a reference to a number is a place: whatever that is.
             ("Rust::Cellular".to_string(), show(&own))
-        } else if leads_to_held(&c.self_ty) {
+        } else if leads_to_held(unpinned(&c.self_ty)) {
             (self.core_home(HELD), show(&own))
         } else if self.cx.is_user(&name) {
             (name, self.args_in(&own))
@@ -1832,7 +1841,7 @@ impl Gen {
                 if generics.contains(&of) {
                     out.all.push(line.clone());
                 }
-                if leads_to_held(&self.cx.exact(&im.self_ty)) {
+                if leads_to_held(unpinned(&self.cx.exact(&im.self_ty))) {
                     out.by_name.entry(HELD.to_string()).or_insert_with(Vec::new).push(line.clone());
                 }
                 out.by_name.entry(of).or_insert_with(Vec::new).push(line);

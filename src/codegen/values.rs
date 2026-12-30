@@ -779,8 +779,17 @@ impl Gen {
         }
         if name == "Future" && con_name(&h) != "Future" {
             // (`touch_all` leaves this to whoever makes an object of one that is made of many references.)
-            if let Some(c) = self.cx.callee(&strip(&h), "poll", &Vec::new()) {
+            let own = strip(&h);
+            if let Some(c) = self.cx.callee(&own, "poll", &Vec::new()) {
                 self.instance(&c);
+                if self.uses_me(&c) && !self.takes_cell(&c) {
+                    // An enum, whose `poll` wants the place where it is.
+                    return match layers(&h) {
+                        0 => format!("Rust::Placed.new(Rust::Cell.new({}))", s),
+                        1 => format!("Rust::Placed.new({})", s),
+                        _ => format!("Rust::Placed.new({})", self.coerce(s, &h, &mut_to(own))),
+                    };
+                }
             }
             return s;
         }
@@ -821,7 +830,9 @@ impl Gen {
             let outer = std::mem::replace(&mut self.writing, matches!(want, Ty::RefMut(_)));
             let own = matches!(&h, Ty::Con(n, _) if self.cx.is_user(n) || ["ManuallyDrop", "Guard", "Lazy"].contains(&n.as_str()));
             s = self.step(s, &h);
-            if own && self.writing && self.kind(&strip(&next)) == Kind::Value {
+            // (Of a `&mut` or kept Box in there, what it leads to, unless that itself is to be changed.)
+            let led = matches!(next, Ty::RefMut(_)) && !matches!(want, Ty::RefMut(b) if matches!(**b, Ty::RefMut(_))) || is_held(&next) && !leads_to_held(want);
+            if own && self.writing && !led && self.kind(&strip(&next)) == Kind::Value {
                 // The cell itself is what is wanted.
                 s = s.strip_suffix(".v").map(|c| c.to_string()).unwrap_or(s);
                 if is_con(&h, "ManuallyDrop") {
