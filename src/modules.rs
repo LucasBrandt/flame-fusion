@@ -1034,6 +1034,9 @@ impl Modules {
                 if u.path.len() == 2 && ["std", "core", "alloc"].contains(&u.path[0].as_str()) {
                     return Some(last.clone());
                 }
+                if u.path.len() == 1 && last != name {
+                    return Some(self.std_macro(at, &u.path).unwrap_or(last.clone())); // `use format_args as f;`
+                }
                 if u.path.len() > 1 && (u.path.len() != segs.len() || at != m || last != name) {
                     if let Some(found) = self.std_macro(at, &u.path) {
                         return Some(found);

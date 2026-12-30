@@ -2443,7 +2443,9 @@ impl Parser {
                 let end = group_end(&self.toks, self.pos + 2);
                 let next = self.toks[end].text.clone();
                 if next != "." && next != "?" {
+                    let rest = self.toks.len() - end;
                     self.cfg_selected(end);
+                    self.scan_expansion(outer, self.toks.len() - rest);
                     continue;
                 }
             }
