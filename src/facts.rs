@@ -4,6 +4,7 @@
 use crate::ast::*;
 use crate::infer::*;
 use crate::ast::is_slice;
+use crate::names::is_signed;
 
 pub const FORMATS: [&str; 6] = ["LowerHex", "UpperHex", "Binary", "Octal", "LowerExp", "UpperExp"];
 pub const OPERATORS: [&str; 22] = [
@@ -45,6 +46,29 @@ const NEVER_ALIKE: [&str; 15] = [
 const PATHS: [&str; 8] = ["Path", "&Path", "PathBuf", "Cow<Path>", "OsStr", "&OsStr", "OsString", "Cow<OsStr>"];
 const WHOLE: [&str; 5] = ["PathBuf", "OsString", "Path", "OsStr", "CStr"];
 
+// The operators of std's types; rustc has been asked for each of them. References have theirs in `fact_of_ref`.
+fn operates(name: &str, parts: &Vec<Ty>, trait_name: &str) -> bool {
+    let op = trait_name.trim_end_matches("Assign");
+    let sums = ["Add", "Sub", "Mul", "Div", "Rem"].contains(&op);
+    let shifts = op == "Shl" || op == "Shr";
+    let signed = |n: &str| is_float(n) || is_signed(n);
+    let of = parts.first().map(con_name).unwrap_or_default();
+    match name {
+        n if is_float(n) => sums || op == "Neg",
+        n if is_int(n) => op != "Neg" || signed(n),
+        "bool" => !sums && !shifts && op != "Neg",
+        "String" => op == "Add",
+        "Cow" => op == "Add" && of == "str",
+        "NonZero" => op == "BitOr" || op == "Neg" && signed(&of),
+        "Wrapping" => true,
+        "Saturating" => !shifts && (op != "Neg" || signed(&of)),
+        "Duration" => sums && op != "Rem",
+        "Instant" | "SystemTime" => op == "Add" || op == "Sub",
+        "Ipv4Addr" | "Ipv6Addr" => ["BitAnd", "BitOr", "Not"].contains(&op),
+        _ => name.starts_with('#') || name == "_",
+    }
+}
+
 fn number(name: &str) -> bool {
     is_int(name) || is_float(name)
 }
@@ -76,18 +100,15 @@ impl Cx {
             }
             return if GIVEN.contains(&trait_name) || OPERATORS.contains(&trait_name) || FORMATS.contains(&trait_name) { Some(false) } else { None };
         }
+        if OPERATORS.contains(&trait_name) {
+            return Some(operates(name, &parts, trait_name));
+        }
         if name == "Wrapping" || name == "Saturating" {
             return if ["Default", "Display"].contains(&trait_name) || FORMATS.contains(&trait_name) { all() } else { None };
         }
         if FORMATS.contains(&trait_name) {
             let wide = is_int(name) || name == "NonZero";
             return Some(if trait_name.ends_with("Exp") { number(name) || wide } else { wide });
-        }
-        if OPERATORS.contains(&trait_name) {
-            if LISTS.contains(&name) || ["Option", "Result", "tuple", "()", "char", "str"].contains(&name) {
-                return Some(name.ends_with("Set") && ["Sub", "BitAnd", "BitOr", "BitXor"].contains(&trait_name) && !args.is_empty());
-            }
-            return None;
         }
         match trait_name {
             "PartialEq" | "Eq" | "Hash" | "PartialOrd" | "Ord" => {
@@ -182,6 +203,15 @@ impl Cx {
             "PartialEq" | "PartialOrd" => Some(self.has_with_itself(x, trait_name)),
             t if FORMATS.contains(&t) => Some(self.fits(x, trait_name, &Vec::new())),
             "From" if !args.is_empty() => Some(show(&self.full(&args[0])) == show(&self.full(t))),
+            _ if OPERATORS.contains(&trait_name) => match x {
+                Ty::Con(n, parts) if !self.is_user(n) => {
+                    let name = n.trim_start_matches("std::");
+                    let sets = name.ends_with("Set") && ["Sub", "BitAnd", "BitOr", "BitXor"].contains(&trait_name);
+                    let only_owned = ["String", "Cow", "Duration", "Instant", "SystemTime"].contains(&name) || name == "NonZero" && trait_name != "Neg";
+                    Some(shared && (sets || !trait_name.ends_with("Assign") && !only_owned && operates(name, parts, trait_name)))
+                }
+                _ => None,
+            },
             _ => None,
         }
     }

@@ -897,8 +897,8 @@ impl Cx {
     pub(super) fn operator(&self, t: &Ty, method: &str) -> Vec<usize> {
         let ours = |ids: Vec<usize>| ids.into_iter().filter(|i| self.sigs[*i].user && self.sigs[*i].trait_name == op_trait(method)).collect::<Vec<_>>();
         let found = self.lookup(t, method);
-        // The type may have a `neg` of its own next to that of its `impl Neg`, but `-x` never means that.
-        if found.first().is_some_and(|i| self.sigs[*i].user && self.sigs[*i].trait_name.is_empty()) { ours(self.lookup_all(t, method)) } else { ours(found) }
+        // The type may have a `neg` of its own or of another trait next to that of its `impl Neg`, but `-x` never means that.
+        if found.first().is_some_and(|i| self.sigs[*i].user && self.sigs[*i].trait_name != op_trait(method)) { ours(self.lookup_all(t, method)) } else { ours(found) }
     }
 
     // What `t` uses for one particular trait's method, whatever else shares the name.
@@ -1279,9 +1279,7 @@ impl Cx {
                     _ => true,
                 }
             }
-            (_, "Sub" | "BitAnd" | "BitOr" | "BitXor") if n.ends_with("Set") => true,
-            (Ty::RefMut(_), _) if OPERATORS.contains(&tr) => false,
-            (_, _) if OPERATORS.contains(&tr) && (is_own(t) || ["Rc", "Iter", "Range", "Cell", "RefCell", "Mutex", "RwLock", "Ordering", "PathBuf", "Path", "OsString", "OsStr"].contains(&n)) => false,
+            (_, _) if is_own(t) && OPERATORS.contains(&tr) => false,
             (_, "Into" | "TryInto" | "Borrow" | "BorrowMut" | "Any") => true,
             _ => self.implements(t, tr),
         }
@@ -1310,7 +1308,7 @@ impl Cx {
                 let s = &self.sigs[id];
                 let by_std = !s.trait_name.is_empty() && !self.own_trait(&s.trait_name) && !is_lib(&s.trait_name);
                 // (A `NonZero<u8>` has no more than a u8.)
-                let too_much = is_con(&cur, "std::NonZero") && payload(&cur).first().is_some_and(|x| lacks(&con_name(x), name) || name.ends_with("_neg") && !is_signed(&con_name(x)));
+                let too_much = is_con(&cur, "std::NonZero") && payload(&cur).first().is_some_and(|x| lacks(&con_name(x), name) || name.ends_with("neg") && !is_signed(&con_name(x)));
                 if contested && (!s.user && !(s.in_trait && self.is_user(&n)) || by_std && !self.std_in_scope(&s.trait_name) || too_much && is_lib(&s.owner)) {
                     continue;
                 }
@@ -1381,7 +1379,7 @@ impl Cx {
             if !self.known(&cur) {
                 break;
             }
-            if self.is_pins(&place, name) || matches!(cur, Ty::Var(v) if self.kinds[v] != 'a' && self.is_every_numbers(self.kinds[v], name)) {
+            if self.is_pins(&place, name) || matches!(cur, Ty::Var(v) if self.kinds[v] != 'a' && !is_own(&self.raw(&place)) && self.is_every_numbers(self.kinds[v], name)) {
                 self.std_first.set(true);
                 break;
             }

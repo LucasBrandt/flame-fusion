@@ -201,13 +201,13 @@ impl<T> Neg for &Wrapping<T> {
         Wrapping(self.0.wrapping_neg())
     }
 }
-impl<T> Neg for Saturating<T> {
+impl<T: Neg> Neg for Saturating<T> {
     type Output = Saturating<T>;
     fn neg(self) -> Saturating<T> {
         Saturating(self.0.saturating_neg())
     }
 }
-impl<T> Neg for &Saturating<T> {
+impl<T: Neg> Neg for &Saturating<T> {
     type Output = Saturating<T>;
     fn neg(self) -> Saturating<T> {
         Saturating(self.0.saturating_neg())
@@ -485,7 +485,7 @@ impl<T> TryFrom<T> for NonZero<T> {
     }
 }
 
-impl<T> Neg for NonZero<T> {
+impl<T: Neg> Neg for NonZero<T> {
     type Output = NonZero<T>;
     #[at("core/src/num/nonzero.rs:2994:1")]
     fn neg(self) -> NonZero<T> {

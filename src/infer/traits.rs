@@ -1,4 +1,5 @@
 // Which types implement what, and what the associated types of theirs are.
+use crate::facts::OPERATORS;
 use super::*;
 
 impl Cx {
@@ -264,6 +265,9 @@ impl Cx {
             'f' => is_float,
             _ => return true,
         };
+        if self.kinds[*v] == 'f' && OPERATORS.contains(&trait_name) && !self.impls.contains_key(trait_name) {
+            return self.fact(&con("f64"), trait_name, &Vec::new()) != Some(false);
+        }
         let boxed = is_own(&self.raw(t));
         !self.own_trait(trait_name) || self.impls.get(trait_name).is_some_and(|l| l.iter().any(|i| boxed && self.matches(&i.self_ty, t, &mut HashMap::new()) || !matches!(&i.self_ty, Ty::Con(n, _) if !is_it(n)) && !matches!(i.self_ty, Ty::Ref(_) | Ty::RefMut(_))))
     }
@@ -273,7 +277,8 @@ impl Cx {
         // Cheap answers first: this is asked all the time. A parameter only shows up here while
         // signatures are read, and rustc has made sure that its bounds are enough.
         if let Ty::Var(_) | Ty::Param(_) = self.shallow(t) {
-            return self.number_could(t, trait_name);
+            let boxed = OPERATORS.contains(&trait_name) && is_own(&self.raw(t));
+            return if boxed { self.fits_inner(t, trait_name, args) } else { self.number_could(t, trait_name) };
         }
         if !self.impls.contains_key(trait_name) {
             return self.fits_inner(t, trait_name, args);
@@ -388,9 +393,9 @@ impl Cx {
                 let to = self.root(to);
                 return matches!(to, Ty::Con(m, _) if m == n) && self.fits(&peel_one(&own), trait_name, &vec![peel_one(to)]);
             }
-            // Of the program's own traits a Box has only what it was given, and a `dyn A + Send` what every `dyn A` has.
+            // Of the program's own traits, and of the operators, a Box has only what it was given, and a `dyn A + Send` what every `dyn A` has.
             let object = is_mark(&own, "also") && is_dyn(&own) && self.trait_reaches(&name_in(&own)[4..], trait_name);
-            return (object || !self.own_trait(trait_name)) && self.fits(&peel_one(&own), trait_name, args);
+            return (object || !self.own_trait(trait_name) && !OPERATORS.contains(&trait_name)) && self.fits(&peel_one(&own), trait_name, args);
         }
         let t = self.shallow(t);
         if let Ty::Var(_) = t {
