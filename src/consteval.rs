@@ -661,16 +661,11 @@ impl Cx {
         for (g, t) in f.generics.iter().zip(&p.gens) {
             env.insert(g.name.clone(), self.lower_in(t, room.env));
         }
-        // What the arguments say: `per(Second)` for a `fn per<T>(larger: T)`.
+        // What the arguments say: `per(Second)` for a `fn per<T>(larger: T)`, `sorted([3, 1])` for `sorted<const N: usize>(a: [u8; N])`.
         for (param, v) in f.params.iter().zip(&vals) {
-            let name = param.ty.as_ref().map(con_name).unwrap_or_default();
-            let of = match v {
-                Val::Data(t, _, _) if !t.is_empty() => con(t),
-                Val::Int(_, t) if !t.is_empty() => con(t),
-                _ => continue,
-            };
-            if !env.contains_key(&name) && f.generics.iter().any(|g| g.name == name) {
-                env.insert(name, of);
+            if let Some(t) = &param.ty {
+                let v = room.settled(v.clone(), e.line)?;
+                said_by(t, &v, &f.generics, &mut env);
             }
         }
         if let Some(t) = room.env.get("Self").filter(|_| p.segs[0] == "Self") {
@@ -927,4 +922,32 @@ fn lent(whole: &Val, now: Val) -> Val {
 // For something that this needs. A constant that needs itself would go on forever.
 fn deeper<'a>(env: &'a HashMap<String, Ty>, depth: usize, line: usize) -> Result<Room<'a>, Stop> {
     if depth > DEPTH { Err(Stop::Deep(line)) } else { Ok(Room::new(env, depth + 1)) }
+}
+
+fn said_by(t: &Ty, v: &Val, generics: &[Generic], env: &mut HashMap<String, Ty>) {
+    let of = match (t, v) {
+        (Ty::Ref(x) | Ty::RefMut(x), _) => return said_by(x, v, generics, env),
+        (Ty::Con(n, args), Val::List(items)) if n == "Array" || n == "tuple" && args.len() == items.len() => {
+            for (i, x) in items.iter().enumerate() {
+                said_by(&args[if n == "Array" { 0 } else { i }], x, generics, env);
+                if n == "Array" {
+                    break; // one is like the others
+                }
+            }
+            if n == "Array" {
+                if let (Ty::Con(name, _) | Ty::Param(name), false) = (&args[1], generics.is_empty()) {
+                    if !env.contains_key(name) && generics.iter().any(|g| g.name == *name) {
+                        env.insert(name.clone(), con(&format!("#{}", items.len())));
+                    }
+                }
+            }
+            return;
+        }
+        (_, Val::Data(t, _, _) | Val::Int(_, t)) if !t.is_empty() => con(t),
+        _ => return,
+    };
+    let name = con_name(t);
+    if !env.contains_key(&name) && generics.iter().any(|g| g.name == name) {
+        env.insert(name, of);
+    }
 }

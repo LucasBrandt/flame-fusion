@@ -366,7 +366,7 @@ impl Cx {
         if p.segs.len() == 1 {
             if let Some((t, at)) = self.local_at(&p.segs[0]) {
                 self.meant.insert(e.id, at);
-                if matches!(self.shallow(&t), Ty::Var(v) if self.nevers.get(&v) == Some(&true)) {
+                if !self.nevers.is_empty() && matches!(self.bare(&t), Ty::Var(v) if self.nevers.get(v) == Some(&true)) {
                     return self.never(false); // the `e` of `Err(e) => e`
                 }
                 return t;

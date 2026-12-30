@@ -281,7 +281,7 @@ impl Cx {
     }
 
     pub(super) fn bind_var(&mut self, v: usize, t: &Ty) {
-        if self.occurs(v, t) || self.nevers.get(&v) == Some(&true) && !is_con(t, NEVER) {
+        if self.occurs(v, t) || !self.nevers.is_empty() && self.nevers.get(&v) == Some(&true) && !is_con(t, NEVER) {
             return;
         }
         if self.low {
@@ -360,8 +360,10 @@ impl Cx {
                     let (from, to, t) = if self.kinds[*x] == 'a' { (*x, *y, b.clone()) } else { (*y, *x, a.clone()) };
                     self.bind[from] = Some(t);
                     self.forget_open();
-                    if let Some(only) = self.nevers.get(&from).copied() {
-                        self.nevers.insert(to, only);
+                    if !self.nevers.is_empty() {
+                        if let Some(only) = self.nevers.get(&from).copied() {
+                            self.nevers.insert(to, only);
+                        }
                     }
                     if let (Some(tag), false) = (self.opaque.get(&from).cloned(), self.opaque.contains_key(&to)) {
                         self.opaque.insert(to, tag);

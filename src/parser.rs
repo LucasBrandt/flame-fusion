@@ -1080,11 +1080,14 @@ impl Parser {
         if attrs.has("global_allocator") {
             die(self.line(), "a global allocator would have to see every allocation, but Ruby makes them its own way");
         }
-        let section = attrs.text("link_section").unwrap_or_default();
-        // What the linker has the system call before `main`.
-        let early = ["init_array", "mod_init_func", ".CRT$XC"].iter().any(|w| section.contains(w));
-        if ["fini_array", "mod_term_func", ".CRT$X"].iter().any(|w| section.contains(w)) && !early || early && !(self.is("static") || self.is_at(1, "static")) {
-            die(self.line(), "a function that runs after `main` would have to be started by the linker, and there is none");
+        let mut early = false;
+        if let Some(section) = attrs.text("link_section") {
+            // What the linker has the system call before `main`.
+            let named = |list: &[&str]| list.iter().any(|w| section.contains(w));
+            early = named(&["init_array", "mod_init_func", ".CRT$XC"]);
+            if named(&["fini_array", "mod_term_func", ".CRT$X"]) && !early || early && !(self.is("static") || self.is_at(1, "static")) {
+                die(self.line(), "a function that runs after `main` would have to be started by the linker, and there is none");
+            }
         }
         let rb = attrs.text("rb").unwrap_or_default();
         let mut derives: Vec<String> = Vec::new();
@@ -2593,8 +2596,11 @@ impl Parser {
         while self.toks[at].text == "(" && self.toks[at].suffix == "~" {
             at += 1; // `$e`, which was given an `if`
         }
-        let t = &self.toks[at];
-        ["if", "match", "while", "loop", "for", "{", "unsafe"].contains(&t.text.as_str()) || t.kind == T::Life || t.text == "const" && self.toks[at + 1].text == "{"
+        match self.toks[at].text.as_str() {
+            "if" | "match" | "while" | "loop" | "for" | "{" | "unsafe" => true,
+            "const" => self.toks[at + 1].text == "{",
+            _ => self.toks[at].kind == T::Life,
+        }
     }
 
     fn stmt_expr(&mut self) -> Expr {

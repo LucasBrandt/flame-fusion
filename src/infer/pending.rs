@@ -450,6 +450,9 @@ impl Cx {
     // Conversions between std's containers keep the item type.
     // `6.into()` as a `Box<_>`: a Box of what else.
     fn boxed_plainly(&mut self, from: &Ty, to: &Ty) {
+        if !is_own(self.root(to)) {
+            return;
+        }
         let (from, to) = (self.raw(from), self.raw(to));
         // (An error could also become a `Box<dyn Error>`.)
         let plain = match &from {
@@ -457,7 +460,7 @@ impl Cx {
             Ty::Var(v) => self.kinds[*v] != 'a',
             _ => false,
         };
-        if let (true, true, Ty::Con(_, a)) = (plain, is_own(&to), &to) {
+        if let (true, Ty::Con(_, a)) = (plain, &to) {
             self.unify(&a[0], &from);
         }
     }
