@@ -1,0 +1,11 @@
+num 4 text 4 small 44
+text 6
+Some(9)
+None
+16 a!!
+8 a!
+2 [false, true]
+Tally { n: Cell { value: 1 } } 1 Tally { n: Cell { value: 1 } }
+2 Tally { n: Cell { value: 2 } } 3
+[Tally { n: Cell { value: 2 } }, Tally { n: Cell { value: 2 } }] 2 [Tally { n: Cell { value: 2 } }, Tally { n: Cell { value: 2 } }]
+thing 1 1 thing 1 3

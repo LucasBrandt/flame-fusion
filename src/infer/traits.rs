@@ -462,6 +462,21 @@ impl Cx {
         found
     }
 
+    // `<*mut T as Tr>::Out`, where `*const T` has another: see `refuse_twins`.
+    fn refuse_twin_types(&self, of: &ImplInfo, out: &FieldDef, list: &Vec<ImplInfo>) {
+        let near: Vec<&ImplInfo> = list.iter().filter(|i| i.head == of.head && i.trait_name == of.trait_name).collect();
+        if near.len() < 2 {
+            return;
+        }
+        let this = alike(&of.self_ty, &of.args);
+        for i in near {
+            let other = i.assoc.iter().any(|a| a.name == out.name && blank_params(&a.ty) != blank_params(&out.ty));
+            if other && alike(&i.self_ty, &i.args) == this {
+                die(0, &two_of_one(&out.name));
+            }
+        }
+    }
+
     pub(super) fn project_now(&self, t: &Ty, name: &str, of: Option<&Ty>) -> Option<Ty> {
         let own = self.root(t);
         if is_own(&own) {
@@ -522,8 +537,9 @@ impl Cx {
         let list = self.with_assoc.get(name).unwrap_or(&none);
         let open = args.iter().any(|a| has_var(&self.resolved(a)));
         let mut later = false;
-        // Of `impl Tr for [X]` and `impl Tr for Vec<X>`, first the one that is meant.
-        for i in list.iter().filter(|i| !other_list(&i.self_ty, &t)).chain(list.iter().filter(|i| other_list(&i.self_ty, &t))) {
+        // Of `impl Tr for [X]` and `impl Tr for Vec<X>`, first the one that is meant. The same goes for `Tr<&[X]>`.
+        let roughly = |i: &&ImplInfo| other_list(&i.self_ty, &t) || i.trait_name == owner && i.args.iter().zip(&args).any(|(h, w)| other_list(h, &self.resolved(w)));
+        for i in list.iter().filter(|i| !roughly(i)).chain(list.iter().filter(|i| roughly(i))) {
             if !owner.is_empty() && i.trait_name != owner || !i.could_be(name_in(&t)) {
                 continue;
             }
@@ -535,6 +551,7 @@ impl Cx {
                         return None; // `Result<U, E>`, of which only the bounds say what they are: not before those are known
                     }
                     map.insert("Self".to_string(), t.clone());
+                    self.refuse_twin_types(i, a, list);
                     let found = self.renormalize(&subst(&a.ty, &map));
                     // `impl<O, A: Parser<Out = O>> Parser for Choice<A>`, and nobody knows A's yet.
                     return if !self.reading && has_param(&found) { None } else { Some(found) };

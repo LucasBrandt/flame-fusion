@@ -167,6 +167,7 @@ impl Gen {
             None => self.cx.const_at(&owner, &last, None).map(|at| (at, self.cx.full_own(&owner))),
         };
         if let Some((at, t)) = at {
+            self.refuse_twin_consts(&at, &last);
             let s = self.const_ref(&at.key.clone(), Some((at, t)));
             return self.mentioned(e, p, s);
         }

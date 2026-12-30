@@ -1,0 +1,15 @@
+fn i32 fn i32->() fn &str fn String fn 2
+fn i32 fn i32->() fn &str fn String fn 2
+(i32,u8) (u8,i32) (i32,)
+[i32;2] [i32;3] [u8;2]
+box dyn i32 box dyn u8 box dyn () box dyn -> i32
+&dyn i32 &dyn i32->u8
+&[i32] &vec i32 &mut vec i32 vec i32
+vec u8
+&i32 &&i32 &mut i32 i32 box i32 rc i32
+*const
+&String &str String Box<str> char
+opt i32 opt opt opt &i32
+map i32 u8 map i32 string res i32 S res S i32 ()
+a1 b7 k2 k3
+1 2

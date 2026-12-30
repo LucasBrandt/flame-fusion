@@ -590,3 +590,12 @@ pub fn unlabelled(t: &Ty, closures: bool) -> Ty {
         _ => with_parts(t, &|x| unlabelled(x, closures)),
     }
 }
+
+// What an impl is for, whatever its parameters are called.
+pub fn alike(t: &Ty, args: &[Ty]) -> String {
+    std::iter::once(t).chain(args).map(|t| format!("{:?}", blank_params(t))).collect()
+}
+
+pub fn two_of_one(name: &str) -> String {
+    format!("cannot tell which `{}` this is: two impls are for types that Verneuil does not keep apart, like `*const T` and `*mut T`, or `dyn Error` and `dyn Error + Send`", name)
+}

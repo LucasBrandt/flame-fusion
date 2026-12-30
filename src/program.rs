@@ -529,6 +529,50 @@ impl Gen {
         }
     }
 
+    // `impl Tr for *const T` and `impl Tr for *mut T`: a type here does not say which pointer it is. Nor is there a
+    // difference between `dyn Error` and `dyn Error + Send`, a `Pin<&mut T>` and a `&mut T`, or an `unsafe fn` and
+    // others. If the two do the same, as they mostly do, that is no matter.
+    fn refuse_twins(&mut self, id: usize) {
+        if !self.cx.sigs[id].user || !self.only_one.insert(id) {
+            return;
+        }
+        let sig = &self.cx.sigs[id];
+        if sig.in_trait || sig.trait_name.is_empty() {
+            return;
+        }
+        for i in self.cx.under(&sig.owner, &sig.name) {
+            let s = &self.cx.sigs[i];
+            if i != id && !s.in_trait && s.trait_name == sig.trait_name && alike(&s.self_ty, &s.trait_args) == alike(&sig.self_ty, &sig.trait_args) && self.gist(i) != self.gist(id) {
+                self.refuse_twin(&sig.name);
+            }
+        }
+    }
+
+    // The same for `<*mut T>::NAME`.
+    pub fn refuse_twin_consts(&self, at: &ConstAt, name: &str) {
+        if at.in_trait || at.trait_name.is_empty() {
+            return;
+        }
+        let what = |key: &String| self.cx.const_vals.get(key).map(|v| gist_of(v));
+        for c in &self.cx.const_list[name] {
+            if c.key != at.key && !c.in_trait && c.trait_name == at.trait_name && alike(&c.self_ty, &c.trait_args) == alike(&at.self_ty, &at.trait_args) && what(&c.key) != what(&at.key) {
+                self.refuse_twin(name);
+            }
+        }
+    }
+
+    fn refuse_twin(&self, name: &str) {
+        die(self.line, &two_of_one(name));
+    }
+
+    fn gist(&self, id: usize) -> Vec<String> {
+        let mut out = Vec::new();
+        if let Some(b) = &self.cx.defs[id].body {
+            walk_block(b, &mut |e| out.push(gist_part(e)));
+        }
+        out
+    }
+
     pub fn instance(&mut self, c: &Callee) -> usize {
         let args: Vec<String> = c.args.iter().map(|a| show(a)).collect();
         let key = format!("{}|{}|{}", c.sig, args.join(","), show(&c.self_ty));
@@ -597,6 +641,7 @@ impl Gen {
     }
 
     pub fn name_ref(&mut self, c: &Callee) -> String {
+        self.refuse_twins(c.sig);
         format!("\u{1}{}\u{2}", self.instance(c))
     }
 
@@ -1908,5 +1953,24 @@ fn owner_key(t: &Ty) -> String {
         Ty::RefMut(t) => format!("&mut {}", owner_key(t)),
         Ty::Param(_) => "*".to_string(),
         other => con_name(other),
+    }
+}
+
+// What this does, but for the types in it.
+fn gist_of(e: &Expr) -> Vec<String> {
+    let mut out = Vec::new();
+    walk(e, &mut |e| out.push(gist_part(e)));
+    out
+}
+
+fn gist_part(e: &Expr) -> String {
+    match &e.kind {
+        ExprKind::Path(p) => p.segs.join("::"),
+        ExprKind::Int(s, _) | ExprKind::Float(s) | ExprKind::Str(s) | ExprKind::Method(_, s, _, _) | ExprKind::Field(_, s) => s.clone(),
+        ExprKind::Unary(s, _) | ExprKind::Binary(s, _, _) | ExprKind::Assign(s, _, _) | ExprKind::Macro(s, _) => s.clone(),
+        ExprKind::Char(c) => c.to_string(),
+        ExprKind::Bool(b) => b.to_string(),
+        ExprKind::Format(pieces) => pieces.iter().map(|p| format!("{}{{{}}}", p.lit, p.spec)).collect(),
+        _ => String::new(),
     }
 }

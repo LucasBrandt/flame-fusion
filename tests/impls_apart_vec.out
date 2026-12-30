@@ -1,0 +1,8 @@
+&vec i32 &[i32] &vec i32 &[i32]
+kv ks
+o&vec i32 o&[i32] o&vec i32 o&[i32]
+t vec t slice t vec t slice
+b slice b vec vec rc slice
+sov2 so1 sv4 ss3
+sov so sv ss
+tstr5 tString6 tstr tString
