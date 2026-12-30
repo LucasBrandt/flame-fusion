@@ -1450,7 +1450,22 @@ impl Gen {
         let class = if v.is_error { "Rust::DynError" } else if v.is_any { "Rust::DynAny" } else { "Rust::Dyn" };
         // What is compiled for the object itself, like `bytes(self)` of a `&mut dyn Read`, lives with the trait.
         let modules: String = v.traits.iter().filter(|t| self.for_objects.contains(*t)).map(|t| format!(", {}", type_name(t))).collect();
-        format!("{}.new({}, {{ {} }}, \"{}\"{})", class, x, parts.join(", "), v.tag, modules).replace("{  }", "{}")
+        if parts.is_empty() && modules.is_empty() {
+            return format!("{}.new({}, \"{}\")", class, x, v.tag);
+        }
+        // Tables that say the same have the same number, and one class: see `Dyn.of`.
+        let table = format!("[{{ {} }}, \"{}\"{}]", parts.join(", "), v.tag, modules).replace("{  }", "{}");
+        let known = format!("{} {}", class, table);
+        let mut labels = self.labels.borrow_mut();
+        let all = labels.entry("dyn".to_string()).or_insert_with(Vec::new);
+        let number = match all.iter().position(|t| *t == known) {
+            Some(k) => k,
+            None => {
+                all.push(known);
+                all.len() - 1
+            }
+        };
+        format!("{}.of({}, {}) {{ {} }}", class, number, x, table)
     }
 
     fn settle_names(&mut self) {

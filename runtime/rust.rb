@@ -1250,31 +1250,46 @@ module Rust
   class Dyn
     attr_reader :cell, :tag
 
-    # `traits` are modules with methods for the object itself.
-    def initialize(x, table, tag, *traits)
-      traits.each { |t| extend(t) }
-      @cell = x.is_a?(Cellular) && x.stands_in? ? x : Cell.new(x)
-      @table, @tag, @traits = table, tag, traits
+    KINDS = []
+
+    # Each table has a number and a class of its own, made when the first such object is. The block says what is in
+    # it: the methods, the tag, and modules with methods for the object itself.
+    def self.of(number, x) = (KINDS[number] || kind(number, *yield)).new(x)
+
+    def self.kind(number, table, tag, *traits)
+      made = Class.new(self) { include(*traits) unless traits.empty? }
+      made.instance_exec { @table, @tag = table, tag }
       # `by_cell` is :self for what the trait object itself implements: `impl Display for dyn Shape`;
       # :value for an object that is a `&mut i32`, and so a cell already; :place for a `&i32` whose methods ask where it is.
       table.each do |slot, (name, by_cell)|
-        define_singleton_method(slot) do |*args, &f|
+        next made.class_eval("def #{slot}(...) = @cell.v.#{name}(...)") if !by_cell && "#{slot} #{name}".match?(/\A[a-z_]\w*[?!]? [a-z_]\w*[?!]?\z/)
+        made.define_method(slot) do |*args, &f|
           next public_send(name, *args, &f) if by_cell == :self
           next @cell.v.public_send(name, *args, &f) unless by_cell
           next @cell.public_send(name, *args, &f) if by_cell == :place
           Rust.on(by_cell == :value ? @cell.v : @cell) { |x, me| x.public_send(name, me, *args, &f) }
         end
       end
+      KINDS[number] = made
+    end
+
+    class << self
+      attr_reader :table, :tag
+    end
+
+    def initialize(x, tag = self.class.tag)
+      @cell = x.is_a?(Cellular) && x.stands_in? ? x : Cell.new(x)
+      @tag = tag
     end
 
     def v = @cell.v
-    def again(x) = self.class.new(x, @table, @tag)
+    def again(x) = self.class.new(x, @tag)
     def call(...) = v.call(...) # `trait Handler: Fn(i32)`
     def to_s = Rust.display(respond_to?(:fmt) ? self : v)
     def any? = false
-    def slot?(name) = @table.key?(name)
+    def slot?(name) = !!self.class.table&.key?(name)
     def fmt_debug(f) = f.fmt(v, "?")
-    def deep_dup = self.class.new(v.deep_dup, @table, @tag, *@traits)
+    def deep_dup = again(v.deep_dup)
     def copy = deep_dup # of a function behind a trait object
     def ==(other) = v == (other.is_a?(Dyn) ? other.v : other)
     def type_id = TypeId.new(@tag)
@@ -6178,7 +6193,7 @@ module Rust
     end
 
     # panic!("literal") carries a &str, panic!("{x}") a String; only the first is frozen.
-    def payload(e) = e.is_a?(Panic) && e.payload || DynAny.new(panic_message(e), {}, e.message.frozen? && e.is_a?(Panic) || e.is_a?(ZeroDivisionError) ? "&str" : "String")
+    def payload(e) = e.is_a?(Panic) && e.payload || DynAny.new(panic_message(e), e.message.frozen? && e.is_a?(Panic) || e.is_a?(ZeroDivisionError) ? "&str" : "String")
 
     # ---- panics ----
 
