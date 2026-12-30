@@ -54,6 +54,7 @@ left gets its name. Last comes the part of the runtime that the program can reac
 | `growth`, `drops`, `orders` | Capacities, if somebody asks; library calls that throw droppable things away (`list.tidy.clear`); types that compare in ways of their own: a `lt` or `ne`, a `clone_from`, or a PartialOrd that differs from its Ord. |
 | `sort`, `btree` | If somebody could tell how std sorts (driftsort, ipnsort and select, step by step), or which keys a BTreeMap compares: that keeps the shape of std's tree next to the sorted keys. |
 | `iters` | Printing iterators with `{:?}`: `is_printable` lets only those through whose make-up is known down to the source. |
+| `heap` | What a panic has a global allocator give, if there is one that wants to be asked (`src/heap.rs`). |
 
 The compiler compiles itself, so `src/` may only use Rust that Verneuil supports, and it is mostly run as Ruby: `dev/budget`. A
 program must always come out the same, so nothing that shows may go by the order of a HashMap. Errors are `die(line, message)`:

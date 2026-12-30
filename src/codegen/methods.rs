@@ -56,7 +56,10 @@ pub(super) fn written_out(p: &Piece) -> Option<String> {
     }
     match &a.kind {
         ExprKind::Str(s) if p.spec.is_empty() => Some(s.clone()),
-        ExprKind::Int(n, of) if p.spec.is_empty() && !of.starts_with('f') => Some(int_value(n).to_string()),
+        ExprKind::Int(n, of) if p.spec.is_empty() && !of.starts_with('f') => {
+            let s = int_value(n).to_string();
+            if s == wrapped(int_value(n), if of.is_empty() { "i32" } else { of }) { Some(s) } else { None }
+        }
         _ => None,
     }
 }

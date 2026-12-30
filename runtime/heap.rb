@@ -118,9 +118,10 @@ module Rust
   end)
 
   # (The harness lets go of a panic when it knows how the test went.)
-  Tests.prepend(Module.new do
+  module Tested
     def try(t) = super.tap { Heap.over }
-  end) if defined?(Tests)
+  end
+  Tests.prepend(Tested) if defined?(Tests)
 
   class Arguments
     attr_reader :pieces
