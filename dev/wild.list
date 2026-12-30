@@ -3,6 +3,7 @@
 #   repo, commit, licence   github.com/repo; dev/wild takes exactly this commit
 #   dir                     a package; or, for a file on its own, `lib` or `main` (put in place of that of `dir`, if both)
 #                           and `edition`
+#   bin                     which binary, if there are several or it is not called what the name here is
 #   tests                   run its tests instead of `main`: lib, main or the name of a file in tests/
 #   args, stdin, stdin_file what the program gets; it runs in its package
 #   batch: 2                chosen by the second rule, below
@@ -48,6 +49,38 @@
 #        genetic algorithm; tic tac toe
 #   spare std: forth; tokenizer; matrix; lz77; minesweeper; base64; sorting algorithms; elevator simulation
 #   spare crates: roman numerals; toml; graph algorithms; diff; monkey interpreter; cellular automata; poker; text wrap
+#
+# What came of it on 2026-12-29, all by reading and before cargo or Verneuil ran on any. The std lines and the spare std lines
+# together gave nine programs and not ten, so a third one came from the spare crates lines: nine std, eleven crates.
+# Passed over, line by line, up to the one taken (nothing is said of those without a licence that GitHub knows):
+#   brainfuck: huonw/brainfuck_macros (procedural macro)
+#   json parser: tinyjson, squirrel-json, hifijson (too long), gray-matter-rs, body-parser, fast-query-parsers, rupantor-rs, repair-json (crates),
+#     lite-json (workspace), lua-json5, include-json (parts of something else, or a macro): none, so forth
+#   life: taken at once. huffman: huffman-compress, compressing (crates), huffman-codec (too short)
+#   sudoku: sudoku-solver-cli, sudoku-rs (too short), sudoku_web, SudokuSolverRust (workspace, wasm), dlx (too long)
+#   ray tracer: raytracer.rs, Spheres (too long), clay (OpenCL), terminal-ray-tracer (terminal), rust-tracerayer, partyarty, rsrt, rray (crates):
+#     none, so lz77. Of tokenizer and matrix none is std only
+#   markdown parser: markdown.rs, medical-markdown, minimad, concisemark, discord-md (too long, crates), medium-to-markdown (network),
+#     others too short or for wasm: none, so (minesweeper and base64 have none that is std only and long enough) sorting algorithms
+#   virtual machine: zub-vm, wavm, ptoxide, pinocchio (too long, crates), NoVM, inside-vm, vibe, v8_killer (about the machine itself): none, and no
+#     elevator without crates either
+#   data structures: rust-algorithms (first batch), slotmap (too long), ods, obake (workspaces), coitrees, sokoban, chronofold, binary-layout (too long),
+#     craftql, gigatrace (crates); ordsearch was next
+#   lisp interpreter, regex engine (after resharp-grep, sed-rs and regex: too long; simple-regex-engine: too short), maze generator: no others
+#   expression parser: cron, meval-rs, two-timer, nixon (too long), matheval (workspace), rsexp (macro of its own)
+#   chess: type-system-chess, vampirc-uci, sunfish_rs, Crabby, crust, zero_sum, chesswav (too long), perftree, aix (workspaces), the two of
+#     rohingosling (too long), cosmwasm-chess (a crate from git), blindfold-chess, selfmate (crates few know; too short): none, so roman numerals
+#     (septem, xvii, numerus are std only, others too short)
+#   neural network: rust-snake-ai (terminal), rust-ml (luck), candle-simplified-example, nsfw (a model that is not there), rust-simple-nn, rust-lstm, koho,
+#     revonet (too long), fuzzyneural (std only, endless), pyrus-nn (needs Python), wasm_nn (exports a `free` of its own, which its own test program
+#     would call for C's): none, so toml (document-features: macro)
+#   lambda calculus: eole (build script). sat solver: cp_sat (C++), concurrent-sat-solver-rs, rustc-sat (too short, starts rustc), backtrack-rs (std
+#     only), sat (starts minisat), cadical-rs, kissat-rs, cadical-sys (C), dimacs-parser (too long)
+#   csv: bdt (huge crates), Data-Stream-Simulator (server), xlsx2csv.rs (needs a spreadsheet, crates few know)
+#   genetic algorithm: oxigen (workspace), ga-pixel-art (luck, writes a picture), genx (too long)
+#   tic tac toe: sunjay's and a copy of it (std only). graph algorithms: DunMaoSSSP, graphalgs (too long)
+# csv2html gets the first command of its README that prints something and whose input is there; embed-forth what its README says to type, and `bye`;
+# lambda-rlci the only input that its README gives.
 rosetta-24-game-solve:
   repo: Hoverbear/rust-rosetta
   commit: 34542ed573c4e8d02fa8ca06732b75fbec1a9cb8
@@ -180,3 +213,155 @@ ebtech-caching:
   lib: src/caching.rs
   edition: 2024
   tests: lib
+lisp-in-macros:
+  batch: 2
+  repo: RyanWelly/lisp-in-rs-macros
+  commit: 04872f1b090f0ba59ff529a8345596ca309ddc93
+  licence: MIT
+  dir: .
+  tests: lib
+brainfuck-in-types:
+  batch: 2
+  repo: lilyyy411/rust-type-fuckery
+  commit: 61a6f857bb6a762070994a899e1dd8085da04955
+  licence: MIT
+  dir: .
+  bin: bf
+life-in-types:
+  batch: 2
+  repo: gtestault/primitive-recursive-functions
+  commit: 2aa361a39e95d45c2ba52a07f0d3326b5211a9fd
+  licence: MIT
+  dir: .
+huffman-archiver:
+  batch: 2
+  repo: Iseyne/Archiver-Huffman
+  commit: da38436d250ac9a880d2f6c8664cfdc2623c93d7
+  licence: Apache-2.0
+  dir: .
+  tests: tests
+sudoku-bitboards:
+  batch: 2
+  repo: nkoppel/sudoku-solver
+  commit: f3d3e3be6823aa8b1c0df59beb9068b54f884d23
+  licence: MIT
+  dir: .
+ordsearch:
+  batch: 2
+  repo: jonhoo/ordsearch
+  commit: 876c8ac7a3474fe2c0dcfdb59454870ba6434f13
+  licence: MIT OR Apache-2.0
+  dir: .
+  tests: lib
+embed-forth:
+  batch: 2
+  repo: howerj/rust-embed-forth
+  commit: 27f2d434063852b5cc58c054f70d0eaf56a3e8ff
+  licence: MIT
+  dir: .
+  stdin: "words\nbye\n"
+compress-lz77:
+  batch: 2
+  repo: SuperInstance/compress-lz77-rs
+  commit: 86913197e1b19d49fae5d15be6a44f60162c10a6
+  licence: MIT
+  dir: .
+  tests: lib
+tree-mem-sort:
+  batch: 2
+  repo: advancedresearch/tree_mem_sort
+  commit: b8c760bebc99f548b64fc5f298344befd1e23385
+  licence: MIT
+  dir: .
+  tests: lib
+asciimath:
+  batch: 2
+  repo: chmln/asciimath-rs
+  commit: 223724918cd33234d3488c82b51fa34c9a2f3624
+  licence: MIT
+  dir: .
+  tests: lib
+  kind: crates
+mr-regex:
+  batch: 2
+  repo: MnO2/mr-regex
+  commit: 0beeaee5f0265d2bdeff308d95922a2f48c0608d
+  licence: Apache-2.0 OR BSD-3-Clause
+  dir: .
+  tests: lib
+  kind: crates
+mazegen:
+  batch: 2
+  repo: CianLR/mazegen-rs
+  commit: c45d2180582696b40e400ba72e2e54971048dc1f
+  licence: MIT
+  dir: .
+  bin: mazegen-rs
+  tests: main
+  kind: crates
+lambda-rlci:
+  batch: 2
+  repo: orsinium-labs/rlci
+  commit: ce66074be7020ad0c2014bb4889119f658ebee7b
+  licence: MIT
+  dir: .
+  args: ["parse"]
+  stdin: "id = λx x\n"
+  kind: crates
+microsat:
+  batch: 2
+  repo: RobScheidegger/microsat
+  commit: 23dd1694e24c984b45b6a9add1bf282a27b7c072
+  licence: GPL-3.0
+  dir: .
+  tests: lib
+  kind: crates
+csv2html:
+  batch: 2
+  repo: dbohdan/csv2html
+  commit: 83fe9f316f0b2da6fc88933a707dc83151382c5b
+  licence: BSD-3-Clause
+  dir: .
+  args: ["--delimiter", "\\t", "tests/test.tsv"]
+  kind: crates
+spiril:
+  batch: 2
+  repo: Jeffail/spiril
+  commit: 49ee7c9ab9f2f528c404d0ea5237654459cedd5f
+  licence: MIT
+  dir: .
+  tests: lib
+  kind: crates
+tic-tac-toe:
+  batch: 2
+  repo: DirtGrubDylan/tic_tac_toe
+  commit: 40b95bd9edbb638fa66156f1df9890bafffb79c5
+  licence: MIT
+  dir: .
+  bin: tic_tac_toe
+  tests: main
+  kind: crates
+vinculum:
+  batch: 2
+  repo: IngaFeick/vinculum
+  commit: acedb426011f69ee65e9fe374958e0b6f5cce429
+  licence: Apache-2.0
+  dir: .
+  args: ["4711"]
+  kind: crates
+toml-cli:
+  batch: 2
+  repo: gnprice/toml-cli
+  commit: 6a41f2da04679ba29f944571915bdf183eb0eeec
+  licence: MIT
+  dir: .
+  args: ["get", "Cargo.toml", "bin[0]"]
+  kind: crates
+force-graph:
+  batch: 2
+  repo: t-mw/force-graph-rs
+  commit: ef702447e2525f0d0a7f5a160d2e2f4e6ab053f6
+  licence: MIT
+  dir: .
+  tests: lib
+  kind: crates

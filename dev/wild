@@ -57,7 +57,7 @@ def package(name, it)
   from, to = source(it["repo"], it["commit"]), File.join(HOME, name)
   FileUtils.rm_r(to) if File.exist?(to)
   FileUtils.mkdir_p(File.join(to, "src"))
-  FileUtils.cp_r(File.join(from, it["dir"], "."), to) if it["dir"]
+  FileUtils.cp_r((Dir.children(File.join(from, it["dir"])) - [".git"]).map { |f| File.join(from, it["dir"], f) }, to) if it["dir"]
   %w[lib main].each { |f| FileUtils.cp(File.join(from, it[f]), File.join(to, "src", "#{f}.rs")) if it[f] }
   toml = File.join(to, "Cargo.toml")
   File.write(toml, "[package]\nname = \"#{name}\"\nversion = \"0.1.0\"\nedition = \"#{it["edition"]}\"\n") unless it["dir"]
@@ -68,12 +68,12 @@ def package(name, it)
   to
 end
 
-def target(it) = { nil => [], "lib" => ["--lib"], "main" => ["--bins"] }.fetch(it["tests"]) { |t| ["--test", t] }
+def target(it) = { nil => it["bin"] ? ["--bin", it["bin"]] : [], "lib" => ["--lib"], "main" => ["--bins"] }.fetch(it["tests"]) { |t| ["--test", t] }
 
 def native(dir, it)
   env = { "CARGO_BUILD_JOBS" => "2", "CARGO_TARGET_DIR" => File.join(HOME, "native"), "RUSTFLAGS" => "--cap-lints=warn" }
   locked = File.exist?(File.join(LOCKS, "#{File.basename(dir)}.lock")) || it["kind"] == "crates" ? ["--locked"] : []
-  out, err, ok = Limit.run("cargo", *(it["tests"] ? ["test", "--no-run", *target(it)] : ["build"]), *locked, "--message-format=json", env:, chdir: dir, seconds: 600)
+  out, err, ok = Limit.run("cargo", *(it["tests"] ? ["test", "--no-run"] : ["build"]), *target(it), *locked, "--message-format=json", env:, chdir: dir, seconds: 600)
   raise "cargo: #{err.lines.grep(/^error/).first}" unless ok.success?
   out.lines.filter_map { |l| JSON.parse(l)["executable"] if l.start_with?("{") }.last or raise "cargo made no program"
 end
@@ -81,7 +81,7 @@ end
 def ours(dir, it)
   rb = File.join(HOME, "#{File.basename(dir)}.rb")
   FileUtils.rm_f(rb)
-  what = it["tests"] == "main" ? ["--bin", File.basename(dir)] : target(it)
+  what = it["tests"] == "main" ? ["--bin", it["bin"] || File.basename(dir)] : target(it)
   # (`test` runs what it made, too: only the names, here.)
   out, _ = Limit.both(RbConfig.ruby, File.join(ROOT, "bin/verneuil-cargo"), it["tests"] ? "test" : "build", "--build-code", *what, "-o", rb, dir, *(%w[-- --list] if it["tests"]), seconds: 300)
   [(rb if File.exist?(rb)), out]
