@@ -22,7 +22,7 @@ while ARGV[0]&.start_with?("-")
   end
 end
 program = ARGV[0]&.end_with?(".rs") || !ARGV[0] ? File.join(__dir__, "../bin/verneuil") : ARGV.shift
-ARGV.push("-o", "/dev/null") unless ARGV.include?("-o")
+ARGV.push("-o", "/dev/null") if ARGV.any? { |a| a.end_with?(".rs") } && !ARGV.include?("-o") # else it is no compiler
 
 # The runtime comes first, the program after it.
 runtime = File.foreach(program).with_index(1).find { |l, _| l.start_with?("$stdout.extend(Rust::Sys") }&.last || File.foreach(File.join(__dir__, "../runtime/rust.rb")).count

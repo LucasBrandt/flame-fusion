@@ -6927,14 +6927,14 @@ module Rust
 
     # ---- unsafe ----
 
-    PACK = { u8: "C", i8: "c", u16: "S", i16: "s", u32: "L", i32: "l", u64: "Q", i64: "q", usize: "Q", isize: "q", f32: "F", f64: "D" }.freeze
+    PACK = { u8: "C*", i8: "c*", u16: "S*", i16: "s*", u32: "L*", i32: "l*", u64: "Q*", i64: "q*", usize: "Q*", isize: "q*", f32: "F*", f64: "D*" }.freeze
 
     # Reinterprets the bytes of a number, or of an array of them.
     def transmute(x, from, count, to, times)
       items = count ? x.to_a : [x]
       # (An f32 by its bits: not every NaN survives becoming a Float.)
-      bytes = from == :f32 ? items.map(&:to_bits).pack("L*") : items.pack("#{PACK.fetch(from)}*")
-      out = bytes.unpack(to == :f32 ? "L*" : "#{PACK.fetch(to)}*")
+      bytes = from == :f32 ? items.map(&:to_bits).pack("L*") : items.pack(PACK.fetch(from))
+      out = bytes.unpack(to == :f32 ? "L*" : PACK.fetch(to))
       out.map! { |n| F32.from_bits(n) } if to == :f32
       times ? out : out[0]
     end

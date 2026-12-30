@@ -30,35 +30,36 @@ pub mod aarch64 {
 
     // Every lane from the same lane of two others.
     macro_rules! lanes {
-        ($($name:ident $r:ident -> $o:ident [$t:ident; $n:literal] |$x:ident, $y:ident| $e:expr;)*) => { $(
+        ($($name:ident $r:ident -> $o:ident [$t:ident; $n:tt] |$x:ident, $y:ident| $e:expr;)*) => { $(
             pub fn $name(a: $r, b: $r) -> $o {
-                let mut out = [0 as $t; $n];
-                let mut i = 0;
-                while i < $n {
-                    let ($x, $y) = (a.0[i], b.0[i]);
-                    out[i] = $e;
-                    i += 1;
-                }
-                $o(out)
+                $o(each_lane!($n a b |$x, $y| $e))
             }
         )* };
     }
 
+    // One after another and not in a loop: hash tables do this for every key.
+    macro_rules! each_lane {
+        (1 $($of:tt)*) => { each_lane!([0] $($of)*) };
+        (2 $($of:tt)*) => { each_lane!([0 1] $($of)*) };
+        (4 $($of:tt)*) => { each_lane!([0 1 2 3] $($of)*) };
+        (8 $($of:tt)*) => { each_lane!([0 1 2 3 4 5 6 7] $($of)*) };
+        (16 $($of:tt)*) => { each_lane!([0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15] $($of)*) };
+        ([$($i:tt)*] $a:ident $b:ident |$x:ident, $y:ident| $e:expr) => { [$({
+            let ($x, $y) = ($a.0[$i], $b.0[$i]);
+            $e
+        }),*] };
+    }
+
+    #[rb("$1.run($2)")]
+    unsafe fn run<T, const N: usize>(p: *const T, n: usize) -> [T; N];
+
     macro_rules! integers {
-        ($($r:ident [$t:ident; $n:literal] $o:ident [$u:ident] $dup:ident $mov:ident $ld1:ident $st1:ident $get:ident $set:ident
+        ($($r:ident [$t:ident; $n:tt] $o:ident [$u:ident] $dup:ident $mov:ident $ld1:ident $st1:ident $get:ident $set:ident
            $add:ident $sub:ident $and:ident $orr:ident $eor:ident $bic:ident $orn:ident
            $ceq:ident $cgt:ident $cge:ident $clt:ident $cle:ident $tst:ident;)*) => { $(
             pub fn $dup(x: $t) -> $r { $r([x; $n]) }
             pub fn $mov(x: $t) -> $r { $r([x; $n]) }
-            pub unsafe fn $ld1(p: *const $t) -> $r {
-                let mut out = [0 as $t; $n];
-                let mut i = 0;
-                while i < $n {
-                    out[i] = *p.add(i);
-                    i += 1;
-                }
-                $r(out)
-            }
+            pub unsafe fn $ld1(p: *const $t) -> $r { $r(run(p, $n)) }
             pub unsafe fn $st1(p: *mut $t, x: $r) {
                 let mut i = 0;
                 while i < $n {
@@ -419,24 +420,7 @@ pub mod aarch64 {
     // The same bits as other lanes. The first is the lowest, as the memory of these machines has it.
     macro_rules! views {
         ($($name:ident $from:ident -> $to:ident [$t:ident; $n:literal];)*) => { $(
-            pub fn $name(x: $from) -> $to {
-                let mut bytes = [0u8; $n * ($t::BITS as usize / 8)];
-                let mut at = 0;
-                for lane in x.0 {
-                    for b in lane.to_le_bytes() {
-                        bytes[at] = b;
-                        at += 1;
-                    }
-                }
-                let mut out = [0 as $t; $n];
-                let each = $t::BITS as usize / 8;
-                let mut i = 0;
-                while i < $n {
-                    out[i] = $t::from_le_bytes(bytes[i * each..(i + 1) * each].try_into().unwrap());
-                    i += 1;
-                }
-                $to(out)
-            }
+            pub fn $name(x: $from) -> $to { $to(unsafe { std::mem::transmute(x.0) }) }
         )* };
     }
 

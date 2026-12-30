@@ -1592,6 +1592,20 @@ module Rust
       @mem.store(@at, @type, x)
     end
 
+    # So many numbers from here on.
+    def run(n)
+      if @mem && @at >= 0
+        size = @type.size
+        if (list = @mem.numbers(@type))
+          x = list.is_a?(::Array) ? list[@at / size, n] : list.byteslice(@at, n).bytes if @at % size == 0
+        elsif @type.instance_of?(ScalarType) && (run = @mem.stretch_at(@at, n * size)) && run[2].equal?(@type) && (@at - run[0]) % size == 0
+          x = run[3].v[(@at - run[0]) / size, n]
+        end
+        return x if x && x.size == n && !x.include?(nil)
+      end
+      Array.new(n) { |i| add(i).v }
+    end
+
     # The same, to be changed through what this returns.
     def live
       return v if unsized? || @mem.nil? || @extra
