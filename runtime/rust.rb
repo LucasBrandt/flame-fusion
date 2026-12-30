@@ -6412,7 +6412,7 @@ module Rust
       if sep.is_a?(::String)
         room = list.drop(1).sum { |x| sep.bytesize + x.public_send(borrow).bytesize }
         return list.drop(1).each_with_object(+first) do |x, out|
-          [sep, x.public_send(borrow)].each { |s| (room -= s.bytesize) < 0 ? raise(Panic, "mid > len") : out << s }
+          [sep, x.public_send(borrow)].each { |s| (room -= s.bytesize) < 0 ? panic_in("alloc/src/str.rs:207:18", "mid > len") : out << s }
         end
       end
       list.drop(1).each { |x| x.public_send(borrow) }

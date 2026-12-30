@@ -916,10 +916,16 @@ impl Cx {
             self.solve_pending();
         }
         // Numbers that nobody asked anything of are an i32 or f64, and that can settle more.
-        let numbers: Vec<Ty> = self.pending.iter().filter_map(|p| match p {
+        let mut numbers: Vec<Ty> = self.pending.iter().filter_map(|p| match p {
             Pending::Assoc(of, _, _, _) if matches!(self.shallow(of), Ty::Var(v) if self.kinds[v] != 'a') => Some(of.clone()),
             _ => None,
         }).collect();
+        for p in &self.pending {
+            // `g(1)`, where what comes out of g depends on what went in.
+            if let Pending::Reveal(c, _, _) = p {
+                c.args.iter().for_each(|a| self.numbers_in(a, &mut numbers));
+            }
+        }
         for of in &numbers {
             let t = self.full(of);
             self.unify(of, &t);
@@ -950,6 +956,19 @@ impl Cx {
             self.solve_pending();
         }
         self.assume_iters();
+    }
+
+    fn numbers_in(&self, t: &Ty, out: &mut Vec<Ty>) {
+        match self.bare(t) {
+            Ty::Var(v) if self.kinds[*v] != 'a' => out.push(Ty::Var(*v)),
+            Ty::Con(_, args) => args.iter().for_each(|a| self.numbers_in(a, out)),
+            Ty::Ref(x) | Ty::RefMut(x) | Ty::Tag(_, x) => self.numbers_in(x, out),
+            Ty::Fn(args, ret) => {
+                args.iter().for_each(|a| self.numbers_in(a, out));
+                self.numbers_in(ret, out);
+            }
+            _ => {}
+        }
     }
 
     // `(bits >> 52).into() as i64`: the bounds of the function name one type to convert to.

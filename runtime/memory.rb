@@ -1397,6 +1397,7 @@ module Rust
       return @at if @mem.nil?
       settle
       mem, at = place
+      return @type.align if at == 0 && mem.equal?(@mem) && @type.instance_of?(ArrayType) && @type.sized? && @type.size == 0
       @type.told_size if at > 0 && !wide?
       mem.addr + at
     end
@@ -1934,8 +1935,12 @@ module Rust
         raise Panic, "copy_from_slice: source slice length (#{from.size}) does not match destination slice length (#{list.size})"
       end
       out = Slice.new(Ptr.items(list, uninit).cast(type), 0, list.size)
-      from&.each_with_index { |x, i| out[i] = x.deep_dup }
+      made = 0
+      from&.each { |x| (out[made] = x.deep_dup; made += 1) }
+      done = true
       out
+    ensure
+      made.times { |i| drop(out[i]) } if !done && made # what there is of them, if a clone panicked
     end
 
     # mem::replace for a Vec or a String somebody may hold pointers into.

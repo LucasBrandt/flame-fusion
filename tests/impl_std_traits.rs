@@ -1,0 +1,10 @@
+use std::any::{type_name, Any}; use std::fmt::*; use std::hash::Hash; use std::error::Error; use std::io::{Read, Write as W2};
+fn tn<T>(_: T) -> &'static str { type_name::<T>() }
+fn a() -> impl Copy { 5u8 } fn b() -> impl Send { "x".to_string() } fn c() -> impl Sized { 3i64 } fn d() -> impl Hash + Eq + Ord + Copy + Debug { 7u16 } fn e() -> impl Error { std::fmt::Error } fn f(x: &str) -> impl Display + '_ { x.trim() } fn g<T: Debug>(t: T) -> impl Debug { (t, 1) } fn h() -> impl Default + Debug { String::from("q") } fn i() -> impl Write { String::new() } fn j() -> impl Read { &b"abc"[..] } fn k() -> impl ToString { 5 } fn l() -> Option<impl Debug> { Some('c') } fn m() -> std::result::Result<impl Display, impl Debug> { if true { Ok(1u8) } else { Err("e") } }
+fn n(b: bool) -> Box<dyn Display> { if b { Box::new(k().to_string()) } else { Box::new(f(" z ").to_string()) } }
+struct S; impl S { fn o(&self) -> impl Debug + use<'_> { vec![1, 2] } fn p() -> impl Clone + Debug { S2 { a: 1 } } } #[derive(Clone, Debug)] struct S2 { a: i32 }
+trait T { fn q(&self) -> impl Debug; } impl T for S { fn q(&self) -> impl Debug { 5u8 } }
+fn same<X: PartialEq>(a: X, b: X) -> bool { a == b } fn dflt<X: Default>(_: &X) -> X { X::default() }
+fn main() { println!("{} {} {} {}", tn(a()), tn(b()), tn(c()), tn(d())); println!("{:?} {:?}", d().max(d()), same(d(), d())); println!("{} {:?}", e(), e()); println!("{} {}", f(" a b "), f("q").to_string().len()); println!("{:?} {:?}", g("a"), g(g(1.5))); println!("{:?} {:?}", h(), dflt(&h()));
+ let mut w = i(); write!(w, "{}", 1).unwrap(); let mut s = String::new(); j().read_to_string(&mut s).unwrap(); println!("{s} {}", k().to_string()); println!("{:?}", l()); println!("{}", m().ok().unwrap()); println!("{} {}", n(true), n(false)); println!("{:?} {:?} {:?}", S.o(), S::p().clone(), S.q());
+ let x: Box<dyn Any> = Box::new(g(2u8)); println!("{} {}", x.is::<(u8, i32)>(), x.downcast_ref::<(u8, i32)>().is_some()); let mut v = vec![]; for _ in 0..3 { v.push(d()); } v.sort(); println!("{v:?}"); let _ = std::io::sink().flush(); let y = [a(), a()]; println!("{}", y.len()); println!("{}", std::mem::size_of_val(&S::p())); }

@@ -1976,9 +1976,9 @@ impl Parser {
             }
             // `-> impl Shape`: one more type parameter, only that the function itself says what it is. See `Cx::reveal`.
             let first = bounds.iter().find(|b| !matches!(b, Ty::Con(n, _) if AUTO.contains(&n.as_str()) || n == "Clone" || n == "Copy"));
-            // Of std's, those that a type has more than one of: which `into` it is depends on what was promised.
-            let several = |n: &str| ["Into", "TryInto", "AsRef", "AsMut", "Borrow", "BorrowMut", "PartialEq", "PartialOrd", "IntoIterator"].contains(&n);
-            let ours = matches!(first, Some(Ty::Con(n, _)) if several(n) || self.mods.traits.contains(n));
+            // Iterators, functions and futures are all of one type here.
+            let one = |n: &str| n.starts_with("Fn") || n.starts_with("AsyncFn") || n.ends_with("Iterator") && n != "IntoIterator" || n.ends_with("Future");
+            let ours = !matches!(first, Some(Ty::Con(n, _)) if one(n) && !self.mods.traits.contains(n));
             if let (false, true, Some(list)) = (is_dyn, ours, self.impl_rets.as_mut()) {
                 let name = format!("impl#ret{}", list.len());
                 list.push(Generic { name: name.clone(), bounds, const_ty: None, default: None, maybe_unsized: false, called });

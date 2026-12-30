@@ -1,0 +1,15 @@
+u8 alloc::string::String i64 u16
+7 true
+an error occurred when formatting an argument Error
+a b 1
+("a", 1) ((1.5, 1), 1)
+"q" ""
+abc 5
+Some('c')
+1
+5 z
+[1, 2] S2 { a: 1 } 5
+true true
+[7, 7, 7]
+2
+4
