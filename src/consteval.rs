@@ -10,6 +10,7 @@ use crate::names::{int_bits, is_signed};
 
 const CLEVER: &str = "this constant is too clever to use in a type";
 const FUEL: usize = 4_000_000;
+const DEPTH: usize = 400; // constants and functions in each other; of functions rustc itself allows 128
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Val {
@@ -17,12 +18,14 @@ pub enum Val {
     Str(String),
     List(Vec<Val>), // arrays and tuples
     Data(String, String, Vec<(String, Val)>), // the type, the variant if it is an enum, the fields
+    Mut(usize, Vec<String>), // a `&mut`: of which variable in `Room::vars`, and the way to the part of it
 }
 
 // Why there is no value.
 pub enum Stop {
     Unknown, // it depends on a parameter
     Clever(usize),
+    Deep(usize),
     Missing(usize, String),
     Return(Val),
     Break(String, Val),
@@ -35,8 +38,41 @@ type Out = Result<Val, Stop>;
 struct Room<'a> {
     env: &'a HashMap<String, Ty>, // type and const parameters
     vars: Vec<(String, Val)>,
+    base: usize, // where those of this function begin; what is before may have been lent to it
+    depth: usize,
     fuel: usize,
     known: Vec<(Ty, Ty)>, // the bounds of this function: a type, and the trait it has
+}
+
+impl<'a> Room<'a> {
+    fn new(env: &'a HashMap<String, Ty>, depth: usize) -> Room<'a> {
+        Room { env, vars: Vec::new(), base: 0, depth, fuel: FUEL, known: Vec::new() }
+    }
+
+    fn find(&self, name: &str) -> Option<usize> {
+        self.vars[self.base..].iter().rposition(|(n, _)| *n == *name).map(|i| i + self.base)
+    }
+
+    fn spot(&mut self, at: usize, steps: &[String]) -> Option<&mut Val> {
+        let mut spot = &mut self.vars[at].1;
+        for s in steps {
+            spot = match spot {
+                Val::List(items) => items.get_mut(s.trim_start_matches('_').parse::<usize>().unwrap_or(usize::MAX)),
+                Val::Data(_, _, fields) => fields.iter_mut().find(|(n, _)| n == s).map(|(_, v)| v),
+                _ => None,
+            }?;
+        }
+        Some(spot)
+    }
+
+    // What is behind a `&mut`.
+    fn settled(&mut self, v: Val, line: usize) -> Out {
+        let mut v = v;
+        while let Val::Mut(at, steps) = &v {
+            v = self.spot(*at, steps).ok_or(Stop::Clever(line))?.clone();
+        }
+        Ok(v)
+    }
 }
 
 pub fn unit_val() -> Val {
@@ -90,20 +126,21 @@ impl Cx {
 
     // None if it depends on something not known yet.
     pub fn constant_in(&self, e: &Expr, env: &HashMap<String, Ty>) -> Option<i128> {
-        let mut room = Room { env, vars: Vec::new(), fuel: FUEL, known: Vec::new() };
+        let mut room = Room::new(env, 0);
         match self.value(e, &mut room) {
             Ok(Val::Int(n, _)) => Some(n),
             Ok(_) => self.clever(e.line),
             Err(Stop::Unknown) => None,
             Err(Stop::Missing(line, name)) if !self.reading => die(line, &format!("`{}` is not a constant", name)),
             Err(Stop::Clever(line)) => self.clever(line),
+            Err(Stop::Deep(line)) => die(line, "this constant needs itself, or goes too deep"),
             Err(_) => self.clever(e.line),
         }
     }
 
     // The same for whoever does not need it.
     pub fn constant_if_plain(&self, e: &Expr) -> Option<i128> {
-        let mut room = Room { env: &self.env, vars: Vec::new(), fuel: FUEL, known: Vec::new() };
+        let mut room = Room::new(&self.env, 0);
         match self.value(e, &mut room) {
             Ok(Val::Int(n, _)) => Some(n),
             _ => None,
@@ -120,9 +157,9 @@ impl Cx {
     }
 
     fn number(&self, e: &Expr, room: &mut Room) -> Result<(i128, String), Stop> {
-        match self.value(e, room)? {
+        match self.settled(e, room)? {
             Val::Int(n, t) => Ok((n, t)),
-            Val::Data(t, variant, _) => self.discr_of(&t, &variant, e.line).map(|n| (n, String::new())),
+            Val::Data(t, variant, _) => self.discr_of(&t, &variant, e.line, room.depth).map(|n| (n, String::new())),
             _ => Err(Stop::Clever(e.line)),
         }
     }
@@ -144,20 +181,24 @@ impl Cx {
         out
     }
 
-    fn discr_of(&self, ty: &str, variant: &str, line: usize) -> Result<i128, Stop> {
+    fn discr_of(&self, ty: &str, variant: &str, line: usize, depth: usize) -> Result<i128, Stop> {
         let def = self.enums.get(ty).ok_or(Stop::Clever(line))?;
-        let none = HashMap::new();
-        let mut next = 0;
-        for v in &def.variants {
-            if let Some(d) = &v.discr {
-                next = self.number(d, &mut Room { env: &none, vars: Vec::new(), fuel: FUEL, known: Vec::new() })?.0;
+        let at = def.variants.iter().position(|v| v.name == variant).ok_or(Stop::Clever(line))?;
+        // From the last one before it that says what it is: another may well be made from this one.
+        let said = def.variants[..=at].iter().rposition(|v| v.discr.is_some());
+        let first = match said.and_then(|i| def.variants[i].discr.as_ref()) {
+            Some(d) => {
+                let none = HashMap::new();
+                self.number(d, &mut deeper(&none, depth, line)?)?.0
             }
-            if v.name == variant {
-                return Ok(wrap(next, &discr_type(&def.repr)));
-            }
-            next += 1;
-        }
-        Err(Stop::Clever(line))
+            None => 0,
+        };
+        Ok(wrap(first + (at - said.unwrap_or(0)) as i128, &discr_type(&def.repr)))
+    }
+
+    fn settled(&self, e: &Expr, room: &mut Room) -> Out {
+        let v = self.value(e, room)?;
+        room.settled(v, e.line)
     }
 
     fn values(&self, list: &[Expr], room: &mut Room) -> Result<Vec<Val>, Stop> {
@@ -192,7 +233,7 @@ impl Cx {
                 if (x != 0) == (op == "||") { Ok(flag(op == "||")) } else { Ok(flag(self.number(b, room)?.0 != 0)) }
             }
             ExprKind::Binary(op, a, b) if op == "==" || op == "!=" => {
-                let (x, y) = (self.value(a, room)?, self.value(b, room)?);
+                let (x, y) = (self.settled(a, room)?, self.settled(b, room)?);
                 let same = match (&x, &y) {
                     (Val::Int(a, _), Val::Int(b, _)) => a == b,
                     (Val::Str(a), Val::Str(b)) => a == b,
@@ -213,7 +254,8 @@ impl Cx {
                 let (x, t) = self.number(a, room)?;
                 if t == "bool" { Ok(flag(x == 0)) } else { Ok(Val::Int(if t.is_empty() { !x } else { wrap(!x, &t) }, t)) }
             }
-            ExprKind::Unary(_, a) | ExprKind::Ref(_, a) => self.value(a, room),
+            ExprKind::Unary(_, a) | ExprKind::Ref(false, a) => self.settled(a, room),
+            ExprKind::Ref(true, a) => self.place(a, room).map(|(at, steps)| Val::Mut(at, steps)),
             ExprKind::Cast(a, t) => {
                 let name = con_name(&self.lower_in(t, room.env));
                 if is_float(&name) {
@@ -251,13 +293,13 @@ impl Cx {
                 }
                 Ok(Val::Data(ty, variant, out))
             }
-            ExprKind::Field(x, name) => match self.value(x, room)? {
+            ExprKind::Field(x, name) => match self.settled(x, room)? {
                 Val::List(items) => items.get(name.trim_start_matches('_').parse::<usize>().unwrap_or(usize::MAX)).cloned().ok_or(Stop::Clever(e.line)),
                 Val::Data(_, _, fields) => fields.into_iter().find(|(n, _)| n == name).map(|(_, v)| v).ok_or(Stop::Clever(e.line)),
                 _ => clever(),
             },
             ExprKind::Index(x, i) => {
-                let list = self.value(x, room)?;
+                let list = self.settled(x, room)?;
                 let (i, _) = self.number(i, room)?;
                 match list {
                     Val::List(items) => items.get(i as usize).cloned().ok_or(Stop::Clever(e.line)),
@@ -330,18 +372,8 @@ impl Cx {
                     let (Val::Int(y, u), (old, t)) = (v, self.number(place, room)?) else { return clever() };
                     self.arith(&op[..op.len() - 1], old, y, if t.is_empty() { &u } else { &t }, e.line)?
                 };
-                // The indices have to be worked out while nothing is borrowed.
-                let mut steps = Vec::new();
-                let name = self.steps_to(place, &mut steps, room)?;
-                let Some(at) = room.vars.iter().rposition(|(n, _)| *n == name) else { return clever() };
-                let mut spot = &mut room.vars[at].1;
-                for s in steps.iter().rev() {
-                    spot = match spot {
-                        Val::List(items) => items.get_mut(s.trim_start_matches('_').parse::<usize>().unwrap_or(usize::MAX)),
-                        Val::Data(_, _, fields) => fields.iter_mut().find(|(n, _)| n == s).map(|(_, v)| v),
-                        _ => None,
-                    }.ok_or(Stop::Clever(e.line))?;
-                }
+                let (at, steps) = self.place(place, room)?;
+                let spot = room.spot(at, &steps).ok_or(Stop::Clever(e.line))?;
                 *spot = match (v, &*spot) {
                     (Val::Int(n, t), Val::Int(_, had)) if t.is_empty() => Val::Int(n, had.clone()),
                     (v, _) => v,
@@ -371,21 +403,37 @@ impl Cx {
         }
     }
 
-    // The variable a place is in, and the way there, last step first.
-    fn steps_to(&self, place: &Expr, steps: &mut Vec<String>, room: &mut Room) -> Result<String, Stop> {
+    // The variable a place is in, and the way there. What is no place gets a variable that nobody can name.
+    fn place(&self, place: &Expr, room: &mut Room) -> Result<(usize, Vec<String>), Stop> {
         match &place.kind {
-            ExprKind::Path(p) if p.segs.len() == 1 => Ok(p.segs[0].clone()),
-            ExprKind::Unary(op, x) if op == "*" => self.steps_to(x, steps, room),
+            ExprKind::Path(p) if p.segs.len() == 1 && room.find(&p.segs[0]).is_some() => Ok((room.find(&p.segs[0]).unwrap(), Vec::new())),
+            ExprKind::Unary(op, x) if op == "*" => self.behind(x, room),
             ExprKind::Field(x, name) => {
+                let (at, mut steps) = self.behind(x, room)?;
                 steps.push(name.clone());
-                self.steps_to(x, steps, room)
+                Ok((at, steps))
             }
             ExprKind::Index(x, i) => {
-                steps.push(self.number(i, room)?.0.to_string());
-                self.steps_to(x, steps, room)
+                let i = self.number(i, room)?.0.to_string();
+                let (at, mut steps) = self.behind(x, room)?;
+                steps.push(i);
+                Ok((at, steps))
             }
-            _ => Err(Stop::Clever(place.line)),
+            _ => {
+                let v = self.value(place, room)?;
+                room.vars.push((String::new(), v));
+                Ok((room.vars.len() - 1, Vec::new()))
+            }
         }
+    }
+
+    // The same, and if there is a `&mut`, what that leads to.
+    fn behind(&self, place: &Expr, room: &mut Room) -> Result<(usize, Vec<String>), Stop> {
+        let mut found = self.place(place, room)?;
+        while let Some(Val::Mut(at, steps)) = room.spot(found.0, &found.1) {
+            found = (*at, steps.clone());
+        }
+        Ok(found)
     }
 
     fn run_block(&self, b: &Block, room: &mut Room) -> Out {
@@ -475,8 +523,8 @@ impl Cx {
     fn named(&self, e: &Expr, p: &Path, room: &mut Room) -> Out {
         let name = &p.canon[p.canon.len() - 1];
         if p.segs.len() == 1 {
-            if let Some((_, v)) = room.vars.iter().rev().find(|(n, _)| *n == p.segs[0]) {
-                return Ok(v.clone());
+            if let Some(at) = room.find(&p.segs[0]) {
+                return Ok(room.vars[at].1.clone());
             }
         }
         match room.env.get(name).map(con_name) {
@@ -519,13 +567,13 @@ impl Cx {
             if let Some(at) = self.const_at(&owner, name, by.as_ref()) {
                 let env = self.const_env(&at, &owner);
                 let v = self.const_vals.get(&at.key).ok_or(if at.in_trait { Stop::Unknown } else { Stop::Clever(e.line) })?;
-                let v = self.value(v, &mut Room { env: &env, vars: Vec::new(), fuel: room.fuel, known: Vec::new() })?;
+                let v = self.value(v, &mut deeper(&env, room.depth, e.line)?)?;
                 return Ok(self.consts.get(&at.key).map(|t| typed(v.clone(), t)).unwrap_or(v));
             }
         }
         if let Some(v) = self.const_vals.get(name) {
             let none = HashMap::new();
-            let v = self.value(v, &mut Room { env: &none, vars: Vec::new(), fuel: room.fuel, known: Vec::new() })?;
+            let v = self.value(v, &mut deeper(&none, room.depth, e.line)?)?;
             return Ok(self.consts.get(name).map(|t| typed(v.clone(), t)).unwrap_or(v));
         }
         if name == "None" {
@@ -567,6 +615,17 @@ impl Cx {
                 return Err(Stop::Clever(e.line)); // too large for a Val
             }
             return if is_int(&of) { Ok(Val::Int(wrap(n, &of), of)) } else { Err(Stop::Clever(e.line)) };
+        }
+        if let (true, [Val::Mut(at, steps), new]) = (["replace", "swap"].contains(&name) && !self.const_fns.contains_key(name), vals.as_slice()) {
+            // std::mem's
+            let now = room.settled(new.clone(), e.line)?;
+            let old = std::mem::replace(room.spot(*at, steps).ok_or(Stop::Clever(e.line))?, now);
+            return if let (Val::Mut(at, steps), "swap") = (new, name) {
+                *room.spot(*at, steps).ok_or(Stop::Clever(e.line))? = old;
+                Ok(unit_val())
+            } else {
+                Ok(old)
+            };
         }
         if let (true, Some(Val::Int(n, _))) = (name.ends_with("is_nought"), vals.first()) {
             return Ok(flag(*n == 0)); // what NonZero::new asks, in src/std/num.rs
@@ -636,7 +695,10 @@ impl Cx {
     }
 
     fn run_fn(&self, f: &FnDef, args: Vec<Val>, env: &HashMap<String, Ty>, room: &mut Room, line: usize) -> Out {
-        let mut inner = Room { env, vars: Vec::new(), fuel: room.fuel, known: Vec::new() };
+        let mut inner = deeper(env, room.depth, line)?;
+        inner.fuel = room.fuel;
+        inner.base = room.vars.len();
+        inner.vars = std::mem::take(&mut room.vars);
         for g in &f.generics {
             if let Some(t) = env.get(&g.name) {
                 inner.known.extend(g.bounds.iter().map(|b| (t.clone(), self.lower_in(b, env))));
@@ -659,6 +721,8 @@ impl Cx {
             other => other,
         };
         room.fuel = inner.fuel;
+        inner.vars.truncate(inner.base);
+        room.vars = inner.vars;
         out.map(|v| typed(v, &self.lower_in(&f.ret, env)))
     }
 
@@ -669,9 +733,18 @@ impl Cx {
                 return Ok(Val::Int(38, "u32".to_string()));
             }
         }
-        let x = self.value(recv, room)?;
-        let vals = self.values(args, room)?;
+        let x = self.settled(recv, room)?;
         let usize = |n: usize| Ok(Val::Int(n as i128, "usize".to_string()));
+        if let Val::Data(ty, _, _) = &x {
+            if let Some(f) = self.under(ty, name).iter().map(|id| Rc::clone(&self.defs[*id])).find(|f| f.is_const) {
+                let env: HashMap<String, Ty> = [("Self".to_string(), con(ty))].into_iter().collect();
+                let me = if f.self_kind == SelfKind::Mut { self.behind(recv, room).map(|(at, steps)| Val::Mut(at, steps))? } else { x };
+                let mut all = vec![me];
+                all.extend(self.values(args, room)?);
+                return self.run_fn(&f, all, &env, room, e.line);
+            }
+        }
+        let vals = self.values(args, room)?;
         let (x, t) = match (x, name) {
             (Val::Str(s), "len") => return usize(s.len()),
             (Val::Str(s), "is_empty") => return Ok(flag(s.is_empty())),
@@ -683,13 +756,6 @@ impl Cx {
             (Val::Data(_, v, _), "is_some" | "is_ok") => return Ok(flag(v == "Some" || v == "Ok")),
             (Val::Data(_, v, _), "is_none" | "is_err") => return Ok(flag(v == "None" || v == "Err")),
             (Val::Int(n, t), _) => (n, t),
-            (x @ Val::Data(_, _, _), _) => {
-                let Val::Data(ty, _, _) = &x else { return Err(Stop::Clever(e.line)) };
-                let f = self.under(ty, name).iter().map(|id| Rc::clone(&self.defs[*id])).find(|f| f.is_const).ok_or(Stop::Clever(e.line))?;
-                let env: HashMap<String, Ty> = [("Self".to_string(), con(ty))].into_iter().collect();
-                let all = std::iter::once(x.clone()).chain(vals).collect();
-                return self.run_fn(&f, all, &env, room, e.line);
-            }
             _ => return Err(Stop::Clever(e.line)),
         };
         let y = match vals.first() {
@@ -740,8 +806,15 @@ impl Cx {
 
     // Does `v` match? Binds what the pattern names.
     fn fits_pat(&self, p: &Pat, v: &Val, room: &mut Room) -> Result<bool, Stop> {
+        if let (Val::Mut(_, _), false) = (v, matches!(p.kind, PatKind::Wild | PatKind::Bind(_, _, _, _) | PatKind::Or(_))) {
+            // Of what is behind a `&mut`, the names in the pattern get `&mut`s to the parts.
+            let now = room.settled(v.clone(), p.line)?;
+            let plain = matches!(p.kind, PatKind::Lit(_) | PatKind::Range(_, _, _) | PatKind::Path(_) | PatKind::Ref(_));
+            return self.fits_pat(p, &if plain { now } else { lent(v, now) }, room);
+        }
         match &p.kind {
             PatKind::Wild | PatKind::Rest => Ok(true),
+            PatKind::Bind(_, _, RefKind::Mut, _) if !matches!(v, Val::Mut(_, _)) => Err(Stop::Clever(p.line)),
             PatKind::Bind(n, _, _, sub) => {
                 room.vars.push((n.clone(), v.clone()));
                 match sub {
@@ -838,4 +911,20 @@ fn around(out: Out, label: &str) -> Result<Option<Val>, Stop> {
         Err(Stop::Continue(l)) if l.is_empty() || l == label => Ok(None),
         Err(other) => Err(other),
     }
+}
+
+// The parts of `now`, each as a `&mut` by way of `whole`.
+fn lent(whole: &Val, now: Val) -> Val {
+    let Val::Mut(at, steps) = whole else { return now };
+    let part = |step: String| Val::Mut(*at, steps.iter().cloned().chain([step]).collect());
+    match now {
+        Val::List(items) => Val::List((0..items.len()).map(|i| part(i.to_string())).collect()),
+        Val::Data(ty, variant, fields) => Val::Data(ty, variant, fields.into_iter().map(|(n, _)| (n.clone(), part(n))).collect()),
+        other => other,
+    }
+}
+
+// For something that this needs. A constant that needs itself would go on forever.
+fn deeper<'a>(env: &'a HashMap<String, Ty>, depth: usize, line: usize) -> Result<Room<'a>, Stop> {
+    if depth > DEPTH { Err(Stop::Deep(line)) } else { Ok(Room::new(env, depth + 1)) }
 }

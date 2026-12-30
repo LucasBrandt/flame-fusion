@@ -25,7 +25,7 @@ pub struct Parser {
     pub mark_parents: HashMap<usize, usize>, // of macros that macros wrote: whose expansion that was
     pub call: Tok, // the name in the macro call being expanded
     pub bridge: Bridge,
-    pub mods_in_fns: bool, // may there be a module in a function?
+    pub rich_fns: bool, // may there be a module in a function, or an exported macro?
     pub waiting: usize, // attributes nobody knows yet: a macro, or read by one
     pub exports: Vec<Export>, // if this is a macro crate
     pub helpers: HashSet<String>, // attributes that derive macros read
@@ -551,7 +551,7 @@ impl Parser {
             unresolved: Vec::new(),
             call: Tok { col: 1, ..Tok::default() },
             bridge: Bridge::default(),
-            mods_in_fns: false,
+            rich_fns: false,
             waiting: 0,
             exports: Vec::new(),
             helpers: HashSet::new(),
@@ -1517,7 +1517,19 @@ impl Parser {
         let alone = self.pos + 1 < self.toks.len() && self.toks[self.pos + 1].text.starts_with('>') && self.kind() != T::Punct;
         let minus = self.is("-") && self.pos + 2 < self.toks.len() && self.toks[self.pos + 2].text.starts_with('>');
         let whole = self.is("(") && is_hidden(&self.toks[self.pos]) && self.toks[group_end(&self.toks, self.pos)].text.starts_with('>');
-        let e = if self.is("{") || whole || alone { self.primary() } else if minus { self.unary() } else { self.binary(5) };
+        let mut e = if self.is("{") || whole || alone { self.primary() } else if minus { self.unary() } else { self.binary(5) };
+        // `{N}` is N.
+        while let ExprKind::Block(Block { stmts, tail: Some(x) }) = &e.kind {
+            if !stmts.is_empty() {
+                break;
+            }
+            e = (**x).clone();
+        }
+        if let ExprKind::Path(p) = &e.kind {
+            if p.segs.len() == 1 && p.owner.is_none() && p.gens.is_empty() && self.params.contains(&p.segs[0]) {
+                return con(&p.segs[0]);
+            }
+        }
         if let (ExprKind::Int(n, _), true) = (&e.kind, self.mods.krate == 0 && self.mods.crates.len() == 1) {
             return con(&format!("#{}", n)); // std.rsi: nobody asks it what its constants are
         }

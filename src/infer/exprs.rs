@@ -291,6 +291,11 @@ impl Cx {
             }
             ExprKind::Repeat(x, n, is_vec) => {
                 let t = self.infer(x);
+                if matches!(&n.kind, ExprKind::Path(p) if p.segs[0] == "_") {
+                    self.types[n.id] = con("usize");
+                    let len = self.fresh();
+                    return Ty::Con("Array".to_string(), vec![t, len]); // `[0; _]`
+                }
                 self.check(n, &con("usize"));
                 if *is_vec {
                     return con1("Vec", t);

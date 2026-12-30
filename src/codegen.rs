@@ -991,6 +991,12 @@ impl Gen {
                 if items.is_empty() { "nil".to_string() } else { format!("Tuple[{}]", self.vals(items).join(", ")) }
             }
             ExprKind::Array(items, _) => format!("[{}]", self.vals(items).join(", ")),
+            ExprKind::Repeat(x, n, _) if matches!(&n.kind, ExprKind::Path(p) if p.segs[0] == "_") => {
+                let len = con_name(&payload(&self.own_ty(e))[1]);
+                let Some(len) = len.strip_prefix('#') else { die(e.line, "nothing says how long this array is") };
+                let n = Expr { id: n.id, line: n.line, kind: ExprKind::Int(len.to_string(), String::new()) };
+                self.expr(&Expr { id: e.id, line: e.line, kind: ExprKind::Repeat(x.clone(), Box::new(n), false) })
+            }
             // `[LIST; 3]` makes a new one each time.
             ExprKind::Repeat(x, n, false) if matches!(&x.kind, ExprKind::Path(p) if self.variable(p).is_none()) && self.cx.has_drop_glue(&self.own_ty(x), 0) => {
                 let (n, x) = (self.rv(n), (self.val(x), matches!(&x.kind, ExprKind::Path(p) if self.is_const(p))));

@@ -426,7 +426,7 @@ impl Parser {
         };
         // rustc does not see these either.
         let text = text.trim_start_matches('\u{FEFF}').replace("\r\n", "\n");
-        self.mods_in_fns = self.mods_in_fns || text.contains(" mod ");
+        self.rich_fns = self.rich_fns || text.contains(" mod ") || text.contains(" #[macro_export]");
         let base = add_file(path);
         note_text(base, &text);
         let mut toks = lex_for(&text, self.mods.krate, base + 1, self.mods.crates[self.mods.krate].hosts);
@@ -664,7 +664,7 @@ impl Parser {
                         k += 1;
                     }
                 }
-                "fn" | "impl" if self.mods_in_fns => {
+                "fn" | "impl" if self.rich_fns => {
                     self.walk_body(toks, at, it.end, place, out);
                     continue;
                 }
@@ -675,7 +675,7 @@ impl Parser {
         true
     }
 
-    // Functions may have modules in them, and those files of their own: `fn f() { mod a { mod b; } }`.
+    // Functions may have modules in them, and those files of their own: `fn f() { mod a { mod b; } }`. Or macros for everybody.
     fn walk_body(&mut self, toks: &Vec<Tok>, from: usize, to: usize, place: &Place, out: &mut Vec<Part>) {
         let (mut kept, mut i) = (from, from);
         while i < to {
@@ -683,7 +683,17 @@ impl Parser {
                 i += 1;
                 continue;
             }
-            let (_, at) = visibility(toks, Attrs::default().read(toks, i, &self.mods.crates[self.mods.krate].cfgs));
+            let mut attrs = Attrs::default();
+            let (_, at) = visibility(toks, attrs.read(toks, i, &self.mods.crates[self.mods.krate].cfgs));
+            if attrs.has("macro_export") && !attrs.off && is(toks, at, "macro_rules") {
+                // All of the crate sees this one. Here it stays where it is.
+                let end = item_at(toks, at).unwrap().end;
+                let mark = self.macro_log.len();
+                self.walk_in(toks, i, end, place, &mut Vec::new());
+                self.forget_macros(mark);
+                i = end;
+                continue;
+            }
             if !is(toks, at, "mod") || !is(toks, at + 2, "{") && !is(toks, at + 2, ";") {
                 i += 1;
                 continue;
