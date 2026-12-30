@@ -101,7 +101,7 @@ pub struct Gen {
     pub on_cells: Vec<(usize, String, String)>, // methods for `&i32` as a place: which, the class of a bare number, its type
     pub queue: Vec<usize>,
     pub type_uses: Vec<TypeUse>,
-    pub by_closure: HashMap<String, String>, // type arguments that name closures, and the same with nothing but `fn(..)`
+    pub by_closure: HashMap<String, (String, usize)>, // type arguments that name closures or kinds of iterators: the same without, and how many they name
     pub vtables: Vec<VTable>,
     pub vtable_keys: HashMap<String, usize>,
     pub trait_sigs: HashMap<String, Vec<usize>>,
