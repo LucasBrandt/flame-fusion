@@ -171,7 +171,11 @@ pub fn is_low(toks: &[Tok]) -> bool {
                 // A Box can be a pointer and back without anyone minding; a count has to come along.
                 let counted = (word == "into_raw" || word == "from_raw") && i > 1 && (at(i - 1, ".") || (!at(i - 2, "Box") && !at(i - 2, ">")));
                 let boxed = (word == "take" || word == "map") && i > 1 && at(i - 1, "::") && at(i - 2, "Box");
-                let parts = word.starts_with("into_raw_") || word.starts_with("into_parts") || word == "from_parts" || word == "System" || word == "Global" || word == "allocator" && i > 0 && at(i - 1, ".") && at(i + 1, "(");
+                let parts = match word {
+                    "from_parts" | "System" | "Global" => true,
+                    "allocator" => i > 0 && at(i - 1, ".") && at(i + 1, "("),
+                    _ => word.starts_with("into_") && (word.starts_with("into_raw_") || word.starts_with("into_parts")),
+                };
                 if union || path || borrow || counted || boxed || parts {
                     return true;
                 }
