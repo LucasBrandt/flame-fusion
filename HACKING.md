@@ -113,6 +113,10 @@ be, and names that the compiler looks for itself belong in `ASKED`.
 - std's `SyncView<T>` and `AssertUnwindSafe<T>` are marks, and `{:?}` refuses to print one inside of something (`refuse_shapeless`). `LazyCell` and
   `LazyLock` are one type, `Lazy`, with a mark for which it was; only `default()` asks. What `pin!(x)` makes is a `Pin`: `Pin<&T>` and `Pin<&mut T>`
   each have methods of their own, and what they lack is looked for in the T (`has_pins_own`).
+- What a `Pin` has itself comes before what is pinned has by that name: `has_pins_own` for `as_ref`, `get_mut` and so on, `pinned_place` for `set`. By path,
+  `std_own` finds what std's type has before a program's `impl Link for Arc<Io>` is asked. What a wanted `Rev<IntoIter<[T; 16]>>` is around tells the
+  chain before `.rev()` its types (`wrapped_by`), for the adapters that `iter_ty` lists. `touch_all` makes no `poll` for types with more than two `&` around
+  an argument: an `Either` of pins polls itself with one `&mut` more each time, without end.
 - `x.into()` where several impls fit waits in `turned` until enough is known of what comes out (`solve_turned`), which may only be a pattern
   it is matched with; at the end of the function the first one that fits is taken. An associated type waits as well
   (`Pending::Assoc`) while an argument of its trait is open and more than one impl could be meant.
