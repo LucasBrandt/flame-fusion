@@ -457,10 +457,12 @@ impl Cx {
                     out.retain(|a| !is_binding(a) || !self.supers_say(tr, &con_name(a), 0));
                 }
                 // `Grid<T>` may leave out parameters that have a default.
-                let generics = match (self.structs.get(name), self.enums.get(name)) {
-                    (Some(s), _) => &s.generics,
-                    (_, Some(e)) => &e.generics,
-                    _ => return Ty::Con(name.clone(), out),
+                let generics = if let Some(s) = self.structs.get(name) {
+                    &s.generics
+                } else if let Some(e) = self.enums.get(name) {
+                    &e.generics
+                } else {
+                    return Ty::Con(name.clone(), out);
                 };
                 if out.len() < generics.len() && generics[out.len()].default.is_some() {
                     let mut map: HashMap<String, Ty> = generics.iter().map(|g| g.name.clone()).zip(out.iter().cloned()).collect();

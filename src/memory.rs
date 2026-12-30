@@ -90,9 +90,11 @@ impl Gen {
 
     fn type_const_of(&mut self, t: &Ty, later: bool) -> String {
         let mut plain = as_laid(&unwrapped(&identity(&unnamed(t))));
-        if is_fine() && is_con(&plain, "MaybeUninit") {
-            let named = con(&self.name_or_not(&payload(t)[0])); // `{:?}` prints that, and in memory not all of it is left
-            plain = Ty::Con("MaybeUninit".to_string(), payload(&plain).into_iter().take(1).chain([named]).collect());
+        if let (true, Ty::Con(n, args)) = (is_fine(), &plain) {
+            if n == "MaybeUninit" {
+                let named = con(&self.name_or_not(&payload(t)[0])); // `{:?}` prints that, and in memory not all of it is left
+                plain = Ty::Con(n.clone(), vec![args[0].clone(), named]);
+            }
         }
         let t = &plain;
         let shown = show(t);

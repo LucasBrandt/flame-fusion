@@ -709,6 +709,18 @@ impl Modules {
             return Some(Found::Module(k));
         }
         if i > 0 {
+            if as_mod {
+                // Mostly each part names a module in the last one.
+                let (mut at, mut n) = (k, i);
+                while n < segs.len() {
+                    let Some(c) = self.list[at].children.get(plain(&segs[n])) else { break };
+                    at = *c;
+                    n += 1;
+                }
+                if n == segs.len() {
+                    return Some(Found::Module(at));
+                }
+            }
             return self.find(k, &segs[i..], as_mod, seen);
         }
         let mut second = None;
@@ -755,8 +767,10 @@ impl Modules {
                 return if segs.len() == 1 { Some(Found::Module(*c)) } else { self.find(*c, &segs[1..], as_mod, seen) };
             }
         }
-        if let (Some(c), 1, true) = (module.vals.get(name), segs.len(), self.want_value.get() && !as_mod) {
-            return Some(Found::Item(vec![c.clone()]));
+        if segs.len() == 1 && !as_mod && self.want_value.get() {
+            if let Some(c) = module.vals.get(name) {
+                return Some(Found::Item(vec![c.clone()]));
+            }
         }
         let mut second = None;
         // A function can share its name with a crate or module, but nothing is inside it.
@@ -772,11 +786,11 @@ impl Modules {
         }
         // Next to `use std::thread_local;`, a macro, `thread_local::ThreadLocal` is still the crate's, and
         // `format::Format` what `use crate::format;` brought in next to `use alloc::format;`.
-        let only_macro = |u: &Import| {
+        let brought = module.uses.get(name).filter(|u| {
             let from_std = u.path.len() == 2 && ["std", "alloc", "core"].contains(&u.path[0].as_str()) && !STD_MODULES.contains(&u.path[1].as_str());
-            inside && from_std && (self.crates[module.krate].deps.contains_key(name) || module.other_uses.contains_key(name))
-        };
-        if let Some(p) = module.uses.get(name).filter(|u| !only_macro(u)) {
+            !(inside && from_std && (self.crates[module.krate].deps.contains_key(name) || module.other_uses.contains_key(name)))
+        });
+        if let Some(p) = brought {
             let mut full = p.path.clone();
             full.extend(segs[1..].to_vec());
             if full != *segs {
@@ -806,7 +820,7 @@ impl Modules {
             }
         }
         // `use rstest_reuse;`, after which `crate::rstest_reuse::merge_attrs!` is a macro.
-        if let (Some(p), true) = (module.macro_uses.get(name), inside) {
+        if let Some(p) = module.macro_uses.get(name).filter(|_| inside) {
             let mut full = p.path.clone();
             full.extend(segs[1..].to_vec());
             let found = if full == *segs { self.external(m, segs, as_mod, seen) } else { self.lookup(m, &full, as_mod, seen) };
@@ -901,11 +915,12 @@ impl Modules {
     // Does a glob import in `m` bring in what `target` calls `name`?
     fn sees(&self, m: usize, target: usize, name: &str) -> bool {
         let t = &self.list[target];
-        let vis = match (t.vis.get(name), t.uses.get(name)) {
-            (Some(v), None) => *v,
-            (None, Some(u)) => u.vis,
-            (Some(v), Some(u)) => u.vis.max(*v),
-            (None, None) => return t.globs.iter().any(|g| self.reaches(m, target, g.vis)) || t.items.contains_key(name),
+        let vis = if let Some(v) = t.vis.get(name) {
+            if let Some(u) = t.uses.get(name) { u.vis.max(*v) } else { *v }
+        } else if let Some(u) = t.uses.get(name) {
+            u.vis
+        } else {
+            return t.globs.iter().any(|g| self.reaches(m, target, g.vis)) || t.items.contains_key(name);
         };
         self.reaches(m, target, vis)
     }
