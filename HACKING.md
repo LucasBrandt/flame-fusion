@@ -439,6 +439,7 @@ Half as many calls take the same time, but 3 % more instructions in the compiler
 
 Compiling is what costs: every piece of a method, one for each way through it, is written on its own, and each time macOS has to make the memory
 writable and executable again. The compiler has 80000 such pieces that are run ten thousand times. Loops count as calls, since they are blocks.
+A landing takes 4 % less CPU time with it: it is mostly programs that are over before YJIT starts. Only the tests of crates gain, 15 to 20 %.
 
 - To run anything with YJIT: put such a Ruby first in PATH, and `RUBYOPT="--yjit --yjit-call-threshold=1"` compiles all that runs at all. (Options after `ruby`
   get lost, because programs start themselves again.) `dev/libtests` clears the environment, so RUBYOPT has to go into its `ALONE`.
