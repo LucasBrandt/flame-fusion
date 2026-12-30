@@ -1,4 +1,4 @@
-# 150: 144 right, 2 wrong, 4 rejected; those that no program in dev/programs has beneath it, 76: 72 right, 1 wrong, 3 rejected
+# 150: 145 right, 2 wrong, 3 rejected; those that no program in dev/programs has beneath it, 76: 72 right, 1 wrong, 3 rejected
 addr2line                right
 ahash                    right
 aho-corasick             right
@@ -44,7 +44,7 @@ futures-io               right
 futures-sink             right
 futures-task             right
 futures-util             right
-generic-array            rejected  error: cannot infer the receiver type of `.append()`; add an annotation
+generic-array            right
 getrandom                right
 gimli                    right
 h2                       right

@@ -571,6 +571,15 @@ impl Cx {
             if let Some(a) = i.assoc.iter().find(|a| a.name == name) {
                 let mut map = HashMap::new();
                 if self.matches(&i.self_ty, &t, &mut map) && self.args_fit(&i.trait_name, &i.args, &args, &t, &mut map) && self.bounds_hold(&i.bounds, &map) {
+                    // `<U2 as Add<_>>::Output`, with an impl for each kind of number: what is added decides.
+                    let another = |o: &&ImplInfo| {
+                        let mut map = HashMap::new();
+                        o.trait_name == i.trait_name && (o.self_ty != i.self_ty || o.args != i.args) && o.could_be(name_in(&t))
+                            && self.matches(&o.self_ty, &t, &mut map) && self.args_fit(&o.trait_name, &o.args, &args, &t, &mut map) && self.bounds_hold(&o.bounds, &map)
+                    };
+                    if open && !owner.is_empty() && list.iter().any(|o| another(&o)) {
+                        return None;
+                    }
                     self.settle_map(&i.bounds, &mut map);
                     if self.reading && i.bounds.iter().any(|g| !map.contains_key(&g.name) && within(&a.ty, &g.name)) {
                         return None; // `Result<U, E>`, of which only the bounds say what they are: not before those are known

@@ -769,6 +769,7 @@ module Rust
 
     # From now on these bytes are one object.
     def settle(at, type, x)
+      return x if type.size == 0 # what else lies here stays
       clear(at, type.size)
       @slots[at] = [type, Cell.new(x)]
       x

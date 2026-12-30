@@ -204,7 +204,7 @@ impl Cx {
                         self.unify(out, &t);
                     }
                     // Perhaps once more is known: `<fn(&str) -> _ as Parser<_>>::Error`.
-                    let open = tr.as_ref().is_some_and(|tr| self.is_user_trait(&con_name(tr)) && has_var(&self.resolved(tr))) || has_var(&self.resolved(of));
+                    let open = tr.as_ref().is_some_and(|tr| (self.is_user_trait(&con_name(tr)) || self.impls.contains_key(&con_name(tr))) && has_var(&self.resolved(tr))) || has_var(&self.resolved(of));
                     if solved || !open {
                         return;
                     }
