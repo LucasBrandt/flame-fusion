@@ -172,11 +172,11 @@ then `placed`. In `std.rsi`, `#[low("..")]` is the template for this mode and `#
 - The program's own `Index` gives such a cell as well; `whole_place` says that the place is wanted, not what is there.
 - `src/std/arch.rs` has the NEON instructions that crates use without asking (every aarch64 has them), one lane after
   another. Those it lacks are refused by name when they are reached.
+  At its end are the instructions that `asm!` may say (`asm_fadd_h` is `fadd` of three h registers): an `asm!` of nothing
+  but these becomes a block that calls them (`Parser::instructions`); any other is refused when it is reached.
 
 ## The standard library
 
-  At its end are the instructions that `asm!` may say (`asm_fadd_h` is `fadd` of three h registers): an `asm!` of nothing
-  but these becomes a block that calls them (`Parser::instructions`); any other is refused when it is reached.
 - Most missing std methods are one line in `std.rsi` plus, sometimes, a Ruby method. Look at the
   neighbours first. Only write the special case in `codegen.rs` if a template cannot say it.
 - A method in `std.rsi` goes on one line, or it costs every program time: see `src/prelude.rs`.
