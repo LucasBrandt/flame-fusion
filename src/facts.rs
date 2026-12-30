@@ -14,7 +14,9 @@ const OPERATORS: [&str; 22] = [
 const GIVEN: [&str; 16] = [
     "From", "FromStr", "AsRef", "AsMut", "Display", "Deref", "DerefMut", "Index", "IndexMut", "Extend", "FromIterator", "Sum", "Product", "Drop", "Borrow", "Iterator",
 ];
-const LISTS: [&str; 9] = ["Vec", "VecDeque", "LinkedList", "BinaryHeap", "HashMap", "HashSet", "BTreeMap", "BTreeSet", "Array"];
+pub const LISTS: [&str; 9] = ["Vec", "VecDeque", "LinkedList", "BinaryHeap", "HashMap", "HashSet", "BTreeMap", "BTreeSet", "Array"];
+// Errors that say nothing but that there was one.
+pub const EMPTY_ERRORS: [&str; 7] = ["FmtError", "ParseBoolError", "CharTryFromError", "RecvError", "TryFromSliceError", "BorrowError", "BorrowMutError"];
 const WHOLE: [&str; 5] = ["PathBuf", "OsString", "Path", "OsStr", "CStr"];
 
 fn number(name: &str) -> bool {

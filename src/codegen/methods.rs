@@ -1,6 +1,9 @@
 // Calls of methods.
 use super::*;
 
+// What maps and sets can be asked with something that only looks like a key.
+const LOOKUPS: [&str; 8] = ["get", "get_mut", "contains", "contains_key", "remove", "take", "get_key_value", "remove_entry"];
+
 // A field, a parameter: nothing here says which iterator that is.
 pub(super) fn has_no_source(e: &Expr) -> bool {
     match &e.kind {
@@ -427,7 +430,7 @@ impl Gen {
         let out = self.own_ty(e);
         let by_mut = sig.self_kind == SelfKind::Mut;
         let keyed = ["HashMap", "BTreeMap", "HashSet", "BTreeSet"].contains(&rname.as_str());
-        if !sig.user && keyed && args.len() == 1 && ["get", "get_mut", "contains", "contains_key", "remove", "take", "get_key_value", "remove_entry"].contains(&name) {
+        if !sig.user && keyed && args.len() == 1 && LOOKUPS.contains(&name) {
             // `Rc<str>: Borrow<str>`: a map with such keys can be asked about a str.
             let key = payload(&recv_ty)[0].clone();
             if ["Rc", "Cow"].contains(&con_name(&key).as_str()) {
@@ -553,7 +556,7 @@ impl Gen {
         };
         let fixed = if self.cx.low && (name == "as_ptr" || name == "as_ptr_range") { crate::memory::literal_bytes(recv) } else { None };
         let r = fixed.unwrap_or(r);
-        let given = self.any_drop && ["unwrap_or", "map_or", "or", "and", "xor", "zip", "ok_or"].contains(&name) && ["Option", "Result"].contains(&sig.owner.as_str());
+        let given = self.any_drop && INSTEAD.contains(&name) && ["Option", "Result"].contains(&sig.owner.as_str());
         let consumes = self.destructors && match sig.owner.as_str() {
             "Iter" => ["fold", "rfold", "chain", "zip", "take", "skip", "step_by", "scan"].contains(&name),
             "Option" | "Result" => ["expect", "expect_err"].contains(&name),
@@ -586,7 +589,7 @@ impl Gen {
         if self.repeatable(recv) {
             self.steady.insert(plain(&r));
         }
-        let looks_up = ["get", "get_mut", "contains_key", "contains", "remove", "remove_entry", "get_key_value", "take"].contains(&name);
+        let looks_up = LOOKUPS.contains(&name);
         let view = if looks_up && !args.is_empty() { self.key_view(&recv_ty, &args[0]) } else { None };
         let r = match view {
             Some(borrow) => {

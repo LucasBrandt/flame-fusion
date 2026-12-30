@@ -1,6 +1,9 @@
 // Dropping, cloning and copying: which types need it, and the code that does it.
 use super::*;
 
+// What an Option or a Result does with something that is there already, whether or not it is needed.
+pub(super) const INSTEAD: [&str; 7] = ["unwrap_or", "map_or", "or", "and", "xor", "zip", "ok_or"];
+
 impl Gen {
     // Does dropping a value of this type do anything?
     pub fn needs_drop(&mut self, t: &Ty) -> bool {
@@ -396,7 +399,7 @@ impl Gen {
         let name = sig.name.as_str();
         let list = ["clear", "truncate", "retain_back", "retain", "retain_mut", "dedup", "dedup_by", "dedup_by_key", "resize", "resize_with", "fill", "fill_with"];
         let copies = name == "clone_from" || name == "clone_from_slice";
-        let given = ["unwrap_or", "map_or", "or", "and", "xor", "zip", "ok_or"].contains(&name);
+        let given = INSTEAD.contains(&name);
         let keyed = ["is_sorted_by_key", "binary_search_by_key", "dedup_by_key", "sort_by_cached_key"].contains(&name);
         let owner = if copies { con_name(recv_ty) } else { sig.owner.clone() };
         let fits = match owner.as_str() {

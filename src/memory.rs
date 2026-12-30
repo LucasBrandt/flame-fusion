@@ -2,6 +2,7 @@
 // and which Ruby points at a place. runtime/memory.rb is the other half.
 use crate::ast::*;
 use crate::codegen::{Gen, Kind, get_and_set};
+use crate::facts::EMPTY_ERRORS;
 use crate::infer::*;
 use crate::layout::Layout;
 use crate::names::*;
@@ -184,7 +185,7 @@ impl Gen {
                 let class = self.class_ref(t);
                 return format!("struct(\"{}\", {}, {}, {}, [0, {}, :_0])", shown, size, align, class, self.type_ref(&args[0]));
             }
-            Ty::Con(n, _) if ["FmtError", "ParseBoolError", "CharTryFromError", "RecvError", "TryFromSliceError", "BorrowError", "BorrowMutError"].contains(&n.as_str()) => {
+            Ty::Con(n, _) if EMPTY_ERRORS.contains(&n.as_str()) => {
                 return format!("struct(\"{}\", 0, 1, Rust::{})", shown, n);
             }
             Ty::Con(n, _) if n.starts_with("std::") && !n.starts_with("std::arch::") => return format!("opaque(\"{}\", {}, {}{})", shown, size, align, cell),

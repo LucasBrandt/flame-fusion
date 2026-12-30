@@ -34,6 +34,7 @@ use crate::program::{ConstJob, Instance, TypeUse, VTable};
 
 use survey::*;
 use blocks::*;
+use drops::*;
 use patterns::*;
 use values::*;
 pub use assign::*;

@@ -1,5 +1,6 @@
 // Questions that wait until more is known.
 use super::*;
+use crate::facts::LISTS;
 
 impl Cx {
     pub(super) fn known(&self, t: &Ty) -> bool {
@@ -410,8 +411,7 @@ impl Cx {
         if let Ty::Con(m, b) = &t {
             let n = &con_name(&f);
             let a = b;
-            let lists = ["Vec", "Array", "VecDeque", "LinkedList", "HashSet", "BTreeSet", "BinaryHeap", "HashMap", "BTreeMap"];
-            if lists.contains(&n.as_str()) && lists.contains(&m.as_str()) {
+            if LISTS.contains(&n.as_str()) && LISTS.contains(&m.as_str()) {
                 // (a `&[T]` is copied, item by item)
                 let copied = match strip(&f) {
                     Ty::Con(_, x) if is_borrow(&f) && x.len() < 3 => x.first().cloned(),

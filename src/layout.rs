@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use crate::ast::*;
+use crate::facts::EMPTY_ERRORS;
 use crate::infer::*;
 use crate::names::*;
 
@@ -637,7 +638,7 @@ impl Cx {
             "Ipv6Addr" => return Ok(Layout { size: 16, align: 1, ..Layout::default() }),
             "AddrParseError" => return Ok(with_niche(1, 0, 5)),
             "ErrorKind" | "io::ErrorKind" => return Ok(with_niche(1, 0, 41)),
-            "ParseBoolError" | "CharTryFromError" | "RecvError" | "FmtError" | "TryFromSliceError" | "BorrowError" | "BorrowMutError" => return Ok(Layout { align: 1, ..Layout::default() }),
+            name if EMPTY_ERRORS.contains(&name) => return Ok(Layout { align: 1, ..Layout::default() }),
             "Utf8Error" => vec![size.clone(), con1("Option", con("u8"))],
             "FromUtf8Error" => vec![con1("Vec", con("u8")), con("Utf8Error")],
             "VarError" => vec![con1("Option", con("String"))],
