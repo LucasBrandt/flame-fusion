@@ -355,6 +355,17 @@ impl Cx {
         }
     }
 
+    // A `dyn Shape` itself, not in a Box or behind something.
+    pub(super) fn is_object(&self, t: &Ty) -> bool {
+        matches!(self.root(t), Ty::Con(n, _) if n.starts_with("dyn "))
+    }
+
+    // `T::Out`, of which nobody knows yet what it is?
+    pub(super) fn is_open_assoc(&self, t: &Ty) -> bool {
+        let t = self.shallow(t);
+        matches!(t, Ty::Var(_)) && self.pending.iter().any(|p| matches!(p, Pending::Assoc(_, _, _, out) if self.shallow(out) == t))
+    }
+
     pub fn check(&mut self, e: &Expr, want: &Ty) {
         self.expect.insert(e.id, want.clone());
         if self.done.remove(&e.id) {
@@ -406,6 +417,14 @@ impl Cx {
                 }
                 self.types[e.id] = t.clone();
                 self.unify(want, &t);
+            }
+            // In `Box::new({ let a = A; a })` it is the Box that makes a trait object of it, once. (A closure wants to know what it is for.)
+            ExprKind::Block(_) | ExprKind::If(_, _, _) | ExprKind::Match(_, _) if self.is_object(want) && !ends_in_closure(e) => {
+                let t = self.infer(e);
+                self.types[e.id] = t.clone();
+                if !self.is_open_assoc(&t) {
+                    self.unify(want, &t);
+                }
             }
             ExprKind::Block(b) => {
                 let t = self.block(b, Some(want.clone()));
@@ -488,6 +507,8 @@ impl Cx {
                     _ => false,
                 };
                 // `Iter` stands for "anything iterable", so it says nothing about the value itself.
+                // And nothing is a `dyn Shape` that is given for one: it becomes that in the Box.
+                let object = self.is_object(want);
                 let vague = is_con(self.bare(want), "Iter") || is_con(self.bare(want), "Future");
                 if direct && !vague {
                     self.want = Some(want.clone());
@@ -497,6 +518,12 @@ impl Cx {
                 if vague && matches!(self.shallow(&t), Ty::Var(_)) {
                     // `list.extend(more.into())`: a bound may know what comes out.
                     self.solve_pending();
+                }
+                if object && matches!(self.shallow(&t), Ty::Var(_)) {
+                    self.solve_pending();
+                    if self.is_open_assoc(&t) {
+                        return;
+                    }
                 }
                 let t = self.led_to(want, &t).unwrap_or(t);
                 self.unify(want, &t);
@@ -691,5 +718,16 @@ impl Cx {
             _ => {}
         }
         out
+    }
+}
+
+fn ends_in_closure(e: &Expr) -> bool {
+    let tail = |b: &Block| b.tail.as_ref().is_some_and(|x| ends_in_closure(x));
+    match &e.kind {
+        ExprKind::Closure(_, _, _) => true,
+        ExprKind::Block(b) => tail(b),
+        ExprKind::If(_, b, els) => tail(b) || els.as_ref().is_some_and(|x| ends_in_closure(x)),
+        ExprKind::Match(_, arms) => arms.iter().any(|a| ends_in_closure(&a.body)),
+        _ => false,
     }
 }

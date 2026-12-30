@@ -138,7 +138,11 @@ impl Gen {
                     self.learn(a, e);
                 }
                 self.chained = has_let(e);
+                // What a pattern on the left took is not for a block on the right to say.
+                let mut taken = std::mem::take(&mut self.takes);
                 let s = self.cond(x);
+                taken.append(&mut self.takes);
+                self.takes = taken;
                 self.chained = chained;
                 let same = match &x.kind {
                     ExprKind::Binary(o, _, _) => o == op,

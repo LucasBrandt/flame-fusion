@@ -786,6 +786,9 @@ impl Cx {
                         ids.extend(self.prelude(if is_int(&real) { "Int" } else if is_float(&real) { "Float" } else { &real }, &last));
                         ids.retain(|i| !self.sigs[*i].user || self.sigs[*i].trait_name == named && !self.sigs[*i].in_trait);
                         let from = ids.first().map_or(0, |i| usize::from(self.sigs[*i].self_kind != SelfKind::Static)).min(args.len());
+                        if let Some(decl) = ids.first().and_then(|id| self.beside_default(&ty, *id)) {
+                            return self.inst(decl, Some(ty), &p.gens);
+                        }
                         if ids.iter().any(|i| !self.sigs[*i].user) || ids.len() > 1 && args.len() > from {
                             let id = self.pick(&ty, &ids, &args[from..].to_vec(), line);
                             return self.inst(id, Some(ty), &p.gens);
@@ -924,6 +927,7 @@ impl Cx {
                 } else {
                     self.pick(&ty, &ids, &args[from..].to_vec(), line)
                 };
+                let id = self.beside_default(&ty, id).unwrap_or(id);
                 let s = &self.sigs[id];
                 if s.in_trait && self.traits.contains_key(&real) {
                     // Trait::method(x): the type comes from the argument.
@@ -1234,7 +1238,9 @@ impl Cx {
         self.calls.insert(f.id, i.callee.clone());
         self.relate(&i.callee);
         if let Some(w) = &want {
-            self.unify(&i.ret, w);
+            if !self.is_object(w) || !self.is_open_assoc(&i.ret) {
+                self.unify(&i.ret, w);
+            }
         }
         if let (true, Some(arg)) = (last == "from", first.first()) {
             let ids = self.number_froms(i.callee.sig, arg);

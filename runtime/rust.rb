@@ -1716,6 +1716,7 @@ module Rust
     alias into_slice rest_array
 
     def to_s = rest_string # char::to_uppercase() can be printed
+    def fmt(f) = f.write_str(rest_string) # and is never padded
     def fmt_debug(f) = f.debug_tuple("Iter").field(rest_array).finish
 
     # Cloning an iterator clones its position, not what it borrows.
@@ -4916,6 +4917,7 @@ module Rust
   class DecodeUtf16Error < Struct
     fields :code
     def to_s = "unpaired surrogate found: #{@code.to_s(16)}"
+    def fmt(f) = f.write_str(to_s)
   end
 
   class FromUtf16ErrorKind < Enum
@@ -4933,6 +4935,7 @@ module Rust
 
     def description = "description() is deprecated; use Display"
 
+    def fmt(f) = f.write_str(to_s) # never padded
     def to_s
       return "incomplete utf-8 byte sequence from index #{@valid_up_to}" if @error_len.none?
       "invalid utf-8 sequence of #{@error_len.unwrap} bytes from index #{@valid_up_to}"
@@ -4979,6 +4982,7 @@ module Rust
   class FromUtf8Error < Struct
     fields :bytes, :error
     def to_s = @error.to_s
+    def fmt(f) = @error.fmt(f)
     def into_bytes = @bytes
   end
 

@@ -593,7 +593,7 @@ impl Cx {
         let mut list = bounds_in(&at.bounds);
         if at.in_trait {
             self.env.insert("Self".to_string(), Ty::Tag("Self".to_string(), Box::new(env["Self"].clone())));
-            list.push((Ty::Param("Self".to_string()), Ty::Con(at.trait_name.clone(), Vec::new())));
+            list.push((Ty::Param("Self".to_string()), Ty::Con(at.trait_name.clone(), at.bounds.iter().map(|g| Ty::Param(g.name.clone())).collect())));
         }
         self.promise_all(list);
     }

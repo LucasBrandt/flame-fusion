@@ -489,7 +489,8 @@ impl Gen {
             }
             self.extend_temps(e);
         }
-        if els.is_none() && self.is_place(e) && !pat.has(&|p| matches!(p.kind, PatKind::Bind(_, _, _, _))) {
+        let names = || pat.has(&|p| matches!(p.kind, PatKind::Bind(_, _, _, _)));
+        if (els.is_none() && !names() || matches!(pat.kind, PatKind::Wild)) && self.is_place(e) {
             return self.go_to(e); // `let _ = x` does not move, and `let Pair { .. } = x` does not even look
         }
         if let PatKind::Wild = &pat.kind {
@@ -501,7 +502,9 @@ impl Gen {
         if let Some(b) = els {
             let depth = self.scopes.len() - 1;
             let owned = self.scopes[depth].drops.len();
-            let v = self.subject(e, pat);
+            let by_cell = spread(pat).iter().any(|p| self.binds_cell(p));
+            let (v, cell) = if by_cell { self.subject_cell(e) } else { (self.subject(e, pat), String::new()) };
+            let keep = self.keep_whole;
             // Everything made for this is gone before the `else`.
             let made: Vec<String> = self.scopes[depth].drops[owned..].iter().rev().cloned().collect();
             let mut held = Vec::new();
@@ -509,7 +512,9 @@ impl Gen {
             let mut other = self.drop_names(&made);
             other.push(self.block_body(b));
             let bound = self.scopes[depth].drops.len();
-            let test = self.test_item(e, &v, pat);
+            self.keep_whole = keep;
+            let test = if by_cell { self.test_cell(&v, pat, &cell) } else { self.test_item(e, &v, pat) };
+            self.takes_whole(e, &v, pat);
             if test.contains(", ") && self.scopes[depth].drops.len() > bound {
                 // What the first half of the pattern has bound is not ours if the second did not fit.
                 other.insert(0, format!("{} = nil", self.scopes[depth].drops[bound..].join(" = ")));
@@ -587,6 +592,10 @@ impl Gen {
                 }
                 return format!("{} = {}{}", names.join(", "), v, rest);
             }
+        }
+        if spread(pat).iter().any(|p| self.binds_cell(p)) {
+            let (v, cell) = self.subject_cell(e);
+            return self.test_cell(&v, pat, &cell); // `let x @ _ = &mut n;`
         }
         let v = if matches!(pat.kind, PatKind::Bind(_, _, RefKind::Move, Some(_))) && !self.is_place(e) {
             self.keep_whole = true; // `let whole @ (_, n) = make();`

@@ -470,11 +470,11 @@ impl Gen {
                 !gives
             }
             ExprKind::Block(b) => self.is_hollow_block(b),
-            ExprKind::If(_, b, els) => match els {
+            ExprKind::If(c, b, els) => match els {
                 None => true,
-                Some(y) => self.is_hollow_block(b) || self.is_hollow(y),
+                Some(y) => self.is_hollow_block(b) || self.is_hollow(y) || has_let(c) && b.stmts.is_empty() && b.tail.is_none(),
             },
-            ExprKind::Match(_, arms) => arms.iter().any(|a| self.is_hollow(&a.body)),
+            ExprKind::Match(_, arms) => arms.iter().any(|a| self.is_hollow(&a.body) || is_empty(&a.body) && !matches!(a.pat.kind, PatKind::Wild)),
             _ => false,
         }
     }
@@ -798,14 +798,31 @@ impl Gen {
                     self.mark_written(inner);
                 }
                 let before = std::mem::take(&mut self.prologue);
+                let taken = std::mem::take(&mut self.takes);
+                let depth = self.scopes.len() - 1;
+                let had = self.scopes[depth].drops.clone();
                 let test = if spread(p).iter().any(|p| self.binds_cell(p)) {
                     let (s, cell) = self.subject_cell(inner);
                     self.test_cell(&s, p, &cell)
                 } else {
                     let s = self.subject(inner, p);
-                    self.test_item(inner, &s, p)
+                    let test = self.test_item(inner, &s, p);
+                    self.takes_whole(inner, &s, p);
+                    test
                 };
                 let mut acts = std::mem::replace(&mut self.prologue, before);
+                let takes = std::mem::replace(&mut self.takes, taken);
+                if self.chained && !self.in_matches {
+                    // What it took is its own from here on, whatever becomes of the rest of the condition.
+                    acts.extend(takes);
+                    let own: Vec<String> = self.scopes[depth].drops.iter().filter(|d| !had.contains(d) && self.scopes[depth].names.iter().any(|n| n.ruby == **d)).cloned().collect();
+                    if !own.is_empty() {
+                        acts.push("true".to_string());
+                        return format!("({} ? ({}) : ({} = nil))", test, acts.join("; "), own.join(" = "));
+                    }
+                } else {
+                    self.takes.extend(takes);
+                }
                 if acts.is_empty() {
                     return test;
                 }
@@ -912,22 +929,17 @@ impl Gen {
                     lead.push("::Thread.pass".to_string());
                 }
                 // What `while let` looked at lives until the end of each pass.
-                let looked_at: Vec<String> = self.temps[mark..].iter().rev().cloned().collect();
-                let done = self.drop_temps(mark);
+                let done = self.drop_condition(c, mark, 0);
                 self.raise_operands();
                 self.loops.push(LoopCtx { label: label.clone(), throwing: false, shares: true });
                 self.loops.pop();
-                let own = std::mem::take(&mut self.scopes[0].drops);
-                self.scopes[0].drops = own;
                 let depth = self.scopes.len() - 1;
+                self.raise_temps(c, true);
                 let per_pass = std::mem::take(&mut self.scopes[depth].drops);
                 let mut s = self.loop_text(label, &format!("while {}", cond), b, &lead, &per_pass);
                 self.back_to(known);
                 self.scopes.pop();
-                for (name, d) in looked_at.into_iter().zip(done) {
-                    self.scopes[depth - 1].drops.push(name);
-                    s.push_str(&format!("\n{}", d));
-                }
+                done.into_iter().for_each(|d| s.push_str(&format!("\n{}", d)));
                 s
             }
             ExprKind::Loop(label, b) => {
@@ -938,8 +950,12 @@ impl Gen {
                 let told = self.range_told(it);
                 self.enter_loop(e);
                 let known = self.mark();
-                let s = self.for_expr(label, p, it, b, told);
+                let mark = self.temps.len();
+                let mut s = self.for_expr(label, p, it, b, told);
                 self.back_to(known);
+                // Whatever the head needed ends with the loop, wherever that stands.
+                self.operands.extend(self.temps[mark..].iter().cloned());
+                self.drop_temps(mark).into_iter().for_each(|d| s.push_str(&format!("\n{}", d)));
                 s
             }
             ExprKind::Break(label, v) => {
@@ -1244,6 +1260,29 @@ impl Gen {
         if v.is_empty() { format!("throw :{}", tag) } else { format!("throw :{}, {}", tag, v) }
     }
 
+    // What has to be dropped if a condition does not hold: its temporaries, and in `if let Some(x) = make() && ready()` the x.
+    fn drop_condition(&mut self, cond: &Expr, mark: usize, owned: usize) -> Vec<String> {
+        if !matches!(cond.kind, ExprKind::Binary(_, _, _)) || !has_let(cond) {
+            return self.drop_temps(mark);
+        }
+        self.temps.truncate(mark);
+        let all = self.scopes[self.scopes.len() - 1].drops[owned..].to_vec();
+        all.iter().rev().map(|d| self.drop_now(d)).collect()
+    }
+
+    // The temporaries of a condition belong to what is around the `if` or `while`, should the condition itself panic. Do
+    // they end with the scope in there all the same (`stay`)?
+    fn raise_temps(&mut self, cond: &Expr, stay: bool) {
+        let depth = self.scopes.len() - 1;
+        let all = std::mem::take(&mut self.scopes[depth].drops);
+        let (mine, made): (Vec<String>, Vec<String>) = all.iter().cloned().partition(|d| self.scopes[depth].names.iter().any(|n| n.ruby == *d));
+        self.scopes[depth].drops = if stay { all.clone() } else { mine };
+        let chain = matches!(cond.kind, ExprKind::Binary(_, _, _)) && has_let(cond);
+        // (Those that are gone by the end of this matter only if the condition panics: then they were the last ones made.)
+        self.operands.extend(made.iter().filter(|d| stay || !self.temps.contains(d)).cloned());
+        self.scopes[depth - 1].drops.extend(if chain { all.clone() } else { made });
+    }
+
     fn loop_body(&mut self, b: &Block, lead: &Vec<String>, drops: &Vec<String>) -> String {
         self.prologue = lead.clone();
         let body = self.block_body(b);
@@ -1272,7 +1311,9 @@ impl Gen {
         let stop = format!("throw :{}", label);
         let thrown = !label.is_empty() && ["\n", ",", " ", ";"].iter().any(|c| text.contains(&format!("{}{}", stop, c)));
         if thrown {
-            return format!("catch(:{}) do\n{}\nend", label, indent(&text));
+            // What is first assigned in a block of Ruby's stays in there, and what the head made has to be dropped out here.
+            let made: String = head.match_indices("(tmp_").filter_map(|(i, _)| head[i + 1..].split_once(" = ")).filter(|(n, _)| is_word(n)).map(|(n, _)| format!("{} = nil\n", n)).collect();
+            return format!("{}catch(:{}) do\n{}\nend", made, label, indent(&text));
         }
         text
     }

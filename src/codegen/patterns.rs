@@ -40,11 +40,12 @@ pub(super) fn either(p: &Pat) -> Vec<&Pat> {
 // `A(x) | B(x)` nested anywhere: every way to pick one alternative each time. If the pattern has any
 // variables, Ruby does not allow `_` in alternatives either.
 pub(super) fn spread(p: &Pat) -> Vec<Pat> {
-    spread_in(p, has_binds(p))
+    spread_in(p, has_binds(p), false)
 }
 
-pub(super) fn spread_in(p: &Pat, binds: bool) -> Vec<Pat> {
-    let spread = |p: &Pat| spread_in(p, binds);
+// (`all`: also those that make no difference to what is bound.)
+pub(super) fn spread_in(p: &Pat, binds: bool, all: bool) -> Vec<Pat> {
+    let spread = |p: &Pat| spread_in(p, binds, all);
     let with = |kind: PatKind| Pat { id: p.id, line: p.line, kind };
     let product = |ps: &Vec<Pat>| {
         let mut rows: Vec<Vec<Pat>> = vec![Vec::new()];
@@ -64,7 +65,7 @@ pub(super) fn spread_in(p: &Pat, binds: bool) -> Vec<Pat> {
     };
     match &p.kind {
         PatKind::Bind(n, m, k, Some(x)) => spread(x).into_iter().map(|a| with(PatKind::Bind(n.clone(), *m, *k, Some(Box::new(a))))).collect(),
-        PatKind::Or(alts) if has_binds(p) || binds && has_wild(p) => alts.iter().flat_map(|a| spread(a)).collect(),
+        PatKind::Or(alts) if all || has_binds(p) || binds && has_wild(p) => alts.iter().flat_map(|a| spread(a)).collect(),
         PatKind::Tuple(ps) => product(ps).into_iter().map(|r| with(PatKind::Tuple(r))).collect(),
         PatKind::Slice(ps) => product(ps).into_iter().map(|r| with(PatKind::Slice(r))).collect(),
         PatKind::TupleStruct(s, ps) => product(ps).into_iter().map(|r| with(PatKind::TupleStruct(s.clone(), r))).collect(),
@@ -91,6 +92,8 @@ pub(super) fn apart(a: &Pat, b: &Pat) -> bool {
     match (&a.kind, &b.kind) {
         (PatKind::Lit(x), PatKind::Lit(y)) => format!("{:?}", x.kind) != format!("{:?}", y.kind),
         (PatKind::Ref(x), PatKind::Ref(y)) => apart(x, y),
+        (PatKind::Bind(_, _, _, Some(x)), _) => apart(x, b),
+        (_, PatKind::Bind(_, _, _, Some(y))) => apart(a, y),
         (PatKind::Tuple(xs), PatKind::Tuple(ys)) | (PatKind::Slice(xs), PatKind::Slice(ys)) => xs.len() == ys.len() && xs.iter().zip(ys).any(|(x, y)| apart(x, y)),
         (PatKind::TupleStruct(m, xs), PatKind::TupleStruct(n, ys)) => m.last() != n.last() || xs.len() == ys.len() && xs.iter().zip(ys).any(|(x, y)| apart(x, y)),
         (PatKind::Path(x), PatKind::Path(y)) => x.segs.last() != y.segs.last(),
@@ -186,7 +189,7 @@ impl Gen {
         }
     }
 
-    pub(super) fn pat_seq(&mut self, items: &Vec<Pat>, holder: &mut String, array: bool) -> String {
+    pub(super) fn pat_seq(&mut self, items: &Vec<Pat>, holder: &mut String, array: bool, size: Option<usize>) -> String {
         let mut parts = Vec::new();
         let rest = items.iter().position(|p| match &p.kind {
             PatKind::Rest => true,
@@ -198,7 +201,7 @@ impl Gen {
         });
         for (i, p) in items.iter().enumerate() {
             let key = match rest {
-                Some(r) if i > r => format!("-{}", items.len() - i),
+                Some(r) if i > r => size.map_or_else(|| format!("-{}", items.len() - i), |n| (n + i - items.len()).to_string()),
                 _ => i.to_string(),
             };
             let window = match self.cx.full(&self.cx.types[p.id]) {
@@ -283,7 +286,7 @@ impl Gen {
             PatKind::Tuple(items) if items.is_empty() => "nil".to_string(),
             PatKind::Tuple(items) if items.len() == 1 && matches!(items[0].kind, PatKind::Rest) => "_".to_string(), // even of ()
             PatKind::Tuple(items) | PatKind::Slice(items) => {
-                let inner = self.pat_seq(items, &mut holder, matches!(p.kind, PatKind::Slice(_)));
+                let inner = self.pat_seq(items, &mut holder, matches!(p.kind, PatKind::Slice(_)), None);
                 format!("[{}]", inner)
             }
             PatKind::Path(path) => match self.cx.ctor(&path.canon) {
@@ -303,7 +306,7 @@ impl Gen {
                     _ => false,
                 });
                 if blank { name } else {
-                    let inner = self.pat_seq(items, &mut holder, false);
+                    let inner = self.pat_seq(items, &mut holder, false, Some(c.fields.len()));
                     format!("{}[{}]", name, inner)
                 }
             }
@@ -507,19 +510,10 @@ impl Gen {
             self.learn_not(c, e);
             // The pattern's variables belong to the branch, but what it looked at does not. Since 2024
             // that goes before an `else`.
-            let depth = self.scopes.len() - 1;
             self.raise_operands();
             let rescoped = self.cx.edition(e.id) >= 2024;
-            let mut before = Vec::new();
-            if rescoped {
-                before = self.drop_temps(mark);
-            } else {
-                let mut mine = Vec::new();
-                for d in std::mem::take(&mut self.scopes[depth].drops) {
-                    if self.temps.contains(&d) { self.scopes[depth - 1].drops.push(d) } else { mine.push(d) }
-                }
-                self.scopes[depth].drops = mine;
-            }
+            self.raise_temps(c, rescoped);
+            let before = if rescoped { self.drop_condition(c, mark, 0) } else { Vec::new() };
             let body = self.close_scope(body, false);
             self.quiet = outer;
             let mut out = format!("{} {}\n{}", word, cond, indent(&body));
@@ -559,7 +553,8 @@ impl Gen {
             _ if !matches!(self.own_ty(e), Ty::RefMut(_)) => self.mutref(e), // `ref mut x`
             _ => self.expr(e),
         };
-        self.keep_whole = true;
+        // What a pattern takes out of something that was only made for this is gone from there.
+        self.keep_whole = matches!(self.own_ty(e), Ty::Ref(_) | Ty::RefMut(_)) || { let t = self.own_ty(e); !self.needs_drop(&t) };
         if is_word(&cell) {
             return (format!("{}.v", cell), cell);
         }
@@ -576,6 +571,25 @@ impl Gen {
             }
             _ => p.clone(),
         }
+    }
+
+    // `whole @ Some(_)` has all of `e`, which was written as `v`: that has to be empty then.
+    pub(super) fn takes_whole(&mut self, e: &Expr, v: &str, pat: &Pat) {
+        let mut p = pat;
+        while let PatKind::Or(all) = &p.kind {
+            p = &all[0];
+        }
+        if self.keep_whole || !matches!(p.kind, PatKind::Bind(_, _, RefKind::Move, Some(_))) {
+            return;
+        }
+        let made = v.strip_prefix('(').and_then(|v| v.split_once(" = ")).map(|(n, _)| n.to_string()).filter(|n| self.temps.contains(n));
+        let gone = match &e.kind {
+            _ if made.is_some() => format!("{} = nil", made.unwrap()),
+            ExprKind::Path(_) => format!("{} = nil", self.expr(e)),
+            _ if self.is_place(e) => self.move_out(e),
+            _ => return,
+        };
+        self.takes.push(gone);
     }
 
     // What a match or `if let` looks at. `&mut place` needs no cell just to be taken apart.
@@ -661,11 +675,9 @@ impl Gen {
         let dispatched = self.dispatched(arms);
         let outer = self.quiet;
         for a in arms {
-            let alts = match &a.pat.kind {
-                // Each alternative that fits asks the guard again.
-                PatKind::Or(ps) if a.guard.as_ref().is_some_and(|g| !self.repeatable(g)) && may_overlap(ps) => ps.iter().flat_map(spread).collect(),
-                _ => spread(&a.pat),
-            };
+            // Each alternative that fits asks the guard again.
+            let every = if a.guard.as_ref().is_some_and(|g| !self.repeatable(g)) { spread_in(&a.pat, true, true) } else { Vec::new() };
+            let alts = if every.len() > 1 && may_overlap(&every) { every } else { spread(&a.pat) };
             for p in &alts {
                 self.scopes.push(Scope::default());
                 let same = self.same_names;
@@ -696,7 +708,7 @@ impl Gen {
                         }
                         let s = if dispatched { either(&p).iter().map(|x| self.pat(x)).collect::<Vec<_>>().join(", ") } else { self.pat(&p) };
                         self.takes.extend(from);
-                        format!("{} {}", if dispatched { "when" } else { "in" }, if s.starts_with("[") && s.ends_with("]") && s != "[]" { s } else { strip_parens(&s) })
+                        format!("{} {}", if dispatched { "when" } else { "in" }, if s.starts_with("[") && s.ends_with("]") && s != "[]" || s.ends_with("..)") { s } else { strip_parens(&s) })
                     }
                 };
                 self.same_names = same;
@@ -711,7 +723,7 @@ impl Gen {
                     let own = self.scopes[depth].drops[owned..].to_vec();
                     if has_let(g) {
                         // What `if let` made stays for the arm, unless there is none.
-                        let drops = self.drop_temps(mark);
+                        let drops = self.drop_condition(g, mark, owned);
                         if !drops.is_empty() {
                             cond = format!("({} || ({}; false))", atom(&cond), drops.join("; "));
                         }
@@ -742,7 +754,9 @@ impl Gen {
                     if !dispatched && !out.contains("\nin ") {
                         // Ruby has no `case` without an `in`.
                         let subject = first;
-                        return if is_word(&subject) { body } else { format!("begin\n{}\nend", indent(&format!("{}\n{}", subject, body))) };
+                        return if is_word(&subject) && !body.contains('\n') { body } else if is_word(&subject) {
+                            format!("begin\n{}\nend", indent(&body)) // (more than one line, and somebody may want what comes out)
+                        } else { format!("begin\n{}\nend", indent(&format!("{}\n{}", subject, body))) };
                     }
                     out.push_str("\nend");
                     return out;

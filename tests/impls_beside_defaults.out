@@ -1,0 +1,10 @@
+default i32 default W(1) default
+twice1 own twice3 ownW twice5
+default i32 default W(1) default
+twice1 own twice3 ownW twice5
+twice1 own twice3
+twice1 own twice3
+twice1owndefaulti32
+twice3
+twice1
+twice3

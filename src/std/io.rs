@@ -261,9 +261,9 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.repr {
             Repr::Os(code) => write!(f, "{} (os error {})", os_error_text(*code), code),
-            Repr::Custom(_, e) => write!(f, "{}", e),
+            Repr::Custom(_, e) => fmt::Display::fmt(e, f),
             Repr::Simple(kind) => f.write_str(kind.description()),
-            Repr::SimpleMessage(_, message) => f.write_str(message),
+            Repr::SimpleMessage(_, message) => fmt::Display::fmt(message, f),
         }
     }
 }

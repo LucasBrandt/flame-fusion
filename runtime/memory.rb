@@ -1846,7 +1846,10 @@ module Rust
 
     def initialize(size, align) = (@size, @align = size, align)
     def self.of(type) = new(type.told_size, type.align)
-    def self.error = Err[StdError.new("LayoutError", "invalid parameters to Layout::from_size_align", "LayoutError")]
+    class Error < StdError
+      def fmt(f) = f.write_str(to_s)
+    end
+    def self.error = Err[Error.new("LayoutError", "invalid parameters to Layout::from_size_align", "LayoutError")]
     def self.array(type, n) = (size = type.told_size * n) > 2**63 - type.align ? error : Ok[new(size, type.align)]
     def self.from_size_align(size, align)
       align > 0 && (align & (align - 1)) == 0 && size <= 2**63 - align ? Ok[new(size, align)] : error

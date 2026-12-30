@@ -442,6 +442,9 @@ impl Cx {
                 }
             }
         }
+        if self.beside_default(on, ids[0]).is_some() {
+            return ids[0]; // that is seen to later
+        }
         if line != 0 && ids.iter().all(|i| self.sigs[*i].user) && !has_var(&self.resolved(&arg)) && !has_var(&self.resolved(on)) {
             let name = &self.sigs[ids[0]].name;
             die(line, &format!("cannot tell which `{}` of `{}` takes a `{}`", name, show(&self.full(on)), show(&self.full(&arg))));
@@ -640,6 +643,26 @@ impl Cx {
         self.in_trait(&tr, name).into_iter().find(|i| self.sigs[*i].in_trait).filter(|_| self.own_trait(&tr)).map(|id| (id, None))
     }
 
+    // `impl Tr<A> for S` has a `name` of its own, and `impl Tr<B> for S` goes with the trait's: that one. Which it is
+    // has to be left to `close` then, once it is clear what the trait's arguments are.
+    pub(super) fn beside_default(&self, on: &Ty, id: usize) -> Option<usize> {
+        let s = &self.sigs[id];
+        if s.in_trait || !s.user || s.trait_args.is_empty() || !self.own_trait(&s.trait_name) {
+            return None;
+        }
+        let decl = self.in_trait(&s.trait_name, &s.name).into_iter().find(|i| self.sigs[*i].in_trait && self.sigs[*i].has_body)?;
+        let fits = |t: &Ty, bounds: &Vec<Generic>| {
+            let mut map = HashMap::new();
+            self.matches(t, on, &mut map) && self.bounds_hold(bounds, &map)
+        };
+        let all = self.impls.get(&s.trait_name)?.iter().filter(|i| i.user && fits(&i.self_ty, &i.bounds)).count();
+        if all < 2 {
+            return None;
+        }
+        let own = self.lookup_all(on, &s.name).into_iter().filter(|i| self.sigs[*i].trait_name == s.trait_name && !self.sigs[*i].in_trait && fits(&self.sigs[*i].self_ty, &self.sigs[*i].bounds)).count();
+        if own < all { Some(decl) } else { None }
+    }
+
     // `let n: u8 = x.as_()`, with `impl As<u8>` and `impl As<f32>`: only the result will tell which. Then
     // the call goes to the trait's declaration, and `close` finds the impl.
     pub(super) fn undecided(&mut self, res: &Res, args: &Vec<Expr>) -> Option<usize> {
@@ -650,6 +673,9 @@ impl Cx {
         let mut ids: Vec<usize> = self.lookup_all(&res.recv, &s.name).into_iter().filter(|i| self.sigs[*i].trait_name == s.trait_name && !self.sigs[*i].in_trait).collect();
         if res.bound.is_some() {
             return None;
+        }
+        if let Some(decl) = self.beside_default(&res.recv, res.callee.sig) {
+            return Some(decl);
         }
         if ids.len() > 1 && !args.is_empty() {
             let t = self.infer(&args[0]);

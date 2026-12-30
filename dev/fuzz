@@ -11,6 +11,9 @@
   dev/fuzz places 0 300    `&mut` into all kinds of things, swapped, replaced and split; slices, text and indexes: dev/fuzzers/places.py
   dev/fuzz names 0 300     things called like each other, like Ruby's, or like what the compiler makes up: dev/fuzzers/names.py
   dev/fuzz closures 0 300  what closures take along and how, where they are kept, when it is dropped: dev/fuzzers/closures.py
+  dev/fuzz generics 0 300  traits with arguments, operators between types, From and Into, `?`, const generics: dev/fuzzers/generics.py
+  dev/fuzz patterns 0 300  patterns, guards, let-else, breaks with values, temporaries of conditions: dev/fuzzers/patterns.py
+  dev/fuzz formats 0 300   every flag of `{:..}` on all kinds of values, and what programs make of a Formatter: dev/fuzzers/formats.py
 
 Needs rustc and python3, and runs a copy of target/debug/verneuil: `cargo build` first. What differs stays in
 target/fuzz/KIND/SEED.rs. Some seeds are no valid Rust; those only count.
@@ -456,8 +459,11 @@ from iters import Iters
 from places import Places
 from names import Names
 from closures import Closures
+from generics import Generics
+from patterns import Patterns
+from formats import Formats
 
-KINDS = {"order": Order, "drops": Drops, "panics": Panics, "numbers": Numbers, "bounds": Bounds, "impls": Impls, "iters": Iters, "places": Places, "names": Names, "closures": Closures}
+KINDS = {"order": Order, "drops": Drops, "panics": Panics, "numbers": Numbers, "bounds": Bounds, "impls": Impls, "iters": Iters, "places": Places, "names": Names, "closures": Closures, "generics": Generics, "patterns": Patterns, "formats": Formats}
 ALLOW = [x for lint in ("arithmetic_overflow", "unconditional_panic", "overflowing_literals") for x in ("-A", lint)]
 
 

@@ -1,5 +1,8 @@
 // What `if let .. && ..` makes and takes, and when it lets go of it: at the end of the branch,
 // or before the `else`, last first.
+mod given_up;
+mod whole;
+
 struct L(u32);
 
 impl Drop for L {
@@ -71,4 +74,6 @@ fn main() {
         print!("zero ");
     }
     println!("end");
+    whole::run();
+    given_up::run();
 }
