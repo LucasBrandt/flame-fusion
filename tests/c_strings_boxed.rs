@@ -1,0 +1,3 @@
+// A CString as a Box<CStr>, an Rc<CStr> or an Arc<CStr>, and back.
+use std::ffi::{CStr, CString}; use std::rc::Rc; use std::sync::Arc;
+fn main() { let c = CString::new("ab").unwrap(); let b: Box<CStr> = c.clone().into(); println!("{:?} {}", b, b.to_bytes().len()); let r: Rc<CStr> = Rc::from(c.clone()); println!("{:?}", r); let a: Arc<CStr> = c.clone().into(); println!("{:?}", a); let q: Box<CStr> = c.clone().into_boxed_c_str(); println!("{:?} {}", q, q == b); let d: Box<CStr> = Box::from(c.as_c_str()); println!("{:?}", d); let e: CString = b.into(); println!("{:?}", e); let f: Rc<CStr> = Rc::from(c.as_c_str()); println!("{}", f.to_str().unwrap()); let g: CString = q.into_c_string(); println!("{:?}", g); }
