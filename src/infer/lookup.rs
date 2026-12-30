@@ -1490,9 +1490,12 @@ impl Cx {
     // A `Pin<&mut T>` leads to the T, whatever a `&mut T` has, and so does a `Pin<Box<T>>`, where that is the same thing
     // in Ruby; an AssertUnwindSafe leads to what is in it.
     fn past_pin(&self, place: &Ty, name: &str) -> Option<(Ty, bool)> {
+        if !self.named.contains_key(name) {
+            return None;
+        }
         let own = self.raw(place);
         let pin = is_mark(&own, "Pin");
-        if !pin && !is_mark(&own, "AssertUnwindSafe") || !self.named.contains_key(name) || is_own(&own) && !self.lookup_own(&own, name).is_empty() {
+        if !pin && !is_mark(&own, "AssertUnwindSafe") || is_own(&own) && !self.lookup_own(&own, name).is_empty() {
             return None;
         }
         let inside = self.tagged(&peel_one(&own));
