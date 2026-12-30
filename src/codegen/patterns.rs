@@ -378,9 +378,11 @@ impl Gen {
 
     pub(super) fn test_cell(&mut self, v: &str, p: &Pat, cell: &str) -> String {
         let alts = spread(p);
+        let trying = std::mem::replace(&mut self.trying, true);
         if alts.len() == 1 {
             let p = self.peel_cell(&alts[0], cell);
             let s = self.pat(&p);
+            self.trying = trying;
             return format!("({} in {})", atom(v), s);
         }
         let name = if is_word(v) { v.to_string() } else { self.temp() };
@@ -399,6 +401,7 @@ impl Gen {
             tests.push(if acts.is_empty() { test } else { format!("({} && ({}; true))", test, acts.join("; ")) });
         }
         self.same_names = outer;
+        self.trying = trying;
         format!("({})", tests.join(" || "))
     }
 
@@ -666,6 +669,7 @@ impl Gen {
             for p in &alts {
                 self.scopes.push(Scope::default());
                 let same = self.same_names;
+                let trying = std::mem::replace(&mut self.trying, true);
                 if alts.len() > 1 && self.any_drop {
                     // Whichever alternative it is, variables are dropped in the order the first one names them in.
                     walk_binds(&alts[0], &mut |b, name| { self.declare_pat(b, name, false); });
@@ -696,6 +700,7 @@ impl Gen {
                     }
                 };
                 self.same_names = same;
+                self.trying = trying;
                 let mut takes = std::mem::take(&mut self.takes);
                 if let Some(g) = &a.guard {
                     let mark = self.temps.len();

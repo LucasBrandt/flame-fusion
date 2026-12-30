@@ -64,7 +64,7 @@ impl Gen {
         let mut n = 2;
         loop {
             // `me` is the cell a method's own `self` lives in, and nothing else.
-            let clash = cand == "me" || cand == self.self_name || if self.unique { self.taken.contains(&cand) } else { self.live(&cand, name) };
+            let clash = cand == "me" || cand == self.self_name || if self.unique { self.taken.contains(&cand) } else { self.live(&cand, name) || self.taken.contains(&cand) && self.dropped.contains(&cand) != self.drops_it };
             if !clash {
                 break;
             }
@@ -72,6 +72,9 @@ impl Gen {
             n += 1;
         }
         self.taken.insert(cand.clone());
+        if self.drops_it {
+            self.dropped.insert(cand.clone());
+        }
         self.stateless.remove(&cand);
         let last = self.scopes.len() - 1;
         self.scopes[last].names.push(Name { rust: name.to_string(), ruby: cand.clone(), is_mut, at, pinned: false });
@@ -80,10 +83,13 @@ impl Gen {
 
     // Declares a pattern's variable, noting whether this scope now owns something droppable.
     pub(super) fn declare_pat(&mut self, p: &Pat, name: &str, is_mut: bool) -> String {
-        let ruby = self.declare(name, is_mut, p.id);
         let t = self.cx.full(&self.cx.types[p.id]);
         // (A `fn(i32) -> D` owns nothing, even if a closure is what stands there.)
-        if self.needs_drop(&t) && !(matches!(t, Ty::Fn(_, _)) && is_mark(&self.cx.exact(&self.cx.types[p.id]), "fnptr")) {
+        let owns = self.needs_drop(&t) && !(matches!(t, Ty::Fn(_, _)) && is_mark(&self.cx.exact(&self.cx.types[p.id]), "fnptr"));
+        self.drops_it = owns && !self.trying;
+        let ruby = self.declare(name, is_mut, p.id);
+        self.drops_it = false;
+        if owns {
             self.on_exit(&ruby, &t);
         }
         ruby
@@ -493,7 +499,13 @@ impl Gen {
             held.append(&mut self.takes);
             let mut other = self.drop_names(&made);
             other.push(self.block_body(b));
-            return format!("unless {}\n{}\nend", self.test_item(e, &v, pat), indent(&other.join("\n")));
+            let bound = self.scopes[depth].drops.len();
+            let test = self.test_item(e, &v, pat);
+            if test.contains(", ") && self.scopes[depth].drops.len() > bound {
+                // What the first half of the pattern has bound is not ours if the second did not fit.
+                other.insert(0, format!("{} = nil", self.scopes[depth].drops[bound..].join(" = ")));
+            }
+            return format!("unless {}\n{}\nend", test, indent(&other.join("\n")));
         }
         self.eats = false;
         self.holds = false;
@@ -509,9 +521,10 @@ impl Gen {
             let before = waiting(self);
             let v = if *by == RefKind::Mut { self.mutref(e) } else if self.is_place(e) { self.expr(e) } else { self.val(e) };
             let kept = waiting(self) > before; // `let ref mut x = make();` has a variable for what was made
-            let ruby = self.declare(name, false, pat.id);
             let t = self.own_ty(e);
-            if !kept && !self.is_place(e) && self.needs_drop(&t) {
+            self.drops_it = !kept && !self.is_place(e) && self.needs_drop(&t);
+            let ruby = self.declare(name, false, pat.id);
+            if std::mem::take(&mut self.drops_it) {
                 self.on_exit(&ruby, &t); // `let ref x = make();`
             }
             return format!("{} = {}", ruby, v);
