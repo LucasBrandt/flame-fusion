@@ -30,6 +30,8 @@ module Rust
     def deep_dup = self
     def in_place? = false
     def whole = false # is it a plain number of so many bits?
+    # All of its bytes as one String, if it is nothing but such numbers and that is quickly done.
+    def image(_value) = nil
     def handle? = false
     def unknown(why) = raise(Unsupported, "#{why}: it depends on internals Verneuil does not model")
     def parts(_value) = []
@@ -74,6 +76,7 @@ module Rust
     def bytes(v) = v.nil? ? Array.new(size, 0) : [v].pack(@code).bytes
     def build(mem, at) = mem.bytes(at, size).pack("C*").unpack1(@code)
     # A list of these as bytes, and back. (Only what is `whole` survives that: a NaN may not.)
+    def image(v) = @whole && v.is_a?(::Integer) ? packed([v]) : nil
     def packed(list) = list.pack(@codes)
     def unpacked(bytes) = bytes.unpack(@codes)
     # From a list of bytes or a text, unless it ends too early or something there has not been written yet.
@@ -89,6 +92,7 @@ module Rust
   class BigType < Type
     HALF = (1 << 64) - 1
     def whole = true
+    def image(v) = v.is_a?(::Integer) ? packed([v]) : nil
     def bytes(v) = [v & HALF, (v >> 64) & HALF].pack("Q2").bytes
     def packed(list) = list.flat_map { |v| [v & HALF, (v >> 64) & HALF] }.pack("Q*")
     def unpacked(bytes) = bytes.unpack(@name == "i128" ? "Qq" * (bytes.bytesize / 16) : "Q*").each_slice(2).map { |lo, hi| hi << 64 | lo }
@@ -311,12 +315,16 @@ module Rust
     def patch(list, off, bytes)
       each = @item.size
       from, to = off / each, (off + bytes.size - 1) / each
+      if @item.whole && off % each == 0 && bytes.size % each == 0 && list.instance_of?(::Array) && to < list.size && !(list.respond_to?(:ring?) && list.ring?)
+        return list[from..to] = @item.unpacked(bytes.pack("C*"))
+      end
       all = item_bytes(list, from, to)
       all[off - from * each, bytes.size] = bytes
       (from..to).each { |i| sub(list, i).v = @item.build(Bytes.new(all), (i - from) * each) }
     end
 
-    def bytes(v) = v.to_a.flat_map { |x| @item.bytes(x) }
+    def image(v) = @item.whole && v.instance_of?(::Array) && v.all?(::Integer) ? @item.packed(v) : nil
+    def bytes(v) = image(v)&.bytes || v.to_a.flat_map { |x| @item.bytes(x) }
     def build(mem, at) = Array.new(@count) { |i| mem.load(at + i * @item.size, @item) }
   end
 
@@ -417,6 +425,10 @@ module Rust
 
     def in_place? = true
     def plain? = @fields.all? { |_, type, _| type.plain? }
+    def image(v)
+      at, type, key = @fields[0]
+      type.image(v.instance_variable_get(key)) if @fields.size == 1 && at == 0 && type.size == @size
+    end
     def parts(_) = @fields
     def copy(v) = fill { |_, type, key| type.copy(v.instance_variable_get(key)) }
     def build(mem, at) = fill { |off, type, _| mem.load(at + off, type) }
@@ -1640,7 +1652,7 @@ module Rust
         elsif @type.instance_of?(ScalarType) && (run = @mem.stretch_at(@at, n * size)) && run[2].equal?(@type) && (@at - run[0]) % size == 0
           x = run[3].v[(@at - run[0]) / size, n]
         end
-        return x if x && x.size == n && !x.include?(nil)
+        return x if x && x.size == n && x.none?(nil)
       end
       Array.new(n) { |i| add(i).v }
     end
@@ -2600,6 +2612,9 @@ module Rust
     # Reads one type's bytes as another's.
     def reinterpret(x, from, to)
       return x if from.same?(to)
+      if to.instance_of?(ArrayType) && to.item.whole && from.size == to.size && (image = from.image(x))
+        return to.item.unpacked(image)
+      end
       Mem.alloc(from.size, from.align, from => x).load(0, to).then { |y| y.frozen? && to.in_place? ? y.deep_dup : y }
     end
 
