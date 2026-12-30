@@ -47,7 +47,7 @@ impl Homes {
 // Where rustc's library declares what goes by these names here; some are told apart by the public
 // module. A quote after a name is for a lifetime. What is missing has no name: see `unknown`.
 #[rustfmt::skip]
-const HOMES: [(&str, &str); 124] = [
+const HOMES: [(&str, &str); 125] = [
     ("alloc::alloc", "Global"),
     ("alloc::borrow", "Cow' ToOwned"),
     ("alloc::boxed", "Box"),
@@ -131,6 +131,7 @@ const HOMES: [(&str, &str); 124] = [
     ("core::panic::location", "Location'"),
     ("core::panic::unwind_safe", "AssertUnwindSafe RefUnwindSafe UnwindSafe"),
     ("core::pin", "Pin"),
+    ("core::sync::sync_view", "SyncView"),
     ("core::ptr::non_null", "NonNull"),
     ("core::result", "Result"),
     ("core::slice", "GetDisjointMutError"),

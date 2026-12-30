@@ -1,0 +1,22 @@
+6
+4 SyncView { .. }
+4
+["a", "b"]
+3 [1, 9, 3]
+Some("x!") 7
+Some("x!")
+Some(2)
+3
+5
+5
+1
+true true Equal
+SyncView { .. } []
+1
+core::sync::sync_view::SyncView<core::option::Option<i32>>
+8
+end of l
+drop 1
+drop 2
+Some(2)
+drop 3

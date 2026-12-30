@@ -63,8 +63,17 @@ impl Gen {
                         continue;
                     }
                 }
-                if p.spec.contains('?') && show(&self.cx.exact(&self.cx.types[a.id])).contains("AssertUnwindSafe<") {
-                    die(a.line, "an AssertUnwindSafe is nothing but what is in it here, so `{:?}` cannot show it");
+                if p.spec.contains('?') {
+                    let mut whole = self.cx.exact(&self.cx.types[a.id]);
+                    while let Ty::Ref(x) | Ty::RefMut(x) = whole {
+                        whole = *x;
+                    }
+                    if is_mark(&whole, "SyncView") && p.spec.ends_with('?') {
+                        out.push_str("SyncView { .. }");
+                        self.ends_clean = true;
+                        continue;
+                    }
+                    self.refuse_shapeless(&whole, a.line);
                 }
                 let parts = self.format_arg(a, p);
                 let s = parts[0].clone();
@@ -292,6 +301,16 @@ impl Gen {
         }
         let statics: Vec<Ty> = self.cx.consts.values().cloned().collect();
         statics.iter().any(|x| con_name(x) == "LocalKey" || self.has_cell(x))
+    }
+
+    // Two of std's wrappers are only a mark here, and print as more than what is in them.
+    pub(super) fn refuse_shapeless(&self, t: &Ty, line: usize) {
+        let own = |x: &Ty| self.cx.is_user(&con_name(x)) && !self.cx.derives(&con_name(x), "Debug");
+        let parts = |x: &Ty| if own(x) { Vec::new() } else { self.cx.parts_of(x).iter().map(|t| self.cx.exact(t)).collect() };
+        let hidden = |x: &Ty| has_inside(x, &|x| is_mark(x, "AssertUnwindSafe") || is_mark(x, "SyncView"));
+        if self.remembered("shapeless", t, &|| self.leads_to(t, &|x| payload(x).into_iter().chain(parts(x)).collect(), &hidden)) {
+            die(line, "an AssertUnwindSafe or SyncView is nothing but what is in it here, so `{:?}` cannot show it");
+        }
     }
 
     // An iterator whose every part is known, down to where the items come from, prints like std's.

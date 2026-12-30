@@ -79,7 +79,7 @@ pub fn mark_of(name: &str, args: &Vec<Ty>) -> Mark {
         return Mark::None; // nearly all are, and a mark is around something
     }
     match name {
-        "Box" | "AssertUnwindSafe" | HELD => Mark::Own,
+        "Box" | "AssertUnwindSafe" | "SyncView" | HELD => Mark::Own,
         "Arc" | "ArcWeak" => Mark::Shared,
         "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" => Mark::Code,
         "Pin" | "also" | "LazyCell" | "LazyLock" => Mark::Quiet,

@@ -638,7 +638,7 @@ impl Parser {
             names.insert(n.to_string());
         }
         // What the program calls like one of these is something else, too.
-        for n in OPERATORS.iter().chain(&GIVEN).chain(&FORMATS).chain(&["PartialEq", "Eq", "PartialOrd", "Hash", "Hasher", "BuildHasher", "Default", "TryFrom", "TryInto", "ToOwned", "ToString", "BorrowMut", "RangeBounds", "IntoFuture", "AssertUnwindSafe"]) {
+        for n in OPERATORS.iter().chain(&GIVEN).chain(&FORMATS).chain(&["PartialEq", "Eq", "PartialOrd", "Hash", "Hasher", "BuildHasher", "Default", "TryFrom", "TryInto", "ToOwned", "ToString", "BorrowMut", "RangeBounds", "IntoFuture", "AssertUnwindSafe", "SyncView"]) {
             names.insert(n.to_string());
         }
         for n in ["i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize", "f32", "f64", "bool", "char", "str"] {

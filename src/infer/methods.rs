@@ -15,6 +15,9 @@ impl Cx {
         if ["as_ref", "as_mut", "into_ref"].contains(&name) && matches!(made, Ty::Ref(_) | Ty::RefMut(_)) && self.is_pinned(&self.types[recv.id]) {
             return con1("Pin", made); // and what that has as methods
         }
+        if name.starts_with("as_pin_") && matches!(made, Ty::Ref(_) | Ty::RefMut(_)) {
+            return con1("Pin", made); // SyncView's
+        }
         if let ("as_deref_mut", Ty::Con(n, args)) = (name, &made) {
             // The target of a `&mut i32` is the number.
             if let Some(Ty::RefMut(inner)) = args.first().map(|a| self.raw(a)) {

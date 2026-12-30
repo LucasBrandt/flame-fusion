@@ -403,7 +403,7 @@ impl Cx {
                         self.unify(&xs[0], other);
                     }
                     // `Box::new(AssertUnwindSafe(3))` as a `Box<dyn Any>`: that is made from all of it.
-                    (m, o) | (o, m) if is_mark(m, "AssertUnwindSafe") && is_dyn(o) => {}
+                    (m, o) | (o, m) if (is_mark(m, "AssertUnwindSafe") || is_mark(m, "SyncView")) && is_dyn(o) => {}
                     _ => self.unify(&unmark(&a).unwrap_or(a.clone()), &unmark(&b).unwrap_or(b.clone())),
                 }
             }

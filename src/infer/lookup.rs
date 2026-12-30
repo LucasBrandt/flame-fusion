@@ -1161,8 +1161,30 @@ impl Cx {
         }
     }
 
+    // What is in the SyncView that `ty` leads to, and the types on the way there.
+    fn viewed(&self, ty: &Ty, pinned: bool) -> Option<(Vec<Ty>, Ty)> {
+        let mut t = self.raw(ty);
+        let mut chain = vec![self.shallow(ty)];
+        loop {
+            t = match &t {
+                Ty::Ref(x) | Ty::RefMut(x) => self.raw(x),
+                Ty::Con(n, of) if n == "Pin" && pinned => self.raw(&of[0]),
+                Ty::Con(n, of) if n == "SyncView" && !of.is_empty() => return Some((chain, self.shallow(&of[0]))),
+                _ => return None,
+            };
+            chain.push(self.shallow(&t));
+        }
+    }
+
     pub(super) fn search_method(&mut self, ty: &Ty, name: &str, line: usize) -> Option<Res> {
         let start = self.shallow(ty);
+        if let "into_inner" | "as_ref" | "as_mut" | "as_pin_ref" | "as_pin_mut" = name {
+            if let Some((mut chain, inner)) = self.viewed(ty, name.starts_with("as_pin")) {
+                chain.dedup();
+                let id = self.under("Any", if name == "into_inner" { "get_mut" } else if name.ends_with("ref") { "as_ref" } else { "as_mut" })[0];
+                return Some(self.found(id, inner, chain, false));
+            }
+        }
         if ["get_ref", "get_mut", "get_unchecked_mut", "into_ref"].contains(&name) && self.is_pinned(ty) {
             // Pin's own, whatever it is a Pin of and whatever methods that has: the reference inside.
             let mut chain = vec![start];
@@ -1217,7 +1239,8 @@ impl Cx {
         if let ("as_ref" | "as_mut" | "get_ref" | "get_mut" | "get_unchecked_mut", Ty::Con(n, of)) = (name, self.raw(ty)) {
             // `Pin<&mut Option<F>>::as_mut` borrows the pin again: it is not the Option's.
             if let (true, Some(Ty::Ref(x) | Ty::RefMut(x))) = (n == "Pin", of.first().map(|p| self.own(p))) {
-                let inner = self.shallow(&x);
+                let whole = self.raw(&x);
+                let inner = if is_mark(&whole, "SyncView") { whole } else { self.shallow(&x) };
                 if !self.is_user(&con_name(&inner)) {
                     let id = self.under("Any", if name == "as_ref" || name == "get_ref" { "as_ref" } else { "as_mut" })[0];
                     return Some(self.found(id, inner.clone(), vec![start.clone(), inner], false));

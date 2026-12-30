@@ -1778,6 +1778,14 @@ impl panic {
     #[rb("$1")] fn AssertUnwindSafe<T>(x: T) -> AssertUnwindSafe<T>;
 }
 
+// A mark, too: only what it says of itself in `Cx::method_in` is not what the thing inside does.
+impl SyncView {
+    #[rb("$1")] fn new<T>(x: T) -> SyncView<T>;
+    #[rb("$1")] fn from<T>(x: T) -> SyncView<T>;
+    #[rb("$1")] fn from_mut<T>(x: &mut T) -> &mut SyncView<T>;
+    #[rb("$1")] fn from_pin_mut<T>(x: Pin<&mut T>) -> Pin<&mut SyncView<T>>;
+}
+
 // Pin is a mark like Box, and these are what it adds. `Pin::new` is dealt with where Box is.
 impl Pin {
     #[rb("$1")] fn new_unchecked<P>(p: P) -> Pin<P>;

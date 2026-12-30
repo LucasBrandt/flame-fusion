@@ -769,7 +769,7 @@ fn capital(s: &str) -> String {
 // In memory an AssertUnwindSafe is what is in it.
 fn unwrapped(t: &Ty) -> Ty {
     match t {
-        Ty::Con(n, args) if n == "AssertUnwindSafe" => unwrapped(&args[0]),
+        Ty::Con(n, args) if n == "AssertUnwindSafe" || n == "SyncView" => unwrapped(&args[0]),
         Ty::Con(n, args) => Ty::Con(n.clone(), args.iter().map(unwrapped).collect()),
         Ty::Ref(x) => ref_to(unwrapped(x)),
         Ty::RefMut(x) => mut_to(unwrapped(x)),

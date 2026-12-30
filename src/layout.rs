@@ -557,7 +557,7 @@ impl Cx {
             "Nanos~" => return Ok(with_niche(4, 0, 999_999_999)),
             "*ptr" => return Ok(self.pointer(&args[0], false)),
             "Box" | HELD | "Rc" | "Arc" | "Weak" | "ArcWeak" | "NonNull" => return Ok(self.pointer(&args[0], true)),
-            "ManuallyDrop" | "Reverse" | "Wrapping" | "Saturating" | "Pin" | "AssertUnwindSafe" => {
+            "ManuallyDrop" | "Reverse" | "Wrapping" | "Saturating" | "Pin" | "AssertUnwindSafe" | "SyncView" => {
                 let inner = self.layout_in(&args[0], busy)?;
                 return Ok(Layout { offsets: vec![0], ..inner });
             }
@@ -749,7 +749,7 @@ impl Cx {
         self.parts_of(t).iter().map(|t| self.full(t)).collect()
     }
 
-    fn parts_of(&self, t: &Ty) -> Vec<Ty> {
+    pub fn parts_of(&self, t: &Ty) -> Vec<Ty> {
         let args = match peel(t) {
             Ty::Con(_, args) => args,
             _ => Vec::new(),

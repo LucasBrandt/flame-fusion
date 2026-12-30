@@ -498,6 +498,9 @@ impl Gen {
         // What goes into a Box::new is wanted as what the Box is to hold.
         let inside = matches!(&want, Ty::Con(n, _) if n.starts_with("dyn "));
         if let (Some(a), Some(b)) = if inside { (Some(have.clone()), Some(want.clone())) } else { (behind(&have), behind(&want)) } {
+            if con_name(&b) == "dyn Debug" {
+                self.refuse_shapeless(&a, e.line);
+            }
             // A Box or an Arc as a trait object: its own impl, not that of what is in it.
             let name = con_name(&b);
             let object = name.starts_with("dyn ") && !is_own(&b);

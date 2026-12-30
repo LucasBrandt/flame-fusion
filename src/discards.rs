@@ -43,7 +43,7 @@ pub fn is_known(sig: &Sig) -> bool {
 }
 
 #[rustfmt::skip]
-const KNOWN: [(&str, &str); 67] = [
+const KNOWN: [(&str, &str); 68] = [
     ("Any", "itself add sub mul div rem bitand bitor bitxor shl shr add_assign sub_assign mul_assign div_assign rem_assign bitand_assign \
         bitor_assign bitxor_assign shl_assign shr_assign borrow_mut clone_from into into_future map_unchecked try_into try_from max min as_mut get_mut clamp \
         downcast_mut downcast"),
@@ -124,6 +124,7 @@ const KNOWN: [(&str, &str); 67] = [
     ("Future", "poll"),
     ("Poll", "map"),
     ("panic", "catch_unwind AssertUnwindSafe"),
+    ("SyncView", "new from from_mut from_pin_mut"),
     ("Pin", "new_unchecked into_inner into_inner_unchecked get_ref into_ref get_mut get_unchecked_mut static_ref static_mut map_unchecked \
         map_unchecked_mut"),
     ("PtrTo", "set map_unchecked_mut write"),
