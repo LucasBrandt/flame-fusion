@@ -1030,8 +1030,10 @@ impl Gen {
         let texts: Vec<String> = values.iter().map(|x| self.kept_val(x)).collect();
         // The base comes last, if anybody can tell.
         let busy = base.as_ref().is_some_and(|b| !self.is_place(b) && self.disturbs(b)) && values.iter().any(|v| self.reads(v)) || base.as_ref().is_some_and(|b| !self.is_place(b)) && values.iter().any(|v| self.is_loud_body(v) || self.disturbs(v) || self.destructors && self.needs_drop(&self.own_ty(v)) && base.as_ref().is_some_and(|b| may_quit(b, &self.risky)));
+        // `P { n: h.tick(), ..*h.at(1) }`, or `P { n: { p = q; 1 }, ..p }`
+        let busy = busy || base.as_ref().is_some_and(|b| self.is_place(b) && values.iter().any(|v| self.disturbs(v) || !self.simple_place(b) && (self.reads(v) || self.is_loud_body(v))));
         let (mut values, mut texts) = (values, texts);
-        let last = base.as_ref().filter(|_| busy && self.needs_drop(&t));
+        let last = base.as_ref().filter(|b| busy && !self.is_place(b) && self.needs_drop(&t));
         if let Some(b) = last {
             values.push(b);
             texts.push(self.hold(b));
@@ -1070,6 +1072,7 @@ impl Gen {
                 let rest: Vec<(usize, &FieldDef)> = c.fields.iter().enumerate().filter(|(i, d)| !fields.iter().any(|f| f.name == d.name) && self.is_copy_object(&whole[*i])).collect();
                 if !rest.is_empty() {
                     let base = if is_word(&from) { from.clone() } else { self.temp() };
+                    let given = if busy { std::mem::take(&mut parts) } else { Vec::new() };
                     for (i, d) in rest {
                         let name = ident(&d.name);
                         let old = self.read_field(&base, &d.name, &t); // a method may have the same name
@@ -1077,6 +1080,10 @@ impl Gen {
                     }
                     if base != from {
                         from = format!("({} = {})", base, from);
+                    }
+                    if busy {
+                        from = format!("Rust.with({}, {{ {} }})", from, parts.join(", "));
+                        parts = given;
                     }
                 }
             }
