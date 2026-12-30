@@ -3220,7 +3220,10 @@ module Rust
     def pull_back
       return @it.pull_back unless @peeked
       return DONE if DONE.equal?(@peeked[0])
-      DONE.equal?(x = @it.pull_back) ? pull : x
+      x = @it.pull_back
+      return x unless DONE.equal?(x)
+      x, @peeked = @peeked[0], [DONE] # that there is nothing more is known now
+      x
     end
 
     %i[each fold_each try_each].each do |how|
@@ -3238,7 +3241,7 @@ module Rust
     # The one peeked at is out of its place while the others are asked.
     def back_each(&)
       return @it.back_each(&) unless @peeked
-      return if held == 0
+      return @peeked = nil if held == 0
       out, @peeked = @peeked, nil
       begin
         @it.back_each(&)
@@ -3323,7 +3326,8 @@ module Rust
 
   class Fuse < Adapter
     def initialize(it) = (@it, @sure = it, it.trusted?)
-    def in_place? = @it.in_place?
+    def in_place? = !!@it&.in_place?
+    def forgets? = !!@it&.forgets?
     def pull
       return DONE unless @it
       finish if DONE.equal?(x = @it.pull)
