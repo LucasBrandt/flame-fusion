@@ -47,9 +47,8 @@ module Rust
 
     # Makes room for `n` items in all.
     def room(n, exact = false)
-      return if @least && n <= @least
-      one = @caps || pin
-      return if n <= @least
+      return if n <= (@least || held)
+      one = @caps || -held
       # What doubles comes out as one number again, except for a few small ones that were made otherwise.
       if !exact && one.is_a?(::Integer) && (@heads.nil? || ZERO.equal?(@heads)) && (one <= 0 || one >= 8 || n == one + 1 && one & (one - 1) == 0)
         one = one.abs * 2
@@ -57,7 +56,6 @@ module Rust
         return
       end
       a, b, c = caps
-      return if n <= a && n <= b && n <= c
       return regrow { |c, k| n <= c ? c : (exact ? n : [c * 2, n, LEAST[k]].max) } unless heads.equal?(ZERO)
       # Any Vec that is filled one by one comes through here a few times.
       a = n <= a ? a : (exact ? n : Growth.doubled(a, n, 8))
@@ -109,7 +107,7 @@ module Rust
 
   module VecGrowth
     include Growth
-    def <<(x) = (room(size + 1) unless @least && size < @least; super)
+    def <<(x) = (room(size + 1) unless (n = @least) && size < n; super)
     def push(*xs) = (room(size + xs.size); super)
     def concat(*lists) = (room(lists.size == 1 ? size + lists[0].size : size + lists.sum(&:size)); super)
     def unshift(*xs) = (@ring = true; room(size + xs.size); turn(-xs.size); super)
