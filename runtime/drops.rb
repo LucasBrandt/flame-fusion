@@ -539,6 +539,7 @@ end
 class Array
   # A clone that panics takes those made before it along.
   def deep_dup
+    return [] if empty?
     made = self[0, size] # with room for just these
     return made if plain?
     i = 0

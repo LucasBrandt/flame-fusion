@@ -110,6 +110,7 @@ impl Cx {
         // peel(&self.exact(t)), in one go: this is asked for more often than anything else.
         let t = self.root(t);
         match t {
+            Ty::Con(_, args) if args.is_empty() => t.clone(),
             Ty::Con(n, args) => match mark_of(n, args) {
                 Mark::None => self.exact(t),
                 Mark::Shared => con1(unshared(n), self.exact(&args[0])),

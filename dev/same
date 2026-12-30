@@ -3,7 +3,8 @@
 #
 #   dev/same                 against where this branch left main
 #   dev/same COMMIT          against another one
-#   dev/same COMMIT FILES    besides, these programs: any will do, and what does not compile has to say the same
+#   dev/same COMMIT FILES    besides, these programs: any will do, and what does not compile has to say the same. Plans, too:
+#                            dev/breadth/check and dev/crates leave theirs as target/{breadth,crates}/**/*.plan
 #
 # Compiles all of tests/, as it is, with --low and with --test, each with the whole runtime as well; the compiler; the programs of
 # dev/programs whose crates are on this machine, and the macros they need. Prints where the first few differ; both versions of
@@ -80,7 +81,7 @@ end
 
 jobs = plans.map { |f| ["--plan", f] } + [["#{OLD}/src/main.rs"]]
 Dir["tests/*.rs"].each { |f| jobs.push([f], ["--low", f], ["--test", f]) }
-jobs.concat(ARGV.map { |f| [f] })
+jobs.concat(ARGV.map { |f| f.end_with?(".plan") ? ["--plan", f] : [f] })
 memory = File.join(OLD, BARE ? "hashes.bare" : "hashes")
 known = File.exist?(memory) ? File.readlines(memory, chomp: true).to_h { |l| l.split("\t") } : {}
 
