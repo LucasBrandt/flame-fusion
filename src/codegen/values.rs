@@ -726,9 +726,10 @@ impl Gen {
             return self.owning(format!("Rust::VecIter.new({}, {}, {})", s, size, align), &con1("Iter", a[0].clone()));
         }
         if self.cx.is_user(&n) {
-            if self.cx.has_impl(&own, "Iterator") {
+            if self.cx.has_impl(&own, "Iterator") || self.cx.only_by_mut(t) {
                 let items = self.cx.item_of(t).map(|x| self.cx.full(&x));
-                let text = format!("Rust.iter({})", s);
+                // (What takes a `&mut self` there has a reference to a reference.)
+                let text = if self.cx.only_by_mut(t) { format!("Rust.iter_cell(Rust::Cell.temp({}))", s) } else { format!("Rust.iter({})", s) };
                 return match items { Some(x) if matches!(t, Ty::Con(_, _)) => self.owning(text, &con1("Iter", x)), _ => text };
             }
             for x in [t.clone(), own] {

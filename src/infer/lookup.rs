@@ -1237,6 +1237,11 @@ impl Cx {
                 return Some(self.found(ids[0], arc.unwrap_or(cur), chain, false));
             }
             match &cur {
+                Ty::RefMut(_) if self.only_by_mut(&cur) && !self.prelude("Iter", name).is_empty() => {
+                    let item = self.item_of(&cur).unwrap_or(unit());
+                    let sig = self.prelude("Iter", name)[0];
+                    return Some(self.found(sig, con1("Iter", item), chain, true));
+                }
                 Ty::Ref(_) | Ty::RefMut(_) => {}
                 _ => {
                     let mut ways = vec![ref_to(cur.clone()), mut_to(cur.clone())];

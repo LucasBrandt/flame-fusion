@@ -407,6 +407,13 @@ impl Cx {
         self.impls[trait_name].iter().any(|i| i.user && i.could_be(name) && self.matches(&i.self_ty, &t, &mut HashMap::new()))
     }
 
+    // `impl Iterator for &mut Words`, where Words is none itself.
+    pub fn only_by_mut(&self, t: &Ty) -> bool {
+        let t = self.shallow(t);
+        let Ty::RefMut(x) = &t else { return false };
+        self.is_user(&con_name(&self.shallow(x))) && self.has_impl(&t, "Iterator") && !self.has_impl(x, "Iterator")
+    }
+
     // `Visitable<NodeId = N>`, where NodeId belongs to a supertrait: which one?
     pub(super) fn declares(&self, tr: &str, name: &str) -> Option<String> {
         let def = self.traits.get(tr)?;
@@ -674,7 +681,8 @@ impl Cx {
                         "Vec" | "Array" | "VecDeque" | "LinkedList" | "HashSet" | "BTreeSet" | "Option" | "Result" | "BinaryHeap" | "Slice" => Some(wrap(&args[0])),
                         "HashMap" | "BTreeMap" => Some(tuple(vec![ref_to(args[0].clone()), wrap(&args[1])])),
                         _ => {
-                            for imp in self.impls.get("IntoIterator").unwrap_or(&Vec::new()) {
+                            let own = if self.only_by_mut(&t) { "Iterator" } else { "IntoIterator" };
+                            for imp in self.impls.get(own).unwrap_or(&Vec::new()) {
                                 let mut map = HashMap::new();
                                 if self.matches(&imp.self_ty, &t, &mut map) {
                                     if let Some(a) = imp.assoc.iter().find(|a| a.name == "Item") {

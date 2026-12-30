@@ -2966,7 +2966,8 @@ impl Parser {
                 for c in text.chars() {
                     bytes.push(self.mk(line, ExprKind::Int((c as u32).to_string(), "u8".to_string())));
                 }
-                return self.mk(line, ExprKind::Array(bytes, false));
+                let array = self.mk(line, ExprKind::Array(bytes, false));
+                return self.mk(line, ExprKind::Ref(false, boxed(array)));
             }
             let text = self.advance();
             return self.mk(line, ExprKind::Str(text));

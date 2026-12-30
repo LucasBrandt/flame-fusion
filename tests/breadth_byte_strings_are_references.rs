@@ -1,0 +1,2 @@
+fn g<T>(x: T) -> usize { size_of_val(&x) } fn h(x: impl AsRef<[u8]>) -> usize { size_of_val(&x) } fn i(x: impl AsRef<[u8]>) -> usize { size_of_val(&x) + x.as_ref().len() } fn j<A: AsRef<str>>(x: A) -> (usize, &'static str) { (size_of::<A>(), std::any::type_name::<A>()) }
+fn main() { println!("{} {} {}", g(b"ab"), g(&5u8), g(&[1u8, 2, 3])); println!("{} {} {}", h(b"ab"), h(&[1u8, 2, 3]), h([1u8, 2, 3])); println!("{} {}", i(b"ab"), i(&vec![1u8])); println!("{:?} {:?}", j("a"), j(&"a".to_string())); let b = b"abc"; println!("{} {}", size_of_val(&b), size_of_val(b)); }

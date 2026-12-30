@@ -686,6 +686,11 @@ impl Cx {
                 inner = strip(&payload(&inner)[0]);
             }
             if !self.is_user(&con_name(&inner)) {
+                if let (Ty::Con(_, u), Ty::Con(n, x), true, false) = (to, &inner, is_slice(to) && has_var(&inner), has_var(to)) {
+                    if (n == "Vec" || n == "Array") && matches!(&x[0], Ty::Var(_)) {
+                        self.unify(&x[0], &u[0]); // `digest([])`
+                    }
+                }
                 if let (Ty::Con(_, u), true) = (to, is_slice(to) && has_var(to)) {
                     let item = match con_name(&inner).as_str() {
                         "Vec" | "Array" => payload(&inner)[0].clone(),

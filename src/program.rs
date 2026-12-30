@@ -707,6 +707,9 @@ impl Gen {
                         continue;
                     }
                 }
+                if !own {
+                    self.cx.settle_map(&s.bounds, &mut map); // `impl<O, F: Parser<Output = O>> Iterator for Words<F>`
+                }
                 // `()` can also mean that inference never found out; it gets the benefit of the doubt.
                 // Not if it had to be a function or a pointer, though.
                 let calls = |g: &String| s.bounds.iter().any(|b| b.name == *g && b.bounds.iter().any(|b| matches!(b, Ty::Fn(_, _)) || is_con(b, "Deref")));
@@ -734,6 +737,9 @@ impl Gen {
         }
         for tr in RUNTIME_TRAITS {
             self.runtime_methods(tr, t);
+        }
+        if self.cx.only_by_mut(&mut_to(t.clone())) {
+            self.runtime_methods("Iterator", &mut_to(t.clone()));
         }
         if self.needs_drop(t) {
             self.drop_glue(t);
