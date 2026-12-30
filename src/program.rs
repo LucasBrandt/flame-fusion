@@ -272,9 +272,6 @@ impl Gen {
                 let key = if user { key_of(&self_ty) } else { owner.clone() };
                 let id = self.cx.add_sig(f, &key, &trait_name, &targs, &im.generics, user, false);
                 if user {
-                    if !im.of_fns.is_empty() {
-                        self.of_fns.insert(id, im.of_fns.clone());
-                    }
                     self.name_method(id, f, &owner, &trait_name, im);
                 }
             }
@@ -534,11 +531,11 @@ impl Gen {
         }
     }
 
-    // `impl Tr for *const T` and `impl Tr for *mut T`: a type here does not say which pointer it is. Nor is there a
-    // difference between `dyn Error` and `dyn Error + Send`, a `Pin<&mut T>` and a `&mut T`, or an `unsafe fn` and
-    // others. If the two do the same, as they mostly do, that is no matter.
-    fn refuse_twins(&mut self, id: usize) {
-        if !self.cx.sigs[id].user || !self.only_one.insert(id) {
+    // `impl Tr for *const T` and `impl Tr for *mut T`: a type here does not say which pointer it is, as long as nobody has to
+    // know. Nor is there a difference between `dyn Error` and `dyn Error + Send`, a `Pin<&mut T>` and a `&mut T`, or function types
+    // with other lifetimes. If the two do the same, as they mostly do, that is no matter.
+    fn tell_twins(&mut self, id: usize) {
+        if self.cx.fine && tells_apart() || !self.cx.sigs[id].user || !self.only_one.insert(id) {
             return;
         }
         let sig = &self.cx.sigs[id];
@@ -547,32 +544,23 @@ impl Gen {
         }
         for i in self.cx.under(&sig.owner, &sig.name) {
             let s = &self.cx.sigs[i];
-            if i != id && !s.in_trait && s.trait_name == sig.trait_name && alike(&s.self_ty, &s.trait_args) == alike(&sig.self_ty, &sig.trait_args) && (self.gist(i) != self.gist(id) || alike(&s.ret, &s.params) != alike(&sig.ret, &sig.params)) && !self.passes_on(i) && !self.passes_on(id) && !self.but_for_lifetimes(i, id) {
-                self.refuse_twin(&sig.name);
+            if i != id && !s.in_trait && s.trait_name == sig.trait_name && alike(&s.self_ty, &s.trait_args, self.cx.low) == alike(&sig.self_ty, &sig.trait_args, self.cx.low) && (self.gist(i) != self.gist(id) || alike(&s.ret, &s.params, self.cx.low) != alike(&sig.ret, &sig.params, self.cx.low)) && !self.passes_on(i) && !self.passes_on(id) {
+                finer(APART);
             }
         }
     }
 
     // The same for `<*mut T>::NAME`.
-    pub fn refuse_twin_consts(&self, at: &ConstAt, name: &str) {
-        if at.in_trait || at.trait_name.is_empty() {
+    pub fn tell_twin_consts(&self, at: &ConstAt, name: &str) {
+        if tells_apart() || at.in_trait || at.trait_name.is_empty() {
             return;
         }
         let what = |key: &String| self.cx.const_vals.get(key).map(|v| gist_of(v));
         for c in &self.cx.const_list[name] {
-            if c.key != at.key && !c.in_trait && c.trait_name == at.trait_name && alike(&c.self_ty, &c.trait_args) == alike(&at.self_ty, &at.trait_args) && what(&c.key) != what(&at.key) {
-                self.refuse_twin(name);
+            if c.key != at.key && !c.in_trait && c.trait_name == at.trait_name && alike(&c.self_ty, &c.trait_args, self.cx.low) == alike(&at.self_ty, &at.trait_args, self.cx.low) && what(&c.key) != what(&at.key) {
+                finer(APART);
             }
         }
-    }
-
-    fn refuse_twin(&self, name: &str) {
-        die(self.line, &two_of_one(name));
-    }
-
-    // `impl Tr for fn(&'a ())` and `impl Tr for for<'a> fn(&'a ())`. That lifetimes make no difference here is another matter.
-    fn but_for_lifetimes(&self, a: usize, b: usize) -> bool {
-        self.of_fns.get(&a).is_some_and(|x| self.of_fns.get(&b) == Some(x))
     }
 
     // `fn addr(self) -> usize { (self as *const T).addr() }`: this leaves it to the other one.
@@ -671,7 +659,7 @@ impl Gen {
     }
 
     pub fn name_ref(&mut self, c: &Callee) -> String {
-        self.refuse_twins(c.sig);
+        self.tell_twins(c.sig);
         format!("\u{1}{}\u{2}", self.instance(c))
     }
 
@@ -928,7 +916,8 @@ impl Gen {
             }
         }
         // `Box<dyn Error>` made from a string is not a String to downcast_ref, but a private type.
-        let tag = match show(&identity(t)).as_str() {
+        let tag = if trait_name == "Any" { self.known_by(t) } else { show(&identity(t)) };
+        let tag = match tag.as_str() {
             "str" | "String" if trait_name == "Error" => "StringError".to_string(),
             shown => shown.to_string(),
         };
@@ -1103,7 +1092,7 @@ impl Gen {
     fn attempt<F: FnOnce(&mut Gen) -> String>(&mut self, f: F) -> Result<String, String> {
         // (With `f` in two places, Verneuil thinks that it may be copied, and compiles itself twice.)
         let done = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| f(self)));
-        if done.as_ref().is_err_and(|why| !KEEP_GOING.load(std::sync::atomic::Ordering::Relaxed) || why.is::<Missing>()) {
+        if done.as_ref().is_err_and(|why| !KEEP_GOING.load(std::sync::atomic::Ordering::Relaxed) || why.is::<Missing>() || why.is::<Finer>()) {
             std::panic::resume_unwind(done.unwrap_err());
         }
         done.map_err(|why| match why.downcast_ref::<String>() {
@@ -1201,7 +1190,7 @@ impl Gen {
         while let Some(job) = self.const_queue.pop() {
             self.const_deps = Vec::new();
             let value = self.attempt(|g| {
-                g.cx.enter_const(&job.env, job.at.as_ref());
+                g.cx.enter_const(&job.id, &job.env, job.at.as_ref());
                 g.cx.infer_const(&job.value, &job.ty);
                 g.cx.note_closures(&Block { stmts: Vec::new(), tail: Some(Box::new(job.value.clone())) });
                 g.reset();

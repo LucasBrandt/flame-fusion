@@ -12,6 +12,37 @@ impl Cx {
         self.fresh_kind('a')
     }
 
+    // The type of `return` and `panic!()`. That it is not a `()` only shows where types have sizes and names, or an impl for `!`.
+    // `only`: nothing else will ever do.
+    pub(super) fn never(&mut self, only: bool) -> Ty {
+        let v = self.fresh();
+        self.is_never(&v, only);
+        v
+    }
+
+    pub(super) fn is_never(&mut self, t: &Ty, only: bool) {
+        if !self.low && !self.enums.contains_key(NEVER) {
+            return;
+        }
+        if let Ty::Var(v) = self.raw(t) {
+            self.nevers.insert(v, only);
+        }
+    }
+
+    // What an async closure gives to an `F: Fn() -> T`, which cannot lend it anything, is the future of another function: see
+    // `Cx::path_of_code`. If it is `once` and written right there, it has only that one.
+    fn by_call_once(&self, f: &Ty, once: bool) -> Ty {
+        let (Ty::Con(n, args), false) = (f, once && self.direct) else { return f.clone() };
+        let Some(Ty::Fn(ps, r)) = args.first().filter(|_| n == "closure") else { return f.clone() };
+        let Ty::Con(future, how) = self.raw(r) else { return f.clone() };
+        let id = how.get(1).filter(|_| future == "Future").map(con_name).unwrap_or_default();
+        let is_lent = id.strip_prefix("@c").and_then(|id| id.split_once('x')).is_some_and(|(e, _)| e.parse().is_ok_and(|e: usize| self.async_closures.contains(&e)));
+        if !is_lent {
+            return f.clone();
+        }
+        Ty::Fn(ps.clone(), Box::new(Ty::Con(future, vec![how[0].clone(), con(&format!("{}~", id))])))
+    }
+
     // The same behind all references.
     pub(super) fn unreferenced(&self, t: &Ty) -> Ty {
         let mut t = self.shallow(t);
@@ -191,7 +222,7 @@ impl Cx {
             Ty::Var(v) => match self.kinds[*v] {
                 'i' => con("i32"),
                 'f' => con("f64"),
-                _ if self.nevers.contains_key(v) => con(NEVER),
+                _ if self.nevers.contains_key(v) => if self.enums.contains_key(NEVER) { con(NEVER) } else { Ty::Param("!".to_string()) },
                 _ => unit(),
             },
             Ty::Ref(inner) => ref_to(self.exactly(inner, inside)),
@@ -209,14 +240,6 @@ impl Cx {
             }
             other => other.clone(),
         }
-    }
-
-    pub(super) fn never(&mut self, only: bool) -> Ty {
-        let v = self.fresh();
-        if let (Ty::Var(n), true) = (&v, self.enums.contains_key(NEVER)) {
-            self.nevers.insert(*n, only);
-        }
-        v
     }
 
     // Replaces `_`, `!` and not-yet-solvable projections with fresh variables.
@@ -290,6 +313,13 @@ impl Cx {
     pub(super) fn bind_var(&mut self, v: usize, t: &Ty) {
         if self.occurs(v, t) || !self.nevers.is_empty() && self.nevers.get(&v) == Some(&true) && !is_con(t, NEVER) {
             return;
+        }
+        if self.fine {
+            if let Ty::Con(n, x) = t {
+                if n == "of~" {
+                    return self.unify(&Ty::Var(v), &x[0]); // what else that says is about the function
+                }
+            }
         }
         if self.low {
             if let Ty::Con(n, args) = t {
@@ -407,7 +437,8 @@ impl Cx {
                     (Ty::Con(n, xs), Ty::Con(m, ys)) if self.holds_boxes && (n == HELD || m == HELD) && key_of(&a) == key_of(&b) => self.unify(&xs[0], &ys[0]),
                     (Ty::Con(n, xs), other) | (other, Ty::Con(n, xs)) if n == "given" => {
                         self.unify(&xs[1], other);
-                        self.unify(&xs[0], other);
+                        let other = if self.fine { self.by_call_once(other, xs.len() > 2) } else { other.clone() };
+                        self.unify(&xs[0], &other);
                     }
                     // `Box::new(AssertUnwindSafe(3))` as a `Box<dyn Any>`: that is made from all of it.
                     (m, o) | (o, m) if (is_mark(m, "AssertUnwindSafe") || is_mark(m, "SyncView")) && is_dyn(o) => {}

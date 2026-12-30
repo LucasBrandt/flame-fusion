@@ -29,7 +29,7 @@ use crate::names::*;
 use crate::options::last_call;
 use crate::parser::int_value;
 use crate::places::{call_at, own_place, plain, Sites};
-use crate::typename::{full_name, unclear, unknown};
+use crate::typename::{full_name, is_vague, unclear, unknown, with_paths};
 use crate::program::{ConstJob, Instance, TypeUse, VTable};
 
 use survey::*;
@@ -101,8 +101,7 @@ pub struct Gen {
     sinks: bool,   // the program has its own fmt::Write
     pub instances: Vec<Instance>,
     pub by_key: HashMap<String, usize>,
-    pub of_fns: HashMap<usize, String>, // see ImplDef
-    pub only_one: HashSet<usize>, // functions of impls that no other impl can be taken for, see refuse_twins
+    pub only_one: HashSet<usize>, // functions of impls that no other impl can be taken for, see tell_twins
     pub on_cells: Vec<(usize, String, String)>, // methods for `&i32` as a place: which, the class of a bare number, its type
     pub queue: Vec<usize>,
     pub type_uses: Vec<TypeUse>,
@@ -212,6 +211,8 @@ pub struct Gen {
     pub trusted: HashSet<String>, // types that an Rc need not ask whether they equal themselves, see `trust`
     pub output: String,
     pub wants_low: bool, // this does something only programs with `cx.low` can
+    pub says_names: bool, // it has something that prints the name of a type with `{:?}`
+    pub wants_fine: usize, // the same for `types::is_fine`
     pub statics: HashSet<String>,
     glue: usize,
     cloner: usize, // the same for `deep_dup` and `bit_dup`

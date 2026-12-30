@@ -19,6 +19,7 @@ use crate::codegen::{float_const, float_limit};
 use crate::names::{int_bits, int_fits, is_raw, is_signed};
 use crate::library::{is_lib, is_lib_line, native};
 use crate::layout::Layout;
+use crate::lifetimes::{foreign, is_life, rename, settle, without_lives};
 use crate::modules::Modules;
 use crate::parser::{by_name, is_binding};
 use crate::prelude::Missing;
@@ -159,6 +160,11 @@ pub struct Cx {
     pub closure_rets: HashMap<usize, Ty>,
     pub reading: bool, // signatures, that is
     pub gave_up: std::cell::Cell<bool>,
+    async_closures: HashSet<usize>, // the futures of async closures: what gives them to an `F: Fn() -> T` is another function, `call_once`
+    direct: bool, // a closure is being passed right where it is written
+    pub spending: HashSet<usize>, // of those, the ones that can be had only once anyway
+    pub depths: HashMap<usize, usize>, // see `note_depths`
+    pub body_paths: HashMap<usize, Option<String>>, // what rustc calls them, for `type_name`; None if nobody knows
     bodies: HashMap<String, usize>, // the functions checked so far, with their type arguments, numbered; only in low mode
     here: usize, // and the one at hand
     pub closure_parts: HashMap<String, Result<Vec<Ty>, String>>, // what each closure holds, by the name in its type
@@ -179,10 +185,14 @@ pub struct Cx {
     pub low: bool, // see `peel`
     pub any_memory: Option<usize>, // see `Program`
     pub holds_boxes: bool, // see `is_kept`
+    pub fine: bool, // `is_fine`, for those who ask often
     pub tells: bool, // VERNEUIL_UNSETTLED=1
     named: HashMap<String, usize>, // how many methods of the program have this name
     for_any: HashSet<String>, // the methods that some `impl<T> Tr for T` has
+    assoc_of: HashMap<String, String>, // what the impls say their associated types are
     pub mixed_fns: Vec<String>, // functions that share a variable with others, by the names in their types
+    seen_to: Cell<bool>, // see `lower_plainly`
+    binders: Cell<usize>, // how many function types and trait objects `lower_in` is inside of, if somebody wants to know their lifetimes
     lenient: Cell<bool>, // an impl for Box<T> will do for a T
     sealed: Cell<bool>, // of a type parameter of the function at hand, nothing counts but what is promised of it
     pub const_tys: HashMap<String, Ty>, // of the const parameters in `env`
@@ -226,7 +236,7 @@ pub struct Cx {
     unsized_tags: HashSet<String>, // and which of its type parameters might be a `str`: `T: ?Sized`, and `Self` in a trait
     revealed: HashMap<String, Vec<Ty>>, // what functions that return an `impl Trait` return
     revealing: Vec<usize>,              // those being looked into
-    // Variables for a `!`, if the program has an impl for that. A value of that type fits anywhere, but an `Option<!>` (true)
+    // Variables for a `!`, in low mode or if the program has an impl for that. A value of that type fits anywhere, but an `Option<!>` (true)
     // is nothing else.
     pub nevers: HashMap<usize, bool>,
     assumed: usize, // the line where numbers had to be what they usually are, before all was read
@@ -380,6 +390,18 @@ impl Cx {
                 found.push((format!("@c{}x{}", e.id, self.here), self.held_by(e)));
             }
         });
+        if self.fine {
+            let mut spending = Vec::new();
+            self.note_depths(body);
+            walk_block(body, &mut |e| {
+                if let ExprKind::Closure(_, inner, _) = &e.kind {
+                    if self.async_closures.contains(&inner.id) && self.captured(e).iter().any(|c| c.spent && !c.copy) {
+                        spending.push(inner.id);
+                    }
+                }
+            });
+            self.spending.extend(spending);
+        }
         for (name, parts) in found {
             if !matches!(self.closure_parts.get(&name), Some(Err(why)) if why == "a closure") {
                 self.closure_parts.insert(name, parts);
@@ -397,6 +419,10 @@ impl Cx {
             // What an `impl Trait` in the return type is, this may be about to find out.
             let given = self.sigs[c.sig].generics.iter().zip(&c.args).filter(|(g, _)| !g.starts_with("impl#ret")).map(|(_, a)| show(a)).collect::<Vec<_>>();
             self.number_body(format!("{}|{}|{}", c.sig, given.join(","), show(&c.self_ty)));
+            if self.fine && !self.body_paths.contains_key(&self.here) {
+                let path = self.path_of_fn(c, false);
+                self.body_paths.insert(self.here, path);
+            }
         }
         self.in_lib = is_lib_line(self.defs[c.sig].line);
         self.env = HashMap::new();
@@ -553,7 +579,7 @@ impl Cx {
 
     fn is_unsettled(&self, t: &Ty) -> bool {
         has_inside(t, &|x| match x {
-            Ty::Var(v) => self.kinds[*v] == 'a',
+            Ty::Var(v) => self.kinds[*v] == 'a' && !self.nevers.contains_key(v),
             Ty::Proj(_, _, _) | Ty::Param(_) => true,
             _ => false,
         })
@@ -588,12 +614,15 @@ impl Cx {
     }
 
     // What an associated constant's `T::ID` may mean is up to the bounds of its impl, as in a function.
-    pub fn enter_const(&mut self, env: &HashMap<String, Ty>, at: Option<&ConstAt>) {
+    pub fn enter_const(&mut self, name: &str, env: &HashMap<String, Ty>, at: Option<&ConstAt>) {
         self.env = env.clone();
         if self.low {
             let mut given: Vec<String> = env.iter().map(|(k, t)| format!("{} {}", k, show(t))).collect();
             given.sort();
-            self.number_body(format!("const {}", given.join(",")));
+            self.number_body(format!("const {}{}", if self.fine { name } else { "" }, given.join(",")));
+            if self.fine {
+                self.body_paths.insert(self.here, self.homes.paths.get(name).cloned());
+            }
         }
         self.const_tys = at.map(|at| const_types(&at.bounds)).unwrap_or_default();
         let Some(at) = at else { return };

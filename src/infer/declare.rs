@@ -180,6 +180,14 @@ impl Cx {
             assoc,
             user,
         };
+        if user && !info.assoc.is_empty() && !tells_apart() {
+            // `<*const T as Tr>::Out` and `<*mut T as Tr>::Out`, where both look the same.
+            let types: Vec<String> = info.assoc.iter().map(|a| format!("{} {}", a.name, show(&a.ty))).collect();
+            let (types, key) = (types.join(";"), format!("{}|{}", trait_name, alike(self_ty, &info.args, self.low)));
+            if self.assoc_of.insert(key, types.clone()).is_some_and(|other| other != types) {
+                finer(APART);
+            }
+        }
         for a in &info.assoc {
             self.with_assoc.entry(a.name.clone()).or_insert_with(Vec::new).push(info.clone());
         }
@@ -267,7 +275,83 @@ impl Cx {
         self.lower_in(t, &self.env)
     }
 
+    // The same for a function type or a trait object of which it has to be known what lifetimes it has.
+    fn lower_closely(&self, t: &Ty, env: &HashMap<String, Ty>) -> Ty {
+        let around = self.binders.get();
+        self.binders.set(around + 1);
+        let t = match t {
+            Ty::Fn(args, r) => match &**r {
+                Ty::Con(n, how) if n == "of~" => {
+                    let r = Ty::Con(n.clone(), vec![self.lower_in(&how[0], env), how[1].clone(), how[2].clone()]);
+                    Ty::Fn(args.iter().map(|a| self.lower_in(a, env)).collect(), Box::new(r))
+                }
+                _ => Ty::Fn(args.iter().map(|a| self.lower_in(a, env)).collect(), Box::new(self.lower_in(r, env))),
+            },
+            t => self.lower_plainly(t, env),
+        };
+        self.binders.set(around);
+        let t = settle(&t, &self.homes);
+        if around == 0 { without_lives(&t) } else { t }
+    }
+
+    fn lower_finely(&self, t: &Ty, env: &HashMap<String, Ty>) -> Ty {
+        let within = self.binders.get() > 0;
+        match t {
+            Ty::Fn(_, _) => self.lower_closely(t, env),
+            Ty::Con(n, _) if n.starts_with("dyn ") => self.lower_closely(t, env),
+            Ty::Con(n, args) if n == "='" => Ty::Con(n.clone(), args.clone()),
+            Ty::Con(n, _) if within && env.contains_key(n) => foreign(env[n].clone()),
+            // Whatever a `T::Item` is, it has nothing to do with the function type it is in.
+            Ty::Proj(_, _, _) if within => {
+                let around = self.binders.replace(0);
+                let t = self.lower_plainly(t, env);
+                self.binders.set(around);
+                foreign(t)
+            }
+            Ty::Con(n, _) if within && self.aliases.get(n).is_some_and(|a| !a.lives.is_empty()) => self.lower_in(&Ty::Tag(vec!["'_"; self.aliases[n].lives.len()].join(" "), Box::new(t.clone())), env),
+            Ty::Tag(n, x) if is_life(n) && !within => self.lower_in(x, env),
+            Ty::Tag(n, x) if is_life(n) => {
+                if let Some(a) = match &**x { Ty::Con(name, _) => self.aliases.get(name), _ => None } {
+                    if !a.lives.is_empty() {
+                        let names = a.lives.iter().cloned().zip(n.split(' ').map(|l| l.to_string())).collect();
+                        return self.lower_in(&rename(&self.alias_body(a, x, env), &names), &HashMap::new());
+                    }
+                }
+                Ty::Tag(n.clone(), Box::new(self.lower_plainly(x, env)))
+            }
+            _ => self.lower_plainly(t, env),
+        }
+    }
+
+    // What an alias stands for with these arguments, itself not lowered yet.
+    fn alias_body(&self, a: &AliasDef, t: &Ty, env: &HashMap<String, Ty>) -> Ty {
+        let Ty::Con(_, args) = t else { return t.clone() };
+        let mut map = HashMap::new();
+        for (g, arg) in a.generics.iter().zip(args) {
+            let t = self.lower_in(arg, env);
+            // `type F<T> = fn(T, &T)`: what is behind a T lives as long as it does wherever that F is written.
+            map.insert(g.name.clone(), if self.fine && self.binders.get() == 0 { foreign(t) } else { t });
+        }
+        for g in a.generics.iter().skip(args.len()) {
+            let t = g.default.as_ref().map(|d| self.lower_in(&subst_con(d, &map), env)).unwrap_or(con("_"));
+            map.insert(g.name.clone(), t);
+        }
+        if a.generics.is_empty() && !args.is_empty() {
+            return Ty::Con(con_name(&a.ty), args.clone());
+        }
+        subst_con(&a.ty, &map)
+    }
+
+    // The same, once `lower_finely` has seen to it.
+    fn lower_plainly(&self, t: &Ty, env: &HashMap<String, Ty>) -> Ty {
+        self.seen_to.set(true);
+        self.lower_in(t, env)
+    }
+
     pub fn lower_in(&self, t: &Ty, env: &HashMap<String, Ty>) -> Ty {
+        if self.fine && !self.seen_to.replace(false) {
+            return self.lower_finely(t, env);
+        }
         match t {
             Ty::Con(name, args) => {
                 if let Some(t) = env.get(name) {
@@ -295,19 +379,8 @@ impl Cx {
                     return Ty::Con(name.clone(), args[..if plain { 1 } else { 2 }].iter().map(|a| self.lower_in(a, env)).collect());
                 }
                 if let Some(a) = self.aliases.get(name) {
-                    let mut map = HashMap::new();
-                    for (g, arg) in a.generics.iter().zip(args) {
-                        map.insert(g.name.clone(), self.lower_in(arg, env));
-                    }
-                    for g in a.generics.iter().skip(args.len()) {
-                        let t = g.default.as_ref().map(|d| self.lower_in(&subst_con(d, &map), env)).unwrap_or(con("_"));
-                        map.insert(g.name.clone(), t);
-                    }
-                    if a.generics.is_empty() && !args.is_empty() {
-                        return self.lower_in(&Ty::Con(con_name(&a.ty), args.clone()), env);
-                    }
-                    let body = subst_con(&a.ty, &map);
-                    return self.lower_in(&body, &HashMap::new());
+                    let body = self.alias_body(a, t, env);
+                    return if a.generics.is_empty() && !args.is_empty() { self.lower_in(&body, env) } else { self.lower_in(&body, &HashMap::new()) };
                 }
                 // (No guards: then Ruby finds the arm by one look into a table.)
                 match name.as_str() {

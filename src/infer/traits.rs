@@ -18,6 +18,18 @@ impl Cx {
             return false;
         }
         let exact = if sealed { self.stem(t) } else { self.root(t) };
+        if self.fine && !self.lenient.get() {
+            if let (Ty::Con(n, x), Ty::Con(m, y)) = (p, exact) {
+                // `dyn Error` with and without a Send, function types with other lifetimes.
+                if n == m && x.len() > 1 && ["also", "of~", "dynfn"].contains(&n.as_str()) && x[1..] != y[1..] {
+                    return false;
+                }
+                let bound = |args: &Vec<Ty>| args.last().filter(|a| is_mark(a, "=~")).cloned();
+                if n == m && n.starts_with("dyn ") && bound(x) != bound(y) {
+                    return false;
+                }
+            }
+        }
         let renamed;
         let mut t = self.bare(t);
         if is_own(t) {
@@ -351,8 +363,9 @@ impl Cx {
                     return true; // a `Box<dyn Error>` is `Into<Box<dyn Error>>`
                 }
             }
-            // Of the program's own traits a Box has only what it was given.
-            return !self.own_trait(trait_name) && self.fits(&peel_one(&own), trait_name, args);
+            // Of the program's own traits a Box has only what it was given, and a `dyn A + Send` what every `dyn A` has.
+            let object = is_mark(&own, "also") && is_dyn(&own) && self.trait_reaches(&name_in(&own)[4..], trait_name);
+            return (object || !self.own_trait(trait_name)) && self.fits(&peel_one(&own), trait_name, args);
         }
         let t = self.shallow(t);
         if let Ty::Var(_) = t {
@@ -731,7 +744,7 @@ impl Cx {
             },
             "Output" => match &t {
                 Ty::Con(n, args) if n == "Future" => Some(args[0].clone()),
-                Ty::Fn(_, r) => Some(*r.clone()),
+                Ty::Fn(_, r) => Some(result_of(r)),
                 _ if self.is_user(&con_name(&t)) => None,
                 _ => Some(strip(&t)),
             },

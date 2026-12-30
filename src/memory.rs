@@ -6,6 +6,7 @@ use crate::facts::EMPTY_ERRORS;
 use crate::infer::*;
 use crate::layout::Layout;
 use crate::names::*;
+use crate::typename::{full_name, is_vague, unclear, unknown, with_paths};
 
 fn pointee(t: &Ty) -> Option<Ty> {
     match t {
@@ -88,7 +89,14 @@ impl Gen {
     }
 
     fn type_const_of(&mut self, t: &Ty, later: bool) -> String {
-        let t = &unwrapped(&identity(&unnamed(t)));
+        let mut plain = as_laid(&unwrapped(&identity(&unnamed(t))));
+        if let (true, Ty::Con(n, args)) = (is_fine(), &mut plain) {
+            if n == "MaybeUninit" {
+                args.truncate(1);
+                args.push(con(&self.name_or_not(&payload(t)[0]))); // `{:?}` prints that, and in memory not all of it is left
+            }
+        }
+        let t = &plain;
         let shown = show(t);
         if let Some(name) = self.type_names.get(&shown).cloned() {
             let waiting = if later { None } else { self.type_queue.iter().position(|x| show(x) == shown) };
@@ -124,6 +132,13 @@ impl Gen {
             self.define_type(t);
         }
         format!("Rust::T::{}", name)
+    }
+
+    // What rustc calls it, or a question mark.
+    pub fn name_or_not(&self, t: &Ty) -> String {
+        let t = with_paths(t, &self.cx);
+        let homes = &self.cx.homes;
+        if is_vague(&t, homes) || unclear(&t, true).or(unknown(&t, homes)).is_some() { "?".to_string() } else { full_name(&t, homes) }
     }
 
     fn define_type(&mut self, t: &Ty) {
@@ -223,7 +238,10 @@ impl Gen {
             "Cell" | "UnsafeCell" | "ManuallyDrop" => {
                 return format!("wrap(\"{}\", {}, Rust::{})", shown, self.type_ref(&args[0]), n);
             }
-            "MaybeUninit" => return format!("raw(\"MaybeUninit<{}>\", {}, {}, Rust::MaybeUninit)", crate::typename::full_name(&args[0], &self.cx.homes), size, align),
+            "MaybeUninit" => {
+                let name = args.get(1).map(con_name).unwrap_or_else(|| self.name_or_not(&args[0]));
+                return format!("raw({:?}, {}, {}, Rust::MaybeUninit)", format!("MaybeUninit<{}>", name), size, align);
+            }
             "PhantomData" => return format!("struct(\"{}\", 0, 1, Rust::PhantomData)", shown),
             "Cow" => return format!("opaque(\"{}\", {}, {}{})", shown, size, align, cell),
             "Ordering" => {
@@ -285,7 +303,8 @@ impl Gen {
     // The function that has this type, all of which is known without looking at any bytes.
     fn only_fn(&mut self, args: &Vec<Ty>) -> String {
         if let Some(Ty::Con(id, of)) = args.get(1) {
-            let c = Callee { sig: id[1..].parse().unwrap(), args: of[1..].to_vec(), self_ty: of[0].clone() };
+            let Ok(sig) = id[1..].parse() else { return String::new() }; // `Some`
+            let c = Callee { sig, args: of[1..].to_vec(), self_ty: of[0].clone() };
             let sig = &self.cx.sigs[c.sig];
             if sig.owner.is_empty() && sig.user && !self.is_tracked(c.sig) && !self.cx.mixed_fns.contains(id) {
                 let c = self.cx.close(&c);

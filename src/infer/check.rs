@@ -42,7 +42,7 @@ impl Cx {
                 }
                 None => self.infer(e),
             },
-            None => if self.diverges(b) { self.fresh() } else { unit() },
+            None => if self.diverges(b) { self.never(false) } else { unit() },
         };
         self.locals.truncate(mark);
         t
@@ -54,6 +54,7 @@ impl Cx {
         }
         match b.stmts.last() {
             Some(Stmt::Expr(e)) => self.expr_diverges(e),
+            Some(Stmt::Let(_, _, Some(e), None)) => self.expr_diverges(e),
             _ => false,
         }
     }
@@ -381,10 +382,16 @@ impl Cx {
                 let w = self.shallow(&strip(&self.shallow(want)));
                 let w = if is_con(&w, "Rc") { self.deref_step(&w).unwrap() } else { w };
                 let w = self.function_for(&w).or_else(|| self.called_as(&self.shallow(&w))).unwrap_or(w);
+                let w = match (&w, &body.kind) {
+                    (Ty::Fn(ps, _), ExprKind::Async(_, Takes::Params)) if self.fine => Ty::Fn(ps.clone(), Box::new(self.fresh())), // see `by_call_once`
+                    _ => w,
+                };
                 let t = self.closure(params, body, &w);
                 let t = self.closure_type(e.id, t);
                 self.types[e.id] = t.clone();
+                self.direct = true;
                 self.unify(want, &t);
+                self.direct = false;
             }
             ExprKind::Call(f, args) if args.len() == 1 && self.is_box_new(f) => {
                 let inside = match self.raw(want) {
@@ -596,7 +603,7 @@ impl Cx {
             tys.push(t);
         }
         let ret = match want {
-            Ty::Fn(_, r) => *r.clone(),
+            Ty::Fn(_, r) => result_of(r),
             _ => self.fresh(),
         };
         if let Some(t) = self.closure_rets.get(&body.id).cloned() {
@@ -606,7 +613,12 @@ impl Cx {
         }
         self.rets.push(ret.clone());
         let loops = std::mem::take(&mut self.loops);
-        if self.expr_diverges(body) { self.infer(body); } else { self.check(body, &ret) }
+        if self.expr_diverges(body) {
+            self.infer(body);
+            self.is_never(&ret, false);
+        } else {
+            self.check(body, &ret);
+        }
         self.loops = loops;
         self.rets.pop();
         self.locals.truncate(mark);
@@ -693,7 +705,10 @@ impl Cx {
                             }
                         }
                     }
-                    None => return unit(),
+                    None => {
+                        self.unify(&out, &unit());
+                        return unit();
+                    }
                 }
             }
             ExprKind::Match(subject, arms) => {

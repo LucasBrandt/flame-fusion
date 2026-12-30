@@ -45,6 +45,7 @@ left gets its name. Last comes the part of the runtime that the program can reac
 | `src/places.rs` | Where in the Rust a panic comes from. |
 | `src/loud.rs`, `src/discards.rs` | Whether a comparison does more than compare; which library functions might throw values away. |
 | `src/names.rs`, `src/typename.rs` | Rust names to Ruby names that collide with nothing; what `type_name` calls things. |
+| `src/lifetimes.rs` | Which lifetimes of a function type or trait object its own `for<..>` binds, for programs that can tell by them which type it is. |
 | `src/trim.rs` | Leaves out what the program cannot reach of all the Ruby below. |
 | `runtime/rust.rb` | The Ruby that the templates of std.rsi call. The other files there come along if a program needs them: |
 | `memory`, `os`, `test` | Raw pointers; files, processes and sockets; the tests of `--test`. |
@@ -80,6 +81,15 @@ be, and names that the compiler looks for itself belong in `ASKED`.
   closure, or a type parameter that stands for one, is a bare `Fn`. The mark is not part of what a type is: ask `identity` before
   comparing or naming types at run time. An `impl Trait` that a function returns is a `dyn Trait` here; its default methods that
   are generic or take `self`, which no trait object has, are compiled for it into the trait's module (`is_generic_default`).
+- Some types are one here, because hardly any program can tell: `*const T` and `*mut T`, `fn` and `unsafe fn`, functions and trait objects
+  with other lifetimes, a `dyn Fn` and a `dyn FnMut`, all iterators, the two `Ordering`s. Whoever finds that this one can (`TypeId`, `type_name`,
+  a cast to `dyn Any`, `{:?}` of a PhantomData) calls `finer(NAMED)`; then everything is read and compiled once more, in low mode, and types say
+  more about themselves: `*ptr<T, const>`, a function's result is an `of~<R, unsafe extern C, ~lifetimes>`, a `dyn Iterator` is an `object<Iter<T>, its name>`,
+  futures and functions have the number of what they come from. `finer(APART)` is one step further: two impls for what looks like one type
+  do different things, and so `Pin`, `also` (`dyn Error + Send`) and `atomic` become marks with impls of their own, like Box.
+  `--named` and `--apart` force it, and every test survives both. New knowledge about types that most programs cannot see belongs there: it costs
+  nobody else anything.
+- `!` is `Ty::Param("!")`. A variable that only something that never returns has been put into is in `Cx::nevers`, and becomes one in low mode.
 - In low mode every closure has a type of its own, `Con("closure", [Fn, "@c12x3"])`: the expression 12 in body 3, where a
   body is a function with its type arguments (`Cx::number_body`). `src/captures.rs` works out what each holds, by rustc's
   rules (upvar.rs), so that it has a size; where those leave a doubt it says so, and nobody gets a size. The `F` of an
@@ -386,8 +396,8 @@ no warnings from rustc: what is not used any more goes.
 - An error in a generic function says for which types it was compiled, and who asked: `VERNEUIL_TRAIL=1`
   shows all of the way there.
 - `VERNEUIL_UNSETTLED=1 verneuil x.rs` names type parameters of the program's functions that inference left open. rustc
-  knows them all, and here they become `()`: that can be a wrong answer. Calls that never return (`|| panic!()`) are
-  named too, and a few more; else it is a bug, whether or not the output is right.
+  knows them all, and here they become `()`: that can be a wrong answer. A few that are none are
+  named too; else it is a bug, whether or not the output is right.
 - A compiler that never ends is mostly making instances without end, not slow: print what `Gen::instance` is asked for.
   What Ruby calls by name (`RUNTIME_TRAITS`) is compiled as soon as a type appears, so a method there that makes a larger
   type of its own kind goes on forever. That is why `{:x}` and its like wait until somebody formats so (`formats_as`).
@@ -417,9 +427,6 @@ Each with a program that shows it. Take one out when it is fixed.
 - The size of a future, and of a closure whose parts are not known, is made up (`Cx::layout_of`, `made_up`). Crates ask for it to
   decide between keeping one in place and in a Box (tokio), and any answer does as long as it is always the same; so a dependency gets one,
   while the program itself is refused. A crate that prints such a size, or hands it on to be printed, prints another than rustc's.
-- `TypeId` and `Any` see no difference between function and object types that differ only in lifetimes. Of `impl Tr for fn(&'a ())` and
-  `impl Tr for for<'a> fn(&'a ())`, the first one written is taken for both.
-- A closure that never returns, `|| panic!()`, returns `()` to `type_name` and not `!`.
 - Procedural macros: a doc comment in a `TokenStream` prints as `#[doc = r" x"]`, in rustc as `/// x`; and two streams put
   together (`a.extend(b)`) print with a space where they meet, in rustc without.
 - On macOS the system refuses `set_read_timeout` on a socket whose other end is gone (EINVAL); here a timeout is kept in Ruby, so
@@ -440,6 +447,3 @@ Each with a program that shows it. Take one out when it is fixed.
 - After a panic in a closure under `zip`, while `next_back` was cutting the longer side to length, how much is left of it.
 - Crates from crates.io are compiled with `cfg(miri)`, because Ruby can no more run their assembly than Miri can (`bin/verneuil-cargo`). What
   they then say of themselves is what rustc has them say with `--cfg miri`: `portable_atomic::AtomicU128::is_lock_free()` is false.
-- Some types are one here: `*const T` and `*mut T`, `dyn Error` and `dyn Error + Send`, `&mut T` and `Pin<&mut T>`, `fn` and `unsafe fn`. Where a
-  program has an impl for each and they do different things, it is refused (`refuse_twins`). But an associated type of such an impl, asked for
-  without calling anything (`size_of::<<*mut T as Tr>::A>()`), is that of the first. The two `Ordering`s of std are such a pair, too.

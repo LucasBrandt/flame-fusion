@@ -357,8 +357,13 @@ impl Modules {
                 }
                 if ["struct", "enum", "union", "type"].contains(&it.kind.as_str()) {
                     self.types.insert(canon.clone());
+                }
+                if ["struct", "enum", "union", "type", "trait"].contains(&it.kind.as_str()) {
                     if is(toks, it.name + 1, "<") {
-                        let free = (0..).step_by(2).take_while(|k| toks[it.name + 2 + k].kind == T::Life).count();
+                        // In `<'a, 'b: 'a, T>` there are two.
+                        let from = it.name + 2;
+                        let end = (from..).find(|k| toks[*k].kind != T::Life && !is(toks, *k, ",") && !is(toks, *k, ":") && !is(toks, *k, "+")).unwrap();
+                        let free = (from..end).filter(|k| toks[*k].kind == T::Life && (*k == from || is(toks, *k - 1, ","))).count();
                         self.homes.lifetimes.insert(canon.clone(), free);
                     }
                 }

@@ -1,0 +1,62 @@
+type_names_of_code::plain
+type_names_of_code::gen<u8>
+type_names_of_code::gen<&str>
+type_names_of_code::gen2<u8, 3>
+type_names_of_code::life
+type_names_of_code::early<'_, u8>
+type_names_of_code::Foo::new
+type_names_of_code::Foo::m
+type_names_of_code::Foo::g<u8>
+type_names_of_code::G<u8>::new
+type_names_of_code::G<u8>::g<type_names_of_code::Foo>
+type_names_of_code::G<alloc::string::String>::st::{{closure}}
+type_names_of_code::G<u8>::special::{{closure}}
+type_names_of_code::Lt<'_>::m::{{closure}}
+<type_names_of_code::Foo as type_names_of_code::Tr>::t
+<type_names_of_code::Foo as type_names_of_code::Tr>::stat
+<u8 as type_names_of_code::Tr>::t
+<type_names_of_code::Foo as type_names_of_code::Tr>::gt<u8>
+<type_names_of_code::G<u8> as type_names_of_code::Tr>::t
+<type_names_of_code::G<u8> as type_names_of_code::Tr>::dflt
+<type_names_of_code::Foo as type_names_of_code::Tr>::dflt::{{closure}}
+<u8 as type_names_of_code::Tr>::dflt::{{closure}}
+<type_names_of_code::G<i8> as type_names_of_code::Tr>::dflt::{{closure}}
+<[type_names_of_code::Foo] as type_names_of_code::Tr>::dflt::{{closure}}
+<alloc::vec::Vec<u8> as type_names_of_code::Tr>::dflt::{{closure}}
+<u8 as type_names_of_code::Tr>::gt<&str>::{{closure}}
+<type_names_of_code::Foo as core::fmt::Debug>::fmt::{{closure}}
+type_names_of_code::inner::f::{{closure}}
+type_names_of_code::inner::deep::g<u8>::{{closure}}
+type_names_of_code::<impl type_names_of_code::inner::X>::far::{{closure}}
+type_names_of_code::other::<impl type_names_of_code::inner::X>::away::{{closure}}
+type_names_of_code::other::<impl type_names_of_code::Tr for type_names_of_code::inner::X>::dflt::{{closure}}
+type_names_of_code::E::A::{{constructor}}
+type_names_of_code::Tup::{{constructor}}
+core::option::Option<u8>::Some::{{constructor}}
+type_names_of_code::G<u8>::{{constructor}}
+type_names_of_code::C::{{closure}}::{{closure}}
+type_names_of_code::S::{{closure}}::{{closure}}
+type_names_of_code::main::{{closure}}
+type_names_of_code::main::{{closure}}::{{closure}}
+type_names_of_code::main::{{closure}}
+type_names_of_code::main::{{closure}}::{{closure}} type_names_of_code::main::{{closure}}
+type_names_of_code::af::{{closure}}
+type_names_of_code::af
+type_names_of_code::ag<&str>::{{closure}}
+type_names_of_code::Foo::am::{{closure}}
+type_names_of_code::main::{{closure}}
+type_names_of_code::main::{{closure}}
+type_names_of_code::main::{{closure}}
+type_names_of_code::main::{{closure}}::{{closure}}
+u8
+type_names_of_code::nest::L::m::{{closure}}
+type_names_of_code::nest::L::m
+type_names_of_code::nest::inside::{{closure}}
+type_names_of_code::main::{{closure}}::{{closure}}
+[fn(); 1]
+(type_names_of_code::plain, type_names_of_code::main::{{closure}})
+alloc::boxed::Box<dyn core::ops::function::Fn()>
+core::option::Option<type_names_of_code::main::{{closure}}>
+alloc::boxed::Box<type_names_of_code::plain>
+type_names_of_code::main::{{closure}}::{{closure}}
+type_names_of_code::main::{{closure}}

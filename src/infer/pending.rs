@@ -427,7 +427,7 @@ impl Cx {
                     // `impl<K, F: FnMut() -> K> Iterator for Keys<K, F>`
                     if let (Ty::Fn(_, r), Ty::Fn(_, out)) = (&b, self.unreferenced(&subst(&t, &map))) {
                         if !has_proj(r) {
-                            given.push((subst(r, &map), *out));
+                            given.push((subst(r, &map), result_of(&out)));
                         }
                     }
                     if let Ty::Con(n, args) = &b {

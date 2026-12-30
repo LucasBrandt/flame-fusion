@@ -1,0 +1,55 @@
+const 1 1
+mut 2 2
+const mut
+const 1 1
+mut 2 2
+const 1 1
+mut 2 2
+const 1 1
+mut 2 2
+const 1 1
+mut 2 2
+mut 2 2
+error 3 4
+box error 13 12
+box error error
+error+send 4 8
+box error+send 14 13
+box error+send error+send
+error+send+sync 5 16
+error+send+sync
+error+send+sync 5 16
+error+send+sync e1
+&mut 6 3
+&mut
+pin 7 5
+pin 7
+fn 8 6
+unsafe fn 9 7
+extern fn 10 9
+unsafe fn 9 7
+fn unsafe fn extern fn
+cmp 11 10
+atomic 12 11
+cmp atomic
+atomic 12 11
+for<'a> fn(&'a u8) 15 14
+fn(&'static u8) 16 15
+for<'a> fn(&'a u8) fn(&'static u8)
+const 1 1
+  held const
+mut 2 2
+  held mut
+fn 8 6
+  held fn
+unsafe fn 9 7
+  held unsafe fn
+box error+send 14 13
+  held box error+send
+box error 13 12
+  held box error
+1 2
+5 3
+4 8
+const
+mut

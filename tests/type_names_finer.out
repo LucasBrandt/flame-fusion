@@ -1,0 +1,93 @@
+*const u8
+*mut u8
+*const *mut [u8]
+*const dyn core::fmt::Debug
+core::option::Option<*const str>
+fn()
+unsafe fn()
+extern "C" fn(i32) -> i32
+unsafe extern "C" fn(*const u8)
+extern "system" fn()
+fn(&'_ u8)
+fn(&u8)
+fn(&'_ u8, &'_ u8) -> &'_ u8
+fn(type_names_finer::S<'_>)
+fn(type_names_finer::S<'_>)
+fn(&'_ mut u8) -> type_names_finer::S<'_>
+fn(fn(&'_ u8) -> &'_ u8)
+fn(fn(&'_ u8) -> &'_ u8)
+fn(fn(&'_ u8), &'_ u8)
+dyn core::ops::function::Fn()
+dyn core::ops::function::FnMut(u8)
+dyn core::ops::function::FnOnce(u8, &'_ str) -> alloc::string::String
+dyn core::ops::function::Fn(&'_ u8) -> &'_ u8
+dyn core::ops::function::Fn(&'_ u8, &u8) -> &'_ u8
+dyn core::ops::function::Fn() + core::marker::Send
+dyn core::ops::function::Fn(&'_ u8) + core::marker::Send + core::marker::Sync
+alloc::boxed::Box<dyn core::ops::function::FnOnce() + core::marker::Send>
+dyn core::ops::function::Fn((u8,))
+dyn core::ops::function::Fn()
+dyn type_names_finer::TrL<'_>
+dyn type_names_finer::TrL<'_>
+dyn type_names_finer::TrT<u8, A = &u8>
+dyn type_names_finer::TrT<&'_ u8, A = &'_ u8>
+dyn type_names_finer::TrT<&'_ u8, A = type_names_finer::S<'_>> + core::marker::Send
+dyn type_names_finer::Plain
+dyn type_names_finer::Plain + core::marker::Send
+dyn type_names_finer::Plain
+dyn core::marker::Send
+dyn core::marker::Send + core::marker::Sync
+dyn core::error::Error + core::marker::Send + core::marker::Sync
+dyn core::marker::Send + core::marker::Sync + core::marker::Unpin
+fn(&'_ (dyn type_names_finer::Plain + '_))
+fn(&'_ dyn type_names_finer::Plain)
+fn(alloc::boxed::Box<dyn type_names_finer::Plain>)
+fn(alloc::boxed::Box<(dyn type_names_finer::Plain + '_)>)
+&dyn type_names_finer::Plain
+&mut dyn type_names_finer::Plain
+&dyn type_names_finer::Plain + core::marker::Send
+&mut dyn core::ops::function::Fn() + core::marker::Send
+core::pin::Pin<&mut u8>
+core::pin::Pin<alloc::boxed::Box<dyn core::future::future::Future<Output = u8>>>
+core::pin::Pin<alloc::boxed::Box<dyn core::future::future::Future<Output = u8> + core::marker::Send>>
+dyn core::iter::traits::iterator::Iterator<Item = u8>
+alloc::boxed::Box<dyn core::iter::traits::iterator::Iterator<Item = &str> + core::marker::Send>
+fn(fn(&u8) -> type_names_finer::S<'_>)
+fn(fn(&'_ u8) -> type_names_finer::S<'_>)
+fn(&'_ str)
+fn(&str) -> &str
+fn(&u8) -> type_names_finer::S<'_>
+&str
+fn() -> !
+fn(u8) -> (u8,)
+core::option::Option<fn(&'_ str) -> bool>
+[fn(&'_ u8); 2]
+fn([&'_ u8; 2])
+fn(&'_ [&'_ u8])
+fn((&'_ u8, &'_ u8))
+(fn(&'_ u8), fn(&'_ u8))
+fn(type_names_finer::L<'_, dyn type_names_finer::Plain>)
+fn(type_names_finer::W<dyn type_names_finer::Plain>)
+fn(core::fmt::Formatter<'_>)
+fn(&'_ core::fmt::Formatter<'_>) -> alloc::borrow::Cow<'_, str>
+fn(*const &'_ u8)
+*const fn(&'_ u8)
+*const dyn type_names_finer::Plain + core::marker::Send
+*mut dyn core::ops::function::Fn()
+&*const u8
+*const dyn core::ops::function::Fn()
+fn(*const dyn type_names_finer::Plain)
+fn(dyn core::ops::function::Fn(&'_ u8))
+fn(alloc::boxed::Box<dyn core::ops::function::Fn(&'_ u8)>)
+fn(alloc::boxed::Box<dyn core::ops::function::Fn(&'_ u8)>)
+fn(&'_ u8, alloc::boxed::Box<dyn core::ops::function::Fn(&'_ u8, &'_ u8)>)
+core::sync::atomic::Ordering
+core::cmp::Ordering
+core::option::Option<core::sync::atomic::Ordering>
+dyn core::any::Any
+dyn core::any::Any + core::marker::Send
+dyn core::convert::AsRef<str>
+dyn core::cmp::PartialEq<u8>
+dyn alloc::string::ToString
+dyn core::io::write::Write
+dyn core::hash::Hasher

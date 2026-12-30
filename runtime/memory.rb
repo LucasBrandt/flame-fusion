@@ -1265,7 +1265,7 @@ module Rust
     def self.zeroed(layout) = uninit(layout).tap { |u| layout.size.times { |i| u.memory.slots[i] = [T::U8, Cell.new(0)] } }
     def write(type, x) = at(type).tap { |p| p.v = x }
     def fill_in(type, x) = write(type, x).v
-    def fmt_debug(f) = f.write_str("MaybeUninit<#{@layout.name[/<(.*)>/, 1]}>")
+    def fmt_debug(f) = f.write_str(@layout.name == "MaybeUninit<?>" ? raise(Unsupported, "Verneuil does not know what rustc calls the type in this MaybeUninit") : @layout.name)
   end
 
   # A `&mut Vec<MaybeUninit<T>>` as a `&mut Vec<T>`: what changes in it changes in the list it stands for, too.

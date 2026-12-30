@@ -2,7 +2,9 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use crate::ast::{con, con1, is_slice, Ty};
+use crate::ast::*;
+use crate::infer::{has_inside, is_fine, name_in, subst, with_parts, Callee, Cx};
+use crate::lifetimes::marked;
 use crate::types::HELD;
 
 // Where everything the program declares lives, by the name it goes by in the compiler.
@@ -25,14 +27,27 @@ impl Homes {
         }
     }
 
+    // Of `&[Shape]` or `(u8, Shape)` it is that of Shape.
+    fn path_of(&self, t: &Ty) -> Option<&String> {
+        match t {
+            Ty::Ref(x) | Ty::RefMut(x) => self.path_of(x),
+            Ty::Con(n, args) if n == "tuple" => args.iter().find_map(|a| self.path_of(a)),
+            Ty::Con(n, args) if n == "Array" || n == "*ptr" || is_slice(t) => self.path_of(&args[0]),
+            Ty::Con(n, _) => self.paths.get(n.strip_prefix("dyn ").unwrap_or(n)),
+            _ => None,
+        }
+    }
+
+    // How many lifetimes the type of that name has.
+    pub fn free_in(&self, name: &str) -> usize {
+        self.lifetimes.get(name).copied().unwrap_or_else(|| find_home(name).map_or((name == "Guard") as usize, |(_, n)| n))
+    }
+
     // The path in front of what a method of this impl declares, for an impl in module `here`.
     pub fn of_impl(&self, here: &str, trait_ty: Option<&Ty>, self_ty: &Ty, generics: &[String]) -> String {
         let map: HashMap<String, Ty> = generics.iter().map(|g| (g.clone(), con("_"))).collect();
         let of = full_name(&crate::infer::subst_con(self_ty, &map), self);
-        let beside = |t: &Ty| match t {
-            Ty::Con(n, _) => self.paths.get(n).and_then(|p| p.rfind("::").map(|i| &p[..i] == here)).unwrap_or(false),
-            _ => false,
-        };
+        let beside = |t: &Ty| self.path_of(t).and_then(|p| p.rfind("::").map(|i| &p[..i] == here)).unwrap_or(false);
         match trait_ty {
             Some(tr) => {
                 let named = full_name(&crate::infer::subst_con(tr, &map), self);
@@ -202,12 +217,21 @@ static BY_NAME: OnceLock<HashMap<&'static str, (&'static str, usize)>> = OnceLoc
 // A type in here that rustc has a name for and Verneuil does not know it.
 pub fn unknown(t: &Ty, homes: &Homes) -> Option<String> {
     match t {
-        Ty::Con(n, args) if n == "fnptr" || n == HELD => unknown(&args[0], homes),
+        Ty::Con(n, args) if ["fnptr", "of~", "once", "dynfn", HELD].contains(&n.as_str()) => unknown(&args[0], homes),
+        Ty::Con(n, args) if n == "object" => unknown(&args[1], homes),
+        Ty::Con(n, _) if n == "atomic" => None,
+        Ty::Con(n, _) if n == "=~" => None,
         Ty::Con(n, args) => {
             if let Some(name) = n.strip_prefix('=') {
                 return args.iter().find_map(|a| unknown(a, homes)).filter(|_| !name.is_empty());
             }
-            let plain = ["tuple", "*ptr", "()", "!", "str", "bool", "char", "[]", "Vec", "Array"];
+            if n == "*ptr" {
+                return unknown(&args[0], homes);
+            }
+            if n.starts_with("path~") {
+                return None;
+            }
+            let plain = ["tuple", "()", "!", "str", "bool", "char", "[]", "Vec", "Array"];
             let own = homes.public(n.strip_prefix("dyn ").unwrap_or(n));
             let named = plain.contains(&own) || own.starts_with('#') || own == "also" || crate::infer::is_int(own) || crate::infer::is_float(own);
             if !named && !homes.paths.contains_key(own) && find_home(own).is_none() { Some(format!("`{}`", own)) } else { args.iter().find_map(|a| unknown(a, homes)) }
@@ -222,22 +246,150 @@ fn list(args: &[Ty], homes: &Homes) -> String {
     args.iter().map(|a| full_name(a, homes)).collect::<Vec<_>>().join(", ")
 }
 
+// Could this be one of several types that all look the same here, as long as nobody looks closer? See `types::finer`.
+pub fn is_vague(t: &Ty, homes: &Homes) -> bool {
+    let deeper = |list: &[Ty]| list.iter().any(|a| is_vague(a, homes));
+    match t {
+        _ if is_fine() => false,
+        Ty::Con(n, args) => match n.as_str() {
+            "*ptr" | "fnptr" | "dynfn" | "Iter" | "Future" | "Ordering" | "closure" | "fnitem" => true,
+            _ => n.starts_with("dyn ") && (homes.free_in(&n[4..]) > 0 || args.iter().any(|a| has_lives(a, homes))) || deeper(args),
+        },
+        Ty::Ref(x) | Ty::RefMut(x) | Ty::Tag(_, x) => is_vague(x, homes),
+        Ty::Fn(_, _) => true,
+        _ => false,
+    }
+}
+
+fn has_lives(t: &Ty, homes: &Homes) -> bool {
+    has_inside(t, &|x| match x {
+        Ty::Ref(_) | Ty::RefMut(_) => true,
+        Ty::Con(n, _) => homes.free_in(n) > 0,
+        _ => false,
+    })
+}
+
+// With the functions, closures and futures in it already called what rustc calls them, as `Con("path~..", [])`.
+pub fn with_paths(t: &Ty, cx: &Cx) -> Ty {
+    let path = match t {
+        Ty::Con(n, args) if ["fnitem", "closure", "Future"].contains(&n.as_str()) => args.get(1).and_then(|id| cx.path_of_code(id, n == "fnitem")),
+        _ => None,
+    };
+    match path {
+        Some(path) => con(&format!("path~{}", path)),
+        None => with_parts(t, &|x| with_paths(x, cx)),
+    }
+}
+
+impl Cx {
+    // `[f, g]` is a list of pointers, though the type says that all are f.
+    pub fn mixes_code(&self, t: &Ty) -> bool {
+        has_inside(t, &|x| matches!(x, Ty::Con(id, _) if id.starts_with('@') && self.is_mixed(id)))
+    }
+
+    fn is_mixed(&self, id: &str) -> bool {
+        self.mixed_fns.contains(&id.to_string()) || matches!(self.closure_parts.get(id), Some(Err(why)) if why == "a closure")
+    }
+
+    fn path_of_code(&self, id: &Ty, item: bool) -> Option<String> {
+        let Ty::Con(id, of) = id else { return None };
+        if self.is_mixed(id) {
+            return None;
+        }
+        if let Some(variant) = id.strip_prefix("@=") {
+            let of = full_name(&with_paths(&of[0], self), &self.homes);
+            return Some(if variant.is_empty() { format!("{}::{{{{constructor}}}}", of) } else { format!("{}::{}::{{{{constructor}}}}", of, variant) });
+        }
+        if let Some((expr, body)) = id.strip_prefix("@c").and_then(|id| id.split_once('x')) {
+            let (expr, body): (usize, usize) = (expr.parse().ok()?, body.trim_end_matches('~').parse().ok()?);
+            let around = self.body_paths.get(&body)?.as_ref()?;
+            let end = if id.ends_with('~') && !self.spending.contains(&expr) { "::{{call_once}}" } else { "" };
+            return Some(format!("{}{}{}", around, "::{{closure}}".repeat(*self.depths.get(&expr)?), end));
+        }
+        let c = Callee { sig: id[1..].parse().ok()?, args: of[1..].to_vec(), self_ty: of[0].clone() };
+        let path = self.path_of_fn(&self.close(&c), item)?;
+        Some(if item { path } else { format!("{}::{{{{closure}}}}", path) }) // the future of an `async fn`
+    }
+
+    // The path of a function of the program's: what `type_name` says for the function itself, or, if that is not `item`, what
+    // the names of the closures in it start with.
+    pub fn path_of_fn(&self, c: &Callee, item: bool) -> Option<String> {
+        let (sig, def) = (&self.sigs[c.sig], &self.defs[c.sig]);
+        if !sig.user {
+            return None;
+        }
+        let name = |t: &Ty| full_name(&with_paths(t, self), &self.homes);
+        let args: HashMap<String, Ty> = sig.generics.iter().cloned().zip(c.args.iter().cloned()).collect();
+        let mut own = vec!["'_".to_string(); def.early];
+        for (g, t) in sig.generics.iter().zip(&c.args).skip(sig.n_impl).filter(|(g, _)| !g.starts_with("impl#ret")) {
+            let kind = sig.bounds.iter().find(|b| b.name == *g).and_then(|b| b.const_ty.as_ref()).map(name);
+            own.push(const_name(kind.as_deref(), t).unwrap_or_else(|| name(t)));
+        }
+        let own = if own.is_empty() { String::new() } else { format!("<{}>", own.join(", ")) };
+        if sig.owner.is_empty() {
+            return Some(format!("{}{}", self.homes.paths.get(&sig.name)?, own));
+        }
+        let of_trait = if sig.trait_name.is_empty() { None } else {
+            let given = if sig.in_trait { c.args[..sig.n_impl].to_vec() } else { sig.trait_args.iter().map(|t| subst(t, &args)).collect() };
+            Some(Ty::Con(sig.trait_name.clone(), given))
+        };
+        let me = with_paths(&c.self_ty, self);
+        let around = match &of_trait {
+            Some(tr) if item || sig.in_trait => format!("<{} as {}>", name(&me), name(tr)),
+            tr => self.homes.of_impl(&def.home, tr.as_ref().map(|t| with_paths(t, self)).as_ref(), &me, &[]),
+        };
+        Some(format!("{}::{}{}", around, sig.name, own))
+    }
+
+    // How many closures and futures each closure and `async` block is in, itself included.
+    pub fn note_depths(&mut self, body: &Block) {
+        let mut found = Vec::new();
+        walk_block(body, &mut |e| {
+            if let ExprKind::Closure(_, _, _) | ExprKind::Async(_, _) = &e.kind {
+                walk(e, &mut |x| if let ExprKind::Closure(_, _, _) | ExprKind::Async(_, _) = &x.kind { found.push(x.id) });
+            }
+        });
+        let mut depths = HashMap::new();
+        for id in found {
+            *depths.entry(id).or_insert(0) += 1;
+        }
+        self.depths.extend(depths);
+    }
+}
+
 // Is there something in this type that the compiler cannot tell from another? Or, for `names`, that
 // it has no name for?
 pub fn unclear(t: &Ty, names: bool) -> Option<String> {
     let deeper = |list: &[Ty]| list.iter().find_map(|a| unclear(a, names));
     match t {
         Ty::Con(n, args) => match n.as_str() {
-            "*ptr" => Some("a raw pointer (*const and *mut are one type here)".to_string()),
+            "closure" | "fnitem" | "Future" if !names && args.get(1).is_some_and(|id| name_in(id).starts_with('@')) => None, // that says which one
+            "Iter" if !names && args.len() < 3 => Some("an iterator".to_string()),
+            "*ptr" if args.len() < 2 || !matches!(&args[1], Ty::Con(k, _) if k == "const" || k == "mut") => Some("a raw pointer (*const and *mut are one type here)".to_string()),
             "closure" => Some("a closure".to_string()),
             "fnitem" => Some("a function".to_string()),
-            "dynfn" => Some("a `dyn Fn`".to_string()),
+            "object" => unclear(&args[1], names),
+            "fnptr" | "dynfn" => match &args[0] {
+                Ty::Fn(args, r) if !matches!(&**r, Ty::Con(n, how) if n == "of~" && how.get(2).is_some_and(|p| name_in(p) == "?")) => deeper(args).or(unclear(r, names)),
+                Ty::Fn(_, _) => Some("a function type that was not written out".to_string()),
+                other => unclear(other, names),
+            }
             "Guard" | "Lazy" | "Iter" | "Future" if names => Some(format!("`{}`", crate::infer::show(t))),
             _ if names && n.starts_with("Atomic") => Some(format!("`{}`", n)),
             _ => deeper(args),
         },
         Ty::Ref(x) | Ty::RefMut(x) | Ty::Tag(_, x) => unclear(x, names),
-        Ty::Fn(args, r) => deeper(args).or(unclear(r, names)),
+        Ty::Fn(_, _) => Some("a function".to_string()),
+        _ => None,
+    }
+}
+
+// A `const C: char` among the arguments of a type: here it is a number.
+fn const_name(kind: Option<&str>, t: &Ty) -> Option<String> {
+    let Ty::Con(n, _) = t else { return None };
+    match kind {
+        Some("bool") => Some((n != "#0").to_string()),
+        Some("char") => Some(format!("{:?}", n[1..].parse().ok().and_then(char::from_u32).unwrap_or('?'))),
         _ => None,
     }
 }
@@ -245,8 +397,14 @@ pub fn unclear(t: &Ty, names: bool) -> Option<String> {
 // `homes` has the full path of everything the program declares itself.
 pub fn full_name(t: &Ty, homes: &Homes) -> String {
     match t {
-        Ty::Con(n, args) if n == "fnptr" => full_name(&args[0], homes),
         Ty::Con(n, args) if n == HELD => full_name(&con1("Box", args[0].clone()), homes),
+        Ty::Con(n, args) if n == "fnptr" || n == "once" || n == "of~" => full_name(&args[0], homes),
+        Ty::Con(n, args) if n == "object" => full_name(&args[1], homes),
+        Ty::Con(n, _) if n == "atomic" => "core::sync::atomic::Ordering".to_string(),
+        Ty::Con(n, args) if n == "dynfn" && args.len() > 1 => {
+            let of = full_name(&args[0], homes);
+            format!("dyn core::ops::function::{}{}", name_in(&args[1]), &of[of.find('(').unwrap()..])
+        }
         Ty::Con(n, args) => {
             if is_slice(t) {
                 return format!("[{}]", full_name(&args[0], homes));
@@ -254,22 +412,32 @@ pub fn full_name(t: &Ty, homes: &Homes) -> String {
             match n.as_str() {
                 "tuple" if args.len() == 1 => return format!("({},)", full_name(&args[0], homes)),
                 "tuple" => return format!("({})", list(args, homes)),
-                "*ptr" => return format!("*mut {}", full_name(&args[0], homes)),
+                "*ptr" => return format!("*{} {}", args.get(1).map_or("mut", name_in), full_name(&args[0], homes)),
                 "Array" => return format!("[{}; {}]", full_name(&args[0], homes), full_name(&args[1], homes)),
                 _ => {}
             }
             if n == "also" {
+                if let Ty::Tag(_, x) = &args[0] {
+                    return full_name(&Ty::Tag("'+".to_string(), Box::new(Ty::Con(n.clone(), std::iter::once(&**x).chain(&args[1..]).cloned().collect()))), homes);
+                }
                 let more: Vec<String> = args[1..].iter().map(|a| full_name(a, homes).trim_start_matches("dyn ").to_string()).collect();
                 return format!("{} + {}", full_name(&args[0], homes), more.join(" + "));
             }
             if args.is_empty() && crate::parser::AUTO.contains(&n.as_str()) && !homes.paths.contains_key(n) {
                 return format!("dyn {}::{}", std_home(n), n);
             }
+            if let Some(path) = n.strip_prefix("path~") {
+                return path.to_string();
+            }
             if let Some(count) = n.strip_prefix('#') {
                 return count.to_string();
             }
             if let Some(name) = n.strip_prefix('=') {
                 return format!("{} = {}", name, full_name(&args[0], homes));
+            }
+            if let Some(Ty::Con(_, places)) = args.last().filter(|a| matches!(a, Ty::Con(n, _) if n == "=~")) {
+                let places: Vec<&str> = name_in(&places[0]).split(';').collect();
+                return full_name(&marked(&Ty::Con(n.clone(), args[..args.len() - 1].to_vec()), "", &places), homes);
             }
             let own = n.strip_prefix("dyn ").unwrap_or(n);
             let own = homes.public(own);
@@ -283,18 +451,34 @@ pub fn full_name(t: &Ty, homes: &Homes) -> String {
             if n.starts_with("dyn ") {
                 path = format!("dyn {}", path);
             }
-            let free = homes.lifetimes.get(own).copied().unwrap_or(find_home(own).map(|(_, n)| n).unwrap_or(0));
+            let free = homes.free_in(own);
             let mut all = vec!["'_".to_string(); free];
             let kinds = homes.spelled.get(own);
-            all.extend(args.iter().enumerate().map(|(i, a)| match (kinds.and_then(|k| k.get(i)).map(|k| k.as_str()), a) {
-                (Some("bool"), Ty::Con(n, _)) => (n != "#0").to_string(),
-                (Some("char"), Ty::Con(n, _)) => format!("{:?}", n[1..].parse().ok().and_then(char::from_u32).unwrap_or('?')),
-                _ => full_name(a, homes),
+            all.extend(args.iter().enumerate().map(|(i, a)| {
+                const_name(kinds.and_then(|k| k.get(i)).map(|k| k.as_str()), a).unwrap_or_else(|| full_name(a, homes))
             }));
             if all.is_empty() { path } else { format!("{}<{}>", path, all.join(", ")) }
         }
         Ty::Ref(t) => format!("&{}", full_name(t, homes)),
         Ty::RefMut(t) => format!("&mut {}", full_name(t, homes)),
+        Ty::Tag(n, x) if n == "'_" => match &**x {
+            Ty::RefMut(x) => format!("&'_ mut {}", full_name(x, homes)),
+            Ty::Ref(x) => format!("&'_ {}", full_name(x, homes)),
+            x => full_name(x, homes),
+        },
+        Ty::Tag(n, x) if n == "'+" => format!("({} + '_)", full_name(x, homes)),
+        Ty::Fn(args, r) if matches!(&**r, Ty::Con(n, how) if n == "of~" && how.len() > 1) => {
+            let Ty::Con(_, how) = &**r else { unreachable!() };
+            let places: Vec<&str> = name_in(&how[2])[1..].split(';').collect();
+            let args = args.iter().enumerate().map(|(i, a)| marked(a, &i.to_string(), &places)).collect();
+            let plain = full_name(&Ty::Fn(args, Box::new(marked(&how[0], "r", &places))), homes);
+            let quals = name_in(&how[1]);
+            match quals.split_once("extern ") {
+                Some((before, abi)) => format!("{}extern \"{}\" {}", before, abi, plain),
+                None if quals.is_empty() => plain,
+                None => format!("{} {}", quals, plain),
+            }
+        }
         Ty::Fn(args, r) if **r == crate::ast::unit() => format!("fn({})", list(args, homes)),
         Ty::Fn(args, r) => format!("fn({}) -> {}", list(args, homes), full_name(r, homes)),
         other => crate::infer::show(other),

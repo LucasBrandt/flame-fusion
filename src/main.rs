@@ -15,6 +15,7 @@ mod infer;
 mod layout;
 mod lexer;
 mod library;
+mod lifetimes;
 mod loud;
 mod macros;
 mod memory;
@@ -93,8 +94,9 @@ fn unframed(text: &str) -> &str {
     text.trim_start_matches(FROZEN).trim()
 }
 
-// std.rsi describes the atomics once, and pointers; every width and kind gets its own copy.
-fn expand(text: &str) -> String {
+// std.rsi describes the atomics once, and pointers; every width and kind gets its own copy. In a `fine` program most methods of a
+// raw pointer give back one of the same kind, K, and not just any.
+fn expand(text: &str, fine: bool) -> String {
     let mut text = text.to_string();
     let mut list: Vec<(&str, &str)> = vec![("I8", "i8"), ("I16", "i16"), ("U16", "u16"), ("I32", "i32"), ("U32", "u32"), ("I64", "i64"), ("U64", "u64"), ("Usize", "usize"), ("Isize", "isize"), ("Bool", "bool"), ("U8", "u8")];
     for (head, name) in [("impl Atomic_ {", "Atomic"), ("#[cfg(low)]\nimpl<T> Pointer_<T> {", "")] {
@@ -109,12 +111,25 @@ fn expand(text: &str) -> String {
         text = out;
         list = vec![("", "*mut T"), ("", "NonNull<T>")];
     }
+    if fine {
+        for of in ["T", "[T]"] {
+            while let Some(start) = text.find(&format!("impl<T> *mut {} {{", of)) {
+                let end = start + text[start..].find("\n}\n").unwrap();
+                let lines: Vec<String> = text[start..end].lines().map(|l| {
+                    if l.contains(" cast_mut(") || l.contains(" cast_const(") { l.to_string() } else { l.replace("impl<T>", "impl<T, K>").replace("*mut ", "*K ") }
+                }).collect();
+                text.replace_range(start..end, &lines.join("\n"));
+            }
+        }
+    }
     text
 }
 
-fn compile(std: &mut parser::Parser, user: &parser::Parser, unchecked: bool, lines: bool, keep_going: bool, known: &HashSet<String>) -> Gen {
+fn compile(std: &mut parser::Parser, user: &parser::Parser, says_names: bool, unchecked: bool, lines: bool, keep_going: bool, known: &HashSet<String>) -> Gen {
     let mut gen = Gen::default();
     gen.cx.low = user.low;
+    gen.says_names = says_names;
+    gen.cx.fine = types::is_fine();
     gen.cx.tells = std::env::var("VERNEUIL_UNSETTLED").is_ok();
     gen.test = user.testing();
     gen.cx.in_scope = user.names.imported();
@@ -137,12 +152,17 @@ fn compile(std: &mut parser::Parser, user: &parser::Parser, unchecked: bool, lin
             gen.output = text;
         }
         Err(why) => {
+            if let Some(types::Finer(how)) = why.downcast_ref::<types::Finer>() {
+                gen.wants_fine = *how;
+                gen.complete = true;
+                return gen;
+            }
             if let Some(Missing(name)) = why.downcast_ref::<Missing>() {
                 if std::env::var("VERNEUIL_MISSED").is_ok() {
                     eprintln!("looked up late: {}", name);
                 }
                 std.read_late(&[name.clone()].into_iter().collect());
-                return compile(std, user, unchecked, lines, keep_going, known);
+                return compile(std, user, says_names, unchecked, lines, keep_going, known);
             }
             eprintln!("error: {}", why.downcast_ref::<String>().cloned().unwrap_or("the compiler panicked".to_string()));
             std::process::exit(1)
@@ -235,6 +255,7 @@ fn work() {
     let mut cfgs = Vec::new();
     let mut low = false;
     let mut boxes = false;
+    let mut fine = 0;
     let mut audit = false;
     let all: Vec<String> = std::env::args().skip(1).collect();
     if all.iter().any(|a| !a.starts_with('-') && (a.ends_with("Cargo.toml") || std::path::Path::new(a).is_dir())) {
@@ -274,6 +295,8 @@ fn work() {
             "--audit" => audit = true, // for dev/check
             "--low" => low = true, // for testing: treat any program as one that looks at memory
             "--boxes" => (low, boxes) = (true, true), // the same, and one that asks where the number in a Box is
+            "--named" => fine = types::NAMED, // see `types::finer`
+            "--apart" => fine = types::APART,
             "-o" => output = args.next().unwrap_or_default(),
             _ if a.starts_with('-') => refuse(&format!("there is no option {}", a)),
             _ if !input.is_empty() => refuse(&format!("one file at a time: {} or {}? Its `mod`s are found without being named here", input, a)),
@@ -309,7 +332,9 @@ fn work() {
     let mut bridge = bridge::Bridge::default();
     let (mut gen, testing, about) = loop {
         ast::forget_files();
-        let mut std = prelude::parse_std(expand(STD), low);
+        low = low || fine > 0;
+        types::set_fine(fine);
+        let mut std = prelude::parse_std(expand(STD, fine > 0), low);
         let mut user = parser::parse_crates(crates.clone(), &mut std, bridge);
         bridge = std::mem::take(&mut user.bridge);
         if user.looks_low && !low && !user.low {
@@ -318,16 +343,17 @@ fn work() {
         }
         low = user.low;
         std.next_id = user.next_id;
+        let says_names = user.words.contains("PhantomData") || user.words.contains("MaybeUninit");
         std.read_late(&if audit { HashSet::new() } else { std::mem::take(&mut user.words) });
         let mut known: HashSet<String> = if boxes { HashSet::from(["boxes".to_string()]) } else { HashSet::new() };
-        let mut gen = compile(&mut std, &user, unchecked, lines, keep_going, &known);
+        let mut gen = compile(&mut std, &user, says_names, unchecked, lines, keep_going, &known);
         while !gen.complete {
             let more = gen.found.into_wanted();
             if std::env::var("VERNEUIL_MISSED").is_ok() {
                 eprintln!("compiled again for {:?}", more.difference(&known).collect::<Vec<_>>());
             }
             known.extend(more);
-            gen = compile(&mut std, &user, unchecked, lines, keep_going, &known);
+            gen = compile(&mut std, &user, says_names, unchecked, lines, keep_going, &known);
         }
         if audit {
             let unknown: Vec<String> = gen.cx.sigs.iter().filter(|s| !discards::is_known(s)).map(|s| format!("{}::{}", s.owner, s.name)).collect();
@@ -335,6 +361,10 @@ fn work() {
                 eprintln!("nobody has checked what these drop, see src/discards.rs: {}", unknown.join(", "));
                 std::process::exit(1);
             }
+        }
+        if gen.wants_fine > 0 {
+            fine = gen.wants_fine;
+            continue;
         }
         if low || !gen.wants_low {
             // (A macro crate without any macros is one, too.)

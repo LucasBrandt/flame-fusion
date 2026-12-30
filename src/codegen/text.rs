@@ -132,6 +132,12 @@ impl Gen {
 
     // The value to print, its spec if it has one, and any width or precision the spec asks for.
     pub(super) fn format_arg(&mut self, a: &Expr, p: &Piece) -> Vec<String> {
+        if self.says_names && p.spec.ends_with('?') && !is_fine() {
+            let t = strip(&self.cx.exact(&self.cx.types[a.id]));
+            if self.remembered("names", &t, &|| self.prints_names(&t)) {
+                finer(NAMED);
+            }
+        }
         let t = self.ty(a);
         let shown = if self.cx.low && p.spec.ends_with('p') { self.address_of(a) } else { self.shown(a) };
         let whole = self.own_ty(a);
@@ -374,6 +380,12 @@ impl Gen {
             1 => format!(", bits: {}", found[0]),
             _ => die(a.line, "`{:x?}` over signed integers of several sizes is not supported"),
         }
+    }
+
+    // Does `{:?}` say what some type is called that looks like others here?
+    fn prints_names(&self, t: &Ty) -> bool {
+        let shown = |x: &Ty| if !self.cx.is_user(&con_name(x)) || self.cx.derives(&con_name(x), "Debug") { self.insides(x) } else { Vec::new() };
+        self.leads_to(t, &shown, &|x| (is_con(x, "PhantomData") || is_con(x, "MaybeUninit")) && is_vague(&self.cx.exact(&payload(x)[0]), &self.cx.homes))
     }
 
     // Programs with raw pointers have the same object for `&mut x`, but Debug follows only that one.

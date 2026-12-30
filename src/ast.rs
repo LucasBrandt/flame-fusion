@@ -227,6 +227,8 @@ pub struct FnDef {
     pub path: String, // the full one, as `type_name` has it
     pub at: String, // for std's: where in the real one it panics, if that is not the caller's place
     pub scope: Within,
+    pub early: usize, // for `type_name`: how many of its lifetimes rustc counts among its type arguments
+    pub home: String, // the same: the path of the module that its impl is in
 }
 
 // A closure or an `async` block that is there in the source.
@@ -311,7 +313,6 @@ pub struct ImplDef {
     pub decls: Vec<Generic>, // `type X: Bounds;` in a trait
     pub consts: Vec<ConstDef>,
     pub line: usize,
-    pub of_fns: String, // what it is an impl of and for, if there is a function type in it: as written, but for the lifetimes
 }
 
 #[derive(Clone, Debug)]
@@ -329,6 +330,7 @@ pub struct TraitDef {
 pub struct AliasDef {
     pub name: String,
     pub generics: Vec<Generic>,
+    pub lives: Vec<String>, // its lifetime parameters
     pub ty: Ty,
 }
 

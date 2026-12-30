@@ -2,11 +2,12 @@ use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
 use crate::ast::*;
-use crate::infer::{is_con, subst_con, FMT_TRAITS};
+use crate::infer::{is_con, is_fine, raw_to, subst_con, FMT_TRAITS};
 use crate::bridge::{main_of, read_header, Bridge, Export};
 use crate::lexer::{lex, raw_name, Tok, T};
 use crate::crates::{cfg_true, Attrs, Crate};
 use crate::facts::{FORMATS, GIVEN, OPERATORS};
+use crate::lifetimes::{bound_by, Lives};
 use crate::library::{file_names, library_of, mentions};
 use crate::macros::{hidden, is_hidden, Body, MacroDef, Pattern, Proc};
 use crate::prelude::{parse_std, words, Late};
@@ -71,6 +72,7 @@ pub struct Parser {
     saw_fn: String, // the last of Fn, FnMut and FnOnce among some bounds
     about: Vec<(Ty, Ty)>, // what `Tr<Item: Show>` says besides, about `?it`, which is whatever has the bound
     pub looks_low: bool,
+    lives: Lives,
     impl_args: Option<Vec<Generic>>, // `impl Trait` arguments met while reading a signature
     impl_rets: Option<Vec<Generic>>, // and those in what it returns, if the trait is the program's
     spelled: (usize, &'static [&'static str]), // the closure last made out of one of std's trait functions, and its methods
@@ -596,6 +598,7 @@ impl Parser {
             saw_fn: String::new(),
         about: Vec::new(),
             looks_low: false,
+            lives: Lives { fine: is_fine(), ..Lives::default() },
             impl_args: None,
             impl_rets: None,
             spelled: (0, &[]),
@@ -1243,9 +1246,12 @@ impl Parser {
             let name = self.define(&name);
             let generics = self.generics();
             self.expect("=");
+            let lives = std::mem::take(&mut self.lives.declared);
+            self.lives.kept = self.lives.fine;
             let ty = self.ty();
+            self.lives.kept = false;
             self.expect(";");
-            self.prog.aliases.push(AliasDef { name, generics, ty });
+            self.prog.aliases.push(AliasDef { name, generics, lives, ty });
         } else if self.is("use") || (self.is("extern") && self.is_at(1, "crate")) {
             let named = self.toks[self.pos + 2].text.clone();
             if attrs.has("macro_use") {
@@ -1402,10 +1408,12 @@ impl Parser {
 
     fn generics(&mut self) -> Vec<Generic> {
         let mut out = Vec::new();
+        self.lives.declared.clear();
         if self.eat("<") {
             while !self.is(">") {
                 self.attrs();
                 if self.kind() == T::Life {
+                    self.lives.declared.push(self.life(0));
                     self.pos += 1;
                     if self.eat(":") {
                         while self.kind() == T::Life || self.is("+") {
@@ -1492,9 +1500,13 @@ impl Parser {
     }
 
     fn bounds(&mut self) -> Vec<Ty> {
+        let object = std::mem::take(&mut self.lives.object);
         let mut out = Vec::new();
         loop {
             if self.kind() == T::Life {
+                if object {
+                    self.lives.lasts = self.life(0);
+                }
                 self.pos += 1;
             } else if self.eat("?") {
                 self.saw_unsized = true;
@@ -1502,6 +1514,7 @@ impl Parser {
             } else if self.kind() == T::Ident || self.is("(") || self.is("::") || self.is("<") {
                 let paren = self.eat("(");
                 self.for_lifetimes();
+                self.lives.object = object;
                 match self.ty_or_trait() {
                     Ty::Con(n, mut args) if n == "once" => {
                         out.push(args.remove(0));
@@ -1537,9 +1550,17 @@ impl Parser {
         (bounds, said.into_iter().map(|(of, b)| Ty::Con("about".to_string(), vec![con(&path_about(&of)), b])).collect())
     }
 
+    fn life(&self, ahead: usize) -> String {
+        format!("'{}", self.toks[self.pos + ahead].text)
+    }
+
     fn for_lifetimes(&mut self) {
         if self.is("for") && self.is_at(1, "<") {
+            self.lives.bound.clear();
             while !self.eat(">") {
+                if self.kind() == T::Life {
+                    self.lives.bound.push(self.life(0));
+                }
                 self.pos += 1;
             }
         }
@@ -1614,6 +1635,8 @@ impl Parser {
         self.expect("fn");
         let name = self.ident();
         let mut generics = self.generics();
+        let declared = std::mem::take(&mut self.lives.declared);
+        let params_at = self.pos;
         self.expect("(");
         let mut self_kind = SelfKind::Static;
         let mut self_is_mut = false;
@@ -1685,6 +1708,7 @@ impl Parser {
             }
             self.eat(",");
         }
+        let ret_at = self.pos;
         let anon = std::mem::replace(&mut self.impl_args, outer);
         generics.extend(anon.unwrap());
         let ret = if self.eat("->") {
@@ -1700,7 +1724,9 @@ impl Parser {
         };
         self.self_sized = false;
         self.wheres.clear();
+        let where_at = self.pos;
         self.where_clause(&mut generics);
+        let early = if self.lives.fine { declared.iter().filter(|l| self.is_early(l, start, params_at, ret_at, where_at)).count() } else { 0 };
         let wheres = std::mem::take(&mut self.wheres);
         let needs_sized = self.self_sized;
         let before = self.closures;
@@ -1721,23 +1747,17 @@ impl Parser {
         self.within = within;
         let closures = std::mem::replace(&mut self.written, written);
         let has_closure = self.closures > before;
-        FnDef { name, generics, wheres, self_kind, self_is_mut, params, rest, ret, body, rb: String::new(), has_closure, closures, is_async, is_const, needs_sized, self_ty, self_pinned, line, foreign: self.in_dependency(), tracked: false, seen_in: None, col, path, at: String::new(), scope }
+        FnDef { name, generics, wheres, self_kind, self_is_mut, params, rest, ret, body, rb: String::new(), has_closure, closures, is_async, is_const, needs_sized, self_ty, self_pinned, line, foreign: self.in_dependency(), tracked: false, seen_in: None, col, path, at: String::new(), scope, early, home: String::new() }
     }
 
-    // What was read since `start`, if that has a function type in it.
-    fn without_lifetimes(&self, start: usize) -> String {
-        let read = &self.toks[start..self.pos];
-        if !read.iter().any(|t| t.text == "fn") {
-            return String::new();
-        }
-        let mut out: Vec<&str> = Vec::new();
-        for (i, t) in read.iter().enumerate() {
-            let after = i > 0 && read[i - 1].kind == T::Life && t.text == ",";
-            if t.kind != T::Life && !after {
-                out.push(&t.text);
-            }
-        }
-        out.join(" ").replace("for < > ", "").replace(" < >", "")
+    // Does rustc pick this lifetime along with the type arguments of a function? It leaves those for each call that are
+    // mentioned in the types of the arguments and in no bound.
+    fn is_early(&self, life: &str, start: usize, params: usize, ret: usize, wheres: usize) -> bool {
+        let is_it = |k: usize| self.toks[k].kind == T::Life && self.toks[k].text == life[1..];
+        let in_bound = |k: usize| is_it(k) && (self.toks[k + 1].text == ":" || !["<", ","].contains(&self.toks[k - 1].text.as_str()));
+        let generics = (start..params).filter(|k| is_it(*k)).count() > 1 || (start..params).any(in_bound);
+        let by_impl = (params..ret).any(|k| is_it(k) && self.toks[params..k].iter().any(|t| t.text == "impl"));
+        generics || by_impl || (wheres..self.pos).any(is_it) || !(params..ret).any(is_it)
     }
 
     // Is this an allocator of the program's, for a `Vec<T, A>`? Of a type parameter nobody knows: then it is taken for std's,
@@ -1766,7 +1786,6 @@ impl Parser {
             trait_ty = Some(self_ty);
             self_ty = self.ty();
         }
-        let of_fns = if trait_ty.is_some() { self.without_lifetimes(start) } else { String::new() };
         self.where_clause(&mut generics);
         let name = match &trait_ty {
             Some(Ty::Con(n, _)) => n.clone(),
@@ -1799,7 +1818,6 @@ impl Parser {
         body.trait_ty = trait_ty;
         body.self_ty = self_ty;
         body.line = line;
-        body.of_fns = of_fns;
         self.prog.impls.push(body);
     }
 
@@ -1892,6 +1910,9 @@ impl Parser {
                 self.of_impl = of.to_string();
                 let mut f = self.fn_def(is_async);
                 f.rb = rb;
+                if self.lives.fine {
+                    f.home = self.mods.path_of(self.cur);
+                }
                 f.seen_in = if of_trait { None } else { seen_in }; // whoever sees the trait sees all of it
                 f.tracked = attrs.has("track_caller");
                 if let Some(link) = exported(&attrs, &f.name) {
@@ -1901,7 +1922,7 @@ impl Parser {
                 fns.push(Rc::new(f));
             }
         }
-        ImplDef { generics: Vec::new(), trait_ty: None, self_ty: unit(), fns, assoc, decls, consts, line: 0, of_fns: String::new() }
+        ImplDef { generics: Vec::new(), trait_ty: None, self_ty: unit(), fns, assoc, decls, consts, line: 0 }
     }
 
     // ---- types ----
@@ -1931,6 +1952,7 @@ impl Parser {
 
     fn generic_args(&mut self) -> Vec<Ty> {
         let mut out = Vec::new();
+        let mut given = Vec::new();
         self.eat_lt();
         while !self.closes_angle() {
             // `Item<'a> = &'a str`: Item will do.
@@ -1945,6 +1967,7 @@ impl Parser {
                 self.toks.drain(self.pos + 1..self.pos + lives);
             }
             if self.kind() == T::Life {
+                given.push(self.life(0));
                 self.pos += 1;
             } else if self.kind() == T::Int || self.kind() == T::Char || self.is("{") || self.is("-") || self.is("true") || self.is("false") || self.is("(") && is_hidden(&self.toks[self.pos]) {
                 out.push(self.const_arg());
@@ -1976,6 +1999,7 @@ impl Parser {
             self.eat(",");
         }
         self.expect_gt();
+        self.lives.given = given;
         out
     }
 
@@ -2013,12 +2037,20 @@ impl Parser {
             }
         }
         let real = bounds.iter().any(|b| !matches!(b, Ty::Con(n, _) if AUTO.contains(&n.as_str())));
-        let plain = self.plain_object(bounds, marked);
-        if also.is_empty() || !real {
+        let mut plain = self.plain_object(bounds, marked);
+        also.sort();
+        if !real && !also.is_empty() {
+            plain = con(&also.remove(0)); // whichever was first: `dyn Send + Sync` and `dyn Sync + Send` are one type
+        }
+        if also.is_empty() {
             return plain;
         }
-        also.sort();
         Ty::Con("also".to_string(), std::iter::once(plain).chain(also.iter().map(|a| con(a))).collect())
+    }
+
+    // All iterators are of one type, also a `dyn Iterator`, and so are futures; some programs can tell.
+    fn instead_of(&self, name: &str, says: Ty, t: Ty) -> Ty {
+        if self.lives.fine { Ty::Con("object".to_string(), vec![t, con1(&format!("dyn {}", name), says)]) } else { t }
     }
 
     fn plain_object(&mut self, bounds: Vec<Ty>, marked: bool) -> Ty {
@@ -2033,10 +2065,13 @@ impl Parser {
             match b {
                 Ty::Con(name, _) if AUTO.contains(&name.as_str()) => {}
                 Ty::Con(name, _) if markers.contains(&name.as_str()) => self.vague = name.clone(),
-                Ty::Con(name, _) if iterators.contains(&name.as_str()) => return con1("Iter", item.unwrap_or(con("_"))),
+                Ty::Con(name, _) if iterators.contains(&name.as_str()) => {
+                    let item = item.unwrap_or(con("_"));
+                    return self.instead_of(name, con1("=Item", item.clone()), con1("Iter", item));
+                }
                 Ty::Con(name, args) if name == "Future" => {
                     return match &args[0] {
-                        Ty::Con(_, out) => Ty::Con("Future".to_string(), out.clone()),
+                        Ty::Con(_, out) => self.instead_of(name, args[0].clone(), Ty::Con("Future".to_string(), out.clone())),
                         other => other.clone(),
                     };
                 }
@@ -2047,6 +2082,7 @@ impl Parser {
                     all.extend(named);
                     return Ty::Con(format!("dyn {}", name), all);
                 }
+                other if marked && self.lives.fine => return Ty::Con("dynfn".to_string(), vec![other.clone(), con(&self.saw_fn)]),
                 other if marked => return con1("dynfn", other.clone()),
                 other if self.low => return con1("closure", other.clone()),
                 other => return other.clone(),
@@ -2055,8 +2091,57 @@ impl Parser {
         bounds[0].clone()
     }
 
+    // `ty_or_trait`, with the lifetimes; see src/lifetimes.rs for what becomes of them.
+    fn ty_with_lives(&mut self) -> Ty {
+        self.for_lifetimes();
+        let object = std::mem::take(&mut self.lives.object);
+        let bound = std::mem::take(&mut self.lives.bound).join(" ");
+        let first = if self.is("&") && self.kind_at(1) == T::Life { self.life(1) } else { String::new() };
+        self.lives.given.clear();
+        self.lives.lasts.clear();
+        let outer = self.lives.kept;
+        let points = self.is("fn") || self.is("unsafe") || self.is("extern");
+        self.lives.kept = outer || points || object || self.is("dyn");
+        let start = self.pos;
+        self.lives.seen_to = true;
+        let mut t = self.ty_or_trait();
+        self.lives.kept = outer;
+        let given = if first.is_empty() { std::mem::take(&mut self.lives.given).join(" ") } else { first };
+        if points || object {
+            let quals = if points { self.fn_kind(start) } else { String::new() };
+            t = match t {
+                Ty::Con(n, mut args) if ["fnptr", "once"].contains(&n.as_str()) => Ty::Con(n, vec![bound_by(args.remove(0), &quals, &bound)]),
+                Ty::Fn(_, _) => bound_by(t, &quals, &bound),
+                Ty::Con(n, mut args) if !AUTO.contains(&n.as_str()) && !(bound.is_empty() && given.is_empty()) => {
+                    args.push(con1("='", con(&format!("{}|{}", bound, given))));
+                    Ty::Con(n, args)
+                }
+                t => t,
+            };
+            return t;
+        }
+        let lasts = std::mem::take(&mut self.lives.lasts);
+        if !lasts.is_empty() && outer {
+            t = Ty::Tag(format!("'+{}", lasts), Box::new(t));
+        }
+        if given.is_empty() || !outer { t } else { Ty::Tag(given, Box::new(t)) }
+    }
+
+    // `unsafe extern "C"`
+    fn fn_kind(&self, start: usize) -> String {
+        let head = self.toks[start..].iter().take_while(|t| t.text != "fn");
+        let mut out: Vec<&str> = head.map(|t| if t.kind == T::Str { t.text.trim_matches('"') } else { &t.text }).collect();
+        if out.last() == Some(&"extern") {
+            out.push("C");
+        }
+        out.join(" ")
+    }
+
     // A path that may name a trait: in a bound, an impl's header, or `<T as Trait>`.
     fn ty_or_trait(&mut self) -> Ty {
+        if self.lives.fine && !std::mem::take(&mut self.lives.seen_to) {
+            return self.ty_with_lives();
+        }
         self.for_lifetimes();
         if self.is("&&") {
             self.split(self.pos, 1);
@@ -2073,8 +2158,9 @@ impl Parser {
             return Ty::Ref(Box::new(self.ty()));
         }
         if self.is("*") {
+            let kind = self.toks[self.pos + 1].text.clone();
             self.pos += 2;
-            return con1("*ptr", self.ty());
+            return raw_to(self.ty(), &kind);
         }
         if self.eat("(") {
             let mut items = Vec::new();
@@ -2099,7 +2185,6 @@ impl Parser {
             return slice_of(t);
         }
         if self.eat("!") {
-            self.vague = "!".to_string();
             return Ty::Param("!".to_string());
         }
         if self.is("dyn") || self.is("impl") {
@@ -2109,6 +2194,7 @@ impl Parser {
             self.pos += 1;
             self.saw_fn.clear();
             let before = std::mem::take(&mut self.about);
+            self.lives.object = is_dyn && self.lives.fine;
             let mut bounds = self.bounds();
             let more = std::mem::replace(&mut self.about, before);
             let called = self.saw_fn.clone();
@@ -2222,6 +2308,7 @@ impl Parser {
             "Box" | "Vec" if args.len() == 2 && self.has_own_memory(&args[1]) => return Ty::Con(format!("std::{}In", name), args),
             "Box" if !args.is_empty() => return con1("Box", args.remove(0)),
             "Pin" if !args.is_empty() => return con1("Pin", args.remove(0)),
+            "Ordering" if self.lives.fine && segs.contains(&"atomic".to_string()) => return con1("atomic", con("Ordering")),
             // An allocator says nothing about the value.
             "Vec" if args.len() == 2 => args.truncate(1),
             "Weak" if !args.is_empty() && segs.contains(&"sync".to_string()) => return con1("ArcWeak", args.remove(0)),
@@ -2241,7 +2328,7 @@ impl Parser {
                 let ok = if args.is_empty() { unit() } else { args.remove(0) };
                 let err = match segs[segs.len() - 2].as_str() {
                     "fmt" => con("FmtError"),
-                    "thread" => con1("Box", con("dyn Any")),
+                    "thread" => con1("Box", Ty::Con("also".to_string(), vec![con("dyn Any"), con("Send")])),
                     _ => con("io::Error"),
                 };
                 return Ty::Con("Result".to_string(), vec![ok, err]);
@@ -2850,7 +2937,7 @@ impl Parser {
     fn prefix(&mut self, line: usize, op: String, e: Expr) -> Expr {
         if op.starts_with("&raw") {
             let place = self.mk(line, ExprKind::Ref(op == "&raw mut", boxed(e)));
-            return self.mk(line, ExprKind::Cast(boxed(place), con1("*ptr", con("_"))));
+            return self.mk(line, ExprKind::Cast(boxed(place), raw_to(con("_"), if op == "&raw mut" { "mut" } else { "const" })));
         }
         if op.starts_with('&') {
             return self.mk(line, ExprKind::Ref(op == "&mut", boxed(e)));

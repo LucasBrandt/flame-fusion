@@ -1228,7 +1228,7 @@ impl Gen {
                     Ty::Ref(x) | Ty::RefMut(x) => *x,
                     t => t,
                 };
-                return if inside { format!("{}.type_id", atom(r)) } else { type_id(&own) };
+                return if inside { format!("{}.type_id", atom(r)) } else { self.type_id(&own) };
             }
             "downcast_ref" | "is" | "downcast_mut" | "downcast" => {
                 let mut kept = false;
@@ -1243,7 +1243,7 @@ impl Gen {
                     _ => t,
                 };
                 let how = if name == "is" { "is_type" } else if name == "downcast_mut" && wants_ref || name == "downcast_ref" && self.wants_cell(out) { "downcast_mut_ref" } else if kept { "downcast_held" } else { name };
-                return format!("{}.{}(\"{}\")", atom(r), how, show(&identity(&t)));
+                return format!("{}.{}(\"{}\")", atom(r), how, self.known_by(&t));
             }
             _ => {}
         }

@@ -1,5 +1,6 @@
 // Types as they are written down in `Ty`: marks on them, names, and what is somewhere inside.
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use crate::ast::*;
 use crate::parser::is_binding;
@@ -64,6 +65,42 @@ pub fn as_box(t: &Ty) -> Ty {
     }
 }
 
+// Some types are one here, because hardly anybody can tell: `*const T` and `*mut T`, `fn` and `unsafe fn`, function types that
+// differ in their lifetimes. For the few programs that can, everything is read and compiled once more, and then types say
+// more about themselves, `Con("*ptr", [T, const])`. Whoever has to know calls `finer`.
+static FINE: AtomicUsize = AtomicUsize::new(0);
+
+// What types say about themselves in a program that needs it: what they are called...
+pub const NAMED: usize = 1;
+// ...and that a `dyn Error + Send` has other impls than a `dyn Error`.
+pub const APART: usize = 2;
+
+pub struct Finer(pub usize);
+
+pub fn is_fine() -> bool {
+    FINE.load(Ordering::Relaxed) >= NAMED
+}
+
+pub fn set_fine(fine: usize) {
+    FINE.store(fine, Ordering::Relaxed);
+}
+
+pub fn tells_apart() -> bool {
+    FINE.load(Ordering::Relaxed) == APART
+}
+
+// Starts over if types do not say that much yet.
+pub fn finer(want: usize) {
+    if FINE.load(Ordering::Relaxed) < want {
+        std::panic::resume_unwind(Box::new(Finer(want)));
+    }
+}
+
+// `*const T` or `*mut T`.
+pub fn raw_to(t: Ty, kind: &str) -> Ty {
+    Ty::Con("*ptr".to_string(), if is_fine() { vec![t, con(kind)] } else { vec![t] })
+}
+
 // What the name of a type is besides a name. A mark around a type says something about it that only some programs have to
 // know: `Con("Box", [T])` is a T for all others. Whoever looks through marks goes by this, and a new one is entered here.
 #[derive(Clone, Copy, PartialEq)]
@@ -83,7 +120,8 @@ pub fn mark_of(name: &str, args: &Vec<Ty>) -> Mark {
         "Box" | "AssertUnwindSafe" | "SyncView" | "kept box" => Mark::Own,
         "Arc" | "ArcWeak" => Mark::Shared,
         "dynfn" | "fnptr" | "fnitem" | "closure" | "once" | "given" => Mark::Code,
-        "Pin" | "also" | "LazyCell" | "LazyLock" => Mark::Quiet,
+        "of~" | "object" | "LazyCell" | "LazyLock" => Mark::Quiet,
+        "Pin" | "also" | "atomic" => if tells_apart() { Mark::Own } else { Mark::Quiet }, // (a guard would cost every other name)
         _ => Mark::None,
     }
 }
@@ -135,7 +173,7 @@ pub fn plainly(t: &Ty) -> Ty {
 // Without the marks that change nothing about how a type lies in memory.
 pub fn unnamed(t: &Ty) -> Ty {
     match t {
-        Ty::Con(n, args) if mark_of(n, args) == Mark::Quiet => unnamed(&args[0]),
+        Ty::Con(n, args) if mark_of(n, args) == Mark::Quiet || ["Pin", "also", "atomic"].contains(&n.as_str()) => unnamed(&args[0]),
         // The class of a `MapErr<B, fn(Box<dyn Error + Send>)>` is found by all that is said of the function.
         Ty::Fn(_, _) => t.clone(),
         _ => with_parts(t, &unnamed),
@@ -158,6 +196,23 @@ pub fn identity(t: &Ty) -> Ty {
     match t {
         Ty::Con(n, args) if n == "fnptr" => identity(&args[0]),
         _ => with_parts(t, &identity),
+    }
+}
+
+// A pointer without what only makes another type of it: in memory a `*const T` is a `*mut T`, and any function a function.
+pub fn as_laid(t: &Ty) -> Ty {
+    match t {
+        Ty::Con(n, args) if n == "*ptr" || n == "dynfn" => con1(n, as_laid(&args[0])),
+        Ty::Fn(args, r) => Ty::Fn(args.clone(), Box::new(result_of(r))),
+        _ => t.clone(),
+    }
+}
+
+// What a function gives back, without what `lifetimes.rs` has written there.
+pub fn result_of(r: &Ty) -> Ty {
+    match r {
+        Ty::Con(n, args) if n == "of~" => args[0].clone(),
+        _ => r.clone(),
     }
 }
 
@@ -290,7 +345,7 @@ pub fn is_own(t: &Ty) -> bool {
 // A trait object itself, not a Box of one or a reference to one: those can have impls of their own.
 pub fn is_dyn(t: &Ty) -> bool {
     match t {
-        Ty::Con(n, _) => n.starts_with("dyn "),
+        Ty::Con(n, args) => n.starts_with("dyn ") || n == "also" && is_dyn(&args[0]),
         Ty::Tag(_, x) => is_dyn(x),
         _ => false,
     }
@@ -470,7 +525,7 @@ pub fn has_proj(t: &Ty) -> bool {
 pub fn behind_refs(t: &Ty) -> &Ty {
     match t {
         Ty::Ref(x) => behind_refs(x),
-        Ty::Con(n, args) if n == "Box" && !args.is_empty() => behind_refs(&args[0]),
+        Ty::Con(n, args) if (n == "Box" || n == "Pin") && !args.is_empty() => behind_refs(&args[0]),
         _ => t,
     }
 }
@@ -522,13 +577,24 @@ pub fn show(t: &Ty) -> String {
                 return format!("({})", parts.join(", "));
             }
             if n == "*ptr" {
-                return format!("*mut {}", parts[0]);
+                return format!("*{} {}", if parts.get(1).is_some_and(|k| k == "const") { "const" } else { "mut" }, parts[0]);
             }
             if is_slice(t) {
                 return format!("[{}]", parts[0]);
             }
             if n == "dynfn" {
-                return format!("dyn {}", parts[0]);
+                let kind = parts.get(1).filter(|k| *k != "Fn").map_or("", |k| k);
+                return format!("dyn {}{}", kind, parts[0]);
+            }
+            if n == "atomic" {
+                return "atomic::Ordering".to_string();
+            }
+            if n == "object" {
+                return parts[1].clone();
+            }
+            if n == "of~" {
+                let how: String = args[1..].iter().map(show).collect::<Vec<_>>().join(" ");
+                return if how.trim() == "~" { parts[0].clone() } else { format!("{} {{{}}}", parts[0], how.trim()) };
             }
             if n.starts_with('#') {
                 return n[1..].to_string();
@@ -646,11 +712,16 @@ pub fn unlabelled(t: &Ty, closures: bool) -> Ty {
     }
 }
 
-// What an impl is for, whatever its parameters are called.
-pub fn alike(t: &Ty, args: &[Ty]) -> String {
-    std::iter::once(t).chain(args).map(|t| format!("{:?}", blank_params(t))).collect()
+// What an impl is for, whatever its parameters are called. Without what only some programs can tell: see `finer`.
+pub fn alike(t: &Ty, args: &[Ty], low: bool) -> String {
+    std::iter::once(t).chain(args).map(|t| show(&roughly(&blank_params(t), low))).collect::<Vec<_>>().join("|")
 }
 
-pub fn two_of_one(name: &str) -> String {
-    format!("cannot tell which `{}` this is: two impls are for types that Verneuil does not keep apart, like `*const T` and `*mut T`, or `dyn Error` and `dyn Error + Send`", name)
+fn roughly(t: &Ty, low: bool) -> Ty {
+    match t {
+        Ty::Con(n, args) if n == "*ptr" && low => con1(n, roughly(&args[0], low)),
+        Ty::Con(n, args) if n == "*ptr" => mut_to(roughly(&args[0], low)),
+        Ty::Con(n, args) if matches!(mark_of(n, args), Mark::Code | Mark::Quiet) => roughly(&args[0], low),
+        _ => with_parts(t, &|x| roughly(x, low)),
+    }
 }

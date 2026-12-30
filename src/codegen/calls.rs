@@ -105,15 +105,25 @@ pub(super) fn stands_alone(t: &[char], i: usize) -> bool {
 }
 
 // The TypeId of a type that is not told apart from all others is only good for what is no such type.
-pub(super) fn type_id(t: &Ty) -> String {
-    let doubt = match unclear(t, false) {
-        Some(what) => format!(", \"{}\"", what),
-        None => String::new(),
-    };
-    format!("Rust::TypeId.new(\"{}\"{})", show(&identity(t)), doubt)
-}
-
 impl Gen {
+    pub(super) fn type_id(&self, t: &Ty) -> String {
+        let shown = self.known_by(t);
+        let doubt = match unclear(t, false) {
+            Some(what) => format!(", \"{}\"", what),
+            None if self.cx.mixes_code(t) => ", \"one of several functions\"".to_string(),
+            None => String::new(),
+        };
+        format!("Rust::TypeId.new({:?}{})", shown, doubt)
+    }
+
+    // What a type is called where programs compare types.
+    pub fn known_by(&self, t: &Ty) -> String {
+        if is_vague(t, &self.cx.homes) {
+            finer(NAMED);
+        }
+        show(&identity(t))
+    }
+
     // `u8::MAX`, `f64::EPSILON`, `f32::consts::PI`
     pub(super) fn std_const(&mut self, e: &Expr, real: &str, written: &str, last: &str) -> Option<String> {
         if is_int(real) && ["MAX", "MIN", "BITS"].contains(&last) {
@@ -170,7 +180,7 @@ impl Gen {
             None => self.cx.const_at(&owner, &last, None).map(|at| (at, self.cx.full_own(&owner))),
         };
         if let Some((at, t)) = at {
-            self.refuse_twin_consts(&at, &last);
+            self.tell_twin_consts(&at, &last);
             let s = self.const_ref(&at.key.clone(), Some((at, t)));
             return self.mentioned(e, p, s);
         }
@@ -761,7 +771,7 @@ impl Gen {
                         }
                         t => t,
                     };
-                    return format!("{}.{}(\"{}\")", atom(recv), name, show(&identity(&t)));
+                    return format!("{}.{}(\"{}\")", atom(recv), name, self.known_by(&t));
                 }
                 "try_into" | "unzip" | "downcast_mut" | "is" | "or_default" | "concat" | "join" => {
                     die(line, &format!("`{}` through a path is not supported; write it as a method call, inside a closure if need be", name))
@@ -792,17 +802,18 @@ impl Gen {
                 return format!("+{}", args[0]);
             }
             if sig.owner == "any" {
-                if let Some(name) = self.function_name(&c.args[0]) {
-                    return format!("\"{}\"", name);
+                if is_vague(&c.args[0], &self.cx.homes) {
+                    finer(NAMED);
                 }
-                if let Some(what) = unclear(&c.args[0], true).or(unknown(&c.args[0], &self.cx.homes)) {
+                let t = with_paths(&c.args[0], &self.cx);
+                if let Some(what) = unclear(&t, true).or(unknown(&t, &self.cx.homes)) {
                     if ["a closure", "a function"].contains(&what.as_str()) {
                         // Generic code has this for every type, and may never ask.
                         return format!("Rust.unknowable(\"Verneuil does not know what rustc calls {}\")", what);
                     }
                     die(line, &format!("Verneuil does not know what rustc calls {}", what));
                 }
-                return format!("\"{}\"", full_name(&c.args[0], &self.cx.homes));
+                return format!("{:?}", full_name(&t, &self.cx.homes));
             }
             if sig.owner == "Int" && sig.name.ends_with("_value") {
                 return int_const(&con_name(&c.self_ty), if sig.name == "max_value" { "MAX" } else { "MIN" });
@@ -814,13 +825,7 @@ impl Gen {
                 return format!("Rust.undeque({})", args[0]);
             }
             if sig.owner == "TypeId" {
-                let t = c.args[0].clone();
-                if let Ty::Fn(ps, _) = &peel(&t) {
-                    if ps.iter().any(|p| matches!(p, Ty::Ref(_) | Ty::RefMut(_))) {
-                        die(line, "Verneuil does not keep the lifetimes that tell such function types apart");
-                    }
-                }
-                return type_id(&t);
+                return self.type_id(&c.args[0]);
             }
             if sig.name == "hash_slice" {
                 let ht = strip(&c.args[c.args.len() - 1]);
@@ -932,15 +937,6 @@ impl Gen {
         self.found.want("dyn".to_string());
         let ptr = format!("Rust::Ptr.of({}, {})", x, self.type_ref(t));
         (format!("{}.size_behind", ptr), format!("{}.align_behind", ptr))
-    }
-
-    // `type_name_of_val(&main)`: the path of a function of the program's.
-    pub(super) fn function_name(&self, t: &Ty) -> Option<String> {
-        let Ty::Con(n, args) = t else { return None };
-        let (true, Some(Ty::Con(of, gens))) = (n == "fnitem", args.get(1)) else { return None };
-        let sig = &self.cx.sigs[of.strip_prefix('@')?.parse::<usize>().ok()?];
-        let plain = sig.user && sig.owner.is_empty() && gens.iter().all(|g| *g == unit());
-        self.cx.homes.paths.get(&sig.name).filter(|_| plain).cloned()
     }
 
     // A C function with `...`, called with more than it has names for: `Rust.ffi("open", [:ptr, :i32, :i32], :i32, 2)`,

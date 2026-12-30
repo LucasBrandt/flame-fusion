@@ -197,7 +197,10 @@ impl Cx {
                 }
                 v
             }
-            ExprKind::Async(b, _) => {
+            ExprKind::Async(b, takes) => {
+                if let Takes::Params = takes {
+                    self.async_closures.insert(e.id);
+                }
                 let v = self.fresh();
                 self.rets.push(v.clone());
                 let loops = std::mem::take(&mut self.loops);
@@ -205,7 +208,7 @@ impl Cx {
                 self.loops = loops;
                 self.rets.pop();
                 self.unify(&v, &t);
-                con1("Future", v)
+                if self.fine { Ty::Con("Future".to_string(), vec![v, con(&format!("@c{}x{}", e.id, self.here))]) } else { con1("Future", v) }
             }
             ExprKind::Await(inner) => {
                 let t = self.infer(inner);
@@ -258,15 +261,16 @@ impl Cx {
                         self.check(v, &l.1);
                     }
                 }
-                self.fresh()
+                self.never(false)
             }
-            ExprKind::Continue(_) => self.fresh(),
+            ExprKind::Continue(_) => self.never(false),
             ExprKind::Return(v) => {
-                if let Some(v) = v {
-                    let want = self.rets[self.rets.len() - 1].clone();
-                    self.check(v, &want);
+                let want = self.rets[self.rets.len() - 1].clone();
+                match v {
+                    Some(v) => self.check(v, &want),
+                    None => self.unify(&want, &unit()),
                 }
-                self.fresh()
+                self.never(false)
             }
             ExprKind::Closure(params, body, _) => {
                 let w = unit();
@@ -387,7 +391,7 @@ impl Cx {
                         }
                         unit()
                     }
-                    "panic" | "unreachable" | "todo" | "unimplemented" => self.fresh(),
+                    "panic" | "unreachable" | "todo" | "unimplemented" => self.never(false),
                     _ => unit(),
                 }
             }

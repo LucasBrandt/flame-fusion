@@ -71,7 +71,9 @@ impl Cx {
         for _ in &generics {
             args.push(self.fresh());
         }
+        let atomic = self.fine && name == "Ordering" && !["Less", "Equal", "Greater"].contains(&variant.as_str());
         let ty = Ty::Con(name, args.clone());
+        let ty = if atomic { con1("atomic", ty) } else { ty };
         if let Some(g) = &given {
             let g = self.holes(g);
             self.unify(&ty, &g);
@@ -195,7 +197,10 @@ impl Cx {
                     let f = subst(b, &map);
                     let f = self.holes(&f);
                     // What std does with a function is written in Ruby, and that only wants to call it.
-                    let f = if sig.user { self.some_fn(f) } else { f };
+                    let mut f = if sig.user { self.some_fn(f) } else { f };
+                    if let (true, Ty::Con(_, how)) = (self.fine && sig.bounds.iter().any(|g| *target == Ty::Param(g.name.clone()) && g.bounds.contains(&con("FnOnce"))), &mut f) {
+                        how.push(con("once"));
+                    }
                     self.unify(&of, &f);
                 }
                 Ty::Con(n, args) if n == "Iterator" || n == "IntoIterator" => {
@@ -243,6 +248,11 @@ impl Cx {
         }
         let args: Vec<Ty> = sig.generics.iter().map(|g| map[g].clone()).collect();
         let callee = Callee { sig: id, args, self_ty: st };
+        let sig = if self.fine && self.defs[id].is_async && is_con(&sig.ret, "Future") {
+            // Of which function it is a future.
+            let of = std::iter::once(callee.self_ty.clone()).chain(callee.args.iter().cloned()).collect();
+            Rc::new(Sig { ret: Ty::Con("Future".to_string(), vec![payload(&sig.ret)[0].clone(), Ty::Con(format!("@{}", id), of)]), ..(*sig).clone() })
+        } else { sig };
         for g in sig.generics.iter().filter(|g| g.starts_with("impl#ret")) {
             // What the function returns is its own business. The caller has the bounds.
             let v = map[g].clone();
@@ -387,7 +397,10 @@ impl Cx {
                     self.unify(w, &c.ty);
                 }
                 return match c.shape {
-                    Shape::Tuple => Ty::Fn(c.fields.iter().map(|f| f.ty.clone()).collect(), Box::new(c.ty)),
+                    Shape::Tuple => {
+                        let f = Ty::Fn(c.fields.iter().map(|f| f.ty.clone()).collect(), Box::new(c.ty.clone()));
+                        if self.low { Ty::Con("fnitem".to_string(), vec![f, Ty::Con(format!("@={}", c.variant), vec![c.ty])]) } else { f }
+                    }
                     _ => c.ty,
                 };
             }
@@ -840,12 +853,16 @@ impl Cx {
                     (None, Some(a)) => {
                         // `Buf::chain(x, y)` takes a `&[u8]` as it is, if that has the trait.
                         let by_value = self.in_trait(&named, &last).iter().any(|i| self.sigs[*i].self_kind == SelfKind::Value);
-                        let whole = match self.own(a) {
+                        let a = match self.own(a) {
+                            Ty::Con(n, x) if n == "Pin" && !by_value => x[0].clone(), // `self: Pin<&mut Self>`
+                            _ => a.clone(),
+                        };
+                        let whole = match self.own(&a) {
                             Ty::Ref(x) | Ty::RefMut(x) if !by_value => self.own(&x),
                             t => t,
                         };
                         let plain = is_borrow(&whole) && self.known(&whole) && self.lookup_all(&whole, &last).iter().any(|i| self.sigs[*i].trait_name == named);
-                        Some(if plain { whole } else { self.unborrowed_tagged(a) })
+                        Some(if plain { whole } else { self.unborrowed_tagged(&a) })
                     }
                     _ => None,
                 };
@@ -1204,7 +1221,7 @@ impl Cx {
                     self.unify(r, w); // `let r: Result<&[u8]> = parser(b"012")`
                 }
                 self.check_args(args, ps);
-                return self.promised_ret(&t).unwrap_or(*r.clone());
+                return self.promised_ret(&t).unwrap_or(result_of(r));
             }
             match self.deref_step(&cur).or_else(|| self.called_as(&cur)) {
                 Some(next) => chain.push(next),

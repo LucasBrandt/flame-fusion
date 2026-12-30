@@ -1,0 +1,32 @@
+fn() -> () = ["fn()"]
+for<'a> fn(&'a u8) = ["fn(&u8)"]
+A1<'static> = ["fn(&'static u8)"]
+A2 = ["fn(&u8)", "for<'a> fn(&'a u8)"]
+fn(u8, &u8) = ["G<u8>"]
+fn(&'static u8, &&'static u8) = ["G<&'static u8>"]
+for<'a, 'b> fn(&'b u8, &'a u8) = ["fn(&u8, &u8)"]
+for<'a, 'b> fn(&'b u8, &'a u8) -> &'b u8 = ["for<'a, 'b> fn(&'a u8, &'b u8) -> &'a u8"]
+fn(fn(&u8)) = ["fn(for<'a> fn(&'a u8))"]
+for<'a> fn(&'a (dyn P<u8> + 'a)) = ["fn(&dyn P<u8>)"]
+dyn for<'b> Tr<'b> = ["dyn for<'a> Tr<'a>"]
+dyn for<'a, 'b> Two<'b, 'a> = ["dyn for<'a, 'b> Two<'a, 'b>"]
+Box<dyn for<'x> Fn(&'x u8) -> &'x u8> = ["Box<dyn Fn(&u8) -> &u8>"]
+dyn Error + Sync + Send = ["dyn Error + Send + Sync"]
+dyn Sync + Send = ["dyn Send + Sync"]
+82 of 97
+true true
+true false false
+true true
+true false
+true
+true
+true false false
+true false false
+true false
+7
+true
+true false false
+false true
+true
+true
+true

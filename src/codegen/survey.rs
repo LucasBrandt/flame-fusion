@@ -557,6 +557,8 @@ impl Gen {
             col: 0,
             path: String::new(),
             at: String::new(),
+            early: 0,
+            home: String::new(),
         };
         let f = Rc::new(f);
         self.cx.open(&Vec::new(), &Ty::Param("Self".to_string()));

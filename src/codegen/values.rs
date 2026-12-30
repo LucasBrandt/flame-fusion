@@ -172,11 +172,8 @@ impl Gen {
 
     // It prints the type it stands for, so it has to know.
     pub(super) fn phantom(&mut self, t: &Ty) -> String {
-        let of = self.cx.exact(&payload(t)[0]);
-        if unclear(&of, true).is_some() || unknown(&of, &self.cx.homes).is_some() {
-            return "Rust::PhantomData[nil]".to_string();
-        }
-        format!("Rust::PhantomData[\"{}\"]", full_name(&of, &self.cx.homes))
+        let name = self.name_or_not(&self.cx.exact(&payload(t)[0]));
+        if name == "?" { "Rust::PhantomData[nil]".to_string() } else { format!("Rust::PhantomData[{:?}]", name) }
     }
 
     pub(super) fn derived_default(&mut self, t: &Ty) -> String {
@@ -475,7 +472,7 @@ impl Gen {
         if self.cx.low {
             if let Some(Ty::Con(n, to)) = self.cx.expect.get(&e.id).map(|t| self.cx.exact(t)) {
                 let have = self.exact_ty(e);
-                if n == "*ptr" && show(&have) != show(&con1("*ptr", to[0].clone())) {
+                if n == "*ptr" && !matches!(&have, Ty::Con(m, from) if m == "*ptr" && show(&from[0]) == show(&to[0])) {
                     return self.pointer_to(e, &to[0]);
                 }
                 if let (true, Ty::Con(m, from)) = (n == "NonNull", &have) {
@@ -497,10 +494,10 @@ impl Gen {
             None => return s,
         };
         let have = self.exact_ty(e);
-        // Only `dyn Any` can tell that something is pinned.
+        // Only `dyn Any` can tell that something is pinned, a `dyn Error + Send`, or this closure.
         let named = self.cx.exact(&self.cx.types[e.id]);
         let pinned = if con_name(&strip(&want)) == "dyn Any" { if want == strip(&want) { Some(named) } else { behind(&named) } } else { None };
-        if let Some(t) = pinned.filter(|t| is_mark(t, "Pin")) {
+        if let Some(t) = pinned.filter(|t| !is_dyn(t)).filter(|t| unnamed(t) != *t || is_mark(t, "closure") || is_mark(t, "fnitem")) {
             return self.object(&s, &t, &con("dyn Any"));
         }
         if have == want {

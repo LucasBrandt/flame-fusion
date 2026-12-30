@@ -539,10 +539,12 @@ pub fn label(types: &str) -> String {
     let mut out = String::new();
     let types = types.replace("std::", "").replace("<()", "<unit").replace("(()", "(unit").replace("[()", "[unit").replace("&()", "&unit").replace("mut ()", "mut unit").replace(", ()", ", unit").replace(" ()", " unit");
     let types = if types.starts_with("()") { types.replacen("()", "unit", 1) } else { types };
+    let mut aside = false; // in what `show` says of a function besides its type: `{unsafe ~0'0:0}`
     for c in types.chars() {
+        aside = c == '{' || aside && c != '}';
         if c.is_ascii_alphanumeric() {
             out.push(c.to_ascii_lowercase());
-        } else if !out.is_empty() && !out.ends_with('_') {
+        } else if !out.is_empty() && !out.ends_with('_') && (!aside || c == '{') {
             out.push('_');
         }
     }
