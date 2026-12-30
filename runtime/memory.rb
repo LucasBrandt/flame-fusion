@@ -87,7 +87,7 @@ module Rust
     def read_from(list, at)
       return at + @size <= list.bytesize ? list.unpack1(@code, offset: at) : nil if list.is_a?(::String)
       return if at + @size > list.size
-      list[at, @size].pack("C*").unpack1(@code)
+      list.excerpt(at, @size).pack("C*").unpack1(@code)
     rescue ::TypeError
       nil
     end
@@ -1808,8 +1808,8 @@ module Rust
     def lanes(n, code)
       list, from = row(n)
       text = if list.is_a?(::String) then list.byteslice(from, n)
-             elsif list && (xs = list[from, n].compact).size == n then xs.pack(code)
-             elsif !list && (xs, from, k, codes = other_row(n * @type.size)) && (xs = xs[from, k].compact).size == k then xs.pack(codes)
+             elsif list && (xs = list.excerpt(from, n).compact).size == n then xs.pack(code)
+             elsif !list && (xs, from, k, codes = other_row(n * @type.size)) && (xs = xs.excerpt(from, k).compact).size == k then xs.pack(codes)
              else Array.new(n) { |i| add(i).v }.pack(code)
              end
       low, high = text.unpack("Q<2")
@@ -1886,9 +1886,9 @@ module Rust
       return unless n > 1 && @type.instance_of?(ScalarType)
       start = from == 0 ? self : Ptr.new(@mem, @at + from * @type.size, @type)
       list, k = start.row(n)
-      return list.is_a?(::String) ? list.byteslice(k, n).bytes : (xs = list[k, n]).include?(nil) ? nil : xs if list
+      return list.is_a?(::String) ? list.byteslice(k, n).bytes : (xs = list.excerpt(k, n)).include?(nil) ? nil : xs if list
       list, k, size, codes = start.other_row(n * @type.size) if @type.whole
-      list && !(xs = list[k, size]).include?(nil) ? @type.unpacked(xs.pack(codes)) : nil
+      list && !(xs = list.excerpt(k, size)).include?(nil) ? @type.unpacked(xs.pack(codes)) : nil
     end
 
     def cast(type)
@@ -2115,7 +2115,7 @@ module Rust
       return if off != 0 || i < 0
       some = if list.is_a?(::String) then list.byteslice(i, n)&.bytes
              elsif i + n > list.size && (spare = Mem.spare(list)) then Array.new(n) { |k| i + k < list.size ? list[i + k] : spare[i + k] }
-             else list[i, n]
+             else list.excerpt(i, n)
              end
       some if some && some.size == n && !some.include?(nil)
     end

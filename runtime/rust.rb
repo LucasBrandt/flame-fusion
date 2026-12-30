@@ -5155,7 +5155,7 @@ module Rust
   # changes its length.
   class StrMut < ::String
     def self.over(base, at, size)
-      text = base.is_a?(::String) ? base.byteslice(at, size) : base.to_a[at, size].pack("C*").force_encoding("UTF-8")
+      text = base.is_a?(::String) ? base.byteslice(at, size) : base.to_a.excerpt(at, size).pack("C*").force_encoding("UTF-8")
       new(text).aim(base, at)
     end
 
@@ -8314,10 +8314,14 @@ class Array
   def slice_at(range)
     range = Range.new(*bounds(range), true) if range.is_a?(Tuple)
     lo, hi = range.begin, range.end
-    return self[lo, hi - lo] if hi && range.exclude_end? && lo && lo <= hi && hi <= size
+    return excerpt(lo, hi - lo) if hi && range.exclude_end? && lo && lo <= hi && hi <= size
     lo, hi = bounds(range, true)
-    self[lo, hi - lo]
+    excerpt(lo, hi - lo)
   end
+
+  # `self[at, n]`, for places that exist. Of four items or more Ruby makes no copy, but has both share the memory, and whoever writes
+  # into the long list next pays for a copy of all of it.
+  def excerpt(at, n) = n > 3 && n << 6 < size ? values_at(at...at + n) : self[at, n]
 
   def escape_ascii = Rust::Escaped.new(map { |b| Rust.escape_byte(b).bytes })
   def trim_ascii_start = self[(index { |b| !Rust.blank?(b) } || size)..]
@@ -8454,7 +8458,7 @@ module Rust
 
     # (A `nil` at the end, or Ruby makes a list of the three to give back.)
     def initialize(base, at, size) = (@base, @at, @size = base, at, size; nil)
-    def to_a = @base.instance_of?(::Array) ? @base[@at, @size] : @base.slice_at(@at...@at + @size)
+    def to_a = @base.instance_of?(::Array) ? @base.excerpt(@at, @size) : @base.slice_at(@at...@at + @size)
     def piece(at, n, mut) = mut ? Slice.new(@base, @at + at, n) : @base.slice_at(@at + at...@at + at + n)
     def to_ary = to_a
     def deconstruct = to_a
